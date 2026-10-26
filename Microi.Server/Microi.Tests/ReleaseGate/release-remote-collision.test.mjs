@@ -169,7 +169,9 @@ PUBLISH_BACKEND=true; BUILD_CLIENT=false; HAS_ENCRYPT=true; DOCKER_REGISTRY=regi
 print_step(){ :; }; print_info(){ :; }; print_warning(){ :; }; print_fail(){ printf 'FAILED=%s\\n' "$*"; exit 17; }; print_success(){ printf 'COMPLETE=%s\\n' "$*"; }
 run_release_command(){ printf 'BUDGET=%s\\n' "$*" >> "$COMMAND_LOG"; "$@"; }
 node(){
- if [ "$1" = "$MICROI_SMOKE_CONFIG_TOOL" ]; then
+ if [ "$1" = Microi.Server/tools/release-image-verification.mjs ]; then
+  "$REAL_NODE" "$IMAGE_FIXTURE" "$2" "$4" "$PUBLISH_DIR/appsettings.json"
+ elif [ "$1" = "$MICROI_SMOKE_CONFIG_TOOL" ]; then
   if [ "$2" = image ]; then "$REAL_NODE" "$IMAGE_FIXTURE" "$3" "$4" "$PUBLISH_DIR/appsettings.json"; else "$REAL_NODE" "$@"; fi
  elif [ "$2" = docker-confirm ]; then
   printf 'CONFIRM=%s\\n' "$4"
@@ -191,7 +193,7 @@ docker_push_plan 'fixture|api|local|api:{latest},api:{version}' 8.6.4
  if(success){assert.match(run.stdout,/PUSH=.*:latest[\s\S]*CONFIRM=.*:latest[\s\S]*PUSH=.*:v8\.6\.4[\s\S]*CONFIRM=.*:v8\.6\.4[\s\S]*COMPLETE=/);}
  else assert.equal(run.stdout.includes('PUSH=registry.test/team/api:v8.6.4'),false,'Failed first tag prevents the next tag');
  const budgetCalls=fs.readFileSync(path.join(root,'budget-calls.txt'),'utf8');
- for(const command of ['release-artifact.mjs','release-encryption.mjs image','docker tag','docker image inspect','docker push'])assert.ok(budgetCalls.includes(`BUDGET=${command.startsWith('release-')?'node Microi.Server/tools/':''}${command}`),budgetCalls);
+ for(const command of ['release-artifact.mjs','release-image-verification.mjs','docker tag','docker image inspect','docker push'])assert.ok(budgetCalls.includes(`BUDGET=${command.startsWith('release-')?'node Microi.Server/tools/':''}${command}`),budgetCalls);
  if(scenario!=='push-failed')assert.match(budgetCalls,/BUDGET=node Microi.Server\/tools\/release-remote-collision.mjs docker-confirm/);
 }));
 test('formal shell runs whole-set preflight before first NuGet and Docker baseline before any version/latest push',()=>{

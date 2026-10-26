@@ -101,25 +101,53 @@ export function assertTestSummary(output){
  return result;
 }
 
+export async function runNodeRegressionPlans(plans,{results,workspaceRoot=workspace,spawnProcess=spawn}={}){
+ results=path.resolve(results);
+ fs.mkdirSync(results,{recursive:true});
+ const summary=[],failures=[];
+ // 每次尝试使用独立结果目录，保留既有成功证据，不能让旧摘要冒充本轮结果。
+ if(fs.existsSync(path.join(results,'node-regressions.json')))throw Error('Node success summary already exists; use a fresh attempt result directory');
+ for(const {root,files,scope,notApplicable} of plans){
+  const log=regressionLogFile(results,root);
+  try{
+   if(!files.length)throw Error(`No regression tests discovered: ${root}`);
+   console.log(`Node regression discovery: ${root}: ${files.length} files`);
+   for(const row of notApplicable)console.log(`Node NotApplicable: ${row.file}: ${row.reason}`);
+   const output=await new Promise((resolve,reject)=>{
+    let text='',settled=false;
+    const finish=error=>{
+     if(settled)return;settled=true;
+     try{fs.writeFileSync(log,text);}catch(writeError){reject(writeError);return;}
+     if(error)reject(error);else resolve(text);
+    };
+    try{
+     const child=spawnProcess(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',...files.map(f=>path.relative(workspaceRoot,f))],{cwd:workspaceRoot,windowsHide:true});
+     child.stdout.on('data',b=>text+=b);child.stderr.on('data',b=>text+=b);
+     child.on('error',error=>finish(Error(`Node regression launch failed: ${root}: ${error.message}`,{cause:error})));
+     child.on('close',(code,signal)=>finish(code!==0||signal?Error(`Node regression failed (${code}${signal?`, ${signal}`:''}); inspect ${log}\n${text.split('\n').filter(l=>/^not ok|^# (?:fail|tests)|error:/.test(l)).slice(0,40).join('\n')}`):null));
+    }catch(error){finish(error);}
+   });
+   const counts=assertTestSummary(output);summary.push({root,scope,notApplicable,files:files.map(f=>path.relative(workspaceRoot,f)),...counts});
+   console.log(`${root}: ${counts.pass} passed, 0 failed/skipped`);
+  }catch(error){
+   failures.push({root,log,error:String(error.message)});
+   console.error(`Node regression group failed; continuing remaining selected groups: ${root}\n${error.message}`);
+  }
+ }
+ // 失败仅保存诊断汇总；不生成部分通过的成功摘要，也不放宽原 TAP 门禁。
+ if(failures.length){
+  fs.writeFileSync(path.join(results,'node-regression-failures.json'),JSON.stringify({failed:true,groupCount:plans.length,passedGroups:summary.map(row=>row.root),failures},null,2));
+  throw Error(`Node regression failed in ${failures.length}/${plans.length} selected groups: ${failures.map(row=>row.root).join(', ')}; inspect node-regression-failures.json`);
+ }
+ if(!plans.length)throw Error('No Node regression groups selected');
+ fs.writeFileSync(path.join(results,'node-regressions.json'),JSON.stringify(summary,null,2));
+ return summary;
+}
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const results=path.resolve(process.argv[2]||path.join(workspace,'.tmp/node-regressions'));
  fs.mkdirSync(results,{recursive:true});
- const summary=[];
  const regularPlatform=process.argv.slice(3).includes('--regular-platform');
  const plans=roots.map(root=>({root,...discoverNodeScope(path.join(workspace,root),{regularPlatform})}));
  fs.writeFileSync(path.join(results,'node-regression-scope.json'),JSON.stringify(plans.map(({files,...plan})=>({...plan,files:files.map(file=>path.relative(workspace,file))})),null,2));
- for(const {root,files,scope,notApplicable} of plans){
-  if(!files.length)throw Error(`No regression tests discovered: ${root}`);
-  const log=regressionLogFile(results,root);
-  console.log(`Node regression discovery: ${root}: ${files.length} files`);
-  for(const row of notApplicable)console.log(`Node NotApplicable: ${row.file}: ${row.reason}`);
-  const output=await new Promise((resolve,reject)=>{
-   const child=spawn(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',...files.map(f=>path.relative(workspace,f))],{cwd:workspace,windowsHide:true});
-   let text='';child.stdout.on('data',b=>text+=b);child.stderr.on('data',b=>text+=b);
-   child.on('error',reject);child.on('close',code=>{fs.writeFileSync(log,text);if(code!==0)reject(Error(`Node regression failed (${code}); inspect ${log}\n${text.split('\n').filter(l=>/^not ok|^# (?:fail|tests)|error:/.test(l)).slice(0,40).join('\n')}`));else resolve(text);});
-  });
-  const counts=assertTestSummary(output);summary.push({root,scope,notApplicable,files:files.map(f=>path.relative(workspace,f)),...counts});
-  console.log(`${root}: ${counts.pass} passed, 0 failed/skipped`);
- }
- fs.writeFileSync(path.join(results,'node-regressions.json'),JSON.stringify(summary,null,2));
+ await runNodeRegressionPlans(plans,{results});
 }

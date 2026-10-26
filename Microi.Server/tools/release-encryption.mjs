@@ -18,7 +18,7 @@ const save=(file,model)=>{fs.mkdirSync(path.dirname(path.resolve(file)),{recursi
 export function capturePlain(directory,file){
  const model={plain:readDlls(directory),capturedAt:new Date().toISOString()};save(file,model);return model;
 }
-export function verifyEncrypted(directory,file){
+export function verifyEncrypted(directory,file,{persist=true}={}){
  const model=JSON.parse(fs.readFileSync(file,'utf8')),encrypted=readDlls(directory);
  const signature=fs.readFileSync(path.join(directory,'.microi-encrypted'),'utf8');
  for(const name of projects.map(p=>p+'.dll')){
@@ -28,12 +28,12 @@ export function verifyEncrypted(directory,file){
   assert.notEqual(model.plain?.[name]?.sha256,undefined,`Missing original DLL evidence: ${name}`);
   assert.notEqual(model.plain[name].sha256,encrypted[name].sha256,`DLL encryption did not change bytes: ${name}`);
  }
- model.encrypted=encrypted;model.encryptedAt=new Date().toISOString();save(file,model);return model;
+ if(persist){model.encrypted=encrypted;model.encryptedAt=new Date().toISOString();save(file,model);}return model;
 }
-export function verifyFinal(directory,file){
+export function verifyFinal(directory,file,{persist=true}={}){
  const model=JSON.parse(fs.readFileSync(file,'utf8'));assert.ok(model.encrypted,'Missing verified encryption receipt');
  assert.deepEqual(readDlls(directory),model.encrypted,'Final DLL bytes differ from encrypted receipt');
- verifyEncrypted(directory,file);return model;
+ verifyEncrypted(directory,file,{persist});return model;
 }
 
 // ZIP entry names are literal identities. unzip -p treats names as globs and
@@ -232,6 +232,14 @@ export function dockerConfigIdentity(inspect){
  assert.match(configId||'',/^sha256:[a-f0-9]{64}$/,'Docker manifest lacks an authoritative config digest');
  return {imageId:inspect.Id,configId};
 }
+export function verifyImageArchive(archive,configId,encrypted){
+ const python=findPython();assert.ok(python,'Python 3.8+ is required for static Docker image verification');
+ assert.deepEqual(Object.keys(encrypted).sort(),projects.map(project=>project+'.dll').sort(),'Image verification requires all five closed DLLs');
+ const inspected=JSON.parse(execFileSync(python,[fileURLToPath(new URL('./inspect-docker-image-dlls.py',import.meta.url)),archive,configId,JSON.stringify(Object.keys(encrypted))],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+ assert.equal(inspected.imageId,configId);
+ for(const name of Object.keys(encrypted))assert.deepEqual(inspected.dlls[name],encrypted[name],`Docker contains an unencrypted or stale DLL: ${name}`);
+ return inspected.dlls;
+}
 export function verifyImage(directory,file,image,{runDocker=(args,options)=>execFileSync('docker',args,options)}={}){
  const model=verifyFinal(directory,file),python=findPython();
  assert.ok(python,'Python 3.8+ is required for static Docker image verification');
@@ -240,11 +248,7 @@ export function verifyImage(directory,file,image,{runDocker=(args,options)=>exec
   const {imageId,configId}=dockerConfigIdentity(JSON.parse(runDocker(['image','inspect',image,'--format','{{json .}}'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()));
   const archive=path.join(temporary,'image.tar');
   runDocker(['image','save','--output',archive,imageId],{stdio:['ignore','pipe','pipe']});
-  const inspected=JSON.parse(execFileSync(python,[fileURLToPath(new URL('./inspect-docker-image-dlls.py',import.meta.url)),archive,configId,JSON.stringify(Object.keys(model.encrypted))],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
-  assert.equal(inspected.imageId,configId);
-  for(const name of Object.keys(model.encrypted)){
-   assert.deepEqual(inspected.dlls[name],model.encrypted[name],`Docker contains an unencrypted or stale DLL: ${name}`);
-  }
+  verifyImageArchive(archive,configId,model.encrypted);
   assert.deepEqual(verifyFinal(directory,file).encrypted,model.encrypted,'Encrypted receipt changed during Docker verification');
   proof={image,imageId,configId,verifiedAt:new Date().toISOString(),dlls:model.encrypted};
  }catch(error){failure=error;throw error;

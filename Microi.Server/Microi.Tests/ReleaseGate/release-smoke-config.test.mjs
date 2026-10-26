@@ -172,6 +172,9 @@ test('normal release protects reused artifacts, each Docker retry and every API 
  const builds=script.slice(script.indexOf('while [ "$_docker_build_attempt"'),script.indexOf('# 固定版本标签在任何 latest'));
  assert.equal(builds.match(/validate_publish_artifacts "\$PUBLISH_DIR"/g)?.length,2);
  const push=script.slice(script.indexOf('for _img_tag in "${_images[@]}"'),script.indexOf('print_success "$plan_name'));
- assert.ok(push.indexOf('"$MICROI_SMOKE_CONFIG_TOOL" image')<push.indexOf('[ "$HAS_ENCRYPT" = true ]'));
+ assert.match(push,/local _image_encryption_receipt=""/);
+ assert.match(push,/if \[ "\$HAS_ENCRYPT" = true \]; then _image_encryption_receipt="\$MICROI_ENCRYPTION_RECEIPT"; fi/);
+ assert.ok(push.indexOf('release-image-verification.mjs')>push.indexOf('[ "$HAS_ENCRYPT" = true ]'));
+ assert.ok(push.indexOf('release-image-verification.mjs')<push.indexOf('docker tag'));
  assert.ok(script.includes('publish/appsettings.json.*'));
 });

@@ -69,6 +69,15 @@ export function restoreSmokeConfig(folder,stateFile){
  fs.writeFileSync(stateFile,JSON.stringify({...record,restored:true},null,2)+'\n',{mode:0o600});
  return {bytes:original.length,sha256:record.templateSha256};
 }
+export function verifyPublishedImageArchive(archive,configId,template){
+ const expected=ordinary(template);safeTemplate(expected);
+ const python=process.platform==='win32'?'python':'python3';
+ const inspected=JSON.parse(execFileSync(python,[fileURLToPath(new URL('./inspect-docker-image-dlls.py',import.meta.url)),archive,configId,'["appsettings.json"]','--configuration'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+ assert.equal(inspected.imageId,configId,'Configuration archive is bound to another image');
+ const actual=inspected.dlls['appsettings.json'];
+ assert.ok(actual&&actual.bytes===expected.length&&actual.sha256===hash(expected),'Published image configuration differs from the frozen public template');
+ return {bytes:actual.bytes,sha256:actual.sha256};
+}
 export function verifyPublishedImage(image,template,run=execFileSync){
  const expected=ordinary(template);safeTemplate(expected);
  const workspace=fileURLToPath(new URL('../../',import.meta.url));
@@ -78,12 +87,7 @@ export function verifyPublishedImage(image,template,run=execFileSync){
   const archive=path.join(temporary,'image.tar');
   // 仅读取不可变镜像层；复用已有摘要/whiteout/链接校验，禁止创建临时容器。
   run('docker',['image','save','--output',archive,imageId],{stdio:['ignore','pipe','pipe']});
-  const python=process.platform==='win32'?'python':'python3';
-  const inspected=JSON.parse(execFileSync(python,[fileURLToPath(new URL('./inspect-docker-image-dlls.py',import.meta.url)),archive,configId,'["appsettings.json"]','--configuration'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
-  assert.equal(inspected.imageId,configId,'Configuration archive is bound to another image');
-  const actual=inspected.dlls['appsettings.json'];
-  assert.ok(actual&&actual.bytes===expected.length&&actual.sha256===hash(expected),'Published image configuration differs from the frozen public template');
-  return {imageId,configId,configuration:{bytes:actual.bytes,sha256:actual.sha256}};
+  return {imageId,configId,configuration:verifyPublishedImageArchive(archive,configId,template)};
  }catch(error){failure=error;throw error;
  }finally{
   try{cleanupReleaseScratch(temporary);}catch(error){if(!failure)throw error;console.error(`Image configuration cleanup failed: ${error.message}`);}
