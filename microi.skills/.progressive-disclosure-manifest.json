@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-26T02:47:13.438Z",
+  "generatedAt": "2026-10-26T05:25:50.625Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "bf4933abea7d09c7afb5243bdd945697cbb6f2059deda38766c70ede664d1316",
-      "originalLines": 705,
+      "originalSha256": "fd6861d3cb03da6b637a9ba121d5747d96ea35a63de9c45e0e108f4161ec39aa",
+      "originalLines": 700,
       "prefixSha256": "f48498030cbd3737919132045f906096cc118c04342ea4630c633f36acbd916b",
       "prefixBytes": 20644,
-      "entryLines": 284,
+      "entryLines": 279,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2293,8 +2293,8 @@
           "id": "v8-file-upload-003",
           "ordinal": 5,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "5d0f52fc33ee219ac602d4904450f76eabdcd81b01c18eca63c6a7d32c869a79",
-          "lines": 25,
+          "sha256": "9d8f1e54ec058d9624a051cc55270019fa1b4a88dadc20f03b2cfa1b856a5bc3",
+          "lines": 20,
           "heading": "跨平台文件同步登录会话"
         },
         {
@@ -2831,18 +2831,18 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "1956e3a4478d814e38571f9c52481252426247092a1d85c6911bf72a04b80e75",
-      "originalLines": 577,
+      "originalSha256": "8b4b792f4b835835b261f10c8038c8f860fe6776f34c4b65f3aa35d03d4fa2e0",
+      "originalLines": 570,
       "prefixSha256": "1371b6ca81fcf1b9cf12f30ed08624fef44a1f06650b986fd8b4d98c1f5475ba",
       "prefixBytes": 8303,
-      "entryLines": 247,
+      "entryLines": 240,
       "chunks": [
         {
           "id": "v8-security-000",
           "ordinal": 0,
           "destination": "v8-security/SKILL.md",
-          "sha256": "0dfa03a03298161e6aa29dff18f68fdb00e4f0865cb7562fec090dcadd745c43",
-          "lines": 59,
+          "sha256": "a6a4311b1a799ea4ed005b22c01cb8230509aaf09aeead5a17c8c46da74772c8",
+          "lines": 52,
           "heading": "0. 租户动态系统设置与密钥边界"
         },
         {
