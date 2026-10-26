@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {createMatrixPlan, validateMatrixResults,validateStagedStorageProof,verifyMatrixDesktopInputs,validatePlatformReleaseSummary,readPlatformReleaseTests} from './release-test-matrix.mjs';
+import {createMatrixPlan, validateMatrixResults,validateStagedStorageProof,verifyMatrixDesktopInputs,validatePlatformReleaseSummary,readPlatformReleaseTests,readAuthoritativeTrx} from './release-test-matrix.mjs';
 import {roots as nodeRoots,discoverNodeScope,regularNodeSpecialists,regressionLogFile} from '../run-node-regressions.mjs';
 import {snapshotDesktopInputs} from '../../tools/release-desktop-inputs.mjs';
 import {createHash} from 'node:crypto';
@@ -41,6 +41,17 @@ const geometry=()=>({stats:{expected:2,unexpected:0,skipped:0,flaky:0},caseTitle
 const outcomes=()=>({quick:suite(['OfflineSqlServerCompiler']),full:suite(fullNames),geometry:geometry()});
 const storage=()=>({schemaVersion:1,sourceHead:'a'.repeat(40),observedAt:'2026-10-16T09:01:00.000Z',passed:true,actualProvider:'Aliyun',apiProbe:{passed:true,currentApiAndHdfsPlugin:true,uploadRoute:'api/HDFS/upload',objectsVerified:4,buildId:'synthetic-parser-fixture',apiDllSha256:'d'.repeat(64),hdfsDllSha256:'e'.repeat(64)},objectProbe:{passed:true,objects:['FullMain_123','FullChild_123'].flatMap(tenant=>['Public','Private'].map(scope=>({tenant,scope,key:tenant.toLowerCase()+'/full/run/'+scope,sha256:'b'.repeat(64),bytes:32,apiUpload:200,apiReadGet:200,authenticatedGet:200,anonymousGet:scope==='Public'?200:403,currentDomainGet:200}))),cleanup:['FullMain_123','FullChild_123'].flatMap(tenant=>['Public','Private'].map(scope=>({scope,key:tenant.toLowerCase()+'/full/run/'+scope,signedHeadAfterCleanup:404})))}});
 const frozen=()=>({...createMatrixPlan(matrix(),environment()),sourceHead:'a'.repeat(40)});
+
+test('authoritative TRX reader handles full platform receipts above the default Node buffer',()=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'microi-large-trx-'));
+ try{
+  const trxFile=path.join(directory,'large.trx'),total=7000;
+  const results=Array.from({length:total},(_,index)=>`<UnitTestResult testName="Platform case ${index} ${'x'.repeat(220)}" outcome="Passed"/>`).join('');
+  fs.writeFileSync(trxFile,`<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>${results}</Results><ResultSummary outcome="Completed"><Counters total="${total}" passed="${total}" executed="${total}" failed="0" notExecuted="0"/></ResultSummary></TestRun>`);
+  const actual=readAuthoritativeTrx(trxFile);
+  assert.equal(actual.counters.total,total);assert.equal(actual.tests.length,total);assert.equal(actual.tests.at(-1).outcome,'Passed');
+ }finally{fs.rmSync(directory,{recursive:true,force:true});}
+});
 
 test('PlatformRelease is a separate zero-skip scope and does not claim FullStack or desktop acceptance',()=>{
  const groups=nodeRoots.map(root=>({root,tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0}));
