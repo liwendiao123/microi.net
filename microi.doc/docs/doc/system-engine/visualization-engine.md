@@ -74,7 +74,7 @@ LIS 按不可信文本解析，不执行文件里的脚本、宏或表达式，�
 
 ### 吾码引擎之城 · 三维架构导览
 
-[进入引擎之城](https://file.microi.net/itdos/micro-app/microi-engine-city/index.html?v=1.8.0)｜[查看应用介绍](/app-detail.html?app=microi-engine-city)
+[进入引擎之城](https://api.itdos.com/micro-app/itdos/microi-engine-city/index.html?v=1.8.0)｜[查看应用介绍](/app-detail.html?app=microi-engine-city)
 
 官网首页通过独立微服务 `microi-engine-city` 展示吾码架构：中央 AI 塔连接六大展区，119 栋可进入建筑承载 48 项平台能力与 140 条功能说明。场景采用“AI 拆解设计与素材先行 → Blender 建模 → Three.js 实时渲染”的制作流程；模型、材质和预览图通过官方 CDN 交付，源码中仅保存资源清单、哈希和重建脚本。
 
@@ -84,7 +84,7 @@ LIS 按不可信文本解析，不执行文件里的脚本、宏或表达式，�
 
 ### 3D 数字孪生 · 城市摩尔示范
 
-“3D 数字孪生 · 城市摩尔”现由独立 `MicroService` AI 应用 `microi-ningbo-city-mall` 承载，菜单 `/micro-app/microi-ningbo-city-mall/digital-twin`，免登录公开入口为 `https://file.microi.net/itdos/micro-app/microi-ningbo-city-mall/index.html`。它**不是**通用引擎的子页面，也不随“全部更新平台应用”安装；需要在应用商城单独安装。`/digital-twin` 使用 Three.js 程序化场景重建红褐色公寓高楼、连续低层商业街与中央拱门，场景包含蓝天白云、道路、树木、32 名循环步态行人和 7 辆双向循环的曲面车体。造型参考用户提供的多角度照片与现场沙盘照片，另附 AI 生成的概念参考图；它是可交互的演示模型，不是实测 BIM/CAD、汽车厂商数字样车或精确施工图复刻。
+“3D 数字孪生 · 城市摩尔”现由独立 `MicroService` AI 应用 `microi-ningbo-city-mall` 承载，菜单 `/micro-app/microi-ningbo-city-mall/digital-twin`，免登录公开入口为 `https://api.itdos.com/micro-app/itdos/microi-ningbo-city-mall/index.html`。它**不是**通用引擎的子页面，也不随“全部更新平台应用”安装；需要在应用商城单独安装。`/digital-twin` 使用 Three.js 程序化场景重建红褐色公寓高楼、连续低层商业街与中央拱门，场景包含蓝天白云、道路、树木、32 名循环步态行人和 7 辆双向循环的曲面车体。造型参考用户提供的多角度照片与现场沙盘照片，另附 AI 生成的概念参考图；它是可交互的演示模型，不是实测 BIM/CAD、汽车厂商数字样车或精确施工图复刻。
 
 此类浏览器内楼层/住户点选采用 Three.js：可直接嵌入 MicroService，且能与吾码菜单、主题和接口引擎共用宿主能力。Blender 可用于日后制作替换用的 GLB 美术资产；当前演示不依赖 Unity WebGL 或外部 BIM 文件。
 

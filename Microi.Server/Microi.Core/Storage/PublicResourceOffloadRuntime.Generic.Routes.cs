@@ -45,7 +45,7 @@ namespace Microi.net
                 if (!PublicResourceOffloadProtocol.MimeMatches(key, response.Content.Headers.ContentType?.MediaType))
                     throw new InvalidOperationException("BackupContentTypeMismatch");
                 var cors = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins) ? origins.SingleOrDefault() : null;
-                if (cors != "*") throw new InvalidOperationException("BackupCorsNotConfirmed");
+                if (cors != "*" && cors != origin) throw new InvalidOperationException("BackupCorsNotConfirmed");
                 if (verifyFull)
                 {
                     using var sink = new PublicResourceHashSink();

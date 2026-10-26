@@ -60,7 +60,7 @@ export const trainingCaseAssets = [
     "mimeType": "image/png",
     "verifiedAt": "2026-10-15T18:35:44.338Z",
     "experienceLabel": "在线体验",
-    "experienceUrl": "https://file.microi.net/itdos/micro-app/warehouse-strategy-twin/index.html"
+    "experienceUrl": "https://api.itdos.com/micro-app/itdos/warehouse-strategy-twin/index.html"
   },
   {
     "group": "iot",
@@ -72,7 +72,7 @@ export const trainingCaseAssets = [
     "mimeType": "image/png",
     "verifiedAt": "2026-10-15T18:35:46.548Z",
     "experienceLabel": "在线体验",
-    "experienceUrl": "https://file.microi.net/itdos/micro-app/microi-ningbo-city-mall/index.html"
+    "experienceUrl": "https://api.itdos.com/micro-app/itdos/microi-ningbo-city-mall/index.html"
   },
   {
     "group": "iot",
@@ -84,7 +84,7 @@ export const trainingCaseAssets = [
     "mimeType": "image/png",
     "verifiedAt": "2026-10-15T18:35:49.574Z",
     "experienceLabel": "在线体验",
-    "experienceUrl": "https://file.microi.net/itdos/micro-app/microi-ningbo-city-mall/index.html"
+    "experienceUrl": "https://api.itdos.com/micro-app/itdos/microi-ningbo-city-mall/index.html"
   },
   {
     "group": "iot",

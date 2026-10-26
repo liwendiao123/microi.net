@@ -105,7 +105,7 @@ namespace DraftTests
         public MemoryStateStore Durable=new MemoryStateStore(); public Source Source=new Source(); public RedisFake Redis=new RedisFake(); public Locks Locks=new Locks();
         public Dictionary<string,byte[]> Objects=new Dictionary<string,byte[]>(); public List<JObject> Projection=new List<JObject>();
         public ITarget Target;public IFormEngine Form;public HttpClient Http;
-        public bool UnknownPutOnce,ProjectionFails,BlockProjection,BadCors,BadRange,CorruptPublic,ExistenceUnknown,CancelFinalPutOnce;public int PublicWrites,Policies,PrivateDeletes;public int CancelAnonymousGetNumber;public int AnonymousFullGets,Revokes;public HashSet<string> Granted=new HashSet<string>();public bool KeepAnonymousPublic; public int AnonymousRanges; public string DeliveryETag="fixed-verified-version";
+        public bool UnknownPutOnce,ProjectionFails,BlockProjection,BadCors,BadRange,CorruptPublic,ExistenceUnknown,CancelFinalPutOnce;public int PublicWrites,Policies,PrivateDeletes;public int CancelAnonymousGetNumber;public int AnonymousFullGets,Revokes;public HashSet<string> Granted=new HashSet<string>();public bool KeepAnonymousPublic; public int AnonymousRanges; public string DeliveryETag="fixed-verified-version"; public string[] DeliveryCors=new[]{"*"}; public string DeliveryMime; public List<string> SentOrigins=new List<string>();
         public Fixture(){
             Target=Proxy.Make<ITarget>((m,a)=>{
                 if(m.Name=="AllowVerifiedPublicReplicaPrefixAsync"){Policies++;Granted.Add((string)a[1]);return Task.FromResult(new DosResult(1));}
@@ -130,7 +130,7 @@ namespace DraftTests
         {
             private Fixture f;public Delivery(Fixture value){f=value;}
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
-                token.ThrowIfCancellationRequested();var key="public:"+Uri.UnescapeDataString(request.RequestUri.AbsolutePath.Substring("/public-bucket/".Length));
+                token.ThrowIfCancellationRequested();f.SentOrigins.Add(request.Method.Method+":"+(request.Headers.TryGetValues("Origin",out var sent)?string.Join("|",sent):"<absent>"));var key="public:"+Uri.UnescapeDataString(request.RequestUri.AbsolutePath.Substring("/public-bucket/".Length));
                 if(!f.KeepAnonymousPublic&&!f.Granted.Any(prefix=>key.StartsWith("public:"+prefix)))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
                 if(!f.Objects.TryGetValue(key,out var data))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
                 var range=request.Headers.Range!=null;
@@ -140,9 +140,9 @@ namespace DraftTests
                 var start=selected?.From??0;var end=selected?.To??data.Length-1;
                 if(range)f.AnonymousRanges++;
                 r.Headers.ETag=new System.Net.Http.Headers.EntityTagHeaderValue("\""+f.DeliveryETag+"\"");
-                r.Content=new ByteArrayContent(range?data.Skip((int)start).Take((int)(end-start+1)).ToArray():data);r.Content.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue(ObjectStorageContentTypes.GetContentType(key).Split(';')[0]);
+                r.Content=new ByteArrayContent(range?data.Skip((int)start).Take((int)(end-start+1)).ToArray():data);r.Content.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue(f.DeliveryMime??ObjectStorageContentTypes.GetContentType(key).Split(';')[0]);
                 if(range)r.Content.Headers.ContentRange=new System.Net.Http.Headers.ContentRangeHeaderValue(start,end,data.Length);
-                if(!f.BadCors)r.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin","*");return Task.FromResult(r);
+                if(!f.BadCors&&f.DeliveryCors!=null)r.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin",f.DeliveryCors);return Task.FromResult(r);
             }
         }
     }

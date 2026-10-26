@@ -146,6 +146,80 @@ namespace DraftTests
     {
         internal static int Checks;
         internal static void Check(bool pass,string name){if(!pass)throw new Exception("FAIL "+name);Checks++;}
-        public static async Task Main(){await LegacyGenericFinalizeTests.Run();await PublicResourceOffloadRuntime.TestCurrentLargeAssetPath();await PublicResourceOffloadRuntime.TestCurrentTransferInvalidation();await LargeTransferTests.Run();await GenericCaptureTests.Run();await PublicResourceOffloadRuntime.TestGenericLargePrepareAndRecovery();await PublicResourceOffloadRuntime.TestGenericLargeLateSourceValidation();await PublicResourceOffloadRuntime.TestGenericLargeInvalidationCleanup();await PublicResourceOffloadRuntime.TestGenericLargeGlbInspection();Console.WriteLine("ACTUAL_LARGE_TRANSFER_CHECKS_PASSED="+Checks);}
+        public static async Task Main(){await PublicResourceOffloadRuntime.TestGenericExactOriginCors();await LegacyGenericFinalizeTests.Run();await PublicResourceOffloadRuntime.TestCurrentLargeAssetPath();await PublicResourceOffloadRuntime.TestCurrentTransferInvalidation();await LargeTransferTests.Run();await GenericCaptureTests.Run();await PublicResourceOffloadRuntime.TestGenericLargePrepareAndRecovery();await PublicResourceOffloadRuntime.TestGenericLargeLateSourceValidation();await PublicResourceOffloadRuntime.TestGenericLargeInvalidationCleanup();await PublicResourceOffloadRuntime.TestGenericLargeGlbInspection();Console.WriteLine("ACTUAL_LARGE_TRANSFER_CHECKS_PASSED="+Checks);}
+    }
+}
+
+
+namespace DraftTests
+{
+    // Only mutates the fixture response CORS header; real Generic delivery methods execute.
+    internal sealed class GenericCorsDelivery : HttpMessageHandler
+    {
+        private readonly HttpClient inner;
+        internal string[] Origins;
+        internal int Requests;
+        internal GenericCorsDelivery(HttpClient value) { inner = value; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Program.Check(request.Headers.GetValues("Origin").Single() == "https://api.example.test", "CORS uses canonical configured ApiBase origin");
+            Requests++;
+            using var copy = new HttpRequestMessage(request.Method, request.RequestUri);
+            foreach (var header in request.Headers) copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            var response = await inner.SendAsync(copy, HttpCompletionOption.ResponseHeadersRead, token);
+            response.Headers.Remove("Access-Control-Allow-Origin");
+            if (Origins != null) response.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin", Origins);
+            return response;
+        }
+    }
+}
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        internal static async Task TestGenericExactOriginCors()
+        {
+            foreach (var large in new[] { false, true })
+            {
+                var f = new DraftTests.Fixture(); var b = TestBinding(f);
+                var key = large ? "video/sample.mp4" : "pictures/cors.webp";
+                DraftTests.LargeTransferTests.Store store = null;
+                if (large)
+                {
+                    store = new DraftTests.LargeTransferTests.Store(64L * 1024 * 1024 + 13);
+                    MicroiEngine.Init(new DraftTests.GenericLargeServices(f, store));
+                    b.DeliveryHttp = new HttpClient(new DraftTests.GenericLargeDelivery { Fixture = f, Size = store.Size });
+                }
+                else f.Source.Bytes[key] = Image();
+                await Qualify(b, key);
+                var ready = await PrepareGenericAsync(b, key, default);
+                DraftTests.Program.Check(ready.Value<string>("State") == "Ready", "CORS fixture begins with actually copied public replica " + large);
+                var originalHttp = b.DeliveryHttp;
+                var delivery = new DraftTests.GenericCorsDelivery(originalHttp); b.DeliveryHttp = new HttpClient(delivery);
+                var sourceReads = large ? store.SourceOpens.Values.Sum() : f.Source.Opens;
+                foreach (var mode in new[] { "wildcard", "exact", "wrong-host", "wrong-scheme", "trailing-slash", "null-literal", "missing", "multiple", "comma-list" })
+                {
+                    delivery.Origins = mode == "missing" ? null : mode == "multiple" ? new[] { "https://api.example.test", "https://other.example.test" }
+                        : new[] { mode == "wildcard" ? "*" : mode == "exact" ? "https://api.example.test" : mode == "wrong-host" ? "https://api.example.test.evil"
+                            : mode == "wrong-scheme" ? "http://api.example.test" : mode == "trailing-slash" ? "https://api.example.test/"
+                            : mode == "null-literal" ? "null" : "https://api.example.test, https://other.example.test" };
+                    var state = await GenericReadAsync(b, key);
+                    ((JObject)state["Assets"][0])["PublicDeliveryVerified"] = false;
+                    var accepted = false;
+                    try { await GenericVerifyDeliveryAsync(b, state, true, f.Locks.Current, default); accepted = true; }
+                    catch (InvalidOperationException) { }
+                    var expected = mode == "wildcard" || mode == "exact";
+                    DraftTests.Program.Check(accepted == expected, "actual generic delivery CORS " + (large ? "large" : "small") + ": " + mode);
+                    if (!expected) DraftTests.Program.Check(!state["Assets"][0].Value<bool>("PublicDeliveryVerified"), "rejected CORS never sets delivery verified");
+                    DraftTests.Program.Check((large ? store.SourceOpens.Values.Sum() : f.Source.Opens) == sourceReads, "CORS verification does not reopen source objects");
+                }
+                // Missing configured origin must fail before any anonymous request, not accept '*'.
+                var requests = delivery.Requests; b.Config["ApiBase"] = "http://api.example.test";
+                try { await GenericVerifyDeliveryAsync(b, await GenericReadAsync(b, key), true, f.Locks.Current, default); throw new Exception("missing trusted origin accepted"); }
+                catch (InvalidOperationException e) { DraftTests.Program.Check(e.Message == "GenericBrowserOriginMissing" && delivery.Requests == requests, "missing configured HTTPS origin refused before HTTP"); }
+            }
+            Console.WriteLine("GENERIC_EXACT_ORIGIN_CORS_CHECKS_COMPLETED");
+        }
     }
 }

@@ -181,13 +181,15 @@ namespace Microi.net
             var chunk=(JObject)chunks[index]; var start=chunk.Value<long>("Offset"); var count=chunk.Value<long>("Length");
             using var request=new HttpRequestMessage(HttpMethod.Get,ArchiveUrl(b,s));
             request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(start,start+count-1);
-            request.Headers.TryAddWithoutValidation("Origin",PublicResourceOffloadProtocol.HttpsOrigin(b.Config.Value<string>("ApiBase")));
+            var expectedOrigin=PublicResourceOffloadProtocol.HttpsOrigin(b.Config.Value<string>("ApiBase"));
+            if(expectedOrigin==null)throw new InvalidOperationException("HistoricalBrowserOriginMissing");
+            request.Headers.TryAddWithoutValidation("Origin",expectedOrigin);
             using var response=await b.DeliveryHttp.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
             var cr=response.Content.Headers.ContentRange;var etag=response.Headers.ETag?.ToString();
             if((int)response.StatusCode!=206 || cr?.From!=start || cr.To!=start+count-1 || cr.Length!=total || response.Content.Headers.ContentLength!=count
                 || string.IsNullOrEmpty(etag) || s.Value<string>("AnonymousETag")!=null && s.Value<string>("AnonymousETag")!=etag)
                 throw new InvalidOperationException("HistoricalAnonymousRangeMismatch");
-            ArchiveRequireHeaders(s,response);
+            ArchiveRequireHeaders(s,response,expectedOrigin);
             using var hash=new PublicResourceHashSink();using var bounded=new PublicResourceBoundedWriteStream(hash,count);
             using var body=await response.Content.ReadAsStreamAsync().ConfigureAwait(false);await body.CopyToAsync(bounded,65536,token).ConfigureAwait(false);
             if(hash.Bytes!=count || hash.Finish()!=chunk.Value<string>("Sha256"))throw new InvalidOperationException("HistoricalAnonymousHashMismatch");
@@ -195,21 +197,24 @@ namespace Microi.net
             s["AnonymousETag"]=etag;s["AnonymousVerifiedChunks"]=index+1;await ArchiveWriteAsync(b,s,lease,token).ConfigureAwait(false);
             return index+1==chunks.Count;
         }
-        private static void ArchiveRequireHeaders(JObject state,HttpResponseMessage response)
+        private static void ArchiveRequireHeaders(JObject state,HttpResponseMessage response,string expectedOrigin)
         {
+            var origins=response.Headers.TryGetValues("Access-Control-Allow-Origin",out var values)?values.ToArray():Array.Empty<string>();
             if(!PublicResourceOffloadProtocol.MimeMatches(state.SelectToken("Snapshot.AssetPath").Value<string>(),response.Content.Headers.ContentType?.MediaType)
-                || !response.Headers.TryGetValues("Access-Control-Allow-Origin",out var origins) || origins.SingleOrDefault()!="*")
+                || origins.Length!=1 || origins[0]!="*" && !string.Equals(origins[0],expectedOrigin,StringComparison.Ordinal))
                 throw new InvalidOperationException("HistoricalBrowserHeadersMismatch");
         }
         private static async Task ArchiveVerifyPublicHeadersAsync(Binding b,JObject s,CancellationToken token)
         {
             var total=s.SelectToken("Snapshot.Size").Value<long>();var url=ArchiveUrl(b,s);
             using var request=new HttpRequestMessage(HttpMethod.Head,url);
-            request.Headers.TryAddWithoutValidation("Origin",PublicResourceOffloadProtocol.HttpsOrigin(b.Config.Value<string>("ApiBase")));
+            var expectedOrigin=PublicResourceOffloadProtocol.HttpsOrigin(b.Config.Value<string>("ApiBase"));
+            if(expectedOrigin==null)throw new InvalidOperationException("HistoricalBrowserOriginMissing");
+            request.Headers.TryAddWithoutValidation("Origin",expectedOrigin);
             using var response=await b.DeliveryHttp.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
             if((int)response.StatusCode!=200 || response.Content.Headers.ContentLength!=total || string.IsNullOrEmpty(s.Value<string>("AnonymousETag"))
                 || response.Headers.ETag?.ToString()!=s.Value<string>("AnonymousETag"))throw new InvalidOperationException("HistoricalAnonymousHealthMismatch");
-            ArchiveRequireHeaders(s,response);
+            ArchiveRequireHeaders(s,response,expectedOrigin);
             using var range=new HttpRequestMessage(HttpMethod.Get,url);range.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(0,0);
             using var one=await b.DeliveryHttp.SendAsync(range,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
             if((int)one.StatusCode!=206 || one.Content.Headers.ContentLength!=1 || one.Content.Headers.ContentRange?.From!=0
