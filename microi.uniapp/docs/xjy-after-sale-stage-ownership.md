@@ -101,3 +101,15 @@
 实施文件为 `src/pages/task/device.vue`、`src/utils/xjy-task.js` 与 `src/tenants/xjy/task-device-reference.mjs`。新增 `scripts/test-task-device-service-fields.mjs`，修复前复现 6 项失败，修复后相关专项共 96 项通过；专项已接入 `check:task-device-result`。架构检查通过，H5 构建及安装/维修/换芯保养在 390×844、412×915、430×932 三种视口的 9 张模拟数据截图回归通过，已人工复核状态、备注位置和底部按钮。完整 `check:ui` 因既有菜单测试依赖的历史 Git 对象 `44096d7a1` 缺失而停止，不能记为全量通过。
 
 微信小程序编译通过，已核验设备页 WXML、JS、WXSS 含备注输入、条件显隐和新按钮文案。本次仅修改本地客户端与测试，未发布小程序、未执行真实售后完成提交、未覆盖真机定位和软键盘；上线需重新编译客户端。未修改远端 V8，V8 同步状态不适用。四项同步仍为客户专属页面修复：官方商城、官方文档、通用 Skills 与 MCP 无需修改。开发工具实际 CLI/MCP/Skills 均为 6.1.7；npm 官方查询受网络权限限制，后台更新因用户目录写权限延后，未据历史缓存声称已是官方最新版本。
+
+## 完成服务页按任务类型显示字段（2026-10-26）
+
+1. `pages/native/task-feedback` 按平台 `Diy_ShouhouDD.InFormV8` 的 `VisibleFunc` 规则，回访、收款任务隐藏设备任务栏，同时不请求设备子表。安装、维修、保养、换芯等其它任务保留原设备完成校验。页面先读当前任务真实类型，再决定加载内容，避免过期路由参数导致错显。
+2. 服务费用仅收款任务显示，提交至现有应收金额字段 `Diy_ShouhouDD.ShouhouFY`。其它任务不提交该字段，避免隐藏金额被旧草稿或默认零值覆盖。
+3. 回访跟进方式由自由输入改为原生下拉。复用 `platform-sys-base-data?Action=GetSysBaseData`、`ParentKey=GenjinFS` 字典；当前选项依次为线下（3）、电话（1）、微信（2）、其它（4）。选择后分别提交 `GenjinFS=Value` 和 `GenjinFSZ=Key`，支持平台值回显和草稿恢复，不自动选择首项；加载失败可重试，历史自由文本需重新选择有效项。
+
+当前小程序完成页经 `runTaskAction('finish')` 调用 `shouhoudd_finish`，服务汇总、费用、照片及跟进方式均更新**售后订单表 `Diy_ShouhouDD`**。已通过当前租户 MCP 核对实时字段、字典及完整接口正文（v1.0.8）。本接口不新增客户跟进记录。PC 完整售后表单的 `OutFormV8` 在回访新增/修改保存成功后，另向**跟进记录表 `Diy_GenjinJL`** 新增一行；该前端事件不由本小程序完成页执行，本次未擅自增加记录生成逻辑。
+
+修改位置为 `src/pages/native/task-feedback.vue`，专项 `scripts/test-task-feedback-fields.mjs` 接入 `check:task-post-service-permission`。相关 92 项测试及完整售后后续流程检查通过，架构检查通过。H5 与微信小程序编译通过，回访、收款、保养在 390×844、412×915、430×932 的 9 组页面回归及 3 张原生下拉展开截图通过；已人工复核跟进方式回显和四个选项。未对生产任务执行完成提交，未发布体验版，未覆盖真机原生选择器及软键盘；上一轮全量 UI 检查所遇到的历史 Git 对象缺失问题仍独立存在，不宣称全量通过。
+
+本次不修改平台能力、官方商城母版、官方文档、通用 Skills 或 MCP。未写入远端 V8，接口同步不适用；开发工具版本与自动更新延后情况同上。

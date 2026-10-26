@@ -879,7 +879,17 @@ const targets = [
   },
   {
     name: 'task-feedback', route: '/#/pages/native/task-feedback?taskId=task-001&taskNo=SH202607160018&customer=滨江区实验学校&taskType=保养', selector: '.feedback-page',
-    required: ['.summary-band', '.device-row', '.bottom-bar']
+    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
+  },
+  {
+    name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-picker', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.follow-type-picker', '.bottom-bar'], expectedText: ['回访信息', '电话'],
+    forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
+  },
+  {
+    name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.amount-row', '.bottom-bar'], expectedText: ['收款', '服务费用'],
+    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
   },
   {
     name: 'mall', route: '/#/pages/mall/index', selector: '.mall-container',
@@ -1210,6 +1220,9 @@ function buildMockResponse(request) {
   mockRequestLog.push({ url, body, table, time: Date.now() });
 
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
+  if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
+    { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
+  ] };
   if (apiEngineKey === 'shouhou_equipmentdetail') return { Code: 1, Data: {
     Id: 'service-device', ShouhouDDID: 'task-001', ShebeiMC: '校园直饮机', ShebeiXH: 'JFL-S600',
     ShebeiBH: deviceDetail.ShebeiBH, KehuSBID: deviceDetail.Id, AnzhuangWZ: '教学楼一层', FuwuZT: '未完成', FuwuZTZ: '0'
@@ -1350,6 +1363,9 @@ function buildMockResponse(request) {
     return { Code: 1, Data: [orderDetail], DataCount: 1 };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
+    if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
+      ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
+    } };
     return { Code: 1, Data: taskDetail };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_dingdansp') {
@@ -2420,6 +2436,26 @@ async function main() {
         await cdp.send('Page.navigate', { url: `http://127.0.0.1:${appPort}/?visual=${Date.now()}&${safeQuery}${route}` });
         await waitForSelector(cdp, target.selector);
         await delay(900);
+        if (target.feedbackVisit) {
+          const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const picker = document.querySelector('.follow-type-picker');
+            let component = picker?.__vueParentComponent;
+            while (component && !component.proxy?.selectFollowType) component = component.parent;
+            const page = component?.proxy;
+            picker?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { options: page?.followTypeOptions?.map(item => item.Value), selected: page?.selectedFollowType?.Key };
+          })()`, returnByValue: true });
+          if (JSON.stringify(state.result.value?.options) !== JSON.stringify(['线下','电话','微信','其它']) || state.result.value.selected !== '1') fail(`回访下拉选项或回显错误: ${JSON.stringify(state.result.value)}`);
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.follow-type-picker').click()` });
+          await waitForSelector(cdp, '.uni-picker-container');
+          await delay(350);
+          const pickerState = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-container')?.innerText`, returnByValue: true });
+          if (!['线下','电话','微信','其它'].every(value => pickerState.result.value?.includes(value))) fail('跟进方式下拉面板缺少平台选项');
+          const pickerShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+          fs.writeFileSync(path.join(outputRoot, `task-feedback-visit-picker-${viewport.name}.png`), Buffer.from(pickerShot.data, 'base64'));
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-action-confirm').click()` });
+          await waitForExpression(cdp, `document.querySelector('.follow-type-value')?.innerText.includes('电话')`);
+        }
         if (target.taskDeviceForm) {
           const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
             const node = document.querySelector('.device-remark');
