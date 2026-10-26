@@ -142,6 +142,7 @@ const leadDetail = {
 const taskDetail = {
   Id: 'task-001', ShouhouFWBH: 'SH202607160018', Zhuangtai: '待服务', Leixing: '保养',
   KehuID: 'customer-001', KehuMC: '滨江区实验学校', KehuLXRR: '李老师', KehuDH: '13800001234',
+  AnzhuangLXR: '陈师傅', AnzhuangLXRDH: '13900006688',
   Chengshi: '["浙江省","杭州市","滨江区"]', Dizhi: '江南大道 88 号', AnzhuangWZ: '教学楼一层饮水间',
   DingdanID: 'order-001', DingdanBH: 'DD202512080032', YujiSHSJ: '2026-07-16 14:00:00', YuyueSJ: '2026-07-16 13:30:00',
   JiedanSJ: '2026-07-16 08:45:00', ShouhouRYID: 'user-001', ShouhouRY: '张服务', ShouhouRYDH: '13900001234',
@@ -306,6 +307,8 @@ const deviceIotTable = {
 };
 
 let visualIoTControlMode = '';
+let visualTaskTypeCounts = false;
+const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
 const deviceIotFields = [
   { Id: 'control-feedback', Name: 'IoTControlFeedback', Label: '远程控制反馈', Component: 'StaticText', Visible: 1, AppVisible: 1, Sort: 1, Tab: 'device-iot', Config: '{}' },
   ...['PowerOn', 'PowerOff', 'Standby', 'CoolingOn', 'CoolingOff', 'HeatingOn', 'HeatingOff', 'FilterReset', 'Status'].map((name, index) => ({
@@ -505,6 +508,9 @@ function visualTable(tableKey) {
 function visualFields(tableKey) {
   const table = visualTable(tableKey);
   const normalized = String(table.Name || '').toLowerCase();
+  if (normalized === 'diy_shouhousp') return ['JieguoTP', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP', 'ShipinSC'].map(Name => ({
+    Id: `visual-service-photo-${Name}`, Name, Label: Name, Component: 'ImgUpload', Visible: 1, AppVisible: 1, Config: '{}'
+  }));
   if (normalized === 'sys_user') return sysUserFields;
   if (normalized === 'diy_anli') return customerCaseFields;
   if (normalized === 'diy_anlice_child') return casebookCaseFields;
@@ -535,6 +541,7 @@ function visualFields(tableKey) {
     Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}',
     ...(normalized === 'diy_kehu' ? { Tab: ['LianxiR', 'LianxiDH'].includes(Name) ? 'customer-contacts' : 'customer-basic' } : {})
   }));
+  if (normalized === 'diy_shouhoudd') fields.push(visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100));
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
     TableChildTableId: 'visual-table-diy_dingdan', TableChildSysMenuId: 'visual-menu-diy_dingdan', TableChildSysMenuName: '合同订单', TableChildFkFieldName: 'KehuID', TableChild: { PrimaryTableFieldName: 'Id' }
   }) });
@@ -618,6 +625,12 @@ function periodCount(body, fallback) {
 }
 
 const targets = [
+  ...['安装', '维修', '换芯保养'].map((type, index) => ({
+    name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
+    selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
+    required: ['.device-remark', '.device-remark__input', '.bottom-bar'], expectedText: ['待安装', '重新定位', '备注'],
+    forbiddenText: type === '安装' ? ['处理结果', '结果照片'] : ['安装验收照片']
+  })),
   {
     name: 'home-header', route: '/#/pages/workspace/index', selector: '.home-page',
     required: ['.home-header', '.brand-logo', '.brand-name', '.topbar-actions'],
@@ -726,8 +739,14 @@ const targets = [
   {
     name: 'task-list', route: '/#/pages/task/list', selector: '.task-page',
     required: ['.mci-page-shell__title', '.state-card', '.period-chip', '.task-card', '.task-card__phone .icon-action', '.task-card__actions'],
-    expectedText: ['售后任务', '去年', '客户联系人', '客户电话', '设备数量', '2 台', '更多'],
+    expectedText: ['售后任务', '去年', '安装联系人', '安装联系人电话', '陈师傅', '13900006688', '设备数量', '2 台', '更多'],
     forbiddenText: ['进入任务']
+  },
+  {
+    name: 'task-list-all-types', route: '/#/pages/task/list?scope=all', selector: '.task-page .task-card', selectorAfterClick: '.task-page',
+    taskTypeCounts: true,
+    required: ['.type-chip', '.task-card'], expectedText: ['安装联系人', '安装联系人电话', '陈师傅', '13900006688'],
+    forbiddenText: ['客户联系人', '客户电话']
   },
   {
     name: 'task-list-actions', route: '/#/pages/task/list', selector: '.task-page',
@@ -869,7 +888,17 @@ const targets = [
   },
   {
     name: 'task-feedback', route: '/#/pages/native/task-feedback?taskId=task-001&taskNo=SH202607160018&customer=滨江区实验学校&taskType=保养', selector: '.feedback-page',
-    required: ['.summary-band', '.device-row', '.bottom-bar']
+    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
+  },
+  {
+    name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-picker', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.follow-type-picker', '.bottom-bar'], expectedText: ['回访信息', '电话'],
+    forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
+  },
+  {
+    name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.amount-row', '.bottom-bar'], expectedText: ['收款', '服务费用'],
+    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
   },
   {
     name: 'mall', route: '/#/pages/mall/index', selector: '.mall-container',
@@ -1200,6 +1229,13 @@ function buildMockResponse(request) {
   mockRequestLog.push({ url, body, table, time: Date.now() });
 
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
+  if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
+    { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
+  ] };
+  if (apiEngineKey === 'shouhou_equipmentdetail') return { Code: 1, Data: {
+    Id: 'service-device', ShouhouDDID: 'task-001', ShebeiMC: '校园直饮机', ShebeiXH: 'JFL-S600',
+    ShebeiBH: deviceDetail.ShebeiBH, KehuSBID: deviceDetail.Id, AnzhuangWZ: '教学楼一层', FuwuZT: '未完成', FuwuZTZ: '0'
+  } };
   if (apiEngineKey === 'xjy-order-draft' || apiEngineKey === 'xjy-order-renewal') return orderDraftMock(apiEngineKey, body);
   if (lowerUrl.includes('/formengine/addformdata') && String(table).toLowerCase() === 'diy_dingdan') return saveVisualRenewalOrder(body);
   if (apiEngineKey === 'xjy-order-contract-totals') {
@@ -1273,6 +1309,12 @@ function buildMockResponse(request) {
     return { Code: 1, Data: matches, DataCount: matches.length };
   }
   if (lowerUrl.includes('moduleengine/gettabledata') || apiEngineKey === 'platform-module-data') {
+    if (visualTaskTypeCounts && table === 'Diy_ShouhouDD') {
+      const selectedType = (body._Where || []).find(item => item.Name === 'Leixing')?.Value;
+      const selectedState = (body._Where || []).find(item => item.Name === 'Zhuangtai')?.Value;
+      const count = selectedType ? visualAuthorizedTaskTypeCounts[selectedType] || 0 : selectedState ? ({ '待接单': 215, '待服务': 7, '待客服验收': 1 }[selectedState] || 0) : 228;
+      return { Code: 1, Data: body._SelectFields?.length === 1 ? [] : [taskDetail], DataCount: count };
+    }
     const result = moduleRows[table] || { rows: [], count: 0, statistics: {} };
     const effectiveCount = periodCount(body, result.count);
     const pageIndex = Math.max(1, Number(body._PageIndex || 1));
@@ -1336,6 +1378,9 @@ function buildMockResponse(request) {
     return { Code: 1, Data: [orderDetail], DataCount: 1 };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
+    if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
+      ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
+    } };
     return { Code: 1, Data: taskDetail };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_dingdansp') {
@@ -1350,6 +1395,11 @@ function buildMockResponse(request) {
     return { Code: 1, Data: products.find((item) => item.Id === body.Id) || products[0] };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_KehuSB' || lowerUrl.includes('diy_kehusb'))) {
+    // 任务详情夹具按真实投影返回，防止漏取状态/备注却被全量模拟响应掩盖。
+    if (body._SelectFields?.includes('KehuSB_Lat')) {
+      const row = { ...deviceDetail, ShebeiZT: '待安装', Beizhu: '完工后检查进水阀与管路' };
+      return { Code: 1, Data: Object.fromEntries(body._SelectFields.map(key => [key, row[key]])) };
+    }
     return { Code: 1, Data: deviceDetail };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_yuelong_device') {
@@ -1399,6 +1449,8 @@ function buildMockResponse(request) {
     return { Code: 1, Data: [...related, ...menus.filter(menu => menu.DiyTableName !== 'diy_dingdanxq_relation')] };
   }
   if (apiEngineKey === 'type-tongji') {
+    // 故意保留旧统计全零，只有前端真正复用授权列表计数才能通过截图断言。
+    if (visualTaskTypeCounts) return { Code: 1, Data: Object.keys(visualAuthorizedTaskTypeCounts).map(Value => ({ Value, count: 0 })), DataAppend: { PeriodCounts: { month: 228 } } };
     return {
       Code: 1,
       Data: [{ Value: '安装', count: 1 }, { Value: '维修', count: 2 }, { Value: '保养', count: 3 }, { Value: '换芯+保养', count: 1 }, { Value: '投诉', count: 0 }],
@@ -2372,6 +2424,7 @@ async function main() {
       });
       for (const target of activeTargets) {
         visualIoTControlMode = target.iotControlMode || '';
+        visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
         if (target.name === 'directory') directoryCardRevision = 1;
         currentContext = `${target.name}/${viewport.name}`;
@@ -2401,6 +2454,43 @@ async function main() {
         await cdp.send('Page.navigate', { url: `http://127.0.0.1:${appPort}/?visual=${Date.now()}&${safeQuery}${route}` });
         await waitForSelector(cdp, target.selector);
         await delay(900);
+        if (target.taskTypeCounts) {
+          await waitForExpression(cdp, `[...document.querySelectorAll('.type-chip')].some(item => item.innerText.replace(/\\s/g,'') === '安装8')`);
+          const state = await cdp.send('Runtime.evaluate', { expression: `({ scope: document.querySelector('.scope-chip.active')?.innerText, types: [...document.querySelectorAll('.type-chip')].map(item => item.innerText.replace(/\\s/g,'')) })`, returnByValue: true });
+          if (state.result.value?.scope !== '全部有权' || !['安装8','维修2','保养37','换芯+保养96'].every(value => state.result.value.types.includes(value))) fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
+        }
+        if (target.feedbackVisit) {
+          const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const picker = document.querySelector('.follow-type-picker');
+            let component = picker?.__vueParentComponent;
+            while (component && !component.proxy?.selectFollowType) component = component.parent;
+            const page = component?.proxy;
+            picker?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { options: page?.followTypeOptions?.map(item => item.Value), selected: page?.selectedFollowType?.Key };
+          })()`, returnByValue: true });
+          if (JSON.stringify(state.result.value?.options) !== JSON.stringify(['线下','电话','微信','其它']) || state.result.value.selected !== '1') fail(`回访下拉选项或回显错误: ${JSON.stringify(state.result.value)}`);
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.follow-type-picker').click()` });
+          await waitForSelector(cdp, '.uni-picker-container');
+          await delay(350);
+          const pickerState = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-container')?.innerText`, returnByValue: true });
+          if (!['线下','电话','微信','其它'].every(value => pickerState.result.value?.includes(value))) fail('跟进方式下拉面板缺少平台选项');
+          const pickerShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+          fs.writeFileSync(path.join(outputRoot, `task-feedback-visit-picker-${viewport.name}.png`), Buffer.from(pickerShot.data, 'base64'));
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-action-confirm').click()` });
+          await waitForExpression(cdp, `document.querySelector('.follow-type-value')?.innerText.includes('电话')`);
+        }
+        if (target.taskDeviceForm) {
+          const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const node = document.querySelector('.device-remark');
+            const input = node?.querySelector('textarea');
+            const headings = [...document.querySelectorAll('.device-page .section-heading')].map(item => item.innerText);
+            node?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { remark: input?.value, headings };
+          })()`, returnByValue: true });
+          if (state.result.value?.remark !== '完工后检查进水阀与管路') fail(`任务设备备注未从档案回显: ${JSON.stringify(state.result.value)}`);
+          const headings = state.result.value.headings.join(' ');
+          if (target.taskDeviceForm === '安装' ? /处理结果|结果照片/.test(headings) || !headings.includes('安装验收照片') : !/处理结果/.test(headings) || !/结果照片/.test(headings)) fail(`任务处理区显隐错误: ${headings}`);
+        }
         const renewalFlow = target.renewalFlow ? await testOrderRenewalFlow(cdp, viewport, { save: target.renewalSave === true }) : null;
         if (target.invokeMethod) {
           const invocation = await cdp.send('Runtime.evaluate', {
