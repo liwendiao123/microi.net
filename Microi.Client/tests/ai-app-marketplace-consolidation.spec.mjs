@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -10,6 +11,15 @@ const platformRelease = JSON.parse(await readFile(new URL("../../Microi.Server/O
 const platformSource = new URL(`../../${platformRelease.SourceRoot}/`, import.meta.url);
 const marketplaceSource = await readFile(new URL("src/Marketplace.vue", platformSource), "utf8");
 const marketplaceCompactCss = await readFile(new URL("src/marketplace-compact.css", platformSource), "utf8");
+const { parse } = createRequire(import.meta.url)("acorn");
+const previewHelpers = await import(new URL("src/application-preview-entry.js", platformSource));
+const marketplaceScript = marketplaceSource.split("<script setup>")[1].split("</script>")[0];
+const previewFunctionNames = ["canonicalBase", "canonicalBaseSafe", "sameAsCurrent", "appName", "installedVersion", "findInstalled", "findInstalledApplication", "parseUploadUrl", "resolveRuntimePreviewUrl", "runtimePreviewUrl", "openAppPreview"];
+const previewFunctions = parse(marketplaceScript, { ecmaVersion: "latest", sourceType: "module" }).body
+    .filter(node => node.type === "FunctionDeclaration" && previewFunctionNames.includes(node.id.name));
+assert.deepEqual(previewFunctions.map(node => node.id.name).sort(), [...previewFunctionNames].sort(), "必须测试已发布源码中的完整预览函数及真实依赖");
+const previewSource = previewFunctions.map(node => marketplaceScript.slice(node.start, node.end)).join("\n");
+const legacyPreviewUrl = "https://file.microi.net/itdos/micro-app/preview-app/v1.0.0/index.html";
 
 test("旧 AI 应用入口稳定跳转到统一应用商城", () => {
     assert.match(permissionSource, /to\.path === "\/mci-ai-app"/);
@@ -35,20 +45,17 @@ test("应用商城微服务在卡片和详情中承载 AI 应用预览与开发�
     assert.match(marketplaceSource, /async function openAppPreview\(app\)/);
 });
 
-function previewHarness({ result, publicApp = true, url = "https://file.microi.net/app/index.html", blocked = false, reject = false, changeTenant = false } = {}) {
+function previewHarness({ result, publicApp = true, url = legacyPreviewUrl, blocked = false, reject = false, changeTenant = false } = {}) {
     const events = [];
-    const context = { apiBase: "https://api.itdos.com", osClient: "iTdos", currentUser: { Id: "user-a" } };
+    const context = { apiBase: "https://api.itdos.com", osClient: "iTdos", fileServer: "https://file.microi.net", currentUser: { Id: "user-a" } };
     const target = {
         set opener(value) { events.push(["opener", value]); },
         location: { replace(value) { events.push(["navigate", value]); } },
         close() { events.push(["close"]); }
     };
-    const source = marketplaceSource.split(/\r?\n/).find(line => line.startsWith("async function openAppPreview(app)"));
-    assert.ok(source, "必须测试已发布源码中的真实预览函数");
-    const open = runInNewContext(`${source}\nopenAppPreview`, {
-        URL, context,
-        runtimePreviewUrl: () => url,
-        isPublicApp: () => publicApp,
+    const open = runInNewContext(`${previewSource}\nopenAppPreview`, {
+        URL, context, ...previewHelpers,
+        installedVersions: { value: [] }, installedApplications: { value: [] }, effectiveSource: { value: null },
         showMessage: (...args) => events.push(["message", ...args]),
         window: { location: { origin: "https://web.microi.net" }, open: (...args) => { events.push(["open", ...args]); return blocked ? null : target; } },
         client: { post: async (path, body, options) => {
@@ -58,7 +65,7 @@ function previewHarness({ result, publicApp = true, url = "https://file.microi.n
             return result;
         } }
     });
-    return { events, open };
+    return { events, open: app => open({ AppKey: "preview-app", ApplicationType: "Web", IsPublic: publicApp ? 1 : 0, OsClient: "iTdos", StoreApiBase: context.apiBase, StoreOsClient: "iTdos", _FileServer: context.fileServer, PreviewUrl: url, ...app }) };
 }
 
 test("公开预览仅选择已验证 HTTPS 副本，且在异步查询前隔离 opener", async () => {
@@ -66,7 +73,7 @@ test("公开预览仅选择已验证 HTTPS 副本，且在异步查询前隔离 
     await h.open({});
     assert.deepEqual(h.events, [
         ["open", "about:blank", "_blank"], ["opener", null],
-        ["resolve", "/apiengine/mci-file-resource-public-url", "app/index.html", false],
+        ["resolve", "/apiengine/mci-file-resource-public-url", "itdos/micro-app/preview-app/v1.0.0/index.html", false],
         ["navigate", "https://hub.microi.net:1120/itdos/verified/index.html"]
     ]);
 });
@@ -80,7 +87,7 @@ test("未就绪、失败或非 HTTPS 副本均保留原公开入口", async () =
     ]) {
         const h = previewHarness(options);
         await h.open({});
-        assert.deepEqual(h.events.at(-1), ["navigate", "https://file.microi.net/app/index.html"]);
+        assert.deepEqual(h.events.at(-1), ["navigate", legacyPreviewUrl]);
     }
 });
 
@@ -88,11 +95,20 @@ test("私有预览不查询公开副本，切换租户后关闭待导航窗口",
     const privatePreview = previewHarness({ publicApp: false });
     await privatePreview.open({});
     assert.equal(privatePreview.events.some(event => event[0] === "resolve"), false);
-    assert.deepEqual(privatePreview.events.at(-1), ["navigate", "https://file.microi.net/app/index.html"]);
+    assert.deepEqual(privatePreview.events.at(-1), ["navigate", legacyPreviewUrl]);
     const switched = previewHarness({ changeTenant: true, result: { Code: 1, Data: { UseBackup: true, Url: "https://hub.microi.net/x" } } });
     await switched.open({});
     assert.deepEqual(switched.events.at(-1), ["close"]);
     assert.equal(switched.events.some(event => event[0] === "navigate"), false);
+});
+
+test("当前公开预览交给原生 API 入口，继续隔离 opener 且不查询旧标量副本", async () => {
+    const h = previewHarness({ url: "https://file.microi.net/itdos/micro-app/preview-app/index.html" });
+    await h.open({});
+    assert.deepEqual(h.events, [
+        ["open", "about:blank", "_blank"], ["opener", null],
+        ["navigate", "https://api.itdos.com/micro-app/iTdos/preview-app/index.html"]
+    ]);
 });
 
 test("没有运行入口或浏览器拦截窗口时明确提示", async () => {
