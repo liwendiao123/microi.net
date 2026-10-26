@@ -4,11 +4,11 @@
  */
 /*
  * ApiEngineKey: mci-file-resource-runtime
- * Version: v1.0.5
+ * Version: v1.0.6
  * 公有热点运行控制面：只传动作和应用身份，可信后端负责身份、完整日采集、复制与切流。
  * 不接受流量、摘要、Ready、Provider、URL或凭据。复制请求持久入队，禁止HTTP长时间传文件。
  */
-var allowedActions = ['Capabilities', 'ProbeBackup', 'Collect', 'Status', 'List', 'Prepare', 'PinHistoricalHotspot', 'Disable', 'Enable', 'RegisterPublicObject', 'EnablePublicObject', 'DisablePublicObject', 'ListPublicObjects'];
+var allowedActions = ['Capabilities', 'ProbeBackup', 'Collect', 'Status', 'List', 'Prepare', 'PinHistoricalHotspot', 'Disable', 'Enable', 'RegisterPublicObject', 'PinHistoricalPublicObject', 'EnablePublicObject', 'DisablePublicObject', 'ListPublicObjects'];
 var action = String(V8.Param.Action || 'Status');
 if (allowedActions.indexOf(action) < 0) return { Code: 0, Msg: 'UnknownOffloadAction' };
 var allowed = ['Action', 'SourceTenant', 'AppKey', 'ObjectKey', 'OsClient', 'ApiEngineKey', 'ApiAddress', '_InvokeType', '_Lang'];
@@ -20,7 +20,7 @@ if (input.TestParam1 != null && (typeof input.TestParam1 === 'object' || String(
 var rejected = Object.keys(input).filter(function (key) { return allowed.indexOf(key) < 0 && hostFields.indexOf(key) < 0; });
 if (rejected.length) return { Code: 0, Msg: 'UnsupportedOffloadArgument', Data: { RejectedArgumentNames: rejected } };
 var request = { Action: action };
-var generic = ['RegisterPublicObject', 'EnablePublicObject', 'DisablePublicObject', 'ListPublicObjects'].indexOf(action) >= 0;
+var generic = ['RegisterPublicObject', 'PinHistoricalPublicObject', 'EnablePublicObject', 'DisablePublicObject', 'ListPublicObjects'].indexOf(action) >= 0;
 if ((generic && (input.SourceTenant != null || input.AppKey != null)) || (!generic && input.ObjectKey != null) || (action === 'ListPublicObjects' && input.ObjectKey != null)) return { Code: 0, Msg: 'UnsupportedOffloadArgument' };
 if (generic && action !== 'ListPublicObjects') {
     if (typeof input.ObjectKey !== 'string' || !input.ObjectKey || input.ObjectKey.length > 1000) return { Code: 0, Msg: 'InvalidPublicObjectKey' };

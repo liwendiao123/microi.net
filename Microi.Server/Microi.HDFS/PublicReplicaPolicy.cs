@@ -69,8 +69,24 @@ namespace Microi.net
 
         internal static bool Matches(string actual, string expected)
         {
-            try { return JToken.DeepEquals(Parse(actual), Parse(expected)); }
+            try { return JToken.DeepEquals(NormalizeResourceOrder(actual), NormalizeResourceOrder(expected)); }
             catch { return false; }
+        }
+
+        private static JObject NormalizeResourceOrder(string json)
+        {
+            var policy = Parse(json);
+            // MinIO 从 Go map 序列化资源集合，连续读取也可能返回不同顺序。
+            // 仅按无序集合比较 Resource 字符串数组，避免把顺序变化误判为策略漂移。
+            // 不改写提交的策略正文，也不归一化条件或未知字段。
+            foreach (var statement in ((JArray)policy["Statement"]).OfType<JObject>())
+            {
+                if (!(statement["Resource"] is JArray resources)) continue;
+                if (resources.Any(value => value.Type != JTokenType.String))
+                    throw new InvalidOperationException("BackupPublicPolicyInvalid");
+                statement["Resource"] = new JArray(resources.Values<string>().OrderBy(value => value, StringComparer.Ordinal));
+            }
+            return policy;
         }
 
         // The SDK adapter uses this exact sequence for both Allow and Revoke. Unknown SET results are reconciled read-only.

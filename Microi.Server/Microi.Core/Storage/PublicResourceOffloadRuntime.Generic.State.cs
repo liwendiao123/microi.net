@@ -52,6 +52,7 @@ namespace Microi.net
         {
             ["ObjectKey"] = state["ObjectKey"], ["State"] = state["State"], ["Enabled"] = state["Enabled"],
             ["ResourceId"] = state["ResourceId"], ["SourceRevision"] = state["SourceRevision"],
+            ["HistoricalObjectSelection"] = state["HistoricalObjectSelection"], ["PendingHistoricalObjectSelection"] = state["PendingHistoricalObjectSelection"],
             ["CopiedBytes"] = state["CopiedBytes"], ["Qualification"] = state["Qualification"], ["OffloadPreference"] = state["OffloadPreference"],
             ["HealthValidUntilUtc"] = state["HealthValidUntilUtc"], ["LastErrorCode"] = state["LastErrorCode"],
             ["RetryAtUtc"] = state["RetryAtUtc"], ["UpdatedAtUtc"] = state["UpdatedAtUtc"],
@@ -126,6 +127,7 @@ namespace Microi.net
 
         private static async Task<DosResult> GenericManageAsync(Binding b, string action, string objectKey, CancellationToken token)
         {
+            if (action == "PinHistoricalPublicObject") return await GenericPinHistoricalAsync(b, objectKey, token).ConfigureAwait(false);
             if (action == "ListPublicObjects") return new DosResult(1, await GenericListAsync(b).ConfigureAwait(false));
             objectKey = GenericPublicResourcePlanner.ObjectKey(objectKey);
             JObject outcome = null;

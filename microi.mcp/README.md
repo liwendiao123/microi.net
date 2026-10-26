@@ -386,3 +386,9 @@ AI：[调用 microi_generate_system(dryRun:false, confirmExecution:"EXECUTE") �
 ## License
 
 MIT
+
+### 历史公开热点的原生纳入（后端 8.7.7 及配套系统日志包）
+
+先按 `microi_codex(action="profiles")` 发现连接并回读当前能力。沿用标准 `microi_run_engine` 调用拥有方 Managed `mci-file-resource-runtime`，参数 `{Action:"PinHistoricalPublicObject",ObjectKey:"packages/example/v1.json"}`，`confirmExecution` 为该 ApiEngineKey。只有当前主租户平台管理员可执行；无需新增临时引擎、HTTP 或 SQL 通道。调用只登记经过当前源公开 HEAD 检查的人工选择，不接受调用方流量、SHA、URL或密钥，也不等于复制完成；用 `ListPublicObjects` / `Status` 回读。显式暂停不会被 Pin 恢复。
+
+公开选择仍通过 `mci-file-resource-public-url` 的 `{ObjectKeys:["packages/example/v1.json"]}` 或原生 `GetPublicResourceBackupUrls`。成功行除 `UseBackup/Url` 外提供签名副本的 `VerifiedSha256/VerifiedSize`；商城下载须与当前权威精确版本包指针匹配，并校验同响应 Binding 的 origin、公有桶和配置摘要，不能凭 SourceRevision 当文件 SHA。旧后端缺动作或证明时拒绝纳入/回原地址，不降级通用表写 Ready。JSON 只原样复制、单对象仍限 64 MiB；私有对象及缺可信依赖清单的独立 JS/CSS 未开放。

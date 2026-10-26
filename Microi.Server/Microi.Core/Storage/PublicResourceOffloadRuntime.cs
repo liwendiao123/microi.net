@@ -274,13 +274,14 @@ return 1";
                     ["RuntimeRoutingEnabled"] = true, ["PrivateRoutingSupported"] = false,
                     ["PersistentPreference"] = PersistentPreferenceMode, ["DurableStateRequired"] = true,
                     ["GenericPublicObjectsProtocol"] = "GenericPublicResourceRoutes/1", ["GenericCopyResume"] = "PrivateVerifiedChunks/1",
+                    ["HistoricalPublicObjectSelection"] = GenericHistoricalSelectionMode, ["OpaqueJsonLeafSupport"] = true,
                     ["GenericStandaloneScriptSupport"] = "RequiresCurrentCommittedDependencyManifest",
                     ["GenericObjectMaxBytes"] = GenericObjectByteLimit, ["GenericDependencyMaxObjects"] = GenericAssetLimit,
-                    ["Actions"] = new JArray("Capabilities", "ProbeBackup", "Collect", "List", "Status", "Prepare", "PinHistoricalHotspot", "Disable", "Enable", "RegisterPublicObject", "EnablePublicObject", "DisablePublicObject", "ListPublicObjects"),
+                    ["Actions"] = new JArray("Capabilities", "ProbeBackup", "Collect", "List", "Status", "Prepare", "PinHistoricalHotspot", "Disable", "Enable", "RegisterPublicObject", "PinHistoricalPublicObject", "EnablePublicObject", "DisablePublicObject", "ListPublicObjects"),
                     ["ScheduledJobId"] = ScheduledJobId, ["SchedulerProtocol"] = "PublicResourceOffloadScheduler/1",
                     ["Scope"] = "StorageOwnerPublicRuntimeGroups", ["Retention"] = "KeepVerifiedSourceVersionUntilDisabledOrChanged"
                 });
-                if (action == "RegisterPublicObject" || action == "EnablePublicObject" || action == "DisablePublicObject" || action == "ListPublicObjects")
+                if (action == "PinHistoricalPublicObject" || action == "RegisterPublicObject" || action == "EnablePublicObject" || action == "DisablePublicObject" || action == "ListPublicObjects")
                     return await GenericManageAsync(binding, action, request.Value<string>("ObjectKey"), cancellationToken).ConfigureAwait(false);
                 if (action == "ProbeBackup")
                 {
@@ -300,7 +301,8 @@ return 1";
             catch (OperationCanceledException) { throw; }
             catch (Exception error)
             {
-                var code = error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "PublicOffloadOperationFailed";
+                var code = request.Value<string>("Action") == "PinHistoricalPublicObject" ? GenericErrorCode(error)
+                    : error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "PublicOffloadOperationFailed";
                 return new DosResult(0, null, code);
             }
         }

@@ -17,6 +17,8 @@ export const policyFields = [
 
 export default {
   ownerAppId: 'app.microi.sys-log', protocol: 'ManagedFileResource/1',
+  minimumNativeServerVersion: '8.7.7', historicalPublicObjectAction: 'PinHistoricalPublicObject',
+  publicObjectVerifiedByteProof: ['VerifiedSha256', 'VerifiedSize'],
   runtimeRoutingEnabled: false, trustedCollectorsEnabled: false, replicaWorkersEnabled: false,
   nativeRuntimeProtocol: 'GenericPublicResourceRoutes/1', nativeCapabilityProbeRequired: true,
   tables: [

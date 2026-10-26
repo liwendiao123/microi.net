@@ -106,7 +106,12 @@ export function configureFileResourceCandidate(input, name) {
   if (name === 'app.microi.sys-log.json') {
     assert.equal(pkg.PackageInfo.AppId, manifest.ownerAppId);
     addOwnedTables(pkg);
-    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.0.5', 'mci-file-resource-public-url': 'v1.0.5', 'mci-file-resource-scheduler': 'v1.0.0' };
+    // Historical public-object selection and verified byte proof require this native version.
+    const currentFloor = String(pkg.PackageInfo.ServerMinVersion || '').replace(/^v/, '').split('.').map(Number);
+    if (!currentFloor.length || currentFloor.some(Number.isNaN) || currentFloor[0] < 8
+      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 7))
+      pkg.PackageInfo.ServerMinVersion = '8.7.7';
+    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.0.6', 'mci-file-resource-public-url': 'v1.1.1', 'mci-file-resource-scheduler': 'v1.0.0' };
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};
     for (const definition of manifest.engines) {
       const key = definition.key, prior = pkg.SysApiEngines.find(x => x.ApiEngineKey === key);

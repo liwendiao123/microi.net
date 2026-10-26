@@ -2,7 +2,7 @@
  * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-file-resource-public-url
  * 从可信官方源安装、更新或重新安装将恢复本接口；不承载租户个性化代码。
  */
-/* Version: v1.1.0
+/* Version: v1.1.1
  * 匿名只读公开选择；空 ObjectKeys 仅返回当前公开绑定，不读文件正文或触发复制。
  */
 var param = V8.Param || {};

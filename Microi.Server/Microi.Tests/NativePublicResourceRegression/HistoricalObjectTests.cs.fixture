@@ -1,0 +1,133 @@
+using System;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        public static async Task RunHistoricalPublicObjectTests()
+        {
+            var auto = new Fixture(); var ab = TestBinding(auto); var autoKey = "packages/automatic/v1.json";
+            auto.Source.Bytes[autoKey] = Encoding.UTF8.GetBytes("{\"raw\":true}");
+            await Qualify(ab,autoKey);
+            var automatic = await PrepareGenericAsync(ab,autoKey,CancellationToken.None);
+            Program.Check(automatic.Value<string>("State") == "Ready","qualified JSON also follows automatic threshold worker");
+            Program.Check((await GenericReadAsync(ab,autoKey)).SelectToken("OffloadPreference.ExplicitHistoricalSelection")?.Value<bool>() == false,
+                "automatic JSON keeps actual qualification rather than manual authorization");
+            var f = new Fixture(); var b = TestBinding(f); var key = "packages/public-app/v1.2.3.json";
+            var opaque = Encoding.UTF8.GetBytes("{\"privateReference\":\"https://files.example.test/private/example.bin\",\"js\":\"../run.js\"}");
+            f.Source.Bytes[key] = opaque;
+            var first = await GenericManageAsync(b,"PinHistoricalPublicObject",key,CancellationToken.None);
+            Program.Check(first.Code == 1,"historical exact public object can be explicitly selected");
+            var selected = await GenericReadAsync(b,key);
+            Program.Check(selected.Value<string>("State") != "Ready" && f.Source.Opens == 0 && f.PublicWrites == 0,"Pin is intent and performs no body copy or Ready write");
+            Program.Check(selected["Qualification"] == null && await GenericQualificationAsync(b,key) == null,"manual selection does not fabricate 24h traffic");
+            Program.Check(selected["OffloadPreference"] == null && selected["PendingHistoricalObjectSelection"] is JObject,"preference waits for worker source revalidation");
+            var batch = (JObject)(await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None)).Data;
+            Program.Check(batch.SelectToken("Routes[0].UseBackup")?.Value<bool>() == false,"registered not Ready falls back");
+            var stamp = selected.SelectToken("PendingHistoricalObjectSelection.SelectedAtUtc").Value<long>();
+            await GenericManageAsync(b,"PinHistoricalPublicObject",key,CancellationToken.None);
+            Program.Check((await GenericReadAsync(b,key)).SelectToken("PendingHistoricalObjectSelection.SelectedAtUtc").Value<long>() == stamp,"pending selection replay keeps original audit timestamp");
+            var ready = await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(ready.Value<string>("State") == "Ready","opaque JSON completes real worker path");
+            var state = await GenericReadAsync(b,key);
+            Program.Check(((JArray)state["Assets"]).Count == 1 && f.Source.Opens == 1,"JSON references are neither parsed nor copied");
+            Program.Check(f.Objects["public:" + state.Value<string>("TargetPrefix") + key].SequenceEqual(opaque),"JSON bytes remain identical at NAS");
+            Program.Check(state.SelectToken("OffloadPreference.ExplicitHistoricalSelection")?.Value<bool>() == true
+                && state.SelectToken("OffloadPreference.FirstQualification")?.Type == JTokenType.Null,"manual authorization is distinct from threshold proof");
+            batch = (JObject)(await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None)).Data;
+            var row = (JObject)batch.SelectToken("Routes[0]"); var asset = (JObject)((JArray)state["Assets"])[0];
+            Program.Check(row.Value<bool>("UseBackup") && row.Value<string>("VerifiedSha256") == asset.Value<string>("Sha256")
+                && row.Value<long>("VerifiedSize") == opaque.Length,"resolver exposes verified raw digest and size");
+            Program.Check(batch.SelectToken("Binding.TargetConfigHash")?.Value<string>() == row.Value<string>("TargetConfigHash")
+                && row.Value<string>("Url").StartsWith("https://nas.example.test/public-bucket/"),"route proof is bound to returned NAS origin bucket and configuration");
+            var revision = state.Value<string>("DurableRevision");
+            await GenericManageAsync(b,"PinHistoricalPublicObject",key,CancellationToken.None);
+            Program.Check((await GenericReadAsync(b,key)).Value<string>("DurableRevision") == revision && f.Source.Opens == 1,"completed selection replay is idempotent without durable churn or recopy");
+            await Qualify(b,key,1);
+            f.Redis.Strings.Clear(); f.Redis.Sets.Clear();
+            await RestoreDurableIndexesAsync(b,CancellationToken.None);
+            await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(HasPersistentPreference(b,await GenericReadAsync(b,key)) && f.Source.Opens == 1,"low traffic and Redis loss retain primary signed manual preference");
+            f.Source.Bytes[key] = Encoding.UTF8.GetBytes("{\"new\":true}"); f.Source.Versions[key] = new string('d',64);
+            ready = await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(ready.Value<string>("State") == "Ready" && f.Source.Opens == 2 && f.Revokes >= 1,"content change revalidates recopies and revokes old owned grant");
+            Program.Check(HasPersistentPreference(b,await GenericReadAsync(b,key)),"same logical source retains long term preference after content update");
+            await GenericManageAsync(b,"DisablePublicObject",key,CancellationToken.None);
+            await GenericManageAsync(b,"PinHistoricalPublicObject",key,CancellationToken.None);
+            Program.Check((await GenericReadAsync(b,key)).Value<bool>("Enabled") == false,"historical Pin cannot undo explicit pause");
+            await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(f.Granted.Count == 0,"paused object loses old public NAS authorization");
+            await GenericManageAsync(b,"EnablePublicObject",key,CancellationToken.None);
+            ready = await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(ready.Value<string>("State") == "Ready" && f.Source.Opens == 2,"explicit enable reuses verified same content after checks");
+            f.Source.Private.Add(key);
+            batch = (JObject)(await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None)).Data;
+            Program.Check(!batch.SelectToken("Routes[0].UseBackup").Value<bool>(),"current source privacy immediately rejects resolver");
+            await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(f.Granted.Count == 0,"private change revokes prior public copy");
+
+            var privateFixture = new Fixture(); var pb = TestBinding(privateFixture);
+            privateFixture.Source.Bytes[key] = opaque; privateFixture.Source.Private.Add(key);
+            var rejected = false;
+            try { await GenericManageAsync(pb,"PinHistoricalPublicObject",key,CancellationToken.None); }
+            catch (InvalidOperationException e) { rejected = e.Message == "CurrentPublicSourceAclRequired"; }
+            Program.Check(rejected && privateFixture.Durable.Rows.Count == 0 && privateFixture.Source.Opens == 0,"private object Pin rejected before durable admission");
+
+            var unsupported = new Fixture(); var ub = TestBinding(unsupported); var script = "scripts/entry.js";
+            unsupported.Source.Bytes[script] = Encoding.UTF8.GetBytes("import './private.js';"); rejected = false;
+            try { await GenericManageAsync(ub,"PinHistoricalPublicObject",script,CancellationToken.None); }
+            catch (InvalidOperationException e) { rejected = e.Message == "GenericCommittedDependencyManifestRequired"; }
+            Program.Check(rejected && unsupported.Durable.Rows.Count == 0,"historical Pin cannot bypass standalone JS dependency authority");
+            unsupported.Source.Bytes[key] = opaque; unsupported.Source.Sizes[key] = 64L*1024*1024+1; rejected = false;
+            try { await GenericManageAsync(ub,"PinHistoricalPublicObject",key,CancellationToken.None); }
+            catch (InvalidOperationException e) { rejected = e.Message == "GenericObjectSizeLimitExceeded"; }
+            Program.Check(rejected && unsupported.Source.Opens == 0,"JSON respects bounded object limit without downloading oversize bodies");
+            rejected = false;
+            try { await GenericManageAsync(ub,"PinHistoricalPublicObject","https://foreign.invalid/x.json?signature=x",CancellationToken.None); }
+            catch { rejected = true; }
+            Program.Check(rejected && unsupported.Durable.Rows.Count == 0,"arbitrary URL and signatures cannot become object authority");
+
+            var changed = new Fixture(); var cb = TestBinding(changed); changed.Source.Bytes[key] = opaque;
+            await GenericManageAsync(cb,"PinHistoricalPublicObject",key,CancellationToken.None);
+            changed.Source.Versions[key] = new string('e',64);
+            var blocked = await PrepareGenericAsync(cb,key,CancellationToken.None);
+            Program.Check(blocked.Value<string>("State") != "Ready" && changed.Source.Opens == 0
+                && !HasPersistentPreference(cb,await GenericReadAsync(cb,key)),"source version race before first worker requires fresh explicit selection");
+            await GenericManageAsync(cb,"PinHistoricalPublicObject",key,CancellationToken.None);
+            await PrepareGenericAsync(cb,key,CancellationToken.None);
+            var previousBinding = (await GenericReadAsync(cb,key)).Value<string>("ConfiguredSourceBinding");
+            cb.Client.OsClientModel["AliOssPublicBucketName"] = "different-source-bucket";
+            batch = (JObject)(await ResolvePublicObjectsBoundAsync(cb,new[]{key},CancellationToken.None)).Data;
+            Program.Check(!batch.SelectToken("Routes[0].UseBackup").Value<bool>(),"changed configured source cannot route previous Ready");
+            await PrepareGenericAsync(cb,key,CancellationToken.None);
+            Program.Check(changed.Source.Opens == 1 && !HasPersistentPreference(cb,await GenericReadAsync(cb,key)),"manual preference cannot cross source binding silently");
+            await GenericManageAsync(cb,"PinHistoricalPublicObject",key,CancellationToken.None);
+            var pending = await GenericReadAsync(cb,key);
+            Program.Check(pending.Value<string>("ConfiguredSourceBinding") == previousBinding
+                && pending.SelectToken("PendingHistoricalObjectSelection.ConfiguredSourceBinding").Value<string>() == GenericSourceBinding(cb),"new source choice does not relabel old Ready");
+            ready = await PrepareGenericAsync(cb,key,CancellationToken.None);
+            Program.Check(ready.Value<string>("State") == "Ready" && changed.Source.Opens == 2,"fresh explicit new binding is reverified and recopied");
+
+            var lost = new Fixture(); var lb = TestBinding(lost); lost.Source.Bytes[key] = opaque; lost.Source.DelayMilliseconds = 250;
+            var pendingPin = GenericManageAsync(lb,"PinHistoricalPublicObject",key,CancellationToken.None);
+            while (lost.Locks.Current == null) await Task.Yield();
+            lost.Locks.Current.IsLost = true; rejected = false;
+            try { await pendingPin; } catch (OperationCanceledException) { rejected = true; }
+            await Task.Delay(300);
+            Program.Check(rejected && lost.Durable.Rows.Count == 0,"lease loss cancels Pin waiting and late metadata cannot write selection");
+            var slow = new Fixture(); var sb = TestBinding(slow); slow.Source.Bytes[key] = opaque; slow.Source.DelayMilliseconds = 1000;
+            using (var timeout = new CancellationTokenSource(25))
+            {
+                rejected = false; try { await GenericManageAsync(sb,"PinHistoricalPublicObject",key,timeout.Token); }
+                catch (OperationCanceledException) { rejected = true; }
+                Program.Check(rejected && slow.Durable.Rows.Count == 0,"Pin metadata timeout cannot leave authorization receipt");
+            }
+        }
+    }
+}

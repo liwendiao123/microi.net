@@ -58,6 +58,12 @@
     }
   },
   "nativeCapabilityProbeRequired": true,
+  "minimumNativeServerVersion": "8.7.7",
+  "historicalPublicObjectAction": "PinHistoricalPublicObject",
+  "publicObjectVerifiedByteProof": [
+    "VerifiedSha256",
+    "VerifiedSize"
+  ],
   "nativeRuntimeProtocol": "GenericPublicResourceRoutes/1",
   "schedulerRegistration": {
     "JobName": "microiPublicResourceOffloadScheduler",
@@ -69,12 +75,12 @@
     "preserveExistingPauseOrDeletion": true
   },
   "sourceHashes": {
-    "descriptor": "20058f4debcccc1c9a2cc3867b099fac623da9e3e204121e56fd754db2a73c1f",
+    "descriptor": "27379e6b62e573542eb3690b20d104e2f546c679857984b56e7fbaecd1dc5e35",
     "manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
     "engines": {
       "mci-file-resource-manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
-      "mci-file-resource-runtime": "09f21fc0adc0fa89fba096ab34159de6e97590fea782259c036b2a9b0581e024",
-      "mci-file-resource-public-url": "6a73d79989515242cf67dcfa9873d2a46d8d3f4e7bd6ce734f8e612b39568291",
+      "mci-file-resource-runtime": "3a553b59bebce546bc94830d28907e246ac8a09ab833371d4e00706d75a8e68c",
+      "mci-file-resource-public-url": "0917d78376a924398d6c53200ae2438b13ea5347d3bf53b9290c6b7b506b7607",
       "mci-file-resource-scheduler": "e5ab2e3ba62769113dd9b0bf172f9d3740cba924f99d91780718b1569f7a9f7f"
     }
   },
@@ -103,5 +109,5 @@
   "installMeaning": "Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.",
   "officialMasterRule": "Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.",
   "publishedPackageVersionChanged": false,
-  "manifestFileSha256": "3adcd64426cb1c148f95d74d47a2bc2546a8fe25a178482a9e4fb32da7a1474a"
+  "manifestFileSha256": "93d379c2222dea89e97891566b870466a1f82bfbcc137d8412a8c038cdc2f4c3"
 }

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-store-model
- * Version: v1.4.2
+ * Version: v1.4.3
  * Function:
  * - 按公开/私有权限读取不可变应用包，并为私有源码/编译 ZIP 生成不落库的临时下载地址。
  * - 可选在服务端校验并解析安装包，仅向详情页返回资源数量与安全摘要，不暴露包正文或私有签名地址。
@@ -45,13 +45,87 @@ function hasInstallPackage(row) {
       && /^[a-f0-9]{64}$/i.test(trim(row.PackageSha256))
       && Number(row.PackageSize || 0) > 0)));
 }
+// MARKETPLACE_VERIFIED_PUBLIC_PACKAGE_ROUTE_V1
+// Resolver 只改变当次传输地址；商城源、版本快照、包指针与原始字节校验保持权威。
+function marketplacePublicPackageKey(row, sourceTenant) {
+    if (!row || String(row.PackageStorageMode || '') !== 'HdfsPublic'
+        || !(row.IsPublic === 1 || row.IsPublic === '1' || row.IsPublic === true)
+        || String(row.Visibility || '').toLowerCase() === 'private') return '';
+    var key = String(row.PackageHdfsPath || '').replace(/^\//, '');
+    if (!key || key.length > 1000 || /[\\%?#:\x00-\x20\x7f]/.test(key)) return '';
+    var parts = key.split('/');
+    if (parts.some(function (part) { return !part || part === '.' || part === '..'; })
+        || parts[0].toLowerCase() !== String(sourceTenant || '').toLowerCase()
+        || parts.indexOf('packages') < 1 || !/\.json$/.test(parts[parts.length - 1])) return '';
+    if (!/^[a-f0-9]{64}$/i.test(String(row.PackageSha256 || ''))
+        || Number(row.PackageSize) < 1 || Number(row.PackageSize) !== Math.floor(Number(row.PackageSize))
+        || Number(row.PackageSize) > 256 * 1024 * 1024) return '';
+    return key;
+}
+function marketplaceVerifiedBackupUrl(row, sourceTenant, originalUrl, resolverResult) {
+    var key = marketplacePublicPackageKey(row, sourceTenant);
+    if (!key) return originalUrl;
+    try {
+        // Jint 的 CLR 包装对象先转普通 JSON，不能对包装数组直接做 Array.isArray。
+        var result = JSON.parse(JSON.stringify(resolverResult));
+        var data = result && result.Code === 1 && result.Data;
+        var binding = data && data.Binding;
+        if (!binding || data.Protocol !== 'GenericPublicResourceRoutes/1'
+            || String(binding.StorageOwnerTenant || '').toLowerCase() !== String(sourceTenant || '').toLowerCase()
+            || !/^[a-f0-9]{64}$/.test(String(binding.TargetConfigHash || ''))
+            || data.TargetConfigHash !== binding.TargetConfigHash) return originalUrl;
+        function httpsOrigin(value) {
+            var match = /^https:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::([0-9]{1,5}))?$/.exec(String(value || ''));
+            if (!match || match[1].indexOf('.') < 0 || match[1].indexOf('..') >= 0
+                || /^[0-9.]+$/.test(match[1]) || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) return '';
+            return match[0];
+        }
+        var origin = httpsOrigin(binding.BackupOrigin);
+        var primary = httpsOrigin(binding.PrimaryBase);
+        var bucket = String(binding.PublicBucket || '');
+        if (!origin || !primary || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)
+            || bucket.indexOf('..') >= 0 || !Array.isArray(data.Routes)) return originalUrl;
+        var rows = data.Routes.filter(function (item) { return item && item.ObjectKey === key; });
+        if (rows.length !== 1) return originalUrl;
+        var route = rows[0], now = Math.floor(new Date().getTime() / 1000);
+        if (route.UseBackup !== true || route.TargetConfigHash !== binding.TargetConfigHash
+            || !/^[a-f0-9]{64}$/.test(String(route.ResourceId || ''))
+            || !/^[a-f0-9]{64}$/.test(String(route.SourceRevision || ''))
+            || !/^[a-f0-9]{64}$/i.test(String(route.VerifiedSha256 || ''))
+            || String(route.VerifiedSha256).toLowerCase() !== String(row.PackageSha256).toLowerCase()
+            || typeof route.VerifiedSize !== 'number' || route.VerifiedSize !== Number(row.PackageSize)
+            || typeof route.ExpiresAtUtc !== 'number' || route.ExpiresAtUtc !== Math.floor(route.ExpiresAtUtc)
+            || route.ExpiresAtUtc <= now || route.ExpiresAtUtc > now + 180) return originalUrl;
+        var prefix = origin + '/' + bucket + '/_microi-hotspot/public/v3/'
+            + String(binding.StorageOwnerTenant).toLowerCase() + '/' + route.ResourceId + '/' + route.SourceRevision + '/';
+        var url = String(route.Url || '');
+        if (url.indexOf(prefix) !== 0) return originalUrl;
+        var suffix = url.substring(prefix.length), slash = suffix.indexOf('/');
+        if (slash !== 32 || !/^[a-f0-9]{32}$/.test(suffix.substring(0, slash))
+            || suffix.substring(slash + 1) !== key.split('/').map(encodeURIComponent).join('/')) return originalUrl;
+        // 仅接受当前来源的完整公有对象地址，或同一 resolver 本次确认的 NAS 地址。
+        // 不把调用方的任意绝对 URL、私有签名 URL 或近似域名作为公有对象别名。
+        if (originalUrl !== primary + '/' + key && originalUrl !== url) return originalUrl;
+        return url;
+    } catch (optionalRouteError) { return originalUrl; }
+}
+// END_MARKETPLACE_VERIFIED_PUBLIC_PACKAGE_ROUTE_V1
+
 function packageDownloadUrl(row, isPublic) {
   var path = trim(row && row.PackageHdfsPath);
   if (!path) return '';
   if (isPublic) {
     var fileServer = trim(V8.SysConfig && V8.SysConfig.FileServer).replace(/\/+$/, '');
     if (!fileServer) throw new Error('商城源未配置 FileServer，无法下载公有应用包。');
-    return fileServer + '/' + path.replace(/^\/+/, '');
+    var originalUrl = fileServer + '/' + path.replace(/^\/+/, '');
+    var objectKey = marketplacePublicPackageKey(row, V8.OsClient);
+    if (objectKey) {
+      try {
+        return marketplaceVerifiedBackupUrl(row, V8.OsClient, originalUrl,
+          V8.Method.GetPublicResourceBackupUrls({ ObjectKeys: [objectKey] }));
+      } catch (optionalRouteError) { /* 旧节点或未就绪保留来源公有地址。 */ }
+    }
+    return originalUrl;
   }
   var urlResult = V8.Method.GetPrivateFileUrl({
     OsClient: V8.OsClient,
