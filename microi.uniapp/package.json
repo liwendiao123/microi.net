@@ -78,7 +78,7 @@
     "check:customer-related-metrics": "node scripts/check-customer-related-metrics.mjs && node --test scripts/test-customer-latest-proposal.mjs",
     "check:customer-duplicate-search": "node scripts/check-customer-duplicate-search.mjs && node --test tests/customer-service-assignment.test.mjs",
     "check:table-child-defaults": "node scripts/check-table-child-defaults.mjs",
-    "check:task-device-result": "node --test scripts/test-task-device-optional-result.mjs scripts/test-task-device-completed-view.mjs scripts/test-task-device-position-authorization.mjs",
+    "check:task-device-result": "node --test scripts/test-task-device-optional-result.mjs scripts/test-task-device-completed-view.mjs scripts/test-task-device-position-authorization.mjs scripts/test-device-installation-status.mjs",
     "check:task-permission-device-reference": "node --test scripts/test-task-permission-and-device-reference.mjs",
     "check:task-scan-submit": "node --test scripts/test-task-scan-submit-guard.mjs",
     "check:task-map-coordinate-permission": "node scripts/check-task-map-coordinate-permission.mjs",
