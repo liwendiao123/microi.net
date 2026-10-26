@@ -16,7 +16,7 @@
         <div><dt>单文件登记</dt><dd>元数据目录</dd><small>实际分流见上方运行状态</small></div>
       </dl>
       <p v-if="state.policy?.Blockers?.length" class="mci-resources__hint">配置待完善：{{ state.policy.Blockers.map(blockerLabel).join('；') }}。阈值与备用地址在系统设置中维护。</p>
-      <p class="mci-resources__hint">下方单文件目录只管理登记信息；上方可信运行状态按完整公开应用依赖组采集、复制与切流。目录字段不能授予分流权限，私有文件不参与匿名分流。</p>
+      <p class="mci-resources__hint">下方目录展示登记信息与后台同步记录。公开应用组和其他公开文件的实际复制、分流及启停见上方运行状态；目录字段不能授予分流权限，私有文件不参与匿名分流。</p>
 
       <section v-if="editor" class="mci-resources__editor" aria-labelledby="resource-editor-title">
         <header><h3 id="resource-editor-title">{{ editor === 'register' ? '登记公开资源' : '编辑目录信息' }}</h3><button type="button" :disabled="state.saving" @click="closeEditor">取消编辑</button></header>
@@ -49,9 +49,9 @@
       <div class="mci-resources__list-heading"><h3>已登记文件 <span>{{ state.total === null ? '总数未知' : `${state.total} 项` }}</span></h3><label>每页<select :value="state.pageSize" :disabled="pending" @change="changePageSize"><option :value="20">20 项</option><option :value="50">50 项</option><option :value="100">100 项</option></select></label></div>
       <div v-if="state.rows.length" class="mci-resources__list">
         <article v-for="row in state.rows" :key="row.Id" class="mci-resources__row">
-          <div class="mci-resources__identity"><h4 :title="row.Name">{{ row.Name }}</h4><p :title="row.ObjectKey">{{ row.ObjectKey }}</p><span>{{ row.Kind === 'ApplicationPublicBuild' ? '应用公开产物' : '静态文件' }} · {{ row.AuthorityState === 'MetadataBound' ? '已绑定文件元数据' : '已登记，内容待验证' }}</span></div>
-          <div class="mci-resources__meta"><b>{{ formatResourceBytes(row.Size) }}</b><span>{{ Number(row.Enabled) === 1 ? '已纳入评估' : '暂停评估' }}</span><small>下载量待采集 · 副本未验证</small></div>
-          <div class="mci-resources__row-actions"><button type="button" :disabled="pending || Boolean(editor)" @click="inspect(row)">检查条件</button><button type="button" :disabled="!canEdit || Boolean(editor)" @click="openEdit(row)">编辑</button></div>
+          <div class="mci-resources__identity"><h4 :title="row.Name">{{ row.Name }}</h4><p :title="row.ObjectKey">{{ row.ObjectKey }}</p><span>{{ row.Kind === 'PublicObject' ? '后台自动维护的公开文件' : row.Kind === 'ApplicationPublicBuild' ? '应用公开产物' : '静态文件' }} · {{ row.Kind === 'PublicObject' ? '实际状态见上方运行列表' : row.AuthorityState === 'MetadataBound' ? '已绑定文件元数据' : '已登记，内容待验证' }}</span></div>
+          <div class="mci-resources__meta"><b>{{ formatResourceBytes(row.Size) }}</b><span>{{ row.Kind === 'PublicObject' ? '可信后台管理' : Number(row.Enabled) === 1 ? '已纳入评估' : '暂停评估' }}</span><small>{{ row.Kind === 'PublicObject' ? '此处为目录同步副本，不能用于启停' : '下载量待采集 · 副本未验证' }}</small></div>
+          <div class="mci-resources__row-actions"><template v-if="row.Kind !== 'PublicObject'"><button type="button" :disabled="pending || Boolean(editor)" @click="inspect(row)">检查条件</button><button type="button" :disabled="!canEdit || Boolean(editor)" @click="openEdit(row)">编辑</button></template><span v-else>请在上方文件运行状态中启停</span></div>
           <details class="mci-resources__details"><summary>来源与版本</summary><dl><dt>来源租户</dt><dd>{{ row.SourceTenant }}</dd><dt>版本标识</dt><dd>{{ row.SourceRevision }}</dd><dt>SHA-256</dt><dd>{{ row.ContentHash }}</dd><dt>文件 Id</dt><dd>{{ row.SourceFileId || '静态文件登记' }}</dd><dt>目录版本</dt><dd>{{ row.RowVersion }}</dd></dl></details>
         </article>
       </div>
@@ -83,7 +83,7 @@ let unsubscribe, identity = ''
 function refresh() { return model.refresh() }
 function closeEditor() { if (state.saving) return; editor.value = ''; editingRow.value = null; Object.assign(form, blankForm()) }
 function openRegister() { if (!canEdit.value || editor.value) return; Object.assign(form, blankForm()); editor.value = 'register'; state.evaluation = null }
-function openEdit(row) { if (!canEdit.value || editor.value) return; Object.assign(form, blankForm(), { Name: row.Name, Enabled: Number(row.Enabled) === 1 }); editingRow.value = { ...row }; editor.value = 'edit'; state.evaluation = null }
+function openEdit(row) { if (!canEdit.value || editor.value || row.Kind === 'PublicObject') return; Object.assign(form, blankForm(), { Name: row.Name, Enabled: Number(row.Enabled) === 1 }); editingRow.value = { ...row }; editor.value = 'edit'; state.evaluation = null }
 async function submit() { const ok = editor.value === 'register' ? await model.register(form) : await model.update(editingRow.value, form); if (ok) closeEditor() }
 async function inspect(row) { evaluatedName.value = row.Name; await model.evaluate(row); if (state.evaluation) { await nextTick(); evaluationPanel.value?.focus(); evaluationPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'instant' }) } }
 function changePageSize(event) { state.pageSize = Number(event.target.value); void model.refresh(1) }

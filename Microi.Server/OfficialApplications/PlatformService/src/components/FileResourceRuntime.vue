@@ -4,7 +4,7 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!status && !error">正在读取可信运行状态…</p>
     <template v-if="status">
-      <p>采集：{{ collectorLabel }} · 缺失或迟到报表保持未知。OSS 流量下降后，已验证的同版本副本继续保留。</p>
+      <p>采集：{{ collectorLabel }} · 缺失或迟到报表保持未知。首次达标后持久保留 NAS 优先偏好，不因后续低流量取消；新版本重新复制校验，显式暂停与权限撤销仍有效。</p>
       <p v-if="notice" role="status">{{ notice }}</p>
       <table v-if="status.Groups?.length"><thead><tr><th>公开应用 / 版本</th><th>实际窗口流量</th><th>副本与分流</th><th>操作</th></tr></thead><tbody>
         <tr v-for="group in status.Groups" :key="`${group.SourceTenant}/${group.AppKey}`">
@@ -23,11 +23,13 @@
       <p>人工指定单独留因，不伪造当前 24 小时用量。暂停保留副本和原始 OSS 文件；私有文件不开放匿名访问。</p>
     </template>
   </section>
+  <GenericResourceRuntime :session-identity="sessionIdentity" />
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { configureV8 } from '../microi'
+import GenericResourceRuntime from './GenericResourceRuntime.vue'
 import { formatResourceBytes } from '../file-resource-directory.mjs'
 const props = defineProps({ sessionIdentity: { type: String, required: true }, tenant: { type: String, default: '' } })
 const status = ref(null), busy = ref(false), error = ref(''), notice = ref(''), sourceTenant = ref(''), appKey = ref('')

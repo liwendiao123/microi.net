@@ -28,13 +28,14 @@ namespace Microi.net
             try
             {
                 var key = (param.FileFullPath ?? "").TrimStart('/');
-                if (!PublicResourceOffloadProtocol.AssetPath(key)
-                    || !TryReportApplication("https://source.invalid/" + key, "source.invalid", out var tenant, out var app)) return;
+                if (!PublicResourceOffloadProtocol.AssetPath(key)) return;
                 var binding = await BindAsync(OsClientDefault.OsClient).ConfigureAwait(false);
                 foreach (var field in new[] { "AliOssPublicEndpoint", "AliOssPublicBucketName" })
                     if (param.ClientModel.OsClientModel.Value<string>(field) != binding.Client.OsClientModel.Value<string>(field)) return;
+                await RecordGenericSourceReadAsync(binding, key, actualBytes).ConfigureAwait(false);
+                if (!TryReportApplication("https://source.invalid/" + key, "source.invalid", out var tenant, out var app)) return;
                 var day = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date, TimeSpan.FromHours(8)).ToUniversalTime();
-                var root = RootKey(binding) + "sdk-day:" + day.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) + ":";
+                var root = BoundSdkDayRoot(binding, day);
                 var metricKey = root + tenant + "|" + app;
                 const string compareAndSet = "local old=redis.call('GET',KEYS[1]); if (old or '') ~= ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',604800); return 1";
                 for (var attempt = 0; attempt < 3; attempt++)
@@ -43,7 +44,9 @@ namespace Microi.net
                     var state = prior.HasValue ? PublicResourceOffloadProtocol.Open(prior.ToString(), binding.Owner, binding.SigningSecret) : null;
                     if (prior.HasValue && state == null) return;
                     state ??= new JObject { ["SourceTenant"] = tenant, ["AppKey"] = app, ["WindowStartUtc"] = day.ToUnixTimeSeconds(),
+                        ["ConfiguredSourceBinding"] = GenericSourceBinding(binding),
                         ["WindowEndUtc"] = day.AddDays(1).ToUnixTimeSeconds(), ["Bytes"] = 0L, ["ReadRequests"] = 0L };
+                    if (!QualificationSourceMatches(binding,state)) return;
                     state["Bytes"] = checked(state.Value<long>("Bytes") + actualBytes);
                     state["ReadRequests"] = checked(state.Value<long>("ReadRequests") + 1);
                     state["LastObservedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -63,14 +66,14 @@ namespace Microi.net
         private static async Task MergeSdkDayAsync(Binding binding, DateTimeOffset start,
             System.Collections.Generic.Dictionary<string, JObject> totals)
         {
-            var root = RootKey(binding) + "sdk-day:" + start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) + ":";
+            var root = BoundSdkDayRoot(binding, start);
             var groups = await binding.Redis.SetMembersAsync(root + "groups").ConfigureAwait(false);
             foreach (var group in groups)
             {
                 var parts = group.ToString().Split('|');
                 if (parts.Length != 2 || !PublicResourceOffloadProtocol.Identifier(parts[0], 64) || !PublicResourceOffloadProtocol.Identifier(parts[1])) continue;
                 var proof = await ReadSignedAsync(binding, root + group.ToString()).ConfigureAwait(false);
-                if (proof == null || proof.Value<long>("WindowStartUtc") != start.ToUnixTimeSeconds()
+                if (!QualificationSourceMatches(binding,proof) || proof.Value<long>("WindowStartUtc") != start.ToUnixTimeSeconds()
                     || proof.Value<long>("WindowEndUtc") != start.AddDays(1).ToUnixTimeSeconds() || proof.Value<long>("Bytes") <= 0) continue;
                 if (!totals.TryGetValue(group.ToString(), out var aggregate))
                     totals.Add(group.ToString(), aggregate = new JObject { ["SourceTenant"] = parts[0], ["AppKey"] = parts[1], ["ConfirmedBytesLowerBound"] = 0L, ["MatchedUrls"] = 0 });
@@ -79,5 +82,10 @@ namespace Microi.net
                 aggregate["ObservedDirectOssSdkReadRequests"] = proof["ReadRequests"];
             }
         }
+
+        // 新键隔离旧未绑定累计；不覆盖/置零旧观测，也不把旧值补签后冒充当前来源。
+        private static string BoundSdkDayRoot(Binding binding, DateTimeOffset day) => RootKey(binding)
+            + "sdk-day-source-v1:" + GenericSourceBinding(binding) + ":"
+            + day.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) + ":";
     }
 }

@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Dos.Common;
+using Dos.ORM;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -18,18 +18,37 @@ namespace Microi.net
                 var jobType = param["JobType"].Val<string>() ?? "1";
                 if (jobName.DosIsNullOrWhiteSpace()) return new DosResult<object>(0, null, "JobName 不能为空");
                 if (cronExpression.DosIsNullOrWhiteSpace()) return new DosResult<object>(0, null, "CronExpression 不能为空");
-
+                // 保留任务身份同时检查新名称和当前行，防止用旧 Id + 新名称或 CI 排序绕过。
+                var reserved = string.Equals(jobName, PublicResourceOffloadRuntime.ScheduledJobId, StringComparison.OrdinalIgnoreCase);
                 var id = param["JobId"].Val<string>() ?? param["Id"].Val<string>();
-                // 表单提交事件已经持有当前行事务，不能另开连接查询/写回当前表。
-                // 普通 MCP/商城调用仍负责元数据持久化，保持原有幂等保存语义。
-                if (persistMetadata && id.DosIsNullOrWhiteSpace())
+                // RuntimeOnly 的当前行可能仍在表单事务中，不能另开连接读取该行。
+                // 这一路本就由当前租户超管 V8 原子授权；正式 MCP 保存必须核实既有身份。
+                if (persistMetadata)
                 {
-                    var existing = await MicroiEngine.FormEngine.GetFormDataAsync<dynamic>("diy_schedule_job", new
+                    JObject current;
+                    try
                     {
-                        OsClient = osClient,
-                        _Where = new List<object>() { new List<object>() { "JobName", "=", jobName } }
-                    });
-                    if (existing.Code == 1 && existing.Data != null) id = (string)existing.Data.Id;
+                        // 权限门禁只能读当前主库；不走 FormEngine/DbRead 的延迟副本或数据过滤事件。
+                        current = ReadExistingJobIdentity(OsClientExtend.GetClient(osClient)?.Db, id, jobName);
+                    }
+                    catch
+                    {
+                        return new DosResult<object>(0, null, "任务原有身份读取失败；未修改调度运行态。");
+                    }
+                    if (current != null)
+                    {
+                        if (id.DosIsNullOrWhiteSpace()) id = current.Value<string>("Id");
+                        reserved |= string.Equals(current.Value<string>("JobName"), PublicResourceOffloadRuntime.ScheduledJobId, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                // 固定任务的 MCP 通用写权限不足以授权存储控制面；先验证再产生任何副作用。
+                if (reserved)
+                {
+                    if (jobType != "1" || !PublicResourceOffloadRuntime.IsScheduleIdentity(
+                        osClient, jobName, param["ApiEngineKey"].Val<string>()))
+                        return new DosResult<object>(0, null, "热点资源固定任务不能改名或重定向，只能绑定当前存储主租户及指定原生入口。");
+                    if (!await PublicResourceOffloadRuntime.CanSaveScheduleAsync(osClient).ConfigureAwait(false))
+                        return new DosResult<object>(1002, null, "热点资源调度需要当前存储主租户管理员会话，访问密钥或普通任务角色不适用。");
                 }
                 if (id.DosIsNullOrWhiteSpace()) id = Ulid.NewUlid().ToString();
 
@@ -136,6 +155,18 @@ namespace Microi.net
                         },
                         "Quartz 已保存任务，但 diy_schedule_job 持久化失败：" + persistResult.Msg);
                 }
+
+                // 只在已提交元数据之后接管；RuntimeOnly 已在上方返回，不跨表单事务写标记。
+                // 暂停的合法任务也接管旧宿主，保证用户暂停不会变成后台继续运行。
+                if (jobName == PublicResourceOffloadRuntime.ScheduledJobId)
+                {
+                    var handoff = await PublicResourceOffloadRuntime.AdoptSavedScheduleAsync(
+                        osClient, jobName, model.ApiEngineKey).ConfigureAwait(false);
+                    if (handoff.Code != 1) return new DosResult<object>(0,
+                        new { JobId = id, JobName = jobName, QuartzSaved = true, MetadataSaved = true,
+                            SchedulerHandoffConfirmed = false },
+                        "任务已保存，但热点资源调度接管尚未确认；先回读任务与运行状态，勿盲目重建任务。");
+                }
                 return new DosResult<object>(1, new
                 {
                     JobId = id,
@@ -152,6 +183,26 @@ namespace Microi.net
             {
                 return new DosResult<object>(0, null, "保存定时任务失败：" + ex.Message);
             }
+        }
+
+        // 仅在可信原子中选择主库；测试可用真实 ORM 的内存提供程序验证参数化和超时。
+        // 不排除软删除记录：保留任务旧 Id 不能借删除状态改名绕过存储控制面权限。
+        internal static JObject ReadExistingJobIdentity(DbSession primary, string id, string jobName)
+        {
+            if (primary == null) throw new InvalidOperationException("ScheduleIdentityPrimaryUnavailable");
+            var byId = !id.DosIsNullOrWhiteSpace();
+            var identity = byId ? id : jobName;
+            if (identity.DosIsNullOrWhiteSpace()) throw new InvalidOperationException("ScheduleIdentityRequired");
+            var rows = JArray.FromObject(primary.FromSql(byId
+                ? "SELECT Id,JobName FROM diy_schedule_job WHERE Id=@identity"
+                : "SELECT Id,JobName FROM diy_schedule_job WHERE JobName=@identity")
+                .AddInParameter("@identity", identity).SetCommandTimeout(5).ToArray());
+            if (rows.Count == 0) return null;
+            if (rows.Count != 1 || !(rows[0] is JObject row)
+                || row.Value<string>("Id").DosIsNullOrWhiteSpace()
+                || row.Value<string>("JobName").DosIsNullOrWhiteSpace())
+                throw new InvalidOperationException("ScheduleIdentityAmbiguous");
+            return row;
         }
     }
 }

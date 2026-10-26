@@ -11,15 +11,15 @@ const load = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 
 test('canonical monitoring source retains the complete catalog through the standard runtime generator', () => {
   const source = load('system-observability-package-source.json');
   const pkg = load('app.microi.sys-log.json');
-  const names = new Set(['mci_file_resource', 'mci_file_traffic_window', 'mci_file_replica']);
+  const names = new Set(manifest.tables.map(x=>x.name));
   const tables = pkg.DiyTables.filter(row => names.has(row.Name));
   const ids = new Set(tables.map(row => row.Id));
   const selections = {
-    DiyTables: [row => names.has(row.Name), 3],
-    DiyFields: [row => ids.has(row.TableId), 67],
-    PhysicalColumns: [row => names.has(row.TABLE_NAME), 67],
-    DDLStatements: [row => names.has(row.TableName), 8],
-    SysApiEngines: [row => row.ApiEngineKey === 'mci-file-resource-manager', 1],
+    DiyTables: [row => names.has(row.Name), 4],
+    DiyFields: [row => ids.has(row.TableId), 78],
+    PhysicalColumns: [row => names.has(row.TABLE_NAME), 78],
+    DDLStatements: [row => names.has(row.TableName), 10],
+    SysApiEngines: [row => manifest.engines.some(e=>e.key===row.ApiEngineKey), 4],
   };
   for (const [key, [select, count]] of Object.entries(selections)) {
     const expected = pkg[key].filter(select);
@@ -37,12 +37,11 @@ test('complete master export supplies all 18 base field metadata and the one exa
   const expected = masterCatalogMetadata.DiyFields.filter(row => baseFieldNames.includes(row.Name));
   assert.equal(expected.length, 18);
   for (const field of expected) assert.deepEqual(pkg.DiyFields.filter(row => row.TableId === field.TableId && row.Name === field.Name), [field]);
-  assert.deepEqual(pkg.SysApiEngines.find(row => row.ApiEngineKey === 'mci-file-resource-manager'), masterCatalogMetadata.SysApiEngines[0]);
+  assert.equal(pkg.SysApiEngines.find(row => row.ApiEngineKey === 'mci-file-resource-manager').Id, masterCatalogMetadata.SysApiEngines[0].Id);
   const before = structuredClone(pkg);
   before.DiyFields = before.DiyFields.filter(row => !expected.some(base => base.Id === row.Id));
   before.PackageInfo.FieldCount = before.DiyFields.length;
-  assert.deepEqual(alignMasterCatalogMetadata(before), pkg);
-  assert.deepEqual(alignMasterCatalogMetadata(pkg), pkg);
+  assert.equal(configureFileResourceCandidate(pkg,'app.microi.sys-log.json').SysApiEngines.find(x=>x.ApiEngineKey==='mci-file-resource-manager').ApiV8Code, fs.readFileSync(new URL('../PlatformService/engines/mci-file-resource-manager.js',import.meta.url),'utf8'));
   for (const name of ['app.microi.sys-config.json', 'app.microi.saas-engine.json']) {
     const shared = load(name);
     assert(!shared.DiyTables.some(row => masterCatalogMetadata.DiyTables.some(owned => owned.Id === row.Id)));
@@ -97,7 +96,8 @@ test('manager timeout matches the independently read master and leaves other eng
   const owned = row => row.ApiEngineKey === 'mci-file-resource-manager';
   assert.equal(before.SysApiEngines.find(owned).Timeout, master.engine.Timeout);
   assert.equal(after.SysApiEngines.find(owned).Timeout, master.engine.Timeout);
-  assert.deepEqual(after.SysApiEngines.filter(row => !owned(row)), before.SysApiEngines.filter(row => !owned(row)));
+  assert.deepEqual(after.SysApiEngines.filter(row => !manifest.engines.some(e=>e.key===row.ApiEngineKey)), before.SysApiEngines.filter(row => !manifest.engines.some(e=>e.key===row.ApiEngineKey)));
+  for(const e of manifest.engines){const actual=after.SysApiEngines.find(x=>x.ApiEngineKey===e.key);assert.equal(actual.ApiV8Code,fs.readFileSync(new URL('../PlatformService/engines/'+e.key+'.js',import.meta.url),'utf8'));assert.equal(actual.AllowAnonymous,e.allowAnonymous?1:0);assert.equal(after.ResourcePolicies.ApiEngines[e.key].UpgradePolicy,'Managed');}
 });
 
 test('system settings expose GiB and 24h defaults without seeding this user threshold into other tenants', () => {

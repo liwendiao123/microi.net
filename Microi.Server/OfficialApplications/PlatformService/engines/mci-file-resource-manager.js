@@ -5,7 +5,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-file-resource-manager
- * Version: v1.0.0
+ * Version: v1.0.1
  * Function:
  * - 当前租户管理员维护热点公开资源目录，读取系统阈值和明确未接入的流量/副本状态。
  * - 只登记元数据；不读取文件正文、不复制、不签名、不启用分流，不接受调用方伪造Ready或可信计量。
@@ -144,6 +144,7 @@ function register(input) {
 // 目录显示名/纳入开关采用固定SQL与参数化CAS，禁止修改证据或副本成功状态。
 function update(params) {
     var old = resource(params.Id), version = integer(params.ExpectedRowVersion, 1, 2147483646, -1);
+    if (old.Kind === 'PublicObject') fail('NATIVE_RESOURCE_CONTROL_REQUIRED');
     var name = params.Name == null ? label(old.Name) : label(params.Name);
     var enabled = params.Enabled == null ? Number(old.Enabled) : params.Enabled === true || params.Enabled === 1 ? 1 : params.Enabled === false || params.Enabled === 0 ? 0 : -1;
     if (enabled < 0) fail('INVALID_ENABLED');

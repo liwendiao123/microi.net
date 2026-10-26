@@ -1,0 +1,334 @@
+using System;
+using System.Data;
+using System.Data.Common;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using StackExchange.Redis;
+
+namespace Microi.net
+{
+    // Compiled into the actual Core partial class. This file calls production
+    // Queue/Prepare/resolver/persistence code; it contains no replacement policy.
+    public static partial class PublicResourceOffloadRuntime
+    {
+        private const string MigrationTenant = "testtenant";
+        private const string MigrationApp = "migration-demo";
+        private const string MigrationVersion = "v1.0.0";
+        private const string MigrationAsset = "asset.png";
+        private static readonly byte[] MigrationBytes = Enumerable.Range(0,1024).Select(x => (byte)(x % 251)).ToArray();
+        private static string MigrationHash() { using var sha=SHA256.Create();return BitConverter.ToString(sha.ComputeHash(MigrationBytes)).Replace("-","").ToLowerInvariant(); }
+
+        private static Binding MigrationBinding(Fixture f, OffloadPrimaryFixture db)
+        {
+            db.Client.OsClientModel = new JObject {
+                ["HDFS"]="Aliyun",["AliOssPublicEndpoint"]="https://oss-cn-hangzhou.aliyuncs.com",["AliOssPublicBucketName"]="source-bucket",
+                ["MinIOEndPoint"]="https://nas.example.test",["MinIOEndPointInternet"]="https://nas.example.test",
+                ["MinIOPublicBucketName"]="public-bucket",["MinIOPrivateBucketName"]="private-bucket",["AuthSecret"]="fixture-only-no-production-secret"
+            };
+            db.Read = command => {
+                var sql=command.CommandText;
+                if(sql.Contains("FROM sys_microistore",StringComparison.Ordinal)) {
+                    RequireMigrationParameter(command,"@app",MigrationApp);
+                    return MigrationRows(new JObject{["Id"]="application-id",["AppId"]=MigrationApp,["AppKey"]=MigrationApp,
+                        ["ApplicationType"]="MicroService",["IsPublic"]=1,["Status"]="Published",["BuildStatus"]="Success"});
+                }
+                if(sql.Contains("FROM sys_microiservice",StringComparison.Ordinal)) {
+                    RequireMigrationParameter(command,"@app",MigrationApp);
+                    return MigrationRows(new JObject{["BuildVersion"]=MigrationVersion,["StorageMode"]="file",
+                        ["AssetManifestJson"]=new JObject{["Assets"]=new JArray(new JObject{["Path"]=MigrationAsset,
+                            ["FilePathName"]=MigrationTenant+"/micro-app/"+MigrationApp+"/"+MigrationVersion+"/"+MigrationAsset,
+                            ["Sha256"]=MigrationHash(),["Size"]=MigrationBytes.Length})}.ToString(Formatting.None)});
+                }
+                throw new InvalidOperationException("UnexpectedPrimarySqlInMigrationFixture");
+            };
+            return new Binding{Owner=MigrationTenant,Client=db.Client,
+                Config=new JObject{["FileServerBak"]="https://nas.example.test",["FileServerBakThresholdGiB"]=1,["FileServerBakWindowHours"]=24,
+                    ["ApiBase"]="https://api.example.test",["FileServer"]="https://files.example.test"},
+                Origin="https://nas.example.test",Bucket="public-bucket",SigningSecret="fixture-only-no-production-secret",
+                ConfigHash=PublicResourceOffloadProtocol.Digest("https://nas.example.test\npublic-bucket\nhttps://nas.example.test"),
+                Redis=f.Redis.Db,DeliveryHttp=f.Http,DurableStore=f.Durable};
+        }
+        private static void RequireMigrationParameter(DbCommand command,string name,string value)
+        {
+            if(!command.Parameters.Cast<DbParameter>().Any(x=>x.ParameterName==name&&Convert.ToString(x.Value,CultureInfo.InvariantCulture)==value))
+                throw new InvalidOperationException("MissingPrimaryParameter");
+        }
+        private static DbDataReader MigrationRows(params JObject[] rows)
+        {
+            var table=new DataTable();
+            if(rows.Length==0)table.Columns.Add("Id",typeof(object));
+            foreach(var name in rows.SelectMany(x=>x.Properties().Select(p=>p.Name)).Distinct())table.Columns.Add(name,typeof(object));
+            foreach(var row in rows){var output=table.NewRow();foreach(var item in row.Properties())output[item.Name]=item.Value.Type==JTokenType.Null?DBNull.Value:((JValue)item.Value).Value;table.Rows.Add(output);}
+            return table.CreateDataReader();
+        }
+        private static JObject MigrationProof(Binding b,bool bound=true)
+        {
+            var end=new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date,TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+            var proof=new JObject{["SourceTenant"]=MigrationTenant,["AppKey"]=MigrationApp,["WindowStartUtc"]=end-86400,["WindowEndUtc"]=end,["ConfirmedBytesLowerBound"]=1073741824L};
+            if(bound)proof["ConfiguredSourceBinding"]=GenericSourceBinding(b);
+            return proof;
+        }
+        private static JObject MigrationLegacyReady(Binding b,Fixture f,bool bound=false)
+        {
+            var state=SourceSnapshot(b,MigrationTenant,MigrationApp);
+            if(!bound)state.Remove("ConfiguredSourceBinding");
+            state["Contract"]=PublicResourceOffloadProtocol.Contract;state["State"]="Ready";state["Enabled"]=true;
+            state["TargetConfigHash"]=b.ConfigHash;state["RunId"]=new string('d',32);
+            state["TargetPrefix"]=PublicResourceOffloadProtocol.Prefix+MigrationTenant+"/"+MigrationApp+"/"+state.Value<string>("SourceRevision")+"/"+state.Value<string>("RunId")+"/";
+            state["CopiedFiles"]=1;state["CopiedBytes"]=MigrationBytes.Length;
+            state["HealthValidUntilUtc"]=DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds();
+            state["Eligibility"]="ExplicitHistoricalHotspotSelection";
+            f.Objects["public:"+state.Value<string>("TargetPrefix")+MigrationAsset]=MigrationBytes.ToArray();
+            f.Granted.Add(state.Value<string>("TargetPrefix"));
+            return state;
+        }
+        private static void MigrationSeedLegacy(Binding b,Fixture f,JObject state)
+        {
+            f.Redis.Strings[StateKey(b,MigrationTenant,MigrationApp)]=PublicResourceOffloadProtocol.Seal(state,b.Owner,b.SigningSecret);
+            f.Redis.Sets[RootKey(b)+"groups"]=new System.Collections.Generic.HashSet<string>{GroupIndexEntry(MigrationTenant,MigrationApp)};
+        }
+        private static Task<string> MigrationRoute(Binding b,JObject snapshot) => ResolveBoundRuntimeAsync(b,MigrationTenant,MigrationApp,MigrationVersion,MigrationAsset,(JObject)snapshot["Assets"][0]);
+        private static bool MigrationThrows(Action action,string message) {try{action();return false;}catch(InvalidOperationException e){return e.Message==message;}}
+
+        internal static async Task RunMigrationRegressionTests()
+        {
+            await MigrationBindingEvidenceTests();
+            await MigrationReadyReuseTests();
+            await MigrationUnboundWorkerTests();
+            await MigrationDisabledAndHandoffTests();
+            await MigrationInvalidControlTests();
+            await MigrationSourceObservationTests();
+            MigrationControlStoreTests();
+            await MigrationExplicitNewSourceTests();
+            await MigrationCancelledControlTests();
+            await MigrationPrivateApplicationTests();
+        }
+        private static async Task MigrationBindingEvidenceTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var snapshot=SourceSnapshot(b,MigrationTenant,MigrationApp);
+            Program.Check(snapshot.Value<string>("ConfiguredSourceBinding")==GenericSourceBinding(b),"snapshot records authoritative current public source binding");
+            var legacyIdentity=MigrationTenant+"\n"+MigrationApp+"\n"+MigrationVersion+"\n\n"+snapshot["Assets"].ToString(Formatting.None);
+            Program.Check(snapshot.Value<string>("SourceRevision")==PublicResourceOffloadProtocol.Digest(legacyIdentity),"source binding addition preserves legacy content revision identity");
+            var legacy=MigrationLegacyReady(b,f);var before=legacy.ToString(Formatting.None);
+            AdoptSignedLegacyPreference(b,legacy);
+            Program.Check(!HasPersistentPreference(b,legacy)&&legacy.ToString(Formatting.None)==before,"unbound signed legacy historical flag cannot create current preference");
+            var conflict=MigrationLegacyReady(b,f,true);conflict["OffloadPreference"]=new JObject{["Mode"]=PersistentPreferenceMode,["SourceBinding"]=new string('e',64),["ExplicitHistoricalSelection"]=true};
+            var conflictingPreference=conflict["OffloadPreference"].ToString(Formatting.None);AdoptSignedLegacyPreference(b,conflict);
+            Program.Check(!HasPersistentPreference(b,conflict)&&conflict["OffloadPreference"].ToString(Formatting.None)==conflictingPreference,"conflicting signed preference is not overwritten by historical qualification");
+            var bound=MigrationLegacyReady(b,f,true);bound["Eligibility"]="VerifiedCloudDayBytesLowerBound";bound["Qualification"]=MigrationProof(b);
+            AdoptSignedLegacyPreference(b,bound);
+            Program.Check(HasPersistentPreference(b,bound),"matching bound full-day threshold can migrate preference");
+            f.Redis.Strings[QualificationKey(b,MigrationTenant,MigrationApp)]=PublicResourceOffloadProtocol.Seal(MigrationProof(b,false),b.Owner,b.SigningSecret);
+            Program.Check(await ReadQualificationAsync(b,MigrationTenant,MigrationApp)==null,"unbound signed daily qualification is historical only");
+            var mismatchedProof=MigrationProof(b);mismatchedProof["ConfiguredSourceBinding"]=new string('f',64);
+            f.Redis.Strings[QualificationKey(b,MigrationTenant,MigrationApp)]=PublicResourceOffloadProtocol.Seal(mismatchedProof,b.Owner,b.SigningSecret);
+            Program.Check(await ReadQualificationAsync(b,MigrationTenant,MigrationApp)==null,"different-source daily qualification is rejected");
+            f.Redis.Strings[QualificationKey(b,MigrationTenant,MigrationApp)]=PublicResourceOffloadProtocol.Seal(MigrationProof(b),b.Owner,b.SigningSecret);
+            Program.Check(await ReadQualificationAsync(b,MigrationTenant,MigrationApp)!=null,"current-source positive lower-bound qualification is accepted");
+            Program.Check(db.ReadReplicaCalls==0&&f.AppSourceReads==0,"binding checks use real primary ORM metadata without OSS body reads");
+        }
+        private static async Task MigrationReadyReuseTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var legacy=MigrationLegacyReady(b,f);var snapshot=SourceSnapshot(b,MigrationTenant,MigrationApp);MigrationSeedLegacy(b,f,legacy);
+            Program.Check(await MigrationRoute(b,snapshot)==null,"unbound legacy Ready never routes before fresh explicit selection");
+            Program.Check(CanReaffirmLegacyReplica(b,legacy,snapshot),"exact old content and target are eligible for fresh administrator reaffirmation");
+            var changed=(JObject)snapshot.DeepClone();changed["Assets"][0]["Size"]=MigrationBytes.Length+1;
+            Program.Check(!CanReaffirmLegacyReplica(b,legacy,changed),"same revision string cannot conceal changed asset manifest");
+            var queued=await QueueAsync(b,MigrationTenant,MigrationApp,"PinHistoricalHotspot",CancellationToken.None);
+            var selected=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(queued.Code==1&&SourceBindingMatches(b,selected)&&HasPersistentPreference(b,selected),"native explicit queue persists freshly bound preference");
+            Program.Check(selected.Value<long>("HealthValidUntilUtc")==0&&await MigrationRoute(b,snapshot)==null,"reaffirmed old replica remains unroutable before worker health verification");
+            await PrepareAsync(b,MigrationTenant,MigrationApp,false,CancellationToken.None);
+            var ready=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(ready.Value<string>("State")=="Ready"&&string.IsNullOrEmpty(ready.Value<string>("LastErrorCode")),"actual worker verifies same-version legacy NAS replica");
+            Program.Check(ready.Value<string>("TargetPrefix")==legacy.Value<string>("TargetPrefix")&&ready.Value<string>("RunId")==legacy.Value<string>("RunId")&&ready.Value<int>("CopiedFiles")==1,"reaffirmation preserves existing prefix run and copy checkpoint");
+            var selectedUrl=await MigrationRoute(b,snapshot);
+            Program.Check(selectedUrl==PublicResourceOffloadProtocol.BackupUrl(b.Origin,b.Bucket,legacy.Value<string>("TargetPrefix"),MigrationAsset),"actual bound native resolver returns existing verified NAS object");
+            Program.Check(f.AppSourceReads==0&&f.Source.Opens==0&&f.PublicWrites==0,"same-version migration never downloads OSS body or rewrites NAS object");
+            var oldBinding=ready.Value<string>("ConfiguredSourceBinding");b.Client.OsClientModel["AliOssPublicBucketName"]="different-source-bucket";
+            Program.Check(await MigrationRoute(b,SourceSnapshot(b,MigrationTenant,MigrationApp))==null,"same content revision cannot route after source bucket changes");
+            await PrepareAsync(b,MigrationTenant,MigrationApp,true,CancellationToken.None);
+            var blocked=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(blocked.Value<string>("ConfiguredSourceBinding")==oldBinding&&!HasPersistentPreference(b,blocked)&&blocked.Value<long>("HealthValidUntilUtc")==0,"worker cannot overwrite source binding using old historical boolean");
+            Program.Check(f.AppSourceReads==0&&f.PublicWrites==0,"changed binding without new qualified intent cannot start copy");
+            Program.Check(db.ReadReplicaCalls==0,"Ready and route authority stays on primary ORM");
+        }
+        private static async Task MigrationUnboundWorkerTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var legacy=MigrationLegacyReady(b,f);MigrationSeedLegacy(b,f,legacy);
+            await PrepareAsync(b,MigrationTenant,MigrationApp,true,CancellationToken.None);
+            var state=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(!SourceBindingMatches(b,state)&&!HasPersistentPreference(b,state)&&state.Value<long>("HealthValidUntilUtc")==0,"worker legacy historical eligibility cannot impersonate a new pin");
+            Program.Check(f.AppSourceReads==0&&f.PublicWrites==0,"unbound legacy worker does not recopy without source authorization");
+            Program.Check(await MigrationRoute(b,SourceSnapshot(b,MigrationTenant,MigrationApp))==null,"failed unbound migration keeps runtime resolver closed");
+        }
+        private static async Task MigrationDisabledAndHandoffTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var disabled=MigrationLegacyReady(b,f);disabled["Enabled"]=false;disabled["HealthValidUntilUtc"]=0;disabled["RevocationPending"]=false;
+            disabled["PublishedRuns"]=new JArray(new JObject{["TargetPrefix"]=disabled["TargetPrefix"],["TargetConfigHash"]=disabled["TargetConfigHash"],["AnonymousRevoked"]=true,["Paths"]=new JArray(MigrationAsset)});
+            var ledger=disabled["PublishedRuns"].ToString(Formatting.None);MigrationSeedLegacy(b,f,disabled);
+            var objectKey="media/legacy-disabled.glb";var generic=new JObject{["ObjectKey"]=objectKey,["Enabled"]=false,["State"]="Queued",["HealthValidUntilUtc"]=0,["PublishedRuns"]=new JArray()};
+            f.Redis.Sets[GenericRoot(b)+"entries"]=new System.Collections.Generic.HashSet<string>{objectKey};
+            f.Redis.Strings[GenericStateKey(b,objectKey)]=PublicResourceOffloadProtocol.Seal(generic,b.Owner,b.SigningSecret);
+            var handoff=new JObject{["JobName"]=ScheduledJobId,["AdoptedAtUtc"]=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-3600,["AdoptedBy"]="LegacySignedReceipt"};
+            f.Redis.Strings[RootKey(b)+"scheduler-handoff"]=PublicResourceOffloadProtocol.Seal(handoff,b.Owner,b.SigningSecret);
+            await MigrateLegacyControlStateAsync(b,f.Locks.Current,CancellationToken.None);
+            Program.Check(f.Durable.Rows.ContainsKey(AppDurableKey(MigrationTenant,MigrationApp)),"metadata migration persists disabled application even though worker would skip it");
+            Program.Check(f.Durable.Rows.ContainsKey(ObjectDurableKey(objectKey)),"metadata migration also persists disabled standalone object");
+            Program.Check(f.Durable.Rows.ContainsKey("control:scheduler-handoff"),"old signed task handoff is durable before fast-path return");
+            f.Redis.Strings.Clear();f.Redis.Sets.Clear();
+            var reloaded=await ReadAsync(b,MigrationTenant,MigrationApp);var reloadedObject=await GenericReadAsync(b,objectKey);
+            Program.Check(reloaded.Value<bool?>("Enabled")==false&&reloaded["PublishedRuns"].ToString(Formatting.None)==ledger,"Redis loss preserves explicit Disabled and exact owned-prefix ledger");
+            Program.Check(reloadedObject.Value<bool?>("Enabled")==false,"Redis loss cannot reactivate a disabled generic object");
+            Program.Check(await SchedulerOwnsPumpAsync(b),"Redis loss keeps scheduler ownership and blocks host fallback");
+            Program.Check(await MigrationRoute(b,SourceSnapshot(b,MigrationTenant,MigrationApp))==null,"durable Disabled never routes an old healthy replica");
+            var paused=new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]=SchedulerApiEngineKey,["JobType"]="1",["Status"]="暂停"});
+            Program.Check(MigrationThrows(()=>RequireActiveScheduleRows(paused),"OffloadScheduleNotActive"),"paused scheduler remains inactive while ownership remains durable");
+            Program.Check(MigrationThrows(()=>RequireActiveScheduleRows(new JArray()),"OffloadScheduleNotActive"),"deleted scheduler remains inactive rather than reverting to host");
+            await RestoreDurableIndexesAsync(b,CancellationToken.None);
+            Program.Check(f.Redis.Sets[RootKey(b)+"groups"].Contains(GroupIndexEntry(MigrationTenant,MigrationApp))&&f.Redis.Sets[GenericRoot(b)+"entries"].Contains(objectKey),"restart restores index identities from signed durable states");
+            f.Redis.Strings[RootKey(b)+"collector-state"]=PublicResourceOffloadProtocol.Seal(new JObject{["State"]="ReadCompleted",["NextAtUtc"]=DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()},b.Owner,b.SigningSecret);
+            f.Redis.Strings[QualificationKey(b,MigrationTenant,MigrationApp)]=PublicResourceOffloadProtocol.Seal(MigrationProof(b),b.Owner,b.SigningSecret);
+            await TickCoreAsync(b,f.Locks.Current,CancellationToken.None);
+            Program.Check((await ReadAsync(b,MigrationTenant,MigrationApp)).Value<bool?>("Enabled")==false&&f.AppSourceReads==0,"fresh threshold plus restarted worker cannot undo explicit Disabled");
+            Program.Check(f.PublicWrites==0&&f.Source.Opens==0,"metadata migration performs no source or target body transfer");
+        }
+        private static async Task MigrationInvalidControlTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            f.Redis.Strings[RootKey(b)+"scheduler-handoff"]="invalid-signed-receipt";
+            bool rejected=false;try{await MigrateLegacyControlStateAsync(b,f.Locks.Current,CancellationToken.None);}catch(InvalidOperationException){rejected=true;}
+            Program.Check(rejected&&!f.Durable.Rows.ContainsKey("control:scheduler-handoff"),"invalid legacy handoff cannot become signed durable authority");
+            f.Redis.Strings.Clear();f.Durable.Rows.Clear();
+            var disabled=MigrationLegacyReady(b,f);disabled["Enabled"]=false;MigrationSeedLegacy(b,f,disabled);f.Durable.FailWrites=true;
+            rejected=false;try{await MigrateLegacyControlStateAsync(b,f.Locks.Current,CancellationToken.None);}catch(InvalidOperationException){rejected=true;}
+            Program.Check(rejected&&!f.Durable.Rows.ContainsKey("control:legacy-migration-v1"),"failed durable migration cannot mark metadata upgrade complete");
+            Program.Check(f.AppSourceReads==0&&f.PublicWrites==0,"failed control migration has no data-plane side effects");
+        }
+
+        private static async Task MigrationSourceObservationTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var start=new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date,TimeSpan.FromHours(8)).AddDays(-1);
+            var first=await ObserveConfiguredSourceAsync(b,f.Locks.Current,CancellationToken.None);
+            Program.Check(!CloudWindowSourceMatches(b,first,start),"first source observation cannot retrospectively authorize yesterday cloud traffic");
+            var old=await ReadDurableAsync(b,"control:source-observation-v1");old["ObservedSinceUtc"]=start.AddSeconds(-1).ToUnixTimeSeconds();
+            await WriteDurableAsync(b,"control:source-observation-v1",old,f.Locks.Current,CancellationToken.None);
+            var continuing=await ObserveConfiguredSourceAsync(b,f.Locks.Current,CancellationToken.None);
+            Program.Check(CloudWindowSourceMatches(b,continuing,start)&&continuing.Value<long>("ObservedSinceUtc")==old.Value<long>("ObservedSinceUtc"),"unchanged source preserves signed observation preceding full day");
+            var firstRoot=BoundSdkDayRoot(b,start);
+            b.Client.OsClientModel["AliOssPublicBucketName"]="different-source-bucket";
+            var changed=await ObserveConfiguredSourceAsync(b,f.Locks.Current,CancellationToken.None);
+            Program.Check(!CloudWindowSourceMatches(b,changed,start)&&changed.Value<long>("ObservedSinceUtc")>start.ToUnixTimeSeconds(),"changed source binding resets observation and blocks old cloud window");
+            Program.Check(BoundSdkDayRoot(b,start)!=firstRoot,"SDK day namespaces separate different configured source bindings");
+            var group=GroupIndexEntry(MigrationTenant,MigrationApp);
+            var legacyRoot=RootKey(b)+"sdk-day:"+start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)+":";
+            var oldProof=new JObject{["SourceTenant"]=MigrationTenant,["AppKey"]=MigrationApp,["WindowStartUtc"]=start.ToUnixTimeSeconds(),["WindowEndUtc"]=start.AddDays(1).ToUnixTimeSeconds(),["Bytes"]=1073741824L,["ReadRequests"]=10};
+            f.Redis.Sets[legacyRoot+"groups"]=new System.Collections.Generic.HashSet<string>{group};
+            f.Redis.Strings[legacyRoot+group]=PublicResourceOffloadProtocol.Seal(oldProof,b.Owner,b.SigningSecret);
+            var totals=new System.Collections.Generic.Dictionary<string,JObject>();await MergeSdkDayAsync(b,start,totals);
+            Program.Check(totals.Count==0,"old unbound SDK accumulated bytes are not inherited by new namespace");
+            var currentRoot=BoundSdkDayRoot(b,start);f.Redis.Sets[currentRoot+"groups"]=new System.Collections.Generic.HashSet<string>{group};
+            f.Redis.Strings[currentRoot+group]=PublicResourceOffloadProtocol.Seal(oldProof,b.Owner,b.SigningSecret);
+            await MergeSdkDayAsync(b,start,totals);Program.Check(totals.Count==0,"copied unbound SDK record remains rejected even in new namespace");
+            oldProof["ConfiguredSourceBinding"]=GenericSourceBinding(b);f.Redis.Strings[currentRoot+group]=PublicResourceOffloadProtocol.Seal(oldProof,b.Owner,b.SigningSecret);
+            await MergeSdkDayAsync(b,start,totals);Program.Check(totals[group].Value<long>("ConfirmedBytesLowerBound")==1073741824L,"matching source SDK lower bound merges through actual accumulator reader");
+        }
+
+        private static void MigrationControlStoreTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var rows=new System.Collections.Generic.Dictionary<string,JObject>();
+            string Parameter(DbCommand command,string name)=>Convert.ToString(command.Parameters.Cast<DbParameter>().Single(p=>p.ParameterName==name).Value,CultureInfo.InvariantCulture);
+            var readTimeouts=true;var writeTimeouts=true;var queriesBound=true;
+            db.Read=command=>{
+                readTimeouts&=command.CommandTimeout==5;
+                if(!command.CommandText.Contains("FROM mci_file_offload_state WHERE Id=@id AND Owner=@owner",StringComparison.Ordinal))throw new InvalidOperationException("UnexpectedControlRead");
+                queriesBound&=Parameter(command,"@owner")==MigrationTenant;
+                return rows.TryGetValue(Parameter(command,"@id"),out var row)?MigrationRows(row):MigrationRows();
+            };
+            db.Write=command=>{
+                writeTimeouts&=command.CommandTimeout==5;queriesBound&=Parameter(command,"@owner")==MigrationTenant;
+                var id=Parameter(command,"@id");var key=Parameter(command,"@key");
+                queriesBound&=!command.CommandText.Contains(key,StringComparison.Ordinal)&&id==PublicResourceOffloadProtocol.Digest(MigrationTenant+"|"+key).Substring(0,32);
+                if(command.CommandText.StartsWith("UPDATE",StringComparison.Ordinal)&&(!rows.TryGetValue(id,out var existing)||existing.Value<string>("Revision")!=Parameter(command,"@expected")))return 0;
+                if(command.CommandText.StartsWith("INSERT",StringComparison.Ordinal)&&rows.ContainsKey(id))return 0;
+                rows[id]=new JObject{["Id"]=id,["Owner"]=MigrationTenant,["StateKey"]=key,["Revision"]=Parameter(command,"@next"),["Receipt"]=Parameter(command,"@receipt")};return 1;
+            };
+            var store=new PublicResourceOffloadDbStateStore(db.Client,MigrationTenant);
+            foreach(var key in new[]{"control:legacy-migration-v1","control:source-observation-v1"}){
+                Program.Check(store.Read(key)==null,"new exact control key reaches real primary parameterized read: "+key);
+                var revision=new string('a',32);var receipt="fixture-native-receipt:"+key;
+                Program.Check(store.CompareExchange(key,"",revision,receipt)&&store.Read(key)?.Receipt==receipt,"new exact control key inserts and independent readback confirms: "+key);
+                Program.Check(store.CompareExchange(key,revision,new string('b',32),receipt+":updated"),"new exact control key uses revision CAS update: "+key);
+            }
+            var priorReads=db.Reads;var priorWrites=db.Writes;
+            Program.Check(MigrationThrows(()=>store.Read("control:arbitrary"),"OffloadDurableKeyInvalid"),"unknown control key read denied before database");
+            Program.Check(MigrationThrows(()=>store.CompareExchange("control:arbitrary","",new string('c',32),"fixture"),"OffloadDurableKeyInvalid"),"unknown control key CAS denied before database");
+            Program.Check(db.Reads==priorReads&&db.Writes==priorWrites&&db.ReadReplicaCalls==0,"unknown controls cannot issue SQL or select replica authority");
+            Program.Check(readTimeouts&&writeTimeouts&&queriesBound,"actual control SQL binds owner key digest and revision with five-second deadline");
+        }
+
+        private static async Task MigrationExplicitNewSourceTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var old=MigrationLegacyReady(b,f,true);AdmitPersistentPreference(b,old,null,true);MigrationSeedLegacy(b,f,old);
+            var oldBinding=old.Value<string>("ConfiguredSourceBinding");b.Client.OsClientModel["AliOssPublicBucketName"]="explicitly-selected-new-source";
+            var current=SourceSnapshot(b,MigrationTenant,MigrationApp);
+            Program.Check(current.Value<string>("SourceRevision")==old.Value<string>("SourceRevision")&&!CanReaffirmLegacyReplica(b,old,current),"same content from known different source is never eligible for in-place legacy reaffirmation");
+            var queued=await QueueAsync(b,MigrationTenant,MigrationApp,"PinHistoricalHotspot",CancellationToken.None);
+            var pending=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(queued.Code==1&&pending.Value<string>("ConfiguredSourceBinding")==oldBinding&&PendingHistoricalSelectionMatches(b,pending,current),"new explicit Pin records current intent while retaining old source binding");
+            Program.Check(pending.Value<string>("RunId")==old.Value<string>("RunId")&&pending.Value<long>("HealthValidUntilUtc")==0&&await MigrationRoute(b,current)==null,"queued new-source intent cannot immediately reuse old Ready route");
+            async Task<Dos.Common.DosResult> CopyCurrentSource(HDFSParam parameter){
+                if(parameter.Limit!=false||parameter.ClientModel.OsClientModel.Value<string>("AliOssPublicBucketName")!="explicitly-selected-new-source"
+                    ||parameter.FileFullPath!=current["Assets"][0].Value<string>("ObjectKey"))throw new InvalidOperationException("UnexpectedSourceReadScope");
+                parameter.CancellationToken.ThrowIfCancellationRequested();f.AppSourceReads++;
+                await parameter.FileStream.WriteAsync(MigrationBytes,0,MigrationBytes.Length,parameter.CancellationToken);return new Dos.Common.DosResult(1);
+            }
+            f.AppSource=DraftTests.Proxy.Make<IMicroiHDFS>((method,args)=>method.Name=="CopyObjectToStream"?CopyCurrentSource((HDFSParam)args[0]):throw new InvalidOperationException("UnexpectedSourceOperation"));
+            await PrepareAsync(b,MigrationTenant,MigrationApp,false,CancellationToken.None);var ready=await ReadAsync(b,MigrationTenant,MigrationApp);
+            Program.Check(ready.Value<string>("State")=="Ready"&&string.IsNullOrEmpty(ready.Value<string>("LastErrorCode"))&&SourceBindingMatches(b,ready),"actual worker publishes and verifies the explicitly selected new-source replica");
+            Program.Check(ready.Value<string>("RunId")!=old.Value<string>("RunId")&&ready.Value<string>("TargetPrefix")!=old.Value<string>("TargetPrefix")&&f.AppSourceReads==1&&f.PublicWrites==1,"known source change creates fresh run and prefix and copies body once");
+            Program.Check(!f.Granted.Contains(old.Value<string>("TargetPrefix"))&&f.Granted.Contains(ready.Value<string>("TargetPrefix"))&&await MigrationRoute(b,current)==PublicResourceOffloadProtocol.BackupUrl(b.Origin,b.Bucket,ready.Value<string>("TargetPrefix"),MigrationAsset),"new source revokes old owned prefix and routes only new verified copy");
+        }
+
+        private static async Task MigrationCancelledControlTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var disabled=MigrationLegacyReady(b,f);disabled["Enabled"]=false;MigrationSeedLegacy(b,f,disabled);
+            using var cancellation=new CancellationTokenSource();cancellation.Cancel();bool rejected=false;
+            try{await MigrateLegacyControlStateAsync(b,f.Locks.Current,cancellation.Token);}catch(OperationCanceledException){rejected=true;}
+            Program.Check(rejected&&f.Durable.Rows.Count==0,"initial cancellation cannot persist legacy states or migration completion");
+            f.Locks.Current.IsLost=true;rejected=false;
+            try{await MigrateLegacyControlStateAsync(b,f.Locks.Current,CancellationToken.None);}catch(InvalidOperationException error){rejected=error.Message=="TestLeaseLost";}
+            Program.Check(rejected&&f.Durable.Rows.Count==0,"lost pump lease cannot enter storage migration or mark Completed");
+            Program.Check(f.AppSourceReads==0&&f.PublicWrites==0,"cancelled or lease-lost migration performs no object traffic");
+        }
+
+        private static async Task MigrationPrivateApplicationTests()
+        {
+            using var db=new OffloadPrimaryFixture(MigrationTenant);var f=new Fixture();var b=MigrationBinding(f,db);
+            var old=MigrationLegacyReady(b,f);MigrationSeedLegacy(b,f,old);var originalWire=f.Redis.Strings[StateKey(b,MigrationTenant,MigrationApp)];
+            var primaryRead=db.Read;db.Read=command=>command.CommandText.Contains("FROM sys_microistore",StringComparison.Ordinal)
+                ? MigrationRows(new JObject{["Id"]="application-id",["AppId"]=MigrationApp,["AppKey"]=MigrationApp,["ApplicationType"]="MicroService",["IsPublic"]=0,["Status"]="Published",["BuildStatus"]="Success"})
+                : primaryRead(command);
+            bool rejected=false;try{await QueueAsync(b,MigrationTenant,MigrationApp,"PinHistoricalHotspot",CancellationToken.None);}catch(InvalidOperationException error){rejected=error.Message=="PublishedPublicApplicationRequired";}
+            Program.Check(rejected,"native Pin rejects an application currently marked IsPublic zero");
+            Program.Check(f.Redis.Strings[StateKey(b,MigrationTenant,MigrationApp)]==originalWire&&f.Durable.Rows.Count==0,"private-app rejected Pin leaves existing signed state byte-for-byte unchanged");
+            Program.Check(f.AppSourceReads==0&&f.PublicWrites==0&&f.Policies==0&&f.Revokes==0,"private-app rejection has no object transfer or policy side effects");
+            rejected=false;try{await QueueAsync(b,MigrationTenant,MigrationApp,"Enable",CancellationToken.None);}catch(InvalidOperationException error){rejected=error.Message=="PublishedPublicApplicationRequired";}
+            Program.Check(rejected&&f.Redis.Strings[StateKey(b,MigrationTenant,MigrationApp)]==originalWire,"private-app Enable also cannot bypass current public authority");
+        }
+    }
+}

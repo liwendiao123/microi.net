@@ -1,0 +1,96 @@
+using System;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    // Exact transformation used by the native SDK adapter; independently testable without storage credentials.
+    internal static class PublicReplicaPolicy
+    {
+        internal const string ManagedSid = "MicroiVerifiedHotspotReadV2";
+        internal static bool IsOwnedPrefix(string prefix) => prefix != null && Regex.IsMatch(prefix,
+            @"\A_microi-hotspot/public/(?:v2/[a-z0-9_-]{1,64}/[a-z0-9_-]{1,120}|v3/[a-z0-9_-]{1,64}/[a-f0-9]{64})/[a-f0-9]{64}/[a-f0-9]{32}/\z",
+            RegexOptions.CultureInvariant);
+
+        internal sealed class Revocation
+        {
+            internal string Before { get; set; }
+            internal string After { get; set; }
+            internal bool Changed { get; set; }
+        }
+
+        private static JObject Parse(string json)
+        {
+            if (json == null || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
+                throw new InvalidOperationException("BackupPublicPolicyInvalid");
+            try
+            {
+                var value = JObject.Parse(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                if (!(value["Statement"] is JArray statements) || statements.Any(row => !(row is JObject)))
+                    throw new InvalidOperationException();
+                return value;
+            }
+            catch { throw new InvalidOperationException("BackupPublicPolicyInvalid"); }
+        }
+
+        internal static Revocation PrepareRevocation(string policyJson, string publicBucket, string prefix)
+        {
+            if (!IsOwnedPrefix(prefix) || !Regex.IsMatch(publicBucket ?? "", @"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z")
+                || publicBucket.Contains("..")) throw new InvalidOperationException("InvalidPublicReplicaPrefix");
+            var policy = Parse(policyJson);
+            var before = policy.ToString(Formatting.None);
+            var statements = (JArray)policy["Statement"];
+            var matches = statements.OfType<JObject>().Where(row => row.Value<string>("Sid") == ManagedSid).ToArray();
+            if (matches.Length > 1) throw new InvalidOperationException("ManagedPublicPolicyConflict");
+            var changed = false;
+            if (matches.Length == 1)
+            {
+                var managed = matches[0];
+                var allowed = new[] { "Sid", "Effect", "Principal", "Action", "Resource" };
+                if (managed.Properties().Any(property => !allowed.Contains(property.Name))
+                    || managed.Value<string>("Effect") != "Allow"
+                    || !JToken.DeepEquals(managed["Action"], new JArray("s3:GetObject"))
+                    || !JToken.DeepEquals(managed["Principal"], new JObject { ["AWS"] = new JArray("*") })
+                    || !(managed["Resource"] is JArray resources)
+                    || resources.Any(value => value.Type != JTokenType.String))
+                    throw new InvalidOperationException("ManagedPublicPolicyConflict");
+                var resource = "arn:aws:s3:::" + publicBucket + "/" + prefix + "*";
+                foreach (var value in resources.Where(value => value.Value<string>() == resource).ToArray())
+                { value.Remove(); changed = true; }
+                if (changed && resources.Count == 0) managed.Remove();
+            }
+            return new Revocation { Before = before, After = policy.ToString(Formatting.None), Changed = changed };
+        }
+
+        internal static bool Matches(string actual, string expected)
+        {
+            try { return JToken.DeepEquals(Parse(actual), Parse(expected)); }
+            catch { return false; }
+        }
+
+        // The SDK adapter uses this exact sequence for both Allow and Revoke. Unknown SET results are reconciled read-only.
+        internal static async Task ApplyAsync(Revocation change, Func<Task<string>> read, Func<string, Task> write,
+            Func<Task> ensureLease, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+            if (change.Changed)
+            {
+                if (!Matches(await read().ConfigureAwait(false), change.Before))
+                    throw new InvalidOperationException("BackupPublicPolicyChanged");
+                token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+                try { await write(change.After).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+                catch { /* A SET may have succeeded despite its response; never repeat it here. */ }
+                token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+            }
+            var readback = await read().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+            if (!Matches(readback, change.After)) throw new InvalidOperationException("BackupPublicPolicyReadbackMismatch");
+        }
+    }
+}
