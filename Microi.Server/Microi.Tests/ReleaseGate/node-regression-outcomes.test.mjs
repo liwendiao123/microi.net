@@ -13,7 +13,7 @@ function fixture(outcomes,{startupFailure=null}={}){
   const group='group-'+(index+1),file=path.join(dir,group,'fixture.test.mjs');fs.mkdirSync(path.dirname(file));
   const body=`import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';\n`+
    (outcome==='skipped'?`test.skip('fixture skip',()=>{});`:
-    `test('fixture ${group}',()=>{fs.appendFileSync(${JSON.stringify(marker)},${JSON.stringify(group+'\n')});${outcome==='failed'?"assert.fail('expected fixture failure');":outcome==='cancelled'?'return new Promise(()=>{});':''}});`);
+    `test('fixture ${group}',()=>{fs.appendFileSync(${JSON.stringify(marker)},${JSON.stringify(group+'\n')});${outcome==='failed'?"assert.fail('expected fixture failure');":outcome==='cancelled'?"test('fixture cancelled',{signal:AbortSignal.abort()},()=>{});":''}});`);
   fs.writeFileSync(file,body);return {root:group,scope:'RegularPlatform',notApplicable:[],files:outcome==='missing'?[]:[file]};
  });
  const driver=path.join(dir,'driver.mjs');

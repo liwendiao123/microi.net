@@ -37,7 +37,7 @@ test('planned ordered indexes match package DDL and preserve unknown measurement
 
 test('manager source is exact and the planning contract does not assert a trusted writer already exists', () => {
   const code = fs.readFileSync(new URL('../engines/mci-file-resource-manager.js', import.meta.url), 'utf8');
-  assert.equal(manifest.engines.length, 4);
+  assert.equal(manifest.engines.length, descriptor.engines.length);
   for (const engine of manifest.engines) {
     const body=fs.readFileSync(new URL('../engines/'+engine.apiEngineKey+'.js', import.meta.url), 'utf8');
     assert.equal(engine.code,body);

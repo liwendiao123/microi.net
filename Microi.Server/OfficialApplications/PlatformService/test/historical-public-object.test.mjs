@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { configureFileResourceCandidate } from '../../Resource/configure-file-resource-candidate.mjs';
+import resourceManifest from '../file-resource-manifest.mjs';
 
 const read = relative => fs.readFileSync(new URL(relative,import.meta.url),'utf8');
 const runtime = new Function('V8',read('../engines/mci-file-resource-runtime.js'));
@@ -33,10 +34,10 @@ test('local sys-log body has monotonic versions and actual backend prerequisite'
   const [major, minor, patch] = version.slice(1).map(Number);
   assert.ok(major > 8 || major === 8 && (minor > 6 || minor === 6 && patch >= 14), 'historical resource contract requires sys-log v8.6.14 or newer');
   assert.equal(pkg.PackageInfo.ChangeLog.Version, pkg.PackageInfo.Version);
-  assert.equal(pkg.PackageInfo.ServerMinVersion,'8.7.7');
-  const versions={'mci-file-resource-runtime':'v1.0.6','mci-file-resource-public-url':'v1.1.1'};
-  for(const [key,version] of Object.entries(versions)){
-    const engine=pkg.SysApiEngines.find(x=>x.ApiEngineKey===key);assert.equal(engine.Version,version);
+  assert.equal(pkg.PackageInfo.ServerMinVersion,resourceManifest.minimumNativeServerVersion);
+  const versions=['mci-file-resource-runtime','mci-file-resource-public-url'];
+  for(const key of versions){
+    const engine=pkg.SysApiEngines.find(x=>x.ApiEngineKey===key),version=engine.ApiV8Code.match(/Version:\s*(v\d+\.\d+\.\d+)/)?.[1];assert.ok(version);assert.equal(engine.Version,version);
     assert.equal(engine.ApiV8Code,read('../engines/'+key+'.js'));assert.ok(engine.ApiV8Code.includes('Version: '+version));
     assert.equal(pkg.ResourcePolicies.ApiEngines[key].UpgradePolicy,'Managed');
   }
@@ -46,11 +47,11 @@ test('generator keeps higher server floor and updates older floor without fake c
   pkg.PackageInfo.ServerMinVersion='9.1.0';const higher=configureFileResourceCandidate(pkg,'app.microi.sys-log.json');
   assert.equal(higher.PackageInfo.ServerMinVersion,'9.1.0');
   pkg.PackageInfo.ServerMinVersion='8.7';const lower=configureFileResourceCandidate(pkg,'app.microi.sys-log.json');
-  assert.equal(lower.PackageInfo.ServerMinVersion,'8.7.7');assert.deepEqual(lower.DataSets,pkg.DataSets);assert.deepEqual(lower.ScheduleJobs,pkg.ScheduleJobs);
+  assert.equal(lower.PackageInfo.ServerMinVersion,resourceManifest.minimumNativeServerVersion);assert.deepEqual(lower.DataSets,pkg.DataSets);assert.deepEqual(lower.ScheduleJobs,pkg.ScheduleJobs);
 });
 test('install manifest exact engine bytes match candidate and disclose native minimum',()=>{
   const contract=JSON.parse(read('../file-resource-install/installation-contract.json'));
   const manifest=JSON.parse(read('../file-resource-install/manifest.json'));
-  assert.equal(contract.minimumNativeServerVersion,'8.7.7');assert.equal(contract.historicalPublicObjectAction,'PinHistoricalPublicObject');
+  assert.equal(contract.minimumNativeServerVersion,resourceManifest.minimumNativeServerVersion);assert.equal(contract.historicalPublicObjectAction,'PinHistoricalPublicObject');
   for(const key of ['mci-file-resource-runtime','mci-file-resource-public-url'])assert.equal(manifest.engines.find(x=>x.apiEngineKey===key).code,read('../engines/'+key+'.js'));
 });

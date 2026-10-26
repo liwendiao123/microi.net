@@ -26,7 +26,7 @@ test('literal space object key matches native and decoded consumer identity',()=
 test('direct scheduler engine call is fail closed',()=>{const source=fs.readFileSync(path.join(platform,'engines/mci-file-resource-scheduler.js'),'utf8');const value=vm.runInNewContext('(function(){'+source+'})()',{});assert.equal(value.Code,0);assert.equal(value.Msg,'PUBLIC_RESOURCE_OFFLOAD_NATIVE_SCHEDULER_REQUIRED');});
 test('owner installation material includes every Managed wrapper without tenant jobs or configuration seeds',async()=>{
   const {manifest,contract}=await import('../build-file-resource-install-materials.mjs');
-  assert.equal(manifest.engines.length,4);assert.equal(manifest.jobs.length,0);assert.ok(!manifest.tables.some(x=>x.name.toLowerCase()==='sys_config'));
+  assert.equal(manifest.engines.length,5);assert.equal(manifest.jobs.length,0);assert.ok(!manifest.tables.some(x=>x.name.toLowerCase()==='sys_config'));
   for(const e of manifest.engines) {
     assert.equal(contract.resourcePolicies.ApiEngines[e.apiEngineKey].UpgradePolicy,'Managed');
     const raw=fs.readFileSync(path.join(platform,'engines',e.apiEngineKey+'.js'),'utf8');
