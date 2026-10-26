@@ -143,7 +143,7 @@ return 1";
             {
                 var path = Text(asset, "Path", "path");
                 var key = Text(asset, "FilePathName", "filePathName", "HdfsPath").TrimStart('/');
-                var hash = Text(asset, "Sha256", "sha256", "ContentHash", "contentHash").ToLowerInvariant();
+                var hash = AssetSha256(asset);
                 var size = Number(asset, "Size", "size");
                 if (!PublicResourceOffloadProtocol.AssetPath(path) || !PublicResourceOffloadProtocol.PublicObject(tenant, key)
                     || !PublicResourceOffloadProtocol.Hash(hash) || size <= 0)
@@ -551,8 +551,25 @@ return 1";
                 || state.Value<string>("TargetConfigHash") != configHash || state.Value<string>("Version") != currentVersion
                 || state.Value<long>("HealthValidUntilUtc") <= now) return false;
             var matches = (state["Assets"] as JArray)?.OfType<JObject>().Where(a => a.Value<string>("Path") == path).ToArray();
-            return matches?.Length == 1 && matches[0].Value<string>("Sha256") == Text(currentAsset, "Sha256", "sha256", "ContentHash", "contentHash").ToLowerInvariant()
+            return matches?.Length == 1 && matches[0].Value<string>("Sha256") == AssetSha256(currentAsset)
                 && matches[0].Value<long>("Size") == Number(currentAsset, "Size", "size");
+        }
+
+        // Legacy manifests called the raw SHA-256 field Hash. Accept only a complete,
+        // unambiguous SHA-256 value; an invalid/conflicting modern alias cannot be bypassed.
+        internal static string AssetSha256(JObject asset)
+        {
+            string result = null;
+            foreach (var name in new[] { "Sha256", "sha256", "ContentHash", "contentHash", "Hash", "hash" })
+            {
+                var token = asset?[name];
+                if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.String && string.IsNullOrWhiteSpace(token.Value<string>())) continue;
+                if (token.Type != JTokenType.String) return "";
+                var value = token.Value<string>().Trim().ToLowerInvariant();
+                if (!PublicResourceOffloadProtocol.Hash(value) || result != null && result != value) return "";
+                result = value;
+            }
+            return result ?? "";
         }
 
         private static JObject SafeState(JObject state) => new JObject
