@@ -377,7 +377,7 @@ export default {
         this.assignVisible = true; this.loadUsers(); return
       }
       if (key === 'finish') {
-        if (!this.task.visitTime) { uni.showToast({ title: '请先填写上门时间或完成现场打卡', icon: 'none' }); return }
+        if (!this.task.visitTime) { uni.showToast({ title: '请先完成现场打卡', icon: 'none' }); return }
         const pending = this.devices.filter((item) => item.status !== '已完成')
         if (pending.length) { uni.showModal({ title: '设备尚未处理完', content: `还有 ${pending.length} 台设备未完成，请先逐台处理。`, showCancel: false }); return }
         return this.openFeedback()
