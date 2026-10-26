@@ -220,7 +220,7 @@ namespace Microi.net
                     ["ConfirmedBytesLowerBound"] = pair.Value, ["CollectedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     ["Metric"] = "CdnAndObservedDirectSdkResponseBytesLowerBound", ["AllDeliveryCoverageClaimed"] = false,
                     ["ContentVersionDuringWindowKnown"] = false };
-                await WriteSignedFencedAsync(b, GenericRoot(b) + "qualification:" + GenericId(pair.Key), proof, collectorLease).ConfigureAwait(false);
+                await WriteQualificationSnapshotAsync(b, GenericRoot(b) + "qualification:" + GenericId(pair.Key), proof, collectorLease, token).ConfigureAwait(false);
                 // Collector never writes copy progress; storage lease is the sole state owner.
                 await b.Redis.SetAddAsync(GenericRoot(b) + "entries", pair.Key).ConfigureAwait(false);
                 qualified++;

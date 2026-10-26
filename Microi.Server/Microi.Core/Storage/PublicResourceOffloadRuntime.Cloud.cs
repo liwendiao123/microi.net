@@ -56,15 +56,163 @@ namespace Microi.net
         private static async Task<DosResult> CollectAsync(Binding binding, IMicroiLockLease collectorLease, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;
-            var end = new DateTimeOffset(now.ToOffset(TimeSpan.FromHours(8)).Date, TimeSpan.FromHours(8)).ToUniversalTime();
-            var start = end.AddDays(-1);
-            if (!PublicResourceOffloadProtocol.CompleteDay(start, end, now)) throw new InvalidOperationException("CompleteDayRequired");
             var sourceObservation = await ObserveConfiguredSourceAsync(binding, collectorLease, token).ConfigureAwait(false);
+            var previous = await ReadSignedAsync(binding, RootKey(binding) + "last-collection").ConfigureAwait(false);
+            var summary = await CollectWindowBatchAsync(now, GenericSourceBinding(binding), sourceObservation, previous,
+                async (progress, ct) =>
+                {
+                    RequireCollectionSourceBinding(binding, sourceObservation);
+                    await WriteSignedFencedAsync(binding, RootKey(binding) + "last-collection", progress, collectorLease, ct).ConfigureAwait(false);
+                },
+                async (start, ct) =>
+                {
+                    RequireCollectionSourceBinding(binding, sourceObservation);
+                    return await CollectGenericObjectsAsync(binding, start, start.AddDays(1), new Dictionary<string, long>(), collectorLease, ct).ConfigureAwait(false);
+                },
+                async ct => Content((await CloudReadAsync(binding, "DescribeCdnSubList", new Dictionary<string, string>(), ct).ConfigureAwait(false))["Content"]),
+                (start, content, ct) => CollectDayAsync(binding, collectorLease, start, now, sourceObservation, content, ct), token).ConfigureAwait(false);
+            var failed = summary.Value<int>("FailedWindowCount");
+            return new DosResult(failed == 0 ? 1 : 0, summary, failed == 0 ? "" : "CloudCollectionWindowFailed");
+        }
+
+        /// <summary>
+        /// 固定两日采集的实际编排接缝，生产 CollectAsync 直接调用；不暴露给 V8 / MCP。
+        /// 回调只由可信绑定构造，测试可替换 I/O 以核验取消发生的位置和原签名租约写入顺序。
+        /// </summary>
+        internal static async Task<JObject> CollectWindowBatchAsync(DateTimeOffset now, string sourceBinding,
+            JObject sourceObservation, JObject previous, Func<JObject, CancellationToken, Task> saveProgress,
+            Func<DateTimeOffset, CancellationToken, Task<JObject>> collectSdk,
+            Func<CancellationToken, Task<JObject>> readSubscriptions,
+            Func<DateTimeOffset, JObject, CancellationToken, Task<JObject>> collectCloudDay, CancellationToken token)
+        {
+            if (sourceObservation?.Value<string>("ConfiguredSourceBinding") != sourceBinding
+                || !PublicResourceOffloadProtocol.Hash(sourceBinding)) throw new InvalidOperationException("CloudCollectionSourceBindingChanged");
+            var starts = PublicResourceCloudCollectionPolicy.WindowStarts(now,
+                previous?.Value<string>("ConfiguredSourceBinding") == sourceBinding ? previous.Value<long?>("NextWindowStartUtc") : null);
+            var windows = new JArray(starts.Select(start => new JObject {
+                ["WindowStartUtc"] = start.ToUnixTimeSeconds(), ["WindowEndUtc"] = start.AddDays(1).ToUnixTimeSeconds(),
+                ["State"] = "PendingCollection" }));
+            JObject subscriptions = null;
+            string subscriptionError = null;
+            var subscriptionAttempted = false;
+            for (var index = 0; index < starts.Length; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                // 日期单元的第一个 I/O 必须是签名游标写入。SDK 扫描也可能耗尽共享预算，
+                // 不能等它或云订阅读完后才轮替，否则下一轮会永远从同一慢日重来。
+                await saveProgress(CollectionWindowsSnapshot(windows, sourceObservation, starts[1 - index]), token).ConfigureAwait(false);
+                JObject sdk = null;
+                try
+                {
+                    sdk = await collectSdk(starts[index], token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    // 每轮只读取一次订阅；失败不提前终止另一日的独立 SDK 资格采集。
+                    if (!subscriptionAttempted)
+                    {
+                        subscriptionAttempted = true;
+                        try { subscriptions = await readSubscriptions(token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception error) { subscriptionError = CollectionErrorCode(error); }
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (subscriptionError != null) throw new InvalidOperationException(subscriptionError);
+                    windows[index] = await collectCloudDay(starts[index], subscriptions, token).ConfigureAwait(false);
+                    ((JObject)windows[index])["SdkPrecollectionCompleted"] = true;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error)
+                {
+                    windows[index] = new JObject { ["WindowStartUtc"] = starts[index].ToUnixTimeSeconds(),
+                        ["WindowEndUtc"] = starts[index].AddDays(1).ToUnixTimeSeconds(), ["State"] = "CollectionFailed",
+                        ["ErrorCode"] = CollectionErrorCode(error), ["SdkPrecollectionCompleted"] = sdk != null,
+                        ["SdkCollection"] = sdk?.DeepClone() };
+                }
+                await saveProgress(CollectionWindowsSnapshot(windows, sourceObservation, starts[1 - index]), token).ConfigureAwait(false);
+            }
+            return CollectionWindowsSnapshot(windows, sourceObservation, starts[0]);
+        }
+
+        private static string CollectionErrorCode(Exception error) => error is InvalidOperationException
+            && error.Message.Length <= 128 && SafeCode(error.Message) ? error.Message : "CloudCollectionFailed";
+
+        private static void RequireCollectionSourceBinding(Binding binding, JObject observation)
+        {
+            if (observation?.Value<string>("ConfiguredSourceBinding") != GenericSourceBinding(binding))
+                throw new InvalidOperationException("CloudCollectionSourceBindingChanged");
+        }
+
+        private static JObject CollectionWindowSummary(JObject window)
+        {
+            // Pending / Failed 没有的统计值保持 null；不以 0 冒充已读取的空结果。
+            var generic = window["GenericCollection"] as JObject;
+            var sdk = window["SdkCollection"] as JObject;
+            return new JObject {
+                ["WindowStartUtc"] = window["WindowStartUtc"]?.DeepClone(),
+                ["WindowEndUtc"] = window["WindowEndUtc"]?.DeepClone(),
+                ["State"] = window["State"]?.DeepClone(), ["ErrorCode"] = window["ErrorCode"]?.DeepClone(),
+                ["CloudWindowSourceBound"] = window["CloudWindowSourceBound"]?.DeepClone(),
+                ["SubscribedDomains"] = window["SubscribedDomains"]?.DeepClone(), ["ReportsRead"] = window["ReportsRead"]?.DeepClone(),
+                ["ObservedGroups"] = window["ObservedGroups"]?.DeepClone(),
+                ["QualifiedGroupCount"] = (window["QualifiedGroups"] as JArray)?.Count,
+                ["UnresolvedThresholdGroupCount"] = (window["UnresolvedThresholdGroups"] as JArray)?.Count,
+                ["GenericObservedObjectKeys"] = generic?["ObservedObjectKeys"]?.DeepClone(),
+                ["GenericQualifiedPublicObjectKeys"] = generic?["QualifiedPublicObjectKeys"]?.DeepClone(),
+                ["SdkPrecollectionCompleted"] = window["SdkPrecollectionCompleted"]?.DeepClone(),
+                ["SdkObservedObjectKeys"] = sdk?["ObservedObjectKeys"]?.DeepClone(),
+                ["SdkQualifiedPublicObjectKeys"] = sdk?["QualifiedPublicObjectKeys"]?.DeepClone() };
+        }
+
+        internal static JObject CollectionWindowsSnapshot(JArray windows, JObject sourceObservation, DateTimeOffset nextStart)
+        {
+            const int maximumBytes = 3 * 1024 * 1024;
+            if (windows.Count != 2 || windows.Any(x => !(x is JObject))) throw new InvalidOperationException("TwoCollectionWindowsRequired");
+            var summary = (JObject)windows.OfType<JObject>().OrderByDescending(x => x.Value<long>("WindowStartUtc")).First().DeepClone();
+            summary["NextWindowStartUtc"] = nextStart.ToUnixTimeSeconds();
+            // 两日列表只存固定大小的日期摘要，不再复制两份明细并重复最新日，给 Seal 的 4MiB 留余量。
+            summary["WindowEvaluations"] = new JArray(windows.OfType<JObject>().Select(CollectionWindowSummary));
+            summary["ConfiguredSourceBinding"] = sourceObservation["ConfiguredSourceBinding"]?.DeepClone();
+            summary["SourceObservedSinceUtc"] = sourceObservation["ObservedSinceUtc"]?.DeepClone();
+            summary["MaximumCompletedDays"] = 2; summary["CrossDayBytesSummed"] = false;
+            summary["FailedWindowCount"] = windows.OfType<JObject>().Count(x => x.Value<string>("State") == "CollectionFailed");
+            summary["PendingWindowCount"] = windows.OfType<JObject>().Count(x => x.Value<string>("State") == "PendingCollection"
+                || x.Value<string>("State") == "PendingProviderReports" || x.Value<string>("State") == "CollectionFailed");
+            summary["ObservationMaximumBytes"] = maximumBytes;
+            summary["ObservationDetailsTruncated"] = false;
+            if (Encoding.UTF8.GetByteCount(summary.ToString(Formatting.None)) > maximumBytes)
+            {
+                // 这里只缩小诊断明细，不更改已经独立签名的资格；保留精确总数并明确标记截断。
+                foreach (var key in new[] { "QualifiedGroups", "UnresolvedThresholdGroups" })
+                {
+                    if (!(summary[key] is JArray rows)) continue;
+                    summary[key + "Total"] = rows.Count;
+                    summary[key] = new JArray(rows.Take(100).Select(x => x.DeepClone()));
+                }
+                summary["ObservationDetailsTruncated"] = true;
+            }
+            if (Encoding.UTF8.GetByteCount(summary.ToString(Formatting.None)) > maximumBytes)
+                throw new InvalidOperationException("CloudCollectionSummaryTooLarge");
+            return summary;
+        }
+
+
+        private static async Task WriteQualificationSnapshotAsync(Binding binding, string key, JObject incoming,
+            IMicroiLockLease lease, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (incoming.Value<string>("ConfiguredSourceBinding") != GenericSourceBinding(binding))
+                throw new InvalidOperationException("CloudCollectionSourceBindingChanged");
+            var previous = await ReadSignedAsync(binding, key).ConfigureAwait(false);
+            if (!PublicResourceCloudCollectionPolicy.ShouldReplaceQualification(previous, incoming, DateTimeOffset.UtcNow)) return;
+            await WriteSignedFencedAsync(binding, key, incoming, lease, token).ConfigureAwait(false);
+        }
+
+        private static async Task<JObject> CollectDayAsync(Binding binding, IMicroiLockLease collectorLease,
+            DateTimeOffset start, DateTimeOffset now, JObject sourceObservation, JObject content, CancellationToken token)
+        {
+            var end = start.AddDays(1);
+            if (!PublicResourceOffloadProtocol.CompleteDay(start, end, now)) throw new InvalidOperationException("CompleteDayRequired");
+            RequireCollectionSourceBinding(binding, sourceObservation);
             var cloudWindowBound = CloudWindowSourceMatches(binding, sourceObservation, start);
-            // Direct SDK observations remain actionable even when CDN report permission/delivery fails.
-            await CollectGenericObjectsAsync(binding, start, end, new Dictionary<string, long>(), collectorLease, token).ConfigureAwait(false);
-            var subscriptions = await CloudReadAsync(binding, "DescribeCdnSubList", new Dictionary<string, string>(), token).ConfigureAwait(false);
-            var content = Content(subscriptions["Content"]);
             var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var sub in (content["data"] as JArray ?? new JArray()).OfType<JObject>())
             {
@@ -78,7 +226,8 @@ namespace Microi.net
             var totals = new Dictionary<string, JObject>(StringComparer.Ordinal);
             var reportsRead = 0;
             var genericRows = new Dictionary<string, long>(StringComparer.Ordinal);
-            foreach (var domain in domains.Take(50))
+            var snapshots = new PublicResourceCloudSnapshots(start);
+            foreach (var domain in cloudWindowBound ? domains.Take(50) : Enumerable.Empty<string>())
             {
                 token.ThrowIfCancellationRequested();
                 await Task.Delay(TimeSpan.FromMilliseconds(400), token).ConfigureAwait(false);
@@ -99,17 +248,12 @@ namespace Microi.net
                         // 历史 CDN URL 本身不含源桶；首次看到当前绑定以前的整日只展示为不可归属。
                         // 换源后重新等完整窗口，不把旧域名统计补签成新桶流量。
                         if (!cloudWindowBound) continue;
-                        if (GenericCloudKey(binding, row.Value<string>("url"), domain, out var publicKey))
-                        {
-                            var confirmed = Number(row, "traf");
-                            // Repeated report blocks are snapshots, not new download events.
-                            if (confirmed >= 0) genericRows[publicKey] = Math.Max(confirmed,
-                                genericRows.TryGetValue(publicKey, out var previous) ? previous : 0);
-                        }
-                        if (!GenericCloudKey(binding, row.Value<string>("url"), domain, out _)
-                            || !TryReportApplication(row.Value<string>("url"), domain, out var tenant, out var app)) continue;
-                        var bytes = Number(row, "traf");
-                        if (bytes < 0) continue;
+                        if (!GenericCloudKey(binding, row.Value<string>("url"), domain, out var publicKey)) continue;
+                        var confirmed = Number(row, "traf");
+                        if (confirmed < 0) continue;
+                        var bytes = snapshots.Add(domain, publicKey, confirmed, out var firstSnapshot);
+                        genericRows[publicKey] = checked((genericRows.TryGetValue(publicKey, out var previous) ? previous : 0) + bytes);
+                        if (!TryReportApplication(row.Value<string>("url"), domain, out var tenant, out var app)) continue;
                         var key = tenant + "|" + app;
                         if (!totals.TryGetValue(key, out var aggregate))
                         {
@@ -118,10 +262,11 @@ namespace Microi.net
                             totals.Add(key, aggregate);
                         }
                         aggregate["ConfirmedBytesLowerBound"] = checked(aggregate.Value<long>("ConfirmedBytesLowerBound") + bytes);
-                        aggregate["MatchedUrls"] = aggregate.Value<int>("MatchedUrls") + 1;
+                        if (firstSnapshot) aggregate["MatchedUrls"] = aggregate.Value<int>("MatchedUrls") + 1;
                     }
                 }
             }
+            RequireCollectionSourceBinding(binding, sourceObservation);
             var genericCollection = await CollectGenericObjectsAsync(binding, start, end, genericRows, collectorLease, token).ConfigureAwait(false);
             var qualified = new JArray(); var unresolved = new JArray();
             await MergeSdkDayAsync(binding, start, totals).ConfigureAwait(false);
@@ -140,13 +285,14 @@ namespace Microi.net
                         ["Blocker"] = error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "PublicAuthorityUnavailable" });
                     continue;
                 }
+                RequireCollectionSourceBinding(binding, sourceObservation);
                 item["Contract"] = PublicResourceOffloadProtocol.Contract;
                 item["ConfiguredSourceBinding"] = GenericSourceBinding(binding);
                 item["Metric"] = "CdnAndObservedDirectOssSdkResponseBytesLowerBound";
                 item["WindowStartUtc"] = start.ToUnixTimeSeconds(); item["WindowEndUtc"] = end.ToUnixTimeSeconds();
                 item["Complete24HourInterval"] = true; item["AllDeliveryCoverageClaimed"] = false;
                 item["CollectedAtUtc"] = now.ToUnixTimeSeconds(); item["QualificationState"] = "ThresholdConfirmed";
-                await WriteSignedFencedAsync(binding, QualificationKey(binding, tenant, app), item, collectorLease).ConfigureAwait(false);
+                await WriteQualificationSnapshotAsync(binding, QualificationKey(binding, tenant, app), item, collectorLease, token).ConfigureAwait(false);
                 await binding.Redis.SetAddAsync(RootKey(binding) + "groups", GroupIndexEntry(tenant, app)).ConfigureAwait(false);
                 qualified.Add(item.DeepClone());
             }
@@ -155,9 +301,9 @@ namespace Microi.net
                 ["SubscribedDomains"] = domains.Count, ["ReportsRead"] = reportsRead, ["QualifiedGroups"] = qualified, ["GenericCollection"] = genericCollection,
                 ["UnresolvedThresholdGroups"] = unresolved, ["ObservedGroups"] = totals.Count,
                 ["EmptyReportMeansZero"] = false, ["MissingPathsMeansZero"] = false,
-                ["State"] = reportsRead == 0 ? "PendingProviderReports" : "ObservedPositiveLowerBounds" };
-            await WriteSignedFencedAsync(binding, RootKey(binding) + "last-collection", observation, collectorLease).ConfigureAwait(false);
-            return new DosResult(1, observation);
+                ["State"] = !cloudWindowBound ? "CloudWindowSourceUnbound"
+                    : reportsRead == 0 ? "PendingProviderReports" : "ObservedPositiveLowerBounds" };
+            return observation;
         }
 
         internal static bool TryReportApplication(string url, string expectedHost, out string tenant, out string app)
