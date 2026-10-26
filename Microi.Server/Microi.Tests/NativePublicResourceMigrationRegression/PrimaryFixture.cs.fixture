@@ -1,0 +1,100 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using Dos.ORM;
+using Microi.net;
+using Newtonsoft.Json.Linq;
+namespace DraftTests;
+// Shared in-process provider exercises real Dos.ORM commands; it does not emulate
+// the production authorization/CAS logic or contact any external database.
+// Dos.ORM's existing SqlServerProvider requires these System.Data.SqlClient parameter types.
+#pragma warning disable CS0618
+internal sealed class OffloadPrimaryFixture : IServiceProvider, IDisposable
+{
+    private readonly FieldInfo providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private readonly object? previousProvider;
+    private readonly string previousOwner;
+    private readonly Dictionary<string, OsClientSecret?> previousClients = new();
+    private readonly DbSession primary;
+    private readonly DbSession replica;
+    public string Owner { get; }
+    public OsClientSecret Client { get; }
+    public Func<DbCommand, DbDataReader> Read { get; set; } = _ => throw new InvalidOperationException("Unexpected native read");
+    public Func<DbCommand, int> Write { get; set; } = _ => throw new InvalidOperationException("Unexpected native write");
+    public int ReadReplicaCalls { get; private set; }
+    public int Reads { get; private set; }
+    public int Writes { get; private set; }
+    public List<Type> RequestedServices { get; } = new();
+
+    public OffloadPrimaryFixture(string owner)
+    {
+        Owner = owner; previousOwner = OsClientDefault.OsClient; previousProvider = providerField.GetValue(null);
+        primary = new DbSession(new Database(new Dos.ORM.SqlServer.SqlServerProvider("Database=offload-primary-fixture", new Factory(this, false))));
+        replica = new DbSession(new Database(new Dos.ORM.SqlServer.SqlServerProvider("Database=offload-replica-trap", new Factory(this, true))));
+        Client = AddTenant(owner); OsClientDefault.OsClient = owner;
+        try { MicroiEngine.Init(this); } catch { Dispose(); throw; }
+    }
+    public OsClientSecret AddTenant(string tenant)
+    {
+        if (!previousClients.ContainsKey(tenant))
+        { OsClientExtend.ClientList.TryGetValue(tenant, out var old); previousClients.Add(tenant, old); }
+        var client = new OsClientSecret { OsClient = tenant, Db = primary, DbRead = replica, OsClientModel = new JObject() };
+        OsClientExtend.ClientList[tenant] = client; return client;
+    }
+    public object? GetService(Type type) { RequestedServices.Add(type); return null; }
+    public void Dispose()
+    {
+        foreach (var item in previousClients)
+        { if (item.Value == null) OsClientExtend.ClientList.TryRemove(item.Key, out _); else OsClientExtend.ClientList[item.Key] = item.Value; }
+        OsClientDefault.OsClient = previousOwner; providerField.SetValue(null, previousProvider);
+    }
+    private sealed class Factory(OffloadPrimaryFixture fixture, bool isReplica) : DbProviderFactory
+    {
+        public override DbConnection CreateConnection() => new Connection(this);
+        public override DbCommand CreateCommand() => new Command(this);
+        public override DbParameter CreateParameter() => new System.Data.SqlClient.SqlParameter();
+        public DbDataReader Read(DbCommand command)
+        { if (isReplica) { fixture.ReadReplicaCalls++; throw new InvalidOperationException("DbRead must never supply authority"); } fixture.Reads++; return fixture.Read(command); }
+        public int Write(DbCommand command)
+        { if (isReplica) { fixture.ReadReplicaCalls++; throw new InvalidOperationException("DbRead cannot write"); } fixture.Writes++; return fixture.Write(command); }
+    }
+    private sealed class Connection(Factory factory) : DbConnection
+    {
+        private ConnectionState state;
+        [AllowNull] public override string ConnectionString { get; set; } = "";
+        public override string Database => "offload-fixture";
+        public override string DataSource => "in-process";
+        public override string ServerVersion => "1";
+        public override ConnectionState State => state;
+        public override void Open() => state = ConnectionState.Open;
+        public override void Close() => state = ConnectionState.Closed;
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => factory.CreateCommand();
+        protected override void Dispose(bool disposing) { Close(); base.Dispose(disposing); }
+    }
+    private sealed class Command(Factory factory) : DbCommand
+    {
+        private readonly System.Data.SqlClient.SqlCommand parameterOwner = new();
+        [AllowNull] public override string CommandText { get; set; } = "";
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; }
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get; set; }
+        protected override DbTransaction? DbTransaction { get; set; }
+        protected override DbParameterCollection DbParameterCollection => parameterOwner.Parameters;
+        protected override DbParameter CreateDbParameter() => parameterOwner.CreateParameter();
+        public override void Prepare() { }
+        public override void Cancel() { }
+        public override int ExecuteNonQuery() => factory.Write(this);
+        public override object ExecuteScalar() => throw new NotSupportedException();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => factory.Read(this);
+        protected override void Dispose(bool disposing) { if (disposing) parameterOwner.Dispose(); base.Dispose(disposing); }
+    }
+}
+#pragma warning restore CS0618

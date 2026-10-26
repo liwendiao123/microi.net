@@ -17,16 +17,16 @@ assert.equal(descriptor.replicaWorkersEnabled, false);
 // Standard MCP Manifest. It deliberately contains no Sys_Config table/seed:
 // the existing current-tenant values and field identities are read-only preconditions.
 export const manifest = {
-  name: '系统日志/监控：受管热点公开资源目录（关闭状态的母版准备）',
+  name: '系统日志/监控：热点公开资源目录与可信运行入口',
   tables: descriptor.tables.map((table, i) => ({
     name: table.name, description: table.description, readPrimary: 1, v8Limit: false,
     tabs: [{ Id: 'metadata', Name: '目录与证据', Sort: 10 }],
     formBanner: {
       enabled: true,
-      titleField: i === 0 ? 'Name' : 'ResourceId',
-      subtitleField: i === 0 ? 'ObjectKey' : i === 1 ? 'DataSource' : 'TargetObjectKey',
+      titleField: table.name === 'mci_file_offload_state' ? 'StateKey' : table.name === 'mci_file_resource' ? 'Name' : 'ResourceId',
+      subtitleField: table.name === 'mci_file_offload_state' ? 'Owner' : table.name === 'mci_file_resource' ? 'ObjectKey' : table.name === 'mci_file_traffic_window' ? 'DataSource' : 'TargetObjectKey',
       imageField: '', backgroundField: '', icon: 'fas fa-file-shield', metrics: [],
-      tagFields: [{ Field: i === 0 ? 'AuthorityState' : i === 1 ? 'EvidenceState' : 'State' }],
+      tagFields: table.name === 'mci_file_offload_state' ? [] : [{ Field: table.name === 'mci_file_resource' ? 'AuthorityState' : table.name === 'mci_file_traffic_window' ? 'EvidenceState' : 'State' }],
     },
     fields: table.fields.map((field, index) => ({
       ...field, tab: 'metadata', sort: (index + 1) * 10,
@@ -36,11 +36,12 @@ export const manifest = {
     indexes: table.indexes.map(index => ({ ...index, unique: index.unique === true,
       purpose: '当前租户资源协议的有序物理索引；必须在生成后按列顺序与唯一性回读。' })),
   })),
-  engines: [{
-    apiEngineKey: 'mci-file-resource-manager', apiName: '受管热点公开资源管理',
-    category: '系统日志/监控', apiAddress: '/apiengine/mci-file-resource-manager',
-    v8Limit: false, allowAnonymous: false, code,
-  }],
+  engines: descriptor.engines.map(engine => ({
+    apiEngineKey: engine.key, apiName: engine.name,
+    category: '系统日志/监控', apiAddress: '/apiengine/' + engine.key,
+    v8Limit: false, allowAnonymous: engine.allowAnonymous,
+    code: fs.readFileSync(path.join(here, 'engines', engine.key + '.js'), 'utf8'),
+  })),
   roles: [], modules: [], permissions: [], events: [], dataSources: [], pages: [],
   printTemplates: [], workflows: [], jobs: [],
 };
@@ -61,10 +62,16 @@ export const contract = {
     catalogAndManager: 'app.microi.sys-log',
     systemConfiguration: ['app.microi.sys-config', 'app.microi.saas-engine'],
   },
-  resourcePolicies: { ApiEngines: { 'mci-file-resource-manager': { Ownership: 'Application', UpgradePolicy: 'Managed' } } },
+  resourcePolicies: { ApiEngines: Object.fromEntries(descriptor.engines.map(engine => [engine.key, { Ownership: 'Application', UpgradePolicy: 'Managed' }])) },
+  nativeCapabilityProbeRequired: true,
+  nativeRuntimeProtocol: descriptor.nativeRuntimeProtocol,
+  schedulerRegistration: { JobName: 'microiPublicResourceOffloadScheduler', ApiEngineKey: 'mci-file-resource-scheduler',
+    JobType: '1', CronExpression: '0 * * * * ?', ownerOnly: true, automaticChildTenantInstallation: false,
+    preserveExistingPauseOrDeletion: true },
   sourceHashes: {
     descriptor: sha(fs.readFileSync(path.join(here, 'file-resource-manifest.mjs'))),
     manager: sha(code),
+    engines: Object.fromEntries(manifest.engines.map(engine => [engine.apiEngineKey, sha(engine.code)])),
   },
   counts: {
     tables: manifest.tables.length,
@@ -75,17 +82,20 @@ export const contract = {
   securityLimitations: [
     'Readonly is a UI property, not a generic FormEngine write restriction.',
     'No role or module grant is installed. Ordinary unauthorized users remain denied.',
-    'Administrators and users later granted table CRUD can bypass manager invariants through generic CRUD.',
+    'Generic CRUD of metadata projections cannot authorize routing; the exact native state table is platform-administrator-only even after ordinary role grants.',
+    'Trusted platform administrators and trusted server/V8 SQL maintenance remain the existing authority boundary; signing does not defend against authorized database rollback.',
     'Form events alone are insufficient because _RunV8Event can skip them.',
-    'All traffic/replica rows remain untrusted; Evaluate always returns Unknown/Unverified/UseBackup=false.',
+    'Metadata Evaluate remains conservative; native runtime actions and signed receipts govern actual routing.',
+    'Generic public objects require current OSS public ACL and native source identity. No private resources are automatically exposed.',
   ],
   activationBlockers: [
-    'Trusted backend write boundary for catalog, traffic evidence and replica authority.',
-    'Fresh complete per-object traffic collector; historical summaries do not provide current evidence.',
-    'Verified replica worker and source/runtime version binding.',
-    'Runtime consumers, dependency groups and explicit cross-tenant governance when needed.',
+    'Install and read back mci_file_offload_state on the owning primary database and unique Owner/StateKey before switching backend; missing/unavailable durable state is fail closed.',
+    'Deploy and read back GenericPublicResourceRoutes/1 and PublicResourceOffloadScheduler/1 on every serving backend.',
+    'Read back SaaS backup binding and trustworthy current byte observations; unseen paths remain unknown.',
+    'Register the fixed job only in the owning main storage tenant; preserve existing operator pause/delete intent.',
+    'Verify native copies, permissions and actual supported consumers, then compare real request and full-day bills.',
   ],
-  installMeaning: 'Only empty metadata tables/indexes and a fail-closed administrator engine; not file replication or routing.',
+  installMeaning: 'Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.',
   officialMasterRule: 'Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.',
   publishedPackageVersionChanged: false,
 };

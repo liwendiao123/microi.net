@@ -14,6 +14,7 @@ export function resourceSessionIdentity(context) {
 }
 
 const messages = {
+  NATIVE_RESOURCE_CONTROL_REQUIRED: '此记录由可信后台维护，请在上方公开文件运行状态中启停。',
   PLATFORM_ADMIN_REQUIRED: '需要平台管理员权限，请使用有权限的当前租户账号。',
   RESOURCE_STORE_UNAVAILABLE: '资源目录尚不可用，请检查应用升级状态。',
   RESOURCE_CONFLICT: '目录已被其他操作更新，请刷新列表后重新编辑。',
@@ -48,6 +49,7 @@ const blockerMessages = {
 }
 // Server rejection classification is independent of display text. Unknown transport/local codes remain uncertain.
 const definitiveWriteRejections = new Set([
+  'NATIVE_RESOURCE_CONTROL_REQUIRED',
   'PLATFORM_ADMIN_REQUIRED', 'RESOURCE_STORE_UNAVAILABLE', 'RESOURCE_CONFLICT', 'RESOURCE_VERSION_CONFLICT',
   'RESOURCE_NOT_FOUND', 'CURRENT_TENANT_PUBLIC_NAMESPACE_REQUIRED', 'PUBLIC_BUILD_REQUIRED', 'INVALID_RESOURCE_NAME',
   'INVALID_RESOURCE_ID', 'INVALID_CONTENT_HASH', 'INVALID_NUMBER', 'INVALID_CONTENT_TYPE', 'INVALID_PUBLIC_OBJECT_KEY',
@@ -87,6 +89,7 @@ export function registrationRequest(form) {
   return { Action: 'Register', Resource }
 }
 export function updateRequest(row, form) {
+  if (row.Kind === 'PublicObject') fail('NATIVE_RESOURCE_CONTROL_REQUIRED')
   const ExpectedRowVersion = Number(row.RowVersion)
   if (!Number.isSafeInteger(ExpectedRowVersion) || ExpectedRowVersion < 1 || ExpectedRowVersion > 2147483646) fail('INVALID_NUMBER')
   return { Action: 'Update', Id: id(row.Id), ExpectedRowVersion, Name: name(form.Name), Enabled: form.Enabled === true }

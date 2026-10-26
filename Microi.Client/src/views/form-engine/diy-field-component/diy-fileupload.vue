@@ -328,6 +328,7 @@
 
 <script setup>
 import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { Document, Delete, Rank, Picture, FolderOpened, Grid, VideoPlay, Tickets, Edit, View } from '@element-plus/icons-vue';
 import { ElMessageBox, ElImageViewer } from 'element-plus';
 import Sortable from 'sortablejs';
@@ -775,7 +776,7 @@ const getFileStoragePath = (fileObj) => {
 };
 
 // 打开CAD文件预览（在新浏览器标签页中打开）
-const openCadPreview = (url, fileName, fileObj) => {
+const openCadPreview = async (url, fileName, fileObj) => {
     if (!canReadFile(fileObj || singleFileMeta.value)) return;
     // 优先用存储路径来计算预览文件路径
     const storagePath = fileObj ? (fileObj.Path || '') : getFileStoragePath();
@@ -822,8 +823,19 @@ const openCadPreview = (url, fileName, fileObj) => {
             }
         );
     } else {
-        // 公开文件：直接用GetServerPath拼URL
-        const previewUrl = DiyCommon.GetServerPath(previewStoragePath);
+        let previewUrl = DiyCommon.GetServerPath(previewStoragePath);
+        if (fileIsExplicitPublic(fileObj || singleFileMeta.value)) {
+            const pendingWindow = openPublicNavigationWindow();
+            if (!pendingWindow) return;
+            const ticket = publicFileAssignments.begin('cad-navigation', storagePath, getMultipleFlag.value ? fileObj?.Id : null);
+            const route = await DiyCommon.GetPublicResourceRoute(previewStoragePath, { Limit: false, Navigation: true });
+            if (!publicFileAssignments.current(ticket) || !canReadFile(fileObj || singleFileMeta.value) || !route.url) {
+                pendingWindow.close(); return;
+            }
+            const params = new URLSearchParams({ url: route.url, name: fileName || '' });
+            pendingWindow.location.replace(`#/mic/cad-preview?${params.toString()}`);
+            return;
+        }
         const params = new URLSearchParams({ url: previewUrl, name: fileName || '' });
         window.open(`#/mic/cad-preview?${params.toString()}`, '_blank', 'noopener,noreferrer');
     }
@@ -1016,7 +1028,7 @@ const FileUploadSuccess = (result, file, fileList) => {
             
             // 更新FormDiyTableModel和emit
             // zhy：先写运行时 RealPath 再更新字段值，避免监听器对未保存记录提前发起取址请求。
-            setRealPath(uploadedFileId, uploadedFilePath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(uploadedFileId, uploadedFilePath, effectiveLimit, uploadedPreviewUrl, fileIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = filesJson;
             emit('update:modelValue', filesJson);
             console.log('【多文件】更新后的文件列表:', JSON.parse(JSON.stringify(filesJson)));
@@ -1037,7 +1049,7 @@ const FileUploadSuccess = (result, file, fileList) => {
             // 存储为JSON字符串
             const jsonString = JSON.stringify(singleFileObject);
             // zhy：单文件同样先注入本次上传的短期地址，再触发表单值更新。
-            setRealPath(props.field.Name, uploadedFilePath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(props.field.Name, uploadedFilePath, effectiveLimit, uploadedPreviewUrl, fileIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = jsonString;
             emit('update:modelValue', jsonString);
             console.log('【单文件】存储的JSON字符串:', jsonString);
@@ -1063,8 +1075,21 @@ const FileUploadSuccess = (result, file, fileList) => {
 };
 
 // zhy：上传成功时优先复用短期地址；历史文件仍按原流程调用 GetPrivateFileUrl 校验记录权限。
-const setRealPath = (fileId, filePath, isLimit, uploadedPreviewUrl = '') => {
+const publicFileAssignments = createPublicResourceAssignmentGuard({
+    getContext: () => ({ form: props.FormDiyTableModel, field: props.field.Name, fieldId: props.field.Id,
+        row: props.TableRowId || props.FormDiyTableModel.Id || '', tenant: DiyCommon.GetOsClient() }),
+    contains: (path, id) => {
+        const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+        const items = Array.isArray(value) ? value : [value];
+        return items.some(item => item?.Path === path && (id === null || String(item.Id) === String(id)) && canReadFile(item) && fileIsExplicitPublic(item));
+    }
+});
+const fileIsExplicitPublic = file => !rolePermissionEnabled.value
+    && props.field.Config.FileUpload.Limit !== true
+    && isExplicitPublicResource(file, props.field.Config.FileUpload.Limit);
+const setRealPath = async (fileId, filePath, isLimit, uploadedPreviewUrl = '', explicitPublic = isLimit === false) => {
     const pathKey = props.field.Name + '_' + fileId + '_RealPath';
+    publicFileAssignments.invalidate(pathKey);
     console.log('=== setRealPath START ===');
     console.log('参数 fileId:', fileId);
     console.log('参数 filePath:', filePath);
@@ -1108,8 +1133,15 @@ const setRealPath = (fileId, filePath, isLimit, uploadedPreviewUrl = '') => {
                 console.error('【私有文件】URL请求异常');
             }
         );
+    } else if (explicitPublic && !rolePermissionEnabled.value) {
+        const ticket = publicFileAssignments.begin(pathKey, filePath, getMultipleFlag.value ? fileId : null);
+        props.FormDiyTableModel[pathKey] = './static/img/loading.gif';
+        const route = await DiyCommon.GetPublicResourceRoute(filePath, { Limit: false });
+        if (!publicFileAssignments.current(ticket)) return;
+        ticket.route = route;
+        props.FormDiyTableModel[pathKey] = route.url;
     } else {
-        // 公开文件，直接拼接路径
+        // 历史 Limit 未明确为 false 时保持原兼容路径。
         const serverPath = DiyCommon.GetServerPath(filePath);
         props.FormDiyTableModel[pathKey] = serverPath;
         console.log('【公开文件】路径设置完成');
@@ -1260,7 +1292,14 @@ const JsonToFileList = (arr) => {
 };
 
 // 打开URL
-const GoUrl = (url, fileMeta = null) => {
+const openPublicNavigationWindow = () => {
+    // 保留用户点击手势，异步解析完成后再导航，避免浏览器阻止延迟 window.open。
+    const opened = window.open('', '_blank');
+    if (opened) opened.opener = null;
+    else DiyCommon.Tips('请允许打开新窗口后重试', false);
+    return opened;
+};
+const GoUrl = async (url, fileMeta = null) => {
     if (!canReadFile(fileMeta || singleFileMeta.value)) return;
     console.log('GoUrl called with:', url);
     if (DiyCommon.IsNull(url) || url === './static/img/loading.gif' || url === './static/img/img-load-fail.jpg') {
@@ -1269,6 +1308,21 @@ const GoUrl = (url, fileMeta = null) => {
         return;
     }
 
+    const sourceMeta = fileMeta || singleFileMeta.value;
+    if (fileIsExplicitPublic(sourceMeta)) {
+        const sourcePath = sourceMeta?.Path || getFileStoragePath();
+        const isInlinePreview = isImageFile(url)
+            || (isOfficePreviewEnabled() && (isOfficeFile(url) || isOfficeFile(sourceMeta?.Name || '')));
+        const pendingWindow = isInlinePreview ? null : openPublicNavigationWindow();
+        if (!isInlinePreview && !pendingWindow) return;
+        const ticket = publicFileAssignments.begin('file-navigation', sourcePath, getMultipleFlag.value ? sourceMeta?.Id : null);
+        const route = await DiyCommon.GetPublicResourceRoute(sourcePath, { Limit: false, Navigation: true });
+        if (!publicFileAssignments.current(ticket) || !canReadFile(sourceMeta) || !route.url) {
+            pendingWindow?.close(); return;
+        }
+        url = route.url;
+        if (pendingWindow) { pendingWindow.location.replace(url); return; }
+    }
     // 图片文件使用内置图片预览器，避免在APP端 window.open 体验差
     if (isImageFile(url)) {
         imagePreviewList.value = [url];
@@ -1395,8 +1449,7 @@ const GetUploadPath = (field, file) => {
     var fileId = field.Name;
 
     if (limit !== true) {
-        var serverPath = DiyCommon.GetServerPath(filePathName);
-        props.FormDiyTableModel[field.Name + '_' + fileId + '_RealPath'] = serverPath;
+        setRealPath(fileId, filePathName, limit, '', fileIsExplicitPublic(file || singleFileMeta.value));
     } else {
         var nowPath = props.FormDiyTableModel[field.Name + '_' + fileId + '_RealPath'];
         
@@ -1429,6 +1482,26 @@ const GetUploadPath = (field, file) => {
         }
     }
 };
+
+// 同一个文件 Id 更换 Path 或切记录后必须重算；不会修改保存的附件元数据。
+watch(() => [props.FormDiyTableModel, props.field.Name, props.field.Id, props.TableRowId,
+    JSON.stringify(normalizeValue(props.FormDiyTableModel[props.field.Name])),
+    props.field.Config.FileUpload.Limit, rolePermissionEnabled.value], () => {
+    for (const ticket of publicFileAssignments.tickets()) {
+        if (!publicFileAssignments.current(ticket)) {
+            if (ticket.context.form[ticket.key] === ticket.route?.url || ticket.context.form[ticket.key] === './static/img/loading.gif')
+                ticket.context.form[ticket.key] = '';
+            publicFileAssignments.invalidate(ticket.key);
+        }
+    }
+    const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+    for (const file of Array.isArray(value) ? value : [value]) {
+        if (!file?.Path || !fileIsExplicitPublic(file) || !canReadFile(file)) continue;
+        const id = getMultipleFlag.value ? file.Id : props.field.Name;
+        const pathKey = props.field.Name + '_' + id + '_RealPath';
+        if (!publicFileAssignments.get(pathKey)) setRealPath(id, file.Path, false, '', true);
+    }
+}, { immediate: true });
 
 // 监听modelValue变化
 watch(
@@ -1464,7 +1537,7 @@ watch(
                         // 只在 RealPath 未设置或为 loading.gif 时才设置
                         if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                             props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                            setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit);
+                            setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit, '', fileIsExplicitPublic(file));
                         }
                     }
                 });
@@ -1490,7 +1563,7 @@ onMounted(() => {
                 // 只在 RealPath 未设置或为 loading.gif 时才设置
                 if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                     props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                    setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit);
+                    setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit, '', fileIsExplicitPublic(file));
                 }
             }
         });
@@ -1499,6 +1572,7 @@ onMounted(() => {
 
 // 组件卸载前清理
 onBeforeUnmount(() => {
+    publicFileAssignments.dispose();
     if (sortableInstance) {
         sortableInstance.destroy();
     }

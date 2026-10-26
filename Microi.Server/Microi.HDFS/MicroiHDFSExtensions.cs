@@ -34,6 +34,8 @@ namespace Microi.net
                 services.AddSingleton<MicroiHDFSMinIO>();
                 services.AddSingleton<MicroiHDFSAliyun>();
                 services.AddSingleton<MicroiHDFSAmazonS3>();
+                // 原生热点复制只读公有源对象；接口不进入可编辑 V8 或普通 HTTP 参数绑定。
+                services.AddSingleton<IPublicSourceObjectStore, AliyunPublicSourceObjectStore>();
 
                 // 注册工厂
                 services.AddSingleton<IHDFSFactory, HDFSFactory>();

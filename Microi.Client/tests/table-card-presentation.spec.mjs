@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import diyCommonMixin from "../src/views/form-engine/mixins/diy-common.mixin.js";
+// Load the real mixin in Node, resolving Vite aliases and extensionless imports.
+const mixinUrl = new URL("../src/views/form-engine/mixins/diy-common.mixin.js", import.meta.url);
+const mixinSource = readFileSync(mixinUrl, "utf8").replace(/(from\s+)(["'])([^"']+)\2/g, (match, prefix, quote, specifier) => {
+    const resolved = specifier.startsWith("@/")
+        ? new URL("../src/" + specifier.slice(2), import.meta.url)
+        : new URL(specifier.endsWith("table-special-field") ? specifier + ".js" : specifier, mixinUrl);
+    return prefix + quote + resolved.href + quote;
+});
+const { default: diyCommonMixin } = await import("data:text/javascript;base64," + Buffer.from(mixinSource).toString("base64"));
 import diyTableStateMixin from "../src/views/form-engine/mixins/diy-table-state.mixin.js";
 import diyTableUiMixin from "../src/views/form-engine/mixins/diy-table-ui.mixin.js";
 import tableUtilsMixin from "../src/views/form-engine/mixins/table-utils.mixin.js";
@@ -156,9 +164,9 @@ test("card template and styles keep visible surfaces and no longer index rows by
     assert.doesNotMatch(component, /class="preview card-image-fallback"/);
     assert.match(component, /class="card-avatar card-avatar--fallback"/);
     assert.match(component, /!GetCardImageValue\(item, SysMenuModel\.TableCardImgField\)/);
-    assert.match(component, /@keydown\.enter\.prevent="CardItemClick\(item\)"/);
-    assert.match(component, /@keydown\.space\.prevent="CardItemClick\(item\)"/);
-    assert.match(component, /class="card-action-more-label">更多<\/span>/);
+    assert.match(component, /@keydown\.enter\.self\.prevent="CardItemClick\(item\)"/);
+    assert.match(component, /@keydown\.space\.self\.prevent="CardItemClick\(item\)"/);
+    assert.match(component, /class="card-action-more-label">\{\{ \$t\('Msg.More'\) \}\}<\/span>/);
     assert.match(component, /class="mobile-card-select-toggle"[\s\S]*?toggleCardSelection\(item\)/);
     assert.match(component, /v-if="!diyStore\.IsPhoneView" class="card-actions"/);
     assert.match(component, /class="card-mobile-footer-actions"[\s\S]*?showMoreMenu\(\$event, item\)/);
@@ -177,7 +185,7 @@ test("card template and styles keep visible surfaces and no longer index rows by
     assert.match(presentation, /if \(!value\.trim\(\) && this\.CardPrimaryField\)[\s\S]*?this\.GetPresentationFieldValue\(row, this\.CardPrimaryField\)/);
     assert.doesNotMatch(styles, /\.card-image-fallback\s*\{/);
     assert.match(styles, /\.card-avatar--fallback\s*\{/);
-    assert.match(styles, /\.card-action-btn-more\s*\{[\s\S]*?width:\s*34px;[\s\S]*?\.card-action-more-label/);
+    assert.match(styles, /\.card-action-btn-more\s*\{[\s\S]*?width:\s*auto;[\s\S]*?\.card-action-more-label/);
     assert.match(styles, /\.card-actions\s+:deep\(\.card-action-btn\s*>\s*span\)[\s\S]*?color:\s*inherit\s*!important/);
     assert.doesNotMatch(styles, /\.card-actions\s*\{\s*display:\s*grid/);
     assert.match(styles, /\.mobile-card-select-toggle\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/);

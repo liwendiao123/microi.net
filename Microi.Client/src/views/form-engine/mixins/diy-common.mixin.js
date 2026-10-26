@@ -1,4 +1,14 @@
 import { moduleFieldAccess, resolvedModuleFieldAccess } from "../../../utils/module-field-permissions.js";
+import { isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
+import { normalizeUploadItems, getUploadConfig, isPrivateUploadField } from '../utils/table-special-field';
+
+// Promises and component identities stay out of persisted form metadata.
+const publicImageStates = new WeakMap();
+const imageRuntimeState = instance => {
+    let state = publicImageStates.get(instance);
+    if (!state) { state = { entries: new Map(), disposed: false }; publicImageStates.set(instance, state); }
+    return state;
+};
 /**
  * DIY 通用工具函数 Mixin
  * 包含 diy-form.vue 和 diy-table-rowlist.vue 都可以使用的通用函数
@@ -7,8 +17,69 @@ import { moduleFieldAccess, resolvedModuleFieldAccess } from "../../../utils/mod
  */
 
 export default {
-    data() { return { failedCardAvatars: {}, ModuleResolvedFieldAccess: null }; },
+    data() { return { failedCardAvatars: {}, ModuleResolvedFieldAccess: null, PublicImageUrls: {} }; },
+    beforeUnmount() {
+        const state = publicImageStates.get(this);
+        if (state) { state.disposed = true; state.entries.clear(); }
+        this.PublicImageUrls = {};
+    },
     methods: {
+        PublicImageContext() {
+            return [this.DiyCommon.GetOsClient(), this.SysMenuId || '',
+                this.CurrentDiyTableModel?.Name || this.SysMenuModel?.DiyTableName || this.TableName || '',
+                this.DiyCommon.GetFileServer(), this.DiyCommon.SysConfig?.FileServerBak || ''].join('|');
+        },
+        IsPublicImageItem(item, field) {
+            return !isPrivateUploadField(field) && item?._FileAccess?.CanRead !== false
+                && isExplicitPublicResource(item, getUploadConfig(field).Limit);
+        },
+        GetPublicImageRuntime(item, field, row, stillCurrent) {
+            const path = item?.Path;
+            if (!path || !this.IsPublicImageItem(item, field)) return path ? this.DiyCommon.GetServerPath(path) : '';
+            const state = imageRuntimeState(this), context = this.PublicImageContext();
+            const key = JSON.stringify([context, row?.Id || '', field?.Id || field?.Name || '', item.Id || '', path]);
+            let entry = state.entries.get(key);
+            if (entry && (entry.row !== row || entry.field !== field || !entry.current())) {
+                state.entries.delete(key); delete this.PublicImageUrls[key]; entry = null;
+            }
+            if (entry && entry.expires > Date.now()) return this.PublicImageUrls[key] || this.bodyBgSvg || '';
+            if (entry?.pending) return this.bodyBgSvg || '';
+            if (state.disposed) return '';
+            // Renderers remain synchronous: return a placeholder until the resolver and NAS HEAD finish.
+            entry = { path, context, row, field, pending: true, expires: 0, fallbackUsed: false, route: null };
+            state.entries.set(key, entry);
+            const current = () => !state.disposed && state.entries.get(key) === entry
+                && context === this.PublicImageContext() && item.Path === path
+                && this.IsPublicImageItem(item, field) && (!stillCurrent || stillCurrent());
+            entry.current = current;
+            Promise.resolve(this.DiyCommon.GetPublicResourceRoute(path, { Limit: false, Navigation: true }))
+                .then(route => {
+                    if (!current()) return;
+                    entry.route = route; entry.expires = Date.now() + 60000;
+                    this.PublicImageUrls[key] = route.url;
+                }).catch(() => {
+                    if (current()) { entry.expires = Date.now() + 30000; this.PublicImageUrls[key] = this.DiyCommon.GetServerPath(path); }
+                }).finally(() => {
+                    entry.pending = false;
+                    if (!current() && state.entries.get(key) === entry) { state.entries.delete(key); delete this.PublicImageUrls[key]; }
+                    if (state.entries.size > 256) for (const [oldKey, oldEntry] of state.entries) {
+                        if (!oldEntry.pending && oldKey !== key) { state.entries.delete(oldKey); delete this.PublicImageUrls[oldKey]; }
+                        if (state.entries.size <= 256) break;
+                    }
+                });
+            return this.bodyBgSvg || '';
+        },
+        PublicImageLoadFallback(url) {
+            const state = publicImageStates.get(this);
+            if (!state || state.disposed) return '';
+            for (const [key, entry] of state.entries) {
+                if (entry.current() && entry.route?.useBackup && !entry.fallbackUsed && this.PublicImageUrls[key] === url) {
+                    entry.fallbackUsed = true;
+                    return this.PublicImageUrls[key] = this.DiyCommon.GetPublicResourceFallback(entry.path).url;
+                }
+            }
+            return '';
+        },
         GetModuleFieldAccess(field) {
             const resolved = resolvedModuleFieldAccess(this.ModuleResolvedFieldAccess, field?.Name || field);
             if (resolved) return resolved;
@@ -126,7 +197,11 @@ export default {
         },
 
         CardAvatarFailed(row) { return !!this.failedCardAvatars[String(row.Id) + ':' + this.GetCardImageUrl(row, this.SysMenuModel?.TableCardImgField)]; },
-        CardAvatarLoadError(event, row) { this.failedCardAvatars[String(row.Id) + ':' + this.GetCardImageUrl(row, this.SysMenuModel?.TableCardImgField)] = true; },
+        CardAvatarLoadError(event, row) {
+            const url = this.GetCardImageUrl(row, this.SysMenuModel?.TableCardImgField);
+            if (this.PublicImageLoadFallback(url)) return;
+            this.failedCardAvatars[String(row.Id) + ':' + url] = true;
+        },
         IsCardIdentityImage() {
             const field = this.ResolveCardImageField(this.SysMenuModel?.TableCardImgField);
             // 头像按身份信息展示；普通商品/附件封面保留模块自己的布局与样式。
@@ -173,6 +248,7 @@ export default {
                 }
             }
             var uploadConfig = config && (config.ImgUpload || config.FileUpload || config.Upload);
+            if (uploadConfig?.EnableRolePermission === true) return true;
             var limit = uploadConfig && uploadConfig.Limit;
             return limit === true || limit === 1 || String(limit).toLowerCase() === "true";
         },
@@ -186,7 +262,17 @@ export default {
             var fieldName = field ? field.Name : self.GetCardImageFieldName(fieldReference);
             var rawValue = self.GetCardImageValue(row, fieldReference);
             if (!rawValue) return self.bodyBgSvg;
-            if (!self.IsPrivateCardImageField(fieldReference)) return self.GetFileServerUrl(rawValue);
+            if (!self.IsPrivateCardImageField(fieldReference)) {
+                const item = normalizeUploadItems(rawValue)[0];
+                if (item && self.IsPublicImageItem(item, field)) {
+                    const snapshot = JSON.stringify(rawValue), rowId = row?.Id;
+                    return self.GetPublicImageRuntime(item, field, row, () => row?.Id === rowId
+                        && self.ResolveCardImageField(fieldReference) === field
+                        && !self.IsPrivateCardImageField(fieldReference)
+                        && JSON.stringify(self.GetCardImageValue(row, fieldReference)) === snapshot);
+                }
+                return self.GetFileServerUrl(rawValue);
+            }
 
             var rawKey;
             try {
@@ -244,6 +330,10 @@ export default {
                 return "";
             }
 
+            const explicitItem = normalizeUploadItems(imageData)[0];
+            if (explicitItem && self.IsPublicImageItem(explicitItem, null)) {
+                return self.GetPublicImageRuntime(explicitItem, null, null);
+            }
             try {
                 const imageList = JSON.parse(imageData);
                 if (Array.isArray(imageList) && imageList.length > 0) {
@@ -267,6 +357,10 @@ export default {
                 return [];
             }
 
+            const explicitItems = normalizeUploadItems(imageData);
+            if (explicitItems.length && explicitItems.every(item => self.IsPublicImageItem(item, null))) {
+                return explicitItems.map(item => self.GetPublicImageRuntime(item, null, null)).filter(Boolean);
+            }
             try {
                 const imageList = JSON.parse(imageData);
                 if (Array.isArray(imageList) && imageList.length > 0) {
@@ -284,6 +378,8 @@ export default {
          * @param {Event} event - 错误事件
          */
         handleImageError(event) {
+            const fallback = this.PublicImageLoadFallback(event.target.currentSrc || event.target.src);
+            if (fallback) { event.target.src = fallback; return; }
             event.target.style.display = "none";
         },
         

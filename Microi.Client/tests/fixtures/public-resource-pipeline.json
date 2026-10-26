@@ -1,0 +1,73 @@
+{
+  "SyntheticFixture": true,
+  "NotProductionEvidence": true,
+  "NowUtc": "2026-10-26T02:00:00+00:00",
+  "Binding": {
+    "tenant": "demo",
+    "storageOwnerTenant": "itdos",
+    "primaryBase": "https://file.example.net",
+    "backupOrigin": "https://hub.example.net:1120",
+    "publicBucket": "public-bucket",
+    "privateBucket": "private-bucket",
+    "targetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "sourceMappings": [
+      {
+        "origin": "https://file.example.net"
+      }
+    ]
+  },
+  "Response": {
+    "Code": 1,
+    "Data": {
+      "Protocol": "GenericPublicResourceRoutes/1",
+      "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "Routes": [
+        {
+          "ObjectKey": "tenant/app/chunk.js",
+          "Url": "https://hub.example.net:1120/public-bucket/_microi-hotspot/public/v3/itdos/89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a/7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf/dddddddddddddddddddddddddddddddd/tenant/app/chunk.js",
+          "UseBackup": true,
+          "ResourceId": "89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a",
+          "SourceRevision": "7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf",
+          "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "ExpiresAtUtc": 1792980180
+        },
+        {
+          "ObjectKey": "tenant/app/main.js",
+          "Url": "https://hub.example.net:1120/public-bucket/_microi-hotspot/public/v3/itdos/89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a/7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf/dddddddddddddddddddddddddddddddd/tenant/app/main.js",
+          "UseBackup": true,
+          "ResourceId": "89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a",
+          "SourceRevision": "7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf",
+          "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "ExpiresAtUtc": 1792980180
+        },
+        {
+          "ObjectKey": "tenant/app/mesh.bin",
+          "Url": "https://hub.example.net:1120/public-bucket/_microi-hotspot/public/v3/itdos/89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a/7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf/dddddddddddddddddddddddddddddddd/tenant/app/mesh.bin",
+          "UseBackup": true,
+          "ResourceId": "89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a",
+          "SourceRevision": "7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf",
+          "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "ExpiresAtUtc": 1792980180
+        },
+        {
+          "ObjectKey": "tenant/app/model.gltf",
+          "Url": "https://hub.example.net:1120/public-bucket/_microi-hotspot/public/v3/itdos/89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a/7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf/dddddddddddddddddddddddddddddddd/tenant/app/model.gltf",
+          "UseBackup": true,
+          "ResourceId": "89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a",
+          "SourceRevision": "7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf",
+          "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "ExpiresAtUtc": 1792980180
+        },
+        {
+          "ObjectKey": "tenant/shared/texture.png",
+          "Url": "https://hub.example.net:1120/public-bucket/_microi-hotspot/public/v3/itdos/89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a/7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf/dddddddddddddddddddddddddddddddd/tenant/shared/texture.png",
+          "UseBackup": true,
+          "ResourceId": "89f57bc87b021d3d4c8a2a8d689e41c4d37efc1e696b8d0bc21258a6cc609c1a",
+          "SourceRevision": "7037f6f96aa2ce35942375bb0c2bc48c7197191983cbf79a3417ddaea5503fbf",
+          "TargetConfigHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "ExpiresAtUtc": 1792980180
+        }
+      ]
+    }
+  }
+}

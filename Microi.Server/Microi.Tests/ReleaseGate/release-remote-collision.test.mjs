@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import test from 'node:test';
 import {inspectNugetPackage,inspectNugetSet,captureDockerPlan,recheckDockerPlan,inspectDockerRemote,confirmDockerPublication,writeDockerPublicationReceipt} from '../../tools/release-remote-collision.mjs';
 
@@ -20,6 +20,19 @@ function zip(file,id='Example',version='8.6.4'){
  fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,Buffer.concat([local,name,data,central,name,end]));return fs.readFileSync(file);
 }
 async function fixture(run){const root=fs.mkdtempSync(path.join(os.tmpdir(),'microi-remote-collision-'));try{return await run(root);}finally{fs.rmSync(root,{recursive:true});}}
+// 给真实静态镜像校验提供 USTAR 字节；不以容器命令替身绕过 layer/config 摘要检查。
+function staticImageTar(entries){
+ const parts=[];
+ for(const [name,data]of entries){
+  const body=Buffer.from(data),header=Buffer.alloc(512);
+  header.write(name,0,100);header.write('0000644\0',100,8);header.write('0000000\0',108,8);header.write('0000000\0',116,8);
+  header.write(body.length.toString(8).padStart(11,'0')+'\0',124,12);header.write('00000000000\0',136,12);
+  header.fill(32,148,156);header.write('0',156,1);header.write('ustar\0',257,6);header.write('00',263,2);
+  header.write(header.reduce((sum,byte)=>sum+byte,0).toString(8).padStart(6,'0')+'\0 ',148,8);
+  parts.push(header,body,Buffer.alloc((512-body.length%512)%512));
+ }
+ return Buffer.concat([...parts,Buffer.alloc(1024)]);
+}
 
 for(const state of ['absent','same','different','unauthorized','forbidden','server-error','network-unknown','truncated'])test(`actual NuGet identity and complete bytes: ${state}`,()=>fixture(async root=>{
  const file=path.join(root,'filename-is-not-identity.nupkg'),bytes=zip(file),calls=[];
@@ -120,20 +133,45 @@ test('actual Docker confirmation writes its receipt only after verification and 
 }));
 
 for(const scenario of ['success','digest-mismatch','readback-timeout','push-failed'])test(`actual platform Docker loop requires post-push confirmation before completion: ${scenario}`,()=>fixture(root=>{
- const script=fs.readFileSync(fileURLToPath(new URL('../../../Microi一键编译发布.sh',import.meta.url)),'utf8');
+ const scriptFile=fileURLToPath(new URL('../../../Microi一键编译发布.sh',import.meta.url));
+ const script=fs.readFileSync(scriptFile,'utf8');
  const start=script.indexOf('docker_push_plan() {'),end=script.indexOf('\nif [ ${#SELECTED_API_PLANS',start);
- assert.ok(start>0&&end>start);const loop=script.slice(start,end);
+ assert.ok(start>0&&end>start);
+ const sessionFunctions=script.slice(script.indexOf('release_stage_needed() {'),script.indexOf('# 发布进程专用输出目录'));
+ const loop=sessionFunctions+'\n'+script.slice(start,end);
+ const guardStart=script.indexOf('validate_publish_artifacts() {'),guardEnd=script.indexOf('\n}',guardStart)+2;
+ assert.ok(guardStart>0&&guardEnd>guardStart);const artifactGuard=script.slice(guardStart,guardEnd);
+ const template=fs.readFileSync(path.join(path.dirname(scriptFile),'Microi.Server/Microi.net.Api/appsettings.json'));
+ fs.mkdirSync(path.join(root,'fixture'),{recursive:true});
+ fs.mkdirSync(path.join(root,'Microi.Server/Microi.net.Api'),{recursive:true});
+ fs.writeFileSync(path.join(root,'Microi.Server/Microi.net.Api/appsettings.json'),template);
+ fs.writeFileSync(path.join(root,'fixture/appsettings.json'),template);
+ for(const name of ['Microi.net.Api.dll','Microi.net.Api.deps.json','Microi.net.Api.runtimeconfig.json'])fs.writeFileSync(path.join(root,'fixture',name),'fixture');
+ const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
+ const layer=staticImageTar([['app/appsettings.json',template]]);
+ const config=Buffer.from(JSON.stringify({rootfs:{type:'layers',diff_ids:[digest(layer)]}}));
+ const imageId=digest(config),imageArchive=path.join(root,'fixture-image.tar');
+ fs.writeFileSync(imageArchive,staticImageTar([['manifest.json',JSON.stringify([{Config:'config.json',Layers:['layer.tar']}])],['config.json',config],['layer.tar',layer]]));
+ const imageAdapter=path.join(root,'verify-fixture-image.mjs');
+ fs.writeFileSync(imageAdapter,`import fs from 'node:fs';import {verifyPublishedImage} from ${JSON.stringify(pathToFileURL(path.join(path.dirname(scriptFile),'Microi.Server/tools/release-smoke-config.mjs')).href)};
+ const [image,template,published]=process.argv.slice(2);
+ const run=(_command,args)=>{if(args[0]==='image'&&args[1]==='inspect')return JSON.stringify({Id:${JSON.stringify(imageId)}});if(args[0]==='image'&&args[1]==='save'){if(args.at(-1)!==${JSON.stringify(imageId)})throw Error('Image identity changed');fs.copyFileSync(${JSON.stringify(imageArchive)},args[3]);return '';}throw Error('Container creation or unexpected Docker operation');};
+ console.log(JSON.stringify(verifyPublishedImage(image,template,run)));`);
+ const shellQuote=value=>"'"+value.replaceAll('\\','/').replaceAll("'","'\\''")+"'";
  fs.mkdirSync(path.join(root,'Microi.Server/Microi.net.Api/bin/Release'),{recursive:true});
  const git=process.platform==='win32'?spawnSync('git',['--exec-path'],{encoding:'utf8'}):null;
  const bash=git?path.resolve(git.stdout.trim(),'../../..','bin/bash.exe'):'bash';
  const run=spawnSync(bash,['--noprofile','--norc','-s'],{cwd:root,encoding:'utf8',timeout:15000,input:`set -e
 MICROI_RELEASE_GATE_DIR="$PWD"; MICROI_RELEASE_CANDIDATE=fixture; PUBLISH_DIR=fixture; MICROI_ENCRYPTION_RECEIPT=fixture
+MICROI_RELEASE_WORKSPACE="$PWD"; MICROI_SMOKE_CONFIG_TOOL=${shellQuote(path.join(path.dirname(scriptFile),'Microi.Server/tools/release-smoke-config.mjs'))}; REAL_NODE=${shellQuote(process.execPath)}; IMAGE_FIXTURE=${shellQuote(imageAdapter)}
 COMMAND_LOG="$PWD/budget-calls.txt"
 PUBLISH_BACKEND=true; BUILD_CLIENT=false; HAS_ENCRYPT=true; DOCKER_REGISTRY=registry.test; DOCKER_NAMESPACE=team
 print_step(){ :; }; print_info(){ :; }; print_warning(){ :; }; print_fail(){ printf 'FAILED=%s\\n' "$*"; exit 17; }; print_success(){ printf 'COMPLETE=%s\\n' "$*"; }
 run_release_command(){ printf 'BUDGET=%s\\n' "$*" >> "$COMMAND_LOG"; "$@"; }
 node(){
- if [ "$2" = docker-confirm ]; then
+ if [ "$1" = "$MICROI_SMOKE_CONFIG_TOOL" ]; then
+  if [ "$2" = image ]; then "$REAL_NODE" "$IMAGE_FIXTURE" "$3" "$4" "$PUBLISH_DIR/appsettings.json"; else "$REAL_NODE" "$@"; fi
+ elif [ "$2" = docker-confirm ]; then
   printf 'CONFIRM=%s\\n' "$4"
   ${scenario==='digest-mismatch'?'return 1':scenario==='readback-timeout'?'return 124':':' }
   printf 'verified' > "$5"
@@ -142,6 +180,7 @@ node(){
 docker(){
  if [ "$1" = push ]; then printf 'PUSH=%s\\n' "$2"; ${scenario==='push-failed'?'return 42':':'}; fi
 }
+${artifactGuard}
 ${loop}
 docker_push_plan 'fixture|api|local|api:{latest},api:{version}' 8.6.4
 `});

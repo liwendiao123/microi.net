@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { DiyCommon } from "@/utils/diy.common";
+import { isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { canReadFile, visibleFiles as filterVisibleFiles } from '@/utils/file-role-permission';
 import DiyFileRoleTags from '../diy-field-component/diy-file-role-tags.vue';
 import {
@@ -30,6 +31,8 @@ const failedImageUrls = ref(new Set());
 const qrCodeUrl = ref("");
 let resolveVersion = 0;
 let qrVersion = 0;
+let disposed = false;
+let publicRoutes = [];
 
 const component = computed(() => props.field.Component || "");
 const rawValue = computed(() => getFieldValue(props.row, props.field));
@@ -63,24 +66,51 @@ function publicUrl(path) {
     return path ? DiyCommon.GetServerPath(path) : "";
 }
 
+function cellIdentity() {
+    return { row: props.row, field: props.field, rowId: props.row?.Id, fieldId: props.field.Id,
+        tenant: DiyCommon.GetOsClient(), menu: props.sysMenuId, table: props.tableName,
+        config: JSON.stringify(getUploadConfig(props.field)), items: JSON.stringify(uploadItems.value) };
+}
+function cellIsCurrent(identity, version) {
+    if (disposed || version !== resolveVersion) return false;
+    const current = cellIdentity();
+    return Object.keys(identity).every(key => current[key] === identity[key]);
+}
+function itemIsPublic(item) {
+    return !privateUpload.value && canReadFile(item)
+        && isExplicitPublicResource(item, getUploadConfig(props.field).Limit);
+}
+
 async function resolveUploadUrls() {
     const version = ++resolveVersion;
+    const identity = cellIdentity();
     failedImageUrls.value = new Set();
+    resolvedUrls.value = [];
+    publicRoutes = [];
     if (component.value !== "ImgUpload" && component.value !== "FileUpload") {
         resolvedUrls.value = [];
         return;
     }
-    const urls = await Promise.all(uploadItems.value.map(async item => {
-        if (!item.Path) return "";
-        if (!privateUpload.value) return publicUrl(item.Path);
-        return DiyCommon.GetPrivateFileUrl(item.Path, {
+    const entries = await Promise.all(uploadItems.value.map(async item => {
+        if (!item.Path || !canReadFile(item)) return { url: '' };
+        if (itemIsPublic(item)) {
+            const route = await DiyCommon.GetPublicResourceRoute(item.Path,
+                { Limit: false, Navigation: component.value === 'FileUpload' });
+            return { url: route.url, route, path: item.Path, fallbackUsed: false, identity, version };
+        }
+        const itemLimit = item.Limit === true || item.Limit === 1 || String(item.Limit).toLowerCase() === 'true';
+        if (!privateUpload.value && !itemLimit) return { url: publicUrl(item.Path) };
+        return { url: await DiyCommon.GetPrivateFileUrl(item.Path, {
             FormEngineKey: props.tableName,
             FormDataId: props.row && props.row.Id,
             FieldId: props.field.Id || props.field.Name,
             SysMenuId: props.sysMenuId
-        });
+        }) };
     }));
-    if (version === resolveVersion) resolvedUrls.value = urls;
+    if (cellIsCurrent(identity, version)) {
+        publicRoutes = entries;
+        resolvedUrls.value = entries.map(entry => entry.url);
+    }
 }
 
 async function resolveQrCode() {
@@ -101,9 +131,30 @@ async function resolveQrCode() {
 }
 
 function markImageFailed(url) {
+    const index = publicRoutes.findIndex(entry => entry.url === url && entry.route?.useBackup && !entry.fallbackUsed
+        && cellIsCurrent(entry.identity, entry.version));
+    if (index >= 0) {
+        const entry = publicRoutes[index];
+        entry.fallbackUsed = true;
+        entry.url = DiyCommon.GetPublicResourceFallback(entry.path).url;
+        resolvedUrls.value[index] = entry.url;
+        return;
+    }
     const next = new Set(failedImageUrls.value);
     next.add(url);
     failedImageUrls.value = next;
+}
+
+async function openPublicFile(event, index) {
+    const item = uploadItems.value[index];
+    if (!item || !itemIsPublic(item)) return;
+    event.preventDefault();
+    const identity = cellIdentity(), version = resolveVersion;
+    const pendingWindow = window.open('');
+    if (pendingWindow) pendingWindow.opener = null;
+    const route = await DiyCommon.GetPublicResourceRoute(item.Path, { Limit: false, Navigation: true });
+    if (!cellIsCurrent(identity, version)) { pendingWindow?.close(); return; }
+    if (pendingWindow) pendingWindow.location.replace(route.url);
 }
 
 function openTableChild() {
@@ -114,11 +165,13 @@ function openDetail(mode) {
     emit("open-detail", { field: props.field, row: props.row, mode });
 }
 
-watch([rawValue, privateUpload, () => props.row && props.row.Id, () => props.sysMenuId], resolveUploadUrls, {
+watch([rawValue, privateUpload, () => props.row, () => props.field, () => props.sysMenuId,
+    () => props.tableName, () => DiyCommon.GetOsClient()], resolveUploadUrls, {
     immediate: true,
     deep: true
 });
 watch([rawValue, component], resolveQrCode, { immediate: true });
+onBeforeUnmount(() => { disposed = true; resolveVersion++; qrVersion++; publicRoutes = []; });
 </script>
 
 <template>
@@ -168,7 +221,7 @@ watch([rawValue, component], resolveQrCode, { immediate: true });
                         target="_blank"
                         rel="noopener noreferrer"
                         :title="item.Name"
-                        @click.stop
+                        @click.stop="openPublicFile($event, index)"
                     >
                         <fa-icon :icon="getFileIcon(item)" />
                         <span class="diy-special-file-name">{{ item.Name }}</span>
@@ -204,7 +257,7 @@ watch([rawValue, component], resolveQrCode, { immediate: true });
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 :title="item.Name"
-                                @click.stop
+                                @click.stop="openPublicFile($event, index)"
                             >
                                 <fa-icon :icon="getFileIcon(item)" />
                                 <span class="diy-special-file-name">{{ item.Name }}</span>

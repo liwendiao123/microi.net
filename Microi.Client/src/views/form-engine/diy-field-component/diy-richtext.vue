@@ -196,6 +196,7 @@ import {
     normalizeRichTextConfig
 } from './richtext-assets';
 import { appendFormFieldUploadContext } from "@/utils/form-field-upload-context";
+import { isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 
 const SOURCE_CODE_MENU_KEY = 'microiSourceCode';
 const ATTACHMENT_MENU_KEY = 'microiAttachment';
@@ -346,6 +347,14 @@ const runtimeUrlMarkers = new Map();
 const uploadedRuntimeUrls = new Map();
 let hydrationVersion = 0;
 const richTextConfig = computed(() => normalizeRichTextConfig(props.field?.Config?.RichText));
+let uploadsDisposed = false;
+const richTextUploadContext = () => ({ form: props.FormDiyTableModel, field: props.field,
+    fieldId: props.field?.Id || props.field?.Name, row: props.TableRowId || props.FormDiyTableModel?.Id,
+    tenant: DiyCommon.GetOsClient(), menu: props.SysMenuId, editor: editorRef.value, limit: richTextConfig.value.Limit });
+const richTextUploadIsCurrent = context => {
+    const current = richTextUploadContext();
+    return !uploadsDisposed && Object.keys(context).every(key => current[key] === context[key]);
+};
 const toolbarConfig = computed(() => {
     const insertKeys = [SOURCE_CODE_MENU_KEY];
     if (richTextConfig.value.File.Enabled) insertKeys.push(ATTACHMENT_MENU_KEY);
@@ -464,7 +473,7 @@ const escapeHtml = (value) => String(value || '')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const getUploadedAsset = (data, file) => {
+const getUploadedAsset = async (data, file, context = richTextUploadContext()) => {
     const item = Array.isArray(data) ? data[0] : data;
     const path = String(item?.Path || item?.FilePathName || '').trim();
     const name = String(item?.Name || item?.FileName || file?.name || '').trim();
@@ -476,23 +485,32 @@ const getUploadedAsset = (data, file) => {
     if (!runtimeUrl && path && !effectiveLimit) runtimeUrl = DiyCommon.GetServerPath(path);
     if (!path) throw new Error('上传成功但未返回文件路径');
     if (!runtimeUrl) throw new Error('上传成功但未返回可用的预览地址');
+    if (!richTextUploadIsCurrent(context)) return null;
     if (effectiveLimit) {
         const marker = buildRichTextPrivateAssetMarker(path);
         runtimeUrlMarkers.set(runtimeUrl, marker);
         uploadedRuntimeUrls.set(path, runtimeUrl);
+    } else if (richTextConfig.value.Limit === false && isExplicitPublicResource(item, richTextConfig.value.Limit)) {
+        const route = await DiyCommon.GetPublicResourceRoute(path, { Limit: false, Navigation: true });
+        if (!richTextUploadIsCurrent(context)) return null;
+        runtimeUrl = route.url;
+        // 仅当前编辑器展示 NAS 地址；保存正文时还原主文件服务器稳定地址。
+        if (route.useBackup) runtimeUrlMarkers.set(runtimeUrl, route.primaryUrl || DiyCommon.GetServerPath(path));
     }
     return { path, name, runtimeUrl, limit: effectiveLimit };
 };
 
 // 图片运行时使用短效 URL，字段值在 handleChange 中自动还原为稳定私有标识。
 const uploadRichTextImage = async (file, insertFn) => {
+    const context = richTextUploadContext();
     try {
         const data = await uploadRichTextFile(file, {
             timeout: 60 * 1000,
             mediaType: 'image',
             maxSize: richTextConfig.value.Image.MaxSize
         });
-        const asset = getUploadedAsset(data, file);
+        const asset = await getUploadedAsset(data, file, context);
+        if (!asset || !richTextUploadIsCurrent(context)) return;
         insertFn(asset.runtimeUrl, asset.name, '');
     } catch (error) {
         showRichTextUploadError(file, error);
@@ -501,13 +519,15 @@ const uploadRichTextImage = async (file, insertFn) => {
 
 // 视频与图片采用相同的稳定标识协议。
 const uploadRichTextVideo = async (file, insertFn) => {
+    const context = richTextUploadContext();
     try {
         const data = await uploadRichTextFile(file, {
             timeout: 60 * 1000 * 100,
             mediaType: 'video',
             maxSize: richTextConfig.value.Video.MaxSize
         });
-        const asset = getUploadedAsset(data, file);
+        const asset = await getUploadedAsset(data, file, context);
+        if (!asset || !richTextUploadIsCurrent(context)) return;
         insertFn(asset.runtimeUrl, '');
     } catch (error) {
         showRichTextUploadError(file, error);
@@ -523,6 +543,7 @@ const chooseAttachment = () => {
 };
 
 const handleAttachmentFiles = async (event) => {
+    const context = richTextUploadContext();
     const files = Array.from(event?.target?.files || []);
     if (!files.length) return;
     if (files.length > richTextConfig.value.File.MaxCount) {
@@ -538,7 +559,8 @@ const handleAttachmentFiles = async (event) => {
                 maxSize: richTextConfig.value.File.MaxSize,
                 accept: richTextConfig.value.File.Accept
             });
-            const asset = getUploadedAsset(data, file);
+            const asset = await getUploadedAsset(data, file, context);
+            if (!asset || !richTextUploadIsCurrent(context)) return;
             editorRef.value?.dangerouslyInsertHtml?.(
                 `<p><a href="${escapeHtml(asset.runtimeUrl)}" target="_blank" rel="noopener noreferrer">📎 ${escapeHtml(asset.name)}</a></p>`
             );
@@ -771,6 +793,7 @@ const customPaste = (editor, event, callback) => {
 
 // 组件卸载时销毁编辑器
 onBeforeUnmount(() => {
+    uploadsDisposed = true;
     if (editorRef.value) {
         try {
             sourceCodeMenuStates.delete(editorRef.value);

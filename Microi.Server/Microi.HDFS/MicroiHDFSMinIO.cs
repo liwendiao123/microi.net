@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
@@ -370,8 +370,9 @@ namespace Microi.net
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
                 timeout.Token.ThrowIfCancellationRequested();
-                var signedUrl = await client.PresignedGetObjectAsync(new PresignedGetObjectArgs()
-                    .WithBucket(bucketName).WithObject(objectName).WithExpiry(60)).ConfigureAwait(false);
+                var signedUrl = await MinioOperationBudget.AwaitAsync(client.PresignedGetObjectAsync(new PresignedGetObjectArgs()
+                    .WithBucket(bucketName).WithObject(objectName).WithExpiry(60)), timeout.Token).ConfigureAwait(false);
+                timeout.Token.ThrowIfCancellationRequested();
                 using var request = new HttpRequestMessage(HttpMethod.Get, signedUrl);
                 using var response = await httpClient.SendAsync(
                     request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
@@ -568,38 +569,54 @@ namespace Microi.net
             // 网页产物与图片共用同一映射，公有/私有桶都不能把脚本样式标成二进制。
             var contentType = ObjectStorageContentTypes.GetContentType(param.FileFullPath);
 
+            using (minIOClient)
+                return await PutObjectAndVerifyAsync(minIOClient, bucketName, objectName, param.FileStream,
+                    expectedSize, contentType, param.TimeoutSeconds, param.CancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<DosResult> PutObjectAndVerifyAsync(IMinioClient minIOClient, string bucketName,
+            string objectName, Stream fileStream, long expectedSize, string contentType, int? timeoutSeconds,
+            CancellationToken cancellationToken)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds.GetValueOrDefault() > 0 ? timeoutSeconds.Value : 600));
+            var token = timeout.Token;
+            token.ThrowIfCancellationRequested();
             try
             {
-                if (param.FileStream.CanSeek && param.FileStream.Position != 0)
+                if (fileStream.CanSeek && fileStream.Position != 0)
                 {
-                    //param.FileStream.Position = 0;
+                    //fileStream.Position = 0;
                     //或者
-                    param.FileStream.Seek(0, SeekOrigin.Begin);
+                    fileStream.Seek(0, SeekOrigin.Begin);
                 }
                 // 上传文件。注意：objectName不能以/开头，并且objectName区分大小写
                 var putObjParam = new PutObjectArgs()
                                 .WithObject(objectName)
-                                .WithStreamData(param.FileStream)
+                                .WithStreamData(fileStream)
                                 .WithObjectSize(expectedSize)
                                 .WithContentType(contentType)
                                 ;
                 putObjParam = putObjParam.WithBucket(bucketName);
-                var result = await minIOClient.PutObjectAsync(putObjParam, param.CancellationToken);
+                var result = await MinioOperationBudget.AwaitAsync(minIOClient.PutObjectAsync(putObjParam, token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 if (result.ResponseStatusCode == HttpStatusCode.OK)
                 {
                     var verification = await VerifyUploadedObjectAsync(
                         minIOClient,
                         bucketName,
                         objectName,
-                        expectedSize);
+                        expectedSize, token);
                     return verification.Verified
                         ? new DosResult(1)
                         : new DosResult(0, null, "MinIO 上传后回读校验失败：" + verification.Error);
                 }
                 return new DosResult(0, result, result.ResponseContent);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
+                token.ThrowIfCancellationRequested();
                 // 部分反向代理会在对象已落盘后返回空或非 XML 响应，MinIO SDK
                 // 因解析响应失败而抛异常。以同 Endpoint 的 StatObject 大小回读作为
                 // 最终事实源，避免把已成功的后台应用资源写入误判成失败并回滚。
@@ -607,7 +624,7 @@ namespace Microi.net
                     minIOClient,
                     bucketName,
                     objectName,
-                    expectedSize);
+                    expectedSize, token);
                 if (verification.Verified)
                 {
                     return new DosResult(1, null, "MinIO 响应解析异常，但对象已通过回读校验。");
@@ -623,14 +640,16 @@ namespace Microi.net
             IMinioClient minioClient,
             string bucketName,
             string objectName,
-            long expectedSize)
+            long expectedSize, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             try
             {
-                var stat = await minioClient.StatObjectAsync(
+                var stat = await MinioOperationBudget.AwaitAsync(minioClient.StatObjectAsync(
                     new StatObjectArgs()
                         .WithBucket(bucketName)
-                        .WithObject(objectName));
+                        .WithObject(objectName), token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 var actualSize = Convert.ToInt64(stat.Size);
                 if (actualSize != expectedSize)
                 {
@@ -638,12 +657,14 @@ namespace Microi.net
                 }
                 return (true, string.Empty);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception verificationException)
             {
+                token.ThrowIfCancellationRequested();
                 var rangeReadback = await ReadObjectRangeAsync(
                     minioClient,
                     bucketName,
-                    objectName);
+                    objectName, UploadReadbackHttpClient, token);
                 if (IsRangeReadbackVerified(
                     (int)rangeReadback.StatusCode,
                     rangeReadback.ContentLength,
@@ -671,37 +692,30 @@ namespace Microi.net
             public string Error { get; set; }
         }
 
-        private static Task<ObjectRangeReadback> ReadObjectRangeAsync(
-            IMinioClient minioClient,
-            string bucketName,
-            string objectName)
-        {
-            return ReadObjectRangeAsync(
-                minioClient,
-                bucketName,
-                objectName,
-                UploadReadbackHttpClient);
-        }
+        private static Task<ObjectRangeReadback> ReadObjectRangeAsync(IMinioClient minioClient,
+            string bucketName, string objectName) =>
+            ReadObjectRangeAsync(minioClient, bucketName, objectName, UploadReadbackHttpClient, CancellationToken.None);
 
-        private static async Task<ObjectRangeReadback> ReadObjectRangeAsync(
-            IMinioClient minioClient,
-            string bucketName,
-            string objectName,
-            HttpClient httpClient)
+        private static Task<ObjectRangeReadback> ReadObjectRangeAsync(IMinioClient minioClient,
+            string bucketName, string objectName, HttpClient httpClient) =>
+            ReadObjectRangeAsync(minioClient, bucketName, objectName, httpClient, CancellationToken.None);
+
+        private static async Task<ObjectRangeReadback> ReadObjectRangeAsync(IMinioClient minioClient,
+            string bucketName, string objectName, HttpClient httpClient, CancellationToken token)
         {
             try
             {
-                var signedUrl = await minioClient.PresignedGetObjectAsync(
+                var signedUrl = await MinioOperationBudget.AwaitAsync(minioClient.PresignedGetObjectAsync(
                     new PresignedGetObjectArgs()
                         .WithBucket(bucketName)
                         .WithObject(objectName)
-                        .WithExpiry(60));
+                        .WithExpiry(60)), token).ConfigureAwait(false);
                 using (var request = new HttpRequestMessage(HttpMethod.Get, signedUrl))
                 {
                     request.Headers.Range = new RangeHeaderValue(0, 0);
                     using (var response = await httpClient.SendAsync(
                         request,
-                        HttpCompletionOption.ResponseHeadersRead))
+                        HttpCompletionOption.ResponseHeadersRead, token))
                     {
                         var bytesRead = 0;
                         if (response.StatusCode == HttpStatusCode.OK
@@ -710,7 +724,7 @@ namespace Microi.net
                             using (var stream = await response.Content.ReadAsStreamAsync())
                             {
                                 var firstByte = new byte[1];
-                                bytesRead = await stream.ReadAsync(firstByte, 0, firstByte.Length);
+                                bytesRead = await stream.ReadAsync(firstByte, 0, firstByte.Length, token);
                             }
                         }
                         return new ObjectRangeReadback
@@ -728,6 +742,7 @@ namespace Microi.net
                     }
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception exception)
             {
                 // Never include the pre-signed URL or its query in diagnostics.
@@ -996,51 +1011,51 @@ namespace Microi.net
             {
                 var clientModel = param.ClientModel;
                 var isPrivate = param.Limit == true;
-                var minioClient = CreateMinioClient(clientModel, isPrivate);
+                using var minioClient = CreateMinioClient(clientModel, isPrivate);
                 var bucketName = GetBucketName(clientModel, isPrivate);
                 if (param.EmptyDirectoryOnly == true)
                     return await EmptyDirectoryMarkerDeletion.DeleteMinioCompatibleAsync(param, minioClient, bucketName).ConfigureAwait(false);
 
-                var objectKey = param.FileFullPath.DosTrimStart('/');
-
-                // 如果是文件夹，递归删除所有子对象
-                if (objectKey.EndsWith("/"))
-                {
-                    var keysToDelete = new List<string>();
-                    var listArgs = new ListObjectsArgs()
-                        .WithBucket(bucketName)
-                        .WithPrefix(objectKey)
-                        .WithRecursive(true);
-
-                    await foreach (var item in minioClient.ListObjectsEnumAsync(listArgs))
-                    {
-                        keysToDelete.Add(item.Key);
-                    }
-
-                    foreach (var key in keysToDelete)
-                    {
-                        var removeArgs = new RemoveObjectArgs()
-                            .WithBucket(bucketName)
-                            .WithObject(key);
-                        await minioClient.RemoveObjectAsync(removeArgs);
-                    }
-                }
-                else
-                {
-                    var removeArgs = new RemoveObjectArgs()
-                        .WithBucket(bucketName)
-                        .WithObject(objectKey);
-                    await minioClient.RemoveObjectAsync(removeArgs);
-                }
-
-                return new DosResult(1);
+                return await DeleteObjectWithBudgetAsync(minioClient, bucketName, param.FileFullPath.DosTrimStart('/'),
+                    param.TimeoutSeconds, param.CancellationToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 if (param?.EmptyDirectoryOnly == true)
                     return new DosResult(0, new { OutcomeUnknown = false, Stage = "ResolveProvider" }, "空目录标记存储配置暂不可核验。");
-                return new DosResult(0, null, "MinIO DeleteObject Error: " + ex.Message);
+                return new DosResult(0, null, "MinIO DeleteObject Error:对象删除未确认（ExceptionType=" + ex.GetType().Name + "）。");
             }
+        }
+
+        internal static async Task<DosResult> DeleteObjectWithBudgetAsync(IMinioClient client, string bucketName,
+            string objectKey, int? timeoutSeconds, CancellationToken cancellationToken)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds.GetValueOrDefault() > 0 ? timeoutSeconds.Value : 600));
+            var token = timeout.Token;
+            token.ThrowIfCancellationRequested();
+            var keys = new List<string> { objectKey };
+            if (objectKey.EndsWith("/"))
+            {
+                async Task<List<string>> ReadKeysAsync()
+                {
+                    var result = new List<string>();
+                    var listArgs = new ListObjectsArgs().WithBucket(bucketName).WithPrefix(objectKey).WithRecursive(true);
+                    await foreach (var item in client.ListObjectsEnumAsync(listArgs, token).WithCancellation(token))
+                    { token.ThrowIfCancellationRequested(); result.Add(item.Key); }
+                    return result;
+                }
+                keys = await MinioOperationBudget.AwaitAsync(ReadKeysAsync(), token).ConfigureAwait(false);
+            }
+            foreach (var key in keys)
+            {
+                token.ThrowIfCancellationRequested();
+                await MinioOperationBudget.AwaitAsync(client.RemoveObjectAsync(
+                    new RemoveObjectArgs().WithBucket(bucketName).WithObject(key), token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+            return new DosResult(1);
         }
 
         /// <summary>
