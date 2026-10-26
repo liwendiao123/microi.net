@@ -1,0 +1,52 @@
+{
+  "profile": "microi_xjy",
+  "apiBase": "https://api.jifulii.com",
+  "osClient": "xjy",
+  "moduleWrites": 10,
+  "allModulesVerified": true,
+  "managerGrantCount": 50,
+  "grantedOrUpdatedReadRows": 9,
+  "cacheRefresh": {
+    "status": "fulfilled",
+    "value": {
+      "content": [
+        {
+          "type": "text",
+          "text": "✅ Cache refreshed. {\"Cleared\":15,\"Tables\":5}"
+        }
+      ]
+    }
+  },
+  "uiTested": false,
+  "crossMerchantNewGrant": false,
+  "legacyBroadAccessPreserved": true,
+  "liveModuleQueries": [
+    {
+      "module": "跟进记录",
+      "Code": 1,
+      "Metrics": {
+        "month": 1
+      },
+      "ExecuteTime": "2026-10-26 09:09:38",
+      "identity": "当前MCP管理员；非业务角色会话"
+    },
+    {
+      "module": "需求方案",
+      "Code": 1,
+      "Metrics": {
+        "month": 2
+      },
+      "ExecuteTime": "2026-10-26 09:09:38",
+      "identity": "当前MCP管理员；非业务角色会话"
+    }
+  ],
+  "roleReadActionsVerified": true,
+  "roleMatrixCount": 50,
+  "syntheticSqlAssertions": 184,
+  "localSync": {
+    "localUnpushed": 0,
+    "remoteDifferences": 0,
+    "conflicts": 0,
+    "scope": "本次十个模块SqlWhere及相关元数据时间"
+  }
+}
