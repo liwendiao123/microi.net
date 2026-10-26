@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-store-model
- * Version: v1.4.3
+ * Version: v1.4.4
  * Function:
  * - 按公开/私有权限读取不可变应用包，并为私有源码/编译 ZIP 生成不落库的临时下载地址。
  * - 可选在服务端校验并解析安装包，仅向详情页返回资源数量与安全摘要，不暴露包正文或私有签名地址。
@@ -631,6 +631,13 @@ if (versionId) {
     };
   }
 }
+// MARKETPLACE_TRUSTED_PUBLIC_SUMMARY_V1：当前来源行已完成公开/登录鉴权，先构造纯响应副本。
+// 历史 IsPublic=null 的公开兼容必须同时用于摘要与正文；不信任请求/历史快照的公开标记。
+// 不修改 FormEngine 行代理、快照、包指针或原始字节校验规则。
+selected = parseData(JSON.stringify(selected));
+if (!selected || typeof selected !== "object") return { Code: 0, Msg: "应用包响应副本无效。" };
+selected.IsPublic = isPublic ? 1 : 0;
+selected.Visibility = isPublic ? "Public" : "Private";
 var applicationAssetDownloadUrls;
 var packageSummary = null;
 try {
@@ -649,10 +656,6 @@ try {
 } catch (assetUrlError) {
   return { Code: 0, Msg: assetUrlError.message };
 }
-// 后续兼容字段与临时 URL 只写入普通 JS 响应副本，绝不触碰 FormEngine 行代理。
-selected = parseData(JSON.stringify(selected)) || selected;
-selected.IsPublic = isPublic ? 1 : 0;
-selected.Visibility = isPublic ? "Public" : "Private";
 if (!flag(V8.Param.IncludePackage, true)) {
   selected = stripPackage(selected);
 } else if (!trim(selected.AppPakcet)) {

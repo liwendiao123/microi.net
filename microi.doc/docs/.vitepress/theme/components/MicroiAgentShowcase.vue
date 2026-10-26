@@ -57,7 +57,7 @@
         <article v-for="release in visibleReleases" :key="`${release.version}-${release.platform}`">
           <div><strong>v{{ release.version }}</strong><span>{{ release.platform }}</span></div>
           <p>{{ release.note }}</p>
-          <a :href="release.url">下载归档</a>
+          <a :href="historicalInstallerUrl(release)">下载归档</a>
           <code v-if="release.sha256" class="release-checksum">SHA-256 {{ release.sha256 }}</code>
         </article>
       </div>
@@ -78,6 +78,7 @@
 
 <script setup>
 import { computed, h, onMounted, ref } from 'vue'
+import { historicalInstallerUrl } from '../utils/historical-installer-url.mjs'
 import { installerFromYaml, selectWindowsDownload } from '../utils/microi-agent-download.mjs'
 import { getDocAssetUrl } from '../doc-assets.js'
 
@@ -90,7 +91,7 @@ const macVersion = ref('')
 const windowsDownload = computed(() => selectWindowsDownload(releases, windowsFeedYaml.value))
 const liveVersions = computed(() => ({ windows: windowsDownload.value.version, mac: macVersion.value }))
 const downloadUrls = computed(() => ({
-  windows: windowsDownload.value.url,
+  windows: historicalInstallerUrl(releases.find(item => item.url === windowsDownload.value.url) || windowsDownload.value),
   mac: 'https://microi.net/download/microi-agent/latest.html?platform=mac'
 }))
 const UPDATE_BASE = 'https://api.microi.net/microi-code/updates/latest/'

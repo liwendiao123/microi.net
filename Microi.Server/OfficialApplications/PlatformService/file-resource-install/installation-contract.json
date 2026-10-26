@@ -51,6 +51,10 @@
         "Ownership": "Application",
         "UpgradePolicy": "Managed"
       },
+      "mci-file-resource-archive-download": {
+        "Ownership": "Application",
+        "UpgradePolicy": "Managed"
+      },
       "mci-file-resource-scheduler": {
         "Ownership": "Application",
         "UpgradePolicy": "Managed"
@@ -58,7 +62,7 @@
     }
   },
   "nativeCapabilityProbeRequired": true,
-  "minimumNativeServerVersion": "8.7.7",
+  "minimumNativeServerVersion": "8.7.8",
   "historicalPublicObjectAction": "PinHistoricalPublicObject",
   "publicObjectVerifiedByteProof": [
     "VerifiedSha256",
@@ -75,12 +79,13 @@
     "preserveExistingPauseOrDeletion": true
   },
   "sourceHashes": {
-    "descriptor": "27379e6b62e573542eb3690b20d104e2f546c679857984b56e7fbaecd1dc5e35",
+    "descriptor": "9aa4f9d8a77ad926d322307388f621b5faecd3a4361e491a3f3f259cf4c43f57",
     "manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
     "engines": {
       "mci-file-resource-manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
-      "mci-file-resource-runtime": "3a553b59bebce546bc94830d28907e246ac8a09ab833371d4e00706d75a8e68c",
+      "mci-file-resource-runtime": "7328f5b01d3484a56197ecde2aadef56e164700df49b5026e03fda5febc28093",
       "mci-file-resource-public-url": "0917d78376a924398d6c53200ae2438b13ea5347d3bf53b9290c6b7b506b7607",
+      "mci-file-resource-archive-download": "9afc1ac634b28ef238e98189adaa018de5d948ed5a309881c38aa4504701181b",
       "mci-file-resource-scheduler": "e5ab2e3ba62769113dd9b0bf172f9d3740cba924f99d91780718b1569f7a9f7f"
     }
   },
@@ -88,7 +93,7 @@
     "tables": 4,
     "fields": 54,
     "indexes": 6,
-    "engines": 4
+    "engines": 5
   },
   "securityLimitations": [
     "Readonly is a UI property, not a generic FormEngine write restriction.",
@@ -109,5 +114,5 @@
   "installMeaning": "Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.",
   "officialMasterRule": "Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.",
   "publishedPackageVersionChanged": false,
-  "manifestFileSha256": "93d379c2222dea89e97891566b870466a1f82bfbcc137d8412a8c038cdc2f4c3"
+  "manifestFileSha256": "42bdf1f61c3b69a82fa3182eeaa7e008d46ceb8b23bc1bb0d268f35678047488"
 }

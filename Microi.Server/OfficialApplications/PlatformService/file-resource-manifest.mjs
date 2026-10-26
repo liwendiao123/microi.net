@@ -17,7 +17,7 @@ export const policyFields = [
 
 export default {
   ownerAppId: 'app.microi.sys-log', protocol: 'ManagedFileResource/1',
-  minimumNativeServerVersion: '8.7.7', historicalPublicObjectAction: 'PinHistoricalPublicObject',
+  minimumNativeServerVersion: '8.7.8', historicalPublicObjectAction: 'PinHistoricalPublicObject',
   publicObjectVerifiedByteProof: ['VerifiedSha256', 'VerifiedSize'],
   runtimeRoutingEnabled: false, trustedCollectorsEnabled: false, replicaWorkersEnabled: false,
   nativeRuntimeProtocol: 'GenericPublicResourceRoutes/1', nativeCapabilityProbeRequired: true,
@@ -66,6 +66,7 @@ export default {
     { key: 'mci-file-resource-manager', name: '受管热点公开资源管理', ownership: 'Managed', allowAnonymous: false },
     { key: 'mci-file-resource-runtime', name: '热点资源可信运行管理', ownership: 'Managed', allowAnonymous: false },
     { key: 'mci-file-resource-public-url', name: '热点公开资源只读路由', ownership: 'Managed', allowAnonymous: true },
+    { key: 'mci-file-resource-archive-download', name: '历史安装包公开下载', ownership: 'Managed', allowAnonymous: true, responseType: 'HTTP', timeout: 15 },
     { key: 'mci-file-resource-scheduler', name: '热点资源原生任务入口', ownership: 'Managed', allowAnonymous: false },
   ],
   modules: [], scheduleJobs: [], dataSets: [],

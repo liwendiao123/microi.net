@@ -39,7 +39,7 @@ export const manifest = {
   engines: descriptor.engines.map(engine => ({
     apiEngineKey: engine.key, apiName: engine.name,
     category: '系统日志/监控', apiAddress: '/apiengine/' + engine.key,
-    v8Limit: false, allowAnonymous: engine.allowAnonymous,
+    v8Limit: false, allowAnonymous: engine.allowAnonymous, responseType: engine.responseType || 'JSON',
     code: fs.readFileSync(path.join(here, 'engines', engine.key + '.js'), 'utf8'),
   })),
   roles: [], modules: [], permissions: [], events: [], dataSources: [], pages: [],

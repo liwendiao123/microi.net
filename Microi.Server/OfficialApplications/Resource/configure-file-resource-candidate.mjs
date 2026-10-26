@@ -109,16 +109,16 @@ export function configureFileResourceCandidate(input, name) {
     // Historical public-object selection and verified byte proof require this native version.
     const currentFloor = String(pkg.PackageInfo.ServerMinVersion || '').replace(/^v/, '').split('.').map(Number);
     if (!currentFloor.length || currentFloor.some(Number.isNaN) || currentFloor[0] < 8
-      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 7))
-      pkg.PackageInfo.ServerMinVersion = '8.7.7';
-    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.0.6', 'mci-file-resource-public-url': 'v1.1.1', 'mci-file-resource-scheduler': 'v1.0.0' };
+      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 8))
+      pkg.PackageInfo.ServerMinVersion = '8.7.8';
+    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.1.0', 'mci-file-resource-archive-download': 'v1.0.0', 'mci-file-resource-public-url': 'v1.1.1', 'mci-file-resource-scheduler': 'v1.0.0' };
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};
     for (const definition of manifest.engines) {
       const key = definition.key, prior = pkg.SysApiEngines.find(x => x.ApiEngineKey === key);
       const engine = { Id: prior?.Id || stableId('engine/' + key), ApiEngineKey: key, ApiName: definition.name, ApiAddress: '/apiengine/' + key,
         ApiV8Code: engineSource(key), Version: versions[key], IsEnable: 1, StopHttp: 0, AllowAnonymous: definition.allowAnonymous ? 1 : 0, V8Unlimited: 1,
-        V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]', Lock: 0,
-        Timeout: prior?.Timeout || 600, LimitRecursion: 200, LimitMemory: 128, MaxStatements: 5000000 };
+        V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: definition.responseType || 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]', Lock: 0,
+        Timeout: definition.timeout || prior?.Timeout || 600, LimitRecursion: 200, LimitMemory: 128, MaxStatements: 5000000 };
       if (prior) Object.assign(prior, engine); else pkg.SysApiEngines.push(engine);
       pkg.ResourcePolicies.ApiEngines[key] = { Ownership: 'Application', UpgradePolicy: 'Managed' };
     }

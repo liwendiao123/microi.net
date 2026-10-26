@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-26T09:58:25.754Z",
+  "generatedAt": "2026-10-26T10:51:17.585Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "1ff5bad784e708645202966a0b328d15ba3d06d9b39a8a3297c4ee4be57c1ea8",
-      "originalLines": 705,
+      "originalSha256": "15326ed03967febd2f5e71247723d786e2facb497aec7f9faf9e2b06cc8f8820",
+      "originalLines": 706,
       "prefixSha256": "36c2be128202d044d904f5221fd3a0893d4a10efe186e1e351bea313a4d29991",
       "prefixBytes": 20635,
-      "entryLines": 284,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2293,8 +2293,8 @@
           "id": "v8-file-upload-003",
           "ordinal": 5,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "f60ef27c853ddbc4bd30ac4430b0149cc05dc5baef108e5f581c65fc56f29e34",
-          "lines": 28,
+          "sha256": "aca9d5ba055e3abe8bf59245d1fd8207703e1d102ff3c1aa306ddf4323ded964",
+          "lines": 29,
           "heading": "跨平台文件同步登录会话"
         },
         {

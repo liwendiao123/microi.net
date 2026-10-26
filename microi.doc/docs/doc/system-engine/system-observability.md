@@ -491,7 +491,21 @@ HTTP 热路径
 }
 ```
 
-只读动作有 `Domains`、`Trend`、`Usage`、`CacheHit`、`OriginTraffic`、`Billing`、`StorageHealth`、`StorageLogs`、`Logs`、`LogDelivery`、`Reports`、`ReportList`、`Sls`、`Configs`、`Config`、`Rules`、`Operations`；写入流程为 `Preview` → `Submit`，保留返回的 `Command/BeforeHash/ExpiresAt/PreviewToken` 并提供稳定 `RequestKey`，结果不明使用 `Reconcile`。后台 `mci-cdn-core`、`mci-cdn-aliyun`、`mci-cdn-worker` 禁止 HTTP 直调。业务资源由【系统日志/监控】包托管，微服务沿用统一平台应用，不新增重复商城条目。
+只读动作有 `OriginRouting`、`Domains`、`Trend`、`Usage`、`CacheHit`、`OriginTraffic`、`Billing`、`StorageHealth`、`StorageLogs`、`Logs`、`LogDelivery`、`Reports`、`ReportList`、`Sls`、`Configs`、`Config`、`Rules`、`Operations`；写入流程为 `Preview` → `Submit`，保留返回的 `Command/BeforeHash/ExpiresAt/PreviewToken` 并提供稳定 `RequestKey`，结果不明使用 `Reconcile`。后台 `mci-cdn-core`、`mci-cdn-aliyun`、`mci-cdn-worker` 禁止 HTTP 直调。业务资源由【系统日志/监控】包托管，微服务沿用统一平台应用，不新增重复商城条目。
+
+#### 只读核对 CDN 回源路径
+
+先从 `Capabilities` 的 `Providers` 中确认阿里云 `Features.OriginRouting=true`，再通过同一管理员入口传入：
+
+`{ "Action": "OriginRouting", "Provider": "aliyun", "Domain": "file.example.com" }`
+
+`OriginRouting` 使用固定的 `DescribeCdnDomainConfigs` 与服务端预定义功能列表，只读取一个精确域名。调用方不能传入云 Action、FunctionNames、Functions、Endpoint、密钥、ConfigId、域名集合或分页覆盖；原有 `Configs` 的五项安全配置查询不变。所需权限为该域名的 `cdn:DescribeCdnDomainConfigs`，权限不足不自动扩权。
+
+返回 `CdnOriginRouting/1`：`ConfigurationReadComplete` 仅表示本次固定配置集合读取完整；`Rules` 保留 `ConfigId/ParentId/Status/Index`，安全参数保留 `sequence`，不会把不同规则或原始顺序合并。默认/逐源 Host、回源 URI 改写和边缘 URI 改写分别记录；条件、源站组、EdgeScript、EdgeRoutine 仅作为需要进一步审查的证据。私密 Header、Cookie、查询值、脚本正文、原始 IP 与未知参数不会直接返回。缺失集合、超限、分页/截断提示或云查询失败返回未完成，不能解释为“没有改写规则”。参见[配置读取接口](https://help.aliyun.com/en/cdn/developer-reference/api-cdn-2018-05-10-describecdndomainconfigs)及[官方功能名称](https://help.aliyun.com/en/cdn/developer-reference/parameters-for-configuring-features-for-domain-names)。
+
+`EffectiveObjectMappingVerified` 与 `AutomaticAliasRoutingAuthorized` 固定为 `false`。即使 `Domains` 指向相同 OSS 源，也仍须核对 Host、有效路径、条件关联、当前对象公开权限和内容身份；本诊断不会启用别名映射、复制资源、改变应用公开范围或切换 NAS。`ReviewRequired=false` 仅表示本次所选配置为空，不代表未知功能或全部实际路径已经验收。
+
+此能力由【系统日志/监控】的三个 Managed 引擎交付；通用 MCP 执行工具已经足够。应用包升级、Managed 正文持久回读及真实管理员只读结果各自验收，不用发布后端镜像或重新构建页面来代替。
 
 #### 核对用量与费用
 

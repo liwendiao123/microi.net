@@ -58,7 +58,15 @@ namespace Microi.net
             ["RetryAtUtc"] = state["RetryAtUtc"], ["UpdatedAtUtc"] = state["UpdatedAtUtc"],
             ["ProjectionPending"] = state["ProjectionPending"], ["StagingCleanupPending"] = state["StagingCleanupPending"],
             ["StagingCleanupComplete"] = state["StagingCleanupComplete"], ["RevocationPending"] = state["RevocationPending"],
-            ["RevocationState"] = state["RevocationState"], ["PrivateRoutingSupported"] = false
+            ["RevocationState"] = state["RevocationState"], ["LargeTransferAbandonPending"] = state["LargeTransferAbandonPending"],
+            ["LargeAssets"] = new JArray((state["Assets"] as JArray ?? new JArray()).OfType<JObject>()
+                .Where(asset => asset["LargeCapture"] is JObject).Select(asset => new JObject {
+                    ["ObjectKey"] = asset["ObjectKey"], ["Size"] = asset.SelectToken("Descriptor.Size"),
+                    ["Phase"] = asset.SelectToken("LargeTransfer.Phase") ?? asset.SelectToken("LargeCapture.Phase"),
+                    ["StagedBytes"] = asset.SelectToken("LargeCapture.StagedBytes"),
+                    ["VerifiedTargetBytes"] = asset.SelectToken("LargeTransfer.VerifiedTargetBytes"),
+                    ["PublicVerifiedChunks"] = asset.SelectToken("LargePublicVerification.VerifiedChunks"),
+                    ["Complete"] = asset.SelectToken("LargeTransfer.Complete") })), ["PrivateRoutingSupported"] = false
         };
 
         private static async Task<JArray> GenericListAsync(Binding b)

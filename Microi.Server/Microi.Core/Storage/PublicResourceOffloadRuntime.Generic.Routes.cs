@@ -26,6 +26,11 @@ namespace Microi.net
             state["HealthValidUntilUtc"] = 0;
             foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
             {
+                if (asset.SelectToken("Descriptor.Size").Value<long>() > GenericLegacyObjectByteLimit)
+                {
+                    await GenericVerifyLargeDeliveryAsync(b, state, asset, lease, token).ConfigureAwait(false);
+                    continue;
+                }
                 var verifyFull = full && asset.Value<bool?>("PublicDeliveryVerified") != true;
                 var key = asset.Value<string>("ObjectKey");
                 var size = asset.SelectToken("Descriptor.Size").Value<long>();
