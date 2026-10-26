@@ -1,0 +1,243 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using Dos.Common;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using Microi.net;
+using Newtonsoft.Json.Linq;
+
+namespace DraftTests
+{
+    internal static class LegacyGenericFinalizeTests
+    {
+        private static readonly string Config = new string('c', 64), RunId = new string('f', 32);
+        private const string Key = "itdos/packages/archive.json";
+        private static string Target => "_microi-hotspot/public/v3/itdos/" + new string('d', 64) + "/" + new string('e', 64) + "/" + RunId + "/" + Key;
+        private static string Sha(byte[] bytes) { using var sha = SHA256.Create(); return PublicResourceOffloadProtocol.Hex(sha.ComputeHash(bytes)); }
+        private static JArray Chunks(LargeTransferTests.Store store, PublicSourceObjectDescriptor descriptor)
+        {
+            var ranges = PublicResourceChunkPlanner.Resume(Key, descriptor.SourceVersion, store.Size, Config, RunId,
+                PublicResourceLargeAssetTransfer.ChunkBytes, Array.Empty<NativePublicResourceChunkReceipt>()).AllRanges;
+            var result = new JArray();
+            foreach (var r in ranges)
+            {
+                var sha = Sha(LargeTransferTests.Data(r.Offset, (int)r.Length)); store.Chunks[r.Index] = sha;
+                result.Add(new JObject { ["Index"] = r.Index, ["Offset"] = r.Offset, ["Length"] = r.Length, ["TargetKey"] = r.PrivateStagingKey, ["Sha256"] = sha });
+            }
+            return result;
+        }
+        private static async Task Current(LargeTransferTests.Store store, PublicSourceObjectDescriptor expected)
+        {
+            var current = await store.DescribePublicObjectAsync(null, Key, default);
+            if (!current.PublicReadVerified || current.SourceVersion != expected.SourceVersion || current.StorageBindingHash != expected.StorageBindingHash)
+                throw new InvalidOperationException("GenericSourceChangedDuringCopy");
+        }
+        internal static async Task Run()
+        {
+            // Production-sized failing JSON, without an OSS open: only NAS private blocks exist.
+            var store = new LargeTransferTests.Store(40815688) { Mime = "application/json", FailPart = true, FailComplete = true, FailRange = true };
+            var descriptor = await store.DescribePublicObjectAsync(null, Key, default); var chunks = Chunks(store, descriptor);
+            var sha = LargeTransferTests.Expected(store.Size); JObject saved = null; var interruptions = 0;
+            for (var i = 0; saved?.Value<bool?>("Complete") != true; i++)
+            {
+                if (i > 100) throw new Exception("legacy finalize did not converge");
+                try
+                {
+                    await PublicResourceLegacyChunkFinalize.AdvanceAsync("iTdos", null, descriptor, sha, Target, Config, RunId, chunks,
+                        saved == null ? null : (JObject)saved.DeepClone(), store.Hdfs, store, new Lease(), () => Current(store, descriptor),
+                        p => { saved = JObject.Parse(p.ToString(Newtonsoft.Json.Formatting.None)); return Task.CompletedTask; }, default);
+                }
+                catch (OperationCanceledException) { interruptions++; }
+            }
+            Program.Check(saved.Value<string>("VerifiedSha256") == sha && saved.Value<long>("VerifiedSize") == 40815688, "legacy 40.8MB target exact raw SHA and byte count");
+            Program.Check(interruptions == 3 && store.CompleteCalls == 1, "legacy cancelled part/range and unknown Complete resume without repeating completion");
+            Program.Check(store.SourceOpens.Count == 0 && store.PutCalls == 0, "legacy finalize never opens OSS or uploads a whole object");
+            Program.Check(store.Chunks.Count == 5 && store.DeleteCalls == 0, "legacy private blocks survive until original Ready cleanup");
+
+            var existing = new LargeTransferTests.Store(40815688) { Existing = true, Mime = "application/json" };
+            var existingChunks = Chunks(existing, descriptor); JObject existingProgress = null;
+            for (var i = 0; existingProgress?.Value<bool?>("Complete") != true; i++)
+            {
+                if (i > 20) throw new Exception("existing target did not converge");
+                await PublicResourceLegacyChunkFinalize.AdvanceAsync("iTdos", null, descriptor, sha, Target, Config, RunId, existingChunks,
+                    existingProgress, existing.Hdfs, existing, new Lease(), () => Current(existing, descriptor),
+                    p => { existingProgress = (JObject)p.DeepClone(); return Task.CompletedTask; }, default);
+            }
+            Program.Check(existing.CopyCalls == 0 && existing.PutCalls == 0 && existing.SourceOpens.Count == 0, "existing unknown-write target reconciles NAS SHA before any write");
+
+            foreach (var kind in new[] { "config", "run", "owner", "key", "sha", "source", "private", "lease", "target-corrupt", "chunk-key", "chunk-sha" })
+            {
+                var s = new LargeTransferTests.Store(40815688) { Mime = "application/json", Existing = kind == "target-corrupt", Corrupt = kind == "target-corrupt" };
+                var d = await s.DescribePublicObjectAsync(null, Key, default); var cs = Chunks(s, d); var lease = new Lease();
+                JObject state = null;
+                await PublicResourceLegacyChunkFinalize.AdvanceAsync("itdos", null, d, sha, Target, Config, RunId, cs, null, s.Hdfs, s, lease,
+                    () => Current(s, d), p => { state = (JObject)p.DeepClone(); return Task.CompletedTask; }, default);
+                if (kind == "source") s.Changed = true;
+                if (kind == "private") s.Private = true;
+                if (kind == "lease") lease.IsLost = true;
+                if (kind == "chunk-key") cs[0]["TargetKey"] = cs[0].Value<string>("TargetKey").Replace(RunId, new string('a', 32));
+                if (kind == "chunk-sha") cs[0]["Sha256"] = new string('0', 64);
+                try
+                {
+                    await PublicResourceLegacyChunkFinalize.AdvanceAsync(kind == "owner" ? "other" : "itdos", null, d,
+                        kind == "sha" ? new string('0', 64) : sha, kind == "key" ? Target + "x" : Target,
+                        kind == "config" ? new string('a', 64) : Config, kind == "run" ? new string('a', 32) : RunId, cs, state,
+                        s.Hdfs, s, lease, () => Current(s, d), _ => Task.CompletedTask, default);
+                    throw new Exception("legacy invalid input accepted " + kind);
+                }
+                catch (InvalidOperationException) { Program.Check(s.CopyCalls == 0 && s.SourceOpens.Count == 0 && s.PutCalls == 0, "legacy rejects " + kind + " before source read or mutation"); }
+            }
+            var hanging = new LargeTransferTests.Store(40815688) { Mime = "application/json", HangRead = true };
+            var hd = await hanging.DescribePublicObjectAsync(null, Key, default); var hc = Chunks(hanging, hd); JObject hp = null;
+            await PublicResourceLegacyChunkFinalize.AdvanceAsync("itdos", null, hd, sha, Target, Config, RunId, hc, null, hanging.Hdfs, hanging,
+                new Lease(), () => Current(hanging, hd), p => { hp = (JObject)p.DeepClone(); return Task.CompletedTask; }, default);
+            using var cancel = new CancellationTokenSource(20);
+            try { await PublicResourceLegacyChunkFinalize.AdvanceAsync("itdos", null, hd, sha, Target, Config, RunId, hc, hp, hanging.Hdfs, hanging,
+                new Lease(), () => Current(hanging, hd), _ => Task.CompletedTask, cancel.Token); throw new Exception("cancel ignored"); }
+            catch (OperationCanceledException) { Program.Check(hanging.SourceOpens.Count == 0, "legacy NAS IO honors cancellation without OSS fallback"); }
+            await PublicResourceOffloadRuntime.TestLegacyGenericPrepareAndRetirement();
+            Console.WriteLine("ACTUAL_LEGACY_GENERIC_FINALIZE_CHECKS_COMPLETED");
+        }
+    }
+}
+
+namespace DraftTests
+{
+    internal sealed class LegacyWorkerDelivery : HttpMessageHandler
+    {
+        internal Fixture Fixture; internal long Size; internal int DeniedHeads, FullGets, Ranges;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Program.Check(request.RequestUri.Host == "nas.example.test", "legacy worker only probes configured NAS");
+            var key = Uri.UnescapeDataString(request.RequestUri.AbsolutePath.Substring("/public-bucket/".Length));
+            if (!Fixture.Granted.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                if (request.Method == HttpMethod.Head) DeniedHeads++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            }
+            var range = request.Headers.Range?.Ranges.Single();
+            var length = range == null ? Size : range.To.Value - range.From.Value + 1;
+            var bytes = request.Method == HttpMethod.Head ? Array.Empty<byte>() : LargeTransferTests.Data(range?.From ?? 0, (int)length);
+            var result = new HttpResponseMessage(range == null ? HttpStatusCode.OK : HttpStatusCode.PartialContent) { Content = new ByteArrayContent(bytes) };
+            result.Content.Headers.ContentLength = length; result.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            result.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin", "*"); result.Headers.ETag = new EntityTagHeaderValue("\"legacy-public\"");
+            if (range != null) { Ranges++; result.Content.Headers.ContentRange = new ContentRangeHeaderValue(range.From.Value, range.To.Value, Size); }
+            else if (request.Method == HttpMethod.Get) FullGets++;
+            return Task.FromResult(result);
+        }
+    }
+
+    internal sealed class LegacyWorkerServices : IServiceProvider, IHDFSFactory
+    {
+        private readonly Fixture fixture; private readonly LargeTransferTests.Store store; private readonly IMicroiHDFS target;
+        internal LegacyWorkerDelivery Delivery; internal bool CancelAbortOnce; internal int Aborts;
+        internal LegacyWorkerServices(Fixture f, LargeTransferTests.Store s)
+        {
+            fixture = f; store = s;
+            target = Proxy.Make<ILargeTarget>((m, a) =>
+            {
+                try
+                {
+                    if (m.Name == "AbortReplicaAsync") return Abort((OsClientSecret)a[0], (string)a[1], (string)a[2], (IMicroiLockLease)a[3], (CancellationToken)a[4]);
+                    if (m.Name == "DeleteObject") Program.Check(Aborts > 0 && fixture.Granted.Count == 0 && Delivery.DeniedHeads > 0, "legacy retirement abort and anonymous denial precede private cleanup");
+                    return m.DeclaringType == typeof(IPublicResourceMultipartStore) ? m.Invoke(store, a)
+                        : m.DeclaringType == typeof(IPublicResourceReplicaStore) ? m.Invoke(fixture.Target, a) : m.Invoke(store.Hdfs, a);
+                }
+                catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
+            });
+        }
+        private async Task Abort(OsClientSecret c, string key, string upload, IMicroiLockLease lease, CancellationToken token)
+        {
+            Program.Check(fixture.Granted.Count == 0 && fixture.Revokes > 0 && Delivery.DeniedHeads > 0, "actual retirement revokes policy and verifies anonymous denial before abort");
+            Aborts++; await store.AbortReplicaAsync(c, key, upload, lease, token);
+            if (CancelAbortOnce) { CancelAbortOnce = false; throw new OperationCanceledException("unknown abort result"); }
+        }
+        public object GetService(Type type) => type == typeof(IPublicSourceObjectStore) ? store : type == typeof(IHDFSFactory) ? this
+            : type == typeof(IMicroiLock) ? fixture.Locks : type == typeof(IFormEngine) ? fixture.Form : null;
+        public IMicroiHDFS Create(HDFSType type) => target;
+    }
+}
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        internal static async Task TestLegacyGenericPrepareAndRetirement()
+        {
+            const string key = "itdos/packages/archive.json"; const long size = 40815688;
+            async Task Seed(Binding b, DraftTests.Fixture f, DraftTests.LargeTransferTests.Store store)
+            {
+                await Qualify(b, key); var d = await store.DescribePublicObjectAsync(null, key, default);
+                var descriptor = JObject.FromObject(d); descriptor.Remove("ObservedAtUtc");
+                var run = new string('f', 32); var chunks = new JArray();
+                foreach (var r in PublicResourceChunkPlanner.Resume(key, d.SourceVersion, size, b.ConfigHash, run, GenericChunkBytes,
+                    Array.Empty<NativePublicResourceChunkReceipt>()).AllRanges)
+                {
+                    using var hash = SHA256.Create(); var sha = PublicResourceOffloadProtocol.Hex(hash.ComputeHash(DraftTests.LargeTransferTests.Data(r.Offset, (int)r.Length)));
+                    store.Chunks[r.Index] = sha;
+                    chunks.Add(new JObject { ["Index"] = r.Index, ["Offset"] = r.Offset, ["Length"] = r.Length, ["TargetKey"] = r.PrivateStagingKey, ["Sha256"] = sha });
+                }
+                var q = await GenericQualificationAsync(b, key);
+                var state = new JObject { ["ObjectKey"] = key, ["State"] = "Publishing", ["Enabled"] = true,
+                    ["EntrySourceVersion"] = d.SourceVersion, ["StorageBindingHash"] = d.StorageBindingHash, ["ConfiguredSourceBinding"] = GenericSourceBinding(b),
+                    ["TargetConfigHash"] = b.ConfigHash, ["RunId"] = run, ["PendingKeys"] = new JArray(), ["Qualification"] = q,
+                    ["CopiedBytes"] = size, ["PublishedRuns"] = new JArray(), ["Assets"] = new JArray(new JObject { ["ObjectKey"] = key,
+                        ["Descriptor"] = descriptor, ["Chunks"] = chunks, ["Sha256"] = DraftTests.LargeTransferTests.Expected(size),
+                        ["ContentType"] = "application/json", ["DependenciesComplete"] = true, ["Dependencies"] = new JArray() }) };
+                AdmitPersistentPreference(b, state, q);
+                var plan = GenericPlan(b, state); state["SourceRevision"] = plan.SourceRevision; state["ResourceId"] = plan.ResourceId;
+                state["TargetPrefix"] = GenericPublicResourcePlanner.TargetPrefix(plan, run);
+                await GenericWriteAsync(b, state, f.Locks.Current, default);
+                var read = await GenericReadAsync(b, key);
+                DraftTests.Program.Check(read.Value<long>("CopiedBytes") == size && read["Assets"][0]["Chunks"].Count() == 5,
+                    "legacy actual primary HMAC/CAS seeded with exact existing 5 chunks");
+            }
+            // The actual Prepare/Generic.Copy branch must reach Ready from old signed state.
+            {
+                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json" };
+                MicroiEngine.Init(new DraftTests.GenericLargeServices(f, store)); var b = TestBinding(f);
+                var delivery = new DraftTests.LegacyWorkerDelivery { Fixture = f, Size = size }; b.DeliveryHttp = new HttpClient(delivery);
+                await Seed(b, f, store);
+                var result = await PrepareGenericAsync(b, key, default); var state = await GenericReadAsync(b, key);
+                DraftTests.Program.Check(result.Value<string>("State") == "Ready" && state["Assets"][0]["LegacyFinalize"].Value<bool>("Complete"),
+                    "actual Prepare routes 40.8MB signed legacy Chunks to new finalizer and Ready");
+                DraftTests.Program.Check(store.SourceOpens.Count == 0 && store.PutCalls == 0 && store.CopyCalls == 5,
+                    "actual legacy branch uses exactly NAS parts without OSS open or public stream PUT");
+                DraftTests.Program.Check(delivery.FullGets == 1 && delivery.Ranges == 1 && f.Policies == 1 && state.Value<long>("HealthValidUntilUtc") > 0,
+                    "actual legacy Ready retains original public SHA/CORS/range/health gate");
+                DraftTests.Program.Check(store.Chunks.Count == 0 && store.DeleteCalls == 5 && state.Value<bool>("StagingCleanupComplete"),
+                    "actual legacy Ready invokes existing exact owned cleanup");
+            }
+            // Actual Disable -> Prepare -> revoke -> anonymous deny -> abort, interrupted once.
+            {
+                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json", FailPart = true };
+                var services = new DraftTests.LegacyWorkerServices(f, store); MicroiEngine.Init(services); var b = TestBinding(f);
+                var delivery = new DraftTests.LegacyWorkerDelivery { Fixture = f, Size = size }; services.Delivery = delivery; b.DeliveryHttp = new HttpClient(delivery);
+                await Seed(b, f, store);
+                try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown part"); } catch (OperationCanceledException) { }
+                var pending = await GenericReadAsync(b, key);
+                DraftTests.Program.Check(pending["Assets"][0]["LegacyFinalize"].Value<string>("Phase") == "CopyParts"
+                    && store.Chunks.Count == 5, "actual interrupted worker keeps signed MPU and old chunks");
+                f.Granted.Add(pending.Value<string>("TargetPrefix")); services.CancelAbortOnce = true;
+                await GenericManageAsync(b, "DisablePublicObject", key, default);
+                try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown abort"); } catch (OperationCanceledException) { }
+                pending = await GenericReadAsync(b, key);
+                DraftTests.Program.Check(pending.Value<bool>("LargeTransferAbandonPending") && store.DeleteCalls == 0 && f.Granted.Count == 0,
+                    "unknown abort preserves pending retirement and does not delete private chunks early");
+                await PrepareGenericAsync(b, key, default); var retired = await GenericReadAsync(b, key);
+                DraftTests.Program.Check(retired.Value<bool>("Enabled") == false && retired.Value<bool>("StagingCleanupComplete")
+                    && retired["Assets"][0]["LegacyFinalize"].Value<bool>("Aborted") && store.Chunks.Count == 0,
+                    "actual disabled worker resumes exact abort then cleanup after cancellation");
+                DraftTests.Program.Check(store.SourceOpens.Count == 0 && store.PutCalls == 0 && services.Aborts == 2,
+                    "actual retirement never reopens OSS or whole-object upload");
+            }
+            Console.WriteLine("ACTUAL_LEGACY_PREPARE_AND_RETIREMENT_CHECKS_COMPLETED");
+        }
+    }
+}

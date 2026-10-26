@@ -146,6 +146,6 @@ namespace DraftTests
     {
         internal static int Checks;
         internal static void Check(bool pass,string name){if(!pass)throw new Exception("FAIL "+name);Checks++;}
-        public static async Task Main(){await PublicResourceOffloadRuntime.TestCurrentLargeAssetPath();await PublicResourceOffloadRuntime.TestCurrentTransferInvalidation();await LargeTransferTests.Run();await GenericCaptureTests.Run();await PublicResourceOffloadRuntime.TestGenericLargePrepareAndRecovery();await PublicResourceOffloadRuntime.TestGenericLargeLateSourceValidation();await PublicResourceOffloadRuntime.TestGenericLargeInvalidationCleanup();await PublicResourceOffloadRuntime.TestGenericLargeGlbInspection();Console.WriteLine("ACTUAL_LARGE_TRANSFER_CHECKS_PASSED="+Checks);}
+        public static async Task Main(){await LegacyGenericFinalizeTests.Run();await PublicResourceOffloadRuntime.TestCurrentLargeAssetPath();await PublicResourceOffloadRuntime.TestCurrentTransferInvalidation();await LargeTransferTests.Run();await GenericCaptureTests.Run();await PublicResourceOffloadRuntime.TestGenericLargePrepareAndRecovery();await PublicResourceOffloadRuntime.TestGenericLargeLateSourceValidation();await PublicResourceOffloadRuntime.TestGenericLargeInvalidationCleanup();await PublicResourceOffloadRuntime.TestGenericLargeGlbInspection();Console.WriteLine("ACTUAL_LARGE_TRANSFER_CHECKS_PASSED="+Checks);}
     }
 }

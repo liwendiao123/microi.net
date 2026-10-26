@@ -27,6 +27,13 @@ internal static class ProviderTests
   var head=await store.DescribeReplicaAsync(client,Key,default);Check(head.Size==8&&head.ETag=="\"expected-etag\"","native HEAD identity");
   var id=await store.BeginOrResumeReplicaAsync(client,Key,"application/octet-stream",lease,default);var again=await store.BeginOrResumeReplicaAsync(client,Key,"application/octet-stream",lease,default);Check(id==again&&wire.Creates==1,"unknown-initiation retry adopts exact owned upload");
   var part=await store.CopyReplicaPartAsync(client,Key,id,1,Chunk,8,lease,default);Check(wire.CopySource=="/private-bucket/"+Chunk&&part=="\"part-etag\"","copy uses private source exact key");
+  var legacyChunk="_microi-hotspot/private-staging/v3/"+new string('d',64)+"/"+new string('e',64)+"/"+new string('c',32)+"/00000000";
+  var legacyPart=await store.CopyReplicaPartAsync(client,Key,id,1,legacyChunk,8,lease,default);
+  Check(wire.CopySource=="/private-bucket/"+legacyChunk&&legacyPart=="\"part-etag\"","legacy same-run exact private key uses conditional server-side copy");
+  foreach(var bad in new[]{legacyChunk.Replace(new string('c',32),new string('f',32)),legacyChunk.Replace("00000000","000000"),legacyChunk.Replace("/v3/","/v2/"),legacyChunk+"/../other"}) {
+   var calls=wire.Calls;try{await store.CopyReplicaPartAsync(client,Key,id,1,bad,8,lease,default);throw new Exception("legacy cross-run or malformed source accepted");}
+   catch(InvalidOperationException){Check(wire.Calls==calls,"legacy invalid private source rejected before wire");}
+  }
   await store.CompleteReplicaAsync(client,Key,id,new[]{new PublicReplicaMultipartPart{Number=1,ETag=part}},lease,default);
   wire.CompleteError=true;try{await store.CompleteReplicaAsync(client,Key,id,new[]{new PublicReplicaMultipartPart{Number=1,ETag=part}},lease,default);throw new Exception("200 error accepted");}catch(InvalidOperationException){Check(true,"HTTP200 multipart Error is not success");}wire.CompleteError=false;
   using(var output=new MemoryStream()){await store.ReadReplicaRangeAsync(client,Key,head.ETag,8,0,8,output,default);Check(output.Length==8,"actual provider bounded range");}

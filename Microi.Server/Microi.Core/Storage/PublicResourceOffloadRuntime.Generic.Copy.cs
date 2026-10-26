@@ -284,6 +284,8 @@ namespace Microi.net
                         throw new InvalidOperationException("LargeTransferCleanupPending");
                     continue;
                 }
+                if (retired && asset["LegacyFinalize"] is JObject)
+                    await GenericAbortLegacyFinalizeAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
                 var descriptor = asset["Descriptor"].ToObject<PublicSourceObjectDescriptor>();
                 var expected = PublicResourceChunkPlanner.Resume(descriptor.ObjectKey, descriptor.SourceVersion, descriptor.Size,
                     b.ConfigHash, state.Value<string>("RunId"), GenericChunkBytes, Array.Empty<NativePublicResourceChunkReceipt>()).PendingRanges;
@@ -415,6 +417,11 @@ namespace Microi.net
         {
             var key = state.Value<string>("TargetPrefix") + asset.Value<string>("ObjectKey");
             var size = asset.SelectToken("Descriptor.Size").Value<long>();
+            if (size > GenericChunkBytes && size <= GenericLegacyObjectByteLimit)
+            {
+                await GenericPublishLegacyChunksAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
+                return;
+            }
             if (size > GenericLegacyObjectByteLimit) throw new InvalidOperationException("GenericWholeFilePathSizeExceeded");
             using (var hash = new PublicResourceHashSink())
             using (var bounded = new PublicResourceBoundedWriteStream(hash, size))

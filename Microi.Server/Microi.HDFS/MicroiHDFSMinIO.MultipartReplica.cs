@@ -31,8 +31,14 @@ namespace Microi.net
             if(key==null || key.Length>1800 || !Regex.IsMatch(key,@"\A_microi-hotspot/public/v[23]/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/[a-f0-9]{64}/[a-f0-9]{32}/[^\\%?#\x00-\x1f]+\z")
                 ||key.Split('/').Any(p=>p.Length==0||p=="."||p==".."))throw new InvalidOperationException("LargeTransferTargetScopeInvalid");
         }
-        private static void RequirePrivateChunk(string key)
-        { if(key==null||!Regex.IsMatch(key,@"\A_microi-hotspot/staging/large/v1/[a-f0-9]{64}/[0-9]{6}\z"))throw new InvalidOperationException("LargeTransferPrivateScopeInvalid"); }
+        private static void RequirePrivateChunk(string key, string targetKey)
+        {
+            if (key != null && Regex.IsMatch(key, @"\A_microi-hotspot/staging/large/v1/[a-f0-9]{64}/[0-9]{6}\z")) return;
+            var legacy = Regex.Match(key ?? "", @"\A_microi-hotspot/private-staging/v3/[a-f0-9]{64}/[a-f0-9]{64}/(?<run>[a-f0-9]{32})/[0-9]{8}\z");
+            var target = Regex.Match(targetKey ?? "", @"\A_microi-hotspot/public/v3/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/[a-f0-9]{64}/(?<run>[a-f0-9]{32})/");
+            if (!legacy.Success || !target.Success || legacy.Groups["run"].Value != target.Groups["run"].Value)
+                throw new InvalidOperationException("LargeTransferPrivateScopeInvalid");
+        }
         private static string XmlValue(XDocument doc,string name)=>doc.Descendants().FirstOrDefault(x=>x.Name.LocalName==name)?.Value;
         private static string ETag(string value)
         { if(string.IsNullOrWhiteSpace(value)||value.Length>200||value.Any(char.IsControl)||value.StartsWith("W/",StringComparison.Ordinal))throw new InvalidOperationException("LargeTransferETagInvalid");return value; }
@@ -122,7 +128,7 @@ namespace Microi.net
         }
         public async Task<string> CopyReplicaPartAsync(OsClientSecret client,string targetKey,string uploadId,int partNumber,string privateChunkKey,long expectedLength,IMicroiLockLease lease,CancellationToken token)
         {
-            RequireReplicaTarget(targetKey);RequirePrivateChunk(privateChunkKey);Upload(uploadId);if(partNumber<1||partNumber>512||expectedLength<1||expectedLength>8L*1024*1024)throw new InvalidOperationException("LargeTransferPartInvalid");
+            RequireReplicaTarget(targetKey);RequirePrivateChunk(privateChunkKey,targetKey);Upload(uploadId);if(partNumber<1||partNumber>512||expectedLength<1||expectedLength>8L*1024*1024)throw new InvalidOperationException("LargeTransferPartInvalid");
             var sourceBucket=GetBucketName(client,true);var bucket=GetBucketName(client,false);if(sourceBucket==bucket)throw new InvalidOperationException("LargeTransferPrivateBucketRequired");
             using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);budget.CancelAfter(TimeSpan.FromSeconds(120));string etag;
             using(var head=await ReplicaRequestAsync(client,sourceBucket,privateChunkKey,HttpMethod.Head,null,null,null,null,budget.Token).ConfigureAwait(false)){
