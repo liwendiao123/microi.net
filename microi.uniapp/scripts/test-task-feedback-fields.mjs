@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import test from 'node:test'
+import { parse, compileTemplate } from '@vue/compiler-sfc'
+
+const source = fs.readFileSync(new URL('../src/pages/native/task-feedback.vue', import.meta.url), 'utf8')
+const { descriptor } = parse(source)
+const script = descriptor.script.content.replace(/^import[^\n]+\n/gm, '').replace('export default', 'const component =')
+const options = [{ Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }]
+
+function fixture({ type = '回访', followType = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
+  const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
+  const component = vm.runInNewContext(`${script}\ncomponent`, {
+    themeMixin: {}, V8: {},
+    post: async (url, params) => { calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
+    loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
+    loadTaskDevices: async () => { calls.devices++; return deviceRows },
+    readTaskDraft: () => draft,
+    writeTaskDraft: (key, value) => calls.drafts.push(value), removeTaskDraft() {},
+    runTaskAction: async (action, row, values) => { calls.submitted.push({ action, row, values }); if (failSubmit) throw new Error('保存失败') },
+    uni: { showToast: (value) => calls.toasts.push(value), showModal: (value) => calls.modals.push(value), showLoading() {}, hideLoading() {} },
+    setTimeout() {}
+  })
+  const page = { ...component.data(), taskId: 'task', taskType: type }
+  Object.entries(component.methods).forEach(([name, method]) => { page[name] = method.bind(page) })
+  Object.entries(component.computed).forEach(([name, getter]) => Object.defineProperty(page, name, { get: () => getter.call(page) }))
+  page.prepareTaskFileContexts = async () => {}
+  return { page, calls }
+}
+
+test('设备栏、费用和跟进方式采用条件展示，跟进方式为原生下拉', () => {
+  assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'task-feedback.vue', id: 'feedback-fields' }).errors, [])
+  assert.match(source, /v-if="requiresDeviceTasks" class="section-band device-tasks-section"/)
+  assert.match(source, /v-if="isPaymentTask" class="amount-row"/)
+  assert.match(source, /<picker[^>]+:range="followTypeOptions"[^>]+range-key="Value"/)
+  assert.doesNotMatch(source, /<input[^>]+v-model="form.followType"/)
+})
+
+for (const type of ['回访', '收款']) test(`${type}不读取设备也不被隐藏的设备列表拦截`, async () => {
+  const { page, calls } = fixture({ type, deviceRows: [{ status: '未完成' }] })
+  await page.loadData()
+  assert.equal(page.requiresDeviceTasks, false)
+  await page.loadDevices(true)
+  await page.submit()
+  assert.equal(calls.devices, 0)
+  assert.equal(calls.modals.length, 0)
+  assert.equal(calls.submitted.length, 1)
+})
+
+for (const type of ['安装', '维修', '保养', '换芯', '换芯+保养', '水质检测', '移机', '换机', '其它', '']) test(`${type || '未知类型'}保留设备完成校验且隐藏费用`, async () => {
+  const { page, calls } = fixture({ type, deviceRows: [{ status: '未完成' }] })
+  await page.loadData()
+  assert.equal(page.requiresDeviceTasks, true)
+  assert.equal(page.isPaymentTask, false)
+  await page.submit()
+  assert.equal(calls.modals.length, 1)
+  assert.equal(calls.submitted.length, 0)
+})
+
+test('以服务器类型覆盖过期入口参数，先读取任务再决定是否读取设备', async () => {
+  const { page, calls } = fixture({ type: '回访' })
+  page.taskType = '维修'
+  await page.loadData()
+  assert.equal(page.taskType, '回访')
+  assert.equal(calls.devices, 0)
+})
+
+test('隐藏金额不参与提交，旧草稿不覆盖非收款任务应收金额', async () => {
+  const { page, calls } = fixture({ type: '维修', draft: { savedAt: 1, form: { amount: '999', followType: '电话' } } })
+  await page.loadData()
+  await page.submit()
+  const values = calls.submitted[0].values
+  assert.equal(Object.hasOwn(values, 'ShouhouFY'), false)
+  assert.equal(Object.hasOwn(values, 'GenjinFS'), false)
+  assert.equal(Object.hasOwn(values, 'GenjinFSZ'), false)
+})
+
+test('收款任务保留金额录入及数值提交', async () => {
+  const { page, calls } = fixture({ type: '收款' })
+  await page.loadData()
+  page.form.amount = '258.50'
+  await page.submit()
+  assert.equal(page.isPaymentTask, true)
+  assert.equal(calls.submitted[0].values.ShouhouFY, 258.5)
+  assert.equal(calls.posted.length, 0)
+})
+
+test('平台字典按真实Key和Value加载，未选择时不自动写入首项', async () => {
+  const { page, calls } = fixture()
+  await page.loadData()
+  assert.equal(calls.posted[0].params.ParentKey, 'GenjinFS')
+  assert.match(calls.posted[0].url, /platform-sys-base-data\?Action=GetSysBaseData/)
+  assert.deepEqual(Array.from(page.followTypeOptions, (option) => option.Value), ['线下', '电话', '微信', '其它'])
+  assert.equal(page.form.followType, '')
+  assert.equal(page.followTypeIndex, -1)
+})
+
+for (let index = 0; index < options.length; index++) test(`选择${options[index].Value}后同时提交文字及平台字典键`, async () => {
+  const { page, calls } = fixture()
+  await page.loadData()
+  page.selectFollowType({ detail: { value: String(index) } })
+  await page.submit()
+  const values = calls.submitted[0].values
+  assert.equal(values.GenjinFS, options[index].Value)
+  assert.equal(values.GenjinFSZ, options[index].Key)
+  assert.equal(Object.hasOwn(values, 'ShouhouFY'), false)
+})
+
+test('平台已保存的跟进方式回显，草稿优先且失败时保留选择', async () => {
+  const saved = fixture({ followType: '微信' })
+  await saved.page.loadData()
+  assert.equal(saved.page.selectedFollowType.Value, '微信')
+  const { page, calls } = fixture({ followType: '微信', draft: { savedAt: 1, form: { followType: '电话' } }, failSubmit: true })
+  await page.loadData()
+  assert.equal(page.selectedFollowType.Value, '电话')
+  await page.submit()
+  assert.equal(calls.drafts[0].form.followType, '电话')
+  assert.equal(page.submitting, false)
+})
+
+test('历史自由文本需重新选择有效项，不将未知值当成首项', async () => {
+  const { page, calls } = fixture({ followType: '现场拜访' })
+  await page.loadData()
+  assert.equal(page.followTypeIndex, -1)
+  await page.submit()
+  assert.equal(calls.submitted.length, 0)
+  assert.match(calls.toasts.at(-1).title, /重新选择/)
+})
+
+test('字典读取失败显示重试且不提交错误Key，重试后恢复', async () => {
+  const { page, calls } = fixture({ followType: '电话', responses: [{ Code: 0, Msg: '字典读取失败' }, { Code: 1, Data: options }] })
+  await page.loadData()
+  assert.match(page.followTypeError, /字典读取失败/)
+  await page.submit()
+  assert.equal(calls.submitted.length, 0)
+  await page.loadFollowTypeOptions()
+  assert.equal(page.followTypeError, '')
+  await page.submit()
+  assert.equal(calls.submitted[0].values.GenjinFSZ, '1')
+})

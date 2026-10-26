@@ -40,6 +40,7 @@
         <view v-for="action in quickActions" :key="action.key" class="quick-action" hover-class="quick-action--pressed" @tap="runQuickAction(action.key)">
           <view class="quick-action__icon" :class="`tone-${action.tone || 'blue'}`"><image :src="action.icon" mode="aspectFit" /></view><text>{{ action.label }}</text>
           <text v-if="action.key === 'devices'" class="quick-action__badge">{{ completedDeviceCount }}/{{ devices.length }}</text>
+          <text v-if="action.key === 'checkin' && task.visitTime" class="quick-action__badge quick-action__badge--checked">已打卡</text>
         </view>
       </view>
 
@@ -287,6 +288,10 @@ export default {
         this.customerAcceptanceEnabled = capabilities.customerAcceptanceEnabled !== false
         this.evaluationEnabled = capabilities.evaluationEnabled !== false
         this.metadataDefinition = definition || null
+        // 仅初始化指派信息，刷新时保留用户手动展开或收起的选择。
+        this.metadataGroups.forEach((group, index) => {
+          if (group.name === '指派信息' && this.expandedMetadata[index] === undefined) this.expandedMetadata[index] = true
+        })
         this.taskMenuId = menuContext.taskMenu && menuContext.taskMenu.Id || ''
         this.taskMenu = menuContext.taskMenu || null
         this.customerMenuId = menuContext.customerMenu && menuContext.customerMenu.Id || ''
@@ -372,7 +377,7 @@ export default {
         this.assignVisible = true; this.loadUsers(); return
       }
       if (key === 'finish') {
-        if (!this.task.visitTime) { uni.showToast({ title: '请先填写上门时间或完成现场打卡', icon: 'none' }); return }
+        if (!this.task.visitTime) { uni.showToast({ title: '请先完成现场打卡', icon: 'none' }); return }
         const pending = this.devices.filter((item) => item.status !== '已完成')
         if (pending.length) { uni.showModal({ title: '设备尚未处理完', content: `还有 ${pending.length} 台设备未完成，请先逐台处理。`, showCancel: false }); return }
         return this.openFeedback()
@@ -512,10 +517,11 @@ export default {
 .action-band { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 18rpx 12rpx; background: #fff; }
 .action-band--two { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .action-band--four { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.quick-action { position: relative; min-width: 0; min-height: 112rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; transition: background .16s ease; }.quick-action--pressed { background: #edf5f8; }
-.quick-action__icon { width: 52rpx; height: 52rpx; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: #087da8; background: #e8f6fa; font-size: 23rpx; font-weight: 700; }.quick-action__icon image { width: 32rpx; height: 32rpx; }.quick-action__icon.tone-green { color: #167658; background: #e8f7f1; }.quick-action__icon.tone-orange { color: #bd6813; background: #fff2df; }.quick-action__icon.tone-violet { color: #6d4ba5; background: #f1ecfa; }
-.quick-action > text { max-width: 100%; margin-top: 9rpx; overflow: hidden; color: #45636e; text-overflow: ellipsis; white-space: nowrap; font-size: 21rpx; }
+.quick-action { position: relative; min-width: 0; min-height: 150rpx; padding-top: 32rpx; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; transition: background .16s ease; }.quick-action--pressed { background: #edf5f8; }
+.quick-action__icon { width: 68rpx; height: 68rpx; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: #087da8; background: #e8f6fa; font-size: 23rpx; font-weight: 700; }.quick-action__icon image { width: 44rpx; height: 44rpx; }.quick-action__icon.tone-green { color: #167658; background: #e8f7f1; }.quick-action__icon.tone-orange { color: #bd6813; background: #fff2df; }.quick-action__icon.tone-violet { color: #6d4ba5; background: #f1ecfa; }
+.quick-action > text { max-width: 100%; margin-top: 10rpx; overflow: hidden; color: #45636e; text-overflow: ellipsis; white-space: nowrap; font-size: 26rpx; }
 .quick-action > .quick-action__badge { position: absolute; top: 1rpx; right: 8rpx; max-width: none; min-width: 90rpx; margin-top: 0; padding: 5rpx 9rpx; border-radius: 999rpx; color: #e54625;  font-size: 17rpx; font-weight: 700; line-height: 1.2; text-align: center; overflow: visible; }
+.quick-action > .quick-action__badge--checked { min-width: 0; color: #167658; background: #e8f7f1; font-size: 20rpx; }
 .flow-warning { display: grid; grid-template-columns: 48rpx minmax(0,1fr) auto; gap: 14rpx; align-items: center; margin: 14rpx 24rpx 0; padding: 18rpx 20rpx; border: 1rpx solid #f0d9ae; border-radius: 8rpx; background: #fff9ed; }
 .flow-warning__icon { display: flex; align-items: center; justify-content: center; width: 42rpx; height: 42rpx; border-radius: 50%; background: #9f5c05; color: #fff; font-size: 24rpx; font-weight: 750; }
 .flow-warning__copy { min-width: 0; }.flow-warning__title, .flow-warning__text { display: block; }.flow-warning__title { color: #70531d; font-size: 23rpx; font-weight: 700; }.flow-warning__text { margin-top: 4rpx; overflow: hidden; color: #947542; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }

@@ -59,6 +59,7 @@ const TASK_MAP_SELECT_FIELDS = [
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
 const TASK_CARD_SELECT_FIELDS = [...TASK_MAP_SELECT_FIELDS,
+  'AnzhuangLXR', 'AnzhuangLXRDH',
   'ZhuangtaiZ', 'ShebeiSL', 'JiedanSJ', 'ShangmenSJ', 'FinishTime', 'Neirong',
   'HouxuFZR', 'HouxuFZRID', 'TenantId', 'Pingjia', 'ZhuipingNR'
 ]
@@ -115,6 +116,8 @@ export function normalizeTask(row = {}) {
     customer: formatFieldValue(row.KehuMC, '', { empty: '' }),
     contact: formatFieldValue(row.KehuLXRR || row.LianxiR, '', { empty: '' }),
     phone: row.KehuDH || row.LianxiDH || '',
+    installationContact: formatFieldValue(row.AnzhuangLXR, '', { empty: '' }),
+    installationPhone: row.AnzhuangLXRDH || '',
     deviceCount: row.deviceCount ?? null,
     address: `${formatRegion(row.Chengshi)}${row.Dizhi || ''}`,
     type: formatFieldValue(row.Leixing || row.ShouhouLX || '售后服务', '', { empty: '' }),
@@ -248,7 +251,23 @@ export async function loadTaskSummaryCounts(filters = {}) {
   try {
     const result = ensureSuccess(await callApiEngine('type-tongji', buildTaskStatisticsPayload(filters)), '任务统计加载失败')
     const typeCounts = {}
-    ;(result.Data || []).forEach((item) => { typeCounts[item.Value || item.Name] = Number(item.count || item.Count || 0) })
+    const types = [...new Set((result.Data || []).map((item) => String(item.Value || item.Name || '').trim()).filter(Boolean))]
+    types.forEach((type) => { typeCounts[type] = null })
+    // 类型字典沿用现有接口；数量与列表共用真实菜单授权及全部筛选。
+    // 旧统计入口会把普通账号查询失败转为零，不能继续将其 count 当作列表数量。
+    let next = 0
+    async function worker() {
+      while (next < types.length) {
+        const type = types[next++]
+        try {
+          const page = await loadTasks({ ...filters, type, pageIndex: 1, pageSize: 1, countOnly: true })
+          typeCounts[type] = page.count
+        } catch (error) {
+          typeCounts[type] = null
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, types.length) }, worker))
     return {
       typeCounts,
       periodCounts: (result.DataAppend && result.DataAppend.PeriodCounts) || {}
@@ -528,7 +547,7 @@ export async function loadTaskDeviceDetail(id) {
     taskDevice = result.Data || {}
   }
 
-  // 客户设备是任务设备坐标的权威来源；历史设备无坐标时再回退到客户默认位置。
+  // 客户设备是坐标、设备状态和备注的权威来源，售后子表并不保存状态/备注字段。
   let customerDevice = null
   try {
     customerDevice = await resolveCustomerDevice(taskDevice)
@@ -542,7 +561,9 @@ export async function loadTaskDeviceDetail(id) {
     KehuID: taskDevice.KehuID || (customerDevice && customerDevice.KehuID) || '',
     DingdanSPID: taskDevice.DingdanSPID || (customerDevice && customerDevice.DingdanSPID) || '',
     ShebeiBH: taskDevice.ShebeiBH || (customerDevice && customerDevice.ShebeiBH) || '',
-    AnzhuangWZ: taskDevice.AnzhuangWZ || (customerDevice && customerDevice.AnzhuangWZ) || ''
+    AnzhuangWZ: taskDevice.AnzhuangWZ || (customerDevice && customerDevice.AnzhuangWZ) || '',
+    ShebeiZT: formatFieldValue(customerDevice && customerDevice.ShebeiZT, '', { empty: '' }) || taskDevice.ShebeiZT || '',
+    Beizhu: customerDevice ? String(customerDevice.Beizhu ?? '') : String(taskDevice.Beizhu ?? '')
   }
   if (customerDevice && validCoordinatePair(customerDevice.KehuSB_Lat, customerDevice.KehuSB_Lng)) {
     merged.KehuSB_Lat = customerDevice.KehuSB_Lat
@@ -630,13 +651,14 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
     KehuSB_Lat: latitude,
     KehuSB_Lng: longitude,
     _LocationUpdated: locationUpdated,
+    Beizhu,
     ...taskValues
   } = values || {}
 
   // 先更新客户设备档案，再完成任务设备；失败时不会留下“任务已完成但坐标未保存”的状态。
   const customerDevice = await resolveCustomerDevice({ ...device, ...taskValues })
   const customerDeviceId = String(customerDevice && customerDevice.Id || '').trim()
-  if ((device.KehuSBID || taskValues.KehuSBID || device.ShebeiBH || taskValues.ShebeiBH) && !customerDeviceId) {
+  if ((device.KehuSBID || taskValues.KehuSBID || device.ShebeiBH || taskValues.ShebeiBH || Beizhu !== undefined) && !customerDeviceId) {
     throw new Error('未找到对应的客户设备档案，请核对任务设备的客户设备Id或设备编号')
   }
   if (customerDeviceId) {
@@ -645,6 +667,8 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
       AnzhuangWZ: taskValues.AnzhuangWZ || '',
       _InvokeType: 'Client'
     }
+    // 备注只写客户设备现有字段；显式空字符串用于清空，旧调用方省略时保持原值。
+    if (Beizhu !== undefined) customerDeviceValues.Beizhu = String(Beizhu ?? '')
     if (validCoordinatePair(latitude, longitude)) {
       customerDeviceValues.KehuSB_Lat = Number(latitude)
       customerDeviceValues.KehuSB_Lng = Number(longitude)
@@ -657,7 +681,7 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
     }
     ensureSuccess(
       await V8.FormEngine.UptFormData('Diy_KehuSB', customerDeviceValues),
-      '客户设备安装位置保存失败'
+      '客户设备安装位置或备注保存失败'
     )
   }
 
