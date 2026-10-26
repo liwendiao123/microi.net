@@ -528,7 +528,7 @@ export async function loadTaskDeviceDetail(id) {
     taskDevice = result.Data || {}
   }
 
-  // 客户设备是任务设备坐标的权威来源；历史设备无坐标时再回退到客户默认位置。
+  // 客户设备是坐标、设备状态和备注的权威来源，售后子表并不保存状态/备注字段。
   let customerDevice = null
   try {
     customerDevice = await resolveCustomerDevice(taskDevice)
@@ -542,7 +542,9 @@ export async function loadTaskDeviceDetail(id) {
     KehuID: taskDevice.KehuID || (customerDevice && customerDevice.KehuID) || '',
     DingdanSPID: taskDevice.DingdanSPID || (customerDevice && customerDevice.DingdanSPID) || '',
     ShebeiBH: taskDevice.ShebeiBH || (customerDevice && customerDevice.ShebeiBH) || '',
-    AnzhuangWZ: taskDevice.AnzhuangWZ || (customerDevice && customerDevice.AnzhuangWZ) || ''
+    AnzhuangWZ: taskDevice.AnzhuangWZ || (customerDevice && customerDevice.AnzhuangWZ) || '',
+    ShebeiZT: formatFieldValue(customerDevice && customerDevice.ShebeiZT, '', { empty: '' }) || taskDevice.ShebeiZT || '',
+    Beizhu: customerDevice ? String(customerDevice.Beizhu ?? '') : String(taskDevice.Beizhu ?? '')
   }
   if (customerDevice && validCoordinatePair(customerDevice.KehuSB_Lat, customerDevice.KehuSB_Lng)) {
     merged.KehuSB_Lat = customerDevice.KehuSB_Lat
@@ -630,13 +632,14 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
     KehuSB_Lat: latitude,
     KehuSB_Lng: longitude,
     _LocationUpdated: locationUpdated,
+    Beizhu,
     ...taskValues
   } = values || {}
 
   // 先更新客户设备档案，再完成任务设备；失败时不会留下“任务已完成但坐标未保存”的状态。
   const customerDevice = await resolveCustomerDevice({ ...device, ...taskValues })
   const customerDeviceId = String(customerDevice && customerDevice.Id || '').trim()
-  if ((device.KehuSBID || taskValues.KehuSBID || device.ShebeiBH || taskValues.ShebeiBH) && !customerDeviceId) {
+  if ((device.KehuSBID || taskValues.KehuSBID || device.ShebeiBH || taskValues.ShebeiBH || Beizhu !== undefined) && !customerDeviceId) {
     throw new Error('未找到对应的客户设备档案，请核对任务设备的客户设备Id或设备编号')
   }
   if (customerDeviceId) {
@@ -645,6 +648,8 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
       AnzhuangWZ: taskValues.AnzhuangWZ || '',
       _InvokeType: 'Client'
     }
+    // 备注只写客户设备现有字段；显式空字符串用于清空，旧调用方省略时保持原值。
+    if (Beizhu !== undefined) customerDeviceValues.Beizhu = String(Beizhu ?? '')
     if (validCoordinatePair(latitude, longitude)) {
       customerDeviceValues.KehuSB_Lat = Number(latitude)
       customerDeviceValues.KehuSB_Lng = Number(longitude)
@@ -657,7 +662,7 @@ export async function saveTaskDevice(id, taskType, values, device = {}) {
     }
     ensureSuccess(
       await V8.FormEngine.UptFormData('Diy_KehuSB', customerDeviceValues),
-      '客户设备安装位置保存失败'
+      '客户设备安装位置或备注保存失败'
     )
   }
 
