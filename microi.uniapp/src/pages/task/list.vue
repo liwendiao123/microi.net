@@ -47,7 +47,7 @@
     <scroll-view v-if="typeOptions.length" class="type-scroll" scroll-x :show-scrollbar="false">
       <view class="type-row">
         <view class="type-chip" :class="{ active: !type }" @tap="changeType('')">全部类型</view>
-        <view v-for="item in typeOptions" :key="item.name" class="type-chip" :class="{ active: type === item.name }" @tap="changeType(item.name)">{{ item.name }}<text>{{ item.count }}</text></view>
+        <view v-for="item in typeOptions" :key="item.name" class="type-chip" :class="{ active: type === item.name }" @tap="changeType(item.name)">{{ item.name }}<text>{{ item.count === null ? '—' : item.count }}</text></view>
       </view>
     </scroll-view>
 
@@ -89,6 +89,7 @@
           <view v-if="isFocusedTask(item)" class="task-focus-label"><text>本次报修</text></view>
           <mci-task-card
             :item="taskCardItem(item)" :index="index"
+            contact-label="安装联系人" phone-label="安装联系人电话"
             :actions="taskRowActions(item)" :state-class="taskStateClass(item.state)"
             @open="openTask" @phone="callPhone" @action="triggerTaskRowAction"
           />
@@ -543,6 +544,9 @@ export default {
     taskCardItem(item) {
       return {
         ...item,
+        // 列表明确展示安装联系信息，未维护时留空，不能借用客户联系人误导现场拨号。
+        contact: item.installationContact || '',
+        phone: item.installationPhone || '',
         planTimeText: this.formatTime(item.planTime)
       }
     },

@@ -59,6 +59,7 @@ const TASK_MAP_SELECT_FIELDS = [
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
 const TASK_CARD_SELECT_FIELDS = [...TASK_MAP_SELECT_FIELDS,
+  'AnzhuangLXR', 'AnzhuangLXRDH',
   'ZhuangtaiZ', 'ShebeiSL', 'JiedanSJ', 'ShangmenSJ', 'FinishTime', 'Neirong',
   'HouxuFZR', 'HouxuFZRID', 'TenantId', 'Pingjia', 'ZhuipingNR'
 ]
@@ -115,6 +116,8 @@ export function normalizeTask(row = {}) {
     customer: formatFieldValue(row.KehuMC, '', { empty: '' }),
     contact: formatFieldValue(row.KehuLXRR || row.LianxiR, '', { empty: '' }),
     phone: row.KehuDH || row.LianxiDH || '',
+    installationContact: formatFieldValue(row.AnzhuangLXR, '', { empty: '' }),
+    installationPhone: row.AnzhuangLXRDH || '',
     deviceCount: row.deviceCount ?? null,
     address: `${formatRegion(row.Chengshi)}${row.Dizhi || ''}`,
     type: formatFieldValue(row.Leixing || row.ShouhouLX || '售后服务', '', { empty: '' }),
@@ -248,7 +251,23 @@ export async function loadTaskSummaryCounts(filters = {}) {
   try {
     const result = ensureSuccess(await callApiEngine('type-tongji', buildTaskStatisticsPayload(filters)), '任务统计加载失败')
     const typeCounts = {}
-    ;(result.Data || []).forEach((item) => { typeCounts[item.Value || item.Name] = Number(item.count || item.Count || 0) })
+    const types = [...new Set((result.Data || []).map((item) => String(item.Value || item.Name || '').trim()).filter(Boolean))]
+    types.forEach((type) => { typeCounts[type] = null })
+    // 类型字典沿用现有接口；数量与列表共用真实菜单授权及全部筛选。
+    // 旧统计入口会把普通账号查询失败转为零，不能继续将其 count 当作列表数量。
+    let next = 0
+    async function worker() {
+      while (next < types.length) {
+        const type = types[next++]
+        try {
+          const page = await loadTasks({ ...filters, type, pageIndex: 1, pageSize: 1, countOnly: true })
+          typeCounts[type] = page.count
+        } catch (error) {
+          typeCounts[type] = null
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, types.length) }, worker))
     return {
       typeCounts,
       periodCounts: (result.DataAppend && result.DataAppend.PeriodCounts) || {}
