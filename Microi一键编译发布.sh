@@ -214,7 +214,7 @@ run_release_command() {
     fi
 }
 
-# 显式自动入口不等待回车；此时尚未进入交互菜单，菜单发布仍保留 Windows 退出暂停。
+# Windows (Git Bash) 下：显式自动入口不等待回车；菜单发布仍保留退出暂停。此注释也是原生函数回归夹具的稳定截取边界。
 MICROI_SKIP_EXIT_PAUSE=$MICROI_COMPLETE_PLATFORM_RELEASE
 MICROI_ACTIVE_BUILD_PID=""
 MICROI_ACTIVE_GUARD_PID_FILE=""
