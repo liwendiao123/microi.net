@@ -214,8 +214,8 @@ run_release_command() {
     fi
 }
 
-# Windows (Git Bash) 下：正常结束时暂停便于查看结果；关闭窗口/Ctrl+C 时立即清理，不再卡在 read。
-MICROI_SKIP_EXIT_PAUSE=false
+# 显式自动入口不等待回车；此时尚未进入交互菜单，菜单发布仍保留 Windows 退出暂停。
+MICROI_SKIP_EXIT_PAUSE=$MICROI_COMPLETE_PLATFORM_RELEASE
 MICROI_ACTIVE_BUILD_PID=""
 MICROI_ACTIVE_GUARD_PID_FILE=""
 MICROI_RELEASE_LOCK_HELD=false
@@ -1295,7 +1295,7 @@ if [ "$PUBLISH_DOC" = true ]; then
 fi
 
 # 前端资源预检必须发生在版本号、升级资源和其它源码变更之前。
-if [ "$BUILD_CLIENT" = true ]; then
+if [ "$BUILD_CLIENT" = true ] && release_stage_needed client; then
     print_phase "发布前资源预检"
     print_step "检查前端构建所需内存（${CLIENT_BUILD_OUTPUT_LABEL}）..."
     if ! run_client_preflight; then
@@ -1465,6 +1465,7 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
     print_success "Microi.Tests ${MICROI_RELEASE_TEST_POLICY} 冻结候选回归通过"
     else
         MICROI_RELEASE_TEST_RECEIPT=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" tests) || print_fail "缺少原始测试回执。"
+        if is_windows_shell; then MICROI_RELEASE_TEST_RECEIPT=$(cygpath -m "$MICROI_RELEASE_TEST_RECEIPT"); fi
         export MICROI_RELEASE_TEST_RECEIPT
     fi
 fi

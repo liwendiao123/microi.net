@@ -40,6 +40,101 @@ test('resume parser selects the original complete platform flow instead of a par
   assert.match(result.stdout, /COMPLETE=true/);
   assert.match(result.stdout, /RESUME=\/original\/session.json/);
 });
+test('resumed test receipt keeps the fresh capture path representation, including spaces', async t => {
+  const {session, gate, directory} = fixture(t, {verifyTests: async () => {}});
+  const results = path.join(gate, 'results with spaces'); fs.mkdirSync(results);
+  const receipt = path.join(results, 'platform-release-result.json'); fs.writeFileSync(receipt, '{"original":true}');
+  await session.seal('tests', [receipt]);
+  const before = session.load();
+  const lines = entrySource.replaceAll('\r\n', '\n').split('\n');
+  const branch = prefix => {
+    const start = lines.findIndex(line => line.trimStart().startsWith(prefix));
+    const end = lines.findIndex((line, index) => index >= start && line.trim() === 'export MICROI_RELEASE_TEST_RECEIPT');
+    assert.ok(start >= 0 && end >= start, 'actual receipt branch is missing');
+    return lines.slice(start, end + 1).join('\n');
+  };
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const result = bashRun([
+    `is_windows_shell(){ return ${process.platform === 'win32' ? 0 : 1}; }`,
+    'print_fail(){ echo "$*" >&2; exit 7; }',
+    'MICROI_RELEASE_SESSION_TOOL=' + quote(path.join(root, 'Microi.Server/tools/release-session.mjs').replaceAll('\\', '/')),
+    'MICROI_RELEASE_SESSION=' + quote(session.file.replaceAll('\\', '/')),
+    '_full_test_results=' + quote(results.replaceAll('\\', '/')),
+    'cd ' + quote(directory.replaceAll('\\', '/')),
+    branch('MICROI_RELEASE_TEST_RECEIPT="$_full_test_results/platform-release-result.json"'),
+    'captured="$MICROI_RELEASE_TEST_RECEIPT"',
+    branch('MICROI_RELEASE_TEST_RECEIPT=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" tests)'),
+    'printf "CAPTURED=%s\\nRESUMED=%s\\n" "$captured" "$MICROI_RELEASE_TEST_RECEIPT"',
+  ].join('\n'));
+  assert.equal(result.status, 0, result.stderr);
+  const captured = result.stdout.match(/^CAPTURED=(.+)$/m)?.[1];
+  const resumed = result.stdout.match(/^RESUMED=(.+)$/m)?.[1];
+  assert.equal(captured, receipt.replaceAll('\\', '/'));
+  assert.equal(resumed, captured);
+  assert.deepEqual(session.load(), before, 'read-only recovery must not rewrite the original session or stage evidence');
+  assert.equal(fs.readFileSync(receipt, 'utf8'), '{"original":true}');
+});
+
+for (const state of ['absent', 'sealed', 'changed']) test(`actual frontend preflight checks only an unsealed build: ${state}`, async t => {
+  const {session, directory} = fixture(t), dist = path.join(directory, 'dist'); fs.mkdirSync(dist);
+  const artifact = path.join(dist, 'index.html'); fs.writeFileSync(artifact, 'accepted client bytes');
+  if (state !== 'absent') await session.seal('client', [], {tree: dist});
+  if (state === 'changed') fs.writeFileSync(artifact, 'changed after acceptance');
+  const before = session.load();
+  const quote = value => "'" + value.replaceAll('\\', '/').replaceAll("'", "'\\''") + "'";
+  const begin = entrySource.indexOf('# 前端资源预检必须发生在版本号、升级资源和其它源码变更之前。');
+  const end = entrySource.indexOf('# ─── 阶段（条件）: 更新版本号', begin);
+  const helperBegin = entrySource.indexOf('release_stage_needed() {');
+  const helperEnd = entrySource.indexOf('release_stage_seal() {', helperBegin);
+  assert.ok(begin >= 0 && end > begin && helperBegin >= 0 && helperEnd > helperBegin);
+  const result = bashRun([
+    'BUILD_CLIENT=true',
+    'print_fail(){ echo "REFUSED:$*" >&2; exit 7; }',
+    'print_info(){ :; }; print_phase(){ :; }; print_step(){ :; }; print_success(){ :; }',
+    'run_client_preflight(){ echo LOW_MEMORY_PREFLIGHT; return 1; }',
+    'MICROI_RELEASE_SESSION_TOOL=' + quote(path.join(root, 'Microi.Server/tools/release-session.mjs')),
+    'MICROI_RELEASE_SESSION=' + quote(session.file),
+    'cd ' + quote(directory),
+    entrySource.slice(helperBegin, helperEnd),
+    entrySource.slice(begin, end),
+  ].join('\n'));
+  assert.equal(result.status, state === 'sealed' ? 0 : 7, result.stderr);
+  assert.equal(result.stdout.includes('LOW_MEMORY_PREFLIGHT'), state === 'absent');
+  if (state === 'changed') assert.match(result.stderr, /Completed release artifact changed|原步骤证据失效/);
+  assert.deepEqual(session.load(), before, 'preflight must not alter the sealed checkpoint');
+});
+
+for (const scenario of [
+  {name: 'explicit platform', args: '--platform-release', paused: false, exit: 0},
+  {name: 'explicit resume failure', args: '--resume=/original/session.json', paused: false, exit: 7},
+  {name: 'interactive menu 8', args: '', paused: true, exit: 0},
+]) test(`actual Windows TTY exit preserves cleanup and status: ${scenario.name}`, () => {
+  const policy = entrySource.slice(entrySource.indexOf('MICROI_FULL_ONLY=false'), entrySource.indexOf('# 从交互选项完成开始计时'));
+  const pauseInit = entrySource.split(/\r?\n/).find(line => line.startsWith('MICROI_SKIP_EXIT_PAUSE='));
+  const begin = entrySource.indexOf('finish_windows_session() {');
+  const end = entrySource.indexOf('if [[ "$OSTYPE"', begin);
+  assert.ok(pauseInit && begin >= 0 && end > begin);
+  const result = bashRun([
+    'set -- ' + scenario.args,
+    policy,
+    pauseInit,
+    // The menu runs after initialization; its complete-channel selection remains interactive.
+    'MICROI_COMPLETE_PLATFORM_RELEASE=true',
+    'is_windows_shell(){ return 0; }',
+    '[(){ if [[ $# -eq 3 && $1 == -t && $2 == 0 && $3 == "]" ]]; then return 0; fi; builtin [ "$@"; }',
+    'read(){ echo EXIT_PAUSED; return 0; }',
+    'stop_active_client_build(){ echo BUILD_STOP_CHECK; }',
+    'cleanup_release_scratch(){ echo SCRATCH_CLEANUP; }',
+    'release_workspace_lock(){ echo LOCK_RELEASED; }',
+    entrySource.slice(begin, end),
+    'trap finish_windows_session EXIT',
+    'exit ' + scenario.exit,
+  ].join('\n'));
+  assert.equal(result.status, scenario.exit, result.stderr);
+  for (const marker of ['BUILD_STOP_CHECK', 'SCRATCH_CLEANUP', 'LOCK_RELEASED']) assert.equal(result.stdout.split(marker).length - 1, 1, marker);
+  assert.equal(result.stdout.includes('EXIT_PAUSED'), scenario.paused, result.stdout + result.stderr);
+});
+
 test('new process keeps the first start, version and channel plan', t => {
   const {session, directory} = fixture(t);
   const recovered = new ReleaseSession(session.file, {root: directory});
