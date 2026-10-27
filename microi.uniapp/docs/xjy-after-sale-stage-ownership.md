@@ -26,6 +26,14 @@
 
 `npm run check:ui`、`npm run check:task-post-service-permission`、`npm run build:mp-weixin`、`npm run check:mp-quality` 通过。对 `SH00028121` 只读回查：后续客服为“对内客服”，按阶段待办条件查询其账号命中该任务，朱立雄账号不命中；没有执行验收、评价或结束操作。
 
+## 2026-10-27 售后任务人员电话局部修复
+
+1. 小程序售后任务此前未适配平台 `ShouhouRY` 字段 V8。现由租户 `form.js` 在新增和编辑的选中事件中，从选项原始行同步 `ShouhouRYID`、`ShouhouRYDH`；换人、无电话和清空均覆盖旧值。提交时显式带上隐藏 ID，并读取最终电话值，保留用户手动修订。
+2. `https://api.jifulii.com` / `xjy.Product.Internal` 的字段 `6ce17cb1-39eb-4924-b166-bc2d373bbe7e`（`Diy_ShouhouDD.ShouhouRYDH`）原 `DefaultValue="133"`。已通过 `microi_update_field` 仅改为 `""`，2026-10-27 14:41:04 回读确认；工具同时清理字段缓存。平台和小程序重新打开新增表单读取该配置，历史任务不作批量清理。
+3. 分页需求仅分析，未修改相关 SQL、下拉组件或存储配置。售后任务 `ShouhouRY`、图中合同订单的专属客服 `ZhaunshuKF` 均配置 `limit 0,20`，且保存值为 `Name`。当前原生控件已有 `scrolltolower`、页码、加载和重试逻辑，但固定 SQL 不会随页码移动。建议使用按当前商家授权的分页数据源/接口引擎，接受 `_Keyword/_PageIndex/_PageSize`，稳定排序并返回 `Data` 和真实 `DataCount`；人员以 Id 区分，保留名称及电话快照。当前按名称去重，重名可能让 20 行显示为 19 项，不能将显示项数当作全库人数。
+
+验收：`node --test tests/after-sales-personnel.test.mjs tests/customer-service-assignment.test.mjs tests/customer-installation-prefill.test.mjs` 共 31 项通过（新增回归修复前 5 项失败，修复后 6 项全通过）；架构检查和微信小程序构建通过，45/45 页面分享钩子完整。完整 `check:ui` 在已有菜单隔离测试处失败，原因是当前仓库缺少测试引用的历史提交 `44096d7a1`，并非本次断言失败；未放宽或删除该测试。`check:mp-quality` 检出当前主包 1610 KB，超过项目 1.5 MB 门槛，未调整阈值或扩展为包体优化。此次未做真机截图验证，也未上传、提审或发布微信版本，需用新构建的小程序验证第 1 项。
+
 ## 六项独立操作权限（后续迭代）
 
 角色管理的“售后任务”菜单新增六个仅用于授权的独立按钮；它们不会在平台表单中额外显示操作入口。用户能否在小程序任务详情看到操作按钮，由服务端按任务状态、阶段负责人/商家范围、客户关联账号和下表权限共同计算，不能仅靠前端隐藏按钮。

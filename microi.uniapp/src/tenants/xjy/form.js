@@ -2610,6 +2610,19 @@ export async function handleFieldSelect(context, payload) {
     })
     return { handled: true }
   }
+  if (isAfterSalesForm(context) && payload && !payload.multiple &&
+    String(payload.field?.Name || '').toLowerCase() === 'shouhoury') {
+    // 小程序不执行后台字段 V8，使用同一选项原始行回填；清空或无电话时不能保留上一人的资料。
+    const row = payload.cleared ? {} : selectedRow(payload)
+    const values = {
+      [fieldName(context, 'ShouhouRYID', '售后人员ID')]: payload.cleared ? '' : selectedPersonId(payload, row),
+      [fieldName(context, 'ShouhouRYDH', '服务人员电话')]: personValue(row, PERSON_PHONE_KEYS)
+    }
+    context.patchForm(values)
+    // 隐藏 ID 也需提交；只记录字段名，保存时读取当前值以保留用户随后修改的电话。
+    context.state.afterSalesPersonnelFields = Object.keys(values)
+    return { handled: true }
+  }
   // zhy：订单客户、负责人和安装人的选择联动统一在表单层处理，新增、编辑及不同入口均生效。
   if (isOrderForm(context) && payload && !payload.multiple) {
     const selectedFieldName = String(payload.field && payload.field.Name || '').toLowerCase()
@@ -3032,7 +3045,10 @@ export async function beforeSubmit(context) {
   }
   if (isAfterSalesForm(context)) {
     if (context.state.locating) throw new Error('正在获取位置，请稍候')
-    return { ...(context.state.businessLocationValues || {}) }
+    return {
+      ...Object.fromEntries((context.state.afterSalesPersonnelFields || []).map(name => [name, context.form[name]])),
+      ...(context.state.businessLocationValues || {})
+    }
   }
   if (context.state.locating) throw new Error('正在获取位置，请稍候')
   if (isCustomerForm(context)) {
