@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Dos.Common;
+using Microi.net;
+using Newtonsoft.Json.Linq;
+using StackExchange.Redis;
+
+namespace DraftTests
+{
+    public class Proxy : DispatchProxy
+    {
+        public Func<MethodInfo,object[],object> Call;
+        protected override object Invoke(MethodInfo method, object[] args) => Call(method,args);
+        public static T Make<T>(Func<MethodInfo,object[],object> call) where T:class
+        { var value=Create<T,Proxy>(); ((Proxy)(object)value).Call=call; return value; }
+    }
+    public interface ITarget : IMicroiHDFS, IPublicResourceReplicaStore { }
+    internal sealed class Lease : IMicroiLockLease
+    {
+        public bool IsLost {get;set;} public string LossReason => "test"; public long FencingToken {get;set;}=1;
+        public void ThrowIfLost(){ if(IsLost)throw new InvalidOperationException("TestLeaseLost"); }
+        public Task EnsureHeldAsync(){ThrowIfLost();return Task.CompletedTask;}
+    }
+    internal sealed class Locks : IMicroiLock
+    {
+        public Lease Current=new Lease(); public bool Busy;
+        public Task<DosResult> ActionLockAsync(MicroiLockParam p, Func<Task> run)=>ActionLockAsync(p,_=>run());
+        public async Task<DosResult> ActionLockAsync(MicroiLockParam p,Func<IMicroiLockLease,Task> run)
+        {if(Busy)return new DosResult(0); Current.FencingToken++;await run(Current);return new DosResult(1);}
+    }
+    internal sealed class Services : IServiceProvider, IHDFSFactory
+    {
+        public Fixture Fixture;
+        public object GetService(Type type)
+        {
+            if(type==typeof(IPublicSourceObjectStore))return Fixture.Source;
+            if(type==typeof(IMicroiLock))return Fixture.Locks;
+            if(type==typeof(IHDFSFactory))return this;
+            if(type==typeof(IFormEngine))return Fixture.Form;
+            return null;
+        }
+        public IMicroiHDFS Create(HDFSType type)=>Fixture.Target;
+    }
+    internal sealed class Source : IPublicSourceObjectStore
+    {
+        public Dictionary<string,byte[]> Bytes=new Dictionary<string,byte[]>();
+        public Dictionary<string,string> Versions=new Dictionary<string,string>();
+        public HashSet<string> Private=new HashSet<string>();
+        public int Opens; public Action<string> AfterOpen; public bool Truncate,BlockOpen;public int DelayMilliseconds,ActiveMetadata,MaxMetadata; public Dictionary<string,long> Sizes=new Dictionary<string,long>();public TaskCompletionSource<bool> OpenStarted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<PublicSourceObjectDescriptor> DescribePublicObjectAsync(OsClientSecret c,string key,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if(DelayMilliseconds>0){var concurrent=Interlocked.Increment(ref ActiveMetadata);MaxMetadata=Math.Max(MaxMetadata,concurrent);try{await Task.Delay(DelayMilliseconds);}finally{Interlocked.Decrement(ref ActiveMetadata);}}
+            if(!Bytes.ContainsKey(key))throw new InvalidOperationException("PublicSourceObjectMissing");
+            return new PublicSourceObjectDescriptor{ObjectKey=key,StorageBindingHash=new string('a',64),
+                SourceVersion=Versions.TryGetValue(key,out var v)?v:new string('b',64),ETag="etag",Size=Sizes.TryGetValue(key,out var size)?size:Bytes[key].Length,
+                PublicReadVerified=!Private.Contains(key),ContentType=ObjectStorageContentTypes.GetContentType(key),ObservedAtUtc=DateTimeOffset.UtcNow};
+        }
+        public async Task<Stream> OpenPinnedPublicObjectAsync(OsClientSecret c,PublicSourceObjectDescriptor expected,CancellationToken token,long? offset=null,long? length=null)
+        {
+            var now=await DescribePublicObjectAsync(c,expected.ObjectKey,token);
+            if(!now.PublicReadVerified||now.SourceVersion!=expected.SourceVersion)throw new InvalidOperationException("PublicSourceVersionChanged");
+            Opens++;OpenStarted.TrySetResult(true);if(BlockOpen)await Task.Delay(Timeout.Infinite,token);var data=Bytes[expected.ObjectKey].Skip((int)(offset??0)).Take((int)(length??now.Size)).ToArray();
+            if(Truncate)data=data.Take(data.Length-1).ToArray();AfterOpen?.Invoke(expected.ObjectKey);return new MemoryStream(data);
+        }
+    }
+    internal sealed class RedisFake
+    {
+        public Dictionary<string,string> Strings=new Dictionary<string,string>();
+        public Dictionary<string,HashSet<string>> Sets=new Dictionary<string,HashSet<string>>();
+        public IDatabase Db;
+        public int ReadDelayMilliseconds;
+        private async Task<RedisValue> Read(string key) { if(ReadDelayMilliseconds>0) await Task.Delay(ReadDelayMilliseconds); return Strings.TryGetValue(key,out var value)?(RedisValue)value:RedisValue.Null; }
+        public RedisFake(){Db=Proxy.Make<IDatabase>((m,a)=>{
+            var key=a.Length>0?a[0]?.ToString():null;
+            if(m.Name=="StringGetAsync")return Read(key);
+            if(m.Name=="SetMembersAsync")return Task.FromResult(Sets.TryGetValue(key,out var set)?set.Select(x=>(RedisValue)x).ToArray():Array.Empty<RedisValue>());
+            if(m.Name=="SetAddAsync"){if(!Sets.TryGetValue(key,out var set))Sets[key]=set=new HashSet<string>();return Task.FromResult(set.Add(a[1].ToString()));}
+            if(m.Name=="KeyExpireAsync")return Task.FromResult(true);
+            if(m.Name=="ScriptEvaluateAsync"){
+                var keys=(RedisKey[])a[1];var args=(RedisValue[])a[2];
+                if(keys.Length==2){if(Strings.TryGetValue(keys[1],out var old)&&long.Parse(old)>long.Parse(args[0]))return Task.FromResult(RedisResult.Create(0));Strings[keys[1]]=args[0];Strings[keys[0]]=args[1];}
+                else{if((Strings.TryGetValue(keys[0],out var old)?old:"")!=args[0].ToString())return Task.FromResult(RedisResult.Create(0));Strings[keys[0]]=args[1];}
+                return Task.FromResult(RedisResult.Create(1));}
+            throw new NotSupportedException(m.Name);
+        });}
+    }
+    internal sealed class MemoryStateStore : IPublicResourceOffloadStateStore
+    {
+        public readonly Dictionary<string,PublicResourceOffloadStateRow> Rows=new Dictionary<string,PublicResourceOffloadStateRow>();
+        public int Reads; public bool FailWrites;
+        public PublicResourceOffloadStateRow Read(string key) { lock(Rows) { Reads++;return Rows.TryGetValue(key,out var row)?new PublicResourceOffloadStateRow{StateKey=row.StateKey,Revision=row.Revision,Receipt=row.Receipt}:null; } }
+        public IReadOnlyList<PublicResourceOffloadStateRow> List(CancellationToken cancellationToken) { cancellationToken.ThrowIfCancellationRequested(); lock(Rows) return Rows.Values.Select(row=>new PublicResourceOffloadStateRow{StateKey=row.StateKey,Revision=row.Revision,Receipt=row.Receipt}).ToArray(); }
+        public bool CompareExchange(string key,string expected,string next,string receipt) { lock(Rows) { if(FailWrites || (Rows.TryGetValue(key,out var old)?old.Revision:"")!=expected)return false;Rows[key]=new PublicResourceOffloadStateRow{StateKey=key,Revision=next,Receipt=receipt};return true; } }
+    }
+    internal sealed class Fixture
+    {
+        public MemoryStateStore Durable=new MemoryStateStore(); public Source Source=new Source(); public RedisFake Redis=new RedisFake(); public Locks Locks=new Locks();
+        public Dictionary<string,byte[]> Objects=new Dictionary<string,byte[]>(); public List<JObject> Projection=new List<JObject>();
+        public ITarget Target;public IFormEngine Form;public HttpClient Http;
+        public bool UnknownPutOnce,ProjectionFails,BlockProjection,BadCors,BadRange,CorruptPublic,ExistenceUnknown,CancelFinalPutOnce;public int PublicWrites,Policies,PrivateDeletes;public int CancelAnonymousGetNumber;public int AnonymousFullGets,Revokes;public HashSet<string> Granted=new HashSet<string>();public bool KeepAnonymousPublic; public int AnonymousRanges; public string DeliveryETag="fixed-verified-version";
+        public Fixture(){
+            Target=Proxy.Make<ITarget>((m,a)=>{
+                if(m.Name=="AllowVerifiedPublicReplicaPrefixAsync"){Policies++;Granted.Add((string)a[1]);return Task.FromResult(new DosResult(1));}
+                if(m.Name=="RevokeVerifiedPublicReplicaPrefixAsync"){Revokes++;Granted.Remove((string)a[1]);return Task.FromResult(new DosResult(1));}
+                if(m.Name=="ProbePublicReplicaStoreAsync")return Task.FromResult(new DosResult(1));
+                var p=(HDFSParam)a[0];var key=(p.Limit==true?"private:":"public:")+p.FileFullPath;
+                if(m.Name=="DeleteObject"){if(p.Limit!=true)throw new Exception("private cleanup crossed public boundary");Objects.Remove(key);PrivateDeletes++;return Task.FromResult(new DosResult(1));}
+                if(m.Name=="PutObject")return Put(p,key);
+                if(m.Name=="CopyObjectToStream")return Read(p,key);
+                throw new NotSupportedException(m.Name);
+            });
+            Form=Proxy.Make<IFormEngine>((m,a)=>{if(m.Name=="UptFormDataAsync"){
+                var p=(DiyTableRowParam)a[0];Projection.Add((JObject)p._RowModel.DeepClone());if(BlockProjection)return new TaskCompletionSource<DosResult>().Task;return Task.FromResult(new DosResult(ProjectionFails?0:1));}
+                throw new NotSupportedException(m.Name);});
+            Http=new HttpClient(new Delivery(this));MicroiEngine.Init(new Services{Fixture=this});
+        }
+        private async Task<DosResult> Put(HDFSParam p,string key){using var ms=new MemoryStream();await p.FileStream.CopyToAsync(ms);Objects[key]=ms.ToArray();if(p.Limit!=true){PublicWrites++;if(CancelFinalPutOnce){CancelFinalPutOnce=false;throw new OperationCanceledException("test unknown final PUT result");}}
+            if(UnknownPutOnce){UnknownPutOnce=false;return new DosResult(0);}return new DosResult(1);}
+        private async Task<DosResult> Read(HDFSParam p,string key){if(!Objects.TryGetValue(key,out var data))return new DosResult(0){DataAppend=new JObject{["StorageReadErrorCode"]=ExistenceUnknown?"AccessDenied":"NoSuchKey"}};
+            if(CorruptPublic&&p.Limit!=true)data=data.Select(x=>(byte)(x^1)).ToArray();await p.FileStream.WriteAsync(data,0,data.Length,p.CancellationToken);return new DosResult(1);}
+        private sealed class Delivery : HttpMessageHandler
+        {
+            private Fixture f;public Delivery(Fixture value){f=value;}
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+                token.ThrowIfCancellationRequested();var key="public:"+Uri.UnescapeDataString(request.RequestUri.AbsolutePath.Substring("/public-bucket/".Length));
+                if(!f.KeepAnonymousPublic&&!f.Granted.Any(prefix=>key.StartsWith("public:"+prefix)))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                if(!f.Objects.TryGetValue(key,out var data))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                var range=request.Headers.Range!=null;
+                if(!range&&request.Method==HttpMethod.Get&&++f.AnonymousFullGets==f.CancelAnonymousGetNumber)throw new OperationCanceledException("test anonymous verification budget");
+                var r=new HttpResponseMessage(range&&!f.BadRange?HttpStatusCode.PartialContent:HttpStatusCode.OK);
+                var selected=range?request.Headers.Range.Ranges.Single():null;
+                var start=selected?.From??0;var end=selected?.To??data.Length-1;
+                if(range)f.AnonymousRanges++;
+                r.Headers.ETag=new System.Net.Http.Headers.EntityTagHeaderValue("\""+f.DeliveryETag+"\"");
+                r.Content=new ByteArrayContent(range?data.Skip((int)start).Take((int)(end-start+1)).ToArray():data);r.Content.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue(ObjectStorageContentTypes.GetContentType(key).Split(';')[0]);
+                if(range)r.Content.Headers.ContentRange=new System.Net.Http.Headers.ContentRangeHeaderValue(start,end,data.Length);
+                if(!f.BadCors)r.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin","*");return Task.FromResult(r);
+            }
+        }
+    }
+    internal static class Program
+    {
+        internal static int Checks;
+        internal static void Check(bool pass,string name){if(!pass)throw new Exception("FAIL "+name);Checks++;}
+        public static async Task Main(){await PublicResourceOffloadRuntime.RunArchiveIntegrationTests();Console.WriteLine("ACTUAL_ARCHIVE_RUNTIME_CHECKS_PASSED="+Checks);}
+    }
+}

@@ -20,7 +20,8 @@ function fixture(action){
   rmSync(directory,{recursive:true});
  }
 }
-function run(script){return spawnSync(bash,['-c','set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\n'+script],{encoding:'utf8',windowsHide:true,timeout:20000});}
+// 回退夹具超过 Windows Git Bash 的命令行长度；正文走 stdin，避免截断后把语法错误误当安全拒绝。
+function run(script){return spawnSync(bash,['-s'],{input:'set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\n'+script,encoding:'utf8',windowsHide:true,timeout:20000});}
 const image='sha256:'+'a'.repeat(64), nextImage='sha256:'+'b'.repeat(64), operation='01234567-89ab-cdef-0123-456789abcdef';
 const legacy=`services:\n  microi-panel:\n    image: ${image}\n`;
 const modern=legacy+`    labels:\n      io.microi.panel.installer-operation: "${operation}"\n    volumes:\n      - /run/microi-auth-guard:/run/microi-auth-guard:ro\n`;

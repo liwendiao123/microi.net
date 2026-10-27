@@ -39,7 +39,7 @@ export const manifest = {
   engines: descriptor.engines.map(engine => ({
     apiEngineKey: engine.key, apiName: engine.name,
     category: '系统日志/监控', apiAddress: '/apiengine/' + engine.key,
-    v8Limit: false, allowAnonymous: engine.allowAnonymous,
+    v8Limit: false, allowAnonymous: engine.allowAnonymous, responseType: engine.responseType || 'JSON',
     code: fs.readFileSync(path.join(here, 'engines', engine.key + '.js'), 'utf8'),
   })),
   roles: [], modules: [], permissions: [], events: [], dataSources: [], pages: [],
@@ -64,6 +64,9 @@ export const contract = {
   },
   resourcePolicies: { ApiEngines: Object.fromEntries(descriptor.engines.map(engine => [engine.key, { Ownership: 'Application', UpgradePolicy: 'Managed' }])) },
   nativeCapabilityProbeRequired: true,
+  minimumNativeServerVersion: descriptor.minimumNativeServerVersion,
+  historicalPublicObjectAction: descriptor.historicalPublicObjectAction,
+  publicObjectVerifiedByteProof: descriptor.publicObjectVerifiedByteProof,
   nativeRuntimeProtocol: descriptor.nativeRuntimeProtocol,
   schedulerRegistration: { JobName: 'microiPublicResourceOffloadScheduler', ApiEngineKey: 'mci-file-resource-scheduler',
     JobType: '1', CronExpression: '0 * * * * ?', ownerOnly: true, automaticChildTenantInstallation: false,

@@ -146,6 +146,6 @@ namespace DraftTests
     {
         internal static int Checks;
         internal static void Check(bool pass,string name){if(!pass)throw new Exception("FAIL "+name);Checks++;}
-        public static async Task Main(){await PublicResourceOffloadRuntime.RunDraftIntegrationTests();Console.WriteLine("ACTUAL_RUNTIME_CHECKS_PASSED="+Checks);}
+        public static async Task Main(){await PublicResourceOffloadRuntime.RunDraftIntegrationTests();await PublicResourceOffloadRuntime.RunHistoricalPublicObjectTests();Console.WriteLine("ACTUAL_RUNTIME_CHECKS_PASSED="+Checks);}
     }
 }

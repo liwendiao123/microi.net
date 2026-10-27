@@ -1,0 +1,77 @@
+// This fixture compiles unchanged production Core partials; only providers/Redis/HTTP/locks
+// are fake. Exact primary application/version parsing is exercised by the xUnit fixture.
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        private static string ArchiveTestHash(byte[] bytes){using var hash=System.Security.Cryptography.SHA256.Create();return PublicResourceOffloadProtocol.Hex(hash.ComputeHash(bytes));}
+        private static Binding ArchiveTestBinding(Fixture f)=>new Binding { Owner="testtenant",Client=new OsClientSecret{OsClientModel=new JObject{
+            ["HDFS"]="Aliyun",["AliOssPublicEndpoint"]="https://oss-cn-hangzhou.aliyuncs.com",["AliOssPublicBucketName"]="source-bucket"}},
+            Config=new JObject{["FileServerBakThresholdGiB"]=1,["ApiBase"]="https://api.example.test",["FileServer"]="https://files.example.test"},
+            Origin="https://nas.example.test",Bucket="public-bucket",SigningSecret="offline-test-only-signature",ConfigHash=new string('c',64),
+            Redis=f.Redis.Db,DeliveryHttp=f.Http,DurableStore=f.Durable};
+        private static JObject ArchiveTestState(Binding b,byte[] bytes)
+        {
+            var snapshot=new JObject{["SourceTenant"]="testtenant",["AppKey"]="archive-app",["VersionId"]="old-version",["AssetPath"]="setup.exe",
+                ["Size"]=bytes.Length,["Sha256"]=ArchiveTestHash(bytes)};
+            var s=new JObject { ["ArchiveId"]=HistoricalApplicationAssetProtocol.Id("testtenant","archive-app","old-version","setup.exe"),
+                ["Snapshot"]=snapshot,["SourceRevision"]=new string('a',64),["ConfiguredSourceBinding"]=GenericSourceBinding(b),["TargetConfigHash"]=b.ConfigHash,
+                ["RunId"]=new string('b',32),["State"]="Publishing",["Enabled"]=true,["PublishedRuns"]=new JArray(),["AnonymousVerifiedChunks"]=0 };
+            s["TargetPrefix"]=HistoricalApplicationAssetProtocol.Prefix(b.Owner,s);AdmitPersistentPreference(b,s,null,true);
+            var chunks=new JArray();for(int offset=0;offset<bytes.Length;offset+=3){var value=bytes.Skip(offset).Take(3).ToArray();chunks.Add(new JObject{
+                ["Index"]=offset/3,["Offset"]=offset,["Length"]=value.Length,["Sha256"]=ArchiveTestHash(value)});}
+            s["Transfer"]=new JObject{["Complete"]=true,["VerifiedSha256"]=snapshot["Sha256"],["VerifiedSize"]=bytes.Length,["Chunks"]=chunks};return s;
+        }
+        public static async Task RunArchiveIntegrationTests()
+        {
+            var bytes=new byte[]{1,2,3,4,5,6,7};var f=new Fixture();var b=ArchiveTestBinding(f);var lease=new Lease{FencingToken=100};
+            var s=ArchiveTestState(b,bytes);await ArchiveWriteAsync(b,s,lease,CancellationToken.None);
+            var id=s.Value<string>("ArchiveId");var key=ArchiveDurableKey(id);
+            Program.Check((await ArchiveReadAsync(b,id)).Value<string>("SourceRevision")==s.Value<string>("SourceRevision"),"archive signed primary readback");
+            f.Redis.Sets.Clear();await RestoreDurableIndexesAsync(b,CancellationToken.None);
+            Program.Check(f.Redis.Sets[ArchiveRoot(b)+"entries"].Contains(id),"Redis loss restores exact archive index from primary");
+            Program.Check(HasPersistentPreference(b,await ArchiveReadAsync(b,id)),"explicit historical durable preference survives restart without fake day traffic");
+            await ArchiveRecordGrantAsync(b,s,lease,CancellationToken.None);
+            Program.Check(((JArray)(await ArchiveReadAsync(b,id))["PublishedRuns"]).Count==1&&f.Policies==0,"publication ledger persisted before any policy side effect");
+            var prefix=s.Value<string>("TargetPrefix");f.Granted.Add(prefix);f.Objects["public:"+prefix+"setup.exe"]=bytes;
+            Program.Check(!await ArchiveVerifyPublicChunkAsync(b,s,lease,CancellationToken.None),"first anonymous chunk alone cannot mean Ready");
+            s=await ArchiveReadAsync(b,id);Program.Check(s.Value<int>("AnonymousVerifiedChunks")==1,"anonymous chunk checkpoint survives primary readback");
+            await ArchiveVerifyPublicChunkAsync(b,s,lease,CancellationToken.None);Program.Check(await ArchiveVerifyPublicChunkAsync(b,s,lease,CancellationToken.None)&&f.AnonymousRanges==3,"remaining chunks resume without repeating confirmed first chunk");
+            await ArchiveVerifyPublicHeadersAsync(b,s,CancellationToken.None);Program.Check(f.AnonymousRanges==4&&f.Source.Opens==0,"health HEAD and one byte Range never read OSS fixture");
+            f.DeliveryETag="changed";try{await ArchiveVerifyPublicHeadersAsync(b,s,CancellationToken.None);throw new Exception("missing ETag refusal");}catch(InvalidOperationException e){Program.Check(e.Message=="HistoricalAnonymousHealthMismatch","changed NAS identity invalidates health");}f.DeliveryETag="fixed-verified-version";
+            s["State"]="Ready";s["HealthValidUntilUtc"]=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();await ArchiveWriteAsync(b,s,lease,CancellationToken.None);
+            var request=(JObject)s["Snapshot"].DeepClone();
+            await ArchiveManageAsync(b,"DisableHistoricalAsset",request,CancellationToken.None);s=await ArchiveReadAsync(b,id);
+            Program.Check(s.Value<bool>("Enabled")==false&&s.Value<long>("HealthValidUntilUtc")==0,"Disable immediately suppresses new native routing");
+            Program.Check(await ArchiveRevokeAsync(b,s,lease,CancellationToken.None)&&f.Granted.Count==0,"disable revokes owned prefix and verifies anonymous 403");
+            await ArchiveManageAsync(b,"EnableHistoricalAsset",request,CancellationToken.None);s=await ArchiveReadAsync(b,id);
+            Program.Check(s.Value<bool>("Enabled")&&s.Value<string>("State")!="Ready"&&HasPersistentPreference(b,s),"Enable retains preference but requires reauthorization and verification before Ready");
+            await ArchiveRecordGrantAsync(b,s,lease,CancellationToken.None);f.Granted.Add(prefix);b.ConfigHash=new string('e',64);
+            Program.Check(!await ArchiveRevokeAsync(b,s,lease,CancellationToken.None)&&s.Value<string>("RevocationState")=="PreviousTargetBindingUnavailable","target change retains old grant and refuses unknown-target revocation");
+            Program.Check(((JArray)s["PublishedRuns"]).Count==1&&f.Granted.Contains(prefix),"old publication ownership not discarded on target change");
+            b.ConfigHash=new string('c',64);f.KeepAnonymousPublic=true;
+            Program.Check(!await ArchiveRevokeAsync(b,s,lease,CancellationToken.None)&&s.Value<string>("RevocationState")=="AnonymousRevocationUnverified","other anonymous grant prevents false revocation success");f.KeepAnonymousPublic=false;
+            var a=await ArchiveReadAsync(b,id);var stale=(JObject)a.DeepClone();await ArchiveWriteAsync(b,a,lease,CancellationToken.None);
+            try{await ArchiveWriteAsync(b,stale,lease,CancellationToken.None);throw new Exception("missing CAS rejection");}catch(InvalidOperationException e){Program.Check(e.Message=="OffloadDurableStateConflict","stale archive CAS cannot overwrite newer pause or progress");}
+            ArchivePreserveRetiredTransfer(a);Program.Check(((JArray)a["RetiredTransfers"]).Count==1&&a.SelectToken("RetiredTransfers[0].Transfer.Complete").Value<bool>(),"source change retains exact private transfer ownership receipt");
+            lease.IsLost=true;try{await ArchiveRecordGrantAsync(b,a,lease,CancellationToken.None);throw new Exception("missing lost lease");}catch(InvalidOperationException){Program.Check(f.Policies==0,"lost lease cannot publish or persist new grant");}lease.IsLost=false;
+            f.Durable.Rows[key].Receipt="tampered";try{await ArchiveReadAsync(b,id);throw new Exception("missing signature refusal");}catch(InvalidOperationException){Program.Check(true,"tampered primary state refuses read");}
+            f=new Fixture();b=ArchiveTestBinding(f);s=ArchiveTestState(b,bytes);var scope=new string('d',64);var staging="_microi-hotspot/staging/large/v1/"+scope+"/";
+            s["Transfer"]=new JObject{["Contract"]="PublicResourceLargeAssetTransfer/1",["ScopeHash"]=scope,["TargetConfigHash"]=b.ConfigHash,
+                ["StagingPrefix"]=staging,["Phase"]="Stage",["TargetKey"]=s.Value<string>("TargetPrefix")+"setup.exe",
+                ["Chunks"]=new JArray(new JObject{["Index"]=0,["TargetKey"]=staging+"000000"}),
+                ["PendingChunk"]=new JObject{["Index"]=1,["TargetKey"]=staging+"000001"}};
+            f.Objects["private:"+staging+"000000"]=bytes;f.Objects["private:"+staging+"000001"]=bytes;
+            await ArchiveWriteAsync(b,s,lease,CancellationToken.None);await ArchiveAbandonTransferAsync(b,s,lease,CancellationToken.None);
+            Program.Check(s.SelectToken("Transfer.AbandonComplete").Value<bool>()&&s.Value<bool>("CleanupPending")==false,"pause/source-change cleanup persists exact completion");
+            Program.Check(f.PrivateDeletes==2&&f.Source.Opens==0&&f.PublicWrites==0,"cleanup removes confirmed and unknown private chunk only without source reads");
+        }
+    }
+}

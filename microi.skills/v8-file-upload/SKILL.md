@@ -21,12 +21,9 @@ description: Microi V8 与 MCP 文件上传下载指南。用于处理流式 AI 
 
 ## MCP stdio 与完整包的传输边界
 
-- 标准 MCP 服务的 stdio 使用固定 `128 MiB`（`134217728` 字节）未解析 JSON-RPC 缓冲，超过边界立即拒绝并关闭连接；不读取动态环境变量放大。SDK 调用端若仍使用
-  默认 `10 MiB` 缓冲，大响应仍可能关闭客户端，必须核对调用端支持的真实边界。
-- 该限制计算 UTF-8 wire 字节，包含完整 JSON 信封、Base64 和重复 `Data/Result` 正文。单个 Base64 字段的理论原始字节上限约 `96 MiB` 减信封，不能据此保证
-  任意 `64 MiB` 包响应都通过，也不能把它当成 HDFS `256 MiB` 应用包能力的新上限。
-- 已存在的正规完整包协议仍可使用 `PreparedPersistPackageByteBase64`；先按精确正文计算编码和整个请求/响应字节数，保留版本、CAS、哈希、HDFS 回读及快照 finalize。
-  连接关闭属于结果未知，先回读同版本、同请求身份，不能换请求键盲重传。
+- 标准 MCP 服务的 stdio 使用固定 `128 MiB`（`134217728` 字节）未解析 JSON-RPC 缓冲，超过边界立即拒绝并关闭连接；不读取动态环境变量放大。SDK 调用端若仍使用默认 `10 MiB` 缓冲，大响应仍可能关闭客户端，必须核对调用端支持的真实边界。
+- 该限制计算 UTF-8 wire 字节，包含完整 JSON 信封、Base64 和重复 `Data/Result` 正文。单个 Base64 字段的理论原始字节上限约 `96 MiB` 减信封，不能据此保证任意 `64 MiB` 包响应都通过，也不能把它当成 HDFS `256 MiB` 应用包能力的新上限。
+- 已存在的正规完整包协议仍可使用 `PreparedPersistPackageByteBase64`；先按精确正文计算编码和整个请求/响应字节数，保留版本、CAS、哈希、HDFS 回读及快照 finalize。连接关闭属于结果未知，先回读同版本、同请求身份，不能换请求键盲重传。
 - 超过 wire 能力的源码、运行资产优先使用已有目录/文件 stream 或分片协议及其
   小型指针/回执，不把私有源码、超大资产常态化塞入 JSON/Jint；支持更大正文的其它
   连接也须有明确边界。不能用增大stdio缓冲绕过能力鉴权、业务配额或包完整性检查。
@@ -249,7 +246,7 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 - 生产 H5 不能只依赖 `uni.uploadFile`。页面从 `uni.chooseImage` 得到的 `tempFiles[0].file`、`tempFiles[0]`、`blob:` / `data:` 临时路径都要传给 `V8.uploadFile`，并设置 `preferFetch:true`；SDK 必须能用 `fetch + FormData` 兜底，否则线上可能报 `未找到 MicroiV8 上传适配器。`。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-file-upload-003 sha256=451481c0959f22158bbeae43944dd463c32597ea2933ff7563e397a6f01cd591 -->
+<!-- microi-progressive:chunk id=v8-file-upload-003 sha256=aca9d5ba055e3abe8bf59245d1fd8207703e1d102ff3c1aa306ddf4323ded964 -->
 ## 跨平台文件同步登录会话
 
 文件柜、文件同步等需要连接另一套 Microi API 的工具，必须把远程平台视为独立登录会话：
@@ -264,18 +261,19 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 
 ### 热点公开资源的可信分流
 
-- SaaS MinIO 绑定的凭据不能通过通用表工具写入。使用 `microi_manage_saas_minio` 的
-  Inspect → Save（Revision CAS）→ Probe；旧后端缺少入口先升级。它不改变 HDFS/OSS，
-  不复制对象或改变桶策略；签名桶探测成功与副本校验、实际分流是不同验收项。
+- SaaS MinIO 绑定的凭据不能通过通用表工具写入。使用 `microi_manage_saas_minio` 的 Inspect → Save（Revision CAS）→ Probe；旧后端缺少入口先升级。它不改变 HDFS/OSS， 不复制对象或改变桶策略；签名桶探测成功与副本校验、实际分流是不同验收项。
 
 - `PublicResourceOffload/2` 与旧目录/路由第一版分别验收。系统日志应用拥有 `mci-file-resource-runtime`（管理员控制面）与 `mci-file-resource-public-url`（匿名只读公开选择）；目录的 Ready、流量和副本行不作为运行授权，不能通过普通 CRUD 制造成功。
-- 从当前 SaaS 引擎读取 MinIO 凭据，FileServerBak 使用 HTTPS origin 加后端绑定的公有桶。主 HDFS 保留 Aliyun；不全桶迁移、不删源、不公开私桶。第二版应用使用当前已发布公开运行清单完整分组；通用 v3 支持公开图片/音视频等叶子及 GLB/glTF 同桶相对依赖，单对象 64 MiB、组 256 MiB、含入口最多 128 对象，8 MiB 私有暂存块有签名 SHA 回执，恢复复用已确认块；依赖由暂存解析，完整 SHA 由 NAS 组装计算。源 ACL/版本与当前绑定是权威，ETag 不是 SHA。未接可信提交清单的独立 JS/CSS 拒绝；完整复制、签名回读、匿名 SHA/MIME/Range/CORS 才 Ready，通用 CORS 要求 *。
+- 从当前 SaaS 引擎读取 MinIO 凭据，FileServerBak 使用 HTTPS origin 加后端绑定的公有桶。主 HDFS 保留 Aliyun；不全桶迁移、不删源、不公开私桶。第二版应用使用当前已发布公开运行清单完整分组；通用 v3 支持公开图片/音视频等叶子及 GLB/glTF 同桶相对依赖，8.7.7 单对象 64 MiB、组 256 MiB；只有实际 Capabilities.GenericLargeCopyProtocol=PublicResourcePinnedByteCapture/1 的后续后端才将单对象/组分别扩至 2 GiB，含入口仍最多 128 对象，8 MiB 私有暂存块有签名 SHA 回执，恢复复用已确认块；依赖由暂存解析，完整 SHA 由 NAS 组装计算。源 ACL/版本与当前绑定是权威，ETag 不是 SHA。8.7.7 配套 Managed runtime 的 PinHistoricalPublicObject 仅传 ObjectKey，当前公开 HEAD 后保存人工历史选择，worker 重验相同源绑定/版本才纳入；不造流量、不直写 Ready、不恢复暂停。JSON 原样作为叶文件，不解析改写包内 URL，限额按实际原生能力回读，不放宽商城解析/安装正文限制；商城消费须对比返回 VerifiedSha256/VerifiedSize 与权威精确包版本，再验同响应 Binding，旧后端缺证明回源。未接可信提交清单的独立 JS/CSS 拒绝；完整复制、签名回读、匿名 SHA/MIME/Range/CORS 才 Ready，通用 CORS 要求 *。
 - 当前权威公开清单中的 `Sha256` / `ContentHash` 与历史 `Hash`（含小写别名）统一按原始文件 SHA-256 校验，仅接受 64 位十六进制值；现代字段优先，任一非空别名无效或多个别名冲突均拒绝。此兼容不改变文件大小、完整原始字节 SHA 回读、公私权限或发布/检查点状态，不能把 ETag、MD5 或目录声明当作可信摘要。
 - 1 GiB / 24 小时按最新已结束的完整北京时间自然日计算，不是滚动或当天部分窗口。CDN/已接 SDK 只证明正向下界，缺行/空报表不是零，版本内分摊未知。首次资格进入主库签名 CAS，低流量、重启/Redis 丢失不取消；新版本重验权限和副本，显式停用优先。旧 v2 缺源桶/端点不能从 SourceRevision 反推：缺 ConfiguredSourceBinding 拒继承与路由；仅管理员新 PinHistoricalHotspot 对当前完整同清单/版本/SHA/大小/目标明确重申可复用旧 Ready，先健康回读，不造新自动资格。已有绑定不一致须新运行。CDN 只取当前源首次观察之后的整日，旧未绑定 SDK 累计保留但不合并。
-- HTTP/MCP只登记意图，目录 CRUD 不能制造 Ready；先通过拥有方应用包安装 mci_file_offload_state 及 Owner/StateKey 唯一索引，原生主库签名/CAS、租约栅栏与检查点负责副作用。Web/UniApp 按类型取 committed V3，旧 service 不遮蔽；保留权威 AppKey 原大小写，索引按状态键去重。未知上传先对账，异内容不覆盖。源 ACL/版本/依赖或配置变化停止新路由，签名前仍重验源权威。先确认消费路径，再分别验收实际下载下降与完整日费用，文档和离线测试不证明部署或省费。
+- HTTP/MCP只登记意图，目录 CRUD 不能制造 Ready；先通过拥有方应用包安装 mci_file_offload_state 及 Owner/StateKey 唯一索引，原生主库签名/CAS、租约栅栏与检查点负责副作用。Web/UniApp 按类型取 committed V3，旧 service 不遮蔽；源码草稿 Changed 仅在当前应用/版本均 Completed V3、精确提交归属/正栅栏/请求前缀/完整重算清单与双方摘要一致时沿用已验证运行副本，微服务还须精确匹配该提交投影及不可变对象键。Legacy/Failed/Building 不放宽；只改草稿不改 SourceRevision、不重读 OSS 正文，真正权限/版本/源绑定漂移仍撤权，禁止手工改 Success/Ready；保留权威 AppKey 原大小写，索引按状态键去重。未知上传先对账，异内容不覆盖。源 ACL/版本/依赖或配置变化停止新路由，签名前仍重验源权威。先确认消费路径，再分别验收实际下载下降与完整日费用，文档和离线测试不证明部署或省费。
 
 - 公开之前先持久化签名状态的 PublishedRuns 账本；停用/源变私有/版本或目标变化按账本撤自有前缀 GetObject，策略回读后须逐对象匿名 HEAD 403/404，不能把“移除自有策略”当匿名已撤销。旧目标绑定未知则 PreviousTargetBindingUnavailable 阻断，不借新目标凭据称旧 URL 已失效；历史缓存字节不能召回。
+- 已提交公开应用及受权威版本约束的历史安装包复用 PublicResourceLargeAssetTransfer/1：2 GiB 内按 8 MiB 私有块、NAS server-side multipart Copy 和持久完整 raw SHA 续传；每步 120 秒受宿主预算/租约取消，未知结果先对账。匿名 Range 逐段签名续验，ETag 不是 SHA；旧 MIME 仅在完整 SHA 相符后条件 COPY 修复并重验，不能放宽类型。停用/换版先撤权，精确清理自有 upload/chunk，保留失败账本。具备 PublicResourcePinnedByteCapture/1 时，普通公开叶文件 64 MiB–2 GiB 从 pinned 源块回读推进 SHA，再移交同一私有块，不二次下载 OSS；GLB 只读头与至多 4 MiB JSON，不整读 binary 或大临时文件。旧预知 SHA 入口保持。临时失败保留分块；显式停用/来源失效先记退休意图、撤权再断点清理，重新启用按新运行验证。完整日首次达标的同源长期偏好不随低流量撤回。>2 GiB、私有、缺可信清单的独立脚本和未接消费者仍不覆盖。
 - 固定 microiPublicResourceOffloadScheduler / mci-file-resource-scheduler 使用主库鉴权及共享 tick 租约；旧 Disabled/已签 handoff 必须在接管早退前有租约地原样迁移主库，不添 Pin/Ready。升级先保留 Redis/索引、建事实表并统一全部节点；损坏/取消/未确认不标迁移成功，不能恢复已丢失事实或回滚旧 Redis 写协议。handoff 持久化后暂停/删除/Redis 丢失不恢复宿主。统一 30 分钟采集；4 分钟 BudgetReached/Partial 非全体 Ready。配置与验收读取 ../job-engine/SKILL.md。
+- 历史大安装包使用独立 `PinHistoricalAsset / EnableHistoricalAsset / DisableHistoricalAsset / ListHistoricalAssets`，经标准 MCP 调用拥有方 Managed mci-file-resource-runtime。只传 SourceTenant/AppKey/VersionId/AssetPath；当前主库重新校验公开 Web/UniApp、已完成 V3 历史版本、请求前缀与完整清单 SHA。文件名版本不等于发布版本；不换 latest，不接收调用方 URL/摘要/Ready，不借用通用字节捕获替代历史版本授权。仅精确 exe/dmg/zip，单文件最多 2 GiB。
+- 历史 archive 状态独立主库签名/CAS，人工选择不伪造当前流量；重复 Pin 保留停用。8 MiB 原生分块、NAS multipart 与逐段匿名校验都保存可恢复回执，完整权威 SHA 才 Ready；源/目标变化先撤旧公开授权，私有暂存所有权保留待清理。匿名 Managed HTTP mci-file-resource-archive-download 只读重验后 302 到已验 NAS 或同一历史版本原云地址；私有/权威缺失拒绝。先部署接口再发官网，按 more/hdfs.md 分层验收。
 - 七文件消费者为 public-resource-router.mjs、diy.common.js、diy-imgupload.vue、diy-fileupload.vue、DiyTableSpecialCell.vue、diy-common.mixin.js、diy-richtext.vue：显式 Limit:false 初始 src/链接/新富文本插入前 await 批量原生 GenericPublicResourceRoutes/1，校验绑定、源/行/字段/租户身份，可观测错误最多一次原址回退。卡片 helper 无活动调用点不能算额外页面覆盖；私有、旧富文本 HTML、Three.js/AI 硬编码 URL、平台 bootstrap、独立 JS 缺清单、ZIP 聚合/下游 Office 仍未覆盖；完整入口和 HEAD 后失败限制见官网 more/hdfs.md。
 <!-- /microi-progressive:chunk -->
 ## 详细参考路由（渐进披露）

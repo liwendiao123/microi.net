@@ -2253,10 +2253,10 @@ docker_push_plan() {
             print_fail "镜像推送前源码或产物发生漂移；已停止推送。"
         fi
         if [ "$plan_type" = "api" ]; then
-            run_release_command node "$MICROI_SMOKE_CONFIG_TOOL" image "$local_image" "$MICROI_RELEASE_WORKSPACE/Microi.Server/Microi.net.Api/appsettings.json" || print_fail "实际 API 镜像包含非安全模板配置；禁止上传。"
-        fi
-        if [ "$plan_type" = "api" ] && [ "$HAS_ENCRYPT" = true ]; then
-            run_release_command node Microi.Server/tools/release-encryption.mjs image "$PUBLISH_DIR" "$MICROI_ENCRYPTION_RECEIPT" "$local_image" || print_fail "实际 Docker 镜像中的闭源 DLL 与本次加密证据不符；禁止上传。"
+            local _image_encryption_receipt=""
+            if [ "$HAS_ENCRYPT" = true ]; then _image_encryption_receipt="$MICROI_ENCRYPTION_RECEIPT"; fi
+            # 同一会话按真实 ImageID/configId/模板与加密证据复用静态校验；每个远端标签仍独立回读。
+            run_release_command node Microi.Server/tools/release-image-verification.mjs "$local_image" "$PUBLISH_DIR" "$MICROI_RELEASE_WORKSPACE/Microi.Server/Microi.net.Api/appsettings.json" "$_image_encryption_receipt" "$MICROI_RELEASE_SESSION" || print_fail "实际 API 镜像配置或闭源 DLL 与本次静态验证证据不符；禁止上传。"
         fi
         # 替换占位符
         _img_tag=$(echo "$_img_tag" | sed "s/{latest}/latest/g" | sed "s/{version}/v${version}/g")

@@ -157,6 +157,12 @@ namespace Microi.net
                         || AppDurableKey(tenant,app) != row.StateKey) throw new InvalidOperationException("OffloadDurableStateInvalid");
                     await binding.Redis.SetAddAsync(RootKey(binding)+"groups", GroupIndexEntry(tenant,app)).ConfigureAwait(false);
                 }
+                else if (row.StateKey.StartsWith("archive:", StringComparison.Ordinal))
+                {
+                    var id=state.Value<string>("ArchiveId");
+                    if(ArchiveDurableKey(id)!=row.StateKey) throw new InvalidOperationException("OffloadDurableStateInvalid");
+                    await binding.Redis.SetAddAsync(ArchiveRoot(binding)+"entries",id).ConfigureAwait(false);
+                }
                 else if (row.StateKey.StartsWith("object:", StringComparison.Ordinal))
                 {
                     var key = GenericPublicResourcePlanner.ObjectKey(state.Value<string>("ObjectKey"));

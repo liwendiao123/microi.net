@@ -1,0 +1,23 @@
+// Test-only partial bridge. This file is excluded from every deliverable overlay/patch.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        private static Binding TestBinding(Fixture f)=>new Binding{Owner="testtenant",Client=new OsClientSecret{OsClientModel=new JObject{
+            ["AliOssPublicEndpoint"]="https://oss-cn-hangzhou.aliyuncs.com",["AliOssPublicBucketName"]="source-bucket"}},
+            Config=new JObject{["FileServerBakThresholdGiB"]=1,["ApiBase"]="https://api.example.test",["FileServer"]="https://files.example.test"},
+            Origin="https://nas.example.test",Bucket="public-bucket",SigningSecret="test-only-signature-key-no-credentials",ConfigHash=new string('c',64),Redis=f.Redis.Db,DeliveryHttp=f.Http,DurableStore=f.Durable};
+        private static async Task Qualify(Binding b,string key,long bytes=1073741824){var end=new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date,TimeSpan.FromHours(8)).ToUniversalTime();
+            await CollectGenericObjectsAsync(b,end.AddDays(-1),end,new Dictionary<string,long>{{key,bytes}},new Lease{FencingToken=100},CancellationToken.None);}
+        private static byte[] Image()=>Enumerable.Range(0,1024).Select(x=>(byte)(x%251)).ToArray();
+    }
+}

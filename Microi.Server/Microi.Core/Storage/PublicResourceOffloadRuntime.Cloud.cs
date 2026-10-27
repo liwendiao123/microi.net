@@ -258,8 +258,9 @@ namespace Microi.net
                     ["Succeeded"] = result.Code == 1 && string.IsNullOrEmpty(state?.Value<string>("LastErrorCode")) });
                 await pumpLease.EnsureHeldAsync().ConfigureAwait(false);
             }
+            var archives = await ArchiveTickAsync(binding,pumpLease,token).ConfigureAwait(false);
             var genericOutcomes = await GenericTickAsync(binding, pumpLease, token).ConfigureAwait(false);
-            return new JObject { ["GenericObjects"] = genericOutcomes,
+            return new JObject { ["HistoricalAssets"] = archives, ["GenericObjects"] = genericOutcomes,
                 ["FailedGenericObjects"] = genericOutcomes.OfType<JObject>().Count(x => !string.IsNullOrEmpty(x.Value<string>("LastErrorCode"))),
                 ["State"] = "PumpCompleted", ["CollectorFailed"] = collection.Code != 1,
                 ["Collector"] = collection.Data == null ? null : JObject.FromObject(collection.Data),
@@ -280,6 +281,7 @@ namespace Microi.net
             ["LastCollection"] = await ReadSignedAsync(binding, RootKey(binding) + "last-collection").ConfigureAwait(false),
             ["Groups"] = await ListSafeAsync(binding).ConfigureAwait(false),
             ["GenericObjects"] = await GenericListAsync(binding).ConfigureAwait(false),
+            ["HistoricalAssets"] = await ArchiveListAsync(binding).ConfigureAwait(false),
             ["SchedulerHandoff"] = await ReadDurableAsync(binding,"control:scheduler-handoff").ConfigureAwait(false)
                 ?? await ReadSignedAsync(binding, RootKey(binding) + "scheduler-handoff").ConfigureAwait(false),
             ["LegacyControlMigration"] = await ReadDurableAsync(binding,LegacyMigrationKey).ConfigureAwait(false),

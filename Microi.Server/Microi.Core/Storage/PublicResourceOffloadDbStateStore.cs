@@ -31,7 +31,7 @@ namespace Microi.net
         private const int MaximumReceiptBytes = 4 * 1024 * 1024;
         private const long MaximumListReceiptBytes = 32L * 1024 * 1024;
         private static readonly Regex KeyPattern = new Regex(
-            @"\A(?:control:(?:scheduler-handoff|legacy-migration-v1|source-observation-v1)|object:[a-f0-9]{64}|app:[a-z0-9][a-z0-9_.-]{0,63}\|[a-z0-9][a-z0-9_.-]{0,199})\z",
+            @"\A(?:control:(?:scheduler-handoff|legacy-migration-v1|source-observation-v1)|(?:object|archive):[a-f0-9]{64}|app:[a-z0-9][a-z0-9_.-]{0,63}\|[a-z0-9][a-z0-9_.-]{0,199})\z",
             RegexOptions.CultureInvariant);
         private static readonly Regex RevisionPattern = new Regex(@"\A[a-f0-9]{32}\z", RegexOptions.CultureInvariant);
         private readonly DbSession primary;

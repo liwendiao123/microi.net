@@ -19,7 +19,7 @@ test('canonical monitoring source retains the complete catalog through the stand
     DiyFields: [row => ids.has(row.TableId), 78],
     PhysicalColumns: [row => names.has(row.TABLE_NAME), 78],
     DDLStatements: [row => names.has(row.TableName), 10],
-    SysApiEngines: [row => manifest.engines.some(e=>e.key===row.ApiEngineKey), 4],
+    SysApiEngines: [row => manifest.engines.some(e=>e.key===row.ApiEngineKey), manifest.engines.length],
   };
   for (const [key, [select, count]] of Object.entries(selections)) {
     const expected = pkg[key].filter(select);

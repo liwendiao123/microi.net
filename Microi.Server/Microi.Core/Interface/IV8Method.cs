@@ -481,5 +481,7 @@ namespace Microi.net
         DosResult ManagePublicResourceOffload(dynamic dynamicParam);
         DosResult GetPublicResourceBackupUrl(dynamic dynamicParam);
         DosResult GetPublicResourceBackupUrls(dynamic dynamicParam);
+        /// <summary>只读解析公开应用的精确已提交历史安装包，不接收 URL、摘要或复制状态。</summary>
+        DosResult GetHistoricalApplicationAssetUrl(dynamic dynamicParam);
     }
 }

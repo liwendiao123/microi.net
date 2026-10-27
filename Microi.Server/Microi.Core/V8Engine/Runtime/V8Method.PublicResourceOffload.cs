@@ -36,6 +36,19 @@ namespace Microi.net
             }
             catch { return new DosResult(0, null, "GenericPublicResolverUnavailable"); }
         }
+        public DosResult GetHistoricalApplicationAssetUrl(dynamic dynamicParam)
+        {
+            try
+            {
+                var input=ToJObject((object)dynamicParam);
+                var allowed=new[]{"SourceTenant","AppKey","VersionId","AssetPath"};
+                if(input.Properties().Any(p=>!allowed.Contains(p.Name,StringComparer.Ordinal)))
+                    return new DosResult(0,null,"UnsupportedOffloadArgument");
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                return PublicResourceOffloadRuntime.ResolveHistoricalAssetAsync(input,timeout.Token).GetAwaiter().GetResult();
+            }
+            catch { return new DosResult(0,null,"HistoricalPublicDownloadUnavailable"); }
+        }
         public DosResult ManagePublicResourceOffload(dynamic dynamicParam)
         {
             var denied = ResolveTrustedManagedCurrentUser("mci-file-resource-runtime", true, DiyCommon.MaxRoleLevel,
@@ -47,7 +60,7 @@ namespace Microi.net
             try
             {
                 var input = ToJObject((object)dynamicParam);
-                var allowed = new[] { "Action", "SourceTenant", "AppKey", "ObjectKey" };
+                var allowed = new[] { "Action", "SourceTenant", "AppKey", "ObjectKey", "VersionId", "AssetPath" };
                 if (input.Properties().Any(property => !allowed.Contains(property.Name, StringComparer.Ordinal)))
                     return new DosResult(0, null, "UnsupportedOffloadArgument");
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));

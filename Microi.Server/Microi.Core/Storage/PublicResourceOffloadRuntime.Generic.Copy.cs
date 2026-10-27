@@ -15,10 +15,11 @@ namespace Microi.net
         // Bounded protocol implementation limits; not a replacement for the SaaS traffic threshold.
         private const int GenericChunkBytes = 8 * 1024 * 1024;
         private const int GenericAssetLimit = 128;
-        private const long GenericObjectByteLimit = 64L * 1024 * 1024;
-        private const long GenericGroupByteLimit = 256L * 1024 * 1024;
+        private const long GenericLegacyObjectByteLimit = 64L * 1024 * 1024;
+        private const long GenericObjectByteLimit = 2L * 1024 * 1024 * 1024;
+        private const long GenericGroupByteLimit = 2L * 1024 * 1024 * 1024;
         private static readonly HashSet<string> GenericLeafExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".zip", ".bin", ".hdr", ".ktx", ".ktx2", ".basis", ".woff", ".woff2", ".ttf", ".otf" };
+        { ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".zip", ".bin", ".hdr", ".ktx", ".ktx2", ".basis", ".woff", ".woff2", ".ttf", ".otf" };
 
         private static async Task<JArray> GenericTickAsync(Binding b, IMicroiLockLease pumpLease, CancellationToken token)
         {
@@ -30,10 +31,11 @@ namespace Microi.net
                 try { GenericPublicResourcePlanner.ObjectKey(key); } catch { continue; }
                 var state = await GenericReadAsync(b, key).ConfigureAwait(false);
                 AdoptSignedLegacyPreference(b,state);
-                if (state?.Value<bool?>("Enabled") == false && state?.Value<bool?>("RevocationPending") != true || state?.Value<long?>("RetryAtUtc") > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                if (state?.Value<bool?>("Enabled") == false && state?.Value<bool?>("RevocationPending") != true && state?.Value<bool?>("LargeTransferAbandonPending") != true || state?.Value<long?>("RetryAtUtc") > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
                     || state?.Value<long?>("HealthValidUntilUtc") > DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds() && state?.Value<bool?>("StagingCleanupComplete") == true) continue;
-                if (state?.Value<bool?>("RevocationPending") != true && state?.Value<string>("State") != "Ready"
-                    && !HasPersistentPreference(b,state) && await GenericQualificationAsync(b, key).ConfigureAwait(false) == null) continue;
+                if (state?.Value<bool?>("Enabled") != false && state?.Value<bool?>("RevocationPending") != true
+                    && state?.Value<bool?>("LargeTransferAbandonPending") != true && state?.Value<string>("State") != "Ready"
+                    && !HasPersistentPreference(b,state) && !GenericHistoricalSelectionMatches(b,state) && await GenericQualificationAsync(b, key).ConfigureAwait(false) == null) continue;
                 await pumpLease.EnsureHeldAsync().ConfigureAwait(false);
                 var result = await PrepareGenericAsync(b, key, token).ConfigureAwait(false);
                 outcomes.Add(result);
@@ -57,13 +59,18 @@ namespace Microi.net
                 var target = MicroiEngine.HDFSFactory(HDFSType.MinIO);
                 try
                 {
-                    if (state?.Value<bool?>("Enabled") == false || state?.Value<bool?>("RevocationPending") == true)
+                    if (state?.Value<bool?>("Enabled") == false || state?.Value<bool?>("RevocationPending") == true || state?.Value<bool?>("LargeTransferAbandonPending") == true)
                     {
-                        var revoked = await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false);
-                        if (!revoked || state.Value<bool?>("Enabled") == false) { outcome = GenericSafe(state); return; }
+                        var revoked = state.Value<bool?>("Enabled") == false || state.Value<bool?>("LargeTransferAbandonPending") == true
+                            ? await GenericRetireStagingAsync(b, state, target, lease, token).ConfigureAwait(false)
+                            : await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false);
+                        if (!revoked || state.Value<bool?>("Enabled") == false || state.Value<bool?>("LargeTransferAbandonPending") == true) { outcome = GenericSafe(state); return; }
                     }
                     var qualification = await GenericQualificationAsync(b, key).ConfigureAwait(false);
                     var entry = await source.DescribePublicObjectAsync(b.Client, key, token).ConfigureAwait(false);
+                    if (!entry.PublicReadVerified) throw new InvalidOperationException("CurrentPublicSourceAclRequired");
+                    var historicalSelection = GenericHistoricalSelectionMatches(b,state,entry)
+                        ? (JObject)state["PendingHistoricalObjectSelection"].DeepClone() : null;
                     var same = state?.Value<string>("EntrySourceVersion") == entry.SourceVersion
                         && state.Value<bool?>("SourceResetRequired") != true
                         && state.Value<string>("StorageBindingHash") == entry.StorageBindingHash
@@ -71,13 +78,12 @@ namespace Microi.net
                         && state.Value<string>("TargetConfigHash") == b.ConfigHash;
                     if (!same)
                     {
-                        if (qualification == null && !HasPersistentPreference(b,state)) throw new InvalidOperationException("VerifiedDayThresholdRequired");
+                        if (qualification == null && !HasPersistentPreference(b,state) && historicalSelection == null) throw new InvalidOperationException("VerifiedDayThresholdRequired");
                         var previousRuns = state?["PublishedRuns"] as JArray;
                         if (state != null)
                         {
-                            if (!await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false))
+                            if (!await GenericRetireStagingAsync(b, state, target, lease, token).ConfigureAwait(false))
                                 throw new InvalidOperationException("GenericPreviousPublicationRevocationPending");
-                            await GenericCleanupReadyStagingAsync(b, state, target, lease, token, true).ConfigureAwait(false);
                             if (state.Value<bool?>("StagingCleanupComplete") != true)
                                 throw new InvalidOperationException("GenericRetiredStagingCleanupPending");
                         }
@@ -88,7 +94,14 @@ namespace Microi.net
                             ["RunId"] = Guid.NewGuid().ToString("N"), ["Assets"] = new JArray(), ["PendingKeys"] = new JArray(key),
                             ["Qualification"] = qualification?.DeepClone(), ["CopiedBytes"] = 0L };
                         PreservePersistentState(previousState,state);
-                        if (entry.PublicReadVerified) AdmitPersistentPreference(b,state,qualification);
+                        state["HistoricalObjectSelection"] = previousState?["HistoricalObjectSelection"]?.DeepClone();
+                        if (historicalSelection == null) AdmitPersistentPreference(b,state,qualification);
+                    }
+                    if (historicalSelection != null)
+                    {
+                        AdmitPersistentPreference(b,state,null,true);
+                        state["HistoricalObjectSelection"] = historicalSelection;
+                        state["PendingHistoricalObjectSelection"] = null;
                     }
                     if (state.Value<string>("State") != "Ready" && qualification == null && !HasPersistentPreference(b,state))
                         throw new InvalidOperationException("VerifiedDayThresholdRequired");
@@ -123,11 +136,14 @@ namespace Microi.net
                             assets.Add(asset);
                             await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
                         }
-                        await GenericStageAssetAsync(b, state, asset, source, target, lease, token).ConfigureAwait(false);
+                        var large = asset.SelectToken("Descriptor.Size").Value<long>() > GenericLegacyObjectByteLimit;
+                        if (large) await GenericCaptureLargeAssetAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
+                        else await GenericStageAssetAsync(b, state, asset, source, target, lease, token).ConfigureAwait(false);
                         // Stage -> inspect uses only the verified NAS private chunks, never a second OSS GET.
                         if (asset.Value<bool?>("DependenciesComplete") != true)
                         {
-                            await GenericWithStagedFileAsync(b, asset, target, async file =>
+                            if (large) await GenericInspectLargeDependenciesAsync(b, asset, target, token).ConfigureAwait(false);
+                            else await GenericWithStagedFileAsync(b, asset, target, async file =>
                             {
                                 using var sha = SHA256.Create();
                                 asset["Sha256"] = PublicResourceOffloadProtocol.Hex(sha.ComputeHash(file));
@@ -172,7 +188,9 @@ namespace Microi.net
                             if (asset.Value<bool?>("PublicCopyVerified") == true) continue;
                             token.ThrowIfCancellationRequested();
                             await lease.EnsureHeldAsync().ConfigureAwait(false);
-                            await GenericPublishAssetAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
+                            if (asset.SelectToken("Descriptor.Size").Value<long>() > GenericLegacyObjectByteLimit)
+                                await GenericPublishLargeAssetAsync(b, state, asset, lease, token).ConfigureAwait(false);
+                            else await GenericPublishAssetAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
                             asset["PublicCopyVerified"] = true;
                             await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
                         }
@@ -183,8 +201,14 @@ namespace Microi.net
                         var allow = await policy.AllowVerifiedPublicReplicaPrefixAsync(b.Client, state.Value<string>("TargetPrefix"), lease, token).ConfigureAwait(false);
                         if (allow.Code != 1) throw new InvalidOperationException("BackupPublicReadNotConfirmed");
                         await GenericVerifyDeliveryAsync(b, state, true, lease, token).ConfigureAwait(false);
-                        state["State"] = "Ready"; state["VerifiedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                     }
+                    // 匿名分段可能跨越数分钟；最后一段返回后再复核全部源身份/公开权限，
+                    // 也覆盖 Ready 健康续期，避免用开始时的授权为已撤权源续发 NAS 租约。
+                    foreach (var asset in assets.OfType<JObject>())
+                        await GenericRequireCurrentAsync(source, b, asset, token).ConfigureAwait(false);
+                    await lease.EnsureHeldAsync().ConfigureAwait(false);
+                    if (state.Value<string>("State") != "Ready")
+                    { state["State"] = "Ready"; state["VerifiedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); }
                     state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
                     state["Attempt"] = 0; state["RetryAtUtc"] = 0; state["LastErrorCode"] = null;
                     await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
@@ -201,18 +225,44 @@ namespace Microi.net
                 catch (Exception error)
                 {
                     state ??= new JObject { ["ObjectKey"] = key, ["State"] = "PendingNativeCheck", ["Enabled"] = true };
-                    state["HealthValidUntilUtc"] = 0;
-                    if ((state["PublishedRuns"] as JArray)?.OfType<JObject>().Any(x => x.Value<bool?>("AnonymousRevoked") != true) == true)
-                        await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false);
-                    state["LastErrorCode"] = GenericErrorCode(error);
-                    if (state.Value<string>("LastErrorCode") == "GenericSourceChangedDuringCopy") state["SourceResetRequired"] = true;
-                    state["Attempt"] = Math.Min(10, state.Value<int>("Attempt") + 1);
-                    state["RetryAtUtc"] = DateTimeOffset.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, state.Value<int>("Attempt")))).ToUnixTimeSeconds();
-                    await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
+                    await GenericHandleCopyFailureAsync(b, state, target, lease, error, token).ConfigureAwait(false);
                     outcome = GenericSafe(state);
                 }
             }).ConfigureAwait(false);
             return locked.Code == 1 && outcome != null ? outcome : new JObject { ["ObjectKey"] = key, ["LastErrorCode"] = "GenericWorkerLeaseUnavailable" };
+        }
+
+        private static async Task<bool> GenericRetireStagingAsync(Binding b, JObject state, IMicroiHDFS target,
+            IMicroiLockLease lease, CancellationToken token)
+        {
+            // Save the retirement intent before either external operation. A cancellation after
+            // successful policy revocation must not lose the remaining private cleanup work.
+            state["SourceResetRequired"] = true;
+            state["LargeTransferAbandonPending"] = true;
+            state["StagingCleanupComplete"] = false;
+            await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
+            if (!await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false)) return false;
+            await GenericCleanupReadyStagingAsync(b, state, target, lease, token, true).ConfigureAwait(false);
+            state["LargeTransferAbandonPending"] = state.Value<bool?>("StagingCleanupComplete") != true;
+            await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
+            return state.Value<bool?>("LargeTransferAbandonPending") != true;
+        }
+
+        private static async Task GenericHandleCopyFailureAsync(Binding b, JObject state, IMicroiHDFS target,
+            IMicroiLockLease lease, Exception error, CancellationToken token)
+        {
+            state["HealthValidUntilUtc"] = 0;
+            state["LastErrorCode"] = GenericErrorCode(error);
+            if (new[] { "GenericSourceChangedDuringCopy", "LargeTransferSourceChanged", "CurrentPublicSourceAclRequired", "PublicSourceChangedBeforeRead" }
+                .Contains(state.Value<string>("LastErrorCode")))
+                await GenericRetireStagingAsync(b, state, target, lease, token).ConfigureAwait(false);
+            else if ((state["PublishedRuns"] as JArray)?.OfType<JObject>().Any(x => x.Value<bool?>("AnonymousRevoked") != true) == true)
+                // A transient network/unknown-write result revokes delivery, but retains signed
+                // byte capture and MPU receipts so the next tick reconciles instead of re-reading OSS.
+                await GenericRevokePublishedRunsAsync(b, state, target, lease, token).ConfigureAwait(false);
+            state["Attempt"] = Math.Min(10, state.Value<int>("Attempt") + 1);
+            state["RetryAtUtc"] = DateTimeOffset.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, state.Value<int>("Attempt")))).ToUnixTimeSeconds();
+            await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
         }
 
         private static async Task GenericCleanupReadyStagingAsync(Binding b, JObject state, IMicroiHDFS target,
@@ -227,6 +277,15 @@ namespace Microi.net
             var deleted = 0;
             foreach (var asset in (state["Assets"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                if (asset["LargeCapture"] is JObject)
+                {
+                    if (retired) await GenericAbandonLargeAssetAsync(b, state, asset, lease, token).ConfigureAwait(false);
+                    else if (asset["LargeTransfer"]?.Value<bool?>("Complete") != true)
+                        throw new InvalidOperationException("LargeTransferCleanupPending");
+                    continue;
+                }
+                if (retired && asset["LegacyFinalize"] is JObject)
+                    await GenericAbortLegacyFinalizeAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
                 var descriptor = asset["Descriptor"].ToObject<PublicSourceObjectDescriptor>();
                 var expected = PublicResourceChunkPlanner.Resume(descriptor.ObjectKey, descriptor.SourceVersion, descriptor.Size,
                     b.ConfigHash, state.Value<string>("RunId"), GenericChunkBytes, Array.Empty<NativePublicResourceChunkReceipt>()).PendingRanges;
@@ -258,7 +317,7 @@ namespace Microi.net
         {
             var code = error is InvalidOperationException || error is ResourcePolicyException ? error.Message : "GenericReplicaOperationFailed";
             if (code == "CurrentPublicSourceAclRequired" || code == "SeparatePublicSourceBucketRequired" || code == "VerifiedPublicSourceRequired") return code;
-            return code != null && System.Text.RegularExpressions.Regex.IsMatch(code, "\\A(?:Generic|PublicSource|PublicObject|ObjectKey|SourceObject|SourceVersion|SourceRange|SourceRead|AliyunPublic|Backup|VerifiedDay|Invalid|Unsupported|Missing|Forbidden|Unexpected|Encoded|Glb|Gltf|Dependency)[A-Za-z0-9]{1,90}\\z")
+            return code != null && System.Text.RegularExpressions.Regex.IsMatch(code, "\\A(?:Generic|LargeCapture|LargeTransfer|PublicSource|PublicObject|ObjectKey|SourceObject|SourceVersion|SourceRange|SourceRead|AliyunPublic|Backup|VerifiedDay|Invalid|Unsupported|Missing|Forbidden|Unexpected|Encoded|Glb|Gltf|Dependency)[A-Za-z0-9]{1,90}\\z")
                 ? code : "GenericReplicaOperationFailed";
         }
 
@@ -324,6 +383,7 @@ namespace Microi.net
             Func<FileStream, Task> use, CancellationToken token)
         {
             var size = asset.SelectToken("Descriptor.Size").Value<long>();
+            if (size > GenericLegacyObjectByteLimit) throw new InvalidOperationException("GenericWholeFilePathSizeExceeded");
             if (size > new DriveInfo(Path.GetTempPath()).AvailableFreeSpace - 64L * 1024 * 1024)
                 throw new InvalidOperationException("ReplicaScratchSpaceInsufficient");
             var path = Path.Combine(Path.GetTempPath(), "microi-generic-public-" + Guid.NewGuid().ToString("N"));
@@ -357,6 +417,12 @@ namespace Microi.net
         {
             var key = state.Value<string>("TargetPrefix") + asset.Value<string>("ObjectKey");
             var size = asset.SelectToken("Descriptor.Size").Value<long>();
+            if (size > GenericChunkBytes && size <= GenericLegacyObjectByteLimit)
+            {
+                await GenericPublishLegacyChunksAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
+                return;
+            }
+            if (size > GenericLegacyObjectByteLimit) throw new InvalidOperationException("GenericWholeFilePathSizeExceeded");
             using (var hash = new PublicResourceHashSink())
             using (var bounded = new PublicResourceBoundedWriteStream(hash, size))
             {

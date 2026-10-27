@@ -52,12 +52,21 @@ namespace Microi.net
         {
             ["ObjectKey"] = state["ObjectKey"], ["State"] = state["State"], ["Enabled"] = state["Enabled"],
             ["ResourceId"] = state["ResourceId"], ["SourceRevision"] = state["SourceRevision"],
+            ["HistoricalObjectSelection"] = state["HistoricalObjectSelection"], ["PendingHistoricalObjectSelection"] = state["PendingHistoricalObjectSelection"],
             ["CopiedBytes"] = state["CopiedBytes"], ["Qualification"] = state["Qualification"], ["OffloadPreference"] = state["OffloadPreference"],
             ["HealthValidUntilUtc"] = state["HealthValidUntilUtc"], ["LastErrorCode"] = state["LastErrorCode"],
             ["RetryAtUtc"] = state["RetryAtUtc"], ["UpdatedAtUtc"] = state["UpdatedAtUtc"],
             ["ProjectionPending"] = state["ProjectionPending"], ["StagingCleanupPending"] = state["StagingCleanupPending"],
             ["StagingCleanupComplete"] = state["StagingCleanupComplete"], ["RevocationPending"] = state["RevocationPending"],
-            ["RevocationState"] = state["RevocationState"], ["PrivateRoutingSupported"] = false
+            ["RevocationState"] = state["RevocationState"], ["LargeTransferAbandonPending"] = state["LargeTransferAbandonPending"],
+            ["LargeAssets"] = new JArray((state["Assets"] as JArray ?? new JArray()).OfType<JObject>()
+                .Where(asset => asset["LargeCapture"] is JObject).Select(asset => new JObject {
+                    ["ObjectKey"] = asset["ObjectKey"], ["Size"] = asset.SelectToken("Descriptor.Size"),
+                    ["Phase"] = asset.SelectToken("LargeTransfer.Phase") ?? asset.SelectToken("LargeCapture.Phase"),
+                    ["StagedBytes"] = asset.SelectToken("LargeCapture.StagedBytes"),
+                    ["VerifiedTargetBytes"] = asset.SelectToken("LargeTransfer.VerifiedTargetBytes"),
+                    ["PublicVerifiedChunks"] = asset.SelectToken("LargePublicVerification.VerifiedChunks"),
+                    ["Complete"] = asset.SelectToken("LargeTransfer.Complete") })), ["PrivateRoutingSupported"] = false
         };
 
         private static async Task<JArray> GenericListAsync(Binding b)
@@ -126,6 +135,7 @@ namespace Microi.net
 
         private static async Task<DosResult> GenericManageAsync(Binding b, string action, string objectKey, CancellationToken token)
         {
+            if (action == "PinHistoricalPublicObject") return await GenericPinHistoricalAsync(b, objectKey, token).ConfigureAwait(false);
             if (action == "ListPublicObjects") return new DosResult(1, await GenericListAsync(b).ConfigureAwait(false));
             objectKey = GenericPublicResourcePlanner.ObjectKey(objectKey);
             JObject outcome = null;

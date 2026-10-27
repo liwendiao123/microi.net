@@ -26,6 +26,11 @@ namespace Microi.net
             state["HealthValidUntilUtc"] = 0;
             foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
             {
+                if (asset.SelectToken("Descriptor.Size").Value<long>() > GenericLegacyObjectByteLimit)
+                {
+                    await GenericVerifyLargeDeliveryAsync(b, state, asset, lease, token).ConfigureAwait(false);
+                    continue;
+                }
                 var verifyFull = full && asset.Value<bool?>("PublicDeliveryVerified") != true;
                 var key = asset.Value<string>("ObjectKey");
                 var size = asset.SelectToken("Descriptor.Size").Value<long>();
@@ -156,6 +161,9 @@ namespace Microi.net
                     if (state == null || route.Value<string>("ResourceId") != state.Value<string>("ResourceId")
                         || route.Value<string>("SourceRevision") != state.Value<string>("SourceRevision")
                         || !((JArray)state["Assets"]).OfType<JObject>().Any(x => x.Value<string>("ObjectKey") == key)) continue;
+                    var verifiedAsset = ((JArray)state["Assets"]).OfType<JObject>().Single(x => x.Value<string>("ObjectKey") == key);
+                    row["VerifiedSha256"] = verifiedAsset["Sha256"];
+                    row["VerifiedSize"] = verifiedAsset.SelectToken("Descriptor.Size");
                     row["Url"] = GenericUrl(b, state, key); row["UseBackup"] = true;
                     row["ResourceId"] = state["ResourceId"]; row["SourceRevision"] = state["SourceRevision"];
                     row["TargetConfigHash"] = b.ConfigHash;

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.1
+ * Version: v3.1.2
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -1196,6 +1196,72 @@ var marketplaceEngineParam = function (apiEngineKey, postParam) {
 // MARKETPLACE_HDFS_PACKAGE_POINTER_V1：新版商城响应只返回不可变 HDFS 指针和
 // 短期下载地址。安装端完整下载一次后必须核对 UTF-8 字节数和 SHA-256；旧
 // AppPakcet 继续兼容，但后台任务与数据库版本快照不再复制大包正文。
+// MARKETPLACE_VERIFIED_PUBLIC_PACKAGE_ROUTE_V1
+// Resolver 只改变当次传输地址；商城源、版本快照、包指针与原始字节校验保持权威。
+function marketplacePublicPackageKey(row, sourceTenant) {
+    if (!row || String(row.PackageStorageMode || '') !== 'HdfsPublic'
+        || !(row.IsPublic === 1 || row.IsPublic === '1' || row.IsPublic === true)
+        || String(row.Visibility || '').toLowerCase() === 'private') return '';
+    var key = String(row.PackageHdfsPath || '').replace(/^\//, '');
+    if (!key || key.length > 1000 || /[\\%?#:\x00-\x20\x7f]/.test(key)) return '';
+    var parts = key.split('/');
+    if (parts.some(function (part) { return !part || part === '.' || part === '..'; })
+        || parts[0].toLowerCase() !== String(sourceTenant || '').toLowerCase()
+        || parts.indexOf('packages') < 1 || !/\.json$/.test(parts[parts.length - 1])) return '';
+    if (!/^[a-f0-9]{64}$/i.test(String(row.PackageSha256 || ''))
+        || Number(row.PackageSize) < 1 || Number(row.PackageSize) !== Math.floor(Number(row.PackageSize))
+        || Number(row.PackageSize) > 256 * 1024 * 1024) return '';
+    return key;
+}
+function marketplaceVerifiedBackupUrl(row, sourceTenant, originalUrl, resolverResult) {
+    var key = marketplacePublicPackageKey(row, sourceTenant);
+    if (!key) return originalUrl;
+    try {
+        // Jint 的 CLR 包装对象先转普通 JSON，不能对包装数组直接做 Array.isArray。
+        var result = JSON.parse(JSON.stringify(resolverResult));
+        var data = result && result.Code === 1 && result.Data;
+        var binding = data && data.Binding;
+        if (!binding || data.Protocol !== 'GenericPublicResourceRoutes/1'
+            || String(binding.StorageOwnerTenant || '').toLowerCase() !== String(sourceTenant || '').toLowerCase()
+            || !/^[a-f0-9]{64}$/.test(String(binding.TargetConfigHash || ''))
+            || data.TargetConfigHash !== binding.TargetConfigHash) return originalUrl;
+        function httpsOrigin(value) {
+            var match = /^https:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::([0-9]{1,5}))?$/.exec(String(value || ''));
+            if (!match || match[1].indexOf('.') < 0 || match[1].indexOf('..') >= 0
+                || /^[0-9.]+$/.test(match[1]) || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) return '';
+            return match[0];
+        }
+        var origin = httpsOrigin(binding.BackupOrigin);
+        var primary = httpsOrigin(binding.PrimaryBase);
+        var bucket = String(binding.PublicBucket || '');
+        if (!origin || !primary || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)
+            || bucket.indexOf('..') >= 0 || !Array.isArray(data.Routes)) return originalUrl;
+        var rows = data.Routes.filter(function (item) { return item && item.ObjectKey === key; });
+        if (rows.length !== 1) return originalUrl;
+        var route = rows[0], now = Math.floor(new Date().getTime() / 1000);
+        if (route.UseBackup !== true || route.TargetConfigHash !== binding.TargetConfigHash
+            || !/^[a-f0-9]{64}$/.test(String(route.ResourceId || ''))
+            || !/^[a-f0-9]{64}$/.test(String(route.SourceRevision || ''))
+            || !/^[a-f0-9]{64}$/i.test(String(route.VerifiedSha256 || ''))
+            || String(route.VerifiedSha256).toLowerCase() !== String(row.PackageSha256).toLowerCase()
+            || typeof route.VerifiedSize !== 'number' || route.VerifiedSize !== Number(row.PackageSize)
+            || typeof route.ExpiresAtUtc !== 'number' || route.ExpiresAtUtc !== Math.floor(route.ExpiresAtUtc)
+            || route.ExpiresAtUtc <= now || route.ExpiresAtUtc > now + 180) return originalUrl;
+        var prefix = origin + '/' + bucket + '/_microi-hotspot/public/v3/'
+            + String(binding.StorageOwnerTenant).toLowerCase() + '/' + route.ResourceId + '/' + route.SourceRevision + '/';
+        var url = String(route.Url || '');
+        if (url.indexOf(prefix) !== 0) return originalUrl;
+        var suffix = url.substring(prefix.length), slash = suffix.indexOf('/');
+        if (slash !== 32 || !/^[a-f0-9]{32}$/.test(suffix.substring(0, slash))
+            || suffix.substring(slash + 1) !== key.split('/').map(encodeURIComponent).join('/')) return originalUrl;
+        // 仅接受当前来源的完整公有对象地址，或同一 resolver 本次确认的 NAS 地址。
+        // 不把调用方的任意绝对 URL、私有签名 URL 或近似域名作为公有对象别名。
+        if (originalUrl !== primary + '/' + key && originalUrl !== url) return originalUrl;
+        return url;
+    } catch (optionalRouteError) { return originalUrl; }
+}
+// END_MARKETPLACE_VERIFIED_PUBLIC_PACKAGE_ROUTE_V1
+
 var pendingVerifiedPackageCache = null;
 var loadMarketplacePackage = function (storeModel, label) {
     storeModel = storeModel || {};
@@ -1233,6 +1299,18 @@ var loadMarketplacePackage = function (storeModel, label) {
                 }
             }
         } catch (cacheReadError) { /* 缓存非权威；故障继续完整下载校验。 */ }
+    }
+    var publicPackageKey = marketplacePublicPackageKey(storeModel, storeOsClient);
+    if (publicPackageKey) {
+        try {
+            // 只向已固定的来源查询，NAS 下载不携带来源 Token/SaaS 密钥。
+            var backupRoute = V8.Http.Post({
+                Url: marketplaceEngineUrl('mci-file-resource-public-url'),
+                PostParam: { ObjectKeys: [publicPackageKey] }, ParamType: 'json',
+                Timeout: 10, Headers: { Accept: 'application/json' }, RequireSsrfProtection: true
+            });
+            downloadUrl = marketplaceVerifiedBackupUrl(storeModel, storeOsClient, downloadUrl, backupRoute);
+        } catch (optionalRouteError) { /* 可选路由不可用时保留本次权威模型的地址。 */ }
     }
     var response = V8.Http.GetResponse({
         Url: downloadUrl,

@@ -10,8 +10,11 @@ test('已安装 AI 应用预览只使用当前租户稳定公开入口', () => {
   assert.match(marketplace, /'PreviewUrl','PublicPublishPath'/)
   assert.match(marketplace, /function findInstalledApplication\(app\)/)
   assert.match(marketplace, /const installed=installedVersion\(app\)\?findInstalledApplication\(app\):null/)
-  assert.match(marketplace, /if\(installedVersion\(app\)\)\{const installedValue=/)
-  assert.match(marketplace, /return resolveRuntimePreviewUrl\(installedValue,context\.fileServer\|\|context\.apiBase\|\|window\.location\.origin\)/)
+  assert.match(marketplace, /if\(installedVersion\(app\)\)\{\s*const installedValue=/)
+  assert.match(marketplace, /const original=resolveRuntimePreviewUrl\(installedValue,context\.fileServer\|\|context\.apiBase\|\|window\.location\.origin\)/)
+  assert.match(marketplace, /resolvePublicApplicationPreview\(original,installed,\{apiBase:context\.apiBase,osClient:context\.osClient,fileServer:context\.fileServer\}\)/)
+  assert.match(marketplace, /'ApplicationType','AppType','IsPublic'/)
+  assert.match(marketplace, /return findInstalledPreviewApplication\(app,installedApplications\.value\)/)
   assert.doesNotMatch(marketplace, /resolveRuntimePreviewUrl\(installedValue[^\n]+\|\|resolveRuntimePreviewUrl\(sourceValue/)
 })
 

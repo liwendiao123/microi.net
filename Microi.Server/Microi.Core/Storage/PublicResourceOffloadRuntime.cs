@@ -37,6 +37,8 @@ namespace Microi.net
             internal IDatabase Redis;
             internal IPublicResourceOffloadStateStore DurableStore;
             internal HttpClient DeliveryHttp = PublicHttp;
+            // 私有绑定级取数依赖只替代元数据 I/O；生产默认精确主库查询，校验不接受请求/配置覆盖。
+            internal Func<string, string, CurrentRuntimeMetadata> RuntimeMetadataReader;
         }
 
         private static async Task<Binding> BindAsync(string owner)
@@ -121,40 +123,45 @@ return 1";
         {
             if (!PublicResourceOffloadProtocol.Identifier(tenant, 64) || !PublicResourceOffloadProtocol.Identifier(appKey))
                 throw new InvalidOperationException("InvalidPublicApplicationIdentity");
-            var source = OsClientExtend.GetClient(tenant);
-            // 主租户治理只覆盖同一个已配置公有桶，不借公开文件路径跨到另一个租户的私有存储。
+            var metadata = binding.RuntimeMetadataReader == null
+                ? ReadCurrentRuntimeMetadata(binding, tenant, appKey) : binding.RuntimeMetadataReader(tenant, appKey);
+            // 即使外部取数被离线夹具替代，存储归属、唯一行和完整提交证明仍经过相同原生校验。
             foreach (var field in new[] { "AliOssPublicEndpoint", "AliOssPublicBucketName" })
-                if (source.OsClientModel.Value<string>(field) != binding.Client.OsClientModel.Value<string>(field))
+                if (metadata?.Storage?.Value<string>(field) != binding.Client.OsClientModel.Value<string>(field))
                     throw new InvalidOperationException("PublicStorageOwnerMismatch");
-            if (source.OsClientModel.Value<string>("HDFS") != "Aliyun")
+            if (metadata?.Storage?.Value<string>("HDFS") != "Aliyun")
                 throw new InvalidOperationException("PublicSourceProviderUnsupported");
-            var applications = JArray.FromObject(source.Db.FromSql("SELECT Id,AppId,AppKey,ApplicationType,IsPublic,Status,BuildStatus,PublishProtocolVersion,PublishState,CommittedPublishVersionId,CommittedRuntimeManifestHash FROM sys_microistore WHERE (AppKey=@app OR AppId=@app) AND (IsDeleted IS NULL OR IsDeleted=0)")
-                .AddInParameter("@app", appKey).ToArray());
-            if (applications.Count != 1 || !(applications[0] is JObject application)
+            var applications = metadata.Applications;
+            if (applications?.Count != 1 || !(applications[0] is JObject application)
                 || application["IsPublic"] != null && application["IsPublic"].Type != JTokenType.Null && application.Value<int>("IsPublic") != 1
-                || application.Value<string>("Status") != "Published" || application.Value<string>("BuildStatus") != "Success")
+                || application.Value<string>("Status") != "Published" || (application.Value<int?>("IsDeleted") ?? 0) != 0)
                 throw new InvalidOperationException("PublishedPublicApplicationRequired");
-            // 索引按大小写无关身份去重，但 OSS 对象路径区分大小写，必须取主库 AppKey 原拼写。
             appKey = CurrentPublicApplicationLookupKey(application, appKey);
-            var rows = source.Db.FromSql("SELECT BuildVersion,StorageMode,AssetManifestJson,AssetsJson FROM sys_microiservice WHERE MsKey=@app AND IsEnable=1 AND (IsDeleted IS NULL OR IsDeleted=0)")
-                .AddInParameter("@app", appKey).ToArray();
-            var services = JArray.FromObject(rows);
+            var services = metadata.Services;
             var committedId = application.Value<string>("CommittedPublishVersionId");
             JObject committed = null;
             if (!string.IsNullOrWhiteSpace(committedId))
             {
-                var versions = JArray.FromObject(source.Db.FromSql("SELECT Id,AppId,PublishProtocolVersion,PublishState,VersionNo,RequestFingerprint,ReleasePrefix,AssetManifestJson,RuntimeManifestHash FROM mci_ai_app_version WHERE Id=@id AND AppId=@application AND (IsDeleted IS NULL OR IsDeleted=0)")
-                    .AddInParameter("@id", committedId).AddInParameter("@application", application.Value<string>("Id")).ToArray());
-                if (versions.Count != 1 || !(versions[0] is JObject versionRow))
+                if (metadata.Versions?.Count != 1 || !(metadata.Versions[0] is JObject versionRow)
+                    || versionRow.Value<string>("Id") != committedId || versionRow.Value<string>("AppId") != application.Value<string>("Id")
+                    || (versionRow.Value<int?>("IsDeleted") ?? 0) != 0)
                     throw new InvalidOperationException("CommittedRuntimeRequired");
                 committed = versionRow;
             }
+            var changedAssets = ValidatePublicBuildAuthority(tenant, appKey, application, committed);
             var service = SelectCurrentPublicRuntimeManifest(tenant, appKey, application, committed, services);
             if (!string.Equals(service.Value<string>("StorageMode"), "file", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("FileRuntimeRequired");
             var manifestText = service.Value<string>("AssetManifestJson");
             var assetsText = service.Value<string>("AssetsJson");
             var manifest = string.IsNullOrWhiteSpace(manifestText) ? null : JObject.Parse(manifestText);
+            if (changedAssets != null && application.Value<string>("ApplicationType") == "MicroService"
+                && (manifest?.Value<int?>("SchemaVersion") != 3
+                    || manifest.Value<string>("CommittedPublishVersionId") != committedId
+                    || Number(manifest, "PublishFence") != Number(application, "PublishFence")
+                    || manifest.Value<string>("RequestFingerprint") != committed.Value<string>("RequestFingerprint")
+                    || manifest.Value<string>("RuntimeManifestHash") != committed.Value<string>("RuntimeManifestHash")))
+                throw new InvalidOperationException("CommittedRuntimeManifestMismatch");
             var assets = manifest?["Assets"] as JArray;
             if (assets == null && !string.IsNullOrWhiteSpace(assetsText)) assets = JArray.Parse(assetsText);
             if (assets == null || assets.Count == 0 || assets.Count > 10000)
@@ -186,6 +193,9 @@ return 1";
                 if (digest != committed.Value<string>("RuntimeManifestHash") || digest != application.Value<string>("CommittedRuntimeManifestHash"))
                     throw new InvalidOperationException("CommittedRuntimeManifestMismatch");
             }
+            // Changed 不能借旧 committed 证明接受已提前投影的新服务清单或同摘要的异源对象。
+            if (changedAssets != null && !JToken.DeepEquals(changedAssets, sorted))
+                throw new InvalidOperationException("CommittedRuntimeManifestMismatch");
             var identity = tenant.ToLowerInvariant() + "\n" + appKey + "\n" + version + "\n" + committedId + "\n" + sorted.ToString(Formatting.None);
             return new JObject { ["SourceTenant"] = tenant, ["AppKey"] = appKey, ["Version"] = version,
                 ["SourceRevision"] = PublicResourceOffloadProtocol.Digest(identity), ["Assets"] = sorted,
@@ -196,7 +206,7 @@ return 1";
         {
             var type = application?.Value<string>("ApplicationType");
             if (!(type == "Web" || type == "UniApp") || version == null
-                || application.Value<string>("Status") != "Published" || application.Value<string>("BuildStatus") != "Success"
+                || application.Value<string>("Status") != "Published"
                 || (application["IsPublic"]?.Type != JTokenType.Null && application["IsPublic"] != null && application.Value<int>("IsPublic") != 1)
                 || application.Value<int>("PublishProtocolVersion") != 3 || application.Value<string>("PublishState") != "Completed"
                 || application.Value<string>("AppKey") != appKey
@@ -205,6 +215,7 @@ return 1";
                 || application.Value<string>("CommittedPublishVersionId") != version.Value<string>("Id")
                 || version.Value<int>("PublishProtocolVersion") != 3 || version.Value<string>("PublishState") != "Completed")
                 throw new InvalidOperationException("CommittedPublicWebRuntimeRequired");
+            ValidatePublicBuildAuthority(tenant, appKey, application, version);
             var name = version.Value<string>("VersionNo");
             var fingerprint = version.Value<string>("RequestFingerprint");
             if (!PublicResourceOffloadProtocol.Identifier(tenant,64) || !PublicResourceOffloadProtocol.Identifier(appKey)
@@ -273,14 +284,23 @@ return 1";
                     ["WindowHours"] = 24, ["TrustedCollectorsEnabled"] = true, ["ReplicaWorkersEnabled"] = true,
                     ["RuntimeRoutingEnabled"] = true, ["PrivateRoutingSupported"] = false,
                     ["PersistentPreference"] = PersistentPreferenceMode, ["DurableStateRequired"] = true,
+                    ["HistoricalApplicationAssetsProtocol"] = "HistoricalApplicationAssets/1",
+                    ["HistoricalArchiveMaxBytes"] = HistoricalApplicationAssetProtocol.MaximumBytes,
+                    ["HistoricalArchiveAcceptedExtensions"] = new JArray(".exe", ".dmg", ".zip"),
                     ["GenericPublicObjectsProtocol"] = "GenericPublicResourceRoutes/1", ["GenericCopyResume"] = "PrivateVerifiedChunks/1",
+                    ["HistoricalPublicObjectSelection"] = GenericHistoricalSelectionMode, ["OpaqueJsonLeafSupport"] = true,
                     ["GenericStandaloneScriptSupport"] = "RequiresCurrentCommittedDependencyManifest",
                     ["GenericObjectMaxBytes"] = GenericObjectByteLimit, ["GenericDependencyMaxObjects"] = GenericAssetLimit,
-                    ["Actions"] = new JArray("Capabilities", "ProbeBackup", "Collect", "List", "Status", "Prepare", "PinHistoricalHotspot", "Disable", "Enable", "RegisterPublicObject", "EnablePublicObject", "DisablePublicObject", "ListPublicObjects"),
+                    ["GenericGroupMaxBytes"] = GenericGroupByteLimit, ["GenericWholeFileMaxBytes"] = GenericLegacyObjectByteLimit,
+                    ["GenericLargeCopyProtocol"] = "PublicResourcePinnedByteCapture/1", ["GenericResumableChunkBytes"] = GenericChunkBytes,
+                    ["Actions"] = new JArray("Capabilities", "ProbeBackup", "Collect", "List", "Status", "Prepare", "PinHistoricalHotspot", "Disable", "Enable", "RegisterPublicObject", "PinHistoricalPublicObject", "EnablePublicObject", "DisablePublicObject", "ListPublicObjects", "PinHistoricalAsset", "EnableHistoricalAsset", "DisableHistoricalAsset", "ListHistoricalAssets"),
                     ["ScheduledJobId"] = ScheduledJobId, ["SchedulerProtocol"] = "PublicResourceOffloadScheduler/1",
                     ["Scope"] = "StorageOwnerPublicRuntimeGroups", ["Retention"] = "KeepVerifiedSourceVersionUntilDisabledOrChanged"
                 });
-                if (action == "RegisterPublicObject" || action == "EnablePublicObject" || action == "DisablePublicObject" || action == "ListPublicObjects")
+                if (action == "PinHistoricalAsset" || action == "EnableHistoricalAsset" || action == "DisableHistoricalAsset" || action == "ListHistoricalAssets")
+                    return await ArchiveManageAsync(binding,action,request,cancellationToken).ConfigureAwait(false);
+                if(request["VersionId"]!=null || request["AssetPath"]!=null) return new DosResult(0,null,"UnsupportedOffloadArgument");
+                if (action == "PinHistoricalPublicObject" || action == "RegisterPublicObject" || action == "EnablePublicObject" || action == "DisablePublicObject" || action == "ListPublicObjects")
                     return await GenericManageAsync(binding, action, request.Value<string>("ObjectKey"), cancellationToken).ConfigureAwait(false);
                 if (action == "ProbeBackup")
                 {
@@ -300,7 +320,8 @@ return 1";
             catch (OperationCanceledException) { throw; }
             catch (Exception error)
             {
-                var code = error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "PublicOffloadOperationFailed";
+                var code = request.Value<string>("Action") == "PinHistoricalPublicObject" ? GenericErrorCode(error)
+                    : error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "PublicOffloadOperationFailed";
                 return new DosResult(0, null, code);
             }
         }
@@ -363,20 +384,33 @@ return 1";
                 var backupStore = MicroiEngine.HDFSFactory(HDFSType.MinIO);
                 // Adopt only the current signed v2 receipt. Unknown historical prefixes are never scanned or removed.
                 if (state != null) await RecordAppPublicationAsync(binding, state, lease).ConfigureAwait(false);
-                if (state?.Value<bool?>("Enabled") == false || state?.Value<bool?>("RevocationPending") == true)
+                if (state?.Value<bool?>("Enabled") == false || state?.Value<bool?>("RevocationPending") == true || state?.Value<bool?>("LargeTransferAbandonPending") == true)
                 {
-                    var revoked = await RevokeAppPublicationsAsync(binding, state, backupStore, lease, cancellationToken).ConfigureAwait(false);
-                    if (!revoked || state.Value<bool?>("Enabled") == false) { response = SafeState(state); return; }
+                    if (!await ProcessCurrentPendingRevocationAsync(binding,state,backupStore,lease,cancellationToken).ConfigureAwait(false))
+                    { response = SafeState(state); return; }
                 }
                 var snapshot = SourceSnapshot(binding, tenant, appKey);
                 var same = state?.Value<string>("SourceRevision") == snapshot.Value<string>("SourceRevision")
                     && state?.Value<string>("TargetConfigHash") == binding.ConfigHash && SourceBindingMatches(binding, state);
                 if (same && state.Value<string>("State") == "Ready")
                 {
-                    await RefreshHealthAsync(binding, state, cancellationToken).ConfigureAwait(false);
-                    state["LastErrorCode"] = null; state["RetryAtUtc"] = 0; state["Attempt"] = 0;
-                    await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
-                    response = SafeState(state); return;
+                    try
+                    {
+                        await RefreshHealthAsync(binding, state, cancellationToken).ConfigureAwait(false);
+                        state["LastErrorCode"] = null; state["RetryAtUtc"] = 0; state["Attempt"] = 0;
+                        await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
+                        response = SafeState(state); return;
+                    }
+                    catch (InvalidOperationException error) when(error.Message == "BackupContentTypeMismatch")
+                    {
+                        // Preserve this immutable target/run. Each existing object is
+                        // reconciled by raw SHA before a conditional NAS metadata COPY.
+                        // This never weakens MIME validation or re-downloads valid OSS bodies.
+                        state["State"]="Copying";state["HealthValidUntilUtc"]=0;
+                        state["CopiedFiles"]=0;state["CopiedBytes"]=0;
+                        state["LargeTransfers"]=null;state["PublicRangeChecks"]=null;
+                        await WriteAsync(binding,tenant,appKey,state,lease).ConfigureAwait(false);
+                    }
                 }
                 var qualification = await ReadQualificationAsync(binding, tenant, appKey).ConfigureAwait(false);
                 // 旧 Eligibility 标签和调用方传入 bool 都不是当前来源的新授权。
@@ -397,6 +431,7 @@ return 1";
                     var previous = state?["PublishedRuns"] as JArray;
                     if (state != null && !await RevokeAppPublicationsAsync(binding, state, backupStore, lease, cancellationToken).ConfigureAwait(false))
                         throw new InvalidOperationException("PublicPreviousRevocationPending");
+                    if(state!=null)await CleanupCurrentLargeTransfersAsync(binding,state,lease,cancellationToken).ConfigureAwait(false);
                     var previousState = state;
                     state = (JObject)snapshot.DeepClone();
                     PreservePersistentState(previousState,state);
@@ -421,8 +456,7 @@ return 1";
                     if (processed++ < state.Value<int>("CopiedFiles")) continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     await lease.EnsureHeldAsync().ConfigureAwait(false);
-                    await CopyVerifiedAssetAsync(sourceStore, sourceClient, backupStore, binding.Client, asset,
-                        prefix + asset.Value<string>("Path"), cancellationToken).ConfigureAwait(false);
+                    await CopyCurrentAssetInStepsAsync(binding, sourceClient, state, asset, lease, cancellationToken).ConfigureAwait(false);
                     await lease.EnsureHeldAsync().ConfigureAwait(false);
                     state["CopiedFiles"] = state.Value<int>("CopiedFiles") + 1;
                     state["CopiedBytes"] = state.Value<long>("CopiedBytes") + asset.Value<long>("Size");
@@ -438,7 +472,7 @@ return 1";
                 var permission = await replica.AllowVerifiedPublicReplicaPrefixAsync(binding.Client, prefix, lease, cancellationToken).ConfigureAwait(false);
                 if (permission.Code != 1) throw new InvalidOperationException("BackupPublicReadNotConfirmed");
                 foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
-                    await VerifyAnonymousAsync(binding, state, asset, true, cancellationToken).ConfigureAwait(false);
+                    await VerifyCurrentAssetByRangesAsync(binding, state, asset, lease, cancellationToken).ConfigureAwait(false);
                 await lease.EnsureHeldAsync().ConfigureAwait(false);
                 state["State"] = "Ready"; state["VerifiedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
@@ -450,14 +484,7 @@ return 1";
                 catch (Exception error) when (!(error is OperationCanceledException))
                 {
                     state ??= new JObject { ["SourceTenant"] = tenant, ["AppKey"] = appKey, ["State"] = "Queued", ["Enabled"] = true };
-                    state["HealthValidUntilUtc"] = 0;
-                    if (error.Message != "LegacySourceBindingUnproven"
-                        && (state["PublishedRuns"] as JArray)?.OfType<JObject>().Any(x => x.Value<bool?>("AnonymousRevoked") != true) == true)
-                        await RevokeAppPublicationsAsync(binding, state, MicroiEngine.HDFSFactory(HDFSType.MinIO), lease, cancellationToken).ConfigureAwait(false);
-                    state["LastErrorCode"] = error is InvalidOperationException && SafeCode(error.Message) ? error.Message : "ReplicaOperationFailed";
-                    var attempt = Math.Min(10, state.Value<int>("Attempt") + 1);
-                    state["Attempt"] = attempt; state["RetryAtUtc"] = DateTimeOffset.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, attempt))).ToUnixTimeSeconds();
-                    await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
+                    await HandleCurrentPreparationFailureAsync(binding,state,error,lease,cancellationToken).ConfigureAwait(false);
                     response = SafeState(state);
                 }
             }).ConfigureAwait(false);
@@ -687,7 +714,7 @@ return 1";
             ["CopiedFiles"] = state["CopiedFiles"], ["CopiedBytes"] = state["CopiedBytes"], ["Qualification"] = state["Qualification"],
             ["HealthValidUntilUtc"] = state["HealthValidUntilUtc"], ["Retention"] = state["Retention"]
             , ["Enabled"] = state["Enabled"], ["LastErrorCode"] = state["LastErrorCode"], ["RetryAtUtc"] = state["RetryAtUtc"], ["Attempt"] = state["Attempt"]
-            , ["RevocationPending"] = state["RevocationPending"], ["RevocationState"] = state["RevocationState"]
+            , ["CurrentTransfer"] = state["CurrentTransfer"], ["RevocationPending"] = state["RevocationPending"], ["RevocationState"] = state["RevocationState"]
             , ["ConfiguredSourceBinding"] = state["ConfiguredSourceBinding"], ["SourceBindingReaffirmedAtUtc"] = state["SourceBindingReaffirmedAtUtc"]
             , ["PendingSourceSelection"] = state["PendingSourceSelection"]
         };
