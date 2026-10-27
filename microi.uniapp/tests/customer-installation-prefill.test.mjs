@@ -19,6 +19,7 @@ function setup(tableName = 'diy_shouhoudd', { mode = 'Add', defaults = {}, read 
   const reads = []
   const messages = []
   const hooks = vm.runInNewContext(`${source}; ({ ...exported, initializeOrder })`, {
+    getUser: () => ({ Id: 'current-user', Name: '当前账号人员' }),
     CUSTOMER_FOLLOW_FIELDS, orderCustomerSourceValues, orderInitialCustomerDefaults, isReusedInstallationPosition,
     isRenewalOrder: () => false, isInitializedRenewalOrder: () => false,
     normalizeUploadItems: () => [], resolveOrderStatus: () => ({}), emptyOrderAmountValues: () => ({}),

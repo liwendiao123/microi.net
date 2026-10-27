@@ -874,6 +874,45 @@ function cooperationOptionKey(field, value) {
   return raw.Key ?? raw.key ?? ''
 }
 
+function isAfterSalesAdd(context) {
+  return isAfterSalesForm(context) && context.mode === 'Add' && !context.rowId
+}
+
+function afterSalesStatusKey(context, value) {
+  if (isEmptyFormValue(value)) return ''
+  const key = cooperationOptionKey(findField(context, 'Zhuangtai'), value)
+  if (!isEmptyFormValue(key)) return key
+  // 新增初始化与状态字典并行加载；待接单对应租户 ShouHouDDZT 的 Key=1。
+  if (value === '待接单') return 1
+  throw new Error('任务状态选项尚未加载，请稍后重试')
+}
+
+function initializeAfterSalesDefaults(context) {
+  if (!isAfterSalesAdd(context) || context.state.afterSalesDefaultsInitialized) return
+  const values = {}
+  if (isEmptyFormValue(context.form.Zhuangtai)) {
+    values.Zhuangtai = '待接单'
+    values.ZhuangtaiZ = 1
+  } else if (context.form.Zhuangtai === '待接单' && isEmptyFormValue(context.form.ZhuangtaiZ)) {
+    values.ZhuangtaiZ = 1
+  }
+  if (isEmptyFormValue(context.form.ZhipaiSJ)) values.ZhipaiSJ = currentTimestamp()
+  if (isEmptyFormValue(context.form.ZhipaiR)) values.ZhipaiR = getUser()?.Name || ''
+  context.patchForm(values)
+  context.state.afterSalesDefaultsInitialized = true
+}
+
+function afterSalesDefaultSubmitValues(context) {
+  if (!isAfterSalesAdd(context) || !context.state.afterSalesDefaultsInitialized) return {}
+  // 隐藏状态值也必须提交；读取当前表单，保留用户在初始化后的修改。
+  return {
+    Zhuangtai: context.form.Zhuangtai,
+    ZhuangtaiZ: afterSalesStatusKey(context, context.form.Zhuangtai),
+    ZhipaiSJ: context.form.ZhipaiSJ,
+    ZhipaiR: context.form.ZhipaiR
+  }
+}
+
 function orderProductReadScope(context) {
   return {
     ...(context.menuId ? { _SysMenuId: context.menuId } : {}),
@@ -1939,6 +1978,7 @@ export function createState() {
     renewalSubmitFields: [],
     orderValues: {},
     afterSalesCustomerInitialized: false,
+    afterSalesDefaultsInitialized: false,
     afterSalesCustomerRequestId: 0,
     afterSalesCustomerLoading: false,
     afterSalesCustomerError: '',
@@ -1958,6 +1998,7 @@ export function createState() {
 }
 
 export async function initialize(context) {
+  initializeAfterSalesDefaults(context)
   await refreshInstallationSelectorVisibility(context)
   if (isTerminationForm(context) && context.mode === 'Add' && !context.state.terminationInitialized) {
     context.state.terminationInitialized = true
@@ -2924,6 +2965,10 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isAfterSalesAdd(context) && payload?.field?.Name === 'Zhuangtai') {
+    context.patchForm({ ZhuangtaiZ: afterSalesStatusKey(context, payload.value) })
+    return { handled: true }
+  }
   if (isAfterSalesForm(context) && payload &&
     String(payload.field?.Name || '').toLowerCase() === 'kehumc') {
     // 原生控件先 change 再 select；先清理旧快照，失败时也不能留下上一客户资料。
@@ -3164,6 +3209,7 @@ export async function beforeSubmit(context) {
       ...Object.fromEntries((context.state.afterSalesCustomerFields || []).map(name => [name, context.form[name]])),
       ...Object.fromEntries((context.state.afterSalesPersonnelFields || []).map(name => [name, context.form[name]])),
       ...Object.fromEntries((context.mode === 'Add' && !context.rowId ? context.state.afterSalesSupportFields || [] : []).map(name => [name, context.form[name]])),
+      ...afterSalesDefaultSubmitValues(context),
       ...(context.state.businessLocationValues || {})
     }
   }

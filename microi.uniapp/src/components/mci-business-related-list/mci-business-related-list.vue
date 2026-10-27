@@ -239,6 +239,7 @@
       <template v-else-if="moduleKey === 'tasks'">
         <mci-task-card v-for="(row, index) in displayedRows" :key="row.Id || index"
           :item="taskCardRow(row)" :index="index" :state-class="taskStatusClass(row)"
+          :contact-label="config.contactLabel" :phone-label="config.phoneLabel"
           :actions="rowActions(row)" @open="openDetail" @phone="callPhone" @action="triggerRowAction" />
       </template>
       <template v-else-if="isProposalInstallationContext && !isPreview">
@@ -1846,6 +1847,8 @@ export default {
         this.config.titleField,
         this.config.statusField,
         this.config.summaryField,
+        this.config.contactField,
+        this.config.phoneField,
         ...(this.config.lines || []).map((item) => item.queryField || item.field),
         ...(this.config.tagFields || []).map((item) => item.queryField || item.field || item),
         ...(this.config.bottomFields || []).map((item) => item.queryField || item.field || item),
@@ -2664,8 +2667,12 @@ export default {
         planTimeText: formatDateTime(row.YujiSHSJ || row.planTime),
         address: row.XiangxiDZ || normalizeTask(row).address || row.address || '',
         serviceUser: row.ShouhouRY || row.serviceUser || '',
-        contact: row.KehuLXRR || row.LianxiR || row.contact || '',
-        phone: row.KehuDH || row.LianxiDH || row.phone || '',
+        contact: this.config.contactField
+          ? formatFieldValue(row[this.config.contactField], '', { empty: '' })
+          : row.KehuLXRR || row.LianxiR || row.contact || '',
+        phone: this.config.phoneField
+          ? row[this.config.phoneField] || ''
+          : row.KehuDH || row.LianxiDH || row.phone || '',
         deviceCount: row.deviceCount ?? null
       }
     },
