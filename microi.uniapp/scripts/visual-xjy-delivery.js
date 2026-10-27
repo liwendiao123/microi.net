@@ -446,6 +446,9 @@ const news = [
 
 const moduleRows = {
   Diy_Kehu: { rows: customers, count: customers.length, statistics: { YuqiJYJE: 571000 } },
+  Diy_LianxiR: { rows: [{ Id: 'contact-001', KehuID: 'customer-001', Xingming: '李老师', ShoujiH: '13800001234' }], count: 1, statistics: {} },
+  Diy_GenjinJL: { rows: [], count: 0, statistics: {} },
+  Diy_kehufaxx: { rows: [], count: 0, statistics: {} },
   Diy_ShouhouDD: { rows: [taskDetail], count: 7, statistics: {} },
   Diy_Dingdan: { rows: [orderDetail, { ...orderDetail, Id: 'order-002', DingdanBH: 'DD202512080033', DingdanZT: '已审批' }], count: 28, statistics: { DingdanJE: 1268000 } },
   Diy_DingdanSP: { rows: [renewalSourceProduct], count: 1, statistics: {} },
@@ -472,7 +475,7 @@ const customerDetailTable = {
 // 本地视觉替身显式声明授权菜单与表模型，不能把空菜单/统计对象当模块协议。
 const visualMenus = Object.entries(moduleRows).map(([tableName]) => ({
   Id: `visual-menu-${tableName.toLowerCase()}`,
-  Name: ({ Diy_Kehu: '我的客户', Diy_ShouhouDD: '售后任务', Diy_Dingdan: '合同订单', Diy_KehuSB: '设备列表', Diy_Tenant: '商家', diy_iot_device: 'IoT物联网设备',
+  Name: ({ Diy_Kehu: '我的客户', Diy_LianxiR: '联系人', Diy_GenjinJL: '跟进记录', Diy_kehufaxx: '需求方案', Diy_ShouhouDD: '售后任务', Diy_Dingdan: '合同订单', Diy_KehuSB: '设备列表', Diy_Tenant: '商家', diy_iot_device: 'IoT物联网设备',
     Diy_DingdanSP: '订单商品', diy_shebeiwz: '订单商品安装位置', diy_dingdansphc: '订单耗材', diy_dingdanxq_relation: '合同订单相关续签订单' })[tableName],
   DiyTableId: `visual-table-${tableName.toLowerCase()}`, DiyTableName: tableName,
   ModuleEngineKey: tableName, Display: 1, AppDisplay: 1,
@@ -526,7 +529,7 @@ function visualFields(tableKey) {
     { Id: 'iot-name', Name: 'DeviceName', Label: '设备名称', Component: 'Text', Visible: 1, AppVisible: 1, Config: '{}' },
     { Id: 'iot-provider', Name: 'Provider', Label: 'IoT厂商', Component: 'Radio', Visible: 1, AppVisible: 1, Config: '{}', Data: 'xinjiyuan|新纪源,yuelong|跃龙（万能板）,yunque|云雀（世虹）' }
   ];
-  const row = visualRowsByTable[normalized];
+  const row = visualRowsByTable[normalized] || Object.entries(moduleRows).find(([name]) => name.toLowerCase() === normalized)?.[1].rows[0];
   if (!row) return [];
   const labels = { KehuMC: '客户名称', TenantName: '商家名称', LianxiR: '联系人', LianxiRDH: '联系电话', LianxiDH: '联系电话', KehuLX: '客户类型', FuzeR: '负责人', Chengshi: '城市', Zhuangtai: '状态', DingdanBH: '订单编号', DingdanJE: '订单金额',
     HetongBH: '合同编号', DingdanZT: '订单状态', XinLDD: '订单类型', DingdanHZFS: '合作方式', XiadanRQ: '下单日期',
@@ -539,12 +542,21 @@ function visualFields(tableKey) {
     Id: `visual-field-${normalized}-${Name}`, Name, TableName: table.Name,
     Label: labels[Name] || Name, Component: Name === 'Chengshi' ? 'Address' : typeof row[Name] === 'number' ? 'NumberText' : 'Text',
     Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}',
-    ...(normalized === 'diy_kehu' ? { Tab: ['LianxiR', 'LianxiDH'].includes(Name) ? 'customer-contacts' : 'customer-basic' } : {})
+    ...(normalized === 'diy_kehu' ? { Tab: 'customer-basic' } : {})
   }));
   if (normalized === 'diy_shouhoudd') fields.push(visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100));
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
     TableChildTableId: 'visual-table-diy_dingdan', TableChildSysMenuId: 'visual-menu-diy_dingdan', TableChildSysMenuName: '合同订单', TableChildFkFieldName: 'KehuID', TableChild: { PrimaryTableFieldName: 'Id' }
   }) });
+  // 与客户详情的实际配置一致：每个关联 Tab 都有子表，覆盖有数据和空列表两种状态。
+  if (normalized === 'diy_kehu') fields.push(...[
+    ['Contacts', '联系人', 'Diy_LianxiR', 'customer-contacts'],
+    ['Visits', '跟进记录', 'Diy_GenjinJL', 'customer-visits'],
+    ['Proposals', '需求方案', 'Diy_kehufaxx', 'customer-proposals'],
+    ['Devices', '设备列表', 'Diy_KehuSB', 'customer-devices']
+  ].map(([name, label, tableName, tab], index) => ({
+    ...visualChildField(name, label, tableName, 'KehuID', 110 + index), Tab: tab
+  })));
   if (normalized === 'diy_dingdan') {
     const dateLabels = { HetongKSSJ: '合同开始时间', HetongJSSJ: '合同结束时间', FuwuKSSJ: '服务开始时间', FuwuJSSJ: '服务结束时间' };
     fields.forEach(field => {
@@ -1377,6 +1389,9 @@ function buildMockResponse(request) {
   if (lowerUrl.includes('gettabledata') && String(table).toLowerCase() === 'diy_dingdan') {
     return { Code: 1, Data: [orderDetail], DataCount: 1 };
   }
+  if (lowerUrl.includes('gettabledata') && String(table).toLowerCase() === 'diy_lianxir') {
+    return { Code: 1, Data: moduleRows.Diy_LianxiR.rows, DataCount: moduleRows.Diy_LianxiR.count };
+  }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
     if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
       ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
@@ -1974,15 +1989,50 @@ async function testCustomerContractCollapse(cdp, viewport) {
     });
     if (!result.result.value) fail(`Customer detail tab was not found: ${label}`);
   };
+  const assertRelatedContentVisible = async () => {
+    const inspect = `(() => {
+      const panel = document.querySelector('.detail-page .related-tab-panel');
+      const list = panel?.querySelector('.related-business-list');
+      const body = list?.querySelector('.related-list-body');
+      const content = body?.querySelector('.related-data-list, .related-empty');
+      const actions = document.querySelector('.detail-page .bottom-actions');
+      if (!panel || !list || !body || !content) return { ok: false, missingContent: true, text: panel?.innerText };
+      const panelRect = panel.getBoundingClientRect(), listRect = list.getBoundingClientRect();
+      const bodyRect = body.getBoundingClientRect(), contentRect = content.getBoundingClientRect();
+      const bottom = actions?.getBoundingClientRect().top || window.innerHeight;
+      return { ok: panelRect.height >= 120 && listRect.height >= 120 && bodyRect.height > 40 &&
+        bodyRect.bottom <= bottom + 2 && contentRect.top < bodyRect.bottom &&
+        contentRect.bottom > bodyRect.top && content.innerText.trim().length > 0 &&
+        !content.innerText.includes('重新加载'),
+        tab: document.querySelector('.detail-page .related-tabs__item--active')?.innerText,
+        panel: panelRect.toJSON(), list: listRect.toJSON(), body: bodyRect.toJSON(),
+        content: contentRect.toJSON(), bottom, text: content.innerText };
+    })()`;
+    try {
+      await waitForExpression(cdp, `(${inspect}).ok`);
+    } catch (error) {
+      const state = await cdp.send('Runtime.evaluate', { expression: inspect, returnByValue: true });
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      fs.writeFileSync(path.join(outputRoot, `customer-tab-failure-${viewport.name}.png`), Buffer.from(shot.data, 'base64'));
+      fail(`Customer related tab is blank or clipped: ${JSON.stringify(state.result.value)}`);
+    }
+  };
   for (const label of ['联系人', '跟进记录', '需求方案', '订单列表', '设备列表']) {
     await selectTab(label);
     await waitForExpression(cdp, `document.querySelector('.detail-page .related-tabs__item--active')?.innerText === ${JSON.stringify(label)} && !document.querySelector('.detail-page .contract-totals')`);
+    await assertRelatedContentVisible();
     if (label === '联系人') {
       await delay(250);
       const otherTabShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       fs.writeFileSync(path.join(outputRoot, `customer-detail-contacts-${viewport.name}.png`), Buffer.from(otherTabShot.data, 'base64'));
     }
   }
+  // 切换期间不等待关联请求完成，覆盖旧组件卸载和新 Tab 首帧布局的竞争。
+  for (let round = 0; round < 3; round += 1) {
+    for (const label of ['基本信息', '订单列表', '需求方案', '联系人', '设备列表']) await selectTab(label);
+    await assertRelatedContentVisible();
+  }
+  console.log(`PASS customer-related-tab-content ${viewport.name} -> five visible tabs and 15 rapid switches`);
   await selectTab('基本信息');
   await waitForExpression(cdp, `document.querySelector('.detail-page .related-tabs__item--active')?.innerText === '基本信息' && document.querySelector('.detail-page .contract-totals__toggle')?.getAttribute('aria-expanded') === 'false'`);
   console.log(`PASS customer-contract-tabs ${viewport.name} -> basic visible, five other tabs hidden, basic restored`);

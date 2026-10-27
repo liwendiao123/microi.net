@@ -1332,6 +1332,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				standaloneRelatedFilterOpen: false,
 				relatedListViewportHeight: 0,
 				relatedViewportMeasureTimers: [],
+				relatedViewportMeasureId: 0,
 				customerClaimIcon: icon('business/kehu.png'),
 				customerReleaseIcon: icon('business/xiezuo.png')
 			}
@@ -2009,10 +2010,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.scheduleRelatedViewportMeasure()
 		},
 		onHide() {
+			this.clearRelatedViewportMeasureTimers()
 			// 离开页面后销毁控制会话，阻止迟到的准备响应继续下发；返回时只重读权威状态。
 			this.deviceControlsActive = false
 		},
 		onReady() {
+			this.scheduleRelatedViewportMeasure()
+		},
+		onResize() {
 			this.scheduleRelatedViewportMeasure()
 		},
 		onUnload() {
@@ -2021,23 +2026,35 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		},
 		methods: {
 			clearRelatedViewportMeasureTimers() {
+				this.relatedViewportMeasureId += 1
 				this.relatedViewportMeasureTimers.forEach((timer) => clearTimeout(timer))
 				this.relatedViewportMeasureTimers = []
 			},
 			scheduleRelatedViewportMeasure() {
-				if (!this.standaloneListMode) return
 				this.clearRelatedViewportMeasureTimers()
+				if (!this.standaloneListMode) return
 				this.relatedViewportMeasureTimers = [0, 80, 220].map((delay) => setTimeout(() => {
 					this.measureRelatedViewport()
 				}, delay))
 			},
 			measureRelatedViewport() {
 				if (!this.standaloneListMode || typeof uni.createSelectorQuery !== 'function') return
+				const requestId = ++this.relatedViewportMeasureId
+				const tabKey = this.activeFormTabKey
+				const isCurrent = () => this.standaloneListMode && requestId === this.relatedViewportMeasureId && tabKey === this.activeFormTabKey
 				this.$nextTick(() => {
-					uni.createSelectorQuery().in(this).select('.related-tab-panel').boundingClientRect((rect) => {
-						const height = Math.floor(Number(rect && rect.height))
+					if (!isCurrent()) return
+					const query = uni.createSelectorQuery().in(this)
+					query.select('.detail-scroll').boundingClientRect()
+					query.select('.related-tab-panel').boundingClientRect()
+					query.exec((rects) => {
+						if (!isCurrent()) return
+						const [container, panel] = rects || []
+						if (!container || !panel) return
+						// 小程序切换 Tab 首帧可能还未撑开子表；从父容器剩余空间计算，不能依赖子表自身高度。
+						const height = Math.floor(Number(container.bottom) - Number(panel.top))
 						if (Number.isFinite(height) && height >= 120) this.relatedListViewportHeight = height
-					}).exec()
+					})
 				})
 			},
 			tenantDetailFormContext() {
@@ -2384,6 +2401,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			selectFormTab(tab) {
 				if (!tab || !tab.key) return
+				this.clearRelatedViewportMeasureTimers()
+				this.relatedListViewportHeight = 0
 				this.emptyFormTabRequestId += 1
 				this.emptyFormTabLoading = false
 				this.emptyFormTabMessage = ''
@@ -2955,6 +2974,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	}
 
 	.detail-scroll--locked {
+		display: flex;
+		flex-direction: column;
 		overflow: hidden;
 	}
 
@@ -2966,7 +2987,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	.detail-page--standalone-list .detail-scroll-content {
 		display: flex;
 		flex-direction: column;
-		height: 100%;
+		flex: 1;
+		height: 0;
 		min-height: 0;
 		overflow: hidden;
 	}
