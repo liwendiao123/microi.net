@@ -223,6 +223,8 @@ const ORDER_FIELDS = {
   customerName: 'KehuMC',
   contact: 'LianxiR',
   contactPhone: 'LianxiDH',
+  installationContact: 'AnzhuangLXR',
+  installationPhone: 'AnzhuangLXRDH',
   city: 'Chengshi',
   address: 'XiangxiDZ',
   owner: 'YewuY',
@@ -248,6 +250,7 @@ const ORDER_FIELDS = {
 }
 const ORDER_CUSTOMER_SELECT_FIELDS = [
   'Id', 'KehuMC', 'LianxiR', 'LianxiDH', 'Chengshi', 'XiangxiDZ',
+  'AnzhuangLXR', 'AnzhuangLXRDH',
   'FuzeR', 'FuzeRID', 'FuzeRDH',
   'ZhuanshuKF', 'ZhuanshuKFID', 'ZhuanshuKFDH',
   'ShouhouRY', 'ShouhouRYID', 'ShouhouRYDH'
@@ -662,6 +665,8 @@ function orderCustomerValues(context, row = {}, cleared = false) {
     customerName: '客户名称',
     contact: '联系人',
     contactPhone: '联系电话',
+    installationContact: '安装联系人',
+    installationPhone: '安装联系人电话',
     city: '城市',
     address: '详细地址',
     owner: '负责人',
@@ -688,6 +693,60 @@ function applyOrderValues(context, values = {}) {
     ...values
   }
   return values
+}
+
+function afterSalesCustomerValues(context, row = {}) {
+  const values = orderCustomerSourceValues(row)
+  return {
+    [fieldName(context, 'KehuID', '客户Id')]: values.customerId,
+    [fieldName(context, 'KehuMC', '客户名称')]: values.customerName,
+    [fieldName(context, 'AnzhuangLXR', '安装联系人')]: values.installationContact,
+    [fieldName(context, 'AnzhuangLXRDH', '安装联系人电话')]: values.installationPhone,
+    [fieldName(context, 'Chengshi', '城市')]: values.city,
+    [fieldName(context, 'Dizhi', '地址')]: values.address
+  }
+}
+
+function applyAfterSalesCustomer(context, values) {
+  context.patchForm(values)
+  context.state.afterSalesCustomerFields = Object.keys(values)
+  // 切换客户后不能让之前手动定位的地址在提交阶段覆盖新客户地址。
+  context.state.businessLocationValues = {}
+}
+
+async function loadAfterSalesCustomer(context, row, initial = false) {
+  const requestId = (context.state.afterSalesCustomerRequestId || 0) + 1
+  context.state.afterSalesCustomerRequestId = requestId
+  context.state.afterSalesCustomerError = ''
+  const customerId = personValue(row, ['Id', 'ID', 'id', 'KehuID', 'KehuId'])
+  context.state.afterSalesCustomerLoading = Boolean(customerId)
+  try {
+    if (customerId) {
+      const result = await V8.FormEngine.GetFormData(CUSTOMER_TABLE, {
+        Id: customerId,
+        _SelectFields: ['Id', 'KehuMC', 'AnzhuangLXR', 'AnzhuangLXRDH', 'Chengshi', 'XiangxiDZ']
+      })
+      if (requestId !== context.state.afterSalesCustomerRequestId) return
+      if (!result || Number(result.Code) !== 1 || !result.Data) {
+        throw new Error(result?.Msg || '客户资料读取失败，请重新选择客户')
+      }
+      row = result.Data
+    }
+    // 客户选择与清空都递增代次，慢请求不能把旧客户资料回填到新选择。
+    if (requestId !== context.state.afterSalesCustomerRequestId) return
+    const values = afterSalesCustomerValues(context, row)
+    applyAfterSalesCustomer(context, initial
+      ? orderInitialCustomerDefaults(values, context.defaultValues)
+      : values)
+  } catch (error) {
+    if (requestId !== context.state.afterSalesCustomerRequestId) return
+    context.state.afterSalesCustomerError = error?.message || error?.Msg || '客户资料读取失败，请重新选择客户'
+    throw new Error(context.state.afterSalesCustomerError)
+  } finally {
+    if (requestId === context.state.afterSalesCustomerRequestId) {
+      context.state.afterSalesCustomerLoading = false
+    }
+  }
 }
 
 async function initializeOrder(context) {
@@ -1879,6 +1938,11 @@ export function createState() {
     orderDraftLifecycle: null,
     renewalSubmitFields: [],
     orderValues: {},
+    afterSalesCustomerInitialized: false,
+    afterSalesCustomerRequestId: 0,
+    afterSalesCustomerLoading: false,
+    afterSalesCustomerError: '',
+    afterSalesCustomerFields: [],
     orderSummaryValues: null,
     installationSelectorVisible: false,
     installationSelectorVisibilityRequestId: 0,
@@ -1923,6 +1987,13 @@ export async function initialize(context) {
   if (isOrderAdd(context) && !context.state.orderInitialized) {
     await initializeOrder(context)
     context.state.orderInitialized = true
+  }
+  // 客户详情的“客户服务数据”和首页“我的任务”共用新增表单；编辑保留任务自己的快照。
+  if (isAfterSalesForm(context) && context.mode === 'Add' && !context.rowId &&
+    !context.state.afterSalesCustomerInitialized) {
+    const customerId = context.form[fieldName(context, 'KehuID', '客户Id')]
+    if (customerId) await loadAfterSalesCustomer(context, { Id: customerId }, true)
+    context.state.afterSalesCustomerInitialized = true
   }
   if (isOrderForm(context)) {
     // 首次打开按双日期预览订单状态，实际合同断约状态保持服务端原值。
@@ -2611,6 +2682,15 @@ export async function handleFieldSelect(context, payload) {
     return { handled: true }
   }
   if (isAfterSalesForm(context) && payload && !payload.multiple &&
+    String(payload.field?.Name || '').toLowerCase() === 'kehumc') {
+    try {
+      await loadAfterSalesCustomer(context, payload.cleared ? {} : selectedRow(payload))
+    } catch (error) {
+      uni.showToast({ title: error.message, icon: 'none' })
+    }
+    return { handled: true }
+  }
+  if (isAfterSalesForm(context) && payload && !payload.multiple &&
     String(payload.field?.Name || '').toLowerCase() === 'shouhoury') {
     // 小程序不执行后台字段 V8，使用同一选项原始行回填；清空或无电话时不能保留上一人的资料。
     const row = payload.cleared ? {} : selectedRow(payload)
@@ -2822,6 +2902,17 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isAfterSalesForm(context) && payload &&
+    String(payload.field?.Name || '').toLowerCase() === 'kehumc') {
+    // 原生控件先 change 再 select；先清理旧快照，失败时也不能留下上一客户资料。
+    context.state.afterSalesCustomerRequestId = (context.state.afterSalesCustomerRequestId || 0) + 1
+    context.state.afterSalesCustomerLoading = false
+    context.state.afterSalesCustomerError = ''
+    const values = afterSalesCustomerValues(context)
+    delete values[fieldName(context, 'KehuMC', '客户名称')]
+    applyAfterSalesCustomer(context, values)
+    return { handled: true }
+  }
   if (isOrderForm(context) && isRenewalOrder(context.form) &&
     ['RenewalTermMonths', 'FuwuKSSJ'].includes(payload?.field?.Name)) {
     try { context.patchForm(renewalDateValues({ ...context.form, [payload.field.Name]: payload.value })) }
@@ -3045,7 +3136,10 @@ export async function beforeSubmit(context) {
   }
   if (isAfterSalesForm(context)) {
     if (context.state.locating) throw new Error('正在获取位置，请稍候')
+    if (context.state.afterSalesCustomerLoading) throw new Error('正在读取客户资料，请稍候')
+    if (context.state.afterSalesCustomerError) throw new Error(context.state.afterSalesCustomerError)
     return {
+      ...Object.fromEntries((context.state.afterSalesCustomerFields || []).map(name => [name, context.form[name]])),
       ...Object.fromEntries((context.state.afterSalesPersonnelFields || []).map(name => [name, context.form[name]])),
       ...(context.state.businessLocationValues || {})
     }
@@ -3237,12 +3331,17 @@ export async function afterSubmit(context) {
 }
 
 export function getBusyMessage(context) {
+  if (isAfterSalesForm(context) && context.state.afterSalesCustomerLoading) return '正在读取客户资料，请稍候'
   if (isOrderProductForm(context)) return context.state.orderProductPricing?.busy() || ''
   if (isOrderAdd(context) && !context.state.orderDraftReady) return '正在初始化订单资料，请稍候'
   return context.state && context.state.locating ? '正在获取位置，请稍候' : ''
 }
 
 export function dispose(context) {
+  if (isAfterSalesForm(context)) {
+    context.state.afterSalesCustomerRequestId = (context.state.afterSalesCustomerRequestId || 0) + 1
+    context.state.afterSalesCustomerLoading = false
+  }
   if (isOrderProductForm(context)) context.state.orderProductPricing?.dispose()
   if (isOrderForm(context)) {
     // 正式订单也会异步回读金额，离开页面后必须使迟到响应失效。

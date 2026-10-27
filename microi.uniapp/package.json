@@ -49,7 +49,7 @@
     "check:tabbar": "node scripts/check-custom-tabbar-state.cjs",
     "check:ai-assistant-visibility": "node --test scripts/test-ai-assistant-visibility.mjs",
     "check:xjy-order-product-cooperation": "node scripts/check-xjy-order-product-cooperation.mjs && node --test scripts/test-order-product-pricing.mjs",
-    "check:xjy-order-contract": "node --test scripts/test-xjy-order-contract.mjs scripts/test-contract-termination.mjs",
+    "check:xjy-order-contract": "node --test scripts/test-xjy-order-contract.mjs scripts/test-contract-termination.mjs tests/customer-installation-prefill.test.mjs",
     "check:xjy-order-renewal": "node --test scripts/test-order-renewal.mjs scripts/test-order-renewal-form.mjs scripts/test-xjy-order-renewal-navigation.mjs scripts/test-order-product-pricing.mjs",
     "check:xjy-proposal-installation-points": "node --test scripts/test-proposal-installation-points.mjs scripts/test-proposal-device-linkage.mjs scripts/test-form-subsections.mjs scripts/test-child-form-drafts.mjs",
     "check:xjy-order-approval": "node --test scripts/test-order-approval-permission.mjs tests/installation-task-contact.test.mjs && node scripts/check-xjy-order-approval.mjs",
