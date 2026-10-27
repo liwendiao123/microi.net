@@ -2,18 +2,18 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.0.3
+ * Version: v1.0.4
  * Function:
- * - 保留售后任务原初始化；新增显示客服 ID 选择器，编辑详情显示姓名快照，客服电话只读。
+ * - 保留售后任务原初始化；使用姓名选择框联动隐藏客服 ID 和电话，详情只展示姓名，已保存任务仍通过转交客服变更。
  */
 
-// 新增使用 ID 选择器；已有任务保留姓名快照，不能借普通编辑绕过客服转交。
+// 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
 if (V8.LoadMode !== 'Design') {
   var supportAdding = V8.FormMode === 'Add';
-  V8.FieldSet('HouxuFZRID', 'Visible', supportAdding);
-  V8.FieldSet('HouxuFZRID', 'Readonly', !supportAdding);
-  V8.FieldSet('HouxuFZR', 'Visible', !supportAdding);
-  V8.FieldSet('HouxuFZR', 'Readonly', true);
+  V8.FieldSet('HouxuFZRID', 'Visible', false);
+  V8.FieldSet('HouxuFZRID', 'Readonly', true);
+  V8.FieldSet('HouxuFZR', 'Visible', true);
+  V8.FieldSet('HouxuFZR', 'Readonly', !supportAdding);
   V8.FieldSet('HouxuFZRDH', 'Readonly', true);
 }
 
@@ -29,6 +29,7 @@ if (V8.FormMode === 'Add') {
   V8.FormSet('ShangjiaYSSJ', V8.Extend.GetDateTimeNow('yyyy-MM-dd hh:mm:ss'));
   //客户验收时间
   V8.FormSet('KehuYSSJ', V8.Extend.GetDateTimeNow('yyyy-MM-dd hh:mm:ss'));
+  V8.FormSet('Zhuangtai','待接单');
 }
 
 

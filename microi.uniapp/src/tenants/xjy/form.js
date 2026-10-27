@@ -2299,9 +2299,9 @@ export function getFieldPresentation(context, field) {
   if (isAfterSalesForm(context)) {
     const name = String(field?.Name || '').toLowerCase()
     const adding = context.mode === 'Add' && !context.rowId
-    // 新增用稳定 ID 选人；编辑显示姓名快照，人员变更必须进入受控转交流程。
-    if (name === 'houxufzrid') return { visible: adding, readonly: !adding }
-    if (name === 'houxufzr') return { visible: !adding, readonly: true }
+    // 与服务人员使用相同的姓名选择方式；ID 永远是隐藏关联值，不能在详情里直接显示。
+    if (name === 'houxufzrid') return { visible: false, readonly: true }
+    if (name === 'houxufzr') return { visible: true, readonly: !adding }
     if (name === 'houxufzrdh') return { readonly: true }
   }
   if (isInstallationPositionForm(context) && isReusedInstallationPosition(context.form) &&
@@ -2644,7 +2644,7 @@ export async function runFieldAction(context, field, action) {
 
 export async function handleFieldSelect(context, payload) {
   if (isAfterSalesForm(context) && payload && !payload.multiple &&
-    String(payload.field?.Name || '').toLowerCase() === 'houxufzrid') {
+    String(payload.field?.Name || '').toLowerCase() === 'houxufzr') {
     if (context.mode !== 'Add' || context.rowId) throw new Error('已保存任务请通过“转交客服”更换负责人')
     const row = payload.cleared ? {} : selectedRow(payload)
     const values = {
@@ -2653,7 +2653,7 @@ export async function handleFieldSelect(context, payload) {
       HouxuFZRDH: personValue(row, PERSON_PHONE_KEYS)
     }
     context.patchForm(values)
-    // 显式提交隐藏姓名和只读电话；后端按 ID 重读，禁止信任客户端快照作为授权。
+    // 显式提交隐藏 ID 和只读电话；后端按 ID 重读，禁止信任客户端快照作为授权。
     context.state.afterSalesSupportFields = Object.keys(values)
     return { handled: true }
   }
