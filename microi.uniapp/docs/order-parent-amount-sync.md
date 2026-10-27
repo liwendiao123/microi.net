@@ -55,3 +55,24 @@ node scripts/check-architecture.mjs
 V8 源码位于工作区 `Microi-V8-Engine/集福鲤平台 (api.jifulii.com)/xjy.Product.Internal/表单引擎/订单商品（Diy_DingdanSP）/表单V8事件/`，该同步目录按现有规则不进入根仓索引。测试和本说明保留本地提交；遵照用户“只保留本地提交”，不推送远端。
 
 本次为租户业务修复，应用商城、平台官方文档、Skills 和 MCP 协议均不需要扩展。CLI/Skills/MCP 6.1.7，后台更新投递返回 recent-completed，未宣称已重新在线确认 npm 最新版本。
+
+## 小程序返回父订单的金额刷新补齐
+
+2026-10-27，用户追加要求同步修改小程序。共享后端事件已经覆盖小程序保存，但小程序原生表单的 `onShow → refreshDerivedValues` 只刷新合作方式与安装位置，未刷新已打开父订单中的金额。
+
+- 在 `src/tenants/xjy/order-summary.mjs` 增加正式订单金额读取，携带当前菜单与完整子表授权，仅回读父订单五个派生金额字段。沿用服务端汇总口径，不从分页商品列表重新计算。
+- 在 `src/tenants/xjy/form.js` 的返回刷新钩子中合并金额快照；保留未保存的备注、联系人等字段。草稿不查询尚未存在的正式订单，显示快照不加入额外提交覆盖。
+- 零金额正常清除旧值；接口失败、字段缺失、记录不匹配或非法数值时保留页面并提示重试。较旧请求和页面销毁后的迟到响应不会覆盖新结果。
+- 只读回查时，该合同已由后续业务操作变为两条租赁商品：`2500 × 1 + 1000 × 2 = 4500`，原价为 `5500 × 1 + 1500 × 2 = 8500`，父订单当前值一致。本轮未改动这些业务数据，也未将它回退到先前单商品示例的 1000 元。
+
+新增 7 项回归全部通过，直接执行原生页面真实 `onShow` 与租户表单钩子。客户安装资料相关回归亦通过，未覆盖共享工作区中的其它修改。扩展检查命令如下：
+
+```sh
+node --test scripts/test-order-renewal-form.mjs scripts/test-order-product-pricing.mjs scripts/test-native-form-return.mjs scripts/test-related-form-save-refresh.mjs tests/order-parent-amount-sync.test.cjs tests/order-product-price-save.test.cjs
+node scripts/check-architecture.mjs
+npm run check:ui
+```
+
+扩展测试 115 项中 114 项通过，既有 `test-related-form-save-refresh.mjs` 因缺少历史 Git 对象 `a7f23e6b4` 无法运行。架构检查通过。完整 `check:ui` 在既有 `test-business-menu-isolation.mjs` 因缺少 `44096d7a1` 中断；未修改或跳过这些检查。
+
+本轮没有完成小程序编译、上传、审核或发布：构建前可用内存一度仅约 0.6 GiB，后续约 2.1 GiB，仍不足以同时满足构建进程预算和工作区资源规范要求的至少 1.5 GiB 系统安全余量。未结束其它任务进程。源码改动需要重新打包并上传小程序后才在客户端生效，不能把后端已生效等同于前端已发布。只保留本地提交，不推送远端仓库。

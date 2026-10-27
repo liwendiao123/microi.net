@@ -66,6 +66,7 @@ import {
 } from './order-product-cooperation.mjs'
 import {
   emptyOrderAmountValues,
+  loadOrderAmountValues,
   orderSummarySubmitValues,
   orderSummaryValues
 } from './order-summary.mjs'
@@ -3191,7 +3192,19 @@ export async function refreshDerivedValues(context) {
   const orderId = context.rowId || context.form.Id || context.defaultValues?.Id || ''
   const requestId = Number(context.state.orderSummaryRequestId || 0) + 1
   context.state.orderSummaryRequestId = requestId
-  const values = await loadOrderSummaryValues(orderId, context)
+  let values
+  try {
+    // 子表返回会触发本钩子；金额读取父订单权威快照，不从分页商品列表再次算一套总价。
+    const [summary, amounts] = await Promise.all([
+      loadOrderSummaryValues(orderId, context),
+      loadOrderAmountValues(context, V8.FormEngine)
+    ])
+    values = { ...summary, ...amounts }
+  } catch (error) {
+    if (requestId !== context.state.orderSummaryRequestId || context.state.orderDraftDisposed) return {}
+    uni.showToast({ title: error?.message || '订单汇总刷新失败，请重新打开订单', icon: 'none' })
+    throw error
+  }
   if (requestId !== context.state.orderSummaryRequestId || context.state.orderDraftDisposed) return {}
   context.state.orderSummaryValues = values
   context.patchForm(values)
@@ -3215,8 +3228,12 @@ export function getBusyMessage(context) {
 
 export function dispose(context) {
   if (isOrderProductForm(context)) context.state.orderProductPricing?.dispose()
-  if (isOrderForm(context) && context.state.orderDraftLifecycle) {
+  if (isOrderForm(context)) {
+    // 正式订单也会异步回读金额，离开页面后必须使迟到响应失效。
     context.state.orderDraftDisposed = true
+    context.state.orderSummaryRequestId = (context.state.orderSummaryRequestId || 0) + 1
+  }
+  if (isOrderForm(context) && context.state.orderDraftLifecycle) {
     const id = context.state.orderDraftId || context.draftRowId || context.form.Id
     context.state.orderDraftLifecycle.cancel(id).catch(() => {
       // 网络中断仍由服务端过期回收兜底，不能改设备或原合同来伪装取消成功。
