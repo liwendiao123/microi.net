@@ -208,7 +208,12 @@
 				</view>
 
 				<view v-for="relatedTab in standaloneRelatedTabs" :key="relatedTab.key" class="related-tab-panel">
-					<mci-business-related-list v-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
+					<view v-if="relatedTab.type === 'child' && relatedTabFailure.key === relatedTab.key" class="empty-form-tab-state related-tab-failure">
+						<text>{{ relatedTabFailure.message }}</text>
+						<button @tap="retryRelatedTab"><text aria-hidden="true">↻ </text>重新加载</button>
+					</view>
+					<mci-business-related-list v-else-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
+						:key="`${relatedTab.key}:${relatedTabRenderKey}`"
 						class="standalone-related-list"
 						:field="relatedTab.field"
 						:parent-id="detail.Id || id" :parent-form="detail" :parent-menu-id="menuId"
@@ -301,7 +306,7 @@
 					class="action-button action-button--danger action-button--with-icon" :disabled="submitting"
 					@tap="releaseCustomer">
 					<image class="action-button__icon" :src="customerReleaseIcon" mode="aspectFit" />
-					<text>{{ submitting ? '移入中...' : '移入公海' }}</text>
+					<text>移入公海</text>
 				</button>
 				<button v-if="hasCustomerMoreActions"
 					class="action-button action-button--more action-button--with-icon" hover-class="action-button--pressed"
@@ -437,7 +442,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		canEditMenuRecord,
 		executeBusinessRowAction,
 		loadApprovalOpinions
-	} from './utils/xjy-row-actions.js'
+	} from '@/tenants/xjy/row-actions.js'
+	import relatedTabRecovery from '@/platform/related-tab-recovery.js'
 	import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 	import { customerCaseChildField } from '@/tenants/xjy/native-table.js'
 	import XjyCustomerContractTotals from '@/tenants/xjy/components/customer-contract-totals.vue'
@@ -1290,7 +1296,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/detail') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/detail') },
 		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyDeviceIoTActions, XjyDeviceIoTControls },
-		mixins: [themeMixin],
+		mixins: [themeMixin, relatedTabRecovery],
 		data() {
 			return {
 				statusBarHeight: 0,
@@ -1332,6 +1338,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				standaloneRelatedFilterOpen: false,
 				relatedListViewportHeight: 0,
 				relatedViewportMeasureTimers: [],
+				relatedViewportMeasureId: 0,
 				customerClaimIcon: icon('business/kehu.png'),
 				customerReleaseIcon: icon('business/xiezuo.png')
 			}
@@ -1564,7 +1571,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return !this.loading && !this.error && isStandaloneChildLayout(this.visibleSections, this.standaloneRelatedTabs)
 			},
 			showStandaloneRelatedAdd() {
-				return this.standaloneListMode && !this.standaloneRelatedFilterOpen &&
+				return this.standaloneListMode && !this.relatedTabFailure.key && !this.standaloneRelatedFilterOpen &&
 					this.standaloneRelatedAddAvailable &&
 					Boolean(this.standaloneChildTab && this.standaloneRelatedAddKey === this.standaloneChildTab.key)
 			},
@@ -1964,10 +1971,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			canGeneratePeriodicTasks() {
 				if (this.key !== 'customers' || !this.roleProfile.isInternal || this.canClaimCustomer) return false
-				// 生成任务对应表单字段的 BindRole 是平台唯一权限来源；元数据缺失时失败关闭。
-				if (!hasVisibleNativeField(this.definition, 'ShengchengZQRW')) return false
-				return ['BaoyangZQ', 'DanganCXZQ', 'HuifangZQ', 'ShuizhiJCZQ', 'ShoukuanZQ']
-					.some((field) => Number(this.detail[field] || 0) > 0)
+				// 入口按字段权限显示；客户或订单是否具备周期由服务端统一预览。
+				return hasVisibleNativeField(this.definition, 'ShengchengZQRW')
 			},
 			canClaimLead() {
 				return this.key === 'leads' && this.roleProfile.isInternal && Number(this.detail.ZhuangtaiZ || 0) === 1
@@ -2009,10 +2014,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.scheduleRelatedViewportMeasure()
 		},
 		onHide() {
+			this.clearRelatedViewportMeasureTimers()
 			// 离开页面后销毁控制会话，阻止迟到的准备响应继续下发；返回时只重读权威状态。
 			this.deviceControlsActive = false
 		},
 		onReady() {
+			this.scheduleRelatedViewportMeasure()
+		},
+		onResize() {
 			this.scheduleRelatedViewportMeasure()
 		},
 		onUnload() {
@@ -2021,23 +2030,35 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		},
 		methods: {
 			clearRelatedViewportMeasureTimers() {
+				this.relatedViewportMeasureId += 1
 				this.relatedViewportMeasureTimers.forEach((timer) => clearTimeout(timer))
 				this.relatedViewportMeasureTimers = []
 			},
 			scheduleRelatedViewportMeasure() {
-				if (!this.standaloneListMode) return
 				this.clearRelatedViewportMeasureTimers()
+				if (!this.standaloneListMode) return
 				this.relatedViewportMeasureTimers = [0, 80, 220].map((delay) => setTimeout(() => {
 					this.measureRelatedViewport()
 				}, delay))
 			},
 			measureRelatedViewport() {
 				if (!this.standaloneListMode || typeof uni.createSelectorQuery !== 'function') return
+				const requestId = ++this.relatedViewportMeasureId
+				const tabKey = this.activeFormTabKey
+				const isCurrent = () => this.standaloneListMode && requestId === this.relatedViewportMeasureId && tabKey === this.activeFormTabKey
 				this.$nextTick(() => {
-					uni.createSelectorQuery().in(this).select('.related-tab-panel').boundingClientRect((rect) => {
-						const height = Math.floor(Number(rect && rect.height))
+					if (!isCurrent()) return
+					const query = uni.createSelectorQuery().in(this)
+					query.select('.detail-scroll').boundingClientRect()
+					query.select('.related-tab-panel').boundingClientRect()
+					query.exec((rects) => {
+						if (!isCurrent()) return
+						const [container, panel] = rects || []
+						if (!container || !panel) return
+						// 小程序切换 Tab 首帧可能还未撑开子表；从父容器剩余空间计算，不能依赖子表自身高度。
+						const height = Math.floor(Number(container.bottom) - Number(panel.top))
 						if (Number.isFinite(height) && height >= 120) this.relatedListViewportHeight = height
-					}).exec()
+					})
 				})
 			},
 			tenantDetailFormContext() {
@@ -2384,6 +2405,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			selectFormTab(tab) {
 				if (!tab || !tab.key) return
+				this.clearRelatedViewportMeasureTimers()
+				this.relatedListViewportHeight = 0
 				this.emptyFormTabRequestId += 1
 				this.emptyFormTabLoading = false
 				this.emptyFormTabMessage = ''
@@ -2733,17 +2756,37 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					uni.showToast({ title: '当前账号无生成任务权限', icon: 'none' })
 					return
 				}
-				const confirmed = await this.confirm('将按客户及客户设备的服务周期生成售后任务。请确认服务周期已经维护完整。')
-				if (!confirmed) return
+				if (this.submitting) return
+				this.submitting = true
+				const customerId = this.detail.Id || this.id
+				let plan
+				let errorMessage = ''
+				uni.showLoading({ title: '检查服务周期', mask: true })
+				try {
+					const result = await callApiEngine('kehu_dingqirw', { Id: customerId, Action: 'Preview' })
+					if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '检查服务周期失败')
+					plan = result.Data
+					if (!plan?.CanGenerate || !plan.PreviewToken || !plan.OrderIds?.length) {
+						throw new Error(plan?.Reason || '暂无可生成任务的已审批合同，请检查合同服务周期。')
+					}
+				} catch (error) {
+					errorMessage = error.message || error.Msg || '检查服务周期失败，请重试'
+				} finally {
+					uni.hideLoading()
+				}
+				try {
+					if (errorMessage) {
+						await uni.showModal({ title: '暂时无法生成任务', content: errorMessage, showCancel: false })
+						return
+					}
+					const skipped = (plan.Skipped || []).map((item) => `${item.OrderNo || '订单'}：${item.Reason}`).join('；')
+					const confirmed = await this.confirm(`将按${plan.OrderIds.length}份已审批合同生成${plan.TaskCount}项任务，替换其中${plan.ReplaceCount}项待办任务，保留已执行任务。订单周期优先，未填写的周期使用客户配置。${skipped ? `\n本次跳过：${skipped}` : ''}`)
+					if (!confirmed || !this.canGeneratePeriodicTasks || customerId !== (this.detail.Id || this.id)) return
+				} finally {
+					this.submitting = false
+				}
 				await this.runTaskEngine('kehu_dingqirw', {
-					Id: this.detail.Id || this.id,
-					BaoyangZQ: this.detail.BaoyangZQ,
-					DanganCXZQ: this.detail.DanganCXZQ,
-					HuifangZQ: this.detail.HuifangZQ,
-					ShuizhiJCZQ: this.detail.ShuizhiJCZQ,
-					FuwuKSSJ: this.detail.FuwuKSSJ,
-					FuwuJSSJ: this.detail.FuwuJSSJ,
-					ShoukuanZQ: this.detail.ShoukuanZQ
+					Id: customerId, Action: 'Generate', OrderIds: plan.OrderIds, PreviewToken: plan.PreviewToken
 				}, '周期任务已生成')
 			},
 			async calculateOrderCommission() {
@@ -2955,6 +2998,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	}
 
 	.detail-scroll--locked {
+		display: flex;
+		flex-direction: column;
 		overflow: hidden;
 	}
 
@@ -2966,7 +3011,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	.detail-page--standalone-list .detail-scroll-content {
 		display: flex;
 		flex-direction: column;
-		height: 100%;
+		flex: 1;
+		height: 0;
 		min-height: 0;
 		overflow: hidden;
 	}
@@ -3344,6 +3390,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		width: 160rpx;
 		margin: 24rpx auto 0;
 		font-size: 24rpx;
+	}
+	.related-tab-failure {
+		flex: 1;
+		min-height: 120px;
+		box-sizing: border-box;
 	}
 
 	.info-band {

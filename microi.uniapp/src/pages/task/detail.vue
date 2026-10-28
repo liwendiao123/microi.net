@@ -116,6 +116,8 @@ import {
 } from '@/utils/xjy-task.js'
 
 const CUSTOM_DETAIL_FIELDS = new Set([
+  // 客服 ID 仅用于责任归属；即便缓存仍标记可见，也只展示下面的姓名快照字段。
+  'HouxuFZRID',
   'ShouhouFWBH', 'DingdanBH', 'KehuID', 'Leixing', 'ShouhouLX', 'Zhuangtai', 'ShouhouRYID',
   'YujiSHSJ', 'YuyueSJ', 'JiedanSJ', 'ShangmenSJ', 'FinishTime',
   'ShangjiaYSSJ', 'KehuYSSJ', 'PingjiaSJ', 'Pingjia', 'ZhuipingNR', 'ServiceRecordId',

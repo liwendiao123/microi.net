@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import {
   calculateCurrentProposalCosts, calculateInstallationPointCosts,
-  aggregateInstallationPointCosts, proposalCostYears, validateProposalCostInputs
+  aggregateInstallationPointCosts, proposalCostYears, validateProposalCostInputs, proposalCooperationAmounts
 } from '../src/tenants/xjy/proposal-cost-model.mjs'
 import { calculateProposalCosts, proposalInheritedValues } from '../src/tenants/xjy/proposal-calculation.js'
 
@@ -20,12 +20,12 @@ const points = [
   { Id: 'b', AnzhuangdianweiId: 'plan', ShebeiSL: 3, Renshu: 60, ShebeiDJZL: 900, ShebeiDJ: 5000, GenghuanLXJG: 200 }
 ]
 
-test('预计合作金额逐项跟随主表累计成本，重算年数和删除点位后同步更新', () => {
+test('预计合作金额仅包含设备与服务报价，重算年数和删除点位后同步更新', () => {
   for (const rows of [points, points.slice(1), []]) {
     for (const years of [5, 7]) {
       const summary = aggregateInstallationPointCosts(rows, years)
-      assert.equal(summary.YujihezuoJEZL, summary.DuonianLJCBAfter)
-      assert.equal(summary.YujihezuoJEMD, summary.DuonianLJCBMD)
+      assert.equal(summary.YujihezuoJEZL, rows.reduce((sum, row) => sum + row.ShebeiDJZL * row.ShebeiSL * years, 0))
+      assert.equal(summary.YujihezuoJEMD, rows.reduce((sum, row) => sum + (row.ShebeiDJ + row.GenghuanLXJG * years) * row.ShebeiSL, 0))
     }
   }
   const point = calculateInstallationPointCosts(points[0], 5)
@@ -40,9 +40,34 @@ test('预计合作金额区分空报价与零元报价，不保留上次计算�
   }
 })
 
-test('小程序初始化和提交前按原字段覆盖展示金额，新方案不继承旧金额', () => {
-  for (const value of ['47200.00', 0, null, '']) {
-    const result = calculateProposalCosts({ DuonianLJCBAfter: value, DuonianLJCBMD: value,
+test('截图方案合作金额剔除1620元水电，成本比较仍包含水电', () => {
+  const point = { ShebeiSL: 1, Renshu: 10, ShebeiDJZL: 3100, ShebeiDJ: 7000, GenghuanLXJG: 1040 }
+  const summary = aggregateInstallationPointCosts([point], 5)
+  assert.equal(summary.YujihezuoJEZL, 15500)
+  assert.equal(summary.YujihezuoJEMD, 12200)
+  assert.equal(summary.DuonianLJCBAfter, 17120)
+  assert.equal(summary.DuonianLJCBMD, 13820)
+  const morePeople = aggregateInstallationPointCosts([{ ...point, Renshu: 100 }], 5)
+  assert.equal(morePeople.YujihezuoJEZL, 15500)
+  assert.equal(morePeople.YujihezuoJEMD, 12200)
+  assert.ok(morePeople.DuonianLJCBAfter > summary.DuonianLJCBAfter)
+})
+
+test('小数报价、数量和软删除按合作费用计算，水电不改变零元合作金额', () => {
+  const point = { ShebeiSL: 3, Renshu: 7, ShebeiDJZL: 12.34, ShebeiDJ: 99.99, GenghuanLXJG: 1.23 }
+  const summary = aggregateInstallationPointCosts([point, { ...point, IsDeleted: 1 }], 7)
+  assert.equal(summary.YujihezuoJEZL, 259.14)
+  assert.equal(summary.YujihezuoJEMD, 325.8)
+  const free = aggregateInstallationPointCosts([{ ...point, ShebeiDJZL: 0, ShebeiDJ: 0, GenghuanLXJG: 0 }], 5)
+  assert.equal(free.YujihezuoJEZL, 0)
+  assert.equal(free.YujihezuoJEMD, 0)
+  assert.ok(free.DuonianLJCBAfter > 0)
+})
+
+test('小程序初始化和提交前按合作费用覆盖展示金额，新方案不继承旧金额', () => {
+  for (const value of [47200, 0, null, '']) {
+    const result = calculateProposalCosts({ HezuoHFWCB: value, ShebeiMDCBDT: value, HezuoHFWCBMD: 0, HesuanNS: 1,
+      DuonianLJCBAfter: 99999, DuonianLJCBMD: 99999,
       YujihezuoJEZL: 999, YujihezuoJEMD: 999 })
     assert.equal(result.YujihezuoJEZL, value)
     assert.equal(result.YujihezuoJEMD, value)
@@ -54,8 +79,9 @@ test('小程序初始化和提交前按原字段覆盖展示金额，新方案�
 
 test('历史记录只在读取结果补齐预计合作金额，不执行数据库更新，也不覆盖裁剪查询中的有效值', () => {
   const source = eventSource('diy_kehufaxx', '需求方案', 'DataFilterV8', '后端数据处理V8事件')
-  for (const value of ['47200', 0, null, '']) {
-    const v8 = { Form: { DuonianLJCBAfter: value, DuonianLJCBMD: value, YujihezuoJEZL: 999, YujihezuoJEMD: 999 } }
+  for (const value of [47200, 0, null, '']) {
+    const v8 = { Form: { HezuoHFWCB: value, ShebeiMDCBDT: value, HezuoHFWCBMD: 0, HesuanNS: 1,
+      DuonianLJCBAfter: 99999, DuonianLJCBMD: 99999, YujihezuoJEZL: 999, YujihezuoJEMD: 999 } }
     runEvent(source, v8)
     assert.equal(v8.Form.YujihezuoJEZL, value)
     assert.equal(v8.Form.YujihezuoJEMD, value)
@@ -64,9 +90,16 @@ test('历史记录只在读取结果补齐预计合作金额，不执行数据�
   runEvent(source, partial)
   assert.equal(partial.Form.YujihezuoJEZL, '47200')
   assert.equal(partial.Form.YujihezuoJEMD, '33600')
+  const host = new Proxy({ YujihezuoJEZL: 15500, YujihezuoJEMD: 12200 }, {
+    get(target, key) { return key in target ? target[key] : null }
+  })
+  assert.deepEqual(proposalCooperationAmounts(host), {})
+  runEvent(source, { Form: host })
+  assert.equal(host.YujihezuoJEZL, 15500)
+  assert.equal(host.YujihezuoJEMD, 12200)
 })
 
-test('平台字段事件同步直接赋值，新增展示字段配置为只读', () => {
+test('平台字段事件委托统一合作金额计算，不能将含水电成本直接赋值', () => {
   const patches = JSON.parse(fs.readFileSync(path.join(project, 'resources/xjy/proposal-costs/cooperation-amount-patches.json'), 'utf8'))[0].fieldList
   for (const [source, target] of [['DuonianLJCBAfter', 'YujihezuoJEZL'], ['DuonianLJCBMD', 'YujihezuoJEMD']]) {
     const field = patches.find(field => field.name === source)
@@ -74,8 +107,13 @@ test('平台字段事件同步直接赋值，新增展示字段配置为只读',
     assert.equal(patches.find(field => field.name === target).readonly, 1)
     for (const value of ['47200.00', 0, null, '']) {
       const form = { [source]: value, [target]: 999 }
-      runEvent(field.v8Code, { LoadMode: 'Run', ThisValue: value, Form: form, FormSet(name, value) { form[name] = value } })
-      assert.equal(form[target], value)
+      let calls = 0
+      new vm.Script(`(function(){${field.v8Code}\n})()`).runInNewContext({
+        V8: { LoadMode: 'Run', ThisValue: value, Form: form },
+        window: { CalcProposalCooperationAmounts() { calls++; form[target] = 15500 } }
+      })
+      assert.equal(calls, 1)
+      assert.equal(form[target], 15500)
     }
     runEvent(field.v8Code, { LoadMode: 'Design' })
   }
@@ -305,8 +343,8 @@ test('点位删除后只写父方案合作后派生字段，并共享原事务',
   assert.equal(result.Code, 1)
   assert.equal(written.ChangsuoDWSL, 1)
   assert.equal(written.DuonianLJCBAfter, 23220)
-  assert.equal(written.YujihezuoJEZL, written.DuonianLJCBAfter)
-  assert.equal(written.YujihezuoJEMD, written.DuonianLJCBMD)
+  assert.equal(written.YujihezuoJEZL, 13500)
+  assert.equal(written.YujihezuoJEMD, 18000)
   assert.ok(!('DangqianYDCB' in written))
   assert.ok(!('Renshu' in written))
 })
@@ -322,8 +360,8 @@ test('主表改年数批量重算子表且拒绝伪造总费用', () => {
   assert.equal(updates.length, 2)
   assert.ok(updates.every(row => row.ShisuanNS === 7 && row.ShisuanNSMD === 7))
   assert.equal(v8.Form.DuonianLJCBMD, 71688)
-  assert.equal(v8.Form.YujihezuoJEZL, v8.Form.DuonianLJCBAfter)
-  assert.equal(v8.Form.YujihezuoJEMD, v8.Form.DuonianLJCBMD)
+  assert.equal(v8.Form.YujihezuoJEZL, 35700)
+  assert.equal(v8.Form.YujihezuoJEMD, 35400)
   assert.ok(updates.every(row => !('YujihezuoJEZL' in row) && !('YujihezuoJEMD' in row)))
 })
 

@@ -18,6 +18,7 @@ export function orderCustomerSourceValues(row = {}, cleared = false) {
   if (cleared) {
     return Object.fromEntries([
       'customerId', 'customerName', 'contact', 'contactPhone', 'city', 'address',
+      'installationContact', 'installationPhone',
       'owner', 'ownerId', 'ownerPhone', 'serviceAgent', 'serviceAgentId',
       'serviceAgentPhone', 'afterSales', 'afterSalesId', 'afterSalesPhone'
     ].map((key) => [key, '']))
@@ -27,6 +28,8 @@ export function orderCustomerSourceValues(row = {}, cleared = false) {
     customerName: firstValue(row, ['KehuMC', 'CustomerName', 'Name']),
     contact: firstValue(row, ['LianxiR']),
     contactPhone: firstValue(row, ['LianxiDH']),
+    installationContact: firstValue(row, ['AnzhuangLXR']),
+    installationPhone: firstValue(row, ['AnzhuangLXRDH']),
     city: cloneValue(row.Chengshi),
     address: firstValue(row, ['XiangxiDZ']),
     owner: firstValue(row, ['FuzeR', 'YewuY']),

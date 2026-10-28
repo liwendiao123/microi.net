@@ -9,6 +9,7 @@ const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
 const source = read('../src/utils/xjy-task.js')
 const list = read('../src/pages/task/list.vue')
 const card = read('../src/components/mci-task-card/mci-task-card.vue')
+const related = read('../src/components/mci-business-related-list/mci-business-related-list.vue')
 const stripImports = (value) => value.replace(/^import[\s\S]*?from ['"][^'"]+['"]\s*\r?\n/gm, '')
 
 function client(row = {}) {
@@ -65,8 +66,39 @@ test('未维护安装联系人时显示未填写，不误用客户电话拨号',
   assert.match(card, /v-if="item.phone"/)
 })
 
+test('客户服务数据关联卡片查询安装联系字段，菜单刷新后仍使用安装联系人及拨号值', () => {
+  const { context } = client()
+  const component = vm.runInNewContext(`${stripImports(parse(related).descriptor.script.content).replace('export default', 'const component =')}\ncomponent`, {
+    MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {},
+    normalizeTask: context.normalizeTask, formatDateTime: () => '',
+    formatFieldValue: (value, _format, options) => value == null || value === '' ? options?.empty ?? '—' : String(value),
+    resolveStatusOptions: (options) => options
+  })
+  const business = read('../src/tenants/xjy/business.js')
+  const config = vm.runInNewContext(`(${business.slice(business.indexOf('  tasks: {') + 9, business.indexOf('  devices: native(')).trim().replace(/,$/, '')})`)
+  const ctx = { ...component.methods, config, table: { Name: 'Diy_ShouhouDD' }, childFkField: 'KehuID',
+    isCollectionCardLayout: false, emitTitleChange() {} }
+  // 模拟子菜单仅投影旧客户字段；新查询必须显式补齐安装字段。
+  ctx.applyCardPresentationConfig({ table: 'Diy_ShouhouDD', selectFields: ['Id', 'KehuLXRR', 'KehuDH'] })
+  const fields = ctx.relatedSelectFields()
+  assert.ok(fields.includes('AnzhuangLXR'))
+  assert.ok(fields.includes('AnzhuangLXRDH'))
+  assert.ok(fields.includes('KehuID'))
+  for (const installation of [{ AnzhuangLXR: '安装人员乙', AnzhuangLXRDH: '10086' }, {}]) {
+    const record = { Id: 'task-related', KehuLXRR: '客户联系人甲', KehuDH: '10000', ...installation }
+    const projected = Object.fromEntries(fields.filter(key => key in record).map(key => [key, record[key]]))
+    const item = ctx.taskCardRow(projected)
+    assert.equal(item.contact, installation.AnzhuangLXR || '')
+    assert.equal(item.phone, installation.AnzhuangLXRDH || '')
+  }
+  assert.equal(ctx.config.contactLabel, '安装联系人')
+  assert.equal(ctx.config.phoneLabel, '安装联系人电话')
+  assert.match(related, /:contact-label="config.contactLabel"/)
+  assert.match(related, /:phone-label="config.phoneLabel"/)
+})
+
 test('长字段名完整显示，共用卡片默认仍兼容原关联列表', () => {
-  for (const [filename, value] of [['list.vue', list], ['card.vue', card]]) {
+  for (const [filename, value] of [['list.vue', list], ['card.vue', card], ['related.vue', related]]) {
     const parsed = parse(value)
     assert.deepEqual(parsed.errors, [])
     assert.deepEqual(compileTemplate({ source: parsed.descriptor.template.content, filename, id: 'task-installation-contact' }).errors, [])
