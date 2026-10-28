@@ -543,6 +543,8 @@ Web、UniApp 按当前 `ApplicationType` 选择已提交 V3 版本的权威清�
 
 #### 已接入的客户端入口与明确未覆盖项
 
+包含 8.7.11 修复的原生后端将 5–64 MiB 既有公开对象统一交给已签名暂存块的原生 multipart 完成协议；小于 8 MiB、只有一个捕获块的对象也适用。它先对账已存在的 NAS 目标，再校验私有块、完成精确分片并重新核对完整 SHA、匿名 MIME/CORS/Range 与健康状态。传输未知结果和显式停用仍保留原有续传、撤权与精确清理，不重新下载已确认的 OSS 正文。页面或 Managed 引擎更新不能替代对应原生产物上线。
+
 通用公开选择通过 `V8.Method.GetPublicResourceBackupUrls({ ObjectKeys })` 和 Managed `mci-file-resource-public-url` 返回 `GenericPublicResourceRoutes/1`。前端先读取受限 Binding，再批量解析最多 100 个对象键；响应只含当前租户、公有源映射、备用 origin、公有桶及配置摘要，不返回私桶名或凭据。当前候选改动以下七个客户端文件，均须和后端一起部署后逐入口验收：
 
 | 文件 | 实际接线 | 范围限制 |

@@ -261,6 +261,8 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 
 ### 热点公开资源的可信分流
 
+8.7.11 原生后端把 5–64 MiB 既有公开对象（包括只有一个 8 MiB 捕获块的对象）交给同一原生 multipart 完成协议；保留源权限、签名状态、私有块和整文件 SHA、匿名 MIME/CORS/Range/健康门禁。未知结果先对账，不重新拉取已确认的 OSS 正文；停用仍先撤权再精确清理，不可手改 Ready。回归与实际 NAS 消费分别验收。
+
 - SaaS MinIO 绑定的凭据不能通过通用表工具写入。使用 `microi_manage_saas_minio` 的 Inspect → Save（Revision CAS）→ Probe；旧后端缺少入口先升级。它不改变 HDFS/OSS， 不复制对象或改变桶策略；签名桶探测成功与副本校验、实际分流是不同验收项。
 
 - `PublicResourceOffload/2` 与旧目录/路由第一版分别验收。系统日志应用拥有 `mci-file-resource-runtime`（管理员控制面）与 `mci-file-resource-public-url`（匿名只读公开选择）；目录的 Ready、流量和副本行不作为运行授权，不能通过普通 CRUD 制造成功。
