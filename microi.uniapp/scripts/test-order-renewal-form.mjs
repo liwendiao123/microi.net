@@ -34,6 +34,8 @@ const inheritedDefaults = {
 }
 const plain = value => JSON.parse(JSON.stringify(value))
 
+const savedAmounts = { DingdanJE: 1000, DingdanXJ: '1500', YouhuiHHTZJ: 1000, HuanxinJE: '0', YouhuiFD: '66.67' }
+
 function harness({ run, products = [], positions = [], getFormData, getTableData, draftRows, draftRecord } = {}) {
   const calls = [], reads = [], toasts = [], opened = [], writes = [], contexts = []
   const source = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
@@ -76,7 +78,8 @@ function harness({ run, products = [], positions = [], getFormData, getTableData
         RunLegacy: async () => { throw new Error('本场景不应生成新设备编号') }
       },
       FormEngine: {
-        GetFormData: getFormData || (async () => ({ Code: 1, Data: {} })),
+        GetFormData: getFormData || (async (table, params) => ({ Code: 1, Data: table === 'diy_dingdan'
+          ? { Id: params.Id, ...summary.emptyOrderAmountValues() } : {} })),
         UptFormData: async (table, values) => { writes.push({ table, values: plain(values) }); return { Code: 1 } },
         GetTableData: async (table, params) => {
           reads.push({ table, params: plain(params) })
@@ -100,6 +103,108 @@ function harness({ run, products = [], positions = [], getFormData, getTableData
   }
   return { hooks, context, calls, reads, toasts, opened, writes }
 }
+
+test('商品保存返回父页的真实 onShow 回读1000/1500，保留未保存联系人与备注', async () => {
+  const requests = []
+  const h = harness({ products: [{ Id: 'line', HezuoFS: '租赁', Xianjia: 1580, Zongjia: 1500 }],
+    getFormData: async (table, params) => {
+      requests.push({ table, params: plain(params) })
+      return { Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts, Beizhu: '服务器旧备注', LianxiR: '旧联系人' } }
+    } })
+  const ctx = h.context({ mode: 'Edit', rowId: DRAFT_ID, form: { DingdanJE: 1500, DingdanXJ: 1580, Beizhu: '尚未保存', LianxiR: '已修改联系人' } })
+  const pageSource = fs.readFileSync(new URL('../src/pages/native-form/index.vue', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const onShowBody = pageSource.match(/\bonShow\(\) \{([\s\S]*?)\n\t\t\},\n\t\tonReady/)
+  assert.ok(onShowBody, '必须执行实际父页返回钩子')
+  let pending
+  const onShow = vm.runInNewContext(`(function(){${onShowBody[1]}})`, {
+    refreshTenantFormDerivedValues: value => (pending = h.hooks.refreshDerivedValues(value))
+  })
+  onShow.call({ mode: 'Edit', definition: ctx.definition, tenantFormState: ctx.state,
+    tenantFormContext: () => ctx, refreshTenantFloatingActionMetrics() {}, scheduleRelatedViewportMeasure() {}, refreshRelatedChildLists() {} })
+  await pending
+  for (const [key, value] of Object.entries(savedAmounts)) assert.equal(ctx.form[key], value)
+  assert.equal(ctx.form.Beizhu, '尚未保存')
+  assert.equal(ctx.form.LianxiR, '已修改联系人')
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].table, 'diy_dingdan')
+  assert.equal(requests[0].params._SysMenuId, 'order-menu')
+  assert.deepEqual(requests[0].params._SelectFields.slice().sort(), ['Id', ...Object.keys(summary.emptyOrderAmountValues())].sort())
+})
+
+test('金额回读保留订单子表的完整授权，不将显示快照加入提交覆盖后端计算', async () => {
+  let query
+  const h = harness({ getFormData: async (table, params) => { query = plain(params); return { Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts } } } })
+  const ctx = h.context({ mode: 'Edit', rowId: DRAFT_ID })
+  ctx.tableChildAuth = { ParentTableId: 'customer-table', ParentRowId: 'customer', ParentFieldId: 'orders-field', Parent: { ParentRowId: 'ancestor' } }
+  await h.hooks.refreshDerivedValues(ctx)
+  assert.deepEqual(query._TableChildAuth, ctx.tableChildAuth)
+  const submitted = await h.hooks.beforeSubmit(ctx)
+  for (const key of Object.keys(savedAmounts)) assert.equal(Object.hasOwn(submitted, key), false)
+})
+
+test('删除最后一条商品后的服务器零金额覆盖旧金额，历史空值不猜测为零', async () => {
+  let amounts = summary.emptyOrderAmountValues()
+  const h = harness({ getFormData: async () => ({ Code: 1, Data: { Id: DRAFT_ID, ...amounts } }) })
+  const ctx = h.context({ mode: 'View', rowId: DRAFT_ID, form: { ...savedAmounts } })
+  await h.hooks.refreshDerivedValues(ctx)
+  for (const key of Object.keys(savedAmounts)) assert.equal(ctx.form[key], 0)
+  amounts = { ...amounts, DingdanXJ: null, YouhuiFD: '' }
+  await h.hooks.refreshDerivedValues(ctx)
+  assert.equal(ctx.form.DingdanXJ, null)
+  assert.equal(ctx.form.YouhuiFD, '')
+})
+
+test('金额请求失败、投影不完整、错单与非法数值不覆盖原页面，重试可恢复', async () => {
+  for (const invalid of [{ Code: 0, Msg: '没有订单权限' }, { Code: 1, Data: { Id: DRAFT_ID } },
+    { Code: 1, Data: { Id: SOURCE_ID, ...savedAmounts } }, { Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts, DingdanJE: 'bad' } }]) {
+    let response = invalid
+    const h = harness({ getFormData: async () => response })
+    const ctx = h.context({ mode: 'View', rowId: DRAFT_ID, form: { DingdanJE: 1500 } })
+    await assert.rejects(h.hooks.refreshDerivedValues(ctx))
+    assert.equal(ctx.form.DingdanJE, 1500)
+    assert.equal(ctx.state.orderSummaryValues, null)
+    assert.equal(h.toasts.length, 1)
+    response = { Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts } }
+    await h.hooks.refreshDerivedValues(ctx)
+    assert.equal(ctx.form.DingdanJE, 1000)
+  }
+})
+
+test('连续返回的迟到金额响应不会覆盖较新的汇总，旧失败也不弹错', async () => {
+  for (const failOld of [false, true]) {
+    const pending = []
+    const h = harness({ getFormData: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) })
+    const ctx = h.context({ mode: 'Edit', rowId: DRAFT_ID })
+    const first = h.hooks.refreshDerivedValues(ctx), second = h.hooks.refreshDerivedValues(ctx)
+    pending[1].resolve({ Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts } })
+    await second
+    if (failOld) pending[0].reject(new Error('旧请求失败'))
+    else pending[0].resolve({ Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts, DingdanJE: 1500 } })
+    await first
+    assert.equal(ctx.form.DingdanJE, 1000)
+    assert.equal(h.toasts.length, 0)
+  }
+})
+
+test('正式订单页面销毁后不回填迟到金额', async () => {
+  let finish
+  const h = harness({ getFormData: () => new Promise(resolve => { finish = resolve }) })
+  const ctx = h.context({ mode: 'View', rowId: DRAFT_ID, form: { DingdanJE: 1500 } })
+  const request = h.hooks.refreshDerivedValues(ctx)
+  h.hooks.dispose(ctx)
+  finish({ Code: 1, Data: { Id: DRAFT_ID, ...savedAmounts } })
+  await request
+  assert.equal(ctx.form.DingdanJE, 1500)
+  assert.equal(h.calls.length, 0, '正式订单不发草稿取消请求')
+})
+
+test('未保存草稿不查询不存在的正式订单金额', async () => {
+  const h = harness({ getFormData: async () => { throw new Error('不应查询正式订单') } })
+  const ctx = h.context()
+  ctx.state.orderDraftReady = true
+  await h.hooks.refreshDerivedValues(ctx)
+  assert.deepEqual(plain(ctx.state.orderSummaryValues), summary.orderSummaryValues([], []))
+})
 
 test('真实新增订单草稿 Id 先 Begin 再 Initialize，并展示完整可调整的合同资料', async () => {
   const h = harness({ products: [{ Id: 'new-product', HezuoFS: '买断+包年换芯' }] })

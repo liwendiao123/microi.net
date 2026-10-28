@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 
-const source = fs.readFileSync(new URL('../src/pages/business/utils/xjy-row-actions.js', import.meta.url), 'utf8')
+const source = fs.readFileSync(new URL('../src/tenants/xjy/row-actions.js', import.meta.url), 'utf8')
 // 执行实际页面共用的权限函数，隔离网络 SDK，避免测试触碰真实订单。
 const context = vm.createContext({})
 vm.runInContext(source.slice(source.indexOf('const MENU_IDS'),

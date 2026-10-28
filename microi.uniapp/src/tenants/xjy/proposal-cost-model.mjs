@@ -6,12 +6,21 @@ export var PROPOSAL_AFTER_COST_FIELDS = [
   'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD'
 ];
 
-// 预计合作金额只镜像主表累计成本，保留原精度、空值和零值；裁剪响应缺少原字段时不覆盖已有值。
+// 合作金额只统计支付给我方的设备、租赁和滤芯服务费用；客户自行缴纳的水电费仅进入成本比较。
+// 输入为父方案的设备购置合计、年度服务费合计和统一年数；缺价保持空值，裁剪响应不覆盖已有金额。
 export function proposalCooperationAmounts(form) {
-  form = form || {};
+  // 将服务端动态对象转成普通属性集合；宿主缺失属性可能返回 null，不能误判为已查询的空报价。
+  form = JSON.parse(JSON.stringify(form || {}));
   var values = {};
-  if (typeof form.DuonianLJCBAfter !== 'undefined') values.YujihezuoJEZL = form.DuonianLJCBAfter;
-  if (typeof form.DuonianLJCBMD !== 'undefined') values.YujihezuoJEMD = form.DuonianLJCBMD;
+  var years = proposalCostYears(form);
+  if (typeof form.HezuoHFWCB !== 'undefined') {
+    values.YujihezuoJEZL = costPresent(form.HezuoHFWCB)
+      ? costRound(costNumber(form.HezuoHFWCB) * years) : form.HezuoHFWCB;
+  }
+  if (typeof form.ShebeiMDCBDT !== 'undefined' && typeof form.HezuoHFWCBMD !== 'undefined') {
+    values.YujihezuoJEMD = costPresent(form.ShebeiMDCBDT)
+      ? costRound(costNumber(form.ShebeiMDCBDT) + costNumber(form.HezuoHFWCBMD) * years) : form.ShebeiMDCBDT;
+  }
   return values;
 }
 
