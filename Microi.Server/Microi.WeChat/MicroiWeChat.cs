@@ -53,13 +53,8 @@ namespace Microi.net
                     await AccessTokenContainer.RegisterAsync(param.AppId, param.AppSecret);
                 }
                 var accessToken = AccessTokenContainer.GetAccessToken(param.AppId);
-                var templateData = new WxTplDataModel();
-                var type = templateData.GetType();
-                foreach (var item in param.Data)
-                {
-                    var pi = type.GetProperty(item.Key);
-                    pi?.SetValue(templateData, new TemplateDataItem(item.Value));
-                }
+                // 保留模板声明的字段名；固定 keyword 模型会静默丢失 thing/time 等新版字段。
+                var templateData = CreateTemplateData(param.Data);
 
                 SendTemplateMessageResult sendResult = null;
 
@@ -87,6 +82,13 @@ namespace Microi.net
             {
                 return new DosResult(0, null, ex.Message);
             }
+        }
+
+        private static Dictionary<string, TemplateDataItem> CreateTemplateData(Dictionary<string, string> values)
+        {
+            var result = new Dictionary<string, TemplateDataItem>(StringComparer.Ordinal);
+            foreach (var item in values) result[item.Key] = new TemplateDataItem(item.Value);
+            return result;
         }
 
         //public void jscode2session()

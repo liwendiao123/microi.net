@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-message-notification-config
- * Version: v1.0.2
+ * Version: v1.0.3
  * Function:
  * - 当前租户管理员维护业务通知配置与脱敏投递记录，支持按业务规则筛选、历史记录名称和通道补全、最新时间排序与失败原因展示；配置校验不发送消息。
  */
@@ -154,7 +154,8 @@ try {
     if(p.IsSuccess!==undefined)filters.push(['IsSuccess','=',p.IsSuccess===true||Number(p.IsSuccess)===1?1:0]);
     if(text(p.Keyword))filters.push(['Title','Like',text(p.Keyword).slice(0,100)]);
     var logs=query('mic_msg_event_log',filters,['Id','CreateTime','Title','ChannelType','ReceiverUserId','IsSuccess','IsRead','ReadTime','MsgEventId','EventId','MsgResult']);
-    var logRows=logs.Data||[],userIds=[],userNames=Object.create(null);
+    // FormEngine 返回宿主集合，投影前转成普通 JSON；不能在 CLR 宿主对象上 delete 字段。
+    var logRows=json(logs.Data,[]),userIds=[],userNames=Object.create(null);
     var ruleIds=[],ruleNames=Object.create(null);
     for(var r=0;r<logRows.length;r++)if(logRows[r].MsgEventId&&ruleIds.indexOf(String(logRows[r].MsgEventId))<0)ruleIds.push(String(logRows[r].MsgEventId));
     // 仅批量补齐本页对应规则的可读标题/Key，旧日志不需要回填或改写。

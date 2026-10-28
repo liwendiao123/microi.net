@@ -17,6 +17,12 @@ function fixture({administrator=true,existing=[],users=[],logs=[],affected=1}={}
  const run=(p)=>{V8.Param=p;return new Function('V8','System','DateNow',source)(V8,{DateTime:{Now:new Date()}},()=> '2026-09-10 20:00:00')};
  return {run,queries,writes,rows};
 }
+test('日志只投影普通 JSON，宿主原记录不可变且原始供应商结果不泄漏',()=>{
+ const original=Object.freeze({Id:'log',MsgEventId:'rule',IsSuccess:0,MsgResult:JSON.stringify({Msg:'发送失败',State:'Failed'})});
+ const f=fixture({logs:Object.freeze([original]),existing:[{Id:'rule',Key:'order',Title:'订单通知',Type:'["平台内部"]'}]});
+ const result=f.run({Action:'Logs'});assert.equal(result.Code,1);assert.equal(result.Data[0].FailureReason,'发送失败');assert.equal(result.Data[0].MsgResult,undefined);assert.notEqual(result.Data[0],original);assert.equal(original.RuleTitle,undefined);assert.ok(original.MsgResult);
+});
+
 test('普通帐号无法绕过统一配置权限，也不执行任何表查询',()=>{
  const f=fixture({administrator:false});for(const Action of ['Capabilities','List','Get','Save','Recipients','Logs'])assert.equal(f.run({Action,Id:'one',Rule:config}).Code,0);
  assert.equal(f.queries.length,0);assert.equal(f.writes.length,0);
