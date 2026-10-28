@@ -51,6 +51,7 @@ test('business detail reloads a blank tab with its menu authorization context', 
   const state = {
     activeFormTabKey: '', emptyFormTabRequestId: 0,
     visibleSections: [], activeRelatedTabs: [],
+    clearRelatedViewportMeasureTimers() {},
     scheduleRelatedViewportMeasure() {},
     refreshEmptyFormTab() { refreshes += 1 },
     $nextTick(callback) { callback() }

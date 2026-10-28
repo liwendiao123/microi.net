@@ -18,6 +18,8 @@ test('订单选择客户后完整带出联系人、地址和服务人员', () =>
     KehuMC: '测试客户',
     LianxiR: '张三',
     LianxiDH: '13800000000',
+    AnzhuangLXR: '安装联系人',
+    AnzhuangLXRDH: '0571-12345',
     Chengshi: city,
     XiangxiDZ: '江南大道 1 号',
     FuzeR: '负责人',
@@ -34,6 +36,7 @@ test('订单选择客户后完整带出联系人、地址和服务人员', () =>
   assert.deepEqual(values, {
     customerId: 'customer-1', customerName: '测试客户',
     contact: '张三', contactPhone: '13800000000', city,
+    installationContact: '安装联系人', installationPhone: '0571-12345',
     address: '江南大道 1 号', owner: '负责人', ownerId: 'owner-1',
     ownerPhone: '13900000000', serviceAgent: '客服甲', serviceAgentId: 'service-1',
     serviceAgentPhone: '0571-10086', afterSales: '售后乙',

@@ -277,7 +277,7 @@ import {
   hydrateInstallationPositionRows,
   openInstallationPositionDevice,
   loadApprovalOpinions
-} from './utils/xjy-row-actions.js'
+} from '@/tenants/xjy/row-actions.js'
 import { listReturnMixin } from '@/platform/list-return.js'
 import {
   compileListConfig,

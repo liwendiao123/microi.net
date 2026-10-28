@@ -4,6 +4,9 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { resolveListReadApi, queryMonthValue } from '../src/platform/configured-read-api.mjs'
 import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+// 现有 check:related-tab-full-list 入口同时覆盖页面恢复和小程序分包规则。
+import '../tests/related-tab-recovery.test.mjs'
+import '../tests/wechat-package-boundaries.test.mjs'
 
 const source = fs.readFileSync(new URL('../src/components/mci-business-related-list/mci-business-related-list.vue', import.meta.url), 'utf8')
 const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
@@ -155,6 +158,76 @@ test('the current tab still initializes and loads rows normally', async () => {
   assert.equal(context.loading, false)
   assert.equal(context.error, '')
   assert.deepEqual(calls, ['presentation', 'metrics'])
+})
+
+test('retry after metadata failure reinitializes the authorized table and loads rows', async () => {
+  let attempts = 0
+  const { context } = setup({
+    loadNativeTableModel: async (id, options) => {
+      attempts += 1
+      assert.equal(id, 'table-1')
+      assert.equal(options.tableChildAuth.ParentFormDataId, 'parent-1')
+      if (attempts === 1) throw { errMsg: 'request:fail timeout' }
+      assert.equal(options.refresh, true)
+      return { Id: 'table-1', Name: 'Related' }
+    },
+    V8: { FormEngine: { GetTableData: async () => ({ Code: 1, Data: [{ Id: 'recovered-row' }], DataCount: 1 }) } }
+  })
+  context.config = {}
+  context.loadPresentationConfig = async () => {}
+  context.loadRelatedMetrics = async () => {}
+  await context.initialize()
+  assert.match(context.error, /timeout/)
+  assert.equal(context.loading, false)
+  await context.retryLoad()
+  assert.equal(attempts, 2)
+  assert.equal(context.rows[0].Id, 'recovered-row')
+  assert.equal(context.error, '')
+  assert.equal(context.loading, false)
+})
+
+test('retry cannot enqueue requests after unmount or while another load is active', async () => {
+  const { context, unmount } = setup()
+  let attempts = 0
+  context.initialize = async () => { attempts += 1 }
+  context.loading = true
+  await context.retryLoad()
+  context.loading = false
+  unmount()
+  await context.retryLoad()
+  assert.equal(attempts, 0)
+})
+
+test('returning to an initialization-failed list retries metadata instead of silently returning', async () => {
+  let attempts = 0
+  const { context } = setup({
+    loadNativeTableModel: async () => { attempts += 1; throw new Error('metadata unavailable') }
+  })
+  context.config = {}
+  await context.initialize()
+  await context.refreshData()
+  assert.equal(attempts, 2)
+  assert.equal(context.loading, false)
+  assert.equal(context.error, 'metadata unavailable')
+})
+
+test('a denied list request retains the server message and a successful retry clears it', async () => {
+  let attempts = 0
+  const { context } = setup({
+    V8: { FormEngine: { GetTableData: async () => ++attempts === 1
+      ? { Code: 0, Msg: '没有当前客户关联数据的查看权限' }
+      : { Code: 1, Data: [{ Id: 'visible-row' }], DataCount: 1 }
+    } }
+  })
+  context.loadPresentationConfig = async () => {}
+  context.loadRelatedMetrics = async () => {}
+  await context.initialize()
+  assert.equal(context.error, '没有当前客户关联数据的查看权限')
+  assert.equal(context.loading, false)
+  assert.equal(context.rows.length, 0)
+  await context.retryLoad()
+  assert.equal(context.error, '')
+  assert.equal(context.rows[0].Id, 'visible-row')
 })
 
 test('late metrics cannot update an unmounted tab, and disposed methods send no new requests', async () => {
