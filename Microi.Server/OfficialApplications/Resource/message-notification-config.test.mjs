@@ -65,7 +65,17 @@ test('用户查询和投递日志有界且不返回帐号密钥或供应商原�
  const result=f.run({Action:'Recipients',PageSize:100,Keyword:'工程'});assert.equal(result.Code,1);
  assert.deepEqual(f.queries.at(-1).q._Where,[['State','=',1],['AND','(','Name','Like','工程'],['OR','Account','Like','工程',')']]);
  f.run({Action:'Logs'});const fields=f.queries.at(-1).q._SelectFields;
- assert.ok(fields.includes('IsRead'));for(const secret of ['Pwd','Token','AppSecret','MsgResult','Payload'])assert.ok(!fields.includes(secret));
+ assert.ok(fields.includes('IsRead'));for(const secret of ['Pwd','Token','AppSecret','Payload'])assert.ok(!fields.includes(secret));
+});
+
+test('按规则精确筛选并以时间稳定排序，兼容历史标题和通道且只返回脱敏失败原因',()=>{
+ const f=fixture({existing:[{...config,Id:'one',Type:'["微信公众号模板消息"]'}],logs:[{Id:'old',MsgEventId:'one',IsSuccess:1},{Id:'failed',MsgEventId:'one',IsSuccess:0,MsgResult:JSON.stringify({State:'Failed',Msg:'openid=private-id token=private-token 手机号13800138000'})}]});
+ const result=f.run({Action:'Logs',ConfigId:'one',PageIndex:2,PageSize:50});assert.equal(result.Code,1);
+ const q=f.queries.find(x=>x.table==='mic_msg_event_log').q;
+ assert.deepEqual(q._Where,[['MsgEventId','=','one']]);assert.deepEqual(q._OrderBys,{CreateTime:'DESC',Id:'DESC'});assert.equal(q._PageIndex,2);
+ assert.equal(result.Data[0].RuleKey,'order_notice');assert.equal(result.Data[0].Title,'订单通知');assert.equal(result.Data[0].ChannelType,'微信公众号模板消息');
+ assert.equal(Object.hasOwn(result.Data[1],'MsgResult'),false);assert.doesNotMatch(result.Data[1].FailureReason,/private-id|private-token|13800138000/);assert.match(result.Data[1].FailureReason,/redacted/);
+ assert.equal(f.writes.length,0);
 });
 test('投递日志一次批量解析本页接收帐号，保留旧记录且不读取用户秘密',()=>{
  const f=fixture({logs:[{Id:'log-a',ReceiverUserId:'user-a'},{Id:'log-b',ReceiverUserId:'user-a'},{Id:'log-legacy'}],users:[{Id:'user-a',Name:'采购员',Account:'purchaser'}]});

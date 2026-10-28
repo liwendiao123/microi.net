@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-message-notification-config
- * Version: v1.0.1
+ * Version: v1.0.2
  * Function:
- * - 当前租户管理员统一维护原 mic_msgset 多渠道配置，按配置版本安全保存，查询用户、角色、模板、适配器与脱敏投递记录；配置校验不发送消息，实际投递继续由 msg_event 编排。
+ * - 当前租户管理员维护业务通知配置与脱敏投递记录，支持按业务规则筛选、历史记录名称和通道补全、最新时间排序与失败原因展示；配置校验不发送消息。
  */
 
 var p = V8.Param || {};
@@ -52,7 +52,8 @@ function query(table, where, selected, limit) {
   return checked(V8.FormEngine.GetTableData(table, {
     _Where: where || [], _SelectFields: selected,
     _PageIndex: page(p.PageIndex,1,100000), _PageSize: limit || page(p.PageSize,50,100),
-    _OrderBy: 'Id', _OrderByType: 'DESC'
+    _OrderBy: table === 'mic_msg_event_log' ? 'CreateTime' : 'Id', _OrderByType: 'DESC',
+    _OrderBys: table === 'mic_msg_event_log' ? {CreateTime:'DESC',Id:'DESC'} : undefined
   }, V8.DbTrans));
 }
 function get(id) {
@@ -152,15 +153,35 @@ try {
     if(p.ChannelType){if(channels.indexOf(p.ChannelType)<0)throw new Error('通道无效。');filters.push(['ChannelType','=',p.ChannelType]);}
     if(p.IsSuccess!==undefined)filters.push(['IsSuccess','=',p.IsSuccess===true||Number(p.IsSuccess)===1?1:0]);
     if(text(p.Keyword))filters.push(['Title','Like',text(p.Keyword).slice(0,100)]);
-    var logs=query('mic_msg_event_log',filters,['Id','CreateTime','Title','ChannelType','ReceiverUserId','IsSuccess','IsRead','ReadTime','MsgEventId','EventId']);
+    var logs=query('mic_msg_event_log',filters,['Id','CreateTime','Title','ChannelType','ReceiverUserId','IsSuccess','IsRead','ReadTime','MsgEventId','EventId','MsgResult']);
     var logRows=logs.Data||[],userIds=[],userNames=Object.create(null);
+    var ruleIds=[],ruleNames=Object.create(null);
+    for(var r=0;r<logRows.length;r++)if(logRows[r].MsgEventId&&ruleIds.indexOf(String(logRows[r].MsgEventId))<0)ruleIds.push(String(logRows[r].MsgEventId));
+    // 仅批量补齐本页对应规则的可读标题/Key，旧日志不需要回填或改写。
+    if(ruleIds.length){
+      var logRules=checked(V8.FormEngine.GetTableData('mic_msgset',{_Where:[['Id','In',ruleIds]],_SelectFields:['Id','Title','Key','Type'],_PageIndex:1,_PageSize:ruleIds.length},V8.DbTrans)).Data||[];
+      for(var r=0;r<logRules.length;r++)ruleNames[String(logRules[r].Id).toLowerCase()]=logRules[r];
+    }
     for(var l=0;l<logRows.length;l++)if(logRows[l].ReceiverUserId&&userIds.indexOf(String(logRows[l].ReceiverUserId))<0)userIds.push(String(logRows[l].ReceiverUserId));
     // 一次查询本页接收帐号，帮助管理员定位每人的投递结果；只读本租户公开姓名与帐号列。
     if(userIds.length){
       var logUsers=checked(V8.FormEngine.GetTableData('sys_user',{_Where:[['Id','In',userIds]],_SelectFields:['Id','Name','Account'],_PageIndex:1,_PageSize:userIds.length},V8.DbTrans)).Data||[];
       for(var u=0;u<logUsers.length;u++)userNames[String(logUsers[u].Id).toLowerCase()]=logUsers[u];
     }
-    return {Code:1,Data:logRows.map(function(log){var user=userNames[String(log.ReceiverUserId||'').toLowerCase()];log.ReceiverUserName=user&&user.Name||'';log.ReceiverAccount=user&&user.Account||'';return log;}),DataCount:logs.DataCount};
+    return {Code:1,Data:logRows.map(function(log){
+      var user=userNames[String(log.ReceiverUserId||'').toLowerCase()],rule=ruleNames[String(log.MsgEventId||'').toLowerCase()];
+      log.ReceiverUserName=user&&user.Name||'';log.ReceiverAccount=user&&user.Account||'';
+      log.RuleTitle=rule&&rule.Title||'';log.RuleKey=rule&&rule.Key||'';
+      if(!log.Title)log.Title=log.RuleTitle;
+      var legacyChannels=rule?channelList(rule.Type):[];
+      if(!log.ChannelType&&legacyChannels.length===1)log.ChannelType=legacyChannels[0];
+      // 供应商原始响应和 Payload 不离开服务端，只提供脱敏、限长的失败摘要。
+      var outcome={};try{outcome=json(log.MsgResult,{})||{};}catch(ignore){}
+      log.DeliveryState=outcome.State||(log.IsSuccess===true||Number(log.IsSuccess)===1?'Succeeded':'Failed');
+      log.FailureReason=log.DeliveryState==='Failed'?text(outcome.Msg).replace(/((?:token|secret|openid|session_key|authorization)\s*[=:]\s*)[^\s,;&]+/gi,'$1[redacted]').replace(/\b1[3-9]\d{9}\b/g,'[手机号]').slice(0,500):'';
+      delete log.MsgResult;
+      return log;
+    }),DataCount:logs.DataCount};
   }
   if(action==='Validate'||action==='Save') {
     var validation=normalize(p.Rule),rule=validation.Rule;
