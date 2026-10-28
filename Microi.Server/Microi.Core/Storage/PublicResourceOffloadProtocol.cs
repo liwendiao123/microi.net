@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -75,17 +76,31 @@ namespace Microi.net
 
         internal static JObject Open(string wire, string tenant, string protectedSecret)
         {
-            if (wire == null || wire.Length > 6 * 1024 * 1024 || string.IsNullOrEmpty(protectedSecret)) return null;
+            if (wire == null || wire.Length > 6 * 1024 * 1024 || !Identifier(tenant, 64)
+                || string.IsNullOrEmpty(protectedSecret) || protectedSecret.Length < 16) return null;
             var split = wire.LastIndexOf('.');
             if (split <= 0 || !Hash(wire.Substring(split + 1))) return null;
             try
             {
-                var json = Encoding.UTF8.GetString(Convert.FromBase64String(wire.Substring(0, split)));
-                var payload = JObject.Parse(json);
-                var expected = Seal(payload, tenant, protectedSecret);
-                var left = Encoding.ASCII.GetBytes(expected.Substring(expected.LastIndexOf('.') + 1));
+                var bytes = Convert.FromBase64String(wire.Substring(0, split));
+                if (bytes.Length > 4 * 1024 * 1024) return null;
+                var json = new UTF8Encoding(false, true).GetString(bytes);
+                // Authenticate the original wire bytes. Parsing and reserializing first
+                // changes decimal scale (1.000000 -> 1.0) and date-like strings.
+                using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(protectedSecret));
+                var expected = Hex(hmac.ComputeHash(Encoding.UTF8.GetBytes(
+                    Contract + "\n" + tenant.ToLowerInvariant() + "\n" + json)));
+                var left = Encoding.ASCII.GetBytes(expected);
                 var right = Encoding.ASCII.GetBytes(wire.Substring(split + 1));
-                return CryptographicOperations.FixedTimeEquals(left, right) ? payload : null;
+                if (!CryptographicOperations.FixedTimeEquals(left, right)) return null;
+                using var reader = new JsonTextReader(new StringReader(json))
+                {
+                    DateParseHandling = DateParseHandling.None,
+                    FloatParseHandling = FloatParseHandling.Decimal,
+                    MaxDepth = 64
+                };
+                var payload = JObject.Load(reader);
+                return reader.Read() ? null : payload;
             }
             catch { return null; }
         }
