@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-26T20:16:33.443Z",
+  "generatedAt": "2026-10-28T10:39:29.729Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -411,7 +411,7 @@
       "originalLines": 321,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 195,
+      "entryLines": 207,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -2259,7 +2259,7 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "77623f854d1273bde3c2d2bf2657850bcfd79ea338098f5e2b477558c060c077",
+      "originalSha256": "65ccd705eb5cc74ee1f4bf7c412b5d60388c0bcb11ed9d99ae27c3a7b8628684",
       "originalLines": 706,
       "prefixSha256": "36c2be128202d044d904f5221fd3a0893d4a10efe186e1e351bea313a4d29991",
       "prefixBytes": 20635,
@@ -2293,7 +2293,7 @@
           "id": "v8-file-upload-003",
           "ordinal": 5,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "a3677c6af06d8febe28134012b3130893899e747e23b57a9bbc9a203c8b7f1ef",
+          "sha256": "afb1cea1787e1502995a492c605a50bd1033dbfbb6fcb0a7ec5ac9cd635aa97f",
           "lines": 29,
           "heading": "跨平台文件同步登录会话"
         },

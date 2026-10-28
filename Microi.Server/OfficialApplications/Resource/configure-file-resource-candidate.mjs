@@ -109,9 +109,9 @@ export function configureFileResourceCandidate(input, name) {
     // Historical public-object selection and verified byte proof require this native version.
     const currentFloor = String(pkg.PackageInfo.ServerMinVersion || '').replace(/^v/, '').split('.').map(Number);
     if (!currentFloor.length || currentFloor.some(Number.isNaN) || currentFloor[0] < 8
-      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 8))
-      pkg.PackageInfo.ServerMinVersion = '8.7.8';
-    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.1.0', 'mci-file-resource-archive-download': 'v1.0.0', 'mci-file-resource-public-url': 'v1.1.1', 'mci-file-resource-scheduler': 'v1.0.0' };
+      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 10))
+      pkg.PackageInfo.ServerMinVersion = '8.7.10';
+    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.1.0', 'mci-file-resource-archive-download': 'v1.0.0', 'mci-file-resource-public-url': 'v1.2.0', 'mci-file-resource-scheduler': 'v1.0.0' };
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};
     for (const definition of manifest.engines) {
       const key = definition.key, prior = pkg.SysApiEngines.find(x => x.ApiEngineKey === key);

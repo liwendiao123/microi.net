@@ -172,10 +172,18 @@ namespace Microi.net
                 catch { /* No body IO or write occurs; changed/private/unavailable dependencies fail closed. */ }
             }
             var mappings = new JArray(); if (primary != null) mappings.Add(new JObject { ["Origin"] = primary });
+            var aliasCandidates = new JArray();
+            if (objectKeys.Count == 0)
+            {
+                try { aliasCandidates = await ReadPublicAliasCandidatesAsync(b,deadline.Token).ConfigureAwait(false); }
+                catch { /* Discovery failure does not disable the existing primary-origin route. */ }
+            }
             return new DosResult(1, new JObject { ["Protocol"] = "GenericPublicResourceRoutes/1", ["TargetConfigHash"] = b.ConfigHash,
                 ["Routes"] = rows, ["Binding"] = new JObject { ["StorageOwnerTenant"] = b.Owner.ToLowerInvariant(),
                     ["PrimaryBase"] = primary, ["BackupOrigin"] = b.Origin, ["PublicBucket"] = b.Bucket,
-                    ["TargetConfigHash"] = b.ConfigHash, ["SourceMappings"] = mappings }, ["PrivateRoutingSupported"] = false });
+                    ["TargetConfigHash"] = b.ConfigHash, ["SourceMappings"] = mappings,
+                    ["AliasUrlRoutingProtocol"] = AliasUrlRoutingProtocol,
+                    ["AliasCandidates"] = new JArray(aliasCandidates.OfType<JObject>().Select(x=>new JObject { ["Origin"]=x["Origin"]?.DeepClone() })) }, ["PrivateRoutingSupported"] = false });
         }
     }
 }

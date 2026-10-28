@@ -1,13 +1,13 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；租户扩展请使用独立 Provider 接口。
- * ApiEngineKey: mci-cdn-aliyun | Version: v1.0.0 | StopHttp: 1
+ * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.4 | StopHttp: 1
  * 固定阿里云端点、当前租户凭据；不接受调用方传入密钥、端点或任意 SQL。
  */
 
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-aliyun
- * Version: v1.1.5
+ * Version: v1.2.4
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -293,9 +293,121 @@ function originRoutingRead() {
         return {Code:1,Data:data};
     } catch(_) { return error('OriginRoutingReadFailed'); }
 }
+// CHROMIUM_THREE_EXACT_REDIRECT_CLOUD_V1. No generic Functions/URL/RPC forwarding.
+function chromiumRedirectCloud(action) {
+    var fixedDomain = 'static.itdos.com';
+    var definitions = [{"Platform":"win64","FileName":"chrome-win64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-win64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download","Sequence":"1"},{"Platform":"mac-x64","FileName":"chrome-mac-x64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-mac-x64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download-mac-x64","Sequence":"2"},{"Platform":"mac-arm64","FileName":"chrome-mac-arm64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-mac-arm64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download-mac-arm64","Sequence":"3"}];
+    var platform = p.Platform == null ? 'win64' : String(p.Platform);
+    var definition = definitions.filter(function(d) { return d.Platform === platform; })[0];
+    if (!definition) fail('ChromiumPlatformDenied');
+    function fixedArgs(d) { return { regex: '^' + d.Path.replace(/[.]/g, '\\.') + '$', replacement: 'https://api.itdos.com/apiengine/' + d.SelectorKey + '--OsClient--iTdos--', flag: 'redirect', rewrite_method: '302', sequence: d.Sequence }; }
+    var expectedArgs = fixedArgs(definition);
+    function siblingOwned(rule, otherHash) {
+        var q = V8.FormEngine.GetTableData('mci_cdn_operation', { _Where: [['Tenant','=',String(V8.OsClient)],['Provider','=','aliyun'],['Domain','=',fixedDomain],['Action','=','InstallChromiumRedirect'],['Status','=','Succeeded'],['ResultJson','Like','"CloudConfigId":"' + rule.ConfigId + '"']], _PageIndex:1, _PageSize:2, _ReadPrimary:true });
+        if (!q || q.Code !== 1 || !q.Data || q.Data.length !== 1) return false;
+        var row=q.Data[0], c=object(row.PayloadJson), r=object(row.ResultJson);
+        return r.CloudWriteReceipt && r.CloudWriteReceipt.Protocol==='AliyunCdnBatchConfigReceipt/1' && r.CloudWriteReceipt.DomainName===fixedDomain && r.CloudWriteReceipt.FunctionName==='host_redirect' && /^[A-Za-z0-9-]{8,128}$/.test(String(r.CloudWriteReceipt.RequestId||'')) && r.CloudWriteReceipt.ConfigId===r.CloudConfigId && row.Tenant===String(V8.OsClient) && row.Provider==='aliyun' && row.Domain===fixedDomain && row.Action==='InstallChromiumRedirect' && row.Status==='Succeeded' && c.Platform===rule.Platform && r.Platform===rule.Platform && String(r.CloudConfigId)===rule.ConfigId && r.OtherRulesHash===otherHash;
+    }
+    var names = ['set_req_host_header','origin_host','back_to_origin_url_rewrite','host_redirect','advanced_origin',
+        'origin_dns_host','condition','source_group','edge_function','edgeroutine','set_req_header','origin_request_header',
+        'back_to_origin_argument_rewrite','forward_scheme','ali_origin_port_scheme','follow_302'];
+    function deny(code) { fail('Chromium' + code); }
+    function scalar(v) { return typeof v === 'string' || typeof v === 'number'; }
+    function digest(v) { return String(V8.EncryptHelper.Sha256Hex(JSON.stringify(v))).toLowerCase(); }
+    function read() {
+        var r = rpc('DescribeCdnDomainConfigs', { DomainName: fixedDomain, FunctionNames: names.join(',') });
+        if (!r || r.Code !== 1) deny('CloudReadFailed');
+        var body = r.Data, raw = body && body.DomainConfigs && body.DomainConfigs.DomainConfig;
+        if (!raw || typeof raw === 'string' || typeof raw.length !== 'number' || raw.length > 500 ||
+            Math.floor(raw.length) !== raw.length || raw.length < 0 || body.HasMore && body.HasMore !== false ||
+            body.IsTruncated && body.IsTruncated !== false || body.NextToken || body.NextMarker ||
+            body.TotalCount !== undefined && Number(body.TotalCount) !== raw.length) deny('CloudReadIncomplete');
+        var seen = {}, normalized = [], owned = null, recognized = [], blockers = [];
+        function block(code) { if (blockers.indexOf(code) < 0) blockers.push(code); }
+        array(raw).forEach(function (c) {
+            if (!c || names.indexOf(c.FunctionName) < 0 || !scalar(c.ConfigId) || !/^\d{1,32}$/.test(String(c.ConfigId)) ||
+                seen[String(c.ConfigId)]) deny('CloudShapeInvalid');
+            seen[String(c.ConfigId)] = true;
+            var parent = c.ParentId == null || c.ParentId === '' ? '-1' : String(c.ParentId);
+            if (!/^-?\d{1,32}$/.test(parent) || ['success','testing','failed','configuring'].indexOf(c.Status) < 0) deny('CloudShapeInvalid');
+            var rawArgs = c.FunctionArgs && c.FunctionArgs.FunctionArg;
+            if (!rawArgs || typeof rawArgs === 'string' || typeof rawArgs.length !== 'number' || rawArgs.length > 64 || rawArgs.length < 0 || Math.floor(rawArgs.length) !== rawArgs.length) deny('CloudShapeInvalid');
+            var args = {};
+            array(rawArgs).forEach(function (v) {
+                if (!v || typeof v.ArgName !== 'string' || !/^[A-Za-z0-9_]{1,100}$/.test(v.ArgName) ||
+                    !scalar(v.ArgValue) || Object.prototype.hasOwnProperty.call(args, v.ArgName) || String(v.ArgValue).length > 65536) deny('CloudShapeInvalid');
+                args[v.ArgName] = String(v.ArgValue);
+            });
+            var row = { Id: String(c.ConfigId), Name: c.FunctionName, Parent: parent, Status: c.Status,
+                Args: Object.keys(args).sort().map(function (k) { return [k, args[k]]; }) };
+            normalized.push(row);
+            var matched = definitions.filter(function(d) { var fixed=fixedArgs(d); return c.FunctionName==='host_redirect' && ['-1','0'].indexOf(parent)>=0 && Object.keys(args).length===Object.keys(fixed).length && Object.keys(fixed).every(function(k) { return args[k]===fixed[k]; }); });
+            if (matched.length) {
+                var identity=matched[0].Platform;
+                if (recognized.some(function(r) { return r.Platform===identity; })) deny('DuplicateExactRule');
+                var recognizedRule={Platform:identity, ConfigId:String(c.ConfigId), Exact:true, Status:c.Status};
+                recognized.push(recognizedRule);
+                if (identity===platform) owned=recognizedRule;
+            } else if(c.FunctionName==='host_redirect') block('OtherRedirectPresent');
+            if (c.Status !== 'success') block('ConfigurationNotStable');
+            if (['-1', '0'].indexOf(parent) < 0 || ['condition', 'advanced_origin', 'origin_dns_host', 'source_group', 'edge_function', 'edgeroutine'].indexOf(c.FunctionName) >= 0) block('ConditionalOrExecutableRoutingPresent');
+            if (c.FunctionName === 'follow_302' && args.enable !== 'off') block('OriginRedirectFollowPresent');
+        });
+        normalized.sort(function (a, b) { return (a.Name + ':' + a.Id).localeCompare(b.Name + ':' + b.Id); });
+        var others = normalized.filter(function (x) { return !recognized.some(function(r) { return r.ConfigId===x.Id; }); });
+        var otherHash=digest(others);
+        recognized.filter(function(r) { return r.Platform!==platform; }).forEach(function(r) { if(!siblingOwned(r,otherHash)) block('SiblingRuleOwnershipUnverified'); });
+        return { Protocol: 'ChromiumThreeExactRedirectCloud/1', Platform: platform, RecognizedRules: recognized, Domain: fixedDomain, ReadComplete: true, ReadOnly: true,
+            SnapshotHash: digest(normalized), OtherRulesHash: digest(others), ConfigCount: normalized.length,
+            OwnedRule: owned, BlockingReasons: blockers.sort(), FixedRegex: expectedArgs.regex, FixedReplacement: expectedArgs.replacement,
+            EffectiveObjectMappingVerified: false, AutomaticAliasRoutingAuthorized: false };
+    }
+    if (String(V8.OsClient || '').toLowerCase() !== 'itdos' || p.Domain !== fixedDomain || p.Provider !== 'aliyun') deny('CloudScopeDenied');
+    var auth = V8.Method.GetSystemObservability({ Action: 'Snapshot', IncludeHost: false, WindowMinutes: 1, Top: 1 });
+    if (!auth || auth.Code !== 1) deny('AdministratorRequired');
+    // MCP 固定路由元数据仅忽略，不参与目标、命令与授权计算。
+    var permitted = ['ApiEngineKey','ApiAddress','_InvokeType','_Lang','Action','Provider','Domain','Platform','ExpectedSnapshotHash','ExpectedOtherRulesHash','OriginalConfigId','OperationId','LeaseOwner',
+        'OsClient','ClientKey','ActorKey','UserId','UserName','_CurrentUser','_DeviceId','_RequestApiEngineKey','_RouteValues',
+        '_HttpMethod','_RequestPath','_RequestScheme','_RequestHost','_RequestPathBase','_RawBody','_ContentType','TestParam1'];
+    Object.keys(p).forEach(function (k) { if (permitted.indexOf(k) < 0) deny('CloudArgumentDenied'); });
+    if (p.OsClient != null && String(p.OsClient).toLowerCase() !== 'itdos') deny('CloudScopeDenied');
+    var before = read();
+    if (action === 'ChromiumRedirectRead') return { Code: 1, Data: before };
+    // StopHttp is not an authorization boundary for MCP. Require this exact write-ahead operation and domain lease too.
+    var tenant = String(V8.OsClient), operationId = text(p.OperationId), owner = text(p.LeaseOwner);
+    if (!/^[a-f0-9]{32}$/.test(operationId) || !/^[a-zA-Z0-9-]{16,64}$/.test(owner)) deny('OperationRequired');
+    var operationRead = V8.FormEngine.GetFormData('mci_cdn_operation', { Id: operationId, _Where: [['Tenant','=',tenant]], _ReadPrimary: true });
+    var row = operationRead && operationRead.Code === 1 && operationRead.Data, payload = object(row && row.PayloadJson), receipt = object(row && row.ResultJson);
+    var intended = action === 'ChromiumRedirectInstall' ? 'InstallChromiumRedirect' : 'RemoveChromiumRedirect';
+    if (!row || row.Tenant !== tenant || row.Status !== 'Running' || row.Provider !== 'aliyun' || row.Domain !== fixedDomain ||
+        row.Action !== intended || payload.Action !== intended || payload.Platform !== platform || receipt.Platform !== platform || payload.Provider !== 'aliyun' || payload.Domain !== fixedDomain ||
+        receipt.CloudWriteStarted !== true || row.BeforeHash !== p.ExpectedSnapshotHash || receipt.OtherRulesHash !== p.ExpectedOtherRulesHash)
+        deny('OperationRequired');
+    var leaseId = String(V8.EncryptHelper.Sha256Hex(tenant + '|setting|aliyun|' + fixedDomain)).toLowerCase().slice(0,32);
+    var leaseRead = V8.FormEngine.GetFormData('mci_cdn_setting', { Id: leaseId, _Where: [['Tenant','=',tenant]], _ReadPrimary: true });
+    var lease = leaseRead && leaseRead.Code === 1 && leaseRead.Data;
+    if (!lease || lease.Tenant !== tenant || lease.LeaseOwner !== owner || Number(lease.LeaseUntil) <= Math.floor(Date.now()/1000)) deny('LeaseLost');
+    if (!/^[a-f0-9]{64}$/.test(text(p.ExpectedSnapshotHash)) || before.SnapshotHash !== p.ExpectedSnapshotHash ||
+        before.OtherRulesHash !== p.ExpectedOtherRulesHash) deny('CloudChanged');
+    if (action === 'ChromiumRedirectInstall') {
+        if (before.OwnedRule || before.BlockingReasons.length || text(p.OriginalConfigId)) deny('CloudBaselineNotSafe');
+        var fn = { functionName: 'host_redirect', functionArgs: Object.keys(expectedArgs).sort().map(function (key) { return { argName: key, argValue: expectedArgs[key] }; }) };
+        return rpc('BatchSetCdnDomainConfig', { DomainNames: fixedDomain, Functions: JSON.stringify([fn]) });
+    }
+    if (action !== 'ChromiumRedirectRemove' || !before.OwnedRule || before.OwnedRule.ConfigId !== text(p.OriginalConfigId) ||
+        !/^\d{1,32}$/.test(text(p.OriginalConfigId))) deny('RuleOwnershipRequired');
+    var originalRead = V8.FormEngine.GetFormData('mci_cdn_operation', { Id: payload.OriginalOperationId, _Where: [['Tenant','=',tenant]], _ReadPrimary: true });
+    var original = originalRead && originalRead.Code === 1 && originalRead.Data, owned = object(original && original.ResultJson);
+    if (!original || original.Tenant !== tenant || original.Status !== 'Succeeded' || original.Action !== 'InstallChromiumRedirect' ||
+        original.Domain !== fixedDomain || original.Provider !== 'aliyun' || text(owned.CloudConfigId) !== text(p.OriginalConfigId) ||
+        !owned.CloudWriteReceipt || owned.CloudWriteReceipt.Protocol!=='AliyunCdnBatchConfigReceipt/1' || owned.CloudWriteReceipt.ConfigId!==owned.CloudConfigId || owned.CloudWriteReceipt.DomainName!==fixedDomain || owned.CloudWriteReceipt.FunctionName!=='host_redirect' || !/^[A-Za-z0-9-]{8,128}$/.test(String(owned.CloudWriteReceipt.RequestId||'')) ||
+        owned.Platform !== platform || object(original.PayloadJson).Platform !== platform || owned.OtherRulesHash !== before.OtherRulesHash) deny('RuleOwnershipRequired');
+    return rpc('DeleteSpecificConfig', { DomainName: fixedDomain, ConfigId: text(p.OriginalConfigId) });
+}
+
 try {
-    var action=text(p.Action);if(action==='RefreshCmsMedia')return cmsRefreshMedia();if(action==='CmsRefreshTasks')return cmsRefreshTasks();var d=p.Domain?domain(p.Domain):'';
-    if(action==='Capabilities') { var configured=false,source='',message='';try{var cred=credentials(false);configured=true;source=cred.source;}catch(e){message=e.message;} return {Code:1,Data:{Provider:'aliyun',Configured:configured,CredentialSource:source,Message:message,Features:{Domains:true,OriginRouting:true,Reports:true,Sls:true,DomainIpAcl:true,GlobalIpBlock:true,DownloadRate:true,Referer:true,CmsMediaRefresh:true,CmsRefreshTaskReadback:true},GlobalBlockScope:'account',GlobalBlockRequiresPaidService:true,ReportsAreRealtime:false,AutoRulesSource:'SLS'}}; }
+    var action=text(p.Action);if(['ChromiumRedirectRead','ChromiumRedirectInstall','ChromiumRedirectRemove'].indexOf(action)>=0)return chromiumRedirectCloud(action);if(action==='RefreshCmsMedia')return cmsRefreshMedia();if(action==='CmsRefreshTasks')return cmsRefreshTasks();var d=p.Domain?domain(p.Domain):'';
+    if(action==='Capabilities') { var configured=false,source='',message='';try{var cred=credentials(false);configured=true;source=cred.source;}catch(e){message=e.message;} return {Code:1,Data:{Provider:'aliyun',Configured:configured,CredentialSource:source,Message:message,Features:{Domains:true,OriginRouting:true,ChromiumExactRedirect:true,Reports:true,Sls:true,DomainIpAcl:true,GlobalIpBlock:true,DownloadRate:true,Referer:true,CmsMediaRefresh:true,CmsRefreshTaskReadback:true},GlobalBlockScope:'account',GlobalBlockRequiresPaidService:true,ReportsAreRealtime:false,AutoRulesSource:'SLS'}}; }
     if(action==='Domains')return rpc('DescribeUserDomains',{PageNumber:num(p.Page,1,10000,1),PageSize:num(p.PageSize,1,50,50),DomainName:text(p.Search).slice(0,253)});
     if(action==='Domain')return rpc('DescribeCdnServiceDetail',{DomainName:d});
     if(action==='Trend')return rpc('DescribeDomainBpsData',{DomainName:d,StartTime:utc(p.StartTime),EndTime:utc(p.EndTime),Interval:num(p.Interval,300,86400,300)});

@@ -17,10 +17,11 @@ export const policyFields = [
 
 export default {
   ownerAppId: 'app.microi.sys-log', protocol: 'ManagedFileResource/1',
-  minimumNativeServerVersion: '8.7.8', historicalPublicObjectAction: 'PinHistoricalPublicObject',
+  minimumNativeServerVersion: '8.7.10', historicalPublicObjectAction: 'PinHistoricalPublicObject',
   publicObjectVerifiedByteProof: ['VerifiedSha256', 'VerifiedSize'],
   runtimeRoutingEnabled: false, trustedCollectorsEnabled: false, replicaWorkersEnabled: false,
   nativeRuntimeProtocol: 'GenericPublicResourceRoutes/1', nativeCapabilityProbeRequired: true,
+  publicAliasUrlProtocol: 'PublicSourceUrlRoutes/1', publicAliasDiscoveryIsAuthority: false,
   tables: [
     table('mci_file_offload_state', '原生热点分流签名持久状态（禁止普通目录代写）', [
       fact('Owner', '存储主租户', 'varchar(64)'), fact('StateKey', '原生状态键', 'varchar(512)'),

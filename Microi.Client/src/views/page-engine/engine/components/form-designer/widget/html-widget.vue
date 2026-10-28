@@ -1,10 +1,11 @@
 <template>
-  <div v-safe-html="computedHtml" class="pe-html-widget"></div>
+  <div ref="htmlContainer" v-safe-html="publicHtml.html.value" @error.capture="publicHtml.onError" class="pe-html-widget"></div>
 </template>
 
 <script setup name="html-widget">
 import { defineProps, ref, computed } from 'vue'
 import { useWidget } from '../../../hooks/useWidget'
+import { usePublicHtmlMedia } from '@/utils/use-public-html-media'
 
 const props = defineProps({
   widgetObj: {
@@ -23,6 +24,9 @@ const computedHtml = computed(() => {
     }
   )
 })
+
+const publicHtml = usePublicHtmlMedia(() => computedHtml.value)
+const htmlContainer = publicHtml.container
 
 //日期区间
 const dateRange = ref()

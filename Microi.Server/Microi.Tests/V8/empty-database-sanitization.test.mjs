@@ -679,10 +679,10 @@ test('portable templates use tenant administrator identity and never depend on p
   assert.ok(queries.every(sql => !/FROM\s+sys_dept\b/i.test(sql)), '业务组织不能作为空库中性身份的前置依赖')
 })
 
-test('unavailable encryption, plaintext ciphertext or reused random secrets reject unsafe demonstration credentials', () => {
+test('unavailable encryption, plaintext ciphertext or unavailable login randomness reject unsafe demonstration credentials', () => {
   for (const options of [{ encryptionFailure: true }, { plaintextCipher: true },
     { generatedIds: ['f0000000-0000-4000-8000-000000000001','f0000000-0000-4000-8000-000000000002','f0000000-0000-4000-8000-000000000003',
-      'f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005','f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005'] }]) {
+      ...Array(16).fill('ffffffff-ffff-4fff-8fff-ffffffffffff')] }]) {
     const {result} = run([], options)
     assert.equal(result.Code, 0)
     assert.match(result.Msg, /演示凭据/)

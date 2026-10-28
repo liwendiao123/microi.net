@@ -116,6 +116,7 @@ namespace Microi.net
             "Microi.net.PublicResourceOffloadDbStateStore",
             "Microi.net.IPublicResourceOffloadStateStore",
             "Microi.net.PublicResourceOffloadStateRow",
+            "Microi.net.IInstalledPublicBuildOffloadAuthority", "Microi.net.InstalledPublicBuildOffloadAuthority",
             "Microi.net.IPublicSourceObjectStore", "Microi.net.PublicSourceObjectDescriptor", "Microi.net.AliyunPublicSourceObjectStore",
             "Microi.net.GenericPublicResourcePlanner", "Microi.net.GenericPublicResourceDependencies", "Microi.net.PublicResourceChunkPlanner",
             "Microi.net.PublicResourceChunkTransfer", "Microi.net.NativePublicResource", "Microi.net.NativeResourceTrafficBatch",

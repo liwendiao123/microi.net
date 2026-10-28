@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-10-23 18:43:18
+# 版本：v2026-10-28 18:47:05
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -113,7 +113,7 @@ microi_install_ops() {
 }
 
 
-SCRIPT_VERSION="v2026-10-23 18:43:18"
+SCRIPT_VERSION="v2026-10-28 18:47:05"
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
 MINIMUM_PLATFORM_SERVER_VERSION="6.9.8.6"
@@ -1951,6 +1951,56 @@ configure_database_profile() {
   esac
 
   SQL_ZIP_URL="${SQL_ZIP_BASE_URL}/${SQL_ZIP_FILE_NAME}"
+  SQL_ZIP_NAS_RESOLVER_URL="https://api.microi.net/apiengine/mci-file-resource-empty-database-download--OsClient--iTdos--?Database=${DATABASE_ENGINE_KEY}"
+}
+
+# 解析当前不可变 NAS 副本；正文优先从 hub 下载，失败后才使用官方 CDN。
+# 不写死某次发布的临时副本路径，也不把过期副本误当作最新版空库。
+download_official_database_package() {
+  local destination="$1" headers="" nas_url="" expected_sha="" expected_size=""
+  local actual_sha="" actual_size=""
+  headers=$(curl --silent --show-error --fail --head --connect-timeout 5 --max-time 12 \
+    "${SQL_ZIP_NAS_RESOLVER_URL}" 2>/dev/null || true)
+  nas_url=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="location:" {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print; exit}')
+  expected_sha=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="x-microi-resource-sha256:" {gsub(/\r/, "", $2); print $2; exit}')
+  expected_size=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="x-microi-resource-size:" {gsub(/\r/, "", $2); print $2; exit}')
+  if [[ "${nas_url}" =~ ^https://hub\.microi\.net:1120/itdos/_microi-hotspot/public/v3/itdos/[a-f0-9]{64}/[a-f0-9]{64}/[a-f0-9]{32}/install/[A-Za-z0-9_.-]+$ ]] \
+    && [[ "${nas_url}" == */install/"${SQL_ZIP_FILE_NAME}" ]] \
+    && [[ "${expected_sha}" =~ ^[a-f0-9]{64}$ ]] && [[ "${expected_size}" =~ ^[1-9][0-9]{0,9}$ ]]; then
+    echo 'Microi：优先从 hub.microi.net 下载当前官方空数据库...'
+    if curl --fail --location --max-redirs 3 --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 600 --speed-time 20 --speed-limit 1024 \
+      --retry 1 --retry-delay 1 --output "${destination}" "${nas_url}"; then
+      actual_sha=$(sha256sum "${destination}" | awk '{print $1}')
+      actual_size=$(wc -c < "${destination}" | tr -d ' ')
+      if [ "${actual_sha}" = "${expected_sha}" ] && [ "${actual_size}" = "${expected_size}" ]; then
+        SQL_DOWNLOAD_SOURCE='NAS'
+        echo 'Microi：NAS 空库 SHA-256 与大小校验通过 ✓'
+        return 0
+      fi
+      echo 'Microi：NAS 空库完整性校验失败，切换官方 CDN。'
+    else
+      echo 'Microi：hub.microi.net 不可用，切换官方 CDN。'
+    fi
+  else
+    expected_sha=''
+    expected_size=''
+    echo 'Microi：当前 NAS 副本尚不可用，使用官方 CDN 兜底。'
+  fi
+  : > "${destination}"
+  if ! curl --fail --location --max-redirs 3 --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 600 --speed-time 20 --speed-limit 1024 \
+    --retry 3 --retry-delay 2 --output "${destination}" "${SQL_ZIP_URL}"; then
+    echo 'Microi：错误：官方空数据库下载失败。' >&2
+    return 1
+  fi
+  if [ -n "${expected_sha}" ]; then
+    actual_sha=$(sha256sum "${destination}" | awk '{print $1}')
+    actual_size=$(wc -c < "${destination}" | tr -d ' ')
+    if [ "${actual_sha}" != "${expected_sha}" ] || [ "${actual_size}" != "${expected_size}" ]; then
+      echo 'Microi：错误：CDN 尚未同步当前空库，完整性校验失败；停止导入。' >&2
+      return 1
+    fi
+  fi
+  SQL_DOWNLOAD_SOURCE='CDN'
 }
 
 external_service_host_is_safe() {
@@ -2402,6 +2452,7 @@ print_database_profile() {
   echo "SQL_ZIP_FILE_NAME=${SQL_ZIP_FILE_NAME}"
   echo "SQL_FILE_NAME=${SQL_FILE_NAME}"
   echo "SQL_ZIP_URL=${SQL_ZIP_URL}"
+  echo "SQL_ZIP_NAS_RESOLVER_URL=${SQL_ZIP_NAS_RESOLVER_URL}"
   echo "AUTO_INSTALL_SUPPORTED=${DATABASE_AUTO_INSTALL_SUPPORTED}"
   echo "LICENSED_IMAGE_ENV=${DATABASE_LICENSED_IMAGE_ENV}"
   echo "DATABASE_IMAGE=${DATABASE_IMAGE}"
@@ -5243,11 +5294,25 @@ ensure_runtime_main_tenant() {
       ;;
   esac
 
-  state_readback=$(database_exec_sql "${state_sql}" 2>&1 || true)
+  if ! state_readback=$(database_exec_sql "${state_sql}" 2>&1); then
+
+    echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+
+    return 1
+
+  fi
+  # 在任何模板认领/停用之前拒绝歧义，避免先改数据再发现目标三元组重复。
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_DUPLICATE:[0-9]+[[:space:]]*$'; then
+    echo "Microi：错误：活动主租户 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK} 存在多条，已停止安装。" >&2
+    return 1
+  fi
   if [ "${SQL_SOURCE_MODE}" = 'official' ] \
-    && printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_MISSING'; then
-    official_template_readback=$(database_exec_sql "${official_template_state_sql}" 2>&1 || true)
-    if ! printf '%s\n' "${official_template_readback}" | grep -q 'MICROI_OFFICIAL_TEMPLATE_UNIQUE'; then
+    && printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_MISSING[[:space:]]*$'; then
+    if ! official_template_readback=$(database_exec_sql "${official_template_state_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${official_template_readback}" | grep -Eq '^[[:space:]]*MICROI_OFFICIAL_TEMPLATE_UNIQUE[[:space:]]*$'; then
       echo 'Microi：错误：官方空数据库缺少唯一的 iTdos/Product/Internal 主租户模板，已停止安装。'
       printf '%s\n' "${official_template_readback}" | tail -20
       return 1
@@ -5264,23 +5329,29 @@ ensure_runtime_main_tenant() {
       echo 'Microi：错误：停用旧版官方空数据库遗留的其它空租户模板失败。'
       return 1
     fi
-    official_template_readback=$(database_exec_sql "${official_template_verify_sql}" 2>&1 || true)
-    if ! printf '%s\n' "${official_template_readback}" | grep -q 'MICROI_OFFICIAL_TEMPLATE_RESIDUE_ZERO'; then
+    if ! official_template_readback=$(database_exec_sql "${official_template_verify_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${official_template_readback}" | grep -Eq '^[[:space:]]*MICROI_OFFICIAL_TEMPLATE_RESIDUE_ZERO[[:space:]]*$'; then
       echo 'Microi：错误：官方空数据库仍存在启用但未被认领的 iTdos 空租户模板。'
       printf '%s\n' "${official_template_readback}" | tail -20
       return 1
     fi
     echo 'Microi：旧版官方包中的其它 iTdos 空租户模板已停用并回读为零 ✓'
-    state_readback=$(database_exec_sql "${state_sql}" 2>&1 || true)
+    if ! state_readback=$(database_exec_sql "${state_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
   fi
 
-  if printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_DUPLICATE:'; then
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_DUPLICATE:[0-9]+[[:space:]]*$'; then
     echo "Microi：错误：活动主租户 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK} 存在多条，无法安全选择。"
     echo 'Microi：请先恢复原始数据库备份或人工合并重复主租户；安装器不会删除或覆盖不明确的数据。'
     return 1
   fi
 
-  if printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_MISSING'; then
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_MISSING[[:space:]]*$'; then
     tenant_id=$(generate_uuid)
     case "${DATABASE_CHOICE}" in
       1|2)
@@ -5301,7 +5372,7 @@ ensure_runtime_main_tenant() {
       return 1
     fi
     echo "Microi：恢复库中不存在目标主租户，已创建 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK}；数据库与 Redis/MongoDB 连接继续由编排启动项提供 ✓"
-  elif ! printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_UNIQUE'; then
+  elif ! printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_UNIQUE[[:space:]]*$'; then
     echo 'Microi：错误：无法读取 sys_osclients 主租户状态，已停止以保护恢复库。'
     printf '%s\n' "${state_readback}" | tail -20
     return 1
@@ -5311,8 +5382,11 @@ ensure_runtime_main_tenant() {
     echo 'Microi：错误：规范化目标主租户 ClientName/AuthSecret 失败。'
     return 1
   fi
-  state_readback=$(database_exec_sql "${verify_sql}" 2>&1 || true)
-  if ! printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_READY'; then
+  if ! state_readback=$(database_exec_sql "${verify_sql}" 2>&1); then
+    echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+    return 1
+  fi
+  if ! printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_READY[[:space:]]*$'; then
     echo 'Microi：错误：主租户创建/更新后回读不唯一，已停止后续安装。'
     return 1
   fi
@@ -5372,8 +5446,7 @@ if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
 else
   SQL_ZIP_FILE=$(mktemp "/tmp/${SQL_ZIP_FILE_NAME}.XXXXXX")
   SQL_ZIP_IS_TEMP=1
-  echo "Microi：下载数据库备份文件：${SQL_ZIP_URL}"
-  curl --fail --location --retry 3 --retry-delay 2 --output "${SQL_ZIP_FILE}" "${SQL_ZIP_URL}"
+  download_official_database_package "${SQL_ZIP_FILE}"
 fi
 
 # 二次校验可防止预检后文件被替换；unzip -p 输出到固定文件名，不信任 ZIP 内路径。
