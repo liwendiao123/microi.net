@@ -218,14 +218,14 @@ namespace Microi.net
             }
             // Actual Disable -> Prepare -> revoke -> anonymous deny -> abort, interrupted once.
             {
-                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json", FailPart = true };
+                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json", FailPart = true, FailPartNumber = Math.Min(2, expectedChunks) };
                 var services = new DraftTests.LegacyWorkerServices(f, store); MicroiEngine.Init(services); var b = TestBinding(f);
                 var delivery = new DraftTests.LegacyWorkerDelivery { Fixture = f, Size = size }; services.Delivery = delivery; b.DeliveryHttp = new HttpClient(delivery);
                 await Seed(b, f, store);
                 try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown part"); } catch (OperationCanceledException) { }
                 var pending = await GenericReadAsync(b, key);
                 DraftTests.Program.Check(pending["Assets"][0]["LegacyFinalize"].Value<string>("Phase") == "CopyParts"
-                    && store.Chunks.Count == 5, "actual interrupted worker keeps signed MPU and old chunks");
+                    && store.Chunks.Count == expectedChunks, "actual interrupted worker keeps signed MPU and old chunks");
                 f.Granted.Add(pending.Value<string>("TargetPrefix")); services.CancelAbortOnce = true;
                 await GenericManageAsync(b, "DisablePublicObject", key, default);
                 try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown abort"); } catch (OperationCanceledException) { }
