@@ -277,8 +277,8 @@ export const businessModules = {
     contactField: 'AnzhuangLXR', contactLabel: '安装联系人',
     phoneField: 'AnzhuangLXRDH', phoneLabel: '安装联系人电话',
     relatedMetrics: [
-      { key: 'action', label: '进行中', where: [{ Name: 'Zhuangtai', Type: 'In', Value: ['待指派', '待接单', '待服务', '待完成', '待验收', '待评论', '待客服验收', '待客户验收'] }], tone: 'warning' },
-      { key: 'positive', label: '已完结', where: [{ Name: 'Zhuangtai', Type: 'In', Value: ['已完结'] }], tone: 'success' },
+      { key: 'action', label: '进行中', where: [{ Name: 'Zhuangtai', Type: 'In', Value: ['待指派', '待接单', '待服务', '待完成', '待验收', '待评论', '待评价', '待客服验收', '待客户验收'] }], tone: 'warning' },
+      { key: 'positive', label: '已完结', where: [{ Name: 'Zhuangtai', Type: 'In', Value: ['已结束'] }], tone: 'success' },
       { key: 'amount', label: '应收金额合计', aggregateField: 'ShouhouFY', format: 'compactMoney', tone: 'primary' },
       { key: 'month', label: '本月售后任务', monthField: 'YujiSHSJ', tone: 'primary' }
     ],
