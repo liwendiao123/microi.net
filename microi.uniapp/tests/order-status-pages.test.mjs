@@ -101,7 +101,7 @@ test('late related presentation refresh clears a retired status and reloads rows
 
 for (const mode of ['approve', 'reject']) {
   test(`detail ${mode} uses the shared server action and notifies the source list; no client state overwrite`, async () => {
-    const actionsSource = read('pages/business/utils/xjy-row-actions.js')
+    const actionsSource = read('tenants/xjy/row-actions.js')
     const calls = [], events = [], toasts = []
     const run = method(actionsSource.replace('export async function executeBusinessRowAction', 'async executeBusinessRowAction'),
       'async executeBusinessRowAction(', '\nfunction newCopyOperationId(', {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(scriptDir, '..')
-const actionsFile = path.join(projectRoot, 'src/pages/business/utils/xjy-row-actions.js')
+const actionsFile = path.join(projectRoot, 'src/tenants/xjy/row-actions.js')
 const listFile = path.join(projectRoot, 'src/pages/business/list.vue')
 const detailFile = path.join(projectRoot, 'src/pages/business/detail.vue')
 const businessConfigFile = path.join(projectRoot, 'src/tenants/xjy/business.js')

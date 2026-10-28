@@ -58,6 +58,10 @@
       </template>
     </view>
 
+    <view v-if="showLoadError" class="related-load-error">
+      <text>{{ error }}</text>
+      <button @tap="retryLoad"><text aria-hidden="true">↻ </text>重试</button>
+    </view>
     <view v-if="!isPreview && config.monthField && !config.timeRangeField" class="query-month-row">
       <text>{{ config.monthLabel || '查询月份' }}</text>
       <picker mode="date" fields="month" :value="selectedQueryMonth" :end="currentQueryMonth"
@@ -276,17 +280,16 @@
       </template>
       <block v-if="!isCollectionCardLayout">
         <mci-skeleton v-if="loading" type="list" :rows="1" compact />
-        <view v-else-if="error" class="load-more" @tap="loadData(true, true)"><text>{{ error }}，点击重试</text></view>
-        <view v-else-if="!isPreview && !finished" class="load-more" hover-class="load-more--pressed" @tap="loadMore">
+        <view v-else-if="!error && !isPreview && !finished" class="load-more" hover-class="load-more--pressed" @tap="loadMore">
           <text>加载更多</text>
         </view>
-        <view v-else-if="!isPreview" class="load-finished"><text>共 {{ count }} 条</text></view>
+        <view v-else-if="!error && !isPreview" class="load-finished"><text>共 {{ count }} 条</text></view>
       </block>
     </view>
 
     <view v-else-if="previewContentVisible && error" class="related-empty">
       <text>{{ error }}</text>
-      <view @tap="loadData(true, true)"><text>重新加载</text></view>
+      <view @tap="retryLoad"><text>重新加载</text></view>
     </view>
 
     <view v-else-if="previewContentVisible && !loading" class="related-empty">
@@ -555,7 +558,7 @@ import {
   hydrateInstallationPositionRows,
   openInstallationPositionDevice,
   loadApprovalOpinions
-} from '@/pages/business/utils/xjy-row-actions.js'
+} from '@/tenants/xjy/row-actions.js'
 
 const LAYOUT_COMPONENTS = new Set(['Divider', 'CollapseGroup', 'Tabs', 'Alert', 'StaticText', 'Html'])
 const RANGE_FIELD_TYPES = /^(int|integer|long|short|float|double|decimal|number|numeric|money)$/i
@@ -728,13 +731,14 @@ export default {
     }
   },
   computed: {
-    fieldConfig() { return this.field.config || {} },
+    showLoadError() { return Boolean(this.error && this.rows.length && !this.loading) },
+    fieldConfig() { return this.field?.config || {} },
     childConfig() { return this.fieldConfig.TableChild || {} },
     childTableId() { return this.fieldConfig.TableChildTableId || '' },
     childMenuId() { return this.fieldConfig.TableChildSysMenuId || '' },
     childFkField() { return this.fieldConfig.TableChildFkFieldName || '' },
     readonlyList() {
-      return this.config.readOnly === true || ['true', '1'].includes(String(this.field.Readonly ?? this.field.ReadOnly ?? '').toLowerCase())
+      return this.config.readOnly === true || ['true', '1'].includes(String(this.field?.Readonly ?? this.field?.ReadOnly ?? '').toLowerCase())
     },
     currentQueryMonth() {
       const month = queryMonthValue()
@@ -742,7 +746,7 @@ export default {
     },
     selectedQueryMonth() { return this.queryMonth || this.currentQueryMonth },
     sectionTitle() {
-      return this.field.Label || this.fieldConfig.TableChildSysMenuName || this.table?.Description || this.field.Name || '关联数据'
+      return this.field?.Label || this.fieldConfig.TableChildSysMenuName || this.table?.Description || this.field?.Name || '关联数据'
     },
     isCollectionCardLayout() { return String(this.presentation.layout || '').toLowerCase() === 'collection-cards' },
     collectionPickerConfig() {
@@ -773,7 +777,7 @@ export default {
     },
     proposalDraftGroup() {
       if (!this.isProposalInstallationContext || String(this.parentMode).toLowerCase() !== 'add') return null
-      return childDraftGroup(this.parentId, this.field.Id, {
+      return childDraftGroup(this.parentId, this.field?.Id, {
         tableName: this.config.table || this.table?.Name,
         fieldConfig: this.fieldConfig,
         fkField: this.childFkField,
@@ -928,7 +932,7 @@ export default {
     tableChildAuth() {
       // 父记录本身由上一级子表授权时，不要求该角色另有父表的独立导航菜单。
       // 缺少独立菜单和上级授权两者时仍失败关闭，不能退为全表查询。
-      if (!this.field.Id || !this.parentTableId || (!this.parentMenuId && !this.parentTableChildAuth) || !this.parentId || !this.relationValue) return null
+      if (!this.field?.Id || !this.parentTableId || (!this.parentMenuId && !this.parentTableChildAuth) || !this.parentId || !this.relationValue) return null
       const result = {
         ParentFieldId: this.field.Id,
         ParentTableId: this.parentTableId,
@@ -1004,6 +1008,10 @@ export default {
     }
   },
   watch: {
+    showLoadError() {
+      // 错误提示占据顶部空间，出现及消失时都重新计算 scroll-view，避免遮住末条记录。
+      this.scheduleListBodyMeasure()
+    },
     latestSummaryExpanded() {
       // 微信 scroll-view 使用实测高度；折叠后重新测量，立即释放列表空间。
       this.scheduleListBodyMeasure()
@@ -1346,7 +1354,8 @@ export default {
       return true
     },
     refreshData() {
-      if (!this.relationValue || !this.config.table) return Promise.resolve()
+      if (this.componentDisposed || !this.relationValue) return Promise.resolve()
+      if (!this.config.table) return this.loading ? Promise.resolve() : this.initialize(true)
       if (this.preserveUnsavedParentRows()) return Promise.resolve()
       return Promise.all([this.loadData(true, true, false, true), this.loadRelatedMetrics(true)])
     },
@@ -1552,11 +1561,17 @@ export default {
         })
       })
     },
+    retryLoad() {
+      if (this.componentDisposed || this.loading) return
+      // 配置接口失败时 config.table 还不存在，单独重查列表会直接早退；重试必须重走授权初始化。
+      return this.initialize(true)
+    },
     async initialize(refresh = false) {
       if (this.componentDisposed) return
       const requestId = ++this.initializeRequestId
       const isCurrent = () => !this.componentDisposed && requestId === this.initializeRequestId
       this.presentationRequestId += 1
+      this.error = ''
       if (!this.childTableId) {
         this.error = '关联表未配置数据表'
         this.loading = false
@@ -1665,7 +1680,7 @@ export default {
         this.scheduleListBodyMeasure()
       } catch (error) {
         if (!isCurrent()) return
-        this.error = error.message || error.Msg || '关联数据加载失败'
+        this.error = error?.Msg || error?.message || error?.errMsg || '关联数据加载失败，请重试'
         this.loading = false
       }
     },
@@ -2041,7 +2056,7 @@ export default {
         if (!this.finished) this.pageIndex += 1
         if (notifyCount) this.emitDataCount()
       } catch (error) {
-        if (isCurrent() && requestId >= this.appliedRequestId) this.error = error.message || error.Msg || '关联数据加载失败'
+        if (isCurrent() && requestId >= this.appliedRequestId) this.error = error?.Msg || error?.message || error?.errMsg || '关联数据加载失败，请重试'
       } finally {
         await latestSummaryTask
         if (isCurrent()) this.loading = false
@@ -3233,6 +3248,10 @@ export default {
 .related-valid-track.active > view { transform: translateX(20rpx); }
 .related-summary-hint { flex: 1; min-width: 0; color: #788e99; font-size: 19rpx; overflow-wrap: anywhere; }
 .related-summary-retry { flex: none; color: #0b86d4; font-size: 22rpx; }
+.related-load-error { display: flex; flex: none; align-items: center; gap: 16rpx; padding: 18rpx 24rpx; color: var(--mci-text-secondary, #6c828c); background: var(--mci-bg-secondary, #f4f8fa); font-size: 24rpx; }
+.related-load-error > text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.related-load-error button { flex: none; margin: 0; padding: 0 16rpx; font-size: 24rpx; color: var(--mci-color-primary, #087fbd); background: transparent; }
+.related-load-error button::after { border: none; }
 @media (prefers-reduced-motion: reduce) { .related-valid-track, .related-valid-track > view { transition: none; } }
 .latest-record-summary { flex: none; margin-bottom: 16rpx; padding: 16rpx 20rpx 20rpx; border: 1rpx solid var(--mci-border-color, #e1eaf0); border-radius: 12rpx; background: var(--mci-bg-card, #fff); }
 .latest-record-summary__head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 52rpx; margin-bottom: 10rpx; color: var(--mci-text-primary, #263e49); font-size: 24rpx; font-weight: 600; }

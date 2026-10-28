@@ -618,6 +618,7 @@ function visualCustomerContractTotals(ids) {
 }
 
 const mockRequestLog = [];
+let relatedListFailureOnce = false;
 
 function requestDateRange(body = {}) {
   const searchRange = body._SearchDateTime && Object.values(body._SearchDateTime)[0];
@@ -1255,6 +1256,13 @@ function buildMockResponse(request) {
   const apiEngineMatch = lowerUrl.match(/\/apiengine\/([^?/#]+)/);
   const apiEngineKey = String(body.ApiEngineKey || (apiEngineMatch && apiEngineMatch[1]) || '').toLowerCase();
   mockRequestLog.push({ url, body, table, time: Date.now() });
+
+  // 通过真实列表请求返回失败，验证提示和按钮恢复；不直改组件的接口错误状态。
+  if (relatedListFailureOnce && table === 'Diy_Dingdan' && body._TableChildAuth &&
+    (lowerUrl.includes('gettabledata') || apiEngineKey === 'platform-module-data')) {
+    relatedListFailureOnce = false;
+    return { Code: 0, Msg: '订单列表暂时无法加载，请重试' };
+  }
 
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
   if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
@@ -2055,6 +2063,43 @@ async function testCustomerContractCollapse(cdp, viewport) {
     await assertRelatedContentVisible();
   }
   console.log(`PASS customer-related-tab-content ${viewport.name} -> five visible tabs and 15 rapid switches`);
+  await selectTab('订单列表');
+  await assertRelatedContentVisible();
+  relatedListFailureOnce = true;
+  try {
+    await cdp.send('Runtime.evaluate', {
+      expression: `(async () => {
+        let component = document.querySelector('.detail-page .related-business-list').__vueParentComponent;
+        while (component && component.type?.name !== 'MciBusinessRelatedList') component = component.parent;
+        if (!component) throw new Error('Related list component not found');
+        await component.proxy.refreshData();
+      })()`, awaitPromise: true, returnByValue: true
+    });
+    if (relatedListFailureOnce) fail('Related-list failure fixture did not intercept a request');
+    await waitForExpression(cdp, `document.querySelector('.related-load-error')?.innerText.includes('订单列表暂时无法加载')`);
+    const errorShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(path.join(outputRoot, `customer-detail-error-${viewport.name}.png`), Buffer.from(errorShot.data, 'base64'));
+    await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.related-load-error button').click()` });
+    await waitForExpression(cdp, `!document.querySelector('.related-load-error') && document.querySelectorAll('.related-data-list .data-card').length > 0`);
+    await assertRelatedContentVisible();
+  } finally {
+    relatedListFailureOnce = false;
+  }
+  // 单独注入页面兜底状态，检查子组件被移除后提示仍可见，点击后真实重建列表。
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      let component = document.querySelector('.detail-page').__vueParentComponent;
+      while (component && typeof component.proxy?.failRelatedTab !== 'function') component = component.parent;
+      if (!component) throw new Error('Related recovery page not found');
+      component.proxy.failRelatedTab(component.proxy.standaloneChildTab.key, '关联内容显示失败，请重新加载');
+    })()`
+  });
+  await waitForExpression(cdp, `document.querySelector('.related-tab-failure')?.getBoundingClientRect().height >= 120 && !document.querySelector('.detail-page .related-business-list')`);
+  const fallbackShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  fs.writeFileSync(path.join(outputRoot, `customer-detail-recovery-${viewport.name}.png`), Buffer.from(fallbackShot.data, 'base64'));
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.related-tab-failure button').click()` });
+  await assertRelatedContentVisible();
+  console.log(`PASS customer-related-tab-recovery ${viewport.name} -> API error prompt/retry and page fallback/remount`);
   await selectTab('基本信息');
   await waitForExpression(cdp, `document.querySelector('.detail-page .related-tabs__item--active')?.innerText === '基本信息' && document.querySelector('.detail-page .contract-totals__toggle')?.getAttribute('aria-expanded') === 'false'`);
   console.log(`PASS customer-contract-tabs ${viewport.name} -> basic visible, five other tabs hidden, basic restored`);

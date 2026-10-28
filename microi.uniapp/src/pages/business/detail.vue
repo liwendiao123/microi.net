@@ -208,7 +208,12 @@
 				</view>
 
 				<view v-for="relatedTab in standaloneRelatedTabs" :key="relatedTab.key" class="related-tab-panel">
-					<mci-business-related-list v-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
+					<view v-if="relatedTab.type === 'child' && relatedTabFailure.key === relatedTab.key" class="empty-form-tab-state related-tab-failure">
+						<text>{{ relatedTabFailure.message }}</text>
+						<button @tap="retryRelatedTab"><text aria-hidden="true">↻ </text>重新加载</button>
+					</view>
+					<mci-business-related-list v-else-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
+						:key="`${relatedTab.key}:${relatedTabRenderKey}`"
 						class="standalone-related-list"
 						:field="relatedTab.field"
 						:parent-id="detail.Id || id" :parent-form="detail" :parent-menu-id="menuId"
@@ -437,7 +442,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		canEditMenuRecord,
 		executeBusinessRowAction,
 		loadApprovalOpinions
-	} from './utils/xjy-row-actions.js'
+	} from '@/tenants/xjy/row-actions.js'
+	import relatedTabRecovery from '@/platform/related-tab-recovery.js'
 	import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 	import { customerCaseChildField } from '@/tenants/xjy/native-table.js'
 	import XjyCustomerContractTotals from '@/tenants/xjy/components/customer-contract-totals.vue'
@@ -1290,7 +1296,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/detail') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/detail') },
 		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyDeviceIoTActions, XjyDeviceIoTControls },
-		mixins: [themeMixin],
+		mixins: [themeMixin, relatedTabRecovery],
 		data() {
 			return {
 				statusBarHeight: 0,
@@ -1565,7 +1571,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return !this.loading && !this.error && isStandaloneChildLayout(this.visibleSections, this.standaloneRelatedTabs)
 			},
 			showStandaloneRelatedAdd() {
-				return this.standaloneListMode && !this.standaloneRelatedFilterOpen &&
+				return this.standaloneListMode && !this.relatedTabFailure.key && !this.standaloneRelatedFilterOpen &&
 					this.standaloneRelatedAddAvailable &&
 					Boolean(this.standaloneChildTab && this.standaloneRelatedAddKey === this.standaloneChildTab.key)
 			},
@@ -3384,6 +3390,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		width: 160rpx;
 		margin: 24rpx auto 0;
 		font-size: 24rpx;
+	}
+	.related-tab-failure {
+		flex: 1;
+		min-height: 120px;
+		box-sizing: border-box;
 	}
 
 	.info-band {

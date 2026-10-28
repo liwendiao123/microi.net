@@ -86,7 +86,7 @@
     "check:task-list-visibility": "node --test scripts/test-task-list-visibility.mjs scripts/test-task-installation-contact.mjs scripts/test-task-card-actions.mjs tests/task-state-statistics.test.mjs tests/task-state-client.test.mjs tests/task-type-client.test.mjs",
     "check:performance-stats-navigation": "node --test scripts/test-performance-stats-navigation.mjs",
     "check:task-post-service-permission": "npm run check:task-flow-capabilities && node --test scripts/test-task-responsibility.mjs scripts/test-task-rework-source.mjs scripts/test-task-feedback-media-context.mjs scripts/test-task-feedback-fields.mjs scripts/test-task-action-permissions.mjs scripts/test-task-assignee-search.mjs tests/after-sales-support.test.mjs tests/after-sales-personnel.test.mjs tests/after-sales-defaults.test.mjs",
-    "check:list-loading": "node --test scripts/list-loading.test.mjs",
+    "check:list-loading": "node --test scripts/list-loading.test.mjs scripts/test-request-cache.mjs",
     "check:list-session": "node --test scripts/test-list-session.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:profiles": "node scripts/check-profiles.cjs && node scripts/test-profile-overrides.cjs && node --test scripts/test-built-profile-styles.cjs",
