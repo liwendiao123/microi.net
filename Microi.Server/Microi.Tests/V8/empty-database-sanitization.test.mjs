@@ -86,6 +86,7 @@ function run(storeRows, options = {}) {
   let guidIndex = 0
   const result = execute({
     Method: {
+      GetCurrentBackendVersion: () => options.backendVersion || "8.7.11",
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
@@ -689,3 +690,13 @@ test('unavailable encryption, plaintext ciphertext or unavailable login randomne
     assert.equal(result.Data?.Sql, undefined)
   }
 })
+
+// Reproduce a historical business package that incorrectly owns core dictionary tables.
+test('历史业务所有权不得清理平台语言和组件表', () => {
+  const {result} = run([{Id:'legacy-app',AppKey:'legacy-business',ApplicationType:'Regular',AppPakcet:JSON.stringify({DiyTables:[{Name:'diy_lang'},{Name:'diy_component'},{Name:'legacy_business_order'}]})}],{menuPages:[[]]});
+  assert.equal(result.Code,1);
+  assert.deepEqual(result.Data.ApplicationOwnedTables,['legacy_business_order']);
+});
+test('旧后端不能生成需要新版原生保护边界的脱敏脚本', () => {
+ const {result,queries}=run([],{backendVersion:'8.7.10'}); assert.equal(result.Code,0); assert.match(result.Msg,/8\.7\.11/); assert.equal(queries.length,0);
+});
