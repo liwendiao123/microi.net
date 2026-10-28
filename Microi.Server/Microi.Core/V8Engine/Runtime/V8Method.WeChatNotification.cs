@@ -28,7 +28,9 @@ namespace Microi.net
 
             try
             {
-                var request = JsonHelper.ToJObject(dynamicParam) ?? new JObject();
+                // Jint 参数是 dynamic；在边界转成静态 JObject，避免后续字符串扩展方法
+                // 被动态绑定成实例方法，在真正调用微信前就抛出 RuntimeBinderException。
+                JObject request = JsonHelper.ToJObject((object)dynamicParam) ?? new JObject();
                 var wxMpId = BoundedText(request["WxMpId"], 100);
                 var openId = BoundedText(request["OpenId"], 200);
                 var templateId = BoundedText(request["TemplateId"], 200);
@@ -47,7 +49,9 @@ namespace Microi.net
                 var totalLength = 0;
                 foreach (var property in templateData.Properties())
                 {
-                    if (!WeChatTemplateDataKeys.Contains(property.Name))
+                    // 新版服务号模板使用 thing14/time4 等类型化字段，旧 first/keyword 保持兼容。
+                    if (!WeChatTemplateDataKeys.Contains(property.Name)
+                        && !Regex.IsMatch(property.Name, "^[a-z][a-z_]{0,30}[0-9]{1,3}$"))
                         return new DosResult(0, null, "TemplateData包含不支持的字段：" + property.Name);
                     var token = property.Value is JObject item ? item["value"] : property.Value;
                     var value = BoundedText(token, 1024);
@@ -95,7 +99,8 @@ namespace Microi.net
                 if (accountResult == null || accountResult.Code != 1 || accountResult.Data == null)
                     return new DosResult(0, null, "当前租户的公众号/服务号配置不存在。");
 
-                var account = JObject.FromObject(accountResult.Data);
+                // FormEngine 的 Data 同样为 dynamic，秘密读取后也必须保持静态 JSON 类型。
+                JObject account = JObject.FromObject((object)accountResult.Data);
                 var appId = BoundedText(account["AppId"], 100);
                 var appSecret = BoundedText(account["AppSecret"], 512);
                 if (appId.DosIsNullOrWhiteSpace() || appSecret.DosIsNullOrWhiteSpace())

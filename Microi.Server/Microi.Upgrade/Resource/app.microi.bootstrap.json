@@ -5,7 +5,11 @@
     "Version": "v1.0.2",
     "ApplicationType": "Platform",
     "IncludeSource": false,
-    "RequiredPlatformCapabilities": []
+    "RequiredPlatformCapabilities": [],
+    "FieldCount": 798,
+    "PhysicalColumnCount": 1085,
+    "ApiEngineCount": 26,
+    "TableCount": 21
   },
   "DDLStatements": [
     {
