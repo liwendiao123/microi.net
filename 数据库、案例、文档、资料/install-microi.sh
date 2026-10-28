@@ -1959,11 +1959,11 @@ configure_database_profile() {
 download_official_database_package() {
   local destination="$1" headers="" nas_url="" expected_sha="" expected_size=""
   local actual_sha="" actual_size=""
-  headers=$(curl --silent --show-error --fail --head --connect-timeout 5 --max-time 12 \
+  headers=$(curl --silent --show-error --fail --include --connect-timeout 5 --max-time 12 \
     "${SQL_ZIP_NAS_RESOLVER_URL}" 2>/dev/null || true)
   nas_url=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="location:" {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print; exit}')
-  expected_sha=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="x-microi-resource-sha256:" {gsub(/\r/, "", $2); print $2; exit}')
-  expected_size=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="x-microi-resource-size:" {gsub(/\r/, "", $2); print $2; exit}')
+  expected_sha=$(printf '%s\n' "${headers}" | sed -n 's/.*"Sha256":"\([a-f0-9]\{64\}\)".*/\1/p' | head -n 1)
+  expected_size=$(printf '%s\n' "${headers}" | sed -n 's/.*"Size":\([1-9][0-9]*\).*/\1/p' | head -n 1)
   if [[ "${nas_url}" =~ ^https://hub\.microi\.net:1120/itdos/_microi-hotspot/public/v3/itdos/[a-f0-9]{64}/[a-f0-9]{64}/[a-f0-9]{32}/install/[A-Za-z0-9_.-]+$ ]] \
     && [[ "${nas_url}" == */install/"${SQL_ZIP_FILE_NAME}" ]] \
     && [[ "${expected_sha}" =~ ^[a-f0-9]{64}$ ]] && [[ "${expected_size}" =~ ^[1-9][0-9]{0,9}$ ]]; then

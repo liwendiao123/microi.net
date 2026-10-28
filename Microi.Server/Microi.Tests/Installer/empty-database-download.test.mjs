@@ -6,14 +6,14 @@ const payload='verified current empty database',sha=createHash('sha256').update(
 function execute(mode){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'microi-empty-download-'));try{const script=[`set -e\ncd "$TEST_DIR"\nSQL_ZIP_FILE_NAME=microi_empty_mysql80.sql.zip\nSQL_ZIP_URL=https://static.itdos.com/install/$SQL_ZIP_FILE_NAME\nSQL_ZIP_NAS_RESOLVER_URL=https://api.microi.net/apiengine/empty\n`,
 `curl() {
  local output='' url='' head=0
- while [ "$#" -gt 0 ]; do case "$1" in --head) head=1 ;; --output) shift; output="$1" ;; https://*) url="$1" ;; esac; shift; done
+ while [ "$#" -gt 0 ]; do case "$1" in --include) head=1 ;; --output) shift; output="$1" ;; https://*) url="$1" ;; esac; shift; done
  printf '%s\\n' "$url" >> calls
  if [ "$head" = 1 ]; then
    [ "$TEST_MODE" != metadata_down ] || return 7
    local target="https://hub.microi.net:1120/itdos/_microi-hotspot/public/v3/itdos/${'a'.repeat(64)}/${'b'.repeat(64)}/${'c'.repeat(32)}/install/$SQL_ZIP_FILE_NAME"
    [ "$TEST_MODE" != malicious_url ] || target=https://example.com/secret
    [ "$TEST_MODE" != wrong_file ] || target="https://hub.microi.net:1120/itdos/_microi-hotspot/public/v3/itdos/${'a'.repeat(64)}/${'b'.repeat(64)}/${'c'.repeat(32)}/install/microi_empty_mysql57.sql.zip"
-   printf 'HTTP/2 302\\r\\nLocation: %s\\r\\nX-Microi-Resource-Sha256: ${sha}\\r\\nX-Microi-Resource-Size: ${Buffer.byteLength(payload)}\\r\\n' "$target"
+   printf 'HTTP/2 302\\r\\nLocation: %s\\r\\n\\r\\n{"Sha256":"${sha}","Size":${Buffer.byteLength(payload)}}\\n' "$target"
  elif [[ "$url" == https://hub.* ]]; then
    if [ "$TEST_MODE" = nas_down ]; then printf partial > "$output"; return 28; fi
    if [ "$TEST_MODE" = nas_corrupt ]; then printf corrupt > "$output"; else printf '${payload}' > "$output"; fi

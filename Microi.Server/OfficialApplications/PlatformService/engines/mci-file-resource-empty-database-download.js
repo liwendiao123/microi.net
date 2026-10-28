@@ -1,6 +1,6 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-file-resource-empty-database-download
- * Version: v1.0.0; ResponseType: HTTP; AllowAnonymous: 1; EnableLog: 0
+ * Version: v1.0.1; ResponseType: HTTP; AllowAnonymous: 1; EnableLog: 0
  * 七种官方空库的当前公开副本，只返回地址和完整性元数据，不读取正文或触发复制。
  */
 var files = {
@@ -12,11 +12,10 @@ var files = {
 function reply(status, location, proof) {
     var headers = { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' };
     if (location) headers.Location = location;
-    if (proof) {
-        headers['X-Microi-Resource-Sha256'] = proof.VerifiedSha256;
-        headers['X-Microi-Resource-Size'] = String(proof.VerifiedSize);
-    }
-    return { Code: 1, DataAppend: { HttpResponse: { StatusCode: status, ContentType: 'text/plain; charset=utf-8', Body: '', Headers: headers } } };
+    // Integrity metadata stays in the JSON body accepted by the HTTP contract.
+    // An unsigned V8 engine cannot emit arbitrary X-* response headers.
+    var body = proof ? JSON.stringify({ Sha256: proof.VerifiedSha256, Size: proof.VerifiedSize }) : '';
+    return { Code: 1, DataAppend: { HttpResponse: { StatusCode: status, ContentType: 'application/json; charset=utf-8', Body: body, Headers: headers } } };
 }
 try {
     var p = V8.Param || {}, database = String(p.Database || '');
