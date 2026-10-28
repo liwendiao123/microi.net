@@ -123,6 +123,12 @@ const otherOwnerPrivateCustomerDetail = {
   FuzeRID: 'user-other'
 };
 
+const periodicCustomerDetail = {
+  ...privateCustomerDetail, Id: 'customer-periodic-001', KehuMC: '订单周期回归客户',
+  BaoyangZQ: null, DanganCXZQ: null, HuifangZQ: null, ShuizhiJCZQ: null, ShoukuanZQ: null,
+  FuwuKSSJ: null, FuwuJSSJ: null
+};
+
 const leadDetail = {
   Id: 'lead-001',
   XiansuoMC: '未来科技园直饮水项目',
@@ -545,6 +551,7 @@ function visualFields(tableKey) {
     ...(normalized === 'diy_kehu' ? { Tab: 'customer-basic' } : {})
   }));
   if (normalized === 'diy_shouhoudd') fields.push(visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100));
+  if (normalized === 'diy_kehu') fields.push({ Id: 'visual-periodic-button', Name: 'ShengchengZQRW', Label: '生成周期任务', Component: 'Button', Visible: 1, AppVisible: 1, Sort: 99, Tab: 'customer-basic', Config: '{}' });
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
     TableChildTableId: 'visual-table-diy_dingdan', TableChildSysMenuId: 'visual-menu-diy_dingdan', TableChildSysMenuName: '合同订单', TableChildFkFieldName: 'KehuID', TableChild: { PrimaryTableFieldName: 'Id' }
   }) });
@@ -723,6 +730,15 @@ const targets = [
     required: ['.hero-band', '.bottom-actions .action-button', '.contract-totals'],
     expectedText: ['移入公海'],
     forbiddenText: ['领取客户']
+  },
+  {
+    name: 'customer-periodic-detail', route: '/#/pages/business/detail?key=customers&id=customer-periodic-001', selector: '.detail-page',
+    required: ['.bottom-actions .action-button--secondary'], expectedText: ['生成任务'], forbiddenText: ['领取客户']
+  },
+  {
+    name: 'customer-periodic-preview', route: '/#/pages/business/detail?key=customers&id=customer-periodic-001', selector: '.detail-page',
+    clickSelector: '.bottom-actions .action-button--secondary', afterSelector: '.uni-modal',
+    required: ['.uni-modal'], expectedText: ['生成3项任务', '订单待审批', '保留已执行任务'], forbiddenText: ['移入中']
   },
   {
     name: 'customer-private-other-owner', route: '/#/pages/business/detail?key=customers&id=customer-private-other-001', selector: '.detail-page',
@@ -1290,6 +1306,11 @@ function buildMockResponse(request) {
     // 本图集验证模型选择开启场景，必须模拟服务端显式开启而非依赖缺省值。
     return { Code: 1, Data: { SysTitle: '集福鲤', SysShortTitle: '集福鲤', CompanyName: '新纪源水科技', DisableAiAssistant: 0, IsShowAiModel: 1 } };
   }
+  if (apiEngineKey === 'kehu_dingqirw' || lowerUrl.includes('/kehu_dingqirw')) {
+    if (body.Action !== 'Preview') throw new Error('视觉预览测试不应执行任务写入');
+    return { Code: 1, Data: { CanGenerate: true, TaskCount: 3, ReplaceCount: 0, OrderIds: ['periodic-order'], PreviewToken: 'visual-plan',
+      Skipped: [{ OrderNo: '待审批合同', Reason: '订单待审批' }] } };
+  }
   if (lowerUrl.includes('formengine/getdiytablemodel')) {
     return { Code: 1, Data: visualTable(table) };
   }
@@ -1422,6 +1443,7 @@ function buildMockResponse(request) {
     return { Code: 2, Data: null, Msg: "NoExistData <br>表名：diy_yuelong_device<br>条件： WHERE A.Id='device-001' AND A.IsDeleted <> 1" };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_Kehu' || lowerUrl.includes('diy_kehu'))) {
+    if (body.Id === periodicCustomerDetail.Id) return { Code: 1, Data: periodicCustomerDetail };
     if (body.Id === privateCustomerDetail.Id) return { Code: 1, Data: privateCustomerDetail };
     if (body.Id === otherOwnerPrivateCustomerDetail.Id) return { Code: 1, Data: otherOwnerPrivateCustomerDetail };
     if (body.Id === customers[1].Id) return { Code: 1, Data: { ...customerDetail, ...customers[1] } };

@@ -301,7 +301,7 @@
 					class="action-button action-button--danger action-button--with-icon" :disabled="submitting"
 					@tap="releaseCustomer">
 					<image class="action-button__icon" :src="customerReleaseIcon" mode="aspectFit" />
-					<text>{{ submitting ? '移入中...' : '移入公海' }}</text>
+					<text>移入公海</text>
 				</button>
 				<button v-if="hasCustomerMoreActions"
 					class="action-button action-button--more action-button--with-icon" hover-class="action-button--pressed"
@@ -1965,10 +1965,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			canGeneratePeriodicTasks() {
 				if (this.key !== 'customers' || !this.roleProfile.isInternal || this.canClaimCustomer) return false
-				// 生成任务对应表单字段的 BindRole 是平台唯一权限来源；元数据缺失时失败关闭。
-				if (!hasVisibleNativeField(this.definition, 'ShengchengZQRW')) return false
-				return ['BaoyangZQ', 'DanganCXZQ', 'HuifangZQ', 'ShuizhiJCZQ', 'ShoukuanZQ']
-					.some((field) => Number(this.detail[field] || 0) > 0)
+				// 入口按字段权限显示；客户或订单是否具备周期由服务端统一预览。
+				return hasVisibleNativeField(this.definition, 'ShengchengZQRW')
 			},
 			canClaimLead() {
 				return this.key === 'leads' && this.roleProfile.isInternal && Number(this.detail.ZhuangtaiZ || 0) === 1
@@ -2752,17 +2750,37 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					uni.showToast({ title: '当前账号无生成任务权限', icon: 'none' })
 					return
 				}
-				const confirmed = await this.confirm('将按客户及客户设备的服务周期生成售后任务。请确认服务周期已经维护完整。')
-				if (!confirmed) return
+				if (this.submitting) return
+				this.submitting = true
+				const customerId = this.detail.Id || this.id
+				let plan
+				let errorMessage = ''
+				uni.showLoading({ title: '检查服务周期', mask: true })
+				try {
+					const result = await callApiEngine('kehu_dingqirw', { Id: customerId, Action: 'Preview' })
+					if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '检查服务周期失败')
+					plan = result.Data
+					if (!plan?.CanGenerate || !plan.PreviewToken || !plan.OrderIds?.length) {
+						throw new Error(plan?.Reason || '暂无可生成任务的已审批合同，请检查合同服务周期。')
+					}
+				} catch (error) {
+					errorMessage = error.message || error.Msg || '检查服务周期失败，请重试'
+				} finally {
+					uni.hideLoading()
+				}
+				try {
+					if (errorMessage) {
+						await uni.showModal({ title: '暂时无法生成任务', content: errorMessage, showCancel: false })
+						return
+					}
+					const skipped = (plan.Skipped || []).map((item) => `${item.OrderNo || '订单'}：${item.Reason}`).join('；')
+					const confirmed = await this.confirm(`将按${plan.OrderIds.length}份已审批合同生成${plan.TaskCount}项任务，替换其中${plan.ReplaceCount}项待办任务，保留已执行任务。订单周期优先，未填写的周期使用客户配置。${skipped ? `\n本次跳过：${skipped}` : ''}`)
+					if (!confirmed || !this.canGeneratePeriodicTasks || customerId !== (this.detail.Id || this.id)) return
+				} finally {
+					this.submitting = false
+				}
 				await this.runTaskEngine('kehu_dingqirw', {
-					Id: this.detail.Id || this.id,
-					BaoyangZQ: this.detail.BaoyangZQ,
-					DanganCXZQ: this.detail.DanganCXZQ,
-					HuifangZQ: this.detail.HuifangZQ,
-					ShuizhiJCZQ: this.detail.ShuizhiJCZQ,
-					FuwuKSSJ: this.detail.FuwuKSSJ,
-					FuwuJSSJ: this.detail.FuwuJSSJ,
-					ShoukuanZQ: this.detail.ShoukuanZQ
+					Id: customerId, Action: 'Generate', OrderIds: plan.OrderIds, PreviewToken: plan.PreviewToken
 				}, '周期任务已生成')
 			},
 			async calculateOrderCommission() {
