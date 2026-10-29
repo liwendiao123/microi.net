@@ -15,10 +15,28 @@ description: Microi 安装、部署、升级和本地运行指南。用于吾码
 
 ## 必读参考
 
+- 完全断网核心 ZIP、宿主工具和验收：`references/offline-installer.md`
+
 - 部署方式、依赖、配置和验收矩阵：`references/deployment-matrix.md`
 - 系统级交付与 MCP：`../microi-system-delivery/SKILL.md`
 - 文件/对象存储：`../v8-file-upload/SKILL.md`
 - 数据库模型：`../microi-db-schema/SKILL.md`
+
+## 完全断网的新装入口
+
+核心 ZIP 由 `数据库、案例、文档、资料/offline/prepare.py` 制作；以 root 执行
+`sh microi-offline-linux-x86_64.zip` 自解压，目标机不要求预装 Docker、Compose、
+unzip、Python 或 curl。镜像和 SQL 与冻结的在线安装器同源，包和镜像身份均须验证；
+不允许联网补下载，也不覆盖已有吾码数据库。主机仍须满足 x86_64、systemd、内核
+4.18+、AVX 和 cgroup 控制器条件，CentOS 7 旧内核不属于该核心包范围。
+
+离线入口的 umask 077 不得让 MySQL 忽略配置：不含秘密的 `my_microi.cnf` 显式设为
+0644。子进程安装面板必须继承本次实际 API/Web 镜像仓库；宿主监测用只读方式访问
+`/home` 数据目录，并由 systemd 创建权限 0700、重启服务保留 inode 的运行目录。
+真实断网验收覆盖核心就绪、登录、存储公私权限、面板就绪以及服务器重启恢复。
+MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时的临时 Unix socket
+当作就绪；新建容器的密码只在容器内读取环境，不拼入 Docker 命令参数。
+源码/单元测试、CDN 上传、NAS 校验和消费者回退分别记证据；细节读取上述离线参考。
 
 ## 发布测试范围
 
