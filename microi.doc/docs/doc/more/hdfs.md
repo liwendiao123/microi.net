@@ -11,6 +11,7 @@
 | 支持存储 | 阿里云 OSS/CDN、MinIO、亚马逊 S3 |
 | 配置驱动 | 基于 SaaS 引擎，不同租户可独立配置 |
 | 可扩展 | 由表单引擎驱动，可自由扩展腾讯云、华为云等 |
+| 热点资源分流 | 按完整日实际下载量选择公开资源，复制校验后优先读取 NAS / MinIO，达标偏好持续保留 |
 | 源码位置 | [GitHub · Microi.HDFS](https://github.com/itdos/microi.net/tree/master/Microi.Server/Microi.HDFS) / [Gitee · Microi.HDFS](https://gitee.com/ITdos/microi.net/tree/master/Microi.Server/Microi.HDFS) |
 
 ---
@@ -465,11 +466,74 @@ v3 的 `sys_microistore.PreviewUrl/PublicPublishPath` 与版本 `PreviewUrl` 在
 
 在 **【SaaS 引擎】→【MinIO】** 处配置相关参数：
 
+### 按下载流量自动分流到 NAS
+
+公开模型、图片、视频、安装包和应用运行文件反复下载时，可以保留 OSS 作为主存储，
+只把达到下载流量阈值的资源复制到 NAS 的 MinIO。后台验证副本后，已接入的入口选择
+`FileServerBak`，减少后续 OSS 公网流出和 CDN 下行。无需全桶搬家。
+
+#### 配置在哪里
+
+打开 **系统设置**（后台路由 `/system-config`），查找以下字段。备用地址在
+**开发配置**；阈值和统计窗口在部分旧表单布局中位于默认 Tab，可按字段标签查找。
+
+| 字段标签 | 配置名 | 示例与含义 |
+|---|---|---|
+| 备用文件服务器 | `FileServerBak` | `https://files-backup.example.com:9443`；当前热点运行时要求 HTTPS origin，不带桶路径 |
+| 备用分流阈值（GiB） | `FileServerBakThresholdGiB` | `1`；实际下载字节达到 1 GiB，不是文件大小达到 1 GiB |
+| 备用分流统计窗口（小时） | `FileServerBakWindowHours` | `24`；使用已结束的完整北京时间自然日，不是滚动 24 小时 |
+
+在 **SaaS 引擎 → MinIO** 保存该租户对应的端点、公有桶、私有桶和后端凭据，
+并核对端点与备用 origin 的绑定；原 `FileServer` 和 `HDFS=Aliyun` 保留。
+公有、私有桶分别配置，填写备用地址不会把私有文件变成公有。
+
+::: tip 达标后会一直走备用服务器吗？
+首次可信达标后持续保留同源资源的 NAS 优先偏好，后续流量下降不会自动切回。
+内容换版需重新核验副本，权限或来源改变、管理员停用、NAS 不健康时仍服从对应门禁；
+可用性回退不等于取消已保存的偏好。
+:::
+
+#### 自动处理与验收
+
+1. 升级兼容后端及配套 **系统设置、系统日志/监控** 应用；先回读运行能力，不能只填字段。
+2. 在 **任务调度** 核对固定任务 `microiPublicResourceOffloadScheduler`，
+   由 `mci-file-resource-scheduler` 执行；采集、复制、校验和续期使用原生共享租约。
+3. 在 **系统日志/监控 → 资源** 查看采集日期、达标资格、复制进度、失败原因和 Ready。
+   CDN 日报可能迟到；缺报表或没有观测表示未知，不能解释为零下载。
+4. 逐个访问实际官网、应用和下载入口，确认最终请求到备用 origin，
+   并验证字节、MIME、Range、CORS 及私有拒绝。复制完成不等于消费者已接入。
+5. 对比服务正常、代码和覆盖范围明确的完整自然日账单，分别核对 OSS 公网流出、
+   OSS 向 CDN 回源流出和 CDN 下行；当天部分账单不能证明每日节省金额。
+
+应用的 JS/CSS 按可信发布清单整组复制，模型连同贴图等依赖校验。
+**平台启动前加载的主壳 JS、硬编码 OSS/CDN URL、未接入的 loader 和私有对象，
+不会因填写 `FileServerBak` 自动分流。** 这些入口需要单独接入与验收。
+首次复制仍会产生一次源站读取费用，NAS 的公网容量取决于上行、稳定性和并发能力。
+
+#### 让 AI / MCP 完成配置与排查
+
+可向已连接当前租户的 AI 这样描述：
+
+> 请检查当前租户的热点资源分流能力，按 1 GiB / 完整北京时间自然日配置备用文件服务器。
+> 核对 SaaS MinIO、固定调度任务、复制校验和实际请求地址；达标后保持 NAS 优先。
+> 保留 OSS 源文件和私有权限，分别报告请求下降与完整日账单变化。
+
+AI 先读取文件上传与系统可观测性 Skills，通过 `microi_run_engine` 调用受管
+`mci-file-resource-runtime` 的 `Capabilities`、`Status`；阈值使用当前 `sys_config`
+的标准配置保存与回读，不能直接修改签名状态或 Ready。
+
+MinIO 凭据通过专用 `microi_manage_saas_minio` 的 **Inspect → Save → Probe** 维护，
+Save 绑定刚读取的 Revision；工具不改变 HDFS/OSS，也不代替资源复制。
+如当前 MCP 的 `list_tools` / `describe_tool` 找不到此工具，先更新并重新加载 MCP，
+不能转用通用表、临时 V8 或明文配置绕过密钥保护。
+
+下文保留各协议的接入范围、权限与恢复规则，升级时按实际能力逐项核对。
+
 ### OSS 副本与备用文件地址
 
 将 OSS 复制到 NAS MinIO 时，保留公有桶、私有桶及对象键的对应关系，通过对象存储 API 复制；不要直接把文件写入 MinIO 的数据卷。先复制、核对对象清单和可用摘要，再补齐期间新增或修改的文件，验证后才切换读取入口。复制本身会产生一次性的 OSS 公网流出，应与日常访问费用分开统计。
 
-`sys_config.FileServerBak` 是备用公有文件前缀，可包含端口和桶名，例如 `https://files.example.com:8443/public-bucket`。它只供明确接入备用路由的功能读取；新增或填写字段不会自动搬迁文件、改写已有绝对 URL，也不会改变后台 HDFS SDK 的存储提供商。原 `FileServer`、后台读取来源及具体应用的切换必须分别验收。未完成副本与 HTTPS 验证时保持备用字段为空。
+历史功能把 `sys_config.FileServerBak` 作为可含桶路径的备用公有文件前缀；当前热点运行时要求不带桶路径的 HTTPS origin，桶由 SaaS MinIO 配置绑定。它只供明确接入备用路由的功能读取；新增或填写字段不会自动搬迁文件、改写已有绝对 URL，也不会改变后台 HDFS SDK 的存储提供商。原 `FileServer`、后台读取来源及具体应用的切换必须分别验收。
 
 热点分流按明确资源维护目录，不要求全桶同步。`FileServerBakThresholdGiB` 表示一个资源或完整公开运行依赖组的实际下载量阈值（1 GiB=1073741824 字节），`FileServerBakWindowHours` 当前使用 24 小时；通用阈值默认空。只有包含 `PublicResourceOffload/2` 的后端与系统日志应用都已部署，采集、复制和入口选择才可运行；旧版本填写字段或登记目录不会自动分流。
 

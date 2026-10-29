@@ -3636,6 +3636,7 @@ function buildInstructions(ctx: McpServerContext): string {
 ## 工具与知识按需发现
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
+OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
 业务模型/字段→business-blueprint、microi-db-schema、microi-form-engine、microi-form-layout；菜单/按钮→module-engine、v8-menu-buttons；接口/事件/SQL→v8-crud-api、v8-table-event、v8-sql-query；统计/页面→page-engine、report-engine、datasource-engine；独立前端→microi-ai-application 及对应前端 Skill；验收→playwright-e2e；平台资源升级→app-store。
 优先低代码 CRUD/事件，其次接口引擎；仅缺底层原子时扩展 V8，协议/可信鉴权/密钥隔离/运行时内核才进入 C#。第三方秘密先发现 microi_manage_server_private_secret，授权保存并回读 HasSecret/IsSecret/IsEnabled，绝不返回秘密明文/密文或增加业务环境变量。
 完成时按用户条目报告实现、测试、截图与未覆盖项，区分本地源码、远端资源、制品发布和客户部署；没有真实验收不得报完成。`;
