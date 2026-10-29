@@ -16,7 +16,13 @@ const bash = process.platform === 'win32'
 
 for (const installer of installers) {
   test(`${installer} maps MQTT and raw TCP into the existing API container`, () => {
-    const source = readFileSync(resolve(root, installer), 'utf8');
+    let source = readFileSync(resolve(root, installer), 'utf8');
+    if (installer.endsWith('install-microi-offline.sh')) {
+      // 离线入口须校验包后委托同一个端口分配器，不能保留过期的独立偏移表。
+      assert.match(source, /python3 -I "\$ROOT\/offline\/verify\.py" "\$ROOT"/);
+      assert.match(source, /^bash "\$ROOT\/install-microi\.sh"$/m);
+      source = readFileSync(resolve(root, installers[0]), 'utf8');
+    }
     assert.match(source, /MQTT_PORT=.*PORT_BASE/);
     assert.match(source, /TCP_INGRESS_PORT=.*PORT_BASE/);
     assert.match(source, /ALL_PORTS=.*\$\{MQTT_PORT\}.*\$\{TCP_INGRESS_PORT\}/);
@@ -55,11 +61,8 @@ test('official MQTT default SQL is scoped to one main tenant and custom restores
   assert.match(fresh.stderr, /COALESCE\(`IsDeleted`,0\)=0/);
 });
 
-test('offline installer preserves the existing first ten port offsets', () => {
+test('offline installer delegates port allocation without defining a second mapping', () => {
   const source = readFileSync(resolve(root, installers[1]), 'utf8');
-  assert.match(source, /PORT_COUNT=12/);
-  assert.match(source, /API_PORT=\$\(\(PORT_BASE \+ 8\)\)/);
-  assert.match(source, /VUE_PORT=\$\(\(PORT_BASE \+ 9\)\)/);
-  assert.match(source, /MQTT_PORT=\$\(\(PORT_BASE \+ 10\)\)/);
-  assert.match(source, /TCP_INGRESS_PORT=\$\(\(PORT_BASE \+ 11\)\)/);
+  assert.match(source, /^bash "\$ROOT\/install-microi\.sh"$/m);
+  assert.doesNotMatch(source, /(?:API|VUE|MQTT|TCP_INGRESS)_PORT=\$\(\(/);
 });
