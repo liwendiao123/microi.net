@@ -417,7 +417,7 @@ namespace Microi.net
         {
             var key = state.Value<string>("TargetPrefix") + asset.Value<string>("ObjectKey");
             var size = asset.SelectToken("Descriptor.Size").Value<long>();
-            if (size > GenericChunkBytes && size <= GenericLegacyObjectByteLimit)
+            if (size >= PublicResourceLegacyChunkFinalize.MinimumObjectBytes && size <= GenericLegacyObjectByteLimit)
             {
                 await GenericPublishLegacyChunksAsync(b, state, asset, target, lease, token).ConfigureAwait(false);
                 return;

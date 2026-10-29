@@ -216,6 +216,40 @@ public sealed class PublicResourceDurableStateStoreTests
         Assert.Equal(0, f.Db.ReadReplicaCalls);
     }
 
+    [Fact]
+    public async Task AliasLedger_UsesOnlyExistingParentKeyAndUnknownCommitReadback()
+    {
+        using var f = new StoreFixture();
+        const string parent = "control:source-observation-v1";
+        var source = PublicResourceAliasCollectionTests.Binding;
+        var observation = new JObject { ["ConfiguredSourceBinding"] = source, ["ObservedSinceUtc"] = 1L };
+        Assert.True(f.Store.CompareExchange(parent, null!, First, observation.ToString()));
+        var revision = First; f.ThrowAfterCommit = true;
+        PublicResourceOffloadRuntime.PrepareCloudAliasLedger(observation, source, new string('b',64), new[] {"static.example.com"});
+        var result = await PublicResourceOffloadRuntime.RefreshCloudAliasBatchAsync(new[] {"static.example.com"}, source,
+            PublicResourceAliasCollectionTests.Endpoint, PublicResourceAliasCollectionTests.Bucket, null,
+            (key,ct) => Task.FromResult(PublicResourceOffloadRuntime.ReadCloudAliasLedgerNode(observation,key)),
+            (key,state,ct) => {
+                PublicResourceOffloadRuntime.WriteCloudAliasLedgerNode(observation,key,state);
+                var next = Guid.NewGuid().ToString("N");
+                Assert.True(f.Store.CompareExchange(parent,revision,next,observation.ToString()));
+                revision=next; return Task.CompletedTask;
+            },
+            (action,args,ct) => Task.FromResult(action=="DescribeUserDomains"
+                ? PublicResourceAliasCollectionTests.Domains(args["DomainName"]) : PublicResourceAliasCollectionTests.Configs()),
+            () => DateTimeOffset.Parse("2026-10-29T01:00:00Z"),CancellationToken.None);
+        Assert.Single((JArray)result["Mappings"]);
+        Assert.Equal(4,f.Db.Writes); // initial row, cursor, pending, final: unknown results never retry
+        var restarted = new PublicResourceOffloadDbStateStore(f.Db.Client,Owner);
+        var row = Assert.Single(restarted.List(CancellationToken.None));
+        Assert.Equal(parent,row.StateKey); Assert.Equal(revision,row.Revision);
+        var restored = JObject.Parse(row.Receipt);
+        Assert.Equal(1L,restored.Value<long>("ObservedSinceUtc"));
+        Assert.Equal("Verified",PublicResourceOffloadRuntime.ReadCloudAliasLedgerNode(restored,
+            "alias:"+GenericPublicResourcePlanner.Digest("static.example.com"))!.Value<string>("State"));
+        Assert.Equal(0,f.Db.ReadReplicaCalls);
+    }
+
     private sealed class StoreFixture : IDisposable
     {
         public OffloadPrimaryFixture Db { get; } = new(Owner);

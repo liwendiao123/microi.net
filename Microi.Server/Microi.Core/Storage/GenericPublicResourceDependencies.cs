@@ -2,6 +2,7 @@
 // Parsing a user-provided manifest does not establish public/source authority.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -18,7 +19,7 @@ namespace Microi.net
         // reject them until its parser/publisher closure contract is implemented.
         private static readonly HashSet<string> KnownGltfExtensions = new HashSet<string>(StringComparer.Ordinal)
         {
-            "KHR_texture_basisu", "KHR_texture_transform", "KHR_materials_unlit", "KHR_mesh_quantization",
+            "KHR_texture_basisu", "EXT_texture_webp", "KHR_texture_transform", "KHR_materials_unlit", "KHR_mesh_quantization",
             "EXT_meshopt_compression", "KHR_draco_mesh_compression", "KHR_materials_variants"
         };
         private static ResourcePolicyException Error(string code) => new ResourcePolicyException(code);
@@ -69,6 +70,7 @@ namespace Microi.net
                         throw Error("AmbiguousGltfImageSource");
                 }
             }
+            ValidateWebpTextures(root);
             var keys = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var property in root.Descendants().OfType<JProperty>().Where(x => x.Name == "uri"))
             {
@@ -89,6 +91,32 @@ namespace Microi.net
             }
             if (keys.Count > 4096) throw Error("GltfResourceCountExceeded");
             return keys.ToArray();
+        }
+
+        private static void ValidateWebpTextures(JObject root)
+        {
+            if (root["textures"] == null) return;
+            if (!(root["textures"] is JArray textures) || textures.Count > 4096)
+                throw Error("GltfResourceCountExceeded");
+            foreach (var item in textures)
+            {
+                if (!(item is JObject texture)) throw Error("InvalidGltfTexture");
+                if (texture["extensions"] == null) continue;
+                if (!(texture["extensions"] is JObject extensions)) throw Error("InvalidGltfExtensions");
+                foreach (var extension in extensions.Properties())
+                    if (!KnownGltfExtensions.Contains(extension.Name)) throw Error("GltfExtensionDependencyUnsupported");
+                if (extensions.Property("EXT_texture_webp") == null) continue;
+
+                // WebP 扩展只能引用本清单 images；不能把字符串、浮点数或越界索引
+                // 当作图片授权。所有 images URI（含普通 source 的回退图）仍由下方
+                // 原有闭包遍历收集，并逐对象执行原生 ACL/版本/摘要校验。
+                if (!(extensions["EXT_texture_webp"] is JObject webp)
+                    || webp["source"]?.Type != JTokenType.Integer
+                    || !int.TryParse(webp["source"].ToString(Formatting.None), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out var sourceIndex)
+                    || !(root["images"] is JArray images) || sourceIndex >= images.Count)
+                    throw Error("InvalidGltfWebpTextureSource");
+            }
         }
 
         // The stream is a local staged copy, not a second OSS download. Only the

@@ -1,6 +1,6 @@
 # 热点公开资源分流操作流程
 
-<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=4983b127efd106705151c7a304de2b3eb30e824068f5b92df73352e79663b322 -->
+<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=17b2ba122162224d300ea7a7b55f429c9a3362b243cdd34376f8b340105bfc3d -->
 ## 从费用需求到实际分流
 
 用户希望降低 OSS/CDN 下载费用时，先核对当前连接、运行能力、配置和真实消费入口。
@@ -39,6 +39,13 @@
 8. 通过 mci-file-resource-public-url 或应用稳定入口验证选址，再从真实官网/应用
    核对最终 URL 与 NAS 字节、MIME、CORS、HEAD/Range。静态主域仍 200 可能是保留
    回退入口，不能仅据此推断全部失败，也不能据 NAS 副本 200 推断所有客户端已接入。
+
+
+### 固定旧下载入口补漏
+
+已达标且副本 Ready 不等于旧 CDN URL 已切换。对仍有下载量的硬编码地址，先核对精确对象、公有权限、来源/目标绑定、摘要、健康期和实际消费者。系统日志包 v8.6.25 的既有 mci-cdn-manager 只对白名单 static.itdos.com、file.microi.net 上三个 Chromium 137.0.7151.68 安装包支持精确重定向：ChromiumRedirectState 明确传 Domain，Preview / Submit 的 Command 明确传同一 Domain 与 Platform，沿原 RequestKey、共享域名租约和供应商 ConfigId 回执执行；结果未知只 Reconcile 原 Id。不能把它扩张为任意域名、正则或全目录替换。
+
+两个入口都重定向时，故障回退必须离开这两个入口，使用逐个严格 TLS / HEAD 验证过的固定公共源，保留原对象 ACL；不签发私有地址。验证旧 URL → 选择接口 → NAS 的完整链、文件大小和有界 Range，同时确认其它云配置及已有规则未变。低流量不撤回偏好，健康/权限/版本失败仍可暂时回源；按每条入口实际生效时间另取完整日账单。HTTP 请求链与 HTML 相对引用证据不能冒充浏览器 Network/渲染验收。
 
 ### 请求批次与覆盖范围
 

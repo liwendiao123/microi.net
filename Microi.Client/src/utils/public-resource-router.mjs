@@ -187,6 +187,69 @@ export function createPublicResourceRouter({ getBinding, resolveBatch, now = Dat
  * DiyCommon 与真实批量解析器的桥接。配置只从当前租户的原生 Binding 回读，
  * 不将 SaaS 私桶名/凭据塞入前端。首次 src 赋值必须等待 resolve。
  */
+function createExactAliasRouter({ getBinding, post, now }) {
+  const cache = new Map(), pending = new Map(), cooldown = new Map(); let queue = [], scheduled = false;
+  const put = (map, id, value) => { map.delete(id); map.set(id, value); while (map.size > 512) map.delete(map.keys().next().value); };
+  function pick(input) {
+    try {
+      const raw = getBinding(), b = bindingSnapshot(raw);
+      if (input?.private !== false || raw.aliasUrlRoutingProtocol !== 'PublicSourceUrlRoutes/1'
+          || typeof input.path !== 'string' || !input.path.startsWith('https://') || /[\\?#@\u0000-\u0020\u007f]/.test(input.path)) return null;
+      const origin = new URL(input.path).origin;
+      if (!raw.aliasCandidates.includes(origin)) return null;
+      // Only parse the exact key here. Candidate membership is not authorization:
+      // the server must revalidate this complete SourceUrl before returning NAS.
+      const item = identify(input, { ...b, sourceMappings: [{ origin, pathPrefix: '' }] });
+      return item.accepted ? { ...item, input, origin, binding: b, id: b.identity + '\nURL:' + input.path } : null;
+    } catch { return null; }
+  }
+  async function flush() {
+    scheduled = false; const jobs = queue; queue = [];
+    while (jobs.length) {
+      const origins = new Set(), batch = [];
+      const identity = jobs[0].item.binding.identity;
+      for (let index = 0; index < jobs.length && batch.length < 100;) {
+        const job = jobs[index];
+        if (job.item.binding.identity !== identity) { index++; continue; }
+        if (!origins.has(job.item.origin) && origins.size === 2) { index++; continue; }
+        origins.add(job.item.origin); batch.push(...jobs.splice(index, 1));
+      }
+      let response, timer;
+      try { response = await Promise.race([post({ PublicUrls: batch.map(x => x.item.input.path), OsClient: batch[0].item.binding.tenant }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error('AliasResolverTimeout')), 5000); })]); }
+      catch { response = null; }
+      finally { clearTimeout(timer); }
+      for (const job of batch) {
+        const item = job.item, current = pick(item.input), time = now(), data = response?.Code === 1 ? response.Data : null;
+        const rows = data?.Protocol === 'PublicSourceUrlRoutes/1' && data.TargetConfigHash === item.binding.targetConfigHash
+          && Array.isArray(data.Routes) && data.Routes.length <= 100
+          ? data.Routes.filter(x => x && typeof x === 'object' && !Array.isArray(x) && x.SourceUrl === item.input.path) : [];
+        const row = rows.length === 1 ? rows[0] : null;
+        const accepted = current?.id === item.id && row?.SourceOrigin === item.origin && HASH.test(row.SourceRoutingFingerprint)
+          && row.ExpiresAtUtc * 1000 <= time + 60000 ? acceptedRoute(row, item, item.binding, time) : null;
+        const route = (cooldown.get(item.id) || 0) > time ? original(item, 'BackupFailureCooldown')
+          : accepted || original(item, 'VerifiedAliasRouteUnavailable');
+        put(cache, item.id, { route, until: route.useBackup ? route.expiresAt : time + 15000 });
+        pending.delete(item.id); job.done(route);
+      }
+    }
+  }
+  return {
+    eligible: input => !!pick(input),
+    async resolve(input) {
+      const item = pick(input); if (!item) return null;
+      if ((cooldown.get(item.id) || 0) > now()) return original(item, 'BackupFailureCooldown');
+      const old = cache.get(item.id); if (old && old.until > now()) return old.route;
+      if (pending.has(item.id)) return pending.get(item.id);
+      let done; const result = new Promise(resolve => { done = resolve; }); pending.set(item.id, result);
+      queue.push({ item, done }); if (!scheduled) { scheduled = true; queueMicrotask(flush); } return result;
+    },
+    reportFailure(input) { const item = pick(input); if (!item) return null;
+      cache.delete(item.id); put(cooldown, item.id, now() + 30000); return original(item, 'BackupFailureCooldown'); },
+    clear() { cache.clear(); cooldown.clear(); }
+  };
+}
+
 export function createPublicResourceClient({ getContext, post, now = Date.now, fetchHead = globalThis.fetch }) {
   let active = '', binding = null, bootstrap = null, expires = 0, generation = 0;
   let queue = [], scheduled = false;
@@ -197,11 +260,12 @@ export function createPublicResourceClient({ getContext, post, now = Date.now, f
   };
   const signature = value => JSON.stringify(value);
   const router = createPublicResourceRouter({ getBinding: () => binding || context(), resolveBatch: data => post(data), now });
+  const aliases = createExactAliasRouter({ getBinding: () => binding, post, now });
   const fallback = input => Object.freeze({ useBackup: false,
     url: legacyPublicFallback(input, context()), primaryUrl: legacyPublicFallback(input, context()), reason: 'BindingUnavailable' });
   async function ensureBinding() {
     const current = context(), id = signature(current);
-    if (active !== id) { active = id; binding = null; bootstrap = null; expires = 0; generation++; router.clear(); }
+    if (active !== id) { active = id; binding = null; bootstrap = null; expires = 0; generation++; router.clear(); aliases.clear(); }
     if (binding && expires > now()) return true;
     if (!binding && expires > now()) return false;
     if (bootstrap) return bootstrap;
@@ -220,7 +284,11 @@ export function createPublicResourceClient({ getContext, post, now = Date.now, f
         const candidate = { tenant: current.tenant, storageOwnerTenant: source.StorageOwnerTenant,
           primaryBase: source.PrimaryBase, backupOrigin: source.BackupOrigin, publicBucket: source.PublicBucket,
           privateBucket: '', targetConfigHash: source.TargetConfigHash,
+          aliasUrlRoutingProtocol: source.AliasUrlRoutingProtocol,
+          aliasCandidates: source.AliasUrlRoutingProtocol === 'PublicSourceUrlRoutes/1'
+            ? (source.AliasCandidates || []).map(row => plainBase(row.Origin, true)) : [],
           sourceMappings: (source.SourceMappings || []).map(row => ({ origin: row.Origin, pathPrefix: row.PathPrefix || '' })) };
+        if (candidate.aliasCandidates.length > 50 || new Set(candidate.aliasCandidates).size !== candidate.aliasCandidates.length) return false;
         bindingSnapshot(candidate);
         binding = candidate; expires = now() + 60000; return true;
       } catch { return false; }
@@ -246,23 +314,33 @@ export function createPublicResourceClient({ getContext, post, now = Date.now, f
     if (!input || input.private !== false) return Object.freeze({ useBackup: false, url: '', primaryUrl: '', reason: 'ExplicitPublicRequired' });
     const id = signature(context());
     if (!await ensureBinding() || id !== signature(context())) return fallback(input);
+    if (aliases.eligible(input)) {
+      const revision = generation, route = await aliases.resolve(input);
+      return revision === generation && id === signature(context()) ? route || fallback(input) : fallback(input);
+    }
     return await new Promise(done => { queue.push({ input, done, context: id });
       if (!scheduled) { scheduled = true; queueMicrotask(flush); } });
   }
+  const reportFailure = input => input?.private === false ? aliases.reportFailure(input) || router.reportFailure(input) : fallback({ private: true });
   return Object.freeze({ resolve,
     resolveMany(inputs) { return Promise.all(inputs.map(resolve)); },
-    reportFailure(input) { return input?.private === false ? router.reportFailure(input) : fallback({ private: true }); },
+    reportFailure,
     async resolveForNavigation(input) {
-      const route = await resolve(input); if (!route.useBackup) return route;
+      const id = signature(context()), route = await resolve(input);
+      if (id !== signature(context())) return fallback(input);
+      if (!route.useBackup) return route;
+      const revision = generation;
+      if (!(route.expiresAt > now())) return fallback(input);
       // 新窗口无法监听跨域导航失败。打开前只做一次有界 HEAD，失败回原地址，不循环重试。
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 3000);
       try {
         const response = await fetchHead(route.url, { method: 'HEAD', credentials: 'omit', redirect: 'error', signal: controller.signal });
-        return response.ok ? route : router.reportFailure(input);
-      } catch { return router.reportFailure(input); }
+        if (id !== signature(context()) || revision !== generation || !(route.expiresAt > now())) return fallback(input);
+        return response.ok ? route : reportFailure(input);
+      } catch { return reportFailure(input); }
       finally { clearTimeout(timer); }
     },
-    clear() { generation++; binding = null; bootstrap = null; expires = 0; router.clear(); }
+    clear() { generation++; binding = null; bootstrap = null; expires = 0; router.clear(); aliases.clear(); }
   });
 }
 

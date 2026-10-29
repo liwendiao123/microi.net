@@ -148,7 +148,7 @@ namespace Microi.net
                 if ((int)response.StatusCode != status || response.Content.Headers.ContentLength != length || response.Content.Headers.ContentEncoding.Any()
                     || !string.Equals(response.Content.Headers.ContentType?.MediaType, mime, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("BackupContentTypeMismatch");
                 var cors = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) ? values.SingleOrDefault() : null;
-                if (cors != "*") throw new InvalidOperationException("BackupCorsNotConfirmed");
+                if (cors != "*" && cors != origin) throw new InvalidOperationException("BackupCorsNotConfirmed");
             }
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(caller))
             {

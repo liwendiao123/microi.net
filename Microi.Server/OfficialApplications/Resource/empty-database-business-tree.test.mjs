@@ -23,7 +23,7 @@ function plan({ parent = '', failTables = false } = {}) {
     {Id:'core',AppKey:'app.microi.module-engine',ApplicationType:'Platform',PackageIsValid:1,SelectedTableNamesJson:'["Diy_CoreModule"]'},
     {Id:'notice',AppKey:'app.microi.notice',ApplicationType:'Platform',PackageIsValid:1,SelectedTableNamesJson:'["Diy_Notice"]'}
   ];
-  const V8={FormEngine:{GetTableData(table) {
+  const V8={Method:{GetCurrentBackendVersion:()=> '8.7.11'},FormEngine:{GetTableData(table) {
     if (table==='sys_menu') return {Code:1,Data:menus};
     if (table==='diy_table') return failTables ? {Code:0,Msg:'table read failed'} : {Code:1,Data:[{Id:'leave-table',Name:'Diy_Leave'}]};
     throw Error('Unexpected read '+table);

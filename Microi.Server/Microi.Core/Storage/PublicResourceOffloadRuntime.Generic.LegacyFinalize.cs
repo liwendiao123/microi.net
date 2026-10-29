@@ -61,6 +61,7 @@ namespace Microi.net
     internal static class PublicResourceLegacyChunkFinalize
     {
         private const string Contract = "NativeLegacyGenericFinalize/1";
+        internal const long MinimumObjectBytes = 5L * 1024 * 1024;
         private const int Block = 8 * 1024 * 1024;
         private static void Need(bool value, string code) { if (!value) throw new InvalidOperationException(code); }
         private static string Hash(byte[] bytes) { using var sha = SHA256.Create(); return PublicResourceOffloadProtocol.Hex(sha.ComputeHash(bytes)); }
@@ -71,7 +72,7 @@ namespace Microi.net
         internal static void RequireIdentity(string owner, PublicSourceObjectDescriptor d, string sha, string target,
             string config, string run, JArray chunks, JObject progress)
         {
-            Need(d != null && d.PublicReadVerified && d.Size > Block && d.Size <= 64L * 1024 * 1024
+            Need(d != null && d.PublicReadVerified && d.Size >= MinimumObjectBytes && d.Size <= 64L * 1024 * 1024
                 && PublicResourceOffloadProtocol.Hash(sha) && PublicResourceOffloadProtocol.Hash(d.StorageBindingHash)
                 && !string.IsNullOrWhiteSpace(owner) && target != null
                 && target.StartsWith("_microi-hotspot/public/v3/" + owner.ToLowerInvariant() + "/", StringComparison.Ordinal)

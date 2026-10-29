@@ -62,13 +62,15 @@
     }
   },
   "nativeCapabilityProbeRequired": true,
-  "minimumNativeServerVersion": "8.7.8",
+  "minimumNativeServerVersion": "8.7.10",
   "historicalPublicObjectAction": "PinHistoricalPublicObject",
   "publicObjectVerifiedByteProof": [
     "VerifiedSha256",
     "VerifiedSize"
   ],
   "nativeRuntimeProtocol": "GenericPublicResourceRoutes/1",
+  "publicAliasUrlProtocol": "PublicSourceUrlRoutes/1",
+  "publicAliasDiscoveryIsAuthority": false,
   "schedulerRegistration": {
     "JobName": "microiPublicResourceOffloadScheduler",
     "ApiEngineKey": "mci-file-resource-scheduler",
@@ -79,12 +81,12 @@
     "preserveExistingPauseOrDeletion": true
   },
   "sourceHashes": {
-    "descriptor": "9aa4f9d8a77ad926d322307388f621b5faecd3a4361e491a3f3f259cf4c43f57",
+    "descriptor": "4196f86bcccedcce491eaf3e85f1ed2f114d04c342f19804d7db91019730df6e",
     "manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
     "engines": {
       "mci-file-resource-manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
       "mci-file-resource-runtime": "7328f5b01d3484a56197ecde2aadef56e164700df49b5026e03fda5febc28093",
-      "mci-file-resource-public-url": "0917d78376a924398d6c53200ae2438b13ea5347d3bf53b9290c6b7b506b7607",
+      "mci-file-resource-public-url": "b52a0313959a76286317de0319ea77794d120736c994279343bb3d2c7853e73d",
       "mci-file-resource-archive-download": "9afc1ac634b28ef238e98189adaa018de5d948ed5a309881c38aa4504701181b",
       "mci-file-resource-scheduler": "e5ab2e3ba62769113dd9b0bf172f9d3740cba924f99d91780718b1569f7a9f7f"
     }
@@ -114,5 +116,5 @@
   "installMeaning": "Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.",
   "officialMasterRule": "Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.",
   "publishedPackageVersionChanged": false,
-  "manifestFileSha256": "42bdf1f61c3b69a82fa3182eeaa7e008d46ceb8b23bc1bb0d268f35678047488"
+  "manifestFileSha256": "e45ec93962c0579fb42808058892499971148d28736c442785e5ea9e1cc169a3"
 }

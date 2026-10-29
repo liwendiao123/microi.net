@@ -28,6 +28,14 @@ namespace Microi.net
             try
             {
                 var input = ToJObject((object)dynamicParam);
+                if (input["PublicUrls"] is Newtonsoft.Json.Linq.JArray urls)
+                {
+                    if (input.Properties().Any(p=>p.Name!="PublicUrls") || urls.Count>100
+                        || urls.Any(x=>x.Type!=Newtonsoft.Json.Linq.JTokenType.String))
+                        return new DosResult(0,null,"UnsupportedOffloadArgument");
+                    using var urlTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                    return PublicResourceOffloadRuntime.ResolvePublicSourceUrlsAsync(urls.Values<string>().ToArray(),urlTimeout.Token).GetAwaiter().GetResult();
+                }
                 if (input.Properties().Any(p => p.Name != "ObjectKeys") || !(input["ObjectKeys"] is Newtonsoft.Json.Linq.JArray keys)
                     || keys.Count > 100 || keys.Any(x => x.Type != Newtonsoft.Json.Linq.JTokenType.String))
                     return new DosResult(0, null, "UnsupportedOffloadArgument");

@@ -29,8 +29,38 @@ namespace Microi.net
                 ["Index"]=offset/3,["Offset"]=offset,["Length"]=value.Length,["Sha256"]=ArchiveTestHash(value)});}
             s["Transfer"]=new JObject{["Complete"]=true,["VerifiedSha256"]=snapshot["Sha256"],["VerifiedSize"]=bytes.Length,["Chunks"]=chunks};return s;
         }
+        private static async Task ArchiveCorsExpectationAsync(string[] cors,bool allowed,bool head,string mime=null,bool badRange=false,bool badEtag=false,bool missingOrigin=false)
+        {
+            var bytes=new byte[]{1,2,3,4,5,6,7};var f=new Fixture{DeliveryCors=cors,DeliveryMime=mime,BadRange=badRange};
+            var b=ArchiveTestBinding(f);if(missingOrigin)b.Config["ApiBase"]="http://insecure.example.test";
+            var s=ArchiveTestState(b,bytes);var lease=new Lease{FencingToken=100};
+            s["AnonymousETag"]=badEtag?"\"different-etag\"":"\"fixed-verified-version\"";
+            f.Granted.Add(s.Value<string>("TargetPrefix"));f.Objects["public:"+s.Value<string>("TargetPrefix")+"setup.exe"]=bytes;
+            await ArchiveWriteAsync(b,s,lease,CancellationToken.None);
+            string error=null;try{if(head)await ArchiveVerifyPublicHeadersAsync(b,s,CancellationToken.None);else await ArchiveVerifyPublicChunkAsync(b,s,lease,CancellationToken.None);}
+            catch(InvalidOperationException e){error=e.Message;}
+            Program.Check(allowed?error==null:error==(missingOrigin?"HistoricalBrowserOriginMissing":badRange?"HistoricalAnonymousRangeMismatch":badEtag?"HistoricalAnonymousHealthMismatch":"HistoricalBrowserHeadersMismatch"),(head?"HEAD":"chunk")+" CORS exact allow/refuse");
+            Program.Check(missingOrigin?f.SentOrigins.Count==0:f.SentOrigins.First()==(head?"HEAD":"GET")+":https://api.example.test","expected CORS origin comes from this outgoing request");
+            Program.Check(f.Source.Opens==0&&s.Value<string>("State")=="Publishing"&&(allowed||s.Value<int>("AnonymousVerifiedChunks")==0),"CORS checks cannot read OSS or forge Ready/checkpoint");
+        }
+        private static async Task RunArchiveCorsIntegrationTests()
+        {
+            foreach(var head in new[]{false,true})
+            {
+                await ArchiveCorsExpectationAsync(new[]{"*"},true,head);
+                await ArchiveCorsExpectationAsync(new[]{"https://api.example.test"},true,head);
+                foreach(var cors in new[]{new[]{"https://other.example.test"},new[]{"https://api.example.test","https://other.example.test"},new[]{"*, https://api.example.test"},new[]{"null"},Array.Empty<string>()})
+                    await ArchiveCorsExpectationAsync(cors,false,head);
+                await ArchiveCorsExpectationAsync(null,false,head);
+                await ArchiveCorsExpectationAsync(new[]{"https://api.example.test"},false,head,mime:"text/plain");
+                await ArchiveCorsExpectationAsync(new[]{"*"},false,head,missingOrigin:true);
+            }
+            await ArchiveCorsExpectationAsync(new[]{"*"},false,false,badRange:true);
+            await ArchiveCorsExpectationAsync(new[]{"*"},false,true,badEtag:true);
+        }
         public static async Task RunArchiveIntegrationTests()
         {
+            await RunArchiveCorsIntegrationTests();
             var bytes=new byte[]{1,2,3,4,5,6,7};var f=new Fixture();var b=ArchiveTestBinding(f);var lease=new Lease{FencingToken=100};
             var s=ArchiveTestState(b,bytes);await ArchiveWriteAsync(b,s,lease,CancellationToken.None);
             var id=s.Value<string>("ArchiveId");var key=ArchiveDurableKey(id);

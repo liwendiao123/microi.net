@@ -86,6 +86,7 @@ function run(storeRows, options = {}) {
   let guidIndex = 0
   const result = execute({
     Method: {
+      GetCurrentBackendVersion: () => options.backendVersion || "8.7.11",
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
@@ -679,13 +680,23 @@ test('portable templates use tenant administrator identity and never depend on p
   assert.ok(queries.every(sql => !/FROM\s+sys_dept\b/i.test(sql)), '业务组织不能作为空库中性身份的前置依赖')
 })
 
-test('unavailable encryption, plaintext ciphertext or reused random secrets reject unsafe demonstration credentials', () => {
+test('unavailable encryption, plaintext ciphertext or unavailable login randomness reject unsafe demonstration credentials', () => {
   for (const options of [{ encryptionFailure: true }, { plaintextCipher: true },
     { generatedIds: ['f0000000-0000-4000-8000-000000000001','f0000000-0000-4000-8000-000000000002','f0000000-0000-4000-8000-000000000003',
-      'f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005','f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005'] }]) {
+      ...Array(16).fill('ffffffff-ffff-4fff-8fff-ffffffffffff')] }]) {
     const {result} = run([], options)
     assert.equal(result.Code, 0)
     assert.match(result.Msg, /演示凭据/)
     assert.equal(result.Data?.Sql, undefined)
   }
 })
+
+// Reproduce a historical business package that incorrectly owns core dictionary tables.
+test('历史业务所有权不得清理平台语言和组件表', () => {
+  const {result} = run([{Id:'legacy-app',AppKey:'legacy-business',ApplicationType:'Regular',AppPakcet:JSON.stringify({DiyTables:[{Name:'diy_lang'},{Name:'diy_component'},{Name:'legacy_business_order'}]})}],{menuPages:[[]]});
+  assert.equal(result.Code,1);
+  assert.deepEqual(result.Data.ApplicationOwnedTables,['legacy_business_order']);
+});
+test('旧后端不能生成需要新版原生保护边界的脱敏脚本', () => {
+ const {result,queries}=run([],{backendVersion:'8.7.10'}); assert.equal(result.Code,0); assert.match(result.Msg,/8\.7\.11/); assert.equal(queries.length,0);
+});

@@ -226,9 +226,9 @@ return 1";
                 try
                 {
                     var result = await CollectAsync(binding, lease, token).ConfigureAwait(false);
-                    if (result.Code != 1) throw new InvalidOperationException("CloudCollectionFailed");
-                    status["State"] = "ReadCompleted";
                     status["Observation"] = result.Data == null ? null : JObject.FromObject(result.Data);
+                    if (result.Code != 1) throw new InvalidOperationException("CloudCollectionWindowFailed");
+                    status["State"] = "ReadCompleted";
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception error)

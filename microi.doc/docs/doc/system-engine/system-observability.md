@@ -507,6 +507,18 @@ HTTP 热路径
 
 此能力由【系统日志/监控】的三个 Managed 引擎交付；通用 MCP 执行工具已经足够。应用包升级、Managed 正文持久回读及真实管理员只读结果各自验收，不用发布后端镜像或重新构建页面来代替。
 
+#### Chromium 三个固定旧下载地址
+
+官方部署可将 `static.itdos.com/openclaw/chromium/` 下 Chromium `137.0.7151.68` 的 win64、mac-x64、mac-arm64 三个 ZIP，分别精确 302 到自身下载选择器。选择器每次复核当前原生 Ready、公开权限、源版本、SHA-256、大小和目标配置；健康可用时转到 NAS，否则只回退到独立验证的无签名公开源。它不代理 ZIP 正文，不接受任意 URL，也不扩大私有应用或文件的公开范围。
+
+管理员先调用 `ChromiumRedirectState`，再逐平台使用 `Preview → Submit`，命令为 `{Action:'InstallChromiumRedirect',Platform:'win64'}`（另两项为 `mac-x64`、`mac-arm64`）。保留各自 RequestKey、操作 Id、云 ConfigId 和 RequestId；下一条重新预览。结果未知只对原操作 `Reconcile`，不重复云写入。移除使用 `RemoveChromiumRedirect`，必须携带本平台原成功操作的 `OriginalOperationId`，不能删除其它规则。域租约不能排除云控制台的外部并发写入，因此前后快照和所有权回读仍是必需条件。
+
+绑定须有三个真实原生资源的完整证据；相同 OSS 桶、HTTP 200 或测试 fixture 均不能替代。上线验收逐条检查旧 URL → 本平台选择器 → NAS，并核对 MIME、大小及有界 Range。规则成功和 Ready 不代表完整日费用已经下降。
+
+#### 官方空库的 NAS 下载入口
+
+匿名只读入口 `mci-file-resource-empty-database-download` 只接受 `Database=mysql57/mysql80/sqlserver2022/oracle19c/dm8/postgresql17/kingbasees`。它选择这七个固定公开安装包的当前已验证副本，返回 no-store 302 与 SHA-256/大小；没有健康副本时回退官方 CDN，不启动复制。制作空库、上传 CDN、纳入 NAS、实际下载及 SQL 导入分别验收；数据库安装器支持范围以安装文档为准。
+
 #### 核对用量与费用
 
 带宽图、计费用量与账单金额分别回答“何时突增”“用了多少”“实际收了多少”。不能把小时带宽点乘时间当作实际流量，也不能统一乘一个单价生成实际费用。`Trend` 仅展示带宽；流量合计使用 `Usage` 的 `Field=traf`，应付费用使用账单 `PretaxAmount`，并保留账期、币种、计费项和统计截止时间。
@@ -712,3 +724,6 @@ SaaS 引擎应用同时提供工作角标的失败处理：原生统计已经失
 - [ ] 主题、深色、移动端、减少动态效果和低配设备渲染均通过检查。
 
 底层 V8 原子方法签名见[V8 后端函数：系统日志/监控可信原子](../v8-engine/v8-server)。
+
+热点分流的后台任务成功、健康租约与实际下载链路应分别回读。8.7.10 修复了 decimal 阈值（如 1.000000）解析格式变化导致原生签名回执验签失败的问题：先核对原始签名字节，再解析状态；既有真实回执直接恢复读取，不重写签名或手工标记 Ready。
+

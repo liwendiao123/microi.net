@@ -340,7 +340,7 @@ return 1";
                     throw new InvalidOperationException("InvalidPublicApplicationIdentity");
                 var state = await ReadAsync(binding, tenant, appKey).ConfigureAwait(false);
                 AdoptSignedLegacyPreference(binding,state);
-                var snapshot = action == "Disable" ? null : SourceSnapshot(binding, tenant, appKey);
+                var snapshot = action == "Disable" ? null : await SourceSnapshotAsync(binding, tenant, appKey, token).ConfigureAwait(false);
                 var qualification = await ReadQualificationAsync(binding, tenant, appKey).ConfigureAwait(false);
                 if (action == "Prepare" && qualification == null && !HasPersistentPreference(binding,state)) throw new InvalidOperationException("VerifiedDayThresholdRequired");
                 if (state == null) state = new JObject { ["SourceTenant"] = tenant, ["AppKey"] = appKey, ["State"] = "Queued" };
@@ -389,14 +389,14 @@ return 1";
                     if (!await ProcessCurrentPendingRevocationAsync(binding,state,backupStore,lease,cancellationToken).ConfigureAwait(false))
                     { response = SafeState(state); return; }
                 }
-                var snapshot = SourceSnapshot(binding, tenant, appKey);
+                var snapshot = await SourceSnapshotAsync(binding, tenant, appKey, cancellationToken).ConfigureAwait(false);
                 var same = state?.Value<string>("SourceRevision") == snapshot.Value<string>("SourceRevision")
                     && state?.Value<string>("TargetConfigHash") == binding.ConfigHash && SourceBindingMatches(binding, state);
                 if (same && state.Value<string>("State") == "Ready")
                 {
                     try
                     {
-                        await RefreshHealthAsync(binding, state, cancellationToken).ConfigureAwait(false);
+                        await RefreshHealthAsync(binding, state, lease, cancellationToken).ConfigureAwait(false);
                         state["LastErrorCode"] = null; state["RetryAtUtc"] = 0; state["Attempt"] = 0;
                         await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
                         response = SafeState(state); return;
@@ -463,21 +463,28 @@ return 1";
                     await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
                 }
                 // 复制期间发布了新版则旧组不能激活；它仍是独立、不覆盖源对象的可审计副本。
-                var latestSource = SourceSnapshot(binding, tenant, appKey);
+                var latestSource = await SourceSnapshotAsync(binding, tenant, appKey, cancellationToken).ConfigureAwait(false);
                 if (latestSource.Value<string>("SourceRevision") != state.Value<string>("SourceRevision")
                     || !SourceBindingMatches(binding,state) || latestSource.Value<string>("ConfiguredSourceBinding") != state.Value<string>("ConfiguredSourceBinding"))
                     throw new InvalidOperationException("PublicSourceChangedDuringCopy");
+                await RequireInstalledPublicBuildAclAsync(binding, state, cancellationToken).ConfigureAwait(false);
                 var replica = backupStore as IPublicResourceReplicaStore ?? throw new InvalidOperationException("BackupStorageCapabilityMissing");
                 await RecordAppPublicationAsync(binding, state, lease, true).ConfigureAwait(false);
                 var permission = await replica.AllowVerifiedPublicReplicaPrefixAsync(binding.Client, prefix, lease, cancellationToken).ConfigureAwait(false);
                 if (permission.Code != 1) throw new InvalidOperationException("BackupPublicReadNotConfirmed");
-                foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
-                    await VerifyCurrentAssetByRangesAsync(binding, state, asset, lease, cancellationToken).ConfigureAwait(false);
-                await lease.EnsureHeldAsync().ConfigureAwait(false);
-                state["State"] = "Ready"; state["VerifiedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
-                state["LastErrorCode"] = null; state["RetryAtUtc"] = 0; state["Attempt"] = 0;
-                await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
+                await CompletePublicBuildDeliveryAsync(state, async token =>
+                {
+                    foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
+                        await VerifyCurrentAssetByRangesAsync(binding, state, asset, lease, token).ConfigureAwait(false);
+                }, token => SourceSnapshotAsync(binding, tenant, appKey, token),
+                token => RequireInstalledPublicBuildAclAsync(binding, state, token),
+                () => lease.EnsureHeldAsync(), async () =>
+                {
+                    state["State"] = "Ready"; state["VerifiedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+                    state["LastErrorCode"] = null; state["RetryAtUtc"] = 0; state["Attempt"] = 0;
+                    await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
                 await binding.Redis.SetAddAsync(RootKey(binding) + "groups", GroupIndexEntry(tenant, appKey)).ConfigureAwait(false);
                 response = SafeState(state);
                 }
@@ -570,12 +577,21 @@ return 1";
                 throw new InvalidOperationException("BackupRangeNotConfirmed");
         }
 
-        private static async Task RefreshHealthAsync(Binding binding, JObject state, CancellationToken token)
+        private static async Task RefreshHealthAsync(Binding binding, JObject state, IMicroiLockLease lease, CancellationToken token)
         {
             state["HealthValidUntilUtc"] = 0;
-            foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
-                await VerifyAnonymousAsync(binding, state, asset, false, token).ConfigureAwait(false);
-            state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+            await RequireInstalledPublicBuildAclAsync(binding, state, token).ConfigureAwait(false);
+            await CompletePublicBuildDeliveryAsync(state, async probeToken =>
+            {
+                foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
+                    await VerifyAnonymousAsync(binding, state, asset, false, probeToken).ConfigureAwait(false);
+            }, readToken => SourceSnapshotAsync(binding, state.Value<string>("SourceTenant"), state.Value<string>("AppKey"), readToken),
+            aclToken => RequireInstalledPublicBuildAclAsync(binding, state, aclToken),
+            () => lease.EnsureHeldAsync(), () =>
+            {
+                state["HealthValidUntilUtc"] = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+                return Task.CompletedTask;
+            }, token).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -589,38 +605,52 @@ return 1";
             {
                 if (!PublicResourceOffloadProtocol.Identifier(sourceTenant, 64) || !PublicResourceOffloadProtocol.Identifier(appKey)
                     || !PublicResourceOffloadProtocol.AssetPath(path)) return null;
-                var binding = await BindAsync(OsClientDefault.OsClient).ConfigureAwait(false);
-                return await ResolveBoundRuntimeAsync(binding, sourceTenant, appKey, currentVersion, path, currentAsset).ConfigureAwait(false);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var binding = await GenericAwaitBudgetAsync(Task.Run(() => BindAsync(OsClientDefault.OsClient), deadline.Token), deadline.Token).ConfigureAwait(false);
+                return await ResolveBoundRuntimeAsync(binding, sourceTenant, appKey, currentVersion, path, currentAsset, deadline.Token).ConfigureAwait(false);
             }
             catch { return null; }
         }
 
+        // Existing permanent native regression bridges call this private overload.
+        // Preserve that contract with the same fixed route budget, never an unbounded token.
         private static async Task<string> ResolveBoundRuntimeAsync(Binding binding, string sourceTenant, string appKey,
             string currentVersion, string path, JObject currentAsset)
         {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            return await ResolveBoundRuntimeAsync(binding, sourceTenant, appKey, currentVersion, path, currentAsset, deadline.Token).ConfigureAwait(false);
+        }
+
+        private static async Task<string> ResolveBoundRuntimeAsync(Binding binding, string sourceTenant, string appKey,
+            string currentVersion, string path, JObject currentAsset, CancellationToken token)
+        {
             try
             {
-                var state = await ReadAsync(binding, sourceTenant, appKey).ConfigureAwait(false);
+                var state = await GenericAwaitBudgetAsync(ReadAsync(binding, sourceTenant, appKey), token).ConfigureAwait(false);
                 if (!SourceBindingMatches(binding, state)) return null;
                 if (!ReadyAssetMatches(state, binding.ConfigHash, currentVersion, path, currentAsset, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) return null;
-                var currentSource = SourceSnapshot(binding, sourceTenant, appKey);
+                var currentSource = await ReadPublicBuildAuthorityWithinBudgetAsync(ct => SourceSnapshotAsync(binding, sourceTenant, appKey, ct), token).ConfigureAwait(false);
                 if (currentSource.Value<string>("SourceRevision") != state.Value<string>("SourceRevision")
                     || currentSource.Value<string>("ConfiguredSourceBinding") != state.Value<string>("ConfiguredSourceBinding")) return null;
+                await GenericAwaitBudgetAsync(RequireInstalledPublicBuildAclAsync(binding, state, token, path), token).ConfigureAwait(false);
                 if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                 {
                     // 新页面在跳转前做有界NAS入口探测；断网时不让浏览器先跳到失效地址。
-                    using var probeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    probeTimeout.CancelAfter(TimeSpan.FromSeconds(3));
                     try
                     {
                         var entry = ((JArray)state["Assets"]).OfType<JObject>().Single(a => a.Value<string>("Path") == path);
-                        await VerifyAnonymousAsync(binding, state, entry, false, probeTimeout.Token).ConfigureAwait(false);
+                        await GenericAwaitBudgetAsync(VerifyAnonymousAsync(binding, state, entry, false, probeTimeout.Token), token).ConfigureAwait(false);
                     }
                     catch
                     {
-                        await InvalidateHealthAsync(binding, sourceTenant, appKey).ConfigureAwait(false);
+                        await GenericAwaitBudgetAsync(InvalidateHealthAsync(binding, sourceTenant, appKey), token).ConfigureAwait(false);
                         return null;
                     }
                 }
+                token.ThrowIfCancellationRequested();
+                if (!ReadyAssetMatches(state, binding.ConfigHash, currentVersion, path, currentAsset, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) return null;
                 var selected = PublicResourceOffloadProtocol.BackupUrl(binding.Origin, binding.Bucket, state.Value<string>("TargetPrefix"), path);
                 if (selected != null && path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                 {
@@ -656,6 +686,7 @@ return 1";
             try
             {
                 if (!PublicResourceOffloadProtocol.AssetPath(objectKey)) return null;
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 var parts = objectKey.Split('/'); string tenant, app;
                 if (parts.Length >= 4 && parts[1] == "micro-app") { tenant = parts[0]; app = parts[2]; }
                 else if (parts.Length >= 10 && parts[0] == "microi" && parts[1] == "application-assets" && parts[2] == "v3"
@@ -663,17 +694,19 @@ return 1";
                 { tenant = parts[4]; app = parts[8]; }
                 else
                 {
-                    var generic = await ResolvePublicObjectsAsync(new[] { objectKey }, CancellationToken.None).ConfigureAwait(false);
+                    var generic = await GenericAwaitBudgetAsync(ResolvePublicObjectsAsync(new[] { objectKey }, deadline.Token), deadline.Token).ConfigureAwait(false);
                     return (generic.Data as JObject)?["Routes"]?.FirstOrDefault()?.Value<string>("Url");
                 }
-                var binding = await BindAsync(OsClientDefault.OsClient).ConfigureAwait(false);
-                var snapshot = SourceSnapshot(binding, tenant, app);
+                var binding = await GenericAwaitBudgetAsync(Task.Run(() => BindAsync(OsClientDefault.OsClient), deadline.Token), deadline.Token).ConfigureAwait(false);
+                var snapshot = await ReadPublicBuildAuthorityWithinBudgetAsync(ct => SourceSnapshotAsync(binding, tenant, app, ct), deadline.Token).ConfigureAwait(false);
                 var version = snapshot.Value<string>("Version");
                 var currentPrefix = tenant.ToLowerInvariant() + "/micro-app/" + app + "/";
                 var asset = ((JArray)snapshot["Assets"]).OfType<JObject>().SingleOrDefault(item =>
                     item.Value<string>("ObjectKey") == objectKey || currentPrefix + item.Value<string>("Path") == objectKey
-                    || currentPrefix + version + "/" + item.Value<string>("Path") == objectKey);
-                return asset == null ? null : await ResolveRuntimeAsync(tenant, app, version, asset.Value<string>("Path"), asset).ConfigureAwait(false);
+                    || currentPrefix + version + "/" + item.Value<string>("Path") == objectKey
+                    || snapshot.Value<string>("SourceAuthority") == "InstalledPublicBuild/1"
+                        && currentPrefix + "latest/" + item.Value<string>("Path") == objectKey);
+                return asset == null ? null : await ResolveBoundRuntimeAsync(binding, tenant, app, version, asset.Value<string>("Path"), asset, deadline.Token).ConfigureAwait(false);
             }
             catch { return null; }
         }
@@ -727,6 +760,14 @@ return 1";
         private static bool SafeCode(string code) => SafeErrorCodes.Contains(code);
         private static readonly HashSet<string> SafeErrorCodes = new HashSet<string>(StringComparer.Ordinal)
         {
+            "AliasConfiguredSourceChanged", "AliasProviderReadTimedOut", "AliasConditionalConfigurationDenied",
+            "AliasConfigurationArgumentsInvalid", "AliasConfigurationIdentityInvalid", "AliasConfigurationNotSingleton",
+            "AliasConfigurationSelectionIncomplete", "AliasConfigurationUnsupportedOrUnstable", "AliasDomainListNotExact",
+            "AliasDomainNotOnlineOrExact", "AliasHostHeaderMismatch", "AliasHostInvalid", "AliasModificationMarkerInvalid",
+            "AliasProviderNumberInvalid", "AliasProviderResponseIncomplete", "AliasProviderShapeInvalid", "AliasProviderValueInvalid",
+            "AliasPublicBucketInvalid", "AliasPublicEndpointInvalid", "AliasPublicEndpointUnsupported", "AliasSourceBindingMismatch",
+            "AliasSourceNotSingleton", "AliasSourcePortUnsupported",
+            "InstalledPublicBuildAuthorityRequired", "InstalledPublicBuildChanged", "InstalledPublicBuildCheckpointRequired", "InstalledPublicBuildReplicaProofRequired",
             "StorageOwnerRequired", "SystemSettingsUnavailable", "BackupBindingNotConfigured", "SigningConfigurationMissing",
             "PublicSourceBindingRequired", "PublicSourceBindingChanged", "LegacySourceBindingUnproven",
             "OffloadLegacyMigrationIncomplete", "OffloadLegacyMigrationInvalid", "OffloadLegacyMigrationCapacityReached",

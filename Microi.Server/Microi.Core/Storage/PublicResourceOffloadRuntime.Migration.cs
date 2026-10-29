@@ -106,6 +106,7 @@ namespace Microi.net
                 ["ObservedSinceUtc"] = previous?.Value<string>("ConfiguredSourceBinding") == current
                     ? previous.Value<long>("ObservedSinceUtc") : now, ["LastObservedAtUtc"] = now };
             PreservePersistentState(previous,state);
+            PreserveCloudAliasLedger(previous,state,binding.ConfigHash);
             await GenericAwaitBudgetAsync(WriteDurableAsync(binding,key,state,collectorLease,token),token).ConfigureAwait(false);
             return state;
         }

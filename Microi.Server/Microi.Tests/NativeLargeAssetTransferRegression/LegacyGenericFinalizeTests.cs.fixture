@@ -101,6 +101,7 @@ namespace DraftTests
                 new Lease(), () => Current(hanging, hd), _ => Task.CompletedTask, cancel.Token); throw new Exception("cancel ignored"); }
             catch (OperationCanceledException) { Program.Check(hanging.SourceOpens.Count == 0, "legacy NAS IO honors cancellation without OSS fallback"); }
             await PublicResourceOffloadRuntime.TestLegacyGenericPrepareAndRetirement();
+            await PublicResourceOffloadRuntime.TestLegacyGenericPrepareAndRetirement(6963310);
             Console.WriteLine("ACTUAL_LEGACY_GENERIC_FINALIZE_CHECKS_COMPLETED");
         }
     }
@@ -168,9 +169,10 @@ namespace Microi.net
 {
     public static partial class PublicResourceOffloadRuntime
     {
-        internal static async Task TestLegacyGenericPrepareAndRetirement()
+        internal static async Task TestLegacyGenericPrepareAndRetirement(long size = 40815688)
         {
-            const string key = "itdos/packages/archive.json"; const long size = 40815688;
+            const string key = "itdos/packages/archive.json";
+            var expectedChunks = (int)((size + GenericChunkBytes - 1) / GenericChunkBytes);
             async Task Seed(Binding b, DraftTests.Fixture f, DraftTests.LargeTransferTests.Store store)
             {
                 await Qualify(b, key); var d = await store.DescribePublicObjectAsync(null, key, default);
@@ -195,8 +197,8 @@ namespace Microi.net
                 state["TargetPrefix"] = GenericPublicResourcePlanner.TargetPrefix(plan, run);
                 await GenericWriteAsync(b, state, f.Locks.Current, default);
                 var read = await GenericReadAsync(b, key);
-                DraftTests.Program.Check(read.Value<long>("CopiedBytes") == size && read["Assets"][0]["Chunks"].Count() == 5,
-                    "legacy actual primary HMAC/CAS seeded with exact existing 5 chunks");
+                DraftTests.Program.Check(read.Value<long>("CopiedBytes") == size && read["Assets"][0]["Chunks"].Count() == expectedChunks,
+                    "legacy actual primary HMAC/CAS seeded with exact existing chunks");
             }
             // The actual Prepare/Generic.Copy branch must reach Ready from old signed state.
             {
@@ -206,24 +208,24 @@ namespace Microi.net
                 await Seed(b, f, store);
                 var result = await PrepareGenericAsync(b, key, default); var state = await GenericReadAsync(b, key);
                 DraftTests.Program.Check(result.Value<string>("State") == "Ready" && state["Assets"][0]["LegacyFinalize"].Value<bool>("Complete"),
-                    "actual Prepare routes 40.8MB signed legacy Chunks to new finalizer and Ready");
-                DraftTests.Program.Check(store.SourceOpens.Count == 0 && store.PutCalls == 0 && store.CopyCalls == 5,
+                    "actual Prepare routes signed chunks to the native finalizer and Ready for size " + size);
+                DraftTests.Program.Check(store.SourceOpens.Count == 0 && store.PutCalls == 0 && store.CopyCalls == expectedChunks,
                     "actual legacy branch uses exactly NAS parts without OSS open or public stream PUT");
                 DraftTests.Program.Check(delivery.FullGets == 1 && delivery.Ranges == 1 && f.Policies == 1 && state.Value<long>("HealthValidUntilUtc") > 0,
                     "actual legacy Ready retains original public SHA/CORS/range/health gate");
-                DraftTests.Program.Check(store.Chunks.Count == 0 && store.DeleteCalls == 5 && state.Value<bool>("StagingCleanupComplete"),
+                DraftTests.Program.Check(store.Chunks.Count == 0 && store.DeleteCalls == expectedChunks && state.Value<bool>("StagingCleanupComplete"),
                     "actual legacy Ready invokes existing exact owned cleanup");
             }
             // Actual Disable -> Prepare -> revoke -> anonymous deny -> abort, interrupted once.
             {
-                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json", FailPart = true };
+                var f = new DraftTests.Fixture(); var store = new DraftTests.LargeTransferTests.Store(size) { Mime = "application/json", FailPart = true, FailPartNumber = Math.Min(2, expectedChunks) };
                 var services = new DraftTests.LegacyWorkerServices(f, store); MicroiEngine.Init(services); var b = TestBinding(f);
                 var delivery = new DraftTests.LegacyWorkerDelivery { Fixture = f, Size = size }; services.Delivery = delivery; b.DeliveryHttp = new HttpClient(delivery);
                 await Seed(b, f, store);
                 try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown part"); } catch (OperationCanceledException) { }
                 var pending = await GenericReadAsync(b, key);
                 DraftTests.Program.Check(pending["Assets"][0]["LegacyFinalize"].Value<string>("Phase") == "CopyParts"
-                    && store.Chunks.Count == 5, "actual interrupted worker keeps signed MPU and old chunks");
+                    && store.Chunks.Count == expectedChunks, "actual interrupted worker keeps signed MPU and old chunks");
                 f.Granted.Add(pending.Value<string>("TargetPrefix")); services.CancelAbortOnce = true;
                 await GenericManageAsync(b, "DisablePublicObject", key, default);
                 try { await PrepareGenericAsync(b, key, default); throw new Exception("expected unknown abort"); } catch (OperationCanceledException) { }

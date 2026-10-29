@@ -68,6 +68,8 @@ export const contract = {
   historicalPublicObjectAction: descriptor.historicalPublicObjectAction,
   publicObjectVerifiedByteProof: descriptor.publicObjectVerifiedByteProof,
   nativeRuntimeProtocol: descriptor.nativeRuntimeProtocol,
+  publicAliasUrlProtocol: descriptor.publicAliasUrlProtocol,
+  publicAliasDiscoveryIsAuthority: descriptor.publicAliasDiscoveryIsAuthority,
   schedulerRegistration: { JobName: 'microiPublicResourceOffloadScheduler', ApiEngineKey: 'mci-file-resource-scheduler',
     JobType: '1', CronExpression: '0 * * * * ?', ownerOnly: true, automaticChildTenantInstallation: false,
     preserveExistingPauseOrDeletion: true },

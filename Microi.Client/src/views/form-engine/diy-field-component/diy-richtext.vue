@@ -1,7 +1,7 @@
 <template>
     <!-- 富文本编辑器组件 -->
     <div v-if="FormMode != 'View' && modelValue != undefined">
-        <div class="richtext-editor-wrap">
+        <div ref="publicEditorContainer" @error.capture="handlePublicMediaError" class="richtext-editor-wrap">
             <div class="richtext-policy-bar" aria-label="富文本附件上传配置">
                 <span class="richtext-policy-bar__title">附件策略</span>
                 <span class="richtext-policy-chip" :class="richTextConfig.Limit ? 'is-private' : 'is-public'">
@@ -20,6 +20,7 @@
                     文件 {{ richTextConfig.File.Enabled ? `${richTextConfig.File.MaxSize}M` : '已关闭' }}
                 </span>
             </div>
+            <div v-if="privateAssetsResolving" class="richtext-private-loading" role="status">正在安全加载附件…</div>
             <Toolbar 
                 :editor="editorRef" 
                 :defaultConfig="toolbarConfig" 
@@ -43,6 +44,7 @@
             <textarea
                 v-show="sourceCodeVisible"
                 class="richtext-source-code"
+                :disabled="privateAssetsResolving"
                 :value="sourceCodeValue"
                 spellcheck="false"
                 placeholder="请输入 HTML 源代码..."
@@ -51,6 +53,7 @@
             <input
                 ref="attachmentInputRef"
                 class="richtext-attachment-input"
+                :disabled="privateAssetsResolving"
                 type="file"
                 :accept="richTextConfig.File.Accept"
                 :multiple="richTextConfig.File.MaxCount > 1"
@@ -62,9 +65,9 @@
         <!-- 预览模式 -->
         <div class="richtext-view-wrap" :class="{ 'is-resolving': privateAssetsResolving }">
             <div v-if="privateAssetsResolving" class="richtext-private-loading" role="status">
-                正在安全加载私有附件…
+                正在安全加载附件…
             </div>
-            <div v-safe-html="renderedValue" class="richtext-view-content"></div>
+            <div ref="publicViewContainer" v-safe-html="renderedValue" @error.capture="handlePublicMediaError" class="richtext-view-content"></div>
         </div>
     </div>
 
@@ -197,6 +200,8 @@ import {
 } from './richtext-assets';
 import { appendFormFieldUploadContext } from "@/utils/form-field-upload-context";
 import { isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
+import { createDiyPublicHtmlMediaProjection } from '@/utils/use-public-html-media';
+import { publicMediaContext } from '@/utils/use-public-media-source';
 
 const SOURCE_CODE_MENU_KEY = 'microiSourceCode';
 const ATTACHMENT_MENU_KEY = 'microiAttachment';
@@ -227,12 +232,13 @@ class SourceCodeMenu {
         return sourceCodeMenuStates.get(editor)?.isActive() || false;
     }
 
-    isDisabled() {
-        return false;
+    isDisabled(editor) {
+        return sourceCodeMenuStates.get(editor)?.isResolving() || false;
     }
 
     exec(editor) {
-        sourceCodeMenuStates.get(editor)?.toggle();
+        const state = sourceCodeMenuStates.get(editor);
+        if (state && !state.isResolving()) state.toggle();
     }
 }
 
@@ -340,14 +346,44 @@ const attachmentInputRef = ref(null);
 const mode = ref('default');
 const sourceCodeVisible = ref(false);
 const sourceCodeValue = ref('');
-const editorValue = ref(props.modelValue || '');
-const renderedValue = ref(props.modelValue || '');
+const editorValue = ref('');
+const renderedValue = ref('');
 const privateAssetsResolving = ref(false);
 const runtimeUrlMarkers = new Map();
 const uploadedRuntimeUrls = new Map();
 let hydrationVersion = 0;
 const richTextConfig = computed(() => normalizeRichTextConfig(props.field?.Config?.RichText));
 let uploadsDisposed = false;
+let applyingHydration = false;
+let hydrationEditorLock = null;
+const lockHydrationEditor = editor => {
+    if (!editor || editor.isDestroyed || hydrationEditorLock?.editor === editor) return;
+    hydrationEditorLock = { editor, restoreEditable: !editor.isDisabled() };
+    editor.disable();
+};
+const releaseHydrationEditor = () => {
+    const locked = hydrationEditorLock;
+    hydrationEditorLock = null;
+    if (locked?.restoreEditable && locked.editor === editorRef.value && !locked.editor.isDestroyed) locked.editor.enable();
+};
+const publicEditorContainer = ref(null), publicViewContainer = ref(null);
+const publicHtmlMedia = createDiyPublicHtmlMediaProjection(() => [props.TableRowId, props.FormDiyTableModel?.Id,
+    props.SysMenuId, props.field?.Id || props.field?.Name, props.DiyTableModel?.Name || props.TableName || props.field?.TableId,
+    props.FormMode, richTextConfig.value.Limit]);
+const hydrationContext = () => JSON.stringify([publicMediaContext(), props.TableRowId, props.FormDiyTableModel?.Id,
+    props.SysMenuId, props.field?.Id || props.field?.Name, props.DiyTableModel?.Name || props.TableName || props.field?.TableId,
+    props.FormMode, richTextConfig.value.Limit]);
+const handlePublicMediaError = event => {
+    publicHtmlMedia.fallback(event.target, publicViewContainer.value || publicEditorContainer.value);
+};
+const cancelHydrationForSource = () => {
+    // This synchronous transition owns the current round; old awaits can no longer fill or unlock it.
+    hydrationVersion++;
+    publicHtmlMedia.invalidate();
+    privateAssetsResolving.value = false;
+    applyingHydration = false;
+    releaseHydrationEditor();
+};
 const richTextUploadContext = () => ({ form: props.FormDiyTableModel, field: props.field,
     fieldId: props.field?.Id || props.field?.Name, row: props.TableRowId || props.FormDiyTableModel?.Id,
     tenant: DiyCommon.GetOsClient(), menu: props.SysMenuId, editor: editorRef.value, limit: richTextConfig.value.Limit });
@@ -535,7 +571,7 @@ const uploadRichTextVideo = async (file, insertFn) => {
 };
 
 const chooseAttachment = () => {
-    if (!richTextConfig.value.File.Enabled) return;
+    if (privateAssetsResolving.value || !richTextConfig.value.File.Enabled) return;
     if (attachmentInputRef.value) {
         attachmentInputRef.value.value = '';
         attachmentInputRef.value.click();
@@ -623,33 +659,40 @@ const requestPrivateAssetUrls = async (paths) => {
 };
 
 const hydrateCanonicalHtml = async (canonicalHtml, applyToEditor) => {
-    const version = ++hydrationVersion;
+    const version = ++hydrationVersion, context = hydrationContext();
+    const isCurrent = () => !uploadsDisposed && version === hydrationVersion && context === hydrationContext();
     const canonical = String(canonicalHtml || '');
     const paths = collectRichTextPrivateAssetPaths(canonical);
-    if (!paths.length) {
-        renderedValue.value = canonical;
-        if (applyToEditor) editorValue.value = canonical;
-        privateAssetsResolving.value = false;
-        return canonical;
-    }
-
+    applyingHydration = true;
+    // Disable the real editor synchronously before the first private/public URL await.
+    lockHydrationEditor(editorRef.value);
     privateAssetsResolving.value = true;
-    const resolved = new Map();
-    // 仅复用当前表单会话刚上传、尚未持久化的对象地址。已持久化记录每次
-    // 打开都必须按当前菜单、行和字段权限重新换签，不能沿用上一条记录的地址。
-    uploadedRuntimeUrls.forEach((runtimeUrl, path) => resolved.set(path, runtimeUrl));
-    const unresolvedPaths = paths.filter((path) => !resolved.has(path));
-    const serverResolved = await requestPrivateAssetUrls(unresolvedPaths);
-    serverResolved.forEach((url, path) => resolved.set(path, url));
-    if (version !== hydrationVersion) return canonical;
-    resolved.forEach((url, path) => {
-        runtimeUrlMarkers.set(url, buildRichTextPrivateAssetMarker(path));
-    });
-    const hydrated = hydrateRichTextPrivateAssetUrls(canonical, resolved);
-    renderedValue.value = hydrated;
-    if (applyToEditor) editorValue.value = hydrated;
+    renderedValue.value = '';
+    if (applyToEditor) editorValue.value = '';
+    let hydrated = canonical;
+    if (paths.length) {
+        const resolved = new Map();
+        // Only reuse this form session's freshly uploaded, not yet persisted private objects.
+        uploadedRuntimeUrls.forEach((runtimeUrl, path) => resolved.set(path, runtimeUrl));
+        const unresolvedPaths = paths.filter(path => !resolved.has(path));
+        const serverResolved = await requestPrivateAssetUrls(unresolvedPaths);
+        if (!isCurrent()) return null;
+        serverResolved.forEach((url, path) => resolved.set(path, url));
+        resolved.forEach((url, path) => runtimeUrlMarkers.set(url, buildRichTextPrivateAssetMarker(path)));
+        hydrated = hydrateRichTextPrivateAssetUrls(canonical, resolved);
+    }
+    // Field-level private policy wins over all anonymous-looking HTML URLs.
+    const projected = await publicHtmlMedia.project(hydrated, { allowPublic: richTextConfig.value.Limit === false });
+    if (!projected || !isCurrent() || !publicHtmlMedia.current(projected)) return null;
+    projected.replacements.forEach((original, runtime) => runtimeUrlMarkers.set(runtime, original));
+    renderedValue.value = projected.html;
+    if (applyToEditor) editorValue.value = projected.html;
     privateAssetsResolving.value = false;
-    return hydrated;
+    await nextTick();
+    if (!isCurrent()) return null;
+    applyingHydration = false;
+    releaseHydrationEditor();
+    return projected.html;
 };
 
 const emitCanonicalValue = (value) => {
@@ -670,12 +713,13 @@ const syncEditorFromSource = async () => {
     const canonical = sourceCodeValue.value || '';
     emitCanonicalValue(canonical);
     const hydrated = await hydrateCanonicalHtml(canonical, true);
-    if (editorRef.value && !editorRef.value.isDestroyed && editorRef.value.getHtml() !== hydrated) {
+    if (hydrated !== null && editorRef.value && !editorRef.value.isDestroyed && editorRef.value.getHtml() !== hydrated) {
         editorRef.value.setHtml(hydrated);
     }
 };
 
 const toggleSourceCode = async () => {
+    if (privateAssetsResolving.value) return;
     if (sourceCodeVisible.value) {
         sourceCodeVisible.value = false;
         // WangEditor/Slate 不能在 v-show 隐藏的编辑区上可靠重建选区。
@@ -700,6 +744,7 @@ const toggleSourceCode = async () => {
 };
 
 const handleSourceCodeInput = (event) => {
+    if (privateAssetsResolving.value) return;
     sourceCodeValue.value = event.target.value;
     emitCanonicalValue(sourceCodeValue.value);
 };
@@ -711,19 +756,24 @@ watch(
         () => props.FormDiyTableModel?.Id,
         () => props.SysMenuId,
         () => props.DiyTableModel?.Name || props.TableName || props.field?.TableId,
-        () => props.field?.Id || props.field?.Name
+        () => props.field?.Id || props.field?.Name,
+        () => JSON.stringify(publicMediaContext()),
+        () => richTextConfig.value.Limit,
+        () => props.FormMode
     ],
     (value, oldValue) => {
         const canonical = value[0] || '';
-        if (oldValue && value.slice(1).some((item, index) => item !== oldValue[index + 1])) {
+        const contextChanged = oldValue && value.slice(1).some((item, index) => item !== oldValue[index + 1]);
+        if (contextChanged) {
             runtimeUrlMarkers.clear();
             uploadedRuntimeUrls.clear();
         }
-        if (canonical === lastEmittedCanonical) {
+        if (!contextChanged && canonical === lastEmittedCanonical) {
             lastEmittedCanonical = '';
             return;
         }
-        if (sourceCodeVisible.value) {
+        if (sourceCodeVisible.value && props.FormMode !== 'View') {
+            cancelHydrationForSource();
             sourceCodeValue.value = canonical;
             return;
         }
@@ -756,21 +806,24 @@ const editorConfig = computed(() => {
 // 编辑器生命周期事件
 const handleCreated = (editor) => {
     editorRef.value = Object.seal(editor);
+    if (applyingHydration) lockHydrationEditor(editor);
     sourceCodeMenuStates.set(editor, {
         isActive: () => sourceCodeVisible.value,
+        isResolving: () => privateAssetsResolving.value,
         toggle: toggleSourceCode,
-        attachmentEnabled: () => richTextConfig.value.File.Enabled,
+        attachmentEnabled: () => !privateAssetsResolving.value && richTextConfig.value.File.Enabled,
         chooseAttachment
     });
 };
 
 const handleChange = (editor) => {
-    if (!sourceCodeVisible.value) {
+    if (!sourceCodeVisible.value && !applyingHydration) {
         sourceCodeValue.value = emitCanonicalValue(editor.getHtml());
     }
 };
 
 const handleDestroyed = (editor) => {
+    if (hydrationEditorLock?.editor === editor) hydrationEditorLock = null;
     // 编辑器销毁
     sourceCodeMenuStates.delete(editor);
 };
@@ -794,6 +847,8 @@ const customPaste = (editor, event, callback) => {
 // 组件卸载时销毁编辑器
 onBeforeUnmount(() => {
     uploadsDisposed = true;
+    hydrationVersion++;
+    publicHtmlMedia.dispose();
     if (editorRef.value) {
         try {
             sourceCodeMenuStates.delete(editorRef.value);

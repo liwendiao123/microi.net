@@ -21,6 +21,16 @@ test('SaaS MinIO tool requires a revision, preserves private credentials and sup
   await Promise.all([server.connect(st), client.connect(ct)]);
   const call = (params: object) => client.callTool({ name: 'microi_codex', arguments: { action: 'microi_manage_saas_minio', params } });
   try {
+    const discovery = await client.callTool({ name: 'microi_codex', arguments: {
+      action: 'list_tools', params: { keyword: 'minio' },
+    } });
+    assert.match(JSON.stringify(discovery), /microi_manage_saas_minio/);
+    const description = await client.callTool({ name: 'microi_codex', arguments: {
+      action: 'describe_tool', params: { name: 'microi_manage_saas_minio' },
+    } });
+    assert.notEqual(description.isError, true);
+    assert.match(JSON.stringify(description), /expectedRevision/);
+    assert.match(client.getInstructions() || '', /hotspot-offload-operations\.md/);
     const inspect = await call({ action: 'Inspect' });
     assert.notEqual(inspect.isError, true);
     assert.doesNotMatch(JSON.stringify(inspect), /fixture-secret|fixture-access|"SecretKey"|"AccessKey"/);

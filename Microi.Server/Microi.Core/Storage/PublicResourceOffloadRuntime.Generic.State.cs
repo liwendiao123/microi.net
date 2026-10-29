@@ -157,18 +157,9 @@ namespace Microi.net
             return result.Code == 1 && outcome != null ? new DosResult(1, outcome) : new DosResult(0, null, "GenericQueueBusy");
         }
 
-        private static bool GenericCloudKey(Binding b, string url, string domain, out string key)
-        {
-            key = null;
-            try
-            {
-                var origin = PublicResourceOffloadProtocol.HttpsOrigin(b.Config.Value<string>("FileServer"));
-                if (origin == null || new Uri(origin).Host != domain.ToLowerInvariant()) return false;
-                key = GenericPublicResourcePlanner.MapReportUrl(url, origin);
-                return true;
-            }
-            catch { return false; }
-        }
+        private static bool GenericCloudKey(Binding b, string url, string domain, DateTimeOffset start,
+            JArray currentAliases, out string key) => TryMapCollectedPublicUrl(b.Config.Value<string>("FileServer"),
+                GenericSourceBinding(b), url, domain, start, currentAliases, out key);
 
         private static async Task RecordGenericSourceReadAsync(Binding b, string key, long actualBytes)
         {
@@ -195,7 +186,7 @@ namespace Microi.net
         }
 
         private static async Task<JObject> CollectGenericObjectsAsync(Binding b, DateTimeOffset start,
-            DateTimeOffset end, IDictionary<string, long> cdnRows, IMicroiLockLease collectorLease, CancellationToken token)
+            DateTimeOffset end, IDictionary<string, long> cdnRows, IMicroiLockLease collectorLease, CancellationToken token, JArray aliasAuthority = null)
         {
             if (!GenericPublicResourcePlanner.CompleteDay(start, end, DateTimeOffset.UtcNow)) throw new InvalidOperationException("CompleteDayRequired");
             var totals = new Dictionary<string, long>(cdnRows, StringComparer.Ordinal);
@@ -219,8 +210,8 @@ namespace Microi.net
                     ["WindowStartUtc"] = start.ToUnixTimeSeconds(), ["WindowEndUtc"] = end.ToUnixTimeSeconds(),
                     ["ConfirmedBytesLowerBound"] = pair.Value, ["CollectedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     ["Metric"] = "CdnAndObservedDirectSdkResponseBytesLowerBound", ["AllDeliveryCoverageClaimed"] = false,
-                    ["ContentVersionDuringWindowKnown"] = false };
-                await WriteSignedFencedAsync(b, GenericRoot(b) + "qualification:" + GenericId(pair.Key), proof, collectorLease).ConfigureAwait(false);
+                    ["ContentVersionDuringWindowKnown"] = false, ["CdnAliasAuthority"] = aliasAuthority?.DeepClone() };
+                await WriteQualificationSnapshotAsync(b, GenericRoot(b) + "qualification:" + GenericId(pair.Key), proof, collectorLease, token).ConfigureAwait(false);
                 // Collector never writes copy progress; storage lease is the sole state owner.
                 await b.Redis.SetAddAsync(GenericRoot(b) + "entries", pair.Key).ConfigureAwait(false);
                 qualified++;

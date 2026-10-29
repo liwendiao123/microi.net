@@ -42,24 +42,25 @@ namespace Microi.net
         private static readonly HashSet<string> ProtectedPlatformTableNames = new HashSet<string>(
             new[]
             {
-                "diy_table", "diy_field", "diy_schedule_job",
-                "sys_menu", "sys_rolelimit", "sys_apiengine", "sys_user", "sys_osclients", "sys_config",
-                "sys_microistore", "sys_microistoreversion", "sys_appinstalled",
-                "sys_microiservice", "sys_microiservice_page",
-                "mci_ai_app", "mci_ai_project", "mci_ai_app_file", "mci_ai_app_version",
-                "microi_job_triggers", "microi_job_cron_triggers", "microi_job_job_details", "microi_job_calendars",
-                "mci_background_task", "mci_database_backup", "mci_gitee_star_audit", "mci_saas_referral_link",
-                "mci_system_setting", "mci_user_external_identity", "mci_user_access_key", "diy_sso",
-                "mci_identity_connector", "mci_identity_credential", "mci_identity_device", "mci_identity_face",
-                "mci_identity_group", "mci_identity_group_member", "mci_identity_sync_conflict", "mci_identity_sync_run",
-                "mci_identity_tag", "mci_identity_tag_assignment", "mci_identity_totp",
-                "mci_ai_token_account", "mci_file_remote_connection", "mci_spider_account", "mci_redis_connection",
-                "sys_servernode", "sys_sourcedatatable", "microi_database", "wx_mp", "wx_menu",
-                "mci_marketplace_install_event", "mci_tenant_quota_log", "mic_msg_event_log",
-                "mci_network_traffic_rollup", "mci_runtime_incident", "mci_app_stream_gate_transition", "mci_nuget_stats_daily",
-                "microi_job_locks", "wx_mini_program", "wx_tpl_msg", "mic_msgset",
-                "mci_email_account", "mci_email_message", "mci_email_sync_log",
-                "mci_apiengine_change_history", "mci_vision_request", "mci_vision_subject", "mci_vision_sample"
+                "diy_component", "diy_field", "diy_job", "diy_lang", "diy_schedule_job",
+                "diy_sso", "diy_table", "diy_wallpaper", "mci_ai_app", "mci_ai_app_file",
+                "mci_ai_app_version", "mci_ai_project", "mci_ai_project_file", "mci_ai_token_account", "mci_apiengine_change_history",
+                "mci_app_stream_gate_transition", "mci_background_task", "mci_database_backup", "mci_email_account", "mci_email_message",
+                "mci_email_sync_log", "mci_file_remote_connection", "mci_gitee_star_audit", "mci_global_function", "mci_identity_connector",
+                "mci_identity_credential", "mci_identity_device", "mci_identity_face", "mci_identity_group", "mci_identity_group_member",
+                "mci_identity_sync_conflict", "mci_identity_sync_run", "mci_identity_tag", "mci_identity_tag_assignment", "mci_identity_totp",
+                "mci_marketplace_install_event", "mci_network_traffic_rollup", "mci_nuget_stats_daily", "mci_redis_connection", "mci_runtime_incident",
+                "mci_saas_referral_link", "mci_spider_account", "mci_system_setting", "mci_tenant_quota_log", "mci_user_access_key",
+                "mci_user_external_identity", "mci_vision_request", "mci_vision_sample", "mci_vision_subject", "mic_ai",
+                "mic_day_word", "mic_msg_event_log", "mic_msgset", "mic_page", "mic_page_cmp",
+                "mic_print", "microi_database", "microi_icon", "microi_job_calendars", "microi_job_cron_triggers",
+                "microi_job_job_details", "microi_job_locks", "microi_job_triggers", "sys_apiengine", "sys_appinstalled",
+                "sys_config", "sys_dept", "sys_menu", "sys_microiservice", "sys_microiservice_page",
+                "sys_microistore", "sys_microistore_changelog", "sys_microistore_package", "sys_microistoreversion", "sys_microiuptlog",
+                "sys_osclients", "sys_post", "sys_role", "sys_rolelimit", "sys_servernode",
+                "sys_sourcedatatable", "sys_user", "sys_userfk", "wf_flowdesign", "wf_line",
+                "wf_node", "wf_nodelist", "wx_menu", "wx_mini_program", "wx_mp",
+                "wx_tpl_msg"
             },
             StringComparer.OrdinalIgnoreCase);
         private static readonly string[] EmptyDatabaseOperationalTables =

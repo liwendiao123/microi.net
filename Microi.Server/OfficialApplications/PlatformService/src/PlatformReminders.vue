@@ -10,7 +10,7 @@
     <template v-else>
       <nav class="mci-reminders__sections" aria-label="消息通知区域"><button v-for="item in sections" :key="item.key" type="button" :class="{'is-selected':activeSection===item.key}" :aria-current="activeSection===item.key?'page':undefined" :disabled="busy || businessBusy" @click="changeSection(item.key)"><MciMessageIcon :name="item.icon"/><span>{{ item.name }}</span></button></nav>
       <LicenseExpirySettings v-if="activeSection==='LicenseExpiry'" ref="businessRef" :capabilities="capabilities" @notify="notify" @dirty="businessDirty=$event" @busy="businessBusy=$event"/>
-      <BusinessNotifications v-else-if="activeSection!=='Announcements'" ref="businessRef" :view="activeSection" :scope-key="host.osClient" @notify="notify" @dirty="businessDirty=$event" @busy="businessBusy=$event"/>
+      <BusinessNotifications v-else-if="activeSection!=='Announcements'" ref="businessRef" :view="activeSection" :scope-key="host.osClient" :config-id="selectedBusinessRuleId" @view-logs="showBusinessLogs" @notify="notify" @dirty="businessDirty=$event" @busy="businessBusy=$event"/>
       <template v-else>
       <div class="mci-reminders__toolbar">
         <label class="mci-reminders__search"><MciMessageIcon name="search"/><span class="mci-reminders__sr">搜索提醒</span><input v-model.trim="keyword" type="search" placeholder="搜索公告标题" @keyup.enter="loadRules(1)"></label>
@@ -104,6 +104,8 @@ import LicenseExpirySettings from './LicenseExpirySettings.vue'
 import MciMessageIcon from './MciMessageIcon.vue'
 const props=defineProps({initialSection:{type:String,default:'Announcements'}})
 const activeSection=ref(props.initialSection),businessRef=ref(),businessDirty=ref(false),businessBusy=ref(false)
+const selectedBusinessRuleId=ref('')
+function showBusinessLogs({id}){selectedBusinessRuleId.value=id;activeSection.value='Logs'}
 const sections=computed(()=>[{key:'Announcements',name:'系统公告',icon:'bell'},{key:'Business',name:'业务通知',icon:'mail'},{key:'Logs',name:'投递记录',icon:'history'},...(capabilities.value.IsMainTenant?[{key:'LicenseExpiry',name:'授权到期提醒',icon:'clock'}]:[])])
 const editorStep=ref('content'),editorSteps=[{key:'content',name:'内容',icon:'mail'},{key:'audience',name:'接收对象',icon:'users'},{key:'schedule',name:'时间计划',icon:'clock'}]
 const host = ref(getContext()), capabilities = ref({}), loading = ref(true), busy = ref(false), fatal = ref('')
@@ -180,7 +182,7 @@ function ask(action){if(action==='Publish'&&dirty.value){notify('请先保存当
 function cancelConfirmation(){confirmRef.value?.close();confirmation.value='';pendingNavigation=undefined;overlay(false)}
 async function executeConfirmation(){if(busy.value)return;const action=confirmation.value,navigate=pendingNavigation;cancelConfirmation();if(action==='Discard'){discardCurrent();navigate?.();return}busy.value=true;try{const result=await run(action,{Id:selected.value.Id,ExpectedRevision:selected.value.Revision,RequestId:crypto.randomUUID()});await loadRules(page.value);const updated=rules.value.find(x=>x.Id===selected.value.Id);if(updated)editRule(updated);notify(result.Msg||'操作成功。')}catch(error){notify(error.message);await loadRules(page.value)}finally{busy.value=false}}
 function startDrag(event){if(event.target.closest('button')||event.button!==0)return;const start={x:event.clientX,y:event.clientY,dx:drag.x,dy:drag.y};const bounds=confirmRef.value.getBoundingClientRect();const move=e=>{drag.x=Math.min(innerWidth-bounds.right+start.dx,Math.max(-bounds.left+start.dx,start.dx+e.clientX-start.x));drag.y=Math.min(innerHeight-bounds.bottom+start.dy,Math.max(-bounds.top+start.dy,start.dy+e.clientY-start.y))};releaseDrag=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',releaseDrag)};window.addEventListener('pointermove',move);window.addEventListener('pointerup',releaseDrag,{once:true})}
-onMounted(()=>{let identity='';unsubscribe=subscribeContext(context=>{host.value=context;const next=`${context.osClient}|${context.currentUser?.Id}|${context.componentData?.TableRowId||''}|${context.dialogData?.TenantKey||''}`;if(next!==identity){identity=next;editorOpen.value=false;void initialize()}});resizeObserver=new ResizeObserver(()=>{if(embedded.value)dispatch('dev-component:resize',{height:Math.min(1400,Math.max(520,document.querySelector('.mci-reminders')?.scrollHeight||520))},{force:true})});resizeObserver.observe(document.querySelector('.mci-reminders'))})
+onMounted(()=>{let identity='';unsubscribe=subscribeContext(context=>{host.value=context;const next=`${context.osClient}|${context.currentUser?.Id}|${context.componentData?.TableRowId||''}|${context.dialogData?.TenantKey||''}`;if(next!==identity){identity=next;selectedBusinessRuleId.value='';editorOpen.value=false;void initialize()}});resizeObserver=new ResizeObserver(()=>{if(embedded.value)dispatch('dev-component:resize',{height:Math.min(1400,Math.max(520,document.querySelector('.mci-reminders')?.scrollHeight||520))},{force:true})});resizeObserver.observe(document.querySelector('.mci-reminders'))})
 onBeforeUnmount(()=>{disposed=true;generation++;resizeObserver?.disconnect();unsubscribe?.();releaseDrag?.();clearTimeout(toastTimer);cancelConfirmation()})
 </script>
 
