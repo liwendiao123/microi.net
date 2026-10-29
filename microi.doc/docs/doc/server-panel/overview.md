@@ -15,9 +15,9 @@ description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站�
 | --- | --- |
 | 服务器 | 主机 CPU、内存、面板数据磁盘空间、Docker 状态及受管容器资源用量 |
 | 安全防护 | 密码错误计数、IP 封禁、白名单、自动与手动解封，以及各服务实际接入状态；需要配套主机防护服务 |
-| 磁盘与安全清理 | 2.0.2 安装候选增加宿主独立监测、默认安全回收、候选/保护原因、策略修改、容量拦截和真实回执 |
+| 磁盘与安全清理 | 2.0.2 提供宿主独立监测、默认安全回收、候选/保护原因、策略修改、容量拦截和真实回执 |
 | 插件市场 | 选择服务及版本，配置独立端口和数据卷；安装、启动、停止、重启、查看日志和卸载 |
-| 网站 | Docker Nginx 的静态网站、域名、路径反向代理、请求体大小、超时和 HTTPS；2.0.1 候选增加已有宝塔 Nginx / 1Panel OpenResty 网站管理 |
+| 网站 | Docker Nginx 的静态网站、域名、路径反向代理、请求体大小、超时和 HTTPS；2.0.2 提供已有宝塔 Nginx / 1Panel OpenResty 网站管理 |
 | 证书 | 导入 PEM 证书与私钥，验证私钥匹配和域名 SAN；HTTP-01 自动申请、续期与暂停 |
 | 文件 | 网站文件上传、下载、UTF-8 编辑、目录创建、回收和历史版本恢复 |
 | 备份 | 服务停机冷备份、完整性校验、下载、新数据卷恢复和显式删除备份 |
@@ -29,10 +29,10 @@ description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站�
 
 ## 密码防暴力破解
 
-::: warning 2.0.1 源码候选，尚未正式发布
-以下安全能力属于本地候选，公开 `v2.0.0` 不包含此功能。候选完成 Docker Desktop
-隔离网络专项后，仍需原生 Linux 的安装、systemd、整机重启及共存验收，再按正式门禁发布。
-不要仅更新文档或脚本，就向客户承诺已具备该防护。
+::: tip v2.0.2 稳定版
+已完成冻结版本的 1011 项自动检查，包括真实 Linux、两种安装顺序、原生网站及重启后的自动续期。
+实测环境为 Ubuntu 24.04 / Docker 29.1.3、宝塔 13.1.0（Nginx 1.30.6）、1Panel 2.4.1（OpenResty 1.31.8.1-2-1-noble）。
+证书测试使用真实独立测试 CA；公网 Let's Encrypt 签发及客户现场升级须在对应服务器另行验收。
 :::
 
 本节适用于携带 `io.microi.panel.authguard.protocol=1` 的面板镜像及配套
@@ -125,24 +125,14 @@ sudo /opt/microi-auth-guard/run.sh --unban 198.51.100.25
 
 ## 独立一键安装
 
-本地发行候选安装器的默认镜像已准备为 `v2.0.2-rc6`（含此前 2.0.1 增强），默认必须具有认证防护协议 1，
-首次安装开启累计 3 次失败封禁 24 小时；已有策略和业务数据保持原样。**当前仍待完整验收发布，
-不能把本地脚本或文档状态当作公网镜像已可用。**发布时必须先完成全部门禁、上传并回读镜像，
-再更新公开默认安装脚本。验收期间先把已核验候选导入 Linux 测试机，并显式选择本地镜像：
-
-```bash
-bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2-rc6 --host panel.example.com
-```
-
-该本地镜像名不是已公开发布的下载地址。下面保留 `v2.0.0` 历史发行的安装方式；
-`--legacy-panel-only` 表示明确只安装旧面板，**不包含 SSH、MySQL、MongoDB、Redis 防爆破**。
+稳定版安装器默认使用 `v2.0.2`，同时安装认证防护和磁盘维护宿主服务。首次安装默认累计 3 次认证失败封禁 IP 24 小时，并开启安全镜像回收；升级保留已有策略、账号、证书和业务数据。
 
 使用 Linux 主机的 SSH 终端执行。普通账号会通过 `sudo` 进入安装流程；没有 `sudo` 时先使用 `su -`。安装器会询问浏览器使用的域名或服务器 IPv4；主机缺少 Docker 时再询问是否安装 Docker Engine。
 
-`v2.0.0` 面板镜像按 `Linux/amd64` 交付；首装、升级回退及宝塔/1Panel 两种安装顺序的实际验收使用 Ubuntu 24.04。插件目录中的 ARM64 标识仅表示对应插件镜像支持该架构，不代表面板及所有 Linux 发行版均已验收。
+`v2.0.2` 面板镜像按 `Linux/amd64` 交付；首装、升级回退及宝塔/1Panel 两种安装顺序的实际验收使用 Ubuntu 24.04。插件目录中的 ARM64 标识仅表示对应插件镜像支持该架构，不代表面板及所有 Linux 发行版均已验收。
 
 ```bash
-panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh; (if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) && sed -i 's/\r$//' install-microi-panel.sh && bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.0 --legacy-panel-only
+panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh; (if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) && sed -i 's/\r$//' install-microi-panel.sh && bash install-microi-panel.sh
 ```
 
 安装脚本也提供 [GitHub 备用下载](https://github.com/itdos/microi.net/raw/refs/heads/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh)。
@@ -152,7 +142,7 @@ panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA
 自动化部署可指定参数，例如：
 
 ```bash
-bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2-rc6 --host panel.example.com --port 61890 --root /microi/panel --yes
+bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2 --host panel.example.com --port 61890 --root /microi/panel --yes
 ```
 
 将域名替换为实际地址。已有 Docker 时复用现有引擎，不重新安装或改写守护进程配置。云安全组按需放行所选面板端口；数据库和存储端口按实际业务范围开放。
@@ -174,7 +164,7 @@ bash install-microi-panel.sh --host panel.example.com --port 61890 \
 
 安装器会读取实际 systemd 版本并校验生成的服务定义。systemd 219–231 使用 `ReadOnlyDirectories=/` 与原有固定目录的 `ReadWriteDirectories` 实现只读命名空间，保留能力限制、系统调用过滤和 `NoNewPrivileges`，使用兼容的内存限制名称；新版继续使用 `ProtectSystem=strict`。未知或被忽略的关键指令会令预检失败，不启动不完整的防护服务。旧服务实例用 PID 与单调启动时间核验并发变化，不依赖旧版缺失的 `InvocationID` 或 `systemctl --value`。[systemd 219 命名空间实现](https://github.com/systemd/systemd/blob/v219/src/core/namespace.c)
 
-这些运行时检查不能代替该发行版的实际启动、防火墙、网站和重启验收；`--check` 只作只读前置检查。候选安装器的兼容增强仍需与实际安装回执、镜像及源码哈希一起交付。
+这些运行时检查不能代替该发行版的实际启动、防火墙、网站和重启验收；`--check` 只作只读前置检查。交付时同时核对实际安装回执、镜像及源码哈希。
 
 旧 systemd 的属性读取使用 `--all --no-pager`，区分不存在的属性、空属性和真实命令失败。SSH 日志采集兼容旧版 JSON journal 输出，仍核验 root UID、sshd 路径、时间和游标；本机地址在旧 `iproute2` 上使用固定格式的单行输出，不将广播地址视为本机地址。生成的 Compose CPU 限额使用数值，以兼容旧版解析器。
 
@@ -194,10 +184,8 @@ Oracle 使用原厂镜像渠道；SQL Server 需按实际用途选择许可版�
 
 ## Nginx、反向代理与 HTTPS
 
-::: warning 新增管理能力属于 2.0.1 源码候选
-已有宝塔 / 1Panel 网站直接管理、续期失败恢复和实际 TLS 指纹回读属于本轮候选。
-已发布 `v2.0.0` 不因文档更新而获得这些增强。本候选的真实 Linux、两种面板及公网 CA
-验收结果须另行核对，定向测试通过不等于正式发行或客户部署完成。
+::: tip 已有网站管理与续期验收
+稳定版支持已有宝塔 Nginx / 1Panel OpenResty 网站直接管理。两种安装顺序均通过真实原厂网站、配置回滚、并发修改保护、实际证书签发、自动续期及整机重启后续期检查。公网 CA 仍取决于客户域名、DNS、端口和网络条件。
 :::
 
 ### 吾码受管 Nginx
@@ -275,12 +263,12 @@ SHA-256 指纹，才登记部署成功。已有宝塔 / 1Panel 网站在平滑�
 
 同一 IP 的同一个 TCP 端口不能由两个服务同时监听。只有一个入口占用 `80/443`，其它 Nginx 使用独立端口，由现有入口按域名转发。默认 `61890` 是吾码面板入口，Nginx 默认 `18080/18443`；若这些端口已被占用，安装器会停止该动作并保留现有服务。
 
-如果先安装 2.0.1 候选吾码面板、后安装宝塔及其 Nginx，在宝塔目录创建完成后执行
+如果先安装吾码面板、后安装宝塔及其 Nginx，在宝塔目录创建完成后执行
 `sudo systemctl restart microi-auth-guard.service`，再进入已有网站管理执行语法校验和一次带版本检查的保存，确认回执及实际网站内容。
 宿主服务保留只读文件系统命名空间，仅对已声明的宝塔配置、日志和站点目录保留可写例外；新版使用 `ProtectSystem=strict`，旧版使用上方兼容指令。首次启动时尚不存在的目录会被 systemd 忽略，服务重启才会按现有目录重新建立该进程的挂载视图。
 无需重启宝塔、Nginx 或 Docker，也不要把整个 `/www` 或根目录改成可写。`daemon-reload` 只重新读取 unit 定义，不能代替这里的服务重启。此安装顺序仍需完成真实 Linux 的共存与整机重启验收。[systemd 官方说明](https://www.freedesktop.org/software/systemd/man/256/systemd.exec.html)
 
-宝塔原生 Nginx 的身份核验还需读取其主进程 `/proc/PID/exe`。Linux 对此执行 ptrace 访问检查，缩减能力的 root 服务同样可能被拒绝。候选服务因此包含 `CAP_SYS_PTRACE`，同时通过 `SystemCallFilter` 禁止 `ptrace`、`process_vm_readv` 和 `process_vm_writev`；保留 `NoNewPrivileges`、只读文件系统和固定可写目录，不提供任意 PID、调试或 Shell 接口。[Linux 进程可执行文件权限说明](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html)
+宝塔原生 Nginx 的身份核验还需读取其主进程 `/proc/PID/exe`。Linux 对此执行 ptrace 访问检查，缩减能力的 root 服务同样可能被拒绝。主机服务因此包含 `CAP_SYS_PTRACE`，同时通过 `SystemCallFilter` 禁止 `ptrace`、`process_vm_readv` 和 `process_vm_writev`；保留 `NoNewPrivileges`、只读文件系统和固定可写目录，不提供任意 PID、调试或 Shell 接口。[Linux 进程可执行文件权限说明](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html)
 
 不同面板共享同一个 Docker Engine 时，停止 Docker、卸载 Docker、全机容器清理或全机数据卷清理会影响所有产品。此类宿主机动作必须由主机管理员统一协调；软件目录隔离不能消除共享运行时的影响。
 
@@ -299,7 +287,7 @@ SHA-256 指纹，才登记部署成功。已有宝塔 / 1Panel 网站在平滑�
 独立面板使用宿主机安装器更新自身。它先拉取候选镜像，保留原编排、账号、证书和数据，健康检查通过才报告成功；失败会在核对当前容器身份后尝试恢复原镜像。
 
 ```bash
-bash install-microi-panel.sh --upgrade --root /microi/panel --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2-rc6
+bash install-microi-panel.sh --upgrade --root /microi/panel --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2
 ```
 
 手工重建时同时加载原编排与镜像覆盖文件，保留精确镜像版本：
@@ -360,7 +348,7 @@ docker inspect --format '{{.Name}} {{.Config.Image}} project={{index .Config.Lab
 
 ## 运维数据位置
 
-2.0.2 磁盘治理候选必须通过配套安装器更新宿主服务，不能只替换面板容器。新装默认开启，
+2.0.2 磁盘治理必须通过配套安装器更新宿主服务，不能只替换面板容器。新装默认开启，
 每天北京时间 03:00 清理、15 分钟监测；连续闲置满 7 天且无容器引用、无回滚或任务保护的
 登记应用镜像才会进入候选。当前版本与两个不同历史版本、最近验证通过的回滚版本均保留；
 首次接入的存量历史候选只记录为未验证。数据库数据卷、停止容器和其它项目镜像始终保留。
@@ -371,7 +359,7 @@ docker inspect --format '{{.Name}} {{.Config.Image}} project={{index .Config.Lab
 关闭自动清理仍继续监测，原有关闭策略与服务停止状态在升级时保留。
 
 详细阈值、已有平台补装和资源登记边界见 [磁盘容量与安全回收](/doc/getting-started/docker-run.html#磁盘容量与安全回收)。
-候选、现场安装与正式发布分别验收；历史版本不因阅读此页而自动具备新功能。
+稳定镜像不可变摘要：`sha256:d460ac77c8e4f60a6a60088294630d5c9c10848e63d573dc2d48285f54016cb8`。现场安装独立验收；历史版本须升级镜像和配套宿主服务后才能使用新能力。
 
 | 路径 | 内容 |
 | --- | --- |
