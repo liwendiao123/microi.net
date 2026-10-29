@@ -3261,7 +3261,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
     'microi_build_field_config',
     `Build and validate Microi diy_field Data/Config JSON for option controls, SQL/APIEngine/DataSource sources, JoinForm, AutoNumber and DateTime. OsClient: ${osClient}`,
     {
-      sourceType: z.enum(['Data', 'KeyValue', 'Sql', 'ApiEngine', 'DataSource', 'AutoNumber', 'JoinForm', 'DateTime', 'FileUpload']).describe('Config source type. FileUpload 的 options 支持 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance，均为 boolean，默认 false；ConfigurableRoleIds 是最多 100 个真实角色 Id 的数组，默认 [] 允许所有角色，非空时仅可新增其中角色的附件授权。启用角色权限自动 Limit=true。'),
+      sourceType: z.enum(['Data', 'KeyValue', 'Sql', 'ApiEngine', 'DataSource', 'AutoNumber', 'JoinForm', 'DateTime', 'FileUpload']).describe('Config source type. FileUpload 的 options 支持 MediaType（file/image/video，缺省 file；新版小程序按配置选择媒体）；权限开关 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance，均为 boolean，默认 false；ConfigurableRoleIds 是最多 100 个真实角色 Id 的数组，默认 [] 允许所有角色，非空时仅可新增其中角色的附件授权。启用角色权限自动 Limit=true。'),
       options: jsonRecordSchema.optional().describe('数据源参数：data/options、sql、apiEngineKey、dataSourceId、tableId、prefix、length。ApiEngine/DataSource 可传 selectedValueLookup（boolean，默认不启用）；仅在引擎支持 _ResolveSelectedValues=true、_SelectedValues 数组、保留权限过滤且返回 DataAppend.SelectedValuesResolved=true 后启用，需配套新前端。'),
     },
     async ({ sourceType, options }) => {

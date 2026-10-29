@@ -112,7 +112,7 @@ export default {
       }
     },
     choose() {
-      if (this.uploading) return
+      if (this.uploading || this.readonly || this.items.length >= this.maxCount) return
       if (this.mediaType === 'file') {
         const remaining = Math.max(1, this.maxCount - this.items.length)
         const done = (result) => this.uploadFiles((result.tempFiles || result.files || []).map((file) => ({ tempFilePath: file.path || file.tempFilePath, size: file.size, name: file.name })))
@@ -126,7 +126,19 @@ export default {
         return
       }
       if (this.mediaType === 'video') {
-        uni.chooseVideo({ sourceType: ['camera', 'album'], compressed: true, success: (result) => this.uploadFiles([{ tempFilePath: result.tempFilePath, size: result.size, name: result.name }]) })
+        // 视频使用相册/拍摄入口；取消、拒绝授权或端能力缺失均不能回退聊天文件。
+        if (typeof uni.chooseVideo !== 'function') {
+          uni.showToast({ title: '当前端暂不支持视频选择', icon: 'none' })
+          return
+        }
+        uni.chooseVideo({
+          sourceType: ['album', 'camera'],
+          compressed: true,
+          success: (result) => this.uploadFiles([{ tempFilePath: result.tempFilePath, size: result.size, name: result.name }]),
+          fail: (error) => {
+            if (!/cancel/i.test(error?.errMsg || '')) uni.showToast({ title: '视频选择失败，请检查相册或相机权限后重试', icon: 'none' })
+          }
+        })
         return
       }
       const remaining = Math.max(1, this.maxCount - this.items.length)

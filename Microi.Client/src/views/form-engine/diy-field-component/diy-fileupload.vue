@@ -7,6 +7,7 @@
             drag
             :multiple="field.Config.FileUpload.Multiple === true"
             :limit="field.Config.FileUpload.MaxCount"
+            :accept="uploadMediaAccept(field.Config.FileUpload)"
             :action="GetUploadUrl(field)"
             :data="{
                 Path: '/file',
@@ -190,6 +191,14 @@
             append-to-body
         >
             <el-form label-width="140px" label-position="left" size="small">
+                <el-form-item label="媒体类型">
+                    <el-select v-model="configForm.MediaType" style="width: 100%">
+                        <el-option label="普通文件" value="file" />
+                        <el-option label="图片" value="image" />
+                        <el-option label="视频" value="video" />
+                    </el-select>
+                    <div class="form-item-tip">图片、视频在小程序中从相册或拍摄选择；普通文件从聊天文件选择。未配置时沿用普通文件。</div>
+                </el-form-item>
                 <el-form-item label="禁止匿名访问">
                     <el-switch v-model="configForm.Limit" :disabled="configForm.EnableRolePermission" active-color="#ff6c04" inactive-color="#ccc" />
                     <div class="form-item-tip">开启后文件将通过私有链接访问</div>
@@ -334,6 +343,7 @@ import { ElMessageBox, ElImageViewer } from 'element-plus';
 import Sortable from 'sortablejs';
 import { useDiyStore } from "@/pinia";
 import { getUploadErrorMessage } from "@/utils/upload-error";
+import { uploadMediaType, uploadMediaAccept, matchesUploadMedia } from '@/utils/upload-media-type';
 // zhy：统一解析上传接口返回的实际私有策略、短期预览地址和可持久化元数据。
 import { getUploadPreviewUrl, resolveUploadLimit, sanitizeUploadMeta } from "@/utils/upload-response";
 import { buildFormFieldUploadContext } from "@/utils/form-field-upload-context";
@@ -549,6 +559,7 @@ const withInitialOfficeVersion = (fileMeta = {}) => {
 // 配置弹窗相关
 const configDialogVisible = ref(false);
 const configForm = ref({
+    MediaType: 'file',
     Limit: false,
     Multiple: false,
     MaxCount: 10,
@@ -579,6 +590,7 @@ const openConfig = () => {
         props.field.Config.FileUpload = {};
     }
     configForm.value = {
+        MediaType: uploadMediaType(props.field.Config.FileUpload),
         Limit: props.field.Config.FileUpload.Limit || false,
         Multiple: props.field.Config.FileUpload.Multiple || false,
         MaxCount: props.field.Config.FileUpload.MaxCount || 10,
@@ -607,6 +619,7 @@ const saveConfig = () => {
     if (!props.field.Config.FileUpload) {
         props.field.Config.FileUpload = {};
     }
+    props.field.Config.FileUpload.MediaType = uploadMediaType(configForm.value);
     props.field.Config.FileUpload.Limit = configForm.value.EnableRolePermission || configForm.value.Limit;
     Object.assign(props.field.Config.FileUpload, fileRoleConfig(configForm.value));
     props.field.Config.FileUpload.Multiple = configForm.value.Multiple;
@@ -906,6 +919,10 @@ const setupBeforeFileUpload = (file) => {
 // 上传前的钩子
 const BeforeFileUpload = (file) => {
     if (props.FieldReadonly || (!getMultipleFlag.value && !canReadFile(singleFileMeta.value))) return false;
+    if (!matchesUploadMedia(file, props.field.Config.FileUpload)) {
+        DiyCommon.Tips(uploadMediaType(props.field.Config.FileUpload) === 'video' ? '请选择视频文件' : '请选择图片文件', false);
+        return false;
+    }
     // 上传前V8事件
     if (props.field.Config && props.field.Config.Upload && props.field.Config.Upload.BeforeUploadV8) {
         return new Promise((resolve, reject) => {

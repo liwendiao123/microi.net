@@ -6925,7 +6925,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       defaultValue: z.string().optional(),
       tab: z.string().optional(),
       data: z.string().optional(),
-      config: z.string().optional().describe('完整组件 Config JSON，先读取原 Config 并合并。FileUpload 支持 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance（boolean，默认 false）；ConfigurableRoleIds 为可配置角色 Id 数组，空数组允许全部角色，非空时后端限制新授予的角色，保留已有附件历史授权；启用角色权限应同时 Limit=true。用 microi_list_roles/microi_save_role 管理角色。CodeEditor.DisplayMode 默认 Inline，Dialog 显示编辑按钮；ButtonText 默认编辑代码（{{charCount}}字），可使用 {{charCount}} 字符数和 {{lineCount}} 行数。'),
+      config: z.string().optional().describe('完整组件 Config JSON，先读取原 Config 并合并。FileUpload.MediaType 支持 file/image/video，未配置沿用普通文件；视频在新版小程序从相册或拍摄选择。FileUpload 支持 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance（boolean，默认 false）；ConfigurableRoleIds 为可配置角色 Id 数组，空数组允许全部角色，非空时后端限制新授予的角色，保留已有附件历史授权；启用角色权限应同时 Limit=true。用 microi_list_roles/microi_save_role 管理角色。CodeEditor.DisplayMode 默认 Inline，Dialog 显示编辑按钮；ButtonText 默认编辑代码（{{charCount}}字），可使用 {{charCount}} 字符数和 {{lineCount}} 行数。'),
       description: z.string().optional(),
       inTableEdit: z.number().optional(),
       // zhy: expose field V8 source properties so Config.V8Code and runtime V8Code can be updated together.
