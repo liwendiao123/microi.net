@@ -10,9 +10,14 @@ const source = process.env.MICROI_SANITIZER_TEST_SOURCE
 const classifier=source.slice(source.indexOf('var corePlatformApplicationKeys ='),source.indexOf('\nfunction collectPackageTableNames'));
 
 test('新空库品牌图片不能继续引用未随安装分发的官方上传文件',()=>{
-  assert.match(source,/EMPTY_DATABASE_PORTABLE_BRANDING_V1/);
-  for(const field of ['SysLogo','FaviconIco','DesktopBgImg','AppLoginBgImg','LoginBgImg','AppIndexSlideshow','AppWorkSlideshow'])
+  assert.match(source,/EMPTY_DATABASE_PORTABLE_BRANDING_V[12]/);
+  for(const field of ['FaviconIco','DesktopBgImg','AppLoginBgImg','LoginBgImg','AppIndexSlideshow','AppWorkSlideshow'])
     assert.ok(source.includes(`${field}=''`),field);
+});
+
+test('空库为移动页头提供可移植官方Logo，不触发缺失静态SVG回退',()=>{
+  assert.match(source,/EMPTY_DATABASE_PORTABLE_BRANDING_V2/);
+  assert.ok(source.includes("SysLogo='https://file.microi.net/itdos/img/202608/microi-red-256-1785693404.png'"));
 });
 
 test('分发 SaaS 包不含官方空库发行按钮，模板清理也显式删除该入口',()=>{
