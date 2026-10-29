@@ -73,6 +73,13 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 
 ## 上传字段配置（AI 生成时强制）
 
+- `Config.FileUpload.MediaType` 明确指定 `file/image/video`，缺省为 `file`。设计器【媒体类型】
+  控制 PC 的媒体筛选及 UniApp 的普通文件/图片/视频选择与回显；小程序视频走相册/拍摄，
+  不得退回聊天文件。`ImgUpload` 仍固定为图片，不按业务字段名推断媒体类型。首次启用先更新
+  PC 和小程序源码/产物；旧客户端不识别该配置。保留原权限、上传上下文、大小、数量和存储格式。
+  复用 `microi_get_field_list` + `microi_update_field` 合并完整 Config 并回读；
+  `microi_build_field_config(sourceType:"FileUpload")` 校验媒体枚举。前端筛选不替代后端安全校验。
+
 - 需要逐附件角色权限时，在 `Config.FileUpload` 设置 `EnableRolePermission:true` 和 `Limit:true`；
   `HideUnauthorizedFiles`（隐藏无权行）、`ShowUnauthorizedFileName`（显示无权名称）、
   `DisableRoleInheritance`（关闭角色继承）均为 boolean，默认 false。未启用的旧字段保持兼容。

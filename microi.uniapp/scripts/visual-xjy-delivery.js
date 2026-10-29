@@ -183,6 +183,7 @@ const visualOrderDrafts = new Map();
 const renewalChildRows = { diy_dingdansp: new Map(), diy_shebeiwz: new Map(), diy_dingdansphc: new Map() };
 const visualRenewalOrders = new Map();
 const visualRenewalRelations = new Map();
+let visualOrderAdd = false;
 
 function resetRenewalFixture() {
   visualOrderDrafts.clear();
@@ -578,6 +579,23 @@ function visualFields(tableKey) {
       Config: '{}', AppVisible: field.Visible, ...field })));
     fields.push(visualChildField('ShangpinSZ', '商品列表', 'Diy_DingdanSP', 'DingdanID', 100));
     fields.push(visualChildField('XiangguanDD', '相关订单', 'diy_dingdanxq_relation', 'ParentDingdanID', 110));
+    // 新增入口回归使用七个折叠组，覆盖只有关联控件、没有普通字段的分组。
+    if (visualOrderAdd) {
+      const groups = [
+        ['客户信息', [fields.find(field => field.Name === 'KehuMC')]],
+        ['订单信息', [fields.find(field => field.Name === 'XinLDD')]],
+        ['服务信息', [fields.find(field => field.Name === 'FuwuKSSJ')]],
+        ['商品列表', [fields.find(field => field.Name === 'ShangpinSZ')]],
+        ['订单合同信息', [fields.find(field => field.Name === 'HetongKSSJ')]],
+        ['分佣配置', [visualChildField('DingdanFY', '订单分佣', 'Diy_DingdanFY', 'DingdanID', 1)]],
+        ['断约申请', [visualChildField('DuanyueSQ', '断约申请', 'Diy_DuanyueSQ', 'DingdanID', 1)]]
+      ];
+      return groups.flatMap(([Label, children], index) => [
+        { Id: `visual-order-group-${index}`, Name: `OrderGroup${index}`, Label, Component: 'CollapseGroup',
+          Visible: 1, AppVisible: 1, Sort: index * 10, Config: '{"CollapseGroup":{"DefaultCollapsed":true}}' },
+        ...children.map(field => ({ ...field, Sort: index * 10 + 1 }))
+      ]);
+    }
   }
   if (normalized === 'diy_dingdansp') {
     fields.forEach(field => { if (field.Name.endsWith('ID')) Object.assign(field, { Visible: 0, AppVisible: 0 }); });
@@ -792,6 +810,22 @@ const targets = [
     name: 'order-approval', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page',
     clickSelector: '.bottom-actions .action-button--primary', afterSelector: '.approval-opinion',
     required: ['.hero-band', '.dialog-panel', '.approval-opinion'], expectedText: ['审批通过', '资料完整']
+  },
+  {
+    name: 'order-add-empty', route: '/#/pages/business/list?key=orders', selector: '.list-page',
+    clickSelector: '.floating-add', afterSelector: '.native-form-page .form-section', selectorAfterClick: '.native-form-page',
+    secondClickSelector: '.native-form-page .form-section:nth-child(4) .form-section__header', afterSecondSelector: '.form-field__description',
+    required: ['.native-form', '.form-actions'],
+    expectedText: ['客户信息', '订单信息', '服务信息', '商品列表', '订单合同信息', '分佣配置', '断约申请', '请先在客户信息中选择客户'],
+    forbiddenSelectors: ['.native-form-page .related-business-list']
+  },
+  {
+    name: 'order-add-customer', route: '/#/pages/business/detail?key=customers&id=customer-001', selector: '.detail-page',
+    clickSelector: '.related-tabs__item:nth-child(5)', afterSelector: '.related-floating-add',
+    secondClickSelector: '.related-floating-add', afterSecondSelector: '.native-form-page .form-section', selectorAfterClick: '.native-form-page',
+    required: ['.native-form', '.form-actions'],
+    expectedText: ['客户信息', '订单信息', '服务信息', '商品列表', '订单合同信息', '分佣配置', '断约申请'],
+    forbiddenText: ['请先在客户信息中选择客户']
   },
   {
     name: 'order-renewal-create', route: `/#/pages/business/detail?key=orders&id=${renewalSourceOrder.Id}`, selector: '.detail-page',
@@ -1855,7 +1889,7 @@ async function setLoggedInState(cdp, options = {}) {
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
   };
-  if (options.renewal) {
+  if (options.renewal || options.orderAdd) {
     ['diy_dingdan', 'diy_dingdansp', 'diy_shebeiwz', 'diy_dingdansphc'].forEach(table => user._RoleLimits.push({
       Type: 'Menu', FkId: `visual-menu-${table}`, Permission: ['Read', 'Add', 'Edit', 'Del']
     }));
@@ -2540,6 +2574,7 @@ async function main() {
         color: { r: 244, g: 248, b: 250, a: 1 }
       });
       for (const target of activeTargets) {
+        visualOrderAdd = target.name === 'order-add-empty' || target.name === 'order-add-customer';
         visualIoTControlMode = target.iotControlMode || '';
         visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
@@ -2552,7 +2587,7 @@ async function main() {
             returnByValue: true
           });
         } else {
-          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, controlAdmin: Boolean(target.iotControlMode) });
+          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, orderAdd: visualOrderAdd, controlAdmin: Boolean(target.iotControlMode) });
         }
         const route = target.route.startsWith('/#') ? target.route.slice(1) : target.route;
         const safe = viewport.safe || {};

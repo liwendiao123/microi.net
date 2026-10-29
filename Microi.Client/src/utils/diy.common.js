@@ -2928,6 +2928,7 @@ var DiyCommon = {
             // UploadMaxCount: 10, // 上传最大数量限制
 
             FileUpload: {
+                MediaType: 'file',
                 Limit: true,
                 Multiple: true,
                 Tips: "",

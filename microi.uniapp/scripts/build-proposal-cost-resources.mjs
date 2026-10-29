@@ -83,7 +83,7 @@ function lockCostPlan(id) {
 // 只读当前父记录下的计算输入，不依赖列表分页，不读取照片或视频等重字段。
 function readCostPoints(id) {
   if (!id) return [];
-  return V8.DbTrans.FromSql('SELECT Id,AnzhuangdianweiId,ShebeiSL,Renshu,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,IsDeleted FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 ORDER BY Id FOR UPDATE')
+  return V8.DbTrans.FromSql('SELECT Id,AnzhuangdianweiId,ShebeiSL,Renshu,DangqianYSFS,TongzhuangSDJ,DangqianYSSBSL,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,IsDeleted FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 ORDER BY Id FOR UPDATE')
     .AddInParameter('@p0', id).ToArray();
 }
 // 部分更新必须合并权威 OldForm，防止只改场所名称时把价格或人数重置为零。
@@ -102,7 +102,7 @@ function applyCostForm(values) {
 `
 
 event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.0',
-  '按父方案统一年数计算本点位租赁、买断费用；校验输入并锁定父方案，防止跨方案移动及并发汇总丢失。', server + `
+  '按父方案统一年数计算本点位当前、租赁、买断费用；校验输入并锁定父方案，防止跨方案移动及并发汇总丢失。', server + `
 var form = mergedCostForm();
 var oldParent = V8.OldForm && V8.OldForm.AnzhuangdianweiId;
 if (oldParent && oldParent != form.AnzhuangdianweiId) return { Code: 0, Msg: '安装点位不能直接转移到另一需求方案，请复制到目标方案' };
@@ -111,12 +111,13 @@ if (costIsDelete) return { Code: 1 };
 var error = validateProposalCostInputs(form, true);
 if (error) return { Code: 0, Msg: error };
 if (!costPresent(form.ShebeiSL)) V8.Form.ShebeiSL = form.ShebeiSL = 1;
+if (!costPresent(form.DangqianYSSBSL) && (costIsAdd || costPresent(form.DangqianYSFS))) V8.Form.DangqianYSSBSL = form.DangqianYSSBSL = 1;
 applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent)));
 return { Code: 1 };
 `)
 
 event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.0.0',
-  '点位新增、修改、复制或删除后，在同一事务按全部点位重算父方案合作后费用，保持合作前成本不变。', server + `
+  '点位新增、修改、复制或删除后，在同一事务按全部点位汇总当前及合作后费用，主表当前总额只相加电费、水费和服务费。', server + `
 var form = mergedCostForm();
 var parent = lockCostPlan(form.AnzhuangdianweiId);
 var points = readCostPoints(parent.Id);
@@ -128,7 +129,7 @@ return { Code: 1 };
 `)
 
 event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.0',
-  '保留合作前成本公式；统一试算年数并批量更新点位计算，主表合作后字段由全部点位合计，拒绝客户端伪造汇总。', server + `
+  '统一试算年数并批量更新点位计算，主表当前及合作后字段由全部点位合计，拒绝客户端伪造汇总。', server + `
 if (costIsDelete) return { Code: 1 };
 var form = mergedCostForm();
 var error = validateProposalCostInputs(form, false);
@@ -149,7 +150,6 @@ if (updates.length) {
   if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '点位试算年数同步失败' };
 }
 V8.Form.HesuanNS = form.HesuanNS = years;
-applyCostForm(calculateCurrentProposalCosts(form));
 applyCostForm(aggregateInstallationPointCosts(points, years));
 return { Code: 1 };
 `)
@@ -158,22 +158,24 @@ event('diy_anzhuang_dw', '需求方案安装点位', 'InFormV8', '前端表单�
   '进入点位时继承父方案试算年数，保留原设备数量并实时预览点位费用。', `
 if (V8.LoadMode === 'Design') return;
 if (!costPresent(V8.Form.ShebeiSL)) V8.Form.ShebeiSL = 1;
+if (V8.FormMode === 'Add' && !costPresent(V8.Form.DangqianYSSBSL)) V8.Form.DangqianYSSBSL = 1;
 var parent = V8.ParentV8 && V8.ParentV8.Form;
 if (!parent && V8.Form.AnzhuangdianweiId) {
   var response = await V8.FormEngine.GetFormData('diy_kehufaxx', { Id: V8.Form.AnzhuangdianweiId });
   if (!response || response.Code != 1) { V8.Tips(response && response.Msg || '所属方案读取失败', false); return; }
   parent = response.Data;
 }
-V8.Form.ShisuanNS = V8.Form.ShisuanNSMD = proposalCostYears(parent || V8.Form);
+V8.Form.HesuanNS = V8.Form.ShisuanNS = V8.Form.ShisuanNSMD = proposalCostYears(parent || V8.Form);
 window.CalcInstallationPointCosts = function () {
   var values = calculateInstallationPointCosts(V8.Form, V8.Form.ShisuanNS);
   for (var key in values) V8.FormSet(key, values[key]);
+  V8.FieldSet('TongzhuangSDJ', 'Visible', String(V8.Form.DangqianYSFS || '') === '桶装水');
 };
 window.CalcInstallationPointCosts();
 `)
 
 event('diy_anzhuang_dw', '需求方案安装点位', 'OutFormV8', '前端表单提交后V8事件', 'v1.0.1',
-  '点位关闭后刷新父表合作后汇总；不覆盖父表未保存的现状输入，不重复写库。', `
+  '点位关闭后刷新父表当前及合作后汇总，不重复写库。', `
 if (V8.LoadMode === 'Design') return;
 // 子表详情的 ParentV8 可能是字段级上下文；优先调用主表 InFormV8 暴露的闭包。
 if (typeof window.CalcHezuohou === 'function') {
@@ -187,35 +189,33 @@ if (typeof window.CalcHezuohou === 'function') {
 `)
 
 event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.0.0',
-  '保留合作前原公式及新增方案继承规则；合作后仅刷新全部点位汇总，所有试算年数统一使用主表年数。', `
+  '当前及合作后费用均刷新全部点位汇总；新增只继承试算年数和顺序，所有点位使用主表年数。', `
 if (V8.LoadMode === 'Design') return;
 window.CalcProposalCooperationAmounts = function () {
   var cooperationAmounts = proposalCooperationAmounts(V8.Form);
   for (var amountName in cooperationAmounts) V8.FormSet(amountName, cooperationAmounts[amountName]);
 };
 window.CalcProposalCooperationAmounts();
-// 新增只继承现状输入，不继承上一方案的点位汇总或设备报价。
+// 新增只继承试算周期，不继承上一方案的现状、点位汇总或设备报价。
 if (V8.FormMode === 'Add' && V8.Form.KehuID) {
   var previous = await V8.FormEngine.GetTableData('diy_kehufaxx', {
     _Where: [['KehuID', '=', V8.Form.KehuID]], _OrderBy: 'Paixu', _OrderByType: 'DESC',
     _PageIndex: 1, _PageSize: 1,
-    _SelectFields: ['Renshu','DangqianYSFS','TongzhuangSDJ','DangqianYSSBSL','HesuanNS','Paixu']
+    _SelectFields: ['HesuanNS','Paixu']
   });
   if (previous && previous.Code == 1 && previous.Data && previous.Data.length) {
     var source = previous.Data[0];
-    var inherited = ['Renshu','DangqianYSFS','TongzhuangSDJ','DangqianYSSBSL','HesuanNS'];
+    var inherited = ['HesuanNS'];
     for (var i = 0; i < inherited.length; i++) if (costPresent(source[inherited[i]])) V8.Form[inherited[i]] = source[inherited[i]];
     V8.Form.Paixu = costNumber(source.Paixu) + 1;
   }
 }
-if (!costPresent(V8.Form.DangqianYSSBSL)) V8.Form.DangqianYSSBSL = 1;
-if (!costPresent(V8.Form.TongzhuangSDJ)) V8.Form.TongzhuangSDJ = 0;
 V8.Form.HesuanNS = proposalCostYears(V8.Form);
 window.CalcHezuoqian = function () {
-  var values = calculateCurrentProposalCosts(V8.Form);
+  var values = summarizeCurrentProposalCosts(V8.Form);
   for (var key in values) V8.FormSet(key, values[key]);
-  V8.FieldSet('TongzhuangSDJ', 'Visible', String(V8.Form.DangqianYSFS || '').indexOf('桶装水') >= 0);
 };
+V8.FieldSet('TongzhuangSDJ', 'Visible', false);
 // 请求序号阻止快速修改年数时旧响应覆盖新结果；刷新只更新派生字段。
 var requestId = 0;
 V8.RefreshProposalPointCosts = async function () {
@@ -343,7 +343,7 @@ var referenceId = input.ReferenceId || ids[0], referencePlan = null;
 for (var rp = 0; rp < plans.length; rp++) if (String(plans[rp].Id) === referenceId) referencePlan = plans[rp];
 var comparisonYears = costPresent(input.Years) ? Number(input.Years) : proposalCostYears(referencePlan);
 if (!proposalComparisonNumber(comparisonYears, true) || comparisonYears > 100) comparisonYears = 5;
-var query = V8.Db.FromSql('SELECT Id,AnzhuangdianweiId,AnzhuangCS,ShebeiXH,ShebeiMC,ShebeiSL,Renshu,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,ShuizhiYQ,DashuiFS,JiareFS,ShuiwenYQ,GaofengSDKSL,IsDeleted FROM diy_anzhuang_dw WHERE IsDeleted=0 AND AnzhuangdianweiId IN (' + placeholders.join(',') + ') ORDER BY Paixu,Id');
+var query = V8.Db.FromSql('SELECT Id,AnzhuangdianweiId,AnzhuangCS,ShebeiXH,ShebeiMC,ShebeiSL,Renshu,DangqianYSFS,TongzhuangSDJ,DangqianYSSBSL,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,ShuizhiYQ,DashuiFS,JiareFS,ShuiwenYQ,GaofengSDKSL,IsDeleted FROM diy_anzhuang_dw WHERE IsDeleted=0 AND AnzhuangdianweiId IN (' + placeholders.join(',') + ') ORDER BY Paixu,Id');
 for (var p = 0; p < plans.length; p++) query = query.AddInParameter('@p' + p, plans[p].Id);
 var points = JSON.parse(JSON.stringify(query.ToArray()));
 for (var j = 0; j < points.length; j++) if (byParent[String(points[j].AnzhuangdianweiId)]) byParent[String(points[j].AnzhuangdianweiId)].push(points[j]);
@@ -352,10 +352,6 @@ for (var k = 0; k < plans.length; k++) {
   var plan = plans[k], rows = byParent[String(plan.Id)];
   var years = comparisonYears;
   var costs = aggregateInstallationPointCosts(rows, years);
-  var currentForm = {};
-  for (var field in plan) currentForm[field] = plan[field];
-  currentForm.HesuanNS = years;
-  var current = calculateCurrentProposalCosts(currentForm);
   var people = 0, rental = 0, filter = 0, locations = [];
   for (var r = 0; r < rows.length; r++) {
     var row = rows[r], qty = costPresent(row.ShebeiSL) ? costNumber(row.ShebeiSL) : 1;
@@ -370,7 +366,7 @@ for (var k = 0; k < plans.length; k++) {
     Id: plan.Id, CustomerId: plan.KehuID || '', FanganMC: plan.FanganMC || '需求方案', YujiHZSJ: plan.YujiHZSJ,
     PointCount: rows.length, DeviceCount: costs.HezuoHYSSBSL, PeopleCount: people,
     RentalPriceTotal: costs.HezuoHFWCB, BuyoutPriceTotal: costs.ShebeiMDCBDT, FilterPriceTotal: costRound(filter),
-    CurrentAnnualCost: current.DangqianYSZCBAll, CurrentMultiYearCost: current.DuonianLJCB,
+    CurrentAnnualCost: costs.DangqianYSZCBAll, CurrentMultiYearCost: costs.DuonianLJCB,
     RentalAnnualCost: costs.HezuoHYSZCBAll, BuyoutAnnualCost: costs.HezuoHYSZCBAllMD,
     RentalMultiYearCost: costs.DuonianLJCBAfter, BuyoutMultiYearCost: costs.DuonianLJCBMD,
     Years: years, CostFields: costs, Locations: locations
@@ -385,5 +381,5 @@ descriptors.push({ apiEngineKey: 'xjy_compare_customer_proposals', file: engineF
 const report = outputFlag >= 0 ? target : path.join(workspace, '.tmp/proposal-point-costs')
 fs.mkdirSync(report, { recursive: true })
 fs.writeFileSync(path.join(report, 'resources.json'), JSON.stringify(descriptors, null, 2))
-if (!engineOnly) updatePointFieldRefreshPatches()
+if (!engineOnly && outputFlag < 0) updatePointFieldRefreshPatches()
 console.log(JSON.stringify({ resources: descriptors.length, report }))

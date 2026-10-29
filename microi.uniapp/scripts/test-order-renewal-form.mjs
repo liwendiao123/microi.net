@@ -293,7 +293,11 @@ test('列表新增未选客户时完整初始化，选客户后才读取受控�
   assert.equal(ctx.state.orderDraftReady, true)
   assert.equal(h.calls.filter(call => call.params.Action === 'Begin').length, 1)
   assert.equal(h.calls.filter(call => call.params.Action === 'DraftRows').length, 0)
-  assert.equal(h.hooks.getRelatedPresentation(ctx, { Name: 'DingdanSP' }).visible, false)
+  for (const name of ['DingdanSP', 'XuanzeFA', 'XuanzeGLSP', 'DingdanFY', 'DuanyueSQ']) {
+    const presentation = h.hooks.getRelatedPresentation(ctx, { Name: name })
+    assert.notEqual(presentation.visible, false, '未选客户也应保留关联分组标题')
+    assert.equal(presentation.blockedReason, '请先在客户信息中选择客户')
+  }
   assert.deepEqual(plain(ctx.state.orderSummaryValues), summary.orderSummaryValues([], []))
 
   await h.hooks.handleFieldSelect(ctx, {
@@ -304,6 +308,7 @@ test('列表新增未选客户时完整初始化，选客户后才读取受控�
   assert.equal(ctx.form.LianxiR, '联系人')
   assert.equal(ctx.form.DingdanHZFS, '租赁')
   assert.notEqual(h.hooks.getRelatedPresentation(ctx, { Name: 'DingdanSP' }).visible, false)
+  assert.equal(h.hooks.getRelatedPresentation(ctx, { Name: 'DingdanSP' }).blockedReason, undefined)
   assert.ok(h.calls.some(call => call.params.Action === 'DraftRows'))
   assert.equal(h.reads.length, 0, '草稿明细保持走受控接口')
 })

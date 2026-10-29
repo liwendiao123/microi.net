@@ -2,12 +2,15 @@
 export function proposalCostFieldPresentation(tableName, field = {}) {
   const table = String(tableName || '').toLowerCase()
   const name = String(field.Name || '').toLowerCase()
+  if (table === 'diy_kehufaxx' && (name.startsWith('dangqian') || ['renshu', 'duonianljcb'].includes(name))) {
+    return { readonly: true }
+  }
   if (table === 'diy_kehufaxx' && ['yujihezuojezl', 'yujihezuojemd'].includes(name)) {
     return { readonly: true }
   }
   if (!['diy_kehufaxx', 'diy_anzhuang_dw'].includes(table) ||
       String(field.component || field.Component || '').toLowerCase() !== 'divider') return null
-  if (table === 'diy_kehufaxx' && name === 'hezuoqcb') {
+  if (name === 'hezuoqcb') {
     return { collapsible: true, label: '当前成本' }
   }
   if (['hezuohcb', 'hezuohcbmd'].includes(name)) return { collapsible: true }

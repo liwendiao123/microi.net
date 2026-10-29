@@ -1,6 +1,6 @@
 # 热点公开资源分流操作流程
 
-<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=096b4206c0bdf022e0e7c066fb6f4df13fbf56956d56533fd4474ca537361d8d -->
+<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=17b2ba122162224d300ea7a7b55f429c9a3362b243cdd34376f8b340105bfc3d -->
 ## 从费用需求到实际分流
 
 用户希望降低 OSS/CDN 下载费用时，先核对当前连接、运行能力、配置和真实消费入口。
