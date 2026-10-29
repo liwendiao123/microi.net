@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import {
@@ -13,7 +13,10 @@ import { calculateProposalCosts, proposalInheritedValues } from '../src/tenants/
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // 测试使用隔离生成物，既不依赖未提交的租户同步目录，也不覆盖已回读的线上版本。
-const engineRoot = path.resolve(project, '../.tmp/proposal-point-costs-tests', String(process.pid))
+const testRoot = path.resolve(project, '../.tmp')
+fs.mkdirSync(testRoot, { recursive: true })
+const engineRoot = fs.mkdtempSync(path.join(testRoot, 'proposal-point-costs-tests-'))
+after(() => fs.rmSync(engineRoot, { recursive: true }))
 execFileSync(process.execPath, [path.join(project, 'scripts/build-proposal-cost-resources.mjs'), '--output-root', engineRoot])
 const points = [
   { Id: 'a', AnzhuangdianweiId: 'plan', ShebeiSL: 2, Renshu: 100, ShebeiDJZL: 1200, ShebeiDJ: 6000, GenghuanLXJG: 300 },
@@ -74,7 +77,7 @@ test('小程序初始化和提交前按合作费用覆盖展示金额，新方�
   }
   const inherited = proposalInheritedValues({ YujihezuoJEZL: 47200, YujihezuoJEMD: 33600, Renshu: 10 })
   assert.ok(!('YujihezuoJEZL' in inherited) && !('YujihezuoJEMD' in inherited))
-  assert.equal(inherited.Renshu, 10)
+  assert.ok(!('Renshu' in inherited), '新方案人数由自身点位汇总')
 })
 
 test('历史记录只在读取结果补齐预计合作金额，不执行数据库更新，也不覆盖裁剪查询中的有效值', () => {
@@ -253,7 +256,7 @@ test('截图场景：空报价旧点位不抵消 FY-150K 点位金额，顺序�
   assert.deepEqual(aggregateInstallationPointCosts([empty, quoted], 5), result)
 })
 
-test('合作前公式保持主表原口径，合作后汇总没有任何当前成本字段', () => {
+test('点位当前成本保留原单台公式，主表按多种方式和对应金额汇总', () => {
   const form = { Renshu: 100, DangqianYSFS: '老式开水机（无过滤）', DangqianYSSBSL: 2, HesuanNS: 5 }
   const current = calculateCurrentProposalCosts(form)
   assert.equal(current.DangqianYDCB, 9000)
@@ -261,7 +264,69 @@ test('合作前公式保持主表原口径，合作后汇总没有任何当前�
   assert.equal(current.DangqianYSZCBAll, 19480)
   assert.equal(current.DuonianLJCB, 97400)
   assert.equal(calculateCurrentProposalCosts({ ...form, DangqianYSFS: '桶装水', TongzhuangSDJ: 10 }).DangqianYSZCBAll, 46000)
-  assert.ok(Object.keys(aggregateInstallationPointCosts(points, 5)).every(key => !key.startsWith('Dangqian') && key !== 'DuonianLJCB'))
+  const rows = [
+    { ...points[0], ...form },
+    { ...points[1], Renshu: 50, DangqianYSFS: '桶装水', TongzhuangSDJ: 10, DangqianYSSBSL: 3 }
+  ]
+  const summary = aggregateInstallationPointCosts(rows, 5)
+  assert.deepEqual(JSON.parse(summary.DangqianYSFS), ['老式开水机（无过滤）', '桶装水'])
+  assert.equal(summary.Renshu, 150)
+  assert.equal(summary.DangqianYSSBSL, 5)
+  assert.equal(summary.DangqianYDCB, 22500)
+  assert.equal(summary.DangqianYSCB, 30480)
+  assert.equal(summary.DangqianFWCB, 1000)
+  assert.equal(summary.DangqianYSZCBAll, 53980, '水电先按各点位当前数量加权，三项费用合计不再乘主表数量')
+  assert.equal(summary.DuonianLJCB, 269900)
+  const point = calculateInstallationPointCosts(rows[1], 7)
+  assert.equal(point.DangqianYSZCBAll, 34500, '点位总额保留原公式')
+  assert.equal(point.DuonianLJCB, 241500)
+  assert.equal(point.HesuanNS, 7)
+  const deleted = aggregateInstallationPointCosts([rows[0], { ...rows[1], IsDeleted: 1 }], 7)
+  assert.equal(deleted.DangqianYSZCBAll, 19480)
+  assert.equal(deleted.DuonianLJCB, 136360)
+  assert.deepEqual(JSON.parse(deleted.DangqianYSFS), ['老式开水机（无过滤）'])
+  assert.deepEqual(JSON.parse(aggregateInstallationPointCosts([rows[1], rows[1]], 5).DangqianYSFS), ['桶装水'])
+})
+
+test('缺少历史现状不自动继承主表方式，空点位清零，零单价仍有效', () => {
+  const missing = aggregateInstallationPointCosts([{ Renshu: 10 }], 5)
+  assert.equal(missing.DangqianYSZCBAll, null)
+  assert.equal(missing.DuonianLJCB, null)
+  assert.equal(missing.Renshu, 10)
+  const empty = aggregateInstallationPointCosts([], 5)
+  assert.equal(empty.DangqianYSZCBAll, 0)
+  assert.equal(empty.Renshu, 0)
+  assert.equal(empty.DangqianYSSBSL, 0)
+  assert.equal(empty.DangqianYSFS, '[]')
+  const zero = { Renshu: 10, DangqianYSFS: '桶装水', TongzhuangSDJ: 0, DangqianYSSBSL: 1 }
+  assert.equal(aggregateInstallationPointCosts([zero], 5).DangqianYSZCBAll, 300)
+  assert.equal(aggregateInstallationPointCosts([zero, { Renshu: 10 }], 5).DangqianYSZCBAll, 300, '未维护点位不抵消已维护费用')
+  assert.equal(aggregateInstallationPointCosts([{ ...zero, TongzhuangSDJ: '' }], 5).DangqianYSZCBAll, null)
+})
+
+test('当前水电按各点位当前设备数量加权，零数量不计费且不使用合作后数量', () => {
+  const bottled = { Renshu: 1, DangqianYSFS: '桶装水', TongzhuangSDJ: 0.015, DangqianYSSBSL: 3, ShebeiSL: 99 }
+  const boiler = { Renshu: 10, DangqianYSFS: '老式开水机（无过滤）', DangqianYSSBSL: 2, ShebeiSL: 8 }
+  const result = aggregateInstallationPointCosts([bottled, boiler], 5)
+  assert.equal(result.DangqianYDCB, 1890)
+  assert.equal(result.DangqianYSCB, 48.9)
+  assert.equal(result.DangqianFWCB, 1000, '点位服务费已乘数量，主表不重复相乘')
+  assert.equal(result.DangqianYSZCBAll, 2938.9)
+  const zero = aggregateInstallationPointCosts([{ ...bottled, DangqianYSSBSL: 0 }], 5)
+  assert.equal(zero.DangqianYDCB, 0)
+  assert.equal(zero.DangqianYSCB, 0)
+  assert.equal(zero.DangqianYSZCBAll, 0)
+  assert.equal(zero.DuonianLJCB, 0)
+  const one = aggregateInstallationPointCosts([{ ...bottled, DangqianYSSBSL: 1 }], 5)
+  assert.equal(one.DangqianYDCB, 30)
+  assert.equal(one.DangqianYSCB, 0.3)
+})
+
+test('主表重算只使用汇总后的三项费用，不再解析复选方式或单价', () => {
+  const result = calculateProposalCosts({ DangqianYSFS: '["桶装水","直饮机"]', TongzhuangSDJ: 999,
+    Renshu: 999, DangqianYSSBSL: 99, DangqianYDCB: 1500, DangqianYSCB: 10000, DangqianFWCB: 500, HesuanNS: 7 })
+  assert.equal(result.DangqianYSZCBAll, 12000)
+  assert.equal(result.DuonianLJCB, 84000)
 })
 
 test('金额舍入、数量和年数输入校验', () => {
@@ -333,7 +398,7 @@ test('点位后端忽略伪造汇总和年数，部分更新合并旧型号价�
   assert.equal(v8.Form.ShisuanNS, 5)
 })
 
-test('点位删除后只写父方案合作后派生字段，并共享原事务', () => {
+test('点位删除后更新父方案当前和合作后汇总，并共享原事务', () => {
   let written
   const tx = transaction(undefined, [points[1]])
   const v8 = { Form: { Id: 'a' }, OldForm: points[0], DbTrans: tx, FormSubmitAction: 'Del', FormEngine: {
@@ -345,8 +410,8 @@ test('点位删除后只写父方案合作后派生字段，并共享原事务',
   assert.equal(written.DuonianLJCBAfter, 23220)
   assert.equal(written.YujihezuoJEZL, 13500)
   assert.equal(written.YujihezuoJEMD, 18000)
-  assert.ok(!('DangqianYDCB' in written))
-  assert.ok(!('Renshu' in written))
+  assert.equal(written.DangqianYDCB, null)
+  assert.equal(written.Renshu, 60)
 })
 
 test('主表改年数批量重算子表且拒绝伪造总费用', () => {

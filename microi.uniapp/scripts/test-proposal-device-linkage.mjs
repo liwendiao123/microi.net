@@ -57,6 +57,29 @@ function runtime({ draft = false, failure = false } = {}) {
 const selection = { value: 'FY-150K', raw: { Id: 'product-2', ShangpinMC: '饮水设备',
   Xianjia: 3200, ZulinXJ: 180, GenghuanLXJG: 260 } }
 
+test('小程序点位桶装水单价显隐、价格联动及主表只读汇总', async () => {
+  const { hooks, parent } = runtime()
+  const context = { tableName: 'diy_anzhuang_dw', mode: 'Edit', state: { proposalPointYears: 5 },
+    form: { Renshu: 50, DangqianYSFS: '桶装水', TongzhuangSDJ: 10, DangqianYSSBSL: 2 },
+    patchForm(values) { Object.assign(this.form, values) } }
+  const priceField = { Name: 'TongzhuangSDJ', Component: 'Text' }
+  assert.equal(hooks.getFieldPresentation(context, priceField).visible, true)
+  await hooks.handleFieldChange(context, { field: priceField, value: 10 })
+  assert.equal(context.form.DangqianYSCB, 10000)
+  context.form.TongzhuangSDJ = 12
+  await hooks.handleFieldChange(context, { field: priceField, value: 12 })
+  assert.equal(context.form.DangqianYSCB, 12000)
+  context.form.DangqianYSFS = '直饮机'
+  await hooks.handleFieldChange(context, { field: { Name: 'DangqianYSFS' }, value: '直饮机' })
+  assert.equal(hooks.getFieldPresentation(context, priceField).visible, false)
+  assert.equal(context.form.DangqianYSCB, 120)
+  assert.equal(hooks.getFieldPresentation(parent, priceField).visible, false)
+  assert.equal(hooks.getFieldPresentation(parent, { Name: 'DangqianYSFS' }).readonly, true)
+  const copied = installation.proposalInstallationCopyValues(context.form,
+    ['DangqianYSFS','TongzhuangSDJ','DangqianYSSBSL'].map(Name => ({ Name })))
+  assert.deepEqual(copied, { DangqianYSFS: '直饮机', TongzhuangSDJ: 12, DangqianYSSBSL: 2 })
+})
+
 test('小程序父表实际钩子在草稿汇总、直接变更和提交时同步预计合作金额', async () => {
   const { hooks, parent } = runtime({ draft: true })
   await hooks.refreshDerivedValues(parent)
@@ -149,4 +172,24 @@ test('点位保存失败时展示真实错误且不刷新父表为成功结果',
   assert.equal(r.notices[0].title, '测试保存失败')
   assert.equal(r.summaries.length, 0)
   assert.equal(r.card.proposalPointSavingId, '')
+})
+
+test('卡片仅修改场所时，未加载的型号关联和报价不能作为空值覆盖数据库', () => {
+  const values = installation.proposalInstallationWriteValues({ AnzhuangCS: '制衣车间' })
+  assert.equal(values.AnzhuangCS, '制衣车间')
+  for (const field of ['ShebeiXHID', 'ShebeiXH', 'ShebeiMC', 'ShebeiSL', 'Renshu', 'ShebeiDJ']) {
+    assert.equal(Object.hasOwn(values, field), false, field)
+  }
+  assert.equal(installation.proposalInstallationWriteValues({ ShebeiXHID: '' }).ShebeiXHID, '')
+})
+
+test('完整点位表单选型后提交隐藏的型号 ID，清空型号也显式清空关联', async () => {
+  const { hooks } = runtime()
+  const context = { tableName: 'diy_anzhuang_dw', mode: 'Edit', state: {},
+    form: { AnzhuangCS: '办公室', Renshu: 10, ShebeiSL: 1 }, definition: { fields: [] },
+    patchForm(values) { Object.assign(this.form, values) } }
+  await hooks.handleFieldSelect(context, { ...selection, field: { Name: 'ShebeiXH' } })
+  assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, 'product-2')
+  await hooks.handleFieldSelect(context, { field: { Name: 'ShebeiXH' }, cleared: true })
+  assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, '')
 })

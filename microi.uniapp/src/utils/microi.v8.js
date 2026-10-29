@@ -1784,12 +1784,15 @@ export function createMicroiV8(options = {}) {
         : 0;
     }
 
+    // 页面短轮询结束不代表服务端审核超时。异步提交保留 Pending 和审核编号，
+    // 由后续查询/回调确认终态；原有等待审核后返回的调用仍按 Timeout 失败关闭。
+    const preservePending = options.deferContentSecurityReview === true;
     for (const reviewId of Array.from(pending)) {
-      completed[reviewId] = { ReviewId: reviewId, Status: 'Timeout' };
+      completed[reviewId] = { ReviewId: reviewId, Status: preservePending ? 'Pending' : 'Timeout' };
     }
     return {
       Items: uniqueIds.map((reviewId) => completed[reviewId] || { ReviewId: reviewId, Status: 'Error' }),
-      PendingCount: 0
+      PendingCount: preservePending ? pending.size : 0
     };
   }
 

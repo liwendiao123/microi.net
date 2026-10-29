@@ -6,6 +6,36 @@ export var PROPOSAL_AFTER_COST_FIELDS = [
   'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD'
 ];
 
+export var PROPOSAL_CURRENT_COST_FIELDS = [
+  'DangqianYDCB', 'DangqianYSCB', 'DangqianFWCB', 'DangqianYSZCB',
+  'DangqianYSZCBAll', 'DuonianLJCB'
+];
+
+// 主表复选框保存去重后的文字数组；兼容平台传入数组和历史单选字符串。
+export function currentWaterMethods(value) {
+  var values = value;
+  if (typeof values === 'string') {
+    try { values = JSON.parse(values); } catch (error) { values = [values]; }
+  }
+  if (!Array.isArray(values)) values = costPresent(values) ? [values] : [];
+  var result = [];
+  for (var i = 0; i < values.length; i++) {
+    var item = values[i];
+    var method = String(item && typeof item === 'object' ? item.Value || item.Label || item.Key || '' : item || '').trim();
+    if (method && result.indexOf(method) < 0) result.push(method);
+  }
+  return result;
+}
+
+// 主表只接收点位合计，年总额不再乘汇总设备数；空值表示现状尚未补录。
+export function summarizeCurrentProposalCosts(form) {
+  var fields = ['DangqianYDCB', 'DangqianYSCB', 'DangqianFWCB'];
+  var complete = fields.every(function (name) { return costPresent(form[name]); });
+  var total = complete ? costRound(costNumber(form.DangqianYDCB) + costNumber(form.DangqianYSCB) + costNumber(form.DangqianFWCB)) : null;
+  return { DangqianYSZCB: total, DangqianYSZCBAll: total,
+    DuonianLJCB: total === null ? null : costRound(total * proposalCostYears(form)) };
+}
+
 // 合作金额只统计支付给我方的设备、租赁和滤芯服务费用；客户自行缴纳的水电费仅进入成本比较。
 // 输入为父方案的设备购置合计、年度服务费合计和统一年数；缺价保持空值，裁剪响应不覆盖已有金额。
 export function proposalCooperationAmounts(form) {
@@ -49,7 +79,7 @@ export function proposalCostYears(plan) {
   return costNumber(value) > 0 ? costNumber(value) : 5;
 }
 
-// 保留合作前原公式和主表输入，不使用新点位的设备数量或人数替换现状。
+// 每个点位沿用原现状公式；当前设备数与合作后设备数 ShebeiSL 相互独立。
 export function calculateCurrentProposalCosts(form) {
   form = form || {};
   var people = costNumber(form.Renshu);
@@ -93,7 +123,7 @@ export function calculateInstallationPointCosts(point, years) {
   var buySingle = costRound(power + water + filter);
   var rentAnnual = rentSingle === null ? null : costRound(rentSingle * qty);
   var buyAnnual = costRound(buySingle * qty);
-  return {
+  var values = {
     HezuoHYDCB: power, HezuoHYSCB: water, HezuoHFWCB: rent === null ? null : costRound(rent * qty),
     HezuoHYSZCB: rentSingle,
     HezuoHYSSBSL: qty, HezuoHYSZCBAll: rentAnnual, ShisuanNS: years,
@@ -105,6 +135,15 @@ export function calculateInstallationPointCosts(point, years) {
     // 购置款不混入年饮水成本，多年成本中另加一次。
     DuonianLJCBMD: buy === null ? null : costRound(buy * qty + buyAnnual * years)
   };
+  var currentForm = JSON.parse(JSON.stringify(point));
+  currentForm.HesuanNS = years;
+  var current = calculateCurrentProposalCosts(currentForm);
+  // 老记录不能自动套用父方案的统一饮水方式；未补录时留空，避免误显示免费。
+  var methods = currentWaterMethods(point.DangqianYSFS);
+  var complete = methods.length === 1 && (methods[0] !== '桶装水' || costPresent(point.TongzhuangSDJ));
+  for (var key in current) values[key] = complete ? current[key] : null;
+  values.HesuanNS = years;
+  return values;
 }
 
 // 逐字段累加点位结果：空值不抵消其他点位的金额；整列都空时才保留待完善状态。
@@ -113,12 +152,31 @@ export function aggregateInstallationPointCosts(points, years) {
   years = proposalCostYears({ HesuanNS: years });
   var result = {}, available = {}, i, key;
   for (i = 0; i < PROPOSAL_AFTER_COST_FIELDS.length; i++) result[PROPOSAL_AFTER_COST_FIELDS[i]] = 0;
+  var currentSumFields = ['DangqianYDCB', 'DangqianYSCB', 'DangqianFWCB'];
+  for (i = 0; i < currentSumFields.length; i++) result[currentSumFields[i]] = 0;
+  var methods = [];
+  result.Renshu = 0;
+  result.DangqianYSSBSL = 0;
   result.ChangsuoDWSL = 0;
   for (i = 0; i < points.length; i++) {
     var point = points[i];
     if (costNumber(point.IsDeleted) === 1) continue;
     result.ChangsuoDWSL++;
     var values = calculateInstallationPointCosts(point, years);
+    result.Renshu += costNumber(point.Renshu);
+    var currentQty = costPresent(point.DangqianYSSBSL) ? costNumber(point.DangqianYSSBSL)
+      : currentWaterMethods(point.DangqianYSFS).length ? 1 : 0;
+    result.DangqianYSSBSL += currentQty;
+    var pointMethods = currentWaterMethods(point.DangqianYSFS);
+    for (var m = 0; m < pointMethods.length; m++) if (methods.indexOf(pointMethods[m]) < 0) methods.push(pointMethods[m]);
+    for (var c = 0; c < currentSumFields.length; c++) {
+      key = currentSumFields[c];
+      var currentValue = values[key];
+      // 当前水电费是单台年费，按本点位当前数量加权；服务费已是本点位合计，不能重复乘数量。
+      if (key !== 'DangqianFWCB' && costPresent(currentValue)) currentValue = costRound(currentValue * currentQty);
+      if (costPresent(currentValue)) available[key] = true;
+      result[key] = costRound(result[key] + costNumber(currentValue));
+    }
     for (var j = 0; j < PROPOSAL_AFTER_COST_FIELDS.length; j++) {
       key = PROPOSAL_AFTER_COST_FIELDS[j];
       if (key === 'ShisuanNS' || key === 'ShisuanNSMD' || key === 'HezuoHYSZCB' || key === 'HezuoHYSZCBMD') continue;
@@ -141,6 +199,16 @@ export function aggregateInstallationPointCosts(points, years) {
   }
   result.ShisuanNS = years;
   result.ShisuanNSMD = years;
+  result.DangqianYSFS = JSON.stringify(methods);
+  // 与合作后汇总一致：累加已维护的点位，全列未知才留空，不用旧主表值补齐。
+  if (result.ChangsuoDWSL > 0) for (i = 0; i < currentSumFields.length; i++) {
+    if (!available[currentSumFields[i]]) result[currentSumFields[i]] = null;
+  }
+  var currentTotals = summarizeCurrentProposalCosts({
+    DangqianYDCB: result.DangqianYDCB, DangqianYSCB: result.DangqianYSCB,
+    DangqianFWCB: result.DangqianFWCB, HesuanNS: years
+  });
+  for (key in currentTotals) result[key] = currentTotals[key];
   // 主表历史单台字段保留兼容，但含义改为全部点位合计，不再计算虚构的平均型号。
   result.HezuoHYSZCB = result.HezuoHYSZCBAll;
   result.HezuoHYSZCBMD = result.HezuoHYSZCBAllMD;
@@ -153,13 +221,14 @@ export function aggregateInstallationPointCosts(points, years) {
 // 服务端与表单保存前共用输入检查；拒绝负数、非数字、非整数数量与无效周期。
 export function validateProposalCostInputs(form, isPoint) {
   form = form || {};
-  var fields = isPoint ? ['Renshu', 'ShebeiSL', 'ShebeiDJZL', 'ShebeiDJ', 'GenghuanLXJG']
-    : ['Renshu', 'DangqianYSSBSL', 'TongzhuangSDJ', 'HesuanNS'];
+  var fields = isPoint ? ['Renshu', 'ShebeiSL', 'ShebeiDJZL', 'ShebeiDJ', 'GenghuanLXJG', 'DangqianYSSBSL', 'TongzhuangSDJ']
+    : ['HesuanNS'];
   for (var i = 0; i < fields.length; i++) {
     var name = fields[i], value = form[name];
     if (!costPresent(value)) continue;
     var number = Number(value);
     if (!isFinite(number) || number < 0) return '人数、数量、价格和试算年数必须是有效的非负数字';
+    if (name === 'DangqianYSSBSL' && Math.floor(number) !== number) return '当前饮水设备数量必须是非负整数';
     if ((name === 'ShebeiSL' || name === 'HesuanNS') && (number < 1 || Math.floor(number) !== number)) {
       return '设备数量和试算年数必须是正整数';
     }

@@ -2169,6 +2169,7 @@ export async function initialize(context) {
       const peopleField = fieldName(context, 'Renshu', '本点位用水总人数')
       const explicitPeople = context.defaultValues?.[peopleField]
       if (isEmptyFormValue(explicitPeople)) initialValues[peopleField] = PROPOSAL_INSTALLATION_DEFAULT_PEOPLE
+      if (isEmptyFormValue(context.form.DangqianYSSBSL)) initialValues.DangqianYSSBSL = 1
     }
     const parentId = context.form.AnzhuangdianweiId || context.defaultValues?.AnzhuangdianweiId
     const draftParent = findChildDraftGroup(context.draftRelation)?.parentForm
@@ -2383,11 +2384,11 @@ export function getFieldPresentation(context, field) {
       visible: String(context.form[orderFieldName(context, 'orderType', '订单类型')] || '') === ORDER_RENEWAL_TYPE
     }
   }
-  if (isProposalForm(context) && field &&
+  if ((isProposalForm(context) || isProposalInstallationPointForm(context)) && field &&
     String(field.Name || '').toLowerCase() === PROPOSAL_FIELDS.bottledWaterPrice.toLowerCase()) {
     return {
-      // zhy：与 PC 表单一致，仅桶装水方案显示桶装水单价。
-      visible: String(context.form.DangqianYSFS || '') === '桶装水'
+      // 单价只在选择桶装水的点位维护，主表汇总不具有统一单价。
+      visible: isProposalInstallationPointForm(context) && String(context.form.DangqianYSFS || '') === '桶装水'
     }
   }
   if (!isCustomerForm(context) || !field) return {}
@@ -2414,8 +2415,10 @@ export function getFieldPresentation(context, field) {
 
 export function getRelatedPresentation(context, field) {
   if (!field) return {}
-  if (isOrderAdd(context) && (context.state.orderDraftReady !== true || !context.form.KehuID)) return { visible: false }
   if (isOrderAdd(context) && field.Name === 'XiangguanDD') return { visible: false }
+  // 两个新增入口保持相同分组；客户和草稿前置条件只阻止挂载关联控件，避免空客户请求。
+  if (isOrderAdd(context) && !context.form.KehuID) return { blockedReason: '请先在客户信息中选择客户' }
+  if (isOrderAdd(context) && context.state.orderDraftReady !== true) return { blockedReason: '订单信息正在准备，请稍候；若失败请重新打开表单' }
   if (isInstallationPositionForm(context) && isReusedInstallationPosition(context.form) &&
     ['XuanzeIoT', 'XinzengIoT', 'JiechuIoT'].includes(field.Name)) return { visible: false }
   if (isOrderProductForm(context) && field.Name === 'XuanzeFA') {
@@ -2859,6 +2862,8 @@ export async function handleFieldSelect(context, payload) {
         [fieldName(context, PROPOSAL_FIELDS.buyoutPrice, '设备单价（买断）')]: values.ShebeiDJ,
         [fieldName(context, PROPOSAL_FIELDS.filterPrice, '更换滤芯价格')]: values.GenghuanLXJG
       }
+      // 隐藏型号 Id 不在通用可编辑字段集合中；仅记录本次选型产生的联动，提交时显式补入。
+      context.state.proposalDeviceValues = updates
       context.patchForm({
         ...updates,
         ...(isProposalInstallationPointForm(context)
@@ -3327,7 +3332,10 @@ export async function beforeSubmit(context) {
   if (isProposalInstallationPointForm(context)) {
     const error = validateProposalCostInputs(context.form, true)
     if (error) throw new Error(error)
-    return calculateInstallationPointCosts(context.form, context.state.proposalPointYears || context.form.ShisuanNS)
+    return {
+      ...Object.fromEntries(Object.keys(context.state.proposalDeviceValues || {}).map(name => [name, context.form[name]])),
+      ...calculateInstallationPointCosts(context.form, context.state.proposalPointYears || context.form.ShisuanNS)
+    }
   }
   return {}
 }

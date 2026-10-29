@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-29T05:33:11.289Z",
+  "generatedAt": "2026-10-29T09:50:42.419Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -980,11 +980,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "6f79c3b5923b5d849dcb45bd774bcb20e618ea1416801ec9bba6d1901a31a03a",
-      "originalLines": 561,
-      "prefixSha256": "55f2799d872b4b9682449adf2e554003eb8642c111af262cacf42265b99dd5f5",
-      "prefixBytes": 3040,
-      "entryLines": 216,
+      "originalSha256": "d4e079e01de84e7323eaaed8e96d507578682a8f5fdcaef875c9aa0d63dcbecd",
+      "originalLines": 564,
+      "prefixSha256": "aa84ca855e7900268e3531153fa5575c2b902efcbf4403781d3c0568a9c8c3f1",
+      "prefixBytes": 4096,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -998,8 +998,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "ad6d719fd27c252c1916c54d65185ecf90846e5f780a81b671a6e0540fbea4a6",
-          "lines": 34,
+          "sha256": "1e7690dcaa873aa691ba03aea56c245b695f38b6d20795b332453df9b0219f71",
+          "lines": 35,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {
@@ -1038,7 +1038,7 @@
           "id": "microi-uniapp-frontend-006",
           "ordinal": 6,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "a39f7e4fb42c6d290463a9e40eed03235e4afe063d60208b5a3e73a170fbc39f",
+          "sha256": "2e0f32b44149c98ba70b96279fdb9d170dbcb07d48e14056fa9025b163f463e6",
           "lines": 23,
           "heading": "资源 URL 必须集中解析"
         },
@@ -2259,7 +2259,7 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "a4286b535035d8a55dc1c8105f4afd76543b0f189826f7762e6e83cf2bd1d96d",
+      "originalSha256": "151d2d3eb75b796f8479cbe16bea4db7fb994a967b53a393a68ac8b85eeb5604",
       "originalLines": 790,
       "prefixSha256": "414f3c18ed82ea52f3b02fbfdc2be5608a660aedc77bee2d70e26890894afc95",
       "prefixBytes": 21314,
@@ -2357,7 +2357,7 @@
           "id": "v8-file-upload-011",
           "ordinal": 11,
           "destination": "v8-file-upload/references/hotspot-offload-operations.md",
-          "sha256": "096b4206c0bdf022e0e7c066fb6f4df13fbf56956d56533fd4474ca537361d8d",
+          "sha256": "17b2ba122162224d300ea7a7b55f429c9a3362b243cdd34376f8b340105bfc3d",
           "lines": 74,
           "heading": "从费用需求到实际分流"
         }

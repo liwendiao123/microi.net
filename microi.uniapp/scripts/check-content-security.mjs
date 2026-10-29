@@ -45,10 +45,12 @@ assert.ok(
   'all local previews must be published before the bounded upload pool starts'
 )
 assert.match(uploader, /deferContentSecurityReview: true/)
-assert.match(uploader, /item && item\.Path && item\.uploadState !== 'uploading'/)
+assert.match(uploader, /item\.uploadState !== 'passed'/)
+assert.match(uploader, /item\.ContentSecurityStatus === 'Passed'/)
+assert.doesNotMatch(uploader, /可先提交|失败后会通过站内消息通知/)
 assert.match(uploader, /\$emit\('upload-state'/)
 assert.match(nativeField, /@upload-state="\$emit\('upload-state', \$event\)"/)
 assert.match(nativeForm, /@upload-state="handleUploadState\(field, \$event\)"/)
-assert.match(nativeForm, /uploadingCount > 0 \|\| failedUploadCount > 0/)
+assert.match(nativeForm, /pendingUploadCount > 0 \|\| failedUploadCount > 0/)
 
 console.log('Microi UniApp WeChat content security checks passed.')

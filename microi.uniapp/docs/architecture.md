@@ -13,6 +13,10 @@ Profile 使用通用模块目录、动态列表、动态详情和动态表单；
 
 ## 四层结构
 
+动态表单的租户 `getRelatedPresentation` 可以返回 `blockedReason`：分组标题继续展示，展开后显示前置提示，关联控件在条件满足后才挂载。`visible:false` 仅用于确实不应展示的业务内容；不能用它表达“尚未选择父记录”或“草稿正在初始化”，否则不同入口的表单分组会不一致。
+
+关联点位的局部保存只提交实际已加载或明确修改的字段，不能将缺失投影字段默认转为空串覆盖原有外键。字段选型联动更新隐藏 Id 时，由租户提交钩子显式携带本次联动值；未发生联动时保持原数据库值。
+
 ### 动态表单的组织与树形选择
 
 `mci-native-field` 通过 `src/platform/native-tree-options.mjs` 将 `Department`、`Cascader`、`SelectTree`、`TreeCheckbox` 的嵌套或平铺数据接入公用树形下拉，支持展开、检索、单选、多选、清空和只读回显。树控件优先读取对应 `Config.<Component>.Multiple`，不使用普通下拉的 `MultipleSelect` 覆盖。
