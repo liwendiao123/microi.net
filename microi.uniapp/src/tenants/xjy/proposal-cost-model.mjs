@@ -164,14 +164,18 @@ export function aggregateInstallationPointCosts(points, years) {
     result.ChangsuoDWSL++;
     var values = calculateInstallationPointCosts(point, years);
     result.Renshu += costNumber(point.Renshu);
-    result.DangqianYSSBSL += costPresent(point.DangqianYSSBSL) ? costNumber(point.DangqianYSSBSL)
+    var currentQty = costPresent(point.DangqianYSSBSL) ? costNumber(point.DangqianYSSBSL)
       : currentWaterMethods(point.DangqianYSFS).length ? 1 : 0;
+    result.DangqianYSSBSL += currentQty;
     var pointMethods = currentWaterMethods(point.DangqianYSFS);
     for (var m = 0; m < pointMethods.length; m++) if (methods.indexOf(pointMethods[m]) < 0) methods.push(pointMethods[m]);
     for (var c = 0; c < currentSumFields.length; c++) {
       key = currentSumFields[c];
-      if (costPresent(values[key])) available[key] = true;
-      result[key] = costRound(result[key] + costNumber(values[key]));
+      var currentValue = values[key];
+      // 当前水电费是单台年费，按本点位当前数量加权；服务费已是本点位合计，不能重复乘数量。
+      if (key !== 'DangqianFWCB' && costPresent(currentValue)) currentValue = costRound(currentValue * currentQty);
+      if (costPresent(currentValue)) available[key] = true;
+      result[key] = costRound(result[key] + costNumber(currentValue));
     }
     for (var j = 0; j < PROPOSAL_AFTER_COST_FIELDS.length; j++) {
       key = PROPOSAL_AFTER_COST_FIELDS[j];

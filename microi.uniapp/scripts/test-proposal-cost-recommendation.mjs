@@ -168,8 +168,10 @@ test('比价接口当前成本取点位合计，旧主表现状输入不能覆�
   ]
   const { result } = runEngine({ Ids: ['A'], Years: 7 }, { plans: sourcePlans, points: sourcePoints })
   const row = result.Data[0]
-  assert.equal(row.CurrentAnnualCost, 13424)
-  assert.equal(row.CurrentMultiYearCost, 93968)
+  assert.equal(row.CurrentAnnualCost, 37348)
+  assert.equal(row.CurrentMultiYearCost, 261436)
+  assert.equal(row.CostFields.DangqianYDCB, 6300)
+  assert.equal(row.CostFields.DangqianYSCB, 30048)
   assert.equal(row.CostFields.DangqianYSZCBAll, row.CurrentAnnualCost)
   assert.equal(row.CostFields.Renshu, 60)
   assert.equal(row.Locations[0].DangqianYSZCBAll, 34500)
