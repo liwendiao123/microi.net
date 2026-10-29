@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   getDocAssetCachePath, parseDocAssetOptions, prepareDocAssets, validateDocAssets,
   verifiedDocAssetPath, verifyDocAssetBytes,
@@ -132,7 +133,15 @@ test('网络等待时目录被替换为junction则拒绝写入，不删除外部
   const displaced = `${parent}-original`
   await assert.rejects(prepareDocAssets({ assets: [first], cacheRoot, fetchAsset: async () => {
     fs.renameSync(parent, displaced)
-    fs.symlinkSync(outside, parent, process.platform === 'win32' ? 'junction' : 'dir')
+    // Windows may retain the renamed directory briefly. Retry fixture setup only;
+    // the real junction and every rejection/ownership assertion below are required.
+    for (let attempt = 0; ; attempt++) {
+      try { fs.symlinkSync(outside, parent, process.platform === 'win32' ? 'junction' : 'dir'); break }
+      catch (error) {
+        if (process.platform !== 'win32' || error.code !== 'EBUSY' || attempt >= 9) throw error
+        await delay(20)
+      }
+    }
     return response()
   } }), /禁止符号链接/u)
   assert.deepEqual(fs.readdirSync(outside), [])
