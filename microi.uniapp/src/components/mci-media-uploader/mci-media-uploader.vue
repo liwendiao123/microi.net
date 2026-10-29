@@ -25,6 +25,7 @@
 <script>
 import { V8 } from '@/utils/request.js'
 import { normalizeUploadItems } from '@/platform/display.js'
+import { previewDocument } from '@/platform/document-preview.mjs'
 
 function parseValue(value) {
   return normalizeUploadItems(value)
@@ -386,16 +387,7 @@ export default {
       this.$emit('upload-state', this.currentUploadState())
     },
     previewFile(item) {
-      const url = item.url || item.Url
-      if (!url) return
-      uni.downloadFile({
-        url,
-        success: (result) => {
-          if (result.statusCode !== 200) return uni.showToast({ title: '文件下载失败', icon: 'none' })
-          uni.openDocument({ filePath: result.tempFilePath, showMenu: true, fail: () => uni.showToast({ title: '当前文件无法预览', icon: 'none' }) })
-        },
-        fail: () => uni.showToast({ title: '文件下载失败', icon: 'none' })
-      })
+      return previewDocument(item, uni)
     },
     emitValue() {
       const savedItems = this.items.filter((item) => item && item.Path && item.uploadState !== 'uploading' && item.uploadState !== 'queued' && !['rejected', 'timeout', 'error', 'cancelled'].includes(item.uploadState)).map((item) => {

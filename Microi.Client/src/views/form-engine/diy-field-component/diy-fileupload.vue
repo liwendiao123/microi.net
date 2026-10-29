@@ -122,14 +122,14 @@
                         <span v-if="canReadFile(file)" class="file-size">{{ formatFileSize(file.Size) }}</span>
                         <span v-if="getUploaderName(file) || getUploadTime(file)" class="file-meta">上传人：{{ getUploaderName(file) || '—' }}<span v-if="getUploadTime(file)"> · {{ getUploadTime(file) }}</span></span>
                         <el-tag 
-                            v-if="canReadFile(file) && file.State == 0"
+                            v-if="canReadFile(file) && fileDisplayState(file) == 0"
                             type="info" 
                             size="small"
                         >
                             待上传
                         </el-tag>
                         <el-tag 
-                            v-else-if="canReadFile(file) && file.State == 1"
+                            v-else-if="canReadFile(file) && fileDisplayState(file) == 1"
                             type="success" 
                             size="small"
                             style="cursor: pointer;"
@@ -165,6 +165,9 @@
         <el-dialog v-model="downloadDialogVisible" title="附件下载" width="min(920px, 94vw)" append-to-body destroy-on-close>
             <DiyFileDownloadDialog v-if="downloadDialogVisible" :DataAppend="downloadDialogAppend" />
         </el-dialog>
+
+        <DiyAttachmentPreview v-if="attachmentPreview" v-bind="attachmentPreview"
+            @close="attachmentPreview = null" @download="openDownloadDialog" />
 
         <el-dialog v-model="roleDialogVisible" title="设置附件可见角色" width="min(520px, 92vw)" append-to-body destroy-on-close>
             <p class="file-role-dialog-name">{{ roleEditingFile?.Name }}</p>
@@ -336,7 +339,7 @@
 </template>
 
 <script setup>
-import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue';
 import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { Document, Delete, Rank, Picture, FolderOpened, Grid, VideoPlay, Tickets, Edit, View } from '@element-plus/icons-vue';
 import { ElMessageBox, ElImageViewer } from 'element-plus';
@@ -344,6 +347,7 @@ import Sortable from 'sortablejs';
 import { useDiyStore } from "@/pinia";
 import { getUploadErrorMessage } from "@/utils/upload-error";
 import { uploadMediaType, uploadMediaAccept, matchesUploadMedia } from '@/utils/upload-media-type';
+import { fileDisplayState, requiresPrivateFileUrl, localAttachmentPreviewKind } from '@/utils/file-upload-preview';
 // zhy：统一解析上传接口返回的实际私有策略、短期预览地址和可持久化元数据。
 import { getUploadPreviewUrl, resolveUploadLimit, sanitizeUploadMeta } from "@/utils/upload-response";
 import { buildFormFieldUploadContext } from "@/utils/form-field-upload-context";
@@ -351,6 +355,8 @@ import DiyUploadCompactSummary from './diy-upload-compact-summary.vue';
 import DiyFileRoleTags from './diy-file-role-tags.vue';
 import DiyFileDownloadDialog from './diy-file-download-dialog.vue';
 import { fileRoleConfig, configurableFileRoles, canReadFile, canEditFile, visibleFiles } from '@/utils/file-role-permission';
+
+const DiyAttachmentPreview = defineAsyncComponent(() => import('./diy-attachment-preview.vue'));
 
 // 禁用属性继承
 defineOptions({
@@ -505,6 +511,7 @@ const saveFileRoles = () => {
 // 图片预览相关
 const imagePreviewVisible = ref(false);
 const imagePreviewList = ref([]);
+const attachmentPreview = ref(null);
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'ico', 'tiff', 'tif'];
 const isImageFile = (fileNameOrUrl) => {
     if (!fileNameOrUrl) return false;
@@ -1101,8 +1108,8 @@ const publicFileAssignments = createPublicResourceAssignmentGuard({
         return items.some(item => item?.Path === path && (id === null || String(item.Id) === String(id)) && canReadFile(item) && fileIsExplicitPublic(item));
     }
 });
-const fileIsExplicitPublic = file => !rolePermissionEnabled.value
-    && props.field.Config.FileUpload.Limit !== true
+const fileRequiresPrivateUrl = file => requiresPrivateFileUrl(file, props.field.Config.FileUpload);
+const fileIsExplicitPublic = file => !fileRequiresPrivateUrl(file)
     && isExplicitPublicResource(file, props.field.Config.FileUpload.Limit);
 const setRealPath = async (fileId, filePath, isLimit, uploadedPreviewUrl = '', explicitPublic = isLimit === false) => {
     const pathKey = props.field.Name + '_' + fileId + '_RealPath';
@@ -1112,7 +1119,6 @@ const setRealPath = async (fileId, filePath, isLimit, uploadedPreviewUrl = '', e
     console.log('参数 filePath:', filePath);
     console.log('参数 isLimit:', isLimit);
     console.log('计算出的 pathKey:', pathKey);
-    console.log('FormDiyTableModel当前值:', props.FormDiyTableModel[pathKey]);
     
     if (isLimit === true) {
         // zhy：短期地址只写入运行时 RealPath，绝不写入附件业务字段。
@@ -1138,8 +1144,6 @@ const setRealPath = async (fileId, filePath, isLimit, uploadedPreviewUrl = '', e
             (privateResult) => {
                 if (DiyCommon.Result(privateResult)) {
                     props.FormDiyTableModel[pathKey] = privateResult.Data;
-                    console.log('【私有文件】URL获取成功:', privateResult.Data);
-                    console.log('【私有文件】pathKey:', pathKey, '最终值:', props.FormDiyTableModel[pathKey]);
                 } else {
                     props.FormDiyTableModel[pathKey] = './static/img/img-load-fail.jpg';
                     console.error('【私有文件】URL获取失败');
@@ -1318,7 +1322,6 @@ const openPublicNavigationWindow = () => {
 };
 const GoUrl = async (url, fileMeta = null) => {
     if (!canReadFile(fileMeta || singleFileMeta.value)) return;
-    console.log('GoUrl called with:', url);
     if (DiyCommon.IsNull(url) || url === './static/img/loading.gif' || url === './static/img/img-load-fail.jpg') {
         console.warn('Invalid URL:', url);
         DiyCommon.Tips('文件路径未就绪，请稍后再试', false);
@@ -1326,9 +1329,10 @@ const GoUrl = async (url, fileMeta = null) => {
     }
 
     const sourceMeta = fileMeta || singleFileMeta.value;
+    const previewKind = localAttachmentPreviewKind(sourceMeta, url, props.field.Config.FileUpload, SysConfig.value);
     if (fileIsExplicitPublic(sourceMeta)) {
         const sourcePath = sourceMeta?.Path || getFileStoragePath();
-        const isInlinePreview = isImageFile(url)
+        const isInlinePreview = !!previewKind || isImageFile(url)
             || (isOfficePreviewEnabled() && (isOfficeFile(url) || isOfficeFile(sourceMeta?.Name || '')));
         const pendingWindow = isInlinePreview ? null : openPublicNavigationWindow();
         if (!isInlinePreview && !pendingWindow) return;
@@ -1346,7 +1350,11 @@ const GoUrl = async (url, fileMeta = null) => {
         imagePreviewVisible.value = true;
         return;
     }
-    const metaName = fileMeta?.Name || fileMeta?.name || '';
+    if (previewKind) {
+        attachmentPreview.value = { url, kind: previewKind, name: sourceMeta?.Name || sourceMeta?.name || '附件预览' };
+        return;
+    }
+    const metaName = sourceMeta?.Name || sourceMeta?.name || '';
     if (isOfficePreviewEnabled() && (isOfficeFile(url) || isOfficeFile(metaName))) {
         emit('CallbackGoUrl', buildOnlineOfficePayload(url, fileMeta));
     } else {
@@ -1357,7 +1365,7 @@ const GoUrl = async (url, fileMeta = null) => {
 const buildOnlineOfficePayload = (url, fileMeta = null) => {
     const meta = fileMeta || getSingleFileMeta() || {};
     const sourceFilePath = meta.Path || meta.path || getFileStoragePath(meta);
-    const isPrivateFile = props.field.Config?.FileUpload?.Limit === true;
+    const isPrivateFile = fileRequiresPrivateUrl(meta);
     const fileUploadConfig = props.field.Config?.FileUpload || {};
     return {
         url,
@@ -1462,7 +1470,7 @@ const GetUploadPath = (field, file) => {
         return;
     }
 
-    var limit = field.Config[field.Component].Limit;
+    var limit = fileRequiresPrivateUrl(file || singleFileMeta.value);
     var fileId = field.Name;
 
     if (limit !== true) {
@@ -1549,12 +1557,12 @@ watch(
             // 为多文件初始化 RealPath（编辑模式和查看模式都需要）
             if (Array.isArray(props.modelValue)) {
                 props.modelValue.forEach((file) => {
-                    if (file && file.Id && file.Path) {
+                    if (file && file.Id && file.Path && canReadFile(file)) {
                         const pathKey = props.field.Name + '_' + file.Id + '_RealPath';
                         // 只在 RealPath 未设置或为 loading.gif 时才设置
                         if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                             props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                            setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit, '', fileIsExplicitPublic(file));
+                            setRealPath(file.Id, file.Path, fileRequiresPrivateUrl(file), '', fileIsExplicitPublic(file));
                         }
                     }
                 });
@@ -1575,12 +1583,12 @@ onMounted(() => {
     // 为已有的多文件初始化 RealPath（编辑模式和查看模式都需要）
     if (getMultipleFlag.value && Array.isArray(props.modelValue) && props.modelValue.length > 0) {
         props.modelValue.forEach((file) => {
-            if (file && file.Id && file.Path) {
+            if (file && file.Id && file.Path && canReadFile(file)) {
                 const pathKey = props.field.Name + '_' + file.Id + '_RealPath';
                 // 只在 RealPath 未设置或为 loading.gif 时才设置
                 if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                     props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                    setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit, '', fileIsExplicitPublic(file));
+                    setRealPath(file.Id, file.Path, fileRequiresPrivateUrl(file), '', fileIsExplicitPublic(file));
                 }
             }
         });
@@ -1742,11 +1750,13 @@ onBeforeUnmount(() => {
                     flex: 1;
                     min-width: 0;
                     display: flex;
+                    flex-wrap: wrap;
                     align-items: center;
-                    gap: 8px;
+                    gap: 4px 8px;
+                    padding: 4px 0;
 
                     .file-name-wrapper {
-                        flex: 1;
+                        flex: 1 1 180px;
                         min-width: 0;
 
                         .file-name-input {
@@ -1757,6 +1767,7 @@ onBeforeUnmount(() => {
                     }
 
                     .file-name {
+                        display: block;
                         color: #409eff;
                         cursor: pointer;
                         font-size: 13px;
@@ -1781,7 +1792,11 @@ onBeforeUnmount(() => {
                     .file-meta {
                         color: #909399;
                         font-size: 12px;
-                        flex-shrink: 0;
+                        min-width: 0;
+                        max-width: 100%;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
                     }
 
                     .el-tag {

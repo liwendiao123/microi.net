@@ -33,7 +33,7 @@
     "check:native-form-return": "node --test scripts/test-native-form-return.mjs scripts/test-related-form-save-refresh.mjs",
     "check:file-urls": "node scripts/check-file-url-resolution.mjs && node --test scripts/test-upload-cross-client.mjs",
     "check:formengine-writes": "node scripts/check-formengine-write-contract.mjs",
-    "check:upload-paths": "node scripts/check-upload-path-policy.mjs && node --test scripts/test-upload-default-compression.mjs scripts/test-upload-field-context.mjs scripts/test-upload-media-type.mjs",
+    "check:upload-paths": "node scripts/check-upload-path-policy.mjs && node --test scripts/test-upload-default-compression.mjs scripts/test-upload-field-context.mjs scripts/test-upload-media-type.mjs scripts/test-document-preview.mjs",
     "check:complaint-evidence": "node --test scripts/test-complaint-evidence-contract.mjs",
     "check:content-security": "node scripts/check-content-security.mjs && node --test scripts/test-content-security-batch.mjs scripts/test-image-content-security-switch.mjs scripts/test-content-security-upload-context.mjs",
     "check:app-runtime": "node --test scripts/test-app-runtime-endpoint.mjs && node scripts/check-app-runtime-endpoint.mjs",
