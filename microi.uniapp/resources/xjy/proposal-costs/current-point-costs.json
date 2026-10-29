@@ -1,0 +1,338 @@
+{
+  "description": "当前成本按安装点位计算，需求方案按指定口径汇总；历史点位不推断饮水方式。",
+  "layout": {
+    "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+    "name": "HezuoQCB",
+    "label": "当前成本",
+    "component": "Divider",
+    "sort": 2910,
+    "visible": 1,
+    "appVisible": 1,
+    "formWidth": 24,
+    "description": "本点位当前饮水方式与费用；试算年数跟随所属方案。",
+    "config": {
+      "ParamData": {},
+      "KeysAddVisible": false,
+      "KeysAddVModel": "",
+      "Sql": "",
+      "EnableSearch": false,
+      "NumberTextStep": 1,
+      "NumberTextPrecision": 0,
+      "NumberText": 0,
+      "NumberTextMath": "",
+      "NumberTextBtn": true,
+      "NumberTextBtnPosition": "right",
+      "V8Code": "",
+      "V8CodeBlur": "",
+      "DividerPosition": "left",
+      "Divider": {
+        "Icon": "fab fa-creative-commons-nc-jp",
+        "Tag": "primary"
+      },
+      "DataSource": "",
+      "DataSourceSqlRemote": false,
+      "DataSourceSqlRemoteLoading": false,
+      "DataSourceId": "",
+      "TextShowPassword": false,
+      "TextIcon": "",
+      "TextIconPosition": "",
+      "TextApend": "",
+      "TextApendPosition": "",
+      "SelectLabel": "",
+      "SelectSaveField": "",
+      "SelectSaveFormat": "Text",
+      "DateTimeType": "date",
+      "TextAutocomplete": false,
+      "AutoNumberFixed": "",
+      "AutoNumberLength": 1,
+      "AutoNumberFields": [],
+      "DevComponentName": "",
+      "DevComponentPath": "",
+      "TableChildTableId": "",
+      "TableChildSysMenuId": "",
+      "TableChildSysMenuName": "",
+      "TableChildFkFieldName": "",
+      "TableChildCallbackField": "",
+      "TableChildRowClickV8": "",
+      "MapCompany": "Baidu",
+      "DataSourceApiEngineKey": "",
+      "Unique": {
+        "Type": "Alone"
+      }
+    },
+    "confirmExecution": "HezuoQCB"
+  },
+  "addFields": [
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYSFS",
+      "label": "当前饮水方式",
+      "type": "mediumtext",
+      "component": "Radio",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2920,
+      "readonly": 0,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"select * from sys_basedata  where ParentKey=\\\"YinshuiFS\\\" and IsDeleted=0 \",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"if (V8.LoadMode === 'Design') return;\\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\\nV8.FieldSet('TongzhuangSDJ', 'Visible', String(V8.Form.DangqianYSFS || '') === '桶装水');\\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\\n  window.RefreshProposalAfterPointSaved(V8, { DangqianYSFS: V8.Form.DangqianYSFS });\\n}\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"Sql\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Value\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "本点位当前使用的饮水方式；各点位可分别选择。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "TongzhuangSDJ",
+      "label": "桶装水单价",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2925,
+      "readonly": 0,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"if (V8.LoadMode === 'Design') return;\\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\\n  window.RefreshProposalAfterPointSaved(V8, { TongzhuangSDJ: V8.Form.TongzhuangSDJ });\\n}\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "仅桶装水时填写。单台年用水成本＝单价 × 20 × 本点位用水人数。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYDCB",
+      "label": "当前用电成本（单台/年）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2935,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "按当前饮水方式和单台服务人数自动估算。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYSCB",
+      "label": "当前用水成本（单台/年）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2940,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "按当前饮水方式和单台服务人数自动估算。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianFWCB",
+      "label": "当前服务成本（所有设备/年）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2945,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "老式开水机：500 元/台/年 × 当前饮水设备数量；其他饮水方式沿用原规则。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYSZCB",
+      "label": "当前饮水总成本（单台）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 0,
+      "appVisible": 0,
+      "sort": 2950,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"fab fa-creative-commons-nc-jp\",\"TextIconPosition\":\"left\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "单台年用电成本＋单台年用水成本＋单台年服务费（老式开水机 500 元）。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYSSBSL",
+      "label": "当前饮水设备数量",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2955,
+      "readonly": 0,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"if (V8.LoadMode === 'Design') return;\\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\\n  window.RefreshProposalAfterPointSaved(V8, { DangqianYSSBSL: V8.Form.DangqianYSSBSL });\\n}\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "本点位当前设备数量，与合作后设备数量分别维护。",
+      "defaultValue": ""
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DangqianYSZCBAll",
+      "label": "当前饮水总成本（所有设备）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2960,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "单台年水电费 × 当前设备数量＋所有设备年服务费；服务费不重复乘数量。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "HesuanNS",
+      "label": "试算年数",
+      "type": "int",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2965,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "继承所属需求方案试算年数，由方案统一修改。"
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "name": "DuonianLJCB",
+      "label": "多年累计成本（当前）",
+      "type": "varchar(50)",
+      "component": "Text",
+      "visible": 1,
+      "appVisible": 1,
+      "sort": 2970,
+      "readonly": 1,
+      "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+      "description": "本点位当前饮水总成本（所有设备）× 所属方案试算年数。"
+    }
+  ],
+  "patchTables": [
+    {
+      "tableId": "29727579-7deb-42c7-b883-cd393f16095a",
+      "fieldList": [
+        {
+          "id": "e918f04c-3349-4037-a240-2ba37d4df10b",
+          "name": "HezuoQCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"Divider\":{\"Icon\":\"fab fa-creative-commons-nc-jp\",\"Tag\":\"primary\"},\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "label": "当前成本",
+          "description": "各安装点位当前成本合计；请在点位中维护饮水方式、单价和设备数量。"
+        },
+        {
+          "id": "f50dfbf9-738c-49e9-a2a9-9d2f140ef8ec",
+          "name": "DangqianYSFS",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"select * from sys_basedata  where ParentKey=\\\"YinshuiFS\\\" and IsDeleted=0 \",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"Sql\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Value\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位饮水方式去重汇总。",
+          "component": "Checkbox"
+        },
+        {
+          "id": "70415f67-9996-45fa-9781-fb8688ebff25",
+          "name": "TongzhuangSDJ",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "兼容保留历史值，桶装水单价改在各安装点位分别维护。",
+          "visible": 0,
+          "appVisible": 0
+        },
+        {
+          "id": "78489a28-8747-4a66-8c5f-a97ff7cc81b5",
+          "name": "Renshu",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位用水人数之和。"
+        },
+        {
+          "id": "ac566c23-4f12-4f78-9b11-d2314d4c2dd0",
+          "name": "DangqianYDCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位同名字段之和。"
+        },
+        {
+          "id": "b6ac269a-b68a-47cd-9074-08d4a2defb7c",
+          "name": "DangqianYSCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位同名字段之和。"
+        },
+        {
+          "id": "34006d45-55e7-41d5-92b3-04dc5745834a",
+          "name": "DangqianFWCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位同名字段之和。"
+        },
+        {
+          "id": "9f9c7551-9d9d-4794-9e9c-a919ae45f777",
+          "name": "DangqianYSZCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"fab fa-creative-commons-nc-jp\",\"TextIconPosition\":\"left\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "兼容隐藏字段，取主表当前饮水总成本（所有设备）。"
+        },
+        {
+          "id": "d2ae7f6a-a6ed-4199-887c-f3eb8d28e1dc",
+          "name": "DangqianYSSBSL",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"\",\"TextApendPosition\":\"\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "各有效安装点位同名字段之和。"
+        },
+        {
+          "id": "17e00058-ab78-4301-958c-9b07635145b1",
+          "name": "DangqianYSZCBAll",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元/年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "汇总当前用电成本＋汇总当前用水成本＋汇总当前服务成本；不再乘设备数量。"
+        },
+        {
+          "id": "f265c83d-c199-41da-9117-e712a6f0e71d",
+          "name": "HesuanNS",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"if (V8.LoadMode === 'Design') return;\\nif (typeof window.CalcHezuoqian === 'function') window.CalcHezuoqian();\\nif (typeof window.CalcHezuohou === 'function') await window.CalcHezuohou();\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"年\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "if (V8.LoadMode === 'Design') return;\nif (typeof window.CalcHezuoqian === 'function') window.CalcHezuoqian();\nif (typeof window.CalcHezuohou === 'function') await window.CalcHezuohou();",
+          "readonly": 0,
+          "description": "所有点位当前、租赁和买断统一使用的试算年数。"
+        },
+        {
+          "id": "12fc3fd2-55a5-4865-9e43-ae515e7afab8",
+          "name": "DuonianLJCB",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":false,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"\",\"TextApend\":\"元\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildCallbackField\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"DataSourceApiEngineKey\":\"\",\"Unique\":{\"Type\":\"Alone\"}}",
+          "v8Code": "",
+          "readonly": 1,
+          "description": "当前饮水总成本（所有设备）× 试算年数。"
+        }
+      ]
+    },
+    {
+      "tableId": "01KWGB9WD5AEQX19GQ1NP442TT",
+      "fieldList": [
+        {
+          "id": "01KZWWHDFDGEWFZJD5CEYVNTBE",
+          "name": "Renshu",
+          "sort": 2930,
+          "label": "当前用水人数（单台服务）",
+          "description": "本点位人数用于当前成本原公式及合作后人数分摊；方案人数汇总各点位。",
+          "config": "{\"ParamData\":{},\"KeysAddVisible\":false,\"KeysAddVModel\":\"\",\"Sql\":\"\",\"EnableSearch\":true,\"NumberTextStep\":1,\"NumberTextPrecision\":0,\"NumberText\":0,\"NumberTextMath\":\"\",\"NumberTextBtn\":true,\"NumberTextBtnPosition\":\"right\",\"V8Code\":\"if (V8.LoadMode === 'Design') return;\\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\\n  window.RefreshProposalAfterPointSaved(V8, { Renshu: V8.Form.Renshu });\\n}\",\"V8CodeBlur\":\"\",\"DividerPosition\":\"left\",\"DataSource\":\"\",\"DataSourceSqlRemote\":false,\"DataSourceSqlRemoteLoading\":false,\"DataSourceId\":\"\",\"DataSourceApiEngineKey\":\"\",\"TextShowPassword\":false,\"TextIcon\":\"\",\"TextIconPosition\":\"left\",\"TextApend\":\"人\",\"TextApendPosition\":\"right\",\"SelectLabel\":\"\",\"SelectSaveField\":\"\",\"SelectSaveFormat\":\"Text\",\"DateTimeType\":\"date\",\"TextAutocomplete\":false,\"AutoNumberFixed\":\"\",\"AutoNumberLength\":1,\"AutoNumberFields\":[],\"DevComponentName\":\"\",\"DevComponentPath\":\"\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildSysMenuName\":\"\",\"TableChildFkFieldName\":\"\",\"TableChildRowClickV8\":\"\",\"MapCompany\":\"Baidu\",\"Unique\":{\"Type\":\"Alone\"},\"ShowIcon\":false,\"ShowButton\":false,\"ReadOnlyButton\":false,\"SlotButtonV8Code\":\"\"}",
+          "v8Code": "if (V8.LoadMode === 'Design') return;\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\n  window.RefreshProposalAfterPointSaved(V8, { Renshu: V8.Form.Renshu });\n}"
+        },
+        {
+          "id": "01M639JPP2DSF5NX1BVZ54TAFJ",
+          "name": "DangqianYSFS",
+          "v8Code": "if (V8.LoadMode === 'Design') return;\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\nV8.FieldSet('TongzhuangSDJ', 'Visible', String(V8.Form.DangqianYSFS || '') === '桶装水');\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\n  window.RefreshProposalAfterPointSaved(V8, { DangqianYSFS: V8.Form.DangqianYSFS });\n}"
+        },
+        {
+          "id": "01M639JPVP5CH31T2RY38XT59D",
+          "name": "TongzhuangSDJ",
+          "v8Code": "if (V8.LoadMode === 'Design') return;\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\n  window.RefreshProposalAfterPointSaved(V8, { TongzhuangSDJ: V8.Form.TongzhuangSDJ });\n}"
+        },
+        {
+          "id": "01M639JQNAJB556MAGH030TKN3",
+          "name": "DangqianYSSBSL",
+          "v8Code": "if (V8.LoadMode === 'Design') return;\nif (typeof window.CalcInstallationPointCosts === 'function') window.CalcInstallationPointCosts();\nif (typeof window.RefreshProposalAfterPointSaved === 'function') {\n  window.RefreshProposalAfterPointSaved(V8, { DangqianYSSBSL: V8.Form.DangqianYSSBSL });\n}"
+        },
+        {
+          "id": "01M639JR4R69G0X8H51BY7CFCR",
+          "name": "DuonianLJCB",
+          "description": "本点位当前饮水总成本（所有设备）× 所属方案试算年数。"
+        }
+      ]
+    }
+  ]
+}

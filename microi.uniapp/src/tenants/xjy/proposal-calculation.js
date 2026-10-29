@@ -1,10 +1,8 @@
-import { calculateCurrentProposalCosts, proposalCooperationAmounts, PROPOSAL_AFTER_COST_FIELDS } from './proposal-cost-model.mjs'
+import { summarizeCurrentProposalCosts, proposalCooperationAmounts, PROPOSAL_AFTER_COST_FIELDS, PROPOSAL_CURRENT_COST_FIELDS } from './proposal-cost-model.mjs'
 
 // zhy：客户方案默认值与成本计算集中在本模块，供小程序新增/编辑表单复用。
 export const PROPOSAL_DEFAULT_VALUES = Object.freeze({
   ShebeiSL: 1,
-  DangqianYSSBSL: 1,
-  TongzhuangSDJ: 0,
   HesuanNS: 5,
   HezuoHYSSBSL: 1,
   ShisuanNS: 5,
@@ -39,11 +37,6 @@ function numberValue(value) {
   return Number.isFinite(number) ? number : 0
 }
 
-function fixed(value) {
-  const number = Number(value)
-  return (Number.isFinite(number) ? number : 0).toFixed(2)
-}
-
 function isEmptyProposalValue(value) {
   if (value === undefined || value === null || value === '') return true
   if (Array.isArray(value)) return value.length === 0
@@ -65,6 +58,8 @@ export function isProposalCalculationField(fieldName) {
 export function proposalInheritedValues(source = {}) {
   const excludedFields = new Set([
     ...PROPOSAL_AFTER_COST_FIELDS,
+    ...PROPOSAL_CURRENT_COST_FIELDS,
+    'Renshu', 'DangqianYSFS', 'DangqianYSSBSL', 'TongzhuangSDJ',
     'YujihezuoJEZL',
     'YujihezuoJEMD',
     'Id',
@@ -91,9 +86,9 @@ export function proposalInheritedValues(source = {}) {
 }
 
 export function calculateProposalCosts(form = {}) {
-  // 主表只算现状；合作后费用只能来自点位汇总，不能用历史主表设备字段覆盖。
+  // 主表只更新已汇总金额的总额和年数，不能把复选的多种方式当成一个点位重算。
   return {
-    ...Object.fromEntries(Object.entries(calculateCurrentProposalCosts(form)).map(([key, value]) => [key, fixed(value)])),
+    ...summarizeCurrentProposalCosts(form),
     ...proposalCooperationAmounts(form)
   }
 }

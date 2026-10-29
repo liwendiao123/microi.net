@@ -2169,6 +2169,7 @@ export async function initialize(context) {
       const peopleField = fieldName(context, 'Renshu', '本点位用水总人数')
       const explicitPeople = context.defaultValues?.[peopleField]
       if (isEmptyFormValue(explicitPeople)) initialValues[peopleField] = PROPOSAL_INSTALLATION_DEFAULT_PEOPLE
+      if (isEmptyFormValue(context.form.DangqianYSSBSL)) initialValues.DangqianYSSBSL = 1
     }
     const parentId = context.form.AnzhuangdianweiId || context.defaultValues?.AnzhuangdianweiId
     const draftParent = findChildDraftGroup(context.draftRelation)?.parentForm
@@ -2383,11 +2384,11 @@ export function getFieldPresentation(context, field) {
       visible: String(context.form[orderFieldName(context, 'orderType', '订单类型')] || '') === ORDER_RENEWAL_TYPE
     }
   }
-  if (isProposalForm(context) && field &&
+  if ((isProposalForm(context) || isProposalInstallationPointForm(context)) && field &&
     String(field.Name || '').toLowerCase() === PROPOSAL_FIELDS.bottledWaterPrice.toLowerCase()) {
     return {
-      // zhy：与 PC 表单一致，仅桶装水方案显示桶装水单价。
-      visible: String(context.form.DangqianYSFS || '') === '桶装水'
+      // 单价只在选择桶装水的点位维护，主表汇总不具有统一单价。
+      visible: isProposalInstallationPointForm(context) && String(context.form.DangqianYSFS || '') === '桶装水'
     }
   }
   if (!isCustomerForm(context) || !field) return {}

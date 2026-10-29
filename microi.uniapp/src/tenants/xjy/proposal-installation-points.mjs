@@ -11,7 +11,10 @@ export const PROPOSAL_INSTALLATION_FIELDS = {
   people: 'Renshu',
   rentalPrice: 'ShebeiDJZL',
   buyoutPrice: 'ShebeiDJ',
-  filterPrice: 'GenghuanLXJG'
+  filterPrice: 'GenghuanLXJG',
+  currentMethod: 'DangqianYSFS',
+  bottledWaterPrice: 'TongzhuangSDJ',
+  currentDeviceQuantity: 'DangqianYSSBSL'
 }
 
 export const PROPOSAL_INSTALLATION_DEFAULT_PEOPLE = 10
@@ -54,6 +57,7 @@ export function proposalInstallationDraft(id = createProposalInstallationId()) {
     [PROPOSAL_INSTALLATION_FIELDS.deviceModelId]: '',
     [PROPOSAL_INSTALLATION_FIELDS.deviceName]: '',
     [PROPOSAL_INSTALLATION_FIELDS.deviceQuantity]: 1,
+    [PROPOSAL_INSTALLATION_FIELDS.currentDeviceQuantity]: 1,
     [PROPOSAL_INSTALLATION_FIELDS.people]: PROPOSAL_INSTALLATION_DEFAULT_PEOPLE
   }
 }

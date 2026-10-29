@@ -57,6 +57,29 @@ function runtime({ draft = false, failure = false } = {}) {
 const selection = { value: 'FY-150K', raw: { Id: 'product-2', ShangpinMC: '饮水设备',
   Xianjia: 3200, ZulinXJ: 180, GenghuanLXJG: 260 } }
 
+test('小程序点位桶装水单价显隐、价格联动及主表只读汇总', async () => {
+  const { hooks, parent } = runtime()
+  const context = { tableName: 'diy_anzhuang_dw', mode: 'Edit', state: { proposalPointYears: 5 },
+    form: { Renshu: 50, DangqianYSFS: '桶装水', TongzhuangSDJ: 10, DangqianYSSBSL: 2 },
+    patchForm(values) { Object.assign(this.form, values) } }
+  const priceField = { Name: 'TongzhuangSDJ', Component: 'Text' }
+  assert.equal(hooks.getFieldPresentation(context, priceField).visible, true)
+  await hooks.handleFieldChange(context, { field: priceField, value: 10 })
+  assert.equal(context.form.DangqianYSCB, 10000)
+  context.form.TongzhuangSDJ = 12
+  await hooks.handleFieldChange(context, { field: priceField, value: 12 })
+  assert.equal(context.form.DangqianYSCB, 12000)
+  context.form.DangqianYSFS = '直饮机'
+  await hooks.handleFieldChange(context, { field: { Name: 'DangqianYSFS' }, value: '直饮机' })
+  assert.equal(hooks.getFieldPresentation(context, priceField).visible, false)
+  assert.equal(context.form.DangqianYSCB, 120)
+  assert.equal(hooks.getFieldPresentation(parent, priceField).visible, false)
+  assert.equal(hooks.getFieldPresentation(parent, { Name: 'DangqianYSFS' }).readonly, true)
+  const copied = installation.proposalInstallationCopyValues(context.form,
+    ['DangqianYSFS','TongzhuangSDJ','DangqianYSSBSL'].map(Name => ({ Name })))
+  assert.deepEqual(copied, { DangqianYSFS: '直饮机', TongzhuangSDJ: 12, DangqianYSSBSL: 2 })
+})
+
 test('小程序父表实际钩子在草稿汇总、直接变更和提交时同步预计合作金额', async () => {
   const { hooks, parent } = runtime({ draft: true })
   await hooks.refreshDerivedValues(parent)
