@@ -1354,12 +1354,12 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					return
 				}
 				const uploadStateList = Object.values(this.uploadStates || {})
-				const uploadingCount = uploadStateList.reduce((total, item) => total + Number(item.uploadingCount || 0), 0)
+				const pendingUploadCount = uploadStateList.reduce((total, item) => total + Number(item.pendingCount || 0), 0)
 				const failedUploadCount = uploadStateList.reduce((total, item) => total + Number(item.failedCount || 0), 0)
-				if (uploadingCount > 0 || failedUploadCount > 0) {
+				if (pendingUploadCount > 0 || failedUploadCount > 0) {
 					uni.showToast({
-						title: uploadingCount > 0
-							? `还有 ${uploadingCount} 张图片正在上传`
+						title: pendingUploadCount > 0
+							? `还有 ${pendingUploadCount} 张图片正在上传或审核，请稍候`
 							: `请删除 ${failedUploadCount} 张失败图片后重试`,
 						icon: 'none'
 					})

@@ -19,6 +19,7 @@
       <text v-if="readonly && !items.length" class="mci-media-uploader__empty">-</text>
     </view>
     <text v-if="!readonly && uploadSummary" class="mci-media-uploader__summary">{{ uploadSummary }}</text>
+    <text v-if="!readonly && !uploading && currentUploadState().reviewingCount > 0" class="mci-media-uploader__summary" @tap="monitorPendingReviews(uploadGeneration)">{{ reviewPollingGeneration === uploadGeneration ? '正在查询审核结果…' : '点击刷新审核结果' }}</text>
   </view>
 </template>
 
@@ -47,7 +48,7 @@ export default {
   },
   emits: ['update:modelValue', 'change', 'upload-state'],
   data() {
-    return { items: [], uploading: false, syncing: false, lastEmittedValue: null, uploadGeneration: 0, uploadSequence: 0 }
+    return { items: [], uploading: false, syncing: false, lastEmittedValue: null, uploadGeneration: 0, uploadSequence: 0, reviewPollingGeneration: -1 }
   },
   watch: {
     modelValue: {
@@ -76,7 +77,7 @@ export default {
     uploadSummary() {
       const state = this.currentUploadState()
       if (state.uploadingCount > 0) return `${state.uploadingCount} 张正在上传`
-      if (state.reviewingCount > 0) return `${state.reviewingCount} 张安全审核中，可先提交，失败后会通过站内消息通知`
+      if (state.reviewingCount > 0) return `${state.reviewingCount} 张安全审核中，审核通过后才能提交`
       if (state.failedCount > 0) return `${state.failedCount} 张未完成，请删除后重试`
       return ''
     }
@@ -90,13 +91,22 @@ export default {
     async syncItems() {
       if (this.syncing) return
       this.syncing = true
+      const generation = ++this.uploadGeneration
+      // 外部模型/字段上下文换代后废弃旧批次，旧 finally 不再拥有新组件的上传锁。
+      this.uploading = false
       try {
         const rows = parseValue(this.modelValue)
         // 只读业务详情已经在服务端完成记录级鉴权并签发临时 URL，应直接消费该 URL；
         // 编辑态仍按字段上下文重新取址，避免把临时能力地址写回业务字段。
-        this.items = await Promise.all(rows.filter(Boolean).map((item) => this.resolveItem(item, false, this.readonly)))
-        await this.refreshPendingReviews(false)
+        const items = await Promise.all(rows.filter(Boolean).map((item) => this.resolveItem(item, false, this.readonly)))
+        if (generation !== this.uploadGeneration) return
+        this.items = items
         this.emitUploadState()
+        await this.refreshPendingReviews(true, generation)
+        if (generation !== this.uploadGeneration) return
+        this.emitUploadState()
+        // 重进表单后仍需跟踪已有待审图片；每轮有界，用户也可主动刷新。
+        this.monitorPendingReviews(generation)
       } finally {
         this.syncing = false
       }
@@ -128,7 +138,7 @@ export default {
         // 保持空地址并展示受控占位，不能再次把相对路径拼到公有 FileServer。
         url: url || '',
         localPath,
-        uploadState: raw.uploadState || ({ Pending: 'checking', Passed: 'passed', Rejected: 'rejected', Error: 'error' }[securityStatus] || (path ? 'passed' : 'error')),
+        uploadState: raw.uploadState || ({ Pending: 'checking', Passed: 'passed', Rejected: 'rejected', Error: 'error', Timeout: 'timeout', Cancelled: 'cancelled' }[securityStatus] || (path ? 'passed' : 'error')),
         resolving: false,
         resolveFailures: 0
       }
@@ -288,53 +298,72 @@ export default {
         }
       }
     },
-    async refreshPendingReviews(emitValue = true) {
+    async refreshPendingReviews(emitValue = true, generation = this.uploadGeneration) {
       const reviewItems = this.items.filter((item) => item && item.ContentSecurityReviewId &&
         String(item.ContentSecurityStatus || 'Pending') === 'Pending')
       if (!reviewItems.length) return
       try {
         const response = await V8.getContentSecurityStatuses(reviewItems.map((item) => item.ContentSecurityReviewId))
+        if (generation !== this.uploadGeneration) return
         const statuses = {}
         ;(response.Items || []).forEach((item) => { statuses[String(item.ReviewId)] = String(item.Status || 'Error') })
         for (const item of reviewItems) {
+          if (!this.items.includes(item)) continue
           const status = statuses[String(item.ContentSecurityReviewId)]
           if (!status || status === 'Pending') continue
           item.ContentSecurityStatus = status
           item.uploadState = status.toLowerCase()
           if (status === 'Passed' && item.Path) {
-            const resolved = await this.resolveItem(item, true, this.readonly)
-            item.url = resolved.url
+            let resolved
+            try { resolved = await this.resolveItem(item, true, this.readonly) } catch (error) {}
+            if (generation !== this.uploadGeneration) return
+            if (this.items.includes(item)) item.url = resolved?.url || item.localPath || ''
           } else if (status !== 'Passed') {
             item.url = item.localPath || ''
           }
         }
-        if (emitValue && !this.readonly) this.emitValue()
+        if (generation === this.uploadGeneration && emitValue && !this.readonly) this.emitValue()
       } catch (error) {
         // 其他获授权查看者不一定是上传人；查询失败时继续保留待审占位，不主动解析文件地址。
       }
     },
     async monitorPendingReviews(generation) {
+      if (generation !== this.uploadGeneration || this.reviewPollingGeneration === generation) return
       const reviewItems = this.items.filter((item) => item && item.uploadState === 'checking' && item.ContentSecurityReviewId)
       if (!reviewItems.length) return
+      this.reviewPollingGeneration = generation
       try {
         const reviewed = await V8.waitForContentSecurityBatch(reviewItems.map((item) => item.ContentSecurityReviewId), {
-          isCancelled: () => generation !== this.uploadGeneration
+          deferContentSecurityReview: true,
+          isCancelled: () => generation !== this.uploadGeneration,
+          isReviewCancelled: (reviewId) => !this.items.some((item) => item.ContentSecurityReviewId === reviewId && item.uploadState === 'checking')
         })
         if (generation !== this.uploadGeneration) return
         const statuses = {}
         ;(reviewed.Items || []).forEach((item) => { statuses[String(item.ReviewId)] = String(item.Status || 'Error') })
         let rejected = 0
         for (const item of reviewItems) {
+          // 删除/换图后的迟到结果不得复活旧图片，也不能修改新批次的状态。
+          if (!this.items.includes(item)) continue
           const status = statuses[String(item.ContentSecurityReviewId)] || 'Error'
           item.ContentSecurityStatus = status
-          item.uploadState = status.toLowerCase()
+          item.uploadState = status === 'Pending' ? 'checking' : status.toLowerCase()
+          if (status === 'Passed' && !item.url && item.Path) {
+            // 预览取址失败不能吞掉已通过的审核结果或让父表单一直处于待审状态。
+            let resolved
+            try { resolved = await this.resolveItem(item, true, this.readonly) } catch (error) {}
+            if (generation !== this.uploadGeneration) return
+            if (this.items.includes(item)) item.url = resolved?.url || item.localPath || ''
+          }
           if (status === 'Rejected') rejected += 1
         }
-        this.emitValue()
+        if (!this.readonly) this.emitValue()
         this.emitUploadState()
         if (rejected > 0) uni.showToast({ title: `${rejected} 张图片未通过审核，请替换后重试`, icon: 'none' })
       } catch (error) {
-        // 页面离开或短暂网络失败不影响已保存的待审记录，最终结果由回调和站内消息兜底。
+        // 查询失败保留本地待审图片和审核编号，允许刷新；待审图片不能写入表单。
+      } finally {
+        if (this.reviewPollingGeneration === generation) this.reviewPollingGeneration = -1
       }
     },
     remove(index) {
@@ -390,7 +419,13 @@ export default {
       return previewDocument(item, uni)
     },
     emitValue() {
-      const savedItems = this.items.filter((item) => item && item.Path && item.uploadState !== 'uploading' && item.uploadState !== 'queued' && !['rejected', 'timeout', 'error', 'cancelled'].includes(item.uploadState)).map((item) => {
+      const savedItems = this.items.filter((item) => {
+        if (!item || !item.Path || (item.uploadState && item.uploadState !== 'passed')) return false
+        const reviewRequired = item.ContentSecurityRequired === true || String(item.ContentSecurityRequired || '').toLowerCase() === 'true'
+        return reviewRequired || item.ContentSecurityStatus
+          ? item.ContentSecurityStatus === 'Passed'
+          : true
+      }).map((item) => {
         const {
           url,
           Url,

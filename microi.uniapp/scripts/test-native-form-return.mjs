@@ -12,6 +12,22 @@ const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
+test('简单审核：真实上传状态事件阻止待审图片提交，通过后才能保存', async () => {
+  const app = setup()
+  const page = app.createPage({ mode: 'Edit' })
+  await tick()
+  page.handleUploadState({ Name: 'Photos' }, { pendingCount: 1, uploadingCount: 0, reviewingCount: 1, failedCount: 0 })
+  await page.submit()
+  assert.equal(app.calls.saves.length, 0)
+  assert.match(app.calls.toasts.at(-1).title, /审核/)
+  page.handleUploadState({ Name: 'Photos' }, { pendingCount: 0, failedCount: 1 })
+  await page.submit()
+  assert.equal(app.calls.saves.length, 0)
+  page.handleUploadState({ Name: 'Photos' }, { pendingCount: 0, failedCount: 0, passedCount: 1 })
+  await page.submit()
+  assert.equal(app.calls.saves.length, 1)
+})
+
 test('关联前置条件保留分组标题，准备完成后恢复内容且不留下查看全部入口', () => {
   const { component } = setup()
   const field = { Name: 'Items', layoutGroupKey: 'goods' }

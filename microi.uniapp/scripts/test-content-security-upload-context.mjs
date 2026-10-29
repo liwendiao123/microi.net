@@ -57,6 +57,8 @@ for (const enabled of [true, false]) {
       assert.equal(calls[0].FormDataId, 'device-1')
       assert.equal(calls[0].SysMenuId, 'devices-menu')
       if (enabled) assert.equal(calls[0].Limit, true)
+      assert.equal(calls[0].ContentSecurityRequired === true, enabled,
+        '审核标记必须传入存储原子，不能只传会被字段公有配置覆盖的 Limit')
     })
   }
 
@@ -89,3 +91,43 @@ test('reviewed upload still rejects another user session before storage', () => 
   assert.equal(result.Code, 0)
   assert.equal(calls.length, 0)
 })
+
+for (const fieldPrivate of [false, true]) {
+  test(`图片审核的存储桶、送审地址和返回元数据一致（字段私有=${fieldPrivate}）`, () => {
+    const cache = new Map()
+    const prefix = 'Microi:tenant:WechatContentSecurity:'
+    cache.set(prefix + 'UploadSession:' + sessionId, JSON.stringify({ OsClient: 'tenant', UserId: 'user-1', OpenId: 'test-openid' }))
+    let storedPrivate
+    let signedPrivate
+    const V8 = {
+      OsClient: 'tenant', CurrentUser: { Id: 'user-1' },
+      Param: { Action: 'Upload', ContentSecuritySessionId: sessionId, FieldId: 'photos', FormEngineKey: 'child' },
+      SysConfig: { EnableMiniProgramImageCheck: true, MiniProgramAppId: 'test-app', MiniProgramSec: 'fixture-secret' },
+      FilesByteBase64: { 'photo.png': 'fixture' },
+      Cache: { Get: key => cache.get(key), Set: (key, value) => cache.set(key, value), Remove: key => cache.delete(key) },
+      Method: {
+        // 复现 FileUploadSecurity.ApplyAuthoritativeFormFieldPolicy：字段配置优先于普通 Limit，审核标记才能强制隔离。
+        Upload(params) {
+          storedPrivate = params.ContentSecurityRequired === true || params._ClientType === 'WxMiniProgram' || fieldPrivate
+          return { Code: 1, Data: { Path: '/tenant/img/fixture.png' } }
+        },
+        GetPrivateFileUrl(params) {
+          signedPrivate = params.Limit !== false
+          return { Code: 1, Data: 'https://api.example.test/review-fixture' }
+        },
+        NewGuid: () => 'b'.repeat(32), AddSysLog() {}
+      },
+      Http: {
+        Get: () => JSON.stringify({ access_token: 'fixture-token', expires_in: 7200 }),
+        Post: () => JSON.stringify({ errcode: 0, trace_id: 'test-trace' })
+      }
+    }
+    const result = vm.runInNewContext(`(function () { ${engine}\n})()`, { V8 })
+    assert.equal(result.Code, 1)
+    assert.equal(storedPrivate, true, '待审图片必须写入私有桶，不能先公开')
+    assert.equal(signedPrivate, storedPrivate, '微信下载地址必须与实际存储桶一致')
+    assert.equal(result.Data[0].Limit, true, '审核后取址仍必须知道图片实际在私有桶')
+    assert.equal(result.Data[0].ContentSecurityRequired, true)
+    assert.equal(result.Data[0].ContentSecurityStatus, 'Pending')
+  })
+}
