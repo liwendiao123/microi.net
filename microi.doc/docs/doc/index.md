@@ -10,7 +10,9 @@ description: Microi吾码官方文档入口：了解开源 AI 开发框架，查
 
 # Microi 吾码
 
-<p class="mci-doc-home-subtitle"><strong>开源 AI 开发框架：</strong><code>.NET 10 + Vue 3 + Redis</code>，融合 30+ 成熟引擎、AI 低代码、微服务与 V8 引擎。<br>支持 VS Code / Codex / Copilot / Cursor / Claude + MCP + Skills；复用平台能力，让 AI 聚焦业务模型、配置与扩展代码，减少重复开发。</p>
+<p class="mci-doc-home-tagline"><strong>开源 AI 开发框架，让 AI 站在 30+ 成熟引擎上，无需编译发布，0代码，对话式开发高性能/分布式大型软件，AI对话结束所见即所得</strong></p>
+
+<p class="mci-doc-home-subtitle"><strong>AI 低代码、微服务与 V8 引擎，支持 Codex / WorkBuddy / Copilot / VS Code / Cursor / Claude + MCP + Skills；复用平台能力，让 AI 聚焦业务模型、配置与扩展代码，减少重复开发，更快交付。</strong></p>
 
 <p style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;">
   <img src="https://file.microi.net/upload/img/NET-10.svg" alt=".NET 10" />

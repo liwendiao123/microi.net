@@ -80,8 +80,8 @@ test('homepage presents Microi as an open-source AI development framework', () =
   assert.match(component, /低代码、V8 与微服务共用一套可复用的 AI 开发底座/)
   assert.doesNotMatch(component, /V8 在线编程|专业代码/)
   assert.match(component, /MCP \+ Skills/)
-  assert.match(component, /chatTitle: '开源 AI 开发框架，让 AI 站在 30\+ 成熟引擎上，更快交付'/)
-  assert.match(component, /减少重复生成，直接进入业务交付/)
+  assert.match(component, /chatTitle: '开源 AI 开发框架，让 AI 站在 30\+ 成熟引擎上，无需编译发布，0代码，对话式开发高性能\/分布式大型软件，AI对话结束所见即所得'/)
+  assert.match(component, /AI 低代码、微服务与 V8 引擎，支持 Codex \/ WorkBuddy \/ Copilot \/ VS Code \/ Cursor \/ Claude \+ MCP \+ Skills；复用平台能力，让 AI 聚焦业务模型、配置与扩展代码，减少重复开发，更快交付。/)
   const actions = component.match(/<div class="ai-studio-summary__actions">([\s\S]*?)<\/div>/)?.[1] || ''
   assert.equal((actions.match(/<a\b/g) || []).length, 3)
   assert.match(actions, /class="is-start" href="\/profile\.html#\/overview"/)
