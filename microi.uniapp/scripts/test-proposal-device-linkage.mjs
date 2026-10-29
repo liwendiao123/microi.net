@@ -150,3 +150,23 @@ test('点位保存失败时展示真实错误且不刷新父表为成功结果',
   assert.equal(r.summaries.length, 0)
   assert.equal(r.card.proposalPointSavingId, '')
 })
+
+test('卡片仅修改场所时，未加载的型号关联和报价不能作为空值覆盖数据库', () => {
+  const values = installation.proposalInstallationWriteValues({ AnzhuangCS: '制衣车间' })
+  assert.equal(values.AnzhuangCS, '制衣车间')
+  for (const field of ['ShebeiXHID', 'ShebeiXH', 'ShebeiMC', 'ShebeiSL', 'Renshu', 'ShebeiDJ']) {
+    assert.equal(Object.hasOwn(values, field), false, field)
+  }
+  assert.equal(installation.proposalInstallationWriteValues({ ShebeiXHID: '' }).ShebeiXHID, '')
+})
+
+test('完整点位表单选型后提交隐藏的型号 ID，清空型号也显式清空关联', async () => {
+  const { hooks } = runtime()
+  const context = { tableName: 'diy_anzhuang_dw', mode: 'Edit', state: {},
+    form: { AnzhuangCS: '办公室', Renshu: 10, ShebeiSL: 1 }, definition: { fields: [] },
+    patchForm(values) { Object.assign(this.form, values) } }
+  await hooks.handleFieldSelect(context, { ...selection, field: { Name: 'ShebeiXH' } })
+  assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, 'product-2')
+  await hooks.handleFieldSelect(context, { field: { Name: 'ShebeiXH' }, cleared: true })
+  assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, '')
+})

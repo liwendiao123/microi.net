@@ -12,6 +12,28 @@ const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
+test('关联前置条件保留分组标题，准备完成后恢复内容且不留下查看全部入口', () => {
+  const { component } = setup()
+  const field = { Name: 'Items', layoutGroupKey: 'goods' }
+  const group = { key: 'goods', name: '商品列表', fields: [], source: 'CollapseGroup' }
+  let blockedReason = '请先选择客户'
+  const page = { ...component.methods, definition: { relatedGroups: [group] }, formTabs: [],
+    activeRelatedTabs: [{ type: 'child', field }], isEmbeddedRelated: () => true,
+    relatedPresentation: () => ({ blockedReason }), tenantFieldPresentation: () => ({}) }
+  // 分组过滤使用真实 computed；等待前置条件不能把只有子表的分组删除。
+  page.groupKey = () => 'goods'
+  const computedSource = component.computed.groups.toString()
+  const computed = vm.runInNewContext(`({${computedSource}}).groups`, { buildFormSubsections: () => ({}) })
+  assert.equal(computed.call(page)[0].name, '商品列表')
+  assert.equal(page.relatedGroupBlockedReason(group), '请先选择客户')
+  blockedReason = ''
+  assert.equal(computed.call(page)[0].name, '商品列表')
+  assert.equal(page.relatedGroupBlockedReason(group), '')
+  assert.match(source, /v-if="relatedGroupBlockedReason\(group\)"[\s\S]*?<template v-else>/)
+  assert.match(source, /!relatedGroupBlockedReason\(group\) && embeddedRelatedMore/)
+  assert.match(source, /v-if="relatedPresentation\(relatedTab.field\).blockedReason"[\s\S]*?v-else-if="relatedTab.type === 'child'"/)
+})
+
 function setup(overrides = {}, pageScript = script) {
   const calls = { reads: [], saves: [], events: [], toasts: [], navigation: [], tabs: [] }
   const timers = new Map()
