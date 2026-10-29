@@ -5,24 +5,31 @@ import { selectOfflineDownload } from '../utils/offline-download.mjs'
 const props = defineProps({ primaryUrl: { type: String, required: true }, nasUrl: { type: String, required: true }, cdnUrl: { type: String, required: true } })
 const busy = ref(false)
 const status = ref('优先从 NAS 下载；连接不可用时自动切换 CDN。')
-let alive = true, controller
-onBeforeUnmount(() => { alive = false; controller?.abort() })
+let alive = true, controller, request = 0
+onBeforeUnmount(() => { alive = false; request++; controller?.abort() })
+function manualCdn() {
+  request++
+  controller?.abort()
+  busy.value = false
+  status.value = '正在从 CDN 开始下载。'
+}
 async function download(event) {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
   event.preventDefault()
   if (busy.value) return
   busy.value = true
+  const current = ++request
   status.value = '正在检测 NAS 连接…'
   controller = new AbortController()
   try {
     const choice = await selectOfflineDownload({ primaryUrl: props.primaryUrl, probeUrl: props.nasUrl, cdnUrl: props.cdnUrl, signal: controller.signal })
-    if (!alive) return
+    if (!alive || current !== request) return
     status.value = choice.source === 'nas' ? 'NAS 可用，正在开始下载。' : 'NAS 暂不可用，已切换 CDN 下载。'
     window.location.assign(choice.url)
   } catch {
-    if (alive) status.value = '下载地址暂不可用，请稍后重试。'
+    if (alive && current === request) status.value = '下载地址暂不可用，请稍后重试。'
   } finally {
-    if (alive) busy.value = false
+    if (alive && current === request) busy.value = false
   }
 }
 </script>
@@ -34,7 +41,7 @@ async function download(event) {
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg>
         {{ busy ? '检测下载线路…' : '下载离线 ZIP · NAS 优先' }}
       </a>
-      <a class="mci-offline-download__link" :href="cdnUrl">
+      <a class="mci-offline-download__link" :href="cdnUrl" @click="manualCdn">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 7h12m-4-4 4 4-4 4M16 17H4m4-4-4 4 4 4" /></svg>
         CDN 备用下载
       </a>
