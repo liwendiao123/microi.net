@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import diyCommonMixin from "../src/views/form-engine/mixins/diy-common.mixin.js";
+// Load the real mixin in Node, resolving Vite aliases and extensionless imports.
+const mixinUrl = new URL("../src/views/form-engine/mixins/diy-common.mixin.js", import.meta.url);
+const mixinSource = readFileSync(mixinUrl, "utf8").replace(/(from\s+)(["'])([^"']+)\2/g, (match, prefix, quote, specifier) => {
+    const resolved = specifier.startsWith("@/")
+        ? new URL("../src/" + specifier.slice(2), import.meta.url)
+        : new URL(specifier.endsWith("table-special-field") ? specifier + ".js" : specifier, mixinUrl);
+    return prefix + quote + resolved.href + quote;
+});
+const { default: diyCommonMixin } = await import("data:text/javascript;base64," + Buffer.from(mixinSource).toString("base64"));
 import diyTableStateMixin from "../src/views/form-engine/mixins/diy-table-state.mixin.js";
 import diyTableUiMixin from "../src/views/form-engine/mixins/diy-table-ui.mixin.js";
 import tableUtilsMixin from "../src/views/form-engine/mixins/table-utils.mixin.js";

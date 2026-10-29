@@ -375,6 +375,10 @@ printEngineEn.literal = printEngineLiteralEn;
 
 // 框架外观与登录视觉文案共用三种前端兜底，租户语言继续由既有词库覆盖。
 const appearanceZhCn = {
+    "menuTextColor": "菜单文字颜色",
+    "followTheme": "跟随主题",
+    "lightText": "浅色",
+    "darkText": "深色",
     "collapsePanel": "收起{label}",
     "expandPanel": "展开{label}",
     "panelWidth": "{label}宽度",
@@ -424,6 +428,10 @@ const appearanceZhCn = {
     "deviceSaveFailed": "主题已在当前设备生效，但跨设备保存失败：{message}"
 };
 const appearanceZhTw = {
+    "menuTextColor": "選單文字顏色",
+    "followTheme": "跟隨主題",
+    "lightText": "淺色",
+    "darkText": "深色",
     "collapsePanel": "收起{label}",
     "expandPanel": "展開{label}",
     "panelWidth": "{label}寬度",
@@ -473,6 +481,10 @@ const appearanceZhTw = {
     "deviceSaveFailed": "主題已在目前裝置生效，但跨裝置儲存失敗：{message}"
 };
 const appearanceEn = {
+    "menuTextColor": "Menu text color",
+    "followTheme": "Follow theme",
+    "lightText": "Light",
+    "darkText": "Dark",
     "collapsePanel": "Collapse {label}",
     "expandPanel": "Expand {label}",
     "panelWidth": "{label} width",

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-26T02:00:55.888Z",
+  "generatedAt": "2026-10-29T14:42:03.478Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -411,7 +411,7 @@
       "originalLines": 321,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 195,
+      "entryLines": 207,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -763,8 +763,8 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "43de2a6e3c3a9d6fc65168dc5dda01eee7ecb50be82fbc1de36c6ed661b4d5d8",
-      "originalLines": 716,
+      "originalSha256": "9db37be1921e828867a3d1878f42b72fbfd346d7d11b42d0203f0b48c891b83a",
+      "originalLines": 718,
       "prefixSha256": "b6b97e8df68678ea61b8d67ad14057c0deb0c09a3834e8b77994d20aaeb92e7e",
       "prefixBytes": 6666,
       "entryLines": 117,
@@ -837,8 +837,8 @@
           "id": "microi-system-delivery-008",
           "ordinal": 8,
           "destination": "microi-system-delivery/references/context-quality.md",
-          "sha256": "0e9e14b98ac7ab7ca0bf1c4ef97bad2bf061d0c01b170325ddbaf961a02a0de4",
-          "lines": 54,
+          "sha256": "7d4c1226d529de92a79f6dcb277178f3d274738f51ed4b0fa609bb6f39ae9cb0",
+          "lines": 56,
           "heading": "质量优先的上下文与增量开发"
         }
       ],
@@ -980,11 +980,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "6f79c3b5923b5d849dcb45bd774bcb20e618ea1416801ec9bba6d1901a31a03a",
-      "originalLines": 561,
-      "prefixSha256": "55f2799d872b4b9682449adf2e554003eb8642c111af262cacf42265b99dd5f5",
-      "prefixBytes": 3040,
-      "entryLines": 216,
+      "originalSha256": "d4e079e01de84e7323eaaed8e96d507578682a8f5fdcaef875c9aa0d63dcbecd",
+      "originalLines": 564,
+      "prefixSha256": "aa84ca855e7900268e3531153fa5575c2b902efcbf4403781d3c0568a9c8c3f1",
+      "prefixBytes": 4096,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -998,8 +998,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "ad6d719fd27c252c1916c54d65185ecf90846e5f780a81b671a6e0540fbea4a6",
-          "lines": 34,
+          "sha256": "1e7690dcaa873aa691ba03aea56c245b695f38b6d20795b332453df9b0219f71",
+          "lines": 35,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {
@@ -1038,7 +1038,7 @@
           "id": "microi-uniapp-frontend-006",
           "ordinal": 6,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "a39f7e4fb42c6d290463a9e40eed03235e4afe063d60208b5a3e73a170fbc39f",
+          "sha256": "2e0f32b44149c98ba70b96279fdb9d170dbcb07d48e14056fa9025b163f463e6",
           "lines": 23,
           "heading": "资源 URL 必须集中解析"
         },
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "fd6861d3cb03da6b637a9ba121d5747d96ea35a63de9c45e0e108f4161ec39aa",
-      "originalLines": 700,
-      "prefixSha256": "f48498030cbd3737919132045f906096cc118c04342ea4630c633f36acbd916b",
-      "prefixBytes": 20644,
-      "entryLines": 279,
+      "originalSha256": "460219241e34c35a0022b1b961158460589c5472d7b9c82e5ac513e2fc8fe56f",
+      "originalLines": 799,
+      "prefixSha256": "d515ec15973fa6d170a9a00a7c2285dbe06088c60f363f9734ec043df9aae21a",
+      "prefixBytes": 21407,
+      "entryLines": 267,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2292,9 +2292,9 @@
         {
           "id": "v8-file-upload-003",
           "ordinal": 5,
-          "destination": "v8-file-upload/SKILL.md",
-          "sha256": "9d8f1e54ec058d9624a051cc55270019fa1b4a88dadc20f03b2cfa1b856a5bc3",
-          "lines": 20,
+          "destination": "v8-file-upload/references/hotspot-offload-operations.md",
+          "sha256": "18bfbc6466abb62cec99d226b3bdd5091669a8317ab02f5045b7913f366c4334",
+          "lines": 31,
           "heading": "跨平台文件同步登录会话"
         },
         {
@@ -2352,6 +2352,14 @@
           "sha256": "f34d476435c3a8321df017b481771d757f580c8d75f7648fdd54ee1c624d116c",
           "lines": 26,
           "heading": "安全注意"
+        },
+        {
+          "id": "v8-file-upload-011",
+          "ordinal": 11,
+          "destination": "v8-file-upload/references/hotspot-offload-operations.md",
+          "sha256": "816ab538fe14a65f9f37aefb91dfcb0d8cbfaaa463fa7529cb7455780f96ed04",
+          "lines": 82,
+          "heading": "从费用需求到实际分流"
         }
       ],
       "references": [
@@ -2376,6 +2384,14 @@
           "headings": [
             "空目录标记的受控恢复",
             "下载远程文件并存到 HDFS"
+          ]
+        },
+        {
+          "path": "references/hotspot-offload-operations.md",
+          "headings": [
+            "从费用需求到实际分流",
+            "跨平台文件同步登录会话",
+            "热点公开资源的可信分流"
           ]
         }
       ]

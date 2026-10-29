@@ -5,7 +5,7 @@ if (String(V8.Param.FormEngineKey || '').toLowerCase() === 'diy_anzhuang_dw') {
   if (!sourceResult || sourceResult.Code != 1) return sourceResult;
   var source = JSON.parse(JSON.stringify(sourceResult.Data));
   var row = {};
-  var copyFields = ['AnzhuangdianweiId','AnzhuangCS','ShebeiXH','ShebeiXHID','ShebeiMC','ShebeiSL','Renshu','ShebeiDJZL','ShebeiDJ','GenghuanLXJG','ShuizhiYQ','DashuiFS','JiareFS','ShuiwenYQ','GaofengSDKSL','Paixu','XianchangZP','ShipinSC','AnzhuangXGT'];
+  var copyFields = ['AnzhuangdianweiId','AnzhuangCS','ShebeiXH','ShebeiXHID','ShebeiMC','ShebeiSL','Renshu','DangqianYSFS','TongzhuangSDJ','DangqianYSSBSL','ShebeiDJZL','ShebeiDJ','GenghuanLXJG','ShuizhiYQ','DashuiFS','JiareFS','ShuiwenYQ','GaofengSDKSL','Paixu','XianchangZP','ShipinSC','AnzhuangXGT'];
   for (var ci = 0; ci < copyFields.length; ci++) row[copyFields[ci]] = source[copyFields[ci]];
   row.Id = V8.Method.NewGuid();
   row._InvokeType = 'Client';

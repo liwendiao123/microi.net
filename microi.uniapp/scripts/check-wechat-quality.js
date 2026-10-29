@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { loadProfile } = require('./lib/profile-manager.cjs')
+const { findCrossPackageRequires } = require('./lib/wechat-package-boundaries.cjs')
 
 const root = path.resolve(__dirname, '..')
 const profileId = process.argv[2] || 'xjy'
@@ -120,6 +121,8 @@ const privateProjectFile = path.join(output, 'project.private.config.json')
 const subPackages = app.subPackages || app.subpackages || []
 const subRoots = subPackages.map((item) => String(item.root || '').replace(/^\/+|\/+$/g, '')).filter(Boolean)
 const allFiles = walk(output)
+const scriptSources = new Map(allFiles.filter(file => file.endsWith('.js')).map(file => [relative(file), fs.readFileSync(file, 'utf8')]))
+findCrossPackageRequires(scriptSources, subRoots).forEach(edge => failures.push(`synchronous cross-package dependency: ${edge}`))
 for (const relative of ['static/app-icons', 'static/privacy.html', 'static/service.html']) {
   if (fs.existsSync(path.join(output, relative))) failures.push(`App-only resource must not be included in mini-program output: ${relative}`)
 }

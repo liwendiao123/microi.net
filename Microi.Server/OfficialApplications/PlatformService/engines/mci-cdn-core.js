@@ -1,5 +1,5 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
- * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.0.0
+ * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.1
  * StopHttp=1。业务编排、持久化操作、白名单、规则评估。云厂商协议由适配器实现。
  * FormEngine 不传 DbTrans，操作状态独立提交，避免云端成功后外层事务回滚丢失回执。
  */
@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-core
- * Version: v1.1.3
+ * Version: v1.2.1
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -126,7 +126,7 @@ function execute(op){if(op&&op.Id)op=one('mci_cdn_operation',op.Id);if(!op||op.S
     finally {release(lockDomain,c.Provider,owner);}
     return one('mci_cdn_operation',op.Id);
 }
-function reconcile(op){if(!op||['Running','Unknown','AwaitingVerification'].indexOf(op.Status)<0)return op;if(obj(op.PayloadJson).Action==='RefreshCmsMedia')return cmsReconcile(op);var c=obj(op.PayloadJson),result=obj(op.ResultJson);if(result.Previous)result=result.Previous;var after=snapshot(c),verified=verifies(c,result,after);if(verified)update('mci_cdn_operation',{Id:op.Id,Status:'Succeeded',AfterJson:JSON.stringify(after),ResultJson:JSON.stringify(result)});return one('mci_cdn_operation',op.Id);}
+function reconcile(op){if(!op||['Running','Unknown','AwaitingVerification'].indexOf(op.Status)<0)return op;if(['InstallChromiumRedirect','RemoveChromiumRedirect'].indexOf(obj(op.PayloadJson).Action)>=0){var cr=V8.ApiEngine.Run('mci-cdn-chromium-redirect',{Action:'Reconcile',Id:op.Id});if(!cr||cr.Code!==1)fail('ChromiumReadbackFailed');return one('mci_cdn_operation',op.Id);}if(obj(op.PayloadJson).Action==='RefreshCmsMedia')return cmsReconcile(op);var c=obj(op.PayloadJson),result=obj(op.ResultJson);if(result.Previous)result=result.Previous;var after=snapshot(c),verified=verifies(c,result,after);if(verified)update('mci_cdn_operation',{Id:op.Id,Status:'Succeeded',AfterJson:JSON.stringify(after),ResultJson:JSON.stringify(result)});return one('mci_cdn_operation',op.Id);}
 function operations(){return rows('mci_cdn_operation',p.Domain?[['Domain','=',domain(p.Domain)]]:[],['Id','Provider','Domain','Action','Status','Origin','CreateTime','StartedAt','ExpireAt','CreatedBy','PayloadJson','ResultJson','ExpiryOf'],100);}
 function expiry(op){
     var result=obj(op.ResultJson),owned=list(result.Owned),c=obj(op.PayloadJson);
@@ -234,6 +234,8 @@ function worker(){
 }
 try {
     var action=txt(p.Action);
+    if(action==='ChromiumRedirectState')return V8.ApiEngine.Run('mci-cdn-chromium-redirect',{Action:'State',Platform:p.Platform,Domain:p.Domain});
+    if((action==='Preview'||action==='Submit')&&['InstallChromiumRedirect','RemoveChromiumRedirect'].indexOf(obj(p.Command).Action)>=0){var crq={Action:action};['Command','BeforeHash','ExpiresAt','PreviewToken','RequestKey'].forEach(function(k){if(p[k]!==undefined)crq[k]=p[k];});return V8.ApiEngine.Run('mci-cdn-chromium-redirect',crq);}
     if(action==='RefreshCmsMedia')return cmsSubmit();if(action==='CmsRefreshStatus')return cmsStatus();
     if(action==='Capabilities')return ok({Providers:[cloud('Capabilities',{Provider:'aliyun'}),{Provider:'tencent',Configured:false,Message:'适配器预留，尚未开放'}],DefaultMode:'observe',SchedulerRequired:true});
     if(action==='SaveConfig')return saveConfig();
@@ -251,6 +253,10 @@ try {
         // 云权限或网络失败必须留在规则状态中；不推进成功窗口，下一轮可安全重试。
         var failedState=obj((one('mci_cdn_rule',target.Id)||target).StateJson);failedState.LastError=txt(scanError.message||'规则扫描失败').slice(0,300);failedState.LastFailureAt=now;update('mci_cdn_rule',{Id:target.Id,LastScan:now,StateJson:JSON.stringify(failedState)});throw scanError;
     }finally{release(lockName,target.Provider,ruleOwner);}}
+    if(action==='OriginRouting') {
+        if(['FunctionNames','FunctionName','Functions','Endpoint','AccessKeyId','AccessKeySecret','CloudAction','ApiAction','ConfigId','Domains','Search','Page','PageSize','PageNumber','MaxResults','Marker','NextMarker','NextToken','Config','Url','URL'].some(function(k){return p[k]!==undefined;}))return {Code:0,Msg:'OriginRouting 不接受云操作、功能、凭据或分页覆盖'};
+        return ok(cloud('OriginRouting',{Provider:provider(p.Provider),Domain:domain(p.Domain)}));
+    }
     if(['Domains','Trend','Usage','CacheHit','OriginTraffic','Billing','StorageHealth','StorageLogs','StorageLogDownload','Logs','LogDownload','LogDelivery','ReportList','Reports','Configs','GlobalBlocks'].indexOf(action)>=0)return ok(cloud(action,p));
     if(action==='Sls'){var slsDomain=domain(p.Domain),slsProvider=provider(p.Provider);return ok(cloud('Sls',{Provider:slsProvider,Domain:slsDomain,Config:config(slsDomain,slsProvider),From:p.From,To:p.To,Dimension:p.Dimension,Metric:p.Metric,Top:p.Top,Ip:p.Ip}));}
     return {Code:0,Msg:'不支持的 CDN 管理动作'};

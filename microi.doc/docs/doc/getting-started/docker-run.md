@@ -12,6 +12,21 @@
 
 ### ⭐ 最重要的 3 条命令
 
+标准空数据库正文默认优先从 `hub.microi.net` 的当前已验证 NAS 副本下载，安装器先通过官方只读入口解析最新地址，并读取其 302 响应 JSON 正文中的 SHA-256 和大小进行校验；NAS 网络或完整性失败时使用官方 CDN 兜底。自定义 ZIP 仍直接使用客户指定文件。制作工具发布七种数据库包，不表示所有类型的一键安装均已开放；各类型支持范围仍见下表。
+
+新装时可自定义 `OsClient`：官方空库唯一的 `iTdos/Product/Internal` 模板会被原位认领为该标识，在启动 API 前回读唯一性；恢复客户库时只复用或创建指定三元组，不批量改写其它租户。新版官方空库的初始管理员密码为六位随机数字，继续显示于登录页，首次登录后请修改。恢复已有数据库不会重置原帐号密码。
+
+官方完整空库包含有效且已审核的平台应用及其运行依赖，保留系统首页和平台页面，商城显示与已校验资源一致的安装版本；软删除的历史包不会重新安装。
+默认只保留管理员与演示只读两个基础角色；客户 SaaS 页面不提供仅供官方发行人员使用的“一键制作主库空数据库”按钮。
+存量数据库的最小启动恢复仍只修复登录、导航和商城入口，缺少的完整应用由管理员在商城安装更新。
+已安装客户应通过应用升级修复资源，不能重新导入空库覆盖现有数据。
+
+官方默认菜单图标使用固定公有 CDN 地址，避免新建 MinIO 后缺少原站文件而出现图片 404 或 ORB。应用商城更新至 v8.6.23 后，安装或升级可信官方平台包也会保留这种地址规范；客户私有资源和普通应用图标仍按各自的存储配置处理。
+
+新空库的默认 Logo 也使用经过完整性校验的官方公有图片，避免移动端页头回退到缺失的静态文件。默认 favicon、背景和轮播上传引用继续清空；存量客户的自定义品牌配置不随应用升级覆盖。
+
+模板也清理历史“页面组件”隐藏叶菜单的失效表绑定及关联权限：仅固定旧菜单、原绑定、隐藏、无子项且表已缺失时同时删除菜单与权限，不影响原始主库和正常平台菜单。
+
 **1. CentOS 7/8/9 / Ubuntu 20/22/24 / Debian 10/11/12 一键安装**
 
 官方源码可在 [GitHub 镜像](https://github.com/itdos/microi.net) 中浏览；下面的代码块只保留可直接复制执行的命令。
@@ -53,6 +68,28 @@ panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA
 安装脚本也提供 [GitHub 备用下载](https://github.com/itdos/microi.net/raw/refs/heads/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh)。
 
 面板与业务服务分别安装。现有 Microi.Ops 使用原 Compose 迁移为 Microi.Panel，保留原账号、目录、端口及任务账本，具体步骤见 [Ops 迁移](/doc/server-panel/overview.html#从-microi-ops-迁移)。同一主机只运行一个吾码 Ops/Panel 控制器。
+
+### 离线一键安装吾码 {#离线一键安装吾码}
+
+没有互联网、尚未安装 Docker 的干净服务器，也可以只上传 **一个自解压 ZIP** 安装核心环境。包内包含 Docker Engine、Compose、独立宿主工具、吾码服务器面板、MySQL 5.7、Redis、MongoDB、MinIO，以及吾码 API 和 Web；镜像来自上述在线安装器使用的同一仓库，并锁定文件和镜像摘要。
+
+<MciOfflineDownload primary-url="https://api.itdos.com/apiengine/mci-file-resource-archive-download?OsClient=iTdos&amp;SourceTenant=itdos&amp;AppKey=microi-offline-downloads&amp;VersionId=mciav-003c6bda088887b56ba129607b9028&amp;AssetPath=microi-offline-linux-x86_64.zip" nas-url="https://api.itdos.com/apiengine/mci-file-resource-archive-download?OsClient=iTdos&amp;SourceTenant=itdos&amp;AppKey=microi-offline-downloads&amp;VersionId=mciav-003c6bda088887b56ba129607b9028&amp;AssetPath=microi-offline-linux-x86_64.zip" cdn-url="https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-offline-downloads/releases/v1.0.4/requests/5153defc9170c74ea2e5b3235a3fa17b9d6212c25d5336284e7bbb73909840a9/assets/microi-offline-linux-x86_64.zip" />
+
+下载入口优先使用系统设置的 **FileServerBak（NAS MinIO）**；NAS 未就绪、服务端检测不可用，或浏览器在 4.5 秒内无法连接时，自动跳转到 **FileServer（CDN）上的同一份历史版本文件**。传输中断时可重新下载，校验通过后再执行。
+
+将 `microi-offline-linux-x86_64.zip` 上传到目标服务器，在该文件所在目录以 **root** 执行下面一行，即可校验、自动解压并启动安装，无需预装 unzip、Python、curl、OpenSSL、Docker 或 Compose：
+
+```sh
+printf '%s  %s\n' 184568ed03289a84ca5eedaa98252abb4f030157ab8aa4ee996f05270ad41a7a microi-offline-linux-x86_64.zip | sha256sum -c - && sh microi-offline-linux-x86_64.zip
+```
+
+此包大小 **1,782,580,225 字节（约 1.66 GiB）**，SHA-256 为上方命令中的摘要。安装过程中按提示设置应用标识，选择新建 MySQL 与 MinIO；数据库、缓存和存储的随机凭据在目标服务器生成。面板默认 HTTPS 端口 `61890`，账号 `paneladmin`，随机密码保存在 `/microi/panel/config/admin-password`。
+
+要求 **Linux x86_64、systemd、内核 4.18+、CPU AVX** 及可用的 cgroup CPU/内存控制器；建议 4 核、8 GiB 内存和 40 GiB 可用空间。已在 Ubuntu 24.04.5 LTS 和 CentOS Stream 9 的全新 x86_64 虚拟机中，断开互联网完成安装、核心服务和真实登录、对象存储权限及重启恢复验收。CentOS 7 旧内核不在此包支持范围。OCR、翻译语言模型及外部 AI 等联网能力不包含在核心包中。
+
+标准空业务库不含自定义首页；SSO、通知等可选平台应用需要另行安装，外部联网服务不属于核心离线环境。
+
+这是**新装入口**：检测到已有吾码编排或数据库目录时停止并保留数据。安装失败会非零退出；不要用重新安装替代已有系统的备份、升级或修复。自解压临时文件自动清理，长期运行时 `/opt/microi-offline/runtime` 必须保留。详见[自行制作离线包](#自行制作离线包)。
 
 ### 📸 预览图
 
@@ -306,52 +343,17 @@ node Microi.Server/tools/dependency-images.mjs verify
 原始 SHA-256，不接受不同版本替代；复制保留源镜像支持的全部 CPU 架构。
 回执保存在 `.tmp/dependency-images/`。商业数据库镜像仍需相应许可和再分发授权。
 
-### 🔌 离线安装（无互联网环境）
+### 自行制作离线包 {#自行制作离线包}
 
-适用于**无法访问互联网**的 Linux 服务器，需要在一台有网络的机器上提前制作离线安装包。
+普通部署直接使用[本页上方的离线安装包](#离线一键安装吾码)。需要重新冻结在线安装器和镜像时，在有互联网、Python 3.11+ 和至少 25 GiB 可用空间的管理机取得完整官方源码，在源码根目录执行：
 
-#### 前置要求
-- 目标服务器已安装 **Docker** 和 **Docker Compose V2** 插件（离线 Docker 安装请参考 [Docker 官方文档](https://docs.docker.com/engine/install/binaries/)）
-- 目标服务器已安装 `unzip`、`openssl` 命令
-- 制作离线包的机器需要有互联网且已安装 Docker
-
-#### 第一步：在有网络的机器上制作离线包
-
-```bash
-# 下载制作脚本和离线安装脚本
-# 官方 GitHub 镜像（源码浏览）：https://github.com/itdos/microi.net
-curl -sSO https://file.microi.net/install/microi-offline-prepare.sh
-curl -sSO https://file.microi.net/install/install-microi-offline.sh
-curl -sSO https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi.sh
-sed -i 's/\r$//' microi-offline-prepare.sh install-microi-offline.sh install-microi.sh
-
-# 执行制作脚本（会拉取 Docker 镜像并打包，约需 10-30 分钟）
-bash microi-offline-prepare.sh
+```sh
+python3 '数据库、案例、文档、资料/offline/prepare.py' --output-dir /data/microi-offline-build --refresh-inputs
 ```
 
-执行完成后会在当前目录生成 `microi-offline.zip`（约 5-10GB，包含所有 Docker 镜像和数据库文件）。
+制包机器不要求 Docker。构建器下载并校验镜像层、Docker/Compose、宿主工具和标准空库，生成 `microi-offline-linux-x86_64.zip`、同名 `.sha256`、`release.json` 与包内清单。网络中断后可沿用同一目录续做；不传 `--refresh-inputs` 时继续使用上次冻结的脚本输入。不要把校验文件、制包结束或镜像成功导入视为实装通过，重新制包后仍须在目标操作系统执行真实断网安装验收。
 
-#### 第二步：上传到目标服务器并安装
-
-```bash
-# 1. 将 microi-offline.zip 上传到目标服务器（使用 scp、sftp 等工具）
-scp microi-offline.zip root@目标服务器IP:/root/
-
-# 2. 在目标服务器上解压
-unzip microi-offline.zip -d microi-offline
-
-# 3. 进入目录并执行离线安装
-cd microi-offline
-bash install-microi-offline.sh
-```
-
-::: warning 离线脚本版本边界
-- 离线安装器独立维护，不能再假定与当前在线脚本功能完全一致；制作包前必须确认三个脚本版本相同。
-- 当前离线安装器在默认 `7000` 基址上把 MQTT/TCP 宿主机端口分配为 `7010/7011`，并映射至 API 容器 `1883/1885`；基址冲突时整体顺延。宿主机防火墙会尝试开放这些端口，云安全组/CLB 仍需人工限源配置。旧离线编排不会自动升级。
-- 离线数据库包的 `MqttEnable` 默认值不能套用在线脚本的“官方新装设 `1`”行为；安装后须先核实唯一主租户的实际值，若希望启动 MQTT，由管理员显式设为 `1`，再配置设备凭据或受控匿名策略并验收。不要因宿主端口已映射就推断 broker 正在监听或允许连接。
-- 当前 OCR 默认安装、Upgrade29 字段等待和 SaaS 配置回读以本页在线安装脚本为准。完全离线环境需要额外把固定 OCR 镜像执行 `docker save`/`docker load`，再按下方 OCR 手动编排部署并在健康后配置 SaaS 引擎。
-- 离线镜像清单包含 Microi.Panel，已有 Panel/Ops 时保留并复用；首次安装默认为「仅手动」。先通过 `docker load` 导入镜像，再在面板勾选「仅使用本地镜像」并选择目标标签；不会定时访问镜像仓库。缺失面板镜像时报告警告，不转为联网拉取，也不回滚核心平台。
-:::
+离线入口复用包内冻结的 `install-microi.sh`，沿用其端口、主租户初始化、空库导入和健康检查；所有镜像只允许本地加载，缺失或身份不符立即停止。首次安装服务器面板采用「仅手动」更新策略。缺少 Docker/Compose 时使用包内环境，已有健康 Docker 时只复用，不覆盖原配置或其它容器。
 
 ---
 

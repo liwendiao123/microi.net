@@ -15,6 +15,8 @@ description: 设计、实现、迁移和验收 Microi 多通道消息通知与�
 - `microi_manage_system_reminder` 提供 `Validate / Save / Publish / Withdraw`，确认串为 `<action>:<id或requestId>`。保存仅草稿；发布前核对用户已经授权的具体内容、范围与时间。保存/发布使用稳定 `requestId`，编辑/发布/撤回传最新 `expectedRevision`，超时先按原 Id/Key 回读，禁止换请求标识盲目新建。
 - `AccountScope` 在本租户 `Users` 默认 `AllAccounts`，在 `Tenants / Editions` 默认 `SuperAdmins`；不要让已指定的普通帐号被默认管理员筛选误排除。用户显式指定的帐号范围优先。
 - 配置接口只管理原表、校验引用和读取脱敏投递记录；实际发送继续调用 `msg_event`。`ConfigRevision` 缺省按 0 兼容旧记录，更新使用同事务条件写，失败不能覆盖别人修改。停用旧配置允许保留失效引用，再启用时重新核验。
+- 业务规则详情的“查看投递记录”必须携带规则 Id，日志页提供独立分页读取的全规则筛选，不能只从当前日志页反推选项。MCP `Logs` 使用 `configId` 对应 `MsgEventId` 精确筛选；日志按 `CreateTime DESC, Id DESC` 稳定排序。历史空标题/通道通过本页规则批量映射显示，失败原因脱敏，禁止返回原始 `MsgResult/Payload`。FormEngine 的 CLR 宿主记录先转普通 JSON，再删除敏感字段，不能直接在宿主对象上 `delete`；同时验收真实 Jint 和只读原记录夹具。
+- 微信可信原子先将 dynamic 参数和 FormEngine.Data 落为静态 JObject，避免字符串扩展方法发生动态绑定异常；当前模板的 `thingN/character_stringN/timeN` 等类型化字段必须原样进入 SDK JSON，同时保留旧 first/keyword/remark 和字段数/长度边界。模板必须属于实际 `WxMpId`，未绑定 OpenId、未认证/权限失效与后端缺陷分别排查。通知应用安装不代替 API 镜像部署或真实微信投递验收。
 - MCP 缺少上述工具时优先更新本机插件/CLI；当前宿主未重载可复用已有 `microi_run_engine` 调用同一固定接口，不另建临时维护引擎或绕过授权。明确区分本机工具打包成功与用户渠道已发布。
 
 ## 目标

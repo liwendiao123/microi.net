@@ -9,6 +9,13 @@ const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const clone = value => JSON.parse(JSON.stringify(value));
 const staticResource = () => ({ Kind: 'PlatformStatic', Name: '租户公开脚本', ObjectKey: 'tenant-a/microi-client/assets/index-abc123.js', ContentHash: 'a'.repeat(64), Size: 900000, ContentType: 'application/javascript; charset=utf-8' });
 
+test('native PublicObject projections cannot be enabled or disabled through metadata updates', () => {
+  const h = harness();
+  h.put('mci_file_resource', { Id: 'a'.repeat(32), Tenant:'tenant-a', Kind:'PublicObject', RowVersion:1, Name:'native.png', Enabled:1 });
+  const result = h.run({ Action:'Update', Id:'a'.repeat(32), ExpectedRowVersion:1, Name:'renamed', Enabled:false });
+  assert.equal(result.Code,0); assert.equal(result.Msg,'NATIVE_RESOURCE_CONTROL_REQUIRED'); assert.equal(h.writes.length,0);
+});
+
 function harness({ tenant = 'tenant-a', admin = true, settings = {}, model = {}, casConflict = false } = {}) {
   const tables = new Map(), reads = [], writes = [];
   const table = name => { if (!tables.has(name)) tables.set(name, new Map()); return tables.get(name); };
@@ -75,6 +82,18 @@ test('missing and invalid thresholds never become zero usage or enable a policy'
   }
   const h = harness({ settings: { FileServerBakThresholdGiB: '1.000001' } });
   assert.equal(h.run({ Action: 'Policy' }).Data.ThresholdBytes, 1073741824 + 1074);
+});
+
+test('large file policy can be configured independently and never claims measured traffic or a Ready replica', () => {
+  const h = harness({ settings: { FileServerBak: 'https://hub.example.com:1120', FileServerBakSizeMiB: 100 } });
+  const policy = h.run({ Action: 'Policy' }).Data;
+  assert.equal(policy.Configured, true); assert.equal(policy.SizeThresholdBytes, 104857600);
+  assert.equal(policy.ThresholdBytes, null); assert.equal(policy.QualificationOperator, 'TrafficOrIndividualFileSize');
+  assert.equal(h.writes.length, 0); assert.equal(policy.RuntimeRoutingEnabled, false);
+  h.V8.SysConfig.FileServerBakSizeMiB = 200;
+  assert.equal(h.run({ Action: 'Policy' }).Data.SizeThresholdBytes, 209715200);
+  h.V8.SysConfig.FileServerBakSizeMiB = -1;
+  assert.equal(h.run({ Action: 'Policy' }).Data.Configured, false);
 });
 
 test('backup endpoints reject signed URL, userinfo, traversal, control characters and invalid ports', () => {

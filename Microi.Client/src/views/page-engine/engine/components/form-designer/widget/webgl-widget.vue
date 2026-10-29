@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader' // 用于加�
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js' // 轨道控制器
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js' // 用于加载 HDR 环境贴图
 import { useWidget } from '../../../hooks/useWidget'
+import { createDiyPublicMediaConsumer, publicMediaContext } from '@/utils/use-public-media-source'
 
 const props = defineProps({
   widgetObj: {
@@ -19,6 +20,19 @@ const props = defineProps({
     required: true,
   },
 })
+
+const hdrMedia = createDiyPublicMediaConsumer(() => props.widgetObj.widgetParams[0].typeOptions.dataJson.hdrPath)
+const gltfMedia = createDiyPublicMediaConsumer(() => props.widgetObj.widgetParams[0].typeOptions.dataJson.gltfPath)
+function disposeLateGltf(gltf) {
+  gltf?.scene?.traverse(object => {
+    object.geometry?.dispose?.()
+    for (const material of (Array.isArray(object.material) ? object.material : [object.material])) {
+      if (!material) continue
+      for (const value of Object.values(material)) if (value?.isTexture) value.dispose?.()
+      material.dispose?.()
+    }
+  })
+}
 
 //日期区间
 const dateRange = ref()
@@ -185,8 +199,11 @@ function selectVariant(scene, parser, extension, variantName) {
 }
 
 // 渲染背景贴图, IsRenderGltf 判断是否需要渲染模型
-function renderHdr(IsRenderGltf) {
-  new RGBELoader().load(selHdr.value, function (texture) {
+async function renderHdr(IsRenderGltf) {
+  const ticket = await hdrMedia.select()
+  if (!ticket || !hdrMedia.current(ticket)) return
+  const load = url => new RGBELoader().load(url, function (texture) {
+    if (!hdrMedia.current(ticket)) { texture.dispose?.(); return }
     texture.mapping = THREE.EquirectangularReflectionMapping
     scene.background = texture
     scene.environment = texture
@@ -195,17 +212,25 @@ function renderHdr(IsRenderGltf) {
     if (IsRenderGltf) {
       renderGltf()
     }
+  }, undefined, () => {
+    const fallback = hdrMedia.fallback(ticket)
+    if (fallback !== null) load(fallback)
   })
+  load(ticket.url)
 }
 
 // 渲染模型
-function renderGltf() {
+async function renderGltf() {
+  // Native Ready requires the full immutable dependency group before this URL is returned.
+  const ticket = await gltfMedia.select()
+  if (!ticket || !gltfMedia.current(ticket)) return
   // 清除之前的模型
   scene.remove(...scene.children.filter((child) => child.type === 'Group'))
 
   // 加载 glTF 模型
   const loader = new GLTFLoader() // 设置模型路径
-  loader.load(selGltf.value, function (gltf) {
+  const load = url => loader.load(url, function (gltf) {
+    if (!gltfMedia.current(ticket)) { disposeLateGltf(gltf); return }
     gltf.scene.scale.set(scale.value, scale.value, scale.value) // 缩放模型
     model = gltf.scene
     scene.add(model) // 将模型添加到场景中
@@ -240,7 +265,11 @@ function renderGltf() {
       }
     }
     render() // 重新渲染场景
+  }, undefined, () => {
+    const fallback = gltfMedia.fallback(ticket)
+    if (fallback !== null) load(fallback)
   })
+  load(ticket.url)
 }
 
 /**
@@ -372,7 +401,13 @@ onMounted(() => {
   }
 })
 
+watch(publicMediaContext, () => {
+  hdrMedia.invalidate(); gltfMedia.invalidate()
+  if (scene) renderHdr(true)
+})
+
 onUnmounted(() => {
+  hdrMedia.dispose(); gltfMedia.dispose()
   // 修复内存泄漏：取消动画、dispose controls、释放场景中的 geometry/material/texture
   if (animationId) {
     cancelAnimationFrame(animationId)

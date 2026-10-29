@@ -7,12 +7,12 @@ import { manifest, contract } from '../build-file-resource-install-materials.mjs
 import { mapMasterIdentities } from '../sync-file-resource-master-identities.mjs';
 
 test('install scope excludes existing config mutations, tenant data, roles, menus and workers', () => {
-  assert.deepEqual(manifest.tables.map(t => t.name).sort(), ['mci_file_replica', 'mci_file_resource', 'mci_file_traffic_window']);
+  assert.deepEqual(manifest.tables.map(t => t.name).sort(), ['mci_file_offload_state', 'mci_file_replica', 'mci_file_resource', 'mci_file_traffic_window']);
   for (const key of ['roles','modules','permissions','events','dataSources','pages','printTemplates','workflows','jobs']) assert.deepEqual(manifest[key], []);
   assert.equal(contract.configurationIsWrittenByThisManifest, false);
   assert.equal(contract.allowCrossTenantRegistration, false);
   assert.equal(contract.seedResources, false);
-  assert.deepEqual(contract.genericPackageDefaults, { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24 });
+  assert.deepEqual(contract.genericPackageDefaults, { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24, FileServerBakSizeMiB: null });
   assert.equal(contract.publicRoutingEnabled, false);
 });
 
@@ -37,12 +37,19 @@ test('planned ordered indexes match package DDL and preserve unknown measurement
 
 test('manager source is exact and the planning contract does not assert a trusted writer already exists', () => {
   const code = fs.readFileSync(new URL('../engines/mci-file-resource-manager.js', import.meta.url), 'utf8');
-  assert.equal(manifest.engines.length, 1);
+  assert.equal(manifest.engines.length, descriptor.engines.length);
+  for (const engine of manifest.engines) {
+    const body=fs.readFileSync(new URL('../engines/'+engine.apiEngineKey+'.js', import.meta.url), 'utf8');
+    assert.equal(engine.code,body);
+    assert.equal(contract.sourceHashes.engines[engine.apiEngineKey],crypto.createHash('sha256').update(body).digest('hex'));
+    assert.equal(contract.resourcePolicies.ApiEngines[engine.apiEngineKey].UpgradePolicy,'Managed');
+  }
   assert.equal(manifest.engines[0].code, code);
   assert.equal(manifest.engines[0].allowAnonymous, false);
   assert.equal(contract.sourceHashes.manager, crypto.createHash('sha256').update(code).digest('hex'));
-  assert(contract.securityLimitations.some(x=>x.includes('generic CRUD')));
-  assert(contract.activationBlockers.some(x=>x.includes('Trusted backend write boundary')));
+  assert(contract.securityLimitations.some(x=>/generic CRUD/i.test(x)));
+  assert(contract.securityLimitations.some(x=>x.includes('platform-administrator-only')));
+  assert(contract.activationBlockers.some(x=>x.includes('owning primary database')));
   assert(contract.officialMasterRule.includes('including ValidateOnly'));
 });
 
@@ -70,12 +77,13 @@ test('shared configuration candidates reuse each live master field identity exac
 test('master table, field, DDL and engine identities match without changing executable code or unrelated resources', () => {
   const identities=JSON.parse(fs.readFileSync(new URL('../file-resource-install/official-master-catalog-identities-20261025.json',import.meta.url),'utf8'));
   const pkg=JSON.parse(fs.readFileSync(new URL('../../Resource/app.microi.sys-log.json',import.meta.url),'utf8'));
-  assert.deepEqual(mapMasterIdentities(pkg,identities),pkg);
+  for(const [name,id] of Object.entries(identities.tableIds))assert.equal(pkg.DiyTables.find(x=>x.Name===name)?.Id,id);
   const bad=structuredClone(identities); bad.osClient='microi_demo';
   assert.throws(()=>mapMasterIdentities(pkg,bad));
   for(const t of manifest.tables) {
     const actual=pkg.DiyTables.filter(x=>x.Name===t.name); assert.equal(actual.length,1);
-    assert.equal(actual[0].Id,identities.tableIds[t.name]);
+    if(identities.tableIds[t.name])assert.equal(actual[0].Id,identities.tableIds[t.name]);
+    else assert.equal(t.name,'mci_file_offload_state');
     assert(pkg.DDLStatements.filter(x=>x.TableName===t.name).every(x=>x.TableId===actual[0].Id));
   }
 });

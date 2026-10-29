@@ -120,6 +120,8 @@ namespace Microi.net
             "mci_runtime_installation",
             // 流式发布门禁的可信转换动作拥有该物理审计台账。
             "mci_app_stream_gate_transition",
+            // 原生分流签名状态含停用/撤权和旧发布前缀；普通CRUD不得读取或重放旧回执。
+            "mci_file_offload_state",
             "mci_security_ip_block",
             "mci_spider_account",
             "mci_spider_profile",

@@ -3,19 +3,19 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 
-export const publicResourceRuntimeEngines = ['mci-file-resource-runtime', 'mci-file-resource-public-url'];
+export const publicResourceRuntimeEngines = ['mci-file-resource-runtime', 'mci-file-resource-public-url', 'mci-file-resource-archive-download'];
 export function configurePublicResourceRuntime(input) {
   const pkg = structuredClone(input);
   assert.equal(pkg.PackageInfo.AppId, 'app.microi.sys-log');
   for (const key of publicResourceRuntimeEngines) {
     const code = fs.readFileSync(new URL(`../PlatformService/engines/${key}.js`, import.meta.url), 'utf8');
-    const anonymous = key === 'mci-file-resource-public-url';
+    const anonymous = key === 'mci-file-resource-public-url' || key === 'mci-file-resource-archive-download';
     const index = pkg.SysApiEngines.findIndex(row => row.ApiEngineKey === key);
     const prior = index >= 0 ? pkg.SysApiEngines[index] : null;
-    const engine = { Id: prior?.Id || crypto.createHash('sha256').update('public-resource-offload/2|' + key).digest('hex').slice(0, 32),
-      ApiEngineKey: key, ApiName: anonymous ? '公开热点下载地址选择' : '热点公开资源采集复制与分流', ApiAddress: '/apiengine/' + key,
+    const engine = { Id: prior?.Id || crypto.createHash('sha256').update((key === 'mci-file-resource-archive-download' ? 'managed-file-resource/1|engine/' : 'public-resource-offload/2|') + key).digest('hex').slice(0, 32),
+      ApiEngineKey: key, ApiName: prior?.ApiName || (key === 'mci-file-resource-archive-download' ? '历史安装包公开下载' : anonymous ? '公开热点下载地址选择' : '热点公开资源采集复制与分流'), ApiAddress: '/apiengine/' + key,
       ApiV8Code: code, Version: code.match(/Version:\s*(v\d+\.\d+\.\d+)/)?.[1] || 'v1.0.0', IsEnable: 1, StopHttp: 0, AllowAnonymous: anonymous ? 1 : 0,
-      V8Unlimited: 1, V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]',
+      V8Unlimited: 1, V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: key === 'mci-file-resource-archive-download' ? 'HTTP' : 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]',
       Lock: 0, Timeout: anonymous ? 15 : 60, LimitRecursion: 200, LimitMemory: 128, MaxStatements: 5000000 };
     if (index >= 0) pkg.SysApiEngines[index] = engine; else pkg.SysApiEngines.push(engine);
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};

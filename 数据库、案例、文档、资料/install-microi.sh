@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-10-30 00:45:16
+# 版本：v2026-10-30 01:37:00
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -31,6 +31,10 @@
 
 set -e
 
+# 离线入口在完整包校验后提供本地依赖；在线用户不加载第二份业务安装流程。
+if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  source "${MICROI_OFFLINE_ROOT}/offline/offline-functions.sh"
+fi
 
 # Ops 写入的镜像摘要覆盖始终紧随原编排，临时修复覆盖仍拥有最后优先级。
 microi_compose() {
@@ -57,6 +61,10 @@ microi_compose() {
 }
 
 microi_install_ops() {
+  if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+    microi_offline_install_panel
+    return $?
+  fi
   local ops_image="${MICROI_INSTALL_OPS_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2}"
   local ops_port="${OPS_HTTP_PORT:-61880}"
   local ops_initial_mode=Notify
@@ -1333,7 +1341,8 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-10-30 00:45:16"
+SCRIPT_VERSION="v2026-10-30 01:37:00"
+
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
 MINIMUM_PLATFORM_SERVER_VERSION="6.9.8.6"
@@ -1353,6 +1362,10 @@ if [ -n "${MICROI_INSTALL_API_IMAGE_OVERRIDE:-}" ]; then
   APP_API_PULL_POLICY="never"
 fi
 if [ -n "${MICROI_INSTALL_CLIENT_IMAGE_OVERRIDE:-}" ]; then
+  APP_CLIENT_PULL_POLICY="never"
+fi
+if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  APP_API_PULL_POLICY="never"
   APP_CLIENT_PULL_POLICY="never"
 fi
 OCR_IMAGE="${MICROI_INSTALL_OCR_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/paddlex-ocr:3.6.1-paddle3.2.2-cpu}"
@@ -2673,6 +2686,10 @@ MINIO_MC_CONFIG_DIR=""
 API_LIVENESS_READY=0
 API_READINESS_READY=0
 OCR_INSTALL_SUPPORTED=1
+if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  OCR_INSTALL_SUPPORTED=0
+  OCR_INSTALL_STATUS='核心离线包不含 OCR 模型'
+fi
 OCR_INSTALL_STATUS="待安装"
 OCR_SERVICE_READY=0
 OCR_SAAS_CONFIG_READY=0
@@ -3059,6 +3076,10 @@ trap 'on_install_exit "$?"' EXIT
 # 维护名称、Dos.ORM 数据库类型和发布包名称，避免选择菜单与下载地址漂移。
 configure_database_profile() {
   local choice="${1:-1}"
+  if [ -n "${MICROI_OFFLINE_ROOT:-}" ] && [ "$choice" != 1 ]; then
+    echo 'Microi：本离线包只包含 MySQL 5.7，不能选择未打包的数据库。' >&2
+    return 1
+  fi
 
   DATABASE_CHOICE="${choice}"
   DATABASE_AUTO_INSTALL_SUPPORTED=0
@@ -3179,6 +3200,56 @@ configure_database_profile() {
   esac
 
   SQL_ZIP_URL="${SQL_ZIP_BASE_URL}/${SQL_ZIP_FILE_NAME}"
+  SQL_ZIP_NAS_RESOLVER_URL="https://api.microi.net/apiengine/mci-file-resource-empty-database-download--OsClient--iTdos--?Database=${DATABASE_ENGINE_KEY}"
+}
+
+# 解析当前不可变 NAS 副本；正文优先从 hub 下载，失败后才使用官方 CDN。
+# 不写死某次发布的临时副本路径，也不把过期副本误当作最新版空库。
+download_official_database_package() {
+  local destination="$1" headers="" nas_url="" expected_sha="" expected_size=""
+  local actual_sha="" actual_size=""
+  headers=$(curl --silent --show-error --fail --include --connect-timeout 5 --max-time 12 \
+    "${SQL_ZIP_NAS_RESOLVER_URL}" 2>/dev/null || true)
+  nas_url=$(printf '%s\n' "${headers}" | awk 'tolower($1)=="location:" {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print; exit}')
+  expected_sha=$(printf '%s\n' "${headers}" | sed -n 's/.*"Sha256":"\([a-f0-9]\{64\}\)".*/\1/p' | head -n 1)
+  expected_size=$(printf '%s\n' "${headers}" | sed -n 's/.*"Size":\([1-9][0-9]*\).*/\1/p' | head -n 1)
+  if [[ "${nas_url}" =~ ^https://hub\.microi\.net:1120/itdos/_microi-hotspot/public/v3/itdos/[a-f0-9]{64}/[a-f0-9]{64}/[a-f0-9]{32}/install/[A-Za-z0-9_.-]+$ ]] \
+    && [[ "${nas_url}" == */install/"${SQL_ZIP_FILE_NAME}" ]] \
+    && [[ "${expected_sha}" =~ ^[a-f0-9]{64}$ ]] && [[ "${expected_size}" =~ ^[1-9][0-9]{0,9}$ ]]; then
+    echo 'Microi：优先从 hub.microi.net 下载当前官方空数据库...'
+    if curl --fail --location --max-redirs 3 --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 600 --speed-time 20 --speed-limit 1024 \
+      --retry 1 --retry-delay 1 --output "${destination}" "${nas_url}"; then
+      actual_sha=$(sha256sum "${destination}" | awk '{print $1}')
+      actual_size=$(wc -c < "${destination}" | tr -d ' ')
+      if [ "${actual_sha}" = "${expected_sha}" ] && [ "${actual_size}" = "${expected_size}" ]; then
+        SQL_DOWNLOAD_SOURCE='NAS'
+        echo 'Microi：NAS 空库 SHA-256 与大小校验通过 ✓'
+        return 0
+      fi
+      echo 'Microi：NAS 空库完整性校验失败，切换官方 CDN。'
+    else
+      echo 'Microi：hub.microi.net 不可用，切换官方 CDN。'
+    fi
+  else
+    expected_sha=''
+    expected_size=''
+    echo 'Microi：当前 NAS 副本尚不可用，使用官方 CDN 兜底。'
+  fi
+  : > "${destination}"
+  if ! curl --fail --location --max-redirs 3 --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 600 --speed-time 20 --speed-limit 1024 \
+    --retry 3 --retry-delay 2 --output "${destination}" "${SQL_ZIP_URL}"; then
+    echo 'Microi：错误：官方空数据库下载失败。' >&2
+    return 1
+  fi
+  if [ -n "${expected_sha}" ]; then
+    actual_sha=$(sha256sum "${destination}" | awk '{print $1}')
+    actual_size=$(wc -c < "${destination}" | tr -d ' ')
+    if [ "${actual_sha}" != "${expected_sha}" ] || [ "${actual_size}" != "${expected_size}" ]; then
+      echo 'Microi：错误：CDN 尚未同步当前空库，完整性校验失败；停止导入。' >&2
+      return 1
+    fi
+  fi
+  SQL_DOWNLOAD_SOURCE='CDN'
 }
 
 external_service_host_is_safe() {
@@ -3630,6 +3701,7 @@ print_database_profile() {
   echo "SQL_ZIP_FILE_NAME=${SQL_ZIP_FILE_NAME}"
   echo "SQL_FILE_NAME=${SQL_FILE_NAME}"
   echo "SQL_ZIP_URL=${SQL_ZIP_URL}"
+  echo "SQL_ZIP_NAS_RESOLVER_URL=${SQL_ZIP_NAS_RESOLVER_URL}"
   echo "AUTO_INSTALL_SUPPORTED=${DATABASE_AUTO_INSTALL_SUPPORTED}"
   echo "LICENSED_IMAGE_ENV=${DATABASE_LICENSED_IMAGE_ENV}"
   echo "DATABASE_IMAGE=${DATABASE_IMAGE}"
@@ -4209,6 +4281,15 @@ verify_container_shared_resource_pool() {
 # MySQL 与整套 Microi 服务共机部署，缓冲池保留 Redis/Mongo/API/系统空间；
 # CPU 决定 I/O 线程；连接是容量而非同时执行 SQL 的核数，不能仅按 CPU 限至 200。
 # 真实块设备 ROTA 决定 SSD/HDD I/O 参数；内存规划仍优先于推荐连接上限。
+write_mysql_server_config() {
+  local config_file="$1"
+  generate_mysql_config > "$config_file" || return $?
+  # 服务端配置不含密码，容器内 mysql 用户必须可读；离线入口使用 umask 077，
+  # 若不显式设置权限，mysqld 会静默忽略 lower_case_table_names 并在升级时找不到 Sys_Config。
+  # 连接凭据文件和含密码的 Compose 仍单独保持 0600。
+  chmod 0644 "$config_file" || return $?
+}
+
 generate_mysql_config() {
   local total_mem_mb="${MICROI_HOST_MEMORY_MB_OVERRIDE:-}"
   local logical_cpus="${MICROI_HOST_LOGICAL_CPUS_OVERRIDE:-}"
@@ -4629,7 +4710,10 @@ if [ -z "${LAN_IP}" ]; then
 fi
 echo "Microi：获取局域网IP: ${LAN_IP} ✓"
 
-PUBLIC_IP=$(curl -s --connect-timeout 5 ifconfig.me 2>/dev/null || echo "")
+PUBLIC_IP=''
+if [ -z "${MICROI_OFFLINE_ROOT:-}" ]; then
+  PUBLIC_IP=$(curl -s --connect-timeout 5 ifconfig.me 2>/dev/null || echo "")
+fi
 if [ -n "${PUBLIC_IP}" ]; then
   echo "Microi：获取公网IP: ${PUBLIC_IP}"
 else
@@ -4640,7 +4724,12 @@ fi
 echo ''
 echo 'Microi：您是想在公网访问系统还是内网访问？公网请做好端口开放。'
 echo 'Microi：输入 g 以公网IP安装，输入 n 以内网IP安装：'
-read -r install_type
+if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  install_type=n
+  echo 'Microi：离线安装固定使用内网地址，不探测公网。'
+else
+  read -r install_type
+fi
 
 if [ "$install_type" == "g" ]; then
   if [ -z "${PUBLIC_IP}" ]; then
@@ -4837,7 +4926,12 @@ MICROI_DISABLED_VECTOR_INSTALL_PROMPT
 echo ''
 echo 'Microi：是否安装开源 LibreTranslate 翻译服务？'
 echo 'Microi：默认是 1（安装），一般情况请直接按 Enter 使用吾码官方推荐配置；输入 0 跳过：'
-read -r install_libretranslate
+if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  install_libretranslate=0
+  echo 'Microi：核心离线包不启用需要联网下载语言模型的翻译服务。'
+else
+  read -r install_libretranslate
+fi
 install_libretranslate="${install_libretranslate:-1}"
 
 LIBRETRANSLATE_SUPPORTED_LANGS="zh zt en ja ko vi th id ms tl hi ur ar ru de fr es pt it nl tr pl uk"
@@ -5861,8 +5955,15 @@ run_mysql_client() {
   if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
     run_mysql_api_client "${use_database}" "$@"
   else
-    docker exec -e MYSQL_PWD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" \
-      mysql --default-character-set=utf8mb4 -u"${DATABASE_USER}" \
+    # 官方镜像初始化阶段会先开临时 Unix socket，关闭后才启动最终 TCP 服务。
+    # 就绪检查和后续 SQL 统一使用 TCP，避免探针误命中临时服务后导入随机失败。
+    # 新建容器已有 MYSQL_ROOT_PASSWORD，只在容器内导出，不把秘密放进 docker 参数。
+    docker exec -i "${DATABASE_CONTAINER_NAME}" /bin/sh -c '
+      set -e
+      [ -n "${MYSQL_ROOT_PASSWORD:-}" ] || exit 1
+      export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+      exec mysql --protocol=TCP --host=127.0.0.1 --default-character-set=utf8mb4 "$@"
+    ' microi-mysql-client --port="${DATABASE_INTERNAL_PORT}" --user="${DATABASE_USER}" \
       "${database_args[@]}" "$@"
   fi
 }
@@ -5990,7 +6091,7 @@ mkdir -p "${DATABASE_DIR}"
 
 case "${DATABASE_CHOICE}" in
   1|2)
-    generate_mysql_config > "${DATABASE_DIR}/my_microi.cnf"
+    write_mysql_server_config "${DATABASE_DIR}/my_microi.cnf"
     cat > "${DATABASE_DIR}/docker-compose.yml" <<EOF
 services:
   ${DATABASE_CONTAINER_NAME}:
@@ -6475,11 +6576,25 @@ ensure_runtime_main_tenant() {
       ;;
   esac
 
-  state_readback=$(database_exec_sql "${state_sql}" 2>&1 || true)
+  if ! state_readback=$(database_exec_sql "${state_sql}" 2>&1); then
+
+    echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+
+    return 1
+
+  fi
+  # 在任何模板认领/停用之前拒绝歧义，避免先改数据再发现目标三元组重复。
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_DUPLICATE:[0-9]+[[:space:]]*$'; then
+    echo "Microi：错误：活动主租户 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK} 存在多条，已停止安装。" >&2
+    return 1
+  fi
   if [ "${SQL_SOURCE_MODE}" = 'official' ] \
-    && printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_MISSING'; then
-    official_template_readback=$(database_exec_sql "${official_template_state_sql}" 2>&1 || true)
-    if ! printf '%s\n' "${official_template_readback}" | grep -q 'MICROI_OFFICIAL_TEMPLATE_UNIQUE'; then
+    && printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_MISSING[[:space:]]*$'; then
+    if ! official_template_readback=$(database_exec_sql "${official_template_state_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${official_template_readback}" | grep -Eq '^[[:space:]]*MICROI_OFFICIAL_TEMPLATE_UNIQUE[[:space:]]*$'; then
       echo 'Microi：错误：官方空数据库缺少唯一的 iTdos/Product/Internal 主租户模板，已停止安装。'
       printf '%s\n' "${official_template_readback}" | tail -20
       return 1
@@ -6496,23 +6611,29 @@ ensure_runtime_main_tenant() {
       echo 'Microi：错误：停用旧版官方空数据库遗留的其它空租户模板失败。'
       return 1
     fi
-    official_template_readback=$(database_exec_sql "${official_template_verify_sql}" 2>&1 || true)
-    if ! printf '%s\n' "${official_template_readback}" | grep -q 'MICROI_OFFICIAL_TEMPLATE_RESIDUE_ZERO'; then
+    if ! official_template_readback=$(database_exec_sql "${official_template_verify_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${official_template_readback}" | grep -Eq '^[[:space:]]*MICROI_OFFICIAL_TEMPLATE_RESIDUE_ZERO[[:space:]]*$'; then
       echo 'Microi：错误：官方空数据库仍存在启用但未被认领的 iTdos 空租户模板。'
       printf '%s\n' "${official_template_readback}" | tail -20
       return 1
     fi
     echo 'Microi：旧版官方包中的其它 iTdos 空租户模板已停用并回读为零 ✓'
-    state_readback=$(database_exec_sql "${state_sql}" 2>&1 || true)
+    if ! state_readback=$(database_exec_sql "${state_sql}" 2>&1); then
+      echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+      return 1
+    fi
   fi
 
-  if printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_DUPLICATE:'; then
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_DUPLICATE:[0-9]+[[:space:]]*$'; then
     echo "Microi：错误：活动主租户 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK} 存在多条，无法安全选择。"
     echo 'Microi：请先恢复原始数据库备份或人工合并重复主租户；安装器不会删除或覆盖不明确的数据。'
     return 1
   fi
 
-  if printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_MISSING'; then
+  if printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_MISSING[[:space:]]*$'; then
     tenant_id=$(generate_uuid)
     case "${DATABASE_CHOICE}" in
       1|2)
@@ -6533,7 +6654,7 @@ ensure_runtime_main_tenant() {
       return 1
     fi
     echo "Microi：恢复库中不存在目标主租户，已创建 ${OS_CLIENT}/${RUNTIME_OS_CLIENT_TYPE}/${RUNTIME_OS_CLIENT_NETWORK}；数据库与 Redis/MongoDB 连接继续由编排启动项提供 ✓"
-  elif ! printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_UNIQUE'; then
+  elif ! printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_UNIQUE[[:space:]]*$'; then
     echo 'Microi：错误：无法读取 sys_osclients 主租户状态，已停止以保护恢复库。'
     printf '%s\n' "${state_readback}" | tail -20
     return 1
@@ -6543,8 +6664,11 @@ ensure_runtime_main_tenant() {
     echo 'Microi：错误：规范化目标主租户 ClientName/AuthSecret 失败。'
     return 1
   fi
-  state_readback=$(database_exec_sql "${verify_sql}" 2>&1 || true)
-  if ! printf '%s\n' "${state_readback}" | grep -q 'MICROI_MAIN_TENANT_READY'; then
+  if ! state_readback=$(database_exec_sql "${verify_sql}" 2>&1); then
+    echo 'Microi：错误：主租户状态 SQL 读取失败，停止后续安装。' >&2
+    return 1
+  fi
+  if ! printf '%s\n' "${state_readback}" | grep -Eq '^[[:space:]]*MICROI_MAIN_TENANT_READY[[:space:]]*$'; then
     echo 'Microi：错误：主租户创建/更新后回读不唯一，已停止后续安装。'
     return 1
   fi
@@ -6604,8 +6728,7 @@ if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
 else
   SQL_ZIP_FILE=$(mktemp "/tmp/${SQL_ZIP_FILE_NAME}.XXXXXX")
   SQL_ZIP_IS_TEMP=1
-  echo "Microi：下载数据库备份文件：${SQL_ZIP_URL}"
-  curl --fail --location --retry 3 --retry-delay 2 --output "${SQL_ZIP_FILE}" "${SQL_ZIP_URL}"
+  download_official_database_package "${SQL_ZIP_FILE}"
 fi
 
 # 二次校验可防止预检后文件被替换；unzip -p 输出到固定文件名，不信任 ZIP 内路径。

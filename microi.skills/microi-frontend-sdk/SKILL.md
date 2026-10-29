@@ -192,3 +192,15 @@ uni.request({ url: apiBase + '/apiengine/' + key, header: { Token: token } });
 - 根因：SDK 将 `Id` 从业务行模型 `_RowModel` 中移出后只写到请求外层；外层 Id 可用于接口寻址，但不会稳定进入表单事件的 `V8.Form`。
 - 通用规则：新增请求遇到 `Id` 时必须同时保留 `request.Id` 与 `request._RowModel.Id`；服务端涉及父子表聚合或删除的事件还必须对父 Id 做非空熔断，禁止使用空值或 `Like` 查询子表。
 - 自动化检查：FormEngine 写入契约测试必须断言预生成 Id 在请求外层和 `_RowModel` 中完全一致，并覆盖后端事件在空 Id 时拒绝执行、有效 Id 时只查询对应子记录。
+
+## 公有媒体异步入口与同步兼容
+
+- `assetUrl` 是同步兼容 API，不能用它声称 NAS 路由已经生效。公有媒体先等待 `resolvePublicResource(value,{private:false})`，或者将明确的上传元数据 `{Path,Limit:false}` 交给 `resolveFileUrl`；首个 `src` / Three.js loader 调用必须等结果后才设置，避免先 OSS 再 NAS 双下载。
+- 同一个 SDK 实例应配置当前 `apiBase/osClient/fileServer/fileServerBak`；租户或 API 切换时调用 `configure`。带明确私有标记、`Limit` 非 `false`、签名 URL 和未知类型保留旧访问链路；匿名 HTTPS 字符串只可作为原本公开媒体消费者的候选发现，不构成公开授权。
+- 复用单一 `public-resource-router.mjs` 生成的 SDK 内嵌实现，不另写别名白名单或拼接 NAS 地址。变更路由器后用 `node microi.skills/scripts/sync-public-resource-router.mjs --write` 更新三份已存在的内嵌区块，再以不带 `--write` 的命令验证；该工具不重置各 SDK 的其它差异。`AliasCandidates` 仅发现；实际选择必须通过同源 `PublicSourceUrlRoutes/1`，由后端核对当前来源、公有 ACL、版本、完整依赖组、Ready 与健康，并绑定精确原 URL、最长 60 秒。
+- NAS 加载失败时调用 `reportPublicResourceFailure`，当前元素最多回退一次到原地址；源值/租户改变与卸载后丢弃迟到结果。GLTF/GLB 不得仅凭入口文件 Ready 改写整组依赖。
+- PageEngine 图片、视频、HDR/GLTF 组件可复用实例级媒体控制器。旧 HTML、`srcset`、CSS URL、任意脚本和平台 bootstrap 不属于全局替换范围，不挂全局 fetch/DOM 拦截器。独立应用必须更新实际内嵌 SDK 并重新发布，不能把模板更新等同存量应用已升级。
+- 验收分别记录纯路由/SDK/SFC 测试、实际客户端发布、运行时请求与完整日账单。原生能力和真实浏览器链路未执行时必须保留未验收状态。
+
+
+- HTML 媒体只在拥有的 PageEngine/RichText 容器内、插入 DOM 前用惰性 template 投影，复用 resolver 和 sanitizer，私有/签名及 srcset/CSS/脚本不改。hydration 用编辑器原生 disable 锁并禁用源码/附件入口，旧响应不得回填或释放新锁；源码 Edit→等待 View→Edit 同步取消旧轮。保存 canonicalize 回原 URL，错误只在当前容器最多一次回退，真实浏览器首请求与编辑保存另验。

@@ -78,7 +78,7 @@ test('上传成功结果按照片顺序复用，失败或未完成状态阻止�
   const second = createCheckinPhoto({ path: 'b.jpg' }, { clientId: 'b' })
   updateCheckinPhotoUploadState(first, 'passed', { data: { Path: '/xjy/a.jpg' } })
   updateCheckinPhotoUploadState(second, 'checking', { data: { Path: '/xjy/b.jpg', ContentSecurityStatus: 'Pending' } })
-  assert.deepEqual(getUploadedCheckinPhotoData([first, second]).map((item) => item.Path), ['/xjy/a.jpg', '/xjy/b.jpg'])
+  assert.throws(() => getUploadedCheckinPhotoData([first, second]), /审核/)
   updateCheckinPhotoUploadState(second, 'queued')
   assert.throws(() => getUploadedCheckinPhotoData([first, second]), /正在上传/)
   updateCheckinPhotoUploadState(second, 'error', { error: { Msg: '网络异常' } })
@@ -176,6 +176,7 @@ test('重试生成新审核后，旧审核迟到结果不能覆盖新照片状�
   await page.drainPhotoUploadQueue()
   await flushAsync()
   assert.equal(photo.uploadState, 'checking')
+  photo.uploadState = 'error'
   page.retryPhoto(photo.clientId)
   await flushAsync()
   assert.equal(uploads, 2)
@@ -186,6 +187,34 @@ test('重试生成新审核后，旧审核迟到结果不能覆盖新照片状�
   await flushAsync()
   assert.equal(photo.uploadState, 'passed')
   assert.equal(photo.uploadedData.ContentSecurityReviewId, 'new-review')
+})
+
+test('短轮询仍待审时阻止提交，刷新复用审核编号且不重复上传或叠加查询', async () => {
+  let uploads = 0
+  let calls = 0
+  const refresh = deferred()
+  const page = createPageRuntime({
+    async uploadFiles() { uploads++; return [uploadResult(reviewData())] },
+    async waitForContentSecurityBatch(ids, options) {
+      assert.equal(options.deferContentSecurityReview, true)
+      assert.deepEqual(Array.from(ids), ['review-1'])
+      if (++calls === 1) return { Items: [{ ReviewId: 'review-1', Status: 'Pending' }] }
+      return refresh.promise
+    }
+  })
+  const photo = addQueuedPhoto(page)
+  await page.drainPhotoUploadQueue()
+  await flushAsync()
+  assert.equal(photo.uploadState, 'checking')
+  assert.throws(() => getUploadedCheckinPhotoData(page.photos), /审核/)
+  page.retryPhoto(photo.clientId)
+  page.retryPhoto(photo.clientId)
+  assert.equal(uploads, 1)
+  assert.equal(calls, 2)
+  refresh.resolve({ Items: [{ ReviewId: 'review-1', Status: 'Passed' }] })
+  await flushAsync()
+  assert.equal(photo.uploadState, 'passed')
+  assert.equal(getUploadedCheckinPhotoData(page.photos)[0].ContentSecurityStatus, 'Passed')
 })
 
 test('拜访页面卸载取消审核轮询，迟到结果不回写照片', async () => {

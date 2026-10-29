@@ -2,7 +2,6 @@ import workspacePaths from './lib/workspace-paths.js'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import { buildTaskScopeWhere, normalizeTaskScope } from '../src/tenants/xjy/task-responsibility.mjs'
 
@@ -29,14 +28,18 @@ test('我参与的和全部有权不会误当成当前待办', () => {
   assert.equal(normalizeTaskScope(undefined, undefined), 'all')
 })
 
-const root = join(import.meta.dirname, '..', '..', 'Microi-V8-Engine', '集福鲤平台 (api.jifulii.com)', 'xjy.Product.Internal')
-const eventSource = readFileSync(join(root, '表单引擎', '售后订单（Diy_ShouhouDD）', '表单V8事件', '后端表单提交前V8事件（SubmitBeforeServerV8）.js'), 'utf8')
+const eventSource = readFileSync(new URL('../src/tenants/xjy/api-engines/after-sales-submit-before.js', import.meta.url), 'utf8')
 const authorizeSource = readFileSync(workspacePaths.findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'shouhoudd_authorize_flow_action'), 'utf8')
 const reassignSource = readFileSync(workspacePaths.findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'shouhoudd_reassign_support'), 'utf8')
 const resolveSource = readFileSync(workspacePaths.findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'shouhoudd_resolve_stage_owners'), 'utf8')
 
 function runCreateEvent(form, rows) {
-  const result = { FormSubmitAction: 'Add', Form: form, Action: { GetDateTimeNow: () => '2026-09-23 12:00:00' }, DbTrans: {},
+  // 此组夹具的客服角色已授权验收；真实权限 SQL 的撤权、角色和商家组合由 after-sales-support.test.mjs 执行。
+  const result = { FormSubmitAction: 'Add', Form: form, Action: { GetDateTimeNow: () => '2026-09-23 12:00:00' },
+    DbTrans: { FromSql() { return {
+      AddInParameter() { return this },
+      ToArray() { return Object.values(rows).filter(row => row.RoleIds && row.State === 1 && row.TenantId === form.TenantId).map(row => ({ Id: row.Id })) }
+    } } },
     FormEngine: { GetFormData({ FormEngineKey, Id }) {
       const row = rows[`${FormEngineKey}:${Id}`]
       return row ? { Code: 1, Data: row } : { Code: 2 }
@@ -81,7 +84,7 @@ test('没有有效客服时保留待分配，不错误指给售后人员', () =>
   delete missing['Sys_User:customer-cs']
   const { form } = runCreateEvent({ TenantId: tenant, DingdanID: 'order', KehuID: 'customer' }, missing)
   assert.equal(form.ShouhouRYID, 'service')
-  assert.equal(form.HouxuFZRID, undefined)
+  assert.equal(form.HouxuFZRID, '')
 })
 
 test('服务端批量新增入口使用同样的订单优先责任人解析', () => {

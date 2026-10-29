@@ -445,6 +445,7 @@
 
 <script setup>
 import { readAiConversation } from "@/utils/ai-conversation-history";
+import { resolvePublicApplicationPreview } from "@/utils/application-preview-entry";
 import { computed, defineAsyncComponent, getCurrentInstance, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDiyStore } from "@/pinia";
@@ -1063,7 +1064,7 @@ function mergeAppSummary(primary, secondary) {
     const merged = { ...(secondary || {}), ...(primary || {}) };
     const currentVersion = [primary, secondary].map(getAppCurrentVersion).sort(compareVersionDesc)[0] || "v1.0.0";
     merged.CurrentVersionNo = formatVersionNo(currentVersion);
-    merged.PreviewUrl = normalizePreviewUrl(primary?.PreviewUrl || primary?.PublishUrl || primary?.PublicUrl || secondary?.PreviewUrl || secondary?.PublishUrl || secondary?.PublicUrl || "");
+    merged.PreviewUrl = normalizePreviewUrl(primary?.PreviewUrl || primary?.PublishUrl || primary?.PublicUrl || secondary?.PreviewUrl || secondary?.PublishUrl || secondary?.PublicUrl || "", null);
     merged.BuildStatus = primary?.BuildStatus || primary?.Status || secondary?.BuildStatus || secondary?.Status || merged.BuildStatus;
     return merged;
 }
@@ -1195,17 +1196,17 @@ function versionLabel(item) {
     return `${formatVersionDisplay(getAppCurrentVersion(item))} · ${status}`;
 }
 
-function getVersionPreviewUrl(item) {
-    return normalizePreviewUrl(item?.PreviewUrl || item?.PublishUrl || item?.PublicUrl || item?.Url || "");
+function getVersionPreviewUrl(item, authority = currentApp.value?.PreviewIdentity) {
+    return normalizePreviewUrl(item?.PreviewUrl || item?.PublishUrl || item?.PublicUrl || item?.Url || "", authority);
 }
 
 function selectVersion(item) {
     if (!item) return;
     selectedVersionKey.value = versionKey(item);
-    const url = getVersionPreviewUrl(item);
+    const url = getVersionPreviewUrl(item, null);
     if (url) {
         previewUrl.value = url;
-        refreshPreviewHtml(url);
+        refreshPreviewHtml(url, null);
         activeView.value = "preview";
     }
     if (currentApp.value) {
@@ -1237,8 +1238,10 @@ async function selectApp(app) {
     runtimePages.value = [];
     appChatMessages.value = [];
     try {
-        const detail = await runAiAppEngine("ai_app_detail", { AppId: app.Id });
-        const selected = detail?.App || app;
+        const [detail, previewIdentity] = await Promise.all([
+            runAiAppEngine("ai_app_detail", { AppId: app.Id }), readPreviewIdentity(app.Id)
+        ]);
+        const selected = { ...(detail?.App || app), PreviewIdentity: previewIdentity };
         currentApp.value = selected;
         const selectedType = selected?.ApplicationType || selected?.AppType;
         previewDeviceMode.value = selectedType === "UniApp" ? "mobile" : "desktop";
@@ -1261,7 +1264,7 @@ async function selectApp(app) {
             selectedVersionKey.value = versionKey(latestVersion);
             previewUrl.value = selectedType === "MicroService" && currentApp.value?.RuntimeBuildVersion
                 ? previewMicroAppEntryUrl.value
-                : getVersionPreviewUrl(latestVersion) || normalizePreviewUrl(selected.PreviewUrl || "");
+                : getCurrentAuthorityPreview(previewIdentity) || getVersionPreviewUrl(latestVersion) || normalizePreviewUrl(selected.PreviewUrl || "");
         } else {
             selectedVersionKey.value = "";
             previewUrl.value = selectedType === "MicroService" && currentApp.value?.RuntimeBuildVersion
@@ -1339,15 +1342,33 @@ async function previewApp(app) {
     }
 }
 
+async function readPreviewIdentity(appId) {
+    try {
+        // ai_app_detail on historical installations omits public/type fields.
+        // Read the exact authorized current-tenant row instead of guessing them.
+        const result = await DiyCommon.FormEngine.GetFormData("sys_microistore", {
+            Id: appId,
+            _SelectFields: ["Id", "AppKey", "ApplicationType", "IsPublic", "PreviewUrl", "PublicPublishPath"]
+        });
+        return Number(result?.Code) === 1 && String(result.Data?.Id || "") === String(appId)
+            ? result.Data : null;
+    } catch { return null; }
+}
+
 async function getPublishedPreviewUrl(app) {
-    const detail = await runAiAppEngine("ai_app_detail", { AppId: app.Id });
+    const identity = [DiyCommon.GetApiBase(), DiyCommon.GetOsClient(), currentUserId.value].join("|");
+    const [detail, authority] = await Promise.all([
+        runAiAppEngine("ai_app_detail", { AppId: app.Id }), readPreviewIdentity(app.Id)
+    ]);
+    if (identity !== [DiyCommon.GetApiBase(), DiyCommon.GetOsClient(), currentUserId.value].join("|")) return "";
     const latestVersion = [...(detail?.Versions || [])]
         .filter((item) => /success|published|done|完成|成功/i.test(String(item?.Status || item?.BuildStatus || "Success")))
         .sort(compareVersionItemsDesc)[0]
         || [...(detail?.Versions || [])].sort(compareVersionItemsDesc)[0];
-    return getVersionPreviewUrl(latestVersion)
-        || normalizePreviewUrl(detail?.App?.PreviewUrl || detail?.App?.PublishUrl || detail?.App?.PublicUrl || "")
-        || normalizePreviewUrl(app?.PreviewUrl || app?.PublishUrl || app?.PublicUrl || "");
+    return getCurrentAuthorityPreview(authority)
+        || getVersionPreviewUrl(latestVersion, authority)
+        || normalizePreviewUrl(detail?.App?.PreviewUrl || detail?.App?.PublishUrl || detail?.App?.PublicUrl || "", authority)
+        || normalizePreviewUrl(app?.PreviewUrl || app?.PublishUrl || app?.PublicUrl || "", authority);
 }
 
 async function backToGallery() {
@@ -1679,24 +1700,44 @@ function makeAppKey(value) {
     return /^[a-z]/.test(key) ? key.slice(0, 80) : `app-${key}`.slice(0, 80);
 }
 
-function normalizePreviewUrl(url) {
+function normalizePreviewUrl(url, authority = currentApp.value?.PreviewIdentity) {
     const value = String(url || "").trim();
     if (!value) return "";
-    if (/^(https?:|data:|blob:)/i.test(value)) return value;
-    if (/^\/[a-z0-9_-]+\/micro-app\/[a-z0-9_-]+\/(?:v\d+\.\d+\.\d+\/)?index\.html$/i.test(value)) {
-        const fileServer = String(DiyCommon.GetFileServer ? DiyCommon.GetFileServer() : "").replace(/\/$/, "");
-        if (fileServer) return `${fileServer}${value}`;
-    }
     const apiBase = String(DiyCommon.GetApiBase ? DiyCommon.GetApiBase() : "").replace(/\/$/, "");
-    if (value.startsWith("/")) {
-        return `${apiBase}${value}`;
+    const fileServer = String(DiyCommon.GetFileServer ? DiyCommon.GetFileServer() : "").replace(/\/$/, "");
+    let original = value;
+    if (!/^(https?:|data:|blob:)/i.test(value)) {
+        if (/^\/[a-z0-9_-]+\/micro-app\/[a-z0-9_-]+\/(?:v\d+\.\d+\.\d+\/)?index\.html$/i.test(value) && fileServer) original = fileServer + value;
+        else if (value.startsWith("/")) original = apiBase + value;
     }
-    return value;
+    return resolvePublicApplicationPreview(original, authority, {
+        apiBase, fileServer, osClient: DiyCommon.GetOsClient ? DiyCommon.GetOsClient() : ""
+    });
 }
 
-async function refreshPreviewHtml(url = previewUrl.value) {
-    const target = normalizePreviewUrl(url);
-    previewUrl.value = target;
+function getCurrentAuthorityPreview(authority) {
+    const declared = authority?.PreviewUrl || authority?.PublicPublishPath || "";
+    const original = normalizePreviewUrl(declared, null);
+    const resolved = normalizePreviewUrl(declared, authority);
+    if (resolved && resolved !== original) return resolved;
+    if (!['1', 'true'].includes(String(authority?.IsPublic ?? '').toLowerCase())
+        || !['web', 'uniapp', 'microservice'].includes(String(authority?.ApplicationType || '').toLowerCase())
+        || !/^[a-z][a-z0-9_-]{1,79}$/i.test(String(authority?.AppKey || ''))
+        || [authority?.OsClient, authority?.SourceTenant].some(value => value && String(value).toLowerCase() !== String(DiyCommon.GetOsClient()).toLowerCase())) return "";
+    // An already-correct current API entry is also preferred over a historical
+    // version row. This branch must not derive an entry from an unknown URL.
+    const expected = String(DiyCommon.GetApiBase()).replace(/\/+$/, '') + '/micro-app/'
+        + encodeURIComponent(String(DiyCommon.GetOsClient())) + '/' + encodeURIComponent(String(authority?.AppKey || '')) + '/index.html';
+    try {
+        const parsed = new URL(resolved);
+        if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password
+            && !parsed.search && parsed.href.split('#')[0] === expected) return resolved;
+    } catch { /* A non-URL retains the old selection behavior. */ }
+    return "";
+}
+
+async function refreshPreviewHtml(url = previewUrl.value, authority = currentApp.value?.PreviewIdentity) {
+    previewUrl.value = normalizePreviewUrl(url, authority);
     previewLoading.value = false;
 }
 

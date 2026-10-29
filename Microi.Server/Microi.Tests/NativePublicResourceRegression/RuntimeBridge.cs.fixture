@@ -1,0 +1,224 @@
+// Test-only partial bridge. This file is excluded from every deliverable overlay/patch.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        private static Binding TestBinding(Fixture f)=>new Binding{Owner="testtenant",Client=new OsClientSecret{OsClientModel=new JObject{
+            ["AliOssPublicEndpoint"]="https://oss-cn-hangzhou.aliyuncs.com",["AliOssPublicBucketName"]="source-bucket"}},
+            Config=new JObject{["FileServerBakThresholdGiB"]=1,["ApiBase"]="https://api.example.test",["FileServer"]="https://files.example.test"},
+            Origin="https://nas.example.test",Bucket="public-bucket",SigningSecret="test-only-signature-key-no-credentials",ConfigHash=new string('c',64),Redis=f.Redis.Db,DeliveryHttp=f.Http,DurableStore=f.Durable};
+        private static async Task Qualify(Binding b,string key,long bytes=1073741824){var end=new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date,TimeSpan.FromHours(8)).ToUniversalTime();
+            await CollectGenericObjectsAsync(b,end.AddDays(-1),end,new Dictionary<string,long>{{key,bytes}},new Lease{FencingToken=100},CancellationToken.None);}
+        private static byte[] Image()=>Enumerable.Range(0,1024).Select(x=>(byte)(x%251)).ToArray();
+        public static async Task RunDraftIntegrationTests()
+        {
+            var hash=new string('a',64);Program.Check(AssetSha256(new JObject{["Hash"]=hash})==hash,"legacy Hash valid");
+            Program.Check(AssetSha256(new JObject{["hash"]=hash.ToUpperInvariant()})==hash,"legacy lowercase alias normalized");
+            Program.Check(AssetSha256(new JObject{["Sha256"]=hash,["Hash"]=new string('b',64)})=="","conflicting aliases rejected");
+            Program.Check(AssetSha256(new JObject{["Sha256"]="bad",["Hash"]=hash})=="","invalid modern alias cannot fall through");
+            Program.Check(AssetSha256(new JObject{["Hash"]=new string('a',32)})=="","MD5 rejected");
+            Program.Check(AssetSha256(new JObject{["Hash"]=123})=="","non-string rejected");
+            var legacyState=new JObject{["Enabled"]=true,["State"]="Ready",["TargetConfigHash"]="c",["Version"]="v",["HealthValidUntilUtc"]=10,["Assets"]=new JArray(new JObject{["Path"]="x.png",["Sha256"]=hash,["Size"]=7})};
+            Program.Check(ReadyAssetMatches(legacyState,"c","v","x.png",new JObject{["Hash"]=hash,["Size"]=7},1),"Ready uses same legacy normalization");
+            Program.Check(!ReadyAssetMatches(legacyState,"c","v","x.png",new JObject{["Hash"]=new string('b',64),["Size"]=7},1),"Ready rejects hash mismatch");
+
+            var f=new Fixture();var b=TestBinding(f);var key="media/picture.png";f.Source.Bytes[key]=Image();
+            await Qualify(b,key,1073741823);Program.Check(await GenericQualificationAsync(b,key)==null,"below threshold not qualified");
+            await Qualify(b,key);Program.Check(await GenericQualificationAsync(b,key)!=null,"exact threshold qualified");
+            var result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")=="Ready","public object actual worker Ready");
+            Program.Check(f.Source.Opens==1&&f.PublicWrites==1&&f.Policies==1,"one source GET, one final copy and verified policy");
+            Program.Check(f.Projection.Any(x=>x.Value<string>("Kind")=="PublicObject"),"native directory projection written");
+            var state=await GenericReadAsync(b,key);var route=await ReadSignedAsync(b,GenericRoot(b)+"route:"+GenericId(key));
+            Program.Check(route?.Value<string>("EntryKey")==key,"signed route index persisted");
+            Program.Check(GenericUrl(b,state,key).StartsWith("https://nas.example.test/public-bucket/_microi-hotspot/public/v3/"),"route recomputed from signed plan");
+            var batch=await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None);
+            var batchData=(JObject)batch.Data;Program.Check(((JArray)batchData["Routes"])[0].Value<bool>("UseBackup"),"actual batch resolver returns verified NAS route");
+            System.IO.File.WriteAllText(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory,"..","..","..","public-routes-fixture.json")),batchData.ToString(Newtonsoft.Json.Formatting.Indented));
+            Program.Check(batchData.SelectToken("Binding.SourceMappings[0].Origin")?.Value<string>()=="https://files.example.test","actual DTO source mapping uses consumer casing");
+            await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(f.Source.Opens==1&&f.PublicWrites==1,"Ready health pass does not redownload OSS");
+            await GenericManageAsync(b,"DisablePublicObject",key,CancellationToken.None);await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check((await GenericReadAsync(b,key)).Value<bool>("Enabled")==false&&f.Source.Opens==1,"disable remains off without recopy");
+            Program.Check(f.Revokes==1&&f.Granted.Count==0&&(await GenericReadAsync(b,key)).Value<string>("RevocationState")=="OwnedPublishedRunsAnonymousDenied","disable revokes old public grant and verifies anonymous denial");
+            await GenericManageAsync(b,"EnablePublicObject",key,CancellationToken.None);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Granted.Count==1&&f.Source.Opens==1&&f.PublicWrites==1,"same version re-enable reauthorizes and re-verifies existing copy without source GET");
+
+            f=new Fixture{UnknownPutOnce=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")!="Ready"&&f.Source.Opens==1,"unknown staging PUT not Ready");
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==1,"unknown PUT resumed from signed hash without second source GET");
+
+            f=new Fixture{ExistenceUnknown=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Source.Opens==0,"unknown target existence never downloads source");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();f.Source.Private.Add(key);await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Source.Opens==0&&f.Policies==0,"private object never copied or exposed");
+            f=new Fixture{BadCors=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&await ReadSignedAsync(b,GenericRoot(b)+"route:"+GenericId(key))==null,"CORS failure never route Ready");
+            f=new Fixture{BadRange=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready","Range failure not Ready");
+            f=new Fixture{CorruptPublic=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Policies==0,"full NAS SHA mismatch blocks public policy");
+            f=new Fixture{ProjectionFails=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&(await GenericReadAsync(b,key)).Value<bool>("ProjectionPending"),"projection failure stays visible, not copy authority");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();f.Source.AfterOpen=k=>f.Source.Versions[k]=new string('d',64);await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Policies==0,"source drift before exposure blocks Ready");
+            f.Source.AfterOpen=null;result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==2,"source drift starts fresh version run");
+
+            f=new Fixture();b=TestBinding(f);key="models/scene.gltf";f.Source.Bytes[key]=Encoding.UTF8.GetBytes("{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"texture.png\"}]}");f.Source.Bytes["models/texture.png"]=Image();await Qualify(b,key);
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==2&&f.PublicWrites==2,"gltf dependency closure copies both actual objects");
+            state=await GenericReadAsync(b,key);Program.Check(((JArray)state["Assets"]).Count==2,"closure pinned in signed Ready receipt");
+            Program.Check(f.PrivateDeletes==2&&f.Objects.Keys.All(x=>x.StartsWith("public:")),"Ready deletes only exact owned private chunks");
+            f=new Fixture{CancelFinalPutOnce=true};b=TestBinding(f);key="media/picture.png";f.Source.Bytes[key]=Image();await Qualify(b,key);
+            try{await PrepareGenericAsync(b,key,CancellationToken.None);throw new Exception("cancellation missing");}catch(OperationCanceledException){}
+            Program.Check(f.Source.Opens==1&&f.PublicWrites==1,"final PUT cancellation preserves uncertain copied object");
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==1&&f.PublicWrites==1,"final PUT cancel resumes via NAS hash without rePUT or OSS GET");
+            f=new Fixture{CancelAnonymousGetNumber=2};b=TestBinding(f);key="models/scene.gltf";f.Source.Bytes[key]=Encoding.UTF8.GetBytes("{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"texture.png\"}]}");f.Source.Bytes["models/texture.png"]=Image();await Qualify(b,key);
+            try{await PrepareGenericAsync(b,key,CancellationToken.None);throw new Exception("cancellation missing");}catch(OperationCanceledException){}
+            state=await GenericReadAsync(b,key);Program.Check(((JArray)state["Assets"]).OfType<JObject>().Count(x=>x.Value<bool?>("PublicDeliveryVerified")==true)==1,"first anonymous asset verification persisted before second cancellation");
+            var gets=f.AnonymousFullGets;result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.AnonymousFullGets==gets+1&&f.Source.Opens==2&&f.PublicWrites==2,"anonymous verification resumes only unfinished asset");
+            f=new Fixture();b=TestBinding(f);key="assets/standalone.js";f.Source.Bytes[key]=Encoding.UTF8.GetBytes("import './chunk.js'");await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Source.Opens==0,"standalone JS without committed dependency manifest fails closed");
+            f=new Fixture();b=TestBinding(f);key="media/picture.png";f.Source.Bytes[key]=Image();await Qualify(b,key);f.Locks.Busy=true;result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(f.Source.Opens==0&&result.Value<string>("LastErrorCode")=="GenericWorkerLeaseUnavailable","busy shared lease performs no storage IO");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);await PrepareGenericAsync(b,key,CancellationToken.None);
+            var previous=await GenericReadAsync(b,key);var previousPrefix=previous.Value<string>("TargetPrefix");f.Source.Versions[key]=new string('e',64);
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);state=await GenericReadAsync(b,key);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Revokes==1&&!f.Granted.Contains(previousPrefix)&&f.Granted.Count==1,"new source version revokes previous owned prefix before publishing");
+            Program.Check(((JArray)state["PublishedRuns"]).Count==2&&((JArray)state["PublishedRuns"])[0].Value<bool>("AnonymousRevoked"),"previous publication ownership retained after reset");
+            f.Source.Private.Add(key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(f.Granted.Count==0&&result.Value<long>("HealthValidUntilUtc")==0,"ACL withdrawal revokes current public prefix");
+            f.Source.Private.Remove(key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Granted.Count==1,"same-version ACL public restoration can recover only through native authorization gate");
+            f=new Fixture{KeepAnonymousPublic=true};b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);await PrepareGenericAsync(b,key,CancellationToken.None);await GenericManageAsync(b,"DisablePublicObject",key,CancellationToken.None);await PrepareGenericAsync(b,key,CancellationToken.None);
+            state=await GenericReadAsync(b,key);Program.Check(state.Value<bool>("RevocationPending")&&state.Value<string>("RevocationState")=="AnonymousRevocationUnverified","other policy grant cannot be called revoked");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);await PrepareGenericAsync(b,key,CancellationToken.None);b.ConfigHash=new string('f',64);await PrepareGenericAsync(b,key,CancellationToken.None);
+            state=await GenericReadAsync(b,key);Program.Check(state.Value<bool>("RevocationPending")&&state.Value<string>("RevocationState")=="PreviousTargetBindingUnavailable"&&f.Source.Opens==1,"target binding change retains old ownership and blocks unknown-target regrant");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();f.Source.Sizes[key]=64L*1024*1024+1;await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.Source.Opens==0,"over64MiB rejected before source body GET");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();await GenericManageAsync(b,"RegisterPublicObject",key,CancellationToken.None);await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready","registered intent proceeds after native threshold");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();f.Source.BlockOpen=true;await Qualify(b,key);var running=PrepareGenericAsync(b,key,CancellationToken.None);await f.Source.OpenStarted.Task;f.Locks.Current.IsLost=true;
+            try{await running;throw new Exception("lost lease did not cancel");}catch(OperationCanceledException){}
+            Program.Check(f.PublicWrites==0,"lease loss cancels in-flight provider IO");
+            f=new Fixture();b=TestBinding(f);f.Source.Bytes[key]=Image();await Qualify(b,key);f.Source.Truncate=true;result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")!="Ready"&&f.PublicWrites==0,"truncated source never final copy");
+            f=new Fixture();b=TestBinding(f);key="models/many.gltf";var images=new JArray();
+            for(var i=0;i<127;i++){images.Add(new JObject{["uri"]="texture"+i+".png"});f.Source.Bytes["models/texture"+i+".png"]=Image();}
+            f.Source.Bytes[key]=Encoding.UTF8.GetBytes(new JObject{["asset"]=new JObject{["version"]="2.0"},["images"]=images}.ToString());await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready","128-dependency actual worker closure ready");
+            f.Source.DelayMilliseconds=50;var timer=System.Diagnostics.Stopwatch.StartNew();batch=await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None);timer.Stop();
+            Program.Check(((JArray)((JObject)batch.Data)["Routes"])[0].Value<bool>("UseBackup")&&timer.ElapsedMilliseconds<5000&&f.Source.MaxMetadata>1&&f.Source.MaxMetadata<=8,"128 actual metadata dependencies validate concurrently within budget");
+            f.Source.DelayMilliseconds=6500;timer.Restart();batch=await ResolvePublicObjectsBoundAsync(b,new[]{key},CancellationToken.None);timer.Stop();
+            Program.Check(!((JArray)((JObject)batch.Data)["Routes"])[0].Value<bool>("UseBackup")&&timer.ElapsedMilliseconds<6000,"noncancellable metadata call cannot hold resolver response beyond budget");
+            await Task.Delay(1800);Program.Check(f.Source.ActiveMetadata==0,"late metadata work releases global semaphore without storage writes");
+            f.Source.DelayMilliseconds=0;f.Redis.ReadDelayMilliseconds=6500;timer.Restart();batch=await ResolvePublicObjectsBoundAsync(b,new[]{key,"other.png"},CancellationToken.None);timer.Stop();
+            Program.Check(((JArray)((JObject)batch.Data)["Routes"]).All(x=>!x.Value<bool>("UseBackup"))&&timer.ElapsedMilliseconds<6000,"noncancellable Redis read cannot exceed total resolver deadline");
+            f=new Fixture();b=TestBinding(f);var appState=new JObject{["SourceTenant"]="testtenant",["AppKey"]="demo",["SourceRevision"]=new string('a',64),["RunId"]=new string('b',32),
+                ["TargetConfigHash"]=b.ConfigHash,["State"]="Ready",["Enabled"]=false,["CopiedFiles"]=1,["Assets"]=new JArray(new JObject{["Path"]="asset.png"})};
+            appState["TargetPrefix"]=AppOwnedPrefix(appState);f.Granted.Add(appState.Value<string>("TargetPrefix"));var appLease=new Lease{FencingToken=500};
+            Program.Check(await RevokeAppPublicationsAsync(b,appState,f.Target,appLease,CancellationToken.None)&&f.Granted.Count==0,"existing signed v2 current prefix adopted and anonymously revoked");
+            Program.Check(appState.Value<string>("State")=="Copying"&&appState.Value<int>("CopiedFiles")==1,"v2 revoke keeps copy checkpoint but requires re-publication");
+            await RecordAppPublicationAsync(b,appState,appLease,true);
+            Program.Check(!((JArray)appState["PublishedRuns"])[0].Value<bool>("AnonymousRevoked"),"v2 before regrant persists renewed ownership");
+            b.ConfigHash=new string('e',64);Program.Check(!await RevokeAppPublicationsAsync(b,appState,f.Target,appLease,CancellationToken.None)&&appState.Value<string>("RevocationState")=="PreviousTargetBindingUnavailable","v2 target reconfiguration preserves unavailable old grant");
+            f=new Fixture();b=TestBinding(f);
+            Program.Check(!await SchedulerOwnsPumpAsync(b),"no scheduler handoff keeps existing host ownership");
+            await WriteSignedFencedAsync(b,RootKey(b)+"scheduler-handoff",new JObject{["JobName"]=ScheduledJobId},new Lease{FencingToken=300});
+            Program.Check(await SchedulerOwnsPumpAsync(b),"signed scheduler handoff persists independently of deleted or paused job rows");
+            foreach(var rows in new[]{new JArray(),new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]=SchedulerApiEngineKey,["JobType"]="1",["Status"]="暂停"}),
+                new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]="other",["JobType"]="1",["Status"]="正常"})})
+            {try{RequireActiveScheduleRows(rows);throw new Exception("unsafe scheduler row accepted");}catch(InvalidOperationException ex){Program.Check(ex.Message=="OffloadScheduleNotActive","deleted paused redirected scheduler cannot execute native pump");}}
+            RequireActiveScheduleRows(new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]=SchedulerApiEngineKey,["JobType"]="1",["Status"]="正常"}));
+            Program.Check(await SchedulerOwnsPumpAsync(b),"rejected schedule does not clear persistent handoff or resume host");
+            var pausedRows=new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]=SchedulerApiEngineKey,["JobType"]="1",["Status"]="暂停"});
+            RequireActiveScheduleRows(pausedRows,false);
+            Program.Check(await SchedulerOwnsPumpAsync(b),"committed paused save may hand off without permitting pump execution");
+            foreach(var invalid in new[]{new JArray(),new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]=SchedulerApiEngineKey,["JobType"]="1",["Status"]="无效"}),
+                new JArray(new JObject{["JobName"]=ScheduledJobId,["ApiEngineKey"]="redirect",["JobType"]="1",["Status"]="暂停"})})
+            {try{RequireActiveScheduleRows(invalid,false);throw new Exception("invalid committed row adopted");}catch(InvalidOperationException ex){Program.Check(ex.Message=="OffloadScheduleNotActive","committed adoption rejects deleted invalid-status and redirected rows");}}
+            var previousOwner=OsClientDefault.OsClient;
+            try { OsClientDefault.OsClient="testtenant";
+                Program.Check(IsScheduleIdentity("TESTTENANT",ScheduledJobId,SchedulerApiEngineKey),"fixed owner schedule identity uses configured owner");
+                Program.Check(!IsScheduleIdentity("child",ScheduledJobId,SchedulerApiEngineKey)&&!IsScheduleIdentity("testtenant",ScheduledJobId,"other"),"save handoff rejects child tenant or redirected entry");
+                var badAdoption=await AdoptSavedScheduleAsync("child",ScheduledJobId,SchedulerApiEngineKey);
+                Program.Check(badAdoption.Code==0&&badAdoption.Msg=="OffloadNativeScheduleContextRequired","invalid save handoff rejected before Bind or storage IO");
+                Program.Check((bool)typeof(V8Engine).GetMethod("IsBlockedMember",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{typeof(ScheduleJobService).GetMethod("SaveAsync")}),"Jint cannot bypass authorized entry via shared schedule-save CLR service");
+
+            } finally { OsClientDefault.OsClient=previousOwner; }
+
+            try{await WriteSignedFencedAsync(b,RootKey(b)+"scheduler-handoff",new JObject{["JobName"]="stale"},new Lease{FencingToken=299});throw new Exception("stale writer accepted");}
+            catch(InvalidOperationException ex){Program.Check(ex.Message=="OffloadScheduleStateNotAcknowledged","actual fenced write rejects late previous owner");}
+            var member=typeof(PublicResourceOffloadRuntime).GetMethod("RunScheduledTickAsync");
+            var memberGuard=typeof(V8Engine).GetMethod("IsBlockedMember",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+            Program.Check((bool)memberGuard.Invoke(null,new object[]{member}),"actual Jint CLR member filter blocks native scheduler bypass");
+            var denied=await RunScheduledTickAsync("wrong-owner",ScheduledJobId,SchedulerApiEngineKey,"run",CancellationToken.None);
+            Program.Check(denied.Code==0&&denied.Msg=="OffloadNativeScheduleContextRequired","scheduler caller context rejects other owner before storage IO");
+            f=new Fixture{BlockProjection=true};b=TestBinding(f);key="media/projection.png";f.Source.Bytes[key]=Image();await Qualify(b,key);
+            using(var projectionBudget=new CancellationTokenSource(100))
+            {try{await PrepareGenericAsync(b,key,projectionBudget.Token);throw new Exception("projection did not cancel");}catch(OperationCanceledException){}}
+            state=await GenericReadAsync(b,key);Program.Check(f.Source.Opens==0&&state.Value<bool>("ProjectionPending"),"hung native projection stops worker wait and preserves pending signed receipt");
+            Program.Check(GenericErrorCode(new InvalidOperationException("CurrentPublicSourceAclRequired"))=="CurrentPublicSourceAclRequired"&&GenericErrorCode(new Exception("credential=secret"))=="GenericReplicaOperationFailed","fixed ACL diagnostic is preserved while arbitrary error text stays hidden");
+            f=new Fixture();b=TestBinding(f);key="media/boundary.mp4";f.Source.Bytes[key]=new byte[64*1024*1024];await Qualify(b,key);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==8&&f.PrivateDeletes==8,"exact64MiB actual bytes complete eight bounded source chunks and owned cleanup");
+            f=new Fixture();b=TestBinding(f);key="media/overflow.png";f.Source.Bytes[key]=Image();await Qualify(b,key);var entry=await f.Source.DescribePublicObjectAsync(b.Client,key,CancellationToken.None);
+            state=new JObject{["ObjectKey"]=key,["State"]="Staging",["Enabled"]=true,["EntrySourceVersion"]=entry.SourceVersion,["StorageBindingHash"]=entry.StorageBindingHash,
+                ["ConfiguredSourceBinding"]=GenericSourceBinding(b),["TargetConfigHash"]=b.ConfigHash,["RunId"]=new string('a',32),["Assets"]=new JArray(),["PendingKeys"]=new JArray(key)};
+            for(var i=0;i<4;i++){var existing="media/full"+i+".png";f.Source.Bytes[existing]=Image();f.Source.Sizes[existing]=64L*1024*1024;
+                var descriptor=JObject.FromObject(await f.Source.DescribePublicObjectAsync(b.Client,existing,CancellationToken.None));descriptor.Remove("ObservedAtUtc");
+                ((JArray)state["Assets"]).Add(new JObject{["ObjectKey"]=existing,["Descriptor"]=descriptor,["Chunks"]=new JArray()});}
+            await GenericWriteAsync(b,state,new Lease{FencingToken=0},CancellationToken.None);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("LastErrorCode")=="GenericDependencyByteLimitExceeded"&&f.Source.Opens==0,"persisted native256MiB closure rejects next object before another source body GET");
+
+            // 用户的一次达标长期偏好：用实际 worker/resolver 验证，数据库 fake 只代替外部持久层。
+            f=new Fixture();b=TestBinding(f);key="media/persistent.png";f.Source.Bytes[key]=Image();await Qualify(b,key);await PrepareGenericAsync(b,key,CancellationToken.None);
+            state=await GenericReadAsync(b,key);var firstPreference=state["OffloadPreference"].ToString();
+            Program.Check(HasPersistentPreference(b,state)&&f.Durable.Rows.ContainsKey(ObjectDurableKey(key)),"first qualified copy durably records signed persistent preference");
+            await Qualify(b,key,1);f.Redis.Strings.Clear();f.Redis.Sets.Clear();b=TestBinding(f);
+            await RestoreDurableIndexesAsync(b,CancellationToken.None);
+            Program.Check(f.Redis.Sets[GenericRoot(b)+"entries"].Contains(key),"restart after full Redis loss restores object index from primary signed state");
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==1&&(await GenericReadAsync(b,key))["OffloadPreference"].ToString()==firstPreference,"low traffic and cache loss never cancel admitted NAS preference or recopy same version");
+            f.Source.Versions[key]=new string('9',64);result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==2&&f.Revokes==1,"new content retains preference but revokes and verifies a fresh copy without new traffic window");
+            await GenericManageAsync(b,"DisablePublicObject",key,CancellationToken.None);f.Redis.Strings.Clear();f.Redis.Sets.Clear();b=TestBinding(f);
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(!result.Value<bool>("Enabled")&&f.Granted.Count==0,"explicit disable survives cache loss and revokes recorded owned prefixes");
+            await Qualify(b,key);await GenericTickAsync(b,new Lease(),CancellationToken.None);
+            Program.Check(!(await GenericReadAsync(b,key)).Value<bool>("Enabled")&&f.Source.Opens==2,"collector threshold cannot override persisted operator disable");
+            await GenericManageAsync(b,"EnablePublicObject",key,CancellationToken.None);f.Redis.Strings.Clear();result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==2,"explicit resume reauthorizes verified copy using durable first qualification");
+            var stale=await GenericReadAsync(b,key);state=await GenericReadAsync(b,key);state["RetryAtUtc"]=0;
+            await GenericWriteAsync(b,state,new Lease{FencingToken=1000},CancellationToken.None);
+            try{await GenericWriteAsync(b,stale,new Lease{FencingToken=1001},CancellationToken.None);throw new Exception("stale durable state accepted");}
+            catch(InvalidOperationException ex){Program.Check(ex.Message=="OffloadDurableStateConflict","primary CAS rejects stale writer even with newer Redis fencing number");}
+            f.Durable.Rows[ObjectDurableKey(key)].Receipt="tampered";
+            try{await GenericReadAsync(b,key);throw new Exception("tampered durable receipt accepted");}
+            catch(InvalidOperationException ex){Program.Check(ex.Message=="OffloadDurableStateInvalid","edited durable receipt cannot authorize routing");}
+
+            f=new Fixture();b=TestBinding(f);key="media/legacy-ready.png";f.Source.Bytes[key]=Image();await Qualify(b,key);await PrepareGenericAsync(b,key,CancellationToken.None);
+            state=await GenericReadAsync(b,key);state.Remove("OffloadPreference");
+            state["Qualification"]["WindowStartUtc"]=state["Qualification"].Value<long>("WindowStartUtc")-3*86400;
+            state["Qualification"]["WindowEndUtc"]=state["Qualification"].Value<long>("WindowEndUtc")-3*86400;
+            await GenericWriteAsync(b,state,new Lease{FencingToken=1000},CancellationToken.None);f.Redis.Strings.Clear();f.Source.Versions[key]=new string('8',64);
+            result=await PrepareGenericAsync(b,key,CancellationToken.None);
+            Program.Check(result.Value<string>("State")=="Ready"&&f.Source.Opens==2&&HasPersistentPreference(b,await GenericReadAsync(b,key)),"legacy signed Ready proof older than48h migrates once and verifies next version");
+
+            f=new Fixture();b=TestBinding(f);var indexState=new JObject{["SourceTenant"]="iTdos",["AppKey"]="Camel-App",["State"]="Queued",["Enabled"]=true};
+            await WriteAsync(b,"iTdos","Camel-App",indexState,new Lease());
+            await b.Redis.SetAddAsync(RootKey(b)+"groups","iTdos|Camel-App");await b.Redis.SetAddAsync(RootKey(b)+"groups","itdos|camel-app");await b.Redis.SetAddAsync(RootKey(b)+"groups","ITDOS|CAMEL-APP");
+            var priorReads=f.Durable.Reads;var listed=await ListSafeAsync(b);
+            Program.Check(listed.Count==1&&f.Durable.Reads-priorReads==1&&f.Redis.Sets[RootKey(b)+"groups"].Count==3,"actual list reads mixed-case state once while preserving all old index members");
+            await WriteSignedFencedAsync(b,RootKey(b)+"scheduler-handoff",new JObject{["JobName"]=ScheduledJobId},new Lease{FencingToken=1000});
+            f.Redis.Strings.Clear();f.Redis.Sets.Clear();
+            Program.Check(await SchedulerOwnsPumpAsync(TestBinding(f)),"scheduler handoff survives full Redis loss so paused or deleted job cannot revive host pump");
+        }
+    }
+}

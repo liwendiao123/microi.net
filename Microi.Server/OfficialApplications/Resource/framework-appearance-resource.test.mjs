@@ -6,6 +6,7 @@ const dir=new URL('.',import.meta.url);
 const definition=JSON.parse(fs.readFileSync(new URL('framework-appearance-fields.json',dir),'utf8'));
 const read=name=>JSON.parse(fs.readFileSync(new URL(`app.microi.${name}.json`,dir),'utf8'));
 const expectedFields=[
+  'sys_user.MenuTextColor','sys_config.MenuTextColor',
   'sys_user.LoginStyle','sys_user.DisableButtonIcon','sys_user.DisableShadow','sys_user.DisableGradient','sys_user.UiDensityScale',
   'sys_user.NavigationLayout','sys_user.ThemeMode','sys_user.SidebarWidth','sys_user.RoleTreeWidth','sys_user.SidebarCollapsed','sys_user.RoleTreeCollapsed',
   'sys_config.LoginStyle','sys_config.HideFrameworkFunctions','sys_config.DisableButtonIcon','sys_config.DisableShadow',
@@ -15,8 +16,8 @@ const expectedFields=[
 test('official mother definitions cover all settings without business defaults',()=>{
   const fieldKeys=definition.fields.map(f=>f.TableName+'.'+f.Name);
   const columnKeys=definition.columns.map(c=>c.TABLE_NAME.toLowerCase()+'.'+c.COLUMN_NAME);
-  assert.equal(definition.fields.length,23);assert.equal(definition.columns.length,23);
-  assert.equal(new Set(fieldKeys).size,23);assert.equal(new Set(columnKeys).size,23);
+  assert.equal(definition.fields.length,25);assert.equal(definition.columns.length,25);
+  assert.equal(new Set(fieldKeys).size,25);assert.equal(new Set(columnKeys).size,25);
   assert.deepEqual(fieldKeys.sort(),[...expectedFields].sort());
   assert.deepEqual(columnKeys.sort(),[...expectedFields].sort());
   assert.match(definition.snapshotSha256,/^[a-f0-9]{64}$/);

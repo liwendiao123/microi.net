@@ -80,6 +80,7 @@
             <el-image
                 v-else
                 :src="getImageDisplayPath()"
+                @error="onPublicImageError(field.Name)"
                 :preview-src-list="[getImageDisplayPath()]"
                 :preview-teleported="true"
                 :z-index="50000"
@@ -120,6 +121,7 @@
             <el-image
                 v-else
                 :src="getImageDisplayPath()"
+                @error="onPublicImageError(field.Name)"
                 :preview-src-list="[getImageDisplayPath()]"
                 :preview-teleported="true"
                 :z-index="50000"
@@ -156,6 +158,7 @@
                 <el-image
                     v-else
                     :src="FormDiyTableModel[field.Name + '_' + img.Id + '_RealPath']"
+                    @error="onPublicImageError(img.Id)"
                     :preview-src-list="GetImgUploadImgs()"
                     :initial-index="index"
                     :preview-teleported="true"
@@ -368,6 +371,7 @@
 
 <script setup>
 import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { useI18n } from 'vue-i18n';
 import { Delete, Rank, Edit, Crop, Camera, Picture } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
@@ -1050,7 +1054,7 @@ const ImgUploadSuccess = (result, file, fileList) => {
             }
 
             // zhy：先写运行时 RealPath 再更新字段值，避免监听器对未保存记录提前发起取址请求。
-            setRealPath(uploadedImgId, uploadedImgPath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(uploadedImgId, uploadedImgPath, effectiveLimit, uploadedPreviewUrl, imageIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = imgsJson;
             emit('update:modelValue', imgsJson);
             console.log('【多图片】更新后的图片列表:', JSON.parse(JSON.stringify(imgsJson)));
@@ -1062,7 +1066,7 @@ const ImgUploadSuccess = (result, file, fileList) => {
             // 存储为JSON字符串
             const jsonString = JSON.stringify(singleImgObject);
             // zhy：单图片同样先注入本次上传的短期地址，再触发表单值更新。
-            setRealPath(props.field.Name, uploadedImgPath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(props.field.Name, uploadedImgPath, effectiveLimit, uploadedPreviewUrl, imageIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = jsonString;
             emit('update:modelValue', jsonString);
             console.log('【单图片】存储的JSON字符串:', jsonString);
@@ -1088,8 +1092,28 @@ const ImgUploadSuccess = (result, file, fileList) => {
 };
 
 // zhy：上传成功时优先复用短期地址；历史图片仍按原流程调用 GetPrivateFileUrl 校验记录权限。
-const setRealPath = (imgId, imgPath, isLimit, uploadedPreviewUrl = '') => {
+const publicImageAssignments = createPublicResourceAssignmentGuard({
+    getContext: () => ({ form: props.FormDiyTableModel, field: props.field.Name, fieldId: props.field.Id,
+        row: props.TableRowId || props.FormDiyTableModel.Id || '', tenant: DiyCommon.GetOsClient() }),
+    contains: (path, id) => {
+        const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+        const items = Array.isArray(value) ? value : [value];
+        return items.some(item => item?.Path === path && (id === null || String(item.Id) === String(id))
+            && isExplicitPublicResource(item, props.field.Config.ImgUpload.Limit));
+    }
+});
+const imageIsExplicitPublic = img => isExplicitPublicResource(img, props.field.Config.ImgUpload.Limit);
+const onPublicImageError = imgId => {
     const pathKey = props.field.Name + '_' + imgId + '_RealPath';
+    const ticket = publicImageAssignments.get(pathKey);
+    if (!ticket || !publicImageAssignments.current(ticket) || ticket.fallbackUsed || !ticket.route?.useBackup
+        || props.FormDiyTableModel[pathKey] !== ticket.route.url) return;
+    ticket.fallbackUsed = true;
+    props.FormDiyTableModel[pathKey] = DiyCommon.GetPublicResourceFallback(ticket.path).url;
+};
+const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', explicitPublic = isLimit === false) => {
+    const pathKey = props.field.Name + '_' + imgId + '_RealPath';
+    publicImageAssignments.invalidate(pathKey);
     console.log('=== setRealPath START ===');
     console.log('参数 imgId:', imgId);
     console.log('参数 imgPath:', imgPath);
@@ -1131,6 +1155,13 @@ const setRealPath = (imgId, imgPath, isLimit, uploadedPreviewUrl = '') => {
                 console.error('【私有图片】URL请求异常');
             }
         );
+    } else if (isLimit === false && explicitPublic) {
+        const ticket = publicImageAssignments.begin(pathKey, imgPath, getMultipleFlag.value ? imgId : null);
+        props.FormDiyTableModel[pathKey] = './static/img/loading.gif';
+        const route = await DiyCommon.GetPublicResourceRoute(imgPath, { Limit: false });
+        if (!publicImageAssignments.current(ticket)) return;
+        ticket.route = route;
+        props.FormDiyTableModel[pathKey] = route.url;
     } else {
         // 公开图片，直接拼接路径
         const serverPath = DiyCommon.GetServerPath(imgPath);
@@ -1308,8 +1339,7 @@ const GetUploadPath = (img) => {
     const imgId = props.field.Name;
 
     if (limit !== true) {
-        const serverPath = DiyCommon.GetServerPath(imgPathName);
-        props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'] = serverPath;
+        setRealPath(imgId, imgPathName, limit, '', imageIsExplicitPublic(fileMetadata));
     } else {
         const nowPath = props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'];
 
@@ -1342,6 +1372,25 @@ const GetUploadPath = (img) => {
         }
     }
 };
+
+// 相同 Id 更换文件、切记录或修改公开策略时，旧异步结果不得回填。
+watch(() => [props.FormDiyTableModel, props.field.Name, props.field.Id, props.TableRowId,
+    JSON.stringify(normalizeValue(props.FormDiyTableModel[props.field.Name])), props.field.Config.ImgUpload.Limit], () => {
+    for (const ticket of publicImageAssignments.tickets()) {
+        if (!publicImageAssignments.current(ticket)) {
+            if (ticket.context.form[ticket.key] === ticket.route?.url || ticket.context.form[ticket.key] === './static/img/loading.gif')
+                ticket.context.form[ticket.key] = '';
+            publicImageAssignments.invalidate(ticket.key);
+        }
+    }
+    const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+    for (const img of Array.isArray(value) ? value : [value]) {
+        if (!img?.Path || !imageIsExplicitPublic(img)) continue;
+        const id = getMultipleFlag.value ? img.Id : props.field.Name;
+        const pathKey = props.field.Name + '_' + id + '_RealPath';
+        if (!publicImageAssignments.get(pathKey)) setRealPath(id, img.Path, false, '', true);
+    }
+}, { immediate: true });
 
 // 监听modelValue变化
 watch(
@@ -1377,7 +1426,7 @@ watch(
                         // 只在 RealPath 未设置或为 loading.gif 时才设置
                         if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) ||
                             props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                            setRealPath(img.Id, img.Path, resolveUploadLimit(img, props.field.Config.ImgUpload.Limit));
+                            setRealPath(img.Id, img.Path, resolveUploadLimit(img, props.field.Config.ImgUpload.Limit), '', imageIsExplicitPublic(img));
                         }
                     }
                 });
@@ -1403,7 +1452,7 @@ onMounted(() => {
                 // 只在 RealPath 未设置或为 loading.gif 时才设置
                 if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) ||
                     props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                    setRealPath(img.Id, img.Path, resolveUploadLimit(img, props.field.Config.ImgUpload.Limit));
+                    setRealPath(img.Id, img.Path, resolveUploadLimit(img, props.field.Config.ImgUpload.Limit), '', imageIsExplicitPublic(img));
                 }
             }
         });
@@ -1412,6 +1461,7 @@ onMounted(() => {
 
 // 组件卸载前清理
 onBeforeUnmount(() => {
+    publicImageAssignments.dispose();
     if (sortableInstance) {
         sortableInstance.destroy();
     }

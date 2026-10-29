@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { readOfficialEmptyDatabaseSource } from '../ReleaseGate/official-v8-source.mjs'
 
@@ -8,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../..')
 // 脱敏接口由 SaaS 官方包单一拥有；远端拉取目录可能保留旧版本，不能成为平台发行回归的事实源。
 const engineSource = readOfficialEmptyDatabaseSource(repo)
-const execute = new Function('V8', engineSource)
+const execute = new Function('V8', 'System', engineSource)
 
 test('应用文件与版本清理先建立带主键的保留身份集合，避免 MySQL 5.7 OR 删除关联扫描', () => {
   const { result, queries } = run([{ Id: 'platform-id', AppKey: 'microi-platform-service', AppPakcet: '' }], {
@@ -38,7 +39,9 @@ function projectStoreRows(storeRows) {
       catch { packageIsValid = 0 }
     }
     return {
+      IsApprove: 1,
       ...row,
+      AppVersion: row.AppVersion || 'v1.0.0',
       PackageIsValid: packageIsValid,
       PackageDiyTableNamesJson: packageModel?.DiyTables
         ? JSON.stringify(packageModel.DiyTables.map((table) => table.Name))
@@ -86,12 +89,14 @@ function run(storeRows, options = {}) {
   let guidIndex = 0
   const result = execute({
     Method: {
+      GetCurrentBackendVersion: () => options.backendVersion || "8.7.12",
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
       }
     },
     EncryptHelper: {
+      Sha256Hex: value => createHash("sha256").update(value).digest("hex"),
       DESEncode(value) {
         if (options.encryptionFailure) throw new Error('credential encryption unavailable')
         return options.plaintextCipher ? value : `encrypted:${value}`
@@ -131,6 +136,11 @@ function run(storeRows, options = {}) {
         // 安装记录与商城定义是不同读边界，模拟器不能用商城行冒充已安装应用。
         if (/FROM\s+sys_microistoreversion\b/i.test(sql)) {
           return { ToArray: () => options.installedRows || [] }
+        }
+        if (/SELECT ApiEngineKey, IsEnable, IsDeleted FROM sys_apiengine/.test(sql)) {
+          return {ToArray:()=>options.sourceEngineRows || storeRows.flatMap(r=>{
+            try{return (JSON.parse(r.AppPakcet||'{}').SysApiEngines||[]).map(e=>({...e,IsEnable:e.IsEnable??1,IsDeleted:0}))}catch{return []}
+          })}
         }
         if (/FROM\s+sys_apiengine/i.test(sql)) {
           return { ToArray: () => options.evidenceEngineRows || [] }
@@ -194,6 +204,12 @@ function run(storeRows, options = {}) {
       }
     },
     FormEngine: {
+      GetFormData(key,query) {
+        const row=storeRows.find(r=>r.Id===query.Id);
+        const model=JSON.parse(row?.AppPakcet||'{}');
+        model.PackageInfo ||= {Version:row?.AppVersion||'v1.0.0'};
+        return {Code:1,Data:{AppPakcet:JSON.stringify(model)}};
+      },
       GetTableData(key, query) {
         const pageIndex = Number(query._PageIndex || 1) - 1
         if (key === 'diy_table' && Array.isArray(query.Ids)) {
@@ -205,7 +221,7 @@ function run(storeRows, options = {}) {
         return { Code: 0, Msg: `unexpected table ${key}` }
       }
     }
-  })
+  }, {Text:{Encoding:{UTF8:{GetByteCount:value=>Buffer.byteLength(value)}}}})
   return { result, queries }
 }
 
@@ -218,17 +234,17 @@ test('department template does not write ParentName when the real legacy schema 
   assert.match(statement, /'默认部门'/)
 })
 
-test('new empty templates retain an explicit core application set instead of every platform app', () => {
+test('完整发行空库保留全部平台应用，核心启动投影仍是独立范围', () => {
   const { result, queries } = run([
     { Id:'core', AppKey:'app.microi.module-engine', ApplicationType:'Platform', AppPakcet:JSON.stringify({DiyTables:[{Name:'sys_menu'}]}) },
     { Id:'optional', AppKey:'app.microi.future-feature', ApplicationType:'Platform', AppPakcet:JSON.stringify({DiyTables:[{Name:'future_feature_data'}]}) }
   ])
-  assert.equal(result.Code, 1)
-  assert.ok(result.Data.ApplicationOwnedTables.includes('future_feature_data'))
+  assert.equal(result.Code, 1, result.Msg)
+  assert.ok(!result.Data.ApplicationOwnedTables.includes('future_feature_data'))
   assert.ok(!result.Data.ApplicationOwnedTables.includes('sys_menu'))
   const classification = result.Data.Sql.split('INSERT IGNORE INTO temp_ai_apps (Id, AppKey)')[1].split(';')[0]
-  for (const key of ['app.microi.bootstrap','app.microi.store','app.microi.form-engine','app.microi.module-engine','app.microi.sys-config','app.microi.sys_user']) assert.ok(classification.includes(`'${key}'`), key)
-  assert.doesNotMatch(classification, /LIKE|app\.microi\.saas-engine|microi-wechat-content-security/)
+  assert.match(classification, /LIKE 'app\.microi\.%'/)
+  assert.match(classification, /microi-wechat-content-security/)
   assert.ok(queries.every(query => /^\s*(?:\/\*[\s\S]*?\*\/\s*)?SELECT\b/i.test(query)))
 })
 
@@ -287,7 +303,7 @@ test('non-platform package tables and StoreId menu tables enter the cleanup SQL'
   assert.match(result.Data.Sql, /\('BusinessLegacy'\)/)
   assert.match(result.Data.Sql, /\('ExtraLegacy'\)/)
   assert.doesNotMatch(result.Data.Sql, /temp_app_owned_tables \(Name\) VALUES[^;]*\('sys_menu'\)/)
-  assert.match(result.Data.Sql, /IN \('app\.microi\.bootstrap', 'app\.microi\.store'/)
+  assert.match(result.Data.Sql, /LIKE 'app\.microi\.%'/)
   assert.equal(result.Data.StoreCount, 2)
   assert.equal(result.Data.ApplicationOwnedTableCount, 2)
   assert.deepEqual(result.Data.ApplicationOwnedTables, ['BusinessLegacy', 'ExtraLegacy'])
@@ -422,7 +438,7 @@ test('empty database SQL clears credentials and operational residue but keeps co
   assert.match(result.Data.Sql, /EMPTY_DATABASE_PLATFORM_RUNTIME_POINTER_NEUTRALIZATION_V1/)
   assert.match(result.Data.Sql, /UPDATE sys_microistore[\s\S]*PublishProtocolVersion\s*=\s*2[\s\S]*PublishState\s*=\s*'LegacyUnverified'/i)
   assert.match(result.Data.Sql, /ActivePublishVersionId\s*=\s*NULL[\s\S]*CommittedPublishVersionId\s*=\s*NULL[\s\S]*CommittedRuntimeManifestHash\s*=\s*NULL/i)
-  assert.match(result.Data.Sql, /WHERE LOWER\(COALESCE\(AppKey, ''\)\) = 'microi-platform-service'/i)
+  assert.match(result.Data.Sql, /WHERE LOWER\(COALESCE\(AppKey, ''\)\) IN \('microi-platform-service','microi-3d-engine','microi-ai-workflow'\)/i)
   assert.match(result.Data.Sql, /DELETE from sys_business_blueprint;/)
   assert.match(result.Data.Sql, /DELETE l FROM diy_lang l/)
   assert.match(result.Data.Sql, /SUBSTRING_INDEX\(COALESCE\(l\.\`Key\`, ''\), ':', 2\)/)
@@ -562,7 +578,7 @@ test('owned print API references and standard page routes are cleaned without re
   assert.match(sql, /DELETE p FROM mic_print p[\s\S]*p.DataApi = a.Id[\s\S]*temp_app_owned_engines/)
   assert.ok(sql.indexOf('DELETE p FROM mic_print p') < sql.indexOf('DELETE FROM sys_apiengine'))
   assert.match(sql, /p.Title = '吾码CRM销售报价'/)
-  assert.match(sql, /DELETE p FROM mic_page p[\s\S]*'\/mci-cms\/'/)
+  assert.match(sql, /DELETE p FROM mic_page p[\s\S]*COALESCE\(p.RoutePath, ''\) <> '\/'[\s\S]*p.Id NOT IN/)
   assert.doesNotMatch(sql, /DELETE FROM mic_page;|DELETE FROM mic_print;/i)
 })
 
@@ -679,13 +695,23 @@ test('portable templates use tenant administrator identity and never depend on p
   assert.ok(queries.every(sql => !/FROM\s+sys_dept\b/i.test(sql)), '业务组织不能作为空库中性身份的前置依赖')
 })
 
-test('unavailable encryption, plaintext ciphertext or reused random secrets reject unsafe demonstration credentials', () => {
+test('unavailable encryption, plaintext ciphertext or unavailable login randomness reject unsafe demonstration credentials', () => {
   for (const options of [{ encryptionFailure: true }, { plaintextCipher: true },
     { generatedIds: ['f0000000-0000-4000-8000-000000000001','f0000000-0000-4000-8000-000000000002','f0000000-0000-4000-8000-000000000003',
-      'f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005','f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005'] }]) {
+      ...Array(16).fill('ffffffff-ffff-4fff-8fff-ffffffffffff')] }]) {
     const {result} = run([], options)
     assert.equal(result.Code, 0)
     assert.match(result.Msg, /演示凭据/)
     assert.equal(result.Data?.Sql, undefined)
   }
 })
+
+// Reproduce a historical business package that incorrectly owns core dictionary tables.
+test('历史业务所有权不得清理平台语言和组件表', () => {
+  const {result} = run([{Id:'legacy-app',AppKey:'legacy-business',ApplicationType:'Regular',AppPakcet:JSON.stringify({DiyTables:[{Name:'diy_lang'},{Name:'diy_component'},{Name:'legacy_business_order'}]})}],{menuPages:[[]]});
+  assert.equal(result.Code,1);
+  assert.deepEqual(result.Data.ApplicationOwnedTables,['legacy_business_order']);
+});
+test('旧后端不能生成需要新版原生保护边界的脱敏脚本', () => {
+ const {result,queries}=run([],{backendVersion:'8.7.10'}); assert.equal(result.Code,0); assert.match(result.Msg,/8\.7\.12/); assert.equal(queries.length,0);
+});

@@ -25,7 +25,7 @@ const formExtensionSource = fs.readFileSync(path.join(root, 'src/tenants/xjy/for
 const nativeFormSource = fs.readFileSync(path.join(root, 'src/pages/native-form/index.vue'), 'utf8')
 const nativeFieldSource = fs.readFileSync(path.join(root, 'src/components/mci-native-field/mci-native-field.vue'), 'utf8')
 const mediaUploaderSource = fs.readFileSync(path.join(root, 'src/components/mci-media-uploader/mci-media-uploader.vue'), 'utf8')
-const rowActionsSource = fs.readFileSync(path.join(root, 'src/pages/business/utils/xjy-row-actions.js'), 'utf8')
+const rowActionsSource = fs.readFileSync(path.join(root, 'src/tenants/xjy/row-actions.js'), 'utf8')
 
 test('设备已有商品Id时直接打开商品，不重复查询订单商品', async () => {
   let calls = 0

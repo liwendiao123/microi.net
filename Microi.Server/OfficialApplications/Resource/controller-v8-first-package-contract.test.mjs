@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { selectMonotonicPackageVersion } from './package-version-monotonic.mjs';
+import { comparePackageVersions, selectMonotonicPackageVersion } from './package-version-monotonic.mjs';
 import { configurePackageModel, packageDefinitions } from './configure-v8-first-platform-packages.mjs';
 
 const resourceDir = path.dirname(fileURLToPath(import.meta.url));
@@ -180,8 +180,11 @@ test('regenerating chat resources retains the independently maintained reminder 
 test('chat maintenance regeneration raises the required server version without lowering a newer prerequisite', () => {
   const definition = packageDefinitions.find(item => item.file === 'app.microi.message-notification.json');
   assert.equal(definition.serverMinVersion, '8.6.5');
-  assert.equal(messagePackage.PackageInfo.ServerMinVersion, '8.6.5');
-  for (const [previous, expected] of [['8.5.2', '8.6.5'], ['8.6.4', '8.6.5'], ['', '8.6.5'], ['8.6.5', '8.6.5'], ['8.7.0', '8.7.0']]) {
+  const declaredMinimum = messagePackage.PackageInfo.ServerMinVersion;
+  assert.match(declaredMinimum, /^\d+\.\d+\.\d+$/);
+  // 包可因其它平台能力提高最低版本；维护生成器必须保留这个更高的前提。
+  assert.ok(comparePackageVersions(declaredMinimum, definition.serverMinVersion) >= 0);
+  for (const [previous, expected] of [['8.5.2', '8.6.5'], ['8.6.4', '8.6.5'], ['', '8.6.5'], ['8.6.5', '8.6.5'], ['8.7.0', '8.7.0'], [declaredMinimum, declaredMinimum]]) {
     const candidate = structuredClone(messagePackage);
     candidate.PackageInfo.ServerMinVersion = previous;
     const regenerated = configurePackageModel(candidate, definition);

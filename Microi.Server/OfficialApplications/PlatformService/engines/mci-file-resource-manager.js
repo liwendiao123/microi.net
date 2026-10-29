@@ -5,10 +5,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-file-resource-manager
- * Version: v1.0.0
+ * Version: v1.0.2
  * Function:
- * - 当前租户管理员维护热点公开资源目录，读取系统阈值和明确未接入的流量/副本状态。
- * - 只登记元数据；不读取文件正文、不复制、不签名、不启用分流，不接受调用方伪造Ready或可信计量。
+ * - 当前租户管理员维护公开资源目录，分别读取完整日流量阈值与单文件大小阈值；目录接口本身不复制或授权分流。
  */
 
 var tenant = String(V8.OsClient || ''), protocol = 'ManagedFileResource/1';
@@ -79,24 +78,26 @@ function publicBase(value) {
 }
 
 // GiB配置解析为整数bytes；最多六位小数，不接受指数、本地化数字或隐式零值。
-function thresholdBytes(value) {
+function thresholdBytes(value, unitBytes) {
     if (value == null || text(value) === '') return null;
     var raw = text(value);
     if (!/^\d{1,7}(?:\.\d{1,6})?$/.test(raw)) fail('INVALID_TRAFFIC_THRESHOLD');
     var split = raw.split('.'), whole = Number(split[0]), fraction = Number((split[1] || '').padEnd(6, '0'));
     if (whole > 1000000) fail('INVALID_TRAFFIC_THRESHOLD');
     // 两项分别换算，避免大整数乘一百万越过精确整数范围。
-    var bytes = whole * 1073741824 + Math.ceil(fraction * 1073741824 / 1000000);
+    unitBytes = unitBytes || 1073741824;
+    var bytes = whole * unitBytes + Math.ceil(fraction * unitBytes / 1000000);
     return bytes > 0 ? bytes : null;
 }
 function policy() {
-    var config = V8.SysConfig || {}, blockers = [], base = '', threshold = null, hours = 24;
+    var config = V8.SysConfig || {}, blockers = [], base = '', threshold = null, sizeThreshold = null, hours = 24;
     try { base = publicBase(config.FileServerBak); } catch (_) { blockers.push('InvalidBackupBase'); }
     try { threshold = thresholdBytes(config.FileServerBakThresholdGiB); } catch (_) { blockers.push('InvalidThreshold'); }
+    try { sizeThreshold = thresholdBytes(config.FileServerBakSizeMiB, 1048576); } catch (_) { blockers.push('InvalidSizeThreshold'); }
     try { hours = integer(config.FileServerBakWindowHours, 1, 720, 24); } catch (_) { blockers.push('InvalidWindow'); }
     if (!base) blockers.push('BackupBaseMissing');
-    if (threshold == null) blockers.push('ThresholdMissingOrDisabled');
-    return { FileServerBak: base, ThresholdBytes: threshold, Unit: 'GiB', WindowHours: hours, Configured: blockers.length === 0, Blockers: blockers, RuntimeRoutingEnabled: false, TrustedCollectorsEnabled: false, ReplicaWorkersEnabled: false };
+    if (threshold == null && sizeThreshold == null) blockers.push('ThresholdMissingOrDisabled');
+    return { FileServerBak: base, ThresholdBytes: threshold, SizeThresholdBytes: sizeThreshold, QualificationOperator: 'TrafficOrIndividualFileSize', Unit: 'GiB', SizeUnit: 'MiB', WindowHours: hours, Configured: blockers.length === 0, Blockers: blockers, RuntimeRoutingEnabled: false, TrustedCollectorsEnabled: false, ReplicaWorkersEnabled: false };
 }
 
 // 应用产物复用权威文件登记；平台静态资源仅登记声明，尚不能作为已验证来源。
@@ -144,6 +145,7 @@ function register(input) {
 // 目录显示名/纳入开关采用固定SQL与参数化CAS，禁止修改证据或副本成功状态。
 function update(params) {
     var old = resource(params.Id), version = integer(params.ExpectedRowVersion, 1, 2147483646, -1);
+    if (old.Kind === 'PublicObject') fail('NATIVE_RESOURCE_CONTROL_REQUIRED');
     var name = params.Name == null ? label(old.Name) : label(params.Name);
     var enabled = params.Enabled == null ? Number(old.Enabled) : params.Enabled === true || params.Enabled === 1 ? 1 : params.Enabled === false || params.Enabled === 0 ? 0 : -1;
     if (enabled < 0) fail('INVALID_ENABLED');

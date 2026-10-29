@@ -52,8 +52,9 @@ export function checkinPhotoUploadStatusText(photo) {
 }
 
 export function getUploadedCheckinPhotoData(photos = []) {
-  const pending = photos.filter((photo) => photo && ['queued', 'uploading'].includes(toText(photo.uploadState).toLowerCase()))
-  if (pending.length) throw new Error(`还有 ${pending.length} 张照片正在上传，请稍候`)
+  const pending = photos.filter((photo) => photo && (PENDING_STATES.has(toText(photo.uploadState).toLowerCase()) ||
+    photo.uploadState === 'passed' && photo.uploadedData && photo.uploadedData.ContentSecurityStatus === 'Pending'))
+  if (pending.length) throw new Error(`还有 ${pending.length} 张照片正在上传或审核，请稍候`)
 
   const failed = photos.filter((photo) => photo && FAILED_STATES.has(toText(photo.uploadState).toLowerCase()))
   if (failed.length) throw new Error(`有 ${failed.length} 张照片上传失败，请重试或删除后再提交`)

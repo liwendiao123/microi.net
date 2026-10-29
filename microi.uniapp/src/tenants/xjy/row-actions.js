@@ -1,3 +1,4 @@
+// 多个分包共用的行操作必须留在公共租户目录，避免主包组件同步引用尚未下载的业务分包。
 import { callApiEngine, openForm } from '@/platform/business-runtime.js'
 import { V8, getUser } from '@/utils/request.js'
 import { removeCachePrefix } from '@/platform/cache.js'
