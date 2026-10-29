@@ -16,8 +16,8 @@ const clone = x => JSON.parse(JSON.stringify(x));
 const objectKey = 'openclaw/chromium/chrome-win64-137.0.7151.68.zip';
 const origin = 'https://hub.microi.net:1120', selector = 'https://api.itdos.com/apiengine/mci-file-resource-chromium-download--OsClient--iTdos--';
 const authority = { Contract:'ChromiumThreeOriginBinding/1',Platform:'win64', Tenant:'itdos', ObjectKey:objectKey, PublicBucket:'itdos',
-    PrimaryBase:'https://file.microi.net', BackupOrigin:origin, FallbackUrl:'https://file.microi.net/'+objectKey, Size:171282620,
-    VerifiedSha256:'a'.repeat(64), SourceRevision:'b'.repeat(64), TargetConfigHash:'c'.repeat(64), OriginRulesHash:sha('[]'), EvidenceSha256:'d'.repeat(64) };
+    PrimaryBase:'https://file.microi.net', BackupOrigin:origin, FallbackUrl:'https://itdos.oss-cn-beijing.aliyuncs.com/'+objectKey, Size:171282620,
+    VerifiedSha256:'a'.repeat(64), SourceRevision:'b'.repeat(64), TargetConfigHash:'c'.repeat(64), OriginRulesHash:sha('[]'), PrimaryRulesHash:sha('[]'), EvidenceSha256:'d'.repeat(64) };
 const target = origin+'/itdos/_microi-hotspot/public/v3/itdos/'+'e'.repeat(64)+'/'+authority.SourceRevision+'/'+'f'.repeat(32)+'/'+objectKey;
 function native() { return { Code:1, Data:{Protocol:'GenericPublicResourceRoutes/1',PrivateRoutingSupported:false,
     Binding:{StorageOwnerTenant:'itdos',PrimaryBase:authority.PrimaryBase,BackupOrigin:origin,PublicBucket:'itdos',TargetConfigHash:authority.TargetConfigHash},
@@ -25,7 +25,7 @@ function native() { return { Code:1, Data:{Protocol:'GenericPublicResourceRoutes
         ResourceId:'e'.repeat(64),VerifiedSha256:authority.VerifiedSha256,VerifiedSize:authority.Size,ExpiresAtUtc:Math.floor(Date.now()/1000)+120,Url:target}]} }; }
 const platforms=['win64','mac-x64','mac-arm64'];
 const selectorKey=p=>'mci-file-resource-chromium-download'+(p==='win64'?'':'-'+p);
-function fixtureAuthority(p){const a=clone(authority);a.Platform=p;a.ObjectKey=objectKey.replace('win64',p);a.FallbackUrl=a.PrimaryBase+'/'+a.ObjectKey;a.Size=171282620+platforms.indexOf(p);return a;}
+function fixtureAuthority(p){const a=clone(authority);a.Platform=p;a.ObjectKey=objectKey.replace('win64',p);a.FallbackUrl='https://itdos.oss-cn-beijing.aliyuncs.com/'+a.ObjectKey;a.Size=171282620+platforms.indexOf(p);return a;}
 function fixtureNative(p){const r=native(),a=fixtureAuthority(p);r.Data.Routes[0].ObjectKey=a.ObjectKey;r.Data.Routes[0].VerifiedSize=a.Size;r.Data.Routes[0].Url=target.replace('/'+objectKey,'/'+a.ObjectKey);return r;}
 function bind(code,a=authority){const all=Object.fromEntries(platforms.map(p=>[p,p==='win64'?a:fixtureAuthority(p)]));const which=code.match(/var chromiumPlatform = '([^']+)'/)?.[1]||'win64';return code.replace('var chromiumAuthority = null; // CHROMIUM_THREE_AUTHORITY_BINDING_V1','var chromiumAuthority = '+JSON.stringify(all[which])+'; // CHROMIUM_THREE_AUTHORITY_BINDING_V1').replace('var chromiumAuthorities = null; // CHROMIUM_THREE_AUTHORITIES_BINDING_V1','var chromiumAuthorities = '+JSON.stringify(all)+'; // CHROMIUM_THREE_AUTHORITIES_BINDING_V1');}
 function setup(options={}) {
@@ -46,11 +46,11 @@ function setup(options={}) {
         if(action==='DescribeCdnDomainConfigs') {
             if(options.failReadAfterWrite && writes>0){options.failReadAfterWrite=false;throw Error('fixture post-write read failed');}
             if(options.replaceAfterWrite && writes>0){options.replaceAfterWrite=false;configs[0].ConfigId='999';}
-            assert.equal(u.hostname,'cdn.aliyuncs.com');assert.equal(q.get('DomainName'),'static.itdos.com');
+            assert.equal(u.hostname,'cdn.aliyuncs.com');assert.equal(q.get('DomainName'),options.domain||'static.itdos.com');
             return {StatusCode:200,Content:JSON.stringify(options.rawRead || {DomainConfigs:{DomainConfig:configs}})};
         }
         if(action==='BatchSetCdnDomainConfig') {
-            assert.equal(q.get('DomainNames'),'static.itdos.com');
+            assert.equal(q.get('DomainNames'),options.domain||'static.itdos.com');
             const pending=[...db.mci_cdn_operation.values()].find(x=>x.Status==='Running');
             assert(pending,'write-ahead operation must exist');assert.equal(JSON.parse(pending.ResultJson).CloudWriteStarted,true);
             writes++;events.push('cloud-write');
@@ -58,7 +58,7 @@ function setup(options={}) {
             configs.push({FunctionName:f.functionName,ConfigId:String(nextId++),Status:'success',ParentId:'-1',
                 FunctionArgs:{FunctionArg:f.functionArgs.map(a=>({ArgName:a.argName,ArgValue:a.argValue}))}});
             if(throwAfterCloud)throw Error('fake network failure after accepted');
-            return {StatusCode:200,Content:JSON.stringify(options.writeResponse || {RequestId:'fixture-request-'+nextId,DomainConfigList:{DomainConfigModel:[{FunctionName:'host_redirect',DomainName:'static.itdos.com',ConfigId:String(nextId-1)}]}})};
+            return {StatusCode:200,Content:JSON.stringify(options.writeResponse || {RequestId:'fixture-request-'+nextId,DomainConfigList:{DomainConfigModel:[{FunctionName:'host_redirect',DomainName:options.domain||'static.itdos.com',ConfigId:String(nextId-1)}]}})};
         }
         if(action==='DeleteSpecificConfig') {
             writes++;events.push('cloud-remove');configs=configs.filter(x=>String(x.ConfigId)!==q.get('ConfigId'));
@@ -263,4 +263,33 @@ test('MCP host route metadata stays inert while arbitrary cloud arguments remain
  assert.equal(s.run('mci-cdn-aliyun',q).Code,1);
  assert.equal(s.run('mci-cdn-aliyun',{...q,Url:'https://example.invalid/'}).Code,0);
  assert.equal(s.writes,0);
+});
+
+// 主域也会重定向时，回退必须离开两个入口域名；固定公共 OSS 源仍执行原 ACL。
+for(const p of platforms)test('primary domain exact '+p+' redirect uses durable own lease and non-looping fallback',()=>{
+ const s=setup({domain:'file.microi.net'}),pre=preview(s,'InstallChromiumRedirect',{Domain:'file.microi.net',Platform:p});
+ assert.equal(pre.Code,1,pre.Msg);assert.equal(pre.Data.Command.Domain,'file.microi.net');
+ const r=submit(s,pre.Data,'primary-'+p);assert.equal(r.Data.Status,'Succeeded');
+ assert.equal(s.db.mci_cdn_operation.get(r.Data.Id).Domain,'file.microi.net');
+ s.nativeFor(p).Data.Routes=[{ObjectKey:fixtureAuthority(p).ObjectKey,UseBackup:false}];
+ const h=s.run(selectorKey(p)).DataAppend.HttpResponse;assert.equal(h.StatusCode,302);
+ assert.equal(new URL(h.Headers.Location).hostname,'itdos.oss-cn-beijing.aliyuncs.com');
+ assert(!['file.microi.net','static.itdos.com'].includes(new URL(h.Headers.Location).hostname));
+ const rollback=preview(s,'RemoveChromiumRedirect',{Domain:'file.microi.net',Platform:p,OriginalOperationId:r.Data.Id});
+ assert.equal(rollback.Code,1,rollback.Msg);assert.equal(submit(s,rollback.Data,'primary-remove-'+p).Data.Status,'Succeeded');
+ assert.equal(s.configs.length,0);
+});
+test('same path on another domain cannot borrow operation ownership or widen target',()=>{
+ const s=setup(),r=submit(s,preview(s).Data),row=s.db.mci_cdn_operation.get(r.Data.Id);
+ row.Domain='file.microi.net';
+ assert.equal(preview(s,'RemoveChromiumRedirect',{OriginalOperationId:r.Data.Id}).Code,0);
+ for(const d of ['file.itdos.com','example.com','FILE.microi.net','file.microi.net:443','file.microi.net/path'])
+  assert.equal(preview(s,'InstallChromiumRedirect',{Domain:d}).Code,0);
+ assert.equal(s.writes,1);
+});
+for(const p of platforms)test('fallback rejects incoming primary CDN even with valid native public binding '+p,()=>{
+ const s=setup(),bad=fixtureAuthority(p);bad.FallbackUrl=bad.PrimaryBase+'/'+bad.ObjectKey;
+ const code=bind(overlay(selectorKey(p)),p==='win64'?bad:authority).replace(JSON.stringify(fixtureAuthority(p)),JSON.stringify(bad));
+ s.nativeFor(p).Data.Routes=[{ObjectKey:bad.ObjectKey,UseBackup:false}];
+ assert.equal(s.run(selectorKey(p),{},code).DataAppend.HttpResponse.StatusCode,503);
 });

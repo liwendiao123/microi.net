@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-29T04:40:40.047Z",
+  "generatedAt": "2026-10-29T05:33:11.289Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2259,8 +2259,8 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "7b4bbe849df820c5de33f90965e701009a0d5b43ca64b264df299eb3e740cf76",
-      "originalLines": 783,
+      "originalSha256": "a4286b535035d8a55dc1c8105f4afd76543b0f189826f7762e6e83cf2bd1d96d",
+      "originalLines": 790,
       "prefixSha256": "414f3c18ed82ea52f3b02fbfdc2be5608a660aedc77bee2d70e26890894afc95",
       "prefixBytes": 21314,
       "entryLines": 266,
@@ -2357,8 +2357,8 @@
           "id": "v8-file-upload-011",
           "ordinal": 11,
           "destination": "v8-file-upload/references/hotspot-offload-operations.md",
-          "sha256": "4983b127efd106705151c7a304de2b3eb30e824068f5b92df73352e79663b322",
-          "lines": 67,
+          "sha256": "096b4206c0bdf022e0e7c066fb6f4df13fbf56956d56533fd4474ca537361d8d",
+          "lines": 74,
           "heading": "从费用需求到实际分流"
         }
       ],

@@ -1,5 +1,5 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
- * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.0
+ * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.1
  * StopHttp=1。业务编排、持久化操作、白名单、规则评估。云厂商协议由适配器实现。
  * FormEngine 不传 DbTrans，操作状态独立提交，避免云端成功后外层事务回滚丢失回执。
  */
@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-core
- * Version: v1.2.0
+ * Version: v1.2.1
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -234,7 +234,7 @@ function worker(){
 }
 try {
     var action=txt(p.Action);
-    if(action==='ChromiumRedirectState')return V8.ApiEngine.Run('mci-cdn-chromium-redirect',{Action:'State',Platform:p.Platform});
+    if(action==='ChromiumRedirectState')return V8.ApiEngine.Run('mci-cdn-chromium-redirect',{Action:'State',Platform:p.Platform,Domain:p.Domain});
     if((action==='Preview'||action==='Submit')&&['InstallChromiumRedirect','RemoveChromiumRedirect'].indexOf(obj(p.Command).Action)>=0){var crq={Action:action};['Command','BeforeHash','ExpiresAt','PreviewToken','RequestKey'].forEach(function(k){if(p[k]!==undefined)crq[k]=p[k];});return V8.ApiEngine.Run('mci-cdn-chromium-redirect',crq);}
     if(action==='RefreshCmsMedia')return cmsSubmit();if(action==='CmsRefreshStatus')return cmsStatus();
     if(action==='Capabilities')return ok({Providers:[cloud('Capabilities',{Provider:'aliyun'}),{Provider:'tencent',Configured:false,Message:'适配器预留，尚未开放'}],DefaultMode:'observe',SchedulerRequired:true});

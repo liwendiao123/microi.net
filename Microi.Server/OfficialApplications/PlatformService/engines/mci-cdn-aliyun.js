@@ -1,13 +1,13 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；租户扩展请使用独立 Provider 接口。
- * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.4 | StopHttp: 1
+ * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.5 | StopHttp: 1
  * 固定阿里云端点、当前租户凭据；不接受调用方传入密钥、端点或任意 SQL。
  */
 
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-aliyun
- * Version: v1.2.4
+ * Version: v1.2.5
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -295,7 +295,9 @@ function originRoutingRead() {
 }
 // CHROMIUM_THREE_EXACT_REDIRECT_CLOUD_V1. No generic Functions/URL/RPC forwarding.
 function chromiumRedirectCloud(action) {
-    var fixedDomain = 'static.itdos.com';
+    // 固定双域名白名单，不接受调用方指定任意域、正则、对象键或云 Functions。
+    var fixedDomain = p.Domain;
+    if (['static.itdos.com','file.microi.net'].indexOf(fixedDomain) < 0) fail('ChromiumCloudScopeDenied');
     var definitions = [{"Platform":"win64","FileName":"chrome-win64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-win64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download","Sequence":"1"},{"Platform":"mac-x64","FileName":"chrome-mac-x64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-mac-x64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download-mac-x64","Sequence":"2"},{"Platform":"mac-arm64","FileName":"chrome-mac-arm64-137.0.7151.68.zip","Path":"/openclaw/chromium/chrome-mac-arm64-137.0.7151.68.zip","SelectorKey":"mci-file-resource-chromium-download-mac-arm64","Sequence":"3"}];
     var platform = p.Platform == null ? 'win64' : String(p.Platform);
     var definition = definitions.filter(function(d) { return d.Platform === platform; })[0];
