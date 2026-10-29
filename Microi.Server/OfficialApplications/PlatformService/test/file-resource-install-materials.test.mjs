@@ -12,7 +12,7 @@ test('install scope excludes existing config mutations, tenant data, roles, menu
   assert.equal(contract.configurationIsWrittenByThisManifest, false);
   assert.equal(contract.allowCrossTenantRegistration, false);
   assert.equal(contract.seedResources, false);
-  assert.deepEqual(contract.genericPackageDefaults, { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24 });
+  assert.deepEqual(contract.genericPackageDefaults, { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24, FileServerBakSizeMiB: null });
   assert.equal(contract.publicRoutingEnabled, false);
 });
 

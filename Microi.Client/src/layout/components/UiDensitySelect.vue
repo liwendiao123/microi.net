@@ -24,17 +24,6 @@
                 <p>{{ $t('Msg.FrameworkAppearance.densityPreviewHint') }}</p>
             </div>
 
-            <div class="ui-density-actions">
-                <button
-                    v-for="preset in presets"
-                    :key="preset.value"
-                    type="button"
-                    :class="{ active: selectedScale === preset.value }"
-                    @click="changeScale(preset.value)"
-                >
-                    {{ preset.label }}
-                </button>
-            </div>
         </section>
 </template>
 
@@ -55,11 +44,6 @@ const densityNames = {90:'compact',95:'nearCompact',100:'standard',105:'comforta
 const snapshot = ref(getUiDensitySnapshot());
 const emit = defineEmits(['change']);
 const selectedScale = ref(snapshot.value.scale);
-const presets = computed(() => [
-    { value: 90, label: t('Msg.FrameworkAppearance.compact') },
-    { value: 100, label: t('Msg.FrameworkAppearance.standard') },
-    { value: 110, label: t('Msg.FrameworkAppearance.largeText') },
-]);
 const marks = computed(() => ({ 90: t('Msg.FrameworkAppearance.small'), 100: t('Msg.FrameworkAppearance.standard'), 110: t('Msg.FrameworkAppearance.large') }));
 
 const unsubscribe = subscribeUiDensity((next) => {
@@ -114,26 +98,4 @@ onBeforeUnmount(unsubscribe);
     p { margin: var(--mci-space-1, 4px) 0 0; color: var(--el-text-color-secondary); font-size: var(--el-font-size-small); }
 }
 
-.ui-density-actions {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin-top: 12px;
-
-    button {
-        min-height: 32px;
-        border: 1px solid var(--el-border-color);
-        border-radius: 8px;
-        color: var(--el-text-color-regular);
-        background: var(--el-bg-color);
-        cursor: pointer;
-    }
-
-    button.active {
-        border-color: var(--el-color-primary);
-        color: var(--el-color-primary);
-        background: var(--el-color-primary-light-9);
-        font-weight: 600;
-    }
-}
 </style>

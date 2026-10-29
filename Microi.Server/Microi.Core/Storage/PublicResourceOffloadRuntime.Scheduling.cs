@@ -180,8 +180,9 @@ return 1";
                     {
                         // The existing copy worker commits each verified object. A budget
                         // boundary is partial work, never a claimed Ready/zero-failure result.
-                        progress = new JObject { ["State"] = "BudgetReached", ["Partial"] = true,
-                            ["AllResourcesReady"] = false };
+                        progress = binding.TickProgress == null ? new JObject() : (JObject)binding.TickProgress.DeepClone();
+                        progress["State"] = "BudgetReached"; progress["Partial"] = true;
+                        progress["AllResourcesReady"] = false;
                     }
                     progress["FinishedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                     progress["Trigger"] = scheduled ? "TaskScheduler" : "LegacyHostedService";
@@ -189,7 +190,8 @@ return 1";
                 }).ConfigureAwait(false);
                 if (locked.Code != 1 || progress == null) return new DosResult(0, null, "OffloadPumpLeaseOrExecutionFailed");
                 return new DosResult(progress.Value<int>("FailedGroups") > 0 || progress.Value<int>("FailedGenericObjects") > 0
-                    || progress.Value<bool?>("CollectorFailed") == true ? 0 : 1, progress);
+                    || progress.Value<bool?>("CollectorFailed") == true || progress.Value<bool?>("SizeInventoryFailed") == true
+                    || progress.Value<bool?>("MaintenanceFailed") == true ? 0 : 1, progress);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception error)

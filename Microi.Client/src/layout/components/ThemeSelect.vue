@@ -72,16 +72,24 @@
                     </div>
                 </div>
 
-                <!-- 自定义主题色 -->
-                <div class="mci-theme-section">
+                <!-- 自定义主题色与菜单前景同排，文字选择不会改变页面明暗模式。 -->
+                <div class="mci-theme-section mci-color-options">
+                  <div>
                     <div class="mci-theme-title">
                         <el-icon><MagicStick /></el-icon>
                         <span>{{ $t('Msg.Mobile.profile.customColor') }}</span>
                     </div>
                     <div class="mci-custom-row">
                         <el-color-picker size="default" v-model="themeColor" @change="changeTheme" />
-                        <span class="mci-custom-hint">{{ themeColor || $t('Msg.Mobile.profile.pickColor') }}</span>
+                        <span class="mci-custom-hint">{{ themeColor }}</span>
                     </div>
+                  </div>
+                  <div class="mci-menu-text-option">
+                    <label class="mci-theme-title" for="mci-menu-text-color">{{ $t('Msg.FrameworkAppearance.menuTextColor') }}</label>
+                    <select id="mci-menu-text-color" class="mci-menu-text-select" :value="menuTextPreference" :aria-label="$t('Msg.FrameworkAppearance.menuTextColor')" @change="changeMenuTextColor($event.target.value)">
+                      <option v-for="option in menuTextOptions" :key="option.value" :value="option.value">{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</option>
+                    </select>
+                  </div>
                 </div>
 
                 <!-- 当前账号可覆盖租户的界面默认值 -->
@@ -166,6 +174,8 @@ import {
     resolveUserThemeMode,
     resolveUserCornerStyle,
     normalizeUserCornerStyle,
+    resolveUserMenuTextColor,
+    normalizeUserMenuTextColor,
     normalizeUserNavigationLayout,
     normalizeUserMenuChildExpandMode
 } from "@/utils/user-visual-preferences.js";
@@ -232,6 +242,7 @@ export default {
             cornerStyle: getCornerStyle(),
             cornerOptions: [{value:'System',labelKey:'followSystem'},{value:'round',labelKey:'round'},{value:'square',labelKey:'square'}],
             navigationOptions: [{value:'System',labelKey:'followSystem'},{value:'Side',labelKey:'side'},{value:'Top',labelKey:'top'},{value:'TopSide',labelKey:'topSide'}],
+            menuTextOptions: [{value:'Auto',labelKey:'followTheme'},{value:'Light',labelKey:'lightText'},{value:'Dark',labelKey:'darkText'}],
             menuExpandOptions: [{value:'System',labelKey:'followSystem'},{value:'Down',labelKey:'down'},{value:'Right',labelKey:'right'}],
             loginOptions: [{value:'System',labelKey:'followSystem'},{value:'Original',labelKey:'original'},{value:'Minimal',labelKey:'minimal'},{value:'Split',labelKey:'split'},{value:'Console',labelKey:'console'}],
             appearanceSwitches: [{field:'DisableGradient',labelKey:'disableGradient'},{field:'DisableShadow',labelKey:'disableShadow'},{field:'DisableButtonIcon',labelKey:'disableButtonIcon'}],
@@ -246,6 +257,7 @@ export default {
         preferenceSaveError: { get() { return this.preferenceSaveSession.preferenceSaveError; }, set(value) { this.preferenceSaveSession.preferenceSaveError = value; } },
         cornerPreference() { return normalizeUserCornerStyle(this.CurrentUser?.CornerStyle); },
         navigationPreference() { return normalizeUserNavigationLayout(this.CurrentUser?.NavigationLayout); },
+        menuTextPreference() { return resolveUserMenuTextColor(this.CurrentUser, readLocalAppearance(this.diyStore).MenuTextColor, this.SysConfig?.MenuTextColor); },
         menuExpandPreference() { return normalizeUserMenuChildExpandMode(this.CurrentUser?.MenuChildExpandMode); },
         loginPreference() { return this.CurrentUser?.LoginStyle || 'System'; },
         // 每种显示模式固定 12 色（6 × 2）；暗色模式不出现白色主色。
@@ -314,6 +326,9 @@ export default {
         },
         changeAppearanceSwitch(field, value) {
             this.saveInstalledVisualPreferences({ [field]: value ? 1 : 0 });
+        },
+        changeMenuTextColor(value) {
+            this.saveInstalledVisualPreferences({ MenuTextColor: normalizeUserMenuTextColor(value) });
         },
         changeDensity(value) {
             this.saveInstalledVisualPreferences({ UiDensityScale: value });
@@ -658,6 +673,13 @@ export default {
         box-shadow: 0 0 0 2px var(--mci-text-primary, #111827), 0 6px 16px rgba(15, 23, 42, 0.14);
     }
 }
+
+.mci-color-options { display: grid; grid-template-columns: minmax(0,1fr) 140px; gap: 12px; }
+.mci-menu-text-option { min-width: 0; }
+.mci-menu-text-select { width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--mci-border-color); border-radius: var(--mci-radius-sm, 6px); background: var(--mci-bg-elevated); color: var(--mci-text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.mci-menu-text-select:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.mci-color-options .mci-custom-row { gap: 6px; }
+.mci-color-options .mci-custom-hint { font-size: 10px; }
 
 /* 自定义颜色 */
 .mci-custom-row {

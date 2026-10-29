@@ -133,6 +133,15 @@ test('默认恢复资源有明确容量预算，可选应用增长不能自动�
   }
 });
 
+test('可选NAS大小配置保留完整应用元数据和物理兼容，不扩大最小启动界面', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  assert.ok(full.DiyFields.some(f => f.Name === 'FileServerBakSizeMiB'));
+  assert.ok(full.PhysicalColumns.some(c => c.COLUMN_NAME === 'FileServerBakSizeMiB'));
+  assert.ok(boot.PhysicalColumns.some(c => c.COLUMN_NAME === 'FileServerBakSizeMiB'));
+  assert.equal(boot.DiyFields.some(f => f.Name === 'FileServerBakSizeMiB'), false);
+});
+
 test('空旧库先创建声明表，再执行其索引，包括首个 DDL 分片', async () => {
   const {buildBootstrapPackage} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
   const pkg = buildBootstrapPackage();

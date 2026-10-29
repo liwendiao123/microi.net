@@ -1195,7 +1195,7 @@ SELECT COUNT(*) FROM `diy_field`
 WHERE LEFT(LOWER(COALESCE(`TableName`, '')), 4) = 'app_';"),
                 RemainingAiStoreApps = ExecuteScalarCount(connection, @"
 SELECT COUNT(*) FROM `sys_microistore`
-WHERE LOWER(COALESCE(`AppKey`, '')) <> 'microi-platform-service'
+WHERE LOWER(COALESCE(`AppKey`, '')) NOT IN ('microi-platform-service','microi-3d-engine','microi-ai-workflow')
   AND NOT (
     UPPER(COALESCE(NULLIF(TRIM(`ApplicationType`), ''), NULLIF(TRIM(`AppType`), ''), '')) = 'PLATFORM'
     AND (
@@ -1214,7 +1214,7 @@ WHERE `AppKey` = 'microi-platform-service';")
                 (tables.Contains("mci_ai_app", StringComparer.OrdinalIgnoreCase)
                     ? ExecuteScalarCount(connection, @"
 SELECT COUNT(*) FROM `mci_ai_app`
-WHERE LOWER(COALESCE(`AppKey`, '')) <> 'microi-platform-service';")
+WHERE LOWER(COALESCE(`AppKey`, '')) NOT IN ('microi-platform-service','microi-3d-engine','microi-ai-workflow');")
                     : 0)
                 + (tables.Contains("mci_ai_app_file", StringComparer.OrdinalIgnoreCase)
                     ? ExecuteScalarCount(connection, @"
@@ -1222,7 +1222,7 @@ SELECT COUNT(*)
 FROM `mci_ai_app_file` f
 LEFT JOIN `sys_microistore` p
   ON (p.`Id` = f.`AppId` OR p.`AppKey` = f.`AppId`)
- AND LOWER(COALESCE(p.`AppKey`, '')) = 'microi-platform-service'
+ AND LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-engine','microi-ai-workflow')
 WHERE p.`Id` IS NULL;")
                     : 0)
                 + (tables.Contains("mci_ai_app_version", StringComparer.OrdinalIgnoreCase)
@@ -1231,7 +1231,7 @@ SELECT COUNT(*)
 FROM `mci_ai_app_version` v
 LEFT JOIN `sys_microistore` p
   ON (p.`Id` = v.`AppId` OR p.`AppKey` = v.`AppId`)
- AND LOWER(COALESCE(p.`AppKey`, '')) = 'microi-platform-service'
+ AND LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-engine','microi-ai-workflow')
 WHERE p.`Id` IS NULL;")
                     : 0)
                 + (tables.Contains("mci_ai_project", StringComparer.OrdinalIgnoreCase)
@@ -1251,18 +1251,39 @@ WHERE LOWER(COALESCE(`MsKey`, '')) = 'microi-platform-service';")
 SELECT COUNT(*)
 FROM `mci_ai_app_file` f
 JOIN `sys_microistore` p ON p.`Id` = f.`AppId` OR p.`AppKey` = f.`AppId`
-WHERE LOWER(COALESCE(p.`AppKey`, '')) = 'microi-platform-service';")
+WHERE LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-engine','microi-ai-workflow');")
                 : 0;
 
             var violations = new List<string>();
             // Read the physical temporary database. A successful V8 return cannot
             // substitute for checking the exact snapshot that will be exported.
             validation.InstalledApplicationVersionBaselines = ReadInstalledApplicationVersionBaselines(connection);
+            // 校验实际隔离数据库，禁止仅凭文件和版本号发布一个资源不完整的空库。
+            if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM mic_page WHERE RoutePath='/' AND COALESCE(IsDeleted,0)=0 AND COALESCE(JsonObj,'')<>'';") != 1)
+                violations.Add("平台首页 / 必须恰好存在一条有效页面定义");
+            if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM sys_role WHERE COALESCE(IsDeleted,0)=0;") != 2)
+                violations.Add("空库必须恰好保留管理员与只读演示两个基础角色");
+            if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM sys_menu WHERE PageBtns LIKE '%admin-build-sanitized-empty-database-page-btn%';") != 0)
+                violations.Add("客户空库仍含仅供官方使用的空库发行按钮");
+            var retainedEngineKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var engineCommand = connection.CreateCommand())
+            {
+                engineCommand.CommandText = "SELECT ApiEngineKey FROM sys_apiengine WHERE COALESCE(IsDeleted,0)=0 AND COALESCE(ApiEngineKey,'')<>'';";
+                using var engineReader = engineCommand.ExecuteReader();
+                while (engineReader.Read()) retainedEngineKeys.Add(engineReader.GetString(0));
+            }
             foreach (var baseline in validation.InstalledApplicationVersionBaselines)
             {
                 if (!IsInstalledApplicationVersionBaselineValid(baseline))
                 {
                     violations.Add("平台应用安装基线未与已校验商城包同步：" + baseline["AppId"]);
+                }
+                else
+                {
+                    var proof = JObject.Parse(baseline["InstallResult"]!.ToString());
+                    foreach (var key in proof["RequiredApiEngineKeys"] as JArray ?? new JArray())
+                        if (!retainedEngineKeys.Contains(key.ToString()))
+                            violations.Add("平台应用接口闭包缺失：" + baseline["AppId"] + " / " + key);
                 }
             }
             if (validation.RemainingNonTemplateUsers > 0)
@@ -1427,13 +1448,13 @@ WHERE LOWER(COALESCE(p.`AppKey`, '')) = 'microi-platform-service';")
 SELECT COALESCE(NULLIF(s.AppId,''),s.AppKey) AS AppId, s.AppVersion AS CatalogVersion,
        v.AppVersion, v.AppVersionInstall, v.PackageVersion, s.PackageSha256,
        v.InstallResult
-FROM sys_microistoreversion v
-JOIN sys_microistore s ON v.StoreId=s.Id
- OR (COALESCE(v.StoreId,'')='' AND v.AppId=COALESCE(NULLIF(s.AppId,''),s.AppKey))
-WHERE COALESCE(v.IsDeleted,0)=0 AND COALESCE(s.IsDeleted,0)=0
- AND (LOWER(s.AppKey)='microi-platform-service'
-  OR (LOWER(COALESCE(NULLIF(s.ApplicationType,''),s.AppType))='platform'
-   AND (LOWER(s.AppKey) LIKE 'app.microi.%' OR LOWER(s.AppKey)='microi-wechat-content-security')))
+FROM sys_microistore s
+LEFT JOIN sys_microistoreversion v ON (v.StoreId=s.Id
+ OR (COALESCE(v.StoreId,'')='' AND v.AppId=COALESCE(NULLIF(s.AppId,''),s.AppKey)))
+ AND COALESCE(v.IsDeleted,0)=0
+WHERE COALESCE(s.IsDeleted,0)=0
+ AND LOWER(COALESCE(NULLIF(s.ApplicationType,''),s.AppType))='platform'
+ AND (LOWER(s.AppKey) LIKE 'app.microi.%' OR LOWER(s.AppKey)='microi-wechat-content-security')
 ORDER BY AppId;";
             using var reader = command.ExecuteReader();
             var result = new List<JObject>();
@@ -1834,7 +1855,8 @@ WHERE LEFT(LOWER(COALESCE(`ApiEngineKey`, '')), 9) = 'mci_demo_';";
             string appType)
         {
             var normalizedKey = (appKey ?? "").Trim();
-            if (string.Equals(normalizedKey, "microi-platform-service", StringComparison.OrdinalIgnoreCase))
+            // 完整发行空库包含平台包声明的三个运行依赖；这不会扩大最小启动自动安装范围。
+            if (new[] { "microi-platform-service", "microi-3d-engine", "microi-ai-workflow" }.Contains(normalizedKey, StringComparer.OrdinalIgnoreCase))
             {
                 return true;
             }

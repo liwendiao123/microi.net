@@ -482,6 +482,23 @@ v3 的 `sys_microistore.PreviewUrl/PublicPublishPath` 与版本 `PreviewUrl` 在
 | 备用文件服务器 | `FileServerBak` | `https://files-backup.example.com:9443`；当前热点运行时要求 HTTPS origin，不带桶路径 |
 | 备用分流阈值（GiB） | `FileServerBakThresholdGiB` | `1`；实际下载字节达到 1 GiB，不是文件大小达到 1 GiB |
 | 备用分流统计窗口（小时） | `FileServerBakWindowHours` | `24`；使用已结束的完整北京时间自然日，不是滚动 24 小时 |
+| 大文件分流阈值（MiB） | `FileServerBakSizeMiB` | `100`；单文件严格超过 104857600 字节即进入自动复制，无需等待流量；留空或 `0` 关闭新的大小晋级 |
+
+大文件条件需要实际后端返回 `Capabilities.SizePolicyProtocol=PublicResourceSizeQualification/1`，
+不能仅凭字段存在判断已经运行。它与下载量条件为“或”关系：一个文件超过大小阈值，
+或资源／完整依赖组达到完整日流量阈值，均可进入原调度器复制。
+应用按当前可信发布清单整组处理，不能把许多小文件的总大小当成一个大文件。
+复制及公开权限、版本、原始 SHA、MIME、CORS、Range 校验通过后才选备用地址；
+首次可信晋级保存独立的大小资格，不伪造下载流量。后续调高大小阈值或流量下降，
+不撤回已保存的同源偏好；显式停用、源权限／版本与 NAS 健康门禁仍优先。
+
+原生调度每轮最多列举当前 SaaS 公有桶的 200 条对象元数据、排队 5 个候选，
+读取与排队预算 25 秒，签名主库游标跨轮恢复，完整元数据扫描后 6 小时再扫描。
+这是元数据发现与选择性复制，不是全桶正文迁移。新增或调低阈值重启元数据游标，
+不会重下已校验副本。原生单对象／组 2 GiB、128 个依赖的限制仍有效；
+超限对象会记排除计数，私有对象、缺少可信清单的独立脚本不参与匿名分流。
+可在 `Status.SourceObservation.LargeObjectInventory` 查看扫描游标、到期时间和排除原因；
+`Ready` 与官网／应用的实际请求地址仍须分别验收。
 
 在 **SaaS 引擎 → MinIO** 保存该租户对应的端点、公有桶、私有桶和后端凭据，
 并核对端点与备用 origin 的绑定；原 `FileServer` 和 `HDFS=Aliyun` 保留。

@@ -70,13 +70,13 @@ namespace Microi.net
             if (state?.Value<string>("SourceAuthority") != "InstalledPublicBuild/1") return;
             var source = MicroiEngine.GetService<IPublicSourceObjectStore>() ?? throw new InvalidOperationException("LargeTransferCapabilityMissing");
             var sourceClient = OsClientExtend.GetClient(state.Value<string>("SourceTenant"));
-            foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>().Where(a => selectedPath == null || a.Value<string>("Path") == selectedPath))
+            await ProbeHealthAssetsAsync(((JArray)state["Assets"]).OfType<JObject>().Where(a => selectedPath == null || a.Value<string>("Path") == selectedPath), async (asset, ct) =>
             {
-                token.ThrowIfCancellationRequested();
+                ct.ThrowIfCancellationRequested();
                 var progress = state["LargeTransfers"]?[PublicResourceOffloadProtocol.Digest(asset.Value<string>("Path"))] as JObject;
-                var current = await source.DescribePublicObjectAsync(sourceClient, asset.Value<string>("ObjectKey"), token).ConfigureAwait(false);
+                var current = await source.DescribePublicObjectAsync(sourceClient, asset.Value<string>("ObjectKey"), ct).ConfigureAwait(false);
                 ValidateInstalledPublicBuildReplicaMember(state, asset, progress, current, binding.ConfigHash);
-            }
+            }, token).ConfigureAwait(false);
         }
 
         // The same completion path is used by Prepare and RefreshHealth. A successful

@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+const helper=new URL('../docs/.vitepress/theme/utils/historical-installer-url.mjs',import.meta.url);
+const page=new URL('../docs/public/download/microi-agent/latest.html',import.meta.url);
+const source=fs.readFileSync(helper,'utf8');
+const hash=createHash('sha256').update(source).digest('hex');
+const block='    // BEGIN GENERATED HISTORICAL INSTALLER ROUTER '+hash+'\n'+source.replace(/^export /gm,'')+'    // END GENERATED HISTORICAL INSTALLER ROUTER';
+const before=fs.readFileSync(page,'utf8');
+const after=before.replace(/    \/\/ BEGIN GENERATED HISTORICAL INSTALLER ROUTER [a-f0-9]+[\s\S]*?    \/\/ END GENERATED HISTORICAL INSTALLER ROUTER/,block);
+if(!after.includes(block))throw Error('Generated installer router marker missing');
+if(process.argv.includes('--check')){if(after!==before)throw Error('Latest channel installer router differs from canonical helper');}else fs.writeFileSync(page,after);
+console.log('Latest installer router matches canonical committed records');

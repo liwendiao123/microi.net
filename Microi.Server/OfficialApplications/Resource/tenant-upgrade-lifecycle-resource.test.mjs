@@ -211,9 +211,9 @@ test('official package owns the automatic and manual tenant upgrade lifecycle', 
     packageModel.SysApiEngines.length,
   );
 
-  assert.equal(engines.get('admin_create_empty_saas_tenant')?.Version, 'v1.0.8');
+  assert.equal(engines.get('admin_create_empty_saas_tenant')?.Version, 'v1.0.9');
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities
-    .includes('ApiEngine:admin_create_empty_saas_tenant@v1.0.8'));
+    .includes('ApiEngine:admin_create_empty_saas_tenant@v1.0.9'));
   assert.equal(engines.get('admin_ensure_saas_tenant_domain_binding')?.Version, 'v1.0.3');
   assert.equal(engines.get('admin_ensure_saas_tenant_domain_binding')?.StopHttp, 1);
   assert.equal(engines.get('admin_ensure_saas_tenant_domain_binding')?.EnableLog, 0);

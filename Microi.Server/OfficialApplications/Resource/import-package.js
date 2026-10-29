@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.2
+ * Version: v3.1.3
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -24,6 +24,34 @@
  * 标准零行DataSet仅用于既有共享表依赖；它没有任何可写行/元数据策略。
  * 旧安装器会拒绝受保护表数据集，新分支仅在物理前置检查后验证元数据并跳过写路径。
  */
+// PORTABLE_OFFICIAL_MENU_ICON_V1：固定公有默认图标不能改指向客户空MinIO；可信门禁沿用安装器原判断。
+function normalizeOfficialMenuIcon(value, trusted) {
+  if (trusted !== true || typeof value !== 'string' || !value) return value;
+  function normalizePath(path) {
+    if (typeof path !== 'string' || path.indexOf('..') >= 0) return path;
+    if (/^\/(?:itdos\/(?:microi\/(?:webos-icons|menu-icons)\/|sysmenu\/)|upload\/sysmenu\/)[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|ico)$/i.test(path))
+      return 'https://file.microi.net' + path;
+    return path;
+  }
+  var plain = normalizePath(value);
+  if (plain !== value || !/^[\[{]/.test(value.trim())) return plain;
+  try {
+    var model = JSON.parse(value), changed = false;
+    function visit(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 8) return;
+      if (Array.isArray(node)) { for (var i=0;i<node.length;i++) visit(node[i],depth+1); return; }
+      for (var j=0;j<3;j++) {
+        var key=['Path','Url','Icon'][j];
+        if (!Object.prototype.hasOwnProperty.call(node,key)) continue;
+        if (typeof node[key] === 'string') { var next=normalizePath(node[key]);if(next!==node[key]){node[key]=next;changed=true;} }
+        else visit(node[key],depth+1);
+      }
+    }
+    visit(model,0);
+    return changed ? JSON.stringify(model) : value;
+  } catch (error) { return value; }
+}
+
 function isEmptySharedTablePrerequisite(dataSet) {
     var value=JSON.parse(JSON.stringify(dataSet));
     if(!value || typeof value!=='object' || Array.isArray(value))return false;
@@ -9292,6 +9320,9 @@ try {
         }
         modelCopy.OsClient = V8.OsClient;
         modelCopy.Id = menu.Id;
+        if (Object.prototype.hasOwnProperty.call(modelCopy, 'Icon')) {
+            modelCopy.Icon = normalizeOfficialMenuIcon(modelCopy.Icon, trustedOfficialPlatformPackage);
+        }
         var existingMenuVisibility = null;
 
         // 应用包升级只能更新菜单功能配置，不能反向覆盖客户已经维护的桌面端/移动端显隐。

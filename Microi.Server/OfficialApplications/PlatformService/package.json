@@ -1,6 +1,6 @@
 {
   "name": "microi-platform-service",
-  "version": "2.0.37",
+  "version": "2.0.40",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,8 @@
     "dompurify": "^3.2.7",
     "qrcode": "^1.5.4",
     "vite": "^7.3.1",
-    "vue": "^3.5.27"
+    "vue": "^3.5.27",
+    "tldts": "7.4.19"
   },
   "devDependencies": {}
 }

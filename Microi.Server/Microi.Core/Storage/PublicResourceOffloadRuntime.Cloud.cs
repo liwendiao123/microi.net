@@ -416,7 +416,21 @@ namespace Microi.net
         private static async Task<JObject> TickCoreAsync(Binding binding, IMicroiLockLease pumpLease, CancellationToken token)
         {
             await RestoreDurableIndexesAsync(binding,token).ConfigureAwait(false);
+            binding.TickProgress = new JObject { ["Phase"] = "ReadyMaintenance" };
+            var maintenance = await RefreshReadyResourcesAsync(binding, pumpLease, token).ConfigureAwait(false);
+            binding.TickProgress["Maintenance"] = maintenance.DeepClone();
+            binding.TickProgress["MaintenanceFailed"] = maintenance.Value<int>("Failed") > 0 || maintenance.Value<bool?>("Partial") == true;
+            binding.TickProgress["Phase"] = "CloudCollection";
             var collection = await CollectDueAsync(binding, token).ConfigureAwait(false);
+            binding.TickProgress["CollectorFailed"] = collection.Code != 1;
+            binding.TickProgress["Phase"] = "SizeInventory";
+            JObject sizeInventory;
+            try { sizeInventory = await DiscoverLargeObjectsAsync(binding, pumpLease, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error) { sizeInventory = new JObject { ["State"] = "Retrying", ["ErrorCode"] = CollectionErrorCode(error) }; }
+            binding.TickProgress["SizeInventory"] = sizeInventory.DeepClone();
+            binding.TickProgress["SizeInventoryFailed"] = sizeInventory.Value<string>("State") == "Retrying";
+            binding.TickProgress["Phase"] = "ApplicationCopy";
             var outcomes = new JArray();
             var groups = await binding.Redis.SetMembersAsync(RootKey(binding) + "groups").ConfigureAwait(false);
             var pending = new List<(string Tenant, string App, JObject State)>();
@@ -438,11 +452,15 @@ namespace Microi.net
                     ["Succeeded"] = result.Code == 1 && string.IsNullOrEmpty(state?.Value<string>("LastErrorCode")) });
                 await pumpLease.EnsureHeldAsync().ConfigureAwait(false);
             }
+            binding.TickProgress["Phase"] = "ArchiveCopy";
             var archives = await ArchiveTickAsync(binding,pumpLease,token).ConfigureAwait(false);
+            binding.TickProgress["Phase"] = "ObjectCopy";
             var genericOutcomes = await GenericTickAsync(binding, pumpLease, token).ConfigureAwait(false);
-            return new JObject { ["HistoricalAssets"] = archives, ["GenericObjects"] = genericOutcomes,
+            return new JObject { ["Maintenance"] = maintenance, ["MaintenanceFailed"] = maintenance.Value<int>("Failed") > 0 || maintenance.Value<bool?>("Partial") == true,
+                ["HistoricalAssets"] = archives, ["GenericObjects"] = genericOutcomes,
                 ["FailedGenericObjects"] = genericOutcomes.OfType<JObject>().Count(x => !string.IsNullOrEmpty(x.Value<string>("LastErrorCode"))),
-                ["State"] = "PumpCompleted", ["CollectorFailed"] = collection.Code != 1,
+                ["State"] = "PumpCompleted", ["SizeInventory"] = sizeInventory, ["CollectorFailed"] = collection.Code != 1,
+                ["SizeInventoryFailed"] = sizeInventory.Value<string>("State") == "Retrying",
                 ["Collector"] = collection.Data == null ? null : JObject.FromObject(collection.Data),
                 ["AttemptedGroups"] = outcomes.Count,
                 ["FailedGroups"] = outcomes.OfType<JObject>().Count(x => x.Value<bool>("Succeeded") != true),

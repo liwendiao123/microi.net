@@ -102,7 +102,11 @@ export function buildBootstrapPackage() {
       // installed SaaS application's metadata and tenant settings stay owned by it.
       tables.set(tableName, physicalOnly ? {Id:table.Id, Name:table.Name, Description:table.Description} : structuredClone(table));
       if (!physicalOnly) for (const field of pkg.DiyFields || []) {
-        if (field.TableId === table.Id) fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
+        // NAS offload is optional application functionality, not a login/store recovery prerequisite.
+        // Keep its physical column compatible, but let the full system-settings application own its UI metadata.
+        if (field.TableId === table.Id && !(tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')) {
+          fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
+        }
       }
     }
     for (const column of pkg.PhysicalColumns || []) if (bootstrapTables.includes(column.TABLE_NAME.toLowerCase())) columns.set(`${column.TABLE_NAME.toLowerCase()}/${column.COLUMN_NAME}`, column);

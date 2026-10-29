@@ -282,9 +282,9 @@ test('generated AI and system-account package JSON files are idempotent with exa
       file: 'app.microi.sys_user.json',
       counts: {
         TableCount: 3,
-        FieldCount: 107, // 个人侧栏与角色树宽度、折叠四字段保留正式邀请与账号字段。
+        FieldCount: 108, // 保留正式邀请、布局偏好，并交付 MenuTextColor 主题字段。
         DDLCount: 4, // 正式邀请人索引随账号表交付。
-        PhysicalColumnCount: 371,
+        PhysicalColumnCount: 372,
         ApiEngineCount: 9,
         DataSetCount: 0,
         DataRowCount: 0,
@@ -336,8 +336,8 @@ test('account regeneration preserves equivalent source bytes and replaces change
   const equivalentBytes = input.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code;
   const regenerated = configurePackageModel(input, sysUserDefinition);
   assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code, equivalentBytes);
-  assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).Version, 'v1.1.7');
-  assert.ok(regenerated.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-user-update-preferences@v1.1.7'));
+  assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).Version, 'v1.1.9');
+  assert.ok(regenerated.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-user-update-preferences@v1.1.9'));
   const changed = structuredClone(source);
   changed.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code += '\nreturn { Code: 0, Msg: "changed managed code" };';
   const replaced = configurePackageModel(changed, sysUserDefinition).SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code;

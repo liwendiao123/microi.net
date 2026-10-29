@@ -24,6 +24,8 @@ AI 应用与应用商城已经统一为一个系统，`sys_microistore` 是唯�
 
 旧的 `/microi-store-installed`、`/microi-store-published` 菜单不再作为独立入口。主页面保留来源、筛选和分页上下文，并通过应用包中的受管接口引擎读取列表、详情与历史版本。列表可按 `ApplicationType`、`Category`、`PublisherType`、公开范围和关键词筛选。
 
+从 v8.6.23 起，可信官方平台包中的默认菜单图片会使用 `https://file.microi.net` 的固定公有地址，避免相对路径被目标租户的空 MinIO 接管而报错。规则仅覆盖已知官方公有图标目录，兼容上传对象及数组；不会公开改写客户私有路径、签名参数或普通来源的图片。
+
 统一字段约定：
 
 | 字段 | 说明 |

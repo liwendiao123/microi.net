@@ -34,11 +34,11 @@
       <section v-if="task.Status === 'Succeeded' && tenantLaunchProjection" class="tenant-task__launch">
         <header>
           <div><span>安全启动地址</span><strong>{{ tenantLaunchProjection.LaunchUrl || '当前宿主未提供可信 Web/API 运行地址' }}</strong></div>
-          <b>自定义域待绑定</b>
+          <b>租户访问地址待配置</b>
         </header>
         <a v-if="tenantLaunchProjection.LaunchUrlAvailable" :href="tenantLaunchProjection.LaunchUrl" target="_blank" rel="noopener noreferrer">立即进入新租户</a>
         <p>{{ tenantLaunchProjection.DomainBindingMessage }}</p>
-        <small>裸域 {{ tenantLaunchProjection.BareDomainUrl || taskResult?.Data?.DomainName || '未登记' }} · {{ tenantLaunchProjection.DomainBindingStatus }}</small>
+        <small>访问地址 {{ tenantLaunchProjection.BareDomainUrl || taskResult?.Data?.DomainName || '未登记' }} · {{ tenantLaunchProjection.DomainBindingStatus }}</small>
       </section>
 
       <section v-if="upgradeProjection" class="tenant-task__versions">
@@ -134,8 +134,8 @@
 
       <div class="grid">
         <label class="field">
-          <span>域名 <small>可选，仅登记；需单独完成 DNS/证书/网关绑定</small></span>
-          <input v-model.trim="form.DomainName" placeholder="留空登记为 OsClient.microi.net（不代表已绑定）" autocomplete="off" />
+          <span>租户访问地址/域名/Url <small>可选，仅登记，不代表已绑定；支持域名、IP:端口或 HTTP(S) URL</small></span>
+          <input v-model.trim="form.DomainName" placeholder="按当前浏览器地址生成，也可手动填写" autocomplete="off" @input="domainWasAuto = false" />
           <b v-if="errors.DomainName">{{ errors.DomainName }}</b>
         </label>
         <label class="field">
@@ -161,7 +161,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { configureV8, dispatch, getContext } from './microi'
-import { buildTenantLaunchProjection, normalizeHttpRuntimeBase } from './tenant-launch-url'
+import { buildTenantAccessDefault, validateTenantAccessAddress, buildTenantLaunchProjection, normalizeHttpRuntimeBase } from './tenant-launch-url'
 import { splitTenantProvisioningError } from './tenant-provisioning-error'
 
 const loading = ref(true)
@@ -239,6 +239,8 @@ function resolveHostWebBase(context) {
   try {
     if (document.referrer) candidates.push(new URL(document.referrer).origin)
   } catch {}
+  // 独立访问也按当前浏览器地址推导；不使用 API 域名或 CDN 产物地址猜宿主。
+  if (!window.microApp) candidates.push(window.location.origin)
   for (const candidate of candidates) {
     try {
       const normalized = normalizeHttpRuntimeBase(candidate, 'WebBase')
@@ -298,7 +300,7 @@ async function refreshTask() {
 
 function syncDomain() {
   if (domainWasAuto || !form.DomainName) {
-    form.DomainName = form.TenantKey ? `${form.TenantKey}.microi.net` : ''
+    form.DomainName = buildTenantAccessDefault(form.TenantKey, runtimeLaunchContext.webBase)
     domainWasAuto = true
   }
 }
@@ -310,7 +312,8 @@ function validate() {
   if (!form.AdminPassword || form.AdminPassword.length < 6) errors.AdminPassword = '密码长度不能少于 6 位'
   if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(form.OsClientType)) errors.OsClientType = '格式不正确'
   if (!form.OsClientNetwork || form.OsClientNetwork.length > 50 || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(form.OsClientNetwork)) errors.OsClientNetwork = '只能包含字母、数字、-、_、.'
-  if (form.DomainName && (!/^[A-Za-z0-9.-]+$/.test(form.DomainName) || form.DomainName.includes('..'))) errors.DomainName = '请只填写域名，不要包含协议或路径'
+  const addressError = validateTenantAccessAddress(form.DomainName)
+  if (addressError) errors.DomainName = addressError
   if (databaseSource.value === 'zip') {
     const file = databaseZip.value
     if (!file) errors.DatabaseZip = '请选择数据库 ZIP 包'
@@ -387,7 +390,7 @@ async function submit() {
       TargetApiEngineKey: 'admin_create_empty_saas_tenant',
       Param: {
         ...form,
-        DomainName: form.DomainName || `${form.TenantKey}.microi.net`,
+        DomainName: form.DomainName,
         RuntimeApiBase: runtimeLaunchContext.apiBase,
         RuntimeWebBase: runtimeLaunchContext.webBase,
         DatabaseSource: databaseSource.value === 'zip' ? 'CustomZip' : 'OfficialEmpty',
@@ -451,6 +454,8 @@ onMounted(async () => {
     applyRuntimeLaunchContext(context)
     const initial = context.dialogData || {}
     Object.keys(form).forEach(key => { if (initial[key] !== undefined) form[key] = initial[key] })
+    domainWasAuto = !initial.DomainName
+    syncDomain()
     if (initial.DatabaseSource === 'CustomZip') databaseSource.value = 'zip'
     const V8 = configureV8()
     const result = await V8.post('/api/Os/GetOsClient', {})
