@@ -42,7 +42,7 @@ test('runtime belongs to monitoring package, with anonymous reads separate from 
   for (const key of publicResourceRuntimeEngines) {
     const row = projected.SysApiEngines.filter(e => e.ApiEngineKey === key); assert.equal(row.length, 1);
     assert.equal(row[0].ApiV8Code, code(key)); assert.equal(row[0].EnableLog, 0);
-    assert.equal(row[0].AllowAnonymous, key.endsWith('public-url') ? 1 : 0);
+    assert.equal(row[0].AllowAnonymous, ['mci-file-resource-public-url', 'mci-file-resource-archive-download'].includes(key) ? 1 : 0);
     assert.equal(projected.ResourcePolicies.ApiEngines[key].UpgradePolicy, 'Managed');
   }
   assert.deepEqual(projected.DataSets, input.DataSets); assert.deepEqual(projected.ScheduleJobs, input.ScheduleJobs);

@@ -1,4 +1,4 @@
-﻿using Dos.Common;
+using Dos.Common;
 using Microi.net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -55,7 +55,11 @@ namespace Microi.net
                         DatabaseBackupService.ScheduledJobId,
                         StringComparison.Ordinal)
                     ? DatabaseBackupControlService.QueueScheduledBackup(param)
-                    : await MicroiEngine.ApiEngine.RunAsync(param);
+                    : string.Equals(context.JobDetail.Key.Name, PublicResourceOffloadRuntime.ScheduledJobId, StringComparison.Ordinal)
+                        ? await PublicResourceOffloadRuntime.RunScheduledTickAsync(osClient,
+                            context.JobDetail.Key.Name, param.Value<string>("ApiEngineKey"), context.FireInstanceId,
+                            context.CancellationToken).ConfigureAwait(false)
+                        : await MicroiEngine.ApiEngine.RunAsync(param);
                 // 引擎 Code!=1 同样是执行失败；不能把未抛异常误报为业务成功。
                 var success = ScheduleExecutionLog.Success((object)result);
                 if (success == false) observation.Failed();

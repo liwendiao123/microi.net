@@ -29,9 +29,9 @@ test('体验链接准确覆盖指定七图，技术引擎配图全部使用已�
   const linked = trainingCaseAssets.filter(asset => asset.experienceUrl)
   assert.equal(linked.length, 7)
   assert.deepEqual(linked.map(asset => [asset.fileName, asset.experienceUrl]), [
-    ['microi-enterprise-iot-01.png', 'https://file.microi.net/itdos/micro-app/warehouse-strategy-twin/index.html'],
-    ['microi-enterprise-iot-02.png', 'https://file.microi.net/itdos/micro-app/microi-ningbo-city-mall/index.html'],
-    ['microi-enterprise-iot-03.png', 'https://file.microi.net/itdos/micro-app/microi-ningbo-city-mall/index.html'],
+    ['microi-enterprise-iot-01.png', 'https://api.itdos.com/micro-app/itdos/warehouse-strategy-twin/index.html'],
+    ['microi-enterprise-iot-02.png', 'https://api.itdos.com/micro-app/itdos/microi-ningbo-city-mall/index.html'],
+    ['microi-enterprise-iot-03.png', 'https://api.itdos.com/micro-app/itdos/microi-ningbo-city-mall/index.html'],
     ['microi-enterprise-games-01.png', 'https://microi.net/apps.html?category=game'],
     ['microi-enterprise-games-02.png', 'https://file.microi.net/itdos/micro-app/microi-unity-cs/index.html'],
     ['microi-enterprise-games-03.png', 'https://file.microi.net/itdos/micro-app/gomoku-3d-cocos-arena/index.html'],

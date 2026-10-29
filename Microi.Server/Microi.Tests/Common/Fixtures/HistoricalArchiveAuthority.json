@@ -1,0 +1,57 @@
+{
+  "Application": {
+    "Id": "01M3H19N6H5G524X4T5PD9F288",
+    "AppKey": "microi-code-downloads",
+    "ApplicationType": "Web",
+    "IsPublic": null,
+    "Status": "Published",
+    "BuildStatus": "Success",
+    "PublishProtocolVersion": 3,
+    "PublishState": "Completed",
+    "CommittedPublishVersionId": "mciav-d8a77f237db1240c759d1dff70048b"
+  },
+  "Versions": [
+    {
+      "Id": "mciav-121aefdcd4d23caf6034ff59415634",
+      "AppId": "01M3H19N6H5G524X4T5PD9F288",
+      "VersionNo": "v1.4.3",
+      "PublishProtocolVersion": 3,
+      "PublishState": "Completed",
+      "RequestFingerprint": "44f80b44c49aee765542dfd70fec9e427aed8990cb8c05898e0d9d8bd0619e55",
+      "ReleasePrefix": "microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.4.3/requests/44f80b44c49aee765542dfd70fec9e427aed8990cb8c05898e0d9d8bd0619e55",
+      "AssetManifestJson": "[{\"Path\":\"Microi-Agent-1.4.2-windows-x64-setup.exe\",\"Sha256\":\"e0bb17a31d453e3c496cc0168be07bec5bbb81b329d01530ea22fa4af2a222de\",\"Size\":264631649,\"IsEntry\":false},{\"Path\":\"index.html\",\"Sha256\":\"2c1ba23dd1e391f4eb3a5d88c658c40b662803b78c779ce6c4c2caecbe113efc\",\"Size\":1463,\"IsEntry\":true},{\"Path\":\"latest.yml\",\"Sha256\":\"2163efcb66bfa698e5f8878625a042e867bb8c40b3b3d63b2f01569c9e3ffc18\",\"Size\":789,\"IsEntry\":false},{\"Path\":\"release-manifest.json\",\"Sha256\":\"19fc3bbba1b041455070a35b498d8ba514de33fa9de8c80fde619346febbf33d\",\"Size\":3472,\"IsEntry\":false}]",
+      "RuntimeManifestHash": "4b709ce32a589a026692b7263c1af7b3b690502065758de288150923a21bdaaf",
+      "EntryPath": "index.html",
+      "IsDeleted": 0,
+      "RowVersion": 6
+    },
+    {
+      "Id": "mciav-20bf1c74b5087be25fe846c959541f",
+      "AppId": "01M3H19N6H5G524X4T5PD9F288",
+      "VersionNo": "v1.3.6",
+      "PublishProtocolVersion": 3,
+      "PublishState": "Completed",
+      "RequestFingerprint": "5f22ed5595421f9c10db4bb5930d7df17b33dc6ba6ba54a70c366c374f00f247",
+      "ReleasePrefix": "microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.3.6/requests/5f22ed5595421f9c10db4bb5930d7df17b33dc6ba6ba54a70c366c374f00f247",
+      "AssetManifestJson": "[{\"Path\":\"Microi-Agent-1.3.6-mac-universal.dmg\",\"Sha256\":\"5d1e38ae2e4ddadf460a880daf0f2b61f352779d9943e4f584cba6f07c6fc76c\",\"Size\":668734276,\"IsEntry\":false},{\"Path\":\"Microi-Agent-1.3.6-mac-universal.zip\",\"Sha256\":\"fa450561060efee3bc5ff660cd89397c1c8a508b892ede0776e1fec1f8d43831\",\"Size\":747263754,\"IsEntry\":false},{\"Path\":\"Microi-Agent-1.3.6-windows-x64-setup.exe\",\"Sha256\":\"a93cbb4b15472944f68cc8b42be67cbd358e7fc436dd046b941b8bf8807ebb16\",\"Size\":320042946,\"IsEntry\":false},{\"Path\":\"index.html\",\"Sha256\":\"a0727bc89adb709cdd89347b82f4001e28451b233d6a50344625d305e5ac6b17\",\"Size\":3176,\"IsEntry\":true},{\"Path\":\"latest-mac.yml\",\"Sha256\":\"77ef04e85848c9a23cebe7d7d09e44a38564f541f794c8562fb8c4a76a815a17\",\"Size\":534,\"IsEntry\":false},{\"Path\":\"latest.yml\",\"Sha256\":\"0b73b2f6d22995325bb81d4851fdb69b44526c46d294d74a49b4c259fb37d8c4\",\"Size\":357,\"IsEntry\":false},{\"Path\":\"release-manifest.json\",\"Sha256\":\"5c293217b889820a1a3746c7c3b2730c88cd4c360994100130200b04f1f06f65\",\"Size\":5077,\"IsEntry\":false}]",
+      "RuntimeManifestHash": "f15d1177e3e59433049074c17e6247eceb7e56a07c11c77d3636f3611b4e26f0",
+      "EntryPath": "index.html",
+      "IsDeleted": 0,
+      "RowVersion": 16
+    },
+    {
+      "Id": "mciav-e8c9c88b84133738d9f55db1bb3f60",
+      "AppId": "01M3H19N6H5G524X4T5PD9F288",
+      "VersionNo": "v1.3.4",
+      "PublishProtocolVersion": 3,
+      "PublishState": "Completed",
+      "RequestFingerprint": "36d7514bcc6974cc16784b436931668d866a26bc41aef185093c074d8dd04cdc",
+      "ReleasePrefix": "microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.3.4/requests/36d7514bcc6974cc16784b436931668d866a26bc41aef185093c074d8dd04cdc",
+      "AssetManifestJson": "[{\"Path\":\"Microi-Agent-1.3.4-mac-universal.dmg\",\"Sha256\":\"d54a27349627fd9015319d4239ddd120bb9a3d1b3960676be02bec2402d5c5c6\",\"Size\":381574856,\"IsEntry\":false},{\"Path\":\"Microi-Agent-1.3.4-mac-universal.zip\",\"Sha256\":\"967739c2e8f72e81f6dfe6478c9a7f8dfff8dfa857e25caf22c0312ac4048f74\",\"Size\":426242249,\"IsEntry\":false},{\"Path\":\"Microi-Agent-1.3.4-windows-x64-setup.exe\",\"Sha256\":\"f220d69e9f4cebc3f05c7e79a031a9cabbd71fce0ccad33d54c775dbadf3b7b3\",\"Size\":155006058,\"IsEntry\":false},{\"Path\":\"index.html\",\"Sha256\":\"5410fc1b9b0ef9cc4c06ff58d00bd20a5fc81699a81de23825a8e2d6857b3d42\",\"Size\":3019,\"IsEntry\":true},{\"Path\":\"latest-mac.yml\",\"Sha256\":\"6b6a6ebf0432eb90d62941880f6e1e68f2fb3cbf6a7610ef92ea1c3a5e496fc0\",\"Size\":534,\"IsEntry\":false},{\"Path\":\"latest.yml\",\"Sha256\":\"2dbeb30c510851e01400b47da333623d31bb6cd301506df9aaf0d09c63ee5160\",\"Size\":357,\"IsEntry\":false},{\"Path\":\"release-manifest.json\",\"Sha256\":\"8ad75f11151b673893e8fad1bbe529dcc9913395a367d7edec48e8081da34e09\",\"Size\":3194,\"IsEntry\":false}]",
+      "RuntimeManifestHash": "db8f90e9a5580fa388dab657c9297c66925bb8d0fc1743a195c01915682c8cd8",
+      "EntryPath": "index.html",
+      "IsDeleted": 0,
+      "RowVersion": 6
+    }
+  ]
+}

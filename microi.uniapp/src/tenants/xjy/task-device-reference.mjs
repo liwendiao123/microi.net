@@ -2,7 +2,7 @@ const text = (value) => String(value ?? '').trim()
 
 export const CUSTOMER_DEVICE_SELECT_FIELDS = [
   'Id', 'KehuID', 'DingdanID', 'DingdanSPID', 'ShebeiBH', 'AnzhuangWZ',
-  'KehuSB_Lat', 'KehuSB_Lng'
+  'KehuSB_Lat', 'KehuSB_Lng', 'ShebeiZT', 'Beizhu'
 ]
 
 export function customerDeviceLookupCandidates(taskDevice = {}) {

@@ -3,11 +3,10 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import manifest, { policyFields } from '../PlatformService/file-resource-manifest.mjs';
-import { alignMasterCatalogMetadata } from '../PlatformService/sync-file-resource-master-metadata.mjs';
 
 export const fileResourceCandidateNames = ['app.microi.sys-log.json', 'app.microi.sys-config.json', 'app.microi.saas-engine.json'];
 const stableId = key => crypto.createHash('sha256').update('managed-file-resource/1|' + key).digest('hex').slice(0, 32);
-const engineSource = () => fs.readFileSync(new URL('../PlatformService/engines/mci-file-resource-manager.js', import.meta.url), 'utf8');
+const engineSource = key => fs.readFileSync(new URL('../PlatformService/engines/' + key + '.js', import.meta.url), 'utf8');
 const baseColumns = [
   { name: 'Id', label: 'Id', type: 'varchar(36)', required: true, primary: true },
   { name: 'CreateTime', label: '创建时间', type: 'datetime' },
@@ -54,6 +53,8 @@ function addOwnedTables(pkg) {
       pkg.DiyTables.push(table);
     }
     for (const [index, f] of definition.fields.entries()) upsertField(pkg, table, { ...f, readonly: true }, (index + 1) * 10);
+    // New native-state schema receives base field metadata too; existing verified master identities stay intact.
+    for (const [index, f] of baseColumns.entries()) if (!pkg.DiyFields.some(x => x.TableId === table.Id && x.Name === f.name)) upsertField(pkg, table, { ...f, component: f.type === 'datetime' ? 'DateTime' : 'Text', readonly: true }, -60 + index * 10);
     // No ordinary CRUD menu is installed. Readonly is a UI hint, not a
     // server-side write boundary; generic CRUD permissions still apply.
     for (const [index, f] of baseColumns.entries()) {
@@ -105,15 +106,22 @@ export function configureFileResourceCandidate(input, name) {
   if (name === 'app.microi.sys-log.json') {
     assert.equal(pkg.PackageInfo.AppId, manifest.ownerAppId);
     addOwnedTables(pkg);
-    const key = 'mci-file-resource-manager', prior = pkg.SysApiEngines.find(x => x.ApiEngineKey === key);
-    const engine = { Id: prior?.Id || stableId('engine/' + key), ApiEngineKey: key, ApiName: '热点公开资源目录', ApiAddress: '/apiengine/' + key,
-      ApiV8Code: engineSource(), Version: 'v1.0.0', IsEnable: 1, StopHttp: 0, AllowAnonymous: 0, V8Unlimited: 1,
-      V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]', Lock: 0,
-      Timeout: 600, LimitRecursion: 200, LimitMemory: 128, MaxStatements: 5000000 };
-    if (prior) Object.assign(prior, engine); else pkg.SysApiEngines.push(engine);
+    // Historical public-object selection and verified byte proof require this native version.
+    const currentFloor = String(pkg.PackageInfo.ServerMinVersion || '').replace(/^v/, '').split('.').map(Number);
+    if (!currentFloor.length || currentFloor.some(Number.isNaN) || currentFloor[0] < 8
+      || currentFloor[0] === 8 && ((currentFloor[1] || 0) < 7 || currentFloor[1] === 7 && (currentFloor[2] || 0) < 10))
+      pkg.PackageInfo.ServerMinVersion = '8.7.10';
+    const versions = { 'mci-file-resource-manager': 'v1.0.1', 'mci-file-resource-runtime': 'v1.1.0', 'mci-file-resource-archive-download': 'v1.0.0', 'mci-file-resource-public-url': 'v1.2.0', 'mci-file-resource-scheduler': 'v1.0.0' };
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};
-    pkg.ResourcePolicies.ApiEngines[key] = { Ownership: 'Application', UpgradePolicy: 'Managed' };
-    pkg = alignMasterCatalogMetadata(pkg);
+    for (const definition of manifest.engines) {
+      const key = definition.key, prior = pkg.SysApiEngines.find(x => x.ApiEngineKey === key);
+      const engine = { Id: prior?.Id || stableId('engine/' + key), ApiEngineKey: key, ApiName: definition.name, ApiAddress: '/apiengine/' + key,
+        ApiV8Code: engineSource(key), Version: versions[key], IsEnable: 1, StopHttp: 0, AllowAnonymous: definition.allowAnonymous ? 1 : 0, V8Unlimited: 1,
+        V8Limit: 0, EnableLog: 0, IsDeleted: 0, ResponseType: definition.responseType || 'JSON', Category: '系统日志/监控/CDN', ApiRole: '[]', Lock: 0,
+        Timeout: definition.timeout || prior?.Timeout || 600, LimitRecursion: 200, LimitMemory: 128, MaxStatements: 5000000 };
+      if (prior) Object.assign(prior, engine); else pkg.SysApiEngines.push(engine);
+      pkg.ResourcePolicies.ApiEngines[key] = { Ownership: 'Application', UpgradePolicy: 'Managed' };
+    }
   } else {
     addPolicyFields(pkg);
     assert.ok(!pkg.SysApiEngines.some(x => x.ApiEngineKey === 'mci-file-resource-manager'), 'Managed接口只归属系统日志包');

@@ -3063,6 +3063,8 @@ HTTP/MCP 使用专用 `/api/HDFS/DeleteEmptyDirectoryMarker` 路由，旧后端 
 
 `V8.Method.GetPublicResourceBackupUrl({FilePathName:'tenant/micro-app/app/index.html'})` 是只读选择原子，返回 `{Code:1,Data:{UseBackup,Url}}`。只有当前公开应用、完整版本清单、签名副本与 NAS 健康同时匹配才返回地址；不接受 URL、Ready、SHA、流量或凭据，不读取私有文件。旧后端或未晋级时继续原公开地址，不能把 `FileServerBak` 非空当作副本存在。
 
+历史安装微服务的商城 `IsPublic=0` 不等同于其已发布编译文件是私有对象。只有原生 `InstalledPublicBuild/1` 提供者从主库独立读取当前应用、唯一协议 0–2 历史版本、唯一启用服务及完整 `dist/` 文件集合，复用安装别名四方一致性校验，并确认匹配且未到期的 `InstalledAliasReconciliation/1` 三次稳定检查点后，才可把整个公开构建依赖组纳入分流。每个文件必须标记 `PublicBuildOnly` 或 `PrivateSource+PublicBuild`，源对象当前公有 ACL、版本、原始 SHA 与同一复制 Run 的目标回执都要核验；单个 JS、私有源码、陈旧检查点、缺失成员或跨租户路径均不准入。首次开放目标前和健康续期复查全组，实际选择时再复查所选源对象；失败继续原授权下载链，不把 `IsPublic`、`LegacyUnverified` 或协议号改成公开/V3 成功。该接口只供原生宿主内部调用，不开放新的 HTTP、MCP 参数或可编辑 V8 能力。探测链最后一个 NAS 响应返回后，准备与续期都通过同一个完成门重新读取当前整组权威和公有 ACL，再检查租约并提交 Ready 或健康时间；变化则走现有失败撤权。两种真实访问入口使用同一个 5 秒总预算覆盖绑定、Redis、主库权威、ACL 和 HTML HEAD，原生权威读取最多 4 个并发，超时停止等待但占用槽位直到已启动读取结束，后续 SQL 不再启动；后台任务仍使用宿主原有取消期限。
+
 管理员控制面由系统日志应用的 Managed 接口 `mci-file-resource-runtime` 调用 `ManagePublicResourceOffload`；普通引擎不能调用管理原子。支持 `Capabilities/Status/List/ProbeBackup/Collect/Prepare/PinHistoricalHotspot/Disable/Enable`，除动作外只接受 `SourceTenant/AppKey`。复制请求入队后由共享后台工作器继续，不通过 MCP/HTTP 长时间传文件；`Queued` 不代表已复制或分流。实际策略及验收见[分布式存储](../more/hdfs)。
 
 常见上下文包括 `V8.Param`、`V8.Header`、`V8.CurrentUser`、`V8.OsClient`、`V8.Form`、`V8.OldForm`、`V8.TableModel`、`V8.TableData`、`V8.FormSubmitAction`、`V8.EventName`、`V8.InvokeType`、`V8.RowIndex`、`V8.CacheData`、`V8.NotSaveField`、`V8.LineValue`、`V8.NextNodeId`、`V8.FilesByteBase64` 和 `V8.WF`。`Engine`、`HttpContext`、执行租约等宿主对象属于内部实现，不要保存到静态变量、缓存或延迟回调。

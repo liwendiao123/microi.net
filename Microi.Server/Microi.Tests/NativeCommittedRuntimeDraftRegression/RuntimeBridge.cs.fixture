@@ -1,0 +1,164 @@
+// Test-only partial bridge. External metadata/storage are in memory; production validation and orchestration run unchanged.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        private const string DraftTenant = "testtenant";
+        private const string DraftApp = "draft-app";
+        private static readonly byte[] DraftBytes = Enumerable.Range(0, 1024).Select(x => (byte)(x % 251)).ToArray();
+
+        private static CurrentRuntimeMetadata DraftMetadata(string type)
+        {
+            string hash;
+            using(var sha=System.Security.Cryptography.SHA256.Create()) hash=PublicResourceOffloadProtocol.Hex(sha.ComputeHash(DraftBytes));
+            var manifestHash = PublicResourceOffloadProtocol.Digest("asset.png\t" + hash + "\t1024");
+            var fingerprint = new string('a', 64);
+            var prefix = "microi/application-assets/v3/tenants/testtenant/kinds/runtime/apps/draft-app/releases/v2.0.31/requests/" + fingerprint;
+            var app = new JObject { ["Id"]="application", ["AppKey"]=DraftApp, ["ApplicationType"]=type,
+                ["IsPublic"]=1, ["IsDeleted"]=0, ["Status"]="Published", ["BuildStatus"]="Success",
+                ["PublishProtocolVersion"]=3, ["PublishState"]="Completed", ["PublishFence"]=42,
+                ["CommittedPublishVersionId"]="committed", ["CommittedRuntimeManifestHash"]=manifestHash };
+            var version = new JObject { ["Id"]="committed", ["AppId"]="application", ["IsDeleted"]=0,
+                ["PublishProtocolVersion"]=3, ["PublishState"]="Completed", ["FencingToken"]=42,
+                ["VersionNo"]="v2.0.31", ["RequestFingerprint"]=fingerprint, ["ReleasePrefix"]=prefix,
+                ["RuntimeManifestHash"]=manifestHash,
+                ["AssetManifestJson"]=new JArray(new JObject { ["Path"]="asset.png", ["Sha256"]=hash, ["Size"]=1024 }).ToString(Formatting.None) };
+            var serviceManifest = new JObject { ["SchemaVersion"]=3, ["CommittedPublishVersionId"]="committed",
+                ["PublishFence"]=42, ["RequestFingerprint"]=fingerprint, ["RuntimeManifestHash"]=manifestHash,
+                ["Assets"]=new JArray(new JObject { ["Path"]="asset.png", ["Sha256"]=hash, ["Size"]=1024,
+                    ["FilePathName"]=prefix + "/assets/asset.png" }) };
+            return new CurrentRuntimeMetadata { Storage=new JObject { ["HDFS"]="Aliyun", ["AliOssPublicEndpoint"]="https://oss-cn-hangzhou.aliyuncs.com", ["AliOssPublicBucketName"]="source-bucket" },
+                Applications=new JArray(app), Versions=new JArray(version), Services=new JArray(new JObject {
+                    ["BuildVersion"]="v2.0.31", ["StorageMode"]="file", ["AssetManifestJson"]=serviceManifest.ToString(Formatting.None) }) };
+        }
+
+        private static Binding DraftBinding(Fixture f, CurrentRuntimeMetadata metadata) => new Binding {
+            Owner=DraftTenant, Client=new OsClientSecret { OsClientModel=(JObject)metadata.Storage.DeepClone() },
+            Config=new JObject { ["FileServerBakThresholdGiB"]=1, ["ApiBase"]="https://api.example.test", ["FileServer"]="https://files.example.test" },
+            Origin="https://nas.example.test", Bucket="public-bucket", SigningSecret="test-only-signature-key-no-credentials",
+            ConfigHash=new string('c',64), Redis=f.Redis.Db, DeliveryHttp=f.Http, DurableStore=f.Durable,
+            RuntimeMetadataReader=(tenant,key)=> {
+                if(tenant!=DraftTenant || key!=DraftApp)throw new Exception("unexpected metadata tenant/key");
+                return metadata;
+            }
+        };
+
+        private static async Task<JObject> SeedDraftReady(Fixture f, Binding b)
+        {
+            // 按已成功上线的旧版本创建有效签名回执；不把测试中的新 Changed 标成 Ready。
+            var state=SourceSnapshot(b,DraftTenant,DraftApp);
+            state["Contract"]=PublicResourceOffloadProtocol.Contract; state["State"]="Ready"; state["Enabled"]=true;
+            state["RunId"]=new string('b',32); state["TargetConfigHash"]=b.ConfigHash;
+            state["TargetPrefix"]=AppOwnedPrefix(state); state["CopiedFiles"]=1; state["CopiedBytes"]=1024;
+            state["HealthValidUntilUtc"]=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+            f.Objects["public:"+state.Value<string>("TargetPrefix")+"asset.png"]=DraftBytes;
+            f.Granted.Add(state.Value<string>("TargetPrefix"));
+            await WriteAsync(b,DraftTenant,DraftApp,state,new Lease());
+            return state;
+        }
+
+        private static JObject DraftAppRow(CurrentRuntimeMetadata m)=>(JObject)m.Applications[0];
+        private static JObject DraftVersion(CurrentRuntimeMetadata m)=>(JObject)m.Versions[0];
+        private static void ChangeService(CurrentRuntimeMetadata m, Action<JObject> mutate)
+        {
+            var service=(JObject)m.Services[0]; var manifest=JObject.Parse(service.Value<string>("AssetManifestJson"));
+            mutate(manifest); service["AssetManifestJson"]=manifest.ToString(Formatting.None);
+        }
+        private static void ExpectDraftRejected(CurrentRuntimeMetadata m,string label)
+        {
+            var f=new Fixture();var b=DraftBinding(f,m);bool rejected=false;
+            try { SourceSnapshot(b,DraftTenant,DraftApp); } catch(InvalidOperationException) { rejected=true; }
+            Program.Check(rejected,label);
+            Program.Check(f.Source.Opens==0 && f.PublicWrites==0 && f.StorageReads==0,label+" before object IO");
+        }
+
+        public static async Task TestCommittedDraftGate()
+        {
+            foreach(var type in new[]{"MicroService","Web","UniApp"})
+            {
+                var f=new Fixture();var metadata=DraftMetadata(type);var b=DraftBinding(f,metadata);var before=await SeedDraftReady(f,b);
+                var asset=(JObject)before["Assets"][0];
+                var priorUrl=await ResolveBoundRuntimeAsync(b,DraftTenant,DraftApp,"v2.0.31","asset.png",asset);
+                Program.Check(priorUrl?.StartsWith("https://nas.example.test/public-bucket/")==true,type+" Success NAS baseline");
+                DraftAppRow(metadata)["BuildStatus"]="Changed";
+                var after=SourceSnapshot(b,DraftTenant,DraftApp);
+                Program.Check(before.Value<string>("SourceRevision")==after.Value<string>("SourceRevision"),type+" draft change retains exact source revision");
+                Program.Check(await ResolveBoundRuntimeAsync(b,DraftTenant,DraftApp,"v2.0.31","asset.png",asset)==priorUrl,type+" actual resolver keeps verified NAS");
+                var outcome=await PrepareAsync(b,DraftTenant,DraftApp,false,CancellationToken.None);
+                var current=await ReadAsync(b,DraftTenant,DraftApp);
+                Program.Check(outcome.Code==1 && current.Value<string>("State")=="Ready" && current.Value<long>("HealthValidUntilUtc")>0,type+" actual worker health refresh remains Ready");
+                Program.Check(current.Value<string>("SourceRevision")==before.Value<string>("SourceRevision") && current.Value<string>("TargetPrefix")==before.Value<string>("TargetPrefix"),type+" same immutable NAS run");
+                Program.Check(f.Source.Opens==0 && f.StorageReads==0 && f.PublicWrites==0 && f.Revokes==0,type+" no source download, copy or revocation");
+            }
+
+            var mutations=new Dictionary<string,Action<CurrentRuntimeMetadata>> {
+                ["private permission"]=m=>DraftAppRow(m)["IsPublic"]=0,
+                ["application deleted"]=m=>DraftAppRow(m)["IsDeleted"]=1,
+                ["application nonzero deleted marker"]=m=>DraftAppRow(m)["IsDeleted"]=2,
+                ["application unpublished"]=m=>DraftAppRow(m)["Status"]="Draft",
+                ["Legacy no committed"]=m=>{DraftAppRow(m)["PublishProtocolVersion"]=2;DraftAppRow(m)["CommittedPublishVersionId"]=null;m.Versions.Clear();},
+                ["missing committed row"]=m=>m.Versions.Clear(),
+                ["foreign committed app"]=m=>DraftVersion(m)["AppId"]="other-application",
+                ["committed version deleted"]=m=>DraftVersion(m)["IsDeleted"]=1,
+                ["version negative deleted marker"]=m=>DraftVersion(m)["IsDeleted"]=-1,
+                ["application not completed"]=m=>DraftAppRow(m)["PublishState"]="ProjectionPending",
+                ["version not completed"]=m=>DraftVersion(m)["PublishState"]="PointerCommitted",
+                ["pointer mismatch"]=m=>DraftAppRow(m)["CommittedPublishVersionId"]="other",
+                ["fence mismatch"]=m=>DraftAppRow(m)["PublishFence"]=43,
+                ["zero fence"]=m=>{DraftAppRow(m)["PublishFence"]=0;DraftVersion(m)["FencingToken"]=0;},
+                ["foreign release tenant"]=m=>DraftVersion(m)["ReleasePrefix"]=DraftVersion(m).Value<string>("ReleasePrefix").Replace("/testtenant/","/other/"),
+                ["runtime hash mismatch"]=m=>DraftVersion(m)["RuntimeManifestHash"]=new string('f',64),
+                ["invalid manifest raw hash"]=m=>{var a=JArray.Parse(DraftVersion(m).Value<string>("AssetManifestJson"));a[0]["Sha256"]=new string('f',64);DraftVersion(m)["AssetManifestJson"]=a.ToString();},
+                ["duplicate manifest path"]=m=>{var a=JArray.Parse(DraftVersion(m).Value<string>("AssetManifestJson"));a.Add(a[0].DeepClone());DraftVersion(m)["AssetManifestJson"]=a.ToString();},
+                ["new service version"]=m=>m.Services[0]["BuildVersion"]="v2.0.32",
+                ["new service committed id"]=m=>ChangeService(m,x=>x["CommittedPublishVersionId"]="other"),
+                ["new service fence"]=m=>ChangeService(m,x=>x["PublishFence"]=43),
+                ["new service object path"]=m=>ChangeService(m,x=>x["Assets"][0]["FilePathName"]="testtenant/micro-app/other/asset.png"),
+                ["new service asset bytes"]=m=>ChangeService(m,x=>x["Assets"][0]["Sha256"]=new string('f',64))
+            };
+            foreach(var item in mutations) { var m=DraftMetadata("MicroService");DraftAppRow(m)["BuildStatus"]="Changed";item.Value(m);ExpectDraftRejected(m,item.Key); }
+            foreach(var type in new[]{"MicroService","Web","UniApp"})
+                foreach(var status in new[]{"Failed","Building","Unknown",""}) {var m=DraftMetadata(type);DraftAppRow(m)["BuildStatus"]=status;ExpectDraftRejected(m,type+" rejects "+status);}
+            foreach(var type in new[]{"Web","UniApp"})
+            {
+                var m=DraftMetadata(type);DraftAppRow(m)["BuildStatus"]="Changed";m.Services.Clear();
+                var f=new Fixture();var b=DraftBinding(f,m);
+                Program.Check(SourceSnapshot(b,DraftTenant,DraftApp).Value<string>("Version")=="v2.0.31",type+" does not require stale service rows");
+            }
+            var compatible=DraftMetadata("MicroService");DraftAppRow(compatible)["IsPublic"]=null;DraftAppRow(compatible)["BuildStatus"]="Changed";
+            Program.Check(SourceSnapshot(DraftBinding(new Fixture(),compatible),DraftTenant,DraftApp)!=null,"null public retains existing compatibility without rewriting field");
+            Program.Check(DraftAppRow(compatible)["IsPublic"].Type==JTokenType.Null,"null public metadata stays null");
+            foreach(var deleted in new JToken[]{JValue.CreateNull(),new JValue(0)})
+            {
+                var m=DraftMetadata("MicroService");DraftAppRow(m)["BuildStatus"]="Changed";
+                DraftAppRow(m)["IsDeleted"]=deleted.DeepClone();DraftVersion(m)["IsDeleted"]=deleted.DeepClone();
+                Program.Check(SourceSnapshot(DraftBinding(new Fixture(),m),DraftTenant,DraftApp)!=null,"null/zero deletion marker matches SQL eligibility");
+            }
+
+            // 权限及真实提交漂移仍走实际 worker 撤权路径，不能保留旧 Ready 健康或创建新副本。
+            foreach(var drift in new[]{"private","hash","pointer","source-binding"})
+            {
+                var f=new Fixture();var m=DraftMetadata("MicroService");var b=DraftBinding(f,m);var old=await SeedDraftReady(f,b);
+                DraftAppRow(m)["BuildStatus"]="Changed";
+                if(drift=="private")DraftAppRow(m)["IsPublic"]=0;
+                if(drift=="hash")DraftAppRow(m)["CommittedRuntimeManifestHash"]=new string('f',64);
+                if(drift=="pointer")DraftAppRow(m)["CommittedPublishVersionId"]="different";
+                if(drift=="source-binding")m.Storage["AliOssPublicBucketName"]="other-bucket";
+                Program.Check(await ResolveBoundRuntimeAsync(b,DraftTenant,DraftApp,"v2.0.31","asset.png",(JObject)old["Assets"][0])==null,drift+" actual resolver rejects stale receipt");
+                await PrepareAsync(b,DraftTenant,DraftApp,false,CancellationToken.None);
+                var now=await ReadAsync(b,DraftTenant,DraftApp);
+                Program.Check(now.Value<long>("HealthValidUntilUtc")==0 && f.Revokes==1 && f.Granted.Count==0,drift+" actual worker revokes owned grant");
+                Program.Check(f.Source.Opens==0 && f.PublicWrites==0,drift+" never copies unauthorized bytes");
+            }
+        }
+    }
+}

@@ -17,7 +17,7 @@ test('migrates official launch URLs even when the public API still returns the l
   for (const ApplicationType of ['MicroService', 'Web', 'UniApp']) {
     for (const PreviewUrl of ['/itdos/micro-app/campus/index.html', 'https://static.itdos.com/itdos/micro-app/campus/index.html']) {
       assert.equal(resolveStableApplicationEntry({ AppKey: 'campus', ApplicationType, PreviewUrl }, 'https://microi.net', runtime),
-        'https://file.microi.net/itdos/micro-app/campus/index.html')
+        'https://api.microi.net/micro-app/itdos/campus/index.html')
     }
   }
   assert.equal(resolveStableApplicationEntry({ AppKey: 'legacy', PreviewUrl: 'https://static.itdos.com/itdos/ai-app-publish/legacy/index.html?v=old' }, 'https://microi.net', runtime),
@@ -28,7 +28,7 @@ test('migrates official launch URLs even when the public API still returns the l
     'https://api.microi.net/micro-app/v3/tenants/itdos/kinds/runtime/apps/campus/assets/index.html')
 })
 
-test('uses the stable latest entry and removes runtime/cache query parameters', () => {
+test('preserves an explicit legacy version instead of replacing it with current', () => {
   const actual = withPreviewVersion(
     'https://file.microi.net/itdos/ai-app-publish/microi-developer-toolbox/versions/v1.0.3/index.html?v=old&apiBase=https%3A%2F%2Fapi.microi.net&OsClient=iTdos',
     { AppVersion: 'v1.0.3' },
@@ -38,7 +38,7 @@ test('uses the stable latest entry and removes runtime/cache query parameters', 
 
   assert.equal(
     actual,
-    'https://file.microi.net/itdos/ai-app-publish/microi-developer-toolbox/index.html'
+    'https://file.microi.net/itdos/ai-app-publish/microi-developer-toolbox/versions/v1.0.3/index.html?v=old&apiBase=https%3A%2F%2Fapi.microi.net&OsClient=iTdos'
   )
 })
 
@@ -109,7 +109,7 @@ test('routes protocol v3 stable application paths through the API instead of HDF
   }), 'https://api.microi.net/micro-app/v3/tenants/itdos/kinds/runtime/apps/ocean-fishing-unity/assets/index.html')
 })
 
-test('uses the CDN entry only when the marketplace record points to it', () => {
+test('prefers authoritative stable API entries and routes same-tenant physical roots through the API', () => {
   const runtime = {
     apiBase: 'https://api.microi.net',
     fileServer: 'https://file.microi.net',
@@ -128,7 +128,7 @@ test('uses the CDN entry only when the marketplace record points to it', () => {
       AppKey: 'canonical-office',
       ApplicationType: 'Web',
       ...fields
-    }, desktopWindow, runtime), index >= 2 ? expected
+    }, desktopWindow, runtime), index === 2 ? 'https://api.microi.net/micro-app/itdos/canonical-office/index.html'
       : 'https://api.microi.net/micro-app/v3/tenants/itdos/kinds/runtime/apps/canonical-office/assets/index.html')
   }
 })
@@ -143,14 +143,14 @@ test('rejects a protocol v3 candidate whose route AppKey belongs to another appl
   }), '')
 })
 
-test('keeps unrelated query parameters while normalizing the latest entry', () => {
+test('keeps exact legacy version and unrelated query parameters', () => {
   assert.equal(
     withPreviewVersion('/itdos/ai-app-publish/demo/versions/2.4.1/index.html?mode=share', {}, 'https://file.microi.net'),
-    'https://file.microi.net/itdos/ai-app-publish/demo/index.html?mode=share'
+    'https://file.microi.net/itdos/ai-app-publish/demo/versions/2.4.1/index.html?mode=share'
   )
 })
 
-test('Unity Taoyuan always launches from its public stable entry without a version segment', () => {
+test('never invents a Taoyuan public current fallback from an immutable artifact alone', () => {
   const actual = withPreviewVersion(
     '/micro-app/v3/tenants/itdos/kinds/runtime/apps/microi-unity-taoyuan/releases/v1.4.9/assets/index.html?v=1.4.9',
     { AppKey: 'microi-unity-taoyuan', ApplicationType: 'MicroService', AppVersion: 'v1.4.9' },
@@ -158,7 +158,7 @@ test('Unity Taoyuan always launches from its public stable entry without a versi
     { osClient: 'iTdos', fileServer: 'https://file.microi.net' }
   )
 
-  assert.equal(actual, 'https://file.microi.net/itdos/micro-app/microi-unity-taoyuan/index.html?stable-entry=current')
+  assert.equal(actual, '')
   assert.doesNotMatch(actual, /\/v\d+(?:\.\d+)+\//)
 })
 
@@ -191,13 +191,13 @@ test('prefers the public current publish path over a stale preview fallback', ()
   )
 })
 
-test('supports case-insensitive JSON legacy fields and normalizes old versions roots', () => {
+test('supports case-insensitive JSON legacy fields and preserves exact version roots', () => {
   assert.equal(
     resolveStableApplicationEntry({
       AppKey: 'legacy-json',
       appurl: JSON.stringify({ Url: 'https://file.microi.net/itdos/ai-app-publish/legacy-json/versions/v2.3.1/index.html?mode=share' })
     }),
-    'https://file.microi.net/itdos/ai-app-publish/legacy-json/index.html?mode=share'
+    'https://file.microi.net/itdos/ai-app-publish/legacy-json/versions/v2.3.1/index.html?mode=share'
   )
 })
 

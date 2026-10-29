@@ -1,0 +1,92 @@
+[
+  {
+    "Id": "1630dad9-48ad-4729-a31b-2ca25c77dade",
+    "Name": "服务记录表",
+    "DiyTableId": "366ab846-c9fb-43d8-9234-3a5cfe3e21ac",
+    "SqlWhere": "(\n    A.TenantId='$CurrentUser.TenantId$' \n    AND ( $CurrentUser.Level$ > B.Level OR $CurrentUser.Level$ >= 998 )\n)\nOR A.UserId='$CurrentUser.Id$'\nOR C.FuzeRID  = '$CurrentUser.Id$'\nOR C.ShouhouRYID  = '$CurrentUser.Id$'\nOR C.ZhuanshuKFID  = '$CurrentUser.Id$'\nOR C.WaibuXZR  LIKE   '%$CurrentUser.Account$%'  \nOR C.KehuGLZH LIKE '%$CurrentUser.Account$%'  \nOR $CurrentUser.Level$ >= 999\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Sys_User B ON A.UserId = B.Id\nINNER JOIN Diy_Kehu C ON  A.KehuID=C.Id",
+    "UpdateTime": "2026-10-26 09:05:47",
+    "_RawName": "服务记录表"
+  },
+  {
+    "Id": "d242a6ec-6773-4307-9ffd-3f4ce47736fa",
+    "Name": "需求方案",
+    "DiyTableId": "29727579-7deb-42c7-b883-cd393f16095a",
+    "SqlWhere": " $CurrentUser.Level$ >= 999 OR A.UserId='$CurrentUser.Id$' OR B.WaibuXZR  LIKE   '%$CurrentUser.Account$%'  OR B.FuzeRID  = '$CurrentUser.Id$'\n\n-- 客户专属客服按客户关联查看级联数据，不依赖记录创建人。\nOR (B.IsDeleted = 0 AND B.ZhuanshuKFID = '$CurrentUser.Id$')\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND B.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Diy_Kehu B ON A.KehuID = B.Id",
+    "UpdateTime": "2026-10-26 09:05:48",
+    "_RawName": "需求方案"
+  },
+  {
+    "Id": "d89ca3bf-6f0a-4c9d-97f6-db1a115744f0",
+    "Name": "设备列表",
+    "DiyTableId": "5b8a8d3c-9417-4a97-b64a-53a95104b9e7",
+    "SqlWhere": "(\n    A.TenantId='$CurrentUser.TenantId$' \n    AND $CurrentUser.Level$ >= 998\n)\nOR A.UserId = '$CurrentUser.Id$'\nOR C.FuzeRID  = '$CurrentUser.Id$'\nOR C.ShouhouRYID  = '$CurrentUser.Id$'\nOR C.ZhuanshuKFID  = '$CurrentUser.Id$'\nOR A.KehuZHID = '$CurrentUser.Id$'\nOR C.KehuZHID = '$CurrentUser.Id$'\nOR $CurrentUser.Level$ >= 999\nOR '$CurrentUser.RoleIdsString$' LIKE '%客服%'\nOR '$CurrentUser.RoleIdsString$' LIKE '%客服主管%'\nOR '$CurrentUser.RoleIdsString$' LIKE '%售后主管%'\nOR (\n    C.IsDeleted = 0\n    AND (\n        ('$CurrentUser.Id$' <> '' AND C.WaibuXZR LIKE '%$CurrentUser.Id$%')\n        OR ('$CurrentUser.Account$' <> '' AND C.WaibuXZR LIKE '%$CurrentUser.Account$%')\n    )\n)\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Diy_Shangpin B ON A.ShangpinID = B.Id\nLEFT JOIN diy_shebeiwz D ON A.ShebeiBH = D.ShangpinBH AND A.DingdanSPID = D.DingdanSPID\nINNER JOIN Diy_Kehu C ON  A.KehuID=C.Id",
+    "UpdateTime": "2026-10-26 09:05:48",
+    "_RawName": "设备列表"
+  },
+  {
+    "Id": "065a306a-addd-4f7e-9126-13f64335e0f8",
+    "Name": "商机",
+    "DiyTableId": "d9a8fc64-83f6-49d9-87bd-2732516fb9e7",
+    "SqlWhere": "A.KehuID='$CurrentUser.TenantId$' OR $CurrentUser.Level$ >= 999 OR A.UserId='$CurrentUser.Id$'OR A.TenantId='$CurrentUser.TenantId$' OR C.WaibuXZR  LIKE   '%$CurrentUser.Account$%'  OR C.FuzeRID  = '$CurrentUser.Id$'\n\n-- 客户专属客服按客户关联查看级联数据，不依赖记录创建人。\nOR (C.IsDeleted = 0 AND C.ZhuanshuKFID = '$CurrentUser.Id$')\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "INNER JOIN Sys_User B ON A.UserId = B.Id\nINNER JOIN Diy_Kehu C ON  A.KehuID=C.Id",
+    "UpdateTime": "2026-10-26 09:05:48",
+    "_RawName": "商机"
+  },
+  {
+    "Id": "aab7df97-4009-4d9f-89f7-ed30e5eba3fb",
+    "Name": "售后任务",
+    "DiyTableId": "455f886c-9467-463e-8987-f6c3227bb37e",
+    "SqlWhere": "(\n    A.TenantId='$CurrentUser.TenantId$' \n    AND $CurrentUser.Level$ > 997\n)\nOR A.KehuZHID='$CurrentUser.Id$'\nOR C.KehuZHID='$CurrentUser.Id$'\nOR A.KehuGLZH LIKE '%$CurrentUser.Account$%' \nOR A.ShouhouRYID='$CurrentUser.Id$'\nOR A.UserId='$CurrentUser.Id$'\n\nOR C.FuzeRID  = '$CurrentUser.Id$'\nOR C.ShouhouRYID  = '$CurrentUser.Id$'\nOR C.ZhuanshuKFID  = '$CurrentUser.Id$'\nOR C.WaibuXZR  LIKE   '%$CurrentUser.Account$%'  \nOR '$CurrentUser.RoleIdsString$' LIKE '%客服%'\nOR '$CurrentUser.RoleIdsString$' LIKE '%客服主管%'\nOR '$CurrentUser.RoleIdsString$' LIKE '%售后主管%'\nOR $CurrentUser.Level$ >= 999\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Diy_Shangpin B ON A.ShangpinID=B.Id\nLEFT JOIN Diy_Kehu C ON A.KehuId=C.Id\n\n",
+    "UpdateTime": "2026-10-26 09:05:50",
+    "_RawName": "售后任务"
+  },
+  {
+    "Id": "476769be-6aaa-4d92-9ea0-d190a04d6176",
+    "Name": "客户案例",
+    "DiyTableId": "034bbdfc-8351-4ebc-a4aa-574a01b23ae8",
+    "SqlWhere": " $CurrentUser.Level$ >= 999 \nOR A.UserId='$CurrentUser.Id$'\nOR B.WaibuXZR  LIKE   '%$CurrentUser.Account$%' \nOR B.FuzeRID  = '$CurrentUser.Id$'\n\n-- 客户专属客服按客户关联查看级联数据，不依赖记录创建人。\nOR (B.IsDeleted = 0 AND B.ZhuanshuKFID = '$CurrentUser.Id$')\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND B.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Diy_Kehu B ON A.KehuID = B.Id",
+    "UpdateTime": "2026-10-26 09:05:49",
+    "_RawName": "客户案例"
+  },
+  {
+    "Id": "86b10adc-3b2a-4ecd-b10f-0f88fb636fad",
+    "Name": "跟进记录",
+    "DiyTableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee",
+    "SqlWhere": "-- MICROI_DATA_PERMISSION_CONFIG:{\"superAdminAll\":false,\"superAdminLevel\":999,\"scopeMode\":\"custom\"}\n$CurrentUser.Level$ >= 999\nOR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\nOR '$CurrentUser.RoleIds$' LIKE '%c56734c8-7439-415d-8feb-a8ece532ad33%'\nOR '$CurrentUser.RoleIds$' LIKE '%abe06c01-f4cc-4ddc-ab52-717d14e7d451%'\nOR A.UserId='$CurrentUser.Id$'\nOR A.BaifangR LIKE '%$CurrentUser.Id$%'\nOR A.BaifangR LIKE '%$CurrentUser.Name$%'\nOR C.WaibuXZR LIKE '%$CurrentUser.Account$%'\nOR C.FuzeRID = '$CurrentUser.Id$'\n\n-- 客户专属客服按客户关联查看级联数据，不依赖记录创建人。\nOR (C.IsDeleted = 0 AND C.ZhuanshuKFID = '$CurrentUser.Id$')\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN Sys_User B ON A.UserId = B.Id\nLEFT JOIN Diy_Kehu C ON A.KehuId = C.Id",
+    "UpdateTime": "2026-10-26 09:05:49",
+    "_RawName": "跟进记录"
+  },
+  {
+    "Id": "beb05f14-7604-4a9e-89b4-790b5871d822",
+    "Name": "联系人",
+    "DiyTableId": "6d6d937a-ed97-4832-aa78-1f0a8c8b43e5",
+    "SqlWhere": "$CurrentUser.Level$ >= 999 \nOR ( A.TenantId='$CurrentUser.TenantId$'  AND ($CurrentUser.Level$ > B.Level OR $CurrentUser.Level$ >= 998) )\nOR A.UserId='$CurrentUser.Id$' \nOR C.UserId='$CurrentUser.Id$' \nOR C.WaibuXZR  LIKE   '%$CurrentUser.Account$%'   \nOR C.FuzeRID  = '$CurrentUser.Id$'\nOR C.ZhuanshuKFID = '$CurrentUser.Id$'\nOR C.XiezuoR  LIKE '%$CurrentUser.Id$%'\nOR (C.TenantId='$CurrentUser.TenantId$'  AND C.KehuGJZTZ = 2)\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "INNER JOIN Sys_User B ON A.UserId = B.Id\nINNER JOIN Diy_Kehu C ON  A.KehuID=C.Id",
+    "UpdateTime": "2026-10-26 09:05:49",
+    "_RawName": "联系人"
+  },
+  {
+    "Id": "fc56123e-cfa1-4690-a6a4-929f202a817b",
+    "Name": "合同订单",
+    "DiyTableId": "bf52f9ef-8fb9-482a-9271-0445f075c58b",
+    "SqlWhere": "(\n    A.TenantId='$CurrentUser.TenantId$' \n    AND ( $CurrentUser.Level$ > B.Level OR $CurrentUser.Level$ >= 998 )\n)\nOR A.UserId='$CurrentUser.Id$' \nOR A.ShouhouRYID = '%$CurrentUser.Id$%'  \nOR A.ZhaunshuKFID = '%$CurrentUser.Id$%'  \nOR A.YewuYID = '%$CurrentUser.Id$%'  \nOR A.AnzhuangRID = '%$CurrentUser.Id$%'  \nOR C.FuzeRID  = '$CurrentUser.Id$'\nOR C.XiezuoR  LIKE '%$CurrentUser.Id$%'\nOR C.ShouhouRYID  = '$CurrentUser.Id$'\nOR C.ZhuanshuKFID  = '$CurrentUser.Id$'\nOR C.WaibuXZR  LIKE   '%$CurrentUser.Account$%'  \nOR C.KehuGLZH  LIKE   '%$CurrentUser.Account$%'  \nOR $CurrentUser.Level$ >= 999\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND C.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "INNER JOIN Sys_User B ON A.UserId = B.Id\nINNER JOIN Diy_Kehu C ON  A.KehuID=C.Id",
+    "UpdateTime": "2026-10-26 09:05:49",
+    "_RawName": "合同订单"
+  },
+  {
+    "Id": "af4ee06b-0226-4472-bb43-c9c058225606",
+    "Name": "客户管理",
+    "DiyTableId": "9c5e803b-1906-4368-bca1-0dc9823b5510",
+    "SqlWhere": "(A.TenantId='$CurrentUser.TenantId$'  AND A.KehuGJZTZ = 2)\nOR $CurrentUser.Level$ >= 999 \nOR ( A.TenantId='$CurrentUser.TenantId$'  AND ($CurrentUser.Level$ > B.Level OR $CurrentUser.Level$ >= 998) )\nOR ( A.TenantId='$CurrentUser.TenantId$'  AND ($CurrentUser.Level$ > C.Level OR $CurrentUser.Level$ >= 998) )\nOR A.UserId='$CurrentUser.Id$'\nOR  A.WaibuXZR LIKE '%$CurrentUser.Account$%'\nOR  A.WaibuXZR LIKE '%$CurrentUser.Id$%'\nOR \n   (A.TenantId='$CurrentUser.TenantId$' AND\n        (\n             A.FuzeRID  = '$CurrentUser.Id$'\n             OR A.XiezuoR  LIKE '%$CurrentUser.Id$%'\n             OR A.ZhuanshuKFID = '$CurrentUser.Id$'\n         )\n    )\n\n-- 同商家客服主管及总经理查看所有用户创建的数据，新增授权以客户所属商家为准。\nOR (\n    '$CurrentUser.TenantId$' <> ''\n    AND A.TenantId = '$CurrentUser.TenantId$'\n    AND (\n        '$CurrentUser.RoleIds$' LIKE '%1c4283aa-68c4-4680-a066-f931f593435e%'\n        OR '$CurrentUser.RoleIds$' LIKE '%31d0abd5-8769-42ad-852b-06bfec5da90c%'\n        OR '$CurrentUser.RoleIds$' LIKE '%030e9f54-7eb9-4bd8-8101-e8fe86b3f5dc%'\n        OR '$CurrentUser.RoleIds$' LIKE '%01KKXHE2XYV2AP8DH2VNYV7B01%'\n        OR '$CurrentUser.RoleIds$' LIKE '%99b3a372-ea79-480b-92f7-8e4e458915ed%'\n    )\n)\n",
+    "SqlJoin": "LEFT JOIN sys_user B ON A.UserId = B.Id\nLEFT JOIN sys_user C ON A.FuzeRID = C.Id",
+    "UpdateTime": "2026-10-26 09:05:49",
+    "_RawName": "客户管理"
+  }
+]

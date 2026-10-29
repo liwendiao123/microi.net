@@ -12,9 +12,16 @@ const end=source.indexOf('# 发布只清理所选范围的开发服务',begin);
 assert.ok(begin>0&&end>begin,'The release script must contain the actual scoped test gate');
 const gate=source.slice(begin,end);
 // 回放原生阶段函数；局部入口没有会话，仍须执行而不能被缺少函数误当成缓存命中。
-const sessionFunctions=source.slice(source.indexOf('release_stage_needed() {'),source.indexOf('# 发布进程专用输出目录'));
-const policy=source.slice(source.indexOf('MICROI_FULL_ONLY=false'),source.indexOf('# Windows (Git Bash) 下'))+'\n'+sessionFunctions;
-const budgetFunctions=source.slice(source.indexOf('# 从交互选项完成开始计时'),source.indexOf('# Windows (Git Bash) 下'))+'\n'+sessionFunctions;
+// 缺失锚点不能让 slice(..., -1) 把完整发布脚本送入测试 shell。
+function fixtureSection(startMarker,endMarker){
+ const start=source.indexOf(startMarker),finish=source.indexOf(endMarker);
+ assert.ok(start>=0,`Release fixture start marker is missing: ${startMarker}`);
+ assert.ok(finish>start,`Release fixture end marker is missing or out of order: ${endMarker}`);
+ return source.slice(start,finish);
+}
+const sessionFunctions=fixtureSection('release_stage_needed() {','# 发布进程专用输出目录');
+const policy=fixtureSection('MICROI_FULL_ONLY=false','# Windows (Git Bash) 下')+'\n'+sessionFunctions;
+const budgetFunctions=fixtureSection('# 从交互选项完成开始计时','# Windows (Git Bash) 下')+'\n'+sessionFunctions;
 const gitExec=process.platform==='win32'?execFileSync('git',['--exec-path'],{encoding:'utf8'}).trim():'';
 const bash=process.platform==='win32'?path.resolve(gitExec,'../../..','bin/bash.exe'):'bash';
 

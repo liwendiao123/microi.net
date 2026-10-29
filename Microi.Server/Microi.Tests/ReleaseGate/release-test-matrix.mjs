@@ -106,11 +106,15 @@ export function validateStagedStorageProof(build,plan,storage,outcomesFile){
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..');
 const head=()=>execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim();
 const write=(file,value)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');};
-function readAuthoritativeTrx(trxFile){
+export function readAuthoritativeTrx(trxFile){
  const reader=path.join(path.dirname(fileURLToPath(import.meta.url)),'read-release-matrix-trx.ps1');
  let text;
- try{text=execFileSync('pwsh',['-NoProfile','-File',reader,'-TrxFile',trxFile],{encoding:'utf8',windowsHide:true,timeout:20000});}
- catch(error){if(error.code!=='ENOENT'||process.platform!=='win32')throw error;text=execFileSync('powershell.exe',['-NoProfile','-File',reader,'-TrxFile',trxFile],{encoding:'utf8',windowsHide:true,timeout:20000});}
+ // A regular platform TRX can contain thousands of cases. The authoritative
+ // reader returns every outcome, so keep a bounded buffer large enough for the
+ // complete JSON projection instead of Node's 1 MiB default.
+ const options={encoding:'utf8',windowsHide:true,timeout:20000,maxBuffer:32*1024*1024};
+ try{text=execFileSync('pwsh',['-NoProfile','-File',reader,'-TrxFile',trxFile],options);}
+ catch(error){if(error.code!=='ENOENT'||process.platform!=='win32')throw error;text=execFileSync('powershell.exe',['-NoProfile','-File',reader,'-TrxFile',trxFile],options);}
  return JSON.parse(text.replace(/^\uFEFF/,''));
 }
 function authoritativeTrx(suite,expectedFile){

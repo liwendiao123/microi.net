@@ -77,6 +77,33 @@ if (accepted.Code !== 1) showError(accepted.Msg);
 手机端将发送中、等待执行、执行成功、拒绝、超时和断线区分显示，支持主动断开及前台停止授权。
 配对租约、权限和幂等必须由服务端共享状态判定，localStorage 不是权限事实源。
 
+## 独立前端 SDK 的公有媒体地址选择
+
+以下是复制到独立 Vue / UniApp 项目的 `microi.v8.js` 能力，不是主后台 V8 事件新增的同名全局方法。它依赖同源接口引擎 `mci-file-resource-public-url` 和后端 `PublicSourceUrlRoutes/1` 能力；未部署、未配置或资源尚未就绪时保留原地址。
+
+`assetUrl(value)` 继续同步返回兼容地址，不会等待 NAS 路由。需要分流的公有图片、视频或模型在发出首个资源请求之前等待 `resolvePublicResource`；上传元数据明确 `Limit:false` 的 `resolveFileUrl` 也使用同一解析器。普通字符串调用 `resolveFileUrl(value)` 保持旧行为；只有调用方已知道资源是公有时才传 `{private:false}`。对象显式私有、`Limit` 非 `false`、签名 URL 和未知类型不能靠这个选项变成公有资源。
+
+```js
+// 配置来自当前租户的系统设置；切换租户/API 时同步重新 configure。
+V8.configure({ apiBase, osClient, fileServer, fileServerBak });
+const original = { Path: 'https://static.example.com/media/model.glb', Limit: false };
+const route = await V8.resolvePublicResource(original);
+if (route.url) mediaSrc.value = route.url; // 此前保持 src 未设置
+
+// 当前元素确实在加载 NAS 地址且失败时，最多回退一次。
+if (route.useBackup && !fallbackUsed) {
+  fallbackUsed = true;
+  mediaSrc.value = V8.reportPublicResourceFailure(original).url;
+}
+```
+
+调用方应绑定本次源值与当前租户，忽略切换或卸载后返回的旧结果。SDK 内部还核对 API 基址、租户与文件服务配置。别名列表只用于发现；后端重新核对当前云源站、公有桶、ACL、不可变副本摘要、当前资源版本及 NAS 健康后，才返回绑定原始 URL 的短期结果，最长 60 秒。GLTF/GLB 等运行资源必须满足完整依赖组校验，不能只复制入口文件。前端不拼 NAS 前缀，不改私有签名 URL。
+
+主后台界面引擎的图片、视频和 WebGL 的 HDR / GLTF 组件复用 `DiyCommon.GetPublicResourceRoute`，先解析再加载，并在 NAS 加载失败时回退一次。旧 HTML、`srcset`、CSS 背景图、任意应用自写的 Three.js 以及平台启动脚本没有被全局改写；它们需要在各自拥有的入口显式接入。源码与离线测试通过不等于已经发布、真实请求下降或完整日费用下降。
+
+
+PageEngine 的 HTML 组件和历史富文本在插入 DOM 前用独立惰性 template 解析 img/video/source 的确切 src，等待同一公有资源解析器后交给原 sanitizer；私有字段、签名、srcset/picture/CSS/脚本不改。显示 NAS 地址时保存仍还原原稳定地址，每元素失败最多回退一次。编辑器 hydration 期间禁用编辑及源码/附件入口，结束后只恢复原可编辑实例；切记录、租户、模式或卸载丢弃迟到结果，源码 Edit→等待 View→Edit 会取消旧轮并释放其锁。离线测试不代替真实浏览器首请求与编辑保存验收。
+
 ## V8.Form
 >* 访问当前表单字段值
 ```js

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { effectScope, watch } from 'vue';
+import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '../src/utils/public-resource-router.mjs';
 import { resolveUploadLimit, sanitizeUploadMeta } from '../src/utils/upload-response.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-field-component/diy-imgupload.vue', import.meta.url), 'utf8');
@@ -42,14 +44,19 @@ test('实际公私桶标记属于持久化元数据，签名 URL 仍剔除', () 
     assert.equal(resolveUploadLimit({ Limit: '1' }, false), true);
 });
 
-test('平台单图取址按数组中照片实际 Limit 签名，公有照片取 CDN', () => {
+test('平台单图取址按数组中照片实际 Limit 签名，公有照片取 CDN', async (t) => {
+    const scope = effectScope();
+    t.after(() => scope.stop());
     const privateFile = { Id: 'file', Path: '/tenant/img/photo.jpg', Limit: true };
     const props = {
         field: { Name: 'Photo', Id: 'field', Config: { ImgUpload: { Multiple: false, Limit: false } } },
         FormDiyTableModel: { Id: 'row', Photo: JSON.stringify([privateFile]) }, DiyTableModel: { Name: 'partners' }, SysMenuId: 'menu'
     };
     const calls = [];
-    const sandbox = { props, resolveUploadLimit, SysConfig: { value: {} }, DiyCommon: {
+    const sandbox = { props, resolveUploadLimit, watch, createPublicResourceAssignmentGuard, isExplicitPublicResource,
+        getMultipleFlag: { value: false }, console: { log() {}, error() {} }, SysConfig: { value: {} }, DiyCommon: {
+        GetOsClient: () => 'tenant',
+        GetPublicResourceRoute: async path => ({ url: `https://cdn.example.test${path}`, useBackup: false }),
         IsNull: value => value === null || value === undefined || value === '',
         GetServerPath: path => `https://cdn.example.test${path}`,
         Result: result => result.Code === 1,
@@ -57,7 +64,8 @@ test('平台单图取址按数组中照片实际 Limit 签名，公有照片取 
     } };
     const normalize = source.slice(source.indexOf('const normalizeUploadItem ='), source.indexOf('// 计算属性', source.indexOf('const normalizeUploadItem =')));
     const getPath = source.slice(source.indexOf('const GetUploadPath ='), source.indexOf('// 监听modelValue变化'));
-    vm.runInNewContext(normalize + getPath + '\nglobalThis.getPath = GetUploadPath;', sandbox);
+    const assignments = source.slice(source.indexOf('const publicImageAssignments ='), source.indexOf('// 确认删除图片'));
+    scope.run(() => vm.runInNewContext(normalize + assignments + getPath + '\nglobalThis.getPath = GetUploadPath;', sandbox));
     sandbox.getPath(null);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].params.FilePathName, privateFile.Path);
@@ -66,6 +74,7 @@ test('平台单图取址按数组中照片实际 Limit 签名，公有照片取 
     assert.equal(props.FormDiyTableModel.Photo_Photo_RealPath, 'https://private.example.test/signed');
     props.FormDiyTableModel.Photo = JSON.stringify({ Path: '/tenant/img/public.jpg', State: 1 });
     sandbox.getPath(null);
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.length, 1);
     assert.equal(props.FormDiyTableModel.Photo_Photo_RealPath, 'https://cdn.example.test/tenant/img/public.jpg');
 });

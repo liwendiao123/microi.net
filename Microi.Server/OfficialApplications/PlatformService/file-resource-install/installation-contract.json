@@ -42,34 +42,79 @@
       "mci-file-resource-manager": {
         "Ownership": "Application",
         "UpgradePolicy": "Managed"
+      },
+      "mci-file-resource-runtime": {
+        "Ownership": "Application",
+        "UpgradePolicy": "Managed"
+      },
+      "mci-file-resource-public-url": {
+        "Ownership": "Application",
+        "UpgradePolicy": "Managed"
+      },
+      "mci-file-resource-archive-download": {
+        "Ownership": "Application",
+        "UpgradePolicy": "Managed"
+      },
+      "mci-file-resource-scheduler": {
+        "Ownership": "Application",
+        "UpgradePolicy": "Managed"
       }
     }
   },
+  "nativeCapabilityProbeRequired": true,
+  "minimumNativeServerVersion": "8.7.10",
+  "historicalPublicObjectAction": "PinHistoricalPublicObject",
+  "publicObjectVerifiedByteProof": [
+    "VerifiedSha256",
+    "VerifiedSize"
+  ],
+  "nativeRuntimeProtocol": "GenericPublicResourceRoutes/1",
+  "publicAliasUrlProtocol": "PublicSourceUrlRoutes/1",
+  "publicAliasDiscoveryIsAuthority": false,
+  "schedulerRegistration": {
+    "JobName": "microiPublicResourceOffloadScheduler",
+    "ApiEngineKey": "mci-file-resource-scheduler",
+    "JobType": "1",
+    "CronExpression": "0 * * * * ?",
+    "ownerOnly": true,
+    "automaticChildTenantInstallation": false,
+    "preserveExistingPauseOrDeletion": true
+  },
   "sourceHashes": {
-    "descriptor": "3a30640d58e05cc8488e41cac42d6d33aaa7341e702c15612a05f938888cd9bb",
-    "manager": "bc19fc968c14011cec4b9b9dd2b144b386865dbf6f5d37dea6bdbf8af76ae3c8"
+    "descriptor": "4196f86bcccedcce491eaf3e85f1ed2f114d04c342f19804d7db91019730df6e",
+    "manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
+    "engines": {
+      "mci-file-resource-manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
+      "mci-file-resource-runtime": "7328f5b01d3484a56197ecde2aadef56e164700df49b5026e03fda5febc28093",
+      "mci-file-resource-public-url": "b52a0313959a76286317de0319ea77794d120736c994279343bb3d2c7853e73d",
+      "mci-file-resource-archive-download": "9afc1ac634b28ef238e98189adaa018de5d948ed5a309881c38aa4504701181b",
+      "mci-file-resource-scheduler": "e5ab2e3ba62769113dd9b0bf172f9d3740cba924f99d91780718b1569f7a9f7f"
+    }
   },
   "counts": {
-    "tables": 3,
-    "fields": 49,
-    "indexes": 5,
-    "engines": 1
+    "tables": 4,
+    "fields": 54,
+    "indexes": 6,
+    "engines": 5
   },
   "securityLimitations": [
     "Readonly is a UI property, not a generic FormEngine write restriction.",
     "No role or module grant is installed. Ordinary unauthorized users remain denied.",
-    "Administrators and users later granted table CRUD can bypass manager invariants through generic CRUD.",
+    "Generic CRUD of metadata projections cannot authorize routing; the exact native state table is platform-administrator-only even after ordinary role grants.",
+    "Trusted platform administrators and trusted server/V8 SQL maintenance remain the existing authority boundary; signing does not defend against authorized database rollback.",
     "Form events alone are insufficient because _RunV8Event can skip them.",
-    "All traffic/replica rows remain untrusted; Evaluate always returns Unknown/Unverified/UseBackup=false."
+    "Metadata Evaluate remains conservative; native runtime actions and signed receipts govern actual routing.",
+    "Generic public objects require current OSS public ACL and native source identity. No private resources are automatically exposed."
   ],
   "activationBlockers": [
-    "Trusted backend write boundary for catalog, traffic evidence and replica authority.",
-    "Fresh complete per-object traffic collector; historical summaries do not provide current evidence.",
-    "Verified replica worker and source/runtime version binding.",
-    "Runtime consumers, dependency groups and explicit cross-tenant governance when needed."
+    "Install and read back mci_file_offload_state on the owning primary database and unique Owner/StateKey before switching backend; missing/unavailable durable state is fail closed.",
+    "Deploy and read back GenericPublicResourceRoutes/1 and PublicResourceOffloadScheduler/1 on every serving backend.",
+    "Read back SaaS backup binding and trustworthy current byte observations; unseen paths remain unknown.",
+    "Register the fixed job only in the owning main storage tenant; preserve existing operator pause/delete intent.",
+    "Verify native copies, permissions and actual supported consumers, then compare real request and full-day bills."
   ],
-  "installMeaning": "Only empty metadata tables/indexes and a fail-closed administrator engine; not file replication or routing.",
+  "installMeaning": "Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.",
   "officialMasterRule": "Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.",
   "publishedPackageVersionChanged": false,
-  "manifestFileSha256": "9e669ab7c4978d6a13eec66b4eeec091221bd9d98bb98e03f9a65c81ecec6fb6"
+  "manifestFileSha256": "e45ec93962c0579fb42808058892499971148d28736c442785e5ea9e1cc169a3"
 }

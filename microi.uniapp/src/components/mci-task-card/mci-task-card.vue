@@ -1,5 +1,6 @@
 <template>
   <view class="task-card mci-fade-up" :style="{ animationDelay: `${Math.min(index, 7) * 35}ms` }"
+    :class="{ 'task-card--wide-label': contactLabel.length > 6 || phoneLabel.length > 6 }"
     hover-class="task-card--pressed" @tap="$emit('open', item)">
     <view class="task-card__top">
       <view class="task-card__identity">
@@ -14,9 +15,9 @@
 
     <view class="task-card__content">
       <text v-if="item.content" class="task-card__summary">{{ item.content }}</text>
-      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">客户联系人</text><text class="line-value">{{ item.contact || '未填写' }}</text></view>
+      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">{{ contactLabel }}</text><text class="line-value">{{ item.contact || '未填写' }}</text></view>
       <view class="task-card__line">
-        <text class="line-icon">☎</text><text class="line-label">客户电话</text>
+        <text class="line-icon">☎</text><text class="line-label">{{ phoneLabel }}</text>
         <view class="task-card__phone">
           <text class="line-value">{{ item.phone || '未填写' }}</text>
           <view v-if="item.phone" class="icon-action" hover-class="icon-action--pressed" @tap.stop="$emit('phone', item.phone)"><text>☎</text></view>
@@ -46,6 +47,8 @@ export default {
     item: { type: Object, required: true },
     index: { type: Number, default: 0 },
     stateClass: { type: String, default: '' },
+    contactLabel: { type: String, default: '客户联系人' },
+    phoneLabel: { type: String, default: '客户电话' },
     actions: { type: Array, default: () => [] }
   },
   emits: ['open', 'phone', 'action'],
@@ -84,6 +87,7 @@ export default {
 .task-card__content { padding: 0 22rpx 17rpx; }
 .task-card__summary { display: -webkit-box; margin-bottom: 14rpx; overflow: hidden; color: #405f69; font-size: 24rpx; line-height: 1.55; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .task-card__line { display: grid; grid-template-columns: 34rpx 140rpx minmax(0,1fr); align-items: center; min-height: 48rpx; }
+.task-card--wide-label .task-card__line { grid-template-columns: 34rpx 176rpx minmax(0,1fr); }
 .line-icon { color: #18a6b8; font-size: 20rpx; }
 .line-label { color: #82969e; font-size: 22rpx; }
 .line-value { overflow: hidden; color: #385660; font-size: 22rpx; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,0 +1,233 @@
+// Compiled only by run-core.ps1 with the real Core sources; no tenant/network credentials.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Microi.net;
+using Newtonsoft.Json.Linq;
+
+namespace DraftTests
+{
+    internal static class GenericCaptureTests
+    {
+        internal static readonly string Config = new string('c', 64), RunId = new string('f', 32);
+        private static string Target => "_microi-hotspot/public/v3/testtenant/" + new string('d', 64) + "/" + new string('e', 64) + "/" + RunId + "/video/sample.mp4";
+        internal static async Task Run()
+        {
+            // No expected SHA is supplied to Capture. Native reads compute it from the bytes
+            // that survived private PUT/readback. Restart after every step uses only saved state.
+            var store = new LargeTransferTests.Store(64L * 1024 * 1024 + 13) { FailPut = true, OrdinaryPutFailure = true, FailComplete = true, FailRange = true };
+            var descriptor = await store.DescribePublicObjectAsync(null, "video/sample.mp4", default);
+            JObject capture = null, progress = null; var steps = 0; var unknowns = 0;
+            while (capture?.Value<bool?>("Complete") != true)
+            {
+                if (++steps > 20) throw new Exception("capture made no progress");
+                try { await PublicResourceLargeAssetTransfer.CaptureCoreAsync(null, null, descriptor, Config, RunId,
+                    capture == null ? null : (JObject)capture.DeepClone(), new Lease(), p => { capture = (JObject)p.DeepClone(); return Task.CompletedTask; }, default, store, store.Hdfs); }
+                catch (InvalidOperationException e) when (e.Message == "GenericChunkWriteUnknown") { unknowns++; }
+            }
+            Program.Check(unknowns == 1 && capture.Value<string>("CapturedSha256") == LargeTransferTests.Expected(store.Size), "unknown-SHA capture computes real complete SHA from pinned native bytes");
+            Program.Check(store.SourceOpens.Count == 9 && store.SourceOpens.Values.All(n => n == 1), "unknown private PUT reconciles without repeating confirmed OSS blocks");
+            var sourceCount = store.SourceOpens.Values.Sum();
+            for (steps = 0; progress?.Value<bool?>("Complete") != true; steps++)
+            {
+                if (steps > 100) throw new Exception("captured transfer made no progress");
+                try { await PublicResourceLargeAssetTransfer.AdvanceCapturedCoreAsync(null, null, descriptor, Target, Config, RunId, capture,
+                    progress == null ? null : (JObject)progress.DeepClone(), new Lease(), p => { progress = (JObject)p.DeepClone(); return Task.CompletedTask; }, default, store, store.Hdfs, store); }
+                catch (OperationCanceledException) { }
+            }
+            Program.Check(store.SourceOpens.Values.Sum() == sourceCount && progress.Value<string>("VerifiedSha256") == capture.Value<string>("CapturedSha256"), "captured blocks flow into multipart and target SHA without a second OSS GET");
+            Program.Check(store.CompleteCalls == 1 && store.Chunks.Count == 0, "unknown complete is reconciled and only owned staging is cleaned");
+            foreach (var mode in new[] { "source", "binding", "sha", "private" })
+            {
+                var before = store.SourceOpens.Values.Sum(); var copy = (JObject)capture.DeepClone(); var d = JObject.FromObject(descriptor).ToObject<PublicSourceObjectDescriptor>();
+                if (mode == "source") d.SourceVersion = "changed";
+                if (mode == "binding") d.StorageBindingHash = new string('b', 64);
+                if (mode == "sha") copy["CapturedSha256"] = new string('0', 64);
+                if (mode == "private") d.PublicReadVerified = false;
+                try { await PublicResourceLargeAssetTransfer.AdvanceCapturedCoreAsync(null, null, d, Target, Config, RunId, copy, null, new Lease(), _ => Task.CompletedTask, default, store, store.Hdfs, store); throw new Exception("untrusted capture accepted " + mode); }
+                catch (InvalidOperationException) { Program.Check(store.SourceOpens.Values.Sum() == before, "capture rejects mismatched " + mode + " before source body"); }
+            }
+            var oversized = JObject.FromObject(descriptor).ToObject<PublicSourceObjectDescriptor>(); oversized.Size = 2L * 1024 * 1024 * 1024 + 1;
+            try { await PublicResourceLargeAssetTransfer.CaptureCoreAsync(null, null, oversized, Config, RunId, null, new Lease(), _ => Task.CompletedTask, default, store, store.Hdfs); throw new Exception("oversized accepted"); }
+            catch (InvalidOperationException e) { Program.Check(e.Message == "LargeCaptureAuthorityRequired", "2 GiB + one byte refused before capture"); }
+            Console.WriteLine("NATIVE_GENERIC_CAPTURE_AND_ADOPTION_CHECKS_COMPLETED");
+        }
+    }
+
+    internal sealed class GenericLargeServices : IServiceProvider, IHDFSFactory
+    {
+        private readonly Fixture fixture; private readonly LargeTransferTests.Store store; private readonly IMicroiHDFS target;
+        internal GenericLargeServices(Fixture f, LargeTransferTests.Store s)
+        {
+            fixture = f; store = s;
+            target = Proxy.Make<ILargeTarget>((m, a) => {
+                try { return m.DeclaringType == typeof(IPublicResourceMultipartStore) ? m.Invoke(store, a)
+                    : m.DeclaringType == typeof(IPublicResourceReplicaStore) ? m.Invoke(fixture.Target, a) : m.Invoke(store.Hdfs, a); }
+                catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
+            });
+        }
+        public object GetService(Type type) => type == typeof(IPublicSourceObjectStore) ? store : type == typeof(IHDFSFactory) ? this
+            : type == typeof(IMicroiLock) ? fixture.Locks : type == typeof(IFormEngine) ? fixture.Form : null;
+        public IMicroiHDFS Create(HDFSType type) => target;
+    }
+
+    internal sealed class GenericLargeDelivery : HttpMessageHandler
+    {
+        internal Fixture Fixture; internal long Size; internal string ETag = "\"generic-one\""; internal int CancelChunk = -1;
+        internal Action AfterFinalChunk, AfterOneByte; internal bool EmptyOneByteBody;
+        internal Dictionary<int, int> ChunkReads = new Dictionary<int, int>(); internal int OneByteReads;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Program.Check(request.RequestUri.Host == "nas.example.test" && request.RequestUri.AbsolutePath.StartsWith("/public-bucket/_microi-hotspot/public/v3/testtenant/"), "generic exact native NAS route");
+            var key = Uri.UnescapeDataString(request.RequestUri.AbsolutePath.Substring("/public-bucket/".Length));
+            if (!Fixture.Granted.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal))) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            var range = request.Headers.Range?.Ranges.Single(); long offset = range?.From ?? 0, length = range == null ? Size : range.To.Value - offset + 1;
+            if (range != null)
+            {
+                Program.Check(request.Headers.IfMatch.Single().ToString() == ETag, "generic public range pins immutable target ETag");
+                if (length == 1) OneByteReads++;
+                else { var index = (int)(offset / PublicResourceLargeAssetTransfer.ChunkBytes); ChunkReads[index] = ChunkReads.TryGetValue(index, out var count) ? count + 1 : 1;
+                    if (index == CancelChunk) { CancelChunk = -1; throw new OperationCanceledException("public range cancelled"); } }
+            }
+            var response = new HttpResponseMessage(range == null ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
+            { Content = new ByteArrayContent(range == null || length == 1 && EmptyOneByteBody ? Array.Empty<byte>() : LargeTransferTests.Data(offset, (int)length)) };
+            response.Content.Headers.ContentLength = length; response.Content.Headers.ContentType = new MediaTypeHeaderValue("video/mp4");
+            response.Headers.ETag = new EntityTagHeaderValue(ETag); response.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin", "*");
+            if (range != null) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(offset, offset + length - 1, Size);
+            // 注入最后外部响应阶段的权威变更，真实 Prepare 必须在写 Ready/续期之前重读。
+            if (range != null && length > 1 && offset + length == Size) { var callback = AfterFinalChunk; AfterFinalChunk = null; callback?.Invoke(); }
+            if (range != null && length == 1) { var callback = AfterOneByte; AfterOneByte = null; callback?.Invoke(); }
+            return Task.FromResult(response);
+        }
+    }
+}
+
+namespace Microi.net
+{
+    public static partial class PublicResourceOffloadRuntime
+    {
+        internal static async Task TestGenericLargePrepareAndRecovery()
+        {
+            const string key = "video/sample.mp4"; var f = new Fixture(); var size = 64L * 1024 * 1024 + 13;
+            var store = new LargeTransferTests.Store(size) { FailPut = true, OrdinaryPutFailure = true };
+            MicroiEngine.Init(new GenericLargeServices(f, store)); var b = TestBinding(f);
+            var delivery = new GenericLargeDelivery { Fixture = f, Size = size, CancelChunk = 2 }; b.DeliveryHttp = new HttpClient(delivery);
+            await Qualify(b, key);
+            var failed = await PrepareGenericAsync(b, key, default);
+            Program.Check(failed.Value<string>("LastErrorCode") == "GenericChunkWriteUnknown" && store.DeleteCalls == 0, "actual Prepare catch retains captured chunks after non-cancellation network failure");
+            var state = await GenericReadAsync(b, key);
+            Program.Check(state["Assets"][0]["LargeCapture"]["PendingChunk"] != null && HasPersistentPreference(b, state), "pending PUT and threshold preference saved through primary CAS");
+            try { await PrepareGenericAsync(b, key, default); throw new Exception("expected anonymous interruption"); } catch (OperationCanceledException) { }
+            state = await GenericReadAsync(b, key);
+            Program.Check(state["Assets"][0]["LargePublicVerification"].Value<int>("VerifiedChunks") == 2, "anonymous verification checkpoints saved before cancellation");
+            var ready = await PrepareGenericAsync(b, key, default);
+            Program.Check(ready.Value<string>("State") == "Ready" && store.SourceOpens.Count == 9 && store.SourceOpens.Values.All(n => n == 1), "generic >64 MiB actual Prepare resumes capture/public verification and reaches Ready without repeated OSS blocks");
+            Program.Check(delivery.ChunkReads[0] == 1 && delivery.ChunkReads[1] == 1 && delivery.ChunkReads[2] == 2 && delivery.OneByteReads == 1, "only interrupted public range repeats; final one byte verifies delivery");
+            var downloads = store.SourceOpens.Values.Sum(); var ranges = delivery.ChunkReads.Values.Sum();
+            // A fresh signed, low-traffic day cannot replace the original qualifying preference.
+            var prior = await GenericReadAsync(b, key); var q = (JObject)prior["Qualification"].DeepClone(); q["ConfirmedBytesLowerBound"] = 17;
+            await WriteSignedFencedAsync(b, GenericRoot(b) + "qualification:" + GenericId(key), q, new Lease { FencingToken = 1000 });
+            await PrepareGenericAsync(b, key, default);
+            Program.Check((await GenericReadAsync(b, key)).Value<string>("State") == "Ready" && store.SourceOpens.Values.Sum() == downloads
+                && delivery.ChunkReads.Values.Sum() == ranges, "same source persists NAS on low day, with HEAD/one-byte health only");
+            await GenericManageAsync(b, "DisablePublicObject", key, default);
+            var disabled = await PrepareGenericAsync(b, key, default);
+            Program.Check(disabled.Value<bool>("Enabled") == false && f.Granted.Count == 0, "explicit disable revokes actual owned policy before cleanup");
+            await GenericManageAsync(b, "EnablePublicObject", key, default);
+            var enabled = await PrepareGenericAsync(b, key, default);
+            Program.Check(enabled.Value<string>("State") == "Ready", "same-version explicit re-enable does not reuse an abandoned capture");
+            downloads = store.SourceOpens.Values.Sum(); b.Client.OsClientModel["AliOssPublicBucketName"] = "other-source";
+            var rebound = await PrepareGenericAsync(b, key, default);
+            Program.Check(rebound.Value<string>("State") != "Ready" && store.SourceOpens.Values.Sum() == downloads && f.Granted.Count == 0,
+                "changed configured source cannot inherit an old persistent qualification");
+            Console.WriteLine("GENERIC_ACTUAL_PREPARE_RECOVERY_CHECKS_COMPLETED");
+        }
+
+        internal static async Task TestGenericLargeLateSourceValidation()
+        {
+            foreach (var mode in new[] { "final-private", "final-version", "health-private", "empty-one-byte" })
+            {
+                const string key = "video/sample.mp4"; var f = new Fixture(); var size = 64L * 1024 * 1024 + 13;
+                var store = new LargeTransferTests.Store(size);
+                MicroiEngine.Init(new GenericLargeServices(f, store)); var b = TestBinding(f);
+                var delivery = new GenericLargeDelivery { Fixture = f, Size = size }; b.DeliveryHttp = new HttpClient(delivery);
+                await Qualify(b, key);
+                if (mode == "final-private") delivery.AfterFinalChunk = () => store.Private = true;
+                if (mode == "final-version") delivery.AfterFinalChunk = () => store.Changed = true;
+                if (mode == "empty-one-byte") delivery.EmptyOneByteBody = true;
+                var result = await PrepareGenericAsync(b, key, default);
+                if (mode == "health-private")
+                {
+                    Program.Check(result.Value<string>("State") == "Ready", "health invalidation begins with a verified replica");
+                    delivery.AfterOneByte = () => store.Private = true;
+                    result = await PrepareGenericAsync(b, key, default);
+                }
+                var state = await GenericReadAsync(b, key);
+                Program.Check(result.Value<string>("State") != "Ready" && state.Value<long>("HealthValidUntilUtc") == 0
+                    && f.Granted.Count == 0, "actual Prepare rejects and revokes after final response: " + mode);
+                Program.Check(store.SourceOpens.Count == 9 && store.SourceOpens.Values.All(n => n == 1),
+                    "late source/delivery failure never redownloads confirmed OSS chunks: " + mode);
+            }
+        }
+
+        internal static async Task TestGenericLargeInvalidationCleanup()
+        {
+            foreach (var invalidation in new[] { "CurrentPublicSourceAclRequired", "LargeTransferSourceChanged" })
+            {
+                var f = new Fixture(); var store = new LargeTransferTests.Store(64L * 1024 * 1024 + 13) { FailPut = true, OrdinaryPutFailure = true };
+                MicroiEngine.Init(new GenericLargeServices(f, store)); var b = TestBinding(f); const string key = "video/sample.mp4";
+                await Qualify(b, key); await PrepareGenericAsync(b, key, default); var state = await GenericReadAsync(b, key);
+                store.FailDeleteOnce = true;
+                try { await GenericHandleCopyFailureAsync(b, state, store.Hdfs, f.Locks.Current, new InvalidOperationException(invalidation), default); throw new Exception("expected cleanup interruption"); }
+                catch (OperationCanceledException) { }
+                state = await GenericReadAsync(b, key);
+                Program.Check(state.Value<bool>("LargeTransferAbandonPending") && !state.Value<bool>("RevocationPending") && state.Value<bool>("SourceResetRequired"), "cleanup intent survives cancellation after policy revoke: " + invalidation);
+                var opens = store.SourceOpens.Values.Sum();
+                await GenericRetireStagingAsync(b, state, store.Hdfs, f.Locks.Current, default);
+                Program.Check(!state.Value<bool>("LargeTransferAbandonPending") && store.Chunks.Count == 0 && store.SourceOpens.Values.Sum() == opens, "exact owned cleanup resumes without source reads: " + invalidation);
+            }
+        }
+
+        internal static async Task TestGenericLargeGlbInspection()
+        {
+            var f = new Fixture(); var b = TestBinding(f); var size = 80L * 1024 * 1024;
+            // Only the first private 8 MiB block is made available. The GLB binary section
+            // spans the remaining 72 MiB; inspecting dependencies must never request it.
+            var first = new byte[PublicResourceLargeAssetTransfer.ChunkBytes];
+            void UInt(int at, uint value) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(first.AsSpan(at, 4), value);
+            UInt(0, 0x46546C67); UInt(4, 2); UInt(8, (uint)size); UInt(12, 128); UInt(16, 0x4E4F534A);
+            var json = System.Text.Encoding.UTF8.GetBytes("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{}],\"images\":[{\"uri\":\"texture.png\"}]}");
+            Array.Copy(json, 0, first, 20, json.Length); for (var n = json.Length; n < 128; n++) first[20 + n] = 32;
+            UInt(148, (uint)size - 156); UInt(152, 0x004E4942);
+            string sha; using (var hash = System.Security.Cryptography.SHA256.Create()) sha = PublicResourceOffloadProtocol.Hex(hash.ComputeHash(first));
+            var readBytes = 0L; var reads = 0;
+            var target = Proxy.Make<IMicroiHDFS>((method, args) => {
+                if (method.Name != "CopyObjectToStream") throw new NotSupportedException(method.Name);
+                var param = (HDFSParam)args[0]; Program.Check(param.Limit == true && param.FileFullPath == "owned-first-block", "GLB inspection only reads verified private metadata block");
+                reads++; readBytes += first.Length;
+                return Task.Run(async () => { await param.FileStream.WriteAsync(first, 0, first.Length, param.CancellationToken); return new Dos.Common.DosResult(1); });
+            });
+            var asset = new JObject { ["ObjectKey"] = "models/model.glb", ["Descriptor"] = new JObject { ["Size"] = size },
+                ["LargeCapture"] = new JObject { ["Chunks"] = new JArray(new JObject { ["Offset"] = 0, ["Length"] = first.Length,
+                    ["TargetKey"] = "owned-first-block", ["Sha256"] = sha }) } };
+            await GenericInspectLargeDependenciesAsync(b, asset, target, default);
+            Program.Check(asset.Value<bool>("DependenciesComplete") && ((JArray)asset["Dependencies"]).Values<string>().SequenceEqual(new[] { "models/texture.png" }), "large GLB preserves relative dependency closure");
+            Program.Check(reads == 4 && readBytes == 32L * 1024 * 1024 && readBytes < size, "GLB parser reads bounded header/JSON windows, not full binary or local temp file");
+            try { await GenericWithStagedFileAsync(b, asset, target, _ => Task.CompletedTask, default); throw new Exception("full large staging read accepted"); }
+            catch (InvalidOperationException e) { Program.Check(e.Message == "GenericWholeFilePathSizeExceeded", "old full-file/temp path remains capped at 64 MiB"); }
+            // The expanded byte ceiling does not add arbitrary script dependency trust.
+            var store = new LargeTransferTests.Store(size); MicroiEngine.Init(new GenericLargeServices(f, store));
+            await Qualify(b, "scripts/dynamic.js"); var result = await PrepareGenericAsync(b, "scripts/dynamic.js", default);
+            Program.Check(result.Value<string>("LastErrorCode") == "GenericCommittedDependencyManifestRequired" && store.SourceOpens.Count == 0,
+                "standalone JS without committed manifest still rejected before source bytes");
+        }
+    }
+}

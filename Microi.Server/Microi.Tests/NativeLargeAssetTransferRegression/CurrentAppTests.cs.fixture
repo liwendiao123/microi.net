@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
+using DraftTests;
+using Microi.net;
+using Newtonsoft.Json.Linq;
+
+namespace DraftTests
+{
+ public interface ILargeTarget:IMicroiHDFS,IPublicResourceMultipartStore,IPublicResourceReplicaStore { }
+ internal sealed class LargeServices:IServiceProvider,IHDFSFactory
+ {
+  private readonly LargeTransferTests.Store store;private readonly IMicroiHDFS target;
+  internal LargeServices(LargeTransferTests.Store value,Fixture fixture=null){store=value;target=Proxy.Make<ILargeTarget>((m,a)=>{try{return m.DeclaringType==typeof(IPublicResourceMultipartStore)?m.Invoke(store,a):m.DeclaringType==typeof(IPublicResourceReplicaStore)?m.Invoke(fixture.Target,a):m.Invoke(store.Hdfs,a);}catch(System.Reflection.TargetInvocationException e){System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw();throw;}});}
+  public object GetService(Type type)=>type==typeof(IPublicSourceObjectStore)?store:type==typeof(IHDFSFactory)?this:null;
+  public IMicroiHDFS Create(HDFSType type)=>target;
+ }
+ internal sealed class LargeDelivery:HttpMessageHandler
+ {
+  internal long Size;internal string ETag="\"public-one\"",Mime="application/octet-stream";internal int CancelRangeIndex=-1;internal bool HangRange,Corrupt;
+  internal Dictionary<int,int> Reads=new Dictionary<int,int>();internal TaskCompletionSource<bool> RangeStarted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+  {
+   token.ThrowIfCancellationRequested();Program.Check(request.RequestUri.Host=="nas.example.test"&&request.RequestUri.AbsolutePath.StartsWith("/public-bucket/_microi-hotspot/public/v2/"),"current app exact NAS public route");
+   var range=request.Headers.Range?.Ranges.Single();long offset=range?.From??0,length=range==null?Size:range.To.Value-offset+1;
+   if(range!=null){var i=(int)(offset/PublicResourceLargeAssetTransfer.ChunkBytes);Reads[i]=Reads.TryGetValue(i,out var count)?count+1:1;RangeStarted.TrySetResult(true);if(HangRange)await Task.Delay(Timeout.Infinite,token);if(CancelRangeIndex==i){CancelRangeIndex=-1;throw new OperationCanceledException("injected anonymous range interruption");}Program.Check(request.Headers.IfMatch.Single().Tag==ETag,"anonymous range pins HEAD ETag");}
+   var bytes=range==null?Array.Empty<byte>():LargeTransferTests.Data(offset,(int)length);if(Corrupt&&bytes.Length>0)bytes[0]^=1;
+   var reply=new HttpResponseMessage(range==null?HttpStatusCode.OK:HttpStatusCode.PartialContent){Content=new ByteArrayContent(bytes)};
+   reply.Content.Headers.ContentLength=length;reply.Content.Headers.ContentType=new MediaTypeHeaderValue(Mime);reply.Headers.ETag=new EntityTagHeaderValue(ETag);reply.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin","*");
+   if(range!=null)reply.Content.Headers.ContentRange=new ContentRangeHeaderValue(offset,offset+length-1,Size);return reply;
+  }
+ }
+}
+namespace Microi.net
+{
+ public static partial class PublicResourceOffloadRuntime
+ {
+  internal static async Task TestCurrentTransferInvalidation()
+  {
+   foreach(var mode in new[]{"Disable","CurrentPublicSourceAclRequired"})
+   {
+    var f=new Fixture();var size=(long)PublicResourceLargeAssetTransfer.ChunkBytes+13;var store=new LargeTransferTests.Store(size){FailPut=true,OrdinaryPutFailure=true};MicroiEngine.Init(new LargeServices(store,f));var b=TestBinding(f);var lease=new Lease();
+    var asset=new JObject{["Path"]="setup.exe",["ObjectKey"]="app/setup.exe",["Size"]=size,["Sha256"]=LargeTransferTests.Expected(size)};
+    var state=new JObject{["SourceTenant"]="testtenant",["AppKey"]="current-app",["RunId"]=new string('f',32),["TargetPrefix"]="_microi-hotspot/public/v2/testtenant/current-app/"+new string('e',64)+"/"+new string('f',32)+"/",["SourceRevision"]=new string('e',64),["State"]="Copying",["Enabled"]=true,["TargetConfigHash"]=b.ConfigHash,["Assets"]=new JArray(asset.DeepClone())};
+    await RecordAppPublicationAsync(b,state,lease);
+    try{await CopyCurrentAssetInStepsAsync(b,null,state,asset,lease,default);throw new Exception("expected unknown put");}catch(InvalidOperationException e)when(e.Message=="GenericChunkWriteUnknown"){}
+    if(mode=="Disable")state["Enabled"]=false;store.FailDeleteOnce=true;
+    try{await HandleCurrentPreparationFailureAsync(b,state,new InvalidOperationException(mode),lease,default);throw new Exception("expected cleanup interruption");}catch(OperationCanceledException){}
+    state=await ReadDurableAsync(b,AppDurableKey("testtenant","current-app"));Program.Check(state.Value<bool>("LargeTransferAbandonPending")&&!state.Value<bool>("RevocationPending"),"interrupted private cleanup remains pending after public revocation: "+mode);
+    var allowed=await ProcessCurrentPendingRevocationAsync(b,state,MicroiEngine.HDFSFactory(HDFSType.MinIO),lease,default);
+    Program.Check(allowed==(mode!="Disable")&&!state.Value<bool>("LargeTransferAbandonPending")&&store.Chunks.Count==0,"Prepare pending gate resumes exact cleanup and retains disabled decision: "+mode);
+    Program.Check(store.SourceOpens.Count==2&&store.SourceOpens.Values.All(n=>n==1),"abandon cleanup does not fetch source body: "+mode);
+    Program.Check((state["LargeTransfers"] as JObject).Properties().All(p=>p.Value.Value<bool>("AbandonComplete")),"abandoned transfer ledger preserved: "+mode);
+   }
+   Console.WriteLine("CURRENT_APP_ORDINARY_FAILURE_AND_INVALIDATION_RECOVERY_PASSED");
+  }
+  internal static async Task TestCurrentLargeAssetPath()
+  {
+   var f=new Fixture();var size=2L*PublicResourceLargeAssetTransfer.ChunkBytes+13;var store=new LargeTransferTests.Store(size){FailPut=true,OrdinaryPutFailure=true};MicroiEngine.Init(new LargeServices(store,f));
+   var delivery=new LargeDelivery{Size=size,CancelRangeIndex=1};var b=TestBinding(f);b.DeliveryHttp=new HttpClient(delivery);var lease=new Lease();
+   var state=new JObject{["SourceTenant"]="testtenant",["AppKey"]="current-app",["RunId"]=new string('f',32),["TargetPrefix"]="_microi-hotspot/public/v2/testtenant/current-app/"+new string('e',64)+"/"+new string('f',32)+"/",["SourceRevision"]=new string('e',64),["State"]="Copying",["Enabled"]=true,["TargetConfigHash"]=b.ConfigHash};
+   var asset=new JObject{["Path"]="setup.exe",["ObjectKey"]="app/setup.exe",["Size"]=size,["Sha256"]=LargeTransferTests.Expected(size)};
+   state["Assets"]=new JArray(asset.DeepClone());await RecordAppPublicationAsync(b,state,lease);
+   try{await CopyCurrentAssetInStepsAsync(b,null,state,asset,lease,default);throw new Exception("expected ordinary unknown PUT failure");}catch(InvalidOperationException e)when(e.Message=="GenericChunkWriteUnknown"){
+    var oldHttp=b.DeliveryHttp;b.DeliveryHttp=f.Http;await HandleCurrentPreparationFailureAsync(b,state,e,lease,default);b.DeliveryHttp=oldHttp;
+   }
+   Program.Check(f.Revokes==1&&store.DeleteCalls==0&&(state["LargeTransfers"] as JObject).Properties().All(p=>p.Value.Value<bool?>("Abandoned")!=true),"Prepare ordinary error handler revokes public prefix but preserves validated private chunks");
+   state=await ReadDurableAsync(b,AppDurableKey("testtenant","current-app"));Program.Check(state?["LargeTransfers"]!=null,"current app partial transfer saved in signed durable receipt");
+   await CopyCurrentAssetInStepsAsync(b,null,state,asset,lease,default);Program.Check(store.SourceOpens.Values.All(n=>n==1)&&store.SourceOpens.Count==3,"current app resumes all copied chunks without OSS reread");
+   var key=PublicResourceOffloadProtocol.Digest("setup.exe");Program.Check(state["LargeTransfers"][key].Value<bool>("Complete"),"current app transfers complete before public verification");
+   try{await VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);throw new Exception("expected public cancellation");}catch(OperationCanceledException){}
+   state=await ReadDurableAsync(b,AppDurableKey("testtenant","current-app"));Program.Check(state["PublicRangeChecks"][key].Value<int>("VerifiedChunks")==1,"anonymous range checkpoint survives interruption");
+   await VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);Program.Check(delivery.Reads[0]==1&&delivery.Reads[1]==2&&delivery.Reads[2]==1,"anonymous retry resumes only unverified range");
+   Program.Check(state["PublicRangeChecks"][key].Value<bool>("Complete")&&store.SourceOpens.Values.All(n=>n==1),"public chunk proof complete without OSS downloads");
+   delivery.ETag="\"public-two\"";await VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);Program.Check(delivery.Reads[0]==2,"target ETag change invalidates previous public range proof");
+   delivery.Mime="text/html";try{await VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);throw new Exception("wrong MIME accepted");}catch(InvalidOperationException e){Program.Check(e.Message=="BackupContentTypeMismatch","actual app public verification retains strict MIME");}delivery.Mime="application/octet-stream";
+   delivery.ETag="\"public-three\"";delivery.Corrupt=true;try{await VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);throw new Exception("bad public raw bytes accepted");}catch(InvalidOperationException e){Program.Check(e.Message=="LargeTransferPublicChunkMismatch","public same-size corrupted body rejected");}delivery.Corrupt=false;
+   delivery.HangRange=true;delivery.RangeStarted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);var wait=VerifyCurrentAssetByRangesAsync(b,state,asset,lease,default);await delivery.RangeStarted.Task;lease.IsLost=true;
+   var finished=await Task.WhenAny(wait,Task.Delay(3000));Program.Check(finished==wait,"lease loss cancels active public response IO");try{await wait;throw new Exception("lease lost public read succeeded");}catch(OperationCanceledException){Program.Check(true,"actual public range cancellation propagated");}
+   Console.WriteLine("CURRENT_APP_ACTUAL_COPY_AND_RANGE_RECOVERY_PASSED");
+  }
+ }
+}

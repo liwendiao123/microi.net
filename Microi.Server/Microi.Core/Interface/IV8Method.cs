@@ -480,5 +480,8 @@ namespace Microi.net
         /// <summary>主租户固定 Managed 引擎治理公开热点资源；凭据与复制回执不进入 V8。</summary>
         DosResult ManagePublicResourceOffload(dynamic dynamicParam);
         DosResult GetPublicResourceBackupUrl(dynamic dynamicParam);
+        DosResult GetPublicResourceBackupUrls(dynamic dynamicParam);
+        /// <summary>只读解析公开应用的精确已提交历史安装包，不接收 URL、摘要或复制状态。</summary>
+        DosResult GetHistoricalApplicationAssetUrl(dynamic dynamicParam);
     }
 }

@@ -44,8 +44,8 @@ test('borrowed Redis bridge keeps scoped database and administrative command gua
  const rewritten=rewriteScopedCommand(args('SELECT',0),{databases:[0],virtualDefaultDatabase:3});assert.deepEqual(readRequest(rewritten).values.map(x=>x.toString()),['SELECT','3']);
  assert.throws(()=>rewriteScopedCommand(args('SELECT',1),{databases:[0],virtualDefaultDatabase:3}));
 });
-const activation=section('if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]; then','\nif [ "$PUBLISH_DOC" = true ]; then');
-for(const scenario of [{name:'complete entry',complete:'true',calls:4},{name:'partial PC or website entry',complete:'false',calls:0},{name:'explicit existing supervisor',complete:'true',external:'/external/control',calls:0},{name:'start failure',complete:'true',fail:true,calls:1,exit:91}])test('script bootstrap: '+scenario.name,()=>{
+const activation=section('if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]','\nif [ "$PUBLISH_DOC" = true ]; then');
+for(const scenario of [{name:'complete entry',complete:'true',calls:4},{name:'partial PC or website entry',complete:'false',calls:0},{name:'configured backend entry',complete:'false',backend:'true',profile:'/private/profile.json',calls:4},{name:'backend without an explicit profile',complete:'false',backend:'true',calls:0},{name:'website with a profile does not start backend fixtures',complete:'false',profile:'/private/profile.json',calls:0},{name:'explicit existing supervisor',complete:'true',external:'/external/control',calls:0},{name:'start failure',complete:'true',fail:true,calls:1,exit:91}])test('script bootstrap: '+scenario.name,()=>{
  const f=scratch();try{
   const log=path.join(f.directory,'calls'),script=path.join(f.directory,'run.sh');
   const setup=String.raw`print_phase(){ :; }
@@ -59,7 +59,7 @@ MICROI_RELEASE_GATE_DIR=/owned/gate
 MICROI_RELEASE_OWNER_PID=1234
 `;
   fs.writeFileSync(script,setup+'\n'+activation+'\nprintf "%s %s\\n" "$START_TIME" "$MICROI_RELEASE_DEADLINE"\n');
-  const result=spawnSync(bash,[script],{cwd:root,env:{...process.env,CALL_LOG:log,FAIL_START:String(Boolean(scenario.fail)),MICROI_COMPLETE_PLATFORM_RELEASE:scenario.complete,MICROI_PLATFORM_RUNTIME_CONTROL:scenario.external||''},encoding:'utf8',windowsHide:true});
+  const result=spawnSync(bash,[script],{cwd:root,env:{...process.env,CALL_LOG:log,FAIL_START:String(Boolean(scenario.fail)),MICROI_COMPLETE_PLATFORM_RELEASE:scenario.complete,MICROI_PLATFORM_RUNTIME_CONTROL:scenario.external||'',BUILD_BACKEND:scenario.backend||'false',MICROI_PLATFORM_RELEASE_PROFILE:scenario.profile||''},encoding:'utf8',windowsHide:true});
   assert.equal(result.status,scenario.exit||0,result.stderr);const calls=fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n'):[];assert.equal(calls.length,scenario.calls);
   if(!scenario.fail)assert.match(result.stdout,/1792907552 1792909352/);
  }finally{f.cleanup();}

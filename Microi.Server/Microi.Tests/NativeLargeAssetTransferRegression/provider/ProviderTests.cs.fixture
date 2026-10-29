@@ -1,0 +1,48 @@
+using System;using System.Collections.Generic;using System.IO;using System.Linq;using System.Net;using System.Net.Http;using System.Net.Http.Headers;using System.Text;using System.Threading;using System.Threading.Tasks;using System.Xml.Linq;using Microi.net;using Newtonsoft.Json.Linq;
+internal static class ProviderTests
+{
+ static int passed;static void Check(bool v,string n){if(!v)throw new Exception(n);passed++;}
+ sealed class Lease:IMicroiLockLease{public bool IsLost{get;set;}public string LossReason=>"test";public long FencingToken=>1;public void ThrowIfLost(){if(IsLost)throw new InvalidOperationException("lost");}public Task EnsureHeldAsync(){ThrowIfLost();return Task.CompletedTask;}}
+ sealed class Wire:HttpMessageHandler{
+  internal int Calls,Creates,Puts;internal string UploadId,CopySource;internal bool CompleteError,Hang,Redirect,Truncated;internal Lease LoseOnPrivateHead;internal Dictionary<string,string> LastHeaders=new Dictionary<string,string>();
+  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q,CancellationToken t){Calls++;Check(q.RequestUri.Host=="nas.example.test"&&q.RequestUri.Port==1120,"fixed configured endpoint");Check(q.Headers.Contains("Authorization")&&q.Headers.GetValues("Authorization").Single().StartsWith("AWS4-HMAC-SHA256 Credential=dummy/"),"existing AWS signer authorization");Check(!q.RequestUri.Query.Contains("Credential")&&!q.RequestUri.Query.Contains("Signature"),"credentials not URL params");
+   if(Hang)await Task.Delay(Timeout.Infinite,t);if(Redirect)return new HttpResponseMessage(HttpStatusCode.TemporaryRedirect){Headers={Location=new Uri("https://evil.invalid/")}};
+
+   HttpResponseMessage Xml(string v)=>new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(v,Encoding.UTF8,"application/xml")};
+   if(q.Method==HttpMethod.Head){var r=new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(Array.Empty<byte>())};r.Content.Headers.ContentLength=8;r.Content.Headers.ContentType=new MediaTypeHeaderValue("application/octet-stream");r.Headers.ETag=new EntityTagHeaderValue("\"expected-etag\"");r.Headers.TryAddWithoutValidation("x-amz-meta-owner","known");r.Headers.CacheControl=new CacheControlHeaderValue{MaxAge=TimeSpan.FromSeconds(600)};r.Content.Headers.ContentDisposition=new ContentDispositionHeaderValue("attachment");if(q.RequestUri.AbsolutePath.StartsWith("/private-bucket/")&&LoseOnPrivateHead!=null)LoseOnPrivateHead.IsLost=true;return r;}
+   if(q.Method==HttpMethod.Get&&q.RequestUri.Query.Contains("uploads=")){Check(q.RequestUri.Query.Contains("max-uploads=2")&&q.RequestUri.Query.Contains("prefix="),"exact bounded multipart lookup");return Xml("<ListMultipartUploadsResult><Bucket>public-bucket</Bucket><Prefix>"+Key+"</Prefix><IsTruncated>false</IsTruncated>"+(UploadId==null?"":"<Upload><Key>"+Key+"</Key><UploadId>"+UploadId+"</UploadId></Upload>")+"</ListMultipartUploadsResult>");}
+   if(q.Method==HttpMethod.Post&&q.RequestUri.Query=="?uploads="){Creates++;UploadId="owned+upload/id";return Xml("<InitiateMultipartUploadResult><Bucket>public-bucket</Bucket><Key>"+Key+"</Key><UploadId>"+UploadId+"</UploadId></InitiateMultipartUploadResult>");}
+   if(q.Method==HttpMethod.Put&&q.RequestUri.Query.Contains("partNumber=")){Puts++;CopySource=q.Headers.GetValues("x-amz-copy-source").Single();Check(q.Headers.GetValues("x-amz-copy-source-if-match").Single()=="\"expected-etag\"","server copy conditional private ETag");return Xml("<CopyPartResult><ETag>\"part-etag\"</ETag></CopyPartResult>");}
+   if(q.Method==HttpMethod.Post&&q.RequestUri.Query.Contains("uploadId=")){var body=await q.Content.ReadAsStringAsync(t);Check(XDocument.Parse(body).Descendants("Part").Count()==1,"complete exact part body");return Xml(CompleteError?"<Error><Code>EntityTooSmall</Code></Error>":"<CompleteMultipartUploadResult><Bucket>public-bucket</Bucket><Key>"+Key+"</Key><ETag>\"complete\"</ETag></CompleteMultipartUploadResult>");}
+   if(q.Method==HttpMethod.Get){Check(q.Headers.Range?.ToString()=="bytes=0-7"&&q.Headers.IfMatch.Single().Tag=="\"expected-etag\"","conditional exact target Range");var r=new HttpResponseMessage(HttpStatusCode.PartialContent){Content=new ByteArrayContent(new byte[Truncated?7:8])};r.Content.Headers.ContentLength=8;r.Content.Headers.ContentRange=new ContentRangeHeaderValue(0,7,8);r.Headers.ETag=new EntityTagHeaderValue("\"expected-etag\"");return r;}
+   if(q.Method==HttpMethod.Put){Puts++;LastHeaders=q.Headers.Concat(q.Content.Headers).ToDictionary(p=>p.Key.ToLowerInvariant(),p=>string.Join(",",p.Value));return Xml("<CopyObjectResult><ETag>\"metadata\"</ETag></CopyObjectResult>");}
+   if(q.Method==HttpMethod.Delete)return new HttpResponseMessage(HttpStatusCode.NoContent);
+   throw new Exception("unexpected wire request");
+  }
+ }
+ static readonly string Key="_microi-hotspot/public/v3/itdos/"+new string('a',64)+"/"+new string('b',64)+"/"+new string('c',32)+"/setup file.exe";
+ static readonly string Chunk="_microi-hotspot/staging/large/v1/"+new string('d',64)+"/000000";
+ static OsClientSecret Client()=>new OsClientSecret{OsClientModel=new JObject{["MinIOEndPoint"]="https://nas.example.test:1120",["MinIOEndPointInternet"]="https://nas.example.test:1120",["MinIOAccessKey"]="dummy",["MinIOSecretKey"]="non-secret-fixture",["MinIOPublicBucketName"]="public-bucket",["MinIOPrivateBucketName"]="private-bucket"}};
+ public static async Task Main(){var wire=new Wire();using var http=new HttpClient(wire){Timeout=Timeout.InfiniteTimeSpan};var store=new MicroiHDFSMinIO(http);var client=Client();var lease=new Lease();
+  var head=await store.DescribeReplicaAsync(client,Key,default);Check(head.Size==8&&head.ETag=="\"expected-etag\"","native HEAD identity");
+  var id=await store.BeginOrResumeReplicaAsync(client,Key,"application/octet-stream",lease,default);var again=await store.BeginOrResumeReplicaAsync(client,Key,"application/octet-stream",lease,default);Check(id==again&&wire.Creates==1,"unknown-initiation retry adopts exact owned upload");
+  var part=await store.CopyReplicaPartAsync(client,Key,id,1,Chunk,8,lease,default);Check(wire.CopySource=="/private-bucket/"+Chunk&&part=="\"part-etag\"","copy uses private source exact key");
+  var legacyChunk="_microi-hotspot/private-staging/v3/"+new string('d',64)+"/"+new string('e',64)+"/"+new string('c',32)+"/00000000";
+  var legacyPart=await store.CopyReplicaPartAsync(client,Key,id,1,legacyChunk,8,lease,default);
+  Check(wire.CopySource=="/private-bucket/"+legacyChunk&&legacyPart=="\"part-etag\"","legacy same-run exact private key uses conditional server-side copy");
+  foreach(var bad in new[]{legacyChunk.Replace(new string('c',32),new string('f',32)),legacyChunk.Replace("00000000","000000"),legacyChunk.Replace("/v3/","/v2/"),legacyChunk+"/../other"}) {
+   var calls=wire.Calls;try{await store.CopyReplicaPartAsync(client,Key,id,1,bad,8,lease,default);throw new Exception("legacy cross-run or malformed source accepted");}
+   catch(InvalidOperationException){Check(wire.Calls==calls,"legacy invalid private source rejected before wire");}
+  }
+  await store.CompleteReplicaAsync(client,Key,id,new[]{new PublicReplicaMultipartPart{Number=1,ETag=part}},lease,default);
+  wire.CompleteError=true;try{await store.CompleteReplicaAsync(client,Key,id,new[]{new PublicReplicaMultipartPart{Number=1,ETag=part}},lease,default);throw new Exception("200 error accepted");}catch(InvalidOperationException){Check(true,"HTTP200 multipart Error is not success");}wire.CompleteError=false;
+  using(var output=new MemoryStream()){await store.ReadReplicaRangeAsync(client,Key,head.ETag,8,0,8,output,default);Check(output.Length==8,"actual provider bounded range");}
+  wire.Truncated=true;try{using var output=new MemoryStream();await store.ReadReplicaRangeAsync(client,Key,head.ETag,8,0,8,output,default);throw new Exception("truncated accepted");}catch(InvalidOperationException){Check(true,"truncated range denied");}wire.Truncated=false;
+  await store.RepairReplicaMetadataAsync(client,Key,head.ETag,"model/gltf-binary",lease,default);Check(wire.LastHeaders["x-amz-metadata-directive"]=="REPLACE"&&wire.LastHeaders["x-amz-meta-owner"]=="known"&&wire.LastHeaders["content-type"]=="model/gltf-binary"&&wire.LastHeaders.ContainsKey("cache-control")&&wire.LastHeaders.ContainsKey("content-disposition"),"metadata COPY preserves unrelated metadata and exact condition");
+  var before=wire.Puts;wire.LoseOnPrivateHead=lease;try{await store.CopyReplicaPartAsync(client,Key,id,1,Chunk,8,lease,default);throw new Exception("lease lost mutation");}catch(InvalidOperationException){Check(wire.Puts==before,"lease lost between read and write stops copy");}lease.IsLost=false;wire.LoseOnPrivateHead=null;
+  wire.Redirect=true;try{await store.DescribeReplicaAsync(client,Key,default);throw new Exception("redirect accepted");}catch(InvalidOperationException){Check(true,"redirect never followed");}wire.Redirect=false;
+  wire.Hang=true;using(var c=new CancellationTokenSource(20)){try{await store.DescribeReplicaAsync(client,Key,c.Token);throw new Exception("hung token ignored");}catch(OperationCanceledException){Check(true,"wire cancellation reaches provider");}}wire.Hang=false;
+  before=wire.Calls;try{await store.DescribeReplicaAsync(client,"user/data.txt",default);throw new Exception("arbitrary target accepted");}catch(InvalidOperationException){Check(wire.Calls==before,"non-owned target refused before wire");}
+  await store.AbortReplicaAsync(client,Key,id,lease,default);Console.WriteLine("ACTUAL_PROVIDER_CHECKS_PASSED="+passed);
+ }
+}

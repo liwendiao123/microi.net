@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
+import { comparePackageVersions } from './package-version-monotonic.mjs'
 
 const resourceDir = path.dirname(fileURLToPath(import.meta.url))
 const packageNames = fs.readdirSync(resourceDir)
@@ -110,12 +111,16 @@ test('system-account package exclusively owns admin, preferences, profile and it
   const packageName = 'app.microi.sys_user.json'
   const packageModel = readPackage(packageName)
   assert.equal(packageModel.PackageInfo?.Name, '系统账号')
-  assert.equal(packageModel.PackageInfo?.Version, 'v8.4.13')
+  // 发布候选会合法推进包版本；锁定功能下限和配套日志，不冻结发行号。
+  const packageVersion = packageModel.PackageInfo?.Version
+  assert.match(packageVersion, /^v\d+\.\d+\.\d+$/)
+  assert.ok(comparePackageVersions(packageVersion, 'v8.4.13') >= 0)
+  assert.equal(packageModel.PackageInfo?.ChangeLog?.Version, packageVersion)
   assert.equal(packageModel.PackageInfo?.ServerMinVersion, '8.7.4')
   assert.ok(packageModel.PackageInfo?.RequiredPlatformCapabilities
     ?.includes('V8.Method.RepairPlatformPasswordEncoding'))
   assert.ok(packageModel.PackageInfo?.RequiredPlatformCapabilities
-    ?.includes('ApiEngine:platform-sys-user-admin@v1.0.2'))
+    ?.includes('ApiEngine:platform-sys-user-admin@v1.0.5'))
 
   for (const key of ['platform-user-update-preferences', 'platform-user-update-profile', 'platform-sys-user-admin']) {
     const engine = assertOwnedEngine(packageName, key, {
