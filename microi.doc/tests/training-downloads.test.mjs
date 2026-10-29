@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { trainingPdfPaths, trainingPptxPath } from '../docs/.vitepress/theme/training-deck-versions.js'
 import { trainingDownloads } from '../docs/.vitepress/theme/training-downloads.js'
@@ -152,7 +153,14 @@ test('等待网络期间被替换为 junction 的目录拒绝写入与清理外�
   const displaced = `${parent}-original`
   await assert.rejects(prepareTrainingDownloads({ cacheRoot, fetchAsset: async () => {
     fs.renameSync(parent, displaced)
-    fs.symlinkSync(outside, parent, process.platform === 'win32' ? 'junction' : 'dir')
+    // Retry Windows fixture setup only; a real junction must still be rejected.
+    for (let attempt = 0; ; attempt++) {
+      try { fs.symlinkSync(outside, parent, process.platform === 'win32' ? 'junction' : 'dir'); break }
+      catch (error) {
+        if (process.platform !== 'win32' || error.code !== 'EBUSY' || attempt >= 9) throw error
+        await delay(20)
+      }
+    }
     return new Response('invalid bytes')
   } }), /禁止符号链接/u)
   assert.deepEqual(fs.readdirSync(outside), [], '外部目录不得出现 .part 或课件文件')
