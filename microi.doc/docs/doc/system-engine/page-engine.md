@@ -19,6 +19,34 @@
 
 `wrapperOption.heightMode="content"` 让容器随内容撑开，避免标题或少量指标留下大块空白；明确需要固定画布时选择 `fixed`。图表自身仍可设置高度。统计组件新增“摘要”和“明细指标”外观，可组合主指标、次指标、图表、表格来还原紧凑报表。配置和真实数据接口保持分离；升级平台前端后，已有页面即可获得主题适配与内容高度处理。
 
+### 原生视觉场景与页面实现方式
+
+复杂交互、长期维护的定制页面优先使用 Vue 微服务；可声明式表达的运营看板可使用界面引擎。接口引擎返回 HTML 仍适用于兼容入口或独立分享页。三种方式应复用同一有权限的 JSON 聚合接口，分别验证数据和视觉效果，不能用 iframe 包装 HTML 充当原生界面引擎或微服务。
+
+包含 `scene` 组件的 PC 前端支持嵌套 Grid/Flex、不同宽度的布局覆盖、渐变、透明图层、玻璃材质、悬停上浮、指针高光、原生指标/表格/图标、ECharts 与趋势线。场景在 Vue 渲染树中展开，不执行任意 HTML 或 JavaScript。设计器组件库中的“原生视觉场景”提供节点树、添加/删除、布局与材质设置，以及完整节点 JSON 编辑。
+
+场景设计保存到 `widgetParams[1].value`；JSON 数据接口保存在 `widgetParams[0].value`，返回的数据不会覆盖布局。文本和图表值使用 <code v-pre>{{path}}</code>，重复节点通过 `repeat:"projects"` 和 <code v-pre>{{$item.name}}</code> 读取当前行。缺失值保持空值，接口失败显示错误并允许重试，不制造零值。
+
+重复条目可用 `repeatKey:"Id"` 指定稳定身份；省略时依次读取条目的 `Id/id/key`，否则回退索引。这样刷新或排序时，Vue 会移动相同业务条目的原节点，避免重复组件沿用同一个设计节点 Id 而出现状态错位。
+
+```json
+{
+  "type": "grid",
+  "style": { "gridTemplateColumns": "2fr 1fr", "gap": "16px" },
+  "mobileStyle": { "gridTemplateColumns": "1fr" },
+  "children": [
+    { "type": "metric", "label": "本月收入", "value": "{{revenue}}", "surface": "glass", "hover": "lift", "pointer": "glow" },
+    { "type": "chart", "option": "{{charts.monthly}}", "style": { "height": "260px" } }
+  ]
+}
+```
+
+`darkStyle/tabletStyle/mobileStyle` 分别覆盖暗色、低于 1100px、低于 768px 的样式；`responsive:[{maxWidth:1500,style:{...}}]` 可配置其它断点，按容器实际宽度重排。场景根 `responsiveReference="content"`（默认）使用组件内容宽度；与 iframe 原页面对照时可选 `scrollport`，按最近纵向滚动祖先的 border-box 宽度判断断点，实际布局仍使用 100% 内容宽度。这样可处理滚动条占宽导致 1021px 内容与 1029px 滚动口落在 1024px 断点两侧的差异，无需改小设计断点或增加内层滚动。动画服从减少动态效果偏好，页面隐藏时暂停，组件卸载时清理观察器和定时器。媒体使用 `image` 节点，样式不接受 `url()`、表达式或脚本地址；按钮动作仅接受 `refresh/fullscreen`，业务动作使用微服务或标准组件。
+
+需要精确控制图形几何时，`chart.renderer="vector"` 使用原生 Vue SVG 图表皮肤，`option.type` 支持 `donut/radar/line/hbars/vbars`，数据通过 `data` 或 `xAxis/series` 提供；`valueScale/round/nameMap` 可声明单位转换与标题映射。默认图表仍使用 ECharts。图标可用白名单 `shapes:[{type:"path",attrs:{d:"..."}}]` 描述几何，不接受整段 SVG。表格可为列声明 `kind="badge/code"` 与 `cellStyle`。`dock="content-bottom"` 让播报条停留在当前场景可视内容的底边，范围不覆盖框架侧栏或导航，页面继续使用外层单一滚动容器。
+
+MCP `microi_build_page_design` 可传入 `scene` 和 `dataApi`，先预演，再使用 `microi_save_page_design` 或生成工具的确认参数保存。旧 PC 不支持该组件；保存页面不等于升级 PC。需要兼容时，在同一页面保留现有 `html` 组件承载短升级提示，并设置 `widgetOption.fallbackFor:["scene"]`。旧 PC 显示提示，新版确认能力存在后隐藏提示；不要让旧客户端进入空白菜单。发布后仍需对目标地址、菜单身份、真实数据、桌面/手机、主题与交互截图验收。
+
 ### 智能工作首页
 
 运行与预览页面保留 HTML 链接和按钮的原生点击行为，设计器选中组件时才阻止链接导航。内部链接可使用当前租户已授权菜单的 `#/路由`，外部链接使用完整 HTTPS 地址；新窗口链接保留 `noopener noreferrer`。如果旧 PC 版本中的 HTML 链接点击无效，请更新 PC 前端，并实际点击验证目标页面、刷新与返回。

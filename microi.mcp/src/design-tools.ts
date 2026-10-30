@@ -72,7 +72,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
 
   server.tool(
     'microi_build_page_design',
-    `Build a good-looking Page Engine dashboard JsonObj from a natural language description. By default this is a dry run; to write mic_page pass save=true and confirmExecution equal to the title or "EXECUTE". OsClient ${osClient}.`,
+    `Build a Page Engine dashboard JsonObj. For precise gradients, glass surfaces, nested grid/flex, responsive styles and pointer animation, provide a native scene tree (block/grid/flex/text/icon/metric/chart/table etc.) plus a JSON dataApi. Scene nodes never execute HTML or JavaScript. Prefer a MicroService for arbitrary application logic; HTML-returning ApiEngine is a compatibility/share option. Default dry run; saving requires confirmExecution. OsClient ${osClient}.`,
     {
       prompt: z.string().describe('Natural language design request, such as "做一个维保工单运营驾驶舱，包含工单趋势、设备风险、待办列表".'),
       title: z.string().optional().describe('Page title. Auto-generated from prompt if omitted.'),
@@ -80,6 +80,8 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
       desc: z.string().optional().describe('Page description.'),
       theme: z.string().optional().describe('Optional business theme: maintenance, mall, sales, finance, operations.'),
       style: z.string().optional().describe('Optional visual style, e.g. light, dark, 大屏, 简洁.'),
+      scene: jsonRecordSchema.optional().describe('Native scene root. Nodes have type, style, darkStyle/tabletStyle/mobileStyle, responsive:[{maxWidth,style}], children; root responsiveReference="content" (default) or "scrollport" (nearest vertical scroll ancestor border-box, matching iframe media width). Optional hover="lift", pointer="glow", enter="rise". Data values use {{path}}; repeat binds $item/$index and repeatKey declares stable item identity. No HTML/scripts. Persisted as scene widgetParams[1].value.'),
+      dataApi: z.string().optional().describe('JSON API for scene data, e.g. $ApiBase$/apiengine/operations-data. Scene and data are saved separately. Never supply an HTML page as the data API.'),
       routePath: z.string().optional().describe('Optional route path saved to mic_page.RoutePath.'),
       componentPath: z.string().optional().describe('Optional component path saved to mic_page.ComponentPath.'),
       save: z.boolean().optional().describe('Default false. When true, save to mic_page.'),
@@ -184,7 +186,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
 
   server.tool(
     'microi_save_page_design',
-    `Create or update mic_page with Page Engine JsonObj normalization. This is the write-safe version for AI generated JSON. Writes require confirmExecution equal to title or "EXECUTE". OsClient ${osClient}.`,
+    `Create or update mic_page with Page Engine JsonObj normalization, including native scene widgets with nested grid/flex, responsive material styles, data paths and charts. Runtime requires a PC frontend supporting scene; saving does not deploy the frontend. Writes require confirmExecution equal to title or "EXECUTE". OsClient ${osClient}.`,
     {
       pageId: z.string().optional(),
       title: z.string(),
