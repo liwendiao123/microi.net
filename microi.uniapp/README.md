@@ -208,6 +208,12 @@ npm run build:mp-weixin
 dist/build/mp-weixin
 ```
 
+微信生产构建现在会自动执行 `check:mp-quality`：主包达到 **1.5 MiB**、跨分包同步引用或出现孤立 JS 时，构建返回失败。开发目录包含调试代码，不能用 `dist/dev/mp-weixin` 的大小代表生产上传包。
+
+微信端的省市区依赖由 `scripts/lib/compact-region-data.cjs` 在 Vite 构建时无损压缩：保留全部行政区代码与名称，运行时还原重复的省、市、区代码字段，不改变地区选择器接口、不增加网络请求。数据仍来自锁定版本的 `@province-city-china/*`，H5/App 保持原依赖。依赖新增字段或编码规则不再可逆时会直接阻断构建；`npm run check:region-location` 会逐条比对全部记录，并用真实 Vite 编译结果遍历全国地区联动、默认值、取消及回填行为。
+
+2026-10-29 同一源码基线的集福鲤生产包对比：主包 **1,684,608 → 1,502,371 字节**，减少 **182,237 字节（10.8%）**；实际产物只变动 `common/vendor.js` 与 `platform/region-picker.js`。这项优化解决体积门禁，不代表开发者工具“分包专用 JS 仍在主包”的提示全部消失；这些文件仍有真实业务引用，不能直接删除。
+
 Microi 标准基础版：
 
 ```bash
