@@ -27,7 +27,7 @@
       </div>
     </section>
 
-    <EngineCityStage />
+    <AiDeliveryFactoryStage />
     <details class="ai-studio-text-companion">
       <summary>{{ locale === 'en-US' ? 'Explore Microi architecture in text' : '文字版：吾码平台能力与技术架构' }}</summary>
       <section class="ai-studio-stage" aria-label="吾码平台介绍文字版">
@@ -119,7 +119,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vitepress'
 import ProductShowcase from './ProductShowcase.vue'
 import MciNugetStats from './MciNugetStats.vue'
-import EngineCityStage from './EngineCityStage.vue'
+import AiDeliveryFactoryStage from './AiDeliveryFactoryStage.vue'
 
 const route = useRoute()
 const inputText = ref('')
