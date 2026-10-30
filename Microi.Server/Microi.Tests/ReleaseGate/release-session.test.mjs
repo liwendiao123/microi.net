@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {ReleaseSession} from '../../tools/release-session.mjs';
+import {ReleaseSession,replaceSessionFile} from '../../tools/release-session.mjs';
 import {createReleaseScratch, cleanupReleaseScratch} from '../../tools/release-scratch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -28,6 +28,44 @@ function fixture(t, adapters = {}) {
   session.bind(candidate, '8.7.3');
   return {directory, gate, candidate, session};
 }
+
+test('unaccepted failed candidate can be archived without resetting version, plan, start or evidence', t => {
+  const {session,candidate,gate}=fixture(t);
+  const before=session.load(), bytes=fs.readFileSync(candidate);
+  session.invalidateUnacceptedCandidate();
+  const after=session.load();
+  for(const key of ['version','started','planHash','timingFile','gateDir'])assert.equal(after[key],before[key]);
+  assert.deepEqual(after.stages,{});assert.equal(after.candidate,undefined);
+  assert.deepEqual(after.candidateHistory[0].candidate,before.candidate);
+  assert.deepEqual(fs.readFileSync(candidate),bytes);
+  const next=path.join(gate,'next.json');fs.writeFileSync(next,JSON.stringify({scope:'PlatformRelease',files:{a:'b'}}));
+  session.bind(next,before.version);assert.equal(session.load().candidate.file,next);
+});
+test('unaccepted candidate reset refuses altered original evidence',t=>{
+  const {session,candidate}=fixture(t);const before=session.load();
+  fs.appendFileSync(candidate,' ');
+  assert.throws(()=>session.invalidateUnacceptedCandidate(),/Original candidate evidence changed/);
+  assert.deepEqual(session.load(),before);
+});
+test('unaccepted candidate reset refuses every sealed stage including already accepted channels',async t=>{
+  for(const key of ['tests','resources','client','backend','docs','nuget:Microi.Core.8.7.3.nupkg','docker:registry/api:8.7.3']) {
+    const {session}=fixture(t);const state=session.load();
+    state.stages[key]={completedAt:new Date().toISOString(),files:[]};session.save(state);
+    assert.throws(()=>session.invalidateUnacceptedCandidate(),/Accepted release stages/);
+    assert.deepEqual(session.load(),state);
+  }
+});
+test('session replacement retries transient Windows sharing errors without deleting the destination',()=>{
+  let calls=0;const waits=[];
+  replaceSessionFile('owned.tmp','session.json',{platform:'win32',wait:n=>waits.push(n),rename:(a,b)=>{
+    assert.equal(a,'owned.tmp');assert.equal(b,'session.json');
+    if(++calls<3)throw Object.assign(Error('shared'),{code:'EPERM'});
+  }});
+  assert.equal(calls,3);assert.deepEqual(waits,[50,100]);
+  calls=0;assert.throws(()=>replaceSessionFile('owned.tmp','session.json',{platform:'win32',wait:()=>{},rename:()=>{
+    calls++;throw Object.assign(Error('persistent'),{code:'EPERM'});
+  }}),/persistent/);assert.equal(calls,6);
+});
 test('resume parser selects the original complete platform flow instead of a partial rerun', () => {
   const entry = process.env.MICROI_TEST_RELEASE_ENTRY || path.join(root, 'Microi一键编译发布.sh');
   const source = fs.readFileSync(entry, 'utf8');

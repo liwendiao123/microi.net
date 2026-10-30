@@ -23,6 +23,18 @@ function readJson(file) {
   if (fs.statSync(file).size > 16 * 1024 * 1024) throw Error('Release session JSON is too large');
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
+
+// Windows 扫描器可能短暂占用刚读回的会话文件；仍用原子替换，不删除目标、不降级逐字节覆盖。
+export function replaceSessionFile(source, target, {platform = process.platform, rename = fs.renameSync,
+  wait = milliseconds => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)} = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { rename(source, target); return; }
+    catch (error) {
+      if (platform !== 'win32' || !['EPERM','EBUSY','EACCES'].includes(error.code) || attempt >= 5) throw error;
+      wait(50 * (attempt + 1));
+    }
+  }
+}
 function imageId(image) {
   // containerd 的实际 .Id 可以是 manifest digest；禁止从 build 日志猜 config digest。
   const id = execFileSync('docker', ['image', 'inspect', image, '--format', '{{.Id}}'], {encoding: 'utf8', windowsHide: true, timeout: 30000}).trim();
@@ -65,7 +77,7 @@ export class ReleaseSession {
     if (fs.existsSync(this.file)) regular(this.file);
     if (fresh && fs.existsSync(this.file)) throw Error('Release session already exists; use --resume');
     fs.writeFileSync(temp, JSON.stringify(state, null, 2) + '\n', {flag: 'wx', mode: 0o600});
-    try { fs.renameSync(temp, this.file); } catch (error) { fs.unlinkSync(temp); throw error; }
+    try { replaceSessionFile(temp, this.file); } catch (error) { fs.unlinkSync(temp); throw error; }
   }
   init(root, version, started, timingFile, gateDir, plan) {
     const state = {schema: 'microi.release.session.v1', root: fs.realpathSync(root), version, started: Number(started),
@@ -74,6 +86,20 @@ export class ReleaseSession {
     this.save(state, true); return state;
   }
   plan(value) { if (this.load().planHash !== digest(value)) throw Error('Release channels or configuration changed; do not resume a different plan'); }
+  invalidateUnacceptedCandidate() {
+    const state = this.load();
+    // 仅修复尚未取得任何成功阶段的失败候选；一旦有测试/产物/渠道回执就保持原来的严格拒绝。
+    // 旧候选和 TRX/TAP 不删除、不改签；同一会话的版本、渠道和累计起点始终保留。
+    if (Object.keys(state.stages).length || state.testReceipt) throw Error('Accepted release stages prevent refreezing this candidate');
+    if (!state.candidate || fingerprint(state.candidate.file).sha256 !== state.candidate.sha256)
+      throw Error('Original candidate evidence changed');
+    state.candidateHistory = [...(state.candidateHistory || []), {
+      candidate: state.candidate, clientVersion: state.clientVersion,
+      invalidatedAt: new Date().toISOString(), reason: 'ExplicitUnacceptedSourceRepair'
+    }];
+    delete state.candidate; delete state.clientVersion;
+    this.save(state);
+  }
   bind(candidateFile, clientVersion) {
     const state = this.load(), candidate = readJson(candidateFile);
     if (candidate.scope !== 'PlatformRelease' || clientVersion !== state.version) throw Error('Frozen release version or scope mismatch');
@@ -132,6 +158,7 @@ async function main() {
   }
   else if (mode === 'decision') process.stdout.write(await session.decision(args[0]));
   else if (mode === 'bind') session.bind(args[0], args[1]);
+  else if (mode === 'invalidate-unaccepted-candidate') session.invalidateUnacceptedCandidate();
   else if (mode === 'seal') await session.seal(args[0], args.slice(1));
   else if (mode === 'seal-tree') await session.seal(args[0], [], {tree: args[1], ...(args[2] ? {image: args[2]} : {})});
   else if (mode === 'seal-image') await session.seal(args[0], [], {image: args[1]});

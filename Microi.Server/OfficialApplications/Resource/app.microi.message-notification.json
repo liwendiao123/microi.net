@@ -1,7 +1,7 @@
 {
   "PackageInfo": {
     "Name": "消息通知",
-    "Version": "v8.6.22",
+    "Version": "v8.8.1",
     "CreateTime": "2026-08-23T01:02:13.744Z",
     "CreateUser": "管理员",
     "OsClient": "iTdos",
@@ -37,13 +37,13 @@
       "ServerField:sys_apiengine.ApiRoutes",
       "ApiEngineChatDelivery:v1"
     ],
-    "ChangeHistory": "2026-10-29 v8.6.22 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留NAS持续分流与大文件规则、菜单文字颜色、SaaS访问地址并发改动\n2026-10-29 v8.6.21 租户访问地址支持域名、IP:端口及HTTP(S) URL；默认按当前浏览器注册域/IP生成并保留手动输入。同步平台微服务v2.0.38运行资产。实际IP开通需部署后端安全原子修复。\n2026-10-29 v8.6.20 平台内置微服务v2.0.37：个人设置增加菜单文字颜色；同步已发布的源码与运行清单至离线DatabaseOnly兜底，保留所有现有页面及兼容路由。\n2026-10-28 v8.6.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留通知规则投递记录与脱敏错误；增加可信NAS选址及七类空库下载与六位初始密码\n2026-10-28 v8.6.18 规则详情查看记录、按业务规则筛选、历史名称与通道补全、脱敏失败原因；兼容真实 Jint 宿主集合投影。\n2026-10-28 v8.6.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。业务通知规则关联投递记录、按规则筛选与脱敏失败原因展示。\n2026-10-26 v8.6.16 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步正式发布8.7.8的内置平台微服务入口与运行时\n2026-10-26 v8.6.15 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。下一候选完整源码重绑定；普通公开大文件、精确历史安装包与草稿权威修复。运行资产拟复用877相同字节，正式seal及原生测试仍待唯一发布链。\n2026-10-26 v8.6.14 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。历史公开对象显式纳入、精确安装包副本证明与商城/工作台/官网预览可信入口；保留源绑定、公私边界、原存储回退和历史日志。\n2026-10-26 v8.6.13 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。公开热点持久化分流、统一目录与可信定时任务\n2026-10-26 v8.6.12 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。修复 NAS 实际分流管理接口的宿主元数据和旧版占位参数适配，保留严格业务参数与可信后端鉴权。\n2026-10-26 v8.6.11 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。接通公开热点的完整日采集、MinIO可恢复复制和实际NAS下载选择，支持运行状态及暂停恢复；只在当前公开版本副本完整校验后分流。\n2026-10-25 v8.6.10 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增当前租户管理员热点资源目录、备用地址及可配置的1GiB/24小时策略诊断；自动流量采集、复制与运行分流未接通，保持关闭。\n2026-10-25 v8.6.9 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。CDN与OSS分产品账单及真实计费用量、访问日志诊断、流量站内告警、多域订阅与安全封禁边界；商城详情和安装分片按SHA/大小/可信指针缓存，减少反复下载。 支持跨月跨年游标历史与显式单租户索引维护；规范索引激活后，重复发送沿用原始消息，历史与未读数使用同一消息事实。维护要求全部服务节点升级、真实写入排空；冲突或未知状态不自动放行。不移动原聊天正文，不自动迁移其它租户，保留平台提醒配置与个性化 Hook。\n2026-10-24 v8.3.25 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。CDN与OSS分产品账单及真实计费用量、访问日志诊断、流量站内告警、多域订阅与安全封禁边界；商城详情和安装分片按SHA/大小/可信指针缓存，减少反复下载。\n2026-10-23 v8.3.25 聊天历史按游标跨月跨年读取；未知未读数不广播为零。新增超级管理员单租户历史定位维护入口，显式排空写入后分批建立规范索引，保留原消息和冲突。所有服务节点需先升级宿主准入能力，安装应用不会自动迁移租户；未迁移租户继续兼容旧协议。保留既有平台提醒与租户 Hook。\n2026-10-22 v8.3.24 聊天消息按租户、年份数据库和月份集合保存；历史查询兼容旧年度集合，采用有界游标异步分页，跨月和跨年不中断。PC 与移动端滚动保留阅读位置，SignalR 仅向请求者回传历史。需配套 Core、MongoDB、API 与前端新版，应用包本身不替换二进制或清空历史数据。\n2026-10-21 v8.3.23 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。使用唯一源码与锁定依赖重新构建平台内置微服务，修复版本、源码清单、运行资产和启动恢复投影不一致，保留官方域名迁移、现有页面和历史路由。\n2026-10-20 v8.3.22 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。官方应用源和认证桥迁移到 api.microi.net；商城代理兼容旧官方域名并保留真实失败状态。\n2026-10-19 v8.3.21 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心首屏资料精简与页签按需加载，修复头像文件服务器地址\n2026-10-18 v8.3.20 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.24 的完整源码回归修复与同源运行清单；运行界面与 v2.0.23 一致。\n2026-10-18 v8.3.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心修复顶部样式冲突，跟随宿主主题色、明暗模式和界面密度；SaaS 角色授权与连接弹窗共用 MCP 范围、创建修改、删除开关及并发版本，需 API/PC 8.5.13 与新版 MCP 工具。\n2026-10-17 v8.3.18 同步模块评论、日志和版本 Tab 自定义标题的三个可空物理列，保持共享表快照一致；不覆盖租户标题或其它业务配置。\n2026-10-13 v8.3.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心外部账号增加 Microi 官方账号标识与绑定入口说明，复用第三方账号绑定、解绑与安全回调契约。\n2026-10-09 v8.3.16 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增顶部加侧边导航偏好及框架修改密码弹窗，统一复用个人中心强身份校验流程\n2026-10-06 v8.3.15 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。推广中心正文、状态提示、选中菜单和按钮按真实明暗主题保持可读性，保留用户主色；通过真实平台主题控件验收。\n2026-10-06 v8.3.14 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增SaaS推广中心、真实子租户用量与登录统计、团队转化和试用跟进；推荐链接支持匿名验证码开通标准空库及幂等任务恢复。\n2026-09-30 v8.3.13 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人设置支持跟随系统的边角风格、导航位置和菜单子级展开方式；首页采用紧凑原生工作台。\n2026-09-29 v8.3.12 修复编辑已发布系统公告时保存草稿报 ToString 非函数，恢复保存后发布新版提醒的操作。\n2026-09-28 v8.3.11 官方开源版欢迎公告向每位有效 Level >= 9999 用户独立投递；接收资格不要求指定管理员角色，维护公告配置仍保留严格管理员权限。\n2026-09-28 v8.3.10 开源版缺失授权期限时不再将 0001-01-01 识别为企业版已到期；保留官方开源版欢迎公告按每次后端重启向各超级管理员分别投递。\n2026-09-26 v8.3.9 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。系统日志新增关键事故 MySQL 确认状态、等待阶段、峰值和线程池现场；保持既有长业务超时。\n2026-09-26 v8.3.8 官方和主租户授权提醒均按 UTC 显示到期日期，兼容带毫秒的授权；保留可配置提前天数、文案和每次登录回执。\n2026-09-26 v8.3.7 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。完善授权到期提醒设置的输入控件与加载互斥；保留官方和主租户分层策略及子租户授权字段。\n2026-09-26 v8.3.6 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。授权到期提醒支持官方与主租户分别配置个人版、企业版文案和提前天数；子租户授权版本与到期时间由主租户设置并受主授权约束。\n2026-09-14 v8.3.5 管理员每次新登录时提醒七天内到期或已到期的服务器授权；提醒与登录会话绑定，续签 Token 不重复弹出，并保留平台原有通知与阅读回执。\n2026-09-13 v1.1.4 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.10；CDN 12类报表遵循各自参数协议，增加区域范围并完成真实接口验收。\n2026-09-13 v1.1.3 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.9 与 CDN 实时日志兼容修复的源码快照；运行界面包含移动端分页优化。\n2026-09-13 v1.1.2 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。共享平台微服务更新至 v2.0.8，完善 CDN 监控与安全模块的移动端分页布局。\n2026-09-13 v1.1.1 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。共享平台微服务升级 v2.0.7，系统日志/监控新增 CDN 分析与安全；其他页面保持兼容。\n2026-09-10 v1.1.0 保留系统公告、业务通知、投递记录统一入口；修复真实 HTTP/MCP 的 JObject 通道适配器与 Jint 日期投影兼容，确保原 mic_msgset 新增、编辑、版本冲突和租户权限闭环。\n2026-09-10 v1.0.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。统一消息通知配置、系统公告与发送记录；保留原消息表，支持跨租户帐号范围、MCP 配置及 API 重启后首次登录提醒。\n2026-09-10 v1.0.18 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。系统提醒统一到系统引擎，移除 SaaS 提醒按钮、Tab 与嵌入组件，升级自动清理旧布局入口。\n2026-09-10 v1.0.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增平台提醒管理页，包含 SaaS 表单内嵌、行/页面/批量入口及 SDK 兼容。\n2026-09-05 v1.0.16 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v1.0.15 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-09-01 v1.0.14 聊天 Managed 运行时改为自包含时间能力，不再依赖租户全局 V8 中的 DateNow。\n2026-08-30 v1.0.13 完成 /api/DiyChat/SendSystemMessage 多路由、事务提交后实时投递与官方包追加式发布历史闭包。\n2026-08-30 v1.0.12 将 /api/DiyChat/SendSystemMessage 收入 platform-chat-system-message 多路由，并保留提交后实时投递契约。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-25 v1.0.8 修复聊天运行时与 AI 运行时跨应用稳定 Id 冲突；继续由 Managed V8 统一编排普通聊天消息、联系人、未读、历史、已读与删除。\n2026-08-25 v1.0.7 普通聊天消息、联系人、未读、历史、已读与删除业务迁入固定 Managed V8 运行时；旧 Hub/Controller 仅保留认证连接、协议与尽力投递。\n2026-08-25 v1.0.6 平台系统消息业务校验迁入 Managed V8 接口，并提供消息通知个性化 Hook。\n",
+    "ChangeHistory": "2026-10-31 v8.8.1 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。整合本批已完成的平台修复，统一源码与内置产物。\n2026-10-31 v8.8.0 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留NAS持续分流与大文件规则、菜单文字颜色、SaaS访问地址并发改动\n2026-10-29 v8.6.22 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留NAS持续分流与大文件规则、菜单文字颜色、SaaS访问地址并发改动\n2026-10-29 v8.6.21 租户访问地址支持域名、IP:端口及HTTP(S) URL；默认按当前浏览器注册域/IP生成并保留手动输入。同步平台微服务v2.0.38运行资产。实际IP开通需部署后端安全原子修复。\n2026-10-29 v8.6.20 平台内置微服务v2.0.37：个人设置增加菜单文字颜色；同步已发布的源码与运行清单至离线DatabaseOnly兜底，保留所有现有页面及兼容路由。\n2026-10-28 v8.6.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留通知规则投递记录与脱敏错误；增加可信NAS选址及七类空库下载与六位初始密码\n2026-10-28 v8.6.18 规则详情查看记录、按业务规则筛选、历史名称与通道补全、脱敏失败原因；兼容真实 Jint 宿主集合投影。\n2026-10-28 v8.6.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。业务通知规则关联投递记录、按规则筛选与脱敏失败原因展示。\n2026-10-26 v8.6.16 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步正式发布8.7.8的内置平台微服务入口与运行时\n2026-10-26 v8.6.15 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。下一候选完整源码重绑定；普通公开大文件、精确历史安装包与草稿权威修复。运行资产拟复用877相同字节，正式seal及原生测试仍待唯一发布链。\n2026-10-26 v8.6.14 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。历史公开对象显式纳入、精确安装包副本证明与商城/工作台/官网预览可信入口；保留源绑定、公私边界、原存储回退和历史日志。\n2026-10-26 v8.6.13 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。公开热点持久化分流、统一目录与可信定时任务\n2026-10-26 v8.6.12 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。修复 NAS 实际分流管理接口的宿主元数据和旧版占位参数适配，保留严格业务参数与可信后端鉴权。\n2026-10-26 v8.6.11 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。接通公开热点的完整日采集、MinIO可恢复复制和实际NAS下载选择，支持运行状态及暂停恢复；只在当前公开版本副本完整校验后分流。\n2026-10-25 v8.6.10 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增当前租户管理员热点资源目录、备用地址及可配置的1GiB/24小时策略诊断；自动流量采集、复制与运行分流未接通，保持关闭。\n2026-10-25 v8.6.9 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。CDN与OSS分产品账单及真实计费用量、访问日志诊断、流量站内告警、多域订阅与安全封禁边界；商城详情和安装分片按SHA/大小/可信指针缓存，减少反复下载。 支持跨月跨年游标历史与显式单租户索引维护；规范索引激活后，重复发送沿用原始消息，历史与未读数使用同一消息事实。维护要求全部服务节点升级、真实写入排空；冲突或未知状态不自动放行。不移动原聊天正文，不自动迁移其它租户，保留平台提醒配置与个性化 Hook。\n2026-10-24 v8.3.25 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。CDN与OSS分产品账单及真实计费用量、访问日志诊断、流量站内告警、多域订阅与安全封禁边界；商城详情和安装分片按SHA/大小/可信指针缓存，减少反复下载。\n2026-10-23 v8.3.25 聊天历史按游标跨月跨年读取；未知未读数不广播为零。新增超级管理员单租户历史定位维护入口，显式排空写入后分批建立规范索引，保留原消息和冲突。所有服务节点需先升级宿主准入能力，安装应用不会自动迁移租户；未迁移租户继续兼容旧协议。保留既有平台提醒与租户 Hook。\n2026-10-22 v8.3.24 聊天消息按租户、年份数据库和月份集合保存；历史查询兼容旧年度集合，采用有界游标异步分页，跨月和跨年不中断。PC 与移动端滚动保留阅读位置，SignalR 仅向请求者回传历史。需配套 Core、MongoDB、API 与前端新版，应用包本身不替换二进制或清空历史数据。\n2026-10-21 v8.3.23 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。使用唯一源码与锁定依赖重新构建平台内置微服务，修复版本、源码清单、运行资产和启动恢复投影不一致，保留官方域名迁移、现有页面和历史路由。\n2026-10-20 v8.3.22 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。官方应用源和认证桥迁移到 api.microi.net；商城代理兼容旧官方域名并保留真实失败状态。\n2026-10-19 v8.3.21 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心首屏资料精简与页签按需加载，修复头像文件服务器地址\n2026-10-18 v8.3.20 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.24 的完整源码回归修复与同源运行清单；运行界面与 v2.0.23 一致。\n2026-10-18 v8.3.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心修复顶部样式冲突，跟随宿主主题色、明暗模式和界面密度；SaaS 角色授权与连接弹窗共用 MCP 范围、创建修改、删除开关及并发版本，需 API/PC 8.5.13 与新版 MCP 工具。\n2026-10-17 v8.3.18 同步模块评论、日志和版本 Tab 自定义标题的三个可空物理列，保持共享表快照一致；不覆盖租户标题或其它业务配置。\n2026-10-13 v8.3.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人中心外部账号增加 Microi 官方账号标识与绑定入口说明，复用第三方账号绑定、解绑与安全回调契约。\n2026-10-09 v8.3.16 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增顶部加侧边导航偏好及框架修改密码弹窗，统一复用个人中心强身份校验流程\n2026-10-06 v8.3.15 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。推广中心正文、状态提示、选中菜单和按钮按真实明暗主题保持可读性，保留用户主色；通过真实平台主题控件验收。\n2026-10-06 v8.3.14 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增SaaS推广中心、真实子租户用量与登录统计、团队转化和试用跟进；推荐链接支持匿名验证码开通标准空库及幂等任务恢复。\n2026-09-30 v8.3.13 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。个人设置支持跟随系统的边角风格、导航位置和菜单子级展开方式；首页采用紧凑原生工作台。\n2026-09-29 v8.3.12 修复编辑已发布系统公告时保存草稿报 ToString 非函数，恢复保存后发布新版提醒的操作。\n2026-09-28 v8.3.11 官方开源版欢迎公告向每位有效 Level >= 9999 用户独立投递；接收资格不要求指定管理员角色，维护公告配置仍保留严格管理员权限。\n2026-09-28 v8.3.10 开源版缺失授权期限时不再将 0001-01-01 识别为企业版已到期；保留官方开源版欢迎公告按每次后端重启向各超级管理员分别投递。\n2026-09-26 v8.3.9 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。系统日志新增关键事故 MySQL 确认状态、等待阶段、峰值和线程池现场；保持既有长业务超时。\n2026-09-26 v8.3.8 官方和主租户授权提醒均按 UTC 显示到期日期，兼容带毫秒的授权；保留可配置提前天数、文案和每次登录回执。\n2026-09-26 v8.3.7 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。完善授权到期提醒设置的输入控件与加载互斥；保留官方和主租户分层策略及子租户授权字段。\n2026-09-26 v8.3.6 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。授权到期提醒支持官方与主租户分别配置个人版、企业版文案和提前天数；子租户授权版本与到期时间由主租户设置并受主授权约束。\n2026-09-14 v8.3.5 管理员每次新登录时提醒七天内到期或已到期的服务器授权；提醒与登录会话绑定，续签 Token 不重复弹出，并保留平台原有通知与阅读回执。\n2026-09-13 v1.1.4 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.10；CDN 12类报表遵循各自参数协议，增加区域范围并完成真实接口验收。\n2026-09-13 v1.1.3 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步平台微服务 v2.0.9 与 CDN 实时日志兼容修复的源码快照；运行界面包含移动端分页优化。\n2026-09-13 v1.1.2 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。共享平台微服务更新至 v2.0.8，完善 CDN 监控与安全模块的移动端分页布局。\n2026-09-13 v1.1.1 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。共享平台微服务升级 v2.0.7，系统日志/监控新增 CDN 分析与安全；其他页面保持兼容。\n2026-09-10 v1.1.0 保留系统公告、业务通知、投递记录统一入口；修复真实 HTTP/MCP 的 JObject 通道适配器与 Jint 日期投影兼容，确保原 mic_msgset 新增、编辑、版本冲突和租户权限闭环。\n2026-09-10 v1.0.19 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。统一消息通知配置、系统公告与发送记录；保留原消息表，支持跨租户帐号范围、MCP 配置及 API 重启后首次登录提醒。\n2026-09-10 v1.0.18 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。系统提醒统一到系统引擎，移除 SaaS 提醒按钮、Tab 与嵌入组件，升级自动清理旧布局入口。\n2026-09-10 v1.0.17 平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增平台提醒管理页，包含 SaaS 表单内嵌、行/页面/批量入口及 SDK 兼容。\n2026-09-05 v1.0.16 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v1.0.15 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-09-01 v1.0.14 聊天 Managed 运行时改为自包含时间能力，不再依赖租户全局 V8 中的 DateNow。\n2026-08-30 v1.0.13 完成 /api/DiyChat/SendSystemMessage 多路由、事务提交后实时投递与官方包追加式发布历史闭包。\n2026-08-30 v1.0.12 将 /api/DiyChat/SendSystemMessage 收入 platform-chat-system-message 多路由，并保留提交后实时投递契约。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.11 补齐 msg_event 依赖的微信模板消息 Managed 适配器；公众号密钥只在当前租户可信宿主读取，并在发送前调用 CreateIfMissing 个性化 Hook。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-26 v1.0.10 将全部官方 Managed 消息接口归一为 Platform 所有权，避免内置包重放时发生所有权降级冲突。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-25 v1.0.9 修复 SignalR Hub 调用 StopHttp=1 聊天运行时被误判为 HTTP；Hub 使用绑定租户、固定 Key 和权威当前用户的一次性可信协议上下文，V8 原子消费后执行。\n2026-08-25 v1.0.8 修复聊天运行时与 AI 运行时跨应用稳定 Id 冲突；继续由 Managed V8 统一编排普通聊天消息、联系人、未读、历史、已读与删除。\n2026-08-25 v1.0.7 普通聊天消息、联系人、未读、历史、已读与删除业务迁入固定 Managed V8 运行时；旧 Hub/Controller 仅保留认证连接、协议与尽力投递。\n2026-08-25 v1.0.6 平台系统消息业务校验迁入 Managed V8 接口，并提供消息通知个性化 Hook。\n",
     "ChangeLog": {
-      "Version": "v8.6.22",
+      "Version": "v8.8.1",
       "Title": "通用平台提醒与 SaaS 系统提醒",
       "ChangeType": "Feature",
-      "Content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。保留NAS持续分流与大文件规则、菜单文字颜色、SaaS访问地址并发改动",
-      "ReleaseTime": "2026-10-29 18:17:27"
+      "Content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。整合本批已完成的平台修复，统一源码与内置产物。",
+      "ReleaseTime": "2026-10-31 02:33:37"
     },
     "Description": "统一消息通知：系统公告、邮件/短信/微信/平台内部业务通知与投递记录；保留原配置，支持 MCP、跨租户帐号范围及后端重启后首次登录提醒。需要平台接收协议 2。",
     "JobCount": 1,
@@ -9032,7 +9032,7 @@
       "SchemaVersion": 2,
       "ApplicationType": "MicroService",
       "IncludeSource": false,
-      "VersionNo": "v2.0.40",
+      "VersionNo": "v2.0.41",
       "EntryPath": "index.html",
       "Application": {
         "Id": "01KX83R13GPCHWW8JZ0B7RS0DP",
@@ -9045,10 +9045,10 @@
         "Category": "tools",
         "PublisherType": "官方应用",
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
-        "CurrentVersion": 99,
+        "CurrentVersion": 100,
         "EntryPath": "index.html",
-        "BuildVersion": "v2.0.40",
-        "AppVersion": "v2.0.40",
+        "BuildVersion": "v2.0.41",
+        "AppVersion": "v2.0.41",
         "UpdateTime": "2026-10-29 17:13:25"
       },
       "PackageAssets": {
@@ -9058,14 +9058,14 @@
         "AppName": "吾码平台内置微服务",
         "ApplicationType": "MicroService",
         "IncludeSource": false,
-        "PackageVersion": "v2.0.40",
-        "PreparedTime": "2026-10-29 18:17:27"
+        "PackageVersion": "v2.0.41",
+        "PreparedTime": "2026-10-31 02:51:30"
       },
       "MicroService": {
         "Id": "01KX7M4M9F1KTKBT7YNTP4VH17",
         "ParentId": null,
         "CreateTime": "2026-07-11 11:39:34",
-        "UpdateTime": "2026-10-29 18:17:27",
+        "UpdateTime": "2026-10-31 02:51:30",
         "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
         "UserName": "管理员",
         "IsDeleted": 0,
@@ -9077,14 +9077,14 @@
         "IsEnable": 1,
         "StorageMode": "db",
         "Runtime": "micro-app",
-        "BuildVersion": "v2.0.40",
+        "BuildVersion": "v2.0.41",
         "EntryPath": "index.html",
-        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.40\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"089511ecef4ca464b50370a6118f87c8a4988726775d218295c92736979e3a02\",\"DeliveryBatchId\":\"database-089511ecef4ca464b50370a6\",\"SourceManifestHash\":\"a7e8e079df53db98c999502a1b1cd1472418e18dd363fc8ed3e313ec4b2e8b8b\",\"RuntimeManifestHash\":\"089511ecef4ca464b50370a6118f87c8a4988726775d218295c92736979e3a02\",\"VerifiedAt\":\"2026-10-29T10:17:27.700Z\",\"PublishedAt\":\"2026-10-29T10:17:27.700Z\",\"Assets\":[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-BcdDpQmW.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/index-BcdDpQmW.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BcdDpQmW.js\",\"Sha256\":\"5092e38dcf6d869d3fbb1752d23ae6cfde8550f54ed7d99311496ec8734997fa\",\"Size\":800626,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"3e201c0cec18835102cc6b695640e4c9b0defaa2238ca09fe1825190ae775170\",\"Size\":383,\"IsEntry\":true}]}",
-        "AssetsJson": "[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-BcdDpQmW.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/assets/index-BcdDpQmW.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BcdDpQmW.js\",\"Sha256\":\"5092e38dcf6d869d3fbb1752d23ae6cfde8550f54ed7d99311496ec8734997fa\",\"Size\":800626,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.40/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"3e201c0cec18835102cc6b695640e4c9b0defaa2238ca09fe1825190ae775170\",\"Size\":383,\"IsEntry\":true}]",
+        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.41\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"089511ecef4ca464b50370a6118f87c8a4988726775d218295c92736979e3a02\",\"DeliveryBatchId\":\"database-089511ecef4ca464b50370a6\",\"SourceManifestHash\":\"575ccedff65d136d910009fa975b9e4dd2cb10c5a094d686ea46663a46af4a0c\",\"RuntimeManifestHash\":\"089511ecef4ca464b50370a6118f87c8a4988726775d218295c92736979e3a02\",\"VerifiedAt\":\"2026-10-30T18:51:30.538Z\",\"PublishedAt\":\"2026-10-30T18:51:30.538Z\",\"Assets\":[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-BcdDpQmW.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/index-BcdDpQmW.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BcdDpQmW.js\",\"Sha256\":\"5092e38dcf6d869d3fbb1752d23ae6cfde8550f54ed7d99311496ec8734997fa\",\"Size\":800626,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"3e201c0cec18835102cc6b695640e4c9b0defaa2238ca09fe1825190ae775170\",\"Size\":383,\"IsEntry\":true}]}",
+        "AssetsJson": "[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-BcdDpQmW.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/assets/index-BcdDpQmW.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BcdDpQmW.js\",\"Sha256\":\"5092e38dcf6d869d3fbb1752d23ae6cfde8550f54ed7d99311496ec8734997fa\",\"Size\":800626,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.41/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"3e201c0cec18835102cc6b695640e4c9b0defaa2238ca09fe1825190ae775170\",\"Size\":383,\"IsEntry\":true}]",
         "DistHash": "089511ecef4ca464b50370a6118f87c8a4988726775d218295c92736979e3a02",
         "AssetCount": 4,
         "TotalSize": "1080827",
-        "PublishTime": "2026-10-29 18:17:27",
+        "PublishTime": "2026-10-31 02:51:30",
         "SourceDirName": "microi-platform-service",
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
         "ApplicationType": "MicroService",
@@ -9102,7 +9102,7 @@
         {
           "Id": "01KX7MMJ87YGBR5EGDCQFTAV4F",
           "CreateTime": "2026-07-11 11:48:16",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9117,14 +9117,14 @@
           "Sort": 0,
           "IsHome": 1,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01M1GNGE3Y1FC6AZW5VZ40SRAV",
           "CreateTime": "2026-09-02 16:59:26",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9139,14 +9139,14 @@
           "Sort": 5,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KX97ZHMHX2N0FXKNGRN23EA0",
           "CreateTime": "2026-07-12 02:45:33",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9161,14 +9161,14 @@
           "Sort": 10,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KXABNS7FXQJA9RXS0YZQVPWD",
           "CreateTime": "2026-07-12 13:09:22",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9183,14 +9183,14 @@
           "Sort": 20,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KXFKK980Z5R7ZZ0YC9FW8NNR",
           "CreateTime": "2026-07-14 14:04:01",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9205,14 +9205,14 @@
           "Sort": 30,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KXZVECA6K94XGMPR34PHM1GB",
           "CreateTime": "2026-07-20 21:28:59",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9227,14 +9227,14 @@
           "Sort": 40,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KYYXF1K4DT636M8PG5JMG3JX",
           "CreateTime": "2026-08-01 23:00:46",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9249,14 +9249,14 @@
           "Sort": 50,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01KZE1QMR9ECSKD6SSH9BGN7J8",
           "CreateTime": "2026-08-07 20:03:58",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9271,14 +9271,14 @@
           "Sort": 60,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "01M0Q426CH7C2QE05B1703FEB4",
           "CreateTime": "2026-08-23 18:53:33",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9293,7 +9293,7 @@
           "Sort": 70,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/syslog\",\"/mic-system-monitor\"],\"RetireLegacyMenus\":true}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9305,7 +9305,7 @@
         {
           "Id": "mcimp-4d6a83fb5b62e2fdf7166643e0aa8f",
           "CreateTime": "2026-08-17 04:18:15",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9320,7 +9320,7 @@
           "Sort": 80,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/microi-store\"]}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9330,7 +9330,7 @@
         {
           "Id": "mcimp-316005bd6c6da9f1dd6f154b8d9368",
           "CreateTime": "2026-09-06 15:24:39",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9345,14 +9345,14 @@
           "Sort": 90,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "CDD88892FE52FE2A73C09FEFD4",
           "CreateTime": "2026-09-10 10:23:30",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9367,7 +9367,7 @@
           "Sort": 100,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/xiaoxitongzhisz\"],\"RetireLegacyMenus\":true,\"SourceFile\":\"src/PlatformReminders.vue\"}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9378,7 +9378,7 @@
         {
           "Id": "34B2312CB68063853977DD0FFC",
           "CreateTime": "2026-10-06 01:35:30",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9393,14 +9393,14 @@
           "Sort": 110,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{\"SourceFile\":\"src/SaasPromotion.vue\"}",
           "SourceDirName": "microi-platform-service"
         },
         {
           "Id": "439499DA2B58356E5880CC09B0",
           "CreateTime": "2026-10-06 01:35:30",
-          "UpdateTime": "2026-10-29 18:17:27",
+          "UpdateTime": "2026-10-31 02:51:30",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -9415,7 +9415,7 @@
           "Sort": 120,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.40",
+          "BuildVersion": "v2.0.41",
           "RouteMetaJson": "{\"Anonymous\":true,\"SourceFile\":\"src/SaasPublicTrial.vue\"}",
           "SourceDirName": "microi-platform-service"
         }
@@ -9432,8 +9432,7 @@
           "ContentType": "image/jpeg",
           "FileByteBase64": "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",
           "Size": 21309,
-          "Sha256": "dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470",
-          "IsEntry": false
+          "Sha256": "dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470"
         },
         {
           "Path": "assets/index-BISZF1ia.css",
