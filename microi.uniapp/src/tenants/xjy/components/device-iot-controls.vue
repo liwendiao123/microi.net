@@ -1,11 +1,11 @@
 <template>
-  <view class="device-controls">
-    <view class="device-controls__heading">
-      <view><text class="device-controls__title">远程控制</text><text class="device-controls__subtitle">按当前设备已确认能力显示</text></view>
+  <view class="device-controls" :class="{ 'device-controls--embedded': embedded }">
+    <view v-if="actions.length" class="device-controls__heading">
+      <view><text class="device-controls__title">远程控制</text><text class="device-controls__subtitle">{{ linked ? '按当前设备已确认能力显示' : '关联物联网设备后可使用控制' }}</text></view>
       <text class="device-controls__badge" :class="{ 'device-controls__badge--ready': state.descriptor?.Ready }">{{ availability }}</text>
     </view>
     <view class="device-controls__tools">
-      <button class="device-controls__tool" :disabled="state.busy || state.loading" @tap="refresh"><view class="control-icon control-icon--reset"></view>刷新快照</button>
+      <button v-if="hasRefresh" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="refresh"><view class="control-icon control-icon--reset"></view>{{ refreshLabel }}</button>
       <button v-if="hasStatus" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="queryStatus"><view class="control-icon control-icon--status"></view>控制状态 / 最近指令</button>
     </view>
     <view v-if="state.loading && !state.descriptor" class="device-controls__skeleton"><view></view><view></view></view>
@@ -13,15 +13,16 @@
       <text class="device-controls__group-title">{{ group.name }}</text>
       <view class="device-controls__grid">
         <button v-for="action in group.actions" :key="action.key" class="device-control-action"
-          :class="[`device-control-action--${action.tone}`, { 'device-control-action--wide': group.actions.length === 1 }]"
+          :class="[`device-control-action--${action.tone}`, `device-control-action--${action.key}`, { 'device-control-action--wide': group.actions.length === 1, 'device-control-action--preview': action.editor && state.descriptor?.PendingCommand }]"
           :disabled="disabled(action)" hover-class="device-control-action--pressed" @tap="execute(action)">
           <view class="control-icon" :class="`control-icon--${action.icon}`"></view><text>{{ action.label }}</text>
         </button>
       </view>
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
+      <text v-if="group.name === '定时计划' && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
     <button v-if="extraCount" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded">{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}<text>{{ expanded ? '⌃' : '⌄' }}</text></button>
-    <view class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
+    <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
       <text class="device-controls__feedback-title">{{ feedbackTitle }}</text>
       <text>{{ feedback }}</text>
       <text v-if="state.command?.CommandId || state.uncertainId" class="device-controls__command">指令编号：{{ state.uncertainId || state.command.CommandId }}</text>
@@ -33,6 +34,7 @@
 <script>
 import { V8 } from '@/utils/request.js'
 import { createDeviceControlSession, deviceControlActions, deviceControlFields } from '../device-iot-control.mjs'
+import { deviceIoTMenuId, IOT_DEVICE_TABLE } from '../device-iot-actions.mjs'
 
 const modal = options => new Promise(resolve => uni.showModal({ ...options, success: value => resolve(value.confirm), fail: () => resolve(false) }))
 
@@ -40,40 +42,65 @@ export default {
   name: 'XjyDeviceIoTControls',
   props: {
     definition: { type: Object, default: () => ({}) }, user: { type: Object, default: () => ({}) },
-    parentId: { type: String, required: true }, menuId: { type: String, default: '' }, tabKey: { type: String, default: '' }
+    parentId: { type: String, required: true }, menuId: { type: String, default: '' }, tabKey: { type: String, default: '' },
+    form: { type: Object, default: () => ({}) }, fieldNames: { type: Array, default: null }, embedded: { type: Boolean, default: false }, revision: { type: Number, default: 0 }
   },
-  emits: ['refresh'],
-  data() { return { state: {}, session: null, expanded: false } },
+  emits: ['refresh', 'open-schedule'],
+  data() { return { state: {}, session: null, expanded: false, configuration: null, configurationError: '', configurationRequest: 0 } },
   computed: {
-    fields() { return deviceControlFields(this.definition, this.user, this.tabKey) },
+    fields() { return deviceControlFields(this.definition, this.user, this.tabKey).filter(field => !this.fieldNames || this.fieldNames.includes(field.Name)) },
+    linked() { return Boolean(this.form.IoTDeviceId) },
     authorized() { return Boolean(this.user.Id && Number(this.user.Level || 0) >= 9999 && this.user._AccessKeySession !== true) },
-    actions() { return deviceControlActions(this.fields, this.state.descriptor) },
+    actions() { return deviceControlActions(this.fields, this.state.descriptor, { linked: this.linked, configuration: this.configuration, requireConfiguration: true }) },
+    hasFeedback() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolfeedback') },
     hasStatus() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolstatus') },
+    hasRefresh() { return this.fields.some(field => String(field.Name).toLowerCase() === 'shuaxiniotkz') },
+    refreshLabel() { return this.fields.find(field => String(field.Name).toLowerCase() === 'shuaxiniotkz')?.Label || '刷新快照' },
+    scheduleAllowed() { return this.authorized && this.linked && this.actions.some(action => action.editor && !action.readonly) },
     extraCount() { return this.actions.length > 4 ? this.actions.filter(action => !action.primary).length : 0 },
     groups() {
       const actions = this.extraCount && !this.expanded ? this.actions.filter(action => action.primary) : this.actions
-      return ['电源控制', '温度控制', '维护操作'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      return ['电源控制', '温度控制', '维护操作', '定时计划'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
     },
-    availability() { return this.state.loading ? '读取中' : this.state.descriptor?.Ready ? '可控制' : '暂不可控' },
+    availability() { return this.state.loading ? '读取中' : this.state.descriptor?.PendingCommand ? '结果待确认' : this.state.descriptor?.Ready ? '可控制' : '暂不可控' },
     feedbackTitle() { return this.state.busy ? '正在处理，请勿重复操作' : this.state.command?.StateLabel || '远程控制反馈' },
     feedback() {
+      if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
       if (!this.authorized) return '远程控制仅向当前平台管理员开放。'
-      return this.state.error || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
+      if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。请刷新状态或打开对应计划查询结果。`
+      return this.state.error || this.configurationError || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
         || this.state.descriptor?.Capabilities?.Message || '正在读取设备控制能力与最近指令…'
     }
   },
   watch: {
     parentId() { this.start() },
+    'form.IoTDeviceId'() { this.start() },
+    // 刷新快照时重读设备动作配置；执行中或结果未知时保留原会话和编号，不能被刷新擦除。
+    revision() { if (!this.state.busy && !this.state.loading) { if (this.state.uncertainId) this.session?.status(); else this.start() } },
     authorized() { this.start() }
   },
   mounted() { this.start() },
-  beforeUnmount() { this.session?.dispose() },
+  beforeUnmount() { this.configurationRequest += 1; this.session?.dispose() },
   methods: {
-    start() {
+    async start() {
       this.session?.dispose()
+      const requestId = ++this.configurationRequest
       this.state = {}
       this.expanded = false
-      if (!this.authorized || !this.parentId) return
+      this.configuration = null
+      this.configurationError = ''
+      if (!this.parentId || !this.linked) return
+      // 通过现有表权限读取单台动作配置，定时入口也遵守设备勾选；不接收客户端自报能力。
+      try {
+        const result = await V8.FormEngine.GetFormData(IOT_DEVICE_TABLE, { Id: this.form.IoTDeviceId,
+          _SysMenuId: deviceIoTMenuId(this.definition), _SelectFields: ['Id', 'IoTControlMode', 'IoTControlActions'] })
+        if (requestId !== this.configurationRequest) return
+        if (Number(result?.Code) !== 1 || !result.Data) throw new Error(result?.Msg || '设备动作配置读取失败，请刷新后重试。')
+        this.configuration = result.Data
+      } catch (error) {
+        if (requestId === this.configurationRequest) this.configurationError = error.message || '设备动作配置读取失败，请刷新后重试。'
+      }
+      if (requestId !== this.configurationRequest || !this.authorized) return
       this.session = createDeviceControlSession({
         parentId: this.parentId, menuId: this.menuId,
         call: (key, params) => V8.ApiEngine.Run(key, params),
@@ -83,6 +110,7 @@ export default {
       this.session.inspect()
     },
     disabled(action) {
+      if (action.editor) return !this.scheduleAllowed || this.state.busy
       return !this.authorized || action.readonly || this.state.busy || this.state.loading || Boolean(this.state.uncertainId)
         || !this.state.descriptor?.Ready || (action.key === 'filter-reset' && !this.state.descriptor?.FilterReset?.Ready)
     },
@@ -90,6 +118,7 @@ export default {
     async queryStatus() { if (this.authorized) await this.session?.status() },
     async execute(action) {
       if (this.disabled(action)) return
+      if (action.editor) { this.$emit('open-schedule'); return }
       await this.session.execute(action.key, {
         selectFilter: filters => new Promise(resolve => {
           if (!filters.length) { resolve(null); return }
@@ -109,6 +138,8 @@ export default {
 
 <style scoped>
 .device-controls { margin: 16rpx 22rpx; padding: 24rpx; border: 1rpx solid var(--mci-border, #e2eaee); border-radius: 8px; background: var(--mci-bg-card, #fff); color: var(--mci-text, #244451); }
+.device-controls--embedded { margin: 0; padding: 0; border: 0; border-radius: 0; }
+.device-controls .device-control-action--preview { color: var(--mci-text-secondary, #526c78); background: var(--mci-bg-muted, #f6f9fb); border-color: var(--mci-border, #dce7ec); }
 .device-controls__heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-bottom: 20rpx; }
 .device-controls__title,.device-controls__subtitle { display: block; }
 .device-controls__title { font-size: 29rpx; font-weight: 700; }

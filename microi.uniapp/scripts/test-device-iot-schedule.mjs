@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { applyWorkdaySchedule, createDeviceScheduleSession, emptySchedule, normalizedSchedule, scheduleLocked, scheduleResult, validateSchedule } from '../src/tenants/xjy/device-iot-schedule.mjs'
+
+const id = '12345678-1234-4123-8123-123456789abc'
+const days = () => emptySchedule().map((day, index) => index < 5 ? { ...day, Mode: 1, On: '08:00', Off: '18:00' } : day)
+const info = () => ({ Capability: { CanSend: true }, Connection: { Online: true }, Latest: null })
+const plan = (State, patch = {}) => ({ CommandId: id, State, StateLabel: State, Days: days(), Revision: 'revision', ...patch })
+function fixture(handler = () => null, options = {}) {
+  const calls = []
+  const session = createDeviceScheduleSession({ parentId: 'parent', call: async (key, params) => {
+    assert.equal(key, 'xjy-device-iot-schedule'); assert.equal(params.ParentId, 'parent')
+    assert.equal(params._SysMenuId, undefined, '沿用定时接口已存在的固定参数白名单')
+    calls.push(params)
+    return await handler(params) || { Code: 1, Data: params.Action === 'Inspect' ? info() : plan(({ SaveDraft: 'Draft', Prepare: 'Prepared', Dispatch: 'Written', Status: 'Reported' })[params.Action]) }
+  }, canOperate: () => true, newId: () => id, wait: async () => {}, attempts: 2, ...options })
+  return { session, calls }
+}
+const confirm = async () => true
+
+test('重开刷新查询原编号并保留草稿；真实终态解除锁，查询失败不解除', async () => {
+  let response = plan('Queued')
+  const { session, calls } = fixture(p => ({ Code: 1, Data: p.Action === 'Inspect' ? { ...info(), Latest: response } : response }))
+  await session.load()
+  session.state.days[0].On = '09:20'
+  assert.equal(scheduleLocked(session.state), true)
+  await session.refresh()
+  assert.equal(scheduleLocked(session.state), true); assert.equal(session.state.days[0].On, '09:20')
+  response = plan('Reported', { PlanVerified: true })
+  const result = await session.refresh()
+  assert.equal(result.tone, 'success'); assert.equal(scheduleLocked(session.state), false)
+  assert.equal(session.state.days[0].On, '09:20'); assert.equal(session.state.commandId, id)
+  assert.ok(calls.every(p => ['Inspect', 'Status'].includes(p.Action)))
+  const failed = fixture(p => { if(p.Action === 'Status') throw Error('查询超时'); return {Code:1,Data:{...info(),Latest:plan('Queued')}} })
+  await failed.session.load(); await failed.session.refresh()
+  assert.equal(scheduleLocked(failed.session.state), true); assert.equal(failed.session.state.loading, false)
+})
+
+test('七天计划校验、全天归零与跨午夜提示兼容后台', () => {
+  assert.equal(validateSchedule(days()), '')
+  const allDay = days(); allDay[0] = { Day: 1, Mode: 2, On: 'stale', Off: 'stale' }
+  assert.deepEqual(normalizedSchedule(allDay)[0], { Day: 1, Mode: 2, On: '00:00', Off: '00:00' })
+  for (const patch of [{ On: '25:00' }, { Off: '08:00' }, { On: '19:00' }, { Mode: 3 }, { Day: 2 }]) {
+    const invalid = days(); Object.assign(invalid[0], patch); assert.ok(validateSchedule(invalid))
+  }
+  assert.ok(validateSchedule(days().slice(1)))
+})
+
+test('确认前无写入，连续点击只按同一编号保存、准备、下发一次', async () => {
+  const { session, calls } = fixture()
+  await session.load()
+  assert.deepEqual(calls.map(call => call.Action), ['Inspect'])
+  await Promise.all([session.send(days(), confirm), session.send(days(), confirm)])
+  assert.deepEqual(calls.map(call => call.Action), ['Inspect', 'Inspect', 'SaveDraft', 'Prepare', 'Dispatch', 'Status'])
+  assert.ok(calls.filter(call => call.CommandId).every(call => call.CommandId === id))
+  assert.equal(session.state.current.State, 'Reported'); assert.equal(scheduleLocked(session.state), false)
+})
+
+test('取消、离线、能力未确认和权限撤销均不会写计划或下发', async () => {
+  const cancelled = fixture(); await cancelled.session.send(days(), async () => false); assert.equal(cancelled.calls.length, 0)
+  for (const inspected of [{ ...info(), Connection: { Online: false } }, { ...info(), Capability: { CanSend: false, Message: '未确认固件' } }]) {
+    const { session, calls } = fixture(() => ({ Code: 1, Data: inspected }))
+    await session.send(days(), confirm); assert.deepEqual(calls.map(call => call.Action), ['Inspect']); assert.ok(session.state.error)
+  }
+  let allowed = true
+  const denied = fixture(() => null, { canOperate: () => allowed })
+  await denied.session.send(days(), async () => { allowed = false; return true }); assert.equal(denied.calls.length, 0)
+})
+
+test('准备之后再次撤权不派发；保存返回内容或编号不一致也不派发', async () => {
+  let allowed = true
+  const denied = fixture(params => { if (params.Action === 'Prepare') allowed = false }, { canOperate: () => allowed })
+  await denied.session.send(days(), confirm); assert.equal(denied.calls.some(call => call.Action === 'Dispatch'), false)
+  for (const data of [plan('Draft', { CommandId: 'other' }), plan('Draft', { Days: emptySchedule() })]) {
+    const { session, calls } = fixture(params => params.Action === 'SaveDraft' ? { Code: 1, Data: data } : null)
+    await session.send(days(), confirm); assert.equal(calls.some(call => call.Action === 'Prepare'), false); assert.equal(session.state.needsQuery, true)
+  }
+})
+
+test('响应丢失只查询原编号，未知结果阻止刷新或新发送', async () => {
+  const { session, calls } = fixture(params => {
+    if (params.Action === 'Dispatch') throw new Error('超时')
+    if (params.Action === 'Status') return { Code: 1, Data: plan('Unknown') }
+  })
+  await session.send(days(), confirm)
+  assert.equal(scheduleLocked(session.state), true)
+  await session.send(days(), confirm); await session.status()
+  assert.equal(calls.filter(call => call.Action === 'Dispatch').length, 1)
+  assert.equal(calls.filter(call => call.Action === 'SaveDraft').length, 1)
+  const uncertain = fixture(params => { if (params.Action === 'SaveDraft') throw new Error('保存响应丢失') })
+  await uncertain.session.send(days(), confirm); await uncertain.session.load(); await uncertain.session.send(days(), confirm)
+  assert.equal(uncertain.calls.filter(call => call.Action === 'SaveDraft').length, 1)
+  assert.equal(uncertain.session.state.commandId, id)
+})
+
+test('离开页面后迟到的保存响应不会继续准备或下发', async () => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const { session, calls } = fixture(async params => { if (params.Action === 'SaveDraft') await gate })
+  const pending = session.send(days(), confirm)
+  while (!calls.some(call => call.Action === 'SaveDraft')) await new Promise(resolve => setImmediate(resolve))
+  session.dispose(); release(); await pending
+  assert.equal(calls.some(call => call.Action === 'Prepare'), false)
+})
+
+test('回执确认与设备计划回读独立保留，草稿带原修订号保存', async () => {
+  const { session, calls } = fixture(params => params.Action === 'Inspect'
+    ? { Code: 1, Data: { ...info(), Latest: plan('Draft') } }
+    : params.Action === 'Status' ? { Code: 1, Data: plan('Confirmed', { ReceiptConfirmed: true, PlanVerified: false }) } : null)
+  await session.load(); await session.send(days(), confirm)
+  assert.equal(calls.find(call => call.Action === 'SaveDraft').ExpectedRevision, 'revision')
+  assert.equal(session.state.current.PlanVerified, false)
+})
+
+test('自选工作日时段只修改周一到周五，保留周末与原数组；无效时段拒绝', () => {
+  const original = days(); original[5] = { Day: 6, Mode: 2, On: '00:00', Off: '00:00' }
+  const result = applyWorkdaySchedule(original, '09:30', '17:15')
+  assert.ok(result.slice(0, 5).every(day => day.Mode === 1 && day.On === '09:30' && day.Off === '17:15'))
+  assert.deepEqual(result.slice(5), original.slice(5)); assert.equal(original[0].On, '08:00')
+  for (const range of [['17:00', '09:00'], ['09:00', '09:00'], ['25:00', '26:00']]) assert.throws(() => applyWorkdaySchedule(original, ...range))
+})
+
+test('下发返回明确成功、拒绝、回执待核对和轮询未定结果，取消无提示', async () => {
+  const cases = [
+    [plan('Reported', { PlanVerified: true }), 'success', '计划下发成功'],
+    [plan('Rejected', { Message: '设备拒绝当前计划' }), 'error', '计划下发失败'],
+    [plan('Confirmed', { ReceiptConfirmed: true, PlanVerified: false }), 'pending', '设备已确认，待回读'],
+    [plan('Written'), 'pending', '下发结果待确认']
+  ]
+  for (const [data, tone, title] of cases) {
+    const { session } = fixture(params => params.Action === 'Status' ? { Code: 1, Data: data } : null)
+    const result = await session.send(days(), confirm)
+    assert.equal(result.tone, tone); assert.equal(result.title, title); assert.equal(session.state.busy, false)
+    assert.equal((await session.status()).title, title)
+  }
+  const cancelled = fixture()
+  assert.equal(await cancelled.session.send(days(), async () => false), undefined)
+})
+
+test('请求失败不得沿用旧成功；保存响应丢失提示待确认；拒绝原因原样保留', async () => {
+  assert.equal(scheduleResult({ current: plan('Reported', { PlanVerified: true }), error: '无权下发' }).tone, 'error')
+  const failed = fixture(params => params.Action === 'Inspect' ? { Code: 0, Msg: '当前账号没有权限' } : null)
+  assert.equal((await failed.session.send(days(), confirm)).message, '当前账号没有权限')
+  const unknown = fixture(params => { if (params.Action === 'SaveDraft') throw new Error('网络超时') })
+  const result = await unknown.session.send(days(), confirm)
+  assert.equal(result.tone, 'pending'); assert.match(result.message, /网络超时.*原编号/)
+  const rejected = fixture(params => params.Action === 'Prepare' ? { Code: 1, Data: plan('RejectedBeforeSend', { Message: '设备当前不可用' }) } : null)
+  assert.equal((await rejected.session.send(days(), confirm)).message, '设备当前不可用')
+})

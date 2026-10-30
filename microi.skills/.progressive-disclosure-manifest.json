@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-29T14:42:03.478Z",
+  "generatedAt": "2026-10-30T04:05:47.514Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -980,11 +980,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "d4e079e01de84e7323eaaed8e96d507578682a8f5fdcaef875c9aa0d63dcbecd",
-      "originalLines": 564,
-      "prefixSha256": "aa84ca855e7900268e3531153fa5575c2b902efcbf4403781d3c0568a9c8c3f1",
-      "prefixBytes": 4096,
-      "entryLines": 219,
+      "originalSha256": "0653dbda19e6fd88c9d39fcc14d6c4b209de3360721bfadeed3dd53a8919fd9d",
+      "originalLines": 576,
+      "prefixSha256": "65800093e36bea00659b3aa2ae67919c860ac6cf83c4480a6c9b65cd9f1e901a",
+      "prefixBytes": 4933,
+      "entryLines": 231,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -998,8 +998,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "1e7690dcaa873aa691ba03aea56c245b695f38b6d20795b332453df9b0219f71",
-          "lines": 35,
+          "sha256": "8b6124cf7267beae98f0321780bc1aece9494c669e0337a96a61f50f5cbf62e6",
+          "lines": 37,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {

@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
+import { chooseUploadVideo } from '../src/platform/video-picker.mjs'
 
 function component(relative, globals = {}) {
   const source = readFileSync(new URL(relative, import.meta.url), 'utf8')
   const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/import[\s\S]*?from ['"][^'"]+['"]/g, '')
     .replace('export default', 'result =')
-  const context = { parseJson: (value, fallback) => { try { return JSON.parse(value) } catch { return value && typeof value === 'object' ? value : fallback } }, ...globals, result: null }
+  const context = { parseJson: (value, fallback) => { try { return JSON.parse(value) } catch { return value && typeof value === 'object' ? value : fallback } }, chooseUploadVideo, ...globals, result: null }
   vm.runInNewContext(script, context)
   return { options: context.result, source }
 }
@@ -58,6 +59,25 @@ for (const path of nativePaths) {
 }
 
 for (const path of uploaderPaths) {
+  test(`${path}: 微信开发者工具从电脑选择视频，绕开 chooseVideo 的媒体解析错误`, () => {
+    const calls = [], selected = []
+    const wx = { getDeviceInfo: () => ({ platform: 'devtools', model: 'iPhone 12/13 (Pro)' }) }
+    const uni = {
+      chooseMessageFile: options => calls.push(options),
+      chooseVideo: () => assert.fail('开发者工具不能进入已知失败的视频解析入口')
+    }
+    const { options } = component(path, { uni, wx })
+    options.methods.choose.call({ uploading: false, readonly: false, mediaType: 'video', maxCount: 3, items: [], uploadFiles: files => selected.push(files) })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].type, 'video')
+    assert.equal(calls[0].count, 1)
+    calls[0].success({ tempFiles: [{ path: 'http://tmp/clip.mp4', name: 'clip.mp4', size: 788493, type: 'video' }] })
+    assert.equal(selected.length, 1)
+    assert.equal(selected[0][0].tempFilePath, 'http://tmp/clip.mp4')
+    assert.equal(selected[0][0].name, 'clip.mp4')
+    assert.equal(selected[0][0].size, 788493)
+  })
+
   test(`${path}: 图片、视频、普通文件分流且保留选择结果`, () => {
     const calls = []
     const uni = Object.fromEntries(['chooseMedia', 'chooseVideo', 'chooseMessageFile', 'chooseImage'].map(api => [api, options => calls.push({ api, options })]))

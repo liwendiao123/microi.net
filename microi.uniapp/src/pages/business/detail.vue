@@ -91,10 +91,6 @@
 				<mci-related-tabs v-if="formTabs.length > 1" :items="formTabs"
 					:active-key="activeFormTabKey" @select="selectFormTab" />
 
-				<XjyDeviceIoTControls v-if="showDeviceIoTControls" :key="detail.Id || id"
-					:definition="definition || {}" :parent-id="detail.Id || id" :menu-id="menuId"
-					:user="currentUser" :tab-key="activeFormTabKey" @refresh="iotSnapshotRevision += 1" />
-
 				<view class="info-band" :class="{ 'info-band--ungrouped': section.source === 'Ungrouped' }"
 					v-for="(section, sectionIndex) in visibleSections" :key="section.key">
 					<view v-if="section.source === 'CollapseGroup'"
@@ -106,12 +102,23 @@
 								<text>{{ section.title }}</text>
 								<text v-if="section.description" class="section-description">{{ section.description }}</text>
 							</view>
-							<text v-if="section.showFieldCount !== false && section.fields.length" class="section-count">{{ section.fields.length }} 项</text>
 						</view>
-						<text class="section-toggle"
-							:class="{ expanded: isSectionExpanded(section, sectionIndex) }">›</text>
+						<view class="section-heading__meta">
+							<text v-if="section.showFieldCount !== false && section.fieldCount" class="section-count">{{ section.fieldCount }} 项</text>
+							<view class="section-toggle" aria-hidden="true" :class="{ expanded: isSectionExpanded(section, sectionIndex) }"></view>
+						</view>
 					</view>
 					<view v-if="isSectionExpanded(section, sectionIndex)" class="field-list section-body-enter">
+						<XjyDeviceIoTControls v-if="showDeviceIoTControls && section.controlFields.length"
+							:definition="definition || {}" :parent-id="detail.Id || id" :menu-id="menuId"
+							:form="detail" :field-names="section.controlFields.map(field => field.Name)" embedded
+							:revision="iotSnapshotRevision"
+							:user="currentUser" :tab-key="activeFormTabKey" @refresh="iotSnapshotRevision += 1"
+							@open-schedule="deviceScheduleOpened = true; showDeviceScheduleDialog = true" />
+						<mci-join-form v-for="relatedTab in section.joinTabs" :key="`${relatedTab.key}:${iotSnapshotRevision}`"
+							:field="relatedTab.field" :parent-form="detail" parent-mode="View" readonly />
+						<mci-related-table v-for="relatedTab in section.joinTableTabs" :key="relatedTab.key"
+							:field="relatedTab.field" :parent-form="detail" :parent-menu-id="menuId" />
 						<XjyDeviceIoTActions v-if="key === 'devices' && section.key === deviceActionSectionKey"
 							:definition="definition || {}" :form="detail" :menu-id="menuId" :user="currentUser"
 							@saved="loadDetail(false)" />
@@ -345,6 +352,10 @@
 			</view>
 		</view>
 
+		<!-- 弹窗挂在页面根部，避免折叠内容的入场 transform 改变 fixed 定位范围。 -->
+		<XjyDeviceIoTSchedule v-if="deviceScheduleOpened && deviceControlsActive" :parent-id="detail.Id || id"
+			:visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="showDeviceScheduleDialog = false" @refresh="iotSnapshotRevision += 1" />
+
 		<view v-if="showRejectDialog" class="dialog-mask">
 			<view class="dialog-backdrop" @tap="showRejectDialog = false"></view>
 			<view class="dialog-panel">
@@ -415,7 +426,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		publicAssetUrl
 	} from '@/platform/display.js'
 	import {
-		loadNativeFormDefinition
+		loadNativeFormDefinition,
+		scopeNativeFormDefinition
 	} from '@/platform/native-form.js'
 	import {
 		hasVisibleNativeField
@@ -449,6 +461,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import XjyCustomerContractTotals from '@/tenants/xjy/components/customer-contract-totals.vue'
 	import XjyDeviceIoTActions from '@/tenants/xjy/components/device-iot-actions.vue'
 	import XjyDeviceIoTControls from '@/tenants/xjy/components/device-iot-controls.vue'
+	import XjyDeviceIoTSchedule from '@/tenants/xjy/components/device-iot-schedule.vue'
 	import { deviceActionSectionKey as findDeviceActionSectionKey } from '@/tenants/xjy/device-detail-actions.mjs'
 	import { deviceControlFields, isDeviceControlField } from '@/tenants/xjy/device-iot-control.mjs'
 	import { isDeviceIoTSelector } from '@/tenants/xjy/device-iot-actions.mjs'
@@ -1295,7 +1308,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/detail') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/detail') },
-		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyDeviceIoTActions, XjyDeviceIoTControls },
+		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyDeviceIoTActions, XjyDeviceIoTControls, XjyDeviceIoTSchedule },
 		mixins: [themeMixin, relatedTabRecovery],
 		data() {
 			return {
@@ -1321,6 +1334,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				deviceActionKey: '',
 				iotSnapshotRevision: 0,
 				deviceControlsActive: true,
+				deviceScheduleOpened: false,
+				showDeviceScheduleDialog: false,
 				definition: null,
 				viewManifest: null,
 				metricValues: {},
@@ -1487,11 +1502,18 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return map
 			},
 			visibleSections() {
-				const groups = this.definition?.relatedGroups || this.definition?.groups || []
+				// 受控按钮同样占据后台布局位置，不能因通用渲染器默认过滤 Button 而丢失分组。
+				const definition = this.key === 'devices' && this.definition ? scopeNativeFormDefinition(this.definition, {
+					actionFieldNames: deviceControlFields(this.definition, this.currentUser).map(field => field.Name)
+				}) : this.definition
+				const groups = definition?.relatedGroups || definition?.groups || []
 				const activeGroups = this.formTabs.length
 					? groups.filter((group) => group.tabKey === this.activeFormTabKey)
 					: groups
 				return activeGroups.map((group, index) => {
+					const controlFields = this.key === 'devices' ? deviceControlFields({ fields: group.fields || [] }, this.currentUser, this.activeFormTabKey) : []
+					const joinTabs = this.activeRelatedTabs.filter(item => item.type === 'join' && item.field.layoutGroupKey === group.key)
+					const joinTableTabs = this.activeRelatedTabs.filter(item => item.type === 'joinTable' && item.field.layoutGroupKey === group.key)
 					const rows = (group.fields || []).filter((field) => {
 						// 远程动作和静态反馈由原生控制卡片承接，避免再渲染成无值字段。
 						if (this.key === 'devices' && isDeviceControlField(field)) return false
@@ -1511,6 +1533,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					return {
 						title: group.name || '',
 						fields: rows,
+						controlFields, joinTabs, joinTableTabs,
+						fieldCount: rows.length + controlFields.length + (group.relatedFields || []).length,
 						relatedTabs: this.activeRelatedTabs.filter((item) =>
 							this.isEmbeddedChildRelated(item) && item.field.layoutGroupKey === group.key
 						),
@@ -1525,13 +1549,17 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 						key: group.key || `${group.name || 'ungrouped'}:${index}`
 					}
 				})
-				.filter((section) => section.fields.length || section.relatedTabs.length || section.selectorTabs.length)
+				.filter((section) => section.fields.length || section.controlFields.length || section.joinTabs.length || section.joinTableTabs.length || section.relatedTabs.length || section.selectorTabs.length)
 			},
 			deviceActionSectionKey() {
 				return this.key === 'devices' ? findDeviceActionSectionKey(this.definition || {}) : ''
 			},
 			showDeviceIoTControls() {
 				return this.key === 'devices' && this.deviceControlsActive && deviceControlFields(this.definition || {}, this.currentUser, this.activeFormTabKey).length > 0
+			},
+			deviceScheduleAllowed() {
+				return Boolean(this.currentUser.Id && Number(this.currentUser.Level || 0) >= 9999 && this.currentUser._AccessKeySession !== true && this.detail.IoTDeviceId &&
+					deviceControlFields(this.definition || {}, this.currentUser).some(field => String(field.Name).toLowerCase() === 'iotcontrolschedule' && Number(field.Readonly || 0) !== 1))
 			},
 			canGenerateDeviceQrCodeAction() {
 				return this.key === 'devices' && canGenerateDeviceQrCode(this.menuId, this.currentUser, 'Edit')
@@ -2017,6 +2045,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.clearRelatedViewportMeasureTimers()
 			// 离开页面后销毁控制会话，阻止迟到的准备响应继续下发；返回时只重读权威状态。
 			this.deviceControlsActive = false
+			this.showDeviceScheduleDialog = false
+			this.deviceScheduleOpened = false
 		},
 		onReady() {
 			this.scheduleRelatedViewportMeasure()
@@ -2128,7 +2158,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					if (!Object.keys(this.expandedSections).length) {
 						this.$nextTick(() => {
 							const first = this.visibleSections[0]
-							if (first) this.expandedSections = {
+							if (first && first.defaultExpanded !== false) this.expandedSections = {
 								[first.key]: true
 							}
 						})
@@ -2355,6 +2385,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			isEmbeddedRelated(item) {
 				return isDeviceIoTSelector(this.moduleConfig.table, item?.field) ||
+					(['join', 'joinTable'].includes(item?.type) && Boolean(item.field?.layoutGroupKey)) ||
 					this.isEmbeddedChildRelated(item) || this.isEmbeddedOpenTableRelated(item)
 			},
 			callPhone(phone) {
@@ -3407,6 +3438,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 12px;
 		min-height: 82rpx;
 		border-bottom: 1rpx solid #edf2f4;
 		font-size: 27rpx;
@@ -3454,8 +3486,17 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		background: #f5f9fa;
 	}
 
+	.section-heading__meta {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding-right: 4px;
+	}
+
 	.section-count {
-		margin-left: 10rpx;
+		flex: none;
+		white-space: nowrap;
 		color: #8ca0a8;
 		font-size: 21rpx;
 		font-weight: 500;
@@ -3463,15 +3504,27 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 
 	.section-toggle {
 		flex: none;
+		position: relative;
+		width: 18px;
+		height: 18px;
 		color: #81969e;
-		font-size: 40rpx;
-		line-height: 1;
-		transform: rotate(90deg);
 		transition: transform .18s ease;
 	}
 
+	.section-toggle::after {
+		content: '';
+		position: absolute;
+		width: 7px;
+		height: 7px;
+		left: 4px;
+		top: 3px;
+		border-right: 2px solid currentColor;
+		border-bottom: 2px solid currentColor;
+		transform: rotate(45deg);
+	}
+
 	.section-toggle.expanded {
-		transform: rotate(-90deg);
+		transform: rotate(180deg);
 	}
 
 	.section-mark {
