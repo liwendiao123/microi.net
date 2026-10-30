@@ -427,8 +427,18 @@ if ($LASTEXITCODE -ne 0) { throw "$Mode component regression tests failed with e
 
 # 平台发布先证明 C# 可编译且组件执行成功，再启动耗时的四组 Node 回归；范围和断言原样保留。
 if ($Mode -eq 'PlatformRelease') {
-    node @nodeRegressionArguments
-    if ($LASTEXITCODE -ne 0) { throw "Discovered Node regression gate failed with exit code $LASTEXITCODE." }
+    # Node 中的真实 SDK 夹具管理自己的输出布局，不能继承组件构建的隔离目录。
+    $componentArtifactsPath = $env:ArtifactsPath
+    $componentUseArtifactsOutput = $env:UseArtifactsOutput
+    try {
+        $env:ArtifactsPath = $previousArtifactsPath
+        $env:UseArtifactsOutput = $previousUseArtifactsOutput
+        node @nodeRegressionArguments
+        if ($LASTEXITCODE -ne 0) { throw "Discovered Node regression gate failed with exit code $LASTEXITCODE." }
+    } finally {
+        $env:ArtifactsPath = $componentArtifactsPath
+        $env:UseArtifactsOutput = $componentUseArtifactsOutput
+    }
 }
 
 if ($AllPlatformTests -or $PlatformFrontendTests) {
