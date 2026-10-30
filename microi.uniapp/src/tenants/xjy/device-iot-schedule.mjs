@@ -1,0 +1,151 @@
+import { newDeviceCommandId } from './device-iot-control.mjs'
+
+export const SCHEDULE_ENGINE = 'xjy-device-iot-schedule'
+export const scheduleWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+export const emptySchedule = () => scheduleWeekdays.map((_, index) => ({ Day: index + 1, Mode: 0, On: '00:00', Off: '00:00' }))
+const copy = days => days.map(day => ({ ...day }))
+const terminal = plan => ['Confirmed', 'Reported', 'Rejected', 'RejectedBeforeSend'].includes(plan?.State)
+
+export function validateSchedule(days) {
+  if (!Array.isArray(days) || days.length !== 7) return '请完整设置周一至周日。'
+  for (let index = 0; index < 7; index++) {
+    const day = days[index], name = scheduleWeekdays[index]
+    if (day?.Day !== index + 1 || ![0, 1, 2].includes(day.Mode)) return `${name}：请选择运行模式。`
+    if (day.Mode === 1) {
+      if (![day.On, day.Off].every(time => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time))) return `${name}：请填写有效的开关机时间。`
+      if (day.On >= day.Off) return `${name}：开机时间须早于关机时间，暂不支持跨午夜。`
+    }
+  }
+  return ''
+}
+
+export function normalizedSchedule(days) {
+  const error = validateSchedule(days)
+  if (error) throw new Error(error)
+  return days.map(day => ({ Day: day.Day, Mode: day.Mode, On: day.Mode === 1 ? day.On : '00:00', Off: day.Mode === 1 ? day.Off : '00:00' }))
+}
+
+export function applyWorkdaySchedule(days, on, off) {
+  const next = days.map((day, index) => index < 5 ? { ...day, Mode: 1, On: on, Off: off } : { ...day })
+  const error = validateSchedule(next)
+  if (error) throw new Error(error)
+  return next
+}
+
+/** 传输受理不能当设备执行成功；错误优先于旧计划的成功标记，避免新下发失败仍提示成功。 */
+export function scheduleResult(state, query = false) {
+  const plan = state.current
+  if (state.error) return { tone: !query && state.needsQuery ? 'pending' : 'error', title: query ? '查询失败' : state.needsQuery ? '下发结果待确认' : '下发失败', message: state.error }
+  if (['Rejected', 'RejectedBeforeSend'].includes(plan?.State)) return { tone: 'error', title: '计划下发失败', message: plan.Message || plan.StateLabel || '设备拒绝了本次计划，请检查设备后重试。' }
+  if (plan?.PlanVerified === true) return { tone: 'success', title: '计划下发成功', message: '设备上报的七天计划已与本次设置核对一致。' }
+  if (plan?.ReceiptConfirmed === true) return { tone: 'pending', title: '设备已确认，待回读', message: '设备已确认接收计划，尚待回读核对。请稍后查询下发结果。' }
+  return { tone: 'pending', title: '下发结果待确认', message: `${plan?.Message || plan?.StateLabel || '尚未收到设备执行结果。'} 请稍后查询下发结果，勿重复下发。` }
+}
+
+export function scheduleLocked(state) {
+  return state.needsQuery || Boolean(state.current && state.current.State !== 'Draft' && !terminal(state.current))
+}
+
+/** 复用 PC 的草稿→准备→派发契约；服务端独立验证身份、绑定和固件能力，不接收客户端角色或报文。 */
+export function createDeviceScheduleSession({ parentId, call, canOperate, changed = () => {}, newId = newDeviceCommandId,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 12 }) {
+  const state = { info: null, current: null, commandId: '', days: emptySchedule(), loading: false, busy: false, needsQuery: false, error: '', message: '', active: true }
+  const update = patch => { if (state.active) { Object.assign(state, patch); changed({ ...state }) } }
+  const request = async (Action, params = {}) => {
+    if (!canOperate()) throw new Error('当前账号没有定时设置权限，请刷新后重试。')
+    const response = await call(SCHEDULE_ENGINE, { Action, ParentId: parentId, ...params })
+    if (!response || Number(response.Code) !== 1 || !response.Data) throw new Error(response?.Msg || '定时计划读取失败')
+    return response.Data
+  }
+  function accept(plan, id) {
+    if (String(plan?.CommandId || '').toLowerCase() !== id.toLowerCase()) throw new Error('计划编号不匹配，请查询原编号，未继续下发。')
+    update({ current: plan, message: plan.StateLabel || plan.Message || '' })
+    return plan
+  }
+  async function load() {
+    if (!state.active || state.busy || state.loading || state.needsQuery) return
+    update({ loading: true, error: '', info: null })
+    try {
+      const info = await request('Inspect')
+      if (!state.active) return
+      update({ info, current: info.Latest || null, commandId: info.Latest?.CommandId || '', days: info.Latest?.Days ? copy(info.Latest.Days) : emptySchedule() })
+    } catch (error) { update({ error: error.message }) }
+    finally { update({ loading: false }) }
+  }
+  async function status() {
+    if (!state.active || state.busy || !state.commandId) return
+    update({ busy: true, error: '' })
+    try {
+      const plan = await request('Status', { CommandId: state.commandId })
+      if (!state.active) return
+      accept(plan, state.commandId)
+      update({ needsQuery: false })
+      return scheduleResult(state, true)
+    } catch (error) { update({ error: error.message }); return scheduleResult(state, true) }
+    finally { update({ busy: false }) }
+  }
+  // 重开或查询时更新能力与原编号，保留未下发的编辑草稿；只读状态流程绝不进入派发。
+  async function refresh() {
+    if (!state.active || state.busy || state.loading) return
+    update({ loading: true, error: '' })
+    try {
+      const info = await request('Inspect')
+      if (!state.active) return
+      update({ info })
+      if (state.commandId) {
+        const id = state.commandId
+        const plan = await request('Status', { CommandId: id })
+        if (!state.active) return
+        accept(plan, id)
+        update({ needsQuery: false })
+        return scheduleResult(state, true)
+      }
+      return { tone: 'info', title: '状态已刷新', message: '已重新读取设备状态，当前编辑草稿已保留。' }
+    } catch (error) { update({ error: error.message }); return state.active ? scheduleResult(state, true) : undefined }
+    finally { update({ loading: false }) }
+  }
+  async function send(days, confirm) {
+    if (!state.active || state.busy || state.loading || scheduleLocked(state)) return
+    let submitted
+    try { submitted = normalizedSchedule(days) } catch (error) { update({ error: error.message }); return scheduleResult(state) }
+    update({ busy: true, error: '', message: '' })
+    try {
+      if (!await confirm(copy(submitted)) || !state.active) return
+      // 确认之后再回读设备能力及在线状态，避免使用打开面板时的旧状态。
+      const info = await request('Inspect')
+      if (!state.active) return
+      update({ info })
+      if (!info.Capability?.CanSend) throw new Error(info.Capability?.Message || '当前设备未开放定时下发。')
+      if (!info.Connection?.Online) throw new Error('设备离线，请恢复在线后再下发。')
+      const id = state.current?.State === 'Draft' ? state.commandId : newId()
+      update({ commandId: id, needsQuery: true })
+      const draft = await request('SaveDraft', { CommandId: id, Days: submitted, ExpectedRevision: state.current?.State === 'Draft' ? state.current.Revision || '' : '' })
+      if (!state.active) return
+      accept(draft, id)
+      if (draft.State !== 'Draft' || JSON.stringify(normalizedSchedule(draft.Days)) !== JSON.stringify(submitted)) throw new Error('保存的计划与确认内容不一致，请查询原编号。')
+      update({ days: copy(draft.Days) })
+      const prepared = await request('Prepare', { CommandId: id })
+      if (!state.active) return
+      accept(prepared, id)
+      if (prepared.State !== 'Prepared') { update({ needsQuery: false }); return scheduleResult(state) }
+      if (JSON.stringify(normalizedSchedule(prepared.Days)) !== JSON.stringify(submitted)) throw new Error('计划已被其他页面修改，未继续下发。')
+      // 每阶段都是独立持久请求；响应丢失后只查原编号，离页后不再进入下一阶段。
+      try {
+        const sent = await request('Dispatch', { CommandId: id })
+        if (!state.active) return
+        accept(sent, id)
+      } catch (error) { update({ message: `${error.message}；正在查询原编号，不会重发。` }) }
+      for (let index = 0; index < attempts && state.active; index++) {
+        const plan = await request('Status', { CommandId: id })
+        if (!state.active) return
+        accept(plan, id)
+        update({ needsQuery: false })
+        if (terminal(plan)) return scheduleResult(state)
+        if (index < attempts - 1) await wait(1500)
+      }
+      if (state.active) return scheduleResult(state)
+    } catch (error) { update({ error: `${error.message}${state.needsQuery ? ' 请保留原编号查询，勿重复下发。' : ''}` }); return state.active ? scheduleResult(state) : undefined }
+    finally { update({ busy: false }) }
+  }
+  return { state, load, status, refresh, send, dispose() { state.active = false } }
+}

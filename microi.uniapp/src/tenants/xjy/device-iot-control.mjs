@@ -12,11 +12,14 @@ export const DEVICE_CONTROL_OPERATIONS = [
   { key: 'filter-reset', field: 'IoTControlFilterReset', label: '滤芯复位', group: '维护操作', icon: 'reset', tone: 'warning', primary: true }
 ]
 
-const controlNames = new Set([...DEVICE_CONTROL_OPERATIONS.map(item => item.field.toLowerCase()), 'iotcontrolstatus', 'iotcontrolfeedback'])
+// 定时设置是独立计划编辑器，能力由定时接口判断，不能混入即时指令的 Operations 交集。
+const scheduleAction = { key: 'week-schedule', field: 'IoTControlSchedule', label: '每周定时开关机', group: '定时计划', icon: 'status', tone: 'primary', primary: true, editor: true }
+const controlNames = new Set([...DEVICE_CONTROL_OPERATIONS.map(item => item.field.toLowerCase()), scheduleAction.field.toLowerCase(), 'iotcontrolstatus', 'iotcontrolfeedback', 'shuaxiniotkz'])
 export function isDeviceControlField(field = {}) { return controlNames.has(String(field.Name || field.name || '').toLowerCase()) }
 
 function fieldVisible(field, user) {
-  return Boolean(field && field.visible !== false && Number(field.Visible ?? 1) !== 0
+  // AppVisible 是移动端独立配置；只在未配置时继承 PC Visible，与通用原生字段一致。
+  return Boolean(field && field.visible !== false
     && Number(field.AppVisible ?? field.Visible ?? 1) !== 0 && Number(field.IsDeleted || 0) !== 1
     && nativeFieldRoleVisibility(field, user).visible)
 }
@@ -26,11 +29,27 @@ export function deviceControlFields(definition = {}, user = {}, tabKey = '') {
     && (!tabKey || field.formTabKey === tabKey))
 }
 
-export function deviceControlActions(fields = [], descriptor = {}) {
-  const supported = descriptor?.Capabilities?.Operations || []
-  return DEVICE_CONTROL_OPERATIONS.flatMap(item => {
+export function deviceControlActions(fields = [], descriptor = {}, options = {}) {
+  const { linked = true, configuration = null } = options
+  let configured = null
+  if (configuration) {
+    const mode = String(configuration.IoTControlMode || 'inherit')
+    if (mode === 'disabled') configured = []
+    if (mode === 'override') {
+      // 单台多选是显示依据；配置损坏时关闭入口，不能推断设备支持全部动作。
+      try {
+        const value = typeof configuration.IoTControlActions === 'string' ? JSON.parse(configuration.IoTControlActions) : configuration.IoTControlActions
+        configured = Array.isArray(value) && value.every(item => typeof item === 'string') ? value : []
+      } catch { configured = [] }
+    }
+  }
+  const supported = descriptor?.Capabilities?.Operations || configured || []
+  return [...DEVICE_CONTROL_OPERATIONS, scheduleAction].flatMap(item => {
     const field = fields.find(field => String(field.Name || '').toLowerCase() === item.field.toLowerCase())
-    if (!field || !supported.includes(item.key)) return []
+    if (!field) return []
+    if (linked && item.editor && options.requireConfiguration && !configuration) return []
+    // 未关联时保留后台允许的入口并由组件禁用；关联后才与该设备能力取交集。
+    if (linked && (configured && !configured.includes(item.key) || !item.editor && !supported.includes(item.key))) return []
     return [{ ...item, label: field.Label || item.label, sort: Number(field.Sort || 0), readonly: Number(field.Readonly || 0) === 1 }]
   }).sort((a, b) => a.sort - b.sort)
 }
@@ -63,7 +82,12 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
     try {
       const descriptor = await request({ Action: 'Inspect' })
       update({ descriptor })
-      if (!state.command && !state.uncertainId) update({ command: descriptor.PendingCommand || descriptor.LatestCommand || null })
+      const current = descriptor.PendingCommand || descriptor.LatestCommand || null
+      // 刷新可接纳同编号的新回执，但其它指令或空列表不能抹掉尚未确认的原编号。
+      if (!state.uncertainId || sameId(current?.CommandId, state.uncertainId)) {
+        if (current) update({ command: current, uncertainId: current.Terminal ? '' : current.CommandId,
+          message: current.Message || '' })
+      }
       return descriptor
     } catch (error) {
       update({ descriptor: null, error: error.message || '控制状态读取失败' })
@@ -76,6 +100,10 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
     update({ busy: true, error: '' })
     try {
       if (id) {
+        if (state.command?.Operation === 'week-schedule') {
+          // 计划上报核对由原定时接口完成；另一管理员无权查询该计划时仍查即时控制原编号。
+          try { await call('xjy-device-iot-schedule', { Action: 'Status', ParentId: parentId, CommandId: id }) } catch { /* 保留待确认状态，不能推断已完成。 */ }
+        }
         const data = await request({ Action: 'Status', CommandId: id })
         if (!sameId(data.Command?.CommandId, id)) throw new Error('指令编号不匹配，请保留原编号核对')
         showCommand(data.Command)

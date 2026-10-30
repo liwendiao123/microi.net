@@ -568,7 +568,11 @@ export default {
     },
 
     goBack() {
-      uni.navigateBack({ delta: 1 })
+      // 分享直达时没有上一页，返回失败后进入商城；正常进入仍保留来源页状态。
+      uni.navigateBack({
+        delta: 1,
+        fail: () => uni.switchTab({ url: '/pages/mall/index' })
+      })
     }
   }
 }

@@ -17,11 +17,15 @@
         <view v-for="section in snapshotSections" :key="section.Name" class="join-form__section">
           <text class="join-form__section-title">{{ section.Name }}</text>
           <view class="join-form__grid">
-            <view v-for="item in section.Fields" :key="`${section.Name}:${item.Label}`" class="join-form__metric">
+            <view v-for="item in section.Fields" :key="`${section.Name}:${item.Label}`" class="join-form__metric" :class="{ 'join-form__metric--wide': isWideMetric(item) }">
               <text class="join-form__metric-label">{{ item.Label }}</text>
-              <text class="join-form__metric-value" :class="`join-form__metric-value--${item.Tone || 'default'}`">{{ item.Value }}{{ item.Value !== '--' ? item.Unit || '' : '' }}</text>
+              <text selectable class="join-form__metric-value" :class="`join-form__metric-value--${item.Tone || 'default'}`">{{ item.Value }}{{ item.Value !== '--' ? item.Unit || '' : '' }}</text>
             </view>
           </view>
+        </view>
+        <view v-if="snapshotNotes.length" class="join-form__notes">
+          <button class="join-form__notes-toggle" :aria-expanded="notesExpanded" @tap="notesExpanded = !notesExpanded">{{ notesExpanded ? '收起口径与说明' : '查看口径与说明' }}</button>
+          <view v-if="notesExpanded" class="join-form__notes-content"><text v-for="(note, index) in snapshotNotes" :key="index">{{ note.Label }}：{{ note.Value }}</text></view>
         </view>
         <view v-if="joinId && tableName" class="join-form__action join-form__action--compact" hover-class="join-form__pressed" @tap="openRelated">
           <text class="join-form__action-hint">查看后台完整设备快照</text><text class="join-form__button">打开</text>
@@ -50,6 +54,8 @@
 import { openForm } from '@/platform/business-runtime.js'
 import { loadNativeTableModel } from '@/platform/native-form.js'
 import { V8 } from '@/utils/request.js'
+import { getTenantFormRelatedPresentation } from '@/platform/form-extension.js'
+import { isWideSnapshotMetric } from '@/platform/snapshot-presentation.mjs'
 
 function unwrapValue(value) {
   if (value && typeof value === 'object') return value.Id ?? value.Value ?? value.value ?? ''
@@ -64,7 +70,7 @@ export default {
     parentMode: { type: String, default: 'View' },
     readonly: { type: Boolean, default: false }
   },
-  data() { return { table: null, expanded: false, loading: false, error: '', snapshotLoading: false, snapshot: null, snapshotError: '' } },
+  data() { return { table: null, expanded: false, notesExpanded: false, loading: false, error: '', snapshotLoading: false, snapshot: null, snapshotError: '' } },
   computed: {
     config() { return (this.field.config && this.field.config.JoinForm) || {} },
     snapshotApiEngineKey() { return String(this.config.SnapshotApiEngineKey || '') },
@@ -76,7 +82,9 @@ export default {
     },
     tableName() { return this.config.TableName || (this.table && this.table.Name) || '' },
     tableLabel() { return (this.table && (this.table.Description || this.table.Name)) || this.config.TableLabel || this.config.TableName || '关联业务信息' },
-    snapshotSections() { return this.snapshot && Array.isArray(this.snapshot.Sections) ? this.snapshot.Sections : [] },
+    snapshotPresentation() { return getTenantFormRelatedPresentation({ tableName: this.tableName, form: this.parentForm, mode: this.parentMode, snapshot: this.snapshot }, this.field) },
+    snapshotSections() { return this.snapshotPresentation?.snapshotSections || (this.snapshot && Array.isArray(this.snapshot.Sections) ? this.snapshot.Sections : []) },
+    snapshotNotes() { return this.snapshotPresentation.snapshotNotes || [] },
     snapshotMessage() { return this.snapshot && this.snapshot.Message ? this.snapshot.Message : '尚无可展示的关联数据。' },
     snapshotStatus() { return this.snapshot && this.snapshot.DataStatus ? this.snapshot.DataStatus : 'empty' }
   },
@@ -87,6 +95,7 @@ export default {
     await this.loadSnapshot()
   },
   methods: {
+    isWideMetric: isWideSnapshotMetric,
     async toggleExpanded() {
       this.expanded = !this.expanded
       if (!this.expanded) return
@@ -161,10 +170,15 @@ export default {
 .join-form__section { margin-bottom: 20rpx; }
 .join-form__section-title { display: block; margin-bottom: 10rpx; color: #2f505c; font-size: 23rpx; font-weight: 700; }
 .join-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
-.join-form__metric { min-width: 0; padding: 14rpx 16rpx; border: 1rpx solid #e5edf0; border-radius: 6rpx; background: #f8fafb; }
-.join-form__metric-label, .join-form__metric-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.join-form__metric-label { color: #84969d; font-size: 19rpx; }
-.join-form__metric-value { margin-top: 5rpx; color: #294752; font-size: 24rpx; font-weight: 650; }
+.join-form__metric { min-width: 0; padding: 14rpx 16rpx; border: 1rpx solid var(--mci-border, #e5edf0); border-radius: 6rpx; background: var(--mci-bg-muted, #f8fafb); }
+.join-form__metric--wide { grid-column: 1 / -1; }
+.join-form__metric-label, .join-form__metric-value { display: block; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+.join-form__metric-label { color: var(--mci-text-secondary, #526c78); font-size: 21rpx; line-height: 1.5; }
+.join-form__metric-value { margin-top: 6rpx; color: var(--mci-text, #294752); font-size: 25rpx; font-weight: 650; line-height: 1.6; }
+.join-form__notes-toggle { min-height: 44px; margin: 0; padding: 10rpx 0; background: transparent; color: var(--mci-primary, #087da8); font-size: 24rpx; text-align: left; line-height: 1.6; }
+.join-form__notes-toggle::after { border: 0; }
+.join-form__notes-content { padding: 12rpx 0; color: var(--mci-text-secondary, #526c78); font-size: 23rpx; line-height: 1.7; }
+.join-form__notes-content text { display: block; margin-bottom: 12rpx; white-space: pre-wrap; overflow-wrap: anywhere; }
 .join-form__metric-value--success { color: #168557; }
 .join-form__metric-value--warning { color: #b56b16; }
 .join-form__metric-value--muted { color: #82939a; }

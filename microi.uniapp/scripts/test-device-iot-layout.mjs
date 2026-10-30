@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import * as visibility from '../src/platform/native-field-visibility.mjs'
+import { nativeTreeConfig } from '../src/platform/native-tree-options.mjs'
+import { deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/tenants/xjy/device-iot-control.mjs'
+import * as schedule from '../src/tenants/xjy/device-iot-schedule.mjs'
+
+const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
+const nativeSource = read('../src/platform/native-form.js').replace(/import[\s\S]*?from ['"][^'"]+['"]/g, '').replace(/export default[\s\S]*$/, '').replace(/export /g, '')
+const native = vm.runInNewContext(`${nativeSource}\n;({ createNativeFormDefinition, scopeNativeFormDefinition })`, {
+  nativeControls: JSON.parse(read('../src/config/mci-native-controls.json')), getUser: () => ({}), nativeTreeConfig, ...visibility
+})
+const pageSource = read('../src/pages/business/detail.vue')
+const computeSource = pageSource.slice(pageSource.indexOf('\t\t\tvisibleSections()'), pageSource.indexOf('\t\t\tdeviceActionSectionKey()'))
+const page = vm.runInNewContext(`({${computeSource}})`, {
+  scopeNativeFormDefinition: native.scopeNativeFormDefinition, deviceControlFields, isDeviceControlField,
+  DETAIL_EXCLUDED_FIELDS: new Set(), detailFieldFormat: () => 'text'
+})
+const field = (Name, Component, Sort, extra = {}) => ({ Id: Name, Name, Label: Name, Component, Sort, AppVisible: 1, Config: '{}', Tab: 'iot', ...extra })
+const fields = [
+  field('controls', 'CollapseGroup', 10, { Config: '{"CollapseGroup":{"DefaultCollapsed":true,"ShowFieldCount":true}}' }),
+  field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
+  field('snapshot', 'CollapseGroup', 40), field('JoinForm184', 'JoinForm', 50, { Config: '{"JoinForm":{"TableName":"device","JoinFieldName":"IoTDeviceId"}}' })
+]
+
+test('只有受控按钮或关联表单的分组仍保留后台名称、归属、计数和默认折叠', () => {
+  const definition = native.createNativeFormDefinition({ Name: 'device', Tabs: '[{"Id":"iot","Name":"IoT"}]' }, fields)
+  const context = { key: 'devices', definition, currentUser: {}, formTabs: [{ key: 'iot' }], activeFormTabKey: 'iot',
+    activeRelatedTabs: definition.joinFields.map(field => ({ key: field.Id, type: 'join', field })), moduleConfig: { table: 'device' },
+    isEmbeddedChildRelated: () => false, isEmbeddedOpenTableRelated: () => false,
+    isTenantMapCoordinateHelper: () => false, tenantDetailFieldPresentation: () => ({}) }
+  const sections = page.visibleSections.call(context)
+  assert.equal(sections.length, 2)
+  assert.equal(sections[0].title, 'controls')
+  assert.equal(sections[0].defaultExpanded, false)
+  assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff'])
+  assert.equal(sections[0].fieldCount, 2)
+  assert.equal(sections[1].joinTabs[0].field.Name, 'JoinForm184')
+  assert.equal(sections[1].fieldCount, 1)
+})
+
+test('未关联仍按移动可见和角色展示禁用入口；关联后取单台配置及有效能力交集', () => {
+  const raw = [field('IoTControlPowerOn', 'Button', 1, { BindRole: '["operator"]' }), field('IoTControlPowerOff', 'Button', 2, { AppVisible: 0 }), field('IoTControlSchedule', 'Button', 3)]
+  const visible = deviceControlFields({ fields: raw }, { RoleIds: ['operator'] })
+  assert.deepEqual(deviceControlActions(visible, {}, { linked: false }).map(item => item.key), ['power-on', 'week-schedule'])
+  assert.deepEqual(deviceControlActions(deviceControlFields({ fields: raw }, { RoleIds: ['other'] }), {}, { linked: false }).map(item => item.key), ['week-schedule'])
+  const descriptor = { Capabilities: { Operations: ['power-on'] } }
+  const options = { linked: true, configuration: { IoTControlMode: 'override', IoTControlActions: '["power-on"]' } }
+  assert.deepEqual(deviceControlActions(visible, descriptor, options).map(item => item.key), ['power-on'])
+  assert.deepEqual(deviceControlActions(visible, descriptor, { ...options, configuration: { IoTControlMode: 'disabled' } }), [])
+  assert.deepEqual(deviceControlActions(visible, descriptor, { ...options, configuration: { IoTControlMode: 'override', IoTControlActions: 'broken' } }), [])
+  assert.equal(deviceControlActions(visible, descriptor, { requireConfiguration: true }).some(item => item.editor), false)
+})
+
+test('周计划关闭保留草稿和原编号；下发中防误关，查询中可关闭', () => {
+  const source = read('../src/tenants/xjy/components/device-iot-schedule.vue')
+  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const component = new Function(script)()
+  const context = { state: { busy: true, commandId: 'original-id' }, operation: 'send', days: [{ Mode: 1, On: '08:00' }], $emit: event => events.push(event) }
+  const events = []
+  component.methods.close.call(context); assert.deepEqual(events, [])
+  context.operation = 'query'
+  component.methods.close.call(context); assert.deepEqual(events, ['close'])
+  assert.equal(context.state.commandId, 'original-id'); assert.equal(context.days[0].On, '08:00')
+  assert.match(source, /role="dialog"/); assert.match(source, /<scroll-view scroll-y/)
+  // 微信 hidden 会被 flex 展示规则覆盖；关闭必须移除弹层节点，组件实例仍保留草稿。
+  assert.match(source, /<view v-if="visible" class="mci-device-schedule-mask"/)
+  assert.doesNotMatch(source, /v-show="visible"/)
+  assert.match(source, /class="mci-device-schedule-backdrop" @touchmove.stop.prevent/)
+  assert.doesNotMatch(source, /class="mci-device-schedule-mask" @touchmove/)
+  assert.doesNotMatch(source, /pageScrollTo|createSelectorQuery/)
+})
+
+const controlComponent = call => {
+  const script = read('../src/tenants/xjy/components/device-iot-controls.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import .*$/gm, '').replace('export default', 'return')
+  return new Function('V8', 'deviceIoTMenuId', 'IOT_DEVICE_TABLE', script)(
+    { FormEngine: { GetFormData: call } }, () => 'authorized-iot-menu', 'diy_iot_device')
+}
+
+test('未关联不请求控制；关联配置读取失败保留真实错误；销毁后拒绝迟到配置', async () => {
+  const calls = []
+  const component = controlComponent(async (...args) => { calls.push(args); return { Code: 0, Msg: '当前角色无权查看设备配置' } })
+  const context = { ...component.data(), parentId: 'parent', linked: false, authorized: false, form: { IoTDeviceId: 'iot' }, definition: {} }
+  await component.methods.start.call(context)
+  assert.equal(calls.length, 0)
+  context.linked = true
+  await component.methods.start.call(context)
+  assert.equal(context.configuration, null)
+  assert.equal(context.configurationError, '当前角色无权查看设备配置')
+  assert.equal(calls[0][1]._SysMenuId, 'authorized-iot-menu')
+  let resolve
+  const late = controlComponent(() => new Promise(done => { resolve = done }))
+  const pendingContext = { ...late.data(), parentId: 'parent', linked: true, authorized: false, form: { IoTDeviceId: 'iot' }, definition: {} }
+  const pending = late.methods.start.call(pendingContext)
+  late.beforeUnmount.call(pendingContext)
+  resolve({ Code: 1, Data: { IoTControlMode: 'override' } })
+  await pending
+  assert.equal(pendingContext.configuration, null)
+})
+
+test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
+  const component = controlComponent(() => null)
+  let restarts = 0, queries = 0
+  const context = { state: { busy: true }, start: () => restarts++, session: { status: () => queries++ } }
+  component.watch.revision.call(context)
+  context.state = { uncertainId: 'original-command' }
+  component.watch.revision.call(context)
+  assert.equal(restarts, 0)
+  assert.equal(queries, 1)
+  context.state = { busy: false, uncertainId: '' }
+  component.watch.revision.call(context)
+  assert.equal(restarts, 1)
+})
+
+function scheduleComponent() {
+  const modals = []
+  const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const component = new Function(...Object.keys(schedule), 'uni', script)(...Object.values(schedule), { showModal: options => modals.push(options) })
+  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true }
+  for (const [name, method] of Object.entries(component.methods)) context[name] = method.bind(context)
+  return { context, component, modals }
+}
+
+test('已发送但未确认时可编辑时间、填入和重置，但不能再次下发；撤权仍禁止编辑', () => {
+  const { context, component } = scheduleComponent()
+  context.state = { current: { State: 'Queued' }, info: { Capability: { CanSend: true }, Connection: { Online: true } } }
+  context.editingDisabled = component.computed.editingDisabled.call(context)
+  context.submissionLocked = component.computed.submissionLocked.call(context)
+  assert.equal(context.editingDisabled, false)
+  assert.equal(component.computed.canSend.call(context), false)
+  context.changeWorkdayTime('workdayOn', { detail: { value: '09:20' } }); context.preset()
+  assert.equal(context.days[0].On, '09:20')
+  context.reset(); assert.deepEqual(context.days, schedule.emptySchedule())
+  context.allowed = false; assert.equal(component.computed.editingDisabled.call(context), true)
+})
+
+test('时间选择、批量填入与一键重置只改草稿；锁定或无效时段不改变七天计划', () => {
+  const { context, modals } = scheduleComponent()
+  context.changeWorkdayTime('workdayOn', { detail: { value: '09:30' } })
+  context.changeWorkdayTime('workdayOff', { detail: { value: '17:15' } })
+  context.preset(); assert.equal(context.days[4].On, '09:30'); assert.equal(context.days[4].Off, '17:15')
+  const previous = structuredClone(context.days)
+  context.workdayOff = '08:00'; context.preset()
+  assert.deepEqual(context.days, previous); assert.equal(modals[0].title, '时间段不正确')
+  context.editingDisabled = true; context.reset(); assert.deepEqual(context.days, previous)
+  context.editingDisabled = false; context.reset()
+  assert.deepEqual(context.days, schedule.emptySchedule()); assert.match(context.notice.title, /已清空/)
+})
+
+test('结果主动弹出且留在固定区，取消与离页后的迟到结果不弹提示', async () => {
+  for (const tone of ['success', 'error', 'pending']) {
+    const { context, modals } = scheduleComponent()
+    const result = { tone, title: `结果-${tone}`, message: '完整结果原因' }
+    context.session = { state: { active: true }, send: async () => result }
+    await context.send()
+    assert.deepEqual(context.notice, result); assert.equal(modals[0].content, result.message); assert.equal(modals[0].showCancel, false)
+    assert.equal(context.operation, '')
+  }
+  for (const result of [undefined, { tone: 'success', title: '迟到结果', message: '忽略' }]) {
+    const { context, modals } = scheduleComponent()
+    context.session = { state: { active: true }, send: async () => { if (result) context.visible = false; return result } }
+    await context.send(); assert.equal(modals.length, 0)
+  }
+})
