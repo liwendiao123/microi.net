@@ -19,6 +19,8 @@
 </template>
 
 <script>
+import { extractIframeRouteUrl } from "@/utils/iframe-route.js";
+
 export default {
     name: "MicroiIframe",
     data() {
@@ -59,23 +61,8 @@ export default {
         },
         _extractIframeUrl() {
             var self = this;
-            var url = self.$route && self.$route.params ? self.$route.params.Url : "";
-            if (Array.isArray(url)) {
-                url = url.join("/");
-            }
-            if (!self.DiyCommon.IsNull(url)) {
-                url = self._safeDecode(url);
-            } else if (self.$route && self.$route.query && !self.DiyCommon.IsNull(self.$route.query.src)) {
-                url = Array.isArray(self.$route.query.src) ? self.$route.query.src[0] : self.$route.query.src;
-                url = self._safeDecode(url);
-            } else if (self.$route && self.$route.fullPath && self.$route.fullPath.startsWith("/iframe/")) {
-                url = self.$route.fullPath.replace("/iframe/", "");
-                var queryIndex = url.indexOf("?");
-                if (queryIndex > -1) {
-                    url = url.substring(0, queryIndex);
-                }
-                url = self._safeDecode(url);
-            } else {
+            var url = extractIframeRouteUrl(self.$route);
+            if (!url && !String(self.$route?.fullPath || "").startsWith("/iframe/")) {
                 var regUrl = (new RegExp("[?|&|%3F]" + "src" + "=" + "([^&;]+?)(&|;|$)").exec(location.href) || [, ""])[1];
                 url = self._safeDecode(regUrl);
             }

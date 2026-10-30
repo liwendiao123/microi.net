@@ -172,8 +172,7 @@ test("visual modernization retains page, batch and both row V8 action surfaces",
     assert.match(table, /_RowMoreBtnsOut/);
     assert.match(table, /_RowMoreBtnsIn/);
     assert.match(table, /handleMoreMenuAction\('custom', btn\)/);
-    assert.match(tableStyles, /border-right:\s*0 !important/);
-    assert.match(tableStyles, /:deep\(\.el-table\.table-data\.el-table--border td\.el-table__cell\)[\s\S]*?border-right-style:\s*none !important/);
+    assert.match(tableStyles, /:deep\(\.el-table\.table-data\.el-table--border td\.el-table__cell\)[\s\S]*?border-right:\s*1px solid var\(--diy-list-line/);
     assert.match(tableStyles, /\.card-wrapper-desktop \.card-actions[\s\S]*?border-top:\s*0;[\s\S]*?background:\s*transparent/);
     assert.match(full, /SysMenuModel\.FormBtns/);
     assert.match(full, /RunMoreBtn\(btn, CurrentRowModel, CurrentRowModel\._V8\)/);

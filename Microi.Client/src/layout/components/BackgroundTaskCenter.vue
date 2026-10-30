@@ -731,7 +731,7 @@ export default {
         async handleForceLogout(data) {
             ElMessage.warning(data?.Reason || this.$t("Msg.TerminalKickedOffline"));
             await this.userStore.logout();
-            this.$router.push(`/login?redirect=${this.$route.fullPath}`);
+            await this.$router.push({ path: "/login", query: { redirect: this.$route.fullPath } });
         },
         async refreshAll() {
             const jobs = [this.loadPlatformNotifications()];
