@@ -13,6 +13,7 @@ import {
 } from "@/utils/page-tab-route-runtime.js";
 import { resolveMenuRenderSource } from "@/utils/framework-presentation.js";
 import { resolveMenuFolderRoutePath } from "@/utils/dynamic-menu-routes.js";
+import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
 import {
     PLATFORM_SYS_MENU_BOOTSTRAP_RETRY_DELAYS_MS,
     createPlatformSysMenuBootstrapError,
@@ -73,18 +74,6 @@ function shouldIgnoreWarning(componentPath) {
     return ignoredPaths.some((ignoredPath) => componentPath.includes(ignoredPath));
 }
 
-function normalizeIframeRouteUrl(url) {
-    if (DiyCommon.IsNull(url)) return "";
-    var rawUrl = String(url).trim();
-    if (rawUrl.startsWith("/iframe/")) {
-        rawUrl = rawUrl.replace("/iframe/", "");
-    }
-    try {
-        rawUrl = decodeURIComponent(rawUrl);
-    } catch (error) { }
-    return "/iframe/" + encodeURIComponent(rawUrl);
-}
-
 function isExternalRoutePath(routePath) {
     return /^(https?:)?\/\//i.test(routePath) || /^[a-z][a-z0-9+.-]*:/i.test(routePath);
 }
@@ -104,6 +93,7 @@ export function normalizeMenuRoutePath(url, fallback = "/") {
     }
 
     if (!routePath) return "/";
+    if (routePath.startsWith("/iframe/")) return normalizeIframeRouteUrl(routePath);
     if (isExternalRoutePath(routePath)) return routePath;
     return routePath.startsWith("/") ? routePath : "/" + routePath;
 }

@@ -17,6 +17,7 @@ import { resolveLoginResourceUrl, resolveLoginSystemLogoUrl } from "@/utils/logi
 import { normalizeLoginWallpapers, pickNextLoginWallpaper } from "@/utils/login-wallpaper.js";
 import { getPlatformSysConfig } from "@/utils/platform-sys-config.js";
 import { mergeLoginSysConfig } from "@/utils/platform-edition.js";
+import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
 import {
     DEFAULT_LOGIN_METHOD_KEYS,
     isLoginMethodDisplayEnabled
@@ -987,15 +988,7 @@ export default {
             }
         },
         normalizeIframeRouteUrl(url) {
-            if (!url) return url;
-            var rawUrl = String(url).trim();
-            if (rawUrl.startsWith("/iframe/")) {
-                rawUrl = rawUrl.replace("/iframe/", "");
-            }
-            try {
-                rawUrl = decodeURIComponent(rawUrl);
-            } catch (error) { }
-            return "/iframe/" + encodeURIComponent(rawUrl);
+            return normalizeIframeRouteUrl(url);
         },
         // RSA加密密码
         encryptPassword(password) {

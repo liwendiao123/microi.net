@@ -206,3 +206,25 @@ test('mixin pauses observers on keep-alive deactivation, resumes them and releas
     assert.ok(f.observers.resize[1].disconnected);
     assert.equal(f.frames.size, 0);
 });
+
+test('mixin accepts mounted/updated before the table ref exists and card mode removes its observer', () => {
+    const f = fixture();
+    f.row([80]);
+    const vm = {
+        ...actionWidthMixin.data(), ...actionWidthMixin.methods,
+        TableId: 'orders', $refs: {}, $nextTick(callback) { callback(); }
+    };
+    assert.doesNotThrow(() => actionWidthMixin.mounted.call(vm));
+    assert.doesNotThrow(() => actionWidthMixin.updated.call(vm));
+    assert.doesNotThrow(() => actionWidthMixin.activated.call(vm));
+    assert.equal(f.observers.resize.length, 0);
+    vm.$refs['diy-table-orders'] = { $el: f.root, doLayout() {} };
+    actionWidthMixin.updated.call(vm);
+    f.flush();
+    assert.equal(vm.MeasuredActionColumnWidth, 112);
+    delete vm.$refs['diy-table-orders'];
+    actionWidthMixin.updated.call(vm);
+    assert.equal(f.observers.resize[0].disconnected, true);
+    assert.doesNotThrow(() => actionWidthMixin.updated.call(vm));
+    actionWidthMixin.beforeUnmount.call(vm);
+});
