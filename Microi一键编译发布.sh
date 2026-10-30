@@ -1305,6 +1305,9 @@ if [ "$PUBLISH_DOC" = true ]; then
     (cd microi.doc && run_release_command node scripts/check-open-source-links.mjs)
     # 只核对分发输入，不执行 Agent 产品测试；缺件必须在整套回归前暴露。
     run_release_command node --test --test-name-pattern='workspace Skills and the packaged Codex plugin carry the same rules' microi.doc/tests/microservice-docs.test.mjs
+    # 合并后的正文及全部已注册内嵌快照必须在耗时回归前一致，不能只检查生成文件存在。
+    run_release_command node microi.skills/scripts/validate-progressive-disclosure.mjs
+    run_release_command node microi.skills/scripts/sync-embedded-skills.mjs --all-registered --check
 fi
 
 # 前端资源预检必须发生在版本号、升级资源和其它源码变更之前。
