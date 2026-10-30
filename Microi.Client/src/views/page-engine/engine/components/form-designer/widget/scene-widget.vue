@@ -1,9 +1,9 @@
 <template>
   <div ref="root" class="pe-scene" :class="{ 'pe-scene-paused': paused }" @pointermove="movePointer" @pointerleave="clearPointer">
-    <div v-if="loading && !hasData" class="pe-scene-loading" role="status" aria-label="正在加载看板数据"><span v-for="i in 6" :key="i" /></div>
-    <div v-if="error" class="pe-scene-error" role="alert">{{ error }} <button type="button" @click="load">重新加载</button></div>
+    <div v-if="loading && !hasData" class="pe-scene-loading" role="status" :aria-label="$pet('正在加载看板数据')"><span v-for="i in 6" :key="i" /></div>
+    <div v-if="error" class="pe-scene-error" role="alert">{{ error }} <button type="button" @click="load">{{ $pet('重新加载') }}</button></div>
     <SceneNode v-if="scene" :node="scene" :scope="scope" :width="width" :dark="pageEngineStore.dark" :design="isDesign" :action-handler="handleAction" />
-    <div v-else class="pe-scene-empty">请在组件配置中设计场景布局</div>
+    <div v-else class="pe-scene-empty">{{ $pet('请在组件配置中设计场景布局') }}</div>
   </div>
 </template>
 <script setup>

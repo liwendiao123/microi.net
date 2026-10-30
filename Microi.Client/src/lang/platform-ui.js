@@ -344,6 +344,44 @@ Object.assign(pageEngineLiteralEn, {
     "加载失败": "Loading failed"
 });
 
+// 场景编辑器只翻译框架文案，不改变持久化节点文本和数据绑定。
+Object.assign(pageEngineLiteralEn, {
+    "原生视觉场景": "Native visual scene",
+    "场景布局与样式": "Scene layout and styles",
+    "正在加载看板数据": "Loading dashboard data",
+    "请在组件配置中设计场景布局": "Design the scene layout in the component settings",
+    "添加子节点": "Add child node",
+    "删除节点": "Delete node",
+    "响应式断点参考": "Responsive breakpoint reference",
+    "组件内容宽度（默认）": "Component content width (default)",
+    "组件内容宽度": "Component content width",
+    "最近滚动口边框盒（匹配 iframe viewport）": "Nearest scrollport border box (matches iframe viewport)",
+    "节点类型": "Node type",
+    "节点标识": "Node ID",
+    "文本 / 数据绑定": "Text / data binding",
+    "例如：{{metrics.count}}": "Example: {{metrics.count}}",
+    "重复数据路径": "Repeated data path",
+    "例如：projects；子节点通过 $item 读取行": "Example: projects; child nodes read each row through $item",
+    "条目稳定键": "Stable item key",
+    "例如：Id、Code、name；刷新和排序时保留条目身份": "Example: Id, Code, name; preserve item identity when refreshing and sorting",
+    "排列": "Display layout",
+    "间距": "Gap",
+    "网格列": "Grid columns",
+    "背景 / 渐变": "Background / gradient",
+    "圆角": "Border radius",
+    "玻璃模糊": "Glass blur",
+    "卡片材质": "Card surface",
+    "悬停上浮": "Lift on hover",
+    "指针高光": "Pointer highlight",
+    "手机覆盖样式 JSON": "Mobile override styles JSON",
+    "完整节点 JSON（图表、表格、绑定和高级样式）": "Complete node JSON (charts, tables, bindings and advanced styles)",
+    "节点由 Vue 原生组件渲染；文本绑定只支持数据路径，不执行 HTML 或 JavaScript。保存后仍需验证真实数据、目标路由和手机排版。": "Nodes use native Vue components. Text bindings accept data paths without executing HTML or JavaScript. After saving, verify real data, target routes and mobile layouts.",
+    "手机样式必须是有效 JSON 对象": "Mobile styles must be a valid JSON object",
+    "节点必须是有效 JSON，且 type 属于原生场景节点类型": "The node must be valid JSON with a supported native scene type",
+    "编辑原生场景布局、材质与动效": "Edit native scene layout, surfaces and motion",
+    "原生视觉场景设计": "Native visual scene designer"
+});
+
 pageEngineLiteralEn['首页加载失败'] = 'Unable to load the home page';
 const pageEngineLiteralZhCn = Object.fromEntries(Object.keys(pageEngineLiteralEn).map(key => [key, key]));
 const pageEngineLiteralZhTw = { ...pageEngineLiteralZhCn,

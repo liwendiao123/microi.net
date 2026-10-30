@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { reconcileUploadColumns } from './upload-column-contract.mjs';
 
-const mother = JSON.parse(fs.readFileSync(new URL('./upload-column-mother-20261030.json', import.meta.url)));
+const mother = JSON.parse(fs.readFileSync(new URL('./fixtures/upload-column-mother-20261030.json', import.meta.url)));
 const fixture = () => ({
   DiyTables: [{ Id: 'c8570fa6-c10f-4014-8cb4-4b046e7ba69c', Name: 'Sys_Config' }],
   DiyFields: [{ TableId: 'c8570fa6-c10f-4014-8cb4-4b046e7ba69c', Name: 'FaviconIco', Type: 'varchar(255)', Component: 'ImgUpload', Config: '{"ImgUpload":{"Limit":false}}' }],

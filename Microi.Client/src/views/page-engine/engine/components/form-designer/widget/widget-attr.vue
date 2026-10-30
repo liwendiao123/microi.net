@@ -298,7 +298,7 @@
               </template>
 
               <template v-else-if="item.type === 'scene'">
-                <el-button class="attr-control" size="small" @click="sceneDrawer = true">编辑原生场景布局、材质与动效</el-button>
+                <el-button class="attr-control" size="small" @click="sceneDrawer = true">{{ $pet('编辑原生场景布局、材质与动效') }}</el-button>
               </template>
               <template v-else-if="item.type === 'input'">
                 <el-input
@@ -436,7 +436,7 @@
       </el-tabs>
     </el-drawer>
 
-    <el-drawer size="85%" title="原生视觉场景设计" v-model="sceneDrawer" direction="rtl">
+    <el-drawer size="85%" :title="$pet('原生视觉场景设计')" v-model="sceneDrawer" direction="rtl">
       <SceneDesigner v-if="sceneDrawer && curWidget?.widgetParams?.[1]" v-model="curWidget.widgetParams[1].value" />
     </el-drawer>
     <el-drawer size="60%" :title="$pet('组件JSON')" v-model="drawerjson" direction="ltr">

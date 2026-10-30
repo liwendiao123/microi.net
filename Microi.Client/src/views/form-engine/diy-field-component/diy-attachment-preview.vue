@@ -1,7 +1,7 @@
 <template>
     <el-dialog :model-value="true" :title="name || '附件预览'" width="min(1100px, 94vw)"
         append-to-body destroy-on-close @update:model-value="$emit('close')">
-        <div class="attachment-preview" v-loading="loading">
+        <div class="attachment-preview" v-mci-loading:detail="loading">
             <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
             <video v-else-if="kind === 'video'" :src="url" controls playsinline preload="metadata"
                 @loadedmetadata="loading = false" @error="onError" />

@@ -12,9 +12,9 @@ const packageModel = JSON.parse(fs.readFileSync(
 
 test('module engine package advertises the NotShowFields runtime contract', () => {
   const packageInfo = packageModel.PackageInfo;
-  assert.equal(packageInfo.Version, 'v8.4.7');
+  assert.equal(packageInfo.Version, 'v8.4.8');
   assert.equal(packageInfo.ChangeLog.Version, packageInfo.Version);
-  assert.equal(packageInfo.ChangeLog.ChangeType, 'Optimize');
+  assert.equal(packageInfo.ChangeLog.ChangeType, 'Fix');
   assert.match(String(packageInfo.ChangeHistory), /v7\.6\.2[^\n]*NotShowFields/);
   assert.ok(packageInfo.RequiredPlatformCapabilities.includes(
     'ClientFeature:NotShowFieldsNullSafeV1',
