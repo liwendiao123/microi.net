@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "123473e9b345c971f21277aa55d01bbcacd8c9e11152d29c0c22263473637ea8",
-      "originalLines": 725,
-      "prefixSha256": "9c59063f7561713a30d5433fcaba7d9976b790758634f2a95bf827f251d7da4a",
-      "prefixBytes": 1415,
-      "entryLines": 267,
+      "originalSha256": "24ff94aaa32aca45f953c130015c3cfd08bbdd3bb90663999c4adbeda0c11b62",
+      "originalLines": 731,
+      "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
+      "prefixBytes": 2231,
+      "entryLines": 273,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -763,10 +763,10 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "43de2a6e3c3a9d6fc65168dc5dda01eee7ecb50be82fbc1de36c6ed661b4d5d8",
+      "originalSha256": "b3a5f8f34f89777593d34266ea18872c6d4a248928c73ebf37a9c612f0ce4f6f",
       "originalLines": 716,
-      "prefixSha256": "b6b97e8df68678ea61b8d67ad14057c0deb0c09a3834e8b77994d20aaeb92e7e",
-      "prefixBytes": 6666,
+      "prefixSha256": "1cd98c8c63268e09a6e50ba6049798e6fa2c3c89e94cc73527dfad335ac37fc7",
+      "prefixBytes": 6831,
       "entryLines": 117,
       "chunks": [
         {
@@ -805,7 +805,7 @@
           "id": "microi-system-delivery-004",
           "ordinal": 6,
           "destination": "microi-system-delivery/SKILL.md",
-          "sha256": "cc8ef54619f2f7a1dc3ba4268d02cbe678c855ba17e2d9e9ed3251ac0dc35e18",
+          "sha256": "9bf41cb6c71c729c548402563fe83d52b3ce1ed2dd82d395dc14c835235a1435",
           "lines": 16,
           "heading": "交付完成定义"
         },
@@ -813,7 +813,7 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "32039bfdbd18bb97f3f93974ace75169c9d90df4c0702ff76134f1c9a9282912",
+          "sha256": "4e6270eb7fb0363da1414d35329abd74c6635e775448aa7b0ad6e2f76bd0c6e7",
           "lines": 267,
           "heading": "标准工作流"
         },
