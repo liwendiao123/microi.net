@@ -65,9 +65,14 @@
             <li v-if="canShowPageEngineDesign(selectedTag)" @click="openPageEngineDesign(selectedTag)">
                 <el-icon><EditPen /></el-icon> 界面设计
             </li>
+            <li v-if="canShowMicroserviceDetails(selectedTag)" data-microservice-details-menu @click="openMicroserviceDetails(selectedTag)">
+                <el-icon><Connection /></el-icon> {{ $t('Msg.MicroServiceDetails') }}
+            </li>
             <!-- <li @click="closeAllTags(selectedTag)"><el-icon><CircleCloseFilled /></el-icon> {{ $t('tagsView.closeAll') }}</li> -->
         </ul>
         <DiyFormFull v-if="showModuleDesignDialog" ref="refTagsViewMenuDesignDialog" />
+        <MciRenderSourceBadge v-if="microserviceSourceInfo" ref="refMicroserviceDetails" type="microservice" details-only
+            :instance-key="microserviceSourceKey" :source-info="microserviceSourceInfo" />
     </div>
 </template>
 
@@ -170,6 +175,9 @@ import { getPageTabRouteViewKey } from "@/utils/page-tab-route-runtime.js";
 import { apiServiceState } from "@/utils/api-service-status.js";
 import { buildRuntimeVersionText } from "@/utils/runtime-version-text.js";
 import MciAiConnectionDialog from '@/components/MciAiConnectionDialog/index.vue';
+import MciRenderSourceBadge from '@/components/MciRenderSourceBadge/index.vue';
+import { canInspectMicroserviceSource, getMicroserviceSourceTarget, loadMicroserviceSourceDetails } from '@/utils/microservice-source-details.js';
+import { getMicroAppRuntimeCacheSnapshot } from '@/utils/microAppRuntimeCache.js';
 import {
     getBoundWorkflowDesignId,
     getWorkflowDesignPath
@@ -186,6 +194,7 @@ export default {
     components: {
         ScrollPane,
         MciAiConnectionDialog,
+        MciRenderSourceBadge,
         Item,
         AppMain,
         DiyFormFull: defineAsyncComponent(() => import("@/views/form-engine/diy-form-full.vue"))
@@ -231,7 +240,10 @@ export default {
             fullscreenTipTimer: null,
             showModuleDesignDialog: false,
             formDesignMap: {},
-            pageEngineDesignMap: {}
+            pageEngineDesignMap: {},
+            microserviceSourceInfo: null,
+            microserviceSourceKey: '',
+            sourceDetailsGeneration: 0
         };
     },
     watch: {
@@ -303,6 +315,7 @@ export default {
         this._formDesignLookups = new Map();
     },
     beforeUnmount() {
+        this.sourceDetailsGeneration += 1;
         if (this._keyHandler) {
             document.removeEventListener('keydown', this._keyHandler);
         }
@@ -525,16 +538,16 @@ export default {
             }
         },
         openMenu(tag, e) {
-            //重新塑造tag
-            let tempname = e.target.offsetParent?.id?.replace("tab-", "");
-            tag = this.visitedViews.find((item) => item.fullPath === tempname);
+            // 以标签事件给出的 fullPath 定位，不能用当前路由或不稳定的 offsetParent 猜右键目标。
+            tag = this.visitedViews.find((item) => item.fullPath === tag?.fullPath);
             if (!tag) return;
 
             const menuMinWidth = 105;
             const extraMenuItems = Number(this.canShowFormDesign(tag))
                 + Number(this.canShowModuleDesign(tag))
                 + Number(this.canShowWorkflowDesign(tag))
-                + Number(this.canShowPageEngineDesign(tag));
+                + Number(this.canShowPageEngineDesign(tag))
+                + Number(this.canShowMicroserviceDetails(tag));
             const menuHeight = 155 + extraMenuItems * 40; // 预估菜单高度
             const viewportWidth = window.innerWidth;
             const viewportHeight = window.innerHeight;
@@ -558,6 +571,34 @@ export default {
             this.warmupFormDesignContext(tag).catch((error) => {
                 console.warn("[TagsView] form design context warmup failed:", error);
             });
+        },
+        canShowMicroserviceDetails(tag) {
+            return canInspectMicroserviceSource(this.diyStore.GetCurrentUser)
+                && Boolean(getMicroserviceSourceTarget(tag, this.DiyCommon.GetOsClient()));
+        },
+        async openMicroserviceDetails(tag) {
+            this.closeMenu();
+            if (!this.canShowMicroserviceDetails(tag)) return;
+            const target = getMicroserviceSourceTarget(tag, this.DiyCommon.GetOsClient());
+            const generation = ++this.sourceDetailsGeneration;
+            const identity = [this.DiyCommon.GetApiBase(), this.DiyCommon.GetOsClient(), this.DiyCommon.getToken()].join('|');
+            try {
+                const info = await loadMicroserviceSourceDetails(target,
+                    param => this.DiyCommon.PostAsync('/api/MicroApp/Resolve', param),
+                    { apiBase: this.DiyCommon.GetApiBase(), runtimeEntries: getMicroAppRuntimeCacheSnapshot() });
+                // 右击非当前页不切换/挂载业务页面；晚响应不得覆盖另一标签、账号或租户的详情。
+                if (generation !== this.sourceDetailsGeneration || !this.canShowMicroserviceDetails(tag)
+                    || identity !== [this.DiyCommon.GetApiBase(), this.DiyCommon.GetOsClient(), this.DiyCommon.getToken()].join('|')) return;
+                this.microserviceSourceInfo = info;
+                this.microserviceSourceKey = target.fullPath;
+                await this.$nextTick();
+                this.$refs.refMicroserviceDetails?.openDetails();
+            } catch (error) {
+                if (generation === this.sourceDetailsGeneration && this.canShowMicroserviceDetails(tag)
+                    && identity === [this.DiyCommon.GetApiBase(), this.DiyCommon.GetOsClient(), this.DiyCommon.getToken()].join('|')) {
+                    this.DiyCommon.Tips(error?.message || this.$t('Msg.RequestFail'), false);
+                }
+            }
         },
         isAdminUser() {
             const user = this.diyStore && this.diyStore.GetCurrentUser;

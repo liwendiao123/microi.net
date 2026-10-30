@@ -1,12 +1,15 @@
 <template>
-    <template v-if="visible">
+    <template v-if="sourceAllowed">
         <span
+            v-if="visible && !detailsOnly"
+            ref="badgeElement"
             class="mci-render-source-badge"
             :class="[
                 `mci-render-source-badge--${sourceType}`,
                 `mci-render-source-badge--${placement}`,
-                { 'is-dismissible': dismissible }
+                { 'is-dismissible': dismissible, 'is-draggable': draggable }
             ]"
+            :style="dragStyle"
             :data-render-source="sourceType"
             role="status"
         >
@@ -16,7 +19,12 @@
                 data-render-source-trigger
                 :aria-label="openDetailsLabel"
                 :title="openDetailsLabel"
-                @click="detailsVisible = true"
+                @pointerdown="drag?.start($event)"
+                @pointermove="drag?.move($event)"
+                @pointerup="drag?.end($event)"
+                @pointercancel="drag?.cancel($event)"
+                @lostpointercapture="drag?.cancel($event)"
+                @click="openDetails"
             >
                 <span class="mci-render-source-badge__icon" aria-hidden="true">
                     <svg v-if="sourceType === 'microservice'" viewBox="0 0 18 18" fill="none">
@@ -126,17 +134,21 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import { useDiyStore } from "@/pinia";
 import { isExplicitlyEnabled, normalizeRenderSourceType } from "@/utils/framework-presentation.js";
+import { createRenderSourceDrag } from "@/utils/render-source-drag.js";
+import { canInspectMicroserviceSource } from "@/utils/microservice-source-details.js";
 
 const props = defineProps({
     type: { type: String, default: "" },
     placement: { type: String, default: "inline" },
     instanceKey: { type: [String, Number], default: "" },
     dismissible: { type: Boolean, default: false },
+    draggable: { type: Boolean, default: false },
+    detailsOnly: { type: Boolean, default: false },
     sourceInfo: { type: Object, default: () => ({}) }
 });
 
@@ -145,21 +157,56 @@ const { t } = useI18n();
 const diyStore = useDiyStore();
 const dismissed = ref(false);
 const detailsVisible = ref(false);
+const badgeElement = ref(null);
+const dragOffset = ref({ x: 0, y: 0 });
+const dragStyle = computed(() => props.draggable ? { transform: `translate(${dragOffset.value.x}px, ${dragOffset.value.y}px)` } : undefined);
+let drag = null;
+let dragObserver = null;
+
+function stopDrag() {
+    dragObserver?.disconnect();
+    dragObserver = null;
+    window.removeEventListener('resize', constrainDrag);
+    window.visualViewport?.removeEventListener('resize', constrainDrag);
+    drag?.dispose();
+    drag = null;
+    dragOffset.value = { x: 0, y: 0 };
+}
+function constrainDrag() { drag?.constrain(); }
+function setupDrag() {
+    stopDrag();
+    if (!props.draggable || !badgeElement.value) return;
+    const element = badgeElement.value;
+    const host = element.closest('.micro-app-host');
+    if (!host) return;
+    drag = createRenderSourceDrag({ element, boundary: () => host, onMove: offset => { dragOffset.value = offset; } });
+    // 宿主布局/语言/密度和浏览器缩放都可能改变真实边界，不保存会覆盖长期偏好的绝对坐标。
+    if (typeof ResizeObserver === 'function') {
+        dragObserver = new ResizeObserver(constrainDrag);
+        dragObserver.observe(host);
+        dragObserver.observe(element);
+    }
+    window.addEventListener('resize', constrainDrag);
+    window.visualViewport?.addEventListener('resize', constrainDrag);
+    constrainDrag();
+}
+function openDetails(event) {
+    if (!sourceAllowed.value || (event && drag?.consumeClick(event))) return;
+    detailsVisible.value = true;
+}
+defineExpose({ openDetails });
+onMounted(setupDrag);
+onBeforeUnmount(stopDrag);
 
 const sourceType = computed(() => normalizeRenderSourceType(props.type));
 const canInspectMicroservice = computed(() => {
     // 来源/源码定位是宿主管理员工具；只读取当前登录用户，不接受应用参数或账号名称代替等级。
     // 此处仅控制入口可见性，实际源码与 MCP 操作仍由后端独立鉴权；访问密钥会话保持控制面隔离。
-    const currentUser = diyStore.GetCurrentUser;
-    const rawLevel = currentUser?.Level;
-    if (isExplicitlyEnabled(currentUser?._AccessKeySession)
-        || !["number", "string"].includes(typeof rawLevel)) return false;
-    const level = Number(rawLevel);
-    return Number.isFinite(level) && level >= 9999;
+    return canInspectMicroserviceSource(diyStore.GetCurrentUser);
 });
-const visible = computed(() => Boolean(sourceType.value)
-    && (sourceType.value !== "microservice" || canInspectMicroservice.value)
-    && !dismissed.value);
+const sourceAllowed = computed(() => Boolean(sourceType.value)
+    && (sourceType.value !== "microservice" || canInspectMicroservice.value));
+const visible = computed(() => sourceAllowed.value && !dismissed.value);
 const label = computed(() => sourceType.value === "microservice" ? t("Msg.MicroService") : t("Msg.CustomComponent"));
 const openDetailsLabel = computed(() => `${t("Msg.OpenRenderSourceDetails")} · ${label.value}`);
 const dismissLabel = computed(() => `${t("Msg.DismissRenderSourceBadge")} · ${label.value}`);
@@ -284,8 +331,10 @@ watch(
     () => {
         dismissed.value = false;
         detailsVisible.value = false;
+        nextTick(setupDrag);
     }
 );
+watch(() => [visible.value, props.draggable], () => nextTick(setupDrag));
 </script>
 
 <style lang="scss" scoped>
@@ -315,6 +364,13 @@ watch(
 .mci-render-source-badge--custom {
     --source-accent: var(--el-color-warning-dark-2, #b56b00);
 }
+
+.mci-render-source-badge.is-draggable .mci-render-source-badge__trigger {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.mci-render-source-badge.is-draggable .mci-render-source-badge__trigger:active { cursor: grabbing; }
 
 .mci-render-source-badge__trigger,
 .mci-render-source-badge__dismiss {

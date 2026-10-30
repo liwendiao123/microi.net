@@ -402,6 +402,7 @@ export default {
         SearchField: "搜索",
         CustomComponent: "定制组件",
         MicroService: "微服务",
+        MicroServiceDetails: "微服务详情",
         FrameworkRendered: "由平台框架标识",
         OpenRenderSourceDetails: "查看渲染来源详情",
         DismissRenderSourceBadge: "关闭当前页面的来源标识",

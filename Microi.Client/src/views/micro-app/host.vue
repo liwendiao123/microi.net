@@ -26,6 +26,7 @@
                 placement="inline"
                 :instance-key="ownedRouteFullPath + ':' + appKey"
                 dismissible
+                draggable
                 :source-info="renderSourceInfo"
             />
         </div>

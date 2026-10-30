@@ -186,6 +186,13 @@ AppKey 稳定且只含安全字符。`microi.routes.json` 是页面事实源，�
 弹窗回调不受影响，后端源码读取及 MCP 操作继续单独鉴权。升级 Microi.Client
 前端后生效，无需修改应用包、页面或菜单资源。
 
+菜单宿主的来源胶囊支持从图标/文字区拖动，关闭按钮不得启动拖动。超过 4px 阈值后
+按拖动处理并抑制松开点击，限制在内容区与可见视口交集，resize/密度变化重约束，
+取消和卸载释放指针捕获；位置仅留当前实例，不写用户偏好。管理员顶部 Tab 右键
+【微服务详情】复用同一详情组件，即使胶囊已关闭仍可打开；完整坐标必须来自右击的
+Tab，不能借当前路由、激活当前页或重挂业务页来读取。异步结果按目标世代与登录身份
+核验，普通菜单、普通用户和受限访问密钥不展示该入口，源码/MCP 后端鉴权不变。
+
 菜单 `OpenType=MicroService` 时一次绑定 `MicroServiceId`、
 `MicroServicePageId`、`MicroServiceRoutePath`、`MicroServiceKey`。
 完整系统 Manifest 不得固化不同租户会变化的两个 Id；模块声明 `openType=MicroService`、`microServiceKey` 和 `microServiceRoutePath` 即可，由 `microi_generate_system` 在任何写入前回读 `sys_microiservice/sys_microiservice_page`，解析并校验当前租户的 `MicroServiceId/MicroServicePageId`。微服务或页面不存在时必须在首个写操作前失败，不能留下半套系统。
