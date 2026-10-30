@@ -196,8 +196,8 @@ const copy = computed(() => locale.value === 'en-US' ? {
     { kicker: '复用通用引擎', title: '让 AI 聚焦业务增量', description: 'MCP、Skills、实时 Schema 与 V8 减少框架解释、胶水代码和重复生成。' },
     { kicker: '在线编排业务', title: '交付可验收的业务应用', description: '可视化建模、V8、微服务与源码扩展贯通一条连续开发和验收链。' }
   ],
-  chatTitle: '开源 AI 开发框架，让 AI 站在 30+ 成熟引擎上，无需编译发布，0代码，对话式开发高性能/分布式大型软件，AI对话结束所见即所得',
-  chatDesc: 'AI 低代码、微服务与 V8 引擎，支持 Codex / WorkBuddy / Copilot / VS Code / Cursor / Claude + MCP + Skills；复用平台能力，让 AI 聚焦业务模型、配置与扩展代码，减少重复开发，更快交付。',
+  chatTitle: '开源 AI 开发框架，让 AI 站在 30+ 成熟引擎上，零代码AI对话开发，无需编译发布，所见即所得。',
+  chatDesc: '融合 AI 低代码、微服务与 V8 引擎，支撑高性能、分布式企业应用。通过 MCP + Skills 连接 Codex / WorkBuddy / Copilot / VS Code / Cursor / Claude，复用成熟能力，更快交付。',
   placeholder: '描述你想创造、了解、分析或完成的任何事情...',
   chatLabel: '与 Microi AI 对话', quickLabel: '快捷问题', sendLabel: '发送',
   aboutTitle: '了解 Microi吾码', aboutPrompt: 'Microi吾码适合开发哪些企业应用？',

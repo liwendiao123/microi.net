@@ -49,7 +49,19 @@ namespace Microi.net
             var preference = state?["OffloadPreference"] as JObject;
             return SourceBindingMatches(binding, state) && preference?.Value<string>("Mode") == PersistentPreferenceMode
                 && preference.Value<string>("SourceBinding") == GenericSourceBinding(binding)
-                && (preference["FirstQualification"] is JObject || preference.Value<bool?>("ExplicitHistoricalSelection") == true);
+                && (preference["FirstQualification"] is JObject || preference.Value<bool?>("ExplicitHistoricalSelection") == true
+                    || PublicResourceSizePolicy.ValidAdmission(preference["FirstSizeQualification"] as JObject, GenericSourceBinding(binding)));
+        }
+
+        private static void AdmitPersistentSizePreference(Binding binding, JObject state, JObject proof)
+        {
+            if (HasPersistentPreference(binding, state)) return;
+            if (!SourceBindingMatches(binding, state) || !PublicResourceSizePolicy.ValidAdmission(proof, GenericSourceBinding(binding)))
+                throw new InvalidOperationException("VerifiedSizeThresholdRequired");
+            state["OffloadPreference"] = new JObject { ["Mode"] = PersistentPreferenceMode,
+                ["SourceBinding"] = GenericSourceBinding(binding), ["AdmittedAtUtc"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ["SizeMiBAtAdmission"] = binding.Config[PublicResourceSizePolicy.Field]?.DeepClone(),
+                ["FirstSizeQualification"] = proof.DeepClone(), ["LowTrafficRevokesPreference"] = false };
         }
 
         private static void AdmitPersistentPreference(Binding binding, JObject state, JObject qualification, bool explicitHistorical = false)

@@ -9,12 +9,10 @@ internal sealed class PanelTestDirectory : IDisposable
     private readonly string token = Guid.NewGuid().ToString("N");
     public PanelTestDirectory()
     {
-        var workspace = new DirectoryInfo(AppContext.BaseDirectory);
-        while (workspace != null && !File.Exists(Path.Combine(workspace.FullName, "Microi.Server", "Microi.Panel", "Microi.Panel.csproj")))
-            workspace = workspace.Parent;
-        if (workspace == null)
+        var workspace = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../.."));
+        if (!File.Exists(Path.Combine(workspace, "Microi.Server/Microi.Panel/Microi.Panel.csproj")))
             throw new InvalidOperationException("Cannot identify the source workspace.");
-        Root = Path.Combine(workspace.FullName, ".tmp", "panel-unit-" + token);
+        Root = Path.Combine(workspace, ".tmp", "panel-unit-" + token);
         CheckAncestors(Root);
         Directory.CreateDirectory(Root);
         File.WriteAllText(Path.Combine(Root, "owner.txt"), token);

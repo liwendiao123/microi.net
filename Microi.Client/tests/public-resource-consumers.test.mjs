@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { createPublicResourceClient, createPublicResourceAssignmentGuard, isExplicitPublicResource }
   from '../src/utils/public-resource-router.mjs';
+import { requiresPrivateFileUrl, localAttachmentPreviewKind } from '../src/utils/file-upload-preview.js';
 
 const require = createRequire(new URL('../package.json', import.meta.url));
 const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc');
@@ -129,6 +130,7 @@ function componentHarness(name) {
   const props={FormDiyTableModel:form,TableRowId:'row-1',field:{Name:'File',Id:'field-1',TableId:'table-1',Config:{ImgUpload:{Limit:false},FileUpload:{Limit:false}}},
     DiyTableModel:{Name:'Diy_Test'},SysMenuId:'menu-1',modelValue:metadata};
   const context={props,console:{log(){},error(){},warn(){}},URLSearchParams,createPublicResourceAssignmentGuard,isExplicitPublicResource,
+    requiresPrivateFileUrl,localAttachmentPreviewKind,attachmentPreview:{value:null},
     normalizeValue:value=>typeof value==='string'&&value.startsWith('{')?JSON.parse(value):value,
     getMultipleFlag:{value:false},rolePermissionEnabled:{value:false},SysConfig:{value:{}},canReadFile:()=>true,
     singleFileMeta:{value:metadata},getFileStoragePath:()=>metadata.Path,
@@ -143,7 +145,7 @@ function componentHarness(name) {
   vm.createContext(context);
   const install=key=>{context[key]=vm.runInContext(`(${source.expressions.get(key)})`,context);};
   if(isImage){install('publicImageAssignments');install('imageIsExplicitPublic');install('onPublicImageError');}
-  else{install('publicFileAssignments');install('fileIsExplicitPublic');install('openPublicNavigationWindow');install('GoUrl');}
+  else{install('publicFileAssignments');install('fileRequiresPrivateUrl');install('fileIsExplicitPublic');install('openPublicNavigationWindow');install('GoUrl');}
   install('setRealPath');
   const route={useBackup:true,url:'https://hub.example.net:1120/public-bucket/verified/tree.glb',primaryUrl:'https://file.example.net/models/tree.glb'};
   return{context,props,form,metadata,wait,calls,writes,privateCalls,windows,route,
@@ -194,6 +196,8 @@ await test('Image error switches NAS to primary only once',async()=>{
 });
 await test('Role-restricted files never use generic public resolver even if metadata says false',async()=>{
   const h=componentHarness('diy-fileupload.vue');h.context.rolePermissionEnabled.value=true;
+  // 角色权限来源是字段配置；新版实际私有判定读取该配置，而非测试中独立修改的 computed 替身。
+  h.props.field.Config.FileUpload.EnableRolePermission=true;
   await h.context.setRealPath('File',h.metadata.Path,false,'',true);assert.equal(h.calls.length,0);
 });
 await test('Configured private file branch is not overridden by persisted false metadata',async()=>{

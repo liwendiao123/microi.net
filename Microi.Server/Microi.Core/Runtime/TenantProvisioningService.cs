@@ -413,7 +413,7 @@ namespace Microi.net
 
                 if (!SaasPromotionSecurity.TryResolveProvisioningDomain(tenantKey, domainName,
                         request.PublicTrialTaskRecord != null, out domainName))
-                    return new DosResult(0, null, "域名格式不正确，请只填写域名，不要包含协议或路径。");
+                    return new DosResult(0, null, "租户访问地址格式不正确，请填写域名、IP:端口或 http/https URL，端口范围为1–65535。");
                 if (!databaseZipPath.DosIsNullOrWhiteSpace()
                     && !databaseZipName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                     return new DosResult(0, null, "自定义数据库包必须是 .zip 文件。");

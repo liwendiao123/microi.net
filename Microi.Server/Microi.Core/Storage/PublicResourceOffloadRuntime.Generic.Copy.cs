@@ -19,7 +19,8 @@ namespace Microi.net
         private const long GenericObjectByteLimit = 2L * 1024 * 1024 * 1024;
         private const long GenericGroupByteLimit = 2L * 1024 * 1024 * 1024;
         private static readonly HashSet<string> GenericLeafExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".zip", ".bin", ".hdr", ".ktx", ".ktx2", ".basis", ".woff", ".woff2", ".ttf", ".otf" };
+        { ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".zip", ".bin", ".hdr", ".ktx", ".ktx2", ".basis", ".woff", ".woff2", ".ttf", ".otf",
+            ".exe", ".dmg", ".apk", ".pdf", ".7z", ".rar", ".tar", ".gz" };
 
         private static async Task<JArray> GenericTickAsync(Binding b, IMicroiLockLease pumpLease, CancellationToken token)
         {
@@ -35,7 +36,8 @@ namespace Microi.net
                     || state?.Value<long?>("HealthValidUntilUtc") > DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds() && state?.Value<bool?>("StagingCleanupComplete") == true) continue;
                 if (state?.Value<bool?>("Enabled") != false && state?.Value<bool?>("RevocationPending") != true
                     && state?.Value<bool?>("LargeTransferAbandonPending") != true && state?.Value<string>("State") != "Ready"
-                    && !HasPersistentPreference(b,state) && !GenericHistoricalSelectionMatches(b,state) && await GenericQualificationAsync(b, key).ConfigureAwait(false) == null) continue;
+                    && !HasPersistentPreference(b,state) && !GenericHistoricalSelectionMatches(b,state) && !PendingSizeCandidate(b,state)
+                    && await GenericQualificationAsync(b, key).ConfigureAwait(false) == null) continue;
                 await pumpLease.EnsureHeldAsync().ConfigureAwait(false);
                 var result = await PrepareGenericAsync(b, key, token).ConfigureAwait(false);
                 outcomes.Add(result);
@@ -45,6 +47,9 @@ namespace Microi.net
         }
 
         private static async Task<JObject> PrepareGenericAsync(Binding b, string key, CancellationToken callerToken)
+            => await PrepareGenericWithinModeAsync(b, key, callerToken, false).ConfigureAwait(false);
+
+        private static async Task<JObject> PrepareGenericWithinModeAsync(Binding b, string key, CancellationToken callerToken, bool renewOnly)
         {
             JObject outcome = null;
             var locked = await MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam
@@ -54,6 +59,8 @@ namespace Microi.net
                 using var ioLifetime = new PublicResourceLeaseCancellation(lease, callerToken);
                 var token = ioLifetime.Token;
                 var state = await GenericReadAsync(b, key).ConfigureAwait(false);
+                if (renewOnly && !NeedsReadyMaintenance(state, DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                { outcome = state == null ? new JObject { ["State"] = "MaintenanceNotApplicable" } : GenericSafe(state); return; }
                 AdoptSignedLegacyPreference(b,state);
                 var source = MicroiEngine.GetService<IPublicSourceObjectStore>();
                 var target = MicroiEngine.HDFSFactory(HDFSType.MinIO);
@@ -69,6 +76,7 @@ namespace Microi.net
                     var qualification = await GenericQualificationAsync(b, key).ConfigureAwait(false);
                     var entry = await source.DescribePublicObjectAsync(b.Client, key, token).ConfigureAwait(false);
                     if (!entry.PublicReadVerified) throw new InvalidOperationException("CurrentPublicSourceAclRequired");
+                    var sizeQualification = PublicResourceSizePolicy.Qualify(b.Config, GenericSourceBinding(b), entry.ObjectKey, entry.Size, entry.SourceVersion);
                     var historicalSelection = GenericHistoricalSelectionMatches(b,state,entry)
                         ? (JObject)state["PendingHistoricalObjectSelection"].DeepClone() : null;
                     var same = state?.Value<string>("EntrySourceVersion") == entry.SourceVersion
@@ -78,7 +86,13 @@ namespace Microi.net
                         && state.Value<string>("TargetConfigHash") == b.ConfigHash;
                     if (!same)
                     {
-                        if (qualification == null && !HasPersistentPreference(b,state) && historicalSelection == null) throw new InvalidOperationException("VerifiedDayThresholdRequired");
+                        if (renewOnly)
+                        {
+                            state["HealthValidUntilUtc"] = 0; state["State"] = "Queued"; state["SourceResetRequired"] = true;
+                            await GenericWriteAsync(b, state, lease, token).ConfigureAwait(false);
+                            outcome = GenericSafe(state); return;
+                        }
+                        if (qualification == null && sizeQualification == null && !HasPersistentPreference(b,state) && historicalSelection == null) throw new InvalidOperationException("VerifiedTrafficOrSizeThresholdRequired");
                         var previousRuns = state?["PublishedRuns"] as JArray;
                         if (state != null)
                         {
@@ -95,7 +109,11 @@ namespace Microi.net
                             ["Qualification"] = qualification?.DeepClone(), ["CopiedBytes"] = 0L };
                         PreservePersistentState(previousState,state);
                         state["HistoricalObjectSelection"] = previousState?["HistoricalObjectSelection"]?.DeepClone();
-                        if (historicalSelection == null) AdmitPersistentPreference(b,state,qualification);
+                        if (historicalSelection == null)
+                        {
+                            if (qualification != null) AdmitPersistentPreference(b,state,qualification);
+                            else AdmitPersistentSizePreference(b,state,sizeQualification);
+                        }
                     }
                     if (historicalSelection != null)
                     {

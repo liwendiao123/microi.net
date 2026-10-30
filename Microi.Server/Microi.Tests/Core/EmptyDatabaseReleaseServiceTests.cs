@@ -127,6 +127,10 @@ public sealed class EmptyDatabaseReleaseServiceTests
 
     [Theory]
     [InlineData("microi-platform-service", "", "", true)]
+    [InlineData("microi-3d-engine", "MicroService", "", true)]
+    [InlineData("microi-ai-workflow", "MicroService", "", true)]
+    [InlineData("app.microi.message-notification", "Platform", "", true)]
+    [InlineData("app.microi.sys-role", "Platform", "", true)]
     [InlineData("app.microi.saas-engine", "Platform", "", true)]
     [InlineData("microi-wechat-content-security", "", "Platform", true)]
     [InlineData("ai-content-operations", "Platform", "Platform", false)]

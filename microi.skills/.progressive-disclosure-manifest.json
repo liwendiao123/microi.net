@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-29T09:50:42.419Z",
+  "generatedAt": "2026-10-29T14:42:03.478Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "151d2d3eb75b796f8479cbe16bea4db7fb994a967b53a393a68ac8b85eeb5604",
-      "originalLines": 790,
-      "prefixSha256": "414f3c18ed82ea52f3b02fbfdc2be5608a660aedc77bee2d70e26890894afc95",
-      "prefixBytes": 21314,
-      "entryLines": 266,
+      "originalSha256": "460219241e34c35a0022b1b961158460589c5472d7b9c82e5ac513e2fc8fe56f",
+      "originalLines": 799,
+      "prefixSha256": "d515ec15973fa6d170a9a00a7c2285dbe06088c60f363f9734ec043df9aae21a",
+      "prefixBytes": 21407,
+      "entryLines": 267,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2357,8 +2357,8 @@
           "id": "v8-file-upload-011",
           "ordinal": 11,
           "destination": "v8-file-upload/references/hotspot-offload-operations.md",
-          "sha256": "17b2ba122162224d300ea7a7b55f429c9a3362b243cdd34376f8b340105bfc3d",
-          "lines": 74,
+          "sha256": "816ab538fe14a65f9f37aefb91dfcb0d8cbfaaa463fa7529cb7455780f96ed04",
+          "lines": 82,
           "heading": "从费用需求到实际分流"
         }
       ],
@@ -3257,9 +3257,9 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "f38521daa43ae0d1b017f8a1e9cc13b22f3a5aec31e4f01482f2db0acbc35542",
+      "originalSha256": "dd5a43a6ca3b0f69c427977926ce2847dea3f94d897954a98692698eba11ba1b",
       "originalLines": 732,
-      "prefixSha256": "f42cd32cfd8ff7bbe7ac8892aeba19f0806657f9fe9e6f45ecc95831071e6a60",
+      "prefixSha256": "00b7ba872178481cebc706075eb04fee8160b9fcad3941c4b65be9780ddbaa75",
       "prefixBytes": 19369,
       "entryLines": 193,
       "chunks": [

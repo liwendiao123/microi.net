@@ -53,6 +53,18 @@ export function resolveUserThemeColor(user = {}, localColor = "", systemColor = 
     return text(localColor) || text(systemColor) || fallback;
 }
 
+export function normalizeUserMenuTextColor(value) {
+    return ({ light: 'Light', dark: 'Dark', auto: 'Auto' })[text(value).toLowerCase()] || 'Auto';
+}
+
+export function resolveUserMenuTextColor(user = {}, localValue = '', systemValue = '') {
+    // 字段已安装后不再使用设备缓存，避免上一个账号的选择覆盖当前账号。
+    const value = hasInstalledUserPreference(user, 'MenuTextColor')
+        ? text(user.MenuTextColor) || systemValue
+        : text(localValue) || systemValue;
+    return normalizeUserMenuTextColor(value);
+}
+
 export function normalizeUserCornerStyle(value) {
     const normalized = text(value).toLowerCase();
     return normalized === 'round' || normalized === 'square' ? normalized : 'System';

@@ -55,8 +55,8 @@ export const contract = {
   currentTenantOnly: true, allowCrossTenantRegistration: false,
   allowPrivateSources: false, seedResources: false, copiedObjectCount: 0,
   policyFieldNames: policyFields.map(field => field.name),
-  genericPackageDefaults: { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24 },
-  currentTenantRequestedPolicy: { Tenant: 'iTdos', FileServerBakThresholdGiB: 1, FileServerBakWindowHours: 24 },
+  genericPackageDefaults: { FileServerBakThresholdGiB: null, FileServerBakWindowHours: 24, FileServerBakSizeMiB: null },
+  currentTenantRequestedPolicy: { Tenant: 'iTdos', FileServerBakThresholdGiB: 1, FileServerBakWindowHours: 24, FileServerBakSizeMiB: 100 },
   configurationIsPreexisting: true, configurationIsWrittenByThisManifest: false,
   packageOwners: {
     catalogAndManager: 'app.microi.sys-log',

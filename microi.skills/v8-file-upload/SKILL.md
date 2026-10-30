@@ -13,7 +13,8 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 “1 GiB / 24 小时配置在哪里”时，使用已有热点分流能力。先读
 [热点分流操作流程](references/hotspot-offload-operations.md)，再核对本文的原生权限和依赖边界。
 系统设置 `/system-config` 的 `FileServerBakThresholdGiB`、`FileServerBakWindowHours`
-控制初次资格；`FileServerBak` 是备用 HTTPS origin。可信达标后低流量不撤回 NAS 偏好。
+控制完整日流量资格；`FileServerBakSizeMiB` 控制独立单文件大小资格，需原生能力回读。
+`FileServerBak` 是备用 HTTPS origin。可信达标后低流量不撤回 NAS 偏好。
 只复制、保存配置或发布页面都不等于实际入口已走 NAS，也不等于完整日费用已下降。
 
 ## 源码仓库资源隔离（默认强制）

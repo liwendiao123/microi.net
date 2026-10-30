@@ -54,6 +54,7 @@ namespace Microi.net
             ["ResourceId"] = state["ResourceId"], ["SourceRevision"] = state["SourceRevision"],
             ["HistoricalObjectSelection"] = state["HistoricalObjectSelection"], ["PendingHistoricalObjectSelection"] = state["PendingHistoricalObjectSelection"],
             ["CopiedBytes"] = state["CopiedBytes"], ["Qualification"] = state["Qualification"], ["OffloadPreference"] = state["OffloadPreference"],
+            ["SizeDiscovery"] = state["SizeDiscovery"],
             ["HealthValidUntilUtc"] = state["HealthValidUntilUtc"], ["LastErrorCode"] = state["LastErrorCode"],
             ["RetryAtUtc"] = state["RetryAtUtc"], ["UpdatedAtUtc"] = state["UpdatedAtUtc"],
             ["ProjectionPending"] = state["ProjectionPending"], ["StagingCleanupPending"] = state["StagingCleanupPending"],

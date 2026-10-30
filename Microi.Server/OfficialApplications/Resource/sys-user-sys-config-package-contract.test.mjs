@@ -134,10 +134,10 @@ test('system-account package exclusively owns admin, preferences, profile and it
 
   // 版本断言同时锁定本次导航偏好能力，避免只升包版本却遗漏真实托管正文。
   const preferences = packageModel.SysApiEngines.find(item => item.ApiEngineKey === 'platform-user-update-preferences')
-  assert.equal(preferences.Version, 'v1.1.7')
+  assert.equal(preferences.Version, 'v1.1.9')
   assert.match(preferences.ApiV8Code, /layoutRaw === 'topside' \? 'TopSide'/)
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities
-    .includes('ApiEngine:platform-user-update-preferences@v1.1.7'))
+    .includes('ApiEngine:platform-user-update-preferences@v1.1.9'))
 
   const admin = packageModel.SysApiEngines.find(item => item.ApiEngineKey === 'platform-sys-user-admin')
   assert.equal(admin.Version, 'v1.0.5')

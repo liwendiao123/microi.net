@@ -1,6 +1,6 @@
 # 热点公开资源分流操作流程
 
-<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=17b2ba122162224d300ea7a7b55f429c9a3362b243cdd34376f8b340105bfc3d -->
+<!-- microi-progressive:chunk id=v8-file-upload-011 sha256=816ab538fe14a65f9f37aefb91dfcb0d8cbfaaa463fa7529cb7455780f96ed04 -->
 ## 从费用需求到实际分流
 
 用户希望降低 OSS/CDN 下载费用时，先核对当前连接、运行能力、配置和真实消费入口。
@@ -10,6 +10,14 @@
 
 - 系统设置路由 /system-config：备用文件服务器 FileServerBak，备用分流阈值（GiB）
   FileServerBakThresholdGiB，备用分流统计窗口（小时）FileServerBakWindowHours。
+- 大文件分流阈值（MiB）为 FileServerBakSizeMiB；需实际 Capabilities.SizePolicyProtocol
+  等于 PublicResourceSizeQualification/1。100 表示单文件严格超过 104857600 字节；
+  与完整日流量为或关系，空/0 关闭新大小晋级，不能把文件大小记为下载流量。
+  已确认同源偏好不随调高阈值或低流量取消；新版本、权限、健康与停用门禁不变。
+  原调度器每轮最多200条公有桶元数据、5个候选、25秒发现预算，主库签名游标续跑；
+  整轮元数据扫描完成6小时再扫，调节阈值重置游标，不重下有效副本、不创建第二任务。
+  Status.SourceObservation.LargeObjectInventory 查看进度及排除计数；列表不是对象ACL证明，
+  源头逐一公开重验、完整依赖和SHA通过后才路由。2 GiB/128对象限制与私有拒绝仍有效。
 - 示例 1 / 24 表示一个对象或完整公开依赖组在已结束的完整北京时间自然日内，
   可信实际下载字节达到 1073741824；不是文件大小、当前部分日或滚动窗口。
 - 当前 FileServerBak 使用 HTTPS origin（允许端口，不带桶路径）；SaaS MinIO 绑定

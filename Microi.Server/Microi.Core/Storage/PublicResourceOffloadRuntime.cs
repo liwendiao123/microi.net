@@ -39,6 +39,11 @@ namespace Microi.net
             internal HttpClient DeliveryHttp = PublicHttp;
             // 私有绑定级取数依赖只替代元数据 I/O；生产默认精确主库查询，校验不接受请求/配置覆盖。
             internal Func<string, string, CurrentRuntimeMetadata> RuntimeMetadataReader;
+            // Native binding-scoped test transports; not readable/settable through
+            // V8, tenant settings, HTTP arguments or an external runtime registry.
+            internal Func<string, int, CancellationToken, Task<PublicSourceInventoryPage>> SizeInventoryReader;
+            internal JObject TickProgress;
+            internal Func<PublicSourceInventoryItem, CancellationToken, Task<bool>> SizeCandidateWriter;
         }
 
         private static async Task<Binding> BindAsync(string owner)
@@ -56,7 +61,8 @@ namespace Microi.net
             var bucket = client.OsClientModel.Value<string>("MinIOPublicBucketName");
             if (origin == null || endpoint == null || origin != publicEndpoint || endpoint != origin
                 || string.IsNullOrWhiteSpace(bucket) || bucket == client.OsClientModel.Value<string>("MinIOPrivateBucketName")
-                || !PublicResourceOffloadProtocol.ReachedThreshold(long.MaxValue, config.Value<decimal?>("FileServerBakThresholdGiB"))
+                || !(PublicResourceOffloadProtocol.ReachedThreshold(long.MaxValue, config.Value<decimal?>("FileServerBakThresholdGiB"))
+                    || PublicResourceSizePolicy.ThresholdBytes(config).HasValue)
                 || config.Value<int?>("FileServerBakWindowHours") != 24)
                 throw new InvalidOperationException("BackupBindingNotConfigured");
             var secret = client.OsClientModel.Value<string>("AuthSecret");
@@ -280,8 +286,11 @@ return 1";
                 var action = request.Value<string>("Action");
                 if (action == "Capabilities") return new DosResult(1, new JObject
                 {
-                    ["Protocol"] = PublicResourceOffloadProtocol.Contract, ["ThresholdBytes"] = decimal.Ceiling(binding.Config.Value<decimal>("FileServerBakThresholdGiB") * PublicResourceOffloadProtocol.GiB),
-                    ["WindowHours"] = 24, ["TrustedCollectorsEnabled"] = true, ["ReplicaWorkersEnabled"] = true,
+                    ["Protocol"] = PublicResourceOffloadProtocol.Contract, ["ThresholdBytes"] = decimal.Ceiling((binding.Config.Value<decimal?>("FileServerBakThresholdGiB") ?? 0) * PublicResourceOffloadProtocol.GiB),
+                    ["WindowHours"] = 24, ["SizeThresholdBytes"] = PublicResourceSizePolicy.ThresholdBytes(binding.Config),
+                    ["SizePolicyProtocol"] = PublicResourceSizePolicy.Contract, ["QualificationOperator"] = "TrafficOrIndividualFileSize",
+                    ["SizeInventory"] = "CurrentPublicBucketMetadataPages/1", ["SizeInventoryPageKeys"] = 200,
+                    ["TrustedCollectorsEnabled"] = true, ["ReplicaWorkersEnabled"] = true,
                     ["RuntimeRoutingEnabled"] = true, ["PrivateRoutingSupported"] = false,
                     ["PersistentPreference"] = PersistentPreferenceMode, ["DurableStateRequired"] = true,
                     ["HistoricalApplicationAssetsProtocol"] = "HistoricalApplicationAssets/1",
@@ -342,7 +351,9 @@ return 1";
                 AdoptSignedLegacyPreference(binding,state);
                 var snapshot = action == "Disable" ? null : await SourceSnapshotAsync(binding, tenant, appKey, token).ConfigureAwait(false);
                 var qualification = await ReadQualificationAsync(binding, tenant, appKey).ConfigureAwait(false);
-                if (action == "Prepare" && qualification == null && !HasPersistentPreference(binding,state)) throw new InvalidOperationException("VerifiedDayThresholdRequired");
+                if (action == "Prepare" && qualification == null && !HasPersistentPreference(binding,state)
+                    && PublicResourceSizePolicy.QualifyApplication(binding.Config, GenericSourceBinding(binding), snapshot) == null)
+                    throw new InvalidOperationException("VerifiedTrafficOrSizeThresholdRequired");
                 if (state == null) state = new JObject { ["SourceTenant"] = tenant, ["AppKey"] = appKey, ["State"] = "Queued" };
                 if (action == "PinHistoricalHotspot")
                 {
@@ -365,6 +376,10 @@ return 1";
 
         private static async Task<DosResult> PrepareAsync(Binding binding, string tenant, string appKey, bool pin,
             CancellationToken callerCancellationToken)
+            => await PrepareWithinModeAsync(binding, tenant, appKey, pin, callerCancellationToken, false).ConfigureAwait(false);
+
+        private static async Task<DosResult> PrepareWithinModeAsync(Binding binding, string tenant, string appKey, bool pin,
+            CancellationToken callerCancellationToken, bool renewOnly)
         {
             JObject response = null;
             var result = await MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam
@@ -377,6 +392,8 @@ return 1";
                 using var ioLifetime = new PublicResourceLeaseCancellation(lease, callerCancellationToken);
                 var cancellationToken = ioLifetime.Token;
                 var state = await ReadAsync(binding, tenant, appKey).ConfigureAwait(false);
+                if (renewOnly && !NeedsReadyMaintenance(state, DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                { response = state == null ? new JObject { ["State"] = "MaintenanceNotApplicable" } : SafeState(state); return; }
                 AdoptSignedLegacyPreference(binding,state);
                 if (state?.Value<long?>("RetryAtUtc") > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) { response = SafeState(state); return; }
                 try
@@ -392,6 +409,13 @@ return 1";
                 var snapshot = await SourceSnapshotAsync(binding, tenant, appKey, cancellationToken).ConfigureAwait(false);
                 var same = state?.Value<string>("SourceRevision") == snapshot.Value<string>("SourceRevision")
                     && state?.Value<string>("TargetConfigHash") == binding.ConfigHash && SourceBindingMatches(binding, state);
+                if (renewOnly && !same)
+                {
+                    // 来源已变只能撤回旧健康，由复制阶段重新验证；续验阶段不能开始大文件搬运。
+                    state["HealthValidUntilUtc"] = 0; state["State"] = "Queued";
+                    await WriteAsync(binding, tenant, appKey, state, lease).ConfigureAwait(false);
+                    response = SafeState(state); return;
+                }
                 if (same && state.Value<string>("State") == "Ready")
                 {
                     try
@@ -412,10 +436,12 @@ return 1";
                         await WriteAsync(binding,tenant,appKey,state,lease).ConfigureAwait(false);
                     }
                 }
+                if (renewOnly) { response = SafeState(state); return; }
                 var qualification = await ReadQualificationAsync(binding, tenant, appKey).ConfigureAwait(false);
+                var sizeQualification = PublicResourceSizePolicy.QualifyApplication(binding.Config, GenericSourceBinding(binding), snapshot);
                 // 旧 Eligibility 标签和调用方传入 bool 都不是当前来源的新授权。
                 pin = PendingHistoricalSelectionMatches(binding, state, snapshot);
-                if (!pin && qualification == null && !HasPersistentPreference(binding,state))
+                if (!pin && qualification == null && sizeQualification == null && !HasPersistentPreference(binding,state))
                     throw new InvalidOperationException(state != null && !SourceBindingMatches(binding,state)
                         ? (string.IsNullOrEmpty(state.Value<string>("ConfiguredSourceBinding"))
                             ? "LegacySourceBindingUnproven" : "PublicSourceBindingChanged") : "VerifiedDayThresholdRequired");
@@ -435,13 +461,15 @@ return 1";
                     var previousState = state;
                     state = (JObject)snapshot.DeepClone();
                     PreservePersistentState(previousState,state);
-                    AdmitPersistentPreference(binding,state,qualification,pin);
+                    if (qualification != null || pin) AdmitPersistentPreference(binding,state,qualification,pin);
+                    else AdmitPersistentSizePreference(binding,state,sizeQualification);
                     state["PublishedRuns"] = previous == null ? new JArray() : new JArray(previous.OfType<JObject>().TakeLast(16));
                     state["Contract"] = PublicResourceOffloadProtocol.Contract;
                     state["TargetConfigHash"] = binding.ConfigHash; state["TargetPrefix"] = prefix;
                     state["State"] = "Copying"; state["RunId"] = runId;
                     state["Eligibility"] = (state["OffloadPreference"] as JObject)?.Value<bool?>("ExplicitHistoricalSelection") == true
-                        ? "ExplicitHistoricalHotspotSelection" : "VerifiedCloudDayBytesLowerBound";
+                        ? "ExplicitHistoricalHotspotSelection" : state.SelectToken("OffloadPreference.FirstSizeQualification") is JObject
+                            ? "VerifiedIndividualFileSize" : "VerifiedCloudDayBytesLowerBound";
                     state["Qualification"] = qualification?.DeepClone(); state["CopiedFiles"] = 0; state["CopiedBytes"] = 0;
                     state["Retention"] = "PersistentPreferenceReverifyEachSourceVersion";
                     state["Enabled"] = true;
@@ -583,8 +611,8 @@ return 1";
             await RequireInstalledPublicBuildAclAsync(binding, state, token).ConfigureAwait(false);
             await CompletePublicBuildDeliveryAsync(state, async probeToken =>
             {
-                foreach (var asset in ((JArray)state["Assets"]).OfType<JObject>())
-                    await VerifyAnonymousAsync(binding, state, asset, false, probeToken).ConfigureAwait(false);
+                await ProbeHealthAssetsAsync(((JArray)state["Assets"]).OfType<JObject>(),
+                    (asset, ct) => VerifyAnonymousAsync(binding, state, asset, false, ct), probeToken).ConfigureAwait(false);
             }, readToken => SourceSnapshotAsync(binding, state.Value<string>("SourceTenant"), state.Value<string>("AppKey"), readToken),
             aclToken => RequireInstalledPublicBuildAclAsync(binding, state, aclToken),
             () => lease.EnsureHeldAsync(), () =>
@@ -760,6 +788,11 @@ return 1";
         private static bool SafeCode(string code) => SafeErrorCodes.Contains(code);
         private static readonly HashSet<string> SafeErrorCodes = new HashSet<string>(StringComparer.Ordinal)
         {
+            "InvalidBackupSizeThreshold", "PublicSizeSourceRequired", "VerifiedSizeThresholdRequired", "VerifiedTrafficOrSizeThresholdRequired",
+            "PublicSizeInventoryCapabilityMissing", "PublicSizeInventorySourceChanged", "PublicSizeInventoryStateCapacityReached",
+            "PublicSizeObjectExceedsProtocolLimit", "GenericCommittedDependencyManifestRequired",
+            "PublicSizeApplicationQueueBusy", "PublicSizeObjectQueueBusy", "PublicInventoryRequestInvalid", "PublicInventoryResponseInvalid",
+            "PublicInventoryCursorInvalid", "PublicInventoryReadFailed", "OffloadDurableReadFailed", "OffloadDurableStateConflict",
             "AliasConfiguredSourceChanged", "AliasProviderReadTimedOut", "AliasConditionalConfigurationDenied",
             "AliasConfigurationArgumentsInvalid", "AliasConfigurationIdentityInvalid", "AliasConfigurationNotSingleton",
             "AliasConfigurationSelectionIncomplete", "AliasConfigurationUnsupportedOrUnstable", "AliasDomainListNotExact",

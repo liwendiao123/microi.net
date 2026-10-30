@@ -18,7 +18,7 @@ namespace Microi.net
     /// 只读当前 SaaS 公有 OSS 对象的原生能力。不会读取私有桶、跟随重定向或接受任意 URL；
     /// 不提供上传/修改 ACL，所有网络异常仅以固定错误码离开适配器。
     /// </summary>
-    public sealed class AliyunPublicSourceObjectStore : IPublicSourceObjectStore
+    public sealed class AliyunPublicSourceObjectStore : IPublicSourceObjectStore, IPublicSourceObjectInventory
     {
         private static readonly HttpClient PublicHttp = new HttpClient(new HttpClientHandler
         { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(20) };
@@ -37,6 +37,35 @@ namespace Microi.net
         private sealed class SourceFailure : InvalidOperationException { internal SourceFailure(string code) : base(code) { } }
         private static SourceFailure Fail(string code) => new SourceFailure(code);
         private static void Require(bool ok, string code) { if (!ok) throw Fail(code); }
+
+        public async Task<PublicSourceInventoryPage> ListCurrentPublicBucketAsync(OsClientSecret client,
+            string marker, int maximumKeys, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Require(maximumKeys > 0 && maximumKeys <= 200 && ValidInventoryMarker(marker), "PublicInventoryRequestInvalid");
+            var binding = Bind(client);
+            try
+            {
+                // One bounded metadata page only: no object GET, private bucket,
+                // credentials from parameters, automatic pagination or ACL writes.
+                var page = await Task.Run(() => _create(binding.Endpoint, binding.Key, binding.Secret)
+                    .ListObjects(new ListObjectsRequest(binding.Bucket) { Marker = marker ?? "", MaxKeys = maximumKeys }), cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                var rows = page.ObjectSummaries.ToArray();
+                Require(rows.Length <= maximumKeys && rows.All(x => ValidInventoryMarker(x.Key) && !string.IsNullOrEmpty(x.Key)
+                    && x.Size >= 0 && x.Size <= 9007199254740991L), "PublicInventoryResponseInvalid");
+                Require(!page.IsTruncated || !string.IsNullOrEmpty(page.NextMarker) && ValidInventoryMarker(page.NextMarker)
+                    && page.NextMarker != marker && rows.Length > 0 && page.NextMarker == rows.Last().Key, "PublicInventoryCursorInvalid");
+                return new PublicSourceInventoryPage { Items = rows.Select(x => new PublicSourceInventoryItem { ObjectKey = x.Key, Size = x.Size }).ToArray(),
+                    Truncated = page.IsTruncated, NextMarker = page.IsTruncated ? page.NextMarker : "" };
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (SourceFailure) { throw; }
+            catch { throw Fail("PublicInventoryReadFailed"); }
+        }
+
+        private static bool ValidInventoryMarker(string value) => value == null || value.Length <= 1024
+            && !value.Any(char.IsControl) && Encoding.UTF8.GetByteCount(value) <= 1024;
         private static string Digest(string value)
         {
             using var sha = SHA256.Create();

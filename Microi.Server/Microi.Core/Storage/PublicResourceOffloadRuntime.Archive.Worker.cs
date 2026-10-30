@@ -36,6 +36,9 @@ namespace Microi.net
             return results;
         }
         private static async Task<JObject> ArchiveAdvanceAsync(Binding b,string id,CancellationToken callerToken)
+            => await ArchiveAdvanceWithinModeAsync(b, id, callerToken, false).ConfigureAwait(false);
+
+        private static async Task<JObject> ArchiveAdvanceWithinModeAsync(Binding b,string id,CancellationToken callerToken,bool renewOnly)
         {
             JObject result=null;
             var locked=await MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam {OsClient=b.Owner,Key="PublicResourceOffload:storage:"+b.ConfigHash,
@@ -43,6 +46,7 @@ namespace Microi.net
             {
                 using var lifetime=new PublicResourceLeaseCancellation(lease,callerToken); var token=lifetime.Token;
                 var s=await ArchiveReadAsync(b,id).ConfigureAwait(false); if(s==null)return;
+                if(renewOnly && !NeedsReadyMaintenance(s,DateTimeOffset.UtcNow.ToUnixTimeSeconds())) {result=ArchiveSafe(s);return;}
                 try
                 {
                     if(s.Value<bool?>("RevocationPending")==true || s.Value<bool?>("Enabled")==false)

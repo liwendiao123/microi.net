@@ -7,6 +7,11 @@ const file = new URL('./app.microi.saas-engine.json', import.meta.url);
 const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
 const engine = pkg.SysApiEngines.find(item => item.ApiEngineKey === 'admin_get_empty_database_sanitization_sql');
 if (!engine) throw new Error('Empty-database generator is missing');
+// 新规则已恢复完整平台空库；历史缩小范围的修订器不得在构建时把它再次改回去。
+if (engine.ApiV8Code.includes('EMPTY_DATABASE_COMPLETE_PLATFORM_APPLICATIONS_V2')) {
+  console.log(JSON.stringify({version:pkg.PackageInfo.Version,engineVersion:engine.Version,mode:'CompletePlatformSnapshot'}));
+  process.exit(0);
+}
 const keys = ['app.microi.bootstrap', 'app.microi.store', 'app.microi.form-engine',
   'app.microi.module-engine', 'app.microi.sys-config', 'app.microi.sys_user'];
 const marker = 'EMPTY_DATABASE_CORE_APPLICATIONS_V1';

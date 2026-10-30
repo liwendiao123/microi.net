@@ -458,7 +458,7 @@ function createInteractiveProfile(profile, mode) {
     };
 }
 
-function applySurfaceVars(profile, mode, interactiveProfile = profile) {
+function applySurfaceVars(profile, mode, interactiveProfile = profile, menuTextColor = "Auto") {
     const root = document.documentElement;
     const { r, g, b } = hexToRgb(profile.value);
     const interactiveRgb = hexToRgb(interactiveProfile.value);
@@ -659,18 +659,23 @@ function applySurfaceVars(profile, mode, interactiveProfile = profile) {
             : "0 14px 38px rgba(15, 23, 42, 0.14)"
     });
 
+    // 菜单文字与按钮文字分开：页面模式不能决定彩色导航的前景；显式选择同时覆盖选中项。
+    const menuBackground = surface.sidebar;
+    const menuForeground = menuTextColor === 'Light' ? '#FFFFFF'
+        : menuTextColor === 'Dark' ? '#111827'
+        : getBrightness(menuBackground) < 160 ? '#FFFFFF' : '#111827';
     if (isDark) {
         const sidebarHover = mixColors(surface.sidebar, surface.tint, 0.12);
         const sidebarParentActive = mixColors(surface.sidebar, surface.tint, 0.18);
         const sidebarActive = mixColors(surface.sidebar, surface.tint, 0.28);
         setProperties(root, {
             "--sidebar-bg-color": surface.sidebar,
-            "--sidebar-text-color": surface.text,
+            "--sidebar-text-color": menuForeground,
             "--sidebar-hover-bg": sidebarHover,
             "--sidebar-active-bg": sidebarActive,
             "--sidebar-active-border": surface.borderStrong,
             "--sidebar-parent-active-bg": sidebarParentActive,
-            "--sidebar-active-text-color": getReadableAccent(profile.value, sidebarActive),
+            "--sidebar-active-text-color": menuForeground,
             "--sidebar-opened-title-bg": "transparent",
             "--sidebar-submenu-item-bg": "transparent",
             "--sidebar-submenu-hover-bg": sidebarHover,
@@ -679,7 +684,7 @@ function applySurfaceVars(profile, mode, interactiveProfile = profile) {
     } else {
         setProperties(root, {
             "--sidebar-bg-color": profile.value,
-            "--sidebar-text-color": profile.onPrimary,
+            "--sidebar-text-color": menuForeground,
             "--sidebar-hover-bg": getBrightness(profile.value) > 180
                 ? "rgba(15, 23, 42, 0.06)"
                 : "rgba(255, 255, 255, 0.15)",
@@ -692,7 +697,7 @@ function applySurfaceVars(profile, mode, interactiveProfile = profile) {
             "--sidebar-active-border": getBrightness(profile.value) > 180
                 ? "rgba(15, 23, 42, 0.22)"
                 : "rgba(255, 255, 255, 0.30)",
-            "--sidebar-active-text-color": profile.onPrimary,
+            "--sidebar-active-text-color": menuForeground,
             "--sidebar-opened-title-bg": "transparent",
             "--sidebar-submenu-item-bg": "transparent",
             "--sidebar-submenu-hover-bg": getBrightness(profile.value) > 180
@@ -805,7 +810,12 @@ export function setThemeColor(primaryColor, options = {}) {
         });
     }
 
-    applySurfaceVars(paletteProfile, mode, profile);
+    // 重应用主题（含模式切换、HMR）时保留已解析的个人菜单前景选择，不写全局设备存储。
+    const menuPreference = options.menuTextColor === undefined
+        ? root.getAttribute('data-mci-menu-text-color') : options.menuTextColor;
+    const menuTextColor = ({light:'Light',dark:'Dark',auto:'Auto'})[String(menuPreference || '').toLowerCase()] || 'Auto';
+    root.setAttribute('data-mci-menu-text-color', menuTextColor);
+    applySurfaceVars(paletteProfile, mode, profile, menuTextColor);
     return selectedProfile.value;
 }
 

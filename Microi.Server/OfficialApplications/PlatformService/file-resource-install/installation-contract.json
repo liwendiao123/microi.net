@@ -17,16 +17,19 @@
   "copiedObjectCount": 0,
   "policyFieldNames": [
     "FileServerBakThresholdGiB",
-    "FileServerBakWindowHours"
+    "FileServerBakWindowHours",
+    "FileServerBakSizeMiB"
   ],
   "genericPackageDefaults": {
     "FileServerBakThresholdGiB": null,
-    "FileServerBakWindowHours": 24
+    "FileServerBakWindowHours": 24,
+    "FileServerBakSizeMiB": null
   },
   "currentTenantRequestedPolicy": {
     "Tenant": "iTdos",
     "FileServerBakThresholdGiB": 1,
-    "FileServerBakWindowHours": 24
+    "FileServerBakWindowHours": 24,
+    "FileServerBakSizeMiB": 100
   },
   "configurationIsPreexisting": true,
   "configurationIsWrittenByThisManifest": false,
@@ -62,7 +65,7 @@
     }
   },
   "nativeCapabilityProbeRequired": true,
-  "minimumNativeServerVersion": "8.7.10",
+  "minimumNativeServerVersion": "8.7.12",
   "historicalPublicObjectAction": "PinHistoricalPublicObject",
   "publicObjectVerifiedByteProof": [
     "VerifiedSha256",
@@ -81,10 +84,10 @@
     "preserveExistingPauseOrDeletion": true
   },
   "sourceHashes": {
-    "descriptor": "4196f86bcccedcce491eaf3e85f1ed2f114d04c342f19804d7db91019730df6e",
-    "manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
+    "descriptor": "5f896ad685834d7c241cdda1893a55fa62817a3c186a1aabd43ce421c4f9d05d",
+    "manager": "7a384f898587f0de1ab26cc9e3949d88e8b768f8a6a8e2dbc5fa7866bc64ce78",
     "engines": {
-      "mci-file-resource-manager": "d0a9d6b6b5bbf745d62b67c23076144de9817418252b1757597db16b7c7970bd",
+      "mci-file-resource-manager": "7a384f898587f0de1ab26cc9e3949d88e8b768f8a6a8e2dbc5fa7866bc64ce78",
       "mci-file-resource-runtime": "7328f5b01d3484a56197ecde2aadef56e164700df49b5026e03fda5febc28093",
       "mci-file-resource-public-url": "b52a0313959a76286317de0319ea77794d120736c994279343bb3d2c7853e73d",
       "mci-file-resource-archive-download": "9afc1ac634b28ef238e98189adaa018de5d948ed5a309881c38aa4504701181b",
@@ -116,5 +119,5 @@
   "installMeaning": "Primary signed-state storage schema, metadata projections and Managed native wrappers. Installation alone does not configure credentials, register child-tenant jobs or prove active routing.",
   "officialMasterRule": "Maintain selected master metadata; do not invoke an app import/install engine on the official publishing source, including ValidateOnly.",
   "publishedPackageVersionChanged": false,
-  "manifestFileSha256": "e45ec93962c0579fb42808058892499971148d28736c442785e5ea9e1cc169a3"
+  "manifestFileSha256": "84a21267792f80abf332c1672ca128f811435a65e001ed3aa96c4ee0c5880861"
 }

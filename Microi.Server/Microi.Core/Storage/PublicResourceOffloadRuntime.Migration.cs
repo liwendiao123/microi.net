@@ -107,6 +107,8 @@ namespace Microi.net
                     ? previous.Value<long>("ObservedSinceUtc") : now, ["LastObservedAtUtc"] = now };
             PreservePersistentState(previous,state);
             PreserveCloudAliasLedger(previous,state,binding.ConfigHash);
+            if (previous?.Value<string>("ConfiguredSourceBinding") == current && previous["LargeObjectInventory"] is JObject sizeInventory)
+                state["LargeObjectInventory"] = sizeInventory.DeepClone();
             await GenericAwaitBudgetAsync(WriteDurableAsync(binding,key,state,collectorLease,token),token).ConfigureAwait(false);
             return state;
         }

@@ -13,11 +13,14 @@ export const policyFields = [
   field('FileServerBakWindowHours', '备用分流统计窗口（小时）', 'int', 'NumberText', {
     defaultValue: '24', description: '当前原生热点分流仅支持24小时完整北京时间自然日。历史榜单和不完整窗口不能冒充当前流量；备用绑定、阈值、原生副本与消费路径分别验收。',
   }),
+  field('FileServerBakSizeMiB', '大文件分流阈值（MiB）', 'decimal(18,6)', 'NumberText', {
+    defaultValue: '', description: '单文件严格超过此大小即进入NAS复制，无需等待流量；与完整日下载量阈值为或关系。100 MiB=104857600字节。留空或0关闭新的大小晋级；既有同源偏好持续，副本/ACL/版本校验及显式停用仍有效。需原生PublicResourceSizeQualification/1。',
+  }),
 ];
 
 export default {
   ownerAppId: 'app.microi.sys-log', protocol: 'ManagedFileResource/1',
-  minimumNativeServerVersion: '8.7.10', historicalPublicObjectAction: 'PinHistoricalPublicObject',
+  minimumNativeServerVersion: '8.7.12', historicalPublicObjectAction: 'PinHistoricalPublicObject',
   publicObjectVerifiedByteProof: ['VerifiedSha256', 'VerifiedSize'],
   runtimeRoutingEnabled: false, trustedCollectorsEnabled: false, replicaWorkersEnabled: false,
   nativeRuntimeProtocol: 'GenericPublicResourceRoutes/1', nativeCapabilityProbeRequired: true,

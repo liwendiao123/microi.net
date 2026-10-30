@@ -101,7 +101,7 @@ test('manager timeout matches the independently read master and leaves other eng
 });
 
 test('system settings expose GiB and 24h defaults without seeding this user threshold into other tenants', () => {
-  assert.deepEqual(policyFields.map(x => x.name), ['FileServerBakThresholdGiB', 'FileServerBakWindowHours']);
+  assert.deepEqual(policyFields.map(x => x.name), ['FileServerBakThresholdGiB', 'FileServerBakWindowHours', 'FileServerBakSizeMiB']);
   assert(policyFields.every(x => x.name.length <= 30), 'respect the live form-engine field-name length limit');
   const ids = [];
   for (const name of ['app.microi.sys-config.json', 'app.microi.saas-engine.json']) {

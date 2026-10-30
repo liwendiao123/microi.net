@@ -401,6 +401,7 @@ function validateEmbeddedBundle(candidate, label) {
   assertRelease(candidate?.Application?.AppKey === releaseContract.AppKey, `${label} AppKey 不正确`);
   assertRelease(candidate?.VersionNo === version, `${label} VersionNo 与唯一源码版本不一致`);
   assertRelease(candidate?.Application?.BuildVersion === version, `${label} Application.BuildVersion 不一致`);
+  assertRelease(candidate?.Application?.AppVersion === version, `${label} Application.AppVersion 不一致`);
   assertRelease(Number(candidate?.Application?.CurrentVersion) === applicationVersion, `${label} Application.CurrentVersion 不一致`);
   assertRelease(candidate?.AssetStoragePolicy?.Source === 'NotIncluded', `${label} 必须声明 Source=NotIncluded`);
   assertRelease(candidate?.AssetStoragePolicy?.Build === 'DatabaseOnly', `${label} 必须声明 Build=DatabaseOnly`);
@@ -543,9 +544,11 @@ bundle.AssetStoragePolicy = {
   ...(bundle.AssetStoragePolicy || {}),
   Source: 'NotIncluded',
   Build: 'DatabaseOnly',
+  Reason: '平台应用使用数据库内联运行时，避免对象存储路径变更引起404；镜像仅作为经过摘要校验的备用交付。',
 };
 bundle.Application.CurrentVersion = applicationVersion;
 bundle.Application.BuildVersion = version;
+bundle.Application.AppVersion = version;
 if (bundle.PackageAssets !== null
     && bundle.PackageAssets !== undefined
     && (typeof bundle.PackageAssets !== 'object' || Array.isArray(bundle.PackageAssets))) {

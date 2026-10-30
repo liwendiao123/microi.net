@@ -15,8 +15,8 @@ function sourceHash(value) {
 test("SaaS engine declares every changed legacy managed-engine baseline", () => {
   const fixtures = {
     admin_get_empty_database_sanitization_sql: {
-      // v1.6.7 六位 CSPRNG 初始密码；历史兼容基线保持原值。
-      current: "1576d1f393d109adefa869a2b7c4a9d53e0e792d104237b638d87a552a86783d",
+      // v1.6.14 完整有效平台快照、默认图标和授权接口闭包；历史兼容基线保持原值。
+      current: "be899285930135dff5539fe9835683f5482b5c1bd50575d34c3010b93def7426",
       base: "e4a57b281874338cea6cf7f324f4eaac766040f9f42ee56ea998f21d23d9471a",
       compatible: [
         "a9fdf1568db3de5401c7d8341adf241e1ffd10a47790934795f17bef37399d80",
