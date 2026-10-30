@@ -22,7 +22,7 @@ import { useData } from 'vitepress'
 import { createDeliveryFactoryBridge } from '../utils/delivery-factory-bridge.mjs'
 
 const { isDark } = useData()
-const baseEntry = 'https://static.itdos.com/itdos/micro-app/microi-ai-delivery-factory/index.html?embedded=1'
+const baseEntry = 'https://static.itdos.com/itdos/micro-app/microi-ai-delivery-factory/index.html?embedded=1&v=1.0.1'
 const poster = 'https://file.microi.net/itdos/official-docs/microi-ai-delivery-factory/202610/microi-story-factory-release-cover-6725387a8b0f.png'
 const entryOrigin = new URL(baseEntry).origin
 const entry = ref(baseEntry)
