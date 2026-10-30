@@ -7,6 +7,12 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 
 # Microi.Client 前台源码架构说明
 
+## 登录回跳与 iframe 地址编码
+
+- 退出、强制退出与登录回跳必须使用路由对象 `{path:'/login',query:{redirect:fullPath}}`，不能把 `fullPath` 拼接到 query 字符串。iframe 地址中的内层 `?`、`&`、`%` 属于目标地址，不能变成登录页或宿主的参数。
+- `src/utils/iframe-route.js` 统一规范 `/iframe/<encoded URL>`，已由 Vue Router 解码的 `params.Url` 不再二次解码。修复历史 raw iframe 链接时仍保存内层百分号语义，不修改目标业务参数；普通站内路由和外部跳转拒绝规则继续有效。
+- 真实回归覆盖编码地址打开、退出重登、直接刷新、历史 raw 链接、内层编码的 `&`/`/`/非ASCII与非法转义；同时确认页签标题、iframe真实src和内容可见，不能仅断言URL字符串相同。
+
 表单设计保存请求必须使用 `DiyCommon.GetOsClient()`，不能将导入表定义残留的 `OsClient`
 作为传输租户；元数据来源与当前会话租户是不同概念。回归应覆盖从另一租户迁入的表定义，
 验证表和字段保存成功且会话保持有效，不通过放宽后端租户鉴权修复。
