@@ -11,7 +11,7 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 
 ## 完整 AI 开发默认报表（强制）
 
-完整系统开发必须按需求主动设计基于界面引擎的业务统计、老板经营与领导管理报表，
+完整系统开发必须按需求主动设计业务统计、老板经营与领导管理报表，按微服务优先、原生能力满足时选界面引擎、HTML兼容最后的三方式规则选择展示技术，
 先把相应入口纳入菜单骨架，再接通真实数据并验收。详细范围与菜单切换流程读取
 [菜单先行与经营报表增补要求](../microi-system-delivery/references/progressive-01-标准工作流.md#菜单先行与经营报表增补要求强制)。
 局部修改只覆盖相关页面/指标，只读分析不创建页面。用户明确的范围优先。
@@ -53,7 +53,7 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 你正在为 Microi 吾码平台生成界面引擎页面的 JSON 数据。界面引擎页面由 `formData` 对象描述，用户导入 JSON 即可使用。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=page-engine-000 sha256=44233416e71cc6ff3712347308dadd26e55b14938b81b8a2401478c6bc14921b -->
+<!-- microi-progressive:chunk id=page-engine-000 sha256=c13482f5007ea2aa645d659c95566e0ce9740608d4a615eb494e64fedc8c5108 -->
 ## 设计器源码事件
 
 设计器选中事件只能在 `isDesignMode` 为真时执行 `preventDefault/stopPropagation` 和选中状态写入。运行和预览页面必须保留 HTML 链接、按钮与键盘激活的浏览器默认行为。链接使用实际授权菜单路由，保存后逐一点击验证，不以 JSON 中存在 href 代替跳转验收；回归入口为 `Microi.Client/tests/page-engine-runtime-click.spec.mjs`。
@@ -66,8 +66,23 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 触发多次；普通页面 JSON 生成不需要注册事件总线。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-001 sha256=57717991f9c7de557b524ec36fc9bdd716080b71b682439f1b6662b0b9b2f45c -->
+<!-- microi-progressive:chunk id=page-engine-001 sha256=9749827d05043d169e0755e03de437b67eed6c6468a907942146a892176297dc -->
 ## 核心数据结构
+
+### 原生视觉场景 scene
+
+需要精确还原渐变、透明重叠、玻璃材质、嵌套 Grid/Flex、悬停和鼠标高光时，可选原生 `scene`；复杂业务交互优先微服务。接口引擎返回 HTML 作为第三种兼容/分享选择。不能以 `browser/iframe/html` 包住完整看板后声称已交付原生界面引擎。选型需核对目标 PC 是否包含该组件，并以同视口截图验证，不承诺任意参考图自动一模一样。
+
+- `widgetParams[0]` 仍为 JSON 数据来源，`typeOptions.dataJson` 为静态数据或初始数据；`widgetParams[1]={sort:1,type:"scene",value:节点树}` 保存布局。远端只替换数据域，布局不随请求覆盖。
+- 原生节点：`block/grid/flex/text/icon/image/link/button/badge/metric/progress/chart/table/sparkline/divider`。`children` 嵌套最多 24 层；`repeat:"projects"` 按数组重复，子节点绑定 `$item/$index`；`text/value/option/style` 的 `{{path}}` 只读取自有数据路径，不执行表达式。`chart.option` 为 ECharts 声明或整个对象绑定。
+- 重复节点应声明 `repeatKey:"Id"` 等条目路径（也支持 `$item.Id`）；未声明时依次读取条目 `Id/id/key`，均无稳定身份才回退索引。VNode Key 同时包含设计节点身份和条目身份，重复数据键以发生序号消歧；不能让每个实例直接复用同一个设计节点 `id`。刷新与重排必须用真实 Vue renderer 验证原 DOM/组件身份随条目移动。
+- `style` 支持渐变、布局、字体、边界、透明、玻璃与几何；`darkStyle/tabletStyle/mobileStyle` 覆盖主题和 <1100/<768 宽度，`responsive:[{maxWidth,style}]` 配置其它断点。断点依据场景实际容器宽度，不依据保存时设备。`surface:"card/glass/soft/transparent"`、`hover:"lift"`、`pointer:"glow"`、`enter:"rise"` 为通用效果；`motion:"scan/drift/marquee/pulse"` 使用有限 CSS 动效，必须保留静态降级。
+- 场景根 `responsiveReference:"content"`（默认）使用组件内容宽度；需要与 iframe 原页面的 CSS media width 对齐时选 `scrollport`，以最近实际发生纵向滚动的 `overflow-y:auto/scroll` 祖先的 border-box 宽度判断断点，跳过只声明 auto 却随内容撑开的包装层，并在数据加载和尺寸变化后重新选择滚动口。实际节点仍按 100% 内容宽布局，不引入内层滚动、不把断点从 1024 随意改小；回归覆盖内容宽 1021／滚动口宽 1029 的滚动条临界情形。
+- `image.src/link.href` 只接受安全 HTTP(S) 或站内路由，无凭据 URL；样式禁止 `url()`、脚本、HTML。`button.action` 只接受 `refresh/fullscreen`，普通业务动作不要自行扩成可执行字符串。图表提示使用画布富文本，不把业务值解释为 HTML。
+- 需要与参考几何逐项对应时可选 `chart.renderer="vector"`，`option.type="donut/radar/line/hbars/vbars"`，输入 `data` 或 `xAxis/series`，以及可选 `valueScale/round/nameMap/centerLabel/legendA`。原生 SVG 全部由 Vue h 原语构建，不接收 SVG 正文；图标可用白名单 `shapes:[{type:"path",attrs:{d:"..."}}]`。表格列支持 `kind:"badge/code"` 和声明式 `cellStyle`；`dock:"content-bottom"` 限定吸底条在当前场景内容矩形内，不覆盖宿主导航。默认 ECharts 与矢量皮肤分别验收，不能仅凭数据相同声称视觉一致。
+- 场景自己承担表面和留白时设 `wrapperOption.surface="transparent"`，`widgetOption.height=0`，沿用内容高度；旧 pannel/tabs 和既有组件保持兼容。设计器“原生视觉场景”设置器提供节点树、布局/材质/高光、移动覆盖样式与完整节点 JSON。
+- MCP `microi_build_page_design` 的 `scene/dataApi` 参数可以构建完整外壳，`microi_validate_page_design` 校验节点与安全边界，保存仍使用 `microi_save_page_design` 及 CAS。保存成功不代表目标 PC 已升级；旧 PC 必须保留现有 `html` 短升级提示组件并设置 `widgetOption.fallbackFor:["scene"]`，新版能力存在时才隐藏提示。短升级提示不能承载看板正文。
+- 数据失败显式显示错误并保留旧数据，零值/缺失值/失败分开；基于真实 DTO 验证指标、图表、明细和刷新。截图验收同视口对比原参考、桌面/手机、浅/暗主题、键盘、减少动态、隐藏恢复和网络失败。平台回归入口：`Microi.Client/tests/page-engine-scene.spec.mjs`；MCP 协议回归：`microi.mcp/src/page-scene.test.ts`。
 
 ```
 formData（页面）
@@ -85,7 +100,7 @@ formData（页面）
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-002 sha256=6a1a85b40bcb5f8be694b0aad73a805083acd0d6fcd9cba36278dc9b51d24dcb -->
+<!-- microi-progressive:chunk id=page-engine-002 sha256=227ecf87086231eee28a9d91fde6a178a437e9196dd8f2ef1d14d53e5c5858df -->
 ## formConfig 页面全局配置
 
 ```json
@@ -103,7 +118,7 @@ formData（页面）
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-003 sha256=8afb75b0e4d85ab9f56a7ba018e1cc50f758d3e604683d8c38d5f0a45d53f135 -->
+<!-- microi-progressive:chunk id=page-engine-003 sha256=7bb7cb860f9330002f60748e93de3c639b157cddfd77b63ac8b19f0535306e65 -->
 ## 容器类型
 
 | type | label | 说明 |
@@ -158,7 +173,7 @@ formData（页面）
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-004 sha256=9c7c85bb0d25267d07e45d9abeb5691c2f0ffd9da233351cf2f448a9b848cea5 -->
+<!-- microi-progressive:chunk id=page-engine-004 sha256=66261254d94455648441bf3519a5c810ede60c64f341dce035f931e284f762ba -->
 ## 组件通用结构
 
 ```json
@@ -179,7 +194,7 @@ formData（页面）
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-005 sha256=c1e31dede775f14761182fc197cf428d494806c4503a622ffdad3d16d091d3e0 -->
+<!-- microi-progressive:chunk id=page-engine-005 sha256=e9667b97462c9089a72d2a407cfde00e873afe7d64593bf33ad49a523255b38d -->
 ## widgetParams 参数类型
 
 | type | 说明 | value 类型 |
@@ -194,7 +209,7 @@ formData（页面）
 | `radio` | 单选组 | `string` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-006 sha256=2c021e43f4f0d730da1f5a5cf6a2d314589435e2bb9ff573148c787538a8cc86 -->
+<!-- microi-progressive:chunk id=page-engine-006 sha256=7347b2b4290db41ae8c3ef128acc9854a5e17290268b8e274e771de47b8f752a -->
 ## 数据来源（widgetParams[0]）
 
 大多数组件的第一个参数（sort=0）是"数据来源"：
@@ -207,7 +222,7 @@ $ApiBase$/apiengine/{ApiEngineKey}
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=page-engine-007 sha256=4170c6e274fc773427057d8606c4800a5bbd5fabd62d63e931aaa388262a51e9 -->
+<!-- microi-progressive:chunk id=page-engine-007 sha256=5f2ed06aa1e0abbc5f968f026602d92f22f01836d76fdf502fd91ca0f945509b -->
 ## 运行态布局与滚动规范
 
 - 页面只保留一个主滚动容器：仪表盘、首页和嵌套界面优先继承最外层页面滚动；单个 `pannel`、`workcenter`、`diytable`、`diycalendar`、嵌套 `pageengine` 在运行态默认使用内容自适应高度和 `overflow: visible`，不得无条件设置 `overflow: auto`。

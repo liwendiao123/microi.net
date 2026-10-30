@@ -1,3 +1,4 @@
+import { buildScenePage, validatePageScene } from './page-scene.js';
 type JsonRecord = Record<string, unknown>;
 
 export type NormalizeResult = {
@@ -16,6 +17,7 @@ type PageBuildInput = {
   theme?: string;
   style?: string;
   dataApi?: string;
+  scene?: JsonRecord;
 };
 
 type PrintBuildInput = {
@@ -550,6 +552,10 @@ function scenarioData(scenario: string): {
 
 export function buildPageDesign(input: PageBuildInput): JsonRecord {
   const prompt = input.prompt || '';
+  if (input.scene) {
+    const style = `${prompt} ${input.style || ''}`;
+    return buildScenePage(input.scene, input.dataApi || '', /dark|深色|黑色/i.test(style) ? 'dark' : /light|浅色|亮色/i.test(style) ? 'light' : 'system');
+  }
   if (/平台首页|智能工作台|AI.*首页|首页.*AI|platform.*home/i.test(prompt)) {
     const dark = /dark|深色|黑色/.test(`${prompt} ${input.style || ''}`);
     const nativePanel = (title: string, type: string, span: number, params: JsonRecord[]) =>
@@ -932,6 +938,7 @@ export function normalizePageJsonObj(value: unknown): NormalizeResult {
           warnings.push(`wrapperList[${index}].widgetList[${widgetIndex}].widgetParams was missing and a safe data param was added.`);
         }
         const widgetPath = `wrapperList[${index}].widgetList[${widgetIndex}]`;
+        if (widgetRecord.type === 'scene') errors.push(...validatePageScene(asRecord((widgetRecord.widgetParams as unknown[])[1]).value, `${widgetPath}.widgetParams[1].value`));
         normalizePageWidgetDataJson(widgetRecord, widgetPath, warnings);
         minContentWidgetHeight = Math.max(
           minContentWidgetHeight,
