@@ -9,7 +9,8 @@ internal sealed class PanelTestDirectory : IDisposable
     private readonly string token = Guid.NewGuid().ToString("N");
     public PanelTestDirectory()
     {
-        var workspace = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../.."));
+        // 正式门禁使用隔离 artifacts 输出，不能用程序集的固定父级数推算源码根目录。
+        var workspace = Microi.Tests.Common.TestProjectPaths.WorkspaceRoot();
         if (!File.Exists(Path.Combine(workspace, "Microi.Server/Microi.Panel/Microi.Panel.csproj")))
             throw new InvalidOperationException("Cannot identify the source workspace.");
         Root = Path.Combine(workspace, ".tmp", "panel-unit-" + token);
