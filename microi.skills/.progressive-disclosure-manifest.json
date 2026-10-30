@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-30T18:28:26.712Z",
+  "generatedAt": "2026-10-30T19:27:31.483Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "c5dc5bbab0abd2951ad660b2ef3dc189e38febfe4a79fe2ee3980fd040404262",
-      "originalLines": 731,
+      "originalSha256": "588051c00f23832dfd95cab8aa58c8f57759a816b14e76164d8e2c42bddc4541",
+      "originalLines": 733,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 273,
+      "entryLines": 275,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "d7a04b564afd3d72dc4fc1c89e38b359dd579d5fe9c633e2513c3e16455b54ae",
-          "lines": 127,
+          "sha256": "e3952f5ff503da3ddb350f01feb9a4da153ba36c8a49e69cc1f52a660c458caa",
+          "lines": 129,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -2847,18 +2847,18 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "8b4b792f4b835835b261f10c8038c8f860fe6776f34c4b65f3aa35d03d4fa2e0",
-      "originalLines": 570,
+      "originalSha256": "1956e3a4478d814e38571f9c52481252426247092a1d85c6911bf72a04b80e75",
+      "originalLines": 577,
       "prefixSha256": "1371b6ca81fcf1b9cf12f30ed08624fef44a1f06650b986fd8b4d98c1f5475ba",
       "prefixBytes": 8303,
-      "entryLines": 240,
+      "entryLines": 247,
       "chunks": [
         {
           "id": "v8-security-000",
           "ordinal": 0,
           "destination": "v8-security/SKILL.md",
-          "sha256": "a6a4311b1a799ea4ed005b22c01cb8230509aaf09aeead5a17c8c46da74772c8",
-          "lines": 52,
+          "sha256": "0dfa03a03298161e6aa29dff18f68fdb00e4f0865cb7562fec090dcadd745c43",
+          "lines": 59,
           "heading": "0. 租户动态系统设置与密钥边界"
         },
         {
@@ -3257,11 +3257,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "dd5a43a6ca3b0f69c427977926ce2847dea3f94d897954a98692698eba11ba1b",
-      "originalLines": 732,
-      "prefixSha256": "00b7ba872178481cebc706075eb04fee8160b9fcad3941c4b65be9780ddbaa75",
-      "prefixBytes": 19369,
-      "entryLines": 193,
+      "originalSha256": "a594ed5a11fb3fd1c18b4efc5b206b68c1e95be759b4fd7755b825d3614b2966",
+      "originalLines": 759,
+      "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
+      "prefixBytes": 21649,
+      "entryLines": 199,
       "chunks": [
         {
           "id": "workspace-conventions-000",

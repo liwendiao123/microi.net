@@ -9,7 +9,10 @@ const serverRoot = path.resolve(skillsRoot, '../Microi.Server/Microi.AI');
 const project = fs.readFileSync(path.join(serverRoot, 'Microi.AI.csproj'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(skillsRoot, '.progressive-disclosure-manifest.json'), 'utf8'));
 const check = process.argv.includes('--check');
-const names = process.argv.slice(2).filter(value => value !== '--check');
+const allRegistered = process.argv.includes('--all-registered');
+const names = allRegistered
+  ? [...new Set([...project.matchAll(/Resource\\skill-([a-z0-9-]+)\.md/g)].map(match => match[1]))]
+  : process.argv.slice(2).filter(value => value !== '--check');
 if (!names.length) throw new Error('请显式指定本次需要同步的 Skill 名称。');
 const stripMarkers = text => text.replace(/<!--\s*\/?microi-progressive:[^>]*-->\r?\n?/g, '');
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
