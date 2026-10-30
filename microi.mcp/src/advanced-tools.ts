@@ -6,6 +6,7 @@ import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj } from '
 import { buildFileUploadConfig } from './file-upload-config.js';
 import { bindManifestExecutionClient, ManifestContextStore, type ManifestContextInput } from './manifest-context.js';
 import { validateManifestDeclarations } from './manifest-preflight.js';
+import { resolveMenuIconClass } from './menu-icons.js';
 
 type JsonRecord = Record<string, unknown>;
 type ToolContent = { type: 'text'; text: string };
@@ -2222,6 +2223,7 @@ function modulePayload(module: JsonRecord, tableIdByName: Map<string, string>, m
     Url: getString(module, 'url', 'Url'),
     Sort: getNumber(module, 'sort', 'Sort'),
     Icon: getString(module, 'icon', 'Icon'),
+    IconClass: resolveMenuIconClass(getString(module, 'name', 'Name'), getString(module, 'iconClass', 'IconClass'), getString(module, 'icon', 'Icon')),
     SearchFieldIds: getExplicitJsonString(module, 'searchFieldIds', 'SearchFieldIds') || resolvedFields.SearchFieldIds,
     TableDiyFieldIds: getExplicitJsonString(module, 'tableDiyFieldIds', 'TableDiyFieldIds') || resolvedFields.TableDiyFieldIds,
     SelectFields: getExplicitJsonString(module, 'selectFields', 'SelectFields') || resolvedFields.SelectFields,
@@ -2954,7 +2956,7 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
       modules: [{
         name: 'Orders',
         table: 'Biz_Order',
-        icon: 'Document',
+        iconClass: 'Tickets',
         listFields: ['OrderNo', 'CustomerName', 'OwnerName', 'Amount', 'Status', 'CreateTime'],
         searchFields: ['OrderNo', 'CustomerName', 'Status'],
         sortFields: ['CreateTime'],
@@ -3099,6 +3101,8 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
         relation: 'Required for JoinForm/TableChild. Use {cardinality:"1:1"|"N:1",targetTable,joinFieldName} for JoinForm, or {cardinality:"1:N",targetTable,childForeignKey,childModule,primaryTableFieldName:"Id"} for TableChild. Names are resolved to tenant ids only after resources exist; raw ids are not portable.',
       },
       modules: {
+        iconClass: 'Sidebar IconClass. Use a registered Element Plus name such as UserFilled, Goods, Calendar. Omitted values are inferred by business meaning or stable name hash. Repeated creation preserves an existing icon.',
+        icon: 'Desktop image Icon URL/attachment JSON. Independent from sidebar IconClass; legacy CSS icon names remain compatible.',
         workflow: '流程模块设置 openType=WorkFlow，并用 flowName 引用同一 Manifest 内已启用流程；生成后自动写入 sys_menu.FlowDesignId。引用现有流程时传精确 flowDesignId。模块 table/diyTableId 必须与 wf_flowdesign.TableId 相同。',
         table: 'Bind by table name. The generator resolves the table Id after create/refresh schema.',
         hasChild: 'For a hidden TableChild carrier module set display=0, appDisplay=0 and hasChild=0 explicitly.',

@@ -73,6 +73,13 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 
 ## 上传字段配置（AI 生成时强制）
 
+- `ImgUpload`、`FileUpload` 的物理字段与 `diy_field.Type` 必须使用 `mediumtext`，已有 `longtext`
+  保持原类型。单图、单文件也保存附件描述 JSON，文件名、路径、大小与权限信息可能超过
+  `varchar(255)`，不能按数量推断短字段长度。遇到 `Data too long for column`，先回读真实列、
+  控件元数据和索引，通过 `microi_update_field` 扩容，再导出/回读物理列；禁止截断 JSON、
+  只改元数据或缩小已有大文本列。报表/虚拟字段没有物理表时保留其边界，不为修长度重建旧表。
+  官方字段同时同步责任应用和基础空库包的字段、PhysicalColumns 与建表 DDL，保留租户值。
+
 - 需要逐附件角色权限时，在 `Config.FileUpload` 设置 `EnableRolePermission:true` 和 `Limit:true`；
   `HideUnauthorizedFiles`（隐藏无权行）、`ShowUnauthorizedFileName`（显示无权名称）、
   `DisableRoleInheritance`（关闭角色继承）均为 boolean，默认 false。未启用的旧字段保持兼容。

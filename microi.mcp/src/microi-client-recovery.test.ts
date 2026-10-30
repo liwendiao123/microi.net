@@ -793,7 +793,7 @@ test('createModule completes and verifies MicroService menu linkage after the id
       const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
       requests.push({ url, body });
       if (url.endsWith('/api/V8Engine/CreateModule')) {
-        return jsonResponse({ Code: 1, Data: { ModuleId: 'menu-1', Url: '/micro-app/mcp-ai-vue-test/context-test' }, Msg: '' });
+        return jsonResponse({ Code: 1, Data: { ModuleId: 'menu-1', Url: '/micro-app/mcp-ai-vue-test/context-test', IconClass: 'Calendar' }, Msg: '' });
       }
       if (url.endsWith('/api/V8Engine/UpdateModule')) {
         return jsonResponse({ Code: 1, Data: { ModuleId: 'menu-1' }, Msg: '' });
@@ -803,6 +803,7 @@ test('createModule completes and verifies MicroService menu linkage after the id
           Code: 1,
           Data: {
             Id: 'menu-1',
+            IconClass: 'Calendar',
             IsMicroiService: 1,
             OpenType: 'MicroService',
             ComponentName: 'MicroService',
@@ -820,6 +821,7 @@ test('createModule completes and verifies MicroService menu linkage after the id
 
     const result = await createClient().createModule({
       Name: '上下文测试',
+      IconClass: 'Calendar',
       ParentId: 'test-parent',
       OpenType: 'MicroService',
       ComponentName: 'MicroService',
@@ -836,7 +838,7 @@ test('createModule completes and verifies MicroService menu linkage after the id
     assert.equal((result.Data as Record<string, unknown>).MicroServiceBindingVerified, true);
     assert.equal(requests.filter(request => request.url.endsWith('/api/V8Engine/CreateModule')).length, 1);
     assert.equal(requests.filter(request => request.url.endsWith('/api/V8Engine/UpdateModule')).length, 1);
-    assert.equal(requests.filter(request => request.url.endsWith('/api/V8Engine/GetModule')).length, 1);
+    assert.equal(requests.filter(request => request.url.endsWith('/api/V8Engine/GetModule')).length, 2);
     const update = requests.find(request => request.url.endsWith('/api/V8Engine/UpdateModule'))?.body;
     assert.equal(update?.MicroServicePageId, 'page-1');
     assert.equal(update?.MicroServiceRoutePath, '/context-test');

@@ -1,6 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { resolveMenuIconClass } from './menu-icons.js';
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
@@ -3545,7 +3546,7 @@ export class MicroiClient {
     ComponentName?: string; ComponentPath?: string;
     Display?: number; AppDisplay?: number; HasChild?: number;
     OpenType?: string; FlowDesignId?: string; Url?: string; Sort?: number;
-    Icon?: string; SearchFieldIds?: string; TableDiyFieldIds?: string;
+    Icon?: string; IconClass?: string; SearchFieldIds?: string; TableDiyFieldIds?: string;
     DefaultOrderBy?: string; SqlWhere?: string;
     MenuBadgeEnabled?: number; MenuBadgeApiEngineKey?: string;
     EnableViewSchema?: number; ViewSchemaVersion?: string;
@@ -3565,9 +3566,11 @@ export class MicroiClient {
     MicroServiceRoutePath?: string;
     MicroServiceKey?: string;
   }): Promise<ApiResponse> {
+    const desiredIconClass = resolveMenuIconClass(data.Name, data.IconClass, data.Icon);
     const result = await this.post(API.CREATE_MODULE, {
       OsClient: this.config.osClient,
       ...data,
+      IconClass: desiredIconClass,
       Display: data.Display ?? 1,
       AppDisplay: data.AppDisplay ?? 1,
     });
@@ -3580,8 +3583,6 @@ export class MicroiClient {
       || data.MicroServiceRoutePath,
     );
     const hasWorkflowBinding = data.OpenType === 'WorkFlow';
-    if (!hasMicroServiceBinding && !hasWorkflowBinding) return result;
-
     const responseData = result.Data && typeof result.Data === 'object'
       ? result.Data as Record<string, unknown>
       : {};
@@ -3590,8 +3591,21 @@ export class MicroiClient {
       return {
         Code: 0,
         Data: { CreateResponse: result.Data },
-        Msg: '菜单已创建，但返回结果缺少 ModuleId，无法写入并回读流程或微服务关联字段。',
+        Msg: '菜单已创建，但返回结果缺少 ModuleId，无法回读侧栏图标与页面关联字段。',
       };
+    }
+
+    // 旧后端忽略 IconClass。先回读再补齐，重跑创建时保留已有图标；显式改图标走 UpdateModule。
+    const current = await this.getModule(moduleId, this.readbackOptions(`回读菜单图标 ${moduleId}`));
+    if (current.Code !== 1 || !current.Data || typeof current.Data !== 'object') {
+      return { Code: 0, Data: { ModuleId: moduleId, CreateResponse: result.Data }, Msg: '菜单已创建，但侧栏图标回读失败。' };
+    }
+    const savedIconClass = String((current.Data as Record<string, unknown>).IconClass || '');
+    const preserveExistingIcon = responseData.Skipped === true && Boolean(savedIconClass.trim());
+    const iconPatch = !preserveExistingIcon && savedIconClass !== desiredIconClass
+      ? { IconClass: desiredIconClass } : {};
+    if (!hasMicroServiceBinding && !hasWorkflowBinding && !Object.keys(iconPatch).length) {
+      return { ...result, Data: { ...responseData, IconClass: savedIconClass, IconClassVerified: true } };
     }
 
     const bindingPatch: Record<string, unknown> = hasWorkflowBinding ? {
@@ -3599,7 +3613,7 @@ export class MicroiClient {
       OpenType: 'WorkFlow',
       DiyTableId: data.DiyTableId,
       FlowDesignId: data.FlowDesignId,
-    } : {
+    } : hasMicroServiceBinding ? {
       ModuleId: moduleId,
       IsMicroiService: 1,
       OpenType: data.OpenType || 'MicroService',
@@ -3609,7 +3623,8 @@ export class MicroiClient {
       MicroServiceId: data.MicroServiceId,
       MicroServicePageId: data.MicroServicePageId,
       MicroServiceRoutePath: data.MicroServiceRoutePath,
-    };
+    } : { ModuleId: moduleId };
+    Object.assign(bindingPatch, iconPatch);
     const bindingResult = await this.updateModule(bindingPatch);
     if (bindingResult.Code !== 1) {
       return {
@@ -3626,7 +3641,9 @@ export class MicroiClient {
       ...result,
       Data: {
         ...responseData,
-        ...(hasWorkflowBinding ? { WorkflowBindingVerified: true } : { MicroServiceBindingVerified: true }),
+        IconClass: preserveExistingIcon ? savedIconClass : desiredIconClass,
+        IconClassVerified: true,
+        ...(hasWorkflowBinding ? { WorkflowBindingVerified: true } : hasMicroServiceBinding ? { MicroServiceBindingVerified: true } : {}),
         BindingVerification: bindingResult.Data,
       },
     };
