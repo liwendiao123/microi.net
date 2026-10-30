@@ -18,13 +18,18 @@
       <text v-if="readonly && !items.length" class="mci-media-uploader__empty">-</text>
     </view>
     <text v-if="!readonly && uploadSummary" class="mci-media-uploader__summary">{{ uploadSummary }}</text>
+    <view v-if="previewVideoUrl" class="mci-media-uploader__video-preview" @tap.stop>
+      <video class="mci-media-uploader__preview-player" :src="previewVideoUrl" controls autoplay @error="previewVideoError" />
+      <button class="mci-media-uploader__preview-close" @tap.stop="previewVideoUrl = ''">关闭预览</button>
+    </view>
   </view>
 </template>
 
 <script>
 import { V8 } from '@/utils/request.js'
 import { normalizeUploadItems } from '@/platform/display.js'
-import { previewDocument } from '@/platform/document-preview.mjs'
+import { previewAttachment } from '@/platform/attachment-preview.mjs'
+import { chooseUploadVideo } from '@/platform/video-picker.mjs'
 
 function parseValue(value) {
   return normalizeUploadItems(value)
@@ -43,7 +48,7 @@ export default {
   },
   emits: ['update:modelValue', 'change', 'upload-state'],
   data() {
-    return { items: [], uploading: false, syncing: false, lastEmittedValue: null, uploadGeneration: 0, uploadSequence: 0 }
+    return { items: [], previewVideoUrl: '', uploading: false, syncing: false, lastEmittedValue: null, uploadGeneration: 0, uploadSequence: 0 }
   },
   watch: {
     modelValue: {
@@ -81,6 +86,7 @@ export default {
   methods: {
     async syncItems() {
       if (this.syncing) return
+      this.previewVideoUrl = ''
       this.syncing = true
       try {
         const rows = parseValue(this.modelValue)
@@ -127,19 +133,11 @@ export default {
         return
       }
       if (this.mediaType === 'video') {
-        // 视频使用相册/拍摄入口；取消、拒绝授权或端能力缺失均不能回退聊天文件。
-        if (typeof uni.chooseVideo !== 'function') {
-          uni.showToast({ title: '当前端暂不支持视频选择', icon: 'none' })
-          return
-        }
-        uni.chooseVideo({
-          sourceType: ['album', 'camera'],
-          compressed: true,
-          success: (result) => this.uploadFiles([{ tempFilePath: result.tempFilePath, size: result.size, name: result.name }]),
-          fail: (error) => {
-            if (!/cancel/i.test(error?.errMsg || '')) uni.showToast({ title: '视频选择失败，请检查相册或相机权限后重试', icon: 'none' })
-          }
-        })
+        let weixinRuntime = null
+        // #ifdef MP-WEIXIN
+        weixinRuntime = typeof wx === 'undefined' ? null : wx
+        // #endif
+        chooseUploadVideo(uni, weixinRuntime, (files) => this.uploadFiles(files))
         return
       }
       const remaining = Math.max(1, this.maxCount - this.items.length)
@@ -234,6 +232,7 @@ export default {
       }
     },
     remove(index) {
+      if (this.items[index]?.url === this.previewVideoUrl) this.previewVideoUrl = ''
       this.items.splice(index, 1)
       this.emitValue()
       this.emitUploadState()
@@ -280,7 +279,11 @@ export default {
       this.$emit('upload-state', this.currentUploadState())
     },
     previewFile(item) {
-      return previewDocument(item, uni)
+      return previewAttachment(item, uni, url => { this.previewVideoUrl = url })
+    },
+    previewVideoError() {
+      this.previewVideoUrl = ''
+      uni.showToast({ title: '视频播放失败，请检查文件格式或重新上传', icon: 'none' })
     },
     emitValue() {
       const savedItems = this.items.filter((item) => item && item.Path && item.uploadState !== 'checking' && item.uploadState !== 'uploading' && item.uploadState !== 'queued').map((item) => {
@@ -314,6 +317,9 @@ export default {
 </script>
 
 <style scoped>
+.mci-media-uploader__video-preview { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 24rpx; background: rgba(0,0,0,.94); }
+.mci-media-uploader__preview-player { width: 100%; height: 60vh; }
+.mci-media-uploader__preview-close { color: #fff; background: #35434a; font-size: 28rpx; }
 .mci-media-uploader__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14rpx; }
 .mci-media-uploader__grid--circle { grid-template-columns: minmax(0, 1fr); }
 .mci-media-uploader__item,

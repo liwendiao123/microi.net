@@ -22,6 +22,17 @@ function fixture(handler = () => null, options = {}) {
 }
 const confirm = async () => true
 
+test('刷新接纳同编号终态解除旧锁；空列表及另一条指令不能误解除', async () => {
+  let value = { ...descriptor(), PendingCommand: command({ Operation: 'week-schedule' }) }
+  const { session } = fixture(() => ({ Code: 1, Data: value }))
+  await session.inspect(); assert.equal(session.state.uncertainId, commandId)
+  value = descriptor(); await session.inspect(); assert.equal(session.state.uncertainId, commandId)
+  value = { ...descriptor(), LatestCommand: command({ CommandId: 'another-id', Terminal: true }) }
+  await session.inspect(); assert.equal(session.state.uncertainId, commandId)
+  value = { ...descriptor(), LatestCommand: command({ Terminal: true, Success: true }) }
+  await session.inspect(); assert.equal(session.state.uncertainId, ''); assert.equal(session.state.command.Success, true)
+})
+
 test('设备资料动作固定完整定义中的资料分组，切换 IoT/售后 Tab 不会重定位', () => {
   const definition = { relatedGroups: [
     { key: 'basic', name: '设备信息', tabKey: 'base', fields: [{ Name: 'ShebeiBH' }] },
@@ -42,10 +53,21 @@ test('按钮同时遵守字段角色/显隐、所属 Tab 与后端能力，不�
   assert.equal(deviceControlFields(definition, {}, 'base').length, 0)
   const projected = deviceControlActions(deviceControlFields(definition, {}, 'iot'), { Capabilities: { Operations: ['power-on', 'filter-reset', 'arbitrary-code'] } })
   assert.deepEqual(projected.map(item => item.key), ['power-on', 'filter-reset'])
-  for (const patch of [{ Visible: 0 }, { AppVisible: 0 }, { visible: false }, { IsDeleted: 1 }, { BindRole: '["revoked"]' }]) {
+  for (const patch of [{ Visible: 0, AppVisible: undefined }, { AppVisible: 0 }, { visible: false }, { IsDeleted: 1 }, { BindRole: '["revoked"]' }]) {
     const result = deviceControlFields({ fields: [{ ...fields[0], ...patch }] }, {}, 'iot')
     assert.equal(result.length, 0)
   }
+})
+
+test('每周定时入口由后台字段决定，不被即时控制能力列表吞掉', () => {
+  const field = { Name: 'IoTControlSchedule', Label: '每周定时开关机', Component: 'Button', AppVisible: 1, formTabKey: 'iot', BindRole: '["operator"]' }
+  const definition = { fields: [field] }
+  const user = { Id: 'user', RoleIds: ['operator'] }
+  assert.deepEqual(deviceControlActions(deviceControlFields(definition, user, 'iot'), {}).map(action => action.key), ['week-schedule'])
+  assert.equal(deviceControlFields(definition, { RoleIds: ['other'] }, 'iot').length, 0)
+  assert.equal(deviceControlFields({ fields: [{ ...field, AppVisible: 0 }] }, user, 'iot').length, 0)
+  assert.equal(deviceControlFields(definition, user, 'base').length, 0)
+  assert.equal(deviceControlFields({ fields: [{ ...field, Visible: 0, AppVisible: 1 }] }, user, 'iot').length, 1)
 })
 
 test('确认后先准备再下发，只展示同一编号的设备确认；双击只提交一次', async () => {

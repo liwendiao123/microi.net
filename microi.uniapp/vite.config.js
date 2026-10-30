@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
+import { mpCompactRegionData } from './scripts/lib/compact-region-data.cjs'
 
 /**
  * 微信小程序环境兼容插件
@@ -79,6 +80,7 @@ function mpPatchEncryptlong() {
 export default defineConfig({
   plugins: [
     uni(),
+    mpCompactRegionData(),
     mpPatchEncryptlong()
   ]
 })

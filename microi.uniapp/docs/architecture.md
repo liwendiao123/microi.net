@@ -244,6 +244,17 @@ mtime 不变，并覆盖夹具激活失败后的恢复和清理。否则即使�
 
 ## 验收矩阵
 
+IoT 详情的原生控制适配从实时字段定义读取按钮名称、顺序、移动端显隐、角色和只读状态。
+即时控制再与设备能力取交集；定时计划属于独立编辑入口，使用定时接口自身的能力判断，
+不能由即时指令列表过滤。设备控制现有后台管理员授权仍由后端复核。定时面板沿用
+`xjy-device-iot-schedule` 的草稿、准备、派发和原编号查询，取消不写入，结果未知不自动重发。
+
+`mci-join-form` 以完整换行展示快照，长编号、地址和周计划占整行。租户插件通过
+`getRelatedPresentation({ snapshot }, field)` 的 `snapshotSections/snapshotNotes` 提供精简呈现；
+业务口径、单位、零值和未知状态均保留，说明仅折叠。`check:device-detail-actions` 包含控制、
+定时计划和长字段回归。`visual:xjy` 可选 `XJY_VISUAL_IOT_READ_FIXTURE`，使用只读回读数据
+验证真实字段排版；视觉夹具拒绝所有设备写入。
+
 平台层变更至少验证：
 
 ```bash
