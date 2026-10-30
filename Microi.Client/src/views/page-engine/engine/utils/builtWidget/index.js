@@ -32,3 +32,4 @@ export { aiengine } from './aiengine';
 export { homeoverview } from './homeoverview';
 export { pageengine } from './pageengine';
 export { workcenter } from './workcenter';
+export { scene } from './scene';
