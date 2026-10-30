@@ -275,8 +275,10 @@ if (Test-Path -LiteralPath $desktopPackage) {
 # 自动发现平台统一入口、平台内置应用包和 PC 端的 node:test 回归；新增测试不依赖手工清单。
 $nodeRegressionArguments = @((Join-Path $testRoot 'run-node-regressions.mjs'), $ResultsDirectory)
 if ($Mode -eq 'PlatformRelease' -and -not $AllPlatformTests) { $nodeRegressionArguments += '--regular-platform' }
-node @nodeRegressionArguments
-if ($LASTEXITCODE -ne 0) { throw "Discovered Node regression gate failed with exit code $LASTEXITCODE." }
+if ($Mode -ne 'PlatformRelease') {
+    node @nodeRegressionArguments
+    if ($LASTEXITCODE -ne 0) { throw "Discovered Node regression gate failed with exit code $LASTEXITCODE." }
+}
 
 $v8Test = Join-Path $testRoot "V8\empty-database-sanitization.test.mjs"
 $v8Repository = Join-Path (Split-Path -Parent $serverRoot) "Microi-V8-Engine"
@@ -422,6 +424,12 @@ dotnet test $project `
     --collect "XPlat Code Coverage" `
     -m:1
 if ($LASTEXITCODE -ne 0) { throw "$Mode component regression tests failed with exit code $LASTEXITCODE." }
+
+# 平台发布先证明 C# 可编译且组件执行成功，再启动耗时的四组 Node 回归；范围和断言原样保留。
+if ($Mode -eq 'PlatformRelease') {
+    node @nodeRegressionArguments
+    if ($LASTEXITCODE -ne 0) { throw "Discovered Node regression gate failed with exit code $LASTEXITCODE." }
+}
 
 if ($AllPlatformTests -or $PlatformFrontendTests) {
     try {

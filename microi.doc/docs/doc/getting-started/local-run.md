@@ -166,6 +166,9 @@ node Microi.Server/tools/platform-release-runtime.mjs dry-preflight <工作区�
 
 新完整发布仍默认递增版本一次。中断后按脚本给出的会话路径恢复：
 
+`PlatformRelease` 先执行 C# 编译和组件测试，再执行四组平台 Node 回归；编译失败会在
+启动耗时 Node 组之前返回。所选用例、零跳过要求和最终产物门禁保持完整。
+
 ```sh
 bash Microi一键编译发布.sh --platform-release
 # 修复失败步骤后，使用本轮提示的原会话文件：

@@ -208,6 +208,7 @@ return 1";
                 ["ConfiguredSourceBinding"] = GenericSourceBinding(binding) };
         }
 
+        // 合并后的唯一入口：成功版本与 Changed 草稿都由下方当前提交证明校验，旧重复实现不能绕过它。
         internal static JObject BuildCommittedPublicWebManifest(string tenant, string appKey, JObject application, JObject version)
         {
             var type = application?.Value<string>("ApplicationType");
@@ -272,45 +273,6 @@ return 1";
             if (services?.Count != 1 || !(services[0] is JObject service))
                 throw new InvalidOperationException("CurrentPublicApplicationNotUnique");
             return service;
-        }
-
-        internal static JObject BuildCommittedPublicWebManifest(string tenant, string appKey, JObject application, JObject version)
-        {
-            var type = application?.Value<string>("ApplicationType");
-            if (!(type == "Web" || type == "UniApp") || version == null
-                || application.Value<string>("Status") != "Published" || application.Value<string>("BuildStatus") != "Success"
-                || (application["IsPublic"]?.Type != JTokenType.Null && application["IsPublic"] != null && application.Value<int>("IsPublic") != 1)
-                || application.Value<int>("PublishProtocolVersion") != 3 || application.Value<string>("PublishState") != "Completed"
-                || application.Value<string>("AppKey") != appKey
-                || string.IsNullOrWhiteSpace(application.Value<string>("Id"))
-                || application.Value<string>("Id") != version.Value<string>("AppId")
-                || application.Value<string>("CommittedPublishVersionId") != version.Value<string>("Id")
-                || version.Value<int>("PublishProtocolVersion") != 3 || version.Value<string>("PublishState") != "Completed")
-                throw new InvalidOperationException("CommittedPublicWebRuntimeRequired");
-            var name = version.Value<string>("VersionNo");
-            var fingerprint = version.Value<string>("RequestFingerprint");
-            if (!PublicResourceOffloadProtocol.Identifier(tenant,64) || !PublicResourceOffloadProtocol.Identifier(appKey)
-                || !PublicResourceOffloadProtocol.AssetPath(name) || name.Contains('/') || !PublicResourceOffloadProtocol.Hash(fingerprint))
-                throw new InvalidOperationException("CommittedPublicWebIdentityRequired");
-            var prefix = "microi/application-assets/v3/tenants/" + tenant.ToLowerInvariant()
-                + "/kinds/runtime/apps/" + appKey + "/releases/" + name + "/requests/" + fingerprint;
-            if (version.Value<string>("ReleasePrefix") != prefix)
-                throw new InvalidOperationException("CommittedPublicWebPrefixMismatch");
-            var assets = JArray.Parse(version.Value<string>("AssetManifestJson") ?? "[]");
-            if (assets.Count == 0 || assets.Count > 10000) throw new InvalidOperationException("CompletePublicManifestRequired");
-            var selected = new JArray();
-            foreach (var item in assets.OfType<JObject>())
-            {
-                var asset = (JObject)item.DeepClone();
-                if (!PublicResourceOffloadProtocol.AssetPath(Text(asset,"Path","path")))
-                    throw new InvalidOperationException("AuthoritativePublicAssetRequired");
-                // FilePathName 只由不可变版本身份重算，不接受清单中的任意源 URL/对象覆盖。
-                asset["FilePathName"] = prefix + "/assets/" + Text(asset,"Path","path");
-                selected.Add(asset);
-            }
-            if (assets.Count != selected.Count) throw new InvalidOperationException("CompletePublicManifestRequired");
-            return new JObject { ["BuildVersion"] = name, ["StorageMode"] = "file",
-                ["AssetManifestJson"] = new JObject { ["Assets"] = selected }.ToString(Formatting.None) };
         }
 
         /// <summary>
