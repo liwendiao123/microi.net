@@ -306,7 +306,23 @@ url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3
 1. 回读现有 API/Web 容器的 Compose project、配置文件和镜像，静态校验 API 十项启动配置及数据库连接串结构；先把 Compose、容器元数据和旧镜像恢复点保存到应用编排目录的 `.repair-backups/<时间>/`。
 2. 创建/复用 `microi` 共享 bridge 网络，将脚本新装的数据库、Redis、MongoDB、MinIO 容器接入该网络；通过安装标签识别已有 MySQL/MinIO，保留外部连接串、host-gateway 和 SaaS 存储配置，不查找或重建对应容器。如果脚本管理的数据库连接串缺少用户、密码或端口，修复器会从唯一匹配的现有数据库容器安装环境中恢复完整连接串，全程不输出密码；无法精确匹配容器或凭据时会在删除应用容器前停止。
 3. 检测运行中的 Microi.Panel 或旧 Microi.Ops，存在时拒绝并行修复；先在面板确认无活动任务并切为手动，再明确停止 Ops 才能使用命令行救援。按现场 Compose 与 `docker-compose.ops.yml` 镜像覆盖拉取镜像，临时停止原本正在运行的旧 Watchtower，只删除并重建 `microi-install-api`、`microi-install-client` 两个无状态应用容器，从而接管丢失标签或归属漂移造成的同名容器冲突。
-4. 重建后回读十项启动配置和 `microi` 网络，依次验证 API liveness、readiness；失败时自动尝试用修复前镜像恢复。最后只恢复原本正在运行的旧 Watchtower；本来关闭的自动更新器保持关闭。
+4. 重建后回读十项启动配置和 `microi` 网络，从**实际 API 容器**检查依赖名称解析，再验证 API liveness、readiness；失败时自动尝试用修复前镜像恢复。最后只恢复原本正在运行的旧 Watchtower；本来关闭的自动更新器保持关闭。
+
+#### MySQL 已还原，API 仍报 `DatabaseHostInvalid`
+
+如果日志先显示 MySQL 就绪、数据库还原和 root 权限检查通过，随后 API 报
+`The host name or IP address is invalid`，应检查 API 容器的名称解析。
+临时 MySQL 客户端连接成功，不能证明 API 容器的 DNS 同样正常；
+此时不要重新导入数据库或删除数据目录，下载最新版后执行上面的 `--repair-app`。
+
+安装器会在实际 API 容器内用 `getent` 核对数据库、Redis、MongoDB 的地址。
+正常解析时不改编排；异常时只为安装器管理的依赖写入 `extra_hosts`，
+地址来自 Docker 对 `microi` 网络的实时回读。先备份、校验编排，再仅重建 API
+并复测；失败恢复原编排。已有外部数据库的地址、密码和授权保持原样。
+
+该兜底绑定的是检查时的容器地址。以后重建数据库、Redis 或 MongoDB 导致地址变化时，
+应再次执行 `--repair-app` 刷新映射。解析通过仍需后续 API 检查与实际登录验收；
+缺少 `getent`、依赖不在同一网络或地址异常时会明确停止，不冒充修复完成。
 
 > 该命令不会删除或重建主数据库、Redis、MongoDB、MinIO 容器，不会删除它们的数据目录或 Docker volume，也不会改动客户已有 MySQL/MinIO 服务，更不会执行 `docker compose down -v`。API、Web 前端重建时会有短暂中断。宝塔标准编排目录存在而应用编排仅位于 `/microi/compose` 时，修复器会把已经完整解析的应用配置恢复到宝塔目录后再重建，使编排重新可管理。
 

@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-10-30 01:37:00
+# 版本：v2026-10-30 14:40:24
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1341,7 +1341,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-10-30 01:37:00"
+SCRIPT_VERSION="v2026-10-30 14:40:24"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -2209,6 +2209,125 @@ EOF
   fi
 }
 
+# 临时 MySQL 客户端只能证明其自身的网络。必须在实际 API 的网络命名空间
+# 用 libc 解析依赖；DNS 异常时仅对安装器管理的容器生成受限 /etc/hosts 兜底。
+ensure_api_dependency_resolution() {
+  (
+  local compose_file="$1" project_name="${2:-microi-install-app}"
+  local mode db_conn host ip status attempt octet temp='' backup=''
+  local original_hash
+  local -a hosts=(microi-install-redis microi-install-mongodb) addresses=() broken=()
+  original_hash=$(cksum < "${compose_file}") || return 1
+  if [ "$(docker inspect microi-install-api --format '{{if index .NetworkSettings.Networks "microi"}}yes{{end}}' 2>/dev/null)" != yes ]; then
+    echo 'Microi：错误：实际 API 容器未接入 microi 网络，不能验收数据库连接。' >&2
+    return 1
+  fi
+  mode=$(docker inspect microi-install-api --format '{{ index .Config.Labels "com.microi.database.mode" }}' 2>/dev/null) || return 1
+  if [ "${mode}" != external ]; then
+    db_conn=$(repair_read_container_environment_value microi-install-api OsClientDbConn) || return 1
+    # 安装器生成的服务器字段固定在首位；只匹配开头，避免把含分号的密码
+    # 中伪装的 Server= 当成容器归属。非标准排列失败关闭，不猜测或重写凭据。
+    for host in microi-install-mysql57 microi-install-mysql80 microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17; do
+      if printf '%s' "${db_conn}" | grep -Eiq "^[[:space:]]*(Data Source|Server|Host)[[:space:]]*=[[:space:]]*${host}([,;]|$)"; then
+        hosts+=("${host}")
+        break
+      fi
+    done
+    if [ "${#hosts[@]}" -ne 3 ]; then
+      echo 'Microi：错误：无法唯一识别安装器管理的主数据库容器；未输出或修改连接串。' >&2
+      return 1
+    fi
+  fi
+
+  api_resolves_to() {
+    local target="$1" expected="$2" output='' code=0 failure_code=1 n
+    for n in 1 2 3; do
+      if output=$(docker exec microi-install-api /bin/sh -c \
+        'command -v getent >/dev/null 2>&1 || exit 127; getent ahosts "$1"' microi-api-dns "${target}" 2>/dev/null); then
+        failure_code=1
+        if printf '%s\n' "${output}" | awk -v expected="${expected}" '$1 == expected {found=1} END {exit !found}'; then return 0; fi
+      else
+        code=$?
+        [ "${code}" != 127 ] || return 127
+        # getent 的 2 才表示名称未找到；exec/daemon 故障不能伪装成 DNS 异常。
+        if [ "${code}" = 2 ]; then failure_code=1; else failure_code=126; fi
+      fi
+      [ "${n}" = 3 ] || sleep 1
+    done
+    return "${failure_code}"
+  }
+
+  for host in "${hosts[@]}"; do
+    ip=$(docker inspect "${host}" --format '{{with index .NetworkSettings.Networks "microi"}}{{.IPAddress}}{{end}}' 2>/dev/null) || return 1
+    # 地址只信任 Docker 对同一命名网络的实时回读，不信任 DNS、用户输入或其它网卡。
+    if ! [[ "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+      echo "Microi：错误：${host} 缺少合法的 microi IPv4 地址，未修改 API 编排。" >&2
+      return 1
+    fi
+    for octet in ${ip//./ }; do [ "$((10#${octet}))" -le 255 ] || return 1; done
+    addresses+=("${ip}")
+    if api_resolves_to "${host}" "${ip}"; then :; else
+      status=$?
+      if [ "${status}" = 127 ]; then
+        echo 'Microi：错误：API 镜像缺少 getent，无法验证实际容器 DNS；未猜测或改写网络。' >&2
+        return 1
+      fi
+      if [ "${status}" = 126 ]; then
+        echo 'Microi：错误：无法在实际 API 容器执行解析探针；请检查容器运行状态，未改写网络。' >&2
+        return 1
+      fi
+      broken+=("${host}: \"${ip}\"")
+    fi
+  done
+  if [ "${#broken[@]}" -eq 0 ]; then
+    echo 'Microi：实际 API 容器内安装器管理的依赖名称解析检查通过 ✓'
+    return 0
+  fi
+
+  temp=$(mktemp -d "$(dirname "${compose_file}")/.api-dns-XXXXXX") || return 1
+  trap 'rm -rf -- "${temp}"' EXIT
+  chmod 700 "${temp}" || return 1
+  {
+    printf 'services:\n  microi-install-api:\n    extra_hosts:\n'
+    for host in "${broken[@]}"; do printf '      %s\n' "${host}"; done
+  } > "${temp}/override.yml"
+  if ! microi_compose -p "${project_name}" -f "${compose_file}" -f "${temp}/override.yml" config > "${temp}/resolved.yml"; then
+    echo 'Microi：错误：API DNS 兜底编排校验失败，原配置保持不变。' >&2
+    return 1
+  fi
+  chmod 600 "${temp}/resolved.yml" || return 1
+  [ "$(cksum < "${compose_file}")" = "${original_hash}" ] || { echo 'Microi：错误：应用编排已被其它任务修改，停止覆盖。' >&2; return 1; }
+  # 探测与重建间依赖可能被其它控制器替换，不能把旧地址写成持久成功结果。
+  for ((attempt=0; attempt<${#hosts[@]}; attempt++)); do
+    ip=$(docker inspect "${hosts[attempt]}" --format '{{with index .NetworkSettings.Networks "microi"}}{{.IPAddress}}{{end}}' 2>/dev/null) || return 1
+    [ "${ip}" = "${addresses[attempt]}" ] || { echo 'Microi：错误：依赖容器地址已变化，停止覆盖，请重新执行修复。' >&2; return 1; }
+  done
+  mkdir -p "$(dirname "${compose_file}")/.repair-backups" || return 1
+  backup=$(mktemp -d "$(dirname "${compose_file}")/.repair-backups/api-dns-XXXXXX") || return 1
+  chmod 700 "${backup}" || return 1
+  cp "${compose_file}" "${backup}/docker-compose.before.yml" || return 1
+  chmod 600 "${backup}/docker-compose.before.yml" || return 1
+  mv "${temp}/resolved.yml" "${compose_file}" || return 1
+  echo 'Microi：实际 API 容器的 Docker DNS 异常，已按实时容器地址生成持久 extra_hosts 兜底；仅重建 API。'
+  status=0
+  microi_compose -p "${project_name}" -f "${compose_file}" up -d --no-deps --force-recreate --pull never microi-install-api || status=1
+  if [ "${status}" = 0 ]; then
+    for ((attempt=0; attempt<${#hosts[@]}; attempt++)); do
+      ip=$(docker inspect "${hosts[attempt]}" --format '{{with index .NetworkSettings.Networks "microi"}}{{.IPAddress}}{{end}}' 2>/dev/null) || status=1
+      [ "${ip}" = "${addresses[attempt]}" ] || status=1
+      api_resolves_to "${hosts[attempt]}" "${addresses[attempt]}" || status=1
+    done
+  fi
+  if [ "${status}" != 0 ]; then
+    echo 'Microi：错误：API DNS 兜底未通过实际容器回读，正在恢复原编排；数据库与数据卷保持原样。' >&2
+    cp "${backup}/docker-compose.before.yml" "${compose_file}" || return 1
+    microi_compose -p "${project_name}" -f "${compose_file}" up -d --no-deps --force-recreate --pull never microi-install-api || true
+    return 1
+  fi
+  echo "Microi：API 名称解析兜底回读通过；原编排备份：${backup}；继续 HTTP 与平台升级验收。"
+  )
+}
+
 repair_validate_runtime_environment() {
   local env_file="${REPAIR_TEMP_DIR}/api-runtime-env.txt"
   local required_key=""
@@ -2510,6 +2629,9 @@ repair_microi_app() {
     return 1
   fi
 
+  if ! ensure_api_dependency_resolution "${selected_file}" "${project_name}"; then
+    repair_failed=1
+  fi
   if ! repair_validate_runtime_environment; then
     repair_failed=1
   fi
@@ -7802,6 +7924,8 @@ echo "Microi：平台应用编排文件已生成 ✓"
 INSTALL_CURRENT_STAGE="步骤10/11 启动平台应用（API + Web）"
 compose_up "${APP_DIR}"
 verify_container_shared_resource_pool microi-install-api
+INSTALL_CURRENT_STAGE="步骤10/11 验收实际 API 容器依赖名称解析"
+ensure_api_dependency_resolution "${APP_DIR}/docker-compose.yml" || exit 1
 
 wait_for_microi_api() {
   local probe_path="$1"
