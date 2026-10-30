@@ -47,7 +47,7 @@ export function registerDesignTools(server, client, context) {
         desc: z.string().optional().describe('Page description.'),
         theme: z.string().optional().describe('Optional business theme: maintenance, mall, sales, finance, operations.'),
         style: z.string().optional().describe('Optional visual style, e.g. light, dark, 大屏, 简洁.'),
-        scene: jsonRecordSchema.optional().describe('Native scene root. Nodes have type, style, darkStyle/tabletStyle/mobileStyle, responsive:[{maxWidth,style}], children; optional hover="lift", pointer="glow", enter="rise". Data values use {{path}} and repeat binds $item/$index; no HTML/scripts. Persisted as scene widgetParams[1].value.'),
+        scene: jsonRecordSchema.optional().describe('Native scene root. Nodes have type, style, darkStyle/tabletStyle/mobileStyle, responsive:[{maxWidth,style}], children; root responsiveReference="content" (default) or "scrollport" (nearest vertical scroll ancestor border-box, matching iframe media width). Optional hover="lift", pointer="glow", enter="rise". Data values use {{path}}; repeat binds $item/$index and repeatKey declares stable item identity. No HTML/scripts. Persisted as scene widgetParams[1].value.'),
         dataApi: z.string().optional().describe('JSON API for scene data, e.g. $ApiBase$/apiengine/operations-data. Scene and data are saved separately. Never supply an HTML page as the data API.'),
         routePath: z.string().optional().describe('Optional route path saved to mic_page.RoutePath.'),
         componentPath: z.string().optional().describe('Optional component path saved to mic_page.ComponentPath.'),

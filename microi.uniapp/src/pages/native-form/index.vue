@@ -94,7 +94,7 @@
 					</view>
 					<view class="form-section__header-actions">
 						<template v-for="relatedTab in embeddedChildRelatedForGroup(group)" :key="relatedTab.key">
-							<view v-if="embeddedRelatedMore[relatedTab.key]" class="form-section__more"
+							<view v-if="!relatedGroupBlockedReason(group) && embeddedRelatedMore[relatedTab.key]" class="form-section__more"
 								hover-class="form-section__more--pressed" @tap.stop="openEmbeddedRelatedMore(relatedTab)">
 								<text>查看全部</text>
 							</view>
@@ -106,6 +106,8 @@
 				<!-- zhy: 折叠后按需移除字段控件，已填写值仍保存在 form 中。 -->
 				<view v-if="isGroupExpanded(group, groupIndex)" class="form-section__content"
 					:class="{ 'form-section__content--select-open': isSelectorGroupOpen(group) }">
+					<text v-if="relatedGroupBlockedReason(group)" class="form-field__description">{{ relatedGroupBlockedReason(group) }}</text>
+					<template v-else>
 					<view v-if="isEditableMode && embeddedOpenTableRelatedForGroup(group).length"
 						class="form-section__selector-grid">
 						<mci-table-selector v-for="relatedTab in embeddedOpenTableRelatedForGroup(group)"
@@ -237,12 +239,14 @@
 						@preview-more-state="updateEmbeddedRelatedMore(relatedTab, $event)"
 						@data-count="handleRelatedCount"
 					/>
+					</template>
 				</view>
 			</view>
 
 			<!-- 平台同一 Tab 中的普通字段按 Sort 展示在关联子表标题之前。 -->
 			<view v-for="relatedTab in standaloneRelatedTabs" :key="relatedTab.key" class="related-tab-panel">
-				<mci-business-related-list v-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
+				<text v-if="relatedPresentation(relatedTab.field).blockedReason" class="form-field__description">{{ relatedPresentation(relatedTab.field).blockedReason }}</text>
+				<mci-business-related-list v-else-if="relatedTab.type === 'child'" ref="standaloneRelatedList"
 					class="standalone-related-list" :field="relatedTab.field"
 					:parent-id="relationParentId" :parent-form="form" :parent-menu-id="menuId"
 					:parent-table-id="definition && definition.table ? definition.table.Id : ''"
@@ -848,6 +852,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					this.isEmbeddedRelated(item) && item.field.layoutGroupKey === group.key
 				)
 			},
+			relatedGroupBlockedReason(group) {
+				// 前置条件由租户声明；保留元数据分组标题，准备完成前不挂载会请求/写入的关联控件。
+				return this.embeddedRelatedForGroup(group)
+					.map(item => this.relatedPresentation(item.field).blockedReason).find(Boolean) || ''
+			},
 			embeddedChildRelatedForGroup(group) {
 				return this.embeddedRelatedForGroup(group).filter((item) => item.type === 'child')
 			},
@@ -1345,12 +1354,12 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					return
 				}
 				const uploadStateList = Object.values(this.uploadStates || {})
-				const uploadingCount = uploadStateList.reduce((total, item) => total + Number(item.uploadingCount || 0), 0)
+				const pendingUploadCount = uploadStateList.reduce((total, item) => total + Number(item.pendingCount || 0), 0)
 				const failedUploadCount = uploadStateList.reduce((total, item) => total + Number(item.failedCount || 0), 0)
-				if (uploadingCount > 0 || failedUploadCount > 0) {
+				if (pendingUploadCount > 0 || failedUploadCount > 0) {
 					uni.showToast({
-						title: uploadingCount > 0
-							? `还有 ${uploadingCount} 张图片正在上传`
+						title: pendingUploadCount > 0
+							? `还有 ${pendingUploadCount} 张图片正在上传或审核，请稍候`
 							: `请删除 ${failedUploadCount} 张失败图片后重试`,
 						icon: 'none'
 					})

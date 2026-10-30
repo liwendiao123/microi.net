@@ -11,7 +11,10 @@ export const PROPOSAL_INSTALLATION_FIELDS = {
   people: 'Renshu',
   rentalPrice: 'ShebeiDJZL',
   buyoutPrice: 'ShebeiDJ',
-  filterPrice: 'GenghuanLXJG'
+  filterPrice: 'GenghuanLXJG',
+  currentMethod: 'DangqianYSFS',
+  bottledWaterPrice: 'TongzhuangSDJ',
+  currentDeviceQuantity: 'DangqianYSSBSL'
 }
 
 export const PROPOSAL_INSTALLATION_DEFAULT_PEOPLE = 10
@@ -54,6 +57,7 @@ export function proposalInstallationDraft(id = createProposalInstallationId()) {
     [PROPOSAL_INSTALLATION_FIELDS.deviceModelId]: '',
     [PROPOSAL_INSTALLATION_FIELDS.deviceName]: '',
     [PROPOSAL_INSTALLATION_FIELDS.deviceQuantity]: 1,
+    [PROPOSAL_INSTALLATION_FIELDS.currentDeviceQuantity]: 1,
     [PROPOSAL_INSTALLATION_FIELDS.people]: PROPOSAL_INSTALLATION_DEFAULT_PEOPLE
   }
 }
@@ -132,21 +136,16 @@ export function proposalInstallationBatchPatch(form = {}, enabled = {}, dependen
 }
 
 export function proposalInstallationWriteValues(row = {}, fieldNames = PROPOSAL_INSTALLATION_FIELDS) {
-  // 只补充本次已加载/选型带出的报价，场所等局部编辑不能把未加载价格清空。
-  const prices = {}
-  for (const key of ['rentalPrice', 'buyoutPrice', 'filterPrice']) {
+  // 列表投影不保证包含隐藏型号 Id；只提交已加载/本次明确修改的值，省略不等于清空。
+  const values = {}
+  for (const key of Object.keys(PROPOSAL_INSTALLATION_FIELDS)) {
     const name = fieldNames[key] || PROPOSAL_INSTALLATION_FIELDS[key]
-    if (row[name] !== undefined) prices[name] = row[name]
+    if (row[name] === undefined) continue
+    values[name] = key === 'place' ? String(row[name] || '').trim()
+      : ['deviceQuantity', 'people'].includes(key) ? Number(row[name] || 0)
+        : row[name]
   }
-  return {
-    ...prices,
-    [fieldNames.place]: String(row[fieldNames.place] || '').trim(),
-    [fieldNames.deviceModel]: row[fieldNames.deviceModel] ?? '',
-    ...(fieldNames.deviceModelId ? { [fieldNames.deviceModelId]: row[fieldNames.deviceModelId] ?? '' } : {}),
-    [fieldNames.deviceName]: row[fieldNames.deviceName] ?? '',
-    [fieldNames.deviceQuantity]: Number(row[fieldNames.deviceQuantity] || 0),
-    [fieldNames.people]: Number(row[fieldNames.people] || 0)
-  }
+  return values
 }
 
 export function proposalInstallationCopyValues(row = {}, fields = []) {

@@ -4,6 +4,9 @@ using System.Linq;
 using System.IdentityModel.Tokens.Jwt;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Newtonsoft.Json;
 using Dos.Common;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +26,44 @@ namespace Microi.net
         private const string IdentityItemKey = "Microi.ApiEngineRealtime.Identity";
         private const string GroupsItemKey = "Microi.ApiEngineRealtime.Groups";
         private const int MaximumGroupsPerConnection = 16;
+
+        /// <summary>AI 的 SignalR 流适配。每次重新验 DiyToken，只向调用连接发送真实领域事件。</summary>
+        public async IAsyncEnumerable<Dictionary<string, object>> ChatAIStream(
+            AiParam param, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var identity = await ResolveIdentityAsync().ConfigureAwait(false);
+            if (identity == null) throw new HubException("登录身份已失效。");
+            if (!Context.Items.TryGetValue(IdentityItemKey, out var bound)
+                || bound is not ApiEngineRealtimeIdentity original
+                || original.OsClient != identity.OsClient || original.UserId != identity.UserId)
+                throw new HubException("实时连接身份已变化，请重新连接。");
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Context.ConnectionAborted);
+            // 有界通道提供背压，客户端停止消费时取消生产者；不广播、不保存未授权模型内部推理。
+            var channel = Channel.CreateBounded<Dictionary<string, object>>(32);
+            var ai = new V8TenantAI(identity.OsClient, identity.CurrentUser);
+            async Task Send(string name, string data) => await channel.Writer.WriteAsync(
+                new Dictionary<string, object> { ["event"] = name, ["data"] = data }, linked.Token);
+            async Task Produce()
+            {
+                try
+                {
+                    var result = await ai.ChatEvents(param, Send, linked.Token).ConfigureAwait(false);
+                    if (result.DataAppend != null) await Send("receipt", JsonConvert.SerializeObject(result.DataAppend));
+                    await Send(result.Code == 1 ? "result" : "error",
+                        result.Code == 1 ? JsonConvert.SerializeObject(result.Data) : result.Msg ?? "AI 执行失败。");
+                    await Send("done", "[DONE]");
+                }
+                catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+                catch { if (!linked.IsCancellationRequested) await Send("error", "AI 实时执行中断，请核对已收到的回执。"); }
+                finally { channel.Writer.TryComplete(); }
+            }
+            var producer = Produce();
+            try
+            {
+                await foreach (var item in channel.Reader.ReadAllAsync(linked.Token)) yield return item;
+            }
+            finally { linked.Cancel(); await producer.ConfigureAwait(false); }
+        }
 
         public override async Task OnConnectedAsync()
         {

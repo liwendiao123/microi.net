@@ -130,13 +130,13 @@ public class IdentityUpgradePackageTests
         var publicAvatar = Assert.Single(fields, field =>
             field["TableId"]?.Value<string>() == userTable["Id"]?.Value<string>()
             && field["Name"]?.Value<string>() == "PublicAvatar");
-        Assert.Equal("varchar(2000)", publicAvatar["Type"]?.Value<string>());
+        Assert.Equal("mediumtext", publicAvatar["Type"]?.Value<string>());
         Assert.Equal("ImgUpload", publicAvatar["Component"]?.Value<string>());
         Assert.Contains("\"Limit\":false", publicAvatar["Config"]?.Value<string>());
         Assert.Contains(package["PhysicalColumns"]?.Children<JObject>() ?? [], column =>
             column["TABLE_NAME"]?.Value<string>() == "sys_user"
             && column["COLUMN_NAME"]?.Value<string>() == "PublicAvatar"
-            && column["COLUMN_TYPE"]?.Value<string>() == "varchar(2000)");
+            && column["COLUMN_TYPE"]?.Value<string>() == "mediumtext");
 
         var settingsDataSet = Assert.Single(package["DataSets"]?.Children<JObject>()
             .Where(item => item["TableName"]?.Value<string>() == "mci_system_setting") ?? []);

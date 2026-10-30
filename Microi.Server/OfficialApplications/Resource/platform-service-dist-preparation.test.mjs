@@ -3,10 +3,33 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { preparePlatformServiceDist } from './prepare-platform-service-dist.mjs';
+import { preparePlatformServiceDist, renamePreparedDirectory } from './prepare-platform-service-dist.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../..');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('Windows transient rename contention retries without replacing an existing runtime', async () => {
+  const missing = async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); };
+  const waits = []; let calls = 0;
+  await renamePreparedDirectory('owned-staging', 'absent-dist', { platform: 'win32', inspect: missing,
+    move: async () => { if (++calls < 3) throw Object.assign(new Error('busy'), { code: 'EPERM' }); },
+    wait: async delay => waits.push(delay) });
+  assert.equal(calls, 3); assert.deepEqual(waits, [50, 100]);
+  calls = 0;
+  await assert.rejects(renamePreparedDirectory('owned-staging', 'occupied-dist', { platform: 'win32',
+    inspect: async () => ({}), move: async () => calls++ }), { code: 'EEXIST' });
+  assert.equal(calls, 0);
+});
+
+test('rename contention is bounded and real access failures remain failures', async () => {
+  const missing = async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); };
+  for (const [platform, code, expected] of [['win32', 'EBUSY', 7], ['win32', 'EACCES', 1], ['linux', 'EPERM', 1]]) {
+    let calls = 0;
+    await assert.rejects(renamePreparedDirectory('owned-staging', 'absent-dist', { platform, inspect: missing,
+      move: async () => { calls++; throw Object.assign(new Error('blocked'), { code }); }, wait: async () => {} }), { code });
+    assert.equal(calls, expected);
+  }
+});
 async function fixture(t) {
   const fixtureParent = path.join(repositoryRoot, '.tmp');
   await mkdir(fixtureParent, { recursive: true });

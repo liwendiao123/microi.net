@@ -2,7 +2,8 @@
   <video
     ref="videoPlayer"
     crossOrigin="Anonymous"
-    :src="widgetObj.widgetParams[0]?.value"
+    :src="media.url.value || undefined"
+    @error="media.onError"
     type="video/mp4"
     :controls="widgetObj.widgetParams[1]?.value"
     :autoplay="widgetObj.widgetParams[2]?.value"
@@ -14,10 +15,12 @@
 </template>
 
 <script setup name="video-widget">
+import { usePublicMediaSource } from '@/utils/use-public-media-source'
 const props = defineProps({
   widgetObj: {
     type: Object,
     required: true,
   },
 })
+const media = usePublicMediaSource(() => props.widgetObj.widgetParams[0]?.value)
 </script>

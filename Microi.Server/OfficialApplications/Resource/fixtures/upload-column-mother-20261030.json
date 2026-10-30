@@ -1,0 +1,250 @@
+{
+  "Source": "microi_itdos_api_microi_net; export-microi-store-package; metadata only",
+  "VerifiedAt": "2026-10-30 17:30:35 +08:00",
+  "DiyTables": [
+    {
+      "Id": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Name": "sys_user"
+    },
+    {
+      "Id": "1d28e502-70ea-4a2b-9793-699b3f42234e",
+      "Name": "sys_menu"
+    },
+    {
+      "Id": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "Sys_Config"
+    }
+  ],
+  "DiyFields": [
+    {
+      "Id": "01KZEB4C8B10F8B1272VRA7FT7",
+      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Name": "PublicAvatar",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "9341af87-c551-413b-8bdf-09fe2b208401",
+      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Name": "DesktopBg",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "b34480b4-e06c-4406-a9bf-4b3a6f517a96",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "AppWorkSlideshow",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "b183cffa-04f2-43a3-a6d0-e39b23b72aa5",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "AppLoginBgImg",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "200684a7-5f3f-4fef-949f-96935fe6c12b",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "AppIndexSlideshow",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "1b35e4e4-5bd8-49d8-b64b-28eeac6bc9b4",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "DesktopBgImg",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "eebfbefc-7f27-44b4-831a-8419654f9671",
+      "TableId": "1d28e502-70ea-4a2b-9793-699b3f42234e",
+      "Name": "Icon",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "308283cb-12c2-4453-ae34-69702ff80909",
+      "TableId": "1d28e502-70ea-4a2b-9793-699b3f42234e",
+      "Name": "ImportTemplate",
+      "Component": "FileUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "26512e43-259d-46ba-9c30-45da856bf924",
+      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Name": "Avatar",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "e6086803-8634-47e7-a576-c7842d274607",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "LoginBgImg",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "dbec2236-5b06-4ce9-aca5-969db1258b34",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "SysLogo",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    },
+    {
+      "Id": "3c2ffa11-142e-42d8-b5de-721102a6a7d1",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Name": "FaviconIco",
+      "Component": "ImgUpload",
+      "Type": "mediumtext"
+    }
+  ],
+  "PhysicalColumns": [
+    {
+      "TABLE_NAME": "sys_user",
+      "COLUMN_NAME": "Avatar",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "头像",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 16
+    },
+    {
+      "TABLE_NAME": "sys_user",
+      "COLUMN_NAME": "DesktopBg",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "系统背景",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 32
+    },
+    {
+      "TABLE_NAME": "sys_user",
+      "COLUMN_NAME": "PublicAvatar",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "公开头像",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 55
+    },
+    {
+      "TABLE_NAME": "sys_menu",
+      "COLUMN_NAME": "Icon",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "菜单图片",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 11
+    },
+    {
+      "TABLE_NAME": "sys_menu",
+      "COLUMN_NAME": "ImportTemplate",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "导入模板",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 35
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "SysLogo",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "null",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 11
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "LoginBgImg",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "登陆背景图",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 14
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "FaviconIco",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "FaviconIco",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 18
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "DesktopBgImg",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "桌面默认背景图",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 53
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "AppIndexSlideshow",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "首页轮播图",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 57
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "AppLoginBgImg",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 58
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "AppWorkSlideshow",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "工作台轮播图",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 59
+    }
+  ]
+}

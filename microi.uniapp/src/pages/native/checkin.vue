@@ -83,6 +83,7 @@
                 <view v-if="['queued', 'uploading', 'checking'].includes(photo.uploadState)" class="photo-upload-spinner"></view>
                 <text>{{ photoUploadStatusText(photo) }}</text>
                 <text v-if="isPhotoUploadFailed(photo)" class="photo-retry" @tap.stop="retryPhoto(photo.clientId)">重试</text>
+                <text v-if="photo.uploadState === 'checking' && !photo.reviewPollingId" class="photo-retry" @tap.stop="retryPhoto(photo.clientId)">刷新审核结果</text>
               </view>
               <view class="photo-remove" @tap.stop="removePhoto(index)"><text>×</text></view>
             </view>
@@ -371,6 +372,9 @@ export default {
       if (this.submitting) return
       const photo = this.photos.find((item) => item.clientId === clientId)
       if (!photo) return
+      if (photo.uploadState === 'checking' && photo.uploadedData?.ContentSecurityReviewId) {
+        return this.monitorPhotoReviews([photo])
+      }
       updateCheckinPhotoUploadState(photo, 'queued')
       photo.uploadedData = null
       this.startPhotoUpload().catch((error) => {
@@ -448,20 +452,23 @@ export default {
         if (failedCount) {
           uni.showToast({ title: `${failedCount} 张照片上传失败，请点击重试`, icon: 'none' })
         }
-        // 延后审核只结束文件传输；仍需后台读取结果，才能撤下本页的待审遮罩。
+        // 文件传输完成后继续查询审核；只有通过后才能提交打卡。
         this.monitorPhotoReviews(batch)
       }
     },
     async monitorPhotoReviews(batch) {
       const reviews = batch.map((source) => this.photos.find((photo) => photo.clientId === source.clientId))
-        .filter((photo) => photo && photo.uploadState === 'checking' && photo.uploadedData && photo.uploadedData.ContentSecurityReviewId)
+        .filter((photo) => photo && photo.uploadState === 'checking' && photo.uploadedData && photo.uploadedData.ContentSecurityReviewId &&
+          photo.reviewPollingId !== String(photo.uploadedData.ContentSecurityReviewId))
         .map((photo) => ({ clientId: photo.clientId, reviewId: String(photo.uploadedData.ContentSecurityReviewId) }))
       if (!reviews.length || !this.photoUploadActive) return
       const currentPhoto = (review) => this.photos.find((photo) => photo.clientId === review.clientId &&
         photo.uploadState === 'checking' && photo.uploadedData &&
         String(photo.uploadedData.ContentSecurityReviewId) === review.reviewId)
+      reviews.forEach((review) => { currentPhoto(review).reviewPollingId = review.reviewId })
       try {
         const response = await V8.waitForContentSecurityBatch(reviews.map((review) => review.reviewId), {
+          deferContentSecurityReview: true,
           isCancelled: () => !this.photoUploadActive,
           isReviewCancelled: (reviewId) => !reviews.some((review) => review.reviewId === reviewId && currentPhoto(review))
         })
@@ -472,6 +479,7 @@ export default {
           const photo = currentPhoto(review)
           if (!photo) continue
           const returned = statuses.get(review.reviewId)
+          if (returned === 'Pending') continue
           const status = ['Passed', 'Rejected', 'Error', 'Timeout'].includes(returned) ? returned : 'Error'
           updateCheckinPhotoUploadState(photo, status, {
             data: { ...photo.uploadedData, ContentSecurityStatus: status },
@@ -483,6 +491,11 @@ export default {
         for (const review of reviews) {
           const photo = currentPhoto(review)
           if (photo) updateCheckinPhotoUploadState(photo, 'error', { error })
+        }
+      } finally {
+        for (const review of reviews) {
+          const photo = this.photos.find((item) => item.clientId === review.clientId)
+          if (photo && photo.reviewPollingId === review.reviewId) photo.reviewPollingId = ''
         }
       }
     },

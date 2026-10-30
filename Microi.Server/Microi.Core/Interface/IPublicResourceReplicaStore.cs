@@ -12,6 +12,9 @@ namespace Microi.net
     {
         Task<DosResult> ProbePublicReplicaStoreAsync(OsClientSecret storageOwner, CancellationToken cancellationToken);
         Task<DosResult> AllowVerifiedPublicReplicaPrefixAsync(OsClientSecret storageOwner, string verifiedPrefix,
-            CancellationToken cancellationToken);
+            IMicroiLockLease lease, CancellationToken cancellationToken);
+        /// <summary>只撤销本协议专属策略中的指定前缀；调用方须持有同桶租约并独立确认匿名旧 URL 已不可读。</summary>
+        Task<DosResult> RevokeVerifiedPublicReplicaPrefixAsync(OsClientSecret storageOwner, string verifiedPrefix,
+            IMicroiLockLease lease, CancellationToken cancellationToken);
     }
 }

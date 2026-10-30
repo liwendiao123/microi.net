@@ -6,6 +6,23 @@ const product = { Yuanjia: 1580, Xianjia: 1580, ZulinYJ: 1500, ZulinXJ: 1500, Ge
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
+test('买断切租赁后提交只读基准价，保存再打开仍为5000和100%', async () => {
+  const h = setup({ HezuoFS: '买断+包年换芯', Xianjia: 11000, ShebeiSJDJ: 11000 })
+  h.io.loadProduct = async () => ({ Yuanjia: 16500, Xianjia: 11000, ZulinYJ: 5500, ZulinXJ: 5000, GenghuanLXJG: 2180 })
+  await h.session.refresh(h.context())
+  await h.mode('租赁')
+  assert.equal(h.form.Xianjia, 5000)
+  // 原生保存只自动提交可编辑字段；报价钩子必须显式携带只读的原单价。
+  const values = await h.session.prepare(h.context())
+  assert.equal(values.Xianjia, 5000)
+  assert.equal(values.Yuanjia, 5500)
+  h.data.record = { ...h.data.record, HezuoFS: '租赁', ...values }
+  await h.session.refresh(h.context())
+  assert.equal(h.form.Xianjia, 5000)
+  assert.equal(h.form.ShebeiYHFD, 100)
+  assert.equal(h.form.Zongjia, 5000)
+})
+
 // 与 Vue 页面一致：每次钩子得到新 context，patchForm 替换整个 form 对象，不原地修改旧快照。
 function setup(extra = {}) {
   let form = { Id: 'sp-1', DingdanID: 'order-1', ShangpinID: 'sku-1', HezuoFS: '包年换芯',

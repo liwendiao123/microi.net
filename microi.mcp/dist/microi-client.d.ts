@@ -267,6 +267,8 @@ export interface ListEnvelope<T> {
     Total?: number;
 }
 interface RequestOptions {
+    /** 凭据控制面不能把请求体随 HTTP 重定向发送到另一个入口。 */
+    redirect?: 'error';
     timeoutMs?: number;
     /** Ordinary JSON requests stay bounded to ten minutes unless an explicit
      * long-running streaming operation raises this ceiling. */
@@ -573,6 +575,12 @@ export declare class MicroiClient {
     getStatus(): Promise<ApiResponse>;
     private checkApplicationPublishGate;
     getAdministrativeCapabilities(): Promise<ApiResponse>;
+    manageSaasMinio(input: {
+        action: 'Inspect' | 'Probe' | 'Save';
+        expectedRevision?: string;
+        confirmExecution?: string;
+        configuration?: Record<string, unknown>;
+    }): Promise<ApiResponse>;
     administerTableData(input: {
         operation: 'query' | 'get' | 'add' | 'update' | 'delete';
         tableName: string;
@@ -791,6 +799,8 @@ export declare class MicroiClient {
     recoverMiniMaxImageTask(taskId: string): Promise<ApiResponse>;
     /** 只读：当前租户实时可用的图像/视频/音乐/配音模型目录（含安全投影，不含密钥）。 */
     getMediaModels(): Promise<ApiResponse>;
+    /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
+    runAiRuntime(action: string, payload: Record<string, unknown>): Promise<ApiResponse>;
     /**
      * 只读：MiniMax Token Plan 官方额度回读。生成前先预检可避免多路并发把
      * 图片/视频窗口额度打满后再盲目排队。

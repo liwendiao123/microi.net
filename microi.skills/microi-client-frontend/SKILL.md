@@ -66,7 +66,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=7f016ed5ed25185b6814e642e26f61ad939fb48178ce92fe5e33d7ed408a55b0 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=e3952f5ff503da3ddb350f01feb9a4da153ba36c8a49e69cc1f52a660c458caa -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图

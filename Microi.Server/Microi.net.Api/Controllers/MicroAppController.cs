@@ -178,6 +178,10 @@ namespace Microi.net.Api
             // 已提交公开版本先查询可信备用副本，不能读完OSS正文后再决定分流。
             var backupUrl = await PublicResourceOffloadRuntime.ResolveRuntimeAsync(osClient, appKey,
                 GetText(snapshot.Version, "VersionNo"), GetText(snapshot.Asset, "Path", "path"), snapshot.Asset);
+            if (string.IsNullOrEmpty(backupUrl))
+                backupUrl = await PublicResourceOffloadRuntime.ResolveManagedLeafAsync(osClient, appKey,
+                    GetText(snapshot.Version, "VersionNo"), GetText(snapshot.Asset, "Path", "path"), snapshot.Asset,
+                    Request.Query["OriginalStorage"] == "1", HttpContext.RequestAborted);
             if (!string.IsNullOrEmpty(backupUrl) && Request.Query["OriginalStorage"] != "1")
             {
                 Response.Headers["X-Microi-File-Delivery"] = "FileServerBak";
@@ -412,6 +416,11 @@ namespace Microi.net.Api
                 // 旧版公开文件清单也保持源版本/摘要校验；不修改 LegacyUnverified 或发布指针。
                 var backupUrl = await PublicResourceOffloadRuntime.ResolveRuntimeAsync(
                     osClient, appKey, currentVersion, assetPath, asset);
+                // A non-public application may still reference an independently public leaf.
+                // Only the exact trusted manifest object and raw SHA may use generic Ready.
+                if (string.IsNullOrEmpty(backupUrl))
+                    backupUrl = await PublicResourceOffloadRuntime.ResolveManagedLeafAsync(osClient, appKey,
+                        currentVersion, assetPath, asset, Request.Query["OriginalStorage"] == "1", HttpContext.RequestAborted);
                 if (!string.IsNullOrEmpty(backupUrl) && Request.Query["OriginalStorage"] != "1")
                 {
                     Response.Headers["Cache-Control"] = "no-store";

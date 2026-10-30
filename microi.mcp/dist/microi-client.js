@@ -733,6 +733,7 @@ export class MicroiClient {
             const fetchResponse = await fetch(url, {
                 method,
                 headers,
+                ...(options.redirect ? { redirect: options.redirect } : {}),
                 signal: controller.signal,
                 ...(jsonBody !== undefined ? { body: jsonBody } : {}),
             });
@@ -1283,6 +1284,12 @@ export class MicroiClient {
     }
     async getAdministrativeCapabilities() {
         return this.get(API.GET_ADMINISTRATIVE_CAPABILITIES);
+    }
+    async manageSaasMinio(input) {
+        return this.post('/api/V8Engine/ManageSaasMinio', {
+            Action: input.action, ExpectedRevision: input.expectedRevision,
+            ConfirmExecution: input.confirmExecution, Configuration: input.configuration,
+        }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS MinIO configuration', allowNativeFallback: false, redirect: 'error' });
     }
     async administerTableData(input) {
         return this.post(API.ADMINISTER_TABLE_DATA, {
@@ -2570,6 +2577,16 @@ export class MicroiClient {
             timeoutMs: 30_000,
             operationName: 'read live media model catalog',
         });
+    }
+    /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
+    async runAiRuntime(action, payload) {
+        const native = ['CreateMiniMaxVideo', 'GetMiniMaxVideoTask', 'GetMiniMaxVideoFile', 'PersistMiniMaxVideoFile', 'GenerateMiniMaxSpeech'];
+        const managed = ['ListModels', 'GetMediaModels', 'RecognizeIntent', 'Chat', 'NL2SQL', 'NL2V8EngineSync',
+            'GenerateMiniMaxImage', 'GetMiniMaxImageTask', 'RecoverMiniMaxImageTask', 'ProcessImage', 'GenerateMiniMaxMusic',
+            'GetMiniMaxMusicTask', 'RecoverMiniMaxMusicTask', 'ListConversationSummaries', 'GetConversationRecords', 'UpdateConversationTitle'];
+        if (!native.includes(action) && !managed.includes(action))
+            throw new Error('Unsupported AI action.');
+        return this.post(native.includes(action) ? `/api/Ai/${action}` : '/apiengine/platform-ai-runtime', { ...payload, Action: action }, { timeoutMs: 10 * 60_000, operationName: 'AI ' + action, allowNativeFallback: false });
     }
     /**
      * 只读：MiniMax Token Plan 官方额度回读。生成前先预检可避免多路并发把

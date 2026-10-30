@@ -73,8 +73,10 @@ export function dedupeRequest(key, loader) {
 }
 
 export async function cachedRequest(key, loader, options = {}) {
-  const maxAge = Number(options.maxAge || 5 * 60 * 1000)
-  const cached = options.refresh ? null : readCache(key, maxAge)
+  const maxAge = Number(options.maxAge ?? 5 * 60 * 1000)
+  // 0 表示实时读取：跳过内存/持久缓存及失败时的旧值回退，包括同毫秒写入的缓存。
+  // 正在进行的同键请求仍由 dedupeRequest 合并，避免重复网络请求。
+  const cached = options.refresh || maxAge <= 0 ? null : readCache(key, maxAge)
   if (cached && !cached.stale) return { data: cached.data, fromCache: true, stale: false }
   try {
     const data = await dedupeRequest(key, loader)

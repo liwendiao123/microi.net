@@ -77,6 +77,33 @@ if (accepted.Code !== 1) showError(accepted.Msg);
 手机端将发送中、等待执行、执行成功、拒绝、超时和断线区分显示，支持主动断开及前台停止授权。
 配对租约、权限和幂等必须由服务端共享状态判定，localStorage 不是权限事实源。
 
+## 独立前端 SDK 的公有媒体地址选择
+
+以下是复制到独立 Vue / UniApp 项目的 `microi.v8.js` 能力，不是主后台 V8 事件新增的同名全局方法。它依赖同源接口引擎 `mci-file-resource-public-url` 和后端 `PublicSourceUrlRoutes/1` 能力；未部署、未配置或资源尚未就绪时保留原地址。
+
+`assetUrl(value)` 继续同步返回兼容地址，不会等待 NAS 路由。需要分流的公有图片、视频或模型在发出首个资源请求之前等待 `resolvePublicResource`；上传元数据明确 `Limit:false` 的 `resolveFileUrl` 也使用同一解析器。普通字符串调用 `resolveFileUrl(value)` 保持旧行为；只有调用方已知道资源是公有时才传 `{private:false}`。对象显式私有、`Limit` 非 `false`、签名 URL 和未知类型不能靠这个选项变成公有资源。
+
+```js
+// 配置来自当前租户的系统设置；切换租户/API 时同步重新 configure。
+V8.configure({ apiBase, osClient, fileServer, fileServerBak });
+const original = { Path: 'https://static.example.com/media/model.glb', Limit: false };
+const route = await V8.resolvePublicResource(original);
+if (route.url) mediaSrc.value = route.url; // 此前保持 src 未设置
+
+// 当前元素确实在加载 NAS 地址且失败时，最多回退一次。
+if (route.useBackup && !fallbackUsed) {
+  fallbackUsed = true;
+  mediaSrc.value = V8.reportPublicResourceFailure(original).url;
+}
+```
+
+调用方应绑定本次源值与当前租户，忽略切换或卸载后返回的旧结果。SDK 内部还核对 API 基址、租户与文件服务配置。别名列表只用于发现；后端重新核对当前云源站、公有桶、ACL、不可变副本摘要、当前资源版本及 NAS 健康后，才返回绑定原始 URL 的短期结果，最长 60 秒。GLTF/GLB 等运行资源必须满足完整依赖组校验，不能只复制入口文件。前端不拼 NAS 前缀，不改私有签名 URL。
+
+主后台界面引擎的图片、视频和 WebGL 的 HDR / GLTF 组件复用 `DiyCommon.GetPublicResourceRoute`，先解析再加载，并在 NAS 加载失败时回退一次。旧 HTML、`srcset`、CSS 背景图、任意应用自写的 Three.js 以及平台启动脚本没有被全局改写；它们需要在各自拥有的入口显式接入。源码与离线测试通过不等于已经发布、真实请求下降或完整日费用下降。
+
+
+PageEngine 的 HTML 组件和历史富文本在插入 DOM 前用独立惰性 template 解析 img/video/source 的确切 src，等待同一公有资源解析器后交给原 sanitizer；私有字段、签名、srcset/picture/CSS/脚本不改。显示 NAS 地址时保存仍还原原稳定地址，每元素失败最多回退一次。编辑器 hydration 期间禁用编辑及源码/附件入口，结束后只恢复原可编辑实例；切记录、租户、模式或卸载丢弃迟到结果，源码 Edit→等待 View→Edit 会取消旧轮并释放其锁。离线测试不代替真实浏览器首请求与编辑保存验收。
+
 ## V8.Form
 >* 访问当前表单字段值
 ```js
@@ -301,6 +328,65 @@ if (patchResp.StatusCode >= 200 && patchResp.StatusCode < 300) {
 浏览器不支持后端的 `FilesStream`；使用 Base64、字符串或字节数组文件参数。更多示例见后端 `V8.Http` 文档及 `v8-http-integration` skill。
 
 ### 从前端 V8 调用 Microi.AI
+
+#### 工作台全部能力与实时过程
+
+前端从平台 **8.8.1** 起补齐以下统一入口，须同时部署匹配的 Core、Microi.net、AI、API 和 PC。
+普通动作复用已安装 AI助手应用的 `platform-ai-runtime`，无需把供应商密钥写入 V8。
+
+| 需求 | 前端 V8 方法 | 结果/过程 |
+| --- | --- | --- |
+| 对话、数据分析、在线建模 | `Chat`、`RecognizeIntent`、`NL2SQL`、`NL2V8` | `DosResult`；建模使用 `Chat` 的 `Mode: 'builder'`，服务端重新检查管理员权限 |
+| 打字机与执行摘要 | `ChatStream`、`NL2V8Stream` | SSE；文本回调 + `onEvent(event, data)`，含 `agent/receipt/result/error/done` |
+| SignalR 对话/建模 | `ChatSignalR` | 当前 Token 连接 `/api-engine-realtime`，订阅 `ChatAIStream`，无自动重连重放 |
+| 选择模型 | `ListModels`、`GetMediaModels` | 当前租户可读配置/安全媒体目录；目录存在不等于有模型额度 |
+| AI 生图/编辑 | `GenerateMiniMaxImage`（别名 `GenerateImage`、`EditImage`） | `Code=2 + TaskId` 受理；用 `GetMiniMaxImageTask` 查询原任务 |
+| 图片结果恢复 | `RecoverMiniMaxImageTask` | 恢复已有结果，不重新生成 |
+| 精确图片处理 | `ProcessImage` | 缩放、黑白、纯色抠图、裁剪、旋转、翻转、格式转换、拼图 |
+| 音乐/语音 | `GenerateMiniMaxMusic`、`GetMiniMaxMusicTask`、`RecoverMiniMaxMusicTask`、`GenerateMiniMaxSpeech` | 沿用管理员、许可、配额和 HDFS 规则 |
+| 视频 | `CreateMiniMaxVideo`、`GetMiniMaxVideoTask`、`GetMiniMaxVideoFile`、`PersistMiniMaxVideoFile` | 原任务/文件签名句柄，转存后读取永久结果 |
+
+生成式图片统一传 `Operation`，覆盖工作台的 21 个工具：
+
+```text
+text-to-image, sketch-to-image, poster, logo, image-to-image,
+redraw, upscale, erase, outpaint, remove-watermark, background-replace,
+style-transfer, colorize, restore, remove-background, id-photo,
+portrait-retouch, avatar, product-scene, multi-composite, relight
+```
+
+实际可用操作由所选模型协议校验。去水印/消除等结构编辑不能使用仅支持人物参考的模型。
+另外 8 项精确工具使用 `ProcessImage.Operation` 的
+`resize/grayscale/remove-solid-background/crop/rotate/flip/convert/merge`，参数为 `Images` 和 `Options`。
+
+```javascript
+var controller = new AbortController();
+var result = await V8.AI.ChatStream({
+  UserChatMsg: '分析本月已授权的数据', AiModel: '当前启用模型', Mode: 'data'
+}, function (chunk) {
+  // 把真实增量追加到自己的控件，不能把定时动画当服务端进度。
+  V8.FormSet('Answer', (V8.Form.Answer || '') + chunk);
+}, { Signal: controller.signal, onEvent: function (event, data) {
+  if (event === 'receipt') { /* 消费授权执行摘要，不记录问题或密钥 */ }
+}});
+// 同样的参数/回调可交给 V8.AI.ChatSignalR。
+// result.Code===1 才是成功；DataAppend 保存执行回执。EOF/done 不单独代表成功。
+```
+
+图片编辑示例（`ReferenceImages` 来自本次已授权上传的图片；先通过目录选支持编辑的模型）：
+
+```javascript
+var queued = await V8.AI.EditImage({
+  RequestId: '保持稳定的本次请求号', AiModelId: '目录返回的模型记录Id',
+  Operation: 'erase', Prompt: '移除画面右侧的指定对象',
+  ReferenceImages: [{ FileName: 'source.png', DataUrl: imageDataUrl }]
+});
+// 保存 queued.Data.TaskId；后续用相同 TaskId 查询，不因超时换请求号重发。
+var status = await V8.AI.GetMiniMaxImageTask({TaskId: queued.Data.TaskId});
+```
+
+取消只停止当前流消费及受支持的模型读取，不回滚已完成的工具写入或供应商消费。
+以上方法均提供同名 `Async` 别名。真实付费模型、输出图像质量与目标账号权限须单独验收。
 
 平台提供第一等 `V8.AI`。它使用当前 `ApiBase`，自动携带登录 Token、`did`、语言头并接收响应 Token 轮换；调用参数不能覆盖当前用户、`OsClient`、Endpoint、ApiKey 或认证头：
 

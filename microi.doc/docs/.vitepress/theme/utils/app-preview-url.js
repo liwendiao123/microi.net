@@ -18,7 +18,43 @@ const experienceUrlFields = Object.freeze([
 
 const immutableReleasePath = /\/(?:releases?|requests?)(?:\/|$)/i
 const immutableVersionPath = /\/versions?(?:\/|$)/i
-const legacyVersionSegment = /\/versions\/v?\d+(?:\.\d+){0,3}(?=\/)/gi
+const legacyVersionSegment = /\/versions\/v?\d+(?:\.\d+){0,3}(?=\/)/i
+
+function publicApiBase(runtime) {
+  try {
+    const url = new URL(String(runtime?.apiBase || '').trim())
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null
+    return url
+  } catch { return null }
+}
+
+function isSignedResourceUrl(url) {
+  return [...url.searchParams.keys()].some(key => /^(?:signature|expires|ossaccesskeyid|token|x-oss-.+|x-amz-.+)$/i.test(key))
+}
+
+function normalizeProjectedApplicationEntry(url, applicationKey, applicationType, runtime) {
+  const fileServer = resolveOfficialPublicFileAlias(String(runtime?.fileServer || '').trim())
+  let source
+  try { source = new URL(fileServer) } catch { return null }
+  const alias = new URL(resolveOfficialPublicFileAlias(url.href))
+  if (alias.origin !== source.origin || url.username || url.password) return null
+  const match = url.pathname.match(/^\/([^/]+)\/micro-app\/([^/]+)\/index\.html$/i)
+  if (!match) return null
+  let tenant, pathAppKey
+  try { tenant = decodeURIComponent(match[1]); pathAppKey = decodeURIComponent(match[2]) } catch { return false }
+  const expectedTenant = String(runtime?.osClient || '').trim()
+  if (applicationKey && pathAppKey.toLowerCase() !== applicationKey) return false
+  if (expectedTenant && tenant.toLowerCase() !== expectedTenant.toLowerCase()) return false
+  const api = publicApiBase(runtime)
+  if (!api || !expectedTenant || !applicationKey || !['web', 'uniapp', 'microservice'].includes(applicationType)) return null
+  if (!/^[a-z0-9_-]+$/i.test(tenant) || !/^[a-z0-9_-]+$/i.test(pathAppKey)) return false
+  // 只把同源、同租户、同应用的已声明公开永久入口交给原生解析器；
+  // Ready/源权限/副本健康均由后端验证，官网不拼 NAS 前缀、不复制文件。
+  url.protocol = api.protocol
+  url.host = api.host
+  url.pathname = `${api.pathname.replace(/\/+$/, '')}/micro-app/${encodeURIComponent(tenant)}/${encodeURIComponent(pathAppKey)}/index.html`
+  return true
+}
 
 function applicationUrlCandidates(application) {
   const valuesByKey = new Map(
@@ -77,7 +113,9 @@ function normalizeProtocolV3ApplicationEntry(url, applicationKey, runtime) {
 
   let tenant
   try {
-    tenant = String(runtime?.osClient || decodeURIComponent(match[1])).trim().toLowerCase()
+    tenant = decodeURIComponent(match[1]).trim().toLowerCase()
+    const expectedTenant = String(runtime?.osClient || '').trim().toLowerCase()
+    if (expectedTenant && expectedTenant !== tenant) return false
   } catch (_) {
     return false
   }
@@ -88,7 +126,7 @@ function normalizeProtocolV3ApplicationEntry(url, applicationKey, runtime) {
   if (apiBase) {
     try {
       const apiUrl = new URL(apiBase)
-      if (!['http:', 'https:'].includes(apiUrl.protocol)) return false
+      if (apiUrl.protocol !== 'https:' || apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash) return false
       url.protocol = apiUrl.protocol
       url.host = apiUrl.host
       url.username = apiUrl.username
@@ -100,7 +138,7 @@ function normalizeProtocolV3ApplicationEntry(url, applicationKey, runtime) {
   return true
 }
 
-function canonicalStableUrl(candidate, baseUrl, runtime, applicationKey) {
+function canonicalStableUrl(candidate, baseUrl, runtime, applicationKey, applicationType) {
   const value = candidate.value
   let url
   try {
@@ -109,13 +147,14 @@ function canonicalStableUrl(candidate, baseUrl, runtime, applicationKey) {
     return ''
   }
   if (!['http:', 'https:'].includes(url.protocol)) return ''
+  // 签名和明确旧版本属于原资源身份；不能删掉鉴权参数或换成 current。
+  if (isSignedResourceUrl(url) || legacyVersionSegment.test(url.pathname)) return url.href
   // release/request 地址没有通用的“当前版本”推导规则，只能跳过并继续尝试
   // 其它稳定或旧字段；禁止把一次发布任务产物暴露为官网长期入口。
   if (immutableReleasePath.test(url.pathname)) return ''
-  // 旧 Web/UniApp 发布器只保存过 versions/{version}/index.html。该结构的
-  // 固定最新版入口是去掉版本段后的同一根目录，可以安全规范化。
-  url.pathname = url.pathname.replace(legacyVersionSegment, '')
   if (immutableVersionPath.test(url.pathname)) return ''
+  const projected = normalizeProjectedApplicationEntry(url, applicationKey, applicationType, runtime)
+  if (projected === false) return ''
   const protocolV3 = normalizeProtocolV3ApplicationEntry(url, applicationKey, runtime)
   if (protocolV3 === false) return ''
   normalizePublishedWebEntry(url, applicationKey, runtime)
@@ -131,27 +170,16 @@ export function resolveStableApplicationEntry(application = {}, baseUrl = 'https
   ).trim().toLowerCase()
   const applicationType = String(application.ApplicationType || application.AppType || '').trim().toLowerCase()
   const tenant = String(runtime.osClient || '').trim().toLowerCase()
-  const fileServer = resolveOfficialPublicFileAlias(String(runtime.fileServer || '').trim()).replace(/\/+$/, '')
-  const projectedPath = `/${tenant}/micro-app/${applicationKey}/index.html`
-  // A marketplace record switches only after the physical CDN objects have
-  // been verified. Preserve old links while the bulk migration is in flight.
-  const hasProjectedEntry = applicationUrlCandidates(application).some(candidate => {
-    try {
-      return new URL(candidate.value, candidateBaseUrl(candidate, baseUrl, runtime)).pathname === projectedPath
-    } catch { return false }
-  })
-  if (['web', 'uniapp', 'microservice'].includes(applicationType)
-    && /^[a-z0-9_-]+$/.test(applicationKey)
-    && /^[a-z0-9_-]+$/.test(tenant)
-    && /^https:\/\//i.test(fileServer)
-    && hasProjectedEntry) {
-    return `${fileServer}${projectedPath}`
-  }
-  if (applicationKey === 'microi-unity-taoyuan' && !hasProjectedEntry) {
-    return 'https://file.microi.net/itdos/micro-app/microi-unity-taoyuan/index.html?stable-entry=current'
+  // 官网公开目录已在服务端过滤私有项；旧目录不投影 IsPublic，仍按已声明
+  // URL 兼容。若调用方明确带回私有或其它来源租户，绝不据 AppKey 构造公开入口。
+  const isPublic = application.IsPublic ?? application.isPublic
+  if (isPublic !== undefined && isPublic !== null && String(isPublic).trim() !== ''
+    && !['1', 'true'].includes(String(isPublic).trim().toLowerCase())) return ''
+  for (const source of [application.SourceTenant, application.OsClient]) {
+    if (source && tenant && String(source).trim().toLowerCase() !== tenant) return ''
   }
   for (const candidate of applicationUrlCandidates(application)) {
-    const stableUrl = canonicalStableUrl(candidate, baseUrl, runtime, applicationKey)
+    const stableUrl = canonicalStableUrl(candidate, baseUrl, runtime, applicationKey, applicationType)
     if (stableUrl) return stableUrl
   }
   return ''

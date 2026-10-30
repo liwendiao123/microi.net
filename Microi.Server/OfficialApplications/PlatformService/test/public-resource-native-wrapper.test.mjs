@@ -23,6 +23,17 @@ for(const value of [Array(101).fill('a.png'),'a.png',{},['https://example.test/a
 test('ambiguous scalar and batch rejected',()=>{const r=run({ObjectKeys:['a.png'],FilePathName:'a.png'});assert.equal(r.value.Code,0);assert.equal(r.calls.length,0);});
 test('existing scalar route remains native',()=>{const r=run({FilePathName:'a.png'});assert.equal(r.value.Code,1);assert.equal(r.calls[0].FilePathName,'a.png');});
 test('literal space object key matches native and decoded consumer identity',()=>{const r=run({ObjectKeys:['images/a b.png']});assert.equal(r.value.Code,1);assert.equal(r.calls[0].ObjectKeys[0],'images/a b.png');});
+
+test('exact public alias URL is forwarded only as a native identity claim',()=>{
+  const url='https://static.example.com/media/a%20b.mp4',r=run({PublicUrls:[url],SourceTenant:'other',Provider:'untrusted'});
+  assert.equal(r.value.Code,1);assert.equal(r.calls.length,1);assert.deepEqual(JSON.parse(JSON.stringify(r.calls[0])),{PublicUrls:[url]});
+});
+for(const value of [[UrlForTest()+'?Signature=x'],['http://static.example.com/x.png'],['https://user@static.example.com/x.png'],[{}],Array(101).fill(UrlForTest())])
+  test('unsafe PublicUrls are rejected before native call '+JSON.stringify(value).slice(0,50),()=>{const r=run({PublicUrls:value});assert.equal(r.value.Code,0);assert.equal(r.calls.length,0);});
+function UrlForTest(){return 'https://static.example.com/a.webp';}
+test('PublicUrls cannot mix with scalar or ObjectKeys',()=>{for(const other of [{ObjectKeys:[]},{FilePathName:'a.webp'}]){
+  const r=run({PublicUrls:[UrlForTest()],...other});assert.equal(r.value.Code,0);assert.equal(r.calls.length,0);
+}});
 test('direct scheduler engine call is fail closed',()=>{const source=fs.readFileSync(path.join(platform,'engines/mci-file-resource-scheduler.js'),'utf8');const value=vm.runInNewContext('(function(){'+source+'})()',{});assert.equal(value.Code,0);assert.equal(value.Msg,'PUBLIC_RESOURCE_OFFLOAD_NATIVE_SCHEDULER_REQUIRED');});
 test('owner installation material includes every Managed wrapper without tenant jobs or configuration seeds',async()=>{
   const {manifest,contract}=await import('../build-file-resource-install-materials.mjs');
@@ -37,6 +48,8 @@ test('owner installation material includes every Managed wrapper without tenant 
   assert.equal(durable.readPrimary,1);
   assert.ok(durable.fields.some(x=>x.name==='Receipt'&&x.type==='longtext'));
   assert.equal(manifest.engines.find(x=>x.apiEngineKey==='mci-file-resource-public-url').allowAnonymous,true);
+  assert.equal(contract.publicAliasUrlProtocol,'PublicSourceUrlRoutes/1');
+  assert.equal(contract.publicAliasDiscoveryIsAuthority,false);
   assert.equal(manifest.engines.find(x=>x.apiEngineKey==='mci-file-resource-scheduler').allowAnonymous,false);
   assert.equal(contract.schedulerRegistration.preserveExistingPauseOrDeletion,true);
 });

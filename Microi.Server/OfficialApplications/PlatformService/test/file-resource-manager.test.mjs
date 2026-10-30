@@ -84,6 +84,18 @@ test('missing and invalid thresholds never become zero usage or enable a policy'
   assert.equal(h.run({ Action: 'Policy' }).Data.ThresholdBytes, 1073741824 + 1074);
 });
 
+test('large file policy can be configured independently and never claims measured traffic or a Ready replica', () => {
+  const h = harness({ settings: { FileServerBak: 'https://hub.example.com:1120', FileServerBakSizeMiB: 100 } });
+  const policy = h.run({ Action: 'Policy' }).Data;
+  assert.equal(policy.Configured, true); assert.equal(policy.SizeThresholdBytes, 104857600);
+  assert.equal(policy.ThresholdBytes, null); assert.equal(policy.QualificationOperator, 'TrafficOrIndividualFileSize');
+  assert.equal(h.writes.length, 0); assert.equal(policy.RuntimeRoutingEnabled, false);
+  h.V8.SysConfig.FileServerBakSizeMiB = 200;
+  assert.equal(h.run({ Action: 'Policy' }).Data.SizeThresholdBytes, 209715200);
+  h.V8.SysConfig.FileServerBakSizeMiB = -1;
+  assert.equal(h.run({ Action: 'Policy' }).Data.Configured, false);
+});
+
 test('backup endpoints reject signed URL, userinfo, traversal, control characters and invalid ports', () => {
   for (const FileServerBak of ['http://hub.example.com/itdos', 'https://u:p@hub.example.com/x', 'https://hub.example.com/x?sig=abc', 'https://hub.example.com/a/../x', 'https://hub.example.com/%2e%2e/x', 'https://hub.example.com:65536/x', 'https://hub.example.com/x\nheader']) {
     const p = harness({ settings: { FileServerBak, FileServerBakThresholdGiB: 1 } }).run({ Action: 'Policy' }).Data;

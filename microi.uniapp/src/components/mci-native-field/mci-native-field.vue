@@ -2,7 +2,7 @@
   <view class="native-control" :class="[`native-control--${component.toLowerCase()}`, { 'native-control--readonly': readonly, 'native-control--avatar': isAvatar, 'native-control--select-open': selectorOpen }]">
     <template v-if="readonly">
       <mci-media-uploader v-if="isImage && hasModelValue" :model-value="modelValue" :max-count="mediaMaxCount" :shape="isAvatar ? 'circle' : 'square'" :file-context="fileAccessContext" readonly />
-      <mci-media-uploader v-else-if="isFile && hasModelValue" :model-value="modelValue" media-type="file" :file-context="fileAccessContext" readonly />
+      <mci-media-uploader v-else-if="isFile && hasModelValue" :model-value="modelValue" :media-type="mediaType" :file-context="fileAccessContext" readonly />
       <text v-else-if="isImage || isFile" class="native-control__value">-</text>
       <view v-else-if="isPhoneField" class="native-control__phone-row">
         <text class="native-control__value">{{ displayText }}</text>
@@ -213,7 +213,7 @@
     <mci-media-uploader
       v-else-if="isFile"
       :model-value="modelValue"
-      media-type="file"
+      :media-type="mediaType"
       :max-count="mediaMaxCount"
       :upload-path="uploadPath"
       :file-context="fileAccessContext"
@@ -364,6 +364,12 @@ export default {
     nativeTree() { return this.optionLoader ? null : nativeTreeConfig(this.field) },
     isImage() { return this.component === 'ImgUpload' },
     isFile() { return this.component === 'FileUpload' },
+    mediaType() {
+      // 媒体入口仅由字段配置决定；缺省保持普通附件，不根据业务名称猜测视频类型。
+      if (this.isImage) return 'image'
+      const type = String(this.field.config?.FileUpload?.MediaType || 'file').trim().toLowerCase()
+      return ['image', 'video'].includes(type) ? type : 'file'
+    },
     hasModelValue() {
       if (this.modelValue === null || this.modelValue === undefined || this.modelValue === '') return false
       if (Array.isArray(this.modelValue)) return this.modelValue.length > 0

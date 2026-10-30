@@ -2,6 +2,11 @@ const permissionFlags = ['EnableRolePermission', 'HideUnauthorizedFiles', 'ShowU
 /** 构造上传配置时保留其它选项，拒绝字符串布尔值；启用角色权限必须使用私有存储。 */
 export function buildFileUploadConfig(options) {
     const result = { ...options };
+    if (result.MediaType !== undefined) {
+        if (typeof result.MediaType !== 'string' || !['file', 'image', 'video'].includes(result.MediaType.trim().toLowerCase()))
+            throw new Error('FileUpload.MediaType 必须是 file、image 或 video');
+        result.MediaType = result.MediaType.trim().toLowerCase();
+    }
     for (const flag of permissionFlags) {
         if (result[flag] !== undefined && typeof result[flag] !== 'boolean')
             throw new Error(`FileUpload.${flag} 必须是 boolean`);

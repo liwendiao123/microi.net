@@ -3063,6 +3063,8 @@ HTTP/MCP 使用专用 `/api/HDFS/DeleteEmptyDirectoryMarker` 路由，旧后端 
 
 `V8.Method.GetPublicResourceBackupUrl({FilePathName:'tenant/micro-app/app/index.html'})` 是只读选择原子，返回 `{Code:1,Data:{UseBackup,Url}}`。只有当前公开应用、完整版本清单、签名副本与 NAS 健康同时匹配才返回地址；不接受 URL、Ready、SHA、流量或凭据，不读取私有文件。旧后端或未晋级时继续原公开地址，不能把 `FileServerBak` 非空当作副本存在。
 
+历史安装微服务的商城 `IsPublic=0` 不等同于其已发布编译文件是私有对象。只有原生 `InstalledPublicBuild/1` 提供者从主库独立读取当前应用、唯一协议 0–2 历史版本、唯一启用服务及完整 `dist/` 文件集合，复用安装别名四方一致性校验，并确认匹配且未到期的 `InstalledAliasReconciliation/1` 三次稳定检查点后，才可把整个公开构建依赖组纳入分流。每个文件必须标记 `PublicBuildOnly` 或 `PrivateSource+PublicBuild`，源对象当前公有 ACL、版本、原始 SHA 与同一复制 Run 的目标回执都要核验；单个 JS、私有源码、陈旧检查点、缺失成员或跨租户路径均不准入。首次开放目标前和健康续期复查全组，实际选择时再复查所选源对象；失败继续原授权下载链，不把 `IsPublic`、`LegacyUnverified` 或协议号改成公开/V3 成功。该接口只供原生宿主内部调用，不开放新的 HTTP、MCP 参数或可编辑 V8 能力。探测链最后一个 NAS 响应返回后，准备与续期都通过同一个完成门重新读取当前整组权威和公有 ACL，再检查租约并提交 Ready 或健康时间；变化则走现有失败撤权。两种真实访问入口使用同一个 5 秒总预算覆盖绑定、Redis、主库权威、ACL 和 HTML HEAD，原生权威读取最多 4 个并发，超时停止等待但占用槽位直到已启动读取结束，后续 SQL 不再启动；后台任务仍使用宿主原有取消期限。
+
 管理员控制面由系统日志应用的 Managed 接口 `mci-file-resource-runtime` 调用 `ManagePublicResourceOffload`；普通引擎不能调用管理原子。支持 `Capabilities/Status/List/ProbeBackup/Collect/Prepare/PinHistoricalHotspot/Disable/Enable`，除动作外只接受 `SourceTenant/AppKey`。复制请求入队后由共享后台工作器继续，不通过 MCP/HTTP 长时间传文件；`Queued` 不代表已复制或分流。实际策略及验收见[分布式存储](../more/hdfs)。
 
 常见上下文包括 `V8.Param`、`V8.Header`、`V8.CurrentUser`、`V8.OsClient`、`V8.Form`、`V8.OldForm`、`V8.TableModel`、`V8.TableData`、`V8.FormSubmitAction`、`V8.EventName`、`V8.InvokeType`、`V8.RowIndex`、`V8.CacheData`、`V8.NotSaveField`、`V8.LineValue`、`V8.NextNodeId`、`V8.FilesByteBase64` 和 `V8.WF`。`Engine`、`HttpContext`、执行租约等宿主对象属于内部实现，不要保存到静态变量、缓存或延迟回调。
@@ -3078,6 +3080,38 @@ HTTP/MCP 使用专用 `/api/HDFS/DeleteEmptyDirectoryMarker` 路由，旧后端 
 - 日志内容的脱敏、限长与关联 ID。
 
 完整的部署与安全基线见 [平台安全总览](../more/security.md)。
+
+### AI 完整能力与过程回调（8.8.1）
+
+`V8.AI` 已绑定当前接口引擎的认证用户和租户，不能由参数替换身份、Endpoint、ApiKey 或授权表。
+后端可直接调用，无需请求自己的 HTTP 服务。与前端的完整方法和 29 项图像工具对照见
+[前端 V8 AI 调用](./v8-client.md#工作台全部能力与实时过程)。
+
+| 能力 | 后端入口 | 边界 |
+| --- | --- | --- |
+| 聊天/意图/数据分析 | `Chat`、`RecognizeIntent`、`NL2SQL` | 数据权限仍由服务端计算 |
+| 流式结果 | `ChatStream`、`NL2SQLStream`、`NL2V8Stream` | 分片回调；`NL2V8` / `NL2V8Stream` 限平台管理员 |
+| 完整执行事件 | `ChatEvents(param, onEvent)` | 真实 `message/agent/receipt` 事件 + 最终 DosResult；旧 AI 模块只兼容文本分片 |
+| 模型与图片任务 | `GetMediaModels`、`GenerateMiniMaxImage`、`GetMiniMaxImageTask`、`RecoverMiniMaxImageTask` | 图片用 `Operation` 选择生成/消除/去水印等 21 项操作 |
+| 音乐/语音/视频 | `GenerateMiniMaxMusic`、`GetMiniMaxMusicTask`、`RecoverMiniMaxMusicTask`、`GenerateMiniMaxSpeech`、`CreateMiniMaxVideo`、`GetMiniMaxVideoTask`、`GetMiniMaxVideoFile`、`PersistMiniMaxVideoFile` | 保留原方法权限、幂等、签名句柄和 HDFS 规则 |
+| 八项精确图像操作 | `V8.Image.Resize/Grayscale/RemoveSolidBackground/Crop/Rotate/Flip/Convert/Merge` | 不调用模型；参数使用 V8.Image 原子契约 |
+
+```javascript
+var events = [];
+var result = await V8.AI.ChatEvents({
+  UserChatMsg: '解释这段已授权的内容', AiModel: '当前启用模型'
+}, async function (event, data) {
+  // 只消费真实过程；限制本地集合大小，不把完整问题、回答或身份写入系统日志。
+  if (events.length < 100 && event === 'agent') events.push(data);
+});
+return result; // Code=1 才是完整成功；失败/取消可能仍含部分结果。
+```
+
+`ChatEvents` 的可选第三参数是宿主提供的 .NET `CancellationToken`，普通 V8 调用省略。
+后端回调不自动变成浏览器推送；浏览器使用 `V8.AI.ChatStream` 或 `ChatSignalR`。
+MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒体目录后再调用；
+推理/变更先给出确认值，生成使用原 `RequestId`，MCP 返回最终结果或任务回执。
+`microi_chat` 等既有工具继续兼容；MCP 回答不等同于逐 token 流或已执行工具的证明。
 
 ## console
 >* Microi.net.dll从v3.5.1开始支持console往服务器端输出日志

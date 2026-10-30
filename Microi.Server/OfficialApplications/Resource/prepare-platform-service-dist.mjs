@@ -9,6 +9,26 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 const normalized = value => value.replaceAll('\\', '/');
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 
+// Windows scanners may briefly hold a newly written directory. Retry only that
+// transient move; never replace a destination or weaken artifact validation.
+export async function renamePreparedDirectory(source, destination, {
+  platform = process.platform, move = rename, inspect = lstat,
+  wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+} = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const existing = await inspect(destination).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (existing) throw Object.assign(new Error('Prepared runtime destination already exists'), { code: 'EEXIST' });
+    try { await move(source, destination); return; }
+    catch (error) {
+      if (platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || attempt >= 6) throw error;
+      await wait(50 * (attempt + 1));
+    }
+  }
+}
+
 async function filesBelow(root, excluded = new Set()) {
   const files = [];
   async function visit(directory) {
@@ -108,7 +128,7 @@ export async function preparePlatformServiceDist(repositoryRoot) {
       await writeFile(file, Buffer.from(asset.FileByteBase64, 'base64'), { flag: 'wx' });
     }
     if (await fingerprint(stagingRoot) !== reference.runtimeHash) throw new Error('Recovered runtime bytes do not match manifest');
-    await rename(stagingRoot, distRoot);
+    await renamePreparedDirectory(stagingRoot, distRoot);
   } finally {
     // This randomly generated sibling is owned by this invocation; never remove an existing dist.
     if (!path.resolve(stagingRoot).startsWith(path.resolve(stagingPrefix))) throw new Error('Unsafe staging cleanup target');

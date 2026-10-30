@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using System.Threading;
 using Dos.Common;
 
 namespace Microi.net
@@ -23,6 +24,9 @@ namespace Microi.net
             string source);
 
         Task<DosResult> Chat(AiParam param);
+
+        /// <summary>返回模型真实文本及已授权的 agent/receipt 事件，取消不撤销已经提交的写操作。</summary>
+        Task<DosResult> ChatEvents(AiParam param, Func<string, string, Task> onEvent, CancellationToken cancellationToken = default);
 
         Task<DosResult> ChatStream(
             AiParam param,

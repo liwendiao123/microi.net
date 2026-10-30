@@ -7,6 +7,7 @@
             drag
             :multiple="field.Config.FileUpload.Multiple === true"
             :limit="field.Config.FileUpload.MaxCount"
+            :accept="uploadMediaAccept(field.Config.FileUpload)"
             :action="GetUploadUrl(field)"
             :data="{
                 Path: '/file',
@@ -121,14 +122,14 @@
                         <span v-if="canReadFile(file)" class="file-size">{{ formatFileSize(file.Size) }}</span>
                         <span v-if="getUploaderName(file) || getUploadTime(file)" class="file-meta">上传人：{{ getUploaderName(file) || '—' }}<span v-if="getUploadTime(file)"> · {{ getUploadTime(file) }}</span></span>
                         <el-tag 
-                            v-if="canReadFile(file) && file.State == 0"
+                            v-if="canReadFile(file) && fileDisplayState(file) == 0"
                             type="info" 
                             size="small"
                         >
                             待上传
                         </el-tag>
                         <el-tag 
-                            v-else-if="canReadFile(file) && file.State == 1"
+                            v-else-if="canReadFile(file) && fileDisplayState(file) == 1"
                             type="success" 
                             size="small"
                             style="cursor: pointer;"
@@ -165,6 +166,9 @@
             <DiyFileDownloadDialog v-if="downloadDialogVisible" :DataAppend="downloadDialogAppend" />
         </el-dialog>
 
+        <DiyAttachmentPreview v-if="attachmentPreview" v-bind="attachmentPreview"
+            @close="attachmentPreview = null" @download="openDownloadDialog" />
+
         <el-dialog v-model="roleDialogVisible" title="设置附件可见角色" width="min(520px, 92vw)" append-to-body destroy-on-close>
             <p class="file-role-dialog-name">{{ roleEditingFile?.Name }}</p>
             <el-select v-model="selectedRoleIds" multiple filterable clearable :loading="rolesLoading" placeholder="请选择角色，留空跟随表单权限" style="width: 100%">
@@ -190,6 +194,14 @@
             append-to-body
         >
             <el-form label-width="140px" label-position="left" size="small">
+                <el-form-item label="媒体类型">
+                    <el-select v-model="configForm.MediaType" style="width: 100%">
+                        <el-option label="普通文件" value="file" />
+                        <el-option label="图片" value="image" />
+                        <el-option label="视频" value="video" />
+                    </el-select>
+                    <div class="form-item-tip">图片、视频在小程序中从相册或拍摄选择；普通文件从聊天文件选择。未配置时沿用普通文件。</div>
+                </el-form-item>
                 <el-form-item label="禁止匿名访问">
                     <el-switch v-model="configForm.Limit" :disabled="configForm.EnableRolePermission" active-color="#ff6c04" inactive-color="#ccc" />
                     <div class="form-item-tip">开启后文件将通过私有链接访问</div>
@@ -327,12 +339,15 @@
 </template>
 
 <script setup>
-import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue';
+import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { Document, Delete, Rank, Picture, FolderOpened, Grid, VideoPlay, Tickets, Edit, View } from '@element-plus/icons-vue';
 import { ElMessageBox, ElImageViewer } from 'element-plus';
 import Sortable from 'sortablejs';
 import { useDiyStore } from "@/pinia";
 import { getUploadErrorMessage } from "@/utils/upload-error";
+import { uploadMediaType, uploadMediaAccept, matchesUploadMedia } from '@/utils/upload-media-type';
+import { fileDisplayState, requiresPrivateFileUrl, localAttachmentPreviewKind } from '@/utils/file-upload-preview';
 // zhy：统一解析上传接口返回的实际私有策略、短期预览地址和可持久化元数据。
 import { getUploadPreviewUrl, resolveUploadLimit, sanitizeUploadMeta } from "@/utils/upload-response";
 import { buildFormFieldUploadContext } from "@/utils/form-field-upload-context";
@@ -340,6 +355,8 @@ import DiyUploadCompactSummary from './diy-upload-compact-summary.vue';
 import DiyFileRoleTags from './diy-file-role-tags.vue';
 import DiyFileDownloadDialog from './diy-file-download-dialog.vue';
 import { fileRoleConfig, configurableFileRoles, canReadFile, canEditFile, visibleFiles } from '@/utils/file-role-permission';
+
+const DiyAttachmentPreview = defineAsyncComponent(() => import('./diy-attachment-preview.vue'));
 
 // 禁用属性继承
 defineOptions({
@@ -494,6 +511,7 @@ const saveFileRoles = () => {
 // 图片预览相关
 const imagePreviewVisible = ref(false);
 const imagePreviewList = ref([]);
+const attachmentPreview = ref(null);
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'ico', 'tiff', 'tif'];
 const isImageFile = (fileNameOrUrl) => {
     if (!fileNameOrUrl) return false;
@@ -548,6 +566,7 @@ const withInitialOfficeVersion = (fileMeta = {}) => {
 // 配置弹窗相关
 const configDialogVisible = ref(false);
 const configForm = ref({
+    MediaType: 'file',
     Limit: false,
     Multiple: false,
     MaxCount: 10,
@@ -578,6 +597,7 @@ const openConfig = () => {
         props.field.Config.FileUpload = {};
     }
     configForm.value = {
+        MediaType: uploadMediaType(props.field.Config.FileUpload),
         Limit: props.field.Config.FileUpload.Limit || false,
         Multiple: props.field.Config.FileUpload.Multiple || false,
         MaxCount: props.field.Config.FileUpload.MaxCount || 10,
@@ -606,6 +626,7 @@ const saveConfig = () => {
     if (!props.field.Config.FileUpload) {
         props.field.Config.FileUpload = {};
     }
+    props.field.Config.FileUpload.MediaType = uploadMediaType(configForm.value);
     props.field.Config.FileUpload.Limit = configForm.value.EnableRolePermission || configForm.value.Limit;
     Object.assign(props.field.Config.FileUpload, fileRoleConfig(configForm.value));
     props.field.Config.FileUpload.Multiple = configForm.value.Multiple;
@@ -775,7 +796,7 @@ const getFileStoragePath = (fileObj) => {
 };
 
 // 打开CAD文件预览（在新浏览器标签页中打开）
-const openCadPreview = (url, fileName, fileObj) => {
+const openCadPreview = async (url, fileName, fileObj) => {
     if (!canReadFile(fileObj || singleFileMeta.value)) return;
     // 优先用存储路径来计算预览文件路径
     const storagePath = fileObj ? (fileObj.Path || '') : getFileStoragePath();
@@ -822,8 +843,19 @@ const openCadPreview = (url, fileName, fileObj) => {
             }
         );
     } else {
-        // 公开文件：直接用GetServerPath拼URL
-        const previewUrl = DiyCommon.GetServerPath(previewStoragePath);
+        let previewUrl = DiyCommon.GetServerPath(previewStoragePath);
+        if (fileIsExplicitPublic(fileObj || singleFileMeta.value)) {
+            const pendingWindow = openPublicNavigationWindow();
+            if (!pendingWindow) return;
+            const ticket = publicFileAssignments.begin('cad-navigation', storagePath, getMultipleFlag.value ? fileObj?.Id : null);
+            const route = await DiyCommon.GetPublicResourceRoute(previewStoragePath, { Limit: false, Navigation: true });
+            if (!publicFileAssignments.current(ticket) || !canReadFile(fileObj || singleFileMeta.value) || !route.url) {
+                pendingWindow.close(); return;
+            }
+            const params = new URLSearchParams({ url: route.url, name: fileName || '' });
+            pendingWindow.location.replace(`#/mic/cad-preview?${params.toString()}`);
+            return;
+        }
         const params = new URLSearchParams({ url: previewUrl, name: fileName || '' });
         window.open(`#/mic/cad-preview?${params.toString()}`, '_blank', 'noopener,noreferrer');
     }
@@ -894,6 +926,10 @@ const setupBeforeFileUpload = (file) => {
 // 上传前的钩子
 const BeforeFileUpload = (file) => {
     if (props.FieldReadonly || (!getMultipleFlag.value && !canReadFile(singleFileMeta.value))) return false;
+    if (!matchesUploadMedia(file, props.field.Config.FileUpload)) {
+        DiyCommon.Tips(uploadMediaType(props.field.Config.FileUpload) === 'video' ? '请选择视频文件' : '请选择图片文件', false);
+        return false;
+    }
     // 上传前V8事件
     if (props.field.Config && props.field.Config.Upload && props.field.Config.Upload.BeforeUploadV8) {
         return new Promise((resolve, reject) => {
@@ -1016,7 +1052,7 @@ const FileUploadSuccess = (result, file, fileList) => {
             
             // 更新FormDiyTableModel和emit
             // zhy：先写运行时 RealPath 再更新字段值，避免监听器对未保存记录提前发起取址请求。
-            setRealPath(uploadedFileId, uploadedFilePath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(uploadedFileId, uploadedFilePath, effectiveLimit, uploadedPreviewUrl, fileIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = filesJson;
             emit('update:modelValue', filesJson);
             console.log('【多文件】更新后的文件列表:', JSON.parse(JSON.stringify(filesJson)));
@@ -1037,7 +1073,7 @@ const FileUploadSuccess = (result, file, fileList) => {
             // 存储为JSON字符串
             const jsonString = JSON.stringify(singleFileObject);
             // zhy：单文件同样先注入本次上传的短期地址，再触发表单值更新。
-            setRealPath(props.field.Name, uploadedFilePath, effectiveLimit, uploadedPreviewUrl);
+            setRealPath(props.field.Name, uploadedFilePath, effectiveLimit, uploadedPreviewUrl, fileIsExplicitPublic(responseData));
             props.FormDiyTableModel[props.field.Name] = jsonString;
             emit('update:modelValue', jsonString);
             console.log('【单文件】存储的JSON字符串:', jsonString);
@@ -1063,14 +1099,26 @@ const FileUploadSuccess = (result, file, fileList) => {
 };
 
 // zhy：上传成功时优先复用短期地址；历史文件仍按原流程调用 GetPrivateFileUrl 校验记录权限。
-const setRealPath = (fileId, filePath, isLimit, uploadedPreviewUrl = '') => {
+const publicFileAssignments = createPublicResourceAssignmentGuard({
+    getContext: () => ({ form: props.FormDiyTableModel, field: props.field.Name, fieldId: props.field.Id,
+        row: props.TableRowId || props.FormDiyTableModel.Id || '', tenant: DiyCommon.GetOsClient() }),
+    contains: (path, id) => {
+        const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+        const items = Array.isArray(value) ? value : [value];
+        return items.some(item => item?.Path === path && (id === null || String(item.Id) === String(id)) && canReadFile(item) && fileIsExplicitPublic(item));
+    }
+});
+const fileRequiresPrivateUrl = file => requiresPrivateFileUrl(file, props.field.Config.FileUpload);
+const fileIsExplicitPublic = file => !fileRequiresPrivateUrl(file)
+    && isExplicitPublicResource(file, props.field.Config.FileUpload.Limit);
+const setRealPath = async (fileId, filePath, isLimit, uploadedPreviewUrl = '', explicitPublic = isLimit === false) => {
     const pathKey = props.field.Name + '_' + fileId + '_RealPath';
+    publicFileAssignments.invalidate(pathKey);
     console.log('=== setRealPath START ===');
     console.log('参数 fileId:', fileId);
     console.log('参数 filePath:', filePath);
     console.log('参数 isLimit:', isLimit);
     console.log('计算出的 pathKey:', pathKey);
-    console.log('FormDiyTableModel当前值:', props.FormDiyTableModel[pathKey]);
     
     if (isLimit === true) {
         // zhy：短期地址只写入运行时 RealPath，绝不写入附件业务字段。
@@ -1096,8 +1144,6 @@ const setRealPath = (fileId, filePath, isLimit, uploadedPreviewUrl = '') => {
             (privateResult) => {
                 if (DiyCommon.Result(privateResult)) {
                     props.FormDiyTableModel[pathKey] = privateResult.Data;
-                    console.log('【私有文件】URL获取成功:', privateResult.Data);
-                    console.log('【私有文件】pathKey:', pathKey, '最终值:', props.FormDiyTableModel[pathKey]);
                 } else {
                     props.FormDiyTableModel[pathKey] = './static/img/img-load-fail.jpg';
                     console.error('【私有文件】URL获取失败');
@@ -1108,8 +1154,15 @@ const setRealPath = (fileId, filePath, isLimit, uploadedPreviewUrl = '') => {
                 console.error('【私有文件】URL请求异常');
             }
         );
+    } else if (explicitPublic && !rolePermissionEnabled.value) {
+        const ticket = publicFileAssignments.begin(pathKey, filePath, getMultipleFlag.value ? fileId : null);
+        props.FormDiyTableModel[pathKey] = './static/img/loading.gif';
+        const route = await DiyCommon.GetPublicResourceRoute(filePath, { Limit: false });
+        if (!publicFileAssignments.current(ticket)) return;
+        ticket.route = route;
+        props.FormDiyTableModel[pathKey] = route.url;
     } else {
-        // 公开文件，直接拼接路径
+        // 历史 Limit 未明确为 false 时保持原兼容路径。
         const serverPath = DiyCommon.GetServerPath(filePath);
         props.FormDiyTableModel[pathKey] = serverPath;
         console.log('【公开文件】路径设置完成');
@@ -1260,22 +1313,48 @@ const JsonToFileList = (arr) => {
 };
 
 // 打开URL
-const GoUrl = (url, fileMeta = null) => {
+const openPublicNavigationWindow = () => {
+    // 保留用户点击手势，异步解析完成后再导航，避免浏览器阻止延迟 window.open。
+    const opened = window.open('', '_blank');
+    if (opened) opened.opener = null;
+    else DiyCommon.Tips('请允许打开新窗口后重试', false);
+    return opened;
+};
+const GoUrl = async (url, fileMeta = null) => {
     if (!canReadFile(fileMeta || singleFileMeta.value)) return;
-    console.log('GoUrl called with:', url);
     if (DiyCommon.IsNull(url) || url === './static/img/loading.gif' || url === './static/img/img-load-fail.jpg') {
         console.warn('Invalid URL:', url);
         DiyCommon.Tips('文件路径未就绪，请稍后再试', false);
         return;
     }
 
+    const sourceMeta = fileMeta || singleFileMeta.value;
+    const previewKind = localAttachmentPreviewKind(sourceMeta, url, props.field.Config.FileUpload, SysConfig.value);
+    if (fileIsExplicitPublic(sourceMeta)) {
+        const sourcePath = sourceMeta?.Path || getFileStoragePath();
+        const isInlinePreview = !!previewKind || isImageFile(url)
+            || (isOfficePreviewEnabled() && (isOfficeFile(url) || isOfficeFile(sourceMeta?.Name || '')));
+        const pendingWindow = isInlinePreview ? null : openPublicNavigationWindow();
+        if (!isInlinePreview && !pendingWindow) return;
+        const ticket = publicFileAssignments.begin('file-navigation', sourcePath, getMultipleFlag.value ? sourceMeta?.Id : null);
+        const route = await DiyCommon.GetPublicResourceRoute(sourcePath, { Limit: false, Navigation: true });
+        if (!publicFileAssignments.current(ticket) || !canReadFile(sourceMeta) || !route.url) {
+            pendingWindow?.close(); return;
+        }
+        url = route.url;
+        if (pendingWindow) { pendingWindow.location.replace(url); return; }
+    }
     // 图片文件使用内置图片预览器，避免在APP端 window.open 体验差
     if (isImageFile(url)) {
         imagePreviewList.value = [url];
         imagePreviewVisible.value = true;
         return;
     }
-    const metaName = fileMeta?.Name || fileMeta?.name || '';
+    if (previewKind) {
+        attachmentPreview.value = { url, kind: previewKind, name: sourceMeta?.Name || sourceMeta?.name || '附件预览' };
+        return;
+    }
+    const metaName = sourceMeta?.Name || sourceMeta?.name || '';
     if (isOfficePreviewEnabled() && (isOfficeFile(url) || isOfficeFile(metaName))) {
         emit('CallbackGoUrl', buildOnlineOfficePayload(url, fileMeta));
     } else {
@@ -1286,7 +1365,7 @@ const GoUrl = (url, fileMeta = null) => {
 const buildOnlineOfficePayload = (url, fileMeta = null) => {
     const meta = fileMeta || getSingleFileMeta() || {};
     const sourceFilePath = meta.Path || meta.path || getFileStoragePath(meta);
-    const isPrivateFile = props.field.Config?.FileUpload?.Limit === true;
+    const isPrivateFile = fileRequiresPrivateUrl(meta);
     const fileUploadConfig = props.field.Config?.FileUpload || {};
     return {
         url,
@@ -1391,12 +1470,11 @@ const GetUploadPath = (field, file) => {
         return;
     }
 
-    var limit = field.Config[field.Component].Limit;
+    var limit = fileRequiresPrivateUrl(file || singleFileMeta.value);
     var fileId = field.Name;
 
     if (limit !== true) {
-        var serverPath = DiyCommon.GetServerPath(filePathName);
-        props.FormDiyTableModel[field.Name + '_' + fileId + '_RealPath'] = serverPath;
+        setRealPath(fileId, filePathName, limit, '', fileIsExplicitPublic(file || singleFileMeta.value));
     } else {
         var nowPath = props.FormDiyTableModel[field.Name + '_' + fileId + '_RealPath'];
         
@@ -1430,6 +1508,26 @@ const GetUploadPath = (field, file) => {
     }
 };
 
+// 同一个文件 Id 更换 Path 或切记录后必须重算；不会修改保存的附件元数据。
+watch(() => [props.FormDiyTableModel, props.field.Name, props.field.Id, props.TableRowId,
+    JSON.stringify(normalizeValue(props.FormDiyTableModel[props.field.Name])),
+    props.field.Config.FileUpload.Limit, rolePermissionEnabled.value], () => {
+    for (const ticket of publicFileAssignments.tickets()) {
+        if (!publicFileAssignments.current(ticket)) {
+            if (ticket.context.form[ticket.key] === ticket.route?.url || ticket.context.form[ticket.key] === './static/img/loading.gif')
+                ticket.context.form[ticket.key] = '';
+            publicFileAssignments.invalidate(ticket.key);
+        }
+    }
+    const value = normalizeValue(props.FormDiyTableModel[props.field.Name]);
+    for (const file of Array.isArray(value) ? value : [value]) {
+        if (!file?.Path || !fileIsExplicitPublic(file) || !canReadFile(file)) continue;
+        const id = getMultipleFlag.value ? file.Id : props.field.Name;
+        const pathKey = props.field.Name + '_' + id + '_RealPath';
+        if (!publicFileAssignments.get(pathKey)) setRealPath(id, file.Path, false, '', true);
+    }
+}, { immediate: true });
+
 // 监听modelValue变化
 watch(
     () => props.modelValue,
@@ -1459,12 +1557,12 @@ watch(
             // 为多文件初始化 RealPath（编辑模式和查看模式都需要）
             if (Array.isArray(props.modelValue)) {
                 props.modelValue.forEach((file) => {
-                    if (file && file.Id && file.Path) {
+                    if (file && file.Id && file.Path && canReadFile(file)) {
                         const pathKey = props.field.Name + '_' + file.Id + '_RealPath';
                         // 只在 RealPath 未设置或为 loading.gif 时才设置
                         if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                             props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                            setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit);
+                            setRealPath(file.Id, file.Path, fileRequiresPrivateUrl(file), '', fileIsExplicitPublic(file));
                         }
                     }
                 });
@@ -1485,12 +1583,12 @@ onMounted(() => {
     // 为已有的多文件初始化 RealPath（编辑模式和查看模式都需要）
     if (getMultipleFlag.value && Array.isArray(props.modelValue) && props.modelValue.length > 0) {
         props.modelValue.forEach((file) => {
-            if (file && file.Id && file.Path) {
+            if (file && file.Id && file.Path && canReadFile(file)) {
                 const pathKey = props.field.Name + '_' + file.Id + '_RealPath';
                 // 只在 RealPath 未设置或为 loading.gif 时才设置
                 if (DiyCommon.IsNull(props.FormDiyTableModel[pathKey]) || 
                     props.FormDiyTableModel[pathKey] === './static/img/loading.gif') {
-                    setRealPath(file.Id, file.Path, props.field.Config.FileUpload.Limit);
+                    setRealPath(file.Id, file.Path, fileRequiresPrivateUrl(file), '', fileIsExplicitPublic(file));
                 }
             }
         });
@@ -1499,6 +1597,7 @@ onMounted(() => {
 
 // 组件卸载前清理
 onBeforeUnmount(() => {
+    publicFileAssignments.dispose();
     if (sortableInstance) {
         sortableInstance.destroy();
     }
@@ -1651,11 +1750,13 @@ onBeforeUnmount(() => {
                     flex: 1;
                     min-width: 0;
                     display: flex;
+                    flex-wrap: wrap;
                     align-items: center;
-                    gap: 8px;
+                    gap: 4px 8px;
+                    padding: 4px 0;
 
                     .file-name-wrapper {
-                        flex: 1;
+                        flex: 1 1 180px;
                         min-width: 0;
 
                         .file-name-input {
@@ -1666,6 +1767,7 @@ onBeforeUnmount(() => {
                     }
 
                     .file-name {
+                        display: block;
                         color: #409eff;
                         cursor: pointer;
                         font-size: 13px;
@@ -1690,7 +1792,11 @@ onBeforeUnmount(() => {
                     .file-meta {
                         color: #909399;
                         font-size: 12px;
-                        flex-shrink: 0;
+                        min-width: 0;
+                        max-width: 100%;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
                     }
 
                     .el-tag {

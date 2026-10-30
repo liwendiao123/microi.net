@@ -42,27 +42,25 @@ namespace Microi.net
         private static readonly HashSet<string> ProtectedPlatformTableNames = new HashSet<string>(
             new[]
             {
-                "diy_table", "diy_field", "diy_schedule_job", "diy_lang", "diy_component", "diy_wallpaper", "diy_job",
-                "mic_page", "mic_page_cmp", "mic_print", "wf_flowdesign", "wf_node", "wf_line", "wf_nodelist",
-                "microi_icon", "mic_ai", "mic_day_word", "mci_global_function", "sys_role", "sys_dept", "sys_post",
-                "sys_microistore_package", "sys_microistore_changelog", "sys_microiuptlog",
-                "sys_menu", "sys_rolelimit", "sys_apiengine", "sys_user", "sys_osclients", "sys_config",
-                "sys_microistore", "sys_microistoreversion", "sys_appinstalled",
-                "sys_microiservice", "sys_microiservice_page",
-                "mci_ai_app", "mci_ai_project", "mci_ai_app_file", "mci_ai_app_version",
-                "microi_job_triggers", "microi_job_cron_triggers", "microi_job_job_details", "microi_job_calendars",
-                "mci_background_task", "mci_database_backup", "mci_gitee_star_audit", "mci_saas_referral_link",
-                "mci_system_setting", "mci_user_external_identity", "mci_user_access_key", "diy_sso",
-                "mci_identity_connector", "mci_identity_credential", "mci_identity_device", "mci_identity_face",
-                "mci_identity_group", "mci_identity_group_member", "mci_identity_sync_conflict", "mci_identity_sync_run",
-                "mci_identity_tag", "mci_identity_tag_assignment", "mci_identity_totp",
-                "mci_ai_token_account", "mci_file_remote_connection", "mci_spider_account", "mci_redis_connection",
-                "sys_servernode", "sys_sourcedatatable", "microi_database", "wx_mp", "wx_menu",
-                "mci_marketplace_install_event", "mci_tenant_quota_log", "mic_msg_event_log",
-                "mci_network_traffic_rollup", "mci_runtime_incident", "mci_app_stream_gate_transition", "mci_nuget_stats_daily",
-                "microi_job_locks", "wx_mini_program", "wx_tpl_msg", "mic_msgset",
-                "mci_email_account", "mci_email_message", "mci_email_sync_log",
-                "mci_apiengine_change_history", "mci_vision_request", "mci_vision_subject", "mci_vision_sample"
+                "diy_component", "diy_field", "diy_job", "diy_lang", "diy_schedule_job",
+                "diy_sso", "diy_table", "diy_wallpaper", "mci_ai_app", "mci_ai_app_file",
+                "mci_ai_app_version", "mci_ai_project", "mci_ai_project_file", "mci_ai_token_account", "mci_apiengine_change_history",
+                "mci_app_stream_gate_transition", "mci_background_task", "mci_database_backup", "mci_email_account", "mci_email_message",
+                "mci_email_sync_log", "mci_file_remote_connection", "mci_gitee_star_audit", "mci_global_function", "mci_identity_connector",
+                "mci_identity_credential", "mci_identity_device", "mci_identity_face", "mci_identity_group", "mci_identity_group_member",
+                "mci_identity_sync_conflict", "mci_identity_sync_run", "mci_identity_tag", "mci_identity_tag_assignment", "mci_identity_totp",
+                "mci_marketplace_install_event", "mci_network_traffic_rollup", "mci_nuget_stats_daily", "mci_redis_connection", "mci_runtime_incident",
+                "mci_saas_referral_link", "mci_spider_account", "mci_system_setting", "mci_tenant_quota_log", "mci_user_access_key",
+                "mci_user_external_identity", "mci_vision_request", "mci_vision_sample", "mci_vision_subject", "mic_ai",
+                "mic_day_word", "mic_msg_event_log", "mic_msgset", "mic_page", "mic_page_cmp",
+                "mic_print", "microi_database", "microi_icon", "microi_job_calendars", "microi_job_cron_triggers",
+                "microi_job_job_details", "microi_job_locks", "microi_job_triggers", "sys_apiengine", "sys_appinstalled",
+                "sys_config", "sys_dept", "sys_menu", "sys_microiservice", "sys_microiservice_page",
+                "sys_microistore", "sys_microistore_changelog", "sys_microistore_package", "sys_microistoreversion", "sys_microiuptlog",
+                "sys_osclients", "sys_post", "sys_role", "sys_rolelimit", "sys_servernode",
+                "sys_sourcedatatable", "sys_user", "sys_userfk", "wf_flowdesign", "wf_line",
+                "wf_node", "wf_nodelist", "wx_menu", "wx_mini_program", "wx_mp",
+                "wx_tpl_msg"
             },
             StringComparer.OrdinalIgnoreCase);
         private static readonly string[] EmptyDatabaseOperationalTables =
@@ -1260,13 +1258,17 @@ WHERE LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-e
             // Read the physical temporary database. A successful V8 return cannot
             // substitute for checking the exact snapshot that will be exported.
             validation.InstalledApplicationVersionBaselines = ReadInstalledApplicationVersionBaselines(connection);
-            // 发布前校验实际隔离数据库，不能把取包成功或版本对齐当作运行依赖已经复制。
+            // 校验实际隔离数据库，禁止仅凭文件和版本号发布一个资源不完整的空库。
             if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM mic_page WHERE RoutePath='/' AND COALESCE(IsDeleted,0)=0 AND COALESCE(JsonObj,'')<>'';") != 1)
                 violations.Add("平台首页 / 必须恰好存在一条有效页面定义");
+            if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM sys_role WHERE COALESCE(IsDeleted,0)=0;") != 2)
+                violations.Add("空库必须恰好保留管理员与只读演示两个基础角色");
+            if (ExecuteScalarCount(connection, "SELECT COUNT(*) FROM sys_menu WHERE PageBtns LIKE '%admin-build-sanitized-empty-database-page-btn%';") != 0)
+                violations.Add("客户空库仍含仅供官方使用的空库发行按钮");
             var retainedEngineKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var engineCommand = connection.CreateCommand())
             {
-                engineCommand.CommandText = "SELECT ApiEngineKey FROM sys_apiengine WHERE COALESCE(IsDeleted,0)=0;";
+                engineCommand.CommandText = "SELECT ApiEngineKey FROM sys_apiengine WHERE COALESCE(IsDeleted,0)=0 AND COALESCE(ApiEngineKey,'')<>'';";
                 using var engineReader = engineCommand.ExecuteReader();
                 while (engineReader.Read()) retainedEngineKeys.Add(engineReader.GetString(0));
             }
@@ -1446,13 +1448,13 @@ WHERE LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-e
 SELECT COALESCE(NULLIF(s.AppId,''),s.AppKey) AS AppId, s.AppVersion AS CatalogVersion,
        v.AppVersion, v.AppVersionInstall, v.PackageVersion, s.PackageSha256,
        v.InstallResult
-FROM sys_microistoreversion v
-JOIN sys_microistore s ON v.StoreId=s.Id
- OR (COALESCE(v.StoreId,'')='' AND v.AppId=COALESCE(NULLIF(s.AppId,''),s.AppKey))
-WHERE COALESCE(v.IsDeleted,0)=0 AND COALESCE(s.IsDeleted,0)=0
- AND (LOWER(s.AppKey)='microi-platform-service'
-  OR (LOWER(COALESCE(NULLIF(s.ApplicationType,''),s.AppType))='platform'
-   AND (LOWER(s.AppKey) LIKE 'app.microi.%' OR LOWER(s.AppKey)='microi-wechat-content-security')))
+FROM sys_microistore s
+LEFT JOIN sys_microistoreversion v ON (v.StoreId=s.Id
+ OR (COALESCE(v.StoreId,'')='' AND v.AppId=COALESCE(NULLIF(s.AppId,''),s.AppKey)))
+ AND COALESCE(v.IsDeleted,0)=0
+WHERE COALESCE(s.IsDeleted,0)=0
+ AND LOWER(COALESCE(NULLIF(s.ApplicationType,''),s.AppType))='platform'
+ AND (LOWER(s.AppKey) LIKE 'app.microi.%' OR LOWER(s.AppKey)='microi-wechat-content-security')
 ORDER BY AppId;";
             using var reader = command.ExecuteReader();
             var result = new List<JObject>();
@@ -1853,9 +1855,8 @@ WHERE LEFT(LOWER(COALESCE(`ApiEngineKey`, '')), 9) = 'mci_demo_';";
             string appType)
         {
             var normalizedKey = (appKey ?? "").Trim();
-            // 官方平台包的运行依赖随完整空库保留；它们不是默认启动自动安装范围。
-            if (new[] { "microi-platform-service", "microi-3d-engine", "microi-ai-workflow" }
-                .Contains(normalizedKey, StringComparer.OrdinalIgnoreCase))
+            // 完整发行空库包含平台包声明的三个运行依赖；这不会扩大最小启动自动安装范围。
+            if (new[] { "microi-platform-service", "microi-3d-engine", "microi-ai-workflow" }.Contains(normalizedKey, StringComparer.OrdinalIgnoreCase))
             {
                 return true;
             }

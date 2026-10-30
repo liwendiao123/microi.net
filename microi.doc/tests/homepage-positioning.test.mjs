@@ -116,7 +116,7 @@ test('homepage presents Microi as an open-source AI development framework', () =
   assert.equal(WINDOWS_LATEST_URL, 'https://microi.net/download/microi-agent/latest.html?platform=windows')
   assert.match(microiCodeShowcase, /selectWindowsDownload\(releases, windowsFeedYaml\.value\)/)
   assert.match(microiCodeShowcase, /https:\/\/microi\.net\/download\/microi-agent\/latest\.html\?platform=mac/)
-  assert.match(microiCodeShowcase, /windows: windowsDownload\.value\.url/)
+  assert.match(microiCodeShowcase, /windows: historicalInstallerUrl\(releases\.find\(item => item\.url === windowsDownload\.value\.url\) \|\| windowsDownload\.value\)/)
   assert.doesNotMatch(microiCodeShowcase, /downloadUrls\.mac\s*=/, 'Mac retains its independent permanent resolver')
   const latestRedirect = read('docs/public/download/microi-agent/latest.html')
   assert.match(latestRedirect, /latest-mac\.yml/)

@@ -14,7 +14,7 @@
         <text class="device-summary__status" :class="{ complete: isCompleted }">{{ device.FuwuZT || (isCompleted ? '已完成' : '未完成') }}</text>
       </view>
 
-      <view class="section-band">
+      <view v-if="!isInstall" class="section-band">
         <view class="section-heading" hover-class="section-heading--pressed" @tap="toggleSection('result')"><view class="section-heading__accent"></view><text>处理结果</text><text class="section-heading__hint">选填</text><view class="section-heading__chevron" :class="{ open: sectionOpen.result }"></view></view>
         <view v-show="sectionOpen.result" class="section-body">
           <textarea v-model="form.ChuliJG" class="result-textarea" :disabled="isCompleted" maxlength="1500" placeholder="请记录故障现象、处理过程、处理结果和后续建议" />
@@ -22,8 +22,8 @@
         </view>
       </view>
 
-      <view class="section-band">
-        <view class="section-heading" hover-class="section-heading--pressed" @tap="toggleSection('resultPhotos')"><view class="section-heading__accent"></view><text>结果照片</text><text class="section-heading__hint">支持水印相机和相册</text><view class="section-heading__chevron" :class="{ open: sectionOpen.resultPhotos }"></view></view>
+      <view v-if="!isInstall" class="section-band">
+        <view class="section-heading" hover-class="section-heading--pressed" @tap="toggleSection('resultPhotos')"><view class="section-heading__accent"></view><text class="result-photos-title">结果照片</text><text class="section-heading__hint">支持水印相机和相册</text><view class="section-heading__chevron" :class="{ open: sectionOpen.resultPhotos }"></view></view>
         <view v-show="sectionOpen.resultPhotos" class="section-body">
           <view class="upload-block"><mci-media-uploader v-model="form.JieguoTP" :max-count="9" :upload-path="uploadPath('result')" :file-context="photoFileContext('JieguoTP')" :readonly="isCompleted" /></view>
           <view v-if="!isCompleted" class="watermark-command" hover-class="watermark-command--pressed" @tap="openWatermark('JieguoTP')"><image src="/static/xjy/watermarkCamera/camera.png" mode="aspectFit" /><text>拍摄带时间、客户和位置水印的照片</text><text>›</text></view>
@@ -48,7 +48,7 @@
               <text>安装位置</text>
               <view v-if="!isCompleted" class="site-field__location" :class="{ disabled: locating }" hover-class="site-field__location--pressed" @tap="locateDevice">
                 <image src="/static/xjy/business/dw.png" mode="aspectFit" />
-                <text>{{ locating ? '定位中…' : '现场定位' }}</text>
+                <text>{{ locating ? '定位中…' : '重新定位' }}</text>
               </view>
             </view>
             <input v-model.trim="form.AnzhuangWZ" :disabled="isCompleted" maxlength="200" confirm-type="done" placeholder="定位后可补充楼层、房间或点位" />
@@ -64,12 +64,17 @@
         <view v-show="sectionOpen.equipment" class="section-body">
           <view class="info-row"><text>订单编号</text><text>{{ device.DingdanBH || '-' }}</text></view>
           <view class="info-row"><text>设备状态</text><text>{{ device.ShebeiZT || '-' }}</text></view>
-          <view class="info-row"><text>服务类型</text><text>{{ taskType || device.Leixing || '-' }}</text></view>
+          <view class="info-row"><text>服务类型</text><text>{{ taskType || device.FuwuLX || device.Leixing || '-' }}</text></view>
+          <view class="device-remark">
+            <view class="device-remark__heading"><text>备注</text><text>同步至设备档案</text></view>
+            <textarea v-model="form.Beizhu" class="device-remark__input" :disabled="isCompleted" maxlength="1500" placeholder="请输入设备备注信息（选填）" />
+            <view class="word-count"><text>{{ form.Beizhu.length }}/1500</text></view>
+          </view>
           <view class="section-command" hover-class="section-command--pressed" @tap="openConsumables"><image src="/static/xjy/business/lvxin.png" mode="aspectFit" /><view><text>查看与维护设备耗材</text><text>滤芯型号、级数、周期、价格与优惠</text></view><text>›</text></view>
         </view>
       </view>
 
-      <view class="quality-note"><view></view><text>{{ isCompleted ? '该设备任务已完成，当前仅展示已提交的处理结果和现场资料。' : '提交后该设备将标记为已完成，并同步结果照片和安装分类照片到客户设备档案。' }}</text></view>
+      <view class="quality-note"><view></view><text>{{ isCompleted ? '该设备任务已完成，当前仅展示已提交的现场资料。' : isInstall ? '提交后该设备将标记为已完成，并同步安装分类照片到客户设备档案。' : '提交后该设备将标记为已完成，并同步结果照片到客户设备档案。' }}</text></view>
       <view class="device-spacer"></view>
     </scroll-view>
 
@@ -93,8 +98,8 @@ import {
   writeTaskDraft
 } from '@/utils/xjy-task.js'
 
-const FORM_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng', 'JieguoTP', 'ShipinSC', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP']
-const TEXT_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng']
+const FORM_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng', 'Beizhu', 'JieguoTP', 'ShipinSC', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP']
+const TEXT_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng', 'Beizhu']
 const FILE_FIELDS = FORM_FIELDS.filter((field) => !TEXT_FIELDS.includes(field))
 const emptyFormValue = (field) => TEXT_FIELDS.includes(field) ? '' : '[]'
 const AMAP_REVERSE_GEOCODE_ENGINE = 'xjy-amap-regeo'
@@ -133,7 +138,7 @@ export default {
     }
   },
   computed: {
-    isInstall() { return /安装/.test(this.taskType || this.device.Leixing || '') },
+    isInstall() { return /安装/.test(this.taskType || this.device.FuwuLX || this.device.Leixing || '') },
     isCompleted() { return isTaskDeviceCompleted(this.device) },
     installPhotoFields() { return TASK_PHOTO_FIELDS.filter((item) => !['JieguoTP', 'XianchangZP'].includes(item.name)) },
     draftTime() { return this.draftSavedAt ? `保存于 ${new Date(this.draftSavedAt).toLocaleString()}` : '' },
@@ -155,6 +160,7 @@ export default {
       try {
         const device = await loadTaskDeviceDetail(this.id)
         this.device = device
+        if (!this.taskType) this.taskType = device.FuwuLX || device.Leixing || ''
         await this.prepareFileContexts(device)
         const base = {}; FORM_FIELDS.forEach((field) => { base[field] = device[field] || emptyFormValue(field) })
         if (isTaskDeviceCompleted(device)) {
@@ -281,7 +287,8 @@ export default {
     openConsumables() { uni.navigateTo({ url: `/pages/task/consumable?deviceId=${encodeURIComponent(this.id)}&taskId=${encodeURIComponent(this.taskId)}&orderId=${encodeURIComponent(this.device.DingdanID || '')}` }) },
     async submit() {
       if (this.isCompleted || this.submitting || this.locating) return
-      if (this.parseUpload(this.form.JieguoTP).length === 0) {
+      // 安装按分类验收照片留档，不再要求已隐藏的通用结果照片。
+      if (!this.isInstall && this.parseUpload(this.form.JieguoTP).length === 0) {
         const confirmed = await new Promise((resolve) => uni.showModal({ title: '尚未上传结果照片', content: '建议至少上传一张现场结果照片。确认仍要提交吗？', success: (result) => resolve(!!result.confirm), fail: () => resolve(false) }))
         if (!confirmed) return
       }
@@ -306,6 +313,8 @@ export default {
 </script>
 
 <style scoped>
+.result-photos-title { font-size: 32rpx; color: #e53935; }
+.device-remark{padding-top:20rpx;border-bottom:1px solid #f0f4f5}.device-remark__heading{display:flex;align-items:center;justify-content:space-between;gap:16rpx;margin-bottom:14rpx}.device-remark__heading text:first-child{color:#71868f;font-size:22rpx}.device-remark__heading text:last-child{color:#8a9ba2;font-size:19rpx}.device-remark__input{width:100%;height:160rpx;padding:16rpx 20rpx;border:1px solid #d9e4e8;border-radius:8px;box-sizing:border-box;color:#294b57;background:#f8fbfc;font-size:24rpx;line-height:1.65}
 .device-page { height: 100vh; overflow: hidden; }.draft-action { min-width: 74rpx; height: 58rpx; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: #087da8; font-size: 21rpx; font-weight: 650; transition: background .16s ease; }.draft-action--pressed { background: #edf7fa; }
 .device-scroll { height: calc(100vh - var(--mci-safe-top) - 92rpx - 112rpx - var(--mci-safe-bottom)); }.device-scroll--readonly{height:calc(100vh - var(--mci-safe-top) - 92rpx - var(--mci-safe-bottom))}.draft-tip { min-height: 74rpx; display: flex; align-items: center; justify-content: space-between; padding: 10rpx 24rpx; color: #76591d; background: #fff8e7; box-sizing: border-box; }.draft-tip__title,.draft-tip__time { display:block; }.draft-tip__title { font-size:22rpx;font-weight:650; }.draft-tip__time { margin-top:3rpx;font-size:18rpx;opacity:.72; }.draft-tip>view:last-child { padding:13rpx;color:#a25920;font-size:20rpx; }
 .device-summary { display:grid;grid-template-columns:76rpx minmax(0,1fr) auto;gap:16rpx;align-items:center;padding:26rpx 24rpx;background:#063b5c;color:#fff; }.device-summary image{width:62rpx;height:62rpx;padding:7rpx;border-radius:8px;background:#fff;box-sizing:border-box}.device-summary__copy{min-width:0}.device-summary__name,.device-summary__meta,.device-summary__position{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-summary__name{font-size:29rpx;font-weight:750}.device-summary__meta{margin-top:6rpx;color:rgba(255,255,255,.74);font-size:21rpx}.device-summary__position{margin-top:5rpx;color:rgba(255,255,255,.58);font-size:19rpx}.device-summary__status{padding:8rpx 12rpx;border-radius:6px;color:#fff;background:#c27a20;font-size:20rpx}.device-summary__status.complete{background:#147657}

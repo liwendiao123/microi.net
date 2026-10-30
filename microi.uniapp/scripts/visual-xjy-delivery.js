@@ -123,6 +123,12 @@ const otherOwnerPrivateCustomerDetail = {
   FuzeRID: 'user-other'
 };
 
+const periodicCustomerDetail = {
+  ...privateCustomerDetail, Id: 'customer-periodic-001', KehuMC: '订单周期回归客户',
+  BaoyangZQ: null, DanganCXZQ: null, HuifangZQ: null, ShuizhiJCZQ: null, ShoukuanZQ: null,
+  FuwuKSSJ: null, FuwuJSSJ: null
+};
+
 const leadDetail = {
   Id: 'lead-001',
   XiansuoMC: '未来科技园直饮水项目',
@@ -142,6 +148,7 @@ const leadDetail = {
 const taskDetail = {
   Id: 'task-001', ShouhouFWBH: 'SH202607160018', Zhuangtai: '待服务', Leixing: '保养',
   KehuID: 'customer-001', KehuMC: '滨江区实验学校', KehuLXRR: '李老师', KehuDH: '13800001234',
+  AnzhuangLXR: '陈师傅', AnzhuangLXRDH: '13900006688',
   Chengshi: '["浙江省","杭州市","滨江区"]', Dizhi: '江南大道 88 号', AnzhuangWZ: '教学楼一层饮水间',
   DingdanID: 'order-001', DingdanBH: 'DD202512080032', YujiSHSJ: '2026-07-16 14:00:00', YuyueSJ: '2026-07-16 13:30:00',
   JiedanSJ: '2026-07-16 08:45:00', ShouhouRYID: 'user-001', ShouhouRY: '张服务', ShouhouRYDH: '13900001234',
@@ -176,6 +183,7 @@ const visualOrderDrafts = new Map();
 const renewalChildRows = { diy_dingdansp: new Map(), diy_shebeiwz: new Map(), diy_dingdansphc: new Map() };
 const visualRenewalOrders = new Map();
 const visualRenewalRelations = new Map();
+let visualOrderAdd = false;
 
 function resetRenewalFixture() {
   visualOrderDrafts.clear();
@@ -306,6 +314,8 @@ const deviceIotTable = {
 };
 
 let visualIoTControlMode = '';
+let visualTaskTypeCounts = false;
+const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
 const deviceIotFields = [
   { Id: 'control-feedback', Name: 'IoTControlFeedback', Label: '远程控制反馈', Component: 'StaticText', Visible: 1, AppVisible: 1, Sort: 1, Tab: 'device-iot', Config: '{}' },
   ...['PowerOn', 'PowerOff', 'Standby', 'CoolingOn', 'CoolingOff', 'HeatingOn', 'HeatingOff', 'FilterReset', 'Status'].map((name, index) => ({
@@ -443,6 +453,9 @@ const news = [
 
 const moduleRows = {
   Diy_Kehu: { rows: customers, count: customers.length, statistics: { YuqiJYJE: 571000 } },
+  Diy_LianxiR: { rows: [{ Id: 'contact-001', KehuID: 'customer-001', Xingming: '李老师', ShoujiH: '13800001234' }], count: 1, statistics: {} },
+  Diy_GenjinJL: { rows: [], count: 0, statistics: {} },
+  Diy_kehufaxx: { rows: [], count: 0, statistics: {} },
   Diy_ShouhouDD: { rows: [taskDetail], count: 7, statistics: {} },
   Diy_Dingdan: { rows: [orderDetail, { ...orderDetail, Id: 'order-002', DingdanBH: 'DD202512080033', DingdanZT: '已审批' }], count: 28, statistics: { DingdanJE: 1268000 } },
   Diy_DingdanSP: { rows: [renewalSourceProduct], count: 1, statistics: {} },
@@ -469,7 +482,7 @@ const customerDetailTable = {
 // 本地视觉替身显式声明授权菜单与表模型，不能把空菜单/统计对象当模块协议。
 const visualMenus = Object.entries(moduleRows).map(([tableName]) => ({
   Id: `visual-menu-${tableName.toLowerCase()}`,
-  Name: ({ Diy_Kehu: '我的客户', Diy_ShouhouDD: '售后任务', Diy_Dingdan: '合同订单', Diy_KehuSB: '设备列表', Diy_Tenant: '商家', diy_iot_device: 'IoT物联网设备',
+  Name: ({ Diy_Kehu: '我的客户', Diy_LianxiR: '联系人', Diy_GenjinJL: '跟进记录', Diy_kehufaxx: '需求方案', Diy_ShouhouDD: '售后任务', Diy_Dingdan: '合同订单', Diy_KehuSB: '设备列表', Diy_Tenant: '商家', diy_iot_device: 'IoT物联网设备',
     Diy_DingdanSP: '订单商品', diy_shebeiwz: '订单商品安装位置', diy_dingdansphc: '订单耗材', diy_dingdanxq_relation: '合同订单相关续签订单' })[tableName],
   DiyTableId: `visual-table-${tableName.toLowerCase()}`, DiyTableName: tableName,
   ModuleEngineKey: tableName, Display: 1, AppDisplay: 1,
@@ -505,6 +518,9 @@ function visualTable(tableKey) {
 function visualFields(tableKey) {
   const table = visualTable(tableKey);
   const normalized = String(table.Name || '').toLowerCase();
+  if (normalized === 'diy_shouhousp') return ['JieguoTP', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP', 'ShipinSC'].map(Name => ({
+    Id: `visual-service-photo-${Name}`, Name, Label: Name, Component: 'ImgUpload', Visible: 1, AppVisible: 1, Config: '{}'
+  }));
   if (normalized === 'sys_user') return sysUserFields;
   if (normalized === 'diy_anli') return customerCaseFields;
   if (normalized === 'diy_anlice_child') return casebookCaseFields;
@@ -520,7 +536,7 @@ function visualFields(tableKey) {
     { Id: 'iot-name', Name: 'DeviceName', Label: '设备名称', Component: 'Text', Visible: 1, AppVisible: 1, Config: '{}' },
     { Id: 'iot-provider', Name: 'Provider', Label: 'IoT厂商', Component: 'Radio', Visible: 1, AppVisible: 1, Config: '{}', Data: 'xinjiyuan|新纪源,yuelong|跃龙（万能板）,yunque|云雀（世虹）' }
   ];
-  const row = visualRowsByTable[normalized];
+  const row = visualRowsByTable[normalized] || Object.entries(moduleRows).find(([name]) => name.toLowerCase() === normalized)?.[1].rows[0];
   if (!row) return [];
   const labels = { KehuMC: '客户名称', TenantName: '商家名称', LianxiR: '联系人', LianxiRDH: '联系电话', LianxiDH: '联系电话', KehuLX: '客户类型', FuzeR: '负责人', Chengshi: '城市', Zhuangtai: '状态', DingdanBH: '订单编号', DingdanJE: '订单金额',
     HetongBH: '合同编号', DingdanZT: '订单状态', XinLDD: '订单类型', DingdanHZFS: '合作方式', XiadanRQ: '下单日期',
@@ -533,11 +549,22 @@ function visualFields(tableKey) {
     Id: `visual-field-${normalized}-${Name}`, Name, TableName: table.Name,
     Label: labels[Name] || Name, Component: Name === 'Chengshi' ? 'Address' : typeof row[Name] === 'number' ? 'NumberText' : 'Text',
     Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}',
-    ...(normalized === 'diy_kehu' ? { Tab: ['LianxiR', 'LianxiDH'].includes(Name) ? 'customer-contacts' : 'customer-basic' } : {})
+    ...(normalized === 'diy_kehu' ? { Tab: 'customer-basic' } : {})
   }));
+  if (normalized === 'diy_shouhoudd') fields.push(visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100));
+  if (normalized === 'diy_kehu') fields.push({ Id: 'visual-periodic-button', Name: 'ShengchengZQRW', Label: '生成周期任务', Component: 'Button', Visible: 1, AppVisible: 1, Sort: 99, Tab: 'customer-basic', Config: '{}' });
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
     TableChildTableId: 'visual-table-diy_dingdan', TableChildSysMenuId: 'visual-menu-diy_dingdan', TableChildSysMenuName: '合同订单', TableChildFkFieldName: 'KehuID', TableChild: { PrimaryTableFieldName: 'Id' }
   }) });
+  // 与客户详情的实际配置一致：每个关联 Tab 都有子表，覆盖有数据和空列表两种状态。
+  if (normalized === 'diy_kehu') fields.push(...[
+    ['Contacts', '联系人', 'Diy_LianxiR', 'customer-contacts'],
+    ['Visits', '跟进记录', 'Diy_GenjinJL', 'customer-visits'],
+    ['Proposals', '需求方案', 'Diy_kehufaxx', 'customer-proposals'],
+    ['Devices', '设备列表', 'Diy_KehuSB', 'customer-devices']
+  ].map(([name, label, tableName, tab], index) => ({
+    ...visualChildField(name, label, tableName, 'KehuID', 110 + index), Tab: tab
+  })));
   if (normalized === 'diy_dingdan') {
     const dateLabels = { HetongKSSJ: '合同开始时间', HetongJSSJ: '合同结束时间', FuwuKSSJ: '服务开始时间', FuwuJSSJ: '服务结束时间' };
     fields.forEach(field => {
@@ -552,6 +579,23 @@ function visualFields(tableKey) {
       Config: '{}', AppVisible: field.Visible, ...field })));
     fields.push(visualChildField('ShangpinSZ', '商品列表', 'Diy_DingdanSP', 'DingdanID', 100));
     fields.push(visualChildField('XiangguanDD', '相关订单', 'diy_dingdanxq_relation', 'ParentDingdanID', 110));
+    // 新增入口回归使用七个折叠组，覆盖只有关联控件、没有普通字段的分组。
+    if (visualOrderAdd) {
+      const groups = [
+        ['客户信息', [fields.find(field => field.Name === 'KehuMC')]],
+        ['订单信息', [fields.find(field => field.Name === 'XinLDD')]],
+        ['服务信息', [fields.find(field => field.Name === 'FuwuKSSJ')]],
+        ['商品列表', [fields.find(field => field.Name === 'ShangpinSZ')]],
+        ['订单合同信息', [fields.find(field => field.Name === 'HetongKSSJ')]],
+        ['分佣配置', [visualChildField('DingdanFY', '订单分佣', 'Diy_DingdanFY', 'DingdanID', 1)]],
+        ['断约申请', [visualChildField('DuanyueSQ', '断约申请', 'Diy_DuanyueSQ', 'DingdanID', 1)]]
+      ];
+      return groups.flatMap(([Label, children], index) => [
+        { Id: `visual-order-group-${index}`, Name: `OrderGroup${index}`, Label, Component: 'CollapseGroup',
+          Visible: 1, AppVisible: 1, Sort: index * 10, Config: '{"CollapseGroup":{"DefaultCollapsed":true}}' },
+        ...children.map(field => ({ ...field, Sort: index * 10 + 1 }))
+      ]);
+    }
   }
   if (normalized === 'diy_dingdansp') {
     fields.forEach(field => { if (field.Name.endsWith('ID')) Object.assign(field, { Visible: 0, AppVisible: 0 }); });
@@ -592,6 +636,7 @@ function visualCustomerContractTotals(ids) {
 }
 
 const mockRequestLog = [];
+let relatedListFailureOnce = false;
 
 function requestDateRange(body = {}) {
   const searchRange = body._SearchDateTime && Object.values(body._SearchDateTime)[0];
@@ -618,6 +663,12 @@ function periodCount(body, fallback) {
 }
 
 const targets = [
+  ...['安装', '维修', '换芯保养'].map((type, index) => ({
+    name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
+    selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
+    required: ['.device-remark', '.device-remark__input', '.bottom-bar'], expectedText: ['待安装', '重新定位', '备注'],
+    forbiddenText: type === '安装' ? ['处理结果', '结果照片'] : ['安装验收照片']
+  })),
   {
     name: 'home-header', route: '/#/pages/workspace/index', selector: '.home-page',
     required: ['.home-header', '.brand-logo', '.brand-name', '.topbar-actions'],
@@ -700,6 +751,15 @@ const targets = [
     forbiddenText: ['领取客户']
   },
   {
+    name: 'customer-periodic-detail', route: '/#/pages/business/detail?key=customers&id=customer-periodic-001', selector: '.detail-page',
+    required: ['.bottom-actions .action-button--secondary'], expectedText: ['生成任务'], forbiddenText: ['领取客户']
+  },
+  {
+    name: 'customer-periodic-preview', route: '/#/pages/business/detail?key=customers&id=customer-periodic-001', selector: '.detail-page',
+    clickSelector: '.bottom-actions .action-button--secondary', afterSelector: '.uni-modal',
+    required: ['.uni-modal'], expectedText: ['生成3项任务', '订单待审批', '保留已执行任务'], forbiddenText: ['移入中']
+  },
+  {
     name: 'customer-private-other-owner', route: '/#/pages/business/detail?key=customers&id=customer-private-other-001', selector: '.detail-page',
     required: ['.hero-band', '.bottom-actions .action-button', '.contract-totals'],
     expectedText: ['生成任务'],
@@ -726,8 +786,14 @@ const targets = [
   {
     name: 'task-list', route: '/#/pages/task/list', selector: '.task-page',
     required: ['.mci-page-shell__title', '.state-card', '.period-chip', '.task-card', '.task-card__phone .icon-action', '.task-card__actions'],
-    expectedText: ['售后任务', '去年', '客户联系人', '客户电话', '设备数量', '2 台', '更多'],
+    expectedText: ['售后任务', '去年', '安装联系人', '安装联系人电话', '陈师傅', '13900006688', '设备数量', '2 台', '更多'],
     forbiddenText: ['进入任务']
+  },
+  {
+    name: 'task-list-all-types', route: '/#/pages/task/list?scope=all', selector: '.task-page .task-card', selectorAfterClick: '.task-page',
+    taskTypeCounts: true,
+    required: ['.type-chip', '.task-card'], expectedText: ['安装联系人', '安装联系人电话', '陈师傅', '13900006688'],
+    forbiddenText: ['客户联系人', '客户电话']
   },
   {
     name: 'task-list-actions', route: '/#/pages/task/list', selector: '.task-page',
@@ -744,6 +810,22 @@ const targets = [
     name: 'order-approval', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page',
     clickSelector: '.bottom-actions .action-button--primary', afterSelector: '.approval-opinion',
     required: ['.hero-band', '.dialog-panel', '.approval-opinion'], expectedText: ['审批通过', '资料完整']
+  },
+  {
+    name: 'order-add-empty', route: '/#/pages/business/list?key=orders', selector: '.list-page',
+    clickSelector: '.floating-add', afterSelector: '.native-form-page .form-section', selectorAfterClick: '.native-form-page',
+    secondClickSelector: '.native-form-page .form-section:nth-child(4) .form-section__header', afterSecondSelector: '.form-field__description',
+    required: ['.native-form', '.form-actions'],
+    expectedText: ['客户信息', '订单信息', '服务信息', '商品列表', '订单合同信息', '分佣配置', '断约申请', '请先在客户信息中选择客户'],
+    forbiddenSelectors: ['.native-form-page .related-business-list']
+  },
+  {
+    name: 'order-add-customer', route: '/#/pages/business/detail?key=customers&id=customer-001', selector: '.detail-page',
+    clickSelector: '.related-tabs__item:nth-child(5)', afterSelector: '.related-floating-add',
+    secondClickSelector: '.related-floating-add', afterSecondSelector: '.native-form-page .form-section', selectorAfterClick: '.native-form-page',
+    required: ['.native-form', '.form-actions'],
+    expectedText: ['客户信息', '订单信息', '服务信息', '商品列表', '订单合同信息', '分佣配置', '断约申请'],
+    forbiddenText: ['请先在客户信息中选择客户']
   },
   {
     name: 'order-renewal-create', route: `/#/pages/business/detail?key=orders&id=${renewalSourceOrder.Id}`, selector: '.detail-page',
@@ -869,7 +951,17 @@ const targets = [
   },
   {
     name: 'task-feedback', route: '/#/pages/native/task-feedback?taskId=task-001&taskNo=SH202607160018&customer=滨江区实验学校&taskType=保养', selector: '.feedback-page',
-    required: ['.summary-band', '.device-row', '.bottom-bar']
+    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
+  },
+  {
+    name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-picker', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.follow-type-picker', '.bottom-bar'], expectedText: ['回访信息', '电话'],
+    forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
+  },
+  {
+    name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
+    required: ['.summary-band', '.amount-row', '.bottom-bar'], expectedText: ['收款', '服务费用'],
+    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
   },
   {
     name: 'mall', route: '/#/pages/mall/index', selector: '.mall-container',
@@ -1199,7 +1291,21 @@ function buildMockResponse(request) {
   const apiEngineKey = String(body.ApiEngineKey || (apiEngineMatch && apiEngineMatch[1]) || '').toLowerCase();
   mockRequestLog.push({ url, body, table, time: Date.now() });
 
+  // 通过真实列表请求返回失败，验证提示和按钮恢复；不直改组件的接口错误状态。
+  if (relatedListFailureOnce && table === 'Diy_Dingdan' && body._TableChildAuth &&
+    (lowerUrl.includes('gettabledata') || apiEngineKey === 'platform-module-data')) {
+    relatedListFailureOnce = false;
+    return { Code: 0, Msg: '订单列表暂时无法加载，请重试' };
+  }
+
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
+  if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
+    { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
+  ] };
+  if (apiEngineKey === 'shouhou_equipmentdetail') return { Code: 1, Data: {
+    Id: 'service-device', ShouhouDDID: 'task-001', ShebeiMC: '校园直饮机', ShebeiXH: 'JFL-S600',
+    ShebeiBH: deviceDetail.ShebeiBH, KehuSBID: deviceDetail.Id, AnzhuangWZ: '教学楼一层', FuwuZT: '未完成', FuwuZTZ: '0'
+  } };
   if (apiEngineKey === 'xjy-order-draft' || apiEngineKey === 'xjy-order-renewal') return orderDraftMock(apiEngineKey, body);
   if (lowerUrl.includes('/formengine/addformdata') && String(table).toLowerCase() === 'diy_dingdan') return saveVisualRenewalOrder(body);
   if (apiEngineKey === 'xjy-order-contract-totals') {
@@ -1242,6 +1348,11 @@ function buildMockResponse(request) {
     // 本图集验证模型选择开启场景，必须模拟服务端显式开启而非依赖缺省值。
     return { Code: 1, Data: { SysTitle: '集福鲤', SysShortTitle: '集福鲤', CompanyName: '新纪源水科技', DisableAiAssistant: 0, IsShowAiModel: 1 } };
   }
+  if (apiEngineKey === 'kehu_dingqirw' || lowerUrl.includes('/kehu_dingqirw')) {
+    if (body.Action !== 'Preview') throw new Error('视觉预览测试不应执行任务写入');
+    return { Code: 1, Data: { CanGenerate: true, TaskCount: 3, ReplaceCount: 0, OrderIds: ['periodic-order'], PreviewToken: 'visual-plan',
+      Skipped: [{ OrderNo: '待审批合同', Reason: '订单待审批' }] } };
+  }
   if (lowerUrl.includes('formengine/getdiytablemodel')) {
     return { Code: 1, Data: visualTable(table) };
   }
@@ -1273,6 +1384,12 @@ function buildMockResponse(request) {
     return { Code: 1, Data: matches, DataCount: matches.length };
   }
   if (lowerUrl.includes('moduleengine/gettabledata') || apiEngineKey === 'platform-module-data') {
+    if (visualTaskTypeCounts && table === 'Diy_ShouhouDD') {
+      const selectedType = (body._Where || []).find(item => item.Name === 'Leixing')?.Value;
+      const selectedState = (body._Where || []).find(item => item.Name === 'Zhuangtai')?.Value;
+      const count = selectedType ? visualAuthorizedTaskTypeCounts[selectedType] || 0 : selectedState ? ({ '待接单': 215, '待服务': 7, '待客服验收': 1 }[selectedState] || 0) : 228;
+      return { Code: 1, Data: body._SelectFields?.length === 1 ? [] : [taskDetail], DataCount: count };
+    }
     const result = moduleRows[table] || { rows: [], count: 0, statistics: {} };
     const effectiveCount = periodCount(body, result.count);
     const pageIndex = Math.max(1, Number(body._PageIndex || 1));
@@ -1335,7 +1452,13 @@ function buildMockResponse(request) {
   if (lowerUrl.includes('gettabledata') && String(table).toLowerCase() === 'diy_dingdan') {
     return { Code: 1, Data: [orderDetail], DataCount: 1 };
   }
+  if (lowerUrl.includes('gettabledata') && String(table).toLowerCase() === 'diy_lianxir') {
+    return { Code: 1, Data: moduleRows.Diy_LianxiR.rows, DataCount: moduleRows.Diy_LianxiR.count };
+  }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
+    if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
+      ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
+    } };
     return { Code: 1, Data: taskDetail };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_dingdansp') {
@@ -1350,6 +1473,11 @@ function buildMockResponse(request) {
     return { Code: 1, Data: products.find((item) => item.Id === body.Id) || products[0] };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_KehuSB' || lowerUrl.includes('diy_kehusb'))) {
+    // 任务详情夹具按真实投影返回，防止漏取状态/备注却被全量模拟响应掩盖。
+    if (body._SelectFields?.includes('KehuSB_Lat')) {
+      const row = { ...deviceDetail, ShebeiZT: '待安装', Beizhu: '完工后检查进水阀与管路' };
+      return { Code: 1, Data: Object.fromEntries(body._SelectFields.map(key => [key, row[key]])) };
+    }
     return { Code: 1, Data: deviceDetail };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_yuelong_device') {
@@ -1357,6 +1485,7 @@ function buildMockResponse(request) {
     return { Code: 2, Data: null, Msg: "NoExistData <br>表名：diy_yuelong_device<br>条件： WHERE A.Id='device-001' AND A.IsDeleted <> 1" };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_Kehu' || lowerUrl.includes('diy_kehu'))) {
+    if (body.Id === periodicCustomerDetail.Id) return { Code: 1, Data: periodicCustomerDetail };
     if (body.Id === privateCustomerDetail.Id) return { Code: 1, Data: privateCustomerDetail };
     if (body.Id === otherOwnerPrivateCustomerDetail.Id) return { Code: 1, Data: otherOwnerPrivateCustomerDetail };
     if (body.Id === customers[1].Id) return { Code: 1, Data: { ...customerDetail, ...customers[1] } };
@@ -1399,6 +1528,8 @@ function buildMockResponse(request) {
     return { Code: 1, Data: [...related, ...menus.filter(menu => menu.DiyTableName !== 'diy_dingdanxq_relation')] };
   }
   if (apiEngineKey === 'type-tongji') {
+    // 故意保留旧统计全零，只有前端真正复用授权列表计数才能通过截图断言。
+    if (visualTaskTypeCounts) return { Code: 1, Data: Object.keys(visualAuthorizedTaskTypeCounts).map(Value => ({ Value, count: 0 })), DataAppend: { PeriodCounts: { month: 228 } } };
     return {
       Code: 1,
       Data: [{ Value: '安装', count: 1 }, { Value: '维修', count: 2 }, { Value: '保养', count: 3 }, { Value: '换芯+保养', count: 1 }, { Value: '投诉', count: 0 }],
@@ -1758,7 +1889,7 @@ async function setLoggedInState(cdp, options = {}) {
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
   };
-  if (options.renewal) {
+  if (options.renewal || options.orderAdd) {
     ['diy_dingdan', 'diy_dingdansp', 'diy_shebeiwz', 'diy_dingdansphc'].forEach(table => user._RoleLimits.push({
       Type: 'Menu', FkId: `visual-menu-${table}`, Permission: ['Read', 'Add', 'Edit', 'Del']
     }));
@@ -1922,15 +2053,87 @@ async function testCustomerContractCollapse(cdp, viewport) {
     });
     if (!result.result.value) fail(`Customer detail tab was not found: ${label}`);
   };
+  const assertRelatedContentVisible = async () => {
+    const inspect = `(() => {
+      const panel = document.querySelector('.detail-page .related-tab-panel');
+      const list = panel?.querySelector('.related-business-list');
+      const body = list?.querySelector('.related-list-body');
+      const content = body?.querySelector('.related-data-list, .related-empty');
+      const actions = document.querySelector('.detail-page .bottom-actions');
+      if (!panel || !list || !body || !content) return { ok: false, missingContent: true, text: panel?.innerText };
+      const panelRect = panel.getBoundingClientRect(), listRect = list.getBoundingClientRect();
+      const bodyRect = body.getBoundingClientRect(), contentRect = content.getBoundingClientRect();
+      const bottom = actions?.getBoundingClientRect().top || window.innerHeight;
+      return { ok: panelRect.height >= 120 && listRect.height >= 120 && bodyRect.height > 40 &&
+        bodyRect.bottom <= bottom + 2 && contentRect.top < bodyRect.bottom &&
+        contentRect.bottom > bodyRect.top && content.innerText.trim().length > 0 &&
+        !content.innerText.includes('重新加载'),
+        tab: document.querySelector('.detail-page .related-tabs__item--active')?.innerText,
+        panel: panelRect.toJSON(), list: listRect.toJSON(), body: bodyRect.toJSON(),
+        content: contentRect.toJSON(), bottom, text: content.innerText };
+    })()`;
+    try {
+      await waitForExpression(cdp, `(${inspect}).ok`);
+    } catch (error) {
+      const state = await cdp.send('Runtime.evaluate', { expression: inspect, returnByValue: true });
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      fs.writeFileSync(path.join(outputRoot, `customer-tab-failure-${viewport.name}.png`), Buffer.from(shot.data, 'base64'));
+      fail(`Customer related tab is blank or clipped: ${JSON.stringify(state.result.value)}`);
+    }
+  };
   for (const label of ['联系人', '跟进记录', '需求方案', '订单列表', '设备列表']) {
     await selectTab(label);
     await waitForExpression(cdp, `document.querySelector('.detail-page .related-tabs__item--active')?.innerText === ${JSON.stringify(label)} && !document.querySelector('.detail-page .contract-totals')`);
+    await assertRelatedContentVisible();
     if (label === '联系人') {
       await delay(250);
       const otherTabShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       fs.writeFileSync(path.join(outputRoot, `customer-detail-contacts-${viewport.name}.png`), Buffer.from(otherTabShot.data, 'base64'));
     }
   }
+  // 切换期间不等待关联请求完成，覆盖旧组件卸载和新 Tab 首帧布局的竞争。
+  for (let round = 0; round < 3; round += 1) {
+    for (const label of ['基本信息', '订单列表', '需求方案', '联系人', '设备列表']) await selectTab(label);
+    await assertRelatedContentVisible();
+  }
+  console.log(`PASS customer-related-tab-content ${viewport.name} -> five visible tabs and 15 rapid switches`);
+  await selectTab('订单列表');
+  await assertRelatedContentVisible();
+  relatedListFailureOnce = true;
+  try {
+    await cdp.send('Runtime.evaluate', {
+      expression: `(async () => {
+        let component = document.querySelector('.detail-page .related-business-list').__vueParentComponent;
+        while (component && component.type?.name !== 'MciBusinessRelatedList') component = component.parent;
+        if (!component) throw new Error('Related list component not found');
+        await component.proxy.refreshData();
+      })()`, awaitPromise: true, returnByValue: true
+    });
+    if (relatedListFailureOnce) fail('Related-list failure fixture did not intercept a request');
+    await waitForExpression(cdp, `document.querySelector('.related-load-error')?.innerText.includes('订单列表暂时无法加载')`);
+    const errorShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(path.join(outputRoot, `customer-detail-error-${viewport.name}.png`), Buffer.from(errorShot.data, 'base64'));
+    await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.related-load-error button').click()` });
+    await waitForExpression(cdp, `!document.querySelector('.related-load-error') && document.querySelectorAll('.related-data-list .data-card').length > 0`);
+    await assertRelatedContentVisible();
+  } finally {
+    relatedListFailureOnce = false;
+  }
+  // 单独注入页面兜底状态，检查子组件被移除后提示仍可见，点击后真实重建列表。
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      let component = document.querySelector('.detail-page').__vueParentComponent;
+      while (component && typeof component.proxy?.failRelatedTab !== 'function') component = component.parent;
+      if (!component) throw new Error('Related recovery page not found');
+      component.proxy.failRelatedTab(component.proxy.standaloneChildTab.key, '关联内容显示失败，请重新加载');
+    })()`
+  });
+  await waitForExpression(cdp, `document.querySelector('.related-tab-failure')?.getBoundingClientRect().height >= 120 && !document.querySelector('.detail-page .related-business-list')`);
+  const fallbackShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  fs.writeFileSync(path.join(outputRoot, `customer-detail-recovery-${viewport.name}.png`), Buffer.from(fallbackShot.data, 'base64'));
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.related-tab-failure button').click()` });
+  await assertRelatedContentVisible();
+  console.log(`PASS customer-related-tab-recovery ${viewport.name} -> API error prompt/retry and page fallback/remount`);
   await selectTab('基本信息');
   await waitForExpression(cdp, `document.querySelector('.detail-page .related-tabs__item--active')?.innerText === '基本信息' && document.querySelector('.detail-page .contract-totals__toggle')?.getAttribute('aria-expanded') === 'false'`);
   console.log(`PASS customer-contract-tabs ${viewport.name} -> basic visible, five other tabs hidden, basic restored`);
@@ -2371,7 +2574,9 @@ async function main() {
         color: { r: 244, g: 248, b: 250, a: 1 }
       });
       for (const target of activeTargets) {
+        visualOrderAdd = target.name === 'order-add-empty' || target.name === 'order-add-customer';
         visualIoTControlMode = target.iotControlMode || '';
+        visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
         if (target.name === 'directory') directoryCardRevision = 1;
         currentContext = `${target.name}/${viewport.name}`;
@@ -2382,7 +2587,7 @@ async function main() {
             returnByValue: true
           });
         } else {
-          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, controlAdmin: Boolean(target.iotControlMode) });
+          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, orderAdd: visualOrderAdd, controlAdmin: Boolean(target.iotControlMode) });
         }
         const route = target.route.startsWith('/#') ? target.route.slice(1) : target.route;
         const safe = viewport.safe || {};
@@ -2401,6 +2606,43 @@ async function main() {
         await cdp.send('Page.navigate', { url: `http://127.0.0.1:${appPort}/?visual=${Date.now()}&${safeQuery}${route}` });
         await waitForSelector(cdp, target.selector);
         await delay(900);
+        if (target.taskTypeCounts) {
+          await waitForExpression(cdp, `[...document.querySelectorAll('.type-chip')].some(item => item.innerText.replace(/\\s/g,'') === '安装8')`);
+          const state = await cdp.send('Runtime.evaluate', { expression: `({ scope: document.querySelector('.scope-chip.active')?.innerText, types: [...document.querySelectorAll('.type-chip')].map(item => item.innerText.replace(/\\s/g,'')) })`, returnByValue: true });
+          if (state.result.value?.scope !== '全部有权' || !['安装8','维修2','保养37','换芯+保养96'].every(value => state.result.value.types.includes(value))) fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
+        }
+        if (target.feedbackVisit) {
+          const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const picker = document.querySelector('.follow-type-picker');
+            let component = picker?.__vueParentComponent;
+            while (component && !component.proxy?.selectFollowType) component = component.parent;
+            const page = component?.proxy;
+            picker?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { options: page?.followTypeOptions?.map(item => item.Value), selected: page?.selectedFollowType?.Key };
+          })()`, returnByValue: true });
+          if (JSON.stringify(state.result.value?.options) !== JSON.stringify(['线下','电话','微信','其它']) || state.result.value.selected !== '1') fail(`回访下拉选项或回显错误: ${JSON.stringify(state.result.value)}`);
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.follow-type-picker').click()` });
+          await waitForSelector(cdp, '.uni-picker-container');
+          await delay(350);
+          const pickerState = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-container')?.innerText`, returnByValue: true });
+          if (!['线下','电话','微信','其它'].every(value => pickerState.result.value?.includes(value))) fail('跟进方式下拉面板缺少平台选项');
+          const pickerShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+          fs.writeFileSync(path.join(outputRoot, `task-feedback-visit-picker-${viewport.name}.png`), Buffer.from(pickerShot.data, 'base64'));
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-action-confirm').click()` });
+          await waitForExpression(cdp, `document.querySelector('.follow-type-value')?.innerText.includes('电话')`);
+        }
+        if (target.taskDeviceForm) {
+          const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const node = document.querySelector('.device-remark');
+            const input = node?.querySelector('textarea');
+            const headings = [...document.querySelectorAll('.device-page .section-heading')].map(item => item.innerText);
+            node?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { remark: input?.value, headings };
+          })()`, returnByValue: true });
+          if (state.result.value?.remark !== '完工后检查进水阀与管路') fail(`任务设备备注未从档案回显: ${JSON.stringify(state.result.value)}`);
+          const headings = state.result.value.headings.join(' ');
+          if (target.taskDeviceForm === '安装' ? /处理结果|结果照片/.test(headings) || !headings.includes('安装验收照片') : !/处理结果/.test(headings) || !/结果照片/.test(headings)) fail(`任务处理区显隐错误: ${headings}`);
+        }
         const renewalFlow = target.renewalFlow ? await testOrderRenewalFlow(cdp, viewport, { save: target.renewalSave === true }) : null;
         if (target.invokeMethod) {
           const invocation = await cdp.send('Runtime.evaluate', {

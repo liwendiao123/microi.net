@@ -15,7 +15,7 @@ const relatedList = read('src/components/mci-business-related-list/mci-business-
 const deletePolicy = read('src/platform/module-delete.js')
 const actions = read('src/platform/view-actions.js')
 const actionTypes = read('src/platform/view-schema-core.mjs')
-const businessActions = read('src/pages/business/utils/xjy-row-actions.js')
+const businessActions = read('src/tenants/xjy/row-actions.js')
 
 assert.doesNotMatch(moduleList, /class="action-row"/, '通用列表不能把删除等次要操作直接平铺在卡片中')
 assert.doesNotMatch(businessCard, /class="card-actions"/, '业务卡片不能把删除等次要操作直接平铺在卡片中')

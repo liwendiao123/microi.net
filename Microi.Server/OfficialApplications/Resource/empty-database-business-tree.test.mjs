@@ -20,8 +20,8 @@ function plan({ parent = '', failTables = false } = {}) {
     {Id:'assistant',Name:'AI助手',ParentId:'system'},
   ];
   const stores = [
-    {Id:'core',AppKey:'app.microi.module-engine',ApplicationType:'Platform',PackageIsValid:1,SelectedTableNamesJson:'["Diy_CoreModule"]'},
-    {Id:'notice',AppKey:'app.microi.notice',ApplicationType:'Platform',PackageIsValid:1,SelectedTableNamesJson:'["Diy_Notice"]'}
+    {Id:'core',AppKey:'app.microi.module-engine',ApplicationType:'Platform',IsApprove:1,PackageIsValid:1,SelectedTableNamesJson:'["Diy_CoreModule"]'},
+    {Id:'notice',AppKey:'app.microi.notice',ApplicationType:'Platform',IsApprove:1,PackageIsValid:1,SelectedTableNamesJson:'["Diy_Notice"]'}
   ];
   const V8={Method:{GetCurrentBackendVersion:()=> '8.7.12'},FormEngine:{GetTableData(table) {
     if (table==='sys_menu') return {Code:1,Data:menus};

@@ -13,16 +13,19 @@ function approve(patch = {}, currentUser = { Id: 'approver', Name: '审批人' }
   const order = { Id: 'order', KehuID: 'customer', KehuMC: '客户', TenantId: 'merchant',
     DingdanBH: 'ORDER-1', DingdanZTZ: 1, ShifouXYAZ: true, LianxiR: '订单联系人',
     LianxiDH: 'order-phone', AnzhuangR: '安装人员', AnzhuangRID: 'installer',
-    AnzhuangSJ: '2026-10-24 00:00', ...patch }
+    AnzhuangSJ: '2026-10-24 00:00', AnzhuangLXR: '订单安装联系人',
+    AnzhuangLXRDH: 'installation-phone', ...patch }
   const batches = []
   const positions = [{ Id: 'position', DingdanSPID: 'product', ShangpinBH: 'DEVICE-1' }]
   const transaction = { FromSql: (sql) => ({ AddInParameter() { return this },
     First: () => order, ToArray: () => sql.includes('FROM diy_shebeiwz') ? positions : [] }) }
-  const V8 = { CurrentUser: currentUser, Param: { Id: order.Id, KehuLXRR: '客户端伪造联系人' }, DbTrans: transaction,
+  const V8 = { CurrentUser: currentUser, Param: { Id: order.Id, KehuLXRR: '客户端伪造联系人',
+    AnzhuangLXR: '客户端伪造安装联系人', AnzhuangLXRDH: 'forged-phone' }, DbTrans: transaction,
     FormEngine: {
       GetFormData: (query) => {
         const table = String(query.FormEngineKey || query.TableName).toLowerCase()
-        return { Code: 1, Data: table === 'diy_kehu' ? { Id: 'customer', LianxiR: '客户当前联系人' } : order, DataCount: 1 }
+        return { Code: 1, Data: table === 'diy_kehu' ? { Id: 'customer', LianxiR: '客户当前联系人',
+          AnzhuangLXR: '客户当前安装联系人', AnzhuangLXRDH: 'customer-installation-phone' } : order, DataCount: 1 }
       },
       GetTableData: (query) => {
         const table = String(query.FormEngineKey || query.ModuleEngineKey).toLowerCase()
@@ -61,6 +64,25 @@ test('安装任务真实联系人字段读取订单 LianxiR，并保留电话、
 })
 test('缺少订单联系人时保存空值，不写 undefined 或信任客户端伪造值', () => {
   for (const LianxiR of [null, undefined, '']) assert.equal(approve({ LianxiR }).tasks[0].KehuLXRR, '')
+})
+test('安装任务保存订单安装联系人快照，区别于普通联系人、安装人员和客户端输入', () => {
+  const r = approve()
+  assert.equal(r.result.Code, 1)
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].AnzhuangLXR, '订单安装联系人')
+  assert.equal(r.tasks[0].AnzhuangLXRDH, 'installation-phone')
+  assert.equal(r.tasks[0].KehuLXRR, '订单联系人')
+  assert.equal(r.tasks[0].ShouhouRY, '安装人员')
+})
+test('订单未填写安装联系人或电话时保持空值，不从其他身份或客户现值拼接', () => {
+  for (const value of [null, undefined, '']) {
+    const noName = approve({ AnzhuangLXR: value }).tasks[0]
+    assert.equal(noName.AnzhuangLXR, '')
+    assert.equal(noName.AnzhuangLXRDH, 'installation-phone')
+    const noPhone = approve({ AnzhuangLXRDH: value }).tasks[0]
+    assert.equal(noPhone.AnzhuangLXR, '订单安装联系人')
+    assert.equal(noPhone.AnzhuangLXRDH, '')
+  }
 })
 test('不需要安装时不生成安装任务，拒绝重复审批和未登录调用', () => {
   assert.equal(approve({ ShifouXYAZ: false }).tasks.length, 0)

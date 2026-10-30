@@ -25,6 +25,8 @@ export function validatePageScene(value, path = 'scene') {
             errors.push(`${path}.repeat must be a safe data path.`);
         if (node.repeatKey !== undefined && node.repeatKey !== '' && !isDataPath(node.repeatKey))
             errors.push(`${path}.repeatKey must be a safe item identity path.`);
+        if (node.responsiveReference !== undefined && !['content', 'scrollport'].includes(String(node.responsiveReference)))
+            errors.push(`${path}.responsiveReference only supports content or scrollport.`);
         if (node.action !== undefined && !['refresh', 'fullscreen', ''].includes(String(node.action)))
             errors.push(`${path}.action only supports refresh or fullscreen.`);
         if (node.children !== undefined && !Array.isArray(node.children))

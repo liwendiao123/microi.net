@@ -9,7 +9,7 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 const names = ['module-engine', 'saas-engine', 'sys-config', 'sys_user'].map(n => `app.microi.${n}.json`);
 const publish = process.argv.includes('--publish');
 const check = process.argv.includes('--check');
-const mother = JSON.parse(fs.readFileSync(path.join(directory, 'upload-column-mother-20261030.json')));
+const mother = JSON.parse(fs.readFileSync(path.join(directory, 'fixtures', 'upload-column-mother-20261030.json')));
 const hash = value => createHash('sha256').update(value).digest('hex');
 const reports = [];
 if (publish) {

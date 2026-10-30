@@ -32,6 +32,8 @@ SaaS 引擎官方应用继续负责租户发现、公开启动配置、语言包
 
 ### 空数据库的已安装应用版本
 
+“一键制作主库空数据库”通过现有持久后台任务生成 MySQL 5.7、MySQL 8.0、SQL Server 2022、Oracle 19c、DM8、PostgreSQL 17、KingbaseES 七个公开 ZIP。制作、脱敏和上传只作用隔离临时库。新版脱敏规则为 admin/demo 生成六位随机数字初始密码，并将同一值保留在登录页提示；AuthSecret 独立生成，不缩短。规则升级后需重新制作 ZIP，旧文件不会自动变化。下载和实际导入通过后才能报告成品可用。
+
 官方主库执行“一键制作主库空数据库”时，SaaS 应用 v8.2.1 起会对既有平台应用逐包回读，校验包大小、SHA-256 与商城／包内版本，再将版本基线写入隔离的临时空库。`AppVersion`、`AppVersionInstall` 和 `PackageVersion` 保持一致，安装结果保存所用包的版本和哈希；不会改写源主库安装历史，也不会为尚未安装的应用创建安装记录。配套新版后端还会在导出前直接读取临时库，基线不一致时拒绝发布。
 
 SaaS 应用 v8.2.2 起，服务重启后即使后台任务租约先到期、数据库发布租约稍后到期，也会保留 Prepare 检查点并每隔 30 秒继续等待。此处理只适用于宿主明确确认“当前任务未修改临时数据库”的发布锁占用；等待时不会清理另一任务的临时库，真正的复制、脱敏或发布错误仍会失败关闭。
@@ -324,6 +326,34 @@ Upgrade16/Upgrade35 会在 `sys_osclients` 增加以下可空字段，并将容�
 ## MinIO配置
 >* 如果未使用阿里云OSS，则可以使用MinIO
 >* 值得注意的是，MinIO在做反向代理的时候，必须要设置【proxy_set_header Host $http_host】，而阿里云OSS、CDN、负载均衡默认配置情况下均不会有问题。
+
+### 通过 MCP 安全维护 MinIO
+
+修改 MinIO、数据库等普通配置时，表单回传的授权字段若与主库原值相同，后端会从
+本次更新中移除这些字段，保持授权原值。真正修改主租户授权仍须使用授权管理；
+子租户授权的管理员、期限及版本上限校验继续生效。
+
+`microi_manage_saas_minio` 专门维护当前主租户、当前运行分区的 `sys_osclients`
+MinIO 配置。它需要配套后端支持；旧后端没有该入口时应升级，不能改用通用表工具、
+SQL 或临时接口引擎绕过密钥保护。子租户、访问密钥和普通开发角色不能使用此控制面。
+
+| 动作 | 行为 |
+|---|---|
+| `Inspect` | 返回端点、桶名、凭据是否已配置和不含明文的 `Revision` |
+| `Probe` | 用已保存配置验证公有桶签名访问，不复制文件、不改桶策略 |
+| `Save` | 先探测候选，再按 `expectedRevision` 行锁校验并保存，刷新配置后回读 |
+
+保存时传 `configuration`，可选字段为 `endpoint`、`internetEndpoint`、`useSsl`、
+`privateUseSsl`、`publicBucket`、`privateBucket`、`region`、`accessKey`、`secretKey`。
+省略的凭据保留原值；不会返回明文或密文。确认参数为
+`confirmExecution="SAVE_MINIO:<当前租户>:<Inspect返回的Revision>"`。
+凭据只通过受保护的工具输入传输，不放入源码、命令参数或报告。
+
+此入口不会修改 `HDFS`、OSS 配置或公私桶权限，所以可以保持 OSS 主存储并单独配置
+MinIO 备用存储。`ProbeSucceeded` 只证明签名桶访问，不能代替实际文件复制和业务分流验收。
+返回 `Persisted=true` 但 `RuntimeVerified=false` 时，保存已经提交，须重新 Inspect/Probe
+确认运行状态；超时同样先回读，不能盲目重复 Save。
+
 >* 比如说博主的反向代理配置文件
 ::: details 展开查看 Shell 命令（88 行）
 ```shell
@@ -567,6 +597,7 @@ Gitee OAuth 仅申请 `user_info` 来确认当前 Gitee 身份，Star 状态通�
 该行为由平台内置微服务 v2.0.38 与 SaaS 应用接口共同提供，
 还需部署兼容 IP/URL 校验的后端安全开通方法；仅更新页面不能替代 API 更新。
 
+
 通过阿里云 ESA 为租户自动创建 CNAME 时，必须把“控制面记录已创建”和“数据面 HTTPS 已可用”作为两个独立结果展示、记录和验收：
 
 | 阶段 | 通过条件 | 不能证明的事项 |
@@ -595,3 +626,6 @@ Gitee OAuth 仅申请 `user_info` 来确认当前 Gitee 身份，Star 状态通�
 >* 类似的例子【https://os.itdos.com】就是主库，而【web.microi.net】就是其中saas库之一
 
 完整平台授权、CORS、SSRF、登录 RSA、Token 和升级兼容规则见 [平台安全与兼容基线](../more/security)。
+
+空库制作会清理业务应用的表和数据。历史应用包即使误声明平台语言、组件或权限字典表，也不能删除这些平台基础结构；原生后端与脱敏接口必须同时具有保护名单。8.7.11 起补齐该边界，新脱敏脚本会拒绝旧后端。若脱敏失败且临时库已清理，应重新生成，不能沿用已失去临时库的 Sanitize 检查点。
+

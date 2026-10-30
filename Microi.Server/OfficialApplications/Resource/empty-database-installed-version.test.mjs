@@ -10,13 +10,14 @@ const coreClassifierSource = source.slice(source.indexOf('var corePlatformApplic
 const functionSource = source.slice(source.indexOf('function buildInstalledVersionBaselineSql('), source.indexOf('\nvar installedVersionBaseline;'));
 const hash = text => createHash('sha256').update(text).digest('hex');
 
-function fixture(override = {}, packageOverrides = {}, engineRows = []) {
+function fixture(override = {}, packageOverrides = {}, engineRows = [], physicalTables = {diy_leftjoinrightview:'diy_LeftJoinRightView',mci_ai_data_domain:'mci_ai_data_domain'}) {
   const body = JSON.stringify({ PackageInfo: { Version: 'v8.2.1' }, ...packageOverrides });
-  const store = { Id: 'saas', AppId: 'app.microi.store', AppKey: 'app.microi.store', AppVersion: 'v8.2.1', PackageHdfsPath: '/package', PackageSize: Buffer.byteLength(body), PackageSha256: hash(body), ApplicationType: 'Platform', ...override };
+  const store = { Id: 'saas', AppId: 'app.microi.store', AppKey: 'app.microi.store', AppVersion: 'v8.2.1', PackageHdfsPath: '/package', PackageSize: Buffer.byteLength(body), PackageSha256: hash(body), ApplicationType: 'Platform', IsApprove: 1, ...override };
   let reads = 0;
   const context = vm.createContext({
     text: value => String(value ?? '').trim(),
     toArray: value => Array.from(value || []),
+    allPhysicalTableMap: physicalTables,
     System: { Text: { Encoding: { UTF8: { GetByteCount: value => Buffer.byteLength(value) } } } },
     V8: { OsClient: 'iTdos', Db: { FromSql: () => ({ ToArray: () => engineRows }) },
       Method: { GetPrivateFileText() { reads++; return { Code: 1, Data: body }; } }, EncryptHelper: { Sha256Hex: hash } }
@@ -53,6 +54,19 @@ test('完整发行空库包含所有官方平台应用，安装基线逐包验�
   }
 });
 
+test('已下架未审批旧平台包不伪造安装身份也不读取旧包',()=>{
+  const retired=fixture({AppKey:'app.microi.sys-monitor',IsApprove:0});
+  assert.equal(retired.run([]).Baselines.length,0);
+  assert.equal(retired.reads(),0);
+});
+
+test('软删除已审批旧包的废弃运行依赖不会阻断在售平台基线',()=>{
+  const deleted=fixture({AppKey:'app.microi.vision',IsApprove:1,IsDeleted:1},
+    {ApplicationBundles:[{Application:{AppKey:'microi-vision'}}]});
+  assert.equal(deleted.run([]).Baselines.length,0);
+  assert.equal(deleted.reads(),0);
+});
+
 test('母版接口缺失或禁用时拒绝生成虚假最新版基线，平台页面种子按声明保留',()=>{
   const resources={SysApiEngines:[{ApiEngineKey:'platform-notification',IsEnable:1}],
     DataSets:[{TableName:'mic_page',Rows:[{Id:'home-page',RoutePath:'/'}]}]};
@@ -68,4 +82,25 @@ test('content corruption and catalog/package version disagreement fail closed', 
     const f = fixture(override);
     assert.throws(() => f.run([{ StoreId: 'saas' }]));
   }
+});
+
+test('已验签的平台布局和内置数据域按包默认值恢复，运行配置与业务数据不进入种子 SQL',()=>{
+  const result=fixture({}, {DataSets:[
+    {TableName:'diy_LeftJoinRightView',Rows:[{Id:'layout',Name:"a'b",Enabled:true,ParentId:null}]},
+    {TableName:'mci_ai_data_domain',Rows:[{Id:'domain',Name:'系统域'}]},
+    {TableName:'mci_system_setting',Rows:[{Id:'secret',ConfigValue:'source-private-value'}]},
+    {TableName:'customer_order',Rows:[{Id:'order',Amount:42}]}
+  ]}).run([]);
+  assert.match(result.PlatformSeedSql,/INSERT INTO diy_LeftJoinRightView/);
+  assert.match(result.PlatformSeedSql,/INSERT INTO mci_ai_data_domain/);
+  assert.match(result.PlatformSeedSql,/'a''b',1,NULL/);
+  assert.match(result.PlatformSeedSql,/ON DUPLICATE KEY UPDATE/);
+  assert.doesNotMatch(result.PlatformSeedSql,/source-private-value|customer_order/);
+  assert.ok(source.lastIndexOf('${installedVersionBaseline.PlatformSeedSql}')>source.lastIndexOf('${cleanupOperationalResidueSql}'));
+});
+
+test('种子缺少稳定 Id 或含非法字段名时拒绝生成',()=>{
+  for(const row of [{Name:'missing-id'},{Id:'seed','bad-column;DROP':1}])
+    assert.throws(()=>fixture({}, {DataSets:[{TableName:'mci_ai_data_domain',Rows:[row]}]}).run([]),/种子/);
+  assert.throws(()=>fixture({}, {DataSets:[{TableName:'mci_ai_data_domain',Rows:[{Id:'seed'}]}]},[],{}).run([]),/物理表/);
 });

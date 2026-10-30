@@ -203,7 +203,8 @@ export function createOrderProductPricing({ loadProduct, loadFilters, loadRecord
     for (const name of ['Shuliang', 'ShebeiSJDJ', 'LvxinSJDJ']) {
       if (!Number.isFinite(Number(form[name] ?? 0)) || Number(form[name] ?? 0) < 0) throw new Error('价格和设备数量须为有效的非负数')
     }
-    return { LvxinYJ: form.LvxinYJ, ...normalizedOrderProductPrices(form) }
+    // 原单价为只读展示，原生保存不会自动收集；必须与实际单价一起提交，避免后端恢复旧合作方式的基价。
+    return { Xianjia: form.Xianjia, Yuanjia: form.Yuanjia, LvxinYJ: form.LvxinYJ, ...normalizedOrderProductPrices(form) }
   }
 
   return { refresh, change, prepare, busy, observe,

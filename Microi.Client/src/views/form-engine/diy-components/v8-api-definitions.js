@@ -482,6 +482,12 @@ export const V8ApiDefinitions = {
                 documentation: "当前租户与登录用户绑定的 Microi.AI。浏览器自动携带并轮换 Token；调用参数不能覆盖 OsClient、用户、Endpoint、ApiKey 或 Authorization。所有方法返回 Promise。",
                 insertText: "AI",
                 methods: {
+                    ChatSignalR: {label: 'ChatSignalR', kind: 'Method', insertText: 'ChatSignalR', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'ChatSignalR({})'},
+                    GetMediaModels: {label: 'GetMediaModels', kind: 'Method', insertText: 'GetMediaModels', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GetMediaModels({})'},
+                    GenerateMiniMaxImage: {label: 'GenerateMiniMaxImage', kind: 'Method', insertText: 'GenerateMiniMaxImage', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GenerateMiniMaxImage({})'},
+                    GetMiniMaxImageTask: {label: 'GetMiniMaxImageTask', kind: 'Method', insertText: 'GetMiniMaxImageTask', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GetMiniMaxImageTask({})'},
+                    RecoverMiniMaxImageTask: {label: 'RecoverMiniMaxImageTask', kind: 'Method', insertText: 'RecoverMiniMaxImageTask', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'RecoverMiniMaxImageTask({})'},
+                    ProcessImage: {label: 'ProcessImage', kind: 'Method', insertText: 'ProcessImage', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'ProcessImage({})'},
                     Chat: {
                         label: "Chat",
                         kind: "Method",

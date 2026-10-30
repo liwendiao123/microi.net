@@ -2,6 +2,33 @@ function text(value) {
   return String(value ?? '').trim()
 }
 
+// 正式订单金额由后端同事务汇总。返回父页只回读这些派生字段，避免重载整单覆盖未保存的备注和联系人。
+export async function loadOrderAmountValues(context, formEngine) {
+  if (context.mode === 'Add') return {}
+  const id = text(context.rowId || context.form?.Id)
+  if (!id) return {}
+  const fields = ['DingdanJE', 'DingdanXJ', 'HuanxinJE', 'YouhuiHHTZJ', 'YouhuiFD']
+  const result = await formEngine.GetFormData('diy_dingdan', {
+    Id: id,
+    _SelectFields: ['Id', ...fields],
+    ...(context.menuId ? { _SysMenuId: context.menuId } : {}),
+    ...(context.tableChildAuth ? { _TableChildAuth: context.tableChildAuth } : {})
+  })
+  if (Number(result?.Code) !== 1 || !result.Data) throw new Error(result?.Msg || '订单金额读取失败')
+  if (text(result.Data.Id) !== id) throw new Error('订单金额记录不匹配，请重新打开订单')
+  const values = {}
+  for (const field of fields) {
+    const value = result.Data[field]
+    // 零值与历史空值按服务器原样显示；字段缺失或非法值不能用零/旧金额冒充刷新成功。
+    if (value === undefined || (value !== null && value !== '' &&
+      (!['number', 'string'].includes(typeof value) || !Number.isFinite(Number(value))))) {
+      throw new Error('订单金额返回不完整，请重新打开订单')
+    }
+    values[field] = value
+  }
+  return values
+}
+
 export function uniqueCooperationValues(orderProducts = []) {
   const values = []
   ;(Array.isArray(orderProducts) ? orderProducts : []).forEach((item) => {

@@ -2,14 +2,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { aggregateInstallationPointCosts } from '../src/tenants/xjy/proposal-cost-model.mjs'
 import { buildProposalCostRecommendation } from '../src/tenants/xjy/proposal-cost-recommendation.mjs'
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const engineRoot = path.resolve(project, '../.tmp/proposal-recommendation-tests', String(process.pid))
+const testRoot = path.resolve(project, '../.tmp')
+fs.mkdirSync(testRoot, { recursive: true })
+const engineRoot = fs.mkdtempSync(path.join(testRoot, 'proposal-recommendation-tests-'))
+after(() => fs.rmSync(engineRoot, { recursive: true }))
 execFileSync(process.execPath, [path.join(project, 'scripts/build-proposal-cost-resources.mjs'), '--engine-only', '--output-root', engineRoot])
 const engine = fs.readFileSync(path.join(engineRoot, '接口引擎/客户管理/客户方案一键比价(xjy_compare_customer_proposals).js'), 'utf8')
 const point = { AnzhuangCS: '教学楼', ShebeiMC: '直饮设备', ShebeiXH: 'A', Renshu: 100, ShebeiSL: 2,
@@ -156,6 +159,23 @@ function runEngine(input, { plans, points = [], allowed = plans, user = { Id: 'u
 }
 const plans = [{ Id: 'A', KehuID: 'customer', FanganMC: '方案A', HesuanNS: 5 }, { Id: 'B', KehuID: 'customer', FanganMC: '方案B', HesuanNS: 10 }]
 const storedPoints = plans.map(plan => ({ ...point, Id: `point-${plan.Id}`, AnzhuangdianweiId: plan.Id }))
+
+test('比价接口当前成本取点位合计，旧主表现状输入不能覆盖多方式汇总', () => {
+  const sourcePlans = [{ ...plans[0], DangqianYSFS: '直饮机', Renshu: 9999, DangqianYSSBSL: 99 }]
+  const sourcePoints = [
+    { ...storedPoints[0], Renshu: 50, DangqianYSFS: '桶装水', TongzhuangSDJ: 10, DangqianYSSBSL: 3 },
+    { ...storedPoints[0], Id: 'other', Renshu: 10, DangqianYSFS: '老式开水机（无过滤）', DangqianYSSBSL: 2 }
+  ]
+  const { result } = runEngine({ Ids: ['A'], Years: 7 }, { plans: sourcePlans, points: sourcePoints })
+  const row = result.Data[0]
+  assert.equal(row.CurrentAnnualCost, 37348)
+  assert.equal(row.CurrentMultiYearCost, 261436)
+  assert.equal(row.CostFields.DangqianYDCB, 6300)
+  assert.equal(row.CostFields.DangqianYSCB, 30048)
+  assert.equal(row.CostFields.DangqianYSZCBAll, row.CurrentAnnualCost)
+  assert.equal(row.CostFields.Renshu, 60)
+  assert.equal(row.Locations[0].DangqianYSZCBAll, 34500)
+})
 
 test('生成后的正式接口允许截图中的三点位改名，保留完整成本和排名', () => {
   const points = plans.flatMap((plan, index) => [0, 1, 2].map(i => ({ ...point,

@@ -38,7 +38,9 @@ import { getRuntimeEndpointQuery, getRuntimeWindowValue } from "./runtime-endpoi
 import { withRequestTenant } from "./request-tenant-context.js";
 import { buildAppStoreMap } from "./app-store-record.js";
 import { createSelectedOptionHydrator, mergeResolvedOptions } from "./selected-option-hydration.js";
+import { createPublicResourceClient } from "./public-resource-router.mjs";
 let selectedOptionHydrator;
+let publicResourceClient;
 // import { for } from 'core-js/fn/symbol'
 // import QRCode from "qrcodejs2";
 import config from "@/config.json";
@@ -302,6 +304,24 @@ var DiyCommon = {
             }
         }
         return DiyCommon.GetFileServer().TrimEnd('/') + urlPah;
+    },
+    /** 公有资源在首次赋值 src/loader 前等待原生批量解析；不改变同步 GetServerPath 的旧契约。 */
+    GetPublicResourceRoute: async function (path, options = {}) {
+        if (options.Limit !== false) return { useBackup: false, url: '', primaryUrl: '', reason: 'ExplicitPublicRequired' };
+        if (!publicResourceClient) {
+            publicResourceClient = createPublicResourceClient({
+                getContext: () => ({ tenant: DiyCommon.GetOsClient(), primaryBase: DiyCommon.GetFileServer(),
+                    backupOrigin: store.state.DiyStore.SysConfig?.FileServerBak || '' }),
+                post: data => DiyCommon.PostAsync('/apiengine/mci-file-resource-public-url', data,
+                    undefined, undefined, 'json', { suppressAuthFailure: true, suppressErrorNotification: true, timeout: 5000 })
+            });
+        }
+        const input = { path: typeof path === 'object' ? path?.Path : String(path || ''), private: false };
+        return options.Navigation === true ? publicResourceClient.resolveForNavigation(input) : publicResourceClient.resolve(input);
+    },
+    GetPublicResourceFallback: function (path) {
+        return publicResourceClient?.reportFailure({ path: String(path || ''), private: false })
+            || { useBackup: false, url: DiyCommon.GetServerPath(path, false), primaryUrl: DiyCommon.GetServerPath(path, false) };
     },
     /**
      * 获取私有文件的短期访问地址。私有文件不能通过 FileServer 拼接访问。
@@ -2908,6 +2928,7 @@ var DiyCommon = {
             // UploadMaxCount: 10, // 上传最大数量限制
 
             FileUpload: {
+                MediaType: 'file',
                 Limit: true,
                 Multiple: true,
                 Tips: "",

@@ -1270,7 +1270,9 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$BUILD_BACKEND" = true ] || [ "$BUILD_CL
 fi
 
 # 合并发布先验证官网已有门禁，避免平台渠道已上传才发现官网源码尚未成为可发布候选。
-if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]; then
+if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ] \
+    && { [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] \
+        || { [ "$BUILD_BACKEND" = true ] && [ -n "${MICROI_PLATFORM_RELEASE_PROFILE:-}" ]; }; }; then
     print_phase "加载已授权的本机发布环境"
     if ! MICROI_PLATFORM_RUNTIME_OWNED_CONTROL=$(run_release_command node Microi.Server/tools/platform-release-runtime.mjs start \
         "$PWD" "$MICROI_RELEASE_GATE_DIR" "${MICROI_PLATFORM_RELEASE_PROFILE:-}" "$MICROI_RELEASE_OWNER_PID"); then

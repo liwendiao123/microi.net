@@ -37,9 +37,9 @@ namespace Microi.net
         /// 同桶策略合并由调用方持有共享存储租约，失败关闭，不以异常当作空策略。
         /// </summary>
         public async Task<DosResult> AllowVerifiedPublicReplicaPrefixAsync(OsClientSecret storageOwner,
-            string verifiedPrefix, CancellationToken cancellationToken)
+            string verifiedPrefix, IMicroiLockLease lease, CancellationToken cancellationToken)
         {
-            if (!IsPublicReplicaPrefix(verifiedPrefix)) return new DosResult(0, null, "InvalidPublicReplicaPrefix");
+            if (lease == null || !IsPublicReplicaPrefix(verifiedPrefix)) return new DosResult(0, null, "InvalidPublicReplicaPrefixOrLease");
             try
             {
                 var config = storageOwner?.OsClientModel ?? throw new InvalidOperationException();
@@ -50,6 +50,7 @@ namespace Microi.net
                 using var client = BuildMinioClient(config.Value<string>("MinIOEndPoint"),
                     config.Value<int?>("MinIOEndPointSSL") == 1, config.Value<string>("MinIOAccessKey"),
                     config.Value<string>("MinIOSecretKey"), config.Value<string>("MinIORegion"));
+                await lease.EnsureHeldAsync().ConfigureAwait(false);
                 var existing = await client.GetPolicyAsync(new GetPolicyArgs().WithBucket(bucket), cancellationToken)
                     .ConfigureAwait(false);
                 var policy = JObject.Parse(existing);
@@ -82,9 +83,13 @@ namespace Microi.net
                     var serialized = policy.ToString(Newtonsoft.Json.Formatting.None);
                     if (System.Text.Encoding.UTF8.GetByteCount(serialized) > 20480)
                         return new DosResult(0, null, "BackupPublicPolicyCapacityReached");
-                    await client.SetPolicyAsync(new SetPolicyArgs().WithBucket(bucket).WithPolicy(serialized), cancellationToken)
-                        .ConfigureAwait(false);
+
                 }
+                await PublicReplicaPolicy.ApplyAsync(new PublicReplicaPolicy.Revocation
+                    { Before = existing, After = policy.ToString(Newtonsoft.Json.Formatting.None), Changed = !alreadyPresent },
+                    () => client.GetPolicyAsync(new GetPolicyArgs().WithBucket(bucket), cancellationToken),
+                    async value => { await client.SetPolicyAsync(new SetPolicyArgs().WithBucket(bucket).WithPolicy(value), cancellationToken).ConfigureAwait(false); },
+                    () => lease.EnsureHeldAsync(), cancellationToken).ConfigureAwait(false);
                 // 策略成功响应不代替浏览器可读性；调用方仍须无签名严格 TLS + SHA/Range 验证。
                 return new DosResult(1, new { PublicPrefixAuthorized = true, ListsAllowed = false, WritesAllowed = false });
             }
@@ -92,9 +97,35 @@ namespace Microi.net
             catch { return new DosResult(0, null, "BackupPublicPolicyUpdateFailed"); }
         }
 
-        internal static bool IsPublicReplicaPrefix(string prefix) => prefix != null
-            && Regex.IsMatch(prefix,
-                @"\A_microi-hotspot/public/v2/[a-z0-9_-]{1,64}/[a-z0-9_-]{1,120}/[a-f0-9]{64}/[a-f0-9]{32}/\z",
-                RegexOptions.CultureInvariant);
+        /// <summary>调用方持有同桶共享租约。仅移除本协议 Sid 中完全匹配的前缀，回读失败不称成功。</summary>
+        public async Task<DosResult> RevokeVerifiedPublicReplicaPrefixAsync(OsClientSecret storageOwner,
+            string verifiedPrefix, IMicroiLockLease lease, CancellationToken cancellationToken)
+        {
+            if (lease == null || !IsPublicReplicaPrefix(verifiedPrefix)) return new DosResult(0, null, "InvalidPublicReplicaPrefixOrLease");
+            try
+            {
+                var config = storageOwner?.OsClientModel ?? throw new InvalidOperationException();
+                var bucket = config.Value<string>("MinIOPublicBucketName");
+                if (string.IsNullOrWhiteSpace(bucket)
+                    || string.Equals(bucket, config.Value<string>("MinIOPrivateBucketName"), StringComparison.Ordinal))
+                    return new DosResult(0, null, "SeparatePublicBucketRequired");
+                using var client = BuildMinioClient(config.Value<string>("MinIOEndPoint"),
+                    config.Value<int?>("MinIOEndPointSSL") == 1, config.Value<string>("MinIOAccessKey"),
+                    config.Value<string>("MinIOSecretKey"), config.Value<string>("MinIORegion"));
+                await lease.EnsureHeldAsync().ConfigureAwait(false);
+                var existing = await client.GetPolicyAsync(new GetPolicyArgs().WithBucket(bucket), cancellationToken).ConfigureAwait(false);
+                var change = PublicReplicaPolicy.PrepareRevocation(existing, bucket, verifiedPrefix);
+                await PublicReplicaPolicy.ApplyAsync(change,
+                    () => client.GetPolicyAsync(new GetPolicyArgs().WithBucket(bucket), cancellationToken),
+                    async value => { await client.SetPolicyAsync(new SetPolicyArgs().WithBucket(bucket).WithPolicy(value), cancellationToken).ConfigureAwait(false); },
+                    () => lease.EnsureHeldAsync(), cancellationToken).ConfigureAwait(false);
+                // Other user policies and delivery caches may still grant access. Only the delivery verifier can prove URL revocation.
+                return new DosResult(1, new { ManagedPrefixGrantRemoved = true, AnonymousRevocationVerified = false }, "BackupManagedPublicGrantRemoved");
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return new DosResult(0, null, "BackupPublicPolicyRevokeFailed"); }
+        }
+
+        internal static bool IsPublicReplicaPrefix(string prefix) => PublicReplicaPolicy.IsOwnedPrefix(prefix);
     }
 }

@@ -39,7 +39,9 @@ function projectStoreRows(storeRows) {
       catch { packageIsValid = 0 }
     }
     return {
+      IsApprove: 1,
       ...row,
+      AppVersion: row.AppVersion || 'v1.0.0',
       PackageIsValid: packageIsValid,
       PackageDiyTableNamesJson: packageModel?.DiyTables
         ? JSON.stringify(packageModel.DiyTables.map((table) => table.Name))
@@ -87,14 +89,14 @@ function run(storeRows, options = {}) {
   let guidIndex = 0
   const result = execute({
     Method: {
-      GetCurrentBackendVersion() { return '8.7.12' },
+      GetCurrentBackendVersion: () => options.backendVersion || "8.7.12",
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
       }
     },
     EncryptHelper: {
-      Sha256Hex(value) { return createHash('sha256').update(value).digest('hex') },
+      Sha256Hex: value => createHash("sha256").update(value).digest("hex"),
       DESEncode(value) {
         if (options.encryptionFailure) throw new Error('credential encryption unavailable')
         return options.plaintextCipher ? value : `encrypted:${value}`
@@ -134,6 +136,11 @@ function run(storeRows, options = {}) {
         // 安装记录与商城定义是不同读边界，模拟器不能用商城行冒充已安装应用。
         if (/FROM\s+sys_microistoreversion\b/i.test(sql)) {
           return { ToArray: () => options.installedRows || [] }
+        }
+        if (/SELECT ApiEngineKey, IsEnable, IsDeleted FROM sys_apiengine/.test(sql)) {
+          return {ToArray:()=>options.sourceEngineRows || storeRows.flatMap(r=>{
+            try{return (JSON.parse(r.AppPakcet||'{}').SysApiEngines||[]).map(e=>({...e,IsEnable:e.IsEnable??1,IsDeleted:0}))}catch{return []}
+          })}
         }
         if (/FROM\s+sys_apiengine/i.test(sql)) {
           return { ToArray: () => options.evidenceEngineRows || [] }
@@ -197,11 +204,11 @@ function run(storeRows, options = {}) {
       }
     },
     FormEngine: {
-      GetFormData(key, query) {
-        const row=storeRows.find(r=>r.Id===query.Id)
-        const model=JSON.parse(row?.AppPakcet || '{}')
-        model.PackageInfo ||= {Version:row?.AppVersion || 'v1.0.0'}
-        return {Code:1,Data:{AppPakcet:JSON.stringify(model)}}
+      GetFormData(key,query) {
+        const row=storeRows.find(r=>r.Id===query.Id);
+        const model=JSON.parse(row?.AppPakcet||'{}');
+        model.PackageInfo ||= {Version:row?.AppVersion||'v1.0.0'};
+        return {Code:1,Data:{AppPakcet:JSON.stringify(model)}};
       },
       GetTableData(key, query) {
         const pageIndex = Number(query._PageIndex || 1) - 1
@@ -296,7 +303,7 @@ test('non-platform package tables and StoreId menu tables enter the cleanup SQL'
   assert.match(result.Data.Sql, /\('BusinessLegacy'\)/)
   assert.match(result.Data.Sql, /\('ExtraLegacy'\)/)
   assert.doesNotMatch(result.Data.Sql, /temp_app_owned_tables \(Name\) VALUES[^;]*\('sys_menu'\)/)
-  assert.match(result.Data.Sql, /IN \('app\.microi\.bootstrap', 'app\.microi\.store'/)
+  assert.match(result.Data.Sql, /LIKE 'app\.microi\.%'/)
   assert.equal(result.Data.StoreCount, 2)
   assert.equal(result.Data.ApplicationOwnedTableCount, 2)
   assert.deepEqual(result.Data.ApplicationOwnedTables, ['BusinessLegacy', 'ExtraLegacy'])
@@ -431,7 +438,7 @@ test('empty database SQL clears credentials and operational residue but keeps co
   assert.match(result.Data.Sql, /EMPTY_DATABASE_PLATFORM_RUNTIME_POINTER_NEUTRALIZATION_V1/)
   assert.match(result.Data.Sql, /UPDATE sys_microistore[\s\S]*PublishProtocolVersion\s*=\s*2[\s\S]*PublishState\s*=\s*'LegacyUnverified'/i)
   assert.match(result.Data.Sql, /ActivePublishVersionId\s*=\s*NULL[\s\S]*CommittedPublishVersionId\s*=\s*NULL[\s\S]*CommittedRuntimeManifestHash\s*=\s*NULL/i)
-  assert.match(result.Data.Sql, /WHERE LOWER\(COALESCE\(AppKey, ''\)\) = 'microi-platform-service'/i)
+  assert.match(result.Data.Sql, /WHERE LOWER\(COALESCE\(AppKey, ''\)\) IN \('microi-platform-service','microi-3d-engine','microi-ai-workflow'\)/i)
   assert.match(result.Data.Sql, /DELETE from sys_business_blueprint;/)
   assert.match(result.Data.Sql, /DELETE l FROM diy_lang l/)
   assert.match(result.Data.Sql, /SUBSTRING_INDEX\(COALESCE\(l\.\`Key\`, ''\), ':', 2\)/)
@@ -571,7 +578,7 @@ test('owned print API references and standard page routes are cleaned without re
   assert.match(sql, /DELETE p FROM mic_print p[\s\S]*p.DataApi = a.Id[\s\S]*temp_app_owned_engines/)
   assert.ok(sql.indexOf('DELETE p FROM mic_print p') < sql.indexOf('DELETE FROM sys_apiengine'))
   assert.match(sql, /p.Title = '吾码CRM销售报价'/)
-  assert.match(sql, /DELETE p FROM mic_page p[\s\S]*'\/mci-cms\/'/)
+  assert.match(sql, /DELETE p FROM mic_page p[\s\S]*COALESCE\(p.RoutePath, ''\) <> '\/'[\s\S]*p.Id NOT IN/)
   assert.doesNotMatch(sql, /DELETE FROM mic_page;|DELETE FROM mic_print;/i)
 })
 
@@ -688,13 +695,23 @@ test('portable templates use tenant administrator identity and never depend on p
   assert.ok(queries.every(sql => !/FROM\s+sys_dept\b/i.test(sql)), '业务组织不能作为空库中性身份的前置依赖')
 })
 
-test('unavailable encryption, plaintext ciphertext or reused random secrets reject unsafe demonstration credentials', () => {
+test('unavailable encryption, plaintext ciphertext or unavailable login randomness reject unsafe demonstration credentials', () => {
   for (const options of [{ encryptionFailure: true }, { plaintextCipher: true },
     { generatedIds: ['f0000000-0000-4000-8000-000000000001','f0000000-0000-4000-8000-000000000002','f0000000-0000-4000-8000-000000000003',
-      'f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005','f0000000-0000-4000-8000-000000000004','f0000000-0000-4000-8000-000000000005'] }]) {
+      ...Array(16).fill('ffffffff-ffff-4fff-8fff-ffffffffffff')] }]) {
     const {result} = run([], options)
     assert.equal(result.Code, 0)
     assert.match(result.Msg, /演示凭据/)
     assert.equal(result.Data?.Sql, undefined)
   }
 })
+
+// Reproduce a historical business package that incorrectly owns core dictionary tables.
+test('历史业务所有权不得清理平台语言和组件表', () => {
+  const {result} = run([{Id:'legacy-app',AppKey:'legacy-business',ApplicationType:'Regular',AppPakcet:JSON.stringify({DiyTables:[{Name:'diy_lang'},{Name:'diy_component'},{Name:'legacy_business_order'}]})}],{menuPages:[[]]});
+  assert.equal(result.Code,1);
+  assert.deepEqual(result.Data.ApplicationOwnedTables,['legacy_business_order']);
+});
+test('旧后端不能生成需要新版原生保护边界的脱敏脚本', () => {
+ const {result,queries}=run([],{backendVersion:'8.7.10'}); assert.equal(result.Code,0); assert.match(result.Msg,/8\.7\.12/); assert.equal(queries.length,0);
+});

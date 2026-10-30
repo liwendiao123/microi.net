@@ -10,6 +10,7 @@
     <Using Include="Xunit" />
     <Compile Include="PanelContractTests.cs" />
     <Compile Include="PanelTestDirectory.cs" />
+    <Compile Include="../Common/TestProjectPaths.cs" Link="Common/TestProjectPaths.cs" />
     <Compile Include="NginxContractTests.cs" />
     <Compile Include="PanelFileTests.cs" />
     <Compile Include="HostOperationGateTests.cs" />

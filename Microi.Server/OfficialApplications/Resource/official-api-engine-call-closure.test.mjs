@@ -18,6 +18,7 @@ const packageNames = [
   'app.microi.sys-config.json',
   'app.microi.message-notification.json',
   'app.microi.ai-engine.json',
+  'app.microi.sys-log.json',
 ];
 const packages = packageNames.map(name => JSON.parse(
   fs.readFileSync(path.join(resourceDir, name), 'utf8'),
@@ -37,7 +38,7 @@ function sourceFiles(root) {
   return result;
 }
 
-test('all relative ApiEngine routes used by the official PC client are delivered by the nine embedded packages', () => {
+test('all relative ApiEngine routes used by the official PC client are delivered by the ten embedded packages', () => {
   const missing = [];
   for (const filePath of sourceFiles(clientRoot)) {
     // Absolute third-party/official-source examples are not served by the current
@@ -54,7 +55,7 @@ test('all relative ApiEngine routes used by the official PC client are delivered
   assert.deepEqual(missing, []);
 });
 
-test('all platform runtime ApiEngine routes used by the official UniApp are delivered by the same nine-package closure', () => {
+test('all platform runtime ApiEngine routes used by the official UniApp are delivered by the same ten-package closure', () => {
   const missing = [];
   for (const filePath of sourceFiles(uniAppRoot)) {
     const source = fs.readFileSync(filePath, 'utf8')
@@ -72,13 +73,15 @@ test('all platform runtime ApiEngine routes used by the official UniApp are deli
   assert.deepEqual(missing, []);
 });
 
-test('all literal official-package ApiEngine dependencies are inside the same nine-package closure', () => {
+test('all literal official-package ApiEngine dependencies are inside the same ten-package closure', () => {
   const missing = [];
   for (const packageModel of packages) {
     const appName = packageModel.PackageInfo?.Name || 'unknown';
     for (const engine of packageModel.SysApiEngines || []) {
       const code = String(engine.ApiV8Code || '');
-      for (const match of code.matchAll(/V8\.ApiEngine\.Run\(\s*['"]([^'"]+)['"]/g)) {
+      // Only a complete literal first argument is a static dependency;
+      // expressions such as 'mci-cdn-' + action are checked by their owner tests.
+      for (const match of code.matchAll(/V8\.ApiEngine\.Run\(\s*['"]([^'"]+)['"]\s*(?=[,)])/g)) {
         const dependency = match[1].split('@')[0].trim().toLowerCase();
         if (!keys.has(dependency)) {
           missing.push(`${appName}:${engine.ApiEngineKey} -> ${match[1]}`);

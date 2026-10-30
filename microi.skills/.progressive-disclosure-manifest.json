@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-30T10:21:46.042Z",
+  "generatedAt": "2026-10-30T18:28:26.712Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "05b804c992db612b001b5b3582bfc8c5379e5ab5a7e44b68d8ccbdb53b8ee650",
-      "originalLines": 733,
+      "originalSha256": "c5dc5bbab0abd2951ad660b2ef3dc189e38febfe4a79fe2ee3980fd040404262",
+      "originalLines": 731,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 275,
+      "entryLines": 273,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "7f016ed5ed25185b6814e642e26f61ad939fb48178ce92fe5e33d7ed408a55b0",
-          "lines": 129,
+          "sha256": "d7a04b564afd3d72dc4fc1c89e38b359dd579d5fe9c633e2513c3e16455b54ae",
+          "lines": 127,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -411,7 +411,7 @@
       "originalLines": 321,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 195,
+      "entryLines": 207,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -980,11 +980,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "6f79c3b5923b5d849dcb45bd774bcb20e618ea1416801ec9bba6d1901a31a03a",
-      "originalLines": 561,
-      "prefixSha256": "55f2799d872b4b9682449adf2e554003eb8642c111af262cacf42265b99dd5f5",
-      "prefixBytes": 3040,
-      "entryLines": 216,
+      "originalSha256": "d4e079e01de84e7323eaaed8e96d507578682a8f5fdcaef875c9aa0d63dcbecd",
+      "originalLines": 564,
+      "prefixSha256": "aa84ca855e7900268e3531153fa5575c2b902efcbf4403781d3c0568a9c8c3f1",
+      "prefixBytes": 4096,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -998,8 +998,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "ad6d719fd27c252c1916c54d65185ecf90846e5f780a81b671a6e0540fbea4a6",
-          "lines": 34,
+          "sha256": "1e7690dcaa873aa691ba03aea56c245b695f38b6d20795b332453df9b0219f71",
+          "lines": 35,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {
@@ -1038,7 +1038,7 @@
           "id": "microi-uniapp-frontend-006",
           "ordinal": 6,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "a39f7e4fb42c6d290463a9e40eed03235e4afe063d60208b5a3e73a170fbc39f",
+          "sha256": "2e0f32b44149c98ba70b96279fdb9d170dbcb07d48e14056fa9025b163f463e6",
           "lines": 23,
           "heading": "资源 URL 必须集中解析"
         },
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "7b4bbe849df820c5de33f90965e701009a0d5b43ca64b264df299eb3e740cf76",
-      "originalLines": 783,
-      "prefixSha256": "414f3c18ed82ea52f3b02fbfdc2be5608a660aedc77bee2d70e26890894afc95",
-      "prefixBytes": 21314,
-      "entryLines": 266,
+      "originalSha256": "460219241e34c35a0022b1b961158460589c5472d7b9c82e5ac513e2fc8fe56f",
+      "originalLines": 799,
+      "prefixSha256": "d515ec15973fa6d170a9a00a7c2285dbe06088c60f363f9734ec043df9aae21a",
+      "prefixBytes": 21407,
+      "entryLines": 267,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2357,8 +2357,8 @@
           "id": "v8-file-upload-011",
           "ordinal": 11,
           "destination": "v8-file-upload/references/hotspot-offload-operations.md",
-          "sha256": "4983b127efd106705151c7a304de2b3eb30e824068f5b92df73352e79663b322",
-          "lines": 67,
+          "sha256": "816ab538fe14a65f9f37aefb91dfcb0d8cbfaaa463fa7529cb7455780f96ed04",
+          "lines": 82,
           "heading": "从费用需求到实际分流"
         }
       ],
@@ -2390,7 +2390,8 @@
           "path": "references/hotspot-offload-operations.md",
           "headings": [
             "从费用需求到实际分流",
-            "跨平台文件同步登录会话"
+            "跨平台文件同步登录会话",
+            "热点公开资源的可信分流"
           ]
         }
       ]
@@ -3256,11 +3257,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "a594ed5a11fb3fd1c18b4efc5b206b68c1e95be759b4fd7755b825d3614b2966",
-      "originalLines": 759,
-      "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
-      "prefixBytes": 21649,
-      "entryLines": 199,
+      "originalSha256": "dd5a43a6ca3b0f69c427977926ce2847dea3f94d897954a98692698eba11ba1b",
+      "originalLines": 732,
+      "prefixSha256": "00b7ba872178481cebc706075eb04fee8160b9fcad3941c4b65be9780ddbaa75",
+      "prefixBytes": 19369,
+      "entryLines": 193,
       "chunks": [
         {
           "id": "workspace-conventions-000",
