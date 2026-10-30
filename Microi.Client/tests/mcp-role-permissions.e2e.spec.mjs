@@ -40,7 +40,7 @@ test('版本入口按等级限制，角色表可保存并独立回读，超级�
  expect(await page.getByTestId('runtime-version').evaluate(el=>el.tagName)).toBe('SPAN');
  await page.getByTestId('runtime-version').click();await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.evaluate(()=>window.fixtureStore.GetCurrentUser.Level=9999);
- await page.getByTestId('runtime-version').click();await expect(page.getByRole('dialog')).toBeVisible();
+ await page.getByTestId('runtime-version').click();await expect(page.getByRole('dialog',{name:'开发工具 MCP 连接',exact:true})).toBeVisible();
  await page.getByRole('tab',{name:'角色 AI 开发权限'}).click();
  await expect(page.getByRole('switch',{name:'编辑角色允许 MCP 连接'}).locator('..')).toBeVisible();
  await expect(page.getByRole('switch',{name:'超级管理员允许 MCP 连接'})).toBeDisabled();
@@ -82,7 +82,7 @@ test('推荐提示词在连接右侧，复制完整正文且不创建会话，�
  await expect(page.getByRole('tab')).toHaveText(['连接 AI 工具','AI开发推荐提示词','角色 AI 开发权限']);
  await page.getByRole('tab',{name:'AI开发推荐提示词',exact:true}).click();
  await expect(page.getByLabel('AI开发推荐提示词正文')).toHaveText(AI_DEVELOPMENT_PROMPT);
- await expect(page.getByRole('button',{name:'一键复制给 AI'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'一键复制MCP连接提示词给AI',exact:true})).toHaveCount(0);
  // 模拟浏览器剪贴板权限拒绝后重试，捕获真实复制 helper 写入的文本。
  await page.evaluate(()=>{
   window.copiedPrompt='';window.rejectCopy=true;
@@ -110,6 +110,9 @@ test('推荐提示词在连接右侧，复制完整正文且不创建会话，�
  await expect(page.getByLabel('AI开发推荐提示词正文')).toHaveCSS('color','rgb(229, 234, 243)');
  await page.screenshot({path:info.outputPath('ai-development-prompt-mobile-dark.png')});
  await page.getByRole('tab',{name:'连接 AI 工具',exact:true}).click();
- await expect(page.getByRole('button',{name:'一键复制给 AI'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'一键复制MCP连接提示词给AI',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'复制推荐提示词'})).toHaveCount(0);
+ await page.setViewportSize({width:320,height:844});
+ await expect(page.getByRole('button',{name:'一键复制MCP连接提示词给AI',exact:true})).toBeInViewport();
+ expect(await page.locator('.ai-connection-dialog .el-dialog__footer').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });

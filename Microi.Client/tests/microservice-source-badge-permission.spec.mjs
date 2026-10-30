@@ -5,6 +5,8 @@ import vm from "node:vm";
 import { computed, effectScope, nextTick, reactive, ref, watch } from "vue";
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
 import { isExplicitlyEnabled, normalizeRenderSourceType } from "../src/utils/framework-presentation.js";
+import { canInspectMicroserviceSource } from "../src/utils/microservice-source-details.js";
+import { createRenderSourceDrag } from "../src/utils/render-source-drag.js";
 
 const source = readFileSync(new URL("../src/components/MciRenderSourceBadge/index.vue", import.meta.url), "utf8");
 const { descriptor } = parse(source);
@@ -18,7 +20,10 @@ function badge(t, user = {}, patch = {}) {
     const store = reactive({ CurrentUser: user, get GetCurrentUser() { return this.CurrentUser; } });
     const events = [];
     const context = vm.createContext({
-        computed, ref, watch, normalizeRenderSourceType, isExplicitlyEnabled,
+        computed, ref, watch, nextTick, normalizeRenderSourceType, isExplicitlyEnabled,
+        canInspectMicroserviceSource, createRenderSourceDrag,
+        onMounted() {}, onBeforeUnmount() {}, defineExpose() {},
+        window: { removeEventListener() {} },
         defineProps: () => props,
         defineEmits: () => event => events.push(event),
         useI18n: () => ({ t: key => key }),
@@ -84,7 +89,8 @@ test("管理员关闭仅作用当前实例，切换页面或账号后恢复，�
 });
 
 test("来源权限同时包住标签、关闭按钮与详情弹层，组件仍可编译", () => {
-    assert.match(descriptor.template.content, /^\s*<template v-if="visible">[\s\S]*data-render-source-dismiss[\s\S]*<el-dialog[\s\S]*<\/template>\s*$/u);
+    assert.match(descriptor.template.content, /^\s*<template v-if="sourceAllowed">[\s\S]*data-render-source-dismiss[\s\S]*<el-dialog[\s\S]*<\/template>\s*$/u);
+    assert.match(descriptor.template.content, /v-if="visible && !detailsOnly"/);
     assert.doesNotThrow(() => compileScript(descriptor, { id: "source-badge-permission" }));
     const result = compileTemplate({ source: descriptor.template.content, filename: "MciRenderSourceBadge.vue", id: "source-badge-permission" });
     assert.deepEqual(result.errors, []);
