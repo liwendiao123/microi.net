@@ -32,7 +32,8 @@ import {
   aiengine,
   homeoverview,
   pageengine,
-  workcenter
+  workcenter,
+  scene
 } from './builtWidget/index.js';
 
 
@@ -75,7 +76,8 @@ export const widgetList = [
   aiengine,
   homeoverview,
   pageengine,
-  workcenter
+  workcenter,
+  scene
 ]
 
 //组件配置 四级

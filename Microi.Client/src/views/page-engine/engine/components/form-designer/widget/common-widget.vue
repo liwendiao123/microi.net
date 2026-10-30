@@ -1,6 +1,7 @@
 <template>
   <el-col
-    :class="isShowBorder"
+    v-if="!isCapabilityFallbackSatisfied"
+    :class="[isShowBorder, { 'pe-native-scene-column': widgetObj.type === 'scene' && !isDesignMode }]"
     :span="dynamicSpan"
     :offset="
       formData.JsonObj.formConfig?.mobile == true
@@ -76,9 +77,11 @@
       />
       <Suspense>
         <component
+          v-if="selectedWidgetComponent(widgetObj.type)"
           :is="selectedWidgetComponent(widgetObj.type)"
           :widgetObj="widgetObj"
         ></component>
+        <el-alert v-else type="warning" :closable="false" show-icon :title="`当前前端不支持界面组件 ${widgetObj.type}，请更新 PC 前端后重试`" />
         <template #fallback>
           <div
             class="pe-widget-skeleton"
@@ -212,6 +215,7 @@ const autoHeight = computed(() => {
 })
 
 const autoContentWidgetTypes = new Set([
+  'scene',
   'statistic',
   'progress',
   'html',
@@ -267,6 +271,12 @@ const dynamicMarginTop = computed(() => {
 const selectedWidgetComponent = (type) => {
   return componentRaw[type + '-widget']
 }
+
+// 旧前端仍渲染兼容提示组件；新版确认全部所需组件存在后才隐藏提示，不改保存正文。
+const isCapabilityFallbackSatisfied = computed(() => {
+  const required = props.widgetObj.widgetOption?.fallbackFor
+  return !isDesignMode.value && Array.isArray(required) && required.length > 0 && required.every(type => !!selectedWidgetComponent(type))
+})
 
 const isolatedPreviewWidgetTypes = new Set(['office', 'browser', 'pageengine'])
 
@@ -517,6 +527,7 @@ const startResizeMargin = useResizable(curWidget, 'marginTop').startResize
 </script>
 
 <style lang="scss" scoped>
+.pe-native-scene-column.effect { border: 0; }
 .common-widget-body {
   position: relative;
 }

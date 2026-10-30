@@ -30,7 +30,7 @@
       :shadow="formData.JsonObj.formConfig.shadow == true ? 'always' : 'never'"
       :body-style="surface(wrapperObj.wrapperOption.dynamicStyle)"
       class="box-card"
-      :class="[isShowBorder, { 'is-ai-engine-panel': hasAiEngineWidget }]"
+      :class="[isShowBorder, { 'is-ai-engine-panel': hasAiEngineWidget, 'pe-panel-transparent': wrapperObj.wrapperOption.surface === 'transparent' }]"
       @drop="handleDrop"
       @dragover="handleDragOver"
     >
@@ -602,6 +602,9 @@ const startResizeMargin = useResizable(curWrapper, 'marginTop').startResize
 
 <style lang="scss">
 .microi-page-engine {
+  // 原生场景负责自身表面与留白时，外层仅保留栅格和设计器选中能力。
+  .box-card.pe-panel-transparent { background: transparent; border: 0; box-shadow: none; overflow: visible; }
+  .box-card.pe-panel-transparent > .el-card__body { padding: 0; background: transparent; }
   .ml-60 {
     margin-left: 60px;
   }
