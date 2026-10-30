@@ -99,7 +99,9 @@ export function sceneResponsiveViewport(root, reference = 'content', readStyle =
   if (reference === 'scrollport') {
     let ancestor = root.parentElement
     while (ancestor) {
-      if (/^(auto|scroll|overlay)$/.test(readStyle(ancestor).overflowY || '')) {
+      // 部分卡片只声明 auto，却随内容无限撑高；它没有真实滚动范围，不能充当断点视口。
+      const hasVerticalRange = ancestor.clientHeight > 0 && ancestor.scrollHeight > ancestor.clientHeight
+      if (hasVerticalRange && /^(auto|scroll|overlay)$/.test(readStyle(ancestor).overflowY || '')) {
         return { element: ancestor, width: ancestor.getBoundingClientRect().width }
       }
       ancestor = ancestor.parentElement

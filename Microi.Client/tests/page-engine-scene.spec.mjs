@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import vm from 'node:vm'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createSSRApp, createRenderer, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
@@ -49,7 +50,7 @@ test('scene bottom docking stays inside its visible content rectangle and hides 
 })
 
 test('scrollport responsive mode matches iframe media width including scrollbar while layout width remains content based', () => {
-  const scrollport={parentElement:null,getBoundingClientRect:()=>({width:1029}),style:{overflowY:'auto'}}
+  const scrollport={parentElement:null,clientHeight:632,scrollHeight:2700,getBoundingClientRect:()=>({width:1029}),style:{overflowY:'auto'}}
   const inner={parentElement:scrollport,getBoundingClientRect:()=>({width:1021}),style:{overflowY:'visible'}}
   const root={parentElement:inner,clientWidth:1021,getBoundingClientRect:()=>({width:1021})}
   const readStyle=node=>node.style
@@ -62,6 +63,38 @@ test('scrollport responsive mode matches iframe media width including scrollbar 
   assert.equal(runtime.sceneStyle(scene,{},content.width,false).gridTemplateColumns,'repeat(2,1fr)')
   assert.equal(runtime.sceneStyle(scene,{},viewport.width,false).gridTemplateColumns,'repeat(3,1fr)')
   assert.equal(root.clientWidth,1021)
+})
+
+test('scrollport ignores auto wrappers without a vertical scroll range and reselects after content or viewport changes', async () => {
+  const scrollport={parentElement:null,clientHeight:632,scrollHeight:2700,getBoundingClientRect:()=>({width:1029}),style:{overflowY:'auto'}}
+  const cardBody={parentElement:scrollport,clientHeight:2700,scrollHeight:2700,getBoundingClientRect:()=>({width:1021}),style:{overflowY:'auto'}}
+  const rootElement={parentElement:cardBody,clientWidth:1021,getBoundingClientRect:()=>({width:1021})}
+  const resolve=(element,reference)=>runtime.sceneResponsiveViewport(element,reference,node=>node.style)
+  assert.equal(resolve(rootElement,'scrollport').element,scrollport)
+  assert.equal(resolve(rootElement,'scrollport').width,1029)
+
+  const source=await readFile(new URL('components/form-designer/widget/scene-widget.vue',root),'utf8')
+  const setup=source.slice(source.indexOf('let responsiveTarget'),source.indexOf('watch(() => scene.value?.responsiveReference'))
+  const resizeBody=source.match(/observer = new ResizeObserver\(\(\) => \{([^}]+)\}\)/)?.[1]
+  assert.ok(resizeBody)
+  const events=[]
+  const context=vm.createContext({root:{value:rootElement},width:{value:0},scene:{value:{responsiveReference:'scrollport'}},sceneResponsiveViewport:resolve,observer:{observe:node=>events.push(['observe',node]),unobserve:node=>events.push(['unobserve',node])},syncDocks:()=>{},cardBody,scrollport})
+  vm.runInContext(setup+'\nobserveResponsiveTarget()',context)
+  assert.equal(context.width.value,1029)
+  assert.equal(events.at(-1)[1],scrollport)
+
+  // 包装层后来取得有限高度而产生真实滚动，下一次内容/尺寸回调必须更新观察归属。
+  cardBody.clientHeight=400
+  vm.runInContext(resizeBody,context)
+  assert.equal(context.width.value,1021)
+  assert.ok(events.some(([event,node])=>event==='unobserve'&&node===scrollport))
+  assert.deepEqual(events.at(-1),['observe',cardBody])
+
+  // 内容加载或布局恢复后，auto 包装层再度随内容撑开，应重新回到外层真实滚动主人。
+  cardBody.clientHeight=cardBody.scrollHeight
+  vm.runInContext(resizeBody,context)
+  assert.equal(context.width.value,1029)
+  assert.deepEqual(events.at(-1),['observe',scrollport])
 })
 
 test('repeating nodes bind their own item, use bounded output and cannot traverse prototypes', () => {

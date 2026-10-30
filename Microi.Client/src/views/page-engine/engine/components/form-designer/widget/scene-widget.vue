@@ -32,9 +32,10 @@ const measureResponsiveWidth = () => {
 }
 const observeResponsiveTarget = () => {
   if (!observer || !root.value) return
+  const nextTarget = measureResponsiveWidth()
+  if (nextTarget === responsiveTarget) return
   if (responsiveTarget && responsiveTarget !== root.value) observer.unobserve(responsiveTarget)
-  responsiveTarget = measureResponsiveWidth()
-  observer.observe(root.value)
+  responsiveTarget = nextTarget
   if (responsiveTarget && responsiveTarget !== root.value) observer.observe(responsiveTarget)
 }
 watch(() => scene.value?.responsiveReference, observeResponsiveTarget)
@@ -90,6 +91,9 @@ const syncDocks = () => {
     })
   })
 }
+const syncViewportLayout = () => { observeResponsiveTarget(); syncDocks() }
+// 数据落地会改变祖先的滚动范围；DOM 更新后重选，不能长期停留在初始加载阶段的滚动主人。
+watch(data, syncViewportLayout, { flush: 'post' })
 const handleAction = async action => {
   if (action === 'refresh') return load()
   if (action === 'fullscreen') {
@@ -100,17 +104,18 @@ const handleAction = async action => {
 onMounted(() => {
   // iframe 的 CSS media width 含滚动条；选择 scrollport 时按同一滚动口边框盒判断断点。
   // 实际节点仍使用原内容宽度布局，不能为跨越断点而减小业务设计断点值。
-  observer = new ResizeObserver(() => { measureResponsiveWidth(); syncDocks() })
+  observer = new ResizeObserver(() => { observeResponsiveTarget(); syncDocks() })
+  observer.observe(root.value)
   observeResponsiveTarget()
   document.addEventListener('visibilitychange', syncVisibility)
   window.addEventListener('scroll', syncDocks, { passive: true, capture: true })
-  window.addEventListener('resize', syncDocks, { passive: true })
+  window.addEventListener('resize', syncViewportLayout, { passive: true })
   clockTimer = setInterval(() => { if (!paused.value) now.value = new Date() }, 1000)
   syncVisibility(); load()
 })
-onActivated(() => { paused.value = document.hidden; syncDocks(); if (!hasData.value) load() })
+onActivated(() => { paused.value = document.hidden; syncViewportLayout(); if (!hasData.value) load() })
 onDeactivated(() => { paused.value = true; clearPointer(); syncDocks(); request++ })
-onBeforeUnmount(() => { disposed = true; request++; observer?.disconnect(); clearPointer(); if (dockFrame) cancelAnimationFrame(dockFrame); clearInterval(clockTimer); document.removeEventListener('visibilitychange', syncVisibility); window.removeEventListener('scroll', syncDocks, true); window.removeEventListener('resize', syncDocks) })
+onBeforeUnmount(() => { disposed = true; request++; observer?.disconnect(); clearPointer(); if (dockFrame) cancelAnimationFrame(dockFrame); clearInterval(clockTimer); document.removeEventListener('visibilitychange', syncVisibility); window.removeEventListener('scroll', syncDocks, true); window.removeEventListener('resize', syncViewportLayout) })
 </script>
 <style lang="scss">
 .pe-scene {
