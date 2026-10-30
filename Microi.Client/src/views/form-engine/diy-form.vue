@@ -906,6 +906,27 @@ export default {
             result.V8["CloseThisDialog"] = self.CloseThisDialog;
             return result;
         },
+        async RefreshFieldTemplate(field) {
+            // 同一记录也可能连续刷新；只接收本轮、当前字段最后一次请求的展示结果。
+            // 不取消业务 V8，不改权限/请求参数，仅阻止迟到结果覆盖当前表单。
+            const generation = this._formDataLoadGeneration;
+            const rowId = this.TableRowId;
+            const mode = this.FormMode;
+            const versions = this._fieldTemplateVersions || (this._fieldTemplateVersions = Object.create(null));
+            const version = versions[field.Name] = (versions[field.Name] || 0) + 1;
+            const isCurrent = () => !this._isDestroyed && generation === this._formDataLoadGeneration
+                && rowId === this.TableRowId && mode === this.FormMode && versions[field.Name] === version;
+            let result = null;
+            try {
+                result = await this.RunFieldTemplateEngine(field, this.FormDiyTableModel);
+            } catch (error) {
+                // 初始化 V8 本身也可能失败；清掉旧结果并结束加载，允许主动重试。
+                if (isCurrent()) this.DiyCommon.Tips("读取字段模板失败[" + (field.Label || field.Name) + "]，请刷新重试。", false);
+            }
+            if (isCurrent()) {
+                this.FormDiyTableModel[field.Name + "_TmpEngineResult"] = result;
+            }
+        },
         async RunFieldTemplateEngine(field, row) {
             var self = this;
             var V8 = await self.DiyCommon.InitV8Code({}, self.$router);
@@ -1305,6 +1326,11 @@ export default {
         },
         GetAllData(param, callback) {
             var self = this;
+            const generation = self._formDataLoadGeneration = (self._formDataLoadGeneration || 0) + 1;
+            const rowId = self.TableRowId;
+            const mode = self.FormMode;
+            const isCurrent = () => !self._isDestroyed && generation === self._formDataLoadGeneration
+                && rowId === self.TableRowId && mode === self.FormMode;
             self.ModuleResolvedFieldAccess = null;
             formTrace("diy-form:get-all-data-start", {
                 tableId: self.TableId,
@@ -1392,6 +1418,7 @@ export default {
 
             self.DiyCommon.PostAll(param, async function (results) {
                 loadingObj.close();
+                if (!isCurrent()) return;
                 formTrace("diy-form:postall-return", {
                     tableId: self.TableId,
                     tableName: self.TableName,
@@ -1501,6 +1528,7 @@ export default {
                             param.FormEngineKey = self.TableId;
                         }
                         var roeModelResult = await self.DiyCommon.PostAsync(getDiyTableRowModelUrl, param);
+                        if (!isCurrent()) return;
                         if (self.DiyCommon.Result(roeModelResult)) {
                             self.ModuleResolvedFieldAccess = roeModelResult.DataAppend?.FieldAccess || self.ModuleResolvedFieldAccess;
                             if (!roeModelResult.Data.Id && (roeModelResult.Data.id || roeModelResult.Data.ID)) {
@@ -1535,6 +1563,7 @@ export default {
                     await self.GetAllDataAfter(resultGetDiyField, formData, function (callbackObj) {
                         self.$emit("CallbackSetFormData", callbackObj.CurrentRowModel);
                     });
+                    if (!isCurrent()) return;
                     formTrace("diy-form:get-all-data-after-end", {
                         table: self.DiyTableModel && self.DiyTableModel.Name,
                         formKeys: formData ? Object.keys(formData).length : 0
@@ -1555,6 +1584,7 @@ export default {
                     //     }
                     // })
                     self.$nextTick(function () {
+                        if (!isCurrent()) return;
                         if (
                             self.GetShowTabs().length > 0 &&
                             (self.DiyCommon.IsNull(self.FieldActiveTab) || self.FieldActiveTab == "0" || self.FieldActiveTab == "none" || self.FieldActiveTab == "info" || !self.FieldActiveTab)
@@ -1571,6 +1601,7 @@ export default {
                         self.LoadMap = false;
                     }
                     self.$nextTick(function () {
+                        if (!isCurrent()) return;
                         //赋值前，重载地图控件,非常重要
                         self.LoadMap = true;
                         self.DiyFieldList = resultGetDiyField.Data;
@@ -1609,6 +1640,7 @@ export default {
                         //         return
                         //     }
                         self.$nextTick(async function () {
+                            if (!isCurrent()) return;
                             //处理字段默认值
                             self.DiyFieldList.forEach((field) => {
                                 if (field.DefaultValue && self.FormMode == "Add") {
@@ -1629,6 +1661,7 @@ export default {
                                 });
                                 // 优化：创建独立的 V8 实例，避免污染基础对象
                                 var V8 = await self.DiyCommon.InitV8Code({}, self.$router);
+                                if (!isCurrent()) return;
                                 V8.V8From = "DiyForm";
                                 V8.EventName = "FormIn";
 
@@ -1652,7 +1685,7 @@ export default {
                                 }
                                 // 注意：不清理 window.V8，让用户的异步函数能持续访问
                             }
-                            self.IsFirstLoadForm = false;
+                            if (isCurrent()) self.IsFirstLoadForm = false;
                         });
 
                         //     // clearInterval(timer1)
@@ -1660,12 +1693,14 @@ export default {
 
                         // 设置了tab后，等待 DOM 渲染完成
                         self.$nextTick(async function () {
+                            if (!isCurrent()) return;
                             //如果没有查询DiyTableRowModel，也要执行这个回调
                             //这里这个判断和 IF20210906 要保持一样
                             // if (!needGetDiyTableRowModel) {
                             if (callback) {
                                 // var V8 = {};
                                 var V8 = await self.DiyCommon.InitV8Code({});
+                                if (!isCurrent()) return;
                                 self.SetV8DefaultValue(V8);
                                 callback({
                                     CurrentRowModel: formData,
@@ -1680,23 +1715,34 @@ export default {
         },
         async GetAllDataAfter(resultGetDiyField, formData, callback) {
             var self = this;
+            const generation = self._formDataLoadGeneration;
+            const rowId = self.TableRowId;
+            const mode = self.FormMode;
+            const isCurrent = () => !self._isDestroyed && generation === self._formDataLoadGeneration
+                && rowId === self.TableRowId && mode === self.FormMode;
             resultGetDiyField.Data.forEach((field) => {
                 self.DiyCommon.DiyFieldConfigStrToJson(field);
                 self.DiyCommon.Base64DecodeDiyField(field);
+                self.DiyFieldStrToJson(field, formData, null);
             });
-            // 字段数据源移动位置
-            // self.DiyCommon.SetFieldsData(resultGetDiyField.Data, formData);
-
-            await resultGetDiyField.Data.forEach(async (field) => {
-                self.DiyFieldStrToJson(field, formData, null); //, isPostSql
-
-                //如果是代码编辑器，需要解密
-
+            // 模板必须读取本轮完整记录（包含 Id），不能在字段逐个赋值途中读取旧设备。
+            if (formData) {
+                self.DiyCommon.DefaultFieldNames.forEach((defaultF) => {
+                    if (!self.DiyCommon.IsNull(formData[defaultF])) {
+                        self.FormDiyTableModel[defaultF] = formData[defaultF];
+                    }
+                });
+                self.OldForm = { ...self.FormDiyTableModel };
+                self.OldFormData = { ...formData };
+            }
+            // forEach 不等待 async 回调。等待所有只读模板完成后再通知子表本轮已就绪，
+            // 避免刷新按钮结束了、快照仍在后台读取，或旧请求反向覆盖新结果。
+            await Promise.all(resultGetDiyField.Data.map(async (field) => {
                 //处理表单模板引擎
                 if (!self.DiyCommon.IsNull(field.V8TmpEngineForm)) {
-                    var tmpResult = await self.RunFieldTemplateEngine(field, self.FormDiyTableModel);
-                    self.FormDiyTableModel[field.Name + "_TmpEngineResult"] = tmpResult;
+                    await self.RefreshFieldTemplate(field);
                 }
+                if (!isCurrent()) return;
                 if (!self.DiyCommon.IsNull(field.Config.DevComponentName) && !self.DiyCommon.IsNull(field.Config.DevComponentPath)) {
                     //渲染定制组件
                     try {
@@ -1741,17 +1787,11 @@ export default {
                         // removed debug log
                     }
                 }
-            });
-            //注意：这里要把Id、CreateTime等默认字段也赋值
+            }));
+            if (!isCurrent()) return;
             if (formData) {
-                self.DiyCommon.DefaultFieldNames.forEach((defaultF) => {
-                    if (!self.DiyCommon.IsNull(formData[defaultF])) {
-                        self.FormDiyTableModel[defaultF] = formData[defaultF];
-                    }
-                });
-                self.OldForm = { ...self.FormDiyTableModel };
-                self.OldFormData = { ...formData };
                 self.$nextTick(function () {
+                    if (!isCurrent()) return;
                     if (callback) {
                         // if (!self.DiyCommon.IsNull(results[2]) && results[2].Code == 1) {//!self.DiyCommon.IsNull(self.TableRowId)
                         //     callback({CurrentRowModel: results[2].Data});
@@ -1761,7 +1801,7 @@ export default {
                 });
             }
             self.GetDiyTableRowModelFinish = true;
-            self.$nextTick(() => self.StartProgressiveTabRender(self.FieldActiveTab));
+            self.$nextTick(() => { if (isCurrent()) self.StartProgressiveTabRender(self.FieldActiveTab); });
         },
         CommonV8CodeChange(item, field, v8codeKey) {
             var self = this;
@@ -2011,8 +2051,7 @@ export default {
                 //处理表单模板引擎   2022-07-15新增
                 //2023-04-01：如果在模板引擎中写V8.FormSet，这会导致死循环
                 if (field && field.V8TmpEngineForm && !(field.V8TmpEngineForm.indexOf("V8.FormSet") > -1)) {
-                    var tmpResult = await self.RunFieldTemplateEngine(field, self.FormDiyTableModel);
-                    self.FormDiyTableModel[field.Name + "_TmpEngineResult"] = tmpResult;
+                    await self.RefreshFieldTemplate(field);
                 }
             });
             if (self.ModifiedFields && !(self.ModifiedFields.indexOf(fieldName) > -1)) {

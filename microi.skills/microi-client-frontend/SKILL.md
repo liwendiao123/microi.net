@@ -60,7 +60,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=80fada0b0e3e878147bbdcb2017879611a5149324f5bc60cccfa42eb75f2135c -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=9682c924874b2f6c9f8e37ff5df65e3fdc9adc2a718a12af97cecf92a2ba5f38 -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -124,6 +124,8 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | `diy-form-full-cleanup.mixin.js` | 清理 watcher、全局事件、引用 |
 
 ### `diy-form.vue`
+
+同一记录刷新也必须建立新的加载代次。先填入所有字段和系统 Id，再用 `Promise.all` 等待异步模板，完成后才设置父表加载完成；不能使用 `await forEach(async ...)`。元数据、记录、模板及 nextTick 回调都要拒绝过期代次，字段重复渲染还要按字段请求序号保护，防止旧快照覆盖新结果。定向回归为 `tests/form-refresh-freshness.spec.mjs`，同时验证子表加载和已有字段数据源顺序。
 
 真正的字段表单，负责：
 
