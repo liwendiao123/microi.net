@@ -14,6 +14,7 @@ type PageBuildInput = {
     theme?: string;
     style?: string;
     dataApi?: string;
+    scene?: JsonRecord;
 };
 type PrintBuildInput = {
     prompt?: string;

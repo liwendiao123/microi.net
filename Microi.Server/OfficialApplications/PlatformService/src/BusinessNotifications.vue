@@ -3,6 +3,7 @@
     <div class="mci-business__toolbar">
       <label class="mci-business__search"><MciMessageIcon name="search"/><input v-model.trim="keyword" type="search" :placeholder="isLogs ? '搜索通知标题' : '搜索消息名称或 Key'" :aria-label="isLogs ? '搜索通知标题' : '搜索业务通知'" @keyup.enter="load(1)"></label>
       <select v-if="isLogs" v-model="channelFilter" aria-label="筛选通知通道" @change="load(1)"><option value="">全部通道</option><option v-for="channel in channels" :key="channel">{{ channel }}</option></select>
+      <select v-if="isLogs" v-model="configFilter" aria-label="筛选业务通知规则" @change="load(1)"><option value="">全部业务通知规则</option><option v-for="rule in ruleOptions" :key="rule.Id" :value="rule.Id">{{ rule.Title }} · {{ rule.Key }}</option></select>
       <button :disabled="loading" @click="load(1)">查询</button>
       <button v-if="!isLogs" class="is-primary" :disabled="busy" @click="startNew"><MciMessageIcon name="plus"/>新增业务通知</button>
     </div>
@@ -10,7 +11,7 @@
     <div v-else-if="error" class="mci-business__empty" role="alert"><MciMessageIcon name="warning"/><h2>暂时无法加载</h2><p>{{ error }}</p><button @click="load(1)">重新加载</button></div>
     <template v-else-if="isLogs">
       <p class="mci-business__hint">查看业务通知各通道的处理结果。系统公告的发布与撤回记录可在公告详情中查看。</p>
-      <div v-if="rows.length" class="mci-business__table-wrap"><table><thead><tr><th>通知 / 事件</th><th>接收帐号</th><th>通道</th><th>处理结果</th><th>读取状态</th><th>时间</th></tr></thead><tbody><tr v-for="row in rows" :key="row.Id"><td><strong>{{ row.Title }}</strong><small>{{ row.EventId }}</small></td><td><strong>{{ row.ReceiverUserName || row.ReceiverAccount || row.ReceiverUserId || "未记录接收帐号" }}</strong><small v-if="row.ReceiverAccount && row.ReceiverAccount!==row.ReceiverUserName">{{ row.ReceiverAccount }}</small></td><td><span class="mci-business__channel-tag">{{ row.ChannelType }}</span></td><td><span class="mci-business__status" :class="enabled(row.IsSuccess)?'is-success':'is-warning'">{{ enabled(row.IsSuccess)?'已处理':'未完成' }}</span></td><td>{{ row.ChannelType === '平台内部' ? enabled(row.IsRead) ? '已读' : '未读' : '—' }}</td><td>{{ formatDate(row.CreateTime) }}</td></tr></tbody></table></div>
+      <div v-if="rows.length" class="mci-business__table-wrap"><table><thead><tr><th>通知 / 事件</th><th>接收帐号</th><th>通道</th><th>处理结果</th><th>读取状态</th><th>时间</th></tr></thead><tbody><tr v-for="row in rows" :key="row.Id"><td><strong>{{ row.RuleTitle || row.Title || '历史业务通知' }}</strong><small>{{ row.RuleKey || row.EventId }}</small></td><td><strong>{{ row.ReceiverUserName || row.ReceiverAccount || row.ReceiverUserId || "未记录接收帐号" }}</strong><small v-if="row.ReceiverAccount && row.ReceiverAccount!==row.ReceiverUserName">{{ row.ReceiverAccount }}</small></td><td><span class="mci-business__channel-tag">{{ row.ChannelType }}</span></td><td><span class="mci-business__status" :class="enabled(row.IsSuccess)?'is-success':'is-warning'">{{ row.DeliveryState==='Dispatching'?'处理中':enabled(row.IsSuccess)?'成功':'失败' }}</span><small v-if="row.FailureReason">{{ row.FailureReason }}</small></td><td>{{ row.ChannelType === '平台内部' ? enabled(row.IsRead) ? '已读' : '未读' : '—' }}</td><td>{{ formatDate(row.CreateTime) }}</td></tr></tbody></table></div>
       <div v-else class="mci-business__empty"><MciMessageIcon name="history"/><h2>暂无投递记录</h2><p>业务触发消息后，可在这里核对各通道结果。</p></div>
     </template>
     <div v-else class="mci-business__workspace">
@@ -22,7 +23,7 @@
         </button>
       </aside>
       <form v-if="editorOpen" class="mci-business__editor" @submit.prevent="save">
-        <header><div><h2>{{ draft.Id ? draft.Title : '新增业务通知' }}</h2><p>配置业务发生时，通知哪些人、通过哪些通道送达。</p></div><label class="mci-business__check"><input v-model="draft.IsEnable" type="checkbox" :disabled="busy">启用</label></header>
+        <header><div><h2>{{ draft.Id ? draft.Title : '新增业务通知' }}</h2><p>配置业务发生时，通知哪些人、通过哪些通道送达。</p></div><button v-if="draft.Id" type="button" :disabled="busy" @click="viewRuleLogs"><MciMessageIcon name="history"/>查看投递记录</button><label class="mci-business__check"><input v-model="draft.IsEnable" type="checkbox" :disabled="busy">启用</label></header>
         <fieldset :disabled="busy">
           <div class="mci-business__grid">
             <label><span>消息名称 <b>*</b></span><input v-model.trim="draft.Title" required maxlength="50" placeholder="如：订单审核结果"></label>
@@ -55,13 +56,14 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { configureV8 } from './microi'
 import { createNotificationConfigClient } from './notification-config-api'
 import MciMessageIcon from './MciMessageIcon.vue'
-const props=defineProps({view:{type:String,default:'Business'},scopeKey:{type:String,default:''}})
-const emit=defineEmits(['notify','dirty','busy'])
+const props=defineProps({view:{type:String,default:'Business'},scopeKey:{type:String,default:''},configId:{type:String,default:''}})
+const emit=defineEmits(['notify','dirty','busy','view-logs'])
 const run=createNotificationConfigClient(configureV8)
 const channels=['平台内部','邮件','短信','微信公众号模板消息']
 const rows=ref([]),total=ref(0),page=ref(1),keyword=ref(''),channelFilter=ref(''),loading=ref(false),busy=ref(false),error=ref('')
 const draft=ref({}),saved=ref(''),editorOpen=ref(false),templates=ref([])
 const recipientKind=ref('Users'),recipientKeyword=ref(''),recipients=ref([]),recipientLoading=ref(false)
+const configFilter=ref(''),ruleOptions=ref([])
 let generation=0,recipientGeneration=0,disposed=false
 const isLogs=computed(()=>props.view==='Logs')
 const recipientField=computed(()=>recipientKind.value==='Roles'?'ReceiversRoles':'Receivers')
@@ -76,10 +78,13 @@ const notify=message=>emit('notify',String(message))
 watch(dirty,value=>emit('dirty',value))
 watch(busy,value=>emit('busy',value),{flush:'sync'})
 function canLeave(){if(busy.value)return false;if(!dirty.value)return true;notify('当前配置有未保存的修改，请先保存，或点击“放弃修改”后切换。');return false}
+function viewRuleLogs(){if(canLeave())emit('view-logs',{id:draft.value.Id})}
 function blank(){return {Key:'',Title:'',Type:['平台内部'],IsEnable:true,Receivers:[],ReceiversRoles:[],WxTplMsgId:'',ChannelApiEngineMap:{}}}
 function startNew(){if(!canLeave())return;draft.value=blank();saved.value=JSON.stringify(draft.value);editorOpen.value=true;recipientKind.value='Users';recipientKeyword.value='';void loadRecipients()}
 async function openRule(row){if(!canLeave())return;busy.value=true;try{const result=await run('Get',{Id:row.Id});if(disposed)return;draft.value=result.Data;saved.value=JSON.stringify(draft.value);editorOpen.value=true;void loadRecipients()}catch(e){notify(e.message)}finally{busy.value=false}}
-async function load(index=1){const current=++generation;loading.value=true;error.value='';try{const result=await run(isLogs.value?'Logs':'List',{Keyword:keyword.value,ChannelType:channelFilter.value,PageIndex:index,PageSize:50});if(disposed||current!==generation)return;rows.value=result.Data||[];total.value=result.DataCount||0;page.value=index;if(!isLogs.value&&!editorOpen.value)startNew()}catch(e){if(!disposed&&current===generation)error.value=e.message}finally{if(!disposed&&current===generation)loading.value=false}}
+async function load(index=1){const current=++generation;loading.value=true;error.value='';try{const result=await run(isLogs.value?'Logs':'List',{Keyword:keyword.value,ChannelType:channelFilter.value,ConfigId:isLogs.value?configFilter.value:undefined,PageIndex:index,PageSize:50});if(disposed||current!==generation)return;rows.value=result.Data||[];total.value=result.DataCount||0;page.value=index;if(!isLogs.value&&!editorOpen.value)startNew()}catch(e){if(!disposed&&current===generation)error.value=e.message}finally{if(!disposed&&current===generation)loading.value=false}}
+// 规则选项独立于日志分页和关键词，不能只用当前日志页反推规则列表。
+async function loadRuleOptions(){const scope=props.scopeKey,options=[];for(let index=1;index<=100;index++){const result=await run('List',{PageIndex:index,PageSize:100});if(disposed||scope!==props.scopeKey)return;const items=result.Data||[];options.push(...items);if(items.length<100||options.length>=Number(result.DataCount))break}ruleOptions.value=options}
 async function loadRecipients(){const current=++recipientGeneration,kind=recipientKind.value;recipientLoading.value=true;try{const result=await run('Recipients',{Kind:kind,Keyword:recipientKeyword.value,PageSize:100});if(!disposed&&current===recipientGeneration)recipients.value=result.Data||[]}catch(e){notify(e.message)}finally{if(current===recipientGeneration)recipientLoading.value=false}}
 function selectKind(kind){recipientKind.value=kind;recipientKeyword.value='';void loadRecipients()}
 function removeRecipient(key){draft.value[recipientField.value]=draft.value[recipientField.value].filter(x=>x!==key)}
@@ -87,7 +92,7 @@ async function validate(){busy.value=true;try{const result=await run('Validate',
 async function save(){if(busy.value)return;busy.value=true;try{const result=await run('Save',{Id:draft.value.Id,ExpectedRevision:draft.value.ConfigRevision,Rule:draft.value});if(disposed)return;draft.value=result.Data.Rule;saved.value=JSON.stringify(draft.value);notify(['配置已保存。',...(result.Data.Warnings||[])].join(' '));await load(page.value)}catch(e){notify(e.message)}finally{busy.value=false}}
 function discard(){if(draft.value.Id){draft.value=JSON.parse(saved.value)}else{draft.value=blank();saved.value=JSON.stringify(draft.value)}}
 defineExpose({dirty,discard,refresh:()=>load(page.value)})
-watch(()=>`${props.scopeKey}|${props.view}`,async()=>{editorOpen.value=false;saved.value='';draft.value={};rows.value=[];emit('dirty',false);await load(1);if(!isLogs.value)try{templates.value=(await run('Templates',{PageSize:100})).Data||[]}catch(e){notify(e.message)}},{immediate:true})
+watch(()=>`${props.scopeKey}|${props.view}|${props.configId}`,async()=>{editorOpen.value=false;saved.value='';draft.value={};rows.value=[];configFilter.value=props.configId;emit('dirty',false);await load(1);try{if(isLogs.value)await loadRuleOptions();else templates.value=(await run('Templates',{PageSize:100})).Data||[]}catch(e){notify(e.message)}},{immediate:true})
 onBeforeUnmount(()=>{disposed=true;generation++;recipientGeneration++;emit('busy',false)})
 </script>
 

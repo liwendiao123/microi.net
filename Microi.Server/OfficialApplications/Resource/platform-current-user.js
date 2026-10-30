@@ -7,7 +7,13 @@
  * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
 
-/* V8 ApiEngine | ApiEngineKey: platform-current-user | Version: v1.0.1 */
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-current-user
+ * Version: v1.0.2
+ * Function:
+ * - 请补充该 V8 代码的完整功能说明。
+ */
 
 if (!V8.CurrentUser || !V8.CurrentUser.Id) return { Code: 1001, Msg: '登录身份已过期，请重新登录。' };
 var beforeHook = V8.ApiEngine.Run('platform-runtime-custom-hook', {
@@ -26,7 +32,7 @@ if (!afterHook || afterHook.Code !== 1) return afterHook || { Code: 0, Msg: '平
 if (String(V8.Param.View || '') === 'PersonalSettings') {
   var fields = ['Id', 'Account', 'Name', 'Email', 'Phone', 'Sex', 'Lang', 'DeptName',
     'RoleName', 'Avatar', 'PublicAvatar', 'DefaultIndexUrl', 'ThemeColor', 'CornerStyle',
-    'NavigationLayout', 'ThemeMode', 'MenuChildExpandMode', 'DesktopType', 'DesktopBg',
+    'NavigationLayout', 'ThemeMode', 'MenuTextColor', 'MenuChildExpandMode', 'DesktopType', 'DesktopBg',
     'RandomDesktopBg', 'OpenTreeMenu', 'DesktopDockMenu'];
   var profile = {};
   for (var i = 0; i < fields.length; i++) profile[fields[i]] = V8.CurrentUser[fields[i]];
@@ -38,3 +44,4 @@ if (String(V8.Param.View || '') === 'PersonalSettings') {
   return { Code: 1, Data: profile };
 }
 return { Code: 1, Data: V8.CurrentUser };
+

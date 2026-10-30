@@ -4377,6 +4377,7 @@
 .tree-sort-handle { width:36px; height:36px; border:0; border-radius:8px; background:transparent; color:var(--el-text-color-secondary); cursor:grab; touch-action:none; }
 .tree-sort-handle:hover,.tree-sort-handle:focus-visible { background:var(--el-color-primary-light-9); color:var(--el-color-primary); outline:2px solid var(--el-color-primary-light-5); }
 .tree-sort-handle:active { cursor:grabbing; }
+.tree-sort-handle .tree-sort-grip { display:block; margin:auto; flex-shrink:0; }
 .tree-root-drop { padding:8px 16px; border:1px dashed var(--el-color-primary); border-radius:8px; color:var(--el-color-primary); background:var(--el-fill-color-blank); }
 :deep(.el-table__row[data-tree-drop=before] > td) { border-top:2px solid var(--el-color-primary) !important; }
 :deep(.el-table__row[data-tree-drop=after] > td) { border-bottom:2px solid var(--el-color-primary) !important; }

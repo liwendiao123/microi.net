@@ -80,8 +80,19 @@ test('homepage presents Microi as an open-source AI development framework', () =
   assert.match(component, /低代码、V8 与微服务共用一套可复用的 AI 开发底座/)
   assert.doesNotMatch(component, /V8 在线编程|专业代码/)
   assert.match(component, /MCP \+ Skills/)
-  assert.match(component, /chatTitle: '开源 AI 开发框架，让 AI 站在 30\+ 成熟引擎上，更快交付'/)
-  assert.match(component, /减少重复生成，直接进入业务交付/)
+  assert.match(component, /chatTitle: '开源 AI 开发框架，让 AI 站在 30\+ 成熟引擎上，零代码AI对话开发，无需编译发布，所见即所得。'/)
+  assert.match(component, /融合 AI 低代码、微服务与 V8 引擎，支撑高性能、分布式企业应用。通过 MCP \+ Skills 连接 Codex \/ WorkBuddy \/ Copilot \/ VS Code \/ Cursor \/ Claude，复用成熟能力，更快交付。/)
+
+  // 三个公开入口逐字对齐，避免后续只更新官网而遗漏文档首页或仓库首页。
+  const headline = component.match(/chatTitle: '(开源 AI[^']+)'/)?.[1]
+  const subtitle = component.match(/chatDesc: '(融合 AI[^']+)'/)?.[1]
+  assert.ok(headline && subtitle)
+  const docsHome = read('docs/doc/index.md')
+  const rootReadme = readWorkspace('README.md')
+  assert.equal(docsHome.match(/class="mci-doc-home-tagline"><strong>([^<]+)<\/strong>/)?.[1], headline)
+  assert.equal(docsHome.match(/class="mci-doc-home-subtitle"><strong>([^<]+)<\/strong>/)?.[1], subtitle)
+  assert.equal(rootReadme.match(/^## (开源 AI[^\r\n]+)$/m)?.[1], headline)
+  assert.equal(rootReadme.match(/<p><strong>(融合 AI[^<]+)<\/strong><\/p>/)?.[1], subtitle)
   const actions = component.match(/<div class="ai-studio-summary__actions">([\s\S]*?)<\/div>/)?.[1] || ''
   assert.equal((actions.match(/<a\b/g) || []).length, 3)
   assert.match(actions, /class="is-start" href="\/profile\.html#\/overview"/)

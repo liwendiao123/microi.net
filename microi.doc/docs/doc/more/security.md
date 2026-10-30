@@ -439,6 +439,11 @@ Passkey、设备生物识别、严格人脸、改密步进验证和自定义 V8 
 （3 个高危、2 个中危）。已将 MCP SDK 最低版本提升到 1.32.0、Zod 提升到 4.6.7，
 更新相关传递依赖并迁移正式工具 Schema；同日复核返回 0 个公告项。
 公开 CI 同时执行依赖检查、四组系统/Node 合约以及大集合提前拒绝和真实工具发现回归。
+完整离线作业另在 Ubuntu / Node 24 自动发现并串行执行全部 MCP 测试文件，包含本机
+HTTP/TLS 夹具；报告绑定完整源码成员、依赖锁文件、编译配置与运行器哈希，执行期间
+输入改变、计数缺失或存在失败/跳过均不能通过。实际作业与脱敏结果见
+[公开回归工作流](https://github.com/itdos/microi.net/actions/workflows/public-evidence.yml)，
+复跑入口见[声明交付检查](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/manifest-delivery)。
 原始问题、版本、锁文件摘要、扫描边界和复跑命令见
 [依赖核验记录](https://gitee.com/ITdos/microi.net/tree/master/microi.benchmarks/compatibility)
 （[GitHub 镜像](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/compatibility)）。
@@ -446,6 +451,10 @@ Passkey、设备生物识别、严格人脸、改密步进验证和自定义 V8 
 该结果只描述所绑定 MCP 锁文件在检查时的生产依赖公告，不能推导平台整体零漏洞、
 所有公告在当前部署均可利用或旧版 CLI/已加载 MCP 已升级。部署前仍需核对实际工具版本，
 对输入、权限和运行路径做相应验收；此项不是渗透测试或安全认证。
+
+公开 MCP 源码进一步约束权限引用：显式角色名无法解析时不回退管理员，菜单名无法解析时
+不丢弃后继续授权；整批权限 Id 就绪后才写权限。系统验收要求明确 `Passed=true` 且无错误，
+不完整回包不能当成功。处理规则、兼容边界及复跑入口见[MCP 权限与验收说明](/doc/v8-engine/mcp-server#权限引用与验收结果)。
 
 - Upgrade15 只清理普通角色对“管理员专用”表的直接授权，不删除正常业务菜单权限；曾被旧策略清理的运行表权限按实际角色重新授予。
 - Upgrade16 只补充六个租户上传配置字段，空值保持升级前兼容行为。

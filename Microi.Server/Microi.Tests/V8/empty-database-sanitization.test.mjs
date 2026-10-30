@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { readOfficialEmptyDatabaseSource } from '../ReleaseGate/official-v8-source.mjs'
 
@@ -8,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../..')
 // 脱敏接口由 SaaS 官方包单一拥有；远端拉取目录可能保留旧版本，不能成为平台发行回归的事实源。
 const engineSource = readOfficialEmptyDatabaseSource(repo)
-const execute = new Function('V8', engineSource)
+const execute = new Function('V8', 'System', engineSource)
 
 test('应用文件与版本清理先建立带主键的保留身份集合，避免 MySQL 5.7 OR 删除关联扫描', () => {
   const { result, queries } = run([{ Id: 'platform-id', AppKey: 'microi-platform-service', AppPakcet: '' }], {
@@ -86,12 +87,14 @@ function run(storeRows, options = {}) {
   let guidIndex = 0
   const result = execute({
     Method: {
+      GetCurrentBackendVersion() { return '8.7.12' },
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
       }
     },
     EncryptHelper: {
+      Sha256Hex(value) { return createHash('sha256').update(value).digest('hex') },
       DESEncode(value) {
         if (options.encryptionFailure) throw new Error('credential encryption unavailable')
         return options.plaintextCipher ? value : `encrypted:${value}`
@@ -194,6 +197,12 @@ function run(storeRows, options = {}) {
       }
     },
     FormEngine: {
+      GetFormData(key, query) {
+        const row=storeRows.find(r=>r.Id===query.Id)
+        const model=JSON.parse(row?.AppPakcet || '{}')
+        model.PackageInfo ||= {Version:row?.AppVersion || 'v1.0.0'}
+        return {Code:1,Data:{AppPakcet:JSON.stringify(model)}}
+      },
       GetTableData(key, query) {
         const pageIndex = Number(query._PageIndex || 1) - 1
         if (key === 'diy_table' && Array.isArray(query.Ids)) {
@@ -205,7 +214,7 @@ function run(storeRows, options = {}) {
         return { Code: 0, Msg: `unexpected table ${key}` }
       }
     }
-  })
+  }, {Text:{Encoding:{UTF8:{GetByteCount:value=>Buffer.byteLength(value)}}}})
   return { result, queries }
 }
 
@@ -218,17 +227,17 @@ test('department template does not write ParentName when the real legacy schema 
   assert.match(statement, /'默认部门'/)
 })
 
-test('new empty templates retain an explicit core application set instead of every platform app', () => {
+test('完整发行空库保留全部平台应用，核心启动投影仍是独立范围', () => {
   const { result, queries } = run([
     { Id:'core', AppKey:'app.microi.module-engine', ApplicationType:'Platform', AppPakcet:JSON.stringify({DiyTables:[{Name:'sys_menu'}]}) },
     { Id:'optional', AppKey:'app.microi.future-feature', ApplicationType:'Platform', AppPakcet:JSON.stringify({DiyTables:[{Name:'future_feature_data'}]}) }
   ])
-  assert.equal(result.Code, 1)
-  assert.ok(result.Data.ApplicationOwnedTables.includes('future_feature_data'))
+  assert.equal(result.Code, 1, result.Msg)
+  assert.ok(!result.Data.ApplicationOwnedTables.includes('future_feature_data'))
   assert.ok(!result.Data.ApplicationOwnedTables.includes('sys_menu'))
   const classification = result.Data.Sql.split('INSERT IGNORE INTO temp_ai_apps (Id, AppKey)')[1].split(';')[0]
-  for (const key of ['app.microi.bootstrap','app.microi.store','app.microi.form-engine','app.microi.module-engine','app.microi.sys-config','app.microi.sys_user']) assert.ok(classification.includes(`'${key}'`), key)
-  assert.doesNotMatch(classification, /LIKE|app\.microi\.saas-engine|microi-wechat-content-security/)
+  assert.match(classification, /LIKE 'app\.microi\.%'/)
+  assert.match(classification, /microi-wechat-content-security/)
   assert.ok(queries.every(query => /^\s*(?:\/\*[\s\S]*?\*\/\s*)?SELECT\b/i.test(query)))
 })
 

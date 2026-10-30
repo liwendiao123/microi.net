@@ -2,6 +2,7 @@
 import { defineComponent, h, Fragment, nextTick, provide } from 'vue'
 import { useData, useRoute } from 'vitepress'
 import DefaultTheme from "vitepress/theme";
+import MciOfflineDownload from './components/MciOfflineDownload.vue';
 import ContactCard from "./components/ContactCard.vue";
 import ProductShowcase from "./components/ProductShowcase.vue";
 import AiStudioHome from "./components/AiStudioHome.vue";
@@ -97,6 +98,7 @@ export default {
     Layout: MicroiLayout,
     enhanceApp(ctx) {
         DefaultTheme.enhanceApp(ctx);
+        ctx.app.component('MciOfflineDownload', MciOfflineDownload);
         ctx.app.component('ContactCard', ContactCard);
         ctx.app.component('LoginPage', LoginPage);
         ctx.app.component('MicroiAuthorizePage', MicroiAuthorizePage);

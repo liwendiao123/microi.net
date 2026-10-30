@@ -320,6 +320,13 @@ public class SaaSRuntimeConfigurationTests
         var root = FindRepositoryRoot();
         var source = File.ReadAllText(Path.Combine(root,
             relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        if (relativePath.EndsWith("install-microi-offline.sh", StringComparison.Ordinal))
+        {
+            // 离线入口先验证同包安装器，再复用其编排；十项启动配置仍逐项检查真实模板。
+            Assert.Contains("python3 -I \"$ROOT/offline/verify.py\" \"$ROOT\"", source);
+            Assert.Contains("bash \"$ROOT/install-microi.sh\"", source);
+            source = File.ReadAllText(Path.Combine(root, "数据库、案例、文档、资料", "install-microi.sh"));
+        }
         var block = Regex.Match(source,
             @"cat > ""\$\{APP_DIR\}/docker-compose\.yml"" <<EOF[\s\S]*?microi-install-api:\s*[\s\S]*?\n\s+environment:\s*(?<environment>[\s\S]*?)\n\s+volumes:");
         Assert.True(block.Success, "未找到 microi-install-api.environment 编排块。");

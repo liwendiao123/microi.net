@@ -54,6 +54,28 @@ panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA
 
 面板与业务服务分别安装。现有 Microi.Ops 使用原 Compose 迁移为 Microi.Panel，保留原账号、目录、端口及任务账本，具体步骤见 [Ops 迁移](/doc/server-panel/overview.html#从-microi-ops-迁移)。同一主机只运行一个吾码 Ops/Panel 控制器。
 
+### 离线一键安装吾码 {#离线一键安装吾码}
+
+没有互联网、尚未安装 Docker 的干净服务器，也可以只上传 **一个自解压 ZIP** 安装核心环境。包内包含 Docker Engine、Compose、独立宿主工具、吾码服务器面板、MySQL 5.7、Redis、MongoDB、MinIO，以及吾码 API 和 Web；镜像来自上述在线安装器使用的同一仓库，并锁定文件和镜像摘要。
+
+<MciOfflineDownload primary-url="https://api.itdos.com/apiengine/mci-file-resource-archive-download?OsClient=iTdos&amp;SourceTenant=itdos&amp;AppKey=microi-offline-downloads&amp;VersionId=mciav-003c6bda088887b56ba129607b9028&amp;AssetPath=microi-offline-linux-x86_64.zip" nas-url="https://api.itdos.com/apiengine/mci-file-resource-archive-download?OsClient=iTdos&amp;SourceTenant=itdos&amp;AppKey=microi-offline-downloads&amp;VersionId=mciav-003c6bda088887b56ba129607b9028&amp;AssetPath=microi-offline-linux-x86_64.zip" cdn-url="https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-offline-downloads/releases/v1.0.4/requests/5153defc9170c74ea2e5b3235a3fa17b9d6212c25d5336284e7bbb73909840a9/assets/microi-offline-linux-x86_64.zip" />
+
+下载入口优先使用系统设置的 **FileServerBak（NAS MinIO）**；NAS 未就绪、服务端检测不可用，或浏览器在 4.5 秒内无法连接时，自动跳转到 **FileServer（CDN）上的同一份历史版本文件**。传输中断时可重新下载，校验通过后再执行。
+
+将 `microi-offline-linux-x86_64.zip` 上传到目标服务器，在该文件所在目录以 **root** 执行下面一行，即可校验、自动解压并启动安装，无需预装 unzip、Python、curl、OpenSSL、Docker 或 Compose：
+
+```sh
+printf '%s  %s\n' 184568ed03289a84ca5eedaa98252abb4f030157ab8aa4ee996f05270ad41a7a microi-offline-linux-x86_64.zip | sha256sum -c - && sh microi-offline-linux-x86_64.zip
+```
+
+此包大小 **1,782,580,225 字节（约 1.66 GiB）**，SHA-256 为上方命令中的摘要。安装过程中按提示设置应用标识，选择新建 MySQL 与 MinIO；数据库、缓存和存储的随机凭据在目标服务器生成。面板默认 HTTPS 端口 `61890`，账号 `paneladmin`，随机密码保存在 `/microi/panel/config/admin-password`。
+
+要求 **Linux x86_64、systemd、内核 4.18+、CPU AVX** 及可用的 cgroup CPU/内存控制器；建议 4 核、8 GiB 内存和 40 GiB 可用空间。已在 Ubuntu 24.04.5 LTS 和 CentOS Stream 9 的全新 x86_64 虚拟机中，断开互联网完成安装、核心服务和真实登录、对象存储权限及重启恢复验收。CentOS 7 旧内核不在此包支持范围。OCR、翻译语言模型及外部 AI 等联网能力不包含在核心包中。
+
+标准空业务库不含自定义首页；SSO、通知等可选平台应用需要另行安装，外部联网服务不属于核心离线环境。
+
+这是**新装入口**：检测到已有吾码编排或数据库目录时停止并保留数据。安装失败会非零退出；不要用重新安装替代已有系统的备份、升级或修复。自解压临时文件自动清理，长期运行时 `/opt/microi-offline/runtime` 必须保留。详见[自行制作离线包](#自行制作离线包)。
+
 ### 📸 预览图
 
 ![Microi吾码 Docker Compose 一键安装终端预览](https://file.microi.net/itdos/official-docs/images/ae8e25597e5b2394dc25c14ef7c5b780107fcf54161e6ad2547a6066cb5023fb/202610/docker-one-click-install-terminal.jpg)
@@ -269,7 +291,23 @@ url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3
 1. 回读现有 API/Web 容器的 Compose project、配置文件和镜像，静态校验 API 十项启动配置及数据库连接串结构；先把 Compose、容器元数据和旧镜像恢复点保存到应用编排目录的 `.repair-backups/<时间>/`。
 2. 创建/复用 `microi` 共享 bridge 网络，将脚本新装的数据库、Redis、MongoDB、MinIO 容器接入该网络；通过安装标签识别已有 MySQL/MinIO，保留外部连接串、host-gateway 和 SaaS 存储配置，不查找或重建对应容器。如果脚本管理的数据库连接串缺少用户、密码或端口，修复器会从唯一匹配的现有数据库容器安装环境中恢复完整连接串，全程不输出密码；无法精确匹配容器或凭据时会在删除应用容器前停止。
 3. 检测运行中的 Microi.Panel 或旧 Microi.Ops，存在时拒绝并行修复；先在面板确认无活动任务并切为手动，再明确停止 Ops 才能使用命令行救援。按现场 Compose 与 `docker-compose.ops.yml` 镜像覆盖拉取镜像，临时停止原本正在运行的旧 Watchtower，只删除并重建 `microi-install-api`、`microi-install-client` 两个无状态应用容器，从而接管丢失标签或归属漂移造成的同名容器冲突。
-4. 重建后回读十项启动配置和 `microi` 网络，依次验证 API liveness、readiness；失败时自动尝试用修复前镜像恢复。最后只恢复原本正在运行的旧 Watchtower；本来关闭的自动更新器保持关闭。
+4. 重建后回读十项启动配置和 `microi` 网络，从**实际 API 容器**检查依赖名称解析，再验证 API liveness、readiness；失败时自动尝试用修复前镜像恢复。最后只恢复原本正在运行的旧 Watchtower；本来关闭的自动更新器保持关闭。
+
+#### MySQL 已还原，API 仍报 `DatabaseHostInvalid`
+
+如果日志先显示 MySQL 就绪、数据库还原和 root 权限检查通过，随后 API 报
+`The host name or IP address is invalid`，应检查 API 容器的名称解析。
+临时 MySQL 客户端连接成功，不能证明 API 容器的 DNS 同样正常；
+此时不要重新导入数据库或删除数据目录，下载最新版后执行上面的 `--repair-app`。
+
+安装器会在实际 API 容器内用 `getent` 核对数据库、Redis、MongoDB 的地址。
+正常解析时不改编排；异常时只为安装器管理的依赖写入 `extra_hosts`，
+地址来自 Docker 对 `microi` 网络的实时回读。先备份、校验编排，再仅重建 API
+并复测；失败恢复原编排。已有外部数据库的地址、密码和授权保持原样。
+
+该兜底绑定的是检查时的容器地址。以后重建数据库、Redis 或 MongoDB 导致地址变化时，
+应再次执行 `--repair-app` 刷新映射。解析通过仍需后续 API 检查与实际登录验收；
+缺少 `getent`、依赖不在同一网络或地址异常时会明确停止，不冒充修复完成。
 
 > 该命令不会删除或重建主数据库、Redis、MongoDB、MinIO 容器，不会删除它们的数据目录或 Docker volume，也不会改动客户已有 MySQL/MinIO 服务，更不会执行 `docker compose down -v`。API、Web 前端重建时会有短暂中断。宝塔标准编排目录存在而应用编排仅位于 `/microi/compose` 时，修复器会把已经完整解析的应用配置恢复到宝塔目录后再重建，使编排重新可管理。
 
@@ -306,52 +344,17 @@ node Microi.Server/tools/dependency-images.mjs verify
 原始 SHA-256，不接受不同版本替代；复制保留源镜像支持的全部 CPU 架构。
 回执保存在 `.tmp/dependency-images/`。商业数据库镜像仍需相应许可和再分发授权。
 
-### 🔌 离线安装（无互联网环境）
+### 自行制作离线包 {#自行制作离线包}
 
-适用于**无法访问互联网**的 Linux 服务器，需要在一台有网络的机器上提前制作离线安装包。
+普通部署直接使用[本页上方的离线安装包](#离线一键安装吾码)。需要重新冻结在线安装器和镜像时，在有互联网、Python 3.11+ 和至少 25 GiB 可用空间的管理机取得完整官方源码，在源码根目录执行：
 
-#### 前置要求
-- 目标服务器已安装 **Docker** 和 **Docker Compose V2** 插件（离线 Docker 安装请参考 [Docker 官方文档](https://docs.docker.com/engine/install/binaries/)）
-- 目标服务器已安装 `unzip`、`openssl` 命令
-- 制作离线包的机器需要有互联网且已安装 Docker
-
-#### 第一步：在有网络的机器上制作离线包
-
-```bash
-# 下载制作脚本和离线安装脚本
-# 官方 GitHub 镜像（源码浏览）：https://github.com/itdos/microi.net
-curl -sSO https://file.microi.net/install/microi-offline-prepare.sh
-curl -sSO https://file.microi.net/install/install-microi-offline.sh
-curl -sSO https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi.sh
-sed -i 's/\r$//' microi-offline-prepare.sh install-microi-offline.sh install-microi.sh
-
-# 执行制作脚本（会拉取 Docker 镜像并打包，约需 10-30 分钟）
-bash microi-offline-prepare.sh
+```sh
+python3 '数据库、案例、文档、资料/offline/prepare.py' --output-dir /data/microi-offline-build --refresh-inputs
 ```
 
-执行完成后会在当前目录生成 `microi-offline.zip`（约 5-10GB，包含所有 Docker 镜像和数据库文件）。
+制包机器不要求 Docker。构建器下载并校验镜像层、Docker/Compose、宿主工具和标准空库，生成 `microi-offline-linux-x86_64.zip`、同名 `.sha256`、`release.json` 与包内清单。网络中断后可沿用同一目录续做；不传 `--refresh-inputs` 时继续使用上次冻结的脚本输入。不要把校验文件、制包结束或镜像成功导入视为实装通过，重新制包后仍须在目标操作系统执行真实断网安装验收。
 
-#### 第二步：上传到目标服务器并安装
-
-```bash
-# 1. 将 microi-offline.zip 上传到目标服务器（使用 scp、sftp 等工具）
-scp microi-offline.zip root@目标服务器IP:/root/
-
-# 2. 在目标服务器上解压
-unzip microi-offline.zip -d microi-offline
-
-# 3. 进入目录并执行离线安装
-cd microi-offline
-bash install-microi-offline.sh
-```
-
-::: warning 离线脚本版本边界
-- 离线安装器独立维护，不能再假定与当前在线脚本功能完全一致；制作包前必须确认三个脚本版本相同。
-- 当前离线安装器在默认 `7000` 基址上把 MQTT/TCP 宿主机端口分配为 `7010/7011`，并映射至 API 容器 `1883/1885`；基址冲突时整体顺延。宿主机防火墙会尝试开放这些端口，云安全组/CLB 仍需人工限源配置。旧离线编排不会自动升级。
-- 离线数据库包的 `MqttEnable` 默认值不能套用在线脚本的“官方新装设 `1`”行为；安装后须先核实唯一主租户的实际值，若希望启动 MQTT，由管理员显式设为 `1`，再配置设备凭据或受控匿名策略并验收。不要因宿主端口已映射就推断 broker 正在监听或允许连接。
-- 当前 OCR 默认安装、Upgrade29 字段等待和 SaaS 配置回读以本页在线安装脚本为准。完全离线环境需要额外把固定 OCR 镜像执行 `docker save`/`docker load`，再按下方 OCR 手动编排部署并在健康后配置 SaaS 引擎。
-- 离线镜像清单包含 Microi.Panel，已有 Panel/Ops 时保留并复用；首次安装默认为「仅手动」。先通过 `docker load` 导入镜像，再在面板勾选「仅使用本地镜像」并选择目标标签；不会定时访问镜像仓库。缺失面板镜像时报告警告，不转为联网拉取，也不回滚核心平台。
-:::
+离线入口复用包内冻结的 `install-microi.sh`，沿用其端口、主租户初始化、空库导入和健康检查；所有镜像只允许本地加载，缺失或身份不符立即停止。首次安装服务器面板采用「仅手动」更新策略。缺少 Docker/Compose 时使用包内环境，已有健康 Docker 时只复用，不覆盖原配置或其它容器。
 
 ---
 
@@ -2034,8 +2037,8 @@ systemctl enable docker.service
 ---
 
 ## 📝 Docker 常用命令
-::: details 展开查看 powershell 代码（42 行）
-```powershell
+::: details 展开查看 Linux Shell 命令
+```bash
 # Docker 标准输出通过 logging.max-size / max-file 控制轮转。
 # 导出一个明确指定的吾码容器日志，不直接修改 Docker 内部日志文件。
 mkdir -p /microi/logs/exports
@@ -2068,15 +2071,71 @@ ls -lh
 pwd
 # 显示当前目录所有文件的体积，以M为单位，正序排，不显示文件夹
 find . -maxdepth 1 -type f -exec du -m {} \; | sort -n
-# 清理docker悬空镜像
-docker image prune -a -f
-# 清理docker无用的卷
-docker image prune -a -f
-# 清理docker构建缓存
-docker image prune -a -f
+# 先盘点 Docker 镜像、容器、数据卷及构建缓存的空间
+docker system df -v
+# 列出无标签镜像；无标签不代表属于本部署或可以删除
+docker image ls --filter dangling=true
+# 查看 Docker 数据目录，再检查该目录所在文件系统的空间与 inode
+docker info --format '{{.DockerRootDir}}'
+df -h
+df -i
 
 ```
 :::
+
+### 磁盘容量与安全回收
+
+频繁更新镜像后，旧镜像可能继续占用空间。Docker 日志、数据库数据、备份和构建缓存
+也可能是主要占用来源，应先盘点实际 Docker 数据盘、数据库数据盘的字节与 inode。
+`docker system df` 中的可回收估算不等于最终腾出的文件系统空间。
+
+| 命令 | 实际作用 | 生产使用边界 |
+| --- | --- | --- |
+| `docker image prune` | 清理没有标签且没有容器引用的镜像 | 仍可能包含其它项目的镜像，先核对归属 |
+| `docker image prune -a` | 清理没有任何容器引用的镜像，包括带标签的镜像 | 可能清掉本地回滚镜像、预拉取镜像，不作为默认定时策略 |
+| `docker volume prune` | 清理符合条件的未引用数据卷 | 未引用不代表数据无价值，不自动执行 |
+| `docker builder prune` | 清理构建缓存 | 仅拉取镜像的运行服务器通常收益有限，构建机另配保留策略 |
+
+`-f` 的含义是跳过交互确认。连续执行三次 `docker image prune -a -f` 仍然只处理镜像，
+不会因此清理数据卷或构建缓存。数据库卸载、重建期间暂时未引用的数据卷应继续保留。
+
+**磁盘治理安装候选已实现，必须实际运行新版安装器后才会启用；旧服务器不会仅因文档更新而自动开启：**
+
+| 位置 | 职责 |
+| --- | --- |
+| `install-microi.sh` | 安装独立宿主维护任务、登记本部署资源、配置日志轮转并检查拉取所需空间 |
+| 宿主维护任务 | 使用一份主机策略和独占锁，即使业务 API 停机仍能监测并回收符合条件的历史应用镜像 |
+| 吾码服务器面板 | 编辑同一策略、预览具体镜像、手动执行及展示回执、预警和任务健康 |
+| 业务 API | 展示诊断或告警、连接面板入口；不取得 Docker socket，不重复调度主机删除任务 |
+
+新版默认开启安全回收：每 15 分钟检测，北京时间每天 03:00 回收；使用率达到 85% 或可用空间不足
+5 GiB 时提前预警；达到 90% 或更新空间预算不足时暂停新的下载与自动更新。
+阈值还须结合磁盘大小、镜像展开峰值、备份、数据库增长和 inode 调整，不能保证永不满盘。
+
+自动回收仅限登记的吾码 API/Web 历史镜像：保留当前版本和至少两个不同历史版本，另外保留最近验证通过的回滚版本；首次接入的历史候选不会冒充已验证版本，
+连续未使用满 7 天后才进入候选。保留所有容器（包括已停止容器）引用的镜像、预拉取目标、
+未结束更新任务及恢复计划的镜像。删除前再次核对完整镜像 ID、标签、引用、任务锁和策略版本，
+使用不带强制标志的精确镜像删除；状态变化则跳过，不改成全局清理。
+
+默认不自动删除任何数据卷、停止容器、数据库文件、备份或其它项目镜像，也不直接截断
+Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `10m × 10` 日志轮转；
+它限制容器标准输出，不限制数据库自身日志或挂载目录内的应用日志。
+回收后分别核对实际可用字节、inode、应用和数据库健康，空间不足时继续告警、扩容或迁移数据。
+
+新版安装器内置同一份宿主维护源码，不依赖业务 API 的定时任务。现有平台只安装磁盘维护时，
+在已核对的新版脚本目录执行 `sudo bash install-microi.sh --disk-guard-install`，不会进入数据库初始化。
+常规安装、更新和镜像拉取复用 `microi-disk-guard.service` 的主机锁与容量预检；达到保护线先尝试
+原规则内的小批量回收，仍不足则停止本次客户端，不关闭数据库。外部 Watchtower 或手工 Docker 命令
+不会自动受该入口拦截，应迁移到面板更新流程并处理其它增长来源。
+
+在新面板“磁盘与安全清理”中查看策略、真实采样、候选与保留原因、手动任务和回执。
+数据持久化在 `/var/lib/microi-disk-guard`，root 控制 socket 位于 `/run/microi-disk-guard/control.sock`，
+不开放 TCP 端口。已关闭的自动清理策略在升级时保持关闭，监测继续；关闭页面或面板容器不停止宿主任务。
+系统盘、Docker 数据盘及登记容器的可写绑定盘均参与监测。默认余量 5 GiB、闲置 7 天和两版历史保护可在页面调整。
+
+既有自定义容器名需先由管理员明确登记，不能凭名字包含 microi 扩大删除范围。仅 `api/web` 参与
+对应仓库历史镜像回收；`data` 只监测数据盘。失败与待恢复任务的保护不自动过期，核对并完成原任务后才释放。
+发布状态与安装候选验收以 [服务器面板说明](/doc/server-panel/overview.html) 为准；源码完成不等于所有客户已升级。
 
 ---
 

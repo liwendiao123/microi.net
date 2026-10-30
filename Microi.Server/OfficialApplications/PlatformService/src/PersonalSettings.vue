@@ -191,6 +191,7 @@
               <div class="subheading"><div><b>主题与菜单</b><p>保存到当前账号，换一台电脑登录后仍会恢复。</p></div><span>跨设备</span></div>
               <div class="form-grid preference-grid">
                 <label><span>主题色</span><div class="color-field"><input v-model="preference.ThemeColor" type="color" /><code>{{ preference.ThemeColor || '跟随系统' }}</code></div></label>
+                <label><span>菜单文字颜色</span><select v-model="preference.MenuTextColor"><option value="Auto">跟随主题</option><option value="Light">浅色</option><option value="Dark">深色</option></select></label>
                 <label><span>浅色 / 深色</span><select v-model="preference.ThemeMode"><option value="light">浅色</option><option value="dark">深色</option></select></label>
                 <label><span>菜单子级展开方式</span><select v-model="preference.MenuChildExpandMode"><option value="System">跟随系统设置</option><option value="Down">向下展开</option><option value="Right">逐级向右展开</option></select></label>
                 <label><span>边角风格</span><select v-model="preference.CornerStyle"><option value="System">跟随系统设置</option><option value="round">圆角</option><option value="square">直角</option></select></label>
@@ -306,6 +307,7 @@ const preference = reactive({
   DefaultIndexUrl: '',
   ThemeColor: '#409eff',
   ThemeMode: 'light',
+  MenuTextColor: 'Auto',
   MenuChildExpandMode: 'System',
   CornerStyle: 'System',
   NavigationLayout: 'System',
@@ -581,6 +583,7 @@ async function load() {
     void refreshAvatarUrls()
     preference.DefaultIndexUrl = user.value.DefaultIndexUrl || ''
     preference.ThemeColor = user.value.ThemeColor || context.themeColor || '#409eff'
+    preference.MenuTextColor = ['Auto', 'Light', 'Dark'].includes(user.value.MenuTextColor) ? user.value.MenuTextColor : 'Auto'
     preference.CornerStyle = ['round', 'square'].includes(user.value.CornerStyle) ? user.value.CornerStyle : 'System'
     preference.NavigationLayout = ['Side', 'Top', 'TopSide'].includes(user.value.NavigationLayout) ? user.value.NavigationLayout : 'System'
     preference.ThemeMode = ['light', 'dark'].includes(String(user.value.ThemeMode || '').toLowerCase())
@@ -807,6 +810,7 @@ async function savePreference() {
       DefaultIndexUrl: preference.DefaultIndexUrl,
       ThemeColor: preference.ThemeColor,
       ThemeMode: preference.ThemeMode,
+      MenuTextColor: preference.MenuTextColor,
       MenuChildExpandMode: preference.MenuChildExpandMode,
       CornerStyle: preference.CornerStyle,
       NavigationLayout: preference.NavigationLayout,

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-26T02:00:55.888Z",
+  "generatedAt": "2026-10-30T10:21:46.042Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,17 +169,17 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "24ff94aaa32aca45f953c130015c3cfd08bbdd3bb90663999c4adbeda0c11b62",
-      "originalLines": 731,
+      "originalSha256": "05b804c992db612b001b5b3582bfc8c5379e5ab5a7e44b68d8ccbdb53b8ee650",
+      "originalLines": 733,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 273,
+      "entryLines": 275,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "9b949c68b0867fc1ecf2e6cb1fd1bec45d22c01ad3be63485e0376d0183d1795",
+          "sha256": "ea9cdd10772c42cc8202aa50ed3f8bec0a41588b16539b2968f256c7ee05cd3a",
           "lines": 12,
           "heading": "单行文本插槽按钮约定"
         },
@@ -187,7 +187,7 @@
           "id": "microi-client-frontend-001",
           "ordinal": 1,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "fcc37635c7ac9b9e7054a5e9d76b71d5a53977170d25ae3049af95481eca4061",
+          "sha256": "60265fdc9842dcc4f032f80e1a93b88dd5f47f1261d0fa7334c2a7eac8d31c4c",
           "lines": 32,
           "heading": "1. 技术栈和源码入口"
         },
@@ -195,15 +195,15 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "80fada0b0e3e878147bbdcb2017879611a5149324f5bc60cccfa42eb75f2135c",
-          "lines": 127,
+          "sha256": "7f016ed5ed25185b6814e642e26f61ad939fb48178ce92fe5e33d7ed408a55b0",
+          "lines": 129,
           "heading": "2. 表单引擎三层结构"
         },
         {
           "id": "microi-client-frontend-003",
           "ordinal": 4,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "a3e2b822a3c2aacea83d3cae796132786e3be45f3a18ceb621c477b6bd1a2442",
+          "sha256": "301f766dc1ab1c6b021aa861a76b44844905d432393ab407472f58f00d6283cd",
           "lines": 21,
           "heading": "4. 工作流与表单提交"
         },
@@ -211,7 +211,7 @@
           "id": "microi-client-frontend-004",
           "ordinal": 7,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "7dc3b1091176a98d652f042c30bc789f5ae6e5b9466ed75951d20ffa3e297a6a",
+          "sha256": "c122ac25dd00abc7af5751c6db50fe5f9fed29a9979f454ba9a23209d25dbaca",
           "lines": 45,
           "heading": "7. 验证建议"
         },
@@ -763,8 +763,8 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "b3a5f8f34f89777593d34266ea18872c6d4a248928c73ebf37a9c612f0ce4f6f",
-      "originalLines": 716,
+      "originalSha256": "ce44414c1886df0ba7306d6bcabfdf138377eeb6cb922b215b180ca6f0d6f37c",
+      "originalLines": 718,
       "prefixSha256": "1cd98c8c63268e09a6e50ba6049798e6fa2c3c89e94cc73527dfad335ac37fc7",
       "prefixBytes": 6831,
       "entryLines": 117,
@@ -837,8 +837,8 @@
           "id": "microi-system-delivery-008",
           "ordinal": 8,
           "destination": "microi-system-delivery/references/context-quality.md",
-          "sha256": "0e9e14b98ac7ab7ca0bf1c4ef97bad2bf061d0c01b170325ddbaf961a02a0de4",
-          "lines": 54,
+          "sha256": "7d4c1226d529de92a79f6dcb277178f3d274738f51ed4b0fa609bb6f39ae9cb0",
+          "lines": 56,
           "heading": "质量优先的上下文与增量开发"
         }
       ],
@@ -2259,11 +2259,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "fd6861d3cb03da6b637a9ba121d5747d96ea35a63de9c45e0e108f4161ec39aa",
-      "originalLines": 700,
-      "prefixSha256": "f48498030cbd3737919132045f906096cc118c04342ea4630c633f36acbd916b",
-      "prefixBytes": 20644,
-      "entryLines": 279,
+      "originalSha256": "7b4bbe849df820c5de33f90965e701009a0d5b43ca64b264df299eb3e740cf76",
+      "originalLines": 783,
+      "prefixSha256": "414f3c18ed82ea52f3b02fbfdc2be5608a660aedc77bee2d70e26890894afc95",
+      "prefixBytes": 21314,
+      "entryLines": 266,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2292,9 +2292,9 @@
         {
           "id": "v8-file-upload-003",
           "ordinal": 5,
-          "destination": "v8-file-upload/SKILL.md",
-          "sha256": "9d8f1e54ec058d9624a051cc55270019fa1b4a88dadc20f03b2cfa1b856a5bc3",
-          "lines": 20,
+          "destination": "v8-file-upload/references/hotspot-offload-operations.md",
+          "sha256": "18bfbc6466abb62cec99d226b3bdd5091669a8317ab02f5045b7913f366c4334",
+          "lines": 31,
           "heading": "跨平台文件同步登录会话"
         },
         {
@@ -2352,6 +2352,14 @@
           "sha256": "f34d476435c3a8321df017b481771d757f580c8d75f7648fdd54ee1c624d116c",
           "lines": 26,
           "heading": "安全注意"
+        },
+        {
+          "id": "v8-file-upload-011",
+          "ordinal": 11,
+          "destination": "v8-file-upload/references/hotspot-offload-operations.md",
+          "sha256": "4983b127efd106705151c7a304de2b3eb30e824068f5b92df73352e79663b322",
+          "lines": 67,
+          "heading": "从费用需求到实际分流"
         }
       ],
       "references": [
@@ -2376,6 +2384,13 @@
           "headings": [
             "空目录标记的受控恢复",
             "下载远程文件并存到 HDFS"
+          ]
+        },
+        {
+          "path": "references/hotspot-offload-operations.md",
+          "headings": [
+            "从费用需求到实际分流",
+            "跨平台文件同步登录会话"
           ]
         }
       ]
@@ -3241,11 +3256,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "f38521daa43ae0d1b017f8a1e9cc13b22f3a5aec31e4f01482f2db0acbc35542",
-      "originalLines": 732,
-      "prefixSha256": "f42cd32cfd8ff7bbe7ac8892aeba19f0806657f9fe9e6f45ecc95831071e6a60",
-      "prefixBytes": 19369,
-      "entryLines": 193,
+      "originalSha256": "a594ed5a11fb3fd1c18b4efc5b206b68c1e95be759b4fd7755b825d3614b2966",
+      "originalLines": 759,
+      "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
+      "prefixBytes": 21649,
+      "entryLines": 199,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3275,8 +3290,8 @@
           "id": "workspace-conventions-003",
           "ordinal": 3,
           "destination": "workspace-conventions/references/progressive-04-工作区与平台专项保障.md",
-          "sha256": "e2b353a4b8b4c11b4c22d7fa6d60056002f9efc94605f1732079c7940b13a464",
-          "lines": 21,
+          "sha256": "78007da33e1716b810c9667425ecfb1ff6321f273080408c1ab234f54f42b974",
+          "lines": 42,
           "heading": "本地资源与 OOM 保护规范（强制）"
         },
         {

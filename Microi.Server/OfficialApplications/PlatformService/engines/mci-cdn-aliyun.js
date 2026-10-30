@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-aliyun
- * Version: v1.1.4
+ * Version: v1.1.5
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -201,9 +201,101 @@ function logFiles(d,download){
     if(download){var selected=files.filter(function(f){return f.Name===text(p.LogName);});if(selected.length!==1)fail('日志文件不在本次云端清单内');var f=selected[0],url=f.path;if(url.indexOf('//')===0)url='https:'+url;else if(!/^[a-z]+:/i.test(url))url='https://'+url;url=url.replace(/^http:/,'https:');var host=/^https:\/\/([a-zA-Z0-9.-]+)\/[^\s]*$/.exec(url);if(!host||!/(?:\.aliyuncs\.com|\.alicdn\.com)$/i.test(host[1]))fail('日志下载地址不属于受信阿里云域名');return {Code:1,Data:{Domain:d,Name:f.Name,Bytes:f.Bytes,DownloadUrl:url,EphemeralCredential:true,Notice:'仅供受控审计进程下载；不得写入日志、前端持久化或公开展示。原始日志需有界流式脱敏。'}};}
     return {Code:1,Data:{Domain:d,Files:files.map(function(f){return {Domain:f.Domain,Name:f.Name,Bytes:f.Bytes,StartTime:f.StartTime,EndTime:f.EndTime};}),Page:q.PageNumber,PageSize:q.PageSize,Total:total,HasMore:q.PageNumber*q.PageSize<total,Notice:'离线日志小时粒度、保留31天且存在延迟；不作为自动封禁的实时依据。'}};
 }
+// CDN_ORIGIN_ROUTING_READONLY_V1: fixed diagnostic selection, never a route grant.
+function originRoutingRead() {
+    var names=['set_req_host_header','origin_host','back_to_origin_url_rewrite','host_redirect','advanced_origin','origin_dns_host','condition','source_group','edge_function','edgeroutine','set_req_header','origin_request_header','back_to_origin_argument_rewrite','forward_scheme','ali_origin_port_scheme'];
+    var data={Protocol:'CdnOriginRouting/1',Provider:'aliyun',Domain:'',ObservedAtUtc:new Date().toISOString(),ReadOnly:true,ConfigurationReadComplete:false,EffectiveObjectMappingVerified:false,AutomaticAliasRoutingAuthorized:false,Rules:[],Features:[],Issues:[]};
+    function issue(code){if(data.Issues.indexOf(code)<0)data.Issues.push(code);}
+    function error(code){issue(code);return {Code:0,Msg:'CDN回源配置证据未完成',Data:data};}
+    function plain(v){return v&&typeof v==='object'&&typeof v.length!=='number';}
+    function sequence(v,max){return typeof v==='string'||typeof v==='number' ? (/^\d+$/.test(String(v))&&Number(v)<=max?Number(v):null):null;}
+    function safeId(v){var s=typeof v==='string'||typeof v==='number'?String(v):'';return /^-?\d{1,32}$/.test(s)?s:null;}
+    function safeHost(v){var s=text(v).toLowerCase();if(['all','ali_follow_origin'].indexOf(s)>=0)return s;try{domain(s);}catch(_){return null;}return /(?:^|\D)\d{1,3}(?:\.\d{1,3}){3}(?:\D|$)/.test(s)?null:s;}
+    function safePath(v){var s=typeof v==='string'?v:'';if(!s||s.length>2048||!/^\^?\/[a-zA-Z0-9_./*+()[\]{}|\\^$-]*$/.test(s)||s.indexOf('//')>=0||/(?:^|\D)\d{1,3}(?:\.\d{1,3}){3}(?:\D|$)/.test(s)||/secret|token|password|credential|signature|accesskey/i.test(s))return null;return s;}
+    function enumValue(v,allowed){var s=text(v);return allowed.indexOf(s)>=0?s:null;}
+    var fields={
+        set_req_host_header:['domain_name'],origin_host:['origin','host'],
+        back_to_origin_url_rewrite:['source_url','target_url','flag','sequence'],
+        host_redirect:['regex','replacement','flag','rewrite_method','sequence'],
+        advanced_origin:['variable_type','variable','conditions','value','origin'],
+        origin_dns_host:['ali_origin_dns_host'],condition:['rule','sequence'],
+        source_group:['source_group_name','source_info','retry_times','retry_status_rule','failback_source'],
+        edge_function:['rule','pri','enable','name','pos','brk','option','grammar','jsmode'],
+        edgeroutine:[],set_req_header:['key','value'],
+        origin_request_header:['header_operation_type','header_name','header_value','duplicate','header_source','header_destination','match_all'],
+        back_to_origin_argument_rewrite:['delete_argument','save_argument','ignore_all_argument','add_argument','modify_argument','enable'],
+        forward_scheme:['enable','scheme_origin','scheme_origin_port'],ali_origin_port_scheme:['port','scheme']
+    };
+    try {
+        if(['FunctionNames','FunctionName','Functions','Endpoint','AccessKeyId','AccessKeySecret','CloudAction','ApiAction','ConfigId','Domains','Search','Page','PageSize','PageNumber','MaxResults','Marker','NextMarker','NextToken','Config','Url','URL'].some(function(k){return p[k]!==undefined;}))return error('UntrustedArgument');
+        if(p.Provider!==undefined&&p.Provider!=='aliyun')return error('ProviderDenied');
+        data.Domain=domain(p.Domain);
+        if(!safeHost(data.Domain))return error('DomainInvalid');
+        var r=rpc('DescribeCdnDomainConfigs',{DomainName:data.Domain,FunctionNames:names.join(',')});
+        if(!r||r.Code!==1){if(r&&r.Data&&r.Data.PermissionDenied===true)issue('PermissionDenied');return error('CloudReadFailed');}
+        var body=r.Data,container=body&&body.DomainConfigs,raw=container&&container.DomainConfig;
+        // Missing/truncated/malformed collection is not an empty successful configuration.
+        if(!plain(body)||!plain(container)||!raw||typeof raw==='string'||typeof raw.length!=='number'||!isFinite(raw.length)||raw.length<0||Math.floor(raw.length)!==raw.length||raw.length>500)return error('ConfigurationShapeInvalid');
+        if(body.HasMore!==undefined&&body.HasMore!==false||body.IsTruncated!==undefined&&body.IsTruncated!==false||body.NextToken||body.NextMarker||body.TotalCount!==undefined&&Number(body.TotalCount)!==raw.length)return error('ConfigurationIncomplete');
+        if(/^[A-Za-z0-9-]{1,80}$/.test(text(body.RequestId)))data.RequestId=text(body.RequestId);
+        var configs=Object.create(null),parents=[],seen=Object.create(null);
+        for(var i=0;i<raw.length;i++){
+            var c=raw[i];if(!plain(c)||names.indexOf(text(c.FunctionName))<0)return error('UnexpectedConfiguration');
+            var name=text(c.FunctionName),id=safeId(c.ConfigId),parent=c.ParentId==null||c.ParentId===''?null:safeId(c.ParentId);
+            if(id===null||parent===null&&c.ParentId!=null&&c.ParentId!=='')return error('ConfigurationIdentityInvalid');
+            if(seen[id])return error('ConfigurationIdentityDuplicate');seen[id]=true;
+            var status=enumValue(c.Status,['success','testing','failed','configuring']),args=c.FunctionArgs&&c.FunctionArgs.FunctionArg;
+            if(status===null||!args||typeof args==='string'||typeof args.length!=='number'||!isFinite(args.length)||args.length<0||Math.floor(args.length)!==args.length||args.length>64)return error('ConfigurationShapeInvalid');
+            var row={Index:i,FunctionName:name,ConfigId:id,ParentId:parent,Status:status,Arguments:[],RedactedArgumentCount:0,UnknownArgumentCount:0};
+            if(status!=='success')issue('ConfigurationNotStable');
+            if(name==='condition')configs[id]=true;
+            if(parent!==null&&parent!=='-1'&&parent!=='0')parents.push(parent);
+            var values=Object.create(null),duplicates=Object.create(null);
+            for(var j=0;j<args.length;j++){
+                var arg=args[j];if(!plain(arg)||typeof arg.ArgName!=='string')return error('ArgumentShapeInvalid');
+                var key=arg.ArgName;
+                if(Object.prototype.hasOwnProperty.call(values,key))duplicates[key]=true;
+                values[key]=arg.ArgValue;
+            }
+            if(Object.keys(duplicates).length)issue('DuplicateArgument');
+            Object.keys(values).forEach(function(key){
+                if(fields[name].indexOf(key)<0){row.UnknownArgumentCount++;issue('UnknownArgument');return;}
+                var value=values[key],safe=null;
+                if(['domain_name','origin','host','ali_origin_dns_host'].indexOf(key)>=0)safe=safeHost(value);
+                else if(['source_url','target_url','regex','replacement'].indexOf(key)>=0)safe=safePath(value);
+                else if(key==='sequence')safe=sequence(value,99);
+                else if(key==='pri')safe=sequence(value,999);
+                else if(['enable','duplicate','match_all','brk','ignore_all_argument','failback_source'].indexOf(key)>=0)safe=enumValue(value,['on','off']);
+                else if(key==='flag')safe=enumValue(value,['','break','enhance_break','redirect','enhance_redirect']);
+                else if(key==='rewrite_method')safe=enumValue(value,['302','303','307']);
+                else if(key==='header_operation_type')safe=enumValue(value,['add','delete','modify','rewrite']);
+                else if(key==='pos')safe=enumValue(value,['head','foot']);
+                else if(key==='grammar')safe=enumValue(value,['es2','js']);
+                else if(key==='jsmode')safe=enumValue(value,['redirect','bypass']);
+                else if(key==='scheme'||key==='scheme_origin')safe=enumValue(value,['http','https','follow','https_sm','follow_sm']);
+                else if(key==='port'||key==='scheme_origin_port'){var port=text(value);safe=/^\d{1,5}$/.test(port)&&Number(port)>=1&&Number(port)<=65535?port:null;}
+                else if((name==='set_req_header'&&key==='key')||(name==='origin_request_header'&&key==='header_name'))safe=text(value).toLowerCase()==='host'?'Host':null;
+                else if(name==='set_req_header'&&key==='value'&&text(values.key).toLowerCase()==='host')safe=safeHost(value);
+                else if(name==='origin_request_header'&&key==='header_value'&&text(values.header_name).toLowerCase()==='host')safe=safeHost(value);
+                if(safe===null){row.RedactedArgumentCount++;row.Arguments.push({Name:key,Redacted:true});}
+                else row.Arguments.push({Name:key,Value:safe});
+            });
+            if(row.RedactedArgumentCount)issue('RedactedConfiguration');
+            if(['condition','advanced_origin','origin_dns_host','source_group','edge_function','edgeroutine'].indexOf(name)>=0)issue('ConditionalOrExecutableRoutingPresent');
+            if(['back_to_origin_url_rewrite','host_redirect','back_to_origin_argument_rewrite'].indexOf(name)>=0)issue('RewriteConfigurationPresent');
+            data.Rules.push(row);
+        }
+        parents.forEach(function(id){if(!configs[id])issue('UnresolvedParentCondition');});
+        names.forEach(function(name){var count=data.Rules.filter(function(x){return x.FunctionName===name;}).length;data.Features.push({FunctionName:name,ReadStatus:'Read',ConfiguredCount:count,Absent:count===0});});
+        data.ConfigurationReadComplete=true;
+        data.ReviewRequired=data.Rules.length>0||data.Issues.length>0;
+        data.Notice='仅为指定配置项的脱敏读取证据；不证明源站、对象权限、有效路径等价或自动分流授权。';
+        return {Code:1,Data:data};
+    } catch(_) { return error('OriginRoutingReadFailed'); }
+}
 try {
     var action=text(p.Action);if(action==='RefreshCmsMedia')return cmsRefreshMedia();if(action==='CmsRefreshTasks')return cmsRefreshTasks();var d=p.Domain?domain(p.Domain):'';
-    if(action==='Capabilities') { var configured=false,source='',message='';try{var cred=credentials(false);configured=true;source=cred.source;}catch(e){message=e.message;} return {Code:1,Data:{Provider:'aliyun',Configured:configured,CredentialSource:source,Message:message,Features:{Domains:true,Reports:true,Sls:true,DomainIpAcl:true,GlobalIpBlock:true,DownloadRate:true,Referer:true,CmsMediaRefresh:true,CmsRefreshTaskReadback:true},GlobalBlockScope:'account',GlobalBlockRequiresPaidService:true,ReportsAreRealtime:false,AutoRulesSource:'SLS'}}; }
+    if(action==='Capabilities') { var configured=false,source='',message='';try{var cred=credentials(false);configured=true;source=cred.source;}catch(e){message=e.message;} return {Code:1,Data:{Provider:'aliyun',Configured:configured,CredentialSource:source,Message:message,Features:{Domains:true,OriginRouting:true,Reports:true,Sls:true,DomainIpAcl:true,GlobalIpBlock:true,DownloadRate:true,Referer:true,CmsMediaRefresh:true,CmsRefreshTaskReadback:true},GlobalBlockScope:'account',GlobalBlockRequiresPaidService:true,ReportsAreRealtime:false,AutoRulesSource:'SLS'}}; }
     if(action==='Domains')return rpc('DescribeUserDomains',{PageNumber:num(p.Page,1,10000,1),PageSize:num(p.PageSize,1,50,50),DomainName:text(p.Search).slice(0,253)});
     if(action==='Domain')return rpc('DescribeCdnServiceDetail',{DomainName:d});
     if(action==='Trend')return rpc('DescribeDomainBpsData',{DomainName:d,StartTime:utc(p.StartTime),EndTime:utc(p.EndTime),Interval:num(p.Interval,300,86400,300)});
@@ -225,6 +317,7 @@ try {
         if(reports.Code===1)reports.Data.Content=redactReport(reports.Data.Content,0);return reports;
     }
     if(action==='SubscribeReports'){var sub=object(p.Subscription),ds=array(sub.Domains),ids=array(sub.ReportIds);if(!ds.length||!ids.length)fail('缺少完整订阅计划');ds=ds.map(function(x){return x==='all'&&sub.Existing===true?'all':domain(x);});var subArgs={DomainName:ds.join(','),ReportIds:ids.map(function(x){return num(x,1,10000,0);}).join(',')};if(sub.Existing===true){if(sub.StartTime)subArgs.StartTime=utc(sub.StartTime);if(sub.EndTime)subArgs.EndTime=utc(sub.EndTime);}return rpc(sub.Existing===true?'UpdateCdnSubTask':'CreateCdnSubTask',subArgs);}
+    if(action==='OriginRouting')return originRoutingRead();
     if(action==='Configs')return rpc('DescribeCdnDomainConfigs',{DomainName:d,FunctionNames:'ip_black_list_set,ip_allow_list_set,limit_rate,referer_black_list_set,referer_white_list_set'});
     if(action==='SetConfigs') {
         var functions=array(p.Functions);if(functions.length!==1)fail('每次只能更新一项 CDN 配置');

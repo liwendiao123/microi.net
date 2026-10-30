@@ -52,8 +52,21 @@ namespace Microi.net
         {
             domain = (requestedDomain ?? "").Trim();
             if (publicTrial) return domain.Length == 0;
-            if (domain.Length == 0) domain = tenantKey + ".microi.net";
-            return Regex.IsMatch(domain, @"^[A-Za-z0-9.-]+$") && !domain.Contains("..");
+            // 管理员登记的是租户访问入口；同一局域网 IP 可通过不同端口承载不同租户。
+            // 这里只校验地址，不发起网络请求、不代表网关或 DNS 已经配置。
+            if (domain.Length == 0) return true;
+            if (domain.Length > 500 || Regex.IsMatch(domain, @"[\s\\;]")) return false;
+            var match = Regex.Match(domain, @"^(?:(https?)://)?(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::([0-9]{1,5}))?(/[^?#]*)?$", RegexOptions.IgnoreCase);
+            if (!match.Success || domain.Contains("..")) return false;
+            if (match.Groups[3].Success && (!int.TryParse(match.Groups[3].Value, out var port) || port < 1 || port > 65535)) return false;
+            var host = match.Groups[2].Value;
+            if (Regex.IsMatch(host, @"^\d+(?:\.\d+){3}$") && host.Split('.').Any(part =>
+                    !int.TryParse(part, out var octet) || octet > 255 || octet.ToString() != part)) return false;
+            if (!host.StartsWith("[") && host.Split('.').Any(label =>
+                    !Regex.IsMatch(label, @"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.IgnoreCase))) return false;
+            return Uri.TryCreate(match.Groups[1].Success ? domain : "http://" + domain, UriKind.Absolute, out var uri)
+                && (uri.Scheme == "http" || uri.Scheme == "https") && uri.HostNameType != UriHostNameType.Unknown
+                && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
         }
         /// <summary>允许常见电话分隔符，但不能把全空白或符号当作有效联系方式。</summary>
         public static bool ValidContactPhone(string value) => Regex.IsMatch(value ?? "", "^[0-9+ ()-]{6,32}$")

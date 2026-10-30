@@ -23,10 +23,20 @@ public class SaasPromotionSecurityTests
     [InlineData("trial_with_underscore", "", true, true, "")]
     [InlineData("trial-with-dash", "", true, true, "")]
     [InlineData("trial", "customer.example.com", true, false, "customer.example.com")]
-    [InlineData("trial", "", false, true, "trial.microi.net")]
-    [InlineData("trial_with_underscore", "", false, false, "trial_with_underscore.microi.net")]
+    [InlineData("trial", "", false, true, "")]
+    [InlineData("trial_with_underscore", "", false, true, "")]
     [InlineData("trial_with_underscore", "customer.example.com", false, true, "customer.example.com")]
-    [InlineData("trial", "https://customer.example.com/path", false, false, "https://customer.example.com/path")]
+    [InlineData("trial", "https://customer.example.com/path", false, true, "https://customer.example.com/path")]
+    [InlineData("trial", "192.168.1.10:8081", false, true, "192.168.1.10:8081")]
+    [InlineData("trial", "192.168.1.10:8082", false, true, "192.168.1.10:8082")]
+    [InlineData("trial", "http://192.168.1.10:8081/v2", false, true, "http://192.168.1.10:8081/v2")]
+    [InlineData("trial", "[fd00::1]:8081", false, true, "[fd00::1]:8081")]
+    [InlineData("trial", "192.168.1.10:手动指定端口号", false, false, "192.168.1.10:手动指定端口号")]
+    [InlineData("trial", "192.168.1.10:65536", false, false, "192.168.1.10:65536")]
+    [InlineData("trial", "192.168.1.10:0", false, false, "192.168.1.10:0")]
+    [InlineData("trial", "999.168.1.10:80", false, false, "999.168.1.10:80")]
+    [InlineData("trial", "https://user:pwd@example.com", false, false, "https://user:pwd@example.com")]
+    [InlineData("trial", "https://example.com?token=x", false, false, "https://example.com?token=x")]
     public void PublicProvisioning_UsesMainLaunchUrlAndPreservesAdminDomainCompatibility(
         string tenantKey, string requested, bool publicTrial, bool expected, string expectedDomain)
     {

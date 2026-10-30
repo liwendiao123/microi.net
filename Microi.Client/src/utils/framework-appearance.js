@@ -1,11 +1,11 @@
-import { hasInstalledUserPreference, resolveUserThemeColor, resolveUserThemeMode, resolveUserCornerStyle } from './user-visual-preferences.js';
+import { hasInstalledUserPreference, resolveUserThemeColor, resolveUserThemeMode, resolveUserCornerStyle, resolveUserMenuTextColor } from './user-visual-preferences.js';
 import { applyUiDensity, normalizeUiDensityScale, UI_DENSITY_STORAGE_KEY } from './ui-density.js';
 import { setThemeColor, setThemeMode } from './theme-color.js';
 import { setCornerStyle } from './theme-shape.js';
 
 export const APPEARANCE_SWITCHES = Object.freeze(['DisableGradient', 'DisableShadow', 'DisableButtonIcon']);
 export const FRAMEWORK_FUNCTIONS = Object.freeze(['Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen']);
-export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
+export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
 export function getAppearanceWatchValues(store) {
     const user = store.GetCurrentUser || {}, system = store.SysConfig || {};
     // 只订阅外观标量，避免主题监听深遍历大型角色权限和其它系统配置。
@@ -115,7 +115,7 @@ export function applyFrameworkAppearance(store, local = readLocalAppearance(stor
     const mode = resolveUserThemeMode(user, local.ThemeMode || '', system.ThemeMode);
     // 继承全局值只渲染，不写成个人选择；否则刷新会把全局默认固化成本地覆盖。
     setThemeMode(mode, { persist: false });
-    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode });
+    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode, menuTextColor: resolveUserMenuTextColor(user, local.MenuTextColor, system.MenuTextColor) });
     setCornerStyle(resolveUserCornerStyle(user, local.CornerStyle || '', system.CornerStyle), { persist: false });
     applyUiDensity(resolveAppearanceDensity(user, system, local), { persist: false });
     const personalLogin = user.LoginStyle && user.LoginStyle !== 'System' ? user.LoginStyle : '';

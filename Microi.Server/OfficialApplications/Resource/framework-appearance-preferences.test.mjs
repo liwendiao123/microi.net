@@ -58,3 +58,16 @@ test('appearance hook or persistence failures are not reported as saved', () => 
   assert.equal(before.result.Code,0);assert.equal(before.saved,undefined);
   assert.equal(run({UiDensityScale:95},{Id:'signed-user'},{save:{Code:0,Msg:'database failure'}}).result.Code,0);
 });
+
+test('menu text preferences accept only the enum and remain bound to the authenticated user', () => {
+  for (const [input,expected] of [['auto','Auto'],['Light','Light'],['dark','Dark'],['',''],[null,'']]) {
+    const {result,saved}=run({MenuTextColor:input,Id:'another-user',OsClient:'another-tenant',Level:9999},{Id:'signed-user',MenuTextColor:'old'});
+    assert.equal(result.Code,1);assert.deepEqual(saved,{Id:'signed-user',MenuTextColor:expected});
+  }
+  for (const input of ['blue','url(evil)',true,[],{},1]) {
+    const {result,saved}=run({MenuTextColor:input});
+    assert.equal(result.Code,0);assert.equal(saved,undefined);
+  }
+  assert.equal(run({MenuTextColor:'Dark'},{}).result.Code,1001);
+  assert.equal(run({MenuTextColor:'Auto'},{Id:'signed-user',MenuTextColor:'Auto'}).result.Changed,false);
+});

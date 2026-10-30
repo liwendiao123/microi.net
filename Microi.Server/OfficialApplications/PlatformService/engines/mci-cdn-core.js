@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-core
- * Version: v1.1.3
+ * Version: v1.1.4
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -251,6 +251,10 @@ try {
         // 云权限或网络失败必须留在规则状态中；不推进成功窗口，下一轮可安全重试。
         var failedState=obj((one('mci_cdn_rule',target.Id)||target).StateJson);failedState.LastError=txt(scanError.message||'规则扫描失败').slice(0,300);failedState.LastFailureAt=now;update('mci_cdn_rule',{Id:target.Id,LastScan:now,StateJson:JSON.stringify(failedState)});throw scanError;
     }finally{release(lockName,target.Provider,ruleOwner);}}
+    if(action==='OriginRouting') {
+        if(['FunctionNames','FunctionName','Functions','Endpoint','AccessKeyId','AccessKeySecret','CloudAction','ApiAction','ConfigId','Domains','Search','Page','PageSize','PageNumber','MaxResults','Marker','NextMarker','NextToken','Config','Url','URL'].some(function(k){return p[k]!==undefined;}))return {Code:0,Msg:'OriginRouting 不接受云操作、功能、凭据或分页覆盖'};
+        return ok(cloud('OriginRouting',{Provider:provider(p.Provider),Domain:domain(p.Domain)}));
+    }
     if(['Domains','Trend','Usage','CacheHit','OriginTraffic','Billing','StorageHealth','StorageLogs','StorageLogDownload','Logs','LogDownload','LogDelivery','ReportList','Reports','Configs','GlobalBlocks'].indexOf(action)>=0)return ok(cloud(action,p));
     if(action==='Sls'){var slsDomain=domain(p.Domain),slsProvider=provider(p.Provider);return ok(cloud('Sls',{Provider:slsProvider,Domain:slsDomain,Config:config(slsDomain,slsProvider),From:p.From,To:p.To,Dimension:p.Dimension,Metric:p.Metric,Top:p.Top,Ip:p.Ip}));}
     return {Code:0,Msg:'不支持的 CDN 管理动作'};

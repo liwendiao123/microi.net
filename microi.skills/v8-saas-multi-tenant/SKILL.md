@@ -57,6 +57,19 @@ V8.OsClientModel.AliOssPublicDomain    // 可公开的文件域名
 
 ## 平台级配置与主租户规则
 
+### 管理员开通的租户访问地址
+
+`sys_osclients.DomainName` 的显示名称为“租户访问地址/域名/Url”，支持域名、
+IP:端口及 HTTP(S) URL。同一局域网 IP 的不同端口可登记不同租户。
+创建页从可信宿主的当前浏览器 WebBase 生成默认值：域名用 OsClient 加注册域
+（按公共后缀表处理 com.cn/co.uk），IP 用 `{ip}:手动指定端口号`；中文提示必须
+改为 1–65535 的实际端口，用户手动填写后不得被 OsClient 联动覆盖。不回退固定官方域。
+
+IP、端口和完整 URL 只登记入口，不提交官方 ESA 域名绑定。仍需配置客户 Web 网关；
+登记成功不证明可访问。前端、Managed `admin_create_empty_saas_tenant` 和
+`SaasPromotionSecurity.TryResolveProvisioningDomain` 必须同时兼容，单发微服务不能
+绕过旧 API 的裸域校验。公开试用继续保持独立域名为空，不扩大匿名开通权限。
+
 ### 推广中心与匿名空库开通
 
 - 主租户现有 `V8.FormEngine` 允许显式指定子租户；子租户被 `V8TenantContext.EnforceOsClient`

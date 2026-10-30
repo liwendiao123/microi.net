@@ -1,18 +1,23 @@
-/** 树节点顺序与跨级变更由固定接口引擎计算；客户端只描述放置意图。 */
+/** 树与普通列表复用排序入口；子表始终携带完整父记录授权链，不按当前页自行重排。 */
 export default {
     data() { return { treeDragId: '', treeDragSnapshot: '', treeDragPending: null, treeDragBusy: false, treeDropTarget: null }; },
     methods: {
         CanTreeDragSort() {
             const enabled = this.SysMenuModel?.TreeDragSortEnabled;
             return (enabled === true || enabled === 1 || enabled === '1') && !!this.SysMenuModel?.TreeDragSortField
-                && !!this.CurrentDiyTableModel?.IsTree && !this.IsOpenTableSingleSelect?.() && !!this.LimitEdit?.();
+                && !this.TableChildField?.Readonly && this.TableChildFormMode !== 'View'
+                && !this.IsTrashMode && !this.IsOpenTableSingleSelect?.() && !!this.LimitEdit?.();
         },
         async TreeSortRequest(input) {
-            return this.DiyCommon.PostAsync('/apiengine/mci-tree-drag-sort', { MenuId: this.SysMenuModel.Id, ...input });
+            return this.DiyCommon.PostAsync('/apiengine/mci-tree-drag-sort', {
+                MenuId: this.SysMenuModel.Id, ...input,
+                ...(this.TableChildAuth ? { TableChildAuth: this.TableChildAuth } : {})
+            });
         },
         TreeDragStart(event, row) {
             if (!this.CanTreeDragSort() || this.treeDragBusy) { event.preventDefault(); return; }
             this.treeDragId = row.Id;
+            this.treeDragSnapshot = '';
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData('application/x-microi-tree-node', row.Id);
             this.treeDragPending = this.TreeSortRequest({ Action: 'Snapshot' }).then(result => {
@@ -30,7 +35,9 @@ export default {
             if (!handle || handle.dataset.treeNode === this.treeDragId) return;
             event.preventDefault(); event.dataTransfer.dropEffect = 'move';
             const box = row.getBoundingClientRect(); const ratio = (event.clientY - box.top) / box.height;
-            const position = ratio < .25 ? 'Before' : ratio > .75 ? 'After' : 'Inside';
+            const position = this.CurrentDiyTableModel?.IsTree
+                ? (ratio < .25 ? 'Before' : ratio > .75 ? 'After' : 'Inside')
+                : (ratio < .5 ? 'Before' : 'After');
             this.ClearTreeDropMark();
             row.dataset.treeDrop = position.toLowerCase();
             this.treeDropTarget = { Id: handle.dataset.treeNode, Position: position, Element: row };
@@ -69,7 +76,8 @@ export default {
             const parent = this.CurrentDiyTableModel.TreeParentField || 'ParentId';
             const flattened = []; const walk = list => (list || []).forEach(item => { flattened.push(item); walk(item._Child); });
             walk(this.DiyTableRowList);
-            const siblings = flattened.filter(item => String(item[parent] || '') === String(row[parent] || ''));
+            const siblings = this.CurrentDiyTableModel?.IsTree
+                ? flattened.filter(item => String(item[parent] || '') === String(row[parent] || '')) : flattened;
             const index = siblings.findIndex(item => item.Id === row.Id); const target = siblings[index + direction];
             if (target) this.CommitTreePlacement(row.Id, target.Id, direction < 0 ? 'Before' : 'After');
         }

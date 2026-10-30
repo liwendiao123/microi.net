@@ -811,6 +811,7 @@ export declare class MicroiClient {
         Url?: string;
         Sort?: number;
         Icon?: string;
+        IconClass?: string;
         SearchFieldIds?: string;
         TableDiyFieldIds?: string;
         DefaultOrderBy?: string;

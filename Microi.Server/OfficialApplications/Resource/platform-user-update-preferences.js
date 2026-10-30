@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-user-update-preferences
- * Version: v1.1.7
+ * Version: v1.1.9
  * Function:
  * - 仅允许当前 DiyToken 用户保存自己的首页、主题、边角、导航、菜单展开、面板宽度/折叠与桌面偏好；空值或 System 跟随租户设置。
  */
@@ -83,6 +83,16 @@ if (hasAppearanceValue('ThemeColor')) {
     return fail('主题色必须是 #RRGGBB 格式。');
   }
   updateModel.ThemeColor = themeColor.toUpperCase();
+  updateCount++;
+}
+
+// 仅允许固定菜单文字枚举；Id/租户仍来自 DiyToken，禁止参数决定更新目标。
+if (hasAppearanceValue('MenuTextColor')) {
+  if (param.MenuTextColor !== null && typeof param.MenuTextColor === 'object') return fail('菜单文字颜色只能为Auto、Light、Dark或空值。');
+  var menuTextRaw = text(param.MenuTextColor).toLowerCase();
+  var menuTextValues = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+  if (menuTextRaw && !menuTextValues[menuTextRaw]) return fail('菜单文字颜色只能为Auto、Light、Dark或空值。');
+  updateModel.MenuTextColor = menuTextRaw ? menuTextValues[menuTextRaw] : '';
   updateCount++;
 }
 
@@ -340,3 +350,4 @@ return {
     : '',
   Msg: '个人偏好已保存并同步到当前账号。'
 };
+

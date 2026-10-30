@@ -19,12 +19,13 @@ param(
 
     [string]$SqlServerExemptionSha256 = "",
 
-    [ValidateSet("Bind", "Unit", "Core", "Acme", "Plugins", "Legacy", "Linux", "Verify")]
+    [ValidateSet("Bind", "Unit", "Core", "Acme", "Security", "Plugins", "Legacy", "Linux", "Verify")]
     [string]$PanelStage = "Verify",
 
     [string]$PanelImage = "",
     [string]$PanelPlugins = "",
-    [string]$PanelLinuxEvidence = ""
+    [string]$PanelLinuxEvidence = "",
+    [string]$PanelSecurityImages = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,6 +48,7 @@ if ($Mode -eq "Panel") {
     if ($PanelImage) { $panelArguments += @('--image', $PanelImage) }
     if ($PanelPlugins) { $panelArguments += @('--plugins', $PanelPlugins) }
     if ($PanelLinuxEvidence) { $panelArguments += @('--linux-evidence', $PanelLinuxEvidence) }
+    if ($PanelSecurityImages) { $panelArguments += @('--security-images', $PanelSecurityImages) }
     node @panelArguments
     if ($LASTEXITCODE -ne 0) { throw "Panel $PanelStage gate failed with exit code $LASTEXITCODE." }
     return
