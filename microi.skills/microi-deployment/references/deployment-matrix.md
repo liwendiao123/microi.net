@@ -39,6 +39,20 @@
 
 ## Docker/Compose
 
+### 安装器的 API 容器 DNS 验收
+
+MySQL 已还原、临时客户端权限检查通过，但 API 报 `DatabaseHostInvalid` /
+`The host name or IP address is invalid` 时，不能归因为密码错误或重复导库。
+先从实际 API 容器验证解析，临时客户端与 API 的网络命名空间不是同一份证据。
+一键安装及 `--repair-app` 共用实际容器解析门禁；失败才对安装器管理的数据库、
+Redis、MongoDB 按 Docker 实时回读的 `microi` IPv4 写 `extra_hosts` 兜底，
+校验及备份编排后仅重建 API，并回读解析结果，失败恢复原编排。
+外部数据库连接不参与地址固定，不改 Docker daemon、全局 DNS、防火墙或数据卷。
+缺少解析工具不能视为 DNS 故障；缺少共享网络、非法地址、配置并发变化均失败关闭。
+依赖重建导致 IP 变化后需重新运行修复刷新映射；解析通过不代替 HTTP、登录和业务验收。
+
+### 部署与升级检查
+
 恢复库在 API/Worker 启动前必须暂停业务任务与 Quartz 触发器并强回读。MySQL 5.7 的无表 `SELECT` 带 `WHERE` 时显式使用 `FROM DUAL`，兼容 8.0 和空任务表；校验命令非零退出、无标记或仅错误文本包含标记时均停止，区分 SQL 执行失败与状态不一致。中断的新安装先备份编排和数据库，保留原数据目录后恢复，不通过跳过任务暂停门禁续装。
 
 小规格宿主部署翻译与 OCR 时必须实际执行推理并同时检查 SSH/API 响应、线程数和可用内存。LibreTranslate 1.9.6 的容器入口使用 `LT_THREADS` 作为 Gunicorn worker 数，`LT_WORKERS` 不生效；使用 `LT_THREADS=1`、`ARGOS_INTER_THREADS=1`、`ARGOS_INTRA_THREADS=1` 并约束 OMP/OpenBLAS/MKL/NumExpr 原生线程。OCR 同样约束原生数学库线程。容器 Running、模型列表和健康 GET 不能代替首次真实推理验收；这些是附加服务配置，不进入吾码 API 十项启动环境变量。
