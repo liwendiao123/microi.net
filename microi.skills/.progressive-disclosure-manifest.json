@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-30T19:27:31.483Z",
+  "generatedAt": "2026-10-31T11:33:19.235Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -763,10 +763,10 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "ce44414c1886df0ba7306d6bcabfdf138377eeb6cb922b215b180ca6f0d6f37c",
+      "originalSha256": "b1d316653efe33c31c9345eb66c4f7d989895994754650d2dc2e9ddb34d9164c",
       "originalLines": 718,
-      "prefixSha256": "1cd98c8c63268e09a6e50ba6049798e6fa2c3c89e94cc73527dfad335ac37fc7",
-      "prefixBytes": 6831,
+      "prefixSha256": "b633c0d7862eba78b4704aa17e9025dc1a66a65e1e7309fe880cff174072a7e3",
+      "prefixBytes": 6847,
       "entryLines": 117,
       "chunks": [
         {
@@ -813,7 +813,7 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "4e6270eb7fb0363da1414d35329abd74c6635e775448aa7b0ad6e2f76bd0c6e7",
+          "sha256": "a604e0838d5b7a5332aed7f965e836768281ef4fc55e94768d0cd6996df57ea6",
           "lines": 267,
           "heading": "标准工作流"
         },
