@@ -1,6 +1,6 @@
 <template>
   <section ref="host" class="delivery-factory-stage" :data-theme="isDark ? 'dark' : 'light'" :aria-busy="activate && !ready && !failed" aria-label="Microi吾码：从一键安装到 AI 交付的三维演示">
-    <iframe v-if="activate" :key="frameRevision" ref="frame" :src="entry" title="吾码 AI 应用装配工厂：一键安装、连接 AI、描述需求、交付业务系统" allow="fullscreen" allowfullscreen @load="synchronize" @error="markFailed" />
+    <iframe v-if="activate" :key="frameRevision" ref="frame" :src="entry" title="吾码零代码AI开发：加载登录、对话配置、保存即预览" allow="fullscreen" allowfullscreen @load="synchronize" @error="markFailed" />
     <div v-if="!ready" class="delivery-factory-placeholder" :class="{ 'has-error': failed }" role="status">
       <img class="delivery-factory-poster" :src="poster" alt="AI应用装配工厂真实运行画面" loading="lazy" decoding="async" />
       <div class="delivery-factory-caption">
@@ -22,7 +22,7 @@ import { useData } from 'vitepress'
 import { createDeliveryFactoryBridge } from '../utils/delivery-factory-bridge.mjs'
 
 const { isDark } = useData()
-const baseEntry = 'https://static.itdos.com/itdos/micro-app/microi-ai-delivery-factory/index.html?embedded=1&v=1.1.0'
+const baseEntry = 'https://static.itdos.com/itdos/micro-app/microi-ai-delivery-factory/index.html?embedded=1&v=1.2.0'
 const poster = 'https://file.microi.net/itdos/official-docs/microi-ai-delivery-factory/202610/microi-story-factory-release-cover-6725387a8b0f.png'
 const entryOrigin = new URL(baseEntry).origin
 const entry = ref(baseEntry)
