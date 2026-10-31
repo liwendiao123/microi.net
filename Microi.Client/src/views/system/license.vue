@@ -10,7 +10,7 @@
                 </div>
                 <div class="header-text">
                     <h1>授权管理</h1>
-                    <p>License Authorization Management</p>
+                    <p>LICENSE CENTER <span>授权与服务，一目了然</span></p>
                 </div>
             </div>
         </div>
@@ -34,52 +34,7 @@
                 </el-alert>
 
                 <!-- ========== 已授权状态 ========== -->
-                <el-card v-if="isLicensed" class="status-card status-licensed" shadow="hover">
-                    <div class="status-row">
-                        <div class="status-badge success">
-                            <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-                        </div>
-                        <span class="status-label success">已授权</span>
-                        <el-tag :type="licenseInfo.ProductType === 'Enterprise' ? 'danger' : 'warning'" effect="dark" size="large">
-                            {{ licenseInfo.ProductType === 'Enterprise' ? '企业版 Enterprise' : '个人版 Personal' }}
-                        </el-tag>
-                    </div>
-                    <el-descriptions :column="2" border class="license-desc" :label-style="{ width: '140px', fontWeight: 600 }">
-                        <el-descriptions-item label="授权公司">{{ licenseInfo.Company }}</el-descriptions-item>
-                        <el-descriptions-item label="授权联系人">{{ licenseInfo.Name || '-' }}</el-descriptions-item>
-                        <el-descriptions-item label="激活账号">{{ licenseInfo.Account || '旧版授权未记录，请重新申请签发' }}</el-descriptions-item>
-                        <el-descriptions-item label="账号姓名">{{ licenseInfo.AccountName || '-' }}</el-descriptions-item>
-                        <el-descriptions-item label="联系电话">{{ licenseInfo.Phone || '-' }}</el-descriptions-item>
-                        <el-descriptions-item label="产品版本">
-                            {{ licenseInfo.ProductType === 'Enterprise' ? '企业版 Enterprise' : '个人版 Personal' }}
-                        </el-descriptions-item>
-                        <el-descriptions-item label="硬件指纹 HID" :span="2">
-                            <code class="hid-code">{{ licenseInfo.HID }}</code>
-                        </el-descriptions-item>
-                        <el-descriptions-item label="授权到期">{{ licenseInfo.ExpirationDate }}</el-descriptions-item>
-                        <el-descriptions-item label="更新服务到期">{{ licenseInfo.UpdateExpirationDate || '-' }}</el-descriptions-item>
-                        <el-descriptions-item label="签发时间">{{ licenseInfo.IssuedDate }}</el-descriptions-item>
-                        <el-descriptions-item label="License格式版本">v{{ licenseInfo.LicenseVersion || 1 }}</el-descriptions-item>
-                        <el-descriptions-item label="在线AI授权">
-                            <el-tag :type="licenseInfo.OnlineAiLicensed ? 'success' : 'info'" size="small">
-                                {{ licenseInfo.OnlineAiLicensed ? '已授权' : '未授权' }}
-                            </el-tag>
-                            <span class="inline-info">{{ formatProductType(licenseInfo.AiProductType) }}</span>
-                        </el-descriptions-item>
-                        <el-descriptions-item label="当前 / 主租户">
-                            {{ currentOsClient }} / {{ mainOsClient }}
-                        </el-descriptions-item>
-                        <el-descriptions-item label="授权组件版本">
-                            {{ licenseInfo.LicenseProviderAssemblyVersion || '-' }}
-                        </el-descriptions-item>
-                    </el-descriptions>
-                    <div v-if="isMainTenant" class="card-actions">
-                        <el-button type="primary" :loading="verifying" @click="refreshLicense">
-                            <el-icon><Refresh /></el-icon> 重新验证
-                        </el-button>
-                        <el-button @click="showApply = true; activeTab = 'apply'; loadCaptcha()">续期或重新申请</el-button>
-                    </div>
-                </el-card>
+                <LicenseSummary v-if="isLicensed" :info="licenseInfo" :current-os-client="currentOsClient" :main-os-client="mainOsClient" :is-main-tenant="isMainTenant" :verifying="verifying" @refresh="refreshLicense" @apply="showApply = true; activeTab = 'apply'; loadCaptcha()" />
 
                 <!-- ========== 未授权状态 ========== -->
                 <template v-if="!isLicensed || showApply">
@@ -318,12 +273,13 @@
 <script>
 import { Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import LicenseSummary from "./components/license-summary.vue";
 
 const LICENSE_API_BASE = "https://api.microi.net";
 
 export default {
     name: "system_license",
-    components: { Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection },
+    components: { LicenseSummary, Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection },
     data() {
         return {
             pageLoading: true,
@@ -788,18 +744,16 @@ export default {
 <style scoped lang="scss">
 .license-page {
     min-height: 100vh;
-    background: #f0f2f5;
+    background: var(--el-fill-color-light);
 }
 
 /* ===== 顶部横幅 ===== */
 .license-header {
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 40%, #0f3460 100%);
-    padding: 40px 0;
-    color: #fff;
-    border-bottom: 3px solid #e94560;
+    padding: 28px 0 4px;
+    color: var(--el-text-color-primary);
 }
 .header-content {
-    max-width: 1100px;
+    max-width: 1600px;
     margin: 0 auto;
     display: flex;
     align-items: center;
@@ -807,16 +761,16 @@ export default {
     padding: 0 24px;
 }
 .header-icon {
-    width: 72px;
-    height: 72px;
-    background: rgba(255, 255, 255, 0.08);
+    width: 48px;
+    height: 48px;
+    background: var(--el-bg-color);
     border-radius: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #e94560;
+    color: var(--el-color-primary);
     flex-shrink: 0;
-    border: 1px solid rgba(233, 69, 96, 0.3);
+    border: 1px solid var(--el-border-color-light);
 }
 .header-text h1 {
     margin: 0 0 4px;
@@ -827,20 +781,20 @@ export default {
 .header-text p {
     margin: 0;
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--el-text-color-regular);
     letter-spacing: 2px;
     text-transform: uppercase;
 }
 
 /* ===== 主体区域 ===== */
 .license-body {
-    max-width: 1100px;
+    max-width: 1600px;
     margin: 0 auto;
     padding: 24px;
 }
 .loading-wrap {
     padding: 40px;
-    background: #fff;
+    background: var(--el-bg-color);
     border-radius: 8px;
 }
 
@@ -894,7 +848,7 @@ export default {
 .status-label.warning { color: #faad14; }
 .status-hint {
     margin: 0;
-    color: #666;
+    color: var(--el-text-color-secondary);
     font-size: 13px;
     line-height: 1.8;
 }
@@ -903,10 +857,10 @@ export default {
 .hid-code {
     font-family: 'Courier New', Courier, monospace;
     font-size: 13px;
-    background: #f5f5f5;
+    background: var(--el-fill-color-light);
     padding: 4px 10px;
     border-radius: 4px;
-    color: #333;
+    color: var(--el-text-color-primary);
     word-break: break-all;
     letter-spacing: 0.5px;
 }
@@ -939,7 +893,7 @@ export default {
 }
 .inline-info {
     margin-left: 8px;
-    color: #606266;
+    color: var(--el-text-color-secondary);
 }
 .license-server-card {
     :deep(.el-card__header) {
@@ -975,7 +929,7 @@ export default {
     padding: 16px 8px 0;
 }
 .deploy-hint {
-    color: #666;
+    color: var(--el-text-color-secondary);
     font-size: 13px;
     margin: 0 0 20px;
     line-height: 1.8;
@@ -999,9 +953,13 @@ export default {
     box-shadow: none;
 }
 :deep(.el-tabs__header) {
-    background: #fafafa;
+    background: var(--el-fill-color-light);
 }
 :deep(.el-descriptions__label) {
-    background: #fafafa;
+    background: var(--el-fill-color-light);
 }
+.header-icon svg { width:30px; height:30px; }
+.header-text p span { margin-left:12px; letter-spacing:0; }
+.license-server-card { border-radius:var(--mci-shape-card,18px); }
+@media(max-width:680px) { .header-content{padding:0 16px;gap:12px;} .license-header{padding-top:20px;} .license-body{padding:18px 12px;} .header-text h1{font-size:23px;} .header-text p span{display:none;} .apply-form{padding:8px 0;} }
 </style>

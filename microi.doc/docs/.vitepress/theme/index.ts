@@ -24,6 +24,7 @@ import "./styles/index.scss";
 import "./styles/home-glow.scss";
 import "./styles/mci-site.scss";
 import "./styles/doc-readable.scss";
+import "./styles/docker-quickstart.scss";
 import "./styles/mainstream.scss";
 import "./styles/ai-studio-home.scss";
 import "./styles/edition-comparison.scss";
