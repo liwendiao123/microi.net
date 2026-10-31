@@ -5,6 +5,14 @@
  * 此接口只允许持久后台任务调用。AI 仅在租户样本库未匹配后执行，所有图片从当前租户私有 HDFS 读取。
  */
 
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-vision-ai-worker
+ * Version: v1.0.6
+ * Function:
+ * - 样本库未匹配后，通过持久后台任务调用 Microi.AI 视觉模型，结构化输出物体、生鲜属性和价格并更新结果。
+ */
+
 // Microi 官方接口引擎：platform-vision-ai-worker
 // Version: v1.1.0
 // VISION_AI_FRESHNESS_FROZEN_PRICE_V1
@@ -19,7 +27,8 @@ var request = null;
 for (var readAttempt = 0; readAttempt < 6; readAttempt++) {
   request = getRequest(requestNo);
   if (request) break;
-  V8.Action.Sleep(200);
+  // 等待事务可见性：使用运行时真实支持的.NET延迟，不调用不存在的V8.Action.Sleep。
+  await System.Threading.Tasks.Task.Delay(200);
 }
 if (!request) return { Code: 0, Msg: '待识别记录尚未提交或不存在。' };
 if (text(request.Status) === 'Failed') {
@@ -302,7 +311,7 @@ async function callVisionAi(models, payload) {
     var delay = recoverable ? Math.min(6000, 1000 * Math.pow(2, attempt)) : 500;
     progress(Math.min(78, 48 + attempt * 7),
       recoverable ? 'AI 服务繁忙，正在自动重试' : '当前模型不可用，尝试下一个已启用模型');
-    V8.Action.Sleep(delay);
+    await System.Threading.Tasks.Task.Delay(delay);
   }
   return {
     Result: lastResult,

@@ -1,0 +1,11 @@
+{
+  "SchemaVersion": 1,
+  "AppKey": "microi-vision",
+  "SourceRoot": "Microi.Server/OfficialApplications/Vision",
+  "SourceRole": "CanonicalReleaseSource",
+  "PriorLocalMirror": "AI-Project/microi/AI应用/microi-vision",
+  "PriorLocalMirrorRole": "PreservedReadOnlyLegacyMirror",
+  "EditBaselineSourceManifestHash": "d6c466a707a74f96c3301c97cbc7d73314a97d37f1ffb2b7cfe09721c1e2bb35",
+  "RuntimeDelivery": "V3Stream",
+  "PrivateCustomerAssetsIncluded": false
+}

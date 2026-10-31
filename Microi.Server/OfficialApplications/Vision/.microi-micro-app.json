@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "runtime": "micro-app",
+  "applicationType": "MicroService",
+  "appKey": "microi-vision",
+  "name": "视觉引擎",
+  "description": "视频/摄像头/监控流巡检、人员跟随、区域与工位统计、异步行为复核及授权人员核验，保留图片样本匹配。",
+  "osClient": "iTdos",
+  "apiBaseUrl": "https://api.microi.net",
+  "entry": "index.html",
+  "distDir": "dist",
+  "routeManifest": "microi.routes.json",
+  "version": "v1.5.0",
+  "createdAt": "2026-09-03T07:33:42.255Z"
+}

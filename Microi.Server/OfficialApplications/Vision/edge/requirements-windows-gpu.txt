@@ -1,0 +1,2 @@
+# Windows独占环境安装，替代CPU wheel；不得覆盖其它任务共享Python环境。
+onnxruntime-directml==1.24.4

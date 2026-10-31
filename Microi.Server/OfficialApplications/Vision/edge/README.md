@@ -1,0 +1,97 @@
+# 视觉巡检节点
+
+节点承担媒体上传、受控转码、人员检测、经授权的人脸特征和异步行为复核。
+区域、员工/邀请、离岗、考勤和报告事实保存在当前租户的接口引擎中。
+原有 Microi.Vision 图片/样本匹配链路继续独立工作。
+
+## 技术选择
+
+| 部件 | 用途 | 固定来源 |
+|---|---|---|
+| YOLOX + ONNX Runtime | 人员/手机目标与重叠分块检测 | Megvii-BaseDetection/YOLOX，Apache-2.0 |
+| IoU 高低分关联 | 当前镜头匿名轨迹 | 本应用规则；不称为完整 ByteTrack 或员工身份 |
+| OpenCV YuNet + SFace | 人脸检测、五点对齐、模板匹配 | opencv/opencv_zoo，分别核验代码与权重许可 |
+| Qwen3-VL 4B + Ollama | 手机使用、安全帽、疑似拍摄复核 | QwenLM/Qwen3-VL；本地运行，不调用云模型 |
+| MediaMTX | RTSP → HLS / 可选 WHEP | bluenviron/mediamtx v1.21.3，MIT |
+| FFmpeg / imageio-ffmpeg | MPEG-PS/HEVC 等私有录像转 H.264 | 原始文件只读，播放副本在媒体目录；留意所用 FFmpeg 构建许可 |
+
+本机使用原生节点与 Ollama 访问 GPU，避免占用 Docker Desktop 所在盘的大量镜像空间。
+Docker 不是功能前置；生产部署需给媒体/模型单独的数据盘，并配置 HTTPS 反向代理。
+没有登记的物理摄像头、实际手机或标注集不能声明已验收。
+
+## 安装和启动
+
+Python 3.12，安装 `requirements.txt`。Windows显卡在独占环境安装 `requirements-windows-gpu.txt`，
+启动加 `--provider directml`；不要把DirectML wheel覆盖到其它任务的共享Python环境。模型按 `models.lock.json` 下载并验 SHA-256；
+不将权重、视频、人脸照片、登录态或密钥打入源码包。
+
+通过绑定当前租户的 `microi_manage_server_private_secret` 保存
+`Vision.Edge.SigningKey`，节点使用同一随机值（至少32字符）。需要跨域HTTPS节点时同处登记 `Vision.Edge.PublicBase`，
+前端只向该登记来源、当前站点或环回发送会话。密钥文件由节点服务账号独占，
+禁止放进应用源码、可下载目录或 URL。API AppSettings/容器环境变量不增加业务配置项。
+
+```powershell
+python edge/server.py --data D:/MicroiData/Vision/media `
+  --model D:/MicroiData/Vision/models/yolox_s.onnx `
+  --face-models D:/MicroiData/Vision/models `
+  --api https://api.example.com --tenant tenant1 `
+  --signing-key-file D:/MicroiData/Vision/private/signing.key `
+  --origin https://pc.example.com --port 61502
+```
+
+需要行为复核时启动固定本地模型，并加 `--ollama http://127.0.0.1:61504 --behavior-digest <已核验的64位SHA256>`。
+节点每次复核先检查已安装模型的digest，标签漂移时返回未知，不自动拉取其它模型。
+模型的真实 digest、硬件、延迟和场景指标记录在部署验收回执，不以模型自报置信度代替准确率。
+`--imports` 仅接受管理员启动时指定的只读录像目录；浏览器只拿到登记文件 Key，不能提交磁盘路径。
+
+## 监控网关
+
+MediaMTX 只绑定环回地址；HLS 使用 `127.0.0.1:61506`。生产配置使用随机内部读写凭据，
+节点私有streams文件的gateway.user/password与读账号一致，不使用any匿名读。
+在 MediaMTX 私有配置中登记摄像头 RTSP 来源，在节点 `--streams streams.json` 中配置对应名称：
+
+```json
+{"streams":[{"id":"workshop-01","name":"车间入口","path":"workshop-01","allowedRoleIds":["当前租户授权角色Id"]}]}
+```
+
+监控源默认仅管理员可看，普通人员按显式allowedUserIds/allowedRoleIds授权；
+本机登记录像目录仅向管理员开放。
+工作台选择“监控视频流”，刷新并选择登记源后连接。
+节点核验 DiyToken 后签发5分钟播放票据，代取指定路径，摄像头密码不返回前端。
+若源为 H.265 而目标浏览器不支持，先由受控 FFmpeg 服务转 H.264，再推入 MediaMTX。
+NVIDIA节点验证驱动和NVENC后可用 `--encoder nvenc` 加快录像转换；默认CPU保持跨平台兼容。
+浏览器也可播放管理员提供的不含摄像头凭据的 HTTPS HLS/WHEP 入口；必须启用相应 CORS。
+WHEP 需要完整 ICE 连通性与 HTTPS 信令，不能只凭一个播放 URL 宣称海康设备已接通。
+
+手机使用同源 HTTPS `/vision-edge` 反向代理到节点，允许视频 Range、较长上传超时和受控请求体。
+手机里的 `127.0.0.1` 指手机自身；不能把电脑环回地址当成手机节点。
+
+## 协议和资源边界
+
+- 所有上传、检测、人员和登记源接口继续使用当前租户 DiyToken；Token 续签向浏览器传回。
+- `/assets` 流式接收原始字节，不把大视频整体 Base64 放入内存；最多8GiB、每用户最多2项处理中。
+- 启动时未完成作业标记失败；不会把中断当成功。媒体库可查看和删除完成/失败副本。
+- 上传/转码前检查磁盘空间；源协议只允许本地文件格式，不能从视频载荷读取任意网络 URL。
+- 图片按真实请求流、编码长度、像素和尺寸限制；权重严格校验固定哈希。
+- `/detect` 签名当前帧；`/review` 验原帧签名和图片哈希，单独复核，后台只追加事件。
+- 人脸模板在同一接口引擎内加解保护，普通人员列表不返回向量或密文；原始人脸图片不落盘。
+- 录像开始时间与签名新鲜度分开；断流、跳播、身份未知不补造员工离岗事实。
+- 私有媒体默认保留在节点盘上；由使用者在录像库删除，运维应按实际用途设置磁盘保留计划。
+
+## 验收
+
+```text
+npm ci
+npm test
+npm run build
+python -m unittest discover -s tests -p test_edge.py
+node tests/live-mcp.cjs       # 显式配置MCP profile与测试密钥文件，创建并清理随机测试记录
+```
+
+`tests/browser.e2e.cjs` 的 `run` 接受当前受保护会话 Token、测试入口、私有录像夹具与输出目录，
+测试结束关闭自己创建的浏览器。Token 只在调用进程内传递，不能写回执。
+分别记录真实录像闭环、模拟摄像头、录像回推 RTSP、真正手机/海康设备和独立标注集结果。
+行为复核逐人裁剪，远景头部像素不足时安全帽状态强制未知，手机/拍摄正例还需可见手机目标佐证。
+签名证明节点推理和归属，不等同独立硬件采集证明；观测统计不能当作不可篡改的考勤凭证。
+Precision/Recall/F1、身份 FAR/FRR、未知占比、P50/P95/P99、离岗次数和时长误差必须分项报告。
+无正例的类别、低质量人脸、未实测设备和未部署节点保持“未验收”。

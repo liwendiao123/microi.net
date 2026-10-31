@@ -1,0 +1,20 @@
+[
+  {
+    "file": "platform-vision-runtime.js",
+    "source": "Microi.Server/OfficialApplications/Resource/platform-vision-runtime.js",
+    "bytes": 59941,
+    "sha256": "7927bd5d426d11dac6d4cd18b6cefc0061949244f584a5dde3a5e942bdcc4746"
+  },
+  {
+    "file": "platform-vision-ai-worker.js",
+    "source": "Microi.Server/OfficialApplications/Resource/platform-vision-ai-worker.js",
+    "bytes": 20540,
+    "sha256": "7578a4a576ec7774370ca79224359e4c6dea0d1a1f375ab0b995e58ad59942fe"
+  },
+  {
+    "file": "microi-vision.manifest.json",
+    "source": "AI-Project/microi/vision/microi-vision.manifest.json",
+    "bytes": 45463,
+    "sha256": "d5c80a66664eed5d51d4da547e6daf090175d6a029c4e3bc3dde457b82e793e0"
+  }
+]

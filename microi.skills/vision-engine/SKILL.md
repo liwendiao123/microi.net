@@ -118,6 +118,41 @@ var voted = await V8.Vision.Stabilize({
 
 ## 视频入口
 
+### 视频巡检模式（v1.5）
+
+`microi-vision/workbench` 保留图片模式，增加录像/手机摄像头/登记监控源巡检。
+责任源码为 `Microi.Server/OfficialApplications/Vision`，规范由
+`OfficialApplications/Resource/vision-release.json` 锁定；旧 AI-Project 镜像不作为新版本发布源。
+
+- 两张新增表 `mci_vision_monitor_session`、`mci_vision_person` 与 Managed
+  `platform-vision-monitor` 通过 MCP Manifest 升级；不新增 .NET 定制迁移或业务 Controller。
+- `Create/Read/Close/Bootstrap/Process/Review` 管理本人会话；
+  `People/SavePerson/ClearFace/EnrollFace/MatchFaces` 管理准入与受保护模板。
+- 受信边缘节点只解码/转码/推理，DiyToken 向当前租户核验身份；媒体票据短期有效。
+  RTSP 只来自节点登记的 MediaMTX 路径，摄像头凭据不进入浏览器、普通 V8 或日志。
+- 检测帧 HMAC 绑定 owner、tenant、session、sequence、媒体时刻和新鲜度；
+  `Process` 以数据库 Revision CAS 保存，重复/乱序不重复积分。
+  签名使用真实原子 `V8.Method.HmacSha256Sign(observation, key)`，返回 Base64。
+  节点密钥在 `V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']`，通过
+  `microi_manage_server_private_secret` 配置，禁止进入源码。
+- `Review` 只追加原视频时刻的行为事件，不重放考勤积分、不替换当前检测框。
+  一个节点同时最多一项行为复核；人员检测保持独立，不等待大模型完成。
+- 工位不绑定人员时叫“工位占用率”；绑定后才叫“员工在岗率”。
+  身份不明不能替指定员工算在岗，跳播/断流/无效帧前后间隔为未知。
+  录像覆盖率用全片时长作分母，观测区间取并集；倒退识别必须新开会话，不能重复累计同一段离岗。
+- 历史录像的 `rules.recordedAt` 与媒体时间决定邀请核验时刻；签名新鲜度仍由 wallTimeMs 决定。
+- YuNet/SFace 等实际人脸检测和五点对齐后才生成模板；宽高不足80像素、模糊、
+  多人录入不合格。合格未匹配人脸只能产生未登记复核线索，不直接驱动门禁或处罚。
+- 人员/手机/安全帽/拍摄分别标注评估；无正例、未知和模拟视频不能证明90%识别率。
+  具体边缘协议与验收见责任源码 `edge/README.md` 和
+  [架构与验收](references/architecture-and-acceptance.md)。
+
+已有通用 MCP 的 `microi_get_db_schema`、`microi_plan_system`、
+`microi_generate_system`、`microi_validate_system`、`microi_save_engine_code`、
+`microi_run_engine`、私有源码同步和 V3 发布工具已覆盖这条链路；无需增加绕过权限的摄像头工具。
+`platform-vision-ai-worker` 延迟重试用 `await System.Threading.Tasks.Task.Delay(ms)`，
+不能调用不存在的 `V8.Action.Sleep`。
+
 前端使用 `getUserMedia` 并按 `FrameIntervalMs` 取帧，必须提供开启、暂停、继续、立即识别当前帧和关闭操作；每次打开摄像头生成新的 `StreamSessionId`，每帧递增 `FrameSequence`。自动连续模式允许跳过相同画面，人工主按钮必须显式绕过前端去重以提交当前帧。可信边缘宿主将 RTSP/WebRTC 解码为 `IAsyncEnumerable<MicroiVisionExtractParam>` 后调用 `RecognizeFramesAsync`。Microi.Vision 不直接连接调用方提交的 RTSP URL，不保存摄像头账号，不承担流媒体服务器职责。
 
 打开摄像头、`getUserMedia`、`video.play()`、关闭和组件卸载之间必须使用递增操作令牌或等价取消机制。关闭时先同步写入关闭态并使旧操作失效，再停止轨道和清空 `srcObject`；不能等待媒体清理完成后才改 UI，否则快速关闭会被较早的异步打开流程反向覆盖。移动控件或条件渲染按钮可在 `pointerdown` 立即执行停止语义，并对随后 `click` 做短时去重，防止 DOM 重排吞掉关闭操作。
