@@ -148,7 +148,11 @@ printf '%s  %s\n' 184568ed03289a84ca5eedaa98252abb4f030157ab8aa4ee996f05270ad41a
 <details class="mci-docker-detail">
 <summary>已有环境怎样更新？</summary>
 
-使用上方第 ② 条命令。修复器先备份 Compose、容器元数据及旧镜像，只重建 API / Web；保留数据库、Redis、MongoDB、MinIO、外部服务和全部数据卷。失败会尝试恢复旧镜像，更新期间有短暂中断。
+使用上方第 ② 条命令，一键更新/修复 **API 与 Web 前端**。修复器先备份 Compose、容器元数据及旧镜像；保留数据库、Redis、MongoDB、MinIO、外部服务和全部数据卷。失败会尝试恢复旧镜像，更新期间有短暂中断。
+
+普通帐号会在步骤 1 之前请求一次 `sudo`；没有 sudo 时先用 `su -` 切到 root。遇到 `mkdir: Permission denied`，先核对执行账号和目标目录权限，不要重新安装或删除数据。
+
+提示“数据库连接串被截断”时，先核对原 Compose 备份和 API 的数据库连接，再使用修复命令恢复；不要重新导入空库。
 
 Microi.Panel / 旧 Microi.Ops 正在运行时，先确认无活动任务并切为手动；不要让面板任务、旧 Watchtower 与命令行救援同时更新。原本关闭的自动更新器不会被开启。
 

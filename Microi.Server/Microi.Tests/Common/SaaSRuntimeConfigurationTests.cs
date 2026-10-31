@@ -680,7 +680,10 @@ public class SaaSRuntimeConfigurationTests
         Assert.Contains("mkdir: Permission denied", dockerDocument);
         Assert.DoesNotContain("APP_DIR=/microi/compose/microi-install-app", dockerDocument);
 
-        var quickCommands = dockerDocument.IndexOf("### ⭐ 最重要的 3 条命令", StringComparison.Ordinal);
+        // 文档可调整层级和装饰；仍要求真实标题存在，并严格保留安装、修复、移除与资源保护的顺序。
+        var quickHeading = Regex.Match(dockerDocument, @"(?m)^#{2,3} (?:⭐ )?最重要的 3 条命令(?:\s|$)");
+        Assert.True(quickHeading.Success, "Docker 文档必须在标题中突出三条关键命令。");
+        var quickCommands = quickHeading.Index;
         var installCommand = dockerDocument.IndexOf("bash install-microi.sh", quickCommands, StringComparison.Ordinal);
         var repairCommand = dockerDocument.IndexOf("bash install-microi.sh --repair-app", installCommand, StringComparison.Ordinal);
         var removeCommand = dockerDocument.IndexOf(
