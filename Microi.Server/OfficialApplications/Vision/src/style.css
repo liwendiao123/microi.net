@@ -31,7 +31,7 @@
   --vision-info-surface: #eef0ff;
   --vision-info-text: #4f56a6;
   min-height: var(--micro-app-available-height, 100%);
-  min-width: 320px;
+  min-width: 0;
   padding: clamp(18px, 2.6vw, 34px);
   color: var(--vision-ink);
   background:

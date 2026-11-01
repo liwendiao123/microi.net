@@ -21,7 +21,7 @@
 <script setup lang="ts">
 import {onMounted,reactive,ref} from 'vue'
 import {edgeRequest,monitorAction} from '../monitor-api'
-import {fileToBase64} from '../vision-api'
+import {facePhotoToBase64 as fileToBase64} from '../vision-api'
 const props=defineProps<{edge:string;zones:Array<{id:string;name:string}>}>()
 const people=ref<any[]>([]),error=ref(''),message=ref(''),busy=ref(false),consent=ref(false),selected=ref(''),faceInput=ref<HTMLInputElement|null>(null)
 const local=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -36,4 +36,5 @@ onMounted(load)
 </script>
 <style scoped>
 .identity{background:var(--vision-soft);color:var(--vision-ink);border:1px solid var(--vision-line);border-radius:10px;padding:12px;max-height:420px;overflow:auto}.identity header{display:flex;justify-content:space-between;align-items:start}.identity h2{font-size:16px;margin:0}.identity p,.identity small{font-size:12px;color:var(--vision-muted);line-height:1.5}.identity-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.identity form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.identity label{font-size:12px;display:flex;flex-direction:column;gap:4px}.identity input,.identity select,.identity button{font:inherit;background:var(--vision-surface);color:var(--vision-ink);border:1px solid var(--vision-line);border-radius:6px;padding:7px;min-width:0}.identity fieldset{grid-column:1/-1;border:1px solid var(--vision-line);font-size:12px}.identity fieldset label,.identity .consent{flex-direction:row;align-items:center}.people article{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--vision-line);padding:8px 0}.people article>div{display:flex;flex-direction:column;flex:1}.people button{font-size:11px}.identity .consent{margin:10px 0}.identity button{cursor:pointer}.identity button:disabled{opacity:.5}.identity [role=alert]{color:#b32c2c}@media(max-width:800px){.identity-grid{grid-template-columns:1fr}.identity form{grid-template-columns:1fr}.identity{max-height:55vh}}
+@media(pointer:coarse),(max-width:800px){.identity button,.identity input:not([type=checkbox]),.identity select{min-height:44px;box-sizing:border-box}.identity input,.identity select{font-size:16px}.identity .consent{min-height:44px}.identity input[type=checkbox]{width:22px;height:22px;flex:none}.people article{flex-wrap:wrap}.people article>div{min-width:120px}.identity header{flex-wrap:wrap;gap:8px}}
 </style>

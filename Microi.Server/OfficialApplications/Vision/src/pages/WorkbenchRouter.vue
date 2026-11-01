@@ -19,4 +19,5 @@ const mode=ref('video')
 </script>
 <style scoped>
 .vision-mode-root{height:100%;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}.vision-workbench-modes{display:flex;gap:6px;flex:none}.vision-workbench-modes button{border:1px solid var(--vision-line);border-radius:8px;background:var(--vision-surface);color:var(--vision-ink);padding:7px 14px;font:inherit;cursor:pointer}.vision-workbench-modes button[aria-pressed=true]{background:var(--vision-primary);color:var(--vision-on-primary)}
+@media(pointer:coarse),(max-width:800px){.vision-workbench-modes button{min-height:44px}}
 </style>

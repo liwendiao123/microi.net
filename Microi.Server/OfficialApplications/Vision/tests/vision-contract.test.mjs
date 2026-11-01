@@ -115,7 +115,8 @@ test('workbench exposes camera, upload, face consent, enrollment, and source sta
 
 test('workbench uses the neutral product name and follows the host theme contract', () => {
   assert.equal(appManifest.name, '视觉引擎')
-  assert.equal(appManifest.version, 'v1.5.0')
+  assert.equal(appManifest.version, 'v1.7.0')
+  assert.equal(appManifest.version, 'v'+JSON.parse(readFileSync(resolve(appRoot,'package.json'),'utf8')).version)
   assert.match(app, /const applicationName = "视觉引擎"/)
   assert.doesNotMatch(app, /Microi 视觉识别|MICROI VISION|吾码平台/)
   assert.match(app, /data-mci-ui-root="microi-vision"/)

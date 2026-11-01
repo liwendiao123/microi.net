@@ -239,6 +239,18 @@ export async function fileToBase64(file: Blob): Promise<string> {
   })
 }
 
+export async function facePhotoToBase64(file:Blob):Promise<string>{
+  // 手机照片先缩到人脸模型所需分辨率；减少中继流量，原图只在浏览器内存中存在。
+  const url=URL.createObjectURL(file),image=new Image()
+  try{
+    await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(Error('无法解码这张照片，请使用JPEG、PNG或WebP'));image.src=url})
+    const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas')
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext('2d')!.drawImage(image,0,0,canvas.width,canvas.height)
+    for(const quality of [.9,.75,.6]){const data=canvas.toDataURL('image/jpeg',quality).split(',')[1];if(data&&data.length<=1300000)return data}
+    throw Error('照片内容过大，请裁剪为清晰的单人正面照')
+  }finally{URL.revokeObjectURL(url);image.src=''}
+}
+
 export function isTerminalVisionStatus(status: VisionStatus): boolean {
   return !['Received', 'AiPending'].includes(status)
 }

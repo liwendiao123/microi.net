@@ -20,5 +20,5 @@ async function connect(profile='microi_itdos_api_microi_net') {
   async function call(name,args){const r=await rpc('tools/call',{name,arguments:args});if(r.isError)throw Error(r.content?.find(x=>x.type==='text')?.text||'MCP error');return r}
   return {call,close(){child.stdin.end();child.kill()},tools:list.tools};
 }
-function unpack(r){for(const c of r.content||[])if(c.type==='text'){try{return JSON.parse(c.text)}catch{const m=c.text.match(/```json\s*([\s\S]*?)```/);if(m)return JSON.parse(m[1])}}throw Error('MCP response is not JSON')}
+function unpack(r){for(const c of r.content||[])if(c.type==='text'){try{return JSON.parse(c.text)}catch{const a=c.text.indexOf('```json'),b=c.text.lastIndexOf('```');if(a>=0&&b>a)return JSON.parse(c.text.slice(a+7,b));const j=c.text.indexOf('{');if(j>=0)try{return JSON.parse(c.text.slice(j))}catch{}}}throw Error('MCP response is not JSON')}
 module.exports={connect,unpack,root,hash};

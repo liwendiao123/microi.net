@@ -1,5 +1,6 @@
 import {getMicroiContext,microiV8} from './microi'
 import {normalizeEdgeBase} from './edge-origin.js'
+import {relayRequest} from './relay-client'
 let registeredEdgeOrigin=''
 export function registerEdgeBase(value:string){if(!value)return;const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('租户视觉节点登记无效');registeredEdgeOrigin=u.origin}
 
@@ -10,10 +11,12 @@ export async function monitorAction(action:string,payload:Record<string,unknown>
 }
 
 export function edgeBase(value:string) {
+  if(value==='platform')return getMicroiContext().apiBase.replace(/\/$/,'')
   return normalizeEdgeBase(value,location.origin,registeredEdgeOrigin)
 }
 
 export async function edgeRequest(base:string,path:string,options:RequestInit={}) {
+  if(base==='platform')return relayRequest(path,options)
   const context=getMicroiContext()
   const token=microiV8.getToken?.()||context.token
   const r=await fetch(edgeBase(base)+path,{...options,headers:{Authorization:`Bearer ${String(token||'')}`,osclient:context.osClient,...options.headers}})
@@ -23,4 +26,4 @@ export async function edgeRequest(base:string,path:string,options:RequestInit={}
   return await r.json()
 }
 
-export function defaultEdgeBase(){return ['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:61502':`${location.origin}/vision-edge`}
+export function defaultEdgeBase(){return ['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:61502':'platform'}

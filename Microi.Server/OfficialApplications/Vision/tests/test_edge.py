@@ -4,6 +4,21 @@ from unittest.mock import patch
 import httpx
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('vision_edge',ROOT/'edge/server.py');edge=importlib.util.module_from_spec(spec);spec.loader.exec_module(edge)
+relay_spec=importlib.util.spec_from_file_location('vision_relay',ROOT/'edge/relay.py');relay=importlib.util.module_from_spec(relay_spec);relay_spec.loader.exec_module(relay)
+
+class RelayRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_authorization_is_cleared_before_next_exchange(self):
+        async def response(_):return httpx.Response(200,json={'Code':1002,'Msg':'private diagnostic must not be stored'})
+        node=relay.Relay(None,{'api':'https://example.test','tenant':'tenant-a'});node.token='expired'
+        async with httpx.AsyncClient(transport=httpx.MockTransport(response)) as client:
+            with self.assertRaises(RuntimeError):await node.call(client,'NodeClaim')
+        self.assertEqual(node.token,'');self.assertEqual(node.config['relay_last_error'],'RelayRejected:NodeClaim:1002')
+
+    async def test_rotated_token_is_kept_and_job_reply_is_available(self):
+        async def response(_):return httpx.Response(200,json={'Code':1,'Data':{'Jobs':[]}},headers={'authorization':'Bearer rotated'})
+        node=relay.Relay(None,{'api':'https://example.test','tenant':'tenant-a'});node.token='previous'
+        async with httpx.AsyncClient(transport=httpx.MockTransport(response)) as client:self.assertEqual(await node.call(client,'NodeClaim'),{'Jobs':[]})
+        self.assertEqual(node.token,'rotated')
 
 class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -105,5 +120,78 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
         with edge.db() as c:c.execute('INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,'tenant-a','owner-a','test','Ready','',time.time(),1,1,'RegisteredFile'))
         r=await self.client.delete('/assets/'+asset)
         self.assertEqual(r.status_code,200);self.assertFalse(folder.exists());self.assertEqual(original.read_bytes(),b'original')
+
+    async def test_relay_upload_checks_chunks_owner_and_idempotent_commit(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;edge.transcode=lambda *_:None
+        raw=b'private-fixture'*150;digest=hashlib.sha256(raw).hexdigest()
+        begun=await self.client.post('/uploads',json={'name':'手机录像.mp4','bytes':len(raw)})
+        self.assertEqual(begun.status_code,200);asset=begun.json()['id']
+        body={'index':0,'data':base64.b64encode(raw).decode(),'sha256':digest}
+        self.assertEqual((await self.client.post(f'/uploads/{asset}/part',json={**body,'sha256':'0'*64})).status_code,400)
+        self.assertEqual((await self.client.post(f'/uploads/{asset}/commit',json={})).status_code,409)
+        for _ in range(2):self.assertEqual((await self.client.post(f'/uploads/{asset}/part',json=body)).status_code,200)
+        changed=raw.replace(b'p',b'P');self.assertEqual((await self.client.post(f'/uploads/{asset}/part',json={**body,'data':base64.b64encode(changed).decode(),'sha256':hashlib.sha256(changed).hexdigest()})).status_code,409)
+        for _ in range(2):self.assertEqual((await self.client.post(f'/uploads/{asset}/commit',json={})).status_code,200)
+        self.assertEqual((edge.CONFIG['data']/asset/'source.bin').read_bytes(),raw)
+        self.assertFalse((edge.CONFIG['data']/asset/'parts').exists())
+        cancelled=await self.client.post(f'/uploads/{asset}/cancel',json={})
+        self.assertFalse(cancelled.json()['cancelled']);self.assertEqual((edge.CONFIG['data']/asset/'source.bin').read_bytes(),raw)
+        with self.assertRaises(Exception):edge.owned(asset,'another-user')
+
+    async def test_cancel_partial_upload_releases_quota_without_touching_original(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        first=(await self.client.post('/uploads',json={'name':'partial.mp4','bytes':10})).json()['id']
+        await self.client.post('/uploads',json={'name':'second.mp4','bytes':10})
+        self.assertEqual((await self.client.post('/uploads',json={'name':'third.mp4','bytes':10})).status_code,429)
+        for _ in range(2):self.assertTrue((await self.client.post(f'/uploads/{first}/cancel',json={})).json()['cancelled'])
+        self.assertFalse((edge.CONFIG['data']/first/'parts').exists())
+        self.assertEqual((await self.client.post('/uploads',json={'name':'third.mp4','bytes':10})).status_code,200)
+
+    async def test_idle_chunks_and_expired_review_frames_are_actually_reclaimed(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        asset=(await self.client.post('/uploads',json={'name':'idle.mp4','bytes':10})).json()['id'];metadata=edge.CONFIG['data']/asset/'upload.json'
+        import json
+        value=json.loads(metadata.read_text());value['touched']=time.time()-901;metadata.write_text(json.dumps(value))
+        edge.REVIEW_FRAMES['expired']={'image':'private-frame','owner':'owner-a','expires':time.monotonic()-1}
+        edge.REVIEW_FRAMES['active']={'image':'active-frame','owner':'owner-a','expires':time.monotonic()+60}
+        try:
+            edge.sweep_private_state();self.assertNotIn('expired',edge.REVIEW_FRAMES);self.assertIn('active',edge.REVIEW_FRAMES)
+            self.assertEqual(edge.owned(asset,'owner-a')['status'],'Failed');self.assertFalse(metadata.exists())
+        finally:edge.REVIEW_FRAMES.clear()
+
+    def test_analysis_remux_preserves_source_and_produces_seekable_full_frame(self):
+        import subprocess
+        asset='c'*32;folder=edge.CONFIG['data']/asset;folder.mkdir();source=folder/'source.bin'
+        subprocess.run([edge.imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x240:rate=15','-t','1','-c:v','libx264','-f','mpegts',str(source),'-y'],check=True,timeout=20)
+        before=hashlib.sha256(source.read_bytes()).hexdigest()
+        self.assertTrue(edge.prepare_analysis(asset,source));self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),before)
+        frame=edge.decode_image(edge.asset_frame({'id':asset,'source':'File','name':'fixture'},.5))
+        self.assertEqual(frame.shape[:2],(240,320));self.assertGreater(float(frame.std()),20)
+        self.assertFalse((folder/'analysis.pending.mp4').exists())
+
+    def test_frame_extraction_never_random_seeks_registered_ps_original(self):
+        from types import SimpleNamespace
+        asset='d'*32;folder=edge.CONFIG['data']/asset;folder.mkdir();(folder/'analysis.mp4').write_bytes(b'indexed')
+        with patch.object(edge.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'frame')) as call:
+            edge.asset_frame({'id':asset,'source':'RegisteredFile','name':'customer.ps'},10)
+            command=call.call_args.args[0];self.assertIn(str(folder/'analysis.mp4'),command);self.assertNotIn('customer.ps',' '.join(command));self.assertIn('file,pipe',command)
+
+    async def test_http_header_cannot_impersonate_internal_relay_actor(self):
+        r=await self.client.get('/assets',headers={'vision_relay_actor':'{"Id":"admin","Level":9999}','x-vision-relay-actor':'admin'})
+        self.assertEqual(r.status_code,401)
+
+    async def test_relay_media_playlist_and_resource_are_owner_bound(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;asset='b'*32
+        with edge.db() as c:c.execute('INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,'tenant-a','owner-a','fixture','Ready','',time.time(),9.5,142,'File'))
+        response=await self.client.get(f'/relay-media/{asset}/index.m3u8')
+        self.assertEqual(response.status_code,200);self.assertIn('#EXTINF:1.500,',response.text);self.assertIn('segment-2.ts',response.text)
+        self.assertEqual((await self.client.get(f'/relay-media/{asset}/segment-3.ts')).status_code,404)
+        async def other(_):return 'owner-b'
+        edge.identity=other
+        self.assertEqual((await self.client.get(f'/relay-media/{asset}/index.m3u8')).status_code,404)
 
 if __name__=='__main__':unittest.main()

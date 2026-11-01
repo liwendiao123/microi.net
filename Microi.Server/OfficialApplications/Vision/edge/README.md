@@ -63,8 +63,13 @@ NVIDIA节点验证驱动和NVENC后可用 `--encoder nvenc` 加快录像转换�
 浏览器也可播放管理员提供的不含摄像头凭据的 HTTPS HLS/WHEP 入口；必须启用相应 CORS。
 WHEP 需要完整 ICE 连通性与 HTTPS 信令，不能只凭一个播放 URL 宣称海康设备已接通。
 
-手机使用同源 HTTPS `/vision-edge` 反向代理到节点，允许视频 Range、较长上传超时和受控请求体。
-手机里的 `127.0.0.1` 指手机自身；不能把电脑环回地址当成手机节点。
+手机默认使用“平台 HTTPS 中继”，节点仅出站连接，无需公网端口。页面本身仍须可信HTTPS和摄像头授权；手机里的 `127.0.0.1` 指手机自身。
+
+管理员通过Microi原生访问密钥能力创建有到期日的节点凭据：`scopes` 为 `page:open`、`api-engine:run`；`allowedApiEngineKeys` 只允许 `platform-vision-edge-relay`，不授予表单读写；允许页面与回跳页面为当前视觉工作台，表名范围仅登记 `mci_vision_edge_job`。由实际用户自己的DiyToken创建，不共用本机节点的凭据。MCP需先获取规范化授权摘要，再以相同载荷及摘要创建；用户已授权配置时由AI完成该工具闭环。
+
+一次性明文仅保存为安装用户的DPAPI密文：在Windows运行 `pwsh -File edge/Set-RelayCredential.ps1 -ConfigPath <private/node.json>`，在隐藏输入中粘贴访问密钥；不得把明文放命令行、JSON配置、源码或聊天回执。安装目录需包含 `server.py` 与 `relay.py`。精确重启登记的视觉节点后，`/health` 中 `relayOnline=true` 表示出站连接成功；凭据到期/吊销后明确离线，需由管理员轮换。
+
+分片为512KiB、4个客户端通道，每段SHA-256，最终合并前检查全部分段；取消上传回收未提交分片，已接管合并/转码的录像仍可在库中查询。失去浏览器的未完成上传可在录像库取消，或由节点在15分钟无进展后回收；复核原始帧在110秒到期后按15秒周期从内存回收。播放采用短期私有HLS，录像识别仍提取原始分辨率帧。节点/反向代理可继续按原方式直连；选择反向代理时允许Range、较长上传超时和受控请求体。
 
 ## 协议和资源边界
 

@@ -6,9 +6,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-monitor
- * Version: v1.1.1
+ * Version: v1.1.2
  * Function:
- * - 受信边缘节点签名帧驱动视频巡检；保存区域/离岗区间/在岗率，按租户保护人脸模板及员工访客准入。
+ * - 默认全画面视频巡检、工位时序统计与授权人员核验
  */
 
 var p=JSON.parse(JSON.stringify(V8.Param||{})), user=V8.CurrentUser||{};
@@ -88,7 +88,7 @@ try {
   var found=readSession();if(found)return {Code:1,Data:publicSession(found)};
   if(!/^[A-Za-z0-9_-]{1,80}$/.test(String(p.SessionNo||'')))return {Code:0,Msg:'会话编号无效。'};
   if(!['File','Camera','Gateway'].includes(p.SourceKind))return {Code:0,Msg:'视频来源类型无效。'};
-  var rules=validateRules(p.Rules);
+  var rules=withDefaultMonitoringRules(p.Rules);
   var row={SessionNo:p.SessionNo,Title:String(p.Title||'视频巡检').slice(0,120),SourceKind:p.SourceKind,AssetId:String(p.AssetId||'').slice(0,80),RulesJson:JSON.stringify(rules),StateJson:JSON.stringify(initialState()),ResultJson:'null',Revision:0,Status:'Active'};
   var added=V8.FormEngine.AddFormData(table,row,V8.DbTrans);if(Number(added.Code)!==1)return added;
   return {Code:1,Data:publicSession(readSession())};
@@ -120,9 +120,10 @@ try {
   grants=JSON.parse(JSON.stringify(accessRows.Data||[])).map(g=>({subjectId:String(g.Id),kind:String(g.Kind),enabled:Number(g.Enabled)===1,from:Date.parse(g.ValidFrom),until:Date.parse(g.ValidUntil),zoneIds:plain(g.ZoneIds,[])}));
  }
  var stepped;
+ var effectiveRules=plain(current.RulesJson,{});effectiveRules.historicalVideo=String(current.SourceKind)==='File';
  if(action==='Review'){
   // 迟到的行为复核只追加原媒体时刻的事件，绝不重放考勤积分或替换当前跟随框。
-  var reviewed=stepMonitoring(initialState(),frame,plain(current.RulesJson,{}),grants).result;
+  var reviewed=stepMonitoring(initialState(),frame,effectiveRules,grants).result;
   for(var event of reviewed.events.filter(e=>['PhoneUse','NoHelmet','PossiblePhotography'].includes(e.kind))){
    event.key=event.zoneId+':'+event.kind+':review-'+frame.sequence+'-'+event.personId;
    event.box=(reviewed.people.find(x=>x.id===event.personId)||{}).box;
@@ -130,7 +131,7 @@ try {
   }
   state.events=state.events.slice(-1000);state.lastResult.events=state.events;
   stepped={state:state,result:state.lastResult};
- }else stepped=stepMonitoring(state,frame,plain(current.RulesJson,{}),grants);
+ }else stepped=stepMonitoring(state,frame,effectiveRules,grants);
  var update={Id:current.Id,StateJson:JSON.stringify(stepped.state),ResultJson:JSON.stringify(stepped.result),Revision:Number(current.Revision||0)+1};
  // 数据库Revision条件更新是跨API节点的最终并发门禁，不依赖进程内锁或客户端自报结果。
  var changed=V8.Db.FromSql('UPDATE mci_vision_monitor_session SET StateJson=@p0, ResultJson=@p1, Revision=@p2, UpdateTime=@p3 WHERE Id=@p4 AND UserId=@p5 AND Revision=@p6 AND Status=@p7')

@@ -1,9 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validateRules,contains,stepMonitoring,initialState,accessDecision} from '../src/monitoring-rules.js';
+import {validateRules,withDefaultMonitoringRules,contains,stepMonitoring,initialState,accessDecision} from '../src/monitoring-rules.js';
 const points=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
 const rules={confirmSeconds:0,graceSeconds:2,maxGapSeconds:3,zones:[{id:'station',name:'装配工位',kind:'Workstation',points}]};
 const human={label:'person',score:0.95,box:{x:.3,y:.2,w:.2,h:.5}};
+test('直接开启巡检默认全画面，无需画区或录像日期',()=>{const r=withDefaultMonitoringRules();assert.equal(r.zones.length,1);assert.equal(r.zones[0].automatic,true);assert.equal(contains(r.zones[0].points,.01,.99),true);assert.equal(r.recordedAt,undefined);assert.equal(stepMonitoring(initialState(),{time:0,sequence:1,detections:[human]},r).result.people.length,1);});
+test('历史录像缺少发生日期时准入保持未知，不使用观看时间判定违规',()=>{const r={...rules,historicalVideo:true,zones:[{...rules.zones[0],kind:'Restricted'}]};const a=stepMonitoring(initialState(),{time:30,sequence:1,wallTimeMs:Date.now(),detections:[{...human,subjectId:'visitor',identityQuality:'Qualified'}]},r,[]);assert.ok(a.result.events.every(e=>e.kind!=='UnauthorizedEntry'));});
+test('默认全画面可生成安全帽与拍摄复核事件，手机目标仍不等于玩手机',()=>{const r=withDefaultMonitoringRules();const a=stepMonitoring(initialState(),{time:0,sequence:1,detections:[{...human,helmet:false,photographing:true,phonePresent:true,behaviorScore:.95}]},r);assert.deepEqual(a.result.events.map(e=>e.kind).sort(),['NoHelmet','PossiblePhotography']);});
 function run(sequence){let state=initialState(),result;for(let i=0;i<sequence.length;i++){const [time,visible,extra={}]=sequence[i];({state,result}=stepMonitoring(state,{time,sequence:i,valid:true,detections:visible?[human]:[],...extra},rules));}return {state,result};}
 test('没有有效区域或退化多边形不能保存',()=>{assert.throws(()=>validateRules({zones:[{id:'a',kind:'Workstation',points:[{x:0,y:0},{x:.5,y:0},{x:1,y:0}]}]}));assert.throws(()=>validateRules({...rules,graceSeconds:NaN}));});
 test('区域边界、内外及凹多边形',()=>{assert.equal(contains(points,0,.5),true);assert.equal(contains(points,1.1,.5),false);assert.equal(contains([{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:.5,y:.5},{x:0,y:1}],.5,.9),false);});

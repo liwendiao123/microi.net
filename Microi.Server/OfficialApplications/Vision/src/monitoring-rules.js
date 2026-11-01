@@ -1,4 +1,9 @@
 // 工位统计只累计连续、有效的媒体时间；暂停、跳播和采集故障不制造离岗事实。
+export function withDefaultMonitoringRules(input={}){
+  const defaults={graceSeconds:3,confirmSeconds:1,maxGapSeconds:5,monitorHelmet:true,monitorPhotography:true,...input}
+  if(!defaults.zones?.length)defaults.zones=[{id:'whole-frame',name:'全画面工位',kind:'Workstation',automatic:true,points:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]}]
+  return validateRules(defaults)
+}
 export function validateRules(input) {
   // 不先JSON序列化数值；NaN/Infinity会被序列化成null并错误落入默认值。
   const rules = { ...(input || {}), zones: (input?.zones || []).map(z => ({...z, points:z.points?.map(p=>({...p}))})) };
@@ -117,11 +122,13 @@ export function stepMonitoring(previous, frame, rulesInput, grants=[]) {
     const events=[];
     for(const person of members) {
       // 历史录像按录像开始时间核验当时的邀请；签名新鲜度仍由独立wallTimeMs校验。
-      const access=accessDecision(person,grants,rule.id,rules.recordedAt?Date.parse(rules.recordedAt)+frame.time*1000:frame.wallTimeMs||0);
+      // 历史录像缺少发生时间时仍可巡检，但访客时段授权只能待核验，不能套用观看时刻。
+      const access=rules.historicalVideo&&!rules.recordedAt?'Unknown':accessDecision(person,grants,rule.id,rules.recordedAt?Date.parse(rules.recordedAt)+frame.time*1000:frame.wallTimeMs||0);
       if(rule.kind==='Restricted' && access!=='Authorized')events.push({kind:access==='Unauthorized'?'UnauthorizedEntry':access==='Unregistered'?'UnregisteredEntry':'IdentityUnknown',personId:person.id});
       if(person.phoneUse===true && person.behaviorScore>=0.8)events.push({kind:'PhoneUse',personId:person.id});
-      if(rule.kind==='Helmet' && person.helmet===false && person.behaviorScore>=0.8)events.push({kind:'NoHelmet',personId:person.id});
-      if(rule.kind==='NoPhotography' && person.photographing===true && person.behaviorScore>=0.8)events.push({kind:'PossiblePhotography',personId:person.id});
+      const primaryStation=rules.zones.find(z=>z.kind==='Workstation')?.id===rule.id;
+      if((rule.kind==='Helmet'||primaryStation&&rules.monitorHelmet&&!rules.zones.some(z=>z.kind==='Helmet')) && person.helmet===false && person.behaviorScore>=0.8)events.push({kind:'NoHelmet',personId:person.id});
+      if((rule.kind==='NoPhotography'||primaryStation&&rules.monitorPhotography&&!rules.zones.some(z=>z.kind==='NoPhotography')) && person.photographing===true && person.behaviorScore>=0.8)events.push({kind:'PossiblePhotography',personId:person.id});
     }
     for(const e of events) {
       const key=`${rule.id}:${e.kind}:${e.personId}`;

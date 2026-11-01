@@ -25,6 +25,8 @@ FACE_DETECTOR=None
 FACE_RECOGNIZER=None
 INFER_LOCK=asyncio.Lock()
 REVIEW_LOCK=asyncio.Lock()
+REVIEW_FRAMES={}
+MEDIA_SEGMENTS={}
 
 @contextmanager
 def db():
@@ -44,6 +46,11 @@ def init_storage():
         c.execute("UPDATE media SET status='Failed',error='节点重启，转码未完成' WHERE status IN ('Receiving','Processing')")
 
 async def identity(request):
+    actor=request.scope.get('vision_relay_actor')
+    if actor:
+        # 只接受同进程中继适配器注入的可信scope；互联网请求无法设置ASGI scope。
+        request.state.user=actor
+        return str(actor['Id'])
     token=request.headers.get('authorization','')
     if token.lower().startswith('bearer '):token=token[7:]
     tenant=request.headers.get('osclient','')
@@ -124,6 +131,8 @@ def extract_faces(encoded,detections=None):
 async def signed_backend(request,payload):
     payload.update(owner=await identity(request),tenant=CONFIG['tenant'],wallTimeMs=round(time.time()*1000),model='opencv-sface-2021dec')
     observation=json.dumps(payload,ensure_ascii=False,separators=(',',':'));signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode()
+    if request.scope.get('vision_relay_actor'):
+        return {'__backend':{'Action':payload['action'],'Observation':observation,'Signature':signature}}
     async with httpx.AsyncClient(timeout=30) as client:
         r=await client.post(CONFIG['api']+'/apiengine/platform-vision-monitor',headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
     body=r.json()
@@ -230,6 +239,19 @@ async def behavior(image,detected):
     except (httpx.HTTPError,ValueError,KeyError,TypeError):detected['behaviorError']='行为模型响应未通过校验，本帧未完成的行为未知'
     return detected
 
+def prepare_analysis(asset_id,source):
+    target=CONFIG['data']/asset_id/'analysis.mp4'
+    if target.is_file():return True
+    if shutil.disk_usage(CONFIG['data']).free<source.stat().st_size+2*1024**3:return False
+    pending=target.with_name('analysis.pending.mp4')
+    # 海康PS随机seek可能落在无参考帧的P帧上。顺序读一次并无损重封装MP4，生成正确关键帧索引。
+    command=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','file','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts,matroska,webm,avi,h264,hevc','-i',str(source),'-map','0:v:0','-c:v','copy','-an','-movflags','+faststart',str(pending),'-y']
+    try:
+        result=subprocess.run(command,capture_output=True,timeout=1200)
+        if result.returncode or not pending.is_file() or pending.stat().st_size==0:return False
+        pending.replace(target);return True
+    finally:pending.unlink(missing_ok=True)
+
 def transcode(asset_id,source):
     target=CONFIG['data']/asset_id/'playback.mp4'
     try:
@@ -243,19 +265,93 @@ def transcode(asset_id,source):
         cmd+=['-movflags','+faststart',str(target),'-y']
         r=subprocess.run(cmd,capture_output=True,timeout=12*3600)
         if r.returncode or not target.exists(): raise RuntimeError('媒体解码失败，请检查文件完整性/私有编码')
+        prepare_analysis(asset_id,source)
         cap=cv2.VideoCapture(str(target));fps=cap.get(cv2.CAP_PROP_FPS);frames=cap.get(cv2.CAP_PROP_FRAME_COUNT);cap.release()
         with db() as c:c.execute("UPDATE media SET status='Ready',duration=?,frames=? WHERE id=?",(frames/fps if fps else 0,int(frames),asset_id))
     except Exception as e:
         with db() as c:c.execute("UPDATE media SET status='Failed',error=? WHERE id=?",('录像转换未完成，请检查节点、磁盘和编码器配置。',asset_id))
 
+def asset_frame(row,seconds):
+    source=CONFIG['data']/row['id']/'analysis.mp4'
+    if not source.is_file():source=CONFIG['data']/row['id']/'playback.mp4'
+    r=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-threads','2','-protocol_whitelist','file,pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts,matroska,webm,avi,h264,hevc','-ss',str(seconds),'-i',str(source),'-frames:v','1','-vf',r'scale=min(3840\,iw):-2','-f','image2pipe','-c:v','mjpeg','-q:v','2','pipe:1'],capture_output=True,timeout=20)
+    if r.returncode or not r.stdout or len(r.stdout)>8*1024**2:raise ValueError('录像帧解码失败')
+    return base64.b64encode(r.stdout).decode()
+
+def media_segment(asset_id,index):
+    key=(asset_id,index)
+    if key in MEDIA_SEGMENTS:return MEDIA_SEGMENTS[key]
+    source=CONFIG['data']/asset_id/'playback.mp4';gpu=CONFIG.get('encoder')=='nvenc'
+    cmd=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-threads','2','-filter_threads','2','-ss',str(index*4),'-i',str(source),'-t','4','-map','0:v:0','-an','-vf',r'scale=-2:min(720\,ih)','-c:v','h264_nvenc' if gpu else 'libx264','-b:v','1000k','-maxrate','1300k','-bufsize','1300k','-g','60','-bf','0','-f','mpegts','-mpegts_copyts','1','-output_ts_offset',str(index*4),'pipe:1']
+    r=subprocess.run(cmd,capture_output=True,timeout=18)
+    if r.returncode or not r.stdout or len(r.stdout)>2*1024**2:raise ValueError('播放分段未生成')
+    while MEDIA_SEGMENTS and sum(map(len,MEDIA_SEGMENTS.values()))+len(r.stdout)>32*1024**2:MEDIA_SEGMENTS.pop(next(iter(MEDIA_SEGMENTS)))
+    MEDIA_SEGMENTS[key]=r.stdout
+    return r.stdout
+
+async def relay_media(asset_id:str,resource:str,request:Request):
+    # 该路径必须经过普通身份验证/可信ASGI scope；不使用永久公开媒体地址。
+    row=owned(asset_id,await identity(request))
+    if row['status']!='Ready':raise HTTPException(409,'媒体未就绪')
+    if resource=='index.m3u8':
+        count=math.ceil(row['duration']/4)
+        playlist='#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n'
+        playlist+=''.join(f'#EXTINF:{min(4,row["duration"]-i*4):.3f},\nsegment-{i}.ts\n' for i in range(count))+'#EXT-X-ENDLIST\n'
+        return Response(playlist,media_type='application/vnd.apple.mpegurl')
+    match=re.fullmatch(r'segment-(\d{1,6})\.ts',resource)
+    if not match or int(match[1])*4>=row['duration']:raise HTTPException(404,'播放分段不存在')
+    try:content=await asyncio.get_running_loop().run_in_executor(MEDIA_POOL,media_segment,asset_id,int(match[1]))
+    except ValueError:raise HTTPException(502,'媒体分段尚不可播放')
+    return Response(content,media_type='video/mp2t')
+
 @asynccontextmanager
 async def lifespan(app):
     init_storage();load_model()
-    yield
-    POOL.shutdown(wait=False,cancel_futures=True)
-    MEDIA_POOL.shutdown(wait=False,cancel_futures=True)
+    relay_task=None
+    if CONFIG.get('relay_credential'):
+        from relay import Relay
+        relay_task=asyncio.create_task(Relay(app,CONFIG).run())
+    maintenance_task=asyncio.create_task(maintain_private_state())
+    try:yield
+    finally:
+        maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
+        if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
+        REVIEW_FRAMES.clear()
+        POOL.shutdown(wait=False,cancel_futures=True)
+        MEDIA_POOL.shutdown(wait=False,cancel_futures=True)
+
+def discard_upload(asset_id):
+    if not re.fullmatch(r'[a-f0-9]{32}',asset_id):raise ValueError('上传编号无效')
+    folder=CONFIG['data']/asset_id;parts=folder/'parts'
+    if folder.is_symlink() or parts.is_symlink() or (parts.exists() and any(p.is_symlink() for p in parts.iterdir())):raise ValueError('上传目录包含意外链接')
+    with db() as c:
+        changed=c.execute("UPDATE media SET status='Failed',error='上传已取消或长时间未继续' WHERE id=? AND status='Receiving'",(asset_id,)).rowcount
+    if changed:
+        if parts.exists():shutil.rmtree(parts)
+        (folder/'upload.json').unlink(missing_ok=True)
+    return bool(changed)
+
+def sweep_private_state():
+    # 到期主动回收内存，不能只禁止引用而把原始帧留到下一次识别。
+    for key in list(REVIEW_FRAMES):
+        if REVIEW_FRAMES[key]['expires']<=time.monotonic():REVIEW_FRAMES.pop(key,None)
+    with db() as c:receiving=c.execute("SELECT id FROM media WHERE status='Receiving' AND source='File'").fetchall()
+    for row in receiving:
+        metadata=CONFIG['data']/row['id']/'upload.json'
+        if metadata.is_file():
+            try:
+                meta=json.loads(metadata.read_text())
+                if time.time()-meta.get('touched',meta['expires']-86400)>900:discard_upload(row['id'])
+            except (OSError,ValueError,KeyError):continue
+
+async def maintain_private_state():
+    while True:
+        await asyncio.sleep(15)
+        try:sweep_private_state()
+        except (OSError,sqlite3.Error):CONFIG['maintenance_error']='私有临时数据回收未完成'
 
 app=FastAPI(title='Vision Edge',lifespan=lifespan)
+app.get('/relay-media/{asset_id}/{resource}')(relay_media)
 
 async def bounded_json(request,limit=13*1024**2):
     # Content-Length可省略或伪造，因此按实际流累计限制，避免chunked请求耗尽内存。
@@ -282,7 +378,7 @@ async def renewed_session(request,call_next):
     return response
 
 @app.get('/health')
-async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None}
+async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
@@ -329,6 +425,10 @@ async def detect(request:Request):
     body=await bounded_json(request)
     media_row=owned(body['assetId'],owner) if body.get('assetId') else None
     if media_row and (media_row['status']!='Ready' or not isinstance(body.get('time'),(int,float)) or not 0<=body['time']<=media_row['duration']+.25):raise HTTPException(400,'媒体尚未就绪或时间超出录像范围')
+    if media_row:
+        # 录像直接从节点提取原分辨率帧，避免手机画布缩图导致小手机/安全帽丢失。
+        try:body['image']=await asyncio.get_running_loop().run_in_executor(POOL,asset_frame,media_row,body['time'])
+        except (ValueError,cv2.error):raise HTTPException(400,'该时刻无法解码出有效录像帧')
     if INFER_LOCK.locked():raise HTTPException(429,'视觉节点正在处理上一帧，请降低识别频率')
     async with INFER_LOCK:
         started=time.monotonic()
@@ -339,6 +439,7 @@ async def detect(request:Request):
             faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body['image'],result['detections'])
             if faces:
                 matched=await signed_backend(request,{'action':'MatchFaces','faces':faces,'consent':True})
+                if matched.get('__backend'):result['__backend']=matched['__backend']
                 for face in faces:result['detections'][face['index']]['identityQuality']='QualifiedUnmatched'
                 for person in matched.get('Matches',[]):
                     if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:v for k,v in person.items() if k!='index'})
@@ -350,6 +451,12 @@ async def detect(request:Request):
         if media_row:observation.update(assetId=media_row['id'],videoDuration=media_row['duration'])
         result['observation']=json.dumps(observation,ensure_ascii=False,separators=(',',':'))
         result['signature']=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),result['observation'].encode(),hashlib.sha256).digest()).decode()
+        # 原始帧只保留在有界内存里供同用户异步复核，不落盘、不回传给浏览器。
+        for cached in list(REVIEW_FRAMES):
+            if REVIEW_FRAMES[cached]['expires']<time.monotonic():REVIEW_FRAMES.pop(cached,None)
+        while REVIEW_FRAMES and sum(len(v['image']) for v in REVIEW_FRAMES.values())+len(body['image'])>24*1024**2:REVIEW_FRAMES.pop(next(iter(REVIEW_FRAMES)))
+        frame_id=secrets.token_hex(16);REVIEW_FRAMES[frame_id]={'owner':owner,'image':body['image'],'expires':time.monotonic()+110}
+        result['reviewFrameId']=frame_id
         return result
 
 @app.post('/review')
@@ -360,7 +467,9 @@ async def review(request:Request):
     if not hmac.compare_digest(signature,str(body.get('signature',''))):raise HTTPException(400,'复核帧签名无效')
     frame=json.loads(original)
     if frame.get('owner')!=owner or frame.get('tenant')!=CONFIG['tenant'] or abs(time.time()*1000-frame.get('wallTimeMs',0))>120000:raise HTTPException(400,'复核帧归属或时间无效')
-    if frame.get('imageSha256')!=hashlib.sha256(str(body.get('image','')).encode()).hexdigest():raise HTTPException(400,'复核图片与检测帧不一致')
+    cached=REVIEW_FRAMES.get(body.get('reviewFrameId'))
+    if cached and cached['owner']==owner and cached['expires']>time.monotonic():body['image']=cached['image']
+    if frame.get('imageSha256')!=hashlib.sha256(str(body.get('image','')).encode()).hexdigest():raise HTTPException(400,'复核图片与检测帧不一致或已过期')
     async with REVIEW_LOCK:
         result=await behavior(body['image'],{'detections':frame['detections']})
         frame.update(action='Review',detections=result['detections'],wallTimeMs=round(time.time()*1000))
@@ -403,6 +512,66 @@ async def upload(request:Request):
         with db() as c:c.execute("UPDATE media SET status='Failed',error='上传中断' WHERE id=?",(asset,))
         if source.exists():source.unlink()
         raise
+
+@app.post('/uploads')
+async def begin_upload(request:Request):
+    owner=await identity(request);body=await bounded_json(request,4096);length=body.get('bytes');name=body.get('name')
+    if type(length)!=int or not 0<length<=MAX_UPLOAD or not isinstance(name,str) or not 1<=len(name)<=240:raise HTTPException(400,'上传文件信息无效')
+    admit_media(owner,length)
+    asset=secrets.token_hex(16);folder=CONFIG['data']/asset;folder.mkdir();(folder/'parts').mkdir()
+    (folder/'upload.json').write_text(json.dumps({'bytes':length,'partBytes':524288,'expires':time.time()+86400,'touched':time.time()}))
+    with db() as c:c.execute('INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,CONFIG['tenant'],owner,name,'Receiving','',time.time(),0,0,'File'))
+    return {'id':asset,'partBytes':524288,'parts':math.ceil(length/524288)}
+
+@app.post('/uploads/{asset_id}/part')
+async def upload_part(asset_id:str,request:Request):
+    owner=await identity(request);body=await bounded_json(request,750000);row=owned(asset_id,owner)
+    if row['status']!='Receiving':raise HTTPException(409,'上传已结束')
+    folder=CONFIG['data']/asset_id;meta=json.loads((folder/'upload.json').read_text());index=body.get('index')
+    if meta['expires']<time.time() or type(index)!=int or not 0<=index<math.ceil(meta['bytes']/meta['partBytes']):raise HTTPException(400,'上传分段无效或已过期')
+    try:raw=base64.b64decode(body.get('data',''),validate=True)
+    except (ValueError,TypeError):raise HTTPException(400,'上传分段编码无效')
+    expected=min(meta['partBytes'],meta['bytes']-index*meta['partBytes'])
+    if len(raw)!=expected or hashlib.sha256(raw).hexdigest()!=body.get('sha256'):raise HTTPException(400,'上传分段长度或校验不匹配')
+    part=folder/'parts'/f'{index}.part'
+    if part.exists() and part.read_bytes()!=raw:raise HTTPException(409,'同一分段内容发生变化')
+    if not part.exists():
+        if shutil.disk_usage(CONFIG['data']).free<2*1024**3:raise HTTPException(507,'视觉节点磁盘空间不足')
+        temporary=part.with_suffix('.pending');temporary.write_bytes(raw);temporary.replace(part)
+    meta['touched']=time.time();(folder/'upload.json').write_text(json.dumps(meta))
+    return {'saved':True,'index':index}
+
+@app.post('/uploads/{asset_id}/cancel')
+async def cancel_upload(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    # 合并/转码一旦已接管，取消不能删除其输入；用户仍可在录像库查询结果。
+    if row['status']!='Receiving':return {'cancelled':row['status']=='Failed','status':row['status']}
+    return {'cancelled':discard_upload(asset_id),'status':'Failed'}
+
+@app.post('/uploads/{asset_id}/commit')
+async def commit_upload(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    if row['status'] in ('Processing','Ready'):return {'id':asset_id,'status':row['status']}
+    if row['status']!='Receiving':raise HTTPException(409,'上传不可提交')
+    folder=CONFIG['data']/asset_id;meta=json.loads((folder/'upload.json').read_text());count=math.ceil(meta['bytes']/meta['partBytes'])
+    if any(not (folder/'parts'/f'{i}.part').is_file() for i in range(count)):raise HTTPException(409,'上传分段不完整')
+    with db() as c:
+        acquired=c.execute("UPDATE media SET status='Processing' WHERE id=? AND status='Receiving'",(asset_id,)).rowcount
+    if not acquired:raise HTTPException(409,'录像已提交或取消')
+    def assemble():
+        with (folder/'source.bin').open('wb') as target:
+            for i in range(count):
+                with (folder/'parts'/f'{i}.part').open('rb') as part:shutil.copyfileobj(part,target,1024*1024)
+        if (folder/'source.bin').stat().st_size!=meta['bytes']:raise ValueError('录像大小不匹配')
+        # 仅回收本次上传的临时分段；源文件保留供节点转码/复核。
+        for i in range(count):(folder/'parts'/f'{i}.part').unlink()
+        (folder/'parts').rmdir();(folder/'upload.json').unlink()
+    try:await asyncio.get_running_loop().run_in_executor(MEDIA_POOL,assemble)
+    except (OSError,ValueError):
+        with db() as c:c.execute("UPDATE media SET status='Failed',error='上传合并未完成，请重新上传' WHERE id=?",(asset_id,))
+        raise HTTPException(400,'上传合并未完成，请重新上传')
+    MEDIA_POOL.submit(transcode,asset_id,folder/'source.bin')
+    return {'id':asset_id,'status':'Processing'}
 
 @app.get('/imports')
 async def imports(request:Request):
@@ -464,6 +633,8 @@ async def playback(asset_id:str,request:Request):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b');parser.add_argument('--behavior-digest');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
     key=pathlib.Path(args.signing_key_file).read_text().strip()
+    relay_credential=pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
+    if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
     CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,provider=args.provider,encoder=args.encoder)

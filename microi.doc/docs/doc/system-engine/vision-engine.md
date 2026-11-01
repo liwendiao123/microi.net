@@ -283,7 +283,7 @@ AI 回退关闭时返回 `Unmatched`，不产生外部模型调用。调用失�
 
 ## 应用商城交付
 
-“视觉引擎”官方应用包应包含 5 张表、字段与索引、4 个表单事件、7 个父子菜单、管理员权限、5 个接口引擎、默认分类/策略数据，以及 `microi-vision` 微服务版本引用。安装后仍需要平台运行时版本包含 `Microi.Vision` 与 `V8.Vision`；只安装应用包不能替代 .NET/NuGet/Docker 升级。
+“视觉引擎”v1.6.0官方应用包包含5张基础图片表、2张巡检/人员表、1张中继技术槽位表及相应字段/索引，保留7个父子菜单和默认分类/策略数据；接口为7个Managed核心和1个CreateIfMissing个性化Hook，并绑定 `microi-vision` 微服务版本。节点运行槽位、录像、密钥、员工和巡检会话不作为种子数据交付。安装后仍需要平台运行时包含 `Microi.Vision` 与 `V8.Vision`；只安装应用包不能替代 .NET/NuGet/Docker 升级。
 
 应用包必须声明：
 
@@ -295,6 +295,9 @@ AI 回退关闭时返回 `Unmatched`，不产生外部模型调用。调用失�
       "platform-vision-ai-worker": "Managed",
       "platform-vision-category-options": "Managed",
       "platform-vision-subject-options": "Managed",
+      "platform-vision-monitor": "Managed",
+      "platform-vision-edge-relay": "Managed",
+      "platform-vision-edge-media": "Managed",
       "platform-vision-custom-hook": "CreateIfMissing"
     }
   }
@@ -303,7 +306,51 @@ AI 回退关闭时返回 `Unmatched`，不产生外部模型调用。调用失�
 
 ## 上线验收清单
 
-- [ ] 当前租户 5 张表、全部字段、12 个业务索引和 7 个父子菜单均远端回读通过；
+### 直接开始与实时看板
+
+上传录像后点击“开启识别”即可，默认使用全画面工位；打开手机摄像头后自动开启。
+指定工位属于可选设置：点击“设置工位”，拖动矩形或点选两个对角，再点画面上的
+“应用工位”。“设置 → 恢复全画面”可取消自定义工位。无需先画区，录像发生时间
+也不再是普通巡检的必填项；仅历史访客授权时段核验需要准确的发生时间，缺失时
+该项保持待核验，不能使用观看时间判断违规。
+
+主界面持续展示工位状态、工位占用率/绑定员工在岗率、手机行为、安全帽、离岗次数、
+离岗总时长及逐次区间；拍摄行为和提醒在同页展示。未绑定员工时不能称为个人员工考勤。
+手机、安全帽和拍摄通过异步复核返回，并标注原录像时刻，尚未完成或细节不足时显示未知。
+
+浏览器用固定版本 MediaPipe/EfficientDet 在本机即时标记人员和手机目标，模型/WASM
+随微服务编译产物托管，不向模型提供商上传摄像头画面。远景录像采用重叠分区提高
+小目标可见度；轻量模型仍可能漏检，不能单凭一个手机目标认定玩手机或拍照。
+端侧结果仅作即时预览，录像正式统计和身份结果由节点签名及接口引擎校验保存。
+手持手机大幅移动时继续标人，工位计时暂记未知，避免移动镜头制造离岗。
+
+架构源码分工：`Microi.Server/Microi.Vision` 是闭源.NET内核；
+`OfficialApplications/Vision/src` 是Vue微服务，`engines` 是V8业务接口；
+`edge` 是另需部署的Python视频推理节点。发布前端应用或API镜像不等于安装了该节点。
+该工程由 `OfficialApplications/Resource/vision-release.json` 锁定，不存在第二份嵌套的
+`OfficialApplications/OfficialApplications` 源码根。
+
+### 手机 HTTPS 连接与私有录像播放
+
+视频巡检的“区域与规则 → 连接方式”可选择“平台 HTTPS 中继”。手机在可信 HTTPS 的吾码页面中打开摄像头；节点通过出站 HTTPS 领取请求，浏览器无需访问电脑的 `127.0.0.1`，也无需给本机开放公网端口。页面本身仍须满足浏览器的安全上下文和摄像头授权要求。已有反向代理或已登记的可信 HTTPS 节点可继续直连。
+
+中继复用 DiyToken、`platform-vision-edge-relay` 和 `platform-vision-edge-media`，不建立第二套身份。节点使用可吊销、有到期日、仅允许中继接口的用户访问密钥，兑换受限 DiyToken；Windows 原生节点将凭据存为当前安装用户的 DPAPI 密文 `private/relay.key.dpapi`。访问密钥须包含运行时要求的 `page:open` 以及 `api-engine:run`，不授予表单读写范围。密钥失效或节点离线时请求明确失败，不能回退为匿名识别。
+
+`mci_vision_edge_job` 只保存16个固定技术槽位和版本围栏，不保存图片或人脸特征；私有帧与结果存于短期加密缓存。视频按512KiB分片上传，每段校验SHA-256；节点保留原始视频，生成私有H.264播放副本。跨平台播放采用带短期票据的HLS，720p播放分段和原分辨率识别帧分开处理。检测从节点提取录像原始帧，异步行为复核引用同用户的短期内存帧，不重复上传原图。
+
+手机采用页面内播放与大画面模式，使SVG区域及识别框继续覆盖视频；iOS原生视频全屏不能承载页面叠加。开始画区会收起规则面板并定位画面，完成/撤销/取消控件保持可触达；竖屏、横屏和小屏控件至少44px。自动播放被浏览器阻止时，用户可点击“播放”继续。人员录入照片先在浏览器内缩放，原图不进入中继持久存储。
+
+以上中继依赖视觉应用 v1.6.0 资源和支持受控HTTP响应、受保护秘密与受限DiyToken的后端；发布、目标安装、节点连接和物理手机/海康设备验收分别记录。
+
+v1.6.1补齐上传取消与回收：传输中可取消，失去浏览器的未完成上传也可从录像库取消；节点在15分钟无分片进展后回收临时分片并释放名额。合并/转码已经接管时继续处理，用户可在录像库查询结果。原始复核帧在110秒到期后按15秒周期主动移出内存缓存；到期回收不依赖下一次识别。
+
+### 90%以上的验收口径
+
+`scripts/evaluate-accuracy.mjs` 对独立留出集按 `person / phoneUse / noHelmet / photography / unauthorizedEntry / workstationPresence` 分项验收。每项至少30个正例、30个反例和3组独立场景；准确率、精确率、召回率、特异度与有效输出覆盖率均须超过90%。未知输出仍在分母中，缺少拍摄正例、身份真值或某一类别时不得给出整体达标结论。该样本下限是验收门禁，不是统计充分性的保证；正式验收还应报告样本构成、置信区间与客户独立复核。
+
+输入标签格式为 `{protocol:"VisionAccuracy/1", split:"holdout", independentLabels:true, cases:[{id, capability, sourceSha256, group, expected:true, predicted:true}]}`；`predicted:null` 表示未知。人工必须真实确认独立标注，不能只填写布尔标记即称有了真值。离岗次数、区间与在岗率另外对照连续标注时间线验证误差，不能用单帧准确率替代时序统计验收。
+
+- [ ] 当前租户8张基础/巡检/技术表、全部声明字段/索引和7个父子菜单均远端回读通过；
 - [ ] `microi-vision/workbench` 的私有源码清单、公开构建清单、路由和哈希一致；
 - [ ] `V8.Vision.GetCapabilities()` 明确区分内置指纹和生产模型包；
 - [ ] 同一图片录入后再识别返回 `LocalMatched/Database`，相似度达到配置阈值；
