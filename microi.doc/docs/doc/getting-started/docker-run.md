@@ -485,17 +485,22 @@ sudo sh ./import-nas.sh
 #### 4. 启动三个服务
 
 ```sh
-cd /volume1/docker/microi-vision
-sudo docker compose config --quiet && sudo docker compose up -d
+sudo docker compose --project-directory /volume1/docker/microi-vision \
+  --env-file /volume1/docker/microi-vision/.env \
+  -f /volume1/docker/microi-vision/compose.yaml config --quiet && \
+sudo docker compose --project-directory /volume1/docker/microi-vision \
+  --env-file /volume1/docker/microi-vision/.env \
+  -f /volume1/docker/microi-vision/compose.yaml up -d
 ```
 
-常驻运行只使用 `compose.yaml`，不要加入导入专用的 `compose.prepare.yaml`。
+命令可在当前 SSH 目录执行，由 `sudo` 读取受保护的安装目录，无需普通用户先进入该目录或放宽目录权限。常驻运行只使用 `compose.yaml`，不要加入导入专用的 `compose.prepare.yaml`。
 
 #### 5. 检查就绪并验证实际页面
 
 ```sh
-cd /volume1/docker/microi-vision
-sudo docker compose ps
+sudo docker compose --project-directory /volume1/docker/microi-vision \
+  --env-file /volume1/docker/microi-vision/.env \
+  -f /volume1/docker/microi-vision/compose.yaml ps
 curl --fail --silent --show-error http://127.0.0.1:61507/health
 ```
 
