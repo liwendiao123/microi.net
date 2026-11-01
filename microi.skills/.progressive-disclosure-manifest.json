@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-31T11:33:19.235Z",
+  "generatedAt": "2026-11-01T04:52:38.990Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -763,11 +763,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "b1d316653efe33c31c9345eb66c4f7d989895994754650d2dc2e9ddb34d9164c",
-      "originalLines": 718,
-      "prefixSha256": "b633c0d7862eba78b4704aa17e9025dc1a66a65e1e7309fe880cff174072a7e3",
-      "prefixBytes": 6847,
-      "entryLines": 117,
+      "originalSha256": "2598a2f80157c6e49aefcab678a7013b719b43d9fd8a2986a4b4b79793c70729",
+      "originalLines": 722,
+      "prefixSha256": "97473c161a4a8ee9611544912efb6ad97ffc9159449d8c11c87c80df2f734ad2",
+      "prefixBytes": 7248,
+      "entryLines": 119,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -813,8 +813,8 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "a604e0838d5b7a5332aed7f965e836768281ef4fc55e94768d0cd6996df57ea6",
-          "lines": 267,
+          "sha256": "c85ae239b7d277bc100e083c31b0846b832f786b9734e9dbb21634c653c915be",
+          "lines": 269,
           "heading": "标准工作流"
         },
         {
@@ -866,6 +866,12 @@
           "path": "references/context-quality.md",
           "headings": [
             "质量优先的上下文与增量开发"
+          ]
+        },
+        {
+          "path": "references/delivery-pitfalls.md",
+          "headings": [
+            "交付易错项与证据门禁"
           ]
         }
       ]
@@ -1234,11 +1240,11 @@
       ]
     },
     "page-engine": {
-      "originalSha256": "b2e547f960bd473bdda7cc239927ac96b0e36828286c6b7d7d0d6697e762eafc",
-      "originalLines": 495,
-      "prefixSha256": "cec2b8b93a4a193187d1d184996bfeb9da97ec4c486ddef55c1b5de8f521e01d",
-      "prefixBytes": 6349,
-      "entryLines": 247,
+      "originalSha256": "f78874306dcf69d9d78a8afcab395cf0da0928f287549151454878ddb2543aea",
+      "originalLines": 498,
+      "prefixSha256": "80274e1eed95e3ea4816f244ee711ac92f4b43d2cb51798f2afd127728a92da0",
+      "prefixBytes": 6685,
+      "entryLines": 250,
       "chunks": [
         {
           "id": "page-engine-000",
