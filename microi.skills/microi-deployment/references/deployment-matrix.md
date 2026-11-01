@@ -25,6 +25,13 @@
 可选依赖如翻译服务、Ollama、Qdrant 只在相应能力启用时部署，不把演示编排无条件
 带入生产。
 
+视觉引擎使用独立 `vision/behavior/media` 三容器编排，复用吾码API、Web和数据库。
+服务器准备工具为 `Microi.Server/tools/vision-deployment/deploy.py`，详细操作原位维护在
+`docker-run.html#vision-engine-compose`。CPU/CUDA分别锁定已发布镜像digest；模型下载
+校验大小/SHA，配置私有挂载，手机走平台HTTPS中继。行为模型默认不启用，独立准确率
+验收与基础部署就绪分别记录。Ollama设置 `OLLAMA_NOPRUNE=true`，模型导入期间临时RW，
+结束恢复RO；备份整个模型目录及注册清单。更多模型/许可边界读取 `vision-engine`。
+
 ## 配置归类
 
 | 配置 | 原则 |

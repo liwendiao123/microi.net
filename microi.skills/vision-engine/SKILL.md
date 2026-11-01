@@ -135,6 +135,16 @@ v1.9.0 起禁止在巡检浏览器持续执行人员模型；手机仅采集、�
 RF-DETR Large候选、YuNet/SFace和Qwen3-VL本地复核须分别锁定权重来源与许可；
 预训练可直接推理不等于场景准确率达标，行为无正例或人脸无身份真值时不得声明90%。
 节点Compose按vision/behavior/media三项部署，API/PC继续复用；必须报告实际容器与复用原生服务的区别。
+服务器准备入口为 `Microi.Server/tools/vision-deployment/deploy.py`，官网原位文档
+`/doc/getting-started/docker-run.html#vision-engine-compose`。它生成一个三服务Compose，
+要求Linux root、空目标目录、已发布镜像摘要和当前租户受限节点密钥；现有租户增设节点
+使用 `--signing-key-file` 复用签名，不能覆盖当前租户密钥使原节点失效。模型固定下载地址、
+大小和SHA，保留原配置及媒体，运行模型只读挂载。Ollama必须设置 `OLLAMA_NOPRUNE=true`，
+避免启动清理未注册的已下载权重；导入阶段暂时可写且无论成功失败恢复只读。
+官方Instruct GGUF导入明确指定 `renderer=qwen3-vl-instruct`、视觉projector和stop token，
+使用独立模型别名，记录实际manifest digest；备份整个模型目录（包含manifests-v2）。
+默认行为关闭；启用须有绑定摘要的独立留出集回执，不能把导入成功、JSON有效或少量样图
+当成90%验收。服务器部署包通过官方MCP公有CDN发布并独立校验，应用私有源码与部署包分开。
 FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效性，出现明显漏检不得发布。
 异步行为模型需限制图片、上下文、输出与GPU占用；超时/格式错误保持未知，不能把复核链路可调用当作动作识别达标。
 

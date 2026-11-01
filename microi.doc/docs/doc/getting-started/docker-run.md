@@ -62,7 +62,7 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 
 **核心环境**：主数据库 · Redis · MongoDB · MinIO · Microi API · Microi Web。可复用已有 MySQL / MinIO。
 
-**附加能力**：服务器运维面板、OCR、翻译。附加能力失败只警告，不回滚已就绪的核心平台。
+**附加能力**：服务器运维面板、OCR、翻译。[视觉引擎使用独立三服务编排](#vision-engine-compose)。附加能力失败只警告，不回滚已就绪的核心平台。
 
 </div>
 
@@ -315,7 +315,7 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 :::: warning 不再推荐安装 Ollama、nomic-embed-text 和 Qdrant
 对于 Microi吾码默认的 **NL2SQL、NL2V8、在线 AI 数据分析与 AI 编程** 场景，平台内置的“**大模型关键词扩展 + 当前用户权限范围内的 Schema/Skill 搜索 + 精确表/字段回读**”已经完整替代原来的 **Ollama + `nomic-embed-text` + Qdrant** 方案。一键安装脚本已固定跳过这三项：安装更快、资源占用更低，也不会连接或同步向量数据库。
 
-页面末尾仍保留 Ollama 与 Qdrant 的手动编排，仅用于已有项目兼容、独立本地模型实验，或经过实际召回评测后确认必须使用向量库的特殊场景；它们不是新装环境的推荐依赖。
+Ollama 与 Qdrant 不是核心平台的新装依赖。下方视觉引擎的 Ollama 专门承担本地图片行为复核，与上述 Schema 搜索链路不同；视觉编排不需要 Qdrant。
 ::::
 
 </details>
@@ -340,6 +340,130 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 缺少 `getent`、依赖不在同一网络或地址异常时会明确停止，不冒充修复完成。
 
 > 该命令不会删除或重建主数据库、Redis、MongoDB、MinIO 容器，不会删除它们的数据目录或 Docker volume，也不会改动客户已有 MySQL/MinIO 服务，更不会执行 `docker compose down -v`。API、Web 前端重建时会有短暂中断。宝塔标准编排目录存在而应用编排仅位于 `/microi/compose` 时，修复器会把已经完整解析的应用配置恢复到宝塔目录后再重建，使编排重新可管理。
+
+</details>
+
+## 视觉引擎服务器编排 {#vision-engine-compose}
+
+已有吾码 API / Web 的服务器，通过**一个 Compose 项目、三个常驻容器**增加视觉能力。
+浏览器负责采集和显示，模型推理在服务器执行；手机通过吾码 HTTPS 中继连接，无需访问节点公网端口。
+
+| 服务 | 组件与职责 | 对外访问 |
+| --- | --- | --- |
+| `vision` | RF-DETR Large 人员/手机目标、YuNet/SFace 人脸、录像处理与签名观测 | 仅服务器环回 `61507` |
+| `behavior` | Ollama + Qwen3-VL-4B-Instruct，异步复核安全帽、手机使用与疑似拍摄 | 仅编排内网 |
+| `media` | MediaMTX，接入已登记 RTSP，提供节点内部 HLS | 仅编排内网 |
+
+工位、离岗次数/时长、人员授权及统计仍由吾码接口引擎处理，复用现有数据库和 Redis。
+员工模板需要授权录入；全画面检测可以直接开启，指定工位区域是可选项。
+
+::: warning 部署就绪与识别达标分别验收
+当前发布提供可运行的模型与接入链路，尚未证明所有行为在客户场景超过 90%。
+人员检测可直接推理；行为复核默认关闭，完成独立标注集验收后再启用。
+看不清、模型超时和未知状态不能算作正常，也不能仅凭手机目标判断“玩手机”或已按下快门。
+:::
+
+<details class="mci-docker-detail">
+<summary>展开视觉引擎的配置、启动与验收步骤</summary>
+
+### 1. 下载部署包并准备服务器
+
+目标环境为 **Linux x86_64、rootful Docker、Compose 2.30+、Python 3.11+**。
+CUDA 模式还需要可用的 NVIDIA 驱动和 Container Toolkit；按照
+[Docker GPU 配置说明](https://docs.docker.com/compose/how-tos/gpu-support/)核验设备。
+CPU 模式可运行同一检测模型；并发、内存、显存与延迟以目标服务器实测为准。
+模型与镜像首次准备需要联网，运行推理不调用云模型；媒体目录另预留录像容量。
+
+部署工具包：[下载视觉引擎服务器部署包 v1.9.2](https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip)（42,170 字节）。包内提供 `deploy.py`、固定模型清单、许可证说明与节点构建源码。
+
+```bash
+curl -fL 'https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip' -o microi-vision-server.zip
+echo '01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa  microi-vision-server.zip' | sha256sum -c -
+python3 -m zipfile -e microi-vision-server.zip ./microi-vision-installer
+cd microi-vision-installer/microi-vision-deployment
+```
+
+### 2. 绑定当前租户并生成编排
+
+先在当前租户安装/更新商城的“视觉引擎”。通过该租户管理员创建有到期日的节点访问密钥，
+权限限定 `page:open`、`api-engine:run`；接口只允许 `platform-vision-edge-relay`，
+页面与回跳路径为 `/micro-app/iTdos/microi-vision/workbench`（将 `iTdos` 换成实际租户），
+表范围仅为 `mci_vision_edge_job`。可由吾码 MCP 的 `microi_create_my_access_key` 完成创建与回读。
+
+以 root 在服务器执行；替换 API、前端域名和租户标识。命令会隐藏输入节点访问密钥，
+为每次新安装生成独立签名密钥与媒体内网密码，并创建单个 `compose.yaml`。
+已有目录会被拒绝，防止覆盖在用配置。已有租户增加节点时，使用
+`--signing-key-file /private/existing-signing.key` 复用该租户的现有签名密钥。
+
+```bash
+python3 deploy.py init --root /opt/microi-vision \
+  --api https://api.example.com --tenant tenant1 --origin https://pc.example.com \
+  --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2-cuda@sha256:6d7544b532484e513485f84010b7204939714506a8e4580a2a43716550868d4d'
+python3 deploy.py fetch-models --root /opt/microi-vision
+```
+
+无 NVIDIA GPU 时将 `--provider` 改为 `cpu`，镜像改为
+`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10`。
+下载器逐文件校验固定大小与 SHA-256，正确的已有模型直接复用。
+
+将 `/opt/microi-vision/runtime/private/signing.key` 的值通过管理员安全入口写入
+**系统设置 → 安全与服务接入 → `Vision.Edge.SigningKey`**，或使用同租户
+`microi_manage_server_private_secret`。保留密钥文件私有权限，不发送到聊天或普通日志。
+已有节点共用该租户签名配置时，须先安排密钥迁移，不能直接覆盖使其它节点失效。
+
+### 3. 启动与检查
+
+```bash
+python3 deploy.py import-behavior --root /opt/microi-vision
+cd /opt/microi-vision
+docker compose config --quiet
+docker compose up -d
+docker compose ps
+curl --fail http://127.0.0.1:61507/health
+```
+
+导入工具只在注册模型期间把模型目录设为可写，完成或失败后恢复只读挂载。
+固定使用官方 Instruct GGUF 与 `qwen3-vl-instruct` renderer；不依赖可能指向 Thinking 的泛用标签。
+`OLLAMA_NOPRUNE=true` 防止首次启动清理尚未注册的模型。
+模型导入回执写入 `behavior-import.json`，导入成功不自动启用行为判断。
+
+健康结果应有 `ready=true`、`identityModelReady=true`、`relayOnline=true`；
+CUDA 部署另确认 `providers` 含 `CUDAExecutionProvider`。随后从实际手机 HTTPS 页面打开摄像头、
+切换前后镜头，再上传私有录像检查播放、跟随框和工位统计。
+`behaviorModelConfigured=false` 是尚未验收行为模型的明确状态。
+
+### 4. 接监控与启用通过验收的行为模型
+
+摄像头 RTSP 地址与口令仅写入 `runtime/private/mediamtx.yml` 的命名 `paths`。
+在 `runtime/private/streams.json` 登记同名路径、显示名称和授权角色/用户；
+媒体内部来源为 `http://media:8888`，初始化生成的读账号在两份配置中一致。
+H.265 监控须先确认浏览器解码能力，必要时经受控 FFmpeg 转为 H.264；
+MediaMTX 转发成功不代表任意海康型号已实测。
+
+按[视觉引擎验收方法](../system-engine/vision-engine.md)建立独立留出集。
+安全帽、手机使用、疑似拍摄各自保留正例、反例、未知与原视频时间，分别计算准确率、
+精确率、召回率、特异度和覆盖率，未知保留在验收分母中。
+工具的 `enable-behavior` 要求回执绑定已导入模型摘要、独立留出集及各项超过 90% 的指标；
+回执格式见包内 README，其真实性仍须由交付责任人核验。
+
+```bash
+python3 /path/to/microi-vision-installer/deploy.py enable-behavior \
+  --root /opt/microi-vision --acceptance /private/behavior-acceptance.json
+cd /opt/microi-vision
+docker compose up -d --force-recreate vision
+```
+
+### 升级、备份与许可
+
+模型、媒体、私有配置和整个 `runtime/ollama-models` 目录分别持久化；
+Ollama 的模型注册清单也在该目录中，不能只备份 `blobs`。
+升级前记录当前镜像摘要与编排，停止本项目写入后备份媒体和私有配置。
+新版本通过验收后再替换固定镜像摘要；失败恢复原编排与对应配置，不删除媒体卷。
+
+RF-DETR 只使用锁定的 Apache-2.0 Large 权重，YuNet 为 MIT，SFace 与官方
+[Qwen3-VL Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF)为 Apache-2.0；
+Ollama、MediaMTX 为 MIT。保留包内第三方通知，FFmpeg 的实际构建包含 GPL 组件，
+CUDA/cuDNN 遵守 NVIDIA 分发条款。预训练权重可直接推理，是否需要客户素材微调由场景评测决定。
 
 </details>
 
