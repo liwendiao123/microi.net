@@ -5,6 +5,7 @@ const paths:Record<string,string>={
  scan:'M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0',
  upload:'M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5',
  camera:'M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1m4 6a4 4 0 1 0 8 0 4 4 0 0 0-8 0',
+ switchCamera:'M4 7h4l2-3h4l2 3h4v13H4ZM8 12a4 4 0 0 1 7-1l2 1m0-3v3h-3M16 16a4 4 0 0 1-7 1l-2-1m0 3v-3h3',
  video:'M3 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1m13 4 6-3v12l-6-3',
  play:'m9 5 10 7-10 7Z',pause:'M8 5v14M16 5v14',
  settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',

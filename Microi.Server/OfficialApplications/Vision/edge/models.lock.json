@@ -20,14 +20,37 @@
       "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
       "bytes": 232589,
       "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
-      "license": "MIT; verify weight terms"
+      "license": "MIT",
+      "licenseSource": "https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE"
     },
     {
       "file": "face_recognition_sface_2021dec.onnx",
       "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface",
       "bytes": 38696353,
       "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
-      "license": "Apache-2.0; verify weight terms"
+      "license": "Apache-2.0",
+      "licenseSource": "https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/README.md"
+    },
+    {
+      "file": "rtdetr_v2_r50vd.onnx",
+      "source": "https://huggingface.co/onnx-community/rtdetr_v2_r50vd-ONNX/resolve/1699ea019e5570bb7283d80ee9a9e42d6245436f/onnx/model.onnx",
+      "bytes": 172305665,
+      "sha256": "d6d5ce9f633189539bc892c70b6a60120a32a9799798811daeb8456f9b9e2c15",
+      "license": "Apache-2.0",
+      "status": "Evaluation",
+      "preprocessing": "RGB bilinear 640x640 /255; no normalization",
+      "classes": "COCO contiguous 80: person 0, cell phone 67"
+    },
+    {
+      "file": "rfdetr_large.onnx",
+      "source": "https://huggingface.co/onnx-community/rfdetr_large-ONNX/resolve/4988fbacee4aa815e43c2e0666377ab26bddf1e8/onnx/model.onnx",
+      "bytes": 486217143,
+      "sha256": "3dded29a94ddaf3835a5c982a243f8f4aec7da22d47a0c8c690ba7d7fb658d6a",
+      "license": "Apache-2.0",
+      "status": "LocalBaselineTested_IndependentAccuracyPending",
+      "preprocessing": "RGB bilinear 560x560 /255; ImageNet mean and standard deviation",
+      "classes": "COCO sparse 91: person 1, cell phone 77",
+      "licenseSource": "https://github.com/roboflow/rf-detr"
     }
   ]
 }

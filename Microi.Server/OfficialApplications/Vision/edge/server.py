@@ -12,6 +12,9 @@ from fastapi.responses import FileResponse,Response
 import imageio_ffmpeg
 from PIL import Image
 from io import BytesIO
+import rtdetr
+import rfdetr
+from urllib.parse import urlsplit
 
 EXPECTED_YOLOX='c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063'
 YOLOX_MODELS={EXPECTED_YOLOX:'yolox-s-coco-0.1.1rc0','7860ae79de6c89a3c1eb72ae9a2756c0ccfbe04b7791bb5880afabd97855a411':'yolox-l-coco-0.1.1rc0'}
@@ -84,16 +87,19 @@ def load_model():
     global SESSION,FACE_DETECTOR,FACE_RECOGNIZER
     model=CONFIG['model']
     with model.open('rb') as weight:digest=hashlib.file_digest(weight,'sha256').hexdigest()
-    if digest not in YOLOX_MODELS:raise RuntimeError('检测权重SHA-256不匹配')
-    CONFIG['detector_key']=YOLOX_MODELS[digest]
+    known={**YOLOX_MODELS,rtdetr.MODEL_SHA256:rtdetr.MODEL_KEY,rfdetr.MODEL_SHA256:rfdetr.MODEL_KEY}
+    if digest not in known:raise RuntimeError('检测权重SHA-256不匹配')
+    CONFIG['detector_key']=known[digest]
     opts=ort.SessionOptions();opts.intra_op_num_threads=4
     available=ort.get_available_providers();requested=CONFIG.get('provider','auto')
+    if requested=='cuda' and hasattr(ort,'preload_dlls'):ort.preload_dlls(directory='')
     provider={'directml':'DmlExecutionProvider','cuda':'CUDAExecutionProvider','cpu':'CPUExecutionProvider'}.get(requested)
     if provider and provider not in available:raise RuntimeError('指定推理提供程序尚未安装：'+requested)
     provider=provider or next((p for p in ('DmlExecutionProvider','CUDAExecutionProvider','CPUExecutionProvider') if p in available))
     if provider=='DmlExecutionProvider':opts.enable_mem_pattern=False;opts.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
     SESSION=ort.InferenceSession(str(model),sess_options=opts,providers=list(dict.fromkeys([provider,'CPUExecutionProvider'])))
     CONFIG['active_providers']=SESSION.get_providers()
+    if provider not in CONFIG['active_providers']:raise RuntimeError('指定加速程序初始化失败，不能静默退回CPU冒充GPU运行')
     face_root=CONFIG.get('face_models')
     if face_root:
         for name,digest in FACE_HASHES.items():
@@ -167,14 +173,24 @@ def infer_image(encoded):
     for label in ('person','cell phone'):
         group=[d for d in result['detections'] if d['label']==label]
         boxes=[[d['box'][k] for k in ('x','y','w','h')] for d in group]
-        threshold=.5 if label=='person' and CONFIG.get('detector_key','').startswith('yolox-l') else .35
+        threshold=.5 if label=='person' and (CONFIG.get('detector_key','').startswith('yolox-l') or CONFIG.get('detector_key') in (rtdetr.MODEL_KEY,rfdetr.MODEL_KEY)) else .35
         keep=cv2.dnn.NMSBoxes(boxes,[d['score'] for d in group],threshold,.45) if group else []
         merged.extend(group[int(i)] for i in np.array(keep).reshape(-1))
     gray=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY);usable=float(gray.std())>2 and cv2.Laplacian(gray,cv2.CV_32F).var()>3
-    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=bool(usable),quality='Usable' if usable else 'Unusable')
+    partial=[d for d in merged if d['label']=='person' and rtdetr.partial_body(d['box'],w,h)]
+    merged=[d for d in merged if d not in partial]
+    # 近镜头局部肢体不等于一个已确认人员，也不能当“无人”计一次离岗。
+    valid=bool(usable and not partial)
+    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable')
     return result
 
 def infer_pixels(image):
+    if CONFIG.get('detector_key')==rfdetr.MODEL_KEY:
+        h,w=image.shape[:2]
+        return {'detections':rfdetr.infer(SESSION,image),'width':w,'height':h,'model':rfdetr.MODEL_KEY,'behaviorModelReady':bool(CONFIG.get('ollama'))}
+    if CONFIG.get('detector_key')==rtdetr.MODEL_KEY:
+        h,w=image.shape[:2]
+        return {'detections':rtdetr.infer(SESSION,image),'width':w,'height':h,'model':rtdetr.MODEL_KEY,'behaviorModelReady':bool(CONFIG.get('ollama'))}
     h,w=image.shape[:2]; ratio=min(640/w,640/h)
     # 官方YOLOX ONNX输入是0..255的BGR，采用左上对齐letterbox；不能套用常见RGB/255预处理。
     tensor=np.full((640,640,3),114,np.float32)
@@ -221,10 +237,11 @@ async def behavior(image,detected):
                 box=person['box'];bw=box['w']*width;bh=box['h']*height
                 if bh<80 or bw<24:continue
                 x1=max(0,int(box['x']*width-bw*.25));x2=min(width,int((box['x']+box['w'])*width+bw*.25));y1=max(0,int(box['y']*height-bh*.08));y2=min(height,int((box['y']+box['h'])*height+bh*.05))
-                crop=pixels[y1:y2,x1:x2];scale=min(2,768/max(crop.shape[:2]));crop=cv2.resize(crop,(max(1,round(crop.shape[1]*scale)),max(1,round(crop.shape[0]*scale))))
+                crop=pixels[y1:y2,x1:x2];scale=min(1,512/max(crop.shape[:2]));crop=cv2.resize(crop,(max(1,round(crop.shape[1]*scale)),max(1,round(crop.shape[0]*scale))))
                 ok,jpeg=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,92])
                 if not ok:continue
-                r=await c.post(CONFIG['ollama']+'/api/chat',json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':{'temperature':0,'num_ctx':4096,'num_predict':1024}})
+                # 四项JSON不需要长输出；限制上下文、图像与驻留，避免行为复核挤占人员检测资源。
+                r=await c.post(CONFIG['ollama']+'/api/chat',json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':'1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'))})
                 r.raise_for_status();item=json.loads(r.json()['message']['content']);confidence=item.get('confidence')
                 if type(confidence) not in (float,int) or not 0<=confidence<=1:continue
                 person.update({k:item.get(k) if type(item.get(k))==bool else None for k in ('helmet','phoneUse','photographing')});person['behaviorScore']=confidence;reviewed+=1
@@ -630,19 +647,35 @@ async def playback(asset_id:str,request:Request):
     if not row:raise HTTPException(401,'播放授权已过期，请重新获取')
     return FileResponse(CONFIG['data']/asset_id/'playback.mp4',media_type='video/mp4',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
 
+def gateway_base(settings):
+    # 仅来自运维只读配置，浏览器不能指定抓取目标；容器内使用服务名替代宿主环回地址。
+    value=settings.get('baseUrl','http://127.0.0.1:61506').rstrip('/')
+    parsed=urlsplit(value)
+    if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('','/'):
+        raise ValueError('监控网关地址必须为不含凭据的HTTP(S)来源')
+    return value
+
+def behavior_options(gpu_layers=None):
+    options={'temperature':0,'num_ctx':2048,'num_predict':128}
+    if gpu_layers is not None:
+        if type(gpu_layers)!=int or not 0<=gpu_layers<=200:raise ValueError('行为模型GPU层数必须为0至200的整数')
+        options['num_gpu']=gpu_layers
+    return options
+
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b');parser.add_argument('--behavior-digest');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
     key=pathlib.Path(args.signing_key_file).read_text().strip()
-    relay_credential=pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
+    relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
-    CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,provider=args.provider,encoder=args.encoder)
+    CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,provider=args.provider,encoder=args.encoder)
+    behavior_options(args.behavior_gpu_layers)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['id']) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['path']):raise RuntimeError('监控源登记无效')
     credentials=registered.get('gateway',{})
-    CONFIG.update(streams=registered['streams'],gateway_base='http://127.0.0.1:61506',gateway_auth=(credentials['user'],credentials['password']) if credentials.get('user') and credentials.get('password') else None)
+    CONFIG.update(streams=registered['streams'],gateway_base=gateway_base(credentials),gateway_auth=(credentials['user'],credentials['password']) if credentials.get('user') and credentials.get('password') else None)
     app.add_middleware(CORSMiddleware,allow_origins=args.origin,allow_methods=['GET','POST','DELETE'],allow_headers=['authorization','osclient','content-type','x-file-name'],expose_headers=['authorization','content-length','content-range','accept-ranges'])
     import uvicorn
     uvicorn.run(app,host=args.host,port=args.port,access_log=False)

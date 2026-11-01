@@ -4,7 +4,12 @@ import httpx
 
 def unprotect(path):
     # CurrentUser DPAPI绑定安装用户；运行目录和源码都不持久化明文访问密钥或会话。
-    if os.name!='nt':raise RuntimeError('此节点凭据要求Windows DPAPI')
+    if os.name!='nt':
+        # Linux 只读容器 secret 挂载，由部署者的文件权限保护；不能把 Windows DPAPI 文件当明文读。
+        if path.suffix=='.dpapi':raise RuntimeError('Windows DPAPI凭据不能在Linux解密，请挂载独立节点secret')
+        value=path.read_text().strip()
+        if not 32<=len(value)<=500 or '\n' in value or '\r' in value:raise RuntimeError('节点secret格式无效')
+        return value
     from ctypes import wintypes
     class Blob(ctypes.Structure):_fields_=[('size',wintypes.DWORD),('data',ctypes.POINTER(ctypes.c_byte))]
     raw=base64.b64decode(path.read_text().strip(),validate=True);buf=ctypes.create_string_buffer(raw)

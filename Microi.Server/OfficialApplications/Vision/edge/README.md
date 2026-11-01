@@ -8,15 +8,17 @@
 
 | 部件 | 用途 | 固定来源 |
 |---|---|---|
-| YOLOX + ONNX Runtime | 人员/手机目标与重叠分块检测 | Megvii-BaseDetection/YOLOX，Apache-2.0 |
+| RF-DETR Large + ONNX Runtime | 人员/手机目标与重叠分块检测候选；YOLOX保留兼容 | roboflow/rf-detr 的 Large 权重，Apache-2.0；不是其它限制许可规格 |
 | IoU 高低分关联 | 当前镜头匿名轨迹 | 本应用规则；不称为完整 ByteTrack 或员工身份 |
-| OpenCV YuNet + SFace | 人脸检测、五点对齐、模板匹配 | opencv/opencv_zoo，分别核验代码与权重许可 |
+| OpenCV YuNet + SFace | 人脸检测、五点对齐、模板匹配 | opencv/opencv_zoo，对应模型目录分别为MIT、Apache-2.0 |
 | Qwen3-VL 4B + Ollama | 手机使用、安全帽、疑似拍摄复核 | QwenLM/Qwen3-VL；本地运行，不调用云模型 |
 | MediaMTX | RTSP → HLS / 可选 WHEP | bluenviron/mediamtx v1.21.3，MIT |
 | FFmpeg / imageio-ffmpeg | MPEG-PS/HEVC 等私有录像转 H.264 | 原始文件只读，播放副本在媒体目录；留意所用 FFmpeg 构建许可 |
 
-本机使用原生节点与 Ollama 访问 GPU，避免占用 Docker Desktop 所在盘的大量镜像空间。
-Docker 不是功能前置；生产部署需给媒体/模型单独的数据盘，并配置 HTTPS 反向代理。
+提供三个本地服务的Compose：`vision`负责检测/人脸/媒体接口，`behavior`运行Ollama，
+`media`运行MediaMTX。它们复用已有吾码API、DiyToken、租户、数据库和缓存。
+本机允许复用已存在的原生Ollama/MediaMTX；是否实际运行于容器以部署回执为准。
+Docker不是功能前置；生产部署需给媒体/模型单独的数据盘，并配置HTTPS或平台中继。
 没有登记的物理摄像头、实际手机或标注集不能声明已验收。
 
 ## 安装和启动
@@ -41,6 +43,10 @@ python edge/server.py --data D:/MicroiData/Vision/media `
 
 需要行为复核时启动固定本地模型，并加 `--ollama http://127.0.0.1:61504 --behavior-digest <已核验的64位SHA256>`。
 节点每次复核先检查已安装模型的digest，标签漂移时返回未知，不自动拉取其它模型。
+固定使用Instruct标签；不使用可能指向Thinking的`qwen3-vl:4b`默认别名，`think:false`不能替代模型品种核验。
+行为复核限制为512像素裁剪、2048上下文和128个输出token，并在闲置1分钟后释放模型。
+显存不足时可在节点私有配置设置`behavior_gpu_layers`（0至200，0为CPU），或使用独立行为推理GPU；
+该设置只能由运维配置，浏览器请求不能覆盖。数值应按目标硬件压测确定，不能用配置值冒充吞吐保证。
 模型的真实 digest、硬件、延迟和场景指标记录在部署验收回执，不以模型自报置信度代替准确率。
 `--imports` 仅接受管理员启动时指定的只读录像目录；浏览器只拿到登记文件 Key，不能提交磁盘路径。
 
@@ -89,7 +95,7 @@ WHEP 需要完整 ICE 连通性与 HTTPS 信令，不能只凭一个播放 URL �
 npm ci
 npm test
 npm run build
-python -m unittest discover -s tests -p test_edge.py
+python -B -m unittest discover -s tests -p test_edge.py
 node tests/live-mcp.cjs       # 显式配置MCP profile与测试密钥文件，创建并清理随机测试记录
 ```
 
@@ -100,3 +106,47 @@ node tests/live-mcp.cjs       # 显式配置MCP profile与测试密钥文件，�
 签名证明节点推理和归属，不等同独立硬件采集证明；观测统计不能当作不可篡改的考勤凭证。
 Precision/Recall/F1、身份 FAR/FRR、未知占比、P50/P95/P99、离岗次数和时长误差必须分项报告。
 无正例的类别、低质量人脸、未实测设备和未部署节点保持“未验收”。
+
+## 免费商用与训练边界（v1.9.1）
+
+所选模型可全部在本地运行，无需购买模型授权；部署仍须保留各组件许可证及通知。
+RF-DETR仅选择这里锁定的Large导出，不能把其它PML规格或InsightFace非商用预训练权重自动替换进来。
+许可依据与权重SHA在`models.lock.json`，Qwen3-VL-4B-Instruct官方模型卡标明Apache-2.0。
+CUDA/cuDNN属于免费使用的厂商运行库，不声称它们是开源模型。
+
+预训练人员检测、人脸检测/特征提取部署后即可推理；员工还须授权录入模板。
+手机目标不是“玩手机”标签，安全帽和疑似拍摄当前由Qwen异步复核，尚不是独立验收通过的专用动作模型。
+远景头部/手机细节不足时返回未知；普通视频不能证明手机实际按下快门，也不能推断员工工作意图。
+不能承诺所有项目安装即90%；应按客户固定镜头与移动手机分别留出完整视频/日期，先测评再决定是否微调。
+需要专用PPE/时序模型时，RF-DETR定制检测和MMAction2/SlowFast是后续可训练路线；未安装或未训练不得列为已实现能力。
+
+## Compose部署
+
+`compose.yaml`默认三个CPU服务，`compose.cuda.yaml`为NVIDIA覆盖文件。镜像固定linux/amd64摘要。
+CPU用于协议与模型验证，多路实时识别应在目标GPU做延迟和显存容量测试后确定并发。
+
+1. 在数据盘准备`runtime/models`、`runtime/media`、`runtime/ollama-models`和私有配置目录。
+2. 按`models.lock.json`下载并校验RF-DETR Large、YuNet、SFace；Ollama模型固定为已核验的Qwen digest。
+3. 只读挂载`private/node.json`、`streams.json`、`mediamtx.yml`和两个secret文件。不要把Windows DPAPI密文直接复制给Linux。
+4. CPU运行`docker compose up -d --build`。CUDA先构建依赖基底`docker build -t microi-vision-node:1.9.0 .`，再运行`docker compose -f compose.yaml -f compose.cuda.yaml up -d --build`。
+5. 检查`/health`的detector/providers/identityModelReady/relayOnline，随后用真实签名帧、私有录像和当前租户完成业务验收。仅容器healthy不能证明模型准确率。
+
+`node.json`示例（均为节点自身部署配置，不增加吾码API环境变量）：
+
+```json
+{
+  "host":"0.0.0.0", "port":61502, "data":"/data",
+  "model":"/models/rfdetr_large.onnx", "face_models":"/models", "provider":"cuda",
+  "api":"https://你的吾码API", "tenant":"你的OsClient",
+  "signing_key_file":"/run/secrets/signing.key", "relay_credential_file":"/run/secrets/relay.key",
+  "streams":"/run/config/streams.json", "ollama":"http://behavior:11434",
+  "behavior_model":"qwen3-vl:4b-instruct", "behavior_digest":"替换为已安装模型的64位SHA256",
+  "origins":["https://你的前端域名"]
+}
+```
+
+`streams.json`的`gateway.baseUrl`在Compose内设置为`http://media:8888`，同时配置MediaMTX内部读账号。
+海康RTSP和密码只配置在私有`mediamtx.yml`；示例工程不携带任何真实摄像头地址。
+容器端口只映射环回61507，手机继续使用平台HTTPS中继；媒体/行为容器不发布公网端口。
+全离线交付须提前导出镜像与模型并携带许可证/哈希，运行阶段不下载权重、不访问云模型。
+CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用于无GPU的CPU节点。

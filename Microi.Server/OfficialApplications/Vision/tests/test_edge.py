@@ -1,10 +1,52 @@
 """边缘媒体协议回归：使用独占临时目录，原有客户视频不进入夹具。"""
-import asyncio, importlib.util, pathlib, tempfile, unittest, time, hashlib, base64
+import asyncio, importlib.util, pathlib, tempfile, unittest, time, hashlib, base64, sys
 from unittest.mock import patch
 import httpx
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'edge'))
 spec=importlib.util.spec_from_file_location('vision_edge',ROOT/'edge/server.py');edge=importlib.util.module_from_spec(spec);spec.loader.exec_module(edge)
 relay_spec=importlib.util.spec_from_file_location('vision_relay',ROOT/'edge/relay.py');relay=importlib.util.module_from_spec(relay_spec);relay_spec.loader.exec_module(relay)
+
+class DetectorContractTests(unittest.TestCase):
+    def test_behavior_budget_is_bounded_and_gpu_partition_is_operator_only(self):
+        self.assertNotIn('num_gpu',edge.behavior_options())
+        self.assertEqual(edge.behavior_options(16)['num_gpu'],16)
+        self.assertEqual(edge.behavior_options(0)['num_gpu'],0)
+        for value in [-1,201,True,'16']:
+            with self.assertRaises(ValueError):edge.behavior_options(value)
+    def test_container_gateway_is_operator_config_and_never_embeds_credentials(self):
+        self.assertEqual(edge.gateway_base({}),'http://127.0.0.1:61506')
+        self.assertEqual(edge.gateway_base({'baseUrl':'http://media:8888/'}),'http://media:8888')
+        for value in ['file:///private/key','http://user:secret@media:8888','http://media:8888/path','http://media:8888?key=secret']:
+            with self.assertRaises(ValueError):edge.gateway_base({'baseUrl':value})
+    def test_container_config_rejects_unknown_fields_and_preserves_argument_boundaries(self):
+        import launch
+        config={'data':'/data','model':'/models/person.onnx','api':'https://api.example.com','tenant':'test','signing_key_file':'/run/secrets/key','origins':['https://pc.example.com'],'provider':'cuda'}
+        args=launch.arguments(config);self.assertIn('--signing-key-file',args);self.assertIn('/run/secrets/key',args);self.assertIn('--origin',args)
+        with self.assertRaises(ValueError):launch.arguments({**config,'shell':'anything'})
+        with self.assertRaises(ValueError):launch.arguments({**config,'origins':'https://example.com'})
+    def test_rfdetr_class_map_and_normalization_are_distinct_from_rtdetr(self):
+        import numpy as np
+        tensor=edge.rfdetr.preprocess(np.zeros((20,30,3),np.uint8));self.assertEqual(tensor.shape,(1,3,560,560));self.assertAlmostEqual(float(tensor[0,0,0,0]),-.485/.229,5)
+        class Fake:
+            def run(self,names,inputs):
+                boxes=np.array([[[.5,.5,.2,.6],[.7,.7,.1,.1],[.1,.1,.1,.1]]],np.float32);logits=np.full((1,3,91),-20,np.float32);logits[0,0,1]=4;logits[0,1,77]=4;logits[0,2,0]=4
+                return boxes,logits
+        result=edge.rfdetr.infer(Fake(),np.zeros((20,30,3),np.uint8));self.assertEqual([d['label'] for d in result],['person','cell phone'])
+    def test_partial_limb_is_not_a_counted_person(self):
+        self.assertTrue(edge.rtdetr.partial_body({'x':0,'y':.626,'w':.983,'h':.366},376,660))
+        self.assertFalse(edge.rtdetr.partial_body({'x':.85,'y':.78,'w':.05,'h':.12},2560,1440))
+    def test_rtdetr_preprocessing_keeps_rgb_and_scales_once(self):
+        import numpy as np
+        data=np.zeros((10,20,3),np.uint8);data[:,:,2]=255
+        tensor=edge.rtdetr.preprocess(data)
+        self.assertEqual(tensor.shape,(1,3,640,640));self.assertEqual(float(tensor[0,0,0,0]),1);self.assertEqual(float(tensor[0,2,0,0]),0)
+    def test_low_quality_or_partial_body_is_unknown_not_absent(self):
+        import numpy as np
+        image=np.zeros((660,376,3),np.uint8);image[::2]=255
+        partial={'label':'person','score':.92,'box':{'x':0,'y':.626,'w':.983,'h':.366}}
+        with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',return_value={'detections':[partial]}):
+            result=edge.infer_image('test');self.assertFalse(result['valid']);self.assertEqual(result['quality'],'PartialBody');self.assertEqual(result['detections'],[])
 
 class RelayRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_authorization_is_cleared_before_next_exchange(self):
