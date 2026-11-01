@@ -447,7 +447,7 @@ MediaMTX 转发成功不代表任意海康型号已实测。
 回执格式见包内 README，其真实性仍须由交付责任人核验。
 
 ```bash
-python3 /path/to/microi-vision-installer/deploy.py enable-behavior \
+python3 /path/to/microi-vision-installer/microi-vision-deployment/deploy.py enable-behavior \
   --root /opt/microi-vision --acceptance /private/behavior-acceptance.json
 cd /opt/microi-vision
 docker compose up -d --force-recreate vision
