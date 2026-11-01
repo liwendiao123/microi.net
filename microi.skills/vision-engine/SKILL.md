@@ -145,6 +145,11 @@ RF-DETR Large候选、YuNet/SFace和Qwen3-VL本地复核须分别锁定权重来
 使用独立模型别名，记录实际manifest digest；备份整个模型目录（包含manifests-v2）。
 默认行为关闭；启用须有绑定摘要的独立留出集回执，不能把导入成功、JSON有效或少量样图
 当成90%验收。服务器部署包通过官方MCP公有CDN发布并独立校验，应用私有源码与部署包分开。
+官网必须直接展开完整视觉Compose，保留可复制的服务器安装步骤。群晖无宿主Python时使用
+`microi.doc/docs/public/downloads/vision/prepare-nas.sh` 与 `import-nas.sh`，仅准备容器使用
+CHOWN/FOWNER，不挂Docker socket；复用固定部署包、镜像与模型摘要。既有目录拒绝覆盖，
+模型续传先校验安装标识；导入核对编排归属并恢复模型只读。DS1821+无GPU，48GB内存不能
+作为CPU吞吐或准确率证明；Linux隔离验证、真实NAS、手机温控与独立准确率验收分别记录。
 FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效性，出现明显漏检不得发布。
 异步行为模型需限制图片、上下文、输出与GPU占用；超时/格式错误保持未知，不能把复核链路可调用当作动作识别达标。
 

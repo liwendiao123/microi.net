@@ -64,6 +64,8 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 
 **附加能力**：服务器运维面板、OCR、翻译。[视觉引擎使用独立三服务编排](#vision-engine-compose)。附加能力失败只警告，不回滚已就绪的核心平台。
 
+**手动安装**：[展开各组件独立编排](#docker-手动编排部署)，包含 MySQL、Redis、MongoDB、MinIO、API / Web 及可选服务。
+
 </div>
 
 <details>
@@ -345,141 +347,1225 @@ Ollama 与 Qdrant 不是核心平台的新装依赖。下方视觉引擎的 Olla
 
 ## 视觉引擎服务器编排 {#vision-engine-compose}
 
-已有吾码 API / Web 的服务器，通过**一个 Compose 项目、三个常驻容器**增加视觉能力。
-浏览器负责采集和显示，模型推理在服务器执行；手机通过吾码 HTTPS 中继连接，无需访问节点公网端口。
+已有吾码 API / Web 后，通过**一个 Compose 项目、三个常驻服务**部署视觉引擎。视频与模型留在本地，手机只负责采集和显示，通过原平台 HTTPS 中继连接；无需向公网开放推理端口。
 
-| 服务 | 组件与职责 | 对外访问 |
-| --- | --- | --- |
-| `vision` | RF-DETR Large 人员/手机目标、YuNet/SFace 人脸、录像处理与签名观测 | 仅服务器环回 `61507` |
-| `behavior` | Ollama + Qwen3-VL-4B-Instruct，异步复核安全帽、手机使用与疑似拍摄 | 仅编排内网 |
-| `media` | MediaMTX，接入已登记 RTSP，提供节点内部 HLS | 仅编排内网 |
+| 服务 | 开源组件与职责 |
+| --- | --- |
+| `vision` | RF-DETR Large 检测人员及手机目标，YuNet / SFace 提供人脸检测与比对，处理录像和签名观测 |
+| `behavior` | Ollama + Qwen3-VL-4B-Instruct，复核安全帽、手机使用与可见拍摄动作；默认关闭业务调用 |
+| `media` | MediaMTX 接入已登记的 RTSP 监控，为节点提供内部视频流 |
 
-工位、离岗次数/时长、人员授权及统计仍由吾码接口引擎处理，复用现有数据库和 Redis。
-员工模板需要授权录入；全画面检测可以直接开启，指定工位区域是可选项。
+工位、离岗次数与时长、在岗统计和人员授权继续由吾码接口引擎处理，复用现有数据库和 Redis。当前视频推理节点是独立 Python 服务，由吾码接入；`Microi.Vision` 保留 .NET 视觉原子能力。
 
-::: warning 部署就绪与识别达标分别验收
-当前发布提供可运行的模型与接入链路，尚未证明所有行为在客户场景超过 90%。
-人员检测可直接推理；行为复核默认关闭，完成独立标注集验收后再启用。
-看不清、模型超时和未知状态不能算作正常，也不能仅凭手机目标判断“玩手机”或已按下快门。
+### 部署前准备
+
+目标为 Linux x86_64、rootful Docker / Compose V2。群晖先安装适用版本的 Container Manager，并确认 SSH 中能运行 `docker compose version`；以下 NAS 流程使用固定镜像内的 Python，宿主无需安装 Python。准备阶段联网下载，运行推理不调用云模型。五个模型合计约 3.86 GB，镜像、录像、转码缓存和备份另留空间。
+
+先在当前租户安装或更新商城“视觉引擎”，准备真实 API HTTPS 来源、页面 HTTPS 来源和租户标识。由管理员通过 MCP `microi_create_my_access_key` 创建有到期日的**节点受限访问密钥**：只授予 `page:open`、`api-engine:run`，接口限定 `platform-vision-edge-relay`，表限定 `mci_vision_edge_job`，页面与回跳路径限定 `/micro-app/实际租户/microi-vision/workbench`。
+
+节点签名值须与当前租户的 `Vision.Edge.SigningKey` 一致，由管理员通过受保护配置入口或 `microi_manage_server_private_secret` 核对。首次租户先完成签名配置；已有节点必须复用同一个值，不能安装第二台节点时覆盖。后面的脚本隐藏输入访问密钥与签名值，不将它们写入命令参数、Compose 或环境变量。Linux 输入需真实密钥，不能复制 Windows DPAPI 密文。
+
+**群晖 DS1821+：**官方处理器为 Ryzen V1500B，4 核 8 线程、2.2 GHz，该 SKU 没有集成 GPU；厂商公布的最大内存为 32 GB。现场安装的 48 GB 应以 DSM 识别与稳定性测试为准，不能由容量推导模型吞吐量或多路容量。[群晖规格](https://global.download.synology.com/download/Document/Hardware/ProductSpec/DiskStation/21-year/DS1821%2B/cht/Product_Spec_DS1821%2B_cht.pdf)、[AMD 型号表](https://www.amd.com/content/dam/amd/en/documents/products/embedded/ryzen/v1000-family-product-brief.pdf)
+
+Ollama 支持 CPU 部署，但本方案尚无该 NAS 的速度实测。建议先单路、录后分析，测量延迟、内存与事件覆盖率，再决定是否扩大使用；若行为复核超时，可把推理节点放到同一局域网的 GPU 主机，NAS 保留存储和业务服务。两种方式均可全本地运行。[Ollama CPU 部署说明](https://docs.ollama.com/docker)
+
+### 完整 CPU 编排
+
+以下 YAML 直接展示全部三个服务。**先完成下方准备步骤**，生成模型、私有配置与 `.env` 后再启动。准备器也会生成等价的 `compose.yaml`，无需再手工粘贴一次；Container Manager 项目目录使用 `/volume1/docker/microi-vision`，项目名与 `.env` 保持一致。两个安装标识不是 API 密钥。
+
+```yaml
+name: ${MICROI_VISION_PROJECT:?Run preparation first}
+services:
+  vision:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10
+    platform: linux/amd64
+    restart: unless-stopped
+    labels:
+      microi.vision.installation: ${MICROI_VISION_INSTALLATION:?Run preparation first}
+    ports:
+      - "127.0.0.1:61507:61502"
+    volumes:
+      - ./runtime/models:/models:ro
+      - ./runtime/media:/data
+      - ./runtime/private/node.json:/run/config/node.json:ro
+      - ./runtime/private/streams.json:/run/config/streams.json:ro
+      - ./runtime/private/signing.key:/run/secrets/signing.key:ro
+      - ./runtime/private/relay.key:/run/secrets/relay.key:ro
+    entrypoint: ["python", "-B", "/app/launch.py", "--config", "/run/config/node.json"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    depends_on: [behavior, media]
+  behavior:
+    image: ollama/ollama:0.40.13@sha256:93c1376d651a9f1579ee40cc5763852f08b204466371e4bb64bca2a1d8d08e2d
+    platform: linux/amd64
+    restart: unless-stopped
+    labels:
+      microi.vision.installation: ${MICROI_VISION_INSTALLATION:?Run preparation first}
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_MODELS: /models
+      OLLAMA_NO_CLOUD: "true"
+      OLLAMA_NOPRUNE: "true"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 1m
+    volumes:
+      - ./runtime/ollama-models:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+      - /root/.ollama:size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  media:
+    image: bluenviron/mediamtx:1.21.3@sha256:a620222875948ed1a9c7706d8089a82a09bb33726e3b2cfbfddbc8959aee95dd
+    platform: linux/amd64
+    restart: unless-stopped
+    labels:
+      microi.vision.installation: ${MICROI_VISION_INSTALLATION:?Run preparation first}
+    command: ["/run/config/mediamtx.yml"]
+    volumes:
+      - ./runtime/private/mediamtx.yml:/run/config/mediamtx.yml:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+```
+
+节点只映射主机环回 `61507`；Ollama 和媒体服务仅编排内可访问。运行时模型只读，媒体目录按镜像 UID/GID `10001` 授予写权限，私有文件仅授予必要组读权限。群晖共享目录的继承 ACL 仍需现场核对，不能用公开整个共享目录解决权限问题。
+
+### 五步完成 NAS 首次部署
+
+#### 1. 下载准备脚本并核验
+
+在 NAS 的交互式 SSH 终端执行。下载到新目录，只有两项 SHA-256 均显示 `OK` 后才继续；不要将下载内容直接管道交给 Shell。
+
+```sh
+set -eu
+mkdir microi-vision-tools-1.9.2
+cd microi-vision-tools-1.9.2
+curl -fL https://microi.net/downloads/vision/prepare-nas.sh -o prepare-nas.sh
+curl -fL https://microi.net/downloads/vision/import-nas.sh -o import-nas.sh
+printf '%s\n' \
+  '59f1f7d145e26796b16272a0887fdfd97db79911f8c5d319df5e545bebea6371  prepare-nas.sh' \
+  'b1157e12a00a7320492d122357e302d35bb5280fa731720deee6a9163c66e947  import-nas.sh' | sha256sum -c -
+```
+
+脚本下载并逐文件核验已发布的[服务器部署包 v1.9.2](https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip)（42,170 字节），包内含 `deploy.py`、固定模型清单、README、第三方通知和节点构建源码。部署包 SHA-256：
+
+```text
+01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa
+```
+
+#### 2. 准备配置和模型
+
+`/volume1/docker` 须已存在；`/volume1/docker/microi-vision` 与 `/volume1/docker/microi-vision-installer-1.9.2` 须尚未存在。脚本会依次询问 API、租户、页面来源，再隐藏输入两项凭据，下载并核对固定模型。已有安装会停止，不覆盖配置。
+
+```sh
+sudo sh ./prepare-nas.sh prepare
+```
+
+准备完成后尚未启动常驻服务。仅模型下载中断、且安装配置已经通过校验时，用 `sudo sh ./prepare-nas.sh fetch-models` 继续；其它失败先保留现场排查，不删除目录后盲目重装。
+
+#### 3. 注册本地行为模型
+
+```sh
+sudo sh ./import-nas.sh
+```
+
+该步骤只启动本项目行为服务，临时允许模型目录写入，正常完成或捕获失败后检查并恢复只读；断电或强杀后，须用主编排重建 `behavior` 并核对 `/models` 只读。固定注册官方 Instruct GGUF、视觉投影器和 `qwen3-vl-instruct` renderer，别名为 `microi-qwen3-vl:4b-instruct-hf`。`behavior-import.json` 记录真实模型摘要；**导入成功不会启用行为判断，也不是准确率回执**。
+
+#### 4. 启动三个服务
+
+```sh
+cd /volume1/docker/microi-vision
+sudo docker compose config --quiet && sudo docker compose up -d
+```
+
+常驻运行只使用 `compose.yaml`，不要加入导入专用的 `compose.prepare.yaml`。
+
+#### 5. 检查就绪并验证实际页面
+
+```sh
+cd /volume1/docker/microi-vision
+sudo docker compose ps
+curl --fail --silent --show-error http://127.0.0.1:61507/health
+```
+
+核对 `ready=true`、`identityModelReady=true`、`relayOnline=true`，且 `providers` 包含 `CPUExecutionProvider`。默认 `behaviorModelConfigured=false` 正常；只见 HTTP 200 或容器运行不能代替这些业务字段。
+
+随后用实际手机打开原平台 HTTPS 视觉页面，验证默认手机摄像头、前后切换、暂停/后台释放，再上传私有录像检查播放、跟随框、默认全画面与可选工位。手机不连接自身的 `127.0.0.1`。持续使用的温控、真实监控接入及模型准确率分别验收。
+
+### 接入监控、普通 Linux 与 GPU 部署
+
+没有监控时保留初始空清单，录像上传和手机入口仍可用。接海康等设备时，由运维在 `runtime/private/mediamtx.yml` 的 `paths` 写入实际 RTSP 来源与凭据，在 `runtime/private/streams.json` 登记同名路径、名称及授权角色/用户；保留自动生成的媒体内部读账号，内部来源为 `http://media:8888`。凭据不传给浏览器。优先配置 H.264；MediaMTX 不会自动将 H.265 转码，需要时另行配置并验收受控转码。
+
+普通 Linux 若已有 Python 3.11+，可下载并核验同一部署包，按包内 README 使用 `deploy.py init` → `fetch-models` → `import-behavior`，然后 `docker compose up -d`。CUDA 入口为 `init --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2-cuda@sha256:6d7544b532484e513485f84010b7204939714506a8e4580a2a43716550868d4d'`，需 NVIDIA 驱动、Container Toolkit 和 Compose 2.30+；CPU 使用上方固定摘要。不要仅替换镜像而遗漏 GPU 设备配置。接入与验收细节见[视觉引擎文档](../system-engine/vision-engine.md)及包内 README。
+
+### 准确率、许可与备份
+
+预训练模型部署后即可推理，是否需要客户素材微调由场景评测决定。**行为复核默认关闭，目前没有“全部能力在客户场景超过 90%”的交付结论。** 看不清、超时、身份不确定须保留未知；检测到手机不等于正在玩手机，普通监控无法证明是否实际按下快门，拍摄只按可见动作定义。员工人脸须授权录入，未匹配人脸不能直接断言是未获邀请的外部人员。
+
+按独立视频/日期留出人工真值，分别验收人员、安全帽、手机使用、可见拍摄、人员授权与工位状态；每项包含正例、反例和未知，报告准确率、精确率、召回率、特异度、覆盖率及置信区间，未知保留分母。每项超过 90% 后再宣布相应能力达标；离岗次数/时长另对照时间线，人脸另报误接受与误拒绝率。行为启用使用包内 `enable-behavior`，真实回执须绑定导入模型摘要；工具结构检查不能替代人工真值审核，NAS CPU 参数使用 `--gpu-layers 0`。
+
+锁定的 RF-DETR Large、SFace、官方 Qwen3-VL Instruct 为 Apache-2.0，YuNet、Ollama、MediaMTX 为 MIT，无需另购这些权重的商业授权。保留包内 `licenses/THIRD-PARTY-NOTICES.md` 及实际分发义务；镜像 FFmpeg 构建含 GPL 组件，CUDA/cuDNN 另遵守 NVIDIA 条款，不将其它受限权重替换进来。
+
+升级前记录固定镜像摘要，停止本项目写入后备份 Compose、`.env`、`deployment.json`、整个 `runtime/` 和导入/验收回执；安装目录内 `input-secrets/` 同样按秘密管理。Ollama 必须备份整个 `runtime/ollama-models`，包括 `blobs` 与 `manifests-v2`。新版本验收后再替换摘要，失败恢复原编排与配套配置，保留媒体数据；不执行 `down -v` 或全局清理。
+
+目前已验证 Linux 初始化权限、现有目录保护及编排配置语法；这些检查不代表 DS1821+ 真机、手机温控、多路容量或 90% 准确率已通过。
+
+## 🔧 Docker 手动编排部署 {#docker-手动编排部署}
+
+下面恢复各个环境的独立编排，保留原来的栏目、参数和中文注释。每个服务都可以单独保存为 `compose.yaml`，在宝塔、1Panel 的编排界面或 Linux SSH 中使用；无需先运行一键安装器。
+
+**选择一种安装路径即可。** 已由一键安装器创建的 `microi-install-*` 服务应维护其原编排，不要再按本节创建第二套数据库。手动示例沿用原来的 `1000/1001/1306/1307` 等端口，与一键安装的 `61600` 起始端口不同。
+
+### 手动编排的共同准备
+
+使用 Compose V2。独立编排之间通过同一个 Docker bridge 网络互访；先创建共享网络：
+
+```bash
+docker network inspect microi-manual >/dev/null 2>&1 || docker network create microi-manual
+```
+
+所有编排中的密码只从服务器上的私有环境文件读取，不使用文档中的固定密码。新建 `/microi/manual/private.env`，设为仅管理员可读；已有文件直接编辑，不能覆盖。下列空值必须填写，留空时 Compose 会报错停止：
+
+```dotenv
+# 仅保存在服务器私有文件中，不提交到 Git、不发送到聊天。
+# 密码建议使用至少 32 位随机十六进制字符，避免连接串/URI 中的特殊字符转义。
+MYSQL_ROOT_PASSWORD=
+REDIS_PASSWORD=
+MONGO_ROOT_PASSWORD=
+MINIO_ROOT_PASSWORD=
+OS_CLIENT=
+MYSQL_DATABASE=
+# MySQL 5.7 改为 microi-mysql5.7；8.0 为 microi-mysql8.0，二选一。
+MYSQL_HOST=microi-mysql8.0
+MYSQL_PORT=3306
+REDIS_DATABASE=5
+# 浏览器可访问的 API 域名；例如 https://api.example.com
+API_BASE=
+# 可选服务，使用时再填写。
+LIBRETRANSLATE_API_KEY=
+QDRANT_API_KEY=
+```
+
+私有文件与目录权限分别为 `600`、`700`。在每个编排的目录中执行以下命令，先校验再启动；`config --quiet` 避免把展开的密码输出到终端：
+
+```bash
+docker compose --env-file /microi/manual/private.env config --quiet
+docker compose --env-file /microi/manual/private.env up -d
+docker compose --env-file /microi/manual/private.env ps
+```
+
+管理端口默认只绑定服务器 `127.0.0.1`，远程管理可用 SSH 隧道。API、Web、MinIO 文件端点经服务器 HTTPS 反向代理提供浏览器访问；容器互访使用服务名和内部端口。外部数据库部署应填写 API 容器实际可达的 IP/DNS，并单独配置来源限制。
+
+API 与主数据库保留原来的 `cgroup_parent` 行，默认注释。**只有已创建并验证 `microi.slice` 的 systemd 宿主才取消注释**，并核验 Docker cgroup 驱动；`cgroupfs` 使用 `/microi.slice`。群晖 NAS 或未配置共享资源池的宿主保持注释，默认让容器独立运行，不要求创建 `microi.slice`。本页前面的共享资源池说明仍适用于满足前提的服务器；手动部署不会自动创建或计算资源池，不要把示例内存参数当成任意服务器的通用参数。其它服务不加入 API + 主数据库共享池。
+
+公开镜像无需 Docker 登录；使用私有镜像时，通过 `docker login --password-stdin` 输入凭据。生产变更应先记录实际镜像 digest、备份数据和原编排，不用 `latest` 变化替代升级验收。
+
+### 1️⃣ 安装 MySQL
+
+::: tip 推荐
+推荐使用服务器面板进行**原生安装 MySQL**。
 :::
 
-<details class="mci-docker-detail">
-<summary>展开视觉引擎的配置、启动与验收步骤</summary>
+::: danger Ubuntu 24 + MySQL 8.0 注意
+使用宝塔面板在 Ubuntu 24 上原生安装的 MySQL 8.0，可能遇到修改 3306 端口为其它端口后无法启动的问题，此时直接使用 3306 端口即可。
+:::
 
-### 1. 下载部署包并准备服务器
+**安装后操作：**
 
-目标环境为 **Linux x86_64、rootful Docker、Compose 2.30+、Python 3.11+**。
-CUDA 模式还需要可用的 NVIDIA 驱动和 Container Toolkit；按照
-[Docker GPU 配置说明](https://docs.docker.com/compose/how-tos/gpu-support/)核验设备。
-CPU 模式可运行同一检测模型；并发、内存、显存与延迟以目标服务器实测为准。
-模型与镜像首次准备需要联网，运行推理不调用云模型；媒体目录另预留录像容量。
+1. 按服务器内存、现有业务与并发预算调整数据库配置
+2. 新数据目录初始化前，在 `[mysqld]` 中设置 `lower_case_table_names = 1`；不要对已有 MySQL 8.0 数据目录直接更改大小写规则
+3. 尝试使用服务器面板的数据库管理进行还原数据库
 
-部署工具包：[下载视觉引擎服务器部署包 v1.9.2](https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip)（42,170 字节）。包内提供 `deploy.py`、固定模型清单、许可证说明与节点构建源码。
+::: warning 还原数据库失败？
+若面板还原失败（如视图之间存在关联 SQL），可使用 Navicat 的**数据传输**功能，并核对表、视图及导入错误。若遇到视图关联问题，请依次单个还原视图。
+:::
 
-```bash
-curl -fL 'https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip' -o microi-vision-server.zip
-echo '01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa  microi-vision-server.zip' | sha256sum -c -
-python3 -m zipfile -e microi-vision-server.zip ./microi-vision-installer
-cd microi-vision-installer/microi-vision-deployment
+还原数据库仅用于经过确认的新空库或独立恢复副本。已运行客户库不要重新导入；系统名称、主租户连接、Redis、文件存储与任务启用状态应按当前租户逐项核验。此处不再给出无 WHERE 条件的整表 UPDATE，以免把客户的全部租户或定时任务一起改掉。
+
+下方 MySQL 配置保留原来的 **16 GiB、4 核、SSD 示例**。`innodb_buffer_pool_size=5120M` 等值不能原样用于低内存 NAS；先按资源预算调整，再创建空数据目录。MySQL 5.7 与 8.0 二选一，存量数据库版本升级另做备份与兼容验证，不能共用数据目录。
+
+#### MySQL 5.7 编排
+
+先把下方 `microi_mysql.cnf` 保存为宿主机普通文件 `/microi/mysql5.7/config/microi_mysql.cnf`，再启动；路径不存在时不能让 Docker 自动把它创建成目录。
+
+::: tip 配置建议
+请按现有数据库兼容要求选择 5.7 或 8.0；下面的内存参数专指 16 GiB 示例。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-mysql5.7:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/mysql:5.7
+    container_name: microi-mysql5.7
+    restart: always
+    # 仅已创建并验证共享资源池的宿主取消注释；群晖 NAS 默认不启用。
+    # cgroup_parent: "${MICROI_CGROUP_PARENT:-microi.slice}"
+    tty: true
+    stdin_open: true
+    ports:
+      - "127.0.0.1:1306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:?请在私有环境文件填写MySQL密码}
+      - MYSQL_TIME_ZONE=Asia/Shanghai
+    volumes:
+      - /microi/mysql5.7/data:/var/lib/mysql
+      - /microi/mysql5.7/config/microi_mysql.cnf:/etc/mysql/conf.d/microi_mysql.cnf
+    logging:
+      options:
+        max-size: 10m
+        max-file: "10"
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+MySQL 5.7 数据库配置文件 `microi_mysql.cnf`：
+```shell
+[mysqld]
+# Microi 自适应配置：RAM=16384MB, physical=4, logical=4, disk=ssd
+lower_case_table_names = 1
+character_set_server = utf8mb4
+collation_server = utf8mb4_unicode_ci
+max_allowed_packet = 512M
+skip_name_resolve = ON
+sql_mode = ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+
+# 连接与表缓存（此 16GiB 示例推荐 500；低内存按预算降级，最高 800）
+max_connections = 500
+max_connect_errors = 100000
+thread_cache_size = 32
+table_open_cache = 1024
+
+# 全局内存；每连接缓冲保持保守值，避免高并发 OOM
+innodb_buffer_pool_size = 5120M
+innodb_log_buffer_size = 64M
+key_buffer_size = 64M
+tmp_table_size = 64M
+max_heap_table_size = 64M
+sort_buffer_size = 512K
+read_buffer_size = 512K
+read_rnd_buffer_size = 512K
+join_buffer_size = 512K
+thread_stack = 512K
+
+# 按物理核心与 SSD/HDD 自动调节的 InnoDB I/O
+innodb_buffer_pool_instances = 5
+innodb_log_file_size = 320M
+innodb_log_files_in_group = 2
+innodb_io_capacity = 2000
+innodb_io_capacity_max = 4000
+innodb_flush_method = O_DIRECT
+innodb_flush_neighbors = 0
+innodb_read_io_threads = 4
+innodb_write_io_threads = 4
+innodb_purge_threads = 2
+innodb_adaptive_flushing = ON
+
+# 默认采用安全持久化；不要为降低资源占用而牺牲事务一致性
+innodb_flush_log_at_trx_commit = 1
+sync_binlog = 1
+innodb_doublewrite = 1
+log_bin_trust_function_creators = ON
+performance_schema = ON
+query_cache_type = 0
+query_cache_size = 0
 ```
 
-### 2. 绑定当前租户并生成编排
+---
 
-先在当前租户安装/更新商城的“视觉引擎”。通过该租户管理员创建有到期日的节点访问密钥，
-权限限定 `page:open`、`api-engine:run`；接口只允许 `platform-vision-edge-relay`，
-页面与回跳路径为 `/micro-app/iTdos/microi-vision/workbench`（将 `iTdos` 换成实际租户），
-表范围仅为 `mci_vision_edge_job`。可由吾码 MCP 的 `microi_create_my_access_key` 完成创建与回读。
+#### MySQL 8.0 编排
 
-以 root 在服务器执行；替换 API、前端域名和租户标识。命令会隐藏输入节点访问密钥，
-为每次新安装生成独立签名密钥与媒体内网密码，并创建单个 `compose.yaml`。
-已有目录会被拒绝，防止覆盖在用配置。已有租户增加节点时，使用
-`--signing-key-file /private/existing-signing.key` 复用该租户的现有签名密钥。
+先把下方 `microi_mysql8.0.cnf` 保存为宿主机普通文件 `/microi/mysql8.0/config/microi_mysql8.0.cnf`，再启动；路径不存在时不能让 Docker 自动把它创建成目录。
 
-```bash
-python3 deploy.py init --root /opt/microi-vision \
-  --api https://api.example.com --tenant tenant1 --origin https://pc.example.com \
-  --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2-cuda@sha256:6d7544b532484e513485f84010b7204939714506a8e4580a2a43716550868d4d'
-python3 deploy.py fetch-models --root /opt/microi-vision
+::: tip 配置建议
+请按数据库兼容要求选择版本；新建环境和存量升级分别验收。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-mysql8.0:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/mysql:8.0
+    container_name: microi-mysql8.0
+    restart: always
+    # 仅已创建并验证共享资源池的宿主取消注释；群晖 NAS 默认不启用。
+    # cgroup_parent: "${MICROI_CGROUP_PARENT:-microi.slice}"
+    tty: true
+    stdin_open: true
+    ports:
+      - "127.0.0.1:1307:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:?请在私有环境文件填写MySQL密码}
+      - MYSQL_TIME_ZONE=Asia/Shanghai
+    volumes:
+      - /microi/mysql8.0/data:/var/lib/mysql
+      - /microi/mysql8.0/config/microi_mysql8.0.cnf:/etc/mysql/conf.d/microi_mysql8.0.cnf
+    logging:
+      options:
+        max-size: 10m
+        max-file: "10"
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+MySQL 8.0 数据库配置文件 `microi_mysql8.0.cnf`：
+```shell
+[mysqld]
+# Microi 自适应配置：RAM=16384MB, physical=4, logical=4, disk=ssd
+lower_case_table_names = 1
+character_set_server = utf8mb4
+collation_server = utf8mb4_unicode_ci
+max_allowed_packet = 512M
+skip_name_resolve = ON
+sql_mode = ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+
+# 连接与表缓存（此 16GiB 示例推荐 500；低内存按预算降级，最高 800）
+max_connections = 500
+max_connect_errors = 100000
+thread_cache_size = 32
+table_open_cache = 1024
+
+# 全局内存；每连接缓冲保持保守值，避免高并发 OOM
+innodb_buffer_pool_size = 5120M
+innodb_log_buffer_size = 64M
+key_buffer_size = 64M
+tmp_table_size = 64M
+max_heap_table_size = 64M
+sort_buffer_size = 512K
+read_buffer_size = 512K
+read_rnd_buffer_size = 512K
+join_buffer_size = 512K
+thread_stack = 512K
+
+# 按物理核心与 SSD/HDD 自动调节的 InnoDB I/O
+innodb_buffer_pool_instances = 5
+innodb_log_file_size = 320M
+innodb_log_files_in_group = 2
+innodb_io_capacity = 2000
+innodb_io_capacity_max = 4000
+innodb_flush_method = O_DIRECT
+innodb_flush_neighbors = 0
+innodb_read_io_threads = 4
+innodb_write_io_threads = 4
+innodb_purge_threads = 2
+innodb_adaptive_flushing = ON
+
+# 默认采用安全持久化；不要为降低资源占用而牺牲事务一致性
+innodb_flush_log_at_trx_commit = 1
+sync_binlog = 1
+innodb_doublewrite = 1
+log_bin_trust_function_creators = ON
+performance_schema = ON
+default_authentication_plugin = mysql_native_password
 ```
 
-无 NVIDIA GPU 时将 `--provider` 改为 `cpu`，镜像改为
-`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10`。
-下载器逐文件校验固定大小与 SHA-256，正确的已有模型直接复用。
+---
 
-将 `/opt/microi-vision/runtime/private/signing.key` 的值通过管理员安全入口写入
-**系统设置 → 安全与服务接入 → `Vision.Edge.SigningKey`**，或使用同租户
-`microi_manage_server_private_secret`。保留密钥文件私有权限，不发送到聊天或普通日志。
-已有节点共用该租户签名配置时，须先安排密钥迁移，不能直接覆盖使其它节点失效。
+### 3️⃣ Redis 编排
 
-### 3. 启动与检查
+::: warning 注意
+编排中两处密码引用同一个 `REDIS_PASSWORD`，与 API 的 Redis 密码保持一致。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-redis:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/redis:7.4.2
+    container_name: microi-redis
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+      - /microi/redis/data:/data
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?请在私有环境文件填写Redis密码}
+    ports:
+      - "127.0.0.1:1379:6379"
+    command:
+      - redis-server
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?请在私有环境文件填写Redis密码}"
+      - "--maxmemory"
+      - "2gb"            # Redis 自身的缓存上限；不计入 API + 主数据库共享池
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+      - "--timeout"
+      - "300"
+      - "--tcp-keepalive"
+      - "300"
+      - "--tcp-backlog"
+      - "511"
+      - "--maxclients"
+      - "10000"
+      - "--loglevel"
+      - "notice"
+      - "--databases"
+      - "16"
+      - "--save"
+      - "900 1"
+      - "--save"
+      - "300 10"
+      - "--save"
+      - "60 10000"
+      - "--stop-writes-on-bgsave-error"
+      - "no"
+      - "--rdbcompression"
+      - "yes"
+      - "--rdbchecksum"
+      - "yes"
+      - "--dbfilename"
+      - "dump.rdb"
+      - "--appendonly"
+      - "yes"
+      - "--appendfilename"
+      - "appendonly.aof"
+      - "--appendfsync"
+      - "everysec"
+      - "--no-appendfsync-on-rewrite"
+      - "no"
+      - "--auto-aof-rewrite-percentage"
+      - "100"
+      - "--auto-aof-rewrite-min-size"
+      - "64mb"
+      - "--aof-load-truncated"
+      - "yes"
+      - "--aof-use-rdb-preamble"
+      - "yes"
+      - "--lua-time-limit"
+      - "5000"
+      - "--lazyfree-lazy-eviction"
+      - "no"
+      - "--lazyfree-lazy-expire"
+      - "no"
+      - "--lazyfree-lazy-server-del"
+      - "no"
+      - "--replica-lazy-flush"
+      - "no"
+      - "--slowlog-log-slower-than"
+      - "10000"
+      - "--slowlog-max-len"
+      - "128"
+      - "--hz"
+      - "10"
+      - "--dynamic-hz"
+      - "yes"
+      - "--aof-rewrite-incremental-fsync"
+      - "yes"
+      - "--rdb-save-incremental-fsync"
+      - "yes"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "10"
+    restart: always
+    tty: true
+    stdin_open: true
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+
+
+---
+
+### 4️⃣ MongoDB 编排
+
+::: warning 注意
+在私有环境文件填写随机强密码；首次初始化后，修改环境变量不会自动修改已有数据库帐号密码。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-mongodb:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/mongo:latest
+    container_name: microi-mongodb
+    restart: always
+    tty: true
+    stdin_open: true
+    ports:
+      - "127.0.0.1:1017:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=root
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD:?请在私有环境文件填写MongoDB密码}
+    volumes:
+      - /microi/mongodb/data:/data/db
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+    logging:
+      options:
+        max-size: 10m
+        max-file: "10"
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+
+---
+
+### 5️⃣ MinIO 编排
+
+::: warning 使用私有环境文件中的随机强密码
+:::
+
+| 端口 | 说明 |
+| :--: | ---- |
+| 1011 (9001) | MinIO 后台管理面板，安装后需添加公有桶 `mci-public`（按业务需要仅开放匿名下载）和私有桶 `mci-private` |
+| 1010 (9000) | Endpoint 端口，用于 SaaS 引擎配置 EndPoint，如 `192.168.31.199:1010` |
+
+::: danger MinIO 反向代理注意
+必须设置 `proxy_set_header Host $http_host`，否则导致私有桶只能上传无法下载。阿里云 OSS、CDN、负载均衡默认配置不会有此问题。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-minio:
+    image:  registry.cn-hangzhou.aliyuncs.com/microios/minio:latest
+    container_name: microi-minio
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+      - /microi/minio/data:/data
+      - /microi/minio/config:/root/.minio
+    environment:
+      - MINIO_ROOT_USER=root
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?请在私有环境文件填写MinIO密码}
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:1010:9000"
+      - "127.0.0.1:1011:9001"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "10"
+    restart: always
+    tty: true
+    stdin_open: true
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+
+---
+
+### 6️⃣ 低代码平台程序编排（Api + Web）
+
+::: tip 说明
+- 请将所有参数修改为实际参数，以下镜像均为公开开源版镜像
+- `microi-client` 编排的 `OsClient` 可不指定，默认为空（SaaS 模式）
+- API 容器只允许下面十个启动引导配置：`OsClient`、`OsClientType`、`OsClientNetwork`、`OsClientDbType`、`OsClientDbConn`、`OsClientRedisHost`、`OsClientRedisPort`、`OsClientRedisPwd`、`OsClientRedisDataBase`、`OsClientDbMongoConn`。其它后端运行参数统一在主租户 SaaS 引擎中动态维护，不要再增加 `MICROI_*` 或自定义 `AppSettings` 环境变量。`ASPNETCORE_*` / `DOTNET_*` 仅属于 .NET 宿主配置。
+- 本节同机部署使用共享 bridge 网络 `microi-manual`，API 通过对应容器 DNS 与内部端口连接。外部数据库部署需填写真实可达的外部 IP/DNS 与端口。无论哪种方式，都不要把 API 容器中的 `127.0.0.1` / `localhost` 当成其它容器。
+:::
+```yaml
+version: '3.8'
+services:
+  microi-api:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest
+    container_name: microi-api
+    # 仅已创建并验证共享资源池的宿主取消注释；群晖 NAS 默认不启用。
+    # cgroup_parent: "${MICROI_CGROUP_PARENT:-microi.slice}"
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+    environment:
+      - OsClient=${OS_CLIENT:?请填写与数据库一致的租户标识}
+      - OsClientType=Product
+      - OsClientNetwork=Internal
+      - OsClientDbType=MySql
+      - OsClientDbConn=Data Source=${MYSQL_HOST:-microi-mysql8.0};Database=${MYSQL_DATABASE:?请填写已初始化数据库名};User Id=root;Password=${MYSQL_ROOT_PASSWORD:?请填写MySQL密码};Port=${MYSQL_PORT:-3306};Convert Zero Datetime=True;Allow Zero Datetime=True;Charset=utf8mb4;Max Pool Size=500;sslmode=none;
+      - OsClientRedisHost=microi-redis
+      - OsClientRedisPort=6379
+      - OsClientRedisPwd=${REDIS_PASSWORD:?请填写Redis密码}
+      - OsClientRedisDataBase=${REDIS_DATABASE:-5}
+      - OsClientDbMongoConn=mongodb://root:${MONGO_ROOT_PASSWORD:?请填写MongoDB密码}@microi-mongodb:27017/${OS_CLIENT:?请填写租户标识}?authSource=admin
+    ports:
+      - "127.0.0.1:1000:80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "10"
+
+    restart: always
+    tty: true
+    stdin_open: true
+
+  microi-client:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-web:latest
+    container_name: microi-client
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+    environment:
+      - OsClient=
+      - ApiBase=${API_BASE:?请填写浏览器可达的API完整地址}
+    ports:
+      - "127.0.0.1:1001:80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "10"
+    restart: always
+    tty: true
+    stdin_open: true
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+### 服务器运维面板：平台更新兼容入口 {#平台运维中心-microi-ops-独立升级入口}
+
+[Watchtower 上游](https://github.com/containrrr/watchtower) 已于 **2025 年 12 月 17 日**归档，并声明不再维护。新安装不再部署 Watchtower，改由 **Microi.Panel / 吾码服务器运维面板**提供 API/Web 的手动更新、定时检查、下载、维护窗口更新、状态与日志。现有 Watchtower 保留现场和启停选择，完成受管范围核对后再迁移；不能同时让两个更新器改同一个 API/Web。
+
+Microi.Panel 是独立 .NET 10 容器，页面使用吾码 UI。本节说明继承自 Microi.Ops 的平台更新兼容模式，因此保留旧 `OPS_*` 参数、日志来源和 `/microi/ops` 目录；独立安装面板使用本文开头的新安装命令。即使 API/Web 正在更新或已经停止，独立登录、任务进度、本地日志仍可使用。系统引擎菜单通过 iframe 打开它，同时展示访问 URL、复制地址和新窗口链接。请将地址加入书签，反向代理也必须独立于被更新的 API/Web 容器。
+
+#### 安装与两套登录
+
+新版一键安装检测到已有 Panel 或旧 Ops 时会保留并复用；尚未安装时，才在核心平台就绪后尝试部署 Microi.Panel 的兼容编排。面板安装失败会报告警告，核心平台继续运行。编排位于 `/microi/ops/docker-compose.yml`，账号和随机密码保存在 `/microi/ops/config/ops.env`（权限 600），不输出到安装日志。Ops 帐号默认名为 `opsadmin`，密码无通用默认值。已有配置不会被再次安装覆盖。
+
+已有平台可用一次性引导生成独立编排，下面容器名适用于一键安装；手工部署须改为实际 `microi-api`、`microi-client`。API/Web 应共享用户自建 Docker 网络，域名须改为自己的实际地址。
 
 ```bash
-python3 deploy.py import-behavior --root /opt/microi-vision
-cd /opt/microi-vision
-docker compose config --quiet
+docker run --rm --name microi-ops-bootstrap --memory 256m --cpus 1 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /microi/ops:/microi/ops -v /microi/logs/ops:/microi/logs/ops \
+  -e OPS_BOOTSTRAP_API_NAME=microi-install-api \
+  -e OPS_BOOTSTRAP_WEB_NAME=microi-install-client \
+  -e OPS_PUBLIC_URL=https://ops.example.com \
+  -e OPS_PLATFORM_API_URL=https://api.example.com \
+  -e OPS_ALLOWED_FRAME_ORIGINS=https://web.example.com \
+  registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.0 --bootstrap
+docker compose -f /microi/ops/docker-compose.yml config --quiet
+docker compose -f /microi/ops/docker-compose.yml up -d
+```
+
+默认宿主机监听为 `127.0.0.1:61880`，通过独立 HTTPS 反向代理开放访问。代理转发 `Host` 和 `X-Forwarded-Proto`；`OPS_TRUSTED_PROXY_IPS` 填 Ops 实际看到的代理 IP，多个用分号。引导默认登记共享 Docker 网络网关；代理在容器中时改用其固定 IP。`OPS_PUBLIC_URL` 与浏览器实际访问地址保持一致。示例仅放入已配置好证书的 Ops 域名 HTTPS `server` 块：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:61880;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+}
+```
+
+在「SaaS 引擎 → 后端运行配置」填写 `MicroiOpsUrl`，更新「SaaS引擎」「系统日志/监控」「应用商城」后，从「系统引擎 → 服务器运维面板」进入；配置项显示为「服务器运维面板地址」，兼容字段仍为 `MicroiOpsUrl`。入口和平台连接信息都不包含运维密码。允许嵌入的 Web Origin 填入 `OPS_ALLOWED_FRAME_ORIGINS`，以分号分隔；推荐平台与 Ops 使用同站点的不同 HTTPS 子域名。浏览器阻止跨站 iframe Cookie 时使用新窗口入口。
+
+独立面板登录成功后，可在「平台连接」再次登录吾码平台。该登录读取当前系统设置、RSA 密码公钥、`EnableCaptcha` 和隐私协议；开启验证码时显示验证码，设置读取失败时不会绕过验证。平台账号只用于必要日志回传，不取代独立运维权限。平台密码不持久保存，DiyToken 在 Ops 本地加密，解除连接后移除。
+
+#### 目录、日志与保留策略
+
+| 宿主机目录 | 用途 |
+|---|---|
+| `/microi/ops/config` | 账号、部署清单、可选私有镜像仓库凭据 |
+| `/microi/ops/data` | SQLite 任务账本、待投递日志、加密凭据和密钥；须整体备份 |
+| `/microi/logs/ops` | Ops TXT 文件，按 UTC 日期和 10 MiB 分卷，默认保留 30 天 |
+| `/microi/logs/exports` | 指定容器标准输出的人工导出文件 |
+| `/microi/compose/...` | 原平台编排及 Ops 写入的镜像摘要覆盖文件 |
+
+`OPS_LOG_DIR` 指定 **Ops 容器内** TXT 路径，卷映射指定服务器实际目录。例如 `-v /microi/logs/ops:/microi/logs/ops` 配合 `OPS_LOG_DIR=/microi/logs/ops`。`OPS_LOG_RETENTION_DAYS` 控制 1–365 天保留期；清理只针对 Ops 自己的 TXT 和已投递旧事件，不删除待投递记录、任务账本、数据库、上传文件或其它容器卷。不要把整个 `/microi` 当成日志目录清理。
+
+必要事件先提交 Ops 独立 SQLite，再写 TXT；平台恢复时通过 `platform-ops-event-ingest` 写入现有 **MongoDB 系统日志**。平台确认 MongoDB 持久化后才回执，稳定 EventId 防止断线重试重复写日志。在「系统日志/监控」选择「平台运维」，查询 `Category=Operations / Source=Microi.Ops`。API 需要包含新增的 `IngestOpsEvent` 原子方法；旧 API 返回升级提示时，日志仍保留在 Ops 等待补投。
+
+所有吾码自行维护的应用日志建议放入 `/microi/logs/<组件>`，但各组件的容器内真实文件路径须按其程序配置映射。[Docker 标准输出日志](https://docs.docker.com/engine/logging/configure/)由 logging driver 管理：Ops 编排设置 `max-size=10m / max-file=3`，其它容器保持原配置并可按容量调整。不要移动 Docker data-root、直接截断 `/var/lib/docker/containers` 日志或为统一目录搬迁存量数据库卷。
+
+#### 更新、恢复和旧 Watchtower
+
+在线初次安装为 **检查并通知**，离线初次安装为 **仅手动**；策略保存在持久卷中，重启后不重新开启自动更新。页面还支持自动下载和维护窗口自动更新。默认每小时检查、Asia/Shanghai 02:00–05:00，支持跨午夜。引导仅给 Web 开启自动更新与兼容回退资格，API 的数据库兼容性需要管理员审查后在部署清单明确声明。
+
+每次更新先生成固定镜像摘要的计划，拉取全部镜像后才停止旧服务；任务显示当前阶段、下载字节和可计算的预计时间。API 启动后还要通过 `platform-ops-readiness` 验证租户数据库、Redis 与 V8。单副本切换会短暂中断，未知阶段不显示假倒计时。Ops 重启会恢复同一任务，成功的相同镜像不会再升级。原来停止的容器仍保持停止，匿名卷和挂载数据保留。
+
+成功切换会在真实 API/Web Compose 目录写入 `docker-compose.ops.yml`。新版一键安装/修复自动加载它；宝塔或手工 Compose 也必须同时加载原文件和覆盖文件，避免后续重建退回旧镜像：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ops.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.ops.yml up -d
+```
+
+旧容器以 `*-ops-old-<任务>` 保留，关闭自动重启。声明兼容时健康检查失败会恢复旧容器；存在数据库不兼容或外部并发改动时保留现场等待人工处理。**镜像恢复不等于数据库恢复**，Ops 不自动清库、降级数据库、更新数据库容器或清理全机旧镜像。
+
+存量 Watchtower 只有在管理范围明确且只覆盖本次 API/Web 时，才允许通过 Ops 暂停或恢复；管理其它应用的实例须先在原编排拆分范围。恢复 Watchtower 前将 Ops 改为仅手动，暂停后同步原编排防止其它工具重建。Ops 提供吾码所需的更新能力，v1 不承诺完整兼容 Watchtower 任意 cron、钩子或通知插件，也不支持 Swarm/Kubernetes/多主机。
+
+Ops 自身更新使用宿主机上独立 Compose，不能在正在运行的控制器内自行替换自己。若 Ops 也无法使用，先确认无活动任务并停止该控制器，再执行命令行一键修复；主机或 Docker 守护进程故障仍须通过 SSH/服务器面板处理。Ops 拥有 Docker socket 管理权限，仅向主机运维管理员开放，不向普通平台用户和可编辑 V8 暴露通用 Docker 命令。
+
+#### 大文件上传的 nginx 反向代理配置
+
+SaaS 引擎中的“单文件上限 MB”和“单次总量上限 MB”只在请求进入吾码 API 后生效，不能放大 nginx 的请求体上限。普通上传默认允许 500 MB，可在 SaaS 引擎系统设置中调整为 1024 MB 或 2048 MB；若 nginx 先返回 `413 Content Too Large`，请在 **API 域名对应的 `server` 块**中配置相匹配的请求体上限。下面示例覆盖平台 2 GB 硬顶并为 multipart 封装留出余量。`proxy_*` 指令可以放在 `server` 层由真实代理 `location` 继承；如果 `location` 或宝塔 `include` 中重复配置，以更近层级的值为准，必须确认没有重新开启请求缓冲或缩短超时：
+
+```nginx
+server {
+  # 支持平台2GB硬顶，并为multipart封装留出余量；禁止配置为0取消保护
+  client_max_body_size 2112m;
+
+  # 慢速大文件上传：这是两次读取请求体数据之间的超时，不是整个上传总时长
+  client_body_timeout 600s;
+
+  # 大文件直接流式转发给吾码API，避免nginx先把整个请求体落到代理临时目录
+  proxy_request_buffering off;
+
+  # HTTP/1.1可避免分块请求在关闭request buffering后仍被强制缓冲
+  proxy_http_version 1.1;
+  proxy_connect_timeout 60s;
+  proxy_send_timeout 600s;
+  proxy_read_timeout 600s;
+
+  error_page 413 = @microi_upload_too_large;
+  location @microi_upload_too_large {
+      default_type application/json;
+      charset utf-8;
+      add_header Cache-Control "no-store" always;
+      # 若Web与API跨域，必须在这里显式复用正常API代理的CORS白名单/include。
+      # 请求已被nginx拒绝，不会进入ASP.NET Core，因此不能依赖后端补CORS响应头。
+      return 200 '{"Code":0,"Data":null,"Msg":"上传请求超过了反向代理允许的最大容量。SaaS引擎中的上传额度不能放大nginx或API启动级上限，请联系运维同步提高client_max_body_size以及吾码API请求体上限。","DataAppend":{"ErrorType":"UploadRequestTooLarge","Layer":"ReverseProxy"}}';
+  }
+}
+```
+
+吾码 API 已内置统一的 2048 MB HTTP/Multipart 接收硬顶，不需要再为上传大小增加额外环境变量；真正的单文件、单次文件数、单次总量及帐号/租户日额度统一在 SaaS 引擎中配置。`proxy_request_buffering off` 只关闭 nginx 的请求体预缓冲，不代表绕过吾码 API 的 Multipart、权限、配额和 HDFS 校验，也不能用响应方向的 `proxy_buffering off` 代替。
+
+“创建 SaaS 租户”的数据库 ZIP 使用专用断点续传协议，不再把整个文件提交给 `/api/HDFS/UniappUpload`：
+
+- 浏览器默认按 16 MB 分片上传；服务端单片最多 32 MB，请求接收上限 64 MB。每片都会校验 SHA-256 并持久记录，刷新页面或网络中断后，重新选择同一文件只补传服务器缺失分片。
+- 合并完成后再次校验整包 SHA-256，并流式解压、读取和执行 SQL，不把 2 GB ZIP 或解压后的 SQL 整体载入内存。连续 `INSERT` / `REPLACE` 按最多 500 条或 1 MB 合并为一个事务批次，避免几十万次独立往返和提交。
+- 后台任务显示 ZIP/SQL 已读取量、批次数、已执行语句数、平均吞吐和动态预计剩余时间。当前状态最多每 2 秒或每增加 16 MB 更新一次；执行记录只在阶段变化或 SQL 进度跨越 5% 时追加，并受日志总长上限约束，不会按每行数据推送到浏览器。
+
+因此，即使代理仍保留 100 MB 请求体限制，数据库 ZIP 也能上传至当前租户配置额度；CDN/WAF 仍需允许 64 MB 请求并提供足够的单片空闲超时。
+
+修改后先执行 `nginx -t`，确认成功再 reload nginx。若仍返回原生 413 HTML，请继续检查宝塔生成的全局配置和 `include` 文件中是否存在更小的 `client_max_body_size`；若大文件上传到固定时长后中断，则继续检查 CDN、WAF、负载均衡、Ingress 及宝塔上游是否还有独立的请求体或空闲超时限制。
+
+#### HTTPS 必须配置完整证书链
+
+API 域名的 nginx `ssl_certificate` 必须指向包含“站点证书 + 中间证书”的 `fullchain.pem`，不能只配置单张叶子证书。浏览器可能通过系统缓存或 AIA 自动补齐中间证书，看起来访问正常，但 Node.js、MCP、容器任务和部分移动端会严格按服务器实际发送的证书链校验，并报 `unable to verify the first certificate`。这类错误与吾码 Token、OsClient 或接口权限无关。
+
+```nginx
+server {
+  listen 443 ssl http2;
+  server_name api.example.com;
+
+  # 必须是站点证书在前、中间证书在后的完整链文件
+  ssl_certificate     /www/server/panel/vhost/cert/api.example.com/fullchain.pem;
+  ssl_certificate_key /www/server/panel/vhost/cert/api.example.com/privkey.pem;
+}
+```
+
+修改后先执行 `nginx -t`，成功后 reload，再从一台没有浏览器证书缓存的机器验证服务器确实发送完整链：
+
+```bash
+openssl s_client -connect api.example.com:443 -servername api.example.com -showcerts </dev/null
+```
+
+输出末尾应为 `Verify return code: 0 (ok)`，并能看到站点证书和中间证书；若仍为 `unable to get local issuer certificate`，应在 nginx/宝塔证书配置中修复 `fullchain.pem`，不要在吾码、MCP 或 Node.js 中关闭 TLS 校验。首次一键安装后的正式验收应同时检查 Web 与 API 域名的证书链。
+
+#### ESA 自定义域名：记录创建后还要验收真实 HTTPS
+
+SaaS 开通流程自动创建阿里云 ESA CNAME 后，控制面回读成功只表示记录和代理配置已经写入，不表示公网用户已经能够访问。安装或开库验收必须继续执行数据面检查：从源站网络之外访问租户 HTTPS 域名，确认 DNS 已进入 ESA、回源 Host/SNI 正确、证书链有效，并得到真实的非 5xx 响应；CNAME 存在、ESA 控制台显示启用、TCP 能连接或源站本机返回 200，都不能单独标记为 Ready。
+
+如果页面返回 `HTTP 522`，含义是 ESA 节点与源站建立连接超时，不是 DNS 记录创建失败。请依次检查：
+
+1. 在 ESA【安全防护 → 源站防护】分别取得当前生效和最新待启用的 IPv4/IPv6 CIDR 清单，计算 `最新 - 当前` 差集。先将差集加入所有白名单并暂时保留两份清单的并集，再在 ESA 确认启用最新清单；不要先删除当前清单，也不要在本文硬编码会变化的 IP 段。
+2. 将 ESA 回源 CIDR 加入 ECS 安全组入方向、阿里云云防火墙、宝塔/第三方安全软件和主机 `firewalld` / `nftables` / `iptables` / `ufw`。源站经 HTTP 跳转并使用 HTTPS 回源时，TCP 80、443 都要允许；若只使用一个端口，ESA 配置必须完全一致。使用云防火墙联动时开启 ESA“自动启用最新回源 IP 列表”，同时人工核对其它非联动层。
+3. 在源站执行监听检查，并用真实源站域名和 SNI 绕过 ESA 验证源站；源站地址不能再指向另一个 ESA 加速域名：
+
+```bash
+ss -lntp | grep -E ':(80|443)\b'
+curl -sS -o /dev/null -w '%{http_code}\n' --resolve origin.example.com:443:203.0.113.10 https://origin.example.com/
+```
+
+4. HTTPS 源站的 nginx 必须使用上一节所示 `fullchain.pem`。边缘证书可用不代表回源证书链完整；继续使用 `openssl s_client -connect origin.example.com:443 -servername origin.example.com -showcerts` 验证源站发送的完整链。
+5. 放行和证书修复后，从公网执行真实 GET，而不是只做 DNS/TCP 探测。仅当状态码为非 5xx、响应内容属于目标租户，且源站日志能看到 ESA 回源请求时，才将域名标记为 Ready。动态 IP 清单与错误定义以阿里云当前的 [ESA 源站防护](https://help.aliyun.com/zh/edge-security-acceleration/esa/user-guide/origin-protection) 和 [522 源站连接超时](https://help.aliyun.com/zh/edge-security-acceleration/esa/support/522-error-origin-connection-timeout) 文档为准。
+
+如果数据库导入、`sys_osclients` 唯一租户记录、按 `OsClient` 的 API 登录和系统设置回读均已成功，应保留已创建租户及其后台任务记录，只修复 DNS、ESA、防火墙、反向代理或证书链。522、证书错误和 DNS 传播中都不是删除租户、重复导入大数据库的依据。SaaS 控制面与数据面状态定义详见 [SaaS 引擎](../system-engine/saas-engine)。
+
+
+---
+
+### 7️⃣ PaddleX / PaddleOCR 文字识别服务编排（默认安装）
+
+Microi API 内置统一 OCR 网关，模型推理由独立的 PaddleX 服务承载。一键安装使用吾码杭州镜像源中的固定版本 `PaddleX 3.6.1 + PaddlePaddle 3.2.2` CPU 镜像，并已在发布镜像阶段预置默认 OCR 产线模型。PaddlePaddle 3.3.0 当前存在 CPU oneDNN PIR 推理兼容问题，请勿自行替换为 3.3.0。因此服务器只需拉取一个经过固定版本验证的镜像，不再现场安装 Python 依赖或重新下载模型。
+
+:::: tip 一键安装会自动完成
+一键安装会先部署并验收数据库、Redis、MongoDB、MinIO、API 与 Web，确认 API liveness、完整 `ServerVersion` 升级链和 readiness 后，再尝试创建 `microi-install-ocr` 独立编排并等待容器进入 `healthy`。OCR 健康后，脚本回读 API Upgrade29 创建的 9 个物理字段，每秒一次、最多 15 秒；只有全部字段、唯一主租户和写入后回读都通过，才设置 `OcrEnabled=1` 与正确内网地址并重启 API 使配置生效。脚本不会绕过 Upgrade29 直接伪造元数据。OCR 镜像拉取、架构、内部网络、容器健康或 SaaS 配置失败时，会保留容器与日志、明确显示“OCR 未启用”，但核心平台继续运行，最终命令仍以核心平台安装成功结束并列出附加能力警告。
+::::
+
+当前公开基线为 `linux/amd64`。建议整机至少 4 核 16 GB 内存，并根据真实图片尺寸、PDF 页数及并发压测调整；ARM64 主机会自动跳过这项附加能力而继续安装核心平台。ARM64 或 GPU 服务器如需 OCR，应使用仓库 Dockerfile/官方 Paddle 镜像构建对应架构版本，不要强行运行 amd64 CPU 镜像。
+
+手动部署可使用以下 Compose：
+
+```yaml
+name: microi-ocr
+
+services:
+  microi-ocr:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/paddlex-ocr:3.6.1-paddle3.2.2-cpu
+    container_name: microi-ocr
+    init: true
+    restart: unless-stopped
+    ports:
+      # 仅允许宿主机访问；不要直接暴露到公网。
+      - "127.0.0.1:18080:8080"
+    shm_size: "4gb"
+    stop_grace_period: 90s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - microi-ocr-models:/home/microi/.paddlex
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8080),3); s.close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 10m
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+    networks:
+      - microi-ocr
+
+volumes:
+  microi-ocr-models:
+    name: microi-ocr-models
+
+networks:
+  microi-ocr:
+    name: microi-ocr
+    driver: bridge
+```
+
+启动并检查健康状态：
+
+```bash
 docker compose up -d
 docker compose ps
-curl --fail http://127.0.0.1:61507/health
+docker inspect microi-ocr --format '{{.State.Health.Status}}'
 ```
 
-导入工具只在注册模型期间把模型目录设为可写，完成或失败后恢复只读挂载。
-固定使用官方 Instruct GGUF 与 `qwen3-vl-instruct` renderer；不依赖可能指向 Thinking 的泛用标签。
-`OLLAMA_NOPRUNE=true` 防止首次启动清理尚未注册的模型。
-模型导入回执写入 `behavior-import.json`，导入成功不自动启用行为判断。
+如果 Microi API 也在 Docker 中，将下面片段保存为原 API 编排目录的 `compose.ocr.yaml`，合并到原编排，不作为另一套 API 启动。保留 `default` 共享网络，避免加入 OCR 后断开数据库和 Redis：
 
-健康结果应有 `ready=true`、`identityModelReady=true`、`relayOnline=true`；
-CUDA 部署另确认 `providers` 含 `CUDAExecutionProvider`。随后从实际手机 HTTPS 页面打开摄像头、
-切换前后镜头，再上传私有录像检查播放、跟随框和工位统计。
-`behaviorModelConfigured=false` 是尚未验收行为模型的明确状态。
+```yaml
+services:
+  microi-api:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest
+    # 仅已创建并验证共享资源池的宿主取消注释；群晖 NAS 默认不启用。
+    # cgroup_parent: "${MICROI_CGROUP_PARENT:-microi.slice}"
+    networks:
+      - default
+      - microi-ocr
 
-### 4. 接监控与启用通过验收的行为模型
+networks:
+  default:
+    name: microi-manual
+    external: true
+  microi-ocr:
+    external: true
+    name: microi-ocr
+```
 
-摄像头 RTSP 地址与口令仅写入 `runtime/private/mediamtx.yml` 的命名 `paths`。
-在 `runtime/private/streams.json` 登记同名路径、显示名称和授权角色/用户；
-媒体内部来源为 `http://media:8888`，初始化生成的读账号在两份配置中一致。
-H.265 监控须先确认浏览器解码能力，必要时经受控 FFmpeg 转为 H.264；
-MediaMTX 转发成功不代表任意海康型号已实测。
+在原 API 编排目录用 `docker compose --env-file /microi/manual/private.env -f compose.yaml -f compose.ocr.yaml config --quiet` 校验；备份原配置后再使用相同参数执行 `up -d microi-api`，API 重建会短暂中断。
 
-按[视觉引擎验收方法](../system-engine/vision-engine.md)建立独立留出集。
-安全帽、手机使用、疑似拍摄各自保留正例、反例、未知与原视频时间，分别计算准确率、
-精确率、召回率、特异度和覆盖率，未知保留在验收分母中。
-工具的 `enable-behavior` 要求回执绑定已导入模型摘要、独立留出集及各项超过 90% 的指标；
-回执格式见包内 README，其真实性仍须由交付责任人核验。
+随后在 `SaaS引擎 → OCR识别` 设置：`OcrEnabled=1`、`OcrProvider=PaddleX`、`OcrEndpoint=http://microi-ocr:8080/ocr`、`OcrTimeoutSeconds=120`、`OcrMaxFileMB=20`、`OcrMaxPages=10`、`OcrMinConfidence=0`。若 API 运行在宿主机，则端点改为 `http://127.0.0.1:18080/ocr`。`OcrApiKey` 和 `OcrHeadersJson` 仅在接入自建鉴权代理时配置，不应写进 V8 脚本。
+
+V8 接口引擎通过租户绑定网关调用，不直接接触 OCR 地址或密钥：
+
+```javascript
+var result = await V8.OCR.Recognize({
+  FileByteBase64: V8.FilesByteBase64.invoice,
+  FileName: 'invoice.png',
+  TextRecScoreThresh: 0.5,
+  ReturnWordBox: false
+});
+return result;
+```
+
+完整参数、PDF/图片格式、统一返回结构与安全边界见 [V8.OCR 官方文档](/doc/v8-engine/v8-server.html#v8-ocr)。PaddleX 的基础服务接口为 `POST /ocr`，官方服务化方式及协议可参考 [PaddleX Serving 文档](https://www.paddleocr.ai/main/en/version3.x/inference_deployment/serving/serving.html)。
+
+---
+### 8️⃣ LibreTranslate 开源翻译服务编排（默认安装）
+
+LibreTranslate 用于动态内容翻译，不影响 `diy_lang` 固定界面词条。加载的语言越多，首次下载模型的时间和磁盘占用越大，因此建议从基础套餐开始：
+
+| 套餐 | 语言 |
+| ---- | ---- |
+| 1（推荐） | 简体中文 `zh`、繁体中文 `zt`、英语 `en` |
+| 2 | 套餐 1 + 日语 `ja`、韩语 `ko`、越南语 `vi`、泰语 `th`、印度尼西亚语 `id`、马来语 `ms`、菲律宾语 `tl` |
+| 3 | 全部支持语言 |
+
+全部可选语言如下：
+
+| 中文名 | Key | 中文名 | Key | 中文名 | Key |
+| ---- | ---- | ---- | ---- | ---- | ---- |
+| 简体中文 | `zh` | 繁体中文 | `zt` | 英语 | `en` |
+| 日语 | `ja` | 韩语 | `ko` | 越南语 | `vi` |
+| 泰语 | `th` | 印度尼西亚语 | `id` | 马来语 | `ms` |
+| 菲律宾语 | `tl` | 印地语 | `hi` | 乌尔都语 | `ur` |
+| 阿拉伯语 | `ar` | 俄语 | `ru` | 德语 | `de` |
+| 法语 | `fr` | 西班牙语 | `es` | 葡萄牙语 | `pt` |
+| 意大利语 | `it` | 荷兰语 | `nl` | 土耳其语 | `tr` |
+| 波兰语 | `pl` | 乌克兰语 | `uk` |  |  |
+
+一键安装脚本默认尝试安装 LibreTranslate：安装选择直接按 Enter 等同于 `1`，语言套餐直接按 Enter 等同于基础套餐 `1`（简体中文、繁体中文、英语）。因此用户一路按 Enter 就会使用吾码官方推荐组合；明确不安装时在第一处提示输入 `0`。选择安装后仍可改选套餐 2/3 或输入额外语言 Key。核心平台通过 liveness、完整升级链与 readiness 后，脚本再分配只绑定 `127.0.0.1` 的诊断端口、生成并回读随机 API Key 数据库、启动翻译容器，并回读 Upgrade31 的 4 个翻译物理字段，每秒一次、最多 15 秒。字段齐全后脚本才通过内部 Docker 地址写入唯一主租户并回读验证，兼容没有 `TranslateProvider` 等新列的旧恢复库，且不会绕过 Upgrade31 直接伪造元数据。
+
+字段前置迁移完成不等于整条平台升级链成功，因此一键安装会在部署 LibreTranslate 前先回读 `sys_config.ServerVersion` 至少达到脚本要求的版本。核心升级链或 API readiness 失败时仍会明确停止并返回非零；LibreTranslate 镜像、Key 初始化、容器运行、Upgrade31 字段或配置回读失败时，只会保留现场并把翻译能力标记为未启用，不会删除数据、回滚或中断已经可用的核心平台。只有至少一项附加能力配置成功回读时才重启 API；没有成功配置时保持现有 API 运行状态。
+
+手动部署时，将下面的完整编排保存到 ASCII 目录 `/microi/compose/libretranslate/compose.yaml`；不用从不存在的旁路 YAML 文件复制。首次启动前创建模型和密钥数据库目录，并按后面的命令初始化 API Key。使用 `-p microi-libretranslate` 显式指定项目名，避免中文目录名导致项目名为空。
+
+下面是适用于 `/microi` 目录的等价编排：
+
+```yaml
+services:
+  microi-translate:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1
+    container_name: microi-translate
+    user: "0:0"  # 沿用此固定镜像的数据目录写入身份；宿主目录仅授权管理员管理
+    volumes:
+      - /microi/libretranslate/models:/home/libretranslate/.local
+      - /microi/libretranslate/api-keys:/app/db
+    environment:
+      - LT_UPDATE_MODELS=true
+      # 基础套餐；按上表追加语言 Key。加载全部语言会显著增加首次下载时间。
+      - LT_LOAD_ONLY=zh,zt,en
+      - LT_API_KEYS=true
+      - LT_API_KEYS_DB_PATH=/app/db/api_keys.db
+      # LibreTranslate 入口使用 LT_THREADS 控制 Gunicorn worker；LT_WORKERS 不生效。
+      - LT_THREADS=1
+      - ARGOS_INTER_THREADS=1
+      - ARGOS_INTRA_THREADS=1
+      - OMP_NUM_THREADS=1
+      - OPENBLAS_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+      - NUMEXPR_NUM_THREADS=1
+      - LT_TIMEOUT=120
+    ports:
+      - "127.0.0.1:1469:5000"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "10"
+    restart: unless-stopped
+    tty: true
+    stdin_open: true
+
+networks:
+  default:
+    name: microi-manual
+    external: true
+```
+
+启动前独立创建密钥数据库，避免原脚本把密钥初始化失败吞掉。下列命令从标准输入接收私有环境文件中的密钥，命令本身不包含密钥值；初始化失败即停止。随后正式容器仍使用原镜像入口，语言模型在后台下载。
 
 ```bash
-python3 /path/to/microi-vision-installer/microi-vision-deployment/deploy.py enable-behavior \
-  --root /opt/microi-vision --acceptance /private/behavior-acceptance.json
-cd /opt/microi-vision
-docker compose up -d --force-recreate vision
+mkdir -p /microi/libretranslate/models /microi/libretranslate/api-keys
+set -o pipefail
+python3 -c 'import sys; from pathlib import Path; rows=Path("/microi/manual/private.env").read_text().splitlines(); key=next((r.split("=",1)[1].strip() for r in rows if r.startswith("LIBRETRANSLATE_API_KEY=")), ""); assert len(key)>=32 and key.isascii() and key.isalnum(), "请在私有环境文件填写至少32位随机字母数字密钥"; sys.stdout.write(key)' | docker run --rm -i --user '0:0' -v /microi/libretranslate/api-keys:/app/db --entrypoint ./venv/bin/python registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1 -c 'import sys; from libretranslate.api_keys import Database; key=sys.stdin.read(); assert key; db=Database("/app/db/api_keys.db"); db.add(1000000,key); assert db.lookup(key) is not None' >/dev/null && docker compose -p microi-libretranslate --env-file /microi/manual/private.env up -d
 ```
 
-### 升级、备份与许可
+本手动示例不默认关闭宿主机 AppArmor。若现场安全策略拒绝镜像所需操作，应定位日志后配置最小放行规则，不把 `apparmor=unconfined` 当作通用启动参数。此固定镜像仍保留历史的 root 用户目录兼容方式，不能据此认为它是无特权服务。
 
-模型、媒体、私有配置和整个 `runtime/ollama-models` 目录分别持久化；
-Ollama 的模型注册清单也在该目录中，不能只备份 `blobs`。
-升级前记录当前镜像摘要与编排，停止本项目写入后备份媒体和私有配置。
-新版本通过验收后再替换固定镜像摘要；失败恢复原编排与对应配置，不删除媒体卷。
+Microi API 不需要增加翻译环境变量。请在 SaaS 引擎主租户记录中设置 `TranslateProvider=LibreTranslate`、`TranslateUrl=http://microi-translate:5000`、`TranslateApiKey=与上面一致的随机强密钥`、`TranslateTimeout=120`；保存后由 SaaS 引擎刷新共享 Redis 配置。一键安装脚本会自动写入并回读验证这些字段。
 
-RF-DETR 只使用锁定的 Apache-2.0 Large 权重，YuNet 为 MIT，SFace 与官方
-[Qwen3-VL Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF)为 Apache-2.0；
-Ollama、MediaMTX 为 MIT。保留包内第三方通知，FFmpeg 的实际构建包含 GPL 组件，
-CUDA/cuDNN 遵守 NVIDIA 分发条款。预训练权重可直接推理，是否需要客户素材微调由场景评测决定。
+---
 
-</details>
+### 9️⃣ Ollama 编排（不推荐，仅兼容特殊场景）
 
-<details class="mci-docker-detail">
-<summary>手工 Compose、镜像选择与常用维护命令</summary>
+:::: warning 新装环境请跳过本节
+Microi 默认 NL2SQL/NL2V8/在线 AI 数据分析已经由内置的关键词扩展、权限感知 Schema/Skill 搜索和精确字段回读完整承接，不再推荐部署 Ollama、`nomic-embed-text` 与 Qdrant。仅当已有系统必须兼容旧向量链路，或独立召回评测证明内置能力无法满足特殊语义检索时，才同时部署本节和下一节。
 
-### Docker 手动编排部署 {#docker-手动编排部署}
+如确需在同一宿主机部署 Ollama 与 Qdrant，它们也不加入 API + 主数据库的 `cgroup_parent`，本方案不会为它们新增 Docker CPU / 内存硬限制。模型加载仍可能挤压整机资源，生产环境更建议使用独立服务器，或由运维人员根据实际模型单独规划资源。
+::::
 
-手动部署需要主数据库、Redis、MongoDB、MinIO、API 和 Web。推荐先用一键安装生成编排，再维护现场 Compose；不要把不同机器的密码、端口或租户配置直接拼在一起。
+>* Docker会自动创建所需的数据目录，无需手动创建
+>* 通过docker编排部署
+```yaml
+version: '3.8'
+services:
+  # Ollama AI 服务（使用阿里云镜像加速）
+  microi-ollama:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/ollama:latest  # 使用阿里云镜像，也可使用日期版本如 :20260129
+    container_name: microi-ollama
+    ports:
+      - "127.0.0.1:1434:11434"  # 如需修改端口，直接改这里，如 "8080:11434"
+    volumes:
+      - /microi/ollama/data:/root/.ollama  # 持久化模型数据（统一存储在/microi目录下）
+    restart: always  # 开机自动启动
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "ollama list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - microi-ollama-network
 
-| 组件 | 官方镜像 |
-| --- | --- |
-| API | `registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest` |
-| Web | `registry.cn-hangzhou.aliyuncs.com/microios/microi-web:latest` |
+networks:
+  microi-ollama-network:
+    driver: bridge
 
-API 的 AppSettings / 同名环境变量仅使用 OsClient、OsClientType、OsClientNetwork、OsClientDbType、OsClientDbConn、OsClientRedisHost、OsClientRedisPort、OsClientRedisPwd、OsClientRedisDataBase、OsClientDbMongoConn；其它业务配置在 SaaS 引擎管理。
+# =====================================================
+# Microi.net 专用 Ollama + DeepSeek 部署方案
+# 使用阿里云镜像加速
+# =====================================================
+#
+# 【验证部署】
+#   curl http://localhost:1434/api/tags
+#   docker exec microi-ollama ollama list
+#
+# 【测试AI对话】
+#   curl http://localhost:1434/v1/chat/completions \
+#     -H "Content-Type: application/json" \
+#     -d '{
+#       "model": "deepseek-r1:1.5b",
+#       "messages": [{"role": "user", "content": "你好"}]
+#     }'
+#
+# 【下载其他模型】
+#   docker exec microi-ollama ollama pull deepseek-r1:7b # 下载7B模型
+#   docker exec microi-ollama ollama pull deepseek-coder:1.3b # 下载Coder模型
+#   docker exec microi-ollama ollama pull deepseek-coder:6.7b # 下载Coder 6.7B模型
+#   docker logs -f microi-ollama # 查看下载进度
+#   docker exec microi-ollama ollama list # 查看已安装模型
+# =====================================================
+```
+
+>* 拉取 nomic-embed-text 模型（当前 Microi Ollama HTTP 向量链路使用 768 维，用于中英文文本）
+```shell
+docker exec microi-ollama ollama pull nomic-embed-text
+```
+
+>* 测试API
+```
+curl http://localhost:1434/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"model": "nomic-embed-text", "input": "测试"}'
+```
+
+### 🔟 Qdrant 向量数据库编排（不推荐，仅兼容特殊场景）
+```yaml
+version: '3.8'
+services:
+  # Qdrant向量数据库服务
+  microi-qdrant:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/qdrant:latest
+    container_name: microi-qdrant
+    restart: unless-stopped
+
+    # 端口映射
+    ports:
+      - "127.0.0.1:1333:6333"      # HTTP API端口
+      - "127.0.0.1:1334:6334"      # gRPC端口（可选，高性能场景）
+
+    # 数据卷挂载（持久化存储）
+    volumes:
+      - /microi/qdrant/storage:/qdrant/storage          # 主存储目录
+      - /microi/qdrant/snapshots:/qdrant/snapshots      # 快照目录
+      - /microi/qdrant/config:/qdrant/config            # 配置文件目录（可选）
+
+    # 环境变量配置（所有优化配置）
+    environment:
+      # 安全配置（生产环境建议启用）
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:?请填写Qdrant随机密钥}
+      - QDRANT__SERVICE__ENABLE_TLS=false               # TLS加密（本地部署可关闭）
+
+      # 核心配置
+      - QDRANT__SERVICE__HTTP_PORT=6333
+      - QDRANT__SERVICE__GRPC_PORT=6334
+
+      # 性能优化配置
+      - QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS=4          # 搜索线程数
+      - QDRANT__STORAGE__PERFORMANCE__MAX_OPTIMIZATION_THREADS=2    # 优化线程数
+      - QDRANT__STORAGE__PERFORMANCE__UPDATE_QUEUE_SIZE=100         # 更新队列大小
+
+      # HNSW索引优化（提升搜索速度）
+      - QDRANT__STORAGE__HNSW_INDEX__M=16                           # HNSW图的连接数（默认16）
+      - QDRANT__STORAGE__HNSW_INDEX__EF_CONSTRUCT=100               # 构建时的搜索深度（默认100）
+
+      # 内存优化
+      - QDRANT__STORAGE__ON_DISK_PAYLOAD=true                       # 将Payload存储到磁盘（节省内存）
+      - QDRANT__STORAGE__MMAP_THRESHOLD_KB=102400                   # 100MB以上使用mmap（减少内存占用）
+
+      # 持久化与恢复
+      - QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=32                    # WAL日志容量（MB）
+      - QDRANT__STORAGE__WAL__WAL_SEGMENTS_AHEAD=0                  # 提前创建WAL段数
+      - QDRANT__STORAGE__SNAPSHOT_PATH=/qdrant/snapshots            # 快照路径
+
+      # 日志配置
+      - QDRANT__LOG_LEVEL=INFO                                      # 日志级别: TRACE, DEBUG, INFO, WARN, ERROR
+
+      # 集群配置（单机部署可忽略）
+      - QDRANT__CLUSTER__ENABLED=false                              # 是否启用集群模式
+
+      # 资源限制（防止OOM）
+      - QDRANT__STORAGE__OPTIMIZERS__MEMMAP_THRESHOLD_KB=102400     # mmap阈值
+      - QDRANT__STORAGE__OPTIMIZERS__INDEXING_THRESHOLD_KB=20480    # 索引阈值（20MB）
+
+    # 健康检查（可选，如不需要可删除）
+    # Docker healthcheck 只报告状态，不会因 unhealthy 自动重启；按实际镜像所含工具配置。
+    # healthcheck:
+    #   test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+    #   interval: 30s
+    #   timeout: 10s
+    #   retries: 3
+    #   start_period: 40s
+
+    # 网络配置
+    networks:
+      - microi-qdrant-network
+
+    # 标签（便于管理）
+    labels:
+      - "com.microi.service=qdrant"
+      - "com.microi.description=Qdrant Vector Database for AI"
+      - "com.microi.version=1.0"
+
+# 网络定义
+networks:
+  microi-qdrant-network:
+    driver: bridge  # 简单桥接网络，无需固定IP
+
+# http://localhost:1333/healthz # 健康检查接口
+# 管理界面: http://localhost:1333/dashboard
+# 检查向量数据是否已初始化：
+# http://localhost:1333/collections/microi_schema
+# 查看 points_count 是否>0
+```
+
+---
+
+### 其它数据库与旧自动更新器说明
+
+一键安装器可按实际版本支持 SQL Server、达梦、PostgreSQL，具体镜像、恢复流程和内部端口由安装器生成；本页历史手工编排没有这三类数据库的完整 YAML。RabbitMQ、Elasticsearch、OnlyOffice 也不是本页原有独立编排，不把不存在的历史内容冒充恢复。
+
+更早版本的 API + Web 中曾包含 Watchtower。删除前最后完整版本已由[吾码服务器运维面板](/doc/server-panel/overview.html)替代，因此不重新引入每 10 秒自动更新、更新已停止容器及清理旧镜像的默认配置。已有 Watchtower 的迁移按上面的面板说明处理，升级前仍需保留回滚镜像和数据备份。
+
+Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网络保留原格式。需要 API 内网访问时，在现有 API Compose 中合并对应 external 网络，不能把容器内 localhost 当作另一容器。视觉引擎使用本页独立三服务编排，不依赖旧 Qdrant，也不要求重复安装本节 Ollama。
+
 
 ### 服务器安装 Docker 环境 {#服务器安装-docker-环境}
 
@@ -509,7 +1595,7 @@ docker stats --no-stream
 
 私有桶禁止匿名访问，公有桶仅按需要开放下载；ApiBase、FileServer 使用浏览器可访问地址，容器互访使用服务 DNS。容器中的 localhost 只指向该容器。
 
-</details>
+
 
 <details class="mci-docker-detail">
 <summary>发行维护者：自行制作离线包</summary>
