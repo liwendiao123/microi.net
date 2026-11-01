@@ -6,6 +6,7 @@
     :data-theme="context.themeMode"
     :data-mci-palette="context.themePalette"
     :data-mci-shape="context.systemStyle"
+    :data-mci-ui-density="context.uiDensity?.scale || 100"
     :style="themeStyles"
     data-testid="microservice-root"
   >
@@ -25,15 +26,6 @@
     </form>
 
     <template v-else>
-      <header class="mci-header">
-        <div>
-          <p class="mci-eyebrow">VISION ENGINE · REAL-TIME INFERENCE</p>
-          <h1>{{ applicationName }}</h1>
-          <p class="mci-subtitle">视频与图片巡检 · 人员跟随 · 工位统计 · 行为复核 · 授权人员核验</p>
-        </div>
-        <span class="mci-status" :class="{ online: embedded }">{{ embedded ? '平台已连接' : '独立运行' }}</span>
-      </header>
-
       <nav v-if="routes.length > 1" class="mci-tabs" aria-label="微服务页面">
         <button v-for="item in routes" :key="item.path" type="button" :class="{ active: activeRoute.path === item.path }" @click="setLocalRoute(item.path)">{{ item.title }}</button>
       </nav>

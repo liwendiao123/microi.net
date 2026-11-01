@@ -45,6 +45,7 @@ export interface MicroiContext {
   themeColorStrong: string
   themeTokens: MicroiThemeTokens
   systemStyle: string
+  uiDensity?: { scale?: number; variables?: Record<string, string> }
 }
 
 type MicroiV8Runtime = ReturnType<typeof createMicroiV8> & {
@@ -133,6 +134,7 @@ export function getMicroiContext(): MicroiContext {
     themeColorStrong: themeTokens.primaryStrong,
     themeTokens,
     systemStyle: stringValue(data.systemStyle) || 'Classic',
+    uiDensity: objectValue(data.uiDensity || providedTokens.uiDensity),
   }
 }
 
@@ -189,6 +191,10 @@ export function createMicroiThemeStyles(context: MicroiContext): Record<string, 
     '--vision-ink': context.themeTokens.textPrimary,
     '--vision-muted': context.themeTokens.textSecondary,
     '--vision-line': context.themeTokens.border,
+  }
+  // 仅复制宿主公开的几何令牌，避免刷新主题时丢失密度，也不接受任意 CSS 属性。
+  for (const [name, value] of Object.entries(context.uiDensity?.variables || {})) {
+    if (/^--mci-(ui-|space-|text-|touch-target)/.test(name) && typeof value === 'string') values[name] = value
   }
   return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, safeCssToken(value)]).filter(([, value]) => value))
 }
