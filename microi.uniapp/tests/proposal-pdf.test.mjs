@@ -15,12 +15,13 @@ const seed = { Id:'p1', AnzhuangCS:'三楼茶水间', ShebeiXH:'MODEL-01', Shebe
 
 function run(options = {}) {
   const points = options.points || [seed]
-  const costs = aggregateInstallationPointCosts(points, 5)
+  const years = options.years || 5
+  const costs = aggregateInstallationPointCosts(points, years)
   const calls = { urls:[], signed:[], pages:[], overlays:[], reads:[] }
-  const plan = {Id:ID,CustomerId:'c1',FanganMC:'企业饮水方案',YujiHZSJ:'2026-11-02',Years:5,PointCount:points.length,
+  const plan = {Id:ID,CustomerId:'c1',FanganMC:'企业饮水方案',YujiHZSJ:'2026-11-02',Years:years,PointCount:points.length,
     DeviceCount:costs.HezuoHYSSBSL,CostFields:costs,CurrentAnnualCost:costs.DangqianYSZCBAll,CurrentMultiYearCost:costs.DuonianLJCB,
     RentalAnnualCost:costs.HezuoHYSZCBAll,BuyoutAnnualCost:costs.HezuoHYSZCBAllMD,RentalMultiYearCost:costs.DuonianLJCBAfter,
-    BuyoutMultiYearCost:costs.DuonianLJCBMD,Locations:points.map(p=>({...p,...calculateInstallationPointCosts(p,5)}))}
+    BuyoutMultiYearCost:costs.DuonianLJCBMD,Locations:points.map(p=>({...p,...calculateInstallationPointCosts(p,years)}))}
   const jpeg = '/9j/2Q=='
   const V8 = {
     Param:{ProposalId:options.id || ID},CurrentUser:options.anonymous?null:{Id:'user'},SysConfig:{FileServer:'https://cdn.example.com'},OsClient:'test',
@@ -98,6 +99,86 @@ test('较长型号与多选用水需求可换行，现场图按附页输出',()=
   const {result,texts}=run({points:[{...seed,ShuiwenYQ:'["开水","常温水"]',ShuizhiYQ:'直饮水'}],attachment:'[{"Path":"/test/site.jpg"}]'})
   assert.equal(result.Code,1);assert.ok(result.Data.PageCount>=3);assert.ok(texts.some(s=>s.includes('开水、常温水')));assert.ok(texts.includes('现场资料与安装效果'))
 })
+function tableRow(page, title) {
+  const row = page.Elements.find(e => e.Type === 'text' && e.Text === title)
+  assert.ok(row, `缺少费用行：${title}`)
+  return Array.from(page.Elements.filter(e => e.Type === 'text' && e.Y === row.Y && e.X > row.X)
+    .sort((a, b) => a.X - b.X), e => e.Text)
+}
+
+test('逐点位独立排页，数量加权一次，点位费用累加与总览逐行一致',()=>{
+  const points = [
+    {...seed, Renshu:10, DangqianYSSBSL:3},
+    {...seed, Id:'p2', AnzhuangCS:'一楼大厅', Renshu:5, ShebeiSL:3,
+      DangqianYSFS:'桶装水', TongzhuangSDJ:12.34, DangqianYSSBSL:2,
+      ShebeiDJZL:333.33, ShebeiDJ:6666.66, GenghuanLXJG:123.45}
+  ]
+  const {result,calls} = run({points, years:7})
+  assert.equal(result.Code,1)
+  assert.equal(result.Data.PageCount,3)
+  const [summary,first,second] = calls.pages
+  assert.deepEqual(tableRow(first,'设备数量（台）'),['3','2','2'])
+  assert.deepEqual(tableRow(first,'年用电费用'),['2,700.00','300.00','300.00'])
+  assert.deepEqual(tableRow(first,'年用水费用'),['72.00','24.00','24.00'])
+  assert.deepEqual(tableRow(first,'年服务 / 租赁费用'),['1,500.00','2,000.00','1,000.00'])
+  assert.deepEqual(tableRow(first,'一次性设备购置款'),['不计历史购置','无','14,000.00'])
+  assert.deepEqual(tableRow(first,'年度使用成本'),['4,272.00','2,324.00','1,324.00'])
+  assert.deepEqual(tableRow(first,'7 年累计总成本'),['29,904.00','16,268.00','23,268.00'])
+  assert.deepEqual(tableRow(first,'7 年预计合作金额'),['不适用','14,000.00','21,000.00'])
+  assert.deepEqual(tableRow(second,'年用水费用'),['2,468.00','12.00','12.00'])
+  for (const title of ['设备数量（台）','一次性设备购置款','年用电费用','年用水费用','年服务 / 租赁费用','年度使用成本','7 年累计总成本','7 年预计合作金额']) {
+    const total=tableRow(summary,title), a=tableRow(first,title), b=tableRow(second,title)
+    total.forEach((value,col)=>{
+      if (!/^\d/.test(value)) return
+      const cents=s=>Math.round(Number(s.replaceAll(',',''))*100)
+      assert.equal(cents(a[col])+cents(b[col]),cents(value),`${title} / ${col}`)
+    })
+  }
+  for (const [i,p] of [first,second].entries()) {
+    assert.ok(p.Elements.some(e=>e.Text?.includes(points[i].AnzhuangCS)))
+    assert.ok(!p.Elements.some(e=>e.Text?.includes(points[1-i].AnzhuangCS)))
+  }
+})
+
+test('全部页面放大品牌、缩小页面标题，页脚仅保留真正居中的页码',()=>{
+  const {result,calls}=run({photo:'',attachment:'/test/site.jpg'})
+  assert.equal(result.Code,1)
+  assert.ok(calls.pages.length>=4)
+  calls.pages.forEach((p,i)=>{
+    const brand=p.Elements.find(e=>e.Text==='新纪源 · 饮水需求方案')
+    assert.equal(brand.FontSize,30)
+    assert.equal(p.Elements.find(e=>e.Type==='text'&&e.Y===98).FontSize,28)
+    const footer=p.Elements.filter(e=>e.Type==='text'&&e.Y>=1620)
+    assert.equal(footer.length,1)
+    assert.equal(footer[0].Text,`${i+1} / ${calls.pages.length}`)
+    assert.equal(footer[0].X,p.Width/2)
+    assert.equal(footer[0].Align,'center')
+    assert.ok(!p.Elements.some(e=>e.Text?.includes('导出日期')))
+    assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620))
+  })
+})
+
+test('点位缺报价仅影响该点位对应模式，零价继续显示零元',()=>{
+  const {result,calls}=run({points:[seed,{...seed,Id:'p2',ShebeiDJZL:null,GenghuanLXJG:null}]})
+  assert.equal(result.Code,1)
+  assert.deepEqual(tableRow(calls.pages[1],'年度使用成本'),['9,740.00','5,240.00','4,240.00'])
+  assert.deepEqual(tableRow(calls.pages[2],'年度使用成本'),['9,740.00','待完善','待完善'])
+  assert.deepEqual(tableRow(calls.pages[0],'年度使用成本'),['19,480.00','待完善','待完善'])
+  const zero=run({points:[{...seed,ShebeiDJZL:0,ShebeiDJ:0,GenghuanLXJG:0}]})
+  assert.deepEqual(tableRow(zero.calls.pages[1],'年服务 / 租赁费用'),['500.00','0.00','0.00'])
+  assert.deepEqual(tableRow(zero.calls.pages[1],'5 年预计合作金额'),['不适用','0.00','0.00'])
+})
+
+test('长点位完整保留并续页测算，表格不挤出页脚',()=>{
+  const longName='大厅'.repeat(90)
+  const {result,calls}=run({points:[{...seed,AnzhuangCS:longName,ShuizhiYQ:'水质要求'.repeat(140)}]})
+  assert.equal(result.Code,1)
+  assert.equal(result.Data.PageCount,3)
+  assert.ok(calls.pages[2].Elements.some(e=>e.Text==='点位 1 · 费用测算（续）'))
+  assert.deepEqual(tableRow(calls.pages[2],'年度使用成本'),['9,740.00','5,240.00','4,240.00'])
+  calls.pages.forEach(p=>assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620)))
+})
+
 test('只有已保存需求方案查看态展示按钮',()=>{
   const c={tableName:'diy_kehufaxx',mode:'View',rowId:ID,state:{}}
   assert.equal(proposalPdfPresentation(c).viewActions.length,1)

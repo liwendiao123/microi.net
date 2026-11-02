@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy_export_proposal_pdf
- * Version: v1.0.0
+ * Version: v1.0.3
  * Function:
- * - 按当前用户权限导出已保存需求方案，包含完整点位、对应设备商品图、费用测算和现场附件；仅使用 V8.Image 与接口引擎，不修改业务数据。
+ * - 按当前用户权限导出已保存需求方案，包含方案总览、每个点位的设备照片与现状/租赁/买断费用测算、现场附件和居中页码；仅使用 V8.Image 与接口引擎，不修改业务数据。
  */
 
 /*
@@ -56,8 +56,8 @@ function paragraph(e, value, x, y, width, size, color, bold) {
 function page(title) {
   var p = { Elements:[], Images:[], Title:title };
   rect(p.Elements, 0, 0, PAGE_WIDTH, 16, '#e94b2c');
-  label(p.Elements, '新纪源 · 饮水需求方案', 64, 48, 22, '#e94b2c', true);
-  label(p.Elements, title, 64, 98, 36, '#172033', true);
+  label(p.Elements, '新纪源 · 饮水需求方案', 64, 48, 30, '#e94b2c', true);
+  label(p.Elements, title, 64, 98, 28, '#172033', true);
   rect(p.Elements, 64, 160, 1112, 2, '#e4e7ec');
   return p;
 }
@@ -139,20 +139,17 @@ function completePoint(point) {
     Buyout:base && number(point.ShebeiDJ) && number(point.GenghuanLXJG)
   };
 }
-function summaryPage(plan, customer, states) {
-  var p = page('方案总览与费用测算'), e = p.Elements, c = plan.CostFields;
-  var y = 200;
-  y += paragraph(e, plan.FanganMC, 64, y, 1112, 36, '#172033', true) + 16;
-  y += paragraph(e, '客户：' + (customer || '未填写') + '    预计合作时间：' + (text(plan.YujiHZSJ).substring(0,10) || '待定'), 64, y, 1112, 25) + 12;
-  y += paragraph(e, '安装点位：' + plan.PointCount + ' 个    拟配设备：' + plan.DeviceCount + ' 台    统一试算：' + plan.Years + ' 年', 64, y, 1112, 25) + 28;
-  var names = ['费用项目 / 人民币元','现状（测算）','租赁方案','买断方案'], widths = [332,260,260,260], xs = [64,396,656,916];
-  rect(e,64,y,1112,62,'#243247');
-  for (var h=0;h<4;h++) label(e,names[h],xs[h]+16,y+18,25,'#ffffff',true);
-  y += 62;
+// 总览和单点共用同一组费用行，compact 仅改变行高，不改变单位和完整性规则。
+function drawCostTable(p, plan, states, y, compact) {
+  var e = p.Elements, c = plan.CostFields, headerHeight = compact ? 56 : 62, rowHeight = compact ? 56 : 64;
+  var names = ['费用项目 / 人民币元','现状（测算）','租赁方案','买断方案'], xs = [64,396,656,916];
+  rect(e,64,y,1112,headerHeight,'#243247');
+  for (var h=0;h<4;h++) label(e,names[h],xs[h]+16,y+16,25,'#ffffff',true);
+  y += headerHeight;
   var valid = [states.Current === plan.PointCount && plan.PointCount > 0, states.Rental === plan.PointCount && plan.PointCount > 0, states.Buyout === plan.PointCount && plan.PointCount > 0];
   var rows = [
     ['完成测算点位',states.Current+'/'+plan.PointCount,states.Rental+'/'+plan.PointCount,states.Buyout+'/'+plan.PointCount],
-    ['设备数量（台）',c.DangqianYSSBSL,c.HezuoHYSSBSL,c.HezuoHYSSBSLMD],
+    ['设备数量（台）',number(c.DangqianYSSBSL)?c.DangqianYSSBSL:'待完善',number(c.HezuoHYSSBSL)?c.HezuoHYSSBSL:'待完善',number(c.HezuoHYSSBSLMD)?c.HezuoHYSSBSLMD:'待完善'],
     ['一次性设备购置款','不计历史购置','无',valid[2]?money(c.ShebeiMDCBDT):'待完善'],
     ['年用电费用',valid[0]?money(c.DangqianYDCB):'待完善',valid[1]?money(c.HezuoHYDCB):'待完善',valid[2]?money(c.HezuoHYDCBMD):'待完善'],
     ['年用水费用',valid[0]?money(c.DangqianYSCB):'待完善',valid[1]?money(c.HezuoHYSCB):'待完善',valid[2]?money(c.HezuoHYSCBMD):'待完善'],
@@ -162,20 +159,80 @@ function summaryPage(plan, customer, states) {
     [plan.Years+' 年预计合作金额','不适用',valid[1]?money(c.YujihezuoJEZL):'待完善',valid[2]?money(c.YujihezuoJEMD):'待完善']
   ];
   for(var r=0;r<rows.length;r++) {
-    rect(e,64,y,1112,64,r===7?'#fff0eb':r%2?'#ffffff':'#f5f7fa');
-    for(var col=0;col<4;col++) label(e,rows[r][col],xs[col]+16,y+20,24,r===7?'#c43d23':'#243247',r===7);
-    y +=64;
+    rect(e,64,y,1112,rowHeight,r===7?'#fff0eb':r%2?'#ffffff':'#f5f7fa');
+    for(var col=0;col<4;col++) label(e,rows[r][col],xs[col]+16,y+(compact?16:20),24,r===7?'#c43d23':'#243247',r===7);
+    y += rowHeight;
   }
-  y +=32;
-  var notes = [
+  return y;
+}
+// 两类页面共用费用说明，点位页补充数量已汇总的口径。
+function costNotes(pointOnly) {
+  return [
     '费用说明',
     '预计合作金额不含水电费；累计总成本包含水电及服务费用，买断设备购置款仅计入一次。',
-    '费用按当前已保存资料与系统测算模型计算；尚未完善的方案不展示整套合计，零元费用须明确填写 0。',
+    pointOnly ? '本表仅统计本点位，已按设备数量汇总；资料不全显示待完善，免费项目须填写 0。' : '费用按当前已保存资料与系统测算模型计算；尚未完善的方案不展示整套合计，零元费用须明确填写 0。',
     '现状人数沿用单台服务口径，合作后人数沿用点位口径；本报告不计算节省率，不作为改造节省承诺。'
   ];
+}
+// 绘制可换行说明，返回末行之后的位置供分页边界检查。
+function drawCostNotes(p, y, pointOnly) {
+  var notes = costNotes(pointOnly), e = p.Elements;
   for(var n=0;n<notes.length;n++) y += paragraph(e,notes[n],64,y,1112,n===0?28:23,n===0?'#172033':'#667085',n===0)+12;
+  return y;
+}
+function summaryPage(plan, customer, states) {
+  var p = page('方案总览与费用测算'), e = p.Elements, y = 200;
+  y += paragraph(e, plan.FanganMC, 64, y, 1112, 36, '#172033', true) + 16;
+  y += paragraph(e, '客户：' + (customer || '未填写') + '    预计合作时间：' + (text(plan.YujiHZSJ).substring(0,10) || '待定'), 64, y, 1112, 25) + 12;
+  y += paragraph(e, '安装点位：' + plan.PointCount + ' 个    拟配设备：' + plan.DeviceCount + ' 台    统一试算：' + plan.Years + ' 年', 64, y, 1112, 25) + 28;
+  y = drawCostTable(p,plan,states,y,false);
+  y = drawCostNotes(p,y+32,false);
   if(y>1620) throw new Error('方案名称或说明过长，请精简后导出');
   return p;
+}
+// Locations 已由比价引擎重算。这里只把单台金额换算为点位展示口径，年总额/累计额直接使用权威结果。
+function pointCostPlan(point, years) {
+  function round(value) { return Math.round((value+1e-9)*100)/100; }
+  function total(value, qty) { return number(value)&&number(qty,true) ? round(Number(value)*Number(qty)) : null; }
+  var c=plain(point), currentQty=point.DangqianYSSBSL, qty=point.ShebeiSL;
+  c.DangqianYDCB=total(point.DangqianYDCB,currentQty);
+  c.DangqianYSCB=total(point.DangqianYSCB,currentQty);
+  c.HezuoHYDCB=total(point.HezuoHYDCB,qty);
+  c.HezuoHYSCB=total(point.HezuoHYSCB,qty);
+  c.HezuoHYDCBMD=total(point.HezuoHYDCBMD,qty);
+  c.HezuoHYSCBMD=total(point.HezuoHYSCBMD,qty);
+  c.ShebeiMDCBDT=total(point.ShebeiMDCBDT,qty);
+  // 三种服务费已是点位合计，不能再次乘设备数；合作金额沿用现有口径，不含水电。
+  c.YujihezuoJEZL=total(point.HezuoHFWCB,years);
+  c.YujihezuoJEMD=number(c.ShebeiMDCBDT)&&number(point.HezuoHFWCBMD)
+    ? round(c.ShebeiMDCBDT+Number(point.HezuoHFWCBMD)*years) : null;
+  return {PointCount:1,Years:years,CostFields:c,
+    CurrentAnnualCost:point.DangqianYSZCBAll,CurrentMultiYearCost:point.DuonianLJCB,
+    RentalAnnualCost:point.HezuoHYSZCBAll,RentalMultiYearCost:point.DuonianLJCBAfter,
+    BuyoutAnnualCost:point.HezuoHYSZCBAllMD,BuyoutMultiYearCost:point.DuonianLJCBMD};
+}
+// 每个点位独立开始一页；预估完整费用块的高度，长资料续页且保留点位名称。
+function appendPointPages(pages, card, years) {
+  if(card.Height>1420) throw new Error('第 '+(card.Index+1)+' 个点位内容过长，请精简后导出');
+  var p=page('安装点位与费用测算');
+  pages.push(p);
+  drawCard(p,card,194);
+  var y=194+card.Height+22, notes=costNotes(true), blockHeight=42+56*10+24;
+  for(var n=0;n<notes.length;n++) {
+    var size=n===0?28:23;
+    blockHeight+=wrapped(notes[n],1112,size).length*size*1.45+12;
+  }
+  // 常规点位照片与测算同页；长名称/需求使用明确续页，不能压缩照片或截断费用行。
+  if(y+blockHeight>1620) {
+    p=page('点位 '+(card.Index+1)+' · 费用测算（续）');
+    pages.push(p);
+    y=200+paragraph(p.Elements,card.Title.join(''),64,200,1112,28,'#172033',true)+20;
+  }
+  label(p.Elements,'本点位费用测算',64,y,28,'#172033',true);
+  var status=completePoint(card.Point),states={Current:status.Current?1:0,Rental:status.Rental?1:0,Buyout:status.Buyout?1:0};
+  y=drawCostTable(p,pointCostPlan(card.Point,years),states,y+42,true);
+  y=drawCostNotes(p,y+24,true);
+  if(y>1620) throw new Error('第 '+(card.Index+1)+' 个点位名称过长，请精简后导出');
 }
 function pointCard(point, index, img) {
   var title = wrapped('点位 '+(index+1)+'  '+(text(point.AnzhuangCS)||'场所待填写'),1056,28);
@@ -211,8 +268,7 @@ function drawCard(p, card, y) {
   for(var n=0;n<card.Needs.length;n++) label(p.Elements,card.Needs[n],88,top+n*32,23,'#667085');
 }
 function renderPage(p, index, total) {
-  label(p.Elements,'导出日期：'+DateNow('yyyy-MM-dd')+'  ·  费用以最终确认方案为准',64,1666,20,'#667085');
-  label(p.Elements,(index+1)+' / '+total,1090,1666,20,'#667085');
+  p.Elements.push({Type:'text',Text:(index+1)+' / '+total,X:PAGE_WIDTH/2,Y:1666,FontSize:20,Color:'#667085',Align:'center',VerticalAlign:'top'});
   var created=V8.Image.Create({Width:PAGE_WIDTH,Height:PAGE_HEIGHT,BackgroundColor:'#ffffff',Elements:p.Elements,OutputFormat:'jpeg',Quality:92});
   if(!created||Number(created.Code)!==1||!created.Data) throw new Error(created&&created.Msg||'PDF 页面绘制失败');
   if(!p.Images.length) return created.Data.FileByteBase64;
@@ -291,12 +347,8 @@ try {
       if(!attach)warn(name+'：'+f[1]+'暂不可用');
     }
   }
-  var pages=[summaryPage(plan,customer,states)],current=null,y=0;
-  for(var ci=0;ci<cards.length;ci++){
-    if(cards[ci].Height>1420)return fail('第 '+(ci+1)+' 个点位内容过长，请精简后导出');
-    if(!current||y+cards[ci].Height>1620){current=page('安装点位与设备配置');pages.push(current);y=194;}
-    drawCard(current,cards[ci],y);y+=cards[ci].Height+22;
-  }
+  var pages=[summaryPage(plan,customer,states)];
+  for(var ci=0;ci<cards.length;ci++) appendPointPages(pages,cards[ci],plan.Years);
   for(var ai=0;ai<attachments.length;ai+=2){
     var ap=page('现场资料与安装效果');pages.push(ap);
     for(var aj=ai;aj<Math.min(ai+2,attachments.length);aj++){
