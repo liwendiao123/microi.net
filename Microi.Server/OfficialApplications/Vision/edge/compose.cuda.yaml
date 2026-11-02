@@ -6,7 +6,7 @@ services:
       dockerfile: Dockerfile.cuda
       args:
         CPU_IMAGE: microi-vision-node:1.9.0
-    image: microi-vision-node:1.9.2-cuda
+    image: microi-vision-node:1.9.3-cuda
     gpus: all
   behavior:
     gpus: all

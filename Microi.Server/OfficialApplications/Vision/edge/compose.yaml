@@ -3,7 +3,7 @@
 services:
   vision:
     build: .
-    image: microi-vision-node:1.9.2
+    image: microi-vision-node:1.9.3
     restart: unless-stopped
     ports:
       - "127.0.0.1:61507:61502"

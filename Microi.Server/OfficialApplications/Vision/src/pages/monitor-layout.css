@@ -90,6 +90,20 @@
 .settings-panel h2 {font-size:var(--mci-text-xl,20px)}
 .settings-panel>header {padding:var(--mci-space-4,16px)}
 .settings-body {padding:var(--mci-space-4,16px)}
+.service-settings {display:grid;gap:12px;padding:16px;border:1px solid var(--vision-line);border-radius:12px;background:var(--vision-surface)}
+.service-settings>header {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.service-settings h3 {margin:0;font-size:15px;color:var(--vision-ink)}
+.service-settings p {margin:0;font-size:12px;line-height:1.65;color:var(--vision-muted);overflow-wrap:anywhere}
+.service-settings .service-error {color:var(--vision-danger-text)}
+.service-capabilities {display:grid;gap:8px;font-size:12px}
+.service-capabilities>span {display:flex;gap:12px;justify-content:space-between;color:var(--vision-muted)}
+.service-capabilities b {color:var(--vision-ink);font-weight:500}
+.service-settings>label {display:grid;gap:6px;font-size:12px}
+.service-settings input,.service-settings select {width:100%;min-width:0;box-sizing:border-box}
+.service-doc {color:var(--vision-primary);text-decoration:underline;font-size:12px;line-height:1.6;display:inline-flex;align-items:center;min-height:44px}
+.service-doc:hover,.service-doc:focus-visible {color:var(--vision-ink)}
+.monitor .service-link {min-height:32px;margin-left:auto;padding:2px 6px;background:transparent;color:var(--vision-primary);border:0;font-size:11px}
+.monitor .service-link:hover,.monitor .service-link:focus-visible {background:var(--vision-soft);color:var(--vision-ink)}
 .settings {gap:var(--mci-space-3,12px)}
 .settings-panel>footer {padding:var(--mci-space-3,12px) var(--mci-space-4,16px)}
 @media(max-width:1100px) {

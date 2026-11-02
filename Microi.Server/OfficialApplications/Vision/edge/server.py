@@ -23,6 +23,8 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
+NODE_VERSION='1.9.3'
+DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
 FACE_RECOGNIZER=None
@@ -156,6 +158,25 @@ def decode_image(encoded):
     if image is None or image.size>32*1024**2: raise ValueError('无效或超大图像')
     return image
 
+def detection_model():
+    # 权重名仍用于选择适配器；签名/验收身份必须包含后处理版本，旧精度报告不能继承新算法。
+    detector=CONFIG.get('detector_key')
+    return detector+'+'+DETECTION_PIPELINE_VERSION if detector else None
+
+def tile_detection_is_complete(detection,x,y,size,width,height):
+    """分块只补充小目标；切在内部接缝上的半个人不能再作为独立人数。"""
+    box=detection['box']
+    # 全帧已保留近景大目标。分块会把同一个人切成低 IoU 的左右两半，普通 NMS 无法去重；
+    # 限制补充目标在原图的长边不超过 20%，不通过提高置信度阈值掩盖重复框。
+    if detection['label']=='person' and max(box['w']*size/width,box['h']*size/height)>.20:
+        return False
+    # 仅检查人为裁出来的内部边界；原始画面边缘上的人员仍由正常检测/局部肢体规则处理。
+    margin=max(2/size,.01)
+    return not ((x>0 and box['x']<=margin) or
+                (y>0 and box['y']<=margin) or
+                (x+size<width and box['x']+box['w']>=1-margin) or
+                (y+size<height and box['y']+box['h']>=1-margin))
+
 def infer_image(encoded):
     image=decode_image(encoded);h,w=image.shape[:2]
     result=infer_pixels(image)
@@ -167,6 +188,7 @@ def infer_image(encoded):
             for x in xs:
                 tile=infer_pixels(image[y:y+size,x:x+size])
                 for detection in tile['detections']:
+                    if not tile_detection_is_complete(detection,x,y,size,w,h):continue
                     box=detection['box'];box.update(x=(x+box['x']*size)/w,y=(y+box['y']*size)/h,w=box['w']*size/w,h=box['h']*size/h)
                     result['detections'].append(detection)
     merged=[]
@@ -181,7 +203,7 @@ def infer_image(encoded):
     merged=[d for d in merged if d not in partial]
     # 近镜头局部肢体不等于一个已确认人员，也不能当“无人”计一次离岗。
     valid=bool(usable and not partial)
-    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable')
+    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable',model=detection_model(),nodeVersion=NODE_VERSION)
     return result
 
 def infer_pixels(image):
@@ -395,7 +417,7 @@ async def renewed_session(request,call_next):
     return response
 
 @app.get('/health')
-async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
@@ -464,7 +486,7 @@ async def detect(request:Request):
         if not isinstance(body.get('session'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',body['session']):raise HTTPException(400,'会话编号无效')
         if type(body.get('sequence'))!=int or not 0<=body['sequence']<=2147483647:raise HTTPException(400,'帧序号无效')
         if not isinstance(body.get('time'),(float,int)) or not math.isfinite(body['time']) or not 0<=body['time']<=1e9:raise HTTPException(400,'媒体时间无效')
-        observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest()}
+        observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'nodeVersion':NODE_VERSION,'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest()}
         if media_row:observation.update(assetId=media_row['id'],videoDuration=media_row['duration'])
         result['observation']=json.dumps(observation,ensure_ascii=False,separators=(',',':'))
         result['signature']=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),result['observation'].encode(),hashlib.sha256).digest()).decode()

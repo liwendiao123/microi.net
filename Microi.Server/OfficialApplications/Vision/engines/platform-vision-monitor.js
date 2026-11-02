@@ -6,9 +6,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-monitor
- * Version: v1.1.2
+ * Version: v1.1.4
  * Function:
- * - 默认全画面视频巡检、工位时序统计与授权人员核验
+ * - 默认全画面视频巡检、工位时序统计与授权人员核验；公开视觉地址从普通系统设置读取，签名密钥独立保密。
  */
 
 var p=JSON.parse(JSON.stringify(V8.Param||{})), user=V8.CurrentUser||{};
@@ -82,7 +82,10 @@ try {
  if(action==='Bootstrap') {
   var recent=V8.FormEngine.GetTableData(table,{_Where:[['UserId','=',owner]],_SelectFields:['Id','SessionNo','Title','SourceKind','AssetId','Revision','Status','UpdateTime'],_OrderBy:'UpdateTime',_OrderByType:'DESC',_PageSize:20},V8.DbTrans);
   if(Number(recent.Code)!==1)return recent;
-  return {Code:1,Data:{Sessions:recent.Data||[],EdgeSignatureConfigured:!!String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']||''),EdgePublicBase:String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.PublicBase']||''),Protocol:'VisionMonitor/1'}};
+  // 公开地址归普通系统设置；只对尚未迁移的新字段缺省保留旧值，显式清空不能被旧地址覆盖。
+  var edgePublicBase=V8.SysConfig.VisionEdgePublicBase;
+  if(edgePublicBase===null||typeof edgePublicBase==='undefined')edgePublicBase=(V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.PublicBase'];
+  return {Code:1,Data:{Sessions:recent.Data||[],EdgeSignatureConfigured:!!String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']||''),EdgePublicBase:String(edgePublicBase||'').trim(),Protocol:'VisionMonitor/1'}};
  }
  if(action==='Create') {
   var found=readSession();if(found)return {Code:1,Data:publicSession(found)};

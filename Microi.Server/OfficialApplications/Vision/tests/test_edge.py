@@ -36,6 +36,36 @@ class DetectorContractTests(unittest.TestCase):
     def test_partial_limb_is_not_a_counted_person(self):
         self.assertTrue(edge.rtdetr.partial_body({'x':0,'y':.626,'w':.983,'h':.366},376,660))
         self.assertFalse(edge.rtdetr.partial_body({'x':.85,'y':.78,'w':.05,'h':.12},2560,1440))
+    def test_internal_tile_edges_reject_truncated_people_but_keep_real_frame_edges(self):
+        person={'label':'person','score':.95,'box':{'x':.92,'y':.3,'w':.08,'h':.15}}
+        self.assertFalse(edge.tile_detection_is_complete(person,0,0,720,1280,720))
+        self.assertTrue(edge.tile_detection_is_complete(person,560,0,720,1280,720))
+        person['box']={'x':0,'y':.3,'w':.08,'h':.15}
+        self.assertFalse(edge.tile_detection_is_complete(person,280,0,720,1280,720))
+        self.assertTrue(edge.tile_detection_is_complete(person,0,0,720,1280,720))
+    def test_near_person_fragments_do_not_become_extra_people_after_tiling(self):
+        import copy,numpy as np
+        image=np.zeros((720,1280,3),np.uint8);image[::2]=255
+        full=[{'label':'person','score':.90,'box':{'x':.30,'y':.20,'w':.55,'h':.79}},
+              {'label':'person','score':.85,'box':{'x':0,'y':.48,'w':.18,'h':.50}}]
+        # 左、右片段与真实全帧框的 IoU 都低于 .45，旧的原图 NMS 会额外数人。
+        fragments=[{'label':'person','score':.92,'box':{'x':.48,'y':.22,'w':.52,'h':.76}},
+                   {'label':'person','score':.93,'box':{'x':0,'y':.22,'w':.50,'h':.76}}]
+        outputs=[{'detections':copy.deepcopy(full)}]+[{'detections':copy.deepcopy(fragments)} for _ in range(3)]
+        with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',side_effect=outputs):
+            result=edge.infer_image('test')
+        self.assertEqual(len(result['detections']),2)
+        self.assertEqual({d['score'] for d in result['detections']},{.90,.85})
+    def test_complete_small_people_remain_distinct_when_tile_is_merged(self):
+        import copy,numpy as np
+        image=np.zeros((720,1280,3),np.uint8);image[::2]=255
+        nearby=[{'label':'person','score':.82,'box':{'x':.30,'y':.25,'w':.06,'h':.16}},
+                {'label':'person','score':.81,'box':{'x':.39,'y':.25,'w':.06,'h':.16}}]
+        outputs=[{'detections':[]},{'detections':copy.deepcopy(nearby)},{'detections':[]},{'detections':[]}]
+        with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',side_effect=outputs):
+            result=edge.infer_image('test')
+        self.assertEqual(len(result['detections']),2)
+        self.assertAlmostEqual(result['detections'][0]['box']['x'],.30*720/1280)
     def test_rtdetr_preprocessing_keeps_rgb_and_scales_once(self):
         import numpy as np
         data=np.zeros((10,20,3),np.uint8);data[:,:,2]=255
@@ -71,6 +101,40 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         edge.identity=self.identity;edge.transcode=self.transcode
         await self.client.aclose();self.work.cleanup()
+    async def test_health_identifies_pipeline_without_changing_weight_adapter(self):
+        with patch.dict(edge.CONFIG,{'detector_key':edge.rfdetr.MODEL_KEY}):
+            result=(await self.client.get('/health')).json()
+            self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
+            self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
+            self.assertEqual(result['nodeVersion'],'1.9.3')
+        with patch.dict(edge.CONFIG,{},clear=True):
+            self.assertIsNone((await self.client.get('/health')).json()['model'])
+    async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
+        import hmac,json,numpy as np
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        image=np.zeros((320,320,3),np.uint8);image[::2]=255
+        key='isolated-test-signing-key'
+        expected=edge.rfdetr.MODEL_KEY+'+tile-small-v2'
+        # 跑真实 infer_image 后处理与 HTTP 签名；只替换无关的模型计算，防止只测手造 JSON。
+        with patch.dict(edge.CONFIG,{'detector_key':edge.rfdetr.MODEL_KEY,'signing_key':key,'ollama':None}),patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',return_value={'detections':[],'model':edge.rfdetr.MODEL_KEY}):
+            detected=await self.client.post('/detect',json={'session':'protocol-test','sequence':1,'time':0,'image':'test-frame'})
+            self.assertEqual(detected.status_code,200)
+            result=detected.json();frame=json.loads(result['observation'])
+            self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.3')
+            signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
+            self.assertEqual(result['signature'],signature(result['observation']))
+            review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}
+            try:
+                forged={**frame,'model':edge.rfdetr.MODEL_KEY}
+                rejected=await self.client.post('/review',json={**review,'observation':json.dumps(forged,separators=(',',':'))})
+                self.assertEqual(rejected.status_code,400)
+                accepted=await self.client.post('/review',json=review)
+                self.assertEqual(accepted.status_code,200)
+                revised=accepted.json();self.assertEqual(json.loads(revised['observation'])['model'],expected)
+                self.assertEqual(revised['signature'],signature(revised['observation']))
+            finally:edge.REVIEW_FRAMES.pop(result['reviewFrameId'],None)
     async def test_anonymous_media_upload_denied(self):
         r=await self.client.post('/assets',content=b'not-a-video')
         self.assertEqual(r.status_code,401)
