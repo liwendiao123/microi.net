@@ -298,6 +298,9 @@ PageTabs 通过 `TargetSysMenuId` 切换不同模块/表时，入口模块必须
 - PC 和移动端分别验证；MicroService 还要验证运行时、页面路由和宿主上下文。
 ### 多级表头与顶部 Banner
 
+- UniApp 通用模块行按钮使用 `MoreBtns[].ActionSchema` 进入列表“更多”；详情合并 `FormBtns`、`MoreBtns` 与视图 `Layout.Actions`，按 `Key` 去重，常用动作与编辑并排放到底部固定栏，其余进入“更多”。仅 PC `V8CodeShow` 不构成移动端显隐条件，必须另给 `VisibleWhen`；接口继续鉴权。该渲染行为需重新编译 UniApp 客户端，不能把菜单保存当作客户端已更新。
+- `Layout.Hero` 辅助文字使用 `MetaField`，不使用未支持的 `SubtitleField`；图片、背景、设备/客户字段由模块元数据提供，禁止写死到通用页面。无业务图标的统计卡只居中展示条数，不显示平台占位图标。
+
 - 字段权限使用模块 `FieldPermissions`（Manifest `fieldPermissions`），Version=1；按 Everyone/Roles/Users/Departments/Jobs 与 Fields 配置 Visible/Editable，授权对象数组保存 Id。多个匹配组限制取交集，隐藏同时不可编辑；普通用户按最终能力执行，超级管理员按原管理边界。岗位来自 `diy_job`（显示 `JobName`），匹配权威 `sys_user.Jobs` 中的岗位 Id；岗位与角色 `RoleIds` 分开，不得相互替代。
 - 不能只做前端隐藏：FormEngine 查询、隐藏字段条件/排序/统计、导出、写入和导入均须校验。生成代码使用服务端 `DataAppend.FieldAccess`；未传菜单的客户端不能绕过该表已启用的模块限制。验收应覆盖普通账号、直接请求、角色/人员/部门/岗位匹配与只读写入失败。
 - 树模块拖动排序配置 `TreeDragSortEnabled`、`TreeDragSortField`（Manifest 同名小驼峰），排序字段必须为已注册数值字段。业务由 Managed、非匿名接口引擎 `mci-tree-drag-sort` 执行，可信原子仅负责固定引擎的模块解析、权限和白名单写入。

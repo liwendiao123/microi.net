@@ -11,25 +11,17 @@
         <image v-if="heroBackground" class="entity-hero__background" :src="heroBackground" mode="aspectFill" />
         <view class="entity-hero__shade"></view>
         <view class="entity-hero__main">
-          <image class="entity-hero__icon" :src="heroImage" mode="aspectFill" />
+          <image class="entity-hero__icon" :src="heroImage" mode="aspectFit" />
           <view class="entity-hero__copy">
             <text class="entity-hero__title">{{ heroTitle }}</text>
             <text v-if="heroMeta" class="entity-hero__meta">{{ heroMeta }}</text>
           </view>
           <text v-if="heroStatus" class="entity-hero__status">{{ heroStatus }}</text>
         </view>
-        <view v-if="metrics.length" class="metric-strip">
+        <view v-if="metrics.length" class="metric-strip" :style="{ gridTemplateColumns: `repeat(${Math.min(metrics.length, 3)}, minmax(0, 1fr))` }">
           <view v-for="metric in metrics" :key="metric.key">
             <text>{{ metric.value }}</text><text>{{ metric.label }}</text>
           </view>
-        </view>
-      </view>
-
-      <view v-if="actions.length" class="action-grid">
-        <view v-for="action in actions" :key="action.Key" hover-class="action-grid__item--pressed"
-          @tap="runAction(action)">
-          <text class="action-grid__icon">{{ action.Icon || '⌁' }}</text>
-          <text>{{ action.Label }}</text>
         </view>
       </view>
 
@@ -94,7 +86,11 @@
       <view class="detail-bottom-space"></view>
     </view>
     <view v-if="!loading && !error && row.Id" class="detail-action-bar">
-      <button class="edit-command" hover-class="edit-command--pressed" @tap="openEdit">编辑</button>
+      <button class="edit-command" :class="{ 'edit-command--secondary': actions.length }" :disabled="actionRunning" hover-class="edit-command--pressed" @tap="openEdit"><view class="command-icon command-icon--edit"></view>编辑</button>
+      <button v-if="actions.length" class="edit-command" :disabled="actionRunning" :loading="actionRunning" hover-class="edit-command--pressed" @tap="runAction(actions[0])">
+        <view v-if="!actionRunning && actionIcon(actions[0])" class="command-icon" :class="`command-icon--${actionIcon(actions[0])}`"></view>{{ actions[0].Label }}
+      </button>
+      <button v-if="actions.length > 1" class="more-command" :disabled="actionRunning" @tap="openMoreActions">更多</button>
     </view>
   </mci-page-shell>
 </template>
@@ -112,6 +108,8 @@ import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileDetailPreset, loadModuleViewManifest } from '@/platform/view-manifest.js'
 import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
 import { loadViewMetricValues } from '@/platform/view-metrics.js'
+import { collectModuleActions } from '@/platform/view-schema-core.mjs'
+import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 
 export default {
@@ -138,7 +136,9 @@ export default {
     pageTitle() { return this.config.title ? `${this.config.title}详情` : '业务详情' },
     heroTitle() {
       const field = this.preset.titleField || this.config.titleField
-      return field && this.row[field] ? this.display(field, this.row[field]) : this.pageTitle
+      const fallback = this.preset.fallbackTitleField
+      return field && this.row[field] ? this.display(field, this.row[field])
+        : fallback && this.row[fallback] ? this.display(fallback, this.row[fallback]) : this.pageTitle
     },
     heroMeta() {
       const field = this.preset.metaField
@@ -170,7 +170,8 @@ export default {
       }).filter((item) => item.value && item.value !== '-')
     },
     actions() {
-      return (this.preset.actions || []).filter((action) => isActionVisible(action, this.row))
+      return collectModuleActions(this.config.menu, 'Detail', this.preset.actions || [])
+        .filter((action) => isActionVisible(action, this.row))
     },
     groups() {
       const groups = this.config.definition?.relatedGroups || this.config.definition?.groups || []
@@ -229,6 +230,14 @@ export default {
     this.loadDetail()
   },
   methods: {
+    actionIcon(action) {
+      const icon = String(action.Icon || '')
+      if (/(^check$|fa-check)/.test(icon)) return 'check'
+      return action.ActionType === 'Navigate' || action.ActionType === 'OpenForm' ? 'arrow' : ''
+    },
+    openMoreActions() {
+      if (!this.actionRunning) showRowActionSheet(this.actions.slice(1), (action) => this.runAction(action))
+    },
     isEmbeddedChildRelated(item) {
       return item?.type === 'child' && Boolean(item.field?.layoutGroupKey)
     },
@@ -351,29 +360,33 @@ export default {
 
 <style scoped>
 .module-detail { min-height: 100vh; background: #f4f8fa; }
-.edit-command { width: 100%; height: 82rpx; margin: 0; padding: 0; border: 0; border-radius: 8rpx; color: #fff; background: #e94b2c; font-size: 25rpx; font-weight: 700; line-height: 82rpx; transition: transform .15s ease; }
+.edit-command { flex: 1; min-width: 0; height: 82rpx; display: flex; align-items: center; justify-content: center; gap: 12rpx; margin: 0; padding: 0 16rpx; border: 0; border-radius: 10rpx; color: #fff; background: #e94b2c; font-size: 25rpx; font-weight: 700; line-height: 82rpx; transition: transform .15s ease; }
 .edit-command::after { border: 0; }
+.edit-command--secondary { color: #cb4327; background: #fff1ec; }
+.edit-command[disabled] { opacity: .65; }
+.more-command { flex: 0 0 90rpx; margin: 0; padding: 0; border: 0; background: transparent; color: #48616b; font-size: 23rpx; line-height: 82rpx; }
+.more-command::after { border: 0; }
+.command-icon { position: relative; display: inline-block; flex: 0 0 auto; width: 25rpx; height: 25rpx; }
+.command-icon--check::before { content: ''; position: absolute; left: 3rpx; top: 1rpx; width: 11rpx; height: 20rpx; border-right: 3rpx solid currentColor; border-bottom: 3rpx solid currentColor; transform: rotate(42deg); }
+.command-icon--edit::before { content: ''; position: absolute; left: 10rpx; top: 0; width: 7rpx; height: 22rpx; border: 2rpx solid currentColor; border-radius: 2rpx; transform: rotate(40deg); }
+.command-icon--arrow::before { content: ''; position: absolute; left: 3rpx; top: 5rpx; width: 14rpx; height: 14rpx; border-right: 3rpx solid currentColor; border-top: 3rpx solid currentColor; transform: rotate(45deg); }
 .edit-command--pressed { transform: scale(.98); }
 .detail-content { padding-bottom: calc(128rpx + var(--mci-safe-bottom)); }
-.detail-action-bar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; padding: 16rpx 22rpx calc(16rpx + var(--mci-safe-bottom)); border-top: 1rpx solid #e5edef; background: #fff; }
-.entity-hero { position: relative; min-height: 280rpx; overflow: hidden; color: #fff; background: #064b69; }
-.entity-hero__background { position: absolute; inset: 0; width: 100%; height: 100%; }
-.entity-hero__shade { position: absolute; inset: 0; background: linear-gradient(105deg, rgba(3, 43, 63, .96), rgba(5, 88, 105, .72)); }
-.entity-hero__main { position: relative; z-index: 1; display: flex; align-items: center; gap: 20rpx; padding: 34rpx 28rpx 24rpx; }
-.entity-hero__icon { flex: 0 0 auto; width: 94rpx; height: 94rpx; border: 5rpx solid rgba(255, 255, 255, .76); border-radius: 8px; background: #fff; }
+.detail-action-bar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; gap: 16rpx; padding: 16rpx 22rpx calc(16rpx + var(--mci-safe-bottom)); border-top: 1rpx solid #e5edef; background: #fff; box-shadow: 0 -8rpx 28rpx rgba(17, 52, 66, .06); }
+.entity-hero { position: relative; overflow: hidden; color: #fff; background: #063b5c; }
+.entity-hero__background { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .72; }
+.entity-hero__shade { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(3, 48, 73, .95) 0%, rgba(3, 60, 88, .78) 48%, rgba(4, 89, 119, .34) 100%); }
+.entity-hero__main { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 20rpx; padding: 34rpx 28rpx 30rpx; }
+.entity-hero__icon { box-sizing: border-box; flex: 0 0 auto; width: 94rpx; height: 94rpx; padding: 10rpx; border-radius: 14rpx; background: rgba(255, 255, 255, .94); }
 .entity-hero__copy { min-width: 0; display: flex; flex: 1; flex-direction: column; gap: 8rpx; }
-.entity-hero__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 34rpx; font-weight: 800; }
-.entity-hero__meta { overflow: hidden; opacity: .82; text-overflow: ellipsis; white-space: nowrap; font-size: 24rpx; }
+.entity-hero__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 34rpx; font-weight: 700; }
+.entity-hero__meta { opacity: .82; font-size: 24rpx; line-height: 1.5; overflow-wrap: anywhere; }
 .entity-hero__status { flex: 0 0 auto; align-self: flex-start; padding: 9rpx 14rpx; border-radius: 6px; background: rgba(229, 70, 37, .88); font-size: 21rpx; }
 .metric-strip { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 24rpx 28rpx; }
 .metric-strip > view { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5rpx; border-right: 1px solid rgba(255, 255, 255, .2); }
 .metric-strip > view:last-child { border-right: 0; }
 .metric-strip text:first-child { overflow: hidden; width: 100%; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 29rpx; font-weight: 750; }
 .metric-strip text:last-child { opacity: .72; font-size: 21rpx; }
-.action-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8rpx; padding: 20rpx 18rpx; background: #fff; }
-.action-grid > view { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 10rpx 2rpx; color: #35525c; font-size: 22rpx; transition: transform .16s ease; }
-.action-grid__item--pressed { transform: scale(.96); }
-.action-grid__icon { color: #087da8; font-size: 36rpx; }
 .related-tab-panel { margin-top: 14rpx; background: #fff; }
 .detail-section { margin-top: 16rpx; border-top: 1px solid #e5edef; border-bottom: 1px solid #e5edef; background: #fff; }
 .detail-section__header { min-height: 86rpx; display: flex; align-items: center; justify-content: space-between; padding: 0 26rpx; color: #17313b; font-size: 28rpx; font-weight: 750; }
@@ -395,5 +408,5 @@ export default {
 .state-panel__title { color: #17313b; font-size: 31rpx; font-weight: 750; }
 .state-panel__text { color: #7b8f97; font-size: 24rpx; }
 .state-panel .mci-btn { min-width: 220rpx; margin-top: 12rpx; }
-@media (prefers-reduced-motion: reduce) { .action-grid > view { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .edit-command { transition: none; } }
 </style>

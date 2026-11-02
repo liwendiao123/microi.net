@@ -220,6 +220,9 @@ export async function loadModuleRows(moduleConfig, options = {}) {
     moduleConfig.moduleEngineKey ||
     moduleConfig.ModuleEngineKey ||
     authorizedMenu && authorizedMenu.ModuleEngineKey ||
+    // 动态模块 key 来自授权菜单；物理表名仅保留给没有菜单上下文的旧入口。
+    moduleConfig.key ||
+    menuId ||
     moduleConfig.table ||
     ''
   ).trim()

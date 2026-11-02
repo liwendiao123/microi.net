@@ -426,6 +426,10 @@ return {
 
 PC 可继续兼容历史按钮 V8，但跨端视图只向小程序输出规范化后的安全动作。客户端调用时携带当前授权模块的真实 `_SysMenuId`；接口引擎仍在服务端可信执行链中运行。
 
+UniApp 通用模块列表将 `MoreBtns[].ActionSchema` 放入行卡片的“更多”；详情合并 `FormBtns`、`MoreBtns` 与视图 `Layout.Actions`，按动作 `Key` 去重。详情常用动作与编辑并排放在底部固定操作栏，其他动作收进“更多”，不再占用表单 Tab 上方空间。按钮只有 PC `V8CodeShow` 时，必须同时配置声明式 `VisibleWhen` 才能显示在移动端；写入权限仍由后端验证。此行为需要更新 UniApp 客户端源码并重新编译。
+
+详情头部使用 `Layout.Hero.TitleField`、`FallbackTitleField`、`MetaField`、`StatusField`、`Icon`、`Background` 和 `Metrics` 配置，客户名称等辅助文字使用 `MetaField`，不要使用未支持的 `SubtitleField`。无业务图标的通用列表统计使用居中条数卡片，不展示平台占位图标。
+
 ## 打开方式
 ### **Diy**
 >* 以表单引擎渲染，打开是一个表格
