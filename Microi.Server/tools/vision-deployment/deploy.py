@@ -382,22 +382,56 @@ def evaluate_behavior_accuracy(evidence, model_digest):
     return metrics
 
 
-def enable_behavior(args):
-    root, _ = deployment(args.root)
-    imported = json.loads((root / 'behavior-import.json').read_text(encoding='utf-8'))
-    evidence = json.loads(Path(args.acceptance).read_text(encoding='utf-8'))
+def imported_behavior(root):
+    imported = json.loads(plain_path(root / 'behavior-import.json').read_text(encoding='utf-8'))
     if imported.get('model') != LOCK['behaviorAlias'] or imported.get('imported') is not True or not re.fullmatch(r'[a-f0-9]{64}', imported.get('digest', '')):
         raise ValueError('行为模型导入回执无效')
+    return imported
+
+
+def configure_behavior_candidate(args):
+    """连接已导入模型用于实际候选复核；不产生或伪造正式准确率回执。"""
+    root, _ = deployment(args.root)
+    imported = imported_behavior(root)
+    if not all(verify(model_path(root, row), row) for row in LOCK['models'] if row['kind'] == 'behavior'):
+        raise ValueError('行为模型文件缺失或摘要变化，请先完成真实下载与导入')
+    if args.gpu_layers is not None and not 0 <= args.gpu_layers <= 200:
+        raise ValueError('GPU层数须为0至200')
+    node_path = plain_path(root / 'runtime/private/node.json')
+    node = json.loads(node_path.read_text(encoding='utf-8'))
+    expected = dict(ollama='http://behavior:11434', behavior_model=imported['model'],
+                    behavior_digest=imported['digest'], behavior_mode='candidate')
+    if node.get('ollama'):
+        if all(node.get(key) == value for key, value in expected.items()) and (args.gpu_layers is None or node.get('behavior_gpu_layers') == args.gpu_layers):
+            print('同一候选模型已经配置；原配置保持不变，正式准确率仍未授予。')
+            return
+        raise ValueError('已有不同模型或正式行为配置，拒绝覆盖或降级；请先核验迁移')
+    write_new(node_path.with_name('node.before-behavior.json'), json_text(node), True)
+    node.update(expected)
+    if args.gpu_layers is not None:
+        node['behavior_gpu_layers'] = args.gpu_layers
+    pending = node_path.with_name('node.pending.json')
+    write_new(pending, json_text(node), True)
+    pending.replace(node_path)
+    print('已配置固定模型的异步候选复核；须使用支持 behavior_mode 的新版节点后生效。结果仅供人工复核，未通过正式准确率验收，不用于确证违规或处罚。')
+
+
+def enable_behavior(args):
+    root, _ = deployment(args.root)
+    imported = imported_behavior(root)
+    evidence = json.loads(Path(args.acceptance).read_text(encoding='utf-8'))
     evaluate_behavior_accuracy(evidence, imported['digest'])
     if args.gpu_layers is not None and not 0 <= args.gpu_layers <= 200:
         raise ValueError('GPU层数须为0至200')
     node_path = plain_path(root / 'runtime/private/node.json')
     node = json.loads(node_path.read_text(encoding='utf-8'))
-    if node.get('ollama'):
+    candidate = (node.get('behavior_mode') == 'candidate' and node.get('ollama') == 'http://behavior:11434'
+                 and node.get('behavior_model') == imported['model'] and node.get('behavior_digest') == imported['digest'])
+    if node.get('ollama') and not candidate:
         raise ValueError('行为模型已经启用，拒绝覆盖；升级需重新核验')
-    backup = node_path.with_name('node.before-behavior.json')
+    backup = node_path.with_name('node.before-validated-behavior.json' if candidate else 'node.before-behavior.json')
     write_new(backup, json_text(node), True)
-    node.update(ollama='http://behavior:11434', behavior_model=imported['model'], behavior_digest=imported['digest'])
+    node.update(ollama='http://behavior:11434', behavior_model=imported['model'], behavior_digest=imported['digest'], behavior_mode='validated')
     if args.gpu_layers is not None:
         node['behavior_gpu_layers'] = args.gpu_layers
     pending = node_path.with_name('node.pending.json')
@@ -415,7 +449,7 @@ def main():
     init.add_argument('--provider', choices=['cpu', 'cuda'], default='cpu')
     init.add_argument('--relay-key-file')
     init.add_argument('--signing-key-file', help='已有租户必填：复用受保护文件中的同租户签名密钥，不生成第二把密钥')
-    for command in ('fetch-models', 'import-behavior', 'enable-behavior'):
+    for command in ('fetch-models', 'import-behavior', 'configure-behavior-candidate', 'enable-behavior'):
         child = sub.add_parser(command)
         child.add_argument('--root', required=True)
         if command == 'fetch-models':
@@ -423,9 +457,11 @@ def main():
             child.add_argument('--only', choices=['vision', 'all'], help='旧参数兼容：all 仍须同时指定 --include-behavior')
         if command == 'enable-behavior':
             child.add_argument('--acceptance', required=True)
+        if command in ('configure-behavior-candidate', 'enable-behavior'):
             child.add_argument('--gpu-layers', type=int)
     args = parser.parse_args()
-    {'init': initialize, 'fetch-models': fetch_models, 'import-behavior': import_behavior, 'enable-behavior': enable_behavior}[args.command](args)
+    {'init': initialize, 'fetch-models': fetch_models, 'import-behavior': import_behavior,
+     'configure-behavior-candidate': configure_behavior_candidate, 'enable-behavior': enable_behavior}[args.command](args)
 
 
 if __name__ == '__main__':

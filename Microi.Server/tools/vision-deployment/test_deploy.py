@@ -228,7 +228,70 @@ class PreparationTests(unittest.TestCase):
         previous = json.loads((self.root / 'runtime/private/node.before-behavior.json').read_text())
         self.assertEqual(node['behavior_digest'], 'a' * 64)
         self.assertEqual(node['behavior_gpu_layers'], 16)
+        self.assertEqual(node['behavior_mode'], 'validated')
         self.assertNotIn('ollama', previous)
+
+    def prepare_candidate(self):
+        self.init()
+        (self.root / 'behavior-import.json').write_text(json.dumps({'model': deploy.LOCK['behaviorAlias'], 'digest': 'a' * 64, 'imported': True}))
+        self.args.gpu_layers = 0
+
+    def test_candidate_runs_without_accuracy_claim_and_preserves_backup(self):
+        self.prepare_candidate()
+        with patch.object(deploy, 'verify', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output:
+            deploy.configure_behavior_candidate(self.args)
+        node = json.loads((self.root / 'runtime/private/node.json').read_text())
+        self.assertEqual(node['behavior_mode'], 'candidate')
+        self.assertEqual(node['behavior_model'], deploy.LOCK['behaviorAlias'])
+        self.assertEqual(node['behavior_digest'], 'a' * 64)
+        self.assertEqual(node['behavior_gpu_layers'], 0)
+        self.assertNotIn('accuracyValidated', node)
+        self.assertNotIn(self.key.read_text(), output.getvalue())
+        self.assertNotIn('ollama', json.loads((self.root / 'runtime/private/node.before-behavior.json').read_text()))
+
+    def test_candidate_rejects_bad_model_files_before_configuration(self):
+        self.prepare_candidate()
+        path = self.root / 'runtime/private/node.json'
+        before = path.read_bytes()
+        with patch.object(deploy, 'verify', return_value=False), self.assertRaisesRegex(ValueError, '模型文件'):
+            deploy.configure_behavior_candidate(self.args)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(path.with_name('node.before-behavior.json').exists())
+
+    def test_candidate_refuses_wrong_alias_or_missing_import(self):
+        self.prepare_candidate()
+        path = self.root / 'behavior-import.json'
+        path.write_text(json.dumps({'model': 'qwen3-vl:4b', 'digest': 'a' * 64, 'imported': True}))
+        with self.assertRaisesRegex(ValueError, '导入回执'):
+            deploy.configure_behavior_candidate(self.args)
+
+    def test_candidate_same_configuration_is_idempotent(self):
+        self.prepare_candidate()
+        with patch.object(deploy, 'verify', return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            deploy.configure_behavior_candidate(self.args)
+            path = self.root / 'runtime/private/node.json'
+            before = path.read_bytes()
+            deploy.configure_behavior_candidate(self.args)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_candidate_to_validated_still_requires_full_acceptance(self):
+        self.prepare_candidate()
+        with patch.object(deploy, 'verify', return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            deploy.configure_behavior_candidate(self.args)
+        evidence = self.base / 'acceptance.json'
+        evidence.write_text(json.dumps({'modelDigest': 'a' * 64, 'passed': True}))
+        self.args.acceptance = str(evidence)
+        with self.assertRaises(ValueError):
+            deploy.enable_behavior(self.args)
+        self.assertEqual(json.loads((self.root / 'runtime/private/node.json').read_text())['behavior_mode'], 'candidate')
+        evidence.write_text(json.dumps(self.acceptance()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            deploy.enable_behavior(self.args)
+        self.assertEqual(json.loads((self.root / 'runtime/private/node.json').read_text())['behavior_mode'], 'validated')
+        backup = self.root / 'runtime/private/node.before-validated-behavior.json'
+        self.assertEqual(json.loads(backup.read_text())['behavior_mode'], 'candidate')
+        with patch.object(deploy, 'verify', return_value=True), self.assertRaisesRegex(ValueError, '拒绝覆盖'):
+            deploy.configure_behavior_candidate(self.args)
 
     @staticmethod
     def acceptance():

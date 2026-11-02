@@ -3,8 +3,36 @@
 # Host Docker orchestrates; the one-shot client has no Docker socket or Docker CLI.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.3
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.7
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --data-dir|--installer-dir)
+      option=$1
+      [ "$#" -ge 2 ] || fail 'A directory option requires an absolute path.'
+      if [ "$option" = --data-dir ]; then DATA=$2; else INSTALLER=$2; fi
+      shift 2 ;;
+    -h|--help)
+      printf '%s\n' 'Usage: sh import-nas.sh [--data-dir /volumeN/share/dedicated-data] [--installer-dir /volumeN/share/dedicated-installer]'
+      exit 0 ;;
+    *) fail 'Unknown option.' ;;
+  esac
+done
 [ "$(id -u)" -eq 0 ] || { echo 'Run as Linux root.' >&2; exit 1; }
+check_named_path() {
+  case "$1" in *[!A-Za-z0-9_./-]*|*/./*|*/../*|*/.|*/..) fail 'Use a plain absolute NAS volume path without traversal or special characters.';; esac
+  printf '%s\n' "$1" | grep -Eq '^/volume[0-9]+(/[-A-Za-z0-9_.]+){2,}$' || fail 'Choose a dedicated directory below an existing /volumeN shared folder.'
+  path_part=$1
+  while [ "$path_part" != / ]; do
+    [ ! -L "$path_part" ] || fail 'Symlink target or ancestor refused.'
+    path_part=$(dirname "$path_part")
+  done
+  [ -d "$1" ] || fail 'Prepared installation directory is missing.'
+}
+check_named_path "$DATA"
+check_named_path "$INSTALLER"
+case "$DATA/" in "$INSTALLER/"*) fail 'Data and installer paths must be separate, non-nested directories.';; esac
+case "$INSTALLER/" in "$DATA/"*) fail 'Data and installer paths must be separate, non-nested directories.';; esac
 PROJECT=$(sed -n 's/^MICROI_VISION_PROJECT=//p' "$DATA/.env")
 INSTALLATION=$(sed -n 's/^MICROI_VISION_INSTALLATION=//p' "$DATA/.env")
 printf '%s\n' "$PROJECT" | grep -Eq '^microi-vision-[0-9a-f]{12}$'
@@ -22,8 +50,8 @@ verify_compose_scope() {
   scope_code=$(cat <<'SCOPE_PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.3.zip').read_bytes()
-if len(raw)!=44615 or hashlib.sha256(raw).hexdigest()!='1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a':
+raw=(base/'deployment-1.9.7.zip').read_bytes()
+if len(raw)!=54443 or hashlib.sha256(raw).hexdigest()!='f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -37,7 +65,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')
@@ -67,13 +95,13 @@ print('Effective Compose, private installation marker and non-secret environment
 
 SCOPE_PY
 ) || return 1
-  printf '%s\n' "$effective" | docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i \
+  printf '%s\n' "$effective" | docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i \
     --platform linux/amd64 --user 0:0 --network none --cap-drop ALL \
     --security-opt no-new-privileges:true --read-only \
     --mount "type=bind,source=$INSTALLER,target=/installer-root,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python \
-    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95 \
     -B -c "$scope_code"
 }
 
@@ -89,13 +117,13 @@ check_owner() {
   done
 }
 verify_behavior_models() {
-  docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i \
+  docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i \
     --platform linux/amd64 --user 0:0 --network none --cap-drop ALL \
     --security-opt no-new-privileges:true --read-only \
     --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python \
-    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95 \
     -B - <<'VERIFY_PY'
 import importlib.util
 spec=importlib.util.spec_from_file_location('deploy','/installer/deploy.py')

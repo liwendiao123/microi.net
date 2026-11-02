@@ -1,5 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import crypto from 'node:crypto';
+import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
+  privateUploadCheckpointPath, readPrivateUploadCheckpoint, writePrivateUploadCheckpoint } from './private-file-upload.js';
 import fs from 'node:fs';
 import { resolveMenuIconClass } from './menu-icons.js';
 import http from 'node:http';
@@ -1674,6 +1676,8 @@ export class MicroiClient {
         },
       }, response => {
         const chunks: Buffer[] = [];
+        response.once('error', error => finishReject(new Error(error.message, { cause: error })));
+        response.once('aborted', () => finishReject(new Error('Raw upload response interrupted')));
         response.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
         response.on('end', () => {
           if (settled) return;
@@ -1822,9 +1826,11 @@ export class MicroiClient {
       text: string;
     }>((resolve, reject) => {
       let settled = false;
+      let fileStream: fs.ReadStream | undefined;
       const finishReject = (error: Error) => {
         if (settled) return;
         settled = true;
+        fileStream?.destroy();
         reject(error);
       };
       const req = requestModule.request({
@@ -1872,7 +1878,7 @@ export class MicroiClient {
         req.end();
         return;
       }
-      const fileStream = fs.createReadStream(filePath, {
+      fileStream = fs.createReadStream(filePath, {
         start,
         end: start + length - 1,
       });
@@ -1881,6 +1887,7 @@ export class MicroiClient {
         finishReject(new Error(`读取本地分片失败：${error.message}`, { cause: error }));
       });
       fileStream.pipe(req);
+      req.once('close', () => fileStream?.destroy());
     }).catch(error => {
       throw new MicroiTransportError(
         `断点分片上传网络失败：${error instanceof Error ? error.message : String(error)}`,
@@ -2715,6 +2722,102 @@ export class MicroiClient {
       }
       throw this.uncertainWriteFailure(operation, error, verification.lastError);
     }
+  }
+
+  async privateFileUploadControl(data: Record<string, unknown>): Promise<ApiResponse> {
+    return this.post(API.PRIVATE_FILE_UPLOAD_CONTROL, { ...data, OsClient: this.config.osClient }, {
+      timeoutMs: ['Complete', 'Verify', 'ProbePublic'].includes(String(data.Action)) ? 2 * 60 * 60_000 : 120_000,
+      operationName: 'private file upload control',
+    });
+  }
+
+  async uploadPrivateFileStream(data: { localFilePath: string; target: 'Primary' | 'BackupPrivate' | 'BackupPublic'; requestId: string;
+    publishPublic?: boolean; sha256?: string; maxBytes?: number; expectedStorageBindingHash?: string; timeoutMs?: number }): Promise<ApiResponse> {
+    if (!/^[A-Za-z0-9_-]{8,128}$/u.test(data.requestId) || !['Primary', 'BackupPrivate', 'BackupPublic'].includes(data.target))
+      throw Error('PrivateUploadRequestInvalid');
+    if (data.target === 'BackupPublic' && data.publishPublic !== true) throw Error('PrivateUploadPublicIntentRequired');
+    const file = path.resolve(data.localFilePath);
+    const plan = await planPrivateFileUpload(file, data.maxBytes);
+    if (data.sha256 && plan.Sha256 !== data.sha256.toLowerCase()) throw Error('PrivateUploadLocalShaMismatch');
+    const identity = crypto.createHash('sha256').update(`${this.config.apiBaseUrl}\n${this.config.osClient}\n${this.config.username}\n${data.target}\n${data.requestId}`).digest('hex');
+    const checkpoint = privateUploadCheckpointPath(identity);
+    const saved = readPrivateUploadCheckpoint(checkpoint);
+    if (saved) {
+      if (saved.Sha256 !== plan.Sha256 || saved.TotalSize !== plan.TotalSize || saved.FileName !== plan.FileName)
+        throw Error('PrivateUploadRequestConflict');
+    }
+    const expectedBinding = data.expectedStorageBindingHash || String(saved?.StorageBindingHash || '');
+    if (saved && data.expectedStorageBindingHash && saved.StorageBindingHash !== data.expectedStorageBindingHash)
+      throw Error('PrivateUploadStorageBindingChanged');
+    const initiated = await this.privateFileUploadControl({ Action: 'Initiate', Target: data.target,
+      RequestId: data.requestId, ...plan, ExpectedStorageBindingHash: expectedBinding, ...(data.target === 'BackupPublic' ? { PublishPublic: true } : {}) });
+    if (initiated.Code !== 1) return initiated;
+    validatePrivateUploadReceipt(initiated.Data, plan, data.target);
+    const state = initiated.Data;
+    writePrivateUploadCheckpoint(checkpoint, { ...plan, PartSha256: undefined, SessionId: state.SessionId,
+      StorageBindingHash: state.StorageBindingHash });
+    if (state.Status === 'Completed') {
+      validatePrivateUploadReceipt(state, plan, data.target, true);
+      const verified = await this.privateFileUploadControl({ Action: data.target === 'BackupPublic' ? 'ProbePublic' : 'Verify', Target: data.target,
+        SessionId: state.SessionId, StorageBindingHash: state.StorageBindingHash });
+      if (verified.Code === 1) {
+        validatePrivateUploadReceipt(verified.Data, plan, data.target, true);
+        if (verified.Data.ReadbackVerifiedNow !== true) throw Error('PrivateUploadCurrentReadbackMissing');
+        if (data.target === 'BackupPublic') validatePublicUploadReadback(verified.Data, plan);
+      }
+      return verified;
+    }
+    if (state.Status !== 'Uploading') throw Error('PrivateUploadSessionNotWritable');
+    const common = { Target: data.target, SessionId: state.SessionId, StorageBindingHash: state.StorageBindingHash };
+    const received = new Map<number, Record<string, unknown>>((Array.isArray(state.Parts) ? state.Parts : []).map(p => [Number(p.Number), p]));
+    for (let number = 1; number <= plan.PartSha256.length; number++) {
+      const start = (number - 1) * PRIVATE_UPLOAD_CHUNK_BYTES;
+      const length = Math.min(PRIVATE_UPLOAD_CHUNK_BYTES, plan.TotalSize - start);
+      const sha = plan.PartSha256[number - 1];
+      const previous = received.get(number);
+      if (previous) {
+        if (previous.Sha256 !== sha || previous.Size !== length) throw Error('PrivateUploadResumePartMismatch');
+        continue;
+      }
+      const current = fs.lstatSync(file);
+      if (!current.isFile() || current.isSymbolicLink() || current.size !== plan.TotalSize) throw Error('PrivateUploadLocalFileChanged');
+      let acknowledged = false;
+      for (let attempt = 0; attempt < 3 && !acknowledged; attempt++) {
+        try {
+          const uploaded = await this.requestBinaryFileRange<Record<string, unknown>>(API.UPLOAD_PRIVATE_FILE_PART, {
+            osClient: this.config.osClient || '', target: data.target, sessionId: String(state.SessionId),
+            storageBindingHash: String(state.StorageBindingHash), partNumber: String(number), partSha: sha,
+          }, file, start, length, 'initial', data.timeoutMs || 30 * 60_000);
+          if (uploaded.Code !== 1) return uploaded;
+          const proof = uploaded.Data;
+          if (proof?.SessionId !== state.SessionId || proof.Number !== number || proof.Size !== length || proof.Sha256 !== sha)
+            throw Error('PrivateUploadPartReceiptMismatch');
+          acknowledged = true;
+        } catch (error) {
+          // 网络结果未知时先读取持久回执，再重放同一分片，避免落盘成功却丢响应时重复上传。
+          const status = await this.privateFileUploadControl({ Action: 'Status', ...common });
+          if (status.Code !== 1) return status;
+          validatePrivateUploadReceipt(status.Data, plan, data.target);
+          const proof = (Array.isArray(status.Data.Parts) ? status.Data.Parts : []).find(p => p.Number === number);
+          if (proof) {
+            if (proof.Size !== length || proof.Sha256 !== sha) throw Error('PrivateUploadResumePartMismatch');
+            acknowledged = true;
+          } else if (attempt === 2) throw error;
+        }
+      }
+      console.error(`[microi-mcp] Private file upload: ${number}/${plan.PartSha256.length} verified parts`);
+    }
+    const complete = await this.privateFileUploadControl({ Action: 'Complete', ...common });
+    if (complete.Code === 1) validatePrivateUploadReceipt(complete.Data, plan, data.target, true);
+    if (complete.Code === 1 && data.target === 'BackupPublic') {
+      const publicResult = await this.privateFileUploadControl({ Action: 'ProbePublic', ...common });
+      if (publicResult.Code === 1) {
+        validatePrivateUploadReceipt(publicResult.Data, plan, data.target, true);
+        validatePublicUploadReadback(publicResult.Data, plan);
+      }
+      return publicResult;
+    }
+    return complete;
   }
 
   async uploadFileBase64(data: {

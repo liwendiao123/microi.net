@@ -16,6 +16,22 @@ namespace Microi.net.Api
     {
         private V8McpEndpointService Mcp => new V8McpEndpointService(HttpContext);
 
+        /// <summary>普通私有文件的固定存储目标与持久分片控制面，不接受 Endpoint/凭据/服务端文件路径。</summary>
+        [HttpPost]
+        [RequestSizeLimit(524288)]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> PrivateFileUploadControl([FromBody] JObject param)
+            => Mcp.PrivateFileUploadControl(param);
+
+        /// <summary>本机 MCP 原始字节分片。请求体不进入 JSON、Base64 或 Jint。</summary>
+        [HttpPost]
+        [Consumes("application/octet-stream")]
+        [RequestSizeLimit(16777216)]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> UploadPrivateFilePart([FromQuery] string osClient, [FromQuery] string target,
+            [FromQuery] string sessionId, [FromQuery] string storageBindingHash, [FromQuery] int partNumber, [FromQuery] string partSha)
+            => Mcp.UploadPrivateFilePart(osClient, target, sessionId, storageBindingHash, partNumber, partSha);
+
         [HttpGet, HttpPost]
         [V8McpCapability(V8McpScope.Read)]
         public async Task<IActionResult> GetStatus()
