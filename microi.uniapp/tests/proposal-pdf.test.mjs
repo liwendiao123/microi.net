@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { aggregateInstallationPointCosts, calculateInstallationPointCosts } from '../src/tenants/xjy/proposal-cost-model.mjs'
 import { proposalPdfPresentation, exportProposalPdf } from '../src/tenants/xjy/proposal-pdf.mjs'
@@ -17,32 +18,40 @@ function run(options = {}) {
   const points = options.points || [seed]
   const years = options.years || 5
   const costs = aggregateInstallationPointCosts(points, years)
-  const calls = { urls:[], signed:[], pages:[], overlays:[], reads:[] }
+  const calls = { urls:[], signed:[], pages:[], overlays:[], reads:[], bulk:0, cacheWrites:[], releases:0 }
   const plan = {Id:ID,CustomerId:'c1',FanganMC:'企业饮水方案',YujiHZSJ:'2026-11-02',Years:years,PointCount:points.length,
     DeviceCount:costs.HezuoHYSSBSL,CostFields:costs,CurrentAnnualCost:costs.DangqianYSZCBAll,CurrentMultiYearCost:costs.DuonianLJCB,
     RentalAnnualCost:costs.HezuoHYSZCBAll,BuyoutAnnualCost:costs.HezuoHYSZCBAllMD,RentalMultiYearCost:costs.DuonianLJCBAfter,
     BuyoutMultiYearCost:costs.DuonianLJCBMD,Locations:points.map(p=>({...p,...calculateInstallationPointCosts(p,years)}))}
-  const jpeg = '/9j/2Q=='
+  const jpeg = options.jpeg || '/9j/2Q=='
+  const cache = options.cache || new Map()
   const V8 = {
-    Param:{ProposalId:options.id || ID},CurrentUser:options.anonymous?null:{Id:'user'},SysConfig:{FileServer:'https://cdn.example.com'},OsClient:'test',
+    Param:{ProposalId:options.id || ID},CurrentUser:options.anonymous?null:{Id:options.user || 'user'},SysConfig:{FileServer:'https://cdn.example.com'},OsClient:options.tenant || 'test',
+    EncryptHelper:{SHA256:s=>createHash('sha256').update(s).digest('hex')},
+    Cache:{Get(key){if(options.cacheFailure)throw new Error('Redis unavailable');return cache.get(key)},Set(key,value,ttl){if(options.cacheFailure)throw new Error('Redis unavailable');calls.cacheWrites.push({key,ttl});cache.set(key,value)}},
     ApiEngine:{Run(){return options.denied?{Code:0,Msg:'无权查看'}:{Code:1,Data:[plan]}}},
     FormEngine:{
       GetTableData(table){calls.reads.push(table);return {Code:1,Data:table==='diy_anzhuang_dw'
         ? points.map(p=>({Id:p.Id,ShebeiXH:p.ShebeiXH,ShebeiXHID:options.noLink?'':'product',XianchangZP:options.attachment || ''}))
         : [{Id:'product',ShangpinBH:'MODEL-01',Tupian:options.photo === undefined?[{Path:'/test/device.jpg',Limit:!!options.privateImage}]:options.photo}] }},
-      GetFormData(){return {Code:1,Data:{KehuMC:'示例客户'}}}
+      GetFormData(){return {Code:1,Data:{KehuMC:options.customer || '示例客户'}}}
     },
     Db:{FromSql(){const q={AddInParameter(){return q},ToArray(){return ['4ea63095-5405-4c7c-8959-2a332df869ac','01KWGBHM4NSMHEZDDG51Z4JE2H','01KWGBMZ39BQ2YGXMD4FNNE5FQ'].map(Id=>({Id,Config:JSON.stringify({ImgUpload:{Limit:!!options.privateField}})}))}};return q}},
     Http:{GetResponse({Url}){calls.urls.push(Url);return {StatusCode:options.badImage?403:200,RawBytes:Buffer.from(jpeg,'base64')}}},
     Method:{GetPrivateFileUrl(p){calls.signed.push(p);return options.signFailure?{Code:0}:{Code:1,Data:{Url:'https://private.example.com/signed'}}}},
     Image:{
+      ReleaseFontCache(){calls.releases++;if(options.noFontCache)throw new Error('method unavailable');return {Code:1,Data:{BeforeBytes:100,AfterBytes:0}}},
       Resize(){return {Code:1,Data:{FileByteBase64:jpeg,Width:300,Height:600}}},
       Create(p){calls.pages.push(p);return {Code:1,Data:{FileByteBase64:jpeg}}},
       Overlay(p){calls.overlays.push(p);return options.overlayFailure?{Code:0,Msg:'合成失败'}:{Code:1,Data:{FileByteBase64:jpeg}}}
     },
     Base64:{StringToBase64:s=>Buffer.from(s).toString('base64')}
   }
-  const sandbox = {V8,DateNow:()=> '20261102',System:{Convert:{FromBase64String:s=>Buffer.from(s,'base64'),ToBase64String:b=>Buffer.from(b).toString('base64')}}}
+  const sandbox = {V8,DateNow:()=>options.day || '20261102',System:{Convert:{
+    FromBase64String:s=>new Proxy({buffer:Buffer.from(s,'base64')},{get(target,key){assert.ok(!/^\d+$/.test(String(key)),'禁止 JS 逐字节读取 CLR 数组');return target[key]}}),
+    ToHexString:b=>{calls.bulk++;return b.buffer.toString('hex').toUpperCase()},
+    ToBase64String:b=>Buffer.from(b).toString('base64')
+  }}}
   const result = vm.runInNewContext(`(function(){${source}\n})()`, sandbox)
   const texts = calls.pages.flatMap(p=>p.Elements.filter(e=>e.Type==='text').map(e=>e.Text))
   return { result, calls, texts }
@@ -106,6 +115,75 @@ function tableRow(page, title) {
     .sort((a, b) => a.X - b.X), e => e.Text)
 }
 
+test('首页双列留出间距，长客户名换行后下一行下移，移除统一试算字段',()=>{
+  for (const customer of ['示例客户','客户名称'.repeat(18)]) {
+    const {result,calls,texts}=run({customer})
+    assert.equal(result.Code,1)
+    const items=calls.pages[0].Elements.filter(e=>e.Type==='text')
+    const field=prefix=>items.find(e=>e.Text.startsWith(prefix))
+    const left=field('客户：'),right=field('预计合作时间：'),points=field('安装点位：'),devices=field('拟配设备：')
+    assert.equal(left.Y,right.Y);assert.equal(points.Y,devices.Y)
+    assert.equal(points.X,left.X);assert.equal(devices.X,right.X)
+    assert.ok(right.X-left.X>=536+40)
+    const customerLines=items.filter(e=>e.X===left.X&&e.Y>=left.Y&&e.Y<points.Y)
+    assert.equal(customerLines.map(e=>e.Text).join(''),'客户：'+customer)
+    assert.ok(points.Y>=customerLines.at(-1).Y+25*1.45+12)
+    assert.ok(!texts.some(t=>t.includes('统一试算')))
+  }
+})
+
+test('总览保留完成点位行，点位表删除该行并保持累计成本高亮；现状两空项均为无',()=>{
+  const {calls}=run({points:[seed,{...seed,Id:'p2'}]})
+  calls.pages.forEach((page,i)=>{
+    assert.equal(page.Elements.some(e=>e.Text==='完成测算点位'),i===0)
+    assert.equal(tableRow(page,'一次性设备购置款')[0],'无')
+    assert.equal(tableRow(page,'5 年预计合作金额')[0],'无')
+    const total=page.Elements.find(e=>e.Text==='5 年累计总成本')
+    assert.equal(total.Color,'#c43d23');assert.equal(total.FontStyle,'bold')
+    assert.ok(page.Elements.some(e=>e.Type==='rectangle'&&e.FillColor==='#fff0eb'&&e.Y<total.Y&&e.Y+e.Height>total.Y))
+  })
+})
+
+test('整块转换保留 JPEG 全部字节及 PDF 流长度，不进入 JS 逐字节循环',()=>{
+  const bytes=Buffer.from(Array.from({length:65536},(_,i)=>i%256))
+  const {result,calls}=run({jpeg:bytes.toString('base64')})
+  assert.equal(result.Code,1);assert.equal(calls.bulk,result.Data.PageCount)
+  const pdf=Buffer.from(result.Data.FileByteBase64,'base64').toString('ascii')
+  const streams=[...pdf.matchAll(/\/Filter \[\/ASCIIHexDecode \/DCTDecode\] \/Length (\d+) >>\nstream\n([0-9A-F]+)>\nendstream/g)]
+  assert.equal(streams.length,result.Data.PageCount)
+  for (const match of streams) {assert.equal(+match[1],match[2].length+1);assert.deepEqual(Buffer.from(match[2],'hex'),bytes)}
+})
+
+test('短期 PDF 缓存先鉴权，输入和身份变化失效，TTL 有界',()=>{
+  const cache=new Map(),cold=run({cache}),warm=run({cache})
+  assert.equal(cold.result.Code,1);assert.equal(cold.result.DataAppend.CacheHit,false)
+  assert.equal(warm.result.DataAppend.CacheHit,true);assert.equal(warm.calls.pages.length,0);assert.equal(warm.calls.urls.length,0)
+  assert.equal(JSON.stringify(warm.result.Data),JSON.stringify(cold.result.Data));assert.ok(warm.calls.reads.includes('diy_anzhuang_dw'))
+  assert.equal(cold.calls.cacheWrites[0].ttl,90)
+  assert.equal(run({cache,denied:true}).result.Code,0)
+  assert.equal(run({cache,anonymous:true}).result.Code,0)
+  const variants=[{points:[{...seed,ShebeiDJZL:2000}]},{customer:'改名客户'},{photo:'/test/new.jpg'},
+    {privateField:true},{day:'20261103'},{user:'another'},{tenant:'another'}]
+  for(const variant of variants){const own=new Map(cache),changed=run({cache:own,...variant});assert.equal(changed.result.Code,1);assert.equal(changed.result.DataAppend.CacheHit,false);assert.ok(changed.calls.pages.length)}
+})
+
+test('缓存不可用、损坏仍导出；缺图警告和超上限文件不写缓存',()=>{
+  assert.equal(run({cacheFailure:true}).result.Code,1)
+  const cache=new Map([['Microi:test:ProposalPdf:user:'+ID,'invalid json']])
+  assert.equal(run({cache}).result.Code,1)
+  const missing=run({photo:''});assert.equal(missing.result.Code,1);assert.equal(missing.calls.cacheWrites.length,0)
+  const large=run({jpeg:Buffer.alloc(550000,255).toString('base64')})
+  assert.equal(large.result.Code,1);assert.ok(large.result.Data.Size>2*1024*1024);assert.equal(large.calls.cacheWrites.length,0)
+})
+
+test('每页绘制前后释放字体缓存，旧服务器明确记录能力缺失并继续兼容',()=>{
+  const normal=run()
+  assert.equal(normal.result.Code,1);assert.equal(normal.calls.releases,normal.result.Data.PageCount*2)
+  assert.equal(normal.result.DataAppend.FontCacheRelease,true)
+  const old=run({noFontCache:true})
+  assert.equal(old.result.Code,1);assert.equal(old.calls.releases,1);assert.equal(old.result.DataAppend.FontCacheRelease,false)
+})
+
 test('逐点位独立排页，数量加权一次，点位费用累加与总览逐行一致',()=>{
   const points = [
     {...seed, Renshu:10, DangqianYSSBSL:3},
@@ -121,10 +199,10 @@ test('逐点位独立排页，数量加权一次，点位费用累加与总览�
   assert.deepEqual(tableRow(first,'年用电费用'),['2,700.00','300.00','300.00'])
   assert.deepEqual(tableRow(first,'年用水费用'),['72.00','24.00','24.00'])
   assert.deepEqual(tableRow(first,'年服务 / 租赁费用'),['1,500.00','2,000.00','1,000.00'])
-  assert.deepEqual(tableRow(first,'一次性设备购置款'),['不计历史购置','无','14,000.00'])
+  assert.deepEqual(tableRow(first,'一次性设备购置款'),['无','无','14,000.00'])
   assert.deepEqual(tableRow(first,'年度使用成本'),['4,272.00','2,324.00','1,324.00'])
   assert.deepEqual(tableRow(first,'7 年累计总成本'),['29,904.00','16,268.00','23,268.00'])
-  assert.deepEqual(tableRow(first,'7 年预计合作金额'),['不适用','14,000.00','21,000.00'])
+  assert.deepEqual(tableRow(first,'7 年预计合作金额'),['无','14,000.00','21,000.00'])
   assert.deepEqual(tableRow(second,'年用水费用'),['2,468.00','12.00','12.00'])
   for (const title of ['设备数量（台）','一次性设备购置款','年用电费用','年用水费用','年服务 / 租赁费用','年度使用成本','7 年累计总成本','7 年预计合作金额']) {
     const total=tableRow(summary,title), a=tableRow(first,title), b=tableRow(second,title)
@@ -166,7 +244,7 @@ test('点位缺报价仅影响该点位对应模式，零价继续显示零元',
   assert.deepEqual(tableRow(calls.pages[0],'年度使用成本'),['19,480.00','待完善','待完善'])
   const zero=run({points:[{...seed,ShebeiDJZL:0,ShebeiDJ:0,GenghuanLXJG:0}]})
   assert.deepEqual(tableRow(zero.calls.pages[1],'年服务 / 租赁费用'),['500.00','0.00','0.00'])
-  assert.deepEqual(tableRow(zero.calls.pages[1],'5 年预计合作金额'),['不适用','0.00','0.00'])
+  assert.deepEqual(tableRow(zero.calls.pages[1],'5 年预计合作金额'),['无','0.00','0.00'])
 })
 
 test('长点位完整保留并续页测算，表格不挤出页脚',()=>{
@@ -187,10 +265,55 @@ test('只有已保存需求方案查看态展示按钮',()=>{
 test('客户端防止重复导出，错误后恢复按钮，发送参数只有方案 ID',async()=>{
   const c={tableName:'diy_kehufaxx',mode:'View',rowId:ID,state:{},form:{secret:'不发送'}}
   let resolve,requests=0,opened=0,toasts=[],events=[]
-  const deps={api:async(key,params,options)=>{requests++;assert.deepEqual(params,{ProposalId:ID});assert.equal(options.timeout,120000);return new Promise(r=>{resolve=r})},open:async()=>{opened++},ui:{showLoading(){events.push('loading')},hideLoading(){events.push('hide')},showToast(t){events.push('toast');toasts.push(t.title)}}}
+  const deps={now:()=>0,api:async(key,params,options)=>{requests++;assert.deepEqual(params,{ProposalId:ID});assert.equal(options.timeout,120000);return new Promise(r=>{resolve=r})},open:async()=>{opened++},ui:{showLoading(){events.push('loading')},hideLoading(){events.push('hide')},showToast(t){events.push('toast');toasts.push(t.title)}}}
   const pending=exportProposalPdf(c,deps)
   await exportProposalPdf(c,deps);assert.equal(requests,1)
   resolve({Code:0,Msg:'明确错误'});await pending
   assert.equal(c.state.proposalPdfExporting,false);assert.equal(opened,0);assert.deepEqual(toasts,['明确错误'])
   assert.deepEqual(events,['loading','hide','toast'])
+})
+
+function clientHarness(responses,{openError,elapsed=0}={}) {
+  const context={tableName:'diy_kehufaxx',mode:'View',rowId:ID,state:{}}
+  const calls={requests:[],delays:[],opened:0,toasts:[],loading:[]};let time=0
+  const deps={now:()=>time,wait:async ms=>{calls.delays.push(ms);time+=ms},
+    api:async(key,params,options)=>{calls.requests.push({key,params,options});time+=elapsed;const next=responses.shift();if(next instanceof Error||typeof next==='string'||next?.statusCode)throw next;return next},
+    open:async()=>{calls.opened++;if(openError)throw openError},
+    ui:{showLoading:p=>calls.loading.push(p.title),hideLoading(){},showToast:p=>calls.toasts.push(p.title)}}
+  return {context,calls,deps}
+}
+const ready={Code:1,Data:{FileByteBase64:'pdf',WarningCount:0}}
+test('网关 HTML / 503 恢复后只打开一次文件，重试仍走相同 SDK 和方案参数',async()=>{
+  const h=clientHarness(['<html><h1>502 Bad Gateway</h1>alb</html>',{statusCode:503},ready])
+  await exportProposalPdf(h.context,h.deps)
+  assert.equal(h.calls.requests.length,3);assert.deepEqual(h.calls.delays,[1500,3000]);assert.equal(h.calls.opened,1)
+  assert.deepEqual(h.calls.toasts,[]);assert.equal(h.context.state.proposalPdfExporting,false)
+  assert.deepEqual(h.calls.requests.map(r=>r.options.timeout),[120000,118500,115500])
+  h.calls.requests.forEach(r=>{assert.equal(r.key,'xjy_export_proposal_pdf');assert.deepEqual(r.params,{ProposalId:ID});assert.equal(r.options.silentError,true)})
+})
+test('持续网关错误最多尝试三次，整体等待有上限，不向用户显示 HTML',async()=>{
+  const h=clientHarness(['502 Bad Gateway','503 Service Unavailable','504 Gateway Timeout'])
+  await exportProposalPdf(h.context,h.deps)
+  assert.equal(h.calls.requests.length,3);assert.equal(h.calls.opened,0)
+  assert.deepEqual(h.calls.toasts,['导出服务暂时不可用，请稍后重试']);assert.equal(h.context.state.proposalPdfExporting,false)
+  const slow=clientHarness(['502 Bad Gateway'],{elapsed:119000});await exportProposalPdf(slow.context,slow.deps)
+  assert.equal(slow.calls.requests.length,1);assert.equal(slow.calls.delays.length,0)
+})
+test('权限、业务、网络超时、打开文件失败不重复生成；错误提示保留原因',async()=>{
+  for(const response of [{Code:0,Msg:'资料未完善'},{Code:1001,Msg:'登录已过期'},new Error('request:fail timeout'),{statusCode:403,Msg:'无权访问'}]){
+    const h=clientHarness([response]);await exportProposalPdf(h.context,h.deps)
+    assert.equal(h.calls.requests.length,1);assert.equal(h.calls.delays.length,0);assert.equal(h.calls.opened,0)
+    assert.equal(h.calls.toasts[0],response.Msg||response.message)
+  }
+  const h=clientHarness([ready],{openError:new Error('文件打开失败')});await exportProposalPdf(h.context,h.deps)
+  assert.equal(h.calls.requests.length,1);assert.deepEqual(h.calls.toasts,['文件打开失败'])
+})
+test('重试等待期间按钮持续禁用，二次点击不发新请求',async()=>{
+  const h=clientHarness(['502 Bad Gateway',ready]);let resume
+  h.deps.wait=()=>new Promise(r=>{resume=r})
+  const pending=exportProposalPdf(h.context,h.deps)
+  await new Promise(r=>setImmediate(r))
+  assert.equal(proposalPdfPresentation(h.context).actionsBusy,true)
+  await exportProposalPdf(h.context,h.deps);assert.equal(h.calls.requests.length,1)
+  resume();await pending;assert.equal(h.calls.opened,1);assert.equal(h.context.state.proposalPdfExporting,false)
 })

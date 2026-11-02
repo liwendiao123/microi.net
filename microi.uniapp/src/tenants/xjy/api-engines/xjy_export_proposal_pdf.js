@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy_export_proposal_pdf
- * Version: v1.0.3
+ * Version: v1.0.5
  * Function:
- * - 按当前用户权限导出已保存需求方案，包含方案总览、每个点位的设备照片与现状/租赁/买断费用测算、现场附件和居中页码；仅使用 V8.Image 与接口引擎，不修改业务数据。
+ * - 按当前用户权限导出需求方案，双列概况、逐点位设备照片与费用；批量封装、鉴权后有界复用及阶段耗时；支持每页释放字体缓存，旧部署明确标记能力未启用。
  */
 
 /*
@@ -12,7 +12,9 @@
  */
 // 复用已发布的比价引擎作为权限和费用事实源；不保存表单、不另写一套费用公式。
 var PAGE_WIDTH = 1240, PAGE_HEIGHT = 1754, MAX_POINTS = 30, MAX_PAGES = 46;
-var warnings = [], imageCache = {}, imageStarted = Date.now();
+var warnings = [], imageCache = {}, started = Date.now(), imageStarted = started;
+var timings = { CacheHit:false };
+function success(data) { timings.TotalMs=Date.now()-started; return {Code:1,Msg:data.WarningCount?'PDF 已生成，请查看资料完善提示':'PDF 生成成功',Data:data,DataAppend:timings}; }
 function fail(message) { return { Code: 0, Msg: message }; }
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 function text(value) {
@@ -139,7 +141,7 @@ function completePoint(point) {
     Buyout:base && number(point.ShebeiDJ) && number(point.GenghuanLXJG)
   };
 }
-// 总览和单点共用同一组费用行，compact 仅改变行高，不改变单位和完整性规则。
+// 总览保留完成点位统计；单点隐藏该统计，金额单位和完整性规则保持一致。
 function drawCostTable(p, plan, states, y, compact) {
   var e = p.Elements, c = plan.CostFields, headerHeight = compact ? 56 : 62, rowHeight = compact ? 56 : 64;
   var names = ['费用项目 / 人民币元','现状（测算）','租赁方案','买断方案'], xs = [64,396,656,916];
@@ -148,19 +150,20 @@ function drawCostTable(p, plan, states, y, compact) {
   y += headerHeight;
   var valid = [states.Current === plan.PointCount && plan.PointCount > 0, states.Rental === plan.PointCount && plan.PointCount > 0, states.Buyout === plan.PointCount && plan.PointCount > 0];
   var rows = [
-    ['完成测算点位',states.Current+'/'+plan.PointCount,states.Rental+'/'+plan.PointCount,states.Buyout+'/'+plan.PointCount],
     ['设备数量（台）',number(c.DangqianYSSBSL)?c.DangqianYSSBSL:'待完善',number(c.HezuoHYSSBSL)?c.HezuoHYSSBSL:'待完善',number(c.HezuoHYSSBSLMD)?c.HezuoHYSSBSLMD:'待完善'],
-    ['一次性设备购置款','不计历史购置','无',valid[2]?money(c.ShebeiMDCBDT):'待完善'],
+    ['一次性设备购置款','无','无',valid[2]?money(c.ShebeiMDCBDT):'待完善'],
     ['年用电费用',valid[0]?money(c.DangqianYDCB):'待完善',valid[1]?money(c.HezuoHYDCB):'待完善',valid[2]?money(c.HezuoHYDCBMD):'待完善'],
     ['年用水费用',valid[0]?money(c.DangqianYSCB):'待完善',valid[1]?money(c.HezuoHYSCB):'待完善',valid[2]?money(c.HezuoHYSCBMD):'待完善'],
     ['年服务 / 租赁费用',valid[0]?money(c.DangqianFWCB):'待完善',valid[1]?money(c.HezuoHFWCB):'待完善',valid[2]?money(c.HezuoHFWCBMD):'待完善'],
     ['年度使用成本',valid[0]?money(plan.CurrentAnnualCost):'待完善',valid[1]?money(plan.RentalAnnualCost):'待完善',valid[2]?money(plan.BuyoutAnnualCost):'待完善'],
     [plan.Years+' 年累计总成本',valid[0]?money(plan.CurrentMultiYearCost):'待完善',valid[1]?money(plan.RentalMultiYearCost):'待完善',valid[2]?money(plan.BuyoutMultiYearCost):'待完善'],
-    [plan.Years+' 年预计合作金额','不适用',valid[1]?money(c.YujihezuoJEZL):'待完善',valid[2]?money(c.YujihezuoJEMD):'待完善']
+    [plan.Years+' 年预计合作金额','无',valid[1]?money(c.YujihezuoJEZL):'待完善',valid[2]?money(c.YujihezuoJEMD):'待完善']
   ];
+  if(!compact) rows.unshift(['完成测算点位',states.Current+'/'+plan.PointCount,states.Rental+'/'+plan.PointCount,states.Buyout+'/'+plan.PointCount]);
   for(var r=0;r<rows.length;r++) {
-    rect(e,64,y,1112,rowHeight,r===7?'#fff0eb':r%2?'#ffffff':'#f5f7fa');
-    for(var col=0;col<4;col++) label(e,rows[r][col],xs[col]+16,y+(compact?16:20),24,r===7?'#c43d23':'#243247',r===7);
+    var highlight=rows[r][0]===plan.Years+' 年累计总成本';
+    rect(e,64,y,1112,rowHeight,highlight?'#fff0eb':r%2?'#ffffff':'#f5f7fa');
+    for(var col=0;col<4;col++) label(e,rows[r][col],xs[col]+16,y+(compact?16:20),24,highlight?'#c43d23':'#243247',highlight);
     y += rowHeight;
   }
   return y;
@@ -183,8 +186,11 @@ function drawCostNotes(p, y, pointOnly) {
 function summaryPage(plan, customer, states) {
   var p = page('方案总览与费用测算'), e = p.Elements, y = 200;
   y += paragraph(e, plan.FanganMC, 64, y, 1112, 36, '#172033', true) + 16;
-  y += paragraph(e, '客户：' + (customer || '未填写') + '    预计合作时间：' + (text(plan.YujiHZSJ).substring(0,10) || '待定'), 64, y, 1112, 25) + 12;
-  y += paragraph(e, '安装点位：' + plan.PointCount + ' 个    拟配设备：' + plan.DeviceCount + ' 台    统一试算：' + plan.Years + ' 年', 64, y, 1112, 25) + 28;
+  // 真正的等宽双列，长客户名换行后整行一起下移，不用会被 text() 折叠的空格排版。
+  y += Math.max(paragraph(e,'客户：'+(customer||'未填写'),64,y,536,25),
+    paragraph(e,'预计合作时间：'+(text(plan.YujiHZSJ).substring(0,10)||'待定'),640,y,536,25))+12;
+  y += Math.max(paragraph(e,'安装点位：'+plan.PointCount+' 个',64,y,536,25),
+    paragraph(e,'拟配设备：'+plan.DeviceCount+' 台',640,y,536,25))+28;
   y = drawCostTable(p,plan,states,y,false);
   y = drawCostNotes(p,y+32,false);
   if(y>1620) throw new Error('方案名称或说明过长，请精简后导出');
@@ -217,7 +223,7 @@ function appendPointPages(pages, card, years) {
   var p=page('安装点位与费用测算');
   pages.push(p);
   drawCard(p,card,194);
-  var y=194+card.Height+22, notes=costNotes(true), blockHeight=42+56*10+24;
+  var y=194+card.Height+22, notes=costNotes(true), blockHeight=42+56*9+24;
   for(var n=0;n<notes.length;n++) {
     var size=n===0?28:23;
     blockHeight+=wrapped(notes[n],1112,size).length*size*1.45+12;
@@ -269,7 +275,11 @@ function drawCard(p, card, y) {
 }
 function renderPage(p, index, total) {
   p.Elements.push({Type:'text',Text:(index+1)+' / '+total,X:PAGE_WIDTH/2,Y:1666,FontSize:20,Color:'#667085',Align:'center',VerticalAlign:'top'});
-  var created=V8.Image.Create({Width:PAGE_WIDTH,Height:PAGE_HEIGHT,BackgroundColor:'#ffffff',Elements:p.Elements,OutputFormat:'jpeg',Quality:92});
+  // 老版本继续兼容；原子能力随 V8Engine 升级后自动启用，避免每页字体缓存累积。
+  releaseFontCache();
+  var created;
+  try { created=V8.Image.Create({Width:PAGE_WIDTH,Height:PAGE_HEIGHT,BackgroundColor:'#ffffff',Elements:p.Elements,OutputFormat:'jpeg',Quality:92}); }
+  finally { releaseFontCache(); }
   if(!created||Number(created.Code)!==1||!created.Data) throw new Error(created&&created.Msg||'PDF 页面绘制失败');
   if(!p.Images.length) return created.Data.FileByteBase64;
   var images=[{FileByteBase64:created.Data.FileByteBase64,Width:PAGE_WIDTH,Height:PAGE_HEIGHT,ZIndex:0}].concat(p.Images);
@@ -277,15 +287,21 @@ function renderPage(p, index, total) {
   if(!merged||Number(merged.Code)!==1||!merged.Data) throw new Error(merged&&merged.Msg||'设备图片合成失败');
   return merged.Data.FileByteBase64;
 }
+function releaseFontCache() {
+  if(timings.FontCacheRelease===false)return;
+  try {
+    var released=V8.Image.ReleaseFontCache();
+    timings.FontCacheRelease=!!released&&Number(released.Code)===1;
+  } catch(unavailable) { timings.FontCacheRelease=false; }
+}
 // 沿用案例册的 JPEG + ASCIIHexDecode PDF 封装，避免增加 C#、字体或客户端打印依赖。
 function buildPdf(images) {
   var objects=[null,'<< /Type /Catalog /Pages 2 0 R >>'],kids=[];
   for(var k=0;k<images.length;k++) kids.push((5+k*3)+' 0 R');
   objects[2]='<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+images.length+' >>';
   for(var i=0;i<images.length;i++) {
-    var bytes=System.Convert.FromBase64String(images[i]),hex=[];
-    for(var b=0;b<bytes.length;b++) {var v=Number(bytes[b]);if(v<0)v+=256;hex.push(('0'+v.toString(16)).slice(-2));}
-    var stream=hex.join('')+'>',n=3+i*3,content='q 595 0 0 842 0 0 cm /Im0 Do Q\n';
+    // 一次 CLR 批量转换，避免 Jint 对每个 JPEG 字节互操作、装箱并创建字符串数组。
+    var stream=String(System.Convert.ToHexString(System.Convert.FromBase64String(images[i])))+'>',n=3+i*3,content='q 595 0 0 842 0 0 cm /Im0 Do Q\n';
     objects[n]='<< /Type /XObject /Subtype /Image /Width '+PAGE_WIDTH+' /Height '+PAGE_HEIGHT+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream';
     objects[n+1]='<< /Length '+content.length+' >>\nstream\n'+content+'endstream';
     objects[n+2]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 '+n+' 0 R >> >> /Contents '+(n+1)+' 0 R >>';
@@ -325,6 +341,17 @@ try {
     privateFields[configs[cf].Id]=!cfg||!cfg.ImgUpload||cfg.ImgUpload.Limit!==false;}
   var customer='';
   if(plan.CustomerId){var cr=V8.FormEngine.GetFormData('diy_kehu',{Id:plan.CustomerId,_SelectFields:['Id','KehuMC']});if(cr&&Number(cr.Code)===1&&cr.Data)customer=text(cr.Data.KehuMC);else warn('客户名称未能读取');}
+  // 每次先重新鉴权和读取权威数据；相同用户短期重试才复用完整 PDF。
+  // 单个缓存有大小上限，固定键覆盖，资料/照片引用/私有配置变化立即失效。
+  var cacheKey='Microi:'+V8.OsClient+':ProposalPdf:'+V8.CurrentUser.Id+':'+id, fingerprint='';
+  try {
+    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-4',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
+    var cached=V8.Cache.Get(cacheKey), cachedPdf=cached?JSON.parse(String(cached)):null;
+    if(cachedPdf&&cachedPdf.Fingerprint===fingerprint&&cachedPdf.Data&&cachedPdf.Data.FileByteBase64) {
+      timings.CacheHit=true;timings.ReadMs=Date.now()-started;return success(cachedPdf.Data);
+    }
+  } catch(ignoreCacheRead) { /* Redis 不可用仍可正常导出，不能放宽上方权限检查。 */ }
+  timings.ReadMs=Date.now()-started;imageStarted=Date.now();
   var states={Current:0,Rental:0,Buyout:0},cards=[],attachments=[];
   for(var pi=0;pi<points.length;pi++) {
     var point=points[pi],detail=extraById[String(point.Id)],name='点位 '+(pi+1)+'（'+(text(point.AnzhuangCS)||'未填场所')+'）';
@@ -347,7 +374,8 @@ try {
       if(!attach)warn(name+'：'+f[1]+'暂不可用');
     }
   }
-  var pages=[summaryPage(plan,customer,states)];
+  timings.ImageMs=Date.now()-imageStarted;
+  var renderStarted=Date.now(),pages=[summaryPage(plan,customer,states)];
   for(var ci=0;ci<cards.length;ci++) appendPointPages(pages,cards[ci],plan.Years);
   for(var ai=0;ai<attachments.length;ai+=2){
     var ap=page('现场资料与安装效果');pages.push(ap);
@@ -369,11 +397,18 @@ try {
   if(pages.length>MAX_PAGES)return fail('导出页数超过 '+MAX_PAGES+' 页，请减少附图或拆分方案');
   var pageImages=[];
   for(var pg=0;pg<pages.length;pg++)pageImages.push(renderPage(pages[pg],pg,pages.length));
-  var pdf=buildPdf(pageImages);
+  timings.RenderMs=Date.now()-renderStarted;
+  var pdfStarted=Date.now(),pdf=buildPdf(pageImages);
   if(pdf.length>24*1024*1024)return fail('PDF 文件超过 24MB，请减少附图后重试');
-  return {Code:1,Msg:warnings.length?'PDF 已生成，请查看资料完善提示':'PDF 生成成功',Data:{
+  var fileData={
     FileName:(text(plan.FanganMC)||'需求方案').replace(/[\\/:*?"<>|]/g,'_').substring(0,80)+'_'+DateNow('yyyyMMdd')+'.pdf',
     ContentType:'application/pdf',FileByteBase64:V8.Base64.StringToBase64(pdf),Size:pdf.length,
     PageCount:pages.length,PointCount:points.length,WarningCount:warnings.length,Warnings:warnings
-  }};
+  };
+  timings.PdfMs=Date.now()-pdfStarted;
+  if(fingerprint&&!warnings.length&&pdf.length<=2*1024*1024) {
+    try { V8.Cache.Set(cacheKey,JSON.stringify({Fingerprint:fingerprint,Data:fileData}),90); }
+    catch(ignoreCacheWrite) { /* 缓存失败不影响已生成的文件。 */ }
+  }
+  return success(fileData);
 }catch(error){return fail('需求方案导出失败：'+text(error&&error.message||error));}

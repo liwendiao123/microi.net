@@ -22,9 +22,9 @@
 
 ## 调用与返回约定
 
-所有公开方法都接收一个参数对象。底层也兼容内容为 JSON 对象的字符串，但 V8 代码应优先直接传对象，并使用规范的 PascalCase 字段名。
+除无参 `ReleaseFontCache()` 外，公开方法接收一个参数对象。底层也兼容内容为 JSON 对象的字符串，但 V8 代码应优先直接传对象，并使用规范的 PascalCase 字段名。
 
-处理成功时，除 `GetInfo` 外均返回：
+处理成功时，除 `GetInfo` 和 `ReleaseFontCache` 外均返回：
 
 ```javascript
 {
@@ -41,6 +41,8 @@
   Msg: ''
 }
 ```
+
+`V8.Image.ReleaseFontCache()` 返回 `{Code:1,Data:{BeforeBytes,AfterBytes}}`。这是进程共享字体缓存统计，不是 RSS 释放量；调用只释放可回收字体缓存，不修改限额或强制 GC。多页绘制可在页面前及 `finally` 中调用，正常绘制会重新建立需要的缓存；不得每个字符清理。旧服务器需升级 `Microi.V8Engine`，兼容跳过不能记录为成功。
 
 处理失败时返回 `Code: 0`，错误说明位于 `Msg`。任何调用链都必须先判断 `Code`：
 

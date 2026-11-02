@@ -1,0 +1,14 @@
+{
+  "ModuleId": "d242a6ec-6773-4307-9ffd-3f4ce47736fa",
+  "DiyTableId": "29727579-7deb-42c7-b883-cd393f16095a",
+  "V8CodeFile": "platform-export.v8.js",
+  "FormButtonId": "92a0b20a-8e69-4b86-91d6-1cc1a84e9011",
+  "RowButtonId": "92a0b20a-8e69-4b86-91d6-1cc1a84e9012",
+  "Name": "导出 PDF",
+  "Icon": "fas fa-file-pdf",
+  "BtnStyle": "primary",
+  "Sort": 20,
+  "IsVisible": true,
+  "ShowRow": true,
+  "V8CodeShow": "V8.Result = !!(V8.Form && V8.Form.Id) && V8.FormMode !== 'Add';"
+}

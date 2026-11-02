@@ -1036,6 +1036,9 @@ var result = V8.Base64.Base64ToString('MTIzNDU2');
 | `V8.Image.Watermark(param)` | 添加图片水印 |
 | `V8.Image.CreateQRCode(param)` | 生成二维码 |
 | `V8.Image.GetInfo(param)` | 读取宽高、格式、帧数等信息 |
+| `V8.Image.ReleaseFontCache()` | 释放进程级可回收字体缓存，适合批量绘制的页面边界 |
+
+`ReleaseFontCache()` 无参数，返回 `{ Code: 1, Data: { BeforeBytes, AfterBytes } }`；失败返回 `Code: 0`。统计值仅指字体缓存，不是进程 RSS，也不承诺等量内存归还给操作系统。多页中文文档可在每页 `Create`/`Draw` 前及 `finally` 中调用，避免不同字体实例被原生缓存长期保留。该方法不修改缓存限额、不强制 GC、不清业务或 Redis 缓存；它影响本进程共享字体缓存，下一次绘制可能需要重新建立字形缓存，不应在每个字符后调用。需要包含此方法的 `Microi.V8Engine` 程序集；旧部署应明确记录能力未启用，不能把兼容跳过当作释放成功。
 
 `RemoveSolidBackground` 接收内存图片及 `Tolerance`、`Feather`，输入最多 20,000,000 像素。可用 `ChromaKeyColor: '#00ff00'` 指定抠像色，并以 `EdgeConnectedOnly: true` 只处理连接画布边缘的背景，保留主体内部同色区域。专门生成的纯绿幕素材还可开启 `SuppressGreenSpill: true`，清除手臂间封闭绿幕并压低边缘溢绿；主体本身有绿色时不应开启。省略这些参数保持四角估色与全图匹配的兼容行为。该方法是确定性颜色处理，不能替代语义分割。
 
