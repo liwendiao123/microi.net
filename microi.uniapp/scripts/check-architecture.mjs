@@ -49,11 +49,13 @@ const genericPaths = [
   'src/platform/view-manifest.js',
   'src/platform/view-metrics.js',
   'src/platform/view-schema-core.mjs',
+  'src/platform/record-timeline.mjs',
   'src/pages/module',
   'src/pages/native-form',
   'src/components/mci-child-table',
   'src/components/mci-join-form',
   'src/components/mci-native-field',
+  'src/components/mci-record-timeline',
   'src/components/mci-related-table',
   'src/components/mci-table-selector'
 ]

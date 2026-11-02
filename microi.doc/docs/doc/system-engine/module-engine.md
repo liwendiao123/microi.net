@@ -430,6 +430,14 @@ UniApp 通用模块列表将 `MoreBtns[].ActionSchema` 放入行卡片的“更�
 
 详情头部使用 `Layout.Hero.TitleField`、`FallbackTitleField`、`MetaField`、`StatusField`、`Icon`、`Background` 和 `Metrics` 配置，客户名称等辅助文字使用 `MetaField`，不要使用未支持的 `SubtitleField`。无业务图标的通用列表统计使用居中条数卡片，不展示平台占位图标。
 
+UniApp 详情中的 JSON 历史记录可用字段 `Config.ReadonlyView` 声明时间线，例如：
+
+```json
+{"ReadonlyView":{"Type":"Timeline","TitleField":"Result","TimeField":"At","Fields":[{"Name":"Name","Label":"人员"},{"Name":"Reason","Label":"说明"}],"ToneMap":{"成功":"success","失败":"danger"},"EmptyText":"暂无记录"}}
+```
+
+数据仍保存为 JSON 数组；只读组件按时间倒序显示声明的文字字段，不输出未映射的内部 ID 或嵌套对象。通用模块详情自动将时间线排为整行，默认显示最近三条，更多记录逐批展开；旧数据解析失败显示友好提示，不退回原始 JSON。此能力需要更新 UniApp 客户端；不改变 PC 编辑控件和服务端写入权限。
+
 ## 打开方式
 ### **Diy**
 >* 以表单引擎渲染，打开是一个表格

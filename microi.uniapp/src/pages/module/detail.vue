@@ -49,7 +49,7 @@
               :field="relatedTab.field" :parent-table="config.table" :parent-id="rowId"
               :parent-form="row" :parent-menu-id="config.menuId" readonly compact />
           </view>
-          <view v-for="field in group.fields" :key="field.Id || field.Name" class="detail-field">
+          <view v-for="field in group.fields" :key="field.Id || field.Name" class="detail-field" :class="{ 'detail-field--stacked': isTimelineField(field) }">
             <text class="detail-field__label">{{ field.Label || field.Name }}</text>
             <view class="detail-field__value">
               <mci-native-field :model-value="row[field.Name]" :field="field" readonly :table-name="config.table" :form-data="row" :menu-id="config.menuId" />
@@ -110,6 +110,7 @@ import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
 import { loadViewMetricValues } from '@/platform/view-metrics.js'
 import { collectModuleActions } from '@/platform/view-schema-core.mjs'
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
+import { recordTimelineConfig } from '@/platform/record-timeline.mjs'
 import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 
 export default {
@@ -230,6 +231,7 @@ export default {
     this.loadDetail()
   },
   methods: {
+    isTimelineField(field) { return Boolean(recordTimelineConfig(field)) },
     actionIcon(action) {
       const icon = String(action.Icon || '')
       if (/(^check$|fa-check)/.test(icon)) return 'check'
@@ -401,6 +403,7 @@ export default {
 .detail-section__selector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; padding: 18rpx 0; border-bottom: 1px solid #e5eef1; background: linear-gradient(180deg, #f8fbfc, #fbfdfd); }
 .detail-field { display: grid; grid-template-columns: 190rpx minmax(0, 1fr); gap: 20rpx; align-items: start; padding: 20rpx 0; border-top: 1px solid #edf2f4; }
 .detail-field__label { color: #82949b; font-size: 24rpx; line-height: 1.6; }
+.detail-field--stacked { grid-template-columns: minmax(0, 1fr); gap: 16rpx; }
 .detail-field__value { min-width: 0; color: #294750; font-size: 25rpx; line-height: 1.6; overflow-wrap: anywhere; }
 .detail-field__value :deep(.native-control--readonly) { min-height: auto; padding: 0; border: 0; background: transparent; }
 .detail-bottom-space { height: calc(40rpx + var(--mci-safe-bottom)); }
