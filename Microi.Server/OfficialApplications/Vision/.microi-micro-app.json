@@ -10,6 +10,6 @@
   "entry": "index.html",
   "distDir": "dist",
   "routeManifest": "microi.routes.json",
-  "version": "v1.9.3",
+  "version": "v1.9.4",
   "createdAt": "2026-09-03T07:33:42.255Z"
 }

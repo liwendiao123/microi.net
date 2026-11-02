@@ -15,8 +15,11 @@
 | MediaMTX | RTSP → HLS / 可选 WHEP | bluenviron/mediamtx v1.21.3，MIT |
 | FFmpeg / imageio-ffmpeg | MPEG-PS/HEVC 等私有录像转 H.264 | 原始文件只读，播放副本在媒体目录；留意所用 FFmpeg 构建许可 |
 
-提供三个本地服务的Compose：`vision`负责检测/人脸/媒体接口，`behavior`运行Ollama，
-`media`运行MediaMTX。它们复用已有吾码API、DiyToken、租户、数据库和缓存。
+本目录的 `compose.yaml` / `compose.cuda.yaml` 是三个服务的开发实验编排：`vision`负责检测/人脸/媒体接口，
+`behavior`运行Ollama，`media`运行MediaMTX；不等同于官网默认服务器部署方案。
+官网[视觉服务部署说明](https://microi.net/doc/getting-started/docker-run.html)中的安装包默认只启动 `vision`、`media` 两个服务，
+行为服务通过可选 profile 按需部署；模型下载及能力启用还需完成对应校验，不因容器启动而视为识别已达标。
+两种编排都复用已有吾码API、DiyToken、租户、数据库和缓存。
 本机允许复用已存在的原生Ollama/MediaMTX；是否实际运行于容器以部署回执为准。
 Docker不是功能前置；生产部署需给媒体/模型单独的数据盘，并配置HTTPS或平台中继。
 没有登记的物理摄像头、实际手机或标注集不能声明已验收。
@@ -28,7 +31,9 @@ Python 3.12，安装 `requirements.txt`。Windows显卡在独占环境安装 `re
 不将权重、视频、人脸照片、登录态或密钥打入源码包。
 
 通过绑定当前租户的 `microi_manage_server_private_secret` 保存
-`Vision.Edge.SigningKey`，节点使用同一随机值（至少32字符）。需要跨域HTTPS节点时同处登记 `Vision.Edge.PublicBase`，
+`Vision.Edge.SigningKey`，节点使用同一随机值（至少32字符）。不含秘密的公开节点HTTP(S)地址由管理员在
+**系统设置 → 开发配置 → 视觉服务地址**（`sys_config.VisionEdgePublicBase`）维护，不存入私有密钥项；
+签名值、访问密钥等敏感内容继续使用“安全与服务接入”。地址公开不代表普通用户有权修改它。
 前端只向该登记来源、当前站点或环回发送会话。密钥文件由节点服务账号独占，
 禁止放进应用源码、可下载目录或 URL。API AppSettings/容器环境变量不增加业务配置项。
 
