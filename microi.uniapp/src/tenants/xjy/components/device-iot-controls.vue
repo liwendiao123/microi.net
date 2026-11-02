@@ -1,9 +1,5 @@
 <template>
   <view class="device-controls" :class="{ 'device-controls--embedded': embedded }">
-    <view v-if="actions.length" class="device-controls__heading">
-      <view><text class="device-controls__title">远程控制</text><text class="device-controls__subtitle">{{ linked ? '按当前设备已确认能力显示' : '关联物联网设备后可使用控制' }}</text></view>
-      <text class="device-controls__badge" :class="{ 'device-controls__badge--ready': state.descriptor?.Ready }">{{ availability }}</text>
-    </view>
     <view class="device-controls__tools">
       <button v-if="hasRefresh" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="refresh"><view class="control-icon control-icon--reset"></view>{{ refreshLabel }}</button>
       <button v-if="hasStatus" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="queryStatus"><view class="control-icon control-icon--status"></view>控制状态 / 最近指令</button>
@@ -19,9 +15,9 @@
         </button>
       </view>
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
-      <text v-if="group.name === '定时计划' && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
+      <text v-if="group.actions.some(action => action.editor) && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
-    <button v-if="extraCount" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded">{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}<text>{{ expanded ? '⌃' : '⌄' }}</text></button>
+    <button v-if="extraCount" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded"><text>{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}</text><view class="device-controls__chevron" :class="{ 'device-controls__chevron--expanded': expanded }" aria-hidden="true"></view></button>
     <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
       <text class="device-controls__feedback-title">{{ feedbackTitle }}</text>
       <text>{{ feedback }}</text>
@@ -57,12 +53,12 @@ export default {
     hasRefresh() { return this.fields.some(field => String(field.Name).toLowerCase() === 'shuaxiniotkz') },
     refreshLabel() { return this.fields.find(field => String(field.Name).toLowerCase() === 'shuaxiniotkz')?.Label || '刷新快照' },
     scheduleAllowed() { return this.authorized && this.linked && this.actions.some(action => action.editor && !action.readonly) },
-    extraCount() { return this.actions.length > 4 ? this.actions.filter(action => !action.primary).length : 0 },
+    // 只常显开关机；即使设备仅有少量维护动作，也统一放在“更多控制”内。
+    extraCount() { return this.actions.filter(action => !action.primary).length },
     groups() {
       const actions = this.extraCount && !this.expanded ? this.actions.filter(action => action.primary) : this.actions
-      return ['电源控制', '温度控制', '维护操作', '定时计划'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      return ['电源控制', '温度控制', '维护操作'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
     },
-    availability() { return this.state.loading ? '读取中' : this.state.descriptor?.PendingCommand ? '结果待确认' : this.state.descriptor?.Ready ? '可控制' : '暂不可控' },
     feedbackTitle() { return this.state.busy ? '正在处理，请勿重复操作' : this.state.command?.StateLabel || '远程控制反馈' },
     feedback() {
       if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
@@ -140,12 +136,8 @@ export default {
 .device-controls { margin: 16rpx 22rpx; padding: 24rpx; border: 1rpx solid var(--mci-border, #e2eaee); border-radius: 8px; background: var(--mci-bg-card, #fff); color: var(--mci-text, #244451); }
 .device-controls--embedded { margin: 0; padding: 0; border: 0; border-radius: 0; }
 .device-controls .device-control-action--preview { color: var(--mci-text-secondary, #526c78); background: var(--mci-bg-muted, #f6f9fb); border-color: var(--mci-border, #dce7ec); }
-.device-controls__heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-bottom: 20rpx; }
-.device-controls__title,.device-controls__subtitle { display: block; }
-.device-controls__title { font-size: 29rpx; font-weight: 700; }
+.device-controls__subtitle { display: block; }
 .device-controls__subtitle { margin-top: 7rpx; color: var(--mci-text-secondary, #647c87); font-size: 21rpx; }
-.device-controls__badge { flex-shrink: 0; padding: 6rpx 12rpx; border-radius: 6rpx; background: var(--mci-bg-muted, #f2f5f7); color: var(--mci-text-secondary, #647c87); font-size: 21rpx; }
-.device-controls__badge--ready { background: #eaf6ee; color: #187044; }
 .device-controls__tools { display: flex; flex-wrap: wrap; gap: 12rpx; }
 .device-controls__tool { display: flex; align-items: center; justify-content: center; gap: 10rpx; flex: 1 1 auto; margin: 0; padding: 0 12rpx; min-height: 44px; border: 1rpx solid var(--mci-border, #dce7ec); border-radius: 6px; background: var(--mci-bg-muted, #f6f9fb); color: var(--mci-text, #315767); font-size: 22rpx; line-height: 1.4; }
 .device-controls button::after { border: 0; }
@@ -161,6 +153,10 @@ export default {
 .device-control-action--pressed { transform: scale(.98); opacity: .85; }
 .device-controls button[disabled] { opacity: .5; }
 .device-controls__more { display: flex; align-items: center; justify-content: center; gap: 12rpx; min-height: 44px; margin: 16rpx 0 0; padding: 0 12rpx; border-radius: 6px; background: var(--mci-bg-muted, #f6f9fb); color: var(--mci-primary, #087da8); font-size: 23rpx; line-height: 1.4; }
+.device-controls__chevron { display: flex; align-items: center; justify-content: center; flex: 0 0 32rpx; width: 32rpx; height: 32rpx; }
+.device-controls__chevron::after { content: ''; box-sizing: border-box; width: 13rpx; height: 13rpx; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-3rpx) rotate(45deg); transition: transform .18s ease; }
+.device-controls__chevron--expanded::after { transform: translateY(3rpx) rotate(225deg); }
+.device-controls__more:focus-visible { outline: 2px solid var(--mci-primary, #087da8); outline-offset: 2px; }
 .device-controls__feedback { margin-top: 20rpx; padding: 18rpx; border-radius: 6px; background: var(--mci-bg-muted, #f4f8fa); color: var(--mci-text-secondary, #526c78); font-size: 22rpx; line-height: 1.6; overflow-wrap: anywhere; word-break: break-all; }
 .device-controls__feedback text { display: block; }
 .device-controls__feedback-title { margin-bottom: 6rpx; color: var(--mci-text, #244451); font-weight: 650; }
@@ -180,5 +176,5 @@ export default {
 .control-icon--heat { border: 1.5px solid currentColor; border-radius: 65% 20% 60% 45%; transform: rotate(-25deg); }
 .control-icon--status { border: 1.5px solid currentColor; border-radius: 50%; }
 .control-icon--status::after { content: ''; position: absolute; left: 45%; top: 30%; width: 2px; height: 45%; background: currentColor; }
-@media (prefers-reduced-motion: reduce) { .device-control-action { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .device-control-action, .device-controls__chevron::after { transition: none; } }
 </style>

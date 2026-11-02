@@ -1506,7 +1506,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				const definition = this.key === 'devices' && this.definition ? scopeNativeFormDefinition(this.definition, {
 					actionFieldNames: deviceControlFields(this.definition, this.currentUser).map(field => field.Name)
 				}) : this.definition
-				const groups = definition?.relatedGroups || definition?.groups || []
+				let groups = definition?.relatedGroups || definition?.groups || []
+				// PC 用表单分组承接更多控制；手机合并回同一个控制组件，避免双会话和重复标题。
+				const moreField = this.key === 'devices' && definition?.fields?.find(field => field.Name === 'IoTControlMore')
+				const moreGroup = moreField && groups.find(group => group.key === String(moreField.Id || moreField.Name))
+				const controlGroup = moreGroup && groups.find(group => group !== moreGroup && deviceControlFields({ fields: group.fields || [] }, this.currentUser).length)
+				if (controlGroup) groups = groups.filter(group => group !== moreGroup).map(group => group === controlGroup
+					? { ...group, fields: [...group.fields, ...moreGroup.fields], relatedFields: [...(group.relatedFields || []), ...(moreGroup.relatedFields || [])] }
+					: group)
 				const activeGroups = this.formTabs.length
 					? groups.filter((group) => group.tabKey === this.activeFormTabKey)
 					: groups
@@ -1531,7 +1538,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 						this.tenantDetailFieldPresentation(field).visible !== false
 					)
 					return {
-						title: group.name || '',
+						title: controlFields.length ? '维护操作' : group.name || '',
 						fields: rows,
 						controlFields, joinTabs, joinTableTabs,
 						fieldCount: rows.length + controlFields.length + (group.relatedFields || []).length,

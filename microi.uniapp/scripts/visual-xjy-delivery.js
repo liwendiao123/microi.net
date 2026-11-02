@@ -902,25 +902,25 @@ const targets = [
     ...(mode === 'expanded' ? { secondClickSelector: '.device-controls__more', afterSecondSelector: '.device-control-action--primary' } : {}),
     required: ['.device-controls', '.device-controls__feedback', '.join-form__snapshot'],
     forbiddenSelectors: ['.device-iot-actions', '.device-section-actions'],
-    expectedText: ['远程控制', '设备开机', '设备关机', '滤芯复位', mode === 'offline' ? '设备离线' : '可控制'],
-    forbiddenText: ['预览商品详情', '生成设备二维码', '关联IoT设备', '解除IoT关联'], iotControlMode: mode
+    expectedText: ['维护操作', '设备开机', '设备关机', '更多控制', ...(mode === 'expanded' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
+    forbiddenText: ['预览商品详情', '生成设备二维码', '关联IoT设备', '解除IoT关联', '按当前设备已确认能力显示'], iotControlMode: mode
   })),
   {
     name: 'device-iot-controls-unlinked', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
     required: ['.device-controls', '.device-controls__feedback', '.join-form__notice'],
-    expectedText: ['loT按钮', 'loT物联网', '设备开机', '设备关机', '尚未关联物联网设备'], iotControlMode: 'unlinked'
+    expectedText: ['维护操作', 'loT物联网', '设备开机', '设备关机', '尚未关联物联网设备'], iotControlMode: 'unlinked'
   },
   {
     name: 'device-iot-groups-collapsed', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
     secondClickSelector: '.info-band .section-heading', afterSecondSelector: '.join-form__snapshot',
     required: ['.section-heading', '.join-form__snapshot'], forbiddenSelectors: ['.device-controls'],
-    expectedText: ['loT按钮', 'loT物联网', 'IoT物联网'], iotControlMode: 'groups'
+    expectedText: ['维护操作', 'loT物联网'], iotControlMode: 'groups'
   },
   {
     name: 'device-iot-schedule', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
-    clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action--week-schedule',
+    clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action', expandMaintenance: true,
     secondClickSelector: '.device-control-action--week-schedule', afterSecondSelector: '.mci-device-schedule__day',
     required: ['.mci-device-schedule', '.mci-device-schedule__day', '.mci-device-schedule__send'],
     expectedText: ['每周定时开关机', '周一', '周日', '确认下发计划'], iotControlMode: 'schedule'
@@ -928,11 +928,11 @@ const targets = [
   {
     name: 'device-iot-snapshot', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.join-form__metric', scrollSelector: '.join-form__snapshot',
-    required: ['.join-form__metric--wide', '.join-form__notes-toggle'], expectedText: ['每周定时开关机', '设备周计划'], iotControlMode: 'schedule'
+    required: ['.join-form__metric--wide', '.join-form__notes-toggle'], expectedText: ['更多控制', '设备周计划'], iotControlMode: 'schedule'
   },
   ...['success', 'failure', 'pending', 'locked'].map(outcome => ({
     name: `device-iot-schedule-${outcome}`, route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
-    clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action--week-schedule',
+    clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action', expandMaintenance: true,
     secondClickSelector: '.device-control-action--week-schedule', afterSecondSelector: '.mci-device-schedule__day',
     required: ['.mci-device-schedule', '.mci-device-schedule__send'], expectedText: ['确认下发计划'], iotControlMode: `schedule-${outcome}`
   })),
@@ -2051,10 +2051,29 @@ async function inspectDeviceIoTControls(cdp, target) {
     })()`, returnByValue: true
   });
   const state = result.result.value, expanded = target.iotControlMode === 'expanded';
-  const expectedCount = expanded ? 9 : 4;
+  const expectedCount = expanded || target.expandMaintenance ? 9 : 2;
   if (state.buttons.length !== expectedCount || state.left < 0 || state.right > state.width + 1 ||
       state.buttons.some(button => button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
-        button.disabled !== (target.iotControlMode === 'unlinked' || target.iotControlMode === 'offline' && button.text !== '每周定时开关机'))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
+        button.disabled !== (target.iotControlMode === 'unlinked' || target.iotControlMode === 'offline' && button.text !== '定时开关机'))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
+  const folding = (await cdp.send('Runtime.evaluate', { expression: `(() => {
+    const more=document.querySelector('.device-controls__more'), arrow=more?.querySelector('.device-controls__chevron');
+    const buttonRect=more?.getBoundingClientRect(), arrowRect=arrow?.getBoundingClientRect();
+    const reset=document.querySelector('.device-control-action--filter-reset')?.getBoundingClientRect();
+    const schedule=document.querySelector('.device-control-action--week-schedule')?.getBoundingClientRect();
+    const sections=[...document.querySelectorAll('.join-form__section-toggle')];
+    return { verticalOffset:buttonRect&&arrowRect?Math.abs((buttonRect.top+buttonRect.bottom-arrowRect.top-arrowRect.bottom)/2):99,
+      paired:!reset||!schedule||Math.abs(reset.top-schedule.top)<1,
+      duplicateHeading:!!document.querySelector('.join-form--embedded .join-form__heading'),
+      sections:sections.length,allExpanded:sections.every(node=>node.getAttribute('aria-expanded')==='true') };
+  })()`, returnByValue:true })).result.value;
+  if(folding.verticalOffset>1 || !folding.paired || folding.duplicateHeading || !folding.sections || !folding.allExpanded) fail(`IoT folding geometry failed: ${JSON.stringify(folding)}`);
+  // 点击真实标题切换，检查同级板块保持展开，再恢复原状供截图和后续断言。
+  await cdp.send('Runtime.evaluate', {expression:`document.querySelector('.join-form__section-toggle').click()`});
+  await waitForExpression(cdp, `document.querySelector('.join-form__section-toggle').getAttribute('aria-expanded')==='false' && !document.querySelector('.join-form__section--collapsible').querySelector('.join-form__grid')`);
+  const peers=(await cdp.send('Runtime.evaluate',{expression:`[...document.querySelectorAll('.join-form__section-toggle')].slice(1).every(node=>node.getAttribute('aria-expanded')==='true')`,returnByValue:true})).result.value;
+  if(!peers)fail('Collapsing an IoT section changed another section');
+  await cdp.send('Runtime.evaluate', {expression:`document.querySelector('.join-form__section-toggle').click()`});
+  await waitForExpression(cdp, `document.querySelector('.join-form__section-toggle').getAttribute('aria-expanded')==='true'`);
   // 几何验收读取真实渲染后的高度和宽度，长值必须换行且完整留在容器内。
   const metrics = (await cdp.send('Runtime.evaluate', { expression: `Array.from(document.querySelectorAll('.join-form__metric-value')).map(node => ({text:node.innerText,clipped:node.scrollWidth>node.clientWidth+1 || node.scrollHeight>node.clientHeight+1,whiteSpace:getComputedStyle(node).whiteSpace}))`, returnByValue: true })).result.value;
   if (metrics.some(item => item.clipped || item.whiteSpace === 'nowrap') || target.iotControlMode !== 'unlinked' && !metrics.some(item => item.text.includes('周日'))) fail(`Snapshot fields clipped: ${JSON.stringify(metrics)}`);
@@ -2874,6 +2893,10 @@ async function main() {
           }
           await waitForSelector(cdp, target.afterSelector || target.selector);
           await delay(450);
+        }
+        if (target.expandMaintenance) {
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.device-controls__more').click()` });
+          await waitForSelector(cdp, '.device-control-action--week-schedule');
         }
         if (target.secondClickSelector) {
           await cdp.send('Runtime.evaluate', {

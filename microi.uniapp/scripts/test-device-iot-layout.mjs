@@ -33,7 +33,7 @@ test('只有受控按钮或关联表单的分组仍保留后台名称、归属�
     isTenantMapCoordinateHelper: () => false, tenantDetailFieldPresentation: () => ({}) }
   const sections = page.visibleSections.call(context)
   assert.equal(sections.length, 2)
-  assert.equal(sections[0].title, 'controls')
+  assert.equal(sections[0].title, '维护操作')
   assert.equal(sections[0].defaultExpanded, false)
   assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff'])
   assert.equal(sections[0].fieldCount, 2)
@@ -52,6 +52,20 @@ test('未关联仍按移动可见和角色展示禁用入口；关联后取单�
   assert.deepEqual(deviceControlActions(visible, descriptor, { ...options, configuration: { IoTControlMode: 'disabled' } }), [])
   assert.deepEqual(deviceControlActions(visible, descriptor, { ...options, configuration: { IoTControlMode: 'override', IoTControlActions: 'broken' } }), [])
   assert.equal(deviceControlActions(visible, descriptor, { requireConfiguration: true }).some(item => item.editor), false)
+})
+
+test('PC更多控制分组在手机合并到一个控制实例，维护按钮不会被隐藏或重复', () => {
+  const definition = native.createNativeFormDefinition({ Name: 'device', Tabs: '[{"Id":"iot","Name":"IoT"}]' }, [
+    field('controls', 'CollapseGroup', 10), field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
+    field('IoTControlMore', 'CollapseGroup', 40, { Config: '{"CollapseGroup":{"DefaultCollapsed":true}}' }),
+    field('IoTControlFilterReset', 'Button', 50), field('IoTControlSchedule', 'Button', 60)
+  ])
+  const context = { key: 'devices', definition, currentUser: {}, formTabs: [{ key: 'iot' }], activeFormTabKey: 'iot',
+    activeRelatedTabs: [], moduleConfig: { table: 'device' }, isEmbeddedChildRelated: () => false, isEmbeddedOpenTableRelated: () => false,
+    isTenantMapCoordinateHelper: () => false, tenantDetailFieldPresentation: () => ({}) }
+  const sections = page.visibleSections.call(context)
+  assert.equal(sections.length, 1)
+  assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff', 'IoTControlFilterReset', 'IoTControlSchedule'])
 })
 
 test('周计划关闭保留草稿和原编号；下发中防误关，查询中可关闭', () => {
@@ -79,6 +93,24 @@ const controlComponent = call => {
   return new Function('V8', 'deviceIoTMenuId', 'IOT_DEVICE_TABLE', script)(
     { FormEngine: { GetFormData: call } }, () => 'authorized-iot-menu', 'diy_iot_device')
 }
+
+test('只默认展示开关机；滤芯与定时同组并且少量动作也默认折叠', () => {
+  const component = controlComponent(() => null)
+  const visible = deviceControlFields({ fields: ['IoTControlPowerOn', 'IoTControlPowerOff', 'IoTControlFilterReset', 'IoTControlSchedule'].map((Name, Sort) => field(Name, 'Button', Sort, { Label: Name === 'IoTControlFilterReset' ? '滤芯复位' : Name })) })
+  const actions = deviceControlActions(visible, {}, { linked: false })
+  const context = { actions, expanded: false }
+  context.extraCount = component.computed.extraCount.call(context)
+  assert.equal(context.extraCount, 2)
+  assert.deepEqual(component.computed.groups.call(context).flatMap(group => group.actions.map(action => action.key)), ['power-on', 'power-off'])
+  context.expanded = true
+  const maintenance = component.computed.groups.call(context).find(group => group.name === '维护操作')
+  assert.deepEqual(maintenance.actions.map(action => action.label), ['滤芯复位', '定时开关机'])
+  context.actions = actions.filter(action => !action.primary)
+  context.extraCount = component.computed.extraCount.call(context)
+  context.expanded = false
+  assert.equal(context.extraCount, 2)
+  assert.deepEqual(component.computed.groups.call(context), [])
+})
 
 test('未关联不请求控制；关联配置读取失败保留真实错误；销毁后拒绝迟到配置', async () => {
   const calls = []

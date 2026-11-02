@@ -2415,7 +2415,7 @@ export function getFieldPresentation(context, field) {
 
 export function getRelatedPresentation(context, field) {
   if (!field) return {}
-  if (context.snapshot && field.config?.JoinForm?.SnapshotApiEngineKey === 'xjy-device-iot-snapshot') return iotSnapshotPresentation(context.snapshot)
+  if (field.config?.JoinForm?.SnapshotApiEngineKey === 'xjy-device-iot-snapshot') return iotSnapshotPresentation(context.snapshot || {})
   if (isOrderAdd(context) && field.Name === 'XiangguanDD') return { visible: false }
   // 两个新增入口保持相同分组；客户和草稿前置条件只阻止挂载关联控件，避免空客户请求。
   if (isOrderAdd(context) && !context.form.KehuID) return { blockedReason: '请先在客户信息中选择客户' }
