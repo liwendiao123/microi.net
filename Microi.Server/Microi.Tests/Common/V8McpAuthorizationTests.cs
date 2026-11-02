@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Newtonsoft.Json.Linq;
@@ -25,7 +26,8 @@ public sealed class V8McpAuthorizationTests
             .Where(method => method.GetCustomAttributes<HttpMethodAttribute>(true).Any())
             .ToArray();
 
-        Assert.Equal(117, actions.Length);
+        // 原 117 个动作加上管理员文件流控制面和原始分片；逐项权限审计仍覆盖全部路由。
+        Assert.Equal(119, actions.Length);
         Assert.Equal(actions.Length, Microi.net.McpRoleActionCatalog.Scopes.Count);
         foreach (var action in actions)
         {
@@ -150,6 +152,8 @@ public sealed class V8McpAuthorizationTests
             nameof(V8EngineController.SetEngineAnonymous),
             nameof(V8EngineController.GetAdministrativeCapabilities),
             nameof(V8EngineController.AdministerTableData),
+            nameof(V8EngineController.PrivateFileUploadControl),
+            nameof(V8EngineController.UploadPrivateFilePart),
         };
 
         foreach (var actionName in adminActions)
@@ -159,6 +163,22 @@ public sealed class V8McpAuthorizationTests
             Assert.NotNull(declaration);
             Assert.Equal(V8McpScope.Admin, declaration.Scope);
         }
+    }
+
+    [Fact]
+    public void FileStreamEndpointsKeepBoundedControlAndRawByteBodies()
+    {
+        // 文件内容必须走有界 octet-stream，不能因新增路由退回 JSON/Base64 大请求。
+        var control = typeof(V8EngineController).GetMethod(nameof(V8EngineController.PrivateFileUploadControl))!;
+        Assert.Equal(524288, ((IRequestSizeLimitMetadata)control.GetCustomAttribute<RequestSizeLimitAttribute>()!).MaxRequestBodySize);
+        var body = Assert.Single(control.GetParameters());
+        Assert.Equal(typeof(JObject), body.ParameterType);
+        Assert.NotNull(body.GetCustomAttribute<FromBodyAttribute>());
+
+        var part = typeof(V8EngineController).GetMethod(nameof(V8EngineController.UploadPrivateFilePart))!;
+        Assert.Equal(16777216, ((IRequestSizeLimitMetadata)part.GetCustomAttribute<RequestSizeLimitAttribute>()!).MaxRequestBodySize);
+        Assert.Equal(new[] { "application/octet-stream" }, part.GetCustomAttribute<ConsumesAttribute>()!.ContentTypes);
+        Assert.All(part.GetParameters(), parameter => Assert.NotNull(parameter.GetCustomAttribute<FromQueryAttribute>()));
     }
 
     [Fact]
