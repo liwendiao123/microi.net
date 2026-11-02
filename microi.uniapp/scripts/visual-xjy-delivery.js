@@ -5,6 +5,7 @@ const { spawn, spawnSync } = require('child_process');
 const WebSocketClient = globalThis.WebSocket || require('ws');
 const { randomUUID } = require('node:crypto');
 const { findWorkspaceRoot } = require('./lib/workspace-paths');
+const proposalPdfVisual = require('./fixtures/proposal-pdf-visual.cjs');
 
 const root = path.resolve(__dirname, '..');
 const workspaceRoot = findWorkspaceRoot(root);
@@ -529,6 +530,7 @@ function visualFields(tableKey) {
   if (normalized === 'sys_user') return sysUserFields;
   if (normalized === 'diy_anli') return customerCaseFields;
   if (normalized === 'diy_anlice_child') return casebookCaseFields;
+  if (normalized === 'diy_kehufaxx') return proposalPdfVisual.fields;
   if (normalized === 'diy_kehusb') return deviceIotFields;
   if (normalized === 'diy_dingdanxq_relation') return [
     { Id: 'renewal-relation-id', Name: 'XQDingdanID', Label: '续签订单Id', Component: 'Text', Visible: 0, AppVisible: 0, Config: '{}' },
@@ -668,6 +670,7 @@ function periodCount(body, fallback) {
 }
 
 const targets = [
+  proposalPdfVisual.target,
   ...['安装', '维修', '换芯保养'].map((type, index) => ({
     name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
     selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
@@ -1326,6 +1329,8 @@ function buildMockResponse(request) {
   const apiEngineMatch = lowerUrl.match(/\/apiengine\/([^?/#]+)/);
   const apiEngineKey = String(body.ApiEngineKey || (apiEngineMatch && apiEngineMatch[1]) || '').toLowerCase();
   mockRequestLog.push({ url, body, table, time: Date.now() });
+  const proposalPdfResponse = proposalPdfVisual.respond(apiEngineKey, lowerUrl, table);
+  if (proposalPdfResponse) return proposalPdfResponse;
 
   // 通过真实列表请求返回失败，验证提示和按钮恢复；不直改组件的接口错误状态。
   if (relatedListFailureOnce && table === 'Diy_Dingdan' && body._TableChildAuth &&
@@ -1367,6 +1372,7 @@ function buildMockResponse(request) {
   if (apiEngineKey === 'platform-current-user') return { Code: 1, Data: { ...sysUserRow, TenantId: 'tenant-xjy', Level: visualIoTControlMode ? 9999 : 10,
     _Roles: [{ Id: 'role-iot' }],
     _RoleLimits: [{ Type: 'Menu', FkId: 'visual-menu-diy_shouhoudd', Permission: [{ Name: 'Edit' }, { Name: '3e66f489-6817-4a70-bf40-26a922fd3d51' }] },
+      { Type: 'Menu', FkId: 'visual-menu-diy_kehufaxx', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
   } };
@@ -1960,6 +1966,7 @@ async function setLoggedInState(cdp, options = {}) {
     DeptId: 'dept-service', DeptName: '客户服务部', Level: 10,
     _Roles: [{ Id: 'role-iot' }],
     _RoleLimits: [{ Type: 'Menu', FkId: 'visual-menu-diy_shouhoudd', Permission: [{ Name: 'Edit' }, { Name: '3e66f489-6817-4a70-bf40-26a922fd3d51' }] },
+      { Type: 'Menu', FkId: 'visual-menu-diy_kehufaxx', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
   };
@@ -2947,6 +2954,7 @@ async function main() {
         if (unexpectedBrowserErrors.length) fail(`Browser error for ${target.name} at ${viewport.name}: ${JSON.stringify(unexpectedBrowserErrors)}`);
         if (fileSize < 12000 || layout.bodyTextLength < 20) fail(`Screenshot appears blank for ${target.name} at ${viewport.name}.`);
         console.log(`PASS ${target.name} ${viewport.name} -> ${screenshotPath}`);
+        if (target.name === 'proposal-pdf') await proposalPdfVisual.inspect(cdp, mockRequestLog, waitForExpression);
         if (renewalFlow && !renewalFlow.committed) {
           await cdp.send('Runtime.evaluate', { expression: `(() => {let item=[...document.querySelectorAll('.native-form-page')].at(-1).__vueParentComponent;while(item && !(item.proxy && typeof item.proxy.goBack==='function' && item.proxy.tableName==='Diy_Dingdan'))item=item.parent;if(!item)throw new Error('续签取消页不存在');item.proxy.goBack();})()`, returnByValue: true });
           const deadline = Date.now() + 5000;

@@ -1,4 +1,6 @@
 import { resolveOrderStatus } from './order-status.mjs'
+import { openPdfFile } from '@/platform/pdf-file.js'
+import { PROPOSAL_PDF_ACTION, proposalPdfPresentation, exportProposalPdf } from './proposal-pdf.mjs'
 import {
   normalizeChosenLocation,
   reverseGeocode,
@@ -1967,6 +1969,7 @@ export function createState() {
     openingFollowupCheckin: false,
     followupCheckinSucceeded: false,
     proposalInitialized: false,
+    proposalPdfExporting: false,
     proposalPointInitialized: false,
     customerFollowScopeValues: {},
     orderInitialized: false,
@@ -2239,6 +2242,8 @@ export async function handleRelatedCount(context, payload = {}) {
 }
 
 export function getPresentation(context) {
+  const proposalPresentation = proposalPdfPresentation(context)
+  if (proposalPresentation) return proposalPresentation
   const iotPresentation = iotFormPresentation(context)
   if (iotPresentation) return iotPresentation
   if (isCustomerCaseView(context)) {
@@ -2297,6 +2302,14 @@ export function getPresentation(context) {
 }
 
 export async function runPresentationAction(context, action) {
+  if (action?.key === PROPOSAL_PDF_ACTION) {
+    // H5 按调用点导入 uni 方法，不能把全局 uni 对象直接传给业务模块。
+    await exportProposalPdf(context, {
+      api: (...args) => V8.ApiEngine.RunDirect(...args), open: openPdfFile,
+      ui: { showLoading: options => uni.showLoading(options), hideLoading: () => uni.hideLoading(), showToast: options => uni.showToast(options) }
+    })
+    return { handled: true }
+  }
   if (action && action.key === 'xjy-checkin-location') {
     await locateCheckin(context, true)
     return { handled: true }
