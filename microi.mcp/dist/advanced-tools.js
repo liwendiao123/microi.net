@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj } from './design-engine.js';
 import { buildFileUploadConfig } from './file-upload-config.js';
 import { bindManifestExecutionClient, ManifestContextStore } from './manifest-context.js';
+import { validateManifestDeclarations } from './manifest-preflight.js';
+import { resolveMenuIconClass } from './menu-icons.js';
 const WF_MARKER_BEGIN = '/* MICROI_WF_LINE_CONDITION_JSON';
 const WF_MARKER_END = 'MICROI_WF_LINE_CONDITION_JSON */';
-const jsonRecordSchema = z.record(z.unknown());
+const jsonRecordSchema = z.record(z.string(), z.unknown());
 function textResult(text, isError = false) {
     return { content: [{ type: 'text', text }], isError };
 }
@@ -582,7 +584,7 @@ function validateTableV8Limit(record, path, errors, warnings) {
 }
 export function buildGenerateSystemValidationPayload(results, validation) {
     return {
-        ok: validation.Code === 1 && asRecord(validation.Data).Passed !== false,
+        ok: isSuccessfulSystemValidation(validation),
         results,
         validation: {
             Code: validation.Code,
@@ -590,6 +592,12 @@ export function buildGenerateSystemValidationPayload(results, validation) {
             Data: validation.Data ?? null,
         },
     };
+}
+function isSuccessfulSystemValidation(validation) {
+    const data = asRecord(validation.Data);
+    // HTTP/业务调用成功不等于资源验收通过；缺失或矛盾的报告不能给 AI 成功结论。
+    return validation.Code === 1 && data.Passed === true
+        && (!Object.hasOwn(data, 'Errors') || (Array.isArray(data.Errors) && data.Errors.length === 0));
 }
 function getEngineV8Limit(record) {
     const positive = getBoolean(record, 'v8Limit', 'V8Limit');
@@ -1469,9 +1477,12 @@ function buildDefaultTableLayout(table) {
     };
 }
 export function buildPlan(manifest) {
-    const errors = [];
+    const errors = validateManifestDeclarations(manifest);
     const warnings = [];
     const plan = [];
+    // 必须在 asArray/getArray 的兼容过滤前整体拒绝，计划、dry-run、生成和回读共用此门禁。
+    if (errors.length)
+        return { plan, errors, warnings };
     const roles = getArray(manifest, 'roles', 'Roles');
     const tables = getArray(manifest, 'tables', 'Tables');
     const engines = getArray(manifest, 'engines', 'Engines');
@@ -1666,7 +1677,43 @@ export function buildPlan(manifest) {
         }
         plan.push(`create_or_update_module ${getString(item, 'name', 'Name')}`);
     });
-    permissions.forEach((item) => plan.push(`set_permission ${getString(item, 'roleId', 'RoleId') || 'admin'}`));
+    permissions.forEach((item, permissionIndex) => {
+        const path = `permissions[${permissionIndex}]`;
+        // 名称只能指向本次声明且唯一的资源；现有租户资源须显式传 Id，不能猜测或回退管理员。
+        const roleId = getString(item, 'roleId', 'RoleId');
+        const roleName = getString(item, 'roleName', 'RoleName', 'name', 'Name');
+        const menuIds = getStringArray(item, 'menuIds', 'MenuIds');
+        const moduleNames = getStringArray(item, 'moduleNames', 'ModuleNames');
+        const checkAliasTypes = (keys, isList) => {
+            const present = keys.filter(key => Object.hasOwn(item, key));
+            for (const key of present) {
+                const raw = item[key];
+                const valid = typeof raw === 'string' || (isList && Array.isArray(raw)
+                    && raw.every(value => typeof value === 'string' ? !!value.trim()
+                        : !!getString(asRecord(value), 'name', 'Name', 'id', 'Id')));
+                if (!valid)
+                    errors.push(`${path}.${keys[0]} 必须是${isList ? '名称/Id 数组或分隔字符串，不能包含无效成员' : '字符串'}`);
+            }
+            const values = present.map(key => isList ? JSON.stringify(getStringArray(item, key)) : getString(item, key));
+            if (values.some(value => value !== values[0]))
+                errors.push(`${path}.${keys[0]} 的属性别名冲突`);
+        };
+        checkAliasTypes(['roleId', 'RoleId'], false);
+        checkAliasTypes(['roleName', 'RoleName', 'name', 'Name'], false);
+        checkAliasTypes(['menuIds', 'MenuIds'], true);
+        checkAliasTypes(['moduleNames', 'ModuleNames'], true);
+        if (!roleId && roleName && roles.filter(role => getString(role, 'name', 'Name').toLowerCase() === roleName.toLowerCase()).length !== 1) {
+            errors.push(`${path}.roleName 必须唯一匹配本次 roles 声明；现有角色请使用 roleId`);
+        }
+        if (!menuIds.length) {
+            moduleNames.forEach((name, index) => {
+                if (modules.filter(module => getString(module, 'name', 'Name').toLowerCase() === name.toLowerCase()).length !== 1) {
+                    errors.push(`${path}.moduleNames[${index}] 必须唯一匹配本次 modules 声明；现有菜单请使用 menuIds`);
+                }
+            });
+        }
+        plan.push(`set_permission ${roleId || roleName || 'admin'}`);
+    });
     pages.forEach((item, pageIndex) => {
         const normalizedPage = normalizePageJsonObj(item.json ?? item.JsonObj ?? item.JsonStr ?? item);
         errors.push(...normalizedPage.errors.map((error) => `pages[${pageIndex}]: ${error}`));
@@ -2188,6 +2235,7 @@ function modulePayload(module, tableIdByName, moduleIdByName, fieldLookup) {
         Url: getString(module, 'url', 'Url'),
         Sort: getNumber(module, 'sort', 'Sort'),
         Icon: getString(module, 'icon', 'Icon'),
+        IconClass: resolveMenuIconClass(getString(module, 'name', 'Name'), getString(module, 'iconClass', 'IconClass'), getString(module, 'icon', 'Icon')),
         SearchFieldIds: getExplicitJsonString(module, 'searchFieldIds', 'SearchFieldIds') || resolvedFields.SearchFieldIds,
         TableDiyFieldIds: getExplicitJsonString(module, 'tableDiyFieldIds', 'TableDiyFieldIds') || resolvedFields.TableDiyFieldIds,
         SelectFields: getExplicitJsonString(module, 'selectFields', 'SelectFields') || resolvedFields.SelectFields,
@@ -2412,6 +2460,14 @@ async function validateSystemWithBanner(client, manifest) {
     if (validation.Code !== 1)
         return validation;
     const data = asRecord(validation.Data);
+    if (typeof data.Passed !== 'boolean' || (Object.hasOwn(data, 'Errors') && !Array.isArray(data.Errors))) {
+        // 保留原始协议回包以便诊断；不能用 Banner 单项回读补成完整系统验收成功。
+        const message = '系统验收响应不完整：需要布尔 Passed，Errors 如存在必须是数组；请核对后端版本和验收接口。';
+        return {
+            ...validation, Code: 0, Msg: message,
+            Data: { Passed: false, Errors: [message], ServerValidation: validation },
+        };
+    }
     const errors = Array.isArray(data.Errors) ? [...data.Errors] : [];
     const tables = getArray(manifest, 'tables', 'Tables');
     // 每批有界，使用实际表名条件；不能以未筛选或分页截断的回读证明配置存在。
@@ -2839,6 +2895,12 @@ export function manifestGuide(osClient) {
     const confirmTarget = osClient || 'EXECUTE';
     return {
         osClient,
+        declarationPreflight: {
+            version: 1,
+            order: '原始声明校验 → 关系/权限等领域预检 → dry-run → 已授权写入 → 独立回读',
+            rejects: ['非对象数组或空/无效资源项', '冲突的大小写属性别名', '重复表名/接口Key/数据源Key', '同表重复字段名/显式索引名'],
+            boundary: '声明不合法时在资源调用前整体拒绝；不代替服务端权限、跨资源事务、写入后验证或未知结果回查。',
+        },
         workflow: [
             '先按实际任务范围读取现有表结构；完整新系统须盘点相关资源，局部修改从明确目标和依赖开始，不能凭摘要猜字段。',
             '根据真实需求与本协议整理完整或局部 Manifest，保持原有业务、权限、表单、菜单和验收质量。',
@@ -2905,7 +2967,7 @@ export function manifestGuide(osClient) {
             modules: [{
                     name: 'Orders',
                     table: 'Biz_Order',
-                    icon: 'Document',
+                    iconClass: 'Tickets',
                     listFields: ['OrderNo', 'CustomerName', 'OwnerName', 'Amount', 'Status', 'CreateTime'],
                     searchFields: ['OrderNo', 'CustomerName', 'Status'],
                     sortFields: ['CreateTime'],
@@ -3050,6 +3112,8 @@ export function manifestGuide(osClient) {
                 relation: 'Required for JoinForm/TableChild. Use {cardinality:"1:1"|"N:1",targetTable,joinFieldName} for JoinForm, or {cardinality:"1:N",targetTable,childForeignKey,childModule,primaryTableFieldName:"Id"} for TableChild. Names are resolved to tenant ids only after resources exist; raw ids are not portable.',
             },
             modules: {
+                iconClass: 'Sidebar IconClass. Use a registered Element Plus name such as UserFilled, Goods, Calendar. Omitted values are inferred by business meaning or stable name hash. Repeated creation preserves an existing icon.',
+                icon: 'Desktop image Icon URL/attachment JSON. Independent from sidebar IconClass; legacy CSS icon names remain compatible.',
                 workflow: '流程模块设置 openType=WorkFlow，并用 flowName 引用同一 Manifest 内已启用流程；生成后自动写入 sys_menu.FlowDesignId。引用现有流程时传精确 flowDesignId。模块 table/diyTableId 必须与 wf_flowdesign.TableId 相同。',
                 table: 'Bind by table name. The generator resolves the table Id after create/refresh schema.',
                 hasChild: 'For a hidden TableChild carrier module set display=0, appDisplay=0 and hasChild=0 explicitly.',
@@ -3147,13 +3211,13 @@ export function registerAdvancedTools(server, client, context) {
         return textResult(JSON.stringify({ ok: normalized.errors.length === 0, ...normalized }, null, 2), normalized.errors.length > 0);
     });
     server.tool('microi_build_field_config', `Build and validate Microi diy_field Data/Config JSON for option controls, SQL/APIEngine/DataSource sources, JoinForm, AutoNumber and DateTime. OsClient: ${osClient}`, {
-        sourceType: z.enum(['Data', 'KeyValue', 'Sql', 'ApiEngine', 'DataSource', 'AutoNumber', 'JoinForm', 'DateTime', 'FileUpload']).describe('Config source type. FileUpload 的 options 支持 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance，均为 boolean，默认 false；ConfigurableRoleIds 是最多 100 个真实角色 Id 的数组，默认 [] 允许所有角色，非空时仅可新增其中角色的附件授权。启用角色权限自动 Limit=true。'),
+        sourceType: z.enum(['Data', 'KeyValue', 'Sql', 'ApiEngine', 'DataSource', 'AutoNumber', 'JoinForm', 'DateTime', 'FileUpload']).describe('Config source type. FileUpload 的 options 支持 MediaType（file/image/video，缺省 file；新版小程序按配置选择媒体）；权限开关 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance，均为 boolean，默认 false；ConfigurableRoleIds 是最多 100 个真实角色 Id 的数组，默认 [] 允许所有角色，非空时仅可新增其中角色的附件授权。启用角色权限自动 Limit=true。'),
         options: jsonRecordSchema.optional().describe('数据源参数：data/options、sql、apiEngineKey、dataSourceId、tableId、prefix、length。ApiEngine/DataSource 可传 selectedValueLookup（boolean，默认不启用）；仅在引擎支持 _ResolveSelectedValues=true、_SelectedValues 数组、保留权限过滤且返回 DataAppend.SelectedValuesResolved=true 后启用，需配套新前端。'),
     }, async ({ sourceType, options }) => {
         const built = buildFieldConfig(sourceType, options || {});
         return textResult(JSON.stringify({ ok: built.warnings.length === 0, ...built, configJson: JSON.stringify(built.config) }, null, 2));
     });
-    server.tool('microi_plan_system', '创建完整或局部 Manifest 的只读结构计划。首次传 manifest + detail=summary 获得 manifestRef/hash，后续 dry-run/生成/验收复用引用，仍逐次重新检查。action=read_result 按 resultRef 读取本会话完整回执，不执行写入。', { ...manifestInputSchema, action: z.enum(['plan', 'read_result']).optional(), resultRef: z.string().max(128).optional() }, async (input) => {
+    server.tool('microi_plan_system', '创建完整或局部 Manifest 的只读结构计划。先拒绝非法资源集合、冲突别名及重复资源Key，再进行领域预检。首次传 manifest + detail=summary 获得 manifestRef/hash，后续 dry-run/生成/验收复用引用，仍逐次重新检查。action=read_result 按 resultRef 读取本会话完整回执，不执行写入。', { ...manifestInputSchema, action: z.enum(['plan', 'read_result']).optional(), resultRef: z.string().max(128).optional() }, async (input) => {
         if (input.action === 'read_result') {
             if (!input.resultRef || input.manifest !== undefined || input.manifestRef !== undefined)
                 return textResult('读取回执须仅传 action=read_result、resultRef 和可选 manifestHash。', true);
@@ -3181,7 +3245,7 @@ export function registerAdvancedTools(server, client, context) {
         lineValueV8Code: z.string().optional().describe('Direct LineValueV8 JavaScript code containing MICROI_WF_LINE_CONDITION_JSON marker'),
         formData: jsonRecordSchema.optional().describe('Sample business form data used for rule evaluation'),
     }, async (input) => textResult(JSON.stringify(testWorkflowVisualCondition(input), null, 2)));
-    server.tool('microi_validate_system', `真实回读验收生成系统，支持同会话 manifestRef/hash，仍检查 Banner 和服务端完整验收结果；Passed=false 为失败。OsClient: ${osClient}`, manifestInputSchema, async (input) => withManifest(input, async (manifest, client) => {
+    server.tool('microi_validate_system', `真实回读验收生成系统，支持同会话 manifestRef/hash，仍检查 Banner 和服务端完整验收结果；只有明确 Passed=true 且无验收错误才通过，缺失或无效响应为失败。OsClient: ${osClient}`, manifestInputSchema, async (input) => withManifest(input, async (manifest, client) => {
         try {
             const plan = buildPlan(manifest);
             if (plan.errors.length > 0) {
@@ -3194,7 +3258,7 @@ export function registerAdvancedTools(server, client, context) {
             }
             const result = await validateSystemWithBanner(client, manifest);
             if ((input.detail ?? (input.manifestRef ? 'summary' : 'full')) === 'summary') {
-                const ok = result.Code === 1 && asRecord(result.Data).Passed !== false;
+                const ok = isSuccessfulSystemValidation(result);
                 return textResult(JSON.stringify({ ok, validation: result }), !ok);
             }
             return apiText('Low-Code System Validation', result);
@@ -3479,14 +3543,28 @@ export function registerAdvancedTools(server, client, context) {
                 }
                 populateFieldLookupFromSchema(fieldLookup, relationSchemaResponse.Data, tableIdByName);
             }
+            const permissionPayloads = [];
+            // 先解析整批权限，再执行第一笔权限写入。保存资源返回成功但缺 Id 时，
+            // 必须保留既有权限，不能把未解析角色换成 admin 或静默丢弃菜单。
             for (const permission of getArray(manifest, 'permissions', 'Permissions')) {
                 const roleName = getString(permission, 'roleName', 'RoleName', 'name', 'Name');
-                const roleId = getString(permission, 'roleId', 'RoleId') || (roleName ? roleIdByName.get(roleName.toLowerCase()) : '') || 'admin';
+                const roleId = getString(permission, 'roleId', 'RoleId') || (roleName ? roleIdByName.get(roleName.toLowerCase()) : 'admin');
                 const explicitMenuIds = getStringArray(permission, 'menuIds', 'MenuIds');
                 const moduleNames = getStringArray(permission, 'moduleNames', 'ModuleNames');
                 const menuIds = explicitMenuIds.length
                     ? explicitMenuIds
-                    : moduleNames.map((name) => moduleIdByName.get(name.toLowerCase()) || '').filter(Boolean);
+                    : moduleNames.map((name) => moduleIdByName.get(name.toLowerCase()) || '');
+                if (!roleId || menuIds.some(id => !id)) {
+                    return textResult(JSON.stringify({
+                        ok: false, failedAt: 'resolvePermissionReferences',
+                        permissionIndex: permissionPayloads.length,
+                        error: '角色或菜单保存结果未返回可解析 Id；已停止整批权限写入，请回读已保存资源后处理。',
+                        results,
+                    }, null, 2), true);
+                }
+                permissionPayloads.push({ permission, roleId, menuIds });
+            }
+            for (const { permission, roleId, menuIds } of permissionPayloads) {
                 const response = await client.setRolePermission(roleId, menuIds);
                 results.push({ step: 'setRolePermission', roleId, menuIds, response });
                 if (response.Code !== 1)

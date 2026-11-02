@@ -63,6 +63,16 @@ Manifest 原始声明必须在兼容归一化前整体预检：资源集合只�
 
 ## 商业授权与调用入口
 
+### V8/MCP 完整能力入口（平台 8.8.1）
+
+- 前端 `V8.AI.GetMediaModels/ListModels/GenerateMiniMaxImage/GetMiniMaxImageTask/RecoverMiniMaxImageTask/ProcessImage` 统一走既有 Managed 运行时。`V8.AI.GenerateImage`、`V8.AI.EditImage` 是图片提交别名；不固定底层供应商。`Operation` 支持 text-to-image、sketch-to-image、poster、logo、image-to-image、redraw、upscale、erase、outpaint、remove-watermark、background-replace、style-transfer、colorize、restore、remove-background、id-photo、portrait-retouch、avatar、product-scene、multi-composite、relight，须从实时目录选择支持该操作的协议，不能把人物参考当精确编辑。
+- `V8.AI.ProcessImage` 使用 `Images + Options`，精确操作为 resize、grayscale、remove-solid-background、crop、rotate、flip、convert、merge；后端继续使用 `V8.Image` 对应八个原子，不新增第二份图片处理实现。
+- `V8.AI.ChatStream/NL2V8Stream` 的第三参数支持 `{Signal,onEvent}`。`onEvent(event,data)` 接收真实 message/agent/receipt/result/error/done，DataAppend 保留回执。UTF-8/CRLF 可跨块；错误不可被后续结果洗成成功，EOF/done 不能独立证明成功；停止时取消读取并释放 reader。
+- `V8.AI.ChatSignalR(param,onChunk,{Signal,onEvent})` 复用当前 Token 与 ApiBase，连接 `/api-engine-realtime` 并订阅 `ChatAIStream`。服务端每次重验 Token 与原连接身份，使用绑定 `V8.AI.ChatEvents` 的有界通道；只回当前连接，不广播、不自动重连重放。前端方法均有 Async 别名。
+- 后端新增 `V8.AI.ChatEvents(param,onEvent[,CancellationToken])`，与 Chat 使用同一身份与密钥清理；真实领域事件回调和最终 DosResult 分开消费。旧模块只回文本，不声称支持真实阶段或即时取消。后端回调不会自动推送到浏览器。
+- MCP 新增 `microi_ai`，先 `action=Capabilities` 查看固定动作/21+8图片操作，再 `GetMediaModels` 读取当前实际目录。`payload` 不能覆盖身份、密钥、Endpoint 或授权表；生成需 `confirmExecution=原RequestId`，其它推理/变更需精确动作名，缺失仅 dry-run。任务 Code=2 不是失败/完成，保存原 TaskId 查询；MCP 返回最终结果，不宣称逐 token 推送。原 microi_chat/专用媒体工具继续兼容。
+- 该补齐复用已存在的 AI助手受管动作，无新增数据库/菜单/种子资源，不单独空升 AI 应用包；需要匹配的 Core、Microi.net、AI、API 和 PC。开发工具源码/生成物交付与 npm/Agent 产品发版分开记录。正式平台发布排除真实付费 AI，不把模拟回归或握手验收描述为真实模型/编辑效果验收。
+
 内置在线 AI 有两套不能混淆的授权：
 
 - `Chat/ChatStream/NL2SQL/NL2SQLStreaming/NL2V8Engine` 统一读取宿主 `IMicroiFeatureLicense`。未修改的官方发布物只有本机通过官方 RSA 公钥、当前 HID 和有效期验证的 `Personal/Enterprise` License 才能继续推理；客户自建私钥/公钥不能替换内嵌官方信任根。验签在本机完成，`api.microi.net` 只负责签发和周期性作废查询，不是每次调用的在线依赖。

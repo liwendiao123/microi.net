@@ -144,6 +144,26 @@ public class V8TenantAiSnapshotTests
         return new JObject { ["Id"] = "trusted", ["Level"] = 1, ["_RoleLimits"] = items };
     }
 
+    [Fact]
+    public async Task ProcessEvents_BindsIdentity_RejectsAnonymousAndPreCancelledCalls()
+    {
+        var runtime = DispatchProxy.Create<IMicroiAI, RecordingProxy>();
+        var user = new JObject { ["Id"] = "trusted", ["Level"] = 1 };
+        var facade = new V8TenantAI("tenant-a", user, runtime);
+        var chunks = new System.Collections.Generic.List<string>();
+        var result = await facade.ChatEvents(new AiParam { OsClient = "forged", ApiKey = "secret" },
+            (name, data) => { chunks.Add(name + ":" + data); return Task.CompletedTask; });
+        Assert.Equal(1, result.Code);
+        Assert.Equal(new[] { "message:真实增量" }, chunks);
+        Assert.Equal("tenant-a", ((RecordingProxy)(object)runtime).Chat!.OsClient);
+        Assert.Null(((RecordingProxy)(object)runtime).Chat!.ApiKey);
+        Assert.Equal(1001, (await new V8TenantAI("tenant-a", new JObject(), runtime)
+            .ChatEvents(new AiParam(), (_, _) => Task.CompletedTask)).Code);
+        Assert.Equal(0, (await facade.ChatEvents(new AiParam(), null!)).Code);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => facade.ChatEvents(new AiParam(),
+            (_, _) => Task.CompletedTask, new System.Threading.CancellationToken(true)));
+    }
+
     public class RecordingProxy : DispatchProxy
     {
         public JObject? User { get; private set; }
@@ -152,8 +172,15 @@ public class V8TenantAiSnapshotTests
         {
             if (method?.Name == nameof(IMicroiAI.NL2SQLAuthorizedAsync)) User = (JObject)args![1]!;
             else if (method?.Name == nameof(IMicroiAI.ChatWithContextAsync)) Chat = (AiParam)args![0]!;
+            else if (method?.Name == nameof(IMicroiAI.ChatStreamWithContextAsync))
+            {
+                Chat = (AiParam)args![0]!;
+                return SendChunk((Func<string, Task>)args[1]!);
+            }
             else throw new InvalidOperationException("Unexpected AI operation: " + method?.Name);
             return Task.FromResult(new DosResult(1));
         }
+        private static async Task<DosResult> SendChunk(Func<string, Task> callback)
+        { await callback("真实增量"); return new DosResult(1); }
     }
 }

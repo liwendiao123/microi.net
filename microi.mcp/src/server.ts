@@ -9,6 +9,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
+import { registerAiRuntimeTools } from './ai-runtime-tools.js';
+import { resolveMenuIconClass } from './menu-icons.js';
 import {
   applicationSummary, buildSchemaRead, buildSourceRead, createContextReadScope, createReadIdentityGuard,
   exactNames, isTextSourceFile, readPage, record, sortedRecords, sourceFileMetadata,
@@ -2820,6 +2822,7 @@ const CORE_TOOL_REGISTRATION_ORDER = [
   'microi_get_status',
   'microi_get_administrative_capabilities',
   'microi_chat',
+  'microi_ai',
   'microi_generate_minimax_image',
   'microi_get_minimax_image_task',
   'microi_recover_minimax_image_task',
@@ -7831,7 +7834,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       flowDesignId: z.string().optional().describe('Required when openType=WorkFlow: wf_flowdesign.Id of an enabled flow bound to diyTableId.'),
       url: z.string().optional().describe('Menu route. MicroService defaults to /micro-app/{current OsClient}/{MicroServiceKey}/{routePath}. An explicit existing URL is preserved.'),
       sort: z.number().optional().describe('Sort order for menu display. Default: 100. Lower numbers appear first'),
-      icon: z.string().optional().describe('Menu icon class name (e.g. "el-icon-user", "el-icon-s-order", "fa fa-home")'),
+      icon: z.string().optional().describe('Desktop image Icon URL/attachment JSON. Legacy CSS icon names are accepted for compatibility; sidebar icons belong to iconClass.'),
+      iconClass: z.string().optional().describe('Sidebar IconClass: registered Element Plus component name, e.g. UserFilled, Goods, Calendar. Defaults by business semantics or stable name hash. Existing icons are preserved on idempotent creation; use microi_update_module to change one.'),
       menuBadgeEnabled: z.number().optional().describe('Show a dynamic statistic badge beside this sidebar menu (1=yes, 0=no). Important menus with actionable counts should normally enable it.'),
       menuBadgeApiEngineKey: z.string().optional().describe('ApiEngineKey for the sidebar badge. Recommended response: {Code:1,Data:{Value:number}}. Keep it tenant-scoped, inexpensive, and side-effect free.'),
       searchFieldIds: z.string().optional().describe('SearchFieldIds JSON/object-array string. If omitted and diyTableId is bound, backend infers common searchable fields such as title/name/no/status/type/category/person/time.'),
@@ -7866,7 +7870,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       confirmExecution: z.string().optional().describe('Required for real writes. Must exactly equal name, or EXECUTE. Omit for a dry-run payload.'),
     },
     async ({ name, diyTableId, parentId, componentName, componentPath, display, appDisplay, hasChild, openType, flowDesignId, url, sort,
-      icon, menuBadgeEnabled, menuBadgeApiEngineKey, searchFieldIds, tableDiyFieldIds, defaultOrderBy, sqlWhere,
+      icon, iconClass, menuBadgeEnabled, menuBadgeApiEngineKey, searchFieldIds, tableDiyFieldIds, defaultOrderBy, sqlWhere,
       enableViewSchema, viewSchemaVersion, viewConfigVersion, viewSchema,
       moreBtns, formBtns, batchSelectMoreBtns, pageTabs, exportMoreBtns, pageBtns,
       sortFieldIds, notShowFields, sqlJoin, joinTables, selectFields, statisticsFields,
@@ -7959,6 +7963,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
                 ComponentName: effectiveComponentName,
                 ComponentPath: effectiveComponentPath,
                 Url: effectiveUrl,
+                Icon: icon,
+                IconClass: resolveMenuIconClass(name, iconClass, icon),
                 MenuBadgeEnabled: menuBadgeEnabled ?? 0,
                 MenuBadgeApiEngineKey: menuBadgeApiEngineKey,
                 EnableViewSchema: enableViewSchema ?? 0,
@@ -7978,6 +7984,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           Display: display ?? 1, AppDisplay: appDisplay ?? 1, HasChild: hasChild,
           OpenType: effectiveOpenType, FlowDesignId: flowDesignId, Url: effectiveUrl, Sort: sort,
           Icon: icon,
+          IconClass: resolveMenuIconClass(name, iconClass, icon),
           MenuBadgeEnabled: menuBadgeEnabled ?? 0,
           MenuBadgeApiEngineKey: menuBadgeApiEngineKey,
           SearchFieldIds: searchFieldIds, TableDiyFieldIds: tableDiyFieldIds,
@@ -8648,6 +8655,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerMessageNotificationTools(server, client, context);
   registerServerPrivateSettingsTools(server, client);
   registerSaasMinioTools(server, client, context.osClient);
+  registerAiRuntimeTools(server, client);
 
   toolRegistry.flush(context.codexMode ? ['microi_codex'] : undefined);
   return server;

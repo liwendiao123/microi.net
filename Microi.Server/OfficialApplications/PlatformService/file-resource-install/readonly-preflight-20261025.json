@@ -1,0 +1,142 @@
+{
+  "recordedAtUtc": "2026-10-25T13:24:57.034Z",
+  "profile": "microi_itdos_api_itdos_com",
+  "apiBase": "https://api.itdos.com",
+  "osClient": "iTdos",
+  "remoteWrites": 0,
+  "reads": {
+    "status": {
+      "content": [
+        {
+          "type": "text",
+          "text": "✅ Server is online.\n\n{\n  \"IsDebugMode\": true,\n  \"Environment\": null,\n  \"DebuggerAttached\": false,\n  \"LocalV8DebugPath\": \"\",\n  \"OsClient\": \"iTdos\",\n  \"OsClientType\": \"Product\",\n  \"OsClientNetwork\": \"Internal\",\n  \"FixedStepSimulationProtocolVersion\": 1,\n  \"FixedStepSimulationRequiresApprovedInstallation\": true,\n  \"FixedStepSimulationInstallationMode\": \"backend-approved-private-assembly\",\n  \"ApplicationAssetStreamProtocol\": \"3.0\",\n  \"ProtocolVersion\": 3,\n  \"ApplicationStreamPublishMode\": \"V3Only\",\n  \"ApplicationStreamMinProtocol\": 3,\n  \"ApplicationStreamGateEpoch\": \"2\",\n  \"GateEpoch\": \"2\",\n  \"ApplicationAssetStreamV3Only\": true,\n  \"V3Only\": true,\n  \"ApplicationAssetStreamAllowedModes\": [\n    \"stage\",\n    \"finalize\"\n  ],\n  \"AllowedModes\": [\n    \"stage\",\n    \"finalize\"\n  ],\n  \"TransportModes\": [\n    \"v3\"\n  ],\n  \"ApplicationAssetStreamGateReady\": true,\n  \"ApplicationAssetStreamGateReadError\": null,\n  \"ApplicationAssetStreamMaxFileBytes\": 134217728,\n  \"ApplicationAssetStreamMaxTotalBytes\": 1073741824,\n  \"ApplicationAssetStreamIoConcurrency\": 8,\n  \"ApplicationAssetStreamReadBudgetBytes\": 134217728,\n  \"ApplicationAssetReleaseVerification\": \"durable-batched-v1\",\n  \"ApplicationCdnProjectionSupported\": true,\n  \"ApplicationCdnProjectionPath\": \"/{osClientLower}/micro-app/{appKey}/index.html\",\n  \"ApplicationAssetReleaseRecoveryDiscovery\": \"primary-db-filtered-v1\",\n  \"ApplicationAssetReleaseVerificationBatchFiles\": 32,\n  \"ApplicationAssetStreamLimitsApplyTo\": \"legacy-single-request\",\n  \"ApplicationAssetResumableSupported\": true,\n  \"ApplicationAssetResumableProtocolVersion\": 1,\n  \"ApplicationAssetResumableDefaultChunkBytes\": 16777216,\n  \"ApplicationAssetResumableMaxChunkBytes\": 1073741824,\n  \"ApplicationAssetResumableMaxParts\": 10000,\n  \"ApplicationAssetResumableMaxObjectBytes\": 10737418240000,\n  \"ApplicationAssetResumableProductSizeLimitBytes\": 0\n}"
+        }
+      ]
+    },
+    "schema": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"Code\":1,\"Data\":{\"Tables\":[{\"Id\":\"c8570fa6-c10f-4014-8cb4-4b046e7ba69c\",\"Name\":\"Sys_Config\",\"Description\":\"系统设置\",\"Fields\":[{\"Id\":\"063d158a-53a3-43d5-bdc7-110b997b782d\",\"Name\":\"FileServer\",\"Label\":\"文件服务器\",\"Description\":\"FileServer\",\"Type\":\"varchar(50)\",\"Component\":\"Text\",\"_RawLabel\":\"文件服务器\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\",\"RelationReferences\":{\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\"},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}},{\"Id\":\"01M5RZ4HEKFZ98JMG5C0J5KN4R\",\"Name\":\"FileServerBak\",\"Label\":\"备用文件服务器\",\"Description\":\"备用公有文件访问前缀，可包含桶名；仅供已接入备用文件路由的功能使用，填写本字段不会自动迁移文件或切换后台 HDFS。私有文件仍须服务端授权签名。\",\"Type\":\"varchar(500)\",\"Component\":\"Text\",\"_RawLabel\":\"备用文件服务器\",\"TableChildTableId\":null,\"TableChildSysMenuId\":null,\"TableChildFkFieldName\":null,\"RelationReferences\":{},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}},{\"Id\":\"01M5SHXRP4RB71A1P2FEFKQZV2\",\"Name\":\"FileServerBakThresholdGiB\",\"Label\":\"备用分流阈值（GiB）\",\"Description\":\"受管公开资源在完整可信窗口内达到的实际下载量。1 GiB=1073741824字节；空或非正值停用。还需可信副本与运行时接入，填写此项不自动复制或分流。\",\"Type\":\"decimal(18,6)\",\"Component\":\"NumberText\",\"_RawLabel\":\"备用分流阈值（GiB）\",\"TableChildTableId\":null,\"TableChildSysMenuId\":null,\"TableChildFkFieldName\":null,\"RelationReferences\":{},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}},{\"Id\":\"01M5SHXSREBCX50Q02NZES06P2\",\"Name\":\"FileServerBakWindowHours\",\"Label\":\"备用分流统计窗口（小时）\",\"Description\":\"实际下载量的完整统计窗口；历史榜单、不完整或过期日志不能触发自动分流。\",\"Type\":\"int\",\"Component\":\"NumberText\",\"_RawLabel\":\"备用分流统计窗口（小时）\",\"TableChildTableId\":null,\"TableChildSysMenuId\":null,\"TableChildFkFieldName\":null,\"RelationReferences\":{},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}},{\"Id\":\"01KZ68V20QQM6999BKJTJ6R23Z\",\"Name\":\"Id\",\"Label\":\"Id\",\"Description\":null,\"Type\":\"varchar(36)\",\"Component\":\"Guid\",\"_RawLabel\":\"Id\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\",\"RelationReferences\":{\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\"},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}},{\"Id\":\"59c57b2f-8b9e-4a67-8983-84254f08a29e\",\"Name\":\"IsEnable\",\"Label\":\"是否启用\",\"Description\":\"\",\"Type\":\"int\",\"Component\":\"Switch\",\"_RawLabel\":\"是否启用\",\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\",\"RelationReferences\":{\"TableChildTableId\":\"\",\"TableChildSysMenuId\":\"\",\"TableChildFkFieldName\":\"\"},\"ConfigIncluded\":false,\"FullDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":{\"tableName\":\"Sys_Config\"}}}]}],\"Paging\":{\"returned\":6,\"totalMatched\":6,\"offset\":0,\"pageSize\":20,\"maxChars\":22000,\"hasMore\":false,\"nextCursor\":null,\"snapshotHash\":\"84f38267a437520b6cfa949ee6608c6fc8f2f329d5027d9091d9f3d8b306f6b5\",\"completeSelection\":true,\"unit\":\"fields-or-empty-table\"},\"Selection\":{\"requestedTableNames\":[\"mci_file_replica\",\"mci_file_resource\",\"mci_file_traffic_window\",\"sys_config\"],\"missingTableNames\":[\"mci_file_replica\",\"mci_file_resource\",\"mci_file_traffic_window\"],\"requestedFieldNames\":[\"fileserver\",\"fileserverbak\",\"fileserverbakthresholdgib\",\"fileserverbakwindowhours\",\"id\",\"isenable\"]},\"Completeness\":{\"detailsIncluded\":true,\"allFieldsSelected\":false,\"fieldDefinitionsComplete\":false,\"omittedFieldProperties\":[\"Config\",\"Data\",\"KeyValue\",\"events-and-other-control-properties\"],\"nextFieldDefinitionRead\":{\"action\":\"microi_get_field_list\",\"params\":\"tableName or tableId from Tables\"},\"matchedTableCount\":1,\"scope\":\"filtered-backend-snapshot\",\"sourceCompleteness\":\"verified-by-DataCount\",\"fieldFilterApplied\":true},\"ReadSource\":{\"mode\":\"form-engine-scoped\",\"tablesComplete\":true,\"fieldsIncluded\":true,\"fieldRowsComplete\":true,\"fieldDefinitionsComplete\":false,\"matchedFieldCount\":6,\"consistency\":\"count-and-id-checked-nontransactional\"}},\"DataAppend\":{\"SchemaTableRead\":null},\"Msg\":\"已按权限与筛选范围读取表和字段。\",\"DataCount\":1}"
+        }
+      ]
+    },
+    "sysConfigReadback": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"Operation\": \"query\",\n  \"TableName\": \"Sys_Config\",\n  \"PageIndex\": 1,\n  \"PageSize\": 2,\n  \"Total\": 1,\n  \"Data\": [\n    {\n      \"Id\": \"a5fabe90-995f-45a0-adb4-606cdb98cdcd\",\n      \"IsEnable\": 1,\n      \"FileServer\": \"https://file.microi.net\",\n      \"FileServerBak\": \"https://hub.microi.net:1120\",\n      \"FileServerBakThresholdGiB\": 1,\n      \"FileServerBakWindowHours\": 24\n    }\n  ],\n  \"SensitiveFieldsRedacted\": true\n}"
+        }
+      ]
+    },
+    "engineCollision": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"Operation\": \"query\",\n  \"TableName\": \"sys_apiengine\",\n  \"PageIndex\": 1,\n  \"PageSize\": 5,\n  \"Total\": 0,\n  \"Data\": [],\n  \"SensitiveFieldsRedacted\": true\n}"
+        }
+      ]
+    },
+    "deletedEngineCollision": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"Operation\": \"query\",\n  \"TableName\": \"sys_apiengine\",\n  \"PageIndex\": 1,\n  \"PageSize\": 5,\n  \"Total\": 0,\n  \"Data\": [],\n  \"SensitiveFieldsRedacted\": true\n}"
+        }
+      ]
+    },
+    "owners": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"Operation\": \"query\",\n  \"TableName\": \"sys_microistore\",\n  \"PageIndex\": 1,\n  \"PageSize\": 5,\n  \"Total\": 3,\n  \"Data\": [\n    {\n      \"Id\": \"9f3d0a12-c58b-486e-8fa3-8885e75bdae3\",\n      \"AppKey\": \"app.microi.sys-log\",\n      \"AppName\": \"系统日志/监控\",\n      \"AppVersion\": \"v8.4.19\",\n      \"ApplicationType\": \"Platform\"\n    },\n    {\n      \"Id\": \"01KKDSS2VVM84WX8RTRHFQPX9Q\",\n      \"AppKey\": \"app.microi.sys-config\",\n      \"AppName\": \"系统设置\",\n      \"AppVersion\": \"v8.4.11\",\n      \"ApplicationType\": \"Platform\"\n    },\n    {\n      \"Id\": \"01KGGVZQPJG0M390BG9FWT1PHP\",\n      \"AppKey\": \"app.microi.saas-engine\",\n      \"AppName\": \"SaaS引擎\",\n      \"AppVersion\": \"v8.4.38\",\n      \"ApplicationType\": \"Platform\"\n    }\n  ],\n  \"SensitiveFieldsRedacted\": true\n}"
+        }
+      ]
+    },
+    "capabilities": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"PlatformAdministrator\": true,\n  \"Level\": 9999,\n  \"RequiredLevel\": 9999,\n  \"LevelComparison\": \">=\",\n  \"IdentitySource\": \"DiyToken + current-tenant sys_user + active administrator role\",\n  \"SessionType\": \"InteractiveDiyToken\",\n  \"AccessKeySessionAllowed\": false,\n  \"Tenant\": \"iTdos\",\n  \"CurrentTenantOnly\": true,\n  \"GenericDataOperations\": [\n    \"query\",\n    \"get\",\n    \"add\",\n    \"update\",\n    \"delete\"\n  ],\n  \"QueryMaxPageSize\": 200,\n  \"MutationScope\": \"single-row\",\n  \"SecretPolicy\": \"Secret/password/token/key/connection fields are redacted and cannot be mutated through the generic tool; use dedicated secure platform endpoints.\",\n  \"Discovery\": {\n    \"ToolCatalog\": \"microi_codex(action=list_tools)\",\n    \"ToolDetails\": \"microi_codex(action=describe_tool)\",\n    \"DatabaseSchema\": \"microi_get_db_schema(tableName?)\",\n    \"GenericData\": \"microi_admin_table_data\"\n  },\n  \"PlatformCatalog\": [\n    {\n      \"Area\": \"表单与数据模型\",\n      \"Tables\": [\n        \"diy_table\",\n        \"diy_field\"\n      ],\n      \"ToolKeywords\": [\n        \"table\",\n        \"field\",\n        \"layout\",\n        \"schema\"\n      ]\n    },\n    {\n      \"Area\": \"菜单、角色与权限\",\n      \"Tables\": [\n        \"sys_menu\",\n        \"sys_role\",\n        \"sys_rolelimit\"\n      ],\n      \"ToolKeywords\": [\n        \"module\",\n        \"role\",\n        \"permission\"\n      ]\n    },\n    {\n      \"Area\": \"接口、数据源与任务引擎\",\n      \"Tables\": [\n        \"sys_apiengine\",\n        \"diy_datasource\",\n        \"diy_schedule_job\"\n      ],\n      \"ToolKeywords\": [\n        \"engine\",\n        \"data source\",\n        \"job\"\n      ]\n    },\n    {\n      \"Area\": \"工作流、状态机与自动化\",\n      \"Tables\": [\n        \"wf_flowdesign\",\n        \"wf_node\",\n        \"wf_line\"\n      ],\n      \"ToolKeywords\": [\n        \"workflow\",\n        \"state machine\",\n        \"automation\"\n      ]\n    },\n    {\n      \"Area\": \"界面与打印引擎\",\n      \"Tables\": [\n        \"mic_page\",\n        \"mic_print\"\n      ],\n      \"ToolKeywords\": [\n        \"page\",\n        \"print\"\n      ]\n    },\n    {\n      \"Area\": \"应用、微服务与商城\",\n      \"Tables\": [\n        \"sys_microiservice\",\n        \"sys_microistore\",\n        \"mci_ai_app_file\"\n      ],\n      \"ToolKeywords\": [\n        \"application\",\n        \"microservice\",\n        \"store\"\n      ]\n    },\n    {\n      \"Area\": \"系统与租户配置\",\n      \"Tables\": [\n        \"sys_config\",\n        \"sys_osclients\",\n        \"mci_system_setting\"\n      ],\n      \"ToolKeywords\": [\n        \"status\",\n        \"settings\",\n        \"observability\"\n      ]\n    }\n  ]\n}"
+        }
+      ]
+    },
+    "physical-mci_file_resource": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: 物理表 [mci_file_resource] 不存在或没有可用字段"
+        }
+      ],
+      "isError": true
+    },
+    "physical-mci_file_traffic_window": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: 物理表 [mci_file_traffic_window] 不存在或没有可用字段"
+        }
+      ],
+      "isError": true
+    },
+    "physical-mci_file_replica": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: 物理表 [mci_file_replica] 不存在或没有可用字段"
+        }
+      ],
+      "isError": true
+    }
+  },
+  "planRequest": {
+    "action": "microi_plan_system",
+    "profile": "microi_itdos_api_itdos_com",
+    "params": {
+      "manifestSource": "file-resource-install/manifest.json parsed as a JSON object",
+      "detail": "summary"
+    },
+    "confirmExecutionSupplied": false
+  },
+  "plan": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true,\"dryRun\":true,\"plan\":[\"create_table mci_file_resource\",\"add_field mci_file_resource.Tenant\",\"add_field mci_file_resource.ResourceKey\",\"add_field mci_file_resource.Name\",\"add_field mci_file_resource.Kind\",\"add_field mci_file_resource.AppId\",\"add_field mci_file_resource.SourceFileId\",\"add_field mci_file_resource.SourceTenant\",\"add_field mci_file_resource.SourceProvider\",\"add_field mci_file_resource.ObjectKey\",\"add_field mci_file_resource.ContentHash\",\"add_field mci_file_resource.Size\",\"add_field mci_file_resource.ContentType\",\"add_field mci_file_resource.SourceRevision\",\"add_field mci_file_resource.AuthorityState\",\"add_field mci_file_resource.Visibility\",\"add_field mci_file_resource.Enabled\",\"add_field mci_file_resource.RowVersion\",\"configure_form_banner mci_file_resource\",\"create_index mci_file_resource.ux_file_resource_key\",\"create_table mci_file_traffic_window\",\"add_field mci_file_traffic_window.Tenant\",\"add_field mci_file_traffic_window.ResourceId\",\"add_field mci_file_traffic_window.VersionHash\",\"add_field mci_file_traffic_window.WindowStartUtc\",\"add_field mci_file_traffic_window.WindowEndUtc\",\"add_field mci_file_traffic_window.Metric\",\"add_field mci_file_traffic_window.Bytes\",\"add_field mci_file_traffic_window.Requests\",\"add_field mci_file_traffic_window.DataSource\",\"add_field mci_file_traffic_window.CoverageScope\",\"add_field mci_file_traffic_window.CoverageComplete\",\"add_field mci_file_traffic_window.EvidenceState\",\"add_field mci_file_traffic_window.ObservedThroughUtc\",\"add_field mci_file_traffic_window.CollectedAtUtc\",\"add_field mci_file_traffic_window.FreshUntilUtc\",\"add_field mci_file_traffic_window.EvidenceHash\",\"add_field mci_file_traffic_window.RequestKey\",\"configure_form_banner mci_file_traffic_window\",\"create_index mci_file_traffic_window.ux_file_traffic_request\",\"create_index mci_file_traffic_window.ix_file_traffic_window\",\"create_table mci_file_replica\",\"add_field mci_file_replica.Tenant\",\"add_field mci_file_replica.ResourceId\",\"add_field mci_file_replica.SourceRevision\",\"add_field mci_file_replica.TargetConfigHash\",\"add_field mci_file_replica.TargetObjectKey\",\"add_field mci_file_replica.State\",\"add_field mci_file_replica.VerifiedSize\",\"add_field mci_file_replica.VerifiedSha256\",\"add_field mci_file_replica.VerifiedAtUtc\",\"add_field mci_file_replica.LastErrorCode\",\"add_field mci_file_replica.RequestKey\",\"add_field mci_file_replica.JobId\",\"add_field mci_file_replica.LeaseOwner\",\"add_field mci_file_replica.FencingToken\",\"add_field mci_file_replica.RowVersion\",\"configure_form_banner mci_file_replica\",\"create_index mci_file_replica.ux_file_replica_request\",\"create_index mci_file_replica.ix_file_replica_resource\",\"upsert_engine mci-file-resource-manager\"],\"errors\":[],\"warnings\":[],\"manifestHash\":\"702d6c294e2cf916d417208bd59d32d23e5cb850445c4025484743a3e5e0a869\",\"manifestRef\":\"manifest:2a7177cf-8688-4d7d-80bf-48bd2da7f80b\",\"manifestExpiresAt\":\"2026-10-25T13:37:28.150Z\",\"resultRef\":\"result:c7d71c06-23fe-44bf-9603-c2e4de65ddb4\",\"resultExpiresAt\":\"2026-10-25T13:37:28.151Z\"}"
+      }
+    ],
+    "isError": false
+  },
+  "dryRunRequest": {
+    "action": "microi_generate_system",
+    "profile": "microi_itdos_api_itdos_com",
+    "params": {
+      "manifestRef": "manifest:2a7177cf-8688-4d7d-80bf-48bd2da7f80b",
+      "manifestHash": "702d6c294e2cf916d417208bd59d32d23e5cb850445c4025484743a3e5e0a869",
+      "dryRun": true,
+      "detail": "summary"
+    },
+    "confirmExecutionSupplied": false
+  },
+  "dryRun": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true,\"dryRun\":true,\"plan\":[\"create_table mci_file_resource\",\"add_field mci_file_resource.Tenant\",\"add_field mci_file_resource.ResourceKey\",\"add_field mci_file_resource.Name\",\"add_field mci_file_resource.Kind\",\"add_field mci_file_resource.AppId\",\"add_field mci_file_resource.SourceFileId\",\"add_field mci_file_resource.SourceTenant\",\"add_field mci_file_resource.SourceProvider\",\"add_field mci_file_resource.ObjectKey\",\"add_field mci_file_resource.ContentHash\",\"add_field mci_file_resource.Size\",\"add_field mci_file_resource.ContentType\",\"add_field mci_file_resource.SourceRevision\",\"add_field mci_file_resource.AuthorityState\",\"add_field mci_file_resource.Visibility\",\"add_field mci_file_resource.Enabled\",\"add_field mci_file_resource.RowVersion\",\"configure_form_banner mci_file_resource\",\"create_index mci_file_resource.ux_file_resource_key\",\"create_table mci_file_traffic_window\",\"add_field mci_file_traffic_window.Tenant\",\"add_field mci_file_traffic_window.ResourceId\",\"add_field mci_file_traffic_window.VersionHash\",\"add_field mci_file_traffic_window.WindowStartUtc\",\"add_field mci_file_traffic_window.WindowEndUtc\",\"add_field mci_file_traffic_window.Metric\",\"add_field mci_file_traffic_window.Bytes\",\"add_field mci_file_traffic_window.Requests\",\"add_field mci_file_traffic_window.DataSource\",\"add_field mci_file_traffic_window.CoverageScope\",\"add_field mci_file_traffic_window.CoverageComplete\",\"add_field mci_file_traffic_window.EvidenceState\",\"add_field mci_file_traffic_window.ObservedThroughUtc\",\"add_field mci_file_traffic_window.CollectedAtUtc\",\"add_field mci_file_traffic_window.FreshUntilUtc\",\"add_field mci_file_traffic_window.EvidenceHash\",\"add_field mci_file_traffic_window.RequestKey\",\"configure_form_banner mci_file_traffic_window\",\"create_index mci_file_traffic_window.ux_file_traffic_request\",\"create_index mci_file_traffic_window.ix_file_traffic_window\",\"create_table mci_file_replica\",\"add_field mci_file_replica.Tenant\",\"add_field mci_file_replica.ResourceId\",\"add_field mci_file_replica.SourceRevision\",\"add_field mci_file_replica.TargetConfigHash\",\"add_field mci_file_replica.TargetObjectKey\",\"add_field mci_file_replica.State\",\"add_field mci_file_replica.VerifiedSize\",\"add_field mci_file_replica.VerifiedSha256\",\"add_field mci_file_replica.VerifiedAtUtc\",\"add_field mci_file_replica.LastErrorCode\",\"add_field mci_file_replica.RequestKey\",\"add_field mci_file_replica.JobId\",\"add_field mci_file_replica.LeaseOwner\",\"add_field mci_file_replica.FencingToken\",\"add_field mci_file_replica.RowVersion\",\"configure_form_banner mci_file_replica\",\"create_index mci_file_replica.ux_file_replica_request\",\"create_index mci_file_replica.ix_file_replica_resource\",\"upsert_engine mci-file-resource-manager\"],\"errors\":[],\"warnings\":[],\"manifestHash\":\"702d6c294e2cf916d417208bd59d32d23e5cb850445c4025484743a3e5e0a869\",\"manifestRef\":\"manifest:2a7177cf-8688-4d7d-80bf-48bd2da7f80b\",\"manifestExpiresAt\":\"2026-10-25T13:37:28.150Z\",\"resultRef\":\"result:834f4266-e25d-414d-a600-6e56dc11a0ed\",\"resultExpiresAt\":\"2026-10-25T13:37:28.178Z\"}"
+      }
+    ],
+    "isError": false
+  },
+  "tests": {
+    "chunk_id": "334319",
+    "wall_time_seconds": 1.8877123999999998,
+    "exit_code": 0,
+    "original_token_count": 631,
+    "output": "✔ install scope excludes existing config mutations, tenant data, roles, menus and workers (4.6005ms)\n✔ planned ordered indexes match package DDL and preserve unknown measurements as nullable (28.2235ms)\n✔ manager source is exact and the planning contract does not assert a trusted writer already exists (0.9064ms)\n✔ committed install artifacts reproduce the current declaration and manager source (1.9842ms)\n✔ capabilities require the platform administrator before any catalogue read or write (2.8722ms)\n✔ the first phase cannot copy, sign, collect or route even with the tenant policy configured (2.7089ms)\n✔ missing and invalid thresholds never become zero usage or enable a policy (4.1323ms)\n✔ backup endpoints reject signed URL, userinfo, traversal, control characters and invalid ports (0.9253ms)\n✔ static registration is metadata only, deterministic and exact replay does not duplicate it (5.5841ms)\n✔ arbitrary URL, encoded paths, source namespaces and private types cannot enter the public catalogue (1.5392ms)\n✔ application registration binds active public metadata and rejects caller-supplied authority (1.9827ms)\n✔ tenant and input identity are authoritative, including nested host-like JSON parameters (1.2391ms)\n✔ current-tenant prefix and V3 namespace never grant access to another tenant or global shell assets (2.4215ms)\n✔ host-like selected metadata is normalized before idempotent comparisons and readback (1.4045ms)\n✔ list is paginated, explicitly selected and tenant scoped (3.3145ms)\n✔ metadata updates require exact row version and cannot update source or success evidence (2.1701ms)\n✔ manually seeded Ready and traffic zero never bypass the missing trusted collectors or resolver (0.8189ms)\n✔ store exceptions are redacted and no raw endpoint or credential can escape (1.084ms)\n✔ candidate projection is idempotent and preserves tenant values, runtime bundle, jobs and release versions (232.9187ms)\n✔ only system-log owns the new Managed engine; no paid collector, copy job or new application is seeded (136.7006ms)\n✔ catalogue, traffic and replica tables have stable fields, physical columns and uniqueness DDL (60.4785ms)\n✔ system settings expose GiB and 24h defaults without seeding this user threshold into other tenants (77.3359ms)\n✔ known system-setting separator repairs change only the two malformed comma positions (125.1239ms)\nℹ tests 23\nℹ suites 0\nℹ pass 23\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1053.2005\n"
+  },
+  "limitations": [
+    "plan/dryRun are structural preparation; neither installs resources nor proves online table authorization.",
+    "This agent did not change configuration values. FileServerBak was nonempty in the readback.",
+    "manifestRef is short-lived and session/identity-bound; root must replan when not in this exact MCP session."
+  ]
+}

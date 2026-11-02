@@ -223,6 +223,7 @@ export async function snapshotStandardInputs(root, {includeTestInputs = true, te
     ['microi.uniapp/scripts/test-directory-card-config.mjs', ['get-sysUser-list']],
     ['microi.uniapp/scripts/test-task-assignee-search.mjs', ['get-sysUser-list', 'shouhoudd_zhipai']],
   ], engineKeys = new Set();
+  // 普通平台发行已明确不执行 XJY 客户专项；仅独立 Full 冻结其客户引擎源码。
   for (const [reader, requiredKeys] of testPolicy === 'Full' ? readers : []) {
     try { await fs.lstat(path.join(root, reader)); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }

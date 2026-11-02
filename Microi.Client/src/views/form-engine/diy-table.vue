@@ -613,8 +613,8 @@
                     @drop="TreeDrop"
                 >
                 <div v-if="CanTreeDragSort()" class="tree-sort-guide">
-                    <span>拖动行内手柄排序；行中央放入下级，上下边缘插入同级。Alt + ↑ / ↓ 可移动同级。</span>
-                    <button type="button" class="tree-root-drop" :disabled="!treeDragId || treeDragBusy" @dragover.prevent @drop.prevent.stop="CommitTreePlacement(treeDragId, '', 'Root', treeDragPending)">移到根级</button>
+                    <span>{{ CurrentDiyTableModel.IsTree ? '拖动行内手柄排序；行中央放入下级，上下边缘插入同级。Alt + ↑ / ↓ 可移动同级。' : '拖动行内手柄调整顺序；仅调整当前列表或父记录内的数据。Alt + ↑ / ↓ 可上下移动。' }}</span>
+                    <button v-if="CurrentDiyTableModel.IsTree" type="button" class="tree-root-drop" :disabled="!treeDragId || treeDragBusy" @dragover.prevent @drop.prevent.stop="CommitTreePlacement(treeDragId, '', 'Root', treeDragPending)">移到根级</button>
                 </div>
                 <el-table
                     :id="'diy-table-' + TableId"
@@ -643,8 +643,13 @@
                     row-key="Id"
                     :tree-props="{ children: '_Child', hasChildren: CurrentDiyTableModel.TreeHasChildren || '_HasChild' }"
                 >
-                    <el-table-column v-if="CanTreeDragSort()" type="index" label="拖动" width="64" align="center">
-                        <template #default="scope"><button type="button" class="tree-sort-handle" :data-tree-node="scope.row.Id" :draggable="!treeDragBusy" :disabled="treeDragBusy" aria-label="拖动排序，Alt 加上下方向键移动同级" @click.stop @mousedown.stop @dragstart="TreeDragStart($event, scope.row)" @dragend="TreeDragEnd" @keydown.up="TreeKeyboardMove($event, scope.row, -1)" @keydown.down="TreeKeyboardMove($event, scope.row, 1)"><i class="fas fa-grip-vertical" /></button></template>
+                    <el-table-column v-if="CanTreeDragSort()" label="拖动" width="64" align="center">
+                        <template #default="scope">
+                            <button type="button" class="tree-sort-handle" :data-tree-node="scope.row.Id" :draggable="!treeDragBusy" :disabled="treeDragBusy" aria-label="拖动排序，Alt 加上下方向键移动" @click.stop @mousedown.stop @dragstart="TreeDragStart($event, scope.row)" @dragend="TreeDragEnd" @keydown.up="TreeKeyboardMove($event, scope.row, -1)" @keydown.down="TreeKeyboardMove($event, scope.row, 1)">
+                                <!-- 把手必须脱离字体资源，并使用普通列保留真实按钮插槽。 -->
+                                <svg class="tree-sort-grip" viewBox="0 0 16 20" width="16" height="20" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="4" r="1.5"/><circle cx="11" cy="4" r="1.5"/><circle cx="5" cy="10" r="1.5"/><circle cx="11" cy="10" r="1.5"/><circle cx="5" cy="16" r="1.5"/><circle cx="11" cy="16" r="1.5"/></svg>
+                            </button>
+                        </template>
                     </el-table-column>
                     <el-table-column v-if="IsOpenTableSingleSelect()" label="#" width="45" align="center">
                         <template #default="scope">

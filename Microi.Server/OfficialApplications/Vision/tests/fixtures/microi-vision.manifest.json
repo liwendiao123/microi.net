@@ -1,0 +1,421 @@
+{
+  "name": "视觉引擎",
+  "tables": [
+    {
+      "name": "mci_vision_category",
+      "description": "视觉对象分类，覆盖商品、生鲜、人员、建筑和自定义领域。",
+      "tabs": [
+        { "Id": "basic", "Name": "基本信息", "Sort": 10 },
+        { "Id": "hierarchy", "Name": "层级与说明", "Sort": 20 }
+      ],
+      "formBanner": {
+        "enabled": true,
+        "titleField": "Name",
+        "subtitleField": "CategoryNo",
+        "icon": "fas fa-layer-group",
+        "tagFields": [{ "Field": "Scope", "Label": "识别域" }],
+        "metrics": [{ "Field": "Sort", "Label": "排序" }]
+      },
+      "fields": [
+        { "name": "CategoryNo", "label": "分类编号", "type": "varchar(50)", "component": "AutoNumber", "tab": "basic", "configSource": { "sourceType": "AutoNumber", "prefix": "VC", "length": 6 }, "notEmpty": 1, "unique": 1, "readonly": 1, "tableWidth": 140, "sort": 10 },
+        { "name": "Name", "label": "分类名称", "type": "varchar(100)", "component": "Text", "tab": "basic", "notEmpty": 1, "tableWidth": 180, "sort": 20 },
+        { "name": "Scope", "label": "识别域", "type": "varchar(30)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "All", "Value": "全部" }, { "Key": "General", "Value": "通用物体" }, { "Key": "Face", "Value": "人脸" }] }, "defaultValue": "General", "notEmpty": 1, "tableWidth": 120, "sort": 30 },
+        { "name": "ParentId", "label": "上级分类", "type": "varchar(50)", "component": "Select", "tab": "hierarchy", "configSource": { "sourceType": "ApiEngine", "apiEngineKey": "platform-vision-category-options", "selectLabel": "Value", "selectSaveField": "Key" }, "tableWidth": 160, "sort": 40 },
+        { "name": "ParentName", "label": "上级分类名称", "type": "varchar(100)", "component": "Text", "tab": "hierarchy", "readonly": 1, "tableWidth": 160, "sort": 50 },
+        { "name": "Description", "label": "分类说明", "type": "mediumtext", "component": "Textarea", "tab": "hierarchy", "formWidth": 24, "tableWidth": 260, "sort": 60 },
+        { "name": "Sort", "label": "排序", "type": "int", "component": "NumberText", "tab": "basic", "defaultValue": "100", "tableWidth": 90, "sort": 70 },
+        { "name": "Enabled", "label": "启用", "type": "int", "component": "Switch", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "启用" }, { "Key": "0", "Value": "停用" }] }, "defaultValue": "1", "notEmpty": 1, "tableWidth": 90, "sort": 80 }
+      ],
+      "indexes": [
+        { "name": "uk_mci_vision_category_no", "columns": ["CategoryNo"], "unique": true, "purpose": "当前租户库内分类编号唯一" },
+        { "name": "idx_mci_vision_category_parent_sort", "columns": ["ParentId", "Sort"], "unique": false, "purpose": "分类树排序" }
+      ]
+    },
+    {
+      "name": "mci_vision_subject",
+      "description": "可被识别的业务对象，可表示商品、鱼类、人员、建筑或任意客户对象。",
+      "tabs": [
+        { "Id": "basic", "Name": "基本信息", "Sort": 10 },
+        { "Id": "recognition", "Name": "识别策略", "Sort": 20 },
+        { "Id": "assets", "Name": "图片与说明", "Sort": 30 }
+      ],
+      "formBanner": {
+        "enabled": true,
+        "titleField": "Name",
+        "subtitleField": "ObjectNo",
+        "imageField": "CoverImage",
+        "icon": "fas fa-cube",
+        "tagFields": [{ "Field": "ObjectType", "Label": "对象类型" }, { "Field": "RecognitionMode", "Label": "识别模式" }],
+        "metrics": [{ "Field": "ThresholdOverride", "Label": "专属阈值" }]
+      },
+      "fields": [
+        { "name": "ObjectNo", "label": "对象编号", "type": "varchar(50)", "component": "AutoNumber", "tab": "basic", "configSource": { "sourceType": "AutoNumber", "prefix": "VO", "length": 7 }, "notEmpty": 1, "unique": 1, "readonly": 1, "tableWidth": 150, "sort": 10 },
+        { "name": "Name", "label": "对象名称", "type": "varchar(150)", "component": "Text", "tab": "basic", "notEmpty": 1, "tableWidth": 200, "sort": 20 },
+        { "name": "CategoryId", "label": "所属分类", "type": "varchar(50)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "ApiEngine", "apiEngineKey": "platform-vision-category-options", "selectLabel": "Value", "selectSaveField": "Key" }, "notEmpty": 1, "tableWidth": 170, "sort": 30 },
+        { "name": "CategoryName", "label": "分类名称", "type": "varchar(100)", "component": "Text", "tab": "basic", "readonly": 1, "tableWidth": 160, "sort": 40 },
+        { "name": "ObjectType", "label": "对象类型", "type": "varchar(30)", "component": "Select", "tab": "recognition", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Product", "Value": "商品" }, { "Key": "Person", "Value": "人员" }, { "Key": "Animal", "Value": "动物" }, { "Key": "Plant", "Value": "植物" }, { "Key": "Building", "Value": "建筑" }, { "Key": "Custom", "Value": "自定义" }] }, "defaultValue": "Product", "notEmpty": 1, "tableWidth": 120, "sort": 50 },
+        { "name": "RecognitionMode", "label": "识别模式", "type": "varchar(30)", "component": "Select", "tab": "recognition", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "General", "Value": "通用物体" }, { "Key": "Face", "Value": "人脸" }] }, "defaultValue": "General", "notEmpty": 1, "tableWidth": 120, "sort": 60 },
+        { "name": "Barcode", "label": "条码/业务编码", "type": "varchar(100)", "component": "Text", "tab": "basic", "tableWidth": 160, "sort": 70 },
+        { "name": "Tags", "label": "标签", "type": "mediumtext", "component": "TagInput", "tab": "basic", "tableWidth": 180, "sort": 80 },
+        { "name": "ThresholdOverride", "label": "专属相似度阈值", "type": "decimal(18,6)", "component": "NumberText", "tab": "recognition", "placeholder": "留空则使用识别配置", "tableWidth": 150, "sort": 90 },
+        { "name": "ReviewRequired", "label": "命中后需人工复核", "type": "int", "component": "Switch", "tab": "recognition", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "需要" }, { "Key": "0", "Value": "不需要" }] }, "defaultValue": "0", "tableWidth": 140, "sort": 100 },
+        { "name": "DefaultPriceMin", "label": "参考价下限", "type": "decimal(18,2)", "component": "NumberText", "tab": "basic", "placeholder": "例如 12.80", "tableWidth": 120, "sort": 101 },
+        { "name": "DefaultPriceMax", "label": "参考价上限", "type": "decimal(18,2)", "component": "NumberText", "tab": "basic", "placeholder": "例如 18.80", "tableWidth": 120, "sort": 102 },
+        { "name": "PriceUnit", "label": "计价单位", "type": "varchar(30)", "component": "Text", "tab": "basic", "placeholder": "斤、个、台、件等", "tableWidth": 110, "sort": 103 },
+        { "name": "Currency", "label": "币种", "type": "varchar(10)", "component": "Text", "tab": "basic", "defaultValue": "CNY", "tableWidth": 90, "sort": 104 },
+        { "name": "CoverImage", "label": "封面图片", "type": "mediumtext", "component": "ImgUpload", "tab": "assets", "formWidth": 24, "tableWidth": 140, "sort": 110 },
+        { "name": "Description", "label": "对象说明", "type": "mediumtext", "component": "Textarea", "tab": "assets", "formWidth": 24, "tableWidth": 260, "sort": 120 },
+        { "name": "Enabled", "label": "启用", "type": "int", "component": "Switch", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "启用" }, { "Key": "0", "Value": "停用" }] }, "defaultValue": "1", "notEmpty": 1, "tableWidth": 90, "sort": 130 }
+      ],
+      "indexes": [
+        { "name": "uk_mci_vision_subject_no", "columns": ["ObjectNo"], "unique": true, "purpose": "当前租户库内对象编号唯一" },
+        { "name": "idx_mci_vision_subject_category_mode", "columns": ["CategoryId", "RecognitionMode", "Enabled"], "unique": false, "purpose": "按分类和识别模式检索" }
+      ]
+    },
+    {
+      "name": "mci_vision_sample",
+      "description": "视觉样本和模型特征。原图进入租户私有 HDFS，特征向量仅供服务端匹配。",
+      "tabs": [
+        { "Id": "basic", "Name": "样本信息", "Sort": 10 },
+        { "Id": "model", "Name": "模型与质量", "Sort": 20 },
+        { "Id": "internal", "Name": "内部数据", "Sort": 30 }
+      ],
+      "formBanner": {
+        "enabled": true,
+        "titleField": "SubjectName",
+        "subtitleField": "SampleNo",
+        "icon": "fas fa-images",
+        "tagFields": [{ "Field": "Mode", "Label": "模式" }, { "Field": "Status", "Label": "状态" }],
+        "metrics": [{ "Field": "QualityScore", "Label": "质量分" }, { "Field": "EmbeddingDimensions", "Label": "向量维数" }]
+      },
+      "fields": [
+        { "name": "SampleNo", "label": "样本编号", "type": "varchar(80)", "component": "AutoNumber", "tab": "basic", "configSource": { "sourceType": "AutoNumber", "prefix": "VS", "length": 8 }, "notEmpty": 1, "unique": 1, "readonly": 1, "tableWidth": 170, "sort": 10 },
+        { "name": "SubjectId", "label": "识别对象", "type": "varchar(50)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "ApiEngine", "apiEngineKey": "platform-vision-subject-options", "selectLabel": "Value", "selectSaveField": "Key" }, "notEmpty": 1, "tableWidth": 190, "sort": 20 },
+        { "name": "SubjectName", "label": "对象名称", "type": "varchar(150)", "component": "Text", "tab": "basic", "readonly": 1, "tableWidth": 190, "sort": 30 },
+        { "name": "CategoryId", "label": "分类Id", "type": "varchar(50)", "component": "Text", "tab": "internal", "visible": 0, "appVisible": 0, "sort": 40 },
+        { "name": "CategoryName", "label": "分类名称", "type": "varchar(100)", "component": "Text", "tab": "basic", "readonly": 1, "tableWidth": 150, "sort": 50 },
+        { "name": "Mode", "label": "识别模式", "type": "varchar(30)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "General", "Value": "通用物体" }, { "Key": "Face", "Value": "人脸" }] }, "defaultValue": "General", "notEmpty": 1, "tableWidth": 120, "sort": 60 },
+        { "name": "ImagePath", "label": "私有样本图片", "type": "mediumtext", "component": "FileUpload", "tab": "basic", "formWidth": 24, "tableWidth": 160, "sort": 70 },
+        { "name": "OriginalFileName", "label": "原始文件名", "type": "varchar(200)", "component": "Text", "tab": "basic", "readonly": 1, "tableWidth": 180, "sort": 80 },
+        { "name": "EmbeddingBase64", "label": "受保护特征向量", "type": "mediumtext", "component": "Textarea", "tab": "internal", "formWidth": 24, "visible": 0, "appVisible": 0, "sort": 90 },
+        { "name": "EmbeddingFormat", "label": "向量格式", "type": "varchar(50)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 130, "sort": 100 },
+        { "name": "EmbeddingDimensions", "label": "向量维数", "type": "int", "component": "NumberText", "tab": "model", "readonly": 1, "tableWidth": 110, "sort": 110 },
+        { "name": "ModelKey", "label": "模型Key", "type": "varchar(100)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 220, "sort": 120 },
+        { "name": "ModelVersion", "label": "模型版本", "type": "varchar(50)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 120, "sort": 130 },
+        { "name": "QualityScore", "label": "质量分", "type": "decimal(18,6)", "component": "NumberText", "tab": "model", "readonly": 1, "tableWidth": 110, "sort": 140 },
+        { "name": "Status", "label": "状态", "type": "varchar(30)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Ready", "Value": "可用" }, { "Key": "Disabled", "Value": "停用" }, { "Key": "Failed", "Value": "失败" }] }, "defaultValue": "Ready", "notEmpty": 1, "tableWidth": 100, "sort": 150 },
+        { "name": "Source", "label": "来源", "type": "varchar(30)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Manual", "Value": "人工录入" }, { "Key": "Camera", "Value": "摄像头采样" }, { "Key": "Import", "Value": "批量导入" }, { "Key": "Correction", "Value": "识别纠错" }] }, "defaultValue": "Manual", "tableWidth": 110, "sort": 160 },
+        { "name": "FrozenState", "label": "是否冰冻", "type": "varchar(20)", "component": "Select", "tab": "basic", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Unknown", "Value": "未标注" }, { "Key": "Frozen", "Value": "冰冻" }, { "Key": "NotFrozen", "Value": "非冰冻" }] }, "defaultValue": "Unknown", "tableWidth": 110, "sort": 161 },
+        { "name": "FreshnessPercent", "label": "新鲜度(%)", "type": "int", "component": "NumberText", "tab": "basic", "placeholder": "0-100，非生鲜可留空", "tableWidth": 110, "sort": 162 },
+        { "name": "EstimatedPriceMin", "label": "预估价下限", "type": "decimal(18,2)", "component": "NumberText", "tab": "basic", "tableWidth": 120, "sort": 163 },
+        { "name": "EstimatedPriceMax", "label": "预估价上限", "type": "decimal(18,2)", "component": "NumberText", "tab": "basic", "tableWidth": 120, "sort": 164 },
+        { "name": "PriceUnit", "label": "计价单位", "type": "varchar(30)", "component": "Text", "tab": "basic", "placeholder": "斤、个、台、件等", "tableWidth": 110, "sort": 165 },
+        { "name": "Currency", "label": "币种", "type": "varchar(10)", "component": "Text", "tab": "basic", "defaultValue": "CNY", "tableWidth": 90, "sort": 166 },
+        { "name": "SourceRequestId", "label": "来源识别记录", "type": "varchar(80)", "component": "Text", "tab": "internal", "visible": 0, "appVisible": 0, "sort": 167 },
+        { "name": "EnrolledAt", "label": "录入时间", "type": "varchar(25)", "component": "DateTime", "tab": "basic", "configSource": { "sourceType": "DateTime", "dateTimeType": "datetime" }, "readonly": 1, "tableWidth": 170, "sort": 170 },
+        { "name": "ErrorMessage", "label": "错误信息", "type": "mediumtext", "component": "Textarea", "tab": "model", "formWidth": 24, "readonly": 1, "tableWidth": 240, "sort": 180 }
+      ],
+      "indexes": [
+        { "name": "uk_mci_vision_sample_no", "columns": ["SampleNo"], "unique": true, "purpose": "当前租户库内样本编号唯一" },
+        { "name": "idx_mci_vision_sample_model_mode_status", "columns": ["ModelKey", "Mode", "Status"], "unique": false, "purpose": "本地向量候选集查询" },
+        { "name": "idx_mci_vision_sample_subject", "columns": ["SubjectId"], "unique": false, "purpose": "对象样本管理" },
+        { "name": "idx_mci_vision_sample_source_request", "columns": ["SourceRequestId"], "unique": false, "purpose": "识别纠错入样本幂等查询" }
+      ]
+    },
+    {
+      "name": "mci_vision_request",
+      "description": "识别请求状态与结果。数据库命中和 AI 结果明确分源记录，原始图片路径不返回浏览器。",
+      "tabs": [
+        { "Id": "result", "Name": "识别结果", "Sort": 10 },
+        { "Id": "model", "Name": "模型与质量", "Sort": 20 },
+        { "Id": "privacy", "Name": "输入与隐私", "Sort": 30 },
+        { "Id": "diagnostic", "Name": "诊断", "Sort": 40 }
+      ],
+      "formBanner": {
+        "enabled": true,
+        "titleField": "SubjectName",
+        "subtitleField": "RequestNo",
+        "icon": "fas fa-eye",
+        "tagFields": [{ "Field": "Status", "Label": "状态" }, { "Field": "MatchSource", "Label": "来源" }, { "Field": "Mode", "Label": "模式" }],
+        "metrics": [{ "Field": "Confidence", "Label": "置信度" }, { "Field": "ElapsedMs", "Label": "耗时", "Suffix": "ms" }]
+      },
+      "fields": [
+        { "name": "RequestNo", "label": "请求编号", "type": "varchar(80)", "component": "Text", "tab": "result", "notEmpty": 1, "unique": 1, "readonly": 1, "tableWidth": 210, "sort": 10 },
+        { "name": "FrameId", "label": "帧编号", "type": "varchar(100)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 150, "sort": 20 },
+        { "name": "StreamSessionId", "label": "视频会话", "type": "varchar(80)", "component": "Text", "tab": "diagnostic", "readonly": 1, "tableWidth": 180, "sort": 21 },
+        { "name": "FrameSequence", "label": "帧序号", "type": "int", "component": "NumberText", "tab": "diagnostic", "readonly": 1, "tableWidth": 90, "sort": 22 },
+        { "name": "Mode", "label": "识别模式", "type": "varchar(30)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "General", "Value": "通用物体" }, { "Key": "Face", "Value": "人脸" }] }, "readonly": 1, "tableWidth": 120, "sort": 30 },
+        { "name": "Status", "label": "状态", "type": "varchar(30)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Received", "Value": "已接收" }, { "Key": "LocalMatched", "Value": "数据库命中" }, { "Key": "AiPending", "Value": "AI识别中" }, { "Key": "AiMatched", "Value": "AI已识别" }, { "Key": "Unmatched", "Value": "未匹配" }, { "Key": "LowQuality", "Value": "质量不足" }, { "Key": "Failed", "Value": "失败" }, { "Key": "ManualReview", "Value": "人工复核" }, { "Key": "Corrected", "Value": "已人工修正" }] }, "readonly": 1, "tableWidth": 120, "sort": 40 },
+        { "name": "MatchSource", "label": "结果来源", "type": "varchar(30)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Database", "Value": "租户样本库" }, { "Key": "AI", "Value": "AI模型" }, { "Key": "Manual", "Value": "人工修正" }, { "Key": "None", "Value": "无" }] }, "readonly": 1, "tableWidth": 120, "sort": 50 },
+        { "name": "SubjectId", "label": "对象Id", "type": "varchar(50)", "component": "Text", "tab": "result", "visible": 0, "appVisible": 0, "sort": 60 },
+        { "name": "SubjectName", "label": "识别对象", "type": "varchar(150)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 190, "sort": 70 },
+        { "name": "CategoryId", "label": "分类Id", "type": "varchar(50)", "component": "Text", "tab": "result", "visible": 0, "appVisible": 0, "sort": 80 },
+        { "name": "CategoryName", "label": "对象分类", "type": "varchar(100)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 150, "sort": 90 },
+        { "name": "LocalSimilarity", "label": "本地相似度", "type": "decimal(18,6)", "component": "NumberText", "tab": "result", "readonly": 1, "tableWidth": 120, "sort": 100 },
+        { "name": "Confidence", "label": "置信度", "type": "decimal(18,6)", "component": "NumberText", "tab": "result", "readonly": 1, "tableWidth": 110, "sort": 110 },
+        { "name": "AiLabel", "label": "AI识别名称", "type": "varchar(100)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 180, "sort": 120 },
+        { "name": "AiCategory", "label": "AI识别分类", "type": "varchar(100)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 150, "sort": 130 },
+        { "name": "AiDescription", "label": "AI可见事实说明", "type": "mediumtext", "component": "Textarea", "tab": "result", "formWidth": 24, "readonly": 1, "tableWidth": 260, "sort": 140 },
+        { "name": "AiCandidates", "label": "AI候选", "type": "mediumtext", "component": "Textarea", "tab": "result", "formWidth": 24, "readonly": 1, "tableWidth": 220, "sort": 150 },
+        { "name": "FrozenState", "label": "是否冰冻", "type": "varchar(20)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Unknown", "Value": "未判断" }, { "Key": "Frozen", "Value": "冰冻" }, { "Key": "NotFrozen", "Value": "非冰冻" }] }, "readonly": 1, "tableWidth": 110, "sort": 151 },
+        { "name": "FreshnessPercent", "label": "新鲜度(%)", "type": "int", "component": "NumberText", "tab": "result", "readonly": 1, "tableWidth": 110, "sort": 152 },
+        { "name": "AttributeSource", "label": "生鲜属性来源", "type": "varchar(20)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Database", "Value": "租户样本库" }, { "Key": "AI", "Value": "AI模型" }, { "Key": "Manual", "Value": "人工修正" }, { "Key": "None", "Value": "无" }] }, "readonly": 1, "tableWidth": 130, "sort": 153 },
+        { "name": "EstimatedPriceMin", "label": "预估价下限", "type": "decimal(18,2)", "component": "NumberText", "tab": "result", "readonly": 1, "tableWidth": 120, "sort": 154 },
+        { "name": "EstimatedPriceMax", "label": "预估价上限", "type": "decimal(18,2)", "component": "NumberText", "tab": "result", "readonly": 1, "tableWidth": 120, "sort": 155 },
+        { "name": "PriceUnit", "label": "计价单位", "type": "varchar(30)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 100, "sort": 156 },
+        { "name": "Currency", "label": "币种", "type": "varchar(10)", "component": "Text", "tab": "result", "readonly": 1, "tableWidth": 90, "sort": 157 },
+        { "name": "PriceSource", "label": "价格来源", "type": "varchar(20)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Database", "Value": "租户样本库" }, { "Key": "AI", "Value": "AI模型" }, { "Key": "Manual", "Value": "人工修正" }, { "Key": "None", "Value": "无" }] }, "readonly": 1, "tableWidth": 110, "sort": 158 },
+        { "name": "OriginalMatchSource", "label": "修正前来源", "type": "varchar(30)", "component": "Text", "tab": "diagnostic", "readonly": 1, "tableWidth": 110, "sort": 159 },
+        { "name": "CorrectionStatus", "label": "纠错状态", "type": "varchar(20)", "component": "Select", "tab": "result", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "None", "Value": "未纠错" }, { "Key": "Corrected", "Value": "已修正" }, { "Key": "Sampled", "Value": "已修正并入样本" }] }, "defaultValue": "None", "readonly": 1, "tableWidth": 130, "sort": 159 },
+        { "name": "CorrectionNote", "label": "纠错说明", "type": "mediumtext", "component": "Textarea", "tab": "result", "formWidth": 24, "readonly": 1, "tableWidth": 220, "sort": 159 },
+        { "name": "CorrectedAt", "label": "修正时间", "type": "varchar(25)", "component": "DateTime", "tab": "diagnostic", "configSource": { "sourceType": "DateTime", "dateTimeType": "datetime" }, "readonly": 1, "tableWidth": 170, "sort": 159 },
+        { "name": "CorrectedBy", "label": "修正人", "type": "varchar(100)", "component": "Text", "tab": "diagnostic", "readonly": 1, "tableWidth": 140, "sort": 159 },
+        { "name": "SavedSampleId", "label": "纠错样本Id", "type": "varchar(50)", "component": "Text", "tab": "diagnostic", "visible": 0, "appVisible": 0, "sort": 159 },
+        { "name": "ProfileKey", "label": "策略Key", "type": "varchar(80)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 130, "sort": 160 },
+        { "name": "ModelKey", "label": "本地模型Key", "type": "varchar(100)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 220, "sort": 170 },
+        { "name": "ModelVersion", "label": "本地模型版本", "type": "varchar(50)", "component": "Text", "tab": "model", "readonly": 1, "tableWidth": 130, "sort": 180 },
+        { "name": "AiModelId", "label": "AI模型Id", "type": "varchar(50)", "component": "Text", "tab": "model", "visible": 0, "appVisible": 0, "sort": 190 },
+        { "name": "InputFileName", "label": "输入文件名", "type": "varchar(200)", "component": "Text", "tab": "privacy", "readonly": 1, "tableWidth": 190, "sort": 200 },
+        { "name": "InputFilePath", "label": "私有输入路径", "type": "mediumtext", "component": "Text", "tab": "privacy", "visible": 0, "appVisible": 0, "sort": 210 },
+        { "name": "InputSha256", "label": "输入摘要", "type": "varchar(64)", "component": "Text", "tab": "privacy", "readonly": 1, "tableWidth": 220, "sort": 220 },
+        { "name": "InputCleanupStatus", "label": "隐私清理状态", "type": "varchar(30)", "component": "Select", "tab": "privacy", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "Deleted", "Value": "已删除" }, { "Key": "DeleteFailed", "Value": "删除失败" }] }, "readonly": 1, "tableWidth": 130, "sort": 230 },
+        { "name": "InputDeletedAt", "label": "输入删除时间", "type": "varchar(25)", "component": "DateTime", "tab": "privacy", "configSource": { "sourceType": "DateTime", "dateTimeType": "datetime" }, "readonly": 1, "tableWidth": 170, "sort": 240 },
+        { "name": "ImageWidth", "label": "图片宽度", "type": "int", "component": "NumberText", "tab": "model", "readonly": 1, "tableWidth": 100, "sort": 250 },
+        { "name": "ImageHeight", "label": "图片高度", "type": "int", "component": "NumberText", "tab": "model", "readonly": 1, "tableWidth": 100, "sort": 260 },
+        { "name": "QualityScore", "label": "质量分", "type": "decimal(18,6)", "component": "NumberText", "tab": "model", "readonly": 1, "tableWidth": 100, "sort": 270 },
+        { "name": "DetectionsJson", "label": "目标检测结果", "type": "mediumtext", "component": "Textarea", "tab": "diagnostic", "formWidth": 24, "readonly": 1, "visible": 0, "appVisible": 0, "sort": 271 },
+        { "name": "StabilityJson", "label": "连续帧投票", "type": "mediumtext", "component": "Textarea", "tab": "diagnostic", "formWidth": 24, "readonly": 1, "visible": 0, "appVisible": 0, "sort": 272 },
+        { "name": "BackgroundTaskId", "label": "后台任务Id", "type": "varchar(80)", "component": "Text", "tab": "diagnostic", "readonly": 1, "tableWidth": 190, "sort": 280 },
+        { "name": "RequestedAt", "label": "请求时间", "type": "varchar(25)", "component": "DateTime", "tab": "diagnostic", "configSource": { "sourceType": "DateTime", "dateTimeType": "datetime" }, "readonly": 1, "tableWidth": 170, "sort": 290 },
+        { "name": "CompletedAt", "label": "完成时间", "type": "varchar(25)", "component": "DateTime", "tab": "diagnostic", "configSource": { "sourceType": "DateTime", "dateTimeType": "datetime" }, "readonly": 1, "tableWidth": 170, "sort": 300 },
+        { "name": "ElapsedMs", "label": "耗时(ms)", "type": "bigint", "component": "NumberText", "tab": "diagnostic", "readonly": 1, "tableWidth": 110, "sort": 310 },
+        { "name": "ErrorMessage", "label": "错误信息", "type": "mediumtext", "component": "Textarea", "tab": "diagnostic", "formWidth": 24, "readonly": 1, "tableWidth": 260, "sort": 320 }
+      ],
+      "indexes": [
+        { "name": "uk_mci_vision_request_no", "columns": ["RequestNo"], "unique": true, "purpose": "识别请求幂等" },
+        { "name": "idx_mci_vision_request_status_time", "columns": ["Status", "CreateTime"], "unique": false, "purpose": "识别状态轮询和时间线" },
+        { "name": "idx_mci_vision_request_subject_time", "columns": ["SubjectId", "CreateTime"], "unique": false, "purpose": "对象识别历史" }
+      ]
+    },
+    {
+      "name": "mci_vision_profile",
+      "description": "租户视觉识别策略，不保存供应商密钥；AI 密钥仍由 Microi.AI 受保护配置管理。",
+      "tabs": [
+        { "Id": "local", "Name": "本地匹配", "Sort": 10 },
+        { "Id": "ai", "Name": "AI回退", "Sort": 20 },
+        { "Id": "privacy", "Name": "节流与隐私", "Sort": 30 }
+      ],
+      "formBanner": {
+        "enabled": true,
+        "titleField": "Name",
+        "subtitleField": "ProfileKey",
+        "icon": "fas fa-sliders-h",
+        "tagFields": [{ "Field": "AiFallbackEnabled", "Label": "AI回退" }, { "Field": "Enabled", "Label": "状态" }],
+        "metrics": [{ "Field": "GeneralThreshold", "Label": "通用阈值" }, { "Field": "FaceThreshold", "Label": "人脸阈值" }, { "Field": "FrameIntervalMs", "Label": "取帧间隔", "Suffix": "ms" }]
+      },
+      "fields": [
+        { "name": "ProfileKey", "label": "策略Key", "type": "varchar(80)", "component": "Text", "tab": "local", "notEmpty": 1, "unique": 1, "tableWidth": 150, "sort": 10 },
+        { "name": "Name", "label": "策略名称", "type": "varchar(120)", "component": "Text", "tab": "local", "notEmpty": 1, "tableWidth": 180, "sort": 20 },
+        { "name": "GeneralModelKey", "label": "通用ONNX模型Key", "type": "varchar(100)", "component": "Text", "tab": "local", "defaultValue": "builtin-visual-fingerprint-v1", "notEmpty": 1, "tableWidth": 230, "sort": 30 },
+        { "name": "FaceModelKey", "label": "人脸ONNX模型Key", "type": "varchar(100)", "component": "Text", "tab": "local", "defaultValue": "builtin-visual-fingerprint-v1", "notEmpty": 1, "tableWidth": 230, "sort": 40 },
+        { "name": "GeneralThreshold", "label": "通用相似度阈值", "type": "decimal(18,6)", "component": "NumberText", "tab": "local", "defaultValue": "0.82", "notEmpty": 1, "tableWidth": 140, "sort": 50 },
+        { "name": "FaceThreshold", "label": "人脸相似度阈值", "type": "decimal(18,6)", "component": "NumberText", "tab": "local", "defaultValue": "0.86", "notEmpty": 1, "tableWidth": 140, "sort": 60 },
+        { "name": "TopK", "label": "候选TopK", "type": "int", "component": "NumberText", "tab": "local", "defaultValue": "5", "notEmpty": 1, "tableWidth": 100, "sort": 70 },
+        { "name": "CandidateLimit", "label": "最大候选样本数", "type": "int", "component": "NumberText", "tab": "local", "defaultValue": "1000", "notEmpty": 1, "tableWidth": 140, "sort": 80 },
+        { "name": "HnswEfSearch", "label": "HNSW检索深度", "type": "int", "component": "NumberText", "tab": "local", "defaultValue": "80", "notEmpty": 1, "tableWidth": 130, "sort": 81 },
+        { "name": "MinQualityScore", "label": "最低图片质量分", "type": "decimal(18,6)", "component": "NumberText", "tab": "local", "defaultValue": "0.05", "notEmpty": 1, "tableWidth": 140, "sort": 90 },
+        { "name": "AiFallbackEnabled", "label": "启用AI回退", "type": "int", "component": "Switch", "tab": "ai", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "启用" }, { "Key": "0", "Value": "关闭" }] }, "defaultValue": "1", "notEmpty": 1, "tableWidth": 120, "sort": 100 },
+        { "name": "FaceAiFallbackEnabled", "label": "允许人脸AI回退", "type": "int", "component": "Switch", "tab": "ai", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "启用" }, { "Key": "0", "Value": "关闭" }] }, "defaultValue": "1", "notEmpty": 1, "tableWidth": 140, "sort": 110 },
+        { "name": "AiModelId", "label": "Microi.AI模型Id", "type": "varchar(50)", "component": "Text", "tab": "ai", "placeholder": "留空时使用租户默认AI模型", "tableWidth": 180, "sort": 120 },
+        { "name": "AiModelName", "label": "AI模型备注", "type": "varchar(120)", "component": "Text", "tab": "ai", "tableWidth": 180, "sort": 130 },
+        { "name": "AiPrompt", "label": "AI业务补充提示", "type": "mediumtext", "component": "Textarea", "tab": "ai", "formWidth": 24, "placeholder": "只补充商品域或场景知识；不要填写密钥、人员身份或违法标签", "tableWidth": 260, "sort": 140 },
+        { "name": "FrameIntervalMs", "label": "视频取帧间隔(ms)", "type": "int", "component": "NumberText", "tab": "privacy", "defaultValue": "1800", "notEmpty": 1, "tableWidth": 150, "sort": 150 },
+        { "name": "TemporalWindowSize", "label": "连续投票窗口", "type": "int", "component": "NumberText", "tab": "privacy", "defaultValue": "5", "notEmpty": 1, "tableWidth": 130, "sort": 151 },
+        { "name": "TemporalMinimumVotes", "label": "最少一致帧数", "type": "int", "component": "NumberText", "tab": "privacy", "defaultValue": "3", "notEmpty": 1, "tableWidth": 130, "sort": 152 },
+        { "name": "TemporalMinimumConfidence", "label": "投票最低置信度", "type": "decimal(18,6)", "component": "NumberText", "tab": "privacy", "defaultValue": "0.55", "notEmpty": 1, "tableWidth": 150, "sort": 153 },
+        { "name": "RetainInputDays", "label": "通用输入保留天数", "type": "int", "component": "NumberText", "tab": "privacy", "defaultValue": "7", "notEmpty": 1, "tableWidth": 150, "sort": 160 },
+        { "name": "RetainFaceInput", "label": "保留人脸识别输入", "type": "int", "component": "Switch", "tab": "privacy", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "保留" }, { "Key": "0", "Value": "不保留" }] }, "defaultValue": "0", "notEmpty": 1, "tableWidth": 150, "sort": 170 },
+        { "name": "IsDefault", "label": "默认策略", "type": "int", "component": "Switch", "tab": "local", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "默认" }, { "Key": "0", "Value": "普通" }] }, "defaultValue": "0", "notEmpty": 1, "tableWidth": 100, "sort": 180 },
+        { "name": "Enabled", "label": "启用", "type": "int", "component": "Switch", "tab": "local", "configSource": { "sourceType": "KeyValue", "items": [{ "Key": "1", "Value": "启用" }, { "Key": "0", "Value": "停用" }] }, "defaultValue": "1", "notEmpty": 1, "tableWidth": 90, "sort": 190 }
+      ],
+      "indexes": [
+        { "name": "uk_mci_vision_profile_key", "columns": ["ProfileKey"], "unique": true, "purpose": "当前租户库内策略Key唯一" },
+        { "name": "idx_mci_vision_profile_default", "columns": ["IsDefault", "Enabled"], "unique": false, "purpose": "默认策略查询" }
+      ]
+    }
+  ],
+  "engines": [
+    {
+      "apiEngineKey": "platform-vision-runtime",
+      "apiName": "视觉引擎运行时",
+      "category": "视觉引擎",
+      "v8Limit": false,
+      "codeFile": "Microi.Server/Microi.Upgrade/Resource/platform-vision-runtime.js",
+      "functionDescription": "数据库样本优先的通用视觉识别、样本录入、结果查询与 AI 异步回退入口。",
+      "changeSummary": "v1.2.0 增加历史图片授权预览、人工纠错并可选入样本、生鲜冻品与新鲜度、预估价格及数据库/AI/人工分源结果。"
+    },
+    {
+      "apiEngineKey": "platform-vision-ai-worker",
+      "apiName": "视觉引擎AI后台任务",
+      "category": "视觉引擎",
+      "v8Limit": false,
+      "codeFile": "Microi.Server/Microi.Upgrade/Resource/platform-vision-ai-worker.js",
+      "functionDescription": "样本库未匹配后，通过持久后台任务调用 Microi.AI 视觉模型并更新结果。",
+      "changeSummary": "v1.1.0 在可靠大类兜底基础上，结构化判断生鲜冻品状态、新鲜度与价格区间，并为所有估计字段保留 AI 来源。"
+    },
+    {
+      "apiEngineKey": "platform-vision-custom-hook",
+      "apiName": "视觉引擎租户扩展Hook",
+      "category": "视觉引擎",
+      "v8Limit": false,
+      "codeFile": "Microi.Server/Microi.Upgrade/Resource/platform-vision-custom-hook.js",
+      "functionDescription": "视觉识别租户业务扩展点，仅接收最小非敏感元数据。",
+      "changeSummary": "新增视觉识别 CreateIfMissing 租户扩展点。"
+    },
+    {
+      "apiEngineKey": "platform-vision-category-options",
+      "apiName": "视觉分类下拉数据源",
+      "category": "视觉引擎",
+      "v8Limit": false,
+      "codeFile": "Microi.Server/Microi.Upgrade/Resource/platform-vision-category-options.js",
+      "functionDescription": "返回当前租户启用的视觉对象分类。",
+      "changeSummary": "新增视觉分类表单下拉数据源。"
+    },
+    {
+      "apiEngineKey": "platform-vision-subject-options",
+      "apiName": "视觉对象下拉数据源",
+      "category": "视觉引擎",
+      "v8Limit": false,
+      "codeFile": "Microi.Server/Microi.Upgrade/Resource/platform-vision-subject-options.js",
+      "functionDescription": "返回当前租户启用的视觉识别对象。",
+      "changeSummary": "新增视觉对象表单下拉数据源。"
+    }
+  ],
+  "events": [
+    {
+      "formEngineKey": "mci_vision_category",
+      "eventType": "SubmitBeforeServerV8",
+      "code": "if (V8.Form.ParentId) { var p=V8.FormEngine.GetFormData('mci_vision_category',{Id:V8.Form.ParentId,_SelectFields:['Id','Name']},V8.DbTrans); if(p.Code!==1)return {Code:0,Msg:'上级分类不存在。'}; if(String(p.Data.Id)===String(V8.Form.Id||''))return {Code:0,Msg:'分类不能选择自己作为上级。'}; V8.Form.ParentName=p.Data.Name; } else { V8.Form.ParentName=''; } return {Code:1};"
+    },
+    {
+      "formEngineKey": "mci_vision_subject",
+      "eventType": "SubmitBeforeServerV8",
+      "code": "if(V8.Form.ObjectType==='Person')V8.Form.RecognitionMode='Face'; var c=V8.FormEngine.GetFormData('mci_vision_category',{Id:V8.Form.CategoryId,_SelectFields:['Id','Name','Scope','Enabled']},V8.DbTrans); if(c.Code!==1||Number(c.Data.Enabled)!==1)return {Code:0,Msg:'请选择启用的对象分类。'}; if(V8.Form.RecognitionMode==='Face'&&c.Data.Scope!=='Face'&&c.Data.Scope!=='All')return {Code:0,Msg:'人脸对象必须选择人脸或全部识别域分类。'}; var p1=V8.Form.DefaultPriceMin===''||V8.Form.DefaultPriceMin==null?null:Number(V8.Form.DefaultPriceMin); var p2=V8.Form.DefaultPriceMax===''||V8.Form.DefaultPriceMax==null?null:Number(V8.Form.DefaultPriceMax); if((p1!=null&&(!isFinite(p1)||p1<0))||(p2!=null&&(!isFinite(p2)||p2<0)))return {Code:0,Msg:'参考价格必须为非负数。'}; if(p1!=null&&p2!=null&&p1>p2)return {Code:0,Msg:'参考价下限不能大于上限。'}; V8.Form.CategoryName=c.Data.Name; return {Code:1};"
+    },
+    {
+      "formEngineKey": "mci_vision_sample",
+      "eventType": "SubmitBeforeServerV8",
+      "code": "if(!V8.Form.EmbeddingBase64)return {Code:0,Msg:'请在“视觉引擎工作台”的样本录入区上传图片，系统会安全计算特征向量。'}; var s=V8.FormEngine.GetFormData('mci_vision_subject',{Id:V8.Form.SubjectId,_SelectFields:['Id','Name','CategoryId','CategoryName','RecognitionMode','Enabled']},V8.DbTrans); if(s.Code!==1||Number(s.Data.Enabled)!==1)return {Code:0,Msg:'识别对象不存在或已停用。'}; var f=V8.Form.FreshnessPercent===''||V8.Form.FreshnessPercent==null?null:Number(V8.Form.FreshnessPercent); if(f!=null&&(!isFinite(f)||f<0||f>100))return {Code:0,Msg:'新鲜度必须在 0 到 100 之间。'}; var p1=V8.Form.EstimatedPriceMin===''||V8.Form.EstimatedPriceMin==null?null:Number(V8.Form.EstimatedPriceMin); var p2=V8.Form.EstimatedPriceMax===''||V8.Form.EstimatedPriceMax==null?null:Number(V8.Form.EstimatedPriceMax); if((p1!=null&&(!isFinite(p1)||p1<0))||(p2!=null&&(!isFinite(p2)||p2<0)))return {Code:0,Msg:'预估价格必须为非负数。'}; if(p1!=null&&p2!=null&&p1>p2)return {Code:0,Msg:'预估价下限不能大于上限。'}; V8.Form.SubjectName=s.Data.Name; V8.Form.CategoryId=s.Data.CategoryId; V8.Form.CategoryName=s.Data.CategoryName; V8.Form.Mode=s.Data.RecognitionMode; return {Code:1};"
+    },
+    {
+      "formEngineKey": "mci_vision_profile",
+      "eventType": "SubmitBeforeServerV8",
+      "code": "var keys=['GeneralThreshold','FaceThreshold','MinQualityScore']; for(var i=0;i<keys.length;i++){var v=Number(V8.Form[keys[i]]); if(isNaN(v)||v<0||v>1)return {Code:0,Msg:keys[i]+' 必须在 0 到 1 之间。'};} var limit=Number(V8.Form.CandidateLimit||0); if(limit<1||limit>2000)return {Code:0,Msg:'候选集上限必须在 1 到 2000 之间。'}; var top=Number(V8.Form.TopK||0); if(top<1||top>20)return {Code:0,Msg:'候选返回数必须在 1 到 20 之间。'}; if(Number(V8.Form.IsDefault)===1)V8.FormEngine.UptFormDataByWhere('mci_vision_profile',{_Where:[['IsDefault','=',1],['Id','<>',V8.Form.Id||'00000000-0000-0000-0000-000000000000']],IsDefault:0},V8.DbTrans); return {Code:1};"
+    }
+  ],
+  "modules": [
+    { "name": "视觉引擎", "parentName": "系统引擎", "icon": "fas fa-eye", "display": 1, "appDisplay": 1, "hasChild": 1, "sort": 88 },
+    { "name": "识别工作台", "parentName": "视觉引擎", "openType": "MicroService", "microServiceKey": "microi-vision", "microServiceRoutePath": "/workbench", "icon": "fas fa-video", "display": 1, "appDisplay": 1, "hasChild": 0, "sort": 10 },
+    {
+      "name": "识别对象",
+      "parentName": "视觉引擎",
+      "table": "mci_vision_subject",
+      "icon": "fas fa-cube",
+      "display": 1,
+      "appDisplay": 1,
+      "hasChild": 0,
+      "sort": 20,
+      "listFields": ["ObjectNo", "Name", "CategoryId", "ObjectType", "RecognitionMode", "DefaultPriceMin", "DefaultPriceMax", "PriceUnit", "ReviewRequired", "Enabled", "CreateTime"],
+      "searchFields": ["ObjectNo", "Name", "CategoryId", "ObjectType", "RecognitionMode", "Enabled"],
+      "sortFields": ["Name", "CreateTime"],
+      "hiddenFields": ["CategoryName", "CoverImage", "Description", "Tags"],
+      "mobileFields": ["Name", "CategoryId", "RecognitionMode", "Enabled"],
+      "cardTitleFields": ["ObjectType", "RecognitionMode"],
+      "cardBottomFields": ["CreateTime"],
+      "defaultOrderBy": [{ "field": "CreateTime", "type": "DESC" }]
+    },
+    {
+      "name": "视觉样本库",
+      "parentName": "视觉引擎",
+      "table": "mci_vision_sample",
+      "icon": "fas fa-images",
+      "display": 1,
+      "appDisplay": 1,
+      "hasChild": 0,
+      "sort": 30,
+      "listFields": ["SampleNo", "SubjectName", "CategoryName", "Mode", "FrozenState", "FreshnessPercent", "EstimatedPriceMin", "EstimatedPriceMax", "PriceUnit", "ModelKey", "QualityScore", "Status", "EnrolledAt"],
+      "searchFields": ["SampleNo", "SubjectName", "CategoryName", "Mode", "ModelKey", "Status"],
+      "sortFields": ["QualityScore", "EnrolledAt", "CreateTime"],
+      "hiddenFields": ["SubjectId", "CategoryId", "ImagePath", "EmbeddingBase64", "SourceRequestId", "ErrorMessage"],
+      "mobileFields": ["SubjectName", "CategoryName", "Mode", "Status"],
+      "cardTitleFields": ["Mode", "Status"],
+      "cardBottomFields": ["QualityScore", "EnrolledAt"],
+      "defaultOrderBy": [{ "field": "CreateTime", "type": "DESC" }]
+    },
+    {
+      "name": "对象分类",
+      "parentName": "视觉引擎",
+      "table": "mci_vision_category",
+      "icon": "fas fa-layer-group",
+      "display": 1,
+      "appDisplay": 1,
+      "hasChild": 0,
+      "sort": 40,
+      "listFields": ["CategoryNo", "Name", "Scope", "ParentName", "Sort", "Enabled", "CreateTime"],
+      "searchFields": ["CategoryNo", "Name", "Scope", "ParentId", "Enabled"],
+      "sortFields": ["Sort", "Name", "CreateTime"],
+      "hiddenFields": ["ParentId", "Description"],
+      "mobileFields": ["Name", "Scope", "ParentName", "Enabled"],
+      "cardTitleFields": ["Scope", "Enabled"],
+      "cardBottomFields": ["Sort", "CreateTime"],
+      "defaultOrderBy": [{ "field": "Sort", "type": "ASC" }, { "field": "Name", "type": "ASC" }]
+    },
+    {
+      "name": "识别记录",
+      "parentName": "视觉引擎",
+      "table": "mci_vision_request",
+      "icon": "fas fa-history",
+      "display": 1,
+      "appDisplay": 1,
+      "hasChild": 0,
+      "sort": 50,
+      "listFields": ["RequestNo", "Mode", "Status", "MatchSource", "SubjectName", "CategoryName", "AiLabel", "FrozenState", "FreshnessPercent", "EstimatedPriceMin", "EstimatedPriceMax", "PriceUnit", "PriceSource", "Confidence", "ElapsedMs", "RequestedAt"],
+      "searchFields": ["RequestNo", "Mode", "Status", "MatchSource", "SubjectName", "CategoryName", "AiLabel", "RequestedAt"],
+      "sortFields": ["Confidence", "ElapsedMs", "RequestedAt", "CreateTime"],
+      "hiddenFields": ["FrameId", "StreamSessionId", "FrameSequence", "SubjectId", "CategoryId", "AiDescription", "AiCandidates", "InputFilePath", "InputSha256", "BackgroundTaskId", "DetectionsJson", "StabilityJson", "OriginalMatchSource", "SavedSampleId", "ErrorMessage"],
+      "mobileFields": ["SubjectName", "AiLabel", "Status", "MatchSource"],
+      "cardTitleFields": ["Status", "MatchSource", "Mode"],
+      "cardBottomFields": ["Confidence", "RequestedAt"],
+      "defaultOrderBy": [{ "field": "CreateTime", "type": "DESC" }]
+    },
+    {
+      "name": "识别配置",
+      "parentName": "视觉引擎",
+      "table": "mci_vision_profile",
+      "icon": "fas fa-sliders-h",
+      "display": 1,
+      "appDisplay": 1,
+      "hasChild": 0,
+      "sort": 60,
+      "listFields": ["ProfileKey", "Name", "GeneralModelKey", "GeneralThreshold", "FaceThreshold", "AiFallbackEnabled", "FrameIntervalMs", "IsDefault", "Enabled"],
+      "searchFields": ["ProfileKey", "Name", "GeneralModelKey", "FaceModelKey", "AiFallbackEnabled", "IsDefault", "Enabled"],
+      "sortFields": ["Name", "CreateTime"],
+      "hiddenFields": ["AiModelId", "AiPrompt", "HnswEfSearch", "TemporalWindowSize", "TemporalMinimumVotes", "TemporalMinimumConfidence"],
+      "mobileFields": ["Name", "AiFallbackEnabled", "IsDefault", "Enabled"],
+      "cardTitleFields": ["AiFallbackEnabled", "IsDefault", "Enabled"],
+      "cardBottomFields": ["FrameIntervalMs", "CreateTime"],
+      "defaultOrderBy": [{ "field": "IsDefault", "type": "DESC" }, { "field": "CreateTime", "type": "ASC" }]
+    }
+  ],
+  "permissions": [
+    {
+      "roleId": "admin",
+      "moduleNames": ["视觉引擎", "识别工作台", "识别对象", "视觉样本库", "对象分类", "识别记录", "识别配置"]
+    }
+  ],
+  "dataSources": [],
+  "pages": [],
+  "printTemplates": [],
+  "workflows": [],
+  "jobs": []
+}

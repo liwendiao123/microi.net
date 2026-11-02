@@ -1,0 +1,10 @@
+[
+  {
+    "path": "/workbench",
+    "name": "workbench",
+    "title": "视觉引擎工作台",
+    "sourceFile": "src/pages/WorkbenchRouter.vue",
+    "sort": 0,
+    "isHome": true
+  }
+]

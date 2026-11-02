@@ -32,7 +32,9 @@ export default {
             const table = this.$refs['diy-table-' + this.TableId];
             const root = table?.$el;
             const current = observers.get(this);
-            if (current?.root === root) {
+            // 首帧或卡片模式下 root 和 current 都可能缺失；undefined === undefined
+            // 不能视为已存在观察器，否则 mounted/updated 会访问空 current.observer。
+            if (current && current.root === root) {
                 current.observer.schedule();
                 return;
             }

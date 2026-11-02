@@ -403,6 +403,7 @@ export default {
         SearchField: "Search",
         CustomComponent: "Custom Component",
         MicroService: "Microservice",
+        MicroServiceDetails: "Microservice details",
         FrameworkRendered: "identified by the platform framework",
         OpenRenderSourceDetails: "View rendering source details",
         DismissRenderSourceBadge: "Dismiss the source badge for this page",

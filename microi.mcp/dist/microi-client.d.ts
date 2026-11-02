@@ -799,6 +799,8 @@ export declare class MicroiClient {
     recoverMiniMaxImageTask(taskId: string): Promise<ApiResponse>;
     /** 只读：当前租户实时可用的图像/视频/音乐/配音模型目录（含安全投影，不含密钥）。 */
     getMediaModels(): Promise<ApiResponse>;
+    /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
+    runAiRuntime(action: string, payload: Record<string, unknown>): Promise<ApiResponse>;
     /**
      * 只读：MiniMax Token Plan 官方额度回读。生成前先预检可避免多路并发把
      * 图片/视频窗口额度打满后再盲目排队。
@@ -819,6 +821,7 @@ export declare class MicroiClient {
         Url?: string;
         Sort?: number;
         Icon?: string;
+        IconClass?: string;
         SearchFieldIds?: string;
         TableDiyFieldIds?: string;
         DefaultOrderBy?: string;

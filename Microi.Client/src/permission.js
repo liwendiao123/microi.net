@@ -14,6 +14,7 @@ import { cancelRouteLoading, finishRouteLoading, startRouteLoading } from "@/uti
 import { createDynamicRouteRematch, shouldStartInitialRouteLoading, readRouteBootstrap, createRouteBootstrapError } from "@/router/navigation-state";
 import { getLegacySsoCapabilities, readLegacySsoCredential, withoutLegacySsoCredential, legacySsoTarget, isLegacySsoDeepLink } from "@/utils/sso-federation.js";
 import { waitForPlatformBootstrap } from "@/utils/runtime-endpoint-query.js";
+import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
 const whiteList = ["/login", "/auth-redirect", "/access-login", "/mci-redis-manager"]; // no redirect whitelist
 
 let legacySsoCapabilityCache = { osClient: "", expiresAt: 0, data: [] };
@@ -89,18 +90,6 @@ function isAuthenticationFailure(error) {
         || message.includes("请重新登录");
 }
 
-function normalizeIframeRouteUrl(url) {
-    if (!url) return url;
-    var rawUrl = String(url).trim();
-    if (rawUrl.startsWith("/iframe/")) {
-        rawUrl = rawUrl.replace("/iframe/", "");
-    }
-    try {
-        rawUrl = decodeURIComponent(rawUrl);
-    } catch (error) { }
-    return "/iframe/" + encodeURIComponent(rawUrl);
-}
-
 function getUserDefaultIndexUrl(user) {
     var value = user && user.DefaultIndexUrl ? String(user.DefaultIndexUrl).trim() : "";
     if (!value || /^(https?:)?\/\//i.test(value)) return "";
@@ -158,6 +147,15 @@ router.beforeEach(async (to, from, next) => {
         cancelRouteLoading();
         next(false);
         return;
+    }
+    // 旧登录页曾把 iframe URL 解码后回跳。先恢复单段编码，再匹配同一条授权菜单，
+    // 避免落入没有菜单标题的通用 iframe 路由；鉴权仍由后续标准守卫完成。
+    if (to.fullPath.startsWith("/iframe/")) {
+        const canonicalIframePath = normalizeIframeRouteUrl(to.fullPath);
+        if (canonicalIframePath !== to.fullPath) {
+            next({ path: canonicalIframePath, replace: true });
+            return;
+        }
     }
     // AI 应用主数据与管理入口已统一到应用商城。旧租户菜单、收藏夹或
     // 外部链接仍可能访问 /mci-ai-app，因此在权限和动态路由装载前做

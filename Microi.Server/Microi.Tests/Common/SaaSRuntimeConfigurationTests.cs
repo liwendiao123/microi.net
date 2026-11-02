@@ -320,6 +320,20 @@ public class SaaSRuntimeConfigurationTests
         var root = FindRepositoryRoot();
         var source = File.ReadAllText(Path.Combine(root,
             relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        if (relativePath.EndsWith("/install-microi-offline.sh", StringComparison.Ordinal))
+        {
+            // 离线包先完整校验，再委托同目录安装器；十项启动变量仍检查同一份真实编排。
+            const string verifyPackage = "python3 -I \"$ROOT/offline/verify.py\" \"$ROOT\"";
+            const string delegateInstaller = "bash \"$ROOT/install-microi.sh\"";
+            Assert.Contains(verifyPackage, source, StringComparison.Ordinal);
+            Assert.Matches(@"(?m)^bash ""\$ROOT/install-microi\.sh""\r?$", source);
+            Assert.DoesNotMatch(@"(?m)^\s*microi-install-api:\s*$", source);
+            Assert.True(source.IndexOf(verifyPackage, StringComparison.Ordinal)
+                < source.IndexOf(delegateInstaller, StringComparison.Ordinal),
+                "离线包完整校验必须早于统一安装器执行。");
+            source = File.ReadAllText(Path.Combine(
+                root, "数据库、案例、文档、资料", "install-microi.sh"));
+        }
         var block = Regex.Match(source,
             @"cat > ""\$\{APP_DIR\}/docker-compose\.yml"" <<EOF[\s\S]*?microi-install-api:\s*[\s\S]*?\n\s+environment:\s*(?<environment>[\s\S]*?)\n\s+volumes:");
         Assert.True(block.Success, "未找到 microi-install-api.environment 编排块。");
@@ -429,7 +443,13 @@ public class SaaSRuntimeConfigurationTests
         Assert.Contains("原始失败原因位于本汇总上方，脚本仍以非零状态退出", source);
         Assert.Contains("OCR SaaS 配置: 未完成", source);
         Assert.Contains("exit \"${exit_code}\"", source);
-        Assert.Contains("mysql --default-character-set=utf8mb4", source);
+        // 外部连接先读受保护配置，容器内强制 TCP；两条路径都必须显式保留 utf8mb4。
+        Assert.Contains(
+            "exec mysql --defaults-extra-file=\"$config\" --default-character-set=utf8mb4 \"$@\"",
+            source, StringComparison.Ordinal);
+        Assert.Contains(
+            "exec mysql --protocol=TCP --host=127.0.0.1 --default-character-set=utf8mb4 \"$@\"",
+            source, StringComparison.Ordinal);
         Assert.Contains("MICROI_SCHEDULES_PAUSED", source);
         Assert.Contains("定时任务已全部暂停并回读一致", source);
         Assert.Contains("normalize_postgresql_bit_storage()", source, StringComparison.Ordinal);
@@ -660,7 +680,10 @@ public class SaaSRuntimeConfigurationTests
         Assert.Contains("mkdir: Permission denied", dockerDocument);
         Assert.DoesNotContain("APP_DIR=/microi/compose/microi-install-app", dockerDocument);
 
-        var quickCommands = dockerDocument.IndexOf("### ⭐ 最重要的 3 条命令", StringComparison.Ordinal);
+        // 文档可调整层级和装饰；仍要求真实标题存在，并严格保留安装、修复、移除与资源保护的顺序。
+        var quickHeading = Regex.Match(dockerDocument, @"(?m)^#{2,3} (?:⭐ )?最重要的 3 条命令(?:\s|$)");
+        Assert.True(quickHeading.Success, "Docker 文档必须在标题中突出三条关键命令。");
+        var quickCommands = quickHeading.Index;
         var installCommand = dockerDocument.IndexOf("bash install-microi.sh", quickCommands, StringComparison.Ordinal);
         var repairCommand = dockerDocument.IndexOf("bash install-microi.sh --repair-app", installCommand, StringComparison.Ordinal);
         var removeCommand = dockerDocument.IndexOf(

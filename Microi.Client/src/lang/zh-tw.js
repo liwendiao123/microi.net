@@ -17,6 +17,7 @@ const Msg = {
     Home: "首頁",
     CustomComponent: "定製元件",
     MicroService: "微服務",
+    MicroServiceDetails: "微服務詳情",
     FrameworkRendered: "由平台框架標識",
     OpenRenderSourceDetails: "查看渲染來源詳情",
     DismissRenderSourceBadge: "關閉目前頁面的來源標識",

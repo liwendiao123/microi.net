@@ -1,5 +1,5 @@
 import { z } from 'zod';
-const jsonRecordSchema = z.record(z.unknown());
+const jsonRecordSchema = z.record(z.string(), z.unknown());
 function textResult(text, isError = false) {
     return { content: [{ type: 'text', text }], isError };
 }

@@ -18,6 +18,7 @@ description: Microi 安装、部署、升级和本地运行指南。用于吾码
 - 完全断网核心 ZIP、宿主工具和验收：`references/offline-installer.md`
 
 - 部署方式、依赖、配置和验收矩阵：`references/deployment-matrix.md`
+- 完全断网核心 ZIP、宿主工具和验收：`references/offline-installer.md`
 - 系统级交付与 MCP：`../microi-system-delivery/SKILL.md`
 - 文件/对象存储：`../v8-file-upload/SKILL.md`
 - 数据库模型：`../microi-db-schema/SKILL.md`
@@ -41,6 +42,15 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 ## 发布测试范围
 
 ### 普通吾码发布固定流程（30 分钟）
+
+`PlatformRelease` 在同一原入口先执行 C# 编译及组件测试，再执行原有四组 Node 回归；
+编译或组件失败立即停止该候选，所有已选 Node 组、断言与最终证据门禁继续保留。
+
+测试失败后修复源码，且原会话尚无任何成功阶段/渠道时，可显式使用同一入口
+`--resume=<原会话绝对路径> --refreeze-unaccepted-candidate`。原生检查确认旧候选证据
+未改动、没有已封存测试/构建或已接受上传后，保留旧候选和原始 TRX/TAP，归档候选
+指纹到同一会话历史，再以原版本、渠道和累计起点重新冻结并执行完整门禁。
+此开关不能复用失败测试，也不能重写已有成功阶段；默认续发仍严格拒绝源码漂移。
 
 收到“发布吾码”“完整正式发布”“一键发布”时，默认执行根目录 `Microi一键编译发布.sh --platform-release`（默认完整选项）：新版本号按原规则 +1 一次，NuGet、API Docker、PC Docker、官方网站文档及其 Docker 全部发布。官网不再是可选追加项；只有用户明确要求“仅前端/仅后端/仅官网”等局部发布时才缩小范围。完整入口使用 `PlatformRelease` 执行常规 Microi.Tests（平台单元/组件，不自动追加 Full 专项）、吾码前端通用 Node 测试、真实接口检查与最终加密产物启动/运行冒烟；扩展浏览器验收仅在显式传入 `--platform-frontend-tests` 时追加。真实付费 AI、鸿地/JUNCHI、XJY 等指定客户数据专项和 SQL Server 等独立提供商专项默认不纳入，不再逐次询问；只有用户另行明确要求专项时才执行，回执逐项列为“不适用/未执行”，不能冒充通过。独立商城应用、OpenClaw 等应用源码专项由各自入口执行，不作为平台发布前置；平台 SDK、商城协议、安装器、SaaS 与工作流通用回归继续保留。Microi Code/Agent 是独立产品，不混入吾码平台测试与发行。
 
@@ -330,6 +340,7 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 
 - 官方七种空库发布后逐一记录 ZIP SHA-256/大小并纳入原生公开副本。安装器通过固定 Database 枚举的只读选择器解析当前 NAS 地址，正文先 hub.microi.net、失败再 CDN；NAS 及仍带当前证明的 CDN 必须校验 SHA/大小，不将过期缓存导入为最新版。自定义 ZIP 不改下载来源。
 - 空库初始登录密码只用宿主 CSPRNG 派生的六位随机数字，登录页提示和加密存储使用同一值；AuthSecret 独立保持高熵。不得缩短数据库/Redis/MinIO 凭据或改变恢复库密码。制作任务成功、CDN/NAS 回读和各数据库实际导入分别记录。
+- 空库应用清理必须以平台基础表为保护边界：历史业务包误声明 diy_lang、组件、角色等核心字典表时，V8 与原生清理均不得将其作为应用表删除。脱敏发生失败并清理临时库后，新的生成请求须从 Prepare 开始；不得把原 Sanitize 检查点当成已有临时库继续。
 
 - PostgreSQL 导出中的 V8、默认值和注释使用显式 `E'…'` 字符串，同时转义反斜杠、引号、
   物理换行及控制字符。分别在 `standard_conforming_strings=on/off` 中完整导入，回读代码

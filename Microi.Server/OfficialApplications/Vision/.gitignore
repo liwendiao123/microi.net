@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.microi-micro-app-sync.json
+.sync-seg-*
+sync-source-files.json
+
+
+!package-lock.json
+__pycache__/
+*.pyc
+.runtime/
+*.key
+.env*

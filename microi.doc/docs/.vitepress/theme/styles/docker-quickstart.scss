@@ -1,0 +1,28 @@
+// 部署页首屏只强调安装、更新和移除；所有额外说明由可访问 details 按需展开。
+.mci-docker-guide {
+  .mci-docker-commands { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:22px 0; }
+  .mci-docker-command { position:relative; min-width:0; padding:20px 16px 10px; border:1px solid var(--vp-c-divider); border-radius:14px; background:var(--vp-c-bg-soft); box-shadow:0 4px 16px #18223706; }
+  .mci-docker-command__number { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:10px; color:var(--vp-c-brand-1); background:var(--vp-c-brand-soft); font-size:12px; font-weight:700; letter-spacing:1px; }
+  .mci-docker-command h3 { margin:14px 0 8px; padding:0; border:0; font-size:19px; }
+  .mci-docker-command p { font-size:13px; line-height:1.7; min-height:44px; margin:8px 0 14px; }
+  .mci-docker-command div[class*='language-'] { margin:0 -6px; border-radius:10px; }
+  .mci-docker-command pre { padding:40px 16px 18px!important; white-space:pre; overflow:auto; }
+  .mci-docker-command code { font-size:12px; white-space:pre; overflow-wrap:normal; }
+  .mci-docker-command .line { white-space:pre; }
+  .mci-docker-command .line-numbers-wrapper { display:none; }
+  .mci-docker-command button.copy { opacity:1!important; transform:none; width:76px; background-image:none!important; color:var(--vp-c-text-1); background-color:var(--vp-c-bg-soft); }
+  .mci-docker-command button.copy::before { content:'复制命令'; font-size:12px; }
+  .mci-docker-command button.copy.copied::before { content:'已复制'; }
+  table th:first-child, table td:first-child { min-width:70px; white-space:nowrap; }
+  .mci-docker-command.is-remove { border-color:var(--vp-c-danger-3); }
+  .mci-docker-command.is-remove .mci-docker-command__number { color:var(--vp-c-danger-1); background:var(--vp-c-danger-soft); }
+  .mci-docker-checklist { padding:8px 18px; border:1px solid var(--vp-c-divider); border-radius:12px; }
+  .mci-docker-checklist p { margin:10px 0; font-size:13px; }
+  .mci-docker-detail { margin:12px 0; border:1px solid var(--vp-c-divider); border-radius:12px; padding:0 18px; background:var(--vp-c-bg); }
+  .mci-docker-detail > summary { cursor:pointer; padding:17px 0; color:var(--vp-c-text-1); font-size:14px; font-weight:600; }
+  .mci-docker-detail > summary:hover { color:var(--vp-c-brand-1); }
+  .mci-docker-detail > summary:focus-visible { outline:2px solid var(--vp-c-brand-1); outline-offset:4px; border-radius:4px; }
+  .mci-docker-detail[open] { padding-bottom:16px; }
+  .mci-docker-detail[open] > summary { border-bottom:1px solid var(--vp-c-divider); margin-bottom:16px; }
+  @media(max-width:959px) { .mci-docker-commands { grid-template-columns:1fr; } .mci-docker-command p {min-height:0;} .mci-docker-command code {font-size:12px;} }
+}

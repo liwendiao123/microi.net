@@ -44,7 +44,7 @@ function runFixture(kind, mode = 'PlatformRelease', inheritedEnvironment = {}, a
     fs.writeFileSync(driver, `﻿$ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 function Record-Command($name,$values) {
-  [IO.File]::AppendAllText($env:PLATFORM_FIXTURE_COMMANDS,(@{name=$name;args=@($values)}|ConvertTo-Json -Compress)+[Environment]::NewLine)
+  [IO.File]::AppendAllText($env:PLATFORM_FIXTURE_COMMANDS,(@{name=$name;args=@($values);artifactsPath=$env:ArtifactsPath;useArtifactsOutput=$env:UseArtifactsOutput}|ConvertTo-Json -Compress)+[Environment]::NewLine)
 }
 function Get-CimInstance { [pscustomobject]@{TotalVisibleMemorySize=33554432;FreePhysicalMemory=16777216} }
 function node {
@@ -68,6 +68,7 @@ function npm { Record-Command 'npm' $args; throw 'Code/Agent must not run during
 function dotnet {
   Record-Command 'dotnet' $args
   $global:LASTEXITCODE=0
+  if ($args[0] -eq 'build' -and $env:PLATFORM_FIXTURE_KIND -eq 'compile-fail') { $global:LASTEXITCODE=31; return }
   if ($args[0] -eq 'build' -and $env:PLATFORM_FIXTURE_KIND -eq 'cleanup-fail') {
     New-Item -ItemType Directory -Path (Join-Path $env:ArtifactsPath '.git') | Out-Null
   }
@@ -113,6 +114,18 @@ test('PlatformRelease executes platform regressions and returns scoped evidence 
   assert.match(receipt.dotnet.trxSha256,/^[a-f0-9]{64}$/);assert.match(receipt.node.reportSha256,/^[a-f0-9]{64}$/);
   assert.equal(matrix.scope,'PlatformRelease');assert.equal(cleanup.cleaned,true);assert.equal(artifactExists,false);
   assert.deepEqual(calls.filter(row=>row.args[1]==='freeze-platform'||row.args[1]==='verify-platform').map(row=>row.args[1]),['freeze-platform','verify-platform']);
+  assert.ok(calls.findIndex(row=>row.name==='dotnet'&&row.args[0]==='test') < calls.findIndex(row=>String(row.args[0]).endsWith('run-node-regressions.mjs')));
+  const nodeGroup = calls.find(row=>String(row.args[0]).endsWith('run-node-regressions.mjs'));
+  assert.equal(nodeGroup.artifactsPath,process.env.ArtifactsPath??null,'Node fixture builds must not inherit the component artifact directory');
+  assert.equal(nodeGroup.useArtifactsOutput,process.env.UseArtifactsOutput??null);
+  assert.ok(component.artifactsPath,'component builds still require isolated artifacts');
+});
+
+for(const kind of ['compile-fail','test-fail'])test(`C# ${kind} stops before lengthy Node groups and preserves a failed gate`,()=>{
+  const {result,calls,receipt,matrix,cleanup}=runFixture(kind);
+  assert.notEqual(result.status,0);assert.equal(receipt,null);assert.equal(matrix,null);
+  assert.equal(calls.some(row=>String(row.args[0]).endsWith('run-node-regressions.mjs')),false);
+  assert.equal(cleanup.cleaned,true);
 });
 
 test('局部 V8 目录不引入六业务应用前置，平台 Managed V8 与 CDN 安全回归仍执行', () => {

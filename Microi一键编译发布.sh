@@ -134,6 +134,7 @@ MICROI_PLATFORM_FRONTEND_TESTS=false
 MICROI_REQUESTED_RELEASE_VERSION=""
 MICROI_RELEASE_VERSION_EXPLICIT=false
 MICROI_RELEASE_RESUME=""
+MICROI_RELEASE_REFREEZE_UNACCEPTED=false
 MICROI_RELEASE_SESSION=""
 if [ "${1:-}" = "--full-only" ]; then
     MICROI_FULL_ONLY=true
@@ -150,6 +151,7 @@ for _release_argument in "$@"; do
             [ -n "$MICROI_RELEASE_RESUME" ] || { echo "--resume 必须指定原发布会话 JSON。" >&2; exit 1; }
             MICROI_COMPLETE_PLATFORM_RELEASE=true ;;
         --resume) echo "请使用 --resume=<原发布会话JSON>；不要截取或改写原脚本续发。" >&2; exit 1 ;;
+        --refreeze-unaccepted-candidate) MICROI_RELEASE_REFREEZE_UNACCEPTED=true ;;
         --full-only) MICROI_FULL_ONLY=true ;;
         --platform-frontend-tests) MICROI_PLATFORM_FRONTEND_TESTS=true ;;
         --docker-only-hotfix) MICROI_DOCKER_ONLY_HOTFIX=true ;;
@@ -173,6 +175,10 @@ for _release_argument in "$@"; do
         exit 1
     fi
 done
+if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] && [ -z "$MICROI_RELEASE_RESUME" ]; then
+    echo "--refreeze-unaccepted-candidate 必须与原 --resume 会话一起使用。" >&2
+    exit 1
+fi
 if [ "$MICROI_FULL_ONLY" = true ] && [ "$MICROI_PLATFORM_FRONTEND_TESTS" = true ]; then
     echo "--full-only 已包含深度浏览器范围，不能叠加 --platform-frontend-tests。" >&2
     exit 1
@@ -1252,6 +1258,11 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
         node "$MICROI_RELEASE_SESSION_TOOL" plan "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "原发布渠道或配置已变化。"
         _resume_candidate=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" candidate) || print_fail "原候选无效。"
+        if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; then
+            node "$MICROI_RELEASE_SESSION_TOOL" invalidate-unaccepted-candidate "$MICROI_RELEASE_SESSION" || print_fail "已有成功阶段或原证据异常，不能重新冻结候选。"
+            _resume_candidate=""
+            print_warning "旧失败候选已原样保留；沿用本会话版本、渠道和累计起点，重新准备并完整验收修复后的输入。"
+        fi
     else
         MICROI_RELEASE_SESSION="$MICROI_RELEASE_GATE_DIR/session-${START_TIME}-$$.json"
         node "$MICROI_RELEASE_SESSION_TOOL" init "$MICROI_RELEASE_SESSION" "$PWD" "$VERSION" "$START_TIME" "$MICROI_RELEASE_TIMING_FILE" "$MICROI_RELEASE_GATE_DIR" "$_session_plan" || print_fail "无法建立本轮发布会话。"
@@ -1294,6 +1305,9 @@ if [ "$PUBLISH_DOC" = true ]; then
     (cd microi.doc && run_release_command node scripts/check-open-source-links.mjs)
     # 只核对分发输入，不执行 Agent 产品测试；缺件必须在整套回归前暴露。
     run_release_command node --test --test-name-pattern='workspace Skills and the packaged Codex plugin carry the same rules' microi.doc/tests/microservice-docs.test.mjs
+    # 合并后的正文及全部已注册内嵌快照必须在耗时回归前一致，不能只检查生成文件存在。
+    run_release_command node microi.skills/scripts/validate-progressive-disclosure.mjs
+    run_release_command node microi.skills/scripts/sync-embedded-skills.mjs --all-registered --check
 fi
 
 # 前端资源预检必须发生在版本号、升级资源和其它源码变更之前。

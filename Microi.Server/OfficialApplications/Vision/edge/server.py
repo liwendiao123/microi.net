@@ -1,0 +1,683 @@
+"""受信视觉边缘节点：只解码/推理/短期媒体，不决定考勤或员工权限。"""
+import argparse, asyncio, base64, hashlib, hmac, json, math, os, pathlib, re, secrets, shutil, sqlite3, subprocess, time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, contextmanager
+import cv2
+import httpx
+import numpy as np
+import onnxruntime as ort
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse,Response
+import imageio_ffmpeg
+from PIL import Image
+from io import BytesIO
+import rtdetr
+import rfdetr
+from urllib.parse import urlsplit
+
+EXPECTED_YOLOX='c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063'
+YOLOX_MODELS={EXPECTED_YOLOX:'yolox-s-coco-0.1.1rc0','7860ae79de6c89a3c1eb72ae9a2756c0ccfbe04b7791bb5880afabd97855a411':'yolox-l-coco-0.1.1rc0'}
+FACE_HASHES={'face_detection_yunet_2023mar.onnx':'8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4','face_recognition_sface_2021dec.onnx':'0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79'}
+MAX_UPLOAD=8*1024**3
+POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
+MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
+CONFIG={}
+SESSION=None
+FACE_DETECTOR=None
+FACE_RECOGNIZER=None
+INFER_LOCK=asyncio.Lock()
+REVIEW_LOCK=asyncio.Lock()
+REVIEW_FRAMES={}
+MEDIA_SEGMENTS={}
+
+@contextmanager
+def db():
+    conn=sqlite3.connect(CONFIG['data']/ 'media.sqlite',timeout=20)
+    conn.row_factory=sqlite3.Row
+    try:
+        with conn:yield conn
+    finally:conn.close()
+
+def init_storage():
+    CONFIG['data'].mkdir(parents=True,exist_ok=True)
+    with db() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, tenant TEXT, owner TEXT, name TEXT, status TEXT, error TEXT, created REAL, duration REAL, frames INTEGER, source TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS tickets(hash TEXT PRIMARY KEY, media TEXT, expires REAL)')
+        c.execute('CREATE TABLE IF NOT EXISTS stream_tickets(hash TEXT PRIMARY KEY, stream TEXT, expires REAL)')
+        # 硬中断只使正在处理的作业可诊断失败，不伪造转码完成；源文件保留供原记录重试。
+        c.execute("UPDATE media SET status='Failed',error='节点重启，转码未完成' WHERE status IN ('Receiving','Processing')")
+
+async def identity(request):
+    actor=request.scope.get('vision_relay_actor')
+    if actor:
+        # 只接受同进程中继适配器注入的可信scope；互联网请求无法设置ASGI scope。
+        request.state.user=actor
+        return str(actor['Id'])
+    token=request.headers.get('authorization','')
+    if token.lower().startswith('bearer '):token=token[7:]
+    tenant=request.headers.get('osclient','')
+    if not token or tenant.lower()!=CONFIG['tenant'].lower(): raise HTTPException(401,'请使用当前租户有效登录态')
+    async with httpx.AsyncClient(timeout=10) as client:
+        r=await client.post(CONFIG['api']+'/apiengine/platform-current-user',headers={'Authorization':'Bearer '+token,'osclient':CONFIG['tenant'],'apiengine':'1'},json={})
+    try:
+        body=r.json(); user=body.get('Data') or {}
+        if isinstance(user.get('CurrentUser'),dict): user=user['CurrentUser']
+        if body.get('Code')!=1 or not user.get('Id'): raise ValueError()
+    except (ValueError,TypeError): raise HTTPException(401,'平台会话已失效')
+    request.state.user=user
+    if r.headers.get('authorization'):request.state.renewed_token=r.headers['authorization']
+    return str(user['Id'])
+
+def admin(request):
+    try:return float(getattr(request.state,'user',{}).get('Level',0) or 0)>=9999
+    except (TypeError,ValueError):return False
+
+def permitted_stream(stream,request):
+    user=getattr(request.state,'user',{});roles=set(re.findall(r'[A-Za-z0-9_-]+',str(user.get('RoleIds',''))))
+    # 默认仅管理员可读取工厂共用监控，显式用户/角色仍沿用DiyToken身份目录。
+    return admin(request) or str(user.get('Id','')) in stream.get('allowedUserIds',[]) or bool(roles.intersection(stream.get('allowedRoleIds',[])))
+
+def owned(asset_id,owner):
+    with db() as c: row=c.execute('SELECT * FROM media WHERE id=? AND tenant=? AND owner=?',(asset_id,CONFIG['tenant'],owner)).fetchone()
+    if not row: raise HTTPException(404,'当前用户没有该媒体')
+    return dict(row)
+
+def load_model():
+    global SESSION,FACE_DETECTOR,FACE_RECOGNIZER
+    model=CONFIG['model']
+    with model.open('rb') as weight:digest=hashlib.file_digest(weight,'sha256').hexdigest()
+    known={**YOLOX_MODELS,rtdetr.MODEL_SHA256:rtdetr.MODEL_KEY,rfdetr.MODEL_SHA256:rfdetr.MODEL_KEY}
+    if digest not in known:raise RuntimeError('检测权重SHA-256不匹配')
+    CONFIG['detector_key']=known[digest]
+    opts=ort.SessionOptions();opts.intra_op_num_threads=4
+    available=ort.get_available_providers();requested=CONFIG.get('provider','auto')
+    if requested=='cuda' and hasattr(ort,'preload_dlls'):ort.preload_dlls(directory='')
+    provider={'directml':'DmlExecutionProvider','cuda':'CUDAExecutionProvider','cpu':'CPUExecutionProvider'}.get(requested)
+    if provider and provider not in available:raise RuntimeError('指定推理提供程序尚未安装：'+requested)
+    provider=provider or next((p for p in ('DmlExecutionProvider','CUDAExecutionProvider','CPUExecutionProvider') if p in available))
+    if provider=='DmlExecutionProvider':opts.enable_mem_pattern=False;opts.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
+    SESSION=ort.InferenceSession(str(model),sess_options=opts,providers=list(dict.fromkeys([provider,'CPUExecutionProvider'])))
+    CONFIG['active_providers']=SESSION.get_providers()
+    if provider not in CONFIG['active_providers']:raise RuntimeError('指定加速程序初始化失败，不能静默退回CPU冒充GPU运行')
+    face_root=CONFIG.get('face_models')
+    if face_root:
+        for name,digest in FACE_HASHES.items():
+            with (face_root/name).open('rb') as weight:
+                if hashlib.file_digest(weight,'sha256').hexdigest()!=digest:raise RuntimeError('人脸模型SHA-256不匹配')
+        FACE_DETECTOR=cv2.FaceDetectorYN.create(str(face_root/'face_detection_yunet_2023mar.onnx'),'',(320,320),.9,.3,100)
+        FACE_RECOGNIZER=cv2.FaceRecognizerSF.create(str(face_root/'face_recognition_sface_2021dec.onnx'),'')
+
+def extract_faces(encoded,detections=None):
+    if FACE_DETECTOR is None or FACE_RECOGNIZER is None:raise ValueError('尚未安装人脸模型')
+    image=decode_image(encoded)
+    if image is None:raise ValueError('无效图片')
+    h,w=image.shape[:2];regions=[(0,0,w,h,0)] if detections is None else []
+    if detections is not None:
+        for index,d in enumerate(detections):
+            if d['label']!='person':continue
+            b=d['box'];x=max(0,int(b['x']*w));y=max(0,int(b['y']*h));rw=min(w-x,int(b['w']*w));rh=min(h-y,int(b['h']*h*.55))
+            if min(rw,rh)>=80:regions.append((x,y,rw,rh,index))
+    faces=[]
+    for x,y,rw,rh,index in regions[:30]:
+        crop=image[y:y+rh,x:x+rw];scale=min(320/rw,320/rh);small=np.zeros((320,320,3),np.uint8);small[:int(rh*scale),:int(rw*scale)]=cv2.resize(crop,(int(rw*scale),int(rh*scale)))
+        _,found=FACE_DETECTOR.detect(small)
+        if found is None:continue
+        for face in found:
+            face=face.copy();face[:14]/=scale
+            if face[2]<80 or face[3]<80:continue
+            # 低分辨率/运动模糊和侧脸不生成可用于身份匹配的模板。
+            aligned=FACE_RECOGNIZER.alignCrop(crop,face)
+            if cv2.Laplacian(cv2.cvtColor(aligned,cv2.COLOR_BGR2GRAY),cv2.CV_64F).var()<40:continue
+            feature=FACE_RECOGNIZER.feature(aligned).reshape(-1).astype(float);norm=np.linalg.norm(feature)
+            if not np.isfinite(norm) or norm<1e-6:continue
+            faces.append({'index':index,'embedding':(feature/norm).tolist()})
+    return faces
+
+async def signed_backend(request,payload):
+    payload.update(owner=await identity(request),tenant=CONFIG['tenant'],wallTimeMs=round(time.time()*1000),model='opencv-sface-2021dec')
+    observation=json.dumps(payload,ensure_ascii=False,separators=(',',':'));signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode()
+    if request.scope.get('vision_relay_actor'):
+        return {'__backend':{'Action':payload['action'],'Observation':observation,'Signature':signature}}
+    async with httpx.AsyncClient(timeout=30) as client:
+        r=await client.post(CONFIG['api']+'/apiengine/platform-vision-monitor',headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
+    body=r.json()
+    if body.get('Code')!=1:raise HTTPException(400,body.get('Msg','人脸模板服务失败'))
+    return body.get('Data') or {}
+
+def decode_image(encoded):
+    if not isinstance(encoded,str) or len(encoded)>12*1024**2: raise ValueError('图片编码超限')
+    raw=base64.b64decode(encoded,validate=True)
+    try:
+        with Image.open(BytesIO(raw)) as header:
+            if header.width*header.height>32*1024**2 or max(header.size)>8192:raise ValueError('图片像素超限')
+    except (OSError,Image.DecompressionBombError) as e:raise ValueError('图片格式或像素无效') from e
+    image=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
+    if image is None or image.size>32*1024**2: raise ValueError('无效或超大图像')
+    return image
+
+def infer_image(encoded):
+    image=decode_image(encoded);h,w=image.shape[:2]
+    result=infer_pixels(image)
+    # 车间宽景中的人物只占几十像素；重叠分块保留小目标细节，再在原图坐标统一NMS。
+    if w>=1280:
+        size=min(960,h,w)
+        xs=sorted(set([0,max(0,(w-size)//2),max(0,w-size)]));ys=sorted(set([0,max(0,h-size)]))
+        for y in ys:
+            for x in xs:
+                tile=infer_pixels(image[y:y+size,x:x+size])
+                for detection in tile['detections']:
+                    box=detection['box'];box.update(x=(x+box['x']*size)/w,y=(y+box['y']*size)/h,w=box['w']*size/w,h=box['h']*size/h)
+                    result['detections'].append(detection)
+    merged=[]
+    for label in ('person','cell phone'):
+        group=[d for d in result['detections'] if d['label']==label]
+        boxes=[[d['box'][k] for k in ('x','y','w','h')] for d in group]
+        threshold=.5 if label=='person' and (CONFIG.get('detector_key','').startswith('yolox-l') or CONFIG.get('detector_key') in (rtdetr.MODEL_KEY,rfdetr.MODEL_KEY)) else .35
+        keep=cv2.dnn.NMSBoxes(boxes,[d['score'] for d in group],threshold,.45) if group else []
+        merged.extend(group[int(i)] for i in np.array(keep).reshape(-1))
+    gray=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY);usable=float(gray.std())>2 and cv2.Laplacian(gray,cv2.CV_32F).var()>3
+    partial=[d for d in merged if d['label']=='person' and rtdetr.partial_body(d['box'],w,h)]
+    merged=[d for d in merged if d not in partial]
+    # 近镜头局部肢体不等于一个已确认人员，也不能当“无人”计一次离岗。
+    valid=bool(usable and not partial)
+    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable')
+    return result
+
+def infer_pixels(image):
+    if CONFIG.get('detector_key')==rfdetr.MODEL_KEY:
+        h,w=image.shape[:2]
+        return {'detections':rfdetr.infer(SESSION,image),'width':w,'height':h,'model':rfdetr.MODEL_KEY,'behaviorModelReady':bool(CONFIG.get('ollama'))}
+    if CONFIG.get('detector_key')==rtdetr.MODEL_KEY:
+        h,w=image.shape[:2]
+        return {'detections':rtdetr.infer(SESSION,image),'width':w,'height':h,'model':rtdetr.MODEL_KEY,'behaviorModelReady':bool(CONFIG.get('ollama'))}
+    h,w=image.shape[:2]; ratio=min(640/w,640/h)
+    # 官方YOLOX ONNX输入是0..255的BGR，采用左上对齐letterbox；不能套用常见RGB/255预处理。
+    tensor=np.full((640,640,3),114,np.float32)
+    tensor[:int(h*ratio),:int(w*ratio)]=cv2.resize(image,(int(w*ratio),int(h*ratio)))
+    output=SESSION.run(None,{SESSION.get_inputs()[0].name:tensor.transpose(2,0,1)[None]})[0][0].copy()
+    grids=[];strides=[]
+    for stride in (8,16,32):
+        yy,xx=np.meshgrid(np.arange(640//stride),np.arange(640//stride),indexing='ij')
+        grids.append(np.stack((xx,yy),axis=2).reshape(-1,2));strides.extend([stride]*((640//stride)**2))
+    stride=np.array(strides)[:,None]
+    output[:,:2]=(output[:,:2]+np.concatenate(grids))*stride
+    output[:,2:4]=np.exp(np.clip(output[:,2:4],-15,15))*stride
+    classes=output[:,5:].argmax(axis=1);scores=output[:,4]*output[np.arange(len(output)),classes+5]
+    ids=np.where((scores>=.12)&np.isin(classes,[0,67]))[0];boxes=[];kept=[]
+    for idx in ids:
+        cx,cy,bw,bh=output[idx,:4]/ratio
+        boxes.append([float(cx-bw/2),float(cy-bh/2),float(bw),float(bh)])
+    for cls in (0,67):
+        selected=[i for i,idx in enumerate(ids) if classes[idx]==cls]
+        if not selected: continue
+        keep=cv2.dnn.NMSBoxes([boxes[i] for i in selected],[float(scores[ids[i]]) for i in selected],.12,.45)
+        kept.extend(selected[int(i)] for i in np.array(keep).reshape(-1))
+    detections=[]
+    for i in kept[:100]:
+        idx=ids[i];x,y,bw,bh=boxes[i];x1=max(0,x)/w;y1=max(0,y)/h;x2=min(w,x+bw)/w;y2=min(h,y+bh)/h
+        if x2<=x1 or y2<=y1: continue
+        detections.append({'label':'person' if classes[idx]==0 else 'cell phone','score':round(float(scores[idx]),5),'box':{'x':x1,'y':y1,'w':x2-x1,'h':y2-y1},'helmet':None,'phoneUse':None,'photographing':None,'behaviorScore':None,'identityQuality':'Unknown'})
+    return {'detections':detections,'width':w,'height':h,'model':CONFIG.get('detector_key','yolox-s-coco-0.1.1rc0'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
+
+async def behavior(image,detected):
+    if not CONFIG.get('ollama'):return detected
+    # 先按受信人体框裁剪，再逐人复核：避免整幅宽景挤占上下文、多人编号串位和思考输出耗尽预算。
+    schema={'type':'object','properties':{'helmet':{'type':['boolean','null']},'phoneUse':{'type':['boolean','null']},'photographing':{'type':['boolean','null']},'confidence':{'type':'number'}},'required':['helmet','phoneUse','photographing','confidence']}
+    prompt='Inspect only the central person in this workshop crop. Return concise JSON. helmet=true only for a protective hardhat, false only if the head is clearly bare; otherwise null. phoneUse=true only for a visible phone actively looked at or manipulated; a tool is not a phone. photographing=true only for a visible phone/camera deliberately aimed outward in a photographing pose. Holding/looking at a phone does not prove photographing. For low resolution or occlusion use null. Never infer identity or work intent.'
+    pixels=decode_image(image);height,width=pixels.shape[:2];people=[d for d in detected['detections'] if d['label']=='person'];started=time.monotonic();reviewed=0
+    try:
+        async with httpx.AsyncClient(timeout=45) as c:
+            catalog=(await c.get(CONFIG['ollama']+'/api/tags')).json().get('models',[])
+            installed=next((m for m in catalog if m.get('name')==CONFIG['behavior_model']),None)
+            if not installed or installed.get('digest')!=CONFIG.get('behavior_digest'):
+                detected['behaviorError']='行为模型尚未就绪或版本校验失败，本帧行为未知';return detected
+            for person in sorted(people,key=lambda p:p['box']['w']*p['box']['h'],reverse=True)[:6]:
+                if time.monotonic()-started>75:detected['behaviorError']='部分目标复核超时，其余行为未知';break
+                box=person['box'];bw=box['w']*width;bh=box['h']*height
+                if bh<80 or bw<24:continue
+                x1=max(0,int(box['x']*width-bw*.25));x2=min(width,int((box['x']+box['w'])*width+bw*.25));y1=max(0,int(box['y']*height-bh*.08));y2=min(height,int((box['y']+box['h'])*height+bh*.05))
+                crop=pixels[y1:y2,x1:x2];scale=min(1,512/max(crop.shape[:2]));crop=cv2.resize(crop,(max(1,round(crop.shape[1]*scale)),max(1,round(crop.shape[0]*scale))))
+                ok,jpeg=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,92])
+                if not ok:continue
+                # 四项JSON不需要长输出；限制上下文、图像与驻留，避免行为复核挤占人员检测资源。
+                r=await c.post(CONFIG['ollama']+'/api/chat',json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':'1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'))})
+                r.raise_for_status();item=json.loads(r.json()['message']['content']);confidence=item.get('confidence')
+                if type(confidence) not in (float,int) or not 0<=confidence<=1:continue
+                person.update({k:item.get(k) if type(item.get(k))==bool else None for k in ('helmet','phoneUse','photographing')});person['behaviorScore']=confidence;reviewed+=1
+                # 放大不会恢复原始细节：远景头部不足以分清帽子/安全帽时，覆盖模型自报高置信为未知。
+                if bw*.32<32 or bh*.18<24:person['helmet']=None
+                phones=[d for d in detected['detections'] if d['label']=='cell phone' and d['score']>=.3 and d['box']['w']*width>=10 and d['box']['h']*height>=10 and x1/width<=d['box']['x']+d['box']['w']/2<=x2/width and y1/height<=d['box']['y']+d['box']['h']/2<=y2/height]
+                if not phones:
+                    for kind in ('phoneUse','photographing'):
+                        if person[kind] is True:person[kind]=None
+        detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=reviewed)
+    except httpx.TimeoutException:detected['behaviorError']='行为模型正在加载或处理超时，本帧未完成的行为未知'
+    except (httpx.HTTPError,ValueError,KeyError,TypeError):detected['behaviorError']='行为模型响应未通过校验，本帧未完成的行为未知'
+    return detected
+
+def prepare_analysis(asset_id,source):
+    target=CONFIG['data']/asset_id/'analysis.mp4'
+    if target.is_file():return True
+    if shutil.disk_usage(CONFIG['data']).free<source.stat().st_size+2*1024**3:return False
+    pending=target.with_name('analysis.pending.mp4')
+    # 海康PS随机seek可能落在无参考帧的P帧上。顺序读一次并无损重封装MP4，生成正确关键帧索引。
+    command=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','file','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts,matroska,webm,avi,h264,hevc','-i',str(source),'-map','0:v:0','-c:v','copy','-an','-movflags','+faststart',str(pending),'-y']
+    try:
+        result=subprocess.run(command,capture_output=True,timeout=1200)
+        if result.returncode or not pending.is_file() or pending.stat().st_size==0:return False
+        pending.replace(target);return True
+    finally:pending.unlink(missing_ok=True)
+
+def transcode(asset_id,source):
+    target=CONFIG['data']/asset_id/'playback.mp4'
+    try:
+        ff=CONFIG.get('ffmpeg') or imageio_ffmpeg.get_ffmpeg_exe()
+        # 长录像转换与逐帧推理使用不同线程池，避免两项转码占满推理工作者。
+        gpu=CONFIG.get('encoder')=='nvenc'
+        cmd=[str(ff),'-nostdin','-hide_banner','-loglevel','error','-threads','2','-filter_threads','2','-protocol_whitelist','file','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts,matroska,webm,avi,h264,hevc']
+        if gpu:cmd+=['-hwaccel','cuda']
+        cmd+=['-i',str(source),'-map','0:v:0','-an','-vf','scale=min(1920\\,iw):-2']
+        cmd+=['-c:v','h264_nvenc','-preset','p4','-rc','vbr','-cq','24','-b:v','0'] if gpu else ['-c:v','libx264','-preset','veryfast','-crf','22']
+        cmd+=['-movflags','+faststart',str(target),'-y']
+        r=subprocess.run(cmd,capture_output=True,timeout=12*3600)
+        if r.returncode or not target.exists(): raise RuntimeError('媒体解码失败，请检查文件完整性/私有编码')
+        prepare_analysis(asset_id,source)
+        cap=cv2.VideoCapture(str(target));fps=cap.get(cv2.CAP_PROP_FPS);frames=cap.get(cv2.CAP_PROP_FRAME_COUNT);cap.release()
+        with db() as c:c.execute("UPDATE media SET status='Ready',duration=?,frames=? WHERE id=?",(frames/fps if fps else 0,int(frames),asset_id))
+    except Exception as e:
+        with db() as c:c.execute("UPDATE media SET status='Failed',error=? WHERE id=?",('录像转换未完成，请检查节点、磁盘和编码器配置。',asset_id))
+
+def asset_frame(row,seconds):
+    source=CONFIG['data']/row['id']/'analysis.mp4'
+    if not source.is_file():source=CONFIG['data']/row['id']/'playback.mp4'
+    r=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-threads','2','-protocol_whitelist','file,pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts,matroska,webm,avi,h264,hevc','-ss',str(seconds),'-i',str(source),'-frames:v','1','-vf',r'scale=min(3840\,iw):-2','-f','image2pipe','-c:v','mjpeg','-q:v','2','pipe:1'],capture_output=True,timeout=20)
+    if r.returncode or not r.stdout or len(r.stdout)>8*1024**2:raise ValueError('录像帧解码失败')
+    return base64.b64encode(r.stdout).decode()
+
+def media_segment(asset_id,index):
+    key=(asset_id,index)
+    if key in MEDIA_SEGMENTS:return MEDIA_SEGMENTS[key]
+    source=CONFIG['data']/asset_id/'playback.mp4';gpu=CONFIG.get('encoder')=='nvenc'
+    cmd=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-hide_banner','-loglevel','error','-threads','2','-filter_threads','2','-ss',str(index*4),'-i',str(source),'-t','4','-map','0:v:0','-an','-vf',r'scale=-2:min(720\,ih)','-c:v','h264_nvenc' if gpu else 'libx264','-b:v','1000k','-maxrate','1300k','-bufsize','1300k','-g','60','-bf','0','-f','mpegts','-mpegts_copyts','1','-output_ts_offset',str(index*4),'pipe:1']
+    r=subprocess.run(cmd,capture_output=True,timeout=18)
+    if r.returncode or not r.stdout or len(r.stdout)>2*1024**2:raise ValueError('播放分段未生成')
+    while MEDIA_SEGMENTS and sum(map(len,MEDIA_SEGMENTS.values()))+len(r.stdout)>32*1024**2:MEDIA_SEGMENTS.pop(next(iter(MEDIA_SEGMENTS)))
+    MEDIA_SEGMENTS[key]=r.stdout
+    return r.stdout
+
+async def relay_media(asset_id:str,resource:str,request:Request):
+    # 该路径必须经过普通身份验证/可信ASGI scope；不使用永久公开媒体地址。
+    row=owned(asset_id,await identity(request))
+    if row['status']!='Ready':raise HTTPException(409,'媒体未就绪')
+    if resource=='index.m3u8':
+        count=math.ceil(row['duration']/4)
+        playlist='#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n'
+        playlist+=''.join(f'#EXTINF:{min(4,row["duration"]-i*4):.3f},\nsegment-{i}.ts\n' for i in range(count))+'#EXT-X-ENDLIST\n'
+        return Response(playlist,media_type='application/vnd.apple.mpegurl')
+    match=re.fullmatch(r'segment-(\d{1,6})\.ts',resource)
+    if not match or int(match[1])*4>=row['duration']:raise HTTPException(404,'播放分段不存在')
+    try:content=await asyncio.get_running_loop().run_in_executor(MEDIA_POOL,media_segment,asset_id,int(match[1]))
+    except ValueError:raise HTTPException(502,'媒体分段尚不可播放')
+    return Response(content,media_type='video/mp2t')
+
+@asynccontextmanager
+async def lifespan(app):
+    init_storage();load_model()
+    relay_task=None
+    if CONFIG.get('relay_credential'):
+        from relay import Relay
+        relay_task=asyncio.create_task(Relay(app,CONFIG).run())
+    maintenance_task=asyncio.create_task(maintain_private_state())
+    try:yield
+    finally:
+        maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
+        if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
+        REVIEW_FRAMES.clear()
+        POOL.shutdown(wait=False,cancel_futures=True)
+        MEDIA_POOL.shutdown(wait=False,cancel_futures=True)
+
+def discard_upload(asset_id):
+    if not re.fullmatch(r'[a-f0-9]{32}',asset_id):raise ValueError('上传编号无效')
+    folder=CONFIG['data']/asset_id;parts=folder/'parts'
+    if folder.is_symlink() or parts.is_symlink() or (parts.exists() and any(p.is_symlink() for p in parts.iterdir())):raise ValueError('上传目录包含意外链接')
+    with db() as c:
+        changed=c.execute("UPDATE media SET status='Failed',error='上传已取消或长时间未继续' WHERE id=? AND status='Receiving'",(asset_id,)).rowcount
+    if changed:
+        if parts.exists():shutil.rmtree(parts)
+        (folder/'upload.json').unlink(missing_ok=True)
+    return bool(changed)
+
+def sweep_private_state():
+    # 到期主动回收内存，不能只禁止引用而把原始帧留到下一次识别。
+    for key in list(REVIEW_FRAMES):
+        if REVIEW_FRAMES[key]['expires']<=time.monotonic():REVIEW_FRAMES.pop(key,None)
+    with db() as c:receiving=c.execute("SELECT id FROM media WHERE status='Receiving' AND source='File'").fetchall()
+    for row in receiving:
+        metadata=CONFIG['data']/row['id']/'upload.json'
+        if metadata.is_file():
+            try:
+                meta=json.loads(metadata.read_text())
+                if time.time()-meta.get('touched',meta['expires']-86400)>900:discard_upload(row['id'])
+            except (OSError,ValueError,KeyError):continue
+
+async def maintain_private_state():
+    while True:
+        await asyncio.sleep(15)
+        try:sweep_private_state()
+        except (OSError,sqlite3.Error):CONFIG['maintenance_error']='私有临时数据回收未完成'
+
+app=FastAPI(title='Vision Edge',lifespan=lifespan)
+app.get('/relay-media/{asset_id}/{resource}')(relay_media)
+
+async def bounded_json(request,limit=13*1024**2):
+    # Content-Length可省略或伪造，因此按实际流累计限制，避免chunked请求耗尽内存。
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>limit:raise HTTPException(413,'请求正文超限')
+    try:
+        body=json.loads(raw)
+        if not isinstance(body,dict):raise ValueError()
+        return body
+    except (ValueError,TypeError):raise HTTPException(400,'JSON正文无效')
+
+def admit_media(owner,length=0):
+    with db() as c:
+        active=c.execute("SELECT COUNT(*) FROM media WHERE owner=? AND status IN ('Receiving','Processing')",(owner,)).fetchone()[0]
+    if active>=2:raise HTTPException(429,'当前用户已有两个处理中录像，请等待完成')
+    if shutil.disk_usage(CONFIG['data']).free<max(2*1024**3,length*3):raise HTTPException(507,'视觉节点磁盘空间不足')
+
+@app.middleware('http')
+async def renewed_session(request,call_next):
+    response=await call_next(request)
+    if getattr(request.state,'renewed_token',None):response.headers['authorization']=request.state.renewed_token
+    return response
+
+@app.get('/health')
+async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+
+@app.get('/capabilities')
+async def capabilities(request:Request):
+    await identity(request)
+    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports'))}
+
+@app.get('/streams')
+async def streams(request:Request):
+    await identity(request)
+    return [{'id':s['id'],'name':s['name']} for s in CONFIG.get('streams',[]) if permitted_stream(s,request)]
+
+@app.post('/streams/{stream_id}/ticket')
+async def stream_ticket(stream_id:str,request:Request):
+    await identity(request)
+    if not any(s['id']==stream_id and permitted_stream(s,request) for s in CONFIG.get('streams',[])):raise HTTPException(404,'未登记监控源或没有权限')
+    token=secrets.token_urlsafe(32)
+    with db() as c:
+        c.execute('DELETE FROM stream_tickets WHERE expires<?',(time.time(),))
+        c.execute('INSERT INTO stream_tickets VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),stream_id,time.time()+300))
+    return {'path':f'/gateway/{token}/{stream_id}/index.m3u8','expiresIn':300}
+
+@app.get('/gateway/{token}/{stream_id}/{resource:path}')
+async def gateway(token:str,stream_id:str,resource:str,request:Request):
+    # 浏览器从不提交RTSP地址；只允许本机MediaMTX中事先登记的路径，票据不授予任意代理能力。
+    with db() as c:
+        ticket=c.execute('SELECT stream FROM stream_tickets WHERE hash=? AND stream=? AND expires>?',(hashlib.sha256(token.encode()).hexdigest(),stream_id,time.time())).fetchone()
+    stream=next((s for s in CONFIG.get('streams',[]) if s['id']==stream_id),None)
+    if not ticket or stream is None:raise HTTPException(401,'监控流授权已过期')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,180}',resource) or '..' in resource:raise HTTPException(400,'监控流资源无效')
+    patterns={'session':r'[a-fA-F0-9-]{36}','cookieCheck':r'1','_HLS_msn':r'\d{1,15}','_HLS_part':r'\d{1,8}','_HLS_skip':r'(YES|v2)'}
+    if any(k not in patterns or not re.fullmatch(patterns[k],v) for k,v in request.query_params.multi_items()):raise HTTPException(400,'监控流参数无效')
+    async with httpx.AsyncClient(timeout=15,auth=CONFIG.get('gateway_auth')) as client:
+        params=dict(request.query_params)
+        if resource=='index.m3u8':params['cookieCheck']='1'
+        r=await client.get(CONFIG['gateway_base']+'/'+stream['path']+'/'+resource,params=params)
+    if len(r.content)>32*1024**2:raise HTTPException(502,'监控流片段超限')
+    if r.status_code!=200:raise HTTPException(502,'监控源暂无可播放画面')
+    return Response(r.content,media_type=r.headers.get('content-type','application/octet-stream'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+@app.post('/detect')
+async def detect(request:Request):
+    owner=await identity(request)
+    if int(request.headers.get('content-length','0'))>13*1024**2:raise HTTPException(413,'单帧超限')
+    body=await bounded_json(request)
+    media_row=owned(body['assetId'],owner) if body.get('assetId') else None
+    if media_row and (media_row['status']!='Ready' or not isinstance(body.get('time'),(int,float)) or not 0<=body['time']<=media_row['duration']+.25):raise HTTPException(400,'媒体尚未就绪或时间超出录像范围')
+    if media_row:
+        # 录像直接从节点提取原分辨率帧，避免手机画布缩图导致小手机/安全帽丢失。
+        try:body['image']=await asyncio.get_running_loop().run_in_executor(POOL,asset_frame,media_row,body['time'])
+        except (ValueError,cv2.error):raise HTTPException(400,'该时刻无法解码出有效录像帧')
+    if INFER_LOCK.locked():raise HTTPException(429,'视觉节点正在处理上一帧，请降低识别频率')
+    async with INFER_LOCK:
+        started=time.monotonic()
+        try: result=await asyncio.get_running_loop().run_in_executor(POOL,infer_image,body.get('image'))
+        except (ValueError,TypeError):raise HTTPException(400,'图片编码或格式无效')
+        if body.get('identity') is True:
+            if body.get('consent') is not True:raise HTTPException(400,'人脸识别需要本次明确授权确认')
+            faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body['image'],result['detections'])
+            if faces:
+                matched=await signed_backend(request,{'action':'MatchFaces','faces':faces,'consent':True})
+                if matched.get('__backend'):result['__backend']=matched['__backend']
+                for face in faces:result['detections'][face['index']]['identityQuality']='QualifiedUnmatched'
+                for person in matched.get('Matches',[]):
+                    if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:v for k,v in person.items() if k!='index'})
+        result['elapsedMs']=round((time.monotonic()-started)*1000);result['time']=body.get('time')
+        if not isinstance(body.get('session'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',body['session']):raise HTTPException(400,'会话编号无效')
+        if type(body.get('sequence'))!=int or not 0<=body['sequence']<=2147483647:raise HTTPException(400,'帧序号无效')
+        if not isinstance(body.get('time'),(float,int)) or not math.isfinite(body['time']) or not 0<=body['time']<=1e9:raise HTTPException(400,'媒体时间无效')
+        observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest()}
+        if media_row:observation.update(assetId=media_row['id'],videoDuration=media_row['duration'])
+        result['observation']=json.dumps(observation,ensure_ascii=False,separators=(',',':'))
+        result['signature']=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),result['observation'].encode(),hashlib.sha256).digest()).decode()
+        # 原始帧只保留在有界内存里供同用户异步复核，不落盘、不回传给浏览器。
+        for cached in list(REVIEW_FRAMES):
+            if REVIEW_FRAMES[cached]['expires']<time.monotonic():REVIEW_FRAMES.pop(cached,None)
+        while REVIEW_FRAMES and sum(len(v['image']) for v in REVIEW_FRAMES.values())+len(body['image'])>24*1024**2:REVIEW_FRAMES.pop(next(iter(REVIEW_FRAMES)))
+        frame_id=secrets.token_hex(16);REVIEW_FRAMES[frame_id]={'owner':owner,'image':body['image'],'expires':time.monotonic()+110}
+        result['reviewFrameId']=frame_id
+        return result
+
+@app.post('/review')
+async def review(request:Request):
+    owner=await identity(request);body=await bounded_json(request)
+    if REVIEW_LOCK.locked():raise HTTPException(429,'行为模型正在复核上一帧')
+    original=body.get('observation','');signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),original.encode(),hashlib.sha256).digest()).decode()
+    if not hmac.compare_digest(signature,str(body.get('signature',''))):raise HTTPException(400,'复核帧签名无效')
+    frame=json.loads(original)
+    if frame.get('owner')!=owner or frame.get('tenant')!=CONFIG['tenant'] or abs(time.time()*1000-frame.get('wallTimeMs',0))>120000:raise HTTPException(400,'复核帧归属或时间无效')
+    cached=REVIEW_FRAMES.get(body.get('reviewFrameId'))
+    if cached and cached['owner']==owner and cached['expires']>time.monotonic():body['image']=cached['image']
+    if frame.get('imageSha256')!=hashlib.sha256(str(body.get('image','')).encode()).hexdigest():raise HTTPException(400,'复核图片与检测帧不一致或已过期')
+    async with REVIEW_LOCK:
+        result=await behavior(body['image'],{'detections':frame['detections']})
+        frame.update(action='Review',detections=result['detections'],wallTimeMs=round(time.time()*1000))
+        observation=json.dumps(frame,ensure_ascii=False,separators=(',',':'))
+        return {'observation':observation,'signature':base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode(),'behaviorError':result.get('behaviorError'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
+
+@app.post('/faces/enroll')
+async def enroll_face(request:Request):
+    await identity(request);body=await bounded_json(request)
+    if body.get('consent') is not True:raise HTTPException(400,'录入人脸需要本次明确授权确认')
+    async with INFER_LOCK:
+        try:faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body.get('image'))
+        except (ValueError,TypeError):raise HTTPException(400,'人脸图片无效或模型未就绪')
+        if len(faces)!=1:raise HTTPException(400,'需要一张清晰正面单人照，人脸宽高至少80像素；请靠近摄像头')
+        # 原始人脸和向量只在节点与可信接口之间短暂存在，浏览器仅接收录入回执。
+        return await signed_backend(request,{'action':'EnrollFace','personId':body.get('personId'),'consent':True,'embedding':faces[0]['embedding']})
+
+@app.post('/assets')
+async def upload(request:Request):
+    owner=await identity(request);name=request.headers.get('x-file-name','video')
+    if not re.fullmatch(r'[A-Za-z0-9_.% -]{1,240}',name):raise HTTPException(400,'文件名无效')
+    length=int(request.headers.get('content-length','0'))
+    if length>MAX_UPLOAD:raise HTTPException(413,'视频最多8GiB')
+    admit_media(owner,length)
+    asset=secrets.token_hex(16);folder=CONFIG['data']/asset;folder.mkdir();source=folder/'source.bin'
+    with db() as c:c.execute('INSERT INTO media(id,tenant,owner,name,status,error,created,duration,frames,source) VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,CONFIG['tenant'],owner,name,'Receiving','',time.time(),0,0,'File'))
+    total=0
+    try:
+        with source.open('wb') as f:
+            async for chunk in request.stream():
+                total+=len(chunk)
+                if total>MAX_UPLOAD:raise HTTPException(413,'视频最多8GiB')
+                if shutil.disk_usage(CONFIG['data']).free<2*1024**3:raise HTTPException(507,'视觉节点磁盘空间不足')
+                f.write(chunk)
+        if not total:raise HTTPException(400,'视频为空')
+        with db() as c:c.execute("UPDATE media SET status='Processing' WHERE id=?",(asset,))
+        MEDIA_POOL.submit(transcode,asset,source)
+        return {'id':asset,'status':'Processing','bytes':total}
+    except Exception:
+        with db() as c:c.execute("UPDATE media SET status='Failed',error='上传中断' WHERE id=?",(asset,))
+        if source.exists():source.unlink()
+        raise
+
+@app.post('/uploads')
+async def begin_upload(request:Request):
+    owner=await identity(request);body=await bounded_json(request,4096);length=body.get('bytes');name=body.get('name')
+    if type(length)!=int or not 0<length<=MAX_UPLOAD or not isinstance(name,str) or not 1<=len(name)<=240:raise HTTPException(400,'上传文件信息无效')
+    admit_media(owner,length)
+    asset=secrets.token_hex(16);folder=CONFIG['data']/asset;folder.mkdir();(folder/'parts').mkdir()
+    (folder/'upload.json').write_text(json.dumps({'bytes':length,'partBytes':524288,'expires':time.time()+86400,'touched':time.time()}))
+    with db() as c:c.execute('INSERT INTO media VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,CONFIG['tenant'],owner,name,'Receiving','',time.time(),0,0,'File'))
+    return {'id':asset,'partBytes':524288,'parts':math.ceil(length/524288)}
+
+@app.post('/uploads/{asset_id}/part')
+async def upload_part(asset_id:str,request:Request):
+    owner=await identity(request);body=await bounded_json(request,750000);row=owned(asset_id,owner)
+    if row['status']!='Receiving':raise HTTPException(409,'上传已结束')
+    folder=CONFIG['data']/asset_id;meta=json.loads((folder/'upload.json').read_text());index=body.get('index')
+    if meta['expires']<time.time() or type(index)!=int or not 0<=index<math.ceil(meta['bytes']/meta['partBytes']):raise HTTPException(400,'上传分段无效或已过期')
+    try:raw=base64.b64decode(body.get('data',''),validate=True)
+    except (ValueError,TypeError):raise HTTPException(400,'上传分段编码无效')
+    expected=min(meta['partBytes'],meta['bytes']-index*meta['partBytes'])
+    if len(raw)!=expected or hashlib.sha256(raw).hexdigest()!=body.get('sha256'):raise HTTPException(400,'上传分段长度或校验不匹配')
+    part=folder/'parts'/f'{index}.part'
+    if part.exists() and part.read_bytes()!=raw:raise HTTPException(409,'同一分段内容发生变化')
+    if not part.exists():
+        if shutil.disk_usage(CONFIG['data']).free<2*1024**3:raise HTTPException(507,'视觉节点磁盘空间不足')
+        temporary=part.with_suffix('.pending');temporary.write_bytes(raw);temporary.replace(part)
+    meta['touched']=time.time();(folder/'upload.json').write_text(json.dumps(meta))
+    return {'saved':True,'index':index}
+
+@app.post('/uploads/{asset_id}/cancel')
+async def cancel_upload(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    # 合并/转码一旦已接管，取消不能删除其输入；用户仍可在录像库查询结果。
+    if row['status']!='Receiving':return {'cancelled':row['status']=='Failed','status':row['status']}
+    return {'cancelled':discard_upload(asset_id),'status':'Failed'}
+
+@app.post('/uploads/{asset_id}/commit')
+async def commit_upload(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    if row['status'] in ('Processing','Ready'):return {'id':asset_id,'status':row['status']}
+    if row['status']!='Receiving':raise HTTPException(409,'上传不可提交')
+    folder=CONFIG['data']/asset_id;meta=json.loads((folder/'upload.json').read_text());count=math.ceil(meta['bytes']/meta['partBytes'])
+    if any(not (folder/'parts'/f'{i}.part').is_file() for i in range(count)):raise HTTPException(409,'上传分段不完整')
+    with db() as c:
+        acquired=c.execute("UPDATE media SET status='Processing' WHERE id=? AND status='Receiving'",(asset_id,)).rowcount
+    if not acquired:raise HTTPException(409,'录像已提交或取消')
+    def assemble():
+        with (folder/'source.bin').open('wb') as target:
+            for i in range(count):
+                with (folder/'parts'/f'{i}.part').open('rb') as part:shutil.copyfileobj(part,target,1024*1024)
+        if (folder/'source.bin').stat().st_size!=meta['bytes']:raise ValueError('录像大小不匹配')
+        # 仅回收本次上传的临时分段；源文件保留供节点转码/复核。
+        for i in range(count):(folder/'parts'/f'{i}.part').unlink()
+        (folder/'parts').rmdir();(folder/'upload.json').unlink()
+    try:await asyncio.get_running_loop().run_in_executor(MEDIA_POOL,assemble)
+    except (OSError,ValueError):
+        with db() as c:c.execute("UPDATE media SET status='Failed',error='上传合并未完成，请重新上传' WHERE id=?",(asset_id,))
+        raise HTTPException(400,'上传合并未完成，请重新上传')
+    MEDIA_POOL.submit(transcode,asset_id,folder/'source.bin')
+    return {'id':asset_id,'status':'Processing'}
+
+@app.get('/imports')
+async def imports(request:Request):
+    await identity(request)
+    if not admin(request):raise HTTPException(403,'只有当前租户管理员可读取本机登记录像')
+    root=CONFIG.get('imports')
+    return [{'key':hashlib.sha256(p.name.encode()).hexdigest()[:24],'name':p.name,'bytes':p.stat().st_size} for p in sorted(root.glob('*.mp4'))] if root else []
+
+@app.post('/imports/{key}')
+async def import_media(key:str,request:Request):
+    owner=await identity(request);root=CONFIG.get('imports');source=next((p for p in root.glob('*.mp4') if hashlib.sha256(p.name.encode()).hexdigest()[:24]==key),None) if root else None
+    if not admin(request):raise HTTPException(403,'只有当前租户管理员可载入本机登记录像')
+    if source is None:raise HTTPException(404,'未登记录像')
+    admit_media(owner,source.stat().st_size)
+    asset=secrets.token_hex(16);(CONFIG['data']/asset).mkdir()
+    with db() as c:c.execute('INSERT INTO media(id,tenant,owner,name,status,error,created,duration,frames,source) VALUES(?,?,?,?,?,?,?,?,?,?)',(asset,CONFIG['tenant'],owner,source.name,'Processing','',time.time(),0,0,'RegisteredFile'))
+    MEDIA_POOL.submit(transcode,asset,source)
+    return {'id':asset,'status':'Processing'}
+
+@app.get('/assets/{asset_id}')
+async def status(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request));return {k:row[k] for k in ('id','name','status','error','duration','frames')}
+
+@app.get('/assets')
+async def assets(request:Request):
+    owner=await identity(request)
+    with db() as c:rows=c.execute('SELECT id,name,status,duration,created FROM media WHERE owner=? AND tenant=? ORDER BY created DESC LIMIT 50',(owner,CONFIG['tenant'])).fetchall()
+    return [dict(r) for r in rows]
+
+@app.delete('/assets/{asset_id}')
+async def delete_asset(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    if row['status'] in ('Receiving','Processing'):raise HTTPException(409,'录像处理中，请完成后删除')
+    if not re.fullmatch(r'[a-f0-9]{32}',asset_id):raise HTTPException(400,'媒体编号无效')
+    folder=CONFIG['data']/asset_id
+    if folder.is_symlink() or any(p.is_symlink() for p in folder.rglob('*')):raise HTTPException(409,'媒体目录包含意外链接')
+    # 只清理本节点随机编号目录；RegisteredFile的客户原件位于目录之外，永不删除。
+    if folder.exists():shutil.rmtree(folder)
+    with db() as c:
+        c.execute('DELETE FROM tickets WHERE media=?',(asset_id,));c.execute('DELETE FROM media WHERE id=?',(asset_id,))
+    return {'deleted':True}
+
+@app.post('/assets/{asset_id}/ticket')
+async def ticket(asset_id:str,request:Request):
+    row=owned(asset_id,await identity(request))
+    if row['status']!='Ready':raise HTTPException(409,'视频尚未就绪')
+    token=secrets.token_urlsafe(32)
+    with db() as c:
+        c.execute('DELETE FROM tickets WHERE expires<?',(time.time(),));c.execute('INSERT INTO tickets VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),asset_id,time.time()+300))
+    return {'path':'/playback/'+asset_id+'?ticket='+token,'expiresIn':300}
+
+@app.get('/playback/{asset_id}')
+async def playback(asset_id:str,request:Request):
+    token=request.query_params.get('ticket','')
+    with db() as c:row=c.execute('SELECT media FROM tickets WHERE hash=? AND media=? AND expires>?',(hashlib.sha256(token.encode()).hexdigest(),asset_id,time.time())).fetchone()
+    if not row:raise HTTPException(401,'播放授权已过期，请重新获取')
+    return FileResponse(CONFIG['data']/asset_id/'playback.mp4',media_type='video/mp4',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+def gateway_base(settings):
+    # 仅来自运维只读配置，浏览器不能指定抓取目标；容器内使用服务名替代宿主环回地址。
+    value=settings.get('baseUrl','http://127.0.0.1:61506').rstrip('/')
+    parsed=urlsplit(value)
+    if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('','/'):
+        raise ValueError('监控网关地址必须为不含凭据的HTTP(S)来源')
+    return value
+
+def behavior_options(gpu_layers=None):
+    options={'temperature':0,'num_ctx':2048,'num_predict':128}
+    if gpu_layers is not None:
+        if type(gpu_layers)!=int or not 0<=gpu_layers<=200:raise ValueError('行为模型GPU层数必须为0至200的整数')
+        options['num_gpu']=gpu_layers
+    return options
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
+    key=pathlib.Path(args.signing_key_file).read_text().strip()
+    relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
+    if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
+    if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
+    if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
+    CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,provider=args.provider,encoder=args.encoder)
+    behavior_options(args.behavior_gpu_layers)
+    registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
+    for s in registered['streams']:
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['id']) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['path']):raise RuntimeError('监控源登记无效')
+    credentials=registered.get('gateway',{})
+    CONFIG.update(streams=registered['streams'],gateway_base=gateway_base(credentials),gateway_auth=(credentials['user'],credentials['password']) if credentials.get('user') and credentials.get('password') else None)
+    app.add_middleware(CORSMiddleware,allow_origins=args.origin,allow_methods=['GET','POST','DELETE'],allow_headers=['authorization','osclient','content-type','x-file-name'],expose_headers=['authorization','content-length','content-range','accept-ranges'])
+    import uvicorn
+    uvicorn.run(app,host=args.host,port=args.port,access_log=False)
+
+if __name__=='__main__':main()

@@ -329,6 +329,65 @@ if (patchResp.StatusCode >= 200 && patchResp.StatusCode < 300) {
 
 ### 从前端 V8 调用 Microi.AI
 
+#### 工作台全部能力与实时过程
+
+前端从平台 **8.8.1** 起补齐以下统一入口，须同时部署匹配的 Core、Microi.net、AI、API 和 PC。
+普通动作复用已安装 AI助手应用的 `platform-ai-runtime`，无需把供应商密钥写入 V8。
+
+| 需求 | 前端 V8 方法 | 结果/过程 |
+| --- | --- | --- |
+| 对话、数据分析、在线建模 | `Chat`、`RecognizeIntent`、`NL2SQL`、`NL2V8` | `DosResult`；建模使用 `Chat` 的 `Mode: 'builder'`，服务端重新检查管理员权限 |
+| 打字机与执行摘要 | `ChatStream`、`NL2V8Stream` | SSE；文本回调 + `onEvent(event, data)`，含 `agent/receipt/result/error/done` |
+| SignalR 对话/建模 | `ChatSignalR` | 当前 Token 连接 `/api-engine-realtime`，订阅 `ChatAIStream`，无自动重连重放 |
+| 选择模型 | `ListModels`、`GetMediaModels` | 当前租户可读配置/安全媒体目录；目录存在不等于有模型额度 |
+| AI 生图/编辑 | `GenerateMiniMaxImage`（别名 `GenerateImage`、`EditImage`） | `Code=2 + TaskId` 受理；用 `GetMiniMaxImageTask` 查询原任务 |
+| 图片结果恢复 | `RecoverMiniMaxImageTask` | 恢复已有结果，不重新生成 |
+| 精确图片处理 | `ProcessImage` | 缩放、黑白、纯色抠图、裁剪、旋转、翻转、格式转换、拼图 |
+| 音乐/语音 | `GenerateMiniMaxMusic`、`GetMiniMaxMusicTask`、`RecoverMiniMaxMusicTask`、`GenerateMiniMaxSpeech` | 沿用管理员、许可、配额和 HDFS 规则 |
+| 视频 | `CreateMiniMaxVideo`、`GetMiniMaxVideoTask`、`GetMiniMaxVideoFile`、`PersistMiniMaxVideoFile` | 原任务/文件签名句柄，转存后读取永久结果 |
+
+生成式图片统一传 `Operation`，覆盖工作台的 21 个工具：
+
+```text
+text-to-image, sketch-to-image, poster, logo, image-to-image,
+redraw, upscale, erase, outpaint, remove-watermark, background-replace,
+style-transfer, colorize, restore, remove-background, id-photo,
+portrait-retouch, avatar, product-scene, multi-composite, relight
+```
+
+实际可用操作由所选模型协议校验。去水印/消除等结构编辑不能使用仅支持人物参考的模型。
+另外 8 项精确工具使用 `ProcessImage.Operation` 的
+`resize/grayscale/remove-solid-background/crop/rotate/flip/convert/merge`，参数为 `Images` 和 `Options`。
+
+```javascript
+var controller = new AbortController();
+var result = await V8.AI.ChatStream({
+  UserChatMsg: '分析本月已授权的数据', AiModel: '当前启用模型', Mode: 'data'
+}, function (chunk) {
+  // 把真实增量追加到自己的控件，不能把定时动画当服务端进度。
+  V8.FormSet('Answer', (V8.Form.Answer || '') + chunk);
+}, { Signal: controller.signal, onEvent: function (event, data) {
+  if (event === 'receipt') { /* 消费授权执行摘要，不记录问题或密钥 */ }
+}});
+// 同样的参数/回调可交给 V8.AI.ChatSignalR。
+// result.Code===1 才是成功；DataAppend 保存执行回执。EOF/done 不单独代表成功。
+```
+
+图片编辑示例（`ReferenceImages` 来自本次已授权上传的图片；先通过目录选支持编辑的模型）：
+
+```javascript
+var queued = await V8.AI.EditImage({
+  RequestId: '保持稳定的本次请求号', AiModelId: '目录返回的模型记录Id',
+  Operation: 'erase', Prompt: '移除画面右侧的指定对象',
+  ReferenceImages: [{ FileName: 'source.png', DataUrl: imageDataUrl }]
+});
+// 保存 queued.Data.TaskId；后续用相同 TaskId 查询，不因超时换请求号重发。
+var status = await V8.AI.GetMiniMaxImageTask({TaskId: queued.Data.TaskId});
+```
+
+取消只停止当前流消费及受支持的模型读取，不回滚已完成的工具写入或供应商消费。
+以上方法均提供同名 `Async` 别名。真实付费模型、输出图像质量与目标账号权限须单独验收。
+
 平台提供第一等 `V8.AI`。它使用当前 `ApiBase`，自动携带登录 Token、`did`、语言头并接收响应 Token 轮换；调用参数不能覆盖当前用户、`OsClient`、Endpoint、ApiKey 或认证头：
 
 ```javascript

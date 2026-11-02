@@ -13,6 +13,8 @@ export declare function harness(options?: {
     failWrite?: boolean;
     unknownWrite?: boolean;
     missingBanner?: boolean;
+    missingRoleId?: boolean;
+    missingModuleId?: boolean;
     switchIdentityAt?: string;
 }): {
     call: (name: string, input: any) => Promise<any>;

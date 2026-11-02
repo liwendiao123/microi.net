@@ -5,17 +5,6 @@ description: Microi吾码官方商务、渠道与技术支持联系入口，汇�
 
 # 📞 联系我们
 
-需要产品选型、企业采购、技术咨询或项目实施，可按下方角色联系官方团队，也可查看[吾码服务商名录](#service-providers)。本页公开列示 11 家服务商，提供直接可查的生态服务入口；具体项目由服务方确认能力、排期和交付范围。
-
-| 需要什么帮助 | 联系路径 |
-|---|---|
-| 企业采购、授权与售前选型 | 联系下方商务或销售负责人，说明团队规模、项目场景和预计交付方式；先查看[版本与服务范围](/doc/edition-comparison) |
-| 渠道、行业方案或生态合作 | 联系渠道总监或商务合作联系人，按[合作申请说明](/doc/about/partner)准备团队能力与方案资料 |
-| 平台使用、技术咨询与问题定位 | 联系技术支持，提供实际版本、最小复现与脱敏日志；可先查[常见问题](/doc/about/faq) |
-| 项目实施、定制开发与培训 | 从[服务商名录](#service-providers)选择沟通对象，或请商务协助对接；培训内容可参考[培训大纲](/doc/about/microi-training-syllabus) |
-
-<ServiceCoverage />
-
 ## 官方联系入口
 
 <script setup>
@@ -82,12 +71,12 @@ const contacts = [
     link: 'https://gitee.com/mao_js',
   },
   {
-    name: '唐总',
-    role: '商务',
-    qrCode: '/contact/tangzong.jpeg',
+    name: '胡昭炜',
+    role: '售前总监',
+    qrCode: 'https://file.microi.net/itdos/official-website/contact/202610/hu-zhaowei-wechat-qr-20261030.png',
     avatar: 'https://file.microi.net/upload/img/ScreenShot_2026-02-07_002607_028.png',
-    phone: '-',
-    email: '-',
+    phone: '18957486834',
+    email: 'jhhzw@163.com',
     link: '-',
   }
 ]
@@ -98,6 +87,17 @@ const contacts = [
 ::: tip 💡 购买提示
 - 购买 **企业版** 请联系 **商务**
 :::
+
+需要产品选型、企业采购、技术咨询或项目实施，可按上方角色联系官方团队，也可查看[吾码服务商名录](#service-providers)。本页公开列示 11 家服务商，提供直接可查的生态服务入口；具体项目由服务方确认能力、排期和交付范围。
+
+| 需要什么帮助 | 联系路径 |
+|---|---|
+| 企业采购、授权与售前选型 | 联系上方商务或销售负责人，说明团队规模、项目场景和预计交付方式；先查看[版本与服务范围](/doc/edition-comparison) |
+| 渠道、行业方案或生态合作 | 联系渠道总监或商务合作联系人，按[合作申请说明](/doc/about/partner)准备团队能力与方案资料 |
+| 平台使用、技术咨询与问题定位 | 联系技术支持，提供实际版本、最小复现与脱敏日志；可先查[常见问题](/doc/about/faq) |
+| 项目实施、定制开发与培训 | 从[服务商名录](#service-providers)选择沟通对象，或请商务协助对接；培训内容可参考[培训大纲](/doc/about/microi-training-syllabus) |
+
+<ServiceCoverage />
 
 ---
 

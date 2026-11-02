@@ -208,6 +208,7 @@ return 1";
                 ["ConfiguredSourceBinding"] = GenericSourceBinding(binding) };
         }
 
+        // 合并后的唯一入口：成功版本与 Changed 草稿都由下方当前提交证明校验，旧重复实现不能绕过它。
         internal static JObject BuildCommittedPublicWebManifest(string tenant, string appKey, JObject application, JObject version)
         {
             var type = application?.Value<string>("ApplicationType");

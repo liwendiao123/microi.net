@@ -1,10 +1,11 @@
 // 与官网 ai-apiengine.md 的推荐提示词保持一致；详细规则仍以工作区 Skills 为准。
 // 这是开发需求模板，不含会话凭据，复制时不创建新的开发工具 Token。
 export const AI_DEVELOPMENT_PROMPT = [
-    '请使用 MCP【连接名】，完整开发【需求描述】，需求文档为【路径，可选】。',
-    '开工前完整读取 `microi.skills/workspace-conventions/SKILL.md`、`microi.skills/microi-system-delivery/SKILL.md` 及其必读参考 `microi.skills/microi-system-delivery/references/progressive-01-标准工作流.md`，逐项执行 Skills 默认交付要求 1–10：原 1–8 项、第 9 项“基于界面引擎的业务统计、老板经营和领导管理报表”、第 10 项“先创建完整菜单骨架，再逐项验收并切换真实功能”，并按任务读取相关 Skills。',
-    '先报告实际读取的文件和 1–10 项交付计划；文件缺失时先完成吾码 AI 工作区初始化，不得凭摘要声称已读。收尾逐项提供实现位置、验收证据和未完成项。',
-    '允许在指定开发租户创建/更新需求内资源和验收数据，并完成业务与截图验收。'
+    "请使用 MCP【连接名】，完整开发【需求描述】，需求文档【路径，可选】。",
+    "开工前完整读取 `microi.skills/workspace-conventions/SKILL.md`、`microi.skills/microi-system-delivery/SKILL.md`、`microi.skills/microi-system-delivery/references/progressive-01-标准工作流.md`，按任务读取专项 Skills，落实完整交付清单 1–10（含业务统计、老板经营、领导管理报表）。缺文件先初始化，不得凭摘要声称已读。",
+    "先建完整菜单骨架；页面可运行后立即在原菜单展示预览，保留菜单身份、地址和权限，边开发边验收，不得只开放候选地址而让原菜单仍显示“AI开发中”。预览可见不等于验收通过。",
+    "持续完成真实业务、全部角色、页面报错和截图验收；开工报告已读文件与计划，收尾逐项给出实现位置、验收证据和未完成项。",
+    "允许在指定开发租户创建/更新需求内资源和验收数据。"
 ].join('\n');
 
 export function buildAiConnectionPrompt(connection) {

@@ -3081,6 +3081,38 @@ HTTP/MCP 使用专用 `/api/HDFS/DeleteEmptyDirectoryMarker` 路由，旧后端 
 
 完整的部署与安全基线见 [平台安全总览](../more/security.md)。
 
+### AI 完整能力与过程回调（8.8.1）
+
+`V8.AI` 已绑定当前接口引擎的认证用户和租户，不能由参数替换身份、Endpoint、ApiKey 或授权表。
+后端可直接调用，无需请求自己的 HTTP 服务。与前端的完整方法和 29 项图像工具对照见
+[前端 V8 AI 调用](./v8-client.md#工作台全部能力与实时过程)。
+
+| 能力 | 后端入口 | 边界 |
+| --- | --- | --- |
+| 聊天/意图/数据分析 | `Chat`、`RecognizeIntent`、`NL2SQL` | 数据权限仍由服务端计算 |
+| 流式结果 | `ChatStream`、`NL2SQLStream`、`NL2V8Stream` | 分片回调；`NL2V8` / `NL2V8Stream` 限平台管理员 |
+| 完整执行事件 | `ChatEvents(param, onEvent)` | 真实 `message/agent/receipt` 事件 + 最终 DosResult；旧 AI 模块只兼容文本分片 |
+| 模型与图片任务 | `GetMediaModels`、`GenerateMiniMaxImage`、`GetMiniMaxImageTask`、`RecoverMiniMaxImageTask` | 图片用 `Operation` 选择生成/消除/去水印等 21 项操作 |
+| 音乐/语音/视频 | `GenerateMiniMaxMusic`、`GetMiniMaxMusicTask`、`RecoverMiniMaxMusicTask`、`GenerateMiniMaxSpeech`、`CreateMiniMaxVideo`、`GetMiniMaxVideoTask`、`GetMiniMaxVideoFile`、`PersistMiniMaxVideoFile` | 保留原方法权限、幂等、签名句柄和 HDFS 规则 |
+| 八项精确图像操作 | `V8.Image.Resize/Grayscale/RemoveSolidBackground/Crop/Rotate/Flip/Convert/Merge` | 不调用模型；参数使用 V8.Image 原子契约 |
+
+```javascript
+var events = [];
+var result = await V8.AI.ChatEvents({
+  UserChatMsg: '解释这段已授权的内容', AiModel: '当前启用模型'
+}, async function (event, data) {
+  // 只消费真实过程；限制本地集合大小，不把完整问题、回答或身份写入系统日志。
+  if (events.length < 100 && event === 'agent') events.push(data);
+});
+return result; // Code=1 才是完整成功；失败/取消可能仍含部分结果。
+```
+
+`ChatEvents` 的可选第三参数是宿主提供的 .NET `CancellationToken`，普通 V8 调用省略。
+后端回调不自动变成浏览器推送；浏览器使用 `V8.AI.ChatStream` 或 `ChatSignalR`。
+MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒体目录后再调用；
+推理/变更先给出确认值，生成使用原 `RequestId`，MCP 返回最终结果或任务回执。
+`microi_chat` 等既有工具继续兼容；MCP 回答不等同于逐 token 流或已执行工具的证明。
+
 ## console
 >* Microi.net.dll从v3.5.1开始支持console往服务器端输出日志
 ```js

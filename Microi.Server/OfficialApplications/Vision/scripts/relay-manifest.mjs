@@ -1,0 +1,5 @@
+import fs from 'node:fs'
+// 槽位是运行时控制数据，不在应用包种子中创建或导出；NodeRegister幂等初始化。
+const fields=[['SlotNo','槽位','int'],['Revision','状态版本','int'],['JobNo','请求号','varchar(32)'],['OwnerId','请求用户','varchar(100)'],['OwnerSlot','用户通道','varchar(130)'],['State','状态','varchar(20)'],['ExpiresMs','截止时间','bigint'],['ClaimNo','领取号','varchar(32)'],['RequestId','幂等请求号','varchar(80)'],['Fingerprint','内容摘要','varchar(64)'],['Method','请求方法','varchar(8)'],['Path','固定请求路径','varchar(700)']].map(([name,label,type],i)=>({name,label,type,component:/int$/.test(type)?'NumberText':'Text',visible:0,appVisible:0,sort:i+1}))
+export const manifest={name:'视觉节点HTTPS中继技术资源',tables:[{name:'mci_vision_edge_job',description:'固定数量的视觉中继技术槽位，不保存图像或人员特征',readPrimary:1,formBanner:{enabled:true,titleField:'SlotNo',subtitleField:'State'},fields,indexes:[{name:'uk_vision_edge_slot',columns:['SlotNo'],unique:true},{name:'uk_vision_edge_owner_slot',columns:['OwnerSlot'],unique:true},{name:'ix_vision_edge_job',columns:['JobNo'],unique:false}]}]}
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(manifest,null,2))

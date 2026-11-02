@@ -1,0 +1,12 @@
+# 配合compose.yaml；先构建固定CPU依赖基底：docker build -t microi-vision-node:1.9.0 .
+services:
+  vision:
+    build:
+      context: .
+      dockerfile: Dockerfile.cuda
+      args:
+        CPU_IMAGE: microi-vision-node:1.9.0
+    image: microi-vision-node:1.9.2-cuda
+    gpus: all
+  behavior:
+    gpus: all

@@ -1,6 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { resolveMenuIconClass } from './menu-icons.js';
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
@@ -2577,6 +2578,16 @@ export class MicroiClient {
             operationName: 'read live media model catalog',
         });
     }
+    /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
+    async runAiRuntime(action, payload) {
+        const native = ['CreateMiniMaxVideo', 'GetMiniMaxVideoTask', 'GetMiniMaxVideoFile', 'PersistMiniMaxVideoFile', 'GenerateMiniMaxSpeech'];
+        const managed = ['ListModels', 'GetMediaModels', 'RecognizeIntent', 'Chat', 'NL2SQL', 'NL2V8EngineSync',
+            'GenerateMiniMaxImage', 'GetMiniMaxImageTask', 'RecoverMiniMaxImageTask', 'ProcessImage', 'GenerateMiniMaxMusic',
+            'GetMiniMaxMusicTask', 'RecoverMiniMaxMusicTask', 'ListConversationSummaries', 'GetConversationRecords', 'UpdateConversationTitle'];
+        if (!native.includes(action) && !managed.includes(action))
+            throw new Error('Unsupported AI action.');
+        return this.post(native.includes(action) ? `/api/Ai/${action}` : '/apiengine/platform-ai-runtime', { ...payload, Action: action }, { timeoutMs: 10 * 60_000, operationName: 'AI ' + action, allowNativeFallback: false });
+    }
     /**
      * 只读：MiniMax Token Plan 官方额度回读。生成前先预检可避免多路并发把
      * 图片/视频窗口额度打满后再盲目排队。
@@ -2594,9 +2605,11 @@ export class MicroiClient {
         });
     }
     async createModule(data) {
+        const desiredIconClass = resolveMenuIconClass(data.Name, data.IconClass, data.Icon);
         const result = await this.post(API.CREATE_MODULE, {
             OsClient: this.config.osClient,
             ...data,
+            IconClass: desiredIconClass,
             Display: data.Display ?? 1,
             AppDisplay: data.AppDisplay ?? 1,
         });
@@ -2607,8 +2620,6 @@ export class MicroiClient {
             || data.MicroServicePageId
             || data.MicroServiceRoutePath);
         const hasWorkflowBinding = data.OpenType === 'WorkFlow';
-        if (!hasMicroServiceBinding && !hasWorkflowBinding)
-            return result;
         const responseData = result.Data && typeof result.Data === 'object'
             ? result.Data
             : {};
@@ -2617,15 +2628,27 @@ export class MicroiClient {
             return {
                 Code: 0,
                 Data: { CreateResponse: result.Data },
-                Msg: '菜单已创建，但返回结果缺少 ModuleId，无法写入并回读流程或微服务关联字段。',
+                Msg: '菜单已创建，但返回结果缺少 ModuleId，无法回读侧栏图标与页面关联字段。',
             };
+        }
+        // 旧后端忽略 IconClass。先回读再补齐，重跑创建时保留已有图标；显式改图标走 UpdateModule。
+        const current = await this.getModule(moduleId, this.readbackOptions(`回读菜单图标 ${moduleId}`));
+        if (current.Code !== 1 || !current.Data || typeof current.Data !== 'object') {
+            return { Code: 0, Data: { ModuleId: moduleId, CreateResponse: result.Data }, Msg: '菜单已创建，但侧栏图标回读失败。' };
+        }
+        const savedIconClass = String(current.Data.IconClass || '');
+        const preserveExistingIcon = responseData.Skipped === true && Boolean(savedIconClass.trim());
+        const iconPatch = !preserveExistingIcon && savedIconClass !== desiredIconClass
+            ? { IconClass: desiredIconClass } : {};
+        if (!hasMicroServiceBinding && !hasWorkflowBinding && !Object.keys(iconPatch).length) {
+            return { ...result, Data: { ...responseData, IconClass: savedIconClass, IconClassVerified: true } };
         }
         const bindingPatch = hasWorkflowBinding ? {
             ModuleId: moduleId,
             OpenType: 'WorkFlow',
             DiyTableId: data.DiyTableId,
             FlowDesignId: data.FlowDesignId,
-        } : {
+        } : hasMicroServiceBinding ? {
             ModuleId: moduleId,
             IsMicroiService: 1,
             OpenType: data.OpenType || 'MicroService',
@@ -2635,7 +2658,8 @@ export class MicroiClient {
             MicroServiceId: data.MicroServiceId,
             MicroServicePageId: data.MicroServicePageId,
             MicroServiceRoutePath: data.MicroServiceRoutePath,
-        };
+        } : { ModuleId: moduleId };
+        Object.assign(bindingPatch, iconPatch);
         const bindingResult = await this.updateModule(bindingPatch);
         if (bindingResult.Code !== 1) {
             return {
@@ -2652,7 +2676,9 @@ export class MicroiClient {
             ...result,
             Data: {
                 ...responseData,
-                ...(hasWorkflowBinding ? { WorkflowBindingVerified: true } : { MicroServiceBindingVerified: true }),
+                IconClass: preserveExistingIcon ? savedIconClass : desiredIconClass,
+                IconClassVerified: true,
+                ...(hasWorkflowBinding ? { WorkflowBindingVerified: true } : hasMicroServiceBinding ? { MicroServiceBindingVerified: true } : {}),
                 BindingVerification: bindingResult.Data,
             },
         };

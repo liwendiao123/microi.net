@@ -344,6 +344,8 @@ public sealed class EmptyDatabaseReleaseServiceTests
         var operationalTables = Assert.IsType<string[]>(operationalTablesField!.GetValue(null));
         Assert.Contains("sys_microistore", protectedTables);
         Assert.Contains("sys_microiservice", protectedTables);
+        Assert.Contains("mic_page", protectedTables);
+        Assert.Contains("diy_lang", protectedTables);
         Assert.Contains("mci_runtime_incident", protectedTables);
         Assert.Contains("mci_runtime_incident", operationalTables);
         Assert.Contains("mci_saas_referral_link", protectedTables);

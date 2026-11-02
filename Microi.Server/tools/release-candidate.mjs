@@ -102,7 +102,7 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
    catch(error){if(error.code==='ENOENT')files[key]=null;else throw error;}
   }
  }
- // 所有发布候选都绑定完整测试输入，历史 SmokeOnly 环境不能缩小源码指纹。
+ // 绑定所选范围的完整测试输入；常规平台不引入未执行的 XJY 客户专项，Full 保留原要求。
  Object.assign(files,await snapshotStandardInputs(root,{testPolicy:policy}));
  if(policy==='Full')Object.assign(files,await snapshotDesktopInputs(root));
  Object.assign(files,await snapshotLocalSmokeInputs(root));

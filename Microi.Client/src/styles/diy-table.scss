@@ -3533,40 +3533,44 @@
 
         .table-data .el-table__header-wrapper th.el-table__cell {
             height: 42px;
-            border-right: 0 !important;
-            border-bottom-color: color-mix(in srgb, var(--diy-list-line) 72%, transparent);
+            border-bottom-color: var(--diy-list-line);
             background: color-mix(in srgb, var(--diy-list-soft) 86%, var(--diy-list-surface));
             color: var(--mci-text-secondary, var(--el-text-color-regular));
             font-weight: 680;
         }
 
         .table-data .el-table__body tr > td.el-table__cell {
-            border-right: 0 !important;
-            border-bottom-color: color-mix(in srgb, var(--diy-list-line) 48%, transparent);
+            border-bottom-color: var(--diy-list-line);
             transition: background-color 150ms ease;
         }
 
-        // Element Plus 的 border 模式会在单元格层重新注入纵向边框。
-        // 列表仍保留横向行分隔与固定列阴影，但不再绘制整页纵向网格。
-        .el-table.table-data.el-table--border th.el-table__cell,
-        .el-table.table-data.el-table--border td.el-table__cell,
-        .el-table.table-data.el-table--border .el-table__cell {
-            border-right-width: 0 !important;
-            border-right-style: none !important;
-        }
-
-        // 本文件由 diy-table.vue 的 scoped style 引入；表格内部节点由
-        // Element Plus 生成，必须穿透 scope 才能命中真实 th/td。
+        // 恢复原生 border 网格，让用户能看清列宽拖动边界。Element Plus 内部
+        // th/td 不带宿主 scope，必须穿透；只调整线条，不接管原生列宽和固定列逻辑。
         :deep(.el-table.table-data.el-table--border th.el-table__cell),
         :deep(.el-table.table-data.el-table--border td.el-table__cell),
         :deep(.el-table.table-data.el-table--border .el-table__cell) {
-            border-right-width: 0 !important;
-            border-right-style: none !important;
+            border-right: 1px solid var(--diy-list-line, var(--el-border-color-lighter)) !important;
+            border-bottom: 1px solid var(--diy-list-line, var(--el-border-color-lighter));
         }
 
-        .el-table.table-data.el-table--border::after,
-        .el-table.table-data.el-table--border .el-table__border-left-patch {
-            display: none !important;
+        :deep(.el-table.table-data.el-table--border) {
+            --el-table-border-color: var(--diy-list-line, var(--el-border-color-lighter));
+        }
+
+        // 分隔线覆盖表头背景但不接收鼠标，右侧原生 8px 拖动区域继续直接命中 th。
+        :deep(.table-data .el-table__header-wrapper th.el-table__cell)::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 1px;
+            background: var(--diy-list-line, var(--el-border-color-lighter));
+            pointer-events: none;
+        }
+
+        :deep(.table-data .el-table__header-wrapper th.el-table__cell:hover)::after {
+            background: var(--mci-text-tertiary, var(--el-text-color-secondary));
         }
 
         .table-data.el-table--striped .el-table__body tr.el-table__row--striped > td.el-table__cell {
@@ -4373,6 +4377,7 @@
 .tree-sort-handle { width:36px; height:36px; border:0; border-radius:8px; background:transparent; color:var(--el-text-color-secondary); cursor:grab; touch-action:none; }
 .tree-sort-handle:hover,.tree-sort-handle:focus-visible { background:var(--el-color-primary-light-9); color:var(--el-color-primary); outline:2px solid var(--el-color-primary-light-5); }
 .tree-sort-handle:active { cursor:grabbing; }
+.tree-sort-handle .tree-sort-grip { display:block; margin:auto; flex-shrink:0; }
 .tree-root-drop { padding:8px 16px; border:1px dashed var(--el-color-primary); border-radius:8px; color:var(--el-color-primary); background:var(--el-fill-color-blank); }
 :deep(.el-table__row[data-tree-drop=before] > td) { border-top:2px solid var(--el-color-primary) !important; }
 :deep(.el-table__row[data-tree-drop=after] > td) { border-bottom:2px solid var(--el-color-primary) !important; }

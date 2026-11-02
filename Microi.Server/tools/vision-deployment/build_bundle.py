@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""生成可分发的轻量部署包；白名单排除私有配置、模型、客户视频与应用其它源码。"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def build(output, include_edge=False):
+    output = Path(output)
+    if not output.is_absolute() or output.exists() or output.suffix.lower() != '.zip':
+        raise ValueError('输出必须是尚不存在的绝对 ZIP 路径')
+    sources = {name: HERE / name for name in ('deploy.py', 'models.lock.json', 'README.md')}
+    edge = HERE.parent.parent / 'OfficialApplications/Vision/edge'
+    sources['licenses/THIRD-PARTY-NOTICES.md'] = edge / 'THIRD-PARTY-NOTICES.md'
+    if include_edge:
+        for name in ('Dockerfile', 'Dockerfile.cuda', 'requirements.txt', 'server.py', 'relay.py', 'rtdetr.py', 'rfdetr.py', 'launch.py', 'models.lock.json'):
+            sources['edge-source/' + name] = edge / name
+    contents = {name: path.read_bytes() for name, path in sources.items()}
+    manifest = {'schemaVersion': 1, 'containsModels': False, 'containsSecrets': False, 'files': [{'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in sorted(contents.items())]}
+    contents['bundle-manifest.json'] = (json.dumps(manifest, indent=2) + '\n').encode()
+    # 固定归档元数据，使同一源码输入具有相同ZIP字节和CDN校验值。
+    with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name, data in sorted(contents.items()):
+            info = zipfile.ZipInfo('microi-vision-deployment/' + name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data)
+    with zipfile.ZipFile(output) as archive:
+        if archive.testzip():
+            raise ValueError('生成的部署包校验失败')
+        for name, data in contents.items():
+            if archive.read('microi-vision-deployment/' + name) != data:
+                raise ValueError('部署包回读字节不一致')
+    with output.open('rb') as source:
+        sha = hashlib.file_digest(source, 'sha256').hexdigest()
+    print(json.dumps({'file': output.name, 'bytes': output.stat().st_size, 'sha256': sha, 'files': len(contents)}))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', required=True)
+    parser.add_argument('--include-edge-source', action='store_true')
+    args = parser.parse_args()
+    build(args.output, args.include_edge_source)

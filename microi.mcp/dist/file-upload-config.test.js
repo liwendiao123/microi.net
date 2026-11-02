@@ -11,4 +11,16 @@ test('附件权限默认值与私有存储约束', () => {
     assert.throws(() => buildFileUploadConfig({ ConfigurableRoleIds: 'r1' }), /ConfigurableRoleIds/);
     assert.throws(() => buildFileUploadConfig({ ConfigurableRoleIds: [{}] }), /ConfigurableRoleIds/);
 });
+test('媒体类型允许普通文件/图片/视频，严格拒绝错误值并保留原配置', () => {
+    for (const MediaType of ['file', 'image', 'video']) {
+        const source = { MediaType, Limit: true, Multiple: true, MaxSize: 10, MaxCount: 3 };
+        const result = buildFileUploadConfig(source).FileUpload;
+        for (const key of Object.keys(source))
+            assert.equal(result[key], source[key]);
+    }
+    assert.equal(buildFileUploadConfig({ MediaType: ' VIDEO ' }).FileUpload.MediaType, 'video');
+    for (const MediaType of ['', null, true, {}, 'audio'])
+        assert.throws(() => buildFileUploadConfig({ MediaType }), /MediaType/);
+    assert.equal(buildFileUploadConfig({}).FileUpload.MediaType, undefined);
+});
 //# sourceMappingURL=file-upload-config.test.js.map

@@ -17,11 +17,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-10-17 20:17:35"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.6",
-  "title": "评论日志版本 Tab 自定义文字",
-  "changeType": "Feature",
-  "content": "新增 DataCommentTitle、DataLogTitle、DataVersionTitle 三个模块字段及可空 varchar(100) 物理列；留空使用原标签，自定义文字同步作用于页签和工具栏。保留现有模块和租户值，需配套新版平台前端与 MCP。",
-  "releaseTime": "2026-10-17 20:17:35"
+  "version": "v8.4.7",
+  "title": "拖动排序快照优化及普通子表支持",
+  "changeType": "Optimize",
+  "content": "排序快照不再取得写锁，移动时保留锁定与快照冲突检查，仅写实际变化的行。新增普通列表及嵌套子表排序，按完整父记录授权链限定明细，保留原表单事件和事务回滚；只读报表不开放排序。拖动图标和普通列表入口需配套新版 PC 前端，应用包本身不替换前端。",
+  "releaseTime": "2026-10-29 15:06:00"
 }),
   "app.microi.store.json": Object.freeze({
   "version": "v8.6.4",

@@ -516,7 +516,8 @@ export default {
                 //     self.DiyCommon.LoadVideoLogin();
                 // });
 
-                self.$router.push(`/login?redirect=${self.$route.fullPath}`);
+                // 深链接本身可能含编码、重复 query 和 hash，交给 Router 编码外层 redirect。
+                await self.$router.push({ path: "/login", query: { redirect: self.$route.fullPath } });
             });
         }
     }

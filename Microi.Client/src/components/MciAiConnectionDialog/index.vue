@@ -4,7 +4,7 @@
         <span v-else class="runtime-version-button is-display-only" data-testid="runtime-version">{{ text }}</span>
         <button v-if="!hideEdition" type="button" class="runtime-version-button platform-edition-button" :class="{ 'is-expiring': countdown }" data-testid="platform-edition" @click="router.push('/license')">{{ edition || '授权版本' }}<span v-if="countdown"> {{ countdown }}</span></button>
     </div>
-    <el-dialog v-if="canManageMcp" v-model="visible" title="开发工具连接" width="min(1040px, 94vw)" class="ai-connection-dialog" append-to-body draggable destroy-on-close>
+    <el-dialog v-if="canManageMcp" v-model="visible" title="开发工具 MCP 连接" width="min(1040px, 94vw)" class="ai-connection-dialog" append-to-body draggable destroy-on-close>
         <el-tabs v-model="activeTab">
         <el-tab-pane label="连接 AI 工具" name="connection">
         <div class="ai-connection-details">
@@ -24,7 +24,7 @@
         </el-tabs>
         <template #footer>
             <el-button @click="visible = false">关闭</el-button>
-            <el-button v-if="activeTab==='connection'" type="primary" :loading="copying" @click="copyConnection">一键复制给 AI</el-button>
+            <el-button v-if="activeTab==='connection'" type="primary" :loading="copying" @click="copyConnection">一键复制MCP连接提示词给AI</el-button>
             <el-button v-if="activeTab==='development'" type="primary" :loading="copyingPrompt" @click="copyDevelopmentPrompt">复制推荐提示词</el-button>
         </template>
     </el-dialog>
@@ -118,4 +118,6 @@ async function copyDevelopmentPrompt() {
 </style>
 <style>
 .el-dialog.ai-connection-dialog { border-radius:var(--mci-radius-lg,16px); padding:calc(16px * var(--mci-ui-scale,1)); }
+.el-dialog.ai-connection-dialog .el-dialog__footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
+.el-dialog.ai-connection-dialog .el-dialog__footer .el-button { margin-left:0; max-width:100%; height:auto; min-height:var(--el-component-size,32px); white-space:normal; }
 </style>

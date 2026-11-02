@@ -463,6 +463,11 @@ export const V8ServerApiDefinitions = {
                 documentation: "后端第一等 AI 能力。固定使用当前 V8 租户、认证用户、本机有效 License 和租户模型配置；脚本不能覆盖 Endpoint、ApiKey、OsClient 或用户。Task 会由 Jint 转为 Promise，请使用 await。",
                 insertText: "AI",
                 methods: {
+                    ChatEvents: {label: 'ChatEvents', kind: 'Method', insertText: 'ChatEvents', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'ChatEvents({})'},
+                    GetMediaModels: {label: 'GetMediaModels', kind: 'Method', insertText: 'GetMediaModels', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GetMediaModels({})'},
+                    GenerateMiniMaxImage: {label: 'GenerateMiniMaxImage', kind: 'Method', insertText: 'GenerateMiniMaxImage', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GenerateMiniMaxImage({})'},
+                    GetMiniMaxImageTask: {label: 'GetMiniMaxImageTask', kind: 'Method', insertText: 'GetMiniMaxImageTask', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'GetMiniMaxImageTask({})'},
+                    RecoverMiniMaxImageTask: {label: 'RecoverMiniMaxImageTask', kind: 'Method', insertText: 'RecoverMiniMaxImageTask', documentation: '当前认证用户和租户绑定的 AI 能力；过程/任务状态以实际回执为准。', snippet: 'RecoverMiniMaxImageTask({})'},
                     Chat: {
                         label: "Chat",
                         kind: "Method",

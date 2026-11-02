@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-30T09:56:00.758Z",
+  "generatedAt": "2026-11-02T00:48:24.305Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,17 +169,17 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "9a230e6b0cea1cbbcac85c273e5fde37b47681ffc62075cbc15204d2df0721c8",
-      "originalLines": 727,
-      "prefixSha256": "9c59063f7561713a30d5433fcaba7d9976b790758634f2a95bf827f251d7da4a",
-      "prefixBytes": 1415,
-      "entryLines": 269,
+      "originalSha256": "24be486fb398af5220a83cc135c669987dbd758d2987f40adb3cfc82e2c8af09",
+      "originalLines": 735,
+      "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
+      "prefixBytes": 2231,
+      "entryLines": 277,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "9b949c68b0867fc1ecf2e6cb1fd1bec45d22c01ad3be63485e0376d0183d1795",
+          "sha256": "ea9cdd10772c42cc8202aa50ed3f8bec0a41588b16539b2968f256c7ee05cd3a",
           "lines": 12,
           "heading": "单行文本插槽按钮约定"
         },
@@ -187,7 +187,7 @@
           "id": "microi-client-frontend-001",
           "ordinal": 1,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "fcc37635c7ac9b9e7054a5e9d76b71d5a53977170d25ae3049af95481eca4061",
+          "sha256": "60265fdc9842dcc4f032f80e1a93b88dd5f47f1261d0fa7334c2a7eac8d31c4c",
           "lines": 32,
           "heading": "1. 技术栈和源码入口"
         },
@@ -195,15 +195,15 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "9682c924874b2f6c9f8e37ff5df65e3fdc9adc2a718a12af97cecf92a2ba5f38",
-          "lines": 129,
+          "sha256": "5540b0ceb89b1e0f2a66a546345f86cfe21dfd45dc0b1b48b408d703edb528ca",
+          "lines": 131,
           "heading": "2. 表单引擎三层结构"
         },
         {
           "id": "microi-client-frontend-003",
           "ordinal": 4,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "a3e2b822a3c2aacea83d3cae796132786e3be45f3a18ceb621c477b6bd1a2442",
+          "sha256": "301f766dc1ab1c6b021aa861a76b44844905d432393ab407472f58f00d6283cd",
           "lines": 21,
           "heading": "4. 工作流与表单提交"
         },
@@ -211,7 +211,7 @@
           "id": "microi-client-frontend-004",
           "ordinal": 7,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "7dc3b1091176a98d652f042c30bc789f5ae6e5b9466ed75951d20ffa3e297a6a",
+          "sha256": "c122ac25dd00abc7af5751c6db50fe5f9fed29a9979f454ba9a23209d25dbaca",
           "lines": 45,
           "heading": "7. 验证建议"
         },
@@ -763,11 +763,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "9db37be1921e828867a3d1878f42b72fbfd346d7d11b42d0203f0b48c891b83a",
-      "originalLines": 718,
-      "prefixSha256": "b6b97e8df68678ea61b8d67ad14057c0deb0c09a3834e8b77994d20aaeb92e7e",
-      "prefixBytes": 6666,
-      "entryLines": 117,
+      "originalSha256": "2598a2f80157c6e49aefcab678a7013b719b43d9fd8a2986a4b4b79793c70729",
+      "originalLines": 722,
+      "prefixSha256": "97473c161a4a8ee9611544912efb6ad97ffc9159449d8c11c87c80df2f734ad2",
+      "prefixBytes": 7248,
+      "entryLines": 119,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -805,7 +805,7 @@
           "id": "microi-system-delivery-004",
           "ordinal": 6,
           "destination": "microi-system-delivery/SKILL.md",
-          "sha256": "cc8ef54619f2f7a1dc3ba4268d02cbe678c855ba17e2d9e9ed3251ac0dc35e18",
+          "sha256": "9bf41cb6c71c729c548402563fe83d52b3ce1ed2dd82d395dc14c835235a1435",
           "lines": 16,
           "heading": "交付完成定义"
         },
@@ -813,8 +813,8 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "32039bfdbd18bb97f3f93974ace75169c9d90df4c0702ff76134f1c9a9282912",
-          "lines": 267,
+          "sha256": "c85ae239b7d277bc100e083c31b0846b832f786b9734e9dbb21634c653c915be",
+          "lines": 269,
           "heading": "标准工作流"
         },
         {
@@ -866,6 +866,12 @@
           "path": "references/context-quality.md",
           "headings": [
             "质量优先的上下文与增量开发"
+          ]
+        },
+        {
+          "path": "references/delivery-pitfalls.md",
+          "headings": [
+            "交付易错项与证据门禁"
           ]
         }
       ]
@@ -1234,17 +1240,17 @@
       ]
     },
     "page-engine": {
-      "originalSha256": "fb726d8c2e872790e4738b0212c9c61c549368660e2636a72960cfc41b3be883",
-      "originalLines": 480,
-      "prefixSha256": "14eaec95167be639a71f5d013f528bd3dd9a92a38e2ac1c47d9dc74ca1562671",
-      "prefixBytes": 6309,
-      "entryLines": 232,
+      "originalSha256": "f78874306dcf69d9d78a8afcab395cf0da0928f287549151454878ddb2543aea",
+      "originalLines": 498,
+      "prefixSha256": "80274e1eed95e3ea4816f244ee711ac92f4b43d2cb51798f2afd127728a92da0",
+      "prefixBytes": 6685,
+      "entryLines": 250,
       "chunks": [
         {
           "id": "page-engine-000",
           "ordinal": 0,
           "destination": "page-engine/SKILL.md",
-          "sha256": "44233416e71cc6ff3712347308dadd26e55b14938b81b8a2401478c6bc14921b",
+          "sha256": "c13482f5007ea2aa645d659c95566e0ce9740608d4a615eb494e64fedc8c5108",
           "lines": 12,
           "heading": "设计器源码事件"
         },
@@ -1252,15 +1258,15 @@
           "id": "page-engine-001",
           "ordinal": 1,
           "destination": "page-engine/SKILL.md",
-          "sha256": "57717991f9c7de557b524ec36fc9bdd716080b71b682439f1b6662b0b9b2f45c",
-          "lines": 18,
+          "sha256": "9749827d05043d169e0755e03de437b67eed6c6468a907942146a892176297dc",
+          "lines": 33,
           "heading": "核心数据结构"
         },
         {
           "id": "page-engine-002",
           "ordinal": 2,
           "destination": "page-engine/SKILL.md",
-          "sha256": "6a1a85b40bcb5f8be694b0aad73a805083acd0d6fcd9cba36278dc9b51d24dcb",
+          "sha256": "227ecf87086231eee28a9d91fde6a178a437e9196dd8f2ef1d14d53e5c5858df",
           "lines": 17,
           "heading": "formConfig 页面全局配置"
         },
@@ -1268,7 +1274,7 @@
           "id": "page-engine-003",
           "ordinal": 3,
           "destination": "page-engine/SKILL.md",
-          "sha256": "8afb75b0e4d85ab9f56a7ba018e1cc50f758d3e604683d8c38d5f0a45d53f135",
+          "sha256": "7bb7cb860f9330002f60748e93de3c639b157cddfd77b63ac8b19f0535306e65",
           "lines": 54,
           "heading": "容器类型"
         },
@@ -1276,7 +1282,7 @@
           "id": "page-engine-004",
           "ordinal": 4,
           "destination": "page-engine/SKILL.md",
-          "sha256": "9c7c85bb0d25267d07e45d9abeb5691c2f0ffd9da233351cf2f448a9b848cea5",
+          "sha256": "66261254d94455648441bf3519a5c810ede60c64f341dce035f931e284f762ba",
           "lines": 20,
           "heading": "组件通用结构"
         },
@@ -1284,7 +1290,7 @@
           "id": "page-engine-005",
           "ordinal": 5,
           "destination": "page-engine/SKILL.md",
-          "sha256": "c1e31dede775f14761182fc197cf428d494806c4503a622ffdad3d16d091d3e0",
+          "sha256": "e9667b97462c9089a72d2a407cfde00e873afe7d64593bf33ad49a523255b38d",
           "lines": 14,
           "heading": "widgetParams 参数类型"
         },
@@ -1292,7 +1298,7 @@
           "id": "page-engine-006",
           "ordinal": 6,
           "destination": "page-engine/SKILL.md",
-          "sha256": "2c021e43f4f0d730da1f5a5cf6a2d314589435e2bb9ff573148c787538a8cc86",
+          "sha256": "7347b2b4290db41ae8c3ef128acc9854a5e17290268b8e274e771de47b8f752a",
           "lines": 12,
           "heading": "数据来源（widgetParams[0]）"
         },
@@ -1300,7 +1306,7 @@
           "id": "page-engine-007",
           "ordinal": 8,
           "destination": "page-engine/SKILL.md",
-          "sha256": "4170c6e274fc773427057d8606c4800a5bbd5fabd62d63e931aaa388262a51e9",
+          "sha256": "5f2ed06aa1e0abbc5f968f026602d92f22f01836d76fdf502fd91ca0f945509b",
           "lines": 14,
           "heading": "运行态布局与滚动规范"
         },
@@ -2847,18 +2853,18 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "8b4b792f4b835835b261f10c8038c8f860fe6776f34c4b65f3aa35d03d4fa2e0",
-      "originalLines": 570,
+      "originalSha256": "1956e3a4478d814e38571f9c52481252426247092a1d85c6911bf72a04b80e75",
+      "originalLines": 577,
       "prefixSha256": "1371b6ca81fcf1b9cf12f30ed08624fef44a1f06650b986fd8b4d98c1f5475ba",
       "prefixBytes": 8303,
-      "entryLines": 240,
+      "entryLines": 247,
       "chunks": [
         {
           "id": "v8-security-000",
           "ordinal": 0,
           "destination": "v8-security/SKILL.md",
-          "sha256": "a6a4311b1a799ea4ed005b22c01cb8230509aaf09aeead5a17c8c46da74772c8",
-          "lines": 52,
+          "sha256": "0dfa03a03298161e6aa29dff18f68fdb00e4f0865cb7562fec090dcadd745c43",
+          "lines": 59,
           "heading": "0. 租户动态系统设置与密钥边界"
         },
         {
@@ -3257,11 +3263,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "dd5a43a6ca3b0f69c427977926ce2847dea3f94d897954a98692698eba11ba1b",
-      "originalLines": 732,
-      "prefixSha256": "00b7ba872178481cebc706075eb04fee8160b9fcad3941c4b65be9780ddbaa75",
-      "prefixBytes": 19369,
-      "entryLines": 193,
+      "originalSha256": "a594ed5a11fb3fd1c18b4efc5b206b68c1e95be759b4fd7755b825d3614b2966",
+      "originalLines": 759,
+      "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
+      "prefixBytes": 21649,
+      "entryLines": 199,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3291,8 +3297,8 @@
           "id": "workspace-conventions-003",
           "ordinal": 3,
           "destination": "workspace-conventions/references/progressive-04-工作区与平台专项保障.md",
-          "sha256": "e2b353a4b8b4c11b4c22d7fa6d60056002f9efc94605f1732079c7940b13a464",
-          "lines": 21,
+          "sha256": "78007da33e1716b810c9667425ecfb1ff6321f273080408c1ab234f54f42b974",
+          "lines": 42,
           "heading": "本地资源与 OOM 保护规范（强制）"
         },
         {

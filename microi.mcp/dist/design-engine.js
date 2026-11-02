@@ -1,3 +1,4 @@
+import { buildScenePage, validatePageScene } from './page-scene.js';
 const defaultPageFormConfig = {
     gutter: 0,
     mask: false,
@@ -492,6 +493,10 @@ function scenarioData(scenario) {
 }
 export function buildPageDesign(input) {
     const prompt = input.prompt || '';
+    if (input.scene) {
+        const style = `${prompt} ${input.style || ''}`;
+        return buildScenePage(input.scene, input.dataApi || '', /dark|深色|黑色/i.test(style) ? 'dark' : /light|浅色|亮色/i.test(style) ? 'light' : 'system');
+    }
     if (/平台首页|智能工作台|AI.*首页|首页.*AI|platform.*home/i.test(prompt)) {
         const dark = /dark|深色|黑色/.test(`${prompt} ${input.style || ''}`);
         const nativePanel = (title, type, span, params) => makeWrapper(title, span, 360, number => [makeWidget(type, title, number, 24, 320, params)], dark);
@@ -873,6 +878,8 @@ export function normalizePageJsonObj(value) {
                     warnings.push(`wrapperList[${index}].widgetList[${widgetIndex}].widgetParams was missing and a safe data param was added.`);
                 }
                 const widgetPath = `wrapperList[${index}].widgetList[${widgetIndex}]`;
+                if (widgetRecord.type === 'scene')
+                    errors.push(...validatePageScene(asRecord(widgetRecord.widgetParams[1]).value, `${widgetPath}.widgetParams[1].value`));
                 normalizePageWidgetDataJson(widgetRecord, widgetPath, warnings);
                 minContentWidgetHeight = Math.max(minContentWidgetHeight, normalizeContentWidgetHeight(widgetRecord, widgetPath, warnings));
                 return widgetRecord;

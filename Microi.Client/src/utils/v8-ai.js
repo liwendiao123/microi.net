@@ -96,6 +96,51 @@ export function createV8AI(options = {}) {
         return request("/apiengine/platform-ai-runtime", param, forcedMethod);
     }
 
+    async function signalRChat(param, onChunk, callOptions = {}) {
+        if (typeof onChunk !== "function") throw new Error("必须传入 AI 分片回调。");
+        var context = options.getPlatformContext?.() || {};
+        var signal = callOptions.Signal || callOptions.signal;
+        signal?.throwIfAborted();
+        var signalR = options.signalR || await import("@microsoft/signalr");
+        var connection = new signalR.HubConnectionBuilder().withUrl(
+            resolveUrl("/api-engine-realtime", options.getApiBase?.()), {
+                headers: context.headers || {},
+                accessTokenFactory: () => String(context.requestToken || "").replace(/^Bearer\s+/i, "")
+            }).build();
+        var text = "", result = null, receipt = null, done = false, failed = false, queue = Promise.resolve(), subscription;
+        var abort;
+        try {
+            await connection.start();
+            signal?.throwIfAborted();
+            await new Promise((resolve, reject) => {
+                abort = () => { subscription?.dispose(); reject(signal.reason || new Error("AI 请求已取消。")); };
+                signal?.addEventListener("abort", abort, {once:true});
+                // 不自动重连或重放推理；一次订阅只对应一个真实模型请求。
+                subscription = connection.stream("ChatAIStream", sanitizeParam(param)).subscribe({
+                    next: item => { queue = queue.then(async () => {
+                        if (done) return;
+                        var event = item.event, data = item.data;
+                        await callOptions.onEvent?.(event, data);
+                        if (event === "message") { text += data; await onChunk(data); }
+                        else if (event === "receipt") receipt = JSON.parse(data);
+                        else if (event === "result" && !failed) result = {Code:1,Data:JSON.parse(data),Msg:""};
+                        else if (event === "error") { failed = true; result = {Code:0,Data:text || null,Msg:data}; }
+                        else if (event === "done") done = true;
+                    }); queue.catch(reject); },
+                    error: reject,
+                    complete: () => { queue.then(resolve, reject); }
+                });
+            });
+            if (!done || !result) result = {Code:0,Data:text || null,Msg:"AI 实时流未返回完整结果，请核对已有回执。"};
+            if (receipt) result.DataAppend = receipt;
+            return result;
+        } finally {
+            signal?.removeEventListener("abort", abort);
+            subscription?.dispose();
+            await connection.stop();
+        }
+    }
+
     async function stream(endpoint, dynamicParam, onChunkReceived, streamOptions) {
         if (typeof onChunkReceived !== "function") {
             throw new Error("V8.AI 流式调用必须传入 onChunkReceived 回调函数。");
@@ -146,40 +191,65 @@ export function createV8AI(options = {}) {
         var buffer = "";
         var fullText = "";
         var finalResult = null;
+        var receipt = null;
+        var failed = false;
+        var completed = false;
 
         async function consume(block) {
+            if (completed) return;
             var eventData = parseSseBlock(block);
+            if (typeof callOptions.onEvent === "function") await callOptions.onEvent(eventData.event, eventData.data);
             if (eventData.event === "message") {
                 fullText += eventData.data;
                 await onChunkReceived(eventData.data);
-            } else if (eventData.event === "result") {
+            } else if (eventData.event === "result" && !failed) {
                 var data = eventData.data;
                 try { data = JSON.parse(data); } catch (error) {}
                 finalResult = { Code: 1, Data: data, Msg: "" };
             } else if (eventData.event === "error") {
-                finalResult = { Code: 0, Data: null, Msg: eventData.data || "AI 流式调用失败。" };
+                failed = true;
+                finalResult = { Code: 0, Data: fullText || null, Msg: eventData.data || "AI 流式调用失败。" };
+            } else if (eventData.event === "receipt") {
+                try { receipt = JSON.parse(eventData.data); } catch (_) {}
+            } else if (eventData.event === "done") {
+                completed = true;
             }
         }
 
-        while (true) {
+        // CRLF 可以跨网络块；只在完整行处移除 CR，不能把半个 CRLF 变成两个换行。
+        var blockLines = [];
+        async function line(value) {
+            if (value === "") {
+                if (blockLines.length) await consume(blockLines.join("\n"));
+                blockLines = [];
+            } else blockLines.push(value);
+        }
+        try { while (!completed) {
             var read = await reader.read();
             buffer += decoder.decode(read.value || new Uint8Array(), { stream: !read.done });
-            buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-            var boundary = buffer.indexOf("\n\n");
+            var boundary = buffer.indexOf("\n");
             while (boundary >= 0) {
-                var block = buffer.substring(0, boundary);
-                buffer = buffer.substring(boundary + 2);
-                if (block.trim()) await consume(block);
-                boundary = buffer.indexOf("\n\n");
+                await line(buffer.substring(0, boundary).replace(/\r$/, ""));
+                buffer = buffer.substring(boundary + 1);
+                boundary = buffer.indexOf("\n");
             }
             if (read.done) break;
         }
-        if (buffer.trim()) await consume(buffer);
-        return finalResult || { Code: 1, Data: fullText, Msg: "" };
+        if (buffer) await line(buffer.replace(/\r$/, ""));
+        await line("");
+        } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
+        }
+        // EOF、心跳和 done 都不能证明模型成功；必须同时取得成功结果和终态。
+        if (!completed || !finalResult) finalResult = { Code: 0, Data: fullText || null, Msg: "AI 事件流未返回完整结果，请核对已收到的回执；不会自动重试。" };
+        if (receipt) finalResult.DataAppend = receipt;
+        return finalResult;
     }
 
     var api = {
         Chat: function (param) { return requestRuntime("Chat", param); },
+        ChatSignalR: signalRChat,
         ChatGet: function (param) { return requestRuntime("Chat", param, "GET"); },
         ChatStream: function (param, onChunk, callOptions) {
             return stream("/api/Ai/ChatStream", param, onChunk, callOptions);
@@ -202,6 +272,12 @@ export function createV8AI(options = {}) {
         GenerateMiniMaxMusic: function (param) { return request("/api/Ai/GenerateMiniMaxMusic", param); },
         GenerateMiniMaxSpeech: function (param) { return request("/api/Ai/GenerateMiniMaxSpeech", param); }
     };
+    // 复用已安装 AI 应用的 Managed 编排，统一暴露工作台全部图像/目录能力。
+    ["GetMediaModels", "ListModels", "GenerateMiniMaxImage", "GetMiniMaxImageTask", "RecoverMiniMaxImageTask", "ProcessImage", "ListConversationSummaries", "GetConversationRecords", "UpdateConversationTitle"].forEach(function (action) {
+        api[action] = function (param) { return requestRuntime(action, param); };
+    });
+    api.GenerateImage = api.GenerateMiniMaxImage;
+    api.EditImage = api.GenerateMiniMaxImage;
     api.ChatAsync = api.Chat;
     api.RecognizeIntentAsync = api.RecognizeIntent;
     api.NL2SQLAsync = api.NL2SQL;
@@ -215,6 +291,7 @@ export function createV8AI(options = {}) {
     api.RecoverMiniMaxMusicTaskAsync = api.RecoverMiniMaxMusicTask;
     api.GenerateMiniMaxMusicAsync = api.GenerateMiniMaxMusic;
     api.GenerateMiniMaxSpeechAsync = api.GenerateMiniMaxSpeech;
+    Object.keys(api).filter(name => !name.endsWith("Async")).forEach(name => { api[name + "Async"] = api[name]; });
     return api;
 }
 

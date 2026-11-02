@@ -118,6 +118,80 @@ var voted = await V8.Vision.Stabilize({
 
 ## 视频入口
 
+### 默认全画面与服务端识别
+
+视频巡检必须默认全画面，无需画区或填写录像发生日期即可开启；手机摄像头打开后自动识别。
+工位绘制采用矩形拖动或两个对角点，画面内明确提供“应用工位/重画/取消”；规则与人员核验
+收进可选设置。历史录像未填写发生时间时，邀请时段准入保持Unknown，不使用观看时间兜底。
+主屏必须展示工位状态、占用率/绑定员工在岗率、手机、安全帽、离岗次数/总时长/逐次区间，
+异步行为结果标注原媒体时间，未知不能冒充正常。
+
+v1.9.0 起禁止在巡检浏览器持续执行人员模型；手机仅采集、播放、显示节点签名结果，
+不能再用 MediaPipe/EfficientDet 的本地框独立宣布有人。运行产物不包含推理模型/WASM。
+手机默认后置摄像头并支持前后切换，限制720p/15fps；发送帧长边不超过1280像素，
+检测请求串行、完成后间隔至少500ms，失败退避至10秒，画布复用。后台/卸载释放镜头，
+暂停或切源中止检测与复核，忽略迟到结果。断流、过期帧、局部肢体和画面无效不能当无人。
+手机大幅移动时工位统计标记中断/未知。60秒模拟负载测试不能冒充物理手机温控验收。
+RF-DETR Large候选、YuNet/SFace和Qwen3-VL本地复核须分别锁定权重来源与许可；
+预训练可直接推理不等于场景准确率达标，行为无正例或人脸无身份真值时不得声明90%。
+节点Compose按vision/behavior/media三项部署，API/PC继续复用；必须报告实际容器与复用原生服务的区别。
+服务器准备入口为 `Microi.Server/tools/vision-deployment/deploy.py`，官网原位文档
+`/doc/getting-started/docker-run.html#vision-engine-compose`。它生成一个三服务Compose，
+要求Linux root、空目标目录、已发布镜像摘要和当前租户受限节点密钥；现有租户增设节点
+使用 `--signing-key-file` 复用签名，不能覆盖当前租户密钥使原节点失效。模型固定下载地址、
+大小和SHA，保留原配置及媒体，运行模型只读挂载。Ollama必须设置 `OLLAMA_NOPRUNE=true`，
+避免启动清理未注册的已下载权重；导入阶段暂时可写且无论成功失败恢复只读。
+官方Instruct GGUF导入明确指定 `renderer=qwen3-vl-instruct`、视觉projector和stop token，
+使用独立模型别名，记录实际manifest digest；备份整个模型目录（包含manifests-v2）。
+默认行为关闭；启用须有绑定摘要的独立留出集回执，不能把导入成功、JSON有效或少量样图
+当成90%验收。服务器部署包通过官方MCP公有CDN发布并独立校验，应用私有源码与部署包分开。
+官网必须直接展开完整视觉Compose，保留可复制的服务器安装步骤。群晖无宿主Python时使用
+`microi.doc/docs/public/downloads/vision/prepare-nas.sh` 与 `import-nas.sh`，仅准备容器使用
+CHOWN/FOWNER，不挂Docker socket；复用固定部署包、镜像与模型摘要。既有目录拒绝覆盖，
+模型续传先校验安装标识；导入核对编排归属并恢复模型只读。DS1821+无GPU，48GB内存不能
+作为CPU吞吐或准确率证明；Linux隔离验证、真实NAS、手机温控与独立准确率验收分别记录。
+FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效性，出现明显漏检不得发布。
+异步行为模型需限制图片、上下文、输出与GPU占用；超时/格式错误保持未知，不能把复核链路可调用当作动作识别达标。
+
+`OfficialApplications/Vision` 是应用工程，`src`为Vue微服务、`engines`为V8业务，
+`edge`为额外部署的Python视频节点；`Microi.Vision`仍是独立闭源.NET内核。
+应用源码发布不能冒充.NET内核更新或节点部署；不能因目录都包含Vision而声称后端完全统一。
+
+### 视频巡检模式（v1.5）
+
+`microi-vision/workbench` 保留图片模式，增加录像/手机摄像头/登记监控源巡检。
+责任源码为 `Microi.Server/OfficialApplications/Vision`，规范由
+`OfficialApplications/Resource/vision-release.json` 锁定；旧 AI-Project 镜像不作为新版本发布源。
+
+- 两张新增表 `mci_vision_monitor_session`、`mci_vision_person` 与 Managed
+  `platform-vision-monitor` 通过 MCP Manifest 升级；不新增 .NET 定制迁移或业务 Controller。
+- `Create/Read/Close/Bootstrap/Process/Review` 管理本人会话；
+  `People/SavePerson/ClearFace/EnrollFace/MatchFaces` 管理准入与受保护模板。
+- 受信边缘节点只解码/转码/推理，DiyToken 向当前租户核验身份；媒体票据短期有效。
+  RTSP 只来自节点登记的 MediaMTX 路径，摄像头凭据不进入浏览器、普通 V8 或日志。
+- 检测帧 HMAC 绑定 owner、tenant、session、sequence、媒体时刻和新鲜度；
+  `Process` 以数据库 Revision CAS 保存，重复/乱序不重复积分。
+  签名使用真实原子 `V8.Method.HmacSha256Sign(observation, key)`，返回 Base64。
+  节点密钥在 `V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']`，通过
+  `microi_manage_server_private_secret` 配置，禁止进入源码。
+- `Review` 只追加原视频时刻的行为事件，不重放考勤积分、不替换当前检测框。
+  一个节点同时最多一项行为复核；人员检测保持独立，不等待大模型完成。
+- 工位不绑定人员时叫“工位占用率”；绑定后才叫“员工在岗率”。
+  身份不明不能替指定员工算在岗，跳播/断流/无效帧前后间隔为未知。
+  录像覆盖率用全片时长作分母，观测区间取并集；倒退识别必须新开会话，不能重复累计同一段离岗。
+- 历史录像的 `rules.recordedAt` 与媒体时间决定邀请核验时刻；签名新鲜度仍由 wallTimeMs 决定。
+- YuNet/SFace 等实际人脸检测和五点对齐后才生成模板；宽高不足80像素、模糊、
+  多人录入不合格。合格未匹配人脸只能产生未登记复核线索，不直接驱动门禁或处罚。
+- 人员/手机/安全帽/拍摄分别标注评估；无正例、未知和模拟视频不能证明90%识别率。
+  具体边缘协议与验收见责任源码 `edge/README.md` 和
+  [架构与验收](references/architecture-and-acceptance.md)。
+
+已有通用 MCP 的 `microi_get_db_schema`、`microi_plan_system`、
+`microi_generate_system`、`microi_validate_system`、`microi_save_engine_code`、
+`microi_run_engine`、私有源码同步和 V3 发布工具已覆盖这条链路；无需增加绕过权限的摄像头工具。
+`platform-vision-ai-worker` 延迟重试用 `await System.Threading.Tasks.Task.Delay(ms)`，
+不能调用不存在的 `V8.Action.Sleep`。
+
 前端使用 `getUserMedia` 并按 `FrameIntervalMs` 取帧，必须提供开启、暂停、继续、立即识别当前帧和关闭操作；每次打开摄像头生成新的 `StreamSessionId`，每帧递增 `FrameSequence`。自动连续模式允许跳过相同画面，人工主按钮必须显式绕过前端去重以提交当前帧。可信边缘宿主将 RTSP/WebRTC 解码为 `IAsyncEnumerable<MicroiVisionExtractParam>` 后调用 `RecognizeFramesAsync`。Microi.Vision 不直接连接调用方提交的 RTSP URL，不保存摄像头账号，不承担流媒体服务器职责。
 
 打开摄像头、`getUserMedia`、`video.play()`、关闭和组件卸载之间必须使用递增操作令牌或等价取消机制。关闭时先同步写入关闭态并使旧操作失效，再停止轨道和清空 `srcObject`；不能等待媒体清理完成后才改 UI，否则快速关闭会被较早的异步打开流程反向覆盖。移动控件或条件渲染按钮可在 `pointerdown` 立即执行停止语义，并对随后 `click` 做短时去重，防止 DOM 重排吞掉关闭操作。
@@ -131,6 +205,14 @@ var voted = await V8.Vision.Stabilize({
 桌面工作台使用宿主可用宽度，不再用固定窄版 `max-width`；采集、结果、最近记录同屏三栏。预览使用有界容器和 `object-fit: contain`，上传竖图或打开摄像头不能撑高整个页面。不要同时提供语义重复的底部“再次识别当前画面”和主操作按钮；保留一个清晰的“立即识别”，连续模式另提供暂停/继续。
 
 ## 交付顺序
+
+### 视频巡检的手机连接与准确率门禁
+
+手机默认选择平台HTTPS中继（`edge=platform`），避免手机把电脑的环回节点当作自身访问。复用 `platform-vision-edge-relay` / `platform-vision-edge-media` 与16个固定共享技术槽位，节点仅出站连接；受限访问密钥兑换DiyToken，Windows凭据用CurrentUser DPAPI保护。原始图片/特征仅进入短期加密缓存或节点有界内存，不记录在槽位表、浏览器结果或普通日志；官方包不包含节点凭据、运行槽位数据和客户录像。仍支持已登记HTTPS节点直连。
+
+手机视频使用页面内控制和大画面保留跟随标注；不要调用iOS原生video全屏来承载SVG。画区时收起规则面板、定位取景区，控件至少44px，处理自动播放拒绝、横竖屏、相机关闭竞态。录像从节点原分辨率提帧，私有HLS只承担播放；分片上传每段SHA-256，不将整个长视频Base64放入V8。
+
+90%以上必须由真实独立留出集分能力证明。应用准确率门禁要求各项准确率/精确率/召回率/特异度/覆盖率>90%，未知保留在分母；缺少正例或身份真值时不能声明达标。离岗区间另做时间线对账。完整边界与MCP/浏览器验收见 [architecture-and-acceptance.md](references/architecture-and-acceptance.md)。
 
 1. 更新并测试 Microi.Vision、V8 注入与 API DI；
 2. 用 MCP `microi_plan_system` 做 dry run，再生成并 `microi_validate_system`；
@@ -156,5 +238,9 @@ var voted = await V8.Vision.Stabilize({
 - 禁止只发布商城包却宣称旧平台运行时已经具备 `V8.Vision`。
 
 ## 验收输出
+
+视频工作台保持画面优先：紧凑模式栏和来源/识别操作，六项核心指标可见，说明与明细按需展开。
+覆盖暂停、切源、卸载与自动播放受限的异步播放竞态；正常 AbortError 不冒充故障，真实媒体错误不能静默吞掉。
+Python 节点迁入 .NET 时必须分别列明媒体网关、FFmpeg、模型/GPU、行为模型资源及差分验证；未实际迁移不得声称已无额外运行依赖。
 
 最终报告至少分开列出：源码测试、5 表/字段/索引、7 菜单、5 引擎/4 事件、微服务源码与构建哈希、商城包与版本、框架制品、目标节点版本、真实浏览器、PC/手机横竖屏布局、历史图片与纠错、真实图片素材来源、数据库命中、AI 回退、生鲜属性/价格来源、人脸同意、模型准确率和未执行的物理设备测试。
