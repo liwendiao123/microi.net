@@ -19,6 +19,7 @@
 15. [GetInfo 读取信息](#getinfo-读取信息)
 16. [兼容别名](#兼容别名)
 17. [颜色、格式与资源限制](#颜色格式与资源限制)
+18. [ReleaseFontCache 释放字体缓存](#releasefontcache-释放字体缓存)
 
 ## 调用与返回约定
 
@@ -100,7 +101,7 @@ var result = V8.Image.GetInfo({ Bytes: response.RawBytes });
 
 ## 公共输出参数
 
-除 `GetInfo` 外，各方法均支持以下参数：
+除 `GetInfo` 和无参 `ReleaseFontCache` 外，各方法均支持以下参数：
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
@@ -129,8 +130,51 @@ var result = V8.Image.GetInfo({ Bytes: response.RawBytes });
 | `V8.Image.Watermark(param)` | 按锚点添加图片水印 |
 | `V8.Image.CreateQRCode(param)` | 生成二维码 |
 | `V8.Image.GetInfo(param)` | 读取图片元数据，不重新编码 |
+| `V8.Image.ReleaseFontCache()` | 无参；释放本进程可回收字体缓存，返回统计，不返回图片 |
 
 `RemoveSolidBackground` 参数：内存图片来源、`Tolerance`（默认 36）、`Feather`（默认 24）、可选 `ChromaKeyColor`（如 `#00ff00`）、`EdgeConnectedOnly`（默认 false）、`SuppressGreenSpill`（默认 false）。开启边缘连通限制可保护主体内部同色区域；封闭背景孔洞可能保留，需检查输出。专门生成的纯绿幕素材可指定绿色并开启去溢绿，清除封闭绿幕孔洞及边缘混色；主体本身为绿色时不得开启。未指定抠像色时估计四角背景色。输出固定 PNG，输入上限为 20,000,000 像素，不接受任意图片 URL。
+
+## ReleaseFontCache 释放字体缓存
+
+签名：`V8.Image.ReleaseFontCache()`，仅后端可用，无参数。成功返回：
+
+```javascript
+{ Code: 1, Data: { BeforeBytes: 20480, AfterBytes: 0 } }
+```
+
+以上数字仅作字段示例，不能作为预期值。失败返回 `Code:0` 和 `Msg`；方法不存在的旧程序集可能直接抛错，必须显式处理。
+清理作用于当前进程共享的 Skia 字体缓存，不区分租户、不跨节点、不修改缓存上限或执行 GC。
+活跃绘制仍可持有字体，并发可重新填充缓存，所以 `AfterBytes` 不保证为零，也不保证小于 `BeforeBytes`。
+它不会清 Redis、释放照片 Base64 或保证进程 RSS 下降指定字节数。
+
+```javascript
+// 每页或每批使用；先部署包含方法的程序集，不依赖版本号猜测运行能力。
+function clearFonts() {
+    try {
+        var result = V8.Image.ReleaseFontCache();
+        return result || { Code: 0, Msg: '字体缓存释放未返回结果' };
+    } catch (error) {
+        return { Code: 0, Msg: '字体缓存释放不可用，请核对程序集和服务重启状态' };
+    }
+}
+var before = clearFonts();
+if (Number(before.Code) !== 1) return before;
+var drawn, after;
+try {
+    drawn = V8.Image.Create({ Width: 640, Height: 160,
+        Text: '中文报表 / Report 2026', FontSize: 32, OutputFormat: 'png' });
+} finally {
+    after = clearFonts(); // 不覆盖原始绘图异常。
+}
+if (!drawn || Number(drawn.Code) !== 1) return drawn || { Code: 0, Msg: '绘制未返回结果' };
+if (Number(after.Code) !== 1) return after;
+return { Code: 1, Data: drawn.Data, DataAppend: { FontCache: after.Data } };
+```
+
+普通单图无需每次清理，批量中文绘制出现原生缓存增长时才使用；禁止逐字符清理。
+如果业务必须兼容旧部署，应显式返回未启用状态，不能把成功导出等同缓存释放成功。
+验收须通过真实 API 测试连续绘图、清理后再绘图、失败时 `finally`、旧部署及并发；
+观察冷生成内存，不能只测命中 PDF 缓存的请求。无系统字体 Linux 须单独回归。
 
 ## Create 生成图片
 

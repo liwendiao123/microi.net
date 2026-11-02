@@ -905,21 +905,21 @@ const targets = [
     ...(mode === 'expanded' ? { secondClickSelector: '.device-controls__more', afterSecondSelector: '.device-control-action--primary' } : {}),
     required: ['.device-controls', '.device-controls__feedback', '.join-form__snapshot'],
     forbiddenSelectors: ['.device-iot-actions', '.device-section-actions'],
-    expectedText: ['维护操作', '设备开机', '设备关机', '更多控制', ...(mode === 'expanded' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
+    expectedText: ['loT按钮', '设备开机', '设备关机', '更多控制', ...(mode === 'expanded' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
     forbiddenText: ['预览商品详情', '生成设备二维码', '关联IoT设备', '解除IoT关联', '按当前设备已确认能力显示'], iotControlMode: mode
   })),
   {
     name: 'device-iot-controls-unlinked', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
     required: ['.device-controls', '.device-controls__feedback', '.join-form__notice'],
-    expectedText: ['维护操作', 'loT物联网', '设备开机', '设备关机', '尚未关联物联网设备'], iotControlMode: 'unlinked'
+    expectedText: ['loT按钮', 'loT物联网', '设备开机', '设备关机', '尚未关联物联网设备'], iotControlMode: 'unlinked'
   },
   {
     name: 'device-iot-groups-collapsed', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
     secondClickSelector: '.info-band .section-heading', afterSecondSelector: '.join-form__snapshot',
     required: ['.section-heading', '.join-form__snapshot'], forbiddenSelectors: ['.device-controls'],
-    expectedText: ['维护操作', 'loT物联网'], iotControlMode: 'groups'
+    expectedText: ['loT按钮', 'loT物联网'], iotControlMode: 'groups'
   },
   {
     name: 'device-iot-schedule', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
@@ -1588,14 +1588,16 @@ function buildMockResponse(request) {
     return { Code: 1, Data: products[0], DataAppend: { FieldList: [] } };
   }
   if (apiEngineKey === 'xjy-device-iot-control') {
+    const ControlConfiguration = { IoTControlMode: 'override', IoTControlActions: '["power-on","power-off","standby","cooling-on","cooling-off","heating-on","heating-off","filter-reset","week-schedule"]' };
+    const Authorization = { Fields: deviceIotFields.filter(field => field.Component === 'Button').map(field => field.Name) };
     if (['schedule-locked', 'schedule-recovered'].includes(visualIoTControlMode)) {
       const terminal = visualIoTControlMode === 'schedule-recovered';
       const command = { CommandId: 'visual-pending-plan', Operation: 'week-schedule', OperationName: '每周定时开关机', State: terminal ? 'Reported' : 'Queued', Terminal: terminal, Success: terminal ? true : null, Message: '原计划结果待确认' };
-      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Ready: terminal, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
+      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Ready: terminal, ControlConfiguration, Authorization, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
     }
     if (body.Action !== 'Inspect') return { Code: 0, Msg: '视觉验收只允许读取控制能力' };
     if (iotReadFixture && visualIoTControlMode === 'schedule') return iotReadFixture.control;
-    return { Code: 1, Data: { Ready: visualIoTControlMode !== 'offline', Message: visualIoTControlMode === 'offline' ? '设备离线，请等待有效心跳' : '',
+    return { Code: 1, Data: { Ready: visualIoTControlMode !== 'offline', ControlConfiguration, Authorization, Message: visualIoTControlMode === 'offline' ? '设备离线，请等待有效心跳' : '',
       Capabilities: { Operations: ['power-on', 'power-off', 'standby', 'cooling-on', 'cooling-off', 'heating-on', 'heating-off', 'filter-reset'], Message: '设备能力已确认' },
       FilterReset: { Ready: true, Filters: [{ Level: 1, Used: 0, Threshold: 360, Basis: 'visual-only' }] } } };
   }
@@ -2068,12 +2070,18 @@ async function inspectDeviceIoTControls(cdp, target) {
     const reset=document.querySelector('.device-control-action--filter-reset')?.getBoundingClientRect();
     const schedule=document.querySelector('.device-control-action--week-schedule')?.getBoundingClientRect();
     const sections=[...document.querySelectorAll('.join-form__section-toggle')];
+    const band=more?.closest('.info-band'), powers=[...document.querySelectorAll('.device-control-action--power-on,.device-control-action--power-off')];
+    const powerBottom=Math.max(...powers.map(node=>node.getBoundingClientRect().bottom));
+    const expanded=more?.getAttribute('aria-expanded')==='true';
+    const actionsBottom=Math.max(...[...document.querySelectorAll('.device-control-action')].map(node=>node.getBoundingClientRect().bottom));
     return { verticalOffset:buttonRect&&arrowRect?Math.abs((buttonRect.top+buttonRect.bottom-arrowRect.top-arrowRect.bottom)/2):99,
+      contained:!!band && band.querySelector('.section-heading')?.innerText.includes('loT按钮') && powers.every(node=>node.closest('.info-band')===band),
+      followsPower:!!buttonRect && (expanded ? buttonRect.top>=actionsBottom && buttonRect.top-actionsBottom<20 : buttonRect.top>=powerBottom && buttonRect.top-powerBottom<20),
       paired:!reset||!schedule||Math.abs(reset.top-schedule.top)<1,
       duplicateHeading:!!document.querySelector('.join-form--embedded .join-form__heading'),
       sections:sections.length,allExpanded:sections.every(node=>node.getAttribute('aria-expanded')==='true') };
   })()`, returnByValue:true })).result.value;
-  if(folding.verticalOffset>1 || !folding.paired || folding.duplicateHeading || !folding.sections || !folding.allExpanded) fail(`IoT folding geometry failed: ${JSON.stringify(folding)}`);
+  if(folding.verticalOffset>1 || !folding.contained || !folding.followsPower || !folding.paired || folding.duplicateHeading || !folding.sections || !folding.allExpanded) fail(`IoT folding geometry failed: ${JSON.stringify(folding)}`);
   // 点击真实标题切换，检查同级板块保持展开，再恢复原状供截图和后续断言。
   await cdp.send('Runtime.evaluate', {expression:`document.querySelector('.join-form__section-toggle').click()`});
   await waitForExpression(cdp, `document.querySelector('.join-form__section-toggle').getAttribute('aria-expanded')==='false' && !document.querySelector('.join-form__section--collapsible').querySelector('.join-form__grid')`);

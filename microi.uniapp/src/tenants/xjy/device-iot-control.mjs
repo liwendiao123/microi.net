@@ -47,6 +47,8 @@ export function deviceControlActions(fields = [], descriptor = {}, options = {})
   return [...DEVICE_CONTROL_OPERATIONS, scheduleAction].flatMap(item => {
     const field = fields.find(field => String(field.Name || '').toLowerCase() === item.field.toLowerCase())
     if (!field) return []
+    // 接口逐次回读可见角色；旧页面缓存里的按钮不能扩大服务器本次授权。
+    if (descriptor?.Authorization && !descriptor.Authorization.Fields?.includes(item.field)) return []
     if (linked && item.editor && options.requireConfiguration && !configuration) return []
     // 未关联时保留后台允许的入口并由组件禁用；关联后才与该设备能力取交集。
     if (linked && (configured && !configured.includes(item.key) || !item.editor && !supported.includes(item.key))) return []

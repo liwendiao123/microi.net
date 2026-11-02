@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import * as visibility from '../src/platform/native-field-visibility.mjs'
 import { nativeTreeConfig } from '../src/platform/native-tree-options.mjs'
-import { deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/tenants/xjy/device-iot-control.mjs'
+import { createDeviceControlSession, deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/tenants/xjy/device-iot-control.mjs'
 import * as schedule from '../src/tenants/xjy/device-iot-schedule.mjs'
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -33,7 +33,7 @@ test('只有受控按钮或关联表单的分组仍保留后台名称、归属�
     isTenantMapCoordinateHelper: () => false, tenantDetailFieldPresentation: () => ({}) }
   const sections = page.visibleSections.call(context)
   assert.equal(sections.length, 2)
-  assert.equal(sections[0].title, '维护操作')
+  assert.equal(sections[0].title, 'controls')
   assert.equal(sections[0].defaultExpanded, false)
   assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff'])
   assert.equal(sections[0].fieldCount, 2)
@@ -54,18 +54,21 @@ test('未关联仍按移动可见和角色展示禁用入口；关联后取单�
   assert.equal(deviceControlActions(visible, descriptor, { requireConfiguration: true }).some(item => item.editor), false)
 })
 
-test('PC更多控制分组在手机合并到一个控制实例，维护按钮不会被隐藏或重复', () => {
+test('更多控制是原loT按钮内的入口，不新增独立折叠分组，也不合并到顶部刷新区', () => {
   const definition = native.createNativeFormDefinition({ Name: 'device', Tabs: '[{"Id":"iot","Name":"IoT"}]' }, [
-    field('controls', 'CollapseGroup', 10), field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
-    field('IoTControlMore', 'CollapseGroup', 40, { Config: '{"CollapseGroup":{"DefaultCollapsed":true}}' }),
+    field('ShuaxinIoTKZ', 'Button', 1),
+    field('LotAN', 'CollapseGroup', 10, { Label: 'loT按钮' }), field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
+    field('IoTControlMore', 'Button', 40, { AppVisible: 0 }),
     field('IoTControlFilterReset', 'Button', 50), field('IoTControlSchedule', 'Button', 60)
   ])
   const context = { key: 'devices', definition, currentUser: {}, formTabs: [{ key: 'iot' }], activeFormTabKey: 'iot',
     activeRelatedTabs: [], moduleConfig: { table: 'device' }, isEmbeddedChildRelated: () => false, isEmbeddedOpenTableRelated: () => false,
     isTenantMapCoordinateHelper: () => false, tenantDetailFieldPresentation: () => ({}) }
   const sections = page.visibleSections.call(context)
-  assert.equal(sections.length, 1)
-  assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff', 'IoTControlFilterReset', 'IoTControlSchedule'])
+  assert.equal(sections.length, 2)
+  assert.deepEqual(Array.from(sections[0].controlFields, field => field.Name), ['ShuaxinIoTKZ'])
+  assert.equal(sections[1].title, 'loT按钮')
+  assert.deepEqual(Array.from(sections[1].controlFields, field => field.Name), ['IoTControlPowerOn', 'IoTControlPowerOff', 'IoTControlFilterReset', 'IoTControlSchedule'])
 })
 
 test('周计划关闭保留草稿和原编号；下发中防误关，查询中可关闭', () => {
@@ -90,9 +93,32 @@ test('周计划关闭保留草稿和原编号；下发中防误关，查询中�
 const controlComponent = call => {
   const script = read('../src/tenants/xjy/components/device-iot-controls.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import .*$/gm, '').replace('export default', 'return')
-  return new Function('V8', 'deviceIoTMenuId', 'IOT_DEVICE_TABLE', script)(
-    { FormEngine: { GetFormData: call } }, () => 'authorized-iot-menu', 'diy_iot_device')
+  return new Function('V8', 'createDeviceControlSession', script)(
+    { ApiEngine: { Run: call } }, createDeviceControlSession)
 }
+
+test('普通登录角色可使用可见控制按钮，不再要求管理员等级', () => {
+  const component = controlComponent(() => null)
+  assert.equal(component.computed.authorized.call({ user: { Id: 'operator', Level: 1 } }), true)
+  assert.equal(component.computed.authorized.call({ user: {} }), false)
+  assert.equal(component.computed.authorized.call({ user: { Id: 'operator', _AccessKeySession: true } }), false)
+  const begin = pageSource.indexOf('deviceScheduleAllowed()')
+  const code = pageSource.slice(begin, pageSource.indexOf('canGenerateDeviceQrCodeAction()', begin))
+  const page = new Function('deviceControlFields', `return ({${code}})`)(deviceControlFields)
+  const context = { currentUser: { Id: 'operator', Level: 1, _Roles: [{ Id: 'operator' }] }, detail: { IoTDeviceId: 'iot' },
+    definition: { fields: [field('IoTControlSchedule', 'Button', 1, { BindRole: '["operator"]' })] } }
+  assert.equal(page.deviceScheduleAllowed.call(context), true)
+  context.currentUser._Roles = [{ Id: 'another-role' }]
+  assert.equal(page.deviceScheduleAllowed.call(context), false)
+})
+
+test('服务端撤销按钮可见授权后，缓存字段不能保留操作入口', () => {
+  const fields = [field('IoTControlPowerOn', 'Button', 1), field('IoTControlSchedule', 'Button', 2)]
+  const descriptor = { Capabilities: { Operations: ['power-on'] }, Authorization: { Fields: [] } }
+  assert.deepEqual(deviceControlActions(fields, descriptor), [])
+  descriptor.Authorization.Fields = ['IoTControlPowerOn']
+  assert.deepEqual(deviceControlActions(fields, descriptor).map(action => action.key), ['power-on'])
+})
 
 test('只默认展示开关机；滤芯与定时同组并且少量动作也默认折叠', () => {
   const component = controlComponent(() => null)
@@ -103,16 +129,21 @@ test('只默认展示开关机；滤芯与定时同组并且少量动作也默�
   assert.equal(context.extraCount, 2)
   assert.deepEqual(component.computed.groups.call(context).flatMap(group => group.actions.map(action => action.key)), ['power-on', 'power-off'])
   context.expanded = true
-  const maintenance = component.computed.groups.call(context).find(group => group.name === '维护操作')
+  const expandedGroups = component.computed.groups.call(context)
+  assert.equal(expandedGroups[0].name, '电源控制')
+  assert.equal(expandedGroups.at(-1).more, true)
+  assert.equal(expandedGroups.slice(0, -1).some(group => group.more), false)
+  const maintenance = expandedGroups.find(group => group.name === '维护操作')
   assert.deepEqual(maintenance.actions.map(action => action.label), ['滤芯复位', '定时开关机'])
   context.actions = actions.filter(action => !action.primary)
   context.extraCount = component.computed.extraCount.call(context)
   context.expanded = false
   assert.equal(context.extraCount, 2)
-  assert.deepEqual(component.computed.groups.call(context), [])
+  assert.deepEqual(component.computed.groups.call(context).flatMap(group => group.actions), [])
+  assert.equal(component.computed.groups.call(context)[0].more, true)
 })
 
-test('未关联不请求控制；关联配置读取失败保留真实错误；销毁后拒绝迟到配置', async () => {
+test('未登录和未关联不请求控制；普通角色通过控制接口取配置，销毁后拒绝迟到结果', async () => {
   const calls = []
   const component = controlComponent(async (...args) => { calls.push(args); return { Code: 0, Msg: '当前角色无权查看设备配置' } })
   const context = { ...component.data(), parentId: 'parent', linked: false, authorized: false, form: { IoTDeviceId: 'iot' }, definition: {} }
@@ -120,12 +151,16 @@ test('未关联不请求控制；关联配置读取失败保留真实错误；�
   assert.equal(calls.length, 0)
   context.linked = true
   await component.methods.start.call(context)
+  assert.equal(calls.length, 0)
+  context.authorized = true
+  await component.methods.start.call(context)
   assert.equal(context.configuration, null)
-  assert.equal(context.configurationError, '当前角色无权查看设备配置')
-  assert.equal(calls[0][1]._SysMenuId, 'authorized-iot-menu')
+  assert.equal(context.state.error, '当前角色无权查看设备配置')
+  assert.equal(calls[0][0], 'xjy-device-iot-control')
+  assert.equal(calls[0][1].Action, 'Inspect')
   let resolve
   const late = controlComponent(() => new Promise(done => { resolve = done }))
-  const pendingContext = { ...late.data(), parentId: 'parent', linked: true, authorized: false, form: { IoTDeviceId: 'iot' }, definition: {} }
+  const pendingContext = { ...late.data(), parentId: 'parent', linked: true, authorized: true, form: { IoTDeviceId: 'iot' }, definition: {} }
   const pending = late.methods.start.call(pendingContext)
   late.beforeUnmount.call(pendingContext)
   resolve({ Code: 1, Data: { IoTControlMode: 'override' } })

@@ -68,7 +68,8 @@ export function createDeviceScheduleSession({ parentId, call, canOperate, change
     try {
       const info = await request('Inspect')
       if (!state.active) return
-      update({ info, current: info.Latest || null, commandId: info.Latest?.CommandId || '', days: info.Latest?.Days ? copy(info.Latest.Days) : emptySchedule() })
+      const plan = info.Latest || info.CurrentPlan || null
+      update({ info, current: plan, commandId: plan?.CommandId || '', days: plan?.Days ? copy(plan.Days) : emptySchedule() })
     } catch (error) { update({ error: error.message }) }
     finally { update({ loading: false }) }
   }
@@ -85,13 +86,19 @@ export function createDeviceScheduleSession({ parentId, call, canOperate, change
     finally { update({ busy: false }) }
   }
   // 重开或查询时更新能力与原编号，保留未下发的编辑草稿；只读状态流程绝不进入派发。
-  async function refresh() {
+  async function refresh({ preserveEdits = true } = {}) {
     if (!state.active || state.busy || state.loading) return
     update({ loading: true, error: '' })
     try {
       const info = await request('Inspect')
       if (!state.active) return
       update({ info })
+      // 重开未编辑的面板时接纳设备当前计划；个人草稿与结果未知的原编号继续保留。
+      if (!preserveEdits && !state.needsQuery && (!state.current || terminal(state.current))) {
+        const plan = info.Latest || info.CurrentPlan || null
+        update({ current: plan, commandId: plan?.CommandId || '', days: plan?.Days ? copy(plan.Days) : emptySchedule() })
+        return { tone: 'info', title: '计划已刷新', message: plan?.Days ? '已载入当前设备的七天计划。' : '设备尚无已配置计划。' }
+      }
       if (state.commandId) {
         const id = state.commandId
         const plan = await request('Status', { CommandId: id })

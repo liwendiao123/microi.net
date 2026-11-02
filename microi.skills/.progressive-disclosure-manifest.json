@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-02T00:48:24.305Z",
+  "generatedAt": "2026-11-02T01:36:10.712Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "24be486fb398af5220a83cc135c669987dbd758d2987f40adb3cfc82e2c8af09",
-      "originalLines": 735,
+      "originalSha256": "588051c00f23832dfd95cab8aa58c8f57759a816b14e76164d8e2c42bddc4541",
+      "originalLines": 733,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 277,
+      "entryLines": 275,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "5540b0ceb89b1e0f2a66a546345f86cfe21dfd45dc0b1b48b408d703edb528ca",
-          "lines": 131,
+          "sha256": "e3952f5ff503da3ddb350f01feb9a4da153ba36c8a49e69cc1f52a660c458caa",
+          "lines": 129,
           "heading": "2. 表单引擎三层结构"
         },
         {

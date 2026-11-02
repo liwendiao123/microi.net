@@ -5,7 +5,9 @@
       <button v-if="hasStatus" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="queryStatus"><view class="control-icon control-icon--status"></view>控制状态 / 最近指令</button>
     </view>
     <view v-if="state.loading && !state.descriptor" class="device-controls__skeleton"><view></view><view></view></view>
-    <view v-for="group in groups" :key="group.name" class="device-controls__group">
+    <template v-for="group in groups" :key="group.key">
+    <button v-if="group.more" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded"><text>{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}</text><view class="device-controls__chevron" :class="{ 'device-controls__chevron--expanded': expanded }" aria-hidden="true"></view></button>
+    <view v-else class="device-controls__group">
       <text class="device-controls__group-title">{{ group.name }}</text>
       <view class="device-controls__grid">
         <button v-for="action in group.actions" :key="action.key" class="device-control-action"
@@ -17,7 +19,7 @@
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
       <text v-if="group.actions.some(action => action.editor) && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
-    <button v-if="extraCount" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded"><text>{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}</text><view class="device-controls__chevron" :class="{ 'device-controls__chevron--expanded': expanded }" aria-hidden="true"></view></button>
+    </template>
     <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
       <text class="device-controls__feedback-title">{{ feedbackTitle }}</text>
       <text>{{ feedback }}</text>
@@ -30,7 +32,6 @@
 <script>
 import { V8 } from '@/utils/request.js'
 import { createDeviceControlSession, deviceControlActions, deviceControlFields } from '../device-iot-control.mjs'
-import { deviceIoTMenuId, IOT_DEVICE_TABLE } from '../device-iot-actions.mjs'
 
 const modal = options => new Promise(resolve => uni.showModal({ ...options, success: value => resolve(value.confirm), fail: () => resolve(false) }))
 
@@ -46,7 +47,7 @@ export default {
   computed: {
     fields() { return deviceControlFields(this.definition, this.user, this.tabKey).filter(field => !this.fieldNames || this.fieldNames.includes(field.Name)) },
     linked() { return Boolean(this.form.IoTDeviceId) },
-    authorized() { return Boolean(this.user.Id && Number(this.user.Level || 0) >= 9999 && this.user._AccessKeySession !== true) },
+    authorized() { return Boolean(this.user.Id && this.user._AccessKeySession !== true) },
     actions() { return deviceControlActions(this.fields, this.state.descriptor, { linked: this.linked, configuration: this.configuration, requireConfiguration: true }) },
     hasFeedback() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolfeedback') },
     hasStatus() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolstatus') },
@@ -56,13 +57,16 @@ export default {
     // 只常显开关机；即使设备仅有少量维护动作，也统一放在“更多控制”内。
     extraCount() { return this.actions.filter(action => !action.primary).length },
     groups() {
-      const actions = this.extraCount && !this.expanded ? this.actions.filter(action => action.primary) : this.actions
-      return ['电源控制', '温度控制', '维护操作'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      const collect = (actions, prefix) => ['电源控制', '温度控制', '维护操作'].map(name => ({ key: prefix + name, name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      // 未展开时入口紧随电源控制；展开后把收起入口放在全部扩展操作之后。
+      return [...collect(this.actions.filter(action => action.primary), 'primary:'),
+        ...(this.expanded ? collect(this.actions.filter(action => !action.primary), 'extra:') : []),
+        ...(this.extraCount ? [{ key: 'more', more: true, actions: [] }] : [])]
     },
     feedbackTitle() { return this.state.busy ? '正在处理，请勿重复操作' : this.state.command?.StateLabel || '远程控制反馈' },
     feedback() {
       if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
-      if (!this.authorized) return '远程控制仅向当前平台管理员开放。'
+      if (!this.authorized) return '请使用已登录的业务账号操作设备。'
       if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。请刷新状态或打开对应计划查询结果。`
       return this.state.error || this.configurationError || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
         || this.state.descriptor?.Capabilities?.Message || '正在读取设备控制能力与最近指令…'
@@ -85,25 +89,17 @@ export default {
       this.expanded = false
       this.configuration = null
       this.configurationError = ''
-      if (!this.parentId || !this.linked) return
-      // 通过现有表权限读取单台动作配置，定时入口也遵守设备勾选；不接收客户端自报能力。
-      try {
-        const result = await V8.FormEngine.GetFormData(IOT_DEVICE_TABLE, { Id: this.form.IoTDeviceId,
-          _SysMenuId: deviceIoTMenuId(this.definition), _SelectFields: ['Id', 'IoTControlMode', 'IoTControlActions'] })
-        if (requestId !== this.configurationRequest) return
-        if (Number(result?.Code) !== 1 || !result.Data) throw new Error(result?.Msg || '设备动作配置读取失败，请刷新后重试。')
-        this.configuration = result.Data
-      } catch (error) {
-        if (requestId === this.configurationRequest) this.configurationError = error.message || '设备动作配置读取失败，请刷新后重试。'
-      }
-      if (requestId !== this.configurationRequest || !this.authorized) return
+      if (!this.parentId || !this.linked || !this.authorized) return
+      // 当前设备的能力与配置由控制接口在设备访问授权后一起返回；按钮岗位不需要读取独立 IoT 配置表。
       this.session = createDeviceControlSession({
         parentId: this.parentId, menuId: this.menuId,
         call: (key, params) => V8.ApiEngine.Run(key, params),
         canOperate: operation => this.authorized && this.actions.some(action => action.key === operation && !action.readonly),
         changed: state => { this.state = state }, refreshSnapshot: () => this.$emit('refresh')
       })
-      this.session.inspect()
+      const descriptor = await this.session.inspect()
+      if (requestId !== this.configurationRequest) return
+      this.configuration = descriptor?.ControlConfiguration || null
     },
     disabled(action) {
       if (action.editor) return !this.scheduleAllowed || this.state.busy
