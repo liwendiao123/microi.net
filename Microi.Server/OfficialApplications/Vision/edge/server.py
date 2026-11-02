@@ -24,7 +24,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.6'
+NODE_VERSION='1.9.7'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -86,6 +86,33 @@ def permitted_stream(stream,request):
 def owned(asset_id,owner):
     with db() as c: row=c.execute('SELECT * FROM media WHERE id=? AND tenant=? AND owner=?',(asset_id,CONFIG['tenant'],owner)).fetchone()
     if not row: raise HTTPException(404,'当前用户没有该媒体')
+    return dict(row)
+
+async def readable_media(asset_id,owner,request):
+    """共享仅限平台管理员登记的示例读取；写入/删除继续调用 owned。"""
+    with db() as c:row=c.execute('SELECT * FROM media WHERE id=? AND tenant=?',(asset_id,CONFIG['tenant'])).fetchone()
+    if not row:raise HTTPException(404,'当前用户没有该媒体')
+    if row['owner']==owner:return dict(row)
+    if row['status']!='Ready':raise HTTPException(404,'当前用户没有该媒体')
+    actor=request.scope.get('vision_relay_actor')
+    allowed=[]
+    if actor:
+        # 只读取平台中继生成的同进程 scope；同名 HTTP 头/正文毫无授权作用。
+        if str(actor.get('Id',''))==owner:allowed=actor.get('ReadOnlyExampleAssetIds',[])
+    else:
+        token=request.headers.get('authorization','')
+        if token:
+            try:
+                async with httpx.AsyncClient(timeout=10) as client:
+                    response=await client.post(CONFIG['api']+'/apiengine/platform-vision-runtime',
+                        headers={'authorization':token,'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':'CaptureSettings'})
+                if response.status_code==200 and len(response.content)<=65536:
+                    result=response.json();examples=(result.get('Data') or {}).get('ExampleVideos',[])
+                    if result.get('Code')==1 and isinstance(examples,list) and len(examples)<=20:
+                        allowed=[item.get('id') if isinstance(item,dict) else None for item in examples]
+            except (httpx.HTTPError,ValueError,TypeError,AttributeError):pass
+    if not isinstance(allowed,list) or len(allowed)>20 or any(not isinstance(value,str) or not re.fullmatch(r'[a-f0-9]{32}',value) for value in allowed) or asset_id not in allowed:
+        raise HTTPException(404,'当前用户没有该媒体')
     return dict(row)
 
 def load_model():
@@ -444,7 +471,7 @@ def media_segment(asset_id,index):
 
 async def relay_media(asset_id:str,resource:str,request:Request):
     # 该路径必须经过普通身份验证/可信ASGI scope；不使用永久公开媒体地址。
-    row=owned(asset_id,await identity(request))
+    row=await readable_media(asset_id,await identity(request),request)
     if row['status']!='Ready':raise HTTPException(409,'媒体未就绪')
     if resource=='index.m3u8':
         count=math.ceil(row['duration']/4)
@@ -584,7 +611,7 @@ async def detect(request:Request):
     if type(body.get('sequence'))!=int or not 0<=body['sequence']<=2147483647:raise HTTPException(400,'帧序号无效')
     if type(body.get('time')) not in (float,int) or not math.isfinite(body['time']) or not 0<=body['time']<=1e9:raise HTTPException(400,'媒体时间无效')
     if (body.get('identity') is True or body.get('captureFaces') is True) and body.get('consent') is not True:raise HTTPException(400,'人脸识别或采集需要已授权的本次请求')
-    media_row=owned(body['assetId'],owner) if body.get('assetId') else None
+    media_row=await readable_media(body['assetId'],owner,request) if body.get('assetId') else None
     if media_row and (media_row['status']!='Ready' or not isinstance(body.get('time'),(int,float)) or not 0<=body['time']<=media_row['duration']+.25):raise HTTPException(400,'媒体尚未就绪或时间超出录像范围')
     if media_row:
         # 录像直接从节点提取原分辨率帧，避免手机画布缩图导致小手机/安全帽丢失。
@@ -794,7 +821,7 @@ async def import_media(key:str,request:Request):
 
 @app.get('/assets/{asset_id}')
 async def status(asset_id:str,request:Request):
-    row=owned(asset_id,await identity(request));return {k:row[k] for k in ('id','name','status','error','duration','frames')}
+    row=await readable_media(asset_id,await identity(request),request);return {k:row[k] for k in ('id','name','status','error','duration','frames')}
 
 @app.get('/assets')
 async def assets(request:Request):
@@ -817,7 +844,7 @@ async def delete_asset(asset_id:str,request:Request):
 
 @app.post('/assets/{asset_id}/ticket')
 async def ticket(asset_id:str,request:Request):
-    row=owned(asset_id,await identity(request))
+    row=await readable_media(asset_id,await identity(request),request)
     if row['status']!='Ready':raise HTTPException(409,'视频尚未就绪')
     token=secrets.token_urlsafe(32)
     with db() as c:

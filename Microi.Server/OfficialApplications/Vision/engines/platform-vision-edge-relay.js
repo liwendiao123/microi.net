@@ -89,6 +89,23 @@ function slotName(method, path, payload) {
   if (path.indexOf('/relay-media/') === 0 || path.indexOf('/gateway/')===0) return 'Media' + sha(path).slice(0,16);
   return 'Control' + sha(method+':'+path).slice(0,16);
 }
+function readOnlyExampleAssetIds(method,path) {
+  if(!((method==='GET' && /^\/(assets\/[a-f0-9]{32}|relay-media\/[a-f0-9]{32}\/)/.test(path)) ||
+      (method==='POST' && (path==='/detect'||/^\/assets\/[a-f0-9]{32}\/ticket$/.test(path)))))return [];
+  // 只读当前租户唯一活动默认策略；不从请求 Actor/Payload、全库录像或管理员身份推导共享。
+  // MediaSubmit 持短期票据但没有浏览器会话，因此此处直接读权威策略并重新计算，撤销后不续授。
+  try {
+    var found=V8.FormEngine.GetTableData('mci_vision_profile',{_Where:[['Enabled','=',1],['IsDefault','=',1]],_SelectFields:['Id','ExampleVideosJson'],_PageSize:2},V8.DbTrans);
+    if(!found||Number(found.Code)!==1)return [];
+    var profiles=JSON.parse(JSON.stringify(found.Data||[]));
+    if(profiles.length!==1||Number(found.DataCount||profiles.length)!==1)return [];
+    var examples=JSON.parse(String(profiles[0].ExampleVideosJson||'[]'));
+    if(!Array.isArray(examples)||examples.length>20)return [];
+    var ids=[];
+    for(var example of examples){if(!example||!/^[a-f0-9]{32}$/.test(example.id)||typeof example.name!=='string'||!example.name.trim()||example.name.length>180||ids.indexOf(example.id)>=0)return [];ids.push(example.id);}
+    return ids;
+  } catch(error) {return [];}
+}
 function submit(actor, method, path, payload, requestId, mediaOnly) {
   if (!V8.Cache.Get(key('Heartbeat'))) throw Error('视觉节点未连接，请启动已登记节点');
   if (!validPath(method, path, mediaOnly) || !/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) throw Error('视觉中继请求无效');
@@ -108,7 +125,7 @@ function submit(actor, method, path, payload, requestId, mediaOnly) {
   available.forEach(function(row){if(row.OwnerSlot && Number(row.ExpiresMs)<=Date.now()) { if(cas(row,{OwnerSlot:null,State:'Free'},false)){row.Revision=Number(row.Revision||0)+1;row.OwnerSlot=null;} }});
   if (!available.length) throw Error('视觉节点队列已满，请稍后重试');
   var job = guid(), expires = Date.now() + LEASE_MS;
-  var meta = { JobNo:job, OwnerId:actor.Id, Actor:{Id:actor.Id,Level:Number(actor.Level || 0),RoleIds:actor.RoleIds || []}, Method:method, Path:path, Payload:payload, Fingerprint:fingerprint, ExpiresMs:expires };
+  var meta = { JobNo:job, OwnerId:actor.Id, Actor:{Id:actor.Id,Level:Number(actor.Level || 0),RoleIds:actor.RoleIds || [],ReadOnlyExampleAssetIds:readOnlyExampleAssetIds(method,path)}, Method:method, Path:path, Payload:payload, Fingerprint:fingerprint, ExpiresMs:expires };
   putBlob('Job:' + job, meta, 120, 2 * 1024 * 1024);
   var acquired = false;
   for (var i=0;i<available.length;i++) {
