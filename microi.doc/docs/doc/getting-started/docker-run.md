@@ -247,6 +247,8 @@ bash install-microi.sh --repair-network
 
 ### 一键更新 / 修复 API 与 Web 前端
 
+一键更新/修复 **API 与 Web 前端**，保留已有数据库、存储与数据卷。
+
 适用于通过上述一键安装脚本部署的环境，也适用于以下故障：API 报“未检测到 `OsClientRedisHost`”、`OsClientDbConn` 数据库连接串被截断、更新时报同名容器冲突、API/Web 编排在宝塔面板中消失。修复器会从现有容器 Compose 标签及两个标准目录中定位现场编排；多个配置不一致时会在删除容器前停止，不会猜测或覆盖。
 
 使用本页上方第 ② 条命令下载最新安装器并执行 `--repair-app`。
