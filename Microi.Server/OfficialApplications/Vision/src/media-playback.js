@@ -22,3 +22,27 @@ export function createMediaPlayback(getVideo, onBlocked, onError) {
     }
   }
 }
+
+/** 录像分析锁住采样帧；暂停、切源、拖动后，迟到结果不得恢复播放。 */
+export function createAnalysisHold(getVideo, onChange = (held = false) => {}) {
+  let active = null
+  function cancel() { active = null; onChange(false) }
+  return {
+    get held() { return active !== null },
+    begin() {
+      const video = getVideo()
+      if (active || !video || video.paused || video.seeking) return null
+      const lease = {video, time: video.currentTime}
+      active = lease; onChange(true); video.pause()
+      return lease
+    },
+    cancel,
+    async release(lease, resume, isCurrent = () => true) {
+      if (!lease || active !== lease) return false
+      const valid = lease.video === getVideo() && !lease.video.seeking &&
+        Math.abs(lease.video.currentTime - lease.time) < .1 && isCurrent()
+      cancel()
+      return valid ? await resume() : false
+    }
+  }
+}

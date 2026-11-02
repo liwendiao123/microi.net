@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-02T01:36:10.712Z",
+  "generatedAt": "2026-11-02T03:31:51.461Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -986,11 +986,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "0653dbda19e6fd88c9d39fcc14d6c4b209de3360721bfadeed3dd53a8919fd9d",
-      "originalLines": 576,
+      "originalSha256": "e2599b80fa08c833df00052da976ac76a2561bb1b4e292df0efbf805a2a3bfe5",
+      "originalLines": 578,
       "prefixSha256": "65800093e36bea00659b3aa2ae67919c860ac6cf83c4480a6c9b65cd9f1e901a",
       "prefixBytes": 4933,
-      "entryLines": 231,
+      "entryLines": 233,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -1004,8 +1004,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "8b6124cf7267beae98f0321780bc1aece9494c669e0337a96a61f50f5cbf62e6",
-          "lines": 37,
+          "sha256": "de245aa65643e8bbb5d9cfd5256066295b4857bfa2fc8ef2689161eee9b2bc25",
+          "lines": 39,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {
@@ -2853,18 +2853,18 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "1956e3a4478d814e38571f9c52481252426247092a1d85c6911bf72a04b80e75",
-      "originalLines": 577,
-      "prefixSha256": "1371b6ca81fcf1b9cf12f30ed08624fef44a1f06650b986fd8b4d98c1f5475ba",
-      "prefixBytes": 8303,
-      "entryLines": 247,
+      "originalSha256": "93bd817117910f8138ff76cd90763b99abfb182539cf434f663eefda62f62f4c",
+      "originalLines": 585,
+      "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
+      "prefixBytes": 8550,
+      "entryLines": 255,
       "chunks": [
         {
           "id": "v8-security-000",
           "ordinal": 0,
           "destination": "v8-security/SKILL.md",
-          "sha256": "0dfa03a03298161e6aa29dff18f68fdb00e4f0865cb7562fec090dcadd745c43",
-          "lines": 59,
+          "sha256": "fd796e46d74942e9e8723bd8ac9a0e631bef3430120b3a942a1f5fd1ff68b05c",
+          "lines": 67,
           "heading": "0. 租户动态系统设置与密钥边界"
         },
         {
@@ -3263,7 +3263,7 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "a594ed5a11fb3fd1c18b4efc5b206b68c1e95be759b4fd7755b825d3614b2966",
+      "originalSha256": "6645d4a3688b943e53467134a53941f4375e1b4af6ab4a9935ff0dcb9f68ef09",
       "originalLines": 759,
       "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
       "prefixBytes": 21649,
@@ -3369,7 +3369,7 @@
           "id": "workspace-conventions-012",
           "ordinal": 12,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "f54d1c6d9ce2a86496dbc89d49158fb5efa7501817be350493247bd6bde37f63",
+          "sha256": "b33b89e347862377ad6531c9331915cd2299b6c2690ace9cfb1754087326db12",
           "lines": 8,
           "heading": "后端 API 配置白名单与 SaaS 单一事实源（强制）"
         },
@@ -3377,7 +3377,7 @@
           "id": "workspace-conventions-013",
           "ordinal": 13,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "dbf22caaf1673270e6abf2277704505481f632c68c1da61df992c81a577e24df",
+          "sha256": "9dbb0a2e7547c1e45970895f5fdc9843a8a1028533729679874acfa18931e335",
           "lines": 12,
           "heading": "身份、可逆业务秘密与敏感操作统一规范（强制）"
         },

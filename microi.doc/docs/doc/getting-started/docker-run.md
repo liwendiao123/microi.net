@@ -1,5 +1,5 @@
 ---
-outline: [2, 2]
+outline: [2, 3]
 ---
 
 # Docker 部署
@@ -7,6 +7,14 @@ outline: [2, 2]
 在 Linux 服务器安装 Microi吾码。**新装选 ①，已有环境更新选 ②；③ 是移除容器，请谨慎操作。**
 
 <div class="mci-docker-guide">
+
+| 想部署什么 | 本页入口 |
+| --- | --- |
+| 吾码整套平台 | [一键安装 / 更新](#最重要的-3-条命令) · [离线安装](#离线一键安装吾码) |
+| 视觉引擎第三方服务 | [轻量编排与群晖五步部署](#vision-third-party) |
+| 单独部署数据库、缓存、存储或程序 | [MySQL / Redis / MongoDB / MinIO / API + Web 等独立编排](#docker-手动编排部署) |
+
+各环境标题显示在本页大纲中；编排代码默认收起，点击对应“展开”即可复制完整内容。
 
 ## 最重要的 3 条命令 {#最重要的-3-条命令}
 
@@ -62,7 +70,7 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 
 **核心环境**：主数据库 · Redis · MongoDB · MinIO · Microi API · Microi Web。可复用已有 MySQL / MinIO。
 
-**附加能力**：服务器运维面板、OCR、翻译。[视觉引擎使用独立三服务编排](#vision-engine-compose)。附加能力失败只警告，不回滚已就绪的核心平台。
+**附加能力**：服务器运维面板、OCR、翻译。[视觉引擎使用独立轻量编排](#vision-engine-compose)。附加能力失败只警告，不回滚已就绪的核心平台。
 
 **手动安装**：[展开各组件独立编排](#docker-手动编排部署)，包含 MySQL、Redis、MongoDB、MinIO、API / Web 及可选服务。
 
@@ -87,6 +95,10 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 不要用“重新安装”修复已有环境，不要重新导入空库覆盖客户数据。更新前备份数据库和 Compose；停止服务不要附加 `-v`，保留 `/microi` 数据目录与 Docker volume。
 :::
 
+### 安装终端预览
+
+![Microi吾码 Docker Compose 一键安装终端预览](https://file.microi.net/itdos/official-docs/images/ae8e25597e5b2394dc25c14ef7c5b780107fcf54161e6ad2547a6066cb5023fb/202610/docker-one-click-install-terminal.jpg)
+
 ## 安装后，在哪里打开
 
 | 入口 | 默认地址 / 说明 |
@@ -103,25 +115,56 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 - 默认完整空库包含已校验平台应用；存量库缺少可选能力时，从应用商城安装更新，不覆盖旧库。
 - 数据库、缓存和存储管理端口优先限制在内网；MQTT / TCP 映射不代表已启用监听，也不代表允许匿名连接。
 
+### 默认安装范围与空库初始化
+
+默认安装 **主数据库 + Redis + MinIO + MongoDB + 低代码平台程序（API + Web）**，并默认尝试安装 **Microi.Panel 服务器运维面板 + PaddleX/PaddleOCR + LibreTranslate（基础语言套餐）** 附加能力。已有 MySQL 或 MinIO 的客户也可在交互中选择复用，安装器会跳过对应容器、数据目录、编排和宿主机端口。附加组件镜像、网络、容器健康检查或对应配置失败时，只会跳过对应附加能力并输出警告，不会回滚或中断已经通过 liveness/readiness 的核心平台；明确不需要动态翻译时可在提示中输入 `0` 跳过 LibreTranslate。
+
+> **权限说明：** 一键安装和一键更新/修复需要创建 `/microi`、数据目录、防火墙规则及宿主机资源限制。本页顶部的新装与更新命令可保持原样复制：root 帐号会直接执行；普通帐号会在步骤 1 之前请求一次 `sudo` 并以 root 重新执行，不会再到步骤 5 创建 `/microi/compose` 时才报 `mkdir: Permission denied`。精简系统没有 `sudo` 时，脚本会在任何宿主机变更前明确停止，请先执行 `su -` 切换到 root 后重试。
+
+#### 标准空库下载与租户标识
+
+标准空数据库正文默认优先从 `hub.microi.net` 的当前已验证 NAS 副本下载，安装器先通过官方只读入口解析最新地址，并读取其 302 响应 JSON 正文中的 SHA-256 和大小进行校验；NAS 网络或完整性失败时使用官方 CDN 兜底。自定义 ZIP 仍直接使用客户指定文件。制作工具发布七种数据库包，不表示所有类型的一键安装均已开放；具体类型以当前安装器菜单为准。
+
+新装时可自定义 `OsClient`：官方空库唯一的 `iTdos/Product/Internal` 模板会被原位认领为该标识，在启动 API 前回读唯一性；恢复客户库时只复用或创建指定三元组，不批量改写其它租户。新版官方空库的初始管理员密码为六位随机数字，继续显示于登录页，首次登录后请修改。恢复已有数据库不会重置原帐号密码。
+
+#### 应用、角色与默认资源
+
+官方完整空库包含有效且已审核的平台应用及其运行依赖，保留系统首页和平台页面，商城显示与已校验资源一致的安装版本；软删除的历史包不会重新安装。
+默认只保留管理员与演示只读两个基础角色；客户 SaaS 页面不提供仅供官方发行人员使用的“一键制作主库空数据库”按钮。
+存量数据库的最小启动恢复仍只修复登录、导航和商城入口，缺少的完整应用由管理员在商城安装更新。
+已安装客户应通过应用升级修复资源，不能重新导入空库覆盖现有数据。
+
+官方默认菜单图标使用固定公有 CDN 地址，避免新建 MinIO 后缺少原站文件而出现图片 404 或 ORB。应用商城更新至 v8.6.23 后，安装或升级可信官方平台包也会保留这种地址规范；客户私有资源和普通应用图标仍按各自的存储配置处理。
+
+新空库的默认 Logo 也使用经过完整性校验的官方公有图片，避免移动端页头回退到缺失的静态文件。默认 favicon、背景和轮播上传引用继续清空；存量客户的自定义品牌配置不随应用升级覆盖。
+
+模板也清理历史“页面组件”隐藏叶菜单的失效表绑定及关联权限：仅固定旧菜单、原绑定、隐藏、无子项且表已缺失时同时删除菜单与权限，不影响原始主库和正常平台菜单。
+
+上述完整空库说明对应当前在线标准包；下方离线下载卡是独立冻结的历史版本，其内置应用范围以该卡说明为准，不能把在线空库更新当作旧离线包已经重制。
+
 ## 其它安装方式
 
-<details class="mci-docker-detail">
-<summary>独立安装服务器运维面板</summary>
+### 独立安装吾码服务器运维面板（可选） {#独立安装吾码服务器运维面板}
 
-### 独立安装吾码服务器运维面板 {#独立安装吾码服务器运维面板}
+> **可选项：** 按需独立安装或补装；如已通过一键安装获得运维面板，无需重复安装。
 
-只需要面板时执行下列命令；已有面板不必重复安装。默认端口 61890、账号 paneladmin，随机密码保存在 `/microi/panel/config/admin-password`。完整用法见[服务器运维面板](/doc/server-panel/overview.html)。
+需要先准备服务器环境时，可直接安装 **Microi.Panel / 吾码服务器运维面板**，再在插件市场安装 Nginx、数据库、MinIO、翻译和 OCR 等服务。面板使用独立账号和 HTTPS 入口，可以与宝塔、1Panel 使用不同端口共存。完整说明见 [服务器运维面板](/doc/server-panel/overview.html)。
+
+在 Linux SSH 终端复制下面一行，按提示填写域名或服务器 IPv4。已有 Docker 会直接复用；没有 Docker 时会询问安装。默认入口端口 `61890`、目录 `/microi/panel`，账号 `paneladmin`，随机密码保存于 `/microi/panel/config/admin-password`。
 
 ```bash
 panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh; (if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) && sed -i 's/\r$//' install-microi-panel.sh && bash install-microi-panel.sh
 ```
 
-</details>
+安装脚本也提供 [GitHub 备用下载](https://github.com/itdos/microi.net/raw/refs/heads/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh)。
+
+面板与业务服务分别安装。现有 Microi.Ops 使用原 Compose 迁移为 Microi.Panel，保留原账号、目录、端口及任务账本，具体步骤见 [Ops 迁移](/doc/server-panel/overview.html#从-microi-ops-迁移)。同一主机只运行一个吾码 Ops/Panel 控制器。
+
+
+### 离线一键安装吾码 {#离线一键安装吾码}
 
 <details class="mci-docker-detail">
 <summary>完全断网：下载离线自解压安装包</summary>
-
-### 离线一键安装吾码 {#离线一键安装吾码}
 
 没有互联网、尚未安装 Docker 的干净服务器，也可以只上传 **一个自解压 ZIP** 安装核心环境。包内包含 Docker Engine、Compose、独立宿主工具、吾码服务器面板、MySQL 5.7、Redis、MongoDB、MinIO，以及吾码 API 和 Web；镜像来自上述在线安装器使用的同一仓库，并锁定文件和镜像摘要。
 
@@ -145,25 +188,85 @@ printf '%s  %s\n' 184568ed03289a84ca5eedaa98252abb4f030157ab8aa4ee996f05270ad41a
 
 </details>
 
+### 安装参数与健康检查边界
+
+| 序号 | 说明 |
+| :--: | ---- |
+| 1 | 执行脚本时会提示选择【公网 IP `g` / 内网 IP `n`】、主租户 `OsClient`（直接 Enter 默认为 `iTdos`）、主数据库类型/版本，以及是否复用已有 MySQL / MinIO |
+| 2 | Docker 环境不存在时脚本会**自动安装** Docker 及 Docker Compose V2 插件 |
+| 3 | 新装 MySQL 根据宿主机与共享资源池内存预算生成配置，推荐 `max_connections=500`、最高 800；低内存机器主动降低并提示。Docker 层只让 API 与新建主数据库共享 `microi.slice` 合计硬上限，复用已有 MySQL 时不修改其全局配置 |
+| 4 | 数据库还原后会自动同步 `sys_osclients.OsClient/ClientName` 和 API、Web 编排中的 `OsClient` |
+| 5 | 新装或复用 MinIO 都会创建/复用私有桶和公有桶（默认 `mci-private` / `mci-public`，已有服务可改名），清理私有桶匿名权限、为公有桶开放匿名下载，并把端点、密钥、桶名、SSL 等配置写回 `sys_osclients` |
+| 6 | 根据安装模式选择的访问 IP 和实际端点，自动把 `sys_config.ApiBase` 写为 API 地址，把 `sys_config.FileServer` 写为最终公有桶 HTTP(S) 地址 |
+| 7 | 端口从 **61600 开始顺序 +1 分配**；默认新装基础服务（含 OCR）占用 8 个连续端口，LibreTranslate 增加 1 个，最后再为 API 容器预留 MQTT/TCP 两个宿主机端口，因此默认共 11 个。复用已有 MySQL 时减少 1 个本机端口，复用已有 MinIO 时减少 2 个；已有服务原端口不参与分配或自动开放防火墙 |
+| 8 | 安装器始终创建/复用 `microi` 共享 Docker bridge 网络；新装依赖使用容器 DNS 和内部端口，已有 MySQL/MinIO 使用所填地址（本机默认映射为 host-gateway）。OCR 与 LibreTranslate 的诊断端口只绑定 `127.0.0.1` |
+| 9 | OCR 国内固定版本镜像和 LibreTranslate 会默认尝试安装，但都属于附加能力。核心 API/Web 先完成 liveness、完整 `ServerVersion` 升级链与 readiness；随后附加服务只有在容器检查、Upgrade29/Upgrade31 字段、唯一主租户和配置回读全部通过时才启用，任一阶段失败只记录警告并跳过对应配置，不回滚或中断核心平台 |
+| 10 | API/Web 使用官方浮动标签时会在部署前强制回源拉取最新镜像，避免宿主机缓存的旧 `latest` 通过 liveness 后却缺少 Upgrade29/Upgrade31 |
+| 11 | 数据库、Redis、MongoDB、MinIO、API/Web、完整平台升级链、API liveness/readiness 等**核心门禁**失败时，脚本保持非零退出码并打印“安装未完成”恢复汇总；OCR/LibreTranslate 的镜像、网络、健康检查或 SaaS 配置失败时，核心安装继续并在成功汇总中列出附加能力警告。新装凭据按既有规则展示，客户已有 MySQL/MinIO 的密码和密钥只标记为已读取，绝不回显 |
+| 12 | 检测到已有安装或中断编排时不要直接重跑、删卷、删除数据目录或清空外部服务；先按失败汇总和 API 日志排查，确需停编排时使用对应目录的 `docker compose down`，禁止附加 `-v` |
+| 13 | 安装器源码固定为 UTF-8 no-BOM，并会在任何中文提示前校验可用 UTF-8 locale；原始 locale 明确为 GBK、GB18030 或 GB2312 时自动转码输出。由于服务器无法知道 SSH/宝塔终端实际采用的字符集，如果首屏提示的编码与终端设置不一致，可先执行无副作用检查：`MICROI_INSTALL_OUTPUT_ENCODING=GBK bash install-microi.sh --encoding-check-only`；确认中文正常后用同一变量运行正式安装。可选值为 `UTF-8`、`GB18030`、`GBK`、`GB2312`，推荐优先把终端客户端直接切换为 UTF-8；Windows 旧终端通常先尝试 `GBK`。仅执行 `export LANG=...` 不能改变终端客户端的解码方式。 |
+| 14 | 当前一键安装只把吾码 API 与脚本创建的主数据库加入同一个 `microi.slice`，并回读父级 CPU、内存和 Swap 合计硬上限；其它服务不加入。旧安装不会自动补写，请按“宿主机 CPU / 内存保护”一节升级 |
+
+**API 健康检查边界：**`/api/Diagnostics/liveness`、`/api/Diagnostics/health` 和兼容地址 `/apiengine/platform-service-health` 是宿主存活检查。固定 GET 路由会在动态路由、租户安全解析及业务请求压力控制前快速返回；`Healthy` 只表示 API 进程能响应，不证明 MongoDB、Redis、MySQL 或第三方设备服务可用。部署和事故恢复仍需分别检查依赖连接、日志队列状态与实际业务接口，不能只凭该返回值判定系统已恢复。
+
+### 支持的系统与 MinIO 网络修复
+
+Alibaba Cloud Linux 3 会按[阿里云官方安装方式](https://help.aliyun.com/zh/ecs/user-guide/install-and-use-docker)补齐 `dnf-plugin-releasever-adapter`，使 Docker CE 仓库使用适配后的发行版本；已有 Docker 与 Compose 可用时继续复用。
+
+#### MinIO 报 `no route to host`（Alibaba Cloud Linux / Anolis / 宝塔）
+
+如果宿主机 MinIO 健康检查通过，但 `mc` 访问 `http://microi-install-minio:9000` 报 `no route to host`，说明容器之间的 TCP 连接尚未建立，不能据此认定 Access Key / Secret Key 错误。重点检查 `microi` 网桥的 firewalld zone、Docker 转发规则和宝塔防火墙规则。
+
+新版脚本会分别写入、回读 firewalld 的运行与持久端口配置，不再在创建 Docker 网络后执行全局 `firewall-cmd --reload`；只校正 `microi` / `microi-ocr` 对应网桥在 Docker 官方 `docker` zone 中的归属。已有 zone 的 target 必须为 `ACCEPT`，否则输出诊断并停止，不自动更改全局安全策略。脚本不会关闭 firewalld/SELinux、清空 iptables、全局放行 FORWARD 或重启 Docker。这与 [Docker 的 firewalld 集成](https://docs.docker.com/engine/network/packet-filtering-firewalls/#integration-with-firewalld)和 [firewalld 的运行/持久端口配置方式](https://firewalld.org/documentation/howto/open-a-port-or-service.html)一致。
+
+安装中断后，可先把最新版 `install-microi.sh` 放到服务器，再执行独立的网络修复：
+
+```bash
+bash install-microi.sh --repair-network
+```
+
+该入口保留现有容器、端口、凭据和数据目录，并用 `mc` 镜像在 `microi` 网络中访问 MinIO readiness。正常安装也必须通过相同网络检测，随后才验证凭据、创建或复用桶并回读公私桶权限；宿主机端口可达不会单独显示为 MinIO 验收通过。
+
+**网络修复不等于续装。** 若失败发生于步骤 9、API 和 `microi-install-app/docker-compose.yml` 还没有创建，`--repair-app` 无法补齐此次安装。保留失败汇总与已有编排，按实际配置恢复后续安装；普通安装入口仍会拒绝覆盖已有 `microi-install-*` 容器，防止重新导入数据库。仅在确认是尚未投入使用的新安装且已有备份时，才按中断安装提示停掉对应编排并重新安装，原数据目录继续保留。
+
+如果 MySQL 5.7 在“暂停恢复库中的定时任务”阶段退出，先区分校验 SQL 执行错误与任务状态不一致。旧脚本的无表 `SELECT … WHERE NOT EXISTS …` 会报 `ERROR 1064`；新版使用兼容 MySQL 5.7/8.0 的 `FROM DUAL`，并独立核对命令退出状态和完整成功标记。下载新版后，仍需按上面的备份与中断安装恢复要求处理，不能跳过暂停门禁或删除原数据目录。
+
+安装器保留导入库中的管理员帐号和密码，不会重置为某个固定默认密码。官方标准空库的初始凭据以登录页提示为准；自定义恢复库使用其原管理员凭据。安装完成提示中的访问地址不代表帐号密码已经通过真实登录验证。
+
+### 默认 AI 能力与旧向量方案
+
+::: warning 平台默认 AI 与视觉推理是两套依赖
+对于 Microi吾码默认的 **NL2SQL、NL2V8、在线 AI 数据分析与 AI 编程** 场景，平台内置的“**大模型关键词扩展 + 当前用户权限范围内的 Schema/Skill 搜索 + 精确表/字段回读**”已经完整替代原来的 **Ollama + `nomic-embed-text` + Qdrant** 方案。一键安装脚本已固定跳过这三项：安装更快、资源占用更低，也不会连接或同步向量数据库。
+
+页面末尾仍保留 Ollama 与 Qdrant 的手动编排，仅用于已有项目兼容、独立本地模型实验，或经过实际召回评测后确认必须使用向量库的特殊场景；它们不是新装环境的推荐依赖。
+:::
+
+本提示只针对平台 NL2SQL / NL2V8 的旧向量检索链路。视觉引擎使用本页专用编排，默认 `vision + media`；可选 `behavior` 由同名 profile 管理，不依赖旧 Qdrant。
+
 ## 更新、维护与常见问题
 
-<details class="mci-docker-detail">
-<summary>已有环境怎样更新？</summary>
+### 一键更新 / 修复 API 与 Web 前端
 
-使用上方第 ② 条命令，一键更新/修复 **API 与 Web 前端**。修复器先备份 Compose、容器元数据及旧镜像；保留数据库、Redis、MongoDB、MinIO、外部服务和全部数据卷。失败会尝试恢复旧镜像，更新期间有短暂中断。
+一键更新/修复 **API 与 Web 前端**，保留已有数据库、存储与数据卷。
 
-普通帐号会在步骤 1 之前请求一次 `sudo`；没有 sudo 时先用 `su -` 切到 root。遇到 `mkdir: Permission denied`，先核对执行账号和目标目录权限，不要重新安装或删除数据。
+适用于通过上述一键安装脚本部署的环境，也适用于以下故障：API 报“未检测到 `OsClientRedisHost`”、`OsClientDbConn` 数据库连接串被截断、更新时报同名容器冲突、API/Web 编排在宝塔面板中消失。修复器会从现有容器 Compose 标签及两个标准目录中定位现场编排；多个配置不一致时会在删除容器前停止，不会猜测或覆盖。
 
-提示“数据库连接串被截断”时，先核对原 Compose 备份和 API 的数据库连接，再使用修复命令恢复；不要重新导入空库。
+使用本页上方第 ② 条命令下载最新安装器并执行 `--repair-app`。
 
-Microi.Panel / 旧 Microi.Ops 正在运行时，先确认无活动任务并切为手动；不要让面板任务、旧 Watchtower 与命令行救援同时更新。原本关闭的自动更新器不会被开启。
+修复流程如下：
 
-</details>
+1. 回读现有 API/Web 容器的 Compose project、配置文件和镜像，静态校验 API 十项启动配置及数据库连接串结构；先把 Compose、容器元数据和旧镜像恢复点保存到应用编排目录的 `.repair-backups/<时间>/`。
+2. 创建/复用 `microi` 共享 bridge 网络，将脚本新装的数据库、Redis、MongoDB、MinIO 容器接入该网络；通过安装标签识别已有 MySQL/MinIO，保留外部连接串、host-gateway 和 SaaS 存储配置，不查找或重建对应容器。如果脚本管理的数据库连接串缺少用户、密码或端口，修复器会从唯一匹配的现有数据库容器安装环境中恢复完整连接串，全程不输出密码；无法精确匹配容器或凭据时会在删除应用容器前停止。
+3. 检测运行中的 Microi.Panel 或旧 Microi.Ops，存在时拒绝并行修复；先在面板确认无活动任务并切为手动，再明确停止 Ops 才能使用命令行救援。按现场 Compose 与 `docker-compose.ops.yml` 镜像覆盖拉取镜像，临时停止原本正在运行的旧 Watchtower，只删除并重建 `microi-install-api`、`microi-install-client` 两个无状态应用容器，从而接管丢失标签或归属漂移造成的同名容器冲突。
+4. 重建后回读十项启动配置和 `microi` 网络，从**实际 API 容器**检查依赖名称解析，再验证 API liveness、readiness；失败时自动尝试用修复前镜像恢复。最后只恢复原本正在运行的旧 Watchtower；本来关闭的自动更新器保持关闭。
+
+普通账号需要 sudo；没有 sudo 时先 `su -`。遇到目录权限错误先核对执行账号，不能靠重装、删除数据或放宽整个私有目录权限解决。
+
+
+### 复用已有 MySQL / MinIO
 
 <details class="mci-docker-detail">
 <summary>已有 MySQL / MinIO：复用与凭据填写</summary>
-
-#### 复用已有 MySQL / MinIO
 
 - 选择 MySQL 5.7 或 MySQL 8.0 后，可选择“使用已有 MySQL 服务”，再填写 IP/DNS、端口、`root` 帐号和该帐号的真实密码。IP 直接按 Enter 表示本机服务，容器通过 `host.docker.internal` 的 host-gateway 访问；安装器会实测连接和服务端版本，只接受与所选项一致的 MySQL 5.7.x / 8.0.x，不接受 MariaDB，也不存在“MySQL 5.8”这个版本选项。
 - MySQL 主租户的安装导入、API `OsClientDbConn` 及运行时主库/读库连接统一使用 `root` 和同一密码。新装 MySQL 使用本次生成的随机 root 密码；已有 MySQL 使用输入的 root 密码，不能填写仅有单个业务库权限的普通帐号。`MICROI_EXTERNAL_MYSQL_USER` 省略或为空时默认 root，显式设置为其它帐号会在交互阶段停止。SQL Server、达梦、PostgreSQL 继续使用各自的 `sa`、`SYSDBA`、`postgres` 管理帐号。
@@ -182,10 +285,10 @@ Microi.Panel / 旧 Microi.Ops 正在运行时，先确认无活动任务并切�
 
 </details>
 
+### 📋 端口分配表（默认从 61600 开始）
+
 <details class="mci-docker-detail">
 <summary>端口分配、容器网络和 MQTT / TCP 启用条件</summary>
-
-### 📋 端口分配表（默认从 61600 开始）
 
 | 端口 | 服务 | 容器内部端口 |
 | :--: | ---- | :--: |
@@ -219,10 +322,10 @@ Microi.Panel / 旧 Microi.Ops 正在运行时，先确认无活动任务并切�
 
 </details>
 
+### 🛡️ 宿主机 CPU / 内存保护
+
 <details class="mci-docker-detail">
 <summary>CPU / 内存保护：共享池、低内存降级与旧安装补配</summary>
-
-### 🛡️ 宿主机 CPU / 内存保护
 
 Docker 的 `cpus`、`mem_limit` 是**单容器**上限。如果给 API 和数据库各写“整机 95%”，两个容器并发时仍可能把宿主机耗尽；如果按固定比例拆分，又会出现 16 GiB 服务器上的 API 只能使用 2 GiB 之类的不合理限制。
 
@@ -300,7 +403,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now microi.slice
 
 # 2. 只解析、规范化并校验 Compose，不启动容器
-docker compose config
+docker compose config --quiet
 
 # 3. 确认数据库已备份后重建当前编排；不要附加 -v
 docker compose up -d --force-recreate
@@ -314,18 +417,14 @@ docker stats --no-stream
 
 Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup；Docker 对 `systemd` 与 `cgroupfs` 驱动的父级命名规则不同。Linux cgroup 的资源限制按层级向所有后代生效，子组不能逃逸父级约束。参见 [Compose 服务属性](https://docs.docker.com/reference/compose-file/services/#cgroup_parent)、[Docker 默认 cgroup 父级](https://docs.docker.com/reference/cli/dockerd/#default-cgroup-parent) 和 [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)。
 
-:::: warning 不再推荐安装 Ollama、nomic-embed-text 和 Qdrant
-对于 Microi吾码默认的 **NL2SQL、NL2V8、在线 AI 数据分析与 AI 编程** 场景，平台内置的“**大模型关键词扩展 + 当前用户权限范围内的 Schema/Skill 搜索 + 精确表/字段回读**”已经完整替代原来的 **Ollama + `nomic-embed-text` + Qdrant** 方案。一键安装脚本已固定跳过这三项：安装更快、资源占用更低，也不会连接或同步向量数据库。
-
-Ollama 与 Qdrant 不是核心平台的新装依赖。下方视觉引擎的 Ollama 专门承担本地图片行为复核，与上述 Schema 搜索链路不同；视觉编排不需要 Qdrant。
-::::
+平台默认 AI 的旧向量依赖与视觉行为服务是不同链路，详见本页“默认 AI 能力与旧向量方案”。
 
 </details>
 
+### MySQL 已还原，API 仍报 `DatabaseHostInvalid`
+
 <details class="mci-docker-detail">
 <summary>数据库已就绪，API 仍报 DatabaseHostInvalid</summary>
-
-#### MySQL 已还原，API 仍报 `DatabaseHostInvalid`
 
 如果日志先显示 MySQL 就绪、数据库还原和 root 权限检查通过，随后 API 报
 `The host name or IP address is invalid`，应检查 API 容器的名称解析。
@@ -345,21 +444,34 @@ Ollama 与 Qdrant 不是核心平台的新装依赖。下方视觉引擎的 Olla
 
 </details>
 
-## 视觉引擎服务器编排 {#vision-engine-compose}
+<span id="vision-engine-compose"></span>
 
-已有吾码 API / Web 后，通过**一个 Compose 项目、三个常驻服务**部署视觉引擎。视频与模型留在本地，手机只负责采集和显示，通过原平台 HTTPS 中继连接；无需向公网开放推理端口。
+## 视觉引擎服务器编排 {#vision-third-party}
+
+已有吾码 API / Web 后，通过**一个 Compose 项目、默认两个常驻服务**部署视觉引擎：`vision + media`。**群晖默认不下载 Qwen、不启动 Ollama、不调用大语言模型。** 视频与模型留在本地，手机只负责采集和显示，通过原平台 HTTPS 中继连接；无需向公网开放推理端口。
+
 
 | 服务 | 开源组件与职责 |
 | --- | --- |
 | `vision` | RF-DETR Large 检测人员及手机目标，YuNet / SFace 提供人脸检测与比对，处理录像和签名观测 |
-| `behavior` | Ollama + Qwen3-VL-4B-Instruct，复核安全帽、手机使用与可见拍摄动作；默认关闭业务调用 |
+| `behavior`（可选） | Ollama + Qwen3-VL-4B-Instruct 行为复核候选；仅显式 profile 启动，须先通过真实行为验收再启用业务调用 |
 | `media` | MediaMTX 接入已登记的 RTSP 监控，为节点提供内部视频流 |
+
+编排完整保留三个服务定义，其中 `behavior` 使用可选 profile；普通 `docker compose up -d` 只启动 `vision` 和 `media`。人员、工位和身份基础流程不需要 Qwen。该变化不会自动停止旧安装已经运行的行为容器，也不自动改写旧配置。
 
 工位、离岗次数与时长、在岗统计和人员授权继续由吾码接口引擎处理，复用现有数据库和 Redis。当前视频推理节点是独立 Python 服务，由吾码接入；`Microi.Vision` 保留 .NET 视觉原子能力。
 
+### 在吾码中连接视觉节点
+
+公开节点 HTTP(S) 地址在**系统设置 → 开发配置 → 视觉服务地址**（`sys_config.VisionEdgePublicBase`）配置；签名值、访问密钥等敏感内容单独放在“安全与服务接入”。NAS 使用 HTTPS 中继时，平台 API 地址、租户与页面来源由服务器部署脚本写入节点私有配置，浏览器无需填写 NAS 内网 URL。
+
+`Vision.Edge.SigningKey` 是租户与节点共享的签名秘密，已有节点必须复用原值，不能为第二台节点随意覆盖。页面出现“行为模型未配置”或行为能力关闭，表示该能力尚未启用；仍需分别检查基础人员识别、身份模型与中继状态，不能把它等同于整个服务故障。
+
+本机另做过专用安全帽模型的诊断：官方 DAMO 权重转换为自有 ONNX，纯 CPU 2 线程，4 张诊断图单张约 297–369 ms，进程峰值约 779 MiB；蓝帽样本与 2 张无人负例通过，裸头样本漏检。这只证明轻量专用模型值得继续验证，不能由 Qwen 的慢速推断全部视觉模型都不可运行。该候选未在群晖实测，未达到 90% 验收，也没有进入当前部署包。
+
 ### 部署前准备
 
-目标为 Linux x86_64、rootful Docker / Compose V2。群晖先安装适用版本的 Container Manager，并确认 SSH 中能运行 `docker compose version`；以下 NAS 流程使用固定镜像内的 Python，宿主无需安装 Python。准备阶段联网下载，运行推理不调用云模型。五个模型合计约 3.86 GB，镜像、录像、转码缓存和备份另留空间。
+目标为 Linux x86_64、rootful Docker / Compose V2。群晖先安装适用版本的 Container Manager，并确认 SSH 中能运行 `docker compose version`；以下 NAS 流程使用固定镜像内的 Python，宿主无需安装 Python。准备阶段联网下载，运行推理不调用云模型。默认三个人员/身份权重共 525,146,085 字节（约 525 MB）；显式选装 Qwen 才另外下载 3,333,461,920 字节（约 3.33 GB）。镜像、录像、转码缓存和备份另留空间。
 
 先在当前租户安装或更新商城“视觉引擎”，准备真实 API HTTPS 来源、页面 HTTPS 来源和租户标识。由管理员通过 MCP `microi_create_my_access_key` 创建有到期日的**节点受限访问密钥**：只授予 `page:open`、`api-engine:run`，接口限定 `platform-vision-edge-relay`，表限定 `mci_vision_edge_job`，页面与回跳路径限定 `/micro-app/实际租户/microi-vision/workbench`。
 
@@ -367,17 +479,20 @@ Ollama 与 Qdrant 不是核心平台的新装依赖。下方视觉引擎的 Olla
 
 **群晖 DS1821+：**官方处理器为 Ryzen V1500B，4 核 8 线程、2.2 GHz，该 SKU 没有集成 GPU；厂商公布的最大内存为 32 GB。现场安装的 48 GB 应以 DSM 识别与稳定性测试为准，不能由容量推导模型吞吐量或多路容量。[群晖规格](https://global.download.synology.com/download/Document/Hardware/ProductSpec/DiskStation/21-year/DS1821%2B/cht/Product_Spec_DS1821%2B_cht.pdf)、[AMD 型号表](https://www.amd.com/content/dam/amd/en/documents/products/embedded/ryzen/v1000-family-product-brief.pdf)
 
-Ollama 支持 CPU 部署，但本方案尚无该 NAS 的速度实测。建议先单路、录后分析，测量延迟、内存与事件覆盖率，再决定是否扩大使用；若行为复核超时，可把推理节点放到同一局域网的 GPU 主机，NAS 保留存储和业务服务。两种方式均可全本地运行。[Ollama CPU 部署说明](https://docs.ollama.com/docker)
+默认基础部署不运行 Qwen。安全帽、玩手机和拍摄行为目前尚无已通过客户验收的 NAS 专用实现，不能把两个容器就绪称为这些行为已交付。Ollama 可选复核支持 CPU，但本方案尚无该 NAS 的速度实测，也不适合宣称逐帧实时。基础检测也须先以单路测量延迟、内存与事件覆盖率，再扩大使用；确需评估行为复核时，可使用同一局域网的 GPU 主机，NAS 保留存储和业务服务，全程可本地运行。[Ollama CPU 部署说明](https://docs.ollama.com/docker)
 
 ### 完整 CPU 编排
 
-以下 YAML 直接展示全部三个服务。**先完成下方准备步骤**，生成模型、私有配置与 `.env` 后再启动。准备器也会生成等价的 `compose.yaml`，无需再手工粘贴一次；Container Manager 项目目录使用 `/volume1/docker/microi-vision`，项目名与 `.env` 保持一致。两个安装标识不是 API 密钥。
+展开下方代码可复制全部三个服务定义，默认只运行其中两个。**先完成下方准备步骤**，生成模型、私有配置与 `.env` 后再启动。准备器也会生成等价的 `compose.yaml`，无需再手工粘贴一次；Container Manager 项目目录使用 `/volume1/docker/microi-vision`，项目名与 `.env` 保持一致。两个安装标识不是 API 密钥。
+
+<details>
+<summary>展开完整 CPU 编排的代码</summary>
 
 ```yaml
 name: ${MICROI_VISION_PROJECT:?Run preparation first}
 services:
   vision:
-    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f
     platform: linux/amd64
     restart: unless-stopped
     labels:
@@ -398,8 +513,9 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    depends_on: [behavior, media]
+    depends_on: [media]
   behavior:
+    profiles: [behavior]
     image: ollama/ollama:0.40.13@sha256:93c1376d651a9f1579ee40cc5763852f08b204466371e4bb64bca2a1d8d08e2d
     platform: linux/amd64
     restart: unless-stopped
@@ -439,6 +555,8 @@ services:
     cap_drop: [ALL]
 ```
 
+</details>
+
 节点只映射主机环回 `61507`；Ollama 和媒体服务仅编排内可访问。运行时模型只读，媒体目录按镜像 UID/GID `10001` 授予写权限，私有文件仅授予必要组读权限。群晖共享目录的继承 ACL 仍需现场核对，不能用公开整个共享目录解决权限问题。
 
 ### 五步完成 NAS 首次部署
@@ -449,24 +567,24 @@ services:
 
 ```sh
 set -eu
-mkdir microi-vision-tools-1.9.2
-cd microi-vision-tools-1.9.2
+mkdir microi-vision-tools-1.9.3
+cd microi-vision-tools-1.9.3
 curl -fL https://microi.net/downloads/vision/prepare-nas.sh -o prepare-nas.sh
 curl -fL https://microi.net/downloads/vision/import-nas.sh -o import-nas.sh
 printf '%s\n' \
-  '59f1f7d145e26796b16272a0887fdfd97db79911f8c5d319df5e545bebea6371  prepare-nas.sh' \
-  'b1157e12a00a7320492d122357e302d35bb5280fa731720deee6a9163c66e947  import-nas.sh' | sha256sum -c -
+  '02fb5b68d2054558d7959da853eb35ec46a621949984db53f094d4346a76268e  prepare-nas.sh' \
+  'f15c050e20999785ded016882f6f35cf6eed3b70839f85136745c4d086ceb2f8  import-nas.sh' | sha256sum -c -
 ```
 
-脚本下载并逐文件核验已发布的[服务器部署包 v1.9.2](https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip)（42,170 字节），包内含 `deploy.py`、固定模型清单、README、第三方通知和节点构建源码。部署包 SHA-256：
+脚本下载并逐文件核验已发布的[服务器部署包 v1.9.3](https://file.microi.net/itdos/official/vision/deployment/1.9.3/202611/microi-vision-server-1_9_3.zip)（44,615 字节），包内含 `deploy.py`、固定模型清单、README、第三方通知和节点构建源码。部署包 SHA-256：
 
 ```text
-01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa
+1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a
 ```
 
 #### 2. 准备配置和模型
 
-`/volume1/docker` 须已存在；`/volume1/docker/microi-vision` 与 `/volume1/docker/microi-vision-installer-1.9.2` 须尚未存在。脚本会依次询问 API、租户、页面来源，再隐藏输入两项凭据，下载并核对固定模型。已有安装会停止，不覆盖配置。
+`/volume1/docker` 须已存在；`/volume1/docker/microi-vision` 与 `/volume1/docker/microi-vision-installer-1.9.3` 须尚未存在。脚本会依次询问 API、租户、页面来源，再隐藏输入两项凭据，下载并核对固定模型。已有安装会停止，不覆盖配置。
 
 ```sh
 sudo sh ./prepare-nas.sh prepare
@@ -474,15 +592,20 @@ sudo sh ./prepare-nas.sh prepare
 
 准备完成后尚未启动常驻服务。仅模型下载中断、且安装配置已经通过校验时，用 `sudo sh ./prepare-nas.sh fetch-models` 继续；其它失败先保留现场排查，不删除目录后盲目重装。
 
-#### 3. 注册本地行为模型
+#### 3. 检查基础编排
 
 ```sh
-sudo sh ./import-nas.sh
+sudo docker compose --project-directory /volume1/docker/microi-vision \
+  --env-file /volume1/docker/microi-vision/.env \
+  -f /volume1/docker/microi-vision/compose.yaml config --quiet && \
+sudo docker compose --project-directory /volume1/docker/microi-vision \
+  --env-file /volume1/docker/microi-vision/.env \
+  -f /volume1/docker/microi-vision/compose.yaml config --services
 ```
 
-该步骤只启动本项目行为服务，临时允许模型目录写入，正常完成或捕获失败后检查并恢复只读；断电或强杀后，须用主编排重建 `behavior` 并核对 `/models` 只读。固定注册官方 Instruct GGUF、视觉投影器和 `qwen3-vl-instruct` renderer，别名为 `microi-qwen3-vl:4b-instruct-hf`。`behavior-import.json` 记录真实模型摘要；**导入成功不会启用行为判断，也不是准确率回执**。
+新安装应只列出 `media` 和 `vision`，不应列出 `behavior`；此步骤只解析配置，不启动服务。若旧安装仍列出三个服务，说明它仍使用旧编排，不能覆盖用户配置后假称升级完成。默认流程无需运行 `import-nas.sh`。
 
-#### 4. 启动三个服务
+#### 4. 启动两个基础服务
 
 ```sh
 sudo docker compose --project-directory /volume1/docker/microi-vision \
@@ -512,13 +635,29 @@ curl --fail --silent --show-error http://127.0.0.1:61507/health
 
 没有监控时保留初始空清单，录像上传和手机入口仍可用。接海康等设备时，由运维在 `runtime/private/mediamtx.yml` 的 `paths` 写入实际 RTSP 来源与凭据，在 `runtime/private/streams.json` 登记同名路径、名称及授权角色/用户；保留自动生成的媒体内部读账号，内部来源为 `http://media:8888`。凭据不传给浏览器。优先配置 H.264；MediaMTX 不会自动将 H.265 转码，需要时另行配置并验收受控转码。
 
-普通 Linux 若已有 Python 3.11+，可下载并核验同一部署包，按包内 README 使用 `deploy.py init` → `fetch-models` → `import-behavior`，然后 `docker compose up -d`。CUDA 入口为 `init --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2-cuda@sha256:6d7544b532484e513485f84010b7204939714506a8e4580a2a43716550868d4d'`，需 NVIDIA 驱动、Container Toolkit 和 Compose 2.30+；CPU 使用上方固定摘要。不要仅替换镜像而遗漏 GPU 设备配置。接入与验收细节见[视觉引擎文档](../system-engine/vision-engine.md)及包内 README。
+普通 Linux 若已有 Python 3.11+，可下载并核验同一部署包，按包内 README 使用 `deploy.py init` → `fetch-models`，然后 `docker compose up -d`；默认无需导入行为模型。CUDA 入口为 `init --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3-cuda@sha256:4e14882d55088c5793c6f3c6c008d0ae394f2eeeafa5527c5df60d01f48a07e7'`，需 NVIDIA 驱动、Container Toolkit 和 Compose 2.30+；CPU 使用上方固定摘要。不要仅替换镜像而遗漏 GPU 设备配置。接入与验收细节见[视觉引擎文档](../system-engine/vision-engine.md)及包内 README。
+
+### 可选：下载并注册本地行为模型
+
+仅在决定评估 Qwen 时执行，与上面的五步基础部署分开。下载和导入都不会自动启用行为判断。
+
+<details>
+<summary>展开可选 Qwen 下载与导入命令</summary>
+
+```sh
+sudo sh ./prepare-nas.sh fetch-models --include-behavior
+sudo sh ./import-nas.sh
+```
+
+</details>
+
+导入前先检查权重字节与 SHA-256，缺失或错误会停止，不启动行为服务。显式导入只启动本项目 `behavior` profile，临时允许模型目录写入，正常完成或捕获失败后检查并恢复只读；断电或强杀后，须按绝对项目路径使用主编排 `--profile behavior up -d --no-deps behavior`，并核对 `/models` 只读。固定注册官方 Instruct GGUF、视觉投影器和 `qwen3-vl-instruct` renderer，别名为 `microi-qwen3-vl:4b-instruct-hf`。`behavior-import.json` 记录真实模型摘要；**导入成功不会启用行为判断，也不是准确率回执**。导入后常驻服务才变为三个。
 
 ### 准确率、许可与备份
 
 预训练模型部署后即可推理，是否需要客户素材微调由场景评测决定。**行为复核默认关闭，目前没有“全部能力在客户场景超过 90%”的交付结论。** 看不清、超时、身份不确定须保留未知；检测到手机不等于正在玩手机，普通监控无法证明是否实际按下快门，拍摄只按可见动作定义。员工人脸须授权录入，未匹配人脸不能直接断言是未获邀请的外部人员。
 
-按独立视频/日期留出人工真值，分别验收人员、安全帽、手机使用、可见拍摄、人员授权与工位状态；每项包含正例、反例和未知，报告准确率、精确率、召回率、特异度、覆盖率及置信区间，未知保留分母。每项超过 90% 后再宣布相应能力达标；离岗次数/时长另对照时间线，人脸另报误接受与误拒绝率。行为启用使用包内 `enable-behavior`，真实回执须绑定导入模型摘要；工具结构检查不能替代人工真值审核，NAS CPU 参数使用 `--gpu-layers 0`。
+按独立视频/日期留出人工真值，分别验收人员、安全帽、手机使用、可见拍摄、人员授权与工位状态；每项至少 30 个正例、30 个反例、3 组独立场景，报告准确率、精确率、召回率、特异度、覆盖率及置信区间，未知保留分母。五项指标均严格超过 90% 后再宣布相应能力达标；离岗次数/时长另对照时间线，人脸另报误接受与误拒绝率。行为启用使用包内 `enable-behavior`，须提供同应用 `VisionAccuracy/1` 原始留出集、人工独立标签和导入模型摘要，工具重算 `noHelmet`、`phoneUse`、`photography` 三项，拒绝旧的一正一反汇总式回执。格式与命令见包内 README；程序检查不能替代人工真值审核，NAS CPU 参数使用 `--gpu-layers 0`。
 
 锁定的 RF-DETR Large、SFace、官方 Qwen3-VL Instruct 为 Apache-2.0，YuNet、Ollama、MediaMTX 为 MIT，无需另购这些权重的商业授权。保留包内 `licenses/THIRD-PARTY-NOTICES.md` 及实际分发义务；镜像 FFmpeg 构建含 GPL 组件，CUDA/cuDNN 另遵守 NVIDIA 条款，不将其它受限权重替换进来。
 
@@ -532,6 +671,18 @@ curl --fail --silent --show-error http://127.0.0.1:61507/health
 
 **选择一种安装路径即可。** 已由一键安装器创建的 `microi-install-*` 服务应维护其原编排，不要再按本节创建第二套数据库。手动示例沿用原来的 `1000/1001/1306/1307` 等端口，与一键安装的 `61600` 起始端口不同。
 
+### 手动部署方式与私有镜像登录
+
+MySQL 可由服务器面板原生安装，也可以使用下方 Compose；Redis、MongoDB 同样按现有运维方式选择。数据库版本应由业务兼容性与支持周期决定，不能仅凭服务器高低配决定。只有创建并验证过 `microi.slice` 的 systemd 宿主才能启用编排中的共享资源池注释；群晖等 NAS 默认按容器独立运行。
+
+历史上 Ubuntu 24 + 宝塔原生 Redis / MongoDB 曾出现安装失败或修改端口、密码后无法启动的情况。先检查具体版本与日志；需要改用 Docker 时先备份并验证恢复，确认迁移完成后再处理旧服务，不能直接卸载或删除数据。
+
+镜像地址可替换为自己的仓库。非公开仓库先执行交互式登录，密码由 Docker 提示输入；不要把密码写入 `--password` 参数：
+
+```bash
+docker login --username '你的镜像仓库账号' registry.cn-hangzhou.aliyuncs.com
+```
+
 ### 手动编排的共同准备
 
 使用 Compose V2。独立编排之间通过同一个 Docker bridge 网络互访；先创建共享网络：
@@ -541,6 +692,9 @@ docker network inspect microi-manual >/dev/null 2>&1 || docker network create mi
 ```
 
 所有编排中的密码只从服务器上的私有环境文件读取，不使用文档中的固定密码。新建 `/microi/manual/private.env`，设为仅管理员可读；已有文件直接编辑，不能覆盖。下列空值必须填写，留空时 Compose 会报错停止：
+
+<details>
+<summary>展开手动编排的共同准备的代码</summary>
 
 ```dotenv
 # 仅保存在服务器私有文件中，不提交到 Git、不发送到聊天。
@@ -562,6 +716,8 @@ LIBRETRANSLATE_API_KEY=
 QDRANT_API_KEY=
 ```
 
+</details>
+
 私有文件与目录权限分别为 `600`、`700`。在每个编排的目录中执行以下命令，先校验再启动；`config --quiet` 避免把展开的密码输出到终端：
 
 ```bash
@@ -576,6 +732,598 @@ API 与主数据库保留原来的 `cgroup_parent` 行，默认注释。**只有
 
 公开镜像无需 Docker 登录；使用私有镜像时，通过 `docker login --password-stdin` 输入凭据。生产变更应先记录实际镜像 digest、备份数据和原编排，不用 `latest` 变化替代升级验收。
 
+### 编排转换成一行 SSH 命令 {#compose-to-ssh}
+
+不使用宝塔、1Panel 的编排界面时，可把下面完整脚本保存为 `一键编排生成.sh`。它保留原来的 Windows Git Bash / WSL 启动器、macOS / Linux、文件输入、交互粘贴、剪贴板及 `.txt` 命令文件功能；生成阶段不连接服务器、不启动 Docker。
+
+Windows 请在 Git Bash / WSL 中运行，macOS / Linux 使用 Bash。粘贴模式以 `MICROI_COMPOSE_END` 单独一行结束，YAML 内部空行会保留。工具生成的是**新部署命令**：默认远端 `/microi/manual/new-project/docker-compose.yml`，已有目标文件会停止；更新已有部署应先备份并维护其原 Compose。
+
+<details>
+<summary>展开编排转换成一行 SSH 命令的代码</summary>
+
+```bash
+# 文件、远端目录、编排名、Compose 命令、服务器私有环境文件
+bash 一键编排生成.sh app.yml /microi/manual/my-app compose.yaml "docker compose" /microi/manual/private.env --save --clip
+```
+
+</details>
+
+服务器需有 `base64`、`sha256sum` 及 Compose。按“共同准备”先在服务器创建私有环境文件。无变量的独立 YAML 可把第五个参数写为 `-`。Base64 只是编码，生成命令和 `.txt` 中会包含整个 YAML；只输入引用环境变量的模板，不嵌入密码或访问密钥。文件模式会归一化末尾换行，以生成命令中的 SHA-256 验证实际传输内容，再执行 `config --quiet` 和 `up -d`。
+
+<details>
+<summary>展开完整编排生成器（保留原跨平台工具）</summary>
+
+```bash
+:<<'WIN'
+@echo off
+chcp 65001 2>nul
+setlocal EnableDelayedExpansion
+rem ════════════════════════════════════════════════════════════════
+rem  Docker 编排 → 一行 SSH 命令生成器 - Windows 自动启动器
+rem  自动查找 Git Bash 或 WSL 并执行此脚本
+rem ════════════════════════════════════════════════════════════════
+set "BASH_EXE="
+if exist "%ProgramFiles%\Git\bin\bash.exe"           set "BASH_EXE=%ProgramFiles%\Git\bin\bash.exe"
+if exist "%ProgramFiles(x86)%\Git\bin\bash.exe"      if not defined BASH_EXE set "BASH_EXE=%ProgramFiles(x86)%\Git\bin\bash.exe"
+if exist "%LOCALAPPDATA%\Programs\Git\bin\bash.exe"  if not defined BASH_EXE set "BASH_EXE=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
+if exist "C:\Git\bin\bash.exe"                       if not defined BASH_EXE set "BASH_EXE=C:\Git\bin\bash.exe"
+if exist "C:\msys64\usr\bin\bash.exe"                if not defined BASH_EXE set "BASH_EXE=C:\msys64\usr\bin\bash.exe"
+if not defined BASH_EXE (
+    for /f "delims=" %%i in ('where bash 2^>nul') do (
+        echo %%i | findstr /i "System32" >nul || if not defined BASH_EXE set "BASH_EXE=%%i"
+    )
+)
+if defined BASH_EXE goto :bash_run
+where wsl >nul 2>nul
+if %ERRORLEVEL% equ 0 goto :wsl_run
+echo.
+echo   ════════════════════════════════════════════════════════
+echo   ERROR: 未找到 Git Bash 或 WSL！请安装以下任意一种:
+echo     1. Git for Windows: https://git-scm.com/download/win
+echo     2. WSL2: 在管理员 PowerShell 中运行 wsl --install
+echo   ════════════════════════════════════════════════════════
+echo.
+pause
+exit /b 1
+:bash_run
+echo   ^> Bash: !BASH_EXE!
+"!BASH_EXE!" "%~f0" %*
+set EC=!ERRORLEVEL!
+echo.
+pause
+exit /b !EC!
+:wsl_run
+echo   ^> WSL: 执行中...
+for /f "delims=" %%p in ('wsl wslpath -u "%~f0"') do set "WSLP=%%p"
+wsl bash "!WSLP!" %*
+set EC=!ERRORLEVEL!
+echo.
+pause
+exit /b !EC!
+WIN
+#!/usr/bin/env bash
+# 如果用户在 macOS/Linux 上用 `sh 一键编排生成.sh` 启动，
+# 这里先切回 bash；脚本后续依赖数组、case 等 bash 特性。
+if [ -z "${BASH_VERSION:-}" ]; then
+    if command -v bash >/dev/null 2>&1; then
+        exec bash "$0" "$@"
+    fi
+    printf '%s\n' "ERROR: 未找到 bash，请安装 bash 后执行: bash $0" >&2
+    exit 1
+fi
+set +o posix 2>/dev/null || true
+
+# ════════════════════════════════════════════════════════════════
+#  Docker 编排 → 一行 SSH 命令生成器
+#  把任意 docker-compose 编排文件 / 编排内容 转成可在 SSH 终端
+#  直接粘贴运行的一行命令：
+#      mkdir -p <目录> && echo '<b64>' | base64 -d > <目录>/<文件> \
+#          && cd <目录> && <compose命令> up -d
+#
+#  使用场景：
+#      A 电脑有编排文件 → 一键生成一行命令 → 复制粘到 B 电脑的 SSH
+#      终端 → 在 C 服务器(CentOS)上一键拉起所有编排容器。
+#
+#  两种调用方式：
+#      [1] 双击 / 无参数    → 交互模式（输入路径或粘贴内容，生成 .txt 文件）
+#      [2] bash 一键编排生成.sh <编排文件> [...选项]
+#                          → 命令行模式（直接输出命令到屏幕）
+#
+#  平台支持：
+#      macOS / Linux:  bash 一键编排生成.sh [选项]
+#      Windows:        在 Git Bash / WSL 执行；双击需要已配置文件关联
+#                      或 Git Bash 终端中执行同样的 bash 命令
+# ════════════════════════════════════════════════════════════════
+set -e
+set -o pipefail
+
+# 切换到脚本所在目录（确保编排文件相对路径可用，也是生成 .txt 文件的输出目录）
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# Windows (Git Bash / WSL) 下：异常退出也暂停等待用户确认，避免窗口一闪而过
+if [[ -t 0 ]] && [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || -n "${WINDIR:-}" ]]; then
+    trap 'echo ""; read -r -p "  按回车键关闭窗口..." _w' EXIT
+fi
+
+# ──────────────────────────────────────────────────────────────
+# 工具函数
+# ──────────────────────────────────────────────────────────────
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+YELLOW='\033[1;33m'
+BOLD='\033[1m'
+DIM='\033[2m'
+NC='\033[0m'
+
+print_banner() {
+    echo ""
+    echo -e "${BOLD}${CYAN}╔══════════════════════════════════════════════════════════════╗${NC}"
+    printf "${BOLD}${CYAN}║${NC}  ${BOLD}%-58s${NC}${BOLD}${CYAN}║${NC}\n" "$1"
+    echo -e "${BOLD}${CYAN}╚══════════════════════════════════════════════════════════════╝${NC}"
+    echo ""
+}
+
+print_step() {
+    echo -e "  ${CYAN}▸${NC} $1"
+}
+
+print_success() {
+    echo -e "  ${GREEN}[OK]${NC} $1"
+}
+
+print_fail() {
+    echo -e "  ${RED}[ERR]${NC} $1" >&2
+    echo ""
+    echo -e "  ${RED}════════════════════════════════════════════════════════════${NC}" >&2
+    echo -e "  ${RED}脚本中止！${NC}" >&2
+    echo -e "  ${RED}════════════════════════════════════════════════════════════${NC}" >&2
+    exit 1
+}
+
+print_warning() {
+    echo -e "  ${YELLOW}[WARN]${NC} $1"
+}
+
+# 跨平台 base64 编码（Linux 用 -w0，macOS BSD base64 没有 -w）
+b64_encode() {
+    if echo "test" | base64 -w0 >/dev/null 2>&1; then
+        base64 -w0
+    else
+        base64 | tr -d '\n'
+    fi
+}
+
+# 跨平台复制到剪贴板
+copy_to_clipboard() {
+    local content=$1
+    if command -v pbcopy >/dev/null 2>&1; then
+        printf '%s' "$content" | pbcopy
+        print_success "已复制到剪贴板 (pbcopy)"
+    elif command -v xclip >/dev/null 2>&1; then
+        printf '%s' "$content" | xclip -selection clipboard
+        print_success "已复制到剪贴板 (xclip)"
+    elif command -v wl-copy >/dev/null 2>&1; then
+        printf '%s' "$content" | wl-copy
+        print_success "已复制到剪贴板 (wl-copy)"
+    elif command -v clip.exe >/dev/null 2>&1; then
+        printf '%s' "$content" | clip.exe
+        print_success "已复制到剪贴板 (clip.exe)"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+        printf '%s' "$content" | powershell.exe -NoProfile -Command '$input | Set-Clipboard'
+        print_success "已复制到剪贴板 (PowerShell Set-Clipboard)"
+    else
+        print_warning "未检测到任何剪贴板命令（pbcopy / xclip / wl-copy / clip.exe / powershell.exe），请手动复制"
+    fi
+}
+
+# Windows 路径转 Git Bash 路径：d:\Work\a.txt → /d/Work/a.txt
+# 同时把反斜杠全部转为正斜杠
+normalize_path() {
+    local p=$1
+    # 先把所有 \ 替换为 /
+    p="${p//\\//}"
+    # 把盘符前缀 X: 转为 /x（小写）
+    if [[ "$p" =~ ^([A-Za-z]):(/|$) ]]; then
+        local drive
+        drive=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')
+        local rest="${p:2}"
+        if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+            p="/mnt/${drive}${rest}"
+        else
+            p="/${drive}${rest}"
+        fi
+    fi
+    printf '%s' "$p"
+}
+
+# ──────────────────────────────────────────────────────────────
+# 核心：把内容编码并写入 gen-cmdline-<timestamp>.txt 到 SCRIPT_DIR
+# 入参: $1=内容字符串  $2=源描述(用于注释)  $3=是否复制到剪贴板(true/false)
+# 副作用: 创建 .txt 文件,打印命令,可选复制剪贴板
+# ──────────────────────────────────────────────────────────────
+
+# 生成器只准备新编排；不覆盖已有文件，不把 YAML 当作 Shell 执行。
+# 第五个位置参数为服务器私有环境文件；无变量的独立 YAML 可显式传 -。
+build_remote_command() {
+    local encoded=$1 content=$2 digest target env_args=""
+    [[ "$REMOTE_DIR" =~ ^/[A-Za-z0-9_./-]+$ && "$REMOTE_DIR" != / ]] || { echo '远程目录必须是明确的绝对路径' >&2; return 1; }
+    [[ "/${REMOTE_DIR}/" != *'/../'* && "/${REMOTE_DIR}/" != *'/./'* ]] || return 1
+    [[ "$COMPOSE_FILE" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*\.ya?ml$ ]] || { echo '编排文件名必须是单个 .yml/.yaml 文件名' >&2; return 1; }
+    [[ "$COMPOSE_CMD" == 'docker compose' || "$COMPOSE_CMD" == 'docker-compose' ]] || { echo '只支持 docker compose 或 docker-compose' >&2; return 1; }
+    if [[ "$ENV_FILE" != '-' ]]; then
+        [[ "$ENV_FILE" =~ ^/[A-Za-z0-9_./-]+$ && "/${ENV_FILE}/" != *'/../'* && "/${ENV_FILE}/" != *'/./'* ]] || return 1
+        env_args="--env-file '$ENV_FILE' "
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s' "$content" | sha256sum | awk '{print $1}')
+    else
+        digest=$(printf '%s' "$content" | shasum -a 256 | awk '{print $1}')
+    fi
+    [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || return 1
+    target="${REMOTE_DIR}/${COMPOSE_FILE}"
+    printf '%s' "umask 077 && mkdir -p -- '$REMOTE_DIR' && test ! -e '$target' && test ! -L '$target' && (set -C; printf '%s' '$encoded' | base64 -d > '$target') && printf '%s  %s\n' '$digest' '$target' | sha256sum -c - && cd -- '$REMOTE_DIR' && $COMPOSE_CMD ${env_args}-f '$COMPOSE_FILE' config --quiet && $COMPOSE_CMD ${env_args}-f '$COMPOSE_FILE' up -d"
+}
+
+generate_sh_file() {
+    local content=$1
+    local source_desc=$2
+    local copy_clip=${3:-false}
+
+    local content_len
+    content_len=$(printf '%s' "$content" | wc -c | tr -d ' ')
+    local timestamp
+    timestamp="$(date +%Y%m%d-%H%M%S)-$$"
+    local output_file="${SCRIPT_DIR}/gen-cmdline-${timestamp}.txt"
+
+    # Base64 编码（用 printf 确保不加末尾换行）
+    local b64
+    b64=$(printf '%s' "$content" | b64_encode)
+    local b64_len=${#b64}
+
+    # 拼成最终一行命令（base64 用单引号包裹）
+    local cmd
+    cmd=$(build_remote_command "$b64" "$content") || return 1
+    local cmd_len=${#cmd}
+
+    # 写入新的 .txt 文件（纯文本，方便用记事本/VSCode 直接打开）
+    cat > "$output_file" <<HEADER
+# ════════════════════════════════════════════════════════════════
+#  一行 SSH 命令 - 由 一键编排生成.sh 自动生成
+#  生成时间:  $(date '+%Y-%m-%d %H:%M:%S')
+#  源:        ${source_desc}
+#  内容字节:  ${content_len}
+#  Base64:    ${b64_len} 字符
+#  写入远程:  ${REMOTE_DIR}/${COMPOSE_FILE}
+#  启动命令:  ${COMPOSE_CMD} up -d
+#  文件路径:  ${output_file}
+# ════════════════════════════════════════════════════════════════
+#
+#  用法 (任选其一):
+#    1) 在 B 电脑的 SSH 终端(C 服务器)直接粘贴下面这一行命令
+#    2) 在 A 电脑执行: cat 此文件 | ssh root@C服务器
+#    3) 用文本编辑器打开此文件,复制下面这一行命令
+
+${cmd}
+HEADER
+
+    # 显示信息
+    echo ""
+    echo -e "${BOLD}${GREEN}================ 一行 SSH 命令 (复制后粘到 B 电脑 SSH 终端) ================${NC}"
+    echo ""
+    echo "$cmd"
+    echo ""
+    echo -e "${BOLD}${GREEN}================ 信息 ================${NC}"
+    echo "  源:        $source_desc"
+    echo "  内容字节:  $content_len"
+    echo "  Base64:    $b64_len 字符"
+    echo "  命令总长:  $cmd_len 字符"
+    echo "  写入远程:  ${REMOTE_DIR}/${COMPOSE_FILE}"
+    echo "  启动命令:  ${COMPOSE_CMD} up -d"
+    echo ""
+    echo -e "${BOLD}${YELLOW}📁 已生成可重复使用的命令文件:${NC}"
+    echo -e "  ${BOLD}${output_file}${NC}"
+    echo ""
+    echo -e "  💡 以后想再次部署,直接用文本编辑器打开该文件,复制里面那一行命令粘到 SSH 终端即可。"
+    echo ""
+
+    if [ "$copy_clip" = true ]; then
+        copy_to_clipboard "$cmd"
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────
+# 交互模式（双击 / 无参数 / -i）
+# ──────────────────────────────────────────────────────────────
+interactive_mode() {
+    print_banner "Docker 编排 → 一行 SSH 命令生成器  [交互模式]"
+
+    echo "  请选择输入方式:"
+    echo ""
+    echo "    [1] 输入编排文件路径 (支持绝对/相对路径)"
+    echo "    [2] 直接粘贴编排内容 (YAML 多行,以 MICROI_COMPOSE_END 单独一行结束)"
+    echo ""
+    echo -n "  请输入选项 [1/2] (直接回车 = 1): "
+    IFS= read -r choice
+    choice="${choice:-1}"
+
+    case "$choice" in
+        2)
+            # ─── 内容粘贴模式 ───
+            echo ""
+            echo "  ┌──────────────────────────────────────────────────────────────┐"
+            echo "  │ 请粘贴 docker-compose 编排内容 (YAML)                        │"
+            echo "  │ 粘贴完成后,单独输入 MICROI_COMPOSE_END 即可结束           │"
+            echo "  └──────────────────────────────────────────────────────────────┘"
+            echo ""
+            local content=""
+            local line_count=0
+            local first_line=1
+            while IFS= read -r line; do
+                # 明确终止标记；保留 YAML 中的空行
+                if [ "$line" = MICROI_COMPOSE_END ]; then
+                    break
+                fi
+                first_line=0
+                # 保留正文中的空行；只以明确结束标记退出
+                if [ $line_count -eq 0 ]; then
+                    content="$line"
+                else
+                    content="$content"$'\n'"$line"
+                fi
+                line_count=$((line_count + 1))
+            done
+
+            if [ -z "$content" ]; then
+                print_fail "未粘贴任何编排内容"
+            fi
+
+            echo ""
+            print_success "已接收编排内容 (${#content} 字符, $line_count 行)"
+
+            # 可选复制
+            echo -n "  是否同时复制生成的命令到剪贴板? [y/N]: "
+            IFS= read -r copy_choice
+            local want_clip=false
+            [[ "$copy_choice" =~ ^[Yy]$ ]] && want_clip=true
+
+            generate_sh_file "$content" "直接粘贴的编排内容 (${line_count} 行)" "$want_clip"
+            ;;
+
+        *)
+            # ─── 文件路径模式 ───
+            echo ""
+            echo "  请输入编排文件路径 (支持 Windows 路径 d:\\... 或 POSIX 路径 /d/...):"
+            echo ""
+            echo -e "  ${DIM}提示: 当前目录 = ${SCRIPT_DIR}${NC}"
+            echo -e "  ${DIM}      相对路径示例: ./程序编排.txt  或  程序编排.txt${NC}"
+            echo ""
+            echo -n "  文件路径: "
+            IFS= read -r file_path
+
+            if [ -z "$file_path" ]; then
+                print_fail "未输入文件路径"
+            fi
+
+            # 去掉首尾空白与可能附带的引号
+            file_path="${file_path#"${file_path%%[![:space:]]*}"}"  # 去前导空格
+            file_path="${file_path%"${file_path##*[![:space:]]}"}"  # 去尾部空格
+            file_path="${file_path%\"}"  # 去尾部引号
+            file_path="${file_path#\"}"  # 去前导引号
+
+            # 路径规范化: Windows 路径转 Git Bash 风格
+            local normalized
+            normalized=$(normalize_path "$file_path")
+
+            # 多候选位置尝试解析(用户输入相对路径时,智能匹配)
+            local resolved=""
+            if [[ "$normalized" =~ ^/ ]] || [[ "$normalized" =~ ^[A-Za-z]: ]]; then
+                # 绝对路径,直接用
+                [ -f "$normalized" ] && resolved="$normalized"
+            else
+                # 相对路径,按顺序尝试以下候选位置,哪个能找到就用哪个:
+                local -a candidates=(
+                    "$normalized"                          # 1) 原值(纯文件名,依赖 CWD)
+                    "${SCRIPT_DIR}/${normalized}"          # 2) 脚本所在目录(最常见,用户双击时)
+                    "$(pwd)/${normalized}"                 # 3) 当前工作目录
+                    "${SCRIPT_DIR}/../${normalized}"       # 4) 脚本的父目录(可能在 ToDesk 上层)
+                    "${SCRIPT_DIR}/../../${normalized}"     # 5) 上两级目录
+                    "${HOME:-}/${normalized}"               # 6) 用户 HOME 目录
+                )
+                for cand in "${candidates[@]}"; do
+                    if [ -f "$cand" ]; then
+                        resolved="$cand"
+                        break
+                    fi
+                done
+                [ -z "$resolved" ] && resolved="${SCRIPT_DIR}/${normalized}"
+            fi
+
+            if [ -z "$resolved" ] || [ ! -f "$resolved" ]; then
+                echo ""
+                echo "  ${RED}[ERR]${NC} 文件不存在: $file_path"
+                echo ""
+                echo "  已尝试解析为以下路径,均未找到文件:"
+                echo "    - $file_path (原始输入)"
+                echo "    - ${normalized} (规范化后)"
+                if [[ ! "$normalized" =~ ^/ ]] && [[ ! "$normalized" =~ ^[A-Za-z]: ]]; then
+                    echo "    - ${SCRIPT_DIR}/${normalized}  (脚本目录)"
+                    echo "    - $(pwd)/${normalized}  (当前目录)"
+                    echo "    - ${SCRIPT_DIR}/../${normalized}  (上级目录)"
+                    echo "    - ${HOME:-}/${normalized}  (HOME)"
+                fi
+                echo ""
+                echo "  当前工作目录: $(pwd)"
+                echo "  脚本目录:     ${SCRIPT_DIR}"
+                echo ""
+                echo "  提示:"
+                echo "    1) 直接粘贴文件的完整绝对路径(Windows 路径可: d:\\... 或 /d/...)"
+                echo "    2) 确认文件名拼写正确,以及文件确实存在"
+                echo "    3) 或者选 [2] 直接粘贴编排内容"
+                echo ""
+                exit 1
+            fi
+
+            local file_size
+            file_size=$(wc -c < "$resolved" | tr -d ' ')
+            print_success "编排文件: $resolved (${file_size} 字节)"
+
+            # 读取文件内容
+            local content
+            content=$(cat "$resolved")
+
+            # 可选复制
+            echo -n "  是否同时复制生成的命令到剪贴板? [y/N]: "
+            IFS= read -r copy_choice
+            local want_clip=false
+            [[ "$copy_choice" =~ ^[Yy]$ ]] && want_clip=true
+
+            generate_sh_file "$content" "文件: $normalized (${file_size} 字节)" "$want_clip"
+            ;;
+    esac
+}
+
+# ──────────────────────────────────────────────────────────────
+# 帮助信息
+# ──────────────────────────────────────────────────────────────
+print_usage() {
+    cat <<EOF
+
+${BOLD}用法:${NC}
+  bash 一键编排生成.sh                       [交互模式: 输入路径或粘贴内容]
+  bash 一键编排生成.sh <编排文件> [...选项]  [命令行模式]
+
+${BOLD}位置参数 (命令行模式):${NC}
+  <编排文件>       必填。要转换的 docker-compose 编排文件路径。
+  [远程目录]       可选。远程服务器目标目录，默认 /microi/manual/new-project。
+  [compose文件名]  可选。远程服务器上落地的文件名，默认 docker-compose.yml。
+  [compose命令]    可选。远程服务器上的 compose 命令，默认 docker compose。
+
+${BOLD}选项 (放任意位置):${NC}
+  -i, --interactive   强制进入交互模式。
+  [私有环境文件]      第五个位置参数，默认 /microi/manual/private.env；无变量 YAML 可传 -。
+  --save              同时把生成的一行命令保存为 .txt 文件到本脚本同目录。
+  --clip              复制到剪贴板。
+  -h, --help          显示帮助。
+
+${BOLD}典型示例:${NC}
+  # 1) 无参数 → 交互模式；Windows 请先打开 Git Bash / WSL
+  bash 一键编排生成.sh
+
+  # 2) 命令行: 转换编排文件
+  bash 一键编排生成.sh 程序编排.txt
+
+  # 3) 命令行 + 自定义参数 + 保存 + 复制
+  bash 一键编排生成.sh app.yml /opt/app docker-compose.yml "docker compose" --save --clip
+
+  # 4) 强制交互
+  bash 一键编排生成.sh -i
+EOF
+}
+
+# ──────────────────────────────────────────────────────────────
+# 主入口
+# ──────────────────────────────────────────────────────────────
+# 先解析选项
+FORCE_INTERACTIVE=false
+SAVE_TO_FILE=false
+COPY_CLIP=false
+POSITIONAL=()
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            print_usage
+            exit 0
+            ;;
+        -i|--interactive)
+            FORCE_INTERACTIVE=true
+            ;;
+        --save)
+            SAVE_TO_FILE=true
+            ;;
+        --clip)
+            COPY_CLIP=true
+            ;;
+        *)
+            POSITIONAL+=("$arg")
+            ;;
+    esac
+done
+
+# 默认参数 (远端目录 / compose 文件名 / compose 命令)
+REMOTE_DIR="${POSITIONAL[1]:-/microi/manual/new-project}"
+COMPOSE_FILE="${POSITIONAL[2]:-docker-compose.yml}"
+COMPOSE_CMD="${POSITIONAL[3]:-docker compose}"
+ENV_FILE="${POSITIONAL[4]:-/microi/manual/private.env}"
+
+# 决定模式
+if [ "$FORCE_INTERACTIVE" = true ] || [ ${#POSITIONAL[@]} -eq 0 ]; then
+    # ── 交互模式 ──
+    interactive_mode
+else
+    # ── 命令行模式 ──
+    FILE="${POSITIONAL[0]}"
+
+    # 路径规范化
+    FILE=$(normalize_path "$FILE")
+    if [[ ! "$FILE" =~ ^/ ]] && [[ ! "$FILE" =~ ^[A-Za-z]: ]]; then
+        FILE="${SCRIPT_DIR}/${FILE}"
+    fi
+
+    if [ ! -f "$FILE" ]; then
+        print_banner "Docker 编排 → 一行 SSH 命令生成器  [命令行模式]"
+        print_fail "找不到编排文件: ${POSITIONAL[0]}\n  解析后路径: $FILE"
+    fi
+
+    FILE_BYTES=$(wc -c < "$FILE" | tr -d ' ')
+    print_banner "Docker 编排 → 一行 SSH 命令生成器  [命令行模式]"
+    print_step "读取编排文件: $FILE"
+    print_success "编排文件: $FILE (${FILE_BYTES} 字节)"
+
+    print_step "Base64 编码中..."
+    CONTENT=$(cat "$FILE")
+    B64=$(printf '%s' "$CONTENT" | b64_encode)
+    B64_LEN=${#B64}
+    print_success "Base64 长度: $B64_LEN"
+
+    # 拼成最终一行命令
+    CMD=$(build_remote_command "$B64" "$CONTENT") || exit 1
+    CMD_LEN=${#CMD}
+
+    echo ""
+    echo -e "${BOLD}${GREEN}================ 一行 SSH 命令 (复制后粘到 B 电脑 SSH 终端) ================${NC}"
+    echo ""
+    echo "$CMD"
+    echo ""
+    echo -e "${BOLD}${GREEN}================ 信息 ================${NC}"
+    echo "  编排文件:    $FILE"
+    echo "  文件字节:    $FILE_BYTES"
+    echo "  Base64 长度: $B64_LEN"
+    echo "  命令总长度:  $CMD_LEN"
+    echo "  写入远程:    ${REMOTE_DIR}/${COMPOSE_FILE}"
+    echo "  启动命令:    ${COMPOSE_CMD} up -d"
+    echo ""
+
+    if [ "$COPY_CLIP" = true ]; then
+        copy_to_clipboard "$CMD"
+    fi
+
+    if [ "$SAVE_TO_FILE" = true ]; then
+        generate_sh_file "$CONTENT" "文件: $FILE (${FILE_BYTES} 字节)" "$COPY_CLIP"
+    fi
+fi
+
+# Windows (Git Bash / WSL) 下：正常结束时也给用户看一眼结果再关闭窗口
+if [[ -t 0 ]] && [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || -n "${WINDIR:-}" ]]; then
+    echo ""
+    read -r -p "  按回车键关闭窗口..." _w
+fi
+```
+
+</details>
+
 ### 1️⃣ 安装 MySQL
 
 ::: tip 推荐
@@ -583,7 +1331,7 @@ API 与主数据库保留原来的 `cgroup_parent` 行，默认注释。**只有
 :::
 
 ::: danger Ubuntu 24 + MySQL 8.0 注意
-使用宝塔面板在 Ubuntu 24 上原生安装的 MySQL 8.0，可能遇到修改 3306 端口为其它端口后无法启动的问题，此时直接使用 3306 端口即可。
+使用宝塔面板在 Ubuntu 24 上原生安装的 MySQL 8.0，可能遇到修改 3306 端口为其它端口后无法启动的问题，先检查实际日志和监听配置；保留 3306 时仍需核对冲突和来源限制。
 :::
 
 **安装后操作：**
@@ -598,6 +1346,28 @@ API 与主数据库保留原来的 `cgroup_parent` 行，默认注释。**只有
 
 还原数据库仅用于经过确认的新空库或独立恢复副本。已运行客户库不要重新导入；系统名称、主租户连接、Redis、文件存储与任务启用状态应按当前租户逐项核验。此处不再给出无 WHERE 条件的整表 UPDATE，以免把客户的全部租户或定时任务一起改掉。
 
+还原后先核对下面各项，避免把模板连接带进生产：
+
+| 原手写资料中的操作 | 当前做法 |
+| --- | --- |
+| `sys_config.SysTitle`、API / 文件访问地址 | 在目标系统设置中修改并回读，浏览器验证地址可达 |
+| `sys_osclients.OsClient/ClientName`、数据库、Redis 与文件存储 | 只维护目标租户；主租户数据库与 Redis 启动连接遵守 API 十项白名单，子租户从 SaaS 配置读取 |
+| 暂停恢复库中的任务 | 独立恢复副本启动前检查 `diy_schedule_job.Status` 与 `microi_job_triggers.TRIGGER_STATE`，由管理员按明确任务清单暂停，避免恢复后向外部系统重复执行 |
+| 管理员密码、角色与业务数据 | 自定义恢复库保留原值；不能把标准空库凭据或全表 UPDATE 应用到客户库 |
+
+```bash
+# 使用实际容器名；密码在提示中输入，不写在命令参数中。
+docker exec -it microi-mysql8.0 mysql -u root -p
+```
+
+```sql
+-- 进入经过确认的恢复库后，只读核验，不能把示例库名直接用于生产。
+SHOW DATABASES;
+USE `你的恢复库名`;
+SELECT Id, SysTitle FROM sys_config;
+SELECT Id, OsClient, ClientName FROM sys_osclients;
+```
+
 下方 MySQL 配置保留原来的 **16 GiB、4 核、SSD 示例**。`innodb_buffer_pool_size=5120M` 等值不能原样用于低内存 NAS；先按资源预算调整，再创建空数据目录。MySQL 5.7 与 8.0 二选一，存量数据库版本升级另做备份与兼容验证，不能共用数据目录。
 
 #### MySQL 5.7 编排
@@ -607,6 +1377,9 @@ API 与主数据库保留原来的 `cgroup_parent` 行，默认注释。**只有
 ::: tip 配置建议
 请按现有数据库兼容要求选择 5.7 或 8.0；下面的内存参数专指 16 GiB 示例。
 :::
+<details>
+<summary>展开MySQL 5.7 编排的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -636,8 +1409,14 @@ networks:
     name: microi-manual
     external: true
 ```
+
+</details>
+
 MySQL 5.7 数据库配置文件 `microi_mysql.cnf`：
-```shell
+<details>
+<summary>展开 MySQL 配置文件</summary>
+
+```ini
 [mysqld]
 # Microi 自适应配置：RAM=16384MB, physical=4, logical=4, disk=ssd
 lower_case_table_names = 1
@@ -688,6 +1467,8 @@ query_cache_type = 0
 query_cache_size = 0
 ```
 
+</details>
+
 ---
 
 #### MySQL 8.0 编排
@@ -697,6 +1478,9 @@ query_cache_size = 0
 ::: tip 配置建议
 请按数据库兼容要求选择版本；新建环境和存量升级分别验收。
 :::
+<details>
+<summary>展开MySQL 8.0 编排的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -726,8 +1510,14 @@ networks:
     name: microi-manual
     external: true
 ```
+
+</details>
+
 MySQL 8.0 数据库配置文件 `microi_mysql8.0.cnf`：
-```shell
+<details>
+<summary>展开 MySQL 配置文件</summary>
+
+```ini
 [mysqld]
 # Microi 自适应配置：RAM=16384MB, physical=4, logical=4, disk=ssd
 lower_case_table_names = 1
@@ -777,6 +1567,8 @@ performance_schema = ON
 default_authentication_plugin = mysql_native_password
 ```
 
+</details>
+
 ---
 
 ### 3️⃣ Redis 编排
@@ -784,6 +1576,9 @@ default_authentication_plugin = mysql_native_password
 ::: warning 注意
 编排中两处密码引用同一个 `REDIS_PASSWORD`，与 API 的 Redis 密码保持一致。
 :::
+<details>
+<summary>展开3️⃣ Redis 编排的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -885,6 +1680,8 @@ networks:
     external: true
 ```
 
+</details>
+
 
 ---
 
@@ -893,6 +1690,9 @@ networks:
 ::: warning 注意
 在私有环境文件填写随机强密码；首次初始化后，修改环境变量不会自动修改已有数据库帐号密码。
 :::
+<details>
+<summary>展开4️⃣ MongoDB 编排的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -922,6 +1722,8 @@ networks:
     external: true
 ```
 
+</details>
+
 ---
 
 ### 5️⃣ MinIO 编排
@@ -935,8 +1737,11 @@ networks:
 | 1010 (9000) | Endpoint 端口，用于 SaaS 引擎配置 EndPoint，如 `192.168.31.199:1010` |
 
 ::: danger MinIO 反向代理注意
-必须设置 `proxy_set_header Host $http_host`，否则导致私有桶只能上传无法下载。阿里云 OSS、CDN、负载均衡默认配置不会有此问题。
+保留 `proxy_set_header Host $http_host`，并验证签名 URL 的协议、主机和端口一致。OSS、CDN、负载均衡也需按实际签名规则验证，详见本页“MinIO 注意事项”。
 :::
+<details>
+<summary>展开5️⃣ MinIO 编排的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -970,6 +1775,8 @@ networks:
     external: true
 ```
 
+</details>
+
 ---
 
 ### 6️⃣ 低代码平台程序编排（Api + Web）
@@ -980,6 +1787,9 @@ networks:
 - API 容器只允许下面十个启动引导配置：`OsClient`、`OsClientType`、`OsClientNetwork`、`OsClientDbType`、`OsClientDbConn`、`OsClientRedisHost`、`OsClientRedisPort`、`OsClientRedisPwd`、`OsClientRedisDataBase`、`OsClientDbMongoConn`。其它后端运行参数统一在主租户 SaaS 引擎中动态维护，不要再增加 `MICROI_*` 或自定义 `AppSettings` 环境变量。`ASPNETCORE_*` / `DOTNET_*` 仅属于 .NET 宿主配置。
 - 本节同机部署使用共享 bridge 网络 `microi-manual`，API 通过对应容器 DNS 与内部端口连接。外部数据库部署需填写真实可达的外部 IP/DNS 与端口。无论哪种方式，都不要把 API 容器中的 `127.0.0.1` / `localhost` 当成其它容器。
 :::
+<details>
+<summary>展开6️⃣ 低代码平台程序编排（Api + Web）的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -1039,6 +1849,9 @@ networks:
     name: microi-manual
     external: true
 ```
+
+</details>
+
 ### 服务器运维面板：平台更新兼容入口 {#平台运维中心-microi-ops-独立升级入口}
 
 [Watchtower 上游](https://github.com/containrrr/watchtower) 已于 **2025 年 12 月 17 日**归档，并声明不再维护。新安装不再部署 Watchtower，改由 **Microi.Panel / 吾码服务器运维面板**提供 API/Web 的手动更新、定时检查、下载、维护窗口更新、状态与日志。现有 Watchtower 保留现场和启停选择，完成受管范围核对后再迁移；不能同时让两个更新器改同一个 API/Web。
@@ -1067,6 +1880,9 @@ docker compose -f /microi/ops/docker-compose.yml up -d
 
 默认宿主机监听为 `127.0.0.1:61880`，通过独立 HTTPS 反向代理开放访问。代理转发 `Host` 和 `X-Forwarded-Proto`；`OPS_TRUSTED_PROXY_IPS` 填 Ops 实际看到的代理 IP，多个用分号。引导默认登记共享 Docker 网络网关；代理在容器中时改用其固定 IP。`OPS_PUBLIC_URL` 与浏览器实际访问地址保持一致。示例仅放入已配置好证书的 Ops 域名 HTTPS `server` 块：
 
+<details>
+<summary>展开安装与两套登录的代码</summary>
+
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:61880;
@@ -1075,6 +1891,8 @@ location / {
     proxy_read_timeout 60s;
 }
 ```
+
+</details>
 
 在「SaaS 引擎 → 后端运行配置」填写 `MicroiOpsUrl`，更新「SaaS引擎」「系统日志/监控」「应用商城」后，从「系统引擎 → 服务器运维面板」进入；配置项显示为「服务器运维面板地址」，兼容字段仍为 `MicroiOpsUrl`。入口和平台连接信息都不包含运维密码。允许嵌入的 Web Origin 填入 `OPS_ALLOWED_FRAME_ORIGINS`，以分号分隔；推荐平台与 Ops 使用同站点的不同 HTTPS 子域名。浏览器阻止跨站 iframe Cookie 时使用新窗口入口。
 
@@ -1119,6 +1937,9 @@ Ops 自身更新使用宿主机上独立 Compose，不能在正在运行的控�
 
 SaaS 引擎中的“单文件上限 MB”和“单次总量上限 MB”只在请求进入吾码 API 后生效，不能放大 nginx 的请求体上限。普通上传默认允许 500 MB，可在 SaaS 引擎系统设置中调整为 1024 MB 或 2048 MB；若 nginx 先返回 `413 Content Too Large`，请在 **API 域名对应的 `server` 块**中配置相匹配的请求体上限。下面示例覆盖平台 2 GB 硬顶并为 multipart 封装留出余量。`proxy_*` 指令可以放在 `server` 层由真实代理 `location` 继承；如果 `location` 或宝塔 `include` 中重复配置，以更近层级的值为准，必须确认没有重新开启请求缓冲或缩短超时：
 
+<details>
+<summary>展开大文件上传的 nginx 反向代理配置的代码</summary>
+
 ```nginx
 server {
   # 支持平台2GB硬顶，并为multipart封装留出余量；禁止配置为0取消保护
@@ -1148,6 +1969,8 @@ server {
 }
 ```
 
+</details>
+
 吾码 API 已内置统一的 2048 MB HTTP/Multipart 接收硬顶，不需要再为上传大小增加额外环境变量；真正的单文件、单次文件数、单次总量及帐号/租户日额度统一在 SaaS 引擎中配置。`proxy_request_buffering off` 只关闭 nginx 的请求体预缓冲，不代表绕过吾码 API 的 Multipart、权限、配额和 HDFS 校验，也不能用响应方向的 `proxy_buffering off` 代替。
 
 “创建 SaaS 租户”的数据库 ZIP 使用专用断点续传协议，不再把整个文件提交给 `/api/HDFS/UniappUpload`：
@@ -1164,6 +1987,9 @@ server {
 
 API 域名的 nginx `ssl_certificate` 必须指向包含“站点证书 + 中间证书”的 `fullchain.pem`，不能只配置单张叶子证书。浏览器可能通过系统缓存或 AIA 自动补齐中间证书，看起来访问正常，但 Node.js、MCP、容器任务和部分移动端会严格按服务器实际发送的证书链校验，并报 `unable to verify the first certificate`。这类错误与吾码 Token、OsClient 或接口权限无关。
 
+<details>
+<summary>展开HTTPS 必须配置完整证书链的代码</summary>
+
 ```nginx
 server {
   listen 443 ssl http2;
@@ -1174,6 +2000,8 @@ server {
   ssl_certificate_key /www/server/panel/vhost/cert/api.example.com/privkey.pem;
 }
 ```
+
+</details>
 
 修改后先执行 `nginx -t`，成功后 reload，再从一台没有浏览器证书缓存的机器验证服务器确实发送完整链：
 
@@ -1217,6 +2045,9 @@ Microi API 内置统一 OCR 网关，模型推理由独立的 PaddleX 服务承�
 当前公开基线为 `linux/amd64`。建议整机至少 4 核 16 GB 内存，并根据真实图片尺寸、PDF 页数及并发压测调整；ARM64 主机会自动跳过这项附加能力而继续安装核心平台。ARM64 或 GPU 服务器如需 OCR，应使用仓库 Dockerfile/官方 Paddle 镜像构建对应架构版本，不要强行运行 amd64 CPU 镜像。
 
 手动部署可使用以下 Compose：
+
+<details>
+<summary>展开7️⃣ PaddleX / PaddleOCR 文字识别服务编排（默认安装）的代码</summary>
 
 ```yaml
 name: microi-ocr
@@ -1262,6 +2093,8 @@ networks:
     driver: bridge
 ```
 
+</details>
+
 启动并检查健康状态：
 
 ```bash
@@ -1271,6 +2104,9 @@ docker inspect microi-ocr --format '{{.State.Health.Status}}'
 ```
 
 如果 Microi API 也在 Docker 中，将下面片段保存为原 API 编排目录的 `compose.ocr.yaml`，合并到原编排，不作为另一套 API 启动。保留 `default` 共享网络，避免加入 OCR 后断开数据库和 Redis：
+
+<details>
+<summary>展开7️⃣ PaddleX / PaddleOCR 文字识别服务编排（默认安装）的代码</summary>
 
 ```yaml
 services:
@@ -1290,6 +2126,8 @@ networks:
     external: true
     name: microi-ocr
 ```
+
+</details>
 
 在原 API 编排目录用 `docker compose --env-file /microi/manual/private.env -f compose.yaml -f compose.ocr.yaml config --quiet` 校验；备份原配置后再使用相同参数执行 `up -d microi-api`，API 重建会短暂中断。
 
@@ -1341,6 +2179,9 @@ LibreTranslate 用于动态内容翻译，不影响 `diy_lang` 固定界面词�
 
 下面是适用于 `/microi` 目录的等价编排：
 
+<details>
+<summary>展开8️⃣ LibreTranslate 开源翻译服务编排（默认安装）的代码</summary>
+
 ```yaml
 services:
   microi-translate:
@@ -1382,6 +2223,8 @@ networks:
     external: true
 ```
 
+</details>
+
 启动前独立创建密钥数据库，避免原脚本把密钥初始化失败吞掉。下列命令从标准输入接收私有环境文件中的密钥，命令本身不包含密钥值；初始化失败即停止。随后正式容器仍使用原镜像入口，语言模型在后台下载。
 
 ```bash
@@ -1406,6 +2249,9 @@ Microi 默认 NL2SQL/NL2V8/在线 AI 数据分析已经由内置的关键词扩�
 
 >* Docker会自动创建所需的数据目录，无需手动创建
 >* 通过docker编排部署
+<details>
+<summary>展开9️⃣ Ollama 编排（不推荐，仅兼容特殊场景）的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -1459,6 +2305,8 @@ networks:
 # =====================================================
 ```
 
+</details>
+
 >* 拉取 nomic-embed-text 模型（当前 Microi Ollama HTTP 向量链路使用 768 维，用于中英文文本）
 ```shell
 docker exec microi-ollama ollama pull nomic-embed-text
@@ -1472,6 +2320,9 @@ curl http://localhost:1434/v1/embeddings \
 ```
 
 ### 🔟 Qdrant 向量数据库编排（不推荐，仅兼容特殊场景）
+<details>
+<summary>展开🔟 Qdrant 向量数据库编排（不推荐，仅兼容特殊场景）的代码</summary>
+
 ```yaml
 version: '3.8'
 services:
@@ -1561,6 +2412,8 @@ networks:
 # 查看 points_count 是否>0
 ```
 
+</details>
+
 ---
 
 ### 其它数据库与旧自动更新器说明
@@ -1569,41 +2422,464 @@ networks:
 
 更早版本的 API + Web 中曾包含 Watchtower。删除前最后完整版本已由[吾码服务器运维面板](/doc/server-panel/overview.html)替代，因此不重新引入每 10 秒自动更新、更新已停止容器及清理旧镜像的默认配置。已有 Watchtower 的迁移按上面的面板说明处理，升级前仍需保留回滚镜像和数据备份。
 
-Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网络保留原格式。需要 API 内网访问时，在现有 API Compose 中合并对应 external 网络，不能把容器内 localhost 当作另一容器。视觉引擎使用本页独立三服务编排，不依赖旧 Qdrant，也不要求重复安装本节 Ollama。
+Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网络保留原格式。需要 API 内网访问时，在现有 API Compose 中合并对应 external 网络，不能把容器内 localhost 当作另一容器。视觉引擎使用本页独立轻量编排，默认两服务、行为服务显式选装，不依赖旧 Qdrant，也不要求重复安装本节 Ollama。
+
+### 较早手写资料与当前版本的对应关系
+
+旧资料中有些参数已被后续版本正式替代。下面保留其用途、入口与迁移关系，避免把不同年代的安装步骤混用；需要核对原始文本时，可查看 [2026 年 9 月历史页](https://gitee.com/ITdos/microi.net/blob/aff8484110f0927962091387aa8742e55303862d/microi.doc/docs/doc/getting-started/docker-run.md)。
+
+| 较早资料 | 当前用法与兼容边界 |
+| --- | --- |
+| `microi-offline-prepare.sh`、`install-microi-offline.sh`、`microi-offline.zip` 三文件离线流程 | 已由本页经过校验的单个自解压 ZIP 和 `offline/prepare.py` 取代；旧包要求预装 Docker / Compose / unzip / OpenSSL，不应把这些旧前提套到新版包。上传仍可用 scp / SFTP，完成字节校验后按对应版本入口安装 |
+| 默认 `7000` / `7100` 端口段、Ollama / Qdrant 自动安装 | 当前安装器从 `61600` 顺序选段，默认跳过平台 Schema 向量服务；旧现场继续按原 Compose 端口访问，不因读到新文档就改端口或卸载已有模型 |
+| Watchtower 每 10 秒自动更新、更新停止容器并清理镜像 | 已由 Microi.Panel 受管更新、维护窗口与回滚取代，保留原启停状态和迁移说明，不恢复旧危险默认；离线环境使用本地镜像，不把启动更新器当作已经升级 |
+| 批量截断 Docker 内部日志、按占用直接 `rm -rf` | 使用本页日志轮转、指定容器日志导出与磁盘安全回收；不写入 Docker 内部日志文件，不删除未知归属数据 |
+| 全部吾码容器统一加入 `microi.slice` | 当前共享池仅用于 API 与新建主数据库；面板独立限额，其它服务按各自配置运行。NAS 不默认启用 systemd Slice |
+| MySQL “8 GB 优化”固定 `5G` 缓冲、较大连接/IO参数 | 当前保留完整 16 GiB 示例并按预算调整。旧 `innodb_flush_log_at_trx_commit=2` / `sync_binlog=1000` 代表持久化取舍，SSD 不会使延迟刷盘天然无风险；不能把旧套餐直接覆盖生产配置 |
+| 翻译服务通过额外 API 环境变量配置 | 已改为 SaaS 引擎的翻译 Provider / URL / Key；生产 API 仍只接受本页十项启动配置。独立翻译服务的自身环境变量继续按其 Compose 配置 |
+| Vue 2 / .NET 8、旧 `microi-os` / `microi-client` 镜像名 | 仅用于原版本维护；当前源码的 .NET 10、Vue 3、`microi-web` 和打包目录见下文，不混用旧 Dockerfile |
+
+已有项目确需保留 Schema 向量增强时，部署 Ollama、`nomic-embed-text` 与 Qdrant 后，还需由管理员在 **AI 引擎 → 向量数据库（可选）** 配套核对 `EnableVectorDatabase`、`EmbeddingApiUrl`、`QdrantHost`、`QdrantPort`、`QdrantApiKey`。默认关闭或字段为空时不连接、初始化或同步向量服务；安装容器不会自动打开开关，也不会批量改写 `mic_ai`。HTTP 与旧 gRPC 的 collection / 向量维度要与实际模型输出一致，不能沿用早期把 `nomic-embed-text` 一概写成 384 维的描述。详见 [AI 引擎的 Schema 检索与可选向量配置](../system-engine/ai-engine.md)。这条兼容链路与视觉行为模型无关。
 
 
-### 服务器安装 Docker 环境 {#服务器安装-docker-环境}
+## 本地 Docker 环境与镜像打包
 
-一键安装会自动准备 Docker 与 Compose V2，无需复制旧版安装命令。已有环境复用现有 Docker；离线安装使用上面的已校验离线包。
+### 本地安装 Docker Desktop
 
-### Docker 常用命令 {#docker-常用命令}
+- 下载地址：[Docker Desktop](https://docs.docker.com/get-started/get-docker/)。Windows 使用满足官方要求的 WSL 2 / 虚拟化环境；Windows 家庭版可运行 Linux 容器，不能沿用旧文“家庭版完全不支持”的结论。Windows 容器与 Linux 容器的版本要求不同，见 [Windows 安装要求](https://docs.docker.com/desktop/setup/install/windows-install/)。本页吾码镜像使用 Linux 容器。
+- 镜像仓库可选择[阿里云容器镜像服务](https://cr.console.aliyun.com/cn-hangzhou/instances)，或自行搭建 [Harbor](https://goharbor.io/)。账号套餐、区域与访问权限以实际开通情况为准。
+- 官方平台版本统一通过源码根目录 `Microi一键编译发布.sh` 发布；下面保留手工打包知识，用于自己的镜像仓库和独立测试，不替代官方版本检查、验收与回滚流程。
 
-在实际 Compose 目录执行，服务名以现场编排为准：
+### 本地打包并上传 Docker 镜像：后端
+
+当前后端为 .NET 10。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。旧文的 .NET 8、`COPY net8.0/` 只对应旧版本，不能用于当前项目。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`；不要把整个源码或普通编译目录作为发布产物复制。
+
+下面是当前运行时 Dockerfile。构建机需已有依赖访问权限；Node 运行时也是现有后端运行依赖，不能只留下 .NET 基础镜像。
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：后端的代码</summary>
+
+```dockerfile
+ARG MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
+ARG MICROI_ASPNET_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/dotnet-aspnet:10.0.13
+FROM ${MICROI_NODE_IMAGE} AS node-runtime
+FROM ${MICROI_ASPNET_IMAGE} AS base
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY publish/ /app
+WORKDIR /app
+EXPOSE 80
+RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' >/etc/timezone
+CMD ["dotnet", "Microi.net.Api.dll", "--urls", "http://0.0.0.0:80"]
+```
+
+</details>
+
+在源码根目录打开 Bash，准备独立构建产物；共享开发机上不要同时覆盖正在发布的目录：
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：后端的代码</summary>
+
+```bash
+dotnet publish Microi.Server/Microi.net.Api/Microi.net.Api.csproj -c Release -o Microi.Server/Microi.net.Api/bin/Release/publish
+cp Microi.Server/Microi.net.Api/Dockerfile.runtime Microi.Server/Microi.net.Api/bin/Release/Dockerfile
+```
+
+</details>
+
+在 `Microi.Server/Microi.net.Api/bin/Release/` 保存并执行自己的 `publish.sh`。先填写真实仓库与版本，交互式登录输入密码；脚本成功推送仍需独立回读镜像摘要及部署验收。
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：后端的代码</summary>
+
+```bash
+set -eu
+registry='registry.cn-hangzhou.aliyuncs.com'
+namespace='你的镜像命名空间'
+read -r -p '请输入镜像仓库账号：' registry_user
+read -r -p '请输入本次 API 版本号：' release_version
+case "$release_version" in ''|*[!A-Za-z0-9_.-]*) exit 1;; esac
+docker login --username "$registry_user" "$registry"
+docker build -t "$registry/$namespace/microi-api:$release_version" .
+docker push "$registry/$namespace/microi-api:$release_version"
+# 只有确认需要更新该仓库的浮动标签时，再执行下面两行。
+# docker tag "$registry/$namespace/microi-api:$release_version" "$registry/$namespace/microi-api:latest"
+# docker push "$registry/$namespace/microi-api:latest"
+```
+
+</details>
+
+### 本地打包并上传 Docker 镜像：前端
+
+- 在 `Microi.Client` 使用 `npm ci` 安装锁定依赖，再执行 `npm run build`，默认面向 Chrome / Edge 107+、Firefox 104+、Safari 16+。
+- 只有明确需要兼容 Chrome 49 的存量客户才使用 `npm run build:legacy`；它会额外生成 legacy 包，显著增加构建时间和体积，交付前必须在客户真实旧浏览器验证。
+- 当前发布目录为 `Microi.Client/bin/Release/`，最小构建上下文为 `Dockerfile`、`default.conf`、`dist/`。正式流程会生成这些文件；手工打包时从当前源码构建输出准备同样的目录，不复制旧产物。
+
+保留前端 Dockerfile 与运行时地址替换方式。旧文的 Vue 2 与 Vue 3 两段 `FROM` 是历史二选一示例；不要拼在一个文件里，也不要把旧 `window.OsClient` 替换规则套在当前 `var OsClient` 模板上。
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：前端的代码</summary>
+
+```dockerfile
+# 使用当前发布配置选定的 Nginx 镜像。
+ARG MICROI_NGINX_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/nginx:acs-sample-20260909
+FROM ${MICROI_NGINX_IMAGE}
+COPY dist/ /usr/share/nginx/html/
+COPY default.conf /etc/nginx/conf.d/default.conf
+CMD ["/bin/bash", "-c", "sed -i \"s@var OsClient = '';@var OsClient = '$OsClient';@;s@var ApiBase = '';@var ApiBase = '$ApiBase';@;s@var FileServer = '';@var FileServer = '$FileServer';@;s@var OsClientType = '';@var OsClientType = '$OsClientType';@;s@var ApiCustom = '';@var ApiCustom = '$ApiCustom';@\" /usr/share/nginx/html/index.html && nginx -g \"daemon off;\""]
+```
+
+</details>
+
+`default.conf` 保留单页应用的路由回退。下方为最小可用配置；正式发布目录中的配置还包括 Gzip、缓存与扫描拦截，应优先沿用。`OsClient`、`ApiBase` 等部署参数必须是经过校验的真实标识与地址，不能包含任意 Shell / sed 字符。
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：前端的代码</summary>
+
+```nginx
+server {
+    listen 0.0.0.0:80;
+    root /usr/share/nginx/html;
+    index index.html;
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+    location ~* \.html$ {
+        expires -1;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+    }
+}
+```
+
+</details>
+
+旧文示例对静态资源设置 `Access-Control-Allow-Origin '*'`，仅用于允许跨源读取静态资源；它不能代替 API 的租户鉴权或带凭据 CORS。需要时在实际反向代理的静态资源规则中配置，不能把它作为全站 API 放行策略。
+
+前端镜像发布与后端相同，使用当前产品镜像名 `microi-web`；旧 `microi-os` / `microi-client` 名称仅用于旧仓库兼容。
+
+<details>
+<summary>展开本地打包并上传 Docker 镜像：前端的代码</summary>
+
+```bash
+set -eu
+registry='registry.cn-hangzhou.aliyuncs.com'
+namespace='你的镜像命名空间'
+read -r -p '请输入镜像仓库账号：' registry_user
+read -r -p '请输入本次 Web 版本号：' release_version
+case "$release_version" in ''|*[!A-Za-z0-9_.-]*) exit 1;; esac
+docker login --username "$registry_user" "$registry"
+docker build -t "$registry/$namespace/microi-web:$release_version" .
+docker push "$registry/$namespace/microi-web:$release_version"
+# 确认发布后才更新浮动标签。
+# docker tag "$registry/$namespace/microi-web:$release_version" "$registry/$namespace/microi-web:latest"
+# docker push "$registry/$namespace/microi-web:latest"
+```
+
+</details>
+
+Bash 脚本在 Git Bash / WSL / Linux 中运行；Windows CMD 不能直接解释 `read`、`$变量` 或 Bash 的 `case`。如维护 `.bat`，需单独使用 CMD 语法，不能只改扩展名。
+
+### 登录 Docker 容器镜像服务
+
+```bash
+docker login --username '你的账号' registry.cn-hangzhou.aliyuncs.com
+```
+
+按 Docker 提示输入密码。自动化发布使用受保护凭据源和 `--password-stdin`；不用明文 `--password=...` 参数。不要将本机 Docker 凭据目录打进镜像或部署包。
+
+## 服务器安装 Docker 环境 {#服务器安装-docker-环境}
+
+可通过 Linux 官方仓库、宝塔、1Panel 等面板准备 Docker。吾码一键安装器会检查并复用可用的 Docker 与 Compose V2，不必重复安装；群晖使用 Container Manager，不执行下方 systemd 命令。各发行版手工安装参考 [Docker Engine 官方说明](https://docs.docker.com/engine/install/)。
+
+保留原来的便利脚本方式，但先保存并检查下载内容；已有生产 Docker 不用便利脚本覆盖升级：
+
+<details>
+<summary>展开服务器安装 Docker 环境的代码</summary>
+
+```bash
+# 仅用于已确认需要新装的 Linux 宿主；先检查脚本内容与目标发行版。
+curl -fsSL https://get.docker.com -o get-docker.sh
+less get-docker.sh
+sudo sh get-docker.sh --mirror Aliyun
+sudo systemctl start docker
+sudo systemctl enable docker.service
+docker version
+docker compose version
+```
+
+</details>
+
+## Docker 常用命令 {#docker-常用命令}
+
+在实际 Compose 目录执行，服务名以现场编排为准。先看日志，再判断故障；不要为腾空间删除数据库目录、持久卷或整体清空 Docker 缓存。
+
+<details>
+<summary>展开Docker 常用命令的代码</summary>
 
 ```bash
 docker compose ps
 docker compose logs --tail=100 microi-api
 docker stats --no-stream
+# Docker 标准输出通过 logging.max-size / max-file 控制轮转。
+# 导出明确指定的容器日志，不修改 Docker 内部日志文件；日志文件只给管理员读取。
+umask 077
+mkdir -p /microi/logs/exports
+docker logs --since 24h --timestamps microi-api > /microi/logs/exports/microi-api.txt 2>&1
+
+# 按需要单独执行；用现场核验的精确容器名替换。
+# docker restart 容器名称     # 重启这一容器，会中断其服务
+# docker stop 容器名称        # 停止这一容器
+# docker rm 容器名称          # 删除已停止容器，先核对数据挂载与重建方式
+# docker inspect 容器名称     # 含环境变量，可能有秘密，不对外粘贴完整输出
+# docker exec -it 容器名称 sh # 进入容器；镜像不一定包含 bash/vim
+
+# 只盘点明确的数据目录；跨文件系统或未知归属目录另行核对。
+du -h --max-depth=1 /microi | sort -h
+find /microi -xdev -type f -size +100M -exec ls -lh {} \;
+ls -lh
+pwd
+find . -maxdepth 1 -type f -exec du -m {} \; | sort -n
+docker system df -v
+docker image ls --filter dangling=true
+docker info --format '{{.DockerRootDir}}'
+df -h
+df -i
 ```
 
-先看日志，再判断故障。不要为腾空间删除数据库目录、持久卷或整体清空 Docker 缓存。
+</details>
 
-### MySQL 注意事项 {#mysql-注意事项}
+历史资料中的 `docker rm -f` 会强制中断并删除运行中容器，不是例行诊断命令。容器内临时 `apt-get install vim` 或编辑文件会随重建丢失；正式配置应修改挂载文件或镜像源码。确需在已有 Vim 中操作时，按 `i` 编辑，按 Esc 后输入 `:wq` 保存退出。旧 `find` 示例缺少的 `\;` 已补齐；`rm -rf`、卸载 RPM 或全局 prune 不作为按空间大小自动处理的建议。
 
-使用与安装选项一致的数据库版本。遇到连接数、1615 或性能问题，先看慢查询和实际配置，不按旧“优化套餐”覆盖；修改后回读配置并验证业务。
+### 磁盘容量与安全回收
 
-### Redis 注意事项 {#redis-注意事项}
+频繁更新镜像后，旧镜像可能继续占用空间。Docker 日志、数据库数据、备份和构建缓存
+也可能是主要占用来源，应先盘点实际 Docker 数据盘、数据库数据盘的字节与 inode。
+`docker system df` 中的可回收估算不等于最终腾出的文件系统空间。
 
-使用容器 DNS / 内部端口连接；密码与 API 启动配置保持一致，不将 Redis 暴露到公网。
+| 命令 | 实际作用 | 生产使用边界 |
+| --- | --- | --- |
+| `docker image prune` | 清理没有标签且没有容器引用的镜像 | 仍可能包含其它项目的镜像，先核对归属 |
+| `docker image prune -a` | 清理没有任何容器引用的镜像，包括带标签的镜像 | 可能清掉本地回滚镜像、预拉取镜像，不作为默认定时策略 |
+| `docker volume prune` | 清理符合条件的未引用数据卷 | 未引用不代表数据无价值，不自动执行 |
+| `docker builder prune` | 清理构建缓存 | 仅拉取镜像的运行服务器通常收益有限，构建机另配保留策略 |
 
-### MinIO 注意事项 {#minio-注意事项}
+`-f` 的含义是跳过交互确认。连续执行三次 `docker image prune -a -f` 仍然只处理镜像，
+不会因此清理数据卷或构建缓存。数据库卸载、重建期间暂时未引用的数据卷应继续保留。
 
-私有桶禁止匿名访问，公有桶仅按需要开放下载；ApiBase、FileServer 使用浏览器可访问地址，容器互访使用服务 DNS。容器中的 localhost 只指向该容器。
+**磁盘治理安装候选已实现，必须实际运行新版安装器后才会启用；旧服务器不会仅因文档更新而自动开启：**
+
+| 位置 | 职责 |
+| --- | --- |
+| `install-microi.sh` | 安装独立宿主维护任务、登记本部署资源、配置日志轮转并检查拉取所需空间 |
+| 宿主维护任务 | 使用一份主机策略和独占锁，即使业务 API 停机仍能监测并回收符合条件的历史应用镜像 |
+| 吾码服务器面板 | 编辑同一策略、预览具体镜像、手动执行及展示回执、预警和任务健康 |
+| 业务 API | 展示诊断或告警、连接面板入口；不取得 Docker socket，不重复调度主机删除任务 |
+
+新版默认开启安全回收：每 15 分钟检测，北京时间每天 03:00 回收；使用率达到 85% 或可用空间不足
+5 GiB 时提前预警；达到 90% 或更新空间预算不足时暂停新的下载与自动更新。
+阈值还须结合磁盘大小、镜像展开峰值、备份、数据库增长和 inode 调整，不能保证永不满盘。
+
+自动回收仅限登记的吾码 API/Web 历史镜像：保留当前版本和至少两个不同历史版本，另外保留最近验证通过的回滚版本；首次接入的历史候选不会冒充已验证版本，
+连续未使用满 7 天后才进入候选。保留所有容器（包括已停止容器）引用的镜像、预拉取目标、
+未结束更新任务及恢复计划的镜像。删除前再次核对完整镜像 ID、标签、引用、任务锁和策略版本，
+使用不带强制标志的精确镜像删除；状态变化则跳过，不改成全局清理。
+
+默认不自动删除任何数据卷、停止容器、数据库文件、备份或其它项目镜像，也不直接截断
+Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `10m × 10` 日志轮转；
+它限制容器标准输出，不限制数据库自身日志或挂载目录内的应用日志。
+回收后分别核对实际可用字节、inode、应用和数据库健康，空间不足时继续告警、扩容或迁移数据。
+
+新版安装器内置同一份宿主维护源码，不依赖业务 API 的定时任务。现有平台只安装磁盘维护时，
+在已核对的新版脚本目录执行 `sudo bash install-microi.sh --disk-guard-install`，不会进入数据库初始化。
+常规安装、更新和镜像拉取复用 `microi-disk-guard.service` 的主机锁与容量预检；达到保护线先尝试
+原规则内的小批量回收，仍不足则停止本次客户端，不关闭数据库。外部 Watchtower 或手工 Docker 命令
+不会自动受该入口拦截，应迁移到面板更新流程并处理其它增长来源。
+
+在新面板“磁盘与安全清理”中查看策略、真实采样、候选与保留原因、手动任务和回执。
+数据持久化在 `/var/lib/microi-disk-guard`，root 控制 socket 位于 `/run/microi-disk-guard/control.sock`，
+不开放 TCP 端口。已关闭的自动清理策略在升级时保持关闭，监测继续；关闭页面或面板容器不停止宿主任务。
+系统盘、Docker 数据盘及登记容器的可写绑定盘均参与监测。默认余量 5 GiB、闲置 7 天和两版历史保护可在页面调整。
+
+既有自定义容器名需先由管理员明确登记，不能凭名字包含 microi 扩大删除范围。仅 `api/web` 参与
+对应仓库历史镜像回收；`data` 只监测数据盘。失败与待恢复任务的保护不自动过期，核对并完成原任务后才释放。
+发布状态与安装候选验收以 [服务器面板说明](/doc/server-panel/overview.html) 为准；源码完成不等于所有客户已升级。
 
 
+## MySQL 注意事项 {#mysql-注意事项}
 
-<details class="mci-docker-detail">
-<summary>发行维护者：自行制作离线包</summary>
+### 版本、大小写与恢复配置
+
+可通过服务器面板原生安装，或使用本页 MySQL Compose。按业务兼容性与维护周期选择版本。新建空数据目录时设置 `lower_case_table_names = 1`，以兼容表名大小写；已有 MySQL 8.0 数据目录不能直接改此项。旧“删除全部数据库再重建”做法不适用于客户生产库：先备份，在独立新实例恢复验证，再安排迁移。
+
+Ubuntu 24 + 宝塔 MySQL 8.0 的历史案例曾在修改 3306 端口后无法启动。先检查真实日志、监听和访问规则；如保留 3306，仍须核对冲突和来源限制，不能假定所有安装都有该问题。
+
+### 1615：Prepared statement needs to be re-prepared
+
+宝塔 MySQL 5.7 的旧“48–64 GB”优化套餐曾出现 `table_open_cache=4096` 而 `table_definition_cache=400`。遇到 1615 时先回读参数、表数量和日志；下面保留历史调整示例，`2000` 不是所有服务器的固定答案：
+
+```sql
+SHOW GLOBAL VARIABLES LIKE 'table_open_cache';
+SHOW GLOBAL VARIABLES LIKE 'table_definition_cache';
+-- 确认内存预算和原因后，由 DBA 临时调整；重启后仍需配置文件持久化。
+-- SET GLOBAL table_definition_cache = 2000;
+```
+
+<details>
+<summary>展开1615：Prepared statement needs to be re-prepared的代码</summary>
+
+```ini
+# 经验证后合并到实际 MySQL 配置，不能覆盖其它配置。
+[mysqld]
+table_definition_cache = 2000
+```
+
+</details>
+
+### Navicat 数据传输与数据库还原报错
+
+出现 `Incorrect datetime value: '0000-00-00 00:00:00'` 时，先查询下列值并核对旧数据。优先清理或转换零日期；确需兼容导入时，在独立恢复会话按版本调整 SQL mode，导入后恢复原策略，不默认放宽整个生产实例：
+
+```sql
+SELECT @@GLOBAL.sql_mode, @@SESSION.sql_mode;
+-- 仅为经过确认的独立恢复会话保留原值；完成后还原。
+SET @previous_sql_mode = @@SESSION.sql_mode;
+-- DBA 在此按数据与 MySQL 版本设定所需的 SESSION sql_mode 后导入。
+-- SET SESSION sql_mode = '经过确认的兼容模式列表';
+-- 导入结束或放弃时执行：
+SET SESSION sql_mode = @previous_sql_mode;
+```
+
+原文建议移除 `NO_ZERO_DATE` / `NO_ZERO_IN_DATE`；是否足够还取决于严格模式和数据。旧 MySQL 5.7 配置中的 `NO_AUTO_CREATE_USER` 已从 MySQL 8.0 移除，不能照抄，否则会产生新错误。参见 [MySQL 8.0 SQL mode](https://dev.mysql.com/doc/refman/8.0/en/sql-mode.html)。
+
+还原出现 `Dumping data for table [SQL] Process terminated` 时，先检查客户端和服务端完整错误；如果确认为大包限制，可按预算调整下面的历史示例值，并在恢复后回读验证：
+
+<details>
+<summary>展开Navicat 数据传输与数据库还原报错的代码</summary>
+
+```ini
+[mysqld]
+max_allowed_packet = 512M
+net_buffer_length = 16384
+```
+
+</details>
+
+### root 连接权限与运行诊断
+
+宝塔安装后 root 无法从 API 所在网络登录时，先从服务器交互式登录并查询实际账号与授权。连接密码只在提示中输入：
+
+```bash
+mysql -u root -p
+```
+
+```sql
+SHOW DATABASES;
+SELECT CURRENT_USER(), USER();
+SELECT User, Host FROM mysql.user;
+SHOW GRANTS;
+-- 当前连接数、明细、活跃来源与历史峰值。
+SHOW STATUS LIKE 'Threads_connected';
+SHOW PROCESSLIST;
+SELECT user, host, db, command, time, state, info
+FROM information_schema.processlist
+WHERE command != 'Sleep';
+SHOW STATUS LIKE 'Max_used_connections';
+```
+
+主租户安装器所需的 root 授权见“复用已有 MySQL / MinIO”。由数据库管理员给实际 Docker 网络来源配置所需权限；不恢复旧 `UPDATE mysql.user SET Host='%' WHERE User='root'` 的全来源开放操作。数据库端口应受内网、防火墙或 SSH 隧道限制，不能依赖“上线以后再关”保护已有数据。
+
+### 连接达到上限时的处理
+
+`Too many connections` 是数据库实例总容量不足，`obtaining a connection from the pool`
+是应用连接池借用超时。200 是否过低取决于节点数、池数和其它客户端；几百个 `Sleep`
+可能是正常池复用，不能据此认定泄漏。比较两个业务窗口的新增拒绝次数、历史峰值、
+活跃事务和连接来源，再确定是容量、慢 SQL、长事务还是连接未归还。
+
+新安装器在内存允许时推荐 500，最高 800，不再把低核数直接当连接容量限制。
+它先服从宿主 95% 或更小的共享内存预算，留出 30% 给 API/同机服务，再扣除全局
+缓冲和固定开销，以 8 MiB/连接作容量估计；低内存会降低并显示实际值。
+该估计不保证所有连接同时执行大临时表等重查询，需要结合真实负载验证。
+
+升级框架后，未显式设置的 MySQL 业务池默认上限为 100，最小池为驱动默认的 0；
+显式 `Max Pool Size`、`Min Pool Size` 和 `Connection Lifetime` 保持原值。
+读写池、Quartz、多个租户/节点和其它客户端都可能独立占用同一实例：合计配置上限
+应小于服务器 `max_connections`，并留出管理员、备份和滚动发布余量。例如两节点各有
+100 的业务池和 100 的 Quartz 池，合计 400；另有独立读池时必须继续计入。
+
+在已有 SaaS 主/读数据库连接串中按预算设置池参数，不添加 API 环境开关。
+`Connection Lifetime=300` 是归还时淘汰过龄连接，不是空闲超时。
+MySql.Data 会周期回收空闲连接；设置较大的 `Min Pool Size` 会保留相应连接。
+详见 [Connector/NET 连接池说明](https://dev.mysql.com/doc/connector-net/en/connector-net-connections-pooling.html)。
+
+已有数据库不会随安装器或平台升级自动放大上限。先检查主机内存、连接来源与各节点
+池预算，备份当前数据库配置，再由数据库管理员调整并回读实际值和后续拒绝增量。
+程序不因拒绝连接自动扩容、杀事务或重放 SQL；池故障可以使用
+[MCP 在线连接池诊断与恢复](../system-engine/system-observability.md#连接池耗尽时通过-mcp-在线恢复)。
+
+
+## Redis 注意事项 {#redis-注意事项}
+
+API 通过容器 DNS 与内部端口连接，密码与实际 Redis 保持一致；不要将 Redis 暴露到公网。保留原来的运行状态、监控和连接数诊断，改用隐藏密码提示，修正原示例把 Redis 端口写成 MySQL `3306` 的错误：
+
+<details>
+<summary>展开Redis 注意事项的代码</summary>
+
+```bash
+# 检查 Redis 运行状态；使用现场容器名。
+docker exec -it microi-redis redis-cli --askpass INFO stats
+# 检查连接数。
+docker exec -it microi-redis redis-cli --askpass INFO clients
+# 确需排查命令时短时间监控，Ctrl+C 结束；输出可能包含业务数据。
+docker exec -it microi-redis redis-cli --askpass MONITOR
+# 原生 Redis 的本机连接，端口按现场配置修改。
+redis-cli -h 127.0.0.1 -p 6379 --askpass MONITOR
+```
+
+</details>
+
+使用 ACL 用户时另加 `--user 实际用户`；启用 TLS 的实例使用相应证书与 `--tls` 参数。`MONITOR` 会增加负载并暴露命令内容，只对有权限的短时排查使用，不长期后台运行或对外分享原始输出。见 [Redis CLI 认证说明](https://redis.io/docs/latest/develop/tools/cli/)。
+
+## MinIO 注意事项 {#minio-注意事项}
+
+私有桶禁止匿名访问，公有桶仅按需要开放下载；`ApiBase`、`FileServer` 和公有端点使用浏览器可访问地址，容器互访使用服务 DNS，容器内 `localhost` 只指向自己。
+
+MinIO 反向代理应保留原始 Host，避免上传可用但签名下载失败。将下面指令合并到实际代理 `location`，不要覆盖现有 upstream、HTTPS 或大文件限制：
+
+<details>
+<summary>展开MinIO 注意事项的代码</summary>
+
+```nginx
+proxy_set_header Host $http_host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+</details>
+
+签名请求的主机、协议和端口要与生成 URL 一致。OSS、CDN、负载均衡也应按各自签名和代理规则验证，不能沿用旧文“默认不会有问题”的绝对结论；验收分别覆盖私有桶授权下载、公有桶下载与大文件上传。
+
+## 发行维护
+
+### 发行机的依赖镜像同步
+
+安装器与平台构建使用同一阿里云 `microios` 镜像源，包括 SQL Server、PostgreSQL、
+MySQL、Redis、MongoDB、MinIO、.NET 和 Nginx。上游版本与摘要统一维护在源码
+`Microi.Server/tools/dependency-images.json`，不要求客户逐次从 Docker Hub/MCR 下载。
+
+有发布权限的联网发行机执行：
+
+```bash
+bash Microi一键编译发布.sh --mirror-dependencies
+node Microi.Server/tools/dependency-images.mjs verify
+```
+
+脚本读取本机私有 `Microi一键编译发布配置.json` 的 Region、Namespace、Username、Password，
+以标准输入登录，不把密码写入命令或日志。需先安装官方 `regctl`；Windows 可通过
+`MICROI_RELEASE_REGCTL` 指向已核验的工具路径。只同步一类可用 `--scope=build|test|install`。
+网络受限时可设置发行脚本进程变量 `MICROI_RELEASE_SOURCE_MIRROR=daocloud`，但仍固定并验证
+原始 SHA-256，不接受不同版本替代；复制保留源镜像支持的全部 CPU 架构。
+回执保存在 `.tmp/dependency-images/`。商业数据库镜像仍需相应许可和再分发授权。
+
 
 ### 自行制作离线包 {#自行制作离线包}
 
@@ -1619,6 +2895,5 @@ python3 '数据库、案例、文档、资料/offline/prepare.py' --output-dir /
 
 ---
 
-</details>
 
 </div>

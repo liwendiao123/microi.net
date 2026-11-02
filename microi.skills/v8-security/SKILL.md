@@ -17,9 +17,9 @@ description: Microi V8 安全指南。用于审查 DiyToken 与权限、可逆�
 
 Microi 官方账号登录属于固定外部 Provider `Microi`，复用个人中心外部账号绑定与本租户 DiyToken。
 先核对 `sys_config.MicroiLoginEnabled`（默认 `0`）和 `DisableLoginMicroi`（缺失/空值/`0` 显示，显式 `1` 隐藏），
-再读取 `Login.Microi.ClientId` 私有配置。每个部署在官方身份服务登记独立公共客户端，
+再读取当前已发布入口兼容的 `Login.Microi.ClientId` 配置。该公开客户端标识历史上保存在私密 Key 中，不代表 ClientId 本身是秘密；新配置归属按下节的内容敏感性规则判断，不因修订 Skill 自动迁移已有登录配置。每个部署在官方身份服务登记独立公共客户端，
 `ClientAuthMethod=none`、PKCE S256、nonce、精确回调；不生成、配置或分发共享 ClientSecret。
-`Login.Microi.Scope` 默认 `openid profile email`，Name/Description 可配置；四项模板默认停用且仅供后端。
+`Login.Microi.Scope` 默认 `openid profile email`，Name/Description 可配置；当前兼容的四项模板默认停用且由后端读取。
 端点固定为 `https://api.microi.net/sso/iTdos/authorize`、`/token`、`/userinfo`，
 不能从租户参数替换为任意主机。此入口使用 OAuth 2.0 授权码、PKCE S256 与官方 UserInfo，不读取或信任 `id_token`；
 官方校验客户端、精确回调、授权码期限和 verifier，本地校验一次性 state、Bearer 类型及非空稳定 UserInfo `sub`，
@@ -57,12 +57,12 @@ Preview 和确认均重验当前客户端、回调及 Scope；账号变化通过
 密码注册、重置与登录要保留相同原始输入，不能在单个环节独自 `trim`。登录及重置包装器把 `_Lang`（无值时沿用 `lang` Header，再默认 `cn`）传至认证内核；缓存未预热也应返回本地化错误而不是内部 Key。手机号作为登录别名时精确账号优先，手机号重复则拒绝；验证后的身份只按认证结果 Id 回读。账号必须 `State=1` 且未删除；历史 `State=2` 是禁用，不能为了排障绕过或自动启用。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-security-000 sha256=0dfa03a03298161e6aa29dff18f68fdb00e4f0865cb7562fec090dcadd745c43 -->
+<!-- microi-progressive:chunk id=v8-security-000 sha256=fd796e46d74942e9e8723bd8ac9a0e631bef3430120b3a942a1f5fd1ff68b05c -->
 ## 0. 租户动态系统设置与密钥边界
 
 **AI 默认处理路径：** 用户交付第三方 Secret 并授权配置时，优先调用 `microi_manage_server_private_secret`：List 只确认 Key/HasSecret；Save 使用 `confirmExecution=SAVE:<ConfigKey>`，固定 `IsSecret=true / IsPublic=false` 并自动脱敏回读。例如畅捷通使用 `Integration.Changjet.AppSecret`，后端从 `V8.SysConfig.ServerPrivateSettings` 使用。不要仅拒绝硬编码后停止，也不要因为 `OsClientModel` 不暴露密钥而误判服务端 V8 无法调用第三方。工具不提供原文揭示；更换已有 Key 前回读现状，超时只回读、不盲目重写。
 
-第三方密钥（微信、支付宝、OpenAI、阿里云、ERP、SMTP）**禁止**硬编码在 V8 代码或前端。公开的租户配置必须建成当前租户 `sys_config` 的实体字段；敏感或仅供后端使用的租户业务配置保存到 `mci_system_setting`。数据库、Redis、MongoDB、MinIO、MQ 等部署控制面仍由主库 `sys_osclients` 托管，子租户不能修改。
+第三方密钥（微信、支付宝、OpenAI、阿里云、ERP、SMTP）**禁止**硬编码在 V8 代码或前端。配置存放位置按内容敏感性判断，不以“第三方集成”或“仅后端调用”作为私密依据：可公开的租户业务配置建成当前租户 `sys_config` 的实体字段，在普通系统设置维护；Secret、凭据及确需保密的内容保存到 `mci_system_setting`。数据库、Redis、MongoDB、MinIO、MQ 等已有部署控制面仍由主库 `sys_osclients` 托管，子租户不能修改，不借本规则自动搬迁基础设施字段。
 
 MinIO 部署凭据使用专用 `microi_manage_saas_minio`，不能误存到普通第三方业务 Secret，
 也不能为此放宽 `microi_admin_table_data` 的秘密字段限制。先 Inspect 当前主租户及运行分区，
@@ -71,7 +71,15 @@ MinIO 部署凭据使用专用 `microi_manage_saas_minio`，不能误存到普�
 访问密钥会话，不修改 HDFS/OSS 或桶权限。超时和 Persisted=true 的失败先 Inspect/Probe，
 不能盲重放；旧后端不支持时升级正式后端，禁止用 SQL、普通表单或临时 V8 绕过。
 
-能力是否启用、入口是否显示、公开交互模式等 Bool/Enum 配置即使属于登录或第三方集成，也必须放在 `sys_config`；API Key、ClientSecret、RP ID、Origin、Issuer、Scope、供应商地址等后端参数才放在 `mci_system_setting`。禁止给同一个新配置双写两张表。迁移旧开关时采用“新 `sys_config` 显式值 → 旧私密 Key → 存量安全默认”的只读回退，并从私密设置的列表、保存和删除入口移除旧 Key。
+| 配置内容 | 存放与维护方式 |
+| --- | --- |
+| 能力开关、入口显示、公开交互模式、可公开的 HTTP(S) 服务地址、公开 ClientId / AppId、回调地址、RP ID、Origin、Issuer、Scope | 当前租户 `sys_config` 实体字段与普通系统设置；不能仅因供应商或使用端是后端而放入私密设置 |
+| API Key、ClientSecret、Token、密码、签名密钥、私钥，或 URL 中的账号密码、认证查询参数/签名票据 | 当前租户 `mci_system_setting` 的 Secret；优先把公开基础地址与认证材料拆开保存，不能将整个含认证 URL 投影给浏览器 |
+| 确有隐藏要求的内部网络拓扑、未公开管理端点或其它敏感但非凭据的值 | `mci_system_setting` 的后端私密项；说明其实际保密理由，不能只凭地址含内网 IP 或字段名作一刀切判断 |
+
+“可公开”不等于普通用户可以修改，也不等于整条配置记录匿名下发。普通系统设置仍校验管理员/已授权角色、当前租户、字段写入白名单和审计；前端只读取经审阅的安全投影。服务地址、回调、RP/Origin/Issuer 的协议规则、精确主机/来源白名单、租户绑定及各能力既有 SSRF 校验继续生效，不能借调整存放位置放宽信任边界。
+
+同一个新配置只保留一个写入事实源，不双写两张表。本规则不自动迁移所有旧配置，也不把已有 `mci_system_setting` 记录改为 `IsPublic`。确需迁移已授权范围内的单个配置时，先检查旧值是否含认证信息/敏感拓扑；实现新实体字段、普通设置入口、权限与投影白名单、幂等迁移和缓存回读。滚动升级可采用“新 `sys_config` 显式值 → 经核验的旧私密 Key → 存量安全默认”的只读回退，明确处理关闭/清空值；完成后从私密设置列表、保存和删除入口移除该旧 Key，不批量重写未纳入本次迁移的登录或集成配置。
 
 ```javascript
 // ✅ 浏览器/前端 V8 只读取 sys_config 的浏览器安全投影

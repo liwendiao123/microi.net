@@ -25,13 +25,15 @@
 可选依赖如翻译服务、Ollama、Qdrant 只在相应能力启用时部署，不把演示编排无条件
 带入生产。
 
-视觉引擎使用独立 `vision/behavior/media` 三容器编排，复用吾码API、Web和数据库。
+视觉引擎使用一个独立编排，默认运行 `vision/media` 两个容器；`behavior` 通过同名
+profile 显式选装，默认不下载 Qwen、不启动 Ollama。复用吾码API、Web和数据库。
 服务器准备工具为 `Microi.Server/tools/vision-deployment/deploy.py`，详细操作原位维护在
 `docker-run.html#vision-engine-compose`。CPU/CUDA分别锁定已发布镜像digest；模型下载
 校验大小/SHA，配置私有挂载，手机走平台HTTPS中继。行为模型默认不启用，独立准确率
 验收与基础部署就绪分别记录。Ollama设置 `OLLAMA_NOPRUNE=true`，模型导入期间临时RW，
 结束恢复RO；备份整个模型目录及注册清单。更多模型/许可边界读取 `vision-engine`。
-官网各组件的独立Compose必须保留并展开，不能因简化一键入口而删除；恢复时查询Gitee历史，
+官网各组件的独立Compose必须完整保留，按用户要求将代码默认折叠，栏目标题保留在页面大纲中；
+不能因简化一键入口而删除；恢复时查询Gitee历史，
 保留参数与注释，同时修正固定密码、租户配置和网络边界。群晖等未配置共享资源组的宿主默认
 不启用cgroup_parent。视觉NAS辅助脚本位于官网public/downloads/vision，使用容器内Python，
 无Docker socket、拒绝覆盖既有目录；完整YAML和准备步骤须同时提供，不能只给下载器链接。

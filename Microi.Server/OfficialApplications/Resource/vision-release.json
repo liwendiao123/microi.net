@@ -5,7 +5,7 @@
   "SourceRole": "CanonicalReleaseSource",
   "PriorLocalMirror": "AI-Project/microi/AI应用/microi-vision",
   "PriorLocalMirrorRole": "PreservedReadOnlyLegacyMirror",
-  "EditBaselineSourceManifestHash": "d6c466a707a74f96c3301c97cbc7d73314a97d37f1ffb2b7cfe09721c1e2bb35",
+  "EditBaselineSourceManifestHash": "537b68d541057abc6f77318640ab64b8512a48bc3e399fdb7dc2725c4e31ebda",
   "RuntimeDelivery": "V3Stream",
   "PrivateCustomerAssetsIncluded": false
 }
