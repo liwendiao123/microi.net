@@ -6,7 +6,8 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-monitor
- * Version: v1.1.4
+ * Version: v1.1.5
+ * EnableLog: 0
  * Function:
  * - 默认全画面视频巡检、工位时序统计与授权人员核验；公开视觉地址从普通系统设置读取，签名密钥独立保密。
  */
@@ -85,7 +86,9 @@ try {
   // 公开地址归普通系统设置；只对尚未迁移的新字段缺省保留旧值，显式清空不能被旧地址覆盖。
   var edgePublicBase=V8.SysConfig.VisionEdgePublicBase;
   if(edgePublicBase===null||typeof edgePublicBase==='undefined')edgePublicBase=(V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.PublicBase'];
-  return {Code:1,Data:{Sessions:recent.Data||[],EdgeSignatureConfigured:!!String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']||''),EdgePublicBase:String(edgePublicBase||'').trim(),Protocol:'VisionMonitor/1'}};
+  var captureConfig={CanCaptureFaces:false,ExampleVideos:[],CaptureAuthorization:'自动归档未开启'};
+  try{var captureRead=V8.ApiEngine.Run('platform-vision-runtime',{Action:'CaptureSettings'},V8.DbTrans);if(captureRead&&Number(captureRead.Code)===1&&captureRead.Data)captureConfig=captureRead.Data;}catch{captureConfig.CaptureAuthorization='采集配置暂不可用，自动归档保持关闭';}
+  return {Code:1,Data:{Sessions:recent.Data||[],EdgeSignatureConfigured:!!String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']||''),EdgePublicBase:String(edgePublicBase||'').trim(),CanCaptureFaces:captureConfig.CanCaptureFaces===true,ExampleVideos:captureConfig.ExampleVideos||[],CaptureAuthorization:String(captureConfig.CaptureAuthorization||''),Protocol:'VisionMonitor/1'}};
  }
  if(action==='Create') {
   var found=readSession();if(found)return {Code:1,Data:publicSession(found)};
@@ -108,7 +111,7 @@ try {
  if(String(frame.owner)!==owner || String(frame.tenant).toLowerCase()!==String(V8.OsClient).toLowerCase() || frame.session!==p.SessionNo)return {Code:0,Msg:'检测帧不属于当前用户、租户或会话。'};
  if(Math.abs(new Date().getTime()-Number(frame.wallTimeMs))>120000)return {Code:0,Msg:'检测帧已过期。'};
  var state=plain(current.StateJson,null);if(!state)return {Code:0,Msg:'会话状态损坏，请创建新会话。'};
- if(action==='Process'&&current.AssetId&&String(frame.assetId||'')!==String(current.AssetId))return {Code:0,Msg:'检测帧媒体与会话不匹配。'};
+ if(current.AssetId&&String(frame.assetId||'')!==String(current.AssetId))return {Code:0,Msg:'检测帧媒体与会话不匹配。'};
  if(action==='Process'&&frame.action)return {Code:0,Msg:'检测帧动作不匹配。'};
  if(action==='Review'&&frame.action!=='Review')return {Code:0,Msg:'行为复核帧动作不匹配。'};
  if(action==='Process'&&Number(frame.sequence)<=Number(state.lastSequence))return {Code:1,Data:publicSession(current),Msg:'已返回原帧结果。'};
@@ -125,16 +128,44 @@ try {
  var stepped;
  var effectiveRules=plain(current.RulesJson,{});effectiveRules.historicalVideo=String(current.SourceKind)==='File';
  if(action==='Review'){
-  // 迟到的行为复核只追加原媒体时刻的事件，绝不重放考勤积分或替换当前跟随框。
+  // 节点输出只能成为原媒体时刻的候选复核。模型自报分数或客户端状态均不能证明正式验收。
+  // 当前尚无后端核验过的逐模型准确率回执，因此此入口不产生正式违规数。
   var reviewed=stepMonitoring(initialState(),frame,effectiveRules,grants).result;
+  state.candidateEvents=Array.isArray(state.candidateEvents)?state.candidateEvents:[];
+  var behaviorKinds=['PhoneUse','NoHelmet','PossiblePhotography'];
+  var legacyCandidates=(state.events||[]).filter(e=>behaviorKinds.includes(e.kind));
+  state.events=(state.events||[]).filter(e=>!behaviorKinds.includes(e.kind));
+  for(var legacy of legacyCandidates){
+   legacy.assurance='Candidate';legacy.validationStatus='Unvalidated';legacy.reviewRequired=true;
+   if(!state.candidateEvents.some(x=>x.key===legacy.key))state.candidateEvents.push(legacy);
+  }
   for(var event of reviewed.events.filter(e=>['PhoneUse','NoHelmet','PossiblePhotography'].includes(e.kind))){
    event.key=event.zoneId+':'+event.kind+':review-'+frame.sequence+'-'+event.personId;
    event.box=(reviewed.people.find(x=>x.id===event.personId)||{}).box;
-   if(!state.events.some(x=>x.key===event.key))state.events.push(event);
+   event.assurance='Candidate';event.validationStatus='Unvalidated';event.reviewRequired=true;
+   event.model=String(frame.behaviorModel||'').slice(0,120);event.modelDigest=String(frame.behaviorDigest||'').slice(0,100);
+   event.completedAt=Number(frame.completedAt||frame.wallTimeMs);
+   if(!state.candidateEvents.some(x=>x.key===event.key))state.candidateEvents.push(event);
   }
+  state.candidateEvents=state.candidateEvents.slice(-1000);
   state.events=state.events.slice(-1000);state.lastResult.events=state.events;
+  state.lastResult.candidateEvents=state.candidateEvents;
+  state.lastResult.formalBehaviorCount=0;
+  state.lastResult.behaviorReview={assurance:'Candidate',validationStatus:'Unvalidated',sourceTime:Number(frame.time),sequence:Number(frame.sequence),completedAt:Number(frame.completedAt||frame.wallTimeMs),model:String(frame.behaviorModel||'').slice(0,120),modelDigest:String(frame.behaviorDigest||'').slice(0,100)};
   stepped={state:state,result:state.lastResult};
- }else stepped=stepMonitoring(state,frame,effectiveRules,grants);
+ }else {
+  var previousReview=state.lastResult&&state.lastResult.behaviorReview;
+  stepped=stepMonitoring(state,frame,effectiveRules,grants);
+  // 连续人员帧继续展示已完成的复核记录，不能重算或丢失异步结果。
+  stepped.state.candidateEvents=state.candidateEvents||[];
+  stepped.result.candidateEvents=stepped.state.candidateEvents;
+  stepped.result.formalBehaviorCount=0;
+  if(previousReview)stepped.result.behaviorReview=previousReview;
+ }
+ // 正式事件集合不接受未经后端独立验收的行为标签，包括旧会话或普通检测帧携带的标签。
+ var unvalidatedKinds=['PhoneUse','NoHelmet','PossiblePhotography'];
+ stepped.state.events=(stepped.state.events||[]).filter(e=>!unvalidatedKinds.includes(e.kind));
+ stepped.result.events=stepped.state.events;
  var update={Id:current.Id,StateJson:JSON.stringify(stepped.state),ResultJson:JSON.stringify(stepped.result),Revision:Number(current.Revision||0)+1};
  // 数据库Revision条件更新是跨API节点的最终并发门禁，不依赖进程内锁或客户端自报结果。
  var changed=V8.Db.FromSql('UPDATE mci_vision_monitor_session SET StateJson=@p0, ResultJson=@p1, Revision=@p2, UpdateTime=@p3 WHERE Id=@p4 AND UserId=@p5 AND Revision=@p6 AND Status=@p7')

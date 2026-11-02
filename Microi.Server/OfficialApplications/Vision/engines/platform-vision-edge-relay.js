@@ -7,6 +7,7 @@
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-edge-relay
  * Version: v1.0.8
+ * EnableLog: 0
  * Function:
  * - DiyToken有界HTTPS视觉请求中继
  */
@@ -75,10 +76,10 @@ function validPath(method, path, mediaOnly) {
   if (typeof path !== 'string' || path.length > 700 || path.indexOf('..') >= 0 || /[\\#\x00-\x20]/.test(path)) return false;
   if(mediaOnly && method==='GET' && /^\/gateway\/[A-Za-z0-9_-]{32,80}\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_.-]{1,180}(\?[A-Za-z0-9_%=&.-]{0,512})?$/.test(path)) return true;
   var patterns = method === 'GET'
-    ? [/^\/(capabilities|assets|imports|streams)$/, /^\/assets\/[a-f0-9]{32}$/, /^\/relay-media\/[a-f0-9]{32}\/[a-zA-Z0-9_.-]+$/]
+    ? [/^\/(capabilities|assets|imports|streams)$/, /^\/behavior-jobs\/[a-f0-9]{32}$/, /^\/assets\/[a-f0-9]{32}$/, /^\/relay-media\/[a-f0-9]{32}\/[a-zA-Z0-9_.-]+$/]
     : method === 'POST'
-      ? [/^\/(detect|review|faces\/enroll|uploads)$/, /^\/imports\/[a-f0-9]{24}$/, /^\/assets\/[a-f0-9]{32}\/ticket$/, /^\/streams\/[a-zA-Z0-9_-]{1,80}\/ticket$/, /^\/uploads\/[a-f0-9]{32}\/(part|commit|cancel)$/]
-      : method === 'DELETE' ? [/^\/assets\/[a-f0-9]{32}$/] : [];
+      ? [/^\/(detect|review|behavior-jobs|faces\/enroll|uploads)$/, /^\/imports\/[a-f0-9]{24}$/, /^\/assets\/[a-f0-9]{32}\/ticket$/, /^\/streams\/[a-zA-Z0-9_-]{1,80}\/ticket$/, /^\/uploads\/[a-f0-9]{32}\/(part|commit|cancel)$/]
+      : method === 'DELETE' ? [/^\/assets\/[a-f0-9]{32}$/, /^\/behavior-jobs\/[a-f0-9]{32}$/] : [];
   return patterns.some(function(pattern) { return pattern.test(path); });
 }
 function slotName(method, path, payload) {
@@ -127,20 +128,44 @@ function finishResponse(meta, response) {
   var body = response.Body;
   // 生物特征只在节点和后端之间传递；普通浏览器只收到匹配后的最小结果。
   if (body && body.__backend) {
-    var task = body.__backend;
-    if (!((meta.Path==='/detect' && meta.Payload.identity===true && task.Action==='MatchFaces') || (meta.Path==='/faces/enroll' && meta.Payload.consent===true && task.Action==='EnrollFace'))) throw Error('视觉节点返回了非预期业务动作');
-    var packet=JSON.parse(task.Observation || '{}');
-    if(packet.owner!==meta.OwnerId || packet.tenant!==V8.OsClient || packet.action!==task.Action || packet.consent!==true || (task.Action==='EnrollFace' && packet.personId!==meta.Payload.personId)) throw Error('人员核验请求归属不匹配');
-    var action = V8.ApiEngine.Run('platform-vision-monitor', task);
-    if (!action || action.Code!==1) throw Error((action && action.Msg) || '人员核验未完成');
-    if (task.Action==='MatchFaces') {
-      var observation = JSON.parse(body.observation);
-      if(observation.owner!==meta.OwnerId || observation.tenant!==V8.OsClient) throw Error('识别帧归属不匹配');
-      (action.Data.Matches || []).forEach(function(match) { if (observation.detections[match.index]) Object.keys(match).forEach(function(k) { if(k!=='index') observation.detections[match.index][k]=match[k]; }); });
-      body.detections = observation.detections;
-      body.observation = JSON.stringify(observation);
-      body.signature = V8.Method.HmacSha256Sign(body.observation, V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']);
+    var tasks=Array.isArray(body.__backend)?body.__backend:[body.__backend],seenActions={},observation=null;
+    if(!tasks.length||tasks.length>2)throw Error('视觉私有动作数量无效');
+    if(meta.Path==='/detect'){
+      if(typeof body.observation!=='string'||body.observation.length>100000||String(V8.Method.HmacSha256Sign(body.observation,V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']))!==body.signature)throw Error('识别原帧签名无效');
+      observation=JSON.parse(body.observation);
+      if(observation.owner!==meta.OwnerId||String(observation.tenant).toLowerCase()!==String(V8.OsClient).toLowerCase()||observation.session!==meta.Payload.session||observation.sequence!==meta.Payload.sequence||observation.time!==meta.Payload.time)throw Error('识别原帧归属不匹配');
     }
+    for(var task of tasks){
+      if(!task||seenActions[task.Action]||!((meta.Path==='/detect'&&meta.Payload.identity===true&&task.Action==='MatchFaces')||(meta.Path==='/detect'&&meta.Payload.captureFaces===true&&meta.Payload.consent===true&&task.Action==='CaptureFaces')||(meta.Path==='/faces/enroll'&&meta.Payload.consent===true&&task.Action==='EnrollFace')))throw Error('视觉节点返回了非预期业务动作');
+      seenActions[task.Action]=true;
+      var packet=JSON.parse(task.Observation||'{}');
+      if(packet.owner!==meta.OwnerId||String(packet.tenant).toLowerCase()!==String(V8.OsClient).toLowerCase()||packet.action!==task.Action||packet.consent!==true||(task.Action==='EnrollFace'&&packet.personId!==meta.Payload.personId))throw Error('人员核验请求归属不匹配');
+      if(task.Action==='CaptureFaces'){
+        if(observation.valid!==true||packet.valid!==true||packet.session!==observation.session||packet.sequence!==observation.sequence||packet.time!==observation.time||packet.frameId!==observation.frameId||packet.frameId!==body.reviewFrameId||packet.imageSha256!==observation.imageSha256||!Array.isArray(packet.faces)||packet.faces.length>8)throw Error('采集图像与识别原帧不匹配');
+        for(var face of packet.faces){
+          var detection=observation.detections[face.index],a=face.faceBox,b=detection&&detection.faceBox;
+          if(!Number.isInteger(face.index)||!detection||detection.label!=='person'||!a||!['x','y','w','h'].every(k=>Number.isFinite(a[k]))||a.x<0||a.y<0||a.w<=0||a.h<=0||a.x+a.w>1.001||a.y+a.h>1.001)throw Error('采集人脸索引或坐标无效');
+          // ROI二次定位可能找到全帧YuNet未输出的脸：只允许位于同帧签名人体上部，不改造人体框。
+          var roiOnly=!b;if(roiOnly){var personBox=detection.box;if(!personBox)throw Error('采集人脸缺少同帧人体证据');b={x:personBox.x,y:personBox.y,w:personBox.w,h:personBox.h*.75};}
+          var area=Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+          if(roiOnly?!(area/(a.w*a.h)>=.75&&a.x+a.w/2>=b.x&&a.x+a.w/2<=b.x+b.w&&a.y+a.h/2>=b.y&&a.y+a.h/2<=b.y+b.h):!(area/Math.max(a.w*a.h,b.w*b.h)>=.5))throw Error('采集人脸位置与原帧不匹配');
+        }
+      }
+      var actionReply;
+      if(task.Action==='CaptureFaces'){
+        // 不传第三参：原生ApiEngine为图库另建事务，失败会独立回滚，不影响已验签的人员帧。
+        try{actionReply=V8.ApiEngine.Run('platform-vision-runtime',task);}catch(archiveError){actionReply=null;}
+        if(!actionReply||Number(actionReply.Code)!==1){body.captureError='人脸归档未完成，人员识别继续；请检查后台归档配置。';body.captureStatus='Failed';body.samplesAdded=0;observation.captureStatus='Failed';observation.samplesAdded=0;continue;}
+        body.captureStatus='Completed';observation.captureStatus='Completed';
+      }else actionReply=V8.ApiEngine.Run('platform-vision-monitor',task);
+      if(!actionReply||actionReply.Code!==1)throw Error((actionReply&&actionReply.Msg)||'人员核验未完成');
+      if(observation){
+        var keys=task.Action==='CaptureFaces'?['gallerySubjectId','gallerySubjectName']:['subjectId','subjectName','identityQuality','similarity'];
+        (actionReply.Data.Matches||[]).forEach(function(match){if(Number.isInteger(match.index)&&observation.detections[match.index])keys.forEach(function(k){if(typeof match[k]!=='undefined')observation.detections[match.index][k]=match[k];});});
+        if(task.Action==='CaptureFaces'){var added=Number(actionReply.Data.samplesAdded||0);if(!Number.isInteger(added)||added<0||added>1)throw Error('单帧采集数量无效');observation.samplesAdded=added;body.samplesAdded=added;}
+      }
+    }
+    if(observation){body.detections=observation.detections;body.observation=JSON.stringify(observation);body.signature=V8.Method.HmacSha256Sign(body.observation,V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']);}
     delete body.__backend;
   }
   if (response.Status===200 && /\/ticket$/.test(meta.Path) && body) {

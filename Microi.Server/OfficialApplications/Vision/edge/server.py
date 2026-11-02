@@ -8,12 +8,13 @@ import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse,Response
+from fastapi.responses import FileResponse,Response,JSONResponse
 import imageio_ffmpeg
 from PIL import Image
 from io import BytesIO
 import rtdetr
 import rfdetr
+from behavior_jobs import BehaviorJobs,BehaviorJobError
 from urllib.parse import urlsplit
 
 EXPECTED_YOLOX='c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063'
@@ -23,15 +24,17 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.3'
+NODE_VERSION='1.9.5'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
 FACE_RECOGNIZER=None
+FACE_DETECTION_MODEL='opencv-yunet-2023mar+face-box-v1'
 INFER_LOCK=asyncio.Lock()
 REVIEW_LOCK=asyncio.Lock()
 REVIEW_FRAMES={}
 MEDIA_SEGMENTS={}
+BEHAVIOR_JOBS=None
 
 @contextmanager
 def db():
@@ -110,7 +113,7 @@ def load_model():
         FACE_DETECTOR=cv2.FaceDetectorYN.create(str(face_root/'face_detection_yunet_2023mar.onnx'),'',(320,320),.9,.3,100)
         FACE_RECOGNIZER=cv2.FaceRecognizerSF.create(str(face_root/'face_recognition_sface_2021dec.onnx'),'')
 
-def extract_faces(encoded,detections=None):
+def extract_faces(encoded,detections=None,include_crops=False):
     if FACE_DETECTOR is None or FACE_RECOGNIZER is None:raise ValueError('尚未安装人脸模型')
     image=decode_image(encoded)
     if image is None:raise ValueError('无效图片')
@@ -118,31 +121,105 @@ def extract_faces(encoded,detections=None):
     if detections is not None:
         for index,d in enumerate(detections):
             if d['label']!='person':continue
-            b=d['box'];x=max(0,int(b['x']*w));y=max(0,int(b['y']*h));rw=min(w-x,int(b['w']*w));rh=min(h-y,int(b['h']*h*.55))
+            # 近景仅露脸时不能再把真实脸框截成上半张；身份提取仍须单独授权与80px质量门槛。
+            b=d.get('faceBox') or d['box']
+            if d.get('faceBox'):
+                x=max(0,int((b['x']-b['w']*.15)*w));y=max(0,int((b['y']-b['h']*.15)*h))
+                right=min(w,int((b['x']+b['w']*1.15)*w));bottom=min(h,int((b['y']+b['h']*1.15)*h));rw=right-x;rh=bottom-y
+            else:
+                x=max(0,int(b['x']*w));y=max(0,int(b['y']*h));rw=min(w-x,int(b['w']*w));rh=min(h-y,int(b['h']*h*.55))
             if min(rw,rh)>=80:regions.append((x,y,rw,rh,index))
     faces=[]
+    FACE_DETECTOR.setInputSize((320,320))
     for x,y,rw,rh,index in regions[:30]:
         crop=image[y:y+rh,x:x+rw];scale=min(320/rw,320/rh);small=np.zeros((320,320,3),np.uint8);small[:int(rh*scale),:int(rw*scale)]=cv2.resize(crop,(int(rw*scale),int(rh*scale)))
         _,found=FACE_DETECTOR.detect(small)
         if found is None:continue
-        for face in found:
+        for face in sorted(found,key=lambda row:float(row[-1]),reverse=True):
+            if len(face)<15 or not np.isfinite(face[:15]).all() or not .9<=float(face[14])<=1:continue
             face=face.copy();face[:14]/=scale
             if face[2]<80 or face[3]<80:continue
-            # 低分辨率/运动模糊和侧脸不生成可用于身份匹配的模板。
+            left=max(0.,float(face[0]));top=max(0.,float(face[1]));right=min(float(rw),float(face[0]+face[2]));bottom=min(float(rh),float(face[1]+face[3]))
+            if min(right-left,bottom-top)<80 or (right-left)*(bottom-top)<.8*float(face[2]*face[3]):continue
+            face_box={'x':(x+left)/w,'y':(y+top)/h,'w':(right-left)/w,'h':(bottom-top)/h}
+            target=detections[index].get('faceBox') if detections is not None else None
+            if target:
+                overlap=max(0,min(face_box['x']+face_box['w'],target['x']+target['w'])-max(face_box['x'],target['x']))*max(0,min(face_box['y']+face_box['h'],target['y']+target['h'])-max(face_box['y'],target['y']))
+                if overlap/max(face_box['w']*face_box['h'],target['w']*target['h'])<.5:continue
+            # 不用放大后的尺寸冒充原始细节；模糊/低分辨率样本不生成身份模板。
             aligned=FACE_RECOGNIZER.alignCrop(crop,face)
-            if cv2.Laplacian(cv2.cvtColor(aligned,cv2.COLOR_BGR2GRAY),cv2.CV_64F).var()<40:continue
+            sharpness=float(cv2.Laplacian(cv2.cvtColor(aligned,cv2.COLOR_BGR2GRAY),cv2.CV_64F).var())
+            if not math.isfinite(sharpness) or sharpness<40:continue
             feature=FACE_RECOGNIZER.feature(aligned).reshape(-1).astype(float);norm=np.linalg.norm(feature)
-            if not np.isfinite(norm) or norm<1e-6:continue
-            faces.append({'index':index,'embedding':(feature/norm).tolist()})
+            if feature.size!=128 or not np.isfinite(norm) or norm<1e-6:continue
+            item={'index':index,'embedding':(feature/norm).tolist()}
+            if include_crops:
+                # 仅受限 CaptureFaces 私有动作取走对齐小图，普通定位/身份匹配均不输出图像。
+                if aligned.shape[:2]!=(112,112):continue
+                ok,jpeg=cv2.imencode('.jpg',aligned,[cv2.IMWRITE_JPEG_QUALITY,85])
+                if not ok or len(jpeg)>16384:continue
+                item.update(cropBase64=base64.b64encode(jpeg).decode(),faceBox=face_box,quality={'faceScore':round(float(face[14]),5),'sharpness':round(sharpness,3),'width':round(right-left,2),'height':round(bottom-top,2)})
+            faces.append(item)
+            if include_crops and len(faces)>=8:return faces
+            if detections is not None:break
     return faces
+
+
+def detect_visible_faces(image):
+    """仅返回当帧脸位置；不生成特征、不匹配身份，也不保存原始人脸。"""
+    if FACE_DETECTOR is None:return []
+    height,width=image.shape[:2];scale=min(1.,640/width,640/height)
+    scaled_width=max(1,round(width*scale));scaled_height=max(1,round(height*scale))
+    # 有界、保比例的CPU检测与人体模型独立，正面近景不再依赖先检出全身。
+    canvas=np.zeros((640,640,3),np.uint8)
+    canvas[:scaled_height,:scaled_width]=cv2.resize(image,(scaled_width,scaled_height))
+    FACE_DETECTOR.setInputSize((640,640))
+    _,found=FACE_DETECTOR.detect(canvas)
+    faces=[]
+    if found is None:return faces
+    for row in found[:30]:
+        if len(row)<15 or not np.isfinite(row[:15]).all():continue
+        x,y,bw,bh=map(float,row[:4]);score=float(row[14])
+        if score<.9 or score>1 or bw<=0 or bh<=0:continue
+        left=max(0.,x);top=max(0.,y);right=min(float(scaled_width),x+bw);bottom=min(float(scaled_height),y+bh)
+        # 排除落在补边/画面外的框；小脸可定位，不能因此降低身份模板的质量门槛。
+        if right<=left or bottom<=top or (right-left)*(bottom-top)<.8*bw*bh:continue
+        if min((right-left)/scale,(bottom-top)/scale)<20:continue
+        faces.append({'box':{'x':left/scaled_width,'y':top/scaled_height,'w':(right-left)/scaled_width,'h':(bottom-top)/scaled_height},'score':round(score,5)})
+    return faces
+
+
+def attach_visible_faces(detections,faces):
+    """一张脸只关联一个人体；脸独立存在时保留真实脸框，不推测全身或员工身份。"""
+    people=[d for d in detections if d['label']=='person']
+    for person in people:person['evidenceKind']='body'
+    used=set()
+    for face in sorted(faces,key=lambda item:item['score'],reverse=True):
+        box=face['box'];area=box['w']*box['h'];cx=box['x']+box['w']/2;cy=box['y']+box['h']/2
+        candidates=[]
+        for index,person in enumerate(people):
+            if index in used:continue
+            body=person['box']
+            overlap=max(0,min(box['x']+box['w'],body['x']+body['w'])-max(box['x'],body['x']))*max(0,min(box['y']+box['h'],body['y']+body['h'])-max(box['y'],body['y']))
+            if overlap/area<.75 or not body['x']<=cx<=body['x']+body['w'] or not body['y']<=cy<=body['y']+body['h']*.75:continue
+            # 多人重叠时优先选择包住该脸的更贴合人体，避免把同一脸重复计入所有人体。
+            fit=overlap/area+area/max(area,body['w']*body['h'])*.05
+            candidates.append((fit,index,person))
+        if candidates:
+            _,index,person=max(candidates,key=lambda item:item[0]);used.add(index)
+            person.update(faceBox=dict(box),faceScore=face['score'],evidenceKind='body-face')
+        else:
+            detections.append({'label':'person','score':face['score'],'box':dict(box),'faceBox':dict(box),'faceScore':face['score'],'evidenceKind':'face','helmet':None,'phoneUse':None,'photographing':None,'behaviorScore':None,'identityQuality':'Unknown'})
+    return detections
 
 async def signed_backend(request,payload):
     payload.update(owner=await identity(request),tenant=CONFIG['tenant'],wallTimeMs=round(time.time()*1000),model='opencv-sface-2021dec')
     observation=json.dumps(payload,ensure_ascii=False,separators=(',',':'));signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode()
     if request.scope.get('vision_relay_actor'):
         return {'__backend':{'Action':payload['action'],'Observation':observation,'Signature':signature}}
+    engine='platform-vision-runtime' if payload['action']=='CaptureFaces' else 'platform-vision-monitor'
     async with httpx.AsyncClient(timeout=30) as client:
-        r=await client.post(CONFIG['api']+'/apiengine/platform-vision-monitor',headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
+        r=await client.post(CONFIG['api']+'/apiengine/'+engine,headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
     body=r.json()
     if body.get('Code')!=1:raise HTTPException(400,body.get('Msg','人脸模板服务失败'))
     return body.get('Data') or {}
@@ -199,11 +276,13 @@ def infer_image(encoded):
         keep=cv2.dnn.NMSBoxes(boxes,[d['score'] for d in group],threshold,.45) if group else []
         merged.extend(group[int(i)] for i in np.array(keep).reshape(-1))
     gray=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY);usable=float(gray.std())>2 and cv2.Laplacian(gray,cv2.CV_32F).var()>3
-    partial=[d for d in merged if d['label']=='person' and rtdetr.partial_body(d['box'],w,h)]
+    faces=detect_visible_faces(image) if usable else []
+    attach_visible_faces(merged,faces)
+    partial=[d for d in merged if d['label']=='person' and not d.get('faceBox') and rtdetr.partial_body(d['box'],w,h)]
     merged=[d for d in merged if d not in partial]
     # 近镜头局部肢体不等于一个已确认人员，也不能当“无人”计一次离岗。
     valid=bool(usable and not partial)
-    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable',model=detection_model(),nodeVersion=NODE_VERSION)
+    result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable',model=detection_model(),nodeVersion=NODE_VERSION,faceModel=FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None)
     return result
 
 def infer_pixels(image):
@@ -248,14 +327,16 @@ async def behavior(image,detected):
     schema={'type':'object','properties':{'helmet':{'type':['boolean','null']},'phoneUse':{'type':['boolean','null']},'photographing':{'type':['boolean','null']},'confidence':{'type':'number'}},'required':['helmet','phoneUse','photographing','confidence']}
     prompt='Inspect only the central person in this workshop crop. Return concise JSON. helmet=true only for a protective hardhat, false only if the head is clearly bare; otherwise null. phoneUse=true only for a visible phone actively looked at or manipulated; a tool is not a phone. photographing=true only for a visible phone/camera deliberately aimed outward in a photographing pose. Holding/looking at a phone does not prove photographing. For low resolution or occlusion use null. Never infer identity or work intent.'
     pixels=decode_image(image);height,width=pixels.shape[:2];people=[d for d in detected['detections'] if d['label']=='person'];started=time.monotonic();reviewed=0
+    candidate=CONFIG.get('behavior_mode','candidate')=='candidate';budget=290 if candidate else 75
     try:
-        async with httpx.AsyncClient(timeout=45) as c:
+        async with httpx.AsyncClient(timeout=10) as c:
             catalog=(await c.get(CONFIG['ollama']+'/api/tags')).json().get('models',[])
             installed=next((m for m in catalog if m.get('name')==CONFIG['behavior_model']),None)
             if not installed or installed.get('digest')!=CONFIG.get('behavior_digest'):
                 detected['behaviorError']='行为模型尚未就绪或版本校验失败，本帧行为未知';return detected
             for person in sorted(people,key=lambda p:p['box']['w']*p['box']['h'],reverse=True)[:6]:
-                if time.monotonic()-started>75:detected['behaviorError']='部分目标复核超时，其余行为未知';break
+                remaining=budget-(time.monotonic()-started)
+                if remaining<=0:detected['behaviorError']='部分目标复核超时，其余行为未知';break
                 box=person['box'];bw=box['w']*width;bh=box['h']*height
                 if bh<80 or bw<24:continue
                 x1=max(0,int(box['x']*width-bw*.25));x2=min(width,int((box['x']+box['w'])*width+bw*.25));y1=max(0,int(box['y']*height-bh*.08));y2=min(height,int((box['y']+box['h'])*height+bh*.05))
@@ -263,7 +344,7 @@ async def behavior(image,detected):
                 ok,jpeg=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,92])
                 if not ok:continue
                 # 四项JSON不需要长输出；限制上下文、图像与驻留，避免行为复核挤占人员检测资源。
-                r=await c.post(CONFIG['ollama']+'/api/chat',json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':'1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'))})
+                r=await c.post(CONFIG['ollama']+'/api/chat',timeout=min(remaining,290 if candidate else 45),json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':'1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'))})
                 r.raise_for_status();item=json.loads(r.json()['message']['content']);confidence=item.get('confidence')
                 if type(confidence) not in (float,int) or not 0<=confidence<=1:continue
                 person.update({k:item.get(k) if type(item.get(k))==bool else None for k in ('helmet','phoneUse','photographing')});person['behaviorScore']=confidence;reviewed+=1
@@ -345,7 +426,10 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def lifespan(app):
+    global BEHAVIOR_JOBS
     init_storage();load_model()
+    BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
+    await BEHAVIOR_JOBS.start()
     relay_task=None
     if CONFIG.get('relay_credential'):
         from relay import Relay
@@ -353,6 +437,7 @@ async def lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        await BEHAVIOR_JOBS.close();BEHAVIOR_JOBS=None
         maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
         if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
         REVIEW_FRAMES.clear()
@@ -417,12 +502,12 @@ async def renewed_session(request,call_next):
     return response
 
 @app.get('/health')
-async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports'))}
+    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports'))}
 
 @app.get('/streams')
 async def streams(request:Request):
@@ -462,6 +547,10 @@ async def detect(request:Request):
     owner=await identity(request)
     if int(request.headers.get('content-length','0'))>13*1024**2:raise HTTPException(413,'单帧超限')
     body=await bounded_json(request)
+    if not isinstance(body.get('session'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',body['session']):raise HTTPException(400,'会话编号无效')
+    if type(body.get('sequence'))!=int or not 0<=body['sequence']<=2147483647:raise HTTPException(400,'帧序号无效')
+    if type(body.get('time')) not in (float,int) or not math.isfinite(body['time']) or not 0<=body['time']<=1e9:raise HTTPException(400,'媒体时间无效')
+    if (body.get('identity') is True or body.get('captureFaces') is True) and body.get('consent') is not True:raise HTTPException(400,'人脸识别或采集需要已授权的本次请求')
     media_row=owned(body['assetId'],owner) if body.get('assetId') else None
     if media_row and (media_row['status']!='Ready' or not isinstance(body.get('time'),(int,float)) or not 0<=body['time']<=media_row['duration']+.25):raise HTTPException(400,'媒体尚未就绪或时间超出录像范围')
     if media_row:
@@ -473,20 +562,27 @@ async def detect(request:Request):
         started=time.monotonic()
         try: result=await asyncio.get_running_loop().run_in_executor(POOL,infer_image,body.get('image'))
         except (ValueError,TypeError):raise HTTPException(400,'图片编码或格式无效')
+        frame_id=secrets.token_hex(16);image_sha=hashlib.sha256(body['image'].encode()).hexdigest();backend_actions=[]
         if body.get('identity') is True:
-            if body.get('consent') is not True:raise HTTPException(400,'人脸识别需要本次明确授权确认')
             faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body['image'],result['detections'])
             if faces:
                 matched=await signed_backend(request,{'action':'MatchFaces','faces':faces,'consent':True})
-                if matched.get('__backend'):result['__backend']=matched['__backend']
+                if matched.get('__backend'):backend_actions.append(matched['__backend'])
                 for face in faces:result['detections'][face['index']]['identityQuality']='QualifiedUnmatched'
                 for person in matched.get('Matches',[]):
-                    if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:v for k,v in person.items() if k!='index'})
+                    if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:person[k] for k in ('subjectId','subjectName','identityQuality','similarity') if k in person})
+        if body.get('captureFaces') is True and result['valid']:
+            faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body['image'],result['detections'],True)
+            if faces:
+                captured=await signed_backend(request,{'action':'CaptureFaces','faces':faces,'consent':True,'valid':True,'session':body['session'],'sequence':body['sequence'],'time':body['time'],'frameId':frame_id,'imageSha256':image_sha,'galleryModel':'opencv-sface-2021dec-gallery-v1'})
+                if captured.get('__backend'):backend_actions.append(captured['__backend'])
+                for person in captured.get('Matches',[]):
+                    if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:person[k] for k in ('gallerySubjectId','gallerySubjectName') if k in person})
+                result['samplesAdded']=captured.get('samplesAdded',0)
+        if backend_actions:result['__backend']=backend_actions[0] if len(backend_actions)==1 else backend_actions
         result['elapsedMs']=round((time.monotonic()-started)*1000);result['time']=body.get('time')
-        if not isinstance(body.get('session'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',body['session']):raise HTTPException(400,'会话编号无效')
-        if type(body.get('sequence'))!=int or not 0<=body['sequence']<=2147483647:raise HTTPException(400,'帧序号无效')
-        if not isinstance(body.get('time'),(float,int)) or not math.isfinite(body['time']) or not 0<=body['time']<=1e9:raise HTTPException(400,'媒体时间无效')
-        observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'nodeVersion':NODE_VERSION,'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest()}
+        observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'nodeVersion':NODE_VERSION,'faceModel':result.get('faceModel'),'frameId':frame_id,'imageSha256':image_sha}
+        if 'samplesAdded' in result:observation['samplesAdded']=result['samplesAdded']
         if media_row:observation.update(assetId=media_row['id'],videoDuration=media_row['duration'])
         result['observation']=json.dumps(observation,ensure_ascii=False,separators=(',',':'))
         result['signature']=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),result['observation'].encode(),hashlib.sha256).digest()).decode()
@@ -494,13 +590,14 @@ async def detect(request:Request):
         for cached in list(REVIEW_FRAMES):
             if REVIEW_FRAMES[cached]['expires']<time.monotonic():REVIEW_FRAMES.pop(cached,None)
         while REVIEW_FRAMES and sum(len(v['image']) for v in REVIEW_FRAMES.values())+len(body['image'])>24*1024**2:REVIEW_FRAMES.pop(next(iter(REVIEW_FRAMES)))
-        frame_id=secrets.token_hex(16);REVIEW_FRAMES[frame_id]={'owner':owner,'image':body['image'],'expires':time.monotonic()+110}
+        REVIEW_FRAMES[frame_id]={'owner':owner,'image':body['image'],'expires':time.monotonic()+110}
         result['reviewFrameId']=frame_id
         return result
 
 @app.post('/review')
 async def review(request:Request):
     owner=await identity(request);body=await bounded_json(request)
+    if CONFIG.get('ollama') and CONFIG.get('behavior_mode','candidate')!='validated':raise HTTPException(409,'未验证行为模型请使用异步候选作业，不得写入正式行为统计')
     if REVIEW_LOCK.locked():raise HTTPException(429,'行为模型正在复核上一帧')
     original=body.get('observation','');signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),original.encode(),hashlib.sha256).digest()).decode()
     if not hmac.compare_digest(signature,str(body.get('signature',''))):raise HTTPException(400,'复核帧签名无效')
@@ -514,6 +611,28 @@ async def review(request:Request):
         frame.update(action='Review',detections=result['detections'],wallTimeMs=round(time.time()*1000))
         observation=json.dumps(frame,ensure_ascii=False,separators=(',',':'))
         return {'observation':observation,'signature':base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode(),'behaviorError':result.get('behaviorError'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
+
+def behavior_jobs():
+    if BEHAVIOR_JOBS is None:raise HTTPException(503,'行为作业服务未启动')
+    return BEHAVIOR_JOBS
+
+@app.post('/behavior-jobs')
+async def submit_behavior_job(request:Request):
+    owner=await identity(request);body=await bounded_json(request)
+    try:return JSONResponse(behavior_jobs().submit(owner,body),status_code=202,headers={'Cache-Control':'no-store'})
+    except BehaviorJobError as error:raise HTTPException(error.status_code,str(error))
+
+@app.get('/behavior-jobs/{job_id}')
+async def read_behavior_job(job_id:str,request:Request):
+    owner=await identity(request)
+    try:return JSONResponse(behavior_jobs().read(owner,job_id),headers={'Cache-Control':'no-store'})
+    except BehaviorJobError as error:raise HTTPException(error.status_code,str(error))
+
+@app.delete('/behavior-jobs/{job_id}')
+async def cancel_behavior_job(job_id:str,request:Request):
+    owner=await identity(request)
+    try:return JSONResponse(behavior_jobs().cancel(owner,job_id),headers={'Cache-Control':'no-store'})
+    except BehaviorJobError as error:raise HTTPException(error.status_code,str(error))
 
 @app.post('/faces/enroll')
 async def enroll_face(request:Request):
@@ -685,13 +804,13 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
     key=pathlib.Path(args.signing_key_file).read_text().strip()
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
-    CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,provider=args.provider,encoder=args.encoder)
+    CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,behavior_mode=args.behavior_mode,provider=args.provider,encoder=args.encoder)
     behavior_options(args.behavior_gpu_layers)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:

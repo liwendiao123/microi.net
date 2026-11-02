@@ -3,8 +3,9 @@ import argparse,json,pathlib,sys
 import server
 
 def arguments(config):
-    allowed={'data','model','api','tenant','signing_key_file','relay_credential_file','face_models','port','host','origins','imports','ollama','behavior_model','behavior_digest','behavior_gpu_layers','streams','provider','encoder'}
+    allowed={'data','model','api','tenant','signing_key_file','relay_credential_file','face_models','port','host','origins','imports','ollama','behavior_model','behavior_digest','behavior_gpu_layers','behavior_mode','streams','provider','encoder'}
     if not isinstance(config,dict) or set(config)-allowed:raise ValueError('节点配置包含未知字段')
+    if 'behavior_mode' in config and config['behavior_mode'] not in ('candidate','validated'):raise ValueError('行为模式必须为candidate或validated')
     for key in ('data','model','api','tenant','signing_key_file'):
         if not isinstance(config.get(key),str) or not config[key]:raise ValueError('节点配置缺少必填字段：'+key)
     result=[]
