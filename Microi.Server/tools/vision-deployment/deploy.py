@@ -103,8 +103,9 @@ services:
     tmpfs: ["/tmp:size=256m"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    depends_on: [behavior, media]
+    depends_on: [media]
   behavior:
+    profiles: [behavior]
     image: {OLLAMA}
     platform: linux/amd64
     restart: unless-stopped
@@ -264,8 +265,14 @@ def fetch_one(path, row):
 
 def fetch_models(args):
     root, _ = deployment(args.root)
+    include_behavior = getattr(args, 'include_behavior', False)
+    # 保留旧 --only vision 的调用兼容；--only all 不再隐式下载大型可选模型。
+    if getattr(args, 'only', None) == 'all' and not include_behavior:
+        raise ValueError('下载可选行为模型须显式指定 --include-behavior')
+    if getattr(args, 'only', None) == 'vision' and include_behavior:
+        raise ValueError('--only vision 与 --include-behavior 不能同时指定')
     for row in LOCK['models']:
-        if args.only == 'vision' and row['kind'] != 'vision':
+        if row['kind'] == 'behavior' and not include_behavior:
             continue
         print(row['file'] + ': ' + fetch_one(model_path(root, row), row), flush=True)
 
@@ -279,7 +286,7 @@ def docker(root, arguments, source=None):
 
 
 def check_owner(root, marker):
-    ids = docker(root, ['-f', str(root / 'compose.yaml'), 'ps', '-aq']).split()
+    ids = docker(root, ['--profile', 'behavior', '-f', str(root / 'compose.yaml'), 'ps', '-aq']).split()
     for container in ids:
         r = subprocess.run(['docker', 'inspect', '--format', '{{json .Config.Labels}}', container], capture_output=True, text=True, check=True, timeout=30)
         labels = json.loads(r.stdout)
@@ -313,9 +320,9 @@ def import_behavior(args):
     root, marker = deployment(args.root)
     rows = [row for row in LOCK['models'] if row['kind'] == 'behavior']
     if not all(verify(model_path(root, row), row) for row in rows):
-        raise ValueError('行为模型文件缺失或校验失败，请先 fetch-models')
+        raise ValueError('行为模型文件缺失或校验失败，请先 fetch-models --include-behavior')
     check_owner(root, marker)
-    base = ['-f', str(root / 'compose.yaml')]
+    base = ['--profile', 'behavior', '-f', str(root / 'compose.yaml')]
     prepare = [*base, '-f', str(root / 'compose.prepare.yaml')]
     # GGUF导入不会可靠推断Instruct模板；固定renderer并避免启动时清理尚未注册的blob。
     payload = {'model': LOCK['behaviorAlias'], 'files': {row['file']: 'sha256:' + row['sha256'] for row in rows}, 'renderer': 'qwen3-vl-instruct', 'parameters': {'stop': ['<|im_end|>']}, 'stream': False}
@@ -339,16 +346,49 @@ def import_behavior(args):
         docker(root, [*base, 'up', '-d', '--no-deps', 'behavior'])
 
 
+def evaluate_behavior_accuracy(evidence, model_digest):
+    """与应用 VisionAccuracy/1 保持同一计数口径，不信任手写汇总指标。"""
+    if not isinstance(evidence, dict) or evidence.get('modelDigest') != model_digest or evidence.get('protocol') != 'VisionAccuracy/1' or evidence.get('split') != 'holdout' or evidence.get('independentLabels') is not True:
+        raise ValueError('验收须为绑定模型摘要、独立标注的 VisionAccuracy/1 留出集')
+    rows = evidence.get('cases')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('验收缺少逐例真值与预测；旧汇总式回执不能启用行为能力')
+    capabilities = ('person', 'phoneUse', 'noHelmet', 'photography', 'unauthorizedEntry', 'workstationPresence')
+    identifiers = set()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get('id'), str) or not row['id'].strip() or row['id'] in identifiers:
+            raise ValueError('验收样本编号缺失或重复')
+        identifiers.add(row['id'])
+        if not isinstance(row.get('sourceSha256'), str) or not re.fullmatch(r'[a-f0-9]{64}', row['sourceSha256']) or not isinstance(row.get('group'), str) or not row['group'].strip():
+            raise ValueError('验收缺少原始素材摘要或场景分组')
+        if row.get('capability') not in capabilities or type(row.get('expected')) is not bool or 'predicted' not in row or (row['predicted'] is not None and type(row['predicted']) is not bool):
+            raise ValueError('验收标签或预测无效；未知须明确使用 null')
+    metrics = {}
+    for feature in ('noHelmet', 'phoneUse', 'photography'):
+        cases = [row for row in rows if row['capability'] == feature]
+        positive = sum(row['expected'] is True for row in cases)
+        negative = sum(row['expected'] is False for row in cases)
+        groups = len({row['group'] for row in cases})
+        if positive < 30 or negative < 30 or groups < 3:
+            raise ValueError('每项行为至少30正例、30反例和3组独立场景：' + feature)
+        tp = sum(row['expected'] is True and row['predicted'] is True for row in cases)
+        fp = sum(row['expected'] is False and row['predicted'] is True for row in cases)
+        tn = sum(row['expected'] is False and row['predicted'] is False for row in cases)
+        unknown = sum(row['predicted'] is None for row in cases)
+        values = {'accuracy': (tp + tn) / len(cases), 'precision': tp / (tp + fp) if tp + fp else 0, 'recall': tp / positive, 'specificity': tn / negative, 'coverage': 1 - unknown / len(cases)}
+        if any(value <= .9 for value in values.values()):
+            raise ValueError('行为准确率/精确率/召回率/特异度/覆盖率须全部超过90%：' + feature)
+        metrics[feature] = dict(values, positive=positive, negative=negative, groups=groups, unknown=unknown)
+    return metrics
+
+
 def enable_behavior(args):
     root, _ = deployment(args.root)
     imported = json.loads((root / 'behavior-import.json').read_text(encoding='utf-8'))
     evidence = json.loads(Path(args.acceptance).read_text(encoding='utf-8'))
-    if evidence.get('modelDigest') != imported['digest'] or evidence.get('passed') is not True or evidence.get('independentHoldout') is not True:
-        raise ValueError('验收回执须绑定模型摘要，并明确独立留出集通过')
-    for feature in ('helmet', 'phoneUse', 'photographing'):
-        metric = evidence.get('metrics', {}).get(feature, {})
-        if metric.get('positives', 0) < 1 or metric.get('negatives', 0) < 1 or any(type(metric.get(key)) not in (int, float) or not .9 < metric[key] <= 1 for key in ('accuracy', 'precision', 'recall', 'specificity', 'coverage')):
-            raise ValueError('行为验收指标不完整或未全部超过90%：' + feature)
+    if imported.get('model') != LOCK['behaviorAlias'] or imported.get('imported') is not True or not re.fullmatch(r'[a-f0-9]{64}', imported.get('digest', '')):
+        raise ValueError('行为模型导入回执无效')
+    evaluate_behavior_accuracy(evidence, imported['digest'])
     if args.gpu_layers is not None and not 0 <= args.gpu_layers <= 200:
         raise ValueError('GPU层数须为0至200')
     node_path = plain_path(root / 'runtime/private/node.json')
@@ -363,7 +403,7 @@ def enable_behavior(args):
     pending = node_path.with_name('node.pending.json')
     write_new(pending, json_text(node), True)
     pending.replace(node_path)
-    print('配置已启用通过验收的固定模型；执行 docker compose up -d --force-recreate vision 后生效。验收回执真实性仍由交付责任人负责。')
+    print('配置已启用通过验收的固定模型；在本编排执行 docker compose --profile behavior up -d behavior，再执行 docker compose --profile behavior up -d --force-recreate vision 后生效。验收真值和独立分组真实性仍由交付责任人负责。')
 
 
 def main():
@@ -372,14 +412,15 @@ def main():
     init = sub.add_parser('init')
     for key in ('root', 'api', 'tenant', 'origin', 'image'):
         init.add_argument('--' + key, required=True)
-    init.add_argument('--provider', choices=['cpu', 'cuda'], default='cuda')
+    init.add_argument('--provider', choices=['cpu', 'cuda'], default='cpu')
     init.add_argument('--relay-key-file')
     init.add_argument('--signing-key-file', help='已有租户必填：复用受保护文件中的同租户签名密钥，不生成第二把密钥')
     for command in ('fetch-models', 'import-behavior', 'enable-behavior'):
         child = sub.add_parser(command)
         child.add_argument('--root', required=True)
         if command == 'fetch-models':
-            child.add_argument('--only', choices=['vision', 'all'], default='all')
+            child.add_argument('--include-behavior', action='store_true', help='显式选装 Qwen GGUF 与视觉投影器；默认仅下载3个人员/身份模型')
+            child.add_argument('--only', choices=['vision', 'all'], help='旧参数兼容：all 仍须同时指定 --include-behavior')
         if command == 'enable-behavior':
             child.add_argument('--acceptance', required=True)
             child.add_argument('--gpu-layers', type=int)

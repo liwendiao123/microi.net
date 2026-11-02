@@ -1,9 +1,9 @@
 #!/bin/sh
-# NAS behavior import candidate; run only after prepare-nas.sh has completed.
+# Optional NAS behavior import; first run prepare-nas.sh fetch-models --include-behavior.
 # Host Docker orchestrates; the one-shot client has no Docker socket or Docker CLI.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.2
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.3
 [ "$(id -u)" -eq 0 ] || { echo 'Run as Linux root.' >&2; exit 1; }
 PROJECT=$(sed -n 's/^MICROI_VISION_PROJECT=//p' "$DATA/.env")
 INSTALLATION=$(sed -n 's/^MICROI_VISION_INSTALLATION=//p' "$DATA/.env")
@@ -11,19 +11,19 @@ printf '%s\n' "$PROJECT" | grep -Eq '^microi-vision-[0-9a-f]{12}$'
 printf '%s\n' "$INSTALLATION" | grep -Eq '^[0-9a-f]{32}$'
 
 base_compose() {
-  docker compose --project-directory "$DATA" -f "$DATA/compose.yaml" "$@"
+  docker compose --project-directory "$DATA" --env-file "$DATA/.env" --profile behavior -f "$DATA/compose.yaml" "$@"
 }
 verify_compose_scope() {
   if [ "${1:-base}" = prepare ]; then
-    effective=$(docker compose --project-directory "$DATA" -f "$DATA/compose.yaml" -f "$DATA/compose.prepare.yaml" config --format json) || return 1
+    effective=$(docker compose --project-directory "$DATA" --env-file "$DATA/.env" --profile behavior -f "$DATA/compose.yaml" -f "$DATA/compose.prepare.yaml" config --format json) || return 1
   else
     effective=$(base_compose config --format json) || return 1
   fi
   scope_code=$(cat <<'SCOPE_PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.2.zip').read_bytes()
-if len(raw)!=42170 or hashlib.sha256(raw).hexdigest()!='01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa':
+raw=(base/'deployment-1.9.3.zip').read_bytes()
+if len(raw)!=44615 or hashlib.sha256(raw).hexdigest()!='1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -37,7 +37,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')
@@ -73,7 +73,7 @@ SCOPE_PY
     --mount "type=bind,source=$INSTALLER,target=/installer-root,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python \
-    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10 \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f \
     -B -c "$scope_code"
 }
 
@@ -87,6 +87,25 @@ check_owner() {
       return 1
     }
   done
+}
+verify_behavior_models() {
+  docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i \
+    --platform linux/amd64 --user 0:0 --network none --cap-drop ALL \
+    --security-opt no-new-privileges:true --read-only \
+    --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
+    --mount "type=bind,source=$DATA,target=/deployment,readonly" \
+    --entrypoint python \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f \
+    -B - <<'VERIFY_PY'
+import importlib.util
+spec=importlib.util.spec_from_file_location('deploy','/installer/deploy.py')
+deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
+root,_=deploy.deployment('/deployment')
+rows=[row for row in deploy.LOCK['models'] if row['kind']=='behavior']
+if not all(deploy.verify(deploy.model_path(root,row),row) for row in rows):
+    raise SystemExit('Optional behavior models missing or invalid. Run prepare-nas.sh fetch-models --include-behavior. No services changed.')
+print('Optional behavior model bytes/SHA-256 verified before service changes.')
+VERIFY_PY
 }
 restore_readonly() {
   verify_compose_scope || return 1
@@ -102,11 +121,12 @@ restore_readonly() {
 verify_compose_scope || exit 1
 verify_compose_scope prepare || exit 1
 check_owner || exit 1
+verify_behavior_models || exit 1
 trap 'exit_status=$?; trap - 0 HUP INT TERM; if ! restore_readonly; then exit_status=1; fi; exit "$exit_status"' 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-docker compose --project-directory "$DATA" \
+docker compose --project-directory "$DATA" --env-file "$DATA/.env" --profile behavior \
   -f "$DATA/compose.yaml" -f "$DATA/compose.prepare.yaml" \
   up -d --no-deps behavior
 check_owner || exit 1

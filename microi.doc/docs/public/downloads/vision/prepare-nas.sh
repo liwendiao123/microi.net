@@ -1,10 +1,10 @@
 #!/bin/sh
-# Microi NAS preparation candidate. CPU only. No host Python or Docker socket.
-# Never starts vision/media/behavior services. Source ZIP and CPU image are pinned.
+# Microi NAS preparation. CPU only. No host Python or Docker socket.
+# Never starts resident services. Default: three vision weights; Qwen is explicit opt-in.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.2
-IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.3
+IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 check_paths() {
   [ "$(id -u)" -eq 0 ] || fail 'Run as Linux root (sudo -i).'
@@ -42,9 +42,9 @@ docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i --platform linux/am
   --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, io, json, os, pathlib, stat, urllib.request, zipfile
 base = pathlib.Path('/installer')
-url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.2/202611/microi-vision-server-1_9_2.zip'
-size = 42170
-expected = '01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa'
+url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.3/202611/microi-vision-server-1_9_3.zip'
+size = 44615
+expected = '1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a'
 if any(base.iterdir()):
     raise SystemExit('Installer directory must be empty; existing files retained.')
 with urllib.request.urlopen(url, timeout=60) as response:
@@ -76,9 +76,9 @@ with zipfile.ZipFile(io.BytesIO(body)) as archive:
         expected_names.add(name)
     if expected_names != set(names) or archive.testzip() is not None:
         raise SystemExit('Bundle contents/CRC mismatch.')
-    with (base / 'deployment-1.9.2.zip').open('xb') as target:
+    with (base / 'deployment-1.9.3.zip').open('xb') as target:
         target.write(body)
-    os.chmod(base / 'deployment-1.9.2.zip', 0o600)
+    os.chmod(base / 'deployment-1.9.3.zip', 0o600)
     for item in items:
         target = base.joinpath(*pathlib.PurePosixPath(item.filename).parts)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -145,15 +145,20 @@ PY
 }
 
 fetch_models() {
+if [ "$INCLUDE_BEHAVIOR" = true ]; then
+  set -- --include-behavior
+else
+  set -- --only vision
+fi
 docker run --rm --memory 128m --memory-swap 128m --cpus 1 --platform linux/amd64 --user 0:0 \
   --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges:true --read-only \
   --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
   --mount "type=bind,source=$DATA,target=/deployment" \
-  --entrypoint python "$IMAGE" -B /installer/deploy.py fetch-models --root /deployment
+  --entrypoint python "$IMAGE" -B /installer/deploy.py fetch-models --root /deployment "$@"
 }
 
 validate_installation() {
-  [ -f "$INSTALLER/deployment-1.9.2.zip" ] || fail 'Pinned deployment archive is missing.'
+  [ -f "$INSTALLER/deployment-1.9.3.zip" ] || fail 'Pinned deployment archive is missing.'
   [ -f "$DATA/deployment.json" ] && [ -f "$DATA/.env" ] || fail 'Installation marker/.env missing; no automatic initialization or overwrite.'
   docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i --platform linux/amd64 --user 0:0 --network none \
     --cap-drop ALL --security-opt no-new-privileges:true --read-only \
@@ -162,8 +167,8 @@ validate_installation() {
     --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.2.zip').read_bytes()
-if len(raw)!=42170 or hashlib.sha256(raw).hexdigest()!='01c5ac1e3cb99a2665fd6a8dc8cbcdf1b95e6de7b9b9b6b2f9357c42d21558aa':
+raw=(base/'deployment-1.9.3.zip').read_bytes()
+if len(raw)!=44615 or hashlib.sha256(raw).hexdigest()!='1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -177,7 +182,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.2@sha256:3482e10805ddc515b9eb46e68b149e11da4fc23cc1b9a453fc1575b882219d10'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')
@@ -192,7 +197,12 @@ print('Pinned installer and CPU installation marker verified; no configuration c
 PY
 }
 
-[ "$#" -le 1 ] || fail 'Usage: sh prepare-nas.sh [prepare|fetch-models]'
+[ "$#" -le 2 ] || fail 'Usage: sh prepare-nas.sh [prepare|fetch-models] [--include-behavior]'
+INCLUDE_BEHAVIOR=false
+if [ "$#" -eq 2 ]; then
+  [ "$2" = --include-behavior ] || fail 'Only --include-behavior is accepted as an option.'
+  INCLUDE_BEHAVIOR=true
+fi
 case "${1:-prepare}" in
   prepare)
     check_paths
@@ -209,7 +219,7 @@ case "${1:-prepare}" in
     write_compose_environment
     validate_installation
     fetch_models
-    printf '%s\n' 'Preparation complete. Behavior remains disabled. No resident service was started.'
+    printf '%s\n' 'Preparation complete. Default deployment starts only vision and media. Behavior remains disabled; no resident service was started.'
     printf '%s\n' 'Compose and non-secret .env are in /volume1/docker/microi-vision.'
     ;;
   fetch-models)
@@ -219,9 +229,10 @@ case "${1:-prepare}" in
     fetch_models
     ;;
   -h|--help)
-    printf '%s\n' 'Usage: sh prepare-nas.sh [prepare|fetch-models]'
-    printf '%s\n' 'prepare: fresh CPU installation, interactive origins/tenant and hidden credentials, then fixed model download.'
+    printf '%s\n' 'Usage: sh prepare-nas.sh [prepare|fetch-models] [--include-behavior]'
+    printf '%s\n' 'prepare: fresh CPU installation, interactive origins/tenant and hidden credentials, then three vision model downloads.'
     printf '%s\n' 'fetch-models: validate the existing pinned installation and resume downloads without replacing configuration.'
+    printf '%s\n' '--include-behavior: also download optional Qwen weights; does not start or enable behavior recognition.'
     ;;
   *) fail 'Unknown command. Use prepare or fetch-models.' ;;
 esac

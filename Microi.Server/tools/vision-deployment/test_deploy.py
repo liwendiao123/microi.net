@@ -38,7 +38,7 @@ class PreparationTests(unittest.TestCase):
             deploy.initialize(self.args)
         return output.getvalue()
 
-    def test_initialization_has_three_services_and_no_behavior_enabled(self):
+    def test_initialization_defines_two_default_services_and_optional_behavior(self):
         output = self.init()
         node = json.loads((self.root / 'runtime/private/node.json').read_text())
         compose = (self.root / 'compose.yaml').read_text()
@@ -46,6 +46,9 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(compose.count('    platform: linux/amd64'), 3)
         self.assertEqual(compose.count('    gpus: all'), 2)
         self.assertIn('OLLAMA_NOPRUNE: "true"', compose)
+        self.assertIn('    depends_on: [media]', compose)
+        self.assertIn('  behavior:\n    profiles: [behavior]', compose)
+        self.assertNotIn('depends_on: [behavior', compose)
         self.assertIn('./runtime/ollama-models:/models:ro', compose)
         self.assertNotIn(self.key.read_text(), compose + output)
         secret = (self.root / 'runtime/private/signing.key').read_text()
@@ -137,6 +140,37 @@ class PreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '模型锁'):
             deploy.deployment(str(self.root))
 
+    def test_old_marker_is_read_without_rewriting_configuration(self):
+        self.init()
+        paths = [self.root / name for name in ('deployment.json', 'compose.yaml', 'runtime/private/node.json')]
+        before = [path.read_bytes() for path in paths]
+        root, marker = deploy.deployment(str(self.root))
+        self.assertEqual(root, self.root)
+        self.assertEqual(marker['schemaVersion'], 1)
+        self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_default_fetch_only_downloads_three_vision_models(self):
+        self.init()
+        with patch.object(deploy, 'fetch_one', return_value='reused') as fetch, contextlib.redirect_stdout(io.StringIO()):
+            deploy.fetch_models(self.args)
+        self.assertEqual(len(fetch.call_args_list), 3)
+        self.assertTrue(all(call.args[1]['kind'] == 'vision' for call in fetch.call_args_list))
+
+    def test_explicit_behavior_opt_in_downloads_five_models(self):
+        self.init()
+        self.args.include_behavior = True
+        with patch.object(deploy, 'fetch_one', return_value='reused') as fetch, contextlib.redirect_stdout(io.StringIO()):
+            deploy.fetch_models(self.args)
+        self.assertEqual(len(fetch.call_args_list), 5)
+        self.assertEqual(sum(call.args[1]['kind'] == 'behavior' for call in fetch.call_args_list), 2)
+
+    def test_legacy_all_requires_explicit_behavior_opt_in(self):
+        self.init()
+        self.args.only = 'all'
+        with patch.object(deploy, 'fetch_one') as fetch, self.assertRaisesRegex(ValueError, 'include-behavior'):
+            deploy.fetch_models(self.args)
+        fetch.assert_not_called()
+
     def test_import_failure_restores_read_only_mount(self):
         self.init()
         calls = []
@@ -151,6 +185,7 @@ class PreparationTests(unittest.TestCase):
         self.assertIn('compose.prepare.yaml', ' '.join(calls[0]))
         self.assertNotIn('compose.prepare.yaml', ' '.join(calls[-1]))
         self.assertEqual(calls[-1][-4:], ['up', '-d', '--no-deps', 'behavior'])
+        self.assertEqual(calls[0][:2], ['--profile', 'behavior'])
 
     def test_import_client_waits_for_readiness_before_create(self):
         payload = {'model': deploy.LOCK['behaviorAlias']}
@@ -170,7 +205,7 @@ class PreparationTests(unittest.TestCase):
 
     def test_enable_refuses_unvalidated_receipt(self):
         self.init()
-        (self.root / 'behavior-import.json').write_text(json.dumps({'model': deploy.LOCK['behaviorAlias'], 'digest': 'a' * 64}))
+        (self.root / 'behavior-import.json').write_text(json.dumps({'model': deploy.LOCK['behaviorAlias'], 'digest': 'a' * 64, 'imported': True}))
         evidence = self.base / 'acceptance.json'
         evidence.write_text(json.dumps({'modelDigest': 'a' * 64, 'passed': True, 'independentHoldout': False}))
         self.args.acceptance = str(evidence)
@@ -182,10 +217,9 @@ class PreparationTests(unittest.TestCase):
 
     def test_enable_pins_validated_digest_and_preserves_backup(self):
         self.init()
-        (self.root / 'behavior-import.json').write_text(json.dumps({'model': deploy.LOCK['behaviorAlias'], 'digest': 'a' * 64}))
-        metric = {'positives': 120, 'negatives': 120, 'accuracy': .96, 'precision': .96, 'recall': .96, 'specificity': .96, 'coverage': .96}
+        (self.root / 'behavior-import.json').write_text(json.dumps({'model': deploy.LOCK['behaviorAlias'], 'digest': 'a' * 64, 'imported': True}))
         evidence = self.base / 'acceptance.json'
-        evidence.write_text(json.dumps({'modelDigest': 'a' * 64, 'passed': True, 'independentHoldout': True, 'metrics': {name: metric for name in ('helmet', 'phoneUse', 'photographing')}}))
+        evidence.write_text(json.dumps(self.acceptance()))
         self.args.acceptance = str(evidence)
         self.args.gpu_layers = 16
         with contextlib.redirect_stdout(io.StringIO()):
@@ -195,6 +229,47 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(node['behavior_digest'], 'a' * 64)
         self.assertEqual(node['behavior_gpu_layers'], 16)
         self.assertNotIn('ollama', previous)
+
+    @staticmethod
+    def acceptance():
+        # 合成样本只验证门禁代码，绝不作为真实模型验收回执。
+        rows = []
+        for name in ('noHelmet', 'phoneUse', 'photography'):
+            for index in range(60):
+                rows.append({'id': name + str(index), 'capability': name, 'sourceSha256': str(index % 3) * 64, 'group': 'group-' + str(index % 3), 'expected': index < 30, 'predicted': index < 30})
+        return {'protocol': 'VisionAccuracy/1', 'modelDigest': 'a' * 64, 'split': 'holdout', 'independentLabels': True, 'cases': rows}
+
+    def test_acceptance_rejects_small_or_single_group_dataset(self):
+        for mutate in (
+            lambda evidence: evidence.update(cases=evidence['cases'][1:]),
+            lambda evidence: [row.update(group='same') for row in evidence['cases']],
+            lambda evidence: evidence.update(independentLabels=False),
+            lambda evidence: evidence.update(modelDigest='b' * 64),
+            lambda evidence: evidence['cases'][0].update(id=evidence['cases'][1]['id']),
+            lambda evidence: evidence['cases'][0].update(sourceSha256=''),
+            lambda evidence: evidence['cases'][0].update(predicted=1),
+        ):
+            evidence = self.acceptance()
+            mutate(evidence)
+            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+                deploy.evaluate_behavior_accuracy(evidence, 'a' * 64)
+
+    def test_unknown_and_exact_ninety_percent_cannot_pass(self):
+        evidence = self.acceptance()
+        for row in evidence['cases'][:3]:
+            row['predicted'] = None
+        with self.assertRaisesRegex(ValueError, '90%'):
+            deploy.evaluate_behavior_accuracy(evidence, 'a' * 64)
+        evidence['cases'][2]['predicted'] = True
+        metric = deploy.evaluate_behavior_accuracy(evidence, 'a' * 64)['noHelmet']
+        self.assertEqual(metric['unknown'], 2)
+        self.assertAlmostEqual(metric['recall'], 28 / 30)
+        self.assertAlmostEqual(metric['coverage'], 58 / 60)
+
+    def test_legacy_aggregate_one_positive_one_negative_cannot_enable(self):
+        evidence = {'modelDigest': 'a' * 64, 'passed': True, 'independentHoldout': True, 'metrics': {name: {'positives': 1, 'negatives': 1, 'accuracy': 1, 'precision': 1, 'recall': 1, 'specificity': 1, 'coverage': 1} for name in ('helmet', 'phoneUse', 'photographing')}}
+        with self.assertRaises(ValueError):
+            deploy.evaluate_behavior_accuracy(evidence, 'a' * 64)
 
     def test_symlink_deployment_root_rejected(self):
         target = self.base / 'target'
