@@ -609,14 +609,14 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: #f5f7fa;
+  background: transparent;
 }
 
 .back-icon {
   font-size: 44rpx;
-  color: #333;
-  font-weight: 300;
+  /* 覆盖全局返回图标的次要文字色，保证无底色时箭头清晰可见。 */
+  color: var(--mci-text-primary, #18313d) !important;
+  font-weight: 500;
   margin-top: -4rpx;
 }
 
