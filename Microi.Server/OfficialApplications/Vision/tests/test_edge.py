@@ -177,7 +177,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_face_actions_use_separate_authorized_backend_engines(self):
         from types import SimpleNamespace
         async def identity(_):return 'owner-a'
-        edge.identity=identity;client=AsyncMock();response=Mock();response.json.return_value={'Code':1,'Data':{'samplesAdded':0}}
+        edge.identity=identity;client=AsyncMock();response=Mock();response.status_code=200;response.json.return_value={'Code':1,'Data':{'samplesAdded':0}}
         client.post.return_value=response;context=AsyncMock();context.__aenter__.return_value=client
         request=SimpleNamespace(scope={},headers={'authorization':'Bearer synthetic-test-only'})
         with patch.dict(edge.CONFIG,{'api':'https://platform.test','signing_key':'test-only-key'}),patch.object(edge.httpx,'AsyncClient',return_value=context):
@@ -185,6 +185,65 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(client.post.call_args.args[0],'https://platform.test/apiengine/platform-vision-runtime')
             await edge.signed_backend(request,{'action':'MatchFaces','consent':True})
             self.assertEqual(client.post.call_args.args[0],'https://platform.test/apiengine/platform-vision-monitor')
+
+    async def test_direct_capture_classifies_only_trusted_operational_receipts(self):
+        from types import SimpleNamespace
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;client=AsyncMock();context=AsyncMock();context.__aenter__.return_value=client
+        request=SimpleNamespace(scope={},headers={'authorization':'Bearer synthetic-test-only'})
+        failure={'Protocol':'VisionCaptureFailure/1','Kind':'Operational'}
+        with patch.dict(edge.CONFIG,{'api':'https://platform.test','signing_key':'test-only-key'}),patch.object(edge.httpx,'AsyncClient',return_value=context):
+            client.post.return_value=httpx.Response(200,json={'Code':0,'Msg':'private diagnostic','DataAppend':{'CaptureFailure':failure}})
+            with self.assertRaises(edge.CaptureArchiveUnavailable):await edge.signed_backend(request,{'action':'CaptureFaces'})
+            for status,body,expected in [(401,{'Code':0},401),(403,{'Code':0},403),(500,{'Code':0,'DataAppend':{'CaptureFailure':failure}},502),
+                    (200,{'Code':1001,'DataAppend':{'CaptureFailure':failure}},401),(200,{'Code':1002},403),
+                    (200,{'Code':0,'Msg':'private diagnostic'},400),(200,{'Code':0,'DataAppend':{'CaptureFailure':{**failure,'Kind':'Rejected'}}},400),
+                    (200,{'Code':0,'DataAppend':{'CaptureFailure':{**failure,'Protocol':'other'}}},400),(200,{'Code':False,'DataAppend':{'CaptureFailure':failure}},502),
+                    (200,{'Code':1,'Data':'invalid'},502),(200,[],502)]:
+                with self.subTest(status=status,body=body):
+                    client.post.return_value=httpx.Response(status,json=body)
+                    with self.assertRaises(edge.HTTPException) as denied:await edge.signed_backend(request,{'action':'CaptureFaces'})
+                    self.assertEqual(denied.exception.status_code,expected);self.assertNotIn('private diagnostic',denied.exception.detail)
+            client.post.return_value=httpx.Response(200,text='<html>login</html>')
+            with self.assertRaises(edge.HTTPException):await edge.signed_backend(request,{'action':'CaptureFaces'})
+            match={'index':0,'gallerySubjectId':'gallery-a','gallerySubjectName':'name'}
+            for data in [{'__backend':{'Observation':'private-crop'}},{'Matches':[{**match,'gallerySubjectName':{'embedding':[1]*128}}]},
+                    {'Matches':[{**match,'gallerySubjectName':'x'*201}]},{'Matches':[dict(match,index=i) for i in range(9)]},
+                    {'Matches':[match,match]},{'samplesAdded':2},{'samplesAdded':True}]:
+                client.post.return_value=httpx.Response(200,json={'Code':1,'Data':data})
+                with self.assertRaises(edge.HTTPException) as denied:await edge.signed_backend(request,{'action':'CaptureFaces'})
+                self.assertEqual(denied.exception.status_code,502);self.assertNotIn('private-crop',denied.exception.detail)
+            client.post.side_effect=httpx.ReadTimeout('unknown commit status')
+            with self.assertRaises(httpx.ReadTimeout):await edge.signed_backend(request,{'action':'CaptureFaces'})
+
+    async def test_direct_archive_failure_preserves_real_face_frame_and_signed_observation(self):
+        import copy,json,hmac
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        person={'label':'person','score':.98,'box':{'x':.2,'y':.2,'w':.4,'h':.6},'faceBox':{'x':.3,'y':.25,'w':.2,'h':.2},'identityQuality':'Unknown'}
+        result={'detections':[person],'valid':True,'model':'test-person','faceModel':edge.FACE_DETECTION_MODEL}
+        with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=copy.deepcopy(result)),patch.object(edge,'extract_faces',return_value=[{'index':0,'cropBase64':'private-crop','embedding':[1]*128}]),patch.object(edge,'signed_backend',side_effect=edge.CaptureArchiveUnavailable):
+            response=await self.client.post('/detect',json={'session':'capture-test','sequence':9,'time':3.5,'image':'frame','captureFaces':True,'consent':True})
+        self.assertEqual(response.status_code,200);data=response.json();frame=json.loads(data['observation'])
+        try:
+            self.assertEqual(frame['detections'],[person]);self.assertTrue(frame['valid']);self.assertEqual(frame['sequence'],9);self.assertEqual(frame['time'],3.5)
+            self.assertEqual(frame['captureStatus'],'Failed');self.assertEqual(frame['samplesAdded'],0);self.assertEqual(data['captureStatus'],'Failed')
+            self.assertIn('人员识别继续',data['captureError']);self.assertNotIn('private-crop',str(data));self.assertNotIn('embedding',str(data));self.assertNotIn('__backend',data)
+            self.assertEqual(data['signature'],base64.b64encode(hmac.new(b'private-contract-key',data['observation'].encode(),hashlib.sha256).digest()).decode())
+            self.assertEqual(edge.REVIEW_FRAMES[data['reviewFrameId']]['owner'],'owner-a')
+        finally:edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
+
+    async def test_direct_capture_security_and_unclassified_failures_never_return_a_success_frame(self):
+        import copy
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        result={'detections':[{'label':'person','score':.98,'box':{'x':.1,'y':.1,'w':.3,'h':.6}}],'valid':True,'model':'test-person'}
+        before=set(edge.REVIEW_FRAMES)
+        for error in [edge.HTTPException(401,'denied'),edge.HTTPException(403,'denied'),edge.HTTPException(400,'invalid signature')]:
+            with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=copy.deepcopy(result)),patch.object(edge,'extract_faces',return_value=[{'index':0}]),patch.object(edge,'signed_backend',side_effect=error):
+                response=await self.client.post('/detect',json={'session':'capture-test','sequence':1,'time':0,'image':'frame','captureFaces':True,'consent':True})
+            self.assertEqual(response.status_code,error.status_code);self.assertNotIn('observation',response.json())
+        self.assertEqual(set(edge.REVIEW_FRAMES),before)
     async def test_async_candidate_http_returns_promptly_enforces_owner_and_cancellation(self):
         import json,hmac
         started=asyncio.Event();finish=asyncio.Event()
@@ -265,6 +324,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             person=json.loads(data['observation'])['detections'][0]
             self.assertEqual(person['gallerySubjectId'],'gallery-1');self.assertEqual(person['identityQuality'],'Unknown')
             self.assertNotIn('subjectId',person);self.assertNotIn('embedding',str(data));self.assertEqual(json.loads(data['observation'])['samplesAdded'],1)
+            self.assertEqual(data['captureStatus'],'Completed');self.assertEqual(json.loads(data['observation'])['captureStatus'],'Completed')
         finally:edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
     async def test_normal_detection_signs_face_coordinates_without_identity_or_embeddings(self):
         import hmac,json,numpy as np
@@ -291,7 +351,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             result=(await self.client.get('/health')).json()
             self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
             self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
-            self.assertEqual(result['nodeVersion'],'1.9.5')
+            self.assertEqual(result['nodeVersion'],'1.9.6')
         with patch.dict(edge.CONFIG,{},clear=True):
             self.assertIsNone((await self.client.get('/health')).json()['model'])
     async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
@@ -307,7 +367,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detected.status_code,200)
             result=detected.json();frame=json.loads(result['observation'])
             self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
-            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.5')
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.6')
             signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
             self.assertEqual(result['signature'],signature(result['observation']))
             review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}

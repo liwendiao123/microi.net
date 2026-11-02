@@ -154,8 +154,12 @@ function finishResponse(meta, response) {
       var actionReply;
       if(task.Action==='CaptureFaces'){
         // 不传第三参：原生ApiEngine为图库另建事务，失败会独立回滚，不影响已验签的人员帧。
-        try{actionReply=V8.ApiEngine.Run('platform-vision-runtime',task);}catch(archiveError){actionReply=null;}
-        if(!actionReply||Number(actionReply.Code)!==1){body.captureError='人脸归档未完成，人员识别继续；请检查后台归档配置。';body.captureStatus='Failed';body.samplesAdded=0;observation.captureStatus='Failed';observation.samplesAdded=0;continue;}
+        try{actionReply=V8.ApiEngine.Run('platform-vision-runtime',task);}catch(archiveError){throw Error('人脸归档服务未返回可信回执');}
+        if(!actionReply||Number(actionReply.Code)!==1){
+          var captureFailure=actionReply&&actionReply.DataAppend&&actionReply.DataAppend.CaptureFailure;
+          if(!actionReply||actionReply.Code!==0||!captureFailure||captureFailure.Protocol!=='VisionCaptureFailure/1'||captureFailure.Kind!=='Operational')throw Error('人脸归档授权、签名或请求校验失败');
+          body.captureError='人脸归档未完成，人员识别继续；请检查后台归档配置。';body.captureStatus='Failed';body.samplesAdded=0;observation.captureStatus='Failed';observation.samplesAdded=0;continue;
+        }
         body.captureStatus='Completed';observation.captureStatus='Completed';
       }else actionReply=V8.ApiEngine.Run('platform-vision-monitor',task);
       if(!actionReply||actionReply.Code!==1)throw Error((actionReply&&actionReply.Msg)||'人员核验未完成');

@@ -24,7 +24,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.5'
+NODE_VERSION='1.9.6'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -212,6 +212,23 @@ def attach_visible_faces(detections,faces):
             detections.append({'label':'person','score':face['score'],'box':dict(box),'faceBox':dict(box),'faceScore':face['score'],'evidenceKind':'face','helmet':None,'phoneUse':None,'photographing':None,'behaviorScore':None,'identityQuality':'Unknown'})
     return detections
 
+class CaptureArchiveUnavailable(Exception):
+    """Only the trusted archive runtime may attest an operational failure."""
+
+
+def validate_capture_receipt(data):
+    # 直连回执只能提供最小图库关联，不能恢复中继专用的私有动作出口。
+    if not isinstance(data,dict) or '__backend' in data:raise HTTPException(502,'人脸归档回执格式无效')
+    added=data.get('samplesAdded',0);matches=data.get('Matches',[])
+    if type(added)!=int or not 0<=added<=1 or not isinstance(matches,list) or len(matches)>8:raise HTTPException(502,'人脸归档回执格式无效')
+    seen=set()
+    for person in matches:
+        if not isinstance(person,dict) or type(person.get('index'))!=int or not 0<=person['index']<=99 or person['index'] in seen:raise HTTPException(502,'人脸归档匹配索引无效')
+        if any(not isinstance(person.get(key),str) or not 0<len(person[key])<=limit for key,limit in (('gallerySubjectId',100),('gallerySubjectName',200))):raise HTTPException(502,'人脸归档匹配字段无效')
+        seen.add(person['index'])
+    return added,matches
+
+
 async def signed_backend(request,payload):
     payload.update(owner=await identity(request),tenant=CONFIG['tenant'],wallTimeMs=round(time.time()*1000),model='opencv-sface-2021dec')
     observation=json.dumps(payload,ensure_ascii=False,separators=(',',':'));signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode()
@@ -220,8 +237,24 @@ async def signed_backend(request,payload):
     engine='platform-vision-runtime' if payload['action']=='CaptureFaces' else 'platform-vision-monitor'
     async with httpx.AsyncClient(timeout=30) as client:
         r=await client.post(CONFIG['api']+'/apiengine/'+engine,headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
-    body=r.json()
-    if body.get('Code')!=1:raise HTTPException(400,body.get('Msg','人脸模板服务失败'))
+    if payload['action']=='CaptureFaces':
+        # 身份/签名/协议错误不能被归档容错吞掉。旧接口没有结构化分类时保持拒绝。
+        if r.status_code in (401,403):raise HTTPException(r.status_code,'人脸归档身份或权限校验失败')
+        if r.status_code!=200:raise HTTPException(502,'人脸归档服务未返回可信回执')
+        try:body=r.json()
+        except ValueError:raise HTTPException(502,'人脸归档回执格式无效') from None
+        if not isinstance(body,dict):raise HTTPException(502,'人脸归档回执格式无效')
+        if type(body.get('Code'))!=int:raise HTTPException(502,'人脸归档回执格式无效')
+        if body.get('Code') in (1001,1002):raise HTTPException(401 if body['Code']==1001 else 403,'人脸归档身份或权限校验失败')
+        if body.get('Code')!=1:
+            append=body.get('DataAppend');failure=append.get('CaptureFailure') if isinstance(append,dict) else None
+            if body.get('Code')==0 and isinstance(failure,dict) and failure.get('Protocol')=='VisionCaptureFailure/1' and failure.get('Kind')=='Operational':
+                raise CaptureArchiveUnavailable()
+            raise HTTPException(400,'人脸归档授权、签名或请求校验失败')
+        validate_capture_receipt(body.get('Data'))
+    else:
+        body=r.json()
+        if body.get('Code')!=1:raise HTTPException(400,body.get('Msg','人脸模板服务失败'))
     return body.get('Data') or {}
 
 def decode_image(encoded):
@@ -574,15 +607,25 @@ async def detect(request:Request):
         if body.get('captureFaces') is True and result['valid']:
             faces=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,body['image'],result['detections'],True)
             if faces:
-                captured=await signed_backend(request,{'action':'CaptureFaces','faces':faces,'consent':True,'valid':True,'session':body['session'],'sequence':body['sequence'],'time':body['time'],'frameId':frame_id,'imageSha256':image_sha,'galleryModel':'opencv-sface-2021dec-gallery-v1'})
-                if captured.get('__backend'):backend_actions.append(captured['__backend'])
-                for person in captured.get('Matches',[]):
-                    if type(person.get('index'))==int and 0<=person['index']<len(result['detections']):result['detections'][person['index']].update({k:person[k] for k in ('gallerySubjectId','gallerySubjectName') if k in person})
-                result['samplesAdded']=captured.get('samplesAdded',0)
+                try:
+                    captured=await signed_backend(request,{'action':'CaptureFaces','faces':faces,'consent':True,'valid':True,'session':body['session'],'sequence':body['sequence'],'time':body['time'],'frameId':frame_id,'imageSha256':image_sha,'galleryModel':'opencv-sface-2021dec-gallery-v1'})
+                except CaptureArchiveUnavailable:
+                    result.update(captureStatus='Failed',captureError='人脸归档未完成，人员识别继续；请检查后台归档配置。',samplesAdded=0)
+                else:
+                    if captured.get('__backend'):
+                        if not request.scope.get('vision_relay_actor'):raise HTTPException(502,'直连人脸归档回执含非预期私有动作')
+                        backend_actions.append(captured['__backend'])
+                    else:
+                        added,matches=validate_capture_receipt(captured)
+                        for person in matches:
+                            if not isinstance(person,dict) or type(person.get('index'))!=int or not 0<=person['index']<len(result['detections']) or result['detections'][person['index']]['label']!='person':raise HTTPException(502,'人脸归档匹配索引无效')
+                            result['detections'][person['index']].update({k:person[k] for k in ('gallerySubjectId','gallerySubjectName') if k in person})
+                        result.update(captureStatus='Completed',samplesAdded=added)
         if backend_actions:result['__backend']=backend_actions[0] if len(backend_actions)==1 else backend_actions
         result['elapsedMs']=round((time.monotonic()-started)*1000);result['time']=body.get('time')
         observation={'owner':owner,'tenant':CONFIG['tenant'],'session':body['session'],'sequence':body['sequence'],'time':body['time'],'wallTimeMs':round(time.time()*1000),'detections':result['detections'],'valid':result['valid'],'discontinuity':body.get('discontinuity') is True,'model':result['model'],'nodeVersion':NODE_VERSION,'faceModel':result.get('faceModel'),'frameId':frame_id,'imageSha256':image_sha}
         if 'samplesAdded' in result:observation['samplesAdded']=result['samplesAdded']
+        if 'captureStatus' in result:observation['captureStatus']=result['captureStatus']
         if media_row:observation.update(assetId=media_row['id'],videoDuration=media_row['duration'])
         result['observation']=json.dumps(observation,ensure_ascii=False,separators=(',',':'))
         result['signature']=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),result['observation'].encode(),hashlib.sha256).digest()).decode()
