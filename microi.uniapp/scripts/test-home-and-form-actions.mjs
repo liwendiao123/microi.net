@@ -103,7 +103,7 @@ test('实际首页目录的全部入口均绑定后台菜单权限，包括原�
 function loadingHome({ permission = async () => true, modules = async () => [], dynamic = false, entryCount = 9 } = {}) {
   let user = { Id: 'user-1', Name: '销售' }
   const scope = {
-    themeMixin: {}, appConfig: {},
+    themeMixin: {}, appConfig: {}, tenantRuntime: {},
     businessGroups: [{ key: 'service', items: Array.from({ length: entryCount }, (_, index) => ({ key: `entry-${index}` })) }],
     canOpenBusinessEntry: permission, loadAccessibleModuleGroups: modules,
     getUser: () => user, getToken: () => user.Id ? 'session-token' : '', removeToken() {},

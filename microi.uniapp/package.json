@@ -42,7 +42,7 @@
     "check:share": "node scripts/check-share-policy.js",
     "check:share:build": "node scripts/check-built-share-hooks.cjs",
     "check:view-schema": "node scripts/check-view-schema.mjs",
-    "check:field-roles": "node scripts/check-native-field-role-visibility.mjs && node --test scripts/test-home-and-form-actions.mjs",
+    "check:field-roles": "node scripts/check-native-field-role-visibility.mjs && node --test scripts/test-home-and-form-actions.mjs tests/workspace-notices.test.mjs",
     "check:menu-resolution": "node scripts/check-menu-resolution.mjs",
     "check:card-fields": "node scripts/test-card-field-display.mjs && node --test scripts/test-directory-card-config.mjs scripts/test-home-header-safe-area.mjs",
     "check:mall-product-params": "node --test scripts/test-mall-product-params.mjs scripts/test-mall-detail-navigation.mjs",

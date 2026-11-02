@@ -56,6 +56,14 @@
       @refresherrefresh="refreshAll"
     >
       <view class="home-content">
+        <view v-if="workspaceNotices.length" class="workspace-notices">
+          <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
+            <view class="workspace-notice__count"><text>{{ compactNumber(notice.count) }}</text></view>
+            <view class="workspace-notice__copy"><text class="workspace-notice__title">{{ notice.title }}</text><text class="workspace-notice__detail">{{ notice.detail }}</text></view>
+            <text class="workspace-notice__arrow">›</text>
+          </view>
+        </view>
+        <view v-if="workspaceNoticesError" class="home-permission-note" @tap="loadWorkspaceNotices"><text>待办提醒更新失败</text><text>↻ 重试</text></view>
         <!-- #ifdef MP-WEIXIN -->
         <!-- 暂时隐藏首页公众号关注栏，保留组件代码以便后续恢复。 -->
         <!-- <official-account class="home-official-account" /> -->
@@ -175,6 +183,8 @@ import { loadAccessibleModuleGroups } from '@/platform/module-registry.js'
 import { loadSummarySnapshot, readSummarySnapshot, warmPrimaryTabs } from '@/platform/preload.js'
 import { hasFeature, getProfileRoute } from '@/platform/profile/index.js'
 import { captureInvitation } from '@/platform/invitation.js'
+import tenantRuntime from '@/generated/tenant-runtime.js'
+import { callApiEngine } from '@/platform/business-runtime.js'
 
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/workspace/index') },
@@ -201,7 +211,12 @@ export default {
       summary: { orders: 0, devices: 0, services: 0, tasks: 0, customers: 0 },
       summaryLoading: false,
       refreshing: false,
-      summaryRequestId: 0
+      summaryRequestId: 0,
+      workspaceNotices: [],
+      workspaceNoticesError: false,
+      workspaceNoticesRequestId: 0,
+      workspaceNoticesTimer: null,
+      workspaceNoticesLoading: false
     }
   },
   computed: {
@@ -298,6 +313,7 @@ export default {
     warmPrimaryTabs(80)
   },
   onShow() {
+    this.stopWorkspaceNotices()
     const token = getToken()
     const currentUser = getUser() || {}
     this.isLoggedIn = !!token && !!currentUser.Id
@@ -313,6 +329,8 @@ export default {
       this.runtimeModulesError = ''
       this.businessEntryVisibility = {}
       this.runtimeBusinessGroups = []
+      this.workspaceNotices = []
+      this.workspaceNoticesError = false
     }
     if (!this.isLoggedIn) {
       if (token) removeToken()
@@ -328,13 +346,48 @@ export default {
       this.runtimeModuleRequestId += 1
       this.runtimeModulesReady = false
       this.runtimeModulesError = ''
+      this.workspaceNotices = []
+      this.workspaceNoticesError = false
       return
     }
     if (this.featureEnabled('business')) this.loadSummary()
     if (this.featureEnabled('dynamicModules')) this.loadRuntimeModules()
     this.loadBusinessEntryVisibility()
+    if (typeof tenantRuntime.loadWorkspaceNotices === 'function') {
+      this.loadWorkspaceNotices()
+      this.workspaceNoticesTimer = setInterval(() => this.loadWorkspaceNotices(), 30000)
+    }
   },
+  onHide() { this.stopWorkspaceNotices() },
+  onUnload() { this.stopWorkspaceNotices() },
   methods: {
+    // 页面隐藏或身份切换后使旧请求失效，避免迟到的待办覆盖当前账号。
+    stopWorkspaceNotices() {
+      if (this.workspaceNoticesTimer) clearInterval(this.workspaceNoticesTimer)
+      this.workspaceNoticesTimer = null
+      this.workspaceNoticesRequestId += 1
+      this.workspaceNoticesLoading = false
+    },
+    async loadWorkspaceNotices() {
+      if (!this.isLoggedIn || this.workspaceNoticesLoading || typeof tenantRuntime.loadWorkspaceNotices !== 'function') return
+      const requestId = ++this.workspaceNoticesRequestId
+      const userId = String(this.currentUser.Id || '')
+      this.workspaceNoticesLoading = true
+      try {
+        const notices = await tenantRuntime.loadWorkspaceNotices({ user: this.currentUser, callApiEngine })
+        if (requestId !== this.workspaceNoticesRequestId || userId !== String((getUser() || {}).Id || '') || !getToken()) return
+        this.workspaceNotices = Array.isArray(notices) ? notices : []
+        this.workspaceNoticesError = false
+      } catch (error) {
+        if (requestId === this.workspaceNoticesRequestId) this.workspaceNoticesError = true
+      } finally {
+        if (requestId === this.workspaceNoticesRequestId) this.workspaceNoticesLoading = false
+      }
+    },
+    openWorkspaceNotice(notice) {
+      if (!notice.menuId) return
+      uni.navigateTo({ url: `/pages/module/list?menuId=${encodeURIComponent(notice.menuId)}` })
+    },
     featureEnabled(name) {
       return hasFeature(name)
     },
@@ -458,6 +511,22 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.workspace-notices { margin-bottom: 24rpx; }
+.workspace-notice {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 24rpx;
+  border-radius: 12rpx;
+  border-left: 6rpx solid var(--mci-danger, #d9472b);
+  background: var(--mci-surface, #fff);
+  color: var(--mci-text-primary, #18313d);
+}
+.workspace-notice__count { color: var(--mci-danger, #d9472b); font-size: 40rpx; font-weight: 700; }
+.workspace-notice__copy { flex: 1; min-width: 0; }
+.workspace-notice__title { display: block; font-size: 29rpx; font-weight: 600; line-height: 1.5; }
+.workspace-notice__detail { display: block; color: var(--mci-text-secondary, #667981); font-size: 24rpx; line-height: 1.6; }
+.workspace-notice__arrow { font-size: 36rpx; color: var(--mci-text-secondary, #667981); }
 .home-page {
   height: 100vh;
   overflow: hidden;
