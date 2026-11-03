@@ -149,6 +149,9 @@ const timeline=createTimelineClient({behavior:()=>enableBehavior.value,onBehavio
  if(!running.value||!remoteMedia.value)return
  timelineGate.progress(state)
  timelineMessage.value=['Failed','ReadFailed'].includes(state.status)?'原时刻分析未完成：'+state.error:state.status==='End'?`连续分析已完成；末尾不足一秒仍按实际覆盖统计`:`连续分析至 ${duration(Math.max(0,state.through))} · 每秒采样，未覆盖时段不计入统计`
+ // 等待分析时没有新的视频回调；用仍停留在原时刻的已解码像素建立锚点，再恢复播放。
+ // 只允许当前已回读窗口，不能借未来统计或旧坐标填充当前画面。
+ if(video.value?.paused&&video.value.readyState>=2&&timeline.hasWindow(currentTime()))applyTimelineFrame(currentTime(),true)
  message.value=timelineMessage.value;void syncTimelinePlayback()
 }})
 const faceLocator=createFaceLocator({createRequest:timelineRequest,capture:async()=>{
@@ -164,8 +167,8 @@ const faceLocator=createFaceLocator({createRequest:timelineRequest,capture:async
 // 快脸请求与灰度锚点都取同一张canvas；canvas没有video.readyState，不能走视频采样入口。
 function captureFastFaceSnapshot(surface:HTMLCanvasElement,time:number){const gray=visualSampler.readCaptured(surface,time);if(gray)fastFaceFollower.push(gray)}
 function startFastFaces(){if(source.value!=='File'&&edge.value!=='platform'&&capabilities.value?.faceLocationsReady===true&&capabilities.value?.faceLocationsTransport==='direct')faceLocator.start(session)}
-function sampleVisual(time=currentTime()){
-  if((source.value==='File'&&!remoteMedia.value)||!running.value||!ready.value||document.hidden||video.value?.paused)return
+function sampleVisual(time=currentTime(),pausedRecording=false){
+  if((source.value==='File'&&!remoteMedia.value)||!running.value||!ready.value||document.hidden||(video.value?.paused&&!(pausedRecording&&source.value==='File'&&remoteMedia.value)))return
   try{const frame=visualSampler.read(video.value,time);if(frame){visualFollower.push(frame);if(source.value!=='File')fastFaceFollower.push(frame);if(time!==lastVisualTime){lastVisualTime=time;lastVisualAt=performance.now()}}}catch{visualFollower.reset()}
 }
 function tickVisual(){
@@ -179,18 +182,22 @@ function tickVisual(){
 }
 function clearBodyVisual(){visualFollower.reset();followed.value=null}
 function clearVisual(){clearTimeout(followTimer);if(videoFrameHandle&&video.value?.cancelVideoFrameCallback)video.value.cancelVideoFrameCallback(videoFrameHandle);videoFrameHandle=0;lastSampleTime=-1;clearBodyVisual();lastVisualTime=-1;lastVisualAt=0}
+function applyTimelineFrame(time:number,pausedRecording=false){
+  clock.value=time;applyTimelineReview(time);const point=timeline.at(time)
+  if(!point||time>timeline.progress().through+.001||time-point.point.time>1.3){result.value=null;serverFrameValid.value=false;followed.value=null;return}
+  // 锚点采样不依赖常规8Hz是否到点；暂停只允许同一已解码录像帧，不推动考勤时间。
+  if(time-lastSampleTime>=FOLLOW_LIMITS.intervalMs/1000||point.anchorEligible){sampleVisual(time,pausedRecording);lastSampleTime=time}
+  if(point.displayFresh){captureNotice.value=point.point.result.captureStatus==='Completed'?(point.point.result.samplesAdded?'已归档合格人脸；可到对象库命名。':'已匹配本租户私有图库。'):point.point.result.captureStatus==='Unavailable'?'本帧人脸归档不可用，人员定位继续。':point.point.result.captureStatus==='NoEligibleFace'?'本帧没有达到归档质量要求的人脸。':'';result.value=point.point.result;serverFrameValid.value=point.point.valid;serverOnline.value=true}
+  if(point.anchorEligible&&(point.fresh||!visualFollower.read(time)))visualFollower.anchor(point.point.result,point.point.valid)
+  followed.value=serverFrameValid.value?visualFollower.read(time):null
+}
 function startTimelineFrames(){
  const v=video.value;if(!v||videoFrameHandle||!running.value||!remoteMedia.value)return
  if(!v.requestVideoFrameCallback){message.value='此浏览器不支持精确帧回调，录像仍可播放；原时刻结果在记录中查看。';return}
  videoFrameHandle=v.requestVideoFrameCallback((_now:number,metadata:VideoFrameCallbackMetadata)=>{
   videoFrameHandle=0;if(!running.value||!remoteMedia.value||disposed||document.hidden)return
-  const time=metadata.mediaTime;clock.value=time;applyTimelineReview(time);const point=timeline.at(time)
-   void syncTimelinePlayback()
-   if(!point||time>timeline.progress().through+.001||time-point.point.time>1.3){result.value=null;serverFrameValid.value=false;followed.value=null}
-  // 精确PTS到达时补一次小灰度采样；不能因为常规8Hz尚未到点而漏掉真实原帧。
-  if(time-lastSampleTime>=FOLLOW_LIMITS.intervalMs/1000||(point?.fresh&&Math.abs(point.point.time-time)<=.000002)){sampleVisual(time);lastSampleTime=time}
-  if(point?.displayFresh&&time<=timeline.progress().through+.001&&time-point.point.time<=1.3){captureNotice.value=point.point.result.captureStatus==='Completed'?(point.point.result.samplesAdded?'已归档合格人脸；可到对象库命名。':'已匹配本租户私有图库。'):point.point.result.captureStatus==='Unavailable'?'本帧人脸归档不可用，人员定位继续。':point.point.result.captureStatus==='NoEligibleFace'?'本帧没有达到归档质量要求的人脸。':'';result.value=point.point.result;serverFrameValid.value=point.point.valid;serverOnline.value=true}if(point?.fresh&&time<=timeline.progress().through+.001)visualFollower.anchor(point.point.result,point.point.valid)
-  followed.value=serverFrameValid.value?visualFollower.read(time):null
+  applyTimelineFrame(metadata.mediaTime)
+  void syncTimelinePlayback()
   startTimelineFrames()
  })
 }
@@ -424,11 +431,12 @@ const trustedPeople=computed(()=>projectTrustedPeople(result.value,null,clock.va
 const liveFollow=computed(()=>running.value&&serverOnline.value&&serverFrameValid.value&&followed.value?.sequence===result.value?.sequence&&Math.abs(clock.value-followed.value.time)<FOLLOW_LIMITS.freshSeconds?followed.value:null)
 // 快脸与人员空结果冲突时只能撤销“无人”的展示，绝不据脸增加人数或修改签名考勤。
 const freshFaceEvidence=computed(()=>running.value&&source.value!=='File'&&Math.abs(clock.value-(fastFaceFollowing.value?.time??-100))<FOLLOW_LIMITS.freshSeconds&&(fastFaceFollowing.value?.people?.length||0)>0)
-const currentPeopleCount=computed<number|null>(()=>{const count=source.value==='File'&&!remoteMedia.value?trustedPeople.value?.length??null:liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
+const currentPeopleCount=computed<number|null>(()=>{const count=source.value==='File'?(trustedPeople.value?.length??liveFollow.value?.people?.length??null):liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
 const livePresence=computed(()=>!ready.value?'待开始':!running.value?'已暂停':currentPeopleCount.value===null?'待判断':currentPeopleCount.value?'有人':'无人')
 const absenceRows=computed<any[]>(()=>[...(activeZone.value?.absences||[]),...(activeZone.value?.openAbsence?[activeZone.value.openAbsence]:[])].slice(-6).reverse())
 const recentEvents=computed<any[]>(()=>[...(result.value?.events||[]),...(result.value?.candidateEvents||[])].sort((a,b)=>b.time-a.time).slice(0,6))
-const visiblePeople=computed<any[]>(()=>source.value==='File'&&!remoteMedia.value?(trustedPeople.value||[]).map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[])
+// 原时刻签名框可直接显示；超过原帧短窗口后，必须有当前纹理证据才能继续跟随。
+const visiblePeople=computed<any[]>(()=>source.value==='File'&&trustedPeople.value!==null?trustedPeople.value.map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[])
 const currentFrameFresh=computed(()=>trustedPeople.value!==null)
 // 同一当前脸已经由真实人员跟随显示时避免重复框；快脸结果不反向参与人数计算。
 const quickFaces=computed<any[]>(()=>{
