@@ -17,7 +17,14 @@ def build(output, include_edge=False):
     edge = HERE.parent.parent / 'OfficialApplications/Vision/edge'
     sources['licenses/THIRD-PARTY-NOTICES.md'] = edge / 'THIRD-PARTY-NOTICES.md'
     if include_edge:
-        for name in ('Dockerfile', 'Dockerfile.cuda', 'requirements.txt', 'server.py', 'behavior_jobs.py', 'relay.py', 'rtdetr.py', 'rfdetr.py', 'launch.py', 'models.lock.json'):
+        # 显式白名单覆盖 Docker COPY 的完整运行闭包，不扫描私有配置或模型目录。
+        for name in (
+            'Dockerfile', 'Dockerfile.cuda', '.dockerignore', 'requirements.txt',
+            'server.py', 'behavior_jobs.py', 'relay.py', 'rtdetr.py', 'rfdetr.py',
+            'launch.py', 'remote_media.py', 'range_bridge.py', 'timeline_jobs.py',
+            'timeline_service.py', 'timeline_behavior.py', 'timeline_faces.py',
+            'face_locations.py', 'models.lock.json',
+        ):
             sources['edge-source/' + name] = edge / name
     contents = {name: path.read_bytes() for name, path in sources.items()}
     manifest = {'schemaVersion': 1, 'containsModels': False, 'containsSecrets': False, 'files': [{'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in sorted(contents.items())]}

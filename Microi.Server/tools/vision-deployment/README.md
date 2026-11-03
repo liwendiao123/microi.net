@@ -25,10 +25,10 @@ sudo python3 deploy.py init \
   --tenant your-tenant \
   --origin https://pc.example.com \
   --provider cpu \
-  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
+  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400'
 ```
 
-CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7-cuda@sha256:23664e306400ccdf3272b0b7e906ecac0f8c98e7c3876ef370f5290eb0f4a37a`。
+CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8-cuda@sha256:d3f809efe72558f40c5e31e8a763b9f4f3a3b3579eeaf8b65f843060332a7f27`。
 
 命令以隐藏输入接收当前租户的**节点受限访问密钥**。自动化安装可用
 `--relay-key-file /已受保护目录/relay.key`，文件内容不进入命令参数或日志。
@@ -79,10 +79,17 @@ curl --fail --silent http://127.0.0.1:61507/health
 但本工具不会重写旧 Compose/节点配置，也不会停止已经运行的行为服务；旧安装保留原编排，
 升级须先备份并显式审核差异，不能把下载新版准备器当作已完成迁移。
 
-健康回读须核对 `ready=true`、实际 `providers`、`identityModelReady=true` 和
-`relayOnline=true`；只看到 HTTP 200 或容器 healthy 不等于当前租户已经连接。
-手机通过原平台可信 HTTPS 页面和中继连接，不访问手机自身的 `127.0.0.1`。
+健康回读须核对 `ready=true`、实际 `providers`、`identityModelReady=true`；使用中继时
+另核对 `relayOnline=true`，使用直连时核对已登记 HTTPS 地址的鉴权请求和实际能力。
+只看到 HTTP 200 或容器 healthy 不等于当前租户已经连接。
+手机通过可信 HTTPS 页面连接中继或已登记的节点 HTTPS 反向代理，不访问手机自身的 `127.0.0.1`。
 行为和媒体服务没有主机公网端口，节点仅映射主机环回 61507。
+
+节点 1.9.8 的快速人脸定位与按需录像时间线要求应用 1.9.11、平台 8.8.8 的可信媒体目录，
+并使用已登记 HTTPS 直连；中继不会自动具备这些新接口。公开示例的正式存储和播放来源仍为
+当前租户 SaaS `FileServerBak` 的受信 MinIO 对象，节点只做有界 Range 读取与分析，不把
+迁移目录当作正式原片库。快速脸框只作定位显示，不替代人员统计、身份核验或归档证据。
+部署配置与模型就绪不等于目标 NAS 已完成真实播放、推理性能或 90% 准确率验收。
 
 ## 4. 配置监控源
 
@@ -181,6 +188,8 @@ python Microi.Server/tools/vision-deployment/build_bundle.py --output <绝对路
 ```
 
 部署包只含准备器、模型锁、说明和第三方通知；需要公开节点源码时显式加
-`--include-edge-source`，仍不会打包整个微服务、权重、私有配置和客户媒体。
+`--include-edge-source`，提供两个 Dockerfile、`.dockerignore`、固定依赖和完整 13 个运行模块，
+仍不会打包整个微服务、权重、私有配置和客户媒体。打包测试直接检查 ZIP 内 Docker COPY、
+本地 Python 导入闭包及逐文件原字节，不把归档生成成功当作目标服务器部署成功。
 模型/代码/数据许可分别核验，交付镜像中的 FFmpeg 等二进制还须保留对应许可与源代码获取
 方式；详见 `licenses/THIRD-PARTY-NOTICES.md`。所有模型本地运行，无需购买所锁权重授权。

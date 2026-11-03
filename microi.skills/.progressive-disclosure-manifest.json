@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-03T09:05:06.952Z",
+  "generatedAt": "2026-11-03T10:57:46.895Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3640,6 +3640,37 @@
           "path": "references/progressive-04-工作区与平台专项保障.md",
           "headings": [
             "工作区与平台专项保障"
+          ]
+        }
+      ]
+    },
+    "vision-engine": {
+      "originalSha256": "f61aad44ba78d19e1cc68a69ddb2acfdb912955e3f730059b6268ae2de044045",
+      "originalLines": 273,
+      "prefixSha256": "37e9b497263de639624fd742d7609578f1b25123ba3974c3b96d7ed59ad0ecf3",
+      "prefixBytes": 757,
+      "entryLines": 281,
+      "chunks": [
+        {
+          "id": "vision-engine-000",
+          "ordinal": 0,
+          "destination": "vision-engine/SKILL.md",
+          "sha256": "70053ac1db19e3d2ea23cc875a3de5fedb7c614d3c348572972309bf4a9ff4a8",
+          "lines": 264,
+          "heading": "先读取相关规范"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/architecture-and-acceptance.md",
+          "headings": [
+            "架构与验收"
+          ]
+        },
+        {
+          "path": "references/video-timeline.md",
+          "headings": [
+            "可信录像时间线与快速人脸定位"
           ]
         }
       ]

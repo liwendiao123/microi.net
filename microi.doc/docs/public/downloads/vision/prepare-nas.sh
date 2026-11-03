@@ -3,8 +3,8 @@
 # Never starts resident services. Default: three vision weights; Qwen is explicit opt-in.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.7
-IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.8
+IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 check_named_path() {
   case "$1" in *[!A-Za-z0-9_./-]*|*/./*|*/../*|*/.|*/..) fail 'Use a plain absolute NAS volume path without traversal or special characters.';; esac
@@ -52,9 +52,9 @@ docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i --platform 
   --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, io, json, os, pathlib, stat, urllib.request, zipfile
 base = pathlib.Path('/installer')
-url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.7/202611/microi-vision-server-1_9_7.zip'
-size = 54443
-expected = 'f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105'
+url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.8/202611/microi-vision-server-1_9_8.zip'
+size = 79435
+expected = '3bb866f33523c502123f993611f168b579127d7464d1462e127a6a16c2ab8623'
 if any(base.iterdir()):
     raise SystemExit('Installer directory must be empty; existing files retained.')
 with urllib.request.urlopen(url, timeout=60) as response:
@@ -86,9 +86,9 @@ with zipfile.ZipFile(io.BytesIO(body)) as archive:
         expected_names.add(name)
     if expected_names != set(names) or archive.testzip() is not None:
         raise SystemExit('Bundle contents/CRC mismatch.')
-    with (base / 'deployment-1.9.7.zip').open('xb') as target:
+    with (base / 'deployment-1.9.8.zip').open('xb') as target:
         target.write(body)
-    os.chmod(base / 'deployment-1.9.7.zip', 0o600)
+    os.chmod(base / 'deployment-1.9.8.zip', 0o600)
     for item in items:
         target = base.joinpath(*pathlib.PurePosixPath(item.filename).parts)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -168,7 +168,7 @@ docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 --platform lin
 }
 
 validate_installation() {
-  [ -f "$INSTALLER/deployment-1.9.7.zip" ] || fail 'Pinned deployment archive is missing.'
+  [ -f "$INSTALLER/deployment-1.9.8.zip" ] || fail 'Pinned deployment archive is missing.'
   [ -f "$DATA/deployment.json" ] && [ -f "$DATA/.env" ] || fail 'Installation marker/.env missing; no automatic initialization or overwrite.'
   docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i --platform linux/amd64 --user 0:0 --network none \
     --cap-drop ALL --security-opt no-new-privileges:true --read-only \
@@ -177,8 +177,8 @@ validate_installation() {
     --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.7.zip').read_bytes()
-if len(raw)!=54443 or hashlib.sha256(raw).hexdigest()!='f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105':
+raw=(base/'deployment-1.9.8.zip').read_bytes()
+if len(raw)!=79435 or hashlib.sha256(raw).hexdigest()!='3bb866f33523c502123f993611f168b579127d7464d1462e127a6a16c2ab8623':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -192,7 +192,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')

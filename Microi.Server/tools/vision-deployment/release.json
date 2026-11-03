@@ -1,15 +1,15 @@
 {
-  "version": "1.9.7",
+  "version": "1.9.8",
   "platform": "linux/amd64",
   "bundle": {
-    "url": "https://file.microi.net/itdos/official/vision/deployment/1.9.7/202611/microi-vision-server-1_9_7.zip",
-    "bytes": 54443,
-    "sha256": "f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105",
+    "url": "https://file.microi.net/itdos/official/vision/deployment/1.9.8/202611/microi-vision-server-1_9_8.zip",
+    "bytes": 79435,
+    "sha256": "3bb866f33523c502123f993611f168b579127d7464d1462e127a6a16c2ab8623",
     "contentType": "application/zip"
   },
   "images": {
-    "cpu": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95",
-    "cuda": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7-cuda@sha256:23664e306400ccdf3272b0b7e906ecac0f8c98e7c3876ef370f5290eb0f4a37a"
+    "cpu": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400",
+    "cuda": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8-cuda@sha256:d3f809efe72558f40c5e31e8a763b9f4f3a3b3579eeaf8b65f843060332a7f27"
   },
   "defaultServices": [
     "vision",
@@ -23,6 +23,6 @@
   "defaultModelBytes": 525146085,
   "optionalBehaviorModelBytes": 3333461920,
   "behaviorAccuracyValidated": false,
-  "readbackDate": "2026-11-02",
+  "readbackDate": "2026-11-03",
   "behaviorCandidateJobsSupported": true
 }
