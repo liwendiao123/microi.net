@@ -95,6 +95,14 @@ MCP 在本机保留不含凭据的恢复检查点；跨电脑恢复应保留回�
 此动作只处理签名回执指定的最终对象，不能传任意对象键；已完成会话超过 7 天也可重新授权校验，无需重传。
 `ProbePublic` 仍为只读复核，不修改权限；独立 `Complete` 只完成存储步骤，不承诺匿名链接。不得自行拼接链接冒充匿名读取通过。
 
+支持策略诊断的后端会附带 `PublicPolicyDiagnostics`：仅返回固定阶段、原因码、SDK 安全码、策略字节数和只读状态，
+不返回策略正文、资源清单、凭据或异常文本。仍须先验证当前管理员、原会话归属、存储绑定和完整文件 SHA。
+`ReadPolicy` 表示读取策略失败，`ValidatePolicy` 可区分格式、容量与受管语句冲突；未知错误保留 `Unknown`，不能据此猜测 Redis 或 NAS 故障。
+
+诊断只执行策略读取与规则检查，不授权或撤权。旧存储适配器不支持时返回 `UnsupportedDiagnostics`，
+仍继续原有匿名 HEAD/Range 验证。`PolicyValidationPassed` 或 `GrantPresent` 不能替代 `PublicReadbackVerified`；
+策略检查失败也不抹掉独立匿名检查结果。公开授权失败回执沿用同样的脱敏诊断，不改变原来的租约、回读与回滚规则。
+
 未完成会话 7 天后停止接收数据，可用 `Abort` 清理该会话的临时分片；完成时也会清理分片。
 `CleanupComplete=false` 表示清理尚未确认，重试 `Complete` 或 `Abort` 只清理自有临时对象，
 不会删除已完成原片。清单和完成回执保留用于审计，文件内容不写入 MCP 日志。

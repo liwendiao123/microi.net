@@ -10,4 +10,11 @@ namespace Microi.net
         Task<DosResult> SetVerifiedImportedObjectReadAsync(OsClientSecret storageOwner, string tenant,
             string finalKey, bool allow, IMicroiLockLease storageLease, CancellationToken token);
     }
+
+    /// <summary>可选只读诊断，不改变既有存储适配器的接口义务与二进制兼容性。</summary>
+    public interface IExplicitPublicObjectPolicyInspector
+    {
+        Task<DosResult> InspectVerifiedImportedObjectReadAsync(OsClientSecret storageOwner, string tenant,
+            string finalKey, CancellationToken token);
+    }
 }

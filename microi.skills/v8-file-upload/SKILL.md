@@ -52,6 +52,9 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
   小型指针/回执，不把私有源码、超大资产常态化塞入 JSON/Jint；支持更大正文的其它
   连接也须有明确边界。不能用增大stdio缓冲绕过能力鉴权、业务配额或包完整性检查。
 
+`ProbePublic` 的可选 `PublicPolicyDiagnostics` 仅输出固定 `FailureStage/ReasonCode/SdkCode`、有界字节数/语句数及真实布尔状态；合法字段名中的任意 URL、异常文本、策略正文、资源 ARN 和秘密仍被拒绝，未知保留 `Unknown`，不从错误文本推断 Redis 故障。原当前管理员、签名会话 owner/tenant/binding/Completed 和完整 SHA 验证保持，之后仅 GetPolicy + 纯规则检查，不调用 Set/Remove。
+旧适配器缺诊断能力返回 `UnsupportedDiagnostics`，仍继续原独立匿名 HEAD/Range；策略失败不覆盖匿名结果，策略就绪不等于公开可读。`PublishPublic` 沿用同样白名单诊断，保持未知 SET 后回读、共享租约和仅撤销本次新增授权的规则；诊断观察器不能改变写入顺序。
+
 ## 表单字段的公有桶与私有桶（强制）
 
 - `Config.FileUpload.EnableRolePermission=true` 的字段强制私有上传，优先级高于字段和请求 `Limit`。

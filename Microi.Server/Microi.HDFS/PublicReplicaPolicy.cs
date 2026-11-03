@@ -146,23 +146,36 @@ namespace Microi.net
             return policy;
         }
 
-        // The SDK adapter uses this exact sequence for both Allow and Revoke. Unknown SET results are reconciled read-only.
-        internal static async Task ApplyAsync(Revocation change, Func<Task<string>> read, Func<string, Task> write,
+        // 授权与撤权共用实际顺序；未知 SET 结果只读核对，诊断观察器异常不能改变存储行为。
+        internal static Task ApplyAsync(Revocation change, Func<Task<string>> read, Func<string, Task> write,
             Func<Task> ensureLease, CancellationToken token)
+            => ApplyWithDiagnosticsAsync(change, read, write, ensureLease, token, null);
+
+        internal static async Task ApplyWithDiagnosticsAsync(Revocation change, Func<Task<string>> read, Func<string, Task> write,
+            Func<Task> ensureLease, CancellationToken token, Action<string> observePhase)
         {
+            void Phase(string name) { try { observePhase?.Invoke(name); } catch { /* 诊断不能产生新的业务异常。 */ } }
+            Phase("LeaseBeforeRead");
             token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
             if (change.Changed)
             {
+                Phase("CompareBeforeWrite");
                 if (!Matches(await read().ConfigureAwait(false), change.Before))
                     throw new InvalidOperationException("BackupPublicPolicyChanged");
+                Phase("LeaseBeforeWrite");
                 token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+                Phase("WritePolicy");
                 try { await write(change.After).ConfigureAwait(false); }
                 catch (OperationCanceledException) { throw; }
-                catch { /* A SET may have succeeded despite its response; never repeat it here. */ }
+                catch { /* SET 可能已成功但响应丢失；此处不能重发或因诊断直接返回失败。 */ }
+                Phase("LeaseAfterWrite");
                 token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
             }
+            Phase("ReadbackPolicy");
             var readback = await read().ConfigureAwait(false);
+            Phase("LeaseAfterReadback");
             token.ThrowIfCancellationRequested(); await ensureLease().ConfigureAwait(false);
+            Phase("ReadbackPolicy");
             if (!Matches(readback, change.After)) throw new InvalidOperationException("BackupPublicPolicyReadbackMismatch");
         }
     }
