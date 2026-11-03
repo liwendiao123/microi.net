@@ -60,7 +60,7 @@ export function createTimelineClient({request=undefined,createRequest=()=>reques
     }
   }
   async function refresh(time,force=false){
-    if(!readWindow||!binding||!Number.isFinite(time)||time<0||time>through+.151||(!ended&&sequence<3))return false;
+    if(!readWindow||!binding||!Number.isFinite(time)||time<0||time>through+.151||(!ended&&sequence<2))return false;
     const key=String(Math.floor(time));
     if(refreshing){if(force||key!==inflightRefreshKey)pendingRefresh=time;return false;}
     if(!force&&(refreshKey===key||refreshFailedKey===key))return false;
@@ -73,7 +73,11 @@ export function createTimelineClient({request=undefined,createRequest=()=>reques
         try{
           const saved=await readWindow({SessionNo:session,Generation:generation,FromTime:from,ToTime:Math.min(descriptor.duration,from+6)});
           if(!current(r)||view!==refreshView)return false;
-          if(cache.accept({...binding,frames:saved?.frames},cacheLease)&&cache.hasWindow(time,ended)){
+          const accepted=cache.accept({...binding,frames:saved?.frames},cacheLease);
+          const point=accepted?cache.at(time):null;
+          // 首帧已验收即可单独查看；连续播放的相邻帧门禁仍由hasWindow控制，不能补造第二帧。
+          const originalFirst=sequence===2&&point?.point.sequence===1&&Math.abs(point.point.time-time)<=.15;
+          if(accepted&&(cache.hasWindow(time,ended)||originalFirst)){
             refreshKey=key;refreshFailedKey='';onState({status:'Cached',...progress()});return true;
           }
         }catch{} // 空结果或暂时网络失败不能升级为成功缓存。

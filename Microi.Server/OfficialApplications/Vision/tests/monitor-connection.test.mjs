@@ -309,9 +309,33 @@ test('actual remote recording uses authoritative MP4 and direct window, never lo
   p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();
   await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(r=>setImmediate(r));await flush();
   assert.equal(video.src,description.playbackUrl);assert.equal(video.crossOrigin,'anonymous');assert.equal(p.state.running.value,true);
+  // 默认操作必须在首个后台作业尚无回执时播放，不能用关闭行为或等待两帧掩盖停帧。
+  assert.equal(video.paused,false);assert.equal(p.state.enableBehavior.value,true);
   assert.equal(submitted.assetId,assetId);assert.equal(submitted.times.length,1);assert(!('url'in submitted));assert(!('model'in submitted));
   assert.equal(p.requests.some(r=>r.path.startsWith('/assets/')),false);assert.equal(typeof frameCallback,'function');
   p.state.pause();assert.equal(frameCallback,null);
+ }finally{p.close()}
+});
+
+test('the first accepted original can be inspected while continuous playback was ahead, without inventing a second frame',async()=>{
+ const assetId='a'.repeat(32),description={registered:true,assetId,objectId:'object-a',sourceSha256:'b'.repeat(64),playbackUrl:'https://media.example.test/clip.mp4',duration:60};
+ let submit,frameCallback,point;
+ const p=page({mediaResponse:action=>action==='Describe'?description:{frames:point?[point]:[]},actionResponse:(action,body)=>action==='Create'?{SessionNo:body.SessionNo,Revision:0}:{Status:'Closed'},edgeResponse:(path,options)=>{
+  if(path==='/capabilities')return {detectorReady:true,timelineReady:true,timelineTransport:'direct',behaviorModelConfigured:true};
+  if(path==='/timeline-jobs')return new Promise(resolve=>{submit={body:JSON.parse(options.body),resolve}});
+  return {};
+ }});
+ const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',load(){},removeAttribute(){},addEventListener(){},pause(){this.paused=true;p.state.onVideoPause()},async play(){this.paused=false;p.state.onVideoPlay()},requestVideoFrameCallback(fn){frameCallback=fn;return 1},cancelVideoFrameCallback(){frameCallback=null}};
+ try{
+  p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(resolve=>setImmediate(resolve));await flush();
+  video.currentTime=15;frameCallback(0,{mediaTime:15});
+  const body=submit.body,binding={...description,session:body.session,generation:body.generation,model:'m',rulesSha256:'c'.repeat(64)};
+  point={...binding,accepted:true,sequence:1,time:0,valid:true,result:{time:0,sequence:1,people:[{id:'T1',box:{x:.2,y:.2,w:.2,h:.4}}],zones:[]}};
+  submit.resolve({...binding,id:'1'.repeat(32),status:'Completed',frames:[point]});await new Promise(resolve=>setImmediate(resolve));await flush();
+  assert.equal(p.state.timelineProgress.value.acceptedCount,1);assert.equal(p.state.visiblePeople.value.length,0);
+  p.state.showAnalyzedFrame();p.state.onSeek();await new Promise(resolve=>setImmediate(resolve));await flush();
+  assert.equal(video.currentTime,0);assert.equal(video.paused,true);assert.equal(p.state.visiblePeople.value.length,1);assert.equal(p.state.timeline.hasWindow(0),false);assert.equal(p.state.timelineProgress.value.acceptedCount,1);
+  assert.equal(p.state.enableBehavior.value,true);
  }finally{p.close()}
 });
 
@@ -366,6 +390,7 @@ test('actual remote playback waits without stopping analysis; user pause wins la
  const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',load(){},removeAttribute(){},addEventListener(){},
   pause(){if(!this.paused){this.paused=true;p.state.onVideoPause();}},async play(){plays++;this.paused=false;p.state.onVideoPlay();},requestVideoFrameCallback(){return 1},cancelVideoFrameCallback(){}};
  try{
+  p.state.accuracyPlayback.value=true;
   p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();
   await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(r=>setImmediate(r));await flush();
   assert.equal(p.state.running.value,true);assert.equal(video.paused,true);assert.equal(plays,0);assert.equal(p.state.timelineWaiting.value,true);

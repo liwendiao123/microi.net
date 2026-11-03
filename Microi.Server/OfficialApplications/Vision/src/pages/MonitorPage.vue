@@ -23,7 +23,7 @@
       <div class="viewer" :class="{expanded}">
         <div class="viewer-heading"><div><span class="mci-feed-code" aria-hidden="true">{{source==='Camera'?'CAM':source==='File'?'REC':'NET'}}</span><span class="feed-dot" :class="{active:running&&serverOnline}"></span><strong>{{timelineWaiting?'等待原时刻分析':analysisHolding?'分析当前画面':running?(serverOnline?'识别中':'正在连接'):ready?'画面就绪':'待接入画面'}}</strong><select v-if="stationZones.length>1" v-model="selectedZone" class="station-select" aria-label="统计工位"><option v-for="z in stationZones" :key="z.id" :value="z.id">{{z.name}}</option></select><small v-else>{{activeZone?.name||'全画面'}}</small></div><div class="viewer-tools"><button v-if="exampleVideos.length" class="station-button" @click="examplesOpen=true" aria-label="示例监控"><VisionIcon name="video"/>示例</button><button @click="beginDrawing" :disabled="!ready" class="station-button"><VisionIcon name="scan"/>{{drawing?'取消画区':'设置工位'}}</button></div></div>
         <div ref="stage" class="stage" :class="{drawing}" @pointerdown="drawPoint" @pointermove="moveDraw" @pointerup="endDraw" @pointercancel="endDraw">
-          <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline :muted="source!=='File'" preload="metadata" @loadedmetadata="onMetadata" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="pause" @error="mediaError" />
+          <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline muted preload="metadata" @loadedmetadata="onMetadata" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="pause" @error="mediaError" />
           <div class="camera-vignette"></div><div class="scan-frame"><i></i><i></i><i></i><i></i></div>
           <div v-if="ready" class="video-hud"><span class="hud-state" :class="{absent:livePresence==='无人',unknown:livePresence!=='有人'&&livePresence!=='无人'}"><i></i>{{livePresence}}</span><span>{{currentPeopleCount===null?'—':currentPeopleCount}}{{liveFollow&&!liveFollow.complete?'+':''}} 人</span><span v-if="remoteMedia&&timelineWaiting" class="hud-engine" role="status" :title="timelineMessage">等待连续分析</span><span v-else-if="remoteMedia&&historySummary" class="hud-engine">历史结果</span><span v-if="liveFollow" class="hud-engine">图像跟随 · 等待新帧复核</span></div>
           <svg v-if="ready" class="overlay" :style="overlayStyle" :viewBox="`0 0 ${svgSize.w} ${svgSize.h}`" preserveAspectRatio="none" aria-label="识别框与指定区域">
@@ -43,6 +43,7 @@
             </g>
             <g v-for="e in reviewAnnotations" :key="e.key"><rect :x="e.box.x*svgSize.w" :y="e.box.y*svgSize.h" :width="e.box.w*svgSize.w" :height="e.box.h*svgSize.h" class="review-box"/><text :x="e.box.x*svgSize.w" :y="Math.max(labelScale*20,e.box.y*svgSize.h-labelScale*7)" :font-size="labelScale*14">{{eventName(e.kind)}}</text></g>
           </svg>
+          <div v-if="remoteMedia&&running&&!currentFrameFresh" class="analysis-status" role="status"><VisionIcon name="scan"/><div><strong>{{timelineWaiting?'等待同步识别画面':'视频播放中 · 后台识别'}}</strong><small>{{timelineMessage||'正在识别首帧；尚未分析到的画面不显示旧框。'}}</small></div><button v-if="timelineProgress.acceptedCount>0&&!accuracyPlayback" @click="showAnalyzedFrame">看识别画面</button></div>
           <div v-if="!ready" class="empty"><VisionIcon :name="source==='Camera'?'camera':'video'"/><strong>{{source==='Camera'?'打开摄像头，开始巡检':source==='Gateway'?'连接车间监控':'上传一段录像，开始巡检'}}</strong><p>默认识别全画面 · 人脸优先跟随</p><button v-if="exampleVideos.length" class="demo-button" @click="examplesOpen=true"><VisionIcon name="play"/>体验示例监控</button></div>
         </div>
         <div v-if="drawing" class="draw-actions"><span>{{draft.length===4?'工位已框选，点击“应用工位”':draft.length===1?'再点一个对角，或拖动框选':'拖动框选；手机也可点选两个对角'}}</span><button class="primary" @click="finishZone" :disabled="draft.length<3">应用工位</button><button @click="draft=[];drawAnchor=null">重画</button><button @click="drawing=false;draft=[]">取消</button></div>
@@ -138,7 +139,9 @@ const serverFrameValid=ref(false)
 const visualFollower=createVisualFollower(),visualSampler=createVisualSampler(),followed=ref<any>(null)
 const fastFaceFollower=createVisualFollower(),fastFaceCapture=createFaceFrameCapture(),fastFaceFollowing=ref<any>(null)
 let followTimer=0,lastVisualTime=-1,lastVisualAt=0,videoFrameHandle=0,lastSampleTime=-1
-const accuracyPlayback=ref(true),timelineWaiting=ref(false),timelineGate=createTimelinePlayback();let timelineResuming=false,timelinePauseExpected=false
+// 播放与模型准确率分开：默认先播放，后台继续使用同一可信模型，不降低阈值或伪造当前框。
+const accuracyPlayback=ref(false),timelineWaiting=ref(false),timelineGate=createTimelinePlayback();let timelineResuming=false,timelinePauseExpected=false
+const timelineProgress=ref({through:-1,acceptedCount:0,status:'Idle'})
 const remoteMedia=ref<any>(null),timelineMessage=ref(''),historySummary=ref<any>(null),historySession=ref('')
 const sessionCloser=createSessionCloser((old:string)=>closeMonitorSession(old),{onError:()=>{if(!disposed)message.value='旧巡检会话关闭未确认，请在巡检记录中检查。'}})
 function closeCurrentSession(){const old=session;session='';if(old)void sessionCloser.request(old)}
@@ -147,11 +150,12 @@ const timelineReviewer=createTimelineReviewer({createRequest:timelineRequest,sav
 function applyTimelineReview(time:number){const review=timelineReviewer.at(time);if(review){latestBehavior.value={...review,time:review.sourceTime};reviewBusy.value=false;reviewError.value=''}else latestBehavior.value=null}
 const timeline=createTimelineClient({behavior:()=>enableBehavior.value,onBehavior:(meta:any)=>timelineReviewer.offer(meta),createRequest:timelineRequest,readWindow:(payload:any)=>mediaAction('ReadWindow',payload),clock:()=>currentTime(),onState:(state:any)=>{
  if(!running.value||!remoteMedia.value)return
+ timelineProgress.value={...timelineProgress.value,...state}
  timelineGate.progress(state)
  timelineMessage.value=['Failed','ReadFailed'].includes(state.status)?'原时刻分析未完成：'+state.error:state.status==='End'?`连续分析已完成；末尾不足一秒仍按实际覆盖统计`:`连续分析至 ${duration(Math.max(0,state.through))} · 每秒采样，未覆盖时段不计入统计`
  // 等待分析时没有新的视频回调；用仍停留在原时刻的已解码像素建立锚点，再恢复播放。
  // 只允许当前已回读窗口，不能借未来统计或旧坐标填充当前画面。
- if(video.value?.paused&&video.value.readyState>=2&&timeline.hasWindow(currentTime()))applyTimelineFrame(currentTime(),true)
+ if(video.value?.paused&&video.value.readyState>=2)applyTimelineFrame(currentTime(),true)
  message.value=timelineMessage.value;void syncTimelinePlayback()
 }})
 const faceLocator=createFaceLocator({createRequest:timelineRequest,capture:async()=>{
@@ -246,6 +250,8 @@ async function startPreparedMedia(op=operation,prepared=false){
  pendingMediaStart=null;await start()
 }
 async function togglePlayback(){try{if(remoteMedia.value&&running.value){if(timelineGate.wanted&&(timelineWaiting.value||!video.value?.paused)){timelineGate.intent(false);playback.invalidate();playback.pause();playing.value=false;timelineWaiting.value=false}else{timelineGate.intent(true);timeline.seek(currentTime());playbackBlocked.value=false;await syncTimelinePlayback()}return}if(analysisHold.held||!video.value?.paused){analysisHold.cancel();pause();playback.pause();playing.value=false}else{await playSafely();await startPreparedMedia()}}catch(e){fail(e)}}
+// 显式查看已分析原时刻才进入同步等待；切换不跳过后台分析游标，不把旧结果贴到正在播放的画面。
+function showAnalyzedFrame(){const v=video.value;if(!v||timelineProgress.value.through<0)return;accuracyPlayback.value=true;timelineGate.intent(true);v.currentTime=Math.max(0,timelineProgress.value.through-(timelineProgress.value.acceptedCount>1?1:0))}
 let resumeAfterSeek:number|null=null
 function scrub(e:Event){if(video.value){resumeAfterSeek=analysisHold.held&&running.value?runGeneration:null;analysisHold.cancel();seekVersion++;controller?.abort();video.value.currentTime=Number((e.target as HTMLInputElement).value)}}
 function fail(e:unknown){error.value=e instanceof Error?e.message:String(e)}
@@ -483,7 +489,7 @@ async function start(){
   // 启动意图在等待渲染前编号；暂停会递增同一代次，迟到的 nextTick 不能重新开启识别。
   const op=operation,generation=++runGeneration;error.value='';settings.value=false;if(!rules.value.zones.length)rules.value=withDefaultMonitoringRules(rules.value) as any
   await nextTick();if(op!==operation||generation!==runGeneration||disposed)return;running.value=true;captureBudget.reset()
-  if(remoteMedia.value){timelinePauseExpected=!video.value?.paused;playback.pause();playing.value=false}else if(!await playSafely(op,()=>running.value&&generation===runGeneration)){if(op===operation&&generation===runGeneration)pause();return}
+  if(remoteMedia.value&&accuracyPlayback.value){timelinePauseExpected=!video.value?.paused;playback.pause();playing.value=false}else if(!await playSafely(op,()=>running.value&&generation===runGeneration)){if(op===operation&&generation===runGeneration)pause();return}
   if(op!==operation||disposed||!running.value||generation!==runGeneration)return
   tickVisual()
   message.value='正在开启实时识别，默认巡检整个画面。'
@@ -492,6 +498,7 @@ async function start(){
 
 watch(accuracyPlayback,()=>{if(remoteMedia.value&&running.value)void syncTimelinePlayback()})
 watch(source,()=>{stopMedia();if(source.value==='Gateway')void loadStreams()})
+watch(remoteMedia,()=>{timelineProgress.value={through:-1,acceptedCount:0,status:'Idle'}},{flush:'sync'})
 watch(edge,()=>{closeLibrary();stopMedia();serviceProbe.invalidate()},{flush:'sync'})
 watch(settings,async open=>{if(open){void checkService();try{employees.value=(await monitorAction('People')).People.filter((p:any)=>p.Kind==='Employee'&&Number(p.Enabled)===1)}catch{/* 普通用户无人员管理权限时仍可统计匿名工位占用。 */}}})
 // 会话规则是服务端授权依据；变更勾选必须关闭旧会话，不能让新请求悄悄沿用旧授权。
