@@ -2726,7 +2726,7 @@ export class MicroiClient {
 
   async privateFileUploadControl(data: Record<string, unknown>): Promise<ApiResponse> {
     return this.post(API.PRIVATE_FILE_UPLOAD_CONTROL, { ...data, OsClient: this.config.osClient }, {
-      timeoutMs: ['Complete', 'Verify', 'ProbePublic'].includes(String(data.Action)) ? 2 * 60 * 60_000 : 120_000,
+      timeoutMs: ['Complete', 'Verify', 'ProbePublic', 'PublishPublic'].includes(String(data.Action)) ? 2 * 60 * 60_000 : 120_000,
       operationName: 'private file upload control',
     });
   }
@@ -2736,6 +2736,11 @@ export class MicroiClient {
     if (!/^[A-Za-z0-9_-]{8,128}$/u.test(data.requestId) || !['Primary', 'BackupPrivate', 'BackupPublic'].includes(data.target))
       throw Error('PrivateUploadRequestInvalid');
     if (data.target === 'BackupPublic' && data.publishPublic !== true) throw Error('PrivateUploadPublicIntentRequired');
+    if (data.target === 'BackupPublic') {
+      const capabilities = await this.privateFileUploadControl({ Action: 'Capabilities', Target: data.target });
+      if (capabilities.Code !== 1 || (capabilities.Data as Record<string, unknown> | undefined)?.PublicObjectPublicationProtocol !== 'ExplicitPublicObjectRead/1')
+        throw Error('PrivateUploadPublicPublicationBackendUpgradeRequired');
+    }
     const file = path.resolve(data.localFilePath);
     const plan = await planPrivateFileUpload(file, data.maxBytes);
     if (data.sha256 && plan.Sha256 !== data.sha256.toLowerCase()) throw Error('PrivateUploadLocalShaMismatch');
@@ -2758,7 +2763,8 @@ export class MicroiClient {
       StorageBindingHash: state.StorageBindingHash });
     if (state.Status === 'Completed') {
       validatePrivateUploadReceipt(state, plan, data.target, true);
-      const verified = await this.privateFileUploadControl({ Action: data.target === 'BackupPublic' ? 'ProbePublic' : 'Verify', Target: data.target,
+      const verified = await this.privateFileUploadControl({ Action: data.target === 'BackupPublic' ? 'PublishPublic' : 'Verify', Target: data.target,
+        ...(data.target === 'BackupPublic' ? { PublishPublic: true } : {}),
         SessionId: state.SessionId, StorageBindingHash: state.StorageBindingHash });
       if (verified.Code === 1) {
         validatePrivateUploadReceipt(verified.Data, plan, data.target, true);
@@ -2810,7 +2816,7 @@ export class MicroiClient {
     const complete = await this.privateFileUploadControl({ Action: 'Complete', ...common });
     if (complete.Code === 1) validatePrivateUploadReceipt(complete.Data, plan, data.target, true);
     if (complete.Code === 1 && data.target === 'BackupPublic') {
-      const publicResult = await this.privateFileUploadControl({ Action: 'ProbePublic', ...common });
+      const publicResult = await this.privateFileUploadControl({ Action: 'PublishPublic', PublishPublic: true, ...common });
       if (publicResult.Code === 1) {
         validatePrivateUploadReceipt(publicResult.Data, plan, data.target, true);
         validatePublicUploadReadback(publicResult.Data, plan);

@@ -42,7 +42,7 @@ test('stream planning hashes raw original bytes and exact 16MiB boundaries with 
 for (const target of ['BackupPrivate', 'BackupPublic'] as const) test(`${target}: client sends LOCAL raw bytes, resumes and pins storage; public URL requires probe`, async () => {
   const f = owned(); const raw = Buffer.from('customer-private-recording\x00raw\xff'); fs.writeFileSync(f.file, raw);
   const plan = await planPrivateFileUpload(f.file);
-  let bytesReceived = Buffer.alloc(0); let complete = false; let uploads = 0; let controls = 0; let probeAllowed = false;
+  let bytesReceived = Buffer.alloc(0); let complete = false; let uploads = 0; let controls = 0; let initiates = 0; let probeAllowed = false;
   const session = 'fup1-' + 'a'.repeat(40); const binding = 'b'.repeat(64);
   const requestId = 'private-unit-' + crypto.randomUUID();
   const intent = target === 'BackupPublic' ? { publishPublic: true } : {};
@@ -65,12 +65,14 @@ for (const target of ['BackupPrivate', 'BackupPublic'] as const) test(`${target}
       } else {
         controls++; const input = JSON.parse(body.toString());
         assert.equal('localFilePath' in input, false); assert.equal('SourcePath' in input, false); assert.equal(body.includes(Buffer.from(f.file)), false);
-        if (input.Action === 'Initiate' && controls > 1) assert.equal(input.ExpectedStorageBindingHash, binding);
+        if (input.Action === 'Initiate' && ++initiates > 1) assert.equal(input.ExpectedStorageBindingHash, binding);
         if (input.Action === 'Initiate' && target === 'BackupPublic') assert.equal(input.PublishPublic, true);
         if (input.Action === 'Complete') complete = true;
         result = receipt();
+        if (input.Action === 'Capabilities') result = { PublicObjectPublicationProtocol: 'ExplicitPublicObjectRead/1' };
         if (input.Action === 'Verify') result = { ...receipt(), ReadbackVerifiedNow: true };
-        if (input.Action === 'ProbePublic') {
+        if (input.Action === 'PublishPublic') {
+          assert.equal(input.PublishPublic, true);
           code = probeAllowed ? 1 : 0;
           result = { ...receipt(), ReadbackVerifiedNow: true, PublicReadbackVerified: probeAllowed,
             ...(probeAllowed ? { PublicUrl: 'https://backup.example.test/bucket/final.mp4', PublicReadbackBytes: raw.length,
@@ -102,6 +104,17 @@ for (const target of ['BackupPrivate', 'BackupPublic'] as const) test(`${target}
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     if (fs.existsSync(checkpoint)) fs.unlinkSync(checkpoint); f.close();
   }
+});
+
+test('public streaming refuses an old backend before any upload or session mutation', async () => {
+  const f = owned(); fs.writeFileSync(f.file, 'explicit-public-original'); const actions: string[] = [];
+  const client = new MicroiClient({ apiBaseUrl: 'https://not-contacted.example.test', username: 'unit', password: '', osClient: 'itdos', token: 'fixture-token' });
+  client.privateFileUploadControl = async input => { actions.push(String(input.Action)); return { Code: 1, Msg: '', Data: { Protocol: 'PrivateFileUpload/1' } }; };
+  try {
+    await assert.rejects(client.uploadPrivateFileStream({ localFilePath: f.file, target: 'BackupPublic', publishPublic: true,
+      requestId: 'old-backend-' + crypto.randomUUID() }), /PublicPublicationBackendUpgradeRequired/);
+    assert.deepEqual(actions, ['Capabilities']);
+  } finally { f.close(); }
 });
 
 test('server receipt never substitutes a public bucket, wrong target or wrong byte hash', () => {
@@ -141,5 +154,12 @@ test('MCP tool discovery keeps private default and public upload/complete requir
     assert.equal((await call('microi_manage_file_stream_upload', { ...management, confirmExecution: 'PUBLIC:' + sessionId })).Code, 1);
     assert.equal((await call('microi_manage_file_stream_upload', { ...management, action: 'ProbePublic' })).Code, 1);
     assert.equal(calls.length, 3);
+    const publication = { ...management, action: 'PublishPublic' };
+    assert.equal((await call('microi_manage_file_stream_upload', { ...publication, confirmExecution: 'PUBLIC:' + sessionId })).dryRun, true);
+    assert.equal((await call('microi_manage_file_stream_upload', { ...publication, publishPublic: true, confirmExecution: sessionId })).dryRun, true);
+    assert.equal((await call('microi_manage_file_stream_upload', { ...publication, target: 'BackupPrivate', publishPublic: true, confirmExecution: 'PUBLIC:' + sessionId })).dryRun, true);
+    assert.equal(calls.length, 3);
+    assert.equal((await call('microi_manage_file_stream_upload', { ...publication, publishPublic: true, confirmExecution: 'PUBLIC:' + sessionId })).Code, 1);
+    assert.deepEqual(calls.at(-1), { Action: 'PublishPublic', Target: 'BackupPublic', SessionId: sessionId, StorageBindingHash: 'b'.repeat(64), PublishPublic: true });
   } finally { await client.close(); await server.close(); }
 });

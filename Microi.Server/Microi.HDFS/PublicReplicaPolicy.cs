@@ -13,6 +13,7 @@ namespace Microi.net
     internal static class PublicReplicaPolicy
     {
         internal const string ManagedSid = "MicroiVerifiedHotspotReadV2";
+        internal const string ImportedObjectSid = "MicroiExplicitPublicImportReadV1";
         internal static bool IsOwnedPrefix(string prefix) => prefix != null && Regex.IsMatch(prefix,
             @"\A_microi-hotspot/public/(?:v2/[a-z0-9_-]{1,64}/[a-z0-9_-]{1,120}|v3/[a-z0-9_-]{1,64}/[a-f0-9]{64})/[a-f0-9]{64}/[a-f0-9]{32}/\z",
             RegexOptions.CultureInvariant);
@@ -22,6 +23,62 @@ namespace Microi.net
             internal string Before { get; set; }
             internal string After { get; set; }
             internal bool Changed { get; set; }
+        }
+
+        internal static bool IsImportedFinalKey(string tenant, string key)
+        {
+            var parts = (key ?? "").Split('/');
+            return Regex.IsMatch(tenant ?? "", @"\A[a-z0-9_-]{1,64}\z") && parts.Length == 4
+                && parts[0] == tenant && parts[1] == "public-import-objects"
+                && Regex.IsMatch(parts[2], @"\Afup1-[a-f0-9]{40}\z")
+                && !string.IsNullOrWhiteSpace(parts[3]) && parts[3] == parts[3].Trim()
+                && parts[3] != "." && parts[3] != ".." && !parts[3].EndsWith(".", StringComparison.Ordinal)
+                && Encoding.UTF8.GetByteCount(parts[3]) <= 240
+                && !parts[3].Any(c => c < 32 || "<>:\"/\\|?*%$".Contains(c));
+        }
+
+        internal static Revocation PrepareImportedObject(string policyJson, string publicBucket, string tenant, string finalKey, bool allow)
+        {
+            if (!IsImportedFinalKey(tenant, finalKey)
+                || !Regex.IsMatch(publicBucket ?? "", @"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z") || publicBucket.Contains(".."))
+                throw new InvalidOperationException("PrivateUploadPublicPolicyObjectInvalid");
+            var policy = Parse(policyJson); var before = policy.ToString(Formatting.None);
+            var statements = (JArray)policy["Statement"];
+            var owned = statements.OfType<JObject>().Where(row => row.Value<string>("Sid") == ImportedObjectSid).ToArray();
+            if (owned.Length > 1) throw new InvalidOperationException("PrivateUploadPublicPolicyConflict");
+            var managed = owned.SingleOrDefault();
+            var prefix = "arn:aws:s3:::" + publicBucket + "/";
+            if (managed != null)
+            {
+                var fields = new[] { "Sid", "Effect", "Principal", "Action", "Resource" };
+                if (managed.Properties().Any(p => !fields.Contains(p.Name)) || managed.Value<string>("Effect") != "Allow"
+                    || !JToken.DeepEquals(managed["Principal"], new JObject { ["AWS"] = new JArray("*") })
+                    || !JToken.DeepEquals(managed["Action"], new JArray("s3:GetObject"))
+                    || !(managed["Resource"] is JArray resources)
+                    || resources.Any(r => r.Type != JTokenType.String || !r.Value<string>().StartsWith(prefix, StringComparison.Ordinal)
+                        || !IsImportedFinalKey(r.Value<string>().Substring(prefix.Length).Split('/')[0], r.Value<string>().Substring(prefix.Length))))
+                    throw new InvalidOperationException("PrivateUploadPublicPolicyConflict");
+            }
+            var resource = prefix + finalKey; var changed = false;
+            if (allow && managed == null)
+            {
+                managed = new JObject { ["Sid"] = ImportedObjectSid, ["Effect"] = "Allow",
+                    ["Principal"] = new JObject { ["AWS"] = new JArray("*") }, ["Action"] = new JArray("s3:GetObject"), ["Resource"] = new JArray() };
+                statements.Add(managed);
+            }
+            if (managed != null)
+            {
+                var resources = (JArray)managed["Resource"];
+                if (allow && !resources.Values<string>().Contains(resource)) { resources.Add(resource); changed = true; }
+                if (!allow)
+                {
+                    foreach (var item in resources.Where(r => r.Value<string>() == resource).ToArray()) { item.Remove(); changed = true; }
+                    if (resources.Count == 0) managed.Remove();
+                }
+            }
+            var after = policy.ToString(Formatting.None);
+            if (Encoding.UTF8.GetByteCount(after) > 20480) throw new InvalidOperationException("PrivateUploadPublicPolicyCapacityReached");
+            return new Revocation { Before = before, After = after, Changed = changed };
         }
 
         private static JObject Parse(string json)
