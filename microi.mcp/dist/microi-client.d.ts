@@ -676,6 +676,17 @@ export declare class MicroiClient {
         functionDescription?: string;
         changeSummary?: string;
     }): Promise<ApiResponse>;
+    privateFileUploadControl(data: Record<string, unknown>): Promise<ApiResponse>;
+    uploadPrivateFileStream(data: {
+        localFilePath: string;
+        target: 'Primary' | 'BackupPrivate' | 'BackupPublic';
+        requestId: string;
+        publishPublic?: boolean;
+        sha256?: string;
+        maxBytes?: number;
+        expectedStorageBindingHash?: string;
+        timeoutMs?: number;
+    }): Promise<ApiResponse>;
     uploadFileBase64(data: {
         FileName?: string;
         FileByteBase64: string;

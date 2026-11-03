@@ -7,13 +7,29 @@
  */
 
 // Microi 官方接口引擎：platform-vision-runtime
-// Version: v1.2.0
+// Version: v1.2.1
+// EnableLog: 0 — 人脸签名载荷不进入接口参数日志。
 // VISION_HISTORY_CORRECTION_ATTRIBUTES_PRICE_V1
 var visionParam = V8.Param || {};
 var visionAction = text(visionParam.Action || 'Bootstrap').toLowerCase();
 var visionUser = V8.CurrentUser || {};
 
 if (!text(visionUser.Id)) return { Code: 1001, Msg: '登录身份已过期。' };
+
+if (['capturefaces','capturesettings','savecapturesettings'].includes(visionAction)) {
+  try {
+    var captureParam=JSON.parse(JSON.stringify(visionParam));
+    if (visionAction === 'capturefaces') return await captureFaceSamples(captureParam);
+    if (visionAction === 'savecapturesettings') return saveCaptureSettings(captureParam);
+    return { Code: 1, Data: captureSettings() };
+  } catch (captureError) {
+    if(visionAction==='capturefaces'){
+      var operational=captureError&&captureError.captureFailureKind==='Operational';
+      return {Code:0,Msg:operational?'人脸归档存储未完成。'+(captureError.captureCleanupPending?' 本次私有临时图片回收未完成，需要管理员处理。':''):'人脸归档授权、签名或请求校验失败。',DataAppend:{CaptureFailure:{Protocol:'VisionCaptureFailure/1',Kind:operational?'Operational':'Rejected'}}};
+    }
+    return { Code: 0, Msg: text(captureError.message || '人脸归档未完成。') };
+  }
+}
 
 if (visionAction === 'recognize') return await recognize(visionParam);
 if (visionAction === 'enroll') return await enroll(visionParam);
@@ -25,6 +41,195 @@ if (visionAction === 'dashboard') return getDashboard();
 if (visionAction === 'capabilities') return getCapabilities();
 if (visionAction === 'bootstrap') return getBootstrap();
 return { Code: 0, Msg: '不支持的视觉识别动作。' };
+
+// 采集入口只接受当前租户真实管理员；会话等级与访问密钥不能替代活动账号主库回读。
+function captureAdministrator(currentRead) {
+  if (visionUser._AccessKeySession === true || visionUser._AccessKeySession === 1 || visionUser._AccessKeySession === 'true') return false;
+  if (Number(visionUser.Level) < 9999) return false;
+  var current;
+  if(currentRead)current=captureCurrentRows('SELECT Id,State,Level,IsDeleted FROM sys_user WHERE Id=@user FOR UPDATE',{'@user':text(visionUser.Id)})[0];
+  else{var userResult=V8.FormEngine.GetFormData('sys_user',{Id:text(visionUser.Id),_SelectFields:['Id','State','Level','IsDeleted']},V8.DbTrans);current=userResult&&Number(userResult.Code)===1?userResult.Data:null;}
+  return !!current&&text(current.Id)===text(visionUser.Id)&&Number(current.State)===1&&Number(current.Level)>=9999&&Number(current.IsDeleted||0)===0;
+}
+
+// 每个租户只有一个活动默认策略；没有安装或配置时安全关闭自动归档。
+function captureProfile(currentId) {
+  if(currentId)return captureCurrentRows('SELECT Id,AutoCaptureFaces,ExampleVideosJson,CaptureReceiptsJson FROM mci_vision_profile WHERE Id=@profile AND Enabled=1 AND IsDefault=1 AND (IsDeleted IS NULL OR IsDeleted<>1) FOR UPDATE',{'@profile':text(currentId)})[0]||null;
+  var response=V8.FormEngine.GetTableData('mci_vision_profile',{_Where:[['Enabled','=',1],['IsDefault','=',1]],_SelectFields:['Id','AutoCaptureFaces','ExampleVideosJson','CaptureReceiptsJson'],_PageSize:2},V8.DbTrans);
+  if(response&&[1001,1002].includes(Number(response.Code))){var denied=Error('归档身份已失效。');denied.Code=Number(response.Code);throw denied;}
+  if (!response||Number(response.Code)!==1) throw Error('读取视觉采集配置失败。');
+  var data=JSON.parse(JSON.stringify(rows(response)));if(data.length!==1||Number(response.DataCount||data.length)!==1)return null;
+  return data[0];
+}
+
+// 示例只能是管理员明确登记的本租户节点资产编号，绝不由全库录像自动推断。
+function captureExamples(value,strict) {
+  var examples=typeof value==='string'?parseJson(value,[]):JSON.parse(JSON.stringify(value||[]));
+  if(!Array.isArray(examples)||examples.length>20){if(strict)throw Error('示例监控最多20个。');return [];}
+  var ids={},out=[];
+  for(var example of examples){
+    if(!example||!/^[a-f0-9]{32}$/.test(text(example.id))||typeof example.name!=='string'||!example.name.trim()||example.name.length>180||ids[example.id]){if(strict)throw Error('示例监控编号或名称无效。');continue;}
+    ids[example.id]=true;out.push({id:example.id,name:example.name.trim()});
+  }
+  return out;
+}
+
+// 公开投影只返回授权状态与示例元信息，不暴露签名、图片或特征。
+function captureSettings() {
+  var profile=captureProfile(),admin=captureAdministrator(),enabled=!!profile&&Number(profile.AutoCaptureFaces)===1;
+  return {CanCaptureFaces:admin&&enabled,CaptureFacesEnabled:enabled,CanManageCaptureSettings:admin,ExampleVideos:captureExamples(profile&&profile.ExampleVideosJson,false),CaptureAuthorization:admin&&enabled?'本租户已授权管理员自动归档合格人脸':'自动归档未授权或未开启'};
+}
+
+// 管理员正常配置写入，省略示例参数时保留现有示例；不在官方种子中固化客户素材。
+function saveCaptureSettings(param) {
+  if(!captureAdministrator())throw Error('只有当前租户管理员可以配置人脸自动归档。');
+  if(typeof param.Enabled!=='boolean')throw Error('Enabled 必须是布尔值。');
+  var profile=ensureCaptureProfileForSave();
+  var values={Id:profile.Id,AutoCaptureFaces:param.Enabled?1:0};
+  if(typeof param.ExampleVideos!=='undefined')values.ExampleVideosJson=JSON.stringify(captureExamples(param.ExampleVideos,true));
+  var saved=V8.FormEngine.UptFormData('mci_vision_profile',values,V8.DbTrans);if(!saved||Number(saved.Code)!==1)throw Error('保存视觉采集配置失败。');
+  return {Code:1,Data:captureSettings()};
+}
+
+// 租户策略不作为官方种子分发。只有管理员明确保存时才在真正空库创建安全默认值。
+function ensureCaptureProfileForSave(){
+  if(text((V8.OsClientModel||{}).DbType||(V8.OsClientModel||{}).OsClientDbType).toLowerCase()!=='mysql'||!V8.DbTrans)throw Error('人脸采集配置当前需要 MySQL 事务保护。');
+  // 系统配置行是租户已有的稳定互斥点；不读配置正文、不修改系统设置。
+  if(!captureCurrentRows('SELECT Id FROM sys_config ORDER BY Id LIMIT 1 FOR UPDATE',{}).length)throw Error('当前租户缺少系统配置，不能初始化视觉策略。');
+  var active=captureCurrentRows('SELECT Id,ProfileKey,Enabled,IsDefault,IsDeleted,AutoCaptureFaces,ExampleVideosJson,CaptureReceiptsJson FROM mci_vision_profile WHERE Enabled=1 AND IsDefault=1 AND (IsDeleted IS NULL OR IsDeleted<>1) ORDER BY Id LIMIT 2 FOR UPDATE',{});
+  if(active.length===1)return active[0];
+  if(active.length||captureCurrentRows('SELECT Id FROM mci_vision_profile ORDER BY Id LIMIT 1 FOR UPDATE',{}).length)throw Error('已有视觉策略，请管理员先指定唯一启用的默认策略；系统不会覆盖现有配置。');
+  var initial=defaultProfile();initial.Id=text(V8.Method.NewUlid());initial.AutoCaptureFaces=0;initial.ExampleVideosJson='[]';initial.CaptureReceiptsJson='[]';
+  var created=V8.FormEngine.AddFormData('mci_vision_profile',initial,V8.DbTrans);
+  if(!created||Number(created.Code)!==1)throw Error('默认视觉策略创建未完成，请重试；现有配置保持不变。');
+  var profile=captureProfile(initial.Id);if(!profile)throw Error('默认视觉策略回读失败。');return profile;
+}
+
+// 校验节点签名与完整原帧身份；签名不授予数据库写权限，仍须管理员与策略双重允许。
+function capturePacket(param) {
+  var observation=param.Observation,secret=text((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']);
+  if(typeof observation!=='string'||observation.length>240000||System.Text.Encoding.UTF8.GetByteCount(observation)>240000||secret.length<32)throw Error('人脸采集签名配置或数据长度无效。');
+  if(!/^[A-Za-z0-9+/]{43}=$/.test(text(param.Signature))||text(V8.Method.HmacSha256Sign(observation,secret))!==text(param.Signature))throw Error('人脸采集签名无效。');
+  var packet=JSON.parse(observation);
+  if(packet.action!=='CaptureFaces'||packet.model!=='opencv-sface-2021dec'||packet.galleryModel!=='opencv-sface-2021dec-gallery-v1'||packet.valid!==true||packet.consent!==true)throw Error('人脸采集模型、动作或授权无效。');
+  if(text(packet.owner)!==text(visionUser.Id)||text(packet.tenant).toLowerCase()!==text(V8.OsClient).toLowerCase())throw Error('人脸采集用户或租户不匹配。');
+  if(!Number.isFinite(packet.wallTimeMs)||Math.abs(Date.now()-packet.wallTimeMs)>120000)throw Error('人脸采集帧已过期。');
+  if(!/^[A-Za-z0-9_-]{1,80}$/.test(text(packet.session))||!Number.isInteger(packet.sequence)||packet.sequence<0||packet.sequence>2147483647||!Number.isFinite(packet.time)||packet.time<0||packet.time>1e9||!/^[a-f0-9]{32}$/.test(text(packet.frameId))||!/^[a-f0-9]{64}$/.test(text(packet.imageSha256)))throw Error('人脸采集原帧标识无效。');
+  if(!Array.isArray(packet.faces)||packet.faces.length>8)throw Error('单帧合格人脸最多8张。');
+  var seen={};
+  for(var face of packet.faces){
+    var q=face&&face.quality,b=face&&face.faceBox;
+    if(!face||!Number.isInteger(face.index)||face.index<0||face.index>99||seen[face.index]||!captureVector(face.embedding)||!q||![q.faceScore,q.sharpness,q.width,q.height].every(Number.isFinite)||q.faceScore<.9||q.faceScore>1||q.sharpness<40||q.width<80||q.height<80||!b||!['x','y','w','h'].every(k=>Number.isFinite(b[k]))||b.x<0||b.y<0||b.w<=0||b.h<=0||b.x+b.w>1.001||b.y+b.h>1.001)throw Error('人脸质量或特征格式无效。');
+    if(typeof face.cropBase64!=='string'||face.cropBase64.length>21848||!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(face.cropBase64))throw Error('人脸裁剪图片格式或大小无效。');
+    var cropBytes=System.Convert.FromBase64String(face.cropBase64);if(cropBytes.Length>16384||cropBytes.Length<100)throw Error('人脸裁剪图片大小无效。');
+    seen[face.index]=true;
+  }
+  return packet;
+}
+
+// 只接受当前模型的归一化128维数值向量，不对其它流水线特征尝试解码/比较。
+function captureVector(vector) {if(!Array.isArray(vector)||vector.length!==128)return false;var norm=0;for(var v of vector){if(typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1.001)return false;norm+=v*v;}return norm>=.98&&norm<=1.02;}
+function captureCosine(a,b){var sum=0,aa=0,bb=0;for(var i=0;i<128;i++){sum+=a[i]*b[i];aa+=a[i]*a[i];bb+=b[i]*b[i];}return sum/Math.sqrt(aa*bb);}
+function captureDigest(value){return text(V8.EncryptHelper.Sha256Hex(value)).toLowerCase();}
+// MySQL 当前读绕开 RepeatableRead 已建立的旧快照；SQL表/列固定，所有业务值参数化。
+function captureCurrentRows(sql,parameters){var query=V8.DbTrans.FromSql(sql);for(var key of Object.keys(parameters||{}))query=query.AddInParameter(key,parameters[key]);return JSON.parse(JSON.stringify(query.ToArray()||[]));}
+function captureSubjects(ids){if(!ids.length)return [];if(ids.length>1000)throw Error('人脸对象查询超限。');var parameters={},names=ids.slice().sort().map((id,index)=>{var key='@s'+index;parameters[key]=id;return key;});return captureCurrentRows('SELECT Id,Name,Enabled,RecognitionMode,CategoryId,CategoryName FROM mci_vision_subject WHERE Id IN ('+names.join(',')+') AND Enabled=1 AND RecognitionMode=\'Face\' AND (IsDeleted IS NULL OR IsDeleted<>1) ORDER BY Id FOR UPDATE',parameters);}
+
+// 只有已进入明确数据库/私有存储步骤的故障可降级；签名、权限及未知逻辑异常始终拒绝。
+// Code!=1 仍由原生接口引擎回滚；不把异常正文、存储地址或凭据写入公开响应。
+function captureOperationalError(){var error=Error('人脸归档存储未完成。');error.captureFailureKind='Operational';return error;}
+function captureStorageCall(work){try{return work();}catch(error){if(error&&[1001,1002].includes(Number(error.Code)))throw error;throw captureOperationalError();}}
+function captureStorageResult(result){if(result&&[1001,1002].includes(Number(result.Code)))throw Error('归档身份已失效。');if(!result||Number(result.Code)!==1)throw captureOperationalError();return result;}
+function capturePrivateImage(image,key){
+  var files={};files[safeKey(key,80)+'-'+safeFileName(image.FileName)]=image.Base64;
+  var result=captureStorageResult(captureStorageCall(()=>V8.Method.Upload({FilesByteBase64:files,Limit:true,Preview:false,Multiple:false,Path:'/vision/samples/face-auto/'+DateNow('yyyyMMdd'),OsClient:V8.OsClient})));
+  var uploaded=firstRow(result.Data)||result.Data,path=text(uploaded&&(uploaded.FullPath||uploaded.Path||uploaded.FilePath||uploaded.FilePathName));
+  if(!path)throw captureOperationalError();return path;
+}
+
+// 单帧最多新增一张，按序号轮转候选；其它人会在后续帧继续处理。
+// 同一策略行的事务写锁覆盖查重与建档，阻止多标签/节点同时创建重复对象。
+async function captureFaceSamples(param) {
+  var provider=text((V8.OsClientModel||{}).DbType||(V8.OsClientModel||{}).OsClientDbType).toLowerCase();
+  if(provider!=='mysql')throw Error('人脸自动归档当前需要 MySQL 事务提供商。');
+  if(!V8.DbTrans)throw Error('人脸归档需要事务保护。');
+  if(!captureAdministrator(true))throw Error('当前用户没有自动人脸归档权限。');
+  var packet=capturePacket(param),profile=captureStorageCall(()=>captureProfile());
+  if(!profile||Number(profile.AutoCaptureFaces)!==1)throw Error('本租户未开启人脸自动归档。');
+  var activeSessions=captureStorageCall(()=>captureCurrentRows('SELECT Id FROM mci_vision_monitor_session WHERE SessionNo=@session AND UserId=@user AND Status=\'Active\' AND (IsDeleted IS NULL OR IsDeleted<>1) FOR UPDATE',{'@session':packet.session,'@user':text(visionUser.Id)}));
+  if(activeSessions.length!==1)throw Error('采集会话不存在、已结束或不属于当前用户。');
+  captureStorageCall(()=>V8.DbTrans.FromSql('UPDATE mci_vision_profile SET AutoCaptureFaces=AutoCaptureFaces WHERE Id=@profile AND Enabled=1 AND IsDefault=1').AddInParameter('@profile',text(profile.Id)).ExecuteNonQuery());
+  profile=captureStorageCall(()=>captureProfile(profile.Id));if(!profile||Number(profile.AutoCaptureFaces)!==1)throw Error('自动归档已关闭。');
+  var receipts=[];try{receipts=text(profile.CaptureReceiptsJson)?JSON.parse(text(profile.CaptureReceiptsJson)):[];}catch{throw captureOperationalError();}if(!Array.isArray(receipts)||receipts.length>256)throw captureOperationalError();
+  receipts=receipts.filter(r=>Number(r.expiresAt)>Date.now());
+  var frameKey=captureDigest([packet.tenant,packet.owner,packet.session,packet.sequence,packet.frameId].join('|')),fingerprint=captureDigest(param.Observation),receipt=receipts.find(r=>r.key===frameKey);
+  if(receipt){
+    if(receipt.fingerprint!==fingerprint)throw Error('同一采集帧的内容发生变化。');
+    var replayMatches=[],replayIds=[...new Set((receipt.matches||[]).map(m=>text(m.gallerySubjectId)))];
+    if(replayIds.length){var replayMap={};for(var r of captureStorageCall(()=>captureSubjects(replayIds)))replayMap[text(r.Id)]=text(r.Name);for(var m of receipt.matches)if(replayMap[m.gallerySubjectId])replayMatches.push({index:m.index,gallerySubjectId:m.gallerySubjectId,gallerySubjectName:replayMap[m.gallerySubjectId]});}
+    return {Code:1,Data:{Matches:replayMatches,samplesAdded:0,pendingCount:Math.max(0,packet.faces.length-replayMatches.length),galleryModel:packet.galleryModel,replayed:true}};
+  }
+  if(receipts.length>=256)throw captureOperationalError();
+  var model='opencv-sface-2021dec-gallery-v1';
+  var samples=captureStorageCall(()=>captureCurrentRows('SELECT Id,SubjectId,EmbeddingBase64,EmbeddingFormat,EmbeddingDimensions,SourceRequestId,QualityScore,EnrolledAt FROM mci_vision_sample WHERE Mode=\'Face\' AND ModelKey=@model AND Status=\'Ready\' AND (IsDeleted IS NULL OR IsDeleted<>1) ORDER BY Id LIMIT 1001 FOR UPDATE',{'@model':model}));if(samples.length>1000)throw captureOperationalError();
+  var subjectIds=[...new Set(samples.map(s=>text(s.SubjectId)).filter(Boolean))],subjects={};
+  for(var subject of captureStorageCall(()=>captureSubjects(subjectIds)))subjects[text(subject.Id)]=subject;
+  var vectors=[],byRequest={},subjectCounts={},subjectLatest={};
+  for(var sample of samples){
+    var subjectId=text(sample.SubjectId);if(!subjects[subjectId])continue;
+    subjectCounts[subjectId]=(subjectCounts[subjectId]||0)+1;subjectLatest[subjectId]=Math.max(subjectLatest[subjectId]||0,Date.parse(text(sample.EnrolledAt))||0);
+    if(sample.SourceRequestId)byRequest[text(sample.SourceRequestId)]=sample;
+    if(sample.EmbeddingFormat!=='opencv-sface-json-v1'||Number(sample.EmbeddingDimensions)!==128)continue;
+    var vector=parseJson(unprotectEmbedding(sample.EmbeddingBase64),null);if(captureVector(vector))vectors.push({subjectId:subjectId,vector:vector,quality:Number(sample.QualityScore||0)});
+  }
+  var matches=[],pending=[],sampleCandidates=[],now=Date.now();
+  for(var face of packet.faces){
+    var requestId='vf-'+captureDigest([packet.tenant,packet.owner,packet.session,packet.sequence,packet.frameId,packet.imageSha256,face.index].join('|'));
+    var prior=byRequest[requestId],scores={};
+    if(prior){matches.push({index:face.index,gallerySubjectId:text(prior.SubjectId),gallerySubjectName:text(subjects[text(prior.SubjectId)].Name)});continue;}
+    // 有界向量检索是本模型的核心计算；关联表已一次批量取回，不逐脸查询数据库。
+    for(var candidate of vectors){var score=captureCosine(face.embedding,candidate.vector);scores[candidate.subjectId]=Math.max(scores[candidate.subjectId]??-1,score);}
+    var ranked=Object.keys(scores).map(id=>({id:id,score:scores[id]})).sort((a,b)=>b.score-a.score),best=ranked[0],runner=ranked[1];
+    if(best&&best.score>=.6&&(!runner||best.score-runner.score>=.08)){
+      matches.push({index:face.index,gallerySubjectId:best.id,gallerySubjectName:text(subjects[best.id].Name)});
+      // 匹配者无需重复建样本，仅30秒以上、明显不同但可信的新姿态可补充，最多3张。
+      if((subjectCounts[best.id]||0)<3&&now-(subjectLatest[best.id]||0)>=30000&&best.score<.9)sampleCandidates.push({face:face,requestId:requestId,subject:subjects[best.id],score:best.score});
+    }else if(best&&best.score>=.45){pending.push({index:face.index,reason:'相似候选未能可靠区分，暂不建档'});}
+    else sampleCandidates.push({face:face,requestId:requestId,subject:null});
+  }
+  // 优先新目标，随后按帧序号轮转，防止固定索引的人一直占据单帧写入额度。
+  sampleCandidates.sort((a,b)=>Number(!!a.subject)-Number(!!b.subject)||a.face.index-b.face.index);
+  var fresh=sampleCandidates.filter(c=>!c.subject),pool=fresh.length?fresh:sampleCandidates,chosen=pool.length?pool[packet.sequence%pool.length]:null,added=0;
+  var uploadedCapturePath='';
+  try {
+  if(chosen){
+    if(samples.length>=1000)throw captureOperationalError();
+    var category=null;
+    if(!chosen.subject){var categories=captureStorageCall(()=>captureCurrentRows('SELECT Id,Name,Scope FROM mci_vision_category WHERE Enabled=1 AND Scope IN (\'Face\',\'All\') AND (IsDeleted IS NULL OR IsDeleted<>1) ORDER BY Id LIMIT 100 FOR UPDATE',{}));category=categories.find(c=>c.Scope==='Face')||categories[0];if(!category)throw captureOperationalError();}
+    var protectedVector=protectEmbedding(JSON.stringify(chosen.face.embedding));if(!protectedVector)throw Error('人脸特征保护失败，未写入样本。');
+    var uploaded={Path:capturePrivateImage({Base64:chosen.face.cropBase64,FileName:'face.jpg'},chosen.requestId)};
+    uploadedCapturePath=uploaded.Path;
+    var target=chosen.subject;
+    if(!target){
+      var newId=text(V8.Method.NewUlid()),newName='未命名人员 '+newId.slice(-6);
+      var created=captureStorageResult(captureStorageCall(()=>V8.FormEngine.AddFormData('mci_vision_subject',{Id:newId,Name:newName,CategoryId:category.Id,CategoryName:category.Name,ObjectType:'Person',RecognitionMode:'Face',ReviewRequired:1,Enabled:1,Description:'管理员授权的监控合格人脸自动归档；名称待确认，不代表员工或访客准入身份。',CoverImage:uploaded.Path},V8.DbTrans)));
+      target={Id:text(created.Data&&created.Data.Id)||newId,Name:newName,CategoryId:category.Id,CategoryName:category.Name};matches.push({index:chosen.face.index,gallerySubjectId:target.Id,gallerySubjectName:newName});
+    }
+    var metadata={session:packet.session,sequence:packet.sequence,time:packet.time,frameId:packet.frameId,imageSha256:packet.imageSha256,model:packet.model,galleryModel:model,owner:packet.owner,tenant:packet.tenant,wallTimeMs:packet.wallTimeMs,faceIndex:chosen.face.index,quality:chosen.face.quality};
+    captureStorageResult(captureStorageCall(()=>V8.FormEngine.AddFormData('mci_vision_sample',{SubjectId:text(target.Id),SubjectName:text(target.Name),CategoryId:text(target.CategoryId),CategoryName:text(target.CategoryName),Mode:'Face',ImagePath:uploaded.Path,OriginalFileName:'face.jpg',EmbeddingBase64:protectedVector,EmbeddingFormat:'opencv-sface-json-v1',EmbeddingDimensions:128,ModelKey:model,ModelVersion:'2021dec',QualityScore:chosen.face.quality.faceScore,Status:'Ready',Source:'VideoAuto',SourceRequestId:chosen.requestId,CaptureMetadataJson:JSON.stringify(metadata),EnrolledAt:DateNow('yyyy-MM-dd HH:mm:ss')},V8.DbTrans)));added=1;
+  }
+  receipts.push({key:frameKey,fingerprint:fingerprint,expiresAt:packet.wallTimeMs+120001,matches:matches.map(m=>({index:m.index,gallerySubjectId:m.gallerySubjectId}))});
+  captureStorageResult(captureStorageCall(()=>V8.FormEngine.UptFormData('mci_vision_profile',{Id:profile.Id,CaptureReceiptsJson:JSON.stringify(receipts)},V8.DbTrans)));
+  return {Code:1,Data:{Matches:matches,samplesAdded:added,pendingCount:Math.max(0,packet.faces.length-matches.length),galleryModel:model}};
+  } catch (writeError) {
+    // 数据库回滚不会撤销对象存储：只回收本次成功上传的私有裁剪，不接收客户端删除路径。
+    if(uploadedCapturePath){
+      try{var removed=await V8.HDFS.DeleteObject({FilePathName:uploadedCapturePath,Limit:true});if(!removed||Number(removed.Code)!==1)throw Error('cleanup failed');}
+      catch(cleanupError){writeError.captureCleanupPending=true;throw writeError;}
+    }
+    throw writeError;
+  }
+}
 
 async function recognize(param) {
   var mode = normalizeMode(param.Mode);
@@ -688,11 +893,15 @@ async function correct(param) {
 function getBootstrap() {
   var capabilities = V8.Vision.GetCapabilities();
   if (!capabilities || Number(capabilities.Code) !== 1) return capabilities;
+  var captureConfig=captureSettings();
   return {
     Code: 1,
     Data: {
       Profile: publicProfile(getProfile()),
       Capabilities: capabilities.Data,
+      CanCaptureFaces:captureConfig.CanCaptureFaces,
+      CaptureAuthorization:captureConfig.CaptureAuthorization,
+      ExampleVideos:captureConfig.ExampleVideos,
       Dashboard: dashboardData(),
       Recent: recentRows(12)
     }
@@ -787,6 +996,10 @@ function getProfile(profileKey) {
     ]
   });
   if (result && Number(result.Code) === 1 && result.Data) return result.Data;
+  return defaultProfile();
+}
+
+function defaultProfile() {
   return {
     ProfileKey: 'default',
     Name: '默认识别策略',

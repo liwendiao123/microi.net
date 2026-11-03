@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const serverDirectory = path.resolve(directory, '..');
 const controllerDirectory = path.join(directory, 'Controllers');
-const resourceDirectory = path.join(serverDirectory, 'Microi.Upgrade', 'Resource');
+const resourceDirectory = path.join(serverDirectory, 'OfficialApplications', 'Resource');
 const catalog = JSON.parse(fs.readFileSync(path.join(directory, 'api-ownership-catalog.json'), 'utf8'));
 
 function controllerClasses(root = controllerDirectory) {
@@ -19,12 +20,21 @@ function controllerClasses(root = controllerDirectory) {
   return [...classes].sort();
 }
 
-function allServerControllerClasses() {
+function allServerControllerClasses(sourceRoot = serverDirectory, testRoots = ['Microi.Tests']) {
+  // 只排除显式登记且确实为测试项目的根；不能用 *Test* 名称跳过未知生产目录。
+  const excluded = new Set(testRoots.map(relative => {
+    const root = path.resolve(sourceRoot, relative);
+    assert.ok(root.startsWith(path.resolve(sourceRoot) + path.sep));
+    const project = path.join(root, path.basename(root) + '.csproj');
+    assert.match(fs.readFileSync(project, 'utf8'), /<IsTestProject>\s*true\s*<\/IsTestProject>/);
+    return root;
+  }));
   const classes = new Set();
   const visit = (root) => {
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
       if (entry.isDirectory() && ['.git', 'bin', 'obj'].includes(entry.name)) continue;
       const absolute = path.join(root, entry.name);
+      if (excluded.has(absolute)) continue;
       if (entry.isDirectory()) visit(absolute);
       else if (entry.isFile() && entry.name.endsWith('.cs')) {
         const source = fs.readFileSync(absolute, 'utf8');
@@ -34,7 +44,7 @@ function allServerControllerClasses() {
       }
     }
   };
-  visit(serverDirectory);
+  visit(sourceRoot);
   return [...classes].sort();
 }
 
@@ -55,7 +65,16 @@ function supportFiles() {
   return files.sort();
 }
 
+function assertMigratedSupport(apiRoot, serverRoot, migrations) {
+  for (const [source, entry] of Object.entries(migrations)) {
+    if (!/^(Handler|Hosting|Middleware)\/.*\.cs$/.test(source)) continue;
+    assert.equal(fs.existsSync(path.join(apiRoot, source)), false, `migrated source returned: ${source}`);
+    if (entry.Target) assert.equal(fs.existsSync(path.join(serverRoot, entry.Target)), true, `missing destination: ${entry.Target}`);
+  }
+}
+
 function packages() {
+  // 普通官方应用已从启动升级程序集移出；启动包仍只在 Microi.Upgrade 中。
   return fs.readdirSync(resourceDirectory)
     .filter((name) => /^app\.microi\..+\.json$/.test(name))
     .map((name) => ({
@@ -63,6 +82,19 @@ function packages() {
       value: JSON.parse(fs.readFileSync(path.join(resourceDirectory, name), 'utf8')),
     }));
 }
+
+test('production Controller discovery excludes only proven test roots and never hides an unknown production location', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-controller-audit-'));
+  t.after(() => { assert.ok(path.basename(root).startsWith('microi-controller-audit-')); fs.rmSync(root, { recursive: true }); });
+  const write = (name, text) => { const file = path.join(root, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  write('Microi.Tests/Microi.Tests.csproj', '<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>');
+  write('Microi.Tests/Fixture.cs', 'public class FixtureController {}');
+  write('Microi.NewPlugin/Http/NewController.cs', 'public class NewController {}');
+  write('Microi.NewPlugin/TestsLikeProduction/HiddenController.cs', 'public class HiddenController {}');
+  assert.deepEqual(allServerControllerClasses(root), ['HiddenController', 'NewController']);
+  write('Microi.Tests/Microi.Tests.csproj', '<Project />');
+  assert.throws(() => allServerControllerClasses(root), /IsTestProject/);
+});
 
 function engineIndex() {
   const result = new Map();
@@ -138,6 +170,28 @@ test('API support directories match the audited host-only boundary', () => {
   assert.deepEqual(catalog.SupportDirectories.KeepApi.slice().sort(), supportFiles());
   assert.ok(catalog.SupportDirectories.KeepApi.includes('Hosting/IdentityVerificationRuntime.cs'));
   assert.equal(fs.existsSync(path.join(directory, 'Services')), false);
+  assertMigratedSupport(directory, serverDirectory, catalog.MigratedSupportCode);
+});
+
+test('a migration requires its real destination and rejects the old host source returning', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-migration-audit-'));
+  t.after(() => { assert.ok(path.basename(root).startsWith('microi-migration-audit-')); fs.rmSync(root, { recursive: true }); });
+  const api = path.join(root, 'Api'); const target = path.join(root, 'Plugin', 'Protocol.cs');
+  fs.mkdirSync(path.dirname(target), { recursive: true }); fs.mkdirSync(path.join(api, 'Handler'), { recursive: true });
+  const migration = { 'Handler/Protocol.cs': { Target: 'Plugin/Protocol.cs' } };
+  assert.throws(() => assertMigratedSupport(api, root, migration), /missing destination/);
+  fs.writeFileSync(target, 'class Protocol {}');
+  assert.doesNotThrow(() => assertMigratedSupport(api, root, migration));
+  fs.writeFileSync(path.join(api, 'Handler', 'Protocol.cs'), 'class Protocol {}');
+  assert.throws(() => assertMigratedSupport(api, root, migration), /migrated source returned/);
+});
+
+test('ordinary official packages use their canonical source, while Upgrade embeds only the bootstrap package', () => {
+  assert.ok(packages().some(item => item.name === 'app.microi.sso.json'));
+  const upgrade = fs.readFileSync(path.join(serverDirectory, 'Microi.Upgrade', 'Microi.Upgrade.csproj'), 'utf8');
+  const embedded = [...upgrade.matchAll(/EmbeddedResource Include="Resource\\(app\.microi\.[^"]+\.json)"/g)].map(match => match[1]);
+  assert.deepEqual(embedded, ['app.microi.bootstrap.json']);
+  assert.equal(fs.existsSync(path.join(serverDirectory, 'Microi.Upgrade', 'Resource', embedded[0])), true);
 });
 
 test('SSO routes are 24 Managed HTTP engines backed by Microi.SSO', () => {
@@ -181,13 +235,15 @@ test('all removed Controller routes are delivered through ApiRoutes', () => {
   }
 });
 
-test('retained Controller prefixes allow exact migrated ApiRoutes to win', () => {
+test('dynamic routing uses authoritative lookup and denial before controller fallback, without a migrated string allowlist', () => {
   const source = fs.readFileSync(path.join(directory, 'Handler', 'DynamicApiEngine.cs'), 'utf8');
-  assert.match(source, /MigratedControllerRoutePaths/);
-  for (const route of [
-    '/api/formengine/getsysconfig', '/api/hdfs/getprivatefileurl',
-    '/api/os/createqrcodeimage', '/api/ai/nl2v8enginesync',
-  ]) assert.match(source.toLowerCase(), new RegExp(route.replaceAll('/', '\\/')));
+  assert.match(source, /ApiEngineAuthoritativeStore\.GetConfiguredModel\(client, addressParam\)/);
+  assert.match(source, /ApiEngineAuthoritativeStore\.GetConfiguredByMultiRoute\(client, apiAddress\)/);
+  assert.match(source, /if \(fallbackResult\.Code != 1\)\s*return RouteResolutionFailure/);
+  const fallback = source.indexOf('if (TryMapFormEngineRoute(apiPathLower, values))');
+  assert.ok(fallback > source.indexOf('if (!isEnable)') && source.indexOf('if (!isEnable)') > 0);
+  assert.ok(source.indexOf('httpContext.Items[ConfirmedAbsentRouteItem] = true', fallback) > fallback);
+  assert.doesNotMatch(source, /MigratedControllerRoutePaths/);
   for (const prefix of [
     '/api/workflow/', '/api/sysuser/', '/api/identityverification/',
     '/api/externallogin/', '/api/tenantsystemsettings/', '/api/marketplacesource/',

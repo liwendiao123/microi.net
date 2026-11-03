@@ -98,10 +98,12 @@ export function stepMonitoring(previous, frame, rulesInput, grants=[]) {
   const zones=[];
   for(const rule of rules.zones) {
     const z=state.zones[rule.id] || (state.zones[rule.id]={current:null,candidate:null,candidateSince:null,presentSeconds:0,awaySeconds:0,unknownSeconds:0,seenPresent:false,awayStart:null,absences:[]});
-    const members=people.filter(p=>contains(rule.points,p.box.x+p.box.w/2,p.box.y+p.box.h*0.95));
+    // 单独的人脸只证明画面有人，不能把脸框下缘假作脚点来确定指定工位。
+    const spatialUncertain=!rule.automatic&&people.some(p=>p.evidenceKind==='face');
+    const members=people.filter(p=>(p.evidenceKind!=='face'||rule.automatic)&&contains(rule.points,p.box.x+p.box.w/2,p.box.y+p.box.h*0.95));
     const identityUncertain=rule.personId && members.some(p=>!p.subjectId || p.identityQuality!=='Qualified');
     const eligible=rule.personId?members.filter(p=>p.subjectId===rule.personId):members;
-    const observed=frame.valid===false||identityUncertain?null:eligible.length>0;
+    const observed=frame.valid===false||identityUncertain||(!eligible.length&&spatialUncertain)?null:eligible.length>0;
     // 只对本次有连续观测证据的前一区间积分；过渡期在宽限结束后回溯到候选起点。
     if(delta>0 && z.current!==null && observed!==null) { if(z.current)z.presentSeconds+=delta;else z.awaySeconds+=delta; } else if(rawDelta>0)z.unknownSeconds+=rawDelta;
     // 身份不明不是员工离岗；关闭已知区间，恢复后重新确认，不能跨未知时间拼接一次离岗。

@@ -54,6 +54,8 @@ export declare const API: {
     readonly LIST_BACKGROUND_TASKS: "/apiengine/platform-background-task";
     readonly CANCEL_BACKGROUND_TASK: "/apiengine/platform-background-task";
     readonly UPLOAD_FILE_BASE64: "/api/V8Engine/UploadFileBase64";
+    readonly PRIVATE_FILE_UPLOAD_CONTROL: "/api/V8Engine/PrivateFileUploadControl";
+    readonly UPLOAD_PRIVATE_FILE_PART: "/api/V8Engine/UploadPrivateFilePart";
     readonly UPLOAD_APPLICATION_ASSET_STREAM: "/api/V8Engine/UploadApplicationAssetStream";
     readonly INITIATE_APPLICATION_ASSET_MULTIPART: "/api/V8Engine/InitiateApplicationAssetMultipart";
     readonly GET_APPLICATION_ASSET_MULTIPART_STATUS: "/api/V8Engine/GetApplicationAssetMultipartStatus";

@@ -60,6 +60,8 @@ export const API = {
     LIST_BACKGROUND_TASKS: '/apiengine/platform-background-task',
     CANCEL_BACKGROUND_TASK: '/apiengine/platform-background-task',
     UPLOAD_FILE_BASE64: '/api/V8Engine/UploadFileBase64',
+    PRIVATE_FILE_UPLOAD_CONTROL: '/api/V8Engine/PrivateFileUploadControl',
+    UPLOAD_PRIVATE_FILE_PART: '/api/V8Engine/UploadPrivateFilePart',
     UPLOAD_APPLICATION_ASSET_STREAM: '/api/V8Engine/UploadApplicationAssetStream',
     INITIATE_APPLICATION_ASSET_MULTIPART: '/api/V8Engine/InitiateApplicationAssetMultipart',
     GET_APPLICATION_ASSET_MULTIPART_STATUS: '/api/V8Engine/GetApplicationAssetMultipartStatus',

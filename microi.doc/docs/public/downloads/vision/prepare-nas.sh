@@ -3,15 +3,25 @@
 # Never starts resident services. Default: three vision weights; Qwen is explicit opt-in.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.3
-IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.7
+IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95
 fail() { printf '%s\n' "$1" >&2; exit 1; }
+check_named_path() {
+  case "$1" in *[!A-Za-z0-9_./-]*|*/./*|*/../*|*/.|*/..) fail 'Use a plain absolute NAS volume path without traversal or special characters.';; esac
+  printf '%s\n' "$1" | grep -Eq '^/volume[0-9]+(/[-A-Za-z0-9_.]+){2,}$' || fail 'Choose a dedicated directory below an existing /volumeN shared folder.'
+  path_part=$1
+  while [ "$path_part" != / ]; do
+    [ ! -L "$path_part" ] || fail 'Symlink target or ancestor refused.'
+    path_part=$(dirname "$path_part")
+  done
+  [ -d "$(dirname "$1")" ] || fail 'The explicitly selected parent directory must already exist.'
+}
 check_paths() {
   [ "$(id -u)" -eq 0 ] || fail 'Run as Linux root (sudo -i).'
-  [ -d /volume1/docker ] || fail '/volume1/docker must already exist.'
-  for directory in /volume1 /volume1/docker "$DATA" "$INSTALLER"; do
-    [ ! -L "$directory" ] || fail 'Symlink paths are refused.'
-  done
+  check_named_path "$DATA"
+  check_named_path "$INSTALLER"
+  case "$DATA/" in "$INSTALLER/"*) fail 'Data and installer paths must be separate, non-nested directories.';; esac
+  case "$INSTALLER/" in "$DATA/"*) fail 'Data and installer paths must be separate, non-nested directories.';; esac
 }
 require_fresh() {
   [ ! -e "$DATA" ] || fail 'Existing data directory retained. Do not overwrite; use fetch-models only for a prepared installation.'
@@ -35,16 +45,16 @@ require_docker() {
 }
 
 download_bundle() {
-docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i --platform linux/amd64 --user 0:0 \
+docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i --platform linux/amd64 --user 0:0 \
   --cap-drop ALL --security-opt no-new-privileges:true --read-only \
   --tmpfs /tmp:rw,noexec,nosuid,size=64m \
   --mount "type=bind,source=$INSTALLER,target=/installer" \
   --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, io, json, os, pathlib, stat, urllib.request, zipfile
 base = pathlib.Path('/installer')
-url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.3/202611/microi-vision-server-1_9_3.zip'
-size = 44615
-expected = '1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a'
+url = 'https://file.microi.net/itdos/official/vision/deployment/1.9.7/202611/microi-vision-server-1_9_7.zip'
+size = 54443
+expected = 'f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105'
 if any(base.iterdir()):
     raise SystemExit('Installer directory must be empty; existing files retained.')
 with urllib.request.urlopen(url, timeout=60) as response:
@@ -76,9 +86,9 @@ with zipfile.ZipFile(io.BytesIO(body)) as archive:
         expected_names.add(name)
     if expected_names != set(names) or archive.testzip() is not None:
         raise SystemExit('Bundle contents/CRC mismatch.')
-    with (base / 'deployment-1.9.3.zip').open('xb') as target:
+    with (base / 'deployment-1.9.7.zip').open('xb') as target:
         target.write(body)
-    os.chmod(base / 'deployment-1.9.3.zip', 0o600)
+    os.chmod(base / 'deployment-1.9.7.zip', 0o600)
     for item in items:
         target = base.joinpath(*pathlib.PurePosixPath(item.filename).parts)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -90,7 +100,7 @@ PY
 }
 
 read_private_inputs() {
-docker run --rm --memory 128m --memory-swap 128m --cpus 1 -it --platform linux/amd64 --user 0:0 --network none \
+docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -it --platform linux/amd64 --user 0:0 --network none \
   --cap-drop ALL --security-opt no-new-privileges:true --read-only \
   --mount "type=bind,source=$INSTALLER,target=/installer" \
   --entrypoint python "$IMAGE" -B -c '
@@ -115,7 +125,7 @@ print("Private inputs created without displaying values.")
 }
 
 initialize() {
-docker run --rm --memory 128m --memory-swap 128m --cpus 1 --platform linux/amd64 --user 0:0 --network none \
+docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 --platform linux/amd64 --user 0:0 --network none \
   --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges:true --read-only \
   --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
   --mount "type=bind,source=$INSTALLER/input-secrets,target=/input,readonly" \
@@ -127,7 +137,7 @@ docker run --rm --memory 128m --memory-swap 128m --cpus 1 --platform linux/amd64
 }
 
 write_compose_environment() {
-docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i --platform linux/amd64 --user 0:0 --network none \
+docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i --platform linux/amd64 --user 0:0 --network none \
   --cap-drop ALL --security-opt no-new-privileges:true --read-only \
   --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
   --mount "type=bind,source=$DATA,target=/deployment" \
@@ -150,7 +160,7 @@ if [ "$INCLUDE_BEHAVIOR" = true ]; then
 else
   set -- --only vision
 fi
-docker run --rm --memory 128m --memory-swap 128m --cpus 1 --platform linux/amd64 --user 0:0 \
+docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 --platform linux/amd64 --user 0:0 \
   --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges:true --read-only \
   --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
   --mount "type=bind,source=$DATA,target=/deployment" \
@@ -158,17 +168,17 @@ docker run --rm --memory 128m --memory-swap 128m --cpus 1 --platform linux/amd64
 }
 
 validate_installation() {
-  [ -f "$INSTALLER/deployment-1.9.3.zip" ] || fail 'Pinned deployment archive is missing.'
+  [ -f "$INSTALLER/deployment-1.9.7.zip" ] || fail 'Pinned deployment archive is missing.'
   [ -f "$DATA/deployment.json" ] && [ -f "$DATA/.env" ] || fail 'Installation marker/.env missing; no automatic initialization or overwrite.'
-  docker run --rm --memory 128m --memory-swap 128m --cpus 1 -i --platform linux/amd64 --user 0:0 --network none \
+  docker run --rm --memory 128m --memory-swap 128m --cpu-shares 256 -i --platform linux/amd64 --user 0:0 --network none \
     --cap-drop ALL --security-opt no-new-privileges:true --read-only \
     --mount "type=bind,source=$INSTALLER,target=/installer-root,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python "$IMAGE" -B - <<'PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.3.zip').read_bytes()
-if len(raw)!=44615 or hashlib.sha256(raw).hexdigest()!='1f0f90c4ff4124888c518b204c0deb0c47477998e666f9ab14eb0a00e8a0a04a':
+raw=(base/'deployment-1.9.7.zip').read_bytes()
+if len(raw)!=54443 or hashlib.sha256(raw).hexdigest()!='f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -182,7 +192,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')
@@ -197,13 +207,24 @@ print('Pinned installer and CPU installation marker verified; no configuration c
 PY
 }
 
-[ "$#" -le 2 ] || fail 'Usage: sh prepare-nas.sh [prepare|fetch-models] [--include-behavior]'
+COMMAND=prepare
+COMMAND_SET=false
 INCLUDE_BEHAVIOR=false
-if [ "$#" -eq 2 ]; then
-  [ "$2" = --include-behavior ] || fail 'Only --include-behavior is accepted as an option.'
-  INCLUDE_BEHAVIOR=true
-fi
-case "${1:-prepare}" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    prepare|fetch-models|-h|--help)
+      [ "$COMMAND_SET" = false ] || fail 'Specify only one command.'
+      COMMAND=$1; COMMAND_SET=true; shift ;;
+    --include-behavior) INCLUDE_BEHAVIOR=true; shift ;;
+    --data-dir|--installer-dir)
+      option=$1
+      [ "$#" -ge 2 ] || fail 'A directory option requires an absolute path.'
+      if [ "$option" = --data-dir ]; then DATA=$2; else INSTALLER=$2; fi
+      shift 2 ;;
+    *) fail 'Unknown option; use --help.' ;;
+  esac
+done
+case "$COMMAND" in
   prepare)
     check_paths
     require_fresh
@@ -220,7 +241,7 @@ case "${1:-prepare}" in
     validate_installation
     fetch_models
     printf '%s\n' 'Preparation complete. Default deployment starts only vision and media. Behavior remains disabled; no resident service was started.'
-    printf '%s\n' 'Compose and non-secret .env are in /volume1/docker/microi-vision.'
+    printf 'Compose and non-secret .env are in %s.\n' "$DATA"
     ;;
   fetch-models)
     check_paths
@@ -229,10 +250,11 @@ case "${1:-prepare}" in
     fetch_models
     ;;
   -h|--help)
-    printf '%s\n' 'Usage: sh prepare-nas.sh [prepare|fetch-models] [--include-behavior]'
+    printf '%s\n' 'Usage: sh prepare-nas.sh [prepare|fetch-models] [--include-behavior] [--data-dir /volumeN/share/dedicated-data] [--installer-dir /volumeN/share/dedicated-installer]'
     printf '%s\n' 'prepare: fresh CPU installation, interactive origins/tenant and hidden credentials, then three vision model downloads.'
     printf '%s\n' 'fetch-models: validate the existing pinned installation and resume downloads without replacing configuration.'
     printf '%s\n' '--include-behavior: also download optional Qwen weights; does not start or enable behavior recognition.'
+    printf '%s\n' 'Directory options are explicit, checked for symlinks/overlap; defaults retain the original /volume1/docker paths. Repeat the same paths for fetch/import.'
     ;;
   *) fail 'Unknown command. Use prepare or fetch-models.' ;;
 esac

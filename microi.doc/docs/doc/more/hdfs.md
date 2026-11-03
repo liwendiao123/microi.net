@@ -16,6 +16,79 @@
 
 ---
 
+## MCP 本机大文件与备用存储
+
+支持 `PrivateFileUpload/1` 的后端提供普通文件分片入口。先用 MCP
+`microi_manage_file_stream_upload` 的 `Capabilities` 查看当前连接是否支持，再调用
+`microi_upload_file_stream`。`localFilePath` 指 **MCP 所在电脑**的文件，文件按原始字节传输，
+不会转成 Base64，也不会作为应用商城编译资产发布。
+
+| 目标 | 实际存储 |
+| --- | --- |
+| `Primary` | 当前租户 SaaS 的主 HDFS 私有桶 |
+| `BackupPrivate` | 当前租户 SaaS 的 MinIO 私有桶；公网绑定必须与系统设置 `FileServerBak` 相符 |
+| `BackupPublic` | 显式授权公开的最终文件写入当前租户 MinIO 公有桶；上传分片、清单和回执仍在私有桶 |
+
+默认 `Primary`，`Primary` / `BackupPrivate` 始终私有。备用上传不会修改 `HDFS`、OSS 配置或桶策略，凭据由服务端读取，
+调用方不能传入 Endpoint、桶名、密钥或服务器路径。仅交互式平台管理员可用；访问密钥会话不开放。
+备用私桶必须与公桶分开，并通过只读桶策略检查；存在 Allow 桶策略时会拒绝上传，须先核对私有权限。
+该分片入口校验 MinIO 私桶策略、阿里云 OSS 私有 ACL 与桶策略；S3 的完整私有 ACL 证明尚未接入该入口，会明确拒绝，不回退公有上传。`BackupPublic` 同样先核验暂存私桶，不能公开整个私有目录或修改桶策略来完成导入。
+
+```json
+{
+  "localFilePath": "D:/客户资料/监控原片.mp4",
+  "target": "BackupPrivate",
+  "requestId": "factory-original-video-001",
+  "confirmExecution": "factory-original-video-001"
+}
+```
+
+如果文件已明确授权所有人访问，可使用下面的公开导入。文件名和路径由协议限定在当前租户，不能指定自由目标地址：
+
+```json
+{
+  "localFilePath": "D:/公开资料/示例录像.mp4",
+  "target": "BackupPublic",
+  "publishPublic": true,
+  "requestId": "public-example-video-001",
+  "confirmExecution": "PUBLIC:public-example-video-001"
+}
+```
+
+公开目标缺少 `publishPublic=true` 或对应 `PUBLIC:` 确认时只返回预览，不执行上传。
+不要把监控原片、员工人脸或样本库默认当作公开资料；上述授权只针对明确选定的文件。
+
+传输格式硬上限为单文件 32 GiB、分片 16 MiB；实际文件大小仍受 SaaS 的 `FileUploadMaxFileMB`
+及 `FileUploadMaxRequestMB` 限制，并共用 `FileUploadDailyUserQuotaMB` / `FileUploadDailyTenantQuotaMB`
+的每日额度。`DisableFileUpload` 仍生效，不能凭管理员身份绕过；先核对 Capabilities 的实际上限。
+普通上传的单文件和总请求绝对上限仍为 2 GiB；32 GiB 仅是分片清单格式能力，不代表租户可绕过限额。
+Capabilities 不连接存储证明权限；`StorageProviderSupported=false` 时先停止，实际上传前还会核验私桶策略。
+首次写入的分片预留日额度，已确认分片续传不重复预留，失败尝试按原上传规则不退款。
+相同请求号绑定原始大小、SHA-256、分片清单、操作者、
+租户及存储配置；结果未知时先 `Status` 回读，再用原请求号续传。换文件内容需要新请求号。
+MCP 在本机保留不含凭据的恢复检查点；跨电脑恢复应保留回执中的 `StorageBindingHash` 并作为
+`expectedStorageBindingHash` 传入，存储配置改变时拒绝续传。
+
+`Completed` 仅在最终对象全量流式回读的原始字节数和 SHA-256 一致后返回。
+需要独立复核时调用 `Verify`，不能用分片 ETag 代替原片 SHA-256。
+私有目标回执保留 `FilePathName`、目标和哈希，不返回匿名下载链接；旧的主 HDFS 私有取址方法
+不能直接用于备用私桶路径。
+
+`BackupPublic` 上传工具在完成后自动执行 `ProbePublic`：先再次全量回读存储对象，
+再对可信 `FileServerBak` 下该对象进行匿名 HEAD 和首段 Range 校验，成功才返回 `PublicUrl`。
+匿名校验覆盖对象总大小及前 16 MiB（小文件为全文件）原始哈希，不代表已匿名下载整段大视频；
+完整文件 SHA-256 来自服务端存储回读。探测不携带凭据或 Cookie、不跟随跳转；大文件忽略 Range 返回 200 时立即拒绝，
+不会读取整段文件。`PublicReadbackVerified=false` 返回失败但保留 `Status=Completed` 及字节证据，
+可沿原请求号重试，或用 `microi_manage_file_stream_upload action=ProbePublic` 带原会话和绑定值重查。
+独立执行 `Complete` 只完成存储步骤，公开链接仍需 `ProbePublic`，不得自行拼接链接冒充匿名读取通过。
+
+未完成会话 7 天后停止接收数据，可用 `Abort` 清理该会话的临时分片；完成时也会清理分片。
+`CleanupComplete=false` 表示清理尚未确认，重试 `Complete` 或 `Abort` 只清理自有临时对象，
+不会删除已完成原片。清单和完成回执保留用于审计，文件内容不写入 MCP 日志。
+
+已有 `microi_import_external_attachment.sourcePath` 仍指 **API 服务账号可见的服务器路径**或 UNC，
+并沿当前主 HDFS 上传。SaaS 配置了 MinIO，并不意味着旧工具会自动写入备用私桶。
+
 ## PC 与小程序图片互通
 
 图片控件按字段 `Config.ImgUpload.Multiple` 保存单图对象或多图数组，`MaxCount` 只限制多图数量。历史单元素数组在单图控件中仍可读取。

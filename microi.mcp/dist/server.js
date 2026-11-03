@@ -4891,6 +4891,50 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 上传平台文件
     // ========================
+    server.tool('microi_upload_file_stream', `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its final file to the fixed SaaS MinIO public bucket; requires publishPublic=true and PUBLIC:requestId confirmation. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator and PrivateFileUpload/1 backend required. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`, {
+        localFilePath: z.string().min(1).describe('File on the MCP client computer, not on the API server. Ordinary local file only.'),
+        target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
+        publishPublic: z.literal(true).optional().describe('Required only for BackupPublic; explicitly authorizes the final file to be anonymously readable. Does not expose staging or change bucket policy.'),
+        requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/u).describe('Stable caller idempotency key. Reuse after uncertain results; changing file bytes requires a new key.'),
+        sha256: z.string().regex(/^[a-fA-F0-9]{64}$/u).optional(),
+        maxBytes: z.number().int().positive().max(32 * 1024 * 1024 * 1024).optional().describe('Optional caller ceiling; backend SaaS single/request/daily limits and absolute 2 GiB upload cap still apply. 32 GiB is only the chunk-manifest format limit.'),
+        expectedStorageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('Optional previously observed binding; resume fails closed after storage configuration changes.'),
+        timeoutMs: z.number().int().min(1000).max(7200000).optional(),
+        confirmExecution: z.string().optional().describe('Actual upload requires requestId for private targets, or PUBLIC:requestId for BackupPublic. Otherwise returns metadata-only dry run.'),
+    }, async (input) => {
+        const confirmation = input.target === 'BackupPublic' ? `PUBLIC:${input.requestId}` : input.requestId;
+        if (input.confirmExecution !== confirmation || (input.target === 'BackupPublic' && input.publishPublic !== true))
+            return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true,
+                            target: input.target, private: input.target !== 'BackupPublic', stagingPrivate: true, requestId: input.requestId, sourceLocation: 'MCP-client-local-file',
+                            requiresConfirmation: confirmation, publicIntentRequired: input.target === 'BackupPublic', maxBytes: input.maxBytes ?? 32 * 1024 * 1024 * 1024 }) }] };
+        try {
+            const result = await client.uploadPrivateFileStream(input);
+            return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+        }
+        catch (e) {
+            return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
+        }
+    });
+    server.tool('microi_manage_file_stream_upload', `Inspect capabilities or read/verify/complete/cancel a bounded file upload for OsClient "${osClient}". Private targets stay private; BackupPublic requires prior explicit public initiation. Status is a persisted receipt; Verify streams and hashes final stored bytes again. ProbePublic additionally checks anonymous HEAD and the first chunk Range before returning PublicUrl. A failed public probe retains Completed byte evidence for retry. Abort only cleans this session's private staging, never a completed final file. Credentials never leave the backend.`, {
+        action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'Complete', 'Abort']),
+        target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
+        sessionId: z.string().regex(/^fup1-[a-f0-9]{40}$/u).optional(),
+        storageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+        confirmExecution: z.string().optional().describe('Complete requires PUBLIC:sessionId for BackupPublic, otherwise sessionId. Abort requires sessionId. Capabilities/Status/Verify/ProbePublic are read-only.'),
+    }, async ({ action, target, sessionId, storageBindingHash, confirmExecution }) => {
+        if (action !== 'Capabilities' && (!sessionId || !storageBindingHash))
+            return { content: [{ type: 'text', text: 'SessionId and storageBindingHash required.' }], isError: true };
+        const confirmation = action === 'Complete' && target === 'BackupPublic' ? `PUBLIC:${sessionId}` : sessionId;
+        if (['Complete', 'Abort'].includes(action) && confirmExecution !== confirmation)
+            return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action, sessionId, requiresConfirmation: confirmation }) }] };
+        try {
+            const result = await client.privateFileUploadControl({ Action: action, Target: target, SessionId: sessionId, StorageBindingHash: storageBindingHash });
+            return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+        }
+        catch (e) {
+            return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
+        }
+    });
     server.tool('microi_upload_file_base64', `Upload a base64 file to Microi platform HDFS for OsClient "${osClient}". Use this for app images, posters, banners and other assets instead of third-party image URLs. Optionally writes the uploaded platform file path back to a low-code table field.`, {
         fileByteBase64: z.string().describe('File content as base64. Data URLs such as data:image/png;base64,... are accepted.'),
         fileName: z.string().optional().describe('File name, e.g. mall-banner.png'),

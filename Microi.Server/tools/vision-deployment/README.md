@@ -25,10 +25,10 @@ sudo python3 deploy.py init \
   --tenant your-tenant \
   --origin https://pc.example.com \
   --provider cpu \
-  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3@sha256:bfa11f288b3b5633b0bc6f58306edaa012ca15507dd9b3e8a7e29567fc24700f'
+  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
 ```
 
-CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.3-cuda@sha256:4e14882d55088c5793c6f3c6c008d0ae394f2eeeafa5527c5df60d01f48a07e7`。
+CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7-cuda@sha256:23664e306400ccdf3272b0b7e906ecac0f8c98e7c3876ef370f5290eb0f4a37a`。
 
 命令以隐藏输入接收当前租户的**节点受限访问密钥**。自动化安装可用
 `--relay-key-file /已受保护目录/relay.key`，文件内容不进入命令参数或日志。
@@ -107,7 +107,7 @@ paths:
 MediaMTX 负责转协议，不自动把 H.265 转 H.264；浏览器不支持的摄像头编码须在设备端改为
 H.264，或另行配置并验收受控转码。不得因此把任意 RTSP URL 和口令交给浏览器。
 
-## 5. 可选：导入行为模型，再按真实准确率启用
+## 5. 导入行为模型，开启候选复核；正式判定另行验收
 
 群晖基础人员/身份流程不需要本节。确需评估 Qwen 行为复核时，再显式下载、导入：
 
@@ -122,15 +122,33 @@ sudo python3 deploy.py import-behavior --root /opt/microi-vision
 模型目录仅导入阶段临时可写，正常结束或捕获失败后恢复只读；断电/强杀后须恢复主编排并核对。
 导入固定别名 `microi-qwen3-vl:4b-instruct-hf`、Instruct renderer 和停止标记，
 不覆盖可能指向 Thinking 的 `qwen3-vl:4b`。`behavior-import.json` 记录模型摘要，
-**不是准确率回执**，导入后节点仍不调用行为模型。
+**不是准确率回执**。对支持异步行为作业的新版节点，导入后可执行：
 
-默认 `node.json` 不启用行为模型。人员/人脸可推理不等于安全帽、玩手机、拍摄已达标；
+```bash
+sudo python3 deploy.py configure-behavior-candidate --root /opt/microi-vision --gpu-layers 0
+sudo docker compose --project-directory /opt/microi-vision -f /opt/microi-vision/compose.yaml --profile behavior up -d behavior
+sudo docker compose --project-directory /opt/microi-vision -f /opt/microi-vision/compose.yaml --profile behavior up -d --force-recreate vision
+```
+
+候选配置只接受已导入的固定别名/摘要，并再次校验真实模型文件；不会生成“准确率通过”
+回执。此步骤需配套支持 `behavior_mode` 和 `/behavior-jobs` 的新节点、平台接口和前端；
+历史 1.9.3 镜像不支持，不能只给旧配置添加字段。本包镜像与 ZIP 发布版本应由正式发布
+回读同步更新后再安装，不使用猜测的标签或摘要。
+
+候选作业默认单并发、至多 3 个活动作业（执行加等待），一个巡检会话至多一项；每项
+处理最多 300 秒、总有效期 600 秒。原始图像只存有界内存，完成、取消、失败或过期后
+释放；SQLite 保存状态和签名结果，节点重启会把未完成作业明确标为失败。
+取消后不再接受迟到结果，但不承诺 Ollama 底层计算立即停止。结果保留原帧时刻，界面
+显示“疑似/需复核”；候选不能变成确证违规、处罚或正式准确率达标。模型连通/加载、
+实际候选输出和正式验收是不同状态。
+
+尚未导入/连接的默认 `node.json` 不调用行为模型。人员/人脸可推理不等于安全帽、玩手机、拍摄已达标；
 “存在手机”也不是“玩手机”。当前镜头看不清的头部、手机和身份必须保留未知。
 普通监控画面不能证明手机实际按下快门，拍摄标签只能定义为可见拍摄动作。
 
 在独立留出的完整视频/日期上人工建立真值，按固定镜头、移动手机、光线和距离分层。
 分别报告正/负例数、Accuracy、Precision、Recall、Specificity、覆盖率、未知占比和
-置信区间；每项至少 30 正例、30 反例、3 组独立场景，未知保留在分母，不用大量无人帧掩盖行为漏检。每种能力都超过 90% 后再启用，
+置信区间；每项至少 30 正例、30 反例、3 组独立场景，未知保留在分母，不用大量无人帧掩盖行为漏检。每种能力都超过 90% 后再启用正式判定，
 离岗次数/时长另做时间线对账，人脸另报 FAR/FRR。没有足够正例的类别仍是未验收。
 
 部署工具接受与应用相同的 `VisionAccuracy/1` 原始验收集，并额外要求 `modelDigest`

@@ -36,7 +36,7 @@ Microi.Vision 是可信 .NET 宿主中的最小视觉原子层，只负责：
 
 | 组件 | 策略 | 职责 |
 |---|---|---|
-| `platform-vision-runtime` | `Managed` | Recognize/Enroll/Result/Recent/Correct/Bootstrap/Capabilities |
+| `platform-vision-runtime` | `Managed` | Recognize/Enroll/Result/Recent/Correct/Bootstrap/Capabilities；授权视频图库 CaptureFaces/SaveCaptureSettings |
 | `platform-vision-ai-worker` | `Managed` | 持久任务消费、Microi.AI 视觉调用、回写与敏感图片清理 |
 | `platform-vision-category-options` | `Managed` | 当前租户启用分类选项 |
 | `platform-vision-subject-options` | `Managed` | 当前租户启用对象选项 |
@@ -109,7 +109,7 @@ var voted = await V8.Vision.Stabilize({
 ## 人脸与关注人员强制边界
 
 - 录入、识别、留存和共享生物特征前必须有合法依据、告知/同意、用途限制、访问控制和删除流程。
-- 工作台 Face 模式必须要求本次明确同意；前端门禁不能替代后端校验。
+- 手工图片 Face 模式必须要求本次明确同意；视频自动图库使用管理员明确授权的租户配置，缺省关闭，不能把前端默认开关当授权。两条入口都须后端校验。
 - 人脸模板和请求按当前租户隔离；向量使用绑定租户和接口引擎的保护能力保存，列表/Hook/普通日志不返回正文。
 - 默认 `RetainFaceInput=0`；AI Worker 无论成功失败都清理临时图片。
 - 数据库未命中时，大模型只能描述中性可见事实，不得猜姓名、罪犯身份、族群、健康、政治等敏感属性。
@@ -134,7 +134,7 @@ v1.9.0 起禁止在巡检浏览器持续执行人员模型；手机仅采集、�
 手机大幅移动时工位统计标记中断/未知。60秒模拟负载测试不能冒充物理手机温控验收。
 RF-DETR Large候选、YuNet/SFace和Qwen3-VL本地复核须分别锁定权重来源与许可；
 预训练可直接推理不等于场景准确率达标，行为无正例或人脸无身份真值时不得声明90%。
-节点Compose按vision/behavior/media三项部署，API/PC继续复用；必须报告实际容器与复用原生服务的区别。
+通用节点Compose完整定义vision/behavior/media，默认启动vision+media，behavior为可选profile；API/PC继续复用，必须报告实际容器与复用原生服务的区别。
 服务器准备入口为 `Microi.Server/tools/vision-deployment/deploy.py`，官网原位文档
 `/doc/getting-started/docker-run.html#vision-engine-compose`。它生成一个三服务Compose，
 要求Linux root、空目标目录、已发布镜像摘要和当前租户受限节点密钥；现有租户增设节点
@@ -143,7 +143,7 @@ RF-DETR Large候选、YuNet/SFace和Qwen3-VL本地复核须分别锁定权重来
 避免启动清理未注册的已下载权重；导入阶段暂时可写且无论成功失败恢复只读。
 官方Instruct GGUF导入明确指定 `renderer=qwen3-vl-instruct`、视觉projector和stop token，
 使用独立模型别名，记录实际manifest digest；备份整个模型目录（包含manifests-v2）。
-默认行为关闭；启用须有绑定摘要的独立留出集回执，不能把导入成功、JSON有效或少量样图
+通用安装默认行为关闭；候选评估必须明确Candidate/Unvalidated，不能变正式告警。正式行为启用须有绑定摘要的独立留出集回执，不能把导入成功、JSON有效或少量样图
 当成90%验收。服务器部署包通过官方MCP公有CDN发布并独立校验，应用私有源码与部署包分开。
 官网必须保留完整、可复制的视觉 Compose 与服务器安装步骤；服务标题独立进入当前页大纲。
 用户要求折叠时，代码置于默认关闭的 details/summary，标题、能力边界与配置入口仍可见；不得以折叠为由删减旧资料。群晖无宿主Python时使用
@@ -156,7 +156,27 @@ FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效
 
 录像分析优先保证采样帧与标记一致：公网中继延迟超过叠加新鲜度时，应在分析期间保留当前播放帧，收到签名结果后再继续；暂停、拖动、换源和卸载必须阻止迟到请求恢复播放。摄像头与直播不能沿用旧框制造实时识别，延迟和未知须如实呈现。验证同时检查节点推理、中继、业务保存和最终显示的总耗时，不能只报告模型 elapsedMs。
 
+### v1.9.5 人脸定位与有界跟随
+
+- 节点默认 YuNet 定位只产生 `faceBox/faceScore`，不因定位自动提身份模板。`evidenceKind=body/body-face/face` 区分证据：保留原人体 `box`，仅脸时 `box` 也必须是真实脸框，不补全身体。绘制优先合格脸框、否则人体；全帧 `valid=false` 保持未知清框。
+- 摄像头显示层允许低负载灰度纹理跟随，不重新加载手机神经网络。迟到签名锚点必须按请求 FrameId/sequence 绑定原图，从原帧初始化并有界重放；禁止把旧框先套当前图再匹配。当前实现灰度长边256、8Hz、缓冲/锚点最多6秒，正反校验、纹理分数、几何与耗时预算全部通过才绘制；断流、遮挡、离开、低纹理、过期、暂停及换源及时清除。
+- 跟随只服务显示，不生成新人数/身份/考勤证据。仅脸可证明默认全画面有人，指定工位须人体脚点；脸下缘不能当脚点。历史有效片段占用率100%与当前待判断可以并存，但UI必须显示有效观测/覆盖范围，避免被理解为当前或全片100%。
+- 回归必须覆盖3秒以上迟到锚点重放、真实像素移动/遮挡/离开、相机媒体时钟、暂停换源晚结果、face优先/body回退、320宽和短横屏明暗布局。模拟设备与桌面纹理耗时不能冒充物理手机温控。
+
+### 授权视频图库、示例与候选行为
+
+- `SaveCaptureSettings` 仅当前租户管理员可用；未配置默认关闭。真正空表首次显式保存才CreateIfMissing默认策略，已有禁用/删除/非默认或歧义策略拒绝而不重置。MySQL下先锁固定sys_config行再当前读，配合ProfileKey唯一索引；不能只用进程锁或RepeatableRead旧快照宣称并发安全。
+- `CaptureFaces` 仅接受可信节点私有签名包，绑定tenant/owner/session/sequence/time/frameId/imageSha256，且主观测valid。签名、质量、数量、私有JPEG与128维模板均有界；relay必须剥离所有私有payload。图库采用独立 `opencv-sface-2021dec-gallery-v1`，不混员工准入person Id、identityQuality或subjectId。
+- 对象/样本通过runtime保护模板和私有存储入库；未知建未命名人员，模糊区不乱合并也不反复建对象，后续名称取权威subject.Name。每帧最多新增1张、公平轮转，每人最多3张且间隔至少30秒；256帧有界ledger记录零新增与成功回执，同帧改包拒绝。当前读与真实双并发验收须在实际提供商执行；当前自动归档仅MySQL验证，其它提供商在上传前失败关闭。
+- Capture使用独立事务；v1.9.6起仅可信runtime明确分类为Operational的图库存储故障返回captureError并保留已验签人员观测，Rejected、签名/身份拒绝、未知分类及网络超时仍失败。失败上传只能补偿本次自有私有路径；数据库事务不等于对象存储原子回滚。普通结果仅gallerySubjectId/gallerySubjectName/samplesAdded，不返回图片、模板或私有路径；runtime/monitor/relay关闭请求正文日志。
+- Bootstrap的CanCaptureFaces来自当前租户授权与管理员权限，前端开关仅在true时有效。v1.9.7的ExampleVideos仅向已登录的同租户查看者只读共享当前默认策略ExampleVideosJson中管理员明确配置且Ready的白名单，节点只接受relay权威签发的ReadOnlyExampleAssetIds，观测owner/session仍绑定查看者；非示例媒体、上传/删除及人脸样本和模板不随之开放，用户明确授权的原片可通过独立BackupPublic流程公有发布，不开放图库或匿名识别；桌面显著提供示例入口，手机初始仍camera。官方包DataSelections只保留非空分类种子，不导出profile/AutoCaptureFaces/ExampleVideosJson/CaptureReceiptsJson及任何客户样本或录像。
+- 行为使用POST `/behavior-jobs`、GET/DELETE `/behavior-jobs/{32位小写hex}`，单并发、2秒轮询、有界600秒生命周期；暂停/切源/卸载取消所属旧节点任务。Queued/Running/Completed/Failed/Cancelled/Expired分别呈现。Completed必须核对原session/sequence/time与签名，来源错配拒绝。
+- 安全帽/手机使用/拍摄当前进入candidateEvents，标Candidate/Unvalidated/需复核、原帧时间和模型摘要，formalBehaviorCount保持0；不能靠节点自报validated升级正式违规。完成无候选也不构成90%通过；模型未配不发无效任务。正式门禁、候选演示与专用模型研究分开报告。
+- UI以视频、紧凑工具栏与六指标为核心，历史/候选明细用抽屉或内部滚动，不堆叠长页。明暗/安全区/320宽/手机前后切换继续验收；不为科幻效果牺牲未知提示或添加高耗持续动画。
+
 工作台提供可见的服务设置入口，通过 capabilities 区分节点未连接、模型未配置、复核失败与画面未知；缺少行为模型时不发送无效 review，也不显示一直“复核中”。NAS 平台中继无需浏览器填写 NAS 内网地址；直连的公开地址由管理员在普通系统设置的 sys_config.VisionEdgePublicBase 维护，签名密钥 Vision.Edge.SigningKey 才属于安全与服务接入，不得暴露或被页面覆盖。公开地址仍须经过租户与可信来源校验。专用 CPU 模型诊断、目标 NAS 吞吐和独立场景准确率分别验收。
+
+用户指定DSM反向代理时按实际规则核查HTTPS域名/证书、目标节点环回端口和空闲监听端口；指定1000–1999范围也不能猜端口或覆盖既有规则。配置成功后将公开HTTPS地址经同源MCP保存普通VisionEdgePublicBase并回读，再验收直连与允许来源；秘密仍仅在安全配置。反代、应用发布、节点运行及物理手机分别留证，不以中继可用替代用户指定的直连交付。
 
 `OfficialApplications/Vision` 是应用工程，`src`为Vue微服务、`engines`为V8业务，
 `edge`为额外部署的Python视频节点；`Microi.Vision`仍是独立闭源.NET内核。
@@ -179,7 +199,7 @@ FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效
   签名使用真实原子 `V8.Method.HmacSha256Sign(observation, key)`，返回 Base64。
   节点密钥在 `V8.SysConfig.ServerPrivateSettings['Vision.Edge.SigningKey']`，通过
   `microi_manage_server_private_secret` 配置，禁止进入源码。
-- `Review` 只追加原视频时刻的行为事件，不重放考勤积分、不替换当前检测框。
+- `Review` 只追加原视频时刻的候选行为事件，不重放考勤积分、不替换当前检测框，也不计正式违规。
   一个节点同时最多一项行为复核；人员检测保持独立，不等待大模型完成。
 - 工位不绑定人员时叫“工位占用率”；绑定后才叫“员工在岗率”。
   身份不明不能替指定员工算在岗，跳播/断流/无效帧前后间隔为未知。
@@ -222,7 +242,7 @@ FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效
 1. 更新并测试 Microi.Vision、V8 注入与 API DI；
 2. 用 MCP `microi_plan_system` 做 dry run，再生成并 `microi_validate_system`；
 3. 同步私有微服务源码，构建后按 V3 stage/finalize 发布公开产物并回读；
-4. 写入默认分类/策略，按业务 Key 先查后写；
+4. 只发布默认分类种子；策略由管理员显式保存时安全初始化，禁止导出或覆盖租户授权、示例与回执；
 5. 发布框架 NuGet/Docker，使目标运行时实际包含 `V8.Vision`；
 6. 通过官方应用发布引擎生成商城包，明确 `Managed/CreateIfMissing`，回读包 SHA 和不可变版本；
 7. 在目标租户安装/更新后做真实浏览器、接口、后台任务和模型测试；

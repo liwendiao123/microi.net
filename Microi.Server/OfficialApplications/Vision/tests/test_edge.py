@@ -1,6 +1,6 @@
 """边缘媒体协议回归：使用独占临时目录，原有客户视频不进入夹具。"""
 import asyncio, importlib.util, pathlib, tempfile, unittest, time, hashlib, base64, sys
-from unittest.mock import patch
+from unittest.mock import patch,Mock,AsyncMock
 import httpx
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'edge'))
@@ -8,6 +8,77 @@ spec=importlib.util.spec_from_file_location('vision_edge',ROOT/'edge/server.py')
 relay_spec=importlib.util.spec_from_file_location('vision_relay',ROOT/'edge/relay.py');relay=importlib.util.module_from_spec(relay_spec);relay_spec.loader.exec_module(relay)
 
 class DetectorContractTests(unittest.TestCase):
+    def test_private_face_crop_is_bounded_and_not_returned_by_normal_identity_extraction(self):
+        import numpy as np
+        image=np.zeros((320,320,3),np.uint8);image[::2]=255
+        aligned=np.zeros((112,112,3),np.uint8);aligned[::2]=255
+        row=np.array([60,60,140,150,90,100,160,100,130,135,100,175,160,175,.99],np.float32)
+        detector=Mock();detector.detect.return_value=(None,np.array([row]*12))
+        recognizer=Mock();recognizer.alignCrop.return_value=aligned;recognizer.feature.return_value=np.ones((1,128),np.float32)
+        with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'FACE_DETECTOR',detector),patch.object(edge,'FACE_RECOGNIZER',recognizer):
+            regular=edge.extract_faces('frame');private=edge.extract_faces('frame',include_crops=True)
+        self.assertEqual(set(regular[0]),{'index','embedding'});self.assertEqual(len(private),8)
+        self.assertEqual(len(private[0]['embedding']),128);self.assertAlmostEqual(sum(v*v for v in private[0]['embedding']),1)
+        raw=base64.b64decode(private[0]['cropBase64'],validate=True);self.assertLessEqual(len(raw),16384)
+        decoded=edge.cv2.imdecode(np.frombuffer(raw,np.uint8),edge.cv2.IMREAD_COLOR)
+        self.assertEqual(decoded.shape[:2],(112,112));self.assertGreaterEqual(private[0]['quality']['sharpness'],40)
+        self.assertAlmostEqual(private[0]['faceBox']['x'],60/320)
+
+    def test_private_face_crop_rejects_blur_small_original_face_and_invalid_feature(self):
+        import numpy as np
+        image=np.zeros((320,320,3),np.uint8);aligned=image[:112,:112].copy()
+        detector=Mock();row=np.array([60,60,140,150]+[100]*10+[.99],np.float32);detector.detect.return_value=(None,np.array([row]))
+        recognizer=Mock();recognizer.alignCrop.return_value=aligned;recognizer.feature.return_value=np.ones((1,128),np.float32)
+        with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'FACE_DETECTOR',detector),patch.object(edge,'FACE_RECOGNIZER',recognizer):
+            self.assertEqual(edge.extract_faces('frame',include_crops=True),[])
+            aligned[::2]=255;recognizer.feature.return_value=np.ones((1,127),np.float32)
+            self.assertEqual(edge.extract_faces('frame',include_crops=True),[])
+            recognizer.feature.return_value=np.full((1,128),float('nan'),np.float32)
+            self.assertEqual(edge.extract_faces('frame',include_crops=True),[])
+            recognizer.feature.return_value=np.ones((1,128),np.float32);row[2]=79;detector.detect.return_value=(None,np.array([row]))
+            self.assertEqual(edge.extract_faces('frame',include_crops=True),[])
+
+    def test_face_location_is_independent_of_body_and_does_not_extract_identity(self):
+        import numpy as np
+        image=np.zeros((800,400,3),np.uint8);image[::2]=255
+        detector=Mock();detector.detect.return_value=(None,np.array([[80,160,160,240,110,220,190,220,150,260,120,320,180,320,.98]],np.float32))
+        with patch.object(edge,'FACE_DETECTOR',detector),patch.object(edge,'FACE_RECOGNIZER',None),patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',return_value={'detections':[]}):
+            result=edge.infer_image('frame')
+        self.assertTrue(result['valid']);self.assertEqual(len(result['detections']),1)
+        person=result['detections'][0];self.assertEqual(person['evidenceKind'],'face')
+        self.assertEqual(person['box'],person['faceBox']);self.assertEqual(person['identityQuality'],'Unknown')
+        self.assertAlmostEqual(person['faceBox']['x'],.25);self.assertAlmostEqual(person['faceBox']['y'],.25)
+        self.assertAlmostEqual(person['faceBox']['w'],.5);self.assertAlmostEqual(person['faceBox']['h'],.375)
+        self.assertNotIn('embedding',person);self.assertNotIn('subjectId',person)
+        self.assertEqual(result['faceModel'],edge.FACE_DETECTION_MODEL)
+
+    def test_face_and_body_are_one_person_and_next_frame_without_face_is_body_only(self):
+        import copy
+        body={'label':'person','score':.92,'box':{'x':.1,'y':.1,'w':.5,'h':.85}}
+        face={'score':.99,'box':{'x':.22,'y':.18,'w':.2,'h':.18}}
+        result=edge.attach_visible_faces([copy.deepcopy(body)],[face])
+        self.assertEqual(len(result),1);self.assertEqual(result[0]['box'],body['box'])
+        self.assertEqual(result[0]['faceBox'],face['box']);self.assertEqual(result[0]['evidenceKind'],'body-face')
+        fallback=edge.attach_visible_faces([copy.deepcopy(body)],[])
+        self.assertEqual(fallback[0]['evidenceKind'],'body');self.assertNotIn('faceBox',fallback[0])
+        self.assertEqual(edge.attach_visible_faces([],[]),[])
+
+    def test_faces_are_associated_one_to_one_without_merging_two_people(self):
+        people=[{'label':'person','score':.9,'box':{'x':x,'y':.05,'w':.4,'h':.9}} for x in (.05,.5)]
+        faces=[{'score':.99,'box':{'x':x,'y':.12,'w':.15,'h':.18}} for x in (.12,.62)]
+        result=edge.attach_visible_faces(people,faces)
+        self.assertEqual(len(result),2);self.assertTrue(all(p['evidenceKind']=='body-face' for p in result))
+        self.assertEqual({p['faceBox']['x'] for p in result},{.12,.62})
+
+    def test_face_detector_padding_and_invalid_output_do_not_invent_people(self):
+        import numpy as np
+        detector=Mock();rows=[]
+        for x,y,w,h,score in [(330,100,100,100,.99),(100,100,100,100,float('nan')),(100,100,100,100,.89),(100,100,-1,50,.99)]:
+            rows.append([x,y,w,h]+[0]*10+[score])
+        detector.detect.return_value=(None,np.array(rows,np.float32))
+        with patch.object(edge,'FACE_DETECTOR',detector):
+            self.assertEqual(edge.detect_visible_faces(np.zeros((800,400,3),np.uint8)),[])
+
     def test_behavior_budget_is_bounded_and_gpu_partition_is_operator_only(self):
         self.assertNotIn('num_gpu',edge.behavior_options())
         self.assertEqual(edge.behavior_options(16)['num_gpu'],16)
@@ -23,6 +94,8 @@ class DetectorContractTests(unittest.TestCase):
         import launch
         config={'data':'/data','model':'/models/person.onnx','api':'https://api.example.com','tenant':'test','signing_key_file':'/run/secrets/key','origins':['https://pc.example.com'],'provider':'cuda'}
         args=launch.arguments(config);self.assertIn('--signing-key-file',args);self.assertIn('/run/secrets/key',args);self.assertIn('--origin',args)
+        self.assertIn('candidate',launch.arguments({**config,'behavior_mode':'candidate'}))
+        with self.assertRaises(ValueError):launch.arguments({**config,'behavior_mode':'ready'})
         with self.assertRaises(ValueError):launch.arguments({**config,'shell':'anything'})
         with self.assertRaises(ValueError):launch.arguments({**config,'origins':'https://example.com'})
     def test_rfdetr_class_map_and_normalization_are_distinct_from_rtdetr(self):
@@ -101,12 +174,184 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         edge.identity=self.identity;edge.transcode=self.transcode
         await self.client.aclose();self.work.cleanup()
+    async def test_direct_face_actions_use_separate_authorized_backend_engines(self):
+        from types import SimpleNamespace
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;client=AsyncMock();response=Mock();response.status_code=200;response.json.return_value={'Code':1,'Data':{'samplesAdded':0}}
+        client.post.return_value=response;context=AsyncMock();context.__aenter__.return_value=client
+        request=SimpleNamespace(scope={},headers={'authorization':'Bearer synthetic-test-only'})
+        with patch.dict(edge.CONFIG,{'api':'https://platform.test','signing_key':'test-only-key'}),patch.object(edge.httpx,'AsyncClient',return_value=context):
+            await edge.signed_backend(request,{'action':'CaptureFaces','consent':True})
+            self.assertEqual(client.post.call_args.args[0],'https://platform.test/apiengine/platform-vision-runtime')
+            await edge.signed_backend(request,{'action':'MatchFaces','consent':True})
+            self.assertEqual(client.post.call_args.args[0],'https://platform.test/apiengine/platform-vision-monitor')
+
+    async def test_direct_capture_classifies_only_trusted_operational_receipts(self):
+        from types import SimpleNamespace
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;client=AsyncMock();context=AsyncMock();context.__aenter__.return_value=client
+        request=SimpleNamespace(scope={},headers={'authorization':'Bearer synthetic-test-only'})
+        failure={'Protocol':'VisionCaptureFailure/1','Kind':'Operational'}
+        with patch.dict(edge.CONFIG,{'api':'https://platform.test','signing_key':'test-only-key'}),patch.object(edge.httpx,'AsyncClient',return_value=context):
+            client.post.return_value=httpx.Response(200,json={'Code':0,'Msg':'private diagnostic','DataAppend':{'CaptureFailure':failure}})
+            with self.assertRaises(edge.CaptureArchiveUnavailable):await edge.signed_backend(request,{'action':'CaptureFaces'})
+            for status,body,expected in [(401,{'Code':0},401),(403,{'Code':0},403),(500,{'Code':0,'DataAppend':{'CaptureFailure':failure}},502),
+                    (200,{'Code':1001,'DataAppend':{'CaptureFailure':failure}},401),(200,{'Code':1002},403),
+                    (200,{'Code':0,'Msg':'private diagnostic'},400),(200,{'Code':0,'DataAppend':{'CaptureFailure':{**failure,'Kind':'Rejected'}}},400),
+                    (200,{'Code':0,'DataAppend':{'CaptureFailure':{**failure,'Protocol':'other'}}},400),(200,{'Code':False,'DataAppend':{'CaptureFailure':failure}},502),
+                    (200,{'Code':1,'Data':'invalid'},502),(200,[],502)]:
+                with self.subTest(status=status,body=body):
+                    client.post.return_value=httpx.Response(status,json=body)
+                    with self.assertRaises(edge.HTTPException) as denied:await edge.signed_backend(request,{'action':'CaptureFaces'})
+                    self.assertEqual(denied.exception.status_code,expected);self.assertNotIn('private diagnostic',denied.exception.detail)
+            client.post.return_value=httpx.Response(200,text='<html>login</html>')
+            with self.assertRaises(edge.HTTPException):await edge.signed_backend(request,{'action':'CaptureFaces'})
+            match={'index':0,'gallerySubjectId':'gallery-a','gallerySubjectName':'name'}
+            for data in [{'__backend':{'Observation':'private-crop'}},{'Matches':[{**match,'gallerySubjectName':{'embedding':[1]*128}}]},
+                    {'Matches':[{**match,'gallerySubjectName':'x'*201}]},{'Matches':[dict(match,index=i) for i in range(9)]},
+                    {'Matches':[match,match]},{'samplesAdded':2},{'samplesAdded':True}]:
+                client.post.return_value=httpx.Response(200,json={'Code':1,'Data':data})
+                with self.assertRaises(edge.HTTPException) as denied:await edge.signed_backend(request,{'action':'CaptureFaces'})
+                self.assertEqual(denied.exception.status_code,502);self.assertNotIn('private-crop',denied.exception.detail)
+            client.post.side_effect=httpx.ReadTimeout('unknown commit status')
+            with self.assertRaises(httpx.ReadTimeout):await edge.signed_backend(request,{'action':'CaptureFaces'})
+
+    async def test_direct_archive_failure_preserves_real_face_frame_and_signed_observation(self):
+        import copy,json,hmac
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        person={'label':'person','score':.98,'box':{'x':.2,'y':.2,'w':.4,'h':.6},'faceBox':{'x':.3,'y':.25,'w':.2,'h':.2},'identityQuality':'Unknown'}
+        result={'detections':[person],'valid':True,'model':'test-person','faceModel':edge.FACE_DETECTION_MODEL}
+        with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=copy.deepcopy(result)),patch.object(edge,'extract_faces',return_value=[{'index':0,'cropBase64':'private-crop','embedding':[1]*128}]),patch.object(edge,'signed_backend',side_effect=edge.CaptureArchiveUnavailable):
+            response=await self.client.post('/detect',json={'session':'capture-test','sequence':9,'time':3.5,'image':'frame','captureFaces':True,'consent':True})
+        self.assertEqual(response.status_code,200);data=response.json();frame=json.loads(data['observation'])
+        try:
+            self.assertEqual(frame['detections'],[person]);self.assertTrue(frame['valid']);self.assertEqual(frame['sequence'],9);self.assertEqual(frame['time'],3.5)
+            self.assertEqual(frame['captureStatus'],'Failed');self.assertEqual(frame['samplesAdded'],0);self.assertEqual(data['captureStatus'],'Failed')
+            self.assertIn('人员识别继续',data['captureError']);self.assertNotIn('private-crop',str(data));self.assertNotIn('embedding',str(data));self.assertNotIn('__backend',data)
+            self.assertEqual(data['signature'],base64.b64encode(hmac.new(b'private-contract-key',data['observation'].encode(),hashlib.sha256).digest()).decode())
+            self.assertEqual(edge.REVIEW_FRAMES[data['reviewFrameId']]['owner'],'owner-a')
+        finally:edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
+
+    async def test_direct_capture_security_and_unclassified_failures_never_return_a_success_frame(self):
+        import copy
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        result={'detections':[{'label':'person','score':.98,'box':{'x':.1,'y':.1,'w':.3,'h':.6}}],'valid':True,'model':'test-person'}
+        before=set(edge.REVIEW_FRAMES)
+        for error in [edge.HTTPException(401,'denied'),edge.HTTPException(403,'denied'),edge.HTTPException(400,'invalid signature')]:
+            with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=copy.deepcopy(result)),patch.object(edge,'extract_faces',return_value=[{'index':0}]),patch.object(edge,'signed_backend',side_effect=error):
+                response=await self.client.post('/detect',json={'session':'capture-test','sequence':1,'time':0,'image':'frame','captureFaces':True,'consent':True})
+            self.assertEqual(response.status_code,error.status_code);self.assertNotIn('observation',response.json())
+        self.assertEqual(set(edge.REVIEW_FRAMES),before)
+    async def test_async_candidate_http_returns_promptly_enforces_owner_and_cancellation(self):
+        import json,hmac
+        started=asyncio.Event();finish=asyncio.Event()
+        async def identity(_):return 'owner-a'
+        async def reviewer(_image,value):
+            started.set();await finish.wait()
+            return {**value,'behaviorModel':'microi-qwen3-vl:4b-instruct-hf','behaviorDigest':'a'*64}
+        edge.identity=identity
+        cfg={**edge.CONFIG,'signing_key':'candidate-test-key','ollama':'http://model.test','behavior_model':'microi-qwen3-vl:4b-instruct-hf','behavior_digest':'a'*64,'behavior_mode':'candidate'}
+        jobs=edge.BehaviorJobs(cfg,edge.CONFIG['data']/'candidate-test.sqlite',reviewer,{})
+        await jobs.start()
+        frame={'owner':'owner-a','tenant':'tenant-a','session':'http-candidate','sequence':1,'time':2,'valid':True,'wallTimeMs':round(time.time()*1000),'imageSha256':hashlib.sha256(b'frame').hexdigest(),'detections':[{'label':'person','score':.9,'box':{'x':.1,'y':.1,'w':.3,'h':.6}}]}
+        original=json.dumps(frame,separators=(',',':'));signature=base64.b64encode(hmac.new(cfg['signing_key'].encode(),original.encode(),hashlib.sha256).digest()).decode()
+        try:
+            with patch.object(edge,'BEHAVIOR_JOBS',jobs),patch.dict(edge.CONFIG,cfg):
+                submitted=await asyncio.wait_for(self.client.post('/behavior-jobs',json={'observation':original,'signature':signature,'image':'frame'}),1)
+                self.assertEqual(submitted.status_code,202);self.assertEqual(submitted.headers['cache-control'],'no-store')
+                job=submitted.json();self.assertEqual(job['assurance'],'Candidate');self.assertEqual(job['validationStatus'],'Unvalidated')
+                await asyncio.wait_for(started.wait(),1)
+                self.assertEqual((await self.client.get('/behavior-jobs/'+job['id'])).json()['status'],'Running')
+                self.assertEqual((await self.client.post('/review',json={})).status_code,409)
+                async def another(_):return 'owner-b'
+                edge.identity=another
+                self.assertEqual((await self.client.get('/behavior-jobs/'+job['id'])).status_code,404)
+                self.assertEqual((await self.client.delete('/behavior-jobs/'+job['id'])).status_code,404)
+                edge.identity=identity
+                cancelled=await self.client.delete('/behavior-jobs/'+job['id'])
+                self.assertEqual(cancelled.status_code,200);self.assertEqual(cancelled.json()['status'],'Cancelled')
+                finish.set();await asyncio.sleep(.01)
+                self.assertEqual((await self.client.get('/behavior-jobs/'+job['id'])).json()['status'],'Cancelled')
+                self.assertEqual(jobs._images,{})
+        finally:await jobs.close()
+
+    async def test_capture_faces_signs_private_frame_bound_payload_separately_from_employee_identity(self):
+        import copy,json,hmac
+        async def identity(request):request.scope['vision_relay_actor']={'Id':'owner-a'};return 'owner-a'
+        edge.identity=identity
+        person={'label':'person','score':.98,'box':{'x':.2,'y':.2,'w':.4,'h':.6},'faceBox':{'x':.3,'y':.25,'w':.2,'h':.2},'identityQuality':'Unknown'}
+        result={'detections':[person],'valid':True,'model':'test-person','faceModel':edge.FACE_DETECTION_MODEL}
+        face={'index':0,'embedding':[1/128**.5]*128,'cropBase64':'private-crop','quality':{'faceScore':.99,'sharpness':100,'width':100,'height':100},'faceBox':person['faceBox']}
+        with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=copy.deepcopy(result)),patch.object(edge,'extract_faces',return_value=[face]):
+            response=await self.client.post('/detect',json={'session':'capture-test','sequence':7,'time':2.5,'image':'frame','identity':True,'captureFaces':True,'consent':True})
+        self.assertEqual(response.status_code,200);data=response.json()
+        try:
+            self.assertEqual([x['Action'] for x in data['__backend']],['MatchFaces','CaptureFaces'])
+            packet=data['__backend'][1];private=json.loads(packet['Observation']);observed=json.loads(data['observation'])
+            self.assertEqual(private['faces'][0]['cropBase64'],'private-crop');self.assertEqual(private['galleryModel'],'opencv-sface-2021dec-gallery-v1')
+            for key in ('session','sequence','time','frameId','imageSha256','owner','tenant'):self.assertEqual(private[key],observed[key])
+            expected=base64.b64encode(hmac.new(b'private-contract-key',packet['Observation'].encode(),hashlib.sha256).digest()).decode()
+            self.assertEqual(packet['Signature'],expected);self.assertNotIn('embedding',data['observation']);self.assertNotIn('cropBase64',data['observation'])
+            self.assertNotIn('subjectId',observed['detections'][0]);self.assertNotIn('gallerySubjectId',observed['detections'][0])
+        finally:edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
+
+    async def test_capture_requires_consent_valid_frame_and_metadata_before_private_extraction(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        body={'session':'capture-test','sequence':1,'time':0,'image':'frame','captureFaces':True}
+        with patch.object(edge,'infer_image',side_effect=AssertionError('未授权不推理')):
+            self.assertEqual((await self.client.post('/detect',json=body)).status_code,400)
+            self.assertEqual((await self.client.post('/detect',json={**body,'consent':True,'sequence':-1})).status_code,400)
+        with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value={'detections':[],'valid':False,'model':'test-person'}),patch.object(edge,'extract_faces',side_effect=AssertionError('未知帧禁止采集')):
+            response=await self.client.post('/detect',json={**body,'consent':True})
+        self.assertEqual(response.status_code,200);data=response.json();self.assertNotIn('__backend',data)
+        edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
+
+    async def test_direct_gallery_receipt_cannot_grant_employee_identity_or_leak_private_fields(self):
+        import json
+        async def identity(_):return 'owner-a'
+        async def captured(_request,payload):
+            self.assertEqual(payload['action'],'CaptureFaces')
+            return {'Matches':[{'index':0,'gallerySubjectId':'gallery-1','gallerySubjectName':'已命名对象','subjectId':'not-authorized','identityQuality':'Qualified','embedding':[1]*128}],'samplesAdded':1}
+        edge.identity=identity
+        result={'detections':[{'label':'person','score':.99,'box':{'x':.1,'y':.1,'w':.3,'h':.3},'identityQuality':'Unknown'}],'valid':True,'model':'test-person'}
+        with patch.dict(edge.CONFIG,{'signing_key':'private-contract-key'}),patch.object(edge,'infer_image',return_value=result),patch.object(edge,'extract_faces',return_value=[{'index':0}]),patch.object(edge,'signed_backend',side_effect=captured):
+            response=await self.client.post('/detect',json={'session':'capture-test','sequence':1,'time':0,'image':'frame','captureFaces':True,'consent':True})
+        self.assertEqual(response.status_code,200);data=response.json()
+        try:
+            person=json.loads(data['observation'])['detections'][0]
+            self.assertEqual(person['gallerySubjectId'],'gallery-1');self.assertEqual(person['identityQuality'],'Unknown')
+            self.assertNotIn('subjectId',person);self.assertNotIn('embedding',str(data));self.assertEqual(json.loads(data['observation'])['samplesAdded'],1)
+            self.assertEqual(data['captureStatus'],'Completed');self.assertEqual(json.loads(data['observation'])['captureStatus'],'Completed')
+        finally:edge.REVIEW_FRAMES.pop(data['reviewFrameId'],None)
+    async def test_normal_detection_signs_face_coordinates_without_identity_or_embeddings(self):
+        import hmac,json,numpy as np
+        async def identity(_):return 'owner-a'
+        edge.identity=identity;image=np.zeros((320,320,3),np.uint8);image[::2]=255
+        detector=Mock();detector.detect.return_value=(None,np.array([[80,40,100,120,100,80,150,80,125,100,100,130,150,130,.99]],np.float32))
+        with patch.dict(edge.CONFIG,{'detector_key':edge.rfdetr.MODEL_KEY,'signing_key':'face-test-key','ollama':None}),patch.object(edge,'FACE_DETECTOR',detector),patch.object(edge,'FACE_RECOGNIZER',None),patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',return_value={'detections':[]}),patch.object(edge,'extract_faces',side_effect=AssertionError('未请求身份时禁止提取模板')):
+            response=await self.client.post('/detect',json={'session':'face-contract','sequence':1,'time':0,'image':'frame','identity':False})
+            self.assertEqual(response.status_code,200);result=response.json();frame=json.loads(result['observation'])
+            try:
+                self.assertEqual(frame['faceModel'],edge.FACE_DETECTION_MODEL)
+                self.assertEqual(frame['detections'][0]['faceBox'],result['detections'][0]['faceBox'])
+                self.assertEqual(frame['detections'][0]['evidenceKind'],'face')
+                self.assertNotIn('embedding',result['observation']);self.assertNotIn('subjectId',result['observation'])
+                signed=base64.b64encode(hmac.new(b'face-test-key',result['observation'].encode(),hashlib.sha256).digest()).decode()
+                self.assertEqual(result['signature'],signed)
+                frame['detections'][0]['faceBox']['x']=0
+                forged=json.dumps(frame,separators=(',',':'))
+                rejected=await self.client.post('/review',json={'observation':forged,'signature':signed,'reviewFrameId':result['reviewFrameId']})
+                self.assertEqual(rejected.status_code,400)
+            finally:edge.REVIEW_FRAMES.pop(result['reviewFrameId'],None)
     async def test_health_identifies_pipeline_without_changing_weight_adapter(self):
         with patch.dict(edge.CONFIG,{'detector_key':edge.rfdetr.MODEL_KEY}):
             result=(await self.client.get('/health')).json()
             self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
             self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
-            self.assertEqual(result['nodeVersion'],'1.9.3')
+            self.assertEqual(result['nodeVersion'],'1.9.7')
         with patch.dict(edge.CONFIG,{},clear=True):
             self.assertIsNone((await self.client.get('/health')).json()['model'])
     async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
@@ -122,7 +367,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detected.status_code,200)
             result=detected.json();frame=json.loads(result['observation'])
             self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
-            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.3')
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.7')
             signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
             self.assertEqual(result['signature'],signature(result['observation']))
             review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}

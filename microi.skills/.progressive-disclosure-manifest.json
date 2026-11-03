@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-02T03:31:51.461Z",
+  "generatedAt": "2026-11-02T08:41:35.479Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2265,11 +2265,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "460219241e34c35a0022b1b961158460589c5472d7b9c82e5ac513e2fc8fe56f",
-      "originalLines": 799,
-      "prefixSha256": "d515ec15973fa6d170a9a00a7c2285dbe06088c60f363f9734ec043df9aae21a",
-      "prefixBytes": 21407,
-      "entryLines": 267,
+      "originalSha256": "23d73662937dee51972da375c2010657d023cc482a31802f548a31586f58d278",
+      "originalLines": 812,
+      "prefixSha256": "3d8f288b149398e248a6d99fb8c517788fb5b3b8e5ebdb20179686bbc9c01829",
+      "prefixBytes": 25325,
+      "entryLines": 280,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2291,7 +2291,7 @@
           "id": "v8-file-upload-002",
           "ordinal": 2,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "176e9f91705f20416e177d7dbdbd32fb8f81dff6ba0da1a45b533795d187f0e0",
+          "sha256": "587102654ab519a0a97ffe204a0b69c06d868865f4193bfa0546365aa1fa0344",
           "lines": 101,
           "heading": "接收前端上传的文件"
         },

@@ -14,7 +14,7 @@ namespace Microi.net
     /// <summary>
     /// 阿里云OSS分布式存储。
     /// </summary>
-    public class MicroiHDFSAliyun : MicroiHDFS, IMicroiHDFS
+    public partial class MicroiHDFSAliyun : MicroiHDFS, IMicroiHDFS
     {
         private static string BuildOssFailureMessage(
             string operation,

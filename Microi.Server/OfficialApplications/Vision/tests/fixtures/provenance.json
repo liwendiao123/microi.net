@@ -2,8 +2,8 @@
   {
     "file": "platform-vision-runtime.js",
     "source": "Microi.Server/OfficialApplications/Resource/platform-vision-runtime.js",
-    "bytes": 59941,
-    "sha256": "7927bd5d426d11dac6d4cd18b6cefc0061949244f584a5dde3a5e942bdcc4746"
+    "bytes": 81906,
+    "sha256": "21b2165a085ee73bd4786e82d88db5aeb8835364e7a3814999aafaa2a77c2e10"
   },
   {
     "file": "platform-vision-ai-worker.js",

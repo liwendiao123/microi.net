@@ -1,0 +1,266 @@
+"""Bounded, authenticated candidate review jobs; never grants validated status.
+
+Only metadata and signed results are persisted. Source images remain in bounded
+memory and are discarded on every terminal path. A hard restart fails pending
+jobs explicitly rather than replaying stale images or inventing completion.
+"""
+import asyncio
+import base64
+import copy
+from contextlib import closing
+import hashlib
+import hmac
+import json
+import math
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import time
+
+MODEL_ALIAS = 'microi-qwen3-vl:4b-instruct-hf'
+ACTIVE = ('Queued', 'Running')
+TERMINAL = ('Completed', 'Failed', 'Cancelled', 'Expired')
+
+
+class BehaviorJobError(ValueError):
+    def __init__(self, status_code, message):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class BehaviorJobs:
+    def __init__(self, config, database, reviewer, frames, *, review_lock=None,
+                 max_active=3, max_records=128, max_image_bytes=12 * 1024**2,
+                 max_total_bytes=24 * 1024**2, ttl=600, timeout=300,
+                 retention=300, clock=time.time):
+        self.config, self.database = config, Path(database)
+        self.reviewer, self.frames = reviewer, frames
+        self.review_lock = review_lock or asyncio.Lock()
+        self.max_active, self.max_records = max_active, max_records
+        self.max_image_bytes, self.max_total_bytes = max_image_bytes, max_total_bytes
+        self.ttl, self.timeout, self.retention, self.clock = ttl, timeout, retention, clock
+        self._images = {}
+        self._wake = asyncio.Event()
+        self._worker = self._current = None
+        self._current_id = None
+        self._closing = False
+
+    def _connection(self):
+        connection = sqlite3.connect(self.database, timeout=2)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _query(self, sql, args=()):
+        with closing(self._connection()) as connection:
+            return [dict(row) for row in connection.execute(sql, args).fetchall()]
+
+    def _write(self, sql, args=()):
+        with closing(self._connection()) as connection:
+            with connection:
+                connection.execute(sql, args)
+
+    async def start(self):
+        if self._worker is not None:
+            return
+        if self.database.is_symlink() or not self.database.parent.is_dir():
+            raise ValueError('行为作业存储目录无效')
+        self._write('''CREATE TABLE IF NOT EXISTS behavior_jobs(
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, tenant TEXT NOT NULL,
+            session TEXT NOT NULL, sequence INTEGER NOT NULL, source_time REAL NOT NULL,
+            fingerprint TEXT NOT NULL, original TEXT NOT NULL, status TEXT NOT NULL,
+            created REAL NOT NULL, expires REAL NOT NULL, finished REAL,
+            model TEXT NOT NULL, digest TEXT NOT NULL, result TEXT, error TEXT)''')
+        self._write("UPDATE behavior_jobs SET status='Failed',finished=?,error='NodeRestarted' WHERE status IN ('Queued','Running')", (self.clock(),))
+        self._closing = False
+        self._worker = asyncio.create_task(self._run(), name='vision-behavior-candidates')
+
+    def _configured(self):
+        if (not self.config.get('ollama') or self.config.get('behavior_model') != MODEL_ALIAS
+                or not re.fullmatch(r'[a-f0-9]{64}', str(self.config.get('behavior_digest', '')))):
+            raise BehaviorJobError(503, '行为候选模型尚未接通或缺少固定模型摘要')
+        if self.config.get('behavior_mode', 'candidate') not in ('candidate', 'validated'):
+            raise BehaviorJobError(503, '行为运行模式无效')
+
+    def _row(self, owner, job_id):
+        if not isinstance(job_id, str) or not re.fullmatch(r'[a-f0-9]{32}', job_id):
+            raise BehaviorJobError(404, '行为作业不存在或无权访问')
+        rows = self._query('SELECT * FROM behavior_jobs WHERE id=? AND owner=? AND tenant=?',
+                           (job_id, str(owner), self.config['tenant']))
+        if not rows:
+            raise BehaviorJobError(404, '行为作业不存在或无权访问')
+        return rows[0]
+
+    def _public(self, row):
+        value = {'id': row['id'], 'status': row['status'], 'session': row['session'],
+                 'sequence': row['sequence'], 'sourceTime': row['source_time'],
+                 'createdAt': round(row['created'] * 1000), 'expiresAt': round(row['expires'] * 1000),
+                 'assurance': 'Candidate', 'validationStatus': 'Unvalidated',
+                 'model': row['model'], 'modelDigest': row['digest']}
+        if row['finished'] is not None:
+            value['completedAt'] = round(row['finished'] * 1000)
+        if row['error']:
+            value['errorCode'] = row['error']
+        if row['status'] == 'Completed' and row['result']:
+            value['result'] = json.loads(row['result'])
+        return value
+
+    def _finish(self, job_id, status, error=None, result=None):
+        # A cancellation or expiry wins even if an HTTP/model callback returns late.
+        self._write("UPDATE behavior_jobs SET status=?,finished=?,error=?,result=? WHERE id=? AND status IN ('Queued','Running')",
+                    (status, self.clock(), error, result, job_id))
+        self._images.pop(job_id, None)
+
+    def _reap(self):
+        now = self.clock()
+        for row in self._query("SELECT id FROM behavior_jobs WHERE status IN ('Queued','Running') AND expires<=?", (now,)):
+            self._finish(row['id'], 'Expired', 'DeadlineExceeded')
+            if self._current_id == row['id'] and self._current:
+                self._current.cancel()
+        self._write('DELETE FROM behavior_jobs WHERE finished IS NOT NULL AND finished<?', (now - self.retention,))
+
+    def submit(self, owner, body):
+        if self._worker is None or self._closing:
+            raise BehaviorJobError(503, '行为作业服务未启动')
+        self._configured()
+        self._reap()
+        if not isinstance(body, dict):
+            raise BehaviorJobError(400, '行为作业请求无效')
+        original = body.get('observation')
+        if not isinstance(original, str) or len(original) > 100000:
+            raise BehaviorJobError(400, '检测帧格式无效')
+        expected = base64.b64encode(hmac.new(self.config['signing_key'].encode(), original.encode(), hashlib.sha256).digest()).decode()
+        if not hmac.compare_digest(expected, str(body.get('signature', ''))):
+            raise BehaviorJobError(400, '复核帧签名无效')
+        try:
+            frame = json.loads(original)
+            stamp = frame.get('wallTimeMs')
+            if (not isinstance(frame, dict) or frame.get('owner') != str(owner)
+                    or frame.get('tenant') != self.config['tenant'] or frame.get('action')
+                    or type(stamp) not in (int, float) or not math.isfinite(stamp)
+                    or abs(self.clock() * 1000 - stamp) > 120000
+                    or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', str(frame.get('session', '')))
+                    or type(frame.get('sequence')) is not int or not 0 <= frame['sequence'] <= 2147483647
+                    or type(frame.get('time')) not in (int, float) or not math.isfinite(frame['time']) or not 0 <= frame['time'] <= 1e9
+                    or not isinstance(frame.get('detections'), list) or len(frame['detections']) > 100):
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise BehaviorJobError(400, '复核帧归属、时刻或内容无效') from None
+        if frame.get('valid') is not True or not any(isinstance(item, dict) and item.get('label') == 'person' for item in frame['detections']):
+            raise BehaviorJobError(422, '原帧没有有效人员证据，无需行为复核')
+        fingerprint = hashlib.sha256(original.encode()).hexdigest()
+        existing = self._query('SELECT * FROM behavior_jobs WHERE owner=? AND tenant=? AND session=? AND sequence=? ORDER BY created DESC LIMIT 1',
+                               (str(owner), self.config['tenant'], frame['session'], frame['sequence']))
+        if existing:
+            if existing[0]['fingerprint'] != fingerprint:
+                raise BehaviorJobError(409, '同一原始帧已提交不同内容')
+            return self._public(existing[0])
+        image = body.get('image')
+        cached = self.frames.get(body.get('reviewFrameId')) if isinstance(body.get('reviewFrameId'), str) else None
+        if cached and cached.get('owner') == str(owner) and cached.get('expires', 0) > time.monotonic():
+            image = cached.get('image')
+        if (not isinstance(image, str) or not image.isascii() or not 0 < len(image) <= self.max_image_bytes
+                or frame.get('imageSha256') != hashlib.sha256(image.encode()).hexdigest()):
+            raise BehaviorJobError(400, '复核图片与原帧不一致、已过期或超限')
+        active = self._query("SELECT owner,session FROM behavior_jobs WHERE status IN ('Queued','Running')")
+        if any(row['owner'] == str(owner) and row['session'] == frame['session'] for row in active):
+            raise BehaviorJobError(429, '当前巡检已有行为候选作业，请等待或取消')
+        if (len(active) >= self.max_active or sum(len(x) for x in self._images.values()) + len(image) > self.max_total_bytes
+                or self._query('SELECT COUNT(*) AS total FROM behavior_jobs')[0]['total'] >= self.max_records):
+            raise BehaviorJobError(429, '行为候选队列已满，请稍后重试')
+        now, job_id = self.clock(), secrets.token_hex(16)
+        self._write('INSERT INTO behavior_jobs(id,owner,tenant,session,sequence,source_time,fingerprint,original,status,created,expires,model,digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (job_id, str(owner), self.config['tenant'], frame['session'], frame['sequence'], frame['time'], fingerprint, original,
+                     'Queued', now, now + self.ttl, self.config['behavior_model'], self.config['behavior_digest']))
+        self._images[job_id] = image
+        self._wake.set()
+        return self._public(self._row(owner, job_id))
+
+    def read(self, owner, job_id):
+        self._reap()
+        return self._public(self._row(owner, job_id))
+
+    def cancel(self, owner, job_id):
+        row = self._row(owner, job_id)
+        if row['status'] in ACTIVE:
+            self._finish(job_id, 'Cancelled', 'CancelledByOwner')
+            if job_id == self._current_id and self._current:
+                self._current.cancel()
+        return self._public(self._row(owner, job_id))
+
+    async def _review(self, row):
+        frame = json.loads(row['original'])
+        if (self.config.get('behavior_model') != row['model'] or self.config.get('behavior_digest') != row['digest']):
+            raise BehaviorJobError(409, 'ModelChanged')
+        async with self.review_lock:
+            result = await self.reviewer(self._images[row['id']], {'detections': copy.deepcopy(frame['detections'])})
+        if not isinstance(result, dict) or not isinstance(result.get('detections'), list):
+            raise ValueError('InvalidModelResult')
+        if result.get('behaviorDigest') != row['digest'] or result.get('behaviorModel') != row['model']:
+            raise BehaviorJobError(503, 'ModelNotReady')
+        completed = round(self.clock() * 1000)
+        frame.update(action='Review', detections=result['detections'], sourceCapturedAt=frame['wallTimeMs'],
+                     wallTimeMs=completed, completedAt=completed, behaviorAssurance='Candidate',
+                     validationStatus='Unvalidated', behaviorJobId=row['id'], behaviorModel=row['model'], behaviorDigest=row['digest'])
+        # No caller, model response, or config flag can upgrade this candidate endpoint.
+        frame.pop('validationReceiptId', None)
+        observation = json.dumps(frame, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        packet = {'observation': observation,
+                  'signature': base64.b64encode(hmac.new(self.config['signing_key'].encode(), observation.encode(), hashlib.sha256).digest()).decode(),
+                  'behaviorModelReady': True, 'behaviorError': result.get('behaviorError'),
+                  'assurance': 'Candidate', 'validationStatus': 'Unvalidated'}
+        raw = json.dumps(packet, ensure_ascii=False, allow_nan=False)
+        if len(raw) > 150000:
+            raise ValueError('ResultTooLarge')
+        return raw
+
+    async def _run(self):
+        while not self._closing:
+            self._reap()
+            queued = self._query("SELECT * FROM behavior_jobs WHERE status='Queued' ORDER BY created,id LIMIT 1")
+            if not queued:
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), 1)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            row = queued[0]
+            if row['id'] not in self._images:
+                self._finish(row['id'], 'Failed', 'SourceFrameUnavailable')
+                continue
+            self._write("UPDATE behavior_jobs SET status='Running' WHERE id=? AND status='Queued'", (row['id'],))
+            self._current_id = row['id']
+            self._current = asyncio.create_task(self._review(row))
+            try:
+                raw = await asyncio.wait_for(self._current, min(self.timeout, max(.001, row['expires'] - self.clock())))
+                if self.clock() >= row['expires']:
+                    self._finish(row['id'], 'Expired', 'DeadlineExceeded')
+                else:
+                    self._finish(row['id'], 'Completed', result=raw)
+            except asyncio.TimeoutError:
+                self._finish(row['id'], 'Expired', 'ReviewTimedOut')
+            except asyncio.CancelledError:
+                self._finish(row['id'], 'Cancelled', 'NodeStopped' if self._closing else 'CancelledByOwner')
+                if self._closing:
+                    break
+            except BehaviorJobError:
+                self._finish(row['id'], 'Failed', 'ModelNotReady')
+            except Exception:
+                # Exception text may contain URLs, credentials or model output. Never expose it.
+                self._finish(row['id'], 'Failed', 'ReviewFailed')
+            finally:
+                self._images.pop(row['id'], None)
+                self._current = self._current_id = None
+
+    async def close(self):
+        self._closing = True
+        for row in self._query("SELECT id FROM behavior_jobs WHERE status IN ('Queued','Running')"):
+            self._finish(row['id'], 'Cancelled', 'NodeStopped')
+        if self._current:
+            self._current.cancel()
+        if self._worker:
+            self._wake.set()
+            await self._worker
+            self._worker = None
+        self._images.clear()

@@ -1,0 +1,28 @@
+{
+  "version": "1.9.5",
+  "platform": "linux/amd64",
+  "bundle": {
+    "url": "https://file.microi.net/itdos/official/vision/deployment/1.9.5/202611/microi-vision-server-1_9_5.zip",
+    "bytes": 53044,
+    "sha256": "9ab3e74b355fa315b9bad73338231f584c875540cbf6c2a4f194c160fe6babe1",
+    "contentType": "application/zip"
+  },
+  "images": {
+    "cpu": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.5@sha256:aafae3292bbd63301b3c646b4b078d1806b35296ae76bc09665dcedf0bfa73c2",
+    "cuda": "registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.5-cuda@sha256:c296274796a7c664d66f76c50bfc31eeafd0db0ddeac7eec77cb4916f8cb0e9f"
+  },
+  "defaultServices": [
+    "vision",
+    "media"
+  ],
+  "optionalProfiles": {
+    "behavior": [
+      "behavior"
+    ]
+  },
+  "defaultModelBytes": 525146085,
+  "optionalBehaviorModelBytes": 3333461920,
+  "behaviorAccuracyValidated": false,
+  "readbackDate": "2026-11-02",
+  "behaviorCandidateJobsSupported": true
+}
