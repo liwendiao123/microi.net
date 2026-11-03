@@ -74,6 +74,17 @@ public class PublicImportPolicyDiagnosticsTests
         var result = await Inspect(() => Task.FromResult(policy)); var data = Data(result);
         Assert.Equal(0, result.Code); Assert.Equal("ValidatePolicy", data.Value<string>("FailureStage")); Assert.Equal(expected, data.Value<string>("ReasonCode"));
         Assert.Equal(Encoding.UTF8.GetByteCount(policy), data.Value<int>("PolicyBytes")); Assert.Null(data["Policy"]); Assert.DoesNotContain(Secret, data.ToString());
+        if (kind == "capacity") Assert.Equal(1, data.Value<int>("PolicyStatementCount"));
+    }
+
+    [Fact]
+    public async Task ResourceCountsRemainAvailableWhenPolicyIsFullWithoutExposingResources()
+    {
+        var p = new JObject { ["Statement"] = new JArray(new JObject { ["Sid"] = new string('x', 21000),
+            ["Resource"] = new JArray("arn:secret/object", "arn:secret/object", "arn:secret/other") }) };
+        var data = Data(await Inspect(() => Task.FromResult(p.ToString())));
+        Assert.Equal("PolicyCapacityReached", data.Value<string>("ReasonCode")); Assert.Equal(3, data.Value<int>("PolicyResourceCount"));
+        Assert.Equal(1, data.Value<int>("PolicyDuplicateResourceCount")); Assert.DoesNotContain("arn:secret", data.ToString());
     }
 
     [Fact]

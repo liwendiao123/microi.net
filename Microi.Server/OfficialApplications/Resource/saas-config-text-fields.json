@@ -47,6 +47,7 @@
   "MinIOAccessKey",
   "MinIOEndPoint",
   "MinIOEndPointInternet",
+  "MinIOExplicitPublicBucketName",
   "MinIOPrivateBucketName",
   "MinIOPublicBucketName",
   "MinIORegion",

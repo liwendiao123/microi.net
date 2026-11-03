@@ -507,6 +507,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> PutObject(HDFSParam param)
         {
+            if (ExplicitPublicImportScope.OrdinaryWriteDenied(param)) return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             var clientModel = param.ClientModel;
             if (clientModel.OsClientModel["MinIOEndPoint"].Val<string>().DosIsNullOrWhiteSpace()
                     || clientModel.OsClientModel["MinIOEndPointInternet"].Val<string>().DosIsNullOrWhiteSpace()
@@ -1005,6 +1006,7 @@ namespace Microi.net
         /// </summary>
         public async Task<DosResult> DeleteObject(HDFSParam param)
         {
+            if (ExplicitPublicImportScope.OrdinaryWriteDenied(param)) return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             if (param?.EmptyDirectoryOnly == true && (param.ClientModel == null || !param.Limit.HasValue))
                 return new DosResult(0, null, "空目录标记删除缺少可信租户或明确桶选择。");
             try
@@ -1048,6 +1050,9 @@ namespace Microi.net
                 }
                 keys = await MinioOperationBudget.AwaitAsync(ReadKeysAsync(), token).ConfigureAwait(false);
             }
+            // 祖先目录本身不含保留段，但递归结果可能包含私有证明。完整枚举后整批拒绝，不能先删普通对象再失败。
+            if (keys.Any(ExplicitPublicImportScope.ReservedPrivatePath))
+                return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             foreach (var key in keys)
             {
                 token.ThrowIfCancellationRequested();
@@ -1063,6 +1068,7 @@ namespace Microi.net
         /// </summary>
         public async Task<DosResult> CreateFolder(HDFSParam param)
         {
+            if (ExplicitPublicImportScope.OrdinaryWriteDenied(param)) return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             try
             {
                 var clientModel = param.ClientModel;
@@ -1167,6 +1173,7 @@ namespace Microi.net
         /// <summary>在同一租户桶内由存储服务复制对象，保留原 MIME 和源对象。</summary>
         public async Task<DosResult> CopyObject(HDFSParam param)
         {
+            if (ExplicitPublicImportScope.OrdinaryWriteDenied(param)) return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             try
             {
                 var clientModel = param.ClientModel;
@@ -1223,6 +1230,7 @@ namespace Microi.net
         /// </summary>
         public async Task<DosResult> MoveObject(HDFSParam param)
         {
+            if (ExplicitPublicImportScope.OrdinaryWriteDenied(param)) return new DosResult(0, null, "ExplicitPublicImportReservedStorage");
             try
             {
                 var copyResult = await CopyObject(param);

@@ -116,3 +116,12 @@ ObjectKeys 协议最多 100 项，不代表一轮可确认任意数量的独立�
 - 历史 archive 状态独立主库签名/CAS，人工选择不伪造当前流量；重复 Pin 保留停用。8 MiB 原生分块、NAS multipart 与逐段匿名校验都保存可恢复回执，完整权威 SHA 才 Ready；源/目标变化先撤旧公开授权，私有暂存所有权保留待清理。匿名 Managed HTTP mci-file-resource-archive-download 只读重验后 302 到已验 NAS 或同一历史版本原云地址；私有/权威缺失拒绝。先部署接口再发官网，按 more/hdfs.md 分层验收。
 - 七文件消费者为 public-resource-router.mjs、diy.common.js、diy-imgupload.vue、diy-fileupload.vue、DiyTableSpecialCell.vue、diy-common.mixin.js、diy-richtext.vue：显式 Limit:false 初始 src/链接/新富文本插入前 await 批量原生 GenericPublicResourceRoutes/1，校验绑定、源/行/字段/租户身份，可观测错误最多一次原址回退。卡片 helper 无活动调用点不能算额外页面覆盖；私有、旧富文本 HTML、Three.js/AI 硬编码 URL、平台 bootstrap、独立 JS 缺清单、ZIP 聚合/下游 Office 仍未覆盖；完整入口和 HEAD 后失败限制见官网 more/hdfs.md。
 <!-- /microi-progressive:chunk -->
+
+## 专用公开导入桶与可信媒体证明
+
+- 后端 8.8.8 的 SaaS `MinIOExplicitPublicBucketName` 为非敏感用途桶名，默认空保持旧协议；不复制/继承主租户，不改变 `MinIOPublicBucketName`。工具仍使用原 `BackupPublic + publishPublic + PUBLIC:原请求/会话`，不增加用户自由桶/URL/凭据参数。图库和人脸资料不因示例公开而公开。
+- 仅接管本协议在当前目标绑定下创建并有私有 HMAC 回执的桶。未知已有桶即使空也拒绝。只对专用桶当前租户 `public/v1/{tenant}/` 设置 GetObject，不改旧桶策略或私桶，不授权 List/Put；普通 HDFS 上传/复制/移动/删除不可进入用途桶与保留私有提升目录。
+- 完整源 SHA → ETag/版本条件 COPY 到私有保护暂存 → 暂存完整 SHA → 条件提升 → 目标完整 SHA → 无凭据匿名 HEAD/最多16MiB Range → 私有公开证明。旧来源绑定不变，目标 `PublicStorageBindingHash` 单独派生。COPY 结果未知只读恢复，同内容复用、冲突拒绝；MinIO7需用 CopyConditions.SetMatchETag，不能只用会被内部丢弃的 WithMatchETag；需转义的 VersionId 失败关闭，不降级无版本复制。
+- 创建前失败且桶仍不存在可续原意图；创建响应未知而桶已存在返回 BucketCreationNeedsReconciliation，不猜归属接管。专用 ProbePublic 只有读取，不建桶/复制/写策略/补回执。PromotionStageCleanupComplete=false 可原 PublishPublic 重试补清自有私有暂存；不能删除来源、公开最终对象或其它会话。
+- `V8.Method.GetCompletedPublicUploadProof({SessionId})` 仅固定 Managed `platform-vision-media`、当前管理员/tenant/owner；依赖可选后端 provider，缺失拒绝。签名原清单、源/目标全SHA、已持久匿名证明和当前匿名回读均通过才返回 ObjectId、Completed、Bytes、Sha256、PublicUrl、目标 StorageBindingHash、SourceStorageBindingHash、BlockBytes=16777216 和 BlockHashes。业务 V8 不接受前端自报块摘要或 URL 冒充受信对象。
+- MinIO20KiB策略上限不提高；容量失败也保留有界语句/资源/重复计数，不回传策略/ARN。旧热点组没有明确过期归属证据时不得删除或撤权。本地夹具、编译和镜像发布不代替 NAS 实际 COPY、完整字节和匿名访问交付。

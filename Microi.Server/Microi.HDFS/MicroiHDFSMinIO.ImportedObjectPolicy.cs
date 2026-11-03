@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -18,16 +19,32 @@ namespace Microi.net
         private sealed class ImportedPolicyDiagnostic
         {
             internal string Stage = "Scope";
-            internal int? PolicyBytes, StatementCount;
+            internal int? PolicyBytes, StatementCount, ResourceCount, DuplicateResourceCount, CompactPolicyBytes;
             internal bool AttemptedWrite;
             internal Exception WriteError;
 
             internal void ObservePolicy(string text)
-            { if (text != null) PolicyBytes = Encoding.UTF8.GetByteCount(text); }
+            {
+                if (text == null) return;
+                PolicyBytes = Encoding.UTF8.GetByteCount(text);
+                if (PolicyBytes <= 1048576) try {
+                    var p = JObject.Parse(text, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                    if (p["Statement"] is JArray statements) {
+                        StatementCount = statements.Count; ResourceCount = 0; DuplicateResourceCount = 0;
+                        foreach (var statement in statements.OfType<JObject>()) {
+                            var resources = statement["Resource"] is JArray array ? array.OfType<JValue>().Where(x => x.Type == JTokenType.String).Select(x => x.Value<string>()).ToArray()
+                                : statement["Resource"]?.Type == JTokenType.String ? new[] { statement.Value<string>("Resource") } : Array.Empty<string>();
+                            ResourceCount += resources.Length; DuplicateResourceCount += resources.Length - resources.Distinct(StringComparer.Ordinal).Count();
+                        }
+                        CompactPolicyBytes = Encoding.UTF8.GetByteCount(p.ToString(Newtonsoft.Json.Formatting.None));
+                    }
+                } catch { /* 坏策略保留字节数，结构值未知；主校验仍失败关闭。 */ }
+            }
 
             internal JObject Fields(bool readOnly) => new JObject {
                 ["ReadOnly"] = readOnly, ["AttemptedWrite"] = AttemptedWrite,
-                ["PolicyBytes"] = PolicyBytes, ["PolicyStatementCount"] = StatementCount };
+                ["PolicyBytes"] = PolicyBytes, ["PolicyStatementCount"] = StatementCount,
+                ["PolicyResourceCount"] = ResourceCount, ["PolicyDuplicateResourceCount"] = DuplicateResourceCount, ["CompactPolicyBytes"] = CompactPolicyBytes };
 
             internal JObject Failure(Exception exception, bool readOnly)
             {
