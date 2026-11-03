@@ -74,16 +74,22 @@ MCP 在本机保留不含凭据的恢复检查点；跨电脑恢复应保留回�
 私有目标回执保留 `FilePathName`、目标和哈希，不返回匿名下载链接；旧的主 HDFS 私有取址方法
 不能直接用于备用私桶路径。
 
+### 公开授权与失败恢复
+
 `BackupPublic` 自动公开要求后端 8.8.6 及支持此动作的 MCP 工具；先回读 Capabilities 的
 `PublicObjectPublicationProtocol=ExplicitPublicObjectRead/1`。8.8.5 能完成存储，但不能为原来没有匿名权限的新对象补授权。
+
 新版上传工具完成后执行 `PublishPublic`：核验签名 Completed 会话与完整原片 SHA，
 在与热点分流共用的存储租约下保留原桶策略，仅追加该最终对象的匿名 `GetObject`，
 再次校验管理员、存储绑定与完整字节，再对可信 `FileServerBak` 下该对象进行匿名 HEAD 和首段 Range 校验，成功才返回 `PublicUrl`。
 失败时用新租约撤销本次可能新增的精确授权并回报 `PublicPolicyRollbackConfirmed`；调用前已存在且核实的授权保持。
 共享租约和写前比较用于协调平台写入者，不代表 MinIO 提供对外部管理员策略修改的原子 If-Match。
+
 匿名校验覆盖对象总大小及前 16 MiB（小文件为全文件）原始哈希，不代表已匿名下载整段大视频；
 完整文件 SHA-256 来自服务端存储回读。探测不携带凭据或 Cookie、不跟随跳转；大文件忽略 Range 返回 200 时立即拒绝，
-不会读取整段文件。`PublicReadbackVerified=false` 返回失败但保留 `Status=Completed` 及字节证据，
+不会读取整段文件。
+
+`PublicReadbackVerified=false` 返回失败但保留 `Status=Completed` 及字节证据，
 可沿原请求号重试，或调用 `microi_manage_file_stream_upload action=PublishPublic`，传原 `sessionId`、
 `storageBindingHash`、`target=BackupPublic`、`publishPublic=true` 和 `confirmExecution=PUBLIC:原sessionId`。
 此动作只处理签名回执指定的最终对象，不能传任意对象键；已完成会话超过 7 天也可重新授权校验，无需重传。
