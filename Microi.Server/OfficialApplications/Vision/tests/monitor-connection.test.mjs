@@ -40,6 +40,42 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
  return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)clearTimeout(id);timers.clear();scope.stop()}}
 }
 
+test('playing slider keeps the pointer draft while decoded frames update the playback clock',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:false,readyState:4,pause(){this.paused=true},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.ready.value=true;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'10'};p.state.beginScrub({target:input});input.value='80';p.state.previewScrub({target:input})
+  v.currentTime=22;p.state.clock.value=22;await flush()
+  assert.equal(p.state.seekPosition.value,80,'video callbacks must not overwrite the user draft')
+  p.state.scrub({target:input});assert.equal(v.currentTime,80);assert.equal(p.state.clock.value,80);assert.equal(v.paused,false)
+  // Native change may follow pointerup; it cannot repeat a commit using an old DOM value.
+  input.value='22';p.state.scrub({target:input});assert.equal(v.currentTime,80)
+ }finally{p.close()}
+})
+
+test('slider cancellation and an unmoved thumb never seek back to the pointer-down clock',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:false,readyState:4,pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'10'};p.state.beginScrub({target:input});v.currentTime=20;p.state.clock.value=20;p.state.scrub({target:input});assert.equal(v.currentTime,20)
+  p.state.beginScrub({target:input});input.value='60';p.state.previewScrub({target:input});p.state.cancelScrub();p.state.scrub({target:input})
+  assert.equal(v.currentTime,20);assert.equal(p.state.seekPosition.value,20)
+ }finally{p.close()}
+})
+
+test('keyboard seek stays paused, rejects invalid values and clears the drag draft on source replacement',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:true,readyState:4,pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'120'};p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(v.currentTime,100);assert.equal(v.paused,true)
+  input.value='not-a-time';p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(v.currentTime,100)
+  input.value='40';p.state.beginScrub({target:input});p.state.previewScrub({target:input});p.state.stopMedia();assert.equal(p.state.seekPosition.value,0)
+ }finally{p.close()}
+})
+
 test('actual MonitorPage mounts using Bootstrap direct address and keeps camera default; explicit relay survives refresh and remount',async()=>{
  const storage=new Map(),p=page({storage})
  try{
@@ -424,6 +460,35 @@ test('actual fast face overlay works without body result and cannot create perso
   p.state.pause();assert.equal(p.state.fastFaceFollowing.value,null);
  }finally{p.close();}
 });
+
+test('recording face overlay can follow while body analysis lags without fabricating count or attendance',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ try{
+  p.state.running.value=true;p.state.ready.value=true;p.state.clock.value=1
+  p.state.fastFaceFollowing.value={time:1,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]}
+  assert.equal(p.state.quickFaces.value.length,1);assert.equal(p.state.currentPeopleCount.value,null)
+  assert.equal(p.state.result.value,null);assert.equal(p.state.stationPresence.value,'待判断')
+  p.state.serverOnline.value=true;p.state.serverFrameValid.value=true;p.state.result.value={time:1,sequence:1,people:[],zones:[{id:'whole',status:'Absent',attendance:0}]}
+  assert.equal(p.state.currentPeopleCount.value,null,'contradictory face only revokes the no-person display')
+  assert.equal(p.state.result.value.zones[0].attendance,0)
+  const html=await p.render();assert.match(html,/仅人脸定位，不代表员工身份/)
+  p.state.pause();assert.equal(p.state.quickFaces.value.length,0)
+ }finally{p.close()}
+})
+
+test('recording pixels feed the face follower before any slow body timeline frame has arrived',async()=>{
+ const p=page({canvasFactory:textureCanvas});p.state.source.value='File';await flush()
+ const video={paused:false,readyState:2,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.remoteMedia.value={assetId:'a'.repeat(32)}
+  p.state.applyTimelineFrame(1);assert.equal(p.state.fastFaceFollower.diagnostics().frames,1)
+  const box={x:40/160,y:20/120,w:70/160,h:80/120};p.state.fastFaceFollower.anchor({time:1,sequence:1,people:[{id:'face',box,faceBox:box,faceScore:.98,evidenceKind:'face'}]})
+  video.currentTime=1.125;video.gray=faceTexture(2).gray;p.state.applyTimelineFrame(1.125)
+  assert.equal(p.state.quickFaces.value.length,1);assert(p.state.quickFaces.value[0].displayBox.x>box.x)
+  assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.result.value,null)
+  p.state.clearVisual();assert.equal(p.state.quickFaces.value.length,0)
+ }finally{p.close()}
+})
 
 function faceTexture(dx=0,blank=false){const width=160,height=120,gray=new Uint8Array(width*height).fill(28);for(let y=20;y<100;y++)for(let x=40;x<110;x++)if(!blank&&x+dx<width)gray[y*width+x+dx]=(Math.imul(x+1,73856093)^Math.imul(y+1,19349663))&255;return {width,height,gray};}
 // 真实采样器接收没有readyState的canvas，避免用read()的替身掩盖错误入口。
