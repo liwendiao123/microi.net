@@ -907,3 +907,4 @@ onBeforeUnmount(() => {
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
 })
 </script>
+<style scoped src="./image-console.css"></style>

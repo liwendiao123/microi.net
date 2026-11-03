@@ -9,7 +9,7 @@
         <template v-if="source==='Gateway'"><select v-if="registeredStreams.length" v-model="registeredStream" aria-label="已登记监控源"><option v-for="s in registeredStreams" :key="s.id" :value="s.id">{{s.name}}</option></select><button @click="openGateway">连接监控</button></template>
         <button v-if="uploading" @click="cancelUpload">取消上传</button>
       </div>
-      <div class="run-actions"><button class="primary start-button" @click="running?pause():start()" :disabled="!ready||uploading" :aria-label="running?'暂停识别':'开启识别'"><VisionIcon :name="running?'pause':'play'"/>{{running?'暂停识别':'开启识别'}}</button><button class="settings-trigger" @click="settings=!settings" aria-label="服务设置" title="服务连接与巡检设置" :aria-expanded="settings"><VisionIcon name="settings"/>服务设置</button></div>
+      <div class="run-actions"><button class="primary start-button" @click="running?pause():start()" :disabled="!ready||uploading" :aria-label="running?'暂停识别':'开启识别'"><VisionIcon :name="running?'pause':'play'"/><span class="mci-action-copy">{{running?'暂停识别':'开启识别'}}</span><span class="mci-action-short" aria-hidden="true">{{running?'暂停':'识别'}}</span></button><button class="settings-trigger" @click="settings=!settings" aria-label="服务设置" title="服务连接与巡检设置" :aria-expanded="settings"><VisionIcon name="settings"/>服务设置</button></div>
       <input ref="fileInput" type="file" accept="video/*,.dav,.ps" hidden @change="chooseFile" />
     </div>
     <div v-if="error||uploading||playbackBlocked" class="notice" :class="{error}" role="status"><VisionIcon name="info"/><span>{{error||message}}</span><button v-if="error" class="icon-button" @click="error=''" aria-label="关闭提示"><VisionIcon name="close"/></button></div>
@@ -17,7 +17,7 @@
 
     <div class="workspace">
       <div class="viewer" :class="{expanded}">
-        <div class="viewer-heading"><div><span class="feed-dot" :class="{active:running}"></span><strong>{{analysisHolding?'分析当前画面':running?'识别中':ready?'画面就绪':'待接入画面'}}</strong><small>{{activeZone?.name||'全画面'}}</small></div><div class="viewer-tools"><button v-if="exampleVideos.length" class="station-button" @click="examplesOpen=true" aria-label="示例监控"><VisionIcon name="video"/>示例</button><button @click="beginDrawing" :disabled="!ready" class="station-button"><VisionIcon name="scan"/>{{drawing?'取消画区':'设置工位'}}</button></div></div>
+        <div class="viewer-heading"><div><span class="mci-feed-code" aria-hidden="true">{{source==='Camera'?'CAM':source==='File'?'REC':'NET'}}</span><span class="feed-dot" :class="{active:running&&serverOnline}"></span><strong>{{analysisHolding?'分析当前画面':running?(serverOnline?'识别中':'正在连接'):ready?'画面就绪':'待接入画面'}}</strong><small>{{activeZone?.name||'全画面'}}</small></div><div class="viewer-tools"><button v-if="exampleVideos.length" class="station-button" @click="examplesOpen=true" aria-label="示例监控"><VisionIcon name="video"/>示例</button><button @click="beginDrawing" :disabled="!ready" class="station-button"><VisionIcon name="scan"/>{{drawing?'取消画区':'设置工位'}}</button></div></div>
         <div ref="stage" class="stage" :class="{drawing}" @pointerdown="drawPoint" @pointermove="moveDraw" @pointerup="endDraw" @pointercancel="endDraw">
           <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline :muted="source!=='File'" preload="metadata" @loadedmetadata="onMetadata" @seeked="onSeek" @pause="onVideoPause" @play="playing=true" @ended="pause" @error="mediaError" />
           <div class="camera-vignette"></div><div class="scan-frame"><i></i><i></i><i></i><i></i></div>
@@ -44,8 +44,8 @@
       <aside class="results">
         <header class="section-head"><h2>巡检概览</h2><select v-if="stationZones.length>1" v-model="selectedZone" aria-label="统计工位"><option v-for="z in stationZones" :key="z.id" :value="z.id">{{z.name}}</option></select><span v-else class="live-label">{{running?'实时更新':'本次巡检'}}</span></header>
         <div class="priority-metrics">
-          <article class="metric presence" :class="{alert:stationPresence==='离岗'}"><VisionIcon class="metric-icon" name="people"/><div><span>工位状态</span><strong>{{stationPresence}}</strong><small>{{currentPeopleCount===null?'等待有效画面':`画面 ${currentPeopleCount} 人`}}</small></div></article>
-          <article class="metric attendance"><VisionIcon class="metric-icon" name="chart"/><div><span>{{activeZone?.metricKind==='EmployeeAttendance'?'历史在岗率':'历史占用率'}}</span><strong>{{percent(activeZone?.attendance)}}</strong><small :title="occupancyDetail">有效观测 · 覆盖 {{percent(displayResult?.coverage)}}</small></div><svg class="attendance-ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="24"/><circle cx="30" cy="30" r="24" :stroke-dasharray="`${(activeZone?.attendance||0)*151} 151`"/></svg></article>
+          <article class="metric presence" :class="{alert:stationPresence==='离岗','mci-present':stationPresence==='在岗'}"><VisionIcon class="metric-icon" name="people"/><div><span>工位状态</span><strong>{{stationPresence}}</strong><small>{{currentPeopleCount===null?'等待有效画面':`画面 ${currentPeopleCount} 人`}}</small></div></article>
+          <article class="metric attendance"><VisionIcon class="metric-icon" name="chart"/><div><span>{{activeZone?.metricKind==='EmployeeAttendance'?'历史在岗率':'历史占用率'}}</span><strong>{{percent(activeZone?.attendance)}}</strong><small :title="occupancyDetail">有效观测 · 覆盖 {{percent(displayResult?.coverage)}}</small></div><svg v-if="typeof activeZone?.attendance==='number'&&Number.isFinite(activeZone.attendance)" class="attendance-ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="24"/><circle cx="30" cy="30" r="24" :stroke-dasharray="`${Math.max(0,Math.min(1,activeZone.attendance))*151} 151`"/></svg></article>
           <article class="metric" :class="{alert:behaviorMetric('phoneUse').count>0}"><VisionIcon class="metric-icon" name="phone"/><div><span>玩手机</span><strong>{{behaviorMetric('phoneUse').value}}</strong><small>{{behaviorMetric('phoneUse').detail}}</small></div></article>
           <article class="metric" :class="{alert:behaviorMetric('helmet').count>0}"><VisionIcon class="metric-icon" name="helmet"/><div><span>安全帽</span><strong>{{behaviorMetric('helmet').value}}</strong><small>{{behaviorMetric('helmet').detail}}</small></div></article>
           <article class="metric departures"><VisionIcon class="metric-icon" name="exit"/><div><span>离岗次数</span><strong>{{activeZone?.absenceCount??0}}<em>次</em></strong><small>{{activeZone?.openAbsence?'离岗中':'累计'}}</small></div></article>
@@ -67,10 +67,11 @@
       <section class="service-settings" aria-label="视觉服务连接">
         <header><h3>识别服务</h3><button @click="checkService" :disabled="serviceChecking">{{serviceChecking?'检测中…':'检测连接'}}</button></header>
         <div class="service-capabilities"><span>人员检测 <b>{{capabilities?.detectorReady?'模型已连接':serviceChecking?'检测中':'未连接'}}</b></span><span>手机 / 安全帽 / 拍摄 <b>{{behaviorService.value}}</b></span><span>人脸核验 <b>{{capabilities?.identityModelReady?'模型已连接':'未配置'}}</b></span></div>
-        <p v-if="serviceError||reviewError" class="service-error" role="status">{{serviceError||reviewError}}</p>
+        <p v-if="registrationError||serviceError||reviewError" class="service-error" role="status">{{registrationError||serviceError||reviewError}}</p>
         <p v-if="capabilities?.behaviorModelConfigured===false">行为模型尚未配置，因此不能判断玩手机、安全帽和拍摄。人员检测可以单独使用。</p>
-        <label>连接方式<select v-model="connection" aria-label="视觉节点连接方式"><option value="platform">平台 HTTPS 中继（适合 NAS）</option><option value="direct">已登记节点直连</option></select></label>
-        <p v-if="connection==='platform'">部署时填写当前吾码平台地址与租户，NAS 会主动连接。本页无需填写 NAS 内网地址。</p>
+        <p v-if="capabilities?.behaviorModelConfigured===true">{{behaviorService.detail}}；“已配置”不代表已完成模型加载或现场准确率验收。</p>
+        <label>连接方式<select v-model="connection" aria-label="视觉节点连接方式"><option value="platform">平台 HTTPS 中继</option><option value="direct">已登记节点直连</option></select></label>
+        <p v-if="connection==='platform'">需要节点已配置并连接平台中继。已登记公开 HTTPS 地址时默认直连；手动选择中继后，本标签页会保留选择。</p>
         <template v-else><label>视觉服务地址<input v-model="edge" type="url" placeholder="https://vision.example.com" aria-label="视觉节点地址"/></label><p>由管理员在普通「系统设置」的「视觉服务地址」中登记同一 HTTPS 地址。公开地址与签名密钥分开维护。</p></template>
         <p>行为模型在服务器部署配置中连接；浏览器不运行大模型。模型连接成功后，识别效果仍需按实际场景验收。</p>
         <a class="service-doc" href="https://microi.net/doc/getting-started/docker-run.html#vision-third-party" target="_blank" rel="noopener noreferrer">查看 NAS 编排与配置步骤 ↗</a>
@@ -95,6 +96,7 @@ import IdentityPanel from './IdentityPanel.vue'
 import VisionIcon from './VisionIcon.vue'
 import {createMediaPlayback,createAnalysisHold} from '../media-playback.js'
 import {behaviorServiceState} from '../service-state.js'
+import {connectionPreferenceKey,readConnectionPreference,saveConnectionPreference,selectBootstrapEdge,createServiceProbe} from '../edge-connection.js'
 import {defaultVideoSource,createCameraSource,createLiveClock,cameraErrorMessage} from '../camera-source.js'
 import {projectTrustedPeople} from '../browser-observations.js'
 import {createCaptureBudget,createFrameCapture} from '../capture-budget.js'
@@ -107,7 +109,12 @@ const recordsOpen=ref(false),examplesOpen=ref(false),exampleVideos=ref<Array<{id
 const canCaptureFaces=ref(false),captureFaces=ref(true),captureNotice=ref('')
 const recentSessions=ref<any[]>([]),savedSession=ref('')
 const registeredStreams=ref<Array<{id:string;name:string}>>([]),registeredStream=ref('')
+let preferenceStorage:Storage|undefined
+try{preferenceStorage=window.sessionStorage}catch{/* 隐私模式禁用存储时仍可使用。 */}
+const preferenceKey=connectionPreferenceKey(props.context.apiBase,props.context.osClient)
+let connectionPreference=readConnectionPreference(preferenceStorage,preferenceKey)
 const source=ref(defaultVideoSource()),edge=ref(defaultEdgeBase()),streamUrl=ref(''),settings=ref(false),drawing=ref(false),draft=ref<Point[]>([]),zoneName=ref('工位一'),zoneKind=ref('Workstation'),zonePerson=ref(''),employees=ref<any[]>([])
+if(connectionPreference==='platform')edge.value='platform'
 const cameraFacing=ref('environment'),cameraBusy=ref(false),cameraSource=createCameraSource(navigator.mediaDevices),mediaClock=createLiveClock(),captureBudget=createCaptureBudget(),frameCapture=createFrameCapture()
 const serverFrameValid=ref(false)
 const visualFollower=createVisualFollower(),visualSampler=createVisualSampler(),followed=ref<any>(null)
@@ -124,7 +131,7 @@ function tickVisual(){
   followTimer=window.setTimeout(tickVisual,FOLLOW_LIMITS.intervalMs)
 }
 function clearVisual(){clearTimeout(followTimer);visualFollower.reset();followed.value=null;lastVisualTime=-1;lastVisualAt=0}
-const capabilities=ref<any>(null),serviceChecking=ref(false),serviceError=ref(''),registeredEdge=ref(''),analysisHolding=ref(false)
+const capabilities=ref<any>(null),serviceChecking=ref(false),serviceError=ref(''),registeredEdge=ref(''),registrationError=ref(''),analysisHolding=ref(false)
 const behaviorService=computed(()=>behaviorServiceState(capabilities.value,serviceError.value))
 const behaviorEnabled=computed(()=>enableBehavior.value&&behaviorService.value.ready)
 let cameraOpeningOp=-1
@@ -139,7 +146,7 @@ const reviewStatus=ref('')
 const reviewAnnotations=computed(()=>result.value?.events?.filter((e:any)=>e.box&&Math.abs(clock.value-e.time)<1.5)||[])
 const recordedStart=computed({get:()=>{const v=rules.value.recordedAt;if(!v)return '';const d=new Date(v);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)},set:(v:string)=>{const d=new Date(v);rules.value.recordedAt=v&&Number.isFinite(d.getTime())?d.toISOString():undefined}})
 const expanded=ref(false),playing=ref(false),mediaDuration=ref(0),playbackBlocked=ref(false)
-const connection=computed({get:()=>edge.value==='platform'?'platform':'direct',set:(v:string)=>{stopMedia();capabilities.value=null;serviceError.value='';edge.value=v==='platform'?'platform':registeredEdge.value||(defaultEdgeBase()==='platform'?'':defaultEdgeBase())}})
+const connection=computed({get:()=>edge.value==='platform'?'platform':'direct',set:(v:string)=>{connectionPreference=v;saveConnectionPreference(preferenceStorage,preferenceKey,v);edge.value=v==='platform'?'platform':registeredEdge.value||(defaultEdgeBase()==='platform'?'':defaultEdgeBase());void checkService()}})
 const playback=createMediaPlayback(()=>video.value,()=>{playbackBlocked.value=true;message.value='视频已就绪，点击“播放”即可继续。'},(text:string)=>{error.value=text})
 const analysisHold=createAnalysisHold(()=>video.value,(held=false)=>{analysisHolding.value=held})
 async function playSafely(op=operation,valid=()=>true){playbackBlocked.value=false;return playback.play(()=>op===operation&&!disposed&&valid())}
@@ -186,19 +193,20 @@ async function loadStreams(){try{registeredStreams.value=await edgeRequest(edge.
 async function attachHls(url:string){if(video.value!.canPlayType('application/vnd.apple.mpegurl')){video.value!.src=url;return}const Hls=(await import('hls.js')).default;if(Hls.isSupported()){const player=new Hls();hls=player;await new Promise<void>((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('监控流等待画面超时')),20000);player.on(Hls.Events.MANIFEST_PARSED,()=>{clearTimeout(timeout);resolve()});player.on(Hls.Events.ERROR,(_:unknown,data:any)=>{if(data.fatal){clearTimeout(timeout);reject(Error('监控流播放失败，请检查源编码与网关'))}});player.loadSource(url);player.attachMedia(video.value!)})}else if(video.value!.canPlayType('application/vnd.apple.mpegurl'))video.value!.src=url;else throw Error('浏览器不支持HLS，请使用WHEP播放入口')}
 async function openRegistered(op:number){const id=registeredStream.value;const ticket=await edgeRequest(edge.value,`/streams/${id}/ticket`,{method:'POST'});if(op!==operation)return;await attachHls(edgeBase(edge.value)+ticket.path);ticketTimer=window.setTimeout(()=>{if(op===operation){hls?.destroy();hls=null;discontinuity=true;void openRegistered(op)}},180000);await playSafely(op);if(op===operation&&!playbackBlocked.value)message.value='已连接登记的监控源。'}
 async function openGateway(){stopMedia();const op=operation;try{if(registeredStream.value&&!streamUrl.value){await openRegistered(op);return}const u=new URL(streamUrl.value);if(u.protocol!=='https:'||u.username||u.password)throw Error('请使用不含摄像头密码的HTTPS网关播放地址');if(u.pathname.endsWith('/whep')){peer=new RTCPeerConnection();peer.addTransceiver('video',{direction:'recvonly'});peer.ontrack=e=>{if(op===operation){video.value!.srcObject=e.streams[0]||new MediaStream([e.track]);void playSafely(op)}};await peer.setLocalDescription(await peer.createOffer());await new Promise<void>((resolve,reject)=>{const p=peer!;if(p.iceGatheringState==='complete'){resolve();return}const timeout=setTimeout(()=>reject(Error('视频流ICE协商超时')),8000);p.addEventListener('icegatheringstatechange',()=>{if(p.iceGatheringState==='complete'){clearTimeout(timeout);resolve()}},{once:false})});if(op!==operation)return;const response=await fetch(u,{method:'POST',headers:{'Content-Type':'application/sdp'},body:peer.localDescription!.sdp});if(!response.ok)throw Error(`监控网关连接失败(${response.status})`);if(op!==operation)return;await peer!.setRemoteDescription({type:'answer',sdp:await response.text()})}else await attachHls(u.href);message.value='监控流已连接，等待画面与浏览器播放授权。';await playSafely(op)}catch(e){if(op===operation)fail(e)}}
-async function refreshSessions(){try{const r=await monitorAction('Bootstrap');recentSessions.value=r.Sessions;canCaptureFaces.value=r.CanCaptureFaces===true;exampleVideos.value=Array.isArray(r.ExampleVideos)?r.ExampleVideos.filter((v:any)=>v&&typeof v.id==='string'&&typeof v.name==='string'):[];registeredEdge.value=r.EdgePublicBase||'';if(r.EdgePublicBase){registerEdgeBase(r.EdgePublicBase);if(edge.value!=='platform')edge.value=r.EdgePublicBase}}catch(e){fail(e)}}
-async function openExample(example:{id:string;name:string}){examplesOpen.value=false;source.value='File';await nextTick();await openAsset(example.id);if(ready.value&&!error.value)await start()}
-let serviceProbe:Promise<void>|null=null
-function checkService():Promise<void>{
-  if(serviceProbe)return serviceProbe
-  const target=edge.value;serviceChecking.value=true;serviceError.value=''
-  serviceProbe=(async()=>{
-  try{const value=await edgeRequest(target,'/capabilities');if(target!==edge.value||disposed)return;capabilities.value=value;if(!value.detectorReady)serviceError.value='人员识别模型尚未就绪，请检查节点模型文件与启动日志。'}
-  catch(e){if(target===edge.value&&!disposed){capabilities.value=null;serviceError.value=(e as Error).message||'无法连接视觉服务，请按部署说明检查节点。'}}
-  finally{serviceChecking.value=false;serviceProbe=null}
-  })()
-  return serviceProbe
+let bootstrapGeneration=0
+async function refreshSessions(){
+ const generation=++bootstrapGeneration
+ try{
+  const r=await monitorAction('Bootstrap');if(disposed||generation!==bootstrapGeneration)return
+  recentSessions.value=r.Sessions;canCaptureFaces.value=r.CanCaptureFaces===true;exampleVideos.value=Array.isArray(r.ExampleVideos)?r.ExampleVideos.filter((v:any)=>v&&typeof v.id==='string'&&typeof v.name==='string'):[]
+  const previousRegistered=registeredEdge.value;registrationError.value=''
+  try{registeredEdge.value=registerEdgeBase(r.EdgePublicBase)}catch{registeredEdge.value='';registrationError.value='系统登记的视觉地址无效，已撤销旧地址授权并回退默认连接。请管理员检查系统设置。'}
+  edge.value=selectBootstrapEdge({current:edge.value,registered:registeredEdge.value,previousRegistered,fallback:defaultEdgeBase(),preference:connectionPreference,hostOrigin:location.origin})
+ }catch(e){if(!disposed&&generation===bootstrapGeneration)fail(e)}
 }
+async function openExample(example:{id:string;name:string}){examplesOpen.value=false;source.value='File';await nextTick();await openAsset(example.id);if(ready.value&&!error.value)await start()}
+const serviceProbe=createServiceProbe((target:string,signal:AbortSignal)=>edgeRequest(target,'/capabilities',{signal}),(state:any)=>{if(!disposed){serviceChecking.value=state.checking;capabilities.value=state.capabilities;serviceError.value=state.error}})
+function checkService():Promise<void>{return serviceProbe.run(edge.value)}
 async function restoreSession(){if(!savedSession.value)return;stopMedia();error.value='';try{const row=await monitorAction('Read',{SessionNo:savedSession.value});source.value=row.SourceKind;rules.value=row.Rules;await nextTick();asset=row.AssetId;session=row.Status==='Active'?row.SessionNo:'';revision=row.Revision;sequence=(row.Result?.sequence||0)+1;lastCaptured=row.Result?.time??-1;result.value=row.Result;discontinuity=true;if(source.value==='File'&&asset)await waitAsset(operation);else message.value='规则与历史结果已恢复，请重新连接视频源。'}catch(e){fail(e)}}
 async function ensureSession(){
   const op=operation,generation=runGeneration,isCurrent=()=>op===operation&&generation===runGeneration&&!disposed
@@ -323,10 +331,11 @@ async function start(){
 }
 
 watch(source,()=>{stopMedia();if(source.value==='Gateway')void loadStreams()})
+watch(edge,()=>{stopMedia();serviceProbe.invalidate()},{flush:'sync'})
 watch(settings,async open=>{if(open){void checkService();try{employees.value=(await monitorAction('People')).People.filter((p:any)=>p.Kind==='Employee'&&Number(p.Enabled)===1)}catch{/* 普通用户无人员管理权限时仍可统计匿名工位占用。 */}}})
 watch(rules,()=>{pause();session='';result.value=null;resetLocal()},{deep:true})
 onMounted(()=>{void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);video.value?.addEventListener('timeupdate',()=>{if(video.value&&video.value.readyState>=2)clock.value=currentTime()})})
-onUnmounted(()=>{disposed=true;stopMedia();frameCapture.close();visualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState)})
+onUnmounted(()=>{disposed=true;serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState)})
 
 </script>
 <style scoped src="./monitor-workbench.css"></style>

@@ -1,0 +1,46 @@
+/* Generated from MCI-DESIGN.md machine tokens; keep one source of truth. */
+.vision-mode-root {
+  --mci-vision-frame: #071426;
+  --mci-vision-frame-raised: #10253b;
+  --mci-vision-frame-line: #345b75;
+  --mci-vision-frame-text: #e7f7ff;
+  --mci-vision-frame-muted: #a2c1d3;
+  --mci-vision-hud: #71e6f2;
+  --mci-vision-hud-good: #9affd9;
+  --mci-vision-hud-warning: #ffd18a;
+  --mci-vision-hud-danger: #ffb0bb;
+  --mci-vision-frame-warning: #392c1b;
+  --mci-vision-frame-danger: #39202b;
+  --mci-vision-radius-panel: 12px;
+  --mci-vision-radius-control: 8px;
+}
+.vision-mode-root[data-console-theme="light"] {
+  --mci-vision-canvas: #e9f0f7;
+  --mci-vision-panel: #f8fcff;
+  --mci-vision-soft: #dde9f3;
+  --mci-vision-line: #a8bfd2;
+  --mci-vision-ink: #142c43;
+  --mci-vision-muted: #4b6379;
+  --mci-vision-accent: #116a85;
+  --mci-vision-good: #146750;
+  --mci-vision-warning: #825008;
+  --mci-vision-warning-surface: #fff1da;
+  --mci-vision-danger: #ac293c;
+  --mci-vision-danger-surface: #fff0f1;
+  --mci-vision-shadow: #132f4914;
+}
+.vision-mode-root[data-console-theme="dark"] {
+  --mci-vision-canvas: #080f1c;
+  --mci-vision-panel: #102037;
+  --mci-vision-soft: #182f48;
+  --mci-vision-line: #385a75;
+  --mci-vision-ink: #e5f3ff;
+  --mci-vision-muted: #a5bed2;
+  --mci-vision-accent: #82e4f3;
+  --mci-vision-good: #97f3cd;
+  --mci-vision-warning: #ffd18a;
+  --mci-vision-warning-surface: #392c1b;
+  --mci-vision-danger: #ffb0bb;
+  --mci-vision-danger-surface: #39202b;
+  --mci-vision-shadow: #00000038;
+}
