@@ -45,3 +45,18 @@ test('PC 从客户打开合同新增页补齐专项默认值，编辑与已有�
   }
   assert.equal(reads,1);
 });
+
+test('客户订单列表新增兼容 Insert 和空选择对象，优先使用父表当前专项值',async()=>{
+  const full=fs.readFileSync(require.resolve('../resources/xjy/special-task-owners/Diy_Dingdan-InFormV8.js'),'utf8');
+  const execute=Object.getPrototypeOf(async function(){}).constructor('V8',full.slice(full.indexOf('// 客户详情及关联订单入口仅传客户 ID 时')));
+  for(const mode of ['Add','Insert']){
+    let reads=0;
+    const form={KehuID:'customer',ZhuanxiangYSR:{Id:'',Name:''}};
+    const parent={Id:'customer',ZhuanxiangYSR:'当前客户验收人',ZhuanxiangYSRID:'current-inspector',ZhuanxiangYSRDH:'current-phone'};
+    await execute({LoadMode:'View',FormMode:mode,Form:form,ParentForm:parent,FormSet:(k,v)=>form[k]=v,
+      FormEngine:{GetFormData:async()=>{reads++;return {Code:1,Data:{ZhuanxiangYSRID:'old-inspector',ZhuanxiangYSR:'旧验收人',ZhuanxiangYSRDH:'old-phone'}};}}});
+    assert.equal(form.ZhuanxiangYSRID,'current-inspector');
+    assert.equal(form.ZhuanxiangYSR.Name,'当前客户验收人');
+    assert.equal(form.ZhuanxiangYSRDH,'current-phone');assert.equal(reads,0);
+  }
+});

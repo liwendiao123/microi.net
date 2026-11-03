@@ -2,7 +2,7 @@
  * V8 Event
  * TableKey: Diy_Dingdan
  * EventType: InFormV8
- * Version: v1.1.4
+ * Version: v1.1.6
  * Function:
  * - 进入新增订单登记受控草稿，续签初始化保留已修改资料；初始化合同附件状态及安装位置摘要，按订单状态设置字段权限，历史续约月数保持隐藏，期限由合同和服务起止日期维护。
  */
@@ -282,14 +282,44 @@ $(".field_XuanzeGLSP"+" button").css({
 }
 
 
-// 客户详情及关联订单入口仅传客户 ID 时，新增页读取专项验收默认值；已有订单不跟随客户变化。
-if(V8.LoadMode !== 'Design' && V8.FormMode === 'Add' && V8.Form.KehuID && !V8.Form.ZhuanxiangYSRID && !V8.Form.ZhuanxiangYSR){
-  var specialCustomer=await V8.FormEngine.GetFormData({FormEngineKey:'Diy_Kehu',Id:V8.Form.KehuID,_SelectFields:['Id','ZhuanxiangYSR','ZhuanxiangYSRID','ZhuanxiangYSRDH']});
-  if(specialCustomer && Number(specialCustomer.Code)===1 && specialCustomer.Data){
-    var specialDefaults=specialCustomer.Data;
-    V8.FormSet('ZhuanxiangYSR',specialDefaults.ZhuanxiangYSRID?{Id:specialDefaults.ZhuanxiangYSRID,Name:specialDefaults.ZhuanxiangYSR||'',Phone:specialDefaults.ZhuanxiangYSRDH||''}:'');
-    V8.FormSet('ZhuanxiangYSRID',specialDefaults.ZhuanxiangYSRID||'');
-    V8.FormSet('ZhuanxiangYSRDH',specialDefaults.ZhuanxiangYSRDH||'');
+// 客户详情及关联订单入口仅传客户 ID 时，优先读取父表当前值，兼容 Add/Insert 新增模式。
+// Select 的空对象也属于未选择；只在初始化时补齐，已有订单及用户明确指定值不覆盖。
+if(V8.LoadMode !== 'Design' && (V8.FormMode === 'Add' || V8.FormMode === 'Insert')){
+  function inspectorText(value,key){
+    if(value && typeof value === 'object')value=value[key||'Name'];
+    return value == null ? '' : String(value).trim();
+  }
+  function hasOrderInspector(){
+    return !!(inspectorText(V8.Form.ZhuanxiangYSRID)||inspectorText(V8.Form.ZhuanxiangYSR,'Id')||inspectorText(V8.Form.ZhuanxiangYSR,'Name'));
+  }
+  var inspectorCustomerId=inspectorText(V8.Form.KehuID);
+  if(inspectorCustomerId && !hasOrderInspector()){
+    var inspectorSource=null,inspectorParents=[V8.ParentForm],inspectorParentV8=V8.ParentV8;
+    // 嵌套列表保留的父表上下文可能位于 ParentV8；只接受同一客户，防止串客户。
+    for(var inspectorDepth=0;inspectorParentV8 && inspectorDepth<3;inspectorDepth++){
+      inspectorParents.push(inspectorParentV8.Form,inspectorParentV8.ParentForm);
+      inspectorParentV8=inspectorParentV8.ParentV8;
+    }
+    for(var inspectorIndex=0;inspectorIndex<inspectorParents.length;inspectorIndex++){
+      var inspectorParent=inspectorParents[inspectorIndex];
+      if(inspectorParent && inspectorText(inspectorParent.Id)===inspectorCustomerId &&
+         (Object.prototype.hasOwnProperty.call(inspectorParent,'ZhuanxiangYSR')||Object.prototype.hasOwnProperty.call(inspectorParent,'ZhuanxiangYSRID'))){
+        inspectorSource=inspectorParent;break;
+      }
+    }
+    // 独立新增没有客户父表上下文时，沿用正常授权读取已保存的客户资料。
+    if(!inspectorSource){
+      var specialCustomer=await V8.FormEngine.GetFormData({FormEngineKey:'Diy_Kehu',Id:inspectorCustomerId,_SelectFields:['Id','ZhuanxiangYSR','ZhuanxiangYSRID','ZhuanxiangYSRDH']});
+      if(specialCustomer && Number(specialCustomer.Code)===1)inspectorSource=specialCustomer.Data;
+    }
+    // 异步读取期间用户可能已手选人员，不覆盖用户的新选择。
+    if(inspectorSource && inspectorText(V8.Form.KehuID)===inspectorCustomerId && !hasOrderInspector()){
+      var inspectorId=inspectorText(inspectorSource.ZhuanxiangYSRID)||inspectorText(inspectorSource.ZhuanxiangYSR,'Id');
+      var inspectorName=inspectorText(inspectorSource.ZhuanxiangYSR,'Name');
+      var inspectorPhone=inspectorId||inspectorName?inspectorText(inspectorSource.ZhuanxiangYSRDH):'';
+      V8.FormSet('ZhuanxiangYSR',inspectorId?{Id:inspectorId,Name:inspectorName,Phone:inspectorPhone}:inspectorName);
+      V8.FormSet('ZhuanxiangYSRID',inspectorId);
+      V8.FormSet('ZhuanxiangYSRDH',inspectorPhone);
+    }
   }
 }
-
