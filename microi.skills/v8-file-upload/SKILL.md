@@ -29,20 +29,22 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 
 公开运行资源的备用地址只通过 `V8.Method.GetPublicResourceBackupUrl({FilePathName:'tenant/micro-app/app/index.html'})` 只读选择，返回 `{Code:1,Data:{UseBackup,Url}}`。只允许 `FilePathName`，不能传 URL、Ready、SHA、流量、凭据或用户身份；当前公开应用、完整版本清单、签名副本与 NAS 健康必须同时匹配。`UseBackup=false`、异常或旧后端缺少该能力时继续原公开地址，不把 `FileServerBak` 非空或目录存在当作可用副本；该方法不复制对象、不读取私有文件，也不授予管理权限。管理和迁移仍走已有受信任应用接口，并分别回读副本完整性与真实消费结果。
 
+专用公开导入桶与 `V8.Method.GetCompletedPublicUploadProof` 的配置、授权、提升和失败边界，完整读取[专用公开导入协议](references/hotspot-offload-operations.md#专用公开导入桶与可信媒体证明)。
 ## MCP stdio 与完整包的传输边界
 
 ### 普通本机文件上传与备用公私目标
 
 - 先回读 `microi_get_status.PrivateFileUploadProtocol` 或 `microi_manage_file_stream_upload action=Capabilities`；支持值为 `PrivateFileUpload/1`。工具已安装不等于 API 已升级，旧 API 不支持时失败关闭，不能改走公有应用发布。
 - `microi_upload_file_stream.localFilePath` 是 MCP 客户端电脑上的普通文件，由客户端读取原始字节、固定 16 MiB 分片；32 GiB 只是协议硬上限，实际仍受 SaaS FileUploadMaxFileMB/MaxRequestMB、DisableFileUpload 与共享日用户/租户额度约束。首次写入分片走现有 UploadQuota 原子额度，确认分片重放不重复预留，失败不退款。不要与旧 `microi_import_external_attachment.sourcePath` 混淆：后者是 API 服务账号能访问的服务器绝对路径/UNC，目标仍是主 HDFS。
-- `target` 默认 `Primary`，`Primary` / `BackupPrivate` 均为私有；显式 `BackupPublic` 只把最终文件写入当前租户 SaaS MinIO 公桶。两种备用目标都核对 `FileServerBak` 公网绑定，暂存私桶不同于公桶且只读策略检查通过；不改 HDFS/桶策略，不允许自由 Endpoint/Bucket/凭据。只接受交互式平台管理员，禁止访问密钥会话。
+- `target` 默认 `Primary`，`Primary` / `BackupPrivate` 均为私有；显式 `BackupPublic` 只把最终文件写入当前租户 SaaS MinIO 公桶。两种备用目标都核对 `FileServerBak` 公网绑定，暂存私桶不同于公桶且只读策略检查通过；不切换 HDFS、不允许自由 Endpoint/Bucket/凭据。未配置专用公开导入桶时，公开授权只对签名 Completed 的单个最终对象追加匿名 GetObject，保留其它 Statement，不开放整桶、前缀、ListBucket/PutObject 或私桶；专用桶例外仅限下述独立受保护命名空间。只接受交互式平台管理员，禁止访问密钥会话。
 - 只有用户明确授权选定文件可由所有人访问时才使用 `BackupPublic`，必须 `publishPublic=true`、`confirmExecution="PUBLIC:" + requestId`；私有目标确认仍是原 requestId。没有公开意图的旧调用保持私有；图库/人脸/其它私密资料不随示例公开。公开会话分片、签名清单和回执始终私有，目标和公开意图绑定签名，不能把既有私有会话换目标公开。
 - 该入口对 MinIO 检查桶策略、OSS 检查私有 ACL 与桶策略；S3 尚缺完整私有 ACL 证明，`StorageProviderSupported=false` 时不上传。Capabilities 仅展示协议/配置，不代替实际桶权限验证。32 GiB 协议格式不放宽普通上传绝对 2 GiB 单文件/总请求保护。
 - 稳定 `requestId` 固定原始 SHA-256/大小/每片哈希、操作者、租户及存储绑定；不确定结果先 Status 后同键续传。MCP 本机检查点不含凭据；跨客户端带原回执 `expectedStorageBindingHash`。不能取新 binding 伪装旧会话恢复。
 - 最终返回 Completed 前服务端合并并回读原始字节 SHA-256；独立验收调用 Verify，不拿 ETag、200、元数据或上传结束代替原片完整性。会话清单/块/回执始终私有并 HMAC 绑定精确对象键，底层使用既有 HDFS 流、原生鉴权和 renewable lease，不经过 V8 大对象。
 - 未完成会话有效期 7 天，Abort 只清理拥有的 staging；完成自动清理失败显示 CleanupComplete=false，重复 Complete/Abort 可补清。不得删除用户最终原片。签名清单/终态回执保留审计；暂存磁盘有界内存流式，最终合并需要与原片等量的临时空间。
 - BackupPrivate 回执的 FilePathName 不能当主 HDFS 路径交给旧 GetPrivateFileUrl。没有备用私有下载票据能力时仅交付后端 Verify 证据，不能拼匿名 URL 或改公桶。当前公开热点分流仍只处理公开资源，与本协议隔离。
-- `BackupPublic` 完成后客户端执行 `ProbePublic`：全量存储 Verify + 可信 FileServerBak 对象匿名 HEAD/首段 Range 校验，成功才返回 PublicUrl；独立 Complete 仅完成存储，没有匿名链接承诺。匿名范围最多16MiB，不冒称全文件已匿名下载；服务端全文件 SHA 与匿名可用性证据分别记录。无 Cookie/凭据/重定向，大文件错误200只读头拒绝，不下载全片。探测失败 Code0 仍保留 Completed/字节证据，沿原 requestId 或原 sessionId/binding 执行 ProbePublic 重试，不换请求号重复上传。管理 Complete 的公开确认是 `PUBLIC:` + sessionId，Abort 仍原 sessionId且只清理自有暂存。
+- `BackupPublic` 自动公开要求后端 8.8.6 与支持该动作的 MCP，Capabilities 必须回读 `PublicObjectPublicationProtocol=ExplicitPublicObjectRead/1`；8.8.5 只完成存储，不能补新对象匿名授权。未配置专用桶时，客户端完成后执行写动作 `PublishPublic`：签名 Completed + 全量 SHA 校验在前，与热点分流共享同一桶策略租约，精确追加该对象 GetObject 后重新校验管理员、绑定及全量 SHA，再匿名 HEAD/首段 Range，成功才返回 PublicUrl。原 Statement 保持；同名 Sid 异常/条件/策略变量/通配符拒绝，不静默修复。写入结果未知保留 MayHaveAddedGrant 事实，失败以新租约只撤本次可能新增授权，回报 PublicPolicyRollbackConfirmed；不能撤此前已核实的既有授权。共享租约+写前比较仅协调平台写入者，不宣称 SDK 对外部管理员有原子 If-Match。
+- `ProbePublic` 始终只读，仍执行全量存储 Verify + 可信 FileServerBak 匿名校验；匿名范围最多16MiB，不冒称全文件已匿名下载。无 Cookie/凭据/重定向，大文件错误200只读头拒绝，不下载全片。独立 Complete 仅完成存储；失败 Code0 保留 Completed/字节证据，原 requestId 可恢复，或显式 `PublishPublic` 携带原 sessionId/binding、BackupPublic、publishPublic=true 与 `confirmExecution="PUBLIC:"+sessionId` 重新授权，不换请求号重复上传。已 Completed 会话可超过7天恢复，未完成会话寿命不变。管理 Complete 的公开确认也是 `PUBLIC:` + sessionId，Abort 仍原 sessionId且只清理自有暂存。
 
 - 标准 MCP 服务的 stdio 使用固定 `128 MiB`（`134217728` 字节）未解析 JSON-RPC 缓冲，超过边界立即拒绝并关闭连接；不读取动态环境变量放大。SDK 调用端若仍使用默认 `10 MiB` 缓冲，大响应仍可能关闭客户端，必须核对调用端支持的真实边界。
 - 该限制计算 UTF-8 wire 字节，包含完整 JSON 信封、Base64 和重复 `Data/Result` 正文。单个 Base64 字段的理论原始字节上限约 `96 MiB` 减信封，不能据此保证任意 `64 MiB` 包响应都通过，也不能把它当成 HDFS `256 MiB` 应用包能力的新上限。
@@ -50,6 +52,9 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 - 超过 wire 能力的源码、运行资产优先使用已有目录/文件 stream 或分片协议及其
   小型指针/回执，不把私有源码、超大资产常态化塞入 JSON/Jint；支持更大正文的其它
   连接也须有明确边界。不能用增大stdio缓冲绕过能力鉴权、业务配额或包完整性检查。
+
+`ProbePublic` 的可选 `PublicPolicyDiagnostics` 仅输出固定 `FailureStage/ReasonCode/SdkCode`、有界字节数/语句数及真实布尔状态；合法字段名中的任意 URL、异常文本、策略正文、资源 ARN 和秘密仍被拒绝，未知保留 `Unknown`，不从错误文本推断 Redis 故障。原当前管理员、签名会话 owner/tenant/binding/Completed 和完整 SHA 验证保持，之后仅 GetPolicy + 纯规则检查，不调用 Set/Remove。
+旧适配器缺诊断能力返回 `UnsupportedDiagnostics`，仍继续原独立匿名 HEAD/Range；策略失败不覆盖匿名结果，策略就绪不等于公开可读。`PublishPublic` 沿用同样白名单诊断，保持未知 SET 后回读、共享租约和仅撤销本次新增授权的规则；诊断观察器不能改变写入顺序。
 
 ## 表单字段的公有桶与私有桶（强制）
 
@@ -129,7 +134,7 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 - 只读验收结合 `VerifiedCheckpointSkipped/RetryBackoffSkipped/NextCheckAtUtc` 与对象存储访问日志，覆盖等待内零重复读取、元数据变更、失败恢复和多个节点。需确认实际 API 节点已部署修复；文档、单测、镜像上传不等于生产节流生效，也不把检查点成功当成正式 V3 发布回执。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-file-upload-000 sha256=9402f7173710e8d110392f184119154a50187138ab7d698fce0b73b5f12123e2 -->
+<!-- microi-progressive:chunk id=v8-file-upload-000 sha256=103f9fba40afae432102e8538ef5889d027b69adcde018cf28ea4521d836adb5 -->
 ## 核心 API
 
 | API | 说明 |
@@ -150,7 +155,7 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 MinIO SDK 7 的复制签名不匹配还可能来自带参数 MIME：SDK 对源 `Content-Type` 签名，却在 HTTP 请求中额外保留 `StringContent` 的默认 MIME。先在独立夹具核对源 MIME、重复头和真实存储返回，再升级后端复制传输修复；不能去掉 `charset`、关闭签名校验或下载后重传来伪造通过。修复后必须同时验证公私桶原始字节、精确 MIME、源元数据及源对象保留，固定入口恢复另覆盖主库权威、真实共享租约、双节点竞争和新进程重跑。取消/超时后保持原请求键，先回读目标再决定是否继续。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-file-upload-001 sha256=d535a333639a9005f5d20f25e36e2753a11835380713c1bb063ae618e6cea4af -->
+<!-- microi-progressive:chunk id=v8-file-upload-001 sha256=75f69f74c9e9c6799fdddb39d14fa2e831886aa1f9e41a1388e37b7fb620b91e -->
 ## 第三方数据库附件迁移
 
 当第三方表只保存附件路径时，先用 `microi_inspect_external_database` / `microi_query_external_database` 或 `V8.Dbs.<DbKey>` 查询记录。`microi_import_external_attachment` 允许后端已确认的 `Level >= 9999` 当前用户直接提供 HTTP/HTTPS URL、API 节点可读的本机绝对路径或 UNC 路径。
@@ -167,7 +172,7 @@ MinIO SDK 7 的复制签名不匹配还可能来自带参数 MIME：SDK 对源 `
 可信后端 V8 可用 `V8.Http.GetResponse({ Url: url }).RawBytes` 下载，再用 `System.Convert.ToBase64String` 和 `V8.Method.Upload` 上传。该路径同样必须校验域名、大小、Content-Type、后缀和最终重定向目标。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-file-upload-002 sha256=587102654ab519a0a97ffe204a0b69c06d868865f4193bfa0546365aa1fa0344 -->
+<!-- microi-progressive:chunk id=v8-file-upload-002 sha256=105e24aa6af03c0b7393ff892f7dfbd603f7f2abc0527f84c8fbba73eee12043 -->
 ## 接收前端上传的文件
 
 前端发起文件上传时，平台自动把文件以 base64 形式注入到 `V8.FilesByteBase64`：

@@ -8,5 +8,7 @@ interface MicroAppRuntime {
 }
 
 interface Window {
+  __MICROI_RUNTIME_ENDPOINT__?: Record<string, unknown>
+  __MICROI_APP_CONTEXT__?: Record<string, unknown>
   microApp?: MicroAppRuntime
 }

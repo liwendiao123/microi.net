@@ -3,7 +3,8 @@
     ref="pageRoot"
     :class="['mci-page', { 'vision-runtime-ready': auth.authenticated }]"
     data-mci-ui-root="microi-vision"
-    :data-theme="context.themeMode"
+    :data-theme="embedded ? context.themeMode : 'dark'"
+    :data-presentation="embedded ? 'embedded' : 'standalone'"
     :data-mci-palette="context.themePalette"
     :data-mci-shape="context.systemStyle"
     :data-mci-ui-density="context.uiDensity?.scale || 100"
@@ -30,7 +31,7 @@
         <button v-for="item in routes" :key="item.path" type="button" :class="{ active: activeRoute.path === item.path }" @click="setLocalRoute(item.path)">{{ item.title }}</button>
       </nav>
 
-      <component :is="activeRoute.component" :context="context" :route="activeRoute" />
+      <component :is="activeRoute.component" :context="context" :route="activeRoute" :presentation="embedded ? 'embedded' : 'standalone'" />
     </template>
   </main>
 </template>
@@ -52,7 +53,7 @@ const embedded = computed(() => Boolean(window.microApp))
 const pageRoot = ref<HTMLElement | null>(null)
 const runtimeHeight = ref('')
 const themeStyles = computed(() => ({
-  ...createMicroiThemeStyles(context.value),
+  ...(embedded.value ? createMicroiThemeStyles(context.value) : {}),
   ...(runtimeHeight.value ? { '--vision-runtime-height': runtimeHeight.value } : {})
 }))
 let removeListener: (() => void) | null = null
@@ -188,3 +189,6 @@ onUnmounted(() => {
   authFlow.revokeCaptcha()
 })
 </script>
+
+<style scoped src="./pages/monitor-theme.css"></style>
+<style scoped src="./pages/console-viewport.css"></style>

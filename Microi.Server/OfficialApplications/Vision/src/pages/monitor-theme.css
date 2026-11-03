@@ -1,0 +1,48 @@
+/* Generated from MCI-DESIGN.md machine tokens; keep one source of truth. */
+.vision-mode-root,
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] {
+  --mci-vision-frame: #030b15;
+  --mci-vision-frame-raised: #0b1c2b;
+  --mci-vision-frame-line: #345b75;
+  --mci-vision-frame-text: #e7f7ff;
+  --mci-vision-frame-muted: #a2c1d3;
+  --mci-vision-hud: #71e6f2;
+  --mci-vision-hud-good: #9affd9;
+  --mci-vision-hud-warning: #ffd18a;
+  --mci-vision-hud-danger: #ffb0bb;
+  --mci-vision-frame-warning: #392c1b;
+  --mci-vision-frame-danger: #39202b;
+  --mci-vision-radius-panel: 6px;
+  --mci-vision-radius-control: 5px;
+}
+.vision-mode-root[data-console-theme="light"] {
+  --mci-vision-canvas: #e9f0f7;
+  --mci-vision-panel: #f8fcff;
+  --mci-vision-soft: #dde9f3;
+  --mci-vision-line: #a8bfd2;
+  --mci-vision-ink: #142c43;
+  --mci-vision-muted: #4b6379;
+  --mci-vision-accent: #116a85;
+  --mci-vision-good: #146750;
+  --mci-vision-warning: #825008;
+  --mci-vision-warning-surface: #fff1da;
+  --mci-vision-danger: #ac293c;
+  --mci-vision-danger-surface: #fff0f1;
+  --mci-vision-shadow: #132f4914;
+}
+.vision-mode-root[data-console-theme="dark"],
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] {
+  --mci-vision-canvas: #030912;
+  --mci-vision-panel: #0b1b2c;
+  --mci-vision-soft: #12283c;
+  --mci-vision-line: #385a75;
+  --mci-vision-ink: #e7f7ff;
+  --mci-vision-muted: #a5bed2;
+  --mci-vision-accent: #82e4f3;
+  --mci-vision-good: #97f3cd;
+  --mci-vision-warning: #ffd18a;
+  --mci-vision-warning-surface: #392c1b;
+  --mci-vision-danger: #ffb0bb;
+  --mci-vision-danger-surface: #39202b;
+  --mci-vision-shadow: #00000038;
+}

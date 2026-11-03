@@ -70,7 +70,7 @@ namespace Microi.net
             return new Binding
             {
                 Owner = owner, Client = client, Config = config, Origin = origin, Bucket = bucket, SigningSecret = secret,
-                ConfigHash = PublicResourceOffloadProtocol.Digest(origin + "\n" + bucket + "\n" + endpoint),
+                ConfigHash = PublicResourcePolicyScope.Fingerprint(origin, bucket, endpoint),
                 Redis = MicroiEngine.CacheTenant.Cache(owner).GetIDatabase()
                 , DurableStore = new PublicResourceOffloadDbStateStore(client, owner)
             };

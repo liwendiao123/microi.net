@@ -1,8 +1,8 @@
 import {getMicroiContext,microiV8} from './microi'
-import {normalizeEdgeBase} from './edge-origin.js'
+import {createEdgeRegistration} from './edge-origin.js'
 import {relayRequest} from './relay-client'
-let registeredEdgeOrigin=''
-export function registerEdgeBase(value:string){if(!value)return;const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('租户视觉节点登记无效');registeredEdgeOrigin=u.origin}
+const registration=createEdgeRegistration()
+export function registerEdgeBase(value:unknown){return registration.set(value)}
 
 export async function monitorAction(action:string,payload:Record<string,unknown>={}) {
   const r=await microiV8.ApiEngine.Run('platform-vision-monitor',{Action:action,...payload}) as {Code:number;Data:any;Msg?:string}
@@ -12,7 +12,7 @@ export async function monitorAction(action:string,payload:Record<string,unknown>
 
 export function edgeBase(value:string) {
   if(value==='platform')return getMicroiContext().apiBase.replace(/\/$/,'')
-  return normalizeEdgeBase(value,location.origin,registeredEdgeOrigin)
+  return registration.resolve(value,location.origin)
 }
 
 export async function edgeRequest(base:string,path:string,options:RequestInit={}) {

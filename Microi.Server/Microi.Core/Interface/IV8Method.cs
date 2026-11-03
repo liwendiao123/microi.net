@@ -478,6 +478,8 @@ namespace Microi.net
         dynamic ReadSpiderCatalog(dynamic dynamicParam);
 
         /// <summary>主租户固定 Managed 引擎治理公开热点资源；凭据与复制回执不进入 V8。</summary>
+        /// <summary>固定受管入口读取公开导入证明；旧自定义实现默认不支持。</summary>
+        DosResult GetCompletedPublicUploadProof(dynamic dynamicParam) => new DosResult(0, null, "PublicUploadProofUnsupported");
         DosResult ManagePublicResourceOffload(dynamic dynamicParam);
         DosResult GetPublicResourceBackupUrl(dynamic dynamicParam);
         DosResult GetPublicResourceBackupUrls(dynamic dynamicParam);

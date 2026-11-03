@@ -1,8 +1,10 @@
 import { createMicroiV8 } from './utils/microi.v8.js'
+import deployment from '../.microi-micro-app.json'
+import { resolveRuntimeEndpoint } from './runtime-endpoint.js'
 
 const standaloneDefaults = {
-  apiBase: import.meta.env.VITE_MICROI_API_BASE || 'https://api.itdos.com',
-  osClient: import.meta.env.VITE_MICROI_OSCLIENT || 'iTdos',
+  apiBase: import.meta.env.VITE_MICROI_API_BASE || deployment.apiBaseUrl,
+  osClient: import.meta.env.VITE_MICROI_OSCLIENT || deployment.osClient,
 } as const
 
 export interface MicroiRouteContext {
@@ -94,6 +96,7 @@ function getLocalRoutePath(): string {
 
 export function getMicroiContext(): MicroiContext {
   const data = window.microApp?.getData?.() || {}
+  const endpoint = resolveRuntimeEndpoint({host:data,runtime:window.__MICROI_RUNTIME_ENDPOINT__,injected:window.__MICROI_APP_CONTEXT__,defaults:standaloneDefaults})
   const route = data.route && typeof data.route === 'object' ? data.route as MicroiRouteContext : {}
   const permission = data.permissionContext && typeof data.permissionContext === 'object' ? data.permissionContext as Record<string, unknown> : {}
   const providedTokens = objectValue(data.themeTokens)
@@ -115,8 +118,8 @@ export function getMicroiContext(): MicroiContext {
     border: stringValue(providedTokens.border) || fallbackTheme.border,
   }
   return {
-    apiBase: stringValue(data.apiBase) || standaloneDefaults.apiBase,
-    osClient: stringValue(data.osClient) || standaloneDefaults.osClient,
+    apiBase: endpoint.apiBase,
+    osClient: endpoint.osClient,
     token: stringValue(data.token),
     menuId: stringValue(data.menuId) || stringValue(permission.sysMenuId),
     menuName: stringValue(data.menuName),

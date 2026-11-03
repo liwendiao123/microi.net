@@ -29,10 +29,10 @@
 | `BackupPrivate` | 当前租户 SaaS 的 MinIO 私有桶；公网绑定必须与系统设置 `FileServerBak` 相符 |
 | `BackupPublic` | 显式授权公开的最终文件写入当前租户 MinIO 公有桶；上传分片、清单和回执仍在私有桶 |
 
-默认 `Primary`，`Primary` / `BackupPrivate` 始终私有。备用上传不会修改 `HDFS`、OSS 配置或桶策略，凭据由服务端读取，
+默认 `Primary`，`Primary` / `BackupPrivate` 始终私有。备用上传不会切换 `HDFS` 或修改 OSS 配置，凭据由服务端读取，
 调用方不能传入 Endpoint、桶名、密钥或服务器路径。仅交互式平台管理员可用；访问密钥会话不开放。
 备用私桶必须与公桶分开，并通过只读桶策略检查；存在 Allow 桶策略时会拒绝上传，须先核对私有权限。
-该分片入口校验 MinIO 私桶策略、阿里云 OSS 私有 ACL 与桶策略；S3 的完整私有 ACL 证明尚未接入该入口，会明确拒绝，不回退公有上传。`BackupPublic` 同样先核验暂存私桶，不能公开整个私有目录或修改桶策略来完成导入。
+该分片入口校验 MinIO 私桶策略、阿里云 OSS 私有 ACL 与桶策略；S3 的完整私有 ACL 证明尚未接入该入口，会明确拒绝，不回退公有上传。`BackupPublic` 同样先核验暂存私桶；默认模式仅对最终经过校验且明确授权公开的单个对象追加匿名 `GetObject`，不开放整桶、前缀、列举或写入权限。下述专用导入桶模式独立使用受保护命名空间；两种模式都不修改私桶策略。
 
 ```json
 {
@@ -74,13 +74,64 @@ MCP 在本机保留不含凭据的恢复检查点；跨电脑恢复应保留回�
 私有目标回执保留 `FilePathName`、目标和哈希，不返回匿名下载链接；旧的主 HDFS 私有取址方法
 不能直接用于备用私桶路径。
 
-`BackupPublic` 上传工具在完成后自动执行 `ProbePublic`：先再次全量回读存储对象，
-再对可信 `FileServerBak` 下该对象进行匿名 HEAD 和首段 Range 校验，成功才返回 `PublicUrl`。
+### 专用公开导入桶
+
+后端 8.8.8 起，可在 **SaaS 引擎 → 对象存储** 为当前租户配置
+`MinIOExplicitPublicBucketName`，例如 `itdos-public-imports`。它是同一 MinIO 与
+`FileServerBak` 域名下的专用用途桶，不能等于既有公桶或私桶；默认空继续原协议，不复制或继承主租户值。
+不要修改 `MinIOPublicBucketName` 来迁移其它业务。
+
+该模式解决既有桶策略接近 MinIO 20 KiB 上限时继续逐对象追加授权的问题。
+后端只为自己创建且有私有签名回执的专用桶设置一条当前租户公开命名空间的 `GetObject` 规则，
+不开放列举或写入，也不改旧桶策略。未知已有桶即使为空也拒绝接管；不得手动提前创建同名桶。
+
+`PublishPublic` 仍要求原签名 Completed、当前管理员和明确公开意图。
+先完整回读原片，再通过绑定 ETag/版本的服务端 COPY 写入受保护私有暂存，验证 SHA 后提升到专用桶。
+普通上传、复制、移动和删除入口不能写入该暂存或用途桶。目标全量 SHA 与匿名 HEAD/首块 Range 均通过，才返回公开链接。
+
+旧 Completed 会话无需重传，来源绑定保持原值，公开目标另有 `PublicStorageBindingHash`。
+COPY 响应未知先只读核对目标；相同内容复用，不同内容拒绝覆盖。
+创建请求在写入前失败且桶不存在可恢复；创建响应未知但桶已经出现时返回
+`BucketCreationNeedsReconciliation`，需核对真实创建归属，不能自动接管。
+
+`ProbePublic` 在专用模式仍只读，不创建桶、复制文件、写策略或补回执。
+`PromotionStageCleanupComplete=false` 表示仅本会话的私有提升暂存尚未清理，
+原 `PublishPublic` 重试可继续核对并清理；公开对象和原始来源不随清理删除。
+该协议保留私有签名证明用于审计，存储容量应同时计入原始来源、公开副本和暂存峰值。
+
+固定受管入口 `platform-vision-media` 可调用
+`V8.Method.GetCompletedPublicUploadProof({SessionId})`。当前租户管理员必须同时是原会话 owner；
+后端重新验证原片、目标和匿名可读性，返回 `ObjectId/Status/Bytes/Sha256/PublicUrl/StorageBindingHash`
+及原签名清单的 `BlockBytes=16777216/BlockHashes`。不接收客户端自报 URL、摘要、桶名或用户身份。
+
+### 公开授权与失败恢复
+
+`BackupPublic` 自动公开要求后端 8.8.6 及支持此动作的 MCP 工具；先回读 Capabilities 的
+`PublicObjectPublicationProtocol=ExplicitPublicObjectRead/1`。8.8.5 能完成存储，但不能为原来没有匿名权限的新对象补授权。
+
+未配置专用用途桶时，新版上传工具完成后执行 `PublishPublic`：核验签名 Completed 会话与完整原片 SHA，
+在与热点分流共用的存储租约下保留原桶策略，仅追加该最终对象的匿名 `GetObject`，
+再次校验管理员、存储绑定与完整字节，再对可信 `FileServerBak` 下该对象进行匿名 HEAD 和首段 Range 校验，成功才返回 `PublicUrl`。
+失败时用新租约撤销本次可能新增的精确授权并回报 `PublicPolicyRollbackConfirmed`；调用前已存在且核实的授权保持。
+共享租约和写前比较用于协调平台写入者，不代表 MinIO 提供对外部管理员策略修改的原子 If-Match。
+
 匿名校验覆盖对象总大小及前 16 MiB（小文件为全文件）原始哈希，不代表已匿名下载整段大视频；
 完整文件 SHA-256 来自服务端存储回读。探测不携带凭据或 Cookie、不跟随跳转；大文件忽略 Range 返回 200 时立即拒绝，
-不会读取整段文件。`PublicReadbackVerified=false` 返回失败但保留 `Status=Completed` 及字节证据，
-可沿原请求号重试，或用 `microi_manage_file_stream_upload action=ProbePublic` 带原会话和绑定值重查。
-独立执行 `Complete` 只完成存储步骤，公开链接仍需 `ProbePublic`，不得自行拼接链接冒充匿名读取通过。
+不会读取整段文件。
+
+`PublicReadbackVerified=false` 返回失败但保留 `Status=Completed` 及字节证据，
+可沿原请求号重试，或调用 `microi_manage_file_stream_upload action=PublishPublic`，传原 `sessionId`、
+`storageBindingHash`、`target=BackupPublic`、`publishPublic=true` 和 `confirmExecution=PUBLIC:原sessionId`。
+此动作只处理签名回执指定的最终对象，不能传任意对象键；已完成会话超过 7 天也可重新授权校验，无需重传。
+`ProbePublic` 仍为只读复核，不修改权限；独立 `Complete` 只完成存储步骤，不承诺匿名链接。不得自行拼接链接冒充匿名读取通过。
+
+支持策略诊断的后端会附带 `PublicPolicyDiagnostics`：仅返回固定阶段、原因码、SDK 安全码、策略字节数、语句/资源/重复资源计数和只读状态，
+不返回策略正文、资源清单、凭据或异常文本。仍须先验证当前管理员、原会话归属、存储绑定和完整文件 SHA。
+`ReadPolicy` 表示读取策略失败，`ValidatePolicy` 可区分格式、容量与受管语句冲突；未知错误保留 `Unknown`，不能据此猜测 Redis 或 NAS 故障。
+
+诊断只执行策略读取与规则检查，不授权或撤权。旧存储适配器不支持时返回 `UnsupportedDiagnostics`，
+仍继续原有匿名 HEAD/Range 验证。`PolicyValidationPassed` 或 `GrantPresent` 不能替代 `PublicReadbackVerified`；
+策略检查失败也不抹掉独立匿名检查结果。公开授权失败回执沿用同样的脱敏诊断，不改变原来的租约、回读与回滚规则。
 
 未完成会话 7 天后停止接收数据，可用 `Abort` 清理该会话的临时分片；完成时也会清理分片。
 `CleanupComplete=false` 表示清理尚未确认，重试 `Complete` 或 `Abort` 只清理自有临时对象，

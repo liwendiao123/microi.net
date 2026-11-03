@@ -5760,7 +5760,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_upload_file_stream',
-    `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its final file to the fixed SaaS MinIO public bucket; requires publishPublic=true and PUBLIC:requestId confirmation. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator and PrivateFileUpload/1 backend required. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`,
+    `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its verified final object: requires publishPublic=true and PUBLIC:requestId, and the backend adds only that exact object's anonymous GetObject grant, preserving other bucket statements. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator, PrivateFileUpload/1 and ExplicitPublicObjectRead/1 required for public publication. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`,
     {
       localFilePath: z.string().min(1).describe('File on the MCP client computer, not on the API server. Ordinary local file only.'),
       target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
@@ -5785,22 +5785,26 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   );
   server.tool(
     'microi_manage_file_stream_upload',
-    `Inspect capabilities or read/verify/complete/cancel a bounded file upload for OsClient "${osClient}". Private targets stay private; BackupPublic requires prior explicit public initiation. Status is a persisted receipt; Verify streams and hashes final stored bytes again. ProbePublic additionally checks anonymous HEAD and the first chunk Range before returning PublicUrl. A failed public probe retains Completed byte evidence for retry. Abort only cleans this session's private staging, never a completed final file. Credentials never leave the backend.`,
+    `Inspect or manage a bounded file upload for OsClient "${osClient}". Status/Verify/ProbePublic are read-only. PublishPublic is a WRITE: requires BackupPublic, publishPublic=true and PUBLIC:sessionId; the backend verifies the signed Completed session and full bytes, adds only its exact final object's GetObject grant, revalidates and probes anonymously. Never grants listing/write or private/staging access. A failed probe retains Completed byte evidence for retry. Abort only cleans owned staging. Credentials never leave the backend.`,
     {
-      action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'Complete', 'Abort']),
+      action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'PublishPublic', 'Complete', 'Abort']),
       target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
       sessionId: z.string().regex(/^fup1-[a-f0-9]{40}$/u).optional(),
       storageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
-      confirmExecution: z.string().optional().describe('Complete requires PUBLIC:sessionId for BackupPublic, otherwise sessionId. Abort requires sessionId. Capabilities/Status/Verify/ProbePublic are read-only.'),
+      publishPublic: z.literal(true).optional().describe('Required for PublishPublic only: authorizes anonymous GetObject on this completed final object.'),
+      confirmExecution: z.string().optional().describe('PublishPublic and public Complete require PUBLIC:sessionId; private Complete and Abort require sessionId. Capabilities/Status/Verify/ProbePublic are read-only.'),
     },
-    async ({ action, target, sessionId, storageBindingHash, confirmExecution }) => {
+    async ({ action, target, sessionId, storageBindingHash, publishPublic, confirmExecution }) => {
       if (action !== 'Capabilities' && (!sessionId || !storageBindingHash))
         return { content: [{ type: 'text', text: 'SessionId and storageBindingHash required.' }], isError: true };
-      const confirmation = action === 'Complete' && target === 'BackupPublic' ? `PUBLIC:${sessionId}` : sessionId;
-      if (['Complete', 'Abort'].includes(action) && confirmExecution !== confirmation)
+      const confirmation = ['Complete', 'PublishPublic'].includes(action) && target === 'BackupPublic' ? `PUBLIC:${sessionId}` : sessionId;
+      if (action === 'PublishPublic' && (target !== 'BackupPublic' || publishPublic !== true))
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action, requiresTarget: 'BackupPublic', requiresPublishPublic: true }) }], isError: true };
+      if (['Complete', 'Abort', 'PublishPublic'].includes(action) && confirmExecution !== confirmation)
         return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action, sessionId, requiresConfirmation: confirmation }) }] };
       try {
-        const result = await client.privateFileUploadControl({ Action: action, Target: target, SessionId: sessionId, StorageBindingHash: storageBindingHash });
+        const result = await client.privateFileUploadControl({ Action: action, Target: target, SessionId: sessionId, StorageBindingHash: storageBindingHash,
+          ...(action === 'PublishPublic' ? { PublishPublic: true } : {}) });
         return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
       } catch (e) { return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true }; }
     },

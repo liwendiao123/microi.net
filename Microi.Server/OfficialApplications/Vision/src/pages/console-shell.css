@@ -1,0 +1,10 @@
+/* 紧凑舱头只保留身份与两种模式，不再占用独立页面的主要观看面积。 */
+.vision-mode-root[data-presentation="standalone"]{gap:6px;background:var(--mci-vision-canvas);isolation:isolate;}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar{min-height:44px;padding:0 4px;border-bottom:1px solid var(--mci-vision-line);}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar h1{font-size:15px;letter-spacing:.1em;gap:8px;}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar h1>span:last-child{display:flex;align-items:center;gap:14px;}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar h1 small{margin:0;color:var(--mci-vision-muted);font-size:9px;letter-spacing:.16em;}
+.vision-mode-root[data-presentation="standalone"] .mci-vision-brandmark{width:28px;height:28px;border:0;background:transparent;}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-modes button{min-height:40px;padding:0 13px;border-radius:3px;color:var(--mci-vision-muted);}
+.vision-mode-root[data-presentation="standalone"] .vision-workbench-modes button[aria-pressed=true]{background:var(--mci-vision-soft);color:var(--mci-vision-hud);box-shadow:none;border-color:var(--mci-vision-line);}
+@media(max-width:800px){.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar{min-height:44px;padding:0;}.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar h1{font-size:13px;letter-spacing:.04em;}.vision-mode-root[data-presentation="standalone"] .vision-workbench-bar h1 small{display:none;}.vision-mode-root[data-presentation="standalone"] .vision-workbench-modes button{min-height:44px;font-size:11px;padding:0 8px;}.vision-mode-root[data-presentation="standalone"] .mci-vision-brandmark{width:24px;}}
