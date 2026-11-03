@@ -30,7 +30,8 @@ function one(table,where,select){
  need(Number(r.Code)===1&&r.Data,'读取录像数据失败。');return r.Data;
 }
 function list(table,where,select,order,count,direction){
- var r=V8.FormEngine.GetTableData(table,{_Where:where,_SelectFields:select,_OrderBy:order,_OrderByType:direction==='DESC'?'DESC':'ASC',_PageSize:count},V8.DbTrans);
+ // FormEngine 只有收到有效页码才启用分页；仅传页容量会返回多行，使历史汇总误报无结果。
+ var r=V8.FormEngine.GetTableData(table,{_Where:where,_SelectFields:select,_OrderBy:order,_OrderByType:direction==='DESC'?'DESC':'ASC',_PageIndex:1,_PageSize:count},V8.DbTrans);
  need(Number(r.Code)===1,'读取录像列表失败。');return JSON.parse(JSON.stringify(r.Data||[]));
 }
 function getObject(asset,allowMissing){

@@ -20,7 +20,7 @@ test('summary selects only the latest accepted original frame at or before throu
 
 test('closed session historical summary remains owner-bound and performs only a bounded descending query',async()=>{
  const f=await threeFrames();f.db.mci_vision_monitor_session[0].Status='Closed';f.queries.length=0;const r=await f.run(request);assert.equal(r.Code,1,r.Msg);assert.equal(r.Data.sessionStatus,'Closed');assert.equal((await f.run(request,{user:'other'})).Code,0);assert.equal((await f.run(request,{user:''})).Code,1001);
- const q=f.queries.find(x=>x.table==='mci_vision_monitor_frame').q;assert.equal(q._PageSize,1);assert.equal(q._OrderBy,'Time');assert.equal(q._OrderByType,'DESC');assert.ok(q._Where.some(x=>x[0]==='UserId'&&x[2]==='user'));
+ const q=f.queries.find(x=>x.table==='mci_vision_monitor_frame').q;assert.equal(q._PageIndex,1,'真实 FormEngine 需要页码才会应用单帧分页');assert.equal(q._PageSize,1);assert.equal(q._OrderBy,'Time');assert.equal(q._OrderByType,'DESC');assert.ok(q._Where.some(x=>x[0]==='UserId'&&x[2]==='user'));
 });
 
 test('explicit earlier generation never borrows a newer frame and future generation is rejected',async()=>{
