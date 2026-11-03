@@ -3,7 +3,7 @@
 # Host Docker orchestrates; the one-shot client has no Docker socket or Docker CLI.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.8
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.8-r1
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -50,8 +50,8 @@ verify_compose_scope() {
   scope_code=$(cat <<'SCOPE_PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.8.zip').read_bytes()
-if len(raw)!=79435 or hashlib.sha256(raw).hexdigest()!='3bb866f33523c502123f993611f168b579127d7464d1462e127a6a16c2ab8623':
+raw=(base/'deployment-1.9.8-r1.zip').read_bytes()
+if len(raw)!=80498 or hashlib.sha256(raw).hexdigest()!='ada2b760476629b02711b1335887657a167bed4a9d8d7f1782ce7bfc8f664f72':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))

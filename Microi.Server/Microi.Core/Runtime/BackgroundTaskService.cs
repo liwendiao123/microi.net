@@ -151,7 +151,8 @@ namespace Microi.net
                        DatabaseBackupService.WorkerApiEngineKey,
                        StringComparison.OrdinalIgnoreCase)
                    || AiImageBackgroundTaskService.IsImageWorker(apiEngineKey)
-                   || AiMusicBackgroundTaskService.IsMusicWorker(apiEngineKey);
+                   || AiMusicBackgroundTaskService.IsMusicWorker(apiEngineKey)
+                   || PrivateUploadBackgroundTaskService.IsWorker(apiEngineKey);
         }
 
         public static BackgroundTaskItem StartApiEngine(
@@ -721,10 +722,10 @@ namespace Microi.net
                             item = BackgroundTaskStore.TryClaimTenant(
                                 queueHint.OsClient,
                                 NodeId,
-                                AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                     queueHint.OsClient,
                                     running,
-                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null),
+                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null),
                                 queueHint.IsTenantRecovery ? null
                                     : BackgroundTaskSchedulingPolicy.RequiredApiEngineKeyForWakeHint(queueHint.ApiEngineKey),
                                 false,
@@ -763,10 +764,10 @@ namespace Microi.net
                                 tenant =>
                                 {
                                     var excluded = new HashSet<string>(
-                                        AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                        PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                             tenant,
                                             running,
-                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null),
+                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null),
                                         StringComparer.OrdinalIgnoreCase);
                                     if (forceRecoveryScan
                                         && string.Equals(
@@ -890,6 +891,8 @@ namespace Microi.net
             }
             Volatile.Write(ref _workerRunningCount, 0);
         }
+
+        internal static void WakePrivateUploadTask(string osClient) => SignalWorker(osClient, PrivateUploadBackgroundTaskService.WorkerApiEngineKey);
 
         private static void SignalWorker(string osClient, string apiEngineKey)
         {
@@ -1299,6 +1302,13 @@ namespace Microi.net
                             param["TriggerType"]?.ToString() ?? "Manual",
                             ParseInt(param["RetainCount"], 7),
                             selectedTenants);
+                    }
+                    else if (PrivateUploadBackgroundTaskService.IsWorker(item.ApiEngineKey))
+                    {
+                        var runtime = MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>();
+                        if (runtime == null) throw new InvalidOperationException("PrivateUploadOperationRuntimeUnavailable");
+                        rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
+                            trustedUser, param, cancellation.Token).ConfigureAwait(false);
                     }
                     else if (AiMusicBackgroundTaskService.IsMusicWorker(item.ApiEngineKey))
                     {

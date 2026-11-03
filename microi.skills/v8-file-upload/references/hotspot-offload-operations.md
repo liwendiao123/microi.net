@@ -125,3 +125,12 @@ ObjectKeys 协议最多 100 项，不代表一轮可确认任意数量的独立�
 - 创建前失败且桶仍不存在可续原意图；创建响应未知而桶已存在返回 BucketCreationNeedsReconciliation，不猜归属接管。专用 ProbePublic 只有读取，不建桶/复制/写策略/补回执。PromotionStageCleanupComplete=false 可原 PublishPublic 重试补清自有私有暂存；不能删除来源、公开最终对象或其它会话。
 - `V8.Method.GetCompletedPublicUploadProof({SessionId})` 仅固定 Managed `platform-vision-media`、当前管理员/tenant/owner；依赖可选后端 provider，缺失拒绝。签名原清单、源/目标全SHA、已持久匿名证明和当前匿名回读均通过才返回 ObjectId、Completed、Bytes、Sha256、PublicUrl、目标 StorageBindingHash、SourceStorageBindingHash、BlockBytes=16777216 和 BlockHashes。业务 V8 不接受前端自报块摘要或 URL 冒充受信对象。
 - MinIO20KiB策略上限不提高；容量失败也保留有界语句/资源/重复计数，不回传策略/ARN。旧热点组没有明确过期归属证据时不得删除或撤权。本地夹具、编译和镜像发布不代替 NAS 实际 COPY、完整字节和匿名访问交付。
+
+### 大文件持久操作协议
+
+- 后端 8.8.9 与支持该能力的 MCP 使用 `PrivateFileOperation/1`。必须回读实际 Capabilities 的 `AsyncOperationsProtocol=PrivateFileOperation/1`、`AsyncOperations` 及当前 `OwnerId`；`Complete/Verify/PublishPublic/ProbePublic` 通过 `QueueOperation/GetOperation/CancelOperation` 复用已有持久任务，固定 16 MiB Part 与原完整 SHA、配额、公开授权和源/目标绑定不变。HTTP 提交与查询保持短请求，完整处理保留原长操作预算；不能全局拉长超时、替换 ApiBase、绕过网关或跳过校验。
+- 排队/执行中 `Code=2` 不是成功。请求固定绑定当前 tenant、交互式管理员 owner、原会话、来源与目标配置、operation 和 requestId；持久任务不保存原 DiyToken、自由 URL 或存储凭据。执行及读取重验当前管理员与配置，后台固定 native worker 不交给可编辑 V8。复用现有租约、fence 和可恢复存储原子，不能使用请求后的 Task.Run。
+- MCP 独立保存不含秘密的操作检查点。提交响应未知先按同一 requestId 查询，不能生成新号绕过未知状态；结果失败、取消或绑定不一致时失败关闭。`Status` 只读会话不等于 Verify/Probe；终态成功仍逐项校验原始字节、SHA、owner、session、目标及匿名证明。取消是请求，不承诺存储 SDK 即刻终止。
+- `CompletedPublicProof` 只能由固定受管 `platform-vision-media` 的可信原子入队；公开 `QueueOperation` 拒绝该操作。MCP `GetOperation` 可用同一 owner 的 Target/SessionId/StorageBindingHash 精确定位证明任务，仅回进度和过期标记，不返回证明正文或触发写入。新证明成功后在当前绑定下最多复用 5 分钟，过期通过限定 CAS 刷新同一任务、推进 fence，不重复创建活动任务；业务不能把旧签名内容当作无限期授权。
+- 失败的内部证明不得无限期缓存为不可恢复状态。保留旧失败状态、时间与 fence 日志，至少冷却 15 秒后，受管原子才可 CAS 恢复同一证明 TaskId 并重新执行只读验真；读取进度不触发恢复，Cancelled 不自动重启，公开发布动作不借用此机制重复写入。客户端发现失败先保存回执，不能直接当 Pending 继续循环。
+- 首次受管证明返回 Pending 时保留原媒体登记参数；先读精确证明任务进度，再重试原登记并独立 Describe 回读。若业务接口把 Pending 转为失败文本，不能把它判成已登记，也不能改用客户端自报 URL/块哈希。证明任务必须独立于外层 V8 的 Code0 回滚持久化，验收覆盖该场景、重启续作、未知提交、撤权与绑定变化。

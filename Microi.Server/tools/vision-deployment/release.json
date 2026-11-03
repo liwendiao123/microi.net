@@ -2,9 +2,9 @@
   "version": "1.9.8",
   "platform": "linux/amd64",
   "bundle": {
-    "url": "https://file.microi.net/itdos/official/vision/deployment/1.9.8/202611/microi-vision-server-1_9_8.zip",
-    "bytes": 79435,
-    "sha256": "3bb866f33523c502123f993611f168b579127d7464d1462e127a6a16c2ab8623",
+    "url": "https://file.microi.net/itdos/official/vision/deployment/1.9.8-r1/202611/microi-vision-server-1_9_8-r1.zip",
+    "bytes": 80498,
+    "sha256": "ada2b760476629b02711b1335887657a167bed4a9d8d7f1782ce7bfc8f664f72",
     "contentType": "application/zip"
   },
   "images": {
@@ -24,5 +24,6 @@
   "optionalBehaviorModelBytes": 3333461920,
   "behaviorAccuracyValidated": false,
   "readbackDate": "2026-11-03",
-  "behaviorCandidateJobsSupported": true
+  "behaviorCandidateJobsSupported": true,
+  "bundleRevision": "1.9.8-r1"
 }
