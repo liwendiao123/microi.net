@@ -1,7 +1,8 @@
 /* Generated from MCI-DESIGN.md machine tokens; keep one source of truth. */
-.vision-mode-root {
-  --mci-vision-frame: #071426;
-  --mci-vision-frame-raised: #10253b;
+.vision-mode-root,
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] {
+  --mci-vision-frame: #030b15;
+  --mci-vision-frame-raised: #0b1c2b;
   --mci-vision-frame-line: #345b75;
   --mci-vision-frame-text: #e7f7ff;
   --mci-vision-frame-muted: #a2c1d3;
@@ -11,8 +12,8 @@
   --mci-vision-hud-danger: #ffb0bb;
   --mci-vision-frame-warning: #392c1b;
   --mci-vision-frame-danger: #39202b;
-  --mci-vision-radius-panel: 12px;
-  --mci-vision-radius-control: 8px;
+  --mci-vision-radius-panel: 6px;
+  --mci-vision-radius-control: 5px;
 }
 .vision-mode-root[data-console-theme="light"] {
   --mci-vision-canvas: #e9f0f7;
@@ -29,12 +30,13 @@
   --mci-vision-danger-surface: #fff0f1;
   --mci-vision-shadow: #132f4914;
 }
-.vision-mode-root[data-console-theme="dark"] {
-  --mci-vision-canvas: #080f1c;
-  --mci-vision-panel: #102037;
-  --mci-vision-soft: #182f48;
+.vision-mode-root[data-console-theme="dark"],
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] {
+  --mci-vision-canvas: #030912;
+  --mci-vision-panel: #0b1b2c;
+  --mci-vision-soft: #12283c;
   --mci-vision-line: #385a75;
-  --mci-vision-ink: #e5f3ff;
+  --mci-vision-ink: #e7f7ff;
   --mci-vision-muted: #a5bed2;
   --mci-vision-accent: #82e4f3;
   --mci-vision-good: #97f3cd;

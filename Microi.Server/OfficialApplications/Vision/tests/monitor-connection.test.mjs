@@ -13,7 +13,7 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin'])actual[name]=await import('../src/'+name+'.js')
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();await vue.nextTick()}
 
 function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]})}={}){

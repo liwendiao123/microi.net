@@ -63,3 +63,59 @@
 .monitor .metric small{padding-right:17px}
 @media(max-width:800px){.monitor .results{padding:0;border:0;box-shadow:none}.monitor .metric::before{width:9px;height:9px}.monitor .metric::after{right:5px;bottom:5px;font-size:7px}.monitor .metric small{padding-right:12px}}
 @media(max-height:560px) and (orientation:landscape){.monitor .results{padding:0;border:0;box-shadow:none}.monitor .metric::after{right:5px;bottom:5px;font-size:7px}.monitor .metric small{padding-right:12px}}
+
+/* 1.9.9: the viewport is one video console, with a compact instrument rail underneath. */
+.monitor{gap:6px}
+.monitor .toolbar{min-height:48px;padding:1px 5px;gap:8px;border-color:var(--mci-vision-line);box-shadow:none;background:var(--mci-vision-panel)}
+.monitor .workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 92px 44px;gap:6px}
+.monitor .viewer{grid-column:1;grid-row:1;border-radius:5px;box-shadow:inset 0 0 0 1px #79e2f108,0 8px 24px #0003}
+.monitor .viewer-heading{height:42px;min-height:42px;padding:0 10px;background:var(--mci-vision-frame-raised)}
+.monitor .viewer-heading>div:first-child{min-width:0}
+.monitor .viewer-heading small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.monitor .station-select{width:auto;max-width:140px;min-height:40px;padding:4px 6px;background:var(--mci-vision-frame);color:var(--mci-vision-frame-text);border-color:var(--mci-vision-frame-line);font-size:11px}
+.monitor .playback-controls{min-height:44px;padding:0 6px}
+.monitor .scan-frame{inset:10px}.monitor .scan-frame>i{width:34px;height:34px}
+.monitor .video-hud{top:20px;left:20px;right:20px}
+.monitor .results{display:contents}
+.monitor .results>.section-head{display:none}
+.monitor .priority-metrics{grid-column:1;grid-row:2;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:1fr;gap:6px}
+.monitor .metric{min-height:0;padding:10px 13px;border-radius:4px;background:linear-gradient(125deg,var(--mci-vision-frame-raised),var(--mci-vision-frame));border-color:var(--mci-vision-frame-line)}
+.monitor .metric strong{font-size:clamp(22px,2.4vw,32px);margin:6px 0 3px;letter-spacing:-.035em}
+.monitor .metric>div>span{font-size:10px;letter-spacing:.04em}
+.monitor .metric small{font-size:9px;line-height:1.35;min-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.monitor .metric-icon{width:13px;height:13px;right:10px;top:10px;opacity:.65}
+.monitor .metric.alert{background:var(--mci-vision-frame-warning);border-color:var(--mci-vision-hud-warning)}
+.monitor .photography-line{grid-column:1;grid-row:3;width:auto;min-height:44px;margin:0 39% 0 0;padding:0 10px;background:var(--mci-vision-frame-raised);color:var(--mci-vision-frame-text);border-color:var(--mci-vision-frame-line)}
+.monitor .photography-line strong{color:var(--mci-vision-frame-text)}.monitor .photography-line.alert strong{color:var(--mci-vision-hud-warning)}
+.monitor .photography-line .service-link{min-height:44px;color:var(--mci-vision-hud)}
+.monitor .records-trigger{grid-column:1;grid-row:3;width:38.5%;margin:0 0 0 61.5%;min-height:44px;padding:0 12px;background:var(--mci-vision-frame-raised);color:var(--mci-vision-frame-text);border-color:var(--mci-vision-frame-line)}
+.monitor .records-trigger small{color:var(--mci-vision-frame-muted)}
+.monitor .media-library{inset:54px 0 0;overscroll-behavior:contain}
+.monitor .settings-panel{box-shadow:-16px 0 60px #0005}.monitor .settings-panel>header{border-bottom:1px solid var(--mci-vision-line)}
+.monitor .settings-body{overscroll-behavior:contain}
+@media(max-width:800px){
+ .monitor .toolbar{min-height:48px;padding:1px 3px;gap:3px}.monitor .source-actions,.monitor .run-actions{gap:3px}
+ .monitor .source-actions>select{min-width:74px}.monitor .start-button{width:62px;min-width:62px;flex-basis:62px;gap:3px}
+ .monitor .workspace{grid-template-rows:minmax(0,1fr) 128px 44px;gap:5px}
+ .monitor .viewer-heading{height:44px;min-height:44px;padding:0 6px;gap:4px}
+ .monitor .station-select{max-width:88px;min-height:44px;font-size:11px;padding:0 3px}
+ .monitor .priority-metrics{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:5px}
+ .monitor .metric{padding:6px 8px}.monitor .metric strong{font-size:20px;margin:3px 0 2px}.monitor .metric>div>span{font-size:10px;letter-spacing:0}.monitor .metric small{font-size:8px;line-height:1.2;min-height:10px}.monitor .metric-icon{display:none}
+ .monitor .metric::after{font-size:7px;bottom:5px;right:5px}
+ .monitor .photography-line{margin:0 46% 0 0;padding:0 6px;font-size:10px;gap:3px}.monitor .photography-line strong{font-size:11px}
+ .monitor .records-trigger{width:44.5%;margin-left:55.5%;padding:0 8px;font-size:11px}.monitor .photography-line .service-link{min-width:36px;width:36px}
+ .monitor .scan-frame{inset:7px}.monitor .scan-frame>i{width:22px;height:22px}.monitor .video-hud{top:13px;left:13px;right:13px}
+ .monitor .media-library{inset:54px 0 0}.monitor .playback-controls{padding:0 3px}
+}
+@media(max-width:360px){.monitor .metric{padding:5px 6px}.monitor .metric strong{font-size:18px}.monitor .viewer-heading small{max-width:40px}.monitor .viewer-tools{gap:0}.monitor .station-button{padding:0 3px}}
+@media(max-height:560px) and (orientation:landscape){
+ .monitor .workspace{grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:minmax(0,1fr);gap:6px}
+ .monitor .viewer{grid-column:1;grid-row:1}
+ .monitor .results{display:grid;grid-column:2;grid-row:1;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 44px;gap:5px;padding:0;border:0}
+ .monitor .priority-metrics{grid-column:1;grid-row:1;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:5px}
+ .monitor .metric{padding:7px}.monitor .metric strong{font-size:18px;margin:5px 0 3px}.monitor .metric small{white-space:normal;max-height:24px;font-size:9px}
+ .monitor .photography-line{grid-row:2;margin:0 45% 0 0;padding:0 4px;font-size:10px}.monitor .photography-line strong{font-size:10px}
+ .monitor .records-trigger{grid-row:2;width:43%;margin:0 0 0 57%;padding:0 5px;font-size:10px}
+ .monitor .toolbar{min-height:48px}.monitor .viewer-heading{height:44px;min-height:44px}.monitor .source-actions>select{max-width:130px}
+}
+@media(max-height:400px) and (orientation:portrait){.monitor{overflow-y:auto}.monitor .workspace{flex:none;min-height:350px}}

@@ -5,11 +5,11 @@ import {createRequire} from 'node:module'
 const require=createRequire(import.meta.url),postcss=require('postcss'),{parse,compileStyle,compileTemplate,compileScript}=require('vue/compiler-sfc')
 const read=name=>fs.readFileSync(new URL('../'+name,import.meta.url),'utf8')
 const spec=JSON.parse(read('MCI-DESIGN.md').match(/```json\n([\s\S]*?)\n```/)[1])
-const names=['monitor-workbench','monitor-layout','monitor-console','monitor-theme','image-console']
+const names=['monitor-workbench','monitor-layout','monitor-console','monitor-theme','image-console','console-viewport','console-shell']
 test('theme output is generated exactly from the versioned design contract',()=>{
  assert.equal(spec.version,1)
  let expected='/* Generated from MCI-DESIGN.md machine tokens; keep one source of truth. */\n'
- for(const [name,tokens] of Object.entries(spec.tokens))expected+=(name==='shared'?'.vision-mode-root':'.vision-mode-root[data-console-theme="'+name+'"]')+' {\n'+Object.entries(tokens).map(([k,v])=>'  '+k+': '+v+';').join('\n')+'\n}\n'
+ for(const [name,tokens] of Object.entries(spec.tokens)){let selector=name==='shared'?'.vision-mode-root':'.vision-mode-root[data-console-theme="'+name+'"]';if(name==='shared'||name==='dark')selector+=',\n[data-mci-ui-root="microi-vision"][data-presentation="standalone"]';expected+=selector+' {\n'+Object.entries(tokens).map(([k,v])=>'  '+k+': '+v+';').join('\n')+'\n}\n'}
  assert.equal(read('src/pages/monitor-theme.css'),expected)
  assert.deepEqual(Object.keys(spec.tokens.light),Object.keys(spec.tokens.dark))
 })

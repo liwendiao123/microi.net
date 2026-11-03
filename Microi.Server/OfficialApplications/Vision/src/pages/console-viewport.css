@@ -1,0 +1,16 @@
+/* 独立运行拥有自己的视口；嵌入态绝不改宿主 html/body 或把 fixed 背景越过主站。 */
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] {
+  --vision-ink:var(--mci-vision-ink);--vision-muted:var(--mci-vision-muted);--vision-line:var(--mci-vision-line);
+  --vision-surface:var(--mci-vision-panel);--vision-soft:var(--mci-vision-soft);--vision-page:var(--mci-vision-canvas);
+  --vision-surface-translucent:var(--mci-vision-panel);--vision-primary-readable:var(--mci-vision-accent);
+  --vision-primary:var(--mci-vision-hud);--vision-primary-strong:var(--mci-vision-hud);--vision-on-primary:var(--mci-vision-frame);
+  position:fixed;inset:0;width:100%;height:100vh;height:100dvh;min-height:0;max-height:none;
+  padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  display:flex;flex-direction:column;overflow:auto;background:var(--mci-vision-canvas);color:var(--mci-vision-ink);color-scheme:dark;
+}
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"].vision-runtime-ready {overflow:hidden;}
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] .mci-auth-card {margin:auto;flex:none;max-width:min(440px,100%);background:var(--mci-vision-panel);border-color:var(--mci-vision-line);box-shadow:0 20px 60px #0005;}
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] .mci-auth-state {margin:auto;color:var(--mci-vision-ink);}
+[data-mci-ui-root="microi-vision"][data-presentation="standalone"] .mci-auth-spinner {animation:none;border-color:var(--mci-vision-line);border-top-color:var(--mci-vision-hud);}
+@media(max-width:800px){[data-mci-ui-root="microi-vision"][data-presentation="standalone"]{padding:max(4px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));}}
+@media(max-height:400px) and (orientation:portrait){[data-mci-ui-root="microi-vision"][data-presentation="standalone"].vision-runtime-ready{overflow:auto;}}

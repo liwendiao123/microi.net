@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createMediaPlayback,createAnalysisHold} from '../src/media-playback.js'
+import {createMediaPlayback,createAnalysisHold,isPlaybackFrameCurrent} from '../src/media-playback.js'
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 function fixture(){const pending=[];const video={paused:true,play(){const d=deferred();pending.push(d);return d.promise},pause(){this.paused=true}};let current=video;const blocked=[],errors=[];return {video,pending,blocked,errors,change(v){current=v},controller:createMediaPlayback(()=>current,()=>blocked.push(true),e=>errors.push(e))}}
 test('successful play resolves only for the current playing media',async()=>{const f=fixture(),p=f.controller.play();f.video.paused=false;f.pending[0].resolve();assert.equal(await p,true)})
@@ -17,6 +17,16 @@ test('analysis holds the exact recording frame until its result arrives',async()
  assert.equal(hold.held,true);assert.equal(video.paused,true);assert.equal(hold.begin(),null)
  assert.equal(await hold.release(lease,async()=>{video.paused=false;return true}),true)
  assert.deepEqual(states,[true,false]);assert.equal(video.currentTime,12)
+})
+test('continuous playback never pauses for a slow recognition response',async()=>{
+ const video={currentTime:12,paused:false,pause(){this.paused=true}},hold=createAnalysisHold(()=>video)
+ const lease=hold.begin({enabled:false});assert.equal(lease,null);assert.equal(video.paused,false)
+ video.currentTime=20;assert.equal(await hold.release(lease,async()=>{throw Error('must not resume user playback')}),false)
+ assert.equal(video.currentTime,20);assert.equal(hold.held,false)
+})
+test('late recording results never draw on a later frame or unknown media time',()=>{
+ assert.equal(isPlaybackFrameCurrent(10,10.04),true)
+ for(const value of [10.5,12,9.5,NaN,Infinity,undefined])assert.equal(isPlaybackFrameCurrent(10,value),false)
 })
 test('user pause, seek, source switch or stale request cannot resume held recording',async()=>{
  for(const reason of ['pause','seek','source','generation']){

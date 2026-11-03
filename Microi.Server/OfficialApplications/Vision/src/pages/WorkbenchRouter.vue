@@ -1,7 +1,7 @@
 <template>
-  <section class="vision-mode-root" :data-console-theme="context.themeMode">
+  <section class="vision-mode-root" :data-console-theme="presentation === 'standalone' ? 'dark' : context.themeMode" :data-presentation="presentation">
     <header class="vision-workbench-bar">
-    <h1><span class="mci-vision-brandmark"><VisionIcon name="scan"/></span><span>视觉引擎<small>VISION CONTROL</small></span></h1>
+    <h1><span class="mci-vision-brandmark"><VisionIcon name="scan"/></span><span>视觉引擎<small>VISION / 01</small></span></h1>
     <nav class="vision-workbench-modes" aria-label="视觉工作模式">
       <button :aria-pressed="mode==='video'" @click="mode='video'"><VisionIcon name="video"/>视频巡检</button>
       <button :aria-pressed="mode==='image'" @click="mode='image'"><VisionIcon name="scan"/>图片识别</button>
@@ -18,10 +18,11 @@ import type {MicroServiceRoute} from '../routes'
 import MonitorPage from './MonitorPage.vue'
 import WorkbenchPage from './WorkbenchPage.vue'
 import VisionIcon from './VisionIcon.vue'
-defineProps<{context:MicroiContext;route:MicroServiceRoute}>()
+defineProps<{context:MicroiContext;route:MicroServiceRoute;presentation?:'standalone'|'embedded'}>()
 const mode=ref('video')
 </script>
 <style scoped src="./monitor-theme.css"></style>
+<style scoped src="./console-shell.css"></style>
 <style scoped>
 .vision-mode-root{height:100%;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;color:var(--mci-vision-ink);background:var(--mci-vision-canvas);--vision-ink:var(--mci-vision-ink);--vision-muted:var(--mci-vision-muted);--vision-surface:var(--mci-vision-panel);--vision-soft:var(--mci-vision-soft);--vision-line:var(--mci-vision-line);--vision-primary-readable:var(--mci-vision-accent);--vision-surface-translucent:var(--mci-vision-panel)}
 .vision-workbench-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none;min-height:48px;padding:0 4px}
