@@ -371,6 +371,10 @@ function isAfterSalesForm(context) {
   return String(context.tableName || '').toLowerCase() === AFTER_SALES_TABLE
 }
 
+function isDeviceFaultForm(context) {
+  return String(context.tableName || '').toLowerCase() === 'diy_xjy_iot_fault'
+}
+
 function isOrderProductForm(context) {
   return String(context.tableName || '').toLowerCase() === ORDER_PRODUCT_TABLE
 }
@@ -2770,6 +2774,15 @@ export async function handleFieldSelect(context, payload) {
     }
     return { handled: true }
   }
+  if (isDeviceFaultForm(context) && payload && !payload.multiple &&
+    String(payload.field?.Name || '').toLowerCase() === 'assignuserid') {
+    // 原生小程序不执行 PC 字段 V8；选项原始行包含电话，清空或缺号时同步移除旧电话。
+    const row = payload.cleared ? {} : selectedRow(payload)
+    const phoneName = fieldName(context, 'AssignUserPhone', '售后人员电话')
+    context.patchForm({ [phoneName]: personValue(row, PERSON_PHONE_KEYS) })
+    context.state.deviceFaultPersonnelFields = [phoneName]
+    return { handled: true }
+  }
   if (isAfterSalesForm(context) && payload && !payload.multiple &&
     String(payload.field?.Name || '').toLowerCase() === 'shouhoury') {
     // 小程序不执行后台字段 V8，使用同一选项原始行回填；清空或无电话时不能保留上一人的资料。
@@ -2984,6 +2997,13 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isDeviceFaultForm(context) && payload &&
+    String(payload.field?.Name || '').toLowerCase() === 'assignuserid' && isEmptyFormValue(payload.value)) {
+    const phoneName = fieldName(context, 'AssignUserPhone', '售后人员电话')
+    context.patchForm({ [phoneName]: '' })
+    context.state.deviceFaultPersonnelFields = [phoneName]
+    return { handled: true }
+  }
   if (isAfterSalesAdd(context) && payload?.field?.Name === 'Zhuangtai') {
     context.patchForm({ ZhuangtaiZ: afterSalesStatusKey(context, payload.value) })
     return { handled: true }
@@ -3122,6 +3142,10 @@ export async function handleFieldChange(context, payload) {
 }
 
 export async function beforeSubmit(context) {
+  if (isDeviceFaultForm(context)) {
+    // 电话可能是后台只读快照；显式提交本次联动后的当前值，未换人则保留原记录。
+    return Object.fromEntries((context.state.deviceFaultPersonnelFields || []).map(name => [name, context.form[name]]))
+  }
   if (isDeviceForm(context) && context.state.deviceQrCodeValues) {
     // 二维码图片字段为只读控件，新增时显式随表单提交，保证草稿 Id 与二维码内容一致。
     return { ...context.state.deviceQrCodeValues }

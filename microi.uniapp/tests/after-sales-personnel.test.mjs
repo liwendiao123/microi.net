@@ -67,3 +67,41 @@ test('未更换人员的编辑表单保持原快照，其他字段及多选不�
   assert.equal(ctx.form.ShouhouRYDH, 'existing-phone')
   assert.equal(Object.hasOwn(await hooks.beforeSubmit(ctx), 'ShouhouRYDH'), false)
 })
+
+for (const mode of ['Add', 'Edit']) {
+  test(`${mode}: 设备故障选择、切换、缺少电话和清除人员时同步电话及提交值`, async () => {
+    const ctx = context(mode, { AssignUserPhone: 'old-phone' })
+    ctx.tableName = 'diy_xjy_iot_fault'
+    const field = { Name: 'AssignUserId', Label: '售后人员' }
+    for (const payload of [
+      { raw: { Id: 'first', Phone: 'phone-a' }, value: 'first', phone: 'phone-a' },
+      { option: { raw: { Id: 'second', Phone: 'phone-b' } }, value: 'second', phone: 'phone-b' },
+      { raw: { Id: 'no-phone', Phone: null }, value: 'no-phone', phone: '' }
+    ]) {
+      ctx.form.AssignUserId = payload.value
+      assert.equal((await hooks.handleFieldSelect(ctx, { field, ...payload })).handled, true)
+      assert.equal(ctx.form.AssignUserPhone, payload.phone)
+      assert.equal((await hooks.beforeSubmit(ctx)).AssignUserPhone, payload.phone)
+      assert.equal(ctx.form.AssignUserId, payload.value)
+    }
+    ctx.form.AssignUserPhone = 'previous-phone'
+    assert.equal((await hooks.handleFieldChange(ctx, { field, value: '' })).handled, true)
+    assert.equal(ctx.form.AssignUserPhone, '')
+    await hooks.handleFieldSelect(ctx, { field, cleared: true, raw: { Phone: 'stale-phone' } })
+    assert.equal(ctx.form.AssignUserPhone, '')
+    assert.equal((await hooks.beforeSubmit(ctx)).AssignUserPhone, '')
+  })
+}
+
+test('故障编辑未更换人员时保留原电话，其他字段、表单和多选不触发联动', async () => {
+  const ctx = context('Edit', { AssignUserPhone: 'existing-phone' })
+  ctx.tableName = 'diy_xjy_iot_fault'
+  for (const payload of [
+    { field: { Name: 'RecipientName' }, raw: { Phone: 'other-phone' } },
+    { field: { Name: 'AssignUserId' }, multiple: true, raw: [] }
+  ]) assert.equal((await hooks.handleFieldSelect(ctx, payload)).handled, false)
+  assert.equal(ctx.form.AssignUserPhone, 'existing-phone')
+  assert.equal(Object.hasOwn(await hooks.beforeSubmit(ctx), 'AssignUserPhone'), false)
+  ctx.tableName = 'Unrelated'
+  assert.equal((await hooks.handleFieldSelect(ctx, { field: { Name: 'AssignUserId' }, raw: { Phone: 'other' } })).handled, false)
+})
