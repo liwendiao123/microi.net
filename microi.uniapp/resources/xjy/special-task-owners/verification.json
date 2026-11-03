@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-03",
+  "profile": "microi_xjy",
+  "apiBase": "https://api.jifulii.com",
+  "osClient": "xjy",
+  "requirements": {
+    "1": {
+      "fieldsCreated": 6,
+      "visibleFieldsPerTable": 2,
+      "hiddenIdPerTable": 1,
+      "sqlIdenticalToSupport": true,
+      "pcAndMiniProgramLinkageTestsPassed": true
+    },
+    "2": {
+      "orderOwnerThenCustomerOwner": true,
+      "orderInspectorThenCustomerInspector": true,
+      "renewalCovered": true,
+      "otherScheduleLogicRetained": true
+    }
+  },
+  "engines": [
+    {
+      "key": "shouhoudd_resolve_stage_owners",
+      "sha256": "e04612dcd4ca86192562cd39f12a2cc3468c3a9acb931a2001bf84943dca0b21",
+      "version": "v1.0.2"
+    },
+    {
+      "key": "kehu_dingqirw",
+      "sha256": "0ef05b048fbb2226bf6c4f7f8ce9a3a4177e612f21e6a43a3baddb03083ed30e",
+      "version": "v1.1.3"
+    }
+  ],
+  "localAndRemoteCodeEqual": true,
+  "syncedResources": 7,
+  "tests": {
+    "targeted": {
+      "total": 68,
+      "passed": 68
+    },
+    "architecture": "passed",
+    "wechatBuild": "passed",
+    "wechatChannelsPublished": false,
+    "fullUiCheck": "blocked: missing historical Git object 44096d7a1",
+    "screenshots": "not captured: browser access host unavailable"
+  },
+  "businessData": {
+    "previewOnly": true,
+    "historicalTasksChanged": false
+  }
+}

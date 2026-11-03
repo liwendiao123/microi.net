@@ -197,6 +197,13 @@ const CUSTOMER_CARE_FIELDS = {
 }
 const CUSTOMER_PERSONNEL_LINKS = [
   {
+    sourceNames: ['ZhuanxiangYSR'],
+    sourceLabels: ['专项验收人员'],
+    phoneName: 'ZhuanxiangYSRDH',
+    phoneLabel: '专项验收人电话',
+    idName: 'ZhuanxiangYSRID'
+  },
+  {
     sourceNames: ['FuzeR'],
     sourceLabels: ['负责人'],
     phoneName: 'FuzeRDH',
@@ -235,6 +242,9 @@ const ORDER_FIELDS = {
   serviceAgent: 'ZhaunshuKF',
   serviceAgentId: 'ZhaunshuKFID',
   serviceAgentPhone: 'ZhuanshuKFDH',
+  specialInspector: 'ZhuanxiangYSR',
+  specialInspectorId: 'ZhuanxiangYSRID',
+  specialInspectorPhone: 'ZhuanxiangYSRDH',
   afterSales: 'ShouhouRY',
   afterSalesId: 'ShouhouRYID',
   afterSalesPhone: 'ShouhouRYDH',
@@ -255,9 +265,17 @@ const ORDER_CUSTOMER_SELECT_FIELDS = [
   'AnzhuangLXR', 'AnzhuangLXRDH',
   'FuzeR', 'FuzeRID', 'FuzeRDH',
   'ZhuanshuKF', 'ZhuanshuKFID', 'ZhuanshuKFDH',
+  'ZhuanxiangYSR', 'ZhuanxiangYSRID', 'ZhuanxiangYSRDH',
   'ShouhouRY', 'ShouhouRYID', 'ShouhouRYDH'
 ]
 const ORDER_PERSONNEL_LINKS = [
+  {
+    source: ORDER_FIELDS.specialInspector,
+    id: 'specialInspectorId',
+    phone: 'specialInspectorPhone',
+    idLabel: '专项验收人员ID',
+    phoneLabel: '专项验收人电话'
+  },
   {
     source: ORDER_FIELDS.owner,
     id: 'ownerId',
@@ -681,6 +699,9 @@ function orderCustomerValues(context, row = {}, cleared = false) {
     serviceAgent: '专属客服',
     serviceAgentId: '专属客服ID',
     serviceAgentPhone: '专属客服电话',
+    specialInspector: '专项验收人员',
+    specialInspectorId: '专项验收人员ID',
+    specialInspectorPhone: '专项验收人电话',
     afterSales: '售后人员',
     afterSalesId: '售后人员Id',
     afterSalesPhone: '售后人员电话'
