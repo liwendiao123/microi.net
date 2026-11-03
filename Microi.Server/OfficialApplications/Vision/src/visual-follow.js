@@ -38,6 +38,14 @@ function features(frame,box){
   const selected=[];for(const c of candidates.sort((a,b)=>b.score-a.score))if(selected.every(p=>Math.hypot(c.x-p.x,c.y-p.y)>=4)){selected.push(c);if(selected.length===FOLLOW_LIMITS.maxPoints)break;}
   return selected;
 }
+// 小脸不能在256灰度图内提供足够跟踪点时，以真实人体纹理求位移；脸区仍独立核验外观。
+function facePatch(frame,box){
+  if(!validBox(box)||box.w*frame.width<4||box.h*frame.height<4)return null;
+  const values=new Float32Array(49);let sum=0,norm=0;
+  for(let y=0;y<7;y++)for(let x=0;x<7;x++){const px=Math.min(frame.width-1,Math.floor((box.x+(x+.5)*box.w/7)*frame.width)),py=Math.min(frame.height-1,Math.floor((box.y+(y+.5)*box.h/7)*frame.height));const value=frame.gray[py*frame.width+px];values[y*7+x]=value;sum+=value;}
+  const mean=sum/49;for(let i=0;i<49;i++){values[i]-=mean;norm+=values[i]*values[i];}
+  return norm>=49*36?{values,norm:Math.sqrt(norm),mean}:null;
+}
 function advance(track,previous,next){
   const matched=[];
   for(const p of track.points){
@@ -51,7 +59,9 @@ function advance(track,previous,next){
   const spanX=Math.max(...inliers.map(p=>p.x))-Math.min(...inliers.map(p=>p.x)),spanY=Math.max(...inliers.map(p=>p.y))-Math.min(...inliers.map(p=>p.y));
   if(spanX<track.box.w*next.width*.22||spanY<track.box.h*next.height*.22)return null;
   const box={...track.box,x:track.box.x+dx/next.width,y:track.box.y+dy/next.height};if(!validBox(box))return null;
-  return {...track,box,points:inliers};
+  let displayFaceBox=null;
+  if(track.faceBox&&track.faceOrigin){const moved={...track.faceBox,x:track.faceBox.x+dx/next.width,y:track.faceBox.y+dy/next.height};if(validBox(moved)&&correlation(track.faceOrigin,facePatch(next,moved))>=.82)displayFaceBox=moved;}
+  return {...track,box,points:inliers,faceBox:displayFaceBox};
 }
 export function createVisualFollower(){
   let frames=[],tracks=[],anchorTime=null,anchorSequence=null,complete=false;
@@ -68,28 +78,37 @@ export function createVisualFollower(){
   function anchor(result,valid=true){
     tracks=[];complete=false;anchorTime=result?.time??null;anchorSequence=result?.sequence??null;
     if(!valid||!result?.people?.length||!Number.isFinite(anchorTime))return;
-    const index=frames.findIndex(f=>Math.abs(f.time-anchorTime)<.035);if(index<0)return;
+    // 精确PTS帧优先；不能因较早相邻帧也在容差内，就在错误像素上播种跟随。
+    let index=-1,distance=.035;for(let i=0;i<frames.length;i++){const d=Math.abs(frames[i].time-anchorTime);if(d<distance){distance=d;index=i;}}if(index<0)return;
     const frame=frames[index];
-    tracks=result.people.slice(0,FOLLOW_LIMITS.maxPeople).flatMap(person=>{const box=visualBox(person);if(!validBox(box))return [];const points=features(frame,box);return points.length>=6?[{person,box:{...box},points}]:[];});
+    tracks=result.people.slice(0,FOLLOW_LIMITS.maxPeople).flatMap(person=>{
+      let box=visualBox(person);if(!validBox(box))return [];let points=features(frame,box),bodyFallback=false;
+      if(points.length<6&&person.evidenceKind!=='face'&&validBox(person.box)&&box!==person.box){box=person.box;points=features(frame,box);bodyFallback=true;}
+      const face=bodyFallback&&validBox(person.faceBox)&&person.faceScore>=.7?person.faceBox:null,origin=face?facePatch(frame,face):null;
+      return points.length>=6?[{person,box:{...box},points,bodyFallback,faceBox:origin?{...face}:null,faceOrigin:origin}]:[];
+    });
     complete=tracks.length===result.people.length;
     const started=performance.now();
     for(let i=index+1;i<frames.length;i++){if(performance.now()-started>FOLLOW_LIMITS.replayBudgetMs){tracks=[];complete=false;break;}const next=tracks.map(t=>advance(t,frames[i-1],frames[i])).filter(Boolean);if(next.length!==tracks.length)complete=false;tracks=next;}
   }
   function read(time){
     const latest=frames.at(-1);if(!latest||anchorTime===null||time<anchorTime||time-anchorTime>FOLLOW_LIMITS.maxAgeSeconds||Math.abs(time-latest.time)>FOLLOW_LIMITS.freshSeconds)return null;
-    return tracks.length?{time:latest.time,anchorTime,sequence:anchorSequence,complete,people:tracks.map(t=>({...t.person,displayBox:t.box,visualFollowed:true}))}:null;
+    return tracks.length?{time:latest.time,anchorTime,sequence:anchorSequence,complete,people:tracks.map(t=>({...t.person,displayBox:t.faceBox||t.box,displayFaceVerified:t.bodyFallback?!!t.faceBox:visualBox(t.person)!==t.person.box,visualFollowed:true}))}:null;
   }
   return {push,anchor,read,reset,diagnostics:()=>({frames:frames.length,tracks:tracks.length,grayBytes:frames.reduce((n,f)=>n+f.gray.byteLength,0)})};
 }
 export function createVisualSampler(makeCanvas=()=>document.createElement('canvas')){
   let canvas=null;
-  return {read(video,time){
-    if(video.readyState<2||!video.videoWidth||!video.videoHeight)return null;
-    canvas??=makeCanvas();const scale=Math.min(1,FOLLOW_LIMITS.longEdge/Math.max(video.videoWidth,video.videoHeight)),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);
+  function sample(surface,w,h,time){
+    if(!w||!h)return null;
+    canvas??=makeCanvas();const scale=Math.min(1,FOLLOW_LIMITS.longEdge/Math.max(w,h)),width=Math.round(w*scale),height=Math.round(h*scale);
     if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
     const context=canvas.getContext('2d',{willReadFrequently:true});if(!context)return null;
-    context.drawImage(video,0,0,width,height);const rgba=context.getImageData(0,0,width,height).data,gray=new Uint8Array(width*height);
+    context.drawImage(surface,0,0,width,height);const rgba=context.getImageData(0,0,width,height).data,gray=new Uint8Array(width*height);
     for(let i=0;i<gray.length;i++)gray[i]=(rgba[i*4]*77+rgba[i*4+1]*150+rgba[i*4+2]*29)>>8;
     return {time,width,height,gray};
-  },close(){if(canvas){canvas.width=canvas.height=0;canvas=null;}}};
+  }
+  return {read(video,time){return video.readyState>=2?sample(video,video.videoWidth,video.videoHeight,time):null;},
+    readCaptured(surface,time){return sample(surface,surface.width,surface.height,time);},
+    close(){if(canvas){canvas.width=canvas.height=0;canvas=null;}}};
 }

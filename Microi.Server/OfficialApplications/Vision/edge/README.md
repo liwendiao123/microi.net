@@ -8,7 +8,7 @@
 
 | 部件 | 用途 | 固定来源 |
 |---|---|---|
-| RF-DETR Large + ONNX Runtime | 人员/手机目标与重叠分块检测候选；YOLOX保留兼容 | roboflow/rf-detr 的 Large 权重，Apache-2.0；不是其它限制许可规格 |
+| RF-DETR legacy Large 560 + ONNX Runtime | 人员/手机目标与重叠分块检测候选；YOLOX保留兼容 | 锁定2025年ONNX导出及SHA，模型卡与同期官方code/weights声明Apache-2.0；不等同新版Large704 |
 | IoU 高低分关联 | 当前镜头匿名轨迹 | 本应用规则；不称为完整 ByteTrack 或员工身份 |
 | OpenCV YuNet + SFace | 人脸检测、五点对齐、模板匹配 | opencv/opencv_zoo，对应模型目录分别为MIT、Apache-2.0 |
 | Qwen3-VL 4B + Ollama | 手机使用、安全帽、疑似拍摄复核 | QwenLM/Qwen3-VL；本地运行，不调用云模型 |
@@ -39,7 +39,7 @@ Python 3.12，安装 `requirements.txt`。Windows显卡在独占环境安装 `re
 
 ```powershell
 python edge/server.py --data D:/MicroiData/Vision/media `
-  --model D:/MicroiData/Vision/models/yolox_s.onnx `
+  --model D:/MicroiData/Vision/models/rfdetr_large.onnx `
   --face-models D:/MicroiData/Vision/models `
   --api https://api.example.com --tenant tenant1 `
   --signing-key-file D:/MicroiData/Vision/private/signing.key `
@@ -74,7 +74,7 @@ NVIDIA节点验证驱动和NVENC后可用 `--encoder nvenc` 加快录像转换�
 浏览器也可播放管理员提供的不含摄像头凭据的 HTTPS HLS/WHEP 入口；必须启用相应 CORS。
 WHEP 需要完整 ICE 连通性与 HTTPS 信令，不能只凭一个播放 URL 宣称海康设备已接通。
 
-手机默认使用“平台 HTTPS 中继”，节点仅出站连接，无需公网端口。页面本身仍须可信HTTPS和摄像头授权；手机里的 `127.0.0.1` 指手机自身。
+手机优先使用平台已登记并经 Bootstrap 验证的 HTTPS 节点；未登记时回退平台 HTTPS 中继，中继节点只需出站连接。用户显式选择中继时保留该选择。页面本身仍须可信HTTPS和摄像头授权；手机里的 `127.0.0.1` 指手机自身。
 
 管理员通过Microi原生访问密钥能力创建有到期日的节点凭据：`scopes` 为 `page:open`、`api-engine:run`；`allowedApiEngineKeys` 只允许 `platform-vision-edge-relay`，不授予表单读写；允许页面与回跳页面为当前视觉工作台，表名范围仅登记 `mci_vision_edge_job`。由实际用户自己的DiyToken创建，不共用本机节点的凭据。MCP需先获取规范化授权摘要，再以相同载荷及摘要创建；用户已授权配置时由AI完成该工具闭环。
 
@@ -115,7 +115,7 @@ Precision/Recall/F1、身份 FAR/FRR、未知占比、P50/P95/P99、离岗次数
 ## 免费商用与训练边界（v1.9.1）
 
 所选模型可全部在本地运行，无需购买模型授权；部署仍须保留各组件许可证及通知。
-RF-DETR仅选择这里锁定的Large导出，不能把其它PML规格或InsightFace非商用预训练权重自动替换进来。
+RF-DETR使用这里锁定的legacy Large 560 ONNX导出。`tile-small-v2`表示小目标分块规则，并不是Small模型规格；文件名也不能作为新版规格的依据。同期官方说明Base/Large代码与COCO预训练权重均为Apache-2.0，当前Nano/Small/Medium/Large也不是“仅Large可免费商用”；其它PML规格或InsightFace非商用预训练权重不能自动替换。固定来源与溯源边界见`THIRD-PARTY-NOTICES.md`。
 许可依据与权重SHA在`models.lock.json`，Qwen3-VL-4B-Instruct官方模型卡标明Apache-2.0。
 CUDA/cuDNN属于免费使用的厂商运行库，不声称它们是开源模型。
 
@@ -133,7 +133,7 @@ CPU用于协议与模型验证，多路实时识别应在目标GPU做延迟和�
 1. 在数据盘准备`runtime/models`、`runtime/media`、`runtime/ollama-models`和私有配置目录。
 2. 按`models.lock.json`下载并校验RF-DETR Large、YuNet、SFace；Ollama模型固定为已核验的Qwen digest。
 3. 只读挂载`private/node.json`、`streams.json`、`mediamtx.yml`和两个secret文件。不要把Windows DPAPI密文直接复制给Linux。
-4. CPU运行`docker compose up -d --build`。CUDA先构建依赖基底`docker build -t microi-vision-node:1.9.0 .`，再运行`docker compose -f compose.yaml -f compose.cuda.yaml up -d --build`。
+4. CPU运行`docker compose up -d --build`。CUDA先构建依赖基底`docker build -t microi-vision-node:1.9.8 .`，再运行`docker compose -f compose.yaml -f compose.cuda.yaml up -d --build`。
 5. 检查`/health`的detector/providers/identityModelReady/relayOnline，随后用真实签名帧、私有录像和当前租户完成业务验收。仅容器healthy不能证明模型准确率。
 
 `node.json`示例（均为节点自身部署配置，不增加吾码API环境变量）：
@@ -161,3 +161,12 @@ CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用�
 管理员在唯一活动默认策略的 `ExampleVideosJson` 明确登记的录像，允许本租户已登录用户播放和创建自己的识别会话。直连节点使用当前 DiyToken 从固定平台接口读取白名单；中继由平台重新计算白名单并注入受信身份上下文。浏览器自报 owner、Actor 或共享标志不授予权限，普通上传和删除仍严格属于原用户；人脸图库保持原有私有授权。
 
 只有配置中列出的 Ready 媒体可共享，不遍历全库、不自动公开客户素材。NAS迁移仅由运维导入指定示例的 analysis/playback 文件和校验索引，保留 asset ID 与 owner，不复制整库、密钥或人脸资料。原始录像向 FileServerBak 公有桶的备份是独立、明确授权的操作，不能把上述登录播放票据当作原片已公开的证据。
+
+
+## 可信时间轴与独立快脸定位
+
+新时间轴需要配套应用接口、字段和已登记HTTPS节点；正式H264媒体属于FileServerBak权威公开对象，节点按授权Range和分块SHA计算，不永久复制整片。固定每1秒媒体游标连续分析，默认准确率优先等待已分析区段；流畅预览的未知区段不计统计。单帧窗口、连续序号、原PTS不因慢CPU改成播放时钟跳点。身份/私有图库仍由原授权桥控制，行为是原帧异步候选，不写正式违规。
+
+`/face-locations` 是独立快脸定位API：当前DiyToken、仅登记HTTPS直连、640像素/1MiB、单原生线程/无等待队列。YuNet实例独立于RF和身份提取器；繁忙429，取消等本次原生计算退出再放锁。返回VisionFaceLocations/1专用签名绑定的脸框和原采样摘要，不输出人体、员工身份、向量、裁剪或统计。手机最多单在途2Hz，使用同帧轻量纹理跟随；未检出脸不能宣告无人。
+
+NAS逐模型诊断的YuNet约63–70ms不含鉴权网络或与RF并发，RF单全幅约9.89–15.61s；YOLOX诊断存在机械误框与真人漏检，不能默认替换RF来追速度。独立准确率、手机温控、真实并发时延和目标设备播放须分别验收。

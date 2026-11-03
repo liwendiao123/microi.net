@@ -4,7 +4,7 @@
 
 | 组件/权重 | 许可依据 | 使用范围 |
 |---|---|---|
-| RF-DETR Large | https://github.com/roboflow/rf-detr （Apache-2.0） | 本工程锁定的Large规格；不包括其它PML规格 |
+| RF-DETR legacy Large 560 ONNX | [固定导出模型卡](https://huggingface.co/onnx-community/rfdetr_large-ONNX/blob/4988fbacee4aa815e43c2e0666377ab26bddf1e8/README.md)、[同期官方权重许可](https://github.com/roboflow/rf-detr/blob/855cef052661d50557cbbb867147b071f0a12498/README.md#license)（Apache-2.0） | 固定486217143字节、SHA256 `3dded29a94ddaf3835a5c982a243f8f4aec7da22d47a0c8c690ba7d7fb658d6a`；不等同新版Large704 |
 | RT-DETR / RT-DETRv2 | https://github.com/lyuwenyu/RT-DETR （Apache-2.0） | 对照候选 |
 | YOLOX | https://github.com/Megvii-BaseDetection/YOLOX （Apache-2.0） | 兼容旧节点 |
 | YuNet | https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE （MIT） | 人脸检测 |
@@ -17,6 +17,7 @@
 | FFmpeg | https://ffmpeg.org/legal.html | 本节点使用的imageio-ffmpeg构建含GPL组件；交付相应二进制时保留其许可、对应源码获取方式及版权声明 |
 
 CUDA/cuDNN是NVIDIA免费使用的厂商运行库，遵循其分发条款；不能将其表述为开源软件。
+该ONNX仓库于2025年3月创建，固定revision模型卡声明Apache-2.0；同期官方配置的Large为DINOv2 base骨干、560输入，README记载Large128M。模型卡没有提供原始PyTorch文件SHA和导出脚本，因此不声称已逐tensor验证原始检查点身份。`tile-small-v2`是小目标分块算法名，不代表Small规格。当前官方Nano/Small/Medium/Large检测模型均声明Apache-2.0，许可不只限Large；训练图片及标注权利仍须另核。
 本方案未使用InsightFace非商用预训练权重，也不把第三方数据集的开源代码许可推断为其图片、标注或模型的商用许可。
 
 这些许可允许所述部署路线不另购模型授权，但不代表模型在客户场景已经达到90%，也不替代客户素材和员工模板的授权。

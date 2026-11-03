@@ -15,6 +15,11 @@ from io import BytesIO
 import rtdetr
 import rfdetr
 from behavior_jobs import BehaviorJobs,BehaviorJobError
+from timeline_service import TimelineService
+from timeline_faces import TimelineFaces
+from face_locations import FaceLocations,FaceLocationError
+from timeline_jobs import TimelineError
+from remote_media import MediaReadError
 from urllib.parse import urlsplit
 
 EXPECTED_YOLOX='c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063'
@@ -24,7 +29,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.7'
+NODE_VERSION='1.9.8'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -35,6 +40,9 @@ REVIEW_LOCK=asyncio.Lock()
 REVIEW_FRAMES={}
 MEDIA_SEGMENTS={}
 BEHAVIOR_JOBS=None
+TIMELINE_SERVICE=None
+FACE_LOCATIONS=None
+FAST_FACE_DETECTOR=None
 
 @contextmanager
 def db():
@@ -116,7 +124,9 @@ async def readable_media(asset_id,owner,request):
     return dict(row)
 
 def load_model():
-    global SESSION,FACE_DETECTOR,FACE_RECOGNIZER
+    global SESSION,FACE_DETECTOR,FACE_RECOGNIZER,FAST_FACE_DETECTOR
+    # 与NAS逐模型基准一致；快脸线程不让OpenCV再隐式展开一组宿主CPU线程。
+    cv2.setNumThreads(1)
     model=CONFIG['model']
     with model.open('rb') as weight:digest=hashlib.file_digest(weight,'sha256').hexdigest()
     known={**YOLOX_MODELS,rtdetr.MODEL_SHA256:rtdetr.MODEL_KEY,rfdetr.MODEL_SHA256:rfdetr.MODEL_KEY}
@@ -138,6 +148,8 @@ def load_model():
             with (face_root/name).open('rb') as weight:
                 if hashlib.file_digest(weight,'sha256').hexdigest()!=digest:raise RuntimeError('人脸模型SHA-256不匹配')
         FACE_DETECTOR=cv2.FaceDetectorYN.create(str(face_root/'face_detection_yunet_2023mar.onnx'),'',(320,320),.9,.3,100)
+        # 快定位使用独立实例，不能并发更改身份提取器的输入大小。
+        FAST_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(face_root/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
         FACE_RECOGNIZER=cv2.FaceRecognizerSF.create(str(face_root/'face_recognition_sface_2021dec.onnx'),'')
 
 def extract_faces(encoded,detections=None,include_crops=False):
@@ -192,16 +204,17 @@ def extract_faces(encoded,detections=None,include_crops=False):
     return faces
 
 
-def detect_visible_faces(image):
+def detect_visible_faces(image,detector=None):
     """仅返回当帧脸位置；不生成特征、不匹配身份，也不保存原始人脸。"""
-    if FACE_DETECTOR is None:return []
+    detector=detector if detector is not None else FACE_DETECTOR
+    if detector is None:return []
     height,width=image.shape[:2];scale=min(1.,640/width,640/height)
     scaled_width=max(1,round(width*scale));scaled_height=max(1,round(height*scale))
     # 有界、保比例的CPU检测与人体模型独立，正面近景不再依赖先检出全身。
     canvas=np.zeros((640,640,3),np.uint8)
     canvas[:scaled_height,:scaled_width]=cv2.resize(image,(scaled_width,scaled_height))
-    FACE_DETECTOR.setInputSize((640,640))
-    _,found=FACE_DETECTOR.detect(canvas)
+    detector.setInputSize((640,640))
+    _,found=detector.detect(canvas)
     faces=[]
     if found is None:return faces
     for row in found[:30]:
@@ -261,9 +274,21 @@ async def signed_backend(request,payload):
     observation=json.dumps(payload,ensure_ascii=False,separators=(',',':'));signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),observation.encode(),hashlib.sha256).digest()).decode()
     if request.scope.get('vision_relay_actor'):
         return {'__backend':{'Action':payload['action'],'Observation':observation,'Signature':signature}}
+    return await direct_backend(payload,observation,signature,request.headers['authorization'])
+
+
+async def timeline_backend(owner,context,payload):
+    # 时间轴已通过固定API签发的Grant核验授权；私有模板仅送同一租户现有原子，不转经浏览器。
+    payload.update(owner=owner,tenant=CONFIG['tenant'],wallTimeMs=round(time.time()*1000),model='opencv-sface-2021dec')
+    raw=json.dumps(payload,ensure_ascii=False,separators=(',',':'),allow_nan=False)
+    signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),raw.encode(),hashlib.sha256).digest()).decode()
+    return await direct_backend(payload,raw,signature,context['authorization'])
+
+
+async def direct_backend(payload,observation,signature,authorization):
     engine='platform-vision-runtime' if payload['action']=='CaptureFaces' else 'platform-vision-monitor'
-    async with httpx.AsyncClient(timeout=30) as client:
-        r=await client.post(CONFIG['api']+'/apiengine/'+engine,headers={'Authorization':request.headers['authorization'],'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
+    async with httpx.AsyncClient(timeout=30,follow_redirects=False,trust_env=False) as client:
+        r=await client.post(CONFIG['api']+'/apiengine/'+engine,headers={'Authorization':authorization,'osclient':CONFIG['tenant'],'apiengine':'1'},json={'Action':payload['action'],'Observation':observation,'Signature':signature})
     if payload['action']=='CaptureFaces':
         # 身份/签名/协议错误不能被归档容错吞掉。旧接口没有结构化分类时保持拒绝。
         if r.status_code in (401,403):raise HTTPException(r.status_code,'人脸归档身份或权限校验失败')
@@ -486,10 +511,13 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def lifespan(app):
-    global BEHAVIOR_JOBS
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS
     init_storage();load_model()
+    if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
+    TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable))
+    await TIMELINE_SERVICE.jobs.start()
     relay_task=None
     if CONFIG.get('relay_credential'):
         from relay import Relay
@@ -497,6 +525,8 @@ async def lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        if FACE_LOCATIONS is not None:await FACE_LOCATIONS.close();FACE_LOCATIONS=None
+        await TIMELINE_SERVICE.jobs.close();TIMELINE_SERVICE=None
         await BEHAVIOR_JOBS.close();BEHAVIOR_JOBS=None
         maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
         if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
@@ -567,7 +597,33 @@ async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('de
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports'))}
+    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct'}
+
+def timeline_service(request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'远程录像时间轴需要已登记的 HTTPS 直连节点')
+    if TIMELINE_SERVICE is None:raise HTTPException(503,'时间轴服务尚未启动')
+    return TIMELINE_SERVICE
+
+@app.post('/timeline-jobs')
+async def create_timeline_job(request:Request):
+    service=timeline_service(request);owner=await identity(request);body=await bounded_json(request,4096)
+    try:
+        result=await service.submit(owner,body,getattr(request.state,'renewed_token',None) or request.headers.get('authorization',''))
+        return JSONResponse(result,status_code=202,headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+    except MediaReadError as error:raise HTTPException(400,str(error))
+
+@app.get('/timeline-jobs/{job_id}')
+async def read_timeline_job(job_id:str,request:Request):
+    service=timeline_service(request);owner=await identity(request)
+    try:return JSONResponse(service.jobs.read(owner,job_id),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+
+@app.delete('/timeline-jobs/{job_id}')
+async def cancel_timeline_job(job_id:str,request:Request):
+    service=timeline_service(request);owner=await identity(request)
+    try:return JSONResponse(service.jobs.cancel(owner,job_id),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
 
 @app.get('/streams')
 async def streams(request:Request):
@@ -601,6 +657,15 @@ async def gateway(token:str,stream_id:str,resource:str,request:Request):
     if len(r.content)>32*1024**2:raise HTTPException(502,'监控流片段超限')
     if r.status_code!=200:raise HTTPException(502,'监控源暂无可播放画面')
     return Response(r.content,media_type=r.headers.get('content-type','application/octet-stream'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+@app.post('/face-locations')
+async def face_locations(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'快速人脸定位需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if FACE_LOCATIONS is None:raise HTTPException(503,'快速人脸定位尚未就绪')
+    body=await bounded_json(request,1024*1024+1024)
+    try:return JSONResponse(await FACE_LOCATIONS.locate(owner,body),headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
 
 @app.post('/detect')
 async def detect(request:Request):
