@@ -13,7 +13,7 @@ namespace Microi.net
     internal sealed class ExplicitImportObject
     {
         internal long Size;
-        internal string ETag, VersionId, Sha256;
+        internal string ETag, VersionId, Sha256, ContentType;
     }
 
     // 此边界用于真实 SDK 与故障夹具，调用者不能提供自由存储提供商或目的端。

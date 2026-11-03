@@ -15,15 +15,17 @@ namespace Microi.net
         private readonly Stream _source;
         private readonly long _length;
         private readonly CancellationToken _cancellationToken;
+        private readonly bool _requireFullLength;
         private long _position;
 
-        public BoundedReadStream(Stream source, long length, CancellationToken cancellationToken)
+        public BoundedReadStream(Stream source, long length, CancellationToken cancellationToken, bool requireFullLength = false)
         {
             _source = source ?? throw new ArgumentNullException(nameof(source));
             if (!source.CanRead) throw new ArgumentException("源流不可读。", nameof(source));
             if (length < 0) throw new ArgumentOutOfRangeException(nameof(length));
             _length = length;
             _cancellationToken = cancellationToken;
+            _requireFullLength = requireFullLength;
         }
 
         public long BytesRead => _position;
@@ -43,6 +45,7 @@ namespace Microi.net
             if (_position >= _length) return 0;
             count = (int)Math.Min(count, _length - _position);
             var read = _source.Read(buffer, offset, count);
+            if (_requireFullLength && count > 0 && read == 0) throw new EndOfStreamException("对象源流提前结束。");
             _position += read;
             return read;
         }
@@ -60,6 +63,7 @@ namespace Microi.net
             if (_position >= _length) return 0;
             count = (int)Math.Min(count, _length - _position);
             var read = await _source.ReadAsync(buffer, offset, count, linked.Token).ConfigureAwait(false);
+            if (_requireFullLength && count > 0 && read == 0) throw new EndOfStreamException("对象源流提前结束。");
             _position += read;
             return read;
         }

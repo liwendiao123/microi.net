@@ -15,6 +15,22 @@ namespace Microi.net
 {
     public partial class MicroiHDFSMinIO : IExplicitPublicImportPromotionStore
     {
+        // SDK7可能先调用GET流回调、再解析失败状态。条件读取失败必须在回调前截断，
+        // 避免把412/403等XML错误正文作为新对象开始上传。错误不携带URL或供应商正文。
+        private sealed class ExplicitImportConditionalReadHandler : System.Net.Http.DelegatingHandler
+        {
+            internal ExplicitImportConditionalReadHandler(System.Net.Http.HttpMessageHandler transport) { InnerHandler = transport; }
+            protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+            {
+                var response = await base.SendAsync(request, token).ConfigureAwait(false);
+                if (request.Method == System.Net.Http.HttpMethod.Get && request.Headers.Contains("If-Match") && !response.IsSuccessStatusCode)
+                {
+                    response.Dispose(); throw new InvalidOperationException("PrivateUploadConditionalSourceReadRejected");
+                }
+                return response;
+            }
+        }
+
         public Task<DosResult> PromoteVerifiedPublicImportAsync(OsClientSecret storage, string tenant, string operatorId,
             string sourceBinding, string publicOrigin, JObject verified, IMicroiLockLease lease,
             Func<Task> revalidate, Func<JObject, CancellationToken, Task<JObject>> anonymousReadback, CancellationToken token)
@@ -72,7 +88,30 @@ namespace Microi.net
                 && !System.Text.RegularExpressions.Regex.IsMatch(source.VersionId, @"\A[A-Za-z0-9._~-]{1,256}\z"))
                 throw new InvalidOperationException("PrivateUploadExplicitVersionUnsupported");
             if (!string.IsNullOrWhiteSpace(source.VersionId) && source.VersionId != "null") from.WithVersionId(source.VersionId);
-            return client.CopyObjectAsync(new CopyObjectArgs().WithBucket(bucket).WithObject(key).WithCopyObjectSource(from), token);
+            // 大录像不依赖一次长时间无响应的服务端COPY；固定源版本条件GET，交给SDK有界multipart PUT。
+            // 这是预先选择的传输路径，绝不在COPY响应未知后自动覆盖重试；原状态机仍全量验目标SHA。
+            return source.Size > 128L * 1024 * 1024
+                ? StreamExplicitImportObjectAsync(client, sourceBucket, sourceKey, source, bucket, key, token)
+                : client.CopyObjectAsync(new CopyObjectArgs().WithBucket(bucket).WithObject(key).WithCopyObjectSource(from), token);
+        }
+
+        /// <summary>按已核实ETag/版本流式传输大对象；短源在multipart提交前抛出，整片不进入内存。</summary>
+        private static Task StreamExplicitImportObjectAsync(IMinioClient client, string sourceBucket, string sourceKey,
+            ExplicitImportObject source, string bucket, string key, CancellationToken token)
+        {
+            var mime = string.IsNullOrWhiteSpace(source.ContentType) ? "application/octet-stream" : source.ContentType;
+            if (!System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(mime, out _))
+                throw new InvalidOperationException("PrivateUploadExplicitSourceMimeInvalid");
+            var get = new GetObjectArgs().WithBucket(sourceBucket).WithObject(sourceKey).WithMatchETag(source.ETag)
+                .WithHeaders(new Dictionary<string, string> { ["If-Match"] = source.ETag })
+                .WithCallbackStream(async (stream, cancellation) => {
+                    using var bounded = new BoundedReadStream(stream, source.Size, cancellation, requireFullLength: true);
+                    await client.PutObjectAsync(new PutObjectArgs().WithBucket(bucket).WithObject(key)
+                        .WithObjectSize(source.Size).WithStreamData(bounded).WithContentType(mime), cancellation).ConfigureAwait(false);
+                    if (bounded.BytesRead != source.Size) throw new InvalidOperationException("PrivateUploadExplicitSourceShortRead");
+                });
+            if (!string.IsNullOrWhiteSpace(source.VersionId) && source.VersionId != "null") get.WithVersionId(source.VersionId);
+            return client.GetObjectAsync(get, token);
         }
 
         internal sealed class ExplicitImportSdk : IExplicitImportBackend
@@ -98,7 +137,7 @@ namespace Microi.net
             public async Task<ExplicitImportObject> HashObject(string bucket, string key, long expectedSize, CancellationToken token)
             {
                 var stat = await Stat(bucket, key, token).ConfigureAwait(false); if (stat == null) return null;
-                var value = new ExplicitImportObject { Size = stat.Size, ETag = stat.ETag, VersionId = stat.VersionId };
+                var value = new ExplicitImportObject { Size = stat.Size, ETag = stat.ETag, VersionId = stat.VersionId, ContentType = stat.ContentType };
                 if (stat.Size != expectedSize || string.IsNullOrWhiteSpace(stat.ETag)) return value;
                 using var hash = SHA256.Create(); long count = 0;
                 // SDK 7 的 GetObjectArgs.BuildRequest 不调用父类条件头构建，显式 Headers 才进入实际 GET 签名。

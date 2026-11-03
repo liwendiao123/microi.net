@@ -1106,7 +1106,7 @@ namespace Microi.net
         /// </summary>
         private static HttpClient CreateCopyHttpClient(HttpMessageHandler transport)
         {
-            return new HttpClient(new MinioCopyContentTypeHandler(transport))
+            return new HttpClient(new MinioCopyContentTypeHandler(new ExplicitImportConditionalReadHandler(transport)))
             {
                 Timeout = Timeout.InfiniteTimeSpan
             };

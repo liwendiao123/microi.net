@@ -135,7 +135,7 @@ public sealed class ExplicitPublicImportSdkTests
     }
 
     // 合成源只按请求块返回零字节；计数和固定摘要独立断言，绝不分配整个512MiB原片。
-    private sealed class BoundedZeroStream(long size) : Stream
+    private sealed class BoundedZeroStream(long size, int maxRead = 65536) : Stream
     {
         private long position;
         public long BytesRead => position;
@@ -149,7 +149,7 @@ public sealed class ExplicitPublicImportSdkTests
         public override int Read(Span<byte> buffer)
         {
             MaximumReadRequest = Math.Max(MaximumReadRequest, buffer.Length);
-            Assert.True(buffer.Length <= 65536, "实际流读取请求不得超过64KiB");
+            Assert.True(buffer.Length <= maxRead, "实际流读取请求不得超过约定缓冲上限");
             var count = (int)Math.Min(buffer.Length, size - position);
             buffer[..count].Clear(); position += count; return count;
         }
@@ -220,6 +220,82 @@ public sealed class ExplicitPublicImportSdkTests
         Assert.Equal("hash-etag", actual.ETag); Assert.Equal("immutable-hash-v1", actual.VersionId);
         Assert.Equal(1, wire.Gets); Assert.True(wire.Heads >= 2);
         Assert.Equal(size, wire.Source.BytesRead); Assert.Equal(65536, wire.Source.MaximumReadRequest);
+    }
+
+    private sealed class MultipartTransferWire(long size, bool rejectSource = false) : HttpMessageHandler
+    {
+        public readonly BoundedZeroStream Source = new(size, 64 * 1024 * 1024);
+        public int Gets, Parts, Completed, Initiated, Copies;
+        public long UploadedBytes;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            HttpResponseMessage Xml(string value) => new(HttpStatusCode.OK)
+                { RequestMessage = request, Content = new StringContent(value, Encoding.UTF8, "application/xml") };
+            if (request.Method == HttpMethod.Head || request.Method == HttpMethod.Get)
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    Gets++; Assert.Equal(VerifiedETag, Header(request, "If-Match").Trim('"'));
+                    Assert.Equal("?versionId=immutable-stream-v1", request.RequestUri!.Query);
+                    if (rejectSource) return new(HttpStatusCode.PreconditionFailed) { RequestMessage = request,
+                        Content = new StringContent("<Error><Code>PreconditionFailed</Code><Message>fixture</Message></Error>") };
+                }
+                var content = request.Method == HttpMethod.Get ? (HttpContent)new DirectStreamContent(Source) : new ByteArrayContent([]);
+                content.Headers.ContentLength = size; content.Headers.ContentType = new MediaTypeHeaderValue("video/mp4");
+                content.Headers.LastModified = DateTimeOffset.Parse("2026-11-03T00:00:00Z", CultureInfo.InvariantCulture);
+                var response = new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = content };
+                response.Headers.ETag = new EntityTagHeaderValue("\"" + VerifiedETag + "\"");
+                response.Headers.TryAddWithoutValidation("x-amz-version-id", "immutable-stream-v1"); return response;
+            }
+            Assert.Equal("/" + TargetBucket + "/" + TargetKey, request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Post && request.RequestUri.Query.Contains("uploads"))
+            {
+                Initiated++; Assert.Equal("video/mp4", Header(request, "Content-Type"));
+                return Xml("<InitiateMultipartUploadResult><Bucket>explicit-public</Bucket><Key>itdos/import/clip.mp4</Key><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>");
+            }
+            if (request.Method == HttpMethod.Put)
+            {
+                if (request.Headers.Contains("x-amz-copy-source")) Copies++;
+                Assert.Contains("partNumber=", request.RequestUri.Query); Assert.False(request.Headers.Contains("x-amz-copy-source"));
+                Assert.InRange(request.Content!.Headers.ContentLength!.Value, 1, 64L * 1024 * 1024);
+                UploadedBytes += request.Content.Headers.ContentLength.Value; Parts++;
+                await request.Content.CopyToAsync(Stream.Null, token);
+                var result = new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
+                result.Headers.ETag = new EntityTagHeaderValue("\"part-" + Parts + "\""); return result;
+            }
+            Assert.Equal(HttpMethod.Post, request.Method); Assert.Contains("uploadId=", request.RequestUri.Query); Completed++;
+            return Xml("<CompleteMultipartUploadResult><Location>fixture</Location><Bucket>explicit-public</Bucket><Key>itdos/import/clip.mp4</Key><ETag>\"finished\"</ETag></CompleteMultipartUploadResult>");
+        }
+    }
+
+    [Fact]
+    public async Task LargeTransferUsesConditionalVersionedGetAndBoundedMultipartInsteadOfLongCopy()
+    {
+        const long size = 128L * 1024 * 1024 + 17;
+        var wire = new MultipartTransferWire(size); using var http = Transport(wire); using var sdk = Sdk(http);
+        var source = Source("immutable-stream-v1"); source.Size = size; source.ContentType = "video/mp4";
+        await MicroiHDFSMinIO.CopyExplicitImportObjectAsync(sdk, SourceBucket, SourceKey, source, TargetBucket, TargetKey, default);
+        Assert.Equal(1, wire.Gets); Assert.Equal(1, wire.Initiated); Assert.True(wire.Parts > 1); Assert.Equal(1, wire.Completed);
+        Assert.Equal(0, wire.Copies); Assert.Equal(size, wire.UploadedBytes); Assert.Equal(size, wire.Source.BytesRead);
+    }
+
+    [Fact]
+    public async Task LargeTransferSourcePreconditionFailureMakesNoDestinationUpload()
+    {
+        var wire = new MultipartTransferWire(128L * 1024 * 1024 + 17, rejectSource: true); using var http = Transport(wire); using var sdk = Sdk(http);
+        var source = Source("immutable-stream-v1"); source.Size = wire.Source.Length; source.ContentType = "video/mp4";
+        await Assert.ThrowsAnyAsync<Exception>(() => MicroiHDFSMinIO.CopyExplicitImportObjectAsync(sdk, SourceBucket, SourceKey, source, TargetBucket, TargetKey, default));
+        Assert.Equal(0, wire.Initiated); Assert.Equal(0, wire.Parts); Assert.Equal(0, wire.Completed);
+    }
+
+    [Fact]
+    public async Task ExactLengthWrapperRejectsShortStreamForBothSdkReadPaths()
+    {
+        using var a = new BoundedReadStream(new MemoryStream([1, 2]), 3, default, requireFullLength: true);
+        var bytes = new byte[3]; Assert.Equal(2, a.Read(bytes, 0, 3)); Assert.Throws<EndOfStreamException>(() => a.Read(bytes, 0, 1));
+        using var b = new BoundedReadStream(new MemoryStream([1, 2]), 3, default, requireFullLength: true);
+        Assert.Equal(2, await b.ReadAsync(bytes, 0, 3)); await Assert.ThrowsAsync<EndOfStreamException>(() => b.ReadAsync(bytes, 0, 1));
     }
 
     // 第一页只有普通文件，保留证明放第二页；必须先完整枚举，任何删除都不能提前发生。
