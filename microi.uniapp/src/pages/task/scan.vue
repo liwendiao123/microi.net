@@ -19,7 +19,7 @@
           <view class="task-card__top">
             <view class="index-mark"><text>{{ index+1 }}</text></view>
             <view class="task-heading"><text>{{ item.KehuMC || item.ShebeiMC || '售后任务' }}</text><text>{{ item.ShouhouFWBH || '暂无任务编号' }}</text></view>
-            <text class="status-pill" :class="taskStateClass(item.Zhuangtai)">{{ item.Zhuangtai }}</text>
+            <text class="status-pill" :class="taskStateClass(item.Zhuangtai)">{{ taskStateLabel(item.Zhuangtai) }}</text>
           </view>
           <view class="device-info">
             <view><text>设备名称</text><text>{{ item.ShebeiMC || '-' }}</text></view>
@@ -64,6 +64,7 @@
 </template>
 
 <script>
+import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
@@ -81,6 +82,7 @@ export default {
   onShow(){this.currentUser=getUser()||{};if(this.deviceId.trim())this.loadTasks()},
   onUnload(){clearTimeout(this.searchTimer)},
   methods:{
+    taskStateLabel(value){return taskStateLabel(value)},
     taskStateClass,formatTime:formatDateTime,
     processAccess(item){return taskScanProcessAccess(item,this.currentUser)},
     canProcessDevice(item){return this.processAccess(item).allowed},

@@ -38,7 +38,7 @@
 							<text class="hero-title">{{ primaryTitle }}</text>
 							<text class="hero-meta">{{ heroMeta }}</text>
 						</view>
-						<text v-if="statusText" class="status-pill" :class="statusClass">{{ statusText }}</text>
+						<text v-if="statusText" class="status-pill" :class="statusClass">{{ statusLabel }}</text>
 					</view>
 					<view v-if="heroMetrics.length" class="metric-row"
 						:style="{ gridTemplateColumns: `repeat(${heroMetrics.length}, minmax(0, 1fr))` }">
@@ -397,6 +397,7 @@
 </template>
 
 <script>
+import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 	import {
@@ -1427,6 +1428,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			statusText() {
 				return this.detail[this.preset.statusField] || ''
+			},
+			statusLabel() {
+				return this.key === 'tasks' ? taskStateLabel(this.statusText) : this.statusText
 			},
 			heroMeta() {
 				const value = this.detail[this.preset.metaField]

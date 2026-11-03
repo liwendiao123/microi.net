@@ -91,6 +91,7 @@
             :item="taskCardItem(item)" :index="index"
             contact-label="安装联系人" phone-label="安装联系人电话"
             :actions="taskRowActions(item)" :state-class="taskStateClass(item.state)"
+            :state-label="taskStateLabel(item.state)"
             @open="openTask" @phone="callPhone" @action="triggerTaskRowAction"
           />
         </view>
@@ -157,6 +158,7 @@
 </template>
 
 <script>
+import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { findMenu, formatDateTime, openForm, scanDevice } from '@/platform/business-runtime.js'
@@ -323,6 +325,7 @@ export default {
   },
   methods: {
     taskStateClass,
+    taskStateLabel(value) { return taskStateLabel(value) },
     async bootstrap(restored) {
       // 先确定当前任务菜单，再读取同一菜单的筛选定义，避免并发失败分支覆盖有效菜单上下文。
       await this.loadTaskCreatePermission()

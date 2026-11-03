@@ -266,6 +266,7 @@
 </template>
 
 <script>
+import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { V8, getToken, getUser, post } from '@/utils/request.js'
@@ -1101,7 +1102,8 @@ export default {
     statusOptionLabel(value) {
       const field = this.field(this.config.statusField)
       const option = (field?.options || []).find((item) => String(item.value) === String(value))
-      return option?.label ?? String(value ?? '')
+      const label = option?.label ?? String(value ?? '')
+      return this.key === 'tasks' ? taskStateLabel(label) : label
     },
     async refresh() {
       this.refreshing = true
@@ -1159,7 +1161,7 @@ export default {
       const value = this.config.statusField
         ? this.configuredFieldValue(row, this.config.statusField)
         : ''
-      return value === '-' ? '' : value
+      return value === '-' ? '' : this.key === 'tasks' ? taskStateLabel(value) : value
     },
     getStatusClass(row) {
       const statusText = String(this.getStatus(row))

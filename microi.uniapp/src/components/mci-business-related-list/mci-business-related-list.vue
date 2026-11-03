@@ -243,6 +243,7 @@
       <template v-else-if="moduleKey === 'tasks'">
         <mci-task-card v-for="(row, index) in displayedRows" :key="row.Id || index"
           :item="taskCardRow(row)" :index="index" :state-class="taskStatusClass(row)"
+          :state-label="taskStateLabel(row.Zhuangtai || row.state)"
           :contact-label="config.contactLabel" :phone-label="config.phoneLabel"
           :actions="rowActions(row)" @open="openDetail" @phone="callPhone" @action="triggerRowAction" />
       </template>
@@ -534,6 +535,7 @@ import { V8, getUser, post } from '@/utils/request.js'
 import MciBusinessCard from '@/components/mci-business-card/mci-business-card.vue'
 import MciTaskCard from '@/components/mci-task-card/mci-task-card.vue'
 import { hydrateTaskCardRows, normalizeTask } from '@/utils/xjy-task.js'
+import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import MciNativeField from '@/components/mci-native-field/mci-native-field.vue'
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import {
@@ -2698,6 +2700,7 @@ export default {
       if (/接单|服务|验收|评价|处理中/.test(state)) return 'status-pill--doing'
       return 'status-pill--todo'
     },
+    taskStateLabel(value) { return taskStateLabel(value) },
     rowActions(row) {
       if (this.readonlyList) return []
       if (this.relatedFormTarget) {

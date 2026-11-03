@@ -14,7 +14,7 @@
         <view class="hero-band__main">
           <view class="hero-band__type"><text>{{ shortType }}</text></view>
           <view class="hero-band__copy"><text class="hero-band__title">{{ task.customer || '售后服务任务' }}</text><text class="hero-band__no">{{ task.no || '暂无任务编号' }}</text></view>
-          <text class="hero-band__status" :class="taskStateClass(task.state)">{{ task.state || '状态未知' }}</text>
+          <text class="hero-band__status" :class="taskStateClass(task.state)">{{ taskStateLabel(task.state) || '状态未知' }}</text>
         </view>
         <view class="hero-band__meta"><view><text>{{ task.type || '-' }}</text><text>服务类型</text></view><view><text>{{ task.serviceUser || '待领取' }}</text><text>服务人员</text></view><view><text>{{ completedDeviceCount }}/{{ devices.length }}</text><text>设备完成</text></view></view>
       </view>
@@ -102,7 +102,7 @@ import { canEditMenuRecord } from '@/platform/menu-permission.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
-import { buildTaskTimeline, formatTaskLoadError } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { buildTaskTimeline, formatTaskLoadError, taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import {
   hasTaskPermission,
   loadServiceUsers,
@@ -235,6 +235,7 @@ export default {
   onUnload() { clearTimeout(this.userSearchTimer) },
   methods: {
     taskStateClass,
+    taskStateLabel(value) { return taskStateLabel(value) },
     async consumeCardAction() {
       const buttonId = this.pendingCardAction
       this.pendingCardAction = ''

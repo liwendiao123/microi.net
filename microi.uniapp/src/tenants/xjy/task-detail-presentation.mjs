@@ -7,6 +7,12 @@ export const TASK_TIMELINE_STATES = Object.freeze([
   '已结束'
 ])
 
+// 验收状态保留后端原值用于筛选和权限判断，所有任务入口共用商家侧展示名称。
+export function taskStateLabel(state) {
+  const value = String(state || '')
+  return value === '待客服验收' ? '待商家验收' : value
+}
+
 export function formatTaskLoadError(error) {
   const detail = String(error && error.message || '任务加载失败').trim()
   const taskMissing = Number(error && error.code) === 2 || /NoExistData/i.test(detail)
@@ -21,7 +27,7 @@ export function buildTaskTimeline(task = {}, formatTime = (value) => value || ''
   const evaluationEnabled = options.evaluationEnabled !== false
   const reachedPostService = currentIndex >= 2 || !!task.finishTime || !!task.ShangjiaYSSJ || !!task.KehuYSSJ || !!task.PingjiaSJ
   const endedTime = task.PingjiaSJ || (currentIndex === 5 ? (task.ShangjiaYSSJ || task.finishTime || task.KehuYSSJ) : '')
-  const steps = TASK_TIMELINE_STATES.map((name) => ({ name, active: false, skipped: false, current: false, time: '' }))
+  const steps = TASK_TIMELINE_STATES.map((name) => ({ name: taskStateLabel(name), active: false, skipped: false, current: false, time: '' }))
 
   for (let index = 0; index <= 1; index += 1) {
     steps[index].active = currentIndex >= index
