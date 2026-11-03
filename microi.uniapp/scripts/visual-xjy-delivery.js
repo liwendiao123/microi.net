@@ -1727,9 +1727,9 @@ function buildMockResponse(request) {
   return { Code: 1, Data: [], DataCount: 0 };
 }
 
-async function installApiMock(cdp) {
+async function installApiMock(cdp, responder = null) {
   cdp.on('Fetch.requestPaused', async (event) => {
-    const response = buildMockResponse(event.request || {});
+    const response = responder ? responder(event.request || {}) : buildMockResponse(event.request || {});
     const gate = customerListGate;
     const body = parsePostData((event.request || {}).postData);
     const table = body.ModuleEngineKey || body.FormEngineKey || body.TableName || '';
@@ -3022,7 +3022,10 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+module.exports = { getFreePort, createStaticServer, findBrowser, connectCdp, waitForDebugger,
+  installApiMock, setLoggedInState, waitForSelector, waitForExpression, delay };
+
+if (require.main === module) main().catch((error) => {
   console.error(error && error.stack ? error.stack : error);
   process.exitCode = 1;
 });

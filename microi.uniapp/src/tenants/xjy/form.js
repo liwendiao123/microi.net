@@ -1,4 +1,5 @@
 import { resolveOrderStatus } from './order-status.mjs'
+import { faultAssignmentParams, FAULT_ASSIGNMENT_COMMAND } from './fault-assignment.mjs'
 import { openPdfFile } from '@/platform/pdf-file.js'
 import { PROPOSAL_PDF_ACTION, proposalPdfPresentation, exportProposalPdf } from './proposal-pdf.mjs'
 import {
@@ -2026,6 +2027,16 @@ export function createState() {
 }
 
 export async function initialize(context) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
+    if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
+    // 指派页每次打开使用本次操作者与当前时间，不能沿用上一轮指派的审计值。
+    // 这些值用于表单默认展示；提交仍只传业务白名单，由接口按 DiyToken 重算最终审计。
+    if (context.mode !== 'View') {
+      const actor = getUser() || {}
+      context.patchForm({ AssignedBy: actor.Id || '', AssignedName: actor.Name || '', AssignedAt: currentTimestamp() })
+    }
+    return
+  }
   initializeAfterSalesDefaults(context)
   await refreshInstallationSelectorVisibility(context)
   if (isTerminationForm(context) && context.mode === 'Add' && !context.state.terminationInitialized) {
@@ -2376,6 +2387,10 @@ export async function runPresentationAction(context, action) {
 }
 
 export function getFieldPresentation(context, field) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign' &&
+    String(field?.Name || '').toLowerCase() === 'assignuserphone') {
+    return { readonly: true }
+  }
   if (isAfterSalesForm(context)) {
     const name = String(field?.Name || '').toLowerCase()
     const adding = context.mode === 'Add' && !context.rowId
@@ -3163,6 +3178,11 @@ export async function handleFieldChange(context, payload) {
 }
 
 export async function beforeSubmit(context) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
+    if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
+    const params = faultAssignmentParams(context.rowId, context.form, context.menuId)
+    return { ...params, FaultCommand: FAULT_ASSIGNMENT_COMMAND }
+  }
   if (isDeviceFaultForm(context)) {
     // 电话可能是后台只读快照；显式提交本次联动后的当前值，未换人则保留原记录。
     return Object.fromEntries((context.state.deviceFaultPersonnelFields || []).map(name => [name, context.form[name]]))

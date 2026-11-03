@@ -981,7 +981,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 							menuId: this.menuId,
 							moduleEngineKey: this.moduleEngineKey,
 							tableChildAuth: this.tableChildAuth,
-							timeoutMs: 8000
+							timeoutMs: 8000,
+							isCurrent: () => loadId === this.formLoadId
 						}),
 						initializeTenantForm(this.tenantFormContext())
 					])

@@ -102,7 +102,7 @@ import { V8, getUser } from '@/utils/request.js'
 import { readFormRecord } from '@/platform/configured-read-api.mjs'
 import { formatFieldValue, openForm } from '@/platform/business-runtime.js'
 import { normalizeUploadItems, publicAssetUrl } from '@/platform/display.js'
-import { fieldDisplayValue } from '@/platform/native-form.js'
+import { fieldDisplayValue, hydrateNativeFormOptions } from '@/platform/native-form.js'
 import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileDetailPreset, loadModuleViewManifest } from '@/platform/view-manifest.js'
@@ -284,6 +284,14 @@ export default {
         }
         this.row = rowResult.Data || {}
         this.preset = compileDetailPreset(manifest) || {}
+        const definition = this.config.definition
+        const record = this.row
+        await hydrateNativeFormOptions(definition, record, {
+          menuId: this.config.menuId,
+          moduleEngineKey: this.config.menu?.ModuleEngineKey,
+          timeoutMs: 8000,
+          isCurrent: () => this.config.definition === definition && this.row === record
+        })
         this.metricValues = await loadViewMetricValues(this.preset.metrics || [], {
           form: this.row,
           user: getUser() || {},

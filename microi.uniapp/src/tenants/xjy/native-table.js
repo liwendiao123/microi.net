@@ -3,6 +3,7 @@ import { callApiEngine, findMenu } from '@/platform/business-runtime.js'
 import { parseJson } from '@/platform/native-form.js'
 import { addTaskDevices } from '@/utils/xjy-task.js'
 import { casePhotoField } from './case-form.mjs'
+import { saveFaultAssignment } from './fault-assignment.mjs'
 
 const AFTER_SALES_PHOTO_MENU_ID = 'd9ed1fb9-1770-46e8-9662-31399aeece67'
 const AFTER_SALES_PHOTO_FIELDS = {
@@ -81,6 +82,10 @@ export async function loadFormRecord(context = {}) {
 }
 
 export async function saveFormRecord(context = {}) {
+  if (String(context.tableName || '').toLowerCase() === 'diy_xjy_iot_fault' &&
+    context.values?.FaultCommand === 'xjy-iot-fault-assign') {
+    return saveFaultAssignment(context, callApiEngine)
+  }
   const values = Object.fromEntries(Object.entries(context.values || {})
     .filter(([name]) => !ORDER_DRAFT_OMITTED_FIELDS.has(name.toLowerCase())))
   return draftRecordAction(context, 'DraftSave', { Form: values })
