@@ -1,7 +1,7 @@
 # 先构建固定 CPU 依赖基底；CUDA 12/cuDNN 9 适配现有 NVIDIA Turing 等硬件。
-ARG CPU_IMAGE=microi-vision-node:1.9.7
+ARG CPU_IMAGE=microi-vision-node:1.9.8
 FROM ${CPU_IMAGE}
 USER root
 RUN pip uninstall -y onnxruntime && pip install --no-cache-dir "onnxruntime-gpu[cuda,cudnn]==1.24.4"
-COPY server.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py /app/
+COPY server.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py /app/
 USER 10001:10001

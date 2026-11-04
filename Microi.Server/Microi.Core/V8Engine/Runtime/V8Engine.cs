@@ -109,6 +109,15 @@ namespace Microi.net
             "Microi.net.IoTDownlinkPolicy",
             "Microi.net.V8TenantContext",
             "Microi.net.V8TrustedExecutionContext",
+            // 固定文件任务只能由鉴权控制面入队；不能用 CLR 直调伪造 owner 或认领上下文。
+            "Microi.net.PrivateUploadBackgroundTaskService",
+            "Microi.net.IPrivateUploadTaskRuntime",
+            "Microi.net.PrivateUploadTaskRuntime",
+            "Microi.net.BackgroundTaskService",
+            "Microi.net.BackgroundTaskStore",
+            "Microi.net.V8McpLogic",
+            "Microi.net.CompletedPublicUploadProofProvider",
+            "Microi.net.ICompletedPublicUploadProofProvider",
             "Microi.net.ManagedStorageAdmissionRuntime",
             // Storage credentials and native scheduler dispatch are not editable-V8 capabilities.
             "Microi.net.PublicResourceOffloadRuntime",

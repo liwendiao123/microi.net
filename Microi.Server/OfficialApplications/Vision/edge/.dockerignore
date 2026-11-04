@@ -7,3 +7,11 @@
 !rtdetr.py
 !rfdetr.py
 !launch.py
+!behavior_jobs.py
+!remote_media.py
+!range_bridge.py
+!timeline_jobs.py
+!timeline_service.py
+!timeline_behavior.py
+!timeline_faces.py
+!face_locations.py

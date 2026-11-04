@@ -467,7 +467,7 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 `Vision.Edge.SigningKey` 是租户与节点共享的签名秘密，已有节点必须复用原值，不能为第二台节点随意覆盖。页面出现“行为模型未配置”或行为能力关闭，表示该能力尚未启用；仍需分别检查基础人员识别、身份模型与中继状态，不能把它等同于整个服务故障。
 
-本机另做过专用安全帽模型的诊断：官方 DAMO 权重转换为自有 ONNX，纯 CPU 2 线程，4 张诊断图单张约 297–369 ms，进程峰值约 779 MiB；蓝帽样本与 2 张无人负例通过，裸头样本漏检。这只证明轻量专用模型值得继续验证，不能由 Qwen 的慢速推断全部视觉模型都不可运行。该候选未在群晖实测，未达到 90% 验收，也没有进入当前部署包。
+本机另做过专用安全帽模型的诊断：官方 DAMO 权重转换为自有 ONNX，纯 CPU 2 线程，4 张诊断图单张约 297–369 ms，进程峰值约 779 MiB；蓝帽样本检出，裸头样本漏检，另外两张无可评价头部的图未出现帽子框。其中一张含腿部，不能算作“无人”真值。两个可评价头部只检出一个，这组旧诊断图不能充当独立验收集。它说明轻量专用模型可以继续评估，不能由 Qwen 的慢速推断全部视觉模型都不可运行。该候选未在群晖实测，未达到 90% 验收，也没有进入当前部署包。
 
 ### 部署前准备
 
@@ -481,7 +481,7 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 #### 手机直连与反向代理
 
-需要手机直连 NAS 时，在 DSM 的反向代理中配置证书有效的 HTTPS 来源。本次 DSM 专用方案预定 `https://hub.microi.net:1806` → `http://127.0.0.1:1807` → 容器 `61502`；通用准备器的默认环回端口仍为 `61507`，不能混用。`1806` 是待现场确认的反代配置，不代表公网已开放：先核对已有规则、端口与防火墙，再保存并回读。Ollama、媒体管理端口、RTSP 凭据和节点签名均不对外暴露。
+手机直连 NAS 使用证书有效的 HTTPS。现场已实际验证 `https://hub.microi.net:1806` → `http://127.0.0.1:1807` → 容器 `61502` 的健康、证书、匿名鉴权与平台来源 CORS；这不代替模型精度或手机验收。通用准备器默认环回端口仍为 `61507`，不能混用。其它安装应按实际域名、端口和防火墙配置。Ollama、媒体管理端口、RTSP 凭据和节点签名均不对外暴露。
 
 反代实际可达后，把完整 HTTPS 地址保存到普通 **系统设置 → 开发配置 → 视觉服务地址**，再在视觉页面选择“已登记节点直连”并检测。节点的当前租户、API 来源及允许的页面来源仍须正确，不能靠关闭证书校验或放宽来源解决连接失败。反代规则创建、地址保存和真实手机播放/识别应分别回读；HTTPS 中继继续作为另一个连接选项。
 
@@ -490,6 +490,16 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 **群晖 DS1821+：**官方处理器为 Ryzen V1500B，4 核 8 线程、2.2 GHz，该 SKU 没有集成 GPU；厂商公布的最大内存为 32 GB。现场安装的 48 GB 应以 DSM 识别与稳定性测试为准，不能由容量推导模型吞吐量或多路容量。[群晖规格](https://global.download.synology.com/download/Document/Hardware/ProductSpec/DiskStation/21-year/DS1821%2B/cht/Product_Spec_DS1821%2B_cht.pdf)、[AMD 型号表](https://www.amd.com/content/dam/amd/en/documents/products/embedded/ryzen/v1000-family-product-brief.pdf)
 
 通用基础部署不运行 Qwen；DSM 离线三服务方案连接本地 Instruct 后可提交异步候选。安全帽、玩手机和可见拍摄仍没有该 NAS 的独立准确率验收，不宣称逐帧实时。人员检测不等待行为结果，行为保留原帧时刻；排队、超时、取消和未知分别记录。CPU 延迟、内存及单路覆盖率须先实测，再决定是否扩大使用；需要加速时可评估局域网 GPU 主机，全程可本地运行。[Ollama CPU 部署说明](https://docs.ollama.com/docker)
+
+2026-11-03 的现场诊断中，修复 Ollama 只读模型目录缺少 `manifests` 后，一次蓝色安全帽候选任务运行到约 290 秒仍未产生分类结果，随后取消该任务；这不是行为识别验收通过。当前不能向 DS1821+ 承诺安全帽、玩手机或拍摄可用，更不能由内存容量推断准确率。基础人员和快速脸框须与行为模型分开验收。
+
+### 可信公开录像时间轴的升级条件
+
+下方编排固定到已发布并核验摘要的节点 1.9.8，不能仅替换前端就声称具备 v1.9.11 时间轴。公开对象证明从 API 8.8.8 起提供；大录像经有请求时限的网关上传、校验和登记时，应升级 API 8.8.9 及支持 `PrivateFileOperation/1` 的 MCP，使用可恢复后台任务。管理员须登记已经完成且公开回读成功的 FileServerBak H264 对象。当前商城发布链尚未投影 `ServerMinVersion` 安装门禁，须核验实际 API 版本和能力。现场 NAS 已升级至 1.9.8，但节点更新不等于录像、图库和行为已验收。部署包与辅助脚本使用下方逐字节核验过的固定下载信息，不使用浮动 latest。
+
+正式媒体位于 FileServerBak；NAS节点只按需读取受授权对象块，用有界内存计算，不永久导入全片。时间轴首版需要已登记 HTTPS 直连，Ollama/MediaMTX仍仅内部访问。手机只播放一个视频并显示同PTS结果；固定每1秒连续分析，默认等待已分析区段，可在播放栏切换流畅预览。未知时段不计有效统计，不能延长旧框。默认单帧窗口，不把协议8帧上限当作弱CPU推荐批量。
+
+人员推理、范围读取和行为复核必须在实际NAS分别测量；内存足够、health ready或模型已配置都不证明实时或90%准确率。历史报告、图库改名与准入核验也要分别回读，未填写录像发生时间时不判断历史邀请时段违规。
 
 ### 通用完整 CPU 编排（默认两个服务）
 
@@ -502,7 +512,7 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 name: ${MICROI_VISION_PROJECT:?Run preparation first}
 services:
   vision:
-    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400
     platform: linux/amd64
     restart: unless-stopped
     labels:
@@ -577,30 +587,32 @@ services:
 
 ```sh
 set -eu
-mkdir microi-vision-tools-1.9.7
-cd microi-vision-tools-1.9.7
+mkdir microi-vision-tools-1.9.8-r1
+cd microi-vision-tools-1.9.8-r1
 curl -fL https://microi.net/downloads/vision/prepare-nas.sh -o prepare-nas.sh
 curl -fL https://microi.net/downloads/vision/import-nas.sh -o import-nas.sh
 printf '%s\n' \
-  '6f37ca3841adf9fb174fcf0a7f819398fb5c3073f25bbbc1bf7cb841b32949b6  prepare-nas.sh' \
-  'f9e06641ff5376b17be07a116e9fdc47b58bec66700f18d0553b797bb0675234  import-nas.sh' | sha256sum -c -
+  '1a587343ab2d9fa9298fa52eb1d3a26b6efe71d0065b171c77bf661a7d431d91  prepare-nas.sh' \
+  '81969e3629e3294e6ff2d069fb405050f33dc4e1a5094c26bf4eb01e18fa7a7b  import-nas.sh' | sha256sum -c -
 ```
 
-脚本下载并逐文件核验已发布的[服务器部署包 v1.9.7](https://file.microi.net/itdos/official/vision/deployment/1.9.7/202611/microi-vision-server-1_9_7.zip)（54,443 字节），包内含 `deploy.py`、固定模型清单、README、第三方通知和节点构建源码。部署包 SHA-256：
+脚本下载并逐文件核验已发布的[服务器部署包 v1.9.8-r1](https://file.microi.net/itdos/official/vision/deployment/1.9.8-r1/202611/microi-vision-server-1_9_8-r1.zip)（80,498 字节），包内含 `deploy.py`、固定模型清单、README、第三方通知和节点构建源码；13 个节点运行模块及依赖清单与已发布镜像逐字节一致。部署包 SHA-256：
 
 ```text
-f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105
+ada2b760476629b02711b1335887657a167bed4a9d8d7f1782ce7bfc8f664f72
 ```
 
 #### 2. 准备配置和模型
 
-`/volume1/docker` 须已存在；`/volume1/docker/microi-vision` 与 `/volume1/docker/microi-vision-installer-1.9.7` 须尚未存在。脚本会依次询问 API、租户、页面来源，再隐藏输入两项凭据，下载并核对固定模型。已有安装会停止，不覆盖配置；已部署的用户应保留原目录和模型，按升级流程处理，不能直接再次运行首次安装命令。
+`/volume1/docker` 须已存在；`/volume1/docker/microi-vision` 与 `/volume1/docker/microi-vision-installer-1.9.8-r1` 须尚未存在。脚本会依次询问 API、租户、页面来源，再隐藏输入两项凭据，下载并核对固定模型。已有安装会停止，不覆盖配置；已部署的用户应保留原目录和模型，按升级流程处理，不能直接再次运行首次安装命令。
 
 ```sh
 sudo sh ./prepare-nas.sh prepare
 ```
 
 准备完成后尚未启动常驻服务。仅模型下载中断、且安装配置已经通过校验时，用 `sudo sh ./prepare-nas.sh fetch-models` 继续；其它失败先保留现场排查，不删除目录后盲目重装。
+
+部署包 1.9.8-r1 保持原 1.9.8 节点镜像，修复首次初始化时未同时创建 `runtime/ollama-models/manifests` 和 `manifests-v2` 的问题。正常运行仍只读挂载模型目录；已有安装不会由首次初始化命令覆盖。升级前应先核对实际目录与模型清单，保留 `blobs` 及两个清单目录；不能删除模型重新下载来掩盖目录缺失。
 
 #### 3. 检查基础编排
 
@@ -641,9 +653,18 @@ curl --fail --silent --show-error http://127.0.0.1:61507/health
 
 随后用实际手机打开原平台 HTTPS 视觉页面，验证默认手机摄像头、前后切换、暂停/后台释放，再上传私有录像检查播放、跟随框、默认全画面与可选工位。手机不连接自身的 `127.0.0.1`。持续使用的温控、真实监控接入及模型准确率分别验收。
 
-### DSM 离线三服务编排（1.9.7） {#vision-nas-dsm}
+### DSM 离线三服务编排（1.9.8） {#vision-nas-dsm}
 
 这条路径用于已完成受控离线资料准备的 NAS：根目录固定为 `/volume1/docker/microi-vision`，实际安装在其 `deployment/` 下。它与上方通用两服务安装二选一，不对已有用户目录覆盖初始化。
+
+1. 首次准备受控离线资料：3 个 ONNX、5 个 Ollama blob 和安装器，逐文件核验大小/SHA；已有密钥单独进入受限 `private-input/`，不进入公有 ZIP。固定 Instruct alias，不能用未知来源的同名 `qwen3-vl:4b`。
+2. 在新安装根目录运行经核验的初始化器，读回完整成功回执；目录已存在或中断时先保留，按下方故障排查判断，不覆盖密钥或重新初始化。
+3. 运行与当前安装回执匹配的最终化/升级工具，验证项目、配置和镜像摘要，取得固定运行 Compose 后创建常驻项目。已部署用户保留模型、私有配置和数据，只升级本安装的节点，不能重新创建一套同队列实例。
+
+下方完整编排使用已正式发布并独立回读的 1.9.8 CPU 镜像。现场已从 1.9.7 升级至 1.9.8，原模型、私有配置、安装标识与数据保留，没有重跑首次初始化；快速脸框的有限诊断不等于行为、录像播放或准确率验收。一次性离线任务属于定向交付，不在通用 ZIP 内；没有完整材料时使用上方通用准备器。常驻编排不能独立下载模型或生成私密配置，准备回执是启动前提。
+
+<details>
+<summary>故障排查：DSM 旧内核与一次初始化中断的安全恢复</summary>
 
 1. 受控离线资料包含原初始化包、3 个 ONNX、5 个 Ollama blob；已有密钥单独进入受限 `private-input/`，不放进公有 ZIP。模型必须逐文件校验大小与 SHA-256，固定 Instruct alias，不能改用未知来源的同名 `qwen3-vl:4b`。
 2. 本次 DSM 已用兼容的 `incoming/patch-1.9.6-dsm1/compose.offline-init-dsm1.yaml` 创建初始化容器。它没有生成成功回执，第五个模型 projector 只写入 480,247,808 字节；原失败原因仍未知，不能因停止就认定 OOM，也不能清空目录重跑初始化。
@@ -654,7 +675,11 @@ curl --fail --silent --show-error http://127.0.0.1:61507/health
 
 DSM 若报 `NanoCPUs can not be set`，说明容器请求中仍带 CFS 配额。该 NAS 的兼容编排不使用 `cpus/cpu_quota/cpu_period`。曾出现编辑器显示新值、重新打开仍载入旧 `cpus` 的情况；应退出重开核对持久化内容，必要时用独立新项目直接导入已校验 YAML，不能仅凭编辑器可见文本认定已生效。
 
-下方为可复制的完整运行编排，供已有离线配置对照。两个变量须使用恢复回执中的 `project` 与 `installationId`，仅是安装标识；未完成的旧初始化不保证存在 `.env`。本次 finalizer 生成的 `compose.nas-1.9.7.yaml` 已写入同一组实际标识，可直接导入，不依赖 `.env`。不要改成另一个项目名启动重复实例，也不要启动旧 `compose.yaml` 或尚未固定镜像的模板。
+恢复与最终化现已取得现场成功回执：8 项模型共 3,858,609,027 字节校验完成，原安装器/配置未修改，中继关闭；常驻节点随后已实际运行。原复制中断原因仍 Unknown，不归因为 OOM。这个恢复脚本只适用于它验证过的中断点，不能作为任意旧安装的通用覆盖工具。
+
+</details>
+
+下方为可复制的完整运行编排，供已有离线配置升级对照。两个变量须使用恢复回执中的 `project` 与 `installationId`，仅是安装标识；未完成的旧初始化不保证存在 `.env`。此前 finalizer 生成的 `compose.nas-1.9.7.yaml` 已写入实际标识，但仍固定旧镜像，不能称其为新版编排。将下方内容另存为 `compose.nas-1.9.8.yaml` 时，保留相同标识、容器名及全部挂载，仅在原项目内更新 `vision`；不创建重复项目，不重建 `behavior/media`，不启动旧 `compose.yaml` 或未固定镜像的模板。
 
 <details>
 <summary>展开 DSM 三服务完整编排（CPU、绝对路径、日志轮转）</summary>
@@ -674,7 +699,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400
     platform: linux/amd64
     restart: unless-stopped
     labels: {microi.vision.installation: "${MICROI_VISION_INSTALLATION:?Use initialized installation}"}
@@ -747,15 +772,15 @@ services:
 
 `cpu_shares` 只控制争用时的相对权重，不是 CPU 使用率硬上限。保留 vision 4 GiB、behavior 6 GiB、media 256 MiB 内存上限；检测单并发、ONNX intra-op 为 4 线程、行为作业单并发，Ollama 同时只加载一个模型、最多等待一项。Ollama 单次推理线程仍自动选择，不将其描述为“限两线程”。 本次 DSM 已明确警告 `PIDs limit discarded`，因此编排保留的 `pids_limit` 在该 NAS 上没有实际强制生效；不能将其列为有效隔离保障，支持该控制器的其它宿主仍可执行此限制。[Docker 资源约束](https://docs.docker.com/engine/containers/resource_constraints/)
 
-此恢复方案的新配置 `node.nas-resume.json` 使用 `behavior_mode=candidate`、`behavior_gpu_layers=0` 和已校验的 Instruct 摘要；模型目录在运行时只读。NAS 不挂载中继凭据，也不启动中继轮询，防止与现有节点争抢共享队列。因此此路径预期 `relayOnline=false`，与上方中继安装的健康口径不同。健康须核对 `nodeVersion=1.9.7`、`ready=true`、`identityModelReady=true`、`behaviorModelConfigured=true` 和 `behaviorMode=candidate`，然后再做真实单帧检测和一个候选任务；仅配置了模型不等于模型已成功输出。
+此恢复方案的新配置 `node.nas-resume.json` 使用 `behavior_mode=candidate`、`behavior_gpu_layers=0` 和已校验的 Instruct 摘要；模型目录在运行时只读。NAS 不挂载中继凭据，也不启动中继轮询，防止与现有节点争抢共享队列。因此此路径预期 `relayOnline=false`，与上方中继安装的健康口径不同。升级后健康须核对 `nodeVersion=1.9.8`、`ready=true`、`identityModelReady=true`、`behaviorModelConfigured=true` 和 `behaviorMode=candidate`，再验证已登录的 `/capabilities` 新时间轴/快脸能力、真实单帧检测和一个候选任务；仅配置了模型不等于模型已成功输出。
 
-当前已完成初始化、断点恢复与最终固定镜像的 Linux 夹具和 Compose 语法校验。DSM 已实际创建兼容初始化容器，但出现部分模型复制后停止；恢复成功、正式三服务就绪和 CPU 推理耗时仍须分别取得现场回执。Compose 退出码 0 不等于初始化器成功，PID 限制也未在该 NAS 强制生效。反代 `1806 → 1807 → 61502` 仍须现场保存、证书和鉴权回读，不能把编排准备完成描述为公网已部署。
+现场已完成初始化恢复与最终化回执读回，三服务已创建，1.9.7 CPU 节点及 HTTPS 反代健康、身份模型、candidate 配置已验证。完整检测单帧曾耗时约 20.5 秒；随后 18 次独立模型诊断测得 YuNet 63–70 ms、YOLOX-S 589–1024 ms、RF 全幅 9.89–15.61 s。YOLOX 存在真实误框/漏检，未替代默认 RF；RF 也未达到独立准确率验收。该结果不包含三模型并发、Range 解码或行为复核，不证明实时和 90%。
 
 ### 接入监控、普通 Linux 与 GPU 部署
 
 没有监控时保留初始空清单，录像上传和手机入口仍可用。接海康等设备时，由运维在 `runtime/private/mediamtx.yml` 的 `paths` 写入实际 RTSP 来源与凭据，在 `runtime/private/streams.json` 登记同名路径、名称及授权角色/用户；保留自动生成的媒体内部读账号，内部来源为 `http://media:8888`。凭据不传给浏览器。优先配置 H.264；MediaMTX 不会自动将 H.265 转码，需要时另行配置并验收受控转码。
 
-普通 Linux 若已有 Python 3.11+，可下载并核验同一部署包，按包内 README 使用 `deploy.py init` → `fetch-models`，然后 `docker compose up -d`；默认无需导入行为模型。CUDA 入口为 `init --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7-cuda@sha256:23664e306400ccdf3272b0b7e906ecac0f8c98e7c3876ef370f5290eb0f4a37a'`，需 NVIDIA 驱动、Container Toolkit 和 Compose 2.30+；CPU 使用上方固定摘要。不要仅替换镜像而遗漏 GPU 设备配置。接入与验收细节见[视觉引擎文档](../system-engine/vision-engine.md)及包内 README。
+普通 Linux 若已有 Python 3.11+，可下载并核验同一部署包，按包内 README 使用 `deploy.py init` → `fetch-models`，然后 `docker compose up -d`；默认无需导入行为模型。CUDA 入口为 `init --provider cuda --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8-cuda@sha256:d3f809efe72558f40c5e31e8a763b9f4f3a3b3579eeaf8b65f843060332a7f27'`，需 NVIDIA 驱动、Container Toolkit 和 Compose 2.30+；CPU 使用上方固定摘要。不要仅替换镜像而遗漏 GPU 设备配置。接入与验收细节见[视觉引擎文档](../system-engine/vision-engine.md)及包内 README。
 
 ### 可选：下载并注册本地行为模型
 
@@ -773,7 +798,7 @@ sudo sh ./import-nas.sh
 
 导入前先检查权重字节与 SHA-256，缺失或错误会停止，不启动行为服务。显式导入只启动本项目 `behavior` profile，临时允许模型目录写入，正常完成或捕获失败后检查并恢复只读；断电或强杀后，须按绝对项目路径使用主编排 `--profile behavior up -d --no-deps behavior`，并核对 `/models` 只读。固定注册官方 Instruct GGUF、视觉投影器和 `qwen3-vl-instruct` renderer，别名为 `microi-qwen3-vl:4b-instruct-hf`。`behavior-import.json` 记录真实模型摘要；**导入成功不会启用行为判断，也不是准确率回执**。导入后常驻服务才变为三个。
 
-v1.9.5 起支持单并发异步候选任务，v1.9.7 保留这项能力。安全帽、手机使用和可见拍摄保留原帧时间，显示“疑似／需复核”，不计正式违规。候选评估和正式验收是两种状态；启用候选不能伪造 `Validated`，也不能将排队、超时或未知改成正常。人员定位、人脸框与工位流程不等待大模型；图库自动采集另外受当前租户管理员授权约束，详见[视觉引擎文档](../system-engine/vision-engine.md)。
+v1.9.5 起支持单并发异步候选任务，v1.9.8 保留这项能力并接入可信录像原帧时间轴。安全帽、手机使用和可见拍摄保留原帧时间，显示“疑似／需复核”，不计正式违规。候选评估和正式验收是两种状态；启用候选不能伪造 `Validated`，也不能将排队、超时或未知改成正常。人员定位、人脸框与工位流程不等待大模型；图库自动采集另外受当前租户管理员授权约束，详见[视觉引擎文档](../system-engine/vision-engine.md)。
 
 ### 准确率、许可与备份
 
@@ -783,9 +808,9 @@ v1.9.5 起支持单并发异步候选任务，v1.9.7 保留这项能力。安全
 
 锁定的 RF-DETR Large、SFace、官方 Qwen3-VL Instruct 为 Apache-2.0，YuNet、Ollama、MediaMTX 为 MIT，无需另购这些权重的商业授权。保留包内 `licenses/THIRD-PARTY-NOTICES.md` 及实际分发义务；镜像 FFmpeg 构建含 GPL 组件，CUDA/cuDNN 另遵守 NVIDIA 条款，不将其它受限权重替换进来。
 
-升级前记录固定镜像摘要，停止本项目写入后备份 Compose、`.env`、`deployment.json`、整个 `runtime/` 和导入/验收回执；安装目录内 `input-secrets/` 同样按秘密管理。Ollama 必须备份整个 `runtime/ollama-models`，包括 `blobs` 与 `manifests-v2`。新版本验收后再替换摘要，失败恢复原编排与配套配置，保留媒体数据；不执行 `down -v` 或全局清理。
+升级前记录固定镜像摘要，停止本项目写入后备份 Compose、`.env`、`deployment.json`、整个 `runtime/` 和导入/验收回执；安装目录内 `input-secrets/` 同样按秘密管理。Ollama 必须备份整个 `runtime/ollama-models`，包括 `blobs`、`manifests` 与 `manifests-v2`。新版本验收后再替换摘要，失败恢复原编排与配套配置，保留媒体数据；不执行 `down -v` 或全局清理。
 
-目前已验证 Linux 初始化权限、现有目录保护及编排配置语法；这些检查不代表 DS1821+ 真机、手机温控、多路容量或 90% 准确率已通过。
+目前已验证 Linux 初始化权限、现有目录保护、编排语法，以及上述 DS1821+ 实际初始化/健康/逐模型诊断；手机温控、多路容量、行为分类及独立 90% 准确率仍未通过。
 
 ## 🔧 Docker 手动编排部署 {#docker-手动编排部署}
 

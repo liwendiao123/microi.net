@@ -25,10 +25,10 @@ sudo python3 deploy.py init \
   --tenant your-tenant \
   --origin https://pc.example.com \
   --provider cpu \
-  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
+  --image 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400'
 ```
 
-CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7-cuda@sha256:23664e306400ccdf3272b0b7e906ecac0f8c98e7c3876ef370f5290eb0f4a37a`。
+CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8-cuda@sha256:d3f809efe72558f40c5e31e8a763b9f4f3a3b3579eeaf8b65f843060332a7f27`。
 
 命令以隐藏输入接收当前租户的**节点受限访问密钥**。自动化安装可用
 `--relay-key-file /已受保护目录/relay.key`，文件内容不进入命令参数或日志。
@@ -38,6 +38,13 @@ CUDA 镜像：`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9
 否则其它节点会失效；轮换密钥须按全部节点统一迁移计划执行。
 初始化只接受明确的空目录，不覆盖存量配置；Linux root 负责将媒体写入权限及秘密读取
 权限限定给 UID/GID 10001。不要把 Windows DPAPI 密文复制为 Linux 的 `relay.key`。
+
+部署包 `1.9.8-r1` 修复首次安装的 Ollama 清单目录准备：`init` 在模型卷挂载只读前，
+同时创建 `runtime/ollama-models/manifests` 与 `manifests-v2`。Ollama 0.40.13 会访问
+这两个目录；仅有新清单不代表模型枚举一定成功。固定路径若为文件或链接即拒绝，已存在
+的普通目录、模型、别名和私密文件不被覆盖或递归改权限。此修订不更换节点 1.9.8 镜像、
+模型权重或准确率门槛；存量非空安装仍不能重新执行 `init`，应先备份并核对实际缺失目录，
+再做受控维护，不通过重装覆盖已有数据。
 
 管理员通过 Microi MCP 原生访问密钥能力创建节点凭据：`scopes` 为 `page:open`、
 `api-engine:run`，引擎仅允许 `platform-vision-edge-relay`，限定当前工作台页面及
@@ -58,7 +65,8 @@ NAS 中继模式不需要在浏览器填写 NAS 内网地址，节点连接所�
 sudo python3 deploy.py fetch-models --root /opt/microi-vision
 ```
 
-默认只下载 RF-DETR Large、YuNet、SFace。
+默认只下载当前锁定的 RF-DETR、YuNet、SFace；RF-DETR 的兼容文件名仍为
+`rfdetr_large.onnx`，不可仅凭该历史文件名推断模型规模或更换权重。
 逐个核对大小和 SHA-256，已正确下载的文件复用；错误的既有文件保留并报错，不自动替换。
 网络中断后运行原命令可继续断点下载；旧 `--only vision` 参数仍可用。
 离线服务器可事先把核验一致的文件放到工具生成的对应目录，命令会复用这些文件。
@@ -79,10 +87,20 @@ curl --fail --silent http://127.0.0.1:61507/health
 但本工具不会重写旧 Compose/节点配置，也不会停止已经运行的行为服务；旧安装保留原编排，
 升级须先备份并显式审核差异，不能把下载新版准备器当作已完成迁移。
 
-健康回读须核对 `ready=true`、实际 `providers`、`identityModelReady=true` 和
-`relayOnline=true`；只看到 HTTP 200 或容器 healthy 不等于当前租户已经连接。
-手机通过原平台可信 HTTPS 页面和中继连接，不访问手机自身的 `127.0.0.1`。
+健康回读须核对 `ready=true`、实际 `providers`、`identityModelReady=true`；使用中继时
+另核对 `relayOnline=true`，使用直连时核对已登记 HTTPS 地址的鉴权请求和实际能力。
+只看到 HTTP 200 或容器 healthy 不等于当前租户已经连接。
+手机通过可信 HTTPS 页面连接中继或已登记的节点 HTTPS 反向代理，不访问手机自身的 `127.0.0.1`。
 行为和媒体服务没有主机公网端口，节点仅映射主机环回 61507。
+
+节点 1.9.8 的快速人脸定位与按需录像时间线要求应用 1.9.11，并使用已登记 HTTPS 直连；
+中继不会自动具备这些新接口。可信媒体目录从平台 8.8.8 起提供，媒体完成、全文校验和
+公开发布等长操作的异步接续要求平台 8.8.9 及支持 `PrivateFileOperation/1` 的 MCP/CLI。
+安装前以实际发布与能力回读为准，不能把本包说明当作平台 8.8.9 已部署或任务已完成的证明。
+公开示例的正式存储和播放来源仍为
+当前租户 SaaS `FileServerBak` 的受信 MinIO 对象，节点只做有界 Range 读取与分析，不把
+迁移目录当作正式原片库。快速脸框只作定位显示，不替代人员统计、身份核验或归档证据。
+部署配置与模型就绪不等于目标 NAS 已完成真实播放、推理性能或 90% 准确率验收。
 
 ## 4. 配置监控源
 
@@ -142,6 +160,12 @@ sudo docker compose --project-directory /opt/microi-vision -f /opt/microi-vision
 显示“疑似/需复核”；候选不能变成确证违规、处罚或正式准确率达标。模型连通/加载、
 实际候选输出和正式验收是不同状态。
 
+DS1821+ 无 GPU 的实际复测中，补齐旧 `manifests` 目录后，一次固定 Instruct 候选已
+从排队进入执行，但观察到 290 秒仍未产生分类结果，随后明确取消。此次只证明目录修复
+消除了该次快速 `ModelNotReady` 故障，**不能称行为模型已可用或准确率已通过**；取消
+回执也不证明 Ollama 原生计算瞬间停止。人员与快速人脸的通过回执不能替代安全帽、玩手机
+或拍摄复核；这台 NAS 的候选耗时需要单独验收，不应把 Qwen 作为逐帧实时检测承诺。
+
 尚未导入/连接的默认 `node.json` 不调用行为模型。人员/人脸可推理不等于安全帽、玩手机、拍摄已达标；
 “存在手机”也不是“玩手机”。当前镜头看不清的头部、手机和身份必须保留未知。
 普通监控画面不能证明手机实际按下快门，拍摄标签只能定义为可见拍摄动作。
@@ -170,7 +194,7 @@ sudo docker compose --project-directory /opt/microi-vision -f /opt/microi-vision
 `--gpu-layers` 是目标硬件测试后确定的运行参数，16 仅为命令形式示例，不是容量保证。
 默认保留原配置 `node.before-behavior.json`，回滚时先停止本编排节点，再恢复原配置并重建。
 升级同样先备份私有配置和媒体数据，不使用 `docker compose down -v`。
-Ollama 备份须覆盖整个 `runtime/ollama-models`（包括 `blobs` 与 `manifests-v2`），
+Ollama 备份须覆盖整个 `runtime/ollama-models`（包括 `blobs`、`manifests` 与 `manifests-v2`），
 不能只保存 GGUF 或假定清单仍在旧版本的 `manifests` 目录。
 
 ## 维护者：打包与测试
@@ -181,6 +205,8 @@ python Microi.Server/tools/vision-deployment/build_bundle.py --output <绝对路
 ```
 
 部署包只含准备器、模型锁、说明和第三方通知；需要公开节点源码时显式加
-`--include-edge-source`，仍不会打包整个微服务、权重、私有配置和客户媒体。
+`--include-edge-source`，提供两个 Dockerfile、`.dockerignore`、固定依赖和完整 13 个运行模块，
+仍不会打包整个微服务、权重、私有配置和客户媒体。打包测试直接检查 ZIP 内 Docker COPY、
+本地 Python 导入闭包及逐文件原字节，不把归档生成成功当作目标服务器部署成功。
 模型/代码/数据许可分别核验，交付镜像中的 FFmpeg 等二进制还须保留对应许可与源代码获取
 方式；详见 `licenses/THIRD-PARTY-NOTICES.md`。所有模型本地运行，无需购买所锁权重授权。

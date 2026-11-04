@@ -494,6 +494,7 @@ export interface PlaywrightContextData {
  * - JWT 自动刷新
  */
 export declare class MicroiClient {
+    private readonly privateFileOperations;
     private config;
     private readonly tenantTuple;
     private token;
@@ -676,7 +677,10 @@ export declare class MicroiClient {
         functionDescription?: string;
         changeSummary?: string;
     }): Promise<ApiResponse>;
-    privateFileUploadControl(data: Record<string, unknown>): Promise<ApiResponse>;
+    private privateFileUploadControlRequest;
+    privateFileUploadControl(data: Record<string, unknown>, options?: {
+        timeoutMs?: number;
+    }): Promise<ApiResponse>;
     uploadPrivateFileStream(data: {
         localFilePath: string;
         target: 'Primary' | 'BackupPrivate' | 'BackupPublic';

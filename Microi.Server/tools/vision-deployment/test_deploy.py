@@ -63,6 +63,129 @@ class PreparationTests(unittest.TestCase):
             self.init()
         self.assertEqual(path.read_bytes(), before)
 
+    def test_initialization_prepares_both_ollama_catalog_roots_for_read_only_mount(self):
+        self.init()
+        models = self.root / 'runtime/ollama-models'
+        # Ollama 0.40.13 枚举模型时同时访问新旧目录；只读挂载后不能再补目录。
+        for name in ('manifests', 'manifests-v2'):
+            with self.subTest(name=name):
+                self.assertTrue((models / name).is_dir())
+                self.assertFalse((models / name).is_symlink())
+
+    def test_catalog_preparation_is_idempotent_and_preserves_existing_files_and_permissions(self):
+        self.init()
+        models = self.root / 'runtime/ollama-models'
+        blob = models / 'blobs/sha256-test-model'
+        alias = models / 'manifests-v2/installed-model'
+        blob.write_bytes(b'existing model')
+        alias.write_bytes(b'existing manifest')
+        paths = [blob, alias, self.root / 'runtime/private/signing.key',
+                 self.root / 'runtime/private/relay.key', self.root / 'runtime/private/node.json',
+                 self.root / 'compose.yaml', self.root / 'deployment.json']
+        before = [(p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns) for p in paths]
+        catalogs = [models / n for n in ('manifests', 'manifests-v2')]
+        before_dirs = [(p.stat().st_ino, p.stat().st_mode, p.stat().st_mtime_ns) for p in catalogs]
+        with patch.object(deploy, 'secure_mode') as permissions:
+            deploy.prepare_ollama_catalog_directories(self.root)
+            deploy.prepare_ollama_catalog_directories(self.root)
+        permissions.assert_not_called()
+        self.assertEqual([(p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns) for p in paths], before)
+        self.assertEqual([(p.stat().st_ino, p.stat().st_mode, p.stat().st_mtime_ns) for p in catalogs], before_dirs)
+        with self.assertRaisesRegex(ValueError, '拒绝覆盖'):
+            self.init()
+        self.assertEqual([(p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns) for p in paths], before)
+
+    def test_catalog_preparation_sets_permissions_only_for_new_directories(self):
+        models = self.root / 'runtime/ollama-models'
+        models.mkdir(parents=True)
+        with patch.object(deploy, 'secure_mode') as permissions:
+            deploy.prepare_ollama_catalog_directories(self.root)
+        self.assertEqual([c.args[0] for c in permissions.call_args_list],
+                         [models / 'manifests', models / 'manifests-v2'])
+        self.assertTrue(all(not c.kwargs for c in permissions.call_args_list))
+
+    def test_catalog_preparation_rejects_missing_or_file_model_root_without_writes(self):
+        with self.assertRaisesRegex(ValueError, '模型根'):
+            deploy.prepare_ollama_catalog_directories(self.root)
+        self.assertFalse(self.root.exists())
+        models = self.root / 'runtime/ollama-models'
+        models.parent.mkdir(parents=True)
+        models.write_bytes(b'not a directory')
+        with self.assertRaisesRegex(ValueError, '模型根'):
+            deploy.prepare_ollama_catalog_directories(self.root)
+        self.assertEqual(models.read_bytes(), b'not a directory')
+
+    def test_catalog_preparation_rejects_non_directory_before_creating_either_catalog(self):
+        for name in ('manifests', 'manifests-v2'):
+            with self.subTest(name=name):
+                root = self.base / ('file-' + name)
+                models = root / 'runtime/ollama-models'
+                models.mkdir(parents=True)
+                target = models / name
+                target.write_bytes(b'keep original bytes')
+                with patch.object(deploy, 'secure_mode') as permissions, self.assertRaisesRegex(ValueError, '普通目录'):
+                    deploy.prepare_ollama_catalog_directories(root)
+                permissions.assert_not_called()
+                self.assertEqual(target.read_bytes(), b'keep original bytes')
+                self.assertEqual(list(models.iterdir()), [target])
+
+    def test_catalog_preparation_rejects_catalog_symlinks_without_replacing_them(self):
+        for name in ('manifests', 'manifests-v2'):
+            with self.subTest(name=name):
+                root = self.base / ('link-' + name)
+                models = root / 'runtime/ollama-models'
+                models.mkdir(parents=True)
+                outside = self.base / ('outside-' + name)
+                outside.mkdir()
+                protected = outside / 'keep'
+                protected.write_bytes(b'outside original')
+                target = models / name
+                try:
+                    target.symlink_to(outside, target_is_directory=True)
+                except OSError:
+                    self.skipTest('当前操作系统不允许测试用户建立符号链接')
+                with patch.object(deploy, 'secure_mode') as permissions, self.assertRaisesRegex(ValueError, '链接'):
+                    deploy.prepare_ollama_catalog_directories(root)
+                permissions.assert_not_called()
+                self.assertTrue(target.is_symlink())
+                self.assertEqual(protected.read_bytes(), b'outside original')
+                self.assertEqual(list(models.iterdir()), [target])
+
+    def test_catalog_preparation_rejects_linked_model_root(self):
+        models = self.root / 'runtime/ollama-models'
+        models.parent.mkdir(parents=True)
+        outside = self.base / 'outside-model-root'
+        outside.mkdir()
+        try:
+            models.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest('当前操作系统不允许测试用户建立符号链接')
+        with patch.object(deploy, 'secure_mode') as permissions, self.assertRaisesRegex(ValueError, '链接'):
+            deploy.prepare_ollama_catalog_directories(self.root)
+        permissions.assert_not_called()
+        self.assertTrue(models.is_symlink())
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_catalog_preparation_rechecks_link_inserted_after_preflight(self):
+        models = self.root / 'runtime/ollama-models'
+        models.mkdir(parents=True)
+        outside = self.base / 'concurrent-outside'
+        outside.mkdir()
+        first, second = models / 'manifests', models / 'manifests-v2'
+        # 在第一目录创建后模拟第二路径被替换，不能把新链接当成可复用目录。
+        original_mkdir = Path.mkdir
+        def insert_link(path, *args, **kwargs):
+            result = original_mkdir(path, *args, **kwargs)
+            if path == first:
+                second.symlink_to(outside, target_is_directory=True)
+            return result
+        with patch.object(Path, 'mkdir', insert_link), patch.object(deploy, 'secure_mode') as permissions:
+            with self.assertRaisesRegex(ValueError, '链接'):
+                deploy.prepare_ollama_catalog_directories(self.root)
+        self.assertEqual([c.args[0] for c in permissions.call_args_list], [first])
+        self.assertTrue(second.is_symlink())
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_rejects_unpinned_image_before_creating_directory(self):
         self.args.image = 'registry.example.com/vision:latest'
         with self.assertRaises(ValueError):

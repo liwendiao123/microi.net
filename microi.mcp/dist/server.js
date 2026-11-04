@@ -4894,12 +4894,12 @@ export function createMcpServer(client, context) {
     server.tool('microi_upload_file_stream', `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its verified final object: requires publishPublic=true and PUBLIC:requestId, and the backend adds only that exact object's anonymous GetObject grant, preserving other bucket statements. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator, PrivateFileUpload/1 and ExplicitPublicObjectRead/1 required for public publication. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`, {
         localFilePath: z.string().min(1).describe('File on the MCP client computer, not on the API server. Ordinary local file only.'),
         target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
-        publishPublic: z.literal(true).optional().describe('Required only for BackupPublic; explicitly authorizes the final file to be anonymously readable. Does not expose staging or change bucket policy.'),
+        publishPublic: z.literal(true).optional().describe('Required only for BackupPublic; explicitly authorizes the verified final file to be anonymously readable through the backend publication policy. Never exposes staging.'),
         requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/u).describe('Stable caller idempotency key. Reuse after uncertain results; changing file bytes requires a new key.'),
         sha256: z.string().regex(/^[a-fA-F0-9]{64}$/u).optional(),
         maxBytes: z.number().int().positive().max(32 * 1024 * 1024 * 1024).optional().describe('Optional caller ceiling; backend SaaS single/request/daily limits and absolute 2 GiB upload cap still apply. 32 GiB is only the chunk-manifest format limit.'),
         expectedStorageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('Optional previously observed binding; resume fails closed after storage configuration changes.'),
-        timeoutMs: z.number().int().min(1000).max(7200000).optional(),
+        timeoutMs: z.number().int().min(1000).max(7200000).optional().describe('Per long-operation polling budget, default 2 hours; async control HTTP requests stay at most 20 seconds. Raw chunk transfer retains its existing transport budget.'),
         confirmExecution: z.string().optional().describe('Actual upload requires requestId for private targets, or PUBLIC:requestId for BackupPublic. Otherwise returns metadata-only dry run.'),
     }, async (input) => {
         const confirmation = input.target === 'BackupPublic' ? `PUBLIC:${input.requestId}` : input.requestId;
@@ -4915,24 +4915,41 @@ export function createMcpServer(client, context) {
             return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
         }
     });
-    server.tool('microi_manage_file_stream_upload', `Inspect or manage a bounded file upload for OsClient "${osClient}". Status/Verify/ProbePublic are read-only. PublishPublic is a WRITE: requires BackupPublic, publishPublic=true and PUBLIC:sessionId; the backend verifies the signed Completed session and full bytes, adds only its exact final object's GetObject grant, revalidates and probes anonymously. Never grants listing/write or private/staging access. A failed probe retains Completed byte evidence for retry. Abort only cleans owned staging. Credentials never leave the backend.`, {
-        action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'PublishPublic', 'Complete', 'Abort']),
+    server.tool('microi_manage_file_stream_upload', `Inspect or manage a bounded file upload for OsClient "${osClient}". Status/Verify/ProbePublic are read-only. With AsyncOperationsProtocol=PrivateFileOperation/1, Complete/Verify/PublishPublic/ProbePublic transparently use persistent background tasks and short polling; Code2 means pending or uncertain, never complete. Explicit QueueOperation returns immediately and is a confirmed write; GetOperation is read-only, CancelOperation requires taskId confirmation. PublishPublic requires BackupPublic, publishPublic=true and PUBLIC:sessionId; the backend verifies signed Completed bytes and applies only its configured publication policy. No listing/write or private/staging access is granted. CompletedPublicProof can only be located through GetOperation, never publicly queued. Abort only cleans owned staging. Credentials never leave the backend.`, {
+        action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'PublishPublic', 'Complete', 'Abort', 'QueueOperation', 'GetOperation', 'CancelOperation']),
         target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
         sessionId: z.string().regex(/^fup1-[a-f0-9]{40}$/u).optional(),
         storageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
         publishPublic: z.literal(true).optional().describe('Required for PublishPublic only: authorizes anonymous GetObject on this completed final object.'),
-        confirmExecution: z.string().optional().describe('PublishPublic and public Complete require PUBLIC:sessionId; private Complete and Abort require sessionId. Capabilities/Status/Verify/ProbePublic are read-only.'),
-    }, async ({ action, target, sessionId, storageBindingHash, publishPublic, confirmExecution }) => {
+        operation: z.enum(['Complete', 'Verify', 'PublishPublic', 'ProbePublic', 'CompletedPublicProof']).optional().describe('QueueOperation accepts the first four only. GetOperation accepts CompletedPublicProof without taskId to locate an existing internal proof task, metadata only; it never creates a task.'),
+        requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/u).optional().describe('QueueOperation only: stable idempotency key persisted BEFORE dispatch; reuse it after unknown responses.'),
+        taskId: z.string().regex(/^[a-f0-9]{32}$/u).optional().describe('Known task for GetOperation or CancelOperation. Once known, query it rather than requeueing.'),
+        timeoutMs: z.number().int().min(1000).max(7200000).optional().describe('Transparent long-action polling budget (default 2 hours). Explicit Queue/Get/Cancel are single short HTTP requests; Code2 means pending, never success.'),
+        confirmExecution: z.string().optional().describe('PublishPublic and public Complete require PUBLIC:sessionId; private Complete/Abort require sessionId. Explicit Queue requires the operation confirmation (PUBLIC:sessionId for public Complete/Publish, otherwise sessionId). Cancel requires taskId. Get is read-only.'),
+    }, async ({ action, target, sessionId, storageBindingHash, publishPublic, operation, requestId, taskId, timeoutMs, confirmExecution }) => {
         if (action !== 'Capabilities' && (!sessionId || !storageBindingHash))
             return { content: [{ type: 'text', text: 'SessionId and storageBindingHash required.' }], isError: true };
-        const confirmation = ['Complete', 'PublishPublic'].includes(action) && target === 'BackupPublic' ? `PUBLIC:${sessionId}` : sessionId;
-        if (action === 'PublishPublic' && (target !== 'BackupPublic' || publishPublic !== true))
+        const invalid = action === 'QueueOperation'
+            ? !operation || operation === 'CompletedPublicProof' || !requestId || !!taskId
+            : action === 'GetOperation' ? !!requestId || !!publishPublic || (operation === 'CompletedPublicProof'
+                ? target !== 'BackupPublic' || !!taskId : !!operation || !taskId)
+                : action === 'CancelOperation' ? !!operation || !!requestId || !!publishPublic || !taskId
+                    : !!operation || !!requestId || !!taskId;
+        if (invalid)
+            return { content: [{ type: 'text', text: 'PrivateUploadOperationArgumentInvalid' }], isError: true };
+        const effective = action === 'QueueOperation' ? operation : action;
+        const confirmation = action === 'CancelOperation' ? taskId
+            : ['Complete', 'PublishPublic'].includes(effective || '') && target === 'BackupPublic' ? `PUBLIC:${sessionId}` : sessionId;
+        if (effective === 'PublishPublic' && (target !== 'BackupPublic' || publishPublic !== true))
             return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action, requiresTarget: 'BackupPublic', requiresPublishPublic: true }) }], isError: true };
-        if (['Complete', 'Abort', 'PublishPublic'].includes(action) && confirmExecution !== confirmation)
+        if (publishPublic && effective !== 'PublishPublic')
+            return { content: [{ type: 'text', text: 'PrivateUploadOperationArgumentInvalid' }], isError: true };
+        if (['Complete', 'Abort', 'PublishPublic', 'QueueOperation', 'CancelOperation'].includes(action) && confirmExecution !== confirmation)
             return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action, sessionId, requiresConfirmation: confirmation }) }] };
         try {
             const result = await client.privateFileUploadControl({ Action: action, Target: target, SessionId: sessionId, StorageBindingHash: storageBindingHash,
-                ...(action === 'PublishPublic' ? { PublishPublic: true } : {}) });
+                ...(effective === 'PublishPublic' ? { PublishPublic: true } : {}),
+                ...(operation ? { Operation: operation } : {}), ...(requestId ? { RequestId: requestId } : {}), ...(taskId ? { TaskId: taskId } : {}) }, { timeoutMs });
             return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
         }
         catch (e) {

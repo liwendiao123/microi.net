@@ -288,6 +288,27 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p0 AND UserKey=@p1 AND Id
                 .ToFirst<BackgroundTaskRecord>());
         }
 
+        internal static bool RefreshExpiredPrivateUploadProof(BackgroundTaskRecord task, string fingerprint, DateTime cutoff)
+        {
+            if (!PrivateUploadBackgroundTaskService.CanRefreshProof(task, fingerprint, cutoff)) return false;
+            var client = GetRequiredClient(task.OsClient);
+            // 仅受管只读证明可恢复；成功过期/失败冷却均由调用者固定期限约束，保留原终态审计。
+            return FromSql(client, $@"UPDATE {TableName} SET Status='Pending',StatusText=@text,
+Msg=@text,Log=@log,ResultJson='{{}}',AttemptCount=0,EndTime=NULL,StartTime=NULL,Progress=0,
+NextRunTime=@now,LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@now
+WHERE Id=@id AND OsClient=@tenant AND UserKey=@user AND Status=@status AND EndTime<@cutoff
+AND CancelRequested=0 AND FencingToken=@fence AND ApiEngineKey=@worker AND ParamJson=@param
+AND (IsDeleted=0 OR IsDeleted IS NULL) AND {RuntimeScopePredicate}")
+                .AddInParameter("text", "重新校验文件证明")
+                .AddInParameter("status", task.Status).AddInParameter("log", PrivateUploadBackgroundTaskService.ProofRefreshLog(task))
+                .AddInParameter("now", DbTime(DateTime.Now)).AddInParameter("cutoff", DbTime(cutoff))
+                .AddInParameter("id", task.Id).AddInParameter("tenant", task.OsClient).AddInParameter("user", task.UserKey)
+                .AddInParameter("fence", task.FencingToken).AddInParameter("worker", PrivateUploadBackgroundTaskService.WorkerApiEngineKey)
+                .AddInParameter("param", task.ParamJson)
+                .AddInParameter("runtimeType", CurrentRuntimeOsClientType()).AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
+                .ExecuteNonQuery() == 1;
+        }
+
         internal static bool ResumeImageResult(BackgroundTaskRecord task, JObject frozenParam)
         {
             if (task == null || task.Status != "Failed" || !(AiImageBackgroundTaskService.IsImageWorker(task.ApiEngineKey) || AiMusicBackgroundTaskService.IsMusicWorker(task.ApiEngineKey))) return false;

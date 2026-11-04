@@ -97,6 +97,10 @@ class BehaviorJobs:
                  'createdAt': round(row['created'] * 1000), 'expiresAt': round(row['expires'] * 1000),
                  'assurance': 'Candidate', 'validationStatus': 'Unvalidated',
                  'model': row['model'], 'modelDigest': row['digest']}
+        original=json.loads(row['original'])
+        if original.get('action')=='TimelineFrame':
+            value.update({key:original[key] for key in ('assetId','objectId','sourceSha256','generation','rulesSha256')})
+            value.update(sourceModel=original['model'],originalObservationSha256=row['fingerprint'])
         if row['finished'] is not None:
             value['completedAt'] = round(row['finished'] * 1000)
         if row['error']:
@@ -136,7 +140,7 @@ class BehaviorJobs:
             frame = json.loads(original)
             stamp = frame.get('wallTimeMs')
             if (not isinstance(frame, dict) or frame.get('owner') != str(owner)
-                    or frame.get('tenant') != self.config['tenant'] or frame.get('action')
+                    or frame.get('tenant') != self.config['tenant'] or frame.get('action') not in (None,'TimelineFrame')
                     or type(stamp) not in (int, float) or not math.isfinite(stamp)
                     or abs(self.clock() * 1000 - stamp) > 120000
                     or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', str(frame.get('session', '')))
@@ -144,13 +148,23 @@ class BehaviorJobs:
                     or type(frame.get('time')) not in (int, float) or not math.isfinite(frame['time']) or not 0 <= frame['time'] <= 1e9
                     or not isinstance(frame.get('detections'), list) or len(frame['detections']) > 100):
                 raise ValueError()
+            if frame.get('action')=='TimelineFrame':
+                if (type(frame.get('generation')) is not int or not 1<=frame['generation']<=2**31-1
+                        or not re.fullmatch(r'[a-f0-9]{32}',str(frame.get('assetId','')))
+                        or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}',str(frame.get('objectId','')))
+                        or any(not re.fullmatch(r'[a-f0-9]{64}',str(frame.get(key,''))) for key in ('sourceSha256','rulesSha256','imageSha256'))
+                        or not isinstance(frame.get('model'),str)
+                        or type(frame.get('requestedTime')) not in (int,float)
+                        or not -.0000005<=frame['time']-frame['requestedTime']<=.1500005):raise ValueError()
         except (ValueError, TypeError, AttributeError):
             raise BehaviorJobError(400, '复核帧归属、时刻或内容无效') from None
         if frame.get('valid') is not True or not any(isinstance(item, dict) and item.get('label') == 'person' for item in frame['detections']):
             raise BehaviorJobError(422, '原帧没有有效人员证据，无需行为复核')
         fingerprint = hashlib.sha256(original.encode()).hexdigest()
-        existing = self._query('SELECT * FROM behavior_jobs WHERE owner=? AND tenant=? AND session=? AND sequence=? ORDER BY created DESC LIMIT 1',
+        candidates = self._query('SELECT * FROM behavior_jobs WHERE owner=? AND tenant=? AND session=? AND sequence=? ORDER BY created DESC LIMIT 128',
                                (str(owner), self.config['tenant'], frame['session'], frame['sequence']))
+        existing=[row for row in candidates if json.loads(row['original']).get('generation')==frame.get('generation')
+                  and json.loads(row['original']).get('action')==frame.get('action')]
         if existing:
             if existing[0]['fingerprint'] != fingerprint:
                 raise BehaviorJobError(409, '同一原始帧已提交不同内容')
@@ -199,9 +213,11 @@ class BehaviorJobs:
         if result.get('behaviorDigest') != row['digest'] or result.get('behaviorModel') != row['model']:
             raise BehaviorJobError(503, 'ModelNotReady')
         completed = round(self.clock() * 1000)
-        frame.update(action='Review', detections=result['detections'], sourceCapturedAt=frame['wallTimeMs'],
+        timeline=frame.get('action')=='TimelineFrame'
+        frame.update(action='ReviewTimeline' if timeline else 'Review', detections=result['detections'], sourceCapturedAt=frame['wallTimeMs'],
                      wallTimeMs=completed, completedAt=completed, behaviorAssurance='Candidate',
                      validationStatus='Unvalidated', behaviorJobId=row['id'], behaviorModel=row['model'], behaviorDigest=row['digest'])
+        if timeline:frame['originalObservationSha256']=row['fingerprint']
         # No caller, model response, or config flag can upgrade this candidate endpoint.
         frame.pop('validationReceiptId', None)
         observation = json.dumps(frame, ensure_ascii=False, separators=(',', ':'), allow_nan=False)

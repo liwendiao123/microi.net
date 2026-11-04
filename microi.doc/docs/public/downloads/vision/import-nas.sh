@@ -3,7 +3,7 @@
 # Host Docker orchestrates; the one-shot client has no Docker socket or Docker CLI.
 set -eu
 DATA=/volume1/docker/microi-vision
-INSTALLER=/volume1/docker/microi-vision-installer-1.9.7
+INSTALLER=/volume1/docker/microi-vision-installer-1.9.8-r1
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -50,8 +50,8 @@ verify_compose_scope() {
   scope_code=$(cat <<'SCOPE_PY'
 import hashlib, importlib.util, io, json, pathlib, re, zipfile
 base=pathlib.Path('/installer-root')
-raw=(base/'deployment-1.9.7.zip').read_bytes()
-if len(raw)!=54443 or hashlib.sha256(raw).hexdigest()!='f8f149fb7256dcd8715c352fdc723c899bad70c0f4bfd371eb4a97fd47ad0105':
+raw=(base/'deployment-1.9.8-r1.zip').read_bytes()
+if len(raw)!=80498 or hashlib.sha256(raw).hexdigest()!='ada2b760476629b02711b1335887657a167bed4a9d8d7f1782ce7bfc8f664f72':
     raise SystemExit('Pinned deployment archive mismatch.')
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     manifest=json.loads(archive.read('microi-vision-deployment/bundle-manifest.json'))
@@ -65,7 +65,7 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 spec=importlib.util.spec_from_file_location('deploy',base/'microi-vision-deployment/deploy.py')
 deploy=importlib.util.module_from_spec(spec);spec.loader.exec_module(deploy)
 root,marker=deploy.deployment('/deployment')
-expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95'
+expected_image='registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400'
 if marker.get('provider')!='cpu' or marker.get('image')!=expected_image or marker.get('project')!='microi-vision-'+marker['installationId'][:12]:
     raise SystemExit('Installation provider/image/project binding mismatch.')
 env_path=deploy.plain_path(root/'.env')
@@ -101,7 +101,7 @@ SCOPE_PY
     --mount "type=bind,source=$INSTALLER,target=/installer-root,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python \
-    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95 \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400 \
     -B -c "$scope_code"
 }
 
@@ -123,7 +123,7 @@ verify_behavior_models() {
     --mount "type=bind,source=$INSTALLER/microi-vision-deployment,target=/installer,readonly" \
     --mount "type=bind,source=$DATA,target=/deployment,readonly" \
     --entrypoint python \
-    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.7@sha256:f8885820d4a142dcf37a7f2609aecd74bcb7fc1d02b25a3deabfec72456e1b95 \
+    registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.8@sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400 \
     -B - <<'VERIFY_PY'
 import importlib.util
 spec=importlib.util.spec_from_file_location('deploy','/installer/deploy.py')

@@ -52,6 +52,26 @@ def require_linux_root():
         raise ValueError('init 必须在 Linux 以 root 执行')
 
 
+def prepare_ollama_catalog_directories(root):
+    # Ollama 0.40.13 会同时枚举新旧目录；必须在挂载只读模型卷之前准备两者。
+    # 只处理固定目录，不替换链接/文件，不递归改已有模型、别名或凭据的权限。
+    models = plain_path(Path(root) / 'runtime/ollama-models')
+    if not models.is_dir():
+        raise ValueError('Ollama 模型根必须是已有普通目录')
+    catalogs = [plain_path(models / name) for name in ('manifests', 'manifests-v2')]
+    for path in catalogs:
+        if path.exists() and not path.is_dir():
+            raise ValueError('Ollama 模型清单路径必须是普通目录')
+    # 先检查全部目标再创建；重复调用不触碰既有目录，竞争创建则拒绝而非覆盖。
+    for path in catalogs:
+        plain_path(path)
+        if path.is_dir():
+            continue
+        path.mkdir(mode=0o755)
+        plain_path(path)
+        secure_mode(path)
+
+
 def write_new(path, value, private=False):
     # 从创建瞬间即仅安装用户可读，避免依赖宿主默认 umask 的短暂泄漏。
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -163,6 +183,7 @@ def initialize(args):
         path = root / name
         path.mkdir()
         secure_mode(path, private=name == 'runtime/private', writable=name == 'runtime/media')
+    prepare_ollama_catalog_directories(root)
     node = {'host': '0.0.0.0', 'port': 61502, 'data': '/data', 'model': '/models/rfdetr_large.onnx', 'face_models': '/models', 'provider': args.provider, 'api': api, 'tenant': args.tenant, 'signing_key_file': '/run/secrets/signing.key', 'relay_credential_file': '/run/secrets/relay.key', 'streams': '/run/config/streams.json', 'origins': [origin]}
     media_password = secrets.token_urlsafe(36)
     private = root / 'runtime/private'

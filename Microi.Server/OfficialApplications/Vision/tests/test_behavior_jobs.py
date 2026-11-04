@@ -189,6 +189,23 @@ class BehaviorJobTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(caught.exception.status_code, 422)
         self.assertEqual(self.jobs._images, {})
 
+    async def test_timeline_candidate_keeps_original_fingerprint_pts_and_generation(self):
+        binding={'action':'TimelineFrame','assetId':'a'*32,'objectId':'object-'+'b'*32,
+            'sourceSha256':'c'*64,'rulesSha256':'d'*64,'generation':2,'requestedTime':12.48,'model':'fixed-person-model'}
+        body=self.body(**binding);first=self.jobs.submit('alice',body);self.release.set()
+        done=await self.terminal('alice',first['id']);review=json.loads(done['result']['observation'])
+        self.assertEqual(review['action'],'ReviewTimeline');self.assertEqual(review['generation'],2)
+        self.assertEqual(review['originalObservationSha256'],hashlib.sha256(body['observation'].encode()).hexdigest())
+        self.assertEqual(review['imageSha256'],json.loads(body['observation'])['imageSha256'])
+        self.assertEqual(done['sourceModel'],'fixed-person-model');self.assertEqual(done['generation'],2)
+        second=self.jobs.submit('alice',self.body(**{**binding,'generation':3}))
+        self.assertNotEqual(second['id'],first['id']);self.assertEqual(second['generation'],3)
+        await self.terminal('alice',second['id'])
+
+    async def test_timeline_missing_binding_and_fake_review_are_rejected(self):
+        for patch in ({'action':'TimelineFrame'}, {'action':'ReviewTimeline'}):
+            with self.assertRaises(jobs_module.BehaviorJobError):self.jobs.submit('alice',self.body(**patch))
+
 
 if __name__ == '__main__':
     unittest.main()

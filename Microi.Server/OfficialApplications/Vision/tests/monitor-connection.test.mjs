@@ -13,14 +13,14 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations'])actual[name]=await import('../src/'+name+'.js')
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();await vue.nextTick()}
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick}={}){
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
  const ownedTimeout=(fn,delay)=>{const id=setTimeout(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
- const monitor={defaultEdgeBase:()=> 'platform',edgeBase:()=> 'https://api.example.com',registerEdgeBase:value=>registration.set(value),monitorAction:async(action,body)=>{actions.push({action,body});if(action==='Bootstrap')return bootstrap();assert(actionResponse,'Unexpected action '+action);return actionResponse(action,body)},edgeRequest:async(base,path,options)=>{
+ const monitor={closeMonitorSession:async session=>{actions.push({action:'Close',body:{SessionNo:session}});if(actionResponse)return actionResponse('Close',{SessionNo:session});return {};},mediaAction:async(action,body)=>{actions.push({action:'Media:'+action,body});return mediaResponse?mediaResponse(action,body):{registered:false};},defaultEdgeBase:()=> 'platform',edgeBase:()=> 'https://api.example.com',registerEdgeBase:value=>registration.set(value),monitorAction:async(action,body)=>{actions.push({action,body});if(action==='Bootstrap')return bootstrap();assert(actionResponse,'Unexpected action '+action);return actionResponse(action,body)},edgeRequest:async(base,path,options)=>{
   if(base!=='platform')registration.resolve(base,'https://api.example.com')
   requests.push({base,path});if(edgeResponse)return edgeResponse(path,options);return path==='/streams'?[]:{detectorReady:true,behaviorModelConfigured:true}
  }}
@@ -31,12 +31,50 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   if(name.endsWith('.vue'))return {default:{render:()=>vue.h('svg',{'aria-hidden':'true'})}}
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
+  if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:()=>module.createVisualSampler(canvasFactory)}
+  if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:()=>module.createFaceFrameCapture(canvasFactory)}
   return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:'iPhone'})}:module
  },window:{sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout,performance,console}
  vm.runInNewContext(compiled,context,{filename:'MonitorPage.connection-test.js'})
  const state=scope.run(()=>context.exports.default.setup({context:{apiBase:'https://api.example.com',osClient:'iTdos'}},{expose(){}}))
  return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)clearTimeout(id);timers.clear();scope.stop()}}
 }
+
+test('playing slider keeps the pointer draft while decoded frames update the playback clock',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:false,readyState:4,pause(){this.paused=true},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.ready.value=true;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'10'};p.state.beginScrub({target:input});input.value='80';p.state.previewScrub({target:input})
+  v.currentTime=22;p.state.clock.value=22;await flush()
+  assert.equal(p.state.seekPosition.value,80,'video callbacks must not overwrite the user draft')
+  p.state.scrub({target:input});assert.equal(v.currentTime,80);assert.equal(p.state.clock.value,80);assert.equal(v.paused,false)
+  // Native change may follow pointerup; it cannot repeat a commit using an old DOM value.
+  input.value='22';p.state.scrub({target:input});assert.equal(v.currentTime,80)
+ }finally{p.close()}
+})
+
+test('slider cancellation and an unmoved thumb never seek back to the pointer-down clock',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:false,readyState:4,pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'10'};p.state.beginScrub({target:input});v.currentTime=20;p.state.clock.value=20;p.state.scrub({target:input});assert.equal(v.currentTime,20)
+  p.state.beginScrub({target:input});input.value='60';p.state.previewScrub({target:input});p.state.cancelScrub();p.state.scrub({target:input})
+  assert.equal(v.currentTime,20);assert.equal(p.state.seekPosition.value,20)
+ }finally{p.close()}
+})
+
+test('keyboard seek stays paused, rejects invalid values and clears the drag draft on source replacement',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ const v={currentTime:10,paused:true,readyState:4,pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=v;p.state.mediaDuration.value=100;p.state.clock.value=10
+  const input={value:'120'};p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(v.currentTime,100);assert.equal(v.paused,true)
+  input.value='not-a-time';p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(v.currentTime,100)
+  input.value='40';p.state.beginScrub({target:input});p.state.previewScrub({target:input});p.state.stopMedia();assert.equal(p.state.seekPosition.value,0)
+ }finally{p.close()}
+})
 
 test('actual MonitorPage mounts using Bootstrap direct address and keeps camera default; explicit relay survives refresh and remount',async()=>{
  const storage=new Map(),p=page({storage})
@@ -112,7 +150,7 @@ function mediaPage({assetError,playError,assetResponse,uploadResponse,mediaDevic
   if(path==='/streams/registered/ticket')return {format:'hls',path:'/media/registered.m3u8'}
   if(path==='/capabilities')return {detectorReady:true,behaviorModelConfigured:false}
   throw Error('Unexpected '+path)
- },actionResponse:(action,body)=>{assert.equal(action,'Create');return {SessionNo:body.SessionNo,Revision:0}}})
+ },actionResponse:(action,body)=>{if(action==='Close')return {Status:'Closed'};assert.equal(action,'Create');return {SessionNo:body.SessionNo,Revision:0}}})
  const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',srcObject:null,
   pause(){this.paused=true},load(){},removeAttribute(){},addEventListener(){},
   async play(){const failure=typeof playError==='function'?playError():playError;if(failure)throw Object.assign(Error('decode failed'),{name:failure});this.paused=false;p.state.ready.value=true}}
@@ -277,3 +315,208 @@ test('late upload completion after source change cannot assign an asset or poll 
   assert.equal(p.actions.some(a=>a.action==='Create'),false)
  }finally{p.close()}
 })
+
+test('actual source switch and unmount close only captured old sessions and do not leave Active silently',async()=>{
+ const p=mediaPage();
+ try{
+  await p.state.openExample({id:'example',name:'example'});const old=p.state.session;assert.equal(old,'test');
+  p.state.stopMedia();await flush();assert.equal(p.state.session,'');
+  assert.equal(p.actions.filter(a=>a.action==='Close'&&a.body.SessionNo===old).length,1);
+  p.state.session='second-owned';p.close();await flush();
+  assert.equal(p.actions.filter(a=>a.action==='Close'&&a.body.SessionNo==='second-owned').length,1);
+ }finally{p.close()}
+});
+
+test('actual remote recording uses authoritative MP4 and direct window, never local asset ticket or second decoder',async()=>{
+ const assetId='a'.repeat(32),description={registered:true,assetId,objectId:'object-'+'a'.repeat(32),sourceSha256:'b'.repeat(64),playbackUrl:'https://media.example.test/public/D22.mp4',duration:60};
+ let submitted,frameCallback;
+ const p=page({mediaResponse:(action,body)=>{assert.equal(action,'Describe');assert.equal(body.AssetId,assetId);return description;},
+  actionResponse:(action,body)=>action==='Create'?{SessionNo:body.SessionNo,Revision:0}:{Status:'Closed'},
+  edgeResponse:(path,options)=>{
+   if(path==='/capabilities')return {detectorReady:true,timelineReady:true,timelineTransport:'direct'};
+   if(path==='/timeline-jobs'){submitted=JSON.parse(options.body);return new Promise(()=>{});}
+   if(path.startsWith('/timeline-jobs/')&&options.method==='DELETE')return {};
+   throw Error('Unexpected old media request '+path);
+  }});
+ const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',
+  pause(){this.paused=true},load(){},removeAttribute(){},addEventListener(){},
+  async play(){this.paused=false;p.state.ready.value=true},requestVideoFrameCallback(fn){frameCallback=fn;return 1},cancelVideoFrameCallback(){frameCallback=null}};
+ try{
+  p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();
+  await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(r=>setImmediate(r));await flush();
+  assert.equal(video.src,description.playbackUrl);assert.equal(video.crossOrigin,'anonymous');assert.equal(p.state.running.value,true);
+  // 默认操作必须在首个后台作业尚无回执时播放，不能用关闭行为或等待两帧掩盖停帧。
+  assert.equal(video.paused,false);assert.equal(p.state.enableBehavior.value,true);
+  assert.equal(submitted.assetId,assetId);assert.equal(submitted.times.length,1);assert(!('url'in submitted));assert(!('model'in submitted));
+  assert.equal(p.requests.some(r=>r.path.startsWith('/assets/')),false);assert.equal(typeof frameCallback,'function');
+  p.state.pause();assert.equal(frameCallback,null);
+ }finally{p.close()}
+});
+
+test('the first accepted original can be inspected while continuous playback was ahead, without inventing a second frame',async()=>{
+ const assetId='a'.repeat(32),description={registered:true,assetId,objectId:'object-a',sourceSha256:'b'.repeat(64),playbackUrl:'https://media.example.test/clip.mp4',duration:60};
+ let submit,frameCallback,point;
+ const p=page({mediaResponse:action=>action==='Describe'?description:{frames:point?[point]:[]},actionResponse:(action,body)=>action==='Create'?{SessionNo:body.SessionNo,Revision:0}:{Status:'Closed'},edgeResponse:(path,options)=>{
+  if(path==='/capabilities')return {detectorReady:true,timelineReady:true,timelineTransport:'direct',behaviorModelConfigured:true};
+  if(path==='/timeline-jobs')return new Promise(resolve=>{submit={body:JSON.parse(options.body),resolve}});
+  return {};
+ }});
+ const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',load(){},removeAttribute(){},addEventListener(){},pause(){this.paused=true;p.state.onVideoPause()},async play(){this.paused=false;p.state.onVideoPlay()},requestVideoFrameCallback(fn){frameCallback=fn;return 1},cancelVideoFrameCallback(){frameCallback=null}};
+ try{
+  p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(resolve=>setImmediate(resolve));await flush();
+  video.currentTime=15;frameCallback(0,{mediaTime:15});
+  const body=submit.body,binding={...description,session:body.session,generation:body.generation,model:'m',rulesSha256:'c'.repeat(64)};
+  point={...binding,accepted:true,sequence:1,time:0,valid:true,result:{time:0,sequence:1,people:[{id:'T1',box:{x:.2,y:.2,w:.2,h:.4}}],zones:[]}};
+  submit.resolve({...binding,id:'1'.repeat(32),status:'Completed',frames:[point]});await new Promise(resolve=>setImmediate(resolve));await flush();
+  assert.equal(p.state.timelineProgress.value.acceptedCount,1);assert.equal(p.state.visiblePeople.value.length,0);
+  p.state.showAnalyzedFrame();p.state.onSeek();await new Promise(resolve=>setImmediate(resolve));await flush();
+  assert.equal(video.currentTime,0);assert.equal(video.paused,true);assert.equal(p.state.visiblePeople.value.length,1);assert.equal(p.state.timeline.hasWindow(0),false);assert.equal(p.state.timelineProgress.value.acceptedCount,1);
+  assert.equal(p.state.enableBehavior.value,true);
+ }finally{p.close()}
+});
+
+test('remote history opens read-only playback and closes its own Active session before future fresh recognition',async()=>{
+ const assetId='a'.repeat(32),description={registered:true,assetId,objectId:'object-'+'a'.repeat(32),sourceSha256:'b'.repeat(64),playbackUrl:'https://media.example.test/public/D22.mp4',duration:60};
+ const summary={hasResult:true,lastAnalyzedTime:10,throughTime:60,observedSeconds:3,coverage:.05,reportScope:'AcceptedTimelineThroughTime',range:{from:2,to:10},result:{time:10,sequence:5,people:[]}};
+ const p=page({mediaResponse:action=>{if(action==='ReadSummary')return summary;assert.equal(action,'Describe');return description;},actionResponse:action=>{
+  if(action==='Read')return {SessionNo:'old-active',SourceKind:'File',AssetId:assetId,Status:'Active',Revision:8,Rules:actual['monitoring-rules'].withDefaultMonitoringRules({}),Result:{time:10,sequence:5}};
+  if(action==='Close')return {Closed:true};throw Error('History must not auto-create');
+ },edgeResponse:path=>{if(path==='/capabilities')return {detectorReady:true,timelineReady:true,timelineTransport:'direct'};throw Error('Remote history must not request node asset '+path);}});
+ const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',pause(){this.paused=true},load(){},removeAttribute(){},addEventListener(){},async play(){this.paused=false;p.state.ready.value=true}};
+ try{
+  p.state.video.value=video;p.mount();await flush();p.state.savedSession.value='old-active';await p.state.restoreSession();await flush();
+  assert.equal(video.src,description.playbackUrl);assert.equal(p.state.session,'');assert.equal(p.state.running.value,false);
+  assert.equal(p.actions.filter(a=>a.action==='Close'&&a.body.SessionNo==='old-active').length,1);
+  assert.equal(p.actions.some(a=>a.action==='Create'),false);assert.match(p.state.message.value,/新.*会话/);
+  assert.equal(p.state.historySummary.value.reportScope,'AcceptedTimelineThroughTime');assert.equal(p.state.result.value.time,10);assert.equal(p.state.serverFrameValid.value,false);
+  const report=await p.state.buildReport();assert.equal(report.protocol,'VisionTimelineSummary/1');assert.equal(report.coverage,.05);assert.match(report.note,/完整事件清单/);
+  assert.equal(p.actions.filter(a=>a.action==='Media:ReadSummary').length,2);
+ }finally{p.close()}
+});
+
+test('actual remote seek clears future candidate UI even when no replacement is available',async()=>{
+ const p=page();
+ try{
+  p.state.remoteMedia.value={assetId:'a'.repeat(32)};p.state.latestBehavior.value={time:80,detections:[{helmet:false}]};
+  p.state.reviewError.value='old-error';p.state.reviewBusy.value=true;
+  p.state.onSeek();assert.equal(p.state.latestBehavior.value,null);assert.equal(p.state.reviewError.value,'');assert.equal(p.state.reviewBusy.value,false);
+  p.state.latestBehavior.value={time:80};p.state.applyTimelineReview(10);assert.equal(p.state.latestBehavior.value,null);
+ }finally{p.close()}
+});
+
+test('Create seals current identity and capture choices and changing them closes the old session',async()=>{
+ const p=mediaPage();
+ try{
+  p.state.canCaptureFaces.value=true;p.state.captureFaces.value=true;p.state.enableIdentity.value=true;await flush();
+  await p.state.openExample({id:'example',name:'example'});
+  const created=p.actions.find(a=>a.action==='Create');assert.equal(created.body.Rules.enableIdentity,true);assert.equal(created.body.Rules.identityConsent,true);assert.equal(created.body.Rules.captureFaces,true);
+  p.state.pause();p.state.enableIdentity.value=false;await flush();
+  assert.equal(p.state.session,'');assert.equal(p.actions.filter(a=>a.action==='Close'&&a.body.SessionNo==='test').length,1);
+ }finally{p.close()}
+});
+
+test('actual remote playback waits without stopping analysis; user pause wins late results and seek preserves the analysis job',async()=>{
+ const assetId='a'.repeat(32),description={registered:true,assetId,objectId:'object-a',sourceSha256:'b'.repeat(64),playbackUrl:'https://media.example.test/D22.mp4',duration:60};
+ const pending=[];const p=page({mediaResponse:action=>{if(action==='Describe')return description;return {frames:[]};},actionResponse:(action,body)=>action==='Create'?{SessionNo:body.SessionNo,Revision:0}:{Status:'Closed'},edgeResponse:(path,options)=>{
+  if(path==='/capabilities')return {detectorReady:true,timelineReady:true,timelineTransport:'direct'};
+  if(path==='/timeline-jobs')return new Promise(resolve=>pending.push({body:JSON.parse(options.body),resolve}));
+  return {};
+ }});
+ let plays=0;
+ const video={paused:true,currentTime:0,duration:60,videoWidth:640,videoHeight:360,readyState:2,src:'',load(){},removeAttribute(){},addEventListener(){},
+  pause(){if(!this.paused){this.paused=true;p.state.onVideoPause();}},async play(){plays++;this.paused=false;p.state.onVideoPlay();},requestVideoFrameCallback(){return 1},cancelVideoFrameCallback(){}};
+ try{
+  p.state.accuracyPlayback.value=true;
+  p.state.video.value=video;p.mount();await flush();p.state.source.value='File';await flush();await p.state.checkService();
+  await p.state.openAsset(assetId);p.state.onMetadata();await flush();await new Promise(r=>setImmediate(r));await flush();
+  assert.equal(p.state.running.value,true);assert.equal(video.paused,true);assert.equal(plays,0);assert.equal(p.state.timelineWaiting.value,true);
+  assert.match(await p.render(),/aria-label="暂停播放"/);
+  const finish=job=>{const b=job.body,binding={...description,session:b.session,generation:b.generation,model:'m',rulesSha256:'c'.repeat(64)},time=b.times[0];job.resolve({...binding,id:String(b.sequenceStart).padStart(32,'0'),status:'Completed',frames:[{...binding,accepted:true,sequence:b.sequenceStart,time,valid:true,result:{time,sequence:b.sequenceStart,people:[]}}]});};
+  finish(pending[0]);await new Promise(r=>setTimeout(r,130));await flush();finish(pending[1]);await flush();
+  await p.state.syncTimelinePlayback();assert.equal(video.paused,false);
+  video.currentTime=.95;await p.state.syncTimelinePlayback();assert.equal(video.paused,true);assert.equal(p.state.timelineGate.wanted,true);assert.equal(p.state.running.value,true);
+  await p.state.togglePlayback();assert.equal(p.state.timelineGate.wanted,false);
+  assert.match(await p.render(),/aria-label="播放视频"/);
+  p.state.timelineGate.progress({through:5,acceptedCount:6});await p.state.syncTimelinePlayback();assert.equal(video.paused,true);
+  p.state.accuracyPlayback.value=false;await flush();assert.equal(video.paused,true);
+  video.currentTime=20;p.state.onSeek();await flush();assert.equal(p.requests.filter(r=>r.path==='/timeline-jobs').length,2);assert.equal(p.state.currentPeopleCount.value,null);
+  await p.state.togglePlayback();assert.equal(video.paused,false);assert.equal(p.state.running.value,true);
+  p.state.source.value='Camera';await flush();assert.equal(p.state.timelineGate.diagnostics().active,false);
+ }finally{p.close();}
+});
+
+test('actual fast face overlay works without body result and cannot create person count, no-person or attendance',async()=>{
+ const p=page();
+ try{
+  p.state.running.value=true;p.state.ready.value=true;p.state.clock.value=1;
+  p.state.fastFaceFollowing.value={time:1,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]};
+  assert.equal(p.state.quickFaces.value.length,1);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.livePresence.value,'待判断');
+  p.state.serverOnline.value=true;p.state.serverFrameValid.value=true;p.state.result.value={time:1,sequence:1,people:[],zones:[{id:'whole',status:'Absent',attendance:0}]};
+  assert.equal(p.state.trustedPeople.value.length,0);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.livePresence.value,'待判断');
+  assert.equal(p.state.result.value.zones[0].attendance,0,'face conflict does not rewrite the authoritative attendance');
+  const html=await p.render();assert.match(html,/仅人脸定位，不代表员工身份/);assert.match(html,/>人脸<\/text>/);
+  p.state.fastFaceFollowing.value={time:1,people:[]};assert.equal(p.state.quickFaces.value.length,0);assert.equal(p.state.currentPeopleCount.value,0);
+  p.state.fastFaceFollowing.value={time:0,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]};assert.equal(p.state.quickFaces.value.length,0);
+  p.state.pause();assert.equal(p.state.fastFaceFollowing.value,null);
+ }finally{p.close();}
+});
+
+test('recording face overlay can follow while body analysis lags without fabricating count or attendance',async()=>{
+ const p=page();p.state.source.value='File';await flush()
+ try{
+  p.state.running.value=true;p.state.ready.value=true;p.state.clock.value=1
+  p.state.fastFaceFollowing.value={time:1,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]}
+  assert.equal(p.state.quickFaces.value.length,1);assert.equal(p.state.currentPeopleCount.value,null)
+  assert.equal(p.state.result.value,null);assert.equal(p.state.stationPresence.value,'待判断')
+  p.state.serverOnline.value=true;p.state.serverFrameValid.value=true;p.state.result.value={time:1,sequence:1,people:[],zones:[{id:'whole',status:'Absent',attendance:0}]}
+  assert.equal(p.state.currentPeopleCount.value,null,'contradictory face only revokes the no-person display')
+  assert.equal(p.state.result.value.zones[0].attendance,0)
+  const html=await p.render();assert.match(html,/仅人脸定位，不代表员工身份/)
+  p.state.pause();assert.equal(p.state.quickFaces.value.length,0)
+ }finally{p.close()}
+})
+
+test('recording pixels feed the face follower before any slow body timeline frame has arrived',async()=>{
+ const p=page({canvasFactory:textureCanvas});p.state.source.value='File';await flush()
+ const video={paused:false,readyState:2,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.remoteMedia.value={assetId:'a'.repeat(32)}
+  p.state.applyTimelineFrame(1);assert.equal(p.state.fastFaceFollower.diagnostics().frames,1)
+  const box={x:40/160,y:20/120,w:70/160,h:80/120};p.state.fastFaceFollower.anchor({time:1,sequence:1,people:[{id:'face',box,faceBox:box,faceScore:.98,evidenceKind:'face'}]})
+  video.currentTime=1.125;video.gray=faceTexture(2).gray;p.state.applyTimelineFrame(1.125)
+  assert.equal(p.state.quickFaces.value.length,1);assert(p.state.quickFaces.value[0].displayBox.x>box.x)
+  assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.result.value,null)
+  p.state.clearVisual();assert.equal(p.state.quickFaces.value.length,0)
+ }finally{p.close()}
+})
+
+function faceTexture(dx=0,blank=false){const width=160,height=120,gray=new Uint8Array(width*height).fill(28);for(let y=20;y<100;y++)for(let x=40;x<110;x++)if(!blank&&x+dx<width)gray[y*width+x+dx]=(Math.imul(x+1,73856093)^Math.imul(y+1,19349663))&255;return {width,height,gray};}
+// 真实采样器接收没有readyState的canvas，避免用read()的替身掩盖错误入口。
+function textureCanvas(){const surface={width:0,height:0,gray:null,getContext(){return {drawImage(input){surface.gray=input.gray.slice();},getImageData(){const rgba=new Uint8ClampedArray(surface.width*surface.height*4);for(let i=0;i<surface.width*surface.height;i++)rgba.set([surface.gray[i],surface.gray[i],surface.gray[i],255],i*4);return {data:rgba};}};},toBlob(callback){callback(new Blob(['fixture']));}};return surface;}
+
+test('actual fast face capture stores its exact canvas and replays a delayed face through subsequent real texture frames',async()=>{
+ const p=page({canvasFactory:textureCanvas}),box={x:40/160,y:20/120,w:70/160,h:80/120};
+ const video={paused:false,readyState:2,videoWidth:160,videoHeight:120,...faceTexture()};
+ try{
+  const original=await p.state.fastFaceCapture.read(video,()=>1,p.state.captureFastFaceSnapshot);
+  assert.equal(original.time,1);assert.equal(p.state.fastFaceFollower.diagnostics().frames,1);
+  video.gray=faceTexture(1).gray;await p.state.fastFaceCapture.read(video,()=>1.125,p.state.captureFastFaceSnapshot);
+  video.gray=faceTexture(2).gray;await p.state.fastFaceCapture.read(video,()=>1.25,p.state.captureFastFaceSnapshot);
+  p.state.fastFaceFollower.anchor({time:1,sequence:1,people:[{id:'face',box,faceBox:box,faceScore:.98,evidenceKind:'face'}]});
+  const replay=p.state.fastFaceFollower.read(1.25);assert.equal(replay.people.length,1);assert(Math.abs(replay.people[0].displayBox.x-box.x-2/160)<.001);
+ }finally{p.close();}
+});
+
+test('actual RF failure clears body anchors but preserves the fast face sampling clock and clears an occluded face',async()=>{
+ const p=page({canvasFactory:textureCanvas,edgeResponse:path=>{assert.equal(path,'/detect');throw Error('RF unavailable');}}),box={x:40/160,y:20/120,w:70/160,h:80/120};
+ const video={paused:false,readyState:2,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){this.paused=true},removeAttribute(){},load(){}};
+ try{
+  p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.session='own';p.state.asset='existing-asset';
+  const now=p.state.currentTime();p.state.captureFastFaceSnapshot(video,now);p.state.fastFaceFollower.anchor({time:now,sequence:1,people:[{id:'face',box,faceBox:box,faceScore:.98,evidenceKind:'face'}]});
+  p.state.tickVisual();assert.equal(p.state.quickFaces.value.length,1);
+  await p.state.capture(true);assert.equal(p.state.serverOnline.value,false);assert.equal(p.state.followed.value,null);
+  const before=p.state.clock.value;video.currentTime=1.125;video.gray=faceTexture(0,true).gray;
+  await new Promise(resolve=>setTimeout(resolve,160));
+  assert(p.state.clock.value>before,'independent sampling ticker continues after RF failure');assert.equal(p.state.quickFaces.value.length,0,'new occlusion clears the face rather than preserving a stale box');
+ }finally{p.close();}
+});

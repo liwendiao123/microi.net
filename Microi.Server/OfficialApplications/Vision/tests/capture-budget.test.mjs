@@ -13,12 +13,12 @@ test('反复采集复用画布、限制分辨率、画面变化不能当作人�
  let level=30;const canvases=[];const capture=createFrameCapture(()=>{
   const c={width:0,height:0,getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(64*36*4).fill(level)})}),toBlob:fn=>fn(new Blob(['fixture'],{type:'image/jpeg'}))};canvases.push(c);return c;
  });
- const video={videoWidth:2160,videoHeight:3840,readyState:2};
+ const video={videoWidth:2160,videoHeight:3840,readyState:2,currentTime:12.5};
  const first=await capture.read(video);assert.equal(first.width,720);assert.equal(first.height,1280);assert.equal(first.moving,false);
  for(let i=0;i<100;i++)assert.equal((await capture.read(video)).moving,false);
  assert.equal(canvases.length,2);level=200;assert.equal((await capture.read(video)).moving,true);
  capture.reset();assert.equal((await capture.read(video)).moving,false);
- assert.deepEqual(Object.keys(first).sort(),['blob','height','moving','width']);
+ assert.deepEqual(Object.keys(first).sort(),['blob','height','moving','time','width']);assert.equal(first.time,12.5);
  capture.close();assert(canvases.every(c=>!c.width&&!c.height));
 });
 test('未就绪媒体和编码失败明确返回错误，不发送空图像',async()=>{

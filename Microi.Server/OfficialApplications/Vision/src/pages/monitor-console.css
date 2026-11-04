@@ -136,3 +136,7 @@
 }
 @media(max-width:360px){.monitor .source-switch button{gap:3px;font-size:11px}.monitor .source-switch button svg{width:14px;height:14px}}
 @media(min-width:801px) and (max-height:560px){.monitor .toolbar{grid-template-columns:minmax(300px,auto) minmax(0,1fr) auto;gap:5px}.monitor .source-switch button{font-size:11px;padding-inline:5px}}
+.monitor .analysis-status{position:absolute;z-index:3;inset:auto 14px 14px;display:flex;align-items:center;gap:10px;max-width:720px;padding:10px 12px;border:1px solid var(--mci-vision-hud);background:var(--mci-vision-frame-raised);color:var(--mci-vision-hud);pointer-events:none}
+.monitor .analysis-status>svg{width:18px;height:18px;flex:none}.monitor .analysis-status>div{min-width:0;flex:1}.monitor .analysis-status strong{display:block;font-size:12px}.monitor .analysis-status small{display:block;font-size:11px;line-height:1.45;color:var(--mci-vision-frame-muted)}
+.monitor .analysis-status button{pointer-events:auto;flex:none;min-height:44px;padding:4px 10px;background:var(--mci-vision-frame);color:var(--mci-vision-hud);border:1px solid var(--mci-vision-hud);font-size:12px}
+@media(max-width:800px){.monitor .analysis-status{inset:auto 8px 8px;padding:6px 8px;gap:6px}.monitor .analysis-status small{font-size:10px}.monitor .analysis-status button{max-width:88px}}
