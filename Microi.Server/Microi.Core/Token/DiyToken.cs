@@ -28,6 +28,25 @@ namespace Microi.net
         public const string CurrentAuthVersion = "2026-07-09-official-security-v2";
         public static readonly TimeSpan TokenRotationGracePeriod = TimeSpan.FromMinutes(2);
 
+        // 浏览器导出的开发会话由 CLI 和多个 MCP 进程共享。请求端标识可能分别
+        // 是 CLI:/VSCode:/MCP:；已有签名 DID 属于该会话，不能每次刷新都迁移。
+        internal static string ResolveRefreshDid(string tokenDid, string requestDid)
+        {
+            var hasTokenDid = !tokenDid.DosIsNullOrWhiteSpace()
+                && !tokenDid.Equals("Empty", StringComparison.OrdinalIgnoreCase);
+            return hasTokenDid || requestDid.DosIsNullOrWhiteSpace()
+                || requestDid.Equals("Empty", StringComparison.OrdinalIgnoreCase)
+                ? tokenDid : requestDid;
+        }
+
+        internal static string ResolveRotationDid(string sourceToken, string requestedDid)
+        {
+            if (sourceToken.DosIsNullOrWhiteSpace()) return requestedDid;
+            var signedDid = new JwtSecurityTokenHandler().ReadJwtToken(sourceToken)
+                .Claims.FirstOrDefault(claim => claim.Type == "Did")?.Value;
+            return ResolveRefreshDid(signedDid, requestedDid);
+        }
+
         public static bool IsWeakJwtSecret(string secret, string osClient)
         {
             if (secret.DosIsNullOrWhiteSpace())
@@ -674,11 +693,16 @@ namespace Microi.net
             try
             {
                 //客户端设备Id
-                var did = param.Did;
+                // 自动鉴权续签没有显式 Did 参数；从旋转源 Token 读取权威 DID，
+                // 同时覆盖显式刷新和其它可信签发入口，防止请求 Header 改写它。
+                var did = ResolveRotationDid(param.RotateFromToken, param.Did);
                 if (context != null)
                 {
                     var headerDid = context.Request.Headers["did"].ToString();
-                    if (!headerDid.DosIsNullOrWhiteSpace() && string.IsNullOrWhiteSpace(param.IndependentSessionSourceToken))
+                    if (!headerDid.DosIsNullOrWhiteSpace()
+                        && string.IsNullOrWhiteSpace(param.IndependentSessionSourceToken)
+                        && (string.IsNullOrWhiteSpace(param.RotateFromToken)
+                            || string.Equals(ResolveRefreshDid(did, headerDid), headerDid, StringComparison.Ordinal)))
                     {
                         did = headerDid;
                     }
@@ -1039,10 +1063,9 @@ namespace Microi.net
                         Token = token
                     };
                 }
-                if (SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser))
-                {
-                    await DiyCacheBase.SetAsync(userTokenCacheKey, tokenModel);
-                }
+                // 读取只清洗本次投影；旧请求快照不得覆盖并发签发或吊销后的会话。
+                // 持久投影由签发与 RefreshLoginUser 在同一轮换锁内维护。
+                SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser);
                 var scopedUserResult = await UserAccessKeyService.ApplySessionScopeAsync(
                         tokenModel.CurrentUser,
                         accessKeyId,
@@ -1120,10 +1143,7 @@ namespace Microi.net
                         var tokenModel = await DiyCacheBase.GetAsync<CurrentToken>(userTokenCacheKey);
                         if (tokenModel != null && tokenModel.CurrentUser != null && IsActiveCachedToken(tokenModel, token))
                         {
-                            if (SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser))
-                            {
-                                await DiyCacheBase.SetAsync(userTokenCacheKey, tokenModel);
-                            }
+                            SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser);
                             var scopedUserResult = await UserAccessKeyService.ApplySessionScopeAsync(
                                     tokenModel.CurrentUser,
                                     accessKeyId,

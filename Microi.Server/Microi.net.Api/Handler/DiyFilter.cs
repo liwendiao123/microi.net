@@ -992,13 +992,9 @@ namespace Microi.net.Api
                     else
                     {
                         sysUser = tokenModel.CurrentUser;
-                        // Retain repair of historical login projections even
-                        // when the redundant GetCurrentToken call is skipped.
-                        if (SysUserLogic.SanitizeLoginProjection(sysUser))
-                        {
-                            await MicroiEngine.CacheTenant.Cache(tokenOsClient).SetAsync(
-                                LoginSessionCacheKeys.User(tokenOsClient, userId), tokenModel);
-                        }
+                        // 只清洗本次鉴权投影。整份旧会话写回会覆盖并发签发/吊销；
+                        // 持久投影由登录与 RefreshLoginUser 在轮换锁内更新。
+                        SysUserLogic.SanitizeLoginProjection(sysUser);
                     }
                 }
                 var clientModel = OsClient.GetClient(tokenOsClient);

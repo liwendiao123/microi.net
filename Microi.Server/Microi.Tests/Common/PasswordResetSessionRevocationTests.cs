@@ -56,6 +56,128 @@ public sealed class PasswordResetSessionRevocationTests
         Assert.NotNull(await scope.Cache.GetAsync<CurrentToken>(LoginSessionCacheKeys.User(scope.Tenant, scope.UserId)));
     }
 
+    [Fact]
+    public async Task StaleBrowserCleanup_PreservesCliSessionIssuedAfterItsAuthenticationSnapshot()
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var stale = await scope.Cache.GetAsync<CurrentToken>(key);
+        stale!.Tokens[0].RetiredTime = DateTime.Now.Subtract(DiyToken.TokenRotationGracePeriod).AddSeconds(-1);
+        var latest = JsonConvert.DeserializeObject<CurrentToken>(JsonConvert.SerializeObject(stale))!;
+        latest.Tokens.Insert(0, new TokensModel
+        {
+            Token = "independent-cli-session", AuthVersion = DiyToken.CurrentAuthVersion,
+            ClientType = "VSCode", Did = "CLI:fixture", CreateTime = DateTime.Now, UpdateTime = DateTime.Now
+        });
+        latest.Token = latest.Tokens[0].Token;
+        await scope.Cache.SetAsync(key, latest);
+
+        await OnlineTerminalService.PruneExpiredLoginTokensAsync(scope.Tenant, scope.UserId, stale, new OsClientSecret());
+
+        var result = await scope.Cache.GetAsync<CurrentToken>(key);
+        Assert.NotNull(result);
+        Assert.Equal("independent-cli-session", Assert.Single(result.Tokens).Token);
+        Assert.Equal(new[] { key + ":Rotate" }, scope.Locks.Keys);
+    }
+
+    [Fact]
+    public async Task StaleBrowserCleanup_AfterRevocation_DoesNotResurrectAnySession()
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var stale = await scope.Cache.GetAsync<CurrentToken>(key);
+        stale!.Tokens.Add(new TokensModel { Token = "retired", AuthVersion = DiyToken.CurrentAuthVersion,
+            RetiredTime = DateTime.Now.Subtract(DiyToken.TokenRotationGracePeriod).AddSeconds(-1) });
+        await scope.Cache.RemoveAsync(key);
+
+        await OnlineTerminalService.PruneExpiredLoginTokensAsync(scope.Tenant, scope.UserId, stale, new OsClientSecret());
+
+        Assert.Null(await scope.Cache.GetAsync<CurrentToken>(key));
+    }
+
+    [Fact]
+    public async Task Cleanup_WhenTheSessionLockIsUnavailable_PreservesTheLatestSessionList()
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var stale = await scope.Cache.GetAsync<CurrentToken>(key);
+        stale!.Tokens[0].RetiredTime = DateTime.Now.Subtract(DiyToken.TokenRotationGracePeriod).AddSeconds(-1);
+        scope.Locks.Reject = true;
+
+        await OnlineTerminalService.PruneExpiredLoginTokensAsync(scope.Tenant, scope.UserId, stale, new OsClientSecret());
+
+        Assert.NotNull(await scope.Cache.GetAsync<CurrentToken>(key));
+    }
+
+    [Fact]
+    public async Task BrowserLogout_PreservesCliSessionIssuedAfterItsAuthenticationSnapshot()
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var stale = await scope.Cache.GetAsync<CurrentToken>(key);
+        var latest = JsonConvert.DeserializeObject<CurrentToken>(JsonConvert.SerializeObject(stale))!;
+        latest.Tokens.Add(new TokensModel { Token = "independent-cli-session", AuthVersion = DiyToken.CurrentAuthVersion });
+        await scope.Cache.SetAsync(key, latest);
+
+        var result = await OnlineTerminalService.LogoutCurrentTokenAsync(stale!, stale!.Token);
+
+        Assert.Equal(1, result.Code);
+        var remaining = await scope.Cache.GetAsync<CurrentToken>(key);
+        Assert.Equal("independent-cli-session", Assert.Single(remaining!.Tokens).Token);
+        Assert.Equal(new[] { key + ":Rotate" }, scope.Locks.Keys);
+    }
+
+    [Fact]
+    public async Task HistoricalProjectionCleanup_DoesNotWriteItsOldSessionSnapshotBack()
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var sourceToken = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(
+            new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(claims:
+            [
+                new System.Security.Claims.Claim("UserId", scope.UserId),
+                new System.Security.Claims.Claim("OsClient", scope.Tenant),
+                new System.Security.Claims.Claim(DiyToken.AuthVersionClaimType, DiyToken.CurrentAuthVersion)
+            ], expires: DateTime.UtcNow.AddHours(1)));
+        var source = await scope.Cache.GetAsync<CurrentToken>(key);
+        source!.Token = source.Tokens[0].Token = sourceToken;
+        source.CurrentUser["Pwd"] = "historical-fixture-hash";
+        await scope.Cache.SetAsync(key, source);
+        var memory = (MemoryCache)scope.Cache;
+        memory.AfterRead = readKey =>
+        {
+            if (readKey != key) return;
+            memory.AfterRead = null;
+            var latest = JsonConvert.DeserializeObject<CurrentToken>(memory.Values[key])!;
+            latest.Tokens.Add(new TokensModel { Token = "independent-cli-session", AuthVersion = DiyToken.CurrentAuthVersion });
+            memory.Values[key] = JsonConvert.SerializeObject(latest);
+        };
+
+        var authenticated = await DiyToken.GetCurrentToken(sourceToken, scope.Tenant);
+
+        Assert.NotNull(authenticated?.CurrentUser);
+        Assert.Null(authenticated.CurrentUser["Pwd"]);
+        var committed = await scope.Cache.GetAsync<CurrentToken>(key);
+        Assert.Contains(committed!.Tokens, item => item.Token == "independent-cli-session");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyTopLevelTokenLogout_RemovesSessionAndReportsSuccess(bool missingTokenList)
+    {
+        using var scope = new SessionScope();
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var legacy = await scope.Cache.GetAsync<CurrentToken>(key);
+        legacy!.Tokens = missingTokenList ? null! : [];
+        await scope.Cache.SetAsync(key, legacy);
+
+        var result = await OnlineTerminalService.LogoutCurrentTokenAsync(legacy, legacy.Token);
+
+        Assert.Equal(1, result.Code);
+        Assert.Null(await scope.Cache.GetAsync<CurrentToken>(key));
+    }
+
     private sealed class SessionScope : IDisposable
     {
         private readonly FieldInfo providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -118,23 +240,36 @@ public sealed class PasswordResetSessionRevocationTests
     public class MemoryCache : DispatchProxy
     {
         public ConcurrentDictionary<string, string> Values { get; } = new();
+        public Action<string>? AfterRead { get; set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             switch (method!.Name)
             {
                 case "GetAsync" when method.IsGenericMethod:
                     return GetType().GetMethod(nameof(Read))!.MakeGenericMethod(method.GetGenericArguments()).Invoke(this, [args![0]]);
+                case "Get" when method.IsGenericMethod:
+                    return GetType().GetMethod(nameof(ReadSync))!.MakeGenericMethod(method.GetGenericArguments()).Invoke(this, [args![0]]);
                 case "SetAsync":
                     Values[(string)args![0]!] = JsonConvert.SerializeObject(args[1]);
                     return Task.FromResult(true);
+                case "Set":
+                    Values[(string)args![0]!] = JsonConvert.SerializeObject(args[1]);
+                    return true;
                 case "RemoveAsync":
                     return Task.FromResult(Values.TryRemove((string)args![0]!, out _));
+                case "Remove": return Values.TryRemove((string)args![0]!, out _);
                 case "HashGet": return null;
                 case "HashDelete": return true;
                 case "HashGetAllValues": return new List<ClientInfo>();
                 default: throw new NotSupportedException(method.Name);
             }
         }
-        public Task<T?> Read<T>(string key) => Task.FromResult(Values.TryGetValue(key, out var raw) ? JsonConvert.DeserializeObject<T>(raw) : default);
+        public Task<T?> Read<T>(string key)
+        {
+            var snapshot = ReadSync<T>(key);
+            AfterRead?.Invoke(key);
+            return Task.FromResult(snapshot);
+        }
+        public T? ReadSync<T>(string key) => Values.TryGetValue(key, out var raw) ? JsonConvert.DeserializeObject<T>(raw) : default;
     }
 }
