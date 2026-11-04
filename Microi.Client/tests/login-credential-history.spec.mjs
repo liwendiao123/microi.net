@@ -192,7 +192,12 @@ test("login SFC wires branding, remembered accounts, classic default, and AI mot
     assert.match(component, /@media \(prefers-reduced-motion: reduce\)/);
     assert.match(component, /--mci-login-control-radius:\s*12px/);
     assert.match(component, /class="login-appearance-button login-theme-trigger"/);
-    assert.match(component, /class="login-appearance-button login-wallpaper-trigger"/);
+    assert.doesNotMatch(component, /class="login-appearance-button login-wallpaper-trigger"/);
+    assert.match(component, /<ThemeSelect ref="loginThemeSettings" centered anonymous :show-trigger="false"/);
+    assert.match(component, /@click="\$refs\.loginThemeSettings\.open\(\)"/);
+    const themePanel = readFileSync(new URL('../src/layout/components/ThemeSelect.vue', import.meta.url), 'utf8');
+    assert.match(themePanel, /class="mci-wallpaper-grid"/);
+    assert.match(themePanel, /@click="changeWallpaper\(item.Id\)"/);
     assert.match(component, /\/apiengine\/platform-login-wallpapers/);
     assert.doesNotMatch(component, /\/api\/FormEngine\/GetLoginWallpapers/);
     assert.match(component, /LoginBgImgRandom/);

@@ -1,8 +1,11 @@
 <template>
-    <el-popover v-model="ShowThemes" placement="bottom" width="340" trigger="click" popper-class="mci-theme-popover">
+    <span v-if="centered && showTrigger" class="mci-theme-dialog-trigger" @click="open">
+        <slot name="trigger"><button type="button" class="theme-select-trigger" :aria-label="$t('Msg.Mobile.profile.themeSettings')"><el-icon><Setting /></el-icon></button></slot>
+    </span>
+    <component :is="centered ? 'el-dialog' : 'el-popover'" v-model="ShowThemes" v-model:visible="ShowThemes" placement="bottom" :width="centered ? 'min(520px, calc(100vw - 28px))' : 340" trigger="click" popper-class="mci-theme-popover" :class="{ 'mci-theme-dialog': centered }" :align-center="centered" :draggable="centered" :append-to-body="centered" :title="centered ? $t('Msg.Mobile.profile.themeSettings') : undefined" @open="loadWallpapers" @show="loadWallpapers">
         <div class="mci-theme-panel">
-            <div class="mci-theme-panel-head">
-                <div class="mci-theme-heading">
+            <div class="mci-theme-panel-head" :class="{ 'is-centered': centered }">
+                <div v-if="!centered" class="mci-theme-heading">
                     <span class="mci-theme-heading-icon"><el-icon><Setting /></el-icon></span>
                     <strong>{{ $t('Msg.Mobile.profile.themeSettings') }}</strong>
                 </div>
@@ -22,7 +25,7 @@
                     <i></i>{{ preferenceSaveStatusText }}
                 </button>
                 <span v-else class="mci-theme-save-status is-local">
-                    <i></i>{{ $t('Msg.Mobile.profile.themeLocalOnly') }}
+                    <i></i>{{ anonymous ? $t('Msg.FrameworkAppearance.previewOnly') : $t('Msg.Mobile.profile.themeLocalOnly') }}
                 </span>
             </div>
 
@@ -117,7 +120,7 @@
                     </div>
                 </div>
 
-                <div class="mci-theme-section"><UiDensitySelect @change="changeDensity" /></div>
+                <div class="mci-theme-section"><UiDensitySelect :persist="false" @change="changeDensity" /></div>
 
                 <div class="mci-theme-section">
                     <div class="mci-theme-title"><el-icon><Grid /></el-icon><span>{{ $t('Msg.FrameworkAppearance.loginStyle') }}</span></div>
@@ -134,23 +137,36 @@
                     <p>{{ $t('Msg.FrameworkAppearance.inheritHint') }}</p>
                 </div>
 
+                <div class="mci-theme-section mci-wallpaper-section">
+                    <div class="mci-theme-title"><el-icon><Brush /></el-icon><span>{{ $t('Msg.FrameworkAppearance.wallpaperSelection') }}</span></div>
+                    <button type="button" class="mci-wallpaper-inherit" :class="{ active: !wallpaperPreference }" @click="changeWallpaper('')">{{ $t('Msg.FrameworkAppearance.wallpaperInherit') }}</button>
+                    <p v-if="wallpaperLoading" class="mci-wallpaper-feedback" role="status">{{ $t('Msg.FrameworkAppearance.wallpaperLoading') }}</p>
+                    <button v-else-if="wallpaperError" type="button" class="mci-wallpaper-feedback" @click="loadWallpapers">{{ $t('Msg.FrameworkAppearance.wallpaperRetry') }}</button>
+                    <div v-else-if="wallpaperItems.length" class="mci-wallpaper-grid" role="group" :aria-label="$t('Msg.FrameworkAppearance.wallpaperSelection')">
+                        <button v-for="item in wallpaperItems" :key="item.Id" type="button" class="mci-wallpaper-option" :class="{ active: wallpaperPreference === item.Id }" :aria-pressed="wallpaperPreference === item.Id" :aria-label="item.Name" :title="item.Name" @click="changeWallpaper(item.Id)">
+                            <img :src="item.Url" :alt="item.Name" loading="lazy" @error="hideFailedWallpaper(item.Id)" /><span>{{ item.Name }}</span>
+                        </button>
+                    </div>
+                    <p v-else class="mci-wallpaper-feedback">{{ $t('Msg.FrameworkAppearance.wallpaperEmpty') }}</p>
+                </div>
+
 
             </div>
 
             <div class="mci-theme-panel-foot" :class="{ 'is-local': !canSyncThemePreferences }">
                 <el-icon><InfoFilled /></el-icon>
-                <span>{{ canSyncThemePreferences ? $t('Msg.Mobile.profile.themeSaveHint') : $t('Msg.Mobile.profile.themeLocalHint') }}</span>
+                <span>{{ anonymous ? $t('Msg.FrameworkAppearance.previewHint') : canSyncThemePreferences ? $t('Msg.Mobile.profile.themeSaveHint') : $t('Msg.Mobile.profile.themeLocalHint') }}</span>
             </div>
         </div>
 
-        <template #reference>
+        <template v-if="!centered" #reference>
             <slot name="trigger">
                 <button type="button" class="theme-select-trigger" :aria-label="$t('Msg.Mobile.profile.themeSettings')" :title="$t('Msg.Mobile.profile.themeSettings')">
                     <el-icon class="theme-icon"><Setting /></el-icon>
                 </button>
             </slot>
         </template>
-    </el-popover>
+    </component>
 </template>
 
 <script>
@@ -162,6 +178,8 @@ import { useDiyStore, useAppStore, useSettingsStore } from "@/pinia";
 import { DiyCommon } from "@/utils/diy.common.js";
 import { getCornerStyle, setCornerStyle } from "@/utils/theme-shape.js";
 import { APPEARANCE_RESET, applyFrameworkAppearance, clearLocalAppearance, readLocalAppearance, saveLocalAppearance, resolveAppearanceSwitch } from '@/utils/framework-appearance.js';
+import { getLoginAppearanceUser, rememberLoginAppearancePatch } from '@/utils/login-appearance.js';
+import { normalizeLoginWallpapers } from '@/utils/login-wallpaper.js';
 import {
     getThemePalettes,
     setThemeColor as applyThemeColor,
@@ -197,21 +215,29 @@ export default {
     name: "ThemeSelect",
     components: { Brush, Sunny, Moon, Check, MagicStick, InfoFilled, Grid, Menu, Expand, Setting, UiDensitySelect },
     props: {
+        centered: { type: Boolean, default: false },
+        showTrigger: { type: Boolean, default: true },
+        anonymous: { type: Boolean, default: false },
         showMode: {
             type: Boolean,
             default: true
         }
     },
-    setup() {
+    emits: ['wallpaper-change'],
+    setup(props = {}) {
         const diyStore = useDiyStore();
         const appStore = useAppStore();
         const settingsStore = useSettingsStore();
         const localThemeColor = computed({
             get: () => diyStore.themeColor,
-            set: (v) => diyStore.setThemeColor(v)
+            set: (v) => {
+                if (props.anonymous) diyStore.loginAppearancePreview = { ...(diyStore.loginAppearancePreview || {}), ThemeColor: v };
+                else diyStore.setThemeColor(v);
+            }
         });
         const SysConfig = computed(() => diyStore.SysConfig || {});
-        const CurrentUser = computed(() => diyStore.GetCurrentUser || {});
+        // 登录页只使用安全外观投影，不把匿名预览身份当作可保存的会话。
+        const CurrentUser = computed(() => props.anonymous ? getLoginAppearanceUser(diyStore) : diyStore.GetCurrentUser || {});
         const preferenceSaveSession = computed(() => {
             // 标准 SDK 登录或续签时同步 Pinia.Token；最新凭据读取来自非响应式
             // localStorage，因此显式依赖 Pinia，确保计算属性随会话变化重算。
@@ -225,7 +251,11 @@ export default {
                 SysConfig.value.ThemeColor,
                 DEFAULT_THEME_COLOR
             ),
-            set: (v) => diyStore.setThemeColor(v)
+            set: (v) => {
+                // ColorPicker 的 v-model 先于 change；匿名分支也必须避开会持久化的store action。
+                if (props.anonymous) diyStore.loginAppearancePreview = { ...(diyStore.loginAppearancePreview || {}), ThemeColor: v };
+                else diyStore.setThemeColor(v);
+            }
         });
         watch(
             () => [CurrentUser.value.ThemeColor, SysConfig.value.ThemeColor, localThemeColor.value],
@@ -238,6 +268,10 @@ export default {
     data() {
         return {
             ShowThemes: false,
+            wallpaperItems: [],
+            wallpaperLoading: false,
+            wallpaperError: false,
+            wallpaperLoadVersion: 0,
             themeMode: 'light',
             cornerStyle: getCornerStyle(),
             cornerOptions: [{value:'System',labelKey:'followSystem'},{value:'round',labelKey:'round'},{value:'square',labelKey:'square'}],
@@ -257,21 +291,24 @@ export default {
         preferenceSaveError: { get() { return this.preferenceSaveSession.preferenceSaveError; }, set(value) { this.preferenceSaveSession.preferenceSaveError = value; } },
         cornerPreference() { return normalizeUserCornerStyle(this.CurrentUser?.CornerStyle); },
         navigationPreference() { return normalizeUserNavigationLayout(this.CurrentUser?.NavigationLayout); },
-        menuTextPreference() { return resolveUserMenuTextColor(this.CurrentUser, readLocalAppearance(this.diyStore).MenuTextColor, this.SysConfig?.MenuTextColor); },
+        menuTextPreference() { return resolveUserMenuTextColor(this.CurrentUser, readLocalAppearance(this.diyStore, this.CurrentUser).MenuTextColor, this.SysConfig?.MenuTextColor); },
         menuExpandPreference() { return normalizeUserMenuChildExpandMode(this.CurrentUser?.MenuChildExpandMode); },
         loginPreference() { return this.CurrentUser?.LoginStyle || 'System'; },
+        wallpaperPreference() { return String(this.CurrentUser?.LoginWallpaper || ''); },
         // 每种显示模式固定 12 色（6 × 2）；暗色模式不出现白色主色。
         mciPresets() {
             return getThemePalettes(this.themeMode);
         },
         canSyncThemePreferences() {
+            if (this.anonymous) return false;
             return hasInstalledUserPreference(this.CurrentUser, "ThemeMode")
                 || hasInstalledUserPreference(this.CurrentUser, "ThemeColor")
                 || hasInstalledUserPreference(this.CurrentUser, "CornerStyle")
                 || hasInstalledUserPreference(this.CurrentUser, "NavigationLayout")
                 || hasInstalledUserPreference(this.CurrentUser, "MenuChildExpandMode")
                 || hasInstalledUserPreference(this.CurrentUser, "UiDensityScale")
-                || hasInstalledUserPreference(this.CurrentUser, "DisableGradient");
+                || hasInstalledUserPreference(this.CurrentUser, "DisableGradient")
+                || hasInstalledUserPreference(this.CurrentUser, "LoginWallpaper");
         },
         preferenceSaveStatusText() {
             const keys = {
@@ -287,16 +324,17 @@ export default {
         // 已安装个人偏好字段时以服务端用户值为准；旧租户继续保留本机兼容值。
         this.themeMode = resolveUserThemeMode(
             this.CurrentUser,
-            readLocalAppearance(this.diyStore).ThemeMode || '',
+            readLocalAppearance(this.diyStore, this.CurrentUser).ThemeMode || '',
             this.SysConfig?.ThemeMode,
             "light"
         );
         setThemeMode(this.themeMode, { persist: false });
         this.applyResolvedCornerStyle();
         const appliedColor = applyThemeColor(this.themeColor || DEFAULT_THEME_COLOR, { mode: this.themeMode });
-        if (appliedColor && !this.isActive(appliedColor)) this.diyStore.setThemeColor(appliedColor);
+        if (!this.anonymous && appliedColor && !this.isActive(appliedColor)) this.diyStore.setThemeColor(appliedColor);
     },
     beforeUnmount() {
+        this.wallpaperLoadVersion += 1;
         if (this.preferenceSaveTimer) clearTimeout(this.preferenceSaveTimer);
         this.preferenceSaveTimer = null;
         // TopSide 切换顶栏挂载位置；卸载前发送最终待保存选择，后续在途请求
@@ -321,8 +359,32 @@ export default {
         }
     },
     methods: {
+        open() { this.ShowThemes = true; },
+        async loadWallpapers() {
+            if (this.wallpaperLoading || (this.wallpaperItems.length && !this.wallpaperError)) return;
+            const generation = ++this.wallpaperLoadVersion;
+            this.wallpaperLoading = true; this.wallpaperError = false;
+            try {
+                const result = await DiyCommon.PostAsync({ url: '/apiengine/platform-login-wallpapers', data: { OsClient: DiyCommon.GetOsClient() }, skipAuthorization: true, suppressAuthFailure: true, suppressErrorNotification: true });
+                if (generation !== this.wallpaperLoadVersion) return;
+                if (result?.Code !== 1) throw new Error('壁纸目录读取失败');
+                this.wallpaperItems = normalizeLoginWallpapers(result.Data, (value, returnNoImg) => DiyCommon.GetServerPath(value, returnNoImg));
+            } catch {
+                if (generation === this.wallpaperLoadVersion) this.wallpaperError = true;
+            } finally {
+                if (generation === this.wallpaperLoadVersion) this.wallpaperLoading = false;
+            }
+        },
+        hideFailedWallpaper(id) { this.wallpaperItems = this.wallpaperItems.filter(item => item.Id !== id); },
+        changeWallpaper(id) {
+            const item = this.wallpaperItems.find(wallpaper => wallpaper.Id === id);
+            // 只保存平台壁纸Id；任意外链或未知目录项不能成为用户偏好。
+            if (id && !item) return;
+            this.saveInstalledVisualPreferences({ LoginWallpaper: id || '' });
+            this.$emit('wallpaper-change', item || null);
+        },
         appearanceValue(field) {
-            return resolveAppearanceSwitch(this.CurrentUser, this.SysConfig, field, readLocalAppearance(this.diyStore));
+            return resolveAppearanceSwitch(this.CurrentUser, this.SysConfig, field, readLocalAppearance(this.diyStore, this.CurrentUser));
         },
         changeAppearanceSwitch(field, value) {
             this.saveInstalledVisualPreferences({ [field]: value ? 1 : 0 });
@@ -337,6 +399,13 @@ export default {
             this.saveInstalledVisualPreferences({ LoginStyle: value });
         },
         resetVisualPreferences() {
+            if (this.anonymous) {
+                this.diyStore.loginAppearancePreview = { ...APPEARANCE_RESET };
+                applyFrameworkAppearance(this.diyStore);
+                this.applyResolvedThemeMode(); this.applyResolvedCornerStyle();
+                this.$emit('wallpaper-change', null);
+                return;
+            }
             clearLocalAppearance(this.diyStore);
             this.saveInstalledVisualPreferences({ ...APPEARANCE_RESET });
             applyFrameworkAppearance(this.diyStore, {});
@@ -344,9 +413,10 @@ export default {
             this.applyResolvedCornerStyle();
         },
         applyResolvedCornerStyle() {
-            this.cornerStyle = setCornerStyle(resolveUserCornerStyle(this.CurrentUser, readLocalAppearance(this.diyStore).CornerStyle || '', this.SysConfig?.CornerStyle), { persist: false });
+            this.cornerStyle = setCornerStyle(resolveUserCornerStyle(this.CurrentUser, readLocalAppearance(this.diyStore, this.CurrentUser).CornerStyle || '', this.SysConfig?.CornerStyle), { persist: false });
         },
         changeCornerStyle(style) {
+            if (this.anonymous) { this.saveInstalledVisualPreferences({ CornerStyle: normalizeUserCornerStyle(style) }); this.applyResolvedCornerStyle(); return; }
             if (!hasInstalledUserPreference(this.CurrentUser, 'CornerStyle')) {
                 saveLocalAppearance(this.diyStore, { CornerStyle: style });
                 this.cornerStyle = setCornerStyle(style === 'System' ? this.SysConfig?.CornerStyle : style, { persist: false });
@@ -364,7 +434,7 @@ export default {
         applyResolvedThemeMode() {
             const mode = resolveUserThemeMode(
                 this.CurrentUser,
-                readLocalAppearance(this.diyStore).ThemeMode || '',
+                readLocalAppearance(this.diyStore, this.CurrentUser).ThemeMode || '',
                 this.SysConfig?.ThemeMode,
                 "light"
             );
@@ -380,21 +450,27 @@ export default {
             if (!color) color = (this.SysConfig && this.SysConfig.ThemeColor) || DEFAULT_THEME_COLOR;
             const appliedColor = applyThemeColor(color, { mode: this.themeMode });
             const nextColor = appliedColor || color;
-            this.diyStore.setThemeColor(nextColor);
+            if (!this.anonymous) this.diyStore.setThemeColor(nextColor);
             this.saveInstalledVisualPreferences({ ThemeColor: nextColor });
         },
         changeMode(mode) {
             this.themeMode = mode;
-            const appliedColor = setThemeMode(mode);
+            const appliedColor = setThemeMode(mode, { persist: false });
             // 从浅色白色切到暗色时自动回落为蓝色，并同步持久化状态。
             const patch = { ThemeMode: mode };
             if (appliedColor && !this.isActive(appliedColor)) {
-                this.diyStore.setThemeColor(appliedColor);
+                if (!this.anonymous) this.diyStore.setThemeColor(appliedColor);
                 patch.ThemeColor = appliedColor;
             }
             this.saveInstalledVisualPreferences(patch);
         },
         saveInstalledVisualPreferences(patch) {
+            if (this.anonymous) {
+                // 匿名调整只驻留当前登录页，绝不落入上一账号或设备长期偏好。
+                this.diyStore.loginAppearancePreview = { ...(this.diyStore.loginAppearancePreview || {}), ...patch };
+                applyFrameworkAppearance(this.diyStore);
+                return;
+            }
             const local = saveLocalAppearance(this.diyStore, patch);
             const userId = String(this.CurrentUser?.Id || "");
             if (!userId) { applyFrameworkAppearance(this.diyStore, local); return; }
@@ -403,7 +479,8 @@ export default {
             );
             if (!Object.keys(installedPatch).length) { applyFrameworkAppearance(this.diyStore, local); return; }
 
-            this.diyStore.setCurrentUser({ ...this.CurrentUser, ...installedPatch });
+            // 即时预览不代表保存成功，最后登录外观只在下方确认回执后更新。
+            this.diyStore.setCurrentUser({ ...this.CurrentUser, ...installedPatch }, { rememberAppearance: false });
             applyFrameworkAppearance(this.diyStore, local);
             Object.assign(this.pendingPreferencePatch, installedPatch);
             this.preferenceSaveState = "pending";
@@ -425,6 +502,7 @@ export default {
             void this.flushVisualPreferences();
         },
         async flushVisualPreferences(session = this.preferenceSaveSession) {
+            if (this.anonymous) return;
             if (session.preferenceSaveInFlight || !Object.keys(session.pendingPreferencePatch).length) return;
             const ownsCurrentActor = () => session === getActivePreferenceSaveSession(this.diyStore, this.CurrentUser?.Id);
             if (!ownsCurrentActor()) {
@@ -448,8 +526,10 @@ export default {
                 // than the login-user projection. Keep the authenticated user
                 // snapshot unless the response identifies this same user.
                 if (ownsCurrentActor() && result.Data?.Id && String(result.Data.Id) === session.userId) {
-                    this.diyStore.setCurrentUser({ ...this.CurrentUser, ...result.Data, ...session.pendingPreferencePatch });
+                    this.diyStore.setCurrentUser({ ...this.CurrentUser, ...result.Data, ...session.pendingPreferencePatch }, { rememberAppearance: false });
                 }
+                // 本次已发送patch才是确认范围；pending可能仍在保存，不能连同UI投影提前缓存。
+                if (ownsCurrentActor()) rememberLoginAppearancePatch(this.diyStore, patch);
                 succeeded = true;
                 session.preferenceSaveState = Object.keys(session.pendingPreferencePatch).length ? "pending" : "saved";
                 session.preferenceSaveError = "";
@@ -489,6 +569,20 @@ export default {
 .mci-theme-panel {
     padding: 0;
 }
+.mci-theme-dialog-trigger { display: inline-flex; }
+.mci-wallpaper-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.mci-wallpaper-option {
+    min-width: 0; padding: 3px; border: 1px solid var(--mci-border-color); border-radius: 8px;
+    background: var(--mci-bg-elevated); color: var(--mci-text-primary); cursor: pointer; font: inherit;
+    img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; }
+    span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; font-size: 11px; }
+    &:hover, &.active { border-color: var(--mci-text-link, var(--el-color-primary)); }
+    &.active { outline: 2px solid var(--mci-text-link, var(--el-color-primary)); outline-offset: 1px; }
+    &:focus-visible { outline: 2px solid var(--mci-text-link); outline-offset: 2px; }
+}
+.mci-wallpaper-inherit { min-height: 32px; padding: 4px 8px; border: 1px solid var(--mci-border-color); border-radius: 6px; background: var(--mci-bg-surface); color: var(--mci-text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.mci-wallpaper-inherit.active, .mci-wallpaper-inherit:hover { border-color: var(--mci-text-link); color: var(--mci-text-link); }
+.mci-wallpaper-feedback { margin: 8px 0 0; color: var(--mci-text-secondary); font: inherit; font-size: 12px; }
 .mci-theme-reset {
     flex: none; border: 1px solid var(--mci-border-color); border-radius: 6px;
     background: var(--mci-bg-elevated); color: var(--mci-text-primary);
@@ -508,6 +602,7 @@ export default {
     padding: 14px 16px 12px;
     border-bottom: 1px solid var(--mci-border-color, rgba(0, 0, 0, 0.06));
     background: linear-gradient(135deg, var(--mci-color-primary-glow, rgba(108, 43, 217, 0.12)), transparent 72%);
+    &.is-centered { justify-content: flex-end; padding: 0 16px 4px; border: 0; background: none; }
 }
 
 .mci-theme-heading {
@@ -718,5 +813,12 @@ export default {
     box-shadow: var(--mci-shadow-dropdown, 0 12px 36px rgba(15, 18, 30, 0.12));
     padding: 0;
     overflow: hidden;
+}
+.mci-theme-dialog.el-dialog {
+    padding: 0; overflow: hidden; background: var(--mci-bg-elevated, #fff); color: var(--mci-text-primary);
+    .el-dialog__header { padding: 18px 20px; margin: 0; }
+    .el-dialog__body { padding: 0; }
+    .mci-theme-panel-body { max-height: min(600px, calc(100dvh - 260px)); }
+    .mci-theme-panel-head { display: flex; }
 }
 </style>

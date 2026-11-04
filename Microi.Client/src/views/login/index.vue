@@ -237,30 +237,15 @@
                         <span class="remember-password-label">记住密码</span>
                     </el-checkbox>
                     <div class="login-appearance-actions" aria-label="登录页外观设置">
-                        <ThemeSelect :show-mode="false">
-                            <template #trigger>
-                                <button
-                                    type="button"
-                                    class="login-appearance-button login-theme-trigger"
-                                    aria-label="更改主题色"
-                                    title="更改主题色"
-                                >
-                                    <el-icon><Brush /></el-icon>
-                                    <span>主题色</span>
-                                </button>
-                            </template>
-                        </ThemeSelect>
                         <button
                             type="button"
-                            class="login-appearance-button login-wallpaper-trigger"
-                            :class="{ 'is-loading': WallpaperLoading || !!PreviousLoginWallpaperUrl }"
-                            :disabled="WallpaperLoading || !!PreviousLoginWallpaperUrl"
-                            aria-label="随机更换登录壁纸"
-                            title="随机更换登录壁纸"
-                            @click="ChangeLoginWallpaper"
+                            class="login-appearance-button login-theme-trigger"
+                            :aria-label="$t('Msg.Mobile.profile.themeSettings')"
+                            :title="$t('Msg.Mobile.profile.themeSettings')"
+                            @click="$refs.loginThemeSettings.open()"
                         >
-                            <el-icon><RefreshRight /></el-icon>
-                            <span>换壁纸</span>
+                            <el-icon><Brush /></el-icon>
+                            <span>{{ $t('Msg.Mobile.profile.themeSettings') }}</span>
                         </button>
                     </div>
                 </div>
@@ -400,6 +385,8 @@
                 </div>
             </div>
             </component>
+            <!-- 面板实例在动态模板之外，切换登录风格时继续保留打开状态和滚动位置。 -->
+            <ThemeSelect ref="loginThemeSettings" centered anonymous :show-trigger="false" />
             <div class="divLoginTime">
                 <div style="position: absolute; bottom: 0; left: 0">
                     <p>{{ CurrentTime.Format("HH:mm:ss") }}</p>
@@ -616,9 +603,21 @@ export default {
     mixins: [loginBusinessMixin],
     // Vue 不合并 mixin.setup；显式调用同一业务入口，保留 Pinia、路由及响应式引用。
     setup: setupLoginState,
+    data() { return { FrozenLoginStyle: '' }; },
+    watch: {
+        LoginWaiting(value) { this.freezeLoginPresentation(value); },
+        IdentityLoginWaiting(value) { this.freezeLoginPresentation(!!value); }
+    },
+    methods: {
+        freezeLoginPresentation(waiting) {
+            // 认证返回会先更新CurrentUser；进入系统前保留当前模板，避免登录卡片闪换。
+            if (waiting && !this.FrozenLoginStyle) this.FrozenLoginStyle = resolveLoginStyle(this.diyStore.loginStyle, this.SysConfig?.LoginStyle);
+            else if (!waiting) this.FrozenLoginStyle = '';
+        }
+    },
     computed: {
         ResolvedLoginStyle() {
-            return resolveLoginStyle(this.diyStore.loginStyle, this.SysConfig?.LoginStyle);
+            return this.FrozenLoginStyle || resolveLoginStyle(this.diyStore.loginStyle, this.SysConfig?.LoginStyle);
         },
         LoginLayoutComponent() {
             return loginLayouts[this.ResolvedLoginStyle];
@@ -1357,8 +1356,9 @@ export default {
 }
 
 .identity-login-button {
-    flex: 0 0 132px;
-    width: 132px;
+    flex: 0 0 160px;
+    width: 160px;
+    box-sizing: border-box;
     min-height: 54px;
     position: relative;
     display: grid;
@@ -1371,6 +1371,8 @@ export default {
     border-radius: var(--mci-login-control-radius);
     color: #fff;
     background: linear-gradient(145deg, rgba(18, 39, 68, 0.76), rgba(7, 19, 39, 0.58));
+    // 实体底保证文字不受壁纸或父卡片影响；渐变只承担装饰。
+    background-color: #0b1b30;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 24px rgba(4, 13, 30, 0.18);
     backdrop-filter: blur(18px) saturate(135%);
     cursor: pointer;
@@ -1395,6 +1397,7 @@ export default {
         transform: translateY(-2px);
         border-color: rgba(255, 255, 255, 0.86);
         background: linear-gradient(145deg, rgba(25, 55, 94, 0.86), rgba(7, 19, 39, 0.68));
+        background-color: #0b1b30;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 16px 32px rgba(4, 13, 30, 0.26);
     }
 
@@ -1404,7 +1407,7 @@ export default {
     }
 
     &:disabled {
-        opacity: 0.64;
+        opacity: 1;
         cursor: progress;
     }
 }
@@ -1419,6 +1422,7 @@ export default {
     border: 1px solid rgba(255, 255, 255, 0.32);
     border-radius: 11px;
     background: linear-gradient(145deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+    background-color: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px rgba(255, 255, 255, 0.28);
     font-size: 17px;
 }
@@ -1439,16 +1443,16 @@ export default {
 }
 
 .identity-login-button__copy small {
-    color: rgba(255, 255, 255, 0.68);
-    font-size: 9px;
-    line-height: 1;
+    color: inherit;
+    font-size: 12px;
+    line-height: 1.25;
     white-space: nowrap;
 }
 
 .identity-login-button__arrow {
     position: relative;
     z-index: 1;
-    color: rgba(255, 255, 255, 0.76);
+    color: inherit;
     font-size: 12px;
     transition: transform 180ms ease;
 }
@@ -1458,8 +1462,8 @@ export default {
 }
 
 .identity-login-entry {
-    width: 132px;
-    flex: 0 0 132px;
+    width: 160px;
+    flex: 0 0 160px;
     display: flex;
 }
 
@@ -2972,8 +2976,8 @@ export default {
 
     .identity-login-button,
     .identity-login-entry {
-        width: 124px;
-        flex-basis: 124px;
+        width: 150px;
+        flex-basis: 150px;
     }
 
     .identity-login-button {
@@ -2988,8 +2992,14 @@ export default {
     }
 
     .identity-login-button__copy strong {
-        font-size: 11px;
+        font-size: 12px;
     }
+}
+
+@media (max-width: 360px) {
+    // 很窄的手机为两种登录操作分行，不能靠裁切或缩小免密说明适配。
+    .login-button-wrapper { flex-wrap: wrap; }
+    .login-button, .identity-login-entry, .identity-login-button { width: 100%; flex-basis: 100%; }
 }
 
 /* ==================== 按钮统一样式 ==================== */

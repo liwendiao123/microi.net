@@ -2,14 +2,15 @@ import { hasInstalledUserPreference, resolveUserThemeColor, resolveUserThemeMode
 import { applyUiDensity, normalizeUiDensityScale, UI_DENSITY_STORAGE_KEY } from './ui-density.js';
 import { setThemeColor, setThemeMode } from './theme-color.js';
 import { setCornerStyle } from './theme-shape.js';
+import { getLoginAppearanceUser } from './login-appearance.js';
 
 export const APPEARANCE_SWITCHES = Object.freeze(['DisableGradient', 'DisableShadow', 'DisableButtonIcon']);
 export const FRAMEWORK_FUNCTIONS = Object.freeze(['Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen']);
-export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
+export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', LoginWallpaper: '', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
 export function getAppearanceWatchValues(store) {
-    const user = store.GetCurrentUser || {}, system = store.SysConfig || {};
+    const user = getLoginAppearanceUser(store), system = store.SysConfig || {};
     // 只订阅外观标量，避免主题监听深遍历大型角色权限和其它系统配置。
-    return [user.Id, store.ApiBase, store.OsClient, store.themeColor, ...Object.keys(APPEARANCE_RESET).flatMap(field => [user[field], system[field]])];
+    return [user.Id, store.Token, store.loginAppearanceActive, store.ApiBase, store.OsClient, store.themeColor, ...Object.keys(APPEARANCE_RESET).flatMap(field => [user[field], system[field]])];
 }
 let buttonIconObserver = null;
 
@@ -85,13 +86,13 @@ export function normalizeHiddenFrameworkFunctions(value) {
     return [...new Set(items.map(item => keys.get(String(item?.Key ?? item?.Value ?? item).trim().toLowerCase())).filter(Boolean))];
 }
 
-function storageKey(store) {
+function storageKey(store, user = store.GetCurrentUser) {
     // 同源的不同租户和帐号不能共享新偏好；键只包含公开运行坐标，不含 Token。
-    return `microi:appearance:${store.ApiBase || ''}|${store.OsClient || ''}|${store.GetCurrentUser?.Id || 'anonymous'}`;
+    return `microi:appearance:${store.ApiBase || ''}|${store.OsClient || ''}|${user?.Id || 'anonymous'}`;
 }
 
-export function readLocalAppearance(store) {
-    try { return JSON.parse(localStorage.getItem(storageKey(store)) || '{}'); }
+export function readLocalAppearance(store, user) {
+    try { return JSON.parse(localStorage.getItem(storageKey(store, user)) || '{}'); }
     catch { return {}; }
 }
 
@@ -110,8 +111,9 @@ export function clearLocalAppearance(store) {
     store.setThemeColor('');
 }
 
-export function applyFrameworkAppearance(store, local = readLocalAppearance(store)) {
-    const user = store.GetCurrentUser || {}, system = store.SysConfig || {};
+export function applyFrameworkAppearance(store, local) {
+    const user = getLoginAppearanceUser(store), system = store.SysConfig || {};
+    local ??= readLocalAppearance(store, user);
     const mode = resolveUserThemeMode(user, local.ThemeMode || '', system.ThemeMode);
     // 继承全局值只渲染，不写成个人选择；否则刷新会把全局默认固化成本地覆盖。
     setThemeMode(mode, { persist: false });

@@ -12,9 +12,12 @@ if(source.schema!==1||!preferenceVersion)throw Error('框架外观母版或接�
 const releases={
   'module-engine':'数据表格更多功能改为简约入口，并支持模块级隐藏更多功能。',
   'sys-config':'补齐全局显示模式、界面密度、渐变/阴影/按钮图标开关、隐藏框架功能及四种登录界面风格；个人恢复默认继承系统。',
-  'sys_user':'账号偏好支持全框架密度、视觉关闭开关与登录风格；恢复默认清除覆盖，后续系统调整继续生效。',
-  'saas-engine':'新租户初始化包含完整框架主题默认字段及个人偏好字段；配置值继续由租户维护。',
+  'sys_user':'账号偏好新增登录壁纸目录Id，沿当前用户白名单保存、清空恢复默认；支持登录前纯外观恢复及主题与密度统一适配。',
+  'saas-engine':'新租户初始化补齐个人登录壁纸字段，与系统账号增量包保持一致；不携带发布者的个人壁纸或租户配置值。',
 };
+// 本批次只在实际资源变化时升版，第二次生成保持同版本与同字节。
+const releaseTitle='登录主题、壁纸与界面密度完善';
+const releaseTime='2026-11-04 14:23:31';
 const reports=[];
 for(const [name,content] of Object.entries(releases)) {
   const filename=`app.microi.${name}.json`,file=path.join(directory,filename);
@@ -56,12 +59,12 @@ for(const [name,content] of Object.entries(releases)) {
   if(changed) {
     // 同一尚未发布的配置生成批次只升版一次；修订母版回读不制造连续空版本。
     const currentLog=model.PackageInfo.ChangeLog;
-    const sameBatch=currentLog?.Title==='框架主题与登录体验完善'&&currentLog?.Content===content&&currentLog?.ReleaseTime==='2026-10-16 17:15:00';
+    const sameBatch=currentLog?.Title===releaseTitle&&currentLog?.Content===content&&currentLog?.ReleaseTime===releaseTime;
     const parts=String(model.PackageInfo.Version).replace(/^v/,'').split('.').map(Number);
     if(!sameBatch)parts[parts.length-1]++;
     const version='v'+parts.join('.');model.PackageInfo.Version=version;
-    if(!sameBatch)model.PackageInfo.ChangeHistory=`2026-10-16 ${version} ${content}\n${model.PackageInfo.ChangeHistory||''}`;
-    model.PackageInfo.ChangeLog={Version:version,Title:'框架主题与登录体验完善',ChangeType:'Feature',Content:content,ReleaseTime:'2026-10-16 17:15:00'};
+    if(!sameBatch)model.PackageInfo.ChangeHistory=`${releaseTime.slice(0,10)} ${version} ${content}\n${model.PackageInfo.ChangeHistory||''}`;
+    model.PackageInfo.ChangeLog={Version:version,Title:releaseTitle,ChangeType:'Feature',Content:content,ReleaseTime:releaseTime};
     fs.writeFileSync(file,JSON.stringify(model,null,2)+'\n');
   }
   reports.push({file:filename,changed,version:model.PackageInfo.Version});

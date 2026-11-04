@@ -2,16 +2,19 @@
 /* 用户明确关闭装饰时，保持壁纸、输入框、焦点及认证进度可用。 */
 html[data-mci-disable-gradient="true"] #divLogin {
     --mci-login-button-gradient: var(--mci-login-primary);
-    --mci-login-card-surface: var(--mci-login-primary);
-    --mci-login-card-surface-mobile: var(--mci-login-primary);
+    /* 原版卡片的白色品牌文案需要稳定暗表面；不能把任意主题色同时作为卡片和按钮底色。 */
+    --mci-login-card-surface: color-mix(in srgb, var(--mci-login-primary) 22%, #0d1829);
+    --mci-login-card-surface-mobile: var(--mci-login-card-surface);
     --mci-login-card-glow: transparent;
     --mci-login-input-bg: var(--el-fill-color-blank, #ffffff);
     --mci-login-input-bg-hover: var(--el-fill-color-blank, #ffffff);
     .login-wallpaper-vignette, .login-button-energy, .login-system-logo-ring { display: none; }
     &::after { display: none; }
     .mci-login-console-grid { display: none; }
-    .login-button, .identity-login-button, .identity-login-button__icon { background: var(--mci-login-primary) !important; color: var(--mci-login-on-primary) !important; }
-    .identity-login-button__copy small, .identity-login-button__arrow { color: inherit; }
+    .login-button { background: var(--mci-login-primary) !important; color: var(--mci-login-on-primary) !important; }
+    // 次级登录入口沿模板自身的实体表面与前景成对显示，关闭渐变不改变语义颜色。
+    .identity-login-button, .identity-login-button__icon { background-image: none !important; }
+    .identity-login-button__copy small, .identity-login-button__arrow { color: inherit !important; }
     .divLoginCenter::before, .login-button::before, .login-button::after, .identity-login-button::before { display: none; }
     &[data-login-style="Console"] { --mci-login-input-bg: #101d30; --mci-login-input-bg-hover: #15253c; }
 }
@@ -22,10 +25,36 @@ html[data-mci-disable-gradient="true"] {
     .login-methods-panel, .login-method-bubble, .login-method-bubble-icon { background-image: none !important; }
 }
 
+/* 图标语义不能仅依靠渐变：关渐变后仍有成对的实色背景与前景。 */
+.login-methods-overlay .login-method-bubble-icon {
+    color: #ffffff;
+    // scoped 品牌变体使用更高权重的 background 简写；固定实色优先级避免再次被清渐变清空。
+    background: color-mix(in srgb, var(--bubble-accent) 55%, #17263d) !important;
+}
+.login-methods-overlay .login-method-bubble-status,
+.login-methods-overlay .login-method-bubble-go { color: color-mix(in srgb, var(--bubble-accent) 50%, var(--el-text-color-primary)) !important; }
+.login-methods-overlay .login-methods-empty__icon { background: color-mix(in srgb, var(--el-color-warning) 55%, #17263d); }
+.login-methods-overlay { --mci-login-dialog-detail: #475569; }
+html[data-theme="dark"] .login-methods-overlay { --mci-login-dialog-detail: #cbd5e1; }
+/* 说明和页脚同样承载认证信息，不能沿用装饰性灰字或按卡片禁用整体降透明度。 */
+.login-methods-overlay .login-method-bubble-copy small,
+.login-methods-overlay .login-methods-footnote { color: var(--mci-login-dialog-detail) !important; }
+.login-methods-overlay .login-method-bubble:disabled {
+    opacity: 1;
+    filter: none;
+    border-style: dashed;
+}
+.login-methods-overlay .login-method-bubble:focus-visible {
+    outline: 2px solid var(--mci-text-link, var(--el-text-color-primary));
+    outline-offset: 2px;
+}
+
 html[data-mci-disable-shadow="true"] #divLogin {
     &, &::before, &::after, *, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }
     .login-input-param .el-input__wrapper { border: 1px solid var(--el-border-color); }
     .login-input-param .el-input__wrapper.is-focus { outline: 2px solid var(--mci-login-primary); outline-offset: 1px; }
+    /* 关闭投影后按钮边界仍独立存在，尤其是纯色卡片与按钮同色的组合。 */
+    .login-button { border: 1px solid color-mix(in srgb, var(--mci-login-on-primary) 72%, var(--mci-login-primary)) !important; }
 }
 
 html[data-mci-disable-shadow="true"] {

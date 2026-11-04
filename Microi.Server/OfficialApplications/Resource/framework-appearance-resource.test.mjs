@@ -6,7 +6,7 @@ const dir=new URL('.',import.meta.url);
 const definition=JSON.parse(fs.readFileSync(new URL('framework-appearance-fields.json',dir),'utf8'));
 const read=name=>JSON.parse(fs.readFileSync(new URL(`app.microi.${name}.json`,dir),'utf8'));
 const expectedFields=[
-  'sys_user.MenuTextColor','sys_config.MenuTextColor',
+  'sys_user.MenuTextColor','sys_config.MenuTextColor','sys_user.LoginWallpaper',
   'sys_user.LoginStyle','sys_user.DisableButtonIcon','sys_user.DisableShadow','sys_user.DisableGradient','sys_user.UiDensityScale',
   'sys_user.NavigationLayout','sys_user.ThemeMode','sys_user.SidebarWidth','sys_user.RoleTreeWidth','sys_user.SidebarCollapsed','sys_user.RoleTreeCollapsed',
   'sys_config.LoginStyle','sys_config.HideFrameworkFunctions','sys_config.DisableButtonIcon','sys_config.DisableShadow',
@@ -16,8 +16,8 @@ const expectedFields=[
 test('official mother definitions cover all settings without business defaults',()=>{
   const fieldKeys=definition.fields.map(f=>f.TableName+'.'+f.Name);
   const columnKeys=definition.columns.map(c=>c.TABLE_NAME.toLowerCase()+'.'+c.COLUMN_NAME);
-  assert.equal(definition.fields.length,25);assert.equal(definition.columns.length,25);
-  assert.equal(new Set(fieldKeys).size,25);assert.equal(new Set(columnKeys).size,25);
+  assert.equal(definition.fields.length,26);assert.equal(definition.columns.length,26);
+  assert.equal(new Set(fieldKeys).size,26);assert.equal(new Set(columnKeys).size,26);
   assert.deepEqual(fieldKeys.sort(),[...expectedFields].sort());
   assert.deepEqual(columnKeys.sort(),[...expectedFields].sort());
   assert.match(definition.snapshotSha256,/^[a-f0-9]{64}$/);
@@ -34,6 +34,19 @@ test('official mother definitions cover all settings without business defaults',
     const field=definition.fields.find(f=>f.TableName==='sys_menu'&&f.Name===name);
     assert.equal(field.Component,'Text');assert.equal(field.DefaultValue,undefined);
     assert.ok(field.FormWidth==null,`sys_menu.${name} must use automatic field width`);
+  }
+});
+test('login wallpaper is an optional catalog identity owned by user preferences',()=>{
+  const field=definition.fields.find(f=>f.TableName==='sys_user'&&f.Name==='LoginWallpaper');
+  assert.ok(field,'official user metadata must declare LoginWallpaper');
+  assert.equal(field.Type,'varchar(50)');assert.equal(field.Component,'Text');
+  assert.equal(field.NotEmpty,0);assert.ok(field.FormWidth==null);
+  const column=definition.columns.find(c=>c.TABLE_NAME==='sys_user'&&c.COLUMN_NAME==='LoginWallpaper');
+  assert.equal(column.IS_NULLABLE,'YES');assert.equal(column.COLUMN_TYPE,'varchar(50)');
+  // 只持久化目录身份，壁纸地址由当前目录解析；包不写入发布者的个人壁纸。
+  for(const name of ['sys_user','saas-engine']) {
+    const pkg=read(name);
+    assert.equal(pkg.DataSets.some(set=>set.TableName?.toLowerCase()==='sys_user'&&(set.Data||set.Rows||[]).some(row=>row.LoginWallpaper)),false);
   }
 });
 test('new and existing tenants get each appearance field from the responsible packages',()=>{

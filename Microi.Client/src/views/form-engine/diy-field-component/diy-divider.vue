@@ -155,7 +155,7 @@ defineExpose({
     position: relative;
     display: flex;
     width: 100%;
-    min-height: 30px;
+    min-height: calc(30px * var(--mci-ui-scale, 1));
     align-items: center;
     margin: 0;
     padding: 0;
@@ -163,7 +163,7 @@ defineExpose({
     &::before,
     &::after {
         content: '';
-        min-width: 12px;
+        min-width: calc(12px * var(--mci-ui-scale, 1));
         flex: 1;
         height: 1px;
         background: linear-gradient(90deg, transparent, var(--divider-line));
@@ -172,11 +172,11 @@ defineExpose({
 
     &[data-position="left"] {
         &::before { display: none; }
-        .tech-divider__container { padding-left: 0; padding-right: 10px; }
+        .tech-divider__container { padding-left: 0; padding-right: calc(10px * var(--mci-ui-scale, 1)); }
     }
     &[data-position="right"] {
         &::after { display: none; }
-        .tech-divider__container { padding-left: 10px; padding-right: 0; }
+        .tech-divider__container { padding-left: calc(10px * var(--mci-ui-scale, 1)); padding-right: 0; }
     }
 
     &__container {
@@ -184,7 +184,7 @@ defineExpose({
         display: flex;
         flex-shrink: 0;
         align-items: center;
-        padding: 0 10px;
+        padding: 0 calc(10px * var(--mci-ui-scale, 1));
     }
 
     &__tag,
@@ -192,16 +192,16 @@ defineExpose({
         position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 3px 10px 3px 13px;
+        gap: calc(6px * var(--mci-ui-scale, 1));
+        padding: calc(3px * var(--mci-ui-scale, 1)) calc(10px * var(--mci-ui-scale, 1)) calc(3px * var(--mci-ui-scale, 1)) calc(13px * var(--mci-ui-scale, 1));
         border: 0;
         border-radius: 7px;
         color: var(--divider-color);
         background: var(--divider-soft);
         box-shadow: none;
-        font-size: 13px;
+        font-size: calc(13px * var(--mci-ui-scale, 1));
         font-weight: 680;
-        line-height: 20px;
+        line-height: calc(20px * var(--mci-ui-scale, 1));
         letter-spacing: .15px;
     }
 
@@ -211,14 +211,14 @@ defineExpose({
         position: absolute;
         top: 50%;
         left: 0;
-        width: 3px;
-        height: 18px;
+        width: calc(3px * var(--mci-ui-scale, 1));
+        height: calc(18px * var(--mci-ui-scale, 1));
         border-radius: 0 4px 4px 0;
         background: var(--divider-color);
         transform: translateY(-50%);
     }
 
-    &__icon { font-size: 13px; opacity: .88; }
+    &__icon { font-size: calc(13px * var(--mci-ui-scale, 1)); opacity: .88; }
     &__text { position: relative; z-index: 1; white-space: nowrap; }
 
     &--success { --divider-color: var(--el-color-success, #34c759); }

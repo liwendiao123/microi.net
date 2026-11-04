@@ -132,9 +132,9 @@ defineExpose({
     --alert-border: var(--el-color-info-light-7);
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: calc(10px * var(--mci-ui-scale, 1));
     width: 100%;
-    padding: 10px 12px;
+    padding: calc(10px * var(--mci-ui-scale, 1)) calc(12px * var(--mci-ui-scale, 1));
     border: 1px solid var(--alert-border);
     border-radius: 6px;
     background: var(--alert-bg);
@@ -142,7 +142,7 @@ defineExpose({
     &__icon {
         flex: 0 0 auto;
         color: var(--alert-color);
-        line-height: 20px;
+        line-height: calc(20px * var(--mci-ui-scale, 1));
     }
 
     &__body {
@@ -152,15 +152,15 @@ defineExpose({
 
     &__title {
         font-weight: 600;
-        font-size: 14px;
-        line-height: 20px;
+        font-size: calc(14px * var(--mci-ui-scale, 1));
+        line-height: calc(20px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-primary);
     }
 
     &__content {
-        margin-top: 2px;
-        font-size: 13px;
-        line-height: 20px;
+        margin-top: calc(2px * var(--mci-ui-scale, 1));
+        font-size: calc(13px * var(--mci-ui-scale, 1));
+        line-height: calc(20px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-regular);
         word-break: break-word;
     }

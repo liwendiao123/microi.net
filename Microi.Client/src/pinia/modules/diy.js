@@ -2,6 +2,7 @@
 import { defineStore } from "pinia";
 import { DiyCommon } from "@/utils/diy.common.js";
 import LocalStorageManager from "@/utils/localStorage-manager.js";
+import { rememberLoginAppearance } from '@/utils/login-appearance.js';
 import { getLanguage, normalizeLocale, LANG_STORAGE_KEY } from "@/lang/index";
 import {
     mergeCurrentUserWithCachedSnapshot,
@@ -95,7 +96,10 @@ export const useDiyStore = defineStore("diy", {
         _beforeFullScreen: { ShowClassicTop: 1, ShowClassicLeft: 1 },
         themeColor: getLocalThemeColor(),
         // 登录模板的即时预览值由框架主题解析器派生，不作为另一份持久化事实源。
-        loginStyle: ''
+        loginStyle: '',
+        // 匿名主题设置只在当前页面预览，不进入个人设置或 persist。
+        loginAppearancePreview: {},
+        loginAppearanceActive: false
     }),
 
     getters: {
@@ -243,7 +247,7 @@ export const useDiyStore = defineStore("diy", {
             this.OsLoading = val;
         },
 
-        setCurrentUser(obj) {
+        setCurrentUser(obj, options = {}) {
             // 登录响应通常是 JSON 字符串，偏好乐观更新时则会把已经解析的数组再次写回。
             // 统一转换必须幂等，避免无关的主题保存被二次 JSON.parse 阻断。
             let cachedCurrentUser = {};
@@ -253,6 +257,10 @@ export const useDiyStore = defineStore("diy", {
             );
             this.CurrentUser = currentUser;
             LocalStorageManager.set("CurrentUser", currentUser);
+            if (currentUser.Id && this.Token && options.rememberAppearance !== false) {
+                rememberLoginAppearance(this, currentUser);
+                this.loginAppearancePreview = {};
+            }
         },
 
         setLoginCover(val) {

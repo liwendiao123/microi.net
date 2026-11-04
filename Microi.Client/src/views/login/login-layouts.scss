@@ -64,7 +64,7 @@
         &:hover:not(:disabled), &:focus-visible:not(:disabled) { background: var(--mci-login-control-bg-hover); border-color: var(--mci-login-primary); box-shadow: none; }
     }
     .identity-login-button__icon { background: transparent; border-color: var(--el-border-color); box-shadow: none; }
-    .identity-login-button__copy small, .identity-login-button__arrow { color: var(--mci-login-input-placeholder); }
+    .identity-login-button__copy small, .identity-login-button__arrow { color: inherit; }
 }
 
 #divLogin[data-login-style="Minimal"] {

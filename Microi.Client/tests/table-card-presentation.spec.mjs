@@ -193,7 +193,7 @@ test("card template and styles keep visible surfaces and no longer index rows by
     assert.match(styles, /\.card-bottom-row\s*\{[\s\S]*?min-height:\s*44px;[\s\S]*?padding:\s*1px 0 0;/);
     assert.match(styles, /\.global-more-menu\.is-mobile-card-menu\s*\{[\s\S]*?bottom:\s*calc\(8px \+ env\(safe-area-inset-bottom\)\);/);
     assert.match(styles, /\.card-title-main\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/);
-    assert.match(styles, /\.mobile-list-summary\s*\{[\s\S]*?min-height:\s*86px;[\s\S]*?linear-gradient\(110deg/);
+    assert.match(styles, /\.mobile-list-summary\s*\{[\s\S]*?min-height:\s*calc\(86px \* var\(--mci-ui-scale, 1\)\);[\s\S]*?linear-gradient\(110deg/);
     assert.match(styles, /\.card-title-text\s*\{[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/);
     assert.match(styles, /\.card-title-tags\s*\{[\s\S]*?>\s*:not\(:first-child\)/);
     assert.match(styles, /\.card-field-row\s*\{[\s\S]*?min-height:\s*27px;[\s\S]*?padding:\s*1px 0;/);

@@ -7,7 +7,10 @@ function run(Param, CurrentUser = { Id: 'signed-user' }, behavior = {}) {
   let saved;
   const hooks = [];
   const result = execute({ Param, CurrentUser, OsClient: 'isolated',
-    ApiEngine: { Run(key, body) { hooks.push({key,body}); return behavior.hook || {Code:1}; } },
+    ApiEngine: { Run(key, body) {
+      if (key === 'platform-login-wallpapers') return behavior.wallpapers || { Code: 1, Data: [{ Id: 'wall-1' }] };
+      hooks.push({key,body}); return behavior.hook || {Code:1};
+    } },
     FormEngine: { UptFormData(table, model) { assert.equal(table,'sys_user'); saved=model; return behavior.save || {Code:1}; } },
     Method: { RefreshLoginUser(id, tenant) { assert.equal(id,CurrentUser.Id); assert.equal(tenant,'isolated'); return {Code:1,Data:{...CurrentUser,...saved}}; } },
   });
@@ -70,4 +73,20 @@ test('menu text preferences accept only the enum and remain bound to the authent
   }
   assert.equal(run({MenuTextColor:'Dark'},{}).result.Code,1001);
   assert.equal(run({MenuTextColor:'Auto'},{Id:'signed-user',MenuTextColor:'Auto'}).result.Changed,false);
+});
+
+test('登录壁纸只保存公开目录Id且始终绑定当前用户，清空继承全局', () => {
+  assert.deepEqual(run({LoginWallpaper:'wall-1',Id:'other'}).saved,{Id:'signed-user',LoginWallpaper:'wall-1'});
+  assert.deepEqual(run({LoginWallpaper:null},{Id:'signed-user',LoginWallpaper:'wall-1'}).saved,{Id:'signed-user',LoginWallpaper:''});
+  assert.equal(run({LoginWallpaper:'wall-1'},{Id:'signed-user',LoginWallpaper:'wall-1'}).result.Changed,false);
+  assert.equal(run({LoginWallpaper:'wall-1'},{}).result.Code,1001);
+});
+
+test('任意URL、复杂对象、禁用或不存在壁纸、目录失败均不写个人设置', () => {
+  for (const value of ['https://evil.example/a.jpg','../file','unknown-id',{},[],true,1,'a'.repeat(51)]) {
+    const {result,saved}=run({LoginWallpaper:value});
+    assert.equal(result.Code,0,String(value));assert.equal(saved,undefined);
+  }
+  const result=run({LoginWallpaper:'wall-1'},{Id:'signed-user'},{wallpapers:{Code:0,Msg:'unavailable'}});
+  assert.equal(result.result.Code,0);assert.equal(result.saved,undefined);
 });
