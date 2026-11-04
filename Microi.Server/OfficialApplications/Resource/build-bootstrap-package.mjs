@@ -102,9 +102,11 @@ export function buildBootstrapPackage() {
       // installed SaaS application's metadata and tenant settings stay owned by it.
       tables.set(tableName, physicalOnly ? {Id:table.Id, Name:table.Name, Description:table.Description} : structuredClone(table));
       if (!physicalOnly) for (const field of pkg.DiyFields || []) {
-        // NAS offload is optional application functionality, not a login/store recovery prerequisite.
-        // Keep its physical column compatible, but let the full system-settings application own its UI metadata.
-        if (field.TableId === table.Id && !(tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')) {
+        // NAS 分流与个人壁纸属于完整应用的可选界面，不是登录和商城恢复的前置条件。
+        // 启动包保留物理列兼容；字段元数据继续由完整系统设置、账号应用拥有。
+        const optionalApplicationField = (tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')
+          || (tableName === 'sys_user' && field.Name === 'LoginWallpaper');
+        if (field.TableId === table.Id && !optionalApplicationField) {
           fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
         }
       }

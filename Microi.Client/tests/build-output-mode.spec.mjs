@@ -106,16 +106,15 @@ test('package 与一键发布入口保持现代版默认契约', () => {
 });
 
 test('构建守护器 dry-run 能区分默认与可选 legacy 模式', () => {
+    const env = { ...process.env };
+    delete env.MICROI_BUILD_SKIP_MEMORY_WAIT;
     const runDry = (args) => spawnSync(
         process.execPath,
         ['scripts/build-with-memory-guard.mjs', '--dry-run', ...args],
         {
             cwd: projectDir,
             encoding: 'utf8',
-            env: {
-                ...process.env,
-                MICROI_BUILD_SKIP_MEMORY_WAIT: '1'
-            }
+            env
         }
     );
 

@@ -7,6 +7,7 @@ import {computed, reactive, watch} from '../node_modules/vue/index.mjs';
 import { APPEARANCE_RESET } from '../src/utils/framework-appearance.js';
 import { createI18n } from 'vue-i18n';
 import { platformUiMessages } from '../src/lang/platform-ui.js';
+import { getLoginAppearanceUser, rememberLoginAppearance, rememberLoginAppearancePatch, loginAppearanceStorageKey } from '../src/utils/login-appearance.js';
 
 const sfc = readFileSync(new URL('../src/layout/components/ThemeSelect.vue', import.meta.url), 'utf8');
 const script = sfc.match(/<script>([\s\S]*?)<\/script>/)[1]
@@ -14,6 +15,8 @@ const script = sfc.match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace('export default', 'const component =');
 const componentFactory = new Function('DiyCommon', 'preferences', 'getUserVisualPreferenceSaveSession', 'setTimeout', 'clearTimeout', 'bindings', 'APPEARANCE_RESET', `
   const {computed, reactive, watch} = bindings;
+  const getLoginAppearanceUser = bindings.getLoginAppearanceUser;
+  const rememberLoginAppearancePatch = bindings.rememberLoginAppearancePatch;
   const useDiyStore = () => bindings.store, useAppStore = () => ({}), useSettingsStore = () => ({}), applyThemeColor = () => {};
   const Brush={}, Sunny={}, Moon={}, Check={}, MagicStick={}, InfoFilled={}, Grid={}, Menu={}, Expand={}, Setting={}, UiDensitySelect={};
   const {hasInstalledUserPreference, normalizeUserNavigationLayout, normalizeUserMenuChildExpandMode, resolveUserThemeColor} = preferences;
@@ -23,30 +26,36 @@ const componentFactory = new Function('DiyCommon', 'preferences', 'getUserVisual
   return component;
 `);
 function instance(run = async () => ({Code: 1})) {
-  const timers = new Map(), calls = [], errors = []; let timerId = 0;
+  const timers = new Map(), calls = [], errors = [], projectionOptions = [], confirmedPatches = [], appearanceStorage = new Map(); let timerId = 0;
+  globalThis.localStorage = {getItem:key=>appearanceStorage.get(key) ?? null,setItem:(key,value)=>appearanceStorage.set(key,value)};
   const store = reactive({user: {Id: 'own-user', NavigationLayout: 'Top', MenuChildExpandMode: 'System', ThemeColor: '#2563EB'}, Token:'fixture-session-a',
-    get GetCurrentUser() {return this.user;}, setCurrentUser(value) {this.user = value;},setThemeColor(value){this.themeColor=value;}});
+    get GetCurrentUser() {return this.user;}, setCurrentUser(value, options = {}) {projectionOptions.push({...options});this.user = value;if(options.rememberAppearance !== false)rememberLoginAppearance(this,value);},setThemeColor(value){this.themeColor=value;}});
   let storedToken='fixture-session-a';
   const identity = {api: 'https://fixture.example', tenant: 'fixture'};
+  Object.defineProperty(store,'ApiBase',{get:()=>identity.api}); Object.defineProperty(store,'OsClient',{get:()=>identity.tenant});
+  rememberLoginAppearance(store,store.user);
   Object.defineProperty(identity,'token',{get:()=>storedToken,set:value=>{storedToken=value;store.Token=value;}});
   const common = {GetApiBase: () => identity.api, GetOsClient: () => identity.tenant, getToken: () => identity.token,
     DecodeJwtPayload(token) {try{return JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));}catch{return null;}},
     ApiEngine: {async Run(key, patch) {calls.push({key, patch: {...patch}}); return await run(patch);}}, Tips(message) {errors.push(message);}};
   const component = componentFactory(common, preferences, getUserVisualPreferenceSaveSession,
-    callback => {timers.set(++timerId, callback); return timerId;}, id => timers.delete(id), {computed,reactive,watch,store}, APPEARANCE_RESET);
-  const mount = () => {
-    const current = {diyStore: store, $t: createI18n({legacy:false,locale:'zh-CN',messages:platformUiMessages}).global.t};
-    const setup = component.setup();
-    Object.defineProperty(current, 'CurrentUser', {get: () => store.user});
+    callback => {timers.set(++timerId, callback); return timerId;}, id => timers.delete(id), {computed,reactive,watch,store,getLoginAppearanceUser,rememberLoginAppearancePatch:(currentStore,patch)=>{confirmedPatches.push({...patch});rememberLoginAppearancePatch(currentStore,patch);}}, APPEARANCE_RESET);
+  const mount = (props = {}) => {
+    const current = {diyStore: store, ...props, $t: createI18n({legacy:false,locale:'zh-CN',messages:platformUiMessages}).global.t};
+    const setup = component.setup(props);
+    Object.defineProperty(current, 'CurrentUser', {get: () => setup.CurrentUser.value});
     Object.defineProperty(current, 'preferenceSaveSession', {get: () => setup.preferenceSaveSession.value});
     for (const [key, value] of Object.entries(component.computed)) if (typeof value === 'object')
       Object.defineProperty(current, key, {get: value.get.bind(current), set: value.set.bind(current)});
     for (const [key, value] of Object.entries(component.methods)) current[key] = value.bind(current);
+    Object.defineProperty(current, 'themeColor', {get: () => setup.themeColor.value, set: value => { setup.themeColor.value = value; }});
     return current;
   };
   const current = mount();
   const settle = async () => {for (let n = 0; n < 12; n++) await Promise.resolve();};
-  return {current, calls, errors, timers, settle, mount, identity, unmount: (target = current) => component.beforeUnmount.call(target), async advance() {for (const [id, callback] of [...timers]) {timers.delete(id); callback();} await settle();}};
+  return {current, calls, errors, timers, settle, mount, identity, projectionOptions, confirmedPatches,
+    confirmedAppearance:()=>JSON.parse(appearanceStorage.get(loginAppearanceStorageKey(store))).preferences,
+    unmount: (target = current) => component.beforeUnmount.call(target), async advance() {for (const [id, callback] of [...timers]) {timers.delete(id); callback();} await settle();}};
 }
 for (const layout of ['Side', 'Top', 'TopSide']) {
   test(`${layout} pending account preference survives actual component beforeUnmount`, async () => {
@@ -93,6 +102,35 @@ test('a failed final save retains retry data and reports failure instead of clai
   assert.equal(fixture.calls.length, 1); assert.equal(fixture.current.preferenceSaveState, 'error');
   assert.deepEqual(fixture.current.pendingPreferencePatch, {NavigationLayout: 'TopSide'}); assert.equal(fixture.errors.length, 1);
 });
+
+test('偏好保存失败保留当前预览，但不能污染最后一次确认的登录外观快照', async () => {
+  const fixture=instance(async()=>({Code:0,Msg:'fixture save denied'}));
+  fixture.current.changeLoginStyle('Console');
+  await fixture.advance();
+  assert.equal(fixture.current.CurrentUser.LoginStyle,undefined,'未安装字段不应伪造个人覆盖');
+  fixture.current.diyStore.user.LoginStyle='Original';
+  fixture.current.changeLoginStyle('Console');await fixture.advance();
+  assert.equal(fixture.current.CurrentUser.LoginStyle,'Console');
+  assert.equal(fixture.confirmedAppearance().LoginStyle,undefined);
+  assert.deepEqual(fixture.confirmedPatches,[]);
+  assert.ok(fixture.projectionOptions.every(options=>options.rememberAppearance===false));
+});
+
+test('两批并发偏好只缓存已确认patch，成功回包合并的待保存选择不能提前进入快照', async () => {
+  let release;const fixture=instance(async()=>await new Promise(resolve=>{release=resolve;}));
+  fixture.current.saveInstalledVisualPreferences({ThemeColor:'#22C55E'});await fixture.advance();
+  fixture.current.changeNavigationLayout('Side');
+  assert.equal(fixture.confirmedAppearance().ThemeColor,'#2563EB');
+  assert.equal(fixture.confirmedAppearance().NavigationLayout,'Top');
+  release({Code:1,Data:{Id:'own-user',ThemeColor:'#22C55E',NavigationLayout:'Top'}});await fixture.settle();
+  assert.equal(fixture.current.CurrentUser.NavigationLayout,'Side');
+  assert.equal(fixture.confirmedAppearance().ThemeColor,'#22C55E');
+  assert.equal(fixture.confirmedAppearance().NavigationLayout,'Top');
+  await fixture.advance();release({Code:1});await fixture.settle();
+  assert.equal(fixture.confirmedAppearance().NavigationLayout,'Side');
+  assert.deepEqual(fixture.confirmedPatches,[{ThemeColor:'#22C55E'},{NavigationLayout:'Side'}]);
+  assert.ok(fixture.projectionOptions.every(options=>options.rememberAppearance===false));
+});
 test('unmount with no installed pending preference cannot issue an empty or foreign update', async () => {
   const fixture = instance(); delete fixture.current.diyStore.user.NavigationLayout;
   fixture.current.changeNavigationLayout('TopSide'); fixture.unmount(); await fixture.settle(); await fixture.advance();
@@ -106,6 +144,53 @@ test('a different logged-in account cannot inherit the unmounted previous accoun
 test('anonymous remnants cannot queue a server preference write', async () => {
   const fixture = instance(); delete fixture.current.diyStore.user.Id;
   fixture.current.changeNavigationLayout('TopSide'); await fixture.advance(); assert.deepEqual(fixture.calls, []);
+});
+
+test('登录页匿名预览即使残留完整用户快照也不能保存个人设置', async () => {
+  const fixture = instance();
+  fixture.current.anonymous = true;
+  fixture.current.changeNavigationLayout('TopSide');
+  fixture.unmount(); await fixture.settle(); await fixture.advance();
+  assert.deepEqual(fixture.calls, []);
+  assert.equal(fixture.current.diyStore.user.NavigationLayout, 'Top');
+  assert.deepEqual(fixture.current.diyStore.loginAppearancePreview, {NavigationLayout:'TopSide'});
+});
+
+test('匿名连续更改主题色只更新预览，不能调用持久化的主题store action', async () => {
+  const fixture=instance(); fixture.current.anonymous=true;
+  let persisted=0; fixture.current.diyStore.setThemeColor=()=>{persisted++;};
+  fixture.current.themeMode='light';
+  fixture.current.changeTheme('#22C55E'); fixture.current.changeTheme('#A855F7');
+  fixture.unmount();await fixture.settle();await fixture.advance();
+  assert.equal(persisted,0);
+  assert.equal(fixture.current.diyStore.loginAppearancePreview.ThemeColor,'#A855F7');
+  assert.deepEqual(fixture.calls,[]);
+});
+
+test('匿名ColorPicker在残留Token及完整用户投影下只能预览，无身份请求或个人写入', async () => {
+  const fixture=instance(); fixture.current.diyStore.loginAppearanceActive=true;
+  const panel=fixture.mount({anonymous:true});
+  let persisted=0;fixture.current.diyStore.setThemeColor=()=>{persisted++;};
+  panel.themeColor='#22C55E'; panel.themeColor='#A855F7';
+  panel.changeNavigationLayout('Side');
+  fixture.unmount(panel);await fixture.settle();await fixture.advance();
+  assert.equal(persisted,0);
+  assert.deepEqual(fixture.calls,[]);
+  assert.deepEqual(fixture.current.diyStore.loginAppearancePreview,{ThemeColor:'#A855F7',NavigationLayout:'Side'});
+  assert.equal(fixture.current.diyStore.user.ThemeColor,'#2563EB');
+  assert.equal(panel.CurrentUser.ThemeColor,'#A855F7');
+  assert.equal(panel.CurrentUser.NavigationLayout,'Side');
+});
+
+test('壁纸选择仅允许当前目录中的Id并复用个人偏好保存队列', async () => {
+  const fixture = instance();
+  fixture.current.diyStore.user.LoginWallpaper = '';
+  fixture.current.wallpaperItems = [{Id:'wallpaper-owned',Name:'山海',Url:'https://fixture.example/wallpaper.jpg'}];
+  fixture.current.$emit = () => {};
+  fixture.current.changeWallpaper('not-in-catalog');
+  fixture.current.changeWallpaper('wallpaper-owned');
+  await fixture.advance();
+  assert.deepEqual(fixture.calls, [{key:'platform-user-update-preferences',patch:{LoginWallpaper:'wallpaper-owned'}}]);
 });
 test('the new navbar inherits an unmounted failure and can retry the actual pending save', async () => {
   let release, attempt = 0;

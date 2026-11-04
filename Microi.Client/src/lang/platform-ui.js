@@ -572,6 +572,25 @@ const appearanceEn = {
     "deviceSaveFailed": "Applied on this device, but account sync failed: {message}"
 };
 
+Object.assign(appearanceZhCn, {
+    wallpaperSelection: '壁纸选择', wallpaperInherit: '跟随系统壁纸', wallpaperLoading: '正在读取壁纸…',
+    wallpaperRetry: '壁纸加载失败，点击重试', wallpaperEmpty: '暂无可选壁纸，使用系统背景',
+    previewOnly: '仅预览，不保存个人设置', previewHint: '登录前的调整只在本次登录页预览；登录后在主题设置中保存个人偏好。',
+    wallpaperLoadFailed: '壁纸加载失败，已保留当前背景。'
+});
+Object.assign(appearanceZhTw, {
+    wallpaperSelection: '桌布選擇', wallpaperInherit: '跟隨系統桌布', wallpaperLoading: '正在讀取桌布…',
+    wallpaperRetry: '桌布載入失敗，點擊重試', wallpaperEmpty: '暫無可選桌布，使用系統背景',
+    previewOnly: '僅預覽，不儲存個人設定', previewHint: '登入前的調整僅在本次登入頁預覽；登入後在主題設定中儲存個人偏好。',
+    wallpaperLoadFailed: '桌布載入失敗，已保留目前背景。'
+});
+Object.assign(appearanceEn, {
+    wallpaperSelection: 'Wallpaper', wallpaperInherit: 'Use system wallpaper', wallpaperLoading: 'Loading wallpapers…',
+    wallpaperRetry: 'Could not load wallpapers. Click to retry.', wallpaperEmpty: 'No wallpapers available. Using the system background.',
+    previewOnly: 'Preview only; personal settings are not saved', previewHint: 'Changes before sign-in apply to this login page only. Save personal preferences in theme settings after signing in.',
+    wallpaperLoadFailed: 'Could not load wallpaper. The current background is unchanged.'
+});
+
 export const platformUiMessages = {
     "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn } },
     "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw } },

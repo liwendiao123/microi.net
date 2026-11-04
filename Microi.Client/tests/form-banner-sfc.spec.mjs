@@ -25,7 +25,9 @@ const formBaseSource = await readFile(
 
 test("standard Banner stays compact, theme-aware and responsive", () => {
     assert.match(bannerSource, /--banner-accent:\s*var\(--mci-color-primary,\s*var\(--el-color-primary\)\)/u);
-    assert.match(bannerSource, /min-height:\s*82px/u);
+    // 旧断言命中了已注释的82px。实际紧凑高度由头像和内边距决定，并随密度缩放。
+    assert.match(bannerSource, /&__avatar\s*\{[\s\S]*?height:\s*calc\(42px \* var\(--mci-ui-scale, 1\)\)/u);
+    assert.match(bannerSource, /&__content\s*\{[\s\S]*?padding:\s*calc\(12px \* var\(--mci-ui-scale, 1\)\)/u);
     assert.match(bannerSource, /--banner-theme-start-alpha:\s*\.56/u);
     assert.match(bannerSource, /html\[data-theme="dark"\][\s\S]*--banner-theme-start-alpha:\s*\.18/u);
     assert.match(bannerSource, /--banner-card:\s*rgba\(255,\s*255,\s*255,\s*\.11\)/u);

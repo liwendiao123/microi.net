@@ -25,5 +25,9 @@ test("DiyTable 保留原生 border 拖列机制且列头分隔线不拦截鼠标
     const component = readFileSync(new URL("../src/views/form-engine/diy-table.vue", import.meta.url), "utf8");
     assert.match(component, /<el-table\s[\s\S]*?\sborder\s[\s\S]*?>/);
     assert.doesNotMatch(source, /\.el-table\.table-data\.el-table--border[^{]*\{[^}]*border-right-(?:width:\s*0|style:\s*none)/);
-    assert.match(source, /\.el-table__header-wrapper th\.el-table__cell\)::after\s*\{[\s\S]*?pointer-events:\s*none/);
+    // 表头和表体都只保留原生 1px 网格，不能再在边框内侧叠一条伪元素线。
+    const duplicates = [...result.code.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, selector]) => selector.includes("th.el-table__cell") && selector.includes("::after"));
+    for (const [, , declarations] of duplicates) assert.match(declarations, /content:\s*none/);
+    assert.ok(duplicates.length, "显式关闭历史装饰线，避免其它规则恢复双线");
 });

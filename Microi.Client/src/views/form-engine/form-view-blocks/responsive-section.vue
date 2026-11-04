@@ -47,7 +47,7 @@ export default {
 
 <style scoped>
 .mci-responsive-section {
-    margin: 0 18px 12px;
+    margin: 0 calc(18px * var(--mci-ui-scale, 1)) calc(12px * var(--mci-ui-scale, 1));
     overflow: hidden;
     border: 1px solid var(--el-border-color-lighter, #e5e9f0);
     border-radius: 8px;
@@ -58,10 +58,10 @@ export default {
 .mci-responsive-section__head {
     display: flex;
     width: 100%;
-    min-height: 52px;
+    min-height: calc(52px * var(--mci-ui-scale, 1));
     align-items: center;
-    gap: 9px;
-    padding: 0 18px;
+    gap: calc(9px * var(--mci-ui-scale, 1));
+    padding: 0 calc(18px * var(--mci-ui-scale, 1));
     border: 0;
     border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5);
     color: inherit;
@@ -71,7 +71,7 @@ export default {
 }
 
 .mci-responsive-section__head strong {
-    font-size: 15px;
+    font-size: calc(15px * var(--mci-ui-scale, 1));
     letter-spacing: 0;
 }
 
@@ -80,8 +80,8 @@ export default {
 }
 
 .mci-responsive-section__mark {
-    width: 3px;
-    height: 18px;
+    width: calc(3px * var(--mci-ui-scale, 1));
+    height: calc(18px * var(--mci-ui-scale, 1));
     border-radius: 2px;
     background: var(--el-color-primary, #1677ff);
 }
@@ -97,8 +97,8 @@ export default {
 
 .mci-responsive-section__grid {
     display: grid;
-    gap: 0 22px;
-    padding: 2px 18px 14px;
+    gap: 0 calc(22px * var(--mci-ui-scale, 1));
+    padding: calc(2px * var(--mci-ui-scale, 1)) calc(18px * var(--mci-ui-scale, 1)) calc(14px * var(--mci-ui-scale, 1));
 }
 
 .mci-responsive-section__grid.columns-1 { grid-template-columns: minmax(0, 1fr); }
@@ -109,11 +109,11 @@ export default {
 .mci-responsive-section__field {
     display: flex;
     min-width: 0;
-    min-height: 56px;
+    min-height: calc(56px * var(--mci-ui-scale, 1));
     flex-direction: column;
-    gap: 6px;
+    gap: calc(6px * var(--mci-ui-scale, 1));
     justify-content: center;
-    padding: 10px 0;
+    padding: calc(10px * var(--mci-ui-scale, 1)) 0;
     border-bottom: 1px solid var(--el-border-color-extra-light, #f2f4f7);
 }
 
@@ -124,7 +124,7 @@ export default {
 .mci-responsive-section__label {
     overflow: hidden;
     color: var(--el-text-color-secondary, #7a8595);
-    font-size: 12px;
+    font-size: calc(12px * var(--mci-ui-scale, 1));
     line-height: 1.3;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -134,7 +134,7 @@ export default {
     min-width: 0;
     overflow-wrap: anywhere;
     color: var(--el-text-color-primary, #1f2937);
-    font-size: 14px;
+    font-size: calc(14px * var(--mci-ui-scale, 1));
     font-weight: 500;
     line-height: 1.55;
 }
@@ -153,16 +153,21 @@ export default {
 }
 
 @media (max-width: 720px) {
+    /* 小密度也保留可点击标题的触屏最小高度。 */
+    .mci-responsive-section__head {
+        min-height: max(var(--mci-touch-target, 44px), calc(52px * var(--mci-ui-scale, 1)));
+    }
+
     .mci-responsive-section__grid.columns-1,
     .mci-responsive-section__grid.columns-2,
     .mci-responsive-section__grid.columns-3,
     .mci-responsive-section__grid.columns-4 {
         grid-template-columns: 1fr;
-        padding-inline: 18px;
+        padding-inline: calc(18px * var(--mci-ui-scale, 1));
     }
 
     .mci-responsive-section__field {
-        gap: 6px;
+        gap: calc(6px * var(--mci-ui-scale, 1));
     }
 }
 </style>

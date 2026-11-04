@@ -2,6 +2,14 @@
   "schema": 1,
   "source": "microi_itdos official mother metadata export",
   "snapshotSha256": "5755727b765e81664c1adcc6961d6f73e017b26b6ca50ec5222f51f513a7c48f",
+  "snapshotUpdates": [
+    {
+      "field": "sys_user.LoginWallpaper",
+      "source": "microi_itdos https://api.microi.net iTdos export-microi-store-package",
+      "readAt": "2026-11-04T06:23:31.772Z",
+      "receiptSha256": "a73296b574f27d4bd6f8cb0f8768a317aae05df4ecefafb794b386ead437dbc5"
+    }
+  ],
   "fields": [
     {
       "AppVisible": 1,
@@ -580,6 +588,28 @@
       "Id": "01M6397JZ1R36XDAVJGK876YSA",
       "CreateTime": "2026-10-29 15:33:15",
       "TableName": "sys_user"
+    },
+    {
+      "AppVisible": 1,
+      "Tab": "01KGFAYTX109WCP98XJZP395VY",
+      "Type": "varchar(50)",
+      "Name": "LoginWallpaper",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 150,
+      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Text",
+      "Description": "保存当前租户公开登录壁纸目录的Id；空值继承系统登录背景，不接受任意URL。",
+      "Visible": 1,
+      "Sort": 5975,
+      "NotEmpty": 0,
+      "Label": "个人登录壁纸",
+      "Id": "01M6JKH87VARBRH74137Z3MDZ9",
+      "CreateTime": "2026-11-04 14:21:54",
+      "TableName": "sys_user"
     }
   ],
   "columns": [
@@ -882,6 +912,18 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 76
+    },
+    {
+      "TABLE_NAME": "sys_user",
+      "COLUMN_NAME": "LoginWallpaper",
+      "COLUMN_TYPE": "varchar(50)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "个人登录壁纸",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 77
     }
   ],
   "columnDdl": {
@@ -909,6 +951,7 @@
     "sys_menu.DataLogTitle": "`DataLogTitle` varchar(100) NULL COMMENT '[日志]文字替换'",
     "sys_menu.DataVersionTitle": "`DataVersionTitle` varchar(100) NULL COMMENT '[版本]文字替换'",
     "sys_config.MenuTextColor": "`MenuTextColor` varchar(25) NULL COMMENT '菜单文字颜色'",
-    "sys_user.MenuTextColor": "`MenuTextColor` varchar(25) NULL COMMENT '菜单文字颜色'"
+    "sys_user.MenuTextColor": "`MenuTextColor` varchar(25) NULL COMMENT '菜单文字颜色'",
+    "sys_user.LoginWallpaper": "`LoginWallpaper` varchar(50) NULL COMMENT '个人登录壁纸'"
   }
 }

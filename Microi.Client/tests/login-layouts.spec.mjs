@@ -5,6 +5,8 @@ import vm from "node:vm";
 import { compile, computed, createSSRApp, h, reactive, toRefs } from "vue";
 import { renderToString } from "@vue/server-renderer";
 import { compileStyleAsync, parse } from "@vue/compiler-sfc";
+import { baseParse } from '@vue/compiler-dom';
+import postcss from 'postcss';
 import { createI18n } from "vue-i18n";
 import { platformUiMessages } from "../src/lang/platform-ui.js";
 import { LOGIN_STYLES, resolveLoginStyle } from "../src/views/login/login-style.js";
@@ -177,4 +179,77 @@ test("共享免密登录保留同一策略与认证后导航，不因模板切�
     assert.deepEqual(calls, ["close", "passkey", "close", "totp", "close", "face", "close", "Microi", "close", "enterprise"]);
     mixin.methods.StartLoginMethod.call(methodsModel, { key: "Passkey", available: false });
     assert.equal(calls.length, 10);
+});
+
+test('壁纸连续选择和卸载只应用最后有效预加载，不被旧图片迟到覆盖', async () => {
+    const { loginBusinessMixin: mixin } = loadBusiness();
+    const pending = new Map(), applied = [];
+    const model = { WallpaperLoadVersion:1, WallpaperSelectionVersion:0, LoginComponentUnmounted:false,
+        PreloadLoginWallpaper: url => new Promise(resolve => pending.set(url,resolve)),
+        SetActiveLoginWallpaper: item => { applied.push(item.Id); return true; }, DiyCommon:{Tips(){}} };
+    const first=mixin.methods.SelectLoginWallpaper.call(model,{Id:'old',Url:'old.jpg'});
+    const last=mixin.methods.SelectLoginWallpaper.call(model,{Id:'new',Url:'new.jpg'});
+    pending.get('new.jpg')(true); await last; pending.get('old.jpg')(true); await first;
+    assert.deepEqual(applied,['new']);
+    const leaving=mixin.methods.SelectLoginWallpaper.call(model,{Id:'leaving',Url:'leave.jpg'});
+    model.LoginComponentUnmounted=true;pending.get('leave.jpg')(true);await leaving;
+    assert.deepEqual(applied,['new']);
+});
+
+test('统一进入系统在权限和用户更新前冻结登录呈现，失败时允许继续预览', async () => {
+    const events=[];
+    const {loginBusinessMixin:mixin}=loadBusiness({ document:{body:{classList:{remove(){},add(){}}}},console:{error(){}} });
+    const model={SystemStyle:'Classic',LoginResult:{Data:{Account:'a'}},
+        freezeLoginPresentation:value=>events.push(`freeze:${value}`),
+        DiyCommon:{IsNull:value=>!value,Tips(){},DisposeVideoLogin(){}},$t:value=>value,
+        diyStore:{setState(){},setLastLoginAccount(){},setCurrentUser(){events.push('write-user');}},
+        userStore:{async ensureAuthorizationSnapshot(){events.push('authorize');throw new Error('fixture permission failure');},setRoles(){}}};
+    assert.equal(await mixin.methods.GotoSystem.call(model),false);
+    assert.deepEqual(events,['freeze:true','authorize','freeze:false']);
+});
+
+test('登录生命周期显式启用匿名外观，卸载清预览并保留真实身份', () => {
+    const {loginBusinessMixin:mixin}=loadBusiness({window:{addEventListener(){},removeEventListener(){},location:{search:''}},
+        document:{body:{classList:{remove(){}}}},$(){return{css(){}};},setTimeout(){return 1;},clearTimeout(){}});
+    const user={Id:'existing-user',ThemeColor:'#2563eb'};
+    const model={diyStore:{GetCurrentUser:user,loginAppearancePreview:{ThemeColor:'#a855f7'},setState(){},getLastLoginAccount(){return'';}},
+        DiyCommon:{IsNull:value=>!value,ShowVideo:()=>false},LoadRememberedAccounts(){},RefreshCurrentAccountAvatar(){},$nextTick:fn=>fn(),timers:[],WallpaperLoadVersion:0,WallpaperSelectionVersion:0};
+    mixin.mounted.call(model);
+    assert.equal(model.diyStore.loginAppearanceActive,true);
+    mixin.beforeUnmount.call(model);
+    assert.equal(model.diyStore.loginAppearanceActive,false);
+    assert.equal(Object.keys(model.diyStore.loginAppearancePreview).length,0);
+    assert.equal(model.diyStore.GetCurrentUser,user);
+});
+
+test('登录主题设置只有一个稳定实例，必须位于可切换模板之外以保留连续预览', () => {
+    const {descriptor}=parse(readFileSync(new URL('index.vue',root),'utf8'));
+    const ast=baseParse(descriptor.template.content),panels=[];
+    function visit(node,parents=[]){
+        if(node.type===1 && node.tag==='ThemeSelect')panels.push({node,parents});
+        for(const child of node.children||[])visit(child,[...parents,node]);
+    }
+    visit(ast);
+    assert.equal(panels.length,1,'一个登录页只应有一个主题设置实例');
+    assert.equal(panels[0].parents.some(node=>node.type===1 && node.tag==='component'),false,'模板切换不能卸载主题设置');
+    assert.ok(panels[0].node.props.some(prop=>prop.type===6 && prop.name==='ref' && prop.value?.content==='loginThemeSettings'));
+});
+
+test('紧凑登录方式入口保留实体底与12px说明，模板和去图标切换不依赖透明白字', async () => {
+    const {descriptor}=parse(readFileSync(new URL('index.vue',root),'utf8'));
+    const style=descriptor.styles.find(block=>!block.src);
+    const compiled=await compileStyleAsync({source:style.content,filename:'login/index.vue',id:'data-v-login',scoped:true,preprocessLang:'scss'});
+    assert.deepEqual(compiled.errors,[]);
+    const rules=[];postcss.parse(compiled.code).walkRules(rule=>rules.push(rule));
+    const declarations=rule=>Object.fromEntries(rule.nodes.filter(node=>node.type==='decl').map(node=>[node.prop,node.value]));
+    const entry=rules.find(rule=>rule.selector==='.identity-login-button[data-v-login]');
+    assert.match(declarations(entry)['background-color'],/^#[0-9a-f]{6}$/i,'渐变下方必须有实体深底');
+    for(const rule of rules.filter(rule=>rule.selector==='.identity-login-button__copy small[data-v-login]')){
+        assert.equal(declarations(rule).color,'inherit');
+        assert.ok(parseFloat(declarations(rule)['font-size'])>=12);
+    }
+    const layouts=readFileSync(new URL('login-layouts.scss',root),'utf8');
+    assert.match(layouts,/\.identity-login-button__copy small, \.identity-login-button__arrow \{ color: inherit; \}/);
+    const appearance=readFileSync(new URL('login-appearance.scss',root),'utf8');
+    assert.match(appearance,/\.identity-login-button \{ grid-template-columns: minmax\(0, 1fr\) 12px; \}/);
 });

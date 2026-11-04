@@ -208,6 +208,7 @@ defineExpose({
 </script>
 
 <style lang="scss" scoped>
+// 标题、图标和留白随同一密度缩放；仅缩放呈现几何，不缩放其下方业务控件。
 .diy-collapse-group {
     --group-color: var(--collapse-group-color, var(--el-color-primary));
     --group-bg: var(--collapse-group-bg, var(--mci-bg-card, var(--el-bg-color)));
@@ -240,12 +241,12 @@ defineExpose({
 
     &__header {
         position: relative;
-        min-height: 56px;
+        min-height: calc(56px * var(--mci-ui-scale, 1));
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: calc(10px * var(--mci-ui-scale, 1));
         box-sizing: border-box;
-        padding: 9px 14px 9px 17px;
+        padding: calc(9px * var(--mci-ui-scale, 1)) calc(14px * var(--mci-ui-scale, 1)) calc(9px * var(--mci-ui-scale, 1)) calc(17px * var(--mci-ui-scale, 1));
         background: var(--group-bg);
         transition: background-color .18s ease;
     }
@@ -259,8 +260,8 @@ defineExpose({
         position: absolute;
         top: 50%;
         left: 5px;
-        width: 3px;
-        height: 23px;
+        width: calc(3px * var(--mci-ui-scale, 1));
+        height: calc(23px * var(--mci-ui-scale, 1));
         border-radius: 999px;
         background: var(--group-color);
         transform: translateY(-50%);
@@ -274,20 +275,20 @@ defineExpose({
     }
 
     &__arrow {
-        width: 22px;
-        height: 22px;
-        margin-left: 2px;
+        width: calc(22px * var(--mci-ui-scale, 1));
+        height: calc(22px * var(--mci-ui-scale, 1));
+        margin-left: calc(2px * var(--mci-ui-scale, 1));
         display: inline-flex;
         align-items: center;
         justify-content: center;
         color: var(--el-text-color-secondary);
-        font-size: 14px;
+        font-size: calc(14px * var(--mci-ui-scale, 1));
         transition: color .18s ease, transform .18s ease;
     }
 
     &__icon-shell {
-        width: 34px;
-        height: 34px;
+        width: calc(34px * var(--mci-ui-scale, 1));
+        height: calc(34px * var(--mci-ui-scale, 1));
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -296,8 +297,8 @@ defineExpose({
     }
 
     &__icon {
-        width: 16px;
-        height: 16px;
+        width: calc(16px * var(--mci-ui-scale, 1));
+        height: calc(16px * var(--mci-ui-scale, 1));
     }
 
     &__main {
@@ -309,13 +310,13 @@ defineExpose({
         min-width: 0;
         display: flex;
         align-items: baseline;
-        gap: 8px;
+        gap: calc(8px * var(--mci-ui-scale, 1));
     }
 
     &__title {
         font-weight: 720;
-        font-size: 14px;
-        line-height: 20px;
+        font-size: calc(14px * var(--mci-ui-scale, 1));
+        line-height: calc(20px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-primary);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -323,9 +324,9 @@ defineExpose({
     }
 
     &__desc {
-        margin-top: 1px;
-        font-size: 11px;
-        line-height: 16px;
+        margin-top: calc(1px * var(--mci-ui-scale, 1));
+        font-size: calc(11px * var(--mci-ui-scale, 1));
+        line-height: calc(16px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-regular);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -335,9 +336,9 @@ defineExpose({
     &__count {
         flex: 0 0 auto;
         color: var(--el-text-color-regular);
-        font-size: 11px;
+        font-size: calc(11px * var(--mci-ui-scale, 1));
         font-weight: 500;
-        line-height: 16px;
+        line-height: calc(16px * var(--mci-ui-scale, 1));
     }
 
     &--primary { --group-color: var(--el-color-primary); }
@@ -355,21 +356,21 @@ defineExpose({
     .diy-collapse-group {
         border-radius: 11px;
 
-        &__header { min-height: 52px; gap: 8px; padding: 8px 10px 8px 15px; }
-        &__icon-shell { width: 31px; height: 31px; border-radius: 9px; }
-        &__arrow { width: 20px; height: 20px; }
+        &__header { min-height: max(var(--mci-touch-target, 44px), calc(52px * var(--mci-ui-scale, 1))); gap: calc(8px * var(--mci-ui-scale, 1)); padding: calc(8px * var(--mci-ui-scale, 1)) calc(10px * var(--mci-ui-scale, 1)) calc(8px * var(--mci-ui-scale, 1)) calc(15px * var(--mci-ui-scale, 1)); }
+        &__icon-shell { width: calc(31px * var(--mci-ui-scale, 1)); height: calc(31px * var(--mci-ui-scale, 1)); border-radius: 9px; }
+        &__arrow { width: calc(20px * var(--mci-ui-scale, 1)); height: calc(20px * var(--mci-ui-scale, 1)); }
     }
 }
 
 .collapse-icon-picker {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: calc(10px * var(--mci-ui-scale, 1));
     width: 100%;
 
     &__preview {
-        width: 38px;
-        height: 32px;
+        width: calc(38px * var(--mci-ui-scale, 1));
+        height: calc(32px * var(--mci-ui-scale, 1));
         padding: 0;
     }
 
@@ -379,8 +380,8 @@ defineExpose({
     }
 
     &__label {
-        font-size: 13px;
-        line-height: 18px;
+        font-size: calc(13px * var(--mci-ui-scale, 1));
+        line-height: calc(18px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-primary);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -388,8 +389,8 @@ defineExpose({
     }
 
     &__tip {
-        font-size: 12px;
-        line-height: 18px;
+        font-size: calc(12px * var(--mci-ui-scale, 1));
+        line-height: calc(18px * var(--mci-ui-scale, 1));
         color: var(--el-text-color-secondary);
     }
 }

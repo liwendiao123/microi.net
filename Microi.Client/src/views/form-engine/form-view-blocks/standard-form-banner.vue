@@ -438,8 +438,8 @@ export default {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    // min-height: 82px;
-    margin-bottom: 9px;
+    // 高度由随密度变化的头像、行高和内边距自然撑开，不再设置固定高度。
+    margin-bottom: calc(9px * var(--mci-ui-scale, 1));
     overflow: hidden;
     border: 0;
     border-radius: var(--mci-radius-xl, 18px);
@@ -483,29 +483,29 @@ export default {
         position: relative;
         z-index: 1;
         display: grid;
-        gap: 9px;
-        padding: 12px 14px;
+        gap: calc(9px * var(--mci-ui-scale, 1));
+        padding: calc(12px * var(--mci-ui-scale, 1)) calc(14px * var(--mci-ui-scale, 1));
     }
 
     &__header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: calc(12px * var(--mci-ui-scale, 1));
         min-width: 0;
     }
 
     &__identity {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: calc(10px * var(--mci-ui-scale, 1));
         min-width: 0;
     }
 
     &__avatar {
-        flex: 0 0 42px;
-        width: 42px;
-        height: 42px;
+        flex: 0 0 calc(42px * var(--mci-ui-scale, 1));
+        width: calc(42px * var(--mci-ui-scale, 1));
+        height: calc(42px * var(--mci-ui-scale, 1));
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -514,7 +514,7 @@ export default {
         border-radius: 12px;
         color: #fff;
         background: rgba(255, 255, 255, .15);
-        font-size: 18px;
+        font-size: calc(18px * var(--mci-ui-scale, 1));
         font-weight: 760;
         box-shadow: 0 8px 18px rgba(7, 18, 36, .16), inset 0 1px 0 rgba(255, 255, 255, .22);
         backdrop-filter: blur(10px);
@@ -529,20 +529,20 @@ export default {
             margin: 0;
             overflow: hidden;
             color: var(--banner-text);
-            font-size: 17px;
+            font-size: calc(17px * var(--mci-ui-scale, 1));
             font-weight: 760;
-            line-height: 24px;
+            line-height: calc(24px * var(--mci-ui-scale, 1));
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
         p {
-            max-width: min(620px, 56vw);
-            margin: 2px 0 0;
+            max-width: min(calc(620px * var(--mci-ui-scale, 1)), 56vw);
+            margin: calc(2px * var(--mci-ui-scale, 1)) 0 0;
             overflow: hidden;
             color: var(--banner-muted);
-            font-size: 12px;
-            line-height: 18px;
+            font-size: calc(12px * var(--mci-ui-scale, 1));
+            line-height: calc(18px * var(--mci-ui-scale, 1));
             text-overflow: ellipsis;
             white-space: nowrap;
         }
@@ -553,7 +553,7 @@ export default {
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        gap: 5px;
+        gap: calc(5px * var(--mci-ui-scale, 1));
         min-width: 0;
         flex-wrap: wrap;
     }
@@ -561,18 +561,18 @@ export default {
     &__tag {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        max-width: 180px;
-        min-height: 25px;
+        gap: calc(5px * var(--mci-ui-scale, 1));
+        max-width: calc(180px * var(--mci-ui-scale, 1));
+        min-height: calc(25px * var(--mci-ui-scale, 1));
         box-sizing: border-box;
-        padding: 3px 8px;
+        padding: calc(3px * var(--mci-ui-scale, 1)) calc(8px * var(--mci-ui-scale, 1));
         overflow: hidden;
         border: 0;
         border-radius: 999px;
         color: #fff;
         background: rgba(255, 255, 255, .13);
-        font-size: 11px;
-        line-height: 16px;
+        font-size: calc(11px * var(--mci-ui-scale, 1));
+        line-height: calc(16px * var(--mci-ui-scale, 1));
         text-overflow: ellipsis;
         white-space: nowrap;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, .13);
@@ -587,17 +587,17 @@ export default {
     &__metrics {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-        gap: 6px;
+        gap: calc(6px * var(--mci-ui-scale, 1));
     }
 
     &__metric {
         min-width: 0;
-        min-height: 44px;
+        min-height: calc(44px * var(--mci-ui-scale, 1));
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: calc(8px * var(--mci-ui-scale, 1));
         box-sizing: border-box;
-        padding: 7px 9px;
+        padding: calc(7px * var(--mci-ui-scale, 1)) calc(9px * var(--mci-ui-scale, 1));
         border: 0;
         border-radius: 12px;
         background: var(--banner-card);
@@ -606,9 +606,9 @@ export default {
     }
 
     &__metric-icon {
-        flex: 0 0 28px;
-        width: 28px;
-        height: 28px;
+        flex: 0 0 calc(28px * var(--mci-ui-scale, 1));
+        width: calc(28px * var(--mci-ui-scale, 1));
+        height: calc(28px * var(--mci-ui-scale, 1));
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -624,19 +624,19 @@ export default {
         strong {
             overflow: hidden;
             color: var(--banner-text);
-            font-size: 14px;
+            font-size: calc(14px * var(--mci-ui-scale, 1));
             font-weight: 740;
-            line-height: 18px;
+            line-height: calc(18px * var(--mci-ui-scale, 1));
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
         small {
-            margin-top: 1px;
+            margin-top: calc(1px * var(--mci-ui-scale, 1));
             overflow: hidden;
             color: var(--banner-muted);
-            font-size: 10px;
-            line-height: 15px;
+            font-size: calc(10px * var(--mci-ui-scale, 1));
+            line-height: calc(15px * var(--mci-ui-scale, 1));
             text-overflow: ellipsis;
             white-space: nowrap;
         }

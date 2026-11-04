@@ -45,8 +45,8 @@ export default {
     min-width: 0;
     align-items: center;
     justify-content: center;
-    gap: 9px;
-    padding: 11px 16px;
+    gap: calc(9px * var(--mci-ui-scale, 1));
+    padding: calc(11px * var(--mci-ui-scale, 1)) calc(16px * var(--mci-ui-scale, 1));
     text-align: center;
 }
 
@@ -57,7 +57,7 @@ export default {
 .mci-metric-strip__icon {
     flex: none;
     color: rgba(255, 255, 255, .82);
-    font-size: 18px;
+    font-size: calc(18px * var(--mci-ui-scale, 1));
 }
 
 .mci-metric-strip__copy {
@@ -66,23 +66,23 @@ export default {
 
 .mci-metric-strip__value {
     overflow: hidden;
-    font-size: 20px;
+    font-size: calc(20px * var(--mci-ui-scale, 1));
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .mci-metric-strip__value small {
-    margin-left: 3px;
+    margin-left: calc(3px * var(--mci-ui-scale, 1));
     color: rgba(255, 255, 255, .72);
-    font-size: 12px;
+    font-size: calc(12px * var(--mci-ui-scale, 1));
     font-weight: 500;
 }
 
 .mci-metric-strip__label {
-    margin-top: 2px;
+    margin-top: calc(2px * var(--mci-ui-scale, 1));
     color: rgba(255, 255, 255, .72);
-    font-size: 13px;
+    font-size: calc(13px * var(--mci-ui-scale, 1));
 }
 
 @media (max-width: 720px) {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-03T12:34:16.376Z",
+  "generatedAt": "2026-11-04T07:29:14.581Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "588051c00f23832dfd95cab8aa58c8f57759a816b14e76164d8e2c42bddc4541",
-      "originalLines": 733,
+      "originalSha256": "23efdc095d5d368536de5b07225447f8a478a37ca8968dd1b0793d04e574ad59",
+      "originalLines": 735,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 275,
+      "entryLines": 277,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "e3952f5ff503da3ddb350f01feb9a4da153ba36c8a49e69cc1f52a660c458caa",
-          "lines": 129,
+          "sha256": "b80c012c91b60b6c9e05440b38200cf227cb46f1b74e534d2abec686e71d3420",
+          "lines": 131,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -2265,10 +2265,10 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "25e21267f1dd9e6316560bb88b5f26a92be6dad846551613869640c84f882238",
-      "originalLines": 817,
-      "prefixSha256": "a529b90ae4b0a25694ab277922d4404e1e6245b6dffb237dd5de6171ede040e9",
-      "prefixBytes": 27691,
+      "originalSha256": "7f7b8b3bc0ab9b81c865890c1d04a54c7d865a3c00bf1617063f3d61242d8673",
+      "originalLines": 823,
+      "prefixSha256": "d49e53c849c1d449f8bcaa7da864ddb99852eb2c8e41fe2d3d7a90d1658515ed",
+      "prefixBytes": 27905,
       "entryLines": 285,
       "chunks": [
         {
@@ -2315,8 +2315,8 @@
           "id": "v8-file-upload-005",
           "ordinal": 3,
           "destination": "v8-file-upload/references/progressive-01-公有桶-vs-私有桶.md",
-          "sha256": "71cebd2f6946be49188c430c146b9ee923ceb0719fbda4bd3701b40152732cae",
-          "lines": 179,
+          "sha256": "4922ff1364f2a9994d7cc47ff224e07c794e382b6f5f44b75b76ae365f7efff1",
+          "lines": 185,
           "heading": "公有桶 vs 私有桶"
         },
         {
@@ -2853,8 +2853,8 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "93bd817117910f8138ff76cd90763b99abfb182539cf434f663eefda62f62f4c",
-      "originalLines": 585,
+      "originalSha256": "bfcd9423cab69bea59a890fb2d112651e450edfde534b91d0a88500c0cb2d365",
+      "originalLines": 590,
       "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
       "prefixBytes": 8550,
       "entryLines": 255,
@@ -2943,8 +2943,8 @@
           "id": "v8-security-010",
           "ordinal": 10,
           "destination": "v8-security/references/progressive-02-7-日志记录.md",
-          "sha256": "26ae8c22e1db1edca4d159d68423ae14ec84b528e5cc4deb305010f89871f57e",
-          "lines": 25,
+          "sha256": "556686f6250c75b35428b7283f79769b5a450cb9f67138f6483d2ea73f235751",
+          "lines": 30,
           "heading": "9. Token、终端会话与租户隔离"
         },
         {

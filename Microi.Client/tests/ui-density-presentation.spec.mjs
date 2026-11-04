@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { compileString } from "sass";
+import { compileStyle, parse } from "@vue/compiler-sfc";
+import postcss from "postcss";
+
+const compiled = new Map();
+function rulesFor(path) {
+    if (compiled.has(path)) return compiled.get(path);
+    const file = new URL(`../src/${path}`, import.meta.url);
+    const text = readFileSync(file, "utf8");
+    const style = path.endsWith(".vue") ? parse(text).descriptor.styles[0] : { content: text, lang: "scss" };
+    const css = style.lang === "scss" ? compileString(style.content, {
+        importers: [{ findFileUrl(url) { return url.startsWith("@/") ? new URL(`../src/${url.slice(2)}`, import.meta.url) : null; } }],
+        logger: { warn() {}, debug() {} }
+    }).css : style.content;
+    const result = compileStyle({ source: css, id: "data-v-density", scoped: true });
+    assert.deepEqual(result.errors, []);
+    const root = postcss.parse(result.code);
+    compiled.set(path, root);
+    return root;
+}
+
+function declaration(path, selector, property) {
+    const values = [];
+    rulesFor(path).walkRules(rule => {
+        for (let parent = rule.parent; parent; parent = parent.parent) {
+            if (parent.type === "atrule" && parent.name === "media" && parent.params.includes("print")) return;
+        }
+        // 验证真实 Sass/Vue 编译结果，防止 scoped 或后续断点规则使密度失效。
+        const selectors = rule.selectors.map(value => value.replace(/\[data-v-density\]/g, ""));
+        if (selectors.includes(selector)) rule.walkDecls(property, item => values.push(item.value));
+    });
+    assert.ok(values.length, `${path}: ${selector} 缺少 ${property}`);
+    return values;
+}
+
+const cases = [
+    ["styles/diy-table.scss", ".module-presentation-header", "height"],
+    ["styles/diy-table.scss", ".module-presentation-header.has-metrics", "height"],
+    ["styles/diy-table.scss", ".module-presentation-title", "font-size"],
+    ["styles/diy-table.scss", ".module-presentation-description", "font-size"],
+    ["styles/diy-table.scss", ".module-presentation-header .module-metric-strip", "height"],
+    ["styles/diy-table.scss", ".module-presentation-header .module-metric-value", "font-size"],
+    ["styles/diy-table.scss", ".module-metric-label", "font-size"],
+    ["styles/diy-table.scss", ".module-metric-value", "font-size"],
+    ["styles/diy-table.scss", ".mobile-list-summary", "min-height"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__copy h2", "font-size"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__copy h2", "line-height"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__content", "padding"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__avatar", "height"],
+    ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "min-height"],
+    ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "padding"],
+    ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__title", "font-size"],
+    ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__desc", "line-height"],
+    ["views/form-engine/diy-field-component/diy-divider.vue", ".tech-divider", "min-height"],
+    ["views/form-engine/diy-field-component/diy-divider.vue", ".tech-divider__label", "font-size"],
+    ["views/form-engine/diy-field-component/diy-alert.vue", ".diy-alert__title", "font-size"],
+    ["views/form-engine/diy-field-component/diy-alert.vue", ".diy-alert", "padding"],
+    ["views/form-engine/styles/diy-form.scss", ".diy-form--controlcenter .diy-form-section-head h3", "font-size"],
+    ["views/form-engine/styles/diy-form.scss", ".diy-form--controlcenter .diy-form-section-head__icon", "height"],
+    ["views/form-engine/styles/diy-form-full.global.scss", ".diy-form-dialog-title__heading", "font-size"],
+    ["views/form-engine/styles/diy-form-full.global.scss", ".diy-form-page-header", "min-height"],
+    ["views/form-engine/styles/diy-form-full.global.scss", ".diy-form-page-header--embedded", "min-height"],
+    ["views/form-engine/form-view-blocks/entity-hero.vue", ".mci-entity-hero", "min-height"],
+    ["views/form-engine/form-view-blocks/entity-hero.vue", ".mci-entity-hero__title", "font-size"],
+    ["views/form-engine/form-view-blocks/responsive-section.vue", ".mci-responsive-section__head", "min-height"],
+    ["views/form-engine/form-view-blocks/responsive-section.vue", ".mci-responsive-section__head strong", "font-size"],
+    ["views/form-engine/form-view-blocks/metric-strip.vue", ".mci-metric-strip__value", "font-size"]
+];
+
+for (const [path, selector, property] of cases) {
+    test(`密度覆盖呈现层 ${selector} ${property}`, () => {
+        for (const value of declaration(path, selector, property)) {
+            assert.match(value, /var\(--mci-ui-scale, 1\)/, `硬编码 ${property}: ${value} 不会跟随用户密度`);
+            const dimensions = [...value.matchAll(/([\d.]+)px \* var\(--mci-ui-scale, 1\)/g)].map(match => Number(match[1]));
+            assert.ok(dimensions.length, `无法验证实际密度几何：${value}`);
+            for (const px of dimensions) {
+                assert.ok(px * .9 < px && px * 1.1 > px, "小/大密度必须同步改变字号和几何，标准值保持原样");
+            }
+        }
+    });
+}
+
+test("移动折叠标题缩小后仍保留44px触控目标，重控件不使用全画布缩放", () => {
+    const collapse = readFileSync(new URL("../src/views/form-engine/diy-field-component/diy-collapse-group.vue", import.meta.url), "utf8");
+    assert.match(collapse, /min-height:\s*max\(var\(--mci-touch-target, 44px\)/);
+    for (const path of [...new Set(cases.map(item => item[0]))]) {
+        const text = readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+        assert.doesNotMatch(text, /(?:zoom\s*:|transform\s*:\s*scale\(var\(--mci-ui-scale)/);
+    }
+});

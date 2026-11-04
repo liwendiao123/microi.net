@@ -163,42 +163,16 @@ namespace Microi.net
                 return;
             }
 
-            var tokenEntries = tokenModel.Tokens?
-                .Where(d => d != null
-                            && string.Equals(d.AuthVersion, DiyToken.CurrentAuthVersion, StringComparison.Ordinal)
-                            && !d.Token.DosIsNullOrWhiteSpace())
-                .ToList() ?? new List<TokensModel>();
-            if (activeTokenEntry != null
-                && !activeTokenEntry.Token.DosIsNullOrWhiteSpace()
-                && !tokenEntries.Any(d => string.Equals(d.Token, activeTokenEntry.Token, StringComparison.Ordinal)))
-            {
-                tokenEntries.Add(activeTokenEntry);
-            }
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
             var clientModel = OsClientExtend.GetClient(osClient);
+            // 鉴权快照可能早于另一个浏览器登录、CLI 签发或吊销。清理只操作
+            // 轮换锁内重读的最新会话，绝不能把该请求的旧 Tokens 写回 Redis。
+            await PruneExpiredLoginTokensAsync(osClient, userId, tokenModel, clientModel).ConfigureAwait(false);
+            var latestTokenModel = await cache.GetAsync<CurrentToken>(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
+            var tokenEntries = GetActiveTokenEntries(latestTokenModel, clientModel);
             if (tokenEntries.Count == 0)
             {
-                await cache.RemoveAsync(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
                 return;
-            }
-            tokenEntries = tokenEntries
-                .Where(d => IsTokenEntryStillActive(d, clientModel))
-                .ToList();
-            if (tokenEntries.Count == 0)
-            {
-                await cache.RemoveAsync(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
-                return;
-            }
-            if (tokenModel.Tokens == null
-                || tokenModel.Tokens.Count != tokenEntries.Count
-                || tokenModel.Tokens.Any(d => d == null
-                                              || !string.Equals(d.AuthVersion, DiyToken.CurrentAuthVersion, StringComparison.Ordinal)
-                                              || !tokenEntries.Any(x => string.Equals(x.Token, d.Token, StringComparison.Ordinal))))
-            {
-                tokenModel.Tokens = tokenEntries;
-                tokenModel.Token = tokenEntries[0].Token;
-                tokenModel.UpdateTime = DateTime.Now;
-                await cache.SetAsync(GetLoginTokenKey(osClient, userId), tokenModel).ConfigureAwait(false);
             }
             var onlineKey = GetOnlineHashKey(osClient);
             var chatKey = GetChatOnlineKey(osClient, userId);
@@ -310,9 +284,17 @@ namespace Microi.net
             }
 
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
-            tokenModel ??= await cache.GetAsync<CurrentToken>(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
             clientModel ??= OsClientExtend.GetClient(osClient);
-            PruneExpiredLoginTokens(cache, osClient, userId, clientModel, null, tokenModel);
+            tokenModel ??= await cache.GetAsync<CurrentToken>(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
+            // 通常请求无需清理，也无需获取分布式写锁。只有快照确有失效项时，
+            // 才加锁并从 Redis 重读，避免把快速读取变成每次请求的串行写入。
+            if (tokenModel?.Tokens == null
+                || GetActiveTokenEntries(tokenModel, clientModel).Count == tokenModel.Tokens.Count) return;
+            await WithLoginSessionLockAsync(osClient, userId, (lockedCache, _) =>
+            {
+                PruneExpiredLoginTokensCore(lockedCache, osClient, userId, clientModel);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
         }
 
         public static List<object> ListOnlineUsers(string osClient)
@@ -355,11 +337,10 @@ namespace Microi.net
             if (activeTokens.Count > 0)
             {
                 clientInfo = MergeTokenModelIntoClientInfo(clientInfo, tokenModel, activeTokens, clientModel);
-                SaveActiveTokenEntries(cache, osClient, userId, tokenModel, activeTokens);
             }
             else if (tokenModel?.Tokens?.Count > 0)
             {
-                cache.Remove(GetLoginTokenKey(osClient, userId));
+                PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
             }
             if (clientInfo != null)
             {
@@ -404,21 +385,20 @@ namespace Microi.net
                 var userId = tokenModel?.CurrentUser?["Id"]?.Val<string>() ?? ExtractUserIdFromLoginTokenKey(osClient, key);
                 if (tokenModel?.CurrentUser == null || userId.DosIsNullOrWhiteSpace())
                 {
-                    cache.Remove(key);
+                    if (!userId.DosIsNullOrWhiteSpace()) PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
                     continue;
                 }
 
                 var activeTokens = GetActiveTokenEntries(tokenModel, clientModel);
                 if (activeTokens.Count == 0)
                 {
-                    cache.Remove(key);
+                    PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
                     users.Remove(userId);
                     continue;
                 }
 
                 users.TryGetValue(userId, out var clientInfo);
                 users[userId] = MergeTokenModelIntoClientInfo(clientInfo, tokenModel, activeTokens, clientModel);
-                SaveActiveTokenEntries(cache, osClient, userId, tokenModel, activeTokens);
             }
         }
 
@@ -478,36 +458,6 @@ namespace Microi.net
                             && !d.Token.DosIsNullOrWhiteSpace()
                             && IsTokenEntryStillActive(d, clientModel))
                 .ToList() ?? new List<TokensModel>();
-        }
-
-        private static void SaveActiveTokenEntries(
-            IMicroiCache cache,
-            string osClient,
-            string userId,
-            CurrentToken tokenModel,
-            List<TokensModel> activeTokens)
-        {
-            if (cache == null || tokenModel == null || osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace())
-            {
-                return;
-            }
-
-            var key = GetLoginTokenKey(osClient, userId);
-            if (activeTokens == null || activeTokens.Count == 0)
-            {
-                cache.Remove(key);
-                return;
-            }
-
-            if (tokenModel.Tokens == null
-                || tokenModel.Tokens.Count != activeTokens.Count
-                || tokenModel.Tokens.Any(d => d == null || !activeTokens.Any(x => string.Equals(x.Token, d.Token, StringComparison.Ordinal))))
-            {
-                tokenModel.Tokens = activeTokens;
-                tokenModel.Token = activeTokens[0].Token;
-                tokenModel.UpdateTime = DateTime.Now;
-                cache.Set(key, tokenModel);
-            }
         }
 
         private static ClientInfo MergeTokenModelIntoClientInfo(
@@ -703,23 +653,29 @@ namespace Microi.net
             var clientType = entry.ClientType.DosIsNullOrWhiteSpace("Empty");
             var did = entry.Did.DosIsNullOrWhiteSpace("Empty");
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
-            var key = GetLoginTokenKey(osClient, userId);
-
             var sessionId = DiyToken.GetLoginSessionId(requestToken);
-            var removedHashes = (currentToken.Tokens ?? new List<TokensModel>())
-                .Where(d => d != null && string.Equals(DiyToken.GetLoginSessionId(d.Token), sessionId, StringComparison.Ordinal))
-                .Select(d => HashToken(d.Token)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            currentToken.Tokens = DiyToken.WithoutLoginSession(currentToken.Tokens, requestToken);
-            if (currentToken.Tokens.Count == 0)
+            var removedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var lockResult = await WithLoginSessionLockAsync(osClient, userId, async (lockedCache, key) =>
             {
-                await cache.RemoveAsync(key).ConfigureAwait(false);
-            }
-            else
-            {
-                currentToken.Token = currentToken.Tokens[0].Token;
-                currentToken.UpdateTime = DateTime.Now;
-                await cache.SetAsync(key, currentToken).ConfigureAwait(false);
-            }
+                var latest = await lockedCache.GetAsync<CurrentToken>(key).ConfigureAwait(false);
+                if (latest == null || !DiyToken.IsActiveCachedToken(latest, requestToken)) return;
+                removedHashes = (latest.Tokens ?? new List<TokensModel>())
+                    .Where(d => d != null && string.Equals(DiyToken.GetLoginSessionId(d.Token), sessionId, StringComparison.Ordinal))
+                    .Select(d => HashToken(d.Token)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // 兼容尚未迁移成 Tokens 列表的历史顶层 Token 会话。
+                if (removedHashes.Count == 0 && string.Equals(latest.Token, requestToken, StringComparison.Ordinal))
+                    removedHashes.Add(HashToken(requestToken));
+                latest.Tokens = DiyToken.WithoutLoginSession(latest.Tokens, requestToken);
+                if (latest.Tokens.Count == 0) await lockedCache.RemoveAsync(key).ConfigureAwait(false);
+                else
+                {
+                    latest.Token = latest.Tokens[0].Token;
+                    latest.UpdateTime = DateTime.Now;
+                    await lockedCache.SetAsync(key, latest).ConfigureAwait(false);
+                }
+            }).ConfigureAwait(false);
+            if (lockResult.Code != 1) return lockResult;
+            if (removedHashes.Count == 0) return new DosResult(1001, null, "未找到当前终端登录态");
 
             var clientInfo = await cache.GetAsync<ClientInfo>(GetChatOnlineKey(osClient, userId)).ConfigureAwait(false)
                              ?? cache.HashGet<ClientInfo>(GetOnlineHashKey(osClient), userId);
@@ -891,13 +847,45 @@ namespace Microi.net
             ClientInfo clientInfo = null,
             CurrentToken tokenModel = null)
         {
+            var changed = false;
+            WithLoginSessionLockAsync(osClient, userId, (lockedCache, _) =>
+            {
+                changed = PruneExpiredLoginTokensCore(lockedCache, osClient, userId, clientModel, clientInfo);
+                return Task.CompletedTask;
+            }).GetAwaiter().GetResult();
+            return changed;
+        }
+
+        private static Task<DosResult> WithLoginSessionLockAsync(
+            string osClient,
+            string userId,
+            Func<IMicroiCache, string, Task> action)
+        {
+            if (osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace())
+                return Task.FromResult(new DosResult(0, null, "登录身份不完整"));
+            var key = GetLoginTokenKey(osClient, userId);
+            return MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam
+            {
+                Key = key + ":Rotate", OsClient = osClient,
+                Expiry = TimeSpan.FromSeconds(10), RetryIntervalMs = 10,
+                UseExponentialBackoff = true
+            }, () => action(MicroiEngine.CacheTenant.Cache(osClient), key));
+        }
+
+        private static bool PruneExpiredLoginTokensCore(
+            IMicroiCache cache,
+            string osClient,
+            string userId,
+            OsClientSecret clientModel,
+            ClientInfo clientInfo = null)
+        {
             if (cache == null || osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace())
             {
                 return false;
             }
 
             var key = GetLoginTokenKey(osClient, userId);
-            tokenModel ??= cache.Get<CurrentToken>(key);
+            var tokenModel = cache.Get<CurrentToken>(key);
             var before = tokenModel?.Tokens?.Count ?? 0;
             var activeTokens = tokenModel?.Tokens?
                 .Where(d => d != null
@@ -1076,32 +1064,36 @@ namespace Microi.net
 
         private static async Task RemoveLoginTokenAsync(IMicroiCache cache, string osClient, string userId, ClientTerminalInfo terminal)
         {
-            var tokenModel = await cache.GetAsync<CurrentToken>(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
-            if (tokenModel?.Tokens == null || tokenModel.Tokens.Count == 0)
+            var lockResult = await WithLoginSessionLockAsync(osClient, userId, async (lockedCache, key) =>
             {
-                return;
-            }
-
-            var before = tokenModel.Tokens.Count;
-            var matchingToken = tokenModel.Tokens.FirstOrDefault(d => d != null && terminal != null
-                && !terminal.TokenHash.DosIsNullOrWhiteSpace()
-                && string.Equals(HashToken(d.Token), terminal.TokenHash, StringComparison.OrdinalIgnoreCase));
-            if (matchingToken != null)
-                tokenModel.Tokens = DiyToken.WithoutLoginSession(tokenModel.Tokens, matchingToken.Token);
-
-            if (tokenModel.Tokens.Count != before)
-            {
-                tokenModel.UpdateTime = DateTime.Now;
-                if (tokenModel.Tokens.Count > 0)
+                var tokenModel = await lockedCache.GetAsync<CurrentToken>(key).ConfigureAwait(false);
+                if (tokenModel?.Tokens == null || tokenModel.Tokens.Count == 0)
                 {
-                    tokenModel.Token = tokenModel.Tokens[0].Token;
-                    await cache.SetAsync(GetLoginTokenKey(osClient, userId), tokenModel).ConfigureAwait(false);
+                    return;
                 }
-                else
+
+                var before = tokenModel.Tokens.Count;
+                var matchingToken = tokenModel.Tokens.FirstOrDefault(d => d != null && terminal != null
+                    && !terminal.TokenHash.DosIsNullOrWhiteSpace()
+                    && string.Equals(HashToken(d.Token), terminal.TokenHash, StringComparison.OrdinalIgnoreCase));
+                if (matchingToken != null)
+                    tokenModel.Tokens = DiyToken.WithoutLoginSession(tokenModel.Tokens, matchingToken.Token);
+
+                if (tokenModel.Tokens.Count != before)
                 {
-                    await cache.RemoveAsync(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
+                    tokenModel.UpdateTime = DateTime.Now;
+                    if (tokenModel.Tokens.Count > 0)
+                    {
+                        tokenModel.Token = tokenModel.Tokens[0].Token;
+                        await lockedCache.SetAsync(key, tokenModel).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await lockedCache.RemoveAsync(key).ConfigureAwait(false);
+                    }
                 }
-            }
+            }).ConfigureAwait(false);
+            if (lockResult.Code != 1) throw new InvalidOperationException("终端会话锁不可用，未修改登录状态。");
         }
 
         private static async Task NotifyOnlineChangedAsync(string osClient, string changedUserId)

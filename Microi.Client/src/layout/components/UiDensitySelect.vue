@@ -34,6 +34,7 @@ import {
     UI_DENSITY_MIN,
     UI_DENSITY_STEP,
     getUiDensitySnapshot,
+    applyUiDensity,
     setUiDensityScale,
     subscribeUiDensity,
 } from "@/utils/ui-density.js";
@@ -43,6 +44,7 @@ const { t } = useI18n();
 const densityNames = {90:'compact',95:'nearCompact',100:'standard',105:'comfortable',110:'largeText'};
 const snapshot = ref(getUiDensitySnapshot());
 const emit = defineEmits(['change']);
+const props = defineProps({ persist: { type: Boolean, default: true } });
 const selectedScale = ref(snapshot.value.scale);
 const marks = computed(() => ({ 90: t('Msg.FrameworkAppearance.small'), 100: t('Msg.FrameworkAppearance.standard'), 110: t('Msg.FrameworkAppearance.large') }));
 
@@ -52,7 +54,7 @@ const unsubscribe = subscribeUiDensity((next) => {
 });
 
 function changeScale(value) {
-    snapshot.value = setUiDensityScale(value);
+    snapshot.value = props.persist ? setUiDensityScale(value) : applyUiDensity(value, { persist: false });
     selectedScale.value = snapshot.value.scale;
     emit('change', snapshot.value.scale);
 }

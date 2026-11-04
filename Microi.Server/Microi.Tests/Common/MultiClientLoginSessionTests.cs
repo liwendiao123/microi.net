@@ -6,6 +6,27 @@ namespace Dos.Common.Tests;
 
 public sealed class MultiClientLoginSessionTests
 {
+    [Theory]
+    [InlineData("CLI:exported", "VSCode:workspace", "CLI:exported")]
+    [InlineData("CLI:exported", "MCP:workbuddy", "CLI:exported")]
+    [InlineData("VSCode:workspace", "MCP:workbuddy", "VSCode:workspace")]
+    [InlineData("Empty", "MCP:workbuddy", "MCP:workbuddy")]
+    [InlineData("", "VSCode:workspace", "VSCode:workspace")]
+    [InlineData("CLI:exported", "", "CLI:exported")]
+    public void Refresh_PreservesSignedSessionDid_AndMigratesOnlyMissingLegacyDid(string signedDid, string requestDid, string expected)
+    {
+        Assert.Equal(expected, DiyToken.ResolveRefreshDid(signedDid, requestDid));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("MCP:workbuddy")]
+    [InlineData("VSCode:workspace")]
+    public void AutomaticRotation_RecoversDidFromSignedSource_WhenCallerOmitsOrChangesDid(string? requestedDid)
+    {
+        Assert.Equal("CLI:exported", DiyToken.ResolveRotationDid(Token("exported-session", "CLI:exported"), requestedDid!));
+    }
+
     private static string Token(string session, string did = "shared-device") =>
         new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(claims:
         [

@@ -64,7 +64,7 @@ try {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-security-010 sha256=26ae8c22e1db1edca4d159d68423ae14ec84b528e5cc4deb305010f89871f57e -->
+<!-- microi-progressive:chunk id=v8-security-010 sha256=556686f6250c75b35428b7283f79769b5a450cb9f67138f6483d2ea73f235751 -->
 ## 9. Token、终端会话与租户隔离
 
 开发 Web、H5、UniApp、小程序、App、VS Code 或 MCP 客户端时，必须同时遵守 `microi-frontend-sdk/SKILL.md` 的 Token 协议：登录传 `_ClientType`，请求头传稳定 `did`，每次响应接收新的 `authorization`，并在浏览器/应用恢复前台时检查续签。
@@ -74,6 +74,11 @@ try {
 - 收到 `JwtExpired`、`SessionExpired`、`SessionMissing`、`AuthVersionChanged` 时清理当前连接的 Token；多服务器或多租户客户端只能清理受影响的连接，不能全局退出其它连接。
 - 收到 `TokenReplaced` 时先检查同一终端是否已有新 Token，避免并发旧响应误清新登录态。
 - 用户提示可以显示过期时长、终端类型和租户 Key，但日志、Toast、URL、截图禁止输出完整 Token。
+
+- 平台复制的 CLI/MCP 连接必须是独立开发会话，浏览器与开发工具分别续签、撤销。CLI、VS Code、MCP 共享导入 Token 时保留已有有效签名 `Did`；不得因宿主 Header 不同反复迁移，仅缺失或 `Empty` 的历史 Did 可受控补齐。客户端解码 JWT 只用于稳定请求头，身份仍由后端验签、租户和活动缓存确定。
+- 登录、刷新、终端清理与吊销必须在同租户、同用户轮换锁内回读最新共享会话；鉴权或终端列表读取只清洗当前投影，不得整份回写旧 Token 列表，覆盖并发签发或复活已撤销终端。
+- 真正吊销、超出服务端续签边界、共享登录缓存丢失时，必须有效登录后重新复制并安全导入连接；禁止用 `tokenlogin`、放宽期限或重建缓存绕过。`TokenReplaced` 先检查同连接共享 Token 是否已更新，不盲目重复刷新。
+- HTTP 200 或空身份的 `Code=1` 不是认证成功；导入/登录/续签需核验有效 Token、非空用户 `Id` 和目标租户，随后真实初始化及状态回读。本次后端兼容修复支持已发布 CLI 6.2.1，不依赖另发 Agent 产品；源码加固、平台部署和工具产品发行分别记录。
 
 ### IP 高频拦截、受信 VS Code 独立阈值与解除
 

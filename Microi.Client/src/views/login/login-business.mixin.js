@@ -15,6 +15,7 @@ import { getFirstValidRoutePath, hasAccessibleRoutePath, normalizeMenuRoutePath 
 import { getStoredLanguage, resolveSysLocale } from "@/lang";
 import { resolveLoginResourceUrl, resolveLoginSystemLogoUrl } from "@/utils/login-branding.js";
 import { normalizeLoginWallpapers, pickNextLoginWallpaper } from "@/utils/login-wallpaper.js";
+import { getLoginAppearanceUser } from "@/utils/login-appearance.js";
 import { getPlatformSysConfig } from "@/utils/platform-sys-config.js";
 import { mergeLoginSysConfig } from "@/utils/platform-edition.js";
 import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
@@ -155,6 +156,7 @@ export default {
                 (value, returnNoImg) => this.DiyCommon.GetServerPath(value, returnNoImg)
             );
         },
+        PreferredLoginWallpaper() { return String(getLoginAppearanceUser(this.diyStore).LoginWallpaper || ''); },
         LoginBackgroundStyle() {
             return {
                 backgroundImage: this.LoginBackgroundUrl
@@ -287,6 +289,7 @@ export default {
             WallpaperTransitionTimer: 0,
             WallpaperLoading: false,
             WallpaperLoadVersion: 0,
+            WallpaperSelectionVersion: 0,
             ThemeTransitioning: false,
             ThemeTransitionFrame: 0,
             ThemeTransitionTimer: 0,
@@ -326,9 +329,13 @@ export default {
     beforeUnmount() {
         var self = this;
         self.LoginComponentUnmounted = true;
+        // 离开登录页后恢复真实当前用户外观；匿名预览不能带入下一张业务页面。
+        self.diyStore.loginAppearanceActive = false;
+        self.diyStore.loginAppearancePreview = {};
         window.removeEventListener("keydown", self.HandleLoginMethodsEscape);
         document.body.classList.remove("mci-login-methods-open");
         self.WallpaperLoadVersion += 1;
+        self.WallpaperSelectionVersion += 1;
         if (self.WallpaperTransitionFrame) cancelAnimationFrame(self.WallpaperTransitionFrame);
         if (self.ThemeTransitionFrame) cancelAnimationFrame(self.ThemeTransitionFrame);
         clearTimeout(self.WallpaperTransitionTimer);
@@ -366,11 +373,16 @@ export default {
         LoginThemeSignature: function (value, previousValue) {
             if (!this.LoginVisualReady || !previousValue || value === previousValue) return;
             this.PlayLoginThemeTransition();
+        },
+        PreferredLoginWallpaper: function () {
+            if (this.LoginVisualReady && !this.LoginWaiting && !this.IdentityLoginWaiting) void this.ApplyPreferredLoginWallpaper();
         }
     },
     mounted() {
         // console.log("-------> Login mounted");
         var self = this;
+        // 显式进入登录页即使残留Token，也仅开启安全外观预览，不取得个人保存权限。
+        self.diyStore.loginAppearanceActive = true;
         // 初始化登录表单为显示状态，确保一直显示
         // self.diyStore.setLoginCover(false);
         try {
@@ -667,7 +679,9 @@ export default {
                     result && result.Code === 1 ? result.Data : [],
                     (value, returnNoImg) => this.DiyCommon.GetServerPath(value, returnNoImg)
                 );
-                if (forceRandom || this.isEnabledFlag(sysConfig?.LoginBgImgRandom)) {
+                if (!forceRandom && this.PreferredLoginWallpaper) {
+                    await this.ApplyPreferredLoginWallpaper();
+                } else if (forceRandom || this.isEnabledFlag(sysConfig?.LoginBgImgRandom)) {
                     await this.ApplyRandomLoginWallpaper(forceRandom);
                 }
             } catch (error) {
@@ -698,6 +712,23 @@ export default {
                 image.onerror = function () { finish(false); };
                 image.src = url;
             });
+        },
+        async ApplyPreferredLoginWallpaper() {
+            const item = this.LoginWallpapers.find(wallpaper => wallpaper.Id === this.PreferredLoginWallpaper);
+            if (item) return this.SelectLoginWallpaper(item);
+            // 个人Id失效或选择继承时回到系统背景，不拼接未经目录校验的URL。
+            this.WallpaperSelectionVersion += 1;
+            this.ActiveLoginWallpaperUrl = ''; this.ActiveLoginWallpaperName = '';
+            if (this.isEnabledFlag(this.SysConfig?.LoginBgImgRandom)) return this.ApplyRandomLoginWallpaper();
+            return false;
+        },
+        async SelectLoginWallpaper(wallpaper) {
+            if (!wallpaper) return this.ApplyPreferredLoginWallpaper();
+            const generation = this.WallpaperLoadVersion;
+            const selection = ++this.WallpaperSelectionVersion;
+            if (!await this.PreloadLoginWallpaper(wallpaper.Url)) { this.DiyCommon.Tips(this.$t('Msg.FrameworkAppearance.wallpaperLoadFailed'), false); return false; }
+            if (generation !== this.WallpaperLoadVersion || selection !== this.WallpaperSelectionVersion || this.LoginComponentUnmounted) return false;
+            return this.SetActiveLoginWallpaper(wallpaper);
         },
         PrefersReducedLoginMotion() {
             return typeof window !== "undefined"
@@ -1252,9 +1283,9 @@ export default {
                     }
                     if (ssoResult.Code == 1) {
                         self.LoginResult = ssoResult;
-                        self.diyStore.setCurrentUser(ssoResult.Data);
                         self.diyStore.setState("SystemStyle", "Classic");
-                        self.GotoSystem();
+                        const navigated = await self.GotoSystem();
+                        if (!navigated) self.freezeLoginPresentation?.(false);
                     } else if (usesDiyToken) {
                         if (previousToken) self.DiyCommon.setToken(previousToken);
                         else self.DiyCommon.removeToken();
@@ -1262,6 +1293,7 @@ export default {
                     return;
                 }
             } catch (_) {
+                self.freezeLoginPresentation?.(false);
                 // Standard account/password and federated login remain available.
             }
             // An unconfigured generic token must never activate a session, and
@@ -1354,8 +1386,11 @@ export default {
         },
         async GotoSystem() {
             var self = this;
+            // 密码、强认证与兼容SSO统一在首次写CurrentUser之前锁定登录呈现。
+            self.freezeLoginPresentation?.(true);
             if (self.DiyCommon.IsNull(self.SystemStyle)) {
                 self.DiyCommon.Tips(self.$t("Msg.ChooseOSType"));
+                self.freezeLoginPresentation?.(false);
                 return false;
             }
             self.diyStore.setState("SystemStyle", self.SystemStyle);
@@ -1416,6 +1451,7 @@ export default {
             } catch (error) {
                 console.error("GotoSystem error:", error);
                 self.userStore.setRoles([]);
+                self.freezeLoginPresentation?.(false);
                 self.DiyCommon.Tips(error?.message || "用户权限初始化失败，请重试。", false);
                 return false;
             }

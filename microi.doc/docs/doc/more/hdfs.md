@@ -608,6 +608,30 @@ v3 的 `sys_microistore.PreviewUrl/PublicPublishPath` 与版本 `PreviewUrl` 在
 
 在 **【SaaS 引擎】→【Aliyun】** 处配置相关参数：
 
+### 上传提示 OSS 配置不完整
+
+`OBJECT_STORAGE_CONFIG_INCOMPLETE` 表示本次操作需要的 OSS 配置缺失，
+不代表必须购买阿里云存储。先核对实际生效租户的 `HDFS`：平台支持
+`Aliyun`、`MinIO`、`S3`；旧库未设置时兼容默认走 Aliyun。
+若实际使用 MinIO/S3，应在 SaaS 引擎选择对应方式并补齐该方式配置。
+
+OSS 上传按本次实际访问范围检查配置：
+
+| 操作 | 所需配置 |
+| --- | --- |
+| 普通公有文件或 JS/CSS 编译资源上传 | `AliOssPublicBucketName/Endpoint/AccessKeyId/AccessKeySecret` |
+| 私有文件或应用源码上传 | `AliOssPrivateBucketName/Endpoint/AccessKeyId/AccessKeySecret` |
+| 从私有原图生成公有预览 | 私有桶读取配置和公有桶写入配置 |
+
+表中的 `/` 表示同一前缀下的四个独立字段，例如 `AliOssPublicEndpoint`。
+包含按桶校验修复的后端仅检查本次所需配置；旧后端可能同时报出两套缺项。
+完整应用交付同时涉及私有源码和公有编译产物，仍应配置两类存储。
+公有资源还需核对 FileServer/CDN 地址和读取权限；升级不能代替真实存储配置。
+
+保存后通过 SaaS 引擎刷新租户运行缓存，再重试并回读文件字节、哈希、MIME
+及应用发布结果。错误中的 `StorageScope` 和“缺失字段”可定位本次配置范围；
+密钥只在 SaaS 后端配置，不发到聊天、前端或 Git，也不要复制其它租户的密钥。
+
 ![阿里云OSS配置](https://file.microi.net/upload/img/csdn/dd353af2971c4057b3d47c1f3ad9d81c.png#pic_center)
 
 ---

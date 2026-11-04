@@ -59,8 +59,8 @@ export default {
 <style scoped>
 .mci-entity-hero {
     position: relative;
-    min-height: 164px;
-    padding: 22px 28px 20px;
+    min-height: calc(164px * var(--mci-ui-scale, 1));
+    padding: calc(22px * var(--mci-ui-scale, 1)) calc(28px * var(--mci-ui-scale, 1)) calc(20px * var(--mci-ui-scale, 1));
     overflow: hidden;
     color: #fff;
     background-color: #075b78;
@@ -86,22 +86,22 @@ export default {
 .mci-entity-hero__identity {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: calc(16px * var(--mci-ui-scale, 1));
 }
 
 .mci-entity-hero__avatar {
     display: grid;
     place-items: center;
-    flex: 0 0 64px;
-    width: 64px;
-    height: 64px;
+    flex: 0 0 calc(64px * var(--mci-ui-scale, 1));
+    width: calc(64px * var(--mci-ui-scale, 1));
+    height: calc(64px * var(--mci-ui-scale, 1));
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, .45);
     border-radius: 8px;
     background: rgba(255, 255, 255, .94);
     box-shadow: 0 8px 24px rgba(0, 23, 36, .2);
     color: #08718a;
-    font-size: 26px;
+    font-size: calc(26px * var(--mci-ui-scale, 1));
 }
 
 .mci-entity-hero__avatar img {
@@ -111,7 +111,7 @@ export default {
 }
 
 .mci-entity-hero__initial {
-    font-size: 25px;
+    font-size: calc(25px * var(--mci-ui-scale, 1));
     font-weight: 700;
 }
 
@@ -122,7 +122,7 @@ export default {
 
 .mci-entity-hero__title {
     overflow: hidden;
-    font-size: 22px;
+    font-size: calc(22px * var(--mci-ui-scale, 1));
     font-weight: 700;
     line-height: 1.4;
     text-overflow: ellipsis;
@@ -130,37 +130,37 @@ export default {
 }
 
 .mci-entity-hero__meta {
-    margin-top: 5px;
+    margin-top: calc(5px * var(--mci-ui-scale, 1));
     overflow: hidden;
     color: rgba(255, 255, 255, .76);
-    font-size: 14px;
+    font-size: calc(14px * var(--mci-ui-scale, 1));
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .mci-entity-hero__status {
     align-self: flex-start;
-    padding: 6px 11px;
+    padding: calc(6px * var(--mci-ui-scale, 1)) calc(11px * var(--mci-ui-scale, 1));
     border: 1px solid rgba(255, 255, 255, .32);
     border-radius: 6px;
     background: rgba(255, 255, 255, .16);
     box-shadow: 0 4px 12px rgba(0, 30, 44, .12);
-    font-size: 13px;
+    font-size: calc(13px * var(--mci-ui-scale, 1));
     white-space: nowrap;
 }
 
 .mci-entity-hero__metrics {
-    margin-top: 18px;
+    margin-top: calc(18px * var(--mci-ui-scale, 1));
 }
 
 @media (max-width: 720px) {
     .mci-entity-hero {
-        min-height: 164px;
-        padding: 22px 18px;
+        min-height: calc(164px * var(--mci-ui-scale, 1));
+        padding: calc(22px * var(--mci-ui-scale, 1)) calc(18px * var(--mci-ui-scale, 1));
     }
 
     .mci-entity-hero__title {
-        font-size: 20px;
+        font-size: calc(20px * var(--mci-ui-scale, 1));
     }
 }
 </style>

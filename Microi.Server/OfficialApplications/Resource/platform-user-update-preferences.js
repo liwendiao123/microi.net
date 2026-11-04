@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-user-update-preferences
- * Version: v1.1.9
+ * Version: v1.2.1
  * Function:
- * - 仅允许当前 DiyToken 用户保存自己的首页、主题、边角、导航、菜单展开、面板宽度/折叠与桌面偏好；空值或 System 跟随租户设置。
+ * - 仅允许当前 DiyToken 用户保存自己的首页、主题、边角、导航、菜单展开、面板宽度/折叠、公开登录壁纸Id与桌面偏好；空值或 System 跟随租户设置。
  */
 
 if (!V8.CurrentUser || !V8.CurrentUser.Id) {
@@ -162,6 +162,25 @@ if (hasAppearanceValue('LoginStyle')) {
   var loginStyle = loginStyleRaw === '' ? 'System' : loginStyles[loginStyleRaw];
   if (!loginStyle) return fail('登录界面风格只能为System、Original、Minimal、Split或Console。');
   updateModel.LoginStyle = loginStyle;
+  updateCount++;
+}
+
+if (hasAppearanceValue('LoginWallpaper')) {
+  // 只保存当前租户公开目录中的稳定Id；拒绝调用方注入URL，匿名页只允许内存预览。
+  if (param.LoginWallpaper !== null && typeof param.LoginWallpaper !== 'string') return fail('登录壁纸必须是公开目录的标识或空值。');
+  var loginWallpaper = text(param.LoginWallpaper);
+  if (loginWallpaper && !/^[A-Za-z0-9-]{1,50}$/.test(loginWallpaper)) return fail('登录壁纸标识格式不正确。');
+  if (loginWallpaper) {
+    var wallpaperResult = V8.ApiEngine.Run('platform-login-wallpapers', {});
+    if (!wallpaperResult || wallpaperResult.Code !== 1) return fail('登录壁纸目录读取失败，请稍后重试。');
+    var availableWallpapers = wallpaperResult.Data || [];
+    var wallpaperFound = false;
+    for (var wallpaperIndex = 0; wallpaperIndex < availableWallpapers.length; wallpaperIndex++) {
+      if (text(availableWallpapers[wallpaperIndex].Id) === loginWallpaper) { wallpaperFound = true; break; }
+    }
+    if (!wallpaperFound) return fail('所选登录壁纸已停用或不存在，请重新选择。');
+  }
+  updateModel.LoginWallpaper = loginWallpaper;
   updateCount++;
 }
 
