@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {verifyHdfsEvidence} from './staged-full-runtime.mjs';
 import {releaseBrowserWidths} from './release-browser-viewports.mjs';
 import {snapshotDesktopInputs} from '../../tools/release-desktop-inputs.mjs';
-import {snapshotCandidate,changedCandidate} from '../../tools/release-candidate.mjs';
+import {snapshotCandidate,changedCandidate,changedReleaseCandidate} from '../../tools/release-candidate.mjs';
 import {roots as nodeRoots,discoverNodeScope,assertTestSummary,regressionLogFile} from '../run-node-regressions.mjs';
 import {discoverBrowserTests,validateBrowserReport,platformFrontendScope,browserCaseInventory} from './platform-all-tests.mjs';
 
@@ -147,7 +147,7 @@ async function verifyPlatformPlan(plan){
  const bytes=readFile(plan.candidateManifest?.file);
  check(hash(bytes)===plan.candidateManifest.sha256,'PlatformRelease 候选清单字节漂移');
  const candidate=JSON.parse(bytes);
- check(candidate.scope==='PlatformRelease'&&candidate.sourceHead===plan.sourceHead&&changedCandidate(candidate,await snapshotCandidate(undefined,undefined,{testPolicy:'PlatformRelease'})).length===0,'PlatformRelease 候选源码漂移');
+  check(candidate.scope==='PlatformRelease'&&candidate.sourceHead===plan.sourceHead&&changedReleaseCandidate(candidate,await snapshotCandidate(undefined,undefined,{testPolicy:'PlatformRelease'})).length===0,'PlatformRelease 候选源码漂移');
 }
 export async function readPlatformReleaseTests(receiptFile){
  const receiptBytes=readFile(receiptFile),receipt=JSON.parse(receiptBytes.toString('utf8').replace(/^\uFEFF/,'')),directory=path.dirname(receiptFile);

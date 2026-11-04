@@ -117,12 +117,13 @@ export async function pushPackage(packageFile,settings,{fetchImpl=fetch,boundary
 }
 
 async function main(){
- const [mode,arg,configFile]=process.argv.slice(2);
+ const [mode,arg,configFile,expectedConfigSha256]=process.argv.slice(2);
  if(mode!=='probe'&&mode!=='push')throw new PublishError('usage');
  const privateConfig=mode==='probe'?arg:configFile;
  if(!privateConfig||(mode==='push'&&!arg))throw new PublishError('usage');
  let raw;
  try{raw=await fsp.readFile(privateConfig,'utf8');}catch{throw new PublishError('config-unreadable');}
+ if(expectedConfigSha256&&(!/^[a-f0-9]{64}$/.test(expectedConfigSha256)||createHash('sha256').update(raw).digest('hex')!==expectedConfigSha256))throw new PublishError('rotated-config-changed');
  const settings=parsePrivateConfig(raw);
  requireSafeHttpsUrl(settings.source,'unsupported-source');
  if(mode==='probe'){

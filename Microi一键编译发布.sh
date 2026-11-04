@@ -135,6 +135,9 @@ MICROI_REQUESTED_RELEASE_VERSION=""
 MICROI_RELEASE_VERSION_EXPLICIT=false
 MICROI_RELEASE_RESUME=""
 MICROI_RELEASE_REFREEZE_UNACCEPTED=false
+MICROI_RELEASE_ROTATE_NUGET=""
+MICROI_RELEASE_CONTROL_PROOF=""
+MICROI_RELEASE_CREDENTIAL_DRY_RUN=false
 MICROI_RELEASE_SESSION=""
 if [ "${1:-}" = "--full-only" ]; then
     MICROI_FULL_ONLY=true
@@ -152,6 +155,9 @@ for _release_argument in "$@"; do
             MICROI_COMPLETE_PLATFORM_RELEASE=true ;;
         --resume) echo "请使用 --resume=<原发布会话JSON>；不要截取或改写原脚本续发。" >&2; exit 1 ;;
         --refreeze-unaccepted-candidate) MICROI_RELEASE_REFREEZE_UNACCEPTED=true ;;
+        --rotate-nuget-credential=*) MICROI_RELEASE_ROTATE_NUGET="${_release_argument#--rotate-nuget-credential=}" ;;
+        --credential-control-proof=*) MICROI_RELEASE_CONTROL_PROOF="${_release_argument#--credential-control-proof=}" ;;
+        --credential-recovery-dry-run) MICROI_RELEASE_CREDENTIAL_DRY_RUN=true ;;
         --full-only) MICROI_FULL_ONLY=true ;;
         --platform-frontend-tests) MICROI_PLATFORM_FRONTEND_TESTS=true ;;
         --docker-only-hotfix) MICROI_DOCKER_ONLY_HOTFIX=true ;;
@@ -175,6 +181,11 @@ for _release_argument in "$@"; do
         exit 1
     fi
 done
+if { [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ]; } \
+    && { [ -z "$MICROI_RELEASE_RESUME" ] || [ -z "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -z "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; }; then
+    echo "凭据恢复必须指定原 --resume、--rotate-nuget-credential=<旧DPAPI> 和 --credential-control-proof=<精确已审工具证明>，不能重冻原候选。" >&2
+    exit 1
+fi
 if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] && [ -z "$MICROI_RELEASE_RESUME" ]; then
     echo "--refreeze-unaccepted-candidate 必须与原 --resume 会话一起使用。" >&2
     exit 1
@@ -1256,6 +1267,24 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     _session_config_hash=$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$CONFIG_FILE")
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
+        if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then
+            MICROI_RELEASE_SMOKE_CONFIG=$(node Microi.Server/tools/release-credential-recovery.mjs context "$MICROI_RELEASE_CONTROL_PROOF") || print_fail "恢复工具或原配置证明失效。"
+            export MICROI_RELEASE_SMOKE_CONFIG
+            _credential_mode=rotate
+            if [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ]; then _credential_mode=dry-run; fi
+            if [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" != true ]; then acquire_workspace_lock; fi
+            node Microi.Server/tools/release-credential-recovery.mjs "$_credential_mode" "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_ROTATE_NUGET" "$CONFIG_FILE" "$_session_plan" "$MICROI_RELEASE_CONTROL_PROOF" || print_fail "仅NuGet凭据恢复校验未通过，原验收证据保持不变。"
+            if [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ]; then
+                print_success "凭据恢复dry-run完成；未写会话、未上传渠道、未重跑产品测试。"
+                exit 0
+            fi
+        fi
+        MICROI_RELEASE_CONTROL_RECOVERY=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" controlRecovery) || print_fail "恢复控制证明无效。"
+        if [ -n "$MICROI_RELEASE_CONTROL_RECOVERY" ]; then
+            export MICROI_RELEASE_CONTROL_RECOVERY
+            MICROI_RELEASE_SMOKE_CONFIG=$(node Microi.Server/tools/release-credential-recovery.mjs context "$MICROI_RELEASE_CONTROL_RECOVERY") || print_fail "原凭据恢复控制证明失效。"
+            export MICROI_RELEASE_SMOKE_CONFIG
+        fi
         node "$MICROI_RELEASE_SESSION_TOOL" plan "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "原发布渠道或配置已变化。"
         _resume_candidate=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" candidate) || print_fail "原候选无效。"
         if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; then
@@ -1277,7 +1306,7 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
 fi
 if [ "$MICROI_FULL_ONLY" = true ] || [ "$BUILD_BACKEND" = true ] || [ "$BUILD_CLIENT" = true ] || [ "$PUBLISH_DOC" = true ] || [ "$PLATFORM_DOCKER_SELECTED" = true ]; then
     print_phase "取得所选范围发布独占权"
-    acquire_workspace_lock
+    if [ "$MICROI_RELEASE_LOCK_HELD" != true ]; then acquire_workspace_lock; fi
 fi
 
 # 合并发布先验证官网已有门禁，避免平台渠道已上传才发现官网源码尚未成为可发布候选。
@@ -2054,7 +2083,11 @@ if [ "$PUSH_NUGET" = true ]; then
             fi
             print_step "推送: $(basename "$_nupkg")"
             # Package CAS 仍在每包上传前执行；此进程直接按 V3 服务索引上传，密钥不进 argv。
-            if ! run_release_command node Microi.Server/tools/secure-nuget-push.mjs push "$_nupkg" "$CONFIG_FILE"; then
+            _nuget_credential_config_sha=""
+            if [ -n "$MICROI_RELEASE_SESSION" ]; then
+                _nuget_credential_config_sha=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" credentialConfigSha256) || print_fail "本轮凭据配置摘要无效。"
+            fi
+            if ! run_release_command node Microi.Server/tools/secure-nuget-push.mjs push "$_nupkg" "$CONFIG_FILE" "$_nuget_credential_config_sha"; then
                 print_fail "NuGet 推送失败: $(basename "$_nupkg")"
             fi
             release_stage_seal "nuget:$(basename "$_nupkg")" "$_nupkg"
