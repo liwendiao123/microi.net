@@ -12,7 +12,11 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { calculateBuildMemoryPlan } from './build-memory-plan.mjs';
+import {
+    buildMemoryGuardPolicy,
+    calculateBuildMemoryPlan,
+    evaluateBuildMemoryPressure
+} from './build-memory-plan.mjs';
 import { readAvailableMemory } from './available-memory.mjs';
 import {
     resolveBuildOutputMode,
@@ -33,15 +37,14 @@ const logDir = path.join(projectDir, '.tmp', 'build-logs');
 const guardPidPath = path.join(logDir, 'guard.pid');
 const totalMemory = os.totalmem();
 const freeMemory = readAvailableMemory();
-const pauseMemoryUsageRatio = 0.95;
-const resumeMemoryUsageRatio = 0.9;
-const resumeStableSampleCount = 5;
+const { pauseMemoryUsageRatio, resumeMemoryUsageRatio, resumeStableSampleCount } = buildMemoryGuardPolicy;
 // 当前 14802 模块的现代浏览器完整依赖图（含 go-view）实测在 Rollup
-// 输出 757 个 chunk 时，5 GB 堆会 OOM，进程树峰值约 5.4 GB。
+// 输出 757 个 chunk 时，5 GiB 堆曾 OOM，因此继续保留 6144 MiB 堆上限；
+// 实测进程树峰值约 5.4 GiB，按 5.5 GiB 整体预算，已包含堆、原生和子进程。
 // Vite 只生成未压缩现代 ESM；它退出后由独立 1.5 GB 子进程逐文件压缩，
 // 显式启用 Chrome 49 时，再由独立 2 GB 子进程逐 chunk 串行转换，三个阶段的峰值不会叠加。
 const defaultHeapMb = 6144;
-const measuredModernProcessTreePeakMb = 6144;
+const measuredModernProcessTreePeakMb = 5632;
 const modernMinifyHeapMb = 1536;
 const legacyHeapMb = 2048;
 const maxHeapByHostMb = Math.max(1024, Math.floor(totalMemory / MB * 0.25));
@@ -51,13 +54,13 @@ const heapMb = Math.min(
     maxHeapByHostMb
 );
 // Node 堆之外还要容纳 young generation、代码、Buffer 和 esbuild 原生进程。
-// 每个顺序阶段独立按“受控堆 + 原生开销 + 系统安全余量”计算启动目标，
+// 每个顺序阶段优先按“实测进程树 + 系统安全余量”，未知阶段用“受控堆 + 原生开销”回退，
 // 不使用物理内存 20% 的线性保留门槛，也不叠加不会并发的阶段峰值。
 const modernMemoryPlan = calculateBuildMemoryPlan({
     totalMemory,
     heapLimitMb: heapMb,
-    // 本机实测 5.4 GB 左右，按 6 GB 作为含约 10% 余量的阶段总预算。
-    processTreePeakMb: Math.min(measuredModernProcessTreePeakMb, maxHeapByHostMb),
+    // 实测只适用于原完整堆配置；低内存主机或自定义堆不能缩放实测值而漏算原生开销。
+    processTreePeakMb: heapMb === defaultHeapMb ? measuredModernProcessTreePeakMb : undefined,
     pauseMemoryUsageRatio
 });
 const modernMinifyMemoryPlan = calculateBuildMemoryPlan({
@@ -330,7 +333,7 @@ console.log(
     `[Microi build guard] 系统安全余量 ${formatGb(systemSafetyMemory)} GB，` +
     `现代 Vite 实测峰值预算 ${formatGb(modernMemoryPlan.phaseBudgetMemory)} GB；` +
     `本次顺序阶段启动目标：${selectedPhaseTargets}（阶段峰值不叠加）；` +
-    '全机占用达到 95% 时自动暂停整个构建进程树，降至 90% 并稳定 5 秒后继续。'
+    '全机占用达到 97% 时自动暂停整个构建进程树，降至 95% 并稳定 5 秒后继续。'
 );
 if (skipMemoryWaitFromEnv) {
     console.warn(
@@ -402,6 +405,11 @@ const monitor = setInterval(() => {
     const available = readAvailableMemory();
     const phaseMemoryDrop = Math.max(0, phaseStartFreeMemory - available);
     const systemMemoryUsageRatio = 1 - available / totalMemory;
+    const memoryPressure = evaluateBuildMemoryPressure({
+        usageRatio: systemMemoryUsageRatio,
+        paused: pausedForMemory,
+        stableSamples: resumeStableSamples
+    });
     const progressInterval = pausedForMemory ? 10000 : 30000;
     if (Date.now() - lastProgressAt >= progressInterval) {
         lastProgressAt = Date.now();
@@ -413,23 +421,19 @@ const monitor = setInterval(() => {
     }
 
     // 可用内存变化还包含 IDE、浏览器和系统缓存，不能据此把阶段下降量当作构建进程树的精确占用。
-    // 超过 25% 时只提示；全机达到 95% 时暂停整个进程树，不把阶段估算当作硬阈值。
+    // 超过 25% 时只提示；全机达到 97% 时暂停整个进程树，不把阶段估算当作硬阈值。
     if (phaseMemoryDrop > buildMemoryNoticeThreshold && !warnedForPhaseMemory) {
         warnedForPhaseMemory = true;
         console.warn(
             `[Microi build guard] 本阶段可用内存已下降 ${formatGb(phaseMemoryDrop)} GB，` +
-            '该数值包含其它进程和系统缓存变化；构建继续运行，全机达到 95% 时才暂停。'
+            '该数值包含其它进程和系统缓存变化；构建继续运行，全机达到 97% 时才暂停。'
         );
     }
 
     if (pausedForMemory) {
-        if (systemMemoryUsageRatio <= resumeMemoryUsageRatio) {
-            resumeStableSamples += 1;
-        } else {
-            resumeStableSamples = 0;
-        }
+        resumeStableSamples = memoryPressure.stableSamples;
 
-        if (resumeStableSamples < resumeStableSampleCount) return;
+        if (!memoryPressure.shouldResume) return;
 
         const result = setProcessTreeSuspended(activeChild.pid, false);
         if (!result.ok) {
@@ -453,7 +457,7 @@ const monitor = setInterval(() => {
         return;
     }
 
-    if (memoryWaitBypassed || systemMemoryUsageRatio < pauseMemoryUsageRatio || stoppedForMemory) return;
+    if (memoryWaitBypassed || !memoryPressure.shouldPause || stoppedForMemory) return;
 
     const reason = `全机内存占用已达 ${formatPercent(systemMemoryUsageRatio)}%（可用 ${formatGb(available)} GB）`;
     console.warn(`\n[Microi build guard] ${reason}，正在暂停${activePhaseName}进程树。`);

@@ -20,18 +20,18 @@ const tempRoot = path.join(projectDir, '.tmp');
 const memory32 = calculateBuildMemoryPlan({
     totalMemory: 31.9 * GB,
     heapLimitMb: 6144,
-    processTreePeakMb: 6144
+    processTreePeakMb: 5632
 });
-assert.equal((memory32.systemSafetyMemory / GB).toFixed(1), '1.6');
-assert.equal((memory32.requiredStartMemory / GB).toFixed(1), '7.6');
+assert.equal((memory32.systemSafetyMemory / GB).toFixed(1), '1.0');
+assert.equal((memory32.requiredStartMemory / GB).toFixed(1), '6.5');
 
 const memory64 = calculateBuildMemoryPlan({
     totalMemory: 64 * GB,
     heapLimitMb: 6144,
-    processTreePeakMb: 6144
+    processTreePeakMb: 5632
 });
-assert.equal((memory64.systemSafetyMemory / GB).toFixed(1), '3.2');
-assert.equal((memory64.requiredStartMemory / GB).toFixed(1), '9.2');
+assert.equal((memory64.systemSafetyMemory / GB).toFixed(2), '1.92');
+assert.equal((memory64.requiredStartMemory / GB).toFixed(2), '7.42');
 assert.ok(memory64.requiredStartMemory < 12.8 * GB, '64 GB 主机不应再被固定 20% 门槛拦截');
 
 const fingerprintPlugin = createModernPostMinifyFingerprintPlugin();

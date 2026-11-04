@@ -15,16 +15,16 @@ File-backed pages: ${files}.
 
 test('macOS file cache can satisfy the unchanged build budget without double-counting other pages', () => {
     const available = parseDarwinAvailableMemory(vm(4096, 256 * 1024, 5 * 1024 * 1024), 64 * gb);
-    const plan = calculateBuildMemoryPlan({ totalMemory: 64 * gb, heapLimitMb: 6144, processTreePeakMb: 6144 });
+    const plan = calculateBuildMemoryPlan({ totalMemory: 64 * gb, heapLimitMb: 6144, processTreePeakMb: 5632 });
     assert.equal(available, 21 * gb);
     assert(available >= plan.requiredStartMemory);
     assert(1 * gb < plan.requiredStartMemory);
 });
 
 test('Apple Silicon page size and genuine low memory retain the pause threshold', () => {
-    const available = parseDarwinAvailableMemory(vm(16384, 16384, 16384), 16 * gb);
-    assert.equal(available, 0.5 * gb);
-    assert(1 - available / (16 * gb) >= 0.95);
+    const available = parseDarwinAvailableMemory(vm(16384, 8192, 8192), 16 * gb);
+    assert.equal(available, 0.25 * gb);
+    assert(1 - available / (16 * gb) >= 0.97);
 });
 
 test('missing, negative and impossible statistics cannot increase available memory', () => {
