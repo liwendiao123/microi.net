@@ -406,9 +406,10 @@ test('expired ready frames release only their own slots without aborting a young
 test('expired unsent queue entries are never uploaded; the next actual sequence carries discontinuity',async()=>{
  const h=batchHarness();try{
   h.tracker.start({...scope,batch:true});await flush();await h.captureNext();await h.captureNext();h.advance(5900);await h.reply(0);
-  assert.equal(h.calls.length,2);assert.deepEqual(h.calls[1].body.frames.map(f=>({sequence:f.sequence,time:f.time})),[{sequence:3,time:.6}]);assert.equal(h.calls[1].body.discontinuity,true);
-  assert.equal(h.captured[0].closed,1);assert.equal(h.captured[1].closed,1);assert.equal(h.captured[2].closed,0);assert.equal(h.shown.length,0);
-  await h.reply(1);assert.equal(h.shown[0].packet.time,.6);assert.equal(h.shown[0].frame,h.captured[2]);
+  // 第三帧仅剩100ms，也无法完成真实往返；必须释放，不能因尚未到6秒就继续上传。
+  assert.equal(h.calls.length,1);assert(h.captured.every(f=>f.closed===1));assert.equal(h.shown.length,0);
+  await h.captureNext();assert.equal(h.calls.length,2);assert.deepEqual(h.calls[1].body.frames.map(f=>({sequence:f.sequence,time:f.time})),[{sequence:4,time:.8}]);assert.equal(h.calls[1].body.discontinuity,true);
+  await h.reply(1);assert.equal(h.shown[0].packet.time,.8);assert.equal(h.shown[0].frame,h.captured[3]);
  }finally{await h.close();assert.equal(h.liveImages,0);}
 });
 test('dropping every expired unsent frame preserves the discontinuity for a later newly captured frame',async()=>{
@@ -438,4 +439,45 @@ test('presentation metadata follows only a successful draw and is removed by cle
  clearTrackingCanvas(canvas);assert.deepEqual(data,{});assert.equal(canvas.width,0);
  presentTrackingCanvas(canvas,frame,packet);fail=true;assert.throws(()=>presentTrackingCanvas(canvas,frame,packet),/DrawFailed/);assert.deepEqual(data,{});assert.equal(canvas.width,0);
  const count=draws;assert.throws(()=>presentTrackingCanvas(canvas,frame,{...packet,time:10}),/绑定无效/);assert.equal(draws,count);assert.deepEqual(data,{});
+});
+
+test('deadline admission drops only the unsent unfinishable prefix and preserves already valid ready pixels',async()=>{
+ const h=batchHarness();try{
+  h.tracker.start({...scope,batch:true});await flush();await h.captureNext();h.advance(3800);await h.captureNext();
+  assert.equal(h.calls.length,1);assert.equal(h.calls[0].options.signal.aborted,false);const clears=h.clears;
+  await h.reply(0);
+  assert.deepEqual(h.calls[1].body.frames.map(x=>({sequence:x.sequence,time:x.time})),[{sequence:3,time:.6}]);
+  assert.equal(h.calls[1].body.discontinuity,true);assert.equal(h.captured[1].closed,1);assert.equal(h.captured[2].closed,0);
+  assert.equal(h.clears,clears,'Dropping an unsent frame cannot clear a still valid displayed/ready frame');
+  assert.equal(h.shown[0].frame,h.captured[0]);assert.equal(h.calls[1].options.signal.aborted,false);assert(h.peak<=10);
+ }finally{await h.close();assert.equal(h.liveImages,0);assert(h.captured.every(x=>x.closed===1));}
+});
+
+test('deadline admission with no finishable queued frame waits for a genuinely new image and keeps its discontinuity',async()=>{
+ const h=batchHarness();try{
+  h.tracker.start({...scope,batch:true});await flush();await h.captureNext();h.advance(3800);await h.reply(0);
+  assert.equal(h.calls.length,1,'Do not upload a frame that can no longer finish before its original deadline');
+  assert.equal(h.captured[1].closed,1);assert.equal(h.liveImages,0);assert.equal(h.shown.length,1);
+  await h.captureNext();assert.equal(h.calls.length,2);assert.equal(h.calls[1].body.frames[0].sequence,3);assert.equal(h.calls[1].body.frames[0].time,.6);assert.equal(h.calls[1].body.discontinuity,true);
+ }finally{await h.close();assert.equal(h.liveImages,0);}
+});
+
+test('slow-history recovery admits only a new single frame with no pending playout and reports Unknown',async()=>{
+ const h=batchHarness();try{
+  h.tracker.start({...scope,batch:true});await flush();h.advance(5990);await h.reply(0);await h.captureNext();
+  assert.equal(h.calls.length,2);assert.deepEqual(h.calls[1].body.frames.map(f=>f.sequence),[2]);
+  assert.equal(h.states.at(-1).admissionProbe,true);assert.equal(h.states.at(-1).continuity,'Unknown');assert(h.states.at(-1).admissionReserveMs>6000);
+  await h.reply(1);const clears=h.clears;await h.captureNext();
+  assert.equal(h.calls.length,2,'A pending valid playout cannot be bypassed by another recovery probe');assert.equal(h.captured[2].closed,1);assert.equal(h.captured[1].closed,0);assert.equal(h.clears,clears);
+  await h.playNext();assert.equal(h.shown.at(-1).packet.sequence,2);assert.equal(h.states.at(-1).continuity,'Unknown');
+  await h.captureNext();assert.equal(h.calls.length,3);assert.deepEqual(h.calls[2].body.frames.map(f=>f.sequence),[4]);assert.equal(h.calls[2].body.discontinuity,true);assert(h.peak<=10);
+ }finally{await h.close();assert.equal(h.liveImages,0);assert(h.captured.every(f=>f.closed===1));}
+});
+
+test('a recovery probe cannot display after its original six-second lifetime or count as successful continuity',async()=>{
+ const h=batchHarness();try{
+  h.tracker.start({...scope,batch:true});await flush();h.advance(5990);await h.reply(0);await h.captureNext();assert.equal(h.states.at(-1).admissionProbe,true);
+  const count=h.shown.length;h.advance(6100);await h.reply(1);
+  assert.equal(h.shown.length,count);assert.equal(h.captured[1].closed,1);assert.equal(h.liveImages,0);assert.equal(h.states.at(-1).status,'Waiting');assert.equal(h.states.at(-1).continuity,'Unknown');
+ }finally{await h.close();}
 });

@@ -101,7 +101,7 @@ function createSingleFrameTracking({createRequest,capture,present,clear,onState=
 // 服务能力仍为五帧；客户端用慢帧和真实往返裕量决定一至三帧，四秒仅是调度目标，不改服务安全期限。
 function createBatchBudget(){
  let limit=1,successes=0;const frameCosts=[],overheads=[];
- return {get limit(){return limit;},reset(){limit=1;successes=0;},accept(packets,roundTripMs){
+ return {get limit(){return limit;},forecast(count){return frameCosts.length?Math.max(250,...frameCosts)*1.25*count+Math.max(0,...overheads)+400:4000;},reset(){limit=1;successes=0;},accept(packets,roundTripMs){
   const costs=packets.map(packet=>packet.elapsedMs);frameCosts.push(...costs);frameCosts.splice(0,Math.max(0,frameCosts.length-8));
   overheads.push(Math.max(0,roundTripMs-costs.reduce((sum,value)=>sum+value,0)));if(overheads.length>8)overheads.shift();
   const slow=Math.max(250,...frameCosts)*1.25,margin=Math.max(0,...overheads)+400;
@@ -136,19 +136,44 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
  let desired=null,closed=false,captureWorker=null,requestWorker=null,playWorker=null;
  const waits=new Set(),notify=()=>{for(const resolve of waits)resolve();waits.clear();},wait=()=>new Promise(resolve=>waits.add(resolve));
  const live=(s,revision=s.revision)=>desired===s&&!closed&&revision===s.revision;
- function state(s,status,extra={}){if(live(s)){s.status=status;onState({status,bufferedFrames:s.slots.size,queuedFrames:s.queue.length,readyFrames:s.ready.length,droppedFrames:s.dropped,...s.cadence.read(),...extra});}}
+ function state(s,status,extra={}){if(live(s)){s.status=status;onState({status,bufferedFrames:s.slots.size,queuedFrames:s.queue.length,readyFrames:s.ready.length,droppedFrames:s.dropped,...s.cadence.read(),admissionReserveMs:s.admissionReserveMs,deadlineDroppedFrames:s.deadlineDropped,admissionProbe:s.admissionProbe,...(s.admissionProbe?{continuity:'Unknown'}:{}),...extra});}}
  function release(s,entry){if(entry.released)return;entry.released=true;entry.frame?.close?.();s.slots.delete(entry);notify();}
  function flush(s){s.queue.length=0;s.ready.length=0;for(const entry of [...s.slots])release(s,entry);}
  // 显示过期不等于另一批推理失败；局部清屏与释放不能撤销尚有效的原帧。
  function resetPlayout(s){clearTimeout(s.paintTimer);s.paintTimer=null;s.paintVersion++;s.lastPlayed=null;clear();state(s,'Waiting');}
  function discardExpiredReady(s){let dropped=false;const fresh=[];for(const entry of s.ready){if(now()-entry.capturedAt>6000){release(s,entry);dropped=true;}else fresh.push(entry);}s.ready=fresh;if(dropped)resetPlayout(s);}
- function discardExpiredQueued(s){let dropped=false;const fresh=[];for(const entry of s.queue){if(now()-entry.capturedAt>6000){release(s,entry);dropped=true;}else fresh.push(entry);}s.queue=fresh;if(dropped){s.discontinuity=true;resetPlayout(s);}}
+ function dropQueuedHead(s){const entry=s.queue.shift();release(s,entry);s.dropped++;s.deadlineDropped++;s.discontinuity=true;state(s,s.status);}
+ function discardExpiredQueued(s){while(s.queue.length&&now()-s.queue[0].capturedAt>6000)dropQueuedHead(s);}
+ // 只预测数值时基；已有待播原帧可能在HTTP期间显示，不为准入而清空或取消它们。
+ function projectedPaintTimes(s,batch,roundTripMs){
+  const at=now();let cursor=s.lastPaintAt-at,last=s.lastPlayed;
+  const step=(entry,reset=false)=>{const gap=last===null?0:reset||entry.resetPlayout||entry.discontinuity||entry.frame.time<=last||entry.frame.time-last>.6?200:Math.max(200,(entry.frame.time-last)*1000);cursor=Math.max(0,cursor+gap);last=entry.frame.time;};
+  for(const entry of [s.playingEntry,...s.ready])if(entry&&!entry.released&&at-entry.capturedAt<=6000)step(entry);
+  return batch.map((entry,index)=>{step(entry,index===0&&s.discontinuity);cursor=Math.max(roundTripMs,cursor);return cursor;});
+ }
+ function admitQueued(s){
+  discardExpiredQueued(s);
+  while(s.queue.length){
+   const candidate=[];let imageBytes=0;
+   for(const next of s.queue){if(candidate.length>=s.budget.limit)break;if(candidate.length&&(next.discontinuity||next.sequence!==candidate.at(-1).sequence+1||next.frame.time-candidate.at(-1).frame.time>.6||imageBytes+next.frame.image.length>5*1024*1024-4096))break;candidate.push(next);imageBytes+=next.frame.image.length;}
+   while(candidate.length){
+    const reserve=s.budget.forecast(candidate.length),paintTimes=projectedPaintTimes(s,candidate,reserve),at=now();s.admissionReserveMs=paintTimes[0];
+    if(candidate.every((entry,index)=>at-entry.capturedAt+paintTimes[index]<=6000)){s.admissionProbe=false;for(const entry of candidate)entry.admissionProbe=false;return s.queue.splice(0,candidate.length);}
+    if(candidate.length>1){candidate.pop();continue;}
+    // 极慢历史不能永久封死恢复：仅无待播/在途时，允许最新≤500ms单帧探测；寿命和未知判断仍原样执行。
+    const entry=candidate[0];
+    if(s.queue.length===1&&entry.sequence===s.sequence&&at-entry.capturedAt<=500&&!s.abort&&!s.playingEntry&&!s.ready.length){s.admissionProbe=true;entry.admissionProbe=true;return s.queue.splice(0,1);}
+    dropQueuedHead(s);break;
+   }
+  }
+  return [];
+ }
  function fail(s,status='Unavailable'){if(!live(s))return;s.revision++;s.abort?.abort();flush(s);s.discontinuity=true;s.pendingCaptureGap=false;clearTimeout(s.paintTimer);s.paintTimer=null;s.paintVersion++;s.lastPlayed=null;s.budget.reset();s.cadence.failed();if(status==='Unavailable')s.failures=Math.min(4,s.failures+1);clear();state(s,status);notify();}
  function stop(){const old=desired;desired=null;if(old){old.revision++;old.abort?.abort();clearTimeout(old.paintTimer);old.paintTimer=null;old.paintVersion++;flush(old);}clear();onState({status:'Idle'});notify();}
  function start(scope){
   stop();if(closed)throw Error('跟踪画面已关闭');
   if(!scope||!['session','source'].every(k=>typeof scope[k]==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(scope[k]))||!Number.isInteger(scope.generation)||scope.generation<1||typeof scope.model!=='string'||!scope.model||(!hex(scope.modelSha256,64)||expectedAlgorithm(scope.algorithm)===null))throw Error('跟踪会话绑定无效');
-  desired={scope:{...Object.fromEntries(['session','source','generation','model','modelSha256'].map(k=>[k,scope[k]])),algorithm:expectedAlgorithm(scope.algorithm)},request:createRequest(),revision:0,sequence:0,lastCaptured:-1,lastSent:-1,lastSentSequence:0,lastPlayed:null,lastPaintAt:0,paintTimer:null,paintVersion:0,slots:new Set(),queue:[],ready:[],discontinuity:true,pendingCaptureGap:false,dropped:0,failures:0,abort:null,budget:createBatchBudget(),cadence:createCaptureCadence(),status:'Waiting'};
+  desired={scope:{...Object.fromEntries(['session','source','generation','model','modelSha256'].map(k=>[k,scope[k]])),algorithm:expectedAlgorithm(scope.algorithm)},request:createRequest(),revision:0,sequence:0,lastCaptured:-1,lastSent:-1,lastSentSequence:0,lastPlayed:null,lastPaintAt:0,paintTimer:null,paintVersion:0,playingEntry:null,slots:new Set(),queue:[],ready:[],discontinuity:true,pendingCaptureGap:false,dropped:0,deadlineDropped:0,admissionReserveMs:null,admissionProbe:false,failures:0,abort:null,budget:createBatchBudget(),cadence:createCaptureCadence(),status:'Waiting'};
   launch();notify();
  }
  function launch(){
@@ -183,10 +208,8 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
  }
  async function requestLoop(){
   while(desired&&!closed){
-   const s=desired;discardExpiredQueued(s);if(!s.queue.length){await wait();continue;}
-   const revision=s.revision,batch=[];let imageBytes=0;
-   // 五张各一MiB加JSON字段会超过路由总限额；预留固定协议头空间，剩余帧留到下一批。
-   while(batch.length<s.budget.limit&&s.queue.length){const next=s.queue[0];if(batch.length&&(next.discontinuity||next.sequence!==batch.at(-1).sequence+1||next.frame.time-batch.at(-1).frame.time>.6||imageBytes+next.frame.image.length>5*1024*1024-4096))break;batch.push(s.queue.shift());imageBytes+=next.frame.image.length;}
+   const s=desired,batch=admitQueued(s);if(!batch.length){await wait();continue;}
+   const revision=s.revision;
    const discontinuity=s.discontinuity||batch[0].discontinuity||batch[0].sequence!==s.lastSentSequence+1||(s.lastSent>=0&&batch[0].frame.time-s.lastSent>.6);s.discontinuity=false;s.lastSent=batch.at(-1).frame.time;s.lastSentSequence=batch.at(-1).sequence;
    const controller=new AbortController();s.abort=controller;let timer,requestPromise=null,timedOut=false,accepted=false;const started=now();
    try{
@@ -210,7 +233,7 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
  async function playLoop(){
   while(desired&&!closed){
    const s=desired;discardExpiredReady(s);if(!s.ready.length){await wait();continue;}
-   const revision=s.revision,entry=s.ready.shift();
+   const revision=s.revision,entry=s.ready.shift();s.playingEntry=entry;
    try{
     // 按实际采集PTS间隔播放，不把帧序号/5伪装成录像发生时刻。
     if(s.lastPlayed!==null){const ptsGap=entry.frame.time-s.lastPlayed,reset=entry.resetPlayout||ptsGap<=0||ptsGap>.6;if(reset)resetPlayout(s);await playDelay(Math.max(0,(reset?200:Math.max(200,ptsGap*1000))-(now()-s.lastPaintAt)));}
@@ -220,9 +243,9 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
     // 已画到canvas的帧也遵守原采集时刻起六秒寿命；只持有数字版本，不额外占有bitmap槽。
     clearTimeout(s.paintTimer);const paintVersion=++s.paintVersion;
     s.paintTimer=setTimeout(()=>{if(live(s,revision)&&s.paintVersion===paintVersion)resetPlayout(s);},Math.max(0,6000-(now()-entry.capturedAt)));
-    state(s,'Ready',{elapsedMs:entry.packet.elapsedMs,time:entry.frame.time});
+    state(s,'Ready',{elapsedMs:entry.packet.elapsedMs,time:entry.frame.time,...(entry.admissionProbe?{admissionProbe:true,continuity:'Unknown'}:{})});
    }catch{if(live(s,revision))fail(s);}
-   finally{release(s,entry);}
+   finally{if(s.playingEntry===entry)s.playingEntry=null;release(s,entry);}
   }
  }
  function close(){closed=true;stop();}
