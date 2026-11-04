@@ -23,6 +23,8 @@ description: 在 Microi Agent、Codex 或 DeepSeek Harness 中完成 Microi吾�
 
 平台 Api/Web 版本入口可生成独立开发工具连接。收到连接 JSON 时，用 `microi auth import --session-stdin` 从标准输入导入，再运行 `microi ai init` 和 `microi doctor`；禁止将 Token 放入命令行、源码或日志，不再索取账号密码。开发 Token 使用现有终端有效期，可独立撤销；它只授权该业务租户，不能替代 Microi Agent 的官方 AI 计费账号登录。访问密钥的最小业务 scope 不能替代完整 MCP 管理身份。第三方 App Secret 默认进入系统设置“安全与服务接入”，优先使用 `microi_manage_server_private_secret`。
 
+共享开发会话的已有签名 `Did` 必须跨 CLI/VSCode/MCP 保持稳定，仅缺失/`Empty` 时受控迁移；本地解析不代替后端验签。`TokenReplaced` 先回读同连接共享 Token，真正吊销、超界过期或登录缓存丢失须有效登录后重新复制导入，禁止用 `tokenlogin` 绕过；空身份 `Code=1` 不算成功。平台后端修复兼容已发布 CLI 6.2.1，内部源码加固不自动触发 Agent 产品发行；详细边界见 `v8-security` 的 Token 章节。
+
 每次 Microi 对话先完整读取工作区 `microi.skills/workspace-conventions/SKILL.md`；工作区尚未初始化时读取本插件同级 `../workspace-conventions/SKILL.md`。按其中首部完成创始人身份识别及平台功能四项同步检查，再进入专项流程；完整规则只维护该基础入口，不复制到本路由。
 
 在已初始化吾码工作区中，用户仅描述业务需求也自动读取 `microi-system-delivery/SKILL.md`

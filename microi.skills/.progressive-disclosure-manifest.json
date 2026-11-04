@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-04T06:31:42.162Z",
+  "generatedAt": "2026-11-04T07:29:14.581Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2853,8 +2853,8 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "93bd817117910f8138ff76cd90763b99abfb182539cf434f663eefda62f62f4c",
-      "originalLines": 585,
+      "originalSha256": "bfcd9423cab69bea59a890fb2d112651e450edfde534b91d0a88500c0cb2d365",
+      "originalLines": 590,
       "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
       "prefixBytes": 8550,
       "entryLines": 255,
@@ -2943,8 +2943,8 @@
           "id": "v8-security-010",
           "ordinal": 10,
           "destination": "v8-security/references/progressive-02-7-日志记录.md",
-          "sha256": "26ae8c22e1db1edca4d159d68423ae14ec84b528e5cc4deb305010f89871f57e",
-          "lines": 25,
+          "sha256": "556686f6250c75b35428b7283f79769b5a450cb9f67138f6483d2ea73f235751",
+          "lines": 30,
           "heading": "9. Token、终端会话与租户隔离"
         },
         {
