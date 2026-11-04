@@ -3,5 +3,5 @@ ARG CPU_IMAGE=microi-vision-node:1.9.8
 FROM ${CPU_IMAGE}
 USER root
 RUN pip uninstall -y onnxruntime && pip install --no-cache-dir "onnxruntime-gpu[cuda,cudnn]==1.24.4"
-COPY server.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py current_behavior.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py person_locations.py /app/
+COPY server.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py current_behavior.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py person_locations.py tracking.py tracking_service.py tracking_batch.py identity_pool.py /app/
 USER 10001:10001

@@ -20,6 +20,10 @@ from timeline_service import TimelineService
 from timeline_faces import TimelineFaces
 from face_locations import FaceLocations,FaceLocationError
 from person_locations import PersonDetector,PersonLocations
+from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
+from tracking import ALGORITHM as TRACKING_ALGORITHM
+from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
+from identity_pool import IdentityPool
 from timeline_jobs import TimelineError
 from remote_media import MediaReadError
 from urllib.parse import urlsplit
@@ -47,6 +51,10 @@ FACE_LOCATIONS=None
 PERSON_LOCATIONS=None
 CURRENT_BEHAVIOR=None
 FAST_FACE_DETECTOR=None
+TRACKING_SERVICE=None
+TRACKING_FACE_DETECTOR=None
+TRACKING_BATCHES=None
+IDENTITY_POOL=None
 
 @contextmanager
 def db():
@@ -75,12 +83,20 @@ async def identity(request):
     if token.lower().startswith('bearer '):token=token[7:]
     tenant=request.headers.get('osclient','')
     if not token or tenant.lower()!=CONFIG['tenant'].lower(): raise HTTPException(401,'请使用当前租户有效登录态')
-    async with httpx.AsyncClient(timeout=10) as client:
-        r=await client.post(CONFIG['api']+'/apiengine/platform-current-user',headers={'Authorization':'Bearer '+token,'osclient':CONFIG['tenant'],'apiengine':'1'},json={})
+    # 只复用传输连接；每个请求仍向平台核验本次DiyToken，不缓存用户或权限。
+    if IDENTITY_POOL is None:raise HTTPException(503,'平台身份校验尚未就绪')
+    try:r=await IDENTITY_POOL.request(headers={'Authorization':'Bearer '+token,'osclient':CONFIG['tenant'],'apiengine':'1'})
+    except ValueError:raise HTTPException(401,'平台会话格式无效') from None
+    except httpx.HTTPError:raise HTTPException(503,'平台身份校验暂不可用，请稍后重试') from None
+    if r.status_code in (401,403):raise HTTPException(r.status_code,'平台会话已失效或无权访问')
+    if r.status_code!=200:raise HTTPException(503,'平台身份校验暂不可用，请稍后重试')
     try:
-        body=r.json(); user=body.get('Data') or {}
+        body=r.json()
+        if not isinstance(body,dict):raise ValueError()
+        user=body.get('Data') or {}
+        if not isinstance(user,dict):raise ValueError()
         if isinstance(user.get('CurrentUser'),dict): user=user['CurrentUser']
-        if body.get('Code')!=1 or not user.get('Id'): raise ValueError()
+        if type(body.get('Code')) is not int or body['Code']!=1 or not user.get('Id'): raise ValueError()
     except (ValueError,TypeError): raise HTTPException(401,'平台会话已失效')
     request.state.user=user
     if r.headers.get('authorization'):request.state.renewed_token=r.headers['authorization']
@@ -515,12 +531,18 @@ async def relay_media(asset_id:str,resource:str,request:Request):
     return Response(content,media_type='video/mp2t')
 
 @asynccontextmanager
-async def lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR
+async def node_lifespan(app):
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
         PERSON_LOCATIONS=PersonLocations(CONFIG,PersonDetector(CONFIG['current_person_model']),NODE_VERSION)
+        if FAST_FACE_DETECTOR is not None:
+            # FaceDetectorYN owns mutable input dimensions; never share the old lane's instance across workers.
+            TRACKING_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
+            TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION)
+            await TRACKING_SERVICE.start()
+            TRACKING_BATCHES=TrackingBatch(TRACKING_SERVICE)
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
     CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
@@ -533,6 +555,9 @@ async def lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        TRACKING_BATCHES=None
+        if TRACKING_SERVICE is not None:await TRACKING_SERVICE.close();TRACKING_SERVICE=None
+        TRACKING_FACE_DETECTOR=None
         if FACE_LOCATIONS is not None:await FACE_LOCATIONS.close();FACE_LOCATIONS=None
         if PERSON_LOCATIONS is not None:await PERSON_LOCATIONS.close();PERSON_LOCATIONS=None
         await TIMELINE_SERVICE.jobs.close();TIMELINE_SERVICE=None
@@ -543,6 +568,18 @@ async def lifespan(app):
         REVIEW_FRAMES.clear()
         POOL.shutdown(wait=False,cancel_futures=True)
         MEDIA_POOL.shutdown(wait=False,cancel_futures=True)
+
+@asynccontextmanager
+async def lifespan(app):
+    global IDENTITY_POOL
+    pool=IdentityPool(CONFIG['api'],CONFIG['tenant'])
+    await pool.start();IDENTITY_POOL=pool
+    try:
+        # 启动失败也回收连接；正常关闭先排空原有节点工作，再关闭身份传输。
+        async with node_lifespan(app):yield
+    finally:
+        IDENTITY_POOL=None
+        await pool.aclose()
 
 def discard_upload(asset_id):
     if not re.fullmatch(r'[a-f0-9]{32}',asset_id):raise ValueError('上传编号无效')
@@ -601,13 +638,23 @@ async def renewed_session(request,call_next):
     if getattr(request.state,'renewed_token',None):response.headers['authorization']=request.state.renewed_token
     return response
 
+def tracking_capabilities():
+    return {'serverTrackingReady':TRACKING_SERVICE is not None,'serverTrackingProtocol':TRACKING_PROTOCOL,
+            'serverTrackingTransport':'direct','serverTrackingMaxFps':5,
+            'serverTrackingAlgorithm':TRACKING_ALGORITHM,
+            'serverTrackingBatchReady':TRACKING_BATCHES is not None,'serverTrackingBatchMaxFrames':TRACKING_BATCH_MAX_FRAMES,
+            'serverTrackingBatchProtocol':TRACKING_BATCH_PROTOCOL,
+            'serverTrackingModel':TRACKING_SERVICE.model if TRACKING_SERVICE is not None else None,
+            'serverTrackingModelSha256':TRACKING_SERVICE.model_sha if TRACKING_SERVICE is not None else None,
+            'serverTrackingAccuracyValidated':False}
+
 @app.get('/health')
-async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**tracking_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+    return {**tracking_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
 
 def timeline_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'远程录像时间轴需要已登记的 HTTPS 直连节点')
@@ -689,6 +736,26 @@ async def person_locations(request:Request):
             identifier=CURRENT_BEHAVIOR.remember(owner,body,result)
             if identifier:result['reviewFrameId']=identifier
         return JSONResponse(result,headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/tracking-frames')
+async def tracking_frame(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'同步画面跟踪需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if TRACKING_SERVICE is None:raise HTTPException(503,'同步画面跟踪尚未就绪')
+    body=await bounded_json(request,1024*1024+2048)
+    try:
+        result=await TRACKING_BATCHES.single(owner,body) if TRACKING_BATCHES is not None else await TRACKING_SERVICE.locate(owner,body)
+        return JSONResponse(result,headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/tracking-batches')
+async def tracking_batch(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'同步连续帧需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if TRACKING_BATCHES is None:raise HTTPException(503,'同步连续帧尚未就绪')
+    body=await bounded_json(request,5*1024*1024+4096)
+    try:return JSONResponse(await TRACKING_BATCHES.submit(owner,body),headers={'Cache-Control':'no-store'})
     except FaceLocationError as error:raise HTTPException(error.status,str(error))
 
 @app.post('/current-behavior-jobs')

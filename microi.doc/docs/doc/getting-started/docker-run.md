@@ -501,6 +501,42 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 人员推理、范围读取和行为复核必须在实际NAS分别测量；内存足够、health ready或模型已配置都不证明实时或90%准确率。历史报告、图库改名与准入核验也要分别回读，未填写录像发生时间时不判断历史邀请时段违规。
 
+### 当前画面跟随候选（尚未正式上线）
+
+应用 1.9.16 / 节点 1.9.9 开发候选增加 `/tracking-frames` 与独立 `VisionTrackingFrame/1`：服务器周期检测、KCF 像素跟踪与初始外观复核，前端呈现同一 JPEG 与坐标。默认采集长边最多 640、总像素最多 230400，以 200–500ms 节拍反馈调整；5fps 只是上限，新模式关闭手机 NCC 搜索/重放。完整 WebRTC 上传与同步视频回传尚未实现，也不代表原视频全帧分析。Linux/NAS、真实手机温控、连续跟随和逐项 90% 留出集仍分别待验；未合格行为继续候选或未知。仅改页面或选择下方 1.9.8 镜像不会启用此候选。
+
+配套候选声明 `VisionTrackingBatch/1` 时，`/tracking-batches` 协议上限为 5 张/5MiB；当前客户端从 1 张起，按耗时预算最多升到 3 张，HTTP 单在途，全部阶段共用 10 槽。每张按原 PTS 显示同 JPEG 与框；满槽丢新图，缺口绑定下一实际采样，超过采集时刻 6 秒清图；局部过期不撤销另一批有效请求。不得放宽 .6 秒源间隔，或把此 HTTP 采样通路当作 WebRTC、百路容量或真机温控证明。
+
+候选 v5 对人体/脸独立失跟在同帧真实复检；在源锚与最近有效像素均未超过 2.5 秒、当前 KCF/原外观/IoU 一对一复核均通过时，才允许新检测续接匿名轨迹，输出仍是新检测框。大近景脸按相对 ROI 采用 384 工作档，其余保留 640 档，原图摘要与坐标不改；无新检测不延长旧锚。既有整链仍暴露过连续编号重置，v5 的源码/像素回归不等于正式上线或整体精度达标。
+
+后续候选增量对人体核心超预算保持未知、下帧复锚；普通失跟和人脸超预算仍可同图复检。身份层只复用连接，每个 HTTP 请求仍真实核验本次 Token/租户且拒绝 Cookie，不缓存权限。canvas 高精度时刻只在绘制成功后记录，清屏即撤销；候选接线、真实呈现、NAS 性能与商用精度仍分别验收，不因连接池优化承诺实时。
+
+### 存量 CPU 镜像自动更新通道 {#vision-cpu-channel}
+
+通用与 DSM Compose **仍默认固定 1.9.8 及摘要**。另已建立 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，独立回读摘要与原 1.9.8 相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。这是既有镜像的同摘要通道接线，没有发布 1.9.9 候选，也不代表准确率合格。
+
+已使用 Watchtower 的现场，可先保存当前项目与回滚摘要，再将实际 `vision` 服务镜像一次性改为 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，保留原端口、挂载、私有配置和模型。原 Watchtower 命令的已有容器名单与参数按现场保留，仅追加该视觉节点的**实际容器名**；不要增加所有 `microi-vision-*` 项目，不把已停止项目自动认作垃圾。固定 `@sha256` 引用不会跟随新标签版本，不能只追加白名单而保留旧引用。
+
+<details>
+<summary>展开存量 Watchtower 最小修改示意</summary>
+
+```yaml
+# 只在原视觉项目中修改该行；其余现场配置保持。
+services:
+  vision:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu
+```
+
+```text
+原 Watchtower command 的全部已有参数与容器名  实际视觉节点容器名
+```
+
+</details>
+
+Ollama、MediaMTX 和模型保持固定版本/摘要，不加入浮动更新名单。现场 NAS 的 `:cpu` 切换及运行已回读，Watchtower 保留原六项、仅加入实际视觉节点后重建启动。五个经过用途、归属、挂载与依赖核查的一次性旧项目及容器已删除，全部宿主目录、模型、数据与私有配置保留；原三服务项目继续常驻，不凭“已停止”批量清理。
+
+后续版本先通过相应功能/准确率门禁、发布不可变镜像，再由正式发布流程移动通道；本次同 1.9.8 摘要接线不代表 v5 候选已部署或达到 90%。新安装继续按本页固定编排与运维面板方案，不额外安装第二个更新器。
+
 ### 通用完整 CPU 编排（默认两个服务）
 
 展开下方代码可复制全部三个服务定义，默认只运行其中两个。**先完成下方准备步骤**，生成模型、私有配置与 `.env` 后再启动。准备器也会生成等价的 `compose.yaml`，无需再手工粘贴一次；Container Manager 项目目录使用 `/volume1/docker/microi-vision`，项目名与 `.env` 保持一致。两个安装标识不是 API 密钥。
@@ -774,7 +810,7 @@ services:
 
 此恢复方案的新配置 `node.nas-resume.json` 使用 `behavior_mode=candidate`、`behavior_gpu_layers=0` 和已校验的 Instruct 摘要；模型目录在运行时只读。NAS 不挂载中继凭据，也不启动中继轮询，防止与现有节点争抢共享队列。因此此路径预期 `relayOnline=false`，与上方中继安装的健康口径不同。升级后健康须核对 `nodeVersion=1.9.8`、`ready=true`、`identityModelReady=true`、`behaviorModelConfigured=true` 和 `behaviorMode=candidate`，再验证已登录的 `/capabilities` 新时间轴/快脸能力、真实单帧检测和一个候选任务；仅配置了模型不等于模型已成功输出。
 
-现场已完成初始化恢复与最终化回执读回，三服务已创建，1.9.7 CPU 节点及 HTTPS 反代健康、身份模型、candidate 配置已验证。完整检测单帧曾耗时约 20.5 秒；随后 18 次独立模型诊断测得 YuNet 63–70 ms、YOLOX-S 589–1024 ms、RF 全幅 9.89–15.61 s。YOLOX 存在真实误框/漏检，未替代默认 RF；RF 也未达到独立准确率验收。该结果不包含三模型并发、Range 解码或行为复核，不证明实时和 90%。
+此前现场初始化恢复时已读回三服务和 1.9.7 CPU 节点的 HTTPS 健康、身份模型与 candidate 配置，这是历史诊断；本轮同 1.9.8 摘要的 CPU 通道运行已另行回读，v5 候选尚未正式上线。完整检测单帧曾耗时约 20.5 秒；随后 18 次独立模型诊断测得 YuNet 63–70 ms、YOLOX-S 589–1024 ms、RF 全幅 9.89–15.61 s。YOLOX 存在真实误框/漏检，未替代默认 RF；RF 也未达到独立准确率验收。该结果不包含三模型并发、Range 解码或行为复核，不证明实时和 90%。
 
 ### 接入监控、普通 Linux 与 GPU 部署
 

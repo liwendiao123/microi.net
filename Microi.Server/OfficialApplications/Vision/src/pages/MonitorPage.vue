@@ -17,15 +17,17 @@
       <input ref="fileInput" type="file" accept="video/*,.dav,.ps" hidden @change="chooseFile" />
     </div>
     <div v-if="error||uploading||playbackBlocked" class="notice" :class="{error}" role="status"><VisionIcon name="info"/><span>{{error||message}}</span><button v-if="error" class="icon-button" @click="error=''" aria-label="关闭提示"><VisionIcon name="close"/></button></div>
+    <div v-if="samplingState==='WaitingForNode'" class="notice" role="status"><VisionIcon name="info"/><span>历史统计等待上一任务，当前无新增有效观测；节点空闲后自动续采。</span></div>
     <section v-if="library" class="media-library" aria-label="录像库" :aria-busy="libraryLoading"><header><strong>我的录像</strong><button @click="closeLibrary" aria-label="关闭录像库">×</button></header><p v-if="libraryError" class="notice error" role="status">{{libraryError}}</p><p v-else-if="libraryLoading" role="status">正在读取我的录像…</p><p v-else-if="!mediaLibrary.length" class="empty-small">暂无我的录像；可通过“示例”查看已授权监控。</p><div v-for="a in mediaLibrary" :key="a.id"><strong>{{a.name}}</strong><span>{{a.status==='Ready'?'可播放':a.status==='Processing'?'正在准备':a.status==='Receiving'?'未完成上传':'准备失败'}} · {{duration(a.duration)}}</span><button @click="openAsset(a.id)" :disabled="a.status!=='Ready'">播放</button><button v-if="a.status==='Receiving'" @click="cancelAsset(a.id)">取消未完成上传</button><button v-else class="quiet" @click="deleteAsset(a.id)" :disabled="a.status==='Processing'">删除</button></div><details @toggle="loadImports" :aria-busy="importsLoading"><summary>本机登记录像（管理员）</summary><p v-if="importError" class="notice error" role="status">{{importError}}</p><p v-else-if="importsLoading" role="status">正在读取登记录像…</p><p v-else-if="importsLoaded&&!importedMedia.length" class="empty-small">暂无登记录像</p><div v-for="a in importedMedia" :key="a.key"><strong>{{a.name}}</strong><button @click="importAsset(a.key)">载入</button></div></details></section>
 
     <div class="workspace">
       <div class="viewer" :class="{expanded}">
         <div class="viewer-heading"><div><span class="mci-feed-code" aria-hidden="true">{{source==='Camera'?'CAM':source==='File'?'REC':'NET'}}</span><span class="feed-dot" :class="{active:running&&serverOnline}"></span><strong>{{timelineWaiting?'等待原时刻分析':analysisHolding?'分析当前画面':running?(remoteMedia&&!currentFrameFresh?(quickFaces.length?'人脸定位 · 人员分析中':'等待人员分析'):serverOnline?'识别中':'正在连接'):ready?'画面就绪':'待接入画面'}}</strong><select v-if="stationZones.length>1" v-model="selectedZone" class="station-select" aria-label="统计工位"><option v-for="z in stationZones" :key="z.id" :value="z.id">{{z.name}}</option></select><small v-else>{{activeZone?.name||'全画面'}}</small></div><div class="viewer-tools"><button v-if="exampleVideos.length" class="station-button" @click="examplesOpen=true" aria-label="示例监控"><VisionIcon name="video"/>示例</button><button @click="beginDrawing" :disabled="!ready" class="station-button"><VisionIcon name="scan"/>{{drawing?'取消画区':'设置工位'}}</button></div></div>
-        <div ref="stage" class="stage" :class="{drawing}" @pointerdown="drawPoint" @pointermove="moveDraw" @pointerup="endDraw" @pointercancel="endDraw">
-          <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline muted preload="metadata" @loadedmetadata="onMetadata" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="pause" @error="mediaError" />
+        <div ref="stage" class="stage" :class="{drawing,'server-tracking-stage':trackingDisplay}" @pointerdown="drawPoint" @pointermove="moveDraw" @pointerup="endDraw" @pointercancel="endDraw">
+          <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline muted preload="metadata" @loadedmetadata="onMetadata" @seeking="onTrackingSeeking" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="pause" @error="mediaError" />
+          <canvas ref="trackingCanvas" v-show="trackingDisplay" class="tracking-picture" :style="overlayStyle" :data-capture-interval-ms="trackingState.captureIntervalMs" :data-http-per-frame-ms="trackingState.httpPerFrameMs" :data-capture-work-ms="trackingState.captureWorkMs" :data-capture-pts-gap-ms="trackingState.capturePtsGapMs" :data-buffered-frames="trackingState.bufferedFrames" :data-queued-frames="trackingState.queuedFrames" :data-ready-frames="trackingState.readyFrames" :data-continuity="trackingState.continuity" aria-label="服务端当前原帧同步分析画面"/>
           <div class="camera-vignette"></div><div class="scan-frame"><i></i><i></i><i></i><i></i></div>
-          <div v-if="ready" class="video-hud"><span class="hud-state" :class="{absent:livePresence==='无人',unknown:livePresence!=='有人'&&livePresence!=='无人'}"><i></i>{{livePresence}}</span><span>{{currentPeopleCount===null?'—':currentPeopleCount}}{{liveFollow&&!liveFollow.complete?'+':''}} 人</span><span v-if="remoteMedia&&timelineWaiting" class="hud-engine" role="status" :title="timelineMessage">等待连续分析</span><span v-else-if="remoteMedia&&historySummary" class="hud-engine">历史结果</span><span v-if="liveFollow" class="hud-engine">图像跟随 · 等待新帧复核</span></div>
+          <div v-if="ready" class="video-hud"><span class="hud-state" :class="{absent:livePresence==='无人',unknown:livePresence!=='有人'&&livePresence!=='无人'}"><i></i>{{livePresence}}</span><span>{{currentPeopleCount===null?'—':currentPeopleCount}}{{serverTrackingMode?!trackingRows.complete && currentPeopleCount!==null?'+':'':liveFollow&&!liveFollow.complete?'+':''}} 人</span><span v-if="trackingDisplay" class="hud-engine">延迟同步 · {{trackingState.continuity==='Unknown'?'连续覆盖待判断':'采样上限 5 帧/秒'}}<span v-if="trackingFrame"> · {{duration(trackingFrame.time)}}</span></span><span v-else-if="remoteMedia&&timelineWaiting" class="hud-engine" role="status" :title="timelineMessage">等待连续分析</span><span v-else-if="remoteMedia&&historySummary" class="hud-engine">历史结果</span><span v-if="liveFollow" class="hud-engine">图像跟随 · 等待新帧复核</span></div>
           <svg v-if="ready" class="overlay" :style="overlayStyle" :viewBox="`0 0 ${svgSize.w} ${svgSize.h}`" preserveAspectRatio="none" aria-label="识别框与指定区域">
             <g v-for="zone in rules.zones.filter(z=>!z.automatic)" :key="zone.id"><polygon :points="pointString(zone.points)" class="zone"/><text :x="(zone.points[0]?.x||0)*svgSize.w+labelScale*8" :y="Math.max(labelScale*22,(zone.points[0]?.y||0)*svgSize.h+labelScale*22)" :font-size="labelScale*13">{{zone.name}}</text></g>
             <polygon v-if="draft.length>1" :points="pointString(draft)" class="draft"/>
@@ -43,11 +45,12 @@
             </g>
             <g v-for="e in reviewAnnotations" :key="e.key"><rect :x="e.box.x*svgSize.w" :y="e.box.y*svgSize.h" :width="e.box.w*svgSize.w" :height="e.box.h*svgSize.h" class="review-box"/><text :x="e.box.x*svgSize.w" :y="Math.max(labelScale*20,e.box.y*svgSize.h-labelScale*7)" :font-size="labelScale*14">{{eventName(e.kind)}}</text></g>
           </svg>
-          <div v-if="remoteMedia&&running&&!currentFrameFresh" class="analysis-status" role="status"><VisionIcon name="scan"/><div><strong>{{timelineWaiting?'等待同步识别画面':'视频播放中 · 后台识别'}}</strong><small>{{timelineMessage||'正在识别首帧；尚未分析到的画面不显示旧框。'}}</small></div><button v-if="timelineProgress.acceptedCount>0&&!accuracyPlayback" @click="showAnalyzedFrame">看识别画面</button></div>
+          <div v-if="trackingDisplay&&!trackingFrame" class="analysis-status" role="status"><VisionIcon name="scan"/><div><strong>{{trackingState.status==='Unavailable'?'同步画面暂不可用':'等待当前原帧'}}</strong><small>每次只显示服务端已返回的同一张画面，不沿用旧框。</small></div></div>
+          <div v-if="!serverTrackingMode&&remoteMedia&&running&&!currentFrameFresh" class="analysis-status" role="status"><VisionIcon name="scan"/><div><strong>{{timelineWaiting?'等待同步识别画面':'视频播放中 · 后台识别'}}</strong><small>{{timelineMessage||'正在识别首帧；尚未分析到的画面不显示旧框。'}}</small></div><button v-if="timelineProgress.acceptedCount>0&&!accuracyPlayback" @click="showAnalyzedFrame">看识别画面</button></div>
           <div v-if="!ready" class="empty"><VisionIcon :name="source==='Camera'?'camera':'video'"/><strong>{{source==='Camera'?'打开摄像头，开始巡检':source==='Gateway'?'连接车间监控':'上传一段录像，开始巡检'}}</strong><p>默认识别全画面 · 人脸优先跟随</p><button v-if="exampleVideos.length" class="demo-button" @click="examplesOpen=true"><VisionIcon name="play"/>体验示例监控</button></div>
         </div>
         <div v-if="drawing" class="draw-actions"><span>{{draft.length===4?'工位已框选，点击“应用工位”':draft.length===1?'再点一个对角，或拖动框选':'拖动框选；手机也可点选两个对角'}}</span><button class="primary" @click="finishZone" :disabled="draft.length<3">应用工位</button><button @click="draft=[];drawAnchor=null">重画</button><button @click="drawing=false;draft=[]">取消</button></div>
-        <div class="playback-controls" aria-label="视频播放控制"><button v-if="remoteMedia" @click="accuracyPlayback=!accuracyPlayback" :aria-pressed="accuracyPlayback" aria-label="准确率优先播放" :title="accuracyPlayback?'等待连续原帧分析；点击切换流畅预览':'未覆盖时段为未知，不计统计；点击切换准确率优先'">{{accuracyPlayback?'准确优先':'流畅预览'}}</button><button @click="togglePlayback" :disabled="!ready||drawing" :aria-label="playing||timelineWaiting?'暂停播放':'播放视频'"><VisionIcon :name="playing||timelineWaiting?'pause':'play'"/><span>{{playing||timelineWaiting?'暂停':'播放'}}</span></button><input v-if="source==='File'" type="range" min="0" :max="mediaDuration||1" step="0.1" :value="seekPosition" @pointerdown="beginScrub" @input="previewScrub" @pointerup="scrub" @pointercancel="cancelScrub" @change="scrub" aria-label="录像进度" :disabled="!ready||drawing"/><span>{{duration(seekPosition)}}<template v-if="source==='File'"> / {{duration(mediaDuration)}}</template></span><button @click="expanded=!expanded;nextTick(fit)" :aria-label="expanded?'退出大画面':'展开大画面'"><VisionIcon name="expand"/><span>{{expanded?'收起':'大画面'}}</span></button></div>
+        <div class="playback-controls" aria-label="视频播放控制"><button v-if="remoteMedia&&!serverTrackingMode" @click="accuracyPlayback=!accuracyPlayback" :aria-pressed="accuracyPlayback" aria-label="准确率优先播放" :title="accuracyPlayback?'等待连续原帧分析；点击切换流畅预览':'未覆盖时段为未知，不计统计；点击切换准确率优先'">{{accuracyPlayback?'准确优先':'流畅预览'}}</button><button @click="togglePlayback" :disabled="!ready||drawing" :aria-label="playing||timelineWaiting?'暂停播放':'播放视频'"><VisionIcon :name="playing||timelineWaiting?'pause':'play'"/><span>{{playing||timelineWaiting?'暂停':'播放'}}</span></button><input v-if="source==='File'" type="range" min="0" :max="mediaDuration||1" step="0.1" :value="seekPosition" @pointerdown="beginScrub" @input="previewScrub" @pointerup="scrub" @pointercancel="cancelScrub" @change="scrub" aria-label="录像进度" :disabled="!ready||drawing"/><span>{{duration(seekPosition)}}<template v-if="source==='File'"> / {{duration(mediaDuration)}}</template></span><button @click="expanded=!expanded;nextTick(fit)" :aria-label="expanded?'退出大画面':'展开大画面'"><VisionIcon name="expand"/><span>{{expanded?'收起':'大画面'}}</span></button></div>
 
       </div>
 
@@ -70,7 +73,7 @@
     <div v-if="recordsOpen" class="settings-backdrop" @click.self="recordsOpen=false" @keydown.esc="recordsOpen=false"><section class="settings-panel records-panel" role="dialog" aria-modal="true" aria-label="巡检记录与统计说明"><header><div><h2>巡检记录</h2><p>{{activeZone?.name||'全画面'}} · 本次会话</p></div><button @click="recordsOpen=false" aria-label="关闭巡检记录">×</button></header><div class="settings-body">
         <details class="absence-list" :open="absenceRows.length>0"><summary><span>离岗记录</span><span>{{activeZone?.absenceCount??0}} 次</span></summary><div v-if="!absenceRows.length" class="empty-small">暂无离岗记录</div><article v-for="(a,i) in absenceRows" :key="i"><span class="absence-index">{{String(absenceRows.length-i).padStart(2,'0')}}</span><div><strong>{{duration(a.start)}} <b>→</b> {{a.end===null?'尚未返回':duration(a.end)}}</strong><small>{{a.interrupted?'观测中断，区间已结束':a.end===null?'离岗中':'已返回工位'}}</small></div><em>{{shortDuration(a.duration)}}</em></article></details>
         <details class="event-list" :open="recentEvents.length>0"><summary><span>行为提醒</span><span>{{recentEvents.length}} 条</span></summary><button v-for="event in recentEvents" :key="event.key+event.time" class="event" @click="seekEvent(event.time)"><span class="event-icon">!</span><div><strong>{{eventName(event.kind)}}</strong><small>{{event.zoneName}} · 原画面 {{duration(event.time)}}{{event.assurance==='Candidate'?' · 候选需复核':''}}</small></div><span>↗</span></button><p v-if="!recentEvents.length" class="empty-small">{{reviewBusy?'正在复核手机、安全帽与拍摄行为…':'暂无待复核提醒'}}</p></details>
-        <details class="statistics-note" open><summary>统计说明与运行状态</summary><p v-if="historySummary" class="empty-small" role="status">历史摘要 · {{historySummary.hasResult?`最近分析 ${duration(historySummary.lastAnalyzedTime)} · 有效观测 ${duration(historySummary.observedSeconds)}`:'尚无已接受的分析帧'}}；不是当前画面或全片结论。重新识别将另开会话。</p><p v-if="remoteMedia">准确率优先会等待连续原帧分析；可在播放栏切换流畅预览，未分析时段不显示人员结论、不计入有效观测。录像每秒采样不保证覆盖短于一秒的事件。</p><p>历史在岗率只计算已有效观测的时段；未绑定员工时为区域占用率。100%不代表全过程在岗，须同时查看覆盖率和未知时长。</p><p>图像跟随只用于画面标记，不增加观测时长或离岗事实。指定工位只有人脸而没有可定位人体时保持待判断。</p><p>{{message||'选择视频来源后开始巡检。'}}</p><p v-if="source==='File'&&result">已分析原画面 {{duration(result.time)}}；当前播放 {{duration(clock)}}。识别框只在对应画面显示，分析延迟不作为当前画面的人员结论。</p><p v-if="ready">{{serverOnline?'识别服务已连接':'等待识别服务'}} · 有效 {{duration(displayResult?.observedSeconds)}} · 未知 {{duration(displayResult?.unknownSeconds)}} · 覆盖 {{percent(displayResult?.coverage)}}</p></details>
+        <details class="statistics-note" open><summary>统计说明与运行状态</summary><p v-if="historySummary" class="empty-small" role="status">历史摘要 · {{historySummary.hasResult?`最近分析 ${duration(historySummary.lastAnalyzedTime)} · 有效观测 ${duration(historySummary.observedSeconds)}`:'尚无已接受的分析帧'}}；不是当前画面或全片结论。重新识别将另开会话。</p><p v-if="serverTrackingMode">当前画面使用有界延迟同步分析，采样上限 5 帧/秒；根据节点与网络处理速度自适应减慢采样；吞吐不足时连续覆盖为未知，缓冲满时丢弃新输入。等待时保留同一原帧，失败或切源即清框。历史统计与行为复核仍分别记录原时刻，跟踪框不增加有效观测。</p><p v-else-if="remoteMedia">准确率优先会等待连续原帧分析；可在播放栏切换流畅预览，未分析时段不显示人员结论、不计入有效观测。录像每秒采样不保证覆盖短于一秒的事件。</p><p>历史在岗率只计算已有效观测的时段；未绑定员工时为区域占用率。100%不代表全过程在岗，须同时查看覆盖率和未知时长。</p><p>图像跟随只用于画面标记，不增加观测时长或离岗事实。指定工位只有人脸而没有可定位人体时保持待判断。</p><p>{{message||'选择视频来源后开始巡检。'}}</p><p v-if="source==='File'&&result">已分析原画面 {{duration(result.time)}}；当前播放 {{duration(clock)}}。识别框只在对应画面显示，分析延迟不作为当前画面的人员结论。</p><p v-if="ready">{{serverOnline?'识别服务已连接':'等待识别服务'}} · 有效 {{duration(displayResult?.observedSeconds)}} · 未知 {{duration(displayResult?.unknownSeconds)}} · 覆盖 {{percent(displayResult?.coverage)}}</p></details>
     </div><footer><button class="primary" @click="recordsOpen=false">返回监控</button></footer></section></div>
 
     <div v-if="settings" class="settings-backdrop" @click.self="settings=false" @keydown.esc="settings=false"><section class="settings-panel" role="dialog" aria-modal="true" aria-label="巡检设置"><header><div><h2>服务与巡检设置</h2><p>先查看服务状态；工位设置可选，默认识别全画面。</p></div><button @click="settings=false" aria-label="关闭设置">×</button></header><div class="settings-body">
@@ -90,7 +93,7 @@
       <label class="switch-row"><span><strong>手机 / 安全帽 / 拍摄行为</strong><small>{{behaviorService.ready?'开启后自动复核；未看清时保留未知。':'需要先配置行为模型。当前不会提交无效复核请求。'}}</small></span><input v-model="enableBehavior" type="checkbox" :disabled="!behaviorService.ready"/></label>
       <label class="switch-row"><span><strong>人脸自动归档</strong><small>{{canCaptureFaces?(captureNotice||'将合格人脸存入本租户对象与样本库；后台命名后，匹配画面显示该名称。'):'管理员尚未启用本租户自动归档；仍可显示人脸位置。'}}</small></span><input v-model="captureFaces" type="checkbox" :disabled="!canCaptureFaces" aria-label="人脸自动归档"/></label>
       <details><summary>员工与访客核验（可选）</summary><label class="check"><input v-model="enableIdentity" type="checkbox"/>本次已取得授权，启用登记人员核验</label><label v-if="source==='File'" class="time-setting">录像发生时间（可选）<input v-model="recordedStart" type="datetime-local" aria-label="录像开始时间"/><small>只影响访客历史授权时段；不填写仍可正常巡检。</small></label><button @click="peoplePanel=!peoplePanel">人员与邀请</button><IdentityPanel v-if="peoplePanel" :edge="edge" :zones="rules.zones"/></details>
-      <label v-if="source==='File'&&!remoteMedia" class="switch-row"><span><strong>跟随分析播放</strong><small>开启后逐帧等待识别结果；默认连续播放，迟到结果只归入对应录像时刻。</small></span><input v-model="followAnalysis" type="checkbox" aria-label="跟随分析播放（逐帧等待）"/></label>
+      <label v-if="source==='File'&&!remoteMedia&&!serverTrackingMode" class="switch-row"><span><strong>跟随分析播放</strong><small>开启后逐帧等待识别结果；默认连续播放，迟到结果只归入对应录像时刻。</small></span><input v-model="followAnalysis" type="checkbox" aria-label="跟随分析播放（逐帧等待）"/></label>
       <details><summary>历史与报告</summary><select v-model="savedSession" @change="restoreSession" aria-label="历史巡检会话"><option value="">选择历史巡检</option><option v-for="s in recentSessions" :key="s.SessionNo" :value="s.SessionNo">{{s.Title}} · {{s.UpdateTime}}</option></select><button @click="exportReport" :disabled="!result">导出报告</button><button @click="capture(true)" :disabled="!ready||busy">识别当前帧</button></details>
       <details v-if="source==='Gateway'"><summary>监控接入</summary><button @click="loadStreams">刷新监控源</button><label>自定义网关（可选）<input v-model="streamUrl" placeholder="已授权的 HTTPS HLS / WHEP" aria-label="监控流播放地址"/></label></details>
     </div><footer><button class="primary" @click="settings=false">完成设置</button></footer></section></div>
@@ -100,7 +103,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import type {MicroiContext} from '../microi'
-import {defaultEdgeBase,edgeRequest,edgeBase,monitorAction,mediaAction,closeMonitorSession,registerEdgeBase} from '../monitor-api'
+import {defaultEdgeBase,edgeRequest,isEdgeHttpError,edgeBase,monitorAction,mediaAction,closeMonitorSession,registerEdgeBase} from '../monitor-api'
 import {createRequestId,fileToBase64} from '../vision-api'
 import {validateRules,withDefaultMonitoringRules} from '../monitoring-rules.js'
 import IdentityPanel from './IdentityPanel.vue'
@@ -119,6 +122,7 @@ import {createTimelinePlayback} from '../timeline-playback.js'
 import {createFaceLocator,createFaceFrameCapture} from '../face-locations.js'
 import {createPersonLocator} from '../person-locations.js'
 import {createCurrentReviewer} from '../current-behavior.js'
+import {createServerTracking,createTrackingCapture,supportsServerTracking,supportsTrackingBatch,trackingAlgorithm,trackingDisplayRows,clearTrackingCanvas,presentTrackingCanvas} from '../server-tracking.js'
 import {projectCurrentPeople,currentZonePresence} from '../current-people.js'
 import {createSessionCloser} from '../session-close.js'
 import {createTimelineReviewer} from '../timeline-behavior.js'
@@ -138,7 +142,7 @@ let connectionPreference=readConnectionPreference(preferenceStorage,preferenceKe
 const source=ref(defaultVideoSource()),edge=ref(defaultEdgeBase()),streamUrl=ref(''),settings=ref(false),drawing=ref(false),draft=ref<Point[]>([]),zoneName=ref('工位一'),zoneKind=ref('Workstation'),zonePerson=ref(''),employees=ref<any[]>([])
 if(connectionPreference==='platform')edge.value='platform'
 const cameraFacing=ref('environment'),cameraBusy=ref(false),cameraSource=createCameraSource(navigator.mediaDevices),mediaClock=createLiveClock(),captureBudget=createCaptureBudget(),frameCapture=createFrameCapture()
-const serverFrameValid=ref(false)
+const serverFrameValid=ref(false),samplingState=ref<'Idle'|'WaitingForNode'|'Ready'|'Error'>('Idle')
 const visualFollower=createVisualFollower(),visualSampler=createVisualSampler(),followed=ref<any>(null)
 const currentVisualSampler=createVisualSampler(undefined,1280)
 const fastFaceFollower=createVisualFollower(),fastFaceCapture=createFaceFrameCapture(),fastFaceFollowing=ref<any>(null)
@@ -179,31 +183,55 @@ const faceLocator=createFaceLocator({createRequest:timelineRequest,capture:async
 }})
 const personLocator=createPersonLocator({createRequest:timelineRequest,behavior:()=>enableBehavior.value&&capabilities.value?.currentBehaviorJobsSupported===true,capture:async()=>{
  if(!running.value||video.value?.seeking||document.hidden)return null
- const frame=await currentPersonCapture.read(video.value,()=>currentTime(),(surface:HTMLCanvasElement,time:number)=>{const gray=currentVisualSampler.readCaptured(surface,time);if(gray)visualFollower.push(gray)})
+ if(serverTrackingMode.value&&(!enableBehavior.value||capabilities.value?.currentBehaviorJobsSupported!==true||performance.now()-lastPersonBehaviorAt<30000))return null
+ const frame=await currentPersonCapture.read(video.value,()=>currentTime(),(surface:HTMLCanvasElement,time:number)=>{if(!serverTrackingMode.value){const gray=currentVisualSampler.readCaptured(surface,time);if(gray)visualFollower.push(gray)}})
+ if(frame&&serverTrackingMode.value)lastPersonBehaviorAt=performance.now()
  return frame?{time:frame.time,image:await fileToBase64(frame.blob as Blob)}:null
 },onResult:(frame:any)=>{
  currentPersonFrame.value=frame
- if(!frame){clearBodyVisual();return}
- visualFollower.anchor(frame,frame.valid);followed.value=visualFollower.read(currentTime())
+ if(!frame){if(!serverTrackingMode.value)clearBodyVisual();return}
+ if(!serverTrackingMode.value){visualFollower.anchor(frame,frame.valid);followed.value=visualFollower.read(currentTime())}
  if(frame.valid&&enableBehavior.value&&capabilities.value?.currentBehaviorJobsSupported===true)currentReviewer.offer(frame.meta)
 }})
+const trackingCanvas=ref<HTMLCanvasElement|null>(null),trackingFrame=ref<any>(null),trackingState=ref<any>({status:'Idle'})
+const trackingCapture=createTrackingCapture({encode:fileToBase64})
+let trackingSession='',trackingGeneration=0,lastPersonBehaviorAt=-Infinity
+function clearTrackingPicture(){trackingFrame.value=null;clearTrackingCanvas(trackingCanvas.value)}
+const serverTracker=createServerTracking({createRequest:timelineRequest,capture:async()=>{
+ if(disposed||!running.value||document.hidden||!serverTrackingMode.value)return null
+ return trackingCapture.read(video.value,()=>currentTime())
+},present:(frame:any,packet:any)=>{
+ const canvas=trackingCanvas.value;if(!canvas||!running.value||!serverTrackingMode.value)return
+ trackingFrame.value=null;presentTrackingCanvas(canvas,frame,packet)
+ trackingFrame.value=packet;fit()
+},clear:clearTrackingPicture,onState:(state:any)=>{trackingState.value=state}})
+function stopServerTracking(){trackingSession='';serverTracker.stop();trackingCapture.close()}
+function startServerTracking(){
+ if(!session||!running.value||!serverTrackingMode.value||trackingSession)return
+ trackingSession=createRequestId('tracking')
+ try{serverTracker.start({session:trackingSession,source:createRequestId('source'),generation:++trackingGeneration,model:capabilities.value.personLocationsModel,modelSha256:capabilities.value.personLocationsModelSha256,algorithm:trackingAlgorithm(capabilities.value),batch:supportsTrackingBatch(capabilities.value)})}
+ catch{trackingSession='';clearTrackingPicture();trackingState.value={status:'Unavailable'}}
+}
 // 快脸请求与灰度锚点都取同一张canvas；canvas没有video.readyState，不能走视频采样入口。
 function captureFastFaceSnapshot(surface:HTMLCanvasElement,time:number){const gray=visualSampler.readCaptured(surface,time);if(gray)fastFaceFollower.push(gray)}
 // 录像也能定位实际解码画面的人脸；独立通道只管框，不等待慢人体模型、不写入录像考勤。
-function stopFastFaces(){fastFaceSession='';faceLocator.stop();fastFaceCapture.close();currentPersonSession='';personLocator.stop();currentReviewer.cancel();currentReviewState.value={status:'Idle'};currentPersonCapture.close();currentVisualSampler.close()}
+function stopFastFaces(){stopServerTracking();lastPersonBehaviorAt=-Infinity;fastFaceSession='';faceLocator.stop();fastFaceCapture.close();currentPersonSession='';personLocator.stop();currentReviewer.cancel();currentReviewState.value={status:'Idle'};currentPersonCapture.close();currentVisualSampler.close()}
 function startFastFaces(){
- if(session&&fastFaceSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.faceLocationsReady===true&&capabilities.value?.faceLocationsTransport==='direct'){fastFaceSession=session;faceLocator.start(session)}
- if(session&&currentPersonSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.personLocationsReady===true&&capabilities.value?.personLocationsTransport==='direct'){
+ if(serverTrackingMode.value)startServerTracking()
+ if(!serverTrackingMode.value&&session&&fastFaceSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.faceLocationsReady===true&&capabilities.value?.faceLocationsTransport==='direct'){fastFaceSession=session;faceLocator.start(session)}
+ if((!serverTrackingMode.value||enableBehavior.value&&capabilities.value?.currentBehaviorJobsSupported===true)&&session&&currentPersonSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.personLocationsReady===true&&capabilities.value?.personLocationsTransport==='direct'){
   personLocator.start(session,capabilities.value.personLocationsModel,capabilities.value.personLocationsModelSha256);currentPersonSession=session
  }
 }
 function sampleVisual(time=currentTime(),pausedRecording=false){
+  if(serverTrackingMode.value)return
   if(!running.value||!ready.value||document.hidden||(video.value?.paused&&!(pausedRecording&&source.value==='File'&&remoteMedia.value)))return
   try{const face=visualSampler.read(video.value,time),frame=currentPersonSession?currentVisualSampler.read(video.value,time):face;if(frame){visualFollower.push(frame);if(face)fastFaceFollower.push(face);if(time!==lastVisualTime){lastVisualTime=time;lastVisualAt=performance.now()}}}catch{visualFollower.reset()}
 }
 function tickVisual(){
   clearTimeout(followTimer)
   if(disposed||!running.value||document.hidden)return
+  if(serverTrackingMode.value){if(remoteMedia.value)startTimelineFrames();return}
   if(source.value==='File'&&remoteMedia.value){startTimelineFrames();return}
   const time=currentTime();sampleVisual(time);clock.value=time
   followed.value=performance.now()-lastVisualAt<450&&(currentPersonSession||serverOnline.value&&serverFrameValid.value)?visualFollower.read(time):null
@@ -223,7 +251,7 @@ function applyTimelineFrame(time:number,pausedRecording=false){
   // 锚点采样不依赖常规8Hz是否到点；暂停只允许同一已解码录像帧，不推动考勤时间。
   if(time-lastSampleTime>=FOLLOW_LIMITS.intervalMs/1000||point.anchorEligible){sampleVisual(time,pausedRecording);lastSampleTime=time}
   if(point.displayFresh){captureNotice.value=point.point.result.captureStatus==='Completed'?(point.point.result.samplesAdded?'已归档合格人脸；可到对象库命名。':'已匹配本租户私有图库。'):point.point.result.captureStatus==='Unavailable'?'本帧人脸归档不可用，人员定位继续。':point.point.result.captureStatus==='NoEligibleFace'?'本帧没有达到归档质量要求的人脸。':'';result.value=point.point.result;serverFrameValid.value=point.point.valid;serverOnline.value=true}
-  if(!currentPersonSession&&point.anchorEligible&&(point.fresh||!visualFollower.read(time)))visualFollower.anchor(point.point.result,point.point.valid)
+  if(!serverTrackingMode.value&&!currentPersonSession&&point.anchorEligible&&(point.fresh||!visualFollower.read(time)))visualFollower.anchor(point.point.result,point.point.valid)
   if(!currentPersonSession)followed.value=serverFrameValid.value?visualFollower.read(time):null
 }
 function startTimelineFrames(){
@@ -237,8 +265,12 @@ function startTimelineFrames(){
  })
 }
 const capabilities=ref<any>(null),serviceChecking=ref(false),serviceError=ref(''),registeredEdge=ref(''),registrationError=ref(''),analysisHolding=ref(false),followAnalysis=ref(false)
+const serverTrackingMode=computed(()=>supportsServerTracking(capabilities.value,edge.value))
+const trackingDisplay=computed(()=>serverTrackingMode.value&&ready.value&&running.value&&playing.value)
+const trackingRows=computed(()=>trackingDisplayRows(trackingFrame.value))
 const behaviorService=computed(()=>behaviorServiceState(capabilities.value,serviceError.value))
 const behaviorEnabled=computed(()=>enableBehavior.value&&behaviorService.value.ready)
+const legacyBehaviorEnabled=computed(()=>behaviorEnabled.value&&!(serverTrackingMode.value&&capabilities.value?.currentBehaviorJobsSupported===true))
 let cameraOpeningOp=-1
 function currentTime(){return mediaClock.read(video.value?.currentTime||0,source.value!=='File')}
 const rules=ref<{graceSeconds:number;confirmSeconds:number;maxGapSeconds:number;recordedAt?:string;monitorHelmet?:boolean;monitorPhotography?:boolean;zones:Zone[]}>(withDefaultMonitoringRules({}) as any)
@@ -250,7 +282,7 @@ let uploadController:AbortController|null=null;
 let pendingMediaStart:{op:number;prepared:boolean}|null=null
 let saveQueue:Promise<any>=Promise.resolve();const reviewBusy=ref(false),reviewError=ref('');let lastReviewAt=0,reviewController:AbortController|null=null
 const reviewStatus=ref('')
-const reviewAnnotations=computed(()=>result.value?.events?.filter((e:any)=>e.box&&(source.value==='File'?isPlaybackFrameCurrent(e.time,clock.value):Math.abs(clock.value-e.time)<1.5))||[])
+const reviewAnnotations=computed(()=>serverTrackingMode.value?[]:result.value?.events?.filter((e:any)=>e.box&&(source.value==='File'?isPlaybackFrameCurrent(e.time,clock.value):Math.abs(clock.value-e.time)<1.5))||[])
 const recordedStart=computed({get:()=>{const v=rules.value.recordedAt;if(!v)return '';const d=new Date(v);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)},set:(v:string)=>{const d=new Date(v);rules.value.recordedAt=v&&Number.isFinite(d.getTime())?d.toISOString():undefined}})
 const expanded=ref(false),playing=ref(false),mediaDuration=ref(0),playbackBlocked=ref(false)
 const connection=computed({get:()=>edge.value==='platform'?'platform':'direct',set:(v:string)=>{connectionPreference=v;saveConnectionPreference(preferenceStorage,preferenceKey,v);edge.value=v==='platform'?'platform':registeredEdge.value||(defaultEdgeBase()==='platform'?'':defaultEdgeBase());void checkService()}})
@@ -261,7 +293,7 @@ async function playSafely(op=operation,valid=()=>true){playbackBlocked.value=fal
 // 只有等待门自己持有的播放意图可以恢复；迟到回执不能越过用户暂停、换源和会话代次。
 async function syncTimelinePlayback(){
  const v=video.value;if(!remoteMedia.value||!running.value||!v||disposed)return
- timelineGate.setMode(accuracyPlayback.value?'accurate':'preview');timelineGate.progress(timeline.progress())
+ timelineGate.setMode(!serverTrackingMode.value&&accuracyPlayback.value?'accurate':'preview');timelineGate.progress(timeline.progress())
  const decision=timelineGate.decide(currentTime(),v.paused,timeline.hasWindow(currentTime()));timelineWaiting.value=decision.waiting
  if(decision.waiting)void timeline.refresh(currentTime())
  if(decision.action==='pause'){timelinePauseExpected=!v.paused;playback.pause();playing.value=false;return}
@@ -305,7 +337,7 @@ function pointString(points:Point[]){return points.map(p=>`${p.x*svgSize.value.w
 function kindName(v:string){return ({Workstation:'工位',Restricted:'限制进入',NoPhotography:'禁止拍摄',Helmet:'安全帽'} as Record<string,string>)[v]||v}
 function statusName(v:string){return ({Unknown:'待判断',Present:'有人',Absent:'无人'} as Record<string,string>)[v]||v}
 function eventName(v:string){return ({PhoneUse:'疑似使用手机',NoHelmet:'疑似未戴安全帽',PossiblePhotography:'疑似拍摄',UnauthorizedEntry:'未授权进入',IdentityUnknown:'人员身份待核验',UnregisteredEntry:'未匹配登记人员（需复核）'} as Record<string,string>)[v]||v}
-function fit(){const v=video.value,s=stage.value;if(!v||!s||!v.videoWidth)return;svgSize.value={w:v.videoWidth,h:v.videoHeight};const scale=Math.min(s.clientWidth/v.videoWidth,s.clientHeight/v.videoHeight),w=v.videoWidth*scale,h=v.videoHeight*scale;overlayStyle.value={width:`${w}px`,height:`${h}px`,left:`${(s.clientWidth-w)/2}px`,top:`${(s.clientHeight-h)/2}px`}}
+function fit(){const v=video.value,s=stage.value;if(!v||!s||!v.videoWidth)return;const width=trackingDisplay.value&&trackingFrame.value?trackingFrame.value.width:v.videoWidth,height=trackingDisplay.value&&trackingFrame.value?trackingFrame.value.height:v.videoHeight;svgSize.value={w:width,h:height};const scale=Math.min(s.clientWidth/width,s.clientHeight/height),w=width*scale,h=height*scale;overlayStyle.value={width:`${w}px`,height:`${h}px`,left:`${(s.clientWidth-w)/2}px`,top:`${(s.clientHeight-h)/2}px`}}
 function onMetadata(){ready.value=true;mediaDuration.value=Number.isFinite(video.value?.duration)?video.value!.duration:0;fit();error.value='';void startPreparedMedia()}
 function cancelUpload(){const transferring=!!uploadController;stopMedia();message.value=transferring?'上传已取消，未完成的分片将回收。':'已停止等待，已提交的录像可在录像库查看。'}
 function stopMedia(){cancelScrub();historySummary.value=null;historySession.value='';closeCurrentSession();timeline.cancel();remoteMedia.value=null;timelineMessage.value='';cameraSource.stop();cameraBusy.value=false;mediaClock.reset();clock.value=0;playback.invalidate();playbackBlocked.value=false;resetLocal();serverOnline.value=false;uploadController?.abort();uploadController=null;uploading.value=false;clearTimeout(ticketTimer);pause();operation++;media?.getTracks().forEach(t=>t.stop());media=null;camera.value=false;peer?.close();peer=null;hlsPlayback.destroy();if(video.value){playback.pause();video.value.srcObject=null;video.value.removeAttribute('src');video.value.load()}if(sourceObject)URL.revokeObjectURL(sourceObject);sourceObject='';ready.value=false;playing.value=false;mediaDuration.value=0;session='';asset='';result.value=null;sequence=0;lastCaptured=-1}
@@ -424,30 +456,36 @@ async function capture(force=false){
   if(busy.value||!ready.value||document.hidden||(!force&&!running.value))return
   const v=video.value!;if((!force&&v.paused)||v.seeking||v.readyState<2){schedule();return}
   busy.value=true;const op=operation,frameSeek=seekVersion,generation=runGeneration
-  const lease=source.value==='File'&&!force?analysisHold.begin({enabled:followAnalysis.value}):null
+  const lease=source.value==='File'&&!force?analysisHold.begin({enabled:followAnalysis.value&&!serverTrackingMode.value}):null
   try{
     await ensureSession();if(op!==operation||generation!==runGeneration||disposed)return
     let time=currentTime();if(!force&&Math.abs(time-lastCaptured)<.3)return
     sampleVisual(time)
     let image=''
-    if(!asset){const sample=await frameCapture.read(v,{clock:()=>currentTime(),onSnapshot:(canvas:HTMLCanvasElement,capturedTime:number)=>{if(!currentPersonSession){const gray=visualSampler.readCaptured(canvas,capturedTime);if(gray)visualFollower.push(gray)}}});time=sample.time;sceneMoving.value=source.value==='Camera'&&sample.moving;image=await fileToBase64(sample.blob as Blob)}
+    if(!asset){const sample=await frameCapture.read(v,{clock:()=>currentTime(),onSnapshot:(canvas:HTMLCanvasElement,capturedTime:number)=>{if(!serverTrackingMode.value&&!currentPersonSession){const gray=visualSampler.readCaptured(canvas,capturedTime);if(gray)visualFollower.push(gray)}}});time=sample.time;sceneMoving.value=source.value==='Camera'&&sample.moving;image=await fileToBase64(sample.blob as Blob)}
     if(op!==operation||generation!==runGeneration||disposed)return
     controller=new AbortController()
-    const frame=await edgeRequest(edge.value,'/detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,time,session,assetId:asset||undefined,sequence:++sequence,discontinuity:discontinuity||sceneMoving.value,behavior:behaviorEnabled.value,identity:enableIdentity.value,consent:enableIdentity.value||(canCaptureFaces.value&&captureFaces.value),captureFaces:canCaptureFaces.value&&captureFaces.value}),signal:controller.signal})
+    const frame=await edgeRequest(edge.value,'/detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,time,session,assetId:asset||undefined,sequence:++sequence,discontinuity:discontinuity||sceneMoving.value,behavior:legacyBehaviorEnabled.value,identity:enableIdentity.value,consent:enableIdentity.value||(canCaptureFaces.value&&captureFaces.value),captureFaces:canCaptureFaces.value&&captureFaces.value}),signal:controller.signal})
     if(op!==operation||generation!==runGeneration||disposed||frameSeek!==seekVersion)return
     const saved=await savePacket(frame,'Process',op);if(!saved||generation!==runGeneration)return
-    serverOnline.value=true;captureBudget.success()
+    serverOnline.value=true;samplingState.value='Ready';captureBudget.success()
     if(frame.captureError)captureNotice.value=String(frame.captureError);else if(frame.captureStatus==='Completed')captureNotice.value=frame.samplesAdded?'已归档合格人脸；可到对象库命名。':'正在匹配本租户人脸图库；相同对象不会重复建档。'
     // 以已发送原帧的时间/sequence建立锚点，逐帧重放缓冲；禁止直接把旧框套到当前图。
-    if(source.value!=='File'&&!currentPersonSession){visualFollower.anchor(saved.Result,serverFrameValid.value);followed.value=visualFollower.read(currentTime())}
-    if(behaviorEnabled.value)void reviewFrame(image,frame,op)
+    if(!serverTrackingMode.value&&source.value!=='File'&&!currentPersonSession){visualFollower.anchor(saved.Result,serverFrameValid.value);followed.value=visualFollower.read(currentTime())}
+    if(legacyBehaviorEnabled.value)void reviewFrame(image,frame,op)
     clock.value=currentTime();lastCaptured=time;discontinuity=false
     message.value=`已分析 ${duration(time)} · ${frame.elapsedMs}ms/帧${!frame.behaviorModelReady&&enableBehavior.value?' · 行为模型未配置，行为未知':''}`;error.value=''
-  }catch(e){if(op===operation&&generation===runGeneration&&(e as Error).name!=='AbortError'){serverOnline.value=false;serverFrameValid.value=false;if(!currentPersonSession)clearBodyVisual();captureBudget.fail();fail(e)}}
+   }catch(e){if(op===operation&&generation===runGeneration&&frameSeek===seekVersion&&!disposed&&(e as Error).name!=='AbortError'){
+    serverFrameValid.value=false;if(!currentPersonSession)clearBodyVisual();captureBudget.fail()
+    // 429只表示上一任务尚未排空；不制造有效观测，也不抹掉其它真实错误。
+    if(isEdgeHttpError(e,429,'/detect'))samplingState.value='WaitingForNode'
+    else{samplingState.value='Error';serverOnline.value=false;fail(e)}
+  }}
   finally{await analysisHold.release(lease,()=>playSafely(op,()=>running.value&&generation===runGeneration),()=>op===operation&&generation===runGeneration&&frameSeek===seekVersion&&running.value&&!disposed&&!document.hidden);busy.value=false;controller=null;schedule()}
 }
 function onSeek(){stopFastFaces();clearVisual();if(remoteMedia.value){timelineReviewer.cancel();latestBehavior.value=null;reviewError.value='';reviewBusy.value=false;result.value=null;serverFrameValid.value=false;clock.value=currentTime();timeline.seek(clock.value);if(running.value){startFastFaces();void syncTimelinePlayback();startTimelineFrames()}return}const resume=resumeAfterSeek;resumeAfterSeek=null;analysisHold.cancel();seekVersion++;controller?.abort();discontinuity=true;clock.value=currentTime();if(session&&result.value&&clock.value<result.value.time-.1){const old=session;session='';revision=0;sequence=0;void sessionCloser.request(old)}lastCaptured=-1;resetLocal();if(running.value){startFastFaces();tickVisual()}if(resume!==null&&resume===runGeneration&&running.value&&source.value==='File')void playSafely(operation,()=>running.value&&resume===runGeneration)}
-function onVideoPause(){if(analysisHold.held)return;playing.value=false;if(remoteMedia.value&&running.value){if(timelinePauseExpected){timelinePauseExpected=false;return}if(!timelineGate.waiting)timelineGate.intent(false);return;}if(source.value==='File')discontinuity=true}
+function onTrackingSeeking(){if(serverTrackingMode.value)stopServerTracking()}
+function onVideoPause(){if(analysisHold.held)return;if(serverTrackingMode.value)stopServerTracking();playing.value=false;if(remoteMedia.value&&running.value){if(timelinePauseExpected){timelinePauseExpected=false;return}if(!timelineGate.waiting)timelineGate.intent(false);return;}if(source.value==='File')discontinuity=true}
 function seekEvent(time:number){if(source.value==='File'&&video.value){pause();playback.pause();video.value.currentTime=time;onSeek()}}
 function mediaError(){if(ready.value)error.value='视频播放失败或授权已过期，请重新连接媒体';pause()}
 async function buildReport(){
@@ -475,7 +513,7 @@ const displayResult=computed(()=>result.value)
 const stationZones=computed<any[]>(()=>rules.value.zones.filter(z=>z.kind==='Workstation').map(zone=>{const source=zone.personId?result.value:displayResult.value;return source?.zones?.find((z:any)=>z.id===zone.id)||{...zone,status:'Unknown',attendance:null,metricKind:zone.personId?'EmployeeAttendance':'Occupancy'};}))
 const activeZone=computed<any>(()=>stationZones.value.find(z=>z.id===selectedZone.value)||stationZones.value[0])
 const currentStation=computed(()=>currentZonePresence(currentLocation.value,rules.value.zones.find(zone=>zone.id===activeZone.value?.id)))
-const stationPresence=computed(()=>sceneMoving.value?'移动巡检':!ready.value?'待开始':!running.value?'已暂停':currentStation.value!==null?currentStation.value?'有人在位':'当前无人':currentPeopleCount.value===null?'待判断':!currentFrameFresh.value?'待复核':activeZone.value?.status==='Present'?'在岗':activeZone.value?.status==='Absent'?'离岗':'待判断')
+const stationPresence=computed(()=>serverTrackingMode.value&&ready.value&&running.value?(currentPeopleCount.value===null?'待判断':currentPeopleCount.value?'定位有人':'本帧无人'):sceneMoving.value?'移动巡检':!ready.value?'待开始':!running.value?'已暂停':currentStation.value!==null?currentStation.value?'有人在位':'当前无人':currentPeopleCount.value===null?'待判断':!currentFrameFresh.value?'待复核':activeZone.value?.status==='Present'?'在岗':activeZone.value?.status==='Absent'?'离岗':'待判断')
 // 人员数量与工位统计统一读取签名节点结果，端侧小模型不得独立宣布有人。
 const trustedPeople=computed(()=>projectTrustedPeople(result.value,null,clock.value,serverOnline.value,serverFrameValid.value&&(source.value!=='File'||isPlaybackFrameCurrent(result.value?.time,clock.value))))
 // 录像默认连续播放；只在原帧时刻显示签名框，迟到结果不套在当前画面上。实时流由纹理证据跟随。
@@ -483,16 +521,17 @@ const liveFollow=computed(()=>running.value&&serverOnline.value&&serverFrameVali
 // 快脸与人员空结果冲突时只能撤销“无人”的展示，绝不据脸增加人数或修改签名考勤。
 const freshFaceEvidence=computed(()=>running.value&&Math.abs(clock.value-(fastFaceFollowing.value?.time??-100))<FOLLOW_LIMITS.freshSeconds&&(fastFaceFollowing.value?.people?.length||0)>0)
 // 初次渲染早于异步建会话/节点回执；始终读取响应式帧，不能被普通局部session变量短路缓存空值。
-const currentLocation=computed(()=>running.value?projectCurrentPeople(currentPersonFrame.value,followed.value,clock.value):null)
-const currentPeopleCount=computed<number|null>(()=>{const count=currentLocation.value?currentLocation.value.count:source.value==='File'?(trustedPeople.value?.length??liveFollow.value?.people?.length??null):liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
+const currentLocation=computed(()=>running.value&&!serverTrackingMode.value?projectCurrentPeople(currentPersonFrame.value,followed.value,clock.value):null)
+const currentPeopleCount=computed<number|null>(()=>{if(serverTrackingMode.value)return running.value?trackingRows.value.count:null;const count=currentLocation.value?currentLocation.value.count:source.value==='File'?(trustedPeople.value?.length??liveFollow.value?.people?.length??null):liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
 const livePresence=computed(()=>!ready.value?'待开始':!running.value?'已暂停':currentPeopleCount.value===null?'待判断':currentPeopleCount.value?'有人':'无人')
 const absenceRows=computed<any[]>(()=>[...(activeZone.value?.absences||[]),...(activeZone.value?.openAbsence?[activeZone.value.openAbsence]:[])].slice(-6).reverse())
 const recentEvents=computed<any[]>(()=>[...(result.value?.events||[]),...(result.value?.candidateEvents||[])].sort((a,b)=>b.time-a.time).slice(0,6))
 // 原时刻签名框可直接显示；超过原帧短窗口后，必须有当前纹理证据才能继续跟随。
-const visiblePeople=computed<any[]>(()=>currentLocation.value?.people||(source.value==='File'&&trustedPeople.value!==null?trustedPeople.value.map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[]))
-const currentFrameFresh=computed(()=>trustedPeople.value!==null)
+const visiblePeople=computed<any[]>(()=>serverTrackingMode.value?(running.value?trackingRows.value.people:[]):currentLocation.value?.people||(source.value==='File'&&trustedPeople.value!==null?trustedPeople.value.map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[]))
+const currentFrameFresh=computed(()=>serverTrackingMode.value?!!trackingFrame.value:trustedPeople.value!==null)
 // 同一当前脸已经由真实人员跟随显示时避免重复框；快脸结果不反向参与人数计算。
 const quickFaces=computed<any[]>(()=>{
+ if(serverTrackingMode.value)return running.value?trackingRows.value.faces:[]
  if(!running.value||Math.abs(clock.value-(fastFaceFollowing.value?.time??-100))>=FOLLOW_LIMITS.freshSeconds)return []
  return (fastFaceFollowing.value?.people||[]).filter((face:any)=>!visiblePeople.value.some((person:any)=>{
   if(!(person.displayFaceVerified||person.faceBox))return false
@@ -516,10 +555,10 @@ function behaviorMetric(kind:string){
   if(!known.length)return {value:'待判断',detail:`原帧 ${stamp} · 细节不足`,count:0}
   return {value:positive?kind==='helmet'?`${positive}人疑似未戴`:`${positive}人疑似`:kind==='helmet'?'疑似已戴':'本帧未发现',detail:`原帧 ${stamp} · 候选待复核${known.length<rows.length?' · 部分未知':''}${reviewBusy.value?' · 更新中':''}`,count:positive}
 }
-function personLabel(person:any){const name=person.gallerySubjectName||person.subjectName||('未命名人员 '+String(person.id||'').replace(/^T/,''));return name+(person.phoneUse===true?' · 疑似手机':person.helmet===false?' · 疑似未戴帽':'')}
+function personLabel(person:any){if(person.trackingOnly)return '目标 '+String(person.id).slice(0,6);const name=person.gallerySubjectName||person.subjectName||('未命名人员 '+String(person.id||'').replace(/^T/,''));return name+(person.phoneUse===true?' · 疑似手机':person.helmet===false?' · 疑似未戴帽':'')}
 function labelPosition(box:any){const scale=labelScale.value;return {x:Math.max(5*scale,Math.min(box.x*svgSize.value.w,svgSize.value.w-190*scale)),y:Math.max(36*scale,box.y*svgSize.value.h-27*scale)}}
 function cornerPath(box:any){const x=box.x*svgSize.value.w,y=box.y*svgSize.value.h,w=box.w*svgSize.value.w,h=box.h*svgSize.value.h,a=Math.min(12*labelScale.value,w*.35,h*.25);return `M${x},${y+a}v${-a}h${a} M${x+w-a},${y}h${a}v${a} M${x+w},${y+h-a}v${a}h${-a} M${x+a},${y+h}h${-a}v${-a}`}
-function resetLocal(){clearVisual();frameCapture.reset();captureBudget.reset();latestBehavior.value=null;reviewError.value='';sceneMoving.value=false;serverFrameValid.value=false}
+function resetLocal(){samplingState.value='Idle';clearVisual();frameCapture.reset();captureBudget.reset();latestBehavior.value=null;reviewError.value='';sceneMoving.value=false;serverFrameValid.value=false}
 let drawAnchor:Point|null=null,drawPointer:number|null=null
 function pointAt(event:PointerEvent):Point|null{const s=stage.value;if(!s)return null;const rect=s.getBoundingClientRect(),style=overlayStyle.value,w=parseFloat(style.width||'0'),h=parseFloat(style.height||'0');if(!w||!h)return null;const x=(event.clientX-rect.left-parseFloat(style.left||'0'))/w,y=(event.clientY-rect.top-parseFloat(style.top||'0'))/h;return x>=0&&x<=1&&y>=0&&y<=1?{x,y}:null}
 function rectangle(a:Point,b:Point){const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x),y1=Math.min(a.y,b.y),y2=Math.max(a.y,b.y);return [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]}
@@ -532,21 +571,21 @@ function finishZone(){
 }
 function removeZone(id:string){closeCurrentSession();rules.value.zones=withDefaultMonitoringRules({...rules.value,zones:rules.value.zones.filter(z=>z.id!==id)}).zones;session='';result.value=null;resetLocal()}
 function resetToWholeFrame(){rules.value=withDefaultMonitoringRules({...rules.value,zones:[]}) as any;selectedZone.value='whole-frame';message.value='已恢复全画面巡检，无需画区。'}
-function pause(){stopFastFaces();timelinePauseExpected=false;timelineGate.reset();timelineWaiting.value=false;timelineReviewer.cancel();timeline.cancel();pendingMediaStart=null;if(analysisHold.held)playing.value=false;analysisHold.cancel();resumeAfterSeek=null;playback.invalidate();running.value=false;clearTimeout(timer);clearVisual();runGeneration++;controller?.abort();controller=null;reviewController?.abort();reviewController=null;reviewBusy.value=false;discontinuity=true;serverFrameValid.value=false;frameCapture.reset()}
+function pause(){stopFastFaces();timelinePauseExpected=false;timelineGate.reset();timelineWaiting.value=false;timelineReviewer.cancel();timeline.cancel();pendingMediaStart=null;if(analysisHold.held)playing.value=false;analysisHold.cancel();resumeAfterSeek=null;playback.invalidate();running.value=false;samplingState.value='Idle';clearTimeout(timer);clearVisual();runGeneration++;controller?.abort();controller=null;reviewController?.abort();reviewController=null;reviewBusy.value=false;discontinuity=true;serverFrameValid.value=false;frameCapture.reset()}
 async function start(){
   pendingMediaStart=null
   if(!ready.value)return
   if(historySummary.value){historySummary.value=null;historySession.value='';result.value=null;resetLocal()}
   // 启动意图在等待渲染前编号；暂停会递增同一代次，迟到的 nextTick 不能重新开启识别。
   const op=operation,generation=++runGeneration;error.value='';settings.value=false;if(!rules.value.zones.length)rules.value=withDefaultMonitoringRules(rules.value) as any
-  await nextTick();if(op!==operation||generation!==runGeneration||disposed)return;running.value=true;captureBudget.reset()
-  if(remoteMedia.value&&accuracyPlayback.value){timelinePauseExpected=!video.value?.paused;playback.pause();playing.value=false}else if(!await playSafely(op,()=>running.value&&generation===runGeneration)){if(op===operation&&generation===runGeneration)pause();return}
+  await nextTick();if(op!==operation||generation!==runGeneration||disposed)return;running.value=true;samplingState.value='Idle';captureBudget.reset()
+  if(remoteMedia.value&&accuracyPlayback.value&&!serverTrackingMode.value){timelinePauseExpected=!video.value?.paused;playback.pause();playing.value=false}else if(!await playSafely(op,()=>running.value&&generation===runGeneration)){if(op===operation&&generation===runGeneration)pause();return}
   if(op!==operation||disposed||!running.value||generation!==runGeneration)return
-  tickVisual()
   message.value='正在开启实时识别，默认巡检整个画面。'
-  try{await checkService();if(op!==operation||!running.value||generation!==runGeneration)return;if(!capabilities.value?.detectorReady)throw Error(serviceError.value||'识别服务正在连接，请稍后重试');await ensureSession();if(op!==operation||generation!==runGeneration)return;serverOnline.value=true;startFastFaces();if(remoteMedia.value){if(edge.value==='platform'||capabilities.value?.timelineTransport!=='direct')throw Error('可信录像时间轴需要已登记的 HTTPS 直连服务');timelineGate.start(accuracyPlayback.value?'accurate':'preview');timeline.start(remoteMedia.value,session);void syncTimelinePlayback();startTimelineFrames()}else schedule()}catch(e){if(op===operation&&generation===runGeneration){serverOnline.value=false;pause();error.value=(e as Error).message+'；可打开“服务设置”检测连接。'}}
+  try{await checkService();if(op!==operation||!running.value||generation!==runGeneration)return;if(!capabilities.value?.detectorReady)throw Error(serviceError.value||'识别服务正在连接，请稍后重试');await ensureSession();if(op!==operation||generation!==runGeneration)return;serverOnline.value=true;startFastFaces();tickVisual();if(remoteMedia.value){if(edge.value==='platform'||capabilities.value?.timelineTransport!=='direct')throw Error('可信录像时间轴需要已登记的 HTTPS 直连服务');timelineGate.start(!serverTrackingMode.value&&accuracyPlayback.value?'accurate':'preview');timeline.start(remoteMedia.value,session);void syncTimelinePlayback();startTimelineFrames()}else schedule()}catch(e){if(op===operation&&generation===runGeneration){serverOnline.value=false;pause();error.value=(e as Error).message+'；可打开“服务设置”检测连接。'}}
 }
 
+watch(serverTrackingMode,()=>{if(running.value){stopFastFaces();clearVisual();startFastFaces();tickVisual()}})
 watch(accuracyPlayback,()=>{if(remoteMedia.value&&running.value)void syncTimelinePlayback()})
 watch(source,()=>{stopMedia();if(source.value==='Gateway')void loadStreams()})
 watch(remoteMedia,()=>{timelineProgress.value={through:-1,acceptedCount:0,status:'Idle'}},{flush:'sync'})
@@ -556,9 +595,14 @@ watch(settings,async open=>{if(open){void checkService();try{employees.value=(aw
 watch([enableBehavior,enableIdentity,captureFaces,canCaptureFaces],()=>{if(!session&&!running.value)return;const resume=running.value;closeCurrentSession();pause();resetLocal();if(resume)void start()})
 watch(rules,()=>{closeCurrentSession();pause();session='';result.value=null;resetLocal()},{deep:true})
 onMounted(()=>{void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);window.addEventListener('pagehide',stopMedia);video.value?.addEventListener('timeupdate',()=>{if(video.value&&video.value.readyState>=2)clock.value=currentTime()})})
-onUnmounted(()=>{disposed=true;serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
+onUnmounted(()=>{disposed=true;serverTracker.close();trackingCapture.close();serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
 
 </script>
 <style scoped src="./monitor-workbench.css"></style>
 <style scoped src="./monitor-layout.css"></style>
 <style scoped src="./monitor-console.css"></style>
+
+<style scoped>
+.stage.server-tracking-stage>video {opacity:0;pointer-events:none}
+.tracking-picture {position:absolute;display:block;background:#030c14;pointer-events:none}
+</style>
