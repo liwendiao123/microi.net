@@ -270,13 +270,26 @@ namespace Microi.net
         public async Task<DosResult> PutObject(HDFSParam param)
         {
             var clientModel = param.ClientModel;
-            var requiredConfig = new[]
+            var readsPrivateOrigin = param.Preview == true && !param.FileFullPathOrigin.DosIsNullOrWhiteSpace();
+            var needsPrivateBucket = param.Limit == true || readsPrivateOrigin;
+            var needsPublicBucket = param.Limit != true;
+            var storageScope = needsPublicBucket
+                ? (readsPrivateOrigin ? "公有桶+私有原图" : "公有桶")
+                : "私有桶";
+
+            // 只校验本次实际访问的桶，避免另一套未配置的凭据拦截普通上传。
+            // 公有预览仍需从私有桶读取原图；不能以此修复为由把原图改存公有或借用另一桶密钥。
+            var requiredConfig = new List<string>();
+            if (needsPrivateBucket) requiredConfig.AddRange(new[]
             {
                 "AliOssPrivateBucketName", "AliOssPrivateEndpoint",
-                "AliOssPrivateAccessKeyId", "AliOssPrivateAccessKeySecret",
+                "AliOssPrivateAccessKeyId", "AliOssPrivateAccessKeySecret"
+            });
+            if (needsPublicBucket) requiredConfig.AddRange(new[]
+            {
                 "AliOssPublicBucketName", "AliOssPublicEndpoint",
                 "AliOssPublicAccessKeyId", "AliOssPublicAccessKeySecret"
-            };
+            });
             var missingConfig = requiredConfig
                 .Where(name => clientModel == null
                     || clientModel.OsClientModel == null
@@ -288,8 +301,10 @@ namespace Microi.net
                     0,
                     null,
                     "阿里云 OSS 配置不完整；ErrorType=OBJECT_STORAGE_CONFIG_INCOMPLETE；"
+                    + "StorageScope=" + storageScope + "；"
                     + "缺失字段=" + string.Join(",", missingConfig)
-                    + "；解决方案=请在目标租户 SaaS 引擎补齐私有桶与公有桶配置并刷新租户缓存后重试。"
+                    + "；解决方案=请核对目标租户 SaaS 引擎的 HDFS 存储方式；使用阿里云 OSS 时补齐本次所需的"
+                    + storageScope + "配置并刷新租户缓存后重试。"
                 );
             }
             var bucketName = "";
@@ -297,28 +312,32 @@ namespace Microi.net
             OssClient ossClientPrivate = null;
             OssClient ossClient = null;
 
-            var configPrivate = CreateUploadClientConfiguration(param);
-            var configPublic = CreateUploadClientConfiguration(param);
-
-            bucketNamePrivate = clientModel.OsClientModel["AliOssPrivateBucketName"].Val<string>();
-            //这里无需再判断是走内网、还是走外网，因为clientModel.AliOssPrivateEndpoint已经是根据OsClientNetwork=Internet/Internal存储的内网或外网地址
-            ossClientPrivate = new OssClient(clientModel.OsClientModel["AliOssPrivateEndpoint"].Val<string>(),
-                                clientModel.OsClientModel["AliOssPrivateAccessKeyId"].Val<string>(),
-                                clientModel.OsClientModel["AliOssPrivateAccessKeySecret"].Val<string>(),
-                                configPrivate);
-            bucketName = clientModel.OsClientModel["AliOssPublicBucketName"].Val<string>();
-            ossClient = new OssClient(clientModel.OsClientModel["AliOssPublicEndpoint"].Val<string>(),
-                                clientModel.OsClientModel["AliOssPublicAccessKeyId"].Val<string>(),
-                                clientModel.OsClientModel["AliOssPublicAccessKeySecret"].Val<string>(),
-                                configPublic);
             try
             {
+                // Endpoint 已由 SaaS 按当前网络解析；不探测、不切换供应商，也不初始化无关桶。
+                // SDK 初始化也属于本次上传失败边界，不能向调用方抛出未处理异常。
+                if (needsPrivateBucket)
+                {
+                    bucketNamePrivate = clientModel.OsClientModel["AliOssPrivateBucketName"].Val<string>();
+                    ossClientPrivate = new OssClient(clientModel.OsClientModel["AliOssPrivateEndpoint"].Val<string>(),
+                        clientModel.OsClientModel["AliOssPrivateAccessKeyId"].Val<string>(),
+                        clientModel.OsClientModel["AliOssPrivateAccessKeySecret"].Val<string>(),
+                        CreateUploadClientConfiguration(param));
+                }
+                if (needsPublicBucket)
+                {
+                    bucketName = clientModel.OsClientModel["AliOssPublicBucketName"].Val<string>();
+                    ossClient = new OssClient(clientModel.OsClientModel["AliOssPublicEndpoint"].Val<string>(),
+                        clientModel.OsClientModel["AliOssPublicAccessKeyId"].Val<string>(),
+                        clientModel.OsClientModel["AliOssPublicAccessKeySecret"].Val<string>(),
+                        CreateUploadClientConfiguration(param));
+                }
                 // 显式设置普通、压缩与零字节对象的类型，避免依赖供应商 SDK 的默认标签。
                 var metadata = new ObjectMetadata
                 {
                     ContentType = ObjectStorageContentTypes.GetContentType(param.FileFullPath)
                 };
-                if (param.Preview == true && !param.FileFullPathOrigin.DosIsNullOrWhiteSpace())
+                if (readsPrivateOrigin)
                 {
                     //ConfigHelper.GetAppSettings("AliOssImgProcess")
                     var process = string.Format(clientModel.OsClientModel["AliOssImgProcess"].Val<string>(), 780);

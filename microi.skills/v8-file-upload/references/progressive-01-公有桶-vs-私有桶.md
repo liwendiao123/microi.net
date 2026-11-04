@@ -2,8 +2,14 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-file-upload-005 sha256=71cebd2f6946be49188c430c146b9ee923ceb0719fbda4bd3701b40152732cae -->
+<!-- microi-progressive:chunk id=v8-file-upload-005 sha256=4922ff1364f2a9994d7cc47ff224e07c794e382b6f5f44b75b76ae365f7efff1 -->
 ## 公有桶 vs 私有桶
+
+### OSS 配置不完整的诊断
+
+- `OBJECT_STORAGE_CONFIG_INCOMPLETE` 不等于必须购买阿里云。先核对当前生效租户三参数和 SaaS `HDFS`（`Aliyun/MinIO/S3`）；旧库未设置时兼容默认 Aliyun。实际使用其它提供商时，通过既有 SaaS 配置入口修正并刷新缓存，不自动切换存储或借用主租户密钥。
+- 含按桶校验修复的 OSS `PutObject` 仅校验并初始化本次所需桶：普通 `Limit=false/null` 检查 `AliOssPublic*` 四项，`Limit=true` 检查 `AliOssPrivate*` 四项；每组为 `BucketName/Endpoint/AccessKeyId/AccessKeySecret`。只有 `Preview=true` 且有 `FileFullPathOrigin` 时额外读取私有原图；生成公有预览需两组。缺项失败关闭，错误保留 `ErrorType`、`StorageScope` 和字段名，不输出配置值。
+- 旧后端可能把公私两套配置一并报缺。此修复不能生成有效密钥；完整微服务交付包含私有源码和公有编译产物，仍须配置相应两类存储并验证 FileServer/CDN。只完成单桶上传不等于完整发布、回滚或客户验收成功。现有 MCP 发布/上传入口可继续复用，无需改工具签名。
 
 ### 应用商城 ZIP
 
