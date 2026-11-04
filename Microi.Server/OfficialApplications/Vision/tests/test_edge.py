@@ -351,7 +351,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             result=(await self.client.get('/health')).json()
             self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
             self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
-            self.assertEqual(result['nodeVersion'],'1.9.8')
+            self.assertEqual(result['nodeVersion'],'1.9.9')
         with patch.dict(edge.CONFIG,{},clear=True):
             self.assertIsNone((await self.client.get('/health')).json()['model'])
     async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
@@ -367,7 +367,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detected.status_code,200)
             result=detected.json();frame=json.loads(result['observation'])
             self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
-            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.8')
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.9')
             signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
             self.assertEqual(result['signature'],signature(result['observation']))
             review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}

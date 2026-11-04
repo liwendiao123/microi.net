@@ -35,12 +35,13 @@ export function createFaceLocator({createRequest,capture,onResult,onState=(_stat
   return {start,stop};
 }
 
-export function createFaceFrameCapture(makeCanvas=()=>document.createElement('canvas')){
+export function createFaceFrameCapture(makeCanvas=()=>document.createElement('canvas'),longEdge=640){
+  if(![640,1280].includes(longEdge))throw Error('定位采样尺寸无效');
   let canvas=null;
   return {
     async read(video,clock,onSnapshot=(_surface,_time)=>{}){
       if(!video||video.paused||video.readyState<2||!video.videoWidth||!video.videoHeight)return null;
-      canvas??=makeCanvas();const scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
+      canvas??=makeCanvas();const scale=Math.min(1,longEdge/Math.max(video.videoWidth,video.videoHeight));
       canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
       const time=clock();canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);onSnapshot(canvas,time);
       const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('定位采样失败')),'image/jpeg',.78));

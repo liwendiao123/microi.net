@@ -117,6 +117,9 @@ import {runBehaviorJob} from '../behavior-jobs.js'
 import {createTimelineClient} from '../timeline-client.js'
 import {createTimelinePlayback} from '../timeline-playback.js'
 import {createFaceLocator,createFaceFrameCapture} from '../face-locations.js'
+import {createPersonLocator} from '../person-locations.js'
+import {createCurrentReviewer} from '../current-behavior.js'
+import {projectCurrentPeople,currentZonePresence} from '../current-people.js'
 import {createSessionCloser} from '../session-close.js'
 import {createTimelineReviewer} from '../timeline-behavior.js'
 const props=defineProps<{context:MicroiContext}>()
@@ -137,8 +140,13 @@ if(connectionPreference==='platform')edge.value='platform'
 const cameraFacing=ref('environment'),cameraBusy=ref(false),cameraSource=createCameraSource(navigator.mediaDevices),mediaClock=createLiveClock(),captureBudget=createCaptureBudget(),frameCapture=createFrameCapture()
 const serverFrameValid=ref(false)
 const visualFollower=createVisualFollower(),visualSampler=createVisualSampler(),followed=ref<any>(null)
+const currentVisualSampler=createVisualSampler(undefined,1280)
 const fastFaceFollower=createVisualFollower(),fastFaceCapture=createFaceFrameCapture(),fastFaceFollowing=ref<any>(null)
 let fastFaceSession=''
+const currentPersonCapture=createFaceFrameCapture(()=>document.createElement('canvas'),1280),currentPersonFrame=ref<any>(null)
+let currentPersonSession=''
+const currentBehavior=ref<any>(null),currentReviewState=ref<any>({status:'Idle'})
+const currentReviewer=createCurrentReviewer({createRequest:timelineRequest,onState:(state:any)=>{currentReviewState.value=state},onResult:(frame:any)=>{currentBehavior.value=frame}})
 let followTimer=0,lastVisualTime=-1,lastVisualAt=0,videoFrameHandle=0,lastSampleTime=-1
 // 播放与模型准确率分开：默认先播放，后台继续使用同一可信模型，不降低阈值或伪造当前框。
 const accuracyPlayback=ref(false),timelineWaiting=ref(false),timelineGate=createTimelinePlayback();let timelineResuming=false,timelinePauseExpected=false
@@ -149,7 +157,7 @@ function closeCurrentSession(){const old=session;session='';if(old)void sessionC
 function timelineRequest(){const target=edge.value;return (path:string,options:any)=>edgeRequest(target,path,{...options,headers:{'Content-Type':'application/json'}})}
 const timelineReviewer=createTimelineReviewer({createRequest:timelineRequest,save:(payload:any)=>mediaAction('ReviewTimeline',payload),onState:(state:any)=>{if(!remoteMedia.value||!running.value)return;reviewBusy.value=['Queued','Running'].includes(state.status);reviewStatus.value=state.status;if(state.status==='Failed'||state.status==='Unavailable')reviewError.value=state.error||'行为模型本帧未就绪，结果未知';else if(state.status==='Queued'||state.status==='Running')reviewError.value=''},onResult:()=>applyTimelineReview(currentTime())})
 function applyTimelineReview(time:number){const review=timelineReviewer.at(time);if(review){latestBehavior.value={...review,time:review.sourceTime};reviewBusy.value=false;reviewError.value=''}else latestBehavior.value=null}
-const timeline=createTimelineClient({behavior:()=>enableBehavior.value,onBehavior:(meta:any)=>timelineReviewer.offer(meta),createRequest:timelineRequest,readWindow:(payload:any)=>mediaAction('ReadWindow',payload),clock:()=>currentTime(),onState:(state:any)=>{
+const timeline=createTimelineClient({behavior:()=>enableBehavior.value&&!(currentPersonSession&&capabilities.value?.currentBehaviorJobsSupported===true),onBehavior:(meta:any)=>timelineReviewer.offer(meta),createRequest:timelineRequest,readWindow:(payload:any)=>mediaAction('ReadWindow',payload),clock:()=>currentTime(),onState:(state:any)=>{
  if(!running.value||!remoteMedia.value)return
  timelineProgress.value={...timelineProgress.value,...state}
  timelineGate.progress(state)
@@ -169,38 +177,54 @@ const faceLocator=createFaceLocator({createRequest:timelineRequest,capture:async
  fastFaceFollower.anchor({time:frame.time,sequence:frame.sequence,people:frame.faces.map((face:any,index:number)=>({id:'face-'+index,box:face.box,faceBox:face.box,faceScore:face.score,evidenceKind:'face'}))},frame.valid)
  fastFaceFollowing.value=fastFaceFollower.read(currentTime())
 }})
+const personLocator=createPersonLocator({createRequest:timelineRequest,behavior:()=>enableBehavior.value&&capabilities.value?.currentBehaviorJobsSupported===true,capture:async()=>{
+ if(!running.value||video.value?.seeking||document.hidden)return null
+ const frame=await currentPersonCapture.read(video.value,()=>currentTime(),(surface:HTMLCanvasElement,time:number)=>{const gray=currentVisualSampler.readCaptured(surface,time);if(gray)visualFollower.push(gray)})
+ return frame?{time:frame.time,image:await fileToBase64(frame.blob as Blob)}:null
+},onResult:(frame:any)=>{
+ currentPersonFrame.value=frame
+ if(!frame){clearBodyVisual();return}
+ visualFollower.anchor(frame,frame.valid);followed.value=visualFollower.read(currentTime())
+ if(frame.valid&&enableBehavior.value&&capabilities.value?.currentBehaviorJobsSupported===true)currentReviewer.offer(frame.meta)
+}})
 // 快脸请求与灰度锚点都取同一张canvas；canvas没有video.readyState，不能走视频采样入口。
 function captureFastFaceSnapshot(surface:HTMLCanvasElement,time:number){const gray=visualSampler.readCaptured(surface,time);if(gray)fastFaceFollower.push(gray)}
 // 录像也能定位实际解码画面的人脸；独立通道只管框，不等待慢人体模型、不写入录像考勤。
-function stopFastFaces(){fastFaceSession='';faceLocator.stop();fastFaceCapture.close()}
-function startFastFaces(){if(session&&fastFaceSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.faceLocationsReady===true&&capabilities.value?.faceLocationsTransport==='direct'){fastFaceSession=session;faceLocator.start(session)}}
+function stopFastFaces(){fastFaceSession='';faceLocator.stop();fastFaceCapture.close();currentPersonSession='';personLocator.stop();currentReviewer.cancel();currentReviewState.value={status:'Idle'};currentPersonCapture.close();currentVisualSampler.close()}
+function startFastFaces(){
+ if(session&&fastFaceSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.faceLocationsReady===true&&capabilities.value?.faceLocationsTransport==='direct'){fastFaceSession=session;faceLocator.start(session)}
+ if(session&&currentPersonSession!==session&&running.value&&edge.value!=='platform'&&capabilities.value?.personLocationsReady===true&&capabilities.value?.personLocationsTransport==='direct'){
+  personLocator.start(session,capabilities.value.personLocationsModel,capabilities.value.personLocationsModelSha256);currentPersonSession=session
+ }
+}
 function sampleVisual(time=currentTime(),pausedRecording=false){
   if(!running.value||!ready.value||document.hidden||(video.value?.paused&&!(pausedRecording&&source.value==='File'&&remoteMedia.value)))return
-  try{const frame=visualSampler.read(video.value,time);if(frame){visualFollower.push(frame);fastFaceFollower.push(frame);if(time!==lastVisualTime){lastVisualTime=time;lastVisualAt=performance.now()}}}catch{visualFollower.reset()}
+  try{const face=visualSampler.read(video.value,time),frame=currentPersonSession?currentVisualSampler.read(video.value,time):face;if(frame){visualFollower.push(frame);if(face)fastFaceFollower.push(face);if(time!==lastVisualTime){lastVisualTime=time;lastVisualAt=performance.now()}}}catch{visualFollower.reset()}
 }
 function tickVisual(){
   clearTimeout(followTimer)
   if(disposed||!running.value||document.hidden)return
   if(source.value==='File'&&remoteMedia.value){startTimelineFrames();return}
   const time=currentTime();sampleVisual(time);clock.value=time
-  followed.value=performance.now()-lastVisualAt<450&&serverOnline.value&&serverFrameValid.value?visualFollower.read(time):null
+  followed.value=performance.now()-lastVisualAt<450&&(currentPersonSession||serverOnline.value&&serverFrameValid.value)?visualFollower.read(time):null
   fastFaceFollowing.value=performance.now()-lastVisualAt<450?fastFaceFollower.read(time):null
   followTimer=window.setTimeout(tickVisual,FOLLOW_LIMITS.intervalMs)
 }
 function clearBodyVisual(){visualFollower.reset();followed.value=null}
-function clearVisual(){clearTimeout(followTimer);if(videoFrameHandle&&video.value?.cancelVideoFrameCallback)video.value.cancelVideoFrameCallback(videoFrameHandle);videoFrameHandle=0;lastSampleTime=-1;clearBodyVisual();fastFaceFollower.reset();fastFaceFollowing.value=null;lastVisualTime=-1;lastVisualAt=0}
+function clearVisual(){clearTimeout(followTimer);if(videoFrameHandle&&video.value?.cancelVideoFrameCallback)video.value.cancelVideoFrameCallback(videoFrameHandle);videoFrameHandle=0;lastSampleTime=-1;currentPersonFrame.value=null;clearBodyVisual();fastFaceFollower.reset();fastFaceFollowing.value=null;lastVisualTime=-1;lastVisualAt=0}
 function applyTimelineFrame(time:number,pausedRecording=false){
   clock.value=time;applyTimelineReview(time)
   // 先给当前真实解码帧取纹理；即使人体首帧还没返回，快脸也必须有当前像素可跟随。
   if(time-lastSampleTime>=FOLLOW_LIMITS.intervalMs/1000){sampleVisual(time,pausedRecording);lastSampleTime=time}
   fastFaceFollowing.value=performance.now()-lastVisualAt<450?fastFaceFollower.read(time):null
+  if(currentPersonSession)followed.value=performance.now()-lastVisualAt<450?visualFollower.read(time):null
   const point=timeline.at(time)
-  if(!point||time>timeline.progress().through+.001||time-point.point.time>1.3){result.value=null;serverFrameValid.value=false;followed.value=null;return}
+  if(!point||time>timeline.progress().through+.001||time-point.point.time>1.3){result.value=null;serverFrameValid.value=false;if(!currentPersonSession)followed.value=null;return}
   // 锚点采样不依赖常规8Hz是否到点；暂停只允许同一已解码录像帧，不推动考勤时间。
   if(time-lastSampleTime>=FOLLOW_LIMITS.intervalMs/1000||point.anchorEligible){sampleVisual(time,pausedRecording);lastSampleTime=time}
   if(point.displayFresh){captureNotice.value=point.point.result.captureStatus==='Completed'?(point.point.result.samplesAdded?'已归档合格人脸；可到对象库命名。':'已匹配本租户私有图库。'):point.point.result.captureStatus==='Unavailable'?'本帧人脸归档不可用，人员定位继续。':point.point.result.captureStatus==='NoEligibleFace'?'本帧没有达到归档质量要求的人脸。':'';result.value=point.point.result;serverFrameValid.value=point.point.valid;serverOnline.value=true}
-  if(point.anchorEligible&&(point.fresh||!visualFollower.read(time)))visualFollower.anchor(point.point.result,point.point.valid)
-  followed.value=serverFrameValid.value?visualFollower.read(time):null
+  if(!currentPersonSession&&point.anchorEligible&&(point.fresh||!visualFollower.read(time)))visualFollower.anchor(point.point.result,point.point.valid)
+  if(!currentPersonSession)followed.value=serverFrameValid.value?visualFollower.read(time):null
 }
 function startTimelineFrames(){
  const v=video.value;if(!v||videoFrameHandle||!running.value||!remoteMedia.value)return
@@ -406,7 +430,7 @@ async function capture(force=false){
     let time=currentTime();if(!force&&Math.abs(time-lastCaptured)<.3)return
     sampleVisual(time)
     let image=''
-    if(!asset){const sample=await frameCapture.read(v,{clock:()=>currentTime(),onSnapshot:(canvas:HTMLCanvasElement,capturedTime:number)=>{const gray=visualSampler.readCaptured(canvas,capturedTime);if(gray)visualFollower.push(gray)}});time=sample.time;sceneMoving.value=source.value==='Camera'&&sample.moving;image=await fileToBase64(sample.blob as Blob)}
+    if(!asset){const sample=await frameCapture.read(v,{clock:()=>currentTime(),onSnapshot:(canvas:HTMLCanvasElement,capturedTime:number)=>{if(!currentPersonSession){const gray=visualSampler.readCaptured(canvas,capturedTime);if(gray)visualFollower.push(gray)}}});time=sample.time;sceneMoving.value=source.value==='Camera'&&sample.moving;image=await fileToBase64(sample.blob as Blob)}
     if(op!==operation||generation!==runGeneration||disposed)return
     controller=new AbortController()
     const frame=await edgeRequest(edge.value,'/detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,time,session,assetId:asset||undefined,sequence:++sequence,discontinuity:discontinuity||sceneMoving.value,behavior:behaviorEnabled.value,identity:enableIdentity.value,consent:enableIdentity.value||(canCaptureFaces.value&&captureFaces.value),captureFaces:canCaptureFaces.value&&captureFaces.value}),signal:controller.signal})
@@ -415,11 +439,11 @@ async function capture(force=false){
     serverOnline.value=true;captureBudget.success()
     if(frame.captureError)captureNotice.value=String(frame.captureError);else if(frame.captureStatus==='Completed')captureNotice.value=frame.samplesAdded?'已归档合格人脸；可到对象库命名。':'正在匹配本租户人脸图库；相同对象不会重复建档。'
     // 以已发送原帧的时间/sequence建立锚点，逐帧重放缓冲；禁止直接把旧框套到当前图。
-    if(source.value!=='File'){visualFollower.anchor(saved.Result,serverFrameValid.value);followed.value=visualFollower.read(currentTime())}
+    if(source.value!=='File'&&!currentPersonSession){visualFollower.anchor(saved.Result,serverFrameValid.value);followed.value=visualFollower.read(currentTime())}
     if(behaviorEnabled.value)void reviewFrame(image,frame,op)
     clock.value=currentTime();lastCaptured=time;discontinuity=false
     message.value=`已分析 ${duration(time)} · ${frame.elapsedMs}ms/帧${!frame.behaviorModelReady&&enableBehavior.value?' · 行为模型未配置，行为未知':''}`;error.value=''
-  }catch(e){if(op===operation&&generation===runGeneration&&(e as Error).name!=='AbortError'){serverOnline.value=false;serverFrameValid.value=false;clearBodyVisual();captureBudget.fail();fail(e)}}
+  }catch(e){if(op===operation&&generation===runGeneration&&(e as Error).name!=='AbortError'){serverOnline.value=false;serverFrameValid.value=false;if(!currentPersonSession)clearBodyVisual();captureBudget.fail();fail(e)}}
   finally{await analysisHold.release(lease,()=>playSafely(op,()=>running.value&&generation===runGeneration),()=>op===operation&&generation===runGeneration&&frameSeek===seekVersion&&running.value&&!disposed&&!document.hidden);busy.value=false;controller=null;schedule()}
 }
 function onSeek(){stopFastFaces();clearVisual();if(remoteMedia.value){timelineReviewer.cancel();latestBehavior.value=null;reviewError.value='';reviewBusy.value=false;result.value=null;serverFrameValid.value=false;clock.value=currentTime();timeline.seek(clock.value);if(running.value){startFastFaces();void syncTimelinePlayback();startTimelineFrames()}return}const resume=resumeAfterSeek;resumeAfterSeek=null;analysisHold.cancel();seekVersion++;controller?.abort();discontinuity=true;clock.value=currentTime();if(session&&result.value&&clock.value<result.value.time-.1){const old=session;session='';revision=0;sequence=0;void sessionCloser.request(old)}lastCaptured=-1;resetLocal();if(running.value){startFastFaces();tickVisual()}if(resume!==null&&resume===runGeneration&&running.value&&source.value==='File')void playSafely(operation,()=>running.value&&resume===runGeneration)}
@@ -442,7 +466,7 @@ function hostState(e:Event){const state=(e as CustomEvent).detail?.appState;if(s
 // 所有端的人员与行为识别均由节点执行，避免移动浏览器持续占用 GPU/CPU。
 const sceneMoving=ref(false),serverOnline=ref(false),selectedZone=ref('whole-frame'),latestBehavior=ref<any>(null)
 const svgSize=ref({w:1280,h:720})
-const behaviorStamp=computed(()=>reviewError.value?'待恢复':latestBehavior.value?duration(latestBehavior.value.time):reviewBusy.value?'复核中':'')
+const behaviorStamp=computed(()=>currentBehavior.value?`原帧 ${duration(currentBehavior.value.time)}`:currentReviewState.value.status==='DetailInsufficient'?'细节不足':currentReviewState.value.status==='Failed'?'复核失败':['Submitting','Queued','Running'].includes(currentReviewState.value.status)?'当前帧识别中':reviewError.value?'待恢复':latestBehavior.value?duration(latestBehavior.value.time):reviewBusy.value?'复核中':'')
 let runGeneration=0,seekVersion=0,resumeAfterDraw=false
 const labelScale=computed(()=>svgSize.value.w/Math.max(1,parseFloat(overlayStyle.value.width||'0')||stage.value?.clientWidth||640))
 // 人数、叠加框与工位事实共用同一份签名原帧结果。
@@ -450,19 +474,22 @@ const displayResult=computed(()=>result.value)
 // 已绑定员工的工位只能读取节点核验后的统计，端侧匿名人员不能冒充该员工。
 const stationZones=computed<any[]>(()=>rules.value.zones.filter(z=>z.kind==='Workstation').map(zone=>{const source=zone.personId?result.value:displayResult.value;return source?.zones?.find((z:any)=>z.id===zone.id)||{...zone,status:'Unknown',attendance:null,metricKind:zone.personId?'EmployeeAttendance':'Occupancy'};}))
 const activeZone=computed<any>(()=>stationZones.value.find(z=>z.id===selectedZone.value)||stationZones.value[0])
-const stationPresence=computed(()=>sceneMoving.value?'移动巡检':!ready.value?'待开始':!running.value?'已暂停':currentPeopleCount.value===null?'待判断':!currentFrameFresh.value?'待复核':activeZone.value?.status==='Present'?'在岗':activeZone.value?.status==='Absent'?'离岗':'待判断')
+const currentStation=computed(()=>currentZonePresence(currentLocation.value,rules.value.zones.find(zone=>zone.id===activeZone.value?.id)))
+const stationPresence=computed(()=>sceneMoving.value?'移动巡检':!ready.value?'待开始':!running.value?'已暂停':currentStation.value!==null?currentStation.value?'有人在位':'当前无人':currentPeopleCount.value===null?'待判断':!currentFrameFresh.value?'待复核':activeZone.value?.status==='Present'?'在岗':activeZone.value?.status==='Absent'?'离岗':'待判断')
 // 人员数量与工位统计统一读取签名节点结果，端侧小模型不得独立宣布有人。
 const trustedPeople=computed(()=>projectTrustedPeople(result.value,null,clock.value,serverOnline.value,serverFrameValid.value&&(source.value!=='File'||isPlaybackFrameCurrent(result.value?.time,clock.value))))
 // 录像默认连续播放；只在原帧时刻显示签名框，迟到结果不套在当前画面上。实时流由纹理证据跟随。
 const liveFollow=computed(()=>running.value&&serverOnline.value&&serverFrameValid.value&&followed.value?.sequence===result.value?.sequence&&Math.abs(clock.value-followed.value.time)<FOLLOW_LIMITS.freshSeconds?followed.value:null)
 // 快脸与人员空结果冲突时只能撤销“无人”的展示，绝不据脸增加人数或修改签名考勤。
 const freshFaceEvidence=computed(()=>running.value&&Math.abs(clock.value-(fastFaceFollowing.value?.time??-100))<FOLLOW_LIMITS.freshSeconds&&(fastFaceFollowing.value?.people?.length||0)>0)
-const currentPeopleCount=computed<number|null>(()=>{const count=source.value==='File'?(trustedPeople.value?.length??liveFollow.value?.people?.length??null):liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
+// 初次渲染早于异步建会话/节点回执；始终读取响应式帧，不能被普通局部session变量短路缓存空值。
+const currentLocation=computed(()=>running.value?projectCurrentPeople(currentPersonFrame.value,followed.value,clock.value):null)
+const currentPeopleCount=computed<number|null>(()=>{const count=currentLocation.value?currentLocation.value.count:source.value==='File'?(trustedPeople.value?.length??liveFollow.value?.people?.length??null):liveFollow.value?.people?.length??(trustedPeople.value?.length===0?0:null);return count===0&&freshFaceEvidence.value?null:count})
 const livePresence=computed(()=>!ready.value?'待开始':!running.value?'已暂停':currentPeopleCount.value===null?'待判断':currentPeopleCount.value?'有人':'无人')
 const absenceRows=computed<any[]>(()=>[...(activeZone.value?.absences||[]),...(activeZone.value?.openAbsence?[activeZone.value.openAbsence]:[])].slice(-6).reverse())
 const recentEvents=computed<any[]>(()=>[...(result.value?.events||[]),...(result.value?.candidateEvents||[])].sort((a,b)=>b.time-a.time).slice(0,6))
 // 原时刻签名框可直接显示；超过原帧短窗口后，必须有当前纹理证据才能继续跟随。
-const visiblePeople=computed<any[]>(()=>source.value==='File'&&trustedPeople.value!==null?trustedPeople.value.map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[])
+const visiblePeople=computed<any[]>(()=>currentLocation.value?.people||(source.value==='File'&&trustedPeople.value!==null?trustedPeople.value.map((p:any)=>({...p,displayBox:visualBox(p)})):liveFollow.value?.people||[]))
 const currentFrameFresh=computed(()=>trustedPeople.value!==null)
 // 同一当前脸已经由真实人员跟随显示时避免重复框；快脸结果不反向参与人数计算。
 const quickFaces=computed<any[]>(()=>{
@@ -476,14 +503,18 @@ const quickFaces=computed<any[]>(()=>{
 const occupancyDetail=computed(()=>`有效观测期间 · 覆盖 ${percent(displayResult.value?.coverage)}`)
 function shortDuration(value:unknown){if(typeof value!=='number'||!Number.isFinite(value))return '—';const n=Math.max(0,Math.floor(value));return n<60?`${n}秒`:n<3600?`${Math.floor(n/60)}分${n%60}秒`:`${Math.floor(n/3600)}时${Math.floor(n/60)%60}分`}
 function behaviorMetric(kind:string){
-  const rows=(latestBehavior.value?.detections||[]).filter((d:any)=>d.label==='person'),known=rows.filter((d:any)=>typeof d[kind]==='boolean'&&d.behaviorScore>=.8),positive=known.filter((d:any)=>kind==='helmet'?d[kind]===false:d[kind]===true).length
+  const frame=currentBehavior.value||latestBehavior.value,active=currentPersonFrame.value&&capabilities.value?.currentBehaviorJobsSupported===true,state=active?currentReviewState.value:null
+  const rows=(frame?.detections||[]).filter((d:any)=>d.label==='person'),known=rows.filter((d:any)=>typeof d[kind]==='boolean'&&d.behaviorScore>=.8),positive=known.filter((d:any)=>kind==='helmet'?d[kind]===false:d[kind]===true).length
   if(!enableBehavior.value)return {value:'未开启',detail:'可在设置中开启',count:0}
   if(!behaviorService.value.ready)return {...behaviorService.value,count:0}
+  if(state?.status==='DetailInsufficient'&&!frame)return {value:'细节不足',detail:`${duration(state.sourceTime)} · 需更近画面`,count:0}
+  if(state?.status==='Failed'&&!frame)return {value:'复核失败',detail:state.error,count:0}
+  if(state&&['Submitting','Queued','Running'].includes(state.status)&&!frame)return {value:state.status==='Queued'?'排队中':'识别中',detail:`${duration(state.sourceTime)} · 当前原帧`,count:0}
   if(reviewError.value)return {value:'复核失败',detail:'打开服务设置查看原因',count:0}
   if(!rows.length)return {value:reviewBusy.value?(reviewStatus.value==='Queued'?'排队中':'复核中'):'待识别',detail:ready.value?'候选复核 · 结果需确认':'开始后自动监测',count:0}
-  const stamp=duration(latestBehavior.value.time)
-  if(!known.length)return {value:'待判断',detail:`${stamp} · 细节不足`,count:0}
-  return {value:positive?kind==='helmet'?`${positive}人疑似未戴`:`${positive}人疑似`:kind==='helmet'?'疑似已戴':'本帧未发现',detail:`${stamp} · 候选待复核${known.length<rows.length?' · 部分未知':''}${reviewBusy.value?' · 更新中':''}`,count:positive}
+  const stamp=duration(frame.time)
+  if(!known.length)return {value:'待判断',detail:`原帧 ${stamp} · 细节不足`,count:0}
+  return {value:positive?kind==='helmet'?`${positive}人疑似未戴`:`${positive}人疑似`:kind==='helmet'?'疑似已戴':'本帧未发现',detail:`原帧 ${stamp} · 候选待复核${known.length<rows.length?' · 部分未知':''}${reviewBusy.value?' · 更新中':''}`,count:positive}
 }
 function personLabel(person:any){const name=person.gallerySubjectName||person.subjectName||('未命名人员 '+String(person.id||'').replace(/^T/,''));return name+(person.phoneUse===true?' · 疑似手机':person.helmet===false?' · 疑似未戴帽':'')}
 function labelPosition(box:any){const scale=labelScale.value;return {x:Math.max(5*scale,Math.min(box.x*svgSize.value.w,svgSize.value.w-190*scale)),y:Math.max(36*scale,box.y*svgSize.value.h-27*scale)}}
@@ -525,7 +556,7 @@ watch(settings,async open=>{if(open){void checkService();try{employees.value=(aw
 watch([enableBehavior,enableIdentity,captureFaces,canCaptureFaces],()=>{if(!session&&!running.value)return;const resume=running.value;closeCurrentSession();pause();resetLocal();if(resume)void start()})
 watch(rules,()=>{closeCurrentSession();pause();session='';result.value=null;resetLocal()},{deep:true})
 onMounted(()=>{void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);window.addEventListener('pagehide',stopMedia);video.value?.addEventListener('timeupdate',()=>{if(video.value&&video.value.readyState>=2)clock.value=currentTime()})})
-onUnmounted(()=>{disposed=true;serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
+onUnmounted(()=>{disposed=true;serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
 
 </script>
 <style scoped src="./monitor-workbench.css"></style>

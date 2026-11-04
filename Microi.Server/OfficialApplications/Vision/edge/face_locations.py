@@ -30,6 +30,11 @@ def finite(value, low, high):
 
 
 class FaceLocations:
+    protocol = PROTOCOL
+    model = MODEL
+    action = 'LocateFaces'
+    max_edge = 640
+
     def __init__(self, config, detect, node_version):
         self.config = config
         self.detect = detect
@@ -43,13 +48,16 @@ class FaceLocations:
         try:
             raw = base64.b64decode(encoded, validate=True)
             with Image.open(BytesIO(raw)) as header:
-                if header.format not in ('JPEG', 'PNG') or not 16 <= min(header.size) or max(header.size) > 640:
+                if header.format not in ('JPEG', 'PNG') or not 16 <= min(header.size) or max(header.size) > self.max_edge:
                     raise ValueError()
             image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-            if image is None or max(image.shape[:2]) > 640:
+            if image is None or max(image.shape[:2]) > self.max_edge:
                 raise ValueError()
         except (ValueError, OSError, Image.DecompressionBombError):
-            raise FaceLocationError(400, '定位帧须为长边不超过640像素的有效图片') from None
+            raise FaceLocationError(400, f'定位帧须为长边不超过{self.max_edge}像素的有效图片') from None
+        return self.locations(image)
+
+    def locations(self, image):
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         usable = float(gray.std()) > 2 and cv2.Laplacian(gray, cv2.CV_32F).var() > 3
         faces = self.detect(image) if usable else []
@@ -101,13 +109,13 @@ class FaceLocations:
                 if isinstance(error, asyncio.CancelledError):
                     raise error
                 raise FaceLocationError(504, '本次人脸定位超时') from None
-            data = {'protocol': PROTOCOL, 'action': 'LocateFaces', 'owner': str(owner),
+            data = {'protocol': self.protocol, 'action': self.action, 'owner': str(owner),
                     'tenant': self.config['tenant'], 'session': body['session'], 'sequence': body['sequence'],
                     'time': body['time'], 'wallTimeMs': round(time.time() * 1000), 'frameId': secrets.token_hex(16),
-                    'imageSha256': hashlib.sha256(body['image'].encode()).hexdigest(), 'model': MODEL,
+                    'imageSha256': hashlib.sha256(body['image'].encode()).hexdigest(), 'model': self.model,
                     'nodeVersion': self.node_version, 'elapsedMs': round((time.monotonic() - started) * 1000), **result}
             raw = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-            signature = base64.b64encode(hmac.new(self.config['signing_key'].encode(), (PROTOCOL+'\n'+raw).encode(), hashlib.sha256).digest()).decode()
+            signature = base64.b64encode(hmac.new(self.config['signing_key'].encode(), (self.protocol+'\n'+raw).encode(), hashlib.sha256).digest()).decode()
             return {**data, 'observation': raw, 'signature': signature}
 
     async def close(self):

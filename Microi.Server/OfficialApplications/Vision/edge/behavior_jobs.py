@@ -98,6 +98,8 @@ class BehaviorJobs:
                  'assurance': 'Candidate', 'validationStatus': 'Unvalidated',
                  'model': row['model'], 'modelDigest': row['digest']}
         original=json.loads(row['original'])
+        if original.get('action')=='CurrentFrame':
+            value.update(kind='CurrentFrame',sourceModel=original['model'],sourceFrameId=original['frameId'],sourceImageSha256=original['imageSha256'],originalObservationSha256=row['fingerprint'])
         if original.get('action')=='TimelineFrame':
             value.update({key:original[key] for key in ('assetId','objectId','sourceSha256','generation','rulesSha256')})
             value.update(sourceModel=original['model'],originalObservationSha256=row['fingerprint'])
@@ -140,7 +142,7 @@ class BehaviorJobs:
             frame = json.loads(original)
             stamp = frame.get('wallTimeMs')
             if (not isinstance(frame, dict) or frame.get('owner') != str(owner)
-                    or frame.get('tenant') != self.config['tenant'] or frame.get('action') not in (None,'TimelineFrame')
+                    or frame.get('tenant') != self.config['tenant'] or frame.get('action') not in (None,'TimelineFrame','CurrentFrame')
                     or type(stamp) not in (int, float) or not math.isfinite(stamp)
                     or abs(self.clock() * 1000 - stamp) > 120000
                     or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', str(frame.get('session', '')))
@@ -156,6 +158,11 @@ class BehaviorJobs:
                         or not isinstance(frame.get('model'),str)
                         or type(frame.get('requestedTime')) not in (int,float)
                         or not -.0000005<=frame['time']-frame['requestedTime']<=.1500005):raise ValueError()
+            if frame.get('action')=='CurrentFrame':
+                if (not re.fullmatch(r'[a-f0-9]{32}',str(frame.get('frameId','')))
+                        or any(not re.fullmatch(r'[a-f0-9]{64}',str(frame.get(key,''))) for key in ('imageSha256','modelSha256'))
+                        or not isinstance(frame.get('model'),str) or not 1<=len(frame['model'])<=128
+                        or any(type(frame.get(key)) is not int or not 16<=frame[key]<=1280 for key in ('width','height'))):raise ValueError()
         except (ValueError, TypeError, AttributeError):
             raise BehaviorJobError(400, '复核帧归属、时刻或内容无效') from None
         if frame.get('valid') is not True or not any(isinstance(item, dict) and item.get('label') == 'person' for item in frame['detections']):
@@ -212,12 +219,15 @@ class BehaviorJobs:
             raise ValueError('InvalidModelResult')
         if result.get('behaviorDigest') != row['digest'] or result.get('behaviorModel') != row['model']:
             raise BehaviorJobError(503, 'ModelNotReady')
+        if result.get('reviewedPeople',0)==0 and result.get('behaviorErrorCode'):
+            raise BehaviorJobError(503,result['behaviorErrorCode'])
         completed = round(self.clock() * 1000)
         timeline=frame.get('action')=='TimelineFrame'
-        frame.update(action='ReviewTimeline' if timeline else 'Review', detections=result['detections'], sourceCapturedAt=frame['wallTimeMs'],
+        current=frame.get('action')=='CurrentFrame'
+        frame.update(action='ReviewTimeline' if timeline else 'ReviewCurrent' if current else 'Review', detections=result['detections'], sourceCapturedAt=frame['wallTimeMs'],
                      wallTimeMs=completed, completedAt=completed, behaviorAssurance='Candidate',
                      validationStatus='Unvalidated', behaviorJobId=row['id'], behaviorModel=row['model'], behaviorDigest=row['digest'])
-        if timeline:frame['originalObservationSha256']=row['fingerprint']
+        if timeline or current:frame['originalObservationSha256']=row['fingerprint']
         # No caller, model response, or config flag can upgrade this candidate endpoint.
         frame.pop('validationReceiptId', None)
         observation = json.dumps(frame, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
@@ -260,8 +270,9 @@ class BehaviorJobs:
                 self._finish(row['id'], 'Cancelled', 'NodeStopped' if self._closing else 'CancelledByOwner')
                 if self._closing:
                     break
-            except BehaviorJobError:
-                self._finish(row['id'], 'Failed', 'ModelNotReady')
+            except BehaviorJobError as error:
+                code=str(error)
+                self._finish(row['id'], 'Failed', code if code in ('ModelChanged','ModelNotReady','ReviewTimedOut','ResponseInvalid') else 'ReviewFailed')
             except Exception:
                 # Exception text may contain URLs, credentials or model output. Never expose it.
                 self._finish(row['id'], 'Failed', 'ReviewFailed')

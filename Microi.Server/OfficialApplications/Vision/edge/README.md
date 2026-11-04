@@ -1,6 +1,10 @@
 # 视觉巡检节点
 
 节点承担媒体上传、受控转码、人员检测、经授权的人脸特征和异步行为复核。
+
+开发候选 1.9.9（未正式部署）：当前定位使用独立 `/person-locations`，配置 `current_person_model` 为已登记 YOLOX-S；行为通过当前原帧缓存引用自动进入 `/current-behavior-jobs`，已有 `/behavior-jobs/{id}` 读取/取消。返回 `ReviewCurrent / Candidate / Unvalidated`，仅用于带原时刻的候选提示，不提交平台历史考勤或身份。没有清晰人体细节时返回 `DetailInsufficient`；CPU 复核超时明确返回 `ReviewTimedOut`，不能伪装成完成或正常。两项接口仍需原 DiyToken、租户和已登记来源。
+
+Linux 使用 `imageio-ffmpeg==0.8.0` 的更新二进制。旧 0.6.0 捆绑 FFmpeg 的 MPEG-TS 输入崩溃已在实际容器重现，升级后同一重封装用例通过；上游说明见 [imageio-ffmpeg #126](https://github.com/imageio/imageio-ffmpeg/issues/126)。当前模型精度、连续全员跟随、手机温控及 NAS 部署仍须分别验收。
 区域、员工/邀请、离岗、考勤和报告事实保存在当前租户的接口引擎中。
 原有 Microi.Vision 图片/样本匹配链路继续独立工作。
 
@@ -162,6 +166,14 @@ CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用�
 
 只有配置中列出的 Ready 媒体可共享，不遍历全库、不自动公开客户素材。NAS迁移仅由运维导入指定示例的 analysis/playback 文件和校验索引，保留 asset ID 与 owner，不复制整库、密钥或人脸资料。原始录像向 FileServerBak 公有桶的备份是独立、明确授权的操作，不能把上述登录播放票据当作原片已公开的证据。
 
+
+## 当前画面人体定位候选（节点 1.9.9，尚未正式发布）
+
+`current_person_model` 是节点只读 JSON 中的可选模型路径，不是 API 环境变量，也不接受浏览器指定路径。`/person-locations` 只接受登记直连节点上的现有 DiyToken，长边最多 1280 像素、1MiB、单在途且繁忙立即 429。独立 ORT 实例使用两个 CPU 线程，避免排在原 RF 历史推理锁后面。
+
+`VisionPersonLocations/1` 绑定 owner、tenant、session、sequence、time、原图 SHA 和模型 SHA，只返回人体框、质量与独立签名。不包含员工身份、行为或考勤，不写图库；前端依赖同帧灰度纹理继续跟随，失去证据后清除。未启用、无效或过期结果不能变成无人。
+
+白名单模型的 `accuracyValidated=false` 是未验收基线；新场景权重不得只填写一个摘要便加载。候选模型须先冻结来源、许可、训练/留出分组，按实际精度和目标 CPU 时延决定是否登记。当前源码候选不证明 NAS 已升级，也不证明安全帽、使用手机或拍摄已经可用。
 
 ## 可信时间轴与独立快脸定位
 

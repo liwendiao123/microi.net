@@ -15,3 +15,5 @@
 !timeline_behavior.py
 !timeline_faces.py
 !face_locations.py
+!person_locations.py
+!current_behavior.py

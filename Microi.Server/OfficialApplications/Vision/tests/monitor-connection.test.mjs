@@ -13,7 +13,7 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior'])actual[name]=await import('../src/'+name+'.js')
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();await vue.nextTick()}
 
 function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory}={}){
@@ -31,8 +31,8 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   if(name.endsWith('.vue'))return {default:{render:()=>vue.h('svg',{'aria-hidden':'true'})}}
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
-  if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:()=>module.createVisualSampler(canvasFactory)}
-  if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:()=>module.createFaceFrameCapture(canvasFactory)}
+  if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:(_makeCanvas,longEdge)=>module.createVisualSampler(canvasFactory,longEdge)}
+  if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:(_makeCanvas,longEdge)=>module.createFaceFrameCapture(canvasFactory,longEdge)}
   return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:'iPhone'})}:module
  },window:{sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout,performance,console}
  vm.runInNewContext(compiled,context,{filename:'MonitorPage.connection-test.js'})
@@ -487,6 +487,28 @@ test('recording pixels feed the face follower before any slow body timeline fram
   assert.equal(p.state.quickFaces.value.length,1);assert(p.state.quickFaces.value[0].displayBox.x>box.x)
   assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.result.value,null)
   p.state.clearVisual();assert.equal(p.state.quickFaces.value.length,0)
+ }finally{p.close()}
+})
+
+test('actual cockpit follows current people at minute15 while historical timeline is still empty, without inventing attendance',async()=>{
+ const p=page({canvasFactory:textureCanvas,actionResponse:action=>action==='Create'?{SessionNo:'test-session',Revision:0}:{}});p.mount();await flush();p.state.source.value='File';await flush()
+ const video={paused:true,readyState:2,currentTime:900,videoWidth:160,videoHeight:120,...faceTexture(),pause(){this.paused=true},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.remoteMedia.value={assetId:'a'.repeat(32)}
+  p.state.edge.value='https://nas.example.com:1806';p.state.capabilities.value={personLocationsReady:true,personLocationsTransport:'direct',personLocationsModel:'test-person-model',personLocationsModelSha256:'a'.repeat(64)}
+  assert.equal(p.state.currentLocation.value,null,'initial render precedes asynchronous session and location response')
+  await p.state.ensureSession();p.state.startFastFaces();video.paused=false
+  p.state.applyTimelineFrame(900)
+  const box={x:40/160,y:20/120,w:70/160,h:80/120},frame={time:900,sequence:1,valid:true,people:[{id:'current-0',box,score:.95,locationOnly:true}]}
+  p.state.currentPersonFrame.value=frame;p.state.visualFollower.anchor(frame,true)
+  video.currentTime=900.125;video.gray=faceTexture(2).gray;p.state.applyTimelineFrame(900.125)
+  assert.equal(p.state.result.value,null);assert.equal(p.state.currentPeopleCount.value,1);assert.equal(p.state.visiblePeople.value.length,1)
+  assert.equal(p.state.stationPresence.value,'有人在位');assert.equal(p.state.activeZone.value.attendance,null)
+  video.currentTime=900.375;video.gray=faceTexture(4).gray;p.state.applyTimelineFrame(900.375)
+  assert.equal(p.state.visiblePeople.value.length,1);assert(p.state.visiblePeople.value[0].displayBox.x>box.x)
+  video.currentTime=900.5;video.gray=faceTexture(0,true).gray;p.state.applyTimelineFrame(900.5)
+  assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.currentPeopleCount.value,null)
+  p.state.pause();assert.equal(p.state.currentPersonFrame.value,null)
  }finally{p.close()}
 })
 
