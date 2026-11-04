@@ -493,6 +493,16 @@ namespace Microi.net.Api
             var result = await MicroiEngine.FormEngine.AddFormDataAsync(param);
             return Json(result);
         }
+        /// <summary>按权威配置只读预估自动编号；不占号，保存时重新原子分配。</summary>
+        [HttpPost]
+        [RequiredDosBody]
+        public async Task<JsonResult> PreviewAutoNumbers([FromBody] JObject param)
+        {
+            param = await DefaultParam(param);
+            if (MicroiEngine.FormEngine is not IFormEngineAutoNumberRuntime runtime)
+                return Json(new DosResult(0, null, "当前后端不支持自动编号预估。"));
+            return Json(await runtime.PreviewAutoNumbersAsync(param.ToObject<DiyTableRowParam>()));
+        }
         /// <summary>
         /// 
         /// </summary>

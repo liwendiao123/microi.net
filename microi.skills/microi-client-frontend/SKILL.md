@@ -102,6 +102,11 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 
 ### `diy-form-full.vue`
 
+- 顶部保存/工作流主操作优先于业务按钮和 `workspace-actions` 插槽；记录选择、数量、字段搜索及按钮共用 `--mci-form-toolbar-height`。Page/Dialog/Drawer 与手机分支一起验收，不移动或删除业务 V8 保存链路。
+- 标题和记录选择复用 `field-display-value.js` 的可读标题解析：配置优先后按可见字段顺序兜底，跳过媒体、数值和 Id/GUID/ULID；下拉只用真实显示值，不借用未解析保存键。无合理业务值显示友好序号，禁止截取记录 Id。
+- `form-field-search.js` 提供模糊建议与定位：只展开目标 Tab/分组，先计算未访问 Tab 的运行态归属，再滚动/聚焦当前表单内字段。不得通过搜索恢复权限/V8隐藏字段；切记录、关闭后的旧定位响应作废，不修改业务值。
+- 仅90/95启用额外紧凑留白，覆盖 Banner、FORM SECTION、字段间距、子表标题、折叠和 Tab；其余档位沿常规密度缩放，手机目标仍至少44px。修改运行 `form-workspace-tools.spec.mjs`、`field-display-value.spec.mjs`、`ui-density-presentation.spec.mjs`，再做真实几何与主题验收；静态回归不等于截图通过。
+
 - TableChild 详情的菜单元数据和关联数据请求都要携带完整 `_TableChildAuth`，嵌套子表保留 `Parent` 链；后端 `FormRelatedDataService` 的父记录授权参数也必须转交。不能以隐藏子菜单普遍授予 Read 代替父模块权限、父行范围、配置绑定和子行归属校验。
 
 - 同次打开按服务器、租户、菜单、表、完整授权上下文和打开代次合并菜单请求；初始化失败后的记录回调不重复请求/提示，但主动重试、重开和切记录仍可重试。关闭或切记录后旧响应不得覆盖新状态。
@@ -137,6 +142,12 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 执行字段前端 V8、表单前端 V8、模板 V8。
 - 维护 `FormDiyTableModel`、`OldForm`、`DiyFieldList`。
 - 对外 emit `CallbackSetFormData` 和 `CallbackSetDiyTableModel` 给 `diy-form-full.vue`。
+
+### 草稿箱的归属与异步上下文
+
+`diy-form-full-data.mixin.js` 负责保存、列表和加载草稿，字段快照与恢复复用 `diy-form.vue` 的 `GetDraftData/ApplyVersionData`。列表保留 `SourceTableId`、`Status=Draft`、当前用户固定审计字段 `UserId` 三项过滤；后端填写创建人，前端不传任意用户归属。应用前再次核对归属，不能仅信任列表来源。
+
+请求代次使用可访问、有限的数值状态，不依赖未初始化的下划线属性自增。响应必须同时匹配最新请求与 API、租户、用户、表单、记录、菜单及打开代次；迟到的保存/列表响应不能写入新上下文。失败、异常和拒绝的 Promise 都应结束当前请求的 loading。测试使用真实 Vue 实例和实际子表单快照/恢复方法，覆盖缺少身份、跨上下文迟到响应及 `false/0/空字符串/数组`，不能只把 `data()` 复制到普通对象掩盖代理行为。
 
 ### 前端 V8 上下文不是固定 DTO
 

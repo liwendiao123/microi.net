@@ -191,6 +191,16 @@ MCP 建模只使用：
 但未触碰控件的表单模型保留原始 `NULL`，显式切换才提交 `0/1`；不要为了视觉状态
 设置 `DefaultValue=1` 或在表单加载时回写旧记录。其它 `Switch` 保持原行为。
 
+## 自动编号规则与只读预估
+
+- `AutoNumber` 的数据规则与生成规则使用 Radio：`DataRule='' / NoDeleted`，`CreateRule='' / MaxValueAdd1`。分别表示全部/排除已删除匹配数据，以及匹配记录数/最大编号数字部分加1；不因为改呈现而改变保存值域。
+- `POST /api/FormEngine/PreviewAutoNumbers` 使用当前菜单/表的新增权限和服务器真实Config，只读计算预计值。请求传 `FormEngineKey`、`_SysMenuId`、真实 `FieldIds` 和只含关联列当前值的 `_FormData`；子表保留当前 `_TableChildAuth`。不接受客户端Config覆盖权威规则。
+- 仅展示返回的 `Data.Values[fieldId]` 且必须明确 `IsEstimate=true / Reserved=false`。预计不占号、不保留编号、不写表单，不触发字段V8；保存时重新分配，不能保证预估等于最终值。关联值改变、API/租户上下文变化或卸载后丢弃旧预估；旧版/失败时显示保存时自动生成，不本地猜编号。
+- 含非空前缀或补零位数大于1时，数值列无法原样保存，设计器、预览与保存均应拒绝并说明改为兼容的 `varchar`。先核对现有物理类型、容量、数据和索引，再经表单设计/MCP调整；保留历史编号，不自行SQL或前端转换。只有无前缀且位数为1的纯数值编号可保留数值列。
+- 配置UI和预估实现为 `diy-field-component/diy-autonumber.vue`、`auto-number-preview.js`；回归 `auto-number-preview.spec.mjs` 覆盖只发依赖字段、零占号、数值配置拒绝及真实Vue迟到/卸载边界。源码/单元通过与实际接口、MCP配置回读及保存结果分开记录。
+- 自动编号新旧分配协议不支持混合写节点。升级前暂停相关表的编号写入，排空并停止所有旧 API 节点，确认旧连接的未提交事务已提交或回滚，再启动新节点并验证预估、实际保存与并发分配；客户端升级和旧缓存过期不构成安全证据，不宣称无缝滚动兼容。客户部署另行验证该前置，不自动代客户升级。
+- 同一物理租户/表/列共享未完成事务预留，不按规则、前缀或关联组拆分，防止配置改变或数据库 collation 将大小写值视为同组时重号。不同组并发可能暂时跳号；事务完成后按各组已提交因子计算，不承诺连续无缺口。不能为了消除跳号回收未知结果或仍活跃事务的预留。
+
 ## 选项字段
 
 `Select`、`MultipleSelect`、`Radio`、`Checkbox` 没有数据源时会显示空选项：
@@ -340,6 +350,8 @@ MCP 建模只使用：
 - `Id`、`CreateTime`、`UpdateTime`、`UserId`、`UserName`、`IsDeleted` 是 DIY 表的正常固定字段。物理列存在时必须有对应 `diy_field` 元数据，不能长期出现在“异常字段修复”列表；`diy_table.DisplayDefaultField` 只控制设计器默认是否显示这些字段，不等于删除元数据。
 - 统一通过平台修复接口或 MCP `microi_repair_audit_fields` 补齐/恢复元数据。修复必须按 `OsClient` 使用共享租约锁，可重复执行，只处理已存在的固定物理列，不借机执行 DDL，并在成功后清理字段缓存。
 - 表格里的创建人、创建时间、修改时间等审计列应与普通字段共用列头高级搜索、权限和格式化逻辑。
+
+- `mci_drafts` 的创建人使用固定审计字段 `UserId`，不能以不存在的 `CreateUser` 查询。草稿箱必须同时限定当前 `SourceTableId`、`Status=Draft` 和当前用户 `UserId`；创建人由后端写入，禁止删除归属条件或由前端冒充。排错先读不含 `Data` 正文的最小元数据，恢复测试仅使用当前用户的草稿，并覆盖 `false`、`0`、空字符串和数组。
 
 ## 验收
 

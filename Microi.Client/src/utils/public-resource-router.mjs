@@ -10,10 +10,10 @@ function key(value) {
   return value;
 }
 const encodeKey = value => value.split('/').map(encodeURIComponent).join('/');
-function plainBase(value, originOnly = false) {
+function plainBase(value, originOnly = false, legacyPrimary = false) {
   if (typeof value !== 'string' || /[\\%?#@\u0000-\u0020\u007f]/.test(value)) throw Error('InvalidPublicBinding');
   const parsed = new URL(value);
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash
+  if ((parsed.protocol !== 'https:' && !(legacyPrimary && parsed.protocol === 'http:')) || parsed.username || parsed.password || parsed.search || parsed.hash
       || (originOnly && parsed.pathname !== '/')) throw Error('InvalidPublicBinding');
   return value.replace(/\/+$/, '');
 }
@@ -44,7 +44,9 @@ function legacyPublicFallback(input, binding) {
     const rawKey = decoratedAt < 0 ? relative : relative.slice(0, decoratedAt);
     const suffix = decoratedAt < 0 ? '' : relative.slice(decoratedAt);
     const objectKey = key(rawKey.split('/').map(part => decodeURIComponent(part)).join('/'));
-    return plainBase(binding?.primaryBase) + '/' + encodeKey(objectKey) + suffix;
+    // Preserve the tenant's existing HTTP FileServer only for the original
+    // public fallback. Verified backup/alias bindings remain HTTPS-only.
+    return plainBase(binding?.primaryBase, false, true) + '/' + encodeKey(objectKey) + suffix;
   } catch { return ''; }
 }
 function identify(input, binding) {

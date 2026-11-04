@@ -83,6 +83,8 @@ if (accepted.Code !== 1) showError(accepted.Msg);
 
 `assetUrl(value)` 继续同步返回兼容地址，不会等待 NAS 路由。需要分流的公有图片、视频或模型在发出首个资源请求之前等待 `resolvePublicResource`；上传元数据明确 `Limit:false` 的 `resolveFileUrl` 也使用同一解析器。普通字符串调用 `resolveFileUrl(value)` 保持旧行为；只有调用方已知道资源是公有时才传 `{private:false}`。对象显式私有、`Limit` 非 `false`、签名 URL 和未知类型不能靠这个选项变成公有资源。
 
+历史租户配置的原始 `FileServer` 主地址兼容 `http://` 和 `https://`。公有相对路径回退时保留其协议、端口及路径前缀，不强行升级 HTTPS，也不改拼 API Base。此兼容只用于已配置的原始主地址：备用绑定、源地址映射和别名仍要求 HTTPS 及对应的校验，不能因为主地址使用 HTTP 就放宽备用路由。私有路径、带凭据地址和危险协议仍按原安全规则拒绝或鉴权取址。
+
 ```js
 // 配置来自当前租户的系统设置；切换租户/API 时同步重新 configure。
 V8.configure({ apiBase, osClient, fileServer, fileServerBak });

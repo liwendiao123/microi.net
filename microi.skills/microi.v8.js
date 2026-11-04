@@ -569,7 +569,7 @@ function installDatePrototypeCompat() {
   }
 }
 
-// BEGIN GENERATED PUBLIC RESOURCE ROUTER; source SHA256 d90207991f19b46429dc21a654e2915e1b4fd6e96f191cede20485d823f3a975
+// BEGIN GENERATED PUBLIC RESOURCE ROUTER; source SHA256 94e9f239a70d003f6513a205d02e5d3dcaf3e80268bb3735523047949518ce9a
 const createSdkPublicResourceClient = (() => {
 // 公有资源路由的纯校验器与实际消费者桥接；私有分支继续走既有授权接口。
 const HASH = /^[a-f0-9]{64}$/;
@@ -583,10 +583,10 @@ function key(value) {
   return value;
 }
 const encodeKey = value => value.split('/').map(encodeURIComponent).join('/');
-function plainBase(value, originOnly = false) {
+function plainBase(value, originOnly = false, legacyPrimary = false) {
   if (typeof value !== 'string' || /[\\%?#@\u0000-\u0020\u007f]/.test(value)) throw Error('InvalidPublicBinding');
   const parsed = new URL(value);
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash
+  if ((parsed.protocol !== 'https:' && !(legacyPrimary && parsed.protocol === 'http:')) || parsed.username || parsed.password || parsed.search || parsed.hash
       || (originOnly && parsed.pathname !== '/')) throw Error('InvalidPublicBinding');
   return value.replace(/\/+$/, '');
 }
@@ -617,7 +617,9 @@ function legacyPublicFallback(input, binding) {
     const rawKey = decoratedAt < 0 ? relative : relative.slice(0, decoratedAt);
     const suffix = decoratedAt < 0 ? '' : relative.slice(decoratedAt);
     const objectKey = key(rawKey.split('/').map(part => decodeURIComponent(part)).join('/'));
-    return plainBase(binding?.primaryBase) + '/' + encodeKey(objectKey) + suffix;
+    // Preserve the tenant's existing HTTP FileServer only for the original
+    // public fallback. Verified backup/alias bindings remain HTTPS-only.
+    return plainBase(binding?.primaryBase, false, true) + '/' + encodeKey(objectKey) + suffix;
   } catch { return ''; }
 }
 function identify(input, binding) {

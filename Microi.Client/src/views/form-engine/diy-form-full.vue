@@ -97,9 +97,6 @@
                         </div>
                     </div>
                     <div class="form-actions diy-form-dialog-actions diy-form-toolbar">
-                        <div v-if="$slots['workspace-actions']" class="diy-form-toolbar__extensions">
-                            <slot name="workspace-actions" :row="CurrentRowModel" :record-id="TableRowId" />
-                        </div>
                         <!-- 工作流：醒目的【发起流程/处理工作】按钮（PageMode 顶部） -->
                         <el-button v-if="ShowWfTopSubmitBtn" size="small" :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" @click="TriggerWfSubmit()">
                             {{ WfTopSubmitBtnText }}
@@ -107,6 +104,9 @@
                         <el-button v-if="FormMode != 'View' && !ShowWfTopSubmitBtn" size="small" :loading="SaveDiyTableCommonLoding" type="primary" :icon="SuccessFilled" @click="SaveDiyTableCommonPage(!IsEmbeddedMode)">
                             {{ $t("Msg.Save") }}
                         </el-button>
+                        <div v-if="$slots['workspace-actions']" class="diy-form-toolbar__extensions">
+                            <slot name="workspace-actions" :row="CurrentRowModel" :record-id="TableRowId" />
+                        </div>
                         <el-dropdown trigger="click" size="small">
                             <el-button size="small">
                                 {{ $t("Msg.More") }}<el-icon class="el-icon--right"><arrow-down /></el-icon>
@@ -156,15 +156,17 @@
                             <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
                         </div>
                         <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
-                            <el-input
-                                v-model.trim="FormFieldSearchKeyword"
+                            <el-autocomplete
+                                v-model="FormFieldSearchQuery"
                                 clearable
                                 :prefix-icon="Search"
                                 placeholder="搜索字段"
                                 aria-label="搜索当前表单字段"
                                 size="small"
-                            />
-                            <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                             :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
                         </div>
                         <el-button v-if="FormMode == 'View' && ShowUpdateBtn && !IsWorkflowReviewContext" size="small" :loading="SaveDiyTableCommonLoding" type="primary" :icon="Edit" @click="GotoEdit()">
                             {{ $t("Msg.Edit") }}
@@ -218,14 +220,16 @@
                             @action="HandleViewAction"
                         />
                         <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
-                            <el-input
-                                v-model.trim="FormFieldSearchKeyword"
+                            <el-autocomplete
+                                v-model="FormFieldSearchQuery"
                                 clearable
                                 :prefix-icon="Search"
                                 placeholder="搜索字段"
                                 aria-label="搜索当前表单字段"
-                            />
-                            <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                             :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
                         </div>
                         <DiyForm
                             v-if="TableId && TableRowId"
@@ -584,15 +588,17 @@
                         <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
                     </div>
                     <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
-                        <el-input
-                            v-model.trim="FormFieldSearchKeyword"
+                        <el-autocomplete
+                            v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
                             placeholder="搜索字段"
                             aria-label="搜索当前表单字段"
                             size="small"
-                        />
-                        <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                         :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
                     </div>
                     <el-button
                         v-if="UseViewSchemaDetail && ShowFormRight() && !diyStore.IsPhoneView"
@@ -622,14 +628,16 @@
                         @action="HandleViewAction"
                     />
                     <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
-                        <el-input
-                            v-model.trim="FormFieldSearchKeyword"
+                        <el-autocomplete
+                            v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
                             placeholder="搜索字段"
                             aria-label="搜索当前表单字段"
-                        />
-                        <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                         :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
                     </div>
                     <DiyForm
                         v-show="!UseViewSchemaDetail"
@@ -1001,15 +1009,17 @@
                         <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
                     </div>
                     <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
-                        <el-input
-                            v-model.trim="FormFieldSearchKeyword"
+                        <el-autocomplete
+                            v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
                             placeholder="搜索字段"
                             aria-label="搜索当前表单字段"
                             size="small"
-                        />
-                        <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                         :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
                     </div>
                     <el-button
                         v-if="UseViewSchemaDetail && ShowFormRight() && !diyStore.IsPhoneView"
@@ -1040,14 +1050,16 @@
                         @action="HandleViewAction"
                     />
                     <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
-                        <el-input
-                            v-model.trim="FormFieldSearchKeyword"
+                        <el-autocomplete
+                            v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
                             placeholder="搜索字段"
                             aria-label="搜索当前表单字段"
-                        />
-                        <span v-if="FormFieldSearchKeyword" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                         :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
+                            <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
+                        </el-autocomplete>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
                     </div>
                     <DiyForm
                         v-show="!UseViewSchemaDetail"
@@ -1410,6 +1422,8 @@ import { sanitizeHtml } from "@/utils/safe-html.js";
 import { resolveV8ButtonVisibility, runV8ButtonVisibilityCode, runV8ButtonVisibilityCodeAsync } from "@/utils/v8-button-visibility";
 import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
 import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
+import { getFormRecordDisplayTitle } from "./field-display-value.js";
+import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
 import {
     diyFormFullCleanupMixin,
     diyFormFullMobileMixin,
@@ -1463,14 +1477,8 @@ export default {
             return !this.UseViewSchemaDetail || this.showDesktopRightPanel;
         },
         FormFieldSearchMatchCount() {
-            const keyword = String(this.FormFieldSearchKeyword || "").trim().toLowerCase();
-            const fields = Array.isArray(this.DiyFieldList) ? this.DiyFieldList : [];
-            if (!keyword) return fields.filter((field) => field && field._isShow !== false).length;
-            return fields.filter((field) => {
-                if (!field || field._isShow === false) return false;
-                return [field.Label, field.Name, field.AsName, field.Description, field.Component]
-                    .some((value) => String(value || "").toLowerCase().includes(keyword));
-            }).length;
+            const form = this.GetActiveFieldForm?.();
+            return getFormFieldSuggestions(form?.DiyFieldList || this.DiyFieldList, this.FormFieldSearchQuery, { tabs: form?.FormTabs, limit: Infinity }).length;
         },
         EffectiveRecordNavigator() {
             const source = this.IsEmbeddedMode
@@ -1621,19 +1629,28 @@ export default {
             const presentation = this.GetFormPresentation();
             const configured = this.EffectiveRecordNavigator.LabelFields
                 || presentation?.RecordSelector?.LabelFields;
-            const names = Array.isArray(configured) && configured.length
-                ? configured
-                : ["Name", "ApiName", "Title", "Label", "PeizhiMC", "SysTitle", "Key", "Account"];
-            for (const name of names) {
-                const field = (this.DiyFieldList || []).find((item) => item && (item.Name === name || item.AsName === name));
-                const candidates = [name, field?.AsName, field?.Name].filter(Boolean);
-                for (const candidate of candidates) {
-                    const value = record[candidate];
-                    if (value !== undefined && value !== null && String(value).trim()) return String(value);
-                }
-            }
+            const title = getFormRecordDisplayTitle(record, configured, this.DiyFieldList || []);
+            if (title) return title;
             const id = this.GetWorkspaceRecordId(record);
-            return id ? "记录 " + id.slice(0, 8) : "";
+            const rows = Array.isArray(this.EffectiveRecordNavigator.Rows) ? this.EffectiveRecordNavigator.Rows : [];
+            const ordinal = Math.max(0, rows.findIndex(row => this.GetWorkspaceRecordId(row) === id)) + 1;
+            return id ? `第 ${ordinal} 条记录` : "";
+        },
+        QueryFormFieldSuggestions(query, callback) {
+            const form = this.GetActiveFieldForm?.();
+            callback(getFormFieldSuggestions(form?.DiyFieldList || this.DiyFieldList, query, { tabs: form?.FormTabs }));
+        },
+        async SelectFormFieldSuggestion(suggestion) {
+            const form = this.GetActiveFieldForm?.();
+            const recordId = this.TableRowId;
+            this.FormFieldSearchQuery = suggestion?.value || "";
+            // 搜索用于定位而不是隐藏其它字段，选择后保留完整表单与原保存链路。
+            this.FormFieldSearchKeyword = "";
+            if (!form) return;
+            const located = await revealFormField(form, suggestion?.fieldId, {
+                isCurrent: () => this.TableRowId === recordId && this.GetActiveFieldForm?.() === form
+            });
+            if (!located && this.TableRowId === recordId) this.DiyCommon.Tips("该字段当前不可定位，请重新选择。", false);
         },
         async SwitchWorkspaceRecord(recordId) {
             const nextId = String(recordId || "").trim();
@@ -1650,6 +1667,7 @@ export default {
             try {
                 this.CloseFormNeedConfirm = false;
                 this.FormFieldSearchKeyword = "";
+                this.FormFieldSearchQuery = "";
                 this.TableRowId = recordId;
                 this.CurrentRowModel = {};
                 this.FormRelatedCounts = { DataLog: 0, DataComment: 0, DataVersion: 0 };
@@ -1963,6 +1981,7 @@ export default {
 
             // 每次打开一条新记录都从完整字段视图开始，避免沿用上一条记录的筛选状态。
             self.FormFieldSearchKeyword = "";
+            self.FormFieldSearchQuery = "";
             self.WebosFormMaximized = false;
             self.WebosFormMinimized = false;
 

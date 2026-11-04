@@ -1,7 +1,12 @@
 <template>
     <!--自动编号-->
-    <el-input v-model="ModelValue" :disabled="true" :placeholder="field.Config.AutoNumberFixed + DiyCommon.Add0(1, field.Config.AutoNumberLength)" @focus="SelectField(field)">
-        <template #suffix><i v-if="!DiyCommon.IsNull(field.Config.TextIcon) && field.Config.TextIconPosition == 'right'" :class="field.Config.TextIcon" /></template>
+    <el-input :model-value="AutoNumberDisplayValue" :disabled="true" :title="AutoNumberPreviewMessage" :placeholder="LoadMode === 'Design' ? field.Config.AutoNumberFixed + DiyCommon.Add0(1, field.Config.AutoNumberLength) : '保存时自动生成'" @focus="SelectField(field)">
+        <template #suffix>
+            <span v-if="AutoNumberPreviewValue" class="mci-auto-number-estimate">预计</span>
+            <span v-else-if="AutoNumberPreviewLoading" class="mci-auto-number-estimate">计算中</span>
+            <el-icon v-else-if="AutoNumberConfigurationError || AutoNumberPreviewError" class="mci-auto-number-warning"><WarningFilled /></el-icon>
+            <i v-if="!DiyCommon.IsNull(field.Config.TextIcon) && field.Config.TextIconPosition == 'right'" :class="field.Config.TextIcon" />
+        </template>
         <template #prefix><i v-if="!DiyCommon.IsNull(field.Config.TextIcon) && field.Config.TextIconPosition == 'left'" :class="field.Config.TextIcon" /></template>
 
         <template v-if="!DiyCommon.IsNull(field.Config.TextApend) && field.Config.TextApendPosition == 'left'" #prepend>{{ field.Config.TextApend }}</template>
@@ -14,6 +19,8 @@
         v-model="configDialogVisible"
         title="自动编号配置"
         width="550px"
+        draggable
+        align-center
         :close-on-click-modal="false"
         destroy-on-close
         append-to-body
@@ -23,6 +30,7 @@
                 <el-input v-model="configForm.AutoNumberFixed" placeholder="如：ORD、INV" />
                 <div class="form-item-tip">编号的固定前缀部分</div>
             </el-form-item>
+            <el-alert v-if="AutoNumberConfigError" :title="AutoNumberConfigError" type="warning" :closable="false" show-icon class="mci-autonumber-config-warning" />
             
             <el-form-item label="默认位数">
                 <el-input-number v-model="configForm.AutoNumberLength" :min="1" :max="20" />
@@ -37,30 +45,32 @@
             </el-form-item>
             
             <el-form-item label="数据规则">
-                <el-select v-model="configForm.DataRule" clearable placeholder="选择数据规则" style="width: 100%">
-                    <el-option label="默认（全部数据）" value="" />
-                    <el-option label="排除已删除数据" value="NoDeleted" />
-                </el-select>
+                <el-radio-group v-model="configForm.DataRule" class="mci-autonumber-rule-options">
+                    <el-radio value="">全部数据</el-radio>
+                    <el-radio value="NoDeleted">排除已删除数据</el-radio>
+                </el-radio-group>
                 <div class="form-item-tip">计算编号时的数据筛选规则</div>
             </el-form-item>
             
             <el-form-item label="生成规则">
-                <el-select v-model="configForm.CreateRule" clearable placeholder="选择生成规则" style="width: 100%">
-                    <el-option label="默认（数据量+1）" value="" />
-                    <el-option label="最大值+1" value="MaxValueAdd1" />
-                </el-select>
+                <el-radio-group v-model="configForm.CreateRule" class="mci-autonumber-rule-options">
+                    <el-radio value="">匹配记录数 + 1</el-radio>
+                    <el-radio value="MaxValueAdd1">最大编号 + 1</el-radio>
+                </el-radio-group>
                 <div class="form-item-tip">新编号的生成方式</div>
             </el-form-item>
         </el-form>
         <template #footer>
             <el-button @click="configDialogVisible = false">取消</el-button>
-            <el-button type="primary" @click="saveConfig">确定</el-button>
+            <el-button type="primary" :disabled="Boolean(AutoNumberConfigError)" @click="saveConfig">确定</el-button>
         </template>
     </el-dialog>
 </template>
 
 <script>
 import _ from "underscore";
+import { WarningFilled } from "@element-plus/icons-vue";
+import { buildAutoNumberPreviewRequest, getAutoNumberConfigurationError, readAutoNumberPreviewValue } from "../auto-number-preview.js";
 export default {
     name: "diy-radio",
     inheritAttrs: false,
@@ -69,6 +79,12 @@ export default {
         return {
             ModelValue: 0,
             LastModelValue: 0,
+            AutoNumberPreviewValue: "",
+            AutoNumberPreviewError: "",
+            AutoNumberPreviewLoading: false,
+            AutoNumberPreviewGeneration: 0,
+            AutoNumberPreviewTimer: null,
+            AutoNumberPreviewDisposed: false,
             // 配置弹窗相关
             configDialogVisible: false,
             configForm: {
@@ -85,6 +101,10 @@ export default {
         event: "ModelChange"
     },
     props: {
+        LoadMode: { type: String, default: "" },
+        SysMenuId: { type: String, default: "" },
+        ParentFormLoadFinish: { type: Boolean, default: true },
+        TableChildAuth: { type: Object, default: null },
         modelValue: {},
         ModelProps: {},
         field: {
@@ -146,6 +166,10 @@ export default {
     },
 
     watch: {
+        AutoNumberPreviewSignature: {
+            immediate: true,
+            handler() { this.ScheduleAutoNumberPreview(); }
+        },
         //radio组件目前有点问题，FormSet赋值并不会触发此事件
         modelValue: function (newVal, oldVal) {
             var self = this;
@@ -161,9 +185,34 @@ export default {
         }
     },
 
-    components: {},
+    components: { WarningFilled },
 
     computed: {
+        AutoNumberConfigurationError() { return getAutoNumberConfigurationError(this.field); },
+        AutoNumberConfigError() {
+            return getAutoNumberConfigurationError({ ...this.field, Config: { ...this.field.Config, AutoNumberFixed: this.configForm.AutoNumberFixed, AutoNumberLength: this.configForm.AutoNumberLength } });
+        },
+        AutoNumberPreviewRequest() {
+            return buildAutoNumberPreviewRequest({
+                field: this.field, fields: this.DiyFieldList, form: this.FormDiyTableModel,
+                table: this.DiyTableModel, tableId: this.TableId,
+                sysMenuId: this.SysMenuId || this.SysMenuModel?.Id,
+                formMode: this.FormMode, loadMode: this.LoadMode,
+                ready: this.ParentFormLoadFinish, tableChildAuth: this.TableChildAuth
+            });
+        },
+        AutoNumberPreviewSignature() {
+            return JSON.stringify({ request: this.AutoNumberPreviewRequest, api: this.DiyCommon?.GetApiBase?.(), tenant: this.DiyCommon?.GetOsClient?.() });
+        },
+        AutoNumberDisplayValue() {
+            const adding = ["Add", "Insert"].includes(this.FormMode) || this.FormDiyTableModel?._IsInTableAdd === true;
+            const empty = this.ModelValue === 0 || this.ModelValue === "0" || this.ModelValue === "" || this.ModelValue == null;
+            return adding && this.LoadMode !== "Design" && empty ? this.AutoNumberPreviewValue : this.ModelValue;
+        },
+        AutoNumberPreviewMessage() {
+            return this.AutoNumberConfigurationError || this.AutoNumberPreviewError
+                || (this.AutoNumberPreviewValue ? "预计编号，不占号；保存时由服务器重新分配，实际编号可能变化。" : "保存时由服务器自动生成编号。");
+        },
         AutoNumberFieldOptions() {
             var self = this;
             return (self.DiyFieldList || []).filter(function (fieldItem) {
@@ -181,7 +230,45 @@ export default {
         });
     },
 
+    beforeUnmount() {
+        this.AutoNumberPreviewDisposed = true;
+        this.AutoNumberPreviewGeneration++;
+        if (this.AutoNumberPreviewTimer) clearTimeout(this.AutoNumberPreviewTimer);
+    },
+
     methods: {
+        ScheduleAutoNumberPreview() {
+            const generation = ++this.AutoNumberPreviewGeneration;
+            if (this.AutoNumberPreviewTimer) clearTimeout(this.AutoNumberPreviewTimer);
+            this.AutoNumberPreviewTimer = null;
+            this.AutoNumberPreviewValue = "";
+            this.AutoNumberPreviewError = "";
+            const request = this.AutoNumberPreviewRequest;
+            this.AutoNumberPreviewLoading = Boolean(request);
+            if (!request || this.AutoNumberPreviewDisposed) return;
+            this.AutoNumberPreviewTimer = setTimeout(() => {
+                this.AutoNumberPreviewTimer = null;
+                this.LoadAutoNumberPreview(request, generation);
+            }, 250);
+        },
+        async LoadAutoNumberPreview(request, generation) {
+            const current = () => !this.AutoNumberPreviewDisposed && generation === this.AutoNumberPreviewGeneration;
+            try {
+                // 只读预估由真实表配置与Add权限决定；结果绝不写ModelValue/表单或触发字段V8。
+                const response = await this.DiyCommon.Http.Post({
+                    Url: "/api/FormEngine/PreviewAutoNumbers",
+                    Headers: { osclient: this.DiyCommon.GetOsClient() },
+                    PostParam: request, ParamType: "json", Timeout: 15
+                });
+                if (!current()) return;
+                this.AutoNumberPreviewValue = readAutoNumberPreviewValue(response, this.field.Id);
+                if (!this.AutoNumberPreviewValue) this.AutoNumberPreviewError = "编号预览暂不可用，保存时由服务器生成。";
+            } catch {
+                if (current()) this.AutoNumberPreviewError = "编号预览暂不可用，保存时由服务器生成。";
+            } finally {
+                if (current()) this.AutoNumberPreviewLoading = false;
+            }
+        },
         Init() {
             var self = this;
             self.ModelValue = self.GetFieldValue(self.field, self.FormDiyTableModel) || 0;
@@ -455,6 +542,10 @@ export default {
         },
         saveConfig() {
             var self = this;
+            if (self.AutoNumberConfigError) {
+                self.DiyCommon.Tips(self.AutoNumberConfigError, false);
+                return;
+            }
             var autoNumberFields = self.NormalizeAutoNumberFields(self.configForm.AutoNumberFields);
             // 保存配置到 field.Config
             self.field.Config.AutoNumberFixed = self.configForm.AutoNumberFixed;
@@ -477,6 +568,12 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.mci-auto-number-estimate { margin-right: 4px; color: var(--el-text-color-secondary); font-size: var(--el-font-size-extra-small, 11px); }
+.mci-auto-number-warning { color: var(--el-color-warning); }
+.mci-autonumber-config-warning { margin-bottom: 12px; }
+.mci-autonumber-rule-options { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.mci-autonumber-rule-options :deep(.el-radio) { margin-right: 0; min-height: 32px; }
+@media (max-width: 767px) { .mci-autonumber-rule-options :deep(.el-radio) { min-height: 44px; } }
 .form-item-tip {
     font-size: 12px;
     color: #909399;

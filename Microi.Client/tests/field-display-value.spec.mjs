@@ -191,3 +191,37 @@ test("empty option objects cannot leak into a form title", function () {
     ];
     assert.equal(getFormRecordDisplayTitle({ Category: {}, Name: "文档1" }, fields, fields), "文档1");
 });
+
+test("record headings skip primary ids, opaque identifiers and numeric fields in column order", () => {
+    const fields = [
+        { Name: "Id", Component: "Text" },
+        { Name: "Opaque", Component: "Text" },
+        { Name: "Amount", Component: "NumberText", Type: "decimal(18,2)" },
+        { Name: "Counter", Component: "Text", Type: "int" },
+        { Name: "BusinessTitle", Component: "Text" }
+    ];
+    const row = { Id: "ordinary-primary-key", Opaque: "01JZ75H0P4ZC99VKV7ZP9Y0XWE", Amount: 600, Counter: 2, BusinessTitle: "项目甲" };
+    assert.equal(getFormRecordDisplayTitle(row, fields, fields), "项目甲");
+    assert.equal(getFormRecordDisplayTitle({ ...row, Opaque: "aeb91a55-9c0e-47e0-94df-a908791c7a80" }, fields, fields), "项目甲");
+});
+
+test("unresolved dropdown storage keys cannot become record headings, but labels remain readable", () => {
+    const fields = [{ Name: "OwnerId", Component: "Select", Config: { SelectSaveField: "Id", SelectLabel: "Name" } }, { Name: "Title", Component: "Text" }];
+    assert.equal(getFormRecordDisplayTitle({ OwnerId: "owner-key", Title: "项目乙" }, fields, fields), "项目乙");
+    assert.equal(getFormRecordDisplayTitle({ OwnerId: "owner-key", OwnerIdName: "张三", Title: "项目乙" }, fields, fields), "张三");
+    assert.equal(getFormRecordDisplayTitle({ OwnerId: { Id: "owner-key", Name: "李四" }, Title: "项目乙" }, fields, fields), "李四");
+    assert.equal(getFormRecordDisplayTitle({ OwnerId: "owner-key", OwnerIdName: "owner-key", Title: "项目乙" }, fields, fields), "项目乙");
+    assert.equal(getFormRecordDisplayTitle({ OwnerId: { Id: "owner-key", Name: "owner-key" }, Title: "项目乙" }, fields, fields), "项目乙");
+});
+
+test("record headings preserve visible fallback order and never borrow hidden field values", () => {
+    const fields = [{ Name: "Id", Component: "Text" }, { Name: "Secret", Component: "Text", _baseIsShow: false }, { Name: "BusinessName", Component: "Text" }];
+    assert.equal(getFormRecordDisplayTitle({ Id: "opaque-key", Secret: "不应显示", BusinessName: "项目丙" }, ["Id"], fields), "项目丙");
+});
+
+test("record headings reject numeric text and opaque fallback values without modifying the row", () => {
+    const fields = [{ Name: "Reference", Component: "Text" }, { Name: "Name", Component: "Text" }];
+    const row = Object.freeze({ Reference: "1200", Name: "" });
+    assert.equal(getFormRecordDisplayTitle(row, fields, fields), "");
+    assert.equal(getFormRecordDisplayTitle({ Reference: "f6f27c40473d4cf2a4ff8657f03fd142" }, fields, fields), "");
+});

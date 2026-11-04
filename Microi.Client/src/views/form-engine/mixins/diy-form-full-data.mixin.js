@@ -286,6 +286,18 @@ export default {
             }
             return fieldForm;
         },
+        GetDraftContextIdentity() {
+            return JSON.stringify([this.DiyCommon?.GetApiBase?.(), this.DiyCommon?.GetOsClient?.(),
+                this.GetCurrentUser?.Id, this.TableId || this.CurrentDiyTableModel?.Id || "",
+                this.TableName || this.CurrentDiyTableModel?.Name || "", this.TableRowId,
+                this.SysMenuId || "", this.FormRelatedGeneration || 0, this._sysMenuCloseGeneration || 0]);
+        },
+        IsCurrentUserDraft(draft) {
+            var tableId = this.TableId || this.CurrentDiyTableModel?.Id;
+            var userId = this.GetCurrentUser?.Id;
+            return !!draft && !!tableId && !!userId && draft.SourceTableId === tableId
+                && draft.UserId === userId && draft.Status === "Draft";
+        },
         GetCurrentDraftSnapshot() {
             var self = this;
             var fieldForm = self.GetDraftFieldFormRef();
@@ -342,12 +354,17 @@ export default {
         },
         async AddDraftData(draftName, snapshot) {
             var self = this;
+            if (!self.GetCurrentUser?.Id) {
+                self.DiyCommon.Tips("当前登录身份尚未就绪，请稍后重试。", false);
+                return;
+            }
             if (!snapshot) {
                 snapshot = self.GetCurrentDraftSnapshot();
             }
             if (!snapshot) return;
             var tableId = self.TableId || (self.CurrentDiyTableModel && self.CurrentDiyTableModel.Id) || "";
             var tableName = self.TableName || (self.CurrentDiyTableModel && self.CurrentDiyTableModel.Name) || "";
+            var identity = self.GetDraftContextIdentity();
             var result = await self.DiyCommon.FormEngine.AddFormData("mci_drafts", {
                 DraftName: draftName || self.GetDraftDefaultName(),
                 SourceTableId: tableId,
@@ -359,7 +376,7 @@ export default {
                 Data: JSON.stringify(snapshot),
                 Remark: ""
             });
-            if (self.DiyCommon.Result(result)) {
+            if (identity === self.GetDraftContextIdentity() && !self._isDestroyed && self.DiyCommon.Result(result)) {
                 if (result.Data && result.Data.Id) {
                     self.CurrentDraftId = result.Data.Id;
                 }
@@ -370,38 +387,55 @@ export default {
         LoadDraftList(openDialog) {
             var self = this;
             var tableId = self.TableId || (self.CurrentDiyTableModel && self.CurrentDiyTableModel.Id) || "";
-            if (self.DiyCommon.IsNull(tableId)) {
-                self.DraftList = [];
-                return;
-            }
-            var token = ++self._DraftLoadToken;
-            self.DraftListLoading = true;
+            var userId = self.GetCurrentUser && self.GetCurrentUser.Id;
+            // Public instance state with a finite first generation also works
+            // when an older caller did not initialize a draft request counter.
+            self.DraftLoadToken = (Number.isSafeInteger(self.DraftLoadToken) ? self.DraftLoadToken : 0) + 1;
+            var token = self.DraftLoadToken;
+            self.DraftList = [];
             if (openDialog === true) {
                 self.ShowDraftDialog = true;
             }
+            if (self.DiyCommon.IsNull(tableId) || self.DiyCommon.IsNull(userId)) {
+                self.DraftListLoading = false;
+                return;
+            }
+            var identity = self.GetDraftContextIdentity();
+            self.DraftListLoading = true;
             var where = [
                 ["SourceTableId", "=", tableId],
-                ["Status", "=", "Draft"]
+                ["Status", "=", "Draft"],
+                // UserId is FormEngine's server-owned creator audit field.
+                ["UserId", "=", userId]
             ];
-            if (self.GetCurrentUser && self.GetCurrentUser.Id) {
-                where.push(["CreateUser", "=", self.GetCurrentUser.Id]);
-            }
-            self.DiyCommon.FormEngine.GetTableData(
-                {
-                    FormEngineKey: "mci_drafts",
-                    _Where: where,
-                    _OrderBy: "CreateTime",
-                    _OrderByType: "DESC"
-                },
-                async function (result) {
-                    if (token !== self._DraftLoadToken) return;
-                    try {
-                        self.DraftList = result && result.Code == 1 && Array.isArray(result.Data) ? result.Data : [];
-                    } finally {
-                        self.DraftListLoading = false;
-                    }
+            var settled = false;
+            var receive = function (result) {
+                if (settled) return;
+                settled = true;
+                if (token !== self.DraftLoadToken) return;
+                try {
+                    if (self._isDestroyed || identity !== self.GetDraftContextIdentity()) return;
+                    self.DraftList = result && result.Code == 1 && Array.isArray(result.Data)
+                        ? result.Data.filter(draft => self.IsCurrentUserDraft(draft)) : [];
+                    if (result && result.Code != 1) self.DiyCommon.Result(result);
+                } finally {
+                    self.DraftListLoading = false;
                 }
-            );
+            };
+            try {
+                var request = self.DiyCommon.FormEngine.GetTableData(
+                    {
+                        FormEngineKey: "mci_drafts",
+                        _Where: where,
+                        _OrderBy: "CreateTime",
+                        _OrderByType: "DESC"
+                    },
+                    receive
+                );
+                if (request && typeof request.catch === "function") request.catch(() => receive({ Code: 0, Msg: "草稿读取失败，请重试。" }));
+            } catch {
+                receive({ Code: 0, Msg: "草稿读取失败，请重试。" });
+            }
         },
         OpenDraftDialog() {
             var self = this;
@@ -421,6 +455,10 @@ export default {
         },
         LoadDraftToForm(draft) {
             var self = this;
+            if (!self.IsCurrentUserDraft(draft)) {
+                self.DiyCommon.Tips("该草稿不属于当前用户或当前表单，请重新打开草稿箱。", false);
+                return;
+            }
             var data = self.ParseDraftData(draft);
             if (!data) return;
             self.CurrentDraftId = draft.Id || "";
