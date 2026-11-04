@@ -30,7 +30,8 @@ test('订单选择客户后完整带出联系人、地址和服务人员', () =>
     ZhuanshuKFDH: '0571-10086',
     ShouhouRY: '售后乙',
     ShouhouRYID: 'after-sales-1',
-    ShouhouRYDH: '13700000000'
+    ShouhouRYDH: '13700000000',
+    ZhuanxiangYSR: '专项验收人', ZhuanxiangYSRID: 'inspector-1', ZhuanxiangYSRDH: '0571-20000'
   })
 
   assert.deepEqual(values, {
@@ -40,7 +41,8 @@ test('订单选择客户后完整带出联系人、地址和服务人员', () =>
     address: '江南大道 1 号', owner: '负责人', ownerId: 'owner-1',
     ownerPhone: '13900000000', serviceAgent: '客服甲', serviceAgentId: 'service-1',
     serviceAgentPhone: '0571-10086', afterSales: '售后乙',
-    afterSalesId: 'after-sales-1', afterSalesPhone: '13700000000'
+    afterSalesId: 'after-sales-1', afterSalesPhone: '13700000000',
+    specialInspector: '专项验收人', specialInspectorId: 'inspector-1', specialInspectorPhone: '0571-20000'
   })
   assert.notEqual(values.city, city, '城市数组应复制，不能修改客户选择器原始行')
 })

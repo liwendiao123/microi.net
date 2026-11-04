@@ -31,7 +31,7 @@
       </view>
       <text class="mci-device-schedule__hint">{{ availability }}</text>
       <view v-if="state.current" class="mci-device-schedule__result">
-        <text>{{ state.current.StateLabel }}</text><text selectable>计划编号：{{ state.commandId }}</text>
+        <text>{{ state.current.StateLabel }}</text><text v-if="state.commandId" selectable>计划编号：{{ state.commandId }}</text>
         <text v-if="state.current.ReceiptConfirmed && !state.current.PlanVerified">设备已回执，计划待回读核对。</text>
       </view>
       <view v-if="state.info.Connection?.Report" class="mci-device-schedule__report">
@@ -95,7 +95,12 @@ export default {
     async refreshStatus() {
       if (!this.allowed || !this.visible || this.state.busy || this.state.loading || !this.session) return
       const session = this.session
-      await session.refresh()
+      const preserveEdits = JSON.stringify(this.days) !== JSON.stringify(this.state.days)
+      await session.refresh({ preserveEdits })
+      if (!preserveEdits && this.session === session) {
+        const workday = this.days.find(day => day.Day <= 5 && day.Mode === 1)
+        if (workday) { this.workdayOn = workday.On; this.workdayOff = workday.Off }
+      }
       if (this.session === session && session.state.active) this.$emit('refresh')
     },
     showNotice(notice) { uni.showModal({ title: notice.title, content: notice.message, showCancel: false, confirmText: '知道了' }) },
@@ -120,7 +125,7 @@ export default {
       const session = this.session
       this.operation = 'query'; this.notice = null
       try {
-        const result = await session.refresh()
+        const result = await session.refresh({ preserveEdits: JSON.stringify(this.days) !== JSON.stringify(this.state.days) })
         if (this.session === session && session.state.active) this.$emit('refresh')
         if (this.session === session && session.state.active && this.visible && result) { this.notice = result; this.showNotice(result) }
       } finally { if (this.session === session) this.operation = '' }

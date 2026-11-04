@@ -18,6 +18,32 @@ function fixture(handler = () => null, options = {}) {
 }
 const confirm = async () => true
 
+test('首次打开带出设备已上报计划；不同账号的只读计划不会复用别人的编号', async () => {
+  const configured = { State: 'Reported', StateLabel: '设备当前已配置计划', CommandId: '', Days: days(), Source: 'device_report', PlanVerified: true }
+  const { session, calls } = fixture(() => ({ Code: 1, Data: { ...info(), CurrentPlan: configured } }))
+  await session.load()
+  assert.deepEqual(session.state.days, days())
+  assert.equal(session.state.commandId, '')
+  assert.equal(session.state.current.Source, 'device_report')
+  assert.deepEqual(calls.map(p => p.Action), ['Inspect'])
+})
+
+test('重开未编辑的计划接纳设备新配置；本地修改和未确认原编号仍保留', async () => {
+  let configured = { ...plan('Reported', { CommandId: '' }), Source: 'device_report' }
+  const { session } = fixture(() => ({ Code: 1, Data: { ...info(), Latest: configured } }))
+  await session.load()
+  configured = { ...configured, Days: days().map(day => day.Day === 1 ? { ...day, On: '09:30' } : day) }
+  await session.refresh({ preserveEdits: false })
+  assert.equal(session.state.days[0].On, '09:30')
+  configured.Days[0].On = '10:00'
+  await session.refresh({ preserveEdits: true })
+  assert.equal(session.state.days[0].On, '09:30')
+  session.state.current = plan('Queued'); session.state.commandId = id; session.state.needsQuery = true
+  await session.refresh({ preserveEdits: false })
+  assert.equal(session.state.commandId, id)
+  assert.equal(session.state.days[0].On, '09:30')
+})
+
 test('重开刷新查询原编号并保留草稿；真实终态解除锁，查询失败不解除', async () => {
   let response = plan('Queued')
   const { session, calls } = fixture(p => ({ Code: 1, Data: p.Action === 'Inspect' ? { ...info(), Latest: response } : response }))

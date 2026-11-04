@@ -61,7 +61,8 @@
         <view class="safe-space"></view>
       </scroll-view>
 
-      <view v-if="canManageDevices" class="bottom-bar">
+      <!-- 暂时隐藏添加入口，保留按钮、权限判断和添加逻辑，便于后续恢复。 -->
+      <view v-if="canManageDevices" v-show="false" class="bottom-bar">
         <view class="add-button" hover-class="add-button--pressed" @tap="addDevices"><image src="/static/xjy/business/shebei.png" mode="aspectFit" /><text>添加售后设备</text></view>
       </view>
 

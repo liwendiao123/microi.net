@@ -785,7 +785,8 @@ function syncNativeFieldOptionState(definition, sourceField) {
   if (!fieldName) return
   const targets = [
     ...(definition.fields || []),
-    ...(definition.groups || []).reduce((rows, group) => rows.concat(group.fields || []), [])
+    ...(definition.groups || []).reduce((rows, group) => rows.concat(group.fields || []), []),
+    ...(definition.relatedGroups || []).reduce((rows, group) => rows.concat(group.fields || []), [])
   ]
   targets.forEach((target) => {
     if (!target || target === sourceField || String(target.Name || '').toLowerCase() !== fieldName) return
@@ -796,12 +797,98 @@ function syncNativeFieldOptionState(definition, sourceField) {
   })
 }
 
+const selectedOptionRequests = new WeakMap()
+
+// 保存键与显示列分离时，只按已保存键补查名称；不加载全部候选、不修改表单值。
+function nativeSelectedKeys(field, form) {
+  const config = field.config || {}
+  const value = parseJson(form[field.Name], form[field.Name])
+  const values = Array.isArray(value) ? value.flat(Infinity) : [value]
+  return [...new Set(values.map((item) => item && typeof item === 'object'
+    ? item[config.SelectSaveField] ?? item.Id ?? item.Key
+    : item).filter((item) => item !== undefined && item !== null && item !== '' &&
+      ['string', 'number', 'boolean'].includes(typeof item)).map(String))]
+}
+
+export async function hydrateNativeSelectedOptions(definition, form = {}, options = {}) {
+  // 续签会轮换 Token，不应因此丢弃同一账号的姓名；账号、租户或角色变更才失效。
+  const identity = () => {
+    const user = getUser() || {}
+    return [V8.ApiBase, V8.OsClient, user.Id, nativeRoleCacheKey(user)].join('\0')
+  }
+  const actor = identity()
+  const tasks = []
+  for (const field of definition?.fields || []) {
+    const config = field.config || {}
+    if (field.visible === false || !['Select', 'MultipleSelect', 'Radio', 'Checkbox', 'Autocomplete'].includes(field.component) ||
+      nativeFieldOptionSource(field) !== 'Sql' || !field.Id || !config.SelectSaveField || !config.SelectLabel ||
+      config.SelectSaveField === config.SelectLabel) continue
+    const keys = nativeSelectedKeys(field, form)
+    const values = keys.filter((key) => !(field.options || []).some((item) =>
+      String(item.value) === key && item.label && String(item.label) !== key))
+    if (!values.length || values.length > 200 || values.some((value) => value.length > 512)) continue
+    // 换记录、改选或联动条件变化后，迟到的姓名不能覆盖当前选择。
+    const dependencies = [...String(config.Sql || '').matchAll(/\$V8\.Form\.([\w\u0080-\uffff]+)\$/g)].map((match) => match[1])
+    const contextKey = () => JSON.stringify([form.Id, dependencies.map((name) => form[name]), config.Sql,
+      config.SelectSaveField, config.SelectLabel, options.menuId, options.tableChildAuth])
+    const context = contextKey()
+    const request = {}
+    selectedOptionRequests.set(field, request)
+    tasks.push({ field, config, keys, values, context, contextKey, request })
+  }
+  // 与平台相同的受控批量协议：每批最多20列、500个键，保留字段、菜单和主子表权限。
+  while (tasks.length) {
+    const batch = []
+    let count = 0
+    while (tasks.length && batch.length < 20 && count + tasks[0].values.length <= 500) {
+      const task = tasks.shift()
+      batch.push(task)
+      count += task.values.length
+    }
+    let result
+    try {
+      result = await withTimeout(post('/api/FormEngine/GetFieldsDataFromBody', {
+        FieldIds: batch.map((task) => task.field.Id),
+        _SelectedValues: Object.fromEntries(batch.map((task) => [task.field.Id, task.values])),
+        _FormData: form,
+        ...metadataAuthorizationParams(options)
+      }, true), options.timeoutMs, '已选项名称加载超时，请重新打开页面')
+    } catch (error) {
+      result = { Code: 0, Msg: error.message || '已选项名称加载失败' }
+    }
+    for (const task of batch) {
+      const { field, config } = task
+      if (actor !== identity() || options.isCurrent?.() === false || selectedOptionRequests.get(field) !== task.request ||
+        task.context !== task.contextKey() || JSON.stringify(task.keys) !== JSON.stringify(nativeSelectedKeys(field, form))) continue
+      const resolved = Number(result?.Code) === 1 && Array.isArray(result.Data)
+        ? result.Data.find((item) => String(item.FieldId) === String(field.Id))?.Result : null
+      if (Number(resolved?.Code) !== 1 || resolved.DataAppend?.SelectedValuesResolved !== true || !Array.isArray(resolved.Data)) {
+        field.optionError = resolved?.Msg || result?.Msg || '已选项名称暂时无法读取'
+        syncNativeFieldOptionState(definition, field)
+        continue
+      }
+      const wanted = new Set(task.values)
+      const labels = normalizeOptions({ ...field, Config: config, Data: resolved.Data }).filter((item) =>
+        wanted.has(String(item.value)) && item.label && String(item.label) !== String(item.value))
+      // 重复键的名称不确定时保留原选择，不能默认使用其它人员的姓名。
+      if (new Set(labels.map((item) => String(item.value))).size !== labels.length) continue
+      const merged = new Map((field.options || []).map((item) => [String(item.value), item]))
+      labels.forEach((item) => merged.set(String(item.value), item))
+      field.options = [...merged.values()]
+      field.Data = field.options.map((item) => item.raw)
+      field.optionError = labels.length === task.values.length ? '' : '部分已选项名称无法读取'
+      syncNativeFieldOptionState(definition, field)
+    }
+  }
+  return definition
+}
+
 export async function hydrateNativeFormOptions(definition, form, options = {}) {
   if (!definition || !Array.isArray(definition.fields)) return definition
-  // zhy: 下拉框改为打开时按需加载，避免成功返回的大型客户SQL结果阻塞编辑页主线程。
+  // 未选值的下拉框仍按需加载；已有保存值必须读取字段自身的数据源，供详情和编辑按键回显名称。
   const fields = definition.fields.filter((field) =>
     OPTION_COMPONENTS.has(field.component) &&
-    (options.eagerDropdowns === true || ['Radio', 'Checkbox'].includes(field.component))
+    (options.eagerDropdowns === true || ['Radio', 'Checkbox'].includes(field.component) || nativeSelectedKeys(field, form).length > 0)
   )
   let cursor = 0
   const worker = async () => {
@@ -841,6 +928,7 @@ export async function hydrateNativeFormOptions(definition, form, options = {}) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, fields.length)) }, worker))
+  await hydrateNativeSelectedOptions(definition, form, options)
   return definition
 }
 
@@ -956,6 +1044,7 @@ export default {
   loadNativeModuleFields,
   scopeNativeFormDefinition,
   applyNativeFormViewDefinition,
+  hydrateNativeSelectedOptions,
   hydrateNativeFormOptions,
   defaultFormData,
   validateNativeForm,

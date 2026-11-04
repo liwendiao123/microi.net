@@ -76,7 +76,9 @@ test('案例册详情及原生表单编辑入口服从菜单编辑权限', async
     readFile(nativeFormUrl, 'utf8')
   ])
   assert.match(casebookSource, /return canEditMenuRecord\(this\.bookMenuId, this\.currentUser\)/)
-  assert.match(nativeFormSource, /mode === 'View' && rowId && canEditRecord && !openSelectorField/)
+  // 查看操作（例如导出）可独立于编辑权限；编辑按钮本身仍必须受权限限制。
+  assert.match(nativeFormSource, /mode === 'View' && rowId && \(canEditRecord \|\| tenantFormPresentation\.viewActions\?\.length\) && !openSelectorField/)
+  assert.match(nativeFormSource, /<button v-if="canEditRecord" class="edit-command"/)
   assert.match(nativeFormSource, /if \(!this\.canEditRecord\)[\s\S]*?当前账号没有编辑权限/)
 })
 

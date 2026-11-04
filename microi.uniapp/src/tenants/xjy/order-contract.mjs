@@ -20,7 +20,8 @@ export function orderCustomerSourceValues(row = {}, cleared = false) {
       'customerId', 'customerName', 'contact', 'contactPhone', 'city', 'address',
       'installationContact', 'installationPhone',
       'owner', 'ownerId', 'ownerPhone', 'serviceAgent', 'serviceAgentId',
-      'serviceAgentPhone', 'afterSales', 'afterSalesId', 'afterSalesPhone'
+      'serviceAgentPhone', 'afterSales', 'afterSalesId', 'afterSalesPhone',
+      'specialInspector', 'specialInspectorId', 'specialInspectorPhone'
     ].map((key) => [key, '']))
   }
   return {
@@ -40,7 +41,10 @@ export function orderCustomerSourceValues(row = {}, cleared = false) {
     serviceAgentPhone: firstValue(row, ['ZhuanshuKFDH']),
     afterSales: firstValue(row, ['ShouhouRY']),
     afterSalesId: firstValue(row, ['ShouhouRYID']),
-    afterSalesPhone: firstValue(row, ['ShouhouRYDH'])
+    afterSalesPhone: firstValue(row, ['ShouhouRYDH']),
+    specialInspector: firstValue(row, ['ZhuanxiangYSR']),
+    specialInspectorId: firstValue(row, ['ZhuanxiangYSRID']),
+    specialInspectorPhone: firstValue(row, ['ZhuanxiangYSRDH'])
   }
 }
 

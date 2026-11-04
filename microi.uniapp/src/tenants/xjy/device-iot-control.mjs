@@ -9,11 +9,11 @@ export const DEVICE_CONTROL_OPERATIONS = [
   { key: 'cooling-off', field: 'IoTControlCoolingOff', label: '关闭制冷', group: '温度控制', icon: 'cool', tone: 'neutral' },
   { key: 'heating-on', field: 'IoTControlHeatingOn', label: '开启制热', group: '温度控制', icon: 'heat', tone: 'warning' },
   { key: 'heating-off', field: 'IoTControlHeatingOff', label: '关闭制热', group: '温度控制', icon: 'heat', tone: 'neutral' },
-  { key: 'filter-reset', field: 'IoTControlFilterReset', label: '滤芯复位', group: '维护操作', icon: 'reset', tone: 'warning', primary: true }
+  { key: 'filter-reset', field: 'IoTControlFilterReset', label: '滤芯复位', group: '维护操作', icon: 'reset', tone: 'warning' }
 ]
 
 // 定时设置是独立计划编辑器，能力由定时接口判断，不能混入即时指令的 Operations 交集。
-const scheduleAction = { key: 'week-schedule', field: 'IoTControlSchedule', label: '每周定时开关机', group: '定时计划', icon: 'status', tone: 'primary', primary: true, editor: true }
+const scheduleAction = { key: 'week-schedule', field: 'IoTControlSchedule', label: '定时开关机', group: '维护操作', icon: 'status', tone: 'primary', editor: true }
 const controlNames = new Set([...DEVICE_CONTROL_OPERATIONS.map(item => item.field.toLowerCase()), scheduleAction.field.toLowerCase(), 'iotcontrolstatus', 'iotcontrolfeedback', 'shuaxiniotkz'])
 export function isDeviceControlField(field = {}) { return controlNames.has(String(field.Name || field.name || '').toLowerCase()) }
 
@@ -47,10 +47,12 @@ export function deviceControlActions(fields = [], descriptor = {}, options = {})
   return [...DEVICE_CONTROL_OPERATIONS, scheduleAction].flatMap(item => {
     const field = fields.find(field => String(field.Name || '').toLowerCase() === item.field.toLowerCase())
     if (!field) return []
+    // 接口逐次回读可见角色；旧页面缓存里的按钮不能扩大服务器本次授权。
+    if (descriptor?.Authorization && !descriptor.Authorization.Fields?.includes(item.field)) return []
     if (linked && item.editor && options.requireConfiguration && !configuration) return []
     // 未关联时保留后台允许的入口并由组件禁用；关联后才与该设备能力取交集。
     if (linked && (configured && !configured.includes(item.key) || !item.editor && !supported.includes(item.key))) return []
-    return [{ ...item, label: field.Label || item.label, sort: Number(field.Sort || 0), readonly: Number(field.Readonly || 0) === 1 }]
+    return [{ ...item, label: item.editor ? item.label : field.Label || item.label, sort: Number(field.Sort || 0), readonly: Number(field.Readonly || 0) === 1 }]
   }).sort((a, b) => a.sort - b.sort)
 }
 

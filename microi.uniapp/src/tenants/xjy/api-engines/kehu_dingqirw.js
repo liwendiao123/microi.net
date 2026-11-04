@@ -1,11 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: kehu_dingqirw
- * Version: v1.1.1
+ * Version: v1.1.3
  * Function:
- * - Preview 只读预览、Generate 按已审批合同重建待办周期任务。订单周期优先，空值回退客户，0关闭。
- * - 校验当前账号、字段角色及商家归属；合同加锁后重新规划，保留其他合同、已执行任务及明细。
- * - 兼容续签调用、安装联系人参数与既有收款口径，返回合同范围、任务数及跳过原因。
+ * - Preview 只读预览，Generate 按已审批合同重建待办周期任务；订单周期优先，空值回退客户，0关闭。保留其他合同、已执行任务及明细。普通与续签收款、回访的服务人员取订单负责人、客户负责人；验收人员取订单专项验收人员、客户专项验收人员，人员和电话保持同一来源。其他类型、金额与排程规则保持原有逻辑。
  */
 
 // 文本与集合只用于业务输入；身份始终由当前会话及主库提供。
@@ -75,6 +73,20 @@ function orderDevices(order,model,devices,periods){
   });return result;
 }
 // 任务业务键含合同、日期、类型、金额与设备集合；主键及指派时间不进入计划摘要。
+// 收款、回访在排程完成后统一替换人员，普通和续签共用；不改变日期、金额和设备明细。
+// 人员与电话按整组来源选取，避免订单姓名搭配客户电话；空配置不回退到旧专属客服。
+function applyCollectionFollowupOwners(task,order,customer){
+  if([7,10].indexOf(Number(task.LeixingZ))<0)return;
+  var owner=(!blank(order.YewuYID)||!blank(order.YewuY))?order:null;
+  task.ShouhouRYID=txt(owner?owner.YewuYID:customer.FuzeRID);
+  task.ShouhouRY=txt(owner?owner.YewuY:customer.FuzeR);
+  task.ShouhouRYDH=txt(owner?owner.YewuYDH:customer.FuzeRDH);
+  var inspector=(!blank(order.ZhuanxiangYSRID)||!blank(order.ZhuanxiangYSR))?order:customer;
+  task.HouxuFZRID=txt(inspector.ZhuanxiangYSRID);
+  task.HouxuFZR=txt(inspector.ZhuanxiangYSR);
+  task.HouxuFZRDH=txt(inspector.ZhuanxiangYSRDH);
+  task.HouxuFPLY=(task.HouxuFZRID||task.HouxuFZR)?(inspector===order?'合同订单专项验收人员':'客户专项验收人员'):'';
+}
 function taskKey(t,deviceIds){return [txt(t.DingdanID),txt(t.YujiSHSJ).slice(0,10),Number(t.LeixingZ),Number(t.ShouhouFY||0),deviceIds.slice().sort().join(',')].join('|');}
 function childrenMap(children){var map={};children.forEach(function(c){var r=c._RowModel||c,k=txt(r.ShouhouDDID);(map[k]||(map[k]=[])).push(txt(r.KehuSBID));});return map;}
 // 已执行任务的金额/合并类型变化时不自动再收款或再派同一设备服务，交由人工核对。
@@ -122,6 +134,7 @@ try{
     var fs=filters.filter(function(f){return pids.indexOf(txt(f.DingdanSPID))>=0;});
     required(fs.every(function(f){return blank(f.GenghuanZQ)||(Number.isInteger(Number(f.GenghuanZQ))&&Number(f.GenghuanZQ)>=0&&Number(f.GenghuanZQ)<=120);}),o.DingdanBH+' 换芯周期必须为0至120的整数月');
     var plan=checked(planOrder(o,e.Model,ds,ps,fs,contact));
+    plan.Tasks.forEach(function(t){applyCollectionFollowupOwners(t._RowModel,o,customer);});
     if(!plan.Tasks.length){skipped.push({OrderId:o.Id,OrderNo:o.DingdanBH,Reason:ds.length?'未配置可生成的周期任务':'未配置非设备周期任务，或尚无有效设备'});return;}
     plans.push({Order:o,Model:e.Model,Sources:e.Sources,Tasks:plan.Tasks,Children:plan.Children,Filters:plan.Filters});
   });
@@ -151,7 +164,13 @@ try{
   if(V8.Param.PreviewToken)required(txt(V8.Param.PreviewToken)===token,'合同、周期或任务状态已变化，请重新预览后生成');
   // 先完成所有排程、负责人解析，再执行精确清理；任何失败由外层事务整体回滚。
   var ownerCache={};
-  tasks.forEach(function(t){var m=t._RowModel,k=[m.DingdanID,m.ShouhouRYID||''].join('|');if(!ownerCache[k])ownerCache[k]=checked(V8.ApiEngine.Run('shouhoudd_resolve_stage_owners',{Row:m},V8.DbTrans));Object.assign(m,ownerCache[k]);});
+  tasks.forEach(function(t){
+    var m=t._RowModel,mode=[7,10].indexOf(Number(m.LeixingZ))>=0?'CollectionFollowup':'';
+    // 同一个人可能同时承担其他服务类型，缓存必须区分专项与原有客服规则。
+    var k=[m.DingdanID,m.ShouhouRYID||'',mode].join('|');
+    if(!ownerCache[k])ownerCache[k]=checked(V8.ApiEngine.Run('shouhoudd_resolve_stage_owners',{Row:m,AssignmentMode:mode},V8.DbTrans));
+    Object.assign(m,ownerCache[k]);
+  });
   if(pending.length){
     checked(V8.FormEngine.DelFormDataByWhere('diy_shouhousp',{_Where:[['ShouhouDDID','In',pending]]},V8.DbTrans));
     checked(V8.FormEngine.DelFormDataByWhere('Diy_ShouhouDD',{_Where:[['Id','In',pending],['TenantId','=',customer.TenantId],['KehuID','=',customerId],['ZhuangtaiZ','In',[1,2]],['ShifouZQXSH','=',1]]},V8.DbTrans));

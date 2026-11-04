@@ -25,7 +25,7 @@ export function iotSnapshotPresentation(snapshot = {}) {
       if (temperature) { result.Label = `温度通道${temperature[1]}`; notes.push({ Label: result.Label, Value: `协议：${temperature[2]}。${item.Note || '探头对应关系待确认。'}` }) }
       if (item.Metrics) {
         const m = item.Metrics, unit = m.Unit || ''
-        result.Value = `${item.ResetVerification && !item.ResetVerification.Verified ? '待复核\n' : ''}累计 ${m.Used} ${unit}\n${m.Enabled && m.Threshold > 0 ? `提醒 ${m.Threshold} ${unit}` : '提醒未启用或阈值未设置'}${m.Remaining !== null && m.Remaining !== undefined ? `\n剩余约 ${m.Remaining} ${unit}` : ''}`
+        result.Value = `累计 ${m.Used} ${unit}\n${m.Enabled && m.Threshold > 0 ? `提醒 ${m.Threshold} ${unit}` : '提醒未启用或阈值未设置'}${m.Remaining !== null && m.Remaining !== undefined ? `\n剩余约 ${m.Remaining} ${unit}` : ''}`
         result.Unit = ''
       }
       // 说明字段不是遥测值；从指标格移到说明区，仍完整保留服务端文案。
@@ -35,5 +35,6 @@ export function iotSnapshotPresentation(snapshot = {}) {
       return true
     }) })
   }
-  return { snapshotSections: sections, snapshotNotes: notes }
+  // 外层详情页已有 IoT 分组，复用它承接整体折叠；内部只给各数据板块独立折叠。
+  return { embeddedSnapshot: true, collapsibleSnapshotSections: true, snapshotSections: sections, snapshotNotes: notes }
 }

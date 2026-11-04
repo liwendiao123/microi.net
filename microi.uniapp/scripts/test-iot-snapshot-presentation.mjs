@@ -24,13 +24,38 @@ test('精简标题与说明时不丢遥测、编号、完整口径，保持源�
   assert.ok(result.snapshotNotes.some(note => note.Value.includes('心跳在线不能代替')))
 })
 
-test('滤芯结构化计量分行完整展示，零值、未启用和待复核保留', () => {
+test('滤芯结构化计量保留零值和未启用，不再添加待复核', () => {
   const result = iotSnapshotPresentation({ Sections: [{ Name: '滤芯寿命', Fields: [
     { Label: '一级滤芯', Value: '原展示文案', Metrics: { Used: 0, Threshold: 360, Remaining: 360, Unit: 'L', Enabled: true }, ResetVerification: { Verified: false } },
     { Label: '二级滤芯', Value: '原展示文案', Metrics: { Used: 10, Threshold: 0, Remaining: null, Unit: '天', Enabled: false } }
   ] }] })
-  assert.equal(result.snapshotSections[0].Fields[0].Value, '待复核\n累计 0 L\n提醒 360 L\n剩余约 360 L')
+  assert.equal(result.snapshotSections[0].Fields[0].Value, '累计 0 L\n提醒 360 L\n剩余约 360 L')
   assert.equal(result.snapshotSections[0].Fields[1].Value, '累计 10 天\n提醒未启用或阈值未设置')
+})
+
+test('IoT去掉重复外框，各快照板块默认展开、独立切换且不改动内容', () => {
+  const source = fs.readFileSync(new URL('../src/components/mci-join-form/mci-join-form.vue', import.meta.url), 'utf8')
+  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const component = new Function('isWideSnapshotMetric', script)(isWideSnapshotMetric)
+  const presentation = iotSnapshotPresentation()
+  assert.equal(presentation.embeddedSnapshot, true)
+  assert.equal(presentation.collapsibleSnapshotSections, true)
+  const context = { ...component.data(), usesSnapshot: true, snapshotPresentation: presentation }
+  Object.assign(context, component.methods)
+  assert.equal(component.computed.embeddedSnapshot.call(context), true)
+  for (const Name of ['主机开关与控制结果', '故障报警', '滤芯复位结果', '连接状态', '设备信息', '用水与时长', '水质', '滤芯寿命', '扩展', '设备定时计划']) {
+    assert.equal(context.isSnapshotSectionExpanded({ Name }), true)
+  }
+  const section = { Name: '滤芯寿命', Fields: [{ Value: 0 }] }
+  context.toggleSnapshotSection(section)
+  assert.equal(context.isSnapshotSectionExpanded(section), false)
+  assert.equal(context.isSnapshotSectionExpanded({ Name: '水质' }), true)
+  context.toggleSnapshotSection(section)
+  assert.equal(context.isSnapshotSectionExpanded(section), true)
+  assert.equal(section.Fields[0].Value, 0)
+  context.snapshotPresentation = {}
+  assert.equal(component.computed.embeddedSnapshot.call(context), false)
+  assert.equal(component.computed.collapsibleSnapshotSections.call(context), false)
 })
 
 test('真实关联组件接入租户精简呈现，后端错误仍保留，长值没有省略样式', async () => {

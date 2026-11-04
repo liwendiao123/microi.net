@@ -968,7 +968,7 @@ var result = V8.Base64.Base64ToString('MTIzNDU2');
 
 ## 图像处理 V8.Image
 
-`V8.Image` 提供跨平台的服务端图片生成、合并和编辑能力。所有方法都以对象形式传参，只处理内存中的 `Base64`、Data URI 或字节数组，不直接读取本地路径，也不会主动访问 URL。
+`V8.Image` 提供跨平台的服务端图片生成、合并和编辑能力。图像操作以对象形式传参，只处理内存中的 `Base64`、Data URI 或字节数组，不直接读取本地路径，也不会主动访问 URL。字体缓存维护方法 `ReleaseFontCache()` 无参数。
 
 ### 图片来源与返回值
 
@@ -988,7 +988,7 @@ var result = V8.Base64.Base64ToString('MTIzNDU2');
 { Source: '<base64>' }
 ```
 
-处理成功时，除 `GetInfo` 外均返回标准 `DosResult`：
+处理成功时，除 `GetInfo` 和 `ReleaseFontCache` 外均返回以下图片 `DosResult`：
 
 ```javascript
 {
@@ -1036,6 +1036,7 @@ var result = V8.Base64.Base64ToString('MTIzNDU2');
 | `V8.Image.Watermark(param)` | 添加图片水印 |
 | `V8.Image.CreateQRCode(param)` | 生成二维码 |
 | `V8.Image.GetInfo(param)` | 读取宽高、格式、帧数等信息 |
+| `V8.Image.ReleaseFontCache()` | 释放进程级可回收字体缓存，适合批量绘制的页面边界 |
 
 `RemoveSolidBackground` 接收内存图片及 `Tolerance`、`Feather`，输入最多 20,000,000 像素。可用 `ChromaKeyColor: '#00ff00'` 指定抠像色，并以 `EdgeConnectedOnly: true` 只处理连接画布边缘的背景，保留主体内部同色区域。专门生成的纯绿幕素材还可开启 `SuppressGreenSpill: true`，清除手臂间封闭绿幕并压低边缘溢绿；主体本身有绿色时不应开启。省略这些参数保持四角估色与全图匹配的兼容行为。该方法是确定性颜色处理，不能替代语义分割。
 
@@ -1049,6 +1050,66 @@ var result = V8.Base64.Base64ToString('MTIzNDU2');
 | `GradientDirection` | `left-to-right` | 支持横向、`top-to-bottom` / `vertical`、`diagonal` |
 | `Text` / `TextColor` / `FontSize` / `FontFamily` | 未设置 / `#111827` / `32` / 默认字体 | 在画布中心追加快捷文字 |
 | `Elements` | 未设置 | 文字、矩形、椭圆、圆形和线段列表 |
+
+### ReleaseFontCache：释放字体缓存
+
+`V8.Image.ReleaseFontCache()` 是**后端无参方法**，适合多页中文 PDF、报表图片等批量文字绘制。
+它释放本 API 进程可回收的 Skia 字体缓存，不生成图片，也不清理 Redis、业务缓存或照片数据。
+普通单图操作通常无需调用；出现文字绘制后的原生内存持续增长时，再在页面或批次边界使用。
+
+| 返回字段 | 含义 |
+|---|---|
+| `Code` | `1` 为调用成功，`0` 为失败；失败原因见 `Msg` |
+| `Data.BeforeBytes` | 调用前的字体缓存统计，单位为字节 |
+| `Data.AfterBytes` | 调用后的字体缓存统计，单位为字节 |
+
+缓存统计不等于进程 RSS，差值不能当作操作系统实际回收的内存。并发绘制可能立即重新建立缓存，
+因此不要求 `AfterBytes` 为零或小于 `BeforeBytes`。该方法不强制 GC、不修改缓存限额，
+且作用于当前进程共享字体缓存；下一次绘制可能需要重新加载字形。不要每画一个字符就调用。
+
+下面代码可直接放入后端接口引擎。把绘图部分替换成每页的 `Create` 或 `Draw` 即可复用：
+
+```javascript
+// 页面边界清理；旧程序集缺少方法时明确失败，不把跳过记为释放成功。
+function releasePageFonts() {
+    try {
+        var result = V8.Image.ReleaseFontCache();
+        if (result && Number(result.Code) === 1) return result;
+        return { Code: 0, Msg: result && result.Msg || '字体缓存释放失败' };
+    } catch (error) {
+        return { Code: 0, Msg: '字体缓存释放不可用，请核对 Microi.V8Engine 部署及服务重启状态' };
+    }
+}
+
+var before = releasePageFonts();
+if (Number(before.Code) !== 1) return before;
+var imageResult, after;
+try {
+    imageResult = V8.Image.Create({
+        Width: 640, Height: 160, BackgroundColor: '#ffffff',
+        Text: '中文报表 / Report 2026', FontSize: 32,
+        OutputFormat: 'png', FileName: 'report-page.png'
+    });
+} finally {
+    // 绘图失败也执行清理；清理函数返回错误，不覆盖原绘图异常。
+    after = releasePageFonts();
+}
+if (!imageResult || Number(imageResult.Code) !== 1) {
+    return imageResult || { Code: 0, Msg: '页面绘制未返回结果' };
+}
+if (Number(after.Code) !== 1) return after;
+return { Code: 1, Data: imageResult.Data, DataAppend: { FontCache: after.Data } };
+```
+
+::: warning 部署与验证
+必须部署包含该方法且依赖兼容的 `Microi.V8Engine`，并重启实际承接请求的 API 进程。
+仅更新接口引擎、官网文档或 AI Skills 不会增加运行中程序集的方法；多节点应逐节点核对。
+如果业务选择兼容旧部署继续导出，必须明确返回能力未启用，不能宣称已释放缓存。
+:::
+
+验收时通过真实接口连续执行“绘制 → 释放 → 再绘制”，检查两次图片和返回码；另外观察冷生成、
+重复生成与失败路径的进程内存。Windows 正常不能代替无系统字体 Linux 环境的回归，
+该方法也不保证消除图片过大、并发过高或其他原因造成的 502。
 
 ### 生成图片并覆盖合并
 

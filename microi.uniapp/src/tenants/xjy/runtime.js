@@ -1,5 +1,19 @@
 import { buildTaskScopeWhere } from './task-responsibility.mjs'
 
+/** 工作台独立待办提醒，不依赖消息 Tab 或 AI 助手开关。 */
+export async function loadWorkspaceNotices({ callApiEngine }) {
+  const result = await callApiEngine('xjy-iot-fault-action', { Action: 'Metrics' })
+  if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '设备故障提醒加载失败')
+  const data = result.Data || {}
+  const count = Number(data.Value || 0)
+  if (!Number.isFinite(count) || count <= 0 || !data.MenuId) return []
+  return [{
+    key: 'device-fault', title: '设备故障待处理', count,
+    detail: `${Number(data.Pending || 0)} 条待接单，${Number(data.Unassigned || 0)} 条待人工分派`,
+    menuId: String(data.MenuId)
+  }]
+}
+
 export async function loadHomeSummary(context, options = {}) {
   const {
     user = {},
@@ -97,6 +111,7 @@ export function scanDevice(context) {
 }
 
 export default {
+  loadWorkspaceNotices,
   loadHomeSummary,
   openBusiness,
   scanDevice

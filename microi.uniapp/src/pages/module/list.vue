@@ -31,10 +31,10 @@
       </scroll-view>
     </view>
 
-    <view v-if="config.table" class="summary-strip">
-      <view><text>{{ loading && pageIndex === 1 ? '--' : count }}</text><text>{{ periodLabel }}记录</text></view>
+    <view v-if="config.table" class="summary-strip" :class="{ 'summary-strip--compact': !hasSummaryIcon }">
+      <view><text>{{ loading && pageIndex === 1 ? '--' : count }}{{ hasSummaryIcon ? '' : '条' }}</text><text>{{ periodLabel }}记录</text></view>
       <view v-if="config.statisticsField"><text>{{ statisticsValue }}</text><text>{{ config.statisticsLabel }}</text></view>
-      <image :src="config.icon" mode="aspectFit" />
+      <image v-if="hasSummaryIcon" :src="config.icon" mode="aspectFit" />
     </view>
 
     <scroll-view class="data-scroll" scroll-y refresher-enabled :refresher-triggered="refreshing"
@@ -104,6 +104,7 @@ import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
 import { appendStandardDeleteAction } from '@/platform/module-delete.js'
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 import { listReturnMixin } from '@/platform/list-return.js'
+import { collectModuleActions } from '@/platform/view-schema-core.mjs'
 
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/module/list') },
@@ -134,6 +135,9 @@ export default {
     }
   },
   computed: {
+    hasSummaryIcon() {
+      return Boolean(this.config.icon && this.config.icon !== '/static/microi-blue-256.png')
+    },
     periodLabel() {
       return this.periods.find((item) => item.value === this.period)?.label || '全部'
     },
@@ -322,7 +326,8 @@ export default {
     },
     formatTime(value) { return formatDateTime(value) },
     rowActions(row) {
-      const actions = (this.config.actionSchema || []).filter((action) => isActionVisible(action, row))
+      const actions = collectModuleActions(this.baseConfig.menu, 'Card', this.config.actionSchema || [])
+        .filter((action) => isActionVisible(action, row))
       return appendStandardDeleteAction(actions, {
         row,
         user: getUser() || {},
@@ -412,6 +417,10 @@ export default {
 .summary-strip > view text:first-child { font-size: 39rpx; font-weight: 800; }
 .summary-strip > view text:last-child { opacity: .82; font-size: 22rpx; }
 .summary-strip image { width: 70rpx; height: 70rpx; margin-left: auto; opacity: .86; }
+.summary-strip--compact { min-height: 0; gap: 16rpx; padding: 16rpx; }
+.summary-strip--compact > view { flex: 1; min-width: 0; align-items: center; justify-content: center; padding: 16rpx 10rpx; border: 1rpx solid rgba(255, 255, 255, .22); border-radius: 10rpx; background: rgba(255, 255, 255, .12); }
+.summary-strip--compact > view text:first-child { font-size: 30rpx; }
+.summary-strip--compact > view text:last-child { font-size: 20rpx; }
 .data-scroll { flex: 1 1 auto; min-height: 0; height: auto; }
 .card-list { padding: 0 22rpx calc(40rpx + var(--mci-safe-bottom)); }
 .data-card { margin-bottom: 18rpx; overflow: hidden; border: 1px solid #e1eaed; border-radius: 8px; background: #fff; box-shadow: 0 6rpx 18rpx rgba(21, 66, 83, .05); transition: transform .16s ease; }
