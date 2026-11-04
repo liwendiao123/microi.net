@@ -517,7 +517,7 @@ CUDA源码不再默认旧1.9.8基础镜像，构建方须显式传入已核验�
 
 ### 存量 CPU 镜像自动更新通道 {#vision-cpu-channel}
 
-通用与 DSM Compose **仍默认固定 1.9.8 及摘要**。另已建立 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，独立回读摘要与原 1.9.8 相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。这是既有镜像的同摘要通道接线，没有发布 1.9.9 候选，也不代表准确率合格。
+通用与 DSM Compose **仍默认固定 1.9.8 及摘要**。另已建立 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，独立回读摘要与原 1.9.8 相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。这是既有镜像的同摘要通道接线。1.9.9-rc2已单独发布为下述不可变候选，尚未移动此通道，也不代表准确率合格。
 
 已使用 Watchtower 的现场，可先保存当前项目与回滚摘要，再将实际 `vision` 服务镜像一次性改为 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，保留原端口、挂载、私有配置和模型。原 Watchtower 命令的已有容器名单与参数按现场保留，仅追加该视觉节点的**实际容器名**；不要增加所有 `microi-vision-*` 项目，不把已停止项目自动认作垃圾。固定 `@sha256` 引用不会跟随新标签版本，不能只追加白名单而保留旧引用。
 
@@ -540,6 +540,36 @@ services:
 Ollama、MediaMTX 和模型保持固定版本/摘要，不加入浮动更新名单。现场 NAS 的 `:cpu` 切换及运行已回读，Watchtower 保留原六项、仅加入实际视觉节点后重建启动。五个经过用途、归属、挂载与依赖核查的一次性旧项目及容器已删除，全部宿主目录、模型、数据与私有配置保留；原三服务项目继续常驻，不凭“已停止”批量清理。
 
 后续版本先通过相应功能/准确率门禁、发布不可变镜像，再由正式发布流程移动通道；本次同 1.9.8 摘要接线不代表 v5 候选已部署或达到 90%。新安装继续按本页固定编排与运维面板方案，不额外安装第二个更新器。
+
+#### 现有节点的 RC2 跟随专项升级
+
+2026-11-05已发布 `1.9.9-rc2`，通过生产依赖下248项回归和普通账号同帧显示专项；目标NAS、实体手机与独立准确率仍需验收。它更新现有视觉服务，不新增常驻容器。先保存原镜像和私有配置作回滚，再仅修改视觉服务镜像；其它挂载、端口和服务不变。
+
+<details>
+<summary>展开 RC2 镜像与配置增量</summary>
+
+```yaml
+# 替换现有 vision 服务的 image 行，不是可单独运行的完整编排。
+image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.9-rc2@sha256:b030133e86a3ed4e5bf2f159470f6ac4b7eeee608b93df802f308c6c05cf6518
+```
+
+```json
+{
+  "current_person_model": "/models/yolox_s.onnx"
+}
+```
+
+JSON仅为合入原 `node.json` 的新增项，不能覆盖整个原配置。保留 `face_models: "/models"` 与API、租户、签名文件路径、来源白名单及其它原值。现有DSM示例的实际挂载文件是 `runtime/private/node.nas-resume.json`，以自己Compose中映射到 `/run/config/node.json` 的源文件为准，不新建第二份猜测文件。不要打开、复制或重新生成签名密钥。
+
+`yolox_s.onnx` 必须为35,858,002字节、SHA-256 `c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063`，加载器不匹配时拒绝启动。升级后回读 `ready`、`serverTrackingReady`、`serverTrackingBatchReady` 和 `faceDetectionReady` 全部为true，再验证应用1.9.16的实际画面。只看到 `nodeVersion=1.9.9` 不足；失败应回滚原1.9.8镜像和原配置。
+
+</details>
+
+#### 登记录像原生帧显示候选
+
+后续源码候选新增 `VisionFileDisplayFrame/1`：服务器按登记对象及授权解码原生BGR帧，固定高清模型检测后，从同一帧生成小JPEG与框；手机不先缩图再送检。此能力要求 `fileFrameDisplayReady=true`，**RC2不包含这个通道，不要向RC2配置添加 `file_frame_person_model`**。它仍使用原三服务编排；模型和工作队列有上限，慢CPU按已显示的实际视频时刻推进，不贴旧框追赶隐藏的视频。
+
+显示任务不写考勤、身份、图库或行为事实；正式历史分析继续独立运行，页面只按当前已显示PTS读取可信投影。当前原生来源为已登记H264播放件，不能称为H265原件。原生分辨率、1280输入及单帧出框都不证明90%，实际独立分项验收仍为发布前置。
 
 ### 通用完整 CPU 编排（默认两个服务）
 

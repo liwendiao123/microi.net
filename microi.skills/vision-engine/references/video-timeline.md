@@ -57,6 +57,16 @@ CPU候选镜像必须在Python数值库导入前固定标准 `OPENBLAS_NUM_THREA
 
 跟随验收分别记录真实Detection/Tracking、同ID原PTS连续时长、实际DOM框连续时长、丢框/换ID、当前帧摘要、未知覆盖与P95。重复同图、模拟clock、指定ROI、单帧出框和协议200都不能当独立泛化准确率；缩采样纹理漂移须保留失败，不改阈值或把清框回归描述成连续通过。安全帽、手机使用、可见拍摄和身份仍需各自独立真值，实验模型未合格保留候选或未知。源码、Linux、目标NAS、真实手机温控和各项90%门禁逐层报告，不以某层通过替代其它层。
 
+## 登记录像原生帧显示通道
+
+`VisionFileDisplayFrame/1` 是与旧Timeline/Tracking域隔离的源码候选。`GrantDisplayFrame`只核当前用户、本人Active File会话、封存对象和固定pipeline，不写Revision、TimelineStateJson、统计、身份或图库。POST只返作业元数据，即使Completed幂等重放也不带图片；GET逐次重新鉴权及重查媒体授权后才返图，不能凭旧grant继续返回撤权图片。平台连接池拒Cookie，不缓存权限；单worker、取消后原生排空、最多8记录/1完成JPEG和TTL均有界。
+
+先支持可信登记H264播放件的原生BGR24解码，不在检测前scale/JPEG；旋转/SAR/编码或PTS语义不支持时明确拒绝。YOLOX-S1280派生完整80类模型固定SHA `b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110`，原640模型协议不变。YuNet同帧定位仅产生脸框和faceKnown，不提模板或猜身份。三摘要分别表示文件、原像素、实际展示JPEG字节，不互换。
+
+前端File仅按绘制成功actualPTS推进，最多一作业/一bitmap；seek、暂停、换源、隐藏和错误撤销旧代，晚回包不能复活。原正式时间轴继续按既有规则分析，显示只按实际已呈现时刻回读sealed投影；显示通道不扩大有效覆盖或自动授权采集。摄像头/直播维持v5，完整WebRTC与物理温控另验。能力必须实际ready才启用；已发布RC2不含此后续源码通道，不能给旧启动器添加未知配置项。
+
+四train原图1280召回80%、缩图再放大40%、固定分块未改善，均不是独立90%验证。原生取帧、连接、模型文件回读和单帧出框不能替代人员/脸/安全帽/手机/拍摄各自的独立验收。
+
 ## 身份、图库与候选
 
 - Grant由会话明确 `enableIdentity && identityConsent` 决定identityPolicy；capturePolicy同时要求runtime.CanCaptureFaces和会话captureFaces未关闭。变更开关新建会话，不能沿用旧授权。

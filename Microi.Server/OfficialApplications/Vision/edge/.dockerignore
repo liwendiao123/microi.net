@@ -21,3 +21,5 @@
 !tracking_service.py
 !tracking_batch.py
 !identity_pool.py
+!file_frame_detector.py
+!file_frame_service.py

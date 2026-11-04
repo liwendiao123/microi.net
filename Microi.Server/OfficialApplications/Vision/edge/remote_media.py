@@ -127,6 +127,64 @@ def verify_grant(raw, signature, *, tenant, owner, key, origin=None, storage_bin
         raise MediaReadError('InvalidGrant') from None
 
 
+def verify_display_grant(raw, signature, *, tenant, owner, key, binding, now=None):
+    """独立只读显示授权，不能用旧Timeline签名或浏览器自报URL替换来源。"""
+    now = time.time() if now is None else now
+    require(isinstance(key, str) and len(key) >= 32, 'SigningKeyUnavailable')
+    require(isinstance(raw, str) and 0 < len(raw.encode()) <= 512 * 1024, 'GrantTooLarge')
+    expected = base64.b64encode(hmac.new(key.encode(), b'VisionFileDisplayGrant/1\n' + raw.encode(), hashlib.sha256).digest()).decode()
+    require(isinstance(signature, str) and hmac.compare_digest(expected, signature), 'InvalidDisplayGrantSignature')
+    try:
+        value = json.loads(raw)
+        require(isinstance(value, dict) and set(value) == {'schema', 'tenant', 'owner', 'assetId', 'objectId',
+                'storageBindingHash', 'expiresAt', 'binding', 'object'}, 'InvalidDisplayGrant')
+        require(value['schema'] == 'VisionFileDisplayGrant/1', 'InvalidDisplayGrantSchema')
+        require(value['tenant'] == tenant.lower() and value['owner'] == owner, 'GrantOwnerMismatch')
+        require(isinstance(value['binding'], dict) and value['binding'] == binding, 'DisplayGrantBindingMismatch')
+        require(isinstance(binding, dict) and set(binding) == {'assetId', 'objectId', 'sourceSha256', 'sourceRole',
+                'session', 'displaySession', 'displayGeneration', 'sequence', 'requestedTime', 'requestId',
+                'pipeline', 'pipelineHash', 'modelSha256'}, 'InvalidDisplayBinding')
+        require(binding['sourceRole'] == 'RegisteredPlaybackNativeFrame', 'InvalidDisplaySourceRole')
+        require(isinstance(value['assetId'], str) and re.fullmatch(r'[a-f0-9]{32}', value['assetId'])
+                and value['assetId'] == binding['assetId'], 'InvalidAssetId')
+        require(isinstance(value['objectId'], str) and re.fullmatch(r'[A-Za-z0-9_-]{16,128}', value['objectId'])
+                and value['objectId'] == binding['objectId'], 'InvalidObjectId')
+        require(isinstance(value['storageBindingHash'], str)
+                and re.fullmatch(r'[a-f0-9]{64}', value['storageBindingHash']), 'StorageBindingMismatch')
+        require(type(value['expiresAt']) in (int, float) and now < value['expiresAt'] <= now + 120, 'GrantExpired')
+        for name in ('session', 'displaySession', 'requestId'):
+            require(isinstance(binding[name], str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', binding[name]), 'InvalidDisplayBinding')
+        for name in ('displayGeneration', 'sequence'):
+            require(type(binding[name]) is int and 1 <= binding[name] <= 2**31 - 1, 'InvalidDisplayBinding')
+        for name in ('sourceSha256', 'pipelineHash', 'modelSha256'):
+            require(isinstance(binding[name], str) and re.fullmatch(r'[a-f0-9]{64}', binding[name]), 'InvalidDisplayBinding')
+        require(isinstance(binding['pipeline'], str) and re.fullmatch(r'[A-Za-z0-9_-]{1,100}', binding['pipeline']), 'InvalidDisplayBinding')
+        obj = value['object']
+        require(isinstance(obj, dict) and set(obj) == {'origin', 'path', 'size', 'sha256', 'blockBytes',
+                'blockHashes', 'duration', 'timelineStartSeconds'}, 'InvalidObject')
+        origin = canonical_origin(obj['origin'])
+        path = obj['path']
+        require(isinstance(path, str) and len(path) <= 1500 and re.fullmatch(r'/[A-Za-z0-9_./-]+', path)
+                and all(part not in ('', '.', '..') for part in path[1:].split('/')), 'InvalidObjectPath')
+        size, block, digest, hashes = obj['size'], obj['blockBytes'], obj['sha256'], obj['blockHashes']
+        require(type(size) is int and 0 < size <= 2 * 1024**3, 'InvalidObjectSize')
+        require(type(block) is int and block in (1024 * 1024, 16 * 1024 * 1024), 'InvalidBlockSize')
+        require(isinstance(digest, str) and re.fullmatch(r'[a-f0-9]{64}', digest)
+                and digest == binding['sourceSha256'], 'InvalidObjectDigest')
+        require(isinstance(hashes, list) and len(hashes) == math.ceil(size / block)
+                and all(isinstance(h, str) and re.fullmatch(r'[a-f0-9]{64}', h) for h in hashes), 'InvalidBlockDigests')
+        duration = obj['duration']
+        require(type(duration) in (int, float) and math.isfinite(duration) and 0 < duration <= 86400, 'InvalidDuration')
+        require(type(binding['requestedTime']) in (int, float) and math.isfinite(binding['requestedTime'])
+                and 0 <= binding['requestedTime'] < duration, 'InvalidFrameTime')
+        require(type(obj['timelineStartSeconds']) in (int, float) and obj['timelineStartSeconds'] == 0, 'UnsupportedTimelineOrigin')
+        # 不含review/capture/identity策略；显示worker没有相关业务副作用入口。
+        return TrustedObject(tenant.lower(), owner, value['assetId'], origin, path, size, digest, block,
+                tuple(hashes), float(duration), float(value['expiresAt']), value['objectId'], tuple(sorted(binding.items())))
+    except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
+        raise MediaReadError('InvalidDisplayGrant') from None
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(self, host, port, address, timeout):
         super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())

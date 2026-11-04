@@ -13,6 +13,18 @@ import build_bundle
 
 
 class BuildBundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # 独占worktree可能没有.tmp；只创建测试父目录，退出时仅回收本次创建且仍为空的目录。
+        cls.temp_parent = build_bundle.HERE.parents[2] / '.tmp'
+        cls.created_temp_parent = not cls.temp_parent.exists()
+        cls.temp_parent.mkdir(exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.created_temp_parent:
+            cls.temp_parent.rmdir()
+
     def build(self, target, include_edge=True):
         with contextlib.redirect_stdout(io.StringIO()):
             build_bundle.build(target, include_edge)
@@ -45,7 +57,7 @@ class BuildBundleTests(unittest.TestCase):
             source = build_bundle.HERE.parent.parent / 'OfficialApplications/Vision/edge'
             local_modules = {file.stem for file in source.glob('*.py')}
             runtime_modules = {name.removesuffix('.py') for name in edge if name.endswith('.py')}
-            self.assertEqual(len(runtime_modules), 13)
+            self.assertEqual(len(runtime_modules), 21)
             allowed = {line[1:] for line in edge['.dockerignore'].decode().splitlines()
                        if line.startswith('!')}
             for dockerfile in ('Dockerfile', 'Dockerfile.cuda'):
@@ -74,7 +86,7 @@ class BuildBundleTests(unittest.TestCase):
     def test_explicit_archive_has_only_reviewed_text_source_types(self):
         with tempfile.TemporaryDirectory(prefix='vision-bundle-test-', dir=build_bundle.HERE.parents[2] / '.tmp') as directory:
             contents = self.build(Path(directory) / 'source.zip')
-            self.assertEqual(len(contents), 23)
+            self.assertEqual(len(contents), 31)
             for name, raw in contents.items():
                 self.assertNotIn('..', Path(name).parts)
                 self.assertNotIn('private', Path(name).parts)

@@ -212,3 +212,13 @@ CPU 候选 Dockerfile 在任何 Python 数值库导入前设置 `OPENBLAS_NUM_TH
 `/face-locations` 是独立快脸定位API：当前DiyToken、仅登记HTTPS直连、640像素/1MiB、单原生线程/无等待队列。YuNet实例独立于RF和身份提取器；繁忙429，取消等本次原生计算退出再放锁。返回VisionFaceLocations/1专用签名绑定的脸框和原采样摘要，不输出人体、员工身份、向量、裁剪或统计。手机最多单在途2Hz，使用同帧轻量纹理跟随；未检出脸不能宣告无人。
 
 NAS逐模型诊断的YuNet约63–70ms不含鉴权网络或与RF并发，RF单全幅约9.89–15.61s；YOLOX诊断存在机械误框与真人漏检，不能默认替换RF来追速度。独立准确率、手机温控、真实并发时延和目标设备播放须分别验收。
+
+## 登记录像原生帧候选
+
+`POST/GET/DELETE /file-frame-jobs`使用独立`VisionFileDisplayFrame/1`显示协议。仅受控H264对象经只读`GrantDisplayFrame`授予Range，禁止任意URL、模型路径、用户自报框或FFmpeg参数。原生BGR24输入固定高清检测模型；最大8,294,400像素，解码20秒、读取64MiB预算、32MiB读取缓存不变，不在检测前scale/JPEG。旋转、非方形像素或不支持的编码/时间语义明确拒绝。
+
+全节点单worker、无等待队列、最多8条短状态和1张完成JPEG；总TTL120秒、结果15秒，取消后等待自己的FFmpeg/原生线程退出。POST只返元数据，包括Completed重放；GET逐次核验DiyToken和当前会话/资产授权，再返回图。平台连接池拒Cookie、固定可信目标、每请求独立头，绝不缓存权限。与正式推理共用`INFER_LOCK`，不靠并行加载大模型提升纸面吞吐。
+
+模型配置`file_frame_person_model`仅接受固定1280完整80类派生权重：35,897,058字节，SHA-256 `b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110`。旧`current_person_model`仍是640契约。YuNet同帧只定位脸，返回faceKnown，不提取身份模板；手机只接展示JPEG和归一化框。文件、BGR像素与展示JPEG原字节分别散列。此增量不在已发布RC2内，不能把新键加进旧启动器或仅凭nodeVersion判断就绪。
+
+原帧显示不调用Process/CaptureFaces/Review，不写Revision、考勤或身份。旧正式分析独立运行，显示页面按实际绘制PTS回读投影；Unknown不变无人或正常。File慢CPU时按分析后的源时刻慢放，Camera/Live保持原v5；本通道不证明WebRTC原流、NAS吞吐、手机温控或90%准确率。

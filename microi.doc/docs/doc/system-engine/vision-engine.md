@@ -443,7 +443,15 @@ Python 不是模型的必需语言：`Microi.Vision` 已具备 ONNX Runtime，�
 
 此前 DSM 诊断已验证 `https://hub.microi.net:1806/health`、有效 HTTPS 证书和 `1806 → 127.0.0.1:1807 → 容器61502` 反代，匿名 capabilities 被拒绝，平台来源 CORS 已回读。当时节点为 1.9.7、行为为 candidate、中继关闭；这是历史运行证据。1.9.8 CPU/CUDA 镜像已正式发布并独立回读，固定摘要见[DSM 离线三服务部署](/doc/getting-started/docker-run.html#vision-nas-dsm)。本轮同 1.9.8 摘要的 CPU 通道接线与运行已回读，镜像发布和健康状态均不证明 v5 候选功能或精度验收通过。
 
-CPU 自动更新通道 `microi-vision-node:cpu` 已建立，摘要与既有 1.9.8 的 `sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400` 相同，未包含 1.9.9 候选。通用编排继续固定版本/摘要。现场 NAS 已切至此通道并回读运行，Watchtower 保留原六项、仅加入实际 `vision` 容器后重建启动；Ollama 与 MediaMTX 仍固定。五个核查为一次性用途的旧项目及容器已删除，宿主目录、模型、数据与私有配置保留，常驻仍为原 `vision/behavior/media` 三容器。通道接线不代表 v5 新功能部署或 90% 验收。[编排与更新方法](../getting-started/docker-run.md#vision-cpu-channel)。
+CPU 自动更新通道 `microi-vision-node:cpu` 已建立，摘要与既有1.9.8的 `sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400` 相同，未移动到新候选。1.9.9-rc2已单独发布并回读，固定摘要及 `current_person_model` 增量见[编排与更新方法](../getting-started/docker-run.md#vision-cpu-channel)。现场NAS的历史接线已读回，Watchtower保留原六项、仅加入实际 `vision` 容器后重建启动；Ollama与MediaMTX仍固定。五个一次性旧项目及容器已删除，宿主目录、模型、数据与私有配置保留，常驻仍为原三容器。不可把候选镜像发布当作NAS或90%验收。
+
+### 登记录像的原生帧候选
+
+新增源码通道 `VisionFileDisplayFrame/1` 从可信登记H264对象解码原生BGR像素，经固定YOLOX-S1280及YuNet检测，再从同一帧生成小JPEG与归一化框。它避免先在浏览器缩图造成细节丢失；当前来源仍是H264播放件，不是H265原件。只在节点实际声明 `fileFrameDisplayReady` 时启用，RC2镜像不包含该后续通道。
+
+File模式按真正绘制成功的PTS推进；CPU慢时等待下一原帧，拖动和取消使旧显示代次失效。显示授权、序号和JPEG原字节摘要独立绑定，不能用Base64文本摘要替代。显示任务不写身份、图库、考勤或行为，原正式历史分析继续独立，页面只读取与已显示PTS匹配的可信投影；没有对应结果时保持未知。摄像头/直播继续原跟随协议，不把此改动称为WebRTC原流上传或百路容量。
+
+当前四张固定训练诊断仅检出8/10已知人员；原帧通道是避免损失的工程修复，不是90%门禁通过。安全帽、手机与拍摄仍需各自真实模型和独立正反样本，不可把默认开关或服务连接成功显示成识别合格。
 
 该 NAS 的 6 张诊断图、18 次逐模型实测中：YuNet 63–70 ms，YOLOX-S 589–1024 ms，RF 单全幅 9.89–15.61 s（ORT 4 线程、OpenCV 1 线程）。YOLOX 存在机械误框和真人漏检，不能作为默认人员替代；RF 也存在远景漏检。逐模型依次加载的进程峰值约 1.25 GiB，不是三模型并发预算。这组诊断不是独立准确率集，也不包含网络、人脸比对、行为模型和完整分块开销；不能宣称 90% 或实时。
 

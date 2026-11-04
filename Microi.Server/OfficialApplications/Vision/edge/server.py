@@ -24,6 +24,8 @@ from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
 from identity_pool import IdentityPool
+from file_frame_detector import FileFrameDetector, PIPELINE as FILE_FRAME_PIPELINE, PIPELINE_HASH as FILE_FRAME_PIPELINE_HASH, MODEL as FILE_FRAME_MODEL, MODEL_SHA256 as FILE_FRAME_MODEL_SHA
+from file_frame_service import FileFrameService, PROTOCOL as FILE_FRAME_PROTOCOL
 from timeline_jobs import TimelineError
 from remote_media import MediaReadError
 from urllib.parse import urlsplit
@@ -55,6 +57,8 @@ TRACKING_SERVICE=None
 TRACKING_FACE_DETECTOR=None
 TRACKING_BATCHES=None
 IDENTITY_POOL=None
+FILE_FRAME_SERVICE=None
+FILE_FRAME_FACE_DETECTOR=None
 
 @contextmanager
 def db():
@@ -532,7 +536,7 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def node_lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
@@ -543,6 +547,14 @@ async def node_lifespan(app):
             TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION)
             await TRACKING_SERVICE.start()
             TRACKING_BATCHES=TrackingBatch(TRACKING_SERVICE)
+    if CONFIG.get('file_frame_person_model'):
+        # 仅固定1280权重；原640 current-person状态/阈值/协议均保持独立。
+        detector=FileFrameDetector(CONFIG['file_frame_person_model'])
+        if FAST_FACE_DETECTOR is not None:
+            FILE_FRAME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
+        FILE_FRAME_SERVICE=FileFrameService(CONFIG,detector,NODE_VERSION,infer_lock=INFER_LOCK,
+            faces=(lambda image:detect_visible_faces(image,FILE_FRAME_FACE_DETECTOR)) if FILE_FRAME_FACE_DETECTOR is not None else None)
+        await FILE_FRAME_SERVICE.start()
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
     CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
@@ -555,6 +567,8 @@ async def node_lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
+        FILE_FRAME_FACE_DETECTOR=None
         TRACKING_BATCHES=None
         if TRACKING_SERVICE is not None:await TRACKING_SERVICE.close();TRACKING_SERVICE=None
         TRACKING_FACE_DETECTOR=None
@@ -571,13 +585,17 @@ async def node_lifespan(app):
 
 @asynccontextmanager
 async def lifespan(app):
-    global IDENTITY_POOL
+    global IDENTITY_POOL,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR
     pool=IdentityPool(CONFIG['api'],CONFIG['tenant'])
     await pool.start();IDENTITY_POOL=pool
     try:
         # 启动失败也回收连接；正常关闭先排空原有节点工作，再关闭身份传输。
         async with node_lifespan(app):yield
     finally:
+        # node_lifespan在后续服务启动失败、尚未yield时也须回收新增显示池和原生任务。
+        if FILE_FRAME_SERVICE is not None:
+            await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
+        FILE_FRAME_FACE_DETECTOR=None
         IDENTITY_POOL=None
         await pool.aclose()
 
@@ -648,13 +666,50 @@ def tracking_capabilities():
             'serverTrackingModelSha256':TRACKING_SERVICE.model_sha if TRACKING_SERVICE is not None else None,
             'serverTrackingAccuracyValidated':False}
 
+def file_frame_capabilities():
+    ready=FILE_FRAME_SERVICE is not None
+    faces=ready and FILE_FRAME_SERVICE.faces is not None
+    return {'fileFrameDisplayReady':ready,'fileFrameDisplayProtocol':FILE_FRAME_PROTOCOL,
+            'fileFrameDisplayTransport':'direct','fileFrameDisplayPipeline':FILE_FRAME_PIPELINE,
+            'fileFrameDisplayPipelineHash':FILE_FRAME_PIPELINE_HASH,'fileFrameDisplayModel':FILE_FRAME_MODEL,'fileFrameDisplayModelSha256':FILE_FRAME_MODEL_SHA,
+            'fileFrameDisplayMaxPixels':8294400,'fileFrameDisplayAccuracyValidated':False,
+            'fileFrameDisplayFaceReady':faces,'fileFrameDisplayFaceModel':'opencv-yunet-2023mar+face-location-v1' if faces else None,
+            'fileFrameDisplayFaceModelSha256':FACE_HASHES['face_detection_yunet_2023mar.onnx'] if faces else None}
+
 @app.get('/health')
-async def health():return {**tracking_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**tracking_capabilities(),**file_frame_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {**tracking_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+    return {**tracking_capabilities(),**file_frame_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+
+def file_frame_service(request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'原帧显示需要已登记的HTTPS直连节点')
+    if FILE_FRAME_SERVICE is None:raise HTTPException(503,'原帧显示模型尚未就绪')
+    return FILE_FRAME_SERVICE
+
+@app.post('/file-frame-jobs')
+async def create_file_frame_job(request:Request):
+    service=file_frame_service(request);owner=await identity(request);body=await bounded_json(request,4096)
+    try:
+        result=await service.submit(owner,body,getattr(request.state,'renewed_token',None) or request.headers.get('authorization',''))
+        return JSONResponse(result,status_code=202,headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+    except MediaReadError as error:raise HTTPException(400,str(error))
+
+@app.get('/file-frame-jobs/{job_id}')
+async def read_file_frame_job(job_id:str,request:Request):
+    service=file_frame_service(request);owner=await identity(request)
+    try:return JSONResponse(await service.read(owner,job_id,getattr(request.state,'renewed_token',None) or request.headers.get('authorization','')),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+    except MediaReadError as error:raise HTTPException(400,str(error))
+
+@app.delete('/file-frame-jobs/{job_id}')
+async def cancel_file_frame_job(job_id:str,request:Request):
+    service=file_frame_service(request);owner=await identity(request)
+    try:return JSONResponse(await service.cancel(owner,job_id),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
 
 def timeline_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'远程录像时间轴需要已登记的 HTTPS 直连节点')
@@ -1040,7 +1095,7 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');args=parser.parse_args()
     key=pathlib.Path(args.signing_key_file).read_text().strip()
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
@@ -1048,6 +1103,7 @@ def main():
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
     CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,behavior_mode=args.behavior_mode,provider=args.provider,encoder=args.encoder)
     CONFIG['current_person_model']=pathlib.Path(args.current_person_model).resolve() if args.current_person_model else None
+    CONFIG['file_frame_person_model']=pathlib.Path(args.file_frame_person_model).resolve() if args.file_frame_person_model else None
     behavior_options(args.behavior_gpu_layers)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:

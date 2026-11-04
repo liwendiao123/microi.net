@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import {createRequire} from 'node:module'
+import {createHash} from 'node:crypto'
 const require=createRequire(import.meta.url)
 const {parse,compileScript,compileTemplate}=require('vue/compiler-sfc'),ts=require('typescript'),vue=require('vue'),{renderToString}=require('vue/server-renderer')
 const filename=new URL('../src/pages/MonitorPage.vue',import.meta.url)
@@ -13,13 +14,46 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior','server-tracking'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior','server-tracking','file-frame-display'])actual[name]=await import('../src/'+name+'.js')
 const apiScope={exports:{},Error,require:name=>{if(name==='./edge-origin.js')return actual['edge-origin'];if(name==='./microi')return {};if(name==='./relay-client')return {};throw Error(name)}}
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/monitor-api.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,apiScope)
 const typedApi=apiScope.exports
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();await vue.nextTick()}
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,timerApi}={}){
+test('native File auto-runs formal timeline separately, presents exact JPEG clock, seeks without hidden video and preserves camera path',async()=>{
+ const native=actual['file-frame-display'],assetId='1'.repeat(32),sourceSha256='2'.repeat(64),objectId='public-h264',jpeg=Buffer.from([255,216,255,224,0,1,255,217]),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const capability={detectorReady:true,timelineReady:true,timelineTransport:'direct',fileFrameDisplayReady:true,fileFrameDisplayTransport:'direct',fileFrameDisplayProtocol:native.FILE_FRAME_PROTOCOL,fileFrameDisplayPipeline:native.FILE_FRAME_PIPELINE,fileFrameDisplayPipelineHash:native.FILE_FRAME_PIPELINE_HASH,fileFrameDisplayModelSha256:native.FILE_FRAME_MODEL_SHA,fileFrameDisplayAccuracyValidated:false};
+ let requestId=0,body,rendered=0,closed=0,played=0,postCount=0,p;
+ const completed=()=>{
+  const frame={protocol:native.FILE_FRAME_PROTOCOL,action:'DisplayFileFrame',owner:'ordinary-user',tenant:'itdos',...body,objectId,sourceSha256,sourceRole:'RegisteredPlaybackNativeFrame',pts:Math.round(body.requestedTime*25),timeBase:{num:1,den:25},actualTime:body.requestedTime,nativeWidth:1920,nativeHeight:1080,displayWidth:640,displayHeight:360,transform:{scaleX:1/3,scaleY:1/3,offsetX:0,offsetY:0},sourcePixelSha256:'3'.repeat(64),displayJpegSha256:hash(jpeg),pipeline:native.FILE_FRAME_PIPELINE,pipelineHash:native.FILE_FRAME_PIPELINE_HASH,model:'yolox-s-coco-0.1.1rc0+native1280-v1',modelSha256:native.FILE_FRAME_MODEL_SHA,nodeVersion:'1.9.9',coverage:'Full',valid:true,faceKnown:true,people:[{box:{x:.2,y:.1,w:.2,h:.8},score:.95}],faces:[{box:{x:.25,y:.15,w:.08,h:.1},score:.99}],faceModel:'opencv-yunet-2023mar+face-location-v1',displayOnly:true,accuracyValidated:false,wallTimeMs:1};
+  frame.observation=JSON.stringify(frame);frame.signature='A'.repeat(43)+'=';frame.jpeg=jpeg.toString('base64');
+  return {id:'4'.repeat(32),...body,status:'Completed',ephemeral:true,displayOnly:true,accuracyValidated:false,nativeDrained:true,frame};
+ };
+ p=page({edgeResponse:async(path,options={})=>{
+  if(path==='/capabilities')return capability;
+  if(path==='/file-frame-jobs'){postCount++;body=JSON.parse(options.body);return {...completed(),frame:null};}
+  if(path.startsWith('/file-frame-jobs/'))return options.method==='DELETE'?{...completed(),status:'Cancelled',frame:null}:completed();
+  if(path==='/timeline-jobs'){const b=JSON.parse(options.body);return {id:'5'.repeat(32),...b,objectId,sourceSha256,generation:b.generation,status:'Failed',error:'No sealed formal fixture yet'};}
+  if(path.startsWith('/timeline-jobs/'))return {};
+  throw Error('Unexpected node path '+path);
+ },mediaResponse:async(action)=>action==='Describe'?{registered:true,assetId,objectId,sourceSha256,playbackUrl:'https://media.example.com/example.mp4',duration:100}:{frames:[]},actionResponse:async(action,b)=>action==='Create'?{SessionNo:b.SessionNo,Revision:0}:{},fileFrameAdapter:options=>native.createFileFrameDisplay({...options,hash:async bytes=>hash(bytes),id:()=>`native-${++requestId}`,decode:async()=>({surface:{},width:640,height:360,close:()=>closed++}),onState:state=>{options.onState(state);if(state.status==='Presented'&&++rendered===1)queueMicrotask(()=>p.state.togglePlayback());}})});
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();
+  const v={currentTime:35,videoWidth:1920,videoHeight:1080,readyState:4,paused:false,pause(){this.paused=true},play(){played++;this.paused=false;return Promise.resolve()},removeAttribute(){},load(){}};
+  p.state.video.value=v;p.state.stage.value={clientWidth:400,clientHeight:225};p.state.trackingCanvas.value={dataset:{},getContext:()=>({drawImage(){}})};
+  await p.state.openExample({id:assetId,name:'native example'});
+  for(let i=0;i<20&&!p.state.nativeFileFrame.value;i++)await flush();
+  assert.equal(p.state.fileFrameMode.value,true);assert.equal(p.state.serverTrackingMode.value,false);assert.equal(p.state.nativeFileFrame.value?.actualTime,0);assert.equal(p.state.currentTime(),0);assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,'0');assert.equal(played,0);assert.equal(v.paused,true);
+  assert.equal(p.state.visiblePeople.value.length,1);assert.deepEqual(p.state.visiblePeople.value[0].displayBox,{x:.25,y:.15,w:.08,h:.1});assert.equal(p.state.personLabel(p.state.visiblePeople.value[0]),'人员');
+  assert.equal(p.state.currentPeopleCount.value,1);assert.equal(p.state.result.value,null);assert.equal(p.state.behaviorMetric('helmet').value,'待判断');assert(p.requests.some(r=>r.path==='/timeline-jobs'),'existing authorized formal background remains enabled');assert(!p.requests.some(r=>['/detect','/tracking-batches','/face-locations','/person-locations'].includes(r.path)));
+  const input={value:'40'};p.state.beginScrub({target:input});p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(p.state.currentTime(),0,'requested seek cannot claim already presented');assert.equal(p.state.seekPosition.value,40);
+  for(let i=0;i<20&&p.state.nativeFileFrame.value?.actualTime!==40;i++)await flush();
+  assert.equal(p.state.nativeFileFrame.value?.actualTime,40);assert.equal(p.state.clock.value,40);assert.equal(v.currentTime,35);assert.equal(p.state.playing.value,false);assert.equal(postCount,2);assert(closed>=2);
+  p.state.source.value='Camera';await flush();assert.equal(p.state.fileFrameMode.value,false);assert.equal(p.state.nativeFileFrame.value,null);assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,undefined);
+ }finally{p.close();await flush();}
+});
+
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,fileFrameAdapter,timerApi}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
  const ownedTimeout=(fn,delay)=>{const id=(timerApi?.setTimeout||setTimeout)(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
@@ -36,6 +70,7 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
   if(name==='../server-tracking.js'&&trackingAdapter)return {...module,createServerTracking:trackingAdapter}
+  if(name==='../file-frame-display.js'&&fileFrameAdapter)return {...module,createFileFrameDisplay:fileFrameAdapter}
   if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:(_makeCanvas,longEdge)=>module.createVisualSampler(canvasFactory,longEdge)}
   if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:(_makeCanvas,longEdge)=>module.createFaceFrameCapture(canvasFactory,longEdge)}
   return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:'iPhone'})}:module
