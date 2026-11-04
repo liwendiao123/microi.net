@@ -188,6 +188,12 @@ NAS 逐模型诊断不等于整链性能或准确率：YuNet 约 63–70ms、RF 
 
 节点候选使用包含 KCF 的单一 OpenCV contrib-headless 依赖，Linux `imageio-ffmpeg` 固定至 0.8.0。源码和像素/协议回归不代表 NAS 已升级；Linux 容器、目标 NAS、真实手机、逐人跟随和独立留出集 90% 准确率均须分别验收。
 
+#### 数值库线程与输入细节
+
+节点 CPU 候选 Dockerfile 在启动 Python 前固定 `OPENBLAS_NUM_THREADS=1`、`OMP_NUM_THREADS=1`、`MKL_NUM_THREADS=1`，限制 OpenCV 与 NumPy 各自的底层池；`cv2.setNumThreads(1)` 不能替代这项限制。生产依赖镜像的单例三帧诊断中，两库原各16线程，受限后各1线程；默认 KCF 的移动帧从284ms降至48ms，原生框与原图NCC完全相同，原250ms预算不变。纯灰度变体虽快却失跟，未采用。这是 CPU 像素方向证据，不是完整链路、目标NAS、物理手机或准确率验收；旧1.9.8/`cpu`通道不会因源码修改自动获得修复。
+
+四张已重复使用的训练图上，同权重完整80类 YOLOX-S 原图送1280检出8/10个已标人员；先按当前640/JPEG.78采样再送1280仅4/10，另有3误框和1未知预测。原图收益不能等同当前采样链路收益；原标注非专家复核，数据不是新盲验，这些少量诊断不证明90%，没有训练或调整阈值。CUDA构建须显式提供已核验的固定CPU镜像摘要作为 `CPU_IMAGE`，不再默认旧1.9.8；本次没有CUDA构建/运行验收承诺。
+
 #### CPU 镜像通道
 
 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu` 已建立，摘要与已发布 1.9.8 的 `sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400` 相同。现场 NAS 已切至此通道并回读运行，Watchtower 保留原六项、仅追加实际视觉节点容器后重建启动；Ollama、MediaMTX 继续固定。该接线未发布 1.9.9 候选，也不代表准确率合格；通用 Compose 仍默认固定版本与摘要。

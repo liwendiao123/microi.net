@@ -511,6 +511,10 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 后续候选增量对人体核心超预算保持未知、下帧复锚；普通失跟和人脸超预算仍可同图复检。身份层只复用连接，每个 HTTP 请求仍真实核验本次 Token/租户且拒绝 Cookie，不缓存权限。canvas 高精度时刻只在绘制成功后记录，清屏即撤销；候选接线、真实呈现、NAS 性能与商用精度仍分别验收，不因连接池优化承诺实时。
 
+源码中的 CPU 候选 Dockerfile 已在 Python 启动前固定 `OPENBLAS_NUM_THREADS=1`、`OMP_NUM_THREADS=1`、`MKL_NUM_THREADS=1`，限制第三方数值库线程，不属于 Microi API 业务环境变量。仅设置 `cv2.setNumThreads(1)` 不足以限制NumPy/OpenCV各自的OpenBLAS池。单例2CPU三帧对照中，保持原KCF框、NCC和250ms门，移动帧由284ms降至48ms；该结果仅为CPU方向验证，不代表NAS、真机、CUDA或整链通过。下方旧1.9.8固定编排和既有 `cpu` 通道尚不包含本次候选修复，不自动替换镜像。
+
+CUDA源码不再默认旧1.9.8基础镜像，构建方须显式传入已核验的固定CPU镜像摘要 `CPU_IMAGE`，并另验GPU依赖与运行；缺省参数被拒绝不等于摘要资格已自动验证。四张重复训练图的人员诊断亦未达交付：原图送同权重1280检出8/10，产品640/JPEG.78再送1280仅4/10且有误框。它们不是新专家盲验，不能把80%/40%或模型置信度当90%准确率，详见[视觉引擎验收边界](../system-engine/vision-engine.md)。
+
 ### 存量 CPU 镜像自动更新通道 {#vision-cpu-channel}
 
 通用与 DSM Compose **仍默认固定 1.9.8 及摘要**。另已建立 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，独立回读摘要与原 1.9.8 相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。这是既有镜像的同摘要通道接线，没有发布 1.9.9 候选，也不代表准确率合格。

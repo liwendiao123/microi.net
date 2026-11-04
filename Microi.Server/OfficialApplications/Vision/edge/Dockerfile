@@ -1,5 +1,7 @@
 FROM python:3.12-slim@sha256:1148dbb014615300fa7e713b2f94f550c0d1c69780c0805f84f093ceee34dd0b
 WORKDIR /app
+# OpenCV PCA 和 NumPy 各有独立 BLAS 池；cv2.setNumThreads 不限制它们。
+ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt && useradd --uid 10001 --create-home vision
 COPY server.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py current_behavior.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py person_locations.py tracking.py tracking_service.py tracking_batch.py identity_pool.py /app/

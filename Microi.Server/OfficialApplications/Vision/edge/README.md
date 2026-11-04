@@ -193,6 +193,14 @@ CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用�
 
 KCF 需要单一 contrib-headless OpenCV 安装，不能同时装两个提供 `cv2` 的包。安全帽/手机使用/拍摄的专用模型实验尚未合格，行为服务只保留原帧候选或未知，不把手机检测框当作行为完成。
 
+### 数值库线程和高分辨率输入边界
+
+CPU 候选 Dockerfile 在任何 Python 数值库导入前设置 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1`。这是第三方节点的计算库线程设置，不是新增 Microi API 业务环境变量。实际生产依赖镜像中，NumPy和OpenCV各加载一个16线程OpenBLAS池，尽管 `cv2.getNumThreads()` 已为1；受限后两池均1线程。独立2CPU/768MiB、每档三帧的真实像素对照中，默认GRAY+CN的移动帧为284ms/577ms累计CPU，受限后48ms/47ms累计CPU；原生bbox、原图NCC与所有KCF参数一致，原250ms门通过。CFS节流是跨线程累计值，不能当成同等长度的墙钟停顿；这不是稳态吞吐或目标NAS实测。灰度特征变体丢失目标，未采用。
+
+当前默认640/230400 JPEG会丢失远处细节，1280模型不能恢复已经丢失的信息。四张既有train图、10个已标人员的诊断中，官方同权重80类640重导出先通过RAW对齐；原始1920×1080送1280为TP8/FP0/FN2/U0，当前Canvas640/JPEG.78再送1280为TP4/FP3/FN6/U1。后者的保守精度仅50%，前者召回也只有80%；原标注非专家独立盲验，没有资格宣布90%。原图采集通道、模型登记与逐项真实精度仍须独立验收。
+
+`Dockerfile.cuda` 的 `CPU_IMAGE` 已移除旧1.9.8默认值。构建方必须显式传入已验证、含当前Contrib依赖的固定CPU镜像摘要，并自行核对摘要/依赖；`ARG` 非空不等于自动校验其已获验收。当前GPU wheel版本未变，本次线程诊断仅在CPU镜像执行，不能外推CUDA构建、推理或NVIDIA运行兼容通过。旧版固定Compose与 `cpu` 通道保持原镜像，新的线程修复须随新候选镜像分别构建、测试、发布和部署。
+
 ### 存量 CPU 自动更新通道
 
 已发布 `microi-vision-node:cpu`，远端摘要与既有 1.9.8 完全相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。1.9.9 候选不在此通道；通用 Compose 继续使用不可变版本/摘要。现场 NAS 已切换 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu` 并回读运行，Watchtower 保留原六项，仅追加实际 `vision` 容器后重建启动；Ollama、MediaMTX 仍固定。五个经核对的一次性旧项目/容器已删除，宿主目录、模型、数据与私有配置全部保留，常驻只保留原 `vision/behavior/media` 三容器。后续新版本须先通过对应门禁、发布不可变镜像再移动通道，不能把本次通道接线当作 v5 候选部署或 90% 验收。
