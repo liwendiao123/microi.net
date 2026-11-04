@@ -58,7 +58,7 @@ function fixture(options = {}) {
       DelFormDataByWhere(name,q,trans) { assert.equal(trans,v8.DbTrans); calls.push({ delete:name, where:q._Where }); const key=name.toLowerCase(); state[key]=state[key].filter(r => !match(r,q._Where)); return {Code:1}; },
       AddFormDataBatch(batch,trans) { assert.equal(trans,v8.DbTrans); calls.push({ add:batch[0].FormEngineKey }); if(options.failTable===batch[0].FormEngineKey) return {Code:0,Msg:'模拟写入失败'}; batch.forEach(b => state[b.FormEngineKey.toLowerCase()].push({...structuredClone(b._RowModel), Id:String(b.Id || 'row-'+(++serial))})); return {Code:1}; }
     },
-    ApiEngine: { Run(key, p, trans) { assert.equal(key,'shouhoudd_resolve_stage_owners'); assert.equal(trans,v8.DbTrans); calls.push({ engine:key }); return {Code:1,Data:{HouxuFZR:'阶段客服',HouxuFZRID:'support-1'}}; } }
+    ApiEngine: { Run(key, p, trans) { assert.equal(key,'shouhoudd_resolve_stage_owners'); assert.equal(trans,v8.DbTrans); calls.push({ engine:key, params:structuredClone(p) }); return options.resolveOwners ? options.resolveOwners(p, state) : {Code:1,Data:{HouxuFZR:'阶段客服',HouxuFZRID:'support-1'}}; } }
   };
   return { state, customer, order, user, calls,
     run(params={},currentUser=user) { calls.length=0; const before=structuredClone(state); v8.Param={Id:customer.Id,...params}; v8.CurrentUser=currentUser; const result=execute(v8,{Guid:{NewGuid:()=> 'task-'+(++serial)}}); if(result.Code!==1){Object.keys(state).forEach(k=>{state[k]=before[k];});} return {result,tasks:state.diy_shouhoudd,deletes:calls.filter(c=>c.delete).length}; }

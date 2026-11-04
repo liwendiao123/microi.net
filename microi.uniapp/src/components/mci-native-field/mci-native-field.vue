@@ -1,7 +1,8 @@
 <template>
   <view class="native-control" :class="[`native-control--${component.toLowerCase()}`, { 'native-control--readonly': readonly, 'native-control--avatar': isAvatar, 'native-control--select-open': selectorOpen }]">
     <template v-if="readonly">
-      <mci-media-uploader v-if="isImage && hasModelValue" :model-value="modelValue" :max-count="mediaMaxCount" :shape="isAvatar ? 'circle' : 'square'" :file-context="fileAccessContext" readonly />
+      <mci-record-timeline v-if="timelineConfig" :value="modelValue" :config="timelineConfig" />
+      <mci-media-uploader v-else-if="isImage && hasModelValue" :model-value="modelValue" :max-count="mediaMaxCount" :shape="isAvatar ? 'circle' : 'square'" :file-context="fileAccessContext" readonly />
       <mci-media-uploader v-else-if="isFile && hasModelValue" :model-value="modelValue" :media-type="mediaType" :file-context="fileAccessContext" readonly />
       <text v-else-if="isImage || isFile" class="native-control__value">-</text>
       <view v-else-if="isPhoneField" class="native-control__phone-row">
@@ -258,6 +259,7 @@ import { getSafeAreaMetrics } from '@/utils/safe-area.js'
 import { positionNativeSelector } from '@/platform/native-selector-position.mjs'
 import { nativeTreeConfig, nativeTreeOptions, nativeTreeSelectionValues, nativeTreeSelectionKey, collectNativeTreeRows } from '@/platform/native-tree-options.mjs'
 import { materializeQrCodeImageSource } from '@/platform/qrcode-value.mjs'
+import { recordTimelineConfig } from '@/platform/record-timeline.mjs'
 
 const OPTION_COMPONENTS = new Set(['Select', 'MultipleSelect', 'Radio', 'Checkbox', 'Autocomplete', 'Cascader', 'SelectTree', 'TreeCheckbox', 'Department', 'Transfer'])
 const QR_CODE_FILE_CACHE = new Map()
@@ -346,6 +348,7 @@ export default {
     }
   },
   computed: {
+    timelineConfig() { return recordTimelineConfig(this.field) },
     visibleSelectorOptions() {
       return this.selectorOptions.filter((option) => !option.treeAncestors || this.searchKeyword || option.treeAncestors.every((key) => this.expandedTreeKeys.includes(key)))
     },

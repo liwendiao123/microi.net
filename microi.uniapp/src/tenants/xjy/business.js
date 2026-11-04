@@ -34,6 +34,7 @@ export const businessGroups = [
       { key: 'contractTerminations', title: '断约申请', icon: asset('business/shenqing.png') },
       { key: 'tasks', title: '我的任务', icon: asset('repair/renwu.png'), badgeKey: 'task' },
       { key: 'devices', title: '我的设备', icon: asset('business/shebei.png') },
+      { key: 'deviceFaults', title: '设备故障', icon: asset('business/tixing.png') },
       { key: 'filters', title: '滤芯统计', icon: asset('business/lvxin.png') },
       { key: 'areas', title: '片区管理', icon: asset('business/area.png') },
       { key: 'afterSalesAdd', title: '我要报修', icon: asset('business/sh.png') },
@@ -323,6 +324,11 @@ export const businessModules = {
         { label: '服务结束时间较近', value: 'service-end', field: 'FuwuJSSJ', order: 'ASC' }
       ] }
     ]
+  }),
+  // 复用故障报警菜单的授权和动态表单，常驻入口不受首页待办数量影响。
+  deviceFaults: native({
+    title: '设备故障', table: 'diy_xjy_iot_fault', menuAliases: ['设备故障报警'],
+    titleField: 'DeviceName', defaultOrderBy: 'FirstReportedAt', defaultOrderType: 'DESC'
   }),
   iotCommunicationLogs: native({
     title: 'IoT设备通讯日志', table: 'diy_iot_communication_log', menuAliases: ['IoT设备通讯日志'],

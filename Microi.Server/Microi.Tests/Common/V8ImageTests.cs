@@ -8,6 +8,38 @@ namespace Dos.Common.Tests;
 public class V8ImageTests
 {
     [Fact]
+    public void Font_cache_release_is_available_to_v8_and_drawing_still_works_after_release()
+    {
+        var engine = new Engine();
+        engine.Execute("var V8 = {};");
+        V8ExtensionRegistry.InjectAll(engine);
+        var result = engine.Evaluate(
+            """
+            (function () {
+                var options = { Width:240, Height:80, Elements:[{Type:'text', Text:'中文 ABC 123', X:5, Y:5, FontSize:24}] };
+                var first = V8.Image.Create(options);
+                var released = V8.Image.ReleaseFontCache();
+                var second = V8.Image.Create(options);
+                var again = V8.Image.ReleaseFontCache();
+                return JSON.stringify({first:first.Code, second:second.Code, release:released.Code,
+                    again:again.Code, before:released.Data.BeforeBytes, after:released.Data.AfterBytes,
+                    image:second.Data.FileByteBase64});
+            })()
+            """).AsString();
+        var json = JObject.Parse(result);
+        Assert.Equal(1, json.Value<int>("first"));
+        Assert.Equal(1, json.Value<int>("second"));
+        Assert.Equal(1, json.Value<int>("release"));
+        Assert.Equal(1, json.Value<int>("again"));
+        Assert.True(json.Value<long>("before") >= 0);
+        Assert.True(json.Value<long>("after") >= 0);
+        using var bitmap = SKBitmap.Decode(Convert.FromBase64String(json.Value<string>("image")!));
+        Assert.NotNull(bitmap);
+        Assert.Equal(240, bitmap.Width);
+        Assert.Equal(80, bitmap.Height);
+    }
+
+    [Fact]
     public void Overlay_accepts_object_aliases_and_returns_standard_dos_result()
     {
         var large = ImageHelper.Create(new ImageCreateParam

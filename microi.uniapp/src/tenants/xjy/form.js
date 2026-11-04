@@ -1,4 +1,7 @@
 import { resolveOrderStatus } from './order-status.mjs'
+import { faultAssignmentParams, FAULT_ASSIGNMENT_COMMAND } from './fault-assignment.mjs'
+import { openPdfFile } from '@/platform/pdf-file.js'
+import { PROPOSAL_PDF_ACTION, proposalPdfPresentation, exportProposalPdf } from './proposal-pdf.mjs'
 import {
   normalizeChosenLocation,
   reverseGeocode,
@@ -195,6 +198,13 @@ const CUSTOMER_CARE_FIELDS = {
 }
 const CUSTOMER_PERSONNEL_LINKS = [
   {
+    sourceNames: ['ZhuanxiangYSR'],
+    sourceLabels: ['专项验收人员'],
+    phoneName: 'ZhuanxiangYSRDH',
+    phoneLabel: '专项验收人电话',
+    idName: 'ZhuanxiangYSRID'
+  },
+  {
     sourceNames: ['FuzeR'],
     sourceLabels: ['负责人'],
     phoneName: 'FuzeRDH',
@@ -233,6 +243,9 @@ const ORDER_FIELDS = {
   serviceAgent: 'ZhaunshuKF',
   serviceAgentId: 'ZhaunshuKFID',
   serviceAgentPhone: 'ZhuanshuKFDH',
+  specialInspector: 'ZhuanxiangYSR',
+  specialInspectorId: 'ZhuanxiangYSRID',
+  specialInspectorPhone: 'ZhuanxiangYSRDH',
   afterSales: 'ShouhouRY',
   afterSalesId: 'ShouhouRYID',
   afterSalesPhone: 'ShouhouRYDH',
@@ -253,9 +266,17 @@ const ORDER_CUSTOMER_SELECT_FIELDS = [
   'AnzhuangLXR', 'AnzhuangLXRDH',
   'FuzeR', 'FuzeRID', 'FuzeRDH',
   'ZhuanshuKF', 'ZhuanshuKFID', 'ZhuanshuKFDH',
+  'ZhuanxiangYSR', 'ZhuanxiangYSRID', 'ZhuanxiangYSRDH',
   'ShouhouRY', 'ShouhouRYID', 'ShouhouRYDH'
 ]
 const ORDER_PERSONNEL_LINKS = [
+  {
+    source: ORDER_FIELDS.specialInspector,
+    id: 'specialInspectorId',
+    phone: 'specialInspectorPhone',
+    idLabel: '专项验收人员ID',
+    phoneLabel: '专项验收人电话'
+  },
   {
     source: ORDER_FIELDS.owner,
     id: 'ownerId',
@@ -367,6 +388,10 @@ function isOrderAdd(context) {
 
 function isAfterSalesForm(context) {
   return String(context.tableName || '').toLowerCase() === AFTER_SALES_TABLE
+}
+
+function isDeviceFaultForm(context) {
+  return String(context.tableName || '').toLowerCase() === 'diy_xjy_iot_fault'
 }
 
 function isOrderProductForm(context) {
@@ -675,6 +700,9 @@ function orderCustomerValues(context, row = {}, cleared = false) {
     serviceAgent: '专属客服',
     serviceAgentId: '专属客服ID',
     serviceAgentPhone: '专属客服电话',
+    specialInspector: '专项验收人员',
+    specialInspectorId: '专项验收人员ID',
+    specialInspectorPhone: '专项验收人电话',
     afterSales: '售后人员',
     afterSalesId: '售后人员Id',
     afterSalesPhone: '售后人员电话'
@@ -1967,6 +1995,7 @@ export function createState() {
     openingFollowupCheckin: false,
     followupCheckinSucceeded: false,
     proposalInitialized: false,
+    proposalPdfExporting: false,
     proposalPointInitialized: false,
     customerFollowScopeValues: {},
     orderInitialized: false,
@@ -1998,6 +2027,16 @@ export function createState() {
 }
 
 export async function initialize(context) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
+    if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
+    // 指派页每次打开使用本次操作者与当前时间，不能沿用上一轮指派的审计值。
+    // 这些值用于表单默认展示；提交仍只传业务白名单，由接口按 DiyToken 重算最终审计。
+    if (context.mode !== 'View') {
+      const actor = getUser() || {}
+      context.patchForm({ AssignedBy: actor.Id || '', AssignedName: actor.Name || '', AssignedAt: currentTimestamp() })
+    }
+    return
+  }
   initializeAfterSalesDefaults(context)
   await refreshInstallationSelectorVisibility(context)
   if (isTerminationForm(context) && context.mode === 'Add' && !context.state.terminationInitialized) {
@@ -2239,6 +2278,8 @@ export async function handleRelatedCount(context, payload = {}) {
 }
 
 export function getPresentation(context) {
+  const proposalPresentation = proposalPdfPresentation(context)
+  if (proposalPresentation) return proposalPresentation
   const iotPresentation = iotFormPresentation(context)
   if (iotPresentation) return iotPresentation
   if (isCustomerCaseView(context)) {
@@ -2297,6 +2338,14 @@ export function getPresentation(context) {
 }
 
 export async function runPresentationAction(context, action) {
+  if (action?.key === PROPOSAL_PDF_ACTION) {
+    // H5 按调用点导入 uni 方法，不能把全局 uni 对象直接传给业务模块。
+    await exportProposalPdf(context, {
+      api: (...args) => V8.ApiEngine.RunDirect(...args), open: openPdfFile,
+      ui: { showLoading: options => uni.showLoading(options), hideLoading: () => uni.hideLoading(), showToast: options => uni.showToast(options) }
+    })
+    return { handled: true }
+  }
   if (action && action.key === 'xjy-checkin-location') {
     await locateCheckin(context, true)
     return { handled: true }
@@ -2338,6 +2387,10 @@ export async function runPresentationAction(context, action) {
 }
 
 export function getFieldPresentation(context, field) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign' &&
+    String(field?.Name || '').toLowerCase() === 'assignuserphone') {
+    return { readonly: true }
+  }
   if (isAfterSalesForm(context)) {
     const name = String(field?.Name || '').toLowerCase()
     const adding = context.mode === 'Add' && !context.rowId
@@ -2415,7 +2468,7 @@ export function getFieldPresentation(context, field) {
 
 export function getRelatedPresentation(context, field) {
   if (!field) return {}
-  if (context.snapshot && field.config?.JoinForm?.SnapshotApiEngineKey === 'xjy-device-iot-snapshot') return iotSnapshotPresentation(context.snapshot)
+  if (field.config?.JoinForm?.SnapshotApiEngineKey === 'xjy-device-iot-snapshot') return iotSnapshotPresentation(context.snapshot || {})
   if (isOrderAdd(context) && field.Name === 'XiangguanDD') return { visible: false }
   // 两个新增入口保持相同分组；客户和草稿前置条件只阻止挂载关联控件，避免空客户请求。
   if (isOrderAdd(context) && !context.form.KehuID) return { blockedReason: '请先在客户信息中选择客户' }
@@ -2757,6 +2810,15 @@ export async function handleFieldSelect(context, payload) {
     }
     return { handled: true }
   }
+  if (isDeviceFaultForm(context) && payload && !payload.multiple &&
+    String(payload.field?.Name || '').toLowerCase() === 'assignuserid') {
+    // 原生小程序不执行 PC 字段 V8；选项原始行包含电话，清空或缺号时同步移除旧电话。
+    const row = payload.cleared ? {} : selectedRow(payload)
+    const phoneName = fieldName(context, 'AssignUserPhone', '售后人员电话')
+    context.patchForm({ [phoneName]: personValue(row, PERSON_PHONE_KEYS) })
+    context.state.deviceFaultPersonnelFields = [phoneName]
+    return { handled: true }
+  }
   if (isAfterSalesForm(context) && payload && !payload.multiple &&
     String(payload.field?.Name || '').toLowerCase() === 'shouhoury') {
     // 小程序不执行后台字段 V8，使用同一选项原始行回填；清空或无电话时不能保留上一人的资料。
@@ -2971,6 +3033,13 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isDeviceFaultForm(context) && payload &&
+    String(payload.field?.Name || '').toLowerCase() === 'assignuserid' && isEmptyFormValue(payload.value)) {
+    const phoneName = fieldName(context, 'AssignUserPhone', '售后人员电话')
+    context.patchForm({ [phoneName]: '' })
+    context.state.deviceFaultPersonnelFields = [phoneName]
+    return { handled: true }
+  }
   if (isAfterSalesAdd(context) && payload?.field?.Name === 'Zhuangtai') {
     context.patchForm({ ZhuangtaiZ: afterSalesStatusKey(context, payload.value) })
     return { handled: true }
@@ -3109,6 +3178,15 @@ export async function handleFieldChange(context, payload) {
 }
 
 export async function beforeSubmit(context) {
+  if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
+    if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
+    const params = faultAssignmentParams(context.rowId, context.form, context.menuId)
+    return { ...params, FaultCommand: FAULT_ASSIGNMENT_COMMAND }
+  }
+  if (isDeviceFaultForm(context)) {
+    // 电话可能是后台只读快照；显式提交本次联动后的当前值，未换人则保留原记录。
+    return Object.fromEntries((context.state.deviceFaultPersonnelFields || []).map(name => [name, context.form[name]]))
+  }
   if (isDeviceForm(context) && context.state.deviceQrCodeValues) {
     // 二维码图片字段为只读控件，新增时显式随表单提交，保证草稿 Id 与二维码内容一致。
     return { ...context.state.deviceQrCodeValues }

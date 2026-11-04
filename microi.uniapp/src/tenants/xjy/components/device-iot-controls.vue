@@ -1,15 +1,13 @@
 <template>
   <view class="device-controls" :class="{ 'device-controls--embedded': embedded }">
-    <view v-if="actions.length" class="device-controls__heading">
-      <view><text class="device-controls__title">远程控制</text><text class="device-controls__subtitle">{{ linked ? '按当前设备已确认能力显示' : '关联物联网设备后可使用控制' }}</text></view>
-      <text class="device-controls__badge" :class="{ 'device-controls__badge--ready': state.descriptor?.Ready }">{{ availability }}</text>
-    </view>
     <view class="device-controls__tools">
       <button v-if="hasRefresh" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="refresh"><view class="control-icon control-icon--reset"></view>{{ refreshLabel }}</button>
       <button v-if="hasStatus" class="device-controls__tool" :disabled="state.busy || state.loading" @tap="queryStatus"><view class="control-icon control-icon--status"></view>控制状态 / 最近指令</button>
     </view>
     <view v-if="state.loading && !state.descriptor" class="device-controls__skeleton"><view></view><view></view></view>
-    <view v-for="group in groups" :key="group.name" class="device-controls__group">
+    <template v-for="group in groups" :key="group.key">
+    <button v-if="group.more" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded"><text>{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}</text><view class="device-controls__chevron" :class="{ 'device-controls__chevron--expanded': expanded }" aria-hidden="true"></view></button>
+    <view v-else class="device-controls__group">
       <text class="device-controls__group-title">{{ group.name }}</text>
       <view class="device-controls__grid">
         <button v-for="action in group.actions" :key="action.key" class="device-control-action"
@@ -19,9 +17,9 @@
         </button>
       </view>
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
-      <text v-if="group.name === '定时计划' && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
+      <text v-if="group.actions.some(action => action.editor) && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
-    <button v-if="extraCount" class="device-controls__more" :aria-expanded="expanded" @tap="expanded = !expanded">{{ expanded ? '收起更多控制' : `更多控制（${extraCount}）` }}<text>{{ expanded ? '⌃' : '⌄' }}</text></button>
+    </template>
     <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
       <text class="device-controls__feedback-title">{{ feedbackTitle }}</text>
       <text>{{ feedback }}</text>
@@ -34,7 +32,6 @@
 <script>
 import { V8 } from '@/utils/request.js'
 import { createDeviceControlSession, deviceControlActions, deviceControlFields } from '../device-iot-control.mjs'
-import { deviceIoTMenuId, IOT_DEVICE_TABLE } from '../device-iot-actions.mjs'
 
 const modal = options => new Promise(resolve => uni.showModal({ ...options, success: value => resolve(value.confirm), fail: () => resolve(false) }))
 
@@ -50,23 +47,26 @@ export default {
   computed: {
     fields() { return deviceControlFields(this.definition, this.user, this.tabKey).filter(field => !this.fieldNames || this.fieldNames.includes(field.Name)) },
     linked() { return Boolean(this.form.IoTDeviceId) },
-    authorized() { return Boolean(this.user.Id && Number(this.user.Level || 0) >= 9999 && this.user._AccessKeySession !== true) },
+    authorized() { return Boolean(this.user.Id && this.user._AccessKeySession !== true) },
     actions() { return deviceControlActions(this.fields, this.state.descriptor, { linked: this.linked, configuration: this.configuration, requireConfiguration: true }) },
     hasFeedback() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolfeedback') },
     hasStatus() { return this.fields.some(field => String(field.Name).toLowerCase() === 'iotcontrolstatus') },
     hasRefresh() { return this.fields.some(field => String(field.Name).toLowerCase() === 'shuaxiniotkz') },
     refreshLabel() { return this.fields.find(field => String(field.Name).toLowerCase() === 'shuaxiniotkz')?.Label || '刷新快照' },
     scheduleAllowed() { return this.authorized && this.linked && this.actions.some(action => action.editor && !action.readonly) },
-    extraCount() { return this.actions.length > 4 ? this.actions.filter(action => !action.primary).length : 0 },
+    // 只常显开关机；即使设备仅有少量维护动作，也统一放在“更多控制”内。
+    extraCount() { return this.actions.filter(action => !action.primary).length },
     groups() {
-      const actions = this.extraCount && !this.expanded ? this.actions.filter(action => action.primary) : this.actions
-      return ['电源控制', '温度控制', '维护操作', '定时计划'].map(name => ({ name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      const collect = (actions, prefix) => ['电源控制', '温度控制', '维护操作'].map(name => ({ key: prefix + name, name, actions: actions.filter(action => action.group === name) })).filter(group => group.actions.length)
+      // 未展开时入口紧随电源控制；展开后把收起入口放在全部扩展操作之后。
+      return [...collect(this.actions.filter(action => action.primary), 'primary:'),
+        ...(this.expanded ? collect(this.actions.filter(action => !action.primary), 'extra:') : []),
+        ...(this.extraCount ? [{ key: 'more', more: true, actions: [] }] : [])]
     },
-    availability() { return this.state.loading ? '读取中' : this.state.descriptor?.PendingCommand ? '结果待确认' : this.state.descriptor?.Ready ? '可控制' : '暂不可控' },
     feedbackTitle() { return this.state.busy ? '正在处理，请勿重复操作' : this.state.command?.StateLabel || '远程控制反馈' },
     feedback() {
       if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
-      if (!this.authorized) return '远程控制仅向当前平台管理员开放。'
+      if (!this.authorized) return '请使用已登录的业务账号操作设备。'
       if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。请刷新状态或打开对应计划查询结果。`
       return this.state.error || this.configurationError || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
         || this.state.descriptor?.Capabilities?.Message || '正在读取设备控制能力与最近指令…'
@@ -89,25 +89,17 @@ export default {
       this.expanded = false
       this.configuration = null
       this.configurationError = ''
-      if (!this.parentId || !this.linked) return
-      // 通过现有表权限读取单台动作配置，定时入口也遵守设备勾选；不接收客户端自报能力。
-      try {
-        const result = await V8.FormEngine.GetFormData(IOT_DEVICE_TABLE, { Id: this.form.IoTDeviceId,
-          _SysMenuId: deviceIoTMenuId(this.definition), _SelectFields: ['Id', 'IoTControlMode', 'IoTControlActions'] })
-        if (requestId !== this.configurationRequest) return
-        if (Number(result?.Code) !== 1 || !result.Data) throw new Error(result?.Msg || '设备动作配置读取失败，请刷新后重试。')
-        this.configuration = result.Data
-      } catch (error) {
-        if (requestId === this.configurationRequest) this.configurationError = error.message || '设备动作配置读取失败，请刷新后重试。'
-      }
-      if (requestId !== this.configurationRequest || !this.authorized) return
+      if (!this.parentId || !this.linked || !this.authorized) return
+      // 当前设备的能力与配置由控制接口在设备访问授权后一起返回；按钮岗位不需要读取独立 IoT 配置表。
       this.session = createDeviceControlSession({
         parentId: this.parentId, menuId: this.menuId,
         call: (key, params) => V8.ApiEngine.Run(key, params),
         canOperate: operation => this.authorized && this.actions.some(action => action.key === operation && !action.readonly),
         changed: state => { this.state = state }, refreshSnapshot: () => this.$emit('refresh')
       })
-      this.session.inspect()
+      const descriptor = await this.session.inspect()
+      if (requestId !== this.configurationRequest) return
+      this.configuration = descriptor?.ControlConfiguration || null
     },
     disabled(action) {
       if (action.editor) return !this.scheduleAllowed || this.state.busy
@@ -140,12 +132,8 @@ export default {
 .device-controls { margin: 16rpx 22rpx; padding: 24rpx; border: 1rpx solid var(--mci-border, #e2eaee); border-radius: 8px; background: var(--mci-bg-card, #fff); color: var(--mci-text, #244451); }
 .device-controls--embedded { margin: 0; padding: 0; border: 0; border-radius: 0; }
 .device-controls .device-control-action--preview { color: var(--mci-text-secondary, #526c78); background: var(--mci-bg-muted, #f6f9fb); border-color: var(--mci-border, #dce7ec); }
-.device-controls__heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-bottom: 20rpx; }
-.device-controls__title,.device-controls__subtitle { display: block; }
-.device-controls__title { font-size: 29rpx; font-weight: 700; }
+.device-controls__subtitle { display: block; }
 .device-controls__subtitle { margin-top: 7rpx; color: var(--mci-text-secondary, #647c87); font-size: 21rpx; }
-.device-controls__badge { flex-shrink: 0; padding: 6rpx 12rpx; border-radius: 6rpx; background: var(--mci-bg-muted, #f2f5f7); color: var(--mci-text-secondary, #647c87); font-size: 21rpx; }
-.device-controls__badge--ready { background: #eaf6ee; color: #187044; }
 .device-controls__tools { display: flex; flex-wrap: wrap; gap: 12rpx; }
 .device-controls__tool { display: flex; align-items: center; justify-content: center; gap: 10rpx; flex: 1 1 auto; margin: 0; padding: 0 12rpx; min-height: 44px; border: 1rpx solid var(--mci-border, #dce7ec); border-radius: 6px; background: var(--mci-bg-muted, #f6f9fb); color: var(--mci-text, #315767); font-size: 22rpx; line-height: 1.4; }
 .device-controls button::after { border: 0; }
@@ -161,6 +149,10 @@ export default {
 .device-control-action--pressed { transform: scale(.98); opacity: .85; }
 .device-controls button[disabled] { opacity: .5; }
 .device-controls__more { display: flex; align-items: center; justify-content: center; gap: 12rpx; min-height: 44px; margin: 16rpx 0 0; padding: 0 12rpx; border-radius: 6px; background: var(--mci-bg-muted, #f6f9fb); color: var(--mci-primary, #087da8); font-size: 23rpx; line-height: 1.4; }
+.device-controls__chevron { display: flex; align-items: center; justify-content: center; flex: 0 0 32rpx; width: 32rpx; height: 32rpx; }
+.device-controls__chevron::after { content: ''; box-sizing: border-box; width: 13rpx; height: 13rpx; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-3rpx) rotate(45deg); transition: transform .18s ease; }
+.device-controls__chevron--expanded::after { transform: translateY(3rpx) rotate(225deg); }
+.device-controls__more:focus-visible { outline: 2px solid var(--mci-primary, #087da8); outline-offset: 2px; }
 .device-controls__feedback { margin-top: 20rpx; padding: 18rpx; border-radius: 6px; background: var(--mci-bg-muted, #f4f8fa); color: var(--mci-text-secondary, #526c78); font-size: 22rpx; line-height: 1.6; overflow-wrap: anywhere; word-break: break-all; }
 .device-controls__feedback text { display: block; }
 .device-controls__feedback-title { margin-bottom: 6rpx; color: var(--mci-text, #244451); font-weight: 650; }
@@ -180,5 +172,5 @@ export default {
 .control-icon--heat { border: 1.5px solid currentColor; border-radius: 65% 20% 60% 45%; transform: rotate(-25deg); }
 .control-icon--status { border: 1.5px solid currentColor; border-radius: 50%; }
 .control-icon--status::after { content: ''; position: absolute; left: 45%; top: 30%; width: 2px; height: 45%; background: currentColor; }
-@media (prefers-reduced-motion: reduce) { .device-control-action { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .device-control-action, .device-controls__chevron::after { transition: none; } }
 </style>

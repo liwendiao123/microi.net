@@ -295,10 +295,14 @@
 				</view>
 				<text>{{ tenantFormPresentation.floatingAction.label }}</text>
 			</view>
-			<view v-if="!loading && !error && mode === 'View' && rowId && canEditRecord && !openSelectorField"
+			<view v-if="!loading && !error && mode === 'View' && rowId && (canEditRecord || tenantFormPresentation.viewActions?.length) && !openSelectorField"
 				class="form-view-actions">
-				<button class="edit-command" hover-class="edit-command--pressed" @tap="switchToEdit">
-					<view class="edit-command__icon"></view><text>编辑</text>
+				<button v-for="action in (tenantFormPresentation.viewActions || [])" :key="action.key"
+					class="form-view-action" :loading="action.loading" :disabled="action.disabled"
+					@tap="runTenantPresentationAction(action.key)"><text>{{ action.icon }} {{ action.label }}</text></button>
+				<button v-if="canEditRecord" class="edit-command" :disabled="tenantFormPresentation.actionsBusy"
+					hover-class="edit-command--pressed" @tap="switchToEdit">
+					<view class="edit-command__icon"></view><text>{{ tenantFormPresentation.editLabel || '编辑' }}</text>
 				</button>
 			</view>
 			<view v-if="!loading && !error && mode !== 'View'" class="form-actions">
@@ -977,7 +981,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 							menuId: this.menuId,
 							moduleEngineKey: this.moduleEngineKey,
 							tableChildAuth: this.tableChildAuth,
-							timeoutMs: 8000
+							timeoutMs: 8000,
+							isCurrent: () => loadId === this.formLoadId
 						}),
 						initializeTenantForm(this.tenantFormContext())
 					])
@@ -1579,6 +1584,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	.edit-command--pressed { transform: scale(.98); }
 
 	.form-view-actions {
+		display: flex;
+		gap: 12rpx;
 		position: fixed;
 		z-index: 40;
 		left: var(--mci-safe-left);
@@ -1588,6 +1595,25 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		border-top: 1px solid #dfe8eb;
 		background: rgba(255, 255, 255, .98);
 	}
+	.form-view-actions .edit-command { flex: 1; min-width: 0; }
+	.form-view-action {
+		flex: 1;
+		min-width: 0;
+		height: 84rpx;
+		margin: 0;
+		padding: 0 8rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--mci-primary, #e94b2c);
+		border-radius: 8rpx;
+		background: var(--mci-bg-card, #fff);
+		color: var(--mci-primary, #e94b2c);
+		font-size: 25rpx;
+		font-weight: 600;
+		line-height: 1.2;
+	}
+	.form-view-action::after { border: none; }
 
 	.native-form {
 		padding: 20rpx 22rpx 0;

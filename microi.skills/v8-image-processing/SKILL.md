@@ -1,13 +1,13 @@
 ---
 name: v8-image-processing
-description: Microi V8.Image 服务端图像处理指南。用于在接口引擎或后端 V8 事件中生成图片、横向/纵向/网格拼接、图层覆盖、水印、缩放、裁剪、旋转、翻转、格式转换、绘制文字与图形、生成二维码、读取图片信息，以及设计安全的 Base64/Data URI 图像处理流程。
+description: Microi V8.Image 服务端图像处理指南。用于图片生成、合并、水印、缩放、裁剪、格式转换、文字绘制、二维码与元数据读取，以及多页中文 PDF 的字体缓存释放、原生内存增长排查和安全 Base64/Data URI 流程。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
 
 # Microi V8 图像处理
 
-使用 `V8.Image` 在服务端处理内存图片。所有方法统一接收对象参数并返回 `DosResult`；图片结果位于 `result.Data.FileByteBase64`。
+使用 `V8.Image` 在服务端处理内存图片。图像操作接收对象参数并返回 `DosResult`；图片结果位于 `result.Data.FileByteBase64`。`ReleaseFontCache()` 是无参维护方法，仅返回缓存统计。
 
 ## 核心原则
 
@@ -52,6 +52,7 @@ var source = {
 | 添加常规图片水印 | `V8.Image.Watermark` | `BaseImage`、`Watermark`、`Position`、`Opacity` |
 | 生成二维码 | `V8.Image.CreateQRCode` | `Content`、`Size` |
 | 读取宽高、格式等元数据 | `V8.Image.GetInfo` | 任一图片来源字段 |
+| 批量文字绘制后释放字体缓存 | `V8.Image.ReleaseFontCache()` | 无参数；返回缓存字节统计，不返回图片 |
 
 ### 3. 设计合并布局
 
@@ -169,7 +170,17 @@ return result;
 - 通用规则：图片文字能力必须随 `Dos.Common` 程序集嵌入许可允许再分发的中英文字体；解析顺序固定为指定/系统字体、内置字体、明确缺字错误，禁止把“请运维安装字体”作为基础文字功能的唯一方案。
 - 自动化检查：除 Windows 单元测试外，必须在 `FONTCONFIG_FILE` 指向空字体目录的 Linux 容器中验证英文、数字、中文和不存在的 `FontFamily`，同时确认系统 `MatchCharacter` 返回空、输出存在有效文字像素且没有缺字方框。
 
+## 多页中文绘制与字体缓存
+
+- 先区分照片像素内存、托管堆和原生字体缓存。缩放照片不能解决字体实例累积；案例册和报表若都调用 `Create`/`Draw` 绘制中文，就共享同一字体处理路径。
+- 使用后端 `V8.Image.ReleaseFontCache()` 在页或批次边界清理，通常放在绘制前和 `finally` 中。普通单图无需机械添加，不得逐字符调用或把它放进匿名的独立“清缓存”接口。
+- 最小调用：`var released = V8.Image.ReleaseFontCache(); if (!released || Number(released.Code) !== 1) return released || { Code: 0, Msg: '字体缓存释放未返回结果' };`。完整绘制与失败路径示例见 [API 参考](references/api-reference.md#releasefontcache-释放字体缓存)。
+- `BeforeBytes/AfterBytes` 是进程共享字体缓存统计；并发时缓存会重建，不能断言清零、单调下降或将差值当作 RSS 释放量。调用不强制 GC、不改限额、不清 Redis。
+- 先确认实际 API 进程已加载包含该方法的 `Microi.V8Engine`。旧部署可明确失败，或按业务要求兼容继续并标记能力未启用；不得吞掉错误后宣称问题已修复。更新 Skills、接口代码或编译成功都不能替代程序集部署和重启。
+
 ## 验收清单
+
+- 多页中文 PDF/图片出现 RSS 快速上升时，区分托管累计分配、托管存活堆和原生字体缓存。`V8.Image.ReleaseFontCache()` 是无参原子能力，返回 `{Code:1,Data:{BeforeBytes,AfterBytes}}`，可在每页绘制前后调用；不修改缓存限额、不强制 GC，影响进程共享字体缓存。缓存字节不是 RSS 释放量。先确认部署包含该方法，旧服务器兼容跳过必须在诊断结果中明确标记；不能仅靠文件缓存命中、重试或本地编译宣称内存问题已解决。
 
 - 确认每个图片来源都来自受信任的内存数据，并且没有把路径或 URL 直接传给 `V8.Image`。
 - 确认处理链中每一步都检查 `Code === 1`。

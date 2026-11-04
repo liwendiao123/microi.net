@@ -544,6 +544,29 @@ function legacyValue(menu, name) {
   return value
 }
 
+// 移动端只执行声明式动作，不执行 PC 按钮的 V8；同一动作配置在多个入口时只显示一次。
+export function collectModuleActions(menu, scene, viewActions = []) {
+  const sources = scene === 'Detail' ? ['FormBtns', 'MoreBtns'] : ['MoreBtns']
+  const actions = [...viewActions]
+  for (const source of sources) {
+    const buttons = legacyValue(menu, source)
+    if (!Array.isArray(buttons)) continue
+    for (const button of buttons) {
+      if (button.IsVisible === false || button.IsVisible === 0 || button.IsVisible === '0') continue
+      const schema = legacyValue(button, 'ActionSchema')
+      // 仅有 PC 显隐脚本的按钮不能在移动端无条件开放。
+      if (!schema || (button.V8CodeShow && !schema.VisibleWhen && !schema.visibleWhen)) continue
+      actions.push(schema)
+    }
+  }
+  const seen = new Set()
+  return actions.map(normalizeActionSchema).filter((action) => {
+    if (!action || seen.has(action.Key)) return false
+    seen.add(action.Key)
+    return true
+  })
+}
+
 export function buildRenderManifest(menu, options = {}) {
   if (!menu || typeof menu !== 'object') return null
   const schema = extractViewSchema(menu)

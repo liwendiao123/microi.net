@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Dos.Common;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SkiaSharp;
 
 namespace Microi.net
 {
@@ -13,6 +14,25 @@ namespace Microi.net
     public class V8Image
     {
         public DosResult Create(object param) => Execute<ImageCreateParam>(param, ImageHelper.Create);
+
+        /// <summary>
+        /// 释放进程级可回收字体缓存，供批量绘制在页面边界调用。
+        /// 不修改缓存限额、不强制 GC；活跃绘制持有的字体仍由 Skia 管理。
+        /// 返回值是字体缓存统计，不是进程 RSS 或承诺释放的内存量。
+        /// </summary>
+        public DosResult ReleaseFontCache()
+        {
+            try
+            {
+                var before = SKGraphics.GetFontCacheUsed();
+                SKGraphics.PurgeFontCache();
+                return new DosResult(1, new { BeforeBytes = before, AfterBytes = SKGraphics.GetFontCacheUsed() });
+            }
+            catch (Exception ex)
+            {
+                return Failed(ex);
+            }
+        }
 
         public DosResult Merge(object param) => Execute<ImageMergeParam>(param, ImageHelper.Merge, NormalizeMerge);
 

@@ -10,7 +10,7 @@
           <text class="task-card__no">{{ item.no || '暂无任务编号' }}</text>
         </view>
       </view>
-      <text class="status-pill" :class="stateClass">{{ item.state || '状态未知' }}</text>
+      <text class="status-pill" :class="stateClass">{{ stateLabel || item.state || '状态未知' }}</text>
     </view>
 
     <view class="task-card__content">
@@ -47,6 +47,7 @@ export default {
     item: { type: Object, required: true },
     index: { type: Number, default: 0 },
     stateClass: { type: String, default: '' },
+    stateLabel: { type: String, default: '' },
     contactLabel: { type: String, default: '客户联系人' },
     phoneLabel: { type: String, default: '客户电话' },
     actions: { type: Array, default: () => [] }

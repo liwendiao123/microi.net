@@ -986,11 +986,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "0653dbda19e6fd88c9d39fcc14d6c4b209de3360721bfadeed3dd53a8919fd9d",
-      "originalLines": 576,
+      "originalSha256": "e2599b80fa08c833df00052da976ac76a2561bb1b4e292df0efbf805a2a3bfe5",
+      "originalLines": 578,
       "prefixSha256": "65800093e36bea00659b3aa2ae67919c860ac6cf83c4480a6c9b65cd9f1e901a",
       "prefixBytes": 4933,
-      "entryLines": 231,
+      "entryLines": 233,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",
@@ -1004,8 +1004,8 @@
           "id": "microi-uniapp-frontend-001",
           "ordinal": 1,
           "destination": "microi-uniapp-frontend/SKILL.md",
-          "sha256": "8b6124cf7267beae98f0321780bc1aece9494c669e0337a96a61f50f5cbf62e6",
-          "lines": 37,
+          "sha256": "de245aa65643e8bbb5d9cfd5256066295b4857bfa2fc8ef2689161eee9b2bc25",
+          "lines": 39,
           "heading": "标准产品、视图协议与租户扩展"
         },
         {
