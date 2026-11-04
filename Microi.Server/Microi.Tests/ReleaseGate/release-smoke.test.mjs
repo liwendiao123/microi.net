@@ -46,7 +46,14 @@ function sessionFixture(options = {}) {
       const login = issue(init.headers.did);
       return response({Code:1, Data:{Id:'fixture-user'}}, login.token);
     }
-    if (!current?.active) return response({Code:1001, Msg:password+' '+token});
+    if (!current?.active) return response({Code:pathname === '/api/FormEngine/PreviewAutoNumbers' ? options.anonymousPreviewCode ?? 1001 : 1001,
+      Msg:password+' '+token, Data:options.anonymousPreviewValues ? {Values:{unexpected:'P0001'}} : null,
+      DataAppend:{ReasonCode:options.anonymousPreviewReason ?? 'MissingToken'}});
+    if (pathname === '/api/FormEngine/PreviewAutoNumbers') {
+      assert.match(body.FormEngineKey,/^mci_smoke_missing_[0-9a-f]{32}$/);
+      assert.deepEqual(body.FieldIds,[]);
+      return response({Code:options.previewCode ?? 0, Msg:options.previewMessage ?? '表单不存在。'});
+    }
     if (pathname === '/api/SysUser/CreateCliSession') {
       const cli = issue('CLI:fixture-export');
       return response({Code:1, Data:{Token:cli.token, ...(options.missingExportDid ? {} : {Did:cli.did})}});
@@ -79,7 +86,8 @@ test('encrypted-runtime smoke exercises independent CLI lifecycle and cleans onl
   const receipt = await checkSessionRuntime('http://127.0.0.1:18080', 'fixture', f.identity, f.request);
   assert.ok(receipt.some(check => check.check === 'cli-survives-second-login'));
   assert.ok(receipt.some(check => check.check === 'cli-survives-browser-logout'));
-  assert.deepEqual(receipt.filter(check => check.code === 1001).map(check => check.check), ['revoked-cli-refresh-denied','revoked-cli-tokenlogin-denied']);
+  assert.deepEqual(receipt.filter(check => check.code === 1001).map(check => check.check), ['anonymous-autonumber-preview-denied','revoked-cli-refresh-denied','revoked-cli-tokenlogin-denied']);
+  assert.equal(f.calls.filter(call => call.pathname === '/api/FormEngine/PreviewAutoNumbers').length,2);
   assert.equal(f.foreign.active, true);
   assert.equal([...f.tokens.values()].filter(session => session !== f.foreign && session.active).length, 0);
   assert.equal(new Set(f.calls.filter(call => call.pathname.endsWith('/Login')).map(call => call.did)).size, 2);
@@ -87,6 +95,23 @@ test('encrypted-runtime smoke exercises independent CLI lifecycle and cleans onl
   assert.ok(!JSON.stringify(receipt).includes(f.password));
   assert.doesNotMatch(JSON.stringify(receipt), /fixture-token-do-not-record|signature|foreign-existing-token/);
   assert.ok(f.calls.every(call => !/Kick|Clear|Admin|RevokeUser/.test(call.pathname)));
+});
+
+for (const scenario of [{previewMessage:'当前后端不支持自动编号预估。'}, {previewCode:1}, {anonymousPreviewCode:1},
+  {anonymousPreviewReason:'InvalidParameters'}, {anonymousPreviewValues:true}])
+  test('new preview smoke rejects unsupported runtime or changed anonymous contract: '+Object.keys(scenario)[0],async()=>{
+    const f=sessionFixture(scenario);
+    await assert.rejects(checkSessionRuntime('http://127.0.0.1:18080','fixture',f.identity,f.request));
+    assert.equal(f.foreign.active,true);
+    assert.equal([...f.tokens.values()].filter(session=>session!==f.foreign&&session.active).length,0);
+  });
+
+test('preview smoke accepts the existing NoLogin code zero only with missing-token diagnostics and no data',async()=>{
+  const f=sessionFixture({anonymousPreviewCode:0});
+  const receipt=await checkSessionRuntime('http://127.0.0.1:18080','fixture',f.identity,f.request);
+  assert.equal(receipt.find(check=>check.check==='anonymous-autonumber-preview-denied').code,0);
+  assert.equal(f.foreign.active,true);
+  assert.equal([...f.tokens.values()].filter(session=>session!==f.foreign&&session.active).length,0);
 });
 
 for (const scenario of [{migrateDid:true}, {missingExportDid:true}, {lostLogoutResponse:true}])

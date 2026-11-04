@@ -17,7 +17,7 @@ public sealed class AutoNumberReservationTests
     {
         var cache = DispatchProxy.Create<IMicroiCache, CacheProxy>(); return (cache, (CacheProxy)cache);
     }
-    private static DbTrans Transaction(bool unknown = false) => new(new FixtureTransaction(new FixtureConnection(), unknown), null!);
+    private static DbTrans Transaction(bool unknown = false, bool rollbackSucceeds = false) => new(new FixtureTransaction(new FixtureConnection(), unknown, rollbackSucceeds), null!);
 
     [Fact]
     public void DeletedCommittedHighWater_DoesNotOverrideTheCurrentDatabaseFactor()
@@ -25,12 +25,12 @@ public sealed class AutoNumberReservationTests
         var (cache, store) = Cache(); var key = Key();
         using (var committed = Transaction())
         {
-            Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, 79, committed, Now)); committed.Commit();
+            Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, () => 79, committed, Now)); committed.Commit();
         }
         Assert.Empty(store.Rows[key]);
         // Once the committed last record is deleted, NoDeleted MAX is 79 again.
         using var next = Transaction();
-        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, 79, next, Now));
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, () => 79, next, Now));
         Assert.Equal("P0080", AutoNumberRuntime.Format("P", 80, 4));
     }
 
@@ -39,14 +39,14 @@ public sealed class AutoNumberReservationTests
     {
         var (cache, _) = Cache(); var key = Key();
         using var outer = Transaction(); using var concurrent = Transaction();
-        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, 79, outer, Now));
-        Assert.Equal(81, AutoNumberRuntime.Reserve(cache, key, 79, concurrent, Now));
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, () => 79, outer, Now));
+        Assert.Equal(81, AutoNumberRuntime.Reserve(cache, key, () => 79, concurrent, Now));
         outer.Commit();
         using var third = Transaction();
-        Assert.Equal(82, AutoNumberRuntime.Reserve(cache, key, 80, third, Now));
+        Assert.Equal(82, AutoNumberRuntime.Reserve(cache, key, () => 80, third, Now));
         concurrent.Rollback(); third.Rollback();
         using var afterRollback = Transaction();
-        Assert.Equal(81, AutoNumberRuntime.Reserve(cache, key, 80, afterRollback, Now));
+        Assert.Equal(81, AutoNumberRuntime.Reserve(cache, key, () => 80, afterRollback, Now));
     }
 
     [Theory]
@@ -57,8 +57,8 @@ public sealed class AutoNumberReservationTests
     {
         var (cache, store) = Cache(); var key = Key(); var calls = new List<DbTransactionCompletion>();
         using var tx = Transaction(); using var other = Transaction();
-        AutoNumberRuntime.Reserve(cache, key, 79, tx, Now);
-        AutoNumberRuntime.Reserve(cache, key, 79, other, Now);
+        AutoNumberRuntime.Reserve(cache, key, () => 79, tx, Now);
+        AutoNumberRuntime.Reserve(cache, key, () => 79, other, Now);
         tx.RegisterAfterCompletion(calls.Add);
         if (operation == "commit") tx.Commit(); else if (operation == "rollback") tx.Rollback(); else tx.Dispose();
         tx.Dispose(); tx.Close(); tx.Rollback();
@@ -80,11 +80,11 @@ public sealed class AutoNumberReservationTests
     {
         var (cache, store) = Cache(); var key = Key();
         using var active = Transaction(); using var next = Transaction();
-        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, 79, active, Now));
-        Assert.Throws<InvalidOperationException>(() => AutoNumberRuntime.Reserve(cache, key, 79, next, Now.Add(AutoNumberRuntime.ReservationLease).AddSeconds(1)));
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, () => 79, active, Now));
+        Assert.Throws<InvalidOperationException>(() => AutoNumberRuntime.Reserve(cache, key, () => 79, next, Now.Add(AutoNumberRuntime.ReservationLease).AddSeconds(1)));
         Assert.Equal(80, Assert.Single(store.Rows[key]).Value.Number);
         active.Rollback();
-        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, 79, next, Now.AddHours(1)));
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache, key, () => 79, next, Now.AddHours(1)));
     }
 
     [Fact]
@@ -93,12 +93,40 @@ public sealed class AutoNumberReservationTests
         var (cache, store) = Cache(); var key = Key();
         using var uncertain = Transaction(unknown: true);
         var calls = new List<DbTransactionCompletion>(); uncertain.RegisterAfterCompletion(calls.Add);
-        AutoNumberRuntime.Reserve(cache, key, 79, uncertain, Now);
+        AutoNumberRuntime.Reserve(cache, key, () => 79, uncertain, Now);
         Assert.Throws<InvalidOperationException>(() => uncertain.Commit());
         Assert.Equal(DbTransactionCompletion.Unknown, Assert.Single(calls));
         Assert.Single(store.Rows[key]);
         using var next = Transaction();
-        Assert.Throws<InvalidOperationException>(() => AutoNumberRuntime.Reserve(cache, key, 79, next, Now.AddHours(1)));
+        Assert.Throws<InvalidOperationException>(() => AutoNumberRuntime.Reserve(cache, key, () => 79, next, Now.AddHours(1)));
+    }
+
+    [Fact]
+    public void CommitBetweenDatabaseReadAndPendingRead_CannotReissueTheCommittedNumber()
+    {
+        var (cache, _) = Cache(); var key = Key();
+        using var first = Transaction(); using var second = Transaction();
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache,key,() => 79,first,Now));
+        var committedFactor = 79L;
+        var next = AutoNumberRuntime.Reserve(cache,key,() =>
+        {
+            var snapshot = committedFactor;
+            first.Commit(); committedFactor = 80;
+            return snapshot;
+        },second,Now);
+        Assert.Equal(81,next);
+    }
+
+    [Fact]
+    public void FailedCommitFollowedBySuccessfulCompensatingRollback_StillHasUnknownOutcome()
+    {
+        var (cache, store) = Cache(); var key = Key();
+        using var uncertain = Transaction(unknown:true,rollbackSucceeds:true);
+        var calls = new List<DbTransactionCompletion>(); uncertain.RegisterAfterCompletion(calls.Add);
+        AutoNumberRuntime.Reserve(cache,key,() => 79,uncertain,Now);
+        Assert.Throws<InvalidOperationException>(() => uncertain.Commit());
+        Assert.Equal(DbTransactionCompletion.Unknown,Assert.Single(calls));
+        Assert.Single(store.Rows[key]);
     }
 
     [Fact]
@@ -114,11 +142,11 @@ public sealed class AutoNumberReservationTests
     {
         var (cache, _) = Cache(); var key = Key();
         using var oldMaxRule = Transaction(); using var newCountRule = Transaction(); using var lowerCaseGroup = Transaction();
-        Assert.Equal(80, AutoNumberRuntime.Reserve(cache,key,79,oldMaxRule,Now));
+        Assert.Equal(80, AutoNumberRuntime.Reserve(cache,key,() => 79,oldMaxRule,Now));
         // 配置切换为 COUNT 后，DB 因子可能降为 1；旧 MAX 预留仍必须可见。
-        Assert.Equal(81, AutoNumberRuntime.Reserve(cache,key,1,newCountRule,Now));
+        Assert.Equal(81, AutoNumberRuntime.Reserve(cache,key,() => 1,newCountRule,Now));
         // MySQL 可将 A/a 视为同组；分组值不再参与 pending key，不需模拟排序规则。
-        Assert.Equal(82, AutoNumberRuntime.Reserve(cache,key,79,lowerCaseGroup,Now));
+        Assert.Equal(82, AutoNumberRuntime.Reserve(cache,key,() => 79,lowerCaseGroup,Now));
     }
 
     [Fact]
@@ -128,12 +156,12 @@ public sealed class AutoNumberReservationTests
         using (var groupA = Transaction())
         using (var groupB = Transaction())
         {
-            Assert.Equal(80, AutoNumberRuntime.Reserve(cache,key,79,groupA,Now));
-            Assert.Equal(81, AutoNumberRuntime.Reserve(cache,key,0,groupB,Now));
+            Assert.Equal(80, AutoNumberRuntime.Reserve(cache,key,() => 79,groupA,Now));
+            Assert.Equal(81, AutoNumberRuntime.Reserve(cache,key,() => 0,groupB,Now));
             groupA.Commit(); groupB.Rollback();
         }
         using var nextGroupB = Transaction();
-        Assert.Equal(1, AutoNumberRuntime.Reserve(cache,key,0,nextGroupB,Now));
+        Assert.Equal(1, AutoNumberRuntime.Reserve(cache,key,() => 0,nextGroupB,Now));
     }
 
     [Fact]
@@ -206,6 +234,44 @@ public sealed class AutoNumberReservationTests
             { OsClient = "fixture", _CurrentUser = new JObject { ["Id"] = "fixture" }, _InvokeType = "Server" })).Code);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("forged-parent")]
+    public async Task ChildPreview_MissingOrForgedForeignKey_UsesTheAuthorizedParentGroup(string? clientParent)
+    {
+        var input = new JObject { ["OtherAssociation"] = "unchanged" };
+        if (clientParent != null) input["ParentId"] = clientParent;
+        var request = new DiyTableRowParam { _FormData = input };
+        var prepare = typeof(FormEngine).GetMethod("PrepareAutoNumberPreviewRowAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Func<Task<bool>> authorize = () =>
+        {
+            Assert.Empty(request._FormData);
+            // 对应真实 Delegated TableChild 授权向 _RowModel 注入父值；不能再用客户端旧 row 覆盖它。
+            request._RowModel["ParentId"] = "authorized-parent";
+            return Task.FromResult(true);
+        };
+        var result = await (Task<(bool Allowed, JObject Row)>)prepare.Invoke(null,[request,authorize])!;
+        Assert.True(result.Allowed);
+        Assert.Equal("authorized-parent",result.Row["ParentId"]!.ToString());
+        Assert.Equal("unchanged",result.Row["OtherAssociation"]!.ToString());
+        Assert.Same(result.Row,request._FormData);
+        Assert.Equal(clientParent,input["ParentId"]?.ToString());
+
+        using var db = new SqliteConnection("Data Source=:memory:"); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "CREATE TABLE ChildNumbers(Id TEXT, Number TEXT, IsDeleted INTEGER, ParentId TEXT);"
+            + "INSERT INTO ChildNumbers VALUES ('a','79',0,'authorized-parent'),('b','P9000',0,'forged-parent'),('c','P8000',0,NULL);";
+        command.ExecuteNonQuery();
+        var config = new DiyFieldConfig { AutoNumber = new AutoNumber { DataRule="NoDeleted",CreateRule="MaxValueAdd1" },AutoNumberFields=["ParentId"] };
+        var fields = new List<JObject> { new() { ["Id"]="ParentId",["Name"]="ParentId" } };
+        var build = typeof(FormEngine).GetMethod("AddRow_BuildAutoNumberQuery",BindingFlags.Instance|BindingFlags.NonPublic)!;
+        var plan = ((string sql,List<(string name,string value)> parameters))build.Invoke(new FormEngine(),
+            [config,"ChildNumbers","Number","P",result.Row,fields,new DbInfo { DbType=DatabaseType.Sqlite3,L='"',R='"',P='@' }])!;
+        command.CommandText=plan.sql;
+        foreach(var (name,value) in plan.parameters) command.Parameters.AddWithValue(name,value);
+        Assert.Equal("P0080",AutoNumberRuntime.Format("P",Convert.ToInt64(command.ExecuteScalar())+1,4));
+    }
+
     [Fact]
     public void CountRule_SkipsRealOccupiedCandidates_AndReservesOnlyTheAvailableNumber()
     {
@@ -213,7 +279,7 @@ public sealed class AutoNumberReservationTests
         var occupied = new HashSet<long> { 80, 81 };
         Assert.Equal(82, AutoNumberRuntime.NextAvailable(79, occupied.Contains));
         Assert.Empty(store.Rows);
-        Assert.Equal(82, AutoNumberRuntime.Reserve(cache,key,79,tx,Now,occupied.Contains));
+        Assert.Equal(82, AutoNumberRuntime.Reserve(cache,key,() => 79,tx,Now,occupied.Contains));
         Assert.Equal(82, Assert.Single(store.Rows[key]).Value.Number);
         Assert.Throws<InvalidOperationException>(() => AutoNumberRuntime.NextAvailable(79, _ => true));
     }
@@ -230,12 +296,12 @@ public sealed class AutoNumberReservationTests
             throw new NotSupportedException("Unexpected cache operation; previews and reservations must not touch legacy counters or TTL: " + method.Name);
         }
     }
-    private sealed class FixtureTransaction(DbConnection connection, bool unknown) : DbTransaction
+    private sealed class FixtureTransaction(DbConnection connection, bool unknown, bool rollbackSucceeds = false) : DbTransaction
     {
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
         protected override DbConnection DbConnection => connection;
         public override void Commit() { if (unknown) throw new InvalidOperationException("Unknown commit"); }
-        public override void Rollback() { if (unknown) throw new InvalidOperationException("Unknown rollback"); }
+        public override void Rollback() { if (unknown && !rollbackSucceeds) throw new InvalidOperationException("Unknown rollback"); }
     }
     private sealed class FixtureConnection : DbConnection
     {

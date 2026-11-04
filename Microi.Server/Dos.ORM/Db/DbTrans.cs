@@ -64,6 +64,7 @@ namespace Dos.ORM
         private readonly List<Action> afterCommitCallbacks = new List<Action>();
         private readonly List<Action<DbTransactionCompletion>> completionCallbacks = new List<Action<DbTransactionCompletion>>();
         private DbTransactionCompletion completion = DbTransactionCompletion.Unknown;
+        private bool commitOutcomeUncertain;
 
         /// <summary>
         /// 构造函数
@@ -124,7 +125,10 @@ namespace Dos.ORM
             Action[] callbacks = Array.Empty<Action>();
             try
             {
+                // 提交可能已在数据库成功、但客户端丢失确认；补偿回滚成功也不能消除此不确定性。
+                commitOutcomeUncertain = true;
                 trans.Commit();
+                commitOutcomeUncertain = false;
                 completion = DbTransactionCompletion.Committed;
                 IsCommitOrRollback = true;
                 lock (afterCommitLock)
@@ -224,7 +228,7 @@ namespace Dos.ORM
                     {
                         afterCommitCallbacks.Clear();
                     }
-                    try { trans.Rollback(); completion = DbTransactionCompletion.RolledBack; } catch { }
+                    try { trans.Rollback(); if (!commitOutcomeUncertain) completion = DbTransactionCompletion.RolledBack; } catch { }
                 }
             }
             finally

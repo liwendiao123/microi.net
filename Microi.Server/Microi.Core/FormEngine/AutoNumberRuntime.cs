@@ -35,12 +35,16 @@ namespace Microi.net
             return "Microi:" + (osClient ?? "").ToUpperInvariant() + ":AutoNumber:Pending:v2:" + BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 
-        internal static long Reserve(IMicroiCache cache, string key, long databaseFactor, DbTrans transaction, DateTime utcNow, Func<long, bool> occupied = null)
+        internal static long Reserve(IMicroiCache cache, string key, Func<long> readDatabaseFactor, DbTrans transaction, DateTime utcNow, Func<long, bool> occupied = null)
         {
             if (transaction == null) throw new ArgumentNullException(nameof(transaction));
+            if (readDatabaseFactor == null) throw new ArgumentNullException(nameof(readDatabaseFactor));
             var pending = cache.HashGetAllValues<AutoNumberReservation>(key) ?? new List<AutoNumberReservation>();
             if (pending.Any(item => item == null || item.Number <= 0 || item.LeaseUntilUtc <= utcNow))
                 throw new InvalidOperationException("自动编号存在结果未确认的事务预留，请等待事务完成或由管理员核查；不会自动复用该编号。");
+            // 先拍下预留，再读主库：外层事务可能在表锁之外提交并删除自己的预留。
+            // 若反过来，旧 DB 因子与已删除的预留会同时漏掉刚提交的编号。
+            var databaseFactor = readDatabaseFactor();
             var next = NextAvailable(Math.Max(Math.Max(0, databaseFactor), pending.Select(item => item.Number).DefaultIfEmpty(0).Max()), occupied);
             var id = Guid.NewGuid().ToString("N");
             transaction.RegisterAfterCompletion(outcome =>
