@@ -115,7 +115,24 @@ if(V8.Form.Phone.length != 11){
 >* __<span class="mci-doc-danger">开关组件不能是varchar类型，否则不管数据库存的是"1"或者"0"，都会显示打开</span>__
 
 ## 日期时间 DateTime
->* 建议使用varchar类型，主要原因是日期支持各种格式设置
+
+日期、钟点、年月和月日都使用 `DateTime` 控件，通过 `Config.DateTimeType` 决定精度。
+生日月日、每年纪念日等不应因为不含年份而使用文本框；时长分钟数则应使用数值与单位。
+
+| 业务值 | DateTimeType | 显示与保存示例 |
+| --- | --- | --- |
+| 日历日期 | `date` | `2026-11-04` |
+| 日期到秒 / 分钟 | `datetime` / `datetime_HHmm` | `2026-11-04 09:30:00` / `2026-11-04 09:30` |
+| 仅钟点 | `HH:mm` / `HH:mm:ss` | `09:30` / `09:30:00` |
+| 年月 / 年 | `month` / `year` | `2026-11` / `2026` |
+| 月日，不含年份 | `MM-dd` | `11-04`；配套新版 PC 支持，前端 Day.js 使用 `MM-DD` |
+| 年周 | `week` | 按业务核对周定义 |
+| 多选天 / 月 / 年 | `dates` / `months` / `years` | 对应格式的字符串数组 |
+
+单值日期通常使用 `varchar(25)`，多选日期需使用容量足够的 varchar 或 mediumtext 保存数组。
+`MM` 是月，`mm` 是分钟；不要把业务格式 `MM-dd` 直接当成 Element 的 picker type。
+月日区间没有年份，跨年生日筛选需单独设计业务查询。MCP Manifest 可用
+`valueKind:date/datetime/time/monthDay/month/year` 明确语义，生成前核对控件和格式是否匹配。
 
 ## 图片上传 ImgUpload
 >* 默认不允许匿名访问

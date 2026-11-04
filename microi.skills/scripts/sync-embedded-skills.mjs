@@ -38,6 +38,19 @@ for (const name of names) {
       text += `\n\n${fs.readFileSync(source, 'utf8')}`;
     }
   }
+  // 常规责任 Skill 也会把必读决策和源码索引放到 references；平台 AI 无法访问工作区路径，
+  // 必须把显式链接的同目录参考一并嵌入，不能只同步一张指向不可读文件的入口。
+  const included = new Set(references.map(reference => reference.path));
+  const entry = fs.readFileSync(path.join(skillsRoot, name, 'SKILL.md'), 'utf8');
+  const localReferences = [...new Set([...entry.matchAll(/(?:\(|`)(references\/[^\s)`#]+\.md)(?:#[^\s)`]*)?(?:\)|`)/g)].map(match => match[1]))].sort();
+  for (const reference of localReferences) {
+    if (included.has(reference)) continue;
+    const source = path.resolve(skillsRoot, name, reference);
+    const relative = path.relative(path.join(skillsRoot, name), source);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('参考文件越过 Skill 目录。');
+    text += `\n\n${fs.readFileSync(source, 'utf8')}`;
+    included.add(reference);
+  }
   text = `${stripMarkers(text).replace(/\r\n/g, '\n').trimEnd()}\n`;
   const target = path.join(serverRoot, 'Resource', file);
   const before = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';

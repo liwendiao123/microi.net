@@ -1,4 +1,5 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
+import { validateFieldQuality } from './form-generation-quality.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
   privateUploadCheckpointPath, readPrivateUploadCheckpoint, writePrivateUploadCheckpoint,
@@ -3558,9 +3559,11 @@ export class MicroiClient {
     NameConfirm?: number; Readonly?: number;
     NotEmpty?: number; Unique?: number;
     DefaultValue?: string; Placeholder?: string;
-    FormWidth?: number | null; Data?: string; Config?: string;
+    FormWidth?: number | null; Data?: string; Config?: string; V8Code?: string;
     Description?: string; Encrypt?: number; InTableEdit?: number;
   }): Promise<ApiResponse> {
+    const checked = validateFieldQuality(data);
+    if (checked.errors.length) throw new Error(`字段配置不合法：${checked.errors.join('; ')}`);
     return this.post(API.ADD_FIELD, {
       OsClient: this.config.osClient,
       ...data,
@@ -3577,6 +3580,11 @@ export class MicroiClient {
   }
 
   async updateField(patch: Record<string, unknown>): Promise<ApiResponse> {
+    // 更新路径也检查显式配置，但不补写未传属性或用默认值覆盖原配置。
+    if (patch.Config !== undefined) {
+      const checked = validateFieldQuality(patch);
+      if (checked.errors.length) throw new Error(`字段配置不合法：${checked.errors.join('; ')}`);
+    }
     return this.post(API.UPDATE_FIELD, {
       OsClient: this.config.osClient,
       ...patch,

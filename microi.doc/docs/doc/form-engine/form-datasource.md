@@ -7,9 +7,9 @@
 ![表单控件数据源配置总览](https://file.microi.net/upload/img/csdn/04a0857b9c684fa7b2c06d080f3824f7.png#pic_center)
 
 ## 普通数据源
->目前普通数据暂时只支持Value一种形式
->平台正在扩展Key-Value形式的普通数据源
->这样就不需要一定用接口引擎、Sql数据源来实现Key-Value的数据绑定了
+
+普通 `Data` 适合显示与保存相同的固定字符串。`KeyValue` 已支持保存稳定 Key、
+显示中文 Value，例如 `draft|草稿,submitted|已提交`；不必为固定枚举另建接口。
 
 ![普通数据源配置](https://file.microi.net/upload/img/csdn/0083491c8cbe4bdc8fe4c6d22ce3f367.png#pic_center)
 ## 类型化接口引擎
@@ -60,6 +60,44 @@ if(deptId){//如果选择了部门
 ## 显示字段、存储字段与已选值回显
 
 `SelectSaveField` 可以保存稳定 Id，`SelectLabel` 显示当前名称；不必为回显修改已保存 Id。订单商品等需要保留历史名称的业务，应另外保存名称快照，不能用实时名称替代历史凭证。
+
+### 选择后回填其它字段
+
+显示名称、保存 Id 与回填其它业务列是三个不同动作。选择项目不会因为当前表存在
+负责人、联系电话、组织等列就自动填入；`SelectedValueLookup` 也只负责补显示名。
+AI 创建表单时应先读取当前表和来源表的全部相关字段，列出逐字段映射，不能只建一个下拉框。
+
+配套新版 MCP 的 Manifest 字段支持单选 `autoFill`，例如：
+
+```json
+{
+  "name": "Project", "label": "项目", "component": "Select", "type": "varchar(50)",
+  "configSource": {
+    "sourceType": "Sql",
+    "sql": "select Id,Name from Biz_Project where Name like '%$Keyword$%' limit 0,20",
+    "selectLabel": "Name", "selectSaveField": "Id"
+  },
+  "autoFill": {
+    "targetTable": "Biz_Project", "valueField": "Id",
+    "mappings": { "ProjectId": "Id", "ProjectName": "Name", "OwnerId": "OwnerId" }
+  }
+}
+```
+
+这里 `Project` 保存来源 Id，`ProjectId/ProjectName/OwnerId` 是当前表已声明的其它列；
+示例表名、列名要替换为实时 Schema 中的真实名称。生成器通过标准字段 V8 回填并保存
+`V8Code/Config.V8Code`；原字段已有事件时先合并，不能覆盖。也可用
+`microi_build_field_config` 的 `options.autoFill` 构建，另传 `fieldName` 指定当前选择字段。
+
+- 改选和清空时同步清理本选择器拥有的回填列；快速改选丢弃旧响应，数值 0 不当空值。
+- 配套新版 PC 的 `FormSet` 绑定原表单与加载代次，切记录/重载/卸载后丢弃旧事件回写；旧 PC、自定义容器及直接修改 `V8.Form` 的异步代码仍需单独保护。
+- 来源只有负责人 Id 而没有电话/岗位时，需要继续读取授权人员资料或使用受控接口返回完整投影，不能猜来源字段。
+- 单记录模板不适用于多选、树路径和多跳汇总。OpenTable 在 `SubmitV8` 中读取 `V8.TableRowSelected` 并明确映射；小程序不能执行任意前端 V8，应使用支持的声明式动作或后端事件。
+- 历史单据快照不在打开详情时自动更新；重要归属、资格与权限由后端表单事件重新校验。回填读取成功不代表满足来源 SQL 的全部业务筛选条件。
+- 验收覆盖新增、改选、清空、快速 A→B→A、失败/无权、编辑保存重开和只读历史值。
+
+全部当前原生控件的配置路径、设计器选项和来源哈希可用
+`microi_get_form_component_catalog` 按控件查询；静态配置检查不能代替真实表单与目标端验收。
 
 配套升级支持此能力的 API 与 PC 前端后，标准 Select、MultipleSelect、Radio、Checkbox、Autocomplete 在列表、编辑和只读详情中，共用已选值补查。候选分页和已选值回显是两次不同的读取：搜索仍只加载候选页；回显只查询本页记录实际保存、且当前选项缺失的值。普通数据及 Key-Value 在本地匹配，不发额外请求；树形控件继续使用自身树节点/祖先回显机制。
 

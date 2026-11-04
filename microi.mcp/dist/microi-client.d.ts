@@ -783,6 +783,7 @@ export declare class MicroiClient {
         FormWidth?: number | null;
         Data?: string;
         Config?: string;
+        V8Code?: string;
         Description?: string;
         Encrypt?: number;
         InTableEdit?: number;

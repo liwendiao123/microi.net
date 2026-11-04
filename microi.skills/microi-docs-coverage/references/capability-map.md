@@ -10,9 +10,9 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `about/microi-training-syllabus.md` | microi-system-delivery, business-blueprint | 培训知识域和交付全景 |
 | `about/partner.md` | microi-system-delivery | 信息型页面；产品与交付能力索引 |
 | `about/template.md` | microi-system-delivery | 信息型页面；官方内容模板 |
-| `form-engine/all-form-component.md` | microi-form-engine, microi-form-layout | 当前组件目录、物理类型、自动编号规则/只读预估和布局 |
+| `form-engine/all-form-component.md` | microi-form-engine, microi-form-layout | 当前组件配置源码目录、日期精度/月日、物理类型、自动编号规则/只读预估和布局 |
 | `form-engine/form-custom-control.md` | microi-form-engine, microi-client-frontend | 定制控件、前端扩展边界 |
-| `form-engine/form-datasource.md` | microi-form-engine, microi-datasource-mapping | 选项数据源、联动和回显 |
+| `form-engine/form-datasource.md` | microi-form-engine, microi-datasource-mapping | 选项数据源、逐字段关联回填/清空/异步代次、快照和回显 |
 | `form-engine/form-engine-info.md` | microi-form-engine, microi-client-frontend, v8-crud-api | 表单模型、工具栏、可读记录标题、字段定位、紧凑密度及草稿归属与恢复 |
 | `form-engine/form-field-info.md` | microi-form-engine, v8-table-event | 表单/字段属性与事件 |
 | `form-engine/model-engine.md` | v8-template-engine | 表格/表单模板 |

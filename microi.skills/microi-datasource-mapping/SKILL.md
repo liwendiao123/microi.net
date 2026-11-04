@@ -7,6 +7,11 @@ description: Microi 选项类字段的数据源 Key/Value 映射规范。用于 
 
 # microi-datasource-mapping — 数据源 Key/Value 映射规范
 
+选择器显示/保存映射与业务回填是不同功能。创建或修复项目、人员、客户等关联选择时，
+必须按 `../microi-form-engine/references/form-generation-quality.md` 核对当前表已有的
+关联 Id、名称、负责人、电话、岗位和组织列，明确来源与逐字段回填、改选/清空及历史快照。
+`SelectSaveField` 和已选值补查不会自动填这些其它字段。
+
 ## 一、后台字段数据源的两种模式
 
 Microi 低代码平台中，`Select / Radio / Checkbox` 等选项组件支持两种数据源配置方式：

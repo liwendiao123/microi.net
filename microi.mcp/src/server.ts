@@ -2878,6 +2878,7 @@ const CORE_TOOL_REGISTRATION_ORDER = [
   'microi_generate_system',
   'microi_validate_system',
   'microi_build_field_config',
+  'microi_get_form_component_catalog',
   'microi_validate_menu_buttons',
   'microi_list_engines',
   'microi_get_engine_code',
@@ -3351,7 +3352,8 @@ BOUNDARY RULES:
 - **microi_configure_form_banner** — 读取真实字段后智能配置 diy_table 表单 Banner，支持标题、副标题、单/多图、标签以及本地或接口引擎统计
 - **microi_validate_system** — 对生成结果做后置验收，检查表/字段/引擎/菜单/数据源/打印/工作流是否存在
 - **microi_validate_menu_buttons** — 校验并规范化 MoreBtns/FormBtns/PageTabs 等按钮 JSON，自动补 Id/Sort/默认显隐
-- **microi_build_field_config** — 生成 Select/Radio/Checkbox/JoinForm/AutoNumber/DateTime 等字段的 Data/Config JSON
+- **microi_get_form_component_catalog** — 查询全部当前原生控件，按控件返回源码配置路径、设计器选项、默认字面量及来源哈希
+- **microi_build_field_config** — 构建全部当前原生控件/数据源配置；单选 autoFill 生成逐字段关联回填事件；日期先确定日期/时分/月日精度
 - **microi_get_field_list / microi_update_field / microi_refresh_schema_cache** — 修改已有 diy_field 字段属性、KeyValue 数据源、Config 后必须回读并刷新缓存，避免后台字段选项与前端/接口枚举不一致
 - **microi_repair_audit_fields** — 修复指定表已存在的六个固定审计物理列对应的 diy_field 元数据；修复后它们不再出现在“异常字段修复”，表单默认显隐继续由 diy_table.DisplayDefaultField 控制
 - **microi_get_table_data / microi_add_form_data / microi_update_form_data** — 按普通 FormEngine 菜单/表权限维护租户业务表数据；保护表或通用删除不要绕过权限，平台管理员应先调用 **microi_get_administrative_capabilities**，再使用 **microi_admin_table_data**
@@ -6322,13 +6324,13 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_add_field',
-    `Add a field to a custom table for OsClient "${osClient}". Inserts a record into diy_field and executes ALTER TABLE to add the column. The "type" parameter MUST be a platform-allowed column type. ⚠️ FORBIDDEN: datetime, date, timestamp, time — all date/time fields MUST use varchar(25) and store 'yyyy-MM-dd HH:mm:ss' strings. Allowed types: varchar(N), mediumtext, longtext, int, bigint, decimal(18,N). This tool is IDEMPOTENT — calling it again with the same TableId+name returns Skipped:true instead of failing.`,
+    `Add a field to a custom table for OsClient "${osClient}". Inserts diy_field and adds the physical column. Allowed types: varchar(N), mediumtext, longtext, int, bigint, decimal(18,N). FORBIDDEN physical types: datetime/date/timestamp/time. Single date/time values normally use varchar(25), Component=DateTime and the matching DateTimeType; preserve time/month-day precision instead of forcing a full timestamp. Multiple dates need sufficient varchar/mediumtext capacity. Query microi_get_form_component_catalog before selecting controls and configure explicit related-field mappings. IDEMPOTENT: the same TableId+name returns Skipped:true; read back existing configuration instead of assuming it was overwritten.`,
     {
       tableId: z.string().describe('The TableId returned from microi_create_table'),
       name: z.string().describe('Field name in English (e.g. "CustomerName", "Phone", "Amount")'),
       label: z.string().describe('Chinese display label (e.g. "客户名称", "手机号", "金额")'),
       type: z.string().optional().describe('Platform column type. Default: varchar(500). Valid: varchar(25/50/200/500/2000), int, bigint, decimal(18,2), mediumtext, longtext. ⚠️ FORBIDDEN: datetime, date, timestamp, float, double, boolean — for dates use varchar(25); for floats use decimal(18,N); for booleans use int.'),
-      component: z.string().optional().describe('UI component type. Default: Text. Options: Text, Textarea, NumberText, Select, MultipleSelect, Radio, Checkbox, Switch, DateTime, RichText, ImgUpload, FileUpload, AutoNumber, JoinForm, OpenTable, SelectTree, Cascader, Department, Address, Map, Rate, TableChild'),
+      component: z.string().optional().describe('UI component type. Default Text. Query microi_get_form_component_catalog for all current native controls and configuration before choosing. Date/time/month-day fields use DateTime plus DateTimeType; related selectors require source, stable value/display fields and explicit auto-fill mappings.'),
       visible: z.number().optional().describe('Is visible in form (1=yes, 0=no). Default: 1'),
       appVisible: z.number().optional().describe('Is visible in mobile app (1=yes, 0=no). Default: 1'),
       tab: z.string().optional().describe('Form tab group name (for organizing fields into tabs)'),
@@ -6341,13 +6343,14 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       placeholder: z.string().optional().describe('Placeholder text shown in form input'),
       formWidth: z.number().nullable().optional().describe('Field width in form grid columns (1-24). Default: null/omitted for normal fields. Use 24 only for full-row controls such as CodeEditor, Textarea, RichText, upload, TableChild, map/layout/custom components.'),
       data: z.string().optional().describe('Options data source for Select/MultipleSelect/Radio/Checkbox components. REQUIRED for these four components. Format: "key1|label1,key2|label2" (KeyValue, recommended — e.g. "1|启用,0|禁用", "male|男,female|女") — backend stores key, displays label. Or simple "v1,v2,v3" (same value for both). Backend auto-builds the Config JSON. For SQL/ApiEngine/DataSource sources, use the config parameter instead.'),
-      config: z.string().optional().describe('Component config JSON string. Auto-generated for Select/Radio/Checkbox when "data" is provided. Use this only for advanced cases:\n - SQL source: \'{"DataSource":"Sql","Sql":"select Id,Name from t where Name like \\\'%$Keyword$%\\\' limit 0,20","SelectLabel":"Name","SelectSaveField":"Id","DataSourceSqlRemote":true}\'\n - ApiEngine: \'{"DataSource":"ApiEngine","DataSourceApiEngineKey":"key","SelectLabel":"name","SelectSaveField":"id"}\'\n - AutoNumber: \'{"AutoNumberFixed":"ORD","AutoNumberLength":4}\'\n - DateTime: \'{"DateTimeType":"datetime"}\' (datetime|date|month|year|HH:mm)\n - JoinForm direct writes require a different, existing target TableId/TableName and an existing parent JoinFieldName that stores the target Id. For 1:N use Manifest relation + TableChild instead. Backend rejects unresolved/self-referencing relation config.'),
+      config: z.string().optional().describe('Component config JSON string. Auto-generated for Select/Radio/Checkbox when "data" is provided. Use this only for advanced cases:\n - SQL source: \'{"DataSource":"Sql","Sql":"select Id,Name from t where Name like \\\'%$Keyword$%\\\' limit 0,20","SelectLabel":"Name","SelectSaveField":"Id","DataSourceSqlRemote":true}\'\n - ApiEngine: \'{"DataSource":"ApiEngine","DataSourceApiEngineKey":"key","SelectLabel":"name","SelectSaveField":"id"}\'\n - AutoNumber: \'{"AutoNumberFixed":"ORD","AutoNumberLength":4}\'\n - DateTime: \'{"DateTimeType":"datetime"}\' (date|datetime|datetime_HHmm|HH:mm|HH:mm:ss|month|year|MM-dd|dates|months|years)\n - JoinForm direct writes require a different, existing target TableId/TableName and an existing parent JoinFieldName that stores the target Id. For 1:N use Manifest relation + TableChild instead. Backend rejects unresolved/self-referencing relation config.'),
+      v8Code: z.string().optional().describe('Field value-change V8 JavaScript. Use builder autoFill or merge existing events; preserve root V8Code and Config.V8Code consistently.'),
       description: z.string().optional().describe('Field description / help text'),
       encrypt: z.number().optional().describe('Enable encryption storage (1=encrypt, 0=plain). Default: 0. For sensitive data like phone/ID number.'),
       inTableEdit: z.number().optional().describe('Enable inline editing in table list view (1=yes, 0=no). Default: 0'),
     },
     async ({ tableId, name, label, type, component, visible, appVisible, tab, tableWidth, sort,
-      readonly: readonlyVal, notEmpty, unique, defaultValue, placeholder, formWidth, data, config, description, encrypt, inTableEdit }) => {
+      readonly: readonlyVal, notEmpty, unique, defaultValue, placeholder, formWidth, data, config, v8Code, description, encrypt, inTableEdit }) => {
       try {
         // 自动映射编程语言类型为 MySQL 类型
         const normalizedType = normalizeFieldType(type);
@@ -6365,7 +6368,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           Readonly: readonlyVal,
           NotEmpty: notEmpty, Unique: unique,
           DefaultValue: defaultValue ?? undefined, Placeholder: placeholder,
-          FormWidth: formWidth, Data: data, Config: config,
+          FormWidth: formWidth, Data: data, Config: config, V8Code: v8Code,
           Description: description, Encrypt: encrypt, InTableEdit: inTableEdit,
         });
         if (result.Code !== 1) {

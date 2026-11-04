@@ -1,4 +1,5 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
+import { validateFieldQuality } from './form-generation-quality.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES, privateUploadCheckpointPath, readPrivateUploadCheckpoint, writePrivateUploadCheckpoint, PRIVATE_FILE_OPERATIONS, privateFileOperationCheckpoint, beginPrivateFileOperation, savePrivateFileOperation, pollPrivateFileOperation } from './private-file-upload.js';
 import fs from 'node:fs';
@@ -2646,6 +2647,9 @@ export class MicroiClient {
         });
     }
     async addField(data) {
+        const checked = validateFieldQuality(data);
+        if (checked.errors.length)
+            throw new Error(`字段配置不合法：${checked.errors.join('; ')}`);
         return this.post(API.ADD_FIELD, {
             OsClient: this.config.osClient,
             ...data,
@@ -2660,6 +2664,12 @@ export class MicroiClient {
         });
     }
     async updateField(patch) {
+        // 更新路径也检查显式配置，但不补写未传属性或用默认值覆盖原配置。
+        if (patch.Config !== undefined) {
+            const checked = validateFieldQuality(patch);
+            if (checked.errors.length)
+                throw new Error(`字段配置不合法：${checked.errors.join('; ')}`);
+        }
         return this.post(API.UPDATE_FIELD, {
             OsClient: this.config.osClient,
             ...patch,

@@ -2,8 +2,16 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=8cd14b9e9483cd23cc4ea25411c5c69e015387ade54131252a385c88be3a1a17 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=a435b99b6bfad7ab62d95ef78f0614205e5da51cfc0d4f2b7d3a1f7c6eb9c2ea -->
 ## 8. 运行时高频坑复盘
+
+### 原生 FormSet 的异步上下文绑定
+
+`form-v8-context.js` 为原生 `FormSet` 绑定表单对象、记录及加载代次；
+`SetV8DefaultValue` 和 `RefreshCachedV8Context` 都必须接入，`GetAllData` 每次加载递增代次。
+不得恢复成会把旧异步响应写入新记录的共享 `self.FormSet` 引用。运行
+`form-v8-context.spec.mjs`，验证切记录、同记录重载、卸载和正常事件链；直接写 `V8.Form`
+及其它异步副作用仍需自己的当前性检查。
 
 ### 前端 V8.Http 与后端同构契约
 

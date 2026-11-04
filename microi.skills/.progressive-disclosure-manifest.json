@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-04T07:29:14.581Z",
+  "generatedAt": "2026-11-04T15:37:29.203Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,34 +169,34 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "23efdc095d5d368536de5b07225447f8a478a37ca8968dd1b0793d04e574ad59",
-      "originalLines": 735,
+      "originalSha256": "e00e8cb939d01a254c40b985ec212b97643a9237ab3a082c2b251950215b4b28",
+      "originalLines": 747,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 277,
+      "entryLines": 281,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "ea9cdd10772c42cc8202aa50ed3f8bec0a41588b16539b2968f256c7ee05cd3a",
-          "lines": 12,
+          "sha256": "9c67c14e9db73bac1aa0147322ac82f8fd66034a7695d16b9bbc621338e389bb",
+          "lines": 10,
           "heading": "单行文本插槽按钮约定"
         },
         {
           "id": "microi-client-frontend-001",
           "ordinal": 1,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "60265fdc9842dcc4f032f80e1a93b88dd5f47f1261d0fa7334c2a7eac8d31c4c",
-          "lines": 32,
+          "sha256": "14f5f54111ea6a59bbce9997288c2d40135b0f4c62827387c83688ad6e6eb7c9",
+          "lines": 30,
           "heading": "1. 技术栈和源码入口"
         },
         {
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "b80c012c91b60b6c9e05440b38200cf227cb46f1b74e534d2abec686e71d3420",
-          "lines": 131,
+          "sha256": "9d2a95bc17bfd6e11dcb7d3d07d61dbbc0c0939614f28d0a8ed330e5d2200dd6",
+          "lines": 139,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -243,8 +243,8 @@
           "id": "microi-client-frontend-008",
           "ordinal": 8,
           "destination": "microi-client-frontend/references/progressive-02-8-运行时高频坑复盘.md",
-          "sha256": "8cd14b9e9483cd23cc4ea25411c5c69e015387ade54131252a385c88be3a1a17",
-          "lines": 144,
+          "sha256": "a435b99b6bfad7ab62d95ef78f0614205e5da51cfc0d4f2b7d3a1f7c6eb9c2ea",
+          "lines": 152,
           "heading": "8. 运行时高频坑复盘"
         },
         {
@@ -763,11 +763,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "2598a2f80157c6e49aefcab678a7013b719b43d9fd8a2986a4b4b79793c70729",
-      "originalLines": 722,
-      "prefixSha256": "97473c161a4a8ee9611544912efb6ad97ffc9159449d8c11c87c80df2f734ad2",
-      "prefixBytes": 7248,
-      "entryLines": 119,
+      "originalSha256": "8d798b5117e167f38a9c807ccf459cdc0c51e04acd3cdb8581667abfe319e60d",
+      "originalLines": 726,
+      "prefixSha256": "da6b5cb43a33e743e53c39c421e6c763481ae3be23848f3027aaf2dee45402bb",
+      "prefixBytes": 7588,
+      "entryLines": 123,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -2403,11 +2403,11 @@
       ]
     },
     "v8-frontend-events": {
-      "originalSha256": "161130bcd3e6f5059728be16d0b47e7a31e888994d009dd036dfa8da5ba2c475",
-      "originalLines": 367,
+      "originalSha256": "06cd2aea5aa78076aab9ed6325c9e5da1a9134058f1b066c1c34bb9f5c2e2b99",
+      "originalLines": 375,
       "prefixSha256": "2a1ea30769327bb6e98bfe19aad03843e4300a6553505618aaa73300a0776531",
       "prefixBytes": 1300,
-      "entryLines": 181,
+      "entryLines": 189,
       "chunks": [
         {
           "id": "v8-frontend-events-000",
@@ -2421,8 +2421,8 @@
           "id": "v8-frontend-events-001",
           "ordinal": 1,
           "destination": "v8-frontend-events/SKILL.md",
-          "sha256": "eaab87d01b0fd2b6964326ee11edd7b793899c679930c575a0a2b309d36a367a",
-          "lines": 85,
+          "sha256": "bf7d6288bece731f78dbfa29b0e04ff56631d3693979bb91d759fe26ef92d0ec",
+          "lines": 93,
           "heading": "字段事件（在【字段属性】中配置）"
         },
         {

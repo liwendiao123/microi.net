@@ -2,6 +2,13 @@
 
 本参考用于 AI 生成、审查或修复 `diy_field.Config`。事实源仍是 `Microi.Client/src/views/form-engine/diy-field-component/` 与 `diy-component-list.json`；组件源码新增配置时，必须同步更新本文件和官方文档。
 
+全部当前控件的配置路径、设计器选项与来源哈希查询 MCP `microi_get_form_component_catalog`；
+离线读 `../../microi-form-engine/references/component-config-index.md`。
+生成决策、关联回填、日期精度和验收统一读
+`../../microi-form-engine/references/form-generation-quality.md`。
+日期/钟点/月日统一使用 DateTime，`DateTimeType=MM-dd` 在配套 PC 保存 `11-04`，
+`HH:mm` 保存钟点；不因格式特殊改成 Text。多选日期需容量支持数组的物理列。
+
 ## 字段级元数据
 
 | 字段 | 说明 |

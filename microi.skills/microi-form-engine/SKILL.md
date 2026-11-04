@@ -1,6 +1,6 @@
 ---
 name: microi-form-engine
-description: Microi 表单引擎设计与控件配置指南。用于创建或修改 diy_table、diy_field、表单组件、字段属性、选项/SQL/数据源引擎数据源、子表、关联表单、定制组件、表单布局和字段事件。
+description: Microi 表单引擎设计与控件配置指南。用于创建或修改 diy_table、diy_field、全部表单控件、关联选择回填、日期时间精度、字段属性、数据源、子表、关联表单、定制组件、布局和字段事件。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -25,6 +25,7 @@ Config/Data、菜单查询列与缓存保持一致。
 
 ## 必读参考
 
+- 生成或修复任何字段前读取 [表单生成质量规则](references/form-generation-quality.md)：为全部字段确认业务语义、数据源、关联回填、日期精度、配置与验收；不得只建控件外观。相关字段配置用 `microi_get_form_component_catalog` 查询，旧宿主查 [控件配置源码索引](references/component-config-index.md)。
 - 控件完整目录、推荐物理类型和选择规则：`references/component-catalog.md`
 - 数据源、字段属性、事件与定制组件：`references/data-source-events.md`
 - 表单分组与宽度：`../microi-form-layout/SKILL.md`
@@ -45,7 +46,7 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
    核对控件名；官网页面可能含历史控件。
 3. 新表用 `microi_create_table`；字段用 `microi_add_field`，不得直接写
    `diy_field` 或执行临时 DDL。
-4. 选项控件同时设置 `data/config`；关联控件明确保存字段和显示字段。
+4. 选项控件同时设置 `data/config`；关联控件明确保存字段、显示字段和其它关联列的逐字段回填映射。当前表已有负责人、电话、岗位、组织等列时主动核对来源与联动；选择名称不会自动回填。使用字段 V8/`OpenTable.SubmitV8`，或者 MCP `autoFill` 单选构建器；合并既有事件，覆盖改选、清空与迟到响应。重要归属由后端重算校验。
 5. 字段多时设置 `diy_table.Tabs` 与字段 `Tab`；只有整行控件设置
    `FormWidth=24`，普通字段省略。`CollapseGroup` 属于整行控件，必须显式保存
    `FormWidth=24`，且 `Config.CollapseGroup.ShowFieldCount` 默认补为 `true`。
@@ -182,7 +183,9 @@ MCP 建模只使用：
 - `int` / `bigint`
 - `decimal(18,N)`
 
-日期时间用 `varchar(25)` 保存 `yyyy-MM-dd HH:mm:ss`，组件用 `DateTime`；
+日期时间单值通常用 `varchar(25)`，组件用 `DateTime`，按实际精度配置 `DateTimeType`：
+`date/datetime/datetime_HHmm/HH:mm/HH:mm:ss/month/year/MM-dd` 等；`MM-dd` 表示无年份的月日，
+不是文本框。多选日期使用足够长的 varchar/mediumtext 保存数组，具体格式见质量规则。
 开关用 `int`。不得生成 `datetime/date/timestamp/float/double/boolean/bool/string/text/nvarchar`。
 前端设计器 JSON 中的历史默认类型不能覆盖服务器建模规则。
 
@@ -350,7 +353,6 @@ MCP 建模只使用：
 - `Id`、`CreateTime`、`UpdateTime`、`UserId`、`UserName`、`IsDeleted` 是 DIY 表的正常固定字段。物理列存在时必须有对应 `diy_field` 元数据，不能长期出现在“异常字段修复”列表；`diy_table.DisplayDefaultField` 只控制设计器默认是否显示这些字段，不等于删除元数据。
 - 统一通过平台修复接口或 MCP `microi_repair_audit_fields` 补齐/恢复元数据。修复必须按 `OsClient` 使用共享租约锁，可重复执行，只处理已存在的固定物理列，不借机执行 DDL，并在成功后清理字段缓存。
 - 表格里的创建人、创建时间、修改时间等审计列应与普通字段共用列头高级搜索、权限和格式化逻辑。
-
 - `mci_drafts` 的创建人使用固定审计字段 `UserId`，不能以不存在的 `CreateUser` 查询。草稿箱必须同时限定当前 `SourceTableId`、`Status=Draft` 和当前用户 `UserId`；创建人由后端写入，禁止删除归属条件或由前端冒充。排错先读不含 `Data` 正文的最小元数据，恢复测试仅使用当前用户的草稿，并覆盖 `false`、`0`、空字符串和数组。
 
 ## 验收

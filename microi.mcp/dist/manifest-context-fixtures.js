@@ -6,6 +6,7 @@ export function harness(options = {}) {
     const calls = [];
     const tables = [];
     const fields = [];
+    const modules = [];
     const state = { identity: options.identity ?? 'identity:api:tenant:user:token' };
     const success = (method, value, data = {}) => {
         calls.push({ method, value });
@@ -43,7 +44,11 @@ export function harness(options = {}) {
         getDbSchema: async () => success('getDbSchema', {}, { Tables: tables.map(table => ({ ...table, _Fields: fields.filter(field => field.TableId === table.Id) })) }),
         getMicroService: async (key) => success('getMicroService', key, { Service: { Id: `service:${key}`, MsKey: key }, Pages: [{ Id: `page:${key}:overview`, RoutePath: '/overview' }] }),
         saveRole: async (value) => success('saveRole', value, { ...value, ...(options.missingRoleId ? {} : { Id: `role:${value.Name}` }) }),
-        createModule: async (value) => success('createModule', value, { ...value, ...(options.missingModuleId ? {} : { Id: `module:${value.Name}` }) }),
+        createModule: async (value) => {
+            const row = { ...value, ...(options.missingModuleId ? {} : { Id: `module:${value.Name}` }) };
+            modules.push(row);
+            return success('createModule', value, row);
+        },
         setRolePermission: async (roleId, menuIds) => success('setRolePermission', { roleId, menuIds }),
         saveDataSource: async (value) => success('saveDataSource', value, value),
         saveEventCode: async (formEngineKey, eventType, code) => success('saveEventCode', { formEngineKey, eventType, code }),
@@ -52,7 +57,8 @@ export function harness(options = {}) {
         saveWorkflowPackage: async (value) => success('saveWorkflowPackage', value, { FlowDesignId: 'flow:order' }),
         saveJob: async (value) => success('saveJob', value, { ...value, Id: 'job:daily' }),
         validateLowCodeSystem: async (manifest) => success('validateLowCodeSystem', manifest, { Passed: !options.failedValidation, Errors: options.failedValidation ? ['真实验收不通过'] : [], Warnings: ['验收警告须保留'] }),
-        getTableData: async (name, query) => success('getTableData', { name, query }, options.missingBanner ? tables.map(({ Id, Name }) => ({ Id, Name })) : tables),
+        getFieldList: async (name) => success('getFieldList', name, fields.filter(field => field.TableId === tables.find(table => table.Name === name)?.Id)),
+        getTableData: async (name, query) => success('getTableData', { name, query }, name.toLowerCase() === 'sys_menu' ? modules : options.missingBanner ? tables.map(({ Id, Name }) => ({ Id, Name })) : tables),
     };
     registerAdvancedTools({ tool(name, ...args) { handlers.set(name, args.at(-1)); } }, client, { osClient: 'tenant' });
     const call = (name, input) => handlers.get(name)(input);

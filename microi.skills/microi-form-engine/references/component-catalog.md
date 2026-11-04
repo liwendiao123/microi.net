@@ -4,6 +4,10 @@
 `Microi.Client/src/views/form-engine/diy-field-component/diy-component-list.json`
 为当前事实源；物理类型以服务器/MCP 允许类型为准。
 
+控件名覆盖不等于配置覆盖。完整生成先读 [表单生成质量规则](form-generation-quality.md)，
+按控件查询 MCP `microi_get_form_component_catalog` 的配置路径、标签、枚举及来源哈希；
+离线查 [控件配置源码索引](component-config-index.md)。
+
 ## 基础输入
 
 | Component | 用途 | 推荐物理类型 |

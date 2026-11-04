@@ -43,11 +43,17 @@ SQL 仍必须经过平台受控数据源；不要把用户文本拼成标识符�
 
 ## 动态联动
 
+下列内容只说明候选联动。**显示名称、保存关联 Id、其它字段回填是三个不同契约**；
+选择项目/人员后还要核对当前表已有的名称、负责人、电话、岗位、组织等字段并逐项映射。
+`SelectLabel/SelectSaveField/SelectedValueLookup` 不自动完成这些业务回填。
+完整清空、改选、异步代次、快照与后端重算规则见 [表单生成质量规则](form-generation-quality.md)。
+
 字段值变化时可用前端 V8 更新另一个字段的数据源：
 
 ```javascript
 if (V8.LoadMode === 'Design') return;
 
+// 此处只展示候选供数；完整联动还需清理旧选择、保存依赖值并校验异步请求代次。
 var result = await V8.FormEngine.GetTableData('biz_contact', {
   _SelectFields: ['Id', 'Name'],
   _Where: [['CustomerId', '=', V8.ThisValue]],
@@ -79,7 +85,7 @@ if (!V8.Form.Name) return { Code: 0, Msg: '名称不能为空' };
 
 ## 字段属性
 
-常用属性包括 `Visible`、`AppVisible`、`Required`、`Readonly`、`Data`、
+常用持久化属性包括 `Visible`、`AppVisible`、`NotEmpty`、`Readonly`、`Data`、
 `Config`、`FormWidth`、`TableWidth`、`Tab`、角色绑定和前端事件代码。
 
 - 除非明确隐藏，`Visible=1`、`AppVisible=1`。
