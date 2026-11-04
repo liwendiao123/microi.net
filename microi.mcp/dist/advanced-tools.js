@@ -977,7 +977,7 @@ function getExplicitJsonString(record, ...keys) {
 const TECHNICAL_FIELD_NAMES = new Set([
     'id', 'osclient', 'isdeleted', 'createuserid', 'updateuserid', 'deleteuserid',
     'tenantid', 'storeid', 'userid', 'userids', 'roleid', 'roleids', 'parentid',
-    'parentids', 'class', 'code', 'enname', 'endescription',
+    'parentids', 'class', 'enname', 'endescription',
 ]);
 const LAYOUT_COMPONENTS = new Set([
     'button', 'divider', 'collapsegroup', 'tabs', 'alert', 'statictext', 'html', 'devcomponent',
@@ -1018,11 +1018,28 @@ function isIdLikeField(field) {
     const normalized = lower(name).replace(/[_\-\s]+/g, '');
     if (TECHNICAL_FIELD_NAMES.has(normalized))
         return true;
+    // Code 本身不是技术标识。只在组件或明确语义证明是内部标识时排除，避免隐藏正常业务编号。
+    if (componentKey(field) === 'guid'
+        || /(?:内部|技术|机器)(?:主键|标识|id)|系统主键|技术编码|technical\s*(?:id|key|code)/i.test(field.label || ''))
+        return true;
     if (/^(.*id|.*ids|.*idlist|.*guid)$/.test(normalized) && !/idcard|identity|cardid/.test(normalized))
         return true;
     if (/Id$|ID$|Ids$|IDs$|Guid$/u.test(name) && !/IdCard|IDCard|Identity|CardId/u.test(name))
         return true;
     return false;
+}
+function isBusinessNumberField(field) {
+    if (isIdLikeField(field))
+        return false;
+    const text = `${field.name} ${field.label || ''}`;
+    // 外部/历史编码仍可查询和展示，但不凭名字把它提升为本系统业务编号；电话等号码保持原用途。
+    if (/external|legacy|upstream|sourcecode|外部|历史|来源编码|电话|手机|邮编|证件|身份证/i.test(text))
+        return false;
+    if (/phone|mobile|telephone|postcode|zipcode|identity|idcard/i.test(field.name))
+        return false;
+    return componentKey(field) === 'autonumber'
+        || /(?:编号|单号|编码)/.test(field.label || '')
+        || /(?:^|_)(?:no|code|number)$|(?:No|Code|Number)$/.test(field.name);
 }
 function shouldHideInMenuList(field) {
     if (isSystemFieldName(field.name) && !['CreateTime', 'UpdateTime', 'UserName'].some((name) => name.toLowerCase() === field.name.toLowerCase()))
@@ -1139,6 +1156,7 @@ function defaultStatisticsFields(fields) {
     const candidates = fields.filter((field) => {
         const text = fieldText(field);
         return !shouldHideInMenuList(field)
+            && !isBusinessNumberField(field)
             && isNumericField(field)
             && !hasKeyword(text, blocked)
             && hasKeyword(text, ['amount', 'money', 'price', 'total', 'count', 'qty', 'score', 'point', 'balance', '金额', '价格', '总额', '数量', '积分', '余额', '面积', '重量']);
@@ -1244,6 +1262,9 @@ export function buildDefaultModulePresentation(moduleName, rawFields, tableDescr
         const text = fieldText(field);
         if (hasKeyword(text, ['title', 'subject', '标题', '主题']))
             return 150;
+        // 通用 Name 是当前记录名称；列表初排中负责人可能更靠前，不能因此抢走主标题。
+        if (lower(field.name) === 'name')
+            return 140;
         if (hasKeyword(text, ['name', '名称']))
             return 130;
         if (componentKey(field) === 'autonumber' || hasKeyword(text, ['no', 'code', 'number', '编号', '单号', '编码']))
@@ -1252,11 +1273,13 @@ export function buildDefaultModulePresentation(moduleName, rawFields, tableDescr
     })[0] || visible[0];
     const statusCandidates = rankedFields(visible.filter((field) => field !== primary), (field) => (hasKeyword(fieldText(field), ['status', 'state', 'type', 'category', 'stage', '状态', '类型', '分类', '阶段']) ? 100 : 0)).filter((field) => hasKeyword(fieldText(field), ['status', 'state', 'type', 'category', 'stage', '状态', '类型', '分类', '阶段']));
     const numericCandidates = defaultStatisticsFields(fields).filter((field) => field !== primary);
-    const dateCandidates = rankedFields(fields.filter(isDateField), (field) => hasKeyword(fieldText(field), ['create', '创建']) ? 100 : 50);
+    const dateCandidates = rankedFields(fields.filter((field) => isDateField(field) && !shouldHideInMenuList(field)), (field) => hasKeyword(fieldText(field), ['create', '创建']) ? 100 : 50);
     const lineCandidates = rankedFields(visible.filter((field) => field !== primary
         && !statusCandidates.includes(field)
         && !numericCandidates.includes(field)), (field) => {
         const text = fieldText(field);
+        if (isBusinessNumberField(field))
+            return 120;
         if (hasKeyword(text, ['customer', 'member', 'user', 'owner', 'contact', '客户', '会员', '用户', '负责人', '联系人']))
             return 90;
         if (isDateField(field))
@@ -3274,6 +3297,12 @@ export function manifestGuide(osClient) {
                 childIndex: { name: 'ix_biz_orderitem_order', columns: ['OrderId'], unique: false },
                 hiddenChildModule: { name: 'Order Items (hidden)', table: 'Biz_OrderItem', display: 0, appDisplay: 0, hasChild: 0 },
             },
+        },
+        businessNumbering: {
+            roles: '区分内部 Id、业务编号和历史外部编码。优先复用已有正式编号；保留历史编码、来源和映射，不为美化展示改主键或重编历史。',
+            allocation: '需要流水时用服务端 AutoNumber，声明前缀、位数、关联分组、周期规则及唯一范围；不以 Guid/ULID、截短 Id 或前端 max+1 代替。此处是建模检查清单，不是新的字段属性。',
+            presentation: '默认名称+业务编号；正常 Code 不按名字隐藏，Guid/外键/明确技术标识默认隐藏。显式列表、隐藏列、ViewSchema 先回读再合并，真实样本、编号搜索/复制/导出及实际页面均须核对。',
+            traceability: '追溯依靠真实目标菜单和记录Id或受权关联列表，实际验证来源、多个去向和权限；缺失/已删除/无权限明确呈现，没有目标不生成空链接或只染蓝。',
         },
         naturalFieldKeys: {
             tables: {

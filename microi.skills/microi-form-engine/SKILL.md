@@ -196,6 +196,10 @@ MCP 建模只使用：
 
 ## 自动编号规则与只读预估
 
+建模、编号修复或列表显示长串机器编码时，先读 [业务编号与追溯契约](references/business-numbering.md)。
+区分内部 Id、可读业务编号和历史外部编码；在蓝图中确定规则、唯一范围、展示和追溯验收，
+不因使用了 AutoNumber 就省略业务设计，也不为美化展示重写主键或历史正式编码。
+
 - `AutoNumber` 的数据规则与生成规则使用 Radio：`DataRule='' / NoDeleted`，`CreateRule='' / MaxValueAdd1`。分别表示全部/排除已删除匹配数据，以及匹配记录数/最大编号数字部分加1；不因为改呈现而改变保存值域。
 - `POST /api/FormEngine/PreviewAutoNumbers` 使用当前菜单/表的新增权限和服务器真实Config，只读计算预计值。请求传 `FormEngineKey`、`_SysMenuId`、真实 `FieldIds` 和只含关联列当前值的 `_FormData`；子表保留当前 `_TableChildAuth`。不接受客户端Config覆盖权威规则。
 - 仅展示返回的 `Data.Values[fieldId]` 且必须明确 `IsEstimate=true / Reserved=false`。预计不占号、不保留编号、不写表单，不触发字段V8；保存时重新分配，不能保证预估等于最终值。关联值改变、API/租户上下文变化或卸载后丢弃旧预估；旧版/失败时显示保存时自动生成，不本地猜编号。

@@ -5,6 +5,27 @@ import { MicroiClient } from './microi-client.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './server.js';
+import { validateFieldQuality } from './form-generation-quality.js';
+
+test('business numbering diagnostics distinguish machine defaults from internal ids and historical external codes', () => {
+  const uuid = 'ORG-c96f8b88-067c-4fbc-b830-e70000000001';
+  const bad = validateFieldQuality({ name: 'Code', label: '组织编号', component: 'Text', defaultValue: uuid });
+  assert.equal(bad.errors.length, 0);
+  assert.ok(bad.warnings.some(message => message.includes('业务编号')));
+  assert.ok(validateFieldQuality({ name: 'Code', label: '组织编号', component: 'Guid' }).warnings.some(message => message.includes('业务编号')));
+  for (const field of [
+    { name: 'Id', label: '主键', component: 'Guid' },
+    { name: 'ExternalCode', label: '历史外部编码', component: 'Text', defaultValue: uuid },
+    { name: 'Code', label: '组织编号', component: 'AutoNumber', config: { AutoNumberFixed: 'ZZ', AutoNumberLength: 3 } },
+  ]) assert.equal(validateFieldQuality(field).warnings.some(message => message.includes('业务编号')), false);
+});
+
+test('Manifest guide exposes numbering and traceability as guidance without inventing field attributes', async () => {
+  const result = parsed(await tools().get('microi_get_manifest_schema')!({}));
+  assert.match(result.businessNumbering.allocation, /AutoNumber/);
+  assert.match(result.businessNumbering.traceability, /权限/);
+  assert.equal(Object.hasOwn(result.naturalFieldKeys.fields, 'businessNumber'), false);
+});
 
 function tools(client: any = {}) {
   const handlers = new Map<string, any>();

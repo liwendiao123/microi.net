@@ -22,6 +22,9 @@
 
 ## 提供的 AI 能力
 
+直接运行源码编译产物需 Node.js 18.20.0 或更高版本（建议使用受支持的 Node.js LTS）。
+配置目录使用标准 ESM JSON 导入属性；`npm test` 先编译，再运行工具回归及独立 Node ESM 加载检查。
+
 | Tool | 功能 | 读/写 |
 |------|------|-------|
 | `microi_get_status` | 检查 Microi 后端连接状态 | 只读 |

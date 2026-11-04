@@ -7,6 +7,40 @@ import {
   normalizeViewSchemaJson,
 } from './advanced-tools.js';
 
+test('business Code and OrgCode are equally readable while technical identifiers stay out of default views', () => {
+  for (const name of ['Code', 'OrgCode', 'OrderNo']) {
+    const schema = buildDefaultModulePresentation('业务台账', [
+      { Name: 'Name', Label: '业务名称', Component: 'Text' },
+      { Name: 'OwnerName', Label: '负责人', Component: 'Text' },
+      { Name: name, Label: '业务编号', Component: 'Text' },
+      { Name: 'ExternalCode', Label: '历史外部编码', Component: 'Text' },
+      { Name: 'RecordKey', Label: '技术标识', Component: 'Guid' },
+      { Name: 'SecretTimeKey', Label: '技术标识', Component: 'Guid' },
+      { Name: 'InternalCode', Label: '内部技术标识', Component: 'Text' },
+      { Name: 'CustomerId', Label: '客户关联Id', Component: 'Text' },
+    ]);
+    const views = schema.Views as Array<Record<string, any>>;
+    assert.equal(views[0].Layout.List.Columns[0].Field, 'Name');
+    assert.equal(views[0].Layout.List.Columns[0].Lines[0].Name, name);
+    assert.equal(views[1].Layout.Card.SubtitleFields[0].Name, name);
+    assert.doesNotMatch(JSON.stringify(schema), /RecordKey|SecretTimeKey|InternalCode|CustomerId/);
+  }
+});
+
+test('business number inference preserves normal names and explicit view choices', () => {
+  const schema = buildDefaultModulePresentation('组织台账', [
+    { Name: 'Name', Label: '组织名称', Component: 'Text' },
+    { Name: 'Notes', Label: '说明', Component: 'Text' },
+    { Name: 'No', Label: '金额编码', Component: 'AutoNumber', Type: 'int' },
+  ]);
+  const views = schema.Views as Array<Record<string, any>>;
+  assert.equal(views[0].Layout.List.Columns[0].Lines[0].Name, 'No');
+  assert.equal(views[0].Layout.Hero.Metrics.some((metric: any) => metric.Field === 'No'), false);
+  const explicit = normalizeViewSchemaJson({ Views: [{ Scene: 'List', Device: 'PC', Layout: { List: { Columns: [{ Field: 'Name', Lines: ['Notes'] }] } } }] });
+  assert.equal(explicit.ok, true);
+  assert.deepEqual(JSON.parse(explicit.value!).Views[0].Layout.List.Columns[0].Lines, ['Notes']);
+});
+
 test('builds mandatory List/Card presentation without enabling or inventing custom forms', () => {
   const schema = buildDefaultModulePresentation('订单管理', [
     { Id: 'f1', Name: 'OrderTitle', Label: '订单标题', Component: 'Text', Type: 'varchar(200)' },

@@ -59,6 +59,9 @@ Manifest 使用 `tables[].formBanner`；未显式配置时仍按字段类型选�
 审查全部字段的控件配置、关联来源/逐字段回填与清空、日期/钟点/月日精度及跨端边界。
 不能以控件类型正确或结构验收通过，代替选择项目/人员后的业务数据完整性验收。
 
+涉及业务编号或追溯时，再读取 `microi-form-engine/references/business-numbering.md`：
+蓝图明确编号用途、分配及唯一范围；验收覆盖名称/编号展示、历史编码保留和真实关联跳转。
+
 <!-- microi-progressive:begin -->
 <!-- microi-progressive:chunk id=microi-system-delivery-000 sha256=83a624f454346eac4a63fe64e0e6902b5fd1d0d74c8de578208e06ea11e180cf -->
 ## 交付总原则

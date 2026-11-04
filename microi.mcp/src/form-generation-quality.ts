@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import catalog from './form-component-catalog.generated.json';
+// 原生 Node ESM 与打包器共用标准 JSON 导入，不能只在 tsx 下通过而让编译产物启动失败。
+import catalog from './form-component-catalog.generated.json' with { type: 'json' };
 
 type RecordValue = Record<string, any>;
 const record = (value: unknown): value is RecordValue => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -76,6 +77,16 @@ export function validateFieldQuality(field: RecordValue, fields?: RecordValue[],
   }
   if (config.DateTimeType !== undefined && !DATE_TIME_TYPES.includes(config.DateTimeType)) errors.push('DateTimeType 不在当前支持的格式中；月日使用 MM-dd，时分使用 HH:mm');
   if (component === 'Text' && /日期|时间|生日|年月|时分|(?:Date|Time)$/.test(String(val(field, 'label') || '') + ' ' + String(val(field, 'name') || ''))) warnings.push('字段可能具有日期语义，请核对 DateTime/DateTimeType；时长、日期说明及自由表达才使用文本');
+  const identifierName = String(val(field, 'name') || '');
+  const identifierLabel = String(val(field, 'label') || '');
+  const businessNumber = !/^(?:Id|.*Ids?)$/i.test(identifierName)
+    && !/external|legacy|upstream|sourcecode|外部|历史|来源编码/i.test(identifierName + ' ' + identifierLabel)
+    && /编号|单号|编码/.test(identifierLabel);
+  if (businessNumber) {
+    const defaultValue = String(val(field, 'defaultValue') || '').trim();
+    if (component === 'Guid' || /(?:^|[-_])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(defaultValue)
+      || /(?:^|[-_])[0-9A-HJKMNP-TV-Z]{26}$/.test(defaultValue)) warnings.push('业务编号使用了 Guid/ULID 标识；请区分内部Id、可读业务编号和外部编码，需要流水时使用服务端 AutoNumber，并核对唯一范围及历史映射');
+  }
   positive(config, ['NumberTextStep'], '', Number.MIN_VALUE);
   if (own(config, 'NumberTextPrecision') && (!Number.isInteger(config.NumberTextPrecision) || config.NumberTextPrecision < 0 || config.NumberTextPrecision > 20)) errors.push('NumberTextPrecision 必须是 0–20 的整数');
   const options = ['Select', 'MultipleSelect', 'Radio', 'Checkbox', 'Autocomplete', 'Cascader', 'SelectTree'];

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-04T16:03:04.453Z",
+  "generatedAt": "2026-11-04T16:35:17.549Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -763,11 +763,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "8d798b5117e167f38a9c807ccf459cdc0c51e04acd3cdb8581667abfe319e60d",
-      "originalLines": 726,
-      "prefixSha256": "da6b5cb43a33e743e53c39c421e6c763481ae3be23848f3027aaf2dee45402bb",
-      "prefixBytes": 7588,
-      "entryLines": 123,
+      "originalSha256": "a5077b92226c9a0747426f7d97be1d575ac96c6d20082e78441e35b798368645",
+      "originalLines": 729,
+      "prefixSha256": "5cf0c7a5be5fa805e324b09392bfcc931d4c4723859fd42243a005c647033490",
+      "prefixBytes": 7817,
+      "entryLines": 126,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
