@@ -22242,28 +22242,6 @@
       "TableName": "sys_user"
     },
     {
-      "AppVisible": 1,
-      "Tab": "01KGFAYTX109WCP98XJZP395VY",
-      "Type": "varchar(50)",
-      "Name": "LoginWallpaper",
-      "InTableEdit": 0,
-      "Unique": 0,
-      "NameConfirm": 0,
-      "TableWidth": 150,
-      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
-      "Readonly": 0,
-      "Encrypt": 0,
-      "Component": "Text",
-      "Description": "保存当前租户公开登录壁纸目录的Id；空值继承系统登录背景，不接受任意URL。",
-      "Visible": 1,
-      "Sort": 5975,
-      "NotEmpty": 0,
-      "Label": "个人登录壁纸",
-      "Id": "01M6JKH87VARBRH74137Z3MDZ9",
-      "CreateTime": "2026-11-04 14:21:54",
-      "TableName": "sys_user"
-    },
-    {
       "TableName": "Sys_Config",
       "AppVisible": 1,
       "Tab": "cfa27918-6245-4893-a77b-887c1a1e37f6",

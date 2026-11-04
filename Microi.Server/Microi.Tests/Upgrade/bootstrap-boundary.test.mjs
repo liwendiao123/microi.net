@@ -142,6 +142,27 @@ test('可选NAS大小配置保留完整应用元数据和物理兼容，不扩�
   assert.equal(boot.DiyFields.some(f => f.Name === 'FileServerBakSizeMiB'), false);
 });
 
+test('个人壁纸偏好归完整应用，启动只保留物理兼容而不安装偏好界面或接口', () => {
+  const resource = path.join(root, 'Microi.Server/OfficialApplications/Resource');
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const userTable = boot.DiyTables.find(table => table.Name.toLowerCase() === 'sys_user');
+  for (const name of ['sys_user', 'saas-engine']) {
+    const full = JSON.parse(fs.readFileSync(path.join(resource, `app.microi.${name}.json`)));
+    const table = full.DiyTables.find(table => table.Name.toLowerCase() === 'sys_user');
+    const fields = full.DiyFields.filter(field => field.TableId === table.Id && field.Name === 'LoginWallpaper');
+    assert.equal(fields.length, 1, `${name} 必须完整交付个人壁纸元数据`);
+    assert.equal(fields[0].Type, 'varchar(50)');
+    assert.equal(fields[0].NotEmpty, 0);
+  }
+  assert.equal(boot.DiyFields.some(field => field.TableId === userTable.Id && field.Name === 'LoginWallpaper'), false);
+  assert.ok(boot.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'sys_user'
+    && column.COLUMN_NAME === 'LoginWallpaper' && column.IS_NULLABLE === 'YES'));
+  assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_user'
+    && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`LoginWallpaper` varchar(50) NULL')));
+  assert.equal(boot.SysApiEngines.some(engine => engine.ApiEngineKey === 'platform-user-update-preferences'), false);
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0, '缩小启动投影不得删除已安装应用的偏好字段');
+});
+
 test('空旧库先创建声明表，再执行其索引，包括首个 DDL 分片', async () => {
   const {buildBootstrapPackage} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
   const pkg = buildBootstrapPackage();

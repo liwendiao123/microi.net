@@ -102,9 +102,12 @@ export function buildBootstrapPackage() {
       // installed SaaS application's metadata and tenant settings stay owned by it.
       tables.set(tableName, physicalOnly ? {Id:table.Id, Name:table.Name, Description:table.Description} : structuredClone(table));
       if (!physicalOnly) for (const field of pkg.DiyFields || []) {
-        // NAS offload is optional application functionality, not a login/store recovery prerequisite.
-        // Keep its physical column compatible, but let the full system-settings application own its UI metadata.
-        if (field.TableId === table.Id && !(tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')) {
+        // NAS offload and personal wallpaper preferences are optional application UI,
+        // not login/store recovery prerequisites. Keep their physical columns compatible;
+        // the complete system-settings/account applications own these field definitions.
+        const optionalApplicationField = (tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')
+          || (tableName === 'sys_user' && field.Name === 'LoginWallpaper');
+        if (field.TableId === table.Id && !optionalApplicationField) {
           fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
         }
       }
