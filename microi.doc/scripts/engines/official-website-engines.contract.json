@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "scope": "official-website-only",
+  "target": {
+    "profile": "microi_itdos_api_microi_net",
+    "apiBase": "https://api.microi.net",
+    "osClient": "iTdos",
+    "osClientType": "Product",
+    "osClientNetwork": "Internal"
+  },
+  "sourcePolicy": "仅以下受版本管理的文件是可编辑事实源；忽略目录Microi-V8-Engine只作标准同步镜像，不按时间戳择新。",
+  "publishPolicy": "通过microi_save_engine_code保存完整源码，再完整分片回读并核对SHA-256、版本及安全元数据；无需发布平台API或静态官网。",
+  "byteContract": "UTF-8无BOM、LF；.gitattributes固定检出换行，下列SHA-256同时对应责任源原始字节与本次线上完整回读，不对正文做隐藏规范化。",
+  "naiveTimeContract": "仅官方目录：无时区值按UTC+08:00归一到UTC，与显式ISO偏移比较；依据官方Docker Asia/Shanghai与真实GetDateTimeNow/HTTP GMT对照，不依赖宿主或浏览器本地TZ，不推广到其它租户。",
+  "platformPackageOwner": null,
+  "platformPackageReason": "官网专用引擎不在当前官方Platform商城母版选集中，不得加入客户平台应用包。",
+  "engines": [
+    { "apiEngineKey": "official_ai_apps", "file": "official-ai-apps.js", "version": "v1.6.6", "bytes": 26742, "sha256": "4db4e5d2e899465fa442d699ec88aeae70d142ff21efbbaf4fe8df6f76f962e5" },
+    { "apiEngineKey": "official_marketplace_app_open", "file": "official-marketplace-app-open.js", "version": "v1.1.0", "bytes": 2385, "sha256": "4bed7fa665bb116343130c0a6416a59025442a60100a6837ddc49f37a35f0aa3" },
+    { "apiEngineKey": "official_ai_app_favorite", "file": "official-ai-app-favorite.js", "version": "v1.0.3", "bytes": 6608, "sha256": "9ce6d3f3a96b19ac4fef0a63342d704bf5ed68463ebd5e23c14184b26d866a89" }
+  ]
+}

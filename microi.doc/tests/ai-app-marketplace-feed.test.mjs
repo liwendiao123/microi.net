@@ -13,25 +13,13 @@ const componentSource = await readFile(
 )
 const engineSource = await readFile(
   path.join(
-    workspaceRoot,
-    'Microi-V8-Engine',
-    'Microi吾码 (api.itdos.com)',
-    'iTdos.Product.Internal',
-    '接口引擎',
-    '系统',
-    '[官网]AI应用列表(official_ai_apps).js'
+    testDir, '../scripts/engines/official-ai-apps.js'
   ),
   'utf8'
 )
 const favoriteEngineSource = await readFile(
   path.join(
-    workspaceRoot,
-    'Microi-V8-Engine',
-    'Microi吾码 (api.itdos.com)',
-    'iTdos.Product.Internal',
-    '接口引擎',
-    '系统',
-    '[官网]AI应用收藏(official_ai_app_favorite).js'
+    testDir, '../scripts/engines/official-ai-app-favorite.js'
   ),
   'utf8'
 )
@@ -335,18 +323,20 @@ test('收藏状态按 FavoriteKey 查询，收藏总数使用参数化 SQL', () 
   assert.ok(statusWhere.some(item => item[1] === 'FavoriteKey'))
   assert.ok(!statusWhere.some(item => item[1] === 'TargetId'))
 
-  const sqlParameters = []
+  const sqlParameters = [], queries = []
   let storeUpdate = null
   const scalarQuery = {
     AddInParameter(name, value) { sqlParameters.push([name, value]); return this },
-    ToScalar() { return 7 }
+    ToScalar() { return 7 },
+    First() { return { Id: 'app-1' } },
+    ExecuteNonQuery() { return 1 }
   }
   const setV8 = {
     Param: { Action: 'Set', AppId: 'app-1', IsFavorite: true },
     CurrentUser: { Id: 'user-1' },
     FormEngine: {
       GetFormData(table) {
-        if (table === 'sys_microistore') return { Code: 1, Data: { Id: 'app-1', AppKey: 'key-1', AppName: '应用1', ApplicationType: 'Platform', IsApprove: 1 } }
+        if (table === 'sys_microistore') return { Code: 1, Data: { Id: 'app-1', AppKey: 'key-1', AppName: '应用1', ApplicationType: 'Platform', IsApprove: 1, FavoriteCount: 7 } }
         return { Code: 1, Data: { Id: 'favorite-1', Status: 'Active' } }
       },
       UptFormData(table, form) {
@@ -354,13 +344,16 @@ test('收藏状态按 FavoriteKey 查询，收藏总数使用参数化 SQL', () 
         return { Code: 1 }
       }
     },
-    Db: { FromSql(sql) { assert.match(sql, /TargetId = @p2/); return scalarQuery } }
+    DbTrans: { FromSql(sql) { queries.push(sql); return scalarQuery } }
   }
   const setResult = new Function('V8', favoriteEngineSource)(setV8)
   assert.equal(setResult.Code, 1)
   assert.equal(setResult.Data.FavoriteCount, 7)
-  assert.deepEqual(sqlParameters.map(item => item[0]), ['@p0', '@p1', '@p2', '@p3'])
-  assert.deepEqual(storeUpdate._NotSaveField, ['AppVersion'])
+  assert.ok(queries.some(sql => /TargetId = @p2/.test(sql)))
+  assert.ok(queries.some(sql => /SET FavoriteCount=@p0 WHERE Id=@p1/.test(sql)))
+  assert.equal(queries.some(sql => /SET[\s\S]*UpdateTime/.test(sql)), false)
+  assert.deepEqual(sqlParameters.map(item => item[0]), ['@p0', '@p0', '@p1', '@p2', '@p3', '@p0', '@p1'])
+  assert.equal(storeUpdate, null)
 })
 
 test('推荐设置接口同时执行 Level 9999 后端鉴权并保护应用版本', () => {
