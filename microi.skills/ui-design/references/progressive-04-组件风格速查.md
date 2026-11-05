@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=ui-design-014 sha256=cf27a0b68280343d0a942dd327a92ee6753527756e48123daf5fa4a15c36520f -->
+<!-- microi-progressive:chunk id=ui-design-014 sha256=5d81e9cc239c08e67a573d80186f7e462fb7d929c609b2b6218cae97ef8f7f44 -->
 ## 组件风格速查
 
 ### 卡片（通用）
@@ -11,13 +11,13 @@
 .mci-card {
   background: var(--mci-bg-card);
   border: 1px solid var(--mci-border-color);
-  border-radius: var(--mci-radius-xl);
-  padding: var(--mci-space-6);
+  border-radius: var(--mci-shape-card, 8px);
+  padding: var(--mci-space-3);
   box-shadow: var(--mci-shadow-card);
 }
 ```
 
-### 渐变按钮（主要操作）
+### 主按钮（默认紧凑实色，触控另设目标）
 
 ```scss
 .mci-btn {
@@ -25,12 +25,12 @@
   align-items: center;
   justify-content: center;
   gap: var(--mci-space-2);
-  min-height: var(--mci-touch-target);
-  padding: 0 var(--mci-space-6);
-  background: var(--mci-gradient-primary);
+  min-height: var(--mci-control-height, 32px);
+  padding: 0 var(--mci-space-3);
+  background: var(--mci-color-primary);
   color: var(--mci-text-on-primary);
   border: none;
-  border-radius: var(--mci-radius-md);
+  border-radius: var(--mci-shape-button, 6px);
   font-size: var(--mci-text-base);
   font-weight: var(--mci-font-semibold);
   cursor: pointer;
@@ -39,7 +39,7 @@
 
   &:active { transform: scale(0.97); }
   @media (hover: hover) {
-    &:hover { transform: translateY(-2px); box-shadow: var(--mci-shadow-button-hover); }
+    &:hover { background: var(--mci-color-primary-strong); }
   }
 
   &--outline {
@@ -56,6 +56,8 @@
   }
 }
 ```
+
+触控变体将 `--mci-control-height` 提升至至少 `--mci-touch-target`（44px），鼠标数据页不沿用大内边距。渐变、lift 与胶囊只在明确选择的表现性场景使用。
 
 ### 标签 / Badge
 
@@ -92,7 +94,7 @@
 .mci-input {
   display: block;
   width: 100%;
-  min-height: var(--mci-touch-target);
+  min-height: var(--mci-control-height, 32px);
   background: var(--mci-bg-surface);
   border: 1px solid var(--mci-border-color);
   border-radius: var(--mci-radius-md);
@@ -139,7 +141,7 @@
 }
 
 .el-dialog {
-  border-radius: var(--mci-radius-2xl) !important;
+  border-radius: var(--mci-shape-dialog, 12px) !important;
   background: var(--mci-bg-elevated) !important;
   box-shadow: var(--mci-shadow-dialog) !important;
   border: 1px solid var(--mci-border-color) !important;

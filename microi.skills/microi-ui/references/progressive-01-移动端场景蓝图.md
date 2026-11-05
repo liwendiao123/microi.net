@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=microi-ui-006 sha256=640cefe2522ed4fa107299f8cebd22f9adb123f2cfa137841483aa43dc2ab446 -->
+<!-- microi-progressive:chunk id=microi-ui-006 sha256=40ae240fde9553bb813fcce576d090ade894cb920da1b3f4f45975f819a10d50 -->
 ## 移动端场景蓝图
 
 ### 登录/注册
@@ -16,7 +16,7 @@
 - 微信小程序客户登录要支持手机号授权和注册/绑定。
 - 登录页/个人中心不要向终端用户展示当前租户、OsClient、API host、移动端版本或调试元数据块。
 - 使用顶部氛围加悬浮表单面板。
-- 输入框要厚实、圆润、清晰，并成组呈现。
+- 输入框要清晰、紧凑并成组呈现；触控命中至少 44px，但不要求厚重边框、大圆角或额外空白。
 - 主登录、去登录、手机号登录按钮必须图标加文字，高对比，并在合适场景下满宽。
 - 只有真实可用时才显示社交/快捷登录入口。
 
@@ -76,7 +76,7 @@
 ### 表单/上传
 
 - 使用带小图标标记的分区标题。
-- 使用大而清爽的输入区域和足够垂直间距。
+- 输入区按内容和触控需求确定尺寸，字段间距通常 8–12px；不以“大而宽松”作为视觉目标。
 - 重要选项使用彩色选项胶囊或选项卡片。
 - 上传区域必须支持重新选择/替换、预览、关闭预览、进度、重试和失败提示。
 - 长表单需要固定安全区提交栏。
@@ -114,19 +114,19 @@
 - 活动页需要活动首屏、进度/状态、奖励/操作面板和规则面板。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-007 sha256=7160d9b28fb119dc5ee9c0a59e6a0a333defee6dab7dce52f5e56a8354e597e7 -->
+<!-- microi-progressive:chunk id=microi-ui-007 sha256=cd73bb934f8531154f73f5ed197c7379c5d9c4f37c60d8275272df4a05bcbe81 -->
 ## 网站/PC 站标准
 
 - 构建真实产品/站点体验，不要做通用落地页外壳。
 - 首屏必须让品牌、产品、地点或对象足够明确。
 - 落地页首屏在合适时使用真实/生成位图或沉浸式互动场景，不要只依赖装饰渐变。
-- 首屏文字不要放在卡片里。
+- 品牌展示的首屏文字通常直接组织在页面栅格中；数据工作台标题、指标和筛选按任务组合，不把此展示建议变成禁止后台分组。
 - SaaS/CRM/运营站点应安静、密集、易扫读、聚焦工作。
 - 产品/场馆/作品集站点可以更视觉化，但主要对象必须可检查。
-- 写页面局部 CSS 前优先使用 `MciHeroPanel`、`MciSection`、`MciCard`、`MciMetricCard` 和 `MciButton`。
+- 写页面局部 CSS 前按任务选择现有组件；官网/展示可用 `MciHeroPanel`，后台优先紧凑标题、筛选与数据区。后台满宽、字体、间距与容器断点统一读取 `../ui-design/references/data-workspace-density.md`，不要把品牌页最大宽度或移动端触控尺寸直接套入鼠标工作台。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-008 sha256=4f6b3174c3353ba42388b1c2cdbeea5262adfbbccbd1021667ae642c80bf7a60 -->
+<!-- microi-progressive:chunk id=microi-ui-008 sha256=77e0a70e1131fe90354eba315727bbd2f49c5929a98c767cb3dfef71f0c55234 -->
 ## 后台菜单配套
 
 创建 Microi 低代码系统时，后台菜单不应全部是一层菜单。真实系统至少使用两级：
@@ -140,7 +140,7 @@
 移动端信息架构在可行时应与这些业务域匹配。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-009 sha256=741009676a3161ce7aed258306b759ffb8eeca3ee681c55fd4fc5b4fcc823059 -->
+<!-- microi-progressive:chunk id=microi-ui-009 sha256=2fe8adfc7c7d422a94ad667934c71113bbfced5df199a2a7ff0c14ceddb32373 -->
 ## AI 实施清单
 
 - Microi 前端、网站、H5、uni-app、小程序、客户门户、员工端、会员中心、仪表盘、报告、活动和视觉重设计任务要自动识别本 skill。
@@ -160,7 +160,7 @@
 - 检查未登录/未授权提示卡片是否在 header 与 tabBar/底栏之间的可用内容区上下左右居中，不能贴在顶部。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-010 sha256=fe2debba61f4ebdab4d67df7df972c5c7456a2eea4e3b4fef6a04256165e999d -->
+<!-- microi-progressive:chunk id=microi-ui-010 sha256=4cba6feaad134c973d51943e622199c944d12b67a860894a5415cfcd7eeb831f -->
 ## 禁止输出
 
 - Microi.UI 文件或文档内不得出现外部 UI 库身份或复制来的类名前缀。

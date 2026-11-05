@@ -319,6 +319,8 @@ window.addEventListener('appstate-change', (event) => {
 
 ### 平台主题、明暗模式、界面密度与租户主色（强制）
 
+管理、分析、监控和报表微服务先执行 [数据工作台密度规范](../ui-design/references/data-workspace-density.md)：100% 指宿主可用内容区，根画布不套固定 max-width 居中壳；断点与图表 resize 按自身容器宽度，保留宿主密度联动。逐路由量测根宽、padding、标题/KPI占高、字号及按钮真实命中，不能仅凭 CSS 主题变量或独立预览声称视觉合格。
+
 所有新建或修改的 MicroService 都必须跟随宿主平台主题，不能交付只适配固定白底、固定深色或
 单一品牌色的页面。宿主下发的 `themeMode`、`themeColor`、`themePalette`、`themeOnPrimary`、
 `themePrimaryText`、`themeColorStrong` 与 `themeTokens` 是嵌入运行时的主题事实源；首次挂载、

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-05T10:39:05.745Z",
+  "generatedAt": "2026-11-05T16:51:15.354Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,7 +169,7 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "e00e8cb939d01a254c40b985ec212b97643a9237ab3a082c2b251950215b4b28",
+      "originalSha256": "a4d629bd56a871123f43b4fa92ea05d2a685f908168e9f1b1e1fff911c310ff6",
       "originalLines": 747,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
@@ -195,7 +195,7 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "9d2a95bc17bfd6e11dcb7d3d07d61dbbc0c0939614f28d0a8ed330e5d2200dd6",
+          "sha256": "162a8ec35c74cce48d108093dc3bfc05cc97866e067469487587ecccc020e7e9",
           "lines": 139,
           "heading": "2. 表单引擎三层结构"
         },
@@ -316,10 +316,10 @@
       ]
     },
     "microi-form-layout": {
-      "originalSha256": "8aa4b1223988df95bf6f233362f2eba7540ea4f323fdd20f45680ef3ad0a5bfa",
+      "originalSha256": "2a402ea3d2db1d8d23ee4a5705e5be962955e52d0c54bab3f4487303fbf0e8bf",
       "originalLines": 412,
-      "prefixSha256": "0f3634988800f3bf2f72771dea8c834d08fdfb4d18dc486305a80d55b548b006",
-      "prefixBytes": 4404,
+      "prefixSha256": "61191c1175ae3f5c511212d820378df72838a58ff5e23f4167fd03b32da93c58",
+      "prefixBytes": 4503,
       "entryLines": 206,
       "chunks": [
         {
@@ -877,17 +877,17 @@
       ]
     },
     "microi-ui": {
-      "originalSha256": "85e4040691801d4bebfc61c98324627c6ae676368dd184b82e5d890486c77608",
+      "originalSha256": "76e5aec46ca55d1e8707578e1b475ffa1ab66783eb9b4c35f940c71efc099e56",
       "originalLines": 343,
-      "prefixSha256": "75af6f0201d9f479c55fe326907a4b682d038895bc0780501331d6bf66a8bfb3",
-      "prefixBytes": 1523,
+      "prefixSha256": "3ead290dee4a8e42582aa01a9d5de7ce81612222fbed81674bf9f783c907ed84",
+      "prefixBytes": 1538,
       "entryLines": 193,
       "chunks": [
         {
           "id": "microi-ui-000",
           "ordinal": 0,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "f7196312987e0d8cb833f3ae0d96f014d57e2ca1fb120333accbe25a05f7c83d",
+          "sha256": "a400da7a05d4e24e763880a997f27c1fcd859bcbe01693765695f02214bdb550",
           "lines": 15,
           "heading": "核心承诺"
         },
@@ -895,7 +895,7 @@
           "id": "microi-ui-001",
           "ordinal": 1,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "044beeb0089cefa69844d2ff8a39f2130987af557cc63c03701c2b822f0b9c88",
+          "sha256": "33d0fbc900090983a0e5959e10f611a3ebb3b9b2c0dc1d13ce7569cfc4701211",
           "lines": 22,
           "heading": "内置设计模式"
         },
@@ -903,7 +903,7 @@
           "id": "microi-ui-002",
           "ordinal": 2,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "cc3389777d88e0dfa5f83cdae60fbe5e23605525cf7ad95a28a41b9c71f8863c",
+          "sha256": "37946ecc4b9c4cdca0be4279d6538070cbc9126d9d17305aaaddb0f0806d2fdc",
           "lines": 9,
           "heading": "源码结构"
         },
@@ -911,7 +911,7 @@
           "id": "microi-ui-003",
           "ordinal": 3,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "749502e10b376884c9f2038fe2e0e385eab8f72646ce1af7daf5c18161c87a79",
+          "sha256": "102a394c92631d141e4d3eebcaa1994fc6afca07f7f8d5fb65e59fb2c4ccd63c",
           "lines": 23,
           "heading": "默认要求"
         },
@@ -919,7 +919,7 @@
           "id": "microi-ui-004",
           "ordinal": 4,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "e40239e4859edb17b2c0bb2bc39009692c3a1207d59b3dd11a983130aede75c2",
+          "sha256": "9a12f14587d90978ca676034d65422b7d63dd804c0120164a8e23be957937d64",
           "lines": 33,
           "heading": "组件选择"
         },
@@ -927,7 +927,7 @@
           "id": "microi-ui-005",
           "ordinal": 5,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "7cd46e4c2b14511700c0c30b449ceff038c029f451e03b7963892354c548ad11",
+          "sha256": "f46f6672b60d4faad4a0fc501036bcb7b9d04545952ad8acb716668aac699454",
           "lines": 62,
           "heading": "高品质移动端视觉标准"
         },
@@ -935,7 +935,7 @@
           "id": "microi-ui-006",
           "ordinal": 6,
           "destination": "microi-ui/references/progressive-01-移动端场景蓝图.md",
-          "sha256": "640cefe2522ed4fa107299f8cebd22f9adb123f2cfa137841483aa43dc2ab446",
+          "sha256": "40ae240fde9553bb813fcce576d090ade894cb920da1b3f4f45975f819a10d50",
           "lines": 111,
           "heading": "移动端场景蓝图"
         },
@@ -943,7 +943,7 @@
           "id": "microi-ui-007",
           "ordinal": 7,
           "destination": "microi-ui/references/progressive-01-移动端场景蓝图.md",
-          "sha256": "7160d9b28fb119dc5ee9c0a59e6a0a333defee6dab7dce52f5e56a8354e597e7",
+          "sha256": "cd73bb934f8531154f73f5ed197c7379c5d9c4f37c60d8275272df4a05bcbe81",
           "lines": 11,
           "heading": "网站/PC 站标准"
         },
@@ -951,7 +951,7 @@
           "id": "microi-ui-008",
           "ordinal": 8,
           "destination": "microi-ui/references/progressive-01-移动端场景蓝图.md",
-          "sha256": "4f6b3174c3353ba42388b1c2cdbeea5262adfbbccbd1021667ae642c80bf7a60",
+          "sha256": "77e0a70e1131fe90354eba315727bbd2f49c5929a98c767cb3dfef71f0c55234",
           "lines": 13,
           "heading": "后台菜单配套"
         },
@@ -959,7 +959,7 @@
           "id": "microi-ui-009",
           "ordinal": 9,
           "destination": "microi-ui/references/progressive-01-移动端场景蓝图.md",
-          "sha256": "741009676a3161ce7aed258306b759ffb8eeca3ee681c55fd4fc5b4fcc823059",
+          "sha256": "2fe8adfc7c7d422a94ad667934c71113bbfced5df199a2a7ff0c14ceddb32373",
           "lines": 19,
           "heading": "AI 实施清单"
         },
@@ -967,7 +967,7 @@
           "id": "microi-ui-010",
           "ordinal": 10,
           "destination": "microi-ui/references/progressive-01-移动端场景蓝图.md",
-          "sha256": "fe2debba61f4ebdab4d67df7df972c5c7456a2eea4e3b4fef6a04256165e999d",
+          "sha256": "4cba6feaad134c973d51943e622199c944d12b67a860894a5415cfcd7eeb831f",
           "lines": 20,
           "heading": "禁止输出"
         }
@@ -1654,17 +1654,17 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "504a6106b863e05570d807c05ffd53ca6cb1018ded0fda829c27a0d80fc33a66",
-      "originalLines": 1643,
-      "prefixSha256": "744a375f6365c12aa0dd3a3158a6b3f6af4feecb482e01fa474a4fc48fdf50d0",
-      "prefixBytes": 1141,
-      "entryLines": 224,
+      "originalSha256": "2255777495e1da72736089a89f940c4cc55224fbea92b922f88be3176c4cc6a3",
+      "originalLines": 1652,
+      "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
+      "prefixBytes": 1679,
+      "entryLines": 228,
       "chunks": [
         {
           "id": "ui-design-000",
           "ordinal": 0,
           "destination": "ui-design/SKILL.md",
-          "sha256": "cb6d5153948310d2ec489d63189cef0387e23e5023b0977a39e4981ac7ddf8f5",
+          "sha256": "b8b3dedc3fc95b9d32189e094b8b90fbf67b9f7c2e4a0307fa3e58ccce6d5de1",
           "lines": 37,
           "heading": "整体风格定义"
         },
@@ -1672,7 +1672,7 @@
           "id": "ui-design-001",
           "ordinal": 1,
           "destination": "ui-design/SKILL.md",
-          "sha256": "1fe31e1ccbb6ede7c2f549b374f91056fa8a11c0b8f4e86e60041f68b23d434b",
+          "sha256": "9593e1ab2bf4931cf4f0d96b87ce59c04a8d340dbf30c705f90375ec38d131fd",
           "lines": 12,
           "heading": "样式隔离与抗覆盖"
         },
@@ -1680,7 +1680,7 @@
           "id": "ui-design-002",
           "ordinal": 2,
           "destination": "ui-design/SKILL.md",
-          "sha256": "ee85cba1f72b3b7e8327aaf86b4a713e0c45792c910b18a8d3518cfdcc42b572",
+          "sha256": "72fea6fc01b6bd0de8b0c7a1766f45e9dc92a9a0dbb0e5ad9b38b626e0dfd27a",
           "lines": 24,
           "heading": "高端视觉标准"
         },
@@ -1688,7 +1688,7 @@
           "id": "ui-design-003",
           "ordinal": 3,
           "destination": "ui-design/SKILL.md",
-          "sha256": "e1d719d0eeab855b943a4f0de45af1c5b5d08b310e9ea6b183c229c3f5ae0e06",
+          "sha256": "d744e6f89c17eb5e9e3a68214961f8db0b99ea68ed83832b1d0ad156d5388d64",
           "lines": 13,
           "heading": "PC 后台菜单宫格 / 入口页规范"
         },
@@ -1696,7 +1696,7 @@
           "id": "ui-design-004",
           "ordinal": 4,
           "destination": "ui-design/SKILL.md",
-          "sha256": "ea379e7873b78b532fa959b64d4a97b89af19959037c5211afec47c30d58410f",
+          "sha256": "5d3aebaa07bf0df572b5eadfbc567fa58138a78816f0edf25fcff1a93d914ac7",
           "lines": 15,
           "heading": "PC 后台数据卡片模式规范"
         },
@@ -1704,7 +1704,7 @@
           "id": "ui-design-005",
           "ordinal": 5,
           "destination": "ui-design/SKILL.md",
-          "sha256": "02cd6f4dfc86ebafc58fd770795f4ccb55fe43f1e851ef450ae49ceb0413bc1d",
+          "sha256": "60b6d9e8702a72f422c18fb7a4631953530f45d7d91e58bd816b20eb71311f0c",
           "lines": 35,
           "heading": "形态模式（圆角 / 扁平）"
         },
@@ -1712,8 +1712,8 @@
           "id": "ui-design-006",
           "ordinal": 8,
           "destination": "ui-design/SKILL.md",
-          "sha256": "0a13456c54c0413d3055802d8789f924eb0d2f5918de2763d1e1fc0b5f60f634",
-          "lines": 24,
+          "sha256": "0a4c4dec4d1c268b067b71e931d77943277a691b9be023e03bc261789fbafcac",
+          "lines": 26,
           "heading": "圆角"
         },
         {
@@ -1736,23 +1736,23 @@
           "id": "ui-design-009",
           "ordinal": 9,
           "destination": "ui-design/references/progressive-02-字体.md",
-          "sha256": "e7dcc4c0be203d5cddf6ec93d7db66ff78f4997e60eafcbd4c91cabab227767f",
-          "lines": 70,
+          "sha256": "b13e29dd73879a49db3ad5c4b60c4abf3e7e4e86d305b35e774e372a7db80ca8",
+          "lines": 69,
           "heading": "字体"
         },
         {
           "id": "ui-design-010",
           "ordinal": 10,
           "destination": "ui-design/references/progressive-02-字体.md",
-          "sha256": "cb6d86f002d44d484b3bb10b12e4194360739323609450f9c99e6aa10004cb24",
-          "lines": 45,
+          "sha256": "8d26f2f07ca65b43dc38880b0b02299f233edb5378254f2982fa3cfc3a3c69d3",
+          "lines": 47,
           "heading": "间距与触摸目标"
         },
         {
           "id": "ui-design-011",
           "ordinal": 11,
           "destination": "ui-design/references/progressive-02-字体.md",
-          "sha256": "dc8c655353a6349e385ea9187fe23a377b4d69e1f2bf102aa736e987a624bcc5",
+          "sha256": "630bcd8d5ed6b208b446da2efb007821d0731e6fad84d106e85fbd0043d437b5",
           "lines": 42,
           "heading": "骨架屏 Loading 设计规范"
         },
@@ -1760,15 +1760,15 @@
           "id": "ui-design-012",
           "ordinal": 12,
           "destination": "ui-design/references/progressive-03-动效规范-丰富但不卡.md",
-          "sha256": "78f4544796729b2eb49bc892472e397962ec4fd3112dd4cecf29eba883a6888a",
-          "lines": 203,
+          "sha256": "b9ac274e5b98631c3262fc87ca294fd43a59dc226829a299d1db24321ad203df",
+          "lines": 205,
           "heading": "动效规范（丰富但不卡）"
         },
         {
           "id": "ui-design-013",
           "ordinal": 13,
           "destination": "ui-design/references/progressive-03-动效规范-丰富但不卡.md",
-          "sha256": "c2a784b1fc7d6f6f554661f4f1719d35c6c667037a817f697cb72e9535ae15eb",
+          "sha256": "385528713388a28e0182e2df9e2ed828ddb7cccaf7a3a5e78354f46a588f6f1c",
           "lines": 26,
           "heading": "Vue 3 过渡动画"
         },
@@ -1776,8 +1776,8 @@
           "id": "ui-design-014",
           "ordinal": 14,
           "destination": "ui-design/references/progressive-04-组件风格速查.md",
-          "sha256": "cf27a0b68280343d0a942dd327a92ee6753527756e48123daf5fa4a15c36520f",
-          "lines": 147,
+          "sha256": "5d81e9cc239c08e67a573d80186f7e462fb7d929c609b2b6218cae97ef8f7f44",
+          "lines": 149,
           "heading": "组件风格速查"
         },
         {
@@ -1824,7 +1824,7 @@
           "id": "ui-design-020",
           "ordinal": 20,
           "destination": "ui-design/references/progressive-07-速查-从头搭建一个移动端页面.md",
-          "sha256": "2efd631603aff04a45f251f0fc06ac83b39b2aebc1551b311920aac4ac6b9273",
+          "sha256": "8af48a2af341cf338cbb3937def060827f39f40795330c2cca7c342897f48ce7",
           "lines": 53,
           "heading": "速查：从头搭建一个移动端页面"
         },
@@ -1832,7 +1832,7 @@
           "id": "ui-design-021",
           "ordinal": 21,
           "destination": "ui-design/references/progressive-07-速查-从头搭建一个移动端页面.md",
-          "sha256": "210d5091c308f562b56bce93b257a74ed1894cf0f15393f703149c05c3ac2584",
+          "sha256": "8a8884b0b064e7805cd03d904541b12da4539e73172d31f00d32c1ecfaee32f6",
           "lines": 65,
           "heading": "🚨 移动端低代码项目落地踩坑（必读，2026.5）"
         },
@@ -1840,7 +1840,7 @@
           "id": "ui-design-022",
           "ordinal": 22,
           "destination": "ui-design/references/progressive-07-速查-从头搭建一个移动端页面.md",
-          "sha256": "8f8a9a69e2816682ac2b6a26d932c23240c477191d4f3029a821dafe23250c7b",
+          "sha256": "4962a1ec7bc49ae1a2706c58fb6f929304ca254e3fd4d8b626fefbc17067bce2",
           "lines": 42,
           "heading": "🔗 关联字段：保存真实 Id，界面展示可读标签"
         },
@@ -1848,7 +1848,7 @@
           "id": "ui-design-023",
           "ordinal": 23,
           "destination": "ui-design/references/progressive-07-速查-从头搭建一个移动端页面.md",
-          "sha256": "9767f1e46e8491d63a9f9a00fadef9125d124841a79141f07dd7e4529da3bc25",
+          "sha256": "1c731f6915dae4de788e84af3f6a59cf5d116a4de1f9ca5541f13b55110521ca",
           "lines": 39,
           "heading": "表单布局规范（Column）"
         },

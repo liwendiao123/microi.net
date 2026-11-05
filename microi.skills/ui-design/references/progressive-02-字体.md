@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=ui-design-009 sha256=e7dcc4c0be203d5cddf6ec93d7db66ff78f4997e60eafcbd4c91cabab227767f -->
+<!-- microi-progressive:chunk id=ui-design-009 sha256=b13e29dd73879a49db3ad5c4b60c4abf3e7e4e86d305b35e774e372a7db80ca8 -->
 ## 字体
 
 ```css
@@ -16,9 +16,9 @@
   --mci-text-base: 14px;
   --mci-text-lg: 16px;
   --mci-text-xl: 20px;
-  --mci-text-2xl: 24px;
-  --mci-text-3xl: 32px;
-  --mci-text-4xl: 40px;
+  --mci-text-2xl: 22px;
+  --mci-text-3xl: 26px;
+  --mci-text-4xl: 30px;
 
   /* 字重 */
   --mci-font-normal: 400;
@@ -31,25 +31,24 @@
 /* 移动端字号略大，更适合小屏阅读 */
 @media (max-width: 768px) {
   :root {
-    --mci-text-xs: 11px;
+    --mci-text-xs: 12px;
     --mci-text-sm: 13px;
     --mci-text-base: 15px;
     --mci-text-lg: 17px;
     --mci-text-xl: 20px;
-    --mci-text-2xl: 24px;
-    --mci-text-3xl: 28px;
-    --mci-text-4xl: 34px;
+    --mci-text-2xl: 22px;
+    --mci-text-3xl: 24px;
+    --mci-text-4xl: 28px;
   }
 }
 ```
 
 ### 字体规则
 
-- **大标题**：`--mci-text-3xl` + `--mci-font-black`，可配合渐变色文字
-- **小标题**：`--mci-text-xl` + `--mci-font-semibold`
-- **正文**：`--mci-text-base` + `--mci-font-normal`
-- **辅助文字**：`--mci-text-sm` + `--mci-text-secondary`
-- **数据/价格**：`--mci-text-2xl` + `--mci-font-bold` + 渐变色
+- **数据工作台**：页标题通常 18–22px、区块标题 14–16px、正文/表格 13–14px、辅助 12px，数字 26–32px；使用实色高对比文本和 `font-variant-numeric:tabular-nums`，金额/计数列右对齐。具体基线与例外见 [数据工作台密度规范](data-workspace-density.md)。
+- **默认标题**：按阅读层级使用适度字号与字重，不鼓励黑体超大字或渐变字。只有用户明确选择海报/品牌表现等方向，或远距展示确有可读性需求时才增大，并记录与普通正文的级差理由；token 较大档的存在不代表应默认使用。
+- **正文**：字体、字号和行高按角色选择，中文/英文/数字混排分别检查；系统中文字体栈优先，不为“高级”增加无必要远程字体请求。
+- **辅助文字**：使用次文字语义色，不能通过过低透明度隐藏必要单位、日期、过滤口径或状态。
 
 渐变文字写法：
 ```css
@@ -73,14 +72,16 @@
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-010 sha256=cb6d86f002d44d484b3bb10b12e4194360739323609450f9c99e6aa10004cb24 -->
+<!-- microi-progressive:chunk id=ui-design-010 sha256=8d26f2f07ca65b43dc38880b0b02299f233edb5378254f2982fa3cfc3a3c69d3 -->
 ## 间距与触摸目标
+
+间距默认以 4/8/12/16px 组织；较大的 token 仅为可选尺度，不作为每节、每卡或每页的默认。先去掉多层容器叠加留白，再考虑增大空间。触控面积与视觉内边距分别设计，不能因 44px 触控目标把整页间距都放大。
 
 ### 界面引擎仪表盘密度与对齐
 
 - 界面引擎首页和仪表盘默认采用单一外层滚动。单个卡片容器尽量完整展示内容，不设置独立纵向滚动条；固定高度不足时应压缩卡片、工具栏、表格行高与间距，或让容器自然增高。
 - 同一层级的卡片必须统一外边距、内边距、圆角、标题高度和内容起始线；同排卡片应使用相同最小高度，左右边缘及底部视觉对齐。
-- 表格容器以默认 15 条数据、表头、工具栏和分页全部可见为桌面端验收基准；日历与公告同样要完整显示头部操作、主体和底部区域。
+- 表格的行数按真实可用高度和业务密度决定，表头、工具栏及分页必须可达；不能为固定 15 行缩小文字或截断分页。首屏应能执行主要任务，日历与公告同样检查操作与内容边界。
 - 页面编辑、快捷操作等悬浮按钮必须脱离文档流，不能通过额外空白行或页面顶部内边距占位；半透明悬浮元素需保证文字对比度和 hover 可识别性。
 - 避免组件底部出现大片无信息空白。优先调整组件内部纵向分布、最小高度和网格密度；不得用内部滚动条或隐藏分页来伪装紧凑。
 - 界面引擎移动端必须按真实视口自动改为单列容器；卡片内高频指标和短快捷入口可以采用两列紧凑网格，不能把桌面 4 列机械改成 4 个超高单列卡片。嵌入式列表的返回栏、全局 FAB、固定操作条必须降级为容器内操作，不能覆盖前后兄弟组件。
@@ -119,7 +120,7 @@
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-011 sha256=dc8c655353a6349e385ea9187fe23a377b4d69e1f2bf102aa736e987a624bcc5 -->
+<!-- microi-progressive:chunk id=ui-design-011 sha256=630bcd8d5ed6b208b446da2efb007821d0731e6fad84d106e85fbd0043d437b5 -->
 ## 骨架屏 Loading 设计规范
 
 所有依赖接口、数据库、远程资源或异步计算的数据区域，首屏加载态必须使用骨架屏（Skeleton Screen），不能只显示 spinner、进度圈、空图标或“数据加载中...”文案。骨架屏属于基础体验规范，适用于 PC、移动端 H5、uni-app、小程序和 WebView。
