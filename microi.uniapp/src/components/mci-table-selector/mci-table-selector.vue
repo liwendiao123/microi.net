@@ -49,10 +49,11 @@
           </view>
           <view v-else-if="!rows.length" class="selector-state"><text>没有符合条件的数据</text></view>
           <view v-else class="selector-rows">
-            <view v-for="(row, index) in rows" :key="row.Id || index" class="selector-row" :class="{ 'selector-row--selected': isSelected(row) }" hover-class="selector-field__pressed" @tap="toggleRow(row)">
+            <view v-for="(row, index) in rows" :key="row.Id || index" class="selector-row" :class="{ 'selector-row--selected': isSelected(row), 'selector-row--disabled': isRowDisabled(row) }" :aria-disabled="isRowDisabled(row)" :hover-class="isRowDisabled(row) ? 'none' : 'selector-field__pressed'" @tap="toggleRow(row)">
               <view class="selector-row__check" :class="{ selected: isSelected(row) }"><text>{{ isSelected(row) ? '✓' : '' }}</text></view>
               <view class="selector-row__content">
                 <text class="selector-row__title">{{ rowTitle(row) }}</text>
+                <text v-if="isRowDisabled(row)" class="selector-row__disabled-reason">{{ config.SelectionDisabledText || '不可选择' }}</text>
                 <view v-for="column in secondaryColumns" :key="column.Name" class="selector-row__line">
                   <text>{{ column.Label || column.Name }}</text>
                   <text>{{ display(column, row[column.Name]) }}</text>
@@ -139,6 +140,7 @@
 
 <script>
 import { V8, post } from '@/utils/request.js'
+import { tableSelectionDisabled } from '@/platform/table-selection-policy.mjs'
 import { getMciTokenStyle } from '@/utils/theme.js'
 import { fieldDisplayValue, loadNativeFormDefinition, loadNativeTableModel } from '@/platform/native-form.js'
 import { loadGrantedMenuDefinition } from '@/platform/module-registry.js'
@@ -460,7 +462,8 @@ export default {
         const nextRows = Array.isArray(result.Data) ? result.Data : []
         this.rows = reset ? nextRows : [...this.rows, ...nextRows]
         const refreshedRows = new Map(nextRows.map((row) => [String(row.Id), row]))
-        this.selectedRows = this.selectedRows.map((row) => refreshedRows.get(String(row.Id)) || row)
+        this.selectedRows = this.selectedRows.map((row) => refreshedRows.get(String(row.Id)) || row).filter(row => !this.isRowDisabled(row))
+        this.selectedIds = this.selectedRows.map(row => String(row.Id))
         this.total = Number(result.DataCount || this.rows.length)
       } catch (error) {
         if (requestId === this.loadRequestId) this.error = error.message || error.Msg || '数据加载失败'
@@ -474,7 +477,9 @@ export default {
       this.loadRows()
     },
     isSelected(row) { return this.selectedIds.includes(String(row.Id)) },
+    isRowDisabled(row) { return tableSelectionDisabled(row, this.config.SelectionDisabledField) },
     toggleRow(row) {
+      if (this.isRowDisabled(row)) return
       const id = String(row.Id)
       if (!this.multiple) {
         this.selectedIds = [id]
@@ -494,6 +499,7 @@ export default {
     rowTitle(row) { return this.titleColumn ? this.display(this.titleColumn, row[this.titleColumn.Name]) : `记录 ${String(row.Id || '').slice(-6)}` },
     async confirmSelection() {
       if (this.submitting || !this.selectedRows.length) return
+      if (this.selectedRows.some(row => this.isRowDisabled(row))) return
       this.submitting = true
       try {
         // 定制原生动作复用选择器，保持默认字段回填链路及取消行为。
@@ -527,6 +533,10 @@ export default {
 .selector-field { margin: 0 22rpx 20rpx; }
 .selector-field__button { min-height: 112rpx; display: grid; grid-template-columns: 64rpx minmax(0, 1fr) 30rpx; align-items: center; gap: 16rpx; padding: 14rpx 20rpx; border: 1px solid #cfe3e9; border-radius: 8px; background: #f7fcfd; transition: transform .16s ease, opacity .16s ease; }
 .selector-field__button.disabled { opacity: .56; }
+.selector-row.selector-row--disabled { background: var(--mci-bg-muted, #f1f3f4); border-color: var(--mci-border, #dce2e5); color: #7b878d; cursor: not-allowed; }
+.selector-row--disabled .selector-row__title, .selector-row--disabled .selector-row__line { color: #7b878d; }
+.selector-row--disabled .selector-row__check { background: #e3e7e9; border-color: #cbd2d6; }
+.selector-row__disabled-reason { display: block; margin-top: 6rpx; color: #7b878d; font-size: 23rpx; }
 .selector-field__icon { width: 58rpx; height: 58rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #0786c8, #17a69d); font-size: 34rpx; }
 .selector-field__copy { min-width: 0; }
 .selector-field__title, .selector-field__hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

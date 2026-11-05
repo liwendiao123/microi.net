@@ -315,6 +315,8 @@ export default {
         },
         PresentationRequiredFieldNames() {
             return uniqueFields([
+                // 禁选占用字段可能不在展示列中；仍按既有投影/权限读取，缺失时由选择器失败关闭。
+                ...(this.PropsTableType === 'OpenTable' && this.SelectionDisabledField ? [{ Name: this.SelectionDisabledField }] : []),
                 ...getModuleViewFieldNames(this.ModuleListView).map((Name) => ({ Name })),
                 ...getModuleViewFieldNames(this.ModuleCardView).map((Name) => ({ Name }))
             ]).map((field) => field.Name);

@@ -319,6 +319,13 @@ MCP 建模只使用：
 `OpenTable` 用于弹出列表选择数据，固定授权范围用 `V8.OpenTableSetWhere`；`JoinTable`
 用于展示关联集合，不能用前端拼接代替数据权限。
 
+一对一关联需要保留已占用候选以便区分时，使用 `Config.OpenTable.SelectionDisabledField`
+指定目标记录的占用字段，`SelectionDisabledText` 提供小程序提示。非空且非 `0/false` 的值
+置灰禁选，字段未返回也失败关闭；空值可选，未配置兼容旧行为。先更新 PC 与小程序客户端，
+再通过 `microi_get_field_list` / `microi_update_field` 合并 Config 并回读；不把禁选条件改成
+查询过滤而隐藏记录。覆盖单选、行点击、卡片、全选、刷新后占用及缺字段；服务端仍必须在
+事务中保证一对一、权限和并发占用，前端禁选不能代替后端约束。
+
 ### 子表验收与复盘
 
 - 回读主表字段、子表字段、隐藏子菜单和索引，确认配置中的表 Id、菜单 Id、外键名均真实存在。

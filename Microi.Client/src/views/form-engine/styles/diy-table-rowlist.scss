@@ -338,3 +338,17 @@
       padding:0 36px !important;
     }
   }
+.selection-row-disabled {
+    color: var(--el-text-color-placeholder, #909399);
+    background: var(--el-fill-color-light, #f5f7fa);
+    cursor: not-allowed;
+}
+.card-redesign.selection-row-disabled {
+    opacity: .6;
+    filter: grayscale(1);
+}
+:deep(.el-table__row.selection-row-disabled > td.el-table__cell) {
+    color: var(--el-text-color-placeholder, #909399);
+    background: var(--el-fill-color-light, #f5f7fa) !important;
+    cursor: not-allowed;
+}

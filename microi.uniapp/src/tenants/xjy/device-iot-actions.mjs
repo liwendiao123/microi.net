@@ -10,6 +10,13 @@ export function isDeviceIoTSelector(table, field) {
     && String(field?.Name || '').toLowerCase() === ACTION_FIELDS.link.toLowerCase()
 }
 
+// 通过后台快照字段识别 IoT Tab，避免依赖可改名的 Tab 标题或把基本信息页一起隐藏。
+export function isUnboundDeviceIoTTab(key, form, definition, tabKey) {
+  return key === 'devices' && !String(form?.IoTDeviceId || '').trim()
+    && (definition?.fields || []).some(field => field.formTabKey === tabKey
+      && configOf(field).JoinForm?.SnapshotApiEngineKey === 'xjy-device-iot-snapshot')
+}
+
 export function deviceIoTField(definition, action) {
   const name = ACTION_FIELDS[action]
   return (definition?.fields || []).find(field =>
@@ -59,6 +66,7 @@ export async function saveDeviceIoTBinding(action, context, selected, update) {
   assertDeviceIoTAction(action, context)
   if (!['link', 'unlink'].includes(action)) throw new Error('不支持此关联操作')
   if (action === 'link' && !selected?.Id) throw new Error('请选择一台 IoT 设备')
+  if (action === 'link' && String(selected.KehuSBID || '').trim()) throw new Error('该 IoT 设备已关联设备，请选择未关联的设备')
   // 不提交设备整行或客户端商家值；服务端表单事件在事务中重算标签并核对归属与占用。
   const result = await update(DEVICE_IOT_TABLE, {
     Id: context.form.Id,

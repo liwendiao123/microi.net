@@ -25,6 +25,10 @@ const fields = [
   field('snapshot', 'CollapseGroup', 40), field('JoinForm184', 'JoinForm', 50, { Config: '{"JoinForm":{"TableName":"device","JoinFieldName":"IoTDeviceId"}}' })
 ]
 
+test('未关联设备的IoT Tab不挂载控制、关联快照或空折叠分组', () => {
+  assert.deepEqual(Array.from(page.visibleSections.call({ unboundDeviceIoTTab: true })), [])
+})
+
 test('只有受控按钮或关联表单的分组仍保留后台名称、归属、计数和默认折叠', () => {
   const definition = native.createNativeFormDefinition({ Name: 'device', Tabs: '[{"Id":"iot","Name":"IoT"}]' }, fields)
   const context = { key: 'devices', definition, currentUser: {}, formTabs: [{ key: 'iot' }], activeFormTabKey: 'iot',

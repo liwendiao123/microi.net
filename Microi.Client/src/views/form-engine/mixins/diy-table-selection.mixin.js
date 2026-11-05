@@ -1,5 +1,11 @@
+import { tableSelectionDisabled } from '../../../utils/table-selection-policy.mjs';
+
 export default {
     methods: {
+        CanSelectTableRow(row) {
+            return this.PropsTableType !== 'OpenTable' || !tableSelectionDisabled(row, this.SelectionDisabledField);
+        },
+        SelectionRowClassName({ row }) { return this.CanSelectTableRow(row) ? '' : 'selection-row-disabled'; },
         DiyTableSetCurrentRow(row) {
             var self = this;
             var tableRef = self.$refs["diy-table-" + self.TableId];
@@ -48,6 +54,7 @@ export default {
         },
         DiyTableCurrentChange(currentRow) {
             var self = this;
+            if (currentRow && !self.CanSelectTableRow(currentRow)) return;
             var oldSelection = self.TableMultipleSelection ? self.TableMultipleSelection.flat() : [];
             // 🔥 性能优化：避免对整行做 spread (200条数据时 currentRow 可能含数十字段)
             // 仅保存引用即可；行已 markRaw 不会触发深度代理
@@ -69,7 +76,7 @@ export default {
         },
         selectOpenTableSingleRow(row) {
             var self = this;
-            if (!row) return;
+            if (!row || !self.CanSelectTableRow(row)) return;
             var tableRef = self.$refs["diy-table-" + self.TableId];
             if (tableRef && tableRef.setCurrentRow) {
                 tableRef.setCurrentRow(row);
@@ -117,10 +124,10 @@ export default {
             var uniqueRows = [];
             var selectedIds = {};
             (Array.isArray(rows) ? rows.flat() : []).forEach(function(row) {
-                if (!row || !row.Id || selectedIds[row.Id]) return;
+                if (!row || !row.Id || selectedIds[row.Id] || !this.CanSelectTableRow(row)) return;
                 selectedIds[row.Id] = true;
                 uniqueRows.push(row);
-            });
+            }, this);
             return uniqueRows;
         },
         GetCurrentPageSelectedRows() {
@@ -208,6 +215,7 @@ export default {
             return this.TableEnableBatch === true && (this.HasBatchSelectMoreBtns() || this.EnableMultipleSelect === true);
         },
         ShouldToggleTableRowSelectionByClick(row, column, event) {
+            if (!this.CanSelectTableRow(row)) return false;
             if (this.TableDisplayMode !== 'Table' || !this.CanUseTableSelection() || this.IsOpenTableSingleSelect()) {
                 return false;
             }
@@ -407,6 +415,7 @@ export default {
             }
         },
         SetBatchDragRowSelection(row, selected) {
+            if (selected && !this.CanSelectTableRow(row)) return;
             if (!row || !row.Id) return;
             if (!this._batchDragSelectionVisited) this._batchDragSelectionVisited = {};
             if (this._batchDragSelectionVisited[row.Id]) return;
@@ -428,6 +437,7 @@ export default {
             for (var i = 0; i < rows.length; i++) {
                 var row = rows[i];
                 if (!row || !row.Id) continue;
+                if (!self.CanSelectTableRow(row)) continue;
                 currentIds[row.Id] = true;
                 if (!self._batchDragApplied[row.Id]) {
                     // 记录该行拖动前的原始选中态，便于离开矩形时还原
@@ -539,6 +549,7 @@ export default {
         // 卡片模式批量选择
         toggleCardSelection(model) {
             const self = this;
+            if (!self.CanSelectTableRow(model)) return;
             const oldSelection = self.GetUniqueSelectedRows(self.TableMultipleSelection);
             const index = self.cardSelection.findIndex(item => item.Id === model.Id);
             if (index > -1) {
@@ -570,7 +581,7 @@ export default {
             const self = this;
             const oldSelection = self.GetUniqueSelectedRows(self.TableMultipleSelection);
             if (checked) {
-                self.cardSelection = [...self.DiyTableRowList];
+                self.cardSelection = self.DiyTableRowList.filter(row => self.CanSelectTableRow(row));
             } else {
                 self.cardSelection = [];
             }

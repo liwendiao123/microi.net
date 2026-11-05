@@ -332,6 +332,7 @@ export default {
         },
         TableRowDblClick(row, column, event) {
             var self = this;
+            if (!self.CanSelectTableRow(row)) return;
             if (row && row.__TreeLazyLoadMore) {
                 return;
             }

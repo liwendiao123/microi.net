@@ -621,6 +621,7 @@
                     :ref="'diy-table-' + TableId"
                     v-mci-loading:table="tableLoading"
                     :data="RenderedTableRowList"
+                    :row-class-name="SelectionRowClassName"
                     style="width: 100%"
                     :show-summary="StatisticsFields != null"
                     :summary-method="StatisticsFieldsMethod"
@@ -657,12 +658,13 @@
                                 class="open-table-row-radio"
                                 :model-value="TableSelectedRow && TableSelectedRow.Id"
                                 :label="scope.row.Id"
+                                :disabled="!CanSelectTableRow(scope.row)"
                                 @change="selectOpenTableSingleRow(scope.row)"
                                 @click.stop
                             />
                         </template>
                     </el-table-column>
-                    <el-table-column v-else-if="CanUseTableSelection()" type="selection" label="#" width="35" class-name="diy-batch-drag-zone"> </el-table-column>
+                    <el-table-column v-else-if="CanUseTableSelection()" type="selection" :selectable="CanSelectTableRow" label="#" width="35" class-name="diy-batch-drag-zone"> </el-table-column>
                     <el-table-column
                         type="index"
                         :label="$t('Msg.SerialNo')"
@@ -1104,10 +1106,11 @@
                         >
                             <el-card
                                 class="box-card card-data-animate no-padding card-redesign"
-                                :class="{ 'card-selected': IsCardSelectActive(item), 'card-identity': IsCardIdentityImage() }"
+                                :class="{ 'card-selected': IsCardSelectActive(item), 'card-identity': IsCardIdentityImage(), 'selection-row-disabled': !CanSelectTableRow(item) }"
                                 :aria-label="CardPrimaryField ? GetPresentationFieldValue(item, CardPrimaryField) : undefined"
+                                :aria-disabled="!CanSelectTableRow(item)"
                                 role="button"
-                                tabindex="0"
+                                :tabindex="CanSelectTableRow(item) ? 0 : -1"
                                 @click="CardItemClick(item)"
                                 @keydown.enter.self.prevent="CardItemClick(item)"
                                 @keydown.space.self.prevent="CardItemClick(item)"
@@ -1138,6 +1141,7 @@
                                                 v-if="diyStore.IsPhoneView && (IsOpenTableSingleSelect() || CanUseTableSelection())"
                                                 type="button"
                                                 class="mobile-card-select-toggle"
+                                                :disabled="!CanSelectTableRow(item)"
                                                 :class="{ 'is-selected': IsOpenTableSingleSelect() ? (TableSelectedRow && TableSelectedRow.Id === item.Id) : isCardSelected(item) }"
                                                 :aria-label="(IsOpenTableSingleSelect() ? '选择' : (isCardSelected(item) ? '取消选择' : '选择')) + (GetPresentationFieldValue(item, CardPrimaryField) || '当前记录')"
                                                 @click.stop="IsOpenTableSingleSelect() ? selectOpenTableSingleRow(item) : toggleCardSelection(item)"
@@ -1433,6 +1437,7 @@
                                         <el-radio
                                             class="open-table-row-radio"
                                             :model-value="TableSelectedRow && TableSelectedRow.Id"
+                                            :disabled="!CanSelectTableRow(item)"
                                             :label="item.Id"
                                         />
                                     </div>
@@ -1994,6 +1999,7 @@
                             :PropsTableId="OpenAnyTableParam.TableId"
                             :PropTableMultipleSelection="OpenAnyTableParam.TableIndexDataList || []"
                             :EnableMultipleSelect="OpenAnyTableParam.MultipleSelect"
+                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledField || ''"
                             :PropsWhere="OpenAnyTableParam.PropsWhere"
                             :FormDefaultValues="OpenAnyTableParam.FormDefaultValues || OpenAnyTableParam.DefaultValues || {}"
                             :TableChildFkFieldName="OpenAnyTableParam.TableChildFkFieldName || ''"
@@ -2055,6 +2061,7 @@
                             :PropsTableId="OpenAnyTableParam.TableId"
                             :PropTableMultipleSelection="OpenAnyTableParam.TableIndexDataList || []"
                             :EnableMultipleSelect="OpenAnyTableParam.MultipleSelect"
+                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledField || ''"
                             :PropsWhere="OpenAnyTableParam.PropsWhere"
                             :FormDefaultValues="OpenAnyTableParam.FormDefaultValues || OpenAnyTableParam.DefaultValues || {}"
                             :TableChildFkFieldName="OpenAnyTableParam.TableChildFkFieldName || ''"
@@ -2231,6 +2238,7 @@ export default {
         TypeFieldName: { type: String, default: "" },
         // OpenTable、JoinTable、TableChild
         PropsTableType: { type: String, default: "" }, // 追加全能搜索条件：[{FieldName:'xxx',Value:'xx',Type:'='}]   Type可以的值：Equal、Like、In
+        SelectionDisabledField: { type: String, default: '' },
         PropTableMultipleSelection: {
             type: Array,
             default() {
@@ -2711,6 +2719,7 @@ export default {
         },
         async DiyTableRowClick(row, column, event) {
             var self = this;
+            if (!self.CanSelectTableRow(row)) return;
             if (row && row.__TreeLazyLoadMore) {
                 self.LoadMoreTreeLazyChildren(row);
                 return;
