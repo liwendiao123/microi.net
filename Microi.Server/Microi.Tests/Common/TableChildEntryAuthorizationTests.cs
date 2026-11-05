@@ -15,6 +15,52 @@ public class TableChildEntryAuthorizationTests
 {
     private static readonly Lazy<Type> Probe = new(Compile);
 
+    // This method is compiled in the real, friend-authorized Microi.Tests assembly.
+    // Generated probes keep unique identities and can only forward the same DTO
+    // assignment here; production authentication and marker visibility stay intact.
+    public static void SetAuthorizedTableChildForeignKey(DiyTableRowParam param, string fieldName)
+        => param._AuthorizedTableChildForeignKey = fieldName;
+
+    internal static MethodDeclarationSyntax RewriteMarkerAssignments(MethodDeclarationSyntax method)
+        => (MethodDeclarationSyntax)new MarkerAssignmentRewriter().Visit(method)!;
+
+    private sealed class MarkerAssignmentRewriter : CSharpSyntaxRewriter
+    {
+        public override SyntaxNode? VisitAssignmentExpression(AssignmentExpressionSyntax node)
+        {
+            if (node.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                && node.Left is MemberAccessExpressionSyntax member
+                && member.Name.Identifier.Text == nameof(DiyTableRowParam._AuthorizedTableChildForeignKey))
+            {
+                return SyntaxFactory.InvocationExpression(
+                    SyntaxFactory.ParseExpression("global::Microi.Tests.Common.TableChildEntryAuthorizationTests.SetAuthorizedTableChildForeignKey"),
+                    SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
+                    {
+                        SyntaxFactory.Argument((ExpressionSyntax)Visit(member.Expression)!),
+                        SyntaxFactory.Argument((ExpressionSyntax)Visit(node.Right)!)
+                    }))).WithTriviaFrom(node);
+            }
+            return base.VisitAssignmentExpression(node);
+        }
+    }
+
+    [Fact]
+    public async Task AuthorizationProbesDoNotPolluteTrustedInstallationIdentity()
+    {
+        var fixture = Fixture(false);
+        Assert.True(await Run(fixture, Param(fixture, "Add"), "Add"));
+        await new TableChildDelegatedAuthorizationTests().ParentReadAllowsExactOwnedChildAtEachSupportedDepth(1);
+        var actualTestAssembly = typeof(TableChildEntryAuthorizationTests).Assembly;
+        Assert.Single(AppDomain.CurrentDomain.GetAssemblies().Where(assembly =>
+            assembly.GetName().Name == actualTestAssembly.GetName().Name));
+        // Run the original diagnostics after both long-lived probes have loaded.
+        // Their production fail-closed verifier and all original assertions remain.
+        var diagnostics = new FixedStepInstallationDiagnosticsTests();
+        diagnostics.Dependency_content_mismatch_reports_actual_trusted_identity_and_both_hashes();
+        diagnostics.Dependency_missing_manifest_does_not_read_or_expose_unapproved_file_hash();
+        diagnostics.Dependency_failure_witness_is_detached_and_cleared_after_success();
+    }
+
     [Theory]
     [InlineData(false, "Read")][InlineData(true, "Read")]
     [InlineData(false, "List")][InlineData(true, "List")]
@@ -159,7 +205,7 @@ public class TableChildEntryAuthorizationTests
             ?? Path.Combine(root, "Microi.Server/Microi.net/FormEngine/FormEngineAuthorization.cs");
         var syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
         var names = new[] { "AuthorizeClientTableCoreAsync", "AuthorizeDelegatedTableChildAsync", "IsNewTableChildParent", "IsValidTableChildContextChain", "GetRequestedRowIds", "IsWriteOperation", "IsReadOperation", "GetRequiredPermission", "HasPermission", "FindAuthorizationMenu", "ResolveAuthorizationMenu", "IsWithinMenuRowScopeAsync", "IsWithinAuthorizationPolicyAsync", "ToJObject", "ParseRoleIds", "ParseStringIds" };
-        var methods = names.Select(name => syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(x => x.Identifier.Text == name).ToFullString()
+        var methods = names.Select(name => RewriteMarkerAssignments(syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(x => x.Identifier.Text == name)).ToFullString()
             .Replace("DbSession authorizationDb = null;", "TableChildDelegationFixture authorizationDb = null;"));
         var fieldPath = Environment.GetEnvironmentVariable("TEST_TABLECHILD_FIELDS_SOURCE")
             ?? Path.Combine(root, "Microi.Server/Microi.net/FormEngine/FormEngineFieldPermission.cs");
@@ -190,12 +236,13 @@ public class TableChildEntryAuthorizationTests
             .Concat(new[] { typeof(TableChildDelegationFixture).Assembly.Location, typeof(DiyTableRowParam).Assembly.Location,
                 typeof(DosResult).Assembly.Location, typeof(Dos.ORM.Entity).Assembly.Location, typeof(JObject).Assembly.Location, typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(x => MetadataReference.CreateFromFile(x));
-        var compilation = CSharpCompilation.Create("Microi.Tests", new[] { CSharpSyntaxTree.ParseText(source) },
+        var probeName = "ChildEntryProbe_" + Guid.NewGuid().ToString("N");
+        var compilation = CSharpCompilation.Create(probeName, new[] { CSharpSyntaxTree.ParseText(source) },
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream(); var emitted = compilation.Emit(stream);
         Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error)));
         stream.Position = 0;
-        var context = new AssemblyLoadContext("ChildEntryProbe_" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        var context = new AssemblyLoadContext(probeName, isCollectible: true);
         context.Resolving += (_, name) => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().FullName == name.FullName);
         return context.LoadFromStream(stream).GetType("ChildEntryProbe")!;
     }

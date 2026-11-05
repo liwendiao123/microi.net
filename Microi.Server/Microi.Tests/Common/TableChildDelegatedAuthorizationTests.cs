@@ -112,7 +112,8 @@ public class TableChildDelegatedAuthorizationTests
         if (!File.Exists(path)) throw new FileNotFoundException("本组件回归需要平台授权源码", path);
         var syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
         var methods = new[] { "AuthorizeDelegatedTableChildAsync", "IsNewTableChildParent", "IsValidTableChildContextChain", "GetRequestedRowIds", "IsWriteOperation", "FindAuthorizationMenu", "ToJObject" }
-            .Select(name => syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.Text == name).ToFullString());
+            .Select(name => TableChildEntryAuthorizationTests.RewriteMarkerAssignments(syntax.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Single(method => method.Identifier.Text == name)).ToFullString());
         var source = """
             using System; using System.Linq; using System.Collections.Generic; using System.Threading.Tasks;
             using Dos.Common; using Microi.net; using Newtonsoft.Json.Linq; using Microi.Tests.Common;
@@ -137,12 +138,13 @@ public class TableChildDelegatedAuthorizationTests
                 typeof(DosResult).Assembly.Location, typeof(Dos.ORM.Entity).Assembly.Location, typeof(JObject).Assembly.Location,
                 typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(location => MetadataReference.CreateFromFile(location));
-        var compilation = CSharpCompilation.Create("Microi.Tests",
+        var probeName = "TableChildDelegationProbe_" + Guid.NewGuid().ToString("N");
+        var compilation = CSharpCompilation.Create(probeName,
             [CSharpSyntaxTree.ParseText(source)], references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream(); var emitted = compilation.Emit(stream);
         Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
         stream.Position = 0;
-        var context = new AssemblyLoadContext("TableChildDelegationProbe_" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        var context = new AssemblyLoadContext(probeName, isCollectible: true);
         context.Resolving += (_, name) => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().FullName == name.FullName);
         return context.LoadFromStream(stream).GetType("TableChildDelegationProbe")!;
     }
