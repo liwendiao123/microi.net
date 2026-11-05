@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import {createRequire} from 'node:module'
+import {createHash} from 'node:crypto'
 const require=createRequire(import.meta.url)
 const {parse,compileScript,compileTemplate}=require('vue/compiler-sfc'),ts=require('typescript'),vue=require('vue'),{renderToString}=require('vue/server-renderer')
 const filename=new URL('../src/pages/MonitorPage.vue',import.meta.url)
@@ -13,32 +14,81 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior','server-tracking','file-frame-display','helmet-candidate'])actual[name]=await import('../src/'+name+'.js')
+const apiScope={exports:{},Error,require:name=>{if(name==='./edge-origin.js')return actual['edge-origin'];if(name==='./microi')return {};if(name==='./relay-client')return {};throw Error(name)}}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/monitor-api.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,apiScope)
+const typedApi=apiScope.exports
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();await vue.nextTick()}
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory}={}){
+test('native File auto-runs formal timeline separately, presents exact JPEG clock, seeks without hidden video and preserves camera path',async()=>{
+ const native=actual['file-frame-display'],assetId='1'.repeat(32),sourceSha256='2'.repeat(64),objectId='public-h264',jpeg=Buffer.from([255,216,255,224,0,1,255,217]),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const capability={detectorReady:true,timelineReady:true,timelineTransport:'direct',fileFrameDisplayReady:true,fileFrameDisplayTransport:'direct',fileFrameDisplayProtocol:native.FILE_FRAME_PROTOCOL,fileFrameDisplayPipeline:native.FILE_FRAME_PIPELINE,fileFrameDisplayPipelineHash:native.FILE_FRAME_PIPELINE_HASH,fileFrameDisplayModelSha256:native.FILE_FRAME_MODEL_SHA,fileFrameDisplayAccuracyValidated:false};
+ let requestId=0,body,rendered=0,closed=0,played=0,postCount=0,p;
+ const completed=()=>{
+  const frame={protocol:native.FILE_FRAME_PROTOCOL,action:'DisplayFileFrame',owner:'ordinary-user',tenant:'itdos',...body,objectId,sourceSha256,sourceRole:'RegisteredPlaybackNativeFrame',pts:Math.round(body.requestedTime*25),timeBase:{num:1,den:25},actualTime:body.requestedTime,nativeWidth:1920,nativeHeight:1080,displayWidth:640,displayHeight:360,transform:{scaleX:1/3,scaleY:1/3,offsetX:0,offsetY:0},sourcePixelSha256:'3'.repeat(64),displayJpegSha256:hash(jpeg),pipeline:native.FILE_FRAME_PIPELINE,pipelineHash:native.FILE_FRAME_PIPELINE_HASH,model:'yolox-s-coco-0.1.1rc0+native1280-v1',modelSha256:native.FILE_FRAME_MODEL_SHA,nodeVersion:'1.9.9',coverage:'Full',valid:true,faceKnown:true,people:[{box:{x:.2,y:.1,w:.2,h:.8},score:.95}],faces:[{box:{x:.25,y:.15,w:.08,h:.1},score:.99}],faceModel:'opencv-yunet-2023mar+face-location-v1',displayOnly:true,accuracyValidated:false,wallTimeMs:1};
+  frame.observation=JSON.stringify(frame);frame.signature='A'.repeat(43)+'=';frame.jpeg=jpeg.toString('base64');
+  return {id:'4'.repeat(32),...body,status:'Completed',ephemeral:true,displayOnly:true,accuracyValidated:false,nativeDrained:true,frame};
+ };
+ p=page({edgeResponse:async(path,options={})=>{
+  if(path==='/capabilities')return capability;
+  if(path==='/file-frame-jobs'){postCount++;body=JSON.parse(options.body);return {...completed(),frame:null};}
+  if(path.startsWith('/file-frame-jobs/'))return options.method==='DELETE'?{...completed(),status:'Cancelled',frame:null}:completed();
+  if(path==='/timeline-jobs'){const b=JSON.parse(options.body);return {id:'5'.repeat(32),...b,objectId,sourceSha256,generation:b.generation,status:'Failed',error:'No sealed formal fixture yet'};}
+  if(path.startsWith('/timeline-jobs/'))return {};
+  throw Error('Unexpected node path '+path);
+ },mediaResponse:async(action)=>action==='Describe'?{registered:true,assetId,objectId,sourceSha256,playbackUrl:'https://media.example.com/example.mp4',duration:100}:{frames:[]},actionResponse:async(action,b)=>action==='Create'?{SessionNo:b.SessionNo,Revision:0}:{},fileFrameAdapter:options=>native.createFileFrameDisplay({...options,hash:async bytes=>hash(bytes),id:()=>`native-${++requestId}`,decode:async()=>({surface:{},width:640,height:360,close:()=>closed++}),onState:state=>{options.onState(state);if(state.status==='Presented'&&++rendered===1)queueMicrotask(()=>p.state.togglePlayback());}})});
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();
+  const v={currentTime:35,videoWidth:1920,videoHeight:1080,readyState:4,paused:false,pause(){this.paused=true},play(){played++;this.paused=false;return Promise.resolve()},removeAttribute(){},load(){}};
+  p.state.video.value=v;p.state.stage.value={clientWidth:400,clientHeight:225};p.state.trackingCanvas.value={dataset:{},getContext:()=>({drawImage(){}})};
+  await p.state.openExample({id:assetId,name:'native example'});
+  for(let i=0;i<20&&!p.state.nativeFileFrame.value;i++)await flush();
+  assert.equal(p.state.fileFrameMode.value,true);assert.equal(p.state.serverTrackingMode.value,false);assert.equal(p.state.nativeFileFrame.value?.actualTime,0);assert.equal(p.state.currentTime(),0);assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,'0');assert.equal(played,0);assert.equal(v.paused,true);
+  assert.equal(p.state.visiblePeople.value.length,1);assert.deepEqual(p.state.visiblePeople.value[0].displayBox,{x:.25,y:.15,w:.08,h:.1});assert.equal(p.state.personLabel(p.state.visiblePeople.value[0]),'人员');
+  assert.equal(p.state.currentPeopleCount.value,1);assert.equal(p.state.result.value,null);assert.equal(p.state.behaviorMetric('helmet').value,'待判断');assert(p.requests.some(r=>r.path==='/timeline-jobs'),'existing authorized formal background remains enabled');assert(!p.requests.some(r=>['/detect','/tracking-batches','/face-locations','/person-locations'].includes(r.path)));
+  const input={value:'40'};p.state.beginScrub({target:input});p.state.previewScrub({target:input});p.state.scrub({target:input});assert.equal(p.state.currentTime(),0,'requested seek cannot claim already presented');assert.equal(p.state.seekPosition.value,40);
+  for(let i=0;i<20&&p.state.nativeFileFrame.value?.actualTime!==40;i++)await flush();
+  assert.equal(p.state.nativeFileFrame.value?.actualTime,40);assert.equal(p.state.clock.value,40);assert.equal(v.currentTime,35);assert.equal(p.state.playing.value,false);assert.equal(postCount,2);assert(closed>=2);
+  p.state.source.value='Camera';await flush();assert.equal(p.state.fileFrameMode.value,false);assert.equal(p.state.nativeFileFrame.value,null);assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,undefined);
+ }finally{p.close();await flush();}
+});
+
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false,locationHooks,frameCaptureAdapter,encodeFrame}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
- const ownedTimeout=(fn,delay)=>{const id=setTimeout(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
- const monitor={closeMonitorSession:async session=>{actions.push({action:'Close',body:{SessionNo:session}});if(actionResponse)return actionResponse('Close',{SessionNo:session});return {};},mediaAction:async(action,body)=>{actions.push({action:'Media:'+action,body});return mediaResponse?mediaResponse(action,body):{registered:false};},defaultEdgeBase:()=> 'platform',edgeBase:()=> 'https://api.example.com',registerEdgeBase:value=>registration.set(value),monitorAction:async(action,body)=>{actions.push({action,body});if(action==='Bootstrap')return bootstrap();assert(actionResponse,'Unexpected action '+action);return actionResponse(action,body)},edgeRequest:async(base,path,options)=>{
+ const ownedTimeout=(fn,delay)=>{const id=(timerApi?.setTimeout||setTimeout)(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
+ const ownedClearTimeout=id=>{timers.delete(id);(timerApi?.clearTimeout||clearTimeout)(id)}
+ const monitor={...typedApi,closeMonitorSession:async session=>{actions.push({action:'Close',body:{SessionNo:session}});if(actionResponse)return actionResponse('Close',{SessionNo:session});return {};},mediaAction:async(action,body)=>{actions.push({action:'Media:'+action,body});return mediaResponse?mediaResponse(action,body):{registered:false};},defaultEdgeBase:()=> 'platform',edgeBase:()=> 'https://api.example.com',registerEdgeBase:value=>registration.set(value),monitorAction:async(action,body)=>{actions.push({action,body});if(action==='Bootstrap')return bootstrap();assert(actionResponse,'Unexpected action '+action);return actionResponse(action,body)},edgeRequest:async(base,path,options)=>{
   if(base!=='platform')registration.resolve(base,'https://api.example.com')
   requests.push({base,path});if(edgeResponse)return edgeResponse(path,options);return path==='/streams'?[]:{detectorReady:true,behaviorModelConfigured:true}
  }}
- const context={exports:{},require:name=>{
+ const context={exports:{},Error,require:name=>{
   if(name==='vue')return {...vue,nextTick,onMounted:fn=>mounted.push(fn),onUnmounted:fn=>unmounted.push(fn)}
   if(name==='../monitor-api')return monitor
-  if(name==='../vision-api')return {createRequestId:()=> 'test',fileToBase64:()=>{throw Error('No video sampling in connection test')}}
+  if(name==='../vision-api')return {createRequestId:()=> 'test',fileToBase64:encodeFrame||(()=>{throw Error('No video sampling in connection test')})}
   if(name.endsWith('.vue'))return {default:{render:()=>vue.h('svg',{'aria-hidden':'true'})}}
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
-  if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:()=>module.createVisualSampler(canvasFactory)}
-  if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:()=>module.createFaceFrameCapture(canvasFactory)}
-  return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:'iPhone'})}:module
- },window:{sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout,performance,console}
+  if(name==='../server-tracking.js'&&trackingAdapter)return {...module,createServerTracking:trackingAdapter}
+  if(name==='../file-frame-display.js'&&fileFrameAdapter)return {...module,createFileFrameDisplay:fileFrameAdapter}
+  if(name==='../capture-budget.js'&&frameCaptureAdapter)return {...module,createFrameCapture:frameCaptureAdapter}
+  if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:(_makeCanvas,longEdge)=>module.createVisualSampler(canvasFactory,longEdge)}
+  if(name==='../face-locations.js'&&(canvasFactory||locationHooks))return {...module,...(canvasFactory?{createFaceFrameCapture:(_makeCanvas,longEdge)=>module.createFaceFrameCapture(canvasFactory,longEdge)}:{}),...(locationHooks?{createFaceLocator:options=>{locationHooks.face=options;return {start(){},stop(){}}}}:{})}
+  if(name==='../person-locations.js'&&locationHooks)return {...module,createPersonLocator:options=>{locationHooks.person=options;return {start(){},stop(){}}}}
+  return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:mobile?'iPhone':'Windows'})}:module
+ },window:{matchMedia:query=>({matches:query==='(pointer: coarse)'&&coarsePointer}),sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout:ownedClearTimeout,performance,console}
  vm.runInNewContext(compiled,context,{filename:'MonitorPage.connection-test.js'})
  const state=scope.run(()=>context.exports.default.setup({context:{apiBase:'https://api.example.com',osClient:'iTdos'}},{expose(){}}))
- return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)clearTimeout(id);timers.clear();scope.stop()}}
+ return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)ownedClearTimeout(id);timers.clear();scope.stop()}}
 }
+
+test('page reuses mobile device detection and coarse pointer for the two-per-second JPEG capture floor',()=>{
+ for(const [mobile,coarsePointer,expected] of [[true,false,500],[false,true,500],[false,false,200]]){
+  let interval;const p=page({mobile,coarsePointer,trackingAdapter:options=>{interval=options.minimumCaptureIntervalMs;return {start(){},stop(){},close(){}};}});
+  try{assert.equal(interval,expected);assert.equal(p.state.minimumCaptureIntervalMs,expected);assert.equal(p.state.source.value,mobile?'Camera':'File');}
+  finally{p.close();}
+ }
+});
 
 test('playing slider keeps the pointer draft while decoded frames update the playback clock',async()=>{
  const p=page();p.state.source.value='File';await flush()
@@ -446,7 +496,7 @@ test('actual remote playback waits without stopping analysis; user pause wins la
 });
 
 test('actual fast face overlay works without body result and cannot create person count, no-person or attendance',async()=>{
- const p=page();
+ const p=page({mobile:false});
  try{
   p.state.running.value=true;p.state.ready.value=true;p.state.clock.value=1;
   p.state.fastFaceFollowing.value={time:1,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]};
@@ -462,7 +512,7 @@ test('actual fast face overlay works without body result and cannot create perso
 });
 
 test('recording face overlay can follow while body analysis lags without fabricating count or attendance',async()=>{
- const p=page();p.state.source.value='File';await flush()
+ const p=page({mobile:false});p.state.source.value='File';await flush()
  try{
   p.state.running.value=true;p.state.ready.value=true;p.state.clock.value=1
   p.state.fastFaceFollowing.value={time:1,people:[{id:'face-0',displayBox:{x:.1,y:.1,w:.2,h:.3}}]}
@@ -477,7 +527,7 @@ test('recording face overlay can follow while body analysis lags without fabrica
 })
 
 test('recording pixels feed the face follower before any slow body timeline frame has arrived',async()=>{
- const p=page({canvasFactory:textureCanvas});p.state.source.value='File';await flush()
+ const p=page({mobile:false,canvasFactory:textureCanvas});p.state.source.value='File';await flush()
  const video={paused:false,readyState:2,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){},removeAttribute(){},load(){}}
  try{
   p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.remoteMedia.value={assetId:'a'.repeat(32)}
@@ -490,12 +540,67 @@ test('recording pixels feed the face follower before any slow body timeline fram
  }finally{p.close()}
 })
 
+test('actual cockpit follows current people at minute15 while historical timeline is still empty, without inventing attendance',async()=>{
+ const p=page({mobile:false,canvasFactory:textureCanvas,actionResponse:action=>action==='Create'?{SessionNo:'test-session',Revision:0}:{}});p.mount();await flush();p.state.source.value='File';await flush()
+ const video={paused:true,readyState:2,currentTime:900,videoWidth:160,videoHeight:120,...faceTexture(),pause(){this.paused=true},removeAttribute(){},load(){}}
+ try{
+  p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.remoteMedia.value={assetId:'a'.repeat(32)}
+  p.state.edge.value='https://nas.example.com:1806';p.state.capabilities.value={personLocationsReady:true,personLocationsTransport:'direct',personLocationsModel:'test-person-model',personLocationsModelSha256:'a'.repeat(64)}
+  assert.equal(p.state.currentLocation.value,null,'initial render precedes asynchronous session and location response')
+  await p.state.ensureSession();p.state.startFastFaces();video.paused=false
+  p.state.applyTimelineFrame(900)
+  const box={x:40/160,y:20/120,w:70/160,h:80/120},frame={time:900,sequence:1,valid:true,people:[{id:'current-0',box,score:.95,locationOnly:true}]}
+  p.state.currentPersonFrame.value=frame;p.state.visualFollower.anchor(frame,true)
+  video.currentTime=900.125;video.gray=faceTexture(2).gray;p.state.applyTimelineFrame(900.125)
+  assert.equal(p.state.result.value,null);assert.equal(p.state.currentPeopleCount.value,1);assert.equal(p.state.visiblePeople.value.length,1)
+  assert.equal(p.state.stationPresence.value,'有人在位');assert.equal(p.state.activeZone.value.attendance,null)
+  video.currentTime=900.375;video.gray=faceTexture(4).gray;p.state.applyTimelineFrame(900.375)
+  assert.equal(p.state.visiblePeople.value.length,1);assert(p.state.visiblePeople.value[0].displayBox.x>box.x)
+  video.currentTime=900.5;video.gray=faceTexture(0,true).gray;p.state.applyTimelineFrame(900.5)
+  assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.currentPeopleCount.value,null)
+  p.state.pause();assert.equal(p.state.currentPersonFrame.value,null)
+ }finally{p.close()}
+})
+
 function faceTexture(dx=0,blank=false){const width=160,height=120,gray=new Uint8Array(width*height).fill(28);for(let y=20;y<100;y++)for(let x=40;x<110;x++)if(!blank&&x+dx<width)gray[y*width+x+dx]=(Math.imul(x+1,73856093)^Math.imul(y+1,19349663))&255;return {width,height,gray};}
 // 真实采样器接收没有readyState的canvas，避免用read()的替身掩盖错误入口。
 function textureCanvas(){const surface={width:0,height:0,gray:null,getContext(){return {drawImage(input){surface.gray=input.gray.slice();},getImageData(){const rgba=new Uint8ClampedArray(surface.width*surface.height*4);for(let i=0;i<surface.width*surface.height;i++)rgba.set([surface.gray[i],surface.gray[i],surface.gray[i],255],i*4);return {data:rgba};}};},toBlob(callback){callback(new Blob(['fixture']));}};return surface;}
 
+test('mobile and coarse-pointer old nodes perform zero local texture/NCC work across every legacy entry while server capture remains enabled',async()=>{
+ for(const device of [{mobile:true,coarsePointer:false},{mobile:false,coarsePointer:true}])for(const source of ['File','Camera']){
+  const locationHooks={},counts={read:0,readCaptured:0,push:0,anchor:0,followRead:0},box={x:.25,y:.15,w:.3,h:.6};let captured=0;
+  const p=page({...device,locationHooks,canvasFactory:textureCanvas,encodeFrame:async()=> 'original-capture-jpeg',frameCaptureAdapter:()=>({reset(){},close(){},read:async(_video,options)=>{captured++;options.onSnapshot({},options.clock());return {blob:new Blob(['fixture']),time:options.clock(),moving:false}}}),edgeResponse:path=>{assert.equal(path,'/detect');throw Error('test stops after actual server request');}});
+  try{
+   p.state.source.value=source;await flush();p.state.video.value={paused:false,readyState:4,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){this.paused=true},load(){},removeAttribute(){}};
+   p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;p.state.serverOnline.value=true;p.state.serverFrameValid.value=true;p.state.session='legacy-owned';
+   for(const sampler of [p.state.visualSampler,p.state.currentVisualSampler])for(const method of ['read','readCaptured'])sampler[method]=()=>{counts[method]++;throw Error('mobile local texture forbidden')};
+   for(const follower of [p.state.visualFollower,p.state.fastFaceFollower])for(const method of ['push','anchor','read'])follower[method]=()=>{counts[method==='read'?'followRead':method]++;throw Error('mobile local NCC forbidden')};
+   const time=p.state.currentTime(),body={time,sequence:1,valid:true,people:[{id:'body',box,score:.95}]};
+   p.state.sampleVisual(time);p.state.tickVisual();p.state.captureFastFaceSnapshot({},time);
+   locationHooks.face.onResult({time,sequence:1,valid:true,faces:[{box,score:.99}]});locationHooks.person.onResult(body);
+   await locationHooks.person.capture();await locationHooks.face.capture();
+   p.state.timeline.at=()=>({point:{time,valid:true,result:{time,sequence:1,people:body.people,zones:[]}},displayFresh:true,anchorEligible:true,fresh:true});p.state.timeline.progress=()=>({through:time+1});
+   p.state.applyTimelineFrame(time);p.state.applyTimelineFrame(time+.125);p.state.asset='';await p.state.capture(true);
+   assert.equal(captured,1);assert(p.requests.some(r=>r.path==='/detect'),'legacy server inference is still called');assert.equal(p.state.followTimer,0);assert.equal(p.state.localVisualFollowEnabled,false);assert.equal(p.state.minimumCaptureIntervalMs,500);
+   assert.deepEqual(counts,{read:0,readCaptured:0,push:0,anchor:0,followRead:0});assert.equal(p.state.liveFollow.value,null);assert.equal(p.state.quickFaces.value.length,0);assert.equal(p.state.visiblePeople.value.length,0);
+   const html=await p.render();assert.match(html,/低热|等待识别服务/);
+  }finally{p.close();}
+ }
+});
+
+test('legacy mobile never paints old body or face on advancing video; an exact paused original can still show server body coordinates',async()=>{
+ const p=page();p.state.source.value='File';await flush();const box={x:.25,y:.15,w:.3,h:.6};
+ try{
+  p.state.video.value={paused:false,readyState:4,currentTime:10,load(){},removeAttribute(){},pause(){this.paused=true}};p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;p.state.clock.value=10;p.state.serverOnline.value=true;p.state.serverFrameValid.value=true;
+  p.state.currentPersonFrame.value={time:10,sequence:1,valid:true,people:[{id:'body',box,score:.95}]};p.state.fastFaceFollowing.value={time:10,people:[{id:'face',displayBox:box}]};p.state.followed.value={time:10,sequence:1,people:[{id:'fake-local',displayBox:box}],complete:true};
+  assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.quickFaces.value.length,0);assert.equal(p.state.liveFollow.value,null);
+  p.state.video.value.paused=true;p.state.playing.value=false;assert.equal(p.state.visiblePeople.value.length,1);assert.equal(p.state.visiblePeople.value[0].id,'body');
+  p.state.video.value.currentTime=10.04;p.state.clock.value=10.04;assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.quickFaces.value.length,0);
+ }finally{p.close();}
+});
+
 test('actual fast face capture stores its exact canvas and replays a delayed face through subsequent real texture frames',async()=>{
- const p=page({canvasFactory:textureCanvas}),box={x:40/160,y:20/120,w:70/160,h:80/120};
+ const p=page({mobile:false,canvasFactory:textureCanvas}),box={x:40/160,y:20/120,w:70/160,h:80/120};
  const video={paused:false,readyState:2,videoWidth:160,videoHeight:120,...faceTexture()};
  try{
   const original=await p.state.fastFaceCapture.read(video,()=>1,p.state.captureFastFaceSnapshot);
@@ -508,7 +613,7 @@ test('actual fast face capture stores its exact canvas and replays a delayed fac
 });
 
 test('actual RF failure clears body anchors but preserves the fast face sampling clock and clears an occluded face',async()=>{
- const p=page({canvasFactory:textureCanvas,edgeResponse:path=>{assert.equal(path,'/detect');throw Error('RF unavailable');}}),box={x:40/160,y:20/120,w:70/160,h:80/120};
+ const p=page({mobile:false,canvasFactory:textureCanvas,edgeResponse:path=>{assert.equal(path,'/detect');throw Error('RF unavailable');}}),box={x:40/160,y:20/120,w:70/160,h:80/120};
  const video={paused:false,readyState:2,currentTime:1,videoWidth:160,videoHeight:120,...faceTexture(),pause(){this.paused=true},removeAttribute(){},load(){}};
  try{
   p.state.video.value=video;p.state.ready.value=true;p.state.running.value=true;p.state.session='own';p.state.asset='existing-asset';
@@ -520,3 +625,155 @@ test('actual RF failure clears body anchors but preserves the fast face sampling
   assert(p.state.clock.value>before,'independent sampling ticker continues after RF failure');assert.equal(p.state.quickFaces.value.length,0,'new occlusion clears the face rather than preserving a stale box');
  }finally{p.close();}
 });
+
+// 执行真实 SFC 的新通道接线；网络泵的迟到/取消由 server-tracking 单测独立覆盖。
+test('actual new-capability page shows the submitted portrait canvas and disables all browser texture sampling',async()=>{
+ let callbacks,starts=[],stops=0,draws=[];
+ const cap={detectorReady:true,serverTrackingReady:true,serverTrackingProtocol:'VisionTrackingFrame/1',serverTrackingAlgorithm:'OpenCV-KCF-work640-230400+initial-appearance/2',serverTrackingTransport:'direct',serverTrackingBatchProtocol:'VisionTrackingBatch/1',serverTrackingBatchMaxFrames:5,personLocationsReady:true,personLocationsTransport:'direct',personLocationsModel:'registered',personLocationsModelSha256:'a'.repeat(64)};
+ const p=page({edgeResponse:async()=>cap,canvasFactory:()=>{throw Error('Browser texture work forbidden');},trackingAdapter:options=>{callbacks=options;return {start:s=>starts.push(s),stop(){stops++;options.clear();},close(){options.clear();}};}});
+ try{
+  p.mount();await flush();p.state.session='formal-session';p.state.video.value={paused:false,readyState:4,videoWidth:1080,videoHeight:1920,currentTime:1,pause(){this.paused=true},removeAttribute(){},load(){}};
+  p.state.stage.value={clientWidth:360,clientHeight:500};p.state.trackingCanvas.value={width:0,height:0,dataset:{},getContext:()=>({drawImage:(...args)=>draws.push(args)})};
+  p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;p.state.startFastFaces();
+  assert.equal(starts.length,1);assert.equal(starts[0].generation,1);assert.equal(starts[0].batch,true);assert.equal(starts[0].algorithm,cap.serverTrackingAlgorithm);assert.equal(p.state.serverTrackingMode.value,true);
+  let localFollowCalls=0;for(const follower of [p.state.visualFollower,p.state.fastFaceFollower])for(const key of ['read','push','anchor'])follower[key]=()=>{localFollowCalls++;throw Error('server mode must never use local NCC')};
+  p.state.sampleVisual();p.state.tickVisual();assert.equal(p.state.followTimer,0);assert.equal(p.state.currentPersonSession,'');assert.equal(p.state.fastFaceSession,'');
+  p.state.applyTimelineFrame(1);p.state.captureFastFaceSnapshot({},1);assert.equal(localFollowCalls,0);
+  const surface={jpeg:'same-submitted-frame'},packet={time:1.123456,sequence:1,imageSha256:'c'.repeat(64),width:720,height:1280,valid:true,people:[],faces:[],personCountKnown:false,faceCountKnown:false};
+  assert.deepEqual(p.state.trackingCanvas.value.dataset,{});
+  callbacks.present({surface,time:1.123456,width:720,height:1280},packet);
+  assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,'1.123456');assert.equal(p.state.trackingCanvas.value.dataset.presentedSequence,'1');assert.equal(p.state.trackingCanvas.value.dataset.presentedFramehash,packet.imageSha256);
+  assert.equal(draws[0][0],surface);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.stationPresence.value,'待判断');
+  assert.equal(p.state.overlayStyle.value.width,'281.25px');assert.equal(p.state.overlayStyle.value.height,'500px');assert.equal(p.state.svgSize.value.w,720);
+  const html=await p.render();assert.match(html,/server-tracking-stage/);assert.match(html,/500ms\/帧/);assert.doesNotMatch(html,/采样上限 5 帧\/秒/);assert.match(html,/服务端当前原帧同步分析画面/);assert.equal(callbacks.minimumCaptureIntervalMs,500);
+  callbacks.onState({status:'Ready',captureIntervalMs:500,httpPerFrameMs:711,captureWorkMs:42,capturePtsGapMs:650,bufferedFrames:3,queuedFrames:1,readyFrames:0,continuity:'Unknown'});
+  const slowHtml=await p.render();assert.match(slowHtml,/连续覆盖待判断/);assert.match(slowHtml,/data-capture-interval-ms="500"/);assert.match(slowHtml,/data-http-per-frame-ms="711"/);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.stationPresence.value,'待判断');
+  p.state.onTrackingSeeking();assert.equal(p.state.trackingFrame.value,null);assert.equal(p.state.trackingCanvas.value.width,0);assert.deepEqual(p.state.trackingCanvas.value.dataset,{});
+  p.state.onSeek();assert.equal(starts.length,2);assert.equal(starts[1].generation,2);
+  p.state.pause();assert.equal(p.state.running.value,false);assert.equal(p.state.trackingFrame.value,null);assert(stops>=2);
+ }finally{p.close();}
+});
+
+test('actual new-mode pause clears display boxes; old nodes keep the existing video path',async()=>{
+ let callbacks;
+ const p=page({trackingAdapter:options=>{callbacks=options;return {start(){},stop(){options.clear();},close(){options.clear();}};}});
+ try{
+  p.mount();await flush();assert.equal(p.state.serverTrackingMode.value,false);
+  p.state.capabilities.value={serverTrackingReady:true,serverTrackingProtocol:'VisionTrackingFrame/1',serverTrackingTransport:'direct'};await flush();
+  p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;p.state.trackingFrame.value={valid:true,people:[],faces:[],personCountKnown:true,faceCountKnown:true};
+  assert.equal(p.state.currentPeopleCount.value,0);p.state.onVideoPause();assert.equal(p.state.trackingFrame.value,null);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.trackingDisplay.value,false);
+ }finally{p.close();}
+});
+
+function helmetPageFixture(){
+ const h=actual['helmet-candidate'],cap={detectorReady:true,behaviorModelConfigured:false,serverTrackingReady:true,serverTrackingProtocol:'VisionTrackingFrame/1',serverTrackingTransport:'direct',helmetCandidateReady:true,helmetCandidateProtocol:h.HELMET_PROTOCOL,helmetCandidateProfile:h.HELMET_PROFILE,helmetCandidateModelSha256:h.HELMET_MODEL_SHA,helmetCandidateAccuracyValidated:false,helmetCandidateMode:'candidate',helmetCandidateMaxSourceAgeMs:2000,helmetCandidateMaxResultAgeMs:4000};
+ let callbacks,reply;const p=page({edgeResponse:async(path)=>path==='/capabilities'?cap:path==='/helmet-candidates'?new Promise(resolve=>{reply=resolve}):{},trackingAdapter:options=>{callbacks=options;return {start(){},stop(){options.clear()},close(){options.clear()}}}});
+ const tracking={protocol:'VisionTrackingFrame/1',action:'TrackCurrentFrame',owner:'ordinary-user',tenant:'iTdos',session:'tracking-session',source:'tracking-source',generation:1,sequence:1,time:1,imageSha256:'1'.repeat(64),pixelSha256:'2'.repeat(64),frameId:'3'.repeat(32),width:640,height:360,valid:true,personCountKnown:true,faceCountKnown:true,people:[{trackId:'4'.repeat(20),box:{x:.2,y:.1,w:.3,h:.8}}],faces:[]};
+ tracking.observation=JSON.stringify(tracking);tracking.signature='A'.repeat(43)+'=';
+ const headBox={x:.25,y:.12,w:.08,h:.1},candidate={protocol:h.HELMET_PROTOCOL,profile:h.HELMET_PROFILE,modelSha256:h.HELMET_MODEL_SHA,status:'Candidate',reason:'CandidateInference',binding:{pixelSha256:tracking.pixelSha256,width:640,height:360,time:1,pts:null,timeBase:null},headCandidates:[{state:'Helmet',box:headBox,score:.747}],people:[{personIndex:0,trackId:tracking.people[0].trackId,state:'Helmet',reason:'UniqueHeadAssociation',headBox,score:.747}],phone:null,photo:null,displayOnly:true,accuracyValidated:false};
+ const response={protocol:h.HELMET_PROTOCOL,action:'LocateHelmetCandidates',...Object.fromEntries(['owner','tenant','session','source','generation','sequence','time','frameId','imageSha256','pixelSha256','width','height'].map(key=>[key,tracking[key]])),sourceObservationSha256:createHash('sha256').update(tracking.observation).digest('hex'),pts:null,timeBase:null,wallTimeMs:1,expiresAtWallMs:4001,nodeVersion:'1.9.18',displayOnly:true,accuracyValidated:false,helmetCandidate:candidate};response.observation=JSON.stringify(response);response.signature='A'.repeat(43)+'=';
+ const listeners=[];let live=true;const receivedAt=performance.now(),pixels={image:'original-jpeg',surface:{},time:1,width:640,height:360},lease={capturedAt:receivedAt-100,receivedAt,expiresAt:receivedAt+5900,get frame(){return live?pixels:null},get tracking(){return live?tracking:null},isActive:()=>live,onRelease:fn=>listeners.push(fn),release(){if(live){live=false;listeners.forEach(fn=>fn())}}};
+ return {p,cap,tracking,candidate,response,lease,get callbacks(){return callbacks},respond(){assert(reply);reply(response)}};
+}
+
+test('actual cockpit shows .747 helmet only on the same presented frame, then moves it to explicit history with no phone/photo claims',async()=>{
+ const f=helmetPageFixture(),{p}=f;
+ try{
+  p.mount();await flush();p.state.trackingCanvas.value={dataset:{},getContext:()=>({drawImage(){}})};p.state.stage.value={clientWidth:400,clientHeight:225};p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;
+  f.callbacks.present(f.lease.frame,f.tracking);assert(f.callbacks.offerCandidate(f.lease));await flush();assert.equal(p.state.visiblePeople.value.length,1);assert.equal(p.state.currentHelmetCandidate.value,null,'PPE does not delay the body frame');
+  f.respond();for(let i=0;i<20&&!p.state.helmetHistory.value;i++){await new Promise(r=>setImmediate(r));await flush();}
+  assert.equal(p.state.currentHelmetCandidate.value?.people[0].score,.747);assert.equal(p.state.visiblePeople.value[0].helmetCandidate.score,.747);assert.equal(p.state.behaviorMetric('helmet').value,'疑似已戴');assert.match(p.state.personLabel(p.state.visiblePeople.value[0]),/疑似已戴帽 75%/);
+  assert.equal(p.state.behaviorMetric('phoneUse').value,'未配置');assert.equal(p.state.behaviorMetric('photographing').value,'未配置');assert.equal(p.state.result.value,null);
+  let html=await p.render();assert.match(html,/本原帧安全帽候选位置/);assert.match(html,/历史安全帽 · 00:00:01/);assert.match(html,/疑似已戴帽 75%/);assert.match(html,/已判断1人 \/ 待判断0人/);
+  const next={...f.tracking,sequence:2,time:1.5,imageSha256:'5'.repeat(64),frameId:'6'.repeat(32)};f.callbacks.present({...f.lease.frame,time:1.5},next);
+  assert.equal(p.state.currentHelmetCandidate.value,null);assert.equal(p.state.visiblePeople.value[0].helmetCandidate,undefined);assert.equal(p.state.behaviorMetric('helmet').value,'待判断');assert.equal(p.state.helmetHistory.value.packet.time,1);
+  p.state.helmetHistoryOpen.value=true;html=await p.render();assert.match(html,/不代表当前画面或正式违规/);assert.match(html,/data:image\/jpeg;base64,original-jpeg/);
+  p.state.helmetHistoryOpen.value=false;await p.render();f.lease.release();await flush();assert.equal(p.state.helmetHistoryImage(),'');p.state.helmetHistoryOpen.value=true;html=await p.render();assert.doesNotMatch(html,/data:image\/jpeg;base64,original-jpeg/);assert.match(html,/原帧已按六秒上限释放/);
+  p.state.pause();assert.equal(p.state.helmetHistory.value,null);assert.equal(p.state.helmetHistoryOpen.value,false);
+ }finally{f.lease.release();p.close();}
+});
+
+test('PPE arriving after the displayed frame advanced is history only, and an old source response after pause is discarded',async()=>{
+ for(const cancel of [false,true]){
+  const f=helmetPageFixture(),{p}=f;
+  try{
+   p.mount();await flush();p.state.trackingCanvas.value={dataset:{},getContext:()=>({drawImage(){}})};p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;
+   f.callbacks.present(f.lease.frame,f.tracking);assert(f.callbacks.offerCandidate(f.lease));await flush();
+   if(cancel)p.state.pause();else f.callbacks.present({...f.lease.frame,time:2},{...f.tracking,time:2,sequence:2,imageSha256:'7'.repeat(64)});
+   f.respond();for(let i=0;i<10;i++){await new Promise(r=>setImmediate(r));await flush();}
+   assert.equal(p.state.currentHelmetCandidate.value,null);assert(p.state.visiblePeople.value.every(person=>!person.helmetCandidate));
+   assert.equal(!!p.state.helmetHistory.value,!cancel);assert.equal(p.state.result.value,null);
+  }finally{f.lease.release();p.close();}
+ }
+});
+
+test('native cockpit presents helmet candidates at .6 without bypassing missing head evidence or the behavior switch',async()=>{
+ const f=helmetPageFixture(),{p}=f,n=actual['file-frame-display'];
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();p.state.capabilities.value={...f.cap,fileFrameDisplayReady:true,fileFrameDisplayTransport:'direct',fileFrameDisplayProtocol:n.FILE_FRAME_PROTOCOL,fileFrameDisplayPipeline:n.FILE_FRAME_PIPELINE,fileFrameDisplayPipelineHash:n.FILE_FRAME_PIPELINE_HASH,fileFrameDisplayModelSha256:n.FILE_FRAME_MODEL_SHA,fileFrameDisplayAccuracyValidated:false};p.state.remoteMedia.value={assetId:'a'.repeat(32)};await flush();
+  const candidate=JSON.parse(JSON.stringify(f.candidate));candidate.binding={...candidate.binding,width:1920,height:1080,pts:25,timeBase:{num:1,den:25}};candidate.people[0].trackId=null;
+  p.state.nativeFileFrame.value={valid:true,coverage:'Full',actualTime:1,people:f.tracking.people,faces:[],faceKnown:true,helmetCandidate:candidate};p.state.clock.value=1;
+  assert.equal(p.state.fileFrameMode.value,true);assert.equal(p.state.behaviorMetric('helmet').value,'疑似已戴');assert.equal(p.state.visiblePeople.value[0].helmetCandidate.score,.747);assert.match(p.state.personLabel(p.state.visiblePeople.value[0]),/人员 · 疑似已戴帽/);
+  p.state.nativeFileFrame.value={...p.state.nativeFileFrame.value,helmetCandidate:null};assert.equal(p.state.behaviorMetric('helmet').value,'待判断');assert.equal(p.state.visiblePeople.value[0].helmetCandidate,undefined);
+  const headOnly={...candidate,status:'Unknown',reason:'PersonAssociationUnknown',people:[],headCandidates:[{state:'NoHelmet',box:candidate.headCandidates[0].box,score:.889}]};
+  p.state.nativeFileFrame.value={...p.state.nativeFileFrame.value,people:[],faces:[{box:candidate.headCandidates[0].box,score:.99}],helmetCandidate:headOnly};
+  assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.unassociatedHelmetHeads.value.length,1);assert.equal(p.state.behaviorMetric('helmet').value,'头部候选');assert.equal(p.state.behaviorMetric('helmet').count,0);assert.match(p.state.behaviorMetric('helmet').detail,/人员关联待确认/);assert.equal(p.state.result.value,null);
+  p.state.ready.value=true;const headHtml=await p.render();assert.match(headHtml,/头部候选，人员关联待确认/);assert.match(headHtml,/疑似裸头/);
+  p.state.nativeFileFrame.value={...p.state.nativeFileFrame.value,people:f.tracking.people,faces:[]};
+  p.state.nativeFileFrame.value={...p.state.nativeFileFrame.value,helmetCandidate:candidate};p.state.enableBehavior.value=false;assert.equal(p.state.behaviorMetric('helmet').value,'未开启');assert.equal(p.state.visiblePeople.value[0].helmetCandidate,undefined);
+ }finally{p.close();}
+});
+
+test('platform relay and old node cannot submit the direct-only PPE route even when an unrelated capability looks ready',async()=>{
+ for(const mode of ['platform','old-node','missing-display','file-missing-native-display']){
+  const f=helmetPageFixture(),{p}=f;
+  try{
+   p.mount();await flush();if(mode==='platform'){p.state.connection.value='platform';await flush();p.state.capabilities.value=f.cap;}else if(mode==='old-node')p.state.capabilities.value={...f.cap,helmetCandidateReady:false};else if(mode==='missing-display')p.state.capabilities.value={...f.cap,serverTrackingReady:false};else{p.state.source.value='File';await flush();p.state.capabilities.value={...f.cap,fileFrameDisplayReady:false};}
+   await flush();p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;
+   assert.equal(f.callbacks.offerCandidate(f.lease),false);await flush();assert(!p.requests.some(request=>request.path==='/helmet-candidates'));
+   if(mode==='platform'){assert.equal(p.state.behaviorCapability('helmet').value,'需直连');assert.equal(p.state.behaviorService.value.ready,false);}
+   if(mode.includes('missing')){assert.equal(p.state.behaviorCapability('helmet').value,'需同步节点');assert.equal(p.state.helmetCandidateAvailable.value,false);assert.equal(p.state.behaviorService.value.ready,false);}
+  }finally{f.lease.release();p.close();}
+ }
+});
+
+// 真实 SFC capture 及现有退避计时器；只替换媒体/HTTP边界，不复制调度实现。
+function manualCaptureTimers(){let next=0;const pending=new Map();return {pending,setTimeout(fn,delay){const id=++next;pending.set(id,{fn,delay});return id},clearTimeout(id){pending.delete(id)},runDelay(delay){const item=[...pending].find(([,v])=>v.delay===delay);assert(item,'scheduled '+delay);pending.delete(item[0]);item[1].fn()}}}
+function busyError(status=429,path='/detect'){return typedApi.EdgeHttpError?new typedApi.EdgeHttpError(status,path,'节点暂忙'):Object.assign(Error('节点暂忙'),{status,path})}
+async function samplingPage(edgeResponse,actionResponse){
+ const timerApi=manualCaptureTimers(),p=page({timerApi,edgeResponse,actionResponse:actionResponse||((action,body)=>({Revision:1,Result:{time:JSON.parse(body.Observation).time,sequence:1,people:[]}}))});
+ p.state.source.value='File';await flush();p.state.video.value={paused:false,seeking:false,readyState:4,currentTime:1,videoWidth:640,videoHeight:360,pause(){this.paused=true},removeAttribute(){},load(){}};
+ p.state.session='own';p.state.asset='existing';p.state.ready.value=true;p.state.running.value=true;p.state.serverOnline.value=true;return {...p,timerApi};
+}
+function acceptedPacket(options){const b=JSON.parse(options.body);return {observation:JSON.stringify({session:b.session,time:b.time,sequence:b.sequence,valid:true}),signature:'test-signature',elapsedMs:10,behaviorModelReady:false}}
+
+test('actual detect Busy waits with prior connectivity but no valid frame; scheduled retry needs Process acceptance before Ready',async()=>{
+ let calls=0,finishProcess;const p=await samplingPage((url,options)=>{assert.equal(url,'/detect');if(++calls===1)throw busyError();return acceptedPacket(options)},()=>new Promise(resolve=>{finishProcess=resolve}));
+ try{
+  p.state.serverFrameValid.value=true;await p.state.capture();assert.equal(p.state.serverOnline.value,true);assert.equal(p.state.serverFrameValid.value,false);
+  assert.equal(p.state.samplingState.value,'WaitingForNode');assert.equal(p.state.error.value,'');assert.equal(p.actions.filter(x=>x.action==='Process').length,0);
+  assert.match(await p.render(),/历史统计等待上一任务，当前无新增有效观测/);assert.equal(p.state.captureBudget.delay(),1000);
+  p.timerApi.runDelay(1000);await flush();assert.equal(calls,2);assert.equal(p.state.samplingState.value,'WaitingForNode');assert.equal(p.state.serverFrameValid.value,false);
+  finishProcess({Revision:1,Result:{time:1,sequence:2,people:[]}});await flush();
+  assert.equal(p.state.samplingState.value,'Ready');assert.equal(p.state.serverFrameValid.value,true);assert.equal(p.state.captureBudget.delay(),500);assert.equal(p.state.error.value,'');
+ }finally{p.close()}
+})
+test('repeated Busy stays unknown, preserves unrelated red errors and never claims a previously offline node is online',async()=>{
+ const p=await samplingPage(()=>{throw busyError()});try{
+  p.state.serverOnline.value=false;p.state.error.value='other actual failure';await p.state.capture();assert.equal(p.state.serverOnline.value,false);assert.equal(p.state.error.value,'other actual failure');
+  p.timerApi.runDelay(1000);await flush();assert.equal(p.state.samplingState.value,'WaitingForNode');assert.equal(p.state.captureBudget.delay(),2000);assert.equal(p.state.serverFrameValid.value,false);assert.equal(p.actions.length,0);
+ }finally{p.close()}
+})
+test('pause and source replacement invalidate both delayed Busy replies and their automatic retry',async()=>{
+ for(const change of ['pause','source']){let reject;const p=await samplingPage(()=>new Promise((_,r)=>{reject=r}));try{
+  const first=p.state.capture();await flush();if(change==='pause')p.state.pause();else {p.state.source.value='Camera';await flush()};reject(busyError());await first;await flush();
+  assert.equal(p.state.running.value,false);assert.equal(p.state.samplingState.value,'Idle');assert.equal(p.state.error.value,'');assert.equal(p.timerApi.pending.size,0);assert.equal(p.requests.length,1);
+ }finally{p.close()}}
+ const p=await samplingPage(()=>{throw busyError()});try{await p.state.capture();p.state.pause();assert.equal(p.timerApi.pending.size,0);assert.equal(p.state.samplingState.value,'Idle')}finally{p.close()}
+})
+test('HTTP403/500, wrong-route429, plain Busy and rejected Process remain real errors',async()=>{
+ for(const error of [busyError(403),busyError(500),busyError(429,'/assets'),Error('视觉节点正在处理上一帧')]){const p=await samplingPage(()=>{throw error});try{
+  await p.state.capture();assert.equal(p.state.serverOnline.value,false);assert.equal(p.state.serverFrameValid.value,false);assert.equal(p.state.samplingState.value,'Error');assert.equal(p.state.error.value,error.message);
+ }finally{p.close()}}
+ const p=await samplingPage((url,options)=>acceptedPacket(options),()=>{throw Error('检测帧签名无效')});try{await p.state.capture();assert.equal(p.state.samplingState.value,'Error');assert.equal(p.state.serverFrameValid.value,false);assert.match(p.state.error.value,/签名无效/)}finally{p.close()}
+})

@@ -7,6 +7,10 @@ const box={x:40/160,y:20/120,w:70/160,h:80/120};
 const person={id:'T1',label:'person',score:.95,box};
 const result=(time=0,people=[person],sequence=1)=>({time,people,sequence});
 test('没有服务器锚点时不产生人员；有界缓冲不会随运行增长',()=>{const f=createVisualFollower();for(let i=0;i<100;i++)f.push(texture(i*.125));assert.equal(f.read(12.375),null);assert.ok(f.diagnostics().frames<=49);assert.ok(f.diagnostics().grayBytes<=49*160*120);});
+test('高清人体纹理仍受32MiB字节预算约束，不只限制帧数',()=>{
+ const follower=createVisualFollower();for(let i=0;i<50;i++)follower.push({time:i*.125,width:1280,height:720,gray:new Uint8Array(1280*720)});
+ assert(follower.diagnostics().grayBytes<=32*1024*1024);assert(follower.diagnostics().frames<=36);assert.equal(follower.read(6.125),null);
+});
 test('迟到3秒签名框从原帧逐帧重放到当前移动位置，不能把旧框直接套当前帧',()=>{const f=createVisualFollower();for(let i=0;i<=24;i++)f.push(texture(i*.125,i,0));f.anchor(result());const r=f.read(3);assert.equal(r.people.length,1);assert.equal(r.sequence,1);assert.ok(Math.abs(r.people[0].displayBox.x-(box.x+24/160))<.01);assert.equal(r.people[0].box.x,box.x);assert.equal(r.people[0].visualFollowed,true);});
 test('没有原始同帧缓存、未知签名帧、空检测都不能建立跟随',()=>{const f=createVisualFollower();f.push(texture(3));f.anchor(result());assert.equal(f.read(3),null);f.anchor(result(3),false);assert.equal(f.read(3),null);f.anchor(result(3,[]));assert.equal(f.read(3),null);});
 test('相邻旧帧在容差内时仍用精确PTS原帧，不能按数组顺序选错像素',()=>{const f=createVisualFollower();f.push(texture(.97,0,0,true));f.push(texture(1));f.anchor(result(1));assert.equal(f.read(1)?.people.length,1);});

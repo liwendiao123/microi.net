@@ -16,7 +16,7 @@ test('migrates official launch URLs even when the public API still returns the l
   const runtime = { fileServer: 'https://static.itdos.com', osClient: 'iTdos', apiBase: 'https://api.microi.net' }
   for (const ApplicationType of ['MicroService', 'Web', 'UniApp']) {
     for (const PreviewUrl of ['/itdos/micro-app/campus/index.html', 'https://static.itdos.com/itdos/micro-app/campus/index.html']) {
-      assert.equal(resolveStableApplicationEntry({ AppKey: 'campus', ApplicationType, PreviewUrl }, 'https://microi.net', runtime),
+      assert.equal(resolveStableApplicationEntry({ AppKey: 'campus', ApplicationType, IsPublic: 1, PreviewUrl }, 'https://microi.net', runtime),
         'https://api.microi.net/micro-app/itdos/campus/index.html')
     }
   }
@@ -127,9 +127,10 @@ test('prefers authoritative stable API entries and routes same-tenant physical r
     assert.equal(resolveApplicationExperienceUrl({
       AppKey: 'canonical-office',
       ApplicationType: 'Web',
+      IsPublic: 1,
       ...fields
-    }, desktopWindow, runtime), index === 2 ? 'https://api.microi.net/micro-app/itdos/canonical-office/index.html'
-      : 'https://api.microi.net/micro-app/v3/tenants/itdos/kinds/runtime/apps/canonical-office/assets/index.html')
+    }, desktopWindow, runtime), index === 0 ? fields.StablePreviewUrl
+      : 'https://api.microi.net/micro-app/itdos/canonical-office/index.html')
   }
 })
 
@@ -208,4 +209,70 @@ test('never promotes explicit version or release fields into the public experien
     VersionUrl: 'https://file.microi.net/apps/immutable-only/v1/index.html',
     ReleaseUrl: 'https://file.microi.net/apps/immutable-only/releases/v1/index.html'
   }), '')
+})
+
+const canonicalRuntime = {
+  apiBase: 'https://api.microi.net',
+  fileServer: 'https://file.microi.net',
+  osClient: 'iTdos'
+}
+const canonicalApplication = {
+  AppKey: 'canonical-app', ApplicationType: 'Web', IsPublic: 1,
+  OsClient: 'iTdos', SourceTenant: 'iTdos'
+}
+const typedCurrent = '/micro-app/v3/tenants/itdos/kinds/runtime/apps/canonical-app/assets/index.html'
+const shortCurrent = 'https://api.microi.net/micro-app/itdos/canonical-app/index.html'
+const resolveCanonical = (PreviewUrl, application = canonicalApplication, runtime = canonicalRuntime) =>
+  resolveStableApplicationEntry({ ...application, PreviewUrl }, 'https://microi.net', runtime)
+
+test('公开权威当前入口统一短 API 地址，相对短路由不落入 FileServer', () => {
+  for (const url of [typedCurrent, canonicalRuntime.apiBase + typedCurrent,
+    '/micro-app/ITDOS/CANONICAL-APP/index.html',
+    'https://file.microi.net/itdos/micro-app/canonical-app/index.html']) {
+    assert.equal(resolveCanonical(url), shortCurrent, url)
+  }
+})
+
+test('当前入口保留 API 反向代理前缀并使用规范租户与真实 AppKey', () => {
+  const runtime = { ...canonicalRuntime, apiBase: 'https://api.microi.net/gateway' }
+  assert.equal(resolveCanonical(typedCurrent, canonicalApplication, runtime),
+    'https://api.microi.net/gateway/micro-app/itdos/canonical-app/index.html')
+  assert.equal(resolveCanonical('https://api.microi.net/gateway/micro-app/ITDOS/CANONICAL-APP/index.html', canonicalApplication, runtime),
+    'https://api.microi.net/gateway/micro-app/itdos/canonical-app/index.html')
+  assert.equal(resolveCanonical('/micro-app/itdos/canonical-app/index.html?VersionId=archive-12', canonicalApplication, runtime),
+    'https://api.microi.net/gateway/micro-app/itdos/canonical-app/index.html?VersionId=archive-12')
+  assert.equal(resolveCanonical(typedCurrent, { ...canonicalApplication, IsPublic: undefined }, runtime),
+    'https://api.microi.net/gateway' + typedCurrent)
+})
+
+test('未知公开性或缺真实应用坐标不推导当前入口，外部源保持原身份', () => {
+  const declared = canonicalRuntime.apiBase + typedCurrent
+  for (const patch of [{ IsPublic: undefined }, { IsPublic: null }, { AppKey: undefined, AppId: 'canonical-app' },
+    { ApplicationType: undefined }, { ApplicationType: 'Regular' }]) {
+    assert.equal(resolveCanonical(declared, { ...canonicalApplication, ...patch }), declared)
+  }
+  const foreign = 'https://external.example' + typedCurrent
+  assert.equal(resolveCanonical(foreign), foreign)
+  assert.equal(resolveCanonical(declared, { ...canonicalApplication, IsPublic: 0 }), '')
+  assert.equal(resolveCanonical(declared, { ...canonicalApplication, SourceTenant: 'other' }), '')
+  assert.equal(resolveCanonical(typedCurrent.replace('/canonical-app/', '/other-app/')), '')
+})
+
+test('显式历史选择的目录、查询与签名先于当前入口规范化', () => {
+  const projected = 'https://file.microi.net/itdos/micro-app/canonical-app/index.html'
+  const explicit = [
+    projected.replace('/index.html', '/v1.2.3/index.html'),
+    projected.replace('/index.html', '/versions/v1.2.3/index.html'),
+    ...['version=v1.2.3', 'VersionId=version-12', 'VersionNo=v1.2.3', 'buildVersion=v1.2.3', 'storeVersionId=archive-12',
+      'v=1.2.3', 'Signature=keep'].map(query => projected + '?' + query),
+    canonicalRuntime.apiBase + typedCurrent + '?version=v1.2.3'
+  ]
+  for (const url of explicit) assert.equal(resolveCanonical(url), url, url)
+})
+
+test('历史或签名候选不被之后的当前候选覆盖，构建请求地址仍不公开', () => {
+  const historical = canonicalRuntime.apiBase + typedCurrent + '?versionId=archive-12'
+  assert.equal(resolveStableApplicationEntry({ ...canonicalApplication, StablePreviewUrl: historical,
+    PreviewUrl: shortCurrent }, 'https://microi.net', canonicalRuntime), historical)
+  assert.equal(resolveCanonical('https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/canonical-app/releases/v1.2.3/requests/fingerprint/assets/index.html'), '')
 })

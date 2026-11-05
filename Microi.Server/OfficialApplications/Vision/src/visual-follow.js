@@ -73,6 +73,9 @@ export function createVisualFollower(){
     const prior=frames.at(-1);if(prior&&frame.time===prior.time)return;
     if(prior&&tracks.length){const started=performance.now(),next=[];for(const t of tracks){if(performance.now()-started>FOLLOW_LIMITS.stepBudgetMs)break;const moved=advance(t,prior,frame);if(moved)next.push(moved);}if(next.length!==tracks.length)complete=false;tracks=next;}
     frames.push(frame);frames=frames.filter(f=>frame.time-f.time<=FOLLOW_LIMITS.historySeconds).slice(-64);
+    // 每个跟随器的灰度历史受相同字节上限约束，不能随分辨率持续占用内存。
+    let grayBytes=frames.reduce((total,item)=>total+item.gray.byteLength,0);
+    while(frames.length&&grayBytes>32*1024*1024)grayBytes-=frames.shift().gray.byteLength;
     if(anchorTime!==null&&frame.time-anchorTime>FOLLOW_LIMITS.maxAgeSeconds){tracks=[];complete=false;}
   }
   function anchor(result,valid=true){
@@ -97,11 +100,13 @@ export function createVisualFollower(){
   }
   return {push,anchor,read,reset,diagnostics:()=>({frames:frames.length,tracks:tracks.length,grayBytes:frames.reduce((n,f)=>n+f.gray.byteLength,0)})};
 }
-export function createVisualSampler(makeCanvas=()=>document.createElement('canvas')){
+/** @param {()=>HTMLCanvasElement} [makeCanvas] @param {number} [longEdge] */
+export function createVisualSampler(makeCanvas=()=>document.createElement('canvas'),longEdge=FOLLOW_LIMITS.longEdge){
+  if(![256,1280].includes(longEdge))throw Error('纹理采样尺寸无效');
   let canvas=null;
   function sample(surface,w,h,time){
     if(!w||!h)return null;
-    canvas??=makeCanvas();const scale=Math.min(1,FOLLOW_LIMITS.longEdge/Math.max(w,h)),width=Math.round(w*scale),height=Math.round(h*scale);
+    canvas??=makeCanvas();const scale=Math.min(1,longEdge/Math.max(w,h)),width=Math.round(w*scale),height=Math.round(h*scale);
     if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
     const context=canvas.getContext('2d',{willReadFrequently:true});if(!context)return null;
     context.drawImage(surface,0,0,width,height);const rgba=context.getImageData(0,0,width,height).data,gray=new Uint8Array(width*height);

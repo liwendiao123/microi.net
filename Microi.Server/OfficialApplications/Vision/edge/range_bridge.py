@@ -179,3 +179,93 @@ def decode_via_bridge(ffmpeg, reader, seconds, *, timeout=20, close_reader=True)
             if process is not None and process.poll() is None:
                 process.kill();process.wait(timeout=3)
             for thread in readers:thread.join(timeout=3)
+
+
+def native_command(ffmpeg, url, seconds):
+    """与旧JPEG通道隔离；检测前只变换像素格式，不缩放、不做有损编码。"""
+    args = command(ffmpeg, url, seconds)
+    args.insert(args.index('-i'), '-noautorotate')
+    args[args.index('-vf') + 1] = 'format=bgr24,showinfo'
+    start = args.index('-f', args.index('-vf'))
+    args[start:] = ['-f', 'rawvideo', '-c:v', 'rawvideo', '-pix_fmt', 'bgr24', '-threads:v', '1', 'pipe:1']
+    return args
+
+
+def native_metadata(log):
+    # 仅支持已登记的H264方形像素播放件，拒绝猜测旋转/edit-list的坐标含义。
+    require(re.search(rb'Video:\s*h264\b', log) is not None, 'NativeCodecUnsupported')
+    rotations = re.findall(rb'rotation of\s+(-?[\d.]+)\s+degrees', log)
+    require(all(float(value) == 0 for value in rotations), 'NativeRotationUnsupported')
+    line = re.search(rb'\bn:\s*0\s+pts:\s*(\d+)\s+pts_time:[^\n]+', log)
+    base = re.search(rb'config in time_base:\s*(\d+)/(\d+)', log)
+    require(line is not None and base is not None, 'MissingFrameTimestamp')
+    dimensions = re.search(rb'\bs:(\d+)x(\d+)\b', line[0])
+    sar = re.search(rb'\bsar:(\d+)/(\d+)\b', line[0])
+    require(re.search(rb'\bfmt:bgr24\b', line[0]) is not None, 'NativePixelFormatUnsupported')
+    require(dimensions is not None and sar is not None and sar[1] == sar[2]
+            and int(sar[1]) > 0, 'NativeAspectUnsupported')
+    width, height = map(int, dimensions.groups())
+    numerator, denominator, pts = map(int, (base[1], base[2], line[1]))
+    require(16 <= min(width, height) and max(width, height) <= 8192
+            and width * height <= 8294400, 'NativeFrameDimensionsInvalid')
+    require(0 < numerator <= 10**9 and 0 < denominator <= 10**9 and 0 <= pts < 2**63,
+            'InvalidFrameTimestamp')
+    return {'width': width, 'height': height, 'pts': pts,
+            'timeBase': {'num': numerator, 'den': denominator}, 'time': pts * numerator / denominator}
+
+
+def decode_native_via_bridge(ffmpeg, reader, seconds, *, timeout=20, close_reader=True):
+    require(type(seconds) in (int, float) and math.isfinite(seconds)
+            and 0 <= seconds < reader.obj.duration, 'InvalidFrameTime')
+    require(type(timeout) in (int, float) and 0 < timeout <= 20, 'InvalidDecodeTimeout')
+    environment = {k: v for k, v in os.environ.items()
+                   if k.lower() not in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy')}
+    process, threads = None, []
+    with RangeBridge(reader, close_reader=close_reader) as bridge:
+        output, error, overflow = bytearray(), bytearray(), threading.Event()
+
+        def collect(pipe, target, limit):
+            try:
+                while True:
+                    block = pipe.read(8192)
+                    if not block:
+                        break
+                    if len(target) + len(block) > limit:
+                        overflow.set()
+                        break
+                    target.extend(block)
+            finally:
+                pipe.close()
+
+        try:
+            process = subprocess.Popen(native_command(ffmpeg, bridge.url, seconds),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=environment, shell=False)
+            threads = [threading.Thread(target=collect, args=(process.stdout, output, 8294400 * 3), daemon=True),
+                       threading.Thread(target=collect, args=(process.stderr, error, 256 * 1024), daemon=True)]
+            for thread in threads:
+                thread.start()
+            deadline = time.monotonic() + timeout
+            while process.poll() is None:
+                reader._check()
+                require(not overflow.is_set(), 'DecodeOutputExceeded')
+                require(time.monotonic() < deadline, 'DecodeTimeout')
+                time.sleep(.02)
+            for thread in threads:
+                thread.join(timeout=2)
+            require(not any(thread.is_alive() for thread in threads) and not overflow.is_set(), 'DecodeOutputExceeded')
+            require(process.returncode == 0, 'NativeFrameDecodeFailed')
+            metadata = native_metadata(error)
+            require(len(output) == metadata['width'] * metadata['height'] * 3, 'NativeFrameBytesMismatch')
+            require(0 <= metadata['time'] - seconds <= .15, 'FrameTimestampGap')
+            return {**metadata, 'requestedTime': seconds, 'bgr': bytes(output),
+                    'assetId': reader.obj.asset_id, 'objectId': reader.obj.object_id,
+                    'sourceSha256': reader.obj.sha256, 'downloadedBytes': reader.downloaded_bytes,
+                    'bridgeBytes': bridge.sent_bytes}
+        finally:
+            # HTTP取消只能协作标记；必须回收本作业FFmpeg及读线程后才允许下一原帧。
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=3)
+            for thread in threads:
+                thread.join(timeout=3)

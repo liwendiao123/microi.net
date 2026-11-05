@@ -1,6 +1,10 @@
 # 视觉巡检节点
 
 节点承担媒体上传、受控转码、人员检测、经授权的人脸特征和异步行为复核。
+
+开发候选 1.9.9（未正式部署）：当前定位使用独立 `/person-locations`，配置 `current_person_model` 为已登记 YOLOX-S；行为通过当前原帧缓存引用自动进入 `/current-behavior-jobs`，已有 `/behavior-jobs/{id}` 读取/取消。返回 `ReviewCurrent / Candidate / Unvalidated`，仅用于带原时刻的候选提示，不提交平台历史考勤或身份。没有清晰人体细节时返回 `DetailInsufficient`；CPU 复核超时明确返回 `ReviewTimedOut`，不能伪装成完成或正常。两项接口仍需原 DiyToken、租户和已登记来源。
+
+Linux 使用 `imageio-ffmpeg==0.8.0` 的更新二进制。旧 0.6.0 捆绑 FFmpeg 的 MPEG-TS 输入崩溃已在实际容器重现，升级后同一重封装用例通过；上游说明见 [imageio-ffmpeg #126](https://github.com/imageio/imageio-ffmpeg/issues/126)。当前模型精度、连续全员跟随、手机温控及 NAS 部署仍须分别验收。
 区域、员工/邀请、离岗、考勤和报告事实保存在当前租户的接口引擎中。
 原有 Microi.Vision 图片/样本匹配链路继续独立工作。
 
@@ -163,6 +167,44 @@ CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用�
 只有配置中列出的 Ready 媒体可共享，不遍历全库、不自动公开客户素材。NAS迁移仅由运维导入指定示例的 analysis/playback 文件和校验索引，保留 asset ID 与 owner，不复制整库、密钥或人脸资料。原始录像向 FileServerBak 公有桶的备份是独立、明确授权的操作，不能把上述登录播放票据当作原片已公开的证据。
 
 
+## 当前画面人体定位候选（节点 1.9.9，尚未正式发布）
+
+`current_person_model` 是节点只读 JSON 中的可选模型路径，不是 API 环境变量，也不接受浏览器指定路径。`/person-locations` 只接受登记直连节点上的现有 DiyToken，长边最多 1280 像素、1MiB、单在途且繁忙立即 429。独立 ORT 实例使用两个 CPU 线程，避免排在原 RF 历史推理锁后面。
+
+`VisionPersonLocations/1` 绑定 owner、tenant、session、sequence、time、原图 SHA 和模型 SHA，只返回人体框、质量与独立签名。不包含员工身份、行为或考勤，不写图库；旧节点兼容路径可用前端有界纹理跟随，新服务端模式见下文。未启用、无效或过期结果不能变成无人。
+
+白名单模型的 `accuracyValidated=false` 是未验收基线；新场景权重不得只填写一个摘要便加载。候选模型须先冻结来源、许可、训练/留出分组，按实际精度和目标 CPU 时延决定是否登记。当前源码候选不证明 NAS 已升级，也不证明安全帽、使用手机或拍摄已经可用。
+
+### 当前原帧服务端跟踪（候选，待目标部署验收）
+
+`/tracking-frames` 使用现有 DiyToken 与已登记 HTTPS 直连，接收 session/source/generation/sequence/time/image；浏览器不能提交检测框。JPEG 长边最多 1280、总像素最多 921600、正文最多 1MiB。周期检测沿用原模型和分数阈值，中间图像由 OpenCV KCF 加初始整体/分块外观复核处理；检测锚点一对一重新关联，匿名轨迹不继承人员身份。脸与人体使用独立状态，遮挡、失效、不连续或超预算均清框。
+
+`VisionTrackingFrame/1` 独立签名绑定当前 JPEG 摘要、用户/租户、来源与代次、序号/时刻、模型和检测锚点。它仅用于显示，不作为新考勤、行为、图库或身份输入。服务保留单原生 worker 和有界会话/目标；忙时 429，HTTP 取消/超时后排空 native 工作，再清状态和释放准入。
+
+浏览器默认采集长边不超过 640、总像素不超过 230400 的 JPEG，以 200–500ms 反馈节拍采样，呈现**同一 JPEG 解码画面与坐标**，关闭新模式的手机 NCC 灰度搜索/重放。上述 1280/921600 是协议兼容上限，不是当前手机默认值。5fps 只是采样上限，实际帧率随解码、网络和推理降低；原视频全帧轨迹缓存与完整 WebRTC 双向视频回传尚未实现。移动端仍承担采样、JPEG 编解码及绘制，NAS 吞吐、真实手机发热和逐人 90% 留出集验收仍待完成。
+
+可选 `/tracking-batches` 声明 `VisionTrackingBatch/1`，协议一次 HTTP 鉴权最多处理 5 张、总 JSON 最多 5MiB；当前客户端冷启动 1 张，按最近耗时与预算逐级升至最多 3 张。独立采样且只有一个 HTTP 在途，采集中/待发/在途/待显示共用 10 槽；满时丢新图，缺口绑定随后首张实际入队原帧，序号或 PTS 间隔超过 .6 秒拆批重锚。每帧保留独立签名、JPEG 摘要、原时刻及同 bitmap；从采集起 6 秒过期的画面清除，单帧局部过期不撤销另一批有效请求，HTTP 超时仍须排空后再准入。它不是完整 WebRTC 或百路容量方案。真实整链曾有框但匿名 ID 过早重置，连续跟随仍待严格回执，不能以 Detection 数量替代 Tracking 持续时间。
+
+算法 v5 为 `OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5`。大脸锚点相对面积不少于 `65536/(1280*720)` 且 ROI 短边/画面短边不少于 `96/720` 时固定采用长边 384/82944 像素工作图，其余人体与小脸采用 640/230400；这只是计算档位，检测阈值不变，外观和摘要仍使用原图。普通 `TrackingLost` 与人脸核心超预算可在同帧真实复检一次；人体 `TrackingDeadlineExceeded` 则保持未知、下一帧复锚，不在同帧追加慢人员推理。复检仍失败保持未知。
+
+仅当当前帧有新检测、源锚年龄和最近有效像素墙钟年龄均不超过 2.5 秒时，允许当前 KCF、初始整体/分块外观及 IoU 一对一关联续接匿名 ID，输出仍由新检测框重建。KCF-only 旧锚过期、.6 秒源间隔、3 秒闲置、250ms 核心预算、.55/.20 外观门槛及租户/用户/来源隔离均保持；不能靠强留旧 ID 或旧框凑连续时长。
+
+候选 `IdentityPool` 只在节点同一事件循环的 lifespan 中复用有限连接，逐 HTTP 请求仍调用固定可信 API 的 `platform-current-user`；认证头只来自本次调用，拒绝 Cookie、环境代理与重定向，不缓存身份或权限。401/403 保留拒绝语义，平台网络/服务失败返回503；续签只附本次响应，节点工作排空后关闭连接池，启动失败也关闭池。canvas 的高精度原 PTS/序号/摘要只在真实绘制成功后写入，清屏或失败撤销；这些候选改动仍须绑定最终源码与完整 Linux/浏览器回执。
+
+KCF 需要单一 contrib-headless OpenCV 安装，不能同时装两个提供 `cv2` 的包。安全帽/手机使用/拍摄的专用模型实验尚未合格，行为服务只保留原帧候选或未知，不把手机检测框当作行为完成。
+
+### 数值库线程和高分辨率输入边界
+
+CPU 候选 Dockerfile 在任何 Python 数值库导入前设置 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1`。这是第三方节点的计算库线程设置，不是新增 Microi API 业务环境变量。实际生产依赖镜像中，NumPy和OpenCV各加载一个16线程OpenBLAS池，尽管 `cv2.getNumThreads()` 已为1；受限后两池均1线程。独立2CPU/768MiB、每档三帧的真实像素对照中，默认GRAY+CN的移动帧为284ms/577ms累计CPU，受限后48ms/47ms累计CPU；原生bbox、原图NCC与所有KCF参数一致，原250ms门通过。CFS节流是跨线程累计值，不能当成同等长度的墙钟停顿；这不是稳态吞吐或目标NAS实测。灰度特征变体丢失目标，未采用。
+
+当前默认640/230400 JPEG会丢失远处细节，1280模型不能恢复已经丢失的信息。四张既有train图、10个已标人员的诊断中，官方同权重80类640重导出先通过RAW对齐；原始1920×1080送1280为TP8/FP0/FN2/U0，当前Canvas640/JPEG.78再送1280为TP4/FP3/FN6/U1。后者的保守精度仅50%，前者召回也只有80%；原标注非专家独立盲验，没有资格宣布90%。原图采集通道、模型登记与逐项真实精度仍须独立验收。
+
+`Dockerfile.cuda` 的 `CPU_IMAGE` 已移除旧1.9.8默认值。构建方必须显式传入已验证、含当前Contrib依赖的固定CPU镜像摘要，并自行核对摘要/依赖；`ARG` 非空不等于自动校验其已获验收。当前GPU wheel版本未变，本次线程诊断仅在CPU镜像执行，不能外推CUDA构建、推理或NVIDIA运行兼容通过。旧版固定Compose与 `cpu` 通道保持原镜像，新的线程修复须随新候选镜像分别构建、测试、发布和部署。
+
+### 存量 CPU 自动更新通道
+
+已发布 `microi-vision-node:cpu`，远端摘要与既有 1.9.8 完全相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。1.9.9 候选不在此通道；通用 Compose 继续使用不可变版本/摘要。现场 NAS 已切换 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu` 并回读运行，Watchtower 保留原六项，仅追加实际 `vision` 容器后重建启动；Ollama、MediaMTX 仍固定。五个经核对的一次性旧项目/容器已删除，宿主目录、模型、数据与私有配置全部保留，常驻只保留原 `vision/behavior/media` 三容器。后续新版本须先通过对应门禁、发布不可变镜像再移动通道，不能把本次通道接线当作 v5 候选部署或 90% 验收。
+
 ## 可信时间轴与独立快脸定位
 
 新时间轴需要配套应用接口、字段和已登记HTTPS节点；正式H264媒体属于FileServerBak权威公开对象，节点按授权Range和分块SHA计算，不永久复制整片。固定每1秒媒体游标连续分析，默认准确率优先等待已分析区段；流畅预览的未知区段不计统计。单帧窗口、连续序号、原PTS不因慢CPU改成播放时钟跳点。身份/私有图库仍由原授权桥控制，行为是原帧异步候选，不写正式违规。
@@ -170,3 +212,27 @@ CPU编排的`node.json`须将`provider`改为`cpu`；CUDA示例不能原样用�
 `/face-locations` 是独立快脸定位API：当前DiyToken、仅登记HTTPS直连、640像素/1MiB、单原生线程/无等待队列。YuNet实例独立于RF和身份提取器；繁忙429，取消等本次原生计算退出再放锁。返回VisionFaceLocations/1专用签名绑定的脸框和原采样摘要，不输出人体、员工身份、向量、裁剪或统计。手机最多单在途2Hz，使用同帧轻量纹理跟随；未检出脸不能宣告无人。
 
 NAS逐模型诊断的YuNet约63–70ms不含鉴权网络或与RF并发，RF单全幅约9.89–15.61s；YOLOX诊断存在机械误框与真人漏检，不能默认替换RF来追速度。独立准确率、手机温控、真实并发时延和目标设备播放须分别验收。
+
+## 登记录像原生帧候选
+
+`POST/GET/DELETE /file-frame-jobs`使用独立`VisionFileDisplayFrame/1`显示协议。仅受控H264对象经只读`GrantDisplayFrame`授予Range，禁止任意URL、模型路径、用户自报框或FFmpeg参数。原生BGR24输入固定高清检测模型；最大8,294,400像素，解码20秒、读取64MiB预算、32MiB读取缓存不变，不在检测前scale/JPEG。旋转、非方形像素或不支持的编码/时间语义明确拒绝。
+
+全节点单worker、无等待队列、最多8条短状态和1张完成JPEG；总TTL120秒、结果15秒，取消后等待自己的FFmpeg/原生线程退出。POST只返元数据，包括Completed重放；GET逐次核验DiyToken和当前会话/资产授权，再返回图。平台连接池拒Cookie、固定可信目标、每请求独立头，绝不缓存权限。与正式推理共用`INFER_LOCK`，不靠并行加载大模型提升纸面吞吐。
+
+模型配置`file_frame_person_model`仅接受固定1280完整80类派生权重：35,897,058字节，SHA-256 `b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110`。旧`current_person_model`仍是640契约。YuNet同帧只定位脸，返回faceKnown，不提取身份模板；手机只接展示JPEG和归一化框。文件、BGR像素与展示JPEG原字节分别散列。此增量不在已发布RC2内，不能把新键加进旧启动器或仅凭nodeVersion判断就绪。
+
+原帧显示不调用Process/CaptureFaces/Review，不写Revision、考勤或身份。旧正式分析独立运行，显示页面按实际绘制PTS回读投影；Unknown不变无人或正常。File慢CPU时按分析后的源时刻慢放，Camera/Live保持原v5；本通道不证明WebRTC原流、NAS吞吐、手机温控或90%准确率。
+
+## 可选独立人员模型层
+
+`Dockerfile.bundled`配合受控构建器和`bundled-models.lock.json`，把C5/640及b043/1280固定ONNX放入 `/opt/microi-vision/models`。源码只保存登记、来源和完整许可通知，权重从已核本机原字节复制到独立构建上下文；不进Git/NuGet/浏览器包，不在运行时下载。`bundled_models`默认为auto，仅在固定文件存在且大小/SHA与无链接检查通过时回退；显式路径优先，disabled关闭默认选择，JSON null沿旧launch语义省略。
+
+模型目录可遍历、权重只读；不能对整个COPY目录设置0444使UID10001读不到模型。实际镜像须检/app闭包、/opt精确模型/通知、普通UID读写边界及真实模型加载。通用无模型镜像保留原未就绪行为；该候选不证明NAS升级、行为能力或90%精度，不自动移动CPU标签。
+
+## 专用安全帽 CPU 候选（v1.9.18 开发中）
+
+`VisionHelmetCandidates/1` 是独立显示候选，固定DAMO FP32模型SHA `ff2a83c668d520ca0fbd4d7cb420cfdfaf42f8fc8e6e4a33efd0146754f5d4f6`。产品使用`damoyolo-safetyhelmet-person-head-roi-v1`，从同一原生BGR图取受信人员/人脸ROI，原生RGB+pad32、不resize，固定>.6/.7类别NMS；每帧最多6 ROI、单个262144/总524288 padded像素，结果映回全图。完整模型17张输入的数值一致性与产品ROI准确率是不同证明；后者尚无90%结论。
+
+`helmet_model`仅来自私有节点配置或已核验的只读独立模型层；缺模型不影响人体/人脸。`helmetCandidateReady`及分项protocol/profile/model SHA通过后才准入。Camera/Live POST `/helmet-candidates`只接收原JPEG、trackingObservation和trackingSignature，每次当前DiyToken验身份，再验原签名域、owner/tenant/session/source/generation/sequence/时刻和JPEG/像素双摘要。服务端源签名龄期2秒；客户端以单调时钟/HTTP期限及原图6秒lease限制迟到，不强依赖手机墙钟。
+
+File候选随同一原生PTS、像素摘要和父签名返回。无效画面、无可信ROI、无头、类别冲突、人员关联歧义、尺寸/时间预算或运行故障只把PPE变Unknown；不修改body/face或正式统计。超时响应先Unknown，后台唯一drain继续持有同一个PPE槽；无队列，迟到结果永久丢弃，主动取消/关闭等native真实退出。启动时busy检查不等于与后续主模型全局互斥，目标机器须验证CPU/内存并行预算。

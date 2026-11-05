@@ -501,6 +501,118 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 人员推理、范围读取和行为复核必须在实际NAS分别测量；内存足够、health ready或模型已配置都不证明实时或90%准确率。历史报告、图库改名与准入核验也要分别回读，未填写录像发生时间时不判断历史邀请时段违规。
 
+### 当前画面跟随候选（尚未正式上线）
+
+应用 1.9.16 / 节点 1.9.9 开发候选增加 `/tracking-frames` 与独立 `VisionTrackingFrame/1`：服务器周期检测、KCF 像素跟踪与初始外观复核，前端呈现同一 JPEG 与坐标。默认采集长边最多 640、总像素最多 230400，以 200–500ms 节拍反馈调整；5fps 只是上限，新模式关闭手机 NCC 搜索/重放。完整 WebRTC 上传与同步视频回传尚未实现，也不代表原视频全帧分析。Linux/NAS、真实手机温控、连续跟随和逐项 90% 留出集仍分别待验；未合格行为继续候选或未知。仅改页面或选择下方 1.9.8 镜像不会启用此候选。
+
+配套候选声明 `VisionTrackingBatch/1` 时，`/tracking-batches` 协议上限为 5 张/5MiB；当前客户端从 1 张起，按耗时预算最多升到 3 张，HTTP 单在途，全部阶段共用 10 槽。每张按原 PTS 显示同 JPEG 与框；满槽丢新图，缺口绑定下一实际采样，超过采集时刻 6 秒清图；局部过期不撤销另一批有效请求。不得放宽 .6 秒源间隔，或把此 HTTP 采样通路当作 WebRTC、百路容量或真机温控证明。
+
+候选 v5 对人体/脸独立失跟在同帧真实复检；在源锚与最近有效像素均未超过 2.5 秒、当前 KCF/原外观/IoU 一对一复核均通过时，才允许新检测续接匿名轨迹，输出仍是新检测框。大近景脸按相对 ROI 采用 384 工作档，其余保留 640 档，原图摘要与坐标不改；无新检测不延长旧锚。既有整链仍暴露过连续编号重置，v5 的源码/像素回归不等于正式上线或整体精度达标。
+
+后续候选增量对人体核心超预算保持未知、下帧复锚；普通失跟和人脸超预算仍可同图复检。身份层只复用连接，每个 HTTP 请求仍真实核验本次 Token/租户且拒绝 Cookie，不缓存权限。canvas 高精度时刻只在绘制成功后记录，清屏即撤销；候选接线、真实呈现、NAS 性能与商用精度仍分别验收，不因连接池优化承诺实时。
+
+源码中的 CPU 候选 Dockerfile 已在 Python 启动前固定 `OPENBLAS_NUM_THREADS=1`、`OMP_NUM_THREADS=1`、`MKL_NUM_THREADS=1`，限制第三方数值库线程，不属于 Microi API 业务环境变量。仅设置 `cv2.setNumThreads(1)` 不足以限制NumPy/OpenCV各自的OpenBLAS池。单例2CPU三帧对照中，保持原KCF框、NCC和250ms门，移动帧由284ms降至48ms；该结果仅为CPU方向验证，不代表NAS、真机、CUDA或整链通过。下方旧1.9.8固定编排保留原内容；后续RC4已进入CPU候选通道，现场是否加载新版须按最新核对章节验收。
+
+CUDA源码不再默认旧1.9.8基础镜像，构建方须显式传入已核验的固定CPU镜像摘要 `CPU_IMAGE`，并另验GPU依赖与运行；缺省参数被拒绝不等于摘要资格已自动验证。四张重复训练图的人员诊断亦未达交付：原图送同权重1280检出8/10，产品640/JPEG.78再送1280仅4/10且有误框。它们不是新专家盲验，不能把80%/40%或模型置信度当90%准确率，详见[视觉引擎验收边界](../system-engine/vision-engine.md)。
+
+### 存量 CPU 镜像自动更新通道 {#vision-cpu-channel}
+
+通用与 DSM Compose **仍保留固定 1.9.8 及摘要的历史完整示例**。`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`初次接线时与原1.9.8同摘要：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`，作为原版回滚依据保留。下述1.9.9-rc2也是历史不可变候选；2026-11-05通道已推进RC4，当前摘要和待部署状态见“既有群晖的自动更新核对”，不能将通道发布推导为准确率合格。
+
+已使用 Watchtower 的现场，可先保存当前项目与回滚摘要，再将实际 `vision` 服务镜像一次性改为 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，保留原端口、挂载、私有配置和模型。原 Watchtower 命令的已有容器名单与参数按现场保留，仅追加该视觉节点的**实际容器名**；不要增加所有 `microi-vision-*` 项目，不把已停止项目自动认作垃圾。固定 `@sha256` 引用不会跟随新标签版本，不能只追加白名单而保留旧引用。
+
+<details>
+<summary>展开存量 Watchtower 最小修改示意</summary>
+
+```yaml
+# 只在原视觉项目中修改该行；其余现场配置保持。
+services:
+  vision:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu
+```
+
+```text
+原 Watchtower command 的全部已有参数与容器名  实际视觉节点容器名
+```
+
+</details>
+
+Ollama、MediaMTX 和模型保持固定版本/摘要，不加入浮动更新名单。现场 NAS 的 `:cpu` 切换及运行已回读，Watchtower 保留原六项、仅加入实际视觉节点后重建启动。五个经过用途、归属、挂载与依赖核查的一次性旧项目及容器已删除，全部宿主目录、模型、数据与私有配置保留；原三服务项目继续常驻，不凭“已停止”批量清理。
+
+正式商业版本仍须通过功能和独立准确率门禁；候选联调镜像须固定摘要并如实记录未验收项，不能称为商业合格版。历史同1.9.8摘要接线、后续RC4通道发布和现场真正加载分别留证。新安装保留本页固定编排与运维面板方案，不额外安装第二个更新器。
+
+#### 现有节点的 RC2 跟随专项升级
+
+2026-11-05已发布 `1.9.9-rc2`，通过生产依赖下248项回归和普通账号同帧显示专项；目标NAS、实体手机与独立准确率仍需验收。它更新现有视觉服务，不新增常驻容器。先保存原镜像和私有配置作回滚，再仅修改视觉服务镜像；其它挂载、端口和服务不变。
+
+<details>
+<summary>展开 RC2 镜像与配置增量</summary>
+
+```yaml
+# 替换现有 vision 服务的 image 行，不是可单独运行的完整编排。
+image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.9-rc2@sha256:b030133e86a3ed4e5bf2f159470f6ac4b7eeee608b93df802f308c6c05cf6518
+```
+
+```json
+{
+  "current_person_model": "/models/yolox_s.onnx"
+}
+```
+
+JSON仅为合入原 `node.json` 的新增项，不能覆盖整个原配置。保留 `face_models: "/models"` 与API、租户、签名文件路径、来源白名单及其它原值。现有DSM示例的实际挂载文件是 `runtime/private/node.nas-resume.json`，以自己Compose中映射到 `/run/config/node.json` 的源文件为准，不新建第二份猜测文件。不要打开、复制或重新生成签名密钥。
+
+`yolox_s.onnx` 必须为35,858,002字节、SHA-256 `c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063`，加载器不匹配时拒绝启动。升级后回读 `ready`、`serverTrackingReady`、`serverTrackingBatchReady` 和 `faceDetectionReady` 全部为true，再验证应用1.9.16的实际画面。只看到 `nodeVersion=1.9.9` 不足；失败应回滚原1.9.8镜像和原配置。
+
+</details>
+
+#### 登记录像原生帧显示候选
+
+后续源码候选新增 `VisionFileDisplayFrame/1`：服务器按登记对象及授权解码原生BGR帧，固定高清模型检测后，从同一帧生成小JPEG与框；手机不先缩图再送检。此能力要求 `fileFrameDisplayReady=true`，**RC2不包含这个通道，不要向RC2配置添加 `file_frame_person_model`**。它仍使用原三服务编排；模型和工作队列有上限，慢CPU按已显示的实际视频时刻推进，不贴旧框追赶隐藏的视频。
+
+显示任务不写考勤、身份、图库或行为事实；正式历史分析继续独立运行，页面只按当前已显示PTS读取可信投影。当前原生来源为已登记H264播放件，不能称为H265原件。原生分辨率、1280输入及单帧出框都不证明90%，实际独立分项验收仍为发布前置。
+
+#### 含人员模型的节点镜像候选
+
+`Dockerfile.bundled`在独立模型层携带固定640人员模型及1280原生帧模型，合计约68.43MiB。权重不进Git、NuGet、应用私有源码或浏览器运行包；构建只从已校验的本机文件取字节，运行不联网下载，也不改NAS的只读模型挂载。镜像内固定路径 `/opt/microi-vision/models`，显式路径配置优先；缺省自动加载，私有节点配置 `bundled_models: "disabled"` 可关闭默认回退。JSON的null沿用旧启动器省略语义，不能作为关闭开关。
+
+这是部署候选，不是90%验收结论。只有实际镜像的普通用户可读、目录可遍历、模型SHA/形状、完整回归和目标节点就绪均通过后才发布及移动CPU通道。现有安装仍复用原三服务、`/volume1/docker/microi-vision`、签名与模型挂载及1806反代，不另开端口；未移动通道前，已有CPU通道仍是1.9.8。它不内置安全帽、手机或拍摄的合格专用模型，行为候选与相应验收仍单列。
+
+### 既有群晖的自动更新核对 {#vision-nas-current-update}
+
+2026-11-05，人员模型已随不可变节点`1.9.9-rc4`发布，`cpu`通道独立回读摘要为`sha256:3ed09c3323a5623df08abdc3ae37a99fe6d9328038eb72661a70609e49324bde`。它包含默认640人员及1280原生帧模型，沿用原三个服务、1806反代与`/volume1/docker/microi-vision`挂载，不需要再手工添加人员模型路径。该通道更新不等于现场已升级：最近现场健康仍返回1.9.8，须回读真实节点能力；应用v1.9.17仍为待切换候选，不能当作商业验收通过。
+
+既有NAS升级须同时核对两处：vision服务使用可更新的`:cpu`引用（不附`@sha256`固定摘要），Watchtower名单包含实际vision容器名。保存原项目/镜像与配置作回滚，只重建需要变更的服务，保留全部挂载和密钥；不重跑首次初始化，不删除数据卷。下面是既有项目的局部修改，完整三服务编排仍保留在下方。
+
+<details>
+<summary>展开既有 vision 镜像与 Watchtower 配置</summary>
+
+```yaml
+# 合入既有视觉项目；其余端口、挂载、配置、模型和服务保持原值。
+services:
+  vision:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu
+```
+
+```yaml
+version: '3.8'
+services:
+  watchtower:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/watchtower:latest
+    container_name: watchtower
+    restart: always
+    privileged: true
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --cleanup --include-stopped --interval 10 microi-api microi-web microi-webos microi-doc mci-lsg-h5 mci-lxwb-h5 microi-vision-f482a4ce2091-vision
+```
+
+</details>
+
+上例保留该现场原六个更新对象，仅追加有效vision容器；其它客户换为自己核实的名字。MediaMTX和可选Ollama仍固定版本，不把已停的一次性项目加入名单。Watchtower日志、实际容器镜像摘要、1806健康和普通用户能力须各自核对，不能仅凭YAML编辑器或镜像推送成功作部署回执。
+
+专用CPU安全帽的v1.9.18实现仍在独立开发验证，尚不属于上面的RC4已发布能力；它将在同一视觉容器增加第三个受控模型，不另增常驻服务，也不等待Qwen。原生人员/可信人脸附近ROI有界推理、同原帧候选及超时隔离另见[视觉引擎说明](../system-engine/vision-engine.md#helmet-cpu-candidate)。手机/拍摄仍需各自模型与真实验收，不能靠部署成功变为已通过。当前人员旧16图诊断召回率71.43%，各项90%尚未建立。
+
 ### 通用完整 CPU 编排（默认两个服务）
 
 展开下方代码可复制全部三个服务定义，默认只运行其中两个。**先完成下方准备步骤**，生成模型、私有配置与 `.env` 后再启动。准备器也会生成等价的 `compose.yaml`，无需再手工粘贴一次；Container Manager 项目目录使用 `/volume1/docker/microi-vision`，项目名与 `.env` 保持一致。两个安装标识不是 API 密钥。
@@ -774,7 +886,7 @@ services:
 
 此恢复方案的新配置 `node.nas-resume.json` 使用 `behavior_mode=candidate`、`behavior_gpu_layers=0` 和已校验的 Instruct 摘要；模型目录在运行时只读。NAS 不挂载中继凭据，也不启动中继轮询，防止与现有节点争抢共享队列。因此此路径预期 `relayOnline=false`，与上方中继安装的健康口径不同。升级后健康须核对 `nodeVersion=1.9.8`、`ready=true`、`identityModelReady=true`、`behaviorModelConfigured=true` 和 `behaviorMode=candidate`，再验证已登录的 `/capabilities` 新时间轴/快脸能力、真实单帧检测和一个候选任务；仅配置了模型不等于模型已成功输出。
 
-现场已完成初始化恢复与最终化回执读回，三服务已创建，1.9.7 CPU 节点及 HTTPS 反代健康、身份模型、candidate 配置已验证。完整检测单帧曾耗时约 20.5 秒；随后 18 次独立模型诊断测得 YuNet 63–70 ms、YOLOX-S 589–1024 ms、RF 全幅 9.89–15.61 s。YOLOX 存在真实误框/漏检，未替代默认 RF；RF 也未达到独立准确率验收。该结果不包含三模型并发、Range 解码或行为复核，不证明实时和 90%。
+此前现场初始化恢复时已读回三服务和 1.9.7 CPU 节点的 HTTPS 健康、身份模型与 candidate 配置，这是历史诊断；本轮同 1.9.8 摘要的 CPU 通道运行已另行回读，v5 候选尚未正式上线。完整检测单帧曾耗时约 20.5 秒；随后 18 次独立模型诊断测得 YuNet 63–70 ms、YOLOX-S 589–1024 ms、RF 全幅 9.89–15.61 s。YOLOX 存在真实误框/漏检，未替代默认 RF；RF 也未达到独立准确率验收。该结果不包含三模型并发、Range 解码或行为复核，不证明实时和 90%。
 
 ### 接入监控、普通 Linux 与 GPU 部署
 

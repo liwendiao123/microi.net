@@ -85,7 +85,7 @@ V8.FormEngine.GetTableData('Table', { _Where: objectWhere });
 
 ## 次选：V8.Db.FromSql（仅 SQL 字符串 + AddInParameter）
 
-> **⚠️ FormEngine 优先原则：** 增删改操作（INSERT / UPDATE / DELETE）必须**优先**使用 `V8.FormEngine.AddFormData` / `UptFormData` / `UptFormDataByWhere` / `DelFormData` 等方法。**只有**多表 JOIN、复杂子查询、GROUP BY 聚合等 FormEngine 无法表达的场景才使用 `V8.Db.FromSql`。
+> **⚠️ FormEngine 优先原则：** 增删改操作（INSERT / UPDATE / DELETE）必须**优先**使用 `V8.FormEngine.AddFormData` / `UptFormData` / `UptFormDataByWhere` / `DelFormData` 等方法。只有多表 JOIN、复杂子查询、GROUP BY 聚合等 FormEngine 无法表达的场景，或下文明确要求保留业务修改时间的原子计数，才使用参数化 SQL。
 
 > **⚠️ FromSql 调用规则：** `V8.Db.FromSql` 在 V8 中只传 SQL 字符串，不要把动态值作为第二个或后续参数传给 `FromSql`。动态值必须用链式 `.AddInParameter('@p0', value)` 绑定；否则会生成平台不支持的调用签名。
 
@@ -223,6 +223,20 @@ try {
   exTrans.Close();  // 必须释放事务对象
 }
 ```
+
+## 仅更新计数而保留业务修改时间
+
+普通 `FormEngine.UptFormData` 会自动推进系统 `UpdateTime`，不能靠 `_NotSaveField` 抑制。
+浏览量、收藏量等不代表内容修改的计数，如果业务明确要求保持修改时间与版本，允许使用
+当前事务中的固定列、参数化原子 SQL；权限校验、目标定位和公开范围仍沿用原流程。
+计数增量使用 `Count = COALESCE(Count,0) + 1`，不能先读后写丢失并发增量。
+收藏等同时写状态与总数的场景须在同一事务锁定固定业务行，更新状态、聚合总数并回读；
+重复请求保持幂等，禁止手动提交接口引擎事务。SQL 不得顺带修改 `UpdateTime` 或内容版本。
+
+列表使用修改时间排序时，要明确权威时间、空值与非法日期的回退、稳定唯一键平局规则，
+有时区ISO值与无时区审计值混用时，先查明该业务的权威时区并归一到同一时间轴，不能按浏览器或执行进程的本地TZ解析。
+并在服务端全局排序后分页，不能只排序已加载的首屏。验收同时回读计数、原始时间、版本，
+覆盖重复请求、超过一页、非空旧业务日期加较新系统修改日期；不要通过改历史日期或单条特殊置顶掩盖问题。
 
 ## 绝对禁止
 

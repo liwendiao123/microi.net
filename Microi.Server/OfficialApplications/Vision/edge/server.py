@@ -15,9 +15,20 @@ from io import BytesIO
 import rtdetr
 import rfdetr
 from behavior_jobs import BehaviorJobs,BehaviorJobError
+from current_behavior import CurrentBehavior
 from timeline_service import TimelineService
 from timeline_faces import TimelineFaces
 from face_locations import FaceLocations,FaceLocationError
+from person_locations import PersonDetector,PersonLocations
+from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
+from tracking import ALGORITHM as TRACKING_ALGORITHM
+from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
+from identity_pool import IdentityPool
+from builtin_models import optional_models,optional_model_path
+from helmet_detector import HelmetDetector,PROTOCOL as HELMET_PROTOCOL,PROFILE as HELMET_PROFILE,MODEL_SHA256 as HELMET_MODEL_SHA
+from helmet_candidates import HelmetCandidates,MAX_SOURCE_AGE_MS as HELMET_SOURCE_AGE,MAX_RESULT_AGE_MS as HELMET_RESULT_AGE
+from file_frame_detector import FileFrameDetector, PIPELINE as FILE_FRAME_PIPELINE, PIPELINE_HASH as FILE_FRAME_PIPELINE_HASH, MODEL as FILE_FRAME_MODEL, MODEL_SHA256 as FILE_FRAME_MODEL_SHA
+from file_frame_service import FileFrameService, PROTOCOL as FILE_FRAME_PROTOCOL
 from timeline_jobs import TimelineError
 from remote_media import MediaReadError
 from urllib.parse import urlsplit
@@ -29,7 +40,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.8'
+NODE_VERSION='1.9.9'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -42,7 +53,16 @@ MEDIA_SEGMENTS={}
 BEHAVIOR_JOBS=None
 TIMELINE_SERVICE=None
 FACE_LOCATIONS=None
+PERSON_LOCATIONS=None
+CURRENT_BEHAVIOR=None
 FAST_FACE_DETECTOR=None
+TRACKING_SERVICE=None
+TRACKING_FACE_DETECTOR=None
+TRACKING_BATCHES=None
+IDENTITY_POOL=None
+FILE_FRAME_SERVICE=None
+FILE_FRAME_FACE_DETECTOR=None
+HELMET_CANDIDATES=None
 
 @contextmanager
 def db():
@@ -71,12 +91,20 @@ async def identity(request):
     if token.lower().startswith('bearer '):token=token[7:]
     tenant=request.headers.get('osclient','')
     if not token or tenant.lower()!=CONFIG['tenant'].lower(): raise HTTPException(401,'请使用当前租户有效登录态')
-    async with httpx.AsyncClient(timeout=10) as client:
-        r=await client.post(CONFIG['api']+'/apiengine/platform-current-user',headers={'Authorization':'Bearer '+token,'osclient':CONFIG['tenant'],'apiengine':'1'},json={})
+    # 只复用传输连接；每个请求仍向平台核验本次DiyToken，不缓存用户或权限。
+    if IDENTITY_POOL is None:raise HTTPException(503,'平台身份校验尚未就绪')
+    try:r=await IDENTITY_POOL.request(headers={'Authorization':'Bearer '+token,'osclient':CONFIG['tenant'],'apiengine':'1'})
+    except ValueError:raise HTTPException(401,'平台会话格式无效') from None
+    except httpx.HTTPError:raise HTTPException(503,'平台身份校验暂不可用，请稍后重试') from None
+    if r.status_code in (401,403):raise HTTPException(r.status_code,'平台会话已失效或无权访问')
+    if r.status_code!=200:raise HTTPException(503,'平台身份校验暂不可用，请稍后重试')
     try:
-        body=r.json(); user=body.get('Data') or {}
+        body=r.json()
+        if not isinstance(body,dict):raise ValueError()
+        user=body.get('Data') or {}
+        if not isinstance(user,dict):raise ValueError()
         if isinstance(user.get('CurrentUser'),dict): user=user['CurrentUser']
-        if body.get('Code')!=1 or not user.get('Id'): raise ValueError()
+        if type(body.get('Code')) is not int or body['Code']!=1 or not user.get('Id'): raise ValueError()
     except (ValueError,TypeError): raise HTTPException(401,'平台会话已失效')
     request.state.user=user
     if r.headers.get('authorization'):request.state.renewed_token=r.headers['authorization']
@@ -410,7 +438,7 @@ async def behavior(image,detected):
     if not CONFIG.get('ollama'):return detected
     # 先按受信人体框裁剪，再逐人复核：避免整幅宽景挤占上下文、多人编号串位和思考输出耗尽预算。
     schema={'type':'object','properties':{'helmet':{'type':['boolean','null']},'phoneUse':{'type':['boolean','null']},'photographing':{'type':['boolean','null']},'confidence':{'type':'number'}},'required':['helmet','phoneUse','photographing','confidence']}
-    prompt='Inspect only the central person in this workshop crop. Return concise JSON. helmet=true only for a protective hardhat, false only if the head is clearly bare; otherwise null. phoneUse=true only for a visible phone actively looked at or manipulated; a tool is not a phone. photographing=true only for a visible phone/camera deliberately aimed outward in a photographing pose. Holding/looking at a phone does not prove photographing. For low resolution or occlusion use null. Never infer identity or work intent.'
+    prompt='Inspect only the central person in this workshop crop. Return concise JSON. helmet=true only for a protective hardhat, false only if the head is clearly bare; otherwise null. phoneUse=true only for a visible phone actively looked at or manipulated; a tool is not a phone. photographing=true only for a visible phone/camera deliberately aimed outward in a photographing pose. Holding/looking at a phone does not prove photographing. For phoneUse and photographing, false requires sufficiently visible hands and pose to exclude the behavior; unseen hands, low resolution or occlusion means null. Never infer identity or work intent.'
     pixels=decode_image(image);height,width=pixels.shape[:2];people=[d for d in detected['detections'] if d['label']=='person'];started=time.monotonic();reviewed=0
     candidate=CONFIG.get('behavior_mode','candidate')=='candidate';budget=290 if candidate else 75
     try:
@@ -419,6 +447,7 @@ async def behavior(image,detected):
             installed=next((m for m in catalog if m.get('name')==CONFIG['behavior_model']),None)
             if not installed or installed.get('digest')!=CONFIG.get('behavior_digest'):
                 detected['behaviorError']='行为模型尚未就绪或版本校验失败，本帧行为未知';return detected
+            detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=0)
             for person in sorted(people,key=lambda p:p['box']['w']*p['box']['h'],reverse=True)[:6]:
                 remaining=budget-(time.monotonic()-started)
                 if remaining<=0:detected['behaviorError']='部分目标复核超时，其余行为未知';break
@@ -440,8 +469,8 @@ async def behavior(image,detected):
                     for kind in ('phoneUse','photographing'):
                         if person[kind] is True:person[kind]=None
         detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=reviewed)
-    except httpx.TimeoutException:detected['behaviorError']='行为模型正在加载或处理超时，本帧未完成的行为未知'
-    except (httpx.HTTPError,ValueError,KeyError,TypeError):detected['behaviorError']='行为模型响应未通过校验，本帧未完成的行为未知'
+    except httpx.TimeoutException:detected.update(behaviorError='行为模型正在加载或处理超时，本帧未完成的行为未知',behaviorErrorCode='ReviewTimedOut',reviewedPeople=reviewed)
+    except (httpx.HTTPError,ValueError,KeyError,TypeError):detected.update(behaviorError='行为模型响应未通过校验，本帧未完成的行为未知',behaviorErrorCode='ResponseInvalid',reviewedPeople=reviewed)
     return detected
 
 def prepare_analysis(asset_id,source):
@@ -510,12 +539,38 @@ async def relay_media(asset_id:str,resource:str,request:Request):
     return Response(content,media_type='video/mp2t')
 
 @asynccontextmanager
-async def lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS
+async def node_lifespan(app):
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
+    if CONFIG.get('current_person_model'):
+        PERSON_LOCATIONS=PersonLocations(CONFIG,PersonDetector(CONFIG['current_person_model']),NODE_VERSION)
+        if FAST_FACE_DETECTOR is not None:
+            # FaceDetectorYN owns mutable input dimensions; never share the old lane's instance across workers.
+            TRACKING_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
+            TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION)
+            await TRACKING_SERVICE.start()
+            TRACKING_BATCHES=TrackingBatch(TRACKING_SERVICE)
+    if CONFIG.get('helmet_model'):
+        try:
+            # 专用PPE只占自身单槽/单核；旧RF或body-face主链忙时不排队争抢。
+            HELMET_CANDIDATES=HelmetCandidates(CONFIG,HelmetDetector(CONFIG['helmet_model']),NODE_VERSION,
+                    busy=lambda:INFER_LOCK.locked() or bool(TRACKING_SERVICE and TRACKING_SERVICE.lock.locked()))
+        except Exception:
+            # 可选模型缺失/不兼容不能使已有人员、人脸、录像服务一起启动失败。
+            CONFIG['helmet_candidate_error']='HelmetProviderUnavailable'
+            HELMET_CANDIDATES=None
+    if CONFIG.get('file_frame_person_model'):
+        # 仅固定1280权重；原640 current-person状态/阈值/协议均保持独立。
+        detector=FileFrameDetector(CONFIG['file_frame_person_model'])
+        if FAST_FACE_DETECTOR is not None:
+            FILE_FRAME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
+        FILE_FRAME_SERVICE=FileFrameService(CONFIG,detector,NODE_VERSION,infer_lock=INFER_LOCK,helmet=HELMET_CANDIDATES,
+            faces=(lambda image:detect_visible_faces(image,FILE_FRAME_FACE_DETECTOR)) if FILE_FRAME_FACE_DETECTOR is not None else None)
+        await FILE_FRAME_SERVICE.start()
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
+    CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
     TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable))
     await TIMELINE_SERVICE.jobs.start()
     relay_task=None
@@ -525,14 +580,40 @@ async def lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
+        if HELMET_CANDIDATES is not None:await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
+        FILE_FRAME_FACE_DETECTOR=None
+        TRACKING_BATCHES=None
+        if TRACKING_SERVICE is not None:await TRACKING_SERVICE.close();TRACKING_SERVICE=None
+        TRACKING_FACE_DETECTOR=None
         if FACE_LOCATIONS is not None:await FACE_LOCATIONS.close();FACE_LOCATIONS=None
+        if PERSON_LOCATIONS is not None:await PERSON_LOCATIONS.close();PERSON_LOCATIONS=None
         await TIMELINE_SERVICE.jobs.close();TIMELINE_SERVICE=None
         await BEHAVIOR_JOBS.close();BEHAVIOR_JOBS=None
+        CURRENT_BEHAVIOR=None
         maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
         if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
         REVIEW_FRAMES.clear()
         POOL.shutdown(wait=False,cancel_futures=True)
         MEDIA_POOL.shutdown(wait=False,cancel_futures=True)
+
+@asynccontextmanager
+async def lifespan(app):
+    global IDENTITY_POOL,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
+    pool=IdentityPool(CONFIG['api'],CONFIG['tenant'])
+    await pool.start();IDENTITY_POOL=pool
+    try:
+        # 启动失败也回收连接；正常关闭先排空原有节点工作，再关闭身份传输。
+        async with node_lifespan(app):yield
+    finally:
+        # node_lifespan在后续服务启动失败、尚未yield时也须回收新增显示池和原生任务。
+        if FILE_FRAME_SERVICE is not None:
+            await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
+        FILE_FRAME_FACE_DETECTOR=None
+        if HELMET_CANDIDATES is not None:
+            await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
+        IDENTITY_POOL=None
+        await pool.aclose()
 
 def discard_upload(asset_id):
     if not re.fullmatch(r'[a-f0-9]{32}',asset_id):raise ValueError('上传编号无效')
@@ -591,13 +672,77 @@ async def renewed_session(request,call_next):
     if getattr(request.state,'renewed_token',None):response.headers['authorization']=request.state.renewed_token
     return response
 
+def tracking_capabilities():
+    return {'serverTrackingReady':TRACKING_SERVICE is not None,'serverTrackingProtocol':TRACKING_PROTOCOL,
+            'serverTrackingTransport':'direct','serverTrackingMaxFps':5,
+            'serverTrackingAlgorithm':TRACKING_ALGORITHM,
+            'serverTrackingBatchReady':TRACKING_BATCHES is not None,'serverTrackingBatchMaxFrames':TRACKING_BATCH_MAX_FRAMES,
+            'serverTrackingBatchProtocol':TRACKING_BATCH_PROTOCOL,
+            'serverTrackingModel':TRACKING_SERVICE.model if TRACKING_SERVICE is not None else None,
+            'serverTrackingModelSha256':TRACKING_SERVICE.model_sha if TRACKING_SERVICE is not None else None,
+            'serverTrackingAccuracyValidated':False}
+
+def file_frame_capabilities():
+    ready=FILE_FRAME_SERVICE is not None
+    faces=ready and FILE_FRAME_SERVICE.faces is not None
+    return {'fileFrameDisplayReady':ready,'fileFrameDisplayProtocol':FILE_FRAME_PROTOCOL,
+            'fileFrameDisplayTransport':'direct','fileFrameDisplayPipeline':FILE_FRAME_PIPELINE,
+            'fileFrameDisplayPipelineHash':FILE_FRAME_PIPELINE_HASH,'fileFrameDisplayModel':FILE_FRAME_MODEL,'fileFrameDisplayModelSha256':FILE_FRAME_MODEL_SHA,
+            'fileFrameDisplayMaxPixels':8294400,'fileFrameDisplayAccuracyValidated':False,
+            'fileFrameDisplayFaceReady':faces,'fileFrameDisplayFaceModel':'opencv-yunet-2023mar+face-location-v1' if faces else None,
+            'fileFrameDisplayFaceModelSha256':FACE_HASHES['face_detection_yunet_2023mar.onnx'] if faces else None}
+
+def helmet_capabilities():
+    return {'helmetCandidateReady':HELMET_CANDIDATES is not None and not HELMET_CANDIDATES.closed,
+            'helmetCandidateProtocol':HELMET_PROTOCOL,'helmetCandidateProfile':HELMET_PROFILE,
+            'helmetCandidateModelSha256':HELMET_MODEL_SHA,'helmetCandidateAccuracyValidated':False,
+            'helmetCandidateMode':'candidate','helmetCandidateMaxSourceAgeMs':HELMET_SOURCE_AGE,
+            'helmetCandidateMaxResultAgeMs':HELMET_RESULT_AGE}
+
+@app.post('/helmet-candidates')
+async def helmet_candidates(request:Request):
+    # 身份先于provider就绪检查，每次请求均走当前DiyToken；中继不能绕过直连同帧证据。
+    owner=await identity(request)
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'安全帽同帧候选需要已登记的HTTPS直连节点')
+    if HELMET_CANDIDATES is None:raise HTTPException(503,'安全帽候选模型尚未配置')
+    body=await bounded_json(request,2*1024*1024)
+    try:return JSONResponse(await HELMET_CANDIDATES.locate(owner,body),headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
 @app.get('/health')
-async def health():return {'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct'}
+    return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+
+def file_frame_service(request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'原帧显示需要已登记的HTTPS直连节点')
+    if FILE_FRAME_SERVICE is None:raise HTTPException(503,'原帧显示模型尚未就绪')
+    return FILE_FRAME_SERVICE
+
+@app.post('/file-frame-jobs')
+async def create_file_frame_job(request:Request):
+    service=file_frame_service(request);owner=await identity(request);body=await bounded_json(request,4096)
+    try:
+        result=await service.submit(owner,body,getattr(request.state,'renewed_token',None) or request.headers.get('authorization',''))
+        return JSONResponse(result,status_code=202,headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+    except MediaReadError as error:raise HTTPException(400,str(error))
+
+@app.get('/file-frame-jobs/{job_id}')
+async def read_file_frame_job(job_id:str,request:Request):
+    service=file_frame_service(request);owner=await identity(request)
+    try:return JSONResponse(await service.read(owner,job_id,getattr(request.state,'renewed_token',None) or request.headers.get('authorization','')),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
+    except MediaReadError as error:raise HTTPException(400,str(error))
+
+@app.delete('/file-frame-jobs/{job_id}')
+async def cancel_file_frame_job(job_id:str,request:Request):
+    service=file_frame_service(request);owner=await identity(request)
+    try:return JSONResponse(await service.cancel(owner,job_id),headers={'Cache-Control':'no-store'})
+    except TimelineError as error:raise HTTPException(error.status,str(error))
 
 def timeline_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'远程录像时间轴需要已登记的 HTTPS 直连节点')
@@ -666,6 +811,50 @@ async def face_locations(request:Request):
     body=await bounded_json(request,1024*1024+1024)
     try:return JSONResponse(await FACE_LOCATIONS.locate(owner,body),headers={'Cache-Control':'no-store'})
     except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/person-locations')
+async def person_locations(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'当前人体定位需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if PERSON_LOCATIONS is None:raise HTTPException(503,'当前人体定位尚未就绪')
+    body=await bounded_json(request,1024*1024+1024)
+    try:
+        result=await PERSON_LOCATIONS.locate(owner,body)
+        if CURRENT_BEHAVIOR is not None:
+            identifier=CURRENT_BEHAVIOR.remember(owner,body,result)
+            if identifier:result['reviewFrameId']=identifier
+        return JSONResponse(result,headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/tracking-frames')
+async def tracking_frame(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'同步画面跟踪需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if TRACKING_SERVICE is None:raise HTTPException(503,'同步画面跟踪尚未就绪')
+    body=await bounded_json(request,1024*1024+2048)
+    try:
+        result=await TRACKING_BATCHES.single(owner,body) if TRACKING_BATCHES is not None else await TRACKING_SERVICE.locate(owner,body)
+        return JSONResponse(result,headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/tracking-batches')
+async def tracking_batch(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'同步连续帧需要已登记的HTTPS直连节点')
+    owner=await identity(request)
+    if TRACKING_BATCHES is None:raise HTTPException(503,'同步连续帧尚未就绪')
+    body=await bounded_json(request,5*1024*1024+4096)
+    try:return JSONResponse(await TRACKING_BATCHES.submit(owner,body),headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/current-behavior-jobs')
+async def submit_current_behavior_job(request:Request):
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'当前行为复核需要已登记的HTTPS直连节点')
+    owner=await identity(request);body=await bounded_json(request,1024)
+    if CURRENT_BEHAVIOR is None:raise HTTPException(503,'当前行为复核尚未就绪')
+    try:
+        result=CURRENT_BEHAVIOR.submit(owner,body)
+        return JSONResponse(result,status_code=202 if result.get('id') else 200,headers={'Cache-Control':'no-store'})
+    except BehaviorJobError as error:raise HTTPException(error.status_code,str(error))
 
 @app.post('/detect')
 async def detect(request:Request):
@@ -939,13 +1128,21 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
+    try:
+        optional['helmet_model']=optional_model_path('helmet_model',args.helmet_model,mode=args.bundled_models)
+    except (ValueError,OSError):
+        # 可选PPE层被拒绝时只关闭此provider，不降格为假正常，也不拖垮原人体/人脸服务。
+        optional['helmet_model']=None
+        CONFIG['helmet_candidate_error']='HelmetModelRejected'
     key=pathlib.Path(args.signing_key_file).read_text().strip()
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
     CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,behavior_mode=args.behavior_mode,provider=args.provider,encoder=args.encoder)
+    CONFIG.update(optional,bundled_models=args.bundled_models)
     behavior_options(args.behavior_gpu_layers)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:

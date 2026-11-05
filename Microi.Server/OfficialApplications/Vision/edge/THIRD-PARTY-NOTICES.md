@@ -12,6 +12,7 @@
 | Qwen3-VL-4B-Instruct | https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct （Apache-2.0） | 本地行为复核；实际Ollama模型另核验digest |
 | ONNX Runtime | https://github.com/microsoft/onnxruntime/blob/main/LICENSE （MIT） | CPU/CUDA推理 |
 | OpenCV | https://github.com/opencv/opencv/blob/4.x/LICENSE （Apache-2.0） | 图像处理 |
+| OpenCV contrib / KCF | https://github.com/opencv/opencv_contrib/blob/4.13.0/LICENSE （Apache-2.0；KCF文件保留BSD三条款头） | 当前原帧匿名跟踪；保留发行包许可证，不使用额外训练权重；仅安装contrib-headless，不与另一cv2包双装 |
 | Ollama | https://github.com/ollama/ollama/blob/main/LICENSE （MIT） | 模型服务 |
 | MediaMTX | https://github.com/bluenviron/mediamtx/blob/main/LICENSE （MIT） | 本地媒体网关 |
 | FFmpeg | https://ffmpeg.org/legal.html | 本节点使用的imageio-ffmpeg构建含GPL组件；交付相应二进制时保留其许可、对应源码获取方式及版权声明 |

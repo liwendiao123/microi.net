@@ -182,7 +182,9 @@
 
 在线编辑适合快速迭代；依赖较多、需要完整 Vite 插件、单元测试或长期多人协作时，建议使用 VS Code 本地工程。
 
-当前公开应用的体验入口应经过本租户 API 的 `/micro-app/{OsClient}/{AppKey}/index.html`。已满足流量规则且副本校验通过时，由后端解析到 FileServerBak；未就绪时保留原存储读取。AI 工作台和商城按当前应用真实的 Key、类型与公开范围选择入口，已安装应用使用安装目标租户的元数据。历史版本、带签名的文件地址与私有应用仍遵循各自原有访问规则，不会因入口优化变成公开资源。此入口改动不复制文件、不直接拼 NAS 地址；实际分流与节省金额仍需分别用请求记录和完整日账单验证。
+当前公开 Web、UniApp 和 MicroService 的体验入口使用本租户可信 API 的 `/micro-app/{tenantLower}/{AppKey}/index.html`，租户段为 OsClient 小写，AppKey 来自当前应用权威记录。入口直接返回已提交的 HTML，浏览器地址栏保持固定地址，不顶层跳转到 typed v3、CDN/NAS 或版本目录。AI 工作台和商城同时核对真实类型与公开范围，已安装应用使用安装目标租户的元数据。
+
+HTML 引用的 JS/CSS/图片等清单内资产仍可在副本校验和健康检查通过后经 FileServerBak 分流；未就绪时保留原存储读取。历史版本、带签名的文件地址与私有应用保留原访问规则，不会因入口优化变成公开资源。当前入口、资产实际分流与费用下降分别验收，不能只凭 CDN 直链 200 或文件已复制宣布完成。
 
 
 ## 本地使用：Microi VS Code 插件
@@ -1012,25 +1014,31 @@ window.microApp.dispatch({
 
 ## 构建产物访问与版本
 
-当前版本入口可以使用：
+当前公开体验使用无版本号的 API 固定入口：
 
 ```text
-/micro-app/{OsClient}/{AppKey}/index.html
+{可信ApiBase}/micro-app/{tenantLower}/{AppKey}/index.html
 ```
 
-该地址会重定向到实际版本入口：
+例如，官方应用的入口为 `https://api.microi.net/micro-app/itdos/{AppKey}/index.html`。入口按当前已提交清单返回 HTML，GET/HEAD 不以顶层 30x 跳到 typed v3、CDN/NAS 或版本目录；页面加载完成后地址栏仍保留固定入口。清单中的资产可以独立分流，不要求它们全部留在 API origin。
+
+需要显式查看历史版本时，读取该已发布版本实际返回的 CDN URL：
 
 ```text
-/micro-app/{OsClient}/{AppKey}/{BuildVersion}/{EntryPath}
+{可信FileServer}/{tenantLower}/micro-app/{AppKey}/{exactPublishedVersion}/index.html
 ```
 
-例如：
+例如，某已回读版本的 FileServer 为 `https://file.microi.net`、版本为 `v1.0.3`：
 
 ```text
-/micro-app/iTdos/microi-official/v1.0.3/index.html
+https://file.microi.net/itdos/micro-app/microi-official/v1.0.3/index.html
 ```
 
-版本化地址有利于浏览器和 CDN 缓存。发布新版本后应让页面引用新的 `BuildVersion`，不要覆盖旧版本 URL 后期待浏览器自动失效。
+保留 FileServer 自有路径前缀，使用已回读版本的实际地址，不从数字 `CurrentVersion` 猜测语义 `AppVersion`。历史目录及其清单内文件验证后不可覆写成不同字节；对象缺失或摘要不符时报告该历史版本未恢复，不能换成当前文件冒充历史或回滚成功。
+
+`/micro-app/v3/tenants/.../kinds/runtime/apps/.../assets/...` 是内部资产解析协议，原始 `microi/application-assets/v3/...` 是存储校验对象；两者都不作为用户的当前体验地址。旧的 `/micro-app/{OsClient}/{AppKey}/{version}/...` 短 API 和 `?version=` 不能视为通用 V3 历史读取入口。用户明确选择的历史地址、签名地址与私有应用保持原访问语义，不转换成 current。
+
+数据库中 v3 完成态的相对 `PreviewUrl/PublicPublishPath` 与 typed `StableResolverPath` 保持原协议值；官网、工作台和商城在展示层转换公开当前入口，不为统一链接批量改写应用、历史快照或安装记录。平台菜单的 `/micro-app/{OsClient}/{MsKey}/{RoutePath}` 仍是登录宿主导航，与上述独立 HTML 入口分开。
 
 ## 应用商城、离线包与跨 HDFS 安装
 

@@ -40,6 +40,33 @@ test('public example metadata needs login and exact authorized object; private o
  assert.deepEqual(await f.run({Action:'Describe',AssetId:'e'.repeat(32)}),{Code:1,Data:{registered:false,assetId:'e'.repeat(32)}});
  f.db.mci_vision_media_object[0].RegistrySeal='invalid';assert.equal((await f.run({Action:'Describe',AssetId:asset})).Code,0);
 });
+function displayGrant(f,changes={},domain='VisionFileDisplayGrantRequest/1\n',user='user'){
+ const request={assetId:asset,session:'session-one',displaySession:'display-one',displayGeneration:1,sequence:1,requestedTime:1.01,requestId:'request-one',owner:'user',tenant:'itdos',wallTimeMs:Date.now(),pipeline:'yolox-s-coco-native1280-v1',pipelineHash:'bfeb211d830949b09d1447a8032b82d0b19fa61039a39ca95916649f71b6de97',modelSha256:'b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110',...changes};
+ const raw=JSON.stringify(request);return f.run({Action:'GrantDisplayFrame',NodeRequest:raw,Signature:sign(domain+raw)},{user});
+}
+test('read-only native display grant uses its own domain and never changes business/cursor/capture state',async()=>{
+ const f=fixture(),before=clone(f.db);const response=await displayGrant(f);assert.equal(response.Code,1,response.Msg);
+ const grant=JSON.parse(response.Data.grant);assert.equal(grant.schema,'VisionFileDisplayGrant/1');
+ assert.equal(response.Data.signature,sign('VisionFileDisplayGrant/1\n'+response.Data.grant));
+ assert.equal(grant.binding.requestId,'request-one');assert.equal(grant.binding.sourceRole,'RegisteredPlaybackNativeFrame');
+ assert.equal(grant.object.sha256,sha);assert.equal(grant.object.origin,'https://store.example:1120');
+ assert.deepEqual(f.db,before);assert.equal(f.proofCalls,0);assert.equal(f.queries.length,0);
+ assert.ok(!JSON.stringify(response).includes(key));assert.equal(grant.capturePolicy,undefined);assert.equal(grant.identityPolicy,undefined);
+ const repeated=await displayGrant(f);assert.equal(repeated.Code,1);assert.deepEqual(f.db,before);
+});
+test('display grant rejects forged scope, old domains, arbitrary models and inactive/unauthorized objects',async()=>{
+ for(const change of [{owner:'other'},{tenant:'other'},{session:'other'},{assetId:'e'.repeat(32)},
+  {displayGeneration:true},{displayGeneration:0},{sequence:0},{requestedTime:100},{requestedTime:-1},
+  {pipeline:'other'},{pipelineHash:'f'.repeat(64)},{modelSha256:'f'.repeat(64)},{url:'https://evil.example/x'},
+  {requestId:'bad\n'},{wallTimeMs:Date.now()-130000}]){
+  const f=fixture(),before=clone(f.db);assert.equal((await displayGrant(f,change)).Code,0,JSON.stringify(change));assert.deepEqual(f.db,before);
+ }
+ for(const prefix of ['VisionMediaGrant/1\n','VisionRemoteObject/1\n',''])assert.equal((await displayGrant(fixture(),{},prefix)).Code,0);
+ assert.equal((await displayGrant(fixture(),{},undefined,'')).Code,1001);
+ const closed=fixture();closed.db.mci_vision_monitor_session[0].Status='Closed';assert.equal((await displayGrant(closed)).Code,0);
+ assert.equal((await displayGrant(fixture({example:false}))).Code,0);
+ const bad=fixture();bad.db.mci_vision_media_object[0].RegistrySeal='bad';assert.equal((await displayGrant(bad)).Code,0);
+});
 test('unsigned browser grant/model and wrong signature never mutate session',async()=>{
  const f=fixture();assert.equal((await f.run({Action:'Grant',AssetId:asset,Model:'invented'})).Code,0);
  assert.equal((await f.grant({owner:'other'})).Code,0);assert.equal((await f.grant({tenant:'other'})).Code,0);

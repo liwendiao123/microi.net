@@ -13,25 +13,13 @@ const componentSource = await readFile(
 )
 const engineSource = await readFile(
   path.join(
-    workspaceRoot,
-    'Microi-V8-Engine',
-    'Microi吾码 (api.itdos.com)',
-    'iTdos.Product.Internal',
-    '接口引擎',
-    '系统',
-    '[官网]AI应用列表(official_ai_apps).js'
+    testDir, '../scripts/engines/official-ai-apps.js'
   ),
   'utf8'
 )
 const favoriteEngineSource = await readFile(
   path.join(
-    workspaceRoot,
-    'Microi-V8-Engine',
-    'Microi吾码 (api.itdos.com)',
-    'iTdos.Product.Internal',
-    '接口引擎',
-    '系统',
-    '[官网]AI应用收藏(official_ai_app_favorite).js'
+    testDir, '../scripts/engines/official-ai-app-favorite.js'
   ),
   'utf8'
 )
@@ -96,7 +84,7 @@ test('Unity 桃源只从已声明永久入口进入 API，不从一次发布产�
   assert.equal(stableEntry, '')
   assert.doesNotMatch(stableEntry, /\/releases\/|\/requests\/|\/versions\/|v\d+\.\d+\.\d+/i)
   const migrated = resolveStableApplicationEntry({
-    AppKey: 'microi-unity-taoyuan', ApplicationType: 'MicroService',
+    AppKey: 'microi-unity-taoyuan', ApplicationType: 'MicroService', IsPublic: 1,
     PublicPublishPath: '/itdos/micro-app/microi-unity-taoyuan/index.html'
   }, 'https://microi.net', { apiBase: 'https://api.microi.net', fileServer: 'https://file.microi.net', osClient: 'iTdos' })
   assert.equal(migrated, 'https://api.microi.net/micro-app/itdos/microi-unity-taoyuan/index.html')
@@ -136,6 +124,68 @@ test('official_ai_apps only returns recommended published applications when requ
   assert.equal(result.Data[0].IsRecommend, 1)
   assert.equal(result.DataAppend.RecommendedOnly, true)
   assert.equal(result.DataAppend.Categories.some(item => item.Key === 'recommended'), false)
+})
+
+test('公开目录输出宿主权威公开标记与来源租户，不采信应用行或请求自报身份', () => {
+  const row = {
+    Id: 'public-authority', AppKey: 'public-authority', ApplicationType: 'Web',
+    Status: 'Published', BuildStatus: 'Success', IsPublic: 1,
+    OsClient: 'row-tenant', SourceTenant: 'row-source',
+    PublicPublishPath: '/itdos/micro-app/public-authority/index.html'
+  }
+  const before = structuredClone(row)
+  const result = new Function('V8', engineSource)({
+    Param: { OsClient: 'request-tenant', SourceTenant: 'request-source' }, OsClient: 'iTdos',
+    SysConfig: { FileServer: 'https://file.microi.net' },
+    FormEngine: { GetTableData: () => ({ Code: 1, Data: [row], DataCount: 1 }) }
+  })
+  assert.equal(result.DataCount, 1)
+  assert.deepEqual(
+    { IsPublic: result.Data[0].IsPublic, OsClient: result.Data[0].OsClient, SourceTenant: result.Data[0].SourceTenant },
+    { IsPublic: 1, OsClient: 'iTdos', SourceTenant: 'iTdos' }
+  )
+  assert.equal(result.Data[0].PreviewUrl, 'https://file.microi.net/itdos/micro-app/public-authority/index.html')
+  assert.deepEqual(row, before)
+})
+
+test('历史空公开标记沿用原可见语义，精确详情与搜索投影均明确输出公开来源', () => {
+  for (const IsPublic of [null, undefined, '']) {
+    const row = { Id: 'legacy-authority', AppKey: 'legacy-authority', AppName: 'legacy authority',
+      ApplicationType: 'Web', Status: 'Published', BuildStatus: 'Success', IsPublic }
+    const run = Param => new Function('V8', engineSource)({
+      Param, OsClient: 'iTdos', SysConfig: {}, FormEngine: {
+        GetTableData: () => ({ Code: 1, Data: [row], DataCount: 1 }),
+        GetFormData: () => ({ Code: 1, Data: row })
+      }
+    })
+    for (const Param of [{}, { ExactAppKey: row.AppKey }, { Keyword: 'legacy authority' }]) {
+      const result = run(Param)
+      assert.equal(result.DataCount, 1)
+      assert.equal(result.Data[0].IsPublic, 1)
+      assert.equal(result.Data[0].OsClient, 'iTdos')
+      assert.equal(result.Data[0].SourceTenant, 'iTdos')
+    }
+    assert.equal(row.IsPublic, IsPublic)
+  }
+})
+
+test('显式私有应用不因新增来源投影进入匿名列表、详情或搜索推荐', () => {
+  for (const IsPublic of [0, false, '0', 'false']) {
+    const row = { Id: 'private-authority', AppKey: 'private-authority', AppName: 'private authority',
+      ApplicationType: 'Web', Status: 'Published', BuildStatus: 'Success', IsPublic }
+    const run = Param => new Function('V8', engineSource)({
+      Param, OsClient: 'iTdos', SysConfig: {}, FormEngine: {
+        GetTableData: () => ({ Code: 1, Data: [row], DataCount: 1 }),
+        GetFormData: () => ({ Code: 1, Data: row })
+      }
+    })
+    for (const Param of [{}, { ExactAppKey: row.AppKey }, { Keyword: 'unmatched query' }]) {
+      const result = run(Param)
+      assert.equal(result.DataCount, 0)
+      assert.deepEqual(result.Data, [])
+      assert.deepEqual(result.DataAppend.Search.RelatedApps, [])
+    }
+  }
 })
 
 test('官网保留已发布固定 CDN 入口，源码改动期间仍展示上一个完成版本', () => {
@@ -335,18 +385,20 @@ test('收藏状态按 FavoriteKey 查询，收藏总数使用参数化 SQL', () 
   assert.ok(statusWhere.some(item => item[1] === 'FavoriteKey'))
   assert.ok(!statusWhere.some(item => item[1] === 'TargetId'))
 
-  const sqlParameters = []
+  const sqlParameters = [], queries = []
   let storeUpdate = null
   const scalarQuery = {
     AddInParameter(name, value) { sqlParameters.push([name, value]); return this },
-    ToScalar() { return 7 }
+    ToScalar() { return 7 },
+    First() { return { Id: 'app-1' } },
+    ExecuteNonQuery() { return 1 }
   }
   const setV8 = {
     Param: { Action: 'Set', AppId: 'app-1', IsFavorite: true },
     CurrentUser: { Id: 'user-1' },
     FormEngine: {
       GetFormData(table) {
-        if (table === 'sys_microistore') return { Code: 1, Data: { Id: 'app-1', AppKey: 'key-1', AppName: '应用1', ApplicationType: 'Platform', IsApprove: 1 } }
+        if (table === 'sys_microistore') return { Code: 1, Data: { Id: 'app-1', AppKey: 'key-1', AppName: '应用1', ApplicationType: 'Platform', IsApprove: 1, FavoriteCount: 7 } }
         return { Code: 1, Data: { Id: 'favorite-1', Status: 'Active' } }
       },
       UptFormData(table, form) {
@@ -354,13 +406,16 @@ test('收藏状态按 FavoriteKey 查询，收藏总数使用参数化 SQL', () 
         return { Code: 1 }
       }
     },
-    Db: { FromSql(sql) { assert.match(sql, /TargetId = @p2/); return scalarQuery } }
+    DbTrans: { FromSql(sql) { queries.push(sql); return scalarQuery } }
   }
   const setResult = new Function('V8', favoriteEngineSource)(setV8)
   assert.equal(setResult.Code, 1)
   assert.equal(setResult.Data.FavoriteCount, 7)
-  assert.deepEqual(sqlParameters.map(item => item[0]), ['@p0', '@p1', '@p2', '@p3'])
-  assert.deepEqual(storeUpdate._NotSaveField, ['AppVersion'])
+  assert.ok(queries.some(sql => /TargetId = @p2/.test(sql)))
+  assert.ok(queries.some(sql => /SET FavoriteCount=@p0 WHERE Id=@p1/.test(sql)))
+  assert.equal(queries.some(sql => /SET[\s\S]*UpdateTime/.test(sql)), false)
+  assert.deepEqual(sqlParameters.map(item => item[0]), ['@p0', '@p0', '@p1', '@p2', '@p3', '@p0', '@p1'])
+  assert.equal(storeUpdate, null)
 })
 
 test('推荐设置接口同时执行 Level 9999 后端鉴权并保护应用版本', () => {

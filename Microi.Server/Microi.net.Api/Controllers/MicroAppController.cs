@@ -42,6 +42,8 @@ namespace Microi.net.Api
         private const string ServiceTable = "sys_microiservice";
         private const string StoreTable = "sys_microistore";
         private const string DefaultVersion = "current";
+        // 固定入口只缓冲小型 HTML，游戏包、模型和脚本继续走现有流式资源交付。
+        private const int MaximumCanonicalHtmlBytes = 5 * 1024 * 1024;
         private static readonly HttpClient PublicFileHttpClient = new HttpClient
         {
             Timeout = TimeSpan.FromSeconds(30)
@@ -49,6 +51,8 @@ namespace Microi.net.Api
 
         [HttpGet("~/micro-app/{osClient}/{appKey}/index.html")]
         [HttpHead("~/micro-app/{osClient}/{appKey}/index.html")]
+        [HttpGet("~/micro-app/{osClient}/{appKey}/")]
+        [HttpHead("~/micro-app/{osClient}/{appKey}/")]
         [AllowAnonymous]
         public async Task<IActionResult> Current(
             [FromRoute] string osClient,
@@ -63,17 +67,15 @@ namespace Microi.net.Api
             // MicroService, resolve through the committed version snapshot.
             // sys_microiservice and its pages are projections only and must
             // never become an alternate authority after a v3 pointer exists.
-            var v3SnapshotResult = V8McpLogic.ReadApplicationAssetV3ResolverSnapshot(
+            var v3SnapshotResult = ReadCommittedApplicationSnapshot(
                 osClient,
                 appKey,
                 null);
             if (v3SnapshotResult.Code == 1 && v3SnapshotResult.Data != null)
             {
-                Response.Headers["Cache-Control"] = "no-store";
-                Response.Headers["X-Microi-Application-Asset-Protocol"] = "3";
-                Response.Headers["X-Microi-Application-Publish-Fence"] =
-                    v3SnapshotResult.Data.PublishFence;
-                return Redirect(v3SnapshotResult.Data.StableResolverPath);
+                return await ServeApplicationAssetV3Snapshot(
+                    osClient, appKey, v3SnapshotResult.Data,
+                    canonicalHtml: true, currentEntryAlias: true);
             }
 
             // Web/UniApp applications are published to the public AI application
@@ -128,6 +130,16 @@ namespace Microi.net.Api
         }
 
         /// <summary>
+        /// 薄协议层的权威读取边界；生产实现始终使用主库的同一 committed snapshot，
+        /// 不从展示地址、运行时投影或浏览器参数重新构造发布事实。
+        /// </summary>
+        protected virtual DosResult<V8McpLogic.ApplicationAssetV3ResolverSnapshot> ReadCommittedApplicationSnapshot(
+            string osClient,
+            string appKey,
+            string assetPath)
+            => V8McpLogic.ReadApplicationAssetV3ResolverSnapshot(osClient, appKey, assetPath);
+
+        /// <summary>
         /// Resolves the protocol-v3 stable runtime URL through the committed
         /// database pointer. The immutable release object is streamed through
         /// this same-origin endpoint so local development, private deployments
@@ -155,7 +167,7 @@ namespace Microi.net.Api
                 return NotFound($"Application v3 kind is unsupported: {kind}");
             }
 
-            var snapshotResult = V8McpLogic.ReadApplicationAssetV3ResolverSnapshot(
+            var snapshotResult = ReadCommittedApplicationSnapshot(
                 osClient,
                 appKey,
                 assetPath);
@@ -165,6 +177,16 @@ namespace Microi.net.Api
                 return NotFound($"Application v3 pointer is incomplete or inconsistent: {appKey}");
             }
 
+            return await ServeApplicationAssetV3Snapshot(osClient, appKey, snapshot);
+        }
+
+        private async Task<IActionResult> ServeApplicationAssetV3Snapshot(
+            string osClient,
+            string appKey,
+            V8McpLogic.ApplicationAssetV3ResolverSnapshot snapshot,
+            bool canonicalHtml = false,
+            bool currentEntryAlias = false)
+        {
             var immutableUrl = await BuildPublicFileUrl(osClient, snapshot.ReleaseAssetPath);
             if (immutableUrl.DosIsNullOrWhiteSpace())
             {
@@ -175,13 +197,20 @@ namespace Microi.net.Api
             Response.Headers["X-Microi-Application-Asset-Protocol"] = "3";
             Response.Headers["X-Microi-Application-Version"] = GetText(snapshot.Version, "VersionNo");
             Response.Headers["X-Microi-Application-Publish-Fence"] = snapshot.PublishFence;
+            var path = GetText(snapshot.Asset, "Path", "path");
+            if (canonicalHtml && IsHtmlAsset(path, null))
+            {
+                // 顶层只交付已提交的小 HTML，不通过 NAS Location 改写用户地址栏。
+                // 同次清单中的 JS/CSS/模型仍由下方原生分流处理，禁止整应用缓冲。
+                return await ProxyApplicationAssetV3Core(osClient, immutableUrl, path, snapshot.Asset,
+                    canonicalHtml: true,
+                    rewriteHtml: currentEntryAlias
+                        ? bytes => RewriteCanonicalNestedEntryHtml(bytes, osClient, appKey, path,
+                            Request.PathBase.Value, Request.QueryString.Value)
+                        : null);
+            }
             // 已提交公开版本先查询可信备用副本，不能读完OSS正文后再决定分流。
-            var backupUrl = await PublicResourceOffloadRuntime.ResolveRuntimeAsync(osClient, appKey,
-                GetText(snapshot.Version, "VersionNo"), GetText(snapshot.Asset, "Path", "path"), snapshot.Asset);
-            if (string.IsNullOrEmpty(backupUrl))
-                backupUrl = await PublicResourceOffloadRuntime.ResolveManagedLeafAsync(osClient, appKey,
-                    GetText(snapshot.Version, "VersionNo"), GetText(snapshot.Asset, "Path", "path"), snapshot.Asset,
-                    Request.Query["OriginalStorage"] == "1", HttpContext.RequestAborted);
+            var backupUrl = await ResolveApplicationAssetV3BackupUrl(osClient, appKey, snapshot);
             if (!string.IsNullOrEmpty(backupUrl) && Request.Query["OriginalStorage"] != "1")
             {
                 Response.Headers["X-Microi-File-Delivery"] = "FileServerBak";
@@ -190,8 +219,24 @@ namespace Microi.net.Api
             return await ProxyApplicationAssetV3(
                 osClient,
                 immutableUrl,
-                GetText(snapshot.Asset, "Path", "path"),
+                path,
                 snapshot.Asset);
+        }
+
+        /// <summary>资源分流仍只接受已提交清单项；浏览器不能提交备用来源或 Ready 声明。</summary>
+        protected virtual async Task<string> ResolveApplicationAssetV3BackupUrl(
+            string osClient,
+            string appKey,
+            V8McpLogic.ApplicationAssetV3ResolverSnapshot snapshot)
+        {
+            var path = GetText(snapshot.Asset, "Path", "path");
+            var backupUrl = await PublicResourceOffloadRuntime.ResolveRuntimeAsync(osClient, appKey,
+                GetText(snapshot.Version, "VersionNo"), path, snapshot.Asset);
+            if (string.IsNullOrEmpty(backupUrl))
+                backupUrl = await PublicResourceOffloadRuntime.ResolveManagedLeafAsync(osClient, appKey,
+                    GetText(snapshot.Version, "VersionNo"), path, snapshot.Asset,
+                    Request.Query["OriginalStorage"] == "1", HttpContext.RequestAborted);
+            return backupUrl;
         }
 
         private async Task<IActionResult> ProxyApplicationAssetV3(
@@ -199,6 +244,15 @@ namespace Microi.net.Api
             string immutableUrl,
             string assetPath,
             JObject asset)
+            => await ProxyApplicationAssetV3Core(osClient, immutableUrl, assetPath, asset);
+
+        private async Task<IActionResult> ProxyApplicationAssetV3Core(
+            string osClient,
+            string immutableUrl,
+            string assetPath,
+            JObject asset,
+            bool canonicalHtml = false,
+            Func<byte[], byte[]> rewriteHtml = null)
         {
             if (!await IsTrustedPublicFileUrl(osClient, immutableUrl))
             {
@@ -209,7 +263,7 @@ namespace Microi.net.Api
             {
                 var isHead = string.Equals(Request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
                 using var upstreamRequest = new HttpRequestMessage(
-                    isHead ? HttpMethod.Head : HttpMethod.Get,
+                    isHead && !canonicalHtml ? HttpMethod.Head : HttpMethod.Get,
                     immutableUrl);
                 upstreamRequest.Headers.UserAgent.ParseAdd("Microi-MicroApp/3.0");
                 using var upstreamResponse = await PublicFileHttpClient.SendAsync(
@@ -248,7 +302,7 @@ namespace Microi.net.Api
                 }
                 Response.Headers["X-Content-Type-Options"] = "nosniff";
 
-                if (isHead)
+                if (isHead && !canonicalHtml)
                 {
                     Response.ContentType = contentType;
                     if (upstreamResponse.Content.Headers.ContentLength.HasValue)
@@ -260,16 +314,26 @@ namespace Microi.net.Api
 
                 if (IsHtmlAsset(assetPath, contentType))
                 {
-                    var htmlBytes = await upstreamResponse.Content.ReadAsByteArrayAsync(
-                        HttpContext.RequestAborted);
+                    if (canonicalHtml && (expectedSize > MaximumCanonicalHtmlBytes
+                        || upstreamResponse.Content.Headers.ContentLength > MaximumCanonicalHtmlBytes))
+                        return StatusCode(502, "Application canonical entry exceeds the bounded HTML limit.");
+                    var htmlBytes = canonicalHtml
+                        ? await ReadCanonicalHtmlBytes(upstreamResponse.Content, HttpContext.RequestAborted)
+                        : await upstreamResponse.Content.ReadAsByteArrayAsync(HttpContext.RequestAborted);
                     if (!TryValidateManagedAssetBytes(htmlBytes, assetPath, contentType, asset, out var htmlValidationError))
                     {
                         return StatusCode(502,
                             $"Application v3 immutable entry validation failed: {htmlValidationError}");
                     }
+                    // 先验证原始版本字节，再进行最小别名基址变换。响应摘要必须代表实际响应，
+                    // typed resolver 继续返回原始字节及原始 SHA，不改变其不可变校验契约。
+                    if (rewriteHtml != null) htmlBytes = rewriteHtml(htmlBytes);
+                    if (canonicalHtml)
+                        Response.Headers["ETag"] = $"\"{Convert.ToHexString(SHA256.HashData(htmlBytes)).ToLowerInvariant()}\"";
                     Response.ContentType = contentType;
                     Response.ContentLength = htmlBytes.LongLength;
                     Response.Headers["X-Microi-Asset-Validation"] = "html-size-sha256";
+                    if (isHead) return new EmptyResult();
                     return File(htmlBytes, contentType);
                 }
 
@@ -293,6 +357,122 @@ namespace Microi.net.Api
             }
         }
 
+        private static async Task<byte[]> ReadCanonicalHtmlBytes(
+            HttpContent content,
+            System.Threading.CancellationToken cancellationToken)
+        {
+            // 上游可能省略或伪造 Content-Length，因此读流时也必须执行 HTML 容量边界。
+            await using var stream = await content.ReadAsStreamAsync(cancellationToken);
+            using var output = new MemoryStream();
+            var buffer = new byte[65536];
+            while (true)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken);
+                if (read == 0) return output.ToArray();
+                if (output.Length + read > MaximumCanonicalHtmlBytes)
+                    throw new InvalidDataException("Application canonical HTML exceeds its bounded limit.");
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+
+        private static V8McpLogic.ApplicationAssetV3ResolverSnapshot SelectApplicationAssetV3Snapshot(
+            V8McpLogic.ApplicationAssetV3ResolverSnapshot snapshot,
+            string osClient,
+            string appKey,
+            string relativePath)
+        {
+            if (snapshot?.Version == null
+                || V8McpLogic.ValidateApplicationAssetV3RelativePath(relativePath) != null
+                || V8McpLogic.ValidateApplicationAssetV3CommittedManifest(snapshot.Version) != null)
+                return null;
+            var path = V8McpLogic.ResolveApplicationAssetV3RequestedRelativePath(relativePath, snapshot.Version);
+            var manifest = JArray.Parse(GetText(snapshot.Version, "AssetManifestJson"));
+            var asset = manifest.OfType<JObject>().SingleOrDefault(item =>
+                string.Equals(GetText(item, "Path"), path, StringComparison.Ordinal));
+            if (asset == null) return null;
+            var identity = new V8McpLogic.ApplicationAssetV3ReleaseIdentity
+            {
+                Tenant = TenantConfigurationSecurity.NormalizeTenantId(osClient).ToLowerInvariant(),
+                Kind = "runtime",
+                AppKey = appKey,
+                Version = GetText(snapshot.Version, "VersionNo"),
+                RequestFingerprint = GetText(snapshot.Version, "RequestFingerprint")
+            };
+            // App、Version、fence、路由摘要均沿用第一次主库读取；不能为了选一个叶文件
+            // 再读 current 指针，否则发布切换时可能把两次不同版本的事实拼在一起。
+            return new V8McpLogic.ApplicationAssetV3ResolverSnapshot
+            {
+                App = snapshot.App,
+                Version = snapshot.Version,
+                Asset = (JObject)asset.DeepClone(),
+                ReleaseAssetPath = V8McpLogic.BuildApplicationAssetV3ReleaseEntryPath(identity, path),
+                StableResolverPath = V8McpLogic.BuildApplicationAssetV3StableResolverPath(identity, path),
+                PublishFence = snapshot.PublishFence,
+                VersionFencingToken = snapshot.VersionFencingToken,
+                RouteSnapshotHash = snapshot.RouteSnapshotHash
+            };
+        }
+
+        private static byte[] RewriteCanonicalNestedEntryHtml(
+            byte[] bytes,
+            string osClient,
+            string appKey,
+            string entryPath,
+            string pathBase,
+            string queryString)
+        {
+            // 根 index.html 天然拥有正确的 document.baseURI，保持逐字节不变即可兼容
+            // Vue hash、Unity 动态 loader 和已有 CSP；仅修正嵌套入口的 index 别名。
+            if (entryPath.IndexOf('/') < 0) return bytes;
+            var canonicalEntry = (pathBase ?? "").TrimEnd('/') + "/micro-app/"
+                + Uri.EscapeDataString(osClient) + "/" + Uri.EscapeDataString(appKey) + "/" + EscapeAssetPath(entryPath)
+                + (queryString ?? "");
+            var html = Encoding.UTF8.GetString(bytes);
+            var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            var timeout = TimeSpan.FromSeconds(1);
+            var baseTag = Regex.Match(html, @"<base\b[^>]*>", options, timeout);
+            if (baseTag.Success)
+            {
+                var href = Regex.Match(baseTag.Value,
+                    @"\bhref\s*=\s*(?:""(?<double>[^""]*)""|'(?<single>[^']*)'|(?<bare>[^\s>]+))", options, timeout);
+                string replacement;
+                if (href.Success)
+                {
+                    var raw = System.Net.WebUtility.HtmlDecode(href.Groups["double"].Success ? href.Groups["double"].Value
+                        : href.Groups["single"].Success ? href.Groups["single"].Value : href.Groups["bare"].Value);
+                    // 显式外部或站点根基址是原应用契约，不改写其来源或导航语义。
+                    if (raw.StartsWith("/", StringComparison.Ordinal)
+                        || Uri.TryCreate(raw, UriKind.Absolute, out _)) return bytes;
+                    var actualEntry = new Uri("https://microi.invalid" + canonicalEntry);
+                    var resolved = new Uri(actualEntry, raw);
+                    // ./ 与实际文件 URL 的资源目录等价；保留文件身份可让 fragment
+                    // 仍落到当前可交付的 HTML，而不是一个没有实体文件的目录。
+                    if (resolved == new Uri(actualEntry, ".")) resolved = actualEntry;
+                    replacement = baseTag.Value.Substring(0, href.Index)
+                        + "href=\"" + System.Net.WebUtility.HtmlEncode(resolved.PathAndQuery + resolved.Fragment) + "\""
+                        + baseTag.Value.Substring(href.Index + href.Length);
+                }
+                else
+                    replacement = baseTag.Value.Insert(5, " href=\"" + System.Net.WebUtility.HtmlEncode(canonicalEntry) + "\"");
+                html = html.Substring(0, baseTag.Index) + replacement + html.Substring(baseTag.Index + baseTag.Length);
+            }
+            else
+            {
+                // 完整文件 URL 与其目录的资源解析一致；fragment 会落在真实 HTML 上，
+                // 不会把浏览器带到 typed v3 或一个不存在的目录入口。
+                var element = "<base href=\"" + System.Net.WebUtility.HtmlEncode(canonicalEntry) + "\">";
+                var head = Regex.Match(html, @"<head\b[^>]*>", options, timeout);
+                if (head.Success) html = html.Insert(head.Index + head.Length, element);
+                else
+                {
+                    var root = Regex.Match(html, @"<html\b[^>]*>", options, timeout);
+                    if (!root.Success) throw new InvalidDataException("Canonical entry has no HTML root.");
+                    html = html.Insert(root.Index + root.Length, "<head>" + element + "</head>");
+                }
+            }
+            return Encoding.UTF8.GetBytes(html);
+        }
+
         [HttpGet("~/micro-app/{osClient}/{appKey}/{version}/{*assetPath}")]
         [HttpHead("~/micro-app/{osClient}/{appKey}/{version}/{*assetPath}")]
         [AllowAnonymous]
@@ -300,11 +480,28 @@ namespace Microi.net.Api
             [FromRoute] string osClient,
             [FromRoute] string appKey,
             [FromRoute] string version,
-            [FromRoute] string assetPath = "index.html")
+            [FromRoute] string assetPath = null)
         {
             if (osClient.DosIsNullOrWhiteSpace() || appKey.DosIsNullOrWhiteSpace())
             {
                 return NotFound("MicroApp parameters are incomplete.");
+            }
+
+            var snapshotResult = ReadCommittedApplicationSnapshot(osClient, appKey, null);
+            if (snapshotResult.Code == 1 && snapshotResult.Data != null)
+            {
+                // assets、static、Build 等首段不是版本号。仅在同一次已提交清单中精确
+                // 命中的资源才可交付；未知/source/private 路径不能回落到陈旧运行时投影。
+                var snapshot = snapshotResult.Data;
+                var requestedPath = assetPath.DosIsNullOrWhiteSpace() ? version : version + "/" + assetPath;
+                var selected = SelectApplicationAssetV3Snapshot(snapshot, osClient, appKey, requestedPath);
+                if (selected == null
+                    && string.Equals(version, GetText(snapshot.Version, "VersionNo"), StringComparison.Ordinal)
+                    && !assetPath.DosIsNullOrWhiteSpace())
+                    selected = SelectApplicationAssetV3Snapshot(snapshot, osClient, appKey, assetPath);
+                if (selected == null) return NotFound($"Application v3 asset is not in the committed manifest: {appKey}");
+                return await ServeApplicationAssetV3Snapshot(osClient, appKey, selected,
+                    canonicalHtml: true, currentEntryAlias: selected.Asset["IsEntry"].Val<bool>());
             }
 
             var service = await GetService(osClient, appKey);
@@ -313,11 +510,19 @@ namespace Microi.net.Api
                 return NotFound($"MicroApp is not enabled or not found: {appKey}");
             }
 
+            var application = await GetStandaloneApplication(osClient, appKey);
+            if (application?["PublishProtocolVersion"].Val<int>() == 3 && !HasDatabaseManagedEntry(service))
+            {
+                // 与固定入口相同：无效 v3 指针不能借旧文件投影重新获得交付权限；
+                // 已有 DatabaseOnly 平台启动包的租户内恢复契约继续保留。
+                return NotFound($"Application v3 pointer is incomplete or inconsistent: {appKey}");
+            }
+
             return await ServeManagedAsset(
                 osClient,
                 appKey,
                 version,
-                assetPath,
+                assetPath.DosIsNullOrWhiteSpace() ? "index.html" : assetPath,
                 service,
                 rewriteStableEntry: false);
         }
