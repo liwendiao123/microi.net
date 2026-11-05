@@ -88,7 +88,7 @@ export function resolveUserNavigationLayout(userValue, systemValue) {
     const personal = normalizeUserNavigationLayout(userValue);
     if (personal !== 'System') return personal;
     const tenant = normalizeUserNavigationLayout(systemValue);
-    return tenant === 'System' ? 'Side' : tenant;
+    return tenant === 'System' ? 'TopSide' : tenant;
 }
 
 export function normalizeUserMenuChildExpandMode(value) {
@@ -101,7 +101,8 @@ export function normalizeUserMenuChildExpandMode(value) {
 export function resolveUserMenuChildExpandMode(userValue, systemValue) {
     const personal = normalizeUserMenuChildExpandMode(userValue);
     if (personal !== USER_MENU_CHILD_EXPAND_MODE.SYSTEM) return personal;
-    return text(systemValue).toLowerCase() === "right"
+    const tenant = normalizeUserMenuChildExpandMode(systemValue);
+    return tenant === USER_MENU_CHILD_EXPAND_MODE.SYSTEM
         ? USER_MENU_CHILD_EXPAND_MODE.RIGHT
-        : USER_MENU_CHILD_EXPAND_MODE.DOWN;
+        : tenant;
 }

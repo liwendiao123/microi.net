@@ -18,7 +18,7 @@ export const webgl = {
         rows: 3, //表单组件设置,多行文本框默认3行
         dataJson: {
           gltfPath: new URL('../../assets/demo/gltf/MaterialsVariantsShoe.gltf', import.meta.url).href,//模型路径
-          hdrPath: 'https://static.itdos.com/download/microi/microi.pageengine/demo.hdr',//new URL('../../assets/demo/demo.hdr', import.meta.url).href,//背景路径
+          hdrPath: 'https://file.microi.net/download/microi/microi.pageengine/demo.hdr',//new URL('../../assets/demo/demo.hdr', import.meta.url).href,//背景路径
           variant: 'midnight',//初始变体
         }
       }

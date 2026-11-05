@@ -92,8 +92,11 @@ import _ from "underscore";
 import { ArrowDown } from "@element-plus/icons-vue";
 import { markRaw } from "vue";
 import DiyDataSourceConfig from "./shared/DiyDataSourceConfig.vue";
-import { mergeCurrentSelectOptions, resolveTextSelectValueKey } from "@/utils/select-option-merge";
+import { mergeCurrentSelectOptions, resolveCurrentSelectOption, resolveTextSelectValueKey } from "@/utils/select-option-merge";
 import { ensureFieldDataLoaded } from "./field-data-load-fallback.js";
+
+// Keep request/session fingerprints out of field metadata and serialized forms.
+const selectRemoteContexts = new WeakMap();
 
 export default {
     name: "diy-select",
@@ -109,6 +112,7 @@ export default {
             LastModelValue: this.field?.Component === 'MultipleSelect' ? [] : '',
             FieldAllData: [],
             NeedResetDataSourse: true,
+            selectedValueEpoch: 0,
             _selectDestroyed: false,
             _fieldDataFallbackTimer: null,
             _ArrowDownIcon: markRaw(ArrowDown),
@@ -136,7 +140,7 @@ export default {
     props: {
         modelValue: {
             // 修复：允许接收多种类型，在组件内部标准化
-            type: [String, Number, Object, Array],
+            type: [String, Number, Boolean, Object, Array],
             default: ''
         },
         ModelProps: {},
@@ -151,6 +155,8 @@ export default {
         FieldReadonly: { type: Boolean, default: null },
         TableInEdit: { type: Boolean, default: false },
         TableId: { type: String, default: "" },
+        SysMenuId: { type: String, default: "" },
+        TableChildAuth: { type: Object, default: null },
         DiyFieldList: { type: Array, default: () => [] },
         DiyConfig: {
             type: Object,
@@ -163,7 +169,8 @@ export default {
     watch: {
         modelValue: function (newVal, oldVal) {
             var self = this;
-            if (newVal != oldVal) {
+            if (newVal !== oldVal) {
+                self.selectedValueEpoch++;
                 // 先标准化值
                 const normalizedVal = self.normalizeSelectValue(newVal);
                 if (self._isEmptySelectValue(normalizedVal)) {
@@ -204,7 +211,8 @@ export default {
         },
         ModelProps: function (newVal, oldVal) {
             var self = this;
-            if (newVal != oldVal) {
+            if (newVal !== oldVal) {
+                self.selectedValueEpoch++;
                 // 先标准化值
                 const normalizedVal = self.normalizeSelectValue(newVal);
                 if (self._isEmptySelectValue(normalizedVal)) {
@@ -244,6 +252,10 @@ export default {
         },
         "field.Data": function (newVal, oldVal) {
             var self = this;
+            // Remote searches intentionally retain FieldAllData. That flag must
+            // not suppress refreshing the selected label from new candidates.
+            // This is local display state: no model emits, save or V8 events.
+            self.RefreshSelectedOptionLabels();
             // Element Plus 的 remote 模式不会在选项 label 更新时重算已选标签。
             // 等 el-option 更新后只刷新显示缓存，不清空 ModelValue、不触发 change/V8。
             self.$nextTick(() => {
@@ -303,7 +315,8 @@ export default {
                         var compareVal = (typeof self.ModelValue === 'object' && self.ModelValue !== null && !Array.isArray(self.ModelValue))
                             ? self.ModelValue[saveField] : self.ModelValue;
                         var delData = self.field.Data.find((item) => {
-                            return item[saveField] == compareVal;
+                            return item && !self.DiyCommon.IsNull(item[saveField])
+                                && String(item[saveField]) === String(compareVal);
                         });
                         if (delData) {
                             self.ModelValue = delData;
@@ -417,7 +430,10 @@ export default {
                 } else {
                     var compareVal = (typeof self.ModelValue === 'object' && self.ModelValue !== null && !Array.isArray(self.ModelValue))
                         ? self.ModelValue[saveField] : self.ModelValue;
-                    var found = self.field.Data.find(function(item) { return item[saveField] == compareVal; });
+                    var found = self.field.Data.find(function(item) {
+                        return item && !self.DiyCommon.IsNull(item[saveField])
+                            && String(item[saveField]) === String(compareVal);
+                    });
                     if (found) {
                         self.ModelValue = found;
                     }
@@ -458,6 +474,18 @@ export default {
     },
 
     methods: {
+        RefreshSelectedOptionLabels() {
+            if (this._selectDestroyed || this._isEmptySelectValue(this.ModelValue)) return;
+            if (this.field.Config.DataSource === 'KeyValue') {
+                this.ModelValue = this._normalizeKeyValueValue(this.ModelValue);
+            } else if (this._isObjectDataSource()) {
+                this.ModelValue = this._isMultipleSelectSaveFieldObjectDataSource()
+                    ? this._normalizeMultipleSaveFieldValue(this.ModelValue)
+                    : this._isMultipleSelect()
+                        ? this._normalizeMultipleObjectValue(this.ModelValue)
+                        : resolveCurrentSelectOption(this.ModelValue, this.field.Config, this.field.Data);
+            }
+        },
         EnsureFieldDataLoaded() {
             return ensureFieldDataLoaded({
                 field: this.field,
@@ -649,14 +677,9 @@ export default {
         },
         _normalizeMultipleObjectValue(value) {
             const cfg = this.field.Config || {};
-            const key = cfg.SelectSaveField || cfg.SelectLabel || 'Id';
-            const label = cfg.SelectLabel || key;
             const values = Array.isArray(value) ? value : this._isEmptySelectValue(value) ? [] : [value];
-            return values.filter(item => !this._isEmptySelectValue(item)).map(item => {
-                if (item && typeof item === 'object') return item;
-                return (this.field.Data || []).find(option => option && typeof option === 'object' && option[key] == item)
-                    || { [key]: item, [label]: item };
-            });
+            return values.filter(item => !this._isEmptySelectValue(item))
+                .map(item => resolveCurrentSelectOption(item, cfg, this.field.Data));
         },
         _normalizePlainDataSourceValue(value) {
             var self = this;
@@ -678,6 +701,13 @@ export default {
             if (item && typeof item === "object" && !Array.isArray(item)) {
                 var key = item.Key !== undefined ? item.Key : item.key;
                 var value = item.Value !== undefined ? item.Value : item.value;
+                var found = (Array.isArray(self.field.Data) ? self.field.Data : []).find(function (dataItem) {
+                    if (!dataItem || typeof dataItem !== 'object') return false;
+                    var candidateKey = dataItem.Key !== undefined ? dataItem.Key : dataItem.key;
+                    return !self.DiyCommon.IsNull(key) && !self.DiyCommon.IsNull(candidateKey)
+                        && String(candidateKey) === String(key);
+                });
+                if (found) value = found.Value !== undefined ? found.Value : found.value;
                 return {
                     Key: key !== undefined ? key : "",
                     Value: value !== undefined ? value : (key !== undefined ? key : "")
@@ -687,7 +717,7 @@ export default {
                 var found = self.field.Data.find(function (dataItem) {
                     if (!dataItem || typeof dataItem !== "object") return false;
                     var dataKey = dataItem.Key !== undefined ? dataItem.Key : dataItem.key;
-                    return dataKey == item;
+                    return !self.DiyCommon.IsNull(dataKey) && String(dataKey) === String(item);
                 });
                 if (found) {
                     return {
@@ -829,19 +859,22 @@ export default {
             }
             // 如果已经是对象，确保它存在于field.Data中
             if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
-                self._ensureSelectOption(val);
-                return val;
+                var resolved = resolveCurrentSelectOption(val, self.field.Config, self.field.Data);
+                self._ensureSelectOption(resolved);
+                return resolved;
             }
             // 只处理 SQL/DataSource/ApiEngine 数据源 + 单选 + 存储形式"字段"(Text)
             if (self.field && self.field.Config &&
                 self.field.Config.SelectSaveFormat === "Text" &&
                 self._isObjectDataSource() &&
                 (!self.DiyCommon.IsNull(self.field.Config.SelectLabel) || !self.DiyCommon.IsNull(self.field.Config.SelectSaveField)) &&
-                typeof val === 'string' && val !== '') {
+                ['string', 'number', 'boolean'].includes(typeof val) && val !== '') {
                 var saveField = self.field.Config.SelectSaveField || self.field.Config.SelectLabel;
                 // 先从 field.Data 中查找完整对象
                 if (self.field.Data && self.field.Data.length > 0) {
-                    var found = self.field.Data.find(function(item) { return item[saveField] == val; });
+                    var found = self.field.Data.find(function(item) {
+                        return item && !self.DiyCommon.IsNull(item[saveField]) && String(item[saveField]) === String(val);
+                    });
                     if (found) {
                         return found;
                     }
@@ -879,7 +912,10 @@ export default {
                     option[labelField] = item;
                 }
                 if (self.DiyCommon.IsNull(option[saveField])) return;
-                var exists = self.field.Data.some(function(dataItem) { return dataItem && dataItem[saveField] == option[saveField]; });
+                var exists = self.field.Data.some(function(dataItem) {
+                    return dataItem && !self.DiyCommon.IsNull(dataItem[saveField])
+                        && String(dataItem[saveField]) === String(option[saveField]);
+                });
                 if (!exists) {
                     self.field.Data.push(option);
                 }
@@ -918,6 +954,11 @@ export default {
             }
 
             // 单选模式
+            // The prop may receive persisted JSON after mount (reused forms,
+            // drafts or async loading), not only during initial mounting.
+            if (typeof value === 'string' && /^[\[{]/.test(value.trim())) {
+                try { value = JSON.parse(value); } catch { /* A literal label stays unchanged. */ }
+            }
             // 数组取第一个元素
             if (Array.isArray(value)) {
                 var firstValue = value.find(item => !this._isEmptySelectValue(item));
@@ -1021,6 +1062,7 @@ export default {
         },
         async SelectChange(item, field) {
             var self = this;
+            self.selectedValueEpoch++;
             // KeyValue 数据源特殊处理：ModelValue 和 FormDiyTableModel 都保持完整对象
             // Element Plus 清空单选时可能返回 undefined，必须提交明确空值而非漏掉字段。
             var saveItem = self._isEmptySelectValue(item) ? self._getEmptyModelValue() : item;
@@ -1155,19 +1197,44 @@ export default {
                 }
             }
         },
+        GetSelectRequestContext(field) {
+            const common = this.DiyCommon;
+            const token = common.getToken?.() || '';
+            const claims = common.DecodeJwtPayload?.(token);
+            const config = field.Config || {};
+            // Never persist this identity or attach it to the request body.
+            // A normal renewal with the same session can keep its request.
+            return JSON.stringify([
+                common.GetApiBase?.(), common.GetOsClient?.(), claims?.UserId, claims?.OsClient,
+                claims?.MicroiSessionId || token,
+                this.SysMenuId, this.TableChildAuth || field._TableChildAuth,
+                this.selectedValueEpoch, this.FormDiyTableModel,
+                config.DataSource, config.Sql, config.Api, config.DataSourceId,
+                config.DataSourceApiEngineKey, config.SelectSaveField, config.SelectLabel,
+                config.SelectSaveFormat, this.ApiReplace?.GetDiyFieldSqlData
+            ]);
+        },
         SelectRemoteMethod(query, field) {
             var self = this;
             if (self._selectDestroyed || !field || !field.Config) return;
             query = query == null ? "" : String(query);
             if (field.Config.DataSourceSqlRemote == true)
             {
-                if (field.Config.DataSourceSqlRemoteLoading === true && field._SelectRemoteLastQuery === query) {
+                const requestForm = self.FormDiyTableModel;
+                let requestContext;
+                try { requestContext = self.GetSelectRequestContext(field); }
+                catch { return; } // A non-serializable form cannot safely issue this query.
+                const contexts = selectRemoteContexts.get(field) || {};
+                if (field.Config.DataSourceSqlRemoteLoading === true && field._SelectRemoteLastQuery === query
+                    && contexts.last === requestContext) {
                     return;
                 }
-                if (field._SelectRemoteLoadedQuery === query) {
+                if (field._SelectRemoteLoadedQuery === query && contexts.loaded === requestContext) {
                     return;
                 }
                 field._SelectRemoteLastQuery = query;
+                contexts.last = requestContext;
+                selectRemoteContexts.set(field, contexts);
                 field._SelectRemoteRequestId = (field._SelectRemoteRequestId || 0) + 1;
                 var requestId = field._SelectRemoteRequestId;
                 field.Config.DataSourceSqlRemoteLoading = true;
@@ -1205,6 +1272,11 @@ export default {
                     if (self._selectDestroyed) return;
                     if (requestId !== field._SelectRemoteRequestId) return;
                     try {
+                        if (self.field !== field || self.FormDiyTableModel !== requestForm) return;
+                        let currentContext;
+                        try { currentContext = self.GetSelectRequestContext(field); }
+                        catch { return; }
+                        if (currentContext !== requestContext) return;
                         self.NeedResetDataSourse = false;
                         // zhy：远程接口控制当前可选数据范围，仅补回表单已保存或当前已选的数据，
                         // zhy：避免查看、编辑历史记录时关联值显示为空，同时不扩大接口授权范围。
@@ -1224,6 +1296,7 @@ export default {
                         }
                         if (markLoaded !== false) {
                             field._SelectRemoteLoadedQuery = query;
+                            contexts.loaded = requestContext;
                         }
                     } finally {
                         field.Config.DataSourceSqlRemoteLoading = false;

@@ -128,7 +128,24 @@ test("official CDN refresh accepts current tenant and legacy DNS credentials but
     { AlidnsKeyId: "old-id", AlidnsKeySecret: "old-secret" });
   assert.equal(partial.Code, 0);
   assert.match(partial.Msg, /不成对/);
-  assert.match(source, /fileServer === "https:\/\/static\.itdos\.com"\) return credentials/);
+});
+
+test("current and historical official CDN hosts cannot silently skip credentials while custom storage remains compatible", () => {
+  for (const FileServer of ['https://file.microi.net', 'https://file.microi.net/public-prefix', 'https://FILE.MICROI.NET:443',
+    'https://static.itdos.com', 'http://file.microi.net', 'https://storage.example/public', 'https://file.microi.net.example/public']) {
+    const context = { V8: { SysConfig: { FileServer } } };
+    vm.runInNewContext(`
+      function text(value) { return value == null ? '' : String(value); }
+      function ok(Data) { return {Code:1,Data}; }
+      function fail(Msg) { return {Code:0,Msg}; }
+      function aliyunCdnCredentials() { return fail('missing fixture credentials'); }
+      ${extractFunction('refreshStableCdnPaths')}
+      result = refreshStableCdnPaths([]);
+    `, context);
+    const official = /^https?:\/\/(?:file\.microi\.net|static\.itdos\.com)(?::[0-9]+)?(?:\/|$)/i.test(FileServer);
+    assert.equal(context.result.Code, official ? 0 : 1, FileServer);
+    if (!official) assert.equal(context.result.Data.Skipped, true);
+  }
 });
 
 test("published entry injects the current tenant runtime context before application scripts", () => {

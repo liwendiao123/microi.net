@@ -13,7 +13,7 @@ export const video = {
       sort: 0,
       label: '视频地址',
       type: 'input',
-      value: 'https://static.itdos.com/download/microi/microi.pageengine/demo.mp4',//new URL('../../assets/demo/demo.mp4', import.meta.url).href,
+      value: 'https://file.microi.net/download/microi/microi.pageengine/demo.mp4',//new URL('../../assets/demo/demo.mp4', import.meta.url).href,
     },
     {
       sort: 1,

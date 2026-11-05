@@ -1,0 +1,92 @@
+{
+  "Provenance": {
+    "ApiBase": "https://api.microi.net",
+    "OsClient": "iTdos",
+    "CapturedAtUtc": "2026-11-05T08:53:24.040Z",
+    "SerializedExportSha256": "117ba1ea14b9ec4c4e9dfb9e6bc08c5dec3e2dd26cd75315d50d2928a99cfda8"
+  },
+  "DiyTables": [
+    {
+      "Id": "32c49fd3-54e9-4bb3-b9aa-cb9ea6032653",
+      "Name": "diy_field"
+    },
+    {
+      "Id": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Name": "diy_table"
+    }
+  ],
+  "DiyFields": [
+    {
+      "TableName": "diy_table",
+      "AppVisible": 1,
+      "Type": "varchar(20)",
+      "Name": "FieldDescriptionMode",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 150,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\"}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Radio",
+      "Description": "未配置或空值默认直接显示；图标提示在字段标题旁支持悬停、键盘聚焦和窄屏点击。不改变布局组件自身说明。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"inline\",\"Value\":\"直接显示\"},{\"Key\":\"tooltip\",\"Value\":\"图标提示\"}]",
+      "Sort": 2350,
+      "NotEmpty": 0,
+      "Label": "字段说明模式",
+      "Id": "01M6NEGZCAD6GP6V1QAAX5BNW6",
+      "CreateTime": "2026-11-05 16:52:11"
+    },
+    {
+      "TableName": "diy_field",
+      "AppVisible": 1,
+      "Type": "varchar(20)",
+      "Name": "TableAlign",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 140,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\"}",
+      "TableId": "32c49fd3-54e9-4bb3-b9aa-cb9ea6032653",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Radio",
+      "Description": "自动按控件语义：文本、日期、选项、部门、自动编号左对齐，数字右对齐，布尔与视觉控件居中；可显式覆盖。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"auto\",\"Value\":\"自动\"},{\"Key\":\"left\",\"Value\":\"左对齐\"},{\"Key\":\"center\",\"Value\":\"居中\"},{\"Key\":\"right\",\"Value\":\"右对齐\"}]",
+      "Sort": 1850,
+      "NotEmpty": 0,
+      "Label": "表格对齐",
+      "Id": "01M6NEFW30CXAH988GFC96Z236",
+      "CreateTime": "2026-11-05 16:51:35"
+    }
+  ],
+  "PhysicalColumns": [
+    {
+      "TABLE_NAME": "diy_field",
+      "COLUMN_NAME": "TableAlign",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "表格对齐",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 44
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "FieldDescriptionMode",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "字段说明模式",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 85
+    }
+  ]
+}

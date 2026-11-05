@@ -1,10 +1,8 @@
 /* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1
- * 租户上传返回扩展：仅首次安装创建，官方升级不会覆盖本接口。
- * 在此扩展返回属性；文件访问权限与租户隔离仍由平台校验。
- * 示例：var result = JSON.parse(JSON.stringify(V8.Param.Result));
- * var rows = Array.isArray(result.Data) ? result.Data : [result.Data];
- * rows.forEach(function (row) { row.BusinessTag = 'example'; });
- * return { Code: 1, UploadResult: result };
+ * 【租户个性化接口：官方升级不会覆盖】
+ * 所属官方应用：系统设置
+ * ApiEngineKey：platform-hdfs-upload-hook
+ * 此接口仅在首次安装时创建，之后归当前租户维护；官方更新或重新安装不得覆盖。
  */
 
 /*

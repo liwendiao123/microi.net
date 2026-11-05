@@ -66,6 +66,7 @@ namespace Microi.net
 		private string _FormOpenType;
 		private string _FormOpenWidth;
 		private string _FormLabelPosition;
+		private string _FieldDescriptionMode;
 		private string _FieldBorder;
 		private string _InFormV8;
 		private string _OutFormV8;
@@ -393,6 +394,13 @@ namespace Microi.net
 		/// <summary>
 		/// 
 		/// </summary>
+		[Field("FieldDescriptionMode")]
+		public string FieldDescriptionMode
+		{
+			get { return _FieldDescriptionMode; }
+			set { this.OnPropertyValueChange("FieldDescriptionMode"); this._FieldDescriptionMode = value; }
+		}
+		/// <summary>字段边框样式。</summary>
 		[Field("FieldBorder")]
 		public string FieldBorder
 		{
@@ -953,6 +961,7 @@ namespace Microi.net
 				_.FormOpenType,
 				_.FormOpenWidth,
 				_.FormLabelPosition,
+				_.FieldDescriptionMode,
 				_.FieldBorder,
 				_.InFormV8,
 				_.OutFormV8,
@@ -1030,6 +1039,7 @@ namespace Microi.net
 				this._FormOpenType,
 				this._FormOpenWidth,
 				this._FormLabelPosition,
+				this._FieldDescriptionMode,
 				this._FieldBorder,
 				this._InFormV8,
 				this._OutFormV8,
@@ -1193,6 +1203,7 @@ namespace Microi.net
 			/// 
 			/// </summary>
 			public readonly static Field FormLabelPosition = new Field("FormLabelPosition", "diy_table", "");
+			public readonly static Field FieldDescriptionMode = new Field("FieldDescriptionMode", "diy_table", "字段说明显示模式");
             /// <summary>
 			/// 
 			/// </summary>

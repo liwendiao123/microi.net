@@ -86,7 +86,12 @@ if (!V8.Form.Name) return { Code: 0, Msg: '名称不能为空' };
 ## 字段属性
 
 常用持久化属性包括 `Visible`、`AppVisible`、`NotEmpty`、`Readonly`、`Data`、
-`Config`、`FormWidth`、`TableWidth`、`Tab`、角色绑定和前端事件代码。
+`Config`、`FormWidth`、`TableWidth`、`TableAlign`、`Tab`、角色绑定和前端事件代码。
+
+`TableAlign` 是 `diy_field` 顶层属性，值 `auto/left/center/right`，空/null 按控件类型自动；
+不能放进 `Config`。说明显示模式是 `diy_table.FieldDescriptionMode=inline/tooltip`，空/null
+保持 inline；模式作用于普通字段 Description，不覆盖布局控件自己的说明。具体默认与 MCP 参数见
+`../SKILL.md` 的“列对齐与字段说明模式”。
 
 - 除非明确隐藏，`Visible=1`、`AppVisible=1`。
 - 角色绑定只缩小界面可见性，不能代替服务器数据权限。

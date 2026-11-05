@@ -8,6 +8,8 @@ import { bindManifestExecutionClient, ManifestContextStore, type ManifestContext
 import { validateManifestDeclarations } from './manifest-preflight.js';
 import { FORM_COMPONENTS, DATE_VALUE_KINDS, formComponentCatalog, parseFieldConfig, validateFieldQuality, buildAutoFill } from './form-generation-quality.js';
 import { resolveMenuIconClass } from './menu-icons.js';
+import { fieldDescriptionModeValue, FORM_PRESENTATION_METADATA, tableAlignValue } from './form-presentation.js';
+import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
 
 type JsonRecord = Record<string, unknown>;
 type ToolContent = { type: 'text'; text: string };
@@ -1659,6 +1661,7 @@ export function buildPlan(manifest: JsonRecord): { plan: string[]; errors: strin
     const name = getString(table, 'name', 'Name');
     if (!name) errors.push(`tables[${tableIndex}].name 不能为空`);
     validateTableV8Limit(table, `tables[${tableIndex}]`, errors, warnings);
+    try { fieldDescriptionModeValue(table); } catch (error) { errors.push(`tables[${tableIndex}]: ${(error as Error).message}`); }
     const readPrimary = getValue(table, 'readPrimary', 'ReadPrimary');
     if (readPrimary !== undefined && readPrimary !== null && readPrimary !== 0 && readPrimary !== 1)
       errors.push(`tables[${tableIndex}].readPrimary 必须是 null、0 或 1`);
@@ -2588,6 +2591,8 @@ async function validateSystemWithBanner(client: MicroiClient, manifest: JsonReco
         ...buildDefaultFormBanner(table),
         ...(getValue(table, 'readPrimary', 'ReadPrimary') !== undefined
           ? { ReadPrimary: getValue(table, 'readPrimary', 'ReadPrimary') } : {}),
+        ...(fieldDescriptionModeValue(table) !== undefined
+          ? { FieldDescriptionMode: fieldDescriptionModeValue(table) } : {}),
       },
     }));
     const fields = [...new Set(batch.flatMap(item => Object.keys(item.patch)))];
@@ -2661,7 +2666,7 @@ async function validatePersistedFieldConfiguration(client: MicroiClient, manifes
   };
   for (const table of getArray(manifest, 'tables', 'Tables')) {
     const expected = getArray(table, 'fields', 'Fields').map(field => ({ field, prepared: preparedManifestField(field) }))
-      .filter(item => item.prepared.config || item.prepared.v8Code !== undefined || isManifestRelationField(item.field));
+      .filter(item => item.prepared.config || item.prepared.v8Code !== undefined || isManifestRelationField(item.field) || tableAlignValue(item.field) !== undefined);
     if (!expected.length) continue;
     const tableName = getString(table, 'name', 'Name');
     let rows: JsonRecord[];
@@ -2674,6 +2679,8 @@ async function validatePersistedFieldConfiguration(client: MicroiClient, manifes
       const name = getString(item.field, 'name', 'Name');
       const matched = rows.filter(row => getString(row, 'Name').toLowerCase() === name.toLowerCase());
       if (matched.length !== 1) { errors.push(`表 ${tableName} 字段 ${name} 的配置回读记录不唯一或缺失`); continue; }
+      const alignment = tableAlignValue(item.field);
+      if (alignment !== undefined && (!Object.hasOwn(matched[0], 'TableAlign') || matched[0].TableAlign !== alignment)) errors.push(`表 ${tableName} 字段 ${name} 的 TableAlign 回读不一致`);
       let actual: JsonRecord;
       try { actual = parseFieldConfig(matched[0].Config); } catch { errors.push(`表 ${tableName} 字段 ${name} 的 Config 不是合法对象`); continue; }
       let expectedConfig = item.prepared.config;
@@ -3075,6 +3082,8 @@ function manifestFieldPayload(
   }) as Parameters<MicroiClient['addField']>[0];
   // 通用 compactObject 会略过空字符串，但字段事件的显式空串代表清空，必须保留。
   if (prepared.v8Code !== undefined) payload.V8Code = prepared.v8Code;
+  const alignment = tableAlignValue(field);
+  if (alignment !== undefined) payload.TableAlign = alignment as string | null;
   return payload;
 }
 
@@ -3287,6 +3296,7 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
     },
     naturalFieldKeys: {
       tables: {
+        fieldDescriptionMode: FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description,
         tabs: 'diy_table.Tabs form groups. When omitted and the table has more than 12 business fields, generator creates Basic/Contact/Business/Attachment/Extra tabs and assigns empty field tab values.',
         formBanner: 'diy_table 的 Banner 语义配置，使用 enabled/titleField/subtitleField/imageField/icon/backgroundField/tagFields/metrics，不写 sys_menu。省略时按真实类型推断业务标题、客户或项目副标题、首个图片、最多3个标签和3个业务指标。字段绑定显式空字符串表示不绑定，省略/null 才允许推断；空字符串优先于旧大小写别名。Id/排序/启用/状态/版本/本页数量不得充当指标。TableChild 可省略 metrics，由运行时按完整授权子表统计；显式 [] 关闭推断。跨表指标支持 ApiEngineKey + ValuePath + ParamMap + RefreshSeconds。',
         column: 'Form column count. Omit to use 2 columns for generated systems unless the user asks for a single-column form.',
@@ -3297,9 +3307,11 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
         readPrimary: 'null/0 keeps the existing read replica default; 1 routes native rows/count/sum/tree/export to this table database writer. Omit to preserve existing metadata. Explicit DbTrans remains unchanged and may retain an older RR snapshot. Requires the backend capability and official form-engine ReadPrimary field.',
       },
       engines: {
+        sqlSecurity: BUSINESS_SQL_SECURITY,
         v8Limit: 'Default false. false means no Jint per-execution budget; true applies this engine\'s configured timeout, statement, allocation and recursion limits. Omit to preserve an existing engine setting during upsert.',
       },
       fields: {
+        tableAlign: FORM_PRESENTATION_METADATA.field.TableAlign.description,
         configuration: '先用 microi_get_form_component_catalog 查询全部当前控件或一个控件的 Config 路径/设计器选项。使用 microi_build_field_config 构建配置；不要只生成 Component 而遗漏数据源、关联映射、格式与边界。',
         valueKind: '可选日期语义 date/datetime/time/monthDay/month/year；必须配 DateTime，未配置 DateTimeType 时按语义补齐。monthDay 使用 MM-dd（前端格式 MM-DD，保存 11-04）；time 使用 HH:mm 或 HH:mm:ss。',
         v8Code: '字段值变更 JavaScript，生成时同步写入 V8Code 与 Config.V8Code；既有事件冲突须先合并，不自动覆盖。',
@@ -3343,6 +3355,7 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
       'Put business logic in API engines and call them from menu button V8Code.',
       'For workflow manifests, include exactly one start node, at least one end node, valid FromNodeId/ToNodeId lines, and stable LineName values in the form "{from node} 到 {to node}".',
       'For multi-route workflow nodes, generate LineValueV8 with the visual condition marker and prefer assigning V8.NextNodeId; then call microi_check_workflow_package and microi_test_workflow_condition before microi_save_workflow_package.',
+      BUSINESS_SQL_SECURITY,
       'Use parameterized V8.Db SQL or V8.FormEngine CRUD in engine/event code.',
       'Interface engines use positive v8Limit semantics: false/default means no Jint per-execution budget; true enables the configured limits. Process resident-memory, cancellation, concurrency, permissions and database protections remain active in both modes.',
       'Leave diy_field.FormWidth null/omitted for normal fields; use formWidth: 24 only for full-row controls such as CodeEditor, Textarea, RichText, upload, TableChild, map/layout/custom components.',
@@ -3583,6 +3596,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
             Tabs: stringifyConfig(table.tabs ?? table.Tabs ?? tableLayout.tabs),
             IsTree: getNumber(table, 'isTree', 'IsTree'),
             ReadPrimary: getValue(table, 'readPrimary', 'ReadPrimary') as number | null | undefined,
+            FieldDescriptionMode: fieldDescriptionModeValue(table) as string | null | undefined,
             Column: getNumber(table, 'column', 'Column') ?? tableLayout.column ?? 2,
             FormOpenType: formOpen.type,
             FormOpenWidth: formOpen.width,

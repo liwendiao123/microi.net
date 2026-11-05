@@ -45,6 +45,7 @@ namespace Microi.net
 		private string _Config;
 		private int? _FormWidth;
 		private int? _TableWidth;
+		private string _TableAlign;
 		private string _DefaultValue;
 		private int _Unique;
 		private string _BindRole;
@@ -376,6 +377,13 @@ namespace Microi.net
 		/// <summary>
 		/// 
 		/// </summary>
+		[Field("TableAlign")]
+		public string TableAlign
+		{
+			get { return _TableAlign; }
+			set { this.OnPropertyValueChange("TableAlign"); this._TableAlign = value; }
+		}
+		/// <summary>字段默认值。</summary>
 		[Field("DefaultValue")]
 		public string DefaultValue
 		{
@@ -597,6 +605,7 @@ namespace Microi.net
 				_.Config,
 				_.FormWidth,
 				_.TableWidth,
+				_.TableAlign,
 				_.DefaultValue,
 				_.Unique,
 				_.BindRole,
@@ -643,6 +652,7 @@ namespace Microi.net
 				this._Config,
 				this._FormWidth,
 				this._TableWidth,
+				this._TableAlign,
 				this._DefaultValue,
 				this._Unique,
 				this._BindRole,
@@ -772,6 +782,7 @@ namespace Microi.net
 			/// 
 			/// </summary>
 			public readonly static Field TableWidth = new Field("TableWidth", "diy_field", "");
+			public readonly static Field TableAlign = new Field("TableAlign", "diy_field", "列表单元格对齐");
             /// <summary>
 			/// 
 			/// </summary>

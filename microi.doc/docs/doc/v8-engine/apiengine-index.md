@@ -17,6 +17,14 @@
 ## 更多平台内置接口引擎详见
 [https://web.microi.net/#/api-engine](https://web.microi.net/#/api-engine)
 
+## 业务接口参数与 SQL 边界
+
+AI 生成接口引擎时，前端只提交经过白名单校验的业务值或有限 `queryKey`，由服务端选择固定查询。
+禁止接收 `sql/query/rawSql/SqlWhere/orderBy` 等任何别名、嵌套或编码的 SQL 正文/结构并执行；
+只改参数名、限制 SELECT、只读连接、管理员登录或为值绑定参数均不能让它安全。
+服务端仍可使用 `V8.FormEngine + _Where` 或可信固定 SQL + `.AddInParameter()`。
+权限、租户与数据范围必须由服务端校验，详见[平台安全基线](../more/security#业务接口-sql-来源边界)。
+
 ## 日期相关处理
 
 >* 在【系统设置】->【开发配置】->【全局前端V8引擎、全局服务器端V8引擎】增加【DateFormat、DateAdd、DateNow】相关函数

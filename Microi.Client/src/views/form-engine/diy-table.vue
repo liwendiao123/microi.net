@@ -681,6 +681,8 @@
                             :label="field.Label"
                             :width="GetTableColumnWidth(field, fieldIndex)"
                             :min-width="GetTableColumnMinWidth(field, fieldIndex)"
+                            :align="GetTableColumnAlign(field)"
+                            header-align="left"
                             :class-name="GetColClassName(field)"
                             :fixed="ColIsFixed(field.Id)"
                             show-overflow-tooltip
@@ -727,9 +729,9 @@
                                                 <span v-else>{{ GetPresentationFieldValue(scope.row, lineField) }}</span>
                                             </div>
                                         </div>
-                                        <div v-if="GetListColumnTrailingFields(field).length" class="module-composite-trailing">
+                                        <div v-if="GetVisibleListColumnTrailingFields(field, scope.row).length" class="module-composite-trailing">
                                             <template
-                                                v-for="trailingField in GetListColumnTrailingFields(field)"
+                                                v-for="trailingField in GetVisibleListColumnTrailingFields(field, scope.row)"
                                                 :key="'trailing-' + field.Id + '-' + trailingField.Id"
                                             >
                                                 <!-- 模板结果已经自带完整视觉，避免再包一层胶囊或重复图标。 -->

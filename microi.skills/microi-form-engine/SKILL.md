@@ -72,6 +72,22 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
   普通身份真实 Rows/Count/SUM/Tree/Export 与撤权边界；离线会话选择测试不能冒充复制延迟
   或七种数据库实机测试。所有新普通表字段保持可空，不把已有表批量设为主库。
 
+## 列对齐与字段说明模式
+
+- 表格单元格对齐持久化为顶层 `diy_field.TableAlign`，值为 `auto/left/center/right`。
+  省略不改已有值，`null/''/auto` 采用类型感知默认：文本、日期、Select、部门及 AutoNumber
+  左对齐，NumberText 右对齐，布尔/视觉控件居中；未知控件再参考真实物理数值/布尔类型。
+  显式配置优先；模块复合列 `ViewSchema.Layout.List.Columns[].Align` 保持独立优先，不混写 Config。
+- 普通字段说明由顶层 `diy_table.FieldDescriptionMode` 统一配置：`inline`（空/null 的兼容默认）
+  直接显示灰字；`tooltip` 在 Label 旁显示可聚焦的感叹号图标，支持悬停、键盘焦点及窄屏点击。
+  不改变 CollapseGroup/Tabs 等布局控件自身的说明，也不改变任何校验和权限。
+- 标准 MCP `microi_add_field/microi_update_field/microi_update_field_list` 使用 `tableAlign`，
+  `microi_create_table/microi_update_table` 使用 `fieldDescriptionMode`；Manifest 分别写
+  `tables[].fields[].tableAlign` 与 `tables[].fieldDescriptionMode`。未知枚举写前拒绝。
+  `microi_get_form_component_catalog` 同时返回 `metadataProperties`，它们是顶层元数据而非控件 Config。
+- 先配套升级前后端与表单引擎官方应用，再回读真实配置、刷新缓存，验证列表/分组表头/行内编辑
+  及 Add/Edit/View、多列 Label、键盘与移动端。MCP 成功或配置回读不等于旧客户端已支持。
+
 ## 上传字段配置（AI 生成时强制）
 
 - `Config.FileUpload.MediaType` 明确指定 `file/image/video`，缺省为 `file`。设计器【媒体类型】

@@ -150,8 +150,18 @@ Secret 只通过租户管理员专用端点写入租户绑定的认证密文。�
 - 没有字段上下文的普通上传默认保持私有安全目录；管理员可在普通 `sys_config.HdfsUploadRules` 按可信角色授予业务目录（含有界 glob）与明确公有权限。必须先拒绝实际路径中的通配符、穿越和平台保留目录，再做模式匹配；通配符不是匿名/跨租户/发布授权。微信待审图片、头像、裁剪/压缩原图等更强规则继续优先。测试同时证明公有字段/目录可用、私有请求/伪造上下文/保留目录不可绕过。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-security-002 sha256=fdc1cbd297d141bfef8e9e0ee58a972410ffc9b6b778b217b5610f86139f514c -->
+<!-- microi-progressive:chunk id=v8-security-002 sha256=4fbec4fff91a887a9daa2386d60375e5b411e51fd305a3d89086bc4619231144 -->
 ## 1. 防 SQL 注入
+
+### SQL 来源与执行结构边界
+
+业务接口引擎禁止接收前端 SQL 并执行。SQL 正文、表列、WHERE/JOIN/ORDER BY、运算符和
+存储过程名必须来自可信服务端固定代码或白名单定义；前端仅传业务值或有限 `queryKey`。
+禁止把 `V8.Param`、Header、URL/Form/JSON、`_RawBody` 的整段或片段经 `sql/query/rawSql/SqlWhere`
+等别名、嵌套对象、编码解码、间接变量或跨引擎转发后执行。不能仅封禁一个参数名。
+`.AddInParameter` 只绑定值，不能保护客户端控制的 SQL 正文；“仅 SELECT”、关键字正则、
+只读连接或管理员登录也不能替代来源校验。受权设计期元数据与独立数据库管理 MCP 仍遵守
+其控制面权限，不变成普通业务 SQL 代理。安全示例与负例验收见 `../v8-sql-query/SKILL.md`。
 
 ### 必须：参数化查询
 

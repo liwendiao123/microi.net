@@ -14,7 +14,7 @@ const source = key => fs.readFileSync(path.join(task, eng, key + '.js'), 'utf8')
 const overlay = source;
 const clone = x => JSON.parse(JSON.stringify(x));
 const objectKey = 'openclaw/chromium/chrome-win64-137.0.7151.68.zip';
-const origin = 'https://hub.microi.net:1120', selector = 'https://api.itdos.com/apiengine/mci-file-resource-chromium-download--OsClient--iTdos--';
+const origin = 'https://hub.microi.net:1120', selector = 'https://api.microi.net/apiengine/mci-file-resource-chromium-download--OsClient--iTdos--';
 const authority = { Contract:'ChromiumThreeOriginBinding/1',Platform:'win64', Tenant:'itdos', ObjectKey:objectKey, PublicBucket:'itdos',
     PrimaryBase:'https://file.microi.net', BackupOrigin:origin, FallbackUrl:'https://itdos.oss-cn-beijing.aliyuncs.com/'+objectKey, Size:171282620,
     VerifiedSha256:'a'.repeat(64), SourceRevision:'b'.repeat(64), TargetConfigHash:'c'.repeat(64), OriginRulesHash:sha('[]'), PrimaryRulesHash:sha('[]'), EvidenceSha256:'d'.repeat(64) };
@@ -29,6 +29,7 @@ function fixtureAuthority(p){const a=clone(authority);a.Platform=p;a.ObjectKey=o
 function fixtureNative(p){const r=native(),a=fixtureAuthority(p);r.Data.Routes[0].ObjectKey=a.ObjectKey;r.Data.Routes[0].VerifiedSize=a.Size;r.Data.Routes[0].Url=target.replace('/'+objectKey,'/'+a.ObjectKey);return r;}
 function bind(code,a=authority){const all=Object.fromEntries(platforms.map(p=>[p,p==='win64'?a:fixtureAuthority(p)]));const which=code.match(/var chromiumPlatform = '([^']+)'/)?.[1]||'win64';return code.replace('var chromiumAuthority = null; // CHROMIUM_THREE_AUTHORITY_BINDING_V1','var chromiumAuthority = '+JSON.stringify(all[which])+'; // CHROMIUM_THREE_AUTHORITY_BINDING_V1').replace('var chromiumAuthorities = null; // CHROMIUM_THREE_AUTHORITIES_BINDING_V1','var chromiumAuthorities = '+JSON.stringify(all)+'; // CHROMIUM_THREE_AUTHORITIES_BINDING_V1');}
 function setup(options={}) {
+    options = { domain: 'file.microi.net', ...options };
     const db={mci_cdn_operation:new Map(),mci_cdn_setting:new Map()}, calls=[], events=[];
     let configs=clone(options.configs||[]), nextId=100, writes=0, throwAfterCloud=false, nativeResult=native(), nativeByPlatform=Object.fromEntries(platforms.filter(p=>p!=='win64').map(p=>[p,fixtureNative(p)])), admin=options.admin!==false;
     const lease={owner:'',until:0};
@@ -259,9 +260,19 @@ test('rollback and sibling ownership reject legacy Succeeded row without direct 
 
 
 test('MCP host route metadata stays inert while arbitrary cloud arguments remain denied',()=>{
- const s=setup(),q={Action:'ChromiumRedirectRead',Provider:'aliyun',Domain:'static.itdos.com',Platform:'win64',ApiEngineKey:'mci-cdn-aliyun',ApiAddress:'/apiengine/mci-cdn-aliyun',_InvokeType:'Server',_Lang:'cn'};
+ const s=setup({domain:'static.itdos.com'}),q={Action:'ChromiumRedirectRead',Provider:'aliyun',Domain:'static.itdos.com',Platform:'win64',ApiEngineKey:'mci-cdn-aliyun',ApiAddress:'/apiengine/mci-cdn-aliyun',_InvokeType:'Server',_Lang:'cn'};
  assert.equal(s.run('mci-cdn-aliyun',q).Code,1);
  assert.equal(s.run('mci-cdn-aliyun',{...q,Url:'https://example.invalid/'}).Code,0);
+ assert.equal(s.writes,0);
+});
+
+test('legacy exact official redirects remain recognizable while new plans use the current API',()=>{
+ const legacy=config('host_redirect',{regex:'^/openclaw/chromium/chrome-win64-137\\.0\\.7151\\.68\\.zip$',replacement:selector.replace('api.microi.net','api.itdos.com'),flag:'redirect',rewrite_method:'302',sequence:'1'});
+ const s=setup({domain:'static.itdos.com',configs:[legacy]});
+ const r=s.run('mci-cdn-aliyun',{Action:'ChromiumRedirectRead',Provider:'aliyun',Domain:'static.itdos.com',Platform:'win64'});
+ assert.equal(r.Code,1,r.Msg);
+ assert.equal(r.Data.OwnedRule.Exact,true);
+ assert.equal(r.Data.FixedReplacement,selector);
  assert.equal(s.writes,0);
 });
 
@@ -281,7 +292,7 @@ for(const p of platforms)test('primary domain exact '+p+' redirect uses durable 
 });
 test('same path on another domain cannot borrow operation ownership or widen target',()=>{
  const s=setup(),r=submit(s,preview(s).Data),row=s.db.mci_cdn_operation.get(r.Data.Id);
- row.Domain='file.microi.net';
+ row.Domain='static.itdos.com';
  assert.equal(preview(s,'RemoveChromiumRedirect',{OriginalOperationId:r.Data.Id}).Code,0);
  for(const d of ['file.itdos.com','example.com','FILE.microi.net','file.microi.net:443','file.microi.net/path'])
   assert.equal(preview(s,'InstallChromiumRedirect',{Domain:d}).Code,0);

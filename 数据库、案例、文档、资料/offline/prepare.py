@@ -353,7 +353,7 @@ def main():
     if not re.search(r'^' + sha(compose) + r'\s+\*?docker-compose-linux-x86_64$', sums.read_text(), re.M):
         raise ValueError('Docker Compose 官方摘要不匹配')
     shutil.copyfile(docker, package / 'runtime/docker.tgz'); shutil.copyfile(compose, package / 'runtime/docker-compose'); shutil.copyfile(runtime, package / 'runtime/tools.tar.gz')
-    sql = fetch('https://static.itdos.com/install/microi_empty_mysql57.sql.zip', cache / 'microi_empty_mysql57.sql.zip')
+    sql = fetch('https://file.microi.net/install/microi_empty_mysql57.sql.zip', cache / 'microi_empty_mysql57.sql.zip')
     with zipfile.ZipFile(sql) as archive:
         if len(archive.infolist()) != 1 or archive.testzip() is not None or not archive.namelist()[0].lower().endswith('.sql'):
             raise ValueError('官方数据库 ZIP 无效')

@@ -353,6 +353,8 @@ namespace Microi.net
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string FormLabelPosition { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string FieldDescriptionMode { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string FormOpenType { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string FormArticle { get; set; }
@@ -691,6 +693,8 @@ namespace Microi.net
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _FormLabelPosition { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string _FieldDescriptionMode { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _FormOpenType { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _FormArticle { get; set; }
@@ -943,6 +947,8 @@ namespace Microi.net
         public string Config { get; set; }
         public int? FormWidth { get; set; }
         public int? TableWidth { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string TableAlign { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string DefaultValue { get; set; }
 

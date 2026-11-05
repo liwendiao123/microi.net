@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: ai_app_build
- * Version: v1.7.1
+ * Version: v1.7.2
  * Function:
  * - AI 应用历史发布兼容与固定最新版 CDN 精确刷新
  */
@@ -274,9 +274,11 @@ function refreshStableCdnPaths(paths, allowMutableAssets) {
   var fileServer = "";
   try { fileServer = text(V8.SysConfig && V8.SysConfig.FileServer).replace(/\/+$/, ""); } catch (e) {}
   if (!/^https?:\/\//i.test(fileServer)) return ok({ Skipped: true, Reason: "FileServer不是HTTP CDN地址" });
+  var officialCdn = /^https?:\/\/(?:file\.microi\.net|static\.itdos\.com)(?::[0-9]+)?(?:\/|$)/i.test(fileServer);
+  if (officialCdn && !/^https:\/\//i.test(fileServer)) return fail("官方 CDN 必须使用 HTTPS");
   var credentials = aliyunCdnCredentials();
   if (!credentials || credentials.Code !== 1) {
-    if (fileServer === "https://static.itdos.com") return credentials || fail("官方 CDN 凭据不可用");
+    if (officialCdn) return credentials || fail("官方 CDN 凭据不可用");
     return ok({ Skipped: true, Reason: "当前租户未配置阿里云 CDN 凭据" });
   }
   var accessKeyId = credentials.Data.Id;

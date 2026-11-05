@@ -41,4 +41,3 @@ var policyResult = V8.FormEngine.GetTableData('mci_platform_reminder', {
 var licensePolicy = null;
 try { if (Number(policyResult.Code) === 1 && policyResult.Data && policyResult.Data.length) licensePolicy = JSON.parse(policyResult.Data[0].RuleJson); } catch (_) { }
 return { Code: 1, Data: output, DataAppend: { ProtocolVersion: 2, LicenseExpiryPolicy: licensePolicy } };
-

@@ -1408,6 +1408,12 @@ var userName = V8.CurrentUser.Name;
 ## 数据库对象 V8.Db
 >* 数据库访问对象，支持Dos.ORM、SqlSugar切换
 >* `FromSql` 只传 SQL 字符串；动态值请使用 `.AddInParameter("@p0", value)` 链式绑定，不要写 `FromSql(sql, value)`。
+
+业务接口引擎禁止执行前端传来的 SQL 正文或片段，包括改名、嵌套、编码后传入的表名、列名、
+WHERE/JOIN/ORDER BY、运算符和存储过程名。前端只传业务值或有限 `queryKey`；服务端选择
+固定 SQL，再绑定值，并校验本人/租户/业务范围。`.AddInParameter()` 不能保护不可信的 SQL 正文。
+合法服务端参数化查询和受权设计期配置继续支持，详见[业务接口 SQL 边界](../more/security#业务接口-sql-来源边界)。
+
 ```js
 // 查询多条
 var list = V8.Db.FromSql("select Id, Account, Name from sys_user where Status = @p0")

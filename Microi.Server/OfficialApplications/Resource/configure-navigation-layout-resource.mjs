@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const check = process.argv.includes('--check');
@@ -8,13 +8,23 @@ if (process.argv.includes('--sync-base')) throw new Error('共同基线只允许
 const source = fs.readFileSync(path.join(directory, 'platform-user-update-preferences.js'), 'utf8');
 const engineVersion = source.match(/Version:\s*(v[\d.]+)/)?.[1];
 if (!engineVersion) throw new Error('个人偏好接口缺少版本。');
-const content = '新增顶部 + 侧边导航：一级位于顶部，二级复用主题侧栏和收起/展开设置；个人和租户默认可保存 TopSide。个人中心与框架修改密码弹窗使用同一安全流程。';
+const content = '导航未配置时默认顶部 + 侧边导航，菜单子级默认向右展开；同步系统设置字段默认，保留个人跟随系统及已保存的明确偏好。';
 const reports = [];
-for (const name of ['sys_user', 'sys-config', 'saas-engine']) {
+export function reconcileNavigationDefaults(input) {
+    const model = structuredClone(input);
+    for (const field of model.DiyFields || []) {
+        if (String(field.TableName).toLowerCase() !== 'sys_config') continue;
+        if (field.Name === 'NavigationLayout') field.DefaultValue = 'TopSide';
+        if (field.Name === 'MenuChildExpandMode') field.DefaultValue = 'Right';
+    }
+    // 默认值是设计期元数据，不修改 DataSets/配置行或任何用户已有的显式值。
+    return model;
+}
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) for (const name of ['sys_user', 'sys-config', 'saas-engine']) {
     const filename = `app.microi.${name}.json`;
     const file = path.join(directory, filename);
     const before = fs.readFileSync(file, 'utf8');
-    const model = JSON.parse(before);
+    const model = reconcileNavigationDefaults(JSON.parse(before));
     const fields = model.DiyFields.filter(field => field.Name === 'NavigationLayout' && ['sys_user', 'sys_config'].includes(String(field.TableName).toLowerCase()));
     if (!fields.length) throw new Error(`${filename} 缺少 NavigationLayout 元数据，禁止凭空猜测表和字段身份。`);
     for (const field of fields) {
@@ -39,10 +49,10 @@ for (const name of ['sys_user', 'sys-config', 'saas-engine']) {
         parts[parts.length - 1] += 1;
         const version = 'v' + parts.join('.');
         model.PackageInfo.Version = version;
-        model.PackageInfo.ChangeHistory = `2026-10-09 ${version} ${content}\n${model.PackageInfo.ChangeHistory || ''}`;
-        model.PackageInfo.ChangeLog = { Version:version, Title:'导航布局与账号安全入口完善', ChangeType:'Feature', Content:content, ReleaseTime:'2026-10-09 12:00:00' };
+        model.PackageInfo.ChangeHistory = `2026-11-05 ${version} ${content}\n${model.PackageInfo.ChangeHistory || ''}`;
+        model.PackageInfo.ChangeLog = { Version:version, Title:'导航默认布局与展开方式', ChangeType:'Optimize', Content:content, ReleaseTime:'2026-11-05 16:00:00' };
         fs.writeFileSync(file, JSON.stringify(model, null, 2) + '\n');
     }
     reports.push({ file:filename, changed, version:model.PackageInfo.Version, fields:fields.map(field => ({ Id:field.Id, TableName:field.TableName, Name:field.Name })) });
 }
-console.log(JSON.stringify({ check, reports }, null, 2));
+if (reports.length) console.log(JSON.stringify({ check, reports }, null, 2));

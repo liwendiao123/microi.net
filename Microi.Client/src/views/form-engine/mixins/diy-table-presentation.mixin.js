@@ -42,6 +42,16 @@ const MODULE_METRIC_VISUALS = [
     { Tone: "info", Icon: "fas fa-layer-group" }
 ];
 
+const CENTERED_TABLE_COMPONENTS = new Set([
+    "switch", "rate", "progress", "slider", "colorpicker", "fontawesome", "qrcode", "imgupload", "button"
+]);
+const TEXT_TABLE_COMPONENTS = new Set([
+    "text", "guid", "textarea", "datetime", "select", "multipleselect", "radio", "checkbox", "autonumber",
+    "statictext", "html", "richtext", "codeeditor", "jsontable", "fileupload", "autocomplete", "taginput",
+    "transfer", "cascader", "address", "department", "selecttree", "treecheckbox", "opentable", "jointable",
+    "joinform", "tablechild", "map", "maparea", "devcomponent", "divider", "collapsegroup", "tabs", "alert"
+]);
+
 export default {
     data() {
         return {
@@ -406,6 +416,38 @@ export default {
         GetListColumnTrailingFields(field) {
             const config = this.GetListColumnConfig(field);
             return this.ResolvePresentationFields(config?.TrailingFields);
+        },
+        GetVisibleListColumnTrailingFields(field, row) {
+            if (!row) return [];
+            return this.GetListColumnTrailingFields(field).filter((trailingField) => {
+                if (this.isMuban(trailingField, { row })) {
+                    // 模板可生成完整图形；仅过滤空输出，保留其原有显示语义。
+                    return String(row[trailingField.Name + "_TmpEngineResult"] ?? "").trim() !== "";
+                }
+                const rawValue = row[trailingField.AsName || trailingField.Name];
+                if (rawValue == null || (typeof rawValue === "string" && !rawValue.trim())) return false;
+                // 使用既有格式化器处理数组、对象与选项标签，不把 0/false 当空值。
+                return String(this.GetPresentationFieldValue(row, trailingField) ?? "").trim() !== "";
+            });
+        },
+        GetTableColumnAlign(field) {
+            const normalize = value => {
+                const align = String(value ?? "").trim().toLowerCase();
+                return ["left", "center", "right"].includes(align) ? align : "";
+            };
+            const composite = this.GetListColumnConfig(field);
+            // 复合列是独立的多区域布局，保持显式 ViewSchema 对齐及默认左对齐。
+            if (composite) return normalize(composite.Align) || "left";
+            const explicit = normalize(field?.TableAlign);
+            if (explicit) return explicit;
+            const component = String(field?.Component ?? "").toLowerCase();
+            if (component === "numbertext") return "right";
+            if (CENTERED_TABLE_COMPONENTS.has(component)) return "center";
+            if (TEXT_TABLE_COMPONENTS.has(component)) return "left";
+            const type = String(field?.Type ?? "").trim().toLowerCase();
+            if (/^(?:bit|bool|boolean)\b/.test(type)) return "center";
+            return /^(?:tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real|money|smallmoney|number)\b/.test(type)
+                ? "right" : "left";
         },
         GetPresentationFieldValue(row, field) {
             if (!field) return "";

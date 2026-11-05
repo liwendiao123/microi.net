@@ -16,12 +16,12 @@
     {
       "TableName": "diy_field",
       "TableId": "32c49fd3-54e9-4bb3-b9aa-cb9ea6032653",
-      "DDL": "CREATE TABLE IF NOT EXISTS `diy_field` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Code` mediumtext NULL COMMENT '值变更V8事件',\n  `TableName` varchar(255) NULL COMMENT '所属表名',\n  `ComponentWidth` varchar(50) NULL COMMENT '控件宽度',\n  `IsVirtual` int NULL COMMENT '虚拟字段',\n  `FormLabelPosition` varchar(50) NULL COMMENT '标签对齐方式',\n  `AppVisible` int NULL COMMENT '移动端可见',\n  `Remark` mediumtext NULL COMMENT '备注',\n  `FormWidth` int(11) NULL COMMENT '表单占宽',\n  `Tab` varchar(255) NULL COMMENT '所属表单分组',\n  `Type` varchar(255) NULL COMMENT '字段类型',\n  `OsClient` varchar(255) NULL,\n  `Name` varchar(255) NULL COMMENT '字段名',\n  `InTableEdit` int NULL COMMENT '开启表内编辑',\n  `Unique` int NULL COMMENT '是否唯一',\n  `V8TmpEngineTable` mediumtext NULL COMMENT '模板V8引擎（表格）',\n  `Code` varchar(255) NULL,\n  `NameConfirm` int NULL COMMENT '已确认字段名',\n  `TableWidth` int(11) NULL COMMENT '表格占宽',\n  `Config` mediumtext NULL COMMENT '配置',\n  `TableId` varchar(36) NULL COMMENT '所属表Id',\n  `Readonly` int NULL COMMENT '是否只读',\n  `Encrypt` int NULL,\n  `BindRole` mediumtext NULL COMMENT '前端可见角色',\n  `Placeholder` varchar(255) NULL COMMENT '占位文字',\n  `DefaultValue` varchar(255) NULL COMMENT '默认值',\n  `Component` varchar(255) NULL COMMENT '控件类型',\n  `Description` mediumtext NULL COMMENT '字段说明',\n  `Visible` int NULL COMMENT '是否可见',\n  `IsLockField` int NULL COMMENT '是否锁定字段名称和类型',\n  `KeyupV8Code` mediumtext NULL COMMENT '键盘V8事件',\n  `DataAppend` mediumtext NULL COMMENT '附加数据',\n  `Data` mediumtext NULL COMMENT '普通数据源',\n  `V8TmpEngineForm` mediumtext NULL COMMENT '模板V8引擎（表单）',\n  `Sort` int(11) NULL COMMENT '排序',\n  `NotEmpty` int NULL COMMENT '是否必填',\n  `Label` varchar(255) NULL COMMENT '显示名称'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+      "DDL": "CREATE TABLE IF NOT EXISTS `diy_field` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Code` mediumtext NULL COMMENT '值变更V8事件',\n  `TableName` varchar(255) NULL COMMENT '所属表名',\n  `ComponentWidth` varchar(50) NULL COMMENT '控件宽度',\n  `IsVirtual` int NULL COMMENT '虚拟字段',\n  `FormLabelPosition` varchar(50) NULL COMMENT '标签对齐方式',\n  `AppVisible` int NULL COMMENT '移动端可见',\n  `Remark` mediumtext NULL COMMENT '备注',\n  `FormWidth` int(11) NULL COMMENT '表单占宽',\n  `Tab` varchar(255) NULL COMMENT '所属表单分组',\n  `Type` varchar(255) NULL COMMENT '字段类型',\n  `OsClient` varchar(255) NULL,\n  `Name` varchar(255) NULL COMMENT '字段名',\n  `InTableEdit` int NULL COMMENT '开启表内编辑',\n  `Unique` int NULL COMMENT '是否唯一',\n  `V8TmpEngineTable` mediumtext NULL COMMENT '模板V8引擎（表格）',\n  `Code` varchar(255) NULL,\n  `NameConfirm` int NULL COMMENT '已确认字段名',\n  `TableWidth` int(11) NULL COMMENT '表格占宽',\n  `Config` mediumtext NULL COMMENT '配置',\n  `TableId` varchar(36) NULL COMMENT '所属表Id',\n  `Readonly` int NULL COMMENT '是否只读',\n  `Encrypt` int NULL,\n  `BindRole` mediumtext NULL COMMENT '前端可见角色',\n  `Placeholder` varchar(255) NULL COMMENT '占位文字',\n  `DefaultValue` varchar(255) NULL COMMENT '默认值',\n  `Component` varchar(255) NULL COMMENT '控件类型',\n  `Description` mediumtext NULL COMMENT '字段说明',\n  `Visible` int NULL COMMENT '是否可见',\n  `IsLockField` int NULL COMMENT '是否锁定字段名称和类型',\n  `KeyupV8Code` mediumtext NULL COMMENT '键盘V8事件',\n  `DataAppend` mediumtext NULL COMMENT '附加数据',\n  `Data` mediumtext NULL COMMENT '普通数据源',\n  `V8TmpEngineForm` mediumtext NULL COMMENT '模板V8引擎（表单）',\n  `Sort` int(11) NULL COMMENT '排序',\n  `NotEmpty` int NULL COMMENT '是否必填',\n  `Label` varchar(255) NULL COMMENT '显示名称',\n  `TableAlign` varchar(20) NULL COMMENT '表格对齐'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
     },
     {
       "TableName": "diy_table",
       "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
-      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取',\n  `FieldDescriptionMode` varchar(20) NULL COMMENT '字段说明模式'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
     },
     {
       "TableName": "sys_menu",
@@ -3544,6 +3544,30 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 123
+    },
+    {
+      "TABLE_NAME": "diy_field",
+      "COLUMN_NAME": "TableAlign",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "表格对齐",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 44
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "FieldDescriptionMode",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "字段说明模式",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 85
     },
     {
       "TABLE_NAME": "sys_menu",
@@ -15089,6 +15113,29 @@
       "CreateTime": "2022-08-08 21:32:51"
     },
     {
+      "TableName": "diy_field",
+      "AppVisible": 1,
+      "Type": "varchar(20)",
+      "Name": "TableAlign",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 140,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\"}",
+      "TableId": "32c49fd3-54e9-4bb3-b9aa-cb9ea6032653",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Radio",
+      "Description": "自动按控件语义：文本、日期、选项、部门、自动编号左对齐，数字右对齐，布尔与视觉控件居中；可显式覆盖。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"auto\",\"Value\":\"自动\"},{\"Key\":\"left\",\"Value\":\"左对齐\"},{\"Key\":\"center\",\"Value\":\"居中\"},{\"Key\":\"right\",\"Value\":\"右对齐\"}]",
+      "Sort": 1850,
+      "NotEmpty": 0,
+      "Label": "表格对齐",
+      "Id": "01M6NEFW30CXAH988GFC96Z236",
+      "CreateTime": "2026-11-05 16:51:35"
+    },
+    {
       "TableName": "diy_table",
       "AppVisible": 0,
       "Type": "int",
@@ -16917,6 +16964,29 @@
       "Config": "{}",
       "FormWidth": null,
       "TableWidth": 120
+    },
+    {
+      "TableName": "diy_table",
+      "AppVisible": 1,
+      "Type": "varchar(20)",
+      "Name": "FieldDescriptionMode",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 150,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\"}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Radio",
+      "Description": "未配置或空值默认直接显示；图标提示在字段标题旁支持悬停、键盘聚焦和窄屏点击。不改变布局组件自身说明。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"inline\",\"Value\":\"直接显示\"},{\"Key\":\"tooltip\",\"Value\":\"图标提示\"}]",
+      "Sort": 2350,
+      "NotEmpty": 0,
+      "Label": "字段说明模式",
+      "Id": "01M6NEGZCAD6GP6V1QAAX5BNW6",
+      "CreateTime": "2026-11-05 16:52:11"
     },
     {
       "Id": "01KS68M8VHK2AF8Q0DVMDCC9Q3",
@@ -21941,7 +22011,7 @@
       "Encrypt": 0,
       "DefaultValue": "System",
       "Component": "Radio",
-      "Description": "当前账号跨设备导航布局偏好；空值或 System 跟随租户系统设置。",
+      "Description": "当前账号跨设备导航布局偏好；空值或 System 跟随租户设置。TopSide 将一级放顶部，二级放侧栏，无子级时不显示侧栏。",
       "Visible": 1,
       "Data": "[{\"Key\":\"System\",\"Value\":\"跟随系统\"},{\"Key\":\"Side\",\"Value\":\"侧边导航\"},{\"Key\":\"Top\",\"Value\":\"顶部导航\"},{\"Key\":\"TopSide\",\"Value\":\"顶部 + 侧边导航\"}]",
       "Sort": 5920,
@@ -22856,7 +22926,7 @@
       "Readonly": 0,
       "Encrypt": 0,
       "BindRole": "[]",
-      "DefaultValue": "Down",
+      "DefaultValue": "Right",
       "Component": "Radio",
       "Description": "控制左侧菜单子级的展开方向。向下展开保持传统树形菜单；向右展开使用逐级浮出菜单。侧栏收起时始终向右展开。",
       "Visible": 1,
@@ -25822,9 +25892,9 @@
       "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
       "Readonly": 0,
       "Encrypt": 0,
-      "DefaultValue": "Side",
+      "DefaultValue": "TopSide",
       "Component": "Radio",
-      "Description": "经典界面在桌面端的全局导航位置；空值默认侧边导航。移动端保持底部导航，个人选择可覆盖。",
+      "Description": "经典桌面导航支持 Side、Top、TopSide；TopSide 将一级放顶部，二级复用侧栏展开和收起方式，无子级时隐藏侧栏。移动端仍为底部导航。",
       "Visible": 1,
       "Data": "[{\"Key\":\"Side\",\"Value\":\"侧边导航\"},{\"Key\":\"Top\",\"Value\":\"顶部导航\"},{\"Key\":\"TopSide\",\"Value\":\"顶部 + 侧边导航\"}]",
       "Sort": 2150,
@@ -36316,7 +36386,7 @@
       "SchemaVersion": 2,
       "ApplicationType": "MicroService",
       "IncludeSource": false,
-      "VersionNo": "v2.0.42",
+      "VersionNo": "v2.0.43",
       "EntryPath": "index.html",
       "Application": {
         "Id": "01KX83R13GPCHWW8JZ0B7RS0DP",
@@ -36329,10 +36399,10 @@
         "Category": "tools",
         "PublisherType": "官方应用",
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
-        "CurrentVersion": 101,
+        "CurrentVersion": 102,
         "EntryPath": "index.html",
-        "BuildVersion": "v2.0.42",
-        "AppVersion": "v2.0.42",
+        "BuildVersion": "v2.0.43",
+        "AppVersion": "v2.0.43",
         "UpdateTime": "2026-10-29 17:13:25"
       },
       "PackageAssets": {
@@ -36342,14 +36412,14 @@
         "AppName": "吾码平台内置微服务",
         "ApplicationType": "MicroService",
         "IncludeSource": false,
-        "PackageVersion": "v2.0.42",
-        "PreparedTime": "2026-11-04 23:13:15"
+        "PackageVersion": "v2.0.43",
+        "PreparedTime": "2026-11-05 17:01:35"
       },
       "MicroService": {
         "Id": "01KX7M4M9F1KTKBT7YNTP4VH17",
         "ParentId": null,
         "CreateTime": "2026-07-11 11:39:34",
-        "UpdateTime": "2026-11-04 23:13:15",
+        "UpdateTime": "2026-11-05 17:01:35",
         "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
         "UserName": "管理员",
         "IsDeleted": 0,
@@ -36361,14 +36431,14 @@
         "IsEnable": 1,
         "StorageMode": "db",
         "Runtime": "micro-app",
-        "BuildVersion": "v2.0.42",
+        "BuildVersion": "v2.0.43",
         "EntryPath": "index.html",
-        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.42\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"b2b394ac38624b7ea0579baca803753c5dfbee1859b7d7716117adb3178c5e6f\",\"DeliveryBatchId\":\"database-b2b394ac38624b7ea0579bac\",\"SourceManifestHash\":\"e1642c87887b4d9d95c2e77a807166a5279fa087d2b72bc77e50d28c4633faaf\",\"RuntimeManifestHash\":\"b2b394ac38624b7ea0579baca803753c5dfbee1859b7d7716117adb3178c5e6f\",\"VerifiedAt\":\"2026-11-04T15:13:15.127Z\",\"PublishedAt\":\"2026-11-04T15:13:15.127Z\",\"Assets\":[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-CH857C40.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/index-CH857C40.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-CH857C40.js\",\"Sha256\":\"bcc99871cdb758eaea041e28a4d867c5f26174a716181205902ec7f56dbf9cb6\",\"Size\":800665,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"e39e9dfbcc74fe500ee87bd7cbef3730866e20bcb8a544acdea6e109a4589453\",\"Size\":383,\"IsEntry\":true}]}",
-        "AssetsJson": "[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-CH857C40.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/assets/index-CH857C40.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-CH857C40.js\",\"Sha256\":\"bcc99871cdb758eaea041e28a4d867c5f26174a716181205902ec7f56dbf9cb6\",\"Size\":800665,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.42/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"e39e9dfbcc74fe500ee87bd7cbef3730866e20bcb8a544acdea6e109a4589453\",\"Size\":383,\"IsEntry\":true}]",
+        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.43\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"b2b394ac38624b7ea0579baca803753c5dfbee1859b7d7716117adb3178c5e6f\",\"DeliveryBatchId\":\"database-b2b394ac38624b7ea0579bac\",\"SourceManifestHash\":\"ee4dfe08ff3f96698f69fac1260cde013cf72dc36bd7fba77d56db79790d1489\",\"RuntimeManifestHash\":\"b2b394ac38624b7ea0579baca803753c5dfbee1859b7d7716117adb3178c5e6f\",\"VerifiedAt\":\"2026-11-05T09:01:35.615Z\",\"PublishedAt\":\"2026-11-05T09:01:35.615Z\",\"Assets\":[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-CH857C40.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/index-CH857C40.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-CH857C40.js\",\"Sha256\":\"bcc99871cdb758eaea041e28a4d867c5f26174a716181205902ec7f56dbf9cb6\",\"Size\":800665,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"e39e9dfbcc74fe500ee87bd7cbef3730866e20bcb8a544acdea6e109a4589453\",\"Size\":383,\"IsEntry\":true}]}",
+        "AssetsJson": "[{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BISZF1ia.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/index-BISZF1ia.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BISZF1ia.css\",\"Sha256\":\"fe6c49567b3c02af50dea7c503d1a2787e1110a3498d577484067e0af6ec355f\",\"Size\":258509,\"IsEntry\":false},{\"Path\":\"assets/index-CH857C40.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/assets/index-CH857C40.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-CH857C40.js\",\"Sha256\":\"bcc99871cdb758eaea041e28a4d867c5f26174a716181205902ec7f56dbf9cb6\",\"Size\":800665,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.43/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"e39e9dfbcc74fe500ee87bd7cbef3730866e20bcb8a544acdea6e109a4589453\",\"Size\":383,\"IsEntry\":true}]",
         "DistHash": "b2b394ac38624b7ea0579baca803753c5dfbee1859b7d7716117adb3178c5e6f",
         "AssetCount": 4,
         "TotalSize": "1080866",
-        "PublishTime": "2026-11-04 23:13:15",
+        "PublishTime": "2026-11-05 17:01:35",
         "SourceDirName": "microi-platform-service",
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
         "ApplicationType": "MicroService",
@@ -36378,15 +36448,15 @@
         "DeliveryBatchId": "saas-diagnostics-20260908",
         "RequestId": "saas-diagnostics-runtime-20260908",
         "RequestFingerprint": "f8eb1905fa362a2ebc7f3403092c272d66967c68223e7a69e3c689580d61d76c",
-        "RouteSnapshotJson": "[{\"Id\":\"mcimp-4d6a83fb5b62e2fdf7166643e0aa8f\",\"CreateTime\":\"2026-08-17 04:18:15\",\"UpdateTime\":\"2026-11-04 23:13:15\",\"UserId\":\"c74d669c-a3d4-11e5-b60d-b870f43edd03\",\"UserName\":\"管理员\",\"IsDeleted\":0,\"MicroServiceId\":\"01KX7M4M9F1KTKBT7YNTP4VH17\",\"MicroServiceKey\":\"microi-platform-service\",\"PageKey\":\"marketplace\",\"PageName\":\"marketplace\",\"PageTitle\":\"全能应用商城\",\"RoutePath\":\"/marketplace\",\"EntryPath\":\"index.html\",\"MenuUrl\":\"/micro-app/microi-platform-service/marketplace\",\"Sort\":80,\"IsHome\":0,\"IsEnable\":1,\"BuildVersion\":\"v2.0.42\",\"RouteMetaJson\":\"{\\\"LegacyMenuUrls\\\":[\\\"/microi-store\\\"]}\",\"SourceDirName\":\"microi-platform-service\",\"LegacyMenuUrls\":[\"/microi-store\"]}]",
-        "RouteSnapshotHash": "2fa2719053722b60312623737458f356d180a435249e08270497adb0c03a9fea",
+        "RouteSnapshotJson": "[{\"Id\":\"mcimp-4d6a83fb5b62e2fdf7166643e0aa8f\",\"CreateTime\":\"2026-08-17 04:18:15\",\"UpdateTime\":\"2026-11-05 17:01:35\",\"UserId\":\"c74d669c-a3d4-11e5-b60d-b870f43edd03\",\"UserName\":\"管理员\",\"IsDeleted\":0,\"MicroServiceId\":\"01KX7M4M9F1KTKBT7YNTP4VH17\",\"MicroServiceKey\":\"microi-platform-service\",\"PageKey\":\"marketplace\",\"PageName\":\"marketplace\",\"PageTitle\":\"全能应用商城\",\"RoutePath\":\"/marketplace\",\"EntryPath\":\"index.html\",\"MenuUrl\":\"/micro-app/microi-platform-service/marketplace\",\"Sort\":80,\"IsHome\":0,\"IsEnable\":1,\"BuildVersion\":\"v2.0.43\",\"RouteMetaJson\":\"{\\\"LegacyMenuUrls\\\":[\\\"/microi-store\\\"]}\",\"SourceDirName\":\"microi-platform-service\",\"LegacyMenuUrls\":[\"/microi-store\"]}]",
+        "RouteSnapshotHash": "551db25f76de83b4a11f76ba05a7e6d6e22140edab7830c716d110c7d811a959",
         "RouteCount": 1
       },
       "Routes": [
         {
           "Id": "mcimp-4d6a83fb5b62e2fdf7166643e0aa8f",
           "CreateTime": "2026-08-17 04:18:15",
-          "UpdateTime": "2026-11-04 23:13:15",
+          "UpdateTime": "2026-11-05 17:01:35",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -36401,7 +36471,7 @@
           "Sort": 80,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.42",
+          "BuildVersion": "v2.0.43",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/microi-store\"]}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [

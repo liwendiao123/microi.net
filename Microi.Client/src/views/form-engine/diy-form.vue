@@ -211,8 +211,13 @@
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <DiyFieldDescriptionHint
+                                                        v-if="ShouldShowFieldDescriptionTooltip(field)"
+                                                        :description="field.Description"
+                                                        :label="GetFormItemLabel(field)"
+                                                    />
                                                     <el-tooltip
-                                                        v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) === 'top'"
+                                                        v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) === 'top'"
                                                         :content="field.Description"
                                                         placement="top"
                                                         popper-class="diy-field-description-tooltip"
@@ -269,7 +274,7 @@
                                             />
                                         </el-form-item>
                                         <el-tooltip
-                                            v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) !== 'top'"
+                                            v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) !== 'top'"
                                             :content="field.Description"
                                             placement="top"
                                             popper-class="diy-field-description-tooltip"
@@ -316,8 +321,13 @@
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <DiyFieldDescriptionHint
+                                                        v-if="ShouldShowFieldDescriptionTooltip(field)"
+                                                        :description="field.Description"
+                                                        :label="GetFormItemLabel(field)"
+                                                    />
                                                     <el-tooltip
-                                                        v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) === 'top'"
+                                                        v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) === 'top'"
                                                         :content="field.Description"
                                                         placement="top"
                                                         popper-class="diy-field-description-tooltip"
@@ -381,7 +391,7 @@
                                             />
                                         </el-form-item>
                                         <el-tooltip
-                                            v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) !== 'top'"
+                                            v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) !== 'top'"
                                             :content="field.Description"
                                             placement="top"
                                             popper-class="diy-field-description-tooltip"
@@ -444,6 +454,7 @@ import { initV8Print } from "@/utils/v8-print.js";
 import { formTrace } from "@/utils/form-engine-trace.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
 import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
+import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 
@@ -479,6 +490,7 @@ export default {
     components: {
         draggable,
         DiyReadonlyValue,
+        DiyFieldDescriptionHint,
         StandardFormBanner,
         MicroiMqttExecutionLogs: defineAsyncComponent(() => import('@/views/mqtt-engine/ExecutionLogs.vue'))
     },

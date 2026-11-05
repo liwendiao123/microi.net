@@ -21,7 +21,12 @@ test("navigation placement follows the tenant unless the current user chooses a 
     assert.equal(normalizeUserNavigationLayout('TOP'), 'Top');
     assert.equal(normalizeUserNavigationLayout('unknown'), 'System');
     assert.equal(resolveUserNavigationLayout('System', 'Top'), 'Top');
-    assert.equal(resolveUserNavigationLayout('', ''), 'Side');
+    assert.equal(resolveUserNavigationLayout('', ''), 'TopSide');
+    for (const value of [undefined, null, '', '  ', 'System', 'unsupported']) {
+        assert.equal(resolveUserNavigationLayout(value, value), 'TopSide');
+        assert.equal(resolveUserNavigationLayout(value, 'Side'), 'Side');
+        assert.equal(resolveUserNavigationLayout(value, 'Top'), 'Top');
+    }
     assert.equal(resolveUserNavigationLayout('Side', 'Top'), 'Side');
     assert.equal(resolveUserNavigationLayout('Top', 'Side'), 'Top');
     assert.equal(normalizeUserNavigationLayout('TOPSIDE'), 'TopSide');
@@ -58,4 +63,8 @@ test("menu expansion can follow the system or use a personal override", () => {
     assert.equal(resolveUserMenuChildExpandMode("System", "Right"), "Right");
     assert.equal(resolveUserMenuChildExpandMode("Down", "Right"), "Down");
     assert.equal(resolveUserMenuChildExpandMode("Right", "Down"), "Right");
+    for (const value of [undefined, null, '', '  ', 'System', 'unsupported']) {
+        assert.equal(resolveUserMenuChildExpandMode(value, value), 'Right');
+        assert.equal(resolveUserMenuChildExpandMode(value, 'Down'), 'Down');
+    }
 });

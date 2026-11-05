@@ -63,7 +63,7 @@ function valueCandidates(item, config) {
 
 function valuesEqual(left, right) {
     if (isBlank(left) || isBlank(right)) return false;
-    return left == right || String(left) === String(right);
+    return String(left) === String(right);
 }
 
 function optionLabel(item, config) {
@@ -90,6 +90,7 @@ function findOption(value, field, config) {
     if (!expected.length) return null;
     const identityKeys = uniqueKeys([config.SelectSaveField, "Key", "key", "Id", "id"]);
     const identity = objectValue(value, identityKeys);
+    let placeholder = null;
     const visit = (items) => {
         for (const item of Array.isArray(items) ? items : []) {
             const candidates = valueCandidates(item, config);
@@ -98,13 +99,20 @@ function findOption(value, field, config) {
             const matched = !isBlank(identity)
                 ? valuesEqual(identity, item && typeof item === "object" ? objectValue(item, identityKeys) : item)
                 : expected.some((left) => candidates.some((right) => valuesEqual(left, right)));
-            if (matched) return item;
+            if (matched) {
+                const key = objectValue(item, identityKeys);
+                // A retained selected-value placeholder can precede the newly
+                // authorized option. It must not shadow its real label forever.
+                if (!isBlank(key) && optionLabel(item, config) === String(key)) {
+                    if (!placeholder) placeholder = item;
+                } else return item;
+            }
             const child = visit(treeChildren(item, field, config));
             if (child) return child;
         }
         return null;
     };
-    return visit(field.Data);
+    return visit(field.Data) || placeholder;
 }
 
 function stringifyFallback(value) {

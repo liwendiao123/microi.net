@@ -273,7 +273,7 @@ public sealed class MySql57SeedConverterTests
             "达梦 DM8",
             DatabaseSeedConverter.GetDisplayName(SeedDatabaseTarget.Dm8));
         Assert.Equal(
-            "https://static.itdos.com/install/microi_empty_mysql57.sql.zip",
+            "https://file.microi.net/install/microi_empty_mysql57.sql.zip",
             DatabaseSeedConverter.DefaultSourceUrl);
         Assert.Equal(5, DatabaseSeedConverter.SupportedTargets.Count);
         Assert.Equal(

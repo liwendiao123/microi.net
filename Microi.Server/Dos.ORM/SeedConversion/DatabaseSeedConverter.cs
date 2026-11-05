@@ -9,10 +9,10 @@ namespace Dos.ORM.SeedConversion
     public static class DatabaseSeedConverter
     {
         public const string PublicReleaseBaseUrl =
-            "https://static.itdos.com/install/";
+            OfficialSeedPackageUrls.PublicReleaseBaseUrl;
 
         public const string MySql57SqlFileName =
-            "microi_empty_mysql57.sql";
+            OfficialSeedPackageUrls.MySql57FileName;
 
         public const string MySql80SqlFileName =
             "microi_empty_mysql80.sql";

@@ -50,7 +50,7 @@ export const contract = {
   protocol: descriptor.protocol,
   stage: 'LocalCandidateOnly',
   ownerAppId: descriptor.ownerAppId,
-  officialMasterTarget: { profile: 'microi_itdos_api_itdos_com', apiBase: 'https://api.itdos.com', osClient: 'iTdos' },
+  officialMasterTarget: { profile: 'microi_itdos_api_microi_net', apiBase: 'https://api.microi.net', osClient: 'iTdos' },
   publicRoutingEnabled: false, trustedCollectorsEnabled: false, replicaWorkersEnabled: false,
   currentTenantOnly: true, allowCrossTenantRegistration: false,
   allowPrivateSources: false, seedResources: false, copiedObjectCount: 0,

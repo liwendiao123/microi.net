@@ -818,6 +818,14 @@ public class SaaSRuntimeConfigurationTests
         var method = source[start..end];
         Assert.Contains("_RunV8Event = \"0\"", method, StringComparison.Ordinal);
         Assert.Contains("MicroiEngine.ORM(dbInfo.DbType).AddColumn", method, StringComparison.Ordinal);
+        // Adding a column to diy_field must not hold its own metadata DML lock
+        // while the separate DDL connection waits for that table. The deferred
+        // insert also leaves no committed field if the physical DDL fails.
+        var ddl = method.IndexOf("MicroiEngine.ORM(dbInfo.DbType).AddColumn", StringComparison.Ordinal);
+        var metadataInsert = method.IndexOf("await MicroiEngine.FormEngine.AddFormDataAsync(", StringComparison.Ordinal);
+        var commit = method.IndexOf("trans.Commit()", StringComparison.Ordinal);
+        Assert.True(ddl < metadataInsert && metadataInsert < commit);
+        Assert.Contains("_skipCacheClear: true", method, StringComparison.Ordinal);
     }
 
     [Fact]

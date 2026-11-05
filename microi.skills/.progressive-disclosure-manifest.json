@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-04T16:35:17.549Z",
+  "generatedAt": "2026-11-05T08:24:53.880Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -1968,11 +1968,11 @@
       ]
     },
     "v8-crud-api": {
-      "originalSha256": "6b0cd8d2436fc0cb08d1cd9461855ea5b22c4ba8b5263467d66050f88a7bc788",
-      "originalLines": 405,
+      "originalSha256": "768404707d7caa39865fa3887a575665fe7c8894dad3e818a36e05a48e368b22",
+      "originalLines": 406,
       "prefixSha256": "13f655834028b792eb87f441f2929a90688ca77dd56029bb932af229a9946162",
       "prefixBytes": 818,
-      "entryLines": 180,
+      "entryLines": 181,
       "chunks": [
         {
           "id": "v8-crud-api-000",
@@ -1986,8 +1986,8 @@
           "id": "v8-crud-api-001",
           "ordinal": 1,
           "destination": "v8-crud-api/SKILL.md",
-          "sha256": "93eb45145fcf6849628c73e51f8ae5e450532b425bf763d63587a44dc84bd7aa",
-          "lines": 16,
+          "sha256": "6aab6dc9a9cefda0938f29ca5f13c85c5c86ccfde52b9f31e8510465fc56a730",
+          "lines": 17,
           "heading": "核心规则"
         },
         {
@@ -2853,11 +2853,11 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "bfcd9423cab69bea59a890fb2d112651e450edfde534b91d0a88500c0cb2d365",
-      "originalLines": 590,
+      "originalSha256": "4a216e0bacba70e223f6ce0b0c9930e99515be41baea8613dbf7327006590b0f",
+      "originalLines": 600,
       "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
       "prefixBytes": 8550,
-      "entryLines": 255,
+      "entryLines": 265,
       "chunks": [
         {
           "id": "v8-security-000",
@@ -2879,8 +2879,8 @@
           "id": "v8-security-002",
           "ordinal": 2,
           "destination": "v8-security/SKILL.md",
-          "sha256": "fdc1cbd297d141bfef8e9e0ee58a972410ffc9b6b778b217b5610f86139f514c",
-          "lines": 28,
+          "sha256": "4fbec4fff91a887a9daa2386d60375e5b411e51fd305a3d89086bc4619231144",
+          "lines": 38,
           "heading": "1. 防 SQL 注入"
         },
         {
