@@ -1,4 +1,5 @@
 using System.Net;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -138,8 +139,10 @@ public sealed class MicroAppCanonicalEntryTests
 
     private sealed class ProtocolFixture : IAsyncDisposable
     {
+        private const string CompletionHeader = "X-Microi-Fixture-Request";
         private readonly WebApplication host;
         private readonly ConfigScope scope;
+        private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> completions = new();
         public string Origin => host.Urls.Single();
         public string Canonical => Origin + $"/v2/micro-app/{Tenant}/{AppKey}/index.html";
         public string Prefix => Origin + $"/v2/micro-app/{Tenant}/{AppKey}/";
@@ -153,6 +156,7 @@ public sealed class MicroAppCanonicalEntryTests
         public int Reads;
         public int BackupReads;
         public readonly List<string> Upstream = [];
+        public Func<Task>? BeforeStatistics;
         private ProtocolFixture(WebApplication app) { host = app; scope = new ConfigScope(app.Urls.Single() + "/public"); }
         public static async Task<ProtocolFixture> Start(string html = Html, string entryPath = EntryPath)
         {
@@ -179,6 +183,55 @@ public sealed class MicroAppCanonicalEntryTests
             catch { await app.DisposeAsync(); throw; }
         }
         public async Task Serve(HttpContext context)
+        {
+            var identity = Guid.NewGuid().ToString("N");
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Assert.True(completions.TryAdd(identity, completed));
+            context.Response.Headers[CompletionHeader] = identity;
+            try
+            {
+                await ServeCore(context);
+                completed.TrySetResult(true);
+            }
+            catch (Exception error)
+            {
+                // 流式正文可能已到达客户端；完成票据仍必须传播处理器的迟到异常。
+                completed.TrySetException(error);
+                throw;
+            }
+        }
+
+        public async Task WaitForRequestCompletion(HttpResponseMessage response)
+        {
+            var identity = Assert.Single(response.Headers.GetValues(CompletionHeader));
+            Assert.True(completions.TryGetValue(identity, out var completed));
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        }
+
+        public async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpRequestMessage request)
+        {
+            var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+            try
+            {
+                // Content-Length 正文接收完成不代表服务端 await 后的统计已发布。
+                // 所有夹具响应统一等待真实处理器完成，不依赖延时或全套测试的调度速度。
+                await WaitForRequestCompletion(response);
+                return response;
+            }
+            catch { response.Dispose(); throw; }
+        }
+
+        public Task<HttpResponseMessage> GetAsync(HttpClient client, string url)
+            => SendAsync(client, new HttpRequestMessage(HttpMethod.Get, url));
+
+        public async Task<string> GetStringAsync(HttpClient client, string url)
+        {
+            using var response = await GetAsync(client, url);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        }
+
+        private async Task ServeCore(HttpContext context)
         {
             if (context.Request.Path.StartsWithSegments("/public"))
             {
@@ -215,7 +268,9 @@ public sealed class MicroAppCanonicalEntryTests
                 result = await controller.Asset(Tenant, AppKey, segments[0], segments.Length == 1 ? null! : segments[1]);
             }
             else { context.Response.StatusCode = 404; return; }
-            Reads += controller.Reads; BackupReads += controller.BackupReads;
+            if (BeforeStatistics != null) await BeforeStatistics();
+            Interlocked.Add(ref Reads, controller.Reads);
+            Interlocked.Add(ref BackupReads, controller.BackupReads);
             await result.ExecuteResultAsync(new ActionContext(context, new RouteData(), new ActionDescriptor()));
         }
         public async ValueTask DisposeAsync() { await host.DisposeAsync(); scope.Dispose(); }
@@ -286,7 +341,7 @@ public sealed class MicroAppCanonicalEntryTests
         await using var fixture = await ProtocolFixture.Start();
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.SendAsync(new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, fixture.Prefix + path));
+        using var response = await fixture.SendAsync(client, new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, fixture.Prefix + path));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(response.Headers.Location);
         Assert.Equal(head ? "" : fixture.Files[path], await response.Content.ReadAsStringAsync());
@@ -303,12 +358,12 @@ public sealed class MicroAppCanonicalEntryTests
         fixture.BackupUrl = "https://backup.example.test/verified/app/Build/game.loader.js";
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var entry = await client.GetAsync(fixture.Canonical);
+        using var entry = await fixture.GetAsync(client, fixture.Canonical);
         Assert.Equal(HttpStatusCode.OK, entry.StatusCode);
         Assert.Null(entry.Headers.Location);
         Assert.Equal(Html, await entry.Content.ReadAsStringAsync());
         Assert.Equal(0, fixture.BackupReads);
-        using var leaf = await client.GetAsync(fixture.Prefix + "Build/game.loader.js");
+        using var leaf = await fixture.GetAsync(client, fixture.Prefix + "Build/game.loader.js");
         Assert.Equal(HttpStatusCode.Found, leaf.StatusCode);
         Assert.Equal(fixture.BackupUrl, leaf.Headers.Location!.AbsoluteUri);
         Assert.Equal(1, fixture.BackupReads);
@@ -322,7 +377,7 @@ public sealed class MicroAppCanonicalEntryTests
         fixture.BackupUrl = "https://backup.example.test/verified/app/Build/game.wasm";
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.GetAsync(fixture.Prefix + "Build/game.wasm?OriginalStorage=1");
+        using var response = await fixture.GetAsync(client, fixture.Prefix + "Build/game.wasm?OriginalStorage=1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(response.Headers.Location);
         Assert.Equal(fixture.Files["Build/game.wasm"], await response.Content.ReadAsStringAsync());
@@ -338,7 +393,7 @@ public sealed class MicroAppCanonicalEntryTests
     {
         await using var fixture = await ProtocolFixture.Start();
         using var client = new HttpClient();
-        using var response = await client.GetAsync(fixture.Prefix + path);
+        using var response = await fixture.GetAsync(client, fixture.Prefix + path);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(fixture.Upstream);
         Assert.Equal(0, fixture.BackupReads);
@@ -350,7 +405,7 @@ public sealed class MicroAppCanonicalEntryTests
     {
         await using var fixture = await ProtocolFixture.Start();
         using var client = new HttpClient();
-        using var response = await client.GetAsync(fixture.Prefix + "v1.0.0/static/app.js");
+        using var response = await fixture.GetAsync(client, fixture.Prefix + "v1.0.0/static/app.js");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(fixture.Files["static/app.js"], await response.Content.ReadAsStringAsync());
         Assert.Equal(1, fixture.Reads);
@@ -369,7 +424,7 @@ public sealed class MicroAppCanonicalEntryTests
         fixture.Snapshot.Version["AssetManifestJson"] = manifest.ToString(Newtonsoft.Json.Formatting.None);
         fixture.Snapshot.Version["RuntimeManifestHash"] = V8McpLogic.ComputeMicroServiceManifestHash(manifest);
         using var client = new HttpClient();
-        Assert.Equal(body, await client.GetStringAsync(fixture.Prefix + path));
+        Assert.Equal(body, await fixture.GetStringAsync(client, fixture.Prefix + path));
     }
 
     [Fact]
@@ -378,7 +433,7 @@ public sealed class MicroAppCanonicalEntryTests
         await using var fixture = await ProtocolFixture.Start();
         fixture.Snapshot.Version["RuntimeManifestHash"] = new string('0', 64);
         using var client = new HttpClient();
-        using var response = await client.GetAsync(fixture.Prefix + "static/app.js");
+        using var response = await fixture.GetAsync(client, fixture.Prefix + "static/app.js");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(fixture.Upstream);
     }
@@ -391,7 +446,7 @@ public sealed class MicroAppCanonicalEntryTests
         await using var fixture = await ProtocolFixture.Start(entryPath: entryPath);
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.GetAsync(fixture.Canonical + "?mode=demo");
+        using var response = await fixture.GetAsync(client, fixture.Canonical + "?mode=demo");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(response.Headers.Location);
         var bytes = await response.Content.ReadAsByteArrayAsync();
@@ -407,12 +462,12 @@ public sealed class MicroAppCanonicalEntryTests
         Assert.Equal(actualEntry.AbsolutePath, new Uri(actualEntry, "#/next").AbsolutePath);
         Assert.Equal("?mode=demo", new Uri(actualEntry, "#/next").Query);
         var loader = new Uri(actualEntry, "./Build/game.loader.js");
-        using var loaderResponse = await client.GetAsync(loader);
+        using var loaderResponse = await fixture.GetAsync(client, loader.AbsoluteUri);
         Assert.Equal(HttpStatusCode.OK, loaderResponse.StatusCode);
         Assert.Contains("nestedLoader", await loaderResponse.Content.ReadAsStringAsync());
-        using var canonicalPage = await client.GetAsync(actualEntry);
+        using var canonicalPage = await fixture.GetAsync(client, actualEntry.AbsoluteUri);
         Assert.Contains("<base href=\"" + actualEntry.PathAndQuery + "\">", await canonicalPage.Content.ReadAsStringAsync());
-        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, fixture.Canonical + "?mode=demo"));
+        using var head = await fixture.SendAsync(client, new HttpRequestMessage(HttpMethod.Head, fixture.Canonical + "?mode=demo"));
         Assert.Null(head.Headers.Location);
         Assert.Equal(response.Headers.ETag, head.Headers.ETag);
         Assert.Equal(bytes.Length, head.Content.Headers.ContentLength);
@@ -429,7 +484,7 @@ public sealed class MicroAppCanonicalEntryTests
         var original = Html.Replace("<head>", "<head>" + element);
         await using var fixture = await ProtocolFixture.Start(original, "pages/main.html");
         using var client = new HttpClient();
-        var html = await client.GetStringAsync(fixture.Canonical);
+        var html = await fixture.GetStringAsync(client, fixture.Canonical);
         Assert.Contains(expected, html);
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(html, "<base\\b").Count);
         Assert.DoesNotContain("addEventListener", html);
@@ -442,8 +497,8 @@ public sealed class MicroAppCanonicalEntryTests
             .Replace("<script src=", "<script integrity='sha256-loader' src=");
         await using var fixture = await ProtocolFixture.Start(original);
         using var client = new HttpClient();
-        Assert.Equal(original, await client.GetStringAsync(fixture.Canonical));
-        Assert.Equal(original, await client.GetStringAsync(fixture.Prefix));
+        Assert.Equal(original, await fixture.GetStringAsync(client, fixture.Canonical));
+        Assert.Equal(original, await fixture.GetStringAsync(client, fixture.Prefix));
         var anchor = new Uri(new Uri(fixture.Prefix), "#/next");
         Assert.Equal(new Uri(fixture.Prefix).AbsolutePath, anchor.AbsolutePath);
     }
@@ -458,7 +513,7 @@ public sealed class MicroAppCanonicalEntryTests
         else fixture.UpstreamStatus = 503;
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.GetAsync(fixture.Canonical);
+        using var response = await fixture.GetAsync(client, fixture.Canonical);
         Assert.Equal(hashMismatch ? HttpStatusCode.BadGateway : HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Null(response.Headers.Location);
         Assert.DoesNotContain("game.loader.js", await response.Content.ReadAsStringAsync());
@@ -471,11 +526,11 @@ public sealed class MicroAppCanonicalEntryTests
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
         var typed = fixture.Origin + $"/v2/micro-app/v3/tenants/{Tenant}/kinds/runtime/apps/{AppKey}/assets/pages/main.html";
-        using var original = await client.GetAsync(typed);
+        using var original = await fixture.GetAsync(client, typed);
         Assert.Equal(Html, await original.Content.ReadAsStringAsync());
         Assert.Equal("\"" + fixture.Snapshot.Asset.Value<string>("Sha256") + "\"", original.Headers.ETag!.ToString());
         fixture.BackupUrl = "https://backup.example.test/verified/pages/main.html";
-        using var redirected = await client.GetAsync(typed);
+        using var redirected = await fixture.GetAsync(client, typed);
         Assert.Equal(HttpStatusCode.Found, redirected.StatusCode);
         Assert.Equal(fixture.BackupUrl, redirected.Headers.Location!.AbsoluteUri);
     }
@@ -501,7 +556,7 @@ public sealed class MicroAppCanonicalEntryTests
         await using var fixture = await ProtocolFixture.Start(original);
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.GetAsync(fixture.Canonical);
+        using var response = await fixture.GetAsync(client, fixture.Canonical);
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Null(response.Headers.Location);
         Assert.Contains("bounded HTML limit", await response.Content.ReadAsStringAsync());
@@ -527,11 +582,68 @@ public sealed class MicroAppCanonicalEntryTests
         fixture.Metadata.Service["AssetManifestJson"] = fixture.Metadata.Service["AssetsJson"]!.DeepClone();
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler);
-        using var response = await client.GetAsync(fixture.Prefix + "v0.9.0/index.html");
+        using var response = await fixture.GetAsync(client, fixture.Prefix + "v0.9.0/index.html");
         Assert.Equal(expected, response.StatusCode);
         Assert.Null(response.Headers.Location);
         Assert.Empty(fixture.Upstream);
         if (expected == HttpStatusCode.OK) Assert.Equal(Html, await response.Content.ReadAsStringAsync());
         else Assert.Contains("v3 pointer", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CompletionWaitPublishesStatisticsWhenTheClientReceivesTheStreamBeforeTheHandlerReturns()
+    {
+        await using var fixture = await ProtocolFixture.Start();
+        var reached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeStatistics = async () =>
+        {
+            reached.TrySetResult(true);
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        };
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        try
+        {
+            // 故意使用原始客户端，固定复现“正文已收完、服务端统计尚未发布”的顺序。
+            using var response = await client.GetAsync(fixture.Prefix + "static/app.js", TestContext.Current.CancellationToken);
+            Assert.Equal(fixture.Files["static/app.js"], await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Equal(0, fixture.Reads);
+            var completed = fixture.WaitForRequestCompletion(response);
+            Assert.False(completed.IsCompleted);
+            release.TrySetResult(true);
+            await completed;
+            Assert.Equal(1, fixture.Reads);
+            Assert.Equal(1, fixture.BackupReads);
+            Assert.Single(fixture.Upstream);
+        }
+        finally { release.TrySetResult(true); }
+    }
+
+    [Fact]
+    public async Task CompletionWaitPropagatesHandlerFailureAfterACompleteStreamedBody()
+    {
+        await using var fixture = await ProtocolFixture.Start();
+        var reached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeStatistics = async () =>
+        {
+            reached.TrySetResult(true);
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            throw new InvalidOperationException("FixtureCompletionFailure");
+        };
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        try
+        {
+            using var response = await client.GetAsync(fixture.Prefix + "static/app.js", TestContext.Current.CancellationToken);
+            Assert.Equal(fixture.Files["static/app.js"], await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            var completed = fixture.WaitForRequestCompletion(response);
+            Assert.False(completed.IsCompleted);
+            release.TrySetResult(true);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => completed);
+            Assert.Equal("FixtureCompletionFailure", error.Message);
+        }
+        finally { release.TrySetResult(true); }
     }
 }
