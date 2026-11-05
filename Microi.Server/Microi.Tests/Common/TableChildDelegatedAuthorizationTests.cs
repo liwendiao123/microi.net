@@ -134,15 +134,17 @@ public class TableChildDelegatedAuthorizationTests
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Concat(new[] { typeof(TableChildDelegationFixture).Assembly.Location, typeof(DiyTableRowParam).Assembly.Location,
-                typeof(DosResult).Assembly.Location, typeof(JObject).Assembly.Location,
+                typeof(DosResult).Assembly.Location, typeof(Dos.ORM.Entity).Assembly.Location, typeof(JObject).Assembly.Location,
                 typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(location => MetadataReference.CreateFromFile(location));
-        var compilation = CSharpCompilation.Create("TableChildDelegationProbe_" + Guid.NewGuid().ToString("N"),
+        var compilation = CSharpCompilation.Create("Microi.Tests",
             [CSharpSyntaxTree.ParseText(source)], references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream(); var emitted = compilation.Emit(stream);
         Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
         stream.Position = 0;
-        return AssemblyLoadContext.Default.LoadFromStream(stream).GetType("TableChildDelegationProbe")!;
+        var context = new AssemblyLoadContext("TableChildDelegationProbe_" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        context.Resolving += (_, name) => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().FullName == name.FullName);
+        return context.LoadFromStream(stream).GetType("TableChildDelegationProbe")!;
     }
 
     private static string FindRoot()
@@ -201,6 +203,10 @@ public sealed class TableChildDelegationFixture
     public TableChildDelegationFixture? GetClient(string tenant) => tenant == "fixture-tenant" ? this : null;
     public TableChildMetadataQuery<T> From<T>() => new(typeof(T) == typeof(DiyField) ? Fields.Cast<T>() : typeof(T) == typeof(SysMenu) ? Menus.Cast<T>() : throw new InvalidOperationException("夹具不允许其它元数据表"));
     public Task<DosResult<dynamic>> GetDiyTable(string key, string tenant) => Task.FromResult(new DosResult<dynamic>(tenant == "fixture-tenant" && tables.TryGetValue(key, out _) ? 1 : 0, tables.GetValueOrDefault(key)));
+    public void RenameTable(int index, string name)
+    {
+        var table = tables["table-" + index]; table["Name"] = name; tables[name] = table;
+    }
     public Task<DosResultList<dynamic>> GetRows(DiyTableRowParam p)
     {
         var found = FindRow(p);

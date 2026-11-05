@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-05T08:24:53.880Z",
+  "generatedAt": "2026-11-05T10:39:05.745Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2995,11 +2995,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "157ed861396d612b27ad3c0fa5f0432a5ed7cf51fa34594a8967b52cf0926bef",
-      "originalLines": 397,
-      "prefixSha256": "a132433d534bf15d72db277eec9196e0af74ac5575cb726c7beabd298ef37a7f",
-      "prefixBytes": 759,
-      "entryLines": 177,
+      "originalSha256": "92247553f3c7315c6522fbeadc64ad79ee5cc48deaa12c9a4c2a93273b509576",
+      "originalLines": 448,
+      "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
+      "prefixBytes": 778,
+      "entryLines": 226,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3021,8 +3021,8 @@
           "id": "v8-table-event-002",
           "ordinal": 2,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "230de68b48d85dd28ec5667bb46953305b41d34d376cf3eb5f223d63fb463837",
-          "lines": 9,
+          "sha256": "470d1827cce01a45e424639cc7273c7b838c8e158f125bff524466393c1e4b41",
+          "lines": 58,
           "heading": "事件触发规则"
         },
         {
@@ -3093,8 +3093,8 @@
           "id": "v8-table-event-011",
           "ordinal": 11,
           "destination": "v8-table-event/references/progressive-02-前端事件名-v8-eventname-可能的值.md",
-          "sha256": "80a852d31b69084c28828f124a83a2240d82309642619bc72debe3e7c271b3db",
-          "lines": 22,
+          "sha256": "e2ae9d89779e1f31eef74faa34a9e5a35ac1ba2b9f86cd5c112875eeae5a42e0",
+          "lines": 24,
           "heading": "前端事件名（V8.EventName 可能的值）"
         },
         {

@@ -81,6 +81,7 @@ export function observeActionColumnWidth(root, onWidth) {
     let stopped = false;
     let frame = null;
     let lastWidth = null;
+    let lastContainerSize = null;
     const observed = new Set();
     const schedule = () => {
         if (stopped || frame !== null) return;
@@ -89,8 +90,13 @@ export function observeActionColumnWidth(root, onWidth) {
             if (stopped) return;
             refreshTargets();
             const width = measureActionColumnWidth(root);
-            if (width !== null && width !== lastWidth) {
+            // 固定列的位置也依赖表格容器尺寸。弹层/分组 Tab 改变宽度时，按钮
+            // 自身宽度可以完全不变，仍需通知宿主 doLayout；隐藏后重新显示同样如此。
+            if (width === null) { lastContainerSize = null; return; }
+            const containerSize = `${root.clientWidth}:${root.clientHeight}`;
+            if (width !== lastWidth || containerSize !== lastContainerSize) {
                 lastWidth = width;
+                lastContainerSize = containerSize;
                 onWidth(width);
             }
         });

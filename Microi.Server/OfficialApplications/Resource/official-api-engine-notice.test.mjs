@@ -22,6 +22,27 @@ function readPackage(name) {
   return JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
 }
 
+test('upload Hook example remains outside generated ownership notice and survives normal package normalization', () => {
+  const source = fs.readFileSync(path.join(root, 'platform-hdfs-upload-hook.js'), 'utf8');
+  const key = 'platform-hdfs-upload-hook';
+  const model = {
+    PackageInfo: { Name: '系统设置', ApplicationType: 'Platform' },
+    ResourcePolicies: { ApiEngines: { [key]: { Ownership: 'Tenant', UpgradePolicy: 'CreateIfMissing' } } },
+    SysApiEngines: [{ ApiEngineKey: key, ApiV8Code: source }],
+  };
+  const example = value => /示例：([\s\S]*?return \{ Code: 1, UploadResult: result \};)/.exec(value)?.[1];
+  assert.ok(example(source), 'the published Hook source must carry the runnable example');
+  assert.doesNotMatch(source.match(/^\/\* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1[\s\S]*?\*\//)[0], /示例：/);
+  normalizeOfficialApiEnginePolicies(model, 'app.microi.sys-config.json');
+  const normalized = model.SysApiEngines[0].ApiV8Code;
+  assert.equal(example(normalized), example(source));
+  assert.match(example(normalized), /JSON\.parse\(JSON\.stringify\(V8\.Param\.Result\)\)/);
+  assert.equal(normalized.replace(/\/\*[\s\S]*?\*\//g, '').trim(), 'return { Code : 1 };');
+  normalizeOfficialApiEnginePolicies(model, 'app.microi.sys-config.json');
+  assert.equal(model.SysApiEngines[0].ApiV8Code, normalized);
+  assert.deepEqual(model.ResourcePolicies.ApiEngines[key], { Ownership: 'Tenant', UpgradePolicy: 'CreateIfMissing' });
+});
+
 test('all official application ApiEngines declare policy and carry an overwrite notice', () => {
   for (const packageName of packageNames) {
     const packageModel = readPackage(packageName);

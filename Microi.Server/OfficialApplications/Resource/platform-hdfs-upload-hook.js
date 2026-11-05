@@ -8,9 +8,14 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-hdfs-upload-hook
- * Version: v1.0.6
+ * Version: v1.0.7
  * Function:
  * - 上传成功后扩展返回值，当前租户的自定义代码在应用升级时保留。返回Code=1使用原上传结果，或通过UploadResult返回扩展后的完整结果。
+ * - 示例放在功能注释中，避免重新生成首部所有权提示时丢失；默认执行代码仍不修改上传结果。
+ * 示例：var result = JSON.parse(JSON.stringify(V8.Param.Result));
+ * var rows = Array.isArray(result.Data) ? result.Data : [result.Data];
+ * for (var i = 0; i < rows.length; i++) rows[i].BusinessTag = 'example';
+ * return { Code: 1, UploadResult: result };
  */
 
 return { Code : 1 };

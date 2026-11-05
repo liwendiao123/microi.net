@@ -11,37 +11,39 @@ const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
   "version": "v7.7.9",
-  "title": "字段表格对齐与说明显示模式",
+  "serverMinVersion": "8.9.3",
+  "clientMinVersion": "8.9.3",
+  "title": "字段呈现与日志评论版本写入事件",
   "changeType": "Feature",
-  "content": "新增字段级表格对齐 TableAlign 与表级字段说明模式 FieldDescriptionMode，支持自动/左/中/右及直接显示/图标提示；真实官方母版字段和可空物理列随包交付。空值保持兼容，配套前后端修复空标签、选择器异步显示与标准 MCP 写入；保留既有业务值及权限。",
+  "content": "新增字段级表格对齐和表级说明显示模式；新增日志、评论、数据版本各四阶段共十二个表事件及共享评论请求摘要列。事件空配置保留旧流程，启用后需配套新版前后端的权限、幂等与同父事务管线。官方母版元数据及可空物理列随包交付，保留既有业务值与权限。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.9",
   "title": "列表对齐与字段说明共享结构",
   "changeType": "Optimize",
-  "content": "同步字段表格对齐和表单字段说明模式的可空物理快照，配套新版前端按类型对齐并隐藏无值复合标签；保留显式复合列 Align、零值、布尔值、权限及业务数据。应用包本身不替换客户端。",
+  "content": "同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，配套新版前端按类型对齐并隐藏无值复合标签；保留显式复合列 Align、零值、布尔值、权限及业务数据。应用包本身不替换客户端。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.8.3",
+  "version": "v8.8.4",
   "title": "官方资源域名与共享运行时更新",
   "changeType": "Fix",
-  "content": "官方构建资源默认使用 api.microi.net/file.microi.net，保留历史域兼容并维持官方 CDN 凭据缺失时失败关闭。同步平台微服务 v2.0.43 与字段呈现共享物理列；不改变应用权限、安装数据及私有资源边界。",
+  "content": "官方构建资源默认使用 api.microi.net/file.microi.net，保留历史域兼容并维持官方 CDN 凭据缺失时失败关闭。同步平台微服务 v2.0.44 与字段呈现共享物理列；不改变应用权限、安装数据及私有资源边界。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.12",
+  "version": "v8.8.13",
   "title": "新租户资源下载与导航默认完善",
   "changeType": "Fix",
-  "content": "新租户空库资源使用现行官方 API/文件域，并支持可信系统设置备用文件服务；导航空值默认顶部+侧边及向右展开。同步字段对齐、说明模式共享结构及平台微服务 v2.0.43，保留个人跟随系统、已保存的显式偏好、连接和密钥。",
+  "content": "新租户空库使用现行官方域名和可信备用文件服务；创建结果以填写地址为主入口、宿主入口为备用，数据库兼容游标不再混作产品版本。导航空值默认顶部+侧边/向右。配套表单引擎的评论请求摘要与活动事件幂等核验；同步活动事件/字段呈现共享结构及平台微服务 v2.0.44，保留既有值与密钥。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
   "title": "字段呈现共享结构兼容",
   "changeType": "Fix",
-  "content": "同步 TableAlign 与 FieldDescriptionMode 可空物理快照，使新安装与增量升级保持共享表结构一致；不修改 SSO 协议、身份绑定、租户配置或业务数据。",
+  "content": "同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，使新安装与增量升级保持结构一致；不修改 SSO 协议、身份绑定、租户配置或业务数据。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
@@ -55,14 +57,14 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "version": "v8.6.14",
   "title": "导航默认布局与字段呈现结构",
   "changeType": "Optimize",
-  "content": "系统导航未配置时采用顶部+侧边导航、菜单子级向右展开，更新设计期默认值并保留已有明确设置；同步字段对齐、说明模式可空物理快照，不写入或覆盖租户配置值。",
+  "content": "系统导航未配置时采用顶部+侧边导航、菜单子级向右展开，更新设计期默认值并保留已有明确设置；同步字段对齐、说明模式可空物理快照。恢复新安装上传 Hook 的安全 JSON 对象示例，不覆盖租户已保存 Hook 或设置值。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.3",
+  "version": "v8.8.4",
   "title": "共享平台运行时与呈现结构同步",
   "changeType": "Fix",
-  "content": "同步平台微服务 v2.0.43 及字段对齐、字段说明模式可空物理列，保持四个内置平台包运行产物一致；不改变消息权限、历史消息、通知配置与既有租户数据。",
+  "content": "同步平台微服务 v2.0.44 及字段对齐、字段说明模式可空物理列，保持四个内置平台包运行产物一致；不改变消息权限、历史消息、通知配置与既有租户数据。",
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
@@ -73,10 +75,10 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.3",
+  "version": "v8.8.4",
   "title": "官方空库与 Chromium 下载域名修复",
   "changeType": "Fix",
-  "content": "空库和 Chromium 下载默认使用现行 api.microi.net/file.microi.net，遵循可信 FileServerBak 与完整性元数据；旧精确域名规则继续可识别和回滚。同步平台微服务 v2.0.43 与字段呈现共享结构，保留现有匿名、内部接口和云端变更权限边界。",
+  "content": "空库和 Chromium 下载默认使用现行 api.microi.net/file.microi.net，遵循可信 FileServerBak 与完整性元数据；旧精确域名规则继续可识别和回滚。同步平台微服务 v2.0.44 与字段呈现共享结构，保留现有匿名、内部接口和云端变更权限边界。",
   "releaseTime": "2026-11-05 16:50:00"
 })
 });
@@ -139,6 +141,8 @@ export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNa
     }
 
     packageInfo.Version = definition.version;
+    if (definition.serverMinVersion) packageInfo.ServerMinVersion = definition.serverMinVersion;
+    if (definition.clientMinVersion) packageInfo.ClientMinVersion = definition.clientMinVersion;
 
     packageInfo.ChangeLog = {
       Version: definition.version,

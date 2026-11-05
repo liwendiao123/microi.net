@@ -33,20 +33,29 @@
 
       <section v-if="task.Status === 'Succeeded' && tenantLaunchProjection" class="tenant-task__launch">
         <header>
-          <div><span>安全启动地址</span><strong>{{ tenantLaunchProjection.LaunchUrl || '当前宿主未提供可信 Web/API 运行地址' }}</strong></div>
-          <b>租户访问地址待配置</b>
+          <div>
+            <span>{{ tenantLaunchProjection.PrimaryUrlLabel }}</span>
+            <a v-if="tenantLaunchProjection.PrimaryUrlAvailable" class="tenant-task__primary-link" :href="tenantLaunchProjection.PrimaryUrl" target="_blank" rel="noopener noreferrer">{{ tenantLaunchProjection.PrimaryUrl }}</a>
+            <strong v-else>当前宿主未提供可信 Web/API 运行地址</strong>
+          </div>
+          <b v-if="tenantLaunchProjection.BareDomainUrl">{{ tenantLaunchProjection.DomainBindingStateText }}</b>
         </header>
-        <a v-if="tenantLaunchProjection.LaunchUrlAvailable" :href="tenantLaunchProjection.LaunchUrl" target="_blank" rel="noopener noreferrer">立即进入新租户</a>
+        <a v-if="tenantLaunchProjection.PrimaryUrlAvailable" :href="tenantLaunchProjection.PrimaryUrl" target="_blank" rel="noopener noreferrer">立即进入新租户</a>
+        <small v-if="tenantLaunchProjection.LaunchUrlAvailable && tenantLaunchProjection.LaunchUrl !== tenantLaunchProjection.PrimaryUrl" class="tenant-task__backup">备用安全启动地址：<a class="tenant-task__backup-link" :href="tenantLaunchProjection.LaunchUrl" target="_blank" rel="noopener noreferrer">{{ tenantLaunchProjection.LaunchUrl }}</a></small>
         <p>{{ tenantLaunchProjection.DomainBindingMessage }}</p>
-        <small>访问地址 {{ tenantLaunchProjection.BareDomainUrl || taskResult?.Data?.DomainName || '未登记' }} · {{ tenantLaunchProjection.DomainBindingStatus }}</small>
+        <small v-if="apiRuntimeVersion">当前 API 运行版本 {{ apiRuntimeVersion }}</small>
       </section>
 
-      <section v-if="upgradeProjection" class="tenant-task__versions">
-        <div><span>升级前版本</span><strong>{{ versionText(upgradeProjection.BeforeVersion) }}</strong></div>
-        <div><span>目标版本</span><strong>{{ versionText(upgradeProjection.TargetVersion) }}</strong></div>
-        <div><span>升级后版本</span><strong>{{ versionText(upgradeProjection.AfterVersion) }}</strong></div>
-        <div><span>执行结论</span><strong>{{ upgradeProjection.AlreadyCurrent ? '版本已覆盖，完成运行时复检' : '升级完成' }}</strong></div>
-      </section>
+      <details v-if="upgradeProjection" class="tenant-task__log tenant-task__migration">
+        <summary>数据库迁移详情</summary>
+        <p>以下为内部数据库迁移游标，不代表 API 或 Web 的运行版本。</p>
+        <section class="tenant-task__versions">
+          <div><span>迁移前游标</span><strong>{{ versionText(upgradeProjection.BeforeVersion) }}</strong></div>
+          <div><span>本次目标游标</span><strong>{{ versionText(upgradeProjection.TargetVersion) }}</strong></div>
+          <div><span>迁移后游标</span><strong>{{ versionText(upgradeProjection.AfterVersion) }}</strong></div>
+          <div><span>迁移结论</span><strong>{{ upgradeProjection.AlreadyCurrent ? '已覆盖，完成运行时复检' : '迁移完成' }}</strong></div>
+        </section>
+      </details>
 
       <details class="tenant-task__log" :open="!isTerminal(task.Status)">
         <summary>执行记录（{{ taskLogLineCount }} 条）</summary>
@@ -161,7 +170,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { configureV8, dispatch, getContext } from './microi'
-import { buildTenantAccessDefault, validateTenantAccessAddress, buildTenantLaunchProjection, normalizeHttpRuntimeBase } from './tenant-launch-url'
+import { buildTenantAccessDefault, validateTenantAccessAddress, buildTenantLaunchProjection, normalizeHttpRuntimeBase, readBackendRuntimeVersion } from './tenant-launch-url'
 import { splitTenantProvisioningError } from './tenant-provisioning-error'
 
 const loading = ref(true)
@@ -179,6 +188,8 @@ const taskLog = ref('')
 const taskResult = ref(null)
 const canceling = ref(false)
 const submittedTenantKey = ref('')
+const submittedDomainName = ref('')
+const apiRuntimeVersion = ref('')
 const heartbeatNow = ref(Date.now())
 const runtimeLaunchContext = reactive({ apiBase: '', webBase: '' })
 let domainWasAuto = true
@@ -215,7 +226,8 @@ const tenantLaunchProjection = computed(() => {
       apiBase: runtimeLaunchContext.apiBase,
       webBase: runtimeLaunchContext.webBase,
       osClient,
-      domainName: data.DomainName || form.DomainName
+      domainName: Object.prototype.hasOwnProperty.call(data, 'DomainName') ? data.DomainName : submittedDomainName.value,
+      binding: data
     })
   } catch {
     return null
@@ -385,22 +397,24 @@ async function submit() {
       if (!databaseZipPath) throw new Error('数据库 ZIP 上传成功，但未返回私有文件路径')
     }
     submittingText.value = '正在提交后台任务...'
+    const provisioningParam = {
+      ...form,
+      DomainName: form.DomainName,
+      RuntimeApiBase: runtimeLaunchContext.apiBase,
+      RuntimeWebBase: runtimeLaunchContext.webBase,
+      DatabaseSource: databaseSource.value === 'zip' ? 'CustomZip' : 'OfficialEmpty',
+      DatabaseZipPath: databaseZipPath,
+      DatabaseZipName: databaseZip.value?.name || ''
+    }
     const result = await V8.post('/apiengine/platform-background-task', {
       Action: 'RunApiEngine',
       TargetApiEngineKey: 'admin_create_empty_saas_tenant',
-      Param: {
-        ...form,
-        DomainName: form.DomainName,
-        RuntimeApiBase: runtimeLaunchContext.apiBase,
-        RuntimeWebBase: runtimeLaunchContext.webBase,
-        DatabaseSource: databaseSource.value === 'zip' ? 'CustomZip' : 'OfficialEmpty',
-        DatabaseZipPath: databaseZipPath,
-        DatabaseZipName: databaseZip.value?.name || ''
-      },
-      Title: `创建 SaaS 租户：${form.TenantKey}`
+      Param: provisioningParam,
+      Title: `创建 SaaS 租户：${provisioningParam.TenantKey}`
     })
     if (!result || result.Code !== 1) throw new Error(result?.Msg || '任务提交失败')
-    submittedTenantKey.value = form.TenantKey
+    submittedTenantKey.value = provisioningParam.TenantKey
+    submittedDomainName.value = provisioningParam.DomainName
     applyTask(result.Data)
     if (!task.Id) throw new Error('任务提交成功，但未返回后台任务 Id')
     form.AdminPassword = ''
@@ -458,6 +472,10 @@ onMounted(async () => {
     syncDomain()
     if (initial.DatabaseSource === 'CustomZip') databaseSource.value = 'zip'
     const V8 = configureV8()
+    // 健康读回仅补充当前 API 实际版本；不可用时隐藏，不影响创建流程。
+    void V8.get('/apiengine/platform-service-health', {}, { timeout: 5000, checkCode: false, silentError: true })
+      .then(health => { apiRuntimeVersion.value = readBackendRuntimeVersion(health) })
+      .catch(() => { apiRuntimeVersion.value = '' })
     const result = await V8.post('/api/Os/GetOsClient', {})
     const environment = result?.Data && typeof result.Data === 'object' ? result.Data : result || {}
     form.OsClientType = text(initial.OsClientType || environment.OsClientType || 'Product') || 'Product'
@@ -477,4 +495,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .tenant-task__message, .submit-error { white-space: pre-line; overflow-wrap: anywhere; }
+.tenant-task__primary-link { display: block; margin-top: 4px; overflow-wrap: anywhere; color: var(--el-color-primary, #3478f6); font-size: var(--mci-text-sm, 12px); font-weight: 650; }
+.tenant-task__backup { margin-top: var(--mci-space-sm, 10px); overflow-wrap: anywhere; }
+.tenant-task__backup-link { color: inherit; }
+.tenant-task__migration > p { margin: 0 12px; color: inherit; font-size: var(--mci-text-sm, 12px); }
+.tenant-task__migration .tenant-task__versions { margin: var(--mci-space-sm, 10px); }
 </style>

@@ -49,7 +49,8 @@ public sealed class FormPresentationMetadataTests
     [Fact]
     public void DesignerBatchPatchPreservesOmissionAndAllowsExplicitClear()
     {
-        var method = typeof(FormEngine).GetMethod("NormalizeDiyFieldPatchForMerge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var method = typeof(FormEngineExtend).GetMethod("NormalizeDiyFieldPatchForMerge", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method);
         foreach (var patch in new[] { new JObject(), new JObject { ["TableAlign"] = "" }, new JObject { ["TableAlign"] = JValue.CreateNull() } })
         {
             var normalized = (JObject)method.Invoke(null, new object[] { patch })!;

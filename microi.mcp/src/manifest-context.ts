@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { TABLE_V8_EVENT_TYPES } from './table-v8-events.js';
 
 type JsonRecord = Record<string, unknown>;
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -238,7 +239,7 @@ export function summarizeManifestResult(payload: JsonRecord): JsonRecord {
         if (Array.isArray(item)) return item.map((child, index) => compactEcho(child, `${path}[${index}]`));
         if (!item || typeof item !== 'object') return item;
         return Object.fromEntries(Object.entries(item as JsonRecord).filter(([key, child]) => {
-          if ((key === 'code' || /^(ApiV8Code|V8Code|CodeText|Config|JsonObj|JsonStr|PageObj|PrintObj|ViewSchema|InFormV8|SubmitFormV8|SubmitBeforeServerV8|SubmitAfterServerV8|OutFormV8|DataFilterV8)$/i.test(key))
+          if ((key === 'code' || TABLE_V8_EVENT_TYPES.some(event => event.toLowerCase() === key.toLowerCase()) || /^(ApiV8Code|V8Code|CodeText|Config|JsonObj|JsonStr|PageObj|PrintObj|ViewSchema)$/i.test(key))
               && (typeof child === 'string' || (child !== null && typeof child === 'object')) && child !== '') {
             omittedFields.push(`${path}.${key}`);
             return false;

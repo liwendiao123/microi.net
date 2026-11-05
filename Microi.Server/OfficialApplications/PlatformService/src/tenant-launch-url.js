@@ -67,13 +67,22 @@ export function normalizeTenantKey(value) {
   return tenantKey
 }
 
-export function buildTenantLaunchProjection({ apiBase, webBase, osClient, domainName }) {
+// 只读取宿主现有健康协议的实际程序集版本，不把数据库迁移游标或微应用版本当平台版本。
+export function readBackendRuntimeVersion(result) {
+  const data = result?.Data
+  if (result?.Code !== 1 || data?.Status !== 'Healthy'
+    || !['microi-api-host/health-v1', 'platform-service-health/v1'].includes(data.HealthContract)) return ''
+  const version = String(data.BackendVersion || '').trim()
+  return /^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?$/.test(version) ? version : ''
+}
+
+export function buildTenantLaunchProjection({ apiBase, webBase, osClient, domainName, binding = {} }) {
   const normalizedApiBase = normalizeHttpRuntimeBase(apiBase, 'ApiBase')
   const normalizedWebBase = normalizeHttpRuntimeBase(webBase, 'WebBase')
   const normalizedOsClient = normalizeTenantKey(osClient)
   const normalizedDomainName = String(domainName || '').trim()
   const bareDomainUrl = normalizedDomainName && !validateTenantAccessAddress(normalizedDomainName)
-    ? (/^https?:\/\//i.test(normalizedDomainName) ? normalizedDomainName : `${new URL(normalizedWebBase || 'https://localhost').protocol}//${normalizedDomainName}`)
+    ? normalizeHttpRuntimeBase(/^https?:\/\//i.test(normalizedDomainName) ? normalizedDomainName : `${new URL(normalizedWebBase || 'https://localhost').protocol}//${normalizedDomainName}`, '租户访问地址')
     : ''
   let launchUrl = ''
 
@@ -84,16 +93,34 @@ export function buildTenantLaunchProjection({ apiBase, webBase, osClient, domain
     launchUrl = target.toString()
   }
 
+  const primaryUrl = bareDomainUrl || launchUrl
+  const domainBindingStatus = String(binding?.DomainBindingStatus || '').trim() || 'NotVerified'
+  // 语法合法只决定可导航地址；是否绑定/可达仍以服务端实际验证结果为准。
+  const bareDomainReady = Boolean(bareDomainUrl && binding?.BareDomainReady === true && domainBindingStatus === 'Verified')
+  const domainBindingRequired = typeof binding?.DomainBindingRequired === 'boolean' ? binding.DomainBindingRequired : null
+  const bindingKnown = !['NotVerified', PENDING_EXTERNAL_BINDING].includes(domainBindingStatus)
+  const domainBindingMessage = !bareDomainUrl
+    ? '未填写独立租户访问地址，使用当前 Web/API 运行地址进入新租户。'
+    : bindingKnown && binding?.DomainBindingMessage
+      ? String(binding.DomainBindingMessage)
+      : bareDomainReady
+        ? '租户访问地址已通过服务端访问验证。'
+        : '租户已创建。此结果尚未确认访问地址的绑定状态，可直接打开该地址确认。'
+
   return {
     LaunchUrl: launchUrl,
-    Url: launchUrl,
+    Url: primaryUrl,
+    PrimaryUrl: primaryUrl,
+    PrimaryUrlAvailable: Boolean(primaryUrl),
+    PrimaryUrlLabel: bareDomainUrl ? '租户访问地址' : '安全启动地址',
     LaunchUrlAvailable: Boolean(launchUrl),
     LaunchApiBase: normalizedApiBase,
     LaunchWebBase: normalizedWebBase,
     BareDomainUrl: bareDomainUrl,
-    BareDomainReady: false,
-    DomainBindingRequired: true,
-    DomainBindingStatus: PENDING_EXTERNAL_BINDING,
-    DomainBindingMessage: '该访问地址目前仅完成租户登记；请另行配置对应域名或 IP、端口的 Web 网关，验证通过前使用安全启动地址。'
+    BareDomainReady: bareDomainReady,
+    DomainBindingRequired: domainBindingRequired,
+    DomainBindingStatus: domainBindingStatus,
+    DomainBindingStateText: bareDomainReady ? '访问验证已通过' : bindingKnown ? '访问验证未通过' : '访问尚未验证',
+    DomainBindingMessage: domainBindingMessage
   }
 }

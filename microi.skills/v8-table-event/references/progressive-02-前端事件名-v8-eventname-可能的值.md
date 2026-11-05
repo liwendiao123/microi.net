@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-table-event-011 sha256=80a852d31b69084c28828f124a83a2240d82309642619bc72debe3e7c271b3db -->
+<!-- microi-progressive:chunk id=v8-table-event-011 sha256=e2ae9d89779e1f31eef74faa34a9e5a35ac1ba2b9f86cd5c112875eeae5a42e0 -->
 ## 前端事件名（V8.EventName 可能的值）
 
 | 值 | 说明 |
@@ -10,6 +10,8 @@
 | `FormIn` | 进入表单事件 |
 | `FormSubmitBefore` | 提交前事件 |
 | `FormOut` | 离开表单事件 |
+| `Data{Log|Comment|Version}BeforeClient` / `AfterClient` | 相应活动写入前/后前端事件，属性名带 V8，EventName 不带 |
+| `Data{Log|Comment|Version}BeforeServer` / `AfterServer` | 相应活动写入前/后后端事件；AfterServer 仍在提交事务前 |
 | `FieldValueChange` | 字段值变更事件 |
 | `FieldOnKeyup` | 文本框键盘事件 |
 | `TableFieldOnKeyup` | 表格行内文本框键盘事件 |

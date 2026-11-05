@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  PENDING_EXTERNAL_BINDING,
   buildTenantLaunchProjection,
   normalizeHttpRuntimeBase
 } from '../src/tenant-launch-url.js'
@@ -18,11 +17,11 @@ test('tenant launch URL uses the current trusted WebBase and ApiBase', () => {
     projection.LaunchUrl,
     'https://dev.chongstech.com/?ApiBase=https%3A%2F%2Fapi-dev.chongstech.com&OsClient=hongdi-dev'
   )
-  assert.equal(projection.Url, projection.LaunchUrl)
+  assert.equal(projection.Url, 'https://hongdi-dev.microi.net')
   assert.equal(projection.BareDomainUrl, 'https://hongdi-dev.microi.net')
   assert.equal(projection.BareDomainReady, false)
-  assert.equal(projection.DomainBindingRequired, true)
-  assert.equal(projection.DomainBindingStatus, PENDING_EXTERNAL_BINDING)
+  assert.equal(projection.DomainBindingRequired, null)
+  assert.equal(projection.DomainBindingStatus, 'NotVerified')
 })
 
 test('tenant launch URL fails closed for credentials, query, hash and unsafe tenant keys', () => {
@@ -41,7 +40,7 @@ test('tenant launch URL fails closed for credentials, query, hash and unsafe ten
   }))
 })
 
-test('missing host context never falls back to an unverified bare tenant domain', () => {
+test('without a configured tenant address or Web context no link is invented', () => {
   const projection = buildTenantLaunchProjection({
     webBase: '',
     apiBase: 'https://api-dev.chongstech.com',
@@ -52,5 +51,5 @@ test('missing host context never falls back to an unverified bare tenant domain'
   assert.equal(projection.Url, '')
   assert.equal(projection.LaunchUrlAvailable, false)
   assert.equal(projection.BareDomainReady, false)
-  assert.equal(projection.DomainBindingStatus, PENDING_EXTERNAL_BINDING)
+  assert.equal(projection.DomainBindingStatus, 'NotVerified')
 })

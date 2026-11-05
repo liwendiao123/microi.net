@@ -28,7 +28,7 @@ MCP 后端实现位于 `Microi.Server/Microi.MCP/`：`V8Engine/V8McpLogic*.cs` �
 | 按钮显隐 | `<按钮Name>_显隐判断（<按钮Id>）` | `指派_显隐判断（01K3X...）.js` |
 | 按钮分类目录 | `<按钮类型中文>（<EnglishField>）` | `[行]更多按钮（MoreBtns）/` |
 
-### 0.1 7 类表单 V8 事件中文名（以 `diy_table` 对应 `diy_field.Label` 为准）
+### 0.1 表单 V8 事件中文名（以 `diy_table` 对应 `diy_field.Label` 为准）
 
 | EventType | 中文名 |
 |-----------|--------|
@@ -39,6 +39,27 @@ MCP 后端实现位于 `Microi.Server/Microi.MCP/`：`V8Engine/V8McpLogic*.cs` �
 | ServerDataV8 | 后端数据处理V8事件 |
 | OutFormV8 | 前端表单提交后V8事件 |
 | DataFilterV8 | 后端数据过滤V8事件 |
+
+日志、评论、版本还包括以下 12 个独立事件。它们同样位于表单 V8 事件目录，只有非空代码才落文件；
+保存使用标准事件接口和版本链，后端源码保持管理员设计期边界，不随普通表单返回。
+
+| EventType | 中文名 |
+|---|---|
+| DataLogBeforeClientV8 | 前端数据日志写入前V8事件 |
+| DataLogBeforeServerV8 | 后端数据日志写入前V8事件 |
+| DataLogAfterServerV8 | 后端数据日志写入后V8事件 |
+| DataLogAfterClientV8 | 前端数据日志写入后V8事件 |
+| DataCommentBeforeClientV8 | 前端数据评论写入前V8事件 |
+| DataCommentBeforeServerV8 | 后端数据评论写入前V8事件 |
+| DataCommentAfterServerV8 | 后端数据评论写入后V8事件 |
+| DataCommentAfterClientV8 | 前端数据评论写入后V8事件 |
+| DataVersionBeforeClientV8 | 前端数据版本写入前V8事件 |
+| DataVersionBeforeServerV8 | 后端数据版本写入前V8事件 |
+| DataVersionAfterServerV8 | 后端数据版本写入后V8事件 |
+| DataVersionAfterClientV8 | 前端数据版本写入后V8事件 |
+
+完整触发顺序、活动上下文、共享父事务和幂等回执规则见 `../v8-table-event/SKILL.md`。
+`DataFilterV8` 是 `ServerDataV8` 历史别名，写入时规范为真实属性，不能创建第二份事件。
 
 > 统一用“后端”，不要再生成“服务端”或“服务器端”可见目录/文件名。
 

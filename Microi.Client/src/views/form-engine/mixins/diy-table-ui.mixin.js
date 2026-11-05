@@ -168,8 +168,7 @@ LoadFabPosition() {
                 self._RecordPendingChange(payload);
                 return true;
             }
-            self._SaveRowAuto(payload);
-            return true;
+            return await self._SaveRowAuto(payload);
         },
         async _RunInTableEditValueChange(payload) {
             var self = this;
@@ -250,7 +249,7 @@ LoadFabPosition() {
             }];
         },
         /** Auto 模式：立即保存整行。 */
-        _SaveRowAuto(payload) {
+        async _SaveRowAuto(payload) {
             var self = this;
             var row = payload.row;
             var formData = self._BuildFullRowFormData(row);
@@ -266,9 +265,33 @@ LoadFabPosition() {
             if (self.CurrentDiyTableModel && self.CurrentDiyTableModel.ApiReplace && self.CurrentDiyTableModel.ApiReplace.Update) {
                 apiUrl = self.DiyCommon.RepalceUrlKey(self.CurrentDiyTableModel.ApiReplace.Update);
             }
-            self.DiyCommon.Post(apiUrl, param, function (result) {
+            var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Update', rowId: row.Id, formData, dataLog: param._DataLog });
+            var pending = self._RecordActivityRowSaves || (self._RecordActivityRowSaves = new Set());
+            var saveKey = JSON.stringify([self.TableId, row.Id, param._FormData, param._DataLog]);
+            if (pending.has(saveKey)) return false;
+            pending.add(saveKey);
+            if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                if (Number(activityBefore.Code) !== 1) {
+                    pending.delete(saveKey);
+                    if (activityPlan.current()) {
+                        self.RestoreInTableEditFieldValue(payload);
+                        if (activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                    }
+                    return false;
+                }
+                try { self.ApplyRecordActivityDrafts(activityPlan, param); }
+                catch (error) { pending.delete(saveKey); self.DiyCommon.Tips(error.message, false); return false; }
+            }
+            if (activityPlan && !activityPlan.current()) { pending.delete(saveKey); return false; }
+            return await new Promise(resolve => {
+            self.DiyCommon.Post(apiUrl, param, async function (result) {
+                try {
+                if (activityPlan && !activityPlan.current()) return resolve(false);
                 if (self.DiyCommon.Result(result)) {
                     self._ApplySavedRowToTable(row, formData);
+                    if (activityPlan) await self.RunRecordActivityAfter(activityPlan, result);
+                    if (activityPlan && !activityPlan.current()) return resolve(true);
                     var pendingRefreshParam = self._PendingFieldValueChangeRefreshParam;
                     self._PendingFieldValueChangeRefreshParam = null;
                     if (pendingRefreshParam && typeof self.GetDiyTableRow === 'function') {
@@ -281,8 +304,16 @@ LoadFabPosition() {
                         }, 2500);
                     }
                     self.DiyCommon.Tips(self.$t('Msg.Success'));
+                    resolve(true);
+                } else {
+                    resolve(false);
                 }
-            });
+                } catch (error) {
+                    if (!activityPlan || activityPlan.current()) self.DiyCommon.Tips(Number(result?.Code) === 1 ? '数据已提交，刷新页面时发生错误：' + error.message : error.message, false);
+                    resolve(Number(result?.Code) === 1);
+                }
+            }, function () { resolve(false); });
+            }).finally(() => pending.delete(saveKey));
         },
         _ApplySavedRowToTable(row, formData) {
             var self = this;
@@ -339,7 +370,7 @@ LoadFabPosition() {
             return { addCount: addCount, uptCount: uptCount, total: addCount + uptCount };
         },
         /** 一次性把待提交 adds + updates 同事务保存。 */
-        SubmitBatchSave() {
+        async SubmitBatchSave() {
             var self = this;
             if (self._BatchSaveLoading) return;
             if (!self.HasPendingBatchChanges()) {
@@ -371,18 +402,41 @@ LoadFabPosition() {
                 });
             }
             self._BatchSaveLoading = true;
+            var plans = [];
+            for (const [action, rows] of [['Add', addList], ['Update', uptList]]) {
+                for (const item of rows) {
+                    var activityPlan = self.CreateRecordActivityPlan?.({ action, rowId: item.Id, formData: item._FormData, dataLog: item._DataLog });
+                    if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                        var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                        if (Number(activityBefore.Code) !== 1) {
+                            self._BatchSaveLoading = false;
+                            if (activityPlan.current() && activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                            return;
+                        }
+                        try { self.ApplyRecordActivityDrafts(activityPlan, item); }
+                        catch (error) { self._BatchSaveLoading = false; self.DiyCommon.Tips(error.message, false); return; }
+                    }
+                    if (activityPlan) plans.push(activityPlan);
+                }
+            }
+            if (plans.some(plan => !plan.current())) { self._BatchSaveLoading = false; return; }
             self.DiyCommon.Post(self.DiyApi.SaveBatch, {
                 FormEngineKey: formEngineKey,
                 AddList: addList,
                 UptList: uptList
-            }, function (result) {
-                self._BatchSaveLoading = false;
+            }, async function (result) {
+                try {
+                if (plans.some(plan => !plan.current())) return;
                 if (self.DiyCommon.Result(result)) {
-                    self.DiyCommon.Tips(self.$t('Msg.Success'));
+                    // 后置客户端错误不能留下待提交队列，否则用户会把已成功的数据再次写入。
                     self._PendingSaveChanges = { adds: [], updates: {} };
+                    for (const plan of plans) await self.RunRecordActivityAfter(plan, result);
+                    if (plans.some(plan => !plan.current())) return;
+                    self.DiyCommon.Tips(self.$t('Msg.Success'));
                     self.GetDiyTableRow();
                 }
-            });
+                } finally { self._BatchSaveLoading = false; }
+            }, function () { self._BatchSaveLoading = false; });
         },
         CancelBatchSave() {
             var self = this;

@@ -245,6 +245,13 @@ WFNodeEnd：流程节点结束V8事件
 WFNodeStart：流程节点开始V8事件
 ```
 
+日志、评论和数据版本分别支持 `Data{Log|Comment|Version}BeforeClientV8` 与
+`Data{Log|Comment|Version}AfterClientV8`。`V8.EventName` 为属性名去掉末尾 `V8`；
+前端提交前可校验白名单草稿，提交后仅针对后端回执中实际新写入的活动执行。
+幂等重放、无差异、读取和预览不触发提交后事件。前端 After 中的 Form 是本地合法草稿，
+不能视为数据库最终快照，事件失败也不能撤销已提交结果。
+后端共享事务与 `_ActivityData` 白名单见[日志、评论与数据版本写入事件](v8-server.md#日志评论与数据版本写入事件)。
+
 ## V8.CurrentToken
 >* 当前登陆身份token
 >* Token 可能在每次受保护请求后续签轮换。Microi.Client 以公共 Token 存储为请求发送时的单一事实源，平台请求层收到响应头中的新 `authorization/token` 后会更新公共存储并同步登录状态；不要再用组件或状态库中的副本决定是否携带 Token，也不要把 Token 写入 URL、日志、`V8.Result` 或业务数据，或自行长期缓存旧值

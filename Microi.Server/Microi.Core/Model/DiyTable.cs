@@ -89,6 +89,18 @@ namespace Microi.net
 		private string _UserName;
 		private string _SubmitBeforeServerV8;
 		private string _SubmitAfterServerV8;
+		private string _DataLogBeforeClientV8;
+		private string _DataLogBeforeServerV8;
+		private string _DataLogAfterServerV8;
+		private string _DataLogAfterClientV8;
+		private string _DataCommentBeforeClientV8;
+		private string _DataCommentBeforeServerV8;
+		private string _DataCommentAfterServerV8;
+		private string _DataCommentAfterClientV8;
+		private string _DataVersionBeforeClientV8;
+		private string _DataVersionBeforeServerV8;
+		private string _DataVersionAfterServerV8;
+		private string _DataVersionAfterClientV8;
 		private int _V8Limit;
 		private int _V8Unlimited;
 
@@ -685,8 +697,92 @@ namespace Microi.net
 			}
 		}
 		/// <summary>
-		/// 表单统一呈现配置
+		/// 数据日志前端提交前V8事件
 		/// </summary>
+		[Field("DataLogBeforeClientV8")]
+		public string DataLogBeforeClientV8
+		{
+			get { return _DataLogBeforeClientV8; }
+			set { this.OnPropertyValueChange("DataLogBeforeClientV8"); this._DataLogBeforeClientV8 = value; }
+		}
+		/// <summary>数据日志后端提交前V8事件。</summary>
+		[Field("DataLogBeforeServerV8")]
+		public string DataLogBeforeServerV8
+		{
+			get { return _DataLogBeforeServerV8; }
+			set { this.OnPropertyValueChange("DataLogBeforeServerV8"); this._DataLogBeforeServerV8 = value; }
+		}
+		/// <summary>数据日志后端提交后V8事件。</summary>
+		[Field("DataLogAfterServerV8")]
+		public string DataLogAfterServerV8
+		{
+			get { return _DataLogAfterServerV8; }
+			set { this.OnPropertyValueChange("DataLogAfterServerV8"); this._DataLogAfterServerV8 = value; }
+		}
+		/// <summary>数据日志前端提交后V8事件。</summary>
+		[Field("DataLogAfterClientV8")]
+		public string DataLogAfterClientV8
+		{
+			get { return _DataLogAfterClientV8; }
+			set { this.OnPropertyValueChange("DataLogAfterClientV8"); this._DataLogAfterClientV8 = value; }
+		}
+		/// <summary>数据评论前端提交前V8事件。</summary>
+		[Field("DataCommentBeforeClientV8")]
+		public string DataCommentBeforeClientV8
+		{
+			get { return _DataCommentBeforeClientV8; }
+			set { this.OnPropertyValueChange("DataCommentBeforeClientV8"); this._DataCommentBeforeClientV8 = value; }
+		}
+		/// <summary>数据评论后端提交前V8事件。</summary>
+		[Field("DataCommentBeforeServerV8")]
+		public string DataCommentBeforeServerV8
+		{
+			get { return _DataCommentBeforeServerV8; }
+			set { this.OnPropertyValueChange("DataCommentBeforeServerV8"); this._DataCommentBeforeServerV8 = value; }
+		}
+		/// <summary>数据评论后端提交后V8事件。</summary>
+		[Field("DataCommentAfterServerV8")]
+		public string DataCommentAfterServerV8
+		{
+			get { return _DataCommentAfterServerV8; }
+			set { this.OnPropertyValueChange("DataCommentAfterServerV8"); this._DataCommentAfterServerV8 = value; }
+		}
+		/// <summary>数据评论前端提交后V8事件。</summary>
+		[Field("DataCommentAfterClientV8")]
+		public string DataCommentAfterClientV8
+		{
+			get { return _DataCommentAfterClientV8; }
+			set { this.OnPropertyValueChange("DataCommentAfterClientV8"); this._DataCommentAfterClientV8 = value; }
+		}
+		/// <summary>数据版本前端提交前V8事件。</summary>
+		[Field("DataVersionBeforeClientV8")]
+		public string DataVersionBeforeClientV8
+		{
+			get { return _DataVersionBeforeClientV8; }
+			set { this.OnPropertyValueChange("DataVersionBeforeClientV8"); this._DataVersionBeforeClientV8 = value; }
+		}
+		/// <summary>数据版本后端提交前V8事件。</summary>
+		[Field("DataVersionBeforeServerV8")]
+		public string DataVersionBeforeServerV8
+		{
+			get { return _DataVersionBeforeServerV8; }
+			set { this.OnPropertyValueChange("DataVersionBeforeServerV8"); this._DataVersionBeforeServerV8 = value; }
+		}
+		/// <summary>数据版本后端提交后V8事件。</summary>
+		[Field("DataVersionAfterServerV8")]
+		public string DataVersionAfterServerV8
+		{
+			get { return _DataVersionAfterServerV8; }
+			set { this.OnPropertyValueChange("DataVersionAfterServerV8"); this._DataVersionAfterServerV8 = value; }
+		}
+		/// <summary>数据版本前端提交后V8事件。</summary>
+		[Field("DataVersionAfterClientV8")]
+		public string DataVersionAfterClientV8
+		{
+			get { return _DataVersionAfterClientV8; }
+			set { this.OnPropertyValueChange("DataVersionAfterClientV8"); this._DataVersionAfterClientV8 = value; }
+		}
+		/// <summary>表单统一呈现配置。</summary>
 		[Field("FormPresentation")]
 		public string FormPresentation
 		{
@@ -984,6 +1080,18 @@ namespace Microi.net
 				_.UserName,
 				_.SubmitBeforeServerV8,
 				_.SubmitAfterServerV8,
+				_.DataLogBeforeClientV8,
+				_.DataLogBeforeServerV8,
+				_.DataLogAfterServerV8,
+				_.DataLogAfterClientV8,
+				_.DataCommentBeforeClientV8,
+				_.DataCommentBeforeServerV8,
+				_.DataCommentAfterServerV8,
+				_.DataCommentAfterClientV8,
+				_.DataVersionBeforeClientV8,
+				_.DataVersionBeforeServerV8,
+				_.DataVersionAfterServerV8,
+				_.DataVersionAfterClientV8,
 				_.V8Limit,
 				_.V8Unlimited,
 			};
@@ -1062,6 +1170,18 @@ namespace Microi.net
 				this._UserName,
 				this._SubmitBeforeServerV8,
 				this._SubmitAfterServerV8,
+				this._DataLogBeforeClientV8,
+				this._DataLogBeforeServerV8,
+				this._DataLogAfterServerV8,
+				this._DataLogAfterClientV8,
+				this._DataCommentBeforeClientV8,
+				this._DataCommentBeforeServerV8,
+				this._DataCommentAfterServerV8,
+				this._DataCommentAfterClientV8,
+				this._DataVersionBeforeClientV8,
+				this._DataVersionBeforeServerV8,
+				this._DataVersionAfterServerV8,
+				this._DataVersionAfterClientV8,
 				this._V8Limit,
 				this._V8Unlimited,
 			};
@@ -1292,6 +1412,18 @@ namespace Microi.net
 			/// 表单提交后事件
 			/// </summary>
 			public readonly static Field SubmitAfterServerV8 = new Field("SubmitAfterServerV8", "diy_table", "表单提交后事件");
+			public readonly static Field DataLogBeforeClientV8 = new Field("DataLogBeforeClientV8", "diy_table", "数据日志前端提交前V8事件");
+			public readonly static Field DataLogBeforeServerV8 = new Field("DataLogBeforeServerV8", "diy_table", "数据日志后端提交前V8事件");
+			public readonly static Field DataLogAfterServerV8 = new Field("DataLogAfterServerV8", "diy_table", "数据日志后端提交后V8事件");
+			public readonly static Field DataLogAfterClientV8 = new Field("DataLogAfterClientV8", "diy_table", "数据日志前端提交后V8事件");
+			public readonly static Field DataCommentBeforeClientV8 = new Field("DataCommentBeforeClientV8", "diy_table", "数据评论前端提交前V8事件");
+			public readonly static Field DataCommentBeforeServerV8 = new Field("DataCommentBeforeServerV8", "diy_table", "数据评论后端提交前V8事件");
+			public readonly static Field DataCommentAfterServerV8 = new Field("DataCommentAfterServerV8", "diy_table", "数据评论后端提交后V8事件");
+			public readonly static Field DataCommentAfterClientV8 = new Field("DataCommentAfterClientV8", "diy_table", "数据评论前端提交后V8事件");
+			public readonly static Field DataVersionBeforeClientV8 = new Field("DataVersionBeforeClientV8", "diy_table", "数据版本前端提交前V8事件");
+			public readonly static Field DataVersionBeforeServerV8 = new Field("DataVersionBeforeServerV8", "diy_table", "数据版本后端提交前V8事件");
+			public readonly static Field DataVersionAfterServerV8 = new Field("DataVersionAfterServerV8", "diy_table", "数据版本后端提交后V8事件");
+			public readonly static Field DataVersionAfterClientV8 = new Field("DataVersionAfterClientV8", "diy_table", "数据版本前端提交后V8事件");
             /// <summary>
 			/// 后端表单 V8 事件是否启用单次 Jint 运行限制
 			/// </summary>

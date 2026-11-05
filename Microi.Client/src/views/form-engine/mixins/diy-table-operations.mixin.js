@@ -553,8 +553,28 @@ export default {
                 if (!self.DiyCommon.IsNull(self.CurrentDiyTableModel.ApiReplace.Delete)) {
                     url = self.DiyCommon.RepalceUrlKey(self.CurrentDiyTableModel.ApiReplace.Delete);
                 }
+                var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Delete', rowId: rowModel.Id, formData: rowModel });
+                var pendingDeletes = self._RecordActivityDeletes || (self._RecordActivityDeletes = new Set());
+                var deleteKey = JSON.stringify([self.TableId, rowModel.Id]);
+                if (pendingDeletes.has(deleteKey)) return;
+                pendingDeletes.add(deleteKey);
+                if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                    var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                    if (Number(activityBefore.Code) !== 1) {
+                        pendingDeletes.delete(deleteKey);
+                        if (activityPlan.current() && activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                        return;
+                    }
+                    try { self.ApplyRecordActivityDrafts(activityPlan, param); }
+                    catch (error) { pendingDeletes.delete(deleteKey); self.DiyCommon.Tips(error.message, false); return; }
+                }
+                if (activityPlan && !activityPlan.current()) { pendingDeletes.delete(deleteKey); return; }
                 self.DiyCommon.Post(url, param, async function (result) {
+                    try {
+                    if (activityPlan && !activityPlan.current()) return;
                     if (self.DiyCommon.Result(result)) {
+                        if (activityPlan) await self.RunRecordActivityAfter(activityPlan, result);
+                        if (activityPlan && !activityPlan.current()) return;
                         //执行表单提交后V8
                         await self.FormOutAction("Delete", "Delete", rowModel.Id, null, rowModel);
 
@@ -586,7 +606,8 @@ export default {
 
                         self.GetDiyTableRow();
                     }
-                });
+                    } finally { pendingDeletes.delete(deleteKey); }
+                }, function () { pendingDeletes.delete(deleteKey); });
             });
         },
         ToggleTrashMode() {
@@ -602,30 +623,47 @@ export default {
             if (!rowModel || self.DiyCommon.IsNull(rowModel.Id)) {
                 return;
             }
-            self.DiyCommon.OsConfirm(self.$t("Msg.ConfirmRestoreTrashData"), function () {
+            self.DiyCommon.OsConfirm(self.$t("Msg.ConfirmRestoreTrashData"), async function () {
+                if (self.BtnLoading) return;
                 self.BtnLoading = true;
+                var param = self.ApplyTableChildAuthContext({
+                    FormEngineKey: self.CurrentDiyTableModel.Name,
+                    Id: rowModel.Id,
+                    _TableRowId: rowModel.Id,
+                    IsDeleted: 0,
+                    _IsTrashRestore: true,
+                    _FormData: { IsDeleted: 0 }
+                });
+                var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Restore', rowId: rowModel.Id, formData: { ...rowModel, IsDeleted: 0 } });
+                if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                    var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                    if (Number(activityBefore.Code) !== 1) {
+                        if (activityPlan.current()) {
+                            self.BtnLoading = false;
+                            if (activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                        }
+                        return;
+                    }
+                    try { self.ApplyRecordActivityDrafts(activityPlan, param); }
+                    catch (error) { self.BtnLoading = false; self.DiyCommon.Tips(error.message, false); return; }
+                }
+                if (activityPlan && !activityPlan.current()) return;
                 self.DiyCommon.Post(
                     self.DiyApi.UptDiyTableRow,
-                    self.ApplyTableChildAuthContext({
-                        FormEngineKey: self.CurrentDiyTableModel.Name,
-                        Id: rowModel.Id,
-                        _TableRowId: rowModel.Id,
-                        IsDeleted: 0,
-                        _IsTrashRestore: true,
-                        _FormData: {
-                            IsDeleted: 0
-                        }
-                    }),
-                    function (result) {
-                        self.BtnLoading = false;
+                    param,
+                    async function (result) {
+                        if (activityPlan && !activityPlan.current()) return;
                         if (self.DiyCommon.Result(result)) {
+                            if (activityPlan) await self.RunRecordActivityAfter(activityPlan, result);
+                            if (activityPlan && !activityPlan.current()) return;
                             self.DiyCommon.Tips(self.$t("Msg.Success"));
                             self.GetDiyTableRow({ _PageIndex: 1 });
                             self.$emit("CallbackGetDiyTableRow", {});
                         }
+                        self.BtnLoading = false;
                     },
                     function () {
-                        self.BtnLoading = false;
+                        if (!activityPlan || activityPlan.current()) self.BtnLoading = false;
                     }
                 );
             });

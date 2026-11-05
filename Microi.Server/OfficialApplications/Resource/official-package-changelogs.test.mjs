@@ -22,3 +22,14 @@ test('final observability log remains reproducible from its mother source and re
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'system-observability-package-source.json'), 'utf8')), source);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('form event and request-hash metadata declares the real required API and PC framework versions', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-form-min-version-'));
+  try {
+    fs.writeFileSync(path.join(root, 'app.microi.form-engine.json'), JSON.stringify({ PackageInfo: { Version: 'v7.7.8' }, DataSets: [] }));
+    configureOfficialPackageChangeLogs(root, { fileNames: ['app.microi.form-engine.json'] });
+    const info = JSON.parse(fs.readFileSync(path.join(root, 'app.microi.form-engine.json'), 'utf8')).PackageInfo;
+    assert.equal(info.ServerMinVersion, '8.9.3'); assert.equal(info.ClientMinVersion, '8.9.3');
+    assert.equal(info.ChangeLog.Version, info.Version);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

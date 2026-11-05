@@ -767,7 +767,15 @@ public class CacheAndUpgradeRegressionTests
         Assert.Contains("app.microi.sso.json", resources.Keys);
         var package = JObject.Parse(resources["app.microi.sso.json"]);
         Assert.True(Assert.IsType<bool>(hasPackagedSsoRuntime!.Invoke(null, new object[] { package })));
-        Assert.Equal("v8.3.6", package["PackageInfo"]?["Version"]?.ToString());
+        var sourcePackage = JObject.Parse(File.ReadAllText(Path.Combine(
+            FindServerRoot(), "OfficialApplications", "Resource", "app.microi.sso.json")));
+        var targetVersion = sourcePackage["PackageInfo"]?["Version"]?.Value<string>();
+        Assert.NotNull(targetVersion);
+        Assert.Matches(@"^v\d+\.\d+\.\d+$", targetVersion);
+        Assert.Equal(targetVersion, sourcePackage["PackageInfo"]?["ChangeLog"]?["Version"]?.Value<string>());
+        Assert.True(Assert.IsType<bool>(hasPackagedSsoRuntime.Invoke(null, new object[] { sourcePackage })));
+        Assert.Equal(targetVersion, package["PackageInfo"]?["Version"]?.Value<string>());
+        Assert.True(JToken.DeepEquals(sourcePackage["PackageInfo"]?["ChangeLog"], package["PackageInfo"]?["ChangeLog"]));
         Assert.Equal("Platform", package["PackageInfo"]?["ApplicationType"]?.ToString());
         Assert.Equal(35, package["SysApiEngines"]?.Children<JObject>().Count());
 

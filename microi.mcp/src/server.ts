@@ -9,6 +9,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { FORM_PRESENTATION_METADATA } from './form-presentation.js';
 import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
+import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
@@ -3581,6 +3582,9 @@ MCP 后端会自动解析 \`data\` 字符串并构建正确的 \`Config\` JSON�
 | OutFormV8 | 前端 | 表单关闭后 |
 | DataFilterV8 | 后端 | 获取数据后每行执行 |
 
+日志、评论、数据版本另各有 BeforeClient/BeforeServer/AfterServer/AfterClient 四事件，
+字段名为 Data{Log|Comment|Version}{阶段}V8。${ACTIVITY_EVENT_CONTRACT}
+
 ## 界面引擎（Page Engine）
 界面引擎用于创建自定义页面（仪表盘、数据概览、报表等），数据存储在 mic_page 表。
 - **microi_list_pages** — 列出已有页面
@@ -5875,7 +5879,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     `Get form/table V8 event JavaScript code by table name and event type (OsClient: ${osClient}). Use this for 表单V8事件 such as SubmitBeforeServerV8, SubmitAfterServerV8 and DataFilterV8.`,
     {
       formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
-      eventType: z.string().describe('Event type: InFormV8 | SubmitFormV8 | OutFormV8 | SubmitBeforeServerV8 | SubmitAfterServerV8 | DataFilterV8'),
+      eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
     },
     async ({ formEngineKey, eventType }) => {
       try {
@@ -5911,7 +5915,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     `Save (update) form/table V8 event code on Microi server (OsClient: ${osClient}). This is the MCP tool for submitting 表单V8事件 code. Increments semantic Version in the code header and keeps only the complete function description in code; change history is not written into event source code. Transport timeouts are automatically verified by remote readback. Do not switch to Diy_Table/FormEngine direct writes or SQL after a timeout.`,
     {
       formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
-      eventType: z.string().describe('Event type: InFormV8 | SubmitFormV8 | OutFormV8 | SubmitBeforeServerV8 | SubmitAfterServerV8 | DataFilterV8'),
+      eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
       code: z.string().describe('The complete JavaScript source code to save'),
       functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary for audit/future compatible storage.'),
@@ -6514,8 +6518,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       }
 
       const tableSelectFields = [
-        'Id', 'Name', 'Tabs', 'SubmitFormV8', 'SubmitBeforeServerV8', 'SubmitAfterServerV8',
-        'InFormV8', 'OutFormV8', 'ServerDataV8', 'UpdateTime',
+        'Id', 'Name', 'Tabs', ...TABLE_V8_EVENT_FIELDS, 'UpdateTime',
       ];
       const fieldSelectFields = [
         'Id', 'TableId', 'Name', 'Label', 'Component', 'Sort', 'Visible', 'AppVisible',
@@ -6550,12 +6553,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           Id: state.table.Id ?? '',
           Name: state.table.Name ?? '',
           Tabs: state.table.Tabs ?? '',
-          SubmitFormV8: state.table.SubmitFormV8 ?? '',
-          SubmitBeforeServerV8: state.table.SubmitBeforeServerV8 ?? '',
-          SubmitAfterServerV8: state.table.SubmitAfterServerV8 ?? '',
-          InFormV8: state.table.InFormV8 ?? '',
-          OutFormV8: state.table.OutFormV8 ?? '',
-          ServerDataV8: state.table.ServerDataV8 ?? '',
+          ...tableV8Snapshot(state.table),
         },
         fields: state.fields
           .map(field => ({
@@ -6625,12 +6623,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       };
       const immutableState = (state: { table: Record<string, unknown>; fields: Array<Record<string, unknown>> }, newNames: Set<string>) => ({
         tableEvents: {
-          SubmitFormV8: state.table.SubmitFormV8 ?? '',
-          SubmitBeforeServerV8: state.table.SubmitBeforeServerV8 ?? '',
-          SubmitAfterServerV8: state.table.SubmitAfterServerV8 ?? '',
-          InFormV8: state.table.InFormV8 ?? '',
-          OutFormV8: state.table.OutFormV8 ?? '',
-          ServerDataV8: state.table.ServerDataV8 ?? '',
+          ...tableV8Snapshot(state.table),
         },
         fields: state.fields
           .filter(field => !newNames.has(String(field.Name || '')))

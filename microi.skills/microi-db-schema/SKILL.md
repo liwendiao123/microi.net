@@ -18,6 +18,11 @@ description: Microi 吾码数据库结构与字典指南。用于通过实时 MC
 ## 核心模型
 
 - `diy_table` 存储表单/表元数据和表级 V8 事件。
+  日志、评论、版本的十二个写入事件为顶层 `Data{Log|Comment|Version}{BeforeClient|BeforeServer|AfterServer|AfterClient}V8`，
+  类型 mediumtext、CodeEditor；不能写进字段 Config 或模块事件。先读实时 Schema，再由标准 MCP
+  发现/保存/回读和代码版本链维护，触发与事务边界见 `../v8-table-event/SKILL.md`。
+  `diy_comment.RequestHash` 为可空 varchar(64)、隐藏只读的服务器原评论请求摘要，
+  用于 BeforeServer 加工后的幂等核验；不作为客户端可配置写入字段或普通输出。
 - `diy_field` 存储每张 DIY 表的字段，包括组件类型、校验、可见性、数据源、字段事件和模板 V8。
 - 列表单元格对齐是顶层 `diy_field.TableAlign=auto/left/center/right`（空/null 自动），
   普通字段说明的显示模式是顶层 `diy_table.FieldDescriptionMode=inline/tooltip`（空/null 为 inline）。

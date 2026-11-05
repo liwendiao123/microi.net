@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { parse, compileTemplate } from '@vue/compiler-sfc';
+import { recordActivityV8Mixin, createRecordActivityPlan, runRecordActivityBefore, applyRecordActivityDrafts, runRecordActivityAfter } from '../src/views/form-engine/record-activity-v8.js';
+
+const base = new URL('../src/views/form-engine/', import.meta.url);
+const source = fs.readFileSync(new URL('mixins/diy-form-full-data.mixin.js', base), 'utf8');
+const sandbox = {};
+vm.runInNewContext(source.replace(/^import[^\n]+\n/gm, '').replace('export default', 'globalThis.subject ='), sandbox);
+const methods = sandbox.subject.methods;
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const ts = createRequire(new URL('../../microi.mcp/package.json', import.meta.url))('typescript');
+function actualMethod(file, name) {
+    let content = fs.readFileSync(new URL(file, base), 'utf8');
+    if (file.endsWith('.vue')) content = parse(content).descriptor.script.content;
+    const tree = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    let found;
+    function walk(node) { if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node.getText(tree); ts.forEachChild(node, walk); }
+    walk(tree); assert.ok(found, `actual ${file}:${name}`);
+    return new Function('_', `return ({${found}})[${JSON.stringify(name)}]`)({ find: (list, predicate) => list.find(predicate) });
+}
+function host() {
+    const requests = [], tips = [], executions = [];
+    const c = { ...recordActivityV8Mixin.methods, ...methods, TableId: 'table-1', TableName: 'Orders', TableRowId: 'row-1', SysMenuId: 'menu-1',
+        FormMode: 'View', LoadMode: 'View', GetCurrentUser: { Id: 'user-1' }, CommentContent: 'first comment', ReplyComment: null,
+        CurrentDiyTableModel: { Id: 'table-1', Name: 'Orders', EnableDataLog: 1, EnableDataVersion: 1, EnableDataComment: 1 },
+        FormRelatedCounts: {}, SetV8DefaultValue: V8 => { V8.Trace = value => executions.push(value); }, GetCommentList: () => {},
+        DiyCommon: { IsNull: value => value == null || value === '', NewGuid: () => 'request-1', InitV8Code: async () => ({}),
+            GetApiBase: () => 'https://example.test', GetOsClient: () => 'tenant-1', Tips: message => tips.push(message),
+            Post: (url, param, callback, error) => { requests.push({ url, param, callback, error }); } }, $t: key => key };
+    return { c, requests, tips, executions };
+}
+function receipt(kind, action = kind === 'DataComment' ? 'Comment' : 'Update', extra = {}) {
+    return { Kind: kind, Action: action, Id: 'activity-1', ParentTableId: 'table-1', ParentTableName: 'Orders', ParentRecordId: 'row-1', RequestId: kind === 'DataComment' ? 'request-1' : '', ...extra };
+}
+function plan(c, overrides = {}) {
+    return createRecordActivityPlan(c, { action: 'Update', rowId: 'row-1', formData: { Id: 'row-1', Name: 'new' }, dataLog: [{ Name: 'Name', OVal: 'old', NVal: 'new' }], ...overrides });
+}
+
+test('comment BeforeClient Code=0 rejects before HTTP and before-client awaits keep duplicate clicks locked', async () => {
+    const { c, requests, tips } = host();
+    c.CurrentDiyTableModel.DataCommentBeforeClientV8 = "await Promise.resolve(); return {Code:0,Msg:'denied'};";
+    await c.SubmitComment();
+    assert.equal(requests.length, 0); assert.equal(c.CommentContent, 'first comment'); assert.equal(c.BtnLoading, false); assert.match(tips.join(), /denied/);
+});
+
+test('comment stages share actual context; server success clears input before after failure without a retry', async () => {
+    const { c, requests, tips, executions } = host();
+    c.CurrentDiyTableModel.DataCommentBeforeClientV8 = "V8.Trace(V8.EventName); V8.Form.Content='normalized'; V8.Form.ParentCommentId='parent-comment'; return {Code:1};";
+    c.CurrentDiyTableModel.DataCommentAfterClientV8 = "V8.Trace([V8.EventName,V8.Form.Id,V8.Activity.ParentRecordId,V8.Form.Content]); return {Code:0,Msg:'post-processing failed'};";
+    await c.SubmitComment();
+    assert.equal(requests.length, 1); assert.equal(requests[0].param.Content, 'normalized'); assert.equal(requests[0].param.ParentCommentId, 'parent-comment');
+    await requests[0].callback({ Code: 1, Data: { Id: 'activity-1' }, DataAppend: { RecordActivities: [receipt('DataComment')] } });
+    assert.equal(c.CommentContent, ''); assert.equal(c.BtnLoading, false); assert.equal(c._CommentSubmission, null);
+    assert.equal(executions[0], 'DataCommentBeforeClient'); assert.deepEqual(executions[1], ['DataCommentAfterClient', 'activity-1', 'row-1', 'normalized']);
+    assert.match(tips.join(), /数据已提交.*post-processing failed/); assert.equal(requests.length, 1);
+});
+
+test('late before-client event cannot post into a changed tenant, user or reopened record', async () => {
+    for (const change of [c => { c.GetCurrentUser = { Id: 'user-2' }; }, c => { c.TableRowId = 'row-2'; }, c => { c.FormRelatedGeneration = 2; }]) {
+        const { c, requests } = host(); let release;
+        c.SetV8DefaultValue = V8 => { V8.Wait = () => new Promise(resolve => { release = resolve; }); };
+        c.CurrentDiyTableModel.DataCommentBeforeClientV8 = 'await V8.Wait(); return {Code:1};';
+        const pending = c.SubmitComment(); await tick(); change(c); release(); await pending;
+        assert.equal(requests.length, 0);
+    }
+});
+
+test('activity drafts send only supported mutable business values, never client version Data or routing context', async () => {
+    const { c } = host();
+    c.CurrentDiyTableModel.DataLogBeforeClientV8 = "V8.Form.Title='changed title'; V8.Form.Content=[{Name:'Name',NVal:'shown'}]; V8.Activity.ParentRecordId='foreign'; return {Code:1};";
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Data='forged'; V8.Form.Remark='review note'; return {Code:1};";
+    const pending = plan(c); assert.equal((await runRecordActivityBefore(c, pending)).Code, 1);
+    const param = applyRecordActivityDrafts(pending, { _FormData: { Name: 'new' } });
+    assert.equal(JSON.parse(param._DataLog)[0].NVal, 'shown');
+    assert.deepEqual(param._ActivityData, { DataLog: { Title: 'changed title' }, DataVersion: { Remark: 'review note' } });
+    assert.equal(param._FormData.Name, 'new'); assert.equal(JSON.stringify(param).includes('forged'), false); assert.equal(JSON.stringify(param).includes('foreign'), false);
+});
+
+test('after events require a successful matching actual-write receipt; no-op, replay and stale replies do not execute', async () => {
+    const { c, executions } = host(); c.CurrentDiyTableModel.DataVersionAfterClientV8 = 'V8.Trace(V8.Form.Id);';
+    const pending = plan(c);
+    for (const result of [ { Code: 0, DataAppend: { RecordActivities: [receipt('DataVersion')] } }, { Code: 1, DataAppend: { RecordActivities: [] } },
+        { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion', 'Update', { ParentRecordId: 'other' })] } } ]) await runRecordActivityAfter(c, pending, result);
+    assert.equal(executions.length, 0);
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion'), receipt('DataVersion')] } });
+    assert.deepEqual(executions, ['activity-1']); c.GetCurrentUser = { Id: 'other' };
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion', 'Update', { Id: 'late' })] } });
+    assert.equal(executions.length, 1);
+});
+
+test('an older backend without receipts is diagnosed without falsifying committed result or reposting', async () => {
+    const { c, tips, executions } = host(); c.CurrentDiyTableModel.DataVersionAfterClientV8 = 'V8.Trace(1);';
+    const result = { Code: 1, Data: { Id: 'row-1' } };
+    await runRecordActivityAfter(c, plan(c), result);
+    assert.equal(result.Code, 1); assert.equal(executions.length, 0); assert.match(tips.join(), /数据已提交.*未返回活动事件回执/);
+});
+
+test('main save, alternate workflow, delete and inline batch are wired to the shared activity pipeline', () => {
+    for (const name of ['diy-form.vue', 'mixins/diy-form-full-data.mixin.js', 'mixins/diy-table-operations.mixin.js', 'mixins/diy-table-ui.mixin.js']) {
+        const content = fs.readFileSync(new URL(name, base), 'utf8');
+        assert.match(content, /CreateRecordActivityPlan/); assert.match(content, /RunRecordActivityBefore/); assert.match(content, /RunRecordActivityAfter/);
+    }
+});
+
+function savingHost() {
+    const f = host(), c = f.c;
+    Object.assign(c, { DiyTableModel: c.CurrentDiyTableModel, CurrentDiyTableModel: undefined,
+        FormMode: 'Edit', _v8FormGeneration: 1, FormDiyTableModel: { Id: 'row-1', Name: 'new' }, OldFormData: { Id: 'row-1', Name: 'old' },
+        DiyFieldList: [{ Name: 'Name', Label: '名称', Component: 'Text' }], ApiReplace: {}, EventReplace: {},
+        DiyApi: { AddDiyTableRow: '/add', UptDiyTableRow: '/update', SaveBatch: '/batch' },
+        FlushPendingFieldValues: async () => true, RestoreBusinessDataTranslations: () => {}, GetModuleFieldAccess: () => ({ editable: true }),
+        FormSubmitAction: async () => ({ Code: 1 }), CheckChildTable: async () => true, SubmitChildTable: async () => {},
+        FormOutAction: async () => { c.outCalled = (c.outCalled || 0) + 1; return {}; }, $nextTick: () => {},
+        GetFormDataAndCheck: callback => callback({ ...c.FormDiyTableModel }),
+        FormSubmitFuncton: actualMethod('diy-form.vue', 'FormSubmitFuncton') });
+    Object.assign(c.DiyCommon, { ForRowModelHandler: () => {}, ConvertRowModel: value => value, PrepareCodeEditorTransport: () => null, Result: result => result?.Code === 1 });
+    c.DiyTableModel.ApiReplace = {};
+    return f;
+}
+
+test('actual main save rejects activity precheck without HTTP; normal and alternate-workflow success run actual after receipts', async () => {
+    const rejected = savingHost();
+    rejected.c.DiyTableModel.DataVersionBeforeClientV8 = "return {Code:0,Msg:'version denied'};";
+    let rejectedSave;
+    await rejected.c.FormSubmitFuncton({ FormMode: 'Edit', TableRowId: 'row-1', SavedType: 'Close' }, value => { rejectedSave = value; }); await tick();
+    assert.equal(rejected.requests.length, 0); assert.equal(rejectedSave, false);
+    for (const alternate of [false, true]) {
+        const { c, requests, executions, tips } = savingHost();
+        c.DiyTableModel.DataVersionBeforeClientV8 = "V8.Trace('before'); V8.Form.Remark='reviewed';";
+        c.DiyTableModel.DataVersionAfterClientV8 = "V8.Trace(V8.EventName); throw Error('after failed');";
+        const options = { FormMode: 'Edit', TableRowId: 'row-1', SavedType: 'Close' };
+        if (alternate) options._AlternateSubmit = (url, param, callback) => requests.push({ url, param, callback });
+        let saved;
+        await c.FormSubmitFuncton(options, success => { saved = success; }); await tick();
+        assert.equal(requests.length, 1); assert.equal(requests[0].param._ActivityData.DataVersion.Remark, 'reviewed');
+        await requests[0].callback({ Code: 1, Data: { Id: 'row-1' }, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
+        assert.equal(saved, true); assert.equal(c.outCalled, 1); assert.deepEqual(executions, ['before', 'DataVersionAfterClient']);
+        assert.match(tips.join(), /数据已提交.*after failed/); assert.equal(requests.length, 1);
+    }
+});
+
+test('an in-flight main after event cannot reenter the same save and failed server responses never run after', async () => {
+    const { c, requests, executions } = savingHost(); let release;
+    c.SetV8DefaultValue = V8 => { V8.Trace = value => executions.push(value); V8.Wait = () => new Promise(resolve => { release = resolve; }); };
+    c.DiyTableModel.DataVersionAfterClientV8 = "await V8.Wait(); V8.Trace('after');";
+    const options = { FormMode: 'Edit', TableRowId: 'row-1', SavedType: 'Close' };
+    await c.FormSubmitFuncton(options, () => {}); await tick();
+    await requests[0].callback({ Code: 0 }); assert.deepEqual(executions, []);
+    await c.FormSubmitFuncton(options, () => {}); await tick();
+    const after = requests[1].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } }); await tick();
+    await c.FormSubmitFuncton(options, () => {}); await tick(); assert.equal(requests.length, 2);
+    release(); await after; assert.deepEqual(executions, ['after']);
+});
+
+function inlineHost() {
+    const f = host(), c = f.c;
+    for (const name of ['_SaveRowAuto', '_BuildFullRowFormData', '_BuildDataLog', 'SubmitBatchSave', 'HasPendingBatchChanges']) c[name] = actualMethod('mixins/diy-table-ui.mixin.js', name);
+    Object.assign(c, { DiyFieldList: [], DiyApi: { UptDiyTableRow: '/update', SaveBatch: '/batch' },
+        _ApplySavedRowToTable: () => { c.applied = true; }, RestoreInTableEditFieldValue: () => { c.restored = true; }, GetDiyTableRow: () => {} });
+    Object.assign(c.DiyCommon, { ForRowModelHandler: () => {}, ConvertRowModel: value => value, Result: result => result?.Code === 1 });
+    return f;
+}
+
+test('actual inline save applies prechecks, sends allowed drafts and treats after errors as already committed', async () => {
+    const { c, requests, tips } = inlineHost();
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "return {Code:0,Msg:'no inline'};";
+    const payload = { row: { Id: 'row-1', Name: 'new' }, field: { Name: 'Name', Label: '名称' }, oldValue: 'old', newValue: 'new' };
+    assert.equal(await c._SaveRowAuto(payload), false); assert.equal(requests.length, 0); assert.equal(c.restored, true);
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Remark='inline note';";
+    c.CurrentDiyTableModel.DataVersionAfterClientV8 = "throw Error('inline after failed');";
+    const save = c._SaveRowAuto(payload); await tick();
+    assert.equal(await c._SaveRowAuto(payload), false, 'identical pending save is not posted twice');
+    assert.equal(requests[0].param._ActivityData.DataVersion.Remark, 'inline note');
+    await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
+    assert.equal(await save, true); assert.equal(c.applied, true); assert.equal(requests.length, 1); assert.match(tips.join(), /数据已提交.*inline after failed/);
+});
+
+test('actual inline batch checks every row before one request and clears committed pending rows before after execution', async () => {
+    const { c, requests, executions } = inlineHost();
+    c._PendingSaveChanges = { adds: [], updates: { 'row-1': { __row: { Id: 'row-1', Name: 'new' }, __dataLog: [{ Name: 'Name', OVal: 'old', NVal: 'new' }] } } };
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "return {Code:0,Msg:'batch denied'};";
+    await c.SubmitBatchSave(); assert.equal(requests.length, 0); assert.equal(c._BatchSaveLoading, false);
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Remark='batch note';";
+    c.CurrentDiyTableModel.DataVersionAfterClientV8 = "V8.Trace('batch after'); throw Error('failed');";
+    await c.SubmitBatchSave(); assert.equal(requests.length, 1); assert.equal(requests[0].param.UptList[0]._ActivityData.DataVersion.Remark, 'batch note');
+    await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
+    assert.deepEqual(executions, ['batch after']); assert.equal(Object.keys(c._PendingSaveChanges.updates).length, 0); assert.equal(c._BatchSaveLoading, false);
+});
+
+test('Token rotation within one MicroiSessionId preserves context; a different login session cannot run late events', async () => {
+    const { c, executions } = host(); let session = 'session-1', token = 'first';
+    c.DiyCommon.getToken = () => token;
+    c.DiyCommon.DecodeJwtPayload = () => ({ UserId: 'user-1', OsClient: 'tenant-1', MicroiSessionId: session });
+    c.CurrentDiyTableModel.DataVersionAfterClientV8 = 'V8.Trace(1);';
+    const pending = plan(c); token = 'refreshed';
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } }); assert.deepEqual(executions, [1]);
+    session = 'session-2'; await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion', 'Update', { Id: 'late-session' })] } }); assert.equal(executions.length, 1);
+});
+
+test('actual table and full-form delete routes reject before HTTP, guard duplicates and preserve committed deletion after event failure', async () => {
+    for (const file of ['mixins/diy-form-full-data.mixin.js', 'mixins/diy-table-operations.mixin.js']) {
+        const { c, requests, tips, executions } = host(); let confirm;
+        Object.assign(c, { DelDiyTableRow: actualMethod(file, 'DelDiyTableRow'), ShowDiyFieldList: [],
+            FormSubmitAction: async () => ({ Code: 1 }), FormOutAction: async () => { c.outCalled = true; },
+            DiyApi: { DelDiyTableRow: '/delete' }, DiyTableRowList: [{ Id: 'row-1' }], DiyTableRowPageIndex: 1,
+            ApplyTableChildAuthContext: () => {}, GetDiyTableRow: () => {}, $emit: () => {} });
+        c.CurrentDiyTableModel.ApiReplace = {};
+        Object.assign(c.DiyCommon, { OsConfirm: (_, callback) => { confirm = callback; }, Result: result => result?.Code === 1 });
+        c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "return {Code:0,Msg:'delete denied'};";
+        c.DelDiyTableRow({ Id: 'row-1' }); await confirm(); assert.equal(requests.length, 0);
+        c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "await Promise.resolve(); V8.Form.Remark='delete note';";
+        c.CurrentDiyTableModel.DataVersionAfterClientV8 = "V8.Trace(V8.EventName); return {Code:0,Msg:'delete after failed'};";
+        c.DelDiyTableRow({ Id: 'row-1' }); await Promise.all([confirm(), confirm()]); assert.equal(requests.length, 1);
+        assert.equal(requests[0].param._ActivityData.DataVersion.Remark, 'delete note');
+        await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion', 'Delete')] } });
+        assert.deepEqual(executions, ['DataVersionAfterClient']); assert.equal(c.outCalled, true); assert.equal(c._RecordActivityDeletes.size, 0);
+        assert.match(tips.join(), /数据已提交.*delete after failed/);
+    }
+});
+
+test('all three activity client pairs use exact event names, V8.Result veto and receipt-only after; repeated callback is deduplicated', async () => {
+    for (const kind of ['DataLog', 'DataComment', 'DataVersion']) {
+        const { c, executions } = host();
+        c.CurrentDiyTableModel[kind + 'BeforeClientV8'] = 'V8.Trace(V8.EventName); V8.Result={Code:0,Msg:"veto"};';
+        c.CurrentDiyTableModel[kind + 'AfterClientV8'] = 'V8.Trace([V8.EventName,V8.Activity.Kind,V8.Form.Id]);';
+        const pending = plan(c, kind === 'DataComment' ? { action: 'Comment', comment: { Content: 'text' }, requestId: 'request-1' } : {});
+        assert.equal((await runRecordActivityBefore(c, pending)).Code, 0);
+        assert.equal(executions[0], kind + 'BeforeClient');
+        const response = { Code: 1, DataAppend: { RecordActivities: [receipt(kind)] } };
+        await runRecordActivityAfter(c, pending, response); await runRecordActivityAfter(c, pending, response);
+        assert.deepEqual(executions[1], [kind + 'AfterClient', kind, 'activity-1']); assert.equal(executions.length, 2);
+    }
+});
+
+test('modified Vue hosts retain compilable script/template and share one activity mixin; design mode runs no hook', async () => {
+    for (const file of ['diy-form.vue', 'diy-form-full.vue', 'diy-table.vue']) {
+        const content = fs.readFileSync(new URL(file, base), 'utf8'), sfc = parse(content, { filename: file });
+        assert.deepEqual(sfc.errors, []);
+        const tree = ts.createSourceFile(file + '.js', sfc.descriptor.script.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        assert.deepEqual(tree.parseDiagnostics, []);
+        assert.match(sfc.descriptor.script.content, /mixins:\s*\[\s*recordActivityV8Mixin/);
+        const template = compileTemplate({ filename: file, id: 'activity-regression', source: sfc.descriptor.template.content });
+        assert.deepEqual(template.errors, [], file);
+    }
+    const { c, executions } = host(); c.LoadMode = 'Design'; c.CurrentDiyTableModel.DataVersionBeforeClientV8 = 'V8.Trace(1);'; c.CurrentDiyTableModel.DataVersionAfterClientV8 = 'V8.Trace(2);';
+    const pending = plan(c); assert.equal((await runRecordActivityBefore(c, pending)).Code, 1);
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } }); assert.equal(executions.length, 0);
+});
+
+test('actual recycle-bin restore uses Restore activity action without changing its authorized original transport', async () => {
+    const { c, requests, executions } = host(); let confirm;
+    Object.assign(c, { RestoreTrashRow: actualMethod('mixins/diy-table-operations.mixin.js', 'RestoreTrashRow'),
+        ApplyTableChildAuthContext: param => ({ ...param, _SysMenuId: 'menu-1' }), DiyApi: { UptDiyTableRow: '/update' },
+        GetDiyTableRow: () => {}, $emit: () => {} });
+    Object.assign(c.DiyCommon, { OsConfirm: (_, callback) => { confirm = callback; }, Result: result => result?.Code === 1 });
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "return {Code:0,Msg:'restore denied'};";
+    c.RestoreTrashRow({ Id: 'row-1' }); await confirm(); assert.equal(requests.length, 0); assert.equal(c.BtnLoading, false);
+    c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Remark='restore note';";
+    c.CurrentDiyTableModel.DataVersionAfterClientV8 = "V8.Trace(V8.Activity.Action);";
+    c.RestoreTrashRow({ Id: 'row-1' }); await confirm(); assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].param._FormData, { IsDeleted: 0 }); assert.equal(requests[0].param._IsTrashRestore, true); assert.equal(requests[0].param._SysMenuId, 'menu-1');
+    await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion', 'Restore')] } });
+    assert.deepEqual(executions, ['Restore']); assert.equal(c.BtnLoading, false);
+});
+
+test('activity event OldForm and Param replace inherited main-record state with isolated activity context', async () => {
+    const { c, executions } = host();
+    c.SetV8DefaultValue = V8 => { V8.OldForm = { BusinessField: 'old main row' }; V8.Param = { BusinessRequest: 'old' }; V8.Trace = value => executions.push(value); };
+    c.CurrentDiyTableModel.DataLogBeforeClientV8 = "V8.Form.Title='changed'; V8.Activity.ParentRecordId='ignored'; V8.Trace([Object.keys(V8.OldForm),Object.keys(V8.Param).sort(),V8.Param.Activity.ParentRecordId,V8.Param.Form.Title]);";
+    assert.equal((await runRecordActivityBefore(c, plan(c))).Code, 1);
+    assert.deepEqual(executions, [[[], ['Activity', 'Form'], 'row-1', '']]);
+});

@@ -30,6 +30,8 @@ Config/Data、菜单查询列与缓存保持一致。
 - 数据源、字段属性、事件与定制组件：`references/data-source-events.md`
 - 表单分组与宽度：`../microi-form-layout/SKILL.md`
 - 后端表单事件：`../v8-table-event/SKILL.md`
+- 日志/评论/数据版本的四阶段事件也属于顶层 `diy_table`，共十二项；
+  用标准事件目录及 Manifest `events[]` 保存，名称与新原子事务适用条件以该责任 Skill 为准。
 - 前端字段事件：`../v8-frontend-events/SKILL.md`
 
 ## 标准工作流

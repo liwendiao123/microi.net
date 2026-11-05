@@ -112,7 +112,7 @@
             :row-count="Number(DiyTableRowCount || 0)"
             :page-index="DiyTableRowPageIndex"
             :page-size="DiyTableRowPageSize"
-            :can-add="Boolean(_LimitAdd && IsVisibleAdd == true && !TableChildField.Readonly)"
+            :can-add="Boolean(_LimitAdd && IsVisibleAdd == true && CanAddInCurrentTableContext)"
             :can-edit="Boolean(_LimitEdit && TableChildFormMode != 'View' && !TableChildField.Readonly)"
             :loading="tableLoading"
             :action-loading="BtnV8Loading"
@@ -197,7 +197,7 @@
                         <el-button
                             v-if="IsWorkFlowMenu()
                                     && _LimitAdd
-                                    && !TableChildField.Readonly
+                                    && CanAddInCurrentTableContext
                                     && PropsIsJoinTable !== true
                                     && IsVisibleAdd == true
                                     && (!diyStore.IsPhoneView || _IsTableChild || PropsEmbedded)
@@ -215,7 +215,7 @@
                         <el-button
                             v-if="!IsWorkFlowMenu()
                                     && _LimitAdd
-                                    && !TableChildField.Readonly
+                                    && CanAddInCurrentTableContext
                                     && PropsIsJoinTable !== true
                                     && IsVisibleAdd == true
                                     && (!diyStore.IsPhoneView || _IsTableChild || PropsEmbedded)
@@ -515,12 +515,12 @@
                     <transition name="fab-menu">
                         <div class="mobile-fab-menu" v-if="showMobileFabMenu">
                             <!--工作流-发起申请按钮-->
-                            <div class="mobile-fab-menu-item" v-if="IsWorkFlowMenu() && _LimitAdd && !TableChildField.Readonly && PropsIsJoinTable !== true && IsVisibleAdd == true" @click="showMobileFabMenu = false; StartWorkFlow()">
+                            <div class="mobile-fab-menu-item" v-if="IsWorkFlowMenu() && _LimitAdd && CanAddInCurrentTableContext && PropsIsJoinTable !== true && IsVisibleAdd == true" @click="showMobileFabMenu = false; StartWorkFlow()">
                                 <div class="mobile-fab-menu-icon add"><fa-icon icon="far fa-paper-plane" /></div>
                                 <span class="mobile-fab-menu-label">{{ SysMenuModel && SysMenuModel.AddBtnText ? SysMenuModel.AddBtnText : $t('Msg.StartWorkflow') }}</span>
                             </div>
                             <!--新增按钮-->
-                            <div class="mobile-fab-menu-item" v-if="!IsWorkFlowMenu() && _LimitAdd && !TableChildField.Readonly && PropsIsJoinTable !== true && IsVisibleAdd == true" @click="showMobileFabMenu = false; OpenDetail(null, 'Add')">
+                            <div class="mobile-fab-menu-item" v-if="!IsWorkFlowMenu() && _LimitAdd && CanAddInCurrentTableContext && PropsIsJoinTable !== true && IsVisibleAdd == true" @click="showMobileFabMenu = false; OpenDetail(null, 'Add')">
                                 <div class="mobile-fab-menu-icon add"><el-icon><Plus /></el-icon></div>
                                 <span class="mobile-fab-menu-label">{{ SysMenuModel && SysMenuModel.AddBtnText ? SysMenuModel.AddBtnText : $t('Msg.Add') }}</span>
                             </div>
@@ -2123,6 +2123,7 @@
 </template>
 
 <script>
+import { recordActivityV8Mixin } from './record-activity-v8.js';
 import treeDragSortMixin from "./mixins/tree-drag-sort.mixin.js";
 import { computed } from "vue";
 import { defineAsyncComponent } from "vue";
@@ -2178,6 +2179,7 @@ export default {
     name: "DiyTableRowlist",
     directives: {},
     mixins: [
+        recordActivityV8Mixin,
         treeDragSortMixin,
         tableUtilsMixin,
         diyCommonMixin,
@@ -3284,6 +3286,10 @@ export default {
         //wfParam：{WorkType:'StartWork(发起流程)/ViewWork(查看流程)',FlowDesignId:''}
         async OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
+            if (['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false) {
+                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读，不能新增。' : '当前子表为只读，请先编辑父表再新增。', false);
+                return;
+            }
             if (self.IsTrashMode) {
                 formMode = "View";
             }
@@ -3319,6 +3325,11 @@ export default {
         },
         async OpenDetailHandler(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
+            if (['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false) {
+                self.BtnLoading = false;
+                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读，不能新增。' : '当前子表为只读，请先编辑父表再新增。', false);
+                return;
+            }
             if (formMode == "Add" && !self.DiyCommon.IsNull(self.SysMenuModel.AddPageV8)) {
                 var V8 = await self.DiyCommon.InitV8Code({}, self.$router);
                 V8.Form = tableRowModel;

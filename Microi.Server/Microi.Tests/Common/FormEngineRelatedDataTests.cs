@@ -19,6 +19,51 @@ public class FormEngineRelatedDataTests
 {
     private static readonly Lazy<Type> ProbeType = new(CompileProductionMethods);
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task CommentSwitchIsReloadedFromParentTableAndCannotBeOverriddenByRequest(bool enabled, int expected)
+    {
+        var fixture = new RelatedDataFixture { CommentEnabled = enabled };
+        var request = Request("DataComment");
+        request["Content"] = "a comment";
+        request["RequestId"] = Guid.NewGuid().ToString();
+        request["EnableDataComment"] = !enabled;
+        request["TableModel"] = new JObject { ["EnableDataComment"] = !enabled, ["DataCommentBeforeServerV8"] = "return {Code:1};" };
+        var result = await Run(fixture, request, "AddFormComment");
+        Assert.Equal(expected, result["Code"]!.Value<int>());
+        Assert.Equal(enabled ? 1 : 0, fixture.WrittenComments.Count);
+    }
+
+    [Fact]
+    public async Task ProcessedCommentReplaysByOriginalServerHashAndRejectsChangedBody()
+    {
+        var fixture = new RelatedDataFixture { CommentRequestHashAvailable = true };
+        var request = Request("DataComment"); request["Content"] = "original submitted content";
+        request["RequestId"] = Guid.NewGuid().ToString(); request["RequestHash"] = "client-forged";
+        Assert.Equal(1, (await Run(fixture, request, "AddFormComment"))["Code"]!.Value<int>());
+        var stored = Assert.Single(fixture.WrittenComments);
+        stored["Content"] = "processed by trusted before event";
+        stored["RequestHash"] = FormRelatedDataService.CreateCommentRequestHash("original submitted content", "");
+        var replay = await Run(fixture, request, "AddFormComment");
+        Assert.Equal(1, replay["Code"]!.Value<int>()); Assert.True(replay["Data"]!["Reused"]!.Value<bool>());
+        Assert.True(replay["DataAppend"] is not JObject replayAppend || replayAppend["RecordActivities"] == null);
+        request["Content"] = "different body";
+        Assert.Equal(0, (await Run(fixture, request, "AddFormComment"))["Code"]!.Value<int>());
+        Assert.Single(fixture.WrittenComments);
+    }
+
+    [Fact]
+    public async Task NewCommentEventsRequirePhysicalRequestHashMetadataBeforeAnyWrite()
+    {
+        var fixture = new RelatedDataFixture { CommentBeforeServer = "return {Code:1};" };
+        var request = Request("DataComment"); request["Content"] = "a comment"; request["RequestId"] = Guid.NewGuid().ToString();
+        var result = await Run(fixture, request, "AddFormComment");
+        Assert.Equal(0, result["Code"]!.Value<int>());
+        Assert.Contains("RequestHash", result["Msg"]!.Value<string>()!);
+        Assert.Empty(fixture.WrittenComments);
+    }
+
     [Fact]
     public async Task CountsReadsParentFirstAndUsesTrustedFixedAuxiliaryQueries()
     {
@@ -440,8 +485,8 @@ public class FormEngineRelatedDataTests
             """ + string.Join("\n", methods) + trust + "}";
         var refs = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Concat(new[] { typeof(RelatedDataFixture).Assembly.Location, typeof(DiyTableRowParam).Assembly.Location,
-                typeof(DosResult).Assembly.Location, typeof(JObject).Assembly.Location, typeof(Controller).Assembly.Location,
+            .Concat(new[] { typeof(RelatedDataFixture).Assembly.Location, typeof(DiyTableRowParam).Assembly.Location, typeof(FormEngine).Assembly.Location,
+                typeof(DosResult).Assembly.Location, typeof(Dos.ORM.DbTrans).Assembly.Location, typeof(JObject).Assembly.Location, typeof(Controller).Assembly.Location,
                 typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(p => MetadataReference.CreateFromFile(p));
         // Controller 依赖内部身份转交原子；一并编译真实源码，保留可访问边界和全部安全断言，
@@ -491,6 +536,9 @@ public class RelatedDataFixture
     public int ParentReads { get; private set; }
     public string? FailAuxiliaryTable { get; set; }
     public bool CommentTableBound { get; set; } = true;
+    public bool? CommentEnabled { get; set; }
+    public bool CommentRequestHashAvailable { get; set; }
+    public string? CommentBeforeServer { get; set; }
     public string CommentBindingField { get; set; } = "ParentTableId";
     public bool IsAdministrator { get; set; }
     public bool AccessKeySession { get; set; }
@@ -501,7 +549,8 @@ public class RelatedDataFixture
     public List<JObject> WrittenComments { get; } = new();
     public bool IsCurrentPlatformAdministrator(string osClient, JObject user) => IsAdministrator;
     public Task<DosResult<dynamic>> GetDiyTable(string id, string osClient, string lang) =>
-        Task.FromResult(new DosResult<dynamic>(1, new JObject { ["Id"] = id, ["Name"] = ParentTableName }));
+        Task.FromResult(new DosResult<dynamic>(1, new JObject { ["Id"] = id, ["Name"] = ParentTableName, ["EnableDataComment"] = CommentEnabled,
+            ["DataCommentBeforeServerV8"] = CommentBeforeServer }));
     public Task<DosResult> AddFormDataAsync(DiyTableRowParam p)
     {
         Assert.Equal("diy_comment", p.FormEngineKey); Assert.True(IsTrusted(p));
@@ -557,9 +606,11 @@ public class RelatedDataFixture
     {
         Assert.True(ParentReads > 0);
         Assert.Equal("diy_comment",p.TableName); Assert.Equal("tenant-a",p.OsClient);
-        return Task.FromResult(new DosResultList<JObject>{Code=1,Data=CommentTableBound
+        var fields = CommentTableBound
             ? new List<JObject>{new(){["Name"]=CommentBindingField,["Type"]="varchar(36)"}}
-            : new List<JObject>{new(){["Name"]="TableRowId",["Type"]="varchar(50)"}}});
+            : new List<JObject>{new(){["Name"]="TableRowId",["Type"]="varchar(50)"}};
+        if (CommentRequestHashAvailable) fields.Add(new JObject { ["Name"] = "RequestHash", ["Type"] = "varchar(64)" });
+        return Task.FromResult(new DosResultList<JObject>{Code=1,Data=fields});
     }
     private Task<DosResultList<dynamic>> Query(object argument, bool count)
     {

@@ -1,6 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import { validateFieldQuality } from './form-generation-quality.js';
 import { fieldDescriptionModeValue, tableAlignValue } from './form-presentation.js';
+import { normalizeTableV8Event } from './table-v8-events.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
   privateUploadCheckpointPath, readPrivateUploadCheckpoint, writePrivateUploadCheckpoint,
@@ -3387,7 +3388,7 @@ export class MicroiClient {
   ): Promise<ApiResponse<V8Event>> {
     // 历史文档名 DataFilterV8 对应运行时真实字段 ServerDataV8。
     // 直接把别名写入 diy_table 会得到成功响应，却不会执行脱敏/过滤。
-    eventType = eventType === 'DataFilterV8' ? 'ServerDataV8' : eventType;
+    eventType = normalizeTableV8Event(eventType);
     return this.post(API.GET_EVENT_CODE, {
       OsClient: this.config.osClient,
       FormEngineKey: formEngineKey,
@@ -3396,7 +3397,7 @@ export class MicroiClient {
   }
 
   async saveEventCode(formEngineKey: string, eventType: string, code: string, options?: { functionDescription?: string; changeSummary?: string }): Promise<ApiResponse> {
-    eventType = eventType === 'DataFilterV8' ? 'ServerDataV8' : eventType;
+    eventType = normalizeTableV8Event(eventType);
     assertSourceIntegrity(code, `保存 V8 事件 ${formEngineKey}/${eventType}`);
     let remote: V8Event | undefined;
     try {
@@ -3405,7 +3406,7 @@ export class MicroiClient {
     } catch {
       remote = undefined;
     }
-    const prepared = prepareV8VersionedCode({
+    const prepared = !code.trim() ? { code: '', version: undefined, changeHistory: undefined } : prepareV8VersionedCode({
       kind: 'V8Event',
       key: formEngineKey,
       eventType,
@@ -3420,8 +3421,7 @@ export class MicroiClient {
       FormEngineKey: formEngineKey,
       EventType: eventType,
       V8Code: prepared.code,
-      Version: prepared.version,
-      ChangeHistory: prepared.changeHistory,
+      ...(prepared.version ? { Version: prepared.version, ChangeHistory: prepared.changeHistory } : {}),
     };
     try {
       return await this.post(API.UPDATE_EVENT_CODE, payload, {
