@@ -1,4 +1,5 @@
 // 录像原生像素由节点检测；浏览器只解码同一份 JPEG 并绘框，绝不据显示结果写考勤或身份。
+import {validateHelmetCandidate,decorateHelmetRows} from './helmet-candidate.js';
 export const FILE_FRAME_PROTOCOL='VisionFileDisplayFrame/1';
 export const FILE_FRAME_PIPELINE='yolox-s-coco-native1280-v1';
 export const FILE_FRAME_PIPELINE_HASH='bfeb211d830949b09d1447a8032b82d0b19fa61039a39ca95916649f71b6de97';
@@ -10,6 +11,7 @@ const hex=(v,n=64)=>typeof v==='string'&&new RegExp(`^[a-f0-9]{${n}}$`).test(v);
 const finite=(v,min=0)=>typeof v==='number'&&Number.isFinite(v)&&v>=min;
 const boxValid=b=>b&&Object.keys(b).length===4&&['x','y','w','h'].every(k=>finite(b[k]))&&b.w>0&&b.h>0&&b.x+b.w<=1.000001&&b.y+b.h<=1.000001;
 const fail=()=>{throw Error('录像原帧回执绑定无效');};
+const sameJson=(a,b)=>a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(key=>Object.hasOwn(b,key)&&sameJson(a[key],b[key]));
 async function hashBytes(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');}
 const freshId=()=>crypto.randomUUID().replaceAll('-','');
 
@@ -42,7 +44,7 @@ export async function validateFileFrame(frame,scope,binding,{hash=hashBytes}={})
  if(typeof frame.observation!=='string'||frame.observation.length>65536||typeof frame.signature!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(frame.signature))fail();
  let observed;try{observed=JSON.parse(frame.observation);}catch{fail();}
  const keys=Object.keys(frame).filter(k=>!['jpeg','observation','signature'].includes(k));
- if(!observed||Object.keys(observed).length!==keys.length||keys.some(k=>JSON.stringify(observed[k])!==JSON.stringify(frame[k])))fail();
+ if(!observed||Object.keys(observed).length!==keys.length||keys.some(k=>!Object.hasOwn(observed,k)||!sameJson(observed[k],frame[k])))fail();
  const encoded=frame.jpeg;
  if(typeof encoded!=='string'||encoded.length<8||encoded.length>Math.ceil(MAX_JPEG/3)*4||encoded.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))fail();
  let raw;try{raw=atob(encoded);}catch{fail();}
@@ -51,6 +53,11 @@ export async function validateFileFrame(frame,scope,binding,{hash=hashBytes}={})
  if(await hash(bytes)!==observed.displayJpegSha256)fail();
  // 正文已逐字段相等，使用 JSON 自有快照；异步摘要期间外部对象改动不能换掉待显示框。
  const packet=observed;
+ // PPE是独立可选候选：它损坏或绑定不符只降级自身，不能撤销已严格核对的人/脸和原图。
+ if(Object.hasOwn(packet,'helmetCandidate')){
+  try{packet.helmetCandidate=validateHelmetCandidate(packet.helmetCandidate,packet);}
+  catch{packet.helmetCandidate=null;packet.helmetCandidateError='CandidateInvalid';}
+ }
  return {packet,bytes};
 }
 
@@ -94,7 +101,7 @@ export function fileFrameDisplayRows(frame){
  // 与多个身体重叠的脸仍可画出，但不能再叠加成一个新人员。
  const detached=frame.faces.filter(face=>!frame.people.some(person=>inside(face,person))).length;
  const count=people.length+detached,complete=frame.faceKnown&&!ambiguous;
- return {people,faces,count:count||complete?count:null,complete};
+ return {people:decorateHelmetRows(people,frame.helmetCandidate),faces,count:count||complete?count:null,complete};
 }
 
 /** @param {{createRequest:()=>((path:string, options:any)=>Promise<any>),present:(decoded:any,packet:any)=>void,clear:()=>void,onState?:(state:any)=>void,decode?:(bytes:Uint8Array)=>Promise<any>,hash?:(bytes:Uint8Array)=>Promise<string>,id?:()=>string,now?:()=>number,delay?:(ms:number)=>Promise<any>,pollMs?:number,httpTimeoutMs?:number,jobTimeoutMs?:number,step?:number}} options */

@@ -20,7 +20,7 @@ class BuiltinModelTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / 'models'
         self.root.mkdir()
-        self.data = {'current_person_model': b'fixture-current-person', 'file_frame_person_model': b'fixture-native-person'}
+        self.data = {key: ('fixture-'+key).encode() for key in builtins.MODEL_SPECS}
         self.specs = {key: {**value, 'bytes': len(self.data[key]),
                 'sha256': hashlib.sha256(self.data[key]).hexdigest()} for key, value in builtins.MODEL_SPECS.items()}
         for key, spec in self.specs.items():
@@ -31,7 +31,7 @@ class BuiltinModelTests(unittest.TestCase):
 
     def test_default_only_reads_fixed_model_names_and_does_not_search_siblings(self):
         actual = builtins.optional_models()
-        self.assertEqual(actual, {key: self.root / spec['file'] for key, spec in self.specs.items()})
+        self.assertEqual(actual, {key: self.root / self.specs[key]['file'] for key in ('current_person_model', 'file_frame_person_model')})
         for key, spec in self.specs.items():
             (self.root / spec['file']).unlink()
             (self.base / spec['file']).write_bytes(self.data[key])
@@ -57,6 +57,27 @@ class BuiltinModelTests(unittest.TestCase):
         actual = builtins.optional_models()
         self.assertEqual(actual['current_person_model'], self.root / self.specs['current_person_model']['file'])
         self.assertIsNone(actual['file_frame_person_model'])
+
+    def test_helmet_missing_corrupt_or_explicit_disabled_does_not_replace_people_models(self):
+        file = self.root / self.specs['helmet_model']['file']
+        self.assertEqual(builtins.optional_model_path('helmet_model'), file)
+        file.unlink()
+        self.assertIsNone(builtins.optional_model_path('helmet_model'))
+        self.assertTrue(all(value is not None for value in builtins.optional_models().values()))
+        file.write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError, 'SizeMismatch'): builtins.optional_model_path('helmet_model')
+        self.assertIsNone(builtins.optional_model_path('helmet_model', ''))
+
+    def test_bad_optional_helmet_config_only_disables_ppe(self):
+        import server, uvicorn
+        key = self.base / 'unit-key'; key.write_text('unit-fixture-only-never-deploy' * 3)
+        (self.root / self.specs['helmet_model']['file']).write_bytes(b'bad')
+        args = ['server', '--data', str(self.base / 'data'), '--model', str(self.base / 'legacy.onnx'),
+                '--api', 'https://api.example.test', '--tenant', 'test', '--signing-key-file', str(key)]
+        with patch.dict(server.CONFIG, {}, clear=True), patch.object(uvicorn, 'run'), patch.object(server.app, 'add_middleware'), patch.object(sys, 'argv', args):
+            server.main()
+            self.assertIsNone(server.CONFIG['helmet_model']); self.assertEqual(server.CONFIG['helmet_candidate_error'], 'HelmetModelRejected')
+            self.assertTrue(server.CONFIG['current_person_model']); self.assertTrue(server.CONFIG['file_frame_person_model'])
 
     def test_wrong_size_is_rejected_before_hashing(self):
         file = self.root / self.specs['current_person_model']['file']
@@ -155,11 +176,13 @@ class BuiltinModelTests(unittest.TestCase):
 class FixedMetadataTests(unittest.TestCase):
     def test_two_production_model_bytes_and_hashes_are_fixed(self):
         self.assertEqual(builtins.MODEL_ROOT.as_posix(), '/opt/microi-vision/models')
-        self.assertEqual(set(builtins.MODEL_SPECS), {'current_person_model', 'file_frame_person_model'})
+        self.assertEqual(set(builtins.MODEL_SPECS), {'current_person_model', 'file_frame_person_model', 'helmet_model'})
         self.assertEqual(builtins.MODEL_SPECS['current_person_model']['bytes'], 35858002)
         self.assertEqual(builtins.MODEL_SPECS['current_person_model']['sha256'], 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063')
         self.assertEqual(builtins.MODEL_SPECS['file_frame_person_model']['bytes'], 35897058)
         self.assertEqual(builtins.MODEL_SPECS['file_frame_person_model']['sha256'], 'b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110')
+        self.assertEqual(builtins.MODEL_SPECS['helmet_model']['bytes'], 65303296)
+        self.assertEqual(builtins.MODEL_SPECS['helmet_model']['sha256'], 'ff2a83c668d520ca0fbd4d7cb420cfdfaf42f8fc8e6e4a33efd0146754f5d4f6')
 
 
 if __name__ == '__main__':

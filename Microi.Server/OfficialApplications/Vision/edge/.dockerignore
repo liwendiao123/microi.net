@@ -24,3 +24,5 @@
 !file_frame_detector.py
 !file_frame_service.py
 !builtin_models.py
+!helmet_detector.py
+!helmet_candidates.py

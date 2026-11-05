@@ -12,9 +12,9 @@ function packet(request,overrides={}){
  const value={protocol:TRACKING_PROTOCOL,action:'TrackCurrentFrame',displayOnly:true,algorithm:'OpenCV-KCF+initial-appearance/1',model:MODEL,modelSha256:SHA,faceModel:'opencv-yunet-2023mar+face-location-v1',owner:'fixture-owner',tenant:'fixture-tenant',session:request.session,source:request.source,generation:request.generation,sequence:request.sequence,time:request.time,imageSha256:SHA,pixelSha256:PIXEL,frameId:'e'.repeat(32),width:320,height:240,valid:true,personCountKnown:true,faceCountKnown:true,elapsedMs:12,people:[row('person',{anchor:{...row().anchor,sequence:request.sequence,time:request.time}})],faces:[],...overrides};
  return {...value,observation:JSON.stringify(value),signature:'A'.repeat(43)+'='};
 }
-function harness({request=async(_path,options)=>packet(JSON.parse(options.body)),frames=[frame()],timeoutMs=5500,minimumCaptureIntervalMs=200}={}){
+function harness({request=async(_path,options)=>packet(JSON.parse(options.body)),frames=[frame()],timeoutMs=5500,minimumCaptureIntervalMs=200,offerCandidate}={}){
  const calls=[],shown=[],states=[],waits=[],captured=[],clears=[];
- const tracker=createServerTracking({minimumCaptureIntervalMs,createRequest:()=>async(path,options)=>{calls.push({path,options});return request(path,options);},capture:async()=>{const f=frames.shift()??null;if(f)captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closedAtPresentation:f.closed}),clear:()=>clears.push(true),onState:s=>states.push(s),hash:async()=>SHA,now:()=>0,delay:ms=>{const next=deferred();waits.push({ms,...next});return next.promise;},timeoutMs});
+ const tracker=createServerTracking({minimumCaptureIntervalMs,offerCandidate,createRequest:()=>async(path,options)=>{calls.push({path,options});return request(path,options);},capture:async()=>{const f=frames.shift()??null;if(f)captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closedAtPresentation:f.closed}),clear:()=>clears.push(true),onState:s=>states.push(s),hash:async()=>SHA,now:()=>0,delay:ms=>{const next=deferred();waits.push({ms,...next});return next.promise;},timeoutMs});
  return {tracker,calls,shown,states,waits,captured,clears,async close(){tracker.close();for(const item of waits)item.resolve();await flush();}};
 }
 
@@ -137,10 +137,10 @@ test('mobile Image fallback revokes its object URL on success and decode failure
 });
 
 function batchPacket(body,change={}){return {protocol:TRACKING_BATCH_PROTOCOL,displayOnly:true,session:body.session,source:body.source,generation:body.generation,frames:body.frames.map(f=>packet({...body,...f})),...change};}
-function batchHarness({captureGate=null,timeoutMs=7500,frameFactory=null,minimumCaptureIntervalMs=200}={}){
+function batchHarness({captureGate=null,timeoutMs=7500,frameFactory=null,minimumCaptureIntervalMs=200,offerCandidate}={}){
  let clock=0,time=0,liveImages=0,peak=0,clears=0;const calls=[],captured=[],shown=[],states=[],captureWaits=[],playWaits=[],retryWaits=[];
  const waitInto=(list,ms)=>{const gate=deferred();list.push({ms,...gate});return gate.promise;};
- const tracker=createServerTracking({minimumCaptureIntervalMs,createRequest:()=>async(path,options)=>{const gate=deferred();calls.push({path,options,body:JSON.parse(options.body),...gate});return gate.promise;},capture:async()=>{if(captureGate)await captureGate.promise;const f=frameFactory?frameFactory(captured.length):frame(+(time+=minimumCaptureIntervalMs/1000).toFixed(3));if(!f)return null;const close=f.close.bind(f);f.close=()=>{close();liveImages--;};liveImages++;peak=Math.max(peak,liveImages);captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closed:f.closed}),clear(){clears++;},onState:s=>states.push(s),hash:async()=>SHA,now:()=>clock,timeoutMs,captureDelay:ms=>waitInto(captureWaits,ms),playDelay:ms=>waitInto(playWaits,ms),delay:ms=>waitInto(retryWaits,ms)});
+ const tracker=createServerTracking({minimumCaptureIntervalMs,offerCandidate,createRequest:()=>async(path,options)=>{const gate=deferred();calls.push({path,options,body:JSON.parse(options.body),...gate});return gate.promise;},capture:async()=>{if(captureGate)await captureGate.promise;const f=frameFactory?frameFactory(captured.length):frame(+(time+=minimumCaptureIntervalMs/1000).toFixed(3));if(!f)return null;const close=f.close.bind(f);f.close=()=>{close();liveImages--;};liveImages++;peak=Math.max(peak,liveImages);captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closed:f.closed}),clear(){clears++;},onState:s=>states.push(s),hash:async()=>SHA,now:()=>clock,timeoutMs,captureDelay:ms=>waitInto(captureWaits,ms),playDelay:ms=>waitInto(playWaits,ms),delay:ms=>waitInto(retryWaits,ms)});
  const resolve=(entry)=>{if(!entry||entry.done)return;entry.done=true;entry.resolve();};
  return {tracker,calls,captured,shown,states,captureWaits,playWaits,retryWaits,get clears(){return clears;},get peak(){return peak;},get liveImages(){return liveImages;},advance(ms){clock+=ms;},async captureNext(){clock+=minimumCaptureIntervalMs;resolve(captureWaits.find(x=>!x.done));await flush();},async playNext(){clock+=minimumCaptureIntervalMs;resolve(playWaits.find(x=>!x.done));await flush();},async reply(index,change){const call=calls[index];call.resolve(batchPacket(call.body,change));await flush();},async close(){tracker.close();captureGate?.resolve();for(const x of [...captureWaits,...playWaits,...retryWaits])resolve(x);for(const x of calls)x.resolve(batchPacket(x.body));await flush();}};
 }
@@ -187,6 +187,44 @@ test('mobile slow-history probes retain two-per-second sampling and the original
   assert.equal(h.states.at(-1).admissionProbe,true);assert.equal(h.states.at(-1).captureIntervalMs,500);assert.equal(h.states.at(-1).continuity,'Unknown');
   const shown=h.shown.length;h.advance(6100);await h.reply(1);assert.equal(h.shown.length,shown);assert.equal(h.liveImages,0);
   assert(h.states.filter(s=>s.captureIntervalMs!==undefined).every(s=>s.captureIntervalMs>=500));
+ }finally{await h.close();}
+});
+
+test('PPE lease retains exactly the presented original frame without delaying later body frames',async()=>{
+ const leases=[];const h=batchHarness({minimumCaptureIntervalMs:500,offerCandidate:lease=>{leases.push(lease);return true;}});
+ try{
+  h.tracker.start({...scope,batch:true});await flush();await h.reply(0);
+  assert.equal(leases.length,1);assert.equal(h.shown.length,1);assert.equal(h.shown[0].frame.closed,0);
+  assert.equal(leases[0].frame,h.shown[0].frame);assert.equal(leases[0].tracking.imageSha256,SHA);
+  await h.captureNext();await h.reply(1);await h.playNext();
+  assert.equal(h.shown.length,2,'The next body frame does not await PPE');assert.equal(leases.length,1);
+  for(let i=0;i<12;i++)await h.captureNext();assert(h.peak<=10,'Leased original remains inside the existing ten slots');
+  const original=leases[0].frame;leases[0].release();assert.equal(original.closed,1);assert.equal(leases[0].frame,null);assert.equal(leases[0].tracking,null);
+ }finally{await h.close();assert.equal(h.liveImages,0);}
+});
+
+test('PPE source-age expiry, stop and source replacement release bitmap and encoded-frame access',async()=>{
+ const leases=[],released=[];const h=batchHarness({minimumCaptureIntervalMs:500,offerCandidate:lease=>{leases.push(lease);lease.onRelease(reason=>released.push(reason));return true;}});
+ try{
+  h.tracker.start({...scope,batch:true});await flush();await h.reply(0);const first=leases[0];
+  h.advance(6001);assert.equal(first.isActive(),false);assert.equal(first.frame,null);assert.equal(first.packet,null);assert(released.includes('Expired'));
+  h.tracker.start({...scope,batch:true,session:'lease-new-source',generation:2});await h.captureNext();await h.reply(1);
+  const next=leases.at(-1);assert.notEqual(next,first);h.tracker.stop();assert.equal(next.isActive(),false);assert.equal(next.frame,null);
+ }finally{await h.close();assert.equal(h.liveImages,0);}
+});
+
+test('PPE uses receipt-local time after slow body inference and keeps the original six-second frame deadline',async()=>{
+ const leases=[];const h=batchHarness({offerCandidate:lease=>{leases.push(lease);return true;}});
+ try{h.tracker.start({...scope,batch:true});await flush();h.advance(2100);await h.reply(0);assert.equal(leases.length,1);assert.equal(leases[0].receivedAt,2100);assert.equal(leases[0].capturedAt,0);assert.equal(leases[0].expiresAt,6000);assert.equal(h.shown.length,1);}
+ finally{await h.close();}
+});
+
+test('legacy single-frame PPE borrows one original and releases on stop with the mobile floor unchanged',async()=>{
+ const leases=[];const h=harness({minimumCaptureIntervalMs:500,frames:[frame(1),frame(2)],offerCandidate:lease=>{leases.push(lease);return true;}});
+ try{
+  h.tracker.start(scope);await flush();assert.equal(h.shown.length,1);assert.equal(h.shown[0].frame.closed,0);assert.equal(h.waits[0].ms,500);
+  h.waits[0].resolve();await flush();assert.equal(h.shown.length,2);assert.equal(leases.length,1);
+  h.tracker.stop();assert.equal(leases[0].frame,null);assert.equal(h.shown[0].frame.closed,1);
  }finally{await h.close();}
 });
 

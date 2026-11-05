@@ -15,6 +15,10 @@ MODEL_SPECS = {
         'file': 'yolox-s-coco-1280-fp32.onnx', 'bytes': 35897058,
         'sha256': 'b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110',
     },
+    'helmet_model': {
+        'file': 'damoyolo-helmet-native-fp32.onnx', 'bytes': 65303296,
+        'sha256': 'ff2a83c668d520ca0fbd4d7cb420cfdfaf42f8fc8e6e4a33efd0146754f5d4f6',
+    },
 }
 
 

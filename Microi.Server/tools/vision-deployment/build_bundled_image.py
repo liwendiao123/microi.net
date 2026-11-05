@@ -12,7 +12,7 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 EDGE = HERE.parent.parent / 'OfficialApplications/Vision/edge'
 BASE_IMAGE = 'registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:1.9.9-rc2@sha256:b030133e86a3ed4e5bf2f159470f6ac4b7eeee608b93df802f308c6c05cf6518'
-LOCAL_TAG = 'microi-vision-node:1.9.9-rc4-local'
+LOCAL_TAG = 'microi-vision-node:1.9.9-rc5-local'
 
 
 def digest(file):

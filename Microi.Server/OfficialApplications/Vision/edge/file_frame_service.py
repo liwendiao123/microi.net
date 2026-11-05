@@ -23,6 +23,7 @@ from identity_pool import RejectAllCookies, _identity_url
 from range_bridge import decode_native_via_bridge
 from remote_media import verify_display_grant, RangeReader, HttpsRangeTransport, MediaReadError
 from timeline_jobs import TimelineError
+from helmet_candidates import unknown as helmet_unknown
 
 PROTOCOL = 'VisionFileDisplayFrame/1'
 BODY_KEYS = {'assetId', 'session', 'displaySession', 'displayGeneration', 'sequence', 'requestedTime', 'requestId'}
@@ -44,10 +45,11 @@ def validate_body(body):
 class FileFrameService:
     def __init__(self, config, detector, version, *, faces=None, platform_call=None,
                  decoder=decode_native_via_bridge, transport=HttpsRangeTransport, clock=time.monotonic, infer_lock=None,
-                 platform_transport=None):
+                 platform_transport=None, helmet=None):
         if detector.sha256 != MODEL_SHA256 or detector.model != MODEL:
             raise ValueError('FileDisplayDetectorUnregistered')
         self.config, self.detector, self.version, self.faces = config, detector, version, faces
+        self.helmet = helmet
         self.platform_call, self.decoder, self.transport = platform_call or self._platform, decoder, transport
         # 固定平台路径与身份端点沿用同一严格URL规范，不复用其身份HTTP方法/结果。
         self.platform_url = _identity_url(config['api']).rsplit('/', 1)[0] + '/platform-vision-media'
@@ -293,6 +295,23 @@ class FileFrameService:
                 if job['cancelled'].is_set():
                     raise asyncio.CancelledError()
                 result = await self._blocking(job, lambda: self._detect(decoded))
+            if self.helmet is not None:
+                # 先释放RF主锁再做PPE旁路；同一native BGR/PTS，绝不以显示缩图或另一时刻代替。
+                binding = {'pixelSha256': result['sourcePixelSha256'], 'width': decoded['width'],
+                           'height': decoded['height'], 'time': decoded['time'],
+                           'pts': decoded['pts'], 'timeBase': dict(decoded['timeBase'])}
+                image = np.frombuffer(decoded['bgr'], np.uint8).reshape(decoded['height'], decoded['width'], 3)
+                job['nativeDrained'] = False
+                try:
+                    result['helmetCandidate'] = await self.helmet.evaluate(image, binding, result['people'],
+                            valid=result['valid'], person_known=result['valid'], faces=result['faces'], sequence=job['body']['sequence'])
+                except asyncio.CancelledError:
+                    # provider在重新抛取消前已排空唯一原生槽，沿用原File取消与GET撤权边界。
+                    raise
+                except Exception:
+                    result['helmetCandidate'] = helmet_unknown(binding, result['people'], 'ProviderUnavailable')
+                finally:
+                    job['nativeDrained'] = True
             # 发布像素前重新核实权威来源和当前授权；过程中的撤权/换物不能泄漏完成图。
             renewed = await self._grant(job['owner'], job['body'], job['context'])
             if renewed.object_id != obj.object_id or renewed.sha256 != obj.sha256:

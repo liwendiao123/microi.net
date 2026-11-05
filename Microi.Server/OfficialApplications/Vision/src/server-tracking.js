@@ -33,7 +33,29 @@ export function validateTrackingFrame(result,scope,frame,sequence,imageSha256){
  };
  const people=clean('person',result.people),faces=clean('face',result.faces);
  if(!result.valid&&(people.length||faces.length||result.personCountKnown||result.faceCountKnown))throw Error('不可用图像不能声明目标');
- return {algorithm:expectedAlgorithm(scope.algorithm),time:frame.time,sequence,imageSha256,session:scope.session,source:scope.source,generation:scope.generation,width:frame.width,height:frame.height,valid:result.valid,people,faces,personCountKnown:result.personCountKnown,faceCountKnown:result.faceCountKnown,elapsedMs:result.elapsedMs};
+ return {algorithm:expectedAlgorithm(scope.algorithm),time:frame.time,sequence,imageSha256,pixelSha256:result.pixelSha256,frameId:result.frameId,session:scope.session,source:scope.source,generation:scope.generation,width:frame.width,height:frame.height,valid:result.valid,people,faces,personCountKnown:result.personCountKnown,faceCountKnown:result.faceCountKnown,elapsedMs:result.elapsedMs};
+}
+
+// PPE只借用原采样槽：最多一个六秒lease，不另采JPEG，不阻塞body/face的HTTP或呈现。
+function createCandidateLeases(offer,now){
+ let held=null;
+ function tryOffer(frame,tracking,packet,capturedAt,release){
+  if(held||typeof offer!=='function'||!packet.valid||now()-capturedAt>=6000)return false;
+  let active=true,timer=null,pixels=frame,proof=tracking,view=packet,finishRelease=release;const callbacks=new Set();
+  // 源签名两秒门从同节点出签时计算；客户端以回执到达单调时刻限提交，原采样仍六秒到期。
+  const lease={capturedAt,receivedAt:now(),expiresAt:capturedAt+6000,get frame(){return active?pixels:null;},get tracking(){return active?proof:null;},get packet(){return active?view:null;},
+   isActive(){if(active&&now()>=lease.expiresAt)lease.release('Expired');return active;},
+   onRelease(callback){if(typeof callback!=='function')return;if(active)callbacks.add(callback);else callback('Released');},
+   release(reason='Released'){
+    if(!active)return;active=false;clearTimeout(timer);pixels=null;proof=null;view=null;held=null;
+    for(const callback of callbacks){try{callback(reason);}catch{/* 候选旁路失败不能撤销已验收的主画面。 */}}
+    callbacks.clear();const finish=finishRelease;finishRelease=null;finish?.(reason);
+   }};
+  held={frame,lease};timer=setTimeout(()=>lease.release('Expired'),Math.max(0,lease.expiresAt-now()));
+  try{if(offer(lease)!==true){lease.release('Declined');return false;}return true;}
+  catch{lease.release('Failed');return false;}
+ }
+ return {tryOffer,owns:frame=>held?.frame===frame,cancel(){held?.lease.release('Cancelled');}};
 }
 
 // 呈现属性只描述已经画出的原帧；清屏/失败时与像素一起撤销，不能使用尚在队列的服务端时刻。
@@ -54,13 +76,14 @@ export function presentTrackingCanvas(canvas,frame,packet){
 }
 
 /** @param {{createRequest:()=>((path:string, options:any)=>Promise<any>),capture:()=>Promise<any>,present:(frame:any,result:any)=>void,clear:()=>void,onState?:(state:any)=>void,hash?:(text:string)=>Promise<string>,now?:()=>number,delay?:(ms:number)=>Promise<any>,timeoutMs?:number}} options */
-function createSingleFrameTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=5500,minimumCaptureIntervalMs=200}){
+function createSingleFrameTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=5500,minimumCaptureIntervalMs=200,offerCandidate}){
  let desired=null,worker=null,controller=null,activeFrame=null,epoch=0,closed=false;
+ const candidates=createCandidateLeases(offerCandidate,now),pendingRelease=new WeakSet();
  const interval=()=>Math.max(minimumCaptureIntervalMs,Math.min(3200,200*2**(desired?.failures||0)));
  const emitState=(status,extra={})=>onState({status,captureIntervalMs:interval(),...extra});
  const released=new WeakSet();
- function release(frame){if(frame&&!released.has(frame)){released.add(frame);frame.close?.();}}
- function stop(){epoch++;desired=null;controller?.abort();release(activeFrame);activeFrame=null;clear();onState({status:'Idle'});}
+ function release(frame){if(frame&&!released.has(frame)){if(candidates.owns(frame)){pendingRelease.add(frame);return;}released.add(frame);frame.close?.();}}
+ function stop(){epoch++;desired=null;controller?.abort();candidates.cancel();release(activeFrame);activeFrame=null;clear();onState({status:'Idle'});}
  function start(scope){
   stop();if(closed)throw Error('跟踪画面已关闭');
   if(!scope||!['session','source'].every(k=>typeof scope[k]==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(scope[k]))||!Number.isInteger(scope.generation)||scope.generation<1||typeof scope.model!=='string'||!scope.model||(!hex(scope.modelSha256,64)||expectedAlgorithm(scope.algorithm)===null))throw Error('跟踪会话绑定无效');
@@ -88,6 +111,7 @@ function createSingleFrameTracking({createRequest,capture,present,clear,onState=
     if(!live())continue;
     if(timedOut||now()-startAt>timeoutMs)throw Error('跟踪回执已超过原帧等待期限');
     const packet=validateTrackingFrame(result,state.scope,frame,sequence,digest);
+    const retained=frame;candidates.tryOffer(frame,result,packet,startAt,reason=>{if(pendingRelease.has(retained)||reason==='Expired'||reason==='Cancelled')release(retained);});
     present(frame,packet);state.failures=0;onState({status:'Ready',captureIntervalMs:interval(),elapsedMs:packet.elapsedMs,time:packet.time});
    }catch(error){if(live()){clear();state.failures=Math.min(4,state.failures+1);onState({status:'Unavailable',captureIntervalMs:interval()});}}
    finally{
@@ -134,12 +158,13 @@ function createCaptureCadence(minimumCaptureIntervalMs){
 }
 
 // 十个槽覆盖采集中、待发、在途与待显示；不能把三个队列各自限十张而实际持有三十张。
-function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=7500,captureDelay=delay,playDelay=delay,minimumCaptureIntervalMs=200}){
+function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=7500,captureDelay=delay,playDelay=delay,minimumCaptureIntervalMs=200,offerCandidate}){
  let desired=null,closed=false,captureWorker=null,requestWorker=null,playWorker=null;
+ const candidates=createCandidateLeases(offerCandidate,now);
  const waits=new Set(),notify=()=>{for(const resolve of waits)resolve();waits.clear();},wait=()=>new Promise(resolve=>waits.add(resolve));
  const live=(s,revision=s.revision)=>desired===s&&!closed&&revision===s.revision;
  function state(s,status,extra={}){if(live(s)){s.status=status;onState({status,bufferedFrames:s.slots.size,queuedFrames:s.queue.length,readyFrames:s.ready.length,droppedFrames:s.dropped,...s.cadence.read(),admissionReserveMs:s.admissionReserveMs,deadlineDroppedFrames:s.deadlineDropped,admissionProbe:s.admissionProbe,...(s.admissionProbe?{continuity:'Unknown'}:{}),...extra});}}
- function release(s,entry){if(entry.released)return;entry.released=true;entry.frame?.close?.();s.slots.delete(entry);notify();}
+ function release(s,entry){if(entry.released)return;if(candidates.owns(entry.frame)){entry.releasePending=true;return;}entry.released=true;entry.frame?.close?.();s.slots.delete(entry);notify();}
  function flush(s){s.queue.length=0;s.ready.length=0;for(const entry of [...s.slots])release(s,entry);}
  // 显示过期不等于另一批推理失败；局部清屏与释放不能撤销尚有效的原帧。
  function resetPlayout(s){clearTimeout(s.paintTimer);s.paintTimer=null;s.paintVersion++;s.lastPlayed=null;clear();state(s,'Waiting');}
@@ -170,8 +195,8 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
   }
   return [];
  }
- function fail(s,status='Unavailable'){if(!live(s))return;s.revision++;s.abort?.abort();flush(s);s.discontinuity=true;s.pendingCaptureGap=false;clearTimeout(s.paintTimer);s.paintTimer=null;s.paintVersion++;s.lastPlayed=null;s.budget.reset();s.cadence.failed();if(status==='Unavailable')s.failures=Math.min(4,s.failures+1);clear();state(s,status);notify();}
- function stop(){const old=desired;desired=null;if(old){old.revision++;old.abort?.abort();clearTimeout(old.paintTimer);old.paintTimer=null;old.paintVersion++;flush(old);}clear();onState({status:'Idle'});notify();}
+ function fail(s,status='Unavailable'){if(!live(s))return;s.revision++;s.abort?.abort();candidates.cancel();flush(s);s.discontinuity=true;s.pendingCaptureGap=false;clearTimeout(s.paintTimer);s.paintTimer=null;s.paintVersion++;s.lastPlayed=null;s.budget.reset();s.cadence.failed();if(status==='Unavailable')s.failures=Math.min(4,s.failures+1);clear();state(s,status);notify();}
+ function stop(){const old=desired;desired=null;candidates.cancel();if(old){old.revision++;old.abort?.abort();clearTimeout(old.paintTimer);old.paintTimer=null;old.paintVersion++;flush(old);}clear();onState({status:'Idle'});notify();}
  function start(scope){
   stop();if(closed)throw Error('跟踪画面已关闭');
   if(!scope||!['session','source'].every(k=>typeof scope[k]==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(scope[k]))||!Number.isInteger(scope.generation)||scope.generation<1||typeof scope.model!=='string'||!scope.model||(!hex(scope.modelSha256,64)||expectedAlgorithm(scope.algorithm)===null))throw Error('跟踪会话绑定无效');
@@ -223,6 +248,8 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
     if(timedOut||now()-started>timeoutMs||result?.protocol!==TRACKING_BATCH_PROTOCOL||result.displayOnly!==true||result.session!==s.scope.session||result.source!==s.scope.source||result.generation!==s.scope.generation||!Array.isArray(result.frames)||result.frames.length!==batch.length)throw Error('批跟踪回执绑定无效');
     // 先完整验证整批，再允许一帧进入显示队列；部分正确不能掩盖后续错帧。
     const packets=result.frames.map((packet,index)=>validateTrackingFrame(packet,s.scope,batch[index].frame,batch[index].sequence,batch[index].digest));
+    // 优先借用最新未过六秒的原帧，收到签名后的两秒提交门由PPE旁路核对；body/face不等待。
+    for(let index=batch.length-1;index>=0;index--){const entry=batch[index];if(candidates.tryOffer(entry.frame,result.frames[index],packets[index],entry.capturedAt,reason=>{if(entry.releasePending||reason==='Expired'||reason==='Cancelled')release(s,entry);}))break;}
     batch.forEach((entry,index)=>{entry.packet=packets[index];entry.resetPlayout=index===0&&discontinuity;s.ready.push(entry);});accepted=true;s.failures=0;const roundTripMs=Math.max(0,now()-started);s.budget.accept(packets,roundTripMs);s.cadence.accept(roundTripMs,batch.length,s.slots.size,s.ready.length);notify();
    }catch{if(live(s,revision)){fail(s);await delay(Math.max(minimumCaptureIntervalMs,Math.min(3200,200*2**s.failures)));}}
    finally{

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {FILE_FRAME_PROTOCOL,FILE_FRAME_PIPELINE,FILE_FRAME_PIPELINE_HASH,FILE_FRAME_MODEL_SHA,supportsFileFrameDisplay,validateFileFrameJob,validateFileFrame,presentFileFrameCanvas,clearFileFrameCanvas,fileFrameDisplayRows,createFileFrameDisplay} from '../src/file-frame-display.js';
+import {HELMET_PROTOCOL,HELMET_PROFILE,HELMET_MODEL_SHA} from '../src/helmet-candidate.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),digest='a'.repeat(64),asset='b'.repeat(32),jobId='c'.repeat(32);
 const scope={assetId:asset,objectId:'registered-object',sourceSha256:digest,tenant:'itdos',session:'monitor-session',duration:100};
 const binding={assetId:asset,session:scope.session,displaySession:'display-session',displayGeneration:1,sequence:1,requestedTime:4,requestId:'frame-request'};
@@ -27,6 +28,27 @@ test('native capability is fixed direct protocol/pipeline/model and remains unva
  assert.equal(supportsFileFrameDisplay(caps,'platform'),false);
 });
 test('frame accepts actual JPEG bytes digest and omits JPEG from retained packet',async()=>{const result=await validateFileFrame(frame(),scope,binding,{hash:async b=>sha(b)});assert.deepEqual(result.bytes,bytes);assert.equal(result.packet.jpeg,undefined);assert.equal(result.packet.actualTime,4);assert.notEqual(sha(Buffer.from(frame().jpeg)),result.packet.displayJpegSha256);});
+function withHelmet(f=frame()){
+ const headBox={x:.25,y:.13,w:.08,h:.1};
+ f.helmetCandidate={protocol:HELMET_PROTOCOL,profile:HELMET_PROFILE,modelSha256:HELMET_MODEL_SHA,status:'Candidate',reason:'UniqueHeadAssociation',binding:{pixelSha256:f.sourcePixelSha256,width:f.nativeWidth,height:f.nativeHeight,time:f.actualTime,pts:f.pts,timeBase:f.timeBase},headCandidates:[{state:'Helmet',box:headBox,score:.747}],people:[{personIndex:0,trackId:null,state:'Helmet',reason:'UniqueHeadAssociation',headBox,score:.747}],phone:null,photo:null,displayOnly:true,accuracyValidated:false};return sign(f);
+}
+test('optional same-PTS helmet candidate decorates only the matching native person at the fixed .6 threshold',async()=>{
+ const {packet}=await validateFileFrame(withHelmet(),scope,binding,{hash:async b=>sha(b)}),rows=fileFrameDisplayRows(packet);
+ assert.equal(rows.people[0].helmetCandidate.score,.747);assert.equal(rows.people[0].helmetCandidate.state,'Helmet');assert.equal(rows.people[0].helmet,undefined);assert.equal(packet.helmetCandidate.phone,null);assert.equal(packet.helmetCandidate.photo,null);assert.equal(rows.count,1);
+});
+test('canonical Python observation and differently ordered outer frame objects match by exact JSON values',async()=>{
+ const sorted=value=>Array.isArray(value)?value.map(sorted):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,sorted(value[key])])):value;
+ const f=withHelmet();f.observation=JSON.stringify(sorted(Object.fromEntries(Object.entries(f).filter(([key])=>!['jpeg','observation','signature'].includes(key)))));
+ f.helmetCandidate=Object.fromEntries(Object.entries(f.helmetCandidate).reverse());
+ const accepted=await validateFileFrame(f,scope,binding,{hash:async b=>sha(b)});assert.equal(accepted.packet.helmetCandidate.people[0].score,.747);assert.equal(accepted.packet.people.length,1);
+ f.people[0].box.x=.7;await assert.rejects(validateFileFrame(f,scope,binding,{hash:async b=>sha(b)}));
+});
+test('malformed optional helmet cannot discard already valid native JPEG/body/face or imply normal PPE',async()=>{
+ for(const mutate of [p=>p.binding.pts++,p=>p.modelSha256='e'.repeat(64),p=>p.people[0].score=.6,p=>p.phone=true,p=>p.photo=false,p=>p.extra='invalid']){
+  const f=withHelmet();mutate(f.helmetCandidate);sign(f);const {packet,bytes:actual}=await validateFileFrame(f,scope,binding,{hash:async b=>sha(b)});
+  assert.equal(packet.helmetCandidate,null);assert.equal(packet.helmetCandidateError,'CandidateInvalid');assert.deepEqual(actual,bytes);assert.equal(fileFrameDisplayRows(packet).people.length,1);assert.equal(fileFrameDisplayRows(packet).people[0].helmetCandidate,undefined);assert.equal(packet.faces.length,1);
+ }
+});
 test('base64 text digest cannot masquerade as actual JPEG byte digest',async()=>{const f=frame();f.displayJpegSha256=sha(Buffer.from(f.jpeg));sign(f);await assert.rejects(validateFileFrame(f,scope,binding,{hash:async b=>sha(b)}));});
 for(const [name,change] of Object.entries({wrongSource:{sourceSha256:'e'.repeat(64)},wrongObject:{objectId:'other'},wrongTenant:{tenant:'other'},wrongGeneration:{displayGeneration:2},wrongSequence:{sequence:2},wrongRequest:{requestId:'other'},wrongPipeline:{pipelineHash:'e'.repeat(64)},fakeValidated:{accuracyValidated:true}}))test(`frame rejects ${name} even with consistent signed body`,async()=>{await assert.rejects(validateFileFrame(sign({...frame(),...change}),scope,binding,{hash:async b=>sha(b)}));});
 test('signature JSON mismatch or extra unbound key fails before image decode',async()=>{for(const f of [{...frame(),actualTime:4.01},{...frame(),extra:true},{...frame(),observation:'{'},{...frame(),signature:'invalid'}])await assert.rejects(validateFileFrame(f,scope,binding,{hash:async b=>sha(b)}));});

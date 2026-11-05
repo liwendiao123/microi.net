@@ -511,13 +511,13 @@ Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup�
 
 后续候选增量对人体核心超预算保持未知、下帧复锚；普通失跟和人脸超预算仍可同图复检。身份层只复用连接，每个 HTTP 请求仍真实核验本次 Token/租户且拒绝 Cookie，不缓存权限。canvas 高精度时刻只在绘制成功后记录，清屏即撤销；候选接线、真实呈现、NAS 性能与商用精度仍分别验收，不因连接池优化承诺实时。
 
-源码中的 CPU 候选 Dockerfile 已在 Python 启动前固定 `OPENBLAS_NUM_THREADS=1`、`OMP_NUM_THREADS=1`、`MKL_NUM_THREADS=1`，限制第三方数值库线程，不属于 Microi API 业务环境变量。仅设置 `cv2.setNumThreads(1)` 不足以限制NumPy/OpenCV各自的OpenBLAS池。单例2CPU三帧对照中，保持原KCF框、NCC和250ms门，移动帧由284ms降至48ms；该结果仅为CPU方向验证，不代表NAS、真机、CUDA或整链通过。下方旧1.9.8固定编排和既有 `cpu` 通道尚不包含本次候选修复，不自动替换镜像。
+源码中的 CPU 候选 Dockerfile 已在 Python 启动前固定 `OPENBLAS_NUM_THREADS=1`、`OMP_NUM_THREADS=1`、`MKL_NUM_THREADS=1`，限制第三方数值库线程，不属于 Microi API 业务环境变量。仅设置 `cv2.setNumThreads(1)` 不足以限制NumPy/OpenCV各自的OpenBLAS池。单例2CPU三帧对照中，保持原KCF框、NCC和250ms门，移动帧由284ms降至48ms；该结果仅为CPU方向验证，不代表NAS、真机、CUDA或整链通过。下方旧1.9.8固定编排保留原内容；后续RC4已进入CPU候选通道，现场是否加载新版须按最新核对章节验收。
 
 CUDA源码不再默认旧1.9.8基础镜像，构建方须显式传入已核验的固定CPU镜像摘要 `CPU_IMAGE`，并另验GPU依赖与运行；缺省参数被拒绝不等于摘要资格已自动验证。四张重复训练图的人员诊断亦未达交付：原图送同权重1280检出8/10，产品640/JPEG.78再送1280仅4/10且有误框。它们不是新专家盲验，不能把80%/40%或模型置信度当90%准确率，详见[视觉引擎验收边界](../system-engine/vision-engine.md)。
 
 ### 存量 CPU 镜像自动更新通道 {#vision-cpu-channel}
 
-通用与 DSM Compose **仍默认固定 1.9.8 及摘要**。另已建立 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，独立回读摘要与原 1.9.8 相同：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`。这是既有镜像的同摘要通道接线。1.9.9-rc2已单独发布为下述不可变候选，尚未移动此通道，也不代表准确率合格。
+通用与 DSM Compose **仍保留固定 1.9.8 及摘要的历史完整示例**。`registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`初次接线时与原1.9.8同摘要：`sha256:4c023a24ffddb6aa39b5d4f3a23ba1b00cc3d3988f3dcc2ff69cd601663dd400`，作为原版回滚依据保留。下述1.9.9-rc2也是历史不可变候选；2026-11-05通道已推进RC4，当前摘要和待部署状态见“既有群晖的自动更新核对”，不能将通道发布推导为准确率合格。
 
 已使用 Watchtower 的现场，可先保存当前项目与回滚摘要，再将实际 `vision` 服务镜像一次性改为 `registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu`，保留原端口、挂载、私有配置和模型。原 Watchtower 命令的已有容器名单与参数按现场保留，仅追加该视觉节点的**实际容器名**；不要增加所有 `microi-vision-*` 项目，不把已停止项目自动认作垃圾。固定 `@sha256` 引用不会跟随新标签版本，不能只追加白名单而保留旧引用。
 
@@ -539,7 +539,7 @@ services:
 
 Ollama、MediaMTX 和模型保持固定版本/摘要，不加入浮动更新名单。现场 NAS 的 `:cpu` 切换及运行已回读，Watchtower 保留原六项、仅加入实际视觉节点后重建启动。五个经过用途、归属、挂载与依赖核查的一次性旧项目及容器已删除，全部宿主目录、模型、数据与私有配置保留；原三服务项目继续常驻，不凭“已停止”批量清理。
 
-后续版本先通过相应功能/准确率门禁、发布不可变镜像，再由正式发布流程移动通道；本次同 1.9.8 摘要接线不代表 v5 候选已部署或达到 90%。新安装继续按本页固定编排与运维面板方案，不额外安装第二个更新器。
+正式商业版本仍须通过功能和独立准确率门禁；候选联调镜像须固定摘要并如实记录未验收项，不能称为商业合格版。历史同1.9.8摘要接线、后续RC4通道发布和现场真正加载分别留证。新安装保留本页固定编排与运维面板方案，不额外安装第二个更新器。
 
 #### 现有节点的 RC2 跟随专项升级
 
@@ -576,6 +576,42 @@ JSON仅为合入原 `node.json` 的新增项，不能覆盖整个原配置。保
 `Dockerfile.bundled`在独立模型层携带固定640人员模型及1280原生帧模型，合计约68.43MiB。权重不进Git、NuGet、应用私有源码或浏览器运行包；构建只从已校验的本机文件取字节，运行不联网下载，也不改NAS的只读模型挂载。镜像内固定路径 `/opt/microi-vision/models`，显式路径配置优先；缺省自动加载，私有节点配置 `bundled_models: "disabled"` 可关闭默认回退。JSON的null沿用旧启动器省略语义，不能作为关闭开关。
 
 这是部署候选，不是90%验收结论。只有实际镜像的普通用户可读、目录可遍历、模型SHA/形状、完整回归和目标节点就绪均通过后才发布及移动CPU通道。现有安装仍复用原三服务、`/volume1/docker/microi-vision`、签名与模型挂载及1806反代，不另开端口；未移动通道前，已有CPU通道仍是1.9.8。它不内置安全帽、手机或拍摄的合格专用模型，行为候选与相应验收仍单列。
+
+### 既有群晖的自动更新核对 {#vision-nas-current-update}
+
+2026-11-05，人员模型已随不可变节点`1.9.9-rc4`发布，`cpu`通道独立回读摘要为`sha256:3ed09c3323a5623df08abdc3ae37a99fe6d9328038eb72661a70609e49324bde`。它包含默认640人员及1280原生帧模型，沿用原三个服务、1806反代与`/volume1/docker/microi-vision`挂载，不需要再手工添加人员模型路径。该通道更新不等于现场已升级：最近现场健康仍返回1.9.8，须回读真实节点能力；应用v1.9.17仍为待切换候选，不能当作商业验收通过。
+
+既有NAS升级须同时核对两处：vision服务使用可更新的`:cpu`引用（不附`@sha256`固定摘要），Watchtower名单包含实际vision容器名。保存原项目/镜像与配置作回滚，只重建需要变更的服务，保留全部挂载和密钥；不重跑首次初始化，不删除数据卷。下面是既有项目的局部修改，完整三服务编排仍保留在下方。
+
+<details>
+<summary>展开既有 vision 镜像与 Watchtower 配置</summary>
+
+```yaml
+# 合入既有视觉项目；其余端口、挂载、配置、模型和服务保持原值。
+services:
+  vision:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-vision-node:cpu
+```
+
+```yaml
+version: '3.8'
+services:
+  watchtower:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/watchtower:latest
+    container_name: watchtower
+    restart: always
+    privileged: true
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --cleanup --include-stopped --interval 10 microi-api microi-web microi-webos microi-doc mci-lsg-h5 mci-lxwb-h5 microi-vision-f482a4ce2091-vision
+```
+
+</details>
+
+上例保留该现场原六个更新对象，仅追加有效vision容器；其它客户换为自己核实的名字。MediaMTX和可选Ollama仍固定版本，不把已停的一次性项目加入名单。Watchtower日志、实际容器镜像摘要、1806健康和普通用户能力须各自核对，不能仅凭YAML编辑器或镜像推送成功作部署回执。
+
+专用CPU安全帽的v1.9.18实现仍在独立开发验证，尚不属于上面的RC4已发布能力；它将在同一视觉容器增加第三个受控模型，不另增常驻服务，也不等待Qwen。原生人员/可信人脸附近ROI有界推理、同原帧候选及超时隔离另见[视觉引擎说明](../system-engine/vision-engine.md#helmet-cpu-candidate)。手机/拍摄仍需各自模型与真实验收，不能靠部署成功变为已通过。当前人员旧16图诊断召回率71.43%，各项90%尚未建立。
 
 ### 通用完整 CPU 编排（默认两个服务）
 

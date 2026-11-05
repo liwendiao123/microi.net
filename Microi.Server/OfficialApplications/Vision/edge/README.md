@@ -228,3 +228,11 @@ NAS逐模型诊断的YuNet约63–70ms不含鉴权网络或与RF并发，RF单�
 `Dockerfile.bundled`配合受控构建器和`bundled-models.lock.json`，把C5/640及b043/1280固定ONNX放入 `/opt/microi-vision/models`。源码只保存登记、来源和完整许可通知，权重从已核本机原字节复制到独立构建上下文；不进Git/NuGet/浏览器包，不在运行时下载。`bundled_models`默认为auto，仅在固定文件存在且大小/SHA与无链接检查通过时回退；显式路径优先，disabled关闭默认选择，JSON null沿旧launch语义省略。
 
 模型目录可遍历、权重只读；不能对整个COPY目录设置0444使UID10001读不到模型。实际镜像须检/app闭包、/opt精确模型/通知、普通UID读写边界及真实模型加载。通用无模型镜像保留原未就绪行为；该候选不证明NAS升级、行为能力或90%精度，不自动移动CPU标签。
+
+## 专用安全帽 CPU 候选（v1.9.18 开发中）
+
+`VisionHelmetCandidates/1` 是独立显示候选，固定DAMO FP32模型SHA `ff2a83c668d520ca0fbd4d7cb420cfdfaf42f8fc8e6e4a33efd0146754f5d4f6`。产品使用`damoyolo-safetyhelmet-person-head-roi-v1`，从同一原生BGR图取受信人员/人脸ROI，原生RGB+pad32、不resize，固定>.6/.7类别NMS；每帧最多6 ROI、单个262144/总524288 padded像素，结果映回全图。完整模型17张输入的数值一致性与产品ROI准确率是不同证明；后者尚无90%结论。
+
+`helmet_model`仅来自私有节点配置或已核验的只读独立模型层；缺模型不影响人体/人脸。`helmetCandidateReady`及分项protocol/profile/model SHA通过后才准入。Camera/Live POST `/helmet-candidates`只接收原JPEG、trackingObservation和trackingSignature，每次当前DiyToken验身份，再验原签名域、owner/tenant/session/source/generation/sequence/时刻和JPEG/像素双摘要。服务端源签名龄期2秒；客户端以单调时钟/HTTP期限及原图6秒lease限制迟到，不强依赖手机墙钟。
+
+File候选随同一原生PTS、像素摘要和父签名返回。无效画面、无可信ROI、无头、类别冲突、人员关联歧义、尺寸/时间预算或运行故障只把PPE变Unknown；不修改body/face或正式统计。超时响应先Unknown，后台唯一drain继续持有同一个PPE槽；无队列，迟到结果永久丢弃，主动取消/关闭等native真实退出。启动时busy检查不等于与后续主模型全局互斥，目标机器须验证CPU/内存并行预算。

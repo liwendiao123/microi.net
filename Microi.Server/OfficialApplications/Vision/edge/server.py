@@ -24,7 +24,9 @@ from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
 from identity_pool import IdentityPool
-from builtin_models import optional_models
+from builtin_models import optional_models,optional_model_path
+from helmet_detector import HelmetDetector,PROTOCOL as HELMET_PROTOCOL,PROFILE as HELMET_PROFILE,MODEL_SHA256 as HELMET_MODEL_SHA
+from helmet_candidates import HelmetCandidates,MAX_SOURCE_AGE_MS as HELMET_SOURCE_AGE,MAX_RESULT_AGE_MS as HELMET_RESULT_AGE
 from file_frame_detector import FileFrameDetector, PIPELINE as FILE_FRAME_PIPELINE, PIPELINE_HASH as FILE_FRAME_PIPELINE_HASH, MODEL as FILE_FRAME_MODEL, MODEL_SHA256 as FILE_FRAME_MODEL_SHA
 from file_frame_service import FileFrameService, PROTOCOL as FILE_FRAME_PROTOCOL
 from timeline_jobs import TimelineError
@@ -60,6 +62,7 @@ TRACKING_BATCHES=None
 IDENTITY_POOL=None
 FILE_FRAME_SERVICE=None
 FILE_FRAME_FACE_DETECTOR=None
+HELMET_CANDIDATES=None
 
 @contextmanager
 def db():
@@ -537,7 +540,7 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def node_lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
@@ -548,12 +551,21 @@ async def node_lifespan(app):
             TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION)
             await TRACKING_SERVICE.start()
             TRACKING_BATCHES=TrackingBatch(TRACKING_SERVICE)
+    if CONFIG.get('helmet_model'):
+        try:
+            # 专用PPE只占自身单槽/单核；旧RF或body-face主链忙时不排队争抢。
+            HELMET_CANDIDATES=HelmetCandidates(CONFIG,HelmetDetector(CONFIG['helmet_model']),NODE_VERSION,
+                    busy=lambda:INFER_LOCK.locked() or bool(TRACKING_SERVICE and TRACKING_SERVICE.lock.locked()))
+        except Exception:
+            # 可选模型缺失/不兼容不能使已有人员、人脸、录像服务一起启动失败。
+            CONFIG['helmet_candidate_error']='HelmetProviderUnavailable'
+            HELMET_CANDIDATES=None
     if CONFIG.get('file_frame_person_model'):
         # 仅固定1280权重；原640 current-person状态/阈值/协议均保持独立。
         detector=FileFrameDetector(CONFIG['file_frame_person_model'])
         if FAST_FACE_DETECTOR is not None:
             FILE_FRAME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
-        FILE_FRAME_SERVICE=FileFrameService(CONFIG,detector,NODE_VERSION,infer_lock=INFER_LOCK,
+        FILE_FRAME_SERVICE=FileFrameService(CONFIG,detector,NODE_VERSION,infer_lock=INFER_LOCK,helmet=HELMET_CANDIDATES,
             faces=(lambda image:detect_visible_faces(image,FILE_FRAME_FACE_DETECTOR)) if FILE_FRAME_FACE_DETECTOR is not None else None)
         await FILE_FRAME_SERVICE.start()
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
@@ -569,6 +581,7 @@ async def node_lifespan(app):
     try:yield
     finally:
         if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
+        if HELMET_CANDIDATES is not None:await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
         FILE_FRAME_FACE_DETECTOR=None
         TRACKING_BATCHES=None
         if TRACKING_SERVICE is not None:await TRACKING_SERVICE.close();TRACKING_SERVICE=None
@@ -586,7 +599,7 @@ async def node_lifespan(app):
 
 @asynccontextmanager
 async def lifespan(app):
-    global IDENTITY_POOL,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR
+    global IDENTITY_POOL,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
     pool=IdentityPool(CONFIG['api'],CONFIG['tenant'])
     await pool.start();IDENTITY_POOL=pool
     try:
@@ -597,6 +610,8 @@ async def lifespan(app):
         if FILE_FRAME_SERVICE is not None:
             await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
         FILE_FRAME_FACE_DETECTOR=None
+        if HELMET_CANDIDATES is not None:
+            await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
         IDENTITY_POOL=None
         await pool.aclose()
 
@@ -677,13 +692,30 @@ def file_frame_capabilities():
             'fileFrameDisplayFaceReady':faces,'fileFrameDisplayFaceModel':'opencv-yunet-2023mar+face-location-v1' if faces else None,
             'fileFrameDisplayFaceModelSha256':FACE_HASHES['face_detection_yunet_2023mar.onnx'] if faces else None}
 
+def helmet_capabilities():
+    return {'helmetCandidateReady':HELMET_CANDIDATES is not None and not HELMET_CANDIDATES.closed,
+            'helmetCandidateProtocol':HELMET_PROTOCOL,'helmetCandidateProfile':HELMET_PROFILE,
+            'helmetCandidateModelSha256':HELMET_MODEL_SHA,'helmetCandidateAccuracyValidated':False,
+            'helmetCandidateMode':'candidate','helmetCandidateMaxSourceAgeMs':HELMET_SOURCE_AGE,
+            'helmetCandidateMaxResultAgeMs':HELMET_RESULT_AGE}
+
+@app.post('/helmet-candidates')
+async def helmet_candidates(request:Request):
+    # 身份先于provider就绪检查，每次请求均走当前DiyToken；中继不能绕过直连同帧证据。
+    owner=await identity(request)
+    if request.scope.get('vision_relay_actor'):raise HTTPException(409,'安全帽同帧候选需要已登记的HTTPS直连节点')
+    if HELMET_CANDIDATES is None:raise HTTPException(503,'安全帽候选模型尚未配置')
+    body=await bounded_json(request,2*1024*1024)
+    try:return JSONResponse(await HELMET_CANDIDATES.locate(owner,body),headers={'Cache-Control':'no-store'})
+    except FaceLocationError as error:raise HTTPException(error.status,str(error))
+
 @app.get('/health')
-async def health():return {**tracking_capabilities(),**file_frame_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {**tracking_capabilities(),**file_frame_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+    return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
 
 def file_frame_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'原帧显示需要已登记的HTTPS直连节点')
@@ -1096,8 +1128,14 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
     optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
+    try:
+        optional['helmet_model']=optional_model_path('helmet_model',args.helmet_model,mode=args.bundled_models)
+    except (ValueError,OSError):
+        # 可选PPE层被拒绝时只关闭此provider，不降格为假正常，也不拖垮原人体/人脸服务。
+        optional['helmet_model']=None
+        CONFIG['helmet_candidate_error']='HelmetModelRejected'
     key=pathlib.Path(args.signing_key_file).read_text().strip()
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
