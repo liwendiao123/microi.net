@@ -601,7 +601,8 @@ export default {
                 datetime_HHmm: "YYYY-MM-DD HH:mm",
                 datetime_HH: "YYYY-MM-DD HH",
                 "HH:mm": "HH:mm",
-                "HH:mm:ss": "HH:mm:ss"
+                "HH:mm:ss": "HH:mm:ss",
+                "MM-dd": "MM-DD"
             };
 
             return formatMap[field.Config.DateTimeType] || "YYYY-MM-DD";

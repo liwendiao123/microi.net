@@ -430,6 +430,7 @@
 </template>
 
 <script>
+import { createFormBoundSetter } from './form-v8-context.js';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
 import _ from "underscore";
@@ -977,6 +978,7 @@ export default {
             V8.FormWF = self.FormWf;
             V8.Form = self.FormDiyTableModel;
             V8.OldForm = self.OldForm;
+            V8.FormSet = createFormBoundSetter(self);
             V8.Field = self.GetDiyFieldListObject;
             V8.TableRowId = self.TableRowId;
             V8.ApiReplace = self.ApiReplace;
@@ -1244,6 +1246,7 @@ export default {
             // 动态数据（依赖当前表单状态）
             V8.Form = self.FormDiyTableModel;
             V8.OldForm = self.OldForm;
+            V8.FormSet = createFormBoundSetter(self);
             V8.Field = self.GetDiyFieldListObject;
             V8.TableRowId = self.TableRowId;
             V8.ApiReplace = self.ApiReplace;
@@ -1305,6 +1308,7 @@ export default {
         },
         GetAllData(param, callback) {
             var self = this;
+            self._v8FormGeneration = (self._v8FormGeneration || 0) + 1;
             self.ModuleResolvedFieldAccess = null;
             formTrace("diy-form:get-all-data-start", {
                 tableId: self.TableId,

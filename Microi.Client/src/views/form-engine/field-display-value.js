@@ -223,10 +223,43 @@ function mergeFieldDescriptor(descriptor, fields) {
 
 function canUseRecordTitleField(field) {
     if (!field || typeof field !== "object") return false;
+    if (field._baseIsShow === false || [false, 0, "0"].includes(field.Visible)) return false;
+    if (field._isShow === false && field._collapseHidden !== true && field._fieldTabsHidden !== true) return false;
+    // 主键及数值列是定位/计算数据，不能因为排在查询列前面就抢占记录名称。
+    if ([field.Name, field.AsName].some(value => /^id$/i.test(String(value || "")))) return false;
+    if (/^(?:tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real|bit|bool)/i.test(String(field.Type || ""))) return false;
     const component = String(field.Component || "").trim();
     if (RECORD_TITLE_EXCLUDED_COMPONENTS.has(component)) return false;
     if (!component) return true;
     return RECORD_TITLE_COMPONENTS.has(component);
+}
+
+function isOpaqueRecordTitle(value) {
+    const text = String(value || "").trim();
+    return !text || /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)
+        || /^\{?[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\}?$/i.test(text)
+        || /^[\da-f]{32}$/i.test(text)
+        || /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(text);
+}
+
+function hasReadableOptionTitle(form, field) {
+    if (!OPTION_COMPONENTS.has(field.Component) && !TREE_COMPONENTS.has(field.Component)) return true;
+    const config = parseObject(field.Config);
+    const name = String(field.AsName || field.Name || "");
+    const raw = parseValue(form[name] !== undefined ? form[name] : form[field.Name]);
+    // 下拉保存键即使不是GUID也不能当标题。只接受选项映射、明确显示字段或对象标签，
+    // 读取不到远程选项时继续找下一个业务字段，不修改记录、更不发额外跨权限查询。
+    const auxiliary = auxiliaryLabel(form, field);
+    const translated = form._BusinessTranslations?.[name];
+    if ((!isBlank(auxiliary) && String(auxiliary) !== String(raw)) || (!isBlank(translated) && String(translated) !== String(raw))) return true;
+    if (config.SelectLabel && config.SelectSaveField === config.SelectLabel && !/(?:id|ids|key|value)$/i.test(config.SelectLabel)) return true;
+    const values = Array.isArray(raw) ? raw.flat() : [raw];
+    return values.length > 0 && values.every(value => {
+        if (findOption(value, field, config)) return true;
+        const label = objectValue(value, [config.SelectLabel, "Label", "label", "Name", "name", "Text", "text", "Title", "title"]);
+        const identity = objectValue(value, [config.SelectSaveField, "Id", "id", "Key", "key", "Value", "value"]);
+        return !isBlank(label) && (isBlank(identity) || String(label) !== String(identity));
+    });
 }
 
 function isUnresolvedRecordObjectValue(form, field, displayValue) {
@@ -285,10 +318,8 @@ export function getFormFieldDisplayValue(form, field, options = {}) {
 }
 
 /**
- * Resolve the record heading from the module query-column order. Layout, image,
- * code and other non-readable columns are skipped. Option/tree JSON values are
- * resolved through the field data source and only their user-facing label is
- * returned; unresolved object payloads never leak into the title bar.
+ * 按配置/字段顺序选择可读业务标题，跳过布局、媒体、数值及身份标识。
+ * 选项必须有真实显示值；未解析的保存键不泄漏到标题或记录下拉中。
  */
 export function getFormRecordDisplayTitle(form, configuredFields, allFields) {
     const source = form && typeof form === "object" ? form : {};
@@ -296,13 +327,18 @@ export function getFormRecordDisplayTitle(form, configuredFields, allFields) {
     const configured = Array.isArray(configuredFields) && configuredFields.length
         ? configuredFields
         : definitions;
-    for (const descriptor of configured) {
+    const used = new Set();
+    for (const descriptor of [...configured, ...definitions]) {
         const field = mergeFieldDescriptor(descriptor, definitions);
+        const key = String(field.Id || field.AsName || field.Name || "");
+        if (used.has(key)) continue;
+        used.add(key);
         if (!canUseRecordTitleField(field)) continue;
+        if (!hasReadableOptionTitle(source, field)) continue;
         const displayValue = getFormFieldDisplayValue(source, field, { emptyText: "" });
         if (isUnresolvedRecordObjectValue(source, field, displayValue)) continue;
         const value = normalizeRecordTitleText(displayValue);
-        if (value) return value;
+        if (value && !isOpaqueRecordTitle(value)) return value;
     }
     return "";
 }

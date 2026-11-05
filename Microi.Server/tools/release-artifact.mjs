@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {snapshotCandidate,changedCandidate} from './release-candidate.mjs';
+import {snapshotCandidate,changedCandidate,changedReleaseCandidate} from './release-candidate.mjs';
 import {assertCompositionArtifacts} from './release-composition.mjs';
 import {verifyPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
 import {verifyPublishedConfig} from './release-smoke-config.mjs';
@@ -44,7 +44,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  const candidate=JSON.parse(await fs.readFile(manifest,'utf8'));
  // 新范围必须携带可独立重读的原始 TRX/Node 证据；单独设置环境变量不能授权发布。
  const testEvidence=policy==='PlatformRelease'?await verifyPlatformReleaseEvidence(process.env.MICROI_RELEASE_TEST_RECEIPT,manifest):null;
- const changed=changedCandidate(candidate,await snapshotCandidate(undefined,undefined,{testPolicy:policy}));
+ const changed=changedReleaseCandidate(candidate,await snapshotCandidate(undefined,undefined,{testPolicy:policy}));
  if(changed.length)throw Error(`Source changed after Full acceptance:\n${changed.slice(0,40).join('\n')}`);
  const directory=path.join(root,type==='api'?'Microi.Server/Microi.net.Api/bin/Release':'Microi.Client/bin/Release');
  // Capturing a hash of leaked credentials would still bind a bad artifact.

@@ -47,7 +47,7 @@ export async function checkSessionRuntime(baseUrl, osClient, identity, request =
   const browser = suffix => { const session = {did:`${run}:${suffix}`, token:'', closed:false}; sessions.push(session); return session; };
   const first = browser('browser-1'), second = browser('browser-2');
   let cli, failure;
-  async function post(session, pathname, body, label, expected = 1, did = session.did) {
+  async function post(session, pathname, body, label, expected = 1, did = session.did, expectedMessage = '', expectedReason = '') {
     let response, result;
     try {
       response = await request(new URL(pathname, baseUrl), {method:'POST', redirect:'error', cache:'no-store',
@@ -61,7 +61,9 @@ export async function checkSessionRuntime(baseUrl, osClient, identity, request =
       if (updated) session.token = updated;
       result = await response.json();
     } catch { throw new Error(`Session smoke failed: ${label} transport or response invalid; no automatic retry`); }
-    requireSmoke(response.status === 200 && result?.Code === expected, `${label} rejected`);
+    requireSmoke(response.status === 200 && (Array.isArray(expected) ? expected.includes(result?.Code) : result?.Code === expected), `${label} rejected`);
+    requireSmoke(!expectedMessage || String(result?.Msg || '').includes(expectedMessage), `${label} contract differs`);
+    requireSmoke(!expectedReason || (result?.Data == null && result?.DataAppend?.ReasonCode === expectedReason), `${label} authentication contract differs`);
     checks.push({check:label, path:pathname, httpStatus:response.status, code:result.Code});
     return result.Data;
   }
@@ -79,6 +81,12 @@ export async function checkSessionRuntime(baseUrl, osClient, identity, request =
   };
   try {
     const userId = await login(first);
+    // 只探测安全的随机不存在表：证明最终加密产物可解析新接口，且匿名仍被鉴权拒绝。
+    const previewPath = '/api/FormEngine/PreviewAutoNumbers';
+    const missingForm = {FormEngineKey:`mci_smoke_missing_${randomUUID().replaceAll('-', '')}`, FieldIds:[]};
+    await post(first, previewPath, missingForm, 'autonumber-preview-runtime-available', 0, first.did, '表单不存在');
+    const anonymous = browser('anonymous-preview');
+    await post(anonymous, previewPath, missingForm, 'anonymous-autonumber-preview-denied', [0,1001], anonymous.did, '', 'MissingToken');
     const exported = await post(first, '/api/SysUser/CreateCliSession', {}, 'create-independent-cli');
     if (exported?.Token) {
       cli = {token:normalizedToken(exported.Token), did:exported.Did || `${run}:cli`, closed:false}; sessions.push(cli);

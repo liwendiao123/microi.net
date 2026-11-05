@@ -194,6 +194,7 @@ export default {
             DiyFieldList: [],
             FormMode: "View",
             FormFieldSearchKeyword: "",
+            FormFieldSearchQuery: "",
             FormRefreshing: false,
             IsPrinting: false,
             BtnLoading: false,
@@ -265,7 +266,7 @@ export default {
             _DataLogLoadToken: 0,
             _DataCommentLoadToken: 0,
             _DataVersionLoadToken: 0,
-            _DraftLoadToken: 0,
+            DraftLoadToken: 0,
 
             // ========== 全新页面模式相关 ==========
             SaveDiyTableCommonLoding: false,

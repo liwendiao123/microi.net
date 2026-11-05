@@ -16,7 +16,7 @@
             :disabled="GetFieldReadOnly(field)"
             :value-format="GetDateTimeFormat(field)"
             :format="GetDateTimeFormat(field)"
-            splaceholder="GetFieldPlaceholder(field)"
+            :placeholder="GetFieldPlaceholder(field)"
             @change="
                 (item) => {
                     return CommonV8CodeChange(item, field);
@@ -58,6 +58,7 @@
             <el-form-item label="显示格式">
                 <el-radio-group v-model="configForm.DateTimeType">
                     <el-radio value="date">年月日</el-radio>
+                    <el-radio value="MM-dd">月日（不含年份）</el-radio>
                     <el-radio value="datetime">年月日 时分秒</el-radio>
                     <el-radio value="datetime_HHmm">年月日 时分</el-radio>
                     <el-radio value="HH:mm">时分</el-radio>
@@ -380,6 +381,8 @@ export default {
             if (!field.Config.DateTimeType) {
                 return "date";
             }
+            // 月日是无年份的日历值，仍使用日期选择器；不能把格式串当成 Element 的控件类型。
+            if (field.Config.DateTimeType == "MM-dd") return "date";
             if (field.Config.DateTimeType == "datetime_HHmm" || field.Config.DateTimeType == "datetime_HH") {
                 return "datetime";
             }
@@ -389,6 +392,9 @@ export default {
             var self = this;
             if (field.Config.DateTimeType == "datetime") {
                 return "YYYY-MM-DD HH:mm:ss";
+            } else if (field.Config.DateTimeType == "MM-dd") {
+                // 前端 Day.js 的日号使用 DD；字段协议保留业务熟悉的 MM-dd。
+                return "MM-DD";
             } else if (field.Config.DateTimeType == "date" || field.Config.DateTimeType == "dates") {
                 return "YYYY-MM-DD";
             } else if (field.Config.DateTimeType == "week") {

@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {ReleaseSession,replaceSessionFile} from '../../tools/release-session.mjs';
 import {createReleaseScratch, cleanupReleaseScratch} from '../../tools/release-scratch.mjs';
+import {credentialControlPaths,credentialControlTests,sha256,fileProof,originalSessionBinding,verifyControlProof,recoveryCounters} from '../../tools/release-control-proof.mjs';
+import {controlChanges,compareCredentialConfig} from '../../tools/release-credential-recovery.mjs';
+import {changedCandidate,changedReleaseCandidate} from '../../tools/release-candidate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const area = path.join(root, '.tmp/release-resume-hardening-20261026/fixtures');
@@ -312,4 +315,88 @@ for (const status of [524, 403]) test(`resource recovery reads back once only fo
   ].join('\n'));
   assert.equal(result.status, status === 524 ? 0 : 1, result.stderr);
   assert.equal(fs.readFileSync(counter, 'utf8').trim().split('\n').length, status === 524 ? 2 : 1);
+});
+
+function credentialFixture(t){
+ const f=fixture(t),original={scope:'PlatformRelease',sourceHead:'a'.repeat(40),files:{'product.cs':sha256('product')}};
+ const current={...original,files:{...original.files}};
+ for(const key of credentialControlPaths){
+  const file=path.join(f.directory,key);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'reviewed:'+key);
+  current.files[key]=sha256(fs.readFileSync(file));
+  if(!key.endsWith('release-control-proof.mjs')&&!key.endsWith('release-credential-recovery.mjs')&&!key.endsWith('Compare-MicroiPublishCredential.ps1'))original.files[key]=sha256('original:'+key);
+ }
+ for(const key of credentialControlTests){
+  const file=path.join(f.directory,key);if(!fs.existsSync(file)){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'unchanged:'+key);original.files[key]=current.files[key]=sha256(fs.readFileSync(file));}
+ }
+ const oldConfig=JSON.stringify({ApiKey:'fictional-old',Source:'https://api.nuget.org/v3/index.json',Password:'fictional-docker'}),newConfig=JSON.stringify({ApiKey:'fictional-new',Source:'https://api.nuget.org/v3/index.json',Password:'fictional-docker'});
+ const config=path.join(f.directory,'private-config.json'),snapshot=path.join(f.gate,'old.dpapi');fs.writeFileSync(config,newConfig);fs.writeFileSync(snapshot,'fixture-encrypted-data');
+ const tail='|8.7.3|api|pc|true|false|modern',oldPlan=sha256(oldConfig)+tail,newPlan=sha256(newConfig)+tail;
+ fs.writeFileSync(f.candidate,JSON.stringify(original));const state=f.session.load();state.planHash=sha256(oldPlan);state.candidate=fileProof(f.candidate);f.session.save(state);
+ const changes=controlChanges(original,current),reviewFile=path.join(f.gate,'review.json');fs.writeFileSync(reviewFile,JSON.stringify({changes,reviewedBy:['independent-review'],reason:'Credential control change only'}));
+ const tap=path.join(f.gate,'supplemental.tap');fs.writeFileSync(tap,'TAP version 13\n# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n');
+ const proofFile=path.join(f.gate,'control.json'),proof={schema:'microi.release.credential-control.v1',sessionFile:f.session.file,originalSession:originalSessionBinding(f.session.load()),review:{file:fileProof(reviewFile),reviewedBy:['independent-review'],reason:'Credential control change only'},changes,supplementalTests:{files:[...credentialControlTests],fileHashes:Object.fromEntries(credentialControlTests.map(key=>[key,sha256(fs.readFileSync(path.join(f.directory,key)))])),exitCode:0,counters:recoveryCounters(fs.readFileSync(tap,'utf8')),tap:fileProof(tap)}};
+ fs.writeFileSync(proofFile,JSON.stringify(proof));
+ const comparison={schema:'microi.release.credential-comparison.v1',oldConfigSha256:sha256(oldConfig),newConfigSha256:sha256(newConfig),nonCredentialSha256:sha256('stable'),oldKeySha256:sha256('fictional-old'),newKeySha256:sha256('fictional-new'),apiKeyChanged:true};
+ return {...f,original,current,config,snapshot,newPlan,oldPlan,proofFile,proof,reviewFile,tap,comparison,options:{configFile:config,snapshotFile:snapshot,controlProof:proofFile}};
+}
+
+test('credential-only recovery preserves original plan, timing, candidate and accepted evidence; replay is idempotent',t=>{
+ const f=credentialFixture(t),before=f.session.load(),candidate=fs.readFileSync(f.candidate);
+ const dry=f.session.rotateNugetCredential(f.comparison,f.newPlan,{...f.options,dryRun:true});assert.equal(dry.credentialsReady,true);assert.deepEqual(f.session.load(),before);
+ const result=f.session.rotateNugetCredential(f.comparison,f.newPlan,f.options);assert.equal(result.registered,true);
+ const after=f.session.load();assert.deepEqual(originalSessionBinding(after),originalSessionBinding(before));assert.deepEqual(fs.readFileSync(f.candidate),candidate);assert.equal(after.planHash,before.planHash);
+ f.session.plan(f.newPlan);assert.throws(()=>f.session.plan(f.oldPlan),/configuration changed/);
+ assert.equal(f.session.rotateNugetCredential(f.comparison,f.newPlan,f.options).idempotent,true);
+ const withChannel=f.session.load();withChannel.stages['nuget:Example.8.7.3.nupkg']={files:[]};f.session.save(withChannel);
+ assert.equal(f.session.rotateNugetCredential(f.comparison,f.newPlan,f.options).idempotent,true);
+ fs.appendFileSync(f.config,' ');assert.throws(()=>f.session.plan(f.newPlan),/evidence changed/);
+});
+
+test('credential recovery refuses wrong old plan, unchanged credential and first registration after any channel',t=>{
+ const f=credentialFixture(t),before=f.session.load();
+ assert.throws(()=>f.session.rotateNugetCredential({...f.comparison,oldConfigSha256:'b'.repeat(64)},f.newPlan,f.options),/original release configuration/);
+ assert.throws(()=>f.session.rotateNugetCredential({...f.comparison,apiKeyChanged:false},f.newPlan,f.options),/not been saved/);
+ const pending=f.session.rotateNugetCredential({...f.comparison,apiKeyChanged:false},f.newPlan,{...f.options,dryRun:true});assert.equal(pending.credentialsReady,false);
+ assert.deepEqual(f.session.load(),before);
+ const state=f.session.load();state.stages['docker:registry/api:8.7.3']={files:[]};f.session.save(state);
+ assert.throws(()=>f.session.rotateNugetCredential(f.comparison,f.newPlan,f.options),/pre-channel/);
+});
+
+test('exact control proof rejects product drift, HEAD drift, undeclared files and changed after hashes',t=>{
+ const f=credentialFixture(t);
+ assert.equal(changedCandidate(f.original,f.current).length,credentialControlPaths.length);
+ assert.deepEqual(changedReleaseCandidate(f.original,f.current,{root:f.directory,controlProof:f.proofFile}),[]);
+ for(const modified of [ {...f.current,sourceHead:'b'.repeat(40)}, {...f.current,files:{...f.current.files,'product.cs':sha256('changed')}}, {...f.current,files:{...f.current.files,'new-product.cs':sha256('new')}} ])assert.throws(()=>changedReleaseCandidate(f.original,modified,{root:f.directory,controlProof:f.proofFile}),/HEAD|Product|undeclared/);
+ fs.appendFileSync(path.join(f.directory,credentialControlPaths[0]),'drift');assert.throws(()=>verifyControlProof(f.proofFile,{root:f.directory}),/tool changed/);
+});
+
+test('control proof rejects changed independent review, TAP, original candidate and failed supplemental counters',t=>{
+ const f=credentialFixture(t);verifyControlProof(f.proofFile,{root:f.directory});
+ const review=fs.readFileSync(f.reviewFile);fs.appendFileSync(f.reviewFile,' ');assert.throws(()=>verifyControlProof(f.proofFile,{root:f.directory}),/review changed/);fs.writeFileSync(f.reviewFile,review);
+ const tap=fs.readFileSync(f.tap);fs.appendFileSync(f.tap,' ');assert.throws(()=>verifyControlProof(f.proofFile,{root:f.directory}),/TAP changed/);fs.writeFileSync(f.tap,tap);
+ fs.appendFileSync(f.candidate,' ');assert.throws(()=>verifyControlProof(f.proofFile,{root:f.directory}),/candidate changed/);
+ assert.throws(()=>recoveryCounters('# tests 1\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n'),/failed/);
+});
+
+if(process.platform==='win32')test('Windows DPAPI credential comparison accepts only one changed ApiKey and rejects every other change without secret output',t=>{
+ const {directory,gate}=fixture(t),snapshot=path.join(gate,'original.dpapi'),config=path.join(directory,'config.json'),entropy='Microi.Release.Session:fixture';
+ const original={ApiKey:'fictional-old-key',Source:'https://api.nuget.org/v3/index.json',Region:'cn',Namespace:'microi',Username:'fictional',Password:'fictional-password'};
+ const protect="Add-Type -AssemblyName System.Security.Cryptography.ProtectedData;[IO.File]::WriteAllBytes($args[0],[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes([Console]::In.ReadToEnd()),[Text.Encoding]::UTF8.GetBytes($args[1]),[Security.Cryptography.DataProtectionScope]::CurrentUser))";
+ const protectFile=path.join(directory,'protect.ps1');fs.writeFileSync(protectFile,protect);
+ const protectedResult=spawnSync('pwsh',['-NoProfile','-File',protectFile,snapshot,entropy],{input:JSON.stringify(original),encoding:'utf8',windowsHide:true});assert.equal(protectedResult.status,0,protectedResult.stderr);
+ fs.writeFileSync(config,JSON.stringify({...original,ApiKey:'fictional-new-key'}));const result=compareCredentialConfig(snapshot,config,entropy,{root:directory});assert.equal(result.apiKeyChanged,true);assert.equal(result.oldConfigSha256,sha256(JSON.stringify(original)));
+ for(const mutation of [{...original,ApiKey:'fictional-new-key',Source:'https://attacker.invalid/index.json'},{...original,ApiKey:'fictional-new-key',Password:'changed'},{...original,ApiKey:'fictional-new-key',Other:'added'},{...original,ApiKey:null}]){fs.writeFileSync(config,JSON.stringify(mutation));assert.throws(()=>compareCredentialConfig(snapshot,config,entropy,{root:directory}),/comparison refused/);}
+ fs.writeFileSync(config,'{"ApiKey":"one","ApiKey":"two"}');assert.throws(()=>compareCredentialConfig(snapshot,config,entropy,{root:directory}),/comparison refused/);
+ assert.throws(()=>compareCredentialConfig(snapshot,config,'wrong-entropy',{root:directory}),/comparison refused/);
+});
+else test('non-Windows recovery explicitly refuses the Windows DPAPI snapshot',t=>{
+ const {directory,gate}=fixture(t),snapshot=path.join(gate,'old.dpapi'),config=path.join(directory,'config.json');fs.writeFileSync(snapshot,'fixture');fs.writeFileSync(config,'{}');
+ assert.throws(()=>compareCredentialConfig(snapshot,config,'fixture',{root:directory}),/original Windows user/);
+});
+
+test('NuGet publisher checks rotated config bytes before parsing, networking or package upload and never echoes a key',t=>{
+ const {directory}=fixture(t),config=path.join(directory,'private.json'),raw=JSON.stringify({ApiKey:'fictional-cas-secret',Source:'https://api.nuget.org/v3/index.json'});
+ fs.writeFileSync(config,raw);const cli=path.join(root,'Microi.Server/tools/secure-nuget-push.mjs');
+ const accepted=spawnSync(process.execPath,[cli,'probe',config,'',sha256(raw)],{encoding:'utf8'});assert.equal(accepted.status,0,accepted.stderr);
+ const rejected=spawnSync(process.execPath,[cli,'push',path.join(directory,'never-upload.nupkg'),config,'a'.repeat(64)],{encoding:'utf8'});assert.equal(rejected.status,1);assert.match(rejected.stderr,/rotated-config-changed/);assert.doesNotMatch(rejected.stdout+rejected.stderr,/fictional-cas-secret/);
 });

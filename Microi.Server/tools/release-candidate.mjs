@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {snapshotReleaseComposition} from './release-composition.mjs';
 import {snapshotStandardInputs} from './release-standard-inputs.mjs';
 import {snapshotDesktopInputs} from './release-desktop-inputs.mjs';
+import {verifyControlProof} from './release-control-proof.mjs';
 
 const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const repositories=['.','Microi.Server/Microi.net','Microi.Server/Microi.AI','Microi.Server/Microi.MCP','Microi.Agent','Microi.Client/src/views/webos','Microi.Server/Microi.WorkFlow','Microi.Server/Microi.Vision'];
@@ -127,6 +128,15 @@ export function changedCandidate(before,after){
  return changed.sort();
 }
 
+// Supplemental recovery proof never rewrites the tested candidate. It can
+// explain only the reviewed exact control-file hashes; all other drift fails.
+export function changedReleaseCandidate(before,after,options={}){
+ const changed=changedCandidate(before,after),proof=options.controlProof??process.env.MICROI_RELEASE_CONTROL_RECOVERY;
+ if(!proof)return changed;
+ const {approved}=verifyControlProof(proof,{root:options.root??workspace,before,after});
+ return changed.filter(name=>!approved.has(name));
+}
+
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [mode,manifest]=process.argv.slice(2);
  if(!['capture','verify'].includes(mode)||!manifest)throw new Error('Usage: release-candidate.mjs capture|verify <manifest>');
@@ -137,7 +147,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   console.log(`Recorded ${Object.keys(current.files).length} candidate source files across ${repositories.length} repositories.`);
  }else{
   const previous=JSON.parse(await readFile(manifest,'utf8'));
-  const changed=changedCandidate(previous,current);
+  const changed=changedReleaseCandidate(previous,current);
   if(changed.length)throw new Error(`Full 验收后候选源码发生变化，必须重新加载并验收；尚未允许继续发布：\n${changed.slice(0,40).join('\n')}`);
   console.log('Final candidate source is identical to the Full acceptance candidate.');
  }

@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {verifyPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
 import {inspectDockerRemote} from './release-remote-collision.mjs';
+import {verifyControlProof,regularRecoveryFile} from './release-control-proof.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const inside = (root, file) => { const relative = path.relative(root, file); return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)); };
@@ -85,7 +86,48 @@ export class ReleaseSession {
     if (!inside(state.gateDir, this.file) || !/^\d+\.\d+\.\d+$/.test(version) || !Number.isSafeInteger(state.started) || state.started <= 0) throw Error('Invalid release session');
     this.save(state, true); return state;
   }
-  plan(value) { if (this.load().planHash !== digest(value)) throw Error('Release channels or configuration changed; do not resume a different plan'); }
+  plan(value) {
+    const state=this.load(),last=state.credentialRotations?.at(-1);
+    if(last){
+      this.verifyCredentialRotation(state);
+      if(last.newPlanHash!==digest(value))throw Error('Release channels or configuration changed; do not resume a different plan');
+    }else if(state.planHash!==digest(value))throw Error('Release channels or configuration changed; do not resume a different plan');
+  }
+  verifyCredentialRotation(state=this.load()){
+    const rows=state.credentialRotations;
+    if(!Array.isArray(rows)||rows.length!==1||!state.controlRecovery)throw Error('Invalid credential-only rotation chain');
+    const row=rows[0];
+    if(row.originalPlanHash!==state.planHash||row.oldPlanHash!==state.planHash||row.changedPath!=='/ApiKey'||!row.apiKeyChanged
+      ||fingerprint(row.controlProof.file).sha256!==row.controlProof.sha256||JSON.stringify(row.controlProof)!==JSON.stringify(state.controlRecovery)
+      ||fingerprint(row.snapshot.file).sha256!==row.snapshot.sha256||fingerprint(regularRecoveryFile(row.configFile,state.root)).sha256!==row.newConfigSha256)
+      throw Error('Credential-only rotation evidence changed');
+    verifyControlProof(row.controlProof.file,{root:state.root});
+    return row;
+  }
+  rotateNugetCredential(comparison,currentPlan,{configFile,snapshotFile,controlProof,dryRun=false}){
+    const state=this.load();
+    if(!comparison||comparison.schema!=='microi.release.credential-comparison.v1'||['oldConfigSha256','newConfigSha256','nonCredentialSha256','oldKeySha256','newKeySha256'].some(key=>!/^[a-f0-9]{64}$/.test(comparison[key]||'')))throw Error('Invalid credential comparison');
+    if(typeof currentPlan!=='string'||!currentPlan.startsWith(comparison.newConfigSha256+'|'))throw Error('Current private config is not bound to this plan');
+    const oldPlan=comparison.oldConfigSha256+currentPlan.slice(64);
+    if(digest(oldPlan)!==state.planHash)throw Error('DPAPI snapshot is not the original release configuration and channel plan');
+    verifyControlProof(controlProof,{root:state.root});
+    const newPlanHash=digest(currentPlan);
+    if(state.credentialRotations?.length){
+      const last=this.verifyCredentialRotation(state);
+      if(last.newPlanHash!==newPlanHash||last.oldConfigSha256!==comparison.oldConfigSha256||last.newConfigSha256!==comparison.newConfigSha256)throw Error('A different credential rotation is already registered');
+      return {schema:'microi.release.credential-recovery.v1',dryRun,registered:true,idempotent:true,credentialsReady:true};
+    }
+    if(Object.keys(state.stages).some(key=>/^(?:nuget:|docker:)/.test(key)))throw Error('Credential recovery is limited to the pre-channel checkpoint');
+    if(!comparison.apiKeyChanged){
+      if(!dryRun)throw Error('The new NuGet credential has not been saved yet');
+      return {schema:'microi.release.credential-recovery.v1',dryRun:true,registered:false,credentialsReady:false};
+    }
+    if(comparison.oldKeySha256===comparison.newKeySha256||comparison.oldConfigSha256===comparison.newConfigSha256)throw Error('NuGet credential must be the only actual configuration change');
+    if(fingerprint(regularRecoveryFile(configFile,state.root)).sha256!==comparison.newConfigSha256)throw Error('Private config changed during rotation validation');
+    const rotation={...comparison,changedPath:'/ApiKey',originalPlanHash:state.planHash,oldPlanHash:state.planHash,newPlanHash,configFile:path.resolve(configFile),snapshot:fingerprint(regularRecoveryFile(snapshotFile,state.gateDir)),controlProof:fingerprint(regularRecoveryFile(controlProof,state.gateDir)),recordedAt:new Date().toISOString()};
+    if(!dryRun){state.credentialRotations=[rotation];state.controlRecovery=rotation.controlProof;this.save(state);}
+    return {schema:'microi.release.credential-recovery.v1',dryRun,registered:!dryRun,credentialsReady:true,oldPlanHash:state.planHash,newPlanHash};
+  }
   invalidateUnacceptedCandidate() {
     const state = this.load();
     // 仅修复尚未取得任何成功阶段的失败候选；一旦有测试/产物/渠道回执就保持原来的严格拒绝。
@@ -152,7 +194,7 @@ async function main() {
   else if (mode === 'plan') session.plan(args.join('\n'));
   else if (mode === 'get') {
     const state = session.load(), fields = {version: state.version, started: state.started, timing: state.timingFile, gate: state.gateDir,
-      candidate: state.candidate?.file || '', clientVersion: state.clientVersion || '', tests: state.testReceipt || ''};
+      candidate: state.candidate?.file || '', clientVersion: state.clientVersion || '', tests: state.testReceipt || '',controlRecovery:state.controlRecovery?.file||'',credentialConfigSha256:state.credentialRotations?.at(-1)?.newConfigSha256||''};
     if (!Object.hasOwn(fields, args[0])) throw Error('Unknown release session field');
     process.stdout.write(String(fields[args[0]]));
   }

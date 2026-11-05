@@ -562,7 +562,7 @@ export default {
                 this.CurrentRowModel || {},
                 this.GetOpenRecordTitleFields(),
                 this.DiyFieldList || []
-            );
+            ) || this.GetWorkspaceRecordLabel?.(this.CurrentRowModel || {}) || "";
         },
         GetOpenTitle() {
             var self = this;

@@ -25,10 +25,15 @@ description: Microi 前端 V8 事件与客户端能力指南。用于编写浏�
 - 登录后的敏感操作使用 `V8.Identity.Verify` 完成 Passkey/严格人脸交互；前端只取得一次性 Ticket，后端接口引擎必须重算 `ActionHash` 并原子消费，不能把前端成功当作授权。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-frontend-events-001 sha256=eaab87d01b0fd2b6964326ee11edd7b793899c679930c575a0a2b309d36a367a -->
+<!-- microi-progressive:chunk id=v8-frontend-events-001 sha256=bf7d6288bece731f78dbfa29b0e04ff56631d3693979bb91d759fe26ef92d0ec -->
 ## 字段事件（在【字段属性】中配置）
 
 ### FieldValueChange — 值变更事件（最常用）
+
+关联回填先读 `../microi-form-engine/references/form-generation-quality.md`。`ThisValue`
+不是固定行对象：保存格式为 Text 时可能是原始键，Department 可能是路径，多选是数组。
+先按来源保存键解析，再逐字段回填；处理清空、改选、失败和异步代次，不从名称猜来源列。
+只有已确认选择是行对象且保存键确为 Id 时才能读取 `V8.ThisValue.Id`，不能用于原始键或部门路径。
 
 ```javascript
 // V8.EventName === 'FieldValueChange'
@@ -42,8 +47,11 @@ description: Microi 前端 V8 事件与客户端能力指南。用于编写浏�
 if (V8.LoadMode === 'Design') return;
 
 // 选择部门 → 联动加载该部门下的人员到 联系人 控件
-var deptId = V8.ThisValue && V8.ThisValue.Id;
-if (deptId) {
+var selection = V8.ThisValue;
+if (Array.isArray(selection)) selection = selection.length ? selection[selection.length - 1] : '';
+var deptId = selection && typeof selection === 'object' ? selection.Id : selection;
+V8.FormSet('Contact', ''); // 清除原部门的联系人，不能只更换候选列表
+if (deptId !== '' && deptId !== null && deptId !== undefined) {
   var users = await V8.FormEngine.GetTableData('Diy_Employee', {
     _SelectFields: ['Id', 'Name', 'Account'],
     _Where: [['DeptId', '=', deptId]]
@@ -53,14 +61,14 @@ if (deptId) {
   V8.FieldSet('Contact', 'Data', []);
 }
 
-// 联动设置另一字段值
-V8.FormSet('CustomerName', V8.ThisValue.Name);
+// 对其它业务字段的回填需先取得并校验授权来源记录。
+// 不要无条件用 V8.ThisValue.Name；Text 保存格式可能只有 Id。
 
 // 联动显隐
 V8.FieldSet('TaxNo', 'Visible', V8.ThisValue === '企业');
 
 // 联动必填
-V8.FieldSet('Reason', 'Required', V8.ThisValue === '退款');
+V8.FieldSet('Reason', 'NotEmpty', V8.ThisValue === '退款');
 ```
 
 ### FieldOnKeyup — 键盘抬起事件

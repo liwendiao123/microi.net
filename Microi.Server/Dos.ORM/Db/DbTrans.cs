@@ -27,6 +27,7 @@ using Dos.ORM;
 
 namespace Dos.ORM
 {
+    public enum DbTransactionCompletion { Unknown, Committed, RolledBack }
     /// <summary>
     /// 事务
     /// </summary>
@@ -61,6 +62,9 @@ namespace Dos.ORM
 
         private readonly object afterCommitLock = new object();
         private readonly List<Action> afterCommitCallbacks = new List<Action>();
+        private readonly List<Action<DbTransactionCompletion>> completionCallbacks = new List<Action<DbTransactionCompletion>>();
+        private DbTransactionCompletion completion = DbTransactionCompletion.Unknown;
+        private bool commitOutcomeUncertain;
 
         /// <summary>
         /// 构造函数
@@ -121,7 +125,11 @@ namespace Dos.ORM
             Action[] callbacks = Array.Empty<Action>();
             try
             {
+                // 提交可能已在数据库成功、但客户端丢失确认；补偿回滚成功也不能消除此不确定性。
+                commitOutcomeUncertain = true;
                 trans.Commit();
+                commitOutcomeUncertain = false;
+                completion = DbTransactionCompletion.Committed;
                 IsCommitOrRollback = true;
                 lock (afterCommitLock)
                 {
@@ -160,6 +168,17 @@ namespace Dos.ORM
             }
         }
 
+        /// <summary>真实事务归还连接后执行一次；Unknown 表示提交/回滚结果未确认，不能据此回收业务预留。</summary>
+        public virtual void RegisterAfterCompletion(Action<DbTransactionCompletion> callback)
+        {
+            if (callback == null) throw new ArgumentNullException(nameof(callback));
+            lock (afterCommitLock)
+            {
+                if (IsCommitOrRollback || isClose) throw new InvalidOperationException("事务已经结束，不能再注册完成回调。");
+                completionCallbacks.Add(callback);
+            }
+        }
+
 
         /// <summary>
         /// 回滚。由于catch里面的代码仍然可能异常，因此强烈建议在finally中再次执行Close();
@@ -170,6 +189,7 @@ namespace Dos.ORM
             try
             {
                 trans.Rollback();
+                completion = DbTransactionCompletion.RolledBack;
             }
             finally
             {
@@ -208,7 +228,7 @@ namespace Dos.ORM
                     {
                         afterCommitCallbacks.Clear();
                     }
-                    try { trans.Rollback(); } catch { }
+                    try { trans.Rollback(); if (!commitOutcomeUncertain) completion = DbTransactionCompletion.RolledBack; } catch { }
                 }
             }
             finally
@@ -224,6 +244,17 @@ namespace Dos.ORM
 
                 try { trans.Dispose(); } catch { }
                 try { conn.Dispose(); } catch { }
+                Action<DbTransactionCompletion>[] callbacks;
+                lock (afterCommitLock)
+                {
+                    callbacks = completionCallbacks.ToArray();
+                    completionCallbacks.Clear();
+                }
+                foreach (var callback in callbacks)
+                {
+                    try { callback(completion); }
+                    catch (Exception ex) { RuntimeDiagnostics.Write("Dos.ORM", "AfterCompletionCallbackFailed", "事务完成回调执行失败", ex.ToString(), 3); }
+                }
             }
         }
 

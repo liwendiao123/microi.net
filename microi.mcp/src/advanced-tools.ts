@@ -6,6 +6,7 @@ import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj } from '
 import { buildFileUploadConfig } from './file-upload-config.js';
 import { bindManifestExecutionClient, ManifestContextStore, type ManifestContextInput } from './manifest-context.js';
 import { validateManifestDeclarations } from './manifest-preflight.js';
+import { FORM_COMPONENTS, DATE_VALUE_KINDS, formComponentCatalog, parseFieldConfig, validateFieldQuality, buildAutoFill } from './form-generation-quality.js';
 import { resolveMenuIconClass } from './menu-icons.js';
 
 type JsonRecord = Record<string, unknown>;
@@ -859,7 +860,7 @@ export function normalizeViewSchemaJson(raw: unknown): {
   return { ok: errors.length === 0, value, errors, warnings };
 }
 
-function buildFieldConfig(sourceType: string, options: JsonRecord): { data?: string; config: JsonRecord; warnings: string[] } {
+function buildBasicFieldConfig(sourceType: string, options: JsonRecord): { data?: string; config: JsonRecord; warnings: string[] } {
   const warnings: string[] = [];
   const type = sourceType.toLowerCase();
   if (type === 'fileupload') return { config: buildFileUploadConfig(options), warnings };
@@ -919,8 +920,62 @@ function buildFieldConfig(sourceType: string, options: JsonRecord): { data?: str
     if (!joinFieldName) warnings.push('JoinForm 缺少 joinFieldName；该字段必须是当前主表中保存目标记录 Id 的真实字段名');
     return { config: { JoinForm: compactObject({ TableId: tableId, TableName: tableName, JoinFieldName: joinFieldName }) }, warnings };
   }
+  if (FORM_COMPONENTS.includes(sourceType)) return { config: parseFieldConfig(options.config), warnings };
   warnings.push(`未知 sourceType: ${sourceType}，已返回空配置`);
   return { config: {}, warnings };
+}
+
+function buildFieldConfig(sourceType: string, options: JsonRecord): { data?: string; config: JsonRecord; v8Code?: string; errors: string[]; warnings: string[] } {
+  const supplied = parseFieldConfig(options.config);
+  const built = options.config !== undefined && FORM_COMPONENTS.includes(sourceType)
+    ? { config: supplied, warnings: [] as string[] } as { data?: string; config: JsonRecord; warnings: string[] }
+    : buildBasicFieldConfig(sourceType, { ...supplied, ...options });
+  // options.config 始终是完整的 Config 路径，兼容原有扁平参数；显式配置不被默认值吞掉。
+  built.config = { ...built.config, ...supplied };
+  if (sourceType === 'FileUpload' && supplied.FileUpload) built.config.FileUpload = buildFileUploadConfig(asRecord(supplied.FileUpload)).FileUpload;
+  const component = FORM_COMPONENTS.includes(sourceType) ? sourceType : 'Select';
+  let v8Code: string | undefined;
+  const errors: string[] = [];
+  if (options.autoFill !== undefined) {
+    try {
+      if (!['Select', 'Radio', 'Autocomplete'].includes(component)) throw new Error('autoFill 只支持单值选择；其它控件请显式设计事件');
+      if (getString(built.config, 'V8Code')) throw new Error('autoFill 不能覆盖既有 Config.V8Code，请先合并事件');
+      v8Code = buildAutoFill(options.autoFill); built.config.V8Code = v8Code;
+    }
+    catch (error) { errors.push((error as Error).message); }
+  }
+  const checked = validateFieldQuality({ component, config: built.config, data: built.data });
+  return { ...built, ...(v8Code ? { v8Code } : {}), errors: [...errors, ...checked.errors], warnings: [...built.warnings, ...checked.warnings] };
+}
+
+// 配置正文、数据源构建器和字段事件共用一份归一化结果，避免 plan 通过后写入时丢掉 V8 或覆盖其它配置。
+function mergeFieldConfigs(base: JsonRecord, incoming: JsonRecord): JsonRecord {
+  const result = { ...base };
+  for (const [key, value] of Object.entries(incoming)) result[key] = value && typeof value === 'object' && !Array.isArray(value) && result[key] && typeof result[key] === 'object' && !Array.isArray(result[key]) ? mergeFieldConfigs(asRecord(result[key]), asRecord(value)) : value;
+  return result;
+}
+
+function preparedManifestField(field: JsonRecord): { config?: JsonRecord; data?: string; v8Code?: string; errors: string[]; warnings: string[] } {
+  const configSource = asRecord(field.configSource ?? field.ConfigSource);
+  const generated = getString(configSource, 'sourceType') ? buildFieldConfig(getString(configSource, 'sourceType'), configSource) : undefined;
+  const config = parseFieldConfig(field.config ?? field.Config);
+  const combined = mergeFieldConfigs(generated?.config || {}, config);
+  const kind = getString(field, 'valueKind', 'ValueKind');
+  const declaredDateType = config.DateTimeType !== undefined || configSource.dateTimeType !== undefined || configSource.DateTimeType !== undefined || asRecord(configSource.config).DateTimeType !== undefined;
+  if (getString(field, 'component', 'Component') === 'DateTime' && !declaredDateType && DATE_VALUE_KINDS[kind]) combined.DateTimeType = DATE_VALUE_KINDS[kind];
+  const errors = [...(generated?.errors || [])], warnings = [...(generated?.warnings || [])];
+  if ((field.autoFill ?? field.AutoFill ?? configSource.autoFill) !== undefined && !['Select', 'Radio', 'Autocomplete'].includes(getString(field, 'component', 'Component'))) errors.push('autoFill 只支持单值选择控件，不能把多选/树路径默认为第一条');
+  if (configSource.autoFill && getString(asRecord(configSource.autoFill), 'fieldName') !== getString(field, 'name', 'Name')) errors.push('configSource.autoFill.fieldName 必须与当前字段名一致');
+  const rootCode = getValue(field, 'v8Code', 'V8Code');
+  if (rootCode !== undefined && typeof rootCode !== 'string') errors.push('V8Code 必须是字符串，显式空字符串表示清空');
+  let v8Code = typeof rootCode === 'string' ? rootCode : (Object.hasOwn(combined, 'V8Code') ? getString(combined, 'V8Code') : undefined);
+  if (typeof rootCode === 'string' && Object.hasOwn(combined, 'V8Code') && rootCode !== combined.V8Code) errors.push('字段 V8Code 与 Config.V8Code 不一致，请合并后再生成');
+  if (field.autoFill !== undefined || field.AutoFill !== undefined) {
+    if (v8Code) errors.push('autoFill 与既有 V8Code 不能自动相互覆盖；请先合并字段事件');
+    else try { v8Code = buildAutoFill({ ...asRecord(field.autoFill ?? field.AutoFill), fieldName: getString(field, 'name', 'Name') }); } catch (error) { errors.push((error as Error).message); }
+  }
+  if (v8Code !== undefined) combined.V8Code = v8Code;
+  return { config: Object.keys(combined).length ? combined : undefined, data: generated?.data ?? getString(field, 'data', 'Data'), ...(v8Code !== undefined ? { v8Code } : {}), errors, warnings };
 }
 
 // 任意引擎必须显式实现按已选值解析契约；不把字符串 "false" 误当成启用。
@@ -970,7 +1025,7 @@ function getExplicitJsonString(record: JsonRecord, ...keys: string[]): string {
 const TECHNICAL_FIELD_NAMES = new Set([
   'id', 'osclient', 'isdeleted', 'createuserid', 'updateuserid', 'deleteuserid',
   'tenantid', 'storeid', 'userid', 'userids', 'roleid', 'roleids', 'parentid',
-  'parentids', 'class', 'code', 'enname', 'endescription',
+  'parentids', 'class', 'enname', 'endescription',
 ]);
 
 const LAYOUT_COMPONENTS = new Set([
@@ -1021,9 +1076,23 @@ function isIdLikeField(field: FieldMeta): boolean {
   const name = field.name || '';
   const normalized = lower(name).replace(/[_\-\s]+/g, '');
   if (TECHNICAL_FIELD_NAMES.has(normalized)) return true;
+  // Code 本身不是技术标识。只在组件或明确语义证明是内部标识时排除，避免隐藏正常业务编号。
+  if (componentKey(field) === 'guid'
+    || /(?:内部|技术|机器)(?:主键|标识|id)|系统主键|技术编码|technical\s*(?:id|key|code)/i.test(field.label || '')) return true;
   if (/^(.*id|.*ids|.*idlist|.*guid)$/.test(normalized) && !/idcard|identity|cardid/.test(normalized)) return true;
   if (/Id$|ID$|Ids$|IDs$|Guid$/u.test(name) && !/IdCard|IDCard|Identity|CardId/u.test(name)) return true;
   return false;
+}
+
+function isBusinessNumberField(field: FieldMeta): boolean {
+  if (isIdLikeField(field)) return false;
+  const text = `${field.name} ${field.label || ''}`;
+  // 外部/历史编码仍可查询和展示，但不凭名字把它提升为本系统业务编号；电话等号码保持原用途。
+  if (/external|legacy|upstream|sourcecode|外部|历史|来源编码|电话|手机|邮编|证件|身份证/i.test(text)) return false;
+  if (/phone|mobile|telephone|postcode|zipcode|identity|idcard/i.test(field.name)) return false;
+  return componentKey(field) === 'autonumber'
+    || /(?:编号|单号|编码)/.test(field.label || '')
+    || /(?:^|_)(?:no|code|number)$|(?:No|Code|Number)$/.test(field.name);
 }
 
 function shouldHideInMenuList(field: FieldMeta): boolean {
@@ -1132,6 +1201,7 @@ function defaultStatisticsFields(fields: FieldMeta[]): FieldMeta[] {
   const candidates = fields.filter((field) => {
     const text = fieldText(field);
     return !shouldHideInMenuList(field)
+      && !isBusinessNumberField(field)
       && isNumericField(field)
       && !hasKeyword(text, blocked)
       && hasKeyword(text, ['amount', 'money', 'price', 'total', 'count', 'qty', 'score', 'point', 'balance', '金额', '价格', '总额', '数量', '积分', '余额', '面积', '重量']);
@@ -1236,6 +1306,8 @@ export function buildDefaultModulePresentation(
   const primary = rankedFields(visible, (field) => {
     const text = fieldText(field);
     if (hasKeyword(text, ['title', 'subject', '标题', '主题'])) return 150;
+    // 通用 Name 是当前记录名称；列表初排中负责人可能更靠前，不能因此抢走主标题。
+    if (lower(field.name) === 'name') return 140;
     if (hasKeyword(text, ['name', '名称'])) return 130;
     if (componentKey(field) === 'autonumber' || hasKeyword(text, ['no', 'code', 'number', '编号', '单号', '编码'])) return 110;
     return listFieldScore(field);
@@ -1244,12 +1316,13 @@ export function buildDefaultModulePresentation(
     hasKeyword(fieldText(field), ['status', 'state', 'type', 'category', 'stage', '状态', '类型', '分类', '阶段']) ? 100 : 0
   )).filter((field) => hasKeyword(fieldText(field), ['status', 'state', 'type', 'category', 'stage', '状态', '类型', '分类', '阶段']));
   const numericCandidates = defaultStatisticsFields(fields).filter((field) => field !== primary);
-  const dateCandidates = rankedFields(fields.filter(isDateField), (field) => hasKeyword(fieldText(field), ['create', '创建']) ? 100 : 50);
+  const dateCandidates = rankedFields(fields.filter((field) => isDateField(field) && !shouldHideInMenuList(field)), (field) => hasKeyword(fieldText(field), ['create', '创建']) ? 100 : 50);
 
   const lineCandidates = rankedFields(visible.filter((field) => field !== primary
     && !statusCandidates.includes(field)
     && !numericCandidates.includes(field)), (field) => {
     const text = fieldText(field);
+    if (isBusinessNumberField(field)) return 120;
     if (hasKeyword(text, ['customer', 'member', 'user', 'owner', 'contact', '客户', '会员', '用户', '负责人', '联系人'])) return 90;
     if (isDateField(field)) return 70;
     return listFieldScore(field);
@@ -1603,6 +1676,13 @@ export function buildPlan(manifest: JsonRecord): { plan: string[]; errors: strin
       const label = getString(field, 'label', 'Label');
       if (!fieldName) errors.push(`tables[${tableIndex}].fields[${fieldIndex}].name 不能为空`);
       if (!label) errors.push(`tables[${tableIndex}].fields[${fieldIndex}].label 不能为空`);
+      const context = `tables[${tableIndex}].fields[${fieldIndex}]`;
+      try {
+        const prepared = preparedManifestField(field);
+        const checked = validateFieldQuality({ ...field, config: prepared.config, data: prepared.data }, getArray(table, 'fields', 'Fields'));
+        errors.push(...[...prepared.errors, ...checked.errors].map(message => `${context}: ${message}`));
+        warnings.push(...[...prepared.warnings, ...checked.warnings].map(message => `${context}: ${message}`));
+      } catch (error) { errors.push(`${context}: ${(error as Error).message}`); }
       if (name && fieldName) manifestFieldsByTable.get(name.toLowerCase())?.add(fieldName.toLowerCase());
       if (name && label) manifestFieldsByTable.get(name.toLowerCase())?.add(label.toLowerCase());
       plan.push(`add_field ${name}.${fieldName}`);
@@ -2500,6 +2580,7 @@ async function validateSystemWithBanner(client: MicroiClient, manifest: JsonReco
   }
   const errors: unknown[] = Array.isArray(data.Errors) ? [...data.Errors] : [];
   const tables = getArray(manifest, 'tables', 'Tables');
+  const tableIds = new Map<string, string>();
   // 每批有界，使用实际表名条件；不能以未筛选或分页截断的回读证明配置存在。
   for (let offset = 0; offset < tables.length; offset += 100) {
     const batch = tables.slice(offset, offset + 100).map(table => ({
@@ -2529,6 +2610,7 @@ async function validateSystemWithBanner(client: MicroiClient, manifest: JsonReco
         continue;
       }
       const saved = matched[0];
+      if (getString(saved, 'Id')) tableIds.set(normalizeKey(item.name), getString(saved, 'Id'));
       const mismatch = Object.entries(item.patch).filter(([key, value]) =>
         !Object.hasOwn(saved, key) || String(saved[key] ?? '') !== String(value ?? ''));
       if (mismatch.length) errors.push(`表 ${item.name} 的 Banner 配置回读不一致：${mismatch.map(([key]) => key).join(', ')}；缺少物理字段时需先完成平台升级，再配置和验收。`);
@@ -2538,7 +2620,72 @@ async function validateSystemWithBanner(client: MicroiClient, manifest: JsonReco
     ...validation, Code: 0, Msg: validation.Msg || '低代码系统配置验收未通过',
     Data: { ...data, Passed: false, Errors: errors },
   };
-  return validation;
+  return validatePersistedFieldConfiguration(client, manifest, validation, tableIds);
+}
+
+/** 服务端结构 Passed 不能证明 Config/V8 没有被旧接口忽略；只比较本次声明的键，不要求无关默认值完全相等。 */
+async function validatePersistedFieldConfiguration(client: MicroiClient, manifest: JsonRecord, validation: ApiResponse, tableIds: Map<string, string>): Promise<ApiResponse> {
+  const errors: string[] = [];
+  const moduleIds = new Map<string, string>();
+  const childModules = [...new Set(getArray(manifest, 'tables', 'Tables').flatMap(table => getArray(table, 'fields', 'Fields'))
+    .filter(field => normalizeKey(getString(field, 'component', 'Component')) === 'tablechild')
+    .map(field => getManifestRelationContract(field)?.childModule || '').filter(Boolean))];
+  // 可移植关系的旧 Id 会被生成器替换，验收也必须按当前租户权威元数据解析，不能比较旧输入 Id。
+  for (let start = 0; start < childModules.length; start += 100) {
+    const batch = childModules.slice(start, start + 100);
+    try {
+      const read = await client.getTableData('sys_menu', { _Where: [['Name', 'In', batch]], _SelectFields: ['Id', 'Name'], _PageIndex: 1, _PageSize: batch.length + 1 });
+      if (read.Code !== 1) throw new Error('readback');
+      const rows = unwrapList(read.Data);
+      for (const name of batch) {
+        const matched = rows.filter(row => normalizeKey(getString(row, 'Name')) === normalizeKey(name));
+        if (matched.length !== 1 || !getString(matched[0], 'Id')) errors.push('子表来源菜单回读不唯一或缺少 Id');
+        else moduleIds.set(normalizeKey(name), getString(matched[0], 'Id'));
+      }
+    } catch { errors.push('子表来源菜单回读失败'); }
+  }
+  const same = (actual: unknown, expected: unknown): boolean => {
+    if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
+      const value = asRecord(actual);
+      return Object.entries(expected).every(([key, item]) => Object.hasOwn(value, key) && same(value[key], item));
+    }
+    return JSON.stringify(actual) === JSON.stringify(expected);
+  };
+  const codeText = (value: unknown) => {
+    let text = String(value ?? '');
+    if (/^[A-Za-z0-9+/]+={0,2}$/.test(text) && text.length % 4 === 0) {
+      const decoded = Buffer.from(text, 'base64').toString('utf8');
+      if (decoded && Buffer.from(decoded, 'utf8').toString('base64') === text) text = decoded;
+    }
+    return text.replace(/\r\n/g, '\n').trim();
+  };
+  for (const table of getArray(manifest, 'tables', 'Tables')) {
+    const expected = getArray(table, 'fields', 'Fields').map(field => ({ field, prepared: preparedManifestField(field) }))
+      .filter(item => item.prepared.config || item.prepared.v8Code !== undefined || isManifestRelationField(item.field));
+    if (!expected.length) continue;
+    const tableName = getString(table, 'name', 'Name');
+    let rows: JsonRecord[];
+    try {
+      const response = await client.getFieldList(tableName);
+      if (response.Code !== 1) throw new Error('readback');
+      rows = unwrapList(response.Data);
+    } catch { errors.push(`表 ${tableName} 的字段配置回读失败，请检查元数据权限与后端版本`); continue; }
+    for (const item of expected) {
+      const name = getString(item.field, 'name', 'Name');
+      const matched = rows.filter(row => getString(row, 'Name').toLowerCase() === name.toLowerCase());
+      if (matched.length !== 1) { errors.push(`表 ${tableName} 字段 ${name} 的配置回读记录不唯一或缺失`); continue; }
+      let actual: JsonRecord;
+      try { actual = parseFieldConfig(matched[0].Config); } catch { errors.push(`表 ${tableName} 字段 ${name} 的 Config 不是合法对象`); continue; }
+      let expectedConfig = item.prepared.config;
+      if (isManifestRelationField(item.field)) {
+        try { expectedConfig = mergeFieldConfigs(expectedConfig || {}, resolveManifestRelationConfig(item.field, tableName, tableIds, moduleIds)); }
+        catch { errors.push(`表 ${tableName} 字段 ${name} 的当前租户关系无法解析`); continue; }
+      }
+      if (expectedConfig && !same(actual, expectedConfig)) errors.push(`表 ${tableName} 字段 ${name} 的 Config 与本次声明不一致`);
+      if (item.prepared.v8Code && (codeText(matched[0].V8Code) !== codeText(item.prepared.v8Code) || codeText(actual.V8Code) !== codeText(item.prepared.v8Code))) errors.push(`表 ${tableName} 字段 ${name} 的 V8Code/Config.V8Code 回读不一致`);
+    }
+  }
+  return errors.length ? { ...validation, Code: 0, Msg: '表单字段配置回读未通过', Data: { ...asRecord(validation.Data), Passed: false, Errors: errors } } : validation;
 }
 
 function parseConfigRecord(value: unknown): JsonRecord {
@@ -2898,11 +3045,9 @@ function manifestFieldPayload(
   tableLayout: TableLayoutDefaults,
   resolvedConfig?: JsonRecord,
 ): Parameters<MicroiClient['addField']>[0] {
-  const configSource = asRecord(field.configSource ?? field.ConfigSource);
-  const generatedConfig = getString(configSource, 'sourceType')
-    ? buildFieldConfig(getString(configSource, 'sourceType'), configSource)
-    : undefined;
-  return compactObject({
+  const prepared = preparedManifestField(field);
+  if (prepared.errors.length) throw new Error(prepared.errors.join('; '));
+  const payload = compactObject({
     TableId: tableId,
     Name: getString(field, 'name', 'Name'),
     Label: getString(field, 'label', 'Label'),
@@ -2919,14 +3064,18 @@ function manifestFieldPayload(
     DefaultValue: getString(field, 'defaultValue', 'DefaultValue'),
     Placeholder: getString(field, 'placeholder', 'Placeholder'),
     FormWidth: getNumber(field, 'formWidth', 'FormWidth'),
-    Data: generatedConfig?.data ?? getString(field, 'data', 'Data'),
+    Data: prepared.data,
+    V8Code: prepared.v8Code,
     Config: resolvedConfig !== undefined
-      ? JSON.stringify(resolvedConfig)
-      : (generatedConfig ? JSON.stringify(generatedConfig.config) : stringifyConfig(field.config ?? field.Config)),
+      ? JSON.stringify(mergeFieldConfigs(prepared.config || {}, resolvedConfig))
+      : (prepared.config ? JSON.stringify(prepared.config) : undefined),
     Description: getString(field, 'description', 'Description'),
     Encrypt: getNumber(field, 'encrypt', 'Encrypt'),
     InTableEdit: getNumber(field, 'inTableEdit', 'InTableEdit'),
   }) as Parameters<MicroiClient['addField']>[0];
+  // 通用 compactObject 会略过空字符串，但字段事件的显式空串代表清空，必须保留。
+  if (prepared.v8Code !== undefined) payload.V8Code = prepared.v8Code;
+  return payload;
 }
 
 export function manifestGuide(osClient: string | undefined): JsonRecord {
@@ -3130,6 +3279,12 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
         hiddenChildModule: { name: 'Order Items (hidden)', table: 'Biz_OrderItem', display: 0, appDisplay: 0, hasChild: 0 },
       },
     },
+    businessNumbering: {
+      roles: '区分内部 Id、业务编号和历史外部编码。优先复用已有正式编号；保留历史编码、来源和映射，不为美化展示改主键或重编历史。',
+      allocation: '需要流水时用服务端 AutoNumber，声明前缀、位数、关联分组、周期规则及唯一范围；不以 Guid/ULID、截短 Id 或前端 max+1 代替。此处是建模检查清单，不是新的字段属性。',
+      presentation: '默认名称+业务编号；正常 Code 不按名字隐藏，Guid/外键/明确技术标识默认隐藏。显式列表、隐藏列、ViewSchema 先回读再合并，真实样本、编号搜索/复制/导出及实际页面均须核对。',
+      traceability: '追溯依靠真实目标菜单和记录Id或受权关联列表，实际验证来源、多个去向和权限；缺失/已删除/无权限明确呈现，没有目标不生成空链接或只染蓝。',
+    },
     naturalFieldKeys: {
       tables: {
         tabs: 'diy_table.Tabs form groups. When omitted and the table has more than 12 business fields, generator creates Basic/Contact/Business/Attachment/Extra tabs and assigns empty field tab values.',
@@ -3145,6 +3300,10 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
         v8Limit: 'Default false. false means no Jint per-execution budget; true applies this engine\'s configured timeout, statement, allocation and recursion limits. Omit to preserve an existing engine setting during upsert.',
       },
       fields: {
+        configuration: '先用 microi_get_form_component_catalog 查询全部当前控件或一个控件的 Config 路径/设计器选项。使用 microi_build_field_config 构建配置；不要只生成 Component 而遗漏数据源、关联映射、格式与边界。',
+        valueKind: '可选日期语义 date/datetime/time/monthDay/month/year；必须配 DateTime，未配置 DateTimeType 时按语义补齐。monthDay 使用 MM-dd（前端格式 MM-DD，保存 11-04）；time 使用 HH:mm 或 HH:mm:ss。',
+        v8Code: '字段值变更 JavaScript，生成时同步写入 V8Code 与 Config.V8Code；既有事件冲突须先合并，不自动覆盖。',
+        autoFill: '单记录关联回填：{targetTable:"Biz_Project",valueField:"Id",mappings:{ProjectName:"Name",LeaderId:"LeaderId",LeaderPhone:"Phone"},sysMenuId?:"当前租户真实来源菜单Id"}。当前字段须保存来源 valueField；来源表和字段须实时回读。只回填显式目标，清空/改选清理，异步响应按请求与记录校验；主键/审计/租户字段和多选拒绝。普通前端 V8，目标小程序不能执行任意 V8 时须用受支持 ActionSchema/后端事件另行实现。',
         component: 'Use the real Microi component name. Available controls include Text, Textarea, NumberText, DateTime, Select, MultipleSelect, Radio, Checkbox, Switch, Rate, Progress, Slider, ColorPicker, AutoNumber, Divider, CollapseGroup, Tabs, Alert, StaticText, Html, RichText, CodeEditor, JsonTable, ImgUpload, FileUpload, Autocomplete, TagInput, Transfer, Cascader, Address, Department, SelectTree, TreeCheckbox, OpenTable, JoinTable, JoinForm, TableChild, Map, MapArea, Qrcode, FontAwesome, DevComponent.',
         tab: 'Assign a field to a diy_table.Tabs Id/Name. For many fields, prefer table-level Tabs; use CollapseGroup or field component Tabs only when an in-page section needs collapsible or nested grouping.',
         relation: 'Required for JoinForm/TableChild. Use {cardinality:"1:1"|"N:1",targetTable,joinFieldName} for JoinForm, or {cardinality:"1:N",targetTable,childForeignKey,childModule,primaryTableFieldName:"Id"} for TableChild. Names are resolved to tenant ids only after resources exist; raw ids are not portable.',
@@ -3262,15 +3421,25 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
   );
 
   server.tool(
+    'microi_get_form_component_catalog',
+    'Read the source-derived native form component catalog. Omit component for a compact list; specify a component for persisted Config paths, designer bindings, literal defaults and source SHA-256. Read before designing controls. Static PC metadata does not prove mobile support or tenant deployment.',
+    { component: z.string().optional().describe('Exact native component name, for example Select, DateTime, JsonTable or FileUpload.') },
+    async ({ component }) => {
+      try { return textResult(JSON.stringify(formComponentCatalog(component), null, 2)); }
+      catch (error) { return textResult(JSON.stringify({ ok: false, error: (error as Error).message }), true); }
+    },
+  );
+
+  server.tool(
     'microi_build_field_config',
-    `Build and validate Microi diy_field Data/Config JSON for option controls, SQL/APIEngine/DataSource sources, JoinForm, AutoNumber and DateTime. OsClient: ${osClient}`,
+    `Build and validate Data/Config for every current native form component, option source or explicit single-selection autoFill mapping. Query microi_get_form_component_catalog for exact paths and designer settings. OsClient: ${osClient}`,
     {
-      sourceType: z.enum(['Data', 'KeyValue', 'Sql', 'ApiEngine', 'DataSource', 'AutoNumber', 'JoinForm', 'DateTime', 'FileUpload']).describe('Config source type. FileUpload 的 options 支持 MediaType（file/image/video，缺省 file；新版小程序按配置选择媒体）；权限开关 EnableRolePermission、HideUnauthorizedFiles、ShowUnauthorizedFileName、DisableRoleInheritance，均为 boolean，默认 false；ConfigurableRoleIds 是最多 100 个真实角色 Id 的数组，默认 [] 允许所有角色，非空时仅可新增其中角色的附件授权。启用角色权限自动 Limit=true。'),
-      options: jsonRecordSchema.optional().describe('数据源参数：data/options、sql、apiEngineKey、dataSourceId、tableId、prefix、length。ApiEngine/DataSource 可传 selectedValueLookup（boolean，默认不启用）；仅在引擎支持 _ResolveSelectedValues=true、_SelectedValues 数组、保留权限过滤且返回 DataAppend.SelectedValuesResolved=true 后启用，需配套新前端。'),
+      sourceType: z.string().describe('Data/KeyValue/Sql/ApiEngine/DataSource 或任意当前原生控件名。通用控件在 options.config 传完整 Config 对象；先查询 microi_get_form_component_catalog。DateTime 的 dateTimeType 包含 MM-dd、HH:mm、HH:mm:ss 等。FileUpload 继续支持原有权限与媒体参数。'),
+      options: jsonRecordSchema.optional().describe('数据源参数 data/items、sql、apiEngineKey、dataSourceId、tableId、prefix、length；通用控件 options.config 使用完整 Config。autoFill:{fieldName,targetTable,valueField:"Id",mappings:{目标字段:来源字段},sysMenuId?} 生成单选回填 v8Code/Config.V8Code，清空与过期响应受控；来源/目标须实时核对，不能用于多选汇总或覆盖主键。ApiEngine/DataSource 的 selectedValueLookup 只能在实现授权补查协议后启用。'),
     },
     async ({ sourceType, options }) => {
       const built = buildFieldConfig(sourceType, options || {});
-      return textResult(JSON.stringify({ ok: built.warnings.length === 0, ...built, configJson: JSON.stringify(built.config) }, null, 2));
+      return textResult(JSON.stringify({ ok: built.errors.length === 0 && built.warnings.length === 0, ...built, configJson: JSON.stringify(built.config) }, null, 2), built.errors.length > 0);
     },
   );
 

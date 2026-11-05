@@ -1227,7 +1227,7 @@ LoadFabPosition() {
         getColFilterDateFormat() {
             var self = this;
             if (!self._colMenuField || !self._colMenuField.Config || !self._colMenuField.Config.DateTimeType) return 'YYYY-MM-DD';
-            var mapping = { datetime: 'YYYY-MM-DD HH:mm:ss', date: 'YYYY-MM-DD', month: 'YYYY-MM', year: 'YYYY' };
+            var mapping = { datetime: 'YYYY-MM-DD HH:mm:ss', date: 'YYYY-MM-DD', month: 'YYYY-MM', year: 'YYYY', 'MM-dd': 'MM-DD' };
             return mapping[self._colMenuField.Config.DateTimeType] || 'YYYY-MM-DD';
         },
         isColFilterTextInput() {

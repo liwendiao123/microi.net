@@ -8,6 +8,7 @@ export function harness(options: { identity?: string; legacy?: boolean; failedVa
   const calls: Array<{ method: string; value: any }> = [];
   const tables: any[] = [];
   const fields: any[] = [];
+  const modules: any[] = [];
   const state = { identity: options.identity ?? 'identity:api:tenant:user:token' };
   const success = (method: string, value: any, data: any = {}) => {
     calls.push({ method, value });
@@ -42,7 +43,11 @@ export function harness(options: { identity?: string; legacy?: boolean; failedVa
     getDbSchema: async () => success('getDbSchema', {}, { Tables: tables.map(table => ({ ...table, _Fields: fields.filter(field => field.TableId === table.Id) })) }),
     getMicroService: async (key: string) => success('getMicroService', key, { Service: { Id: `service:${key}`, MsKey: key }, Pages: [{ Id: `page:${key}:overview`, RoutePath: '/overview' }] }),
     saveRole: async (value: any) => success('saveRole', value, { ...value, ...(options.missingRoleId ? {} : { Id: `role:${value.Name}` }) }),
-    createModule: async (value: any) => success('createModule', value, { ...value, ...(options.missingModuleId ? {} : { Id: `module:${value.Name}` }) }),
+    createModule: async (value: any) => {
+      const row = { ...value, ...(options.missingModuleId ? {} : { Id: `module:${value.Name}` }) };
+      modules.push(row);
+      return success('createModule', value, row);
+    },
     setRolePermission: async (roleId: string, menuIds: string[]) => success('setRolePermission', { roleId, menuIds }),
     saveDataSource: async (value: any) => success('saveDataSource', value, value),
     saveEventCode: async (formEngineKey: string, eventType: string, code: string) => success('saveEventCode', { formEngineKey, eventType, code }),
@@ -51,7 +56,9 @@ export function harness(options: { identity?: string; legacy?: boolean; failedVa
     saveWorkflowPackage: async (value: any) => success('saveWorkflowPackage', value, { FlowDesignId: 'flow:order' }),
     saveJob: async (value: any) => success('saveJob', value, { ...value, Id: 'job:daily' }),
     validateLowCodeSystem: async (manifest: any) => success('validateLowCodeSystem', manifest, { Passed: !options.failedValidation, Errors: options.failedValidation ? ['真实验收不通过'] : [], Warnings: ['验收警告须保留'] }),
-    getTableData: async (name: string, query: any) => success('getTableData', { name, query }, options.missingBanner ? tables.map(({ Id, Name }) => ({ Id, Name })) : tables),
+    getFieldList: async (name: string) => success('getFieldList', name, fields.filter(field => field.TableId === tables.find(table => table.Name === name)?.Id)),
+    getTableData: async (name: string, query: any) => success('getTableData', { name, query },
+      name.toLowerCase() === 'sys_menu' ? modules : options.missingBanner ? tables.map(({ Id, Name }) => ({ Id, Name })) : tables),
   };
   registerAdvancedTools({ tool(name: string, ...args: any[]) { handlers.set(name, args.at(-1)); } } as any, client, { osClient: 'tenant' } as any);
   const call = (name: string, input: any) => handlers.get(name)!(input);
