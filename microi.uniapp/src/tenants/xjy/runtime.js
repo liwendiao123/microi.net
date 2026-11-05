@@ -8,7 +8,7 @@ export async function loadWorkspaceNotices({ callApiEngine }) {
   const count = Number(data.Value || 0)
   if (!Number.isFinite(count) || count <= 0 || !data.MenuId) return []
   return [{
-    key: 'device-fault', title: '设备故障待处理', count,
+    key: 'device-fault', title: '物联网设备故障待处理', count,
     detail: `${Number(data.Pending || 0)} 条待接单，${Number(data.Unassigned || 0)} 条待人工分派`,
     menuId: String(data.MenuId)
   }]

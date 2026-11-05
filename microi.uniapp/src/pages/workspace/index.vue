@@ -13,8 +13,8 @@
           </view>
         </view>
         <view class="topbar-actions">
-          <view v-if="featureEnabled('scan')" class="icon-button" hover-class="icon-button--pressed" @tap="handleScan">
-            <image :src="xjyAssets.scan" mode="aspectFill" />
+          <view v-if="featureEnabled('scan')" class="icon-button icon-button--scan" hover-class="icon-button--pressed" @tap="handleScan">
+            <image :src="xjyAssets.scan" mode="aspectFit" />
           </view>
           <view v-if="featureEnabled('messages')" class="icon-button" hover-class="icon-button--pressed" @tap="goMessages">
             <image src="/static/tab-message.png" mode="aspectFit" />
@@ -138,7 +138,7 @@
               hover-class="module-item--pressed"
               @tap="openModule(item.key)"
             >
-              <view class="module-icon">
+              <view class="module-icon" :class="{ 'module-icon--scan': item.icon && item.icon === xjyAssets.scan }">
                 <image :src="item.icon" mode="aspectFit" />
                 <text v-if="item.badgeKey && summary.tasks" class="module-badge">{{ compactNumber(summary.tasks) }}</text>
               </view>
@@ -260,12 +260,12 @@ export default {
           { key: 'tasks', label: '待处理任务', value: this.summary.tasks },
           { key: 'customers', label: '服务客户', value: this.summary.customers },
           { key: 'serviceRecords', label: '服务记录', value: this.summary.services },
-          { key: 'devices', label: '客户设备', value: this.summary.devices }
+          { key: 'devices', label: '客户设备总数', value: this.summary.devices }
         ]
       } else if (this.roleProfile.isSales) {
         items = [
           { key: 'customers', label: '我的客户', value: this.summary.customers },
-          { key: 'orders', label: '我的订单', value: this.summary.orders },
+          { key: 'orders', label: '我的订单总数', value: this.summary.orders },
           { key: 'serviceRecords', label: '服务记录', value: this.summary.services },
           { key: 'tasks', label: '协同任务', value: this.summary.tasks }
         ]
@@ -273,8 +273,8 @@ export default {
         items = [
           { key: 'tasks', label: '待处理任务', value: this.summary.tasks },
           { key: 'customers', label: '全部客户', value: this.summary.customers },
-          { key: 'orders', label: '合同订单', value: this.summary.orders },
-          { key: 'devices', label: '客户设备', value: this.summary.devices }
+          { key: 'orders', label: '合同订单总数', value: this.summary.orders },
+          { key: 'devices', label: '客户设备总数', value: this.summary.devices }
         ]
       }
       return items.filter((item) => this.isHomeEntryVisible(item.key))
@@ -647,6 +647,11 @@ export default {
   border-radius: 6rpx;
 }
 
+.icon-button--scan image {
+  width: 46rpx;
+  height: 46rpx;
+}
+
 .icon-button--pressed {
   transform: scale(0.92);
 }
@@ -943,6 +948,11 @@ export default {
 .module-icon image {
   width: 58rpx;
   height: 58rpx;
+}
+
+.module-icon--scan image {
+  width: 64rpx;
+  height: 64rpx;
 }
 
 .module-name {

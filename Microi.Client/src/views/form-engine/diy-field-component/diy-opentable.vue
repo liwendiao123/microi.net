@@ -44,6 +44,7 @@
                 :props-table-name="field.Config.OpenTable.TableName"
                 :PropsSysMenuId="field.Config.OpenTable.SysMenuId"
                 :EnableMultipleSelect="field.Config.OpenTable.MultipleSelect"
+                :SelectionDisabledField="field.Config.OpenTable.SelectionDisabledField || ''"
                 :SearchAppend="field.Config.OpenTable.SearchAppend"
                 :PropsWhere="field.Config.OpenTable.PropsWhere"
             />

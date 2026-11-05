@@ -18,7 +18,7 @@ module.exports = {
     // zhy：关于小程序未配置 SaaS 发布说明时使用该构建版本说明。
     releaseNotes: ['修复客户、订单、跟进记录等列表请求 404', '模块列表请求切换至新版接口引擎'],
     appSubTitle: '让每一次服务都有迹可循',
-    workspaceSubTitle: '客户与服务工作台',
+    workspaceSubTitle: '让每一杯水都可溯源',
     // 公众号原始 ID 由此接口从当前租户 wx_mp.GongzhonghaoID 读取。
     shareOfficialAccountApiEngineKey: 'xjy-share-official-account',
     guestWelcomeText: '欢迎使用集福鲤',
