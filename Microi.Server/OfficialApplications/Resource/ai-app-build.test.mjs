@@ -284,7 +284,10 @@ test("all compiled and marketplace promotion paths wrap raw UniApp entries only"
 test("application-store carries the fixed builder without making AI a startup prerequisite", () => {
   const packaged = packageModel.SysApiEngines.find(item => item.ApiEngineKey === "ai_app_build");
   assert.ok(packaged);
-  assert.equal(packaged.Version, "v1.7.1");
+  const sourceVersion = source.match(/(?:^|\n)\s*\*\s*Version:\s*(v\d+\.\d+\.\d+)\b/)?.[1];
+  assert.ok(sourceVersion, "canonical builder source must declare its engine version");
+  assert.ok(compareSemver(sourceVersion, "v1.7.1") >= 0, "the fixed builder contract cannot regress");
+  assert.equal(packaged.Version, sourceVersion);
   assert.equal(packaged.ApiV8Code.replace(/\r\n/g, "\n"), source.replace(/\r\n/g, "\n"));
   assert.ok(compareSemver(packageModel.PackageInfo.Version, "v6.5.4") >= 0);
   assert.doesNotMatch(upgradeSource, /BuildAiAppResourceName|EnsureAiAppBuilderAsync/);

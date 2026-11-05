@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { configurePackageModel, packageDefinitions } from './configure-v8-first-platform-packages.mjs';
+import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
+import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 
 const source = fs.readFileSync(new URL('./platform-ai-account.js', import.meta.url), 'utf8');
 const execute = new Function('V8', source);
 const definition = packageDefinitions.find(item => item.file === 'app.microi.ai-engine.json');
+const release = officialPackageChangeLogDefinitions['app.microi.ai-engine.json'];
 const loadPackage = () => JSON.parse(fs.readFileSync(new URL('./app.microi.ai-engine.json', import.meta.url), 'utf8'));
 const tableName = 'mci_ai_token_account';
 const fieldNames = ['IsUnlimited', 'UnlimitedUpdatedBy', 'UnlimitedUpdatedAt'];
@@ -162,10 +165,12 @@ test('release package binds the new account contract to backend 8.7.0 and retain
   const model = loadPackage();
   assert.equal(definition.version, 'v7.7.8');
   assert.equal(definition.serverMinVersion, '8.7.0');
-  assert.equal(model.PackageInfo.Version, 'v7.7.8');
+  assert.equal(model.PackageInfo.Version, release.version);
+  assert.ok(compareSemanticVersions(model.PackageInfo.Version, definition.version) >= 0);
   assert.equal(model.PackageInfo.ServerMinVersion, '8.7.0');
-  assert.equal(model.PackageInfo.ChangeLog.Version, 'v7.7.8');
-  assert.match(model.PackageInfo.ChangeHistory, /^2026-10-25 v7\.7\.8 /);
+  assert.equal(model.PackageInfo.ChangeLog.Version, release.version);
+  assert.ok(model.PackageInfo.ChangeHistory.startsWith(`${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}`));
+  assert.match(model.PackageInfo.ChangeHistory, /(?:^|\n)2026-10-25 v7\.7\.8 /);
   assert.match(model.PackageInfo.ChangeHistory, /2026-10-22 v7\.7\.7 /);
   for (const version of ['v1.1.0', 'v1.1.1']) {
     assert.ok(model.PackageInfo.RequiredPlatformCapabilities.includes(`ApiEngine:platform-ai-account@${version}`));
@@ -205,7 +210,8 @@ test('the new AI package satisfies the existing official publication gate withou
   const validate = new Function('V8', control.slice(0, end) + '\nreturn validatePublishResource;')({ Param: {} });
   const model = loadPackage();
   const result = validate('app.microi.ai-engine.json', JSON.stringify(model));
-  assert.equal(result.Version, 'v7.7.8');
+  assert.equal(result.Version, release.version);
+  assert.ok(compareSemanticVersions(result.Version, definition.version) >= 0);
   model.PackageInfo.RequiredPlatformCapabilities = model.PackageInfo.RequiredPlatformCapabilities
     .filter(value => value !== 'ApiEngine:platform-ai-account@v1.1.0');
   assert.throws(() => validate('app.microi.ai-engine.json', JSON.stringify(model)), /缺少能力/);

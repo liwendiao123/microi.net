@@ -271,7 +271,7 @@ test('generated AI and system-account package JSON files are idempotent with exa
         TableCount: 17,
         FieldCount: 253,
         DDLCount: 17,
-        PhysicalColumnCount: 532,
+        PhysicalColumnCount: 546, // 新增14个表单实体物理列；元数据仍由Form包拥有。
         ApiEngineCount: 4,
         DataSetCount: 1,
         DataRowCount: 6,
@@ -284,7 +284,7 @@ test('generated AI and system-account package JSON files are idempotent with exa
         TableCount: 3,
         FieldCount: 109, // 保留正式邀请、布局偏好，并交付菜单前景与登录壁纸字段。
         DDLCount: 4, // 正式邀请人索引随账号表交付。
-        PhysicalColumnCount: 373,
+        PhysicalColumnCount: 387, // 相同14列实体兼容，不能随元数据裁剪而删除。
         ApiEngineCount: 9,
         DataSetCount: 0,
         DataRowCount: 0,
@@ -298,6 +298,16 @@ test('generated AI and system-account package JSON files are idempotent with exa
     for (const [name, value] of Object.entries(expectation.counts)) {
       assert.equal(source.PackageInfo[name], value, `${expectation.file} ${name}`);
     }
+    const expectedPresentationAndActivityColumns = [
+      'diy_field.TableAlign', 'diy_table.FieldDescriptionMode',
+      ...['Log', 'Comment', 'Version'].flatMap(kind =>
+        ['BeforeClient', 'BeforeServer', 'AfterServer', 'AfterClient'].map(stage => `diy_table.Data${kind}${stage}V8`))
+    ].sort();
+    const addedColumns = source.PhysicalColumns.filter(column => expectedPresentationAndActivityColumns
+      .includes(`${column.TABLE_NAME.toLowerCase()}.${column.COLUMN_NAME}`));
+    assert.deepEqual(addedColumns.map(column => `${column.TABLE_NAME.toLowerCase()}.${column.COLUMN_NAME}`).sort(),
+      expectedPresentationAndActivityColumns, `${expectation.file} 必须精确交付14个实体兼容列，不能缺失或重复`);
+    for (const column of addedColumns) assert.equal(column.IS_NULLABLE, 'YES');
   }
 });
 

@@ -39,7 +39,21 @@ test('ReadPrimary 三个原生配置写入口校验真实表名，MCP 同时验�
   assert.equal((read('Microi.Server/Microi.net/FormEngine/FormEngineUpt.cs').match(/FormEngineReadPolicy\.ValidateConfigurationWrite\(\(string\)diyTableModel\.Name, param\._RowModel\)/g) || []).length, 2);
   const code = read('Microi.Server/Microi.MCP/V8Engine/V8McpLogic.cs');
   const method = code.slice(code.indexOf('public static async Task<DosResult<object>> UpdateTable('), code.indexOf('#region RefreshSchemaCache'));
-  assert.match(method, /patch = \(JObject\)patch\.DeepClone\(\)/);
+  // The shared normalizer owns the deep-clone boundary now. Require the caller
+  // to use that result before canonicalizing/removing ReadPrimary aliases, and
+  // verify the actual helper clones before it edits any property.
+  const normalize = method.indexOf('patch = McpFormPresentation.NormalizePatch(patch, "FieldDescriptionMode", McpFormPresentation.DescriptionModeValues);');
+  const aliases = method.indexOf('var readPrimaryProperties = patch.Properties()');
+  assert.ok(normalize >= 0 && aliases > normalize, 'ReadPrimary normalization must operate on the helper-owned clone');
+  const helper = read('Microi.Server/Microi.MCP/V8Engine/McpFormPresentation.cs');
+  const normalizePatch = helper.slice(helper.indexOf('public static JObject NormalizePatch('));
+  assert.match(normalizePatch, /var result = patch == null \? new JObject\(\) : \(JObject\)patch\.DeepClone\(\);/);
+  assert.match(normalizePatch, /ReadProperty\(result, name, allowed\)/);
+  assert.match(normalizePatch, /result\.Properties\(\)[\s\S]*?property\.Remove\(\);[\s\S]*?result\[name\] = value;[\s\S]*?return result;/);
+  assert.doesNotMatch(normalizePatch, /patch\.(?:Remove|RemoveAll|Merge|Add)\s*\(|patch\[[^\]]+\]\s*=/);
+  assert.match(method, /string\.Equals\(p\.Name, "ReadPrimary", StringComparison\.OrdinalIgnoreCase\)/);
+  assert.match(method, /readPrimaryProperties\.Count > 1/);
+  assert.match(method, /readPrimaryProperty\.Remove\(\);\s*patch\["ReadPrimary"\] = requestedReadPrimary\.HasValue/);
   assert.match(method, /DiyTableHasColumn\(osClient, "ReadPrimary"\)/);
   assert.match(method, /f\.Name == "ReadPrimary"[\s\S]*?\.Count\(\) != 1/);
   assert.match(method, /persistedToken == null[\s\S]*?ParseReadPrimary\(persistedToken\) != requestedReadPrimary/);

@@ -4,12 +4,15 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
+import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 
 const resourceDir = path.dirname(fileURLToPath(import.meta.url));
 const resource = JSON.parse(fs.readFileSync(path.join(resourceDir, "app.microi.module-engine.json"), "utf8"));
 
 test("module engine package version and physical menu badge columns are current", () => {
-    assert.equal(resource.PackageInfo.Version, "v8.4.8");
+    assert.equal(resource.PackageInfo.Version, officialPackageChangeLogDefinitions['app.microi.module-engine.json'].version);
+    assert.ok(compareSemanticVersions(resource.PackageInfo.Version, 'v8.4.8') >= 0);
     assert.ok(resource.PackageInfo.RequiredPlatformCapabilities.includes("ClientFeature:TagsViewBoundFormDesign"));
     const physicalNames = new Set((resource.PhysicalColumns || []).map((item) => item.COLUMN_NAME));
     for (const name of ["MenuBadgeEnabled", "MenuBadgeApiEngineKey", "MenuBadgeTooltip", "EnableViewSchema", "ViewSchemaVersion", "ViewConfigVersion", "ViewSchema", "DetailCodeShowV8"]) {

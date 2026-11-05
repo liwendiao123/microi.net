@@ -3,8 +3,8 @@
   "stage": "LocalCandidateOnly",
   "ownerAppId": "app.microi.sys-log",
   "officialMasterTarget": {
-    "profile": "microi_itdos_api_itdos_com",
-    "apiBase": "https://api.itdos.com",
+    "profile": "microi_itdos_api_microi_net",
+    "apiBase": "https://api.microi.net",
     "osClient": "iTdos"
   },
   "publicRoutingEnabled": false,

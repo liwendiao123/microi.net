@@ -10,6 +10,23 @@ const engineVersion = source.match(/Version:\s*(v[\d.]+)/)?.[1];
 if (!engineVersion) throw new Error('个人偏好接口缺少版本。');
 const content = '导航未配置时默认顶部 + 侧边导航，菜单子级默认向右展开；同步系统设置字段默认，保留个人跟随系统及已保存的明确偏好。';
 const reports = [];
+// Navigation owns the current enum/default/help text. Other generators may
+// still consume an older, immutable mother snapshot, so apply this authoritative
+// overlay rather than copying its historical Side default back into packages.
+export function projectNavigationFieldDefinition(input) {
+    const field = structuredClone(input);
+    const tableName = String(field.TableName).toLowerCase();
+    if (tableName === 'sys_config' && field.Name === 'MenuChildExpandMode') field.DefaultValue = 'Right';
+    if (field.Name !== 'NavigationLayout' || !['sys_user', 'sys_config'].includes(tableName)) return field;
+    const options = JSON.parse(field.Data || '[]');
+    if (!options.some(option => option.Key === 'TopSide')) options.push({ Key:'TopSide', Value:'顶部 + 侧边导航' });
+    field.Data = JSON.stringify(options);
+    if (tableName === 'sys_config') field.DefaultValue = 'TopSide';
+    field.Description = tableName === 'sys_user'
+        ? '当前账号跨设备导航布局偏好；空值或 System 跟随租户设置。TopSide 将一级放顶部，二级放侧栏，无子级时不显示侧栏。'
+        : '经典桌面导航支持 Side、Top、TopSide；TopSide 将一级放顶部，二级复用侧栏展开和收起方式，无子级时隐藏侧栏。移动端仍为底部导航。';
+    return field;
+}
 export function reconcileNavigationDefaults(input) {
     const model = structuredClone(input);
     for (const field of model.DiyFields || []) {
@@ -28,12 +45,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     const fields = model.DiyFields.filter(field => field.Name === 'NavigationLayout' && ['sys_user', 'sys_config'].includes(String(field.TableName).toLowerCase()));
     if (!fields.length) throw new Error(`${filename} 缺少 NavigationLayout 元数据，禁止凭空猜测表和字段身份。`);
     for (const field of fields) {
-        const options = JSON.parse(field.Data || '[]');
-        if (!options.some(option => option.Key === 'TopSide')) options.push({ Key:'TopSide', Value:'顶部 + 侧边导航' });
-        field.Data = JSON.stringify(options);
-        field.Description = String(field.TableName).toLowerCase() === 'sys_user'
-            ? '当前账号跨设备导航布局偏好；空值或 System 跟随租户设置。TopSide 将一级放顶部，二级放侧栏，无子级时不显示侧栏。'
-            : '经典桌面导航支持 Side、Top、TopSide；TopSide 将一级放顶部，二级复用侧栏展开和收起方式，无子级时隐藏侧栏。移动端仍为底部导航。';
+        Object.assign(field, projectNavigationFieldDefinition(field));
     }
     if (name === 'sys_user') {
         const engines = model.SysApiEngines.filter(engine => engine.ApiEngineKey === 'platform-user-update-preferences');
