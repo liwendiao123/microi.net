@@ -36,7 +36,7 @@ export async function prepareNugetResumeProof(file,reviewFile,{root=workspace}={
  const tapFile=output.replace(/\.json$/,'.tap'),childEnvironment={...process.env};
  delete childEnvironment.MICROI_RELEASE_CONTROL_RECOVERY;
  delete childEnvironment.MICROI_RELEASE_NUGET_RESUME_RECOVERY;
- const result=spawnSync(process.execPath,['--test',...nugetResumeControlTests],{cwd:root,env:childEnvironment,encoding:'utf8',windowsHide:true,timeout:180000,maxBuffer:16*1024*1024});
+ const result=spawnSync(process.execPath,['--test','--test-reporter=tap',...nugetResumeControlTests],{cwd:root,env:childEnvironment,encoding:'utf8',windowsHide:true,timeout:180000,maxBuffer:16*1024*1024});
  const tap=String(result.stdout||'')+String(result.stderr||'');
  fs.writeFileSync(tapFile,tap,{flag:'wx'});
  if(result.error||result.status!==0)throw Error('Supplemental NuGet resume tests failed; original release evidence remains intact');

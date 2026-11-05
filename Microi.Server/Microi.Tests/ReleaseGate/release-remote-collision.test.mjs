@@ -252,7 +252,7 @@ test('two same-version formal preflights create independent proof files and pres
 
 
 // Exact supplemental NuGet resume control regressions stay in this already-frozen test file.
-import {nugetResumeControlPaths,nugetResumeControlTests,sha256,fileProof,originalSessionBinding,nugetResumeRetainedEvidence,nugetResumeSmokeConfig,verifyControlProof} from '../../tools/release-control-proof.mjs';
+import {nugetResumeControlPaths,nugetResumeControlTests,sha256,fileProof,originalSessionBinding,nugetResumeRetainedEvidence,nugetResumeSmokeConfig,verifyControlProof,recoveryCounters} from '../../tools/release-control-proof.mjs';
 import {nugetResumeChanges,requirePartialNugetCheckpoint} from '../../tools/release-nuget-resume-recovery.mjs';
 import {changedReleaseCandidate} from '../../tools/release-candidate.mjs';
 
@@ -351,3 +351,19 @@ test('native entry keeps complete closure/CAS and binds remote reads to its veri
  assert.match(source,/release-encryption\.mjs packages-cas/);
  assert.ok(source.indexOf('release-nuget-resume-recovery.mjs recover')<source.indexOf('预检官方网站候选'));
 });
+test('native NuGet recovery explicitly fixes the actual Node child reporter to strict TAP',()=>fixture(async root=>{
+ const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..');
+ const source=fs.readFileSync(path.join(workspace,'Microi.Server/tools/release-nuget-resume-recovery.mjs'),'utf8');
+ const argumentSource=/spawnSync\(process\.execPath,(\[[^\n]+?\]),\{cwd:root/.exec(source)?.[1];
+ assert.ok(argumentSource,'actual native recovery child arguments are present');
+ assert.match(argumentSource,/'--test-reporter=tap'/);
+ const specimen=path.join(root,'real-reporter-fixture.mjs');
+ fs.writeFileSync(specimen,"import test from 'node:test'; test('real strict TAP child',()=>{});\n");
+ const args=Function('nugetResumeControlTests','return '+argumentSource)([specimen]);
+ const environment={...process.env};delete environment.NODE_TEST_CONTEXT;
+ const child=spawnSync(process.execPath,args,{cwd:root,env:environment,encoding:'utf8',windowsHide:true,timeout:15000});
+ assert.ifError(child.error);assert.equal(child.status,0,child.stderr);
+ assert.match(child.stdout,/^TAP version 13/m);
+ assert.deepEqual(recoveryCounters(child.stdout),{tests:1,pass:1,fail:0,cancelled:0,skipped:0,todo:0});
+ assert.throws(()=>recoveryCounters('✔ real strict TAP child\nℹ tests 1\nℹ pass 1\n'),/failed|skipped|zero cases/);
+}));
