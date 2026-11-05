@@ -256,8 +256,9 @@ export default {
     },
     fillContact() {
       const source = { ...this.device, ...this.customer }
-      this.form.contact = source.LianxiR || source.KehuLXR || ''
-      this.form.phone = source.LianxiDH || source.KehuDH || source.ShoujiH || ''
+      // 报修录入的是本次上门联系信息，与任务列表使用同一组安装联系字段。
+      this.form.contact = source.AnzhuangLXR || ''
+      this.form.phone = source.AnzhuangLXRDH || ''
       this.form.region = parseRegion(source.Chengshi)
       this.form.address = source.XiangxiDZ || source.Dizhi || source.AnzhuangWZ || ''
     },
@@ -344,8 +345,8 @@ export default {
         const user = getUser() || {}
         const result = await callApiEngine('shenqing_shouhou', {
           KehuSBID: this.deviceId,
-          KehuLXR: this.form.contact.trim(),
-          KehuDH: this.form.phone.trim(),
+          AnzhuangLXR: this.form.contact.trim(),
+          AnzhuangLXRDH: this.form.phone.trim(),
           Chengshi: JSON.stringify(this.form.region),
           Dizhi: this.form.address.trim(),
           BaoxiuLX: JSON.stringify(this.form.types),
