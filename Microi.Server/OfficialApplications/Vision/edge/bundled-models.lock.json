@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "modelDirectory": "/opt/microi-vision/models",
+  "selectionDefault": "auto",
+  "selectionModes": [
+    "auto",
+    "disabled"
+  ],
+  "activeProfiles": [
+    "yolox-s-coco-current640-v1",
+    "yolox-s-coco-native1280-v1",
+    "damoyolo-safetyhelmet-person-head-roi-v1"
+  ],
+  "models": [
+    {
+      "profile": "yolox-s-coco-current640-v1",
+      "configKey": "current_person_model",
+      "file": "yolox_s.onnx",
+      "bytes": 35858002,
+      "sha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+      "license": "Apache-2.0",
+      "licenseSource": "https://github.com/Megvii-BaseDetection/YOLOX/blob/0.1.1rc0/LICENSE",
+      "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx",
+      "accuracyValidated": false
+    },
+    {
+      "profile": "yolox-s-coco-native1280-v1",
+      "configKey": "file_frame_person_model",
+      "file": "yolox-s-coco-1280-fp32.onnx",
+      "bytes": 35897058,
+      "sha256": "b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110",
+      "license": "Apache-2.0",
+      "licenseSource": "https://github.com/Megvii-BaseDetection/YOLOX/blob/0.1.1rc0/LICENSE",
+      "source": "https://hub.microi.net:1120/itdos-public-imports/public/v1/itdos/fup1-0a93c609fa1df24d34a9ff0b3b6e32cd681a2dd9/b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110/yolox-s-coco-1280-fp32.onnx",
+      "derivation": {
+        "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth",
+        "checkpointSha256": "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",
+        "classes": 80,
+        "inputSize": 1280,
+        "dtype": "float32",
+        "decoded": false,
+        "opset": 13,
+        "trainingExecuted": false
+      },
+      "accuracyValidated": false
+    },
+    {
+      "profile": "damoyolo-safetyhelmet-person-head-roi-v1",
+      "configKey": "helmet_model",
+      "file": "damoyolo-helmet-native-fp32.onnx",
+      "bytes": 65303296,
+      "sha256": "ff2a83c668d520ca0fbd4d7cb420cfdfaf42f8fc8e6e4a33efd0146754f5d4f6",
+      "license": "Apache-2.0",
+      "licenseSource": "https://github.com/tinyvision/DAMO-YOLO/blob/319572eef367340267ab6ab8ae253527a71d7c3a/LICENSE",
+      "noticeRequired": true,
+      "source": "https://modelscope.cn/models/damo/cv_tinynas_object-detection_damoyolo_safety-helmet",
+      "derivation": {
+        "checkpointSha256": "9ad5e5487415450c8ad550012549f26f77c989ed3886ce84a4846fc09610058b",
+        "modelRevision": "013e3f401e6aaf81dc03f8048515e33b78a09052",
+        "legacyChannelsRetained": 2,
+        "dtype": "float32",
+        "opset": 13,
+        "trainingExecuted": false,
+        "commercialTrainingProvenanceVerified": false,
+        "kernelProfile": "damoyolo-safetyhelmet-native-fp32-ms-013e3f4-v1",
+        "productHeadRoi": true,
+        "partialCoverage": "signed-sequence-stable-rotation-v1"
+      },
+      "accuracyValidated": false,
+      "formalViolationsEnabled": false
+    }
+  ]
+}

@@ -178,6 +178,22 @@ try {
   if(!object)return {Code:1,Data:{registered:false,assetId:p.AssetId}};
   return {Code:1,Data:{registered:true,assetId:String(object.AssetId),objectId:String(object.ObjectId),sourceSha256:String(object.Sha256),playbackUrl:String(object.PublicUrl),size:Number(object.Bytes),duration:Number(object.Duration),timelineStartSeconds:Number(object.TimelineStartSeconds)}};
  }
+ if(action==='GrantDisplayFrame'){
+  // 独立只读协议：只给当前授权的登记录像发短期读取凭证，不触碰Timeline游标/统计/身份/图库。
+  var request=signed(p.NodeRequest,p.Signature,'VisionFileDisplayGrantRequest/1\n',4096);
+  var keys=['assetId','session','displaySession','displayGeneration','sequence','requestedTime','requestId','owner','tenant','wallTimeMs','pipeline','pipelineHash','modelSha256'];
+  need(Object.keys(request).length===keys.length&&Object.keys(request).every(k=>keys.includes(k)),'原帧显示参数无效。');
+  need(['session','displaySession','requestId'].every(k=>typeof request[k]==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(request[k]))&&integer(request.displayGeneration,1,2147483647)&&integer(request.sequence,1,2147483647),'原帧显示代次无效。');
+  // 该固定派生权重为完整80类FP32/1280；不是浏览器可选模型或任意签名接口。准确率仍未验收。
+  need(request.pipeline==='yolox-s-coco-native1280-v1'&&request.pipelineHash==='bfeb211d830949b09d1447a8032b82d0b19fa61039a39ca95916649f71b6de97'&&request.modelSha256==='b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110','原帧显示模型未登记。');
+  var session=getSession(request.session,true),object=getObject(request.assetId);
+  need(String(session.AssetId)===String(object.AssetId)&&finite(request.requestedTime,0,Number(object.Duration))&&request.requestedTime<Number(object.Duration),'原帧来源或时刻无效。');
+  var loc=location(object.PublicUrl),blocks=json(object.BlockHashesJson,null);
+  need(validBlocks(Number(object.Bytes),Number(object.BlockBytes),blocks)&&Number(object.TimelineStartSeconds)===0,'录像分块或起点不可用。');
+  var next={assetId:String(object.AssetId),objectId:String(object.ObjectId),sourceSha256:String(object.Sha256),sourceRole:'RegisteredPlaybackNativeFrame',session:request.session,displaySession:request.displaySession,displayGeneration:request.displayGeneration,sequence:request.sequence,requestedTime:request.requestedTime,requestId:request.requestId,pipeline:request.pipeline,pipelineHash:request.pipelineHash,modelSha256:request.modelSha256};
+  var grant=JSON.stringify({schema:'VisionFileDisplayGrant/1',tenant,owner,assetId:String(object.AssetId),objectId:String(object.ObjectId),storageBindingHash:String(object.StorageBindingHash),expiresAt:Math.floor(Date.now()/1000)+110,binding:next,object:{...loc,size:Number(object.Bytes),sha256:String(object.Sha256),blockBytes:Number(object.BlockBytes),blockHashes:blocks,duration:Number(object.Duration),timelineStartSeconds:0}});
+  return {Code:1,Data:{grant,signature:sign('VisionFileDisplayGrant/1\n'+grant),binding:next}};
+ }
  if(action==='Grant'){
   var request=signed(p.NodeRequest,p.Signature,'VisionMediaGrant/1\n',4096);
   need(integer(request.Generation,1,2147483647)&&integer(request.SequenceStart,1,2147483640)&&typeof request.Model==='string'&&/^[A-Za-z0-9_.:+@/-]{1,180}$/.test(request.Model),'分析窗口参数无效。');

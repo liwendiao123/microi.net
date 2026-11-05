@@ -32,6 +32,14 @@ export function edgeBase(value:string) {
   return registration.resolve(value,location.origin)
 }
 
+// 只保留当前节点响应的状态和路径，不携带地址、Header或令牌。
+export class EdgeHttpError extends Error {
+  constructor(readonly status:number,readonly path:string,message:string){super(message);this.name='EdgeHttpError'}
+}
+export function isEdgeHttpError(error:unknown,status:number,path:string):error is EdgeHttpError {
+  return error instanceof EdgeHttpError&&error.status===status&&error.path===path
+}
+
 export async function edgeRequest(base:string,path:string,options:RequestInit={}) {
   if(base==='platform')return relayRequest(path,options)
   const context=getMicroiContext()
@@ -39,7 +47,7 @@ export async function edgeRequest(base:string,path:string,options:RequestInit={}
   const r=await fetch(edgeBase(base)+path,{...options,headers:{Authorization:`Bearer ${String(token||'')}`,osclient:context.osClient,...options.headers}})
   const renewed=r.headers.get('authorization')
   if(renewed)microiV8.setToken?.(renewed.replace(/^Bearer\s+/i,''))
-  if(!r.ok){const data=await r.json().catch(()=>({}));throw Error(data.detail||`视觉节点请求失败 (${r.status})`)}
+  if(!r.ok){const data=await r.json().catch(()=>({}));throw new EdgeHttpError(r.status,path,typeof data.detail==='string'?data.detail:`视觉节点请求失败 (${r.status})`)}
   return await r.json()
 }
 

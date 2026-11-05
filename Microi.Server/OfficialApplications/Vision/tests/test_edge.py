@@ -165,6 +165,80 @@ class RelayRecoveryTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(response)) as client:self.assertEqual(await node.call(client,'NodeClaim'),{'Jobs':[]})
         self.assertEqual(node.token,'rotated')
 
+class IdentityBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    def request(self,token='fixture-a',tenant='tenant-a',actor=None):
+        from types import SimpleNamespace
+        return SimpleNamespace(scope={'vision_relay_actor':actor} if actor else {},
+            headers={'authorization':'Bearer '+token,'osclient':tenant},state=SimpleNamespace())
+
+    async def test_each_identity_request_revalidates_and_renewal_stays_on_that_request(self):
+        pool=Mock();pool.request=AsyncMock(side_effect=[
+            httpx.Response(200,json={'Code':1,'Data':{'CurrentUser':{'Id':'owner-a'}}},headers={'authorization':'Bearer fixture-renewed'}),
+            httpx.Response(200,json={'Code':1001,'Data':{}})])
+        first,second=self.request(),self.request()
+        with patch.dict(edge.CONFIG,{'tenant':'tenant-a'}),patch.object(edge,'IDENTITY_POOL',pool):
+            self.assertEqual(await edge.identity(first),'owner-a')
+            self.assertEqual(first.state.renewed_token,'Bearer fixture-renewed')
+            with self.assertRaises(edge.HTTPException) as denied:await edge.identity(second)
+        self.assertEqual(denied.exception.status_code,401)
+        self.assertEqual(pool.request.await_count,2)
+        self.assertFalse(hasattr(second.state,'user'));self.assertFalse(hasattr(second.state,'renewed_token'))
+
+    async def test_non_200_invalid_shapes_and_boolean_code_never_authorize(self):
+        invalid=[(500,{'Code':1,'Data':{'Id':'owner-a'}},503),(307,{'Code':1,'Data':{'Id':'owner-a'}},503),
+                 (403,{'Code':1,'Data':{'Id':'owner-a'}},403),(200,[],401),
+                 (200,{'Code':True,'Data':{'Id':'owner-a'}},401),(200,{'Code':1,'Data':['owner-a']},401)]
+        for status,body,expected in invalid:
+            with self.subTest(status=status,body=body):
+                pool=Mock();pool.request=AsyncMock(return_value=httpx.Response(status,json=body));request=self.request()
+                with patch.dict(edge.CONFIG,{'tenant':'tenant-a'}),patch.object(edge,'IDENTITY_POOL',pool):
+                    with self.assertRaises(edge.HTTPException) as denied:await edge.identity(request)
+                self.assertEqual(denied.exception.status_code,expected);self.assertFalse(hasattr(request.state,'user'))
+
+    async def test_wrong_tenant_and_internal_actor_do_not_call_public_transport(self):
+        pool=Mock();pool.request=AsyncMock()
+        with patch.dict(edge.CONFIG,{'tenant':'tenant-a'}),patch.object(edge,'IDENTITY_POOL',pool):
+            with self.assertRaises(edge.HTTPException) as denied:await edge.identity(self.request(tenant='other'))
+            self.assertEqual(denied.exception.status_code,401)
+            trusted=self.request(actor={'Id':'trusted-relay-owner'})
+            self.assertEqual(await edge.identity(trusted),'trusted-relay-owner')
+        pool.request.assert_not_awaited()
+
+    async def test_transport_failure_is_unavailable_without_leaking_private_diagnostic(self):
+        pool=Mock();pool.request=AsyncMock(side_effect=httpx.ConnectError('private fixture diagnostic'))
+        with patch.dict(edge.CONFIG,{'tenant':'tenant-a'}),patch.object(edge,'IDENTITY_POOL',pool):
+            with self.assertRaises(edge.HTTPException) as denied:await edge.identity(self.request())
+        self.assertEqual(denied.exception.status_code,503)
+        self.assertNotIn('private',denied.exception.detail)
+
+    async def test_lifespan_drains_node_before_closing_identity_connections(self):
+        from contextlib import asynccontextmanager
+        events=[];pool=Mock()
+        async def started():events.append('pool-start')
+        async def closed():events.append('pool-close')
+        pool.start=AsyncMock(side_effect=started);pool.aclose=AsyncMock(side_effect=closed)
+        @asynccontextmanager
+        async def node(_):
+            events.append('node-start');yield;events.append('node-drained')
+        with patch.dict(edge.CONFIG,{'api':'http://platform.test/v2','tenant':'tenant-a'}),patch.object(edge,'IdentityPool',return_value=pool),patch.object(edge,'node_lifespan',node):
+            async with edge.lifespan(edge.app):
+                self.assertIs(edge.IDENTITY_POOL,pool);events.append('serving')
+            self.assertIsNone(edge.IDENTITY_POOL)
+        self.assertEqual(events,['pool-start','node-start','serving','node-drained','pool-close'])
+
+    async def test_startup_failure_also_closes_identity_connections(self):
+        from contextlib import asynccontextmanager
+        pool=Mock();pool.start=AsyncMock();pool.aclose=AsyncMock()
+        @asynccontextmanager
+        async def failed(_):
+            raise RuntimeError('fixture-startup-failed')
+            yield
+        with patch.dict(edge.CONFIG,{'api':'https://platform.test','tenant':'tenant-a'}),patch.object(edge,'IdentityPool',return_value=pool),patch.object(edge,'node_lifespan',failed):
+            with self.assertRaisesRegex(RuntimeError,'fixture-startup-failed'):
+                async with edge.lifespan(edge.app):pass
+            self.assertIsNone(edge.IDENTITY_POOL)
+        pool.aclose.assert_awaited_once()
+
 class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.work=tempfile.TemporaryDirectory(prefix='vision-edge-test-')
@@ -346,12 +420,72 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
                 rejected=await self.client.post('/review',json={'observation':forged,'signature':signed,'reviewFrameId':result['reviewFrameId']})
                 self.assertEqual(rejected.status_code,400)
             finally:edge.REVIEW_FRAMES.pop(result['reviewFrameId'],None)
+    async def test_tracking_route_requires_identity_and_preserves_owner_and_no_store(self):
+        body={'session':'current','source':'camera-a','generation':1,'sequence':1,'time':0,'image':'test'}
+        with patch.object(edge,'TRACKING_SERVICE',Mock()):
+            self.assertEqual((await self.client.post('/tracking-frames',json=body)).status_code,401)
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        service=Mock();service.locate=AsyncMock(return_value={'displayOnly':True,'people':[],'faces':[]})
+        with patch.object(edge,'TRACKING_SERVICE',service):
+            response=await self.client.post('/tracking-frames',json=body)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['cache-control'],'no-store')
+            service.locate.assert_awaited_once_with('owner-a',body)
+
+    async def test_tracking_route_has_explicit_unavailable_and_busy_status(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        with patch.object(edge,'TRACKING_SERVICE',None):
+            self.assertEqual((await self.client.post('/tracking-frames',json={})).status_code,503)
+        service=Mock();service.locate=AsyncMock(side_effect=edge.FaceLocationError(429,'上一帧未结束'))
+        with patch.object(edge,'TRACKING_SERVICE',service):
+            self.assertEqual((await self.client.post('/tracking-frames',json={})).status_code,429)
+
+    async def test_tracking_capability_does_not_claim_model_accuracy(self):
+        from types import SimpleNamespace
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        with patch.object(edge,'TRACKING_SERVICE',None):
+            self.assertFalse((await self.client.get('/capabilities')).json()['serverTrackingReady'])
+        service=SimpleNamespace(model='registered-model',model_sha='a'*64)
+        with patch.object(edge,'TRACKING_SERVICE',service):
+            cap=(await self.client.get('/capabilities')).json()
+            self.assertTrue(cap['serverTrackingReady']);self.assertFalse(cap['serverTrackingAccuracyValidated'])
+            self.assertEqual(cap['serverTrackingProtocol'],'VisionTrackingFrame/1')
+            self.assertEqual(cap['serverTrackingAlgorithm'],edge.TRACKING_ALGORITHM)
+            self.assertEqual(cap['serverTrackingTransport'],'direct');self.assertEqual(cap['serverTrackingMaxFps'],5)
+            self.assertEqual(cap['serverTrackingModelSha256'],'a'*64)
+
+    async def test_tracking_batch_route_binds_authenticated_owner_and_reports_unavailable(self):
+        body={'session':'camera-a','source':'source-a','generation':1,'discontinuity':True,'frames':[]}
+        with patch.object(edge,'TRACKING_BATCHES',Mock()):
+            self.assertEqual((await self.client.post('/tracking-batches',json=body)).status_code,401)
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        with patch.object(edge,'TRACKING_BATCHES',None):
+            self.assertEqual((await self.client.post('/tracking-batches',json=body)).status_code,503)
+        batches=Mock();batches.submit=AsyncMock(return_value={'protocol':'VisionTrackingBatch/1','displayOnly':True,'frames':[]})
+        with patch.object(edge,'TRACKING_BATCHES',batches):
+            response=await self.client.post('/tracking-batches',json=body)
+            self.assertEqual(response.status_code,200);self.assertEqual(response.headers['cache-control'],'no-store')
+            batches.submit.assert_awaited_once_with('owner-a',body)
+
+    async def test_single_tracking_route_shares_batch_admission(self):
+        async def identity(_):return 'owner-a'
+        edge.identity=identity
+        batches=Mock();batches.single=AsyncMock(side_effect=edge.FaceLocationError(429,'上一批未完成'))
+        service=Mock();service.locate=AsyncMock()
+        with patch.object(edge,'TRACKING_SERVICE',service),patch.object(edge,'TRACKING_BATCHES',batches):
+            response=await self.client.post('/tracking-frames',json={'session':'test'})
+            self.assertEqual(response.status_code,429);batches.single.assert_awaited_once();service.locate.assert_not_awaited()
+
     async def test_health_identifies_pipeline_without_changing_weight_adapter(self):
         with patch.dict(edge.CONFIG,{'detector_key':edge.rfdetr.MODEL_KEY}):
             result=(await self.client.get('/health')).json()
             self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
             self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
-            self.assertEqual(result['nodeVersion'],'1.9.8')
+            self.assertEqual(result['nodeVersion'],'1.9.9')
         with patch.dict(edge.CONFIG,{},clear=True):
             self.assertIsNone((await self.client.get('/health')).json()['model'])
     async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
@@ -367,7 +501,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detected.status_code,200)
             result=detected.json();frame=json.loads(result['observation'])
             self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
-            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.8')
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.9.9')
             signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
             self.assertEqual(result['signature'],signature(result['observation']))
             review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}
