@@ -559,6 +559,16 @@ microi update --background --workspace "<工作区绝对路径>" --json
 
 更新器只从 npm 官方 registry 查询和安装 `@microi.net/cli`，随后幂等更新 Codex 插件、检测到的 DeepSeek Harness profile bundle、工作区 AI 指令、Skills 与 MCP，并执行 `doctor` / `codex status` / `dsh status`。运行中的 VS Code Extension Host、CLI、Codex Router、DSH 会话和 MCP 不被终止或强制重载；新版 MCP 写入 `~/.microi/runtime/versions/<version>`，原子切换 `current.json` 后仅供新进程使用。
 
+从 CLI `6.2.3` 起，更新检查还区分以下结果：
+
+| 检查对象 | 完成条件 |
+| --- | --- |
+| 全部 Skills | 正文、参考文件、脚本及随包资产均进入文件清单与摘要检查，包含最新 UI 规则；复制或路径写入失败会明确返回失败，后台保留重试状态 |
+| 多个工作区 | 每个已连接工作区独立判断是否需要同步；A 已完成不代表 B 已更新。源码检出及本地自定义继续按归属保护处理 |
+| Codex 插件 | 旧 CLI 保留已安装的较新插件；同版还检查内容是否完整，不能仅凭版本号报告成功 |
+
+新版默认不再鼓励大标题、大圆角和大间距，具体按 [Microi.UI 设计规范](../system-engine/microi-ui.md) 的任务密度执行。包和文件已更新说明新版规则可供 AI 读取；当前模型是否已经读取、当前会话是否自然加载了新 MCP，仍需分别核对。连接、模型与非吾码插件配置保持原值。
+
 AI 不能只检查版本或临时运行 `npx @latest` 就声称全局 CLI 已升级。更新后须回读版本、工作区 Skills 与 MCP provider，并重新读取更新后的基础规范与本任务 Skill。尚未配置服务器连接的目录不生成项目 AI/MCP 文件；客户 API、数据库和业务应用的部署继续遵守各自授权边界。
 
 ```bash

@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 import { tableSelectionDisabled } from '../src/platform/table-selection-policy.mjs'
 import { isUnboundDeviceIoTTab } from '../src/tenants/xjy/device-iot-actions.mjs'
 
-const require = createRequire(import.meta.url)
-const { findSyncedXjyEngine } = require('./lib/workspace-paths.js')
-const source = fs.readFileSync(findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'xjy-device-iot-snapshot'), 'utf8')
+// 回归绑定版本管理的真实接口正文，不随开发机未跟踪的远端同步缓存变化。
+const source = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-device-iot-snapshot.js', import.meta.url), 'utf8')
 const parentId = 'c3dc60a5-2702-495e-b819-3afb1be78d28'
 
 test('已绑定任意设备（包括当前设备）的候选不可选，空关联仍可选择，缺字段失败关闭', () => {

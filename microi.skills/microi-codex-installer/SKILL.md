@@ -53,6 +53,12 @@ microi update --background --workspace "<工作区绝对路径>" --json
 
 后台进程会依次检查/安装全局 CLI、幂等更新 Codex 插件与已存在 DSH 宿主的 profile bundle、执行 `microi ai init`、`microi doctor`、`microi codex status` 和 `microi dsh status`。`codex install --yes` 的 `--yes` 只保留给旧脚本兼容，不再表示必须先取得用户授权。VS Code 扩展同时使用官方扩展宿主的 `workbench.extensions.installExtension` / 自动更新机制；当前 Extension Host 不强制重载。
 
+自动更新验收必须区分全局包、宿主插件与每个已连接工作区：
+
+- `skills/` 必须包含当次发行的全部 Skill 正文、参考文件、脚本与资产；逐文件清单和摘要参与验收，不能只比较包版本或入口文件。目标路径不可写、复制失败或正文不完整时，`ai init` 必须返回失败，后台记录待重试或带警告状态，不能报告全部同步完成。本地自定义、源码检出及较新 bundle 按既有归属保护保留，并明确其边界。
+- 更新节流必须识别目标工作区。工作区 A 已完成不能成为工作区 B 跳过同步的依据；B 已有连接时仍应投递自己的 AI/Skills/MCP 初始化，未配置连接的目录继续跳过。
+- Codex 插件同样遵守较新提供者优先：旧 CLI 不得把已安装的较新版插件降级；同版插件还需核对内容，损坏不能仅凭版本号认定已同步。连接、模型配置及非吾码插件保持原值，运行中的会话仍按下一段规则处理。
+
 当前运行中的扩展、CLI、Codex Router、DSH 会话与 MCP 必须继续使用已加载版本，禁止为了升级终止进程、强制重载窗口、结束对话或拒绝新任务。新版本写入版本隔离目录，只在后续新进程或宿主自然重启时接管。npm registry 不可用、版本无法解析、权限不足、文件被占用或安装失败时，写入 `~/.microi/updater/status.json` 并延后重试；可非模态提示“立即重试/查看日志”，但无论用户是否处理，当前、正在进行和新建工作都必须继续。禁止改用第三方 registry 或不明镜像冒充最新版。
 
 ## 自然语言入口规则
