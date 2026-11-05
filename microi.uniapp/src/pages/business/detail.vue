@@ -91,7 +91,7 @@
 				<mci-related-tabs v-if="formTabs.length > 1" :items="formTabs"
 					:active-key="activeFormTabKey" @select="selectFormTab" />
 
-				<view v-if="unboundDeviceIoTTab" class="info-band iot-empty-state"><text>未关联物联网设备</text></view>
+				<view v-if="unboundDeviceIoTTab" class="iot-empty-state"><text>未关联物联网设备</text></view>
 
 				<view class="info-band" :class="{ 'info-band--ungrouped': section.source === 'Ungrouped' }"
 					v-for="(section, sectionIndex) in visibleSections" :key="section.key">
@@ -246,7 +246,7 @@
 						:parent-form="detail" :parent-menu-id="menuId" />
 				</view>
 
-				<view v-if="emptyFormTabLoading || emptyFormTabMessage" class="empty-form-tab-state">
+				<view v-if="!unboundDeviceIoTTab && (emptyFormTabLoading || emptyFormTabMessage)" class="empty-form-tab-state">
 					<text>{{ emptyFormTabLoading ? '正在加载页签内容…' : emptyFormTabMessage }}</text>
 					<button v-if="!emptyFormTabLoading" @tap="refreshEmptyFormTab">重试</button>
 				</view>
@@ -2461,13 +2461,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				this.activeFormTabKey = tab.key
 				this.$nextTick(() => {
 					this.scheduleRelatedViewportMeasure()
-					if (!this.visibleSections.length && !this.activeRelatedTabs.length) {
+					if (!this.unboundDeviceIoTTab && !this.visibleSections.length && !this.activeRelatedTabs.length) {
 						this.refreshEmptyFormTab()
 					}
 				})
 			},
 			async refreshEmptyFormTab() {
-				if (this.emptyFormTabLoading || !this.activeFormTabKey) return
+				// 未关联是正常业务空态，不能当作元数据缺失而重载并追加通用错误提示。
+				if (this.unboundDeviceIoTTab || this.emptyFormTabLoading || !this.activeFormTabKey) return
 				const requestId = ++this.emptyFormTabRequestId
 				const tabKey = this.activeFormTabKey
 				this.emptyFormTabLoading = true
@@ -2481,7 +2482,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					this.initializeFormTabs()
 					this.$nextTick(() => {
 						if (requestId !== this.emptyFormTabRequestId || tabKey !== this.activeFormTabKey) return
-						if (!this.visibleSections.length && !this.activeRelatedTabs.length) {
+						if (!this.unboundDeviceIoTTab && !this.visibleSections.length && !this.activeRelatedTabs.length) {
 							this.emptyFormTabMessage = '该页签没有可显示的关联内容，请检查表单字段配置'
 						}
 					})

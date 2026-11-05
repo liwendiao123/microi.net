@@ -260,12 +260,12 @@ export default {
           { key: 'tasks', label: '待处理任务', value: this.summary.tasks },
           { key: 'customers', label: '服务客户', value: this.summary.customers },
           { key: 'serviceRecords', label: '服务记录', value: this.summary.services },
-          { key: 'devices', label: '客户设备', value: this.summary.devices }
+          { key: 'devices', label: '客户设备总数', value: this.summary.devices }
         ]
       } else if (this.roleProfile.isSales) {
         items = [
           { key: 'customers', label: '我的客户', value: this.summary.customers },
-          { key: 'orders', label: '我的订单', value: this.summary.orders },
+          { key: 'orders', label: '我的订单总数', value: this.summary.orders },
           { key: 'serviceRecords', label: '服务记录', value: this.summary.services },
           { key: 'tasks', label: '协同任务', value: this.summary.tasks }
         ]
@@ -273,8 +273,8 @@ export default {
         items = [
           { key: 'tasks', label: '待处理任务', value: this.summary.tasks },
           { key: 'customers', label: '全部客户', value: this.summary.customers },
-          { key: 'orders', label: '合同订单', value: this.summary.orders },
-          { key: 'devices', label: '客户设备', value: this.summary.devices }
+          { key: 'orders', label: '合同订单总数', value: this.summary.orders },
+          { key: 'devices', label: '客户设备总数', value: this.summary.devices }
         ]
       }
       return items.filter((item) => this.isHomeEntryVisible(item.key))

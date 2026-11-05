@@ -818,7 +818,10 @@ export default {
         ? this.relatedListNavigation('') : null
     },
     showPreviewFooterMore() {
-      return !this.previewMoreInGroupHeader && (!this.isProposalInstallationQuickMode || this.proposalInstallationHasMore)
+      // 普通子表仅在总数超过两条时提供更多入口；需求方案点位保留原有预览上限和标题入口。
+      return !this.previewMoreInGroupHeader && (this.isProposalInstallationQuickMode
+        ? this.proposalInstallationHasMore
+        : Number(this.count || this.rows.length) > 2)
     },
     proposalBatchSelectedRows() {
       const currentRows = new Map(this.rows.map((row) => [String(row?.Id || ''), row]))

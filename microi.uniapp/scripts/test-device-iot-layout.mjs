@@ -29,6 +29,39 @@ test('未关联设备的IoT Tab不挂载控制、关联快照或空折叠分组'
   assert.deepEqual(Array.from(page.visibleSections.call({ unboundDeviceIoTTab: true })), [])
 })
 
+const tabMethods = vm.runInNewContext(`({${pageSource.slice(pageSource.indexOf('\t\t\tselectFormTab(tab)'), pageSource.indexOf('\t\t\tsetStandaloneRelatedAddState('))}})`, {
+  loadNativeFormDefinition: async () => ({ fields: [] })
+})
+
+test('未关联IoT页签只展示业务空态，不自动重载元数据或追加通用重试提示', async () => {
+  for (const unbound of [true, false]) {
+    let refreshes = 0
+    const context = { unboundDeviceIoTTab: unbound, visibleSections: [], activeRelatedTabs: [],
+      emptyFormTabRequestId: 0, emptyFormTabLoading: false, emptyFormTabMessage: '旧提示',
+      clearRelatedViewportMeasureTimers() {}, scheduleRelatedViewportMeasure() {},
+      $nextTick: fn => fn(), refreshEmptyFormTab() { refreshes++ } }
+    tabMethods.selectFormTab.call(context, { key: 'iot' })
+    assert.equal(refreshes, unbound ? 0 : 1)
+    assert.equal(context.emptyFormTabMessage, '')
+    if (unbound) {
+      // 没有 moduleConfig；若继续请求元数据，此夹具会报错并写入失败提示。
+      await tabMethods.refreshEmptyFormTab.call(context)
+      assert.equal(context.emptyFormTabMessage, '')
+      assert.equal(context.emptyFormTabLoading, false)
+    }
+  }
+})
+
+test('真实缺配置的普通页签仍可刷新并显示重试原因', async () => {
+  const context = { unboundDeviceIoTTab: false, activeFormTabKey: 'other',
+    emptyFormTabRequestId: 0, emptyFormTabLoading: false, emptyFormTabMessage: '',
+    moduleConfig: { table: 'example' }, menuId: 'menu', visibleSections: [], activeRelatedTabs: [],
+    initializeFormTabs() {}, $nextTick: fn => fn() }
+  await tabMethods.refreshEmptyFormTab.call(context)
+  assert.equal(context.emptyFormTabMessage, '该页签没有可显示的关联内容，请检查表单字段配置')
+  assert.equal(context.emptyFormTabLoading, false)
+})
+
 test('只有受控按钮或关联表单的分组仍保留后台名称、归属、计数和默认折叠', () => {
   const definition = native.createNativeFormDefinition({ Name: 'device', Tabs: '[{"Id":"iot","Name":"IoT"}]' }, fields)
   const context = { key: 'devices', definition, currentUser: {}, formTabs: [{ key: 'iot' }], activeFormTabKey: 'iot',
