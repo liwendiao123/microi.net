@@ -57,12 +57,29 @@ export async function inspectNugetPackage(file,source,{fetchImpl=fetch,flatBase,
  if(sha(fs.readFileSync(file))!==localSha256)fail('nuget-local-package-changed');
  return {...proof,state:'same',remoteSha256};
 }
-export async function inspectNugetSet(server,version,list,source,{fetchImpl=fetch}={}){
- const closure=verifyNugetClosure(server,version,list),pending=readPendingPackageList(list,server,version);
+export async function inspectNugetSet(server,version,list,source,{fetchImpl=fetch,sessionFile,pendingList}={}){
+ const closure=verifyNugetClosure(server,version,list),complete=readPendingPackageList(list,server,version);
+ let pending=complete;
+ if(Boolean(sessionFile)!==Boolean(pendingList))fail('nuget-resume-inputs-incomplete');
+ if(sessionFile){
+  const {ReleaseSession}=await import('./release-session.mjs');
+  const session=new ReleaseSession(sessionFile,{root:path.resolve(server,'..')}),state=session.load();
+  if(state.version!==version)fail('nuget-resume-version-mismatch');
+  const expected=[];
+  for(const file of complete.files)if(await session.decision('nuget:'+path.basename(file))!=='reuse')expected.push(file);
+  pending=readPendingPackageList(pendingList,server,version);
+  if(JSON.stringify(pending.files)!==JSON.stringify(expected))fail('nuget-resume-pending-mismatch');
+ }
  const flatBase=await nugetFlatBase(source,fetchImpl),packages=[];
- // 完整集合全部读回通过后，调用方才允许上传首包；不把部分检查视为整轮成功。
+ // 全部包闭包/CAS保持；续发只读原会话逐包校验后尚未接受的集合。
+ // 已明确接受的包可能被仓库追加签名，不能把其CDN字节当作再次上传条件。
  for(const file of pending.files)packages.push({file,...await inspectNugetPackage(file,source,{fetchImpl,flatBase})});
  const after=verifyNugetClosure(server,version,list);if(JSON.stringify(after)!==JSON.stringify(closure))fail('nuget-set-changed');
+ if(sessionFile){
+  const {ReleaseSession}=await import('./release-session.mjs');
+  const session=new ReleaseSession(sessionFile,{root:path.resolve(server,'..')});
+  for(const file of complete.files)if(!pending.files.includes(file)&&await session.decision('nuget:'+path.basename(file))!=='reuse')fail('nuget-resume-accepted-changed');
+ }
  for(const item of packages)if(sha(fs.readFileSync(item.file))!==item.localSha256)fail('nuget-local-package-changed');
  return {schema:'microi.release.nuget-remote-preflight.v1',version,checkedAt:new Date().toISOString(),packages,published:false};
 }
@@ -127,8 +144,8 @@ export function writeDockerPublicationReceipt(planFile,tag,receipt,options={}){
 async function main(){
  const [mode,...args]=process.argv.slice(2);
  if(mode==='nuget-preflight'){
-  const [server,version,list,config,receipt]=args;let settings;try{settings=JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,''));}catch{fail('nuget-config-invalid');}
-  const proof=await inspectNugetSet(server,version,list,settings.Source||'https://api.nuget.org/v3/index.json');fs.writeFileSync(receipt,JSON.stringify(proof,null,2)+'\n',{flag:'wx'});console.log(`NuGet remote preflight verified ${proof.packages.length} packages; no uploads.`);return;
+  const [server,version,list,config,receipt,sessionFile,pendingList]=args;let settings;try{settings=JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,''));}catch{fail('nuget-config-invalid');}
+  const proof=await inspectNugetSet(server,version,list,settings.Source||'https://api.nuget.org/v3/index.json',{sessionFile:sessionFile||undefined,pendingList:pendingList||undefined});fs.writeFileSync(receipt,JSON.stringify(proof,null,2)+'\n',{flag:'wx'});console.log(`NuGet remote preflight verified ${proof.packages.length} pending packages; no uploads.`);return;
  }
  if(mode==='docker-baseline'){
   const [image,prefix,templates,version,receipt]=args;const proof=captureDockerPlan(image,prefix,templates,version);fs.writeFileSync(receipt,JSON.stringify(proof,null,2)+'\n',{flag:'wx'});console.log('Docker remote baseline verified; cross-registry updates are not atomic.');return;

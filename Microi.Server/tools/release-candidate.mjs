@@ -131,7 +131,8 @@ export function changedCandidate(before,after){
 // Supplemental recovery proof never rewrites the tested candidate. It can
 // explain only the reviewed exact control-file hashes; all other drift fails.
 export function changedReleaseCandidate(before,after,options={}){
- const changed=changedCandidate(before,after),proof=options.controlProof??process.env.MICROI_RELEASE_CONTROL_RECOVERY;
+ if(process.env.MICROI_RELEASE_CONTROL_RECOVERY&&process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY)throw Error('Different control recoveries cannot be combined');
+ const changed=changedCandidate(before,after),proof=options.controlProof??(process.env.MICROI_RELEASE_CONTROL_RECOVERY||process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY);
  if(!proof)return changed;
  const {approved}=verifyControlProof(proof,{root:options.root??workspace,before,after});
  return changed.filter(name=>!approved.has(name));

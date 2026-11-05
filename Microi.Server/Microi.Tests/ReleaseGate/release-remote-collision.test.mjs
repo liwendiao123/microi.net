@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import test from 'node:test';
 import {inspectNugetPackage,inspectNugetSet,captureDockerPlan,recheckDockerPlan,inspectDockerRemote,confirmDockerPublication,writeDockerPublicationReceipt} from '../../tools/release-remote-collision.mjs';
+import {ReleaseSession} from '../../tools/release-session.mjs';
 
 const source='https://packages.example.test/v3/index.json';
 const index=()=>new Response(JSON.stringify({resources:[{'@type':'PackageBaseAddress/3.0.0','@id':'https://flat.example.test/'}]}));
@@ -71,6 +72,39 @@ test('all actual pending NuGet packages must be clear before any upload; later c
  fs.writeFileSync(list,files.join('\0')+'\0');const reads=[];
  await assert.rejects(()=>inspectNugetSet(server,'8.6.4',list,source,{fetchImpl:async(url,options)=>{assert.equal(options.method,'GET');if(String(url)===source)return index();reads.push(String(url));return String(url).includes('/example/')?new Response('different'):new Response(null,{status:404});}}),/collision/);
  assert.equal(reads.length,2);
+}));
+
+async function partialNugetFixture(root){
+ const server=path.join(root,'Microi.Server'),list=path.join(root,'complete.nul'),pending=path.join(root,'pending.nul');
+ const files=['Accepted','Pending'].map(id=>{const file=path.join(server,id,'bin/Release',`${id}.8.6.4.nupkg`);zip(file,id);return file;});
+ fs.writeFileSync(list,files.join('\0')+'\0');fs.writeFileSync(pending,files[1]+'\0');
+ const gate=path.join(root,'gate');fs.mkdirSync(gate);const candidate=path.join(gate,'candidate.json');fs.writeFileSync(candidate,JSON.stringify({scope:'PlatformRelease'}));
+ const session=new ReleaseSession(path.join(gate,'session.json'),{root});session.init(root,'8.6.4',1792959990,path.join(gate,'timing.jsonl'),gate,'all');session.bind(candidate,'8.6.4');
+ await session.seal('nuget:'+path.basename(files[0]),[files[0]]);
+ return {server,list,pending,files,session,options:{sessionFile:session.file,pendingList:pending}};
+}
+test('partial NuGet resume skips repository-re-signed accepted packages but remotely checks every unaccepted package',()=>fixture(async root=>{
+ const f=await partialNugetFixture(root),reads=[];
+ const proof=await inspectNugetSet(f.server,'8.6.4',f.list,source,{...f.options,fetchImpl:async url=>{if(String(url)===source)return index();reads.push(String(url));assert.match(String(url),/\/pending\//);return new Response(null,{status:404});}});
+ assert.equal(proof.packages.length,1);assert.equal(proof.packages[0].id,'pending');assert.equal(reads.length,1);
+ assert.equal(await f.session.decision('nuget:'+path.basename(f.files[0])),'reuse');
+}));
+test('partial NuGet resume refuses an accepted checkpoint removed during remote reads',()=>fixture(async root=>{
+ const f=await partialNugetFixture(root);
+ await assert.rejects(()=>inspectNugetSet(f.server,'8.6.4',f.list,source,{...f.options,fetchImpl:async url=>{
+  if(String(url)===source)return index();
+  const state=f.session.load();delete state.stages['nuget:'+path.basename(f.files[0])];f.session.save(state);
+  return new Response(null,{status:404});
+ }}),/nuget-resume-accepted-changed/);
+}));
+for(const change of ['omit-pending','include-accepted','foreign-package','accepted-local-bytes','pending-collision','pending-unknown'])test(`partial NuGet resume rejects ${change}`,()=>fixture(async root=>{
+ const f=await partialNugetFixture(root);let reads=0;
+ if(change==='omit-pending')fs.writeFileSync(f.pending,f.files[0]+'\0');
+ if(change==='include-accepted')fs.writeFileSync(f.pending,f.files.join('\0')+'\0');
+ if(change==='foreign-package'){const other=path.join(f.server,'Foreign/bin/Release/Foreign.8.6.4.nupkg');zip(other,'Foreign');fs.writeFileSync(f.pending,other+'\0');}
+ if(change==='accepted-local-bytes')fs.appendFileSync(f.files[0],'tampered');
+ await assert.rejects(()=>inspectNugetSet(f.server,'8.6.4',f.list,source,{...f.options,fetchImpl:async url=>{if(String(url)===source)return index();reads++;return change==='pending-unknown'?new Response(null,{status:503}):new Response('collision');}}),/pending-mismatch|evidence changed|collision|unknown|ZIP|inventory/i);
+ if(['omit-pending','include-accepted','foreign-package','accepted-local-bytes'].includes(change))assert.equal(reads,0);
 }));
 
 const imageId='sha256:'+'a'.repeat(64),remoteDigest='sha256:'+'b'.repeat(64),otherDigest='sha256:'+'c'.repeat(64);
@@ -215,3 +249,105 @@ test('two same-version formal preflights create independent proof files and pres
  const files=fs.readdirSync(root);assert.equal(files.length,2);assert.ok(files.every(file=>/^nuget-remote-8\.6\.4-\d+-\d+\.json$/.test(file)));
  assert.ok(files.every(file=>fs.readFileSync(path.join(root,file),'utf8')==='fresh remote proof'));
 }));
+
+
+// Exact supplemental NuGet resume control regressions stay in this already-frozen test file.
+import {nugetResumeControlPaths,nugetResumeControlTests,sha256,fileProof,originalSessionBinding,nugetResumeRetainedEvidence,nugetResumeSmokeConfig,verifyControlProof} from '../../tools/release-control-proof.mjs';
+import {nugetResumeChanges,requirePartialNugetCheckpoint} from '../../tools/release-nuget-resume-recovery.mjs';
+import {changedReleaseCandidate} from '../../tools/release-candidate.mjs';
+
+function nugetControlFixture(t,{externalSmoke=false}={}){
+ const area=fs.mkdtempSync(path.join(os.tmpdir(),'microi-nuget-control-')),root=path.join(area,'candidate'),gate=path.join(area,'gate');
+ fs.mkdirSync(root);fs.mkdirSync(gate);t.after(()=>fs.rmSync(area,{recursive:true}));
+ const files={};
+ for(const name of new Set([...nugetResumeControlPaths,...nugetResumeControlTests,'Microi.Client/src/product.js'])){
+  const file=path.join(root,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'original:'+name);files[name]=sha256(fs.readFileSync(file));
+ }
+ const smoke=path.join(area,'authorized-profile-settings.json');
+ if(externalSmoke){fs.writeFileSync(smoke,'previously-authorized smoke settings');files['@smoke-config']=sha256(fs.readFileSync(smoke));}
+ const original={scope:'PlatformRelease',sourceHead:'a'.repeat(40),documentationIncluded:true,files},candidate=path.join(gate,'candidate.json');
+ fs.writeFileSync(candidate,JSON.stringify(original));
+ const rawTrx=path.join(gate,'original.trx'),rawTap=path.join(gate,'original.tap');fs.writeFileSync(rawTrx,'original authoritative TRX');fs.writeFileSync(rawTap,'original authoritative TAP');
+ const testReceipt=path.join(gate,'result.json');fs.writeFileSync(testReceipt,JSON.stringify({dotnet:fileProof(rawTrx),node:{tapReceipts:[fileProof(rawTap)]}}));
+ const accepted=path.join(root,'accepted.nupkg');fs.writeFileSync(accepted,'original accepted package');
+ const client=path.join(root,'dist');fs.mkdirSync(client);const index=path.join(client,'index.html');fs.writeFileSync(index,'sealed frontend');
+ const state={schema:'microi.release.session.v1',root,version:'8.9.3',started:1793870430,timingFile:path.join(gate,'timing.jsonl'),gateDir:gate,planHash:'b'.repeat(64),candidate:fileProof(candidate),clientVersion:'8.9.3',testReceipt,
+  stages:{tests:{files:[fileProof(testReceipt)]},resources:{files:[]},client:{files:[],tree:{directory:client,files:[fileProof(index)]}},backend:{files:[fileProof(accepted)]},'nuget:accepted.nupkg':{files:[fileProof(accepted)]},'nuget:second.nupkg':{files:[fileProof(accepted)]}}};
+ const session=path.join(gate,'session.json'),writeState=()=>fs.writeFileSync(session,JSON.stringify(state));writeState();
+ const changed='Microi.Server/tools/release-remote-collision.mjs';fs.appendFileSync(path.join(root,changed),' reviewed transport fix');
+ const current={...original,files:{...files,[changed]:sha256(fs.readFileSync(path.join(root,changed)))}};
+ const changes=nugetResumeChanges(original,current),review=path.join(gate,'review.json');fs.writeFileSync(review,JSON.stringify({changes,reviewedBy:['independent-reviewer'],reason:'partial NuGet transport only'}));
+ const tap=path.join(gate,'supplemental.tap');fs.writeFileSync(tap,'# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n');
+ const proof={schema:'microi.release.nuget-resume-control.v1',sessionFile:session,originalSession:originalSessionBinding(state),acceptedNuget:Object.fromEntries(Object.entries(state.stages).filter(([key])=>key.startsWith('nuget:'))),retainedEvidence:nugetResumeRetainedEvidence(state),
+  review:{file:fileProof(review),reviewedBy:['independent-reviewer'],reason:'partial NuGet transport only'},changes,...(externalSmoke?{smokeConfig:nugetResumeSmokeConfig(smoke,files['@smoke-config'])}:{}),supplementalTests:{files:[...nugetResumeControlTests],fileHashes:Object.fromEntries(nugetResumeControlTests.map(key=>[key,sha256(fs.readFileSync(path.join(root,key)))])),exitCode:0,counters:{tests:1,pass:1,fail:0,cancelled:0,skipped:0,todo:0},tap:fileProof(tap)}};
+ const proofFile=path.join(gate,'control.json'),writeProof=()=>fs.writeFileSync(proofFile,JSON.stringify(proof));writeProof();
+ return {root,gate,state,original,current,proof,proofFile,writeProof,writeState,accepted,index,rawTrx,rawTap,tap,smoke};
+}
+test('NuGet control supports the original sibling-gate layout and preserves immutable product/source/test binding',t=>{
+ const f=nugetControlFixture(t),before=fs.readFileSync(f.state.candidate.file),trx=fs.readFileSync(f.rawTrx);
+ const result=verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current});assert.equal(result.approved.size,1);
+ assert.deepEqual(changedReleaseCandidate(f.original,f.current,{root:f.root,controlProof:f.proofFile}),[]);
+ assert.deepEqual(fs.readFileSync(f.state.candidate.file),before);assert.deepEqual(fs.readFileSync(f.rawTrx),trx);
+});
+test('NuGet control accepts the unchanged authorized external profile solely by its original frozen bytes',t=>{
+ const f=nugetControlFixture(t,{externalSmoke:true});
+ assert.equal(path.relative(f.root,f.smoke).startsWith('..'),true);
+ assert.equal(verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}).approved.size,1);
+ assert.deepEqual(changedReleaseCandidate(f.original,f.current,{root:f.root,controlProof:f.proofFile}),[]);
+ fs.appendFileSync(f.smoke,' drift');assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root}),/smoke configuration changed/);
+});
+test('NuGet external smoke proof cannot replace the frozen hash or use another configuration',t=>{
+ const f=nugetControlFixture(t,{externalSmoke:true});
+ f.proof.smokeConfig.file=f.accepted;f.proof.smokeConfig.sha256=sha256(fs.readFileSync(f.accepted));f.writeProof();
+ assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root}),/smoke configuration changed/);
+});
+for(const change of ['product','head','scope','composition'])test(`NuGet control cannot excuse ${change} drift`,t=>{
+ const f=nugetControlFixture(t),after=structuredClone(f.current);
+ if(change==='product')after.files['Microi.Client/src/product.js']='c'.repeat(64);
+ if(change==='head')after.sourceHead='c'.repeat(40);
+ if(change==='scope')after.scope='Full';
+ if(change==='composition')after.composition={changed:true};
+ assert.throws(()=>nugetResumeChanges(f.original,after),/fixed NuGet/);
+ assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root,before:f.original,after}),/Product|scope|HEAD/i);
+});
+for(const change of ['candidate','accepted-package','frontend','raw-trx','raw-tap','supplemental-tap','control-source'])test(`NuGet control rejects changed ${change} bytes`,t=>{
+ const f=nugetControlFixture(t),file={candidate:f.state.candidate.file,'accepted-package':f.accepted,frontend:f.index,'raw-trx':f.rawTrx,'raw-tap':f.rawTap,'supplemental-tap':f.tap,'control-source':path.join(f.root,'Microi.Server/tools/release-remote-collision.mjs')}[change];fs.appendFileSync(file,' changed');
+ assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}),/changed|hash|evidence|inventory/i);
+});
+for(const change of ['accepted-omission','accepted-forgery','retained-omission','failed-tests','zero-tests','review-hash','unknown-control'])test(`NuGet control rejects ${change}`,t=>{
+ const f=nugetControlFixture(t);
+ if(change==='accepted-omission')delete f.proof.acceptedNuget['nuget:second.nupkg'];
+ if(change==='accepted-forgery')f.proof.acceptedNuget['nuget:accepted.nupkg']={files:[]};
+ if(change==='retained-omission')f.proof.retainedEvidence=f.proof.retainedEvidence.slice(1);
+ if(change==='failed-tests')f.proof.supplementalTests.exitCode=1;
+ if(change==='zero-tests'){f.proof.supplementalTests.counters={tests:0,pass:0,fail:0,cancelled:0,skipped:0,todo:0};fs.writeFileSync(f.tap,'# tests 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n');f.proof.supplementalTests.tap=fileProof(f.tap);}
+ if(change==='review-hash')f.proof.review.file.sha256='d'.repeat(64);
+ if(change==='unknown-control')f.proof.changes[0].path='Microi.Client/src/product.js';
+ f.writeProof();assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}),/accepted|inventory|tests|review|boundary|changed/i);
+});
+test('registered control allows additional genuinely accepted channels without replacing original receipts',t=>{
+ const f=nugetControlFixture(t);f.state.nugetResumeRecovery=fileProof(f.proofFile);f.state.stages['nuget:new.nupkg']={files:[fileProof(f.accepted)]};f.writeState();
+ assert.equal(verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}).approved.size,1);
+ f.state.stages['nuget:accepted.nupkg']={files:[]};f.writeState();assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root}),/accepted NuGet/);
+});
+for(const invalid of ['no-nuget','no-tests','no-backend','docker','image','docs','credential'])test(`native repair checkpoint rejects ${invalid}`,t=>{
+ const f=nugetControlFixture(t),state=structuredClone(f.state);
+ if(invalid==='no-nuget')for(const key of Object.keys(state.stages))if(key.startsWith('nuget:'))delete state.stages[key];
+ if(invalid==='no-tests')delete state.stages.tests;
+ if(invalid==='no-backend')delete state.stages.backend;
+ if(invalid==='docker')state.stages['docker:example/api:v8.9.3']={files:[]};
+ if(invalid==='image')state.stages['image:api']={files:[]};
+ if(invalid==='docs')state.stages.docs={files:[]};
+ if(invalid==='credential')state.credentialRotations=[{}];
+ assert.throws(()=>requirePartialNugetCheckpoint(state),/checkpoint|stage|packages|Credential/i);
+});
+test('native entry keeps complete closure/CAS and binds remote reads to its verified session pending list',()=>{
+ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..'),source=fs.readFileSync(path.join(root,'Microi一键编译发布.sh'),'utf8');
+ assert.match(source,/--repair-nuget-resume=\*/);assert.match(source,/release-nuget-resume-recovery\.mjs recover/);
+ assert.match(source,/pending-packages[^\n]+"\$_nupkg_list_file"[^\n]+"\$_nupkg_pending_file"/);
+ assert.match(source,/_nuget_resume_args=\("\$MICROI_RELEASE_SESSION" "\$_nupkg_pending_file"\)/);
+ assert.match(source,/nuget-preflight[^\n]+"\$_nupkg_list_file"[^\n]+"\$\{_nuget_resume_args\[@\]\}"/);
+ assert.match(source,/release-nuget-closure\.mjs Microi\.Server "\$VERSION" "\$_nupkg_list_file"/);
+ assert.match(source,/release-encryption\.mjs packages-cas/);
+ assert.ok(source.indexOf('release-nuget-resume-recovery.mjs recover')<source.indexOf('预检官方网站候选'));
+});

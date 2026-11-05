@@ -138,6 +138,7 @@ MICROI_RELEASE_REFREEZE_UNACCEPTED=false
 MICROI_RELEASE_ROTATE_NUGET=""
 MICROI_RELEASE_CONTROL_PROOF=""
 MICROI_RELEASE_CREDENTIAL_DRY_RUN=false
+MICROI_RELEASE_REPAIR_NUGET_RESUME=""
 MICROI_RELEASE_SESSION=""
 if [ "${1:-}" = "--full-only" ]; then
     MICROI_FULL_ONLY=true
@@ -158,6 +159,7 @@ for _release_argument in "$@"; do
         --rotate-nuget-credential=*) MICROI_RELEASE_ROTATE_NUGET="${_release_argument#--rotate-nuget-credential=}" ;;
         --credential-control-proof=*) MICROI_RELEASE_CONTROL_PROOF="${_release_argument#--credential-control-proof=}" ;;
         --credential-recovery-dry-run) MICROI_RELEASE_CREDENTIAL_DRY_RUN=true ;;
+        --repair-nuget-resume=*) MICROI_RELEASE_REPAIR_NUGET_RESUME="${_release_argument#--repair-nuget-resume=}" ;;
         --full-only) MICROI_FULL_ONLY=true ;;
         --platform-frontend-tests) MICROI_PLATFORM_FRONTEND_TESTS=true ;;
         --docker-only-hotfix) MICROI_DOCKER_ONLY_HOTFIX=true ;;
@@ -181,6 +183,11 @@ for _release_argument in "$@"; do
         exit 1
     fi
 done
+if [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ] \
+    && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ]; }; then
+    echo "NuGet续发修复必须沿用原--resume及精确独立评审，不能重冻、换凭据或更换渠道。" >&2
+    exit 1
+fi
 if { [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ]; } \
     && { [ -z "$MICROI_RELEASE_RESUME" ] || [ -z "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -z "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; }; then
     echo "凭据恢复必须指定原 --resume、--rotate-nuget-credential=<旧DPAPI> 和 --credential-control-proof=<精确已审工具证明>，不能重冻原候选。" >&2
@@ -1327,6 +1334,16 @@ if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ] \
     export PATH="$_runtime_node_home:$PATH"
 fi
 
+# Only the reviewed transport-control delta is supplemental; original product
+# tests, source candidate, artifacts, accepted packages and timing stay sealed.
+if [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; then
+    run_release_command node Microi.Server/tools/release-nuget-resume-recovery.mjs recover "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_REPAIR_NUGET_RESUME" "$_session_plan" || print_fail "NuGet续发控制修复未通过原证据与补充测试核验。"
+fi
+if [ -n "$MICROI_RELEASE_RESUME" ]; then
+    MICROI_RELEASE_NUGET_RESUME_RECOVERY=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" nugetResumeRecovery) || print_fail "NuGet续发控制证明无效。"
+    if [ -n "$MICROI_RELEASE_NUGET_RESUME_RECOVERY" ]; then export MICROI_RELEASE_NUGET_RESUME_RECOVERY; fi
+fi
+
 if [ "$PUBLISH_DOC" = true ]; then
     print_step "预检官方网站候选..."
     run_release_command node microi.doc/scripts/check-account-portal.mjs --require-committed
@@ -2069,7 +2086,9 @@ if [ "$PUSH_NUGET" = true ]; then
             node "$MICROI_RELEASE_SESSION_TOOL" pending-packages "$MICROI_RELEASE_SESSION" "$_nupkg_list_file" "$_nupkg_pending_file" || print_fail "不能确定哪些包已经接受。"
         fi
         if [ -s "$_nupkg_pending_file" ]; then
-            run_release_command node Microi.Server/tools/release-remote-collision.mjs nuget-preflight Microi.Server "$VERSION" "$_nupkg_list_file" "$CONFIG_FILE" "$_nuget_remote_receipt" || print_fail "远端 NuGet 同版本包不同或无法确认；禁止上传本轮包。"
+            _nuget_resume_args=()
+            if [ -n "$MICROI_RELEASE_SESSION" ]; then _nuget_resume_args=("$MICROI_RELEASE_SESSION" "$_nupkg_pending_file"); fi
+            run_release_command node Microi.Server/tools/release-remote-collision.mjs nuget-preflight Microi.Server "$VERSION" "$_nupkg_list_file" "$CONFIG_FILE" "$_nuget_remote_receipt" "${_nuget_resume_args[@]}" || print_fail "远端 NuGet 同版本包不同或无法确认；禁止上传本轮包。"
         fi
         _reuse_package_count=0
         while IFS= read -r -d '' _nupkg; do
