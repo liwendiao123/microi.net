@@ -187,8 +187,8 @@ export default {
       if (this.canOpenCustomerDetail) actions.push(
         { key: 'customer', label: '客户详情', icon: '/static/xjy/business/kehu.png', tone: 'blue' }
       )
-      actions.push(
-        { key: 'checkin', label: '现场打卡', icon: '/static/xjy/business/dw.png', tone: 'orange' },
+      actions.push({ key: 'checkin', label: '现场打卡', icon: '/static/xjy/business/dw.png', tone: 'orange' })
+      if (!['回访', '收款'].includes(this.task.type)) actions.push(
         { key: 'devices', label: '任务设备', icon: '/static/xjy/business/shebei.png', tone: 'violet' }
       )
       if (this.task.ServiceRecordId) actions.push({ key: 'archive', label: '档案结果', icon: '/static/xjy/business/fwjllb.png', tone: 'green' })

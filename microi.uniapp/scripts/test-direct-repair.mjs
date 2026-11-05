@@ -12,13 +12,14 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 function mount(source, overrides = {}) {
   const calls = []
   const device = { Id: 'device-1', ShebeiXH: 'F-150', ShebeiBH: 'BH-001', TenantId: 'tenant-1' }
-  const customer = { LianxiR: '联系人', LianxiDH: '13800000000', Chengshi: '["浙江省","杭州市","西湖区"]', XiangxiDZ: '测试地址', KehuGLZH: 'customer-account' }
+  const customer = { LianxiR: '客户联系人', LianxiDH: '13800000000', AnzhuangLXR: '安装联系人', AnzhuangLXRDH: '13900000000', Chengshi: '["浙江省","杭州市","西湖区"]', XiangxiDZ: '测试地址', KehuGLZH: 'customer-account' }
   const scope = {
     themeMixin: {},
     appConfig: { cdnAssets: {} },
     getMiniProgramUpdateState: () => ({}),
     hasFeature: () => true,
     requireLogin: () => true,
+    initializeAuthenticatedPage: () => undefined,
     getUser: () => ({ Id: 'user-1' }),
     getBusinessModule: () => ({ table: 'Diy_KehuSB', target: 'native-list', menuAliases: ['设备列表'] }),
     findMenu: async () => ({ Id: 'menu-device', ModuleEngineKey: 'device-module' }),
@@ -79,7 +80,8 @@ test('设备详情原有两种 Id 参数保持设备栏与联系信息初始化'
     await state.loadData()
     assert.equal(state.directRepair, false)
     assert.equal(state.deviceId, 'device-1')
-    assert.equal(state.form.contact, '联系人')
+    assert.equal(state.form.contact, '安装联系人')
+    assert.equal(state.form.phone, '13900000000')
     assert.equal(state.form.address, '测试地址')
     assert.equal(state.repairTypes[0].name, '设备不通电')
   }
@@ -102,7 +104,8 @@ test('选择设备后按授权菜单回读详情，提交关联对应设备和�
   await state.selectDevice({ Id: 'device-1' })
   assert.equal(state.deviceId, 'device-1')
   assert.equal(state.deviceLabel, 'F-150')
-  assert.equal(state.form.contact, '联系人')
+  assert.equal(state.form.contact, '安装联系人')
+  assert.equal(state.form.phone, '13900000000')
   assert.equal(calls.find((c) => c.type === 'detail').params._SysMenuId, 'menu-device')
   const rowCall = calls.find((c) => c.type === 'rows')
   assert.equal(rowCall.config.menuId, 'menu-device')
@@ -111,9 +114,29 @@ test('选择设备后按授权菜单回读详情，提交关联对应设备和�
   await state.submit()
   const submission = calls.find((c) => c.type === 'shenqing_shouhou')
   assert.equal(submission.params.KehuSBID, 'device-1')
-  assert.equal(submission.params.KehuLXR, '联系人')
+  assert.equal(submission.params.AnzhuangLXR, '安装联系人')
+  assert.equal(submission.params.AnzhuangLXRDH, '13900000000')
+  assert.ok(!Object.hasOwn(submission.params, 'KehuLXR'))
+  assert.ok(!Object.hasOwn(submission.params, 'KehuDH'))
   assert.equal(submission.params.KehuGLZH, 'customer-account')
   assert.equal(calls.filter((c) => c.type === 'rows').length, 2, '提交前必须重新验证设备权限')
+})
+
+test('安装联系信息为空时保持空白，不混用普通客户联系人；手工填写后按安装字段提交', async () => {
+  const { state, calls } = mount(repairSource)
+  state.deviceId = 'device-1'
+  state.customer = { LianxiR: '普通联系人', LianxiDH: '13800000000', Chengshi: '["浙江省","杭州市"]', XiangxiDZ: '测试地址' }
+  state.fillContact()
+  assert.equal(state.form.contact, '')
+  assert.equal(state.form.phone, '')
+  assert.equal(state.validate(), '请输入联系人')
+  state.form.contact = '  本次上门联系人  '
+  state.form.phone = '13900000000'
+  state.form.types = ['设备不通电']
+  await state.submit()
+  const request = calls.find((call) => call.type === 'shenqing_shouhou').params
+  assert.equal(request.AnzhuangLXR, '本次上门联系人')
+  assert.equal(request.AnzhuangLXRDH, '13900000000')
 })
 
 test('选中设备后权限撤销时清空设备和联系信息，不提交售后任务', async () => {

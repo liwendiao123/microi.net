@@ -80,10 +80,11 @@
 				class="form-section mci-fade-up"
 				:class="{ 'form-section--ungrouped': group.source === 'Ungrouped', 'form-section--select-open': isSelectorGroupOpen(group), 'form-section--collapsed': !isGroupExpanded(group, groupIndex) }"
 				:style="{ animationDelay: `${Math.min(groupIndex, 6) * 45}ms` }">
+				<!-- 收展会重排小程序事件编号，必须截断冒泡，避免外层旧事件误命中编辑或保存。 -->
 				<view v-if="group.source === 'CollapseGroup'" class="form-section__header"
 					:class="{ expanded: isGroupExpanded(group, groupIndex) }"
 					hover-class="form-section__header--pressed"
-					@tap="toggleGroup(group, groupIndex)">
+					@tap.stop="toggleGroup(group, groupIndex)">
 					<view class="form-section__heading">
 						<view class="form-section__bar"></view>
 						<view class="form-section__copy">

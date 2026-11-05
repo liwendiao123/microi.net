@@ -91,6 +91,8 @@
 				<mci-related-tabs v-if="formTabs.length > 1" :items="formTabs"
 					:active-key="activeFormTabKey" @select="selectFormTab" />
 
+				<view v-if="unboundDeviceIoTTab" class="iot-empty-state"><text>未关联物联网设备</text></view>
+
 				<view class="info-band" :class="{ 'info-band--ungrouped': section.source === 'Ungrouped' }"
 					v-for="(section, sectionIndex) in visibleSections" :key="section.key">
 					<view v-if="section.source === 'CollapseGroup'"
@@ -244,7 +246,7 @@
 						:parent-form="detail" :parent-menu-id="menuId" />
 				</view>
 
-				<view v-if="emptyFormTabLoading || emptyFormTabMessage" class="empty-form-tab-state">
+				<view v-if="!unboundDeviceIoTTab && (emptyFormTabLoading || emptyFormTabMessage)" class="empty-form-tab-state">
 					<text>{{ emptyFormTabLoading ? '正在加载页签内容…' : emptyFormTabMessage }}</text>
 					<button v-if="!emptyFormTabLoading" @tap="refreshEmptyFormTab">重试</button>
 				</view>
@@ -465,7 +467,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import XjyDeviceIoTSchedule from '@/tenants/xjy/components/device-iot-schedule.vue'
 	import { deviceActionSectionKey as findDeviceActionSectionKey } from '@/tenants/xjy/device-detail-actions.mjs'
 	import { deviceControlFields, isDeviceControlField } from '@/tenants/xjy/device-iot-control.mjs'
-	import { isDeviceIoTSelector } from '@/tenants/xjy/device-iot-actions.mjs'
+	import { isDeviceIoTSelector, isUnboundDeviceIoTTab } from '@/tenants/xjy/device-iot-actions.mjs'
 	import { customerContractTotalsVisible, loadCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
 	import {
 		canGenerateDeviceQrCode,
@@ -1506,6 +1508,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return map
 			},
 			visibleSections() {
+				if (this.unboundDeviceIoTTab) return []
 				// 受控按钮同样占据后台布局位置，不能因通用渲染器默认过滤 Button 而丢失分组。
 				const definition = this.key === 'devices' && this.definition ? scopeNativeFormDefinition(this.definition, {
 					actionFieldNames: deviceControlFields(this.definition, this.currentUser).map(field => field.Name)
@@ -1558,6 +1561,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			deviceActionSectionKey() {
 				return this.key === 'devices' ? findDeviceActionSectionKey(this.definition || {}) : ''
 			},
+			unboundDeviceIoTTab() {
+				return isUnboundDeviceIoTTab(this.key, this.detail, this.definition, this.activeFormTabKey)
+			},
 			showDeviceIoTControls() {
 				return this.key === 'devices' && this.deviceControlsActive && deviceControlFields(this.definition || {}, this.currentUser, this.activeFormTabKey).length > 0
 			},
@@ -1590,6 +1596,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				]
 			},
 			activeRelatedTabs() {
+				if (this.unboundDeviceIoTTab) return []
 				if (!this.formTabs.length) return this.relatedTabs
 				return this.relatedTabs.filter((item) => item.field.formTabKey === this.activeFormTabKey)
 			},
@@ -1615,6 +1622,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				}
 			},
 			summaryBlocks() {
+				if (this.unboundDeviceIoTTab) return []
 				// zhy：详情页默认最多显示 11 行，租户模块可通过 detailSummaryLines 调整。
 				const maxLines = Math.min(20, Math.max(1, Number(this.moduleConfig.detailSummaryLines) || 11))
 				return (this.preset.summaries || []).filter((item) => {
@@ -2453,13 +2461,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				this.activeFormTabKey = tab.key
 				this.$nextTick(() => {
 					this.scheduleRelatedViewportMeasure()
-					if (!this.visibleSections.length && !this.activeRelatedTabs.length) {
+					if (!this.unboundDeviceIoTTab && !this.visibleSections.length && !this.activeRelatedTabs.length) {
 						this.refreshEmptyFormTab()
 					}
 				})
 			},
 			async refreshEmptyFormTab() {
-				if (this.emptyFormTabLoading || !this.activeFormTabKey) return
+				// 未关联是正常业务空态，不能当作元数据缺失而重载并追加通用错误提示。
+				if (this.unboundDeviceIoTTab || this.emptyFormTabLoading || !this.activeFormTabKey) return
 				const requestId = ++this.emptyFormTabRequestId
 				const tabKey = this.activeFormTabKey
 				this.emptyFormTabLoading = true
@@ -2473,7 +2482,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					this.initializeFormTabs()
 					this.$nextTick(() => {
 						if (requestId !== this.emptyFormTabRequestId || tabKey !== this.activeFormTabKey) return
-						if (!this.visibleSections.length && !this.activeRelatedTabs.length) {
+						if (!this.unboundDeviceIoTTab && !this.visibleSections.length && !this.activeRelatedTabs.length) {
 							this.emptyFormTabMessage = '该页签没有可显示的关联内容，请检查表单字段配置'
 						}
 					})
@@ -4134,4 +4143,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			transition: none;
 		}
 	}
+</style>
+
+<style scoped>
+.iot-empty-state { padding: 64rpx 24rpx; text-align: center; color: var(--mci-text-secondary, #70858e); font-size: 28rpx; }
 </style>

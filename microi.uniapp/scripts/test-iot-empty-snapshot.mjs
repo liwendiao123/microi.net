@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import test from 'node:test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { isWideSnapshotMetric } from '../src/platform/snapshot-presentation.mjs'
 
 const require = createRequire(import.meta.url)
 const { findSyncedXjyEngine } = require('./lib/workspace-paths.js')
 const source = fs.readFileSync(process.env.IOT_SNAPSHOT_SOURCE || findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'xjy-device-iot-snapshot'), 'utf8')
-const run = new Function('V8', source)
+const run = new Function('V8', 'DateNow', source)
 const parentId = 'c3dc60a5-2702-495e-b819-3afb1be78d28'
 const parent = { Id: parentId, TenantId: 'merchant-a', UserId: 'user-a', ShebeiBH: 'business-code', ShangpinMC: '饮水设备', ShebeiXH: '型号甲', AnzhuangWZ: '大厅' }
 
@@ -28,6 +29,7 @@ function snapshot({ provider = '', telemetry = null, yunque = null, filters = []
           if (sql.includes('FROM diy_iot_device')) return iot
           if (sql.includes('FROM diy_yuelong_device')) return telemetry
           if (sql.includes('FROM diy_yunque_device ')) return yunque
+          if (sql.includes('FROM diy_xjy_iot_command ')) return null
           // 正式接口已增加独立展示快照回退；本组场景没有展示快照，仍应验证空值而非模拟数值。
           if (sql.includes('FROM diy_xjy_iot_demo_snapshot')) return null
           throw new Error(`意外查询：${sql}`)
@@ -36,14 +38,14 @@ function snapshot({ provider = '', telemetry = null, yunque = null, filters = []
       }
     } }
   }
-  return { result: run(V8), queries }
+  return { result: run(V8, () => '2026-10-12 12:00:01'), queries }
 }
 
 function fields(result) { return result.Data.Sections.flatMap(section => section.Fields) }
 function value(result, label) { return fields(result).find(item => item.Label === label)?.Value }
 function labels(result) { return fields(result).map(item => item.Label) }
 
-for (const provider of ['xinjiyuan', 'yuelong', 'yunque', '']) {
+for (const provider of ['xinjiyuan', 'yuelong', 'yunque']) {
   test(`${provider || '未关联'}设备没有快照时保留完整字段，未知状态不伪造`, () => {
     const { result, queries } = snapshot({ provider })
     assert.equal(result.Code, 1)
@@ -55,12 +57,12 @@ for (const provider of ['xinjiyuan', 'yuelong', 'yunque', '']) {
     assert.ok(result.Data.Sections.length >= 5)
     assert.ok(fields(result).length >= 24)
     assert.ok(labels(result).includes(provider === 'yunque' ? 'TDS' : '纯水TDS'))
-    assert.ok(labels(result).includes(provider === 'yunque' ? '累计流量' : '累计用水'))
+    assert.ok(labels(result).includes(provider === 'yunque' ? '累计流量' : provider === 'xinjiyuan' ? '累计制水量' : '累计用水'))
     assert.equal(result.Data.Sections.find(section => section.Name === '滤芯寿命').Fields.length, 5)
     if (provider) assert.equal(value(result, 'IoT设备编号'), 'vendor-code')
-    if (provider === 'xinjiyuan') assert.equal(value(result, '冰水温度'), '--')
+    if (provider === 'xinjiyuan') assert.equal(value(result, '温度通道1（协议：冰水）'), '--')
     if (provider === 'yunque') assert.equal(value(result, '报警状态'), '--')
-    assert.ok(queries.length <= 4, '空快照最多增加一次独立展示快照回查，不额外查滤芯、不写库')
+    assert.ok(queries.length <= 10, '已关联空快照保留只读控制回执查询，不写库')
   })
 }
 
@@ -72,8 +74,9 @@ test('零数值、离线状态和滤芯零剩余保持有效，普通用户ICCID
   assert.equal(result.Code, 1)
   assert.equal(result.Data.DataStatus, 'synced')
   assert.equal(value(result, '在线状态'), '离线')
-  for (const label of ['状态码', '原水TDS', '纯水TDS', '累计用水', '冰水温度']) assert.equal(value(result, label), 0)
-  assert.equal(value(result, '一级滤芯'), '0 / 100')
+  for (const label of ['状态码', '原水TDS', '纯水TDS', '累计制水量']) assert.equal(value(result, label), 0)
+  assert.equal(value(result, '温度通道1（协议：冰水）'), '0（探头或零值含义待确认）')
+  assert.equal(value(result, '一级滤芯'), '历史累计值/提醒值：0 / 100（计量依据待确认）')
   assert.equal(value(result, 'ICCID'), '1234****3456')
 })
 
@@ -97,13 +100,13 @@ test('无登录、无权限、参数非法和关联归属变化继续拒绝', ()
   }
 })
 
-test('PC模板显示空快照的全部字段并转义厂商设备名称', async () => {
+test('PC模板显示已关联空快照的全部字段并转义厂商设备名称', async () => {
   const template = fs.readFileSync(new URL('../../Microi-V8-Engine/集福鲤平台 (api.jifulii.com)/xjy.Product.Internal/表单引擎/客户设备（Diy_KehuSB）/字段V8事件/IoT物联网（JoinForm184）/模板V8引擎（表单）（V8TmpEngineForm）.js', import.meta.url), 'utf8')
   const result = snapshot({ provider: 'xinjiyuan' }).result
   result.Data.Sections[0].Fields[2].Value = '<script>unsafe</script>'
-  const V8 = { Form: { Id: parentId }, FormMode: 'View', ApiEngine: { async Run() { return result } } }
+  const V8 = { Form: { Id: parentId, IoTDeviceId: 'iot-id' }, FormMode: 'View', ApiEngine: { async Run() { return result } } }
   await new (Object.getPrototypeOf(async function () {}).constructor)('V8', template)(V8)
-  for (const label of ['纯水TDS', '累计用水', '一级滤芯', '冰水温度']) assert.ok(V8.Result.includes(label))
+  for (const label of ['纯水TDS', '累计制水量', '一级滤芯', '温度通道1']) assert.ok(V8.Result.includes(label))
   assert.ok(V8.Result.includes('&lt;script&gt;'))
   assert.ok(!V8.Result.includes('<script>'))
 })
@@ -112,13 +115,13 @@ test('小程序关联组件无需发版即可消费同一完整空快照；接�
   const vue = fs.readFileSync(new URL('../src/components/mci-join-form/mci-join-form.vue', import.meta.url), 'utf8')
   const script = vue.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
   const result = snapshot({ provider: 'xinjiyuan' }).result
-  const component = new Function('V8', script)({ ApiEngine: { async Run() { return result } } })
-  const context = { ...component.data(), parentForm: { Id: parentId }, snapshotApiEngineKey: 'xjy-device-iot-snapshot' }
+  const component = new Function('V8', 'isWideSnapshotMetric', script)({ ApiEngine: { async Run() { return result } } }, isWideSnapshotMetric)
+  const context = { ...component.data(), snapshotPresentation: {}, parentForm: { Id: parentId }, snapshotApiEngineKey: 'xjy-device-iot-snapshot' }
   await component.methods.loadSnapshot.call(context)
   assert.equal(context.snapshotError, '')
   assert.deepEqual(component.computed.snapshotSections.call(context), result.Data.Sections)
   assert.ok(component.computed.snapshotSections.call(context).some(section => section.Name === '水质'))
-  const failed = new Function('V8', script)({ ApiEngine: { async Run() { return { Code: 0, Msg: '无权限' } } } })
+  const failed = new Function('V8', 'isWideSnapshotMetric', script)({ ApiEngine: { async Run() { return { Code: 0, Msg: '无权限' } } } }, isWideSnapshotMetric)
   await failed.methods.loadSnapshot.call(context)
   assert.equal(context.snapshotError, '无权限')
 })

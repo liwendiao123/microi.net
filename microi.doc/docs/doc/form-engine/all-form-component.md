@@ -477,6 +477,13 @@ if (V8.LoadMode !== 'Design') {
 
 ## 弹出表格 OpenTable
 >* 弹出数据列表，选择数据提交后触发事件
+
+`Config.OpenTable.SelectionDisabledField` 可指定目标记录的占用/禁选字段。值为非空且非 `0/false` 时，该行保留在列表并置灰禁选；字段未返回也禁止选择。`null`、空白、`0/false` 表示可选。未配置保持旧行为。小程序可通过 `SelectionDisabledText` 设置禁选提示。PC 和小程序均需更新到支持该配置的客户端；后端仍须在保存时校验唯一绑定、权限和并发占用。
+
+```json
+{"OpenTable":{"SelectionDisabledField":"OwnerId","SelectionDisabledText":"已关联设备","MultipleSelect":false}}
+```
+
 >* 弹出前V8引擎代码
 ```js
 //设置查询条件，[V8.Field.XuanzeGLSP]为[弹出表格]控件的[字段名]

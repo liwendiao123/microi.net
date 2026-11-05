@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import { test } from 'node:test'
 import { buildFormSubsections } from '../src/platform/form-subsections.mjs'
@@ -7,6 +8,10 @@ import { proposalCostFieldPresentation } from '../src/tenants/xjy/proposal-cost-
 
 const field = (Name, component = 'Text', Label = Name) => ({ Name, component, Label })
 const source = readFileSync(new URL('../src/pages/native-form/index.vue', import.meta.url), 'utf8')
+const require = createRequire(import.meta.url)
+const { compile } = require('@dcloudio/uni-mp-compiler')
+const { parse: parseSfc } = require('@vue/compiler-sfc')
+const { parse: parseTemplate } = require('@vue/compiler-dom')
 const methodBlock = (start, end) => source.slice(source.indexOf(`\t\t\t${start}(`), source.indexOf(`\t\t\t${end}(`))
 const methods = vm.runInNewContext(`({
   ${methodBlock('groupKey', 'initializeFormTabs')}
@@ -107,3 +112,66 @@ test('只清理被收起区域的选择器，必填失败同时展开内外层',
   assert.equal(page.isSubsectionFieldVisible(group, fields.HezuoHYDCB), true)
   assert.equal(page.isSubsectionFieldVisible(group, fields.HezuoHYDCBMD), false)
 })
+
+for (const mode of ['View', 'Add', 'Edit']) {
+  test(`${mode}：小程序展开客户关怀不会冒泡误触编辑、保存或校验`, () => {
+    const template = parseSfc(source).descriptor.template.content
+    const compiled = compile(template, { filename: 'native-form.vue', prefixIdentifiers: true, mode: 'module' })
+    const findHeader = node => {
+      if (node.props?.some(prop => prop.name === 'class' && prop.value?.content === 'form-section__header')) return node
+      return (node.children || []).map(findHeader).find(Boolean)
+    }
+    const header = findHeader(parseTemplate(template))
+    const click = header.props.find(prop => prop.type === 7 && prop.name === 'on' && prop.arg?.content === 'tap')
+    const stopsPropagation = click.modifiers.some(modifier => (modifier.content || modifier) === 'stop')
+    const events = new Map()
+    let eventIndex = 0
+    // 沿用 uni-mp-vue 的事件编号规则：展开时新增子表监听会重排页面事件，
+    // 原生视图尚未更新的外层冒泡事件可能仍携带旧编号，不能只直接调用 toggleGroup 验证。
+    const helpers = {
+      _o: (handler, key) => {
+        const name = `e${eventIndex++}${key === undefined ? '' : `_${key}`}`
+        events.set(name, handler)
+        return name
+      },
+      _e: Object.assign, _f: (rows, render) => (rows || []).map(render),
+      _t: String, _s: () => '', _p: value => value, _sr: () => '', _ge: () => ''
+    }
+    const render = vm.runInNewContext(compiled.code.replace(/^import.*$/gm, '')
+      .replace('export function render', 'function render') + ';render', helpers)
+    const actions = []
+    const group = { key: 'care', name: '客户关怀', source: 'CollapseGroup', fields: [] }
+    const state = {
+      ...methods, loading: false, error: '', mode, rowId: mode === 'Add' ? '' : 'followup-1',
+      tenantFormPresentation: {}, formTabs: [], groups: [group], expandedGroupKeys: [],
+      embeddedRelatedMore: {}, openSelectorField: '', canEditRecord: true, isEditableMode: mode !== 'View',
+      standaloneRelatedTabs: [], form: { Content: '' }, definition: { table: { Id: 'followup-table' } },
+      tableName: 'followup', profileAssets: {}, tenantFloatingActionStyle: {},
+      isSelectorGroupOpen: () => false, relatedGroupBlockedReason: () => '',
+      embeddedChildRelatedForGroup: () => [{ key: 'care-list', field: {} }],
+      embeddedOpenTableRelatedForGroup: () => [], relatedPresentation: () => ({}),
+      switchToEdit: () => actions.push('edit'), submit: () => actions.push('save'),
+      closeOpenVisitTarget: () => actions.push('close'), goBack() {}, handleRelatedCount() {},
+      updateEmbeddedRelatedMore() {}, closeCustomerPicker() {}, selectCustomerFromPicker() {}
+    }
+    const context = new Proxy(state, { get: (target, key) => key in target ? target[key] : '' })
+    const rerender = () => { eventIndex = 0; render(context, []) }
+    rerender()
+    for (let tap = 0; tap < 4; tap += 1) {
+      const oldRootEvent = [...events].find(([, handler]) => handler === state.closeOpenVisitTarget)[0]
+      const before = state.isGroupExpanded(group, 0)
+      state.toggleGroup(group, 0)
+      rerender()
+      if (!stopsPropagation) events.get(oldRootEvent)({ type: 'tap' })
+      assert.equal(state.isGroupExpanded(group, 0), !before)
+      assert.deepEqual(actions, [], '折叠操作只能收展，不能触发页面外层或底部命令')
+      assert.equal(state.mode, mode)
+      assert.equal(state.form.Content, '')
+    }
+    // 真正点击底部按钮仍走原动作，不能靠禁用编辑或必填校验掩盖误触。
+    const command = mode === 'View' ? 'switchToEdit' : 'submit'
+    const footer = [...events.values()].find(handler => handler === state[command])
+    footer({ type: 'tap' })
+    assert.deepEqual(actions, [mode === 'View' ? 'edit' : 'save'])
+  })
+}

@@ -51,6 +51,7 @@ export default {
       const field = deviceIoTField(this.definition, 'link') || {}
       const config = field.config || JSON.parse(field.Config || '{}')
       return { ...field, config: { ...config, OpenTable: { ...config.OpenTable,
+        SelectionDisabledField: 'KehuSBID', SelectionDisabledText: '已关联设备',
         MultipleSelect: false, PropsWhere: [
           ...(Array.isArray(config.OpenTable?.PropsWhere) ? config.OpenTable.PropsWhere : []),
           ...deviceIoTWhere(this.form, this.user)
