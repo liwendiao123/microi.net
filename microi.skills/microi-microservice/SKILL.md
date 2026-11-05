@@ -56,7 +56,8 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 - `sys_microiservice`：已发布运行时。
 - `sys_microiservice_page`：页面路由。
 - 编译后的 HTML/JS/CSS/图片放公有 HDFS，源码不公开。
-- 当前公开应用的独立体验优先使用可信 ApiBase 的 `/micro-app/{OsClient}/{AppKey}/index.html`，由原生解析器核对当前发布清单、公开范围和 NAS Ready 回执，再决定 FileServerBak 或原存储。已有公有桶固定根及不可变版本对象仍是发布投影，不能据直链 200 宣称实际分流。官网公开目录、工作台和商城必须使用同源权威 AppKey/ApplicationType/IsPublic；已安装记录以目标租户为准，不借源商城公开性或同名应用推定权限。旧 ai_app_detail 未返回这些字段时，以当前 Token 的标准 FormEngine 按精确 Id 只读补齐；失败保留原路径。只转换同 FileServer、同租户、同 AppKey 的无版本公开入口；签名 URL、显式历史版本、私有/未知公开性和外部域保持原语义。菜单路由继续使用 `/micro-app/{OsClient}/{AppKey}/{RoutePath}`；私有源码、CDN 投影、API 入口及真实资源分流分别验收。
+- 当前公开 Web、UniApp、MicroService 的独立体验使用可信 ApiBase 的 `/micro-app/{tenantLower}/{AppKey}/index.html`：租户段取当前可信连接的 OsClient 小写，AppKey 取同源权威应用记录。直接返回当前已提交入口 HTML，地址栏保持该固定入口，不作顶层 30x 跳转到 typed v3、CDN/NAS 或版本目录。原生解析器核对当前发布清单、公开范围和 NAS Ready 回执；JS/CSS/图片等清单内资产仍可由 FileServerBak 分流，不能据文件直链 200 宣称入口或实际分流已验收。
+- 官网公开目录、工作台和商城必须使用同源权威 AppKey/ApplicationType/IsPublic；已安装记录以目标租户为准，不借源商城公开性或同名应用推定权限。旧 ai_app_detail 未返回这些字段时，以当前 Token 的标准 FormEngine 按精确 Id 只读补齐；失败保留原路径。只转换同 FileServer、同租户、同 AppKey 的无版本公开入口；签名 URL、显式历史版本、私有/未知公开性和外部域保持原语义。typed v3 `StableResolverPath` 与数据库相对 `PreviewUrl/PublicPublishPath` 仍是内部发布协议，不批量改写为展示 URL。菜单友好路由与历史版本访问的准确边界见 [运行与交付参考](references/runtime-delivery.md#固定体验入口与历史版本)；私有源码、CDN 投影、API 入口及真实资源分流分别验收。
 
 不能从 `sys_microiservice` 公有产物反推完整源码，也不把大 JS/CSS 长期塞数据库 JSON。
 

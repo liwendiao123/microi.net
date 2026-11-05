@@ -35,7 +35,9 @@ function verifiedEntryTarget(value) {
   const sourcePath = '/itdos/micro-app/' + appKey + '/index.html'
   const replicaPath = /^\/[a-zA-Z0-9._-]+\/_microi-hotspot\/public\/v2\/itdos\/microi-engine-city\/[a-f0-9]{64}\/[a-f0-9]{32}\/index\.html$/
   const releasePath = /^\/microi\/application-assets\/v3\/tenants\/itdos\/kinds\/runtime\/apps\/microi-engine-city\/releases\/[a-zA-Z0-9._-]+\/requests\/[a-f0-9]{64}\/assets\/index\.html$/
-  if (url.pathname !== currentPath && url.pathname !== sourcePath && !replicaPath.test(url.pathname) && !releasePath.test(url.pathname)) throw new Error('InvalidEntryTarget')
+  // 固定入口现在直接返回 HTML；只接受当前官方 API 的同应用精确入口，不扩大外部来源。
+  const canonicalCurrent = url.origin === new URL(apiBase).origin && url.pathname === projectedPath
+  if (!canonicalCurrent && url.pathname !== currentPath && url.pathname !== sourcePath && !replicaPath.test(url.pathname) && !releasePath.test(url.pathname)) throw new Error('InvalidEntryTarget')
   return url
 }
 async function activateEntry() {

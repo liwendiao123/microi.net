@@ -14,7 +14,7 @@ const api = 'https://api.microi.net'
 const currentPath = '/micro-app/v3/tenants/itdos/kinds/runtime/apps/microi-engine-city/assets/index.html'
 const projectedPath = '/micro-app/itdos/microi-engine-city/index.html'
 const replica = 'https://hub.microi.net:1120/itdos/_microi-hotspot/public/v2/itdos/microi-engine-city/' + 'a'.repeat(64) + '/' + 'b'.repeat(32) + '/index.html?ApiBase=https%3A%2F%2Fapi.microi.net&OsClient=itdos'
-const publicApp = { AppKey: 'microi-engine-city', ApplicationType: 'MicroService', PreviewUrl: 'https://file.microi.net/itdos/micro-app/microi-engine-city/index.html' }
+const publicApp = { AppKey: 'microi-engine-city', ApplicationType: 'MicroService', IsPublic: 1, SourceTenant: 'iTdos', PreviewUrl: 'https://file.microi.net/itdos/micro-app/microi-engine-city/index.html' }
 const response = app => ({ Code: 1, Data: [app], DataAppend: { FileServer: 'https://file.microi.net' } })
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 function harness(options = {}) {
@@ -61,7 +61,22 @@ test('catalog uses existing exact public application lookup without credentials'
   assert.equal(h.calls[0].init.credentials,'omit');assert.equal(h.calls[0].init.redirect,'error')
 })
 test('real existing resolver also accepts an exact V3 current entry', async () => {
-  const h=harness({app:{...publicApp,PreviewUrl:api+currentPath}});h.visible();await tick();assert.equal(h.activate.value,true);assert.equal(h.calls[1].url,api+currentPath)
+  const h=harness({app:{...publicApp,PreviewUrl:api+currentPath}});h.visible();await tick();assert.equal(h.activate.value,true);assert.equal(h.calls[1].url,api+projectedPath)
+})
+
+test('HEAD 200 canonical固定入口可直接作为iframe地址，hash与主题仍绑定原API', async () => {
+  const h=harness({target:api+projectedPath});h.visible();await tick()
+  assert.equal(h.activate.value,true)
+  assert.equal(new URL(h.entry.value).pathname,projectedPath)
+  assert.equal(new URL(h.entry.value).origin,api)
+  assert.equal(new URL('#/explore',h.entry.value).pathname,projectedPath)
+  h.sendTheme();assert.equal(h.messages[0][1],api)
+})
+
+test('canonical固定路径不能借外部origin或其它tenant/app通过HEAD验证', async () => {
+  for(const target of ['https://evil.example'+projectedPath,api+projectedPath.replace('/itdos/','/other/'),api+projectedPath.replace('/microi-engine-city/','/other-app/')]) {
+    const h=harness({target});h.visible();await tick();assert.equal(h.activate.value,false);assert.equal(h.entry.value,'')
+  }
 })
 test('server selected primary fallback is allowed without constructing a NAS path', async () => {
   const h=harness({target:'https://file.microi.net/itdos/micro-app/microi-engine-city/index.html'});h.visible();await tick();assert.equal(h.activate.value,true);assert.equal(new URL(h.entry.value).origin,'https://file.microi.net')

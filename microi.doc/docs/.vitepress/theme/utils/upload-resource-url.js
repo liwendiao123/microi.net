@@ -59,9 +59,10 @@ export function resolveUploadedResourceUrl(value, runtime = {}) {
   if (/^\/\//.test(path)) return resolveOfficialPublicFileAlias(`https:${path}`)
 
   const apiBase = String(runtime.apiBase || runtime.baseUrl || '').trim()
-  // /file/ 和协议 v3 的 /micro-app/v3/ 都是 API 动态解析路由，不是
+  // /file/、固定 /micro-app/{tenant}/{app}/ 和协议 v3 都是 API 路由，不是
   // HDFS 对象键；拼到 static/FileServer 会返回 NoSuchKey。
-  if (/^\/?file\//i.test(path) || /^\/?micro-app\/v3(?:\/|$)/i.test(path)) {
+  if (/^\/?file\//i.test(path) || /^\/?micro-app\/v3(?:\/|$)/i.test(path)
+    || /^\/?micro-app\/[a-z0-9_-]+\/[a-z0-9_-]+\//i.test(path)) {
     return joinBase(apiBase, path)
   }
 

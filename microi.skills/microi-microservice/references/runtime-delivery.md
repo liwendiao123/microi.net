@@ -269,6 +269,21 @@ function openPlatformPrint(printId, businessId) {
 - 该动作不是蓝牙代理。平台前端 V8 的 TSPL/CPCL/ESC-POS 与 BLE/SPP 继续使用
   `V8.Print`，不能把原生命令字节传给 `openPlatformPrint`。
 
+## 固定体验入口与历史版本
+
+| 用途 | 地址与边界 |
+|---|---|
+| 当前公开体验 | `{可信ApiBase}/micro-app/{tenantLower}/{权威AppKey}/index.html`；租户取当前连接 OsClient 小写，直接返回已提交 HTML，加载后地址栏不跳到 typed v3、CDN/NAS 或版本目录 |
+| 显式历史体验 | `{可信FileServer}/{tenantLower}/micro-app/{AppKey}/{exactPublishedVersion}/index.html`；使用已回读版本记录的实际已发布 URL，保留 FileServer 自有路径前缀，不从数字 `CurrentVersion` 推算 `AppVersion` |
+| 内部发布解析 | `/micro-app/v3/tenants/.../kinds/runtime/apps/.../assets/...` 与 `StableResolverPath`；属于发布/资产协议，不作为用户当前体验链接，不按 HDFS Key 拼 FileServer |
+| 平台菜单 | `/micro-app/{OsClient}/{MsKey}/{RoutePath}`；属于登录宿主导航，不能与独立 HTML 入口或历史构建版本混用 |
+
+公有桶的固定根与版本目录继续作为发布投影。数据库完成态的相对 `PreviewUrl/PublicPublishPath` 保留原值，由展示 consumer 转成公开固定入口，不通过批量改表统一 URL。固定入口 HTML 引用的清单内资产仍可独立经 CDN/NAS 分流。
+
+历史目录必须已有完整清单与原始字节验证；对象缺失或摘要不符时报告未恢复，不能覆盖成当前版本或宣称可回滚。现有 `/{version}/...` 短 API 和 `?version=` 不能作为通用 V3 历史读取协议。用户显式选择的历史地址、签名地址与私有应用保留原访问语义，不规范化成 current，也不为获得公开入口改变权限。
+
+验收分别直接访问当前固定入口、精确历史入口及其 JS/CSS：当前入口 GET/HEAD 不应产生顶层 Location 跳转，实际浏览器最终地址仍为固定入口；历史版本核对其实际版本与文件摘要，不能只验证当前版本或数字版本字段。
+
 ## 版本与回滚
 
 缺少 `mci_app_stream_gate_transition` 或发布门禁列/索引时，更新目标租户的应用商城责任包，并从现有“升级租户数据库”入口核验责任包安装。安装完成后回读物理表、列及唯一索引，再重新冻结发布基线；不要执行已退役 Upgrade25 或手动 reset 发布锁/指针。CAS 冲突应重新读取当前版本和源码清单，不能通过清空 Storage 预期值强制覆盖。

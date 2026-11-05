@@ -45,3 +45,13 @@ test('migrates only unsigned official public aliases and preserves signed or ten
     'https://tenant.example/a.png', 'data:image/png;base64,aA==', 'blob:https://tenant.example/123'
   ]) assert.equal(resolveUploadedResourceUrl(url, runtime), url)
 })
+
+test('固定应用 API 入口及资源相对路径使用 API 基址，CDN 对象键仍走 FileServer', () => {
+  for (const path of ['/micro-app/itdos/demo/index.html', '/micro-app/itdos/demo/assets/cover.png']) {
+    assert.equal(resolveUploadedResourceUrl(path, runtime), runtime.apiBase + path)
+    assert.equal(resolveUploadedResourceUrl(path.slice(1), { ...runtime, apiBase: 'https://api.microi.net/gateway' }),
+      'https://api.microi.net/gateway' + path)
+  }
+  assert.equal(resolveUploadedResourceUrl('/itdos/micro-app/demo/v1.2.3/index.html', runtime),
+    runtime.fileServer + '/itdos/micro-app/demo/v1.2.3/index.html')
+})

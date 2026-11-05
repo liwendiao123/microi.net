@@ -336,9 +336,10 @@ staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本�
 ## 版本与回滚
 
 - 版本号单调递增，保存变更清单和前后哈希。
-- 官方 Web、UniApp、MicroService 体验路径统一为公有桶对象键 `/{OsClient小写}/micro-app/{AppKey}/index.html`，通过 `https://static.itdos.com` 访问；`/{OsClient小写}/micro-app/{AppKey}/{Version}/index.html` 及同目录资源是不可变历史版本。私有桶按同样相对目录保存最新版与各历史版本的源码；编译包没有源码时明确记为 `NotIncluded`。v3 的 `microi/application-assets/v3/...` 仍可作为内部校验源，但 `/micro-app/v3/tenants/...` API resolver 和旧 `ai-app-publish` 不再作为官方商城体验链接。
-- 发布顺序为完整上传并验证版本目录、复制私有源码快照、提升固定根的非入口资源、最后提升固定 `index.html`。CDN 对所有被覆写的固定路径做精确刷新并回读任务 `Complete`，再从 `static.itdos.com` 回读入口及引用资源，最后更新 `sys_microistore.PreviewUrl/PublicPublishPath`；任一步失败保留旧商城入口并进入可恢复状态。跨版本重发不得覆写历史目录的不同内容。官网列表、详情、二维码和“立即体验”只能展示固定根的 CDN URL，不带版本、请求指纹或缓存绕过参数。
-- v3 数据库中的 `PreviewUrl/PublicPublishPath` 可以保存以 `/` 开头的对象路径，完成态检查依赖此相对值；官网接口和商城工作台使用租户 `FileServer` 生成完整 CDN 体验 URL。展示层修复不得直接改写 v3 记录为绝对 URL。
+- 当前公开 Web、UniApp、MicroService 的体验入口统一为 `{可信ApiBase}/micro-app/{tenantLower}/{权威AppKey}/index.html`，租户段取当前可信连接 OsClient 小写；入口直接返回已提交 HTML，地址栏不顶层 30x 跳到 typed v3、CDN/NAS 或版本目录。公开性、应用类型与 AppKey 取同源权威记录；已安装应用取目标租户记录，不按源商城或显示名称猜身份。公有桶固定根 `/{tenantLower}/micro-app/{AppKey}/index.html` 仍是 CDN 投影，不作为当前体验链接；内部 `/micro-app/v3/tenants/...` 与原始 `microi/application-assets/v3/...` 校验对象也不作为用户当前入口。
+- 历史预览只用已回读版本的实际 `{可信FileServer}/{tenantLower}/micro-app/{AppKey}/{exactPublishedVersion}/index.html`，保留 FileServer 的路径前缀。不能从数字 `CurrentVersion` 推算 `AppVersion`，不能宣称旧 `/{version}/...` 短 API 或 `?version=` 支持通用 V3 历史。签名 URL、显式历史和私有/未知公开性保持原访问语义，不改成 current。私有桶仍保存各版本源码；编译包没有源码时明确记为 `NotIncluded`。已验证历史目录不得覆写成不同字节，缺失时报告未恢复。
+- 发布顺序仍为完整上传并验证版本目录、复制私有源码快照、提升固定根的非入口资源、最后提升固定 `index.html`。适用的 CDN 精确刷新完成并回读入口及引用资源后，才提交 `sys_microistore.PreviewUrl/PublicPublishPath`；任一步失败保留旧商城入口并进入可恢复状态。官网列表、详情、二维码和“立即体验”在展示层使用 API 固定入口，不带版本、请求指纹或缓存绕过参数；清单内 JS/CSS/图片可按原规则分流到 CDN/NAS。
+- v3 数据库中的 `PreviewUrl/PublicPublishPath` 继续保留以 `/` 开头的对象路径，完成态检查依赖此相对值；`StableResolverPath` 保留 typed v3 内部协议。官网接口和商城工作台只转换已确认公开的当前体验 URL，不直接改写 v3 记录、历史快照或安装身份。
 - 官方 CDN 凭据按当前租户系统设置 `Integration.Cdn.Aliyun.*`、`Integration.Dns.Aliyun.*`、历史 SaaS `AlidnsKeyId/AlidnsKeySecret` 顺序读取；半配置失败关闭，不静默跳过刷新。阿里云可能把并发 URL 合并为同一任务号，需等待该任务返回的全部 URL 完成并按原始字节哈希回读。批量迁移应按每日刷新配额限速或分日执行。
 - 旧版对象若已丢失，只能从商城编译包、仍可访问的当前体验路由或本地归档取得逐文件匹配冻结清单的原始字节后补齐；哈希或长度不符时拒绝写入。历史版本无法恢复时保留原版本记录和链接并列出待补清单，可独立迁移已完整校验的当前版本，但不得把未恢复的历史目录标为已归档。
 - stage 前回读并冻结应用的 `CurrentVersion + AppVersion`；finalize 必须同时传 `ExpectedCurrentVersion + ExpectedAppVersion`，在以不可变 AppId 加锁后再次 compare-and-set。缺失前置条件、AppId/AppKey 漂移或旧请求晚到一律失败关闭；重新发布必须重新盘点，不能静默回退。
@@ -353,9 +354,9 @@ staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本�
 - [ ] 同一包重复安装无重复表/字段/菜单/任务
 - [ ] 客户自定义 V8 与非包拥有配置保持不变
 - [ ] 源码包、构建包、Manifest 和数据库版本一致且哈希可核
-- [ ] 无版本号根入口与当前商城版本一致，历史版本 URL 仍可独立访问
+- [ ] API 固定入口返回当前已提交版本且加载后地址栏不跳到 typed v3、CDN/NAS 或版本目录；已回读的精确历史 CDN URL 独立验证，不用当前版本替代
 - [ ] 安装到不同 ApiBase/OsClient 后，入口 HTML 使用目标租户上下文且分享 URL 无运行参数
-- [ ] Web/UniApp 安装后的 `PreviewUrl` 使用目标租户 `FileServer + 真实对象 Key`，不含 OSS/S3 内网域名或临时签名；即使发布包漏选菜单，也会幂等生成可直接在线使用的 Iframe 入口，已有入口则重绑到目标租户地址
+- [ ] Web/UniApp 安装后的内部 `PreviewUrl` 保留原协议及目标租户绑定，已确认公开的当前体验由展示层转为目标租户 API 固定入口，不含 OSS/S3 内网域名或临时签名；即使发布包漏选菜单，也会幂等生成可直接在线使用的 Iframe 入口，已有入口则重绑到目标租户地址
 - [ ] 只更新菜单/说明/声明式资源且复用旧运行时的版本，`sys_microistore.AppVersion` 跟随安装包版本，运行版本表保留真实构建版本；商城安装状态不能因两种版本合同合法分离而显示异常
 - [ ] 中断/重启后可恢复，两个节点不会重复副作用
 - [ ] 普通角色不能安装、升级、卸载或读取私有源码

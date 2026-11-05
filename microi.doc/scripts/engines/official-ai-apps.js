@@ -1,7 +1,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: official_ai_apps
- * Version: v1.6.6
+ * Version: v1.6.7
  * Function:
  * - 官网匿名读取公开已发布AI应用；保留推荐优先、分类约束、自然语言搜索与精确详情；官方无时区日期按UTC+08与显式ISO偏移统一到UTC，按有效AppUpdateTime与UpdateTime较新值排序、CreateTime兜底并以Id稳定分页，不修改历史日期。
  */
@@ -119,7 +119,7 @@ function publicUrl(path, fallback) {
   if (!filePath) return backup;
   var fileServer = trim(V8.SysConfig && V8.SysConfig.FileServer).replace(/\/+$/, "");
   if (/^https?:\/\//i.test(filePath)) return filePath;
-  // CDN 固定入口保存在商城中可以是对象路径，但官网体验地址必须是静态域名绝对 URL。
+  // 保留已提交投影的原地址语义；当前公开体验由展示层依据权威应用身份转为 API 固定入口。
   if (/^\/[a-z0-9_-]+\/micro-app\/[a-z0-9_-]+\/(?:v\d+\.\d+\.\d+\/)?index\.html$/i.test(filePath))
     return fileServer ? fileServer + filePath : backup;
   if (filePath.charAt(0) === "/") return filePath;
@@ -360,6 +360,10 @@ function normalizePublicApp(app) {
   return {
     Id: text(app.Id),
     AppKey: text(app.AppKey || app.AppId),
+    // 只有已通过上方公开/发布筛选的记录才能输出公开事实；来源只取宿主租户，不信任行或请求自报。
+    IsPublic: 1,
+    OsClient: text(V8.OsClient),
+    SourceTenant: text(V8.OsClient),
     AppName: text(app.AppName || app.Name),
     Description: text(app.Description || app.AppDetail),
     AppDetail: text(app.AppDetail || app.Description),

@@ -15,7 +15,7 @@
   "platformPackageOwner": null,
   "platformPackageReason": "官网专用引擎不在当前官方Platform商城母版选集中，不得加入客户平台应用包。",
   "engines": [
-    { "apiEngineKey": "official_ai_apps", "file": "official-ai-apps.js", "version": "v1.6.6", "bytes": 26742, "sha256": "4db4e5d2e899465fa442d699ec88aeae70d142ff21efbbaf4fe8df6f76f962e5" },
+    { "apiEngineKey": "official_ai_apps", "file": "official-ai-apps.js", "version": "v1.6.7", "bytes": 26979, "sha256": "e46b181eaf3841f46a2c4e97713b6797ac290eb4f1b3ca1fe1e592dabca87d61" },
     { "apiEngineKey": "official_marketplace_app_open", "file": "official-marketplace-app-open.js", "version": "v1.1.0", "bytes": 2385, "sha256": "4bed7fa665bb116343130c0a6416a59025442a60100a6837ddc49f37a35f0aa3" },
     { "apiEngineKey": "official_ai_app_favorite", "file": "official-ai-app-favorite.js", "version": "v1.0.3", "bytes": 6608, "sha256": "9ce6d3f3a96b19ac4fef0a63342d704bf5ed68463ebd5e23c14184b26d866a89" }
   ]
