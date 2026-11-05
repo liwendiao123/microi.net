@@ -54,8 +54,10 @@ export function presentTrackingCanvas(canvas,frame,packet){
 }
 
 /** @param {{createRequest:()=>((path:string, options:any)=>Promise<any>),capture:()=>Promise<any>,present:(frame:any,result:any)=>void,clear:()=>void,onState?:(state:any)=>void,hash?:(text:string)=>Promise<string>,now?:()=>number,delay?:(ms:number)=>Promise<any>,timeoutMs?:number}} options */
-function createSingleFrameTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=5500}){
+function createSingleFrameTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=5500,minimumCaptureIntervalMs=200}){
  let desired=null,worker=null,controller=null,activeFrame=null,epoch=0,closed=false;
+ const interval=()=>Math.max(minimumCaptureIntervalMs,Math.min(3200,200*2**(desired?.failures||0)));
+ const emitState=(status,extra={})=>onState({status,captureIntervalMs:interval(),...extra});
  const released=new WeakSet();
  function release(frame){if(frame&&!released.has(frame)){released.add(frame);frame.close?.();}}
  function stop(){epoch++;desired=null;controller?.abort();release(activeFrame);activeFrame=null;clear();onState({status:'Idle'});}
@@ -71,26 +73,26 @@ function createSingleFrameTracking({createRequest,capture,present,clear,onState=
    const state=desired,startAt=now(),live=()=>desired===state&&state.epoch===epoch&&!closed;
    let frame=null,timer,timedOut=false;
    // 即使移动浏览器的JPEG回调挂起，也按时撤销旧画面；不再启动第二次采样堆积图片。
-   const watchdog=setTimeout(()=>{timedOut=true;if(live()){controller?.abort();clear();onState({status:'Unavailable'});}},timeoutMs);
+   const watchdog=setTimeout(()=>{timedOut=true;if(live()){controller?.abort();clear();emitState('Unavailable');}},timeoutMs);
    try{
     frame=await capture();if(!live())continue;activeFrame=frame;
     if(timedOut)throw Error('跟踪图像准备超时');
-    if(!frame){clear();onState({status:'Waiting'});continue;}
+    if(!frame){clear();emitState('Waiting');continue;}
     if(!Number.isFinite(frame.time)||frame.time<0||frame.time<=state.lastTime||typeof frame.image!=='string'||frame.image.length>1024*1024||!Number.isInteger(frame.width)||!Number.isInteger(frame.height)||Math.min(frame.width,frame.height)<16||Math.max(frame.width,frame.height)>1280||frame.width*frame.height>921600)throw Error('跟踪采样帧无效');
     const digest=await hash(frame.image);if(!live())continue;
     if(timedOut)throw Error('跟踪图像准备超时');
     const sequence=++state.sequence;state.lastTime=frame.time;const abort=new AbortController();controller=abort;
-    onState({status:'Running'});
+    emitState('Running');
     const expired=new Promise((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(Error('跟踪回执超时'));},timeoutMs);});
     const result=await Promise.race([state.request('/tracking-frames',{method:'POST',signal:abort.signal,body:JSON.stringify({session:state.scope.session,source:state.scope.source,generation:state.scope.generation,sequence,time:frame.time,image:frame.image})}),expired]);
     if(!live())continue;
     if(timedOut||now()-startAt>timeoutMs)throw Error('跟踪回执已超过原帧等待期限');
     const packet=validateTrackingFrame(result,state.scope,frame,sequence,digest);
-    present(frame,packet);onState({status:'Ready',elapsedMs:packet.elapsedMs,time:packet.time});state.failures=0;
-   }catch(error){if(live()){clear();state.failures=Math.min(4,state.failures+1);onState({status:'Unavailable'});}}
+    present(frame,packet);state.failures=0;onState({status:'Ready',captureIntervalMs:interval(),elapsedMs:packet.elapsedMs,time:packet.time});
+   }catch(error){if(live()){clear();state.failures=Math.min(4,state.failures+1);onState({status:'Unavailable',captureIntervalMs:interval()});}}
    finally{
     clearTimeout(timer);clearTimeout(watchdog);release(frame);if(activeFrame===frame)activeFrame=null;controller=null;
-    if(live())await delay(Math.max(0,Math.min(3200,200*2**state.failures)-(now()-startAt)));
+    if(live())await delay(Math.max(0,interval()-(now()-startAt)));
    }
   }
  }
@@ -113,8 +115,8 @@ function createBatchBudget(){
 }
 
 // 处理吞吐与图像采样分别限速；只保存四次数字耗时，不缓存图片或把慢回执算成有效历史。
-function createCaptureCadence(){
- let interval=200,fastSuccesses=0,httpPerFrameMs=null,captureWorkMs=0,capturePtsGapMs=null;
+function createCaptureCadence(minimumCaptureIntervalMs){
+ let interval=minimumCaptureIntervalMs,fastSuccesses=0,httpPerFrameMs=null,captureWorkMs=0,capturePtsGapMs=null;
  const costs=[];
  const congestion=(slots,ready)=>slots>=8||ready>=4?500:slots>=6||ready>=3?400:200;
  return {
@@ -123,7 +125,7 @@ function createCaptureCadence(){
   failed(){interval=500;fastSuccesses=0;},
   accept(roundTripMs,frames,slots,ready){
    httpPerFrameMs=Math.max(0,roundTripMs)/frames;costs.push(httpPerFrameMs);if(costs.length>4)costs.shift();
-   const target=Math.max(200,Math.min(500,Math.ceil(Math.max(...costs)*1.1)),congestion(slots,ready));
+   const target=Math.max(minimumCaptureIntervalMs,Math.min(500,Math.ceil(Math.max(...costs)*1.1)),congestion(slots,ready));
    if(target>=interval){interval=target;fastSuccesses=0;}
    else if(slots<=3&&ready<=1&&++fastSuccesses>=3){interval=Math.max(target,interval-50);fastSuccesses=0;}
    else if(slots>3||ready>1)fastSuccesses=0;
@@ -132,7 +134,7 @@ function createCaptureCadence(){
 }
 
 // 十个槽覆盖采集中、待发、在途与待显示；不能把三个队列各自限十张而实际持有三十张。
-function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=7500,captureDelay=delay,playDelay=delay}){
+function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>{},hash=sha256,now=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=7500,captureDelay=delay,playDelay=delay,minimumCaptureIntervalMs=200}){
  let desired=null,closed=false,captureWorker=null,requestWorker=null,playWorker=null;
  const waits=new Set(),notify=()=>{for(const resolve of waits)resolve();waits.clear();},wait=()=>new Promise(resolve=>waits.add(resolve));
  const live=(s,revision=s.revision)=>desired===s&&!closed&&revision===s.revision;
@@ -173,7 +175,7 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
  function start(scope){
   stop();if(closed)throw Error('跟踪画面已关闭');
   if(!scope||!['session','source'].every(k=>typeof scope[k]==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(scope[k]))||!Number.isInteger(scope.generation)||scope.generation<1||typeof scope.model!=='string'||!scope.model||(!hex(scope.modelSha256,64)||expectedAlgorithm(scope.algorithm)===null))throw Error('跟踪会话绑定无效');
-  desired={scope:{...Object.fromEntries(['session','source','generation','model','modelSha256'].map(k=>[k,scope[k]])),algorithm:expectedAlgorithm(scope.algorithm)},request:createRequest(),revision:0,sequence:0,lastCaptured:-1,lastSent:-1,lastSentSequence:0,lastPlayed:null,lastPaintAt:0,paintTimer:null,paintVersion:0,playingEntry:null,slots:new Set(),queue:[],ready:[],discontinuity:true,pendingCaptureGap:false,dropped:0,deadlineDropped:0,admissionReserveMs:null,admissionProbe:false,failures:0,abort:null,budget:createBatchBudget(),cadence:createCaptureCadence(),status:'Waiting'};
+  desired={scope:{...Object.fromEntries(['session','source','generation','model','modelSha256'].map(k=>[k,scope[k]])),algorithm:expectedAlgorithm(scope.algorithm)},request:createRequest(),revision:0,sequence:0,lastCaptured:-1,lastSent:-1,lastSentSequence:0,lastPlayed:null,lastPaintAt:0,paintTimer:null,paintVersion:0,playingEntry:null,slots:new Set(),queue:[],ready:[],discontinuity:true,pendingCaptureGap:false,dropped:0,deadlineDropped:0,admissionReserveMs:null,admissionProbe:false,failures:0,abort:null,budget:createBatchBudget(),cadence:createCaptureCadence(minimumCaptureIntervalMs),status:'Waiting'};
   launch();notify();
  }
  function launch(){
@@ -222,7 +224,7 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
     // 先完整验证整批，再允许一帧进入显示队列；部分正确不能掩盖后续错帧。
     const packets=result.frames.map((packet,index)=>validateTrackingFrame(packet,s.scope,batch[index].frame,batch[index].sequence,batch[index].digest));
     batch.forEach((entry,index)=>{entry.packet=packets[index];entry.resetPlayout=index===0&&discontinuity;s.ready.push(entry);});accepted=true;s.failures=0;const roundTripMs=Math.max(0,now()-started);s.budget.accept(packets,roundTripMs);s.cadence.accept(roundTripMs,batch.length,s.slots.size,s.ready.length);notify();
-   }catch{if(live(s,revision)){fail(s);await delay(Math.min(3200,200*2**s.failures));}}
+   }catch{if(live(s,revision)){fail(s);await delay(Math.max(minimumCaptureIntervalMs,Math.min(3200,200*2**s.failures)));}}
    finally{
     clearTimeout(timer);if(s.abort===controller)s.abort=null;if(!accepted)for(const entry of batch)release(s,entry);
     // AbortSignal只是取消请求；底层尚未settle时不准入下一HTTP，画面和bitmap已先行释放。
@@ -254,7 +256,9 @@ function createBatchTracking({createRequest,capture,present,clear,onState=(_s)=>
 
 /** 原单帧协议继续兼容；只有能力明确声明的节点才进入有界批通道。 */
 export function createServerTracking(options){
- const single=createSingleFrameTracking(options),batch=createBatchTracking(options);let active=single;
+ const minimumCaptureIntervalMs=options.minimumCaptureIntervalMs??200;
+ if(!Number.isInteger(minimumCaptureIntervalMs)||minimumCaptureIntervalMs<200||minimumCaptureIntervalMs>500)throw Error('跟踪采集间隔无效');
+ const configured={...options,minimumCaptureIntervalMs},single=createSingleFrameTracking(configured),batch=createBatchTracking(configured);let active=single;
  return {start(scope){active.stop();active=scope?.batch===true?batch:single;active.start(scope);},stop(){active.stop();},close(){single.close();batch.close();}};
 }
 

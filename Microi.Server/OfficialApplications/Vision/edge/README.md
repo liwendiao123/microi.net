@@ -222,3 +222,9 @@ NAS逐模型诊断的YuNet约63–70ms不含鉴权网络或与RF并发，RF单�
 模型配置`file_frame_person_model`仅接受固定1280完整80类派生权重：35,897,058字节，SHA-256 `b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110`。旧`current_person_model`仍是640契约。YuNet同帧只定位脸，返回faceKnown，不提取身份模板；手机只接展示JPEG和归一化框。文件、BGR像素与展示JPEG原字节分别散列。此增量不在已发布RC2内，不能把新键加进旧启动器或仅凭nodeVersion判断就绪。
 
 原帧显示不调用Process/CaptureFaces/Review，不写Revision、考勤或身份。旧正式分析独立运行，显示页面按实际绘制PTS回读投影；Unknown不变无人或正常。File慢CPU时按分析后的源时刻慢放，Camera/Live保持原v5；本通道不证明WebRTC原流、NAS吞吐、手机温控或90%准确率。
+
+## 可选独立人员模型层
+
+`Dockerfile.bundled`配合受控构建器和`bundled-models.lock.json`，把C5/640及b043/1280固定ONNX放入 `/opt/microi-vision/models`。源码只保存登记、来源和完整许可通知，权重从已核本机原字节复制到独立构建上下文；不进Git/NuGet/浏览器包，不在运行时下载。`bundled_models`默认为auto，仅在固定文件存在且大小/SHA与无链接检查通过时回退；显式路径优先，disabled关闭默认选择，JSON null沿旧launch语义省略。
+
+模型目录可遍历、权重只读；不能对整个COPY目录设置0444使UID10001读不到模型。实际镜像须检/app闭包、/opt精确模型/通知、普通UID读写边界及真实模型加载。通用无模型镜像保留原未就绪行为；该候选不证明NAS升级、行为能力或90%精度，不自动移动CPU标签。

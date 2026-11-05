@@ -1,0 +1,10 @@
+# 模型与源码分层；调用方必须固定并核验已验收CPU依赖镜像摘要。
+ARG CPU_IMAGE
+FROM ${CPU_IMAGE}
+COPY runtime/ /app/
+# 先以root创建可遍历但不可写的目录；COPY --chmod也会影响隐式创建的目录。
+USER 0:0
+RUN mkdir -p /opt/microi-vision/models && chmod 0555 /opt/microi-vision/models
+USER 10001:10001
+# 仅复制构建器按注册清单验证过的激活权重及完整许可通知，不含配置/密钥/录像。
+COPY --chown=0:0 --chmod=0444 models/*.onnx models/NOTICE.txt /opt/microi-vision/models/

@@ -12,9 +12,9 @@ function packet(request,overrides={}){
  const value={protocol:TRACKING_PROTOCOL,action:'TrackCurrentFrame',displayOnly:true,algorithm:'OpenCV-KCF+initial-appearance/1',model:MODEL,modelSha256:SHA,faceModel:'opencv-yunet-2023mar+face-location-v1',owner:'fixture-owner',tenant:'fixture-tenant',session:request.session,source:request.source,generation:request.generation,sequence:request.sequence,time:request.time,imageSha256:SHA,pixelSha256:PIXEL,frameId:'e'.repeat(32),width:320,height:240,valid:true,personCountKnown:true,faceCountKnown:true,elapsedMs:12,people:[row('person',{anchor:{...row().anchor,sequence:request.sequence,time:request.time}})],faces:[],...overrides};
  return {...value,observation:JSON.stringify(value),signature:'A'.repeat(43)+'='};
 }
-function harness({request=async(_path,options)=>packet(JSON.parse(options.body)),frames=[frame()],timeoutMs=5500}={}){
+function harness({request=async(_path,options)=>packet(JSON.parse(options.body)),frames=[frame()],timeoutMs=5500,minimumCaptureIntervalMs=200}={}){
  const calls=[],shown=[],states=[],waits=[],captured=[],clears=[];
- const tracker=createServerTracking({createRequest:()=>async(path,options)=>{calls.push({path,options});return request(path,options);},capture:async()=>{const f=frames.shift()??null;if(f)captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closedAtPresentation:f.closed}),clear:()=>clears.push(true),onState:s=>states.push(s),hash:async()=>SHA,now:()=>0,delay:ms=>{const next=deferred();waits.push({ms,...next});return next.promise;},timeoutMs});
+ const tracker=createServerTracking({minimumCaptureIntervalMs,createRequest:()=>async(path,options)=>{calls.push({path,options});return request(path,options);},capture:async()=>{const f=frames.shift()??null;if(f)captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closedAtPresentation:f.closed}),clear:()=>clears.push(true),onState:s=>states.push(s),hash:async()=>SHA,now:()=>0,delay:ms=>{const next=deferred();waits.push({ms,...next});return next.promise;},timeoutMs});
  return {tracker,calls,shown,states,waits,captured,clears,async close(){tracker.close();for(const item of waits)item.resolve();await flush();}};
 }
 
@@ -137,13 +137,58 @@ test('mobile Image fallback revokes its object URL on success and decode failure
 });
 
 function batchPacket(body,change={}){return {protocol:TRACKING_BATCH_PROTOCOL,displayOnly:true,session:body.session,source:body.source,generation:body.generation,frames:body.frames.map(f=>packet({...body,...f})),...change};}
-function batchHarness({captureGate=null,timeoutMs=7500,frameFactory=null}={}){
+function batchHarness({captureGate=null,timeoutMs=7500,frameFactory=null,minimumCaptureIntervalMs=200}={}){
  let clock=0,time=0,liveImages=0,peak=0,clears=0;const calls=[],captured=[],shown=[],states=[],captureWaits=[],playWaits=[],retryWaits=[];
  const waitInto=(list,ms)=>{const gate=deferred();list.push({ms,...gate});return gate.promise;};
- const tracker=createServerTracking({createRequest:()=>async(path,options)=>{const gate=deferred();calls.push({path,options,body:JSON.parse(options.body),...gate});return gate.promise;},capture:async()=>{if(captureGate)await captureGate.promise;const f=frameFactory?frameFactory(captured.length):frame(+(time+=.2).toFixed(3));if(!f)return null;const close=f.close.bind(f);f.close=()=>{close();liveImages--;};liveImages++;peak=Math.max(peak,liveImages);captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closed:f.closed}),clear(){clears++;},onState:s=>states.push(s),hash:async()=>SHA,now:()=>clock,timeoutMs,captureDelay:ms=>waitInto(captureWaits,ms),playDelay:ms=>waitInto(playWaits,ms),delay:ms=>waitInto(retryWaits,ms)});
+ const tracker=createServerTracking({minimumCaptureIntervalMs,createRequest:()=>async(path,options)=>{const gate=deferred();calls.push({path,options,body:JSON.parse(options.body),...gate});return gate.promise;},capture:async()=>{if(captureGate)await captureGate.promise;const f=frameFactory?frameFactory(captured.length):frame(+(time+=minimumCaptureIntervalMs/1000).toFixed(3));if(!f)return null;const close=f.close.bind(f);f.close=()=>{close();liveImages--;};liveImages++;peak=Math.max(peak,liveImages);captured.push(f);return f;},present:(f,p)=>shown.push({frame:f,packet:p,closed:f.closed}),clear(){clears++;},onState:s=>states.push(s),hash:async()=>SHA,now:()=>clock,timeoutMs,captureDelay:ms=>waitInto(captureWaits,ms),playDelay:ms=>waitInto(playWaits,ms),delay:ms=>waitInto(retryWaits,ms)});
  const resolve=(entry)=>{if(!entry||entry.done)return;entry.done=true;entry.resolve();};
- return {tracker,calls,captured,shown,states,captureWaits,playWaits,retryWaits,get clears(){return clears;},get peak(){return peak;},get liveImages(){return liveImages;},advance(ms){clock+=ms;},async captureNext(){clock+=200;resolve(captureWaits.find(x=>!x.done));await flush();},async playNext(){clock+=200;resolve(playWaits.find(x=>!x.done));await flush();},async reply(index,change){const call=calls[index];call.resolve(batchPacket(call.body,change));await flush();},async close(){tracker.close();captureGate?.resolve();for(const x of [...captureWaits,...playWaits,...retryWaits])resolve(x);for(const x of calls)x.resolve(batchPacket(x.body));await flush();}};
+ return {tracker,calls,captured,shown,states,captureWaits,playWaits,retryWaits,get clears(){return clears;},get peak(){return peak;},get liveImages(){return liveImages;},advance(ms){clock+=ms;},async captureNext(){clock+=minimumCaptureIntervalMs;resolve(captureWaits.find(x=>!x.done));await flush();},async playNext(){clock+=minimumCaptureIntervalMs;resolve(playWaits.find(x=>!x.done));await flush();},async reply(index,change){const call=calls[index];call.resolve(batchPacket(call.body,change));await flush();},async close(){tracker.close();captureGate?.resolve();for(const x of [...captureWaits,...playWaits,...retryWaits])resolve(x);for(const x of calls)x.resolve(batchPacket(x.body));await flush();}};
 }
+
+test('configured cadence rejects invalid floors instead of bypassing the desktop or mobile limits',()=>{
+ for(const minimumCaptureIntervalMs of [0,199,501,NaN,'500',200.5])assert.throws(()=>createServerTracking({minimumCaptureIntervalMs}),/采集间隔/);
+});
+
+test('legacy single-frame phones keep a 500ms floor after failure, successful recovery and source restart',async()=>{
+ let attempts=0;const h=harness({minimumCaptureIntervalMs:500,frames:[frame(1),frame(2),frame(3)],request:async(_p,o)=>{if(++attempts===1)throw Error('offline');return packet(JSON.parse(o.body));}});
+ try{
+  h.tracker.start(scope);await flush();assert.equal(h.waits[0].ms,500);assert.equal(h.states.at(-1).captureIntervalMs,500);
+  h.waits[0].resolve();await flush();assert.equal(h.shown.length,1);assert.equal(h.waits[1].ms,500);assert.equal(h.states.at(-1).captureIntervalMs,500);
+  h.tracker.start({...scope,session:'mobile-restart',generation:2});h.waits[1].resolve();await flush();assert.equal(h.waits.at(-1).ms,500);
+  assert(h.states.filter(s=>s.captureIntervalMs!==undefined).every(s=>s.captureIntervalMs>=500));
+  assert(!JSON.parse(h.calls.at(-1).options.body).minimumCaptureIntervalMs,'The capture policy is not sent as a new server protocol field');
+ }finally{await h.close();}
+});
+
+test('mobile batch cold start, congestion and repeated fast recovery never sample faster than two per second',async()=>{
+ const h=batchHarness({minimumCaptureIntervalMs:500});try{
+  h.tracker.start({...scope,batch:true});await flush();assert.equal(h.captureWaits.at(-1).ms,500);
+  h.advance(800);await h.reply(0);
+  for(let i=1;i<=9;i++){await h.captureNext();h.advance(80);await h.reply(i);await h.playNext();}
+  assert(h.states.filter(s=>s.captureIntervalMs!==undefined).every(s=>s.captureIntervalMs===500));
+  assert(h.captureWaits.every(wait=>wait.ms===500));assert(h.peak<=10);
+  for(let i=0;i<9;i++)await h.captureNext();assert(h.peak<=10);assert.equal(h.captureWaits.at(-1).ms,500);
+  h.tracker.start({...scope,batch:true,session:'mobile-new-source',generation:2});await h.reply(10);await h.captureNext();assert.equal(h.captureWaits.at(-1).ms,500);
+ }finally{await h.close();assert.equal(h.liveImages,0);}
+});
+
+test('mobile batch transport failure retains the 500ms floor for capture and retry',async()=>{
+ const h=batchHarness({minimumCaptureIntervalMs:500});try{
+  h.tracker.start({...scope,batch:true});await flush();h.calls[0].reject(Error('offline'));await flush();
+  assert.equal(h.states.at(-1).captureIntervalMs,500);assert.equal(h.retryWaits.at(-1).ms,500);assert.equal(h.captureWaits.at(-1).ms,500);
+  h.retryWaits.at(-1).resolve();await flush();await h.captureNext();await h.reply(1);
+  assert(h.states.filter(s=>s.captureIntervalMs!==undefined).every(s=>s.captureIntervalMs>=500));
+ }finally{await h.close();assert.equal(h.liveImages,0);}
+});
+
+test('mobile slow-history probes retain two-per-second sampling and the original six-second expiry',async()=>{
+ const h=batchHarness({minimumCaptureIntervalMs:500});try{
+  h.tracker.start({...scope,batch:true});await flush();h.advance(5990);await h.reply(0);await h.captureNext();
+  assert.equal(h.states.at(-1).admissionProbe,true);assert.equal(h.states.at(-1).captureIntervalMs,500);assert.equal(h.states.at(-1).continuity,'Unknown');
+  const shown=h.shown.length;h.advance(6100);await h.reply(1);assert.equal(h.shown.length,shown);assert.equal(h.liveImages,0);
+  assert(h.states.filter(s=>s.captureIntervalMs!==undefined).every(s=>s.captureIntervalMs>=500));
+ }finally{await h.close();}
+});
 
 test('batch mode requires exact protocol and maxFrames; legacy capability cannot silently switch transport',()=>{
  assert(supportsTrackingBatch({serverTrackingBatchProtocol:TRACKING_BATCH_PROTOCOL,serverTrackingBatchMaxFrames:5}));

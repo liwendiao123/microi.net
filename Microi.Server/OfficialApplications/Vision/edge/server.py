@@ -24,6 +24,7 @@ from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
 from identity_pool import IdentityPool
+from builtin_models import optional_models
 from file_frame_detector import FileFrameDetector, PIPELINE as FILE_FRAME_PIPELINE, PIPELINE_HASH as FILE_FRAME_PIPELINE_HASH, MODEL as FILE_FRAME_MODEL, MODEL_SHA256 as FILE_FRAME_MODEL_SHA
 from file_frame_service import FileFrameService, PROTOCOL as FILE_FRAME_PROTOCOL
 from timeline_jobs import TimelineError
@@ -1095,15 +1096,15 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
     key=pathlib.Path(args.signing_key_file).read_text().strip()
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
     if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
     CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,behavior_mode=args.behavior_mode,provider=args.provider,encoder=args.encoder)
-    CONFIG['current_person_model']=pathlib.Path(args.current_person_model).resolve() if args.current_person_model else None
-    CONFIG['file_frame_person_model']=pathlib.Path(args.file_frame_person_model).resolve() if args.file_frame_person_model else None
+    CONFIG.update(optional,bundled_models=args.bundled_models)
     behavior_options(args.behavior_gpu_layers)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:

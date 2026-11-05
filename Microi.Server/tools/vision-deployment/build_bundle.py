@@ -25,7 +25,7 @@ def build(output, include_edge=False):
             'timeline_service.py', 'timeline_behavior.py', 'timeline_faces.py',
             'face_locations.py', 'models.lock.json', 'person_locations.py', 'current_behavior.py',
             'tracking.py', 'tracking_service.py', 'tracking_batch.py', 'identity_pool.py',
-            'file_frame_detector.py', 'file_frame_service.py',
+            'file_frame_detector.py', 'file_frame_service.py', 'builtin_models.py',
         ):
             sources['edge-source/' + name] = edge / name
     contents = {name: path.read_bytes() for name, path in sources.items()}

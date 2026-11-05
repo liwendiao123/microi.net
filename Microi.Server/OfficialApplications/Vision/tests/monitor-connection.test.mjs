@@ -53,7 +53,7 @@ test('native File auto-runs formal timeline separately, presents exact JPEG cloc
  }finally{p.close();await flush();}
 });
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,fileFrameAdapter,timerApi}={}){
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
  const ownedTimeout=(fn,delay)=>{const id=(timerApi?.setTimeout||setTimeout)(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
@@ -73,12 +73,20 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   if(name==='../file-frame-display.js'&&fileFrameAdapter)return {...module,createFileFrameDisplay:fileFrameAdapter}
   if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:(_makeCanvas,longEdge)=>module.createVisualSampler(canvasFactory,longEdge)}
   if(name==='../face-locations.js'&&canvasFactory)return {...module,createFaceFrameCapture:(_makeCanvas,longEdge)=>module.createFaceFrameCapture(canvasFactory,longEdge)}
-  return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:'iPhone'})}:module
- },window:{sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout:ownedClearTimeout,performance,console}
+  return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:mobile?'iPhone':'Windows'})}:module
+ },window:{matchMedia:query=>({matches:query==='(pointer: coarse)'&&coarsePointer}),sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout:ownedClearTimeout,performance,console}
  vm.runInNewContext(compiled,context,{filename:'MonitorPage.connection-test.js'})
  const state=scope.run(()=>context.exports.default.setup({context:{apiBase:'https://api.example.com',osClient:'iTdos'}},{expose(){}}))
  return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)ownedClearTimeout(id);timers.clear();scope.stop()}}
 }
+
+test('page reuses mobile device detection and coarse pointer for the two-per-second JPEG capture floor',()=>{
+ for(const [mobile,coarsePointer,expected] of [[true,false,500],[false,true,500],[false,false,200]]){
+  let interval;const p=page({mobile,coarsePointer,trackingAdapter:options=>{interval=options.minimumCaptureIntervalMs;return {start(){},stop(){},close(){}};}});
+  try{assert.equal(interval,expected);assert.equal(p.state.minimumCaptureIntervalMs,expected);assert.equal(p.state.source.value,mobile?'Camera':'File');}
+  finally{p.close();}
+ }
+});
 
 test('playing slider keeps the pointer draft while decoded frames update the playback clock',async()=>{
  const p=page();p.state.source.value='File';await flush()
@@ -600,7 +608,7 @@ test('actual new-capability page shows the submitted portrait canvas and disable
   assert.equal(p.state.trackingCanvas.value.dataset.presentedPts,'1.123456');assert.equal(p.state.trackingCanvas.value.dataset.presentedSequence,'1');assert.equal(p.state.trackingCanvas.value.dataset.presentedFramehash,packet.imageSha256);
   assert.equal(draws[0][0],surface);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.stationPresence.value,'待判断');
   assert.equal(p.state.overlayStyle.value.width,'281.25px');assert.equal(p.state.overlayStyle.value.height,'500px');assert.equal(p.state.svgSize.value.w,720);
-  const html=await p.render();assert.match(html,/server-tracking-stage/);assert.match(html,/采样上限 5 帧\/秒/);assert.match(html,/服务端当前原帧同步分析画面/);
+  const html=await p.render();assert.match(html,/server-tracking-stage/);assert.match(html,/500ms\/帧/);assert.doesNotMatch(html,/采样上限 5 帧\/秒/);assert.match(html,/服务端当前原帧同步分析画面/);assert.equal(callbacks.minimumCaptureIntervalMs,500);
   callbacks.onState({status:'Ready',captureIntervalMs:500,httpPerFrameMs:711,captureWorkMs:42,capturePtsGapMs:650,bufferedFrames:3,queuedFrames:1,readyFrames:0,continuity:'Unknown'});
   const slowHtml=await p.render();assert.match(slowHtml,/连续覆盖待判断/);assert.match(slowHtml,/data-capture-interval-ms="500"/);assert.match(slowHtml,/data-http-per-frame-ms="711"/);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.stationPresence.value,'待判断');
   p.state.onTrackingSeeking();assert.equal(p.state.trackingFrame.value,null);assert.equal(p.state.trackingCanvas.value.width,0);assert.deepEqual(p.state.trackingCanvas.value.dataset,{});

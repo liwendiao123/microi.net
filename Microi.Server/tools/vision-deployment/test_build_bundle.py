@@ -57,7 +57,7 @@ class BuildBundleTests(unittest.TestCase):
             source = build_bundle.HERE.parent.parent / 'OfficialApplications/Vision/edge'
             local_modules = {file.stem for file in source.glob('*.py')}
             runtime_modules = {name.removesuffix('.py') for name in edge if name.endswith('.py')}
-            self.assertEqual(len(runtime_modules), 21)
+            self.assertEqual(len(runtime_modules), 22)
             allowed = {line[1:] for line in edge['.dockerignore'].decode().splitlines()
                        if line.startswith('!')}
             for dockerfile in ('Dockerfile', 'Dockerfile.cuda'):
@@ -86,7 +86,7 @@ class BuildBundleTests(unittest.TestCase):
     def test_explicit_archive_has_only_reviewed_text_source_types(self):
         with tempfile.TemporaryDirectory(prefix='vision-bundle-test-', dir=build_bundle.HERE.parents[2] / '.tmp') as directory:
             contents = self.build(Path(directory) / 'source.zip')
-            self.assertEqual(len(contents), 31)
+            self.assertEqual(len(contents), 32)
             for name, raw in contents.items():
                 self.assertNotIn('..', Path(name).parts)
                 self.assertNotIn('private', Path(name).parts)
