@@ -13,8 +13,8 @@
           </view>
         </view>
         <view class="topbar-actions">
-          <view v-if="featureEnabled('scan')" class="icon-button" hover-class="icon-button--pressed" @tap="handleScan">
-            <image :src="xjyAssets.scan" mode="aspectFill" />
+          <view v-if="featureEnabled('scan')" class="icon-button icon-button--scan" hover-class="icon-button--pressed" @tap="handleScan">
+            <image :src="xjyAssets.scan" mode="aspectFit" />
           </view>
           <view v-if="featureEnabled('messages')" class="icon-button" hover-class="icon-button--pressed" @tap="goMessages">
             <image src="/static/tab-message.png" mode="aspectFit" />
@@ -138,7 +138,7 @@
               hover-class="module-item--pressed"
               @tap="openModule(item.key)"
             >
-              <view class="module-icon">
+              <view class="module-icon" :class="{ 'module-icon--scan': item.icon && item.icon === xjyAssets.scan }">
                 <image :src="item.icon" mode="aspectFit" />
                 <text v-if="item.badgeKey && summary.tasks" class="module-badge">{{ compactNumber(summary.tasks) }}</text>
               </view>
@@ -647,6 +647,11 @@ export default {
   border-radius: 6rpx;
 }
 
+.icon-button--scan image {
+  width: 46rpx;
+  height: 46rpx;
+}
+
 .icon-button--pressed {
   transform: scale(0.92);
 }
@@ -943,6 +948,11 @@ export default {
 .module-icon image {
   width: 58rpx;
   height: 58rpx;
+}
+
+.module-icon--scan image {
+  width: 64rpx;
+  height: 64rpx;
 }
 
 .module-name {
