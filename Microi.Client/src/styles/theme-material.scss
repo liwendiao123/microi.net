@@ -1,0 +1,93 @@
+/* 材质独立于主题配色：仅覆盖平台表面，打印、编辑器、媒体画布及微应用内部不透明化。 */
+html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) {
+    --mci-material-surface: rgba(248, 250, 252, .84);
+    --mci-material-overlay: rgba(255, 255, 255, .94);
+    --mci-material-border: rgba(148, 163, 184, .4);
+    --mci-material-blur: 8px;
+    --mci-material-saturation: 1.12;
+    --mci-material-edge: inset 0 1px 0 rgba(255, 255, 255, .7);
+
+    &[data-theme="dark"] {
+        --mci-material-surface: rgba(15, 23, 42, .88);
+        --mci-material-overlay: rgba(22, 32, 51, .96);
+        --mci-material-border: rgba(203, 213, 225, .24);
+        --mci-material-edge: inset 0 1px 0 rgba(255, 255, 255, .16);
+    }
+    &[data-mci-material="frosted"] {
+        --mci-material-blur: 24px;
+        --mci-material-saturation: 1.08;
+    }
+    &[data-mci-material="liquid"] {
+        --mci-material-blur: 14px;
+        --mci-material-saturation: 1.3;
+        --mci-material-edge: inset 0 1px 1px rgba(255, 255, 255, .65), inset 1px 0 0 rgba(255, 255, 255, .22), inset 0 -1px 1px rgba(15, 23, 42, .12);
+    }
+    #app-microi { isolation: isolate; background: transparent !important; }
+    .mci-material-backdrop {
+        position: fixed; inset: 0; z-index: -1; pointer-events: none;
+        background-color: var(--el-bg-color-page);
+        background-image: var(--mci-material-wallpaper, none);
+        background-position: center; background-size: cover; background-repeat: no-repeat;
+    }
+    // 没有壁纸时仍由真实主题染色构成低干扰的玻璃底景，不引入外部随机图片。
+    .mci-material-backdrop::after {
+        content: ''; position: absolute; inset: 0;
+        background: linear-gradient(125deg, color-mix(in srgb, var(--el-color-primary) 20%, transparent), transparent 48%, color-mix(in srgb, var(--el-color-primary) 12%, transparent));
+    }
+    body :is(.app-wrapper-microi, .main-container-microi, .app-main-microi, .classic-workspace, .pluginPage, .diy-table, .micro-app-host, .micro-app-dialog) { background-color: transparent !important; }
+    // iframe内部无法采样宿主壁纸，模糊放在宿主容器；子应用仅透明化自己的文档背景与面板。
+    body :is(.micro-app-host, .micro-app-dialog) { backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation)); }
+
+    // 只对少量壳层启用backdrop-filter，避免每个单元格重复建立GPU模糊层。
+    body :is(.navbar-microi, .sidebar-container-microi, .tags-view-container-microi, .module-presentation-header, .diy-form-section-nav, .el-dialog, .el-drawer, .el-popper:not(.is-dark), .mci-sidebar-compact-flyout) {
+        background: var(--mci-material-surface) !important;
+        border-color: var(--mci-material-border) !important;
+        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        box-shadow: var(--mci-material-edge), var(--mci-shadow-dropdown, 0 8px 28px rgba(15, 23, 42, .08));
+    }
+    // 菜单仍保留其主题色与配对前景；不能用白玻璃承接白色菜单文字。
+    body .sidebar-container-microi,
+    body .navbar-microi.navbar-microi--themed,
+    body .mci-sidebar-menu-popper,
+    body .mci-sidebar-compact-flyout {
+        --sidebar-hover-bg: var(--mci-material-menu-hover);
+        --sidebar-active-bg: var(--mci-material-menu-active);
+        --sidebar-parent-active-bg: var(--mci-material-menu-hover);
+        background: var(--mci-material-menu-surface, var(--sidebar-bg-color)) !important;
+    }
+    body .mci-sidebar-menu-popper .el-menu--popup { background: transparent !important; }
+    // 深色Tooltip自带白色前景，保留其成对实色，避免玻璃浅底承接白字。
+    body :is(.el-dialog, .el-drawer, .el-popper:not(.is-dark)) { --el-bg-color-overlay: var(--mci-material-overlay); }
+    body :is(.el-card, .mci-card, .module-metric-item, .module-mobile-card) { background-color: var(--mci-material-overlay) !important; border-color: var(--mci-material-border) !important; }
+    // 列表外卡片只是布局容器，避免它与每条记录卡片叠两层白底遮住壁纸；数据表自身仍有可读底色。
+    body .box-card-table-row-list { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+    body .el-table {
+        --el-table-bg-color: var(--mci-material-overlay);
+        --el-table-tr-bg-color: transparent;
+        --el-table-header-bg-color: var(--mci-material-overlay);
+    }
+    body :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner) { background-color: var(--mci-material-overlay); }
+    &[data-mci-disable-shadow="true"] { --mci-material-edge: 0 0 transparent; }
+    &[data-mci-disable-gradient="true"] .mci-material-backdrop::after { background-image: none; }
+}
+
+// 功能不可用/用户减少透明度时回到语义实色，不让透明背景降低阅读或焦点可见性。
+@mixin opaque-material {
+    html[data-mci-material] {
+        --mci-material-surface: var(--el-bg-color);
+        --mci-material-overlay: var(--el-bg-color);
+        --mci-material-blur: 0px;
+        body :is(.navbar-microi, .sidebar-container-microi, .tags-view-container-microi, .module-presentation-header, .diy-form-section-nav, .el-dialog, .el-drawer, .el-popper:not(.is-dark), .mci-sidebar-compact-flyout) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+        body :is(.micro-app-host, .micro-app-dialog) { backdrop-filter: none; background: var(--el-bg-color) !important; }
+        body .sidebar-container-microi, body .navbar-microi.navbar-microi--themed, body .mci-sidebar-menu-popper, body .mci-sidebar-compact-flyout { background: var(--mci-material-menu-solid, var(--sidebar-bg-color)) !important; }
+        .mci-material-backdrop { background-image: none; }
+        .mci-material-backdrop::after { display: none; }
+    }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { @include opaque-material; }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) { @include opaque-material; }
+@media print {
+    .mci-material-backdrop { display: none !important; }
+    html[data-mci-material] body :is(.el-dialog, .el-drawer, .el-card, .el-table) { backdrop-filter: none !important; background: white !important; }
+}

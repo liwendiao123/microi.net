@@ -1,6 +1,7 @@
 <template>
     <el-config-provider :locale="elementLocale">
         <div id="app-microi" :class="GetAppClass()">
+            <MciMaterialBackdrop />
             <router-view />
         </div>
         <MciFrameworkWatermark />
@@ -25,13 +26,14 @@ import {
 } from "@/utils/classic-shell-visibility.js";
 import ApiServiceUnavailable from "@/components/ApiServiceUnavailable/index.vue";
 import MciFrameworkWatermark from "@/components/MciFrameworkWatermark/index.vue";
+import MciMaterialBackdrop from "@/components/MciMaterialBackdrop/index.vue";
 import { isEmbeddedWebosWindowRuntime } from "@/utils/webos-embedded-runtime.js";
 import { applyFrameworkAppearance } from "@/utils/framework-appearance.js";
 // import drag from '@/views/form-engine/utils/dos.common';
 // import { DiyFormDialog, DiyChat } from "@/utils/microi.net.import";
 export default {
     name: "App",
-    components: { ElConfigProvider, ApiServiceUnavailable, MciFrameworkWatermark },
+    components: { ElConfigProvider, ApiServiceUnavailable, MciFrameworkWatermark, MciMaterialBackdrop },
     setup() {
         const diyStore = useDiyStore();
         const settingsStore = useSettingsStore();

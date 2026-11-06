@@ -104,8 +104,26 @@ html[data-mci-ui-density] body {
     .itdos-diy-form .el-form--label-right .el-form-item__label { margin-bottom: 0 !important; }
 }
 
+/* 模块PageTabs继承了旧导航额外5px留白；小密度移除重复间距，数量角标仍参与正常布局。 */
+html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) body {
+    .table-rowlist-tabs.mci-tabs--module > .el-tabs__header .el-tabs__nav {
+        padding-block: 0 !important;
+    }
+    .table-rowlist-tabs.mci-tabs--module > .el-tabs__header .el-tabs__item {
+        box-sizing: border-box;
+        height: calc(28px * var(--mci-ui-scale, 1)) !important;
+        min-height: calc(28px * var(--mci-ui-scale, 1)) !important;
+        padding-inline: calc(10px * var(--mci-ui-scale, 1));
+        line-height: 1.4 !important;
+    }
+}
+
 @media (max-width: 768px) {
     html[data-mci-ui-density] body .el-button:not(.is-text):not(.is-link) { min-height: var(--mci-touch-target, 44px); }
+    html[data-mci-ui-density] body .table-rowlist-tabs.mci-tabs--module > .el-tabs__header .el-tabs__item {
+        height: max(44px, var(--mci-touch-target, 44px)) !important;
+        min-height: max(44px, var(--mci-touch-target, 44px)) !important;
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {

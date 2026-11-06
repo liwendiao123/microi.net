@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "source": {
+    "profile": "microi_itdos_api_microi_net",
+    "appKey": "digital-human-live",
+    "storeVersion": "v0.4.3",
+    "packageSha256": "a2662328141acbe7b5491dfe9a8dffaf6d7cdbe2fb9ad4b6560c39c0c60bb54b"
+  },
+  "before": {
+    "Id": "01M3F1FH0V1V9J9132G84HPVM0",
+    "ParentId": "",
+    "Url": "/menu-1v9j9132",
+    "OpenType": "SecondMenu",
+    "ComponentPath": "/diy/diy-table-rowlist",
+    "DiyTableId": ""
+  },
+  "menus": [
+    {
+      "Id": "01M3GFY4T8445YSV92XDWZZFSH",
+      "Name": "数字人工作台",
+      "ParentId": "01M3F1FH0V1V9J9132G84HPVM0",
+      "Url": "/micro-app/digital-human-live",
+      "OpenType": "MicroService",
+      "ComponentPath": "/micro-app/host",
+      "IconClass": "Monitor",
+      "MicroServiceId": "01M3F176D37DX8H81P5ZK14FQD",
+      "MicroServicePageId": "mcimp-fd74ef64a5440d693dc670a046bdf1",
+      "MicroServiceRoutePath": "/",
+      "Display": 1,
+      "AppDisplay": 1
+    },
+    {
+      "Id": "01M3F1FK2ZS5NCW7R4F8V77S7N",
+      "Name": "直播测试记录",
+      "ParentId": "01M3F1FH0V1V9J9132G84HPVM0",
+      "Url": "/app-dhl-session",
+      "OpenType": "Diy",
+      "ComponentPath": "/diy/diy-table-rowlist",
+      "DiyTableId": "01M3F1F04H3NCZDPXDGMFG4RED",
+      "IconClass": "DataLine",
+      "Display": 1,
+      "AppDisplay": 1
+    },
+    {
+      "Id": "01M3F1FJEXNFS7GD474QKTX0ZF",
+      "Name": "问答知识",
+      "ParentId": "01M3F1FH0V1V9J9132G84HPVM0",
+      "Url": "/app-dhl-knowledge",
+      "OpenType": "Diy",
+      "ComponentPath": "/diy/diy-table-rowlist",
+      "DiyTableId": "01M3F1EYTX02JD4JFA0JRQ8N41",
+      "IconClass": "Reading",
+      "Display": 1,
+      "AppDisplay": 1
+    },
+    {
+      "Id": "01M3F1FHEH55QN8G70A0NGCB73",
+      "Name": "直播话术",
+      "ParentId": "01M3F1FH0V1V9J9132G84HPVM0",
+      "Url": "/app-dhl-script",
+      "OpenType": "Diy",
+      "ComponentPath": "/diy/diy-table-rowlist",
+      "DiyTableId": "01M3F1EX6JBN6TRR7D2W4ZS7CD",
+      "IconClass": "Document",
+      "Display": 1,
+      "AppDisplay": 1
+    },
+    {
+      "Id": "01M3F1FH0V1V9J9132G84HPVM0",
+      "Name": "数字人直播",
+      "ParentId": "01KYHT76JPQARGRJXD2PDK7VPM",
+      "Url": "/menu-1v9j9132",
+      "OpenType": "SecondMenu",
+      "ComponentPath": "/system/menu-children-grid",
+      "IconClass": "VideoCamera",
+      "Display": 1,
+      "AppDisplay": 1
+    },
+    {
+      "Id": "01KYHT76JPQARGRJXD2PDK7VPM",
+      "Name": "AI应用",
+      "ParentId": null,
+      "Url": "/menu-qargrjxd",
+      "OpenType": "SecondMenu",
+      "ComponentPath": "/diy/diy-table-rowlist",
+      "IconClass": "Grid",
+      "Display": 1,
+      "AppDisplay": 1
+    }
+  ]
+}

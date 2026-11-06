@@ -937,6 +937,64 @@ export async function exportOfficialPackageViaConfiguredMcp(selection, options =
   });
 }
 
+// 官方内置微服务修改前必须完整拉取；正文留在MCP工具进程内，不能让AI切片源码或丢弃大文件。
+// 此处只读取已授权iTdos的私有源码，不发布、不改变远端或本地基线。
+export async function readOfficialApplicationSourceViaConfiguredMcp(appIdOrKey, options = {}) {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(String(appIdOrKey || ''))) throw new Error('应用标识无效。');
+  return withConfiguredItDosMcp(options, client => readCompleteApplicationSource(client, appIdOrKey));
+}
+
+// 无文件写入的协议核心，测试可注入内存MCP传输；正式入口仍只创建已校验的官方会话并finally关闭。
+export async function readCompleteApplicationSource(client, appIdOrKey) {
+    const call = async (action, params) => {
+      const result = await client.request('tools/call', {name:'microi_codex', arguments:{action,params}}, 180_000);
+      if (result?.isError) throw new Error(`官方MCP源码读取失败：${action}`);
+      const text = result?.content?.find(item => item.type === 'text')?.text;
+      const parsed = JSON.parse(text || '{}');
+      if (parsed.Code !== 1 || !parsed.Data) throw new Error(`官方MCP源码响应不完整：${action}`);
+      return parsed.Data;
+    };
+    const manifest = async () => {
+      const rows = []; let cursor, first;
+      do {
+        const page = await call('microi_get_application_context',{appIdOrKey,pageSize:100,maxChars:200000,...(cursor ? {cursor} : {})});
+        first ||= page;
+        if (page.SourceManifestHash !== first.SourceManifestHash || !Array.isArray(page.Files)) throw new Error('源码清单读取期间发生漂移。');
+        rows.push(...page.Files);
+        cursor = page.Paging?.hasMore ? page.Paging.nextCursor : null;
+        if (page.Paging?.hasMore && !cursor) throw new Error('源码清单分页不完整。');
+      } while (cursor);
+      if (rows.length !== first.FileCount || !/^[a-f0-9]{64}$/.test(first.SourceManifestHash || '')) throw new Error('源码清单数量或摘要无效。');
+      return {application:first.Application, sourceManifestHash:first.SourceManifestHash, rows};
+    };
+    const before = await manifest();
+    const files = new Map(), seen = new Set();
+    for (const row of before.rows) {
+      const name = String(row.FilePath || '');
+      if (!name || /[\\:\x00-\x1f]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..') || seen.has(name)) throw new Error('源码清单路径无效或重复。');
+      seen.add(name);
+    }
+    // 独立原始文件读取复用同一MCP会话，固定四个工作器保持并发和内存有界。
+    let nextIndex = 0;
+    await Promise.all(Array.from({length:Math.min(4,before.rows.length)},async () => {
+      for (;;) {
+      const row = before.rows[nextIndex++];
+      if (!row) return;
+      const name = row.FilePath;
+      const data = await call('microi_get_application_file',{appIdOrKey,filePath:name,detail:'full',maxFileBytes:Math.max(1,Number(row.Size)),maxChars:512000});
+      const file = data.File;
+      if (data.ReadSummary?.completeFile !== true || !file) throw new Error(`源码正文不完整：${name}`);
+      const bytes = typeof file.FileByteBase64 === 'string' ? Buffer.from(file.FileByteBase64,'base64') : typeof file.Content === 'string' ? Buffer.from(file.Content,'utf8') : null;
+      if (!bytes || bytes.length !== Number(row.Size) || createHash('sha256').update(bytes).digest('hex') !== row.ContentHash) throw new Error(`源码原始字节校验失败：${name}`);
+      files.set(name,bytes);
+      }
+    }));
+    const after = await manifest();
+    const identity = rows => rows.map(row => `${row.FilePath}\t${row.ContentHash}\t${row.Size}`).sort().join('\n');
+    if (after.sourceManifestHash !== before.sourceManifestHash || identity(after.rows) !== identity(before.rows)) throw new Error('源码下载期间远端发生变化，请重新比较。');
+    return {...before,files};
+}
+
 export async function publishResourcesViaConfiguredMcp(changes, options = {}) {
   validatePublishChanges(changes);
   return withConfiguredItDosMcp(options, async (client, configPath) => {

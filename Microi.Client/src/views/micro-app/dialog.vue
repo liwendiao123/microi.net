@@ -380,7 +380,7 @@ export default {
             this.syncRuntimeTheme(false);
             if (typeof MutationObserver === "undefined") return;
             this.themeObserver = new MutationObserver(() => this.syncRuntimeTheme(true));
-            this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mci-palette", "data-mci-ui-density", "data-mci-corner-style", "data-mci-disable-gradient", "data-mci-disable-shadow", "data-mci-disable-button-icon"] });
+            this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mci-palette", "data-mci-ui-density", "data-mci-corner-style", "data-mci-disable-gradient", "data-mci-disable-shadow", "data-mci-disable-button-icon", "data-mci-material"] });
         },
         stopThemeContract() {
             this.themeObserver?.disconnect?.();

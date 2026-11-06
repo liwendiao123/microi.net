@@ -35,6 +35,7 @@ import {
     serializeMicroAppComponentData
 } from "@/utils/microAppDevComponentResolver.js";
 import { loadMicroAppComponentPages, loadMicroAppComponentSourceInfo } from "@/utils/microAppComponentSource.js";
+import { getMicroAppAppearance } from "@/utils/micro-app-appearance.js";
 
 function normalizeName(value) {
     let result = String(value || "dev-component").toLowerCase()
@@ -119,7 +120,7 @@ export default {
     mounted() {
         this.syncEmbedTheme();
         this.themeObserver = new MutationObserver(() => this.syncEmbedTheme());
-        this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mci-palette'] });
+        this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mci-palette', 'data-mci-material'] });
     },
     beforeUnmount() { this.themeObserver?.disconnect(); },
     methods: {
@@ -130,7 +131,8 @@ export default {
                 themeMode: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
                 themeColor: read('--el-color-primary') || '#409eff',
                 themeOnPrimary: read('--mci-color-on-primary') || '#ffffff',
-                themePrimaryText: read('--mci-color-primary-readable') || read('--el-color-primary') || '#409eff'
+                themePrimaryText: read('--mci-color-primary-readable') || read('--el-color-primary') || '#409eff',
+                themeTokens: getMicroAppAppearance(document.documentElement)
             };
         },
         async resolvePage() {

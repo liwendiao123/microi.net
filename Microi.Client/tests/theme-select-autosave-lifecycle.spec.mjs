@@ -5,6 +5,7 @@ import * as preferences from '../src/utils/user-visual-preferences.js';
 import {getUserVisualPreferenceSaveSession} from '../src/utils/user-visual-preference-save-session.js';
 import {computed, reactive, watch} from '../node_modules/vue/index.mjs';
 import { APPEARANCE_RESET } from '../src/utils/framework-appearance.js';
+import { normalizeThemeMaterial } from '../src/utils/theme-material.js';
 import { createI18n } from 'vue-i18n';
 import { platformUiMessages } from '../src/lang/platform-ui.js';
 import { getLoginAppearanceUser, rememberLoginAppearance, rememberLoginAppearancePatch, loginAppearanceStorageKey } from '../src/utils/login-appearance.js';
@@ -17,6 +18,7 @@ const componentFactory = new Function('DiyCommon', 'preferences', 'getUserVisual
   const {computed, reactive, watch} = bindings;
   const getLoginAppearanceUser = bindings.getLoginAppearanceUser;
   const rememberLoginAppearancePatch = bindings.rememberLoginAppearancePatch;
+  const normalizeThemeMaterial = bindings.normalizeThemeMaterial;
   const useDiyStore = () => bindings.store, useAppStore = () => ({}), useSettingsStore = () => ({}), applyThemeColor = () => {};
   const Brush={}, Sunny={}, Moon={}, Check={}, MagicStick={}, InfoFilled={}, Grid={}, Menu={}, Expand={}, Setting={}, UiDensitySelect={};
   const {hasInstalledUserPreference, normalizeUserNavigationLayout, normalizeUserMenuChildExpandMode, resolveUserThemeColor} = preferences;
@@ -39,7 +41,7 @@ function instance(run = async () => ({Code: 1})) {
     DecodeJwtPayload(token) {try{return JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));}catch{return null;}},
     ApiEngine: {async Run(key, patch) {calls.push({key, patch: {...patch}}); return await run(patch);}}, Tips(message) {errors.push(message);}};
   const component = componentFactory(common, preferences, getUserVisualPreferenceSaveSession,
-    callback => {timers.set(++timerId, callback); return timerId;}, id => timers.delete(id), {computed,reactive,watch,store,getLoginAppearanceUser,rememberLoginAppearancePatch:(currentStore,patch)=>{confirmedPatches.push({...patch});rememberLoginAppearancePatch(currentStore,patch);}}, APPEARANCE_RESET);
+    callback => {timers.set(++timerId, callback); return timerId;}, id => timers.delete(id), {computed,reactive,watch,store,getLoginAppearanceUser,normalizeThemeMaterial,rememberLoginAppearancePatch:(currentStore,patch)=>{confirmedPatches.push({...patch});rememberLoginAppearancePatch(currentStore,patch);}}, APPEARANCE_RESET);
   const mount = (props = {}) => {
     const current = {diyStore: store, ...props, $t: createI18n({legacy:false,locale:'zh-CN',messages:platformUiMessages}).global.t};
     const setup = component.setup(props);
@@ -57,6 +59,16 @@ function instance(run = async () => ({Code: 1})) {
     confirmedAppearance:()=>JSON.parse(appearanceStorage.get(loginAppearanceStorageKey(store))).preferences,
     unmount: (target = current) => component.beforeUnmount.call(target), async advance() {for (const [id, callback] of [...timers]) {timers.delete(id); callback();} await settle();}};
 }
+test('材质独立保存且卸载后有真实保存回执，不能改写主题色和明暗', async () => {
+  const fixture = instance();
+  fixture.current.diyStore.setCurrentUser({...fixture.current.CurrentUser, ThemeMaterial: 'System'});
+  fixture.current.changeMaterial('frosted'); fixture.unmount(); await fixture.settle(); await fixture.advance();
+  assert.deepEqual(fixture.calls, [{key:'platform-user-update-preferences',patch:{ThemeMaterial:'Frosted'}}]);
+  assert.equal(fixture.current.CurrentUser.ThemeColor, '#2563EB');
+  assert.equal(fixture.confirmedAppearance().ThemeMaterial, 'Frosted');
+  assert.equal(fixture.current.preferenceSaveState, 'saved');
+});
+
 for (const layout of ['Side', 'Top', 'TopSide']) {
   test(`${layout} pending account preference survives actual component beforeUnmount`, async () => {
     const fixture = instance(); fixture.current.changeNavigationLayout(layout);
