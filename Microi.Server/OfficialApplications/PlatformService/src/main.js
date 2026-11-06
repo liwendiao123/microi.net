@@ -13,7 +13,7 @@ import PlatformOps from './PlatformOps.vue'
 import PlatformReminders from './PlatformReminders.vue'
 import SaasPromotion from './SaasPromotion.vue'
 import SaasPublicTrial from './SaasPublicTrial.vue'
-import { dispatch } from './microi.js'
+import { dispatch, applyHostMaterial, getContext, releaseHostMaterial } from './microi.js'
 import './style.css'
 
 // Iframe 内的点击不会冒泡到宿主 document；显式通知宿主收起搜索等全局浮层。
@@ -52,6 +52,9 @@ const resolveRootComponent = route => route.includes('saas-trial') ? SaasPublicT
     : CreateSaasTenant
 
 const hostData = readHostData()
+// 样式只作用本应用根容器；不把材质属性写到宿主html/body，防止非iframe兼容模式污染壳层。
+document.querySelector('#app')?.setAttribute('data-mci-ui-root', 'microi-platform-service')
+applyHostMaterial(getContext(hostData))
 const activeRoute = shallowRef(readRoute(hostData))
 let route = activeRoute.value
 createApp({
@@ -108,3 +111,5 @@ window.microApp?.addDataListener?.(handleHostData)
 
 scheduleHostReady()
 window.addEventListener('mounted', scheduleHostReady, { once: true })
+window.addEventListener('unmount', releaseHostMaterial, { once: true })
+window.addEventListener('beforeunload', releaseHostMaterial, { once: true })

@@ -1,6 +1,54 @@
 import V8 from './utils/microi.v8.js'
 
 let appliedHostToken = ''
+let iframeMaterialBackground
+let materialMedia
+let lastHostMaterial = 'solid'
+
+function syncIframeMaterialBackground() {
+  // micro-app iframe的body由本应用拥有；非iframe兼容模式绝不改宿主真实body。
+  if (!globalThis.window || window.self === window.top || !globalThis.document?.body) return
+  const body = document.body
+  const support = globalThis.CSS?.supports?.('backdrop-filter', 'blur(1px)') || globalThis.CSS?.supports?.('-webkit-backdrop-filter', 'blur(1px)')
+  const transparent = lastHostMaterial !== 'solid' && support && !materialMedia?.matches
+  if (transparent) {
+    if (!iframeMaterialBackground) iframeMaterialBackground = ['background-color','background-image'].map(property => ({property,value:body.style.getPropertyValue(property),priority:body.style.getPropertyPriority(property)}))
+    body.style.setProperty('background-color','transparent','important')
+    body.style.setProperty('background-image','none','important')
+  } else if (iframeMaterialBackground) {
+    for (const {property,value,priority} of iframeMaterialBackground) {
+      if (value) body.style.setProperty(property,value,priority)
+      else body.style.removeProperty(property)
+    }
+    iframeMaterialBackground = undefined
+  }
+}
+
+export function releaseHostMaterial() {
+  lastHostMaterial = 'solid'
+  syncIframeMaterialBackground()
+  materialMedia?.removeEventListener?.('change',syncIframeMaterialBackground)
+  materialMedia = undefined
+}
+
+// 材质只消费宿主固定枚举和语义令牌；不读取父DOM，也不把宿主外观写入个人偏好。
+export function applyHostMaterial(context, root = globalThis.document?.querySelector('[data-mci-ui-root="microi-platform-service"]')) {
+  if (!root) return
+  const tokens = context.themeTokens || {}
+  const material = ['glass','frosted','liquid'].includes(tokens.material) ? tokens.material : 'solid'
+  lastHostMaterial = material
+  if (!materialMedia && typeof globalThis.matchMedia === 'function') {
+    materialMedia = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
+    materialMedia.addEventListener?.('change',syncIframeMaterialBackground)
+  }
+  syncIframeMaterialBackground()
+  root.setAttribute('data-mci-material', material)
+  for (const [property,key] of [['--mci-host-material-surface','materialSurface'],['--mci-host-material-overlay','materialOverlay'],['--mci-host-material-border','materialBorder'],['--mci-host-material-blur','materialBlur'],['--mci-host-material-saturate','materialSaturate']]) {
+    // Solid必须清掉上一次玻璃值，避免keep-alive页面残留半透明表面。
+    if (material !== 'solid' && typeof tokens[key] === 'string' && tokens[key]) root.style.setProperty(property,tokens[key])
+    else root.style.removeProperty(property)
+  }
+}
 
 function normalizeToken(value) {
   return String(value || '').replace(/^Bearer\s+/i, '').trim()
@@ -54,7 +102,7 @@ export function subscribeContext(listener, immediate = true) {
   const microApp = window.microApp
   // 宿主可能只推送增量外观；保留完整坐标和身份，不能被 theme 事件重置为空。
   let latest = microApp?.getData?.() || {}
-  const handleData = (data) => { latest = { ...latest, ...data }; listener(getContext(latest)) }
+  const handleData = (data) => { latest = { ...latest, ...data }; const context = getContext(latest); applyHostMaterial(context); listener(context) }
   const afterShow = (event) => { if (event.detail?.appState === 'aftershow') handleData(microApp?.getData?.() || {}) }
   if (typeof microApp?.addDataListener === 'function') microApp.addDataListener(handleData)
   window.addEventListener('appstate-change', afterShow)
@@ -64,6 +112,7 @@ export function subscribeContext(listener, immediate = true) {
 
 export function configureV8() {
   const context = getContext()
+  applyHostMaterial(context)
   const contextToken = normalizeToken(context.token)
   V8.configure?.({
     apiBase: context.apiBase,
