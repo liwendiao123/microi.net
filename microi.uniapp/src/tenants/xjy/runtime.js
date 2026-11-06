@@ -1,5 +1,39 @@
 import { buildTaskScopeWhere } from './task-responsibility.mjs'
 
+async function repairMetrics(callApiEngine, context) {
+  if (!context.QueryRequired) return context
+  if (!context.MenuId || !context.ActorId || !context.TenantId) throw new Error('报修提醒范围无效')
+  const where = [
+    { Name: 'TaskSource', Type: '=', Value: 'CustomerRepair' },
+    { Name: 'ZhuangtaiZ', Type: '=', Value: 1 },
+    { Name: 'TenantId', Type: '=', Value: context.TenantId },
+    ...(context.AllAuthorized === true ? [] : [
+      { GroupStart: true, Name: 'ShouhouRYID', Type: '=', Value: context.ActorId },
+      { AndOr: 'OR', Name: 'HouxuFZRID', Type: '=', Value: context.ActorId, GroupEnd: true }
+    ])
+  ]
+  const query = async (conditions) => {
+    const result = await callApiEngine('platform-module-data', {
+      Action: 'GetTableData', ModuleEngineKey: 'Diy_ShouhouDD', _SysMenuId: context.MenuId,
+      _PageIndex: 1, _PageSize: 1, _SelectFields: ['Id'],
+      _Keyword: '', _OrderBy: 'YujiSHSJ', _OrderByType: 'ASC', _Where: conditions
+    })
+    if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '报修提醒读取失败')
+    if (result.DataCount == null || !Number.isSafeInteger(Number(result.DataCount)) || Number(result.DataCount) < 0) throw new Error('报修提醒数量无效')
+    return result
+  }
+  const total = await query(where)
+  const count = Number(total.DataCount)
+  if (!count) return { ...context, Value: 0 }
+  const free = await query([...where,
+    { GroupStart: true, Name: 'ShouhouRYID', Type: '=', Value: null },
+    { AndOr: 'OR', Name: 'ShouhouRYID', Type: '=', Value: '', GroupEnd: true }
+  ])
+  const unassigned = Math.min(count, Number(free.DataCount))
+  return { ...context, Value: count, Pending: count - unassigned, Unassigned: unassigned,
+    TaskId: count === 1 ? String(total.Data?.[0]?.Id || '') : '' }
+}
+
 /** 工作台独立待办提醒，不依赖消息 Tab 或 AI 助手开关。 */
 export async function loadWorkspaceNotices({ callApiEngine, previousNotices = [] }) {
   const sources = [
@@ -10,7 +44,8 @@ export async function loadWorkspaceNotices({ callApiEngine, previousNotices = []
   const results = await Promise.allSettled(sources.map(async (source) => {
     const result = await callApiEngine(source.engine, { Action: 'Metrics' })
     if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || `${source.title}提醒加载失败`)
-    const data = result.Data || {}
+    const data = source.key === 'customer-repair'
+      ? await repairMetrics(callApiEngine, result.Data || {}) : result.Data || {}
     const count = Number(data.Value || 0)
     if (!Number.isFinite(count) || count <= 0 || !data.MenuId) return []
     return [{

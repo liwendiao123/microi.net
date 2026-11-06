@@ -67,3 +67,47 @@ test('一个来源失败保留该来源旧结果，另一个来源仍更新并�
   assert.equal(notices[1].count,1)
   assert.equal(notices.hasErrors,true)
 })
+
+test('报修计数携当前会话直接查询任务模块，范围与单条跳转一致',async()=>{
+  const queries=[]
+  const notices=await runtime.loadWorkspaceNotices({callApiEngine:async(key,param)=>{
+    if(key==='xjy-iot-fault-action')return {Code:1,Data:{Value:0}}
+    if(key==='xjy-repair-notices')return {Code:1,Data:{QueryRequired:true,MenuId:'tasks',ActorId:'engineer',TenantId:'merchant',AllAuthorized:false}}
+    assert.equal(key,'platform-module-data');queries.push(param)
+    return {Code:1,Data:queries.length===1?[{Id:'repair-1'}]:[],DataCount:queries.length===1?1:0}
+  }})
+  assert.equal(notices[0].taskId,'repair-1');assert.equal(notices[0].count,1)
+  const q=queries[0]
+  assert.equal(q._SysMenuId,'tasks');assert.equal(q.ModuleEngineKey,'Diy_ShouhouDD')
+  for(const field of ['_CurrentUser','OsClient','_InvokeType','_IsAnonymous'])assert.equal(Object.hasOwn(q,field),false)
+  for(const [name,value] of [['TaskSource','CustomerRepair'],['ZhuangtaiZ',1],['TenantId','merchant'],['ShouhouRYID','engineer'],['HouxuFZRID','engineer']])assert.ok(q._Where.some(w=>w.Name===name&&w.Value===value))
+  assert.equal(q._PageSize,1)
+})
+
+test('客户端模块拒绝、统计缺失或无效范围均保留失败，零待办只查一次',async()=>{
+  for(const failure of [{Code:1002,Msg:'无任务权限'},{Code:1,Data:[]},{Code:1,DataCount:-1}]){
+    const notices=await runtime.loadWorkspaceNotices({callApiEngine:async(key)=>key==='xjy-iot-fault-action'?{Code:1,Data:{Value:0}}:key==='xjy-repair-notices'?{Code:1,Data:{QueryRequired:true,MenuId:'tasks',ActorId:'engineer',TenantId:'merchant'}}:failure})
+    assert.equal(notices.hasErrors,true)
+  }
+  let queries=0
+  const notices=await runtime.loadWorkspaceNotices({callApiEngine:async(key)=>{
+    if(key==='xjy-iot-fault-action')return {Code:1,Data:{Value:0}}
+    if(key==='xjy-repair-notices')return {Code:1,Data:{QueryRequired:true,MenuId:'tasks',ActorId:'engineer',TenantId:'merchant',AllAuthorized:true}}
+    queries++;return {Code:1,Data:[],DataCount:0}
+  }})
+  assert.equal(queries,1);assert.deepEqual(notices,[])
+})
+
+test('授权管理范围保留菜单约束并统计待分派，不额外限制为本人任务',async()=>{
+  const queries=[]
+  const notices=await runtime.loadWorkspaceNotices({callApiEngine:async(key,param)=>{
+    if(key==='xjy-iot-fault-action')return {Code:1,Data:{Value:0}}
+    if(key==='xjy-repair-notices')return {Code:1,Data:{QueryRequired:true,MenuId:'tasks',ActorId:'manager',TenantId:'merchant',AllAuthorized:true}}
+    queries.push(param);return {Code:1,Data:[],DataCount:queries.length===1?3:2}
+  }})
+  assert.equal(queries[0]._Where.some(w=>w.Name==='ShouhouRYID'||w.Name==='HouxuFZRID'),false)
+  assert.equal(queries[1]._Where.at(-2).Value,null)
+  assert.equal(notices[0].count,3);assert.equal(notices[0].taskId,'')
+  assert.equal(notices[0].detail,'1 条待接单 · 2 条待分派')
+  assert.equal(notices[0].allAuthorized,true)
+})

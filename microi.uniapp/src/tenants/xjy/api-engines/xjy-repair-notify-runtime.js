@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-repair-notify-runtime
- * Version: v1.0.5
+ * Version: v1.1.3
  * Function:
- * - 仅服务端调用的报修通知运行时：按真实任务菜单、商家和行权限解析人员，按轮次幂等消费已提交事件；统计使用模块引擎保留菜单JOIN与数据范围，保持 StopHttp=1、AllowAnonymous=0。
+ * - 仅服务端报修通知运行时：按数据库当前角色和任务菜单核验提醒范围，客户端携真实会话通过原任务模块读取计数与编号；后台按轮次幂等通知，保持 StopHttp=1、AllowAnonymous=0。
  */
 
 var TASK_MENU = 'aab7df97-4009-4d9f-89f7-ed30e5eba3fb';
@@ -90,21 +90,16 @@ function resolveOwners() {
     HouxuFZRID:support?support.User.Id:'',HouxuFZR:support?(support.User.Name||support.User.Account):'',HouxuFZRDH:support?(support.User.Phone||''):'',HouxuFPLY:support?support.Source+'专属客服':'',HouxuFPSJ:support?now:''}};
 }
 
-/** 统计与列表共用真实任务菜单；已读、投递状态与待接单统计互不替代。 */
+/** 返回已核验的提醒范围；任务计数由客户端携真实会话走原模块入口，不能嵌套丢失请求上下文。 */
 function metrics() {
   var actor=V8.CurrentUser && V8.CurrentUser.Id?get('sys_user',V8.CurrentUser.Id):null;
   if(!actor || Number(actor.State)!==1 || Number(actor.IsDeleted)===1)return {Code:0,Msg:'请重新登录'};
   var p=permissions([actor])[String(actor.Id)];
   var zero={Code:1,Data:{Value:0,Pending:0,Unassigned:0,MenuId:''}};
   if(!p.Read || !actor.TenantId)return zero;
-  var rule=policy(),where=[{Name:'TaskSource',Type:'=',Value:'CustomerRepair'},{Name:'ZhuangtaiZ',Type:'=',Value:1},{Name:'TenantId',Type:'=',Value:String(actor.TenantId)}];
-  if(!p.Assign && !configured(actor,rule))where=where.concat([{GroupStart:true,Name:'ShouhouRYID',Type:'=',Value:actor.Id},{AndOr:'OR',Name:'HouxuFZRID',Type:'=',Value:actor.Id,GroupEnd:true}]);
-  // 必须走模块引擎，保留任务菜单的 JOIN / SqlWhere / 行范围，与移动列表使用同一边界。
-  function query(conditions) {return checked(V8.ModuleEngine.GetTableData({_SysMenuId:TASK_MENU,ModuleEngineKey:'Diy_ShouhouDD',_Where:conditions,_SelectFields:['Id'],_PageIndex:1,_PageSize:1}),'报修提醒读取失败');}
-  var total=query(where),count=Number(total.DataCount||0);
-  if(!count)return zero;
-  var unassigned=Number(query(where.concat([{GroupStart:true,Name:'ShouhouRYID',Type:'=',Value:null},{AndOr:'OR',Name:'ShouhouRYID',Type:'=',Value:'',GroupEnd:true}])).DataCount||0);
-  return {Code:1,Data:{Value:count,Pending:count-unassigned,Unassigned:unassigned,MenuId:TASK_MENU,AllAuthorized:p.Assign||configured(actor,rule),TaskId:count===1?String(total.Data[0].Id):''}};
+  var rule=policy();
+  // 范围提示不是授权凭据。后续模块查询仍必须通过自己的 DiyToken、菜单权限和行权限核验。
+  return {Code:1,Data:{QueryRequired:true,MenuId:TASK_MENU,AllAuthorized:p.Assign||configured(actor,rule),ActorId:String(actor.Id),TenantId:String(actor.TenantId)}};
 }
 
 /** 按当前归属解析接收人；所有配置用户/角色只在本商家与真实数据权限范围内生效。 */
@@ -181,4 +176,3 @@ var due=rows("SELECT n.Id FROM diy_xjy_repair_notice n INNER JOIN Diy_ShouhouDD 
 var processed=0,failed=0;
 due.forEach(function(row){try{var r=V8.ApiEngine.Run('xjy-repair-notify-runtime',{Action:'Process',Id:row.Id});if(r && Number(r.Code)===1)processed++;else failed++;}catch(e){failed++;}});
 return {Code:1,Data:{Selected:due.length,Processed:processed,Failed:failed}};
-

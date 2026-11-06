@@ -31,10 +31,12 @@ function fixture(options={}) {
       GetTableData(table,param){queries.push({table,param});return {Code:1,Data:table==='sys_user'?users.filter(u=>param._Where[0][2].includes(u.Id)&&u.TenantId===task.TenantId&&u.State===1):table==='mic_msg_event_log'?logs:[],DataCount:0}},
       UptFormData(table,row){writes.push({table,row});if(table==='diy_xjy_repair_notice')Object.assign(outbox,row);if(table==='mic_msg_event_log')Object.assign(logs.find(l=>l.Id===row.Id),row);return {Code:1}}
     },
-    ApiEngine:{Run(key,param){assert.equal(key,'msg_event');notifications.push(param);for(const id of param.ReceiverUserIds)if(!logs.some(l=>l.ReceiverUserId===id&&l.EventId===param.EventId))logs.push({Id:`log-${id}`,ReceiverUserId:id,EventId:param.EventId,IsSuccess:options.failedDelivery?0:1});return {Code:1}}},
+    ApiEngine:{Run(key,param){
+      assert.equal(key,'msg_event');notifications.push(param);for(const id of param.ReceiverUserIds)if(!logs.some(l=>l.ReceiverUserId===id&&l.EventId===param.EventId))logs.push({Id:`log-${id}`,ReceiverUserId:id,EventId:param.EventId,IsSuccess:options.failedDelivery?0:1});return {Code:1}
+    }},
     Notification:{Send(param){notifications.push(param);return {Code:options.failedDelivery?0:1}}}
   }
-  V8.ModuleEngine={GetTableData:param=>V8.FormEngine.GetTableData('Diy_ShouhouDD',param)}
+  V8.ModuleEngine={GetTableData:()=>assert.fail('范围接口不应嵌套查询任务数据')}
   function run(param={}){V8.Param={Action:'Process',Id:'task-1',...param};return new Function('V8','DateNow','DateAdd',source)(V8,()=> '2026-11-06 10:00:00',()=> '2026-11-06 10:01:00')}
   return {run,V8,task,outbox,notifications,writes,logs,queries}
 }
@@ -98,15 +100,26 @@ test('内部投递规则被配置跨商家额外人员时失败关闭',()=>{
   const f=fixture({delivery:{Receivers:'["someone"]'}});f.run()
   assert.equal(f.notifications.length,0);assert.equal(f.outbox.State,'Retry')
 })
-test('提醒计数只读取本商家新报修待接单任务，并经过真实模块菜单授权',()=>{
+test('提醒范围按数据库中的有效商家用户和任务菜单权限计算，不嵌套读取任务',()=>{
   const f=fixture();const r=f.run({Action:'Metrics'})
-  assert.equal(r.Code,1);const q=f.queries.find(q=>q.table==='Diy_ShouhouDD').param
-  assert.equal(q._SysMenuId,'aab7df97-4009-4d9f-89f7-ed30e5eba3fb')
-  assert.equal(q.ModuleEngineKey,'Diy_ShouhouDD')
-  assert.ok(q._Where.some(w=>w.Name==='TaskSource'&&w.Value==='CustomerRepair'))
-  assert.ok(q._Where.some(w=>w.Name==='ZhuangtaiZ'&&w.Value===1))
-  assert.ok(q._Where.some(w=>w.Name==='TenantId'&&w.Value==='merchant'))
-  assert.ok(q._Where.some(w=>w.Name==='ShouhouRYID'&&w.Value==='engineer'))
+  assert.equal(r.Code,1)
+  assert.deepEqual(r.Data,{QueryRequired:true,MenuId:'aab7df97-4009-4d9f-89f7-ed30e5eba3fb',AllAuthorized:false,ActorId:'engineer',TenantId:'merchant'})
+  assert.equal(f.queries.some(q=>q.table==='Diy_ShouhouDD'),false)
+  assert.equal(f.writes.length,0);assert.equal(f.notifications.length,0)
+})
+
+test('报修计数只用宿主认证身份，不接受请求身份或数据库人员行替代',()=>{
+  const f=fixture()
+  const r=f.run({Action:'Metrics',_CurrentUser:{Id:'manager',Level:9999},CurrentUser:{Id:'manager'}})
+  assert.equal(r.Code,1)
+  assert.equal(r.Data.ActorId,'engineer')
+  assert.equal(r.Data.AllAuthorized,false)
+  assert.equal(f.writes.length,0);assert.equal(f.notifications.length,0)
+})
+
+test('无真实任务读取权时不返回模块查询范围',()=>{
+  const f=fixture({grants:[]})
+  assert.equal(f.run({Action:'Metrics'}).Data.QueryRequired,undefined)
   assert.equal(f.writes.length,0);assert.equal(f.notifications.length,0)
 })
 test('同一报修请求重放返回原任务，不登记第二次通知',()=>{
