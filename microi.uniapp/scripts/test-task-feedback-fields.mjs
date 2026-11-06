@@ -29,12 +29,16 @@ function fixture({ type = '回访', followType = '', draft = null, responses, de
   return { page, calls }
 }
 
-test('设备栏、费用和跟进方式采用条件展示，跟进方式为原生下拉', () => {
+test('设备栏和费用按类型展示，回访使用跟进表单的单选组件和服务汇总文案', () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'task-feedback.vue', id: 'feedback-fields' }).errors, [])
   assert.match(source, /v-if="requiresDeviceTasks" class="section-band device-tasks-section"/)
   assert.match(source, /v-if="isPaymentTask" class="amount-row"/)
-  assert.match(source, /<picker[^>]+:range="followTypeOptions"[^>]+range-key="Value"/)
+  assert.match(source, /<mci-native-field[^>]+class="follow-type-radio"[^>]+:field="followTypeField"/)
+  assert.doesNotMatch(source, /<picker[^>]+:range="followTypeOptions"/)
   assert.doesNotMatch(source, /<input[^>]+v-model="form.followType"/)
+  assert.match(source, /<text>服务汇总<\/text>/)
+  assert.match(source, /请填写服务内容：客户基本情况、设备使用情况等/)
+  assert.doesNotMatch(source, /跟进方式 \*|跟进时间 \*/)
 })
 
 for (const type of ['回访', '收款']) test(`${type}不读取设备也不被隐藏的设备列表拦截`, async () => {
@@ -42,7 +46,6 @@ for (const type of ['回访', '收款']) test(`${type}不读取设备也不被�
   await page.loadData()
   assert.equal(page.requiresDeviceTasks, false)
   await page.loadDevices(true)
-  if (type === '回访') page.selectFollowType({ detail: { value: '1' } })
   await page.submit()
   assert.equal(calls.devices, 0)
   assert.equal(calls.modals.length, 0)
@@ -95,17 +98,54 @@ test('平台字典按真实Key和Value加载，未选择时不自动写入首项
   assert.deepEqual(Array.from(page.followTypeOptions, (option) => option.Value), ['线下', '电话', '微信', '其它'])
   assert.equal(page.form.followType, '')
   assert.equal(page.followTypeIndex, -1)
+  assert.equal(page.followTypeField.component, 'Radio')
+  assert.deepEqual(Array.from(page.followTypeField.options, item => [item.label, item.value]), options.map(item => [item.Value, item.Value]))
 })
 
 for (let index = 0; index < options.length; index++) test(`选择${options[index].Value}后同时提交文字及平台字典键`, async () => {
   const { page, calls } = fixture()
   await page.loadData()
-  page.selectFollowType({ detail: { value: String(index) } })
+  page.selectFollowType(options[index].Value)
   await page.submit()
   const values = calls.submitted[0].values
   assert.equal(values.GenjinFS, options[index].Value)
   assert.equal(values.GenjinFSZ, options[index].Key)
   assert.equal(Object.hasOwn(values, 'ShouhouFY'), false)
+})
+
+test('回访服务汇总、跟进方式和时间全部留空仍可提交，不伪造字典选项', async () => {
+  const { page, calls } = fixture()
+  await page.loadData()
+  Object.assign(page.form, { result: '', followType: '', followDate: '', followTime: '', nextDate: '', nextTime: '' })
+  await page.submit()
+  assert.equal(calls.submitted.length, 1)
+  const values = calls.submitted[0].values
+  assert.equal(values.Jieguo, '')
+  assert.equal(values.GenjinFS, '')
+  assert.equal(values.GenjinFSZ, null)
+  assert.equal(values.GenjinSJ, '')
+  assert.equal(values.XiaciGJRQ, '')
+})
+
+test('字典读取失败时未选择方式仍可完成回访', async () => {
+  const { page, calls } = fixture({ responses: [{ Code: 0, Msg: '字典读取失败' }] })
+  await page.loadData()
+  await page.submit()
+  assert.equal(calls.submitted.length, 1)
+  assert.equal(calls.submitted[0].values.GenjinFSZ, null)
+})
+
+for (const [form, message] of [
+  [{ followDate: '', followTime: '10:00' }, '请完整填写跟进时间'],
+  [{ nextDate: '2026-11-06', nextTime: '' }, '请完整填写下次跟进时间'],
+  [{ followDate: '2026-11-06', followTime: '10:00', nextDate: '2026-11-05', nextTime: '10:00' }, '下次跟进时间不能早于跟进时间']
+]) test(`可选时间填写不完整或倒序仍提示：${message}`, async () => {
+  const { page, calls } = fixture()
+  await page.loadData()
+  Object.assign(page.form, form)
+  await page.submit()
+  assert.equal(calls.submitted.length, 0)
+  assert.equal(calls.toasts.at(-1).title, message)
 })
 
 test('平台已保存的跟进方式回显，草稿优先且失败时保留选择', async () => {

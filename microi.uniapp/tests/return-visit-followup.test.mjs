@@ -40,13 +40,28 @@ test('回访生成真实客户/负责人/来源并重算方式Key，所有写入
   assert.equal(row.Id, 'task-1'); assert.equal(row.SourceTaskId, 'task-1')
   assert.equal(row.RecordType, 'return_visit'); assert.equal(row.GenjinFSZ, '1')
   assert.equal(row.KehuID, 'customer'); assert.equal(JSON.parse(row.BaifangR)[0].Id, 'owner')
+  assert.equal(row.BaifangDXLX, '客户')
+  assert.equal(row.GenjinJL, '回访设备运行情况正常')
+  assert.equal(writes.at(-1).row.Jieguo, row.GenjinJL)
   assert.equal(row.ShenpiZT, '待审批'); assert.equal(row.ShifouYHFSC, 1)
   assert.ok(writes.every(x => x.transaction === V8.DbTrans))
   assert.equal(writes.at(-1).table, 'Diy_ShouhouDD')
 })
-for (const [name, params] of [['空内容', { Jieguo: ' ' }], ['空方式', { GenjinFS: '' }], ['伪造方式', { GenjinFS: '未知' }], ['空时间', { GenjinSJ: '' }], ['非法日期', { GenjinSJ: '2026-02-30 12:00:00' }], ['倒序时间', { XiaciGJRQ: '2026-11-04 12:00:00' }]]) {
+for (const [name, params] of [['伪造方式', { GenjinFS: '未知' }], ['超长汇总', { Jieguo: '字'.repeat(1501) }], ['非法日期', { GenjinSJ: '2026-02-30 12:00:00' }], ['倒序时间', { XiaciGJRQ: '2026-11-04 12:00:00' }]]) {
   test(`${name}阻止完成且无写入`, () => { const r = execute({ params }); assert.equal(r.result.Code, 0); assert.equal(r.writes.length, 0) })
 }
+for (const value of ['', null, ' ']) test(`可选回访字段留空（${JSON.stringify(value)}）可同步，空时间使用服务完成时间`, () => {
+  const { result, writes } = execute({ params: { Jieguo: value, GenjinFS: value, GenjinSJ: value, XiaciGJRQ: value, BaifangDXLX: '供应商', KehuID: 'forged' } })
+  assert.equal(result.Code, 1)
+  const row = writes.find(x => x.table === 'Diy_GenjinJL').row
+  assert.equal(row.GenjinJL, '')
+  assert.equal(row.GenjinFS, '')
+  assert.equal(row.GenjinFSZ, null)
+  assert.equal(row.GenjinSJ, '2026-11-05 18:00:00')
+  assert.equal(row.BaifangDXLX, '客户')
+  assert.equal(row.KehuID, 'customer')
+  assert.equal(row.RecordType, 'return_visit')
+})
 test('其他负责人和跨商家拒绝直调', () => {
   for (const userPatch of [{ Id: 'other' }, { TenantId: 'other', Level: 999 }]) {
     const r = execute({ userPatch }); assert.equal(r.result.Code, 0); assert.equal(r.writes.length, 0)
@@ -76,14 +91,14 @@ test('普通跟进不能伪造来源，旧标记投影为正确类型', () => {
   const filter = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/followup-data-filter.js', import.meta.url), 'utf8')
   for (const value of [0, 1]) { const V8 = { Form: { ShifouYHFSC: value } }; vm.runInNewContext(filter, { V8 }); assert.equal(V8.Form.RecordType, value ? 'return_visit' : 'manual') }
 })
-test('PC仅待服务回访必填，新增指派和其他服务类型不被跟进字段阻断', () => {
+test('PC回访服务汇总、跟进方式和时间均选填，新增指派和其他服务类型也不被阻断', () => {
   const source = fs.readFileSync(new URL('../src/tenants/xjy/form-config/after-sales-in-form.js', import.meta.url), 'utf8')
   const start = source.indexOf('window.VisibleFunc = function()')
   const end = source.indexOf('window.VisibleFunc();', start)
-  for (const [type, mode, state, required] of [['回访', 'Edit', 2, true], ['回访', 'Add', 1, false], ['回访', 'Edit', 1, false], ['回访', 'Edit', 10, false], ['维修', 'Edit', 2, false]]) {
+  for (const [type, mode, state] of [['回访', 'Edit', 2], ['回访', 'Add', 1], ['回访', 'Edit', 1], ['回访', 'Edit', 10], ['维修', 'Edit', 2]]) {
     const values = new Map()
     const V8 = { FormMode: mode, Form: { Leixing: type, ZhuangtaiZ: state }, FieldSet: (name, property, value) => values.set(`${name}.${property}`, value) }
     vm.runInNewContext(source.slice(start, end) + ';window.VisibleFunc();', { V8, window: {}, $: () => ({ text() {} }) })
-    for (const field of ['GenjinFS', 'GenjinSJ', 'Jieguo']) assert.equal(values.get(`${field}.Required`), required)
+    for (const field of ['GenjinFS', 'GenjinSJ', 'Jieguo']) assert.equal(values.get(`${field}.Required`), false)
   }
 })

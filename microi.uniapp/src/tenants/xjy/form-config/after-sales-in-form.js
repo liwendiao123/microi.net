@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.0.7
+ * Version: v1.0.8
  * Function:
- * - 保留售后初始化和人员权限；回访展示跟进时间，待服务阶段编辑时要求内容、方式和跟进时间，不阻断指派新增。
+ * - 保留售后初始化和人员权限；回访展示选填服务汇总、跟进方式与时间，不阻断指派新增。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -37,14 +37,13 @@ window.VisibleFunc = function(){
   var isShouKuan = V8.Form.Leixing == '收款';
   var isHuiFang = V8.Form.Leixing == '回访';
   var isFormAdd = V8.FormMode == "Add";
-  var requiresFollowup = isHuiFang && !isFormAdd && Number(V8.Form.ZhuangtaiZ) === 2;
-  // 回访完成与跟进同步共用核心字段，新增指派时尚未服务，不要求提前填写结果。
+  // 回访服务信息选填，普通跟进表单自己的必填配置保持独立。
   V8.FieldSet('GenjinSJ', 'Visible', isHuiFang && !isFormAdd);
   V8.FieldSet('XiaciGJRQ', 'Visible', isHuiFang && !isFormAdd);
   V8.FieldSet('GenjinFS', 'Visible', isHuiFang);
-  V8.FieldSet('GenjinFS', 'Required', requiresFollowup);
-  V8.FieldSet('GenjinSJ', 'Required', requiresFollowup);
-  V8.FieldSet('Jieguo', 'Required', requiresFollowup);
+  V8.FieldSet('GenjinFS', 'Required', false);
+  V8.FieldSet('GenjinSJ', 'Required', false);
+  V8.FieldSet('Jieguo', 'Required', false);
 
   if(V8.Form.ShifouZQXSH){
     V8.FieldSet('ShangpinMC', 'Visible', false);
@@ -69,7 +68,7 @@ window.VisibleFunc = function(){
   $('.field_ShangmenSJ label span').text(isShouKuan ? '开票时间' : '上门时间');
   $('.field_FinishTime label span').text(isShouKuan ? '收款时间' : '完成时间');
   $('.field_JieguoTP label span').text(isShouKuan ? '发票图片' : '结果图片');
-  $('.field_Jieguo label span').text(isShouKuan ? '收款联系记录' : '结果');
+  $('.field_Jieguo label span').text(isShouKuan ? '收款联系记录' : isHuiFang ? '服务汇总' : '结果');
   V8.FieldSet('KehuYSZT', 'Visible', !isShouKuan);//客户验收状态
   V8.FieldSet('KehuYSSJ', 'Visible', !isShouKuan);
   V8.FieldSet('KehuYSYJ', 'Visible', !isShouKuan);

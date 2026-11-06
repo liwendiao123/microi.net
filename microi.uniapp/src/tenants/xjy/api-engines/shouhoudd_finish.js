@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.1.3
+ * Version: v1.1.4
  * Function:
- * - 完成售后服务并推进原验收流程；回访校验内容/方式/时间，按任务唯一生成跟进记录并同步客户时间，全程共用事务。
+ * - 完成售后服务并推进原验收流程；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
  */
 
 function getTypePolicy(task) {
@@ -46,12 +46,13 @@ function getTypePolicy(task) {
 
 // 回访只接受表单核心信息；客户、负责人和商家均从任务及权威资料重算。
 function returnVisitValues(task) {
-  var content = String(V8.Param.Jieguo === undefined ? task.Jieguo || '' : V8.Param.Jieguo).trim();
-  var method = String(V8.Param.GenjinFS === undefined ? task.GenjinFS || '' : V8.Param.GenjinFS).trim();
-  var time = String(V8.Param.GenjinSJ === undefined ? task.GenjinSJ || '' : V8.Param.GenjinSJ).trim();
-  var next = String(V8.Param.XiaciGJRQ === undefined ? task.XiaciGJRQ || '' : V8.Param.XiaciGJRQ).trim();
-  if (!content || content.length > 1500) return { Code: 0, Msg: '请填写跟进记录（最多1500字）。' };
-  if (!method) return { Code: 0, Msg: '请选择跟进方式。' };
+  var content = String((V8.Param.Jieguo === undefined ? task.Jieguo : V8.Param.Jieguo) || '').trim();
+  var method = String((V8.Param.GenjinFS === undefined ? task.GenjinFS : V8.Param.GenjinFS) || '').trim();
+  var time = String((V8.Param.GenjinSJ === undefined ? task.GenjinSJ : V8.Param.GenjinSJ) || '').trim();
+  var next = String((V8.Param.XiaciGJRQ === undefined ? task.XiaciGJRQ : V8.Param.XiaciGJRQ) || '').trim();
+  if (content.length > 1500) return { Code: 0, Msg: '服务汇总最多1500字。' };
+  // 回访服务信息均可选填；时间未填写时用真实服务完成时间，内容和方式不虚构默认值。
+  if (!time) time = String(V8.Action.GetDateTimeNow());
   // 严格校验日期并保留分钟/秒精度，拒绝 2 月 30 日等自动进位的非法值。
   function validTime(value) {
     var parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
@@ -65,11 +66,15 @@ function returnVisitValues(task) {
   var normalizedTime = time.length === 16 ? time + ':00' : time;
   var normalizedNext = next.length === 16 ? next + ':00' : next;
   if (next && (!validTime(next) || normalizedNext < normalizedTime)) return { Code: 0, Msg: '下次跟进时间不能早于跟进时间。' };
-  var dictionary = V8.FormEngine.GetFormData('Sys_BaseData', {
-    _Where: [['ParentKey', '=', 'GenjinFS'], ['Value', '=', method]],
-    _SelectFields: ['Key', 'Value']
-  }, V8.DbTrans);
-  if (!dictionary || Number(dictionary.Code) !== 1 || !dictionary.Data) return { Code: 0, Msg: '跟进方式无效，请重新选择。' };
+  var dictionaryData = { Value: '', Key: null };
+  if (method) {
+    var dictionary = V8.FormEngine.GetFormData('Sys_BaseData', {
+      _Where: [['ParentKey', '=', 'GenjinFS'], ['Value', '=', method]],
+      _SelectFields: ['Key', 'Value']
+    }, V8.DbTrans);
+    if (!dictionary || Number(dictionary.Code) !== 1 || !dictionary.Data) return { Code: 0, Msg: '跟进方式无效，请重新选择。' };
+    dictionaryData = dictionary.Data;
+  }
   var customer = V8.FormEngine.GetFormData('Diy_Kehu', {
     Id: task.KehuID, _SelectFields: ['Id', 'KehuMC', 'TenantId', 'TenantName', 'Zhuangtai', 'ZhuangtaiZ', 'ZuijinGJSJ']
   }, V8.DbTrans);
@@ -80,7 +85,7 @@ function returnVisitValues(task) {
   }, V8.DbTrans);
   if (!task.ShouhouRYID || !owner || Number(owner.Code) !== 1 || !owner.Data ||
     String(owner.Data.TenantId || '') !== String(task.TenantId || '') || Number(owner.Data.State) !== 1) return { Code: 0, Msg: '回访负责人无效，请重新指派。' };
-  return { Code: 1, Data: { content: content, method: dictionary.Data.Value, methodKey: dictionary.Data.Key,
+  return { Code: 1, Data: { content: content, method: dictionaryData.Value, methodKey: dictionaryData.Key,
     time: normalizedTime, next: normalizedNext,
     customer: customer.Data, owner: owner.Data } };
 }
