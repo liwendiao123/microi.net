@@ -58,10 +58,17 @@
       <view class="home-content">
         <view v-if="workspaceNotices.length" class="workspace-notices">
           <text class="workspace-notices__heading">服务提醒</text>
-          <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" :class="{ 'workspace-notice--warning': notice.tone === 'warning' }" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
-            <view class="workspace-notice__count"><text>{{ compactNumber(notice.count) }}</text><text class="workspace-notice__unit">待处理</text></view>
-            <view class="workspace-notice__copy"><text class="workspace-notice__title">{{ notice.title }}</text><text class="workspace-notice__detail">{{ notice.detail }}</text></view>
-            <text class="workspace-notice__arrow">›</text>
+          <view class="workspace-notices__grid">
+            <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" :class="{ 'workspace-notice--warning': notice.tone === 'warning' }" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
+              <text class="workspace-notice__title">{{ notice.title }}</text>
+              <view v-if="notice.metrics && notice.metrics.length" class="workspace-notice__metrics">
+                <view v-for="metric in notice.metrics" :key="metric.label" class="workspace-notice__metric">
+                  <text class="workspace-notice__value" :class="{ 'workspace-notice__value--zero': metric.value === 0 }">{{ compactNumber(metric.value) }}</text>
+                  <text class="workspace-notice__label">{{ metric.label }}</text>
+                </view>
+              </view>
+              <text v-else class="workspace-notice__detail">{{ notice.detail }}</text>
+            </view>
           </view>
         </view>
         <view v-if="workspaceNoticesError" class="home-permission-note" @tap="loadWorkspaceNotices"><text>待办提醒更新失败</text><text>↻ 重试</text></view>
@@ -515,26 +522,31 @@ export default {
 <style lang="scss" scoped>
 .workspace-notices { margin-bottom: 24rpx; }
 .workspace-notices__heading { display: block; margin: 0 0 14rpx; color: var(--mci-text-primary, #18313d); font-size: 29rpx; font-weight: 600; }
-.workspace-notice + .workspace-notice { margin-top: 12rpx; }
-.workspace-notice--warning { --notice-color: #ad5708; }
+.workspace-notices__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; }
+.workspace-notice:only-child { grid-column: 1 / -1; }
 .workspace-notice {
   --notice-color: var(--mci-danger, #d9472b);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 20rpx;
-  padding: 24rpx;
+  justify-content: center;
+  min-width: 0;
+  min-height: 128rpx;
+  box-sizing: border-box;
+  padding: 20rpx 14rpx;
   border-radius: 12rpx;
-  border-left: 6rpx solid var(--notice-color);
   background: var(--mci-surface, #fff);
   color: var(--mci-text-primary, #18313d);
+  text-align: center;
 }
 .workspace-notice.workspace-notice--warning { --notice-color: var(--mci-warning-text, #ad5708); }
-.workspace-notice__count { min-width: 78rpx; text-align: center; color: var(--notice-color); font-size: 36rpx; font-weight: 700; }
-.workspace-notice__unit { display: block; font-size: 20rpx; line-height: 1.6; font-weight: 400; }
-.workspace-notice__copy { flex: 1; min-width: 0; }
-.workspace-notice__title { display: block; font-size: 29rpx; font-weight: 600; line-height: 1.5; }
-.workspace-notice__detail { display: block; color: var(--mci-text-secondary, #667981); font-size: 24rpx; line-height: 1.6; }
-.workspace-notice__arrow { font-size: 36rpx; color: var(--mci-text-secondary, #667981); }
+.workspace-notice__title { display: block; max-width: 100%; font-size: 28rpx; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.workspace-notice__metrics { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4rpx 18rpx; max-width: 100%; margin-top: 8rpx; }
+.workspace-notice__metric { display: flex; align-items: baseline; justify-content: center; gap: 6rpx; white-space: nowrap; }
+.workspace-notice__value { color: var(--notice-color); font-size: 30rpx; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.workspace-notice__value--zero, .workspace-notice__label { color: var(--mci-text-secondary, #667981); }
+.workspace-notice__label { font-size: 22rpx; line-height: 1.4; }
+.workspace-notice__detail { display: block; max-width: 100%; margin-top: 8rpx; color: var(--mci-text-secondary, #667981); font-size: 22rpx; line-height: 1.5; overflow-wrap: anywhere; }
 .home-page {
   height: 100vh;
   overflow: hidden;

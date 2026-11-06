@@ -51,6 +51,10 @@ export async function loadWorkspaceNotices({ callApiEngine, previousNotices = []
     return [{
       key: source.key, title: source.title, tone: source.tone, count,
       detail: `${Number(data.Pending || 0)} 条待接单 · ${Number(data.Unassigned || 0)} 条待分派`,
+      metrics: [
+        { label: '待接单', value: Number(data.Pending || 0) },
+        { label: '待分派', value: Number(data.Unassigned || 0) }
+      ],
       menuId: String(data.MenuId), allAuthorized: data.AllAuthorized === true,
       taskId: source.key === 'customer-repair' && count === 1 ? String(data.TaskId || '') : ''
     }]
