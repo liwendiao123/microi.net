@@ -68,6 +68,11 @@ export async function loadWorkspaceNotices({ callApiEngine, previousNotices = []
 
 /** 路由由租户代码固定构造；服务端只返回经过授权的业务编号。 */
 export function openWorkspaceNotice({ notice, navigateTo }) {
+  if (notice.key === 'device-fault' && notice.menuId) {
+    // 与服务管理入口复用同一业务列表及其授权菜单解析，保留高级筛选、状态统计和业务操作。
+    navigateTo({ url: '/pages/business/list?key=deviceFaults' })
+    return true
+  }
   if (notice.key !== 'customer-repair') return false
   const url = notice.taskId ? `/pages/task/detail?id=${encodeURIComponent(notice.taskId)}`
     : `/pages/task/list?source=CustomerRepair&repairScope=${notice.allAuthorized ? 'all' : 'assigned'}&scope=all&state=%E5%BE%85%E6%8E%A5%E5%8D%95&period=all`

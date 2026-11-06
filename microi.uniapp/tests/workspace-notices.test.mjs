@@ -47,7 +47,31 @@ test('两类提醒独立统计，唯一报修直达任务且不触发弹窗',asy
   let route
   assert.equal(runtime.openWorkspaceNotice({notice:notices[1],navigateTo:o=>route=o.url}),true)
   assert.equal(route,'/pages/task/detail?id=repair%2F1')
-  assert.equal(runtime.openWorkspaceNotice({notice:notices[0],navigateTo:()=>assert.fail()}),false)
+  assert.equal(runtime.openWorkspaceNotice({notice:notices[0],navigateTo:o=>route=o.url}),true)
+  assert.equal(route,'/pages/business/list?key=deviceFaults')
+})
+test('物联网故障提醒与服务管理设备故障使用相同业务列表，避免丢失筛选和状态统计',async()=>{
+  const routes=[]
+  const previousUni=globalThis.uni
+  globalThis.uni={navigateTo:options=>routes.push(options.url)}
+  try {
+    await runtime.openBusiness({
+      getBusinessModule:key=>{assert.equal(key,'deviceFaults');return {target:'native-list'}},
+      getBusinessEntry:()=>({key:'deviceFaults'})
+    },'deviceFaults')
+    assert.equal(runtime.openWorkspaceNotice({notice:{key:'device-fault',menuId:'authorized-fault-menu'},navigateTo:globalThis.uni.navigateTo}),true)
+    assert.equal(routes.length,2)
+    assert.equal(routes[1],routes[0])
+    assert.equal(routes[1],'/pages/business/list?key=deviceFaults')
+  } finally {
+    if(previousUni===undefined)delete globalThis.uni
+    else globalThis.uni=previousUni
+  }
+})
+test('故障提醒没有授权菜单时不跳转，未知提醒继续使用通用处理',()=>{
+  for(const notice of [{key:'device-fault'},{key:'other',menuId:'menu'}]){
+    assert.equal(runtime.openWorkspaceNotice({notice,navigateTo:()=>assert.fail('不应跳转')}),false)
+  }
 })
 test('报修多条时携带来源、待接单和全时间范围，不受默认本月筛选影响',()=>{
   let route
