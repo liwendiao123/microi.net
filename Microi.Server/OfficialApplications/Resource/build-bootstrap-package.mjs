@@ -35,11 +35,11 @@ export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
 // columns and CREATE TABLE definitions below: compiled entities still select
 // those columns even when the optional form-design UI is not installed.
 export const bootstrapApplicationOnlyFields = {
-  sys_config: ['FileServerBakSizeMiB'],
-  sys_user: ['LoginWallpaper'],
+  sys_config: ['FileServerBakSizeMiB', 'ThemeMaterial'],
+  sys_user: ['LoginWallpaper', 'ThemeMaterial'],
   diy_field: ['TableAlign'],
   diy_table: [
-    'FieldDescriptionMode',
+    'FieldDescriptionMode', 'FormOpenHeight',
     'DataLogBeforeClientV8', 'DataLogBeforeServerV8', 'DataLogAfterServerV8', 'DataLogAfterClientV8',
     'DataCommentBeforeClientV8', 'DataCommentBeforeServerV8', 'DataCommentAfterServerV8', 'DataCommentAfterClientV8',
     'DataVersionBeforeClientV8', 'DataVersionBeforeServerV8', 'DataVersionAfterServerV8', 'DataVersionAfterClientV8'
@@ -213,7 +213,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const filename = path.join(target, name);
     if (process.argv.includes('--check')) {
       if (!fs.existsSync(filename) || fs.readFileSync(filename, 'utf8') !== content) throw Error(`启动资源漂移，请先重新生成：${name}`);
-    } else fs.writeFileSync(filename, content);
+    } else if (!fs.existsSync(filename) || fs.readFileSync(filename, 'utf8') !== content) {
+      fs.writeFileSync(filename, content);
+    }
   }
   console.log('启动与商城恢复资源一致：2 个文件；可选应用不进入升级程序集。');
 }

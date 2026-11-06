@@ -7,6 +7,10 @@ const packageModel = JSON.parse(await readFile(
   new URL("./app.microi.saas-engine.json", import.meta.url),
   "utf8",
 ));
+const accountPackageModel = JSON.parse(await readFile(
+  new URL("./app.microi.sys_user.json", import.meta.url),
+  "utf8",
+));
 
 function sourceHash(value) {
   return createHash("sha256").update(String(value || ""), "utf8").digest("hex");
@@ -124,7 +128,24 @@ test("SaaS engine delivers role and department management as low-code tree-table
   assert.deepEqual(new Set(dataSet.RowIds), new Set([
     "01M0CZAY7TSGSTC2RK6CVQTM17",
     "01M0CZAYK3JW93QY0ZY3WD860G",
+    "01M6Q977R5PJZCCZPN8499P8MN",
   ]));
+  assert.equal(dataSet.Rows.length, 3);
+  assert.deepEqual(new Set(dataSet.Rows.map(row => row.Id)), new Set(dataSet.RowIds));
+  const accountTree = dataSet.Rows.find(row => row.Id === "01M6Q977R5PJZCCZPN8499P8MN");
+  const accountPackage = accountPackageModel;
+  const accountData = accountPackage.DataSets.find(row => row.TableName === "diy_LeftJoinRightView");
+  assert.deepEqual(accountData.Rows, [accountTree], "两个独立安装闭包共享同一声明式组织树配置，不能覆盖成不同条件");
+  assert.deepEqual(accountData.RowIds, [accountTree.Id]);
+  assert.equal(accountTree.GuanlianBD, "sys_dept");
+  assert.equal(accountTree.FubiaoGLZD, "Id");
+  assert.ok(JSON.parse(accountTree.GuanlianCD).includes("33441a33-de79-4e8a-ae65-b96175e1d334"));
+  const V8 = { Form: { Id: "fixture-dept" } };
+  new Function("V8", accountTree.ShujieDDJSJ)(V8);
+  assert.deepEqual(V8.Result.PropsWhere, [
+    { Name: "DeptId", Type: "=", Value: "fixture-dept", GroupStart: true },
+    { AndOr: "OR", Name: "DeptIds", Type: "Like", Value: '"fixture-dept"', GroupEnd: true },
+  ], "执行实际节点V8后主部门与兼职部门须为分组OR，不是裸Id文字或放宽全部行");
   assert.ok(dataSet.Rows.some(
     (item) => item.GuanlianBD === "sys_dept"
       && item.ZibiaoGLZD === "DeptIds"

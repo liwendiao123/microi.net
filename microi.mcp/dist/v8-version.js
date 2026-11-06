@@ -124,6 +124,10 @@ function splitLeadingProtectedHeaders(code) {
         ? { notice: second.comment, header: first.comment, body: second.rest }
         : { header: first.comment, body: first.rest };
 }
+/** Compare persisted event behavior independently of the version header added by the standard save tool. */
+export function v8CodeBodyForComparison(code) {
+    return splitLeadingProtectedHeaders(code).body.replace(/\r\n/g, '\n').trim();
+}
 function buildHeader(options, version, previousHeader) {
     const description = options.functionDescription || extractFunctionDescriptionFromHeader(previousHeader || '');
     const descriptionLines = normalizeDescription(description);

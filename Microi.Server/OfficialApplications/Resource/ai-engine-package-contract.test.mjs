@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { applyOfficialNotice } from './official-api-engine-notice.mjs';
 
 import {
   aiRemovedDuplicateTableNames,
@@ -281,13 +282,13 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: sysUserDefinition,
       file: 'app.microi.sys_user.json',
       counts: {
-        TableCount: 3,
-        FieldCount: 109, // 保留正式邀请、布局偏好，并交付菜单前景与登录壁纸字段。
-        DDLCount: 4, // 正式邀请人索引随账号表交付。
-        PhysicalColumnCount: 387, // 相同14列实体兼容，不能随元数据裁剪而删除。
-        ApiEngineCount: 9,
-        DataSetCount: 0,
-        DataRowCount: 0,
+        TableCount: 4,
+        FieldCount: 148, // 原109 + 材质偏好1 + 可独立安装的组织树配置38字段。
+        DDLCount: 5, // 保留邀请人索引，新增共享组织树表的建表闭包。
+        PhysicalColumnCount: 426, // 原387 + 材质偏好1 + 共享树表38列；原14列实体兼容仍保留。
+        ApiEngineCount: 10,
+        DataSetCount: 1,
+        DataRowCount: 1,
       },
     },
   ];
@@ -308,6 +309,29 @@ test('generated AI and system-account package JSON files are idempotent with exa
     assert.deepEqual(addedColumns.map(column => `${column.TABLE_NAME.toLowerCase()}.${column.COLUMN_NAME}`).sort(),
       expectedPresentationAndActivityColumns, `${expectation.file} 必须精确交付14个实体兼容列，不能缺失或重复`);
     for (const column of addedColumns) assert.equal(column.IS_NULLABLE, 'YES');
+    if (expectation.file === 'app.microi.sys_user.json') {
+      assert.deepEqual(source.DiyTables.map(row => row.Name.toLowerCase()).sort(),
+        ['diy_job', 'diy_leftjoinrightview', 'rpt_user_module_setting', 'sys_user']);
+      const tree = source.DiyTables.find(row => row.Name.toLowerCase() === 'diy_leftjoinrightview');
+      assert.equal(tree.Id, 'ffdfee5c-d0e1-46d6-bdad-6d5e321eec37');
+      assert.equal(source.DiyFields.filter(row => row.TableId === tree.Id).length, 38);
+      assert.equal(source.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() === 'diy_leftjoinrightview').length, 38);
+      const material = source.DiyFields.filter(row => row.TableName?.toLowerCase() === 'sys_user' && row.Name === 'ThemeMaterial');
+      assert.equal(material.length, 1);
+      const materialColumns = source.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() === 'sys_user' && row.COLUMN_NAME === 'ThemeMaterial');
+      assert.equal(materialColumns.length, 1);
+      assert.equal(materialColumns[0].IS_NULLABLE, 'YES');
+      const data = source.DataSets[0];
+      assert.equal(data.TableId, tree.Id);
+      assert.equal(data.TableName, 'diy_LeftJoinRightView');
+      assert.equal(data.ConflictPolicy, 'UpsertById');
+      assert.deepEqual(data.RowIds, ['01M6Q977R5PJZCCZPN8499P8MN']);
+      assert.deepEqual(data.Rows.map(row => row.Id), data.RowIds);
+      assert.equal(data.Rows[0].GuanlianBD, 'sys_dept');
+      assert.ok(JSON.parse(data.Rows[0].GuanlianCD).includes('33441a33-de79-4e8a-ae65-b96175e1d334'));
+      assert.ok(!source.DataSets.some(row => ['sys_user', 'sys_dept', 'diy_job'].includes(row.TableName.toLowerCase())),
+        '账号独立安装闭包只带声明式树配置，不带帐号、部门或岗位业务数据');
+    }
   }
 });
 
@@ -346,8 +370,8 @@ test('account regeneration preserves equivalent source bytes and replaces change
   const equivalentBytes = input.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code;
   const regenerated = configurePackageModel(input, sysUserDefinition);
   assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code, equivalentBytes);
-  assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).Version, 'v1.2.1');
-  assert.ok(regenerated.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-user-update-preferences@v1.2.1'));
+  assert.equal(regenerated.SysApiEngines.find(row => row.ApiEngineKey === key).Version, 'v1.2.2');
+  assert.ok(regenerated.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-user-update-preferences@v1.2.2'));
   const changed = structuredClone(source);
   changed.SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code += '\nreturn { Code: 0, Msg: "changed managed code" };';
   const replaced = configurePackageModel(changed, sysUserDefinition).SysApiEngines.find(row => row.ApiEngineKey === key).ApiV8Code;
@@ -355,7 +379,7 @@ test('account regeneration preserves equivalent source bytes and replaces change
   assert.doesNotMatch(replaced, /changed managed code/);
 });
 
-test('system-account regeneration retains the ninth official invitation engine and its actual access contract', () => {
+test('system-account regeneration retains invitation access and the tenth protected directory engine', () => {
   const source = JSON.parse(fs.readFileSync(path.join(resourceRoot, 'app.microi.sys_user.json'), 'utf8'));
   const before = source.SysApiEngines.find(row => row.ApiEngineKey === 'official_account_invitations');
   assert.ok(before, 'current official invitation capability must exist');
@@ -376,7 +400,29 @@ test('system-account regeneration retains the ninth official invitation engine a
   assert.equal(restored.ApiRole, before.ApiRole);
   assert.equal(restored.AllowAnonymous, 0);
   assert.equal(restored.IsEnable, 1);
-  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 9);
+  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 10);
+  assert.deepEqual(reconstructed.SysApiEngines.map(row => row.ApiEngineKey).sort(), [
+    'official_account_invitations', 'platform-directory-batch-delete', 'platform-home-overview',
+    'platform-sys-user-admin', 'platform-user-access-key', 'platform-user-custom-hook',
+    'platform-user-update-preferences', 'platform-user-update-profile',
+    'sys-user-security-action', 'user-module-table-preference',
+  ].sort());
+  const batch = reconstructed.SysApiEngines.find(row => row.ApiEngineKey === 'platform-directory-batch-delete');
+  assert.equal(batch.Id, '01M6R2Q0A0EP7AYGF3ZZKGQ47G');
+  assert.equal(batch.Version, 'v1.0.0');
+  assert.equal(batch.AllowAnonymous, 0);
+  assert.equal(batch.IsEnable, 1);
+  assert.match(batch.ApiV8Code, /所属官方应用：系统账号/);
+  assert.deepEqual(reconstructed.ResourcePolicies.ApiEngines[batch.ApiEngineKey],
+    { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  const canonicalBatch = applyOfficialNotice(fs.readFileSync(path.join(resourceRoot, 'platform-directory-batch-delete.js'), 'utf8'), {
+    appName: '系统账号', key: batch.ApiEngineKey, policy: reconstructed.ResourcePolicies.ApiEngines[batch.ApiEngineKey],
+  });
+  assert.equal(batch.ApiV8Code.replace(/\r\n?/g, '\n').trimEnd(), canonicalBatch.trimEnd());
+  const owners = fs.readdirSync(resourceRoot).filter(file => /^app\.microi\..+\.json$/.test(file))
+    .filter(file => JSON.parse(fs.readFileSync(path.join(resourceRoot, file), 'utf8')).SysApiEngines
+      ?.some(row => row.ApiEngineKey === batch.ApiEngineKey));
+  assert.deepEqual(owners, ['app.microi.sys_user.json'], '新增批量接口由系统账号单一责任包管理');
 });
 
 test('Sys_User.AiApiKey belongs to the system-account package in all schema layers', () => {

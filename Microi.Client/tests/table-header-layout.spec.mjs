@@ -20,7 +20,7 @@ test('diy-table custom headers keep Chinese labels on one line inside configured
     assert.match(styles, /\.col-header-cell\s*\{[\s\S]*?flex-wrap:\s*nowrap;[\s\S]*?min-width:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?white-space:\s*nowrap;/);
     assert.match(styles, /\.col-header-label\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?min-width:\s*0;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap\s*!important;[\s\S]*?overflow-wrap:\s*normal;[\s\S]*?word-break:\s*keep-all;/);
     assert.match(styles, /\.col-header-sort-indicator\s*\{[\s\S]*?flex:\s*0 0 auto;/);
-    assert.match(styles, /\.col-header-menu-icon\s*\{[\s\S]*?flex:\s*0 0 18px;[\s\S]*?width:\s*18px;[\s\S]*?max-width:\s*18px;/);
+    assert.match(styles, /\.col-header-menu-icon\s*\{[\s\S]*?flex:\s*0 0 14px;[\s\S]*?width:\s*14px;[\s\S]*?max-width:\s*14px;/);
 });
 
 test('header wrapping fix remains generic and the final content column flex-fills the table', () => {

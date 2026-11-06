@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { parse, compileTemplate } from '@vue/compiler-sfc';
 import { recordActivityV8Mixin, createRecordActivityPlan, runRecordActivityBefore, applyRecordActivityDrafts, runRecordActivityAfter } from '../src/views/form-engine/record-activity-v8.js';
+import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from '../src/views/form-engine/form-child-save-batch.js';
 
 const base = new URL('../src/views/form-engine/', import.meta.url);
 const source = fs.readFileSync(new URL('mixins/diy-form-full-data.mixin.js', base), 'utf8');
@@ -20,7 +21,8 @@ function actualMethod(file, name) {
     let found;
     function walk(node) { if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node.getText(tree); ts.forEachChild(node, walk); }
     walk(tree); assert.ok(found, `actual ${file}:${name}`);
-    return new Function('_', `return ({${found}})[${JSON.stringify(name)}]`)({ find: (list, predicate) => list.find(predicate) });
+    return new Function('_', 'createChildSaveBatchPayload', 'resolveChildSaveBatchResult', `return ({${found}})[${JSON.stringify(name)}]`)(
+        { find: (list, predicate) => list.find(predicate) }, createChildSaveBatchPayload, resolveChildSaveBatchResult);
 }
 function host() {
     const requests = [], tips = [], executions = [];
@@ -114,6 +116,10 @@ function savingHost() {
         DiyApi: { AddDiyTableRow: '/add', UptDiyTableRow: '/update', SaveBatch: '/batch' },
         FlushPendingFieldValues: async () => true, RestoreBusinessDataTranslations: () => {}, GetModuleFieldAccess: () => ({ editable: true }),
         FormSubmitAction: async () => ({ Code: 1 }), CheckChildTable: async () => true, SubmitChildTable: async () => {},
+        // 实际DiyForm同时组合数据和子表mixin；抽取主方法时也必须带入真实协作者，
+        // 不能把缺失方法触发的catch当成业务before事件成功拦截。
+        GetNeedSaveRowList: actualMethod('mixins/diy-form-data.mixin.js', 'GetNeedSaveRowList'),
+        BuildChildTableSaveOperations: actualMethod('mixins/diy-form-child-table.mixin.js', 'BuildChildTableSaveOperations'),
         FormOutAction: async () => { c.outCalled = (c.outCalled || 0) + 1; return {}; }, $nextTick: () => {},
         GetFormDataAndCheck: callback => callback({ ...c.FormDiyTableModel }),
         FormSubmitFuncton: actualMethod('diy-form.vue', 'FormSubmitFuncton') });
@@ -154,6 +160,40 @@ test('an in-flight main after event cannot reenter the same save and failed serv
     const after = requests[1].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } }); await tick();
     await c.FormSubmitFuncton(options, () => {}); await tick(); assert.equal(requests.length, 2);
     release(); await after; assert.deepEqual(executions, ['after']);
+});
+
+test('actual main save with pending children keeps the activity receipt pipeline and clears drafts only after atomic success', async () => {
+    const { c, requests, executions, tips } = savingHost();
+    const row = { Id: 'child-1', ParentId: 'untrusted-old-value', Value: 'draft', _IsInTableAdd: true };
+    let cleared = 0, saved;
+    const child = { DiyFieldList: [{ Name: 'Value' }, { Name: 'ParentId' }], DiyTableRowList: [row],
+        GetNeedSaveRowList: () => [row], GetModuleFieldAccess: () => ({ editable: true }),
+        ClearNeedSaveRowList: () => { row._IsInTableAdd = false; cleared++; } };
+    c.DiyFieldList.push({ Id: 'child-field', Name: 'Lines', Component: 'TableChild', Config: {
+        TableChildTableId: 'child-table', TableChildSysMenuId: 'child-menu', TableChildFkFieldName: 'ParentId', TableChild: {}
+    } });
+    c.getRefComponent = () => child;
+    c.$refs = { ref_Lines: [child] };
+    c.ClearNeedSaveRowList = actualMethod('mixins/diy-form-data.mixin.js', 'ClearNeedSaveRowList');
+    c.GetNeedSaveJoinFormList = actualMethod('mixins/diy-form-data.mixin.js', 'GetNeedSaveJoinFormList');
+    c.SubmitChildTable = actualMethod('mixins/diy-form-child-table.mixin.js', 'SubmitChildTable');
+    c.DiyTableModel.DataVersionBeforeClientV8 = "V8.Trace('before');";
+    c.DiyTableModel.DataVersionAfterClientV8 = 'V8.Trace(V8.EventName);';
+    const options = { FormMode: 'Edit', TableRowId: 'row-1', SavedType: 'Close' };
+    await c.FormSubmitFuncton(options, value => { saved = value; }); await tick();
+    assert.equal(requests.length, 1, tips.join('\n')); assert.equal(requests[0].url, '/batch');
+    assert.deepEqual(requests[0].param.OperationList.map(item => item.Operation), ['Update', 'Add']);
+    assert.equal(requests[0].param.OperationList[1].Param._FormData.ParentId, 'row-1');
+    assert.equal(Object.hasOwn(requests[0].param, 'AddList'), false, 'legacy execution order is not equivalent here');
+    assert.equal(cleared, 0); assert.equal(row._IsInTableAdd, true);
+    await requests[0].callback({ Code: 0, Msg: 'child denied' });
+    assert.equal(saved, false); assert.equal(cleared, 0); assert.deepEqual(executions, ['before']);
+    await c.FormSubmitFuncton(options, value => { saved = value; }); await tick();
+    assert.equal(requests.length, 2);
+    await requests[1].callback({ Code: 1, Data: { Id: 'row-1' }, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
+    assert.equal(saved, true); assert.equal(cleared, 1); assert.equal(row._IsInTableAdd, false);
+    assert.deepEqual(executions, ['before', 'before', 'DataVersionAfterClient']);
+    assert.equal(c.outCalled, 1);
 });
 
 function inlineHost() {

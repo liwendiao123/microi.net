@@ -752,9 +752,11 @@ export declare class MicroiClient {
         Tabs?: string;
         IsTree?: number;
         ReadPrimary?: number | null;
+        FieldDescriptionMode?: string | null;
         Column?: number;
         FormOpenType?: string;
         FormOpenWidth?: string;
+        FormOpenHeight?: string | null;
         V8Limit?: number;
         /** @deprecated Compatibility alias. Prefer V8Limit; 1 maps to V8Limit=0. */
         V8Unlimited?: number;
@@ -773,6 +775,7 @@ export declare class MicroiClient {
         AppVisible?: number;
         Tab?: string;
         TableWidth?: number;
+        TableAlign?: string | null;
         Sort?: number;
         NameConfirm?: number;
         Readonly?: number;

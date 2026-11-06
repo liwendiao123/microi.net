@@ -5,6 +5,10 @@ import { bindManifestExecutionClient, ManifestContextStore } from './manifest-co
 import { validateManifestDeclarations } from './manifest-preflight.js';
 import { FORM_COMPONENTS, DATE_VALUE_KINDS, formComponentCatalog, parseFieldConfig, validateFieldQuality, buildAutoFill } from './form-generation-quality.js';
 import { resolveMenuIconClass } from './menu-icons.js';
+import { fieldDescriptionModeValue, FORM_PRESENTATION_METADATA, tableAlignValue } from './form-presentation.js';
+import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
+import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_TYPES, normalizeTableV8Event } from './table-v8-events.js';
+import { v8CodeBodyForComparison } from './v8-version.js';
 const WF_MARKER_BEGIN = '/* MICROI_WF_LINE_CONDITION_JSON';
 const WF_MARKER_END = 'MICROI_WF_LINE_CONDITION_JSON */';
 const jsonRecordSchema = z.record(z.string(), z.unknown());
@@ -1604,6 +1608,12 @@ export function buildPlan(manifest) {
         if (!name)
             errors.push(`tables[${tableIndex}].name 不能为空`);
         validateTableV8Limit(table, `tables[${tableIndex}]`, errors, warnings);
+        try {
+            fieldDescriptionModeValue(table);
+        }
+        catch (error) {
+            errors.push(`tables[${tableIndex}]: ${error.message}`);
+        }
         const readPrimary = getValue(table, 'readPrimary', 'ReadPrimary');
         if (readPrimary !== undefined && readPrimary !== null && readPrimary !== 0 && readPrimary !== 1)
             errors.push(`tables[${tableIndex}].readPrimary 必须是 null、0 或 1`);
@@ -1706,7 +1716,25 @@ export function buildPlan(manifest) {
         validateEngineV8Limit(item, `engines[${engineIndex}]`, errors, warnings);
         plan.push(`upsert_engine ${key}`);
     });
-    events.forEach((item) => plan.push(`save_event ${getString(item, 'formEngineKey', 'FormEngineKey')}/${getString(item, 'eventType', 'EventType')}`));
+    const eventKeys = new Set();
+    events.forEach((item, index) => {
+        const table = getString(item, 'formEngineKey', 'FormEngineKey');
+        if (!table)
+            errors.push(`events[${index}].formEngineKey 不能为空`);
+        try {
+            const type = normalizeTableV8Event(getValue(item, 'eventType', 'EventType'));
+            const key = `${table.toLowerCase()}/${type}`;
+            if (eventKeys.has(key))
+                errors.push(`events[${index}] 重复声明 ${key}`);
+            eventKeys.add(key);
+            plan.push(`save_event ${table}/${type}`);
+        }
+        catch (error) {
+            errors.push(`events[${index}]: ${error.message}`);
+        }
+        if (typeof getValue(item, 'code', 'Code', 'V8Code') !== 'string')
+            errors.push(`events[${index}].code 必须是字符串；空字符串表示清空`);
+    });
     modules.forEach((item) => {
         const normalized = normalizeAllMenuJson(item);
         errors.push(...normalized.errors);
@@ -2584,6 +2612,8 @@ async function validateSystemWithBanner(client, manifest) {
                 ...buildDefaultFormBanner(table),
                 ...(getValue(table, 'readPrimary', 'ReadPrimary') !== undefined
                     ? { ReadPrimary: getValue(table, 'readPrimary', 'ReadPrimary') } : {}),
+                ...(fieldDescriptionModeValue(table) !== undefined
+                    ? { FieldDescriptionMode: fieldDescriptionModeValue(table) } : {}),
             },
         }));
         const fields = [...new Set(batch.flatMap(item => Object.keys(item.patch)))];
@@ -2667,7 +2697,7 @@ async function validatePersistedFieldConfiguration(client, manifest, validation,
     };
     for (const table of getArray(manifest, 'tables', 'Tables')) {
         const expected = getArray(table, 'fields', 'Fields').map(field => ({ field, prepared: preparedManifestField(field) }))
-            .filter(item => item.prepared.config || item.prepared.v8Code !== undefined || isManifestRelationField(item.field));
+            .filter(item => item.prepared.config || item.prepared.v8Code !== undefined || isManifestRelationField(item.field) || tableAlignValue(item.field) !== undefined);
         if (!expected.length)
             continue;
         const tableName = getString(table, 'name', 'Name');
@@ -2689,6 +2719,9 @@ async function validatePersistedFieldConfiguration(client, manifest, validation,
                 errors.push(`表 ${tableName} 字段 ${name} 的配置回读记录不唯一或缺失`);
                 continue;
             }
+            const alignment = tableAlignValue(item.field);
+            if (alignment !== undefined && (!Object.hasOwn(matched[0], 'TableAlign') || matched[0].TableAlign !== alignment))
+                errors.push(`表 ${tableName} 字段 ${name} 的 TableAlign 回读不一致`);
             let actual;
             try {
                 actual = parseFieldConfig(matched[0].Config);
@@ -2713,7 +2746,22 @@ async function validatePersistedFieldConfiguration(client, manifest, validation,
                 errors.push(`表 ${tableName} 字段 ${name} 的 V8Code/Config.V8Code 回读不一致`);
         }
     }
-    return errors.length ? { ...validation, Code: 0, Msg: '表单字段配置回读未通过', Data: { ...asRecord(validation.Data), Passed: false, Errors: errors } } : validation;
+    for (const event of getArray(manifest, 'events', 'Events')) {
+        const table = getString(event, 'formEngineKey', 'FormEngineKey');
+        const type = normalizeTableV8Event(getValue(event, 'eventType', 'EventType'));
+        try {
+            const response = await client.getEventCode(table, type);
+            const persisted = asRecord(response.Data);
+            if (response.Code !== 1 || !['V8Code', 'Code'].some(key => Object.hasOwn(persisted, key))
+                || v8CodeBodyForComparison(codeText(persisted.V8Code ?? persisted.Code))
+                    !== v8CodeBodyForComparison(getString(event, 'code', 'Code', 'V8Code')))
+                errors.push(`表 ${table} 事件 ${type} 的代码独立回读不一致`);
+        }
+        catch {
+            errors.push(`表 ${table} 事件 ${type} 的代码回读失败`);
+        }
+    }
+    return errors.length ? { ...validation, Code: 0, Msg: '表单字段或事件配置回读未通过', Data: { ...asRecord(validation.Data), Passed: false, Errors: errors } } : validation;
 }
 function parseConfigRecord(value) {
     if (typeof value === 'string') {
@@ -3095,6 +3143,9 @@ function manifestFieldPayload(table, field, tableId, tableLayout, resolvedConfig
     // 通用 compactObject 会略过空字符串，但字段事件的显式空串代表清空，必须保留。
     if (prepared.v8Code !== undefined)
         payload.V8Code = prepared.v8Code;
+    const alignment = tableAlignValue(field);
+    if (alignment !== undefined)
+        payload.TableAlign = alignment;
     return payload;
 }
 export function manifestGuide(osClient) {
@@ -3116,6 +3167,8 @@ export function manifestGuide(osClient) {
             '生成后继续 microi_validate_system 做独立真实回读；摘要保留全部错误/警告和验收结果，完整回执可用 microi_plan_system action=read_result + resultRef 读取。',
             '引用只在当前 MCP 会话、身份和短 TTL 内有效。过期、重启或身份/Token 变化后重传正文；执行期间身份变化立即停止，已完成或未知写入先回读，禁止自动重放。',
         ],
+        tableEventCatalog: { eventTypes: TABLE_V8_EVENT_TYPES, activityContract: ACTIVITY_EVENT_CONTRACT,
+            storage: 'diy_table top-level properties; author through manifest.events or microi_save_event_code. DataFilterV8 aliases ServerDataV8.' },
         manifestShape: {
             name: 'System name',
             roles: [{ name: 'Admin', level: 999 }],
@@ -3306,19 +3359,23 @@ export function manifestGuide(osClient) {
         },
         naturalFieldKeys: {
             tables: {
+                fieldDescriptionMode: FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description,
                 tabs: 'diy_table.Tabs form groups. When omitted and the table has more than 12 business fields, generator creates Basic/Contact/Business/Attachment/Extra tabs and assigns empty field tab values.',
                 formBanner: 'diy_table 的 Banner 语义配置，使用 enabled/titleField/subtitleField/imageField/icon/backgroundField/tagFields/metrics，不写 sys_menu。省略时按真实类型推断业务标题、客户或项目副标题、首个图片、最多3个标签和3个业务指标。字段绑定显式空字符串表示不绑定，省略/null 才允许推断；空字符串优先于旧大小写别名。Id/排序/启用/状态/版本/本页数量不得充当指标。TableChild 可省略 metrics，由运行时按完整授权子表统计；显式 [] 关闭推断。跨表指标支持 ApiEngineKey + ValuePath + ParamMap + RefreshSeconds。',
                 column: 'Form column count. Omit to use 2 columns for generated systems unless the user asks for a single-column form.',
                 formOpenType: 'Default Dialog. Use Drawer only for extremely large forms (roughly 36+ business fields, 2+ child tables, or similarly heavy content).',
                 formOpenWidth: 'Default 80% for generated Dialog forms. Preserve an explicit business-specific width.',
+                formOpenHeight: 'Optional dialog height, unitless px or safe CSS length (600px, 75%, 80dvh). Omit or leave empty for automatic stable height based on the largest effective-field Tab. Small forms stay compact; drawers retain full height.',
                 indexes: '物理索引按columns顺序及unique声明，通过microi_create_table_index或Manifest创建。独立租户库不自动创建OsClient列，子表索引以真实外键开头；只有显式声明OsClient物理列的共享表才以OsClient+外键开头。固定列为Id/CreateTime/UpdateTime/UserId/UserName/IsDeleted，TableChild与布局控件不能索引。',
                 v8Limit: 'Default false. Missing/null/false means no per-execution Jint budgets; true enables timeout, statement, recursion and allocation limits for this table\'s backend V8 events. Legacy v8Unlimited is accepted only as an inverted compatibility alias.',
                 readPrimary: 'null/0 keeps the existing read replica default; 1 routes native rows/count/sum/tree/export to this table database writer. Omit to preserve existing metadata. Explicit DbTrans remains unchanged and may retain an older RR snapshot. Requires the backend capability and official form-engine ReadPrimary field.',
             },
             engines: {
+                sqlSecurity: BUSINESS_SQL_SECURITY,
                 v8Limit: 'Default false. false means no Jint per-execution budget; true applies this engine\'s configured timeout, statement, allocation and recursion limits. Omit to preserve an existing engine setting during upsert.',
             },
             fields: {
+                tableAlign: FORM_PRESENTATION_METADATA.field.TableAlign.description,
                 configuration: '先用 microi_get_form_component_catalog 查询全部当前控件或一个控件的 Config 路径/设计器选项。使用 microi_build_field_config 构建配置；不要只生成 Component 而遗漏数据源、关联映射、格式与边界。',
                 valueKind: '可选日期语义 date/datetime/time/monthDay/month/year；必须配 DateTime，未配置 DateTimeType 时按语义补齐。monthDay 使用 MM-dd（前端格式 MM-DD，保存 11-04）；time 使用 HH:mm 或 HH:mm:ss。',
                 v8Code: '字段值变更 JavaScript，生成时同步写入 V8Code 与 Config.V8Code；既有事件冲突须先合并，不自动覆盖。',
@@ -3362,6 +3419,7 @@ export function manifestGuide(osClient) {
             'Put business logic in API engines and call them from menu button V8Code.',
             'For workflow manifests, include exactly one start node, at least one end node, valid FromNodeId/ToNodeId lines, and stable LineName values in the form "{from node} 到 {to node}".',
             'For multi-route workflow nodes, generate LineValueV8 with the visual condition marker and prefer assigning V8.NextNodeId; then call microi_check_workflow_package and microi_test_workflow_condition before microi_save_workflow_package.',
+            BUSINESS_SQL_SECURITY,
             'Use parameterized V8.Db SQL or V8.FormEngine CRUD in engine/event code.',
             'Interface engines use positive v8Limit semantics: false/default means no Jint per-execution budget; true enables the configured limits. Process resident-memory, cancellation, concurrency, permissions and database protections remain active in both modes.',
             'Leave diy_field.FormWidth null/omitted for normal fields; use formWidth: 24 only for full-row controls such as CodeEditor, Textarea, RichText, upload, TableChild, map/layout/custom components.',
@@ -3554,9 +3612,11 @@ export function registerAdvancedTools(server, client, context) {
                     Tabs: stringifyConfig(table.tabs ?? table.Tabs ?? tableLayout.tabs),
                     IsTree: getNumber(table, 'isTree', 'IsTree'),
                     ReadPrimary: getValue(table, 'readPrimary', 'ReadPrimary'),
+                    FieldDescriptionMode: fieldDescriptionModeValue(table),
                     Column: getNumber(table, 'column', 'Column') ?? tableLayout.column ?? 2,
                     FormOpenType: formOpen.type,
                     FormOpenWidth: formOpen.width,
+                    FormOpenHeight: getValue(table, 'formOpenHeight', 'FormOpenHeight') === undefined ? undefined : getValue(table, 'formOpenHeight', 'FormOpenHeight') === null ? null : String(getValue(table, 'formOpenHeight', 'FormOpenHeight')),
                     V8Limit: getEngineV8Limit(table) === undefined
                         ? undefined
                         : (getEngineV8Limit(table) ? 1 : 0),

@@ -21,7 +21,7 @@
     {
       "TableName": "diy_table",
       "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
-      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取',\n  `FieldDescriptionMode` varchar(20) NULL COMMENT '字段说明模式',\n  `DataLogBeforeClientV8` mediumtext NULL COMMENT '前端数据日志写入前V8事件',\n  `DataLogBeforeServerV8` mediumtext NULL COMMENT '后端数据日志写入前V8事件',\n  `DataLogAfterServerV8` mediumtext NULL COMMENT '后端数据日志写入后V8事件',\n  `DataLogAfterClientV8` mediumtext NULL COMMENT '前端数据日志写入后V8事件',\n  `DataCommentBeforeClientV8` mediumtext NULL COMMENT '前端数据评论写入前V8事件',\n  `DataCommentBeforeServerV8` mediumtext NULL COMMENT '后端数据评论写入前V8事件',\n  `DataCommentAfterServerV8` mediumtext NULL COMMENT '后端数据评论写入后V8事件',\n  `DataCommentAfterClientV8` mediumtext NULL COMMENT '前端数据评论写入后V8事件',\n  `DataVersionBeforeClientV8` mediumtext NULL COMMENT '前端数据版本写入前V8事件',\n  `DataVersionBeforeServerV8` mediumtext NULL COMMENT '后端数据版本写入前V8事件',\n  `DataVersionAfterServerV8` mediumtext NULL COMMENT '后端数据版本写入后V8事件',\n  `DataVersionAfterClientV8` mediumtext NULL COMMENT '前端数据版本写入后V8事件'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取',\n  `FieldDescriptionMode` varchar(20) NULL COMMENT '字段说明模式',\n  `DataLogBeforeClientV8` mediumtext NULL COMMENT '前端数据日志写入前V8事件',\n  `DataLogBeforeServerV8` mediumtext NULL COMMENT '后端数据日志写入前V8事件',\n  `DataLogAfterServerV8` mediumtext NULL COMMENT '后端数据日志写入后V8事件',\n  `DataLogAfterClientV8` mediumtext NULL COMMENT '前端数据日志写入后V8事件',\n  `DataCommentBeforeClientV8` mediumtext NULL COMMENT '前端数据评论写入前V8事件',\n  `DataCommentBeforeServerV8` mediumtext NULL COMMENT '后端数据评论写入前V8事件',\n  `DataCommentAfterServerV8` mediumtext NULL COMMENT '后端数据评论写入后V8事件',\n  `DataCommentAfterClientV8` mediumtext NULL COMMENT '前端数据评论写入后V8事件',\n  `DataVersionBeforeClientV8` mediumtext NULL COMMENT '前端数据版本写入前V8事件',\n  `DataVersionBeforeServerV8` mediumtext NULL COMMENT '后端数据版本写入前V8事件',\n  `DataVersionAfterServerV8` mediumtext NULL COMMENT '后端数据版本写入后V8事件',\n  `DataVersionAfterClientV8` mediumtext NULL COMMENT '前端数据版本写入后V8事件',\n  `FormOpenHeight` varchar(255) NULL COMMENT '弹窗高度'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
     },
     {
       "TableName": "sys_menu",
@@ -3712,6 +3712,18 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 97
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "FormOpenHeight",
+      "COLUMN_TYPE": "varchar(255)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "弹窗高度",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 98
     },
     {
       "TABLE_NAME": "sys_menu",
@@ -13715,13 +13727,13 @@
       "EnableDataLog": 1,
       "SubmitBeforeServerV8": "/*\n * V8 Event\n * TableKey: sys_microistore\n * EventType: SubmitBeforeServerV8\n * Version: v1.1.4\n * Function:\n * - 保存应用商城数据前补齐稳定 AppId/AppKey 并规范版本号；新增默认 v1.0.0，更新仅在调用方显式提交版本字段时递增或采用新版本，元数据同步严格保留旧版本，删除不改版本。\n */\n\nfunction isBlank(value) {\n    return value === null || value === undefined || String(value).trim() === '';\n}\nfunction hasOwn(obj, key) {\n    return obj && Object.prototype.hasOwnProperty.call(obj, key);\n}\nfunction getVersionField() {\n    if (hasOwn(V8.Form, 'AppVersion') || hasOwn(V8.OldForm, 'AppVersion')) return 'AppVersion';\n    if (hasOwn(V8.Form, 'Version') || hasOwn(V8.OldForm, 'Version')) return 'Version';\n    if (hasOwn(V8.Form, 'BuildVersion') || hasOwn(V8.OldForm, 'BuildVersion')) return 'BuildVersion';\n    return 'AppVersion';\n}\nfunction containsField(list, fieldName) {\n    if (list === null || list === undefined || list === '') return false;\n    if (typeof list === 'string') {\n        var text = String(list).trim();\n        if (!text) return false;\n        try {\n            var parsed = JSON.parse(text);\n            if (parsed !== text) return containsField(parsed, fieldName);\n        } catch (error) {\n            list = text.split(',');\n        }\n    }\n    var length = list && list.length !== undefined ? parseInt(list.length, 10) : 0;\n    if (!length && list && list.Count !== undefined) length = parseInt(list.Count, 10) || 0;\n    for (var i = 0; i < length; i++) {\n        if (String(list[i] || '').toLowerCase() === String(fieldName || '').toLowerCase()) return true;\n    }\n    return false;\n}\nfunction isNotSaveField(fieldName) {\n    var form = V8.Form || {};\n    var param = V8.Param || {};\n    return containsField(form._NotSaveField, fieldName)\n        || containsField(form.NotSaveField, fieldName)\n        || containsField(param._NotSaveField, fieldName)\n        || containsField(param.NotSaveField, fieldName)\n        || containsField(V8.NotSaveField, fieldName);\n}\nfunction normalizeVersion(value, fallback) {\n    var text = String(isBlank(value) ? (fallback || 'v1.0.0') : value).trim();\n    var match = /^v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?/i.exec(text);\n    if (!match) return normalizeVersion(fallback || 'v1.0.0', 'v1.0.0');\n    return 'v' + parseInt(match[1] || '1', 10) + '.' + parseInt(match[2] || '0', 10) + '.' + parseInt(match[3] || '0', 10);\n}\nfunction bumpVersion(value) {\n    var parts = normalizeVersion(value, 'v1.0.0').replace(/^v/i, '').split('.');\n    var major = parseInt(parts[0], 10) || 1;\n    var minor = parseInt(parts[1], 10) || 0;\n    var patch = parseInt(parts[2], 10) || 0;\n    patch++;\n    if (patch > 9) {\n        patch = 0;\n        minor++;\n    }\n    if (minor > 9) {\n        minor = 0;\n        major++;\n    }\n    return 'v' + major + '.' + minor + '.' + patch;\n}\nfunction nowText() {\n    var d = new Date();\n    function pad(n) { return n < 10 ? '0' + n : '' + n; }\n    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());\n}\n\nvar versionField = getVersionField();\nvar action = String(V8.FormSubmitAction || '');\nvar normalizedAction = action.toLowerCase();\nvar isAdd = normalizedAction === 'insert' || normalizedAction === 'add';\nvar isDelete = normalizedAction === 'delete' || normalizedAction === 'del';\nif (isDelete) return { Code: 1 };\n// MARKETPLACE_VISIBILITY_DEFAULT_V1：兼容旧包，新增应用默认公开；更新时不覆盖既有选择。\nif (isAdd && !hasOwn(V8.Form, 'IsPublic')) {\n    V8.Form.IsPublic = 1;\n}\n// MARKETPLACE_STABLE_APPLICATION_IDENTITY_V1：兼容历史记录只保存 AppId 或\n// AppKey 的情况；任一侧存在时对称补齐，两侧都缺失则失败关闭，避免脏数据\n// 再进入平台应用通知和安装链路。稀疏更新只在确有缺口时补字段。\nvar effectiveAppId = !isBlank(V8.Form.AppId) ? String(V8.Form.AppId).trim()\n    : (!isBlank(V8.OldForm.AppId) ? String(V8.OldForm.AppId).trim() : '');\nvar effectiveAppKey = !isBlank(V8.Form.AppKey) ? String(V8.Form.AppKey).trim()\n    : (!isBlank(V8.OldForm.AppKey) ? String(V8.OldForm.AppKey).trim() : '');\nif (isBlank(effectiveAppId) && !isBlank(effectiveAppKey)) {\n    effectiveAppId = effectiveAppKey;\n    V8.Form.AppId = effectiveAppId;\n}\nif (isBlank(effectiveAppKey) && !isBlank(effectiveAppId)) {\n    effectiveAppKey = effectiveAppId;\n    V8.Form.AppKey = effectiveAppKey;\n}\nif (isBlank(effectiveAppId) || isBlank(effectiveAppKey)) {\n    return { Code: 0, Msg: '应用商城记录必须提供稳定 AppId 或 AppKey。' };\n}\nvar incomingVersion = V8.Form ? V8.Form[versionField] : '';\nvar oldVersion = V8.OldForm ? V8.OldForm[versionField] : '';\nvar versionWasSubmitted = hasOwn(V8.Form, versionField);\nvar versionIsNotSaved = isNotSaveField(versionField);\n// MARKETPLACE_EXPLICIT_VERSION_V1：稀疏更新未携带版本字段时不得把空值解释成“自动升版”。\n// _NotSaveField 对版本字段具有更高优先级；即使载荷中出现版本，也保持旧值。\nif (!versionIsNotSaved && (isAdd || isBlank(oldVersion))) {\n    V8.Form[versionField] = normalizeVersion(incomingVersion, 'v1.0.0');\n} else if (!versionIsNotSaved && versionWasSubmitted) {\n    var normalizedOld = normalizeVersion(oldVersion, 'v1.0.0');\n    var normalizedIncoming = normalizeVersion(incomingVersion, normalizedOld);\n    V8.Form[versionField] = (isBlank(incomingVersion) || normalizedIncoming === normalizedOld) ? bumpVersion(normalizedOld) : normalizedIncoming;\n} else if (versionIsNotSaved && versionWasSubmitted && !isBlank(oldVersion)) {\n    V8.Form[versionField] = oldVersion;\n}\n\nV8.Form.AppUpdateTime = nowText();\nif (isBlank(V8.Form.AppPublishTime)) {\n    V8.Form.AppPublishTime = V8.Form.CreateTime || nowText();\n}\nreturn { Code: 1 };\n",
       "RowAction": "[]",
-      "Column": 3,
+      "Column": 2,
       "DataEncryptSave": 0,
       "TableTabs": "[]",
-      "ApiReplace": "{\"Insert\":\"\",\"Update\":\"\",\"Delete\":\"\",\"Select\":\"https://api.microi.net/apiengine/get-microi-store-model?OsClient=iTdos\"}",
+      "ApiReplace": "{\"Insert\":\"\",\"Update\":\"\",\"Delete\":\"\",\"Select\":\"\"}",
       "IsAnonymousRead": 0,
       "Description": "应用商城",
-      "Tabs": "[{\"Name\":\"应用信息\",\"EnName\":\"none\",\"Display\":true,\"Sort\":1,\"Id\":\"01KGEJJY56ESY1Q8M6B6JBY6V3\",\"Icon\":\"Cloudy\",\"_RawName\":\"应用信息\"},{\"Name\":\"更新日志\",\"EnName\":\"changelog\",\"Display\":true,\"Sort\":2,\"Id\":\"9f6dc1a0-bfad-4c9a-9aa8-3a7122be8a04\",\"Icon\":\"Document\",\"_RawName\":\"更新日志\"},{\"Sort\":3,\"Name\":\"制作应用\",\"Id\":\"01KGFEETNK3KVYXEF3BNH6WXFX\",\"Icon\":\"Management\",\"Display\":true,\"_RawName\":\"制作应用\"}]",
+      "Tabs": "[{\"Name\":\"应用信息\",\"EnName\":\"none\",\"Display\":true,\"Sort\":1,\"Id\":\"01KGEJJY56ESY1Q8M6B6JBY6V3\",\"Icon\":\"Cloudy\",\"_RawName\":\"应用信息\"},{\"Id\":\"b0bc34d9-cacf-4901-8be7-b1161bfd71de\",\"Name\":\"更多信息\",\"EnName\":\"MoreInfo\",\"Icon\":\"MoreFilled\",\"Sort\":2,\"Display\":true},{\"Name\":\"更新日志\",\"EnName\":\"changelog\",\"Display\":true,\"Sort\":3,\"Id\":\"9f6dc1a0-bfad-4c9a-9aa8-3a7122be8a04\",\"Icon\":\"Document\",\"_RawName\":\"更新日志\"},{\"Sort\":4,\"Name\":\"制作应用\",\"Id\":\"01KGFEETNK3KVYXEF3BNH6WXFX\",\"Icon\":\"Management\",\"Display\":true,\"_RawName\":\"制作应用\"}]",
       "BindRole": "[]",
       "Name": "sys_microistore",
       "IsTree": 0,
@@ -22434,31 +22446,6 @@
       "TableName": "sys_user"
     },
     {
-      "TableName": "sys_user",
-      "AppVisible": 1,
-      "Tab": "01KGFAYTX109WCP98XJZP395VY",
-      "Type": "varchar(25)",
-      "Name": "ThemeMaterial",
-      "InTableEdit": 0,
-      "Unique": 0,
-      "NameConfirm": 0,
-      "TableWidth": 130,
-      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
-      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
-      "Readonly": 0,
-      "Encrypt": 0,
-      "DefaultValue": "System",
-      "Component": "Radio",
-      "Description": "跟随系统或选择独立界面材质；与显示模式、主题色分别配置。",
-      "Visible": 1,
-      "Data": "[{\"Key\":\"System\",\"Value\":\"跟随系统\"},{\"Key\":\"Solid\",\"Value\":\"实色\"},{\"Key\":\"Glass\",\"Value\":\"普通玻璃\"},{\"Key\":\"Frosted\",\"Value\":\"磨砂玻璃\"},{\"Key\":\"Liquid\",\"Value\":\"液态玻璃\"}]",
-      "Sort": 5805,
-      "NotEmpty": 0,
-      "Label": "个人界面材质",
-      "Id": "01M6Q90E9AHX0MS1WGMFNXENPP",
-      "CreateTime": "2026-11-06 09:54:10"
-    },
-    {
       "TableName": "Sys_Config",
       "AppVisible": 1,
       "Tab": "cfa27918-6245-4893-a77b-887c1a1e37f6",
@@ -26358,31 +26345,6 @@
       "TableName": "Sys_Config"
     },
     {
-      "TableName": "Sys_Config",
-      "AppVisible": 1,
-      "Tab": "f7e10da1-0b96-4624-90ea-07c7e6991b74",
-      "Type": "varchar(25)",
-      "Name": "ThemeMaterial",
-      "InTableEdit": 0,
-      "Unique": 0,
-      "NameConfirm": 0,
-      "TableWidth": 130,
-      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
-      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
-      "Readonly": 0,
-      "Encrypt": 0,
-      "DefaultValue": "Solid",
-      "Component": "Radio",
-      "Description": "配置全局界面材质，默认实色；与显示模式、主题色分别配置。",
-      "Visible": 1,
-      "Data": "[{\"Key\":\"Solid\",\"Value\":\"实色\"},{\"Key\":\"Glass\",\"Value\":\"普通玻璃\"},{\"Key\":\"Frosted\",\"Value\":\"磨砂玻璃\"},{\"Key\":\"Liquid\",\"Value\":\"液态玻璃\"}]",
-      "Sort": 2015,
-      "NotEmpty": 0,
-      "Label": "界面材质",
-      "Id": "01M6Q90FF21V1ESM1G94QPZ78D",
-      "CreateTime": "2026-11-06 09:54:11"
-    },
-    {
       "AppVisible": 0,
       "Type": "varchar(50)",
       "Name": "ValueSource",
@@ -28609,7 +28571,8 @@
       "NotEmpty": 0,
       "Label": "创建人",
       "Id": "01KZ9856H90SH3D774R0MENVZ0",
-      "CreateTime": "2026-08-05 23:20:02"
+      "CreateTime": "2026-08-05 23:20:02",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28657,7 +28620,8 @@
       "NotEmpty": 0,
       "Label": "修改时间",
       "Id": "01KZ98556240KZP606RKSYBVD7",
-      "CreateTime": "2026-08-05 23:20:00"
+      "CreateTime": "2026-08-05 23:20:00",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28681,7 +28645,8 @@
       "NotEmpty": 0,
       "Label": "创建时间",
       "Id": "01KZ9854CQ3J9H5PNAAG0K58AJ",
-      "CreateTime": "2026-08-05 23:20:00"
+      "CreateTime": "2026-08-05 23:20:00",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28731,7 +28696,8 @@
       "NotEmpty": 0,
       "Label": "收藏量",
       "Id": "01KYDNVRTKM32ENM12BSXR7HQG",
-      "CreateTime": "2026-07-26 06:20:49"
+      "CreateTime": "2026-07-26 06:20:49",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28756,7 +28722,8 @@
       "NotEmpty": 0,
       "Label": "安装次数",
       "Id": "01KXNZDZ0FQ1GADCCEX9M52ZY5",
-      "CreateTime": "2026-07-17 01:26:16"
+      "CreateTime": "2026-07-17 01:26:16",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28781,7 +28748,8 @@
       "NotEmpty": 0,
       "Label": "浏览次数",
       "Id": "01KXNZDW9CPPHRK9VDHYBKG0XN",
-      "CreateTime": "2026-07-17 01:26:13"
+      "CreateTime": "2026-07-17 01:26:13",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28805,7 +28773,8 @@
       "NotEmpty": 0,
       "Label": "最近对话Id",
       "Id": "01KXNZDSFBVQRX42RKQ4Q664GE",
-      "CreateTime": "2026-07-17 01:26:10"
+      "CreateTime": "2026-07-17 01:26:10",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28830,7 +28799,8 @@
       "NotEmpty": 0,
       "Label": "最近构建信息",
       "Id": "01KXNZDPEG4WF23CA4XJ3VBH0K",
-      "CreateTime": "2026-07-17 01:26:07"
+      "CreateTime": "2026-07-17 01:26:07",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28854,7 +28824,8 @@
       "NotEmpty": 0,
       "Label": "最近构建任务Id",
       "Id": "01KXNZDMGZAWNHFKYZ233E2JH6",
-      "CreateTime": "2026-07-17 01:26:05"
+      "CreateTime": "2026-07-17 01:26:05",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28879,7 +28850,8 @@
       "NotEmpty": 0,
       "Label": "构建状态",
       "Id": "01KXNZDHJ5RCSTMA6P8YFZQ1RS",
-      "CreateTime": "2026-07-17 01:26:02"
+      "CreateTime": "2026-07-17 01:26:02",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28904,7 +28876,8 @@
       "NotEmpty": 0,
       "Label": "私有源码路径",
       "Id": "01KXNZDEN8C4M6VRHPP19JFDGG",
-      "CreateTime": "2026-07-17 01:25:59"
+      "CreateTime": "2026-07-17 01:25:59",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28929,7 +28902,8 @@
       "NotEmpty": 0,
       "Label": "公有发布路径",
       "Id": "01KXNZDC1QH6A63DMZNRSZE3EZ",
-      "CreateTime": "2026-07-17 01:25:56"
+      "CreateTime": "2026-07-17 01:25:56",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28954,7 +28928,8 @@
       "NotEmpty": 0,
       "Label": "在线预览地址",
       "Id": "01KXNZD9B88GPR7MK754AP8WP0",
-      "CreateTime": "2026-07-17 01:25:54"
+      "CreateTime": "2026-07-17 01:25:54",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -28978,7 +28953,8 @@
       "NotEmpty": 0,
       "Label": "当前构建版本",
       "Id": "01KXNZD6NVY30PSQNQB0628RD7",
-      "CreateTime": "2026-07-17 01:25:51"
+      "CreateTime": "2026-07-17 01:25:51",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29002,7 +28978,8 @@
       "NotEmpty": 0,
       "Label": "创建人",
       "Id": "01KXNZD3ZNXZP251VXD7FRE4ZQ",
-      "CreateTime": "2026-07-17 01:25:48"
+      "CreateTime": "2026-07-17 01:25:48",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29051,7 +29028,8 @@
       "NotEmpty": 0,
       "Label": "发布状态",
       "Id": "01KXNZCYD2633SYYZ8PSDFTB1K",
-      "CreateTime": "2026-07-17 01:25:42"
+      "CreateTime": "2026-07-17 01:25:42",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29076,7 +29054,8 @@
       "NotEmpty": 0,
       "Label": "发布者来源",
       "Id": "01KXNZCVQE0KXFGZXB06P0Z47M",
-      "CreateTime": "2026-07-17 01:25:40"
+      "CreateTime": "2026-07-17 01:25:40",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29098,11 +29077,12 @@
       "Visible": 1,
       "IsLockField": 0,
       "Data": "[{\"Key\":\"game\",\"Value\":\"游戏\"},{\"Key\":\"business\",\"Value\":\"企业应用\"},{\"Key\":\"office\",\"Value\":\"办公协同\"},{\"Key\":\"education\",\"Value\":\"教育学习\"},{\"Key\":\"tools\",\"Value\":\"效率工具\"},{\"Key\":\"lifestyle\",\"Value\":\"生活服务\"},{\"Key\":\"creative\",\"Value\":\"创意设计\"},{\"Key\":\"data\",\"Value\":\"数据分析\"},{\"Key\":\"marketing\",\"Value\":\"营销运营\"},{\"Key\":\"industry\",\"Value\":\"行业应用\"},{\"Key\":\"platform\",\"Value\":\"平台能力\"},{\"Key\":\"other\",\"Value\":\"其它\"}]",
-      "Sort": 1300,
+      "Sort": 500,
       "NotEmpty": 0,
       "Label": "应用分类",
       "Id": "01KXNZCS09FYD2VDAAFHV1H2B6",
-      "CreateTime": "2026-07-17 01:25:37"
+      "CreateTime": "2026-07-17 01:25:37",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3"
     },
     {
       "TableName": "sys_microistore",
@@ -29127,7 +29107,8 @@
       "NotEmpty": 0,
       "Label": "应用简介兼容字段",
       "Id": "01KXNZCPB914CMFJKDAD09X826",
-      "CreateTime": "2026-07-17 01:25:34"
+      "CreateTime": "2026-07-17 01:25:34",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29151,7 +29132,8 @@
       "NotEmpty": 0,
       "Label": "应用Key",
       "Id": "01KXNZCKMGC1VC7GAJXQTPVVD7",
-      "CreateTime": "2026-07-17 01:25:31"
+      "CreateTime": "2026-07-17 01:25:31",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29175,7 +29157,8 @@
       "NotEmpty": 0,
       "Label": "应用名称兼容字段",
       "Id": "01KXNZCGWRYHS70AC69BH60FZ3",
-      "CreateTime": "2026-07-17 01:25:29"
+      "CreateTime": "2026-07-17 01:25:29",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29363,8 +29346,8 @@
       "Component": "Radio",
       "Visible": 1,
       "IsLockField": 0,
-      "Data": "[{\"Key\":\"Platform\",\"Value\":\"平台应用\"},{\"Key\":\"UniApp\",\"Value\":\"UniApp\"},{\"Key\":\"Web\",\"Value\":\"Web\"},{\"Key\":\"MicroService\",\"Value\":\"微服务\"}]",
-      "Sort": 1400,
+      "Data": "[{\"Key\":\"Regular\",\"Value\":\"普通平台应用\"},{\"Key\":\"Platform\",\"Value\":\"平台应用\"},{\"Key\":\"UniApp\",\"Value\":\"UniApp\"},{\"Key\":\"Web\",\"Value\":\"Web\"},{\"Key\":\"MicroService\",\"Value\":\"微服务\"}]",
+      "Sort": 400,
       "NotEmpty": 1,
       "Label": "应用类型",
       "Id": "01KX83F7J779JMD413DV7RJXHY",
@@ -29400,7 +29383,7 @@
     {
       "TableName": "sys_microistore",
       "AppVisible": 1,
-      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de",
       "Type": "varchar(50)",
       "Name": "AppType",
       "InTableEdit": 0,
@@ -29600,7 +29583,8 @@
       "NotEmpty": 0,
       "Label": "前端最低版本",
       "Id": "9430a809-e67f-4be4-9080-2b10783fa2f2",
-      "CreateTime": "2023-02-28 12:19:14"
+      "CreateTime": "2023-02-28 12:19:14",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29624,7 +29608,8 @@
       "NotEmpty": 0,
       "Label": "后端最低版本",
       "Id": "b6c850d2-4569-417a-ac47-b0ecfc17a8c9",
-      "CreateTime": "2023-02-28 12:19:12"
+      "CreateTime": "2023-02-28 12:19:12",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29673,7 +29658,8 @@
       "NotEmpty": 0,
       "Label": "作者头像",
       "Id": "78cc651b-1a1e-49b5-9d80-b816afc60f88",
-      "CreateTime": "2022-08-08 22:50:11"
+      "CreateTime": "2022-08-08 22:50:11",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29697,7 +29683,8 @@
       "NotEmpty": 0,
       "Label": "价格",
       "Id": "47eebac2-a97f-4c49-ac4c-9756b9768a4f",
-      "CreateTime": "2022-08-08 16:38:44"
+      "CreateTime": "2022-08-08 16:38:44",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29718,11 +29705,12 @@
       "Visible": 1,
       "IsLockField": 0,
       "Data": "[]",
-      "Sort": 5100,
+      "Sort": 800,
       "NotEmpty": 0,
       "Label": "应用介绍",
       "Id": "14e41854-796a-4a0f-9eb1-bcfb37820197",
-      "CreateTime": "2022-04-08 15:48:59"
+      "CreateTime": "2022-04-08 15:48:59",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3"
     },
     {
       "TableName": "sys_microistore",
@@ -29746,7 +29734,8 @@
       "NotEmpty": 0,
       "Label": "评分",
       "Id": "d8944437-0ea5-47d3-93ae-84587b62d2b5",
-      "CreateTime": "2022-04-08 15:48:03"
+      "CreateTime": "2022-04-08 15:48:03",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29797,7 +29786,8 @@
       "NotEmpty": 0,
       "Label": "审核通过",
       "Id": "8640ee9a-5b2a-4a28-a777-05789f4aa76c",
-      "CreateTime": "2022-04-08 15:41:06"
+      "CreateTime": "2022-04-08 15:41:06",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29821,7 +29811,8 @@
       "NotEmpty": 0,
       "Label": "原价",
       "Id": "8039b97f-d127-4ae0-b626-d9b1533505d5",
-      "CreateTime": "2022-04-08 15:40:43"
+      "CreateTime": "2022-04-08 15:40:43",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29869,7 +29860,8 @@
       "NotEmpty": 0,
       "Label": "更新时间",
       "Id": "c7e844ce-1ace-405c-bf1f-e8318ad6c935",
-      "CreateTime": "2022-04-08 15:38:41"
+      "CreateTime": "2022-04-08 15:38:41",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -29893,7 +29885,8 @@
       "NotEmpty": 0,
       "Label": "发布时间",
       "Id": "3f589b41-d3a1-4b54-8774-669bc8ad4954",
-      "CreateTime": "2022-04-08 15:38:19"
+      "CreateTime": "2022-04-08 15:38:19",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "TableName": "sys_microistore",
@@ -30283,14 +30276,15 @@
       "Visible": 1,
       "IsLockField": 0,
       "Data": "[]",
-      "Sort": 1250,
+      "Sort": 600,
       "NotEmpty": 0,
       "Label": "公开应用",
       "Id": "a4000100-0000-4000-8000-000000000101",
       "CreateTime": "2026-08-18 00:00:00",
       "DefaultValue": "1",
       "FormWidth": 12,
-      "Description": "开启后无需登录即可被其它商城源发现和安装；关闭后只有已登录并持有该来源私有权限的用户可见。"
+      "Description": "开启后无需登录即可被其它商城源发现和安装；关闭后只有已登录并持有该来源私有权限的用户可见。",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3"
     },
     {
       "Id": "b5000201-0000-4000-8000-000000000201",
@@ -30444,7 +30438,8 @@
       "NotEmpty": 0,
       "Label": "是否推荐",
       "Id": "01KZZRMJQFG190K2B4DM6KYJX4",
-      "CreateTime": "2026-08-14 17:11:21"
+      "CreateTime": "2026-08-14 17:11:21",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
     },
     {
       "Id": "01KVFNEFRAN1APGQQM3D2616JH",
@@ -34974,7 +34969,7 @@
     {
       "TableName": "sys_microistoreversion",
       "AppVisible": 1,
-      "Tab": "basic",
+      "Tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de",
       "Type": "varchar(100)",
       "Name": "AppAuthor",
       "InTableEdit": 0,
@@ -35016,7 +35011,7 @@
     {
       "TableName": "sys_microistoreversion",
       "AppVisible": 1,
-      "Tab": "basic",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
       "Type": "varchar(50)",
       "Name": "AppVersion",
       "InTableEdit": 0,
@@ -35028,7 +35023,7 @@
       "Encrypt": 0,
       "Component": "Text",
       "Visible": 1,
-      "Sort": 40,
+      "Sort": 300,
       "NotEmpty": 0,
       "Label": "商城版本",
       "Id": "01KWW4E2R735Z212A0MKR6GQS3",
@@ -35037,7 +35032,7 @@
     {
       "TableName": "sys_microistoreversion",
       "AppVisible": 1,
-      "Tab": "basic",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
       "Type": "varchar(200)",
       "Name": "AppName",
       "InTableEdit": 0,
@@ -35049,7 +35044,7 @@
       "Encrypt": 0,
       "Component": "Text",
       "Visible": 1,
-      "Sort": 30,
+      "Sort": 100,
       "NotEmpty": 0,
       "Label": "应用名称",
       "Id": "01KWW4E2J922HRBH1JDGQX12JG",
@@ -35058,7 +35053,7 @@
     {
       "TableName": "sys_microistoreversion",
       "AppVisible": 1,
-      "Tab": "basic",
+      "Tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
       "Type": "varchar(100)",
       "Name": "AppId",
       "InTableEdit": 0,
@@ -35070,7 +35065,7 @@
       "Encrypt": 0,
       "Component": "Text",
       "Visible": 1,
-      "Sort": 20,
+      "Sort": 200,
       "NotEmpty": 0,
       "Label": "应用Id",
       "Id": "01KWW4E2CDCMV6FHCXRQ42B88J",

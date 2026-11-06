@@ -209,3 +209,29 @@ test('空旧库先创建声明表，再执行其索引，包括首个 DDL 分片
   assert.ok(created.has('mic_data_version'));
   assert.ok(indexes > 0);
 });
+
+test('材质与弹窗高度归完整应用设计界面，启动仅保留实体物理兼容', () => {
+  const resource = path.join(root, 'Microi.Server/OfficialApplications/Resource');
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  for (const [application, tableName, name] of [
+    ['sys_user', 'sys_user', 'ThemeMaterial'],
+    ['sys-config', 'sys_config', 'ThemeMaterial'],
+    ['form-engine', 'diy_table', 'FormOpenHeight'],
+  ]) {
+    const full = JSON.parse(fs.readFileSync(path.join(resource, `app.microi.${application}.json`)));
+    const table = full.DiyTables.find(row => row.Name.toLowerCase() === tableName);
+    const bootTable = boot.DiyTables.find(row => row.Name.toLowerCase() === tableName);
+    assert.equal(full.DiyFields.filter(field => field.TableId === table.Id && field.Name === name).length, 1,
+      `完整应用必须唯一交付 ${tableName}.${name}`);
+    assert.equal(boot.DiyFields.some(field => field.TableId === bootTable.Id && field.Name === name), false,
+      `可选配置不能扩大默认恢复界面：${tableName}.${name}`);
+    for (const [scope, pkg] of [['完整应用', full], ['启动恢复', boot]]) {
+      assert.ok(pkg.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === tableName && column.COLUMN_NAME === name),
+        `${scope} 缺少实体物理列：${tableName}.${name}`);
+      assert.ok(pkg.DDLStatements.some(row => row.TableName.toLowerCase() === tableName
+        && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')),
+        `${scope} 缺少空库建表列：${tableName}.${name}`);
+    }
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+});

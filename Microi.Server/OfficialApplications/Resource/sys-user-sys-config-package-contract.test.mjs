@@ -107,6 +107,40 @@ function assertUniqueOwner(key, expectedPackageName) {
   assert.deepEqual(owners, [expectedPackageName], `${key} must have one official package owner`)
 }
 
+test('shipped v1.2.2 material preferences retain fixed enums and current-user identity', () => {
+  const pkg = readPackage('app.microi.sys_user.json')
+  const engine = pkg.SysApiEngines.find(row => row.ApiEngineKey === 'platform-user-update-preferences')
+  assert.equal(engine.Version, 'v1.2.2')
+  assert.equal(normalizeSource(engine.ApiV8Code), canonicalSource(engine.ApiEngineKey))
+  const execute = new Function('V8', engine.ApiV8Code)
+  function run(value) {
+    const writes = []
+    const currentUser = { Id: 'trusted-user', ThemeMaterial: 'Solid' }
+    const result = execute({
+      Param: { ThemeMaterial: value, Id: 'other-user', OsClient: 'other-tenant' },
+      CurrentUser: currentUser, OsClient: 'trusted-tenant',
+      ApiEngine: { Run: () => ({ Code: 1 }) },
+      FormEngine: { UptFormData(table, row) { writes.push({ table, row }); return { Code: 1 } } },
+      Method: { RefreshLoginUser(id, tenant) {
+        assert.equal(id, currentUser.Id)
+        assert.equal(tenant, 'trusted-tenant')
+        return { Code: 1, Data: { ...currentUser, ...writes[0]?.row } }
+      } },
+    })
+    return { result, writes }
+  }
+  for (const material of ['Glass', 'Frosted', 'Liquid', 'System', null]) {
+    const { result, writes } = run(material)
+    assert.equal(result.Code, 1)
+    assert.deepEqual(writes, [{ table: 'sys_user', row: { Id: 'trusted-user', ThemeMaterial: material ?? 'System' } }])
+  }
+  for (const material of ['unknown', 'url(https://example.test)', {}, 123]) {
+    const { result, writes } = run(material)
+    assert.equal(result.Code, 0)
+    assert.deepEqual(writes, [])
+  }
+})
+
 test('system-account package exclusively owns admin, preferences, profile and its tenant hook', () => {
   const packageName = 'app.microi.sys_user.json'
   const packageModel = readPackage(packageName)
@@ -134,12 +168,12 @@ test('system-account package exclusively owns admin, preferences, profile and it
 
   // 精确锁定官方已回读的导航及壁纸偏好版本，避免只升包版本却遗漏真实托管正文。
   const preferences = packageModel.SysApiEngines.find(item => item.ApiEngineKey === 'platform-user-update-preferences')
-  assert.equal(preferences.Version, 'v1.2.1')
+  assert.equal(preferences.Version, 'v1.2.2')
   assert.match(preferences.ApiV8Code, /layoutRaw === 'topside' \? 'TopSide'/)
   assert.match(preferences.ApiV8Code, /if \(hasAppearanceValue\('LoginWallpaper'\)\)/)
   assert.match(preferences.ApiV8Code, /V8\.ApiEngine\.Run\('platform-login-wallpapers'/)
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities
-    .includes('ApiEngine:platform-user-update-preferences@v1.2.1'))
+    .includes('ApiEngine:platform-user-update-preferences@v1.2.2'))
 
   const admin = packageModel.SysApiEngines.find(item => item.ApiEngineKey === 'platform-sys-user-admin')
   assert.equal(admin.Version, 'v1.0.5')

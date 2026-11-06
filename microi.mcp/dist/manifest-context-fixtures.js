@@ -7,6 +7,7 @@ export function harness(options = {}) {
     const tables = [];
     const fields = [];
     const modules = [];
+    const events = new Map();
     const state = { identity: options.identity ?? 'identity:api:tenant:user:token' };
     const success = (method, value, data = {}) => {
         calls.push({ method, value });
@@ -51,7 +52,11 @@ export function harness(options = {}) {
         },
         setRolePermission: async (roleId, menuIds) => success('setRolePermission', { roleId, menuIds }),
         saveDataSource: async (value) => success('saveDataSource', value, value),
-        saveEventCode: async (formEngineKey, eventType, code) => success('saveEventCode', { formEngineKey, eventType, code }),
+        saveEventCode: async (formEngineKey, eventType, code) => {
+            events.set(`${formEngineKey}/${eventType}`, code);
+            return success('saveEventCode', { formEngineKey, eventType, code });
+        },
+        getEventCode: async (formEngineKey, eventType) => success('getEventCode', { formEngineKey, eventType }, { Code: events.get(`${formEngineKey}/${eventType}`) }),
         savePageEngine: async (value) => success('savePageEngine', value, { ...value, Id: 'page:overview' }),
         savePrintTemplate: async (value) => success('savePrintTemplate', value, { ...value, Id: 'print:order' }),
         saveWorkflowPackage: async (value) => success('saveWorkflowPackage', value, { FlowDesignId: 'flow:order' }),

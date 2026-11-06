@@ -5,6 +5,32 @@ import path from 'node:path';
 import test from 'node:test';
 import { configureOfficialPackageChangeLogs, officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 
+test('completed presentation and management releases regenerate exact current logs without changing package resources', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-current-release-log-'));
+  const names = ['form-engine', 'store', 'saas-engine', 'sys_user', 'sys-config', 'message-notification', 'sys-log']
+    .map(name => `app.microi.${name}.json`);
+  const original = new Map();
+  try {
+    for (const name of names) {
+      const model = JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
+      original.set(name, model);
+      const release = officialPackageChangeLogDefinitions[name];
+      assert.deepEqual(model.PackageInfo.ChangeLog, {
+        Version: release.version, Title: release.title, ChangeType: release.changeType,
+        Content: release.content, ReleaseTime: release.releaseTime,
+      });
+      assert.equal(model.PackageInfo.ChangeHistory.split(/\r?\n/)[0],
+        `${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}`);
+      fs.writeFileSync(path.join(root, name), JSON.stringify(model));
+    }
+    for (let run = 0; run < 2; run++) {
+      configureOfficialPackageChangeLogs(root, { fileNames: names });
+      for (const name of names) assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, name), 'utf8')), original.get(name),
+        `${name}: logs, history and all existing buttons/Tabs/ApiReplace/resources must be idempotent`);
+    }
+  } finally { fs.rmSync(root, { recursive: true }); }
+});
+
 test('final observability log remains reproducible from its mother source and retains history and business content', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-changelog-'));
   try {

@@ -16,7 +16,8 @@ const names = [
 ];
 
 // 在子进程中运行真实发布入口和合并实现，仅替换文件/网络边界为内存夹具。
-// 任何发布、live 投影、外部进程或未声明文件访问立即失败；不会触碰真实资源。
+// 只有原生恢复投影生成器可执行（仍在同一内存文件夹具内运行真实正文）；
+// 任何发布、live 投影、其它进程或未声明文件访问立即失败，不会触碰真实资源。
 async function probe(sourcePath, resourceDirectory, scenario) {
   const { SourceTextModule, SyntheticModule, createContext } = await import('node:vm');
   const core = await import(pathToFileURL(resolve(resourceDirectory, 'resource-sync-core.mjs')));
@@ -24,8 +25,10 @@ async function probe(sourcePath, resourceDirectory, scenario) {
   const source = await readFile(sourcePath, 'utf8');
   const files = new Map();
   const remote = new Map();
-  const calls = { reads: 0, writes: [], remoteReads: 0, remoteWrites: 0, projections: 0, mkdir: [] };
+  const calls = { reads: 0, writes: [], remoteReads: 0, remoteWrites: 0, projections: 0, mkdir: [], bootstrapBuilds: 0 };
   const virtualDirectory = dirname(sourcePath);
+  const bootstrapPath = resolve(virtualDirectory, '../../Microi.Upgrade/Resource/app.microi.bootstrap.json');
+  const bootstrapImporterPath = resolve(virtualDirectory, '../../Microi.Upgrade/Resource/import-package.js');
   const changedName = 'app.microi.saas-engine.json';
   let nextVersion = '';
   if (!scenario.startsWith('conflict:')) {
@@ -47,6 +50,16 @@ async function probe(sourcePath, resourceDirectory, scenario) {
   files.set(resolve(virtualDirectory, '.resource-sync-base', storeName), synchronizedStore);
   remote.set(storeName, { ResourceName: storeName, Content: synchronizedStore,
     Sha256: createHash('sha256').update(synchronizedStore).digest('hex'), AppVersion: JSON.parse(synchronizedStore).PackageInfo.Version });
+  const { bootstrapOutputs } = await import(pathToFileURL(resolve(resourceDirectory, 'build-bootstrap-package.mjs')));
+  for (const [name, content] of bootstrapOutputs()) {
+    files.set(resolve(virtualDirectory, '../../Microi.Upgrade/Resource', name), content);
+  }
+  if (scenario === 'bootstrap-merge') {
+    const store = JSON.parse(files.get(resolve(virtualDirectory, storeName)));
+    const table = store.DiyTables.find(row => row.Name.toLowerCase() === 'sys_microistore');
+    table.Description = '候选合并后才可进入冻结的商城表定义';
+    files.set(resolve(virtualDirectory, storeName), core.canonicalizeResource(storeName, JSON.stringify(store)));
+  }
   // 单独改变包描述，保持同版本的远端与共同基线；必须走真实自动升版路径。
   const original = JSON.parse(files.get(resolve(virtualDirectory, changedName)));
   const parts = String(original.PackageInfo.Version).replace(/^v/, '').split('.').map(Number);
@@ -87,11 +100,46 @@ async function probe(sourcePath, resourceDirectory, scenario) {
     publishResourcesViaConfiguredMcp: async () => { calls.remoteWrites++; throw new Error('Unexpected remote publication'); },
     reconcilePublishedApiEnginesViaConfiguredMcp: async () => { calls.projections++; throw new Error('Unexpected live projection'); },
   };
-  const module = new SourceTextModule(source, { context, identifier: pathToFileURL(sourcePath).href,
+  async function buildNativeBootstrap(command, args) {
+    assert.equal(command, process.execPath);
+    assert.deepEqual(Array.from(args), [resolve(virtualDirectory, 'build-bootstrap-package.mjs')]);
+    calls.bootstrapBuilds++;
+    const nativePath = resolve(resourceDirectory, 'build-bootstrap-package.mjs');
+    const nativeSource = await readFile(nativePath, 'utf8');
+    const nativeContext = createContext({ structuredClone,
+      process: { argv: [process.execPath, args[0]] }, console: { log() {} },
+    });
+    const nativeModule = new SourceTextModule(nativeSource, { context: nativeContext,
+      identifier: pathToFileURL(args[0]).href, initializeImportMeta(meta) { meta.url = pathToFileURL(args[0]).href; } });
+    const nativeFs = {
+      existsSync: name => files.has(resolve(String(name))),
+      readFileSync: name => {
+        const key = resolve(String(name));
+        assert.ok(files.has(key), `Unexpected native bootstrap read: ${key}`);
+        return files.get(key);
+      },
+      writeFileSync: (name, content) => {
+        const key = resolve(String(name));
+        assert.ok([bootstrapPath, bootstrapImporterPath].includes(key), `Unexpected native bootstrap write: ${key}`);
+        calls.writes.push(key); files.set(key, String(content));
+      },
+    };
+    await nativeModule.link(async specifier => {
+      const exports = specifier === 'node:fs' ? { default: nativeFs } : await import(specifier);
+      return new SyntheticModule(Object.keys(exports), function () {
+        for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
+      }, { context: nativeContext });
+    });
+    await nativeModule.evaluate();
+  }
+  const childProcess = { execFile(command, args, options, callback) {
+    buildNativeBootstrap(command, args).then(() => callback(null, { stdout: '', stderr: '' }), callback);
+  } };
+  const makeModule = () => new SourceTextModule(source, { context, identifier: pathToFileURL(sourcePath).href,
     initializeImportMeta(meta) { meta.url = pathToFileURL(sourcePath).href; } });
-  await module.link(async specifier => {
+  const link = async specifier => {
     const exports = specifier === 'node:fs/promises' ? filesystem
-      : specifier === 'node:child_process' ? { execFile: () => { throw new Error('Unexpected external process'); } }
+      : specifier === 'node:child_process' ? childProcess
       : specifier === './mcp-resource-publisher.mjs' ? publisher
       : specifier === './resource-sync-core.mjs' ? core
       : specifier === './application-store-replica-sync.mjs' ? replica
@@ -99,13 +147,23 @@ async function probe(sourcePath, resourceDirectory, scenario) {
     return new SyntheticModule(Object.keys(exports), function () {
       for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
     }, { context });
-  });
-  try { await module.evaluate(); exitCode = 0; }
-  catch (caught) { if (Object.hasOwn(caught, 'fixtureExit')) exitCode = caught.fixtureExit; else error = caught.message; }
+  };
+  let firstBootstrap = '';
+  let repeatedBootstrapUnchanged = true;
+  for (let run = 0; run < (scenario === 'bootstrap-merge' ? 2 : 1); run++) {
+    const module = makeModule(); await module.link(link);
+    try { await module.evaluate(); exitCode = 0; }
+    catch (caught) { if (Object.hasOwn(caught, 'fixtureExit')) exitCode = caught.fixtureExit; else error = caught.message; }
+    if (run === 0) firstBootstrap = files.get(bootstrapPath);
+    else repeatedBootstrapUnchanged = files.get(bootstrapPath) === firstBootstrap;
+    if (error) break;
+  }
   const baselineUnchanged = names.every(name => {
     const key = resolve(virtualDirectory, '.resource-sync-base', name); return files.get(key) === before.get(key);
   });
-  return { exitCode, error, calls, baselineUnchanged, nextVersion,
+  return { exitCode, error, calls, baselineUnchanged, nextVersion, repeatedBootstrapUnchanged,
+    bootstrapStoreDescription: files.has(bootstrapPath)
+      ? JSON.parse(files.get(bootstrapPath)).DiyTables.find(row => row.Name.toLowerCase() === 'sys_microistore').Description : null,
     packageVersion: files.has(resolve(virtualDirectory, changedName))
       ? JSON.parse(files.get(resolve(virtualDirectory, changedName))).PackageInfo.Version : null,
     prepared: output.includes('Prepared release candidate: 14 resources; remote writes=0; synchronization baseline unchanged.'),
@@ -132,12 +190,23 @@ if (process.argv[2] === '--probe') {
     assert.equal(result.calls.remoteReads, 1); assert.equal(result.calls.remoteWrites, 0);
     assert.equal(result.calls.projections, 0); assert.equal(result.baselineUnchanged, true);
     assert.equal(result.calls.writes.length, 1);
+    assert.equal(result.calls.bootstrapBuilds, 1);
   });
   test('资源候选已经一致时准备阶段零文件写入且不进行发布后回读', () => {
     const result = runProbe('unchanged');
     assert.equal(result.error, ''); assert.equal(result.exitCode, 0); assert.equal(result.prepared, true);
     assert.deepEqual(result.calls.writes, []); assert.equal(result.calls.remoteReads, 1);
     assert.equal(result.calls.remoteWrites, 0); assert.equal(result.calls.projections, 0); assert.equal(result.baselineUnchanged, true);
+    assert.equal(result.calls.bootstrapBuilds, 1);
+  });
+  test('真实候选准备先合并完整包再生成原生恢复投影，重复准备幂等且不推进基线', () => {
+    const result = runProbe('bootstrap-merge');
+    assert.equal(result.error, ''); assert.equal(result.exitCode, 0); assert.equal(result.prepared, true);
+    assert.equal(result.bootstrapStoreDescription, '候选合并后才可进入冻结的商城表定义');
+    assert.equal(result.calls.bootstrapBuilds, 2); assert.equal(result.repeatedBootstrapUnchanged, true);
+    assert.equal(result.calls.writes.filter(name => name.endsWith('app.microi.bootstrap.json')).length, 1);
+    assert.equal(result.calls.remoteWrites, 0); assert.equal(result.calls.projections, 0);
+    assert.equal(result.baselineUnchanged, true);
   });
   test('测试后严格发布仍在自动升版时拒绝候选漂移且零写入', () => {
     const result = runProbe('frozen-publish');

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { TABLE_V8_EVENT_TYPES } from './table-v8-events.js';
 /** 规范化只排序对象键，保留数组顺序和文本原字节；不执行用户自定义 toJSON。 */
 export function canonicalManifestJson(value) {
     const seen = new Set();
@@ -241,7 +242,7 @@ export function summarizeManifestResult(payload) {
                 if (!item || typeof item !== 'object')
                     return item;
                 return Object.fromEntries(Object.entries(item).filter(([key, child]) => {
-                    if ((key === 'code' || /^(ApiV8Code|V8Code|CodeText|Config|JsonObj|JsonStr|PageObj|PrintObj|ViewSchema|InFormV8|SubmitFormV8|SubmitBeforeServerV8|SubmitAfterServerV8|OutFormV8|DataFilterV8)$/i.test(key))
+                    if ((key === 'code' || TABLE_V8_EVENT_TYPES.some(event => event.toLowerCase() === key.toLowerCase()) || /^(ApiV8Code|V8Code|CodeText|Config|JsonObj|JsonStr|PageObj|PrintObj|ViewSchema)$/i.test(key))
                         && (typeof child === 'string' || (child !== null && typeof child === 'object')) && child !== '') {
                         omittedFields.push(`${path}.${key}`);
                         return false;

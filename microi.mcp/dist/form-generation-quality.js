@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { FORM_PRESENTATION_METADATA, tableAlignValue } from './form-presentation.js';
 // 原生 Node ESM 与打包器共用标准 JSON 导入，不能只在 tsx 下通过而让编译产物启动失败。
 import catalog from './form-component-catalog.generated.json' with { type: 'json' };
 const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -18,6 +19,7 @@ export function formComponentCatalog(component) {
         sourceHash: createHash('sha256').update(JSON.stringify(catalog.sources)).digest('hex'),
         boundary: catalog.boundary,
         dateTimeTypes: DATE_TIME_TYPES,
+        metadataProperties: FORM_PRESENTATION_METADATA,
         components: component ? components : components.map(entry => ({ component: entry.component, label: entry.label, configPathCount: entry.configPaths.length })),
         ...(component ? { sources: Object.fromEntries(components.flatMap(entry => entry.sourceFiles).map(file => [file, catalog.sources[file]])) } : {}),
     };
@@ -51,6 +53,12 @@ export function parseFieldConfig(value) {
 /** 静态检查只约束可证明错误的配置；基于字段名称的推断只告警，避免擅改存量业务类型。 */
 export function validateFieldQuality(field, fields, depth = 0) {
     const errors = [], warnings = [];
+    try {
+        tableAlignValue(field);
+    }
+    catch (error) {
+        errors.push(error.message);
+    }
     const component = String(val(field, 'component') || 'Text');
     const entry = catalog.components.find(item => item.component === component);
     // 历史扩展组件可继续回读和更新；新 Manifest 中未知名字明确告警，不静默换成 Text。

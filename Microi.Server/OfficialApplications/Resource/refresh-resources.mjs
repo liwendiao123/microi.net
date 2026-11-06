@@ -1531,6 +1531,12 @@ if (process.argv.includes('--validate-only')) {
   // 自动升版和副本合并必须先于冻结测试；准备阶段不发布、不投影，也不推进
   // 共同基线。测试后仍由 --publish --require-unchanged-candidate 复核远端漂移。
   if (prepareCandidate) {
+    // 三方合并可能改变表单元数据、物理列和商城入口；恢复资源必须消费刚写完的
+    // 最终包，而不是之前共享微服务构建时的旧投影。沿用唯一原生生成器，不改基线。
+    await execFileAsync(process.execPath, [resolve(outputDirectory, 'build-bootstrap-package.mjs')], {
+      cwd: resolve(outputDirectory, '../../..'), encoding: 'utf8',
+      maxBuffer: 4 * 1024 * 1024, timeout: 60_000, windowsHide: true,
+    });
     for (const name of resourceNames) {
       printResource(name, mergedResources.get(name), '本地候选已准备（未写入官网、未推进共同基线）');
     }

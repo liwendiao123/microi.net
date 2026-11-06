@@ -60,7 +60,7 @@ test("empty template output is hidden while complete templated visuals keep thei
 
 test("the actual composite column template renders no empty tag or trailing container", async () => {
     const source = readFileSync(new URL("../src/views/form-engine/diy-table.vue", import.meta.url), "utf8");
-    const start = source.indexOf('<template v-if="GetListColumnConfig(field)">');
+    const start = source.indexOf('<template v-if="GetListColumnConfig(field)');
     const end = source.indexOf('<!--如果使用了模板引擎-->', start);
     assert.ok(start >= 0 && end > start);
     const render = compile(source.slice(start, end));
@@ -73,7 +73,7 @@ test("the actual composite column template renders no empty tag or trailing cont
         const publicContext = Object.fromEntries(Object.entries(ctx).filter(([key]) => !key.startsWith("_")));
         const app = createSSRApp({ render,
             components: { FaIcon: { render: () => null } },
-            setup: () => ({ ...publicContext, field: main, scope: { row: { Name: "组织名称", Extra: value } } }) });
+            setup: () => ({ ...publicContext, SysMenuModel: { InTableEdit: false }, field: main, scope: { row: { Name: "组织名称", Extra: value } } }) });
         app.directive("safe-html", { getSSRProps: binding => ({ innerHTML: binding.value }) });
         const html = await renderToString(app);
         const visible = value === 0 || value === false || value === "现场管理资料01";

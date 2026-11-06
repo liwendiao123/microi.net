@@ -10,13 +10,13 @@ const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.7.9",
+  "version": "v7.8.0",
   "serverMinVersion": "8.9.3",
   "clientMinVersion": "8.9.3",
-  "title": "字段呈现与日志评论版本写入事件",
+  "title": "稳定弹窗高度与自动布局",
   "changeType": "Feature",
-  "content": "新增字段级表格对齐和表级说明显示模式；新增日志、评论、数据版本各四阶段共十二个表事件及共享评论请求摘要列。事件空配置保留旧流程，启用后需配套新版前后端的权限、幂等与同父事务管线。官方母版元数据及可空物理列随包交付，保留既有业务值与权限。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "content": "新增弹窗高度FormOpenHeight可空物理列及表单属性，支持安全CSS长度、最多有效字段Tab自动估算和固定首帧布局，切换Tab不跳动。保留原字段、权限、历史配置与业务数据。",
+  "releaseTime": "2026-11-06 18:50:00"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.9",
@@ -26,18 +26,18 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.8.4",
-  "title": "官方资源域名与共享运行时更新",
-  "changeType": "Fix",
-  "content": "官方构建资源默认使用 api.microi.net/file.microi.net，保留历史域兼容并维持官方 CDN 凭据缺失时失败关闭。同步平台微服务 v2.0.44 与字段呈现共享物理列；不改变应用权限、安装数据及私有资源边界。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.8.6",
+  "title": "平台管理表单与批量操作完善",
+  "changeType": "Optimize",
+  "content": "发布新应用仅保留基础关键信息，次要字段移至更多信息；保留制作应用与更新日志。",
+  "releaseTime": "2026-11-06 18:00:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.13",
-  "title": "新租户资源下载与导航默认完善",
-  "changeType": "Fix",
-  "content": "新租户空库使用现行官方域名和可信备用文件服务；创建结果以填写地址为主入口、宿主入口为备用，数据库兼容游标不再混作产品版本。导航空值默认顶部+侧边/向右。配套表单引擎的评论请求摘要与活动事件幂等核验；同步活动事件/字段呈现共享结构及平台微服务 v2.0.44，保留既有值与密钥。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.8.16",
+  "title": "平台管理表单与批量操作完善",
+  "changeType": "Optimize",
+  "content": "角色增加受保护的批量删除和基础信息、MCP配置、表直连权限分组。",
+  "releaseTime": "2026-11-06 18:00:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -47,25 +47,25 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.11",
-  "title": "个人导航跟随与字段呈现兼容",
+  "version": "v8.7.13",
+  "title": "平台管理表单与批量操作完善",
   "changeType": "Optimize",
-  "content": "个人导航继续以 System 跟随租户默认，支持顶部+侧边；同步字段对齐、字段说明模式可空物理快照。保留已保存的明确个人偏好、账号数据、权限与租户 Hook。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "content": "帐号、岗位增加受保护的批量删除，保留可信目录与会话处理。",
+  "releaseTime": "2026-11-06 18:00:00"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.14",
-  "title": "导航默认布局与字段呈现结构",
-  "changeType": "Optimize",
-  "content": "系统导航未配置时采用顶部+侧边导航、菜单子级向右展开，更新设计期默认值并保留已有明确设置；同步字段对齐、说明模式可空物理快照。恢复新安装上传 Hook 的安全 JSON 对象示例，不覆盖租户已保存 Hook 或设置值。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.6.15",
+  "title": "玻璃材质、账号目录与导航体验完善",
+  "changeType": "Feature",
+  "content": "新增独立界面材质设置，支持实色、普通玻璃、磨砂玻璃和液态玻璃；与显示模式及主题色组合，个人空值继续继承租户默认。",
+  "releaseTime": "2026-11-06 10:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.4",
-  "title": "共享平台运行时与呈现结构同步",
-  "changeType": "Fix",
-  "content": "同步平台微服务 v2.0.44 及字段对齐、字段说明模式可空物理列，保持四个内置平台包运行产物一致；不改变消息权限、历史消息、通知配置与既有租户数据。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.8.5",
+  "title": "通用平台提醒与 SaaS 系统提醒",
+  "changeType": "Feature",
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增玻璃材质个人偏好与嵌入主题同步，并保留本轮账号组织树与先前已交付修复。",
+  "releaseTime": "2026-11-06 10:24:42"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v7.7.9",
@@ -75,11 +75,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.4",
-  "title": "官方空库与 Chromium 下载域名修复",
-  "changeType": "Fix",
-  "content": "空库和 Chromium 下载默认使用现行 api.microi.net/file.microi.net，遵循可信 FileServerBak 与完整性元数据；旧精确域名规则继续可识别和回滚。同步平台微服务 v2.0.44 与字段呈现共享结构，保留现有匿名、内部接口和云端变更权限边界。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.8.5",
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "同步平台内置微服务 v2.0.45 的已校验运行产物与个人外观设置。新增玻璃材质个人偏好与嵌入主题同步，并保留本轮账号组织树与先前已交付修复。",
+  "releaseTime": "2026-11-06 10:24:42"
 })
 });
 
