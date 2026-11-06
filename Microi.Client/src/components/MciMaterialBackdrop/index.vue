@@ -3,13 +3,14 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useDiyStore } from '@/pinia';
 import { DiyCommon } from '@/utils/diy.common.js';
 import { getLoginAppearanceUser } from '@/utils/login-appearance.js';
 import { materialWallpaper, cssWallpaperValue } from '@/utils/theme-material.js';
 import { normalizeLoginWallpapers } from '@/utils/login-wallpaper.js';
 import { resolveLoginResourceUrl } from '@/utils/login-branding.js';
+import { observeMaterialTableClipping } from '@/utils/material-table-clipping.js';
 
 const store = useDiyStore();
 const rows = ref([]);
@@ -19,6 +20,10 @@ const resolveUrl = value => resolveLoginResourceUrl(value, (path, noImage) => Di
 const backdropStyle = computed(() => ({ '--mci-material-wallpaper': cssWallpaperValue(materialWallpaper(rows.value, store.materialWallpaperId || user.value.LoginWallpaper, store.SysConfig?.LoginBgImg, resolveUrl)) }));
 let generation = 0;
 let loadedCatalogKey = '';
+let stopTableClipping;
+// 透明固定列不能用近实色底挡住后方字迹；只裁掉滚入固定区域的普通单元格绘制。
+// 与全局背景同生命周期，Solid/退出时恢复原样，菜单、表单与子表共用该观察器。
+onMounted(() => { stopTableClipping = observeMaterialTableClipping(document); });
 // 不为实色界面下载目录；租户/API变化立即清空并使在途响应失效，不能把上一租户图片带入新界面。
 watch(() => [store.ApiBase, store.OsClient, material.value !== 'Solid', store.materialWallpaperId], async ([api, tenant, enabled, wallpaperId = '']) => {
     const key = `${api}|${tenant}`;
@@ -37,5 +42,5 @@ watch(() => [store.ApiBase, store.OsClient, material.value !== 'Solid', store.ma
         }
     } catch { /* 背景增强失败保留语义底色，不阻止页面和登录。 */ }
 }, { immediate: true });
-onBeforeUnmount(() => { generation += 1; });
+onBeforeUnmount(() => { generation += 1; stopTableClipping?.(); });
 </script>

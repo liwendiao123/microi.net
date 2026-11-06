@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {THEME_MATERIALS,normalizeThemeMaterial,resolveThemeMaterial,applyThemeMaterial,materialWallpaper,cssWallpaperValue,materialMenuColors} from '../src/utils/theme-material.js';
 import {getContrastRatio,mixColors} from '../src/utils/theme-color.js';
+import {THEME_MATERIAL_PALETTE_KEYS} from '../src/utils/theme-material-palette.js';
+import postcss from 'postcss';
 import {APPEARANCE_RESET,applyFrameworkAppearance,saveLocalAppearance,getAppearanceWatchValues} from '../src/utils/framework-appearance.js';
 import {getLoginAppearanceUser,rememberLoginAppearance,loginAppearanceStorageKey} from '../src/utils/login-appearance.js';
 import {parse,compileScript,compileTemplate,compileStyleAsync} from '@vue/compiler-sfc';
@@ -15,10 +17,10 @@ import * as sass from 'sass';
 function fixture() {
     const values=new Map(),attrs=new Map(),styles=new Map();
     globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};
-    globalThis.document={documentElement:{setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key)??null,style:{setProperty:(key,value)=>styles.set(key,value)},dataset:{},classList:{add(){},remove(){}}}};
+    globalThis.document={documentElement:{setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key)??null,style:{setProperty:(key,value)=>styles.set(key,value),getPropertyValue:key=>styles.get(key)||'',removeProperty:key=>styles.delete(key)},dataset:{},classList:{add(){},remove(){}}}};
     globalThis.getComputedStyle=()=>({getPropertyValue:key=>styles.get(key)||''});
     const store={ApiBase:'https://api.example',OsClient:'tenant',Token:'fixture',GetCurrentUser:{Id:'u1'},SysConfig:{},setThemeColor(value){this.themeColor=value;}};
-    return {store,values,attrs};
+    return {store,values,attrs,styles};
 }
 test('only four material effects; empty, legacy, malformed values inherit safe solid defaults',()=>{
     assert.deepEqual(THEME_MATERIALS,['Solid','Glass','Frosted','Liquid']);
@@ -72,13 +74,19 @@ test('wallpaper follows validated catalog ID or tenant background; css url escap
     const malicious='a\"); color:red; /*';
     assert.equal(cssWallpaperValue(malicious),`url(${JSON.stringify(malicious)})`);
 });
-test('glass menu surface, hover and active preserve chosen foreground contrast even over extreme wallpapers',()=>{
+test('glass menu uses low alpha and preserves chosen foreground against the single conditioned wallpaper',()=>{
     for(const background of ['#409EFF','#F8FAFC','#111827','#16A34A','#D9A23A','#B51220']) for(const text of ['#FFFFFF','#111827']) {
         const colors=materialMenuColors(background,text);
+        const veil=colors.veil.match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
+        const veilHex='#'+veil.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
         for(const key of ['surface','hover','active']) {
             const channels=colors[key].match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
             const hex='#'+channels.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
-            for(const behind of ['#000000','#FFFFFF']) assert.ok(getContrastRatio(text,mixColors(hex,behind,1-Number(channels[4])))>=4.5,`${background}/${text}/${key}/${behind}`);
+            assert.ok(Number(channels[4])<.3,'导航不能再回到94%实底');
+            for(const behind of ['#000000','#FFFFFF']) {
+                const conditioned=mixColors(behind,veilHex,Number(veil[4]));
+                assert.ok(getContrastRatio(text,mixColors(hex,conditioned,1-Number(channels[4])))>=4.5,`${background}/${text}/${key}/${behind}`);
+            }
         }
     }
 });
@@ -90,11 +98,28 @@ test('backdrop component compiles and styles preserve real menu surface/fallback
     assert.deepEqual(template.errors,[]);
     const css=sass.compile(fileURLToPath(new URL('../src/styles/theme-material.scss',import.meta.url)),{silenceDeprecations:['legacy-js-api']}).css;
     assert.match(css,/prefers-reduced-transparency: reduce/);assert.match(css,/forced-colors: active/);assert.match(css,/@media print/);
-    assert.match(css,/mci-sidebar-compact-flyout/);assert.match(css,/navbar-microi--themed/);assert.match(css,/diy-form-section-nav/);
-    assert.match(css,/\.el-popper:not\(\.is-dark\)/,'暗色提示气泡必须保留成对白字深底');
+    assert.match(css,/mci-sidebar-compact-flyout/);assert.match(css,/navbar-microi/);assert.match(css,/diy-form-section-nav/);
+    const popupRules=[];postcss.parse(css).walkRules(rule=>{if(rule.selector.includes('.el-popper'))popupRules.push(rule);});
+    assert.ok(popupRules.some(rule=>rule.nodes.some(node=>node.prop==='background'&&node.value.includes('--mci-material-overlay'))&&rule.nodes.some(node=>node.prop==='color'&&node.value.includes('--mci-material-text'))),'所有提示气泡玻璃表面与前景必须一起替换');
     assert.doesNotMatch(css,/\.el-table__cell[^}]*backdrop-filter/s);
     const theme=parse(readFileSync(new URL('../src/layout/components/ThemeSelect.vue',import.meta.url),'utf8')).descriptor;
     for(const style of theme.styles){const result=await compileStyleAsync({source:style.content,filename:'ThemeSelect.vue',id:'material-panel',scoped:style.scoped,preprocessLang:style.lang});assert.deepEqual(result.errors,[]);}
+});
+
+test('actual framework installs the complete palette once and retires every material token on Solid or tenant switch',()=>{
+    const {store,styles}=fixture();
+    store.GetCurrentUser={Id:'u1',ThemeMaterial:'Glass',ThemeMode:'dark',ThemeColor:'#B51220',MenuTextColor:'Auto'};
+    applyFrameworkAppearance(store);
+    for(const name of THEME_MATERIAL_PALETTE_KEYS) assert.ok(styles.has(name),name);
+    assert.equal(styles.get('--mci-material-surface'),'rgba(0, 0, 0, 0.08)');
+    assert.equal(styles.get('--mci-material-veil'),'rgba(0, 0, 0, 0.57)');
+    const first=Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)]));applyFrameworkAppearance(store);
+    assert.deepEqual(Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)])),first,'反复应用不能读回自己的语义色而漂移');
+    store.GetCurrentUser.ThemeMaterial='Solid';applyFrameworkAppearance(store);
+    for(const name of THEME_MATERIAL_PALETTE_KEYS) assert.equal(styles.has(name),false,name);
+    assert.equal(store.GetCurrentUser.ThemeColor,'#B51220');assert.equal(store.GetCurrentUser.ThemeMode,'dark');
+    store.GetCurrentUser.ThemeMaterial='Liquid';applyFrameworkAppearance(store);store.OsClient='other';store.GetCurrentUser={};store.Token='';applyFrameworkAppearance(store);
+    for(const name of THEME_MATERIAL_PALETTE_KEYS) assert.equal(styles.has(name),false,name);
 });
 
 test('actual backdrop discards old tenant and unmounted catalog replies and does not request catalogs for solid mode',async()=>{
@@ -102,8 +127,8 @@ test('actual backdrop discards old tenant and unmounted catalog replies and does
     let load,unmount;const requests=[];
     const store={ApiBase:'https://a.example',OsClient:'a',themeMaterial:'Frosted',SysConfig:{},GetCurrentUser:{Id:'u'}};
     const api={PostAsync(options){return new Promise(resolve=>requests.push({options,resolve}));},GetServerPath:value=>value};
-    const boot=new Function('bindings',`const {computed,ref,watch,onBeforeUnmount,useDiyStore,DiyCommon,getLoginAppearanceUser,materialWallpaper,cssWallpaperValue,normalizeLoginWallpapers,resolveLoginResourceUrl}=bindings;${source};return {rows,backdropStyle};`);
-    const current=boot({computed,ref,watch:(_read,callback)=>{load=callback;},onBeforeUnmount:callback=>{unmount=callback;},useDiyStore:()=>store,DiyCommon:api,getLoginAppearanceUser,materialWallpaper,cssWallpaperValue,normalizeLoginWallpapers,resolveLoginResourceUrl});
+    const boot=new Function('bindings',`const {computed,ref,watch,onBeforeUnmount,onMounted,useDiyStore,DiyCommon,getLoginAppearanceUser,materialWallpaper,cssWallpaperValue,normalizeLoginWallpapers,resolveLoginResourceUrl}=bindings;${source};return {rows,backdropStyle};`);
+    const current=boot({computed,ref,watch:(_read,callback)=>{load=callback;},onMounted(){},onBeforeUnmount:callback=>{unmount=callback;},useDiyStore:()=>store,DiyCommon:api,getLoginAppearanceUser,materialWallpaper,cssWallpaperValue,normalizeLoginWallpapers,resolveLoginResourceUrl});
     await load([store.ApiBase,store.OsClient,false]);assert.equal(requests.length,0);
     const first=load([store.ApiBase,store.OsClient,true]);assert.equal(requests[0].options.skipAuthorization,true);
     store.ApiBase='https://b.example';store.OsClient='b';const second=load([store.ApiBase,store.OsClient,true]);

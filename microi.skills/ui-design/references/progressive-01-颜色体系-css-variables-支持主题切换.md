@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=ui-design-007 sha256=0867c0f10bed3737ee597faf63e3905b122c8382a75884e4bb7d783c5805111c -->
+<!-- microi-progressive:chunk id=ui-design-007 sha256=ebbab60498811bb1736c9ee40b0942539a3a838b18ab866b42c9445d5bd6b0e7 -->
 ## 颜色体系（CSS Variables — 支持主题切换）
 
 所有颜色必须通过 CSS 变量引用，禁止硬编码色值。变量定义放在全局样式入口（PC 端 `src/styles/mci-design.scss`，移动端 `<style>` 内或独立 CSS 文件）。
@@ -110,7 +110,7 @@
 
 ### 颜色使用规则
 
-- 吾码后台的材质与明暗/主色分别配置：`ThemeMaterial=Solid/Glass/Frosted/Liquid` 不扩充颜色枚举。`data-mci-material` 与语义表面成对控制透明度、模糊和边缘高光，内容文字不做液体变形。只在少量壳层/面板使用 backdrop-filter，表格、输入、菜单与Teleport保持可读前景和边界；无滤镜、减少透明度或强制颜色时实色降级，关闭渐变/阴影继续生效。持久化、租户隔离、壁纸来源与当前用户白名单按 `microi-client-frontend` 的“用户级界面偏好”执行，不另存全局浏览器偏好。
+- 吾码后台的材质与明暗/主色分别配置：`ThemeMaterial=Solid/Glass/Frosted/Liquid` 不扩充颜色枚举。`data-mci-material` 与语义表面成对控制透明度、模糊和克制的细暗边，内容文字不做液体变形。壁纸仅全局调理一次明度，大面板只铺一层低alpha玻璃，内层画布透明，避免接近不透明的白底多层叠加。只在少量壳层/面板使用backdrop-filter；静态暗边不承担活动焦点职责，hover可加强底边，键盘焦点使用独立清晰的环，不以泛白发光线框代替层次；小范围主操作用经对比度验证的成对品牌色保留视觉主次。文字和业务媒体不通过整容器opacity淡化；表格、输入、菜单与Teleport保持配对前景，无滤镜、减少透明度或强制颜色时实色降级，关闭渐变/阴影继续生效。持久化、租户隔离、壁纸来源与当前用户白名单按 `microi-client-frontend` 的“用户级界面偏好”执行，不另存全局浏览器偏好。
 - **主题模型分两层**：`data-theme="light|dark"` 控制明暗底色，`data-mci-palette="black|white|red|orange|yellow|green|cyan|blue|purple"` 控制品牌主色。
 - **所有移动端与 PC 网站项目必须支持主流主色切换**：黑、白、红、橙、黄、绿、青、蓝、紫至少 9 个 palette。后台管理系统可由 Element Plus 主题承载，但也必须映射到 `--mci-*` token。
 - **palette 不得只换按钮底色**：必须同步覆盖 `--mci-color-primary`、`--mci-color-primary-strong`、`--mci-text-on-primary`、`--mci-border-glow`、`--mci-gradient-primary`、`--mci-shadow-button`、`--mci-shadow-button-hover`。

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-06T02:18:43.043Z",
+  "generatedAt": "2026-11-06T05:43:02.877Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "fd3e1206955b7f6c41a6f2457c58e85dc09094a4153850e2a4c4581462ec16a0",
-      "originalLines": 750,
+      "originalSha256": "473789843eddbe8047ffd6c3d54e55b20ba383cc1988a46fd9f24cbd78598f41",
+      "originalLines": 751,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 284,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "d1ec9675c1bfb9643de05498f8de8913fd8cb74d8ab00edf3ae209269cd0ef25",
-          "lines": 142,
+          "sha256": "3e1caf31cd86b3f2afb1a0a1fd8449504a920e42595c8edd0b100c7e593d3e29",
+          "lines": 143,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -1654,7 +1654,7 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "3cf70b8b59415f965dccc8d3539c91896508cc139b2a5ffe02625f810f5b0ed9",
+      "originalSha256": "564197aacfdbc867d9b8ae647834756bc42a28c87b85e1bfaed9edad0adca8d5",
       "originalLines": 1653,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
@@ -1720,7 +1720,7 @@
           "id": "ui-design-007",
           "ordinal": 6,
           "destination": "ui-design/references/progressive-01-颜色体系-css-variables-支持主题切换.md",
-          "sha256": "0867c0f10bed3737ee597faf63e3905b122c8382a75884e4bb7d783c5805111c",
+          "sha256": "ebbab60498811bb1736c9ee40b0942539a3a838b18ab866b42c9445d5bd6b0e7",
           "lines": 148,
           "heading": "颜色体系（CSS Variables — 支持主题切换）"
         },

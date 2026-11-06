@@ -121,8 +121,10 @@ export function applyFrameworkAppearance(store, local) {
     // 派生值仅供壁纸层响应旧租户的本机预览；不持久化，不成为另一份个人设置。
     store.themeMaterial = applyThemeMaterial(resolveThemeMaterial(user, system, local));
     store.materialWallpaperId = String(user.LoginWallpaper || (!hasInstalledUserPreference(user, 'LoginWallpaper') && local.LoginWallpaper) || '');
-    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode, menuTextColor: resolveUserMenuTextColor(user, local.MenuTextColor, system.MenuTextColor) });
-    if (store.themeMaterial !== 'Solid') applyMaterialMenuColors();
+    const menuTextColor = resolveUserMenuTextColor(user, local.MenuTextColor, system.MenuTextColor);
+    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode, menuTextColor });
+    // 材质接管整套语义表面；切回Solid时也调用，清掉旧色板而不改用户配色偏好。
+    applyMaterialMenuColors(document.documentElement, { mode, menuTextColor });
     setCornerStyle(resolveUserCornerStyle(user, local.CornerStyle || '', system.CornerStyle), { persist: false });
     applyUiDensity(resolveAppearanceDensity(user, system, local), { persist: false });
     const personalLogin = user.LoginStyle && user.LoginStyle !== 'System' ? user.LoginStyle : '';

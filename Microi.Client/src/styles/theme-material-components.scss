@@ -1,0 +1,365 @@
+/* 烟灰玻璃只接管已选材质的界面表面；业务图片/Canvas像素、尺寸、权限和交互保持原义。 */
+html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body {
+    // 大容器只铺一层玻璃；内部画布透明，不能让高alpha面板反复叠加回实色。
+    :is(.el-dialog, .el-drawer, .el-message-box, .el-message, .el-notification, .el-popper, .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
+        background: var(--mci-material-overlay) !important;
+        border-color: var(--mci-material-border) !important;
+        color: var(--mci-material-text) !important;
+        box-shadow: none !important;
+        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+    }
+    // 菜单有自己的反色配对；其它浮层独立保护后方业务高亮，主页面低alpha不变。
+    .el-popper.el-popper:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout) {
+        background: var(--mci-material-floating-surface) !important;
+    }
+    .mci-theme-panel {
+        :is(.mci-material-option.mci-material-option, .mci-mode-btn.mci-mode-btn) {
+            background: var(--mci-material-control) !important;
+            color: var(--mci-material-text) !important;
+            border-color: var(--mci-material-border) !important;
+            box-shadow: none !important;
+            &.active { background: var(--mci-material-row-hover) !important; color: var(--mci-material-accent) !important; border-color: var(--mci-material-control-border) !important; }
+            > span { color: inherit !important; }
+        }
+        :is(.mci-theme-title, .mci-theme-panel-foot) { color: var(--mci-material-text-secondary) !important; }
+        :is(.mci-theme-title, .mci-theme-panel-foot) > span { color: var(--mci-material-text-secondary) !important; }
+        .mci-theme-save-status.mci-theme-save-status { background: var(--mci-material-control) !important; color: var(--mci-material-text) !important; }
+    }
+    .mci-render-source-badge {
+        --source-accent: var(--mci-material-accent) !important;
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-accent) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+        .mci-render-source-badge__label { color: inherit !important; }
+    }
+
+    :is(.diy-form-container.el-dialog, .diy-form-container.el-drawer, .itdos-diy-form) {
+        --diy-dialog-surface: transparent;
+        --diy-dialog-soft: transparent;
+        --diy-dialog-line: var(--mci-material-border);
+        --form-center-card: transparent;
+        --form-center-soft: transparent;
+        --form-center-line: var(--mci-material-border);
+        --diy-modern-surface: transparent;
+        --diy-modern-soft: transparent;
+        --diy-modern-line: var(--mci-material-border);
+        --diy-modern-text: var(--mci-material-text);
+        --diy-modern-muted: var(--mci-material-text-secondary);
+        color: var(--mci-material-text) !important;
+    }
+
+    :is(.el-dialog__header, .el-dialog__body, .el-dialog__footer, .el-drawer__header, .el-drawer__body, .el-drawer__footer,
+        .el-message-box__header, .el-message-box__content, .el-message-box__btns,
+        .diy-form-full, .diy-form-page, .itdos-diy-form, .diy-form-dialog-scroll-content, .diy-form-presentation-main,
+        .diy-form-section-nav, .diy-form-section-head, .diy-form-right-panel-col, .page-right-col,
+        .diy-form-section-nav__footer, .form-right-panel, .form-right-panel .panel-card, .form-right-panel .panel-toolbar,
+        .mci-responsive-section, .diy-form-group, .diy-form-container .el-row,
+        .el-collapse, .el-collapse-item__header, .el-collapse-item__wrap, .el-collapse-item__content,
+        .el-tabs--border-card, .el-tabs--border-card > .el-tabs__header, .el-tabs__content, .el-tab-pane,
+        .el-descriptions__body, .el-descriptions__table, .el-descriptions__cell,
+        .ve__layer-title, .ve__layer-body, .ve__dialog-content, .ve__dialog-title) {
+        background: transparent !important;
+        border-color: var(--mci-material-border) !important;
+        color: var(--mci-material-text) !important;
+        box-shadow: none !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    :is(.el-dialog__title, .el-drawer__title, .el-message-box__title, .el-form-item__label,
+        .diy-form-dialog-title__heading, .diy-form-section-head h3, .diy-form-section-nav__head,
+        .diy-form-section-nav__copy, .diy-collapse-group__title, .diy-field-tabs__label,
+        .el-tabs__item, .el-radio__label, .el-checkbox__label) { color: var(--mci-material-text) !important; }
+    :is(.el-message__content,.el-message-box__message,.el-notification__title,.el-alert__title) { color: var(--mci-material-text) !important; }
+    :is(.el-notification__content,.el-alert__description) { color: var(--mci-material-text-secondary) !important; }
+    :is(.el-notification__closeBtn, .el-message__closeBtn) { color: var(--mci-material-text) !important; }
+    // 加载状态也沿用材质，不能在请求期间突然盖回90%白底。
+    .el-loading-mask { background: var(--mci-material-control) !important; backdrop-filter: blur(var(--mci-material-blur)); }
+    .el-loading-spinner .el-loading-text { color: var(--mci-material-text) !important; }
+    .el-loading-spinner .path { stroke: var(--mci-material-accent) !important; }
+    :is(.diy-form-record-count, .mci-tab-badge, .page-tab-stat-badge, .el-tag) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+    }
+    .el-tag :is(.el-tag__content, .el-tag__close) { color: inherit !important; }
+    .diy-readonly-value { color: var(--mci-material-text) !important; }
+    .diy-readonly-value.is-empty { color: var(--mci-material-text-secondary) !important; }
+    .diy-readonly-value a { color: var(--mci-material-accent) !important; }
+    .el-alert { background: var(--mci-material-control) !important; color: var(--mci-material-text) !important; border-color: var(--mci-material-border) !important; }
+    :is(.diy-form-dialog-title__eyebrow, .diy-form-dialog-title__subtitle, .diy-form-section-head__description,
+        .diy-form-section-nav small, .diy-form-section-head small, .diy-collapse-group__desc,
+        .diy-collapse-group__count, .field-description, .diy-field-description) { color: var(--mci-material-text-secondary) !important; }
+    .form-right-panel :is(.log-card,.version-card,.comment-input-container) { background: var(--mci-material-control) !important; border-color: var(--mci-material-border) !important; }
+
+    .diy-collapse-group {
+        --group-bg: transparent;
+        --collapse-group-bg: transparent;
+        background: transparent !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+    }
+    :is(.diy-collapse-group__header, .diy-field-tabs, .field-form-tabs > .el-tabs__header) { background: transparent !important; }
+    :is(.diy-collapse-group__header:hover, .diy-form-section-nav__item:hover, .diy-form-section-nav__item.is-active,
+        .el-tabs__item.is-active, .el-tabs__item:hover) { background: var(--mci-material-row-hover) !important; color: var(--mci-material-text) !important; }
+    :is(.diy-collapse-group__icon-shell, .diy-form-section-head__icon, .diy-form-section-nav__icon,
+        .diy-field-tabs__count, .diy-field-tabs__icon, .diy-form-section-nav__count) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text-secondary) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+    }
+    .mci-metric-strip { background: var(--mci-material-control) !important; border-color: var(--mci-material-border) !important; color: var(--mci-material-text) !important; backdrop-filter: none !important; }
+    .mci-metric-strip :is(.mci-metric-strip__item,.mci-metric-strip__value) { border-color: var(--mci-material-border) !important; color: var(--mci-material-text) !important; }
+    .mci-metric-strip :is(.mci-metric-strip__icon,.mci-metric-strip__label,small) { color: var(--mci-material-text-secondary) !important; }
+
+    // 默认Banner的蓝色实底与白字必须成对替换；显式业务背景图片继续保留其实际像素。
+    :is(.diy-standard-form-banner:not(.has-custom-background), .mci-entity-hero:not([style*="url("])) {
+        --banner-text: var(--mci-material-text);
+        --banner-muted: var(--mci-material-text-secondary);
+        --banner-card: var(--mci-material-control);
+        background: var(--mci-material-surface) !important;
+        color: var(--mci-material-text) !important;
+        border: 1px solid var(--mci-material-border) !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+    .diy-standard-form-banner:not(.has-custom-background)::before,
+    .mci-entity-hero:not([style*="url("]) .mci-entity-hero__shade { background: transparent !important; }
+    :is(.diy-standard-form-banner:not(.has-custom-background), .mci-entity-hero:not([style*="url("])) :is(h1,h2,h3,strong,b) { color: var(--mci-material-text) !important; }
+    :is(.diy-standard-form-banner:not(.has-custom-background), .mci-entity-hero:not([style*="url("])) :is(p,small,.diy-standard-form-banner__metric-affix) { color: var(--mci-material-text-secondary) !important; }
+    :is(.diy-standard-form-banner:not(.has-custom-background) .diy-standard-form-banner__avatar,
+        .diy-standard-form-banner:not(.has-custom-background) .diy-standard-form-banner__tag,
+        .diy-standard-form-banner:not(.has-custom-background) .diy-standard-form-banner__metric,
+        .diy-standard-form-banner:not(.has-custom-background) .diy-standard-form-banner__metric-icon,
+        .mci-entity-hero:not([style*="url("]) .mci-entity-hero__avatar,
+        .mci-entity-hero:not([style*="url("]) .mci-entity-hero__metric) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+    }
+
+    :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-input-number, .el-range-editor.el-input__wrapper,
+        .el-input-group__append, .el-input-group__prepend, .el-transfer-panel, .el-upload-dragger) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: 0 0 0 1px var(--mci-material-border) inset, 0 -1px 0 var(--mci-material-control-border) inset !important;
+    }
+    :is(.el-input__inner, .el-range-input, .el-select__selected-item, .el-date-editor .el-range-separator,
+        .el-input-number .el-input__wrapper, .el-input-number__increase, .el-input-number__decrease) {
+        background: transparent !important;
+        color: var(--mci-material-text) !important;
+        -webkit-text-fill-color: var(--mci-material-text) !important;
+        box-shadow: none !important;
+        border-color: var(--mci-material-border) !important;
+    }
+    :is(.el-input__inner, .el-textarea__inner, .el-range-input)::placeholder { color: var(--mci-material-text-muted) !important; -webkit-text-fill-color: var(--mci-material-text-muted) !important; }
+    :is(.el-input.is-disabled .el-input__inner, .el-textarea.is-disabled .el-textarea__inner, .el-select__placeholder,
+        .el-input__prefix, .el-input__suffix, .el-select__caret, .el-date-editor .el-range__icon) { color: var(--mci-material-text-muted) !important; -webkit-text-fill-color: var(--mci-material-text-muted) !important; }
+
+    // 细暗边用于静态分界；焦点环保持独立高对比，不能用取消阴影开关去掉键盘定位。
+    :is(.el-input__wrapper:hover, .el-select__wrapper:hover, .el-textarea__inner:hover, .el-input-number:hover) {
+        box-shadow: 0 -1px 0 var(--mci-material-control-border) inset !important;
+    }
+    :is(.el-input__wrapper:focus-within, .el-select__wrapper.is-focused, .el-textarea__inner:focus, .el-input-number:focus-within) {
+        box-shadow: 0 0 0 1px var(--mci-material-focus) inset !important;
+        border-color: var(--mci-material-focus) !important;
+    }
+    :is(.el-input__inner, .el-textarea__inner, .el-range-input, .el-button, .el-dialog__headerbtn, .el-drawer__close-btn,
+        .el-message-box__headerbtn, .el-radio, .el-checkbox, .el-switch,
+        .el-tree-node__content, .el-tabs__item, .diy-collapse-group):focus-visible {
+        outline: 2px solid var(--mci-material-focus) !important;
+        outline-offset: 2px;
+    }
+
+    :is(.el-button, .el-radio-button__inner, .el-checkbox-button__inner) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+    // 对齐历史按钮变体的高优先级选择器，避免主色或深色兜底important重新铺实色/白字。
+    .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text),
+    .el-button--primary:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled),
+    .el-button--primary:not(.is-link):not(.is-text) {
+        --el-button-text-color: var(--mci-material-text);
+        --el-button-hover-text-color: var(--mci-material-text);
+        --el-button-active-text-color: var(--mci-material-text);
+        --el-button-bg-color: var(--mci-material-control);
+        --el-button-hover-bg-color: var(--mci-material-row-hover);
+        --el-button-active-bg-color: var(--mci-material-row-hover);
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+        &:not(.is-disabled):hover, &:not(.is-disabled):active { background: var(--mci-material-row-hover) !important; box-shadow: 0 -1px 0 var(--mci-material-control-border) inset !important; }
+    }
+    // 主操作只在小按钮保留品牌色，使用验算后的成对色，不把可读前景accent误当背景。
+    .el-button.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+        --el-button-text-color: var(--mci-material-primary-text);
+        --el-button-hover-text-color: var(--mci-material-primary-text);
+        background: var(--mci-material-primary-bg) !important;
+        color: var(--mci-material-primary-text) !important;
+        &:not(.is-disabled):hover, &:not(.is-disabled):active { background: var(--mci-material-primary-hover) !important; color: var(--mci-material-primary-text) !important; }
+    }
+    .el-button.el-button--primary::before { background: none !important; }
+    // 历史样式直接给内部span/icon写白字，单改button本体不会继承；文字与图标必须消费同一前景。
+    .el-button :is(span:not(.el-tag):not(.el-badge__content), .el-icon, i) { color: inherit !important; -webkit-text-fill-color: inherit !important; }
+    .el-button.el-button--primary:is(.is-plain, .is-link, .is-text) { color: var(--mci-material-accent) !important; }
+    // 卡片动作有独立高优先级颜色混合，需同时收口背景和字色，不能遗留浅蓝字落在亮银壁纸。
+    .card-actions .el-button.card-action-btn:is(.el-button--primary, .el-button--danger, .el-button--success).is-plain {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        &:not(.is-disabled):hover { background: var(--mci-material-row-hover) !important; color: var(--mci-material-text) !important; }
+    }
+    :is(.el-dialog__headerbtn,.el-drawer__close-btn,.el-message-box__headerbtn) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border: 1px solid var(--mci-material-border) !important;
+        box-shadow: none !important;
+        &:hover { background: var(--mci-material-row-hover) !important; }
+    }
+    :is(.el-dialog__close,.el-message-box__close,.el-drawer__close) { color: var(--mci-material-text) !important; }
+    :is(.el-button:not(.is-disabled):hover, .el-button:not(.is-disabled):active, .el-radio-button.is-active .el-radio-button__inner,
+        .el-checkbox-button.is-checked .el-checkbox-button__inner) { background: var(--mci-material-row-hover) !important; border-color: var(--mci-material-border) !important; }
+    :is(.el-button.is-link, .el-button.is-text) { background: transparent !important; }
+    :is(.el-button.is-disabled, .el-radio.is-disabled .el-radio__label, .el-checkbox.is-disabled .el-checkbox__label) { color: var(--mci-material-text-muted) !important; }
+    :is(.el-radio__inner, .el-checkbox__inner, .el-switch__core) { background: var(--mci-material-control) !important; border-color: var(--mci-material-control-border) !important; box-shadow: none !important; }
+    :is(.el-radio.is-checked .el-radio__inner, .el-checkbox.is-checked .el-checkbox__inner, .el-switch.is-checked .el-switch__core) { background: var(--mci-material-row-hover) !important; border-color: var(--mci-material-focus) !important; }
+    .el-checkbox__inner::after { border-color: var(--mci-material-text) !important; }
+    :is(.el-radio__inner::after, .el-switch__action) { background: var(--mci-material-text) !important; }
+    :is(.el-switch__label, .el-switch__inner .is-text) { color: var(--mci-material-text) !important; }
+
+    :is(.el-dropdown-menu, .el-select-dropdown, .el-cascader-panel, .el-cascader-menu, .el-picker-panel,
+        .el-date-picker__header, .el-time-panel, .el-time-spinner__wrapper, .el-tree, .el-autocomplete-suggestion,
+        .el-select-dropdown__wrap, .el-select-dropdown .el-scrollbar__view) {
+        background: transparent !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: none !important;
+    }
+    :is(.el-dropdown-menu__item, .el-select-dropdown__item, .el-cascader-node, .el-tree-node__label,
+        .el-date-picker__header-label, .el-picker-panel__icon-btn, .el-date-table, .el-month-table, .el-year-table,
+        .el-time-spinner__item, .el-time-panel__btn) { color: var(--mci-material-text) !important; }
+    :is(.el-dropdown-menu__item:not(.is-disabled):hover, .el-select-dropdown__item:hover, .el-select-dropdown__item.is-hovering,
+        .el-cascader-node:not(.is-disabled):hover, .el-tree-node__content:hover, .el-tree-node.is-current > .el-tree-node__content,
+        .el-date-table td.available:hover .el-date-table-cell, .el-time-spinner__item.active) { background: var(--mci-material-row-hover) !important; }
+    :is(.el-dropdown-menu__item.is-disabled, .el-select-dropdown__item.is-disabled, .el-cascader-node.is-disabled,
+        .el-tree-node.is-disabled .el-tree-node__label, .el-date-table td.disabled .el-date-table-cell,
+        .el-date-table td.prev-month, .el-date-table td.next-month) { color: var(--mci-material-text-muted) !important; }
+    .el-popper__arrow::before { background: var(--mci-material-overlay) !important; border-color: var(--mci-material-border) !important; box-shadow: none !important; }
+    :is(.el-date-table td.current:not(.disabled), .el-date-table td.start-date, .el-date-table td.end-date) .el-date-table-cell__text {
+        background: var(--mci-material-primary-bg) !important;
+        color: var(--mci-material-primary-text) !important;
+    }
+
+    // 显式菜单字色可与主画布相反。导航内搜索跟随菜单配对，Teleport下拉仍由全局面板处理。
+    .navbar-microi {
+        :is(.el-input__wrapper, .el-select__wrapper) { background: var(--mci-material-menu-control) !important; box-shadow: 0 -1px 0 var(--mci-material-menu-control-border) inset !important; }
+        :is(.el-input__inner, .el-select__selected-item, .el-input__prefix, .el-input__suffix, .el-select__caret) { color: var(--mci-material-menu-text) !important; -webkit-text-fill-color: var(--mci-material-menu-text) !important; }
+        .el-input__inner::placeholder { color: var(--mci-material-menu-text-secondary) !important; -webkit-text-fill-color: var(--mci-material-menu-text-secondary) !important; }
+        :is(.el-input__wrapper:focus-within, .el-select__wrapper.is-focused) { box-shadow: 0 0 0 1px var(--mci-material-menu-focus) inset !important; }
+        :is(.el-input__inner, .el-select__wrapper):focus-visible { outline-color: var(--mci-material-menu-focus) !important; }
+    }
+
+    // 仅编辑器的CSS画布接通玻璃；Canvas、视频和业务图片从不加opacity/filter。
+    :is(.monaco-editor, .monaco-editor-background, .monaco-editor .margin, .monaco-scrollable-element,
+        .CodeMirror, .CodeMirror-gutters, .cm-editor, .cm-scroller, .cm-gutters) {
+        background: transparent !important;
+        border-color: var(--mci-material-border) !important;
+    }
+
+    // iframe沙箱的可见DOM位于micro-app-body。以真实AppKey标记限定官方平台应用，
+    // 同时包含Teleport到该body的兄弟弹窗，不影响独立iframe或其它租户应用的页面样式。
+    micro-app-body:has([data-mci-ui-root="microi-platform-service"]) {
+        background: transparent !important;
+        color: var(--mci-material-text) !important;
+        :is([data-mci-ui-root="microi-platform-service"], .settings-page, .marketplace, .system-settings,
+            .tenant-app, .package-app, .offline-installer, .settings-viewport) {
+            --personal-surface: var(--mci-material-control) !important;
+            --personal-soft: transparent !important;
+            --personal-text: var(--mci-material-text) !important;
+            --personal-muted: var(--mci-material-text-secondary) !important;
+            --personal-border: var(--mci-material-border) !important;
+            --bg: transparent !important;
+            --panel: var(--mci-material-control) !important;
+            --soft: var(--mci-material-control) !important;
+            --surface: var(--mci-material-control) !important;
+            --text: var(--mci-material-text) !important;
+            --ink: var(--mci-material-text) !important;
+            --muted: var(--mci-material-text-secondary) !important;
+            --line: var(--mci-material-border) !important;
+            background: transparent !important;
+            color: var(--mci-material-text) !important;
+        }
+        :is(.settings-nav, .settings-panel, .settings-list, .tenant-form, .tenant-task, .offline-installer__card,
+            .app-card, .config-card, .metrics article, .metric-card, .modal-shell, .modal, .confirm-dialog,
+            .security-card, .password-card, .preference-section, .device-row, .face-enroll, .external-card,
+            .avatar-setting-card, .totp-enrollment, .resource-details > div, .detail-fields > div,
+            .tenant-task__versions > div, .tenant-task__log, .tenant-task__message, .package-head,
+            .notice, .offline-installer__notice, .offline-installer__error) {
+            background: var(--mci-material-control) !important;
+            border-color: var(--mci-material-border) !important;
+            color: var(--mci-material-text) !important;
+            box-shadow: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+        :is(.settings-panel, .settings-nav, .settings-list, .tenant-form, .tenant-task, .offline-installer__card) { background: transparent !important; }
+        :is(.profile-hero, .settings-hero, .market-hero, .hero-copy, .hero-metrics, .intro, .offline-installer__intro) {
+            background: var(--mci-material-surface) !important;
+            color: var(--mci-material-text) !important;
+            border-color: var(--mci-material-border) !important;
+            box-shadow: none !important;
+            text-shadow: none !important;
+        }
+        :is(.profile-hero, .settings-hero, .market-hero, .hero-copy, .hero-metrics, .intro) :is(h1,h2,h3,b,strong) { color: var(--mci-material-text) !important; }
+        :is(.profile-hero, .settings-hero, .market-hero, .hero-copy, .hero-metrics, .intro) :is(p,small,span) { color: var(--mci-material-text-secondary) !important; }
+        .profile-hero .security-score > span { color: var(--mci-material-text) !important; }
+        .subheading > span { color: var(--mci-material-accent) !important; }
+        :is(.status-chip, .device-state) { background: var(--mci-material-control) !important; color: var(--mci-material-text) !important; border-color: var(--mci-material-border) !important; }
+        // 只调整无图片的字母头像占位；真实头像像素继续保留。
+        .avatar-settings .avatar:not(:has(img)) {
+            background: var(--mci-material-primary-bg) !important;
+            color: var(--mci-material-primary-text) !important;
+            > span { color: inherit !important; }
+        }
+        :is(.hero-orb, .hero-grid), .profile-hero::after { display: none !important; }
+        :is(.form-grid input, .form-grid select, .wide-field input, .wide-field select, .field input,
+            .target-field select, .modal-shell input, .modal-shell select, .modal-shell textarea,
+            .toolbar label, .database-source > label, .database-upload, .offline-upload, .package-app input) {
+            background: var(--mci-material-control) !important;
+            color: var(--mci-material-text) !important;
+            border-color: var(--mci-material-border) !important;
+            box-shadow: none !important;
+        }
+        :is(button,.tenant-task__launch > a,.hero-button) {
+            background: var(--mci-material-control) !important;
+            color: var(--mci-material-text) !important;
+            border-color: var(--mci-material-border) !important;
+            box-shadow: none !important;
+            &:not(:disabled):hover { background: var(--mci-material-row-hover) !important; }
+        }
+        :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--mci-material-focus) !important; outline-offset: 2px; }
+        :is(.form-grid select,.wide-field select,.target-field select,.modal-shell select) option {
+            // 原生OS选项菜单不支持宿主玻璃采样；使用同调实色回退以免深色文字/底色失配。
+            background: var(--mci-material-fallback-surface) !important;
+            color: var(--mci-material-text) !important;
+        }
+    }
+}
+
+// 降级由主材质palette提供实色语义值；此处只关闭组件滤镜，不另建偏好或覆盖主令牌。
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), print {
+    html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body :is(.el-dialog,.el-drawer,.el-message-box,.el-message,.el-notification,.el-popper,.ve__dialog-wrap,.ve__layer-wrap) {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
