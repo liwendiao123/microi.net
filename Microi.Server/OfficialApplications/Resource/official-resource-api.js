@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.4.5
+ * Version: v1.4.6
  * Function:
  * - 官方固定资源发布与投影控制面。默认九应用全量投影保持不变；SystemLog作用范围只接受app.microi.sys-log.json及同一PackageInfo.AppId，在可信官方管理员、完整已发布SHA和事务锁下复用现有Managed/CIM投影及缓存失效。
  */
@@ -355,11 +355,21 @@ function validateV8FirstPackage(name, packageModel) {
   }
 
   if (name === "app.microi.sys_user.json") {
-    assertExactEngineKeys(packageModel, [
+    var sysUserEngineKeys = [
       "platform-user-update-preferences", "user-module-table-preference", "sys-user-security-action",
       "platform-user-update-profile", "platform-sys-user-admin", "platform-user-custom-hook",
       "platform-user-access-key", "platform-home-overview", "official_account_invitations"
-    ], name);
+    ];
+    if (compareVersions(info.Version, 'v8.7.13') >= 0) {
+      sysUserEngineKeys.push('platform-directory-batch-delete');
+      var batchDeleteCode = text(findEngine(packageModel, 'platform-directory-batch-delete').ApiV8Code);
+      if (batchDeleteCode.indexOf('AuthorizeMcpRoleManagement') < 0
+          || batchDeleteCode.indexOf('input.Ids.length > 50') < 0
+          || batchDeleteCode.indexOf('FailedCount') < 0) {
+        throw new Error('系统目录批量删除缺少可信管理员、选择上限或逐项回执。');
+      }
+    }
+    assertExactEngineKeys(packageModel, sysUserEngineKeys, name);
     var sysUserAdmin = findEngine(packageModel, "platform-sys-user-admin");
     var sysUserAdminCode = text(sysUserAdmin && sysUserAdmin.ApiV8Code);
     var sysUserCapabilities = asArray(info.RequiredPlatformCapabilities);

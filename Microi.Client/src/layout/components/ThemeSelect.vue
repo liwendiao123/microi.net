@@ -9,7 +9,10 @@
                     <span class="mci-theme-heading-icon"><el-icon><Setting /></el-icon></span>
                     <strong>{{ $t('Msg.Mobile.profile.themeSettings') }}</strong>
                 </div>
-                <button type="button" class="mci-theme-reset" data-testid="theme-reset" @click="resetVisualPreferences">{{ $t('Msg.FrameworkAppearance.reset') }}</button>
+                <div class="mci-theme-head-actions">
+                    <button v-if="canOpenSystemSettings" type="button" class="mci-theme-reset" data-testid="theme-system-settings" @click="openSystemSettings">{{ $t('Msg.FrameworkAppearance.systemSettings') }}</button>
+                    <button type="button" class="mci-theme-reset" data-testid="theme-reset" @click="resetVisualPreferences">{{ $t('Msg.FrameworkAppearance.reset') }}</button>
+                </div>
             </div>
             <div class="mci-theme-status-row">
                 <button
@@ -298,6 +301,12 @@ export default {
         };
     },
     computed: {
+        canOpenSystemSettings() {
+            const user = this.CurrentUser;
+            // 此入口只辅助导航；仍由既有系统设置页面和后端核验真实权限。
+            return !this.anonymous && Boolean(user?.Id) && user?._AccessKeySession !== true
+                && Number.isFinite(Number(user?.Level)) && Number(user.Level) >= 9999;
+        },
         pendingPreferencePatch: { get() { return this.preferenceSaveSession.pendingPreferencePatch; }, set(value) { this.preferenceSaveSession.pendingPreferencePatch = value; } },
         preferenceSaveTimer: { get() { return this.preferenceSaveSession.preferenceSaveTimer; }, set(value) { this.preferenceSaveSession.preferenceSaveTimer = value; } },
         preferenceSaveInFlight: { get() { return this.preferenceSaveSession.preferenceSaveInFlight; }, set(value) { this.preferenceSaveSession.preferenceSaveInFlight = value; } },
@@ -377,6 +386,12 @@ export default {
         }
     },
     methods: {
+        openSystemSettings() {
+            if (!this.canOpenSystemSettings) return false;
+            this.ShowThemes = false;
+            this.$router.push({ path: '/system-config' });
+            return true;
+        },
         open() { this.ShowThemes = true; },
         async loadWallpapers() {
             if (this.wallpaperLoading || (this.wallpaperItems.length && !this.wallpaperError)) return;
@@ -625,6 +640,7 @@ export default {
     background: linear-gradient(135deg, var(--mci-color-primary-glow, rgba(108, 43, 217, 0.12)), transparent 72%);
     &.is-centered { justify-content: flex-end; padding: 0 16px 4px; border: 0; background: none; }
 }
+.mci-theme-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .mci-theme-heading {
     min-width: 0;

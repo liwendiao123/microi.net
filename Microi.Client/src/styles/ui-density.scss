@@ -106,6 +106,11 @@ html[data-mci-ui-density] body {
 
 /* 模块PageTabs继承了旧导航额外5px留白；小密度移除重复间距，数量角标仍参与正常布局。 */
 html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) body {
+    // 小密度门头标题/统计统一降高；标准及大档不变，手机另保留触控高度。
+    .module-presentation-header.has-metrics { height: calc(44px * var(--mci-ui-scale, 1)) !important; max-height: calc(44px * var(--mci-ui-scale, 1)) !important; }
+    .module-presentation-header .module-presentation-copy { padding-block: calc(3px * var(--mci-ui-scale, 1)) !important; }
+    .module-presentation-header .module-metric-strip { height: calc(42px * var(--mci-ui-scale, 1)) !important; padding-block: calc(2px * var(--mci-ui-scale, 1)) !important; }
+    .module-presentation-header .module-metric-item { padding-block: calc(3px * var(--mci-ui-scale, 1)) !important; }
     .table-rowlist-tabs.mci-tabs--module > .el-tabs__header .el-tabs__nav {
         padding-block: 0 !important;
     }

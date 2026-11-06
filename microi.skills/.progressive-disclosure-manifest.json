@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-06T05:43:02.877Z",
+  "generatedAt": "2026-11-06T10:46:35.029Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,7 +169,7 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "473789843eddbe8047ffd6c3d54e55b20ba383cc1988a46fd9f24cbd78598f41",
+      "originalSha256": "d28132d23345c1c14cb1c1b88b3f0bee53bbf31d35dd1dc501af71cf6d50cd6a",
       "originalLines": 751,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "3e1caf31cd86b3f2afb1a0a1fd8449504a920e42595c8edd0b100c7e593d3e29",
-          "lines": 143,
+          "sha256": "5d3b01eb376defa4bcbf754a617bcfab2e0cfa56e492c6f28c081488a049ba2b",
+          "lines": 144,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -211,8 +211,8 @@
           "id": "microi-client-frontend-004",
           "ordinal": 7,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "c122ac25dd00abc7af5751c6db50fe5f9fed29a9979f454ba9a23209d25dbaca",
-          "lines": 45,
+          "sha256": "7cf7bca3618237a68089a9891292028c6293c17eee973cb3af40afaef3740383",
+          "lines": 44,
           "heading": "7. 验证建议"
         },
         {
@@ -1240,11 +1240,11 @@
       ]
     },
     "page-engine": {
-      "originalSha256": "f78874306dcf69d9d78a8afcab395cf0da0928f287549151454878ddb2543aea",
-      "originalLines": 498,
-      "prefixSha256": "80274e1eed95e3ea4816f244ee711ac92f4b43d2cb51798f2afd127728a92da0",
-      "prefixBytes": 6685,
-      "entryLines": 250,
+      "originalSha256": "70a5ff3b1731fb37377ecd3de472c496791ab9342a2f4afd9d9526ddb4dd7228",
+      "originalLines": 504,
+      "prefixSha256": "275d241756ef499f32137058e70c4ab73123d9491c1341a27b733583592ae0fb",
+      "prefixBytes": 7505,
+      "entryLines": 256,
       "chunks": [
         {
           "id": "page-engine-000",
@@ -1654,7 +1654,7 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "564197aacfdbc867d9b8ae647834756bc42a28c87b85e1bfaed9edad0adca8d5",
+      "originalSha256": "66f933fe29b2e92085ceb312f325f1bae47f0442f4ae09ee61d0daaba76f14e6",
       "originalLines": 1653,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
@@ -1752,7 +1752,7 @@
           "id": "ui-design-011",
           "ordinal": 11,
           "destination": "ui-design/references/progressive-02-字体.md",
-          "sha256": "630bcd8d5ed6b208b446da2efb007821d0731e6fad84d106e85fbd0043d437b5",
+          "sha256": "bebc60aaa973e63aafc4ea7a73b6c2bc3aa876c33125b1b386e8901ddcc43d72",
           "lines": 42,
           "heading": "骨架屏 Loading 设计规范"
         },
@@ -2646,11 +2646,11 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "04209857890b743e491296d674392a05aea8f08596775c20df74c120998e5921",
-      "originalLines": 688,
-      "prefixSha256": "555f377b40b30c30b628b0744d89bc4d93e720235ab65834d64fdd9b3a5397d1",
-      "prefixBytes": 1004,
-      "entryLines": 187,
+      "originalSha256": "31a0bd6b4f5b3a6d19099c8bd6d8a3f97e80f9757d2265580792da69806b07ef",
+      "originalLines": 690,
+      "prefixSha256": "485069ce8a2192366d730b50e1ac27c5c66d38a0e5a8949a978cb27b6ac15e23",
+      "prefixBytes": 1612,
+      "entryLines": 189,
       "chunks": [
         {
           "id": "v8-menu-buttons-000",

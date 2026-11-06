@@ -3514,7 +3514,7 @@ export class MicroiClient {
 
   async createTable(name: string, description?: string, options?: {
       Tabs?: string; IsTree?: number; ReadPrimary?: number | null; FieldDescriptionMode?: string | null; Column?: number;
-    FormOpenType?: string; FormOpenWidth?: string;
+    FormOpenType?: string; FormOpenWidth?: string; FormOpenHeight?: string | null;
     V8Limit?: number;
     /** @deprecated Compatibility alias. Prefer V8Limit; 1 maps to V8Limit=0. */
     V8Unlimited?: number;
@@ -3530,6 +3530,8 @@ export class MicroiClient {
     delete payload.ReadPrimary;
     const descriptionMode = fieldDescriptionModeValue(payload);
     delete payload.FieldDescriptionMode;
+    const dialogHeight = payload.FormOpenHeight;
+    delete payload.FormOpenHeight;
     const created = await this.post(API.CREATE_TABLE, {
       OsClient: this.config.osClient,
       Name: name,
@@ -3537,11 +3539,11 @@ export class MicroiClient {
       ...payload,
     });
     // 复用标准更新协议及后端主库回读；旧 create_table 路由不会静默丢弃新配置。
-    if (created.Code !== 1 || (readPrimary === undefined && descriptionMode === undefined)) return created;
+    if (created.Code !== 1 || (readPrimary === undefined && descriptionMode === undefined && dialogHeight === undefined)) return created;
     const tableId = (created.Data as { TableId?: string; Id?: string })?.TableId
       || (created.Data as { Id?: string })?.Id;
     if (!tableId) return { Code: 0, Data: null, Msg: '表创建后缺少 TableId，未配置请求的表属性' };
-    const requested = { ...(readPrimary !== undefined ? { ReadPrimary: readPrimary } : {}), ...(descriptionMode !== undefined ? { FieldDescriptionMode: descriptionMode } : {}) };
+    const requested = { ...(readPrimary !== undefined ? { ReadPrimary: readPrimary } : {}), ...(descriptionMode !== undefined ? { FieldDescriptionMode: descriptionMode } : {}), ...(dialogHeight !== undefined ? { FormOpenHeight: dialogHeight } : {}) };
     const configured = await this.updateTable({ Id: tableId, ...requested });
     if (configured.Code !== 1) return configured;
     return { ...created, Data: { ...(created.Data as object), ...requested } };

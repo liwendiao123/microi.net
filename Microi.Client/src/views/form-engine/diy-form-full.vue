@@ -393,7 +393,7 @@
             v-if="ShowFieldForm"
             class="diy-form-container diy-form-modern-dialog"
             :class="{
-                'diy-form-fixed-height': !!Height,
+                'diy-form-fixed-height': !!ResolvedDialogHeight || !!Height,
                 'diy-form-print-target': IsPrinting,
                 'is-webos-form-maximized': IsWebosWindowMaximized(),
                 'is-webos-form-minimized': WebosFormMinimized
@@ -404,7 +404,7 @@
             :width="GetOpenFormWidth()"
             :style="IsWebosWindowMaximized() ? {} : GetOpenFormStyle()"
             :modal="true"
-            :modal-class="GetModernOverlayClass(Height ? 'diy-form-fixed-height-overlay' : '')"
+            :modal-class="GetModernOverlayClass((ResolvedDialogHeight || Height) ? 'diy-form-fixed-height-overlay' : '')"
             :modal-append-to-body="true"
             :model-value="ShowFieldForm"
             @update:model-value="ShowFieldForm = $event"
@@ -2044,6 +2044,7 @@ export default {
             self.EventReplace = param.EventReplace || {};
             self.Width = param.Width;
             self.Height = param.Height || "";
+            self.ResolvedDialogHeight = '';
             self.DataAppend = param.DataAppend || {};
 
             // 支持通过 Init 传入 ParentV8（如 V8.OpenAnyForm 调用时的上下文传递）
@@ -2069,9 +2070,19 @@ export default {
             self.$nextTick(async function () {
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken) { return; }
                 var menuIdentity = self.GetSysMenuModelIdentity();
-                await self.EnsureSysMenuModel();
+                var menuLoaded = await self.EnsureSysMenuModel();
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken
                     || menuIdentity !== self.GetSysMenuModelIdentity()) { return; }
+                if (!menuLoaded && !self.DiyCommon.IsNull(self.SysMenuId)) return;
+                try {
+                    if (!(await self.PrepareDialogSizeMetadata(initRequestToken))) return;
+                } catch (error) {
+                    if (initRequestToken === self._formFullInitRequestToken) {
+                        self.BtnLoading = false;
+                        self.DiyCommon.Tips(error.message || '表单布局读取失败，请重试。', false);
+                    }
+                    return;
+                }
                 self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam);
             });
         },

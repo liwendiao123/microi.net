@@ -7,8 +7,9 @@ import {
 } from "../src/utils/ui-density.js";
 
 test("界面密度只允许安全的 90%-110% 五档，并同步字体、控件和间距", () => {
-    assert.equal(normalizeUiDensityScale(null), 100, "首次使用且没有本地设置时必须保持标准密度");
-    assert.equal(normalizeUiDensityScale(""), 100);
+    assert.equal(normalizeUiDensityScale(null), 90, "个人与系统均未配置时默认小密度");
+    assert.equal(normalizeUiDensityScale(""), 90);
+    assert.equal(normalizeUiDensityScale(100), 100, "明确选择标准密度必须保留");
     assert.equal(normalizeUiDensityScale(87), 90);
     assert.equal(normalizeUiDensityScale(103), 105);
     assert.equal(normalizeUiDensityScale(999), 110);

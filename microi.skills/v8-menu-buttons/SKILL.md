@@ -7,6 +7,8 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 
 # v8-menu-buttons — 菜单按钮 / Tab / 批量操作 V8 写法
 
+系统帐号、角色、岗位的官方批量删除使用 `platform-directory-batch-delete`：固定 `Kind=User/Role/Job`，从 `V8.TableRowSelected` 收集 1–50 个 Id，确认后提交 `Ids` 并刷新列表；`DryRun=true` 仅校验。按钮显隐不能替代后端当前租户管理员校验。禁止批量删除当前帐号、admin 或平台管理员帐号/角色。帐号/角色复用原可信目录动作且逐项提交，必须展示 `DeletedCount/FailedCount/Results`；有失败不能提示整批成功，不得盲重试未知结果。不能让前端指定表名、SQL、身份或绕过权限。
+
 > 适用于 sys_menu 表的 MoreBtns、FormBtns、BatchSelectMoreBtns、PageTabs、ExportMoreBtns、PageBtns 字段。
 > 这些字段统一存为 **JSON 字符串**（数组），每个数组元素是一个按钮/Tab 对象。
 > AI 通过 MCP `microi_create_module` 创建菜单时应**主动**传入这些字段，业务系统才"活"。

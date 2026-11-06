@@ -61,9 +61,14 @@ test('MCP wire schemas carry presentation patches and reject unsupported modes',
     }
     assert.notEqual((await call('microi_update_table', { id: 't1', fieldDescriptionMode: 'tooltip' })).isError, true);
     assert.equal(writes.at(-1).FieldDescriptionMode, 'tooltip');
+    for (const value of ['75%', 600, null, '']) {
+      assert.notEqual((await call('microi_update_table', { id: 't1', formOpenHeight: value })).isError, true);
+      assert.equal(writes.at(-1).FormOpenHeight, value === null ? null : String(value));
+    }
     const count = writes.length;
     assert.equal((await call('microi_update_field', { id: 'f1', tableAlign: 'justify' })).isError, true);
     assert.equal((await call('microi_update_table', { id: 't1', fieldDescriptionMode: 'icon' })).isError, true);
+    assert.equal((await call('microi_update_table', { id: 't1', formOpenHeight: {} })).isError, true);
     assert.equal(writes.length, count);
     const catalog: any = await call('microi_get_form_component_catalog', { component: 'NumberText' });
     assert.equal(JSON.parse(catalog.content[0].text).metadataProperties.field.TableAlign.default, 'auto');

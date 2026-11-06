@@ -697,6 +697,8 @@
         padding-inline: 9px;
         font-size: 12px;
         line-height: 1;
+        // 原生cell裁剪是固定列边界；行操作不做向上位移，避免hover上边框越出该边界。
+        &:hover:not(.is-disabled), &:focus-visible { transform: none !important; }
     }
 
     // 行按钮角标保持在操作列预留区之内，固定列与横向滚动场景均不裁切。
@@ -943,10 +945,10 @@
         // color: var(--color-primary, #409eff);
     }
     .col-header-menu-icon {
-        flex: 0 0 18px;
-        width: 18px;
-        min-width: 18px;
-        max-width: 18px;
+        flex: 0 0 14px;
+        width: 14px;
+        min-width: 14px;
+        max-width: 14px;
         height: 18px;
         margin-left: auto;
         color: var(--el-text-color-primary, #000000);
@@ -976,6 +978,8 @@
         display: inline-flex;
     }
 }
+// 只压缩表头保留区，不改变数据列宽、列宽拖动热区或多行单元格。
+.diy-table .el-table th .cell { padding-inline: calc(6px * var(--mci-ui-scale, 1)) !important; }
 .action-column-settings-trigger {
     text-align: left;
     .action-column-settings-icon {

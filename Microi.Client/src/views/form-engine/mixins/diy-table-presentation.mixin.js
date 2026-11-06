@@ -243,7 +243,10 @@ export default {
             return uniqueFields(result);
         },
         PresentationTableFieldList() {
-            return filterStandaloneListFields(this.ShowDiyFieldList || [], this.ModuleListView);
+            const fields = this.ShowDiyFieldList || [];
+            const editable = this.SysMenuModel?.InTableEdit
+                ? fields.filter(field => this.IsInTableEditField(field.Id)) : [];
+            return filterStandaloneListFields(fields, this.ModuleListView, editable);
         },
         PresentationCardConfig() {
             return this.ModuleCardView?.Layout?.Card || null;

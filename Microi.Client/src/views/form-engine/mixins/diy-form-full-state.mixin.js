@@ -183,6 +183,7 @@ export default {
 
             // ========== 弹窗/抽屉控制 ==========
             ShowFieldForm: false,
+            ResolvedDialogHeight: '',
             ShowFieldFormDrawer: false,
             ShowHideField: false,
             WebosFormMaximized: false,

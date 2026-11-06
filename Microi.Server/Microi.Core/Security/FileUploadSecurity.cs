@@ -392,9 +392,6 @@ return {1, userNext, tenantNext}";
                 var sysMenuId = param.SysMenuId.DosIsNullOrWhiteSpace()
                     ? param.MenuId
                     : param.SysMenuId;
-                var operation = param.FormDataId.DosIsNullOrWhiteSpace()
-                    ? "Add"
-                    : "Edit";
                 var authorizationParam = new DiyTableRowParam
                 {
                     FormEngineKey = param.FormEngineKey,
@@ -406,7 +403,7 @@ return {1, userNext, tenantNext}";
                     _TableChildAuth = param._TableChildAuth
                 };
                 var authorization = await MicroiEngine.FormEngine
-                    .AuthorizeClientTableOperationAsync(authorizationParam, operation)
+                    .AuthorizeClientTableOperationAsync(authorizationParam, "Upload")
                     .ConfigureAwait(false);
                 if (authorization == null || authorization.Code != 1)
                 {

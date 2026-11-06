@@ -501,7 +501,9 @@ export default {
                 if (element._IsInTableAdd == true) {
                     element._IsInTableAdd = false;
                 }
+                delete element._DataStatus;
             });
+            self._PendingSaveChanges = { adds: [], updates: {} };
             return result;
         },
         DelDiyTableRow(rowModel, dialogId) {

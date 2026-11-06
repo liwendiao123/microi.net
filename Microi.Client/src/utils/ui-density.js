@@ -5,13 +5,14 @@ const UI_DENSITY_MAX = 110;
 const UI_DENSITY_STEP = 5;
 
 const listeners = new Set();
-let currentScale = 100;
+let currentScale = 90;
 let storageListenerInstalled = false;
 
 function normalizeUiDensityScale(value) {
-    if (value === null || value === undefined || String(value).trim() === "") return 100;
+    // 仅缺省/非法配置采用小密度；显式100仍表示用户选择的标准档。
+    if (value === null || value === undefined || String(value).trim() === "") return 90;
     var parsed = Number(value);
-    if (!Number.isFinite(parsed)) return 100;
+    if (!Number.isFinite(parsed)) return 90;
     var stepped = Math.round(parsed / UI_DENSITY_STEP) * UI_DENSITY_STEP;
     return Math.max(UI_DENSITY_MIN, Math.min(UI_DENSITY_MAX, stepped));
 }
@@ -87,7 +88,7 @@ function readStoredScale() {
             return normalizeUiDensityScale(localStorage.getItem(UI_DENSITY_STORAGE_KEY));
         }
     } catch (error) { }
-    return 100;
+    return 90;
 }
 
 function getUiDensitySnapshot() {

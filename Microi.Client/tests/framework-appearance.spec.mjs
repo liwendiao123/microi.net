@@ -18,7 +18,7 @@ test('个人空值继承全局，显式关闭可覆盖全局开启，旧租户�
     assert.equal(resolveAppearanceSwitch({ Id: 'u1' }, system, 'DisableGradient', { DisableGradient: 0 }), false);
     assert.equal(resolveAppearanceDensity(inherited, system, { UiDensityScale: 90 }), 110);
     assert.equal(resolveAppearanceDensity({ ...inherited, UiDensityScale: 90 }, system), 90);
-    assert.equal(resolveAppearanceDensity({}, {}, {}), 100);
+    assert.equal(resolveAppearanceDensity({}, {}, {}), 90);
     assert.equal(resolveAppearanceDensity({ UiDensityScale: 'invalid' }, system), 110);
 });
 

@@ -357,12 +357,13 @@ function fieldReferenceKeys(reference) {
  * primary Field always wins, even when another column also references it as an
  * auxiliary value.
  */
-export function filterStandaloneListFields(fields, view) {
+export function filterStandaloneListFields(fields, view, editableFields = []) {
     const source = Array.isArray(fields) ? fields : [];
     const columns = view?.Layout?.List?.Columns;
     if (!Array.isArray(columns) || !columns.length) return source;
 
     const primaryKeys = new Set();
+    const editableKeys = new Set(editableFields.flatMap(fieldReferenceKeys));
     const auxiliaryKeys = new Set();
     columns.forEach((column) => {
         fieldReferenceKeys(column?.Field).forEach((key) => primaryKeys.add(key));
@@ -373,6 +374,8 @@ export function filterStandaloneListFields(fields, view) {
 
     return source.filter((field) => {
         const keys = fieldReferenceKeys(field);
+        // A composite label cannot replace an authorized native input control.
+        if (keys.some((key) => editableKeys.has(key))) return true;
         if (keys.some((key) => primaryKeys.has(key))) return true;
         return !keys.some((key) => auxiliaryKeys.has(key));
     });

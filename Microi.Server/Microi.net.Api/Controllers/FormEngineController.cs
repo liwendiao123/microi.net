@@ -551,8 +551,12 @@ namespace Microi.net.Api
             string formEngineKey = param["FormEngineKey"]?.ToString();
             JArray addList = param["AddList"] as JArray;
             JArray uptList = param["UptList"] as JArray;
+            JArray operationList = param["OperationList"] as JArray;
+            if (param["OperationList"] != null && (operationList == null || operationList.Count == 0 || operationList.Any(item =>
+                item is not JObject operation || operation["Param"] is not JObject || !new[] { "Add", "Update" }.Contains(operation["Operation"]?.ToString()))))
+                return Json(new DosResult(0, null, "OperationList必须是非空的Add/Update及Param对象列表。"));
 
-            if ((addList == null || addList.Count == 0) && (uptList == null || uptList.Count == 0))
+            if (operationList == null && (addList == null || addList.Count == 0) && (uptList == null || uptList.Count == 0))
             {
                 return Json(new DosResult(0, null, "AddList / UptList 均为空，无可保存数据"));
             }
@@ -585,6 +589,36 @@ namespace Microi.net.Api
             try
             {
                 trans = dbSession.BeginTransaction();
+
+                // 主表更新也必须排在子表新增前。仍逐行走Client原生FormEngine，父子关系、
+                // 菜单/字段/数据范围与服务端V8重新授权；列表顺序不能赋予可信服务端身份。
+                if (operationList != null)
+                {
+                    DosResult primaryResult = null;
+                    for (int i = 0; i < operationList.Count; i++)
+                    {
+                        var operation = (JObject)operationList[i];
+                        var row = (JObject)operation["Param"];
+                        Inject(row);
+                        var table = await MicroiEngine.FormEngine.GetDiyTable(row["FormEngineKey"]?.ToString(), osClient);
+                        if (table?.Code != 1 || table.Data == null || !string.IsNullOrWhiteSpace(((JObject)JObject.FromObject((object)table.Data))["DataBaseId"]?.ToString()))
+                        {
+                            trans.Rollback();
+                            return Json(new DosResult(0, null, "主子表同次提交仅支持当前租户主库中的已授权表单，扩展数据库请使用独立事务编排。"));
+                        }
+                        var r = operation["Operation"]?.ToString() == "Add"
+                            ? await MicroiEngine.FormEngine.AddFormDataAsync(row, trans)
+                            : await MicroiEngine.FormEngine.UptFormDataAsync(row, trans);
+                        if (r == null || r.Code != 1)
+                        {
+                            trans.Rollback();
+                            return Json(new DosResult(0, new { FailIndex = i, Stage = operation["Operation"], Detail = r }, r?.Msg ?? "主子表同次保存失败，本次数据均未提交。"));
+                        }
+                        primaryResult ??= r;
+                    }
+                    trans.Commit();
+                    return Json(primaryResult);
+                }
 
                 // 1) 新增（按顺序）
                 if (addList != null)

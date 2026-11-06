@@ -2,9 +2,28 @@
 import { formTrace } from "@/utils/form-engine-trace.js";
 import { getFormRecordDisplayTitle } from "../field-display-value.js";
 import { normalizeFormOpenMode } from '../form-open-mode.js';
+import { resolveFormDialogHeight } from '../form-dialog-size.js';
 
 export default {
     methods: {
+        async PrepareDialogSizeMetadata(initToken) {
+            if (['Drawer', 'Page', 'Embedded'].includes(this.DialogType)) return true;
+            const self = this;
+            const currentIdentity = () => JSON.stringify([self.DiyCommon?.GetApiBase?.(), self.DiyCommon?.GetOsClient?.(), self.DiyCommon?.GetCurrentUser?.()?.Id, self.TableId, self.TableName, self.SysMenuId, self.TableChildAuth]);
+            const identity = currentIdentity();
+            const context = { _SysMenuId: self.SysMenuId, _TableChildAuth: self.TableChildAuth };
+            // 首帧出现之前读取权威表与全部字段。不能先渲染小空壳，再等当前Tab撑开。
+            const [tableResult, fieldResult] = await Promise.all([
+                self.DiyCommon.PostAsync(self.DiyApi.GetDiyTableModel, { ...context, FormEngineKey: 'Diy_Table', ...(self.TableId ? { Id: self.TableId } : { Name: self.TableName }) }),
+                self.DiyCommon.PostAsync(self.DiyApi.GetDiyField, { ...context, TableId: self.TableId, TableName: self.TableName })
+            ]);
+            if (self._isDestroyed || initToken !== self._formFullInitRequestToken || identity !== currentIdentity()) return false;
+            if (tableResult?.Code !== 1 || fieldResult?.Code !== 1 || !Array.isArray(fieldResult.Data)) throw new Error(tableResult?.Msg || fieldResult?.Msg || '表单布局读取失败');
+            self.CurrentDiyTableModel = tableResult.Data || {};
+            self.DiyFieldList = fieldResult.Data;
+            self.ResolvedDialogHeight = resolveFormDialogHeight({ height: self.Height, table: self.CurrentDiyTableModel, fields: self.DiyFieldList });
+            return true;
+        },
         GetFormRelatedIdentity() {
             return JSON.stringify([this.DiyCommon?.GetApiBase?.(), this.DiyCommon?.GetOsClient?.(), this.TableId, this.TableName, this.TableRowId,
                 this.SysMenuId || this.SysMenuModel?.Id, this.TableChildAuth || null,
@@ -523,11 +542,13 @@ export default {
         },
         GetOpenFormStyle() {
             var self = this;
-            if (!self.Height || self.diyStore.IsPhoneView) {
+            if (self.diyStore.IsPhoneView) {
                 return {};
             }
-            var height = typeof self.Height === "number" ? self.Height + "px" : String(self.Height);
-            return { height: height };
+            var height = self.ResolvedDialogHeight || resolveFormDialogHeight({ height: self.Height, table: self.CurrentDiyTableModel, fields: self.DiyFieldList });
+            // 百分比相对视口，不让overlay内容反过来决定百分比父高；大高度仍限制在可见窗口。
+            if (height.endsWith('%')) height = height.slice(0, -1) + 'vh';
+            return { height: height, maxHeight: 'calc(100dvh - 32px)' };
         },
         // ========== zhy生成实例ID ==========
         _generateInstanceId(prefix) {

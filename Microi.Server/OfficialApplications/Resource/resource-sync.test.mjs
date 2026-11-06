@@ -1282,7 +1282,7 @@ test('官网 MCP 发布器拒绝不含标准服务入口的启动参数', async 
 });
 
 test('官网发布接口以固定白名单、事务行锁和哈希保护多节点写入', () => {
-  assert.match(officialEngineSource, /Version: v1\.4\.5/);
+  assert.match(officialEngineSource, /Version: v1\.4\.6/);
   assert.match(officialEngineSource, /V8\.Method\.AuthorizeOfficialResourcePublish\(\)/);
   assert.doesNotMatch(officialEngineSource, /Number\(currentUser\.Level/);
   assert.match(officialEngineSource, /function lockPublishRows\(\)/);
@@ -1417,9 +1417,17 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
       else assert.fail(`${key} 缺少受支持的资源策略`);
     }
   }
-  assert.equal(seenKeys.size, 178);
+  assert.equal(seenKeys.size, 179);
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount, 166);
+  assert.equal(managedCount, 167);
+  const directoryBatch = publishedEngines.get('platform-directory-batch-delete');
+  assert.equal(directoryBatch.packageName, 'app.microi.sys_user.json');
+  assert.deepEqual(directoryBatch.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(directoryBatch.engine.ApiAddress, '/apiengine/platform-directory-batch-delete');
+  assert.equal(directoryBatch.engine.ApiRole, '["$authenticated"]');
+  assert.equal(directoryBatch.engine.AllowAnonymous, 0);
+  assert.ok(directoryBatch.engine.ApiV8Code.includes('AuthorizeMcpRoleManagement'));
+  assert.ok(directoryBatch.engine.ApiV8Code.includes('FailedCount'));
   // 新增聊天维护只归通知包；数量增加必须同时证明固定身份、路由、非匿名权限及 Managed 策略。
   const maintenance = publishedEngines.get('platform-chat-maintenance');
   assert.ok(maintenance);
@@ -1611,6 +1619,11 @@ test('官网发布接口接受十个官方应用包并拒绝 AI 与首页资源�
   assert.throws(() => validatePublishResource('app.microi.sys_user.json', JSON.stringify(oldAdminCapability)), /Managed v1\.0\.2/);
   const oldSysUser = structuredClone(sysUser);
   oldSysUser.PackageInfo.Version = 'v6.3.1';
+  // Keep this historical fixture's engine closure consistent so the original
+  // minimum-admin-version assertion still reaches its intended validation.
+  oldSysUser.SysApiEngines = oldSysUser.SysApiEngines.filter(item => item.ApiEngineKey !== 'platform-directory-batch-delete');
+  oldSysUser.PackageInfo.ApiEngineCount = oldSysUser.SysApiEngines.length;
+  delete oldSysUser.ResourcePolicies.ApiEngines['platform-directory-batch-delete'];
   assert.throws(
     () => validatePublishResource('app.microi.sys_user.json', JSON.stringify(oldSysUser)),
     /v6\.3\.2|Managed v1\.0\.2/,

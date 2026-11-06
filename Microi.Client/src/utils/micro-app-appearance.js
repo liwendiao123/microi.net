@@ -23,6 +23,11 @@ export function getMicroAppAppearance(root = document.documentElement) {
         materialText: read('--mci-material-text'),
         materialTextSecondary: read('--mci-material-text-secondary'),
         materialTextMuted: read('--mci-material-text-muted'),
+        // 独立文档不继承宿主CSS；固定骨架语义允许子应用与宿主Loading同时切换，Solid清空。
+        skeletonSurface: read('--mci-skeleton-surface'),
+        skeletonHeader: read('--mci-skeleton-header'),
+        skeletonBase: read('--mci-skeleton-base'),
+        skeletonHighlight: read('--mci-skeleton-highlight'),
         materialBorder: read('--mci-material-border'),
         materialControlBorder: read('--mci-material-control-border'),
         materialFocus: read('--mci-material-focus'),

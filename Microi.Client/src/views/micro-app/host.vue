@@ -694,6 +694,9 @@ export default {
         },
         async openMarketplaceFormWhenReady(input) {
             const tableName = String(input?.tableName || input?.TableName || "").trim();
+            // 未显式指定时保留本宿主实例的菜单授权上下文，不能从切换后的全局$route借菜单。
+            // 跨表显式菜单仍原样交给FormEngine核验表/菜单/操作权限，此处不增加任何授权。
+            const sysMenuId = String(input?.sysMenuId || input?.SysMenuId || this.ownedRouteMeta?.Id || this.ownedRouteMeta?.SysMenuId || "").trim();
             // 宿主只接受表名和普通表单参数；读写继续经过 FormEngine 的当前用户、表、菜单与记录权限。
             // 禁止把微服务上下文当作管理员凭证，也不接受自定义 API、Token 或执行代码。
             if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(tableName)) {
@@ -723,7 +726,7 @@ export default {
                 this.marketplaceFormContext = { tableName, id: tableRowId, formMode };
                 dialog.Init({
                     TableName: tableName,
-                    SysMenuId: String(input?.sysMenuId || input?.SysMenuId || ""),
+                    SysMenuId: sysMenuId,
                     TableRowId: tableRowId,
                     DialogType: "Dialog",
                     Width: "80%",

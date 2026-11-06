@@ -711,7 +711,7 @@
                             </template>
                             <template #default="scope">
                                 <!-- ViewSchema List 复合列：主值、多行附加字段及右侧图标/状态。 -->
-                                <template v-if="GetListColumnConfig(field)">
+                                <template v-if="GetListColumnConfig(field) && !(SysMenuModel.InTableEdit && IsInTableEditField(field.Id))">
                                     <div class="module-composite-cell">
                                         <div class="module-composite-content">
                                             <div class="module-composite-primary">
@@ -756,7 +756,7 @@
                                     </div>
                                 </template>
                                 <!--如果使用了模板引擎-->
-                                <template v-else-if="isMuban(field, scope)">
+                                <template v-else-if="isMuban(field, scope) && !(SysMenuModel.InTableEdit && IsInTableEditField(field.Id))">
                                     <div style="line-height: 22px" v-safe-html:template="scope.row[field.Name + '_TmpEngineResult']"></div>
                                 </template>
                                 <!--特殊字段使用统一列表渲染器，此类控件不支持表内编辑-->

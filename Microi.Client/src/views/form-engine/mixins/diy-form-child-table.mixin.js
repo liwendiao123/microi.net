@@ -2,6 +2,39 @@ import _ from "underscore";
 
 export default {
     methods: {
+        BuildChildTableSaveOperations(parentParam, actionType) {
+            const operations = [], seen = new Set();
+            const pending = this.GetNeedSaveRowList() || [];
+            for (const item of pending) {
+                if (!item.Rows?.length) continue;
+                const field = this.DiyFieldList.find(field => field.Name === item.FieldName && field.Component === 'TableChild');
+                const child = this.getRefComponent(item.FieldName);
+                if (!field || !child || !child.DiyFieldList?.length) throw new Error('子表元数据尚未就绪，已保留输入，请重试。');
+                const config = field.Config || {}, tableId = config.TableChildTableId;
+                const parentField = config.TableChild?.PrimaryTableFieldName || 'Id';
+                const parentValue = parentParam._FormData?.[parentField] ?? (parentField === 'Id' ? parentParam.Id : this.FormDiyTableModel[parentField]);
+                if (!tableId || !config.TableChildFkFieldName || parentValue === null || parentValue === undefined || parentValue === '') throw new Error('主子表关联字段缺失，已保留输入，请检查子表配置。');
+                for (const row of item.Rows) {
+                    const key = tableId + ':' + row.Id;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    const data = { ...row, [config.TableChildFkFieldName]: parentValue };
+                    this.DiyCommon.ForRowModelHandler(data, child.DiyFieldList);
+                    const formData = this.DiyCommon.ConvertRowModel(data);
+                    for (const name of Object.keys(formData)) {
+                        if (name.startsWith('_') || name.endsWith('_RealPath') || name.endsWith('_TmpEngineResult') || (name !== 'Id' && child.GetModuleFieldAccess?.(name)?.editable === false)) delete formData[name];
+                    }
+                    const codeTransport = this.DiyCommon.PrepareCodeEditorTransport?.(formData, child.DiyFieldList);
+                    const authorization = { ParentSysMenuId: this.SysMenuId, ParentTableId: this.TableId, ParentFieldId: field.Id,
+                        ParentRowId: parentParam.Id, ParentValue: parentValue, ParentFormMode: this.FormMode, Parent: this.TableChildAuth || null };
+                    operations.push({ Operation: row._IsInTableAdd === true || row._DataStatus !== 'Edit' ? 'Add' : 'Update', Param: {
+                        FormEngineKey: tableId, Id: row.Id, _FormData: formData, _SysMenuId: config.TableChildSysMenuId, _TableChildAuth: authorization,
+                        ...(codeTransport ? { _CodeEditorTransport: codeTransport } : {})
+                    } });
+                }
+            }
+            return operations.length ? [{ Operation: actionType === 'Insert' ? 'Add' : 'Update', Param: parentParam }, ...operations] : null;
+        },
         OpenTableSetWhere(fieldModel, where) {
             fieldModel.Config.OpenTable.PropsWhere = where;
         },
@@ -141,6 +174,11 @@ export default {
         //2022-04-09 虽然这是提交子表，但是提交关联表单的逻辑也写到这里面
         async SubmitChildTable(formParam) {
             var self = this;
+            if (formParam._ChildBatchSaved === true) {
+                self.ClearNeedSaveRowList();
+                self.GetNeedSaveJoinFormList();
+                return;
+            }
             try {
                 var needSaveRowLis = [];
                 //判断是否有子表待提交。 2021-01-06注意：要主表通过验证了，再提交子表的，否则子表会重复，也就是应该先提交主表，再提交子表

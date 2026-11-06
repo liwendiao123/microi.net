@@ -60,6 +60,7 @@ import { registerBlueprintTools } from './blueprint-tools.js';
 import { registerEmailTools } from './email-tools.js';
 import { registerMessageNotificationTools } from './message-notification-tools.js';
 import { registerDesignTools } from './design-tools.js';
+import { registerGoViewTools } from './go-view-tools.js';
 import { normalizePageJsonObj } from './design-engine.js';
 import {
   generateMiniMaxMusic3Fallback,
@@ -6283,15 +6284,17 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       column: z.number().optional().describe('Number of form columns (1, 2, or 3). Controls form layout. Default: 2 (双列，更紧凑现代)'),
       formOpenType: z.string().optional().describe('How to open form: "Dialog" (弹窗), "Drawer" (抽屉), "Page" (新页面). Default: Dialog'),
       formOpenWidth: z.string().optional().describe('Form dialog/drawer width (e.g. "800px", "80%"). Default: 80%'),
+      formOpenHeight: z.union([z.string(), z.number()]).nullable().optional().describe('Dialog height: unitless pixels or safe CSS lengths such as 600px, 75%, 80dvh or 40rem. null/empty/invalid uses the largest effective-field Tab to fix a stable opening height; drawer stays full-height. Omit preserves existing setting.'),
       v8Limit: z.boolean().optional().describe('Default false for new tables; omit to preserve an existing table. true enables Jint per-execution timeout, statement, recursion and allocation budgets for this table\'s backend V8 events.'),
       v8Unlimited: z.boolean().optional().describe('Deprecated compatibility alias. Prefer v8Limit; true is equivalent to v8Limit=false.'),
     },
-    async ({ name, description, tabs, isTree, readPrimary, fieldDescriptionMode, column, formOpenType, formOpenWidth, v8Limit, v8Unlimited }) => {
+    async ({ name, description, tabs, isTree, readPrimary, fieldDescriptionMode, column, formOpenType, formOpenWidth, formOpenHeight, v8Limit, v8Unlimited }) => {
       try {
         const requestedV8Limit = v8Limit ?? (v8Unlimited === undefined ? undefined : !v8Unlimited);
         const result = await client.createTable(name, description, {
           Tabs: tabs, IsTree: isTree, ReadPrimary: readPrimary, FieldDescriptionMode: fieldDescriptionMode, Column: column ?? 2,
           FormOpenType: formOpenType || 'Dialog', FormOpenWidth: formOpenWidth || '80%',
+          FormOpenHeight: formOpenHeight === undefined ? undefined : formOpenHeight === null ? null : String(formOpenHeight),
           V8Limit: requestedV8Limit === undefined ? undefined : (requestedV8Limit ? 1 : 0),
         });
         if (result.Code !== 1) {
@@ -7158,6 +7161,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       tabs: z.string().optional(),
       formOpenType: z.string().optional(),
       formOpenWidth: z.string().optional(),
+      formOpenHeight: z.union([z.string(), z.number()]).nullable().optional().describe('Dialog height: unitless pixels or px/percent/vh/dvh/rem and other safe CSS length units. Empty/null/invalid auto-sizes from the largest effective-field Tab and stays stable across Tab changes. Omit preserves.'),
       enableDataLog: z.number().optional().describe('1 enables per-row data change logs; 0 disables.'),
       enableDataComment: z.number().optional().describe('1 enables per-row comments; 0 disables.'),
       enableDataVersion: z.number().optional().describe('1 enables data versions; 0 disables.'),
@@ -7187,6 +7191,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (args.tabs !== undefined) patch.Tabs = args.tabs;
         if (args.formOpenType !== undefined) patch.FormOpenType = args.formOpenType;
         if (args.formOpenWidth !== undefined) patch.FormOpenWidth = args.formOpenWidth;
+        if (args.formOpenHeight !== undefined) patch.FormOpenHeight = args.formOpenHeight === null ? null : String(args.formOpenHeight);
         if (args.enableDataLog !== undefined) patch.EnableDataLog = args.enableDataLog === 1 ? 1 : 0;
         if (args.enableDataComment !== undefined) patch.EnableDataComment = args.enableDataComment === 1 ? 1 : 0;
         if (args.enableDataVersion !== undefined) patch.EnableDataVersion = args.enableDataVersion === 1 ? 1 : 0;
@@ -8722,6 +8727,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   );
 
   registerDesignTools(server, client, context);
+  registerGoViewTools(server, client, context.osClient);
   registerAdvancedTools(server, client, context);
   registerBlueprintTools(server, client, context);
   registerEmailTools(server, client, context);

@@ -443,6 +443,7 @@
 
 <script>
 import { recordActivityV8Mixin } from './record-activity-v8.js';
+import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from './form-child-save-batch.js';
 import { createFormBoundSetter } from './form-v8-context.js';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
@@ -2530,6 +2531,15 @@ export default {
                     if (codeEditorTransport) {
                         transportParam._CodeEditorTransport = codeEditorTransport;
                     }
+                    var childOperations;
+                    try { childOperations = self.BuildChildTableSaveOperations(transportParam, actionType); }
+                    catch (error) { releaseActivitySave(); formParam.SaveLoading = false; self.DiyCommon.Tips(error.message, false); callback(false); return; }
+                    if (childOperations && ((self.EventReplace && self.EventReplace.Submit) || typeof formParam._AlternateSubmit === 'function'
+                        || ![self.DiyApi.AddDiyTableRow, self.DiyApi.UptDiyTableRow].includes(url))) {
+                        releaseActivitySave(); formParam.SaveLoading = false;
+                        self.DiyCommon.Tips('当前自定义提交入口尚未声明主子表事务协议，已保留全部输入；请由接口引擎统一编排并共享事务。', false);
+                        callback(false); return;
+                    }
                     if (self.EventReplace && self.EventReplace.Submit) {
                         var V8 = await self.DiyCommon.InitV8Code({}, self.$router);
                         V8.EventName = "FormSubmitBefore";
@@ -2549,6 +2559,12 @@ export default {
                             formParam.SaveLoading = false;
                             callback(false);
                         }
+                    } else if (childOperations) {
+                        self.DiyCommon.Post(self.DiyApi.SaveBatch, createChildSaveBatchPayload(childOperations), async function (result) {
+                            result = resolveChildSaveBatchResult(result, childOperations);
+                            if (Number(result?.Code) === 1 && activityPlan.current()) formParam._ChildBatchSaved = true;
+                            return await SubmitCallback(result);
+                        }, function () { releaseActivitySave(); formParam.SaveLoading = false; callback(false); });
                     } else {
                         self.DiyCommon.Post(
                             url,

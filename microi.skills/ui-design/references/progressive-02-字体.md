@@ -120,7 +120,7 @@
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-011 sha256=630bcd8d5ed6b208b446da2efb007821d0731e6fad84d106e85fbd0043d437b5 -->
+<!-- microi-progressive:chunk id=ui-design-011 sha256=bebc60aaa973e63aafc4ea7a73b6c2bc3aa876c33125b1b386e8901ddcc43d72 -->
 ## 骨架屏 Loading 设计规范
 
 所有依赖接口、数据库、远程资源或异步计算的数据区域，首屏加载态必须使用骨架屏（Skeleton Screen），不能只显示 spinner、进度圈、空图标或“数据加载中...”文案。骨架屏属于基础体验规范，适用于 PC、移动端 H5、uni-app、小程序和 WebView。
@@ -128,7 +128,7 @@
 - 覆盖范围包括菜单/路由切换、首页工作台、表格、卡片、表单与详情首开、右侧面板、弹窗、树、文件/文档/3D 等远程内容容器；不能只改某一个 `diy-table` 页面。
 - 骨架屏形态必须接近最终内容版式：列表用行骨架，表格用表头+行骨架，卡片/商品用网格骨架，详情页用大图区+标题/段落骨架，仪表盘用指标卡骨架。
 - 加载期间不能提前显示“暂无数据/暂无明细/空空如也”；空态只能在请求完成且确认无数据后出现。
-- 骨架表面必须不透明，禁止复用 `.el-loading-mask` 的半透明黑/灰遮罩。颜色只引用语义令牌：`--mci-skeleton-surface/card/header/base/highlight/accent/border`；运行时从当前 `--mci-*` 表面与主题色低饱和派生，必须同时兼容 `data-theme="light|dark"`、`html.dark`、租户自定义主题色和系统主题切换。
+- 实色及可访问性降级使用不透明骨架；用户显式选择 `Glass/Frosted/Liquid` 时，骨架必须跟随同一玻璃语义，不能在加载中突然铺白底。颜色只引用 `--mci-skeleton-surface/card/header/base/highlight/accent/border`；表格/表单指令骨架、微服务宿主骨架及模块骨架的祖先面板一起适配，不只覆盖 `.el-loading-mask`。禁止用整体opacity淡化文字或透明化实际业务内容，加载行为、稳定几何及aria-busy保持不变。独立文档微应用通过宿主固定主题字段 `skeletonSurface/Header/Base/Highlight` 接收外观，未消费契约的第三方页面不能宣称已自动适配。两种材质路径均兼容明暗、租户主题和减少透明度降级。
 - 主色只允许作为低占比边缘/高光染色，不能把高饱和主题色铺满骨架；切换亮色、暗色或任意自定义主题后，骨架层级要可辨认且不闪白、不变黑幕。
 - 动画只允许使用 `background-position`、`opacity` 或 `transform`，节奏控制在 1.0s 到 1.4s；必须支持 `prefers-reduced-motion` 关闭或弱化动画。
 - 分页加载下一页时，只在列表底部追加紧凑骨架，不覆盖已有内容；切换筛选/分类重载第一页时才显示首屏骨架。

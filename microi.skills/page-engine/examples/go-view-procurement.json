@@ -1,0 +1,2800 @@
+{
+  "editCanvasConfig": {
+    "projectName": "采购信息看板",
+    "width": 1920,
+    "height": 1080,
+    "background": "#1e2128",
+    "selectColor": true,
+    "chartThemeColor": "dark",
+    "previewScaleType": "fit",
+    "filterShow": false,
+    "hueRotate": 0,
+    "saturate": 1,
+    "contrast": 1,
+    "brightness": 1,
+    "opacity": 1,
+    "rotateZ": 0,
+    "rotateX": 0,
+    "rotateY": 0,
+    "skewX": 0,
+    "skewY": 0,
+    "blendMode": "normal",
+    "chartThemeSetting": {
+      "title": {
+        "textStyle": {
+          "color": "#b7e8ff"
+        }
+      },
+      "legend": {
+        "textStyle": {
+          "color": "#b7e8ff"
+        }
+      },
+      "grid": {
+        "left": 60,
+        "right": 25,
+        "top": 35,
+        "bottom": 45
+      },
+      "xAxis": {
+        "axisLabel": {
+          "color": "#aab6cb"
+        },
+        "axisLine": {
+          "lineStyle": {
+            "color": "#8490a5"
+          }
+        }
+      },
+      "yAxis": {
+        "axisLabel": {
+          "color": "#aab6cb"
+        },
+        "splitLine": {
+          "lineStyle": {
+            "color": "#303746",
+            "type": "dashed"
+          }
+        }
+      },
+      "renderer": "canvas"
+    },
+    "vChartThemeName": "vScreenVolcanoBlue"
+  },
+  "requestGlobalConfig": {
+    "requestDataPond": [],
+    "requestOriginUrl": "",
+    "requestInterval": 30,
+    "requestIntervalUnit": "second",
+    "requestParams": {
+      "Body": {
+        "form-data": {},
+        "x-www-form-urlencoded": {},
+        "json": "",
+        "xml": ""
+      },
+      "Header": {},
+      "Params": {}
+    }
+  },
+  "componentList": [
+    {
+      "id": "procurement-1",
+      "key": "Decorates06",
+      "isGroup": false,
+      "attr": {
+        "x": 575,
+        "y": 6,
+        "w": 770,
+        "h": 70,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates06",
+        "chartKey": "VDecorates06",
+        "conKey": "VCDecorates06",
+        "title": "装饰-06",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates06.png"
+      },
+      "option": {
+        "colors": [
+          "#062b4a",
+          "#18c8e9"
+        ],
+        "dataset": "",
+        "textColor": "#b7e8ff",
+        "textSize": 32
+      }
+    },
+    {
+      "id": "procurement-2",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 590,
+        "y": 13,
+        "w": 740,
+        "h": 50,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "采购信息看板",
+        "fontSize": 32,
+        "fontColor": "#b7e8ff",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "center",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-3",
+      "key": "Decorates05",
+      "isGroup": false,
+      "attr": {
+        "x": 20,
+        "y": 40,
+        "w": 550,
+        "h": 20,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates05",
+        "chartKey": "VDecorates05",
+        "conKey": "VCDecorates05",
+        "title": "装饰-05",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates05.png"
+      },
+      "option": {
+        "colors": [
+          "#18c8e9",
+          "#18c8e955"
+        ],
+        "dur": 3
+      }
+    },
+    {
+      "id": "procurement-4",
+      "key": "Decorates05",
+      "isGroup": false,
+      "attr": {
+        "x": 1350,
+        "y": 40,
+        "w": 550,
+        "h": 20,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates05",
+        "chartKey": "VDecorates05",
+        "conKey": "VCDecorates05",
+        "title": "装饰-05",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates05.png"
+      },
+      "option": {
+        "colors": [
+          "#18c8e9",
+          "#18c8e955"
+        ],
+        "dur": 3
+      }
+    },
+    {
+      "id": "procurement-5",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 1410,
+        "y": 1056,
+        "w": 480,
+        "h": 22,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "AI示例 · 参考图静态数据 · 非真实经营指标",
+        "fontSize": 12,
+        "fontColor": "#8294af",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "right",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-6",
+      "key": "Border07",
+      "isGroup": false,
+      "attr": {
+        "x": 26,
+        "y": 105,
+        "w": 450,
+        "h": 340,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border07",
+        "chartKey": "VBorder07",
+        "conKey": "VCBorder07",
+        "title": "边框-07",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border07.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-7",
+      "key": "Decorates06",
+      "isGroup": false,
+      "attr": {
+        "x": 38,
+        "y": 115,
+        "w": 426,
+        "h": 58,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates06",
+        "chartKey": "VDecorates06",
+        "conKey": "VCDecorates06",
+        "title": "装饰-06",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates06.png"
+      },
+      "option": {
+        "colors": [
+          "#0b2840",
+          "#18c8e9"
+        ],
+        "dataset": "本月到货及时率",
+        "textColor": "#94d3f3",
+        "textSize": 22
+      }
+    },
+    {
+      "id": "procurement-8",
+      "key": "Border07",
+      "isGroup": false,
+      "attr": {
+        "x": 501,
+        "y": 105,
+        "w": 450,
+        "h": 340,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border07",
+        "chartKey": "VBorder07",
+        "conKey": "VCBorder07",
+        "title": "边框-07",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border07.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-9",
+      "key": "Decorates06",
+      "isGroup": false,
+      "attr": {
+        "x": 513,
+        "y": 115,
+        "w": 426,
+        "h": 58,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates06",
+        "chartKey": "VDecorates06",
+        "conKey": "VCDecorates06",
+        "title": "装饰-06",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates06.png"
+      },
+      "option": {
+        "colors": [
+          "#0b2840",
+          "#18c8e9"
+        ],
+        "dataset": "本月进料检验合格率",
+        "textColor": "#94d3f3",
+        "textSize": 22
+      }
+    },
+    {
+      "id": "procurement-10",
+      "key": "Border07",
+      "isGroup": false,
+      "attr": {
+        "x": 976,
+        "y": 105,
+        "w": 450,
+        "h": 340,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border07",
+        "chartKey": "VBorder07",
+        "conKey": "VCBorder07",
+        "title": "边框-07",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border07.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-11",
+      "key": "Decorates06",
+      "isGroup": false,
+      "attr": {
+        "x": 988,
+        "y": 115,
+        "w": 426,
+        "h": 58,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates06",
+        "chartKey": "VDecorates06",
+        "conKey": "VCDecorates06",
+        "title": "装饰-06",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates06.png"
+      },
+      "option": {
+        "colors": [
+          "#0b2840",
+          "#18c8e9"
+        ],
+        "dataset": "采购订单发货状态",
+        "textColor": "#94d3f3",
+        "textSize": 22
+      }
+    },
+    {
+      "id": "procurement-12",
+      "key": "Border07",
+      "isGroup": false,
+      "attr": {
+        "x": 1451,
+        "y": 105,
+        "w": 450,
+        "h": 340,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border07",
+        "chartKey": "VBorder07",
+        "conKey": "VCBorder07",
+        "title": "边框-07",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border07.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-13",
+      "key": "Decorates06",
+      "isGroup": false,
+      "attr": {
+        "x": 1463,
+        "y": 115,
+        "w": 426,
+        "h": 58,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates06",
+        "chartKey": "VDecorates06",
+        "conKey": "VCDecorates06",
+        "title": "装饰-06",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates06.png"
+      },
+      "option": {
+        "colors": [
+          "#0b2840",
+          "#18c8e9"
+        ],
+        "dataset": "延期订单供应商",
+        "textColor": "#94d3f3",
+        "textSize": 22
+      }
+    },
+    {
+      "id": "procurement-14",
+      "key": "PieCircle",
+      "isGroup": false,
+      "attr": {
+        "x": 48,
+        "y": 205,
+        "w": 220,
+        "h": 205,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "PieCircle",
+        "chartKey": "VPieCircle",
+        "conKey": "VCPieCircle",
+        "title": "饼图-环形",
+        "package": "Charts",
+        "category": "Pies",
+        "categoryName": "Pies",
+        "chartFrame": "echarts",
+        "image": "pie-circle.png"
+      },
+      "option": {
+        "backgroundColor": "#00000000",
+        "dataset": 0.96,
+        "tooltip": {
+          "show": true
+        },
+        "legend": {
+          "show": false
+        },
+        "title": {
+          "text": "96%",
+          "x": "center",
+          "y": "center",
+          "textStyle": {
+            "color": "#ffffff",
+            "fontSize": 40,
+            "fontWeight": "bold"
+          }
+        },
+        "series": [
+          {
+            "type": "pie",
+            "radius": [
+              "72%",
+              "89%"
+            ],
+            "center": [
+              "50%",
+              "50%"
+            ],
+            "label": {
+              "show": false
+            },
+            "data": [
+              {
+                "value": [
+                  96
+                ],
+                "itemStyle": {
+                  "color": "#2bd8ed",
+                  "shadowBlur": 10,
+                  "shadowColor": "#19bbdb"
+                }
+              },
+              {
+                "value": [
+                  4
+                ],
+                "itemStyle": {
+                  "color": "#3c4049"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "procurement-15",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 83,
+        "y": 345,
+        "w": 155,
+        "h": 30,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "到货及时率",
+        "fontSize": 17,
+        "fontColor": "#fff",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "center",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-16",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 280,
+        "y": 235,
+        "w": 180,
+        "h": 150,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "到货单数：  5\n需求单数：  4\n到货及时单数  0",
+        "fontSize": 20,
+        "fontColor": "#94d3f3",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "left",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-17",
+      "key": "PieCircle",
+      "isGroup": false,
+      "attr": {
+        "x": 523,
+        "y": 205,
+        "w": 210,
+        "h": 205,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "PieCircle",
+        "chartKey": "VPieCircle",
+        "conKey": "VCPieCircle",
+        "title": "饼图-环形",
+        "package": "Charts",
+        "category": "Pies",
+        "categoryName": "Pies",
+        "chartFrame": "echarts",
+        "image": "pie-circle.png"
+      },
+      "option": {
+        "backgroundColor": "#00000000",
+        "dataset": 1,
+        "tooltip": {
+          "show": true
+        },
+        "legend": {
+          "show": false
+        },
+        "title": {
+          "text": "100%",
+          "x": "center",
+          "y": "center",
+          "textStyle": {
+            "color": "#ffffff",
+            "fontSize": 40,
+            "fontWeight": "bold"
+          }
+        },
+        "series": [
+          {
+            "type": "pie",
+            "radius": [
+              "72%",
+              "89%"
+            ],
+            "center": [
+              "50%",
+              "50%"
+            ],
+            "label": {
+              "show": false
+            },
+            "data": [
+              {
+                "value": [
+                  100
+                ],
+                "itemStyle": {
+                  "color": "#2bd8ed",
+                  "shadowBlur": 10,
+                  "shadowColor": "#19bbdb"
+                }
+              },
+              {
+                "value": [
+                  0
+                ],
+                "itemStyle": {
+                  "color": "#3c4049"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "procurement-18",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 565,
+        "y": 345,
+        "w": 125,
+        "h": 30,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "合格率",
+        "fontSize": 17,
+        "fontColor": "#fff",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "center",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-19",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 745,
+        "y": 215,
+        "w": 195,
+        "h": 185,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "检验合格数：9\n检验总数：  9\n检验合格率：100%",
+        "fontSize": 19,
+        "fontColor": "#94d3f3",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "left",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-20",
+      "key": "Dial",
+      "isGroup": false,
+      "attr": {
+        "x": 1003,
+        "y": 202,
+        "w": 230,
+        "h": 215,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Dial",
+        "chartKey": "VDial",
+        "conKey": "VCDial",
+        "title": "表盘",
+        "package": "Charts",
+        "category": "Mores",
+        "categoryName": "Mores",
+        "chartFrame": "common",
+        "image": "dial.png"
+      },
+      "option": {
+        "backgroundColor": "#00000000",
+        "dataset": 4,
+        "series": [
+          {
+            "type": "gauge",
+            "data": [
+              {
+                "value": 4
+              }
+            ],
+            "min": 0,
+            "max": 30,
+            "splitNumber": 6,
+            "center": [
+              "50%",
+              "55%"
+            ],
+            "radius": "82%",
+            "axisLine": {
+              "lineStyle": {
+                "color": [
+                  [
+                    1,
+                    "#216fbd"
+                  ]
+                ],
+                "width": 20
+              }
+            },
+            "axisLabel": {
+              "color": "#d4e6f1",
+              "fontSize": 12
+            },
+            "axisTick": {
+              "lineStyle": {
+                "color": "#c6e7f5"
+              }
+            },
+            "splitLine": {
+              "length": 12,
+              "lineStyle": {
+                "color": "#c6e7f5"
+              }
+            },
+            "detail": {
+              "show": false
+            },
+            "pointer": {
+              "length": "65%",
+              "width": 5,
+              "itemStyle": {
+                "color": "#57edd6"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "procurement-21",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 1036,
+        "y": 390,
+        "w": 180,
+        "h": 28,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "最长逾期时间",
+        "fontSize": 18,
+        "fontColor": "#fff",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "center",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-22",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 1240,
+        "y": 224,
+        "w": 175,
+        "h": 160,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "已逾期订单：  4\n即将逾期订单  0\n已发货未收货  0",
+        "fontSize": 19,
+        "fontColor": "#94d3f3",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "left",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-23",
+      "key": "TableScrollBoard",
+      "isGroup": false,
+      "attr": {
+        "x": 1470,
+        "y": 190,
+        "w": 420,
+        "h": 230,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TableScrollBoard",
+        "chartKey": "VTableScrollBoard",
+        "conKey": "VCTableScrollBoard",
+        "title": "轮播列表",
+        "package": "Tables",
+        "category": "Tables",
+        "categoryName": "Tables",
+        "chartFrame": "common",
+        "image": "table_scrollboard.png"
+      },
+      "option": {
+        "header": [
+          "订单号",
+          "供应商"
+        ],
+        "dataset": [
+          [
+            "CG261104006",
+            "供应商A"
+          ],
+          [
+            "CG261105021",
+            "供应商B"
+          ],
+          [
+            "CG261105047",
+            "供应商C"
+          ],
+          [
+            "CG261105099",
+            "供应商D"
+          ]
+        ],
+        "index": true,
+        "columnWidth": [
+          30,
+          160,
+          230
+        ],
+        "align": [
+          "center",
+          "center"
+        ],
+        "rowNum": 4,
+        "waitTime": 20,
+        "headerHeight": 44,
+        "carousel": "single",
+        "headerBGC": "#294e9c",
+        "oddRowBGC": "#263252",
+        "evenRowBGC": "#1e2128"
+      }
+    },
+    {
+      "id": "procurement-24",
+      "key": "Border06",
+      "isGroup": false,
+      "attr": {
+        "x": 20,
+        "y": 485,
+        "w": 445,
+        "h": 570,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border06",
+        "chartKey": "VBorder06",
+        "conKey": "VCBorder06",
+        "title": "边框-06",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border06.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-25",
+      "key": "TextCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 40,
+        "y": 497,
+        "w": 405,
+        "h": 40,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TextCommon",
+        "chartKey": "VTextCommon",
+        "conKey": "VCTextCommon",
+        "title": "文字",
+        "package": "Informations",
+        "category": "Texts",
+        "categoryName": "Texts",
+        "chartFrame": "common",
+        "image": "text_static.png"
+      },
+      "option": {
+        "dataset": "◎  供应商评级",
+        "fontSize": 22,
+        "fontColor": "#b7e8ff",
+        "paddingX": 0,
+        "paddingY": 0,
+        "textAlign": "left",
+        "fontWeight": "normal",
+        "borderWidth": 0,
+        "borderColor": "#00000000",
+        "borderRadius": 0,
+        "letterSpacing": 0,
+        "writingMode": "horizontal-tb",
+        "backgroundColor": "#00000000"
+      }
+    },
+    {
+      "id": "procurement-26",
+      "key": "Decorates05",
+      "isGroup": false,
+      "attr": {
+        "x": 40,
+        "y": 540,
+        "w": 405,
+        "h": 20,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Decorates05",
+        "chartKey": "VDecorates05",
+        "conKey": "VCDecorates05",
+        "title": "装饰-05",
+        "package": "Decorates",
+        "category": "Decorates",
+        "categoryName": "Decorates",
+        "chartFrame": "static",
+        "image": "decorates05.png"
+      },
+      "option": {
+        "colors": [
+          "#18c8e9",
+          "#18c8e955"
+        ],
+        "dur": 3
+      }
+    },
+    {
+      "id": "procurement-27",
+      "key": "TableScrollBoard",
+      "isGroup": false,
+      "attr": {
+        "x": 42,
+        "y": 560,
+        "w": 400,
+        "h": 455,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "TableScrollBoard",
+        "chartKey": "VTableScrollBoard",
+        "conKey": "VCTableScrollBoard",
+        "title": "轮播列表",
+        "package": "Tables",
+        "category": "Tables",
+        "categoryName": "Tables",
+        "chartFrame": "common",
+        "image": "table_scrollboard.png"
+      },
+      "option": {
+        "header": [
+          "供应商名称",
+          "评级"
+        ],
+        "dataset": [
+          [
+            "供应商A",
+            "一级↑"
+          ],
+          [
+            "供应商B",
+            "一级↑"
+          ],
+          [
+            "供应商C",
+            "一级↑"
+          ],
+          [
+            "供应商D",
+            "一级↑"
+          ]
+        ],
+        "index": true,
+        "columnWidth": [
+          35,
+          275,
+          90
+        ],
+        "align": [
+          "center",
+          "center"
+        ],
+        "rowNum": 4,
+        "waitTime": 20,
+        "headerHeight": 44,
+        "carousel": "single",
+        "headerBGC": "#294e9c",
+        "oddRowBGC": "#263252",
+        "evenRowBGC": "#1e2128"
+      }
+    },
+    {
+      "id": "procurement-28",
+      "key": "Border06",
+      "isGroup": false,
+      "attr": {
+        "x": 495,
+        "y": 485,
+        "w": 1415,
+        "h": 570,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 0
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "Border06",
+        "chartKey": "VBorder06",
+        "conKey": "VCBorder06",
+        "title": "边框-06",
+        "package": "Decorates",
+        "category": "Borders",
+        "categoryName": "Borders",
+        "chartFrame": "static",
+        "image": "border06.png"
+      },
+      "option": {
+        "colors": [
+          "#167be5",
+          "#18c8e9"
+        ],
+        "backgroundColor": "#131d380d"
+      }
+    },
+    {
+      "id": "procurement-29",
+      "key": "LineCommon",
+      "isGroup": false,
+      "attr": {
+        "x": 520,
+        "y": 525,
+        "w": 1360,
+        "h": 500,
+        "offsetX": 0,
+        "offsetY": 0,
+        "zIndex": 1
+      },
+      "styles": {
+        "filterShow": false,
+        "hueRotate": 0,
+        "saturate": 1,
+        "contrast": 1,
+        "brightness": 1,
+        "opacity": 1,
+        "rotateZ": 0,
+        "rotateX": 0,
+        "rotateY": 0,
+        "skewX": 0,
+        "skewY": 0,
+        "blendMode": "normal",
+        "animations": []
+      },
+      "preview": {
+        "overFlowHidden": false
+      },
+      "status": {
+        "lock": false,
+        "hide": false
+      },
+      "request": {
+        "requestDataType": 0,
+        "requestHttpType": "get",
+        "requestUrl": "",
+        "requestIntervalUnit": "second",
+        "requestContentType": 0,
+        "requestParamsBodyType": "none",
+        "requestParams": {
+          "Body": {
+            "form-data": {},
+            "x-www-form-urlencoded": {},
+            "json": "",
+            "xml": ""
+          },
+          "Header": {},
+          "Params": {}
+        }
+      },
+      "events": {
+        "baseEvent": {},
+        "advancedEvents": {},
+        "interactEvents": []
+      },
+      "chartConfig": {
+        "key": "LineCommon",
+        "chartKey": "VLineCommon",
+        "conKey": "VCLineCommon",
+        "title": "折线图",
+        "package": "Charts",
+        "category": "Lines",
+        "categoryName": "Lines",
+        "chartFrame": "echarts",
+        "image": "line.png"
+      },
+      "option": {
+        "backgroundColor": "#00000000",
+        "color": [
+          "#3989ff",
+          "#75f0b2",
+          "#f4cd4d",
+          "#ef6666"
+        ],
+        "legend": {
+          "show": true,
+          "top": 0,
+          "right": 20,
+          "textStyle": {
+            "color": "#c3d8ef"
+          },
+          "data": [
+            "到货率",
+            "合格率",
+            "拒收率",
+            "退货率"
+          ]
+        },
+        "tooltip": {
+          "show": true,
+          "trigger": "axis"
+        },
+        "grid": {
+          "left": 65,
+          "right": 24,
+          "top": 30,
+          "bottom": 45
+        },
+        "dataset": {
+          "dimensions": [
+            "month",
+            "到货率",
+            "合格率",
+            "拒收率",
+            "退货率"
+          ],
+          "source": [
+            {
+              "month": "A",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "B",
+              "到货率": 0,
+              "合格率": 0,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "C",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "D",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "E",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "F",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "G",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 0
+            },
+            {
+              "month": "H",
+              "到货率": 100,
+              "合格率": 100,
+              "拒收率": 0,
+              "退货率": 28
+            }
+          ]
+        },
+        "xAxis": {
+          "type": "category",
+          "axisLine": {
+            "lineStyle": {
+              "color": "#8993a8"
+            }
+          },
+          "axisLabel": {
+            "color": "#abb4c8",
+            "fontSize": 13
+          },
+          "axisTick": {
+            "show": false
+          }
+        },
+        "yAxis": {
+          "type": "value",
+          "axisLabel": {
+            "color": "#abb4c8",
+            "fontSize": 13
+          },
+          "splitLine": {
+            "lineStyle": {
+              "color": "#36414c",
+              "type": "dashed"
+            }
+          },
+          "axisLine": {
+            "show": false
+          }
+        },
+        "series": [
+          {
+            "name": "到货率",
+            "type": "line",
+            "encode": {
+              "x": "month",
+              "y": "到货率"
+            },
+            "symbolSize": 5,
+            "lineStyle": {
+              "width": 2
+            },
+            "label": {
+              "show": false
+            }
+          },
+          {
+            "name": "合格率",
+            "type": "line",
+            "encode": {
+              "x": "month",
+              "y": "合格率"
+            },
+            "symbolSize": 5,
+            "lineStyle": {
+              "width": 2
+            },
+            "label": {
+              "show": false
+            }
+          },
+          {
+            "name": "拒收率",
+            "type": "line",
+            "encode": {
+              "x": "month",
+              "y": "拒收率"
+            },
+            "symbolSize": 5,
+            "lineStyle": {
+              "width": 2
+            },
+            "label": {
+              "show": false
+            }
+          },
+          {
+            "name": "退货率",
+            "type": "line",
+            "encode": {
+              "x": "month",
+              "y": "退货率"
+            },
+            "symbolSize": 5,
+            "lineStyle": {
+              "width": 2
+            },
+            "label": {
+              "show": false
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

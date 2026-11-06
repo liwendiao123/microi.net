@@ -31,14 +31,14 @@ const contacts = [
   },
   {
     name: '周丽',
-    role: '渠道总监',
+    role: '渠道总监、销售总监',
     qrCode: '/contact/zhouli.jpg',
     wechatProfileImage: true,
     phone: '15869363069',
   },
   {
     name: '邵经理',
-    role: '销售总监',
+    role: '商务',
     qrCode: '/contact/shaomanager.jpg',
     wechatProfileImage: true,
     phone: '18606865901',
@@ -72,7 +72,7 @@ const contacts = [
   },
   {
     name: '胡昭炜',
-    role: '售前总监',
+    role: '商务',
     qrCode: 'https://file.microi.net/itdos/official-website/contact/202610/hu-zhaowei-wechat-qr-20261030.png',
     avatar: 'https://file.microi.net/upload/img/ScreenShot_2026-02-07_002607_028.png',
     phone: '18957486834',

@@ -412,6 +412,7 @@ defineExpose({
     Init: (...args) => tableChildInstance.value?.Init?.(...args),
     Clear: (...args) => tableChildInstance.value?.Clear?.(...args),
     ShowHideFields: (...args) => tableChildInstance.value?.ShowHideFields?.(...args),
+    GetModuleFieldAccess: (...args) => tableChildInstance.value?.GetModuleFieldAccess?.(...args),
     TableSetData: (...args) => tableChildInstance.value?.TableSetData?.(...args),
     // 暴露属性访问器
     get DiyTableRowList() {

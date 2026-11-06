@@ -3329,6 +3329,7 @@ export function manifestGuide(osClient: string | undefined): JsonRecord {
         column: 'Form column count. Omit to use 2 columns for generated systems unless the user asks for a single-column form.',
         formOpenType: 'Default Dialog. Use Drawer only for extremely large forms (roughly 36+ business fields, 2+ child tables, or similarly heavy content).',
         formOpenWidth: 'Default 80% for generated Dialog forms. Preserve an explicit business-specific width.',
+        formOpenHeight: 'Optional dialog height, unitless px or safe CSS length (600px, 75%, 80dvh). Omit or leave empty for automatic stable height based on the largest effective-field Tab. Small forms stay compact; drawers retain full height.',
         indexes: '物理索引按columns顺序及unique声明，通过microi_create_table_index或Manifest创建。独立租户库不自动创建OsClient列，子表索引以真实外键开头；只有显式声明OsClient物理列的共享表才以OsClient+外键开头。固定列为Id/CreateTime/UpdateTime/UserId/UserName/IsDeleted，TableChild与布局控件不能索引。',
         v8Limit: 'Default false. Missing/null/false means no per-execution Jint budgets; true enables timeout, statement, recursion and allocation limits for this table\'s backend V8 events. Legacy v8Unlimited is accepted only as an inverted compatibility alias.',
         readPrimary: 'null/0 keeps the existing read replica default; 1 routes native rows/count/sum/tree/export to this table database writer. Omit to preserve existing metadata. Explicit DbTrans remains unchanged and may retain an older RR snapshot. Requires the backend capability and official form-engine ReadPrimary field.',
@@ -3627,6 +3628,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
             Column: getNumber(table, 'column', 'Column') ?? tableLayout.column ?? 2,
             FormOpenType: formOpen.type,
             FormOpenWidth: formOpen.width,
+            FormOpenHeight: getValue(table, 'formOpenHeight', 'FormOpenHeight') === undefined ? undefined : getValue(table, 'formOpenHeight', 'FormOpenHeight') === null ? null : String(getValue(table, 'formOpenHeight', 'FormOpenHeight')),
             V8Limit: getEngineV8Limit(table) === undefined
               ? undefined
               : (getEngineV8Limit(table) ? 1 : 0),

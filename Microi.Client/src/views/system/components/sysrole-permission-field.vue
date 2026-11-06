@@ -1,13 +1,15 @@
 <template>
     <section class="mci-role-permission-field">
         <el-alert
-            title="菜单权限决定业务访问；MCP AI 开发权限在下方单独授权，默认关闭。"
+            title="菜单权限决定业务访问；MCP AI 开发权限在“MCP配置”中单独授权，默认关闭。"
             type="warning"
             :closable="false"
             show-icon
             class="mci-role-permission-field__notice"
         />
-        <MciMcpRolePermissions v-if="isAdministrator" ref="mcpPermission" :role-id="String(FormData.Id||'')" :role-name="FormData.Name||'新角色'" :role-level="Number(FormData.Level||0)" :readonly="readonly" deferred @change="handleMcpChange"/>
+        <!-- 不启用lazy或v-if切换正文，避免换Tab卸载尚未提交的权限草稿。 -->
+        <el-tabs v-model="activePermissionTab" class="mci-role-permission-field__tabs">
+        <el-tab-pane label="基础信息" name="base" :lazy="false">
         <div class="mci-role-permission-field__toolbar">
             <el-input
                 v-model="keyword"
@@ -36,7 +38,12 @@
             />
             <el-empty v-if="visibleMenus.length === 0" description="没有匹配的菜单" :image-size="64" />
         </div>
-        <section v-if="isAdministrator && !loading && !loadError" class="mci-role-permission-field__direct-table">
+        </el-tab-pane>
+        <el-tab-pane v-if="isAdministrator" label="MCP配置" name="mcp" :lazy="false">
+            <MciMcpRolePermissions ref="mcpPermission" :role-id="String(FormData.Id||'')" :role-name="FormData.Name||'新角色'" :role-level="Number(FormData.Level||0)" :readonly="readonly" deferred @change="handleMcpChange"/>
+        </el-tab-pane>
+        <el-tab-pane v-if="isAdministrator" label="表直连权限" name="table" :lazy="false">
+        <section v-if="!loading && !loadError" class="mci-role-permission-field__direct-table">
             <div class="mci-role-permission-field__section-heading">
                 <div>
                     <h3>表直连权限</h3>
@@ -51,6 +58,8 @@
                 @update:model-value="handleTableLimitsChange"
             />
         </section>
+        </el-tab-pane>
+        </el-tabs>
     </section>
 </template>
 
@@ -85,6 +94,7 @@ export default {
     },
     data() {
         return {
+            activePermissionTab: "base",
             menus: [],
             tableLimits: [],
             mcpPermission: null,

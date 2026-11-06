@@ -200,6 +200,11 @@ test("composite list auxiliaries do not repeat as ordinary columns and primary f
         ["ContractName", "Signer", "Amount"]
     );
     assert.equal(filterStandaloneListFields(fields, null), fields);
+    assert.deepEqual(
+        filterStandaloneListFields(fields, view, [fields[2]]).map((field) => field.Name),
+        ["ContractName", "Signer", "StockWarning", "Amount"],
+        "editable auxiliary fields retain their native input column without exposing other hidden fields"
+    );
 });
 
 test("List FormWorkbench normalizes record switching without enabling custom detail rendering", () => {

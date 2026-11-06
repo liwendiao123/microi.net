@@ -34,6 +34,22 @@ Microi吾码提供多条可视化路线。界面引擎、报表引擎、go-view 
 
 保存或发布前应检查数据源权限、刷新频率、首屏资源体积、字体与图片跨域。大屏页面能打开，不代表每个图表的数据范围都符合当前用户权限。
 
+### AI / MCP 直接生成可编辑 GoView JSON
+
+GoView 是吾码前端内置能力，**无需另建 GoView Docker、端口或登录服务**。不能因为容器列表没有 GoView，或菜单只叫“数据大屏”，就判断没有集成。它与界面引擎是两个协议：GoView 写 `mic_data_dashboard.ContentData`，根为 `editCanvasConfig/componentList/requestGlobalConfig`；Page Engine 写 `mic_page`，不可混用。
+
+AI 按以下顺序操作：
+
+1. 选定当前租户连接并调用 `microi_get_go_view_schema`，取得真实组件目录、原生节点格式、设计与预览路由。
+2. `microi_list_go_view_projects` 盘点已有大屏；修改前 `microi_get_go_view_project` 取得完整 JSON 和 ContentHash。
+3. 生成原生组件列表，`microi_validate_go_view_design` 校验组件身份、全局唯一 Id、画布尺寸、几何与安全边界。
+4. `microi_save_go_view_design` 保存并独立回读；更新附 `expectedContentHash`，真实写入的 `confirmExecution` 与标题一致。哈希是客户端写前检查，协作编辑仍需回读合并。
+5. 真实登录打开设计器及预览，确认每个图表能渲染、每个图层可编辑，再验业务数据范围；接口成功不能代替浏览器验收。
+
+提供制造数字化运营平台与采购信息看板两份完整原生 JSON 示例，含折线、环形指标、仪表盘、翻牌、轮播表格及科技装饰。AI 加载 `page-engine` Skill 的 `references/go-view-json.md` 和 `examples/go-view-operations.json` / `go-view-procurement.json` 即可复用。示例数值明确标记为参考图静态数据，实际业务必须接入当前租户授权接口引擎，不得将示例指标冒充经营数据。
+
+设计 JSON 禁止持久化 Token/密钥、前端 SQL 或可执行事件源码；图片使用已授权 HDFS/CDN，不把整张截图当背景冒充可编辑大屏。旧 MCP 没有上述工具时先更新 CLI/MCP，仍可用既有同源表单工具读取实时表结构，不能错误地要求用户另行部署 GoView。
+
 ## 3D 引擎
 
 通用 3D 引擎由官方 `Platform` 应用 `app.microi.3d-engine` 拥有，并内含独立微服务 `microi-3d-engine`。它包含设计器、渲染器、场景树、属性面板、材质、灯光、后处理、模型爆炸和相机路径；源码与编译产物分别进入私有源码区和不可变运行资产。批量“安装/更新全部平台应用”只选择 `Platform` 包，因而安装的是通用引擎，不会附带某个客户的楼宇模型或演示数据。

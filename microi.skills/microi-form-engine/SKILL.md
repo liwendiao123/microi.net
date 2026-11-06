@@ -150,6 +150,33 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 新建表/模块时，除非用户显式指定或表单达到极重阈值（约 36+ 业务字段、2+ 子表或同等
 重型控件密度），默认保存 `diy_table.FormOpenType=Dialog` 与 `FormOpenWidth=80%`。
 Drawer 只服务超长复杂表单，不能作为所有 CRUD 模块的模板默认值。
+`diy_table.FormOpenHeight` 配置【弹窗高度】，仅对 Dialog 生效。MCP
+`microi_create_table` / `microi_update_table` 与 Manifest 使用 `formOpenHeight`；省略保留，
+`null`/空串恢复自动。支持无单位数字（px）、`600px`、`75%`、`80dvh`、`40rem` 等安全单一长度，
+不传样式片段、`url`、`var` 或表达式。非法旧值自动回退。运行态在弹窗首帧前取得完整字段元数据，
+按最多有效字段的全局 Tab（含公共字段、重型控件与布局）估算并固定本次高度；切换Tab不重新撑高，
+内容在内部滚动。3–4个字段保持小窗，几十字段使用较大高度并受视口上限限制；Drawer保持全高。
+
+### 主子表同次保存与预上传
+
+用户需要父表与子表同时填写、一次保存时，使用原生 `TableChild` 加子模块
+`SaveType=Submit`、`AddBtnType=InTable`、`InTableEdit=1`，并明确配置
+`InTableEditFields`、`SelectFields` 与可见列表列，覆盖所有必填录入字段；从`NotShowFields`移除这些录入字段。
+复合列和模板不能吞掉编辑控件：编辑时对应原生输入优先，辅助编辑字段仍保留单独列。保留既有`ViewSchema`和无关业务Hooks。
+前端保留子行草稿，父表保存时走现有 `SaveBatch.OperationList`，父操作在前、子操作在后，
+每行保持Client身份及完整 `_SysMenuId/_TableChildAuth`；服务端重读父字段、表、菜单和外键，
+任一校验或后端V8失败整批回滚，不把客户端关系提示当授权，不设置可信Server标志。
+该顺序事务只涵盖当前租户主库；扩展库和自定义替换接口必须显式共享事务编排，不能假装原子成功。
+失败/网络未知保留输入，不自动重试。成功须有父记录Id及完整回执后才清理待提交状态。
+
+旧SaveBatch只按AddList后UptList执行，只有与OperationList顺序完全相同时才兼容；
+父Update后子Add必须升级后端。禁止用`window`全局WeakMap、定时器、对子表FormIn强制保存父表、
+`FormSubmitInside`递归重入或手写父子权限上下文代替原生暂存/事务能力。遇旧租户桥接V8，
+先全量读取、保留无关业务逻辑并验证真实录入闭环，不能机械删除保护。
+
+新增主表及子表均可预分配Id，附件上传不能用“FormDataId非空”推断编辑；后端必须到当前租户
+对应写库核实记录存在性后走原Add/Edit授权。预上传仍携带表、字段、菜单、预分配Id和完整父链，
+不能为修上传失败关闭字段权限、公私桶规则或将所有管理员上传放行。
    若设计器显示而运行态不显示，先检查 `InFormV8`/字段 V8 是否调用
    `V8.FieldSet(..., 'Visible', false)`、`hideField` 或传入 `HideFields`，再判断前端源码。
 

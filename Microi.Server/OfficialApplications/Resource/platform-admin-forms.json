@@ -1,0 +1,487 @@
+{
+  "market": {
+    "tableId": "6cf254f1-edd0-4f04-96bc-c9ad08b5a2c1",
+    "tabs": [
+      {
+        "Name": "应用信息",
+        "EnName": "none",
+        "Display": true,
+        "Sort": 1,
+        "Id": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "Icon": "Cloudy",
+        "_RawName": "应用信息"
+      },
+      {
+        "Id": "b0bc34d9-cacf-4901-8be7-b1161bfd71de",
+        "Name": "更多信息",
+        "EnName": "MoreInfo",
+        "Icon": "MoreFilled",
+        "Sort": 2,
+        "Display": true
+      },
+      {
+        "Name": "更新日志",
+        "EnName": "changelog",
+        "Display": true,
+        "Sort": 3,
+        "Id": "9f6dc1a0-bfad-4c9a-9aa8-3a7122be8a04",
+        "Icon": "Document",
+        "_RawName": "更新日志"
+      },
+      {
+        "Sort": 4,
+        "Name": "制作应用",
+        "Id": "01KGFEETNK3KVYXEF3BNH6WXFX",
+        "Icon": "Management",
+        "Display": true,
+        "_RawName": "制作应用"
+      }
+    ],
+    "patches": [
+      {
+        "id": "01KZ9854CQ3J9H5PNAAG0K58AJ",
+        "name": "CreateTime",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KZ98556240KZP606RKSYBVD7",
+        "name": "UpdateTime",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KZ9856H90SH3D774R0MENVZ0",
+        "name": "UserName",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KKFZZQNZJ4J2EA0XJMAVSSVA",
+        "name": "AppPreview",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 700
+      },
+      {
+        "id": "01KXNZCYD2633SYYZ8PSDFTB1K",
+        "name": "Status",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZCGWRYHS70AC69BH60FZ3",
+        "name": "Name",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZCVQE0KXFGZXB06P0Z47M",
+        "name": "PublisherType",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZCPB914CMFJKDAD09X826",
+        "name": "Description",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZCS09FYD2VDAAFHV1H2B6",
+        "name": "Category",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 500
+      },
+      {
+        "id": "01KZZRMJQFG190K2B4DM6KYJX4",
+        "name": "IsRecommend",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KX83F7J779JMD413DV7RJXHY",
+        "name": "ApplicationType",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 400
+      },
+      {
+        "id": "01KGFEK0FMF5J5AZPCSEXQW2XA",
+        "name": "SelectMenu",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01M0SETGP1HXB8E20DVN963ATP",
+        "name": "IsPublic",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 600
+      },
+      {
+        "id": "01KYDNVRTKM32ENM12BSXR7HQG",
+        "name": "FavoriteCount",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZCKMGC1VC7GAJXQTPVVD7",
+        "name": "AppKey",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZD3ZNXZP251VXD7FRE4ZQ",
+        "name": "OwnerName",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZD6NVY30PSQNQB0628RD7",
+        "name": "CurrentVersion",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZD9B88GPR7MK754AP8WP0",
+        "name": "PreviewUrl",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDC1QH6A63DMZNRSZE3EZ",
+        "name": "PublicPublishPath",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDEN8C4M6VRHPP19JFDGG",
+        "name": "PrivateSourcePath",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDHJ5RCSTMA6P8YFZQ1RS",
+        "name": "BuildStatus",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDMGZAWNHFKYZ233E2JH6",
+        "name": "LastBuildTaskId",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KGFEKSVGJQKG75ARGPHM7P70",
+        "name": "SelectWF",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01KXNZDPEG4WF23CA4XJ3VBH0K",
+        "name": "LastBuildMsg",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDSFBVQRX42RKQ4Q664GE",
+        "name": "LastConversationId",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXNZDW9CPPHRK9VDHYBKG0XN",
+        "name": "ViewCount",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KMSY2PDWVSWHAR294A21YK3X",
+        "name": "SelectTable",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01KXNZDZ0FQ1GADCCEX9M52ZY5",
+        "name": "InstallCount",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "78cc651b-1a1e-49b5-9d80-b816afc60f88",
+        "name": "AppAuthorAvatar",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KGFEN9RA5VBGWNNAF9PYXW2V",
+        "name": "SelectApiEngine",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "b978d8a4-fa96-4856-a8b2-31fa7e2d394c",
+        "name": "AppName",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 100
+      },
+      {
+        "id": "9a4cb262-d623-4221-a5af-8a1afba790c1",
+        "name": "AppId",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 200
+      },
+      {
+        "id": "74eafcdd-7220-4006-91c1-e70fd6e7fe7b",
+        "name": "AppVersion",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 300
+      },
+      {
+        "id": "3f589b41-d3a1-4b54-8774-669bc8ad4954",
+        "name": "AppPublishTime",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KX97QHWJ5ANKBRJRPV8HXP9T",
+        "name": "BtnSelectData",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "c7e844ce-1ace-405c-bf1f-e8318ad6c935",
+        "name": "AppUpdateTime",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "82467784-cd21-45b9-b7f7-c2f38412e8a8",
+        "name": "AppAuthor",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "d8944437-0ea5-47d3-93ae-84587b62d2b5",
+        "name": "AppRate",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KXAB1308TME6X8D6AMYEARQK",
+        "name": "BtnSelectAiApp",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01KVW3H24GTH8RJZK8MR2DQD8W",
+        "name": "AppType",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KX554XDAWWFH2NHNAYM6H7WT",
+        "name": "BtnDownloadApp",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "8640ee9a-5b2a-4a28-a777-05789f4aa76c",
+        "name": "IsApprove",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "8039b97f-d127-4ae0-b626-d9b1533505d5",
+        "name": "AppOriPrice",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01M0P5C05V5J5T41B5M7M87Z16",
+        "name": "ChangeLogs",
+        "tab": "9f6dc1a0-bfad-4c9a-9aa8-3a7122be8a04"
+      },
+      {
+        "id": "01KGFEPBXFNNCAN2WAAHRHW553",
+        "name": "BtnMakeApp",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "b6c850d2-4569-417a-ac47-b0ecfc17a8c9",
+        "name": "ServerMinVersion",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "47eebac2-a97f-4c49-ac4c-9756b9768a4f",
+        "name": "AppPrice",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "9430a809-e67f-4be4-9080-2b10783fa2f2",
+        "name": "ClientMinVersion",
+        "tab": "b0bc34d9-cacf-4901-8be7-b1161bfd71de"
+      },
+      {
+        "id": "01KX9AT6CT821X3CT2TDM7KDCF",
+        "name": "SelectAiApp",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "14e41854-796a-4a0f-9eb1-bcfb37820197",
+        "name": "AppDetail",
+        "tab": "01KGEJJY56ESY1Q8M6B6JBY6V3",
+        "sort": 800
+      },
+      {
+        "id": "01KXAB15X3R447ADEW1X9YZB2A",
+        "name": "AiAppZipFiles",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01KXAB186TK3VGBQXDT0TA2F6D",
+        "name": "AiAppPackageManifest",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "01KX97PSXE2DXAM5TKMVT5V9MQ",
+        "name": "SelectData",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      },
+      {
+        "id": "8dbe4967-7651-44f6-b76c-49de730c520c",
+        "name": "AppPakcet",
+        "tab": "01KGFEETNK3KVYXEF3BNH6WXFX"
+      }
+    ]
+  },
+  "batch": {
+    "User": {
+      "moduleId": "33441a33-de79-4e8a-ae65-b96175e1d334",
+      "button": {
+        "Id": "d5175cef-7284-4aa2-bb76-20f3567218b1",
+        "Name": "批量删除",
+        "Icon": "Delete",
+        "BtnStyle": "danger",
+        "Sort": 10,
+        "IsVisible": true,
+        "V8CodeShow": "V8.Result = Number(V8.CurrentUser && V8.CurrentUser.Level) >= 9999;",
+        "V8Code": "var rows = V8.TableRowSelected || [];\nif (!rows.length || rows.length > 50) { V8.Tips('请选择1至50条记录。', false); return; }\nvar ids = rows.map(function(row) { return row.Id; });\nV8.ConfirmTips('确认删除选中的' + ids.length + '条记录？此操作将保留逐项处理结果。', function() {\n  V8.ApiEngine.Run('platform-directory-batch-delete', { Kind: 'User', Ids: ids }, function(result) {\n    if (!result || result.Code != 1) { V8.Tips(result && result.Msg || '删除失败。', false); return; }\n    var data = result.Data || {};\n    V8.Tips(result.Msg || '批量操作已完成。', !data.FailedCount);\n    if (data.FailedCount) { V8.ConfirmTips((data.Results || []).filter(function(r) { return r.Code != 1; }).map(function(r) { return r.Id + '：' + r.Msg; }).join('\\n'), function() {}); }\n    V8.RefreshTable({ _PageIndex: 1 });\n  });\n});"
+      }
+    },
+    "Role": {
+      "moduleId": "03e8ad12-e43f-49d0-81f9-6a4ee118b555",
+      "button": {
+        "Id": "a33e58b5-cb4f-401b-9f43-fcb4d85f8f79",
+        "Name": "批量删除",
+        "Icon": "Delete",
+        "BtnStyle": "danger",
+        "Sort": 10,
+        "IsVisible": true,
+        "V8CodeShow": "V8.Result = Number(V8.CurrentUser && V8.CurrentUser.Level) >= 9999;",
+        "V8Code": "var rows = V8.TableRowSelected || [];\nif (!rows.length || rows.length > 50) { V8.Tips('请选择1至50条记录。', false); return; }\nvar ids = rows.map(function(row) { return row.Id; });\nV8.ConfirmTips('确认删除选中的' + ids.length + '条记录？此操作将保留逐项处理结果。', function() {\n  V8.ApiEngine.Run('platform-directory-batch-delete', { Kind: 'Role', Ids: ids }, function(result) {\n    if (!result || result.Code != 1) { V8.Tips(result && result.Msg || '删除失败。', false); return; }\n    var data = result.Data || {};\n    V8.Tips(result.Msg || '批量操作已完成。', !data.FailedCount);\n    if (data.FailedCount) { V8.ConfirmTips((data.Results || []).filter(function(r) { return r.Code != 1; }).map(function(r) { return r.Id + '：' + r.Msg; }).join('\\n'), function() {}); }\n    V8.RefreshTable({ _PageIndex: 1 });\n  });\n});"
+      }
+    },
+    "Job": {
+      "moduleId": "01KRS6GSD5VSKHMPYNBN4D8A65",
+      "button": {
+        "Id": "97e2eecf-83cd-4c66-91c4-0539cff382ff",
+        "Name": "批量删除",
+        "Icon": "Delete",
+        "BtnStyle": "danger",
+        "Sort": 10,
+        "IsVisible": true,
+        "V8CodeShow": "V8.Result = Number(V8.CurrentUser && V8.CurrentUser.Level) >= 9999;",
+        "V8Code": "var rows = V8.TableRowSelected || [];\nif (!rows.length || rows.length > 50) { V8.Tips('请选择1至50条记录。', false); return; }\nvar ids = rows.map(function(row) { return row.Id; });\nV8.ConfirmTips('确认删除选中的' + ids.length + '条记录？此操作将保留逐项处理结果。', function() {\n  V8.ApiEngine.Run('platform-directory-batch-delete', { Kind: 'Job', Ids: ids }, function(result) {\n    if (!result || result.Code != 1) { V8.Tips(result && result.Msg || '删除失败。', false); return; }\n    var data = result.Data || {};\n    V8.Tips(result.Msg || '批量操作已完成。', !data.FailedCount);\n    if (data.FailedCount) { V8.ConfirmTips((data.Results || []).filter(function(r) { return r.Code != 1; }).map(function(r) { return r.Id + '：' + r.Msg; }).join('\\n'), function() {}); }\n    V8.RefreshTable({ _PageIndex: 1 });\n  });\n});"
+      }
+    }
+  },
+  "jobModule": {
+    "Id": "01KRS6GSD5VSKHMPYNBN4D8A65",
+    "Name": "岗位管理",
+    "Description": "",
+    "EnName": "",
+    "EnDescription": "",
+    "Code": "",
+    "Url": "/mic-job",
+    "Link": "",
+    "ParentId": "adc8487f-9a58-4354-acbd-e97ce182ec7b",
+    "Sort": 30,
+    "Icon": "/itdos/microi/webos-icons/ios-skeuomorphic-v2/202609/people.webp",
+    "IconClass": "Briefcase",
+    "CreateTime": "2026-05-17 04:09:51",
+    "OpenType": "Diy",
+    "ComponentName": "搜索+表格",
+    "ComponentPath": "/diy/diy-table-rowlist",
+    "JquerySelector": "",
+    "MultRun": 0,
+    "Display": 1,
+    "Class": "",
+    "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
+    "StoreId": "",
+    "DiyTableId": "fda92ce5-25c3-4366-93dc-39f2d2fba895",
+    "TableDiyFieldIds": "",
+    "PageTemplate": "",
+    "SearchFieldIds": "",
+    "DiyConfig": "{\"HiddenIndex\":0,\"GeneralSeaarch\":0}",
+    "SortFieldIds": "[]",
+    "SqlWhere": "",
+    "SqlJoin": "",
+    "StatisticsFields": "[]",
+    "IsDeleted": 0,
+    "DefaultOrderBy": "",
+    "NotShowFields": "[]",
+    "ImportTemplate": "",
+    "ImportTemplateName": "",
+    "MoreBtns": "",
+    "ImportV8": "",
+    "ExportV8": "",
+    "ExportMoreBtns": "",
+    "DetailPageV8": "",
+    "BatchSelectMoreBtns": "[{\"Id\":\"97e2eecf-83cd-4c66-91c4-0539cff382ff\",\"Name\":\"批量删除\",\"Icon\":\"Delete\",\"BtnStyle\":\"danger\",\"Sort\":10,\"IsVisible\":true,\"V8CodeShow\":\"V8.Result = Number(V8.CurrentUser && V8.CurrentUser.Level) >= 9999;\",\"V8Code\":\"var rows = V8.TableRowSelected || [];\\nif (!rows.length || rows.length > 50) { V8.Tips('请选择1至50条记录。', false); return; }\\nvar ids = rows.map(function(row) { return row.Id; });\\nV8.ConfirmTips('确认删除选中的' + ids.length + '条记录？此操作将保留逐项处理结果。', function() {\\n  V8.ApiEngine.Run('platform-directory-batch-delete', { Kind: 'Job', Ids: ids }, function(result) {\\n    if (!result || result.Code != 1) { V8.Tips(result && result.Msg || '删除失败。', false); return; }\\n    var data = result.Data || {};\\n    V8.Tips(result.Msg || '批量操作已完成。', !data.FailedCount);\\n    if (data.FailedCount) { V8.ConfirmTips((data.Results || []).filter(function(r) { return r.Code != 1; }).map(function(r) { return r.Id + '：' + r.Msg; }).join('\\\\n'), function() {}); }\\n    V8.RefreshTable({ _PageIndex: 1 });\\n  });\\n});\"}]",
+    "PageBtns": "",
+    "PageTabs": "[]",
+    "InTableEdit": 0,
+    "InTableEditFields": "[]",
+    "TableHeaders": "",
+    "IsMicroiService": 0,
+    "UpdateTime": "2026-09-02 11:08:52",
+    "UserName": "管理员",
+    "FormBtns": "",
+    "SelectFields": "",
+    "JoinTables": "",
+    "RoleGroup": "",
+    "ParentIds": "",
+    "ReportName": "",
+    "ReportId": null,
+    "AppDisplay": 1,
+    "DisplayMac": 0,
+    "SizeWidthMac": "",
+    "DisplayWin": 0,
+    "SizeHeightMac": "",
+    "HasChild": 0,
+    "MacScreenIndex": 0,
+    "SecondMenuWidth": "",
+    "SecondMenuHeight": "",
+    "SecondMenuLineCount": 0,
+    "DefaultPageSize": 0,
+    "IconComponent": "",
+    "SecondMenuColumn": 0,
+    "SecondMenuRow": 0,
+    "TableCardCol": 0,
+    "TableCardImgField": "",
+    "TableCardImgStyle": "",
+    "ModuleEngineKey": "",
+    "IsChildSystem": 0,
+    "AddCodeShowV8": "",
+    "EditCodeShowV8": "",
+    "DelCodeShowV8": "",
+    "UrlApiEngineId": "",
+    "MobileListFields": "",
+    "FixedFields": "[]",
+    "SelectApi": "",
+    "AddBtnText": "",
+    "SaveBtnText": "",
+    "AddBtnType": "",
+    "SaveType": "",
+    "HiddenIndex": 0,
+    "ImportApi": "",
+    "GeneralSeaarch": 0,
+    "ImportProgressApi": "",
+    "ExportApi": "",
+    "TableCardImgPosition": "",
+    "DiyTableName": "",
+    "CardTitleTagFields": "",
+    "CardBottomTagFields": "",
+    "FlowDesignId": null,
+    "TableCellWrap": 0,
+    "EnableDrafts": null,
+    "MicroServiceId": null,
+    "MicroServicePageId": null,
+    "MicroServiceRoutePath": null,
+    "EnableViewSchema": 1,
+    "ViewSchemaVersion": "1.0",
+    "ViewConfigVersion": 2,
+    "ViewSchema": "{\"Views\":[{\"Key\":\"01KRS6GSD5VSKHMPYNBN4D8A65-list\",\"Scene\":\"List\",\"Device\":\"PC\",\"Enabled\":true,\"Priority\":20,\"Layout\":{\"Hero\":{\"Eyebrow\":\"SYSTEM SETTINGS\",\"Title\":\"岗位管理\",\"Description\":\"维护岗位、等级与组织归属\",\"Metrics\":[{\"Key\":\"DataCount\",\"Label\":\"总记录数\",\"Source\":\"DataCount\",\"Icon\":\"fas fa-layer-group\",\"Tone\":\"primary\"},{\"Key\":\"PageCount\",\"Label\":\"本页加载\",\"Source\":\"PageCount\",\"Icon\":\"fas fa-list\",\"Tone\":\"info\"}]},\"List\":{\"Density\":\"Compact\",\"Columns\":[{\"Key\":\"primary\",\"Field\":\"JobName\",\"Lines\":[{\"Name\":\"JobLevel\",\"Label\":\"岗位等级\",\"Tone\":\"info\",\"ShowLabel\":true}],\"TrailingFields\":[],\"MinWidth\":240,\"Align\":\"Left\"}]}}},{\"Key\":\"01KRS6GSD5VSKHMPYNBN4D8A65-card\",\"Scene\":\"Card\",\"Device\":\"Mobile\",\"Enabled\":true,\"Priority\":20,\"Layout\":{\"Hero\":{\"Eyebrow\":\"SYSTEM SETTINGS\",\"Title\":\"岗位管理\",\"Description\":\"维护岗位、等级与组织归属\",\"Metrics\":[{\"Key\":\"DataCount\",\"Label\":\"总记录数\",\"Source\":\"DataCount\",\"Icon\":\"fas fa-layer-group\",\"Tone\":\"primary\"},{\"Key\":\"PageCount\",\"Label\":\"本页加载\",\"Source\":\"PageCount\",\"Icon\":\"fas fa-list\",\"Tone\":\"info\"}]},\"Card\":{\"Preset\":\"Business\",\"AvatarField\":\"\",\"AvatarTextField\":\"JobName\",\"TitleField\":\"JobName\",\"AccentField\":\"\",\"StatusFields\":[],\"TopFields\":[],\"SubtitleFields\":[{\"Name\":\"JobLevel\",\"Label\":\"岗位等级\",\"Tone\":\"info\"},{\"Name\":\"Depts\",\"Label\":\"所属组织机构\",\"Tone\":\"info\"}],\"RightFields\":[{\"Name\":\"JobLevel\",\"Label\":\"岗位等级\",\"Tone\":\"primary\",\"Prefix\":\"\"}],\"Fields\":[{\"Name\":\"TenantName\",\"Label\":\"所属租户\",\"ShowLabel\":true},{\"Name\":\"TenantId\",\"Label\":\"所属租户Id\",\"ShowLabel\":true}],\"MetaFields\":[],\"BottomFields\":[{\"Name\":\"JobLevel\",\"Label\":\"岗位等级\",\"Icon\":\"fas fa-chart-simple\",\"Tone\":\"info\",\"ShowLabel\":true}],\"HideIndex\":false,\"ShowCreateTime\":true,\"ShowUpdateTime\":false}}}]}",
+    "DataSourceFieldTabs": null,
+    "MenuBadgeEnabled": 0,
+    "MenuBadgeApiEngineKey": null,
+    "OpenFirstRecord": null,
+    "MenuBadgeTooltip": null,
+    "ImportCodeShowV8": null,
+    "ExportCodeShowV8": null,
+    "DetailCodeShowV8": null,
+    "HideTableBanner": null,
+    "HideFormBanner": null,
+    "FieldPermissions": null,
+    "TreeDragSortEnabled": null,
+    "TreeDragSortField": null,
+    "HideMoreFunctions": null,
+    "DataCommentTitle": null,
+    "DataLogTitle": null,
+    "DataVersionTitle": null
+  }
+}

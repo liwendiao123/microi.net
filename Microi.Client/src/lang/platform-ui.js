@@ -413,6 +413,7 @@ printEngineEn.literal = printEngineLiteralEn;
 
 // 框架外观与登录视觉文案共用三种前端兜底，租户语言继续由既有词库覆盖。
 const appearanceZhCn = {
+    systemSettings: "系统设置",
     "menuTextColor": "菜单文字颜色",
     "followTheme": "跟随主题",
     "lightText": "浅色",
@@ -466,6 +467,7 @@ const appearanceZhCn = {
     "deviceSaveFailed": "主题已在当前设备生效，但跨设备保存失败：{message}"
 };
 const appearanceZhTw = {
+    systemSettings: "系統設定",
     "menuTextColor": "選單文字顏色",
     "followTheme": "跟隨主題",
     "lightText": "淺色",
@@ -519,6 +521,7 @@ const appearanceZhTw = {
     "deviceSaveFailed": "主題已在目前裝置生效，但跨裝置儲存失敗：{message}"
 };
 const appearanceEn = {
+    systemSettings: "System settings",
     "menuTextColor": "Menu text color",
     "followTheme": "Follow theme",
     "lightText": "Light",

@@ -74,6 +74,7 @@ export const packageDefinitions = Object.freeze([
       'platform-user-access-key',
       'platform-home-overview',
       'official_account_invitations',
+      'platform-directory-batch-delete',
     ],
     engines: [
       { key: 'platform-user-update-preferences', name: '保存当前用户界面偏好', source: 'platform-user-update-preferences.js', id: '01M0M5KNM0N2GH5T0CZS3JV4DV', version: 'v1.2.2', enableLog: 0 },
@@ -83,6 +84,7 @@ export const packageDefinitions = Object.freeze([
       { key: 'platform-user-access-key', name: '用户访问密钥可信管理', source: 'platform-user-access-key.js', id: '019d35f0-7b04-7b91-9801-000000000001', version: 'v1.0.0', allowAnonymous: 1, apiRoutes: '/api/SysUserAccessKey/Create;/api/SysUserAccessKey/List;/api/SysUserAccessKey/Revoke;/api/SysUserAccessKey/Exchange' },
       { key: 'platform-home-overview', name: '个人首页概览与常用应用', source: 'platform-home-overview.js', id: '019d3af0-9003-7b91-9801-000000000001', version: 'v1.0.1', enableLog: 0, history: '2026-09-03 v1.0.0 按当前用户菜单权限统计首页常用应用与近 7 日访问趋势。' },
       { key: 'official_account_invitations', name: '[官网]我的邀请关系', source: 'official-account-invitations.js', id: '01M3VD8204G4SZHW0RP8C4QY6R', version: 'v1.0.0', enableLog: 0, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
+      { key: 'platform-directory-batch-delete', name: '系统目录批量删除', source: 'platform-directory-batch-delete.js', id: '01M6R2Q0A0EP7AYGF3ZZKGQ47G', version: 'v1.0.0', enableLog: 1 },
     ],
   }),
   Object.freeze({

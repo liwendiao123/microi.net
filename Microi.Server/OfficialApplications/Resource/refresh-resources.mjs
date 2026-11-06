@@ -231,7 +231,7 @@ function validateReleaseCandidate(name, content) {
     const packageContracts = {
       'app.microi.sys_user.json': {
         minimumVersion: 7_006_005,
-        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations'],
+        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations', ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013 ? ['platform-directory-batch-delete'] : [])],
         tenantHooks: ['platform-user-custom-hook'],
       },
       'app.microi.sys-config.json': {
@@ -304,6 +304,14 @@ function validateReleaseCandidate(name, content) {
           throw new Error(`${name} 缺少安全最小化 AI 个性化 Hook 契约。`);
         }
         const capabilities = packageModel?.PackageInfo?.RequiredPlatformCapabilities || [];
+        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013) {
+          const batch = String(packageEngineMap.get('platform-directory-batch-delete')?.ApiV8Code || '');
+          if (!batch.includes('AuthorizeMcpRoleManagement') || !batch.includes('input.Ids.length > 50')
+            || !batch.includes('platform-sys-user-admin') || !batch.includes('FailedCount')
+            || !batch.includes('V8.CurrentUser.Id') || !batch.includes('Number(row.Level) >= 9999')) {
+            throw new Error(`${name} 缺少系统目录批量删除的可信身份、边界或逐项回执。`);
+          }
+        }
         for (const capability of [
           'ApiEngine:platform-ai-account@v1.1.0',
           'V8.Method.RequireManagedProtocolContext',

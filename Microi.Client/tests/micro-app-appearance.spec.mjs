@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import {getMicroAppAppearance} from '../src/utils/micro-app-appearance.js';
 import {applyUiDensity} from '../src/utils/ui-density.js';
 
+test('微服务Loading接收固定骨架令牌，Solid清空且不传入任意宿主样式',()=>{
+ const previous=globalThis.getComputedStyle;globalThis.getComputedStyle=()=>({getPropertyValue:key=>key.startsWith('--mci-skeleton-')?'rgba(255,255,255,.12)':''});
+ try{const root={dataset:{mciMaterial:'glass'}};for(const key of ['skeletonSurface','skeletonHeader','skeletonBase','skeletonHighlight'])assert.equal(getMicroAppAppearance(root)[key],'rgba(255,255,255,.12)');root.dataset.mciMaterial='solid';for(const key of ['skeletonSurface','skeletonHeader','skeletonBase','skeletonHighlight'])assert.equal(getMicroAppAppearance(root)[key],'');}finally{if(previous===undefined)delete globalThis.getComputedStyle;else globalThis.getComputedStyle=previous;}
+});
+
 test('微服务外观快照传递真实密度、边角与开关，彼此独立',()=>{
     const root={dataset:{mciCornerStyle:'square',mciDisableGradient:'true',mciDisableShadow:'false'}};
     applyUiDensity(90,{persist:false});

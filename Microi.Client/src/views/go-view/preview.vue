@@ -168,4 +168,8 @@ export default defineComponent({
   width: 100%;
   height: 100%;
 }
+
+.go-view-preview-wrapper :deep(.n-config-provider) {
+  height: 100%;
+}
 </style>

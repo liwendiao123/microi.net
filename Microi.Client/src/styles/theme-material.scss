@@ -2,6 +2,14 @@
 
 /* 材质只在自身作用域覆盖语义层；Solid退出后完整恢复原主题，不能修改用户保存的明暗/配色。 */
 html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) {
+    // 骨架保留布局与请求/aria-busy语义，只在已选玻璃时接同一材质，实色和透明度降级仍走原令牌。
+    --mci-skeleton-surface: var(--mci-material-surface) !important;
+    --mci-skeleton-card: var(--mci-material-control) !important;
+    --mci-skeleton-header: var(--mci-material-control) !important;
+    --mci-skeleton-base: color-mix(in srgb, var(--mci-material-text) 12%, transparent) !important;
+    --mci-skeleton-highlight: color-mix(in srgb, var(--mci-material-text) 24%, transparent) !important;
+    --mci-skeleton-accent: var(--mci-material-row-hover) !important;
+    --mci-skeleton-border: var(--mci-material-border) !important;
     @each $name in ('--el-bg-color', '--el-bg-color-page', '--el-fill-color-blank', '--mci-bg-base', '--mci-bg-page', '--mci-bg-color-page', '--mci-bg-content', '--mci-bg-sidebar') {
         #{$name}: transparent !important;
     }
@@ -46,6 +54,24 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     --mci-shadow-dropdown: 0 6px 22px rgba(0, 0, 0, .16) !important;
 
     #app-microi { isolation: isolate; background: transparent !important; }
+    // 不只覆盖遗留mask：微服务、模块首开、表单/表格及页面引擎骨架的祖先也不能铺实白底。
+    body :is(.mci-loading-skeleton, .micro-app-skeleton, .module-page-tabs-skeleton, .pe-page-skeleton) {
+        background: var(--mci-skeleton-surface) !important;
+        border-color: var(--mci-skeleton-border) !important;
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+    }
+    body :is(.micro-app-skeleton__hero, .micro-app-skeleton__body, .module-page-tabs-skeleton__panel) {
+        background: transparent !important;
+        border-color: var(--mci-skeleton-border) !important;
+    }
+    body :is(.module-shell-skeleton, .module-page-tabs-skeleton) {
+        --module-skeleton-fill: var(--mci-skeleton-base) !important;
+        --module-skeleton-fill-light: var(--mci-skeleton-highlight) !important;
+        --module-skeleton-border: var(--mci-skeleton-border) !important;
+    }
+    body :is(.micro-app-skeleton__hero b, .micro-app-skeleton__hero span, .micro-app-skeleton__hero > i, .micro-app-skeleton__field b, .micro-app-skeleton__field span) {
+        background-image: linear-gradient(90deg, var(--mci-skeleton-base), var(--mci-skeleton-highlight), var(--mci-skeleton-base)) !important;
+    }
     .mci-material-backdrop {
         position: fixed; inset: 0; z-index: -1; pointer-events: none;
         background-color: var(--mci-material-fallback-surface);

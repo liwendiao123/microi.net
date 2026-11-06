@@ -910,6 +910,8 @@ function navigateMicroRoute(path) {
 
 真正的独立 iframe 不继承父页面 CSS。吾码当前微应用 iframe 沙箱隔离脚本时，可见 DOM 会投影在宿主的 `micro-app-body`；宿主兼容样式必须限定精确 AppKey 根及其所属投影区域，也包含该区域内的弹窗，不把规则扩散到其他应用。子应用仍消费主题快照、保持自身样式隔离，不读取父 DOM、不传入任意 CSS 或壁纸地址，也不借主题消息改变用户偏好或权限。
 
+加载骨架同样消费宿主主题：`themeTokens.skeletonSurface/skeletonHeader/skeletonBase/skeletonHighlight` 是固定安全语义字段。玻璃时保留骨架布局并使用半透明材质，实色时清空这些材质覆盖并沿原生骨架默认值；不能只适配 `el-loading-mask` 而漏掉微服务、模块或表单加载层的祖先白底。第三方独立文档未消费这些字段时，需要在其自身源码适配，宿主不会跨文档注入CSS。
+
 交付前需在真实菜单和弹窗宿主中覆盖 90/100/110 密度、明暗切换、4K 与窄屏，测量输入框、按钮、表格行、页头和弹窗的实际尺寸，并确认未保存值及内部路由保留。仅独立预览或源码字符串检查不代表宿主验收通过。AI 开发此类页面前必须读取 `microi.skills/microi-microservice/SKILL.md` 的主题与密度契约。
 
 菜单型微服务遵守“单一纵向滚动所有者”契约：外层宿主只负责可用区尺寸并隐藏自身溢出，`<micro-app>` 边界提供框架兜底滚动。普通长页面只需让内容自然增高，超出可用区时由框架显示一条滚动条；如果子应用需要内部 sticky 工具栏或虚拟列表，则把自己的滚动容器约束为 `height: var(--micro-app-available-height)`（或等价的确定高度）并设置 `overflow-y:auto`，此时内容不会再溢出 `<micro-app>`，框架兜底条会自动消失，只保留子应用的一条。仅在自动高度元素上写 `overflow:auto` 不算真正的自适应滚动容器，也不会制造第二条滚动条。
@@ -928,6 +930,7 @@ function navigateMicroRoute(path) {
 | `reloadTab` | `{}` | 重新解析入口并重载当前微服务；顶部 Tab 右键【刷新】也会重载微服务。 |
 | `setTabTitle` | `{ title:'成品打包完成' }` | 修改当前 Tab 标题，最长 80 个字符。 |
 | `showMessage` | `{ message:'保存成功', messageType:'success' }` | 使用吾码主框架消息提示；类型支持 `success / warning / error / info`，只接受纯文本。 |
+| `openForm` | `{ tableName:'Biz_Order', formMode:'Add', defaultValues:{} }` | 打开标准表单；省略 `sysMenuId` 时继承当前微服务宿主冻结的菜单身份，显式值保持。跨表时传其真实菜单上下文，由后端验证表、菜单、动作和记录权限；不授予管理员权限。查看/编辑还须提供 `id`。 |
 | `openPlatformPrint` | `{ printId:'mic-print-id', dataApi:'https://api.example.com/apiengine/get-print-data?OsClient=tenant-a', title:'普通打印' }` | 打开吾码 Print Engine 普通打印预览；不发送蓝牙原生命令。 |
 
 微服务需要提供“普通打印”时，不要直接访问 `window.parent` 或复制平台打印弹窗。应先用

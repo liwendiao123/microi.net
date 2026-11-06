@@ -218,6 +218,19 @@ export default {
         font-size: 20px;
         vertical-align: middle;
     }
+        // Element Plus实际输入是el-select__input；品牌导航前景不能落到默认白输入底上。
+        :deep(.el-select__wrapper) {
+            background: var(--mci-material-menu-control, var(--mci-bg-card, var(--el-bg-color, #fff)));
+            color: var(--mci-material-menu-text, var(--mci-text-primary, #303133));
+        }
+        :deep(.el-select__input), :deep(.el-select__selected-item) {
+            color: var(--mci-material-menu-text, var(--mci-text-primary, #303133)) !important;
+            -webkit-text-fill-color: var(--mci-material-menu-text, var(--mci-text-primary, #303133)) !important;
+        }
+        :deep(.el-select__input::placeholder) {
+            color: var(--mci-material-menu-text-secondary, var(--mci-text-secondary, #606266)) !important;
+            -webkit-text-fill-color: var(--mci-material-menu-text-secondary, var(--mci-text-secondary, #606266)) !important;
+        }
     .header-search-select {
         font-size: 18px;
         transition: width 0.2s;
