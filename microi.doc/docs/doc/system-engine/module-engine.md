@@ -185,6 +185,25 @@ return {
 
 `diy_table.DiyConfig`、`diy_field.DiyConfig`、`sys_menu.DiyConfig` 均已废弃。旧字段只保留历史读取兼容，新功能必须增加专用物理列，并通过 `diy_field` 元数据提供设计控件。
 
+### 移动端详情的人员电话组合
+
+在模块引擎的【跨端视图 → 模块展示设计器 → 移动端详情】中添加“人员电话组合”，选择人员字段、对应电话字段，以及显示号码、拨号图标、隐藏独立电话行等开关。配置保存在当前模块 `ViewSchema.MobileDetail.PhoneBindings`，不需要开启 `EnableViewSchema`，也不会修改既有 Detail/Edit/List/Card 视图。
+
+```json
+{
+  "Views": [],
+  "MobileDetail": {
+    "PhoneBindings": [
+      {"PersonField":"AgentName","PhoneField":"AgentPhone","Enabled":true,"ShowNumber":true,"EnableDial":true,"HidePhoneRow":true}
+    ]
+  }
+}
+```
+
+更新已有模块时保留原 `Views` 和所有其它扩展，递增 `ViewConfigVersion`；通过 MCP 使用 `microi_update_module` 增量保存并回读。不要把示例的空 `Views` 覆盖到已有模块。
+
+该配置由新版 UniApp `pages/business/detail` 消费：在同一个可见分组内，将电话和拨号图标放在人员值右侧，空间不足时自然换行；新增、编辑、PC、列表及未配置模块仍按原配置展示。只使用原权限链已允许显示且查询实际返回的字段，不额外查询电话原文。空号码不提供拨号，掩码和非法号码仅展示；缺字段、隐藏字段或重复/交叉绑定时保留原独立行。界面配置入口需更新 PC 前端，移动展示需重新编译对应 UniApp 客户端；仅保存菜单不能代替客户端升级。
+
 ### 视图结构
 
 ```json
