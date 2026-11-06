@@ -33,12 +33,12 @@ watch(logo, () => { logoFailed.value = false; });
 </script>
 
 <style lang="scss">
-.mci-top-navigation { display:flex;align-items:center;flex:1;min-width:0;height:50px;gap:12px;padding-inline:16px;box-sizing:border-box; }
+.mci-top-navigation { display:flex;align-items:center;flex:1;min-width:0;height:var(--mci-ui-topbar-height,50px);gap:12px;padding-inline:16px;box-sizing:border-box; }
 .mci-top-brand { display:flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--sidebar-text-color);max-width:200px; }
 .mci-top-brand img,.mci-top-brand-fallback { width:28px;height:28px;object-fit:contain;border-radius:var(--mci-radius-sm,6px); }
 .mci-top-brand-fallback { display:grid;place-items:center;background:var(--mci-color-primary);color:var(--mci-text-on-primary); }
 .mci-top-brand strong { font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.mci-top-menu.el-menu--horizontal { flex:1;min-width:0;height:100%;box-sizing:border-box;padding:0;border:0 !important;--el-menu-horizontal-height:50px;--el-menu-text-color:var(--sidebar-text-color);--el-menu-active-color:var(--sidebar-active-text-color);--el-menu-hover-bg-color:var(--sidebar-hover-bg);background:transparent; }
+.mci-top-menu.el-menu--horizontal { flex:1;min-width:0;height:100%;box-sizing:border-box;padding:0;border:0 !important;--el-menu-horizontal-height:var(--mci-ui-topbar-height,50px);--el-menu-text-color:var(--sidebar-text-color);--el-menu-active-color:var(--sidebar-active-text-color);--el-menu-hover-bg-color:var(--sidebar-hover-bg);background:transparent; }
 .mci-top-menu > a { flex:0 0 auto;display:flex;height:100%; }
 // 一级项与整条导航等高，不能沿用普通菜单行高让选中底线悬在半空。
 .mci-top-menu > .el-menu-item,.mci-top-menu > a > .el-menu-item,.mci-top-menu > .el-sub-menu,.mci-top-menu > .el-sub-menu > .el-sub-menu__title { height:100% !important;margin-block:0 !important;border-bottom:0 !important;box-sizing:border-box; }

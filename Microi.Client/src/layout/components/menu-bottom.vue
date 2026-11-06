@@ -51,13 +51,14 @@ export default {
 <style lang="scss">
 .menu-bottom-bg {
     height: 90px;
+    flex: 0 0 90px;
+    box-sizing: border-box;
     font-size: 13px !important;
     background: transparent;
     padding-top: 30px;
     width: 100%;
-    position: absolute;
-    bottom: 0;
-    left: 0;
+    // 页脚参与侧栏纵向布局，菜单滚动区不能再从半透明波浪后方穿过文字。
+    position: relative;
     z-index: 1;
     overflow: hidden;
     isolation: isolate;
@@ -105,5 +106,19 @@ export default {
             fill: currentColor !important;
         }
     }
+}
+
+// 侧栏已是唯一玻璃层；SVG只改变局部填色，不再叠加模糊/整容器opacity影响正文。
+html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) .menu-bottom-bg {
+    --sidebar-footer-wave-bg: var(--mci-material-menu-active);
+    --sidebar-footer-text-color: var(--mci-material-menu-text);
+
+    .menu-bottom-wave path {
+        stroke: var(--mci-material-border);
+        stroke-width: .6px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .menu-bottom-bg .menu-bottom-wave path { transition: none; }
 }
 </style>

@@ -44,7 +44,6 @@
                     />
                 </template>
             </el-menu>
-            <div style="height: 120px; width: 100%"></div>
         </el-scrollbar>
         <MenuBottom v-show="!isCollapse"></MenuBottom>
         <canvas v-if="ShowStar()" id="canv" width="240" style="width: 240px; height: 100%; position: absolute; top: 0; left: 0; z-index: -1"></canvas>

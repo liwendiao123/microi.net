@@ -67,7 +67,8 @@ test('表面8/14/10%且透底预算有效，裸画布到两个着色祖先均不
         const palette = buildThemeMaterialPalette({ mode, material });
         const veil = color(palette['--mci-material-veil']), surface = color(palette['--mci-material-surface']);
         assert.equal(surface.alpha, { Glass: 0.08, Frosted: 0.14, Liquid: 0.10 }[material]);
-        for (const key of ['surface', 'overlay', 'control', 'row-hover', 'menu-surface', 'menu-hover', 'menu-active']) {
+        // 页面继续低alpha；悬浮窗口会遮住任意业务正文，拥有独立隔离预算。
+        for (const key of ['surface', 'control', 'row-hover', 'menu-surface', 'menu-hover', 'menu-active']) {
             const rgba = color(palette[`--mci-material-${key}`]);
             assert.ok(rgba.alpha <= 0.30, `${mode}/${material}/${key}不再是低alpha表面`);
             assert.ok(rgba.rgb.every(value => value === (mode === 'dark' ? 0 : 255)), '表面应中性而非主题蓝大块');
@@ -189,7 +190,7 @@ test('无全屏遮罩的浮层保护任意业务底景，不能把下方白字/�
     for (const material of materials) for (const mode of modes) {
         const palette = buildThemeMaterialPalette({ material, mode });
         const floating = color(palette['--mci-material-floating-surface']);
-        assert.ok(floating.alpha < 0.6, '局部浮层保持透明，不回到94%实色');
+        assert.ok(floating.alpha >= 0.62 && floating.alpha <= 0.8, '浮层隔离正文且保留真实透底，不回到94%实色');
         for (const behind of walls) {
             const background = compose(floating, saturation(behind, Number(palette['--mci-material-saturation'])));
             for (const key of ['text', 'text-secondary', 'text-muted', 'accent']) {

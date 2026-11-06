@@ -526,7 +526,7 @@ export default {
 
 <style lang="scss" scoped>
 .navbar-microi {
-    height: 50px;
+    height: var(--mci-ui-topbar-height, 50px);
     position: relative;
     background: var(--el-bg-color, #fff);
     color: var(--el-text-color-regular, #334155);

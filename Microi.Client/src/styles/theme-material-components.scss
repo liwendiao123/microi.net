@@ -1,11 +1,13 @@
 /* 烟灰玻璃只接管已选材质的界面表面；业务图片/Canvas像素、尺寸、权限和交互保持原义。 */
 html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body {
     // 大容器只铺一层玻璃；内部画布透明，不能让高alpha面板反复叠加回实色。
-    :is(.el-dialog, .el-drawer, .el-message-box, .el-message, .el-notification, .el-popper, .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
+    // 导航弹层沿菜单字色配对；:where排除不抬高其它弹层的级联优先级。
+    :is(.el-dialog, .el-drawer, .el-message-box, .el-message, .el-notification,
+        .el-popper:where(:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout)), .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
         background: var(--mci-material-overlay) !important;
         border-color: var(--mci-material-border) !important;
         color: var(--mci-material-text) !important;
-        box-shadow: none !important;
+        box-shadow: var(--mci-material-depth-shadow) !important;
         -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
     }
@@ -86,6 +88,22 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         box-shadow: none !important;
     }
     .el-tag :is(.el-tag__content, .el-tag__close) { color: inherit !important; }
+    // 存量状态模板没有el-tag类：只兼容模板输出中明确的“圆点+省略文案”胶囊结构，
+    // 不按任意span背景/字段名通杀业务HTML，也不改模板源码、状态值与原始语义圆点色。
+    :is(.mci-template-pill,
+        .mci-template-output > span[title][style*="border-radius:999px"]:has(> span[aria-hidden="true"]),
+        .mci-template-output > span[title][style*="border-radius: 999px"]:has(> span[aria-hidden="true"]),
+        .module-composite-chip, .mci-badge, .status-chip, .device-state) {
+        background: var(--mci-material-control) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-control-edge) !important;
+        box-shadow: none !important;
+    }
+    :is(.mci-template-pill,
+        .mci-template-output > span[title][style*="border-radius:999px"],
+        .mci-template-output > span[title][style*="border-radius: 999px"]) > span[aria-hidden="true"] {
+        box-shadow: none !important;
+    }
     .diy-readonly-value { color: var(--mci-material-text) !important; }
     .diy-readonly-value.is-empty { color: var(--mci-material-text-secondary) !important; }
     .diy-readonly-value a { color: var(--mci-material-accent) !important; }
@@ -147,8 +165,8 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         .el-input-group__append, .el-input-group__prepend, .el-transfer-panel, .el-upload-dragger) {
         background: var(--mci-material-control) !important;
         color: var(--mci-material-text) !important;
-        border-color: var(--mci-material-border) !important;
-        box-shadow: 0 0 0 1px var(--mci-material-border) inset, 0 -1px 0 var(--mci-material-control-border) inset !important;
+        border: 1px solid var(--mci-material-control-edge) !important;
+        box-shadow: none !important;
     }
     :is(.el-input__inner, .el-range-input, .el-select__selected-item, .el-date-editor .el-range-separator,
         .el-input-number .el-input__wrapper, .el-input-number__increase, .el-input-number__decrease) {
@@ -158,19 +176,48 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         box-shadow: none !important;
         border-color: var(--mci-material-border) !important;
     }
+    // 真实输入只由外壳画一条边；原生focus-visible落在inner会产生截图中的第二个黑框。
+    :is(.el-input__inner, .el-select__input, .el-range-input) {
+        outline: none !important;
+        border: 0 !important;
+        background: transparent !important;
+        color: var(--mci-material-text) !important;
+        -webkit-text-fill-color: var(--mci-material-text) !important;
+        box-shadow: none !important;
+    }
+    .el-input-number .el-input__wrapper { border: 0 !important; background: transparent !important; }
+    .el-input-number :is(.el-input-number__increase,.el-input-number__decrease) { border-color: var(--mci-material-control-edge) !important; }
+    .el-input-group {
+        background: var(--mci-material-control) !important;
+        border: 1px solid var(--mci-material-control-edge) !important;
+        border-radius: var(--el-input-border-radius, var(--mci-radius-md, 6px));
+        box-shadow: none !important;
+        > :is(.el-input__wrapper,.el-input-group__append,.el-input-group__prepend) {
+            border: 0 !important;
+            box-shadow: none !important;
+            background: transparent !important;
+        }
+        > .el-input-group__prepend { border-inline-end: 1px solid var(--mci-material-border) !important; }
+        > .el-input-group__append { border-inline-start: 1px solid var(--mci-material-border) !important; }
+    }
     :is(.el-input__inner, .el-textarea__inner, .el-range-input)::placeholder { color: var(--mci-material-text-muted) !important; -webkit-text-fill-color: var(--mci-material-text-muted) !important; }
     :is(.el-input.is-disabled .el-input__inner, .el-textarea.is-disabled .el-textarea__inner, .el-select__placeholder,
         .el-input__prefix, .el-input__suffix, .el-select__caret, .el-date-editor .el-range__icon) { color: var(--mci-material-text-muted) !important; -webkit-text-fill-color: var(--mci-material-text-muted) !important; }
 
     // 细暗边用于静态分界；焦点环保持独立高对比，不能用取消阴影开关去掉键盘定位。
     :is(.el-input__wrapper:hover, .el-select__wrapper:hover, .el-textarea__inner:hover, .el-input-number:hover) {
-        box-shadow: 0 -1px 0 var(--mci-material-control-border) inset !important;
+        background: var(--mci-material-row-hover) !important;
+        border-color: var(--mci-material-control-edge) !important;
+        box-shadow: none !important;
     }
-    :is(.el-input__wrapper:focus-within, .el-select__wrapper.is-focused, .el-textarea__inner:focus, .el-input-number:focus-within) {
+    :is(.el-input:not(.el-input-group) .el-input__wrapper:focus-within, .el-range-editor.el-input__wrapper:focus-within, .el-select__wrapper.is-focused,
+        .el-textarea__inner:focus, .el-input-number:focus-within, .el-input-group:focus-within) {
         box-shadow: 0 0 0 1px var(--mci-material-focus) inset !important;
         border-color: var(--mci-material-focus) !important;
     }
-    :is(.el-input__inner, .el-textarea__inner, .el-range-input, .el-button, .el-dialog__headerbtn, .el-drawer__close-btn,
+    .el-input-number:focus-within .el-input__wrapper { box-shadow: none !important; }
+    .el-textarea__inner:focus-visible { outline: none !important; }
+    :is(.el-button, .el-dialog__headerbtn, .el-drawer__close-btn,
         .el-message-box__headerbtn, .el-radio, .el-checkbox, .el-switch,
         .el-tree-node__content, .el-tabs__item, .diy-collapse-group):focus-visible {
         outline: 2px solid var(--mci-material-focus) !important;
@@ -180,7 +227,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     :is(.el-button, .el-radio-button__inner, .el-checkbox-button__inner) {
         background: var(--mci-material-control) !important;
         color: var(--mci-material-text) !important;
-        border-color: var(--mci-material-border) !important;
+        border-color: var(--mci-material-control-edge) !important;
         box-shadow: none !important;
         text-shadow: none !important;
     }
@@ -196,9 +243,9 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         --el-button-active-bg-color: var(--mci-material-row-hover);
         background: var(--mci-material-control) !important;
         color: var(--mci-material-text) !important;
-        border-color: var(--mci-material-border) !important;
+        border-color: var(--mci-material-control-edge) !important;
         box-shadow: none !important;
-        &:not(.is-disabled):hover, &:not(.is-disabled):active { background: var(--mci-material-row-hover) !important; box-shadow: 0 -1px 0 var(--mci-material-control-border) inset !important; }
+        &:not(.is-disabled):hover, &:not(.is-disabled):active { background: var(--mci-material-row-hover) !important; box-shadow: none !important; }
     }
     // 主操作只在小按钮保留品牌色，使用验算后的成对色，不把可读前景accent误当背景。
     .el-button.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
@@ -262,7 +309,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
 
     // 显式菜单字色可与主画布相反。导航内搜索跟随菜单配对，Teleport下拉仍由全局面板处理。
     .navbar-microi {
-        :is(.el-input__wrapper, .el-select__wrapper) { background: var(--mci-material-menu-control) !important; box-shadow: 0 -1px 0 var(--mci-material-menu-control-border) inset !important; }
+        :is(.el-input__wrapper, .el-select__wrapper) { background: var(--mci-material-menu-control) !important; border-color: var(--mci-material-control-edge) !important; box-shadow: none !important; }
         :is(.el-input__inner, .el-select__selected-item, .el-input__prefix, .el-input__suffix, .el-select__caret) { color: var(--mci-material-menu-text) !important; -webkit-text-fill-color: var(--mci-material-menu-text) !important; }
         .el-input__inner::placeholder { color: var(--mci-material-menu-text-secondary) !important; -webkit-text-fill-color: var(--mci-material-menu-text-secondary) !important; }
         :is(.el-input__wrapper:focus-within, .el-select__wrapper.is-focused) { box-shadow: 0 0 0 1px var(--mci-material-menu-focus) inset !important; }
@@ -274,6 +321,40 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         .CodeMirror, .CodeMirror-gutters, .cm-editor, .cm-scroller, .cm-gutters) {
         background: transparent !important;
         border-color: var(--mci-material-border) !important;
+    }
+
+    // 原生编辑器的chrome不属于Monaco语法层；只接管框架工具栏，不触碰代码token/Canvas像素。
+    .monaco-container {
+        background: transparent !important;
+        border-color: var(--mci-material-border) !important;
+        > .monaco-toolbar, > .resize-handle {
+            background: var(--mci-material-control) !important;
+            border-color: var(--mci-material-control-edge) !important;
+            color: var(--mci-material-text) !important;
+            box-shadow: none !important;
+        }
+        .monaco-toolbar .toolbar-btn {
+            background: var(--mci-material-control) !important;
+            color: var(--mci-material-text) !important;
+            border-color: var(--mci-material-control-edge) !important;
+            box-shadow: none !important;
+            &:not(:disabled):hover {
+                background: var(--mci-material-row-hover) !important;
+                color: var(--mci-material-text) !important;
+            }
+            &:focus-visible { outline: 2px solid var(--mci-material-focus) !important; outline-offset: 2px; }
+            > .el-icon { color: inherit !important; }
+            &.ai-btn {
+                background: var(--mci-material-primary-bg) !important;
+                color: var(--mci-material-primary-text) !important;
+                &:not(:disabled):hover { background: var(--mci-material-primary-hover) !important; color: var(--mci-material-primary-text) !important; }
+                &.active { border-color: var(--mci-material-focus) !important; }
+            }
+        }
+        :is(.monaco-toolbar .toolbar-right, .resize-handle) > .el-icon {
+            color: var(--mci-material-text) !important;
+            &:hover { color: var(--mci-material-accent) !important; }
+        }
     }
 
     // iframe沙箱的可见DOM位于micro-app-body。以真实AppKey标记限定官方平台应用，

@@ -4,9 +4,9 @@
  * 本模块不读 DOM、不存偏好、不处理媒体查询；Solid 返回空对象，由调用方清理旧变量。
  */
 export const THEME_MATERIAL_PRESETS = Object.freeze({
-    Glass: Object.freeze({ alpha: 0.08, blur: 8, saturation: 1.04 }),
-    Frosted: Object.freeze({ alpha: 0.14, blur: 24, saturation: 1.02 }),
-    Liquid: Object.freeze({ alpha: 0.10, blur: 14, saturation: 1.10 })
+    Glass: Object.freeze({ alpha: 0.08, overlayAlpha: 0.68, blur: 12, saturation: 1.04 }),
+    Frosted: Object.freeze({ alpha: 0.14, overlayAlpha: 0.76, blur: 24, saturation: 1.02 }),
+    Liquid: Object.freeze({ alpha: 0.10, overlayAlpha: 0.70, blur: 16, saturation: 1.04 })
 });
 
 export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
@@ -21,12 +21,12 @@ const VEIL_ALPHA = Object.freeze({ light: 0.52, dark: 0.57 });
 const TONES = Object.freeze({
     light: Object.freeze({
         rgb: [255, 255, 255], text: '#0B1220', secondary: '#111827', muted: '#111827',
-        border: 'rgba(0, 0, 0, 0.12)', controlBorder: '#26364A', focus: '#1F344D',
+        border: 'rgba(0, 0, 0, 0.12)', controlEdge: 'rgba(39, 56, 77, 0.24)', controlBorder: '#26364A', focus: '#1F344D',
         fallback: '#F2F4F7', menuSolid: '#F6F7F9'
     }),
     dark: Object.freeze({
         rgb: [0, 0, 0], text: '#F8FAFC', secondary: '#F1F5F9', muted: '#F1F5F9',
-        border: 'rgba(0, 0, 0, 0.24)', controlBorder: '#BECCDD', focus: '#D0D9E5',
+        border: 'rgba(0, 0, 0, 0.24)', controlEdge: 'rgba(143, 164, 187, 0.26)', controlBorder: '#BECCDD', focus: '#D0D9E5',
         fallback: '#16191F', menuSolid: '#171A1F'
     })
 });
@@ -84,18 +84,18 @@ function primaryPair(accent, mode) {
             const text = TONES[foregroundMode].text;
             const target = foregroundMode === 'dark' ? [0, 0, 0] : [255, 255, 255];
             const candidate = rgb(asHex(base.map((value, index) => value + (target[index] - value) * step / 100)));
-            const passes = [0.78, 0.80].every(alpha => [[0, 0, 0], [255, 255, 255]].every(background => contrast(rgb(text), over(candidate, alpha, background)) >= 4.7));
+            const passes = [0.68, 0.76].every(alpha => [[0, 0, 0], [255, 255, 255]].every(background => contrast(rgb(text), over(candidate, alpha, background)) >= 4.7));
             if (passes) return {
-                '--mci-material-primary-bg': rgba(candidate, 0.78),
-                '--mci-material-primary-hover': rgba(candidate, 0.80),
+                '--mci-material-primary-bg': rgba(candidate, 0.68),
+                '--mci-material-primary-hover': rgba(candidate, 0.76),
                 '--mci-material-primary-text': text
             };
         }
     }
     // 黑白端点总有可行解，保留确定的兜底以避免未来前景改动输出未配对颜色。
     return {
-        '--mci-material-primary-bg': 'rgba(0, 0, 0, 0.78)',
-        '--mci-material-primary-hover': 'rgba(0, 0, 0, 0.8)',
+        '--mci-material-primary-bg': 'rgba(0, 0, 0, 0.68)',
+        '--mci-material-primary-hover': 'rgba(0, 0, 0, 0.76)',
         '--mci-material-primary-text': TONES.dark.text
     };
 }
@@ -115,22 +115,27 @@ export function buildThemeMaterialPalette(options = {}) {
     const surface = rgba(tone.rgb, preset.alpha);
     return {
         '--mci-material-surface': surface,
-        '--mci-material-overlay': surface,
-        '--mci-material-control': rgba(tone.rgb, 0.08),
+        // 弹窗会悬在任意业务文字上，不能复用8%页面底；只增强这一层，内部画布仍透明。
+        '--mci-material-overlay': rgba(tone.rgb, preset.overlayAlpha),
+        '--mci-material-control': rgba(tone.rgb, 0.12),
         '--mci-material-row-hover': rgba(tone.rgb, Math.min(0.18, preset.alpha + 0.04)),
         '--mci-material-text': tone.text,
         '--mci-material-text-secondary': tone.secondary,
         '--mci-material-text-muted': tone.muted,
         '--mci-material-border': tone.border,
+        '--mci-material-control-edge': tone.controlEdge,
         '--mci-material-control-border': tone.controlBorder,
         '--mci-material-focus': tone.focus,
         '--mci-material-accent': readableAccent(accent, mode),
         ...primaryPair(accent, mode),
         '--mci-material-veil': rgba(tone.rgb, VEIL_ALPHA[mode]),
+        // 仅壁纸层消减艳色污染，不给文字/图标/业务图片套滤镜，保留透明玻璃后的纹理。
+        '--mci-material-wallpaper-saturation': '0.62',
+        '--mci-material-depth-shadow': mode === 'dark' ? '0 16px 44px rgba(0, 0, 0, 0.32)' : '0 12px 36px rgba(15, 23, 42, 0.16)',
         // 弹层下方还可能有白字/深字业务内容；单独轻调理其模糊结果，不改变整页壁纸veil。
-        '--mci-material-modal-veil': rgba(tone.rgb, 0.22),
+        '--mci-material-modal-veil': rgba(tone.rgb, 0.18),
         // 浮层没有全屏遮罩，后方可能正好是业务白字或黑字；独立局部调理保证最差背景可读。
-        '--mci-material-floating-surface': rgba(tone.rgb, VEIL_ALPHA[mode]),
+        '--mci-material-floating-surface': rgba(tone.rgb, preset.overlayAlpha),
         '--mci-material-blur': `${preset.blur}px`,
         '--mci-material-saturation': String(preset.saturation),
         // 用户选择细暗边。装饰线不承担控件识别职责，亦不能把功能边界降为这条低对比线。

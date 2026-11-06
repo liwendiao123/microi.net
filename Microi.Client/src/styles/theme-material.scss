@@ -77,6 +77,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         background-color: var(--mci-material-fallback-surface);
         background-image: var(--mci-material-wallpaper, none);
         background-position: center; background-size: cover; background-repeat: no-repeat;
+        filter: saturate(var(--mci-material-wallpaper-saturation));
     }
     // 壁纸只调理一次明度；不在每张卡片上盖近实色底，也不把opacity施加给文字。
     .mci-material-backdrop::before {
@@ -139,7 +140,6 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     // 通知小字号不能沿用浅红底白字；局部状态色加深，避免暗/亮壁纸下都低对比。
     body :is(.menu-stat-badge.is-danger, .el-badge__content--danger) { background: #9f2334 !important; color: #fff !important; border-color: var(--mci-material-border) !important; }
     body :is(.sidebar-container-microi, .mci-sidebar-menu-popper) .el-menu-item:focus-visible { outline: 2px solid var(--mci-material-menu-focus); outline-offset: -2px; }
-    body :is(.sidebar-container-microi, .navbar-microi) :is(.wave, .menu-bottom-wave, .sidebar-wave) { opacity: 0; }
     body .mci-sidebar-menu-popper .el-menu--popup { background: transparent !important; }
 
     // 数据表只在外壳铺一层玻璃，内部画布/空状态/所有行清透。不能只改三个el-table变量。
@@ -196,13 +196,16 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     body .el-tree .el-tree-node__content:hover { background: var(--mci-material-row-hover) !important; }
 
     // 遮罩只模糊底层业务文字，不再盖黑mask破坏浅玻璃明度界限；输入阻挡和关闭行为仍由组件处理。
-    body :is(.el-overlay, .v-modal, .el-overlay-dialog, .diy-form-modern-overlay) {
+    body :is(.el-overlay-dialog, .diy-form-modern-overlay) {
         background: transparent !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+    body :is(.el-overlay, .v-modal) {
+        background: var(--mci-material-modal-veil) !important;
         -webkit-backdrop-filter: blur(var(--mci-material-blur));
         backdrop-filter: blur(var(--mci-material-blur));
     }
-    // 只在外遮罩轻调理一次，下层模糊的业务白字不能把弹层背景抬亮到不可读。
-    body :is(.el-overlay, .v-modal) { background: var(--mci-material-modal-veil) !important; }
     &[data-mci-disable-shadow="true"] {
         --mci-material-edge: none !important;
         body :is(.el-table, .navbar-microi, .el-dialog, .el-drawer, .el-popper, .el-card) { box-shadow: none !important; }

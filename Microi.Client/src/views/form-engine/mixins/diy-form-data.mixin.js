@@ -230,6 +230,8 @@ export default {
             self.ModifiedFields = [];
 
             // ========== 5. 重置加载状态 ==========
+            self.FormLoadGeneration += 1;
+            self.FormLoadError = '';
             self.GetDiyTableRowModelFinish = false;
             self.IsFirstLoadForm = true;
         },

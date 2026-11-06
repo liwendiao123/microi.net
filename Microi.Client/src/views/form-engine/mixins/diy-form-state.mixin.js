@@ -1220,6 +1220,8 @@ export default {
             _tabActivationFrames: {},
             BtnLoading: false,
             GetDiyTableRowModelFinish: false,
+            FormLoadError: '',
+            FormLoadGeneration: 0,
             DiyCustomDialogConfig: {},
             NotSaveField: [],
             DiyImgUploadRealPath: [],
@@ -1317,6 +1319,7 @@ export default {
     beforeUpdate() {},
     beforeEnter: (to, from, next) => {},
     beforeUnmount() {
+        this.FormLoadGeneration += 1;
         this._presentationSectionStatsRequestGeneration += 1;
         this._presentationSectionStatsQueued = false;
         if (this._presentationSectionStatsRefreshTimer) {

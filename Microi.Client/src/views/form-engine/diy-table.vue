@@ -715,7 +715,7 @@
                                     <div class="module-composite-cell">
                                         <div class="module-composite-content">
                                             <div class="module-composite-primary">
-                                                <span v-if="isMuban(field, scope)" v-safe-html:template="scope.row[field.Name + '_TmpEngineResult']"></span>
+                                                <span v-if="isMuban(field, scope)" class="mci-template-output" v-safe-html:template="scope.row[field.Name + '_TmpEngineResult']"></span>
                                                 <span v-else>{{ GetColValue(scope, field) }}</span>
                                             </div>
                                             <div
@@ -727,7 +727,7 @@
                                             >
                                                 <fa-icon v-if="lineField.Icon" :icon="lineField.Icon" />
                                                 <span v-if="lineField.ShowLabel" class="module-composite-label">{{ lineField.Label }}：</span>
-                                                <span v-if="isMuban(lineField, scope)" v-safe-html:template="scope.row[lineField.Name + '_TmpEngineResult']"></span>
+                                                <span v-if="isMuban(lineField, scope)" class="mci-template-output" v-safe-html:template="scope.row[lineField.Name + '_TmpEngineResult']"></span>
                                                 <span v-else>{{ GetPresentationFieldValue(scope.row, lineField) }}</span>
                                             </div>
                                         </div>
@@ -739,7 +739,7 @@
                                                 <!-- 模板结果已经自带完整视觉，避免再包一层胶囊或重复图标。 -->
                                                 <span
                                                     v-if="isMuban(trailingField, scope)"
-                                                    class="module-composite-template-result"
+                                                    class="module-composite-template-result mci-template-output"
                                                     v-safe-html:template="scope.row[trailingField.Name + '_TmpEngineResult']"
                                                 ></span>
                                                 <span
@@ -757,7 +757,7 @@
                                 </template>
                                 <!--如果使用了模板引擎-->
                                 <template v-else-if="isMuban(field, scope) && !(SysMenuModel.InTableEdit && IsInTableEditField(field.Id))">
-                                    <div style="line-height: 22px" v-safe-html:template="scope.row[field.Name + '_TmpEngineResult']"></div>
+                                    <div class="mci-template-output" style="line-height: 22px" v-safe-html:template="scope.row[field.Name + '_TmpEngineResult']"></div>
                                 </template>
                                 <!--特殊字段使用统一列表渲染器，此类控件不支持表内编辑-->
                                 <template v-else-if="field.Component == 'DevComponent' || IsSpecialTableField(field)">
@@ -1162,7 +1162,7 @@
                                                 <div class="card-title-tags" v-if="HasAnyPresentationFieldValue(item, CardTopFieldList)">
                                                     <template v-for="tagField in CardTopFieldList" :key="'title-tag-' + tagField.Id">
                                                         <template v-if="HasPresentationFieldValue(item, tagField)">
-                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-tag-html"></span>
+                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-tag-html mci-template-output"></span>
                                                             <DiyTableSpecialCell
                                                                 v-else-if="IsSpecialTableField(tagField)"
                                                                 compact
@@ -1206,7 +1206,7 @@
                                                             </div>
                                                         </div>
                                                     </template>
-                                                    <span v-else-if="isMuban(CardPrimaryField, { row: item })" v-safe-html:template="item[CardPrimaryField.Name + '_TmpEngineResult']"></span>
+                                                    <span v-else-if="isMuban(CardPrimaryField, { row: item })" class="mci-template-output" v-safe-html:template="item[CardPrimaryField.Name + '_TmpEngineResult']"></span>
                                                     <DiyTableSpecialCell
                                                         v-else-if="IsSpecialTableField(CardPrimaryField)"
                                                         compact
@@ -1225,7 +1225,7 @@
                                                         <span v-if="HasPresentationFieldValue(item, subtitleField)" class="card-subtitle-item">
                                                             <fa-icon v-if="subtitleField.Icon" :icon="subtitleField.Icon" aria-hidden="true" />
                                                             <span v-if="subtitleField.ShowLabel" class="card-subtitle-label">{{ subtitleField.Label }}</span>
-                                                            <span v-if="isMuban(subtitleField, { row: item })" v-safe-html:template="item[subtitleField.Name + '_TmpEngineResult']"></span>
+                                                            <span v-if="isMuban(subtitleField, { row: item })" class="mci-template-output" v-safe-html:template="item[subtitleField.Name + '_TmpEngineResult']"></span>
                                                             <DiyTableSpecialCell
                                                                 v-else-if="IsSpecialTableField(subtitleField)"
                                                                 compact
@@ -1252,7 +1252,7 @@
                                                     :style="GetPresentationFieldStyle(rightField)"
                                                 >
                                                     <span v-if="rightField.ShowLabel !== false" class="card-right-label">{{ rightField.Label }}</span>
-                                                    <span v-if="isMuban(rightField, { row: item })" v-safe-html:template="item[rightField.Name + '_TmpEngineResult']"></span>
+                                                    <span v-if="isMuban(rightField, { row: item })" class="mci-template-output" v-safe-html:template="item[rightField.Name + '_TmpEngineResult']"></span>
                                                     <DiyTableSpecialCell
                                                         v-else-if="IsSpecialTableField(rightField)"
                                                         compact
@@ -1304,7 +1304,7 @@
                                             <!-- V8TmpEngineTable 模板引擎 -->
                                             <template v-else-if="isMuban(field, { row: item })">
                                                 <span v-if="field.ShowLabel !== false" class="card-field-label"><fa-icon v-if="field.Icon" :icon="field.Icon" aria-hidden="true" />{{ field.Label }}</span>
-                                                <span class="card-field-value" :style="GetPresentationFieldStyle(field)" v-safe-html:template="item[field.Name + '_TmpEngineResult']"></span>
+                                                <span class="card-field-value mci-template-output" :style="GetPresentationFieldStyle(field)" v-safe-html:template="item[field.Name + '_TmpEngineResult']"></span>
                                             </template>
                                             <template v-else-if="IsSpecialTableField(field)">
                                                 <span v-if="field.ShowLabel !== false" class="card-field-label"><fa-icon v-if="field.Icon" :icon="field.Icon" aria-hidden="true" />{{ field.Label }}</span>
@@ -1332,7 +1332,7 @@
                                                     <span class="card-meta-item" :class="'is-' + GetPresentationTone(metaField, item)" :style="GetPresentationFieldStyle(metaField)">
                                                         <fa-icon v-if="metaField.Icon" :icon="metaField.Icon" />
                                                         <span v-if="metaField.ShowLabel">{{ metaField.Label }} </span>
-                                                        <span v-if="isMuban(metaField, { row: item })" v-safe-html:template="item[metaField.Name + '_TmpEngineResult']"></span>
+                                                        <span v-if="isMuban(metaField, { row: item })" class="mci-template-output" v-safe-html:template="item[metaField.Name + '_TmpEngineResult']"></span>
                                                         <DiyTableSpecialCell
                                                             v-else-if="IsSpecialTableField(metaField)"
                                                             compact
@@ -1363,7 +1363,7 @@
                                                 <template v-if="CardBottomFieldList.length > 0">
                                                     <template v-for="tagField in CardBottomFieldList" :key="'bottom-tag-' + tagField.Id">
                                                         <template v-if="HasPresentationFieldValue(item, tagField)">
-                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-tag-html"></span>
+                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-tag-html mci-template-output"></span>
                                                             <DiyTableSpecialCell
                                                                 v-else-if="IsSpecialTableField(tagField)"
                                                                 compact
@@ -1385,7 +1385,7 @@
                                                 <template v-else-if="diyStore.IsPhoneView && HasAnyPresentationFieldValue(item, CardTopFieldList.slice(1))">
                                                     <template v-for="tagField in CardTopFieldList.slice(1)" :key="'mobile-footer-meta-' + tagField.Id">
                                                         <template v-if="HasPresentationFieldValue(item, tagField)">
-                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-mobile-footer-meta__item"></span>
+                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-mobile-footer-meta__item mci-template-output"></span>
                                                             <DiyTableSpecialCell
                                                                 v-else-if="IsSpecialTableField(tagField)"
                                                                 class="card-mobile-footer-meta__item"

@@ -63,7 +63,7 @@ test("skeleton variants preserve table, card, form, detail, page and compact geo
     assert.match(directive, /aria-busy/);
     assert.match(directive, /aria-live/);
     assert.match(directive, /SERVICE_BUSY_STATE/);
-    assert.match(directive, /target\.setAttribute\("aria-busy", "true"\)/);
+    assert.match(directive, /el\.setAttribute\("aria-busy", "true"\)/);
     assert.match(loadingStyles, /prefers-reduced-motion:\s*reduce/);
     assert.match(loadingStyles, /animation:\s*mci-skeleton-shimmer\s+1\.18s/);
 });
@@ -73,7 +73,8 @@ test("table, form and menu navigation expose skeletons before empty content", ()
     assert.match(diyTable, /class="table-card-el-row"[\s\S]*?:aria-busy="tableLoading \? 'true' : 'false'"/);
     assert.match(diyTable, /v-if="!tableLoading"[^>]*>\{\{ \$t\('Msg\.NoData'\)/);
     assert.doesNotMatch(diyTable, /tableLoading \? \$t\('Msg\.DataLoading'\)/);
-    assert.match(diyForm, /v-mci-loading:form="!GetDiyTableRowModelFinish"/);
+    assert.match(diyForm, /v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError"/);
+    assert.match(diyForm, /v-if="FormLoadError"[^>]+class="mci-form-load-error"[^>]+role="alert"/);
     assert.doesNotMatch(diyForm, /form-skeleton-container/);
     assert.match(permission, /startRouteLoading\(\)/);
     assert.match(permission, /shouldStartInitialRouteLoading\(from, shellMounted\)/);

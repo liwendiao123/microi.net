@@ -186,7 +186,7 @@ export default {
             var self = this;
             var result = {};
             if (self.isHybridNavigation) {
-                const top = self.ShowClassicTop != 0 ? '50px' : '0px';
+                const top = self.ShowClassicTop != 0 ? 'var(--mci-ui-topbar-height, 50px)' : '0px';
                 result.top = top;
                 result.height = `calc(100% - ${top})`;
             }
@@ -196,7 +196,7 @@ export default {
             var self = this;
             var result = {};
             if (self.isHybridNavigation) {
-                const top = self.ShowClassicTop != 0 ? '50px' : '0px';
+                const top = self.ShowClassicTop != 0 ? 'var(--mci-ui-topbar-height, 50px)' : '0px';
                 // 全局侧栏样式带 #app-microi 优先级；使用动态样式确保混合布局与 Tab 全屏一致。
                 result.height = `calc(100% - ${top})`;
                 result.minHeight = '0px';

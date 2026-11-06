@@ -3,6 +3,32 @@
     isolation: isolate;
 }
 
+/* 玻璃骨架是替代当前内容的加载画布，不是叠在旧标题/字段上的透明灰幕。
+   保留布局和组件状态，但阻断所有后代的显式 visibility 覆盖与嵌套骨架透出。 */
+.mci-loading-host > :not(.mci-loading-skeleton),
+.mci-loading-host > :not(.mci-loading-skeleton) * {
+    visibility: hidden !important;
+}
+
+/* 明确失败退出骨架，保留原字段组件和未提交内容供重试；失败不伪装成 ready/空记录。 */
+.mci-form-load-failed > :not(.mci-form-load-error) {
+    display: none !important;
+}
+
+.mci-form-load-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 160px;
+    padding: 24px;
+    box-sizing: border-box;
+    background: var(--mci-skeleton-surface, var(--mci-bg-content, #fff));
+    color: var(--mci-text-primary, var(--el-text-color-primary, #1f2937));
+
+    p { margin: 0; overflow-wrap: anywhere; }
+}
+
 .mci-loading-host--relative {
     position: relative !important;
 }

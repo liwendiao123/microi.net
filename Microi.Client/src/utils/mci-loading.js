@@ -4,6 +4,8 @@ const LOADING_STATE = Symbol("mci-loading-state");
 const VALID_VARIANTS = new Set(["table", "cards", "form", "detail", "page", "stats", "list", "tree", "compact"]);
 const HOST_VARIANT_CLASSES = Array.from(VALID_VARIANTS, variant => `mci-loading-host--${variant}`);
 const SERVICE_BUSY_STATE = new WeakMap();
+// 同一 DOM 区域只有一个绘制所有者；子请求仍保留 busy，父层结束后立即接管。
+const ACTIVE_LOADING_HOSTS = new Set();
 
 function appendBlock(parent, className) {
     const block = document.createElement("span");
@@ -119,50 +121,115 @@ function restoreHost(el, state) {
     else el.setAttribute("aria-busy", state.previousAriaBusy);
 }
 
+function getHostState(el) {
+    if (!el[LOADING_STATE]) {
+        el[LOADING_STATE] = {
+            overlay: null,
+            variant: "",
+            fullscreen: false,
+            directiveOptions: null,
+            hasDirective: false,
+            services: new Map(),
+            content: new Map(),
+            observer: null,
+            previousAriaBusy: el.getAttribute("aria-busy")
+        };
+    }
+    return el[LOADING_STATE];
+}
+
+function restoreContent(state) {
+    state.observer?.disconnect();
+    state.observer = null;
+    for (const [child, previous] of state.content) {
+        child.inert = previous.inert;
+        if (previous.ariaHidden === null) child.removeAttribute("aria-hidden");
+        else child.setAttribute("aria-hidden", previous.ariaHidden);
+    }
+    state.content.clear();
+}
+
+function suspendContent(el, state) {
+    // 只暂挂交互/可访问性，不卸载业务组件，也不清草稿。CSS 同步隐藏旧绘制并保留几何。
+    for (const child of el.children) {
+        if (child === state.overlay) continue;
+        if (!state.content.has(child)) state.content.set(child, { inert: child.inert, ariaHidden: child.getAttribute("aria-hidden") });
+        child.inert = true;
+        child.setAttribute("aria-hidden", "true");
+    }
+    if (!state.observer && typeof MutationObserver !== "undefined") {
+        state.observer = new MutationObserver(() => {
+            if (ACTIVE_LOADING_HOSTS.has(el)) reconcileLoadingOwners();
+        });
+        state.observer.observe(el, { childList: true });
+    }
+}
+
+function hasLoadingAncestor(el) {
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (ACTIVE_LOADING_HOSTS.has(parent)) return true;
+    }
+    return false;
+}
+
+function reconcileLoadingOwners() {
+    for (const el of ACTIVE_LOADING_HOSTS) {
+        const state = el[LOADING_STATE];
+        const options = state.directiveOptions || state.services.values().next().value;
+        const fullscreen = [...state.services.values()].some(service => service.fullscreen);
+        if (!state.overlay || state.variant !== options.variant || state.fullscreen !== fullscreen) {
+            if (state.overlay?.parentNode) state.overlay.parentNode.removeChild(state.overlay);
+            state.overlay = createOverlay(options.variant, options.label, fullscreen);
+            state.variant = options.variant;
+            state.fullscreen = fullscreen;
+            el.appendChild(state.overlay);
+        }
+        state.overlay.hidden = hasLoadingAncestor(el);
+        state.overlay.setAttribute("aria-label", options.label);
+        state.overlay.querySelector(".mci-loading-skeleton__sr-only").textContent = options.label;
+        el.classList.add("mci-loading-host");
+        el.classList.remove(...HOST_VARIANT_CLASSES);
+        el.classList.add(`mci-loading-host--${options.variant}`);
+        if (typeof window !== "undefined" && window.getComputedStyle && window.getComputedStyle(el).position === "static") {
+            el.classList.add("mci-loading-host--relative");
+        }
+        el.setAttribute("aria-busy", "true");
+        suspendContent(el, state);
+    }
+}
+
+function refreshLoading(el, state) {
+    if (state.directiveOptions || state.services.size) ACTIVE_LOADING_HOSTS.add(el);
+    else {
+        ACTIVE_LOADING_HOSTS.delete(el);
+        if (state.overlay) state.overlay.hidden = true;
+        restoreContent(state);
+        restoreHost(el, state);
+    }
+    reconcileLoadingOwners();
+}
+
 function removeState(el) {
     const state = el[LOADING_STATE];
     if (!state) return;
-    if (state.overlay && state.overlay.parentNode) state.overlay.parentNode.removeChild(state.overlay);
+    ACTIVE_LOADING_HOSTS.delete(el);
+    state.disposed = true;
+    state.services.clear();
+    if (el === document.body && SERVICE_BUSY_STATE.get(el)?.lockCount) document.body.classList.remove("mci-loading-service-active");
+    SERVICE_BUSY_STATE.delete(el);
+    if (state.overlay?.parentNode) state.overlay.parentNode.removeChild(state.overlay);
+    restoreContent(state);
     restoreHost(el, state);
     delete el[LOADING_STATE];
+    reconcileLoadingOwners();
 }
 
 function updateLoading(el, binding) {
     const options = normalizeOptions(binding);
-    let state = el[LOADING_STATE];
-
-    if (!state) {
-        state = {
-            overlay: null,
-            variant: "",
-            previousAriaBusy: el.getAttribute("aria-busy")
-        };
-        el[LOADING_STATE] = state;
-    }
-
-    if (!options.active) {
-        if (state.overlay) state.overlay.hidden = true;
-        restoreHost(el, state);
-        return;
-    }
-
-    if (!state.overlay || state.variant !== options.variant) {
-        if (state.overlay && state.overlay.parentNode) state.overlay.parentNode.removeChild(state.overlay);
-        state.overlay = createOverlay(options.variant, options.label);
-        state.variant = options.variant;
-        el.appendChild(state.overlay);
-    }
-
-    state.overlay.hidden = false;
-    state.overlay.setAttribute("aria-label", options.label);
-    state.overlay.querySelector(".mci-loading-skeleton__sr-only").textContent = options.label;
-    el.classList.add("mci-loading-host");
-    el.classList.remove(...HOST_VARIANT_CLASSES);
-    el.classList.add(`mci-loading-host--${options.variant}`);
-    if (typeof window !== "undefined" && window.getComputedStyle && window.getComputedStyle(el).position === "static") {
-        el.classList.add("mci-loading-host--relative");
-    }
-    el.setAttribute("aria-busy", "true");
+    const state = getHostState(el);
+    state.hasDirective = true;
+    state.directiveOptions = options.active ? options : null;
+    refreshLoading(el, state);
 }
 
 export const MciLoadingDirective = {
@@ -178,17 +245,18 @@ export function openMciLoading(options = {}) {
     if (!target) return { close() {} };
 
     const variant = VALID_VARIANTS.has(options.variant) ? options.variant : "page";
-    const overlay = createOverlay(variant, options.label || "内容加载中", Boolean(options.fullscreen));
+    const state = getHostState(target);
+    const lease = Symbol("loading-service");
     const shouldLockBody = target === document.body && Boolean(options.fullscreen);
     let busyState = SERVICE_BUSY_STATE.get(target);
     if (!busyState) {
-        busyState = { count: 0, lockCount: 0, previousAriaBusy: target.getAttribute("aria-busy") };
+        busyState = { count: 0, lockCount: 0 };
         SERVICE_BUSY_STATE.set(target, busyState);
     }
     busyState.count += 1;
     if (shouldLockBody) busyState.lockCount += 1;
-    target.setAttribute("aria-busy", "true");
-    target.appendChild(overlay);
+    state.services.set(lease, { variant, label: options.label || "内容加载中", fullscreen: Boolean(options.fullscreen) });
+    refreshLoading(target, state);
     if (shouldLockBody) document.body.classList.add("mci-loading-service-active");
 
     let closed = false;
@@ -196,18 +264,19 @@ export function openMciLoading(options = {}) {
         close() {
             if (closed) return;
             closed = true;
-            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            if (state.disposed) return;
+            state.services.delete(lease);
             const currentBusyState = SERVICE_BUSY_STATE.get(target);
             if (currentBusyState) {
                 currentBusyState.count = Math.max(0, currentBusyState.count - 1);
                 if (shouldLockBody) currentBusyState.lockCount = Math.max(0, currentBusyState.lockCount - 1);
                 if (shouldLockBody && currentBusyState.lockCount === 0) document.body.classList.remove("mci-loading-service-active");
                 if (currentBusyState.count === 0) {
-                    if (currentBusyState.previousAriaBusy === null) target.removeAttribute("aria-busy");
-                    else target.setAttribute("aria-busy", currentBusyState.previousAriaBusy);
                     SERVICE_BUSY_STATE.delete(target);
                 }
             }
+            if (!state.hasDirective && state.services.size === 0) removeState(target);
+            else refreshLoading(target, state);
         }
     };
 }

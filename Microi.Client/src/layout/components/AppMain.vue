@@ -133,8 +133,8 @@ export default {
 
 <style lang="scss" scoped>
 .app-main-microi {
-    /* 50= navbar  50  */
-    min-height: calc(100vh - 50px);
+    /* 与实际顶栏共用密度高度，不能在小档仍扣除旧50px。 */
+    min-height: calc(100vh - var(--mci-ui-topbar-height, 50px));
     width: 100%;
     position: relative;
     overflow: hidden;
@@ -222,17 +222,17 @@ export default {
 }
 
 .fixed-header-microi + .app-main-microi {
-    padding-top: 50px;
+    padding-top: var(--mci-ui-topbar-height, 50px);
 }
 
 .hasTagsView {
     .app-main-microi {
-        /* 84 = navbar + tags-view = 50 + 34 */
-        min-height: calc(100vh - 84px);
+        /* 普通兼容壳仍保留原34px页签预算，导航部分随同一个高度令牌。 */
+        min-height: calc(100vh - var(--mci-ui-topbar-height, 50px) - 34px);
     }
 
     .fixed-header-microi + .app-main-microi {
-        padding-top: 84px;
+        padding-top: calc(var(--mci-ui-topbar-height, 50px) + 34px);
     }
 }
 
