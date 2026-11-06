@@ -42,6 +42,7 @@ for (const type of ['回访', '收款']) test(`${type}不读取设备也不被�
   await page.loadData()
   assert.equal(page.requiresDeviceTasks, false)
   await page.loadDevices(true)
+  if (type === '回访') page.selectFollowType({ detail: { value: '1' } })
   await page.submit()
   assert.equal(calls.devices, 0)
   assert.equal(calls.modals.length, 0)

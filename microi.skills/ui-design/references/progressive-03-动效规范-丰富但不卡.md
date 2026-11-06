@@ -2,8 +2,10 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=ui-design-012 sha256=78f4544796729b2eb49bc892472e397962ec4fd3112dd4cecf29eba883a6888a -->
-## 动效规范（丰富但不卡）
+<!-- microi-progressive:chunk id=ui-design-012 sha256=b9ac274e5b98631c3262fc87ca294fd43a59dc226829a299d1db24321ad203df -->
+## 动效规范（按需、克制、可停）
+
+以下为可选效果库，不是默认每页必用。高频数据操作优先即时、稳定的背景/边界反馈；只有用户明确表现性方向或动效能解释状态时才选用位移、扫光、交错入场。
 
 ### 性能铁律
 
@@ -206,7 +208,7 @@
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-013 sha256=c2a784b1fc7d6f6f554661f4f1719d35c6c667037a817f697cb72e9535ae15eb -->
+<!-- microi-progressive:chunk id=ui-design-013 sha256=385528713388a28e0182e2df9e2ed828ddb7cccaf7a3a5e78354f46a588f6f1c -->
 ## Vue 3 过渡动画
 
 ```scss

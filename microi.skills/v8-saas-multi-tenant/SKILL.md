@@ -70,6 +70,12 @@ IP、端口和完整 URL 只登记入口，不提交官方 ESA 域名绑定。�
 `SaasPromotionSecurity.TryResolveProvisioningDomain` 必须同时兼容，单发微服务不能
 绕过旧 API 的裸域校验。公开试用继续保持独立域名为空，不扩大匿名开通权限。
 
+创建成功页优先将已校验、归一化的填写地址作为主入口，保留 HTTP(S)、IP、端口与
+子路径；宿主生成的安全启动地址作为单独备用入口。未做访问探测只能说明“访问未验证”，
+不能因状态未知就改成“待配置”或隐藏正确的填写地址。`Upgrade.Before/Target/After`
+如 `7.6.17.0` 是数据库迁移游标，应收在升级详情中，不能标作 API/PC 产品版本。
+API 版本仅展示可信健康结果实际回读的 `BackendVersion`，Web 版本未知时不推测。
+
 ### 推广中心与匿名空库开通
 
 - 主租户现有 `V8.FormEngine` 允许显式指定子租户；子租户被 `V8TenantContext.EnforceOsClient`

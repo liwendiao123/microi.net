@@ -44,6 +44,10 @@ PC 卡片优先选择当前终端 Card 视图，没有时复用 Mobile Card；�
 与展开图标，不能只剩三点；卡片高度由内容与密度决定，不用大段留白代替缺失字段。
 普通与树形列表的显式查询列均须补齐视图依赖字段，未配置/星号全列查询不能被窄化；
 空白与空多选在展示态隐藏，`0/false` 保留，行内编辑空字段继续可录入。
+复合列 `TrailingFields` 同样隐藏无值、空字符串及仅空白的标签；不能渲染空 tag，`0/false`
+是有效值。普通列单元格使用 `diy_field.TableAlign=auto/left/center/right`；空/auto 自动按
+控件语义对齐，显式复合列 `Layout.List.Columns[].Align` 独立优先。字段说明模式归属
+`diy_table.FieldDescriptionMode`，不新增同义模块属性，详见 `../microi-form-engine/SKILL.md`。
 验收覆盖小/标准/大密度、长文本、多个行外按钮、明暗主题与桌面/移动布局。
 
 ## 必读参考
@@ -83,7 +87,7 @@ PC 卡片优先选择当前终端 Card 视图，没有时复用 Mobile Card；�
   `TableChild`、28 个以上字段且含大型子表，或 7 个以上子表/富文本/代码编辑/上传/地图等
   重型控件。达到阈值仍应先用 `diy_table.Tabs` 与 CollapseGroup 整理信息架构。
 - 用户显式指定 `Dialog/Drawer/Page` 或宽度时以用户配置为准。Drawer 是贴边直角容器；
-  Dialog 使用平台统一大圆角、可拖动、居中弹层，遮罩服从正向开关 `sys_config.FormMaskBlur`，缺失或 `0/false` 默认关闭毛玻璃。
+  Dialog 使用当前宿主统一壳、可拖动、居中弹层，圆角遵循 ui-design 的紧凑适度默认，遮罩服从正向开关 `sys_config.FormMaskBlur`，缺失或 `0/false` 默认关闭毛玻璃。
 7. 为管理员/目标角色分配菜单权限，并以真实登录用户验收。
 
 ## AI 开发菜单先行与占位切换（强制）

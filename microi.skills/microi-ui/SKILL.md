@@ -14,13 +14,13 @@ Microi.UI 是 Microi 产品共享前端设计系统。Vue 3 网站、响应式�
 这是自动规则。不要等用户明确说“遵循 `microi.skills/microi-ui/SKILL.md`”。只要仓库、需求、文件路径或项目上下文属于 Microi 生态，且工作涉及前端界面、网站界面、H5、uni-app、小程序、客户/员工/会员页面、报告、仪表盘或视觉打磨，就默认读取并应用本 skill。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-ui-000 sha256=f7196312987e0d8cb833f3ae0d96f014d57e2ca1fb120333accbe25a05f7c83d -->
+<!-- microi-progressive:chunk id=microi-ui-000 sha256=a400da7a05d4e24e763880a997f27c1fcd859bcbe01693765695f02214bdb550 -->
 ## 核心承诺
 
 Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 
-- 首要产品气质是清爽、清新、易读：减少重复标题、说明、统计卡和无业务意义的装饰层，用清晰层级、稳定间距与真实内容建立品质。
-- 清爽不等于大面积空白或固定白底；页面必须在信息密度与可扫读性之间取得平衡，核心任务和主要操作应在首屏内清楚可见。
+- 默认紧凑适度，不鼓励大标题、大圆角、大间距；只有用户明确选择表现性方向或真实可读/触控需要才扩大相应尺度。减少重复标题、说明、统计卡和无业务意义装饰，用清楚层级、稳定对齐与真实内容建立品质。
+- 清爽不等于大面积空白或固定白底；页面必须在信息密度与可扫读性之间取得平衡，核心任务和主要操作应在首屏内清楚可见。管理/分析/监控页先读取 [数据工作台密度规范](../ui-design/references/data-workspace-density.md)，按宿主可用内容区满宽、容器断点和实际字号/几何验收，不把移动 premium 或营销 Hero 作为后台默认。
 - 每个组件和页面都必须消费语义 token，适配任意租户主题色，并同时支持亮色、暗色模式；禁止把某一种主色、白色表面或深色背景写成唯一正确外观。
 - 新增视觉验收至少覆盖一个浅色主题、一个暗色主题和一个非默认租户主题色，并检查文字、边界、状态色及焦点态的可读性。
 - 每个首屏都必须有明确视觉锚点。
@@ -30,7 +30,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 每个移动端页面都必须处理安全区、加载状态、按下反馈和底部操作。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-001 sha256=044beeb0089cefa69844d2ff8a39f2130987af557cc63c03701c2b822f0b9c88 -->
+<!-- microi-progressive:chunk id=microi-ui-001 sha256=33d0fbc900090983a0e5959e10f611a3ebb3b9b2c0dc1d13ce7569cfc4701211 -->
 ## 内置设计模式
 
 当需求只说“主流、高级、好看”时，先为页面确定一种主模式，再开始选组件和写样式：
@@ -53,7 +53,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - [原创模式案例](../ui-design/assets/pattern-showcase/index.html) 只用于理解结构、状态和视觉差异，业务项目应替换为自己的信息架构和合法资产。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-002 sha256=cc3389777d88e0dfa5f83cdae60fbe5e23605525cf7ad95a28a41b9c71f8863c -->
+<!-- microi-progressive:chunk id=microi-ui-002 sha256=37946ecc4b9c4cdca0be4279d6538070cbc9126d9d17305aaaddb0f0806d2fdc -->
 ## 源码结构
 
 - `Microi.UI/src/theme/tokens.css`：设计变量、色板、圆角、阴影、动效、移动端场景变量。
@@ -63,7 +63,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - `Microi.UI/src/uniapp`：uni-app Vue 3 组件。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-003 sha256=749502e10b376884c9f2038fe2e0e385eab8f72646ce1af7daf5c18161c87a79 -->
+<!-- microi-progressive:chunk id=microi-ui-003 sha256=102a394c92631d141e4d3eebcaa1994fc6afca07f7f8d5fb65e59fb2c4ccd63c -->
 ## 默认要求
 
 - **禁止弧形包边**：Tab、卡片、导航、提示条不使用随容器圆角弯曲的强调色侧边框。默认无侧框；需要选中侧标时使用独立的直竖线，与上下边缘留白，不能沿圆角包住上下边缘。中性容器边框与直线端点小圆角不受影响；完整规则见 `../ui-design/SKILL.md`。
@@ -75,7 +75,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 应用启动时调用 `initMciDesign()`，或提供等效的项目级主题服务。
 - 支持 `theme: light | dark`、`palette: black | white | red | orange | yellow | green | cyan | blue | purple`、`shape: rounded | flat`、`motion: full | reduced`。
 - Microi.UI 页面或嵌入式界面区域使用 `.mci-page` 或 `[data-mci-ui-root]` 包裹。
-- 使用 `MciPage` 作为页面壳。移动端客户/员工/会员页面通常应使用 `premium`。
+- 使用 `MciPage` 或满足同一主题/宿主契约的项目级页面壳。移动端客户/员工/会员页面只有适合其任务或用户明确选择时才使用 `premium`，名称不代表默认大字、大圆角或大间距；PC 数据工作台使用紧凑操作模式，不继承 premium 的大标题、装饰和留白。
 - 业务页面不要硬编码颜色、阴影、圆角、渐变或安全区间距。使用 `--mci-*` 变量或 `mci-*` 类。
 - 只允许使用 `mci-` 前缀的公开共享类。不要引入外部 UI 库名称、复制来的类名，或 `.card`、`.list`、`button {}` 这类泛化全局选择器。
 - 如果某个界面模式出现在两个及以上页面中，要抽取成 Microi.UI 组件或项目级 `mci-*` 封装。
@@ -87,10 +87,10 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 页面安全区验收以 `pages.json` 全路由为清单，至少覆盖 iPhone、Android 和微信开发者工具；首页、详情、表单、底部弹层及 fixed 操作栏必须全部通过。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-004 sha256=e40239e4859edb17b2c0bb2bc39009692c3a1207d59b3dd11a983130aede75c2 -->
+<!-- microi-progressive:chunk id=microi-ui-004 sha256=9a12f14587d90978ca676034d65422b7d63dd804c0120164a8e23be957937d64 -->
 ## 组件选择
 
-- `MciPage`：页面壳、安全区、动效、高品质移动端背景。
+- `MciPage`：页面壳、安全区与模式边界；数据工作台保留满宽和紧凑密度，移动展示模式按任务启用背景/动效。
 - `MciHeroPanel`：带品牌感的首屏/状态面板。
 - `MciBottomNav`：自定义底部导航，支持图标、角标、激活态和可选凸起中间项。
 - `MciButton`：主按钮、朴素按钮、金色按钮、冷色按钮、幽灵按钮。
@@ -121,7 +121,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 可点击整卡必须有 hover/focus/pressed、键盘 Enter/Space、可见焦点与内部控件事件隔离；骨架屏和最终卡片结构等高。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-005 sha256=7cd46e4c2b14511700c0c30b449ceff038c029f451e03b7963892354c548ad11 -->
+<!-- microi-progressive:chunk id=microi-ui-005 sha256=f46f6672b60d4faad4a0fc501036bcb7b9d04545952ad8acb716668aac699454 -->
 ## 高品质移动端视觉标准
 
 移动端应用必须像经过打磨的产品，而不是把后台表单硬塞进手机视口。

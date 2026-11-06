@@ -14,7 +14,7 @@
       </view>
 
       <view class="section-band">
-        <view class="section-heading"><view></view><text>服务汇总</text><text class="section-heading__hint">选填</text></view>
+        <view class="section-heading"><view></view><text>{{ isFollowUpTask ? '跟进记录' : '服务汇总' }}</text><text class="section-heading__hint">{{ isFollowUpTask ? '必填' : '选填' }}</text></view>
         <view v-if="isPaymentTask" class="amount-row"><text>服务费用</text><view><text>¥</text><input v-model="form.amount" type="digit" placeholder="0.00" /></view></view>
         <textarea v-model="form.result" class="result-textarea" maxlength="1500" placeholder="请填写现场处理过程、结果及后续建议" /><view class="word-count"><text>{{ form.result.length }}/1500</text></view>
       </view>
@@ -32,12 +32,22 @@
 
       <view v-if="isFollowUpTask" class="section-band follow-up-section">
         <view class="section-heading"><view></view><text>回访信息</text></view>
-        <view class="form-row"><text>跟进方式</text>
+        <view class="form-row"><text>跟进方式 *</text>
           <picker class="follow-type-picker" mode="selector" :range="followTypeOptions" range-key="Value" :value="Math.max(0, followTypeIndex)" :disabled="followTypeLoading || !followTypeOptions.length" @change="selectFollowType">
             <view class="follow-type-value" :class="{ placeholder: !form.followType }"><text>{{ followTypeLoading ? '加载中…' : selectedFollowType ? selectedFollowType.Value : form.followType || '请选择跟进方式' }}</text><text class="follow-type-arrow">›</text></view>
           </picker>
         </view>
         <view v-if="followTypeError" class="follow-type-error" @tap="loadFollowTypeOptions"><text>{{ followTypeError }}，点击重试</text></view>
+        <view class="form-row"><text>跟进时间 *</text><view class="follow-time-controls">
+          <picker mode="date" :value="form.followDate" @change="form.followDate=$event.detail.value"><text>{{ form.followDate || '选择日期' }}</text></picker>
+          <picker mode="time" :value="form.followTime" @change="form.followTime=$event.detail.value"><text>{{ form.followTime || '选择时间' }}</text></picker>
+        </view></view>
+        <view class="form-row"><text>下次跟进时间</text><view class="follow-time-controls">
+          <picker mode="date" :value="form.nextDate" @change="form.nextDate=$event.detail.value"><text>{{ form.nextDate || '选择日期' }}</text></picker>
+          <picker mode="time" :value="form.nextTime" @change="form.nextTime=$event.detail.value"><text>{{ form.nextTime || '选择时间' }}</text></picker>
+          <text v-if="form.nextDate || form.nextTime" @tap="form.nextDate='';form.nextTime=''">清除</text>
+        </view></view>
+        <view class="follow-sync-note"><text>跟进人：{{ task.ShouhouRY || '当前任务负责人' }}。完成后同步到客户跟进记录，类型为“回访任务”。</text></view>
       </view>
 
       <view class="quality-note"><view></view><text>{{ requiresDeviceTasks ? '提交前系统会再次检查所有设备任务。' : '' }}提交成功后进入商家验收，失败时当前内容会自动保留为草稿。</text></view>
@@ -64,7 +74,7 @@ export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/task-feedback') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/task-feedback') },
   mixins:[themeMixin],
-  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',result:'',photos:'[]',videos:'[]',followType:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,draftRestored:false,draftSavedAt:0,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
+  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,draftRestored:false,draftSavedAt:0,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
   computed:{
     // 与后台售后表单 VisibleFunc 一致；未知类型保留设备流程，不能因无设备就误判任务类型。
     requiresDeviceTasks(){return !['回访','收款'].includes(this.taskType)},
@@ -96,6 +106,11 @@ export default {
         this.form.photos=this.task.JieguoTP||'[]'
         this.form.videos=this.task.ShipinSC||'[]'
         this.form.followType=this.task.GenjinFS||''
+        // 使用本地业务时间初始化，草稿随后覆盖；不自动选择跟进方式。
+        const now=new Date(),pad=value=>String(value).padStart(2,'0')
+        const saved=this.task.GenjinSJ||`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+        this.form.followDate=saved.slice(0,10);this.form.followTime=saved.slice(11,16)
+        this.form.nextDate=String(this.task.XiaciGJRQ||'').slice(0,10);this.form.nextTime=String(this.task.XiaciGJRQ||'').slice(11,16)
         const draft=readTaskDraft(`finish:${this.taskId}`)
         if(draft&&draft.savedAt){this.form={...this.form,...(draft.form||{})};this.draftRestored=true;this.draftSavedAt=draft.savedAt}
       }catch(error){uni.showToast({title:error.message||'任务加载失败',icon:'none'})}finally{this.loading=false}
@@ -153,10 +168,15 @@ export default {
       if(this.submitting)return
       if(this.requiresDeviceTasks){await this.loadDevices(true);if(!this.devicesCompleted){uni.showModal({title:'设备任务未完成',content:`还有 ${this.devices.length-this.completedDeviceCount} 台设备未完成，请先逐台处理。`,showCancel:false});return}}
       if(this.isFollowUpTask&&this.form.followType&&!this.selectedFollowType){uni.showToast({title:'请从下拉列表重新选择跟进方式',icon:'none'});return}
+      if(this.isFollowUpTask){
+        const message=!String(this.form.result||'').trim()?'请填写跟进记录':!this.selectedFollowType?'请选择跟进方式':!this.form.followDate||!this.form.followTime?'请选择跟进时间':(this.form.nextDate||this.form.nextTime)&&(!this.form.nextDate||!this.form.nextTime)?'请完整填写下次跟进时间':''
+        if(message){uni.showToast({title:message,icon:'none'});return}
+        if(this.form.nextDate&&`${this.form.nextDate} ${this.form.nextTime}`<`${this.form.followDate} ${this.form.followTime}`){uni.showToast({title:'下次跟进时间不能早于跟进时间',icon:'none'});return}
+      }
       const values={Jieguo:String(this.form.result||'').trim(),JieguoTP:this.form.photos||'[]',ShipinSC:this.form.videos||'[]'}
       // 隐藏字段不参与提交，防止旧草稿把非收款任务的应收金额或原跟进方式覆盖为空。
       if(this.isPaymentTask)values.ShouhouFY=Number(this.form.amount||0)
-      if(this.isFollowUpTask){values.GenjinFS=this.selectedFollowType?this.selectedFollowType.Value:'';values.GenjinFSZ=this.selectedFollowType?this.selectedFollowType.Key:'';values.Neirong=this.task.content}
+      if(this.isFollowUpTask){values.GenjinFS=this.selectedFollowType.Value;values.GenjinFSZ=this.selectedFollowType.Key;values.GenjinSJ=`${this.form.followDate} ${this.form.followTime}:00`;values.XiaciGJRQ=this.form.nextDate?`${this.form.nextDate} ${this.form.nextTime}:00`:''}
       this.submitting=true;uni.showLoading({title:'正在提交',mask:true})
       try{await runTaskAction('finish',this.task,values);removeTaskDraft(`finish:${this.taskId}`);const channel=this.getOpenerEventChannel&&this.getOpenerEventChannel();if(channel&&channel.emit)channel.emit('taskFinished',{taskId:this.taskId});uni.showToast({title:'服务已提交验收',icon:'success'});setTimeout(()=>this.goBack(),700)}catch(error){this.saveDraft(false);uni.showToast({title:error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
     },
@@ -166,6 +186,7 @@ export default {
 </script>
 
 <style scoped>
+.follow-time-controls{display:flex;align-items:center;justify-content:flex-end;gap:16rpx;flex-wrap:wrap;color:#294b57;font-size:23rpx}.follow-time-controls picker{padding:14rpx 0}.follow-time-controls>text{color:#087da8;font-size:20rpx}.follow-sync-note{padding:12rpx 0 22rpx;color:#70858d;font-size:21rpx;line-height:1.6}
 .follow-type-picker{min-width:0}.follow-type-value{display:flex;align-items:center;justify-content:flex-end;gap:14rpx;min-height:82rpx;color:#294b57;font-size:23rpx}.follow-type-value.placeholder{color:#8a9ba2}.follow-type-arrow{color:#9babb1;font-size:30rpx}.follow-type-error{padding:0 0 18rpx;color:#b66a25;font-size:21rpx;line-height:1.5}
 .feedback-page{height:100vh;overflow:hidden}.draft-action{min-width:74rpx;height:58rpx;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#087da8;font-size:21rpx;font-weight:650;transition:background .16s ease}.draft-action--pressed{background:#edf7fa}.feedback-scroll{height:calc(100vh - var(--mci-safe-top) - 92rpx - 112rpx - var(--mci-safe-bottom))}.draft-tip{min-height:72rpx;display:flex;align-items:center;justify-content:space-between;padding:9rpx 23rpx;color:#76591d;background:#fff8e7;box-sizing:border-box}.draft-tip>view:first-child text{display:block}.draft-tip>view:first-child text:first-child{font-size:22rpx;font-weight:650}.draft-tip>view:first-child text:last-child{margin-top:3rpx;font-size:18rpx;opacity:.72}.draft-tip>view:last-child{padding:12rpx;color:#a25920;font-size:20rpx}.summary-band{display:grid;grid-template-columns:68rpx minmax(0,1fr) auto;gap:15rpx;align-items:center;padding:25rpx 24rpx;color:#fff;background:#063b5c}.summary-band image{width:58rpx;height:58rpx;padding:7rpx;border-radius:8px;background:#fff;box-sizing:border-box}.summary-band>view{min-width:0}.summary-band>view text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.summary-band>view text:first-child{font-size:29rpx;font-weight:750}.summary-band>view text:last-child{margin-top:5rpx;color:rgba(255,255,255,.66);font-size:20rpx}.summary-band>text{padding:7rpx 11rpx;border-radius:6px;background:rgba(255,255,255,.15);font-size:20rpx}.section-band{margin-top:14rpx;padding:0 24rpx;background:#fff}.section-heading{min-height:82rpx;display:flex;align-items:center;border-bottom:1px solid #edf2f4;color:#244954;font-size:27rpx;font-weight:700}.section-heading>view{width:7rpx;height:28rpx;margin-right:13rpx;border-radius:3rpx;background:#e54625}.section-heading__hint{flex:1;color:#86989f;font-size:19rpx;font-weight:400;text-align:right}.section-heading__required{margin-left:8rpx;color:#d2463f;font-size:19rpx;font-weight:500}.device-row{min-height:96rpx;display:grid;grid-template-columns:48rpx minmax(0,1fr) auto 24rpx;gap:12rpx;align-items:center;border-bottom:1px solid #edf2f4;transition:background .16s ease}.device-row--pressed{background:#f0f7f9}.device-row image{width:42rpx;height:42rpx}.device-row>view{min-width:0}.device-row>view text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-row>view text:first-child{color:#294b57;font-size:23rpx;font-weight:650}.device-row>view text:last-child{margin-top:5rpx;color:#899ba2;font-size:19rpx}.device-row>text:nth-child(3){padding:6rpx 9rpx;border-radius:5px;color:#b16a18;background:#fff1df;font-size:18rpx}.device-row>text:nth-child(3).complete{color:#147351;background:#e9f7f1}.device-row>text:last-child{color:#9babb1;font-size:30rpx}.device-empty{padding:25rpx 0;color:#81949c;font-size:22rpx;line-height:1.55}.amount-row{min-height:82rpx;display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;border-bottom:1px solid #edf2f4}.amount-row>text{color:#607983;font-size:23rpx}.amount-row>view{display:flex;align-items:center;justify-content:flex-end}.amount-row>view>text{color:#e54625;font-size:25rpx}.amount-row input{width:230rpx;height:70rpx;font-size:25rpx;text-align:right}.result-textarea{width:100%;height:220rpx;padding:19rpx 2rpx 4rpx;box-sizing:border-box;color:#294b57;font-size:24rpx;line-height:1.65}.word-count{padding-bottom:15rpx;color:#9aa9af;font-size:19rpx;text-align:right}.upload-block{padding:20rpx 0}.watermark-command{min-height:75rpx;display:grid;grid-template-columns:42rpx minmax(0,1fr) 24rpx;gap:12rpx;align-items:center;border-top:1px solid #edf2f4;color:#466570;font-size:22rpx;transition:background .16s ease}.watermark-command image{width:37rpx;height:37rpx}.watermark-command>text:last-child{color:#9babb1;font-size:30rpx}.watermark-command--pressed{background:#f1f7f9}.form-row{min-height:82rpx;display:grid;grid-template-columns:160rpx minmax(0,1fr);align-items:center}.form-row>text{color:#607983;font-size:23rpx}.form-row input{height:70rpx;color:#294b57;font-size:23rpx;text-align:right}.quality-note{display:flex;gap:12rpx;margin:18rpx 24rpx 0;padding:18rpx;color:#59747e;background:#eaf5f8;font-size:21rpx;line-height:1.6}.quality-note>view{flex:none;width:6rpx;border-radius:3rpx;background:#087da8}.safe-space{height:34rpx}.bottom-bar{position:fixed;right:0;bottom:0;left:0;z-index:30;display:grid;grid-template-columns:.8fr 1.2fr;gap:13rpx;padding:15rpx 21rpx calc(15rpx + var(--mci-safe-bottom));border-top:1px solid #e3ebee;background:rgba(255,255,255,.97)}.bottom-button{height:82rpx;border-radius:7px;font-size:25rpx;font-weight:700;line-height:82rpx;text-align:center;transition:transform .16s ease}.bottom-button--plain{color:#496671;background:#edf3f5}.bottom-button--primary{color:#fff;background:#e54625}.bottom-button.disabled{opacity:.58}.bottom-button--pressed{transform:scale(.98)}@media(prefers-reduced-motion:reduce){.device-row,.bottom-button,.watermark-command{transition:none}}
 .private-media-notice{margin:14rpx 24rpx 0;padding:16rpx 18rpx;border:1rpx solid #f0d9b5;border-radius:6px;color:#8b6428;background:#fff9ec;font-size:20rpx;line-height:1.55}

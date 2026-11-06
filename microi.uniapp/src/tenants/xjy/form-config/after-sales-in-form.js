@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.0.4
+ * Version: v1.0.7
  * Function:
- * - 保留售后任务原初始化；使用姓名选择框联动隐藏客服 ID 和电话，详情只展示姓名，已保存任务仍通过转交客服变更。
+ * - 保留售后初始化和人员权限；回访展示跟进时间，待服务阶段编辑时要求内容、方式和跟进时间，不阻断指派新增。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -37,6 +37,14 @@ window.VisibleFunc = function(){
   var isShouKuan = V8.Form.Leixing == '收款';
   var isHuiFang = V8.Form.Leixing == '回访';
   var isFormAdd = V8.FormMode == "Add";
+  var requiresFollowup = isHuiFang && !isFormAdd && Number(V8.Form.ZhuangtaiZ) === 2;
+  // 回访完成与跟进同步共用核心字段，新增指派时尚未服务，不要求提前填写结果。
+  V8.FieldSet('GenjinSJ', 'Visible', isHuiFang && !isFormAdd);
+  V8.FieldSet('XiaciGJRQ', 'Visible', isHuiFang && !isFormAdd);
+  V8.FieldSet('GenjinFS', 'Visible', isHuiFang);
+  V8.FieldSet('GenjinFS', 'Required', requiresFollowup);
+  V8.FieldSet('GenjinSJ', 'Required', requiresFollowup);
+  V8.FieldSet('Jieguo', 'Required', requiresFollowup);
 
   if(V8.Form.ShifouZQXSH){
     V8.FieldSet('ShangpinMC', 'Visible', false);

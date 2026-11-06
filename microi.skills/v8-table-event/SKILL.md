@@ -1,6 +1,6 @@
 ---
 name: v8-table-event
-description: Microi V8 表单事件开发。用于编写 InFormV8、SubmitFormV8、SubmitBeforeServerV8、SubmitAfterServerV8、OutFormV8、DataFilterV8 和事务感知事件。
+description: Microi V8 表单事件开发。用于表单进入/提交/数据处理，以及日志、评论、数据版本各四阶段写入事件的源码发现、事务、幂等回执和验收。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -51,7 +51,7 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 | `DataFilterV8.js` | **后端** | `DataFilter` | 获取列表/表单数据后 | 每行数据加工、脱敏、补充字段 |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-table-event-002 sha256=230de68b48d85dd28ec5667bb46953305b41d34d376cf3eb5f223d63fb463837 -->
+<!-- microi-progressive:chunk id=v8-table-event-002 sha256=470d1827cce01a45e424639cc7273c7b838c8e158f125bff524466393c1e4b41 -->
 ## 事件触发规则
 
 - 后端 V8 事件 / 接口引擎中调用 `V8.FormEngine` 增删改 → **不触发**表单 V8 事件
@@ -59,6 +59,55 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 - Postman 等直接调用接口 → 前端事件**不执行**，后端事件**仍执行**
 - 服务器端提交前/后 V8 事件在**同一事务**中执行
 - `diy_table.V8Limit` 是表后端提交前、提交后和数据处理 V8 的正向开关：缺失、`null`、`0/false` 均不设置 Jint 单次超时、语句、函数递归和累计分配预算，只有 `1/true` 才启用这些限制。旧 `V8Unlimited` 仅在新字段不存在时反向推断，新的 MCP、Manifest 和应用资源只写 `V8Limit`。进程常驻内存、取消、并发、接口嵌套深度、权限和数据库保护始终生效。
+
+### 日志、评论、数据版本的 12 个写入事件
+
+事件仍是顶层 `diy_table` 属性，不属于 `sys_menu`、字段 Config 或临时接口。
+`microi_list_events/get_event_code/save_event_code` 与 Manifest `events[]` 使用相同名称。
+`V8.EventName` 等于属性名去掉末尾 `V8`。
+
+| 属性/EventType | 中文名称 |
+|---|---|
+| `DataLogBeforeClientV8` | 前端数据日志写入前V8事件 |
+| `DataLogBeforeServerV8` | 后端数据日志写入前V8事件 |
+| `DataLogAfterServerV8` | 后端数据日志写入后V8事件 |
+| `DataLogAfterClientV8` | 前端数据日志写入后V8事件 |
+| `DataCommentBeforeClientV8` | 前端数据评论写入前V8事件 |
+| `DataCommentBeforeServerV8` | 后端数据评论写入前V8事件 |
+| `DataCommentAfterServerV8` | 后端数据评论写入后V8事件 |
+| `DataCommentAfterClientV8` | 前端数据评论写入后V8事件 |
+| `DataVersionBeforeClientV8` | 前端数据版本写入前V8事件 |
+| `DataVersionBeforeServerV8` | 后端数据版本写入前V8事件 |
+| `DataVersionAfterServerV8` | 后端数据版本写入后V8事件 |
+| `DataVersionAfterClientV8` | 前端数据版本写入后V8事件 |
+
+顺序为前端 BeforeClient → 后端 BeforeServer → 写活动 → 后端 AfterServer → 提交 → 前端 AfterClient。
+仅该类功能启用、且该类四事件至少一项非空时启用新原子管线；全空保持存量日志/版本流程，
+不得据此声称旧异步流程也具有新事务保证。无浏览器调用只执行两个后端阶段，读取、计数、
+预览不触发。后端任一失败或异常向外传播并回滚父事务；跨不同 writer/辅助库无法共享事务时
+必须拒绝并回滚，不能静默拆成两个事务。AfterServer 仍在提交前。
+
+- `V8.Form` 是活动行的白名单增量，不是父业务整行；`V8.OldForm` 为适用的旧活动或空。
+  `V8.Activity={Kind,Action,ParentTableId,ParentTableName,ParentRecordId,RequestId}`；
+  `V8.Param` 只含 Activity 与 Form 的副本。
+- 后端 `TableModel` 是权威父表，`CurrentUser` 来自真实会话，`DbTrans` 共享父事务。
+  不信任前端传来的表模型、后端脚本、用户或绕过标志，不向普通客户端返回六个 Server 事件源码。
+- 客户端 `_ActivityData` 只允许 `DataLog.Title`、`DataVersion.Remark`。评论的 Content /
+  ParentCommentId 与日志 `_DataLog` 继续按既有入口传递。Version.Data 必须由服务器实际行重建，
+  客户端提交前只能预览和校验，不能替换审计快照。
+- `DataAppend.RecordActivities` 仅包含实际新写活动的类型、动作、Id 等元数据，不含内容或代码；
+  无差异、无操作、幂等重放不触发 AfterClient。客户端提交后拿到的是本地合法草稿、回执元数据
+  和正常 Result，不是数据库最终权威快照；前端失败不能撤销已提交记录，也不能诱导自动重放。
+- 通过标准保存工具维护版本头、回读代码并确认 `mic_data_version`；父行/菜单/活动权限、
+  幂等、事件防递归与租户隔离仍需同时满足。
+- 清空事件必须真正保存空字符串，不补一段只有版本头的空脚本，否则仍会被视为已配置事件。
+  清空动作仍由原代码版本链记录；本地空代码不生成事件文件。
+- 新评论管线在事件加工前，由服务器对规范化原始 Content + ParentCommentId 计算
+  `diy_comment.RequestHash`（varchar(64)、可空、隐藏只读），与 RequestId 一起核验重试；
+  BeforeServer 修改 Content 不改变原请求摘要。客户端和事件不能提交或覆盖该摘要。
+  老记录摘要为空时沿用原内容/父评论匹配；新评论事件启用而缺少物理摘要列时必须明确提示升级，
+  不得静默退化或使用临时修复接口。
+
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=v8-table-event-003 sha256=271cf2359a152663040ed31ecc2289836df4d32d0fc9c47735dffbf9b59b9837 -->

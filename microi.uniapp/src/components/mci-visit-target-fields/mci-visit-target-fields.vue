@@ -19,7 +19,7 @@
       </view>
     </view>
     <view class="visit-target-fields__field">
-      <view class="visit-target-fields__heading"><text>拜访对象</text></view>
+      <view class="visit-target-fields__heading visit-target-fields__heading--actions"><text>拜访对象</text><slot name="target-label-actions" /></view>
       <view class="visit-target-fields__target" :class="{ 'visit-target-fields__control--active': targetOpen }" @tap.stop>
         <mci-visit-target-combobox ref="targetCombobox" :model-value="targetName" :selected-id="targetId" :readonly="readonly"
           :module-key="moduleKey" :target-type="targetType" :query-scope="queryScope"
@@ -113,6 +113,7 @@ export default {
 .visit-target-fields__field { position: relative; padding: 22rpx 0; }
 .visit-target-fields__field + .visit-target-fields__field { border-top: 1rpx solid #edf2f4; }
 .visit-target-fields__heading { margin-bottom: 14rpx; color: #17313b; font-size: 26rpx; font-weight: 600; }
+.visit-target-fields__heading--actions { display: flex; align-items: center; justify-content: space-between; }
 .visit-target-fields__type { position: relative; width: 100%; }
 .visit-target-fields__target { position: relative; }
 .visit-target-fields__control--active { z-index: 30; }
