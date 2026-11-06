@@ -59,15 +59,23 @@
         <view v-if="workspaceNotices.length" class="workspace-notices">
           <text class="workspace-notices__heading">服务提醒</text>
           <view class="workspace-notices__grid">
-            <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" :class="{ 'workspace-notice--warning': notice.tone === 'warning' }" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
-              <text class="workspace-notice__title">{{ notice.title }}</text>
-              <view v-if="notice.metrics && notice.metrics.length" class="workspace-notice__metrics">
-                <view v-for="metric in notice.metrics" :key="metric.label" class="workspace-notice__metric">
-                  <text class="workspace-notice__value" :class="{ 'workspace-notice__value--zero': metric.value === 0 }">{{ compactNumber(metric.value) }}</text>
-                  <text class="workspace-notice__label">{{ metric.label }}</text>
-                </view>
+            <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" :class="{ 'workspace-notice--warning': notice.tone === 'warning', 'workspace-notice--single': workspaceNotices.length === 1 }" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
+              <view v-if="workspaceNotices.length === 1" class="workspace-notice__total">
+                <text class="workspace-notice__count">{{ compactNumber(notice.count) }}</text>
+                <text class="workspace-notice__unit">待处理</text>
               </view>
-              <text v-else class="workspace-notice__detail">{{ notice.detail }}</text>
+              <view class="workspace-notice__body">
+                <text class="workspace-notice__title">{{ notice.title }}</text>
+                <text v-if="workspaceNotices.length === 1 && notice.detail" class="workspace-notice__detail">{{ notice.detail }}</text>
+                <view v-else-if="notice.metrics && notice.metrics.length" class="workspace-notice__metrics">
+                  <view v-for="metric in notice.metrics" :key="metric.label" class="workspace-notice__metric">
+                    <text class="workspace-notice__value" :class="{ 'workspace-notice__value--zero': metric.value === 0 }">{{ compactNumber(metric.value) }}</text>
+                    <text class="workspace-notice__label">{{ metric.label }}</text>
+                  </view>
+                </view>
+                <text v-else class="workspace-notice__detail">{{ notice.detail }}</text>
+              </view>
+              <text v-if="workspaceNotices.length === 1" class="workspace-notice__arrow" aria-hidden="true">›</text>
             </view>
           </view>
         </view>
@@ -540,6 +548,7 @@ export default {
   text-align: center;
 }
 .workspace-notice.workspace-notice--warning { --notice-color: var(--mci-warning-text, #ad5708); }
+.workspace-notice__body { min-width: 0; max-width: 100%; }
 .workspace-notice__title { display: block; max-width: 100%; font-size: 28rpx; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .workspace-notice__metrics { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4rpx 18rpx; max-width: 100%; margin-top: 8rpx; }
 .workspace-notice__metric { display: flex; align-items: baseline; justify-content: center; gap: 6rpx; white-space: nowrap; }
@@ -547,6 +556,22 @@ export default {
 .workspace-notice__value--zero, .workspace-notice__label { color: var(--mci-text-secondary, #667981); }
 .workspace-notice__label { font-size: 22rpx; line-height: 1.4; }
 .workspace-notice__detail { display: block; max-width: 100%; margin-top: 8rpx; color: var(--mci-text-secondary, #667981); font-size: 22rpx; line-height: 1.5; overflow-wrap: anywhere; }
+.workspace-notice--single {
+  position: relative;
+  flex-direction: row;
+  gap: 18rpx;
+  min-height: 124rpx;
+  padding: 20rpx 24rpx;
+  text-align: left;
+}
+.workspace-notice--single::before { content: ''; position: absolute; left: 0; top: 22rpx; bottom: 22rpx; width: 4rpx; border-radius: 2rpx; background: var(--notice-color); pointer-events: none; }
+.workspace-notice__total { flex: 0 0 64rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--notice-color); text-align: center; }
+.workspace-notice__count { font-size: 36rpx; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.workspace-notice__unit { margin-top: 4rpx; font-size: 20rpx; line-height: 1.4; }
+.workspace-notice--single .workspace-notice__body { flex: 1; }
+.workspace-notice--single .workspace-notice__detail { margin-top: 2rpx; }
+.workspace-notice--single .workspace-notice__metrics { justify-content: flex-start; margin-top: 2rpx; }
+.workspace-notice__arrow { flex-shrink: 0; color: var(--mci-text-secondary, #667981); font-size: 32rpx; line-height: 1; }
 .home-page {
   height: 100vh;
   overflow: hidden;
