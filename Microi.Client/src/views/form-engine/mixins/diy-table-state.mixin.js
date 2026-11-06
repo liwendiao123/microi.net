@@ -132,6 +132,14 @@ export default {
         _IsTableChild() {
             return !this.DiyCommon.IsNull(this.TableChildTableId);
         },
+        CanAddInCurrentTableContext() {
+            if (this.TableChildField?.Readonly) return false;
+            if (!this._IsTableChild && !this.TableChildAuth) return true;
+            const mode = this.TableChildFormMode || this.TableChildAuth?.ParentFormMode || '';
+            if (mode === 'View') return false;
+            // 明确的委托上下文和后端保持同一父表写模式；旧独立菜单继续按自身权限。
+            return !this.TableChildAuth || ['Edit', 'Update', 'Add', 'Insert'].includes(mode);
+        },
         // 🔥 性能优化：表格懒渲染窗口
         // 大分页(如每页200条)时首屏只渲染前 _lazyRenderInitial 行，
         // 用户滚动到底部前 _lazyRenderBottomGap 像素时再追加 _lazyRenderStep 行。

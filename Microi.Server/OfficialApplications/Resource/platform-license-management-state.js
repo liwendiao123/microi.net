@@ -1,6 +1,12 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
- * 【重要】SaaS引擎托管接口；官方更新会恢复源码。个性化逻辑请放在独立租户接口。
+ * 【极重要：这是官方应用托管接口，禁止直接承载个性化代码】
+ * 所属官方应用：SaaS引擎
+ * ApiEngineKey：platform-license-management-state
+ * 从可信吾码官方应用源安装、更新或重新安装“SaaS引擎”，都会以官方源码恢复此 Managed 接口。
+ * 强烈建议仅修改该应用声明的 CreateIfMissing 个性化 Hook；若当前阶段没有 Hook，
+ * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
+
 /* V8 ApiEngine | ApiEngineKey: platform-license-management-state | Version: v1.0.0 */
 // /api/License/GetManagementState 与现代 Key 使用同一实现。这里只读，不执行授权写入。
 if (!V8.CurrentUser || !V8.CurrentUser.Id) return { Code: 1001, Msg: '请先登录后查看授权信息。' };

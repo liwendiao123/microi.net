@@ -127,8 +127,28 @@ export default {
                 if (!self.DiyCommon.IsNull(self.CurrentDiyTableModel.ApiReplace) && !self.DiyCommon.IsNull(self.CurrentDiyTableModel.ApiReplace.Delete)) {
                     url = self.DiyCommon.RepalceUrlKey(self.CurrentDiyTableModel.ApiReplace.Delete);
                 }
+                var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Delete', rowId: rowModel.Id, formData: rowModel });
+                var pendingDeletes = self._RecordActivityDeletes || (self._RecordActivityDeletes = new Set());
+                var deleteKey = JSON.stringify([self.TableId, rowModel.Id]);
+                if (pendingDeletes.has(deleteKey)) return;
+                pendingDeletes.add(deleteKey);
+                if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                    var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                    if (Number(activityBefore.Code) !== 1) {
+                        pendingDeletes.delete(deleteKey);
+                        if (activityPlan.current() && activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                        return;
+                    }
+                    try { self.ApplyRecordActivityDrafts(activityPlan, param); }
+                    catch (error) { pendingDeletes.delete(deleteKey); self.DiyCommon.Tips(error.message, false); return; }
+                }
+                if (activityPlan && !activityPlan.current()) { pendingDeletes.delete(deleteKey); return; }
                 self.DiyCommon.Post(url, param, async function (result) {
+                    try {
+                    if (activityPlan && !activityPlan.current()) return;
                     if (self.DiyCommon.Result(result)) {
+                        if (activityPlan) await self.RunRecordActivityAfter(activityPlan, result);
+                        if (activityPlan && !activityPlan.current()) return;
                         await self.FormOutAction("Delete", "Delete", rowModel.Id, null, rowModel);
                         self.DiyCommon.Tips(self.$t("Msg.Success"));
 
@@ -143,7 +163,8 @@ export default {
                         self.GetDiyTableRow();
                         self.$emit("CallbackGetDiyTableRow", {});
                     }
-                });
+                    } finally { pendingDeletes.delete(deleteKey); }
+                }, function () { pendingDeletes.delete(deleteKey); });
             });
         },
         // ========== 回调函数 ==========
@@ -207,7 +228,7 @@ export default {
             self.$emit("CallbackGetDiyTableRow", param || {});
         },
         // ========== 提交评论（diy-table.vue有此功能）==========
-        SubmitComment() {
+        async SubmitComment() {
             var self = this;
             if (self.BtnLoading) return;
             if (self.FormRelatedCounts?.DataCommentUnavailableReason) {
@@ -235,18 +256,38 @@ export default {
             }
             self.BtnLoading = true;
             var recordIdentity = self.GetFormRelatedIdentity?.() ?? JSON.stringify([self.TableId, self.TableRowId, self.SysMenuId]);
+            var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Comment', rowId: self.TableRowId,
+                comment: { Content: submitData.Content, ParentCommentId: submitData.ParentCommentId || '' }, requestId: submitData.RequestId });
+            if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                if (Number(activityBefore.Code) !== 1) {
+                    if (activityPlan.current()) {
+                        self.BtnLoading = false;
+                        if (activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                    }
+                    return;
+                }
+                try { self.ApplyRecordActivityDrafts(activityPlan, submitData); }
+                catch (error) { self.BtnLoading = false; self.DiyCommon.Tips(error.message, false); return; }
+            }
+            if (activityPlan && !activityPlan.current()) return;
             self.DiyCommon.Post(
                 "/api/FormEngine/AddFormComment",
                 submitData,
-                function (result) {
+                async function (result) {
                     if (self._isDestroyed || recordIdentity !== (self.GetFormRelatedIdentity?.() ?? JSON.stringify([self.TableId, self.TableRowId, self.SysMenuId]))) return;
+                    if (activityPlan && !activityPlan.current()) return;
                     if (result.Code == 1) {
                         self._CommentSubmission = null;
                         self.CommentContent = "";
                         self.ReplyComment = null;
                         self.GetCommentList();
+                        if (activityPlan) await self.RunRecordActivityAfter(activityPlan, result);
                     } else self.DiyCommon.Tips(result.Msg || "评论提交失败，请稍后重试。", false);
-                    self.BtnLoading = false;
+                    if (!activityPlan || activityPlan.current()) self.BtnLoading = false;
+                },
+                function () {
+                    if (!activityPlan || activityPlan.current()) self.BtnLoading = false;
                 }
             );
         },

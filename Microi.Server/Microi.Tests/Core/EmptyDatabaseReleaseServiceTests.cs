@@ -238,7 +238,7 @@ public sealed class EmptyDatabaseReleaseServiceTests
         Assert.Equal("microi_empty_temp", ReadPrivateConstant("TargetDatabase"));
         Assert.Equal("microi_empty_mysql57.sql", ReadPrivateConstant("SqlFileName"));
         Assert.Equal("/install/", ReadPrivateConstant("PublicObjectDirectory"));
-        Assert.Equal("https://static.itdos.com/install/", ReadPrivateConstant("PublicDownloadBaseUrl"));
+        Assert.Equal("https://file.microi.net/install/", ReadPrivateConstant("PublicDownloadBaseUrl"));
         Assert.Equal(3, ReadPrivateIntConstant("TableOperationMaxAttempts"));
         Assert.Equal(40, ReadPrivateIntConstant("DatabaseCleanupBatchSize"));
         Assert.Equal(120, ReadPrivateIntConstant("DatabaseCleanupCommandTimeoutSeconds"));

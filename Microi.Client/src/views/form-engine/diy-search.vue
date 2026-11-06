@@ -392,13 +392,16 @@
 // 折叠多选还要容纳计数、搜索输入和清除/展开图标；100px 会把首个标签压成 0px。
 .search-field-item :deep(.search-select-control) {
     width: clamp(180px, 14vw, 240px);
-    flex: 0 0 auto;
+    max-width: 100%;
+    flex: 0 1 auto;
+    min-width: 0;
 }
 .search-field-item {
     display: flex;
     flex-direction: column;
     min-width: 0; // 防止内容溢出
-    width: auto;
+    width: max-content;
+    max-width: 100%;
     flex: 0 0 auto;
     display: flex;
     align-items: center;
@@ -418,13 +421,20 @@
 
 .search-input-block {
     display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
     // flex-direction: column;
     gap: 8px;
-    width: 100%;
+    // 标签和控件共同决定搜索项宽度，不能以控件自身宽度作为整项的百分比基准。
+    width: max-content;
+    max-width: 100%;
     min-width: 0; // 防止溢出
 }
 
 .search-input-label {
+    flex: 0 0 auto;
+    max-width: 100%;
+    white-space: nowrap;
     :deep(.el-tag) {
         height: 32px;
         border-radius: 6px;

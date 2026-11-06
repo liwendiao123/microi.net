@@ -1142,10 +1142,7 @@ namespace Microi.net.Api
                 && result.Data != null)
             {
                 var clientMetadata = JObject.FromObject((object)result.Data);
-                clientMetadata.Remove("ServerDataV8");
-                clientMetadata.Remove("SubmitBeforeServerV8");
-                clientMetadata.Remove("SubmitAfterServerV8");
-                result.Data = clientMetadata;
+                result.Data = FormActivityEventMetadata.CreateClientProjection(clientMetadata);
             }
             return Json(result);
         }
@@ -1493,10 +1490,7 @@ namespace Microi.net.Api
                 && result.Data != null)
             {
                 var clientMetadata = JObject.FromObject((object)result.Data);
-                clientMetadata.Remove("ServerDataV8");
-                clientMetadata.Remove("SubmitBeforeServerV8");
-                clientMetadata.Remove("SubmitAfterServerV8");
-                result.Data = clientMetadata;
+                result.Data = FormActivityEventMetadata.CreateClientProjection(clientMetadata);
             }
             return Json(result);
         }

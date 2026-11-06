@@ -15,8 +15,9 @@ function sourceHash(value) {
 test("SaaS engine declares every changed legacy managed-engine baseline", () => {
   const fixtures = {
     admin_get_empty_database_sanitization_sql: {
-      // v1.6.14 完整有效平台快照、默认图标和授权接口闭包；历史兼容基线保持原值。
-      current: "be899285930135dff5539fe9835683f5482b5c1bd50575d34c3010b93def7426",
+      // v1.6.17 正文原样pin；原生包规范化仅移除末尾额外空行，SQL正文与历史38fe0ca相同。
+      // current校验当前交付正文，不是共同基线；BaseHash与兼容历史必须保持原值。
+      current: "79b0acf2eda7685ce99235f7b296cc64bd430545baeaa8434cdf4d0ab98be365",
       base: "e4a57b281874338cea6cf7f324f4eaac766040f9f42ee56ea998f21d23d9471a",
       compatible: [
         "a9fdf1568db3de5401c7d8341adf241e1ffd10a47790934795f17bef37399d80",

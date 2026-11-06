@@ -1025,10 +1025,16 @@ namespace Microi.net
                 }
                 tableId = (string)diyTableModel.Id;
                 tableName = (string)diyTableModel.Name;
+                // Persist the resolved parent identity even when the caller supplied
+                // only TableName or TableId. Package export and metadata readers must
+                // not inherit an absent or conflicting caller-provided parent name.
+                param["TableId"] = tableId;
+                param["TableName"] = tableName;
                 DbTrans trans = _trans == null ? dbSession.BeginTransaction() : _trans;
                 try
                 {
                     DosResult addResult = new DosResult();
+                    DiyTableRowParam nestedFieldAdd = null;
                     if (param["_OnlyCreateField"].Val<bool?>() != true)
                     {
                         JObject model = null;
@@ -1085,7 +1091,7 @@ namespace Microi.net
                         // Client by the controller and still require the database-
                         // verified platform administrator; trusted server calls keep
                         // their JsonIgnore marker. The marker cannot be forged by JSON.
-                        var nestedFieldAdd = new DiyTableRowParam
+                        nestedFieldAdd = new DiyTableRowParam
                         {
                             FormEngineKey = "diy_field",
                             Id = param["Id"].Val<string>(),
@@ -1109,21 +1115,6 @@ namespace Microi.net
                                 sourceBaseParam?._TrustedServerInvocation == true,
                             _RowModel = (JObject)param.DeepClone()
                         };
-                        addResult = await MicroiEngine.FormEngine.AddFormDataAsync(
-                            nestedFieldAdd,
-                            trans);
-                        if (addResult.Code != 1)
-                        {
-                            if (_trans == null)
-                                trans.Rollback();
-                            return addResult;
-                        }
-                        //上面已经调用了 AddFormDataAsync，因此会触发以下代码
-                        // await CacheClear(osClient, null, "diy_field", 
-                        //             FormSubmitType.Add, new JObject()
-                        //             {
-                        //                 ["TableId"] = model.TableId,
-                        //             });
                         #endregion end
                     }
                     if (!fieldType.DosIsNullOrWhiteSpace() && param["_NotAddDbField"].Val<bool?>() != true)
@@ -1148,6 +1139,25 @@ namespace Microi.net
                             if (_trans == null)
                                 trans.Rollback();
                             return addColResult;
+                        }
+                    }
+                    // Physical DDL runs on the target database connection, outside the
+                    // metadata transaction. Inserting diy_field first takes a MySQL
+                    // metadata lock on that same table, so adding an attribute to
+                    // diy_field deadlocks against our own ALTER on another connection.
+                    // Finish DDL before the metadata insert; a failed DDL must not leave
+                    // a committed designer field. Defer nested cache reads until commit.
+                    if (nestedFieldAdd != null)
+                    {
+                        addResult = await MicroiEngine.FormEngine.AddFormDataAsync(
+                            nestedFieldAdd,
+                            trans,
+                            _skipCacheClear: true);
+                        if (addResult.Code != 1)
+                        {
+                            if (_trans == null)
+                                trans.Rollback();
+                            return addResult;
                         }
                     }
                     if (_trans == null)

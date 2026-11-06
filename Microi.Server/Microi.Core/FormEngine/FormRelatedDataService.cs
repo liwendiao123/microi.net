@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Text;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Dos.Common;
+using Dos.ORM;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -106,6 +109,7 @@ namespace Microi.net
             }
 
             var commentAvailable = true;
+            var commentRequestHashAvailable = false;
             const string commentUnavailableReason = "CommentParentTableBindingUnavailable";
             const string commentUnavailableMessage = "评论组件需要升级表单引擎应用以补齐父表归属字段。";
             if (normalizedType == "counts" || normalizedType == "datacomment")
@@ -124,6 +128,7 @@ namespace Microi.net
                 // 新版使用可通过标准建模工具升级的 ParentTableId；已正确绑定 TableId 的旧租户继续兼容。
                 if (!fieldNames.Contains("ParentTableId", StringComparer.OrdinalIgnoreCase)) commentParentField = "TableId";
                 commentAvailable = fieldNames.Contains(commentParentField, StringComparer.OrdinalIgnoreCase);
+                commentRequestHashAvailable = fieldNames.Contains("RequestHash", StringComparer.OrdinalIgnoreCase);
             }
             var append = new JObject
             {
@@ -137,8 +142,21 @@ namespace Microi.net
             }
 
             if (writeComment)
+            {
+                var parentTable = await MicroiEngine.FormEngine.GetDiyTable(parentParam.TableId, osClient, lang);
+                if (parentTable?.Code != 1 || parentTable.Data == null)
+                    return new DosResult(0, null, "无法核验评论功能配置。");
+                var trustedTable = JObject.FromObject((object)parentTable.Data);
+                if (!RecordActivityWriteService.IsEnabled(trustedTable, "DataComment"))
+                    return new DosResult(0, null, "当前表未启用数据评论。");
+                if (RecordActivityWriteService.UsesTransactionalEvents(trustedTable, "DataComment") && !commentRequestHashAvailable)
+                    return new DosResult(0, null, "数据评论事件需要先升级正式表单引擎应用以补齐 RequestHash 字段。");
+                var commentWriteFields = new List<string> { "Id", commentParentField, "TableRowId", "Content", "ParentCommentId", "UserId", "UserName" };
+                if (commentRequestHashAvailable) commentWriteFields.Add("RequestHash");
                 return await WriteCommentAsync(param, parentParam, BuildRelatedParam("diy_comment", "TableRowId",
-                    new List<string> { "Id", commentParentField, "TableRowId", "Content", "ParentCommentId", "UserId", "UserName" }), commentParentField);
+                    commentWriteFields),
+                    commentParentField, trustedTable, JObject.FromObject((object)parentResult.Data));
+            }
 
             // 正文权限独立于父记录读取：实时主库管理员 + 原 Client 管线观察结果。
             // 不重跑任意 V8，也不把当前被掩码/删除/改写的字段升级为历史原文权限。
@@ -238,7 +256,8 @@ namespace Microi.net
             return result;
         }
 
-        private static async Task<object> WriteCommentAsync(JObject request, DiyTableRowParam parent, DiyTableRowParam query, string parentField)
+        private static async Task<object> WriteCommentAsync(JObject request, DiyTableRowParam parent, DiyTableRowParam query,
+            string parentField, JObject trustedTable, JObject parentForm)
         {
             var content = request["Content"].Val<string>()?.Trim();
             var requestId = request["RequestId"].Val<string>();
@@ -250,12 +269,14 @@ namespace Microi.net
                 return new DosResult(0, null, "评论内容不能为空且不超过 20000 字，提交标识必须有效。");
 
             var replyId = request["ParentCommentId"].Val<string>()?.Trim() ?? "";
+            var originalRequestHash = CreateCommentRequestHash(content, replyId);
             var row = new JObject
             {
                 ["Id"] = id.ToString(), [parentField] = parent.TableId, ["TableRowId"] = parent.Id,
                 ["Content"] = content, ["ParentCommentId"] = replyId,
                 ["UserId"] = parent._CurrentUser["Id"], ["UserName"] = parent._CurrentUser["Name"]
             };
+            if (RecordActivityWriteService.UsesTransactionalEvents(trustedTable, "DataComment")) row["RequestHash"] = originalRequestHash;
             async Task<JObject> ReadComment(string commentId)
             {
                 query._Where = new JArray(new JArray(parentField, "=", parent.TableId),
@@ -278,12 +299,34 @@ namespace Microi.net
                 }
                 bool Matches(JObject existing) => existing != null
                     && existing["UserId"].Val<string>() == row["UserId"].Val<string>()
-                    && existing["Content"].Val<string>() == content
-                    && (existing["ParentCommentId"].Val<string>() ?? "") == replyId;
+                    && (string.IsNullOrWhiteSpace(existing["RequestHash"].Val<string>())
+                        ? existing["Content"].Val<string>() == content && (existing["ParentCommentId"].Val<string>() ?? "") == replyId
+                        : string.Equals(existing["RequestHash"].Val<string>(), originalRequestHash, StringComparison.Ordinal));
                 var existing = await ReadComment(id.ToString());
                 if (existing != null) return Matches(existing)
                     ? new DosResult(1, new { Id = id.ToString(), Reused = true })
                     : new DosResult(0, null, "提交标识已被另一条评论使用，请刷新后重试。");
+                if (RecordActivityWriteService.UsesTransactionalEvents(trustedTable, "DataComment"))
+                {
+                    var auxiliary = await MicroiEngine.FormEngine.GetDiyTable("diy_comment", parent.OsClient, parent._Lang);
+                    if (auxiliary?.Code != 1 || auxiliary.Data == null)
+                        return new DosResult(0, null, "无法核验评论存储配置。");
+                    var client = OsClientExtend.GetClient(parent.OsClient);
+                    var databaseId = JObject.FromObject((object)auxiliary.Data)["DataBaseId"].Val<string>();
+                    var writer = string.IsNullOrWhiteSpace(databaseId) ? client.Db : OsClientExtend.GetClientDataBase(client, databaseId).Db;
+                    using var transaction = writer.BeginTransaction();
+                    var activityResult = await RecordActivityWriteService.WriteAsync(trustedTable, parent, parentForm,
+                        row, "DataComment", "Comment", transaction, id.ToString());
+                    if (activityResult?.Code != 1)
+                    {
+                        transaction.Rollback();
+                        return activityResult ?? new DosResult(0, null, "评论事件提交失败。");
+                    }
+                    transaction.Commit();
+                    var completed = new DosResult(1, new { Id = id.ToString() });
+                    RecordActivityWriteService.AppendReceipts(completed, activityResult);
+                    return completed;
+                }
                 var saved = await MicroiEngine.FormEngine.AddFormDataAsync(new DiyTableRowParam
                 {
                     Id = id.ToString(), FormEngineKey = "diy_comment", OsClient = parent.OsClient,
@@ -300,6 +343,13 @@ namespace Microi.net
             {
                 return new DosResult(0, null, "评论提交结果未确认，请保留当前内容后重试。");
             }
+        }
+
+        internal static string CreateCommentRequestHash(string content, string parentCommentId)
+        {
+            var canonical = new JArray(content?.Trim() ?? "", parentCommentId?.Trim() ?? "").ToString(Formatting.None);
+            using var sha = SHA256.Create();
+            return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical)).Select(value => value.ToString("x2")));
         }
     }
 }

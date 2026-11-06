@@ -188,6 +188,20 @@ DataSource、Translate、Workflow 等引擎在 V8 调用链中统一服从当前
 
 Redis 管理器只允许 `Level >= 9999` 使用当前租户连接或后端保存的连接。`temporary` 临时连接和匿名任意 Host/密码管理已禁止；保存密码由后端保护且不返回前端。MCP Redis 写操作必须传 `confirmExecution`，不得把 Redis 密码放入参数、日志或对话。
 
+### 业务接口 SQL 来源边界
+
+业务 ApiEngine 不能接受客户端 SQL 并执行。完整 SQL、表/列/运算符、WHERE/JOIN/ORDER BY、
+存储过程名必须来自可信服务端固定代码或白名单定义。前端仅传业务值或有限查询键，
+服务端追加不可被请求覆盖的本人、租户、业务范围并参数化绑定值。
+
+- 规则覆盖 URL/Form/JSON、Header、`_RawBody`，以及 `sql/query/rawSql/SqlWhere/orderBy`
+  等任意别名、嵌套对象、解码内容、间接变量和跨引擎转发。
+- `.AddInParameter()` 只保护值，不保护不可信 SQL 正文。“仅 SELECT”、禁分号/关键词正则、
+  只读数据库和管理员登录都不能替代来源边界；未知查询/排序键应拒绝。
+- 合法服务端参数化 `V8.Db.FromSql`、管理员保存的字段 SQL/模块过滤配置、独立受权数据库
+  管理 MCP 保持各自权限与审计；不能把控制面能力复制为普通业务通用 SQL 代理。
+- 验收同时检查正常值绑定、SQL/嵌套片段拒绝、伪造查询键和跨用户范围，不能只验证正常查询成功。
+
 ### AI、MCP 与向量数据
 
 ::: tip 向量数据库默认关闭

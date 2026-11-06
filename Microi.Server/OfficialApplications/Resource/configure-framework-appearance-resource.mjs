@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {projectNavigationFieldDefinition, reconcileNavigationDefaults} from './configure-navigation-layout-resource.mjs';
 
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const check=process.argv.includes('--check');
@@ -21,13 +22,13 @@ const releaseTime='2026-11-04 14:23:31';
 const reports=[];
 for(const [name,content] of Object.entries(releases)) {
   const filename=`app.microi.${name}.json`,file=path.join(directory,filename);
-  const before=fs.readFileSync(file,'utf8'),model=JSON.parse(before);
+  const before=fs.readFileSync(file,'utf8'),model=reconcileNavigationDefaults(JSON.parse(before));
   const tables=new Map(model.DiyTables.map(t=>[String(t.Name).toLowerCase(),t]));
   for(const original of source.fields) {
     const table=tables.get(original.TableName);
     if(!table)continue;
     // 元数据与物理定义来自已回读的官方母版；仅更新精确字段，保持其它资源和租户种子。
-    const field={...original,TableId:table.Id,TableName:table.Name};
+    const field=projectNavigationFieldDefinition({...original,TableId:table.Id,TableName:table.Name});
     const fieldIndex=model.DiyFields.findIndex(f=>f.TableId===table.Id&&f.Name===field.Name);
     if(fieldIndex<0)model.DiyFields.push(field);else model.DiyFields[fieldIndex]=field;
     const physical=source.columns.find(c=>c.TABLE_NAME.toLowerCase()===original.TableName&&c.COLUMN_NAME===field.Name);

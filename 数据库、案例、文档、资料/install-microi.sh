@@ -3212,7 +3212,7 @@ configure_database_profile() {
   DATABASE_CONTAINER_NAME=""
   DATABASE_USER=""
   DATABASE_DATA_OWNER=""
-  SQL_ZIP_BASE_URL="https://static.itdos.com/install"
+  SQL_ZIP_BASE_URL="https://file.microi.net/install"
 
   case "${choice}" in
     1)

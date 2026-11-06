@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { configurePublicResourceRuntime, publicResourceRuntimeEngines } from './configure-public-resource-runtime.mjs';
+import { configurePublicResourceRuntime, publicResourceRuntimeEngines, publicResourceSourceOnlyEngines } from './configure-public-resource-runtime.mjs';
 const code = key => fs.readFileSync(new URL(`../PlatformService/engines/${key}.js`, import.meta.url), 'utf8');
 const run = (key, Param, method) => vm.runInNewContext(`(function(){${code(key)}\n})()`, { V8: { Param, Method: method } });
 test('management forwards only identity and action; caller supplied evidence cannot authorize offload', () => {
@@ -46,4 +46,19 @@ test('runtime belongs to monitoring package, with anonymous reads separate from 
     assert.equal(projected.ResourcePolicies.ApiEngines[key].UpgradePolicy, 'Managed');
   }
   assert.deepEqual(projected.DataSets, input.DataSets); assert.deepEqual(projected.ScheduleJobs, input.ScheduleJobs);
+});
+
+test('download domain source sync keeps existing route, HTTP security and future metadata intact', () => {
+  const input = JSON.parse(fs.readFileSync(new URL('system-observability-package-source.json', import.meta.url), 'utf8'));
+  const projected = configurePublicResourceRuntime(input);
+  for (const key of publicResourceSourceOnlyEngines) {
+    const prior = input.SysApiEngines.find(e => e.ApiEngineKey === key);
+    const actual = projected.SysApiEngines.find(e => e.ApiEngineKey === key);
+    assert.equal(actual.ApiV8Code, code(key));
+    const { ApiV8Code: oldCode, Version: oldVersion, ...before } = prior;
+    const { ApiV8Code: newCode, Version: newVersion, ...after } = actual;
+    assert.deepEqual(after, before);
+  }
+  input.ResourcePolicies.ApiEngines[publicResourceSourceOnlyEngines[0]].UpgradePolicy = 'CreateIfMissing';
+  assert.throws(() => configurePublicResourceRuntime(input), /Hook/);
 });

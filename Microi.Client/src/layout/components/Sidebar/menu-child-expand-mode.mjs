@@ -3,22 +3,20 @@ export const MENU_CHILD_EXPAND_MODE = Object.freeze({
     RIGHT: "Right"
 });
 
-const RIGHT_MODE_ALIASES = new Set([
-    "right",
-    "flyout",
-    "horizontal",
-    "向右展开"
+const DOWN_MODE_ALIASES = new Set([
+    "down",
+    "vertical",
+    "向下展开"
 ]);
 
 /**
- * Keep old tenants on the historical downward mode when the setting is absent
- * or contains an unsupported value.
+ * Unconfigured menus open to the right; an explicit downward choice is retained.
  */
 export function normalizeMenuChildExpandMode(value) {
     const normalized = String(value ?? "").trim().toLowerCase();
-    return RIGHT_MODE_ALIASES.has(normalized)
-        ? MENU_CHILD_EXPAND_MODE.RIGHT
-        : MENU_CHILD_EXPAND_MODE.DOWN;
+    return DOWN_MODE_ALIASES.has(normalized)
+        ? MENU_CHILD_EXPAND_MODE.DOWN
+        : MENU_CHILD_EXPAND_MODE.RIGHT;
 }
 
 export function isRightMenuChildExpandMode(value) {

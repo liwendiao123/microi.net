@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
+import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(directory, '..', '..');
@@ -111,14 +113,16 @@ async function run(action, request = {}) {
 test('platform-ai-runtime is a fixed Managed package resource', () => {
   const engine = packageEngine('platform-ai-runtime');
   assert.ok(engine);
-  assert.equal(packageModel.PackageInfo.Version, 'v7.7.8');
+  assert.equal(packageModel.PackageInfo.Version, officialPackageChangeLogDefinitions['app.microi.ai-engine.json'].version);
+  assert.ok(compareSemanticVersions(packageModel.PackageInfo.Version, 'v7.7.8') >= 0);
   assert.equal(engine.Version, 'v1.1.3');
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-ai-runtime@v1.1.3'));
   assert.equal(engine.ApiAddress, '/apiengine/platform-ai-runtime');
   assert.equal(engine.StopHttp, 0);
   assert.equal(engine.AllowAnonymous, 0);
-  // 正式包正文不带末尾换行；仍逐字核验完整源码，不能只检查版本或动作名称。
-  assert.equal(engine.ApiV8Code, source.trimEnd());
+  // 与独立 canonical 源统一换行后逐字核验完整正文，包含其末尾换行；
+  // 不能只检查版本/动作，也不再假设旧生成器会删掉末尾换行。
+  assert.equal(engine.ApiV8Code.replace(/\r\n?/g, '\n'), source.replace(/\r\n?/g, '\n'));
   assert.deepEqual(packageModel.ResourcePolicies.ApiEngines['platform-ai-runtime'], {
     Ownership: 'Platform',
     UpgradePolicy: 'Managed',

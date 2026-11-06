@@ -2513,12 +2513,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
         /// <summary>
         /// 空库SQL CDN下载地址
         /// </summary>
-        private const string EmptySqlCdnUrl = "https://static.itdos.com/install/microi_empty_mysql57.sql.zip";
+        private const string EmptySqlCdnUrl = DatabaseSeedConverter.DefaultSourceUrl;
         private const string EmptySqlObjectPath = "/install/microi_empty_mysql57.sql.zip";
-        private static readonly HttpClient EmptySqlDownloadHttpClient = new HttpClient
-        {
-            Timeout = TimeSpan.FromMinutes(5)
-        };
 
         /// <summary>
         /// 导入空库SQL文件到新数据库。
@@ -2624,7 +2620,10 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                         }).GetAwaiter().GetResult();
                         if (objectResult?.Code == 1 && objectResult.Data is byte[] objectBytes && objectBytes.Length > 0)
                         {
+                            if (objectBytes.LongLength > OfficialEmptyDatabaseDownload.MaximumPackageBytes)
+                                throw new InvalidDataException("EmptySqlPackageSizeInvalid");
                             File.WriteAllBytes(tempZipPath, objectBytes);
+                            OfficialEmptyDatabaseDownload.ValidatePackage(tempZipPath);
                             downloadedFromBucket = true;
                             packageSource = "AliyunOssPublicBucket";
                             Console.WriteLine($"Microi：已直接从公有桶读取最新空库SQL，共 {objectBytes.Length} 字节");
@@ -2638,29 +2637,49 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
 
                 if (!downloadedFromBucket)
                 {
-                    Console.WriteLine($"Microi：正在从CDN下载空库SQL：{EmptySqlCdnUrl}");
-
-                    var downloadUrl = EmptySqlCdnUrl + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    using (var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
+                    string trustedBackup = null, verifiedSha256 = null;
+                    long? verifiedSize = null;
+                    try
                     {
-                        request.Headers.CacheControl =
-                            new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true, NoStore = true };
-                        using var response = EmptySqlDownloadHttpClient.SendAsync(
-                                request,
-                                HttpCompletionOption.ResponseHeadersRead)
-                            .GetAwaiter()
-                            .GetResult();
-                        if (!response.IsSuccessStatusCode)
+                        var settings = MicroiEngine.FormEngine.GetSysConfig("iTdos").GetAwaiter().GetResult();
+                        if (settings?.Code == 1 && settings.Data != null)
                         {
-                            return new DosResult(0, null, $"下载空库SQL失败，HTTP {(int)response.StatusCode}");
+                            var configuredBackup = JObject.FromObject((object)settings.Data).Value<string>("FileServerBak");
+                            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                            var routes = PublicResourceOffloadRuntime.ResolvePublicObjectsAsync(
+                                new[] { EmptySqlObjectPath.TrimStart('/') }, timeout.Token).GetAwaiter().GetResult();
+                            if (routes?.Code == 1 && routes.Data != null)
+                            {
+                                var data = JObject.FromObject((object)routes.Data);
+                                var binding = data["Binding"];
+                                var route = data["Routes"]?.SingleOrDefault();
+                                var location = route?.Value<string>("Url");
+                                if (data.Value<string>("Protocol") == "GenericPublicResourceRoutes/1"
+                                    && binding?.Value<string>("StorageOwnerTenant") == "itdos"
+                                    && route?.Value<string>("ObjectKey") == EmptySqlObjectPath.TrimStart('/')
+                                    && route.Value<bool?>("UseBackup") == true
+                                    && route.Value<long?>("ExpiresAtUtc") > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                                    && Uri.TryCreate(configuredBackup, UriKind.Absolute, out var origin)
+                                    && origin.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(origin.UserInfo)
+                                    && string.IsNullOrEmpty(origin.Query) && string.IsNullOrEmpty(origin.Fragment)
+                                    && binding.Value<string>("BackupOrigin") == origin.GetLeftPart(UriPartial.Authority)
+                                    && Uri.TryCreate(location, UriKind.Absolute, out var replica)
+                                    && replica.GetLeftPart(UriPartial.Authority) == origin.GetLeftPart(UriPartial.Authority)
+                                    && string.IsNullOrEmpty(replica.UserInfo) && string.IsNullOrEmpty(replica.Query) && string.IsNullOrEmpty(replica.Fragment)
+                                    && Regex.IsMatch(route.Value<string>("VerifiedSha256") ?? "", "^[a-f0-9]{64}$")
+                                    && route.Value<long?>("VerifiedSize") > 0
+                                    && route.Value<long?>("VerifiedSize") <= OfficialEmptyDatabaseDownload.MaximumPackageBytes)
+                                {
+                                    trustedBackup = replica.AbsoluteUri;
+                                    verifiedSha256 = route.Value<string>("VerifiedSha256");
+                                    verifiedSize = route.Value<long?>("VerifiedSize");
+                                }
+                            }
                         }
-
-                        using (var fs = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write))
-                        {
-                            response.Content.CopyToAsync(fs).GetAwaiter().GetResult();
-                        }
-                        packageSource = "CDNCacheBusted";
                     }
+                    catch { /* The fixed official primary remains available without backup configuration. */ }
+                    packageSource = OfficialEmptyDatabaseDownload.DownloadAsync(tempZipPath, trustedBackup,
+                        verifiedSha256: verifiedSha256, verifiedSize: verifiedSize).GetAwaiter().GetResult();
                 }
 
                 Console.WriteLine("Microi：下载完成，正在解压...");

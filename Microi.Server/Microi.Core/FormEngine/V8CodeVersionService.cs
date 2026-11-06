@@ -54,7 +54,19 @@ namespace Microi.net
                     ["SubmitBeforeServerV8"] = "后端表单提交前V8事件",
                     ["SubmitAfterServerV8"] = "后端表单提交后V8事件",
                     ["ServerDataV8"] = "后端数据处理V8事件",
-                    ["DataFilterV8"] = "后端数据过滤V8事件"
+                    ["DataFilterV8"] = "后端数据过滤V8事件",
+                    ["DataLogBeforeClientV8"] = "前端数据日志写入前V8事件",
+                    ["DataLogBeforeServerV8"] = "后端数据日志写入前V8事件",
+                    ["DataLogAfterServerV8"] = "后端数据日志写入后V8事件",
+                    ["DataLogAfterClientV8"] = "前端数据日志写入后V8事件",
+                    ["DataCommentBeforeClientV8"] = "前端数据评论写入前V8事件",
+                    ["DataCommentBeforeServerV8"] = "后端数据评论写入前V8事件",
+                    ["DataCommentAfterServerV8"] = "后端数据评论写入后V8事件",
+                    ["DataCommentAfterClientV8"] = "前端数据评论写入后V8事件",
+                    ["DataVersionBeforeClientV8"] = "前端数据版本写入前V8事件",
+                    ["DataVersionBeforeServerV8"] = "后端数据版本写入前V8事件",
+                    ["DataVersionAfterServerV8"] = "后端数据版本写入后V8事件",
+                    ["DataVersionAfterClientV8"] = "前端数据版本写入后V8事件"
                 },
                 ["diy_field"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {

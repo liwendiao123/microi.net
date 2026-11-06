@@ -133,6 +133,36 @@ test('默认恢复资源有明确容量预算，可选应用增长不能自动�
   }
 });
 
+test('高级表单配置元数据归完整应用，启动仍保留新增实体列兼容', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const advanced = [
+    ['diy_field', 'TableAlign'], ['diy_table', 'FieldDescriptionMode'],
+    ...['Log', 'Comment', 'Version'].flatMap(kind =>
+      ['BeforeClient', 'BeforeServer', 'AfterServer', 'AfterClient'].map(stage => ['diy_table', `Data${kind}${stage}V8`]))
+  ];
+  for (const [tableName, name] of [...advanced, ['diy_comment', 'RequestHash']]) {
+    const table = full.DiyTables.find(row => row.Name.toLowerCase() === tableName);
+    assert.ok(table, `完整Form应用缺少表：${tableName}`);
+    assert.equal(full.DiyFields.filter(field => field.TableId === table.Id && field.Name === name).length, 1,
+      `完整Form应用必须唯一交付高级配置：${tableName}.${name}`);
+    assert.ok(full.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === tableName && column.COLUMN_NAME === name),
+      `完整Form应用缺少物理列：${tableName}.${name}`);
+  }
+  for (const [tableName, name] of advanced) {
+    const table = boot.DiyTables.find(row => row.Name.toLowerCase() === tableName);
+    assert.ok(table);
+    assert.equal(boot.DiyFields.some(field => field.TableId === table.Id && field.Name === name), false,
+      `可选表单设计配置不能扩大登录和商城恢复界面：${tableName}.${name}`);
+    assert.ok(boot.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === tableName && column.COLUMN_NAME === name),
+      `编译实体查询仍需启动物理列：${tableName}.${name}`);
+    assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === tableName
+      && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')),
+      `空库启动建表仍需实体列：${tableName}.${name}`);
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0, '缩小启动界面不能删除已安装Form应用的高级配置');
+});
+
 test('可选NAS大小配置保留完整应用元数据和物理兼容，不扩大最小启动界面', () => {
   const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));

@@ -314,6 +314,30 @@ namespace Microi.net
 
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string SubmitFormV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataLogBeforeClientV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataLogBeforeServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataLogAfterServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataLogAfterClientV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataCommentBeforeClientV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataCommentBeforeServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataCommentAfterServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataCommentAfterClientV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataVersionBeforeClientV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataVersionBeforeServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataVersionAfterServerV8 { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string DataVersionAfterClientV8 { get; set; }
         public int? DataEncryptSave { get; set; }
         public int? DataEncryptTransfer { get; set; }
 
@@ -352,6 +376,8 @@ namespace Microi.net
         public string FieldBorder { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string FormLabelPosition { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string FieldDescriptionMode { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string FormOpenType { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
@@ -575,6 +601,11 @@ namespace Microi.net
         /// </summary>
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _DataLog { get; set; }
+        /// <summary>活动前端事件的受限输入，仅允许日志 Title 和版本 Remark；身份、脚本及审计快照由服务端重建。</summary>
+        public JObject _ActivityData { get; set; }
+        /// <summary>仅由后端验证父子授权链后设置的外键名，不能从客户端绑定或作为授权事实传入。</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public string _AuthorizedTableChildForeignKey { get; internal set; }
         public bool? _NoLineForAdd { get; set; }
         public bool? _OnlyDataCount { get; set; }
 
@@ -690,6 +721,8 @@ namespace Microi.net
         public string _FieldBorder { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _FormLabelPosition { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string _FieldDescriptionMode { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string _FormOpenType { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
@@ -943,6 +976,8 @@ namespace Microi.net
         public string Config { get; set; }
         public int? FormWidth { get; set; }
         public int? TableWidth { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string TableAlign { get; set; }
         [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string DefaultValue { get; set; }
 

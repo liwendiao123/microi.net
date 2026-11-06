@@ -60,8 +60,9 @@ function normalizeSelectedOption(value, saveField, labelField) {
         if (saveField && isEmptyValue(option[saveField]) && !isEmptyValue(identity)) {
             option[saveField] = identity;
         }
-        if (labelField && isEmptyValue(option[labelField]) && !isEmptyValue(label || identity)) {
-            option[labelField] = label || identity;
+        const display = isEmptyValue(label) ? identity : label;
+        if (labelField && isEmptyValue(option[labelField]) && !isEmptyValue(display)) {
+            option[labelField] = display;
         }
         return option;
     }
@@ -98,6 +99,28 @@ export function resolveTextSelectValueKey(config) {
     const cfg = config || {};
     if (cfg.SelectSaveFormat === "Json") return "";
     return cfg.SelectSaveField || cfg.SelectLabel || "";
+}
+
+// Refresh only the editor's display object. A stored object may contain an Id in
+// its label as a temporary placeholder; keeping that object after candidates
+// arrive makes Element Plus remote mode continue displaying the Id. Match by
+// the configured saved key, never by a different option's coincidental label.
+export function resolveCurrentSelectOption(value, config, options) {
+    const cfg = config || {};
+    const saveField = cfg.SelectSaveField || cfg.SelectLabel || 'Id';
+    const labelField = cfg.SelectLabel || cfg.SelectSaveField || 'Name';
+    const option = normalizeSelectedOption(parseStoredValue(value), saveField, labelField);
+    if (!option) return value;
+    const identity = optionIdentity(option, saveField, labelField);
+    if (!identity) return option;
+    const matching = (Array.isArray(options) ? options : []).filter(candidate =>
+        optionIdentity(candidate, saveField, labelField) === identity);
+    const found = matching.find(candidate => {
+        const label = firstDisplayValue(candidate, [labelField]);
+        return !isEmptyValue(label) && String(label) !== identity;
+    }) || matching[0];
+    // Preserve saved JSON properties absent from the minimal label projection.
+    return found ? { ...option, ...found } : option;
 }
 
 /**

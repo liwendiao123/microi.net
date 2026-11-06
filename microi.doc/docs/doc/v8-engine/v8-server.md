@@ -1408,6 +1408,12 @@ var userName = V8.CurrentUser.Name;
 ## 数据库对象 V8.Db
 >* 数据库访问对象，支持Dos.ORM、SqlSugar切换
 >* `FromSql` 只传 SQL 字符串；动态值请使用 `.AddInParameter("@p0", value)` 链式绑定，不要写 `FromSql(sql, value)`。
+
+业务接口引擎禁止执行前端传来的 SQL 正文或片段，包括改名、嵌套、编码后传入的表名、列名、
+WHERE/JOIN/ORDER BY、运算符和存储过程名。前端只传业务值或有限 `queryKey`；服务端选择
+固定 SQL，再绑定值，并校验本人/租户/业务范围。`.AddInParameter()` 不能保护不可信的 SQL 正文。
+合法服务端参数化查询和受权设计期配置继续支持，详见[业务接口 SQL 边界](../more/security#业务接口-sql-来源边界)。
+
 ```js
 // 查询多条
 var list = V8.Db.FromSql("select Id, Account, Name from sys_user where Status = @p0")
@@ -3051,6 +3057,31 @@ SaaS 应用通过以下固定 Key 调用可信原子。它们不能作为任意�
 业务员须具有推广菜单权限，只能读取本人推荐的子租户；管理角色可看全局，平台管理员才可修改公开开通配置。
 公开开通使用有限能力票据，不授予管理员会话。数据库 DDL 前持久化加密账号检查点，恢复时只接续同一任务，
 不接管其它请求的库或旋转既有账号密码。详见 [SaaS 推广中心与客户自主开通](../system-engine/saas-engine.md#saas-推广中心与客户自主开通)。
+
+## 日志、评论与数据版本写入事件
+
+表单属性提供 `Data{Log|Comment|Version}{BeforeClient|BeforeServer|AfterServer|AfterClient}V8`
+十二个独立事件，`V8.EventName` 为属性名去掉末尾 `V8`。仅功能启用且该类四事件至少一项非空时，
+按“前端 BeforeClient → 后端 BeforeServer → 写活动 → 后端 AfterServer → 提交事务 → 前端 AfterClient”执行；
+全空保持旧日志/版本流程。无浏览器调用只执行后端两阶段，读取、计数和预览不触发。
+
+后端 `Form` 是活动行白名单增量，`OldForm` 为适用旧活动或空；
+`Activity={Kind,Action,ParentTableId,ParentTableName,ParentRecordId,RequestId}`，
+`Param` 只含 Activity 和 Form 副本。`TableModel` 为权威父表、`CurrentUser` 为可信会话，
+`DbTrans` 共享父事务。后端失败或异常回滚；AfterServer 仍在提交前。
+跨不同 writer/辅助库不能共享事务时拒绝新事件流程，不能声称跨库原子性。
+
+客户端 `_ActivityData` 只接受 `DataLog.Title`、`DataVersion.Remark`；评论 Content / ParentCommentId
+与日志 `_DataLog` 保持原接口，版本 Data 由服务器实际行重建，前端只能预览和校验。
+`DataAppend.RecordActivities` 只返回实际新写项的元数据/Id，不含活动内容或脚本；
+无差异和幂等重放不触发 AfterClient。前端 After 取得的是本地合法草稿及回执/Result，
+不能视为数据库最终快照，也不能撤销已提交结果。六个 Server 事件源码仅供授权设计期维护。
+使用标准 MCP 事件工具或 Manifest `events[]` 保存、回读，并进入现有代码版本链。
+
+新评论事件的幂等原文由服务器保存为 `diy_comment.RequestHash`（隐藏只读、可空 varchar(64)）：
+对事件加工前的规范化 Content 与 ParentCommentId 计算 SHA256，使 BeforeServer 加工内容后，
+同一 RequestId 的重试仍能准确核验。客户端和事件不能覆盖该摘要；老记录无摘要时保持旧匹配规则。
+新评论事件启用但物理摘要列未安装时会拒绝操作并提示更新正式应用。
 
 ## 表单数据 V8.Form
 >* 表单提交事件中可访问表单数据，接口引擎中此对象为空。

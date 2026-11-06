@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
+import {projectNavigationFieldDefinition} from './configure-navigation-layout-resource.mjs';
 const dir=new URL('.',import.meta.url);
 const definition=JSON.parse(fs.readFileSync(new URL('framework-appearance-fields.json',dir),'utf8'));
 const read=name=>JSON.parse(fs.readFileSync(new URL(`app.microi.${name}.json`,dir),'utf8'));
@@ -69,4 +70,18 @@ test('new and existing tenants get each appearance field from the responsible pa
 test('appearance generation is idempotent and check cannot update the shared sync base',()=>{
   const result=JSON.parse(execFileSync(process.execPath,[new URL('configure-framework-appearance-resource.mjs',dir).pathname.replace(/^\/([A-Za-z]:)/,'$1'),'--check'],{encoding:'utf8'}));
   assert.ok(result.reports.every(r=>r.changed===false));
+});
+test('navigation owns the newer defaults and help text without rewriting the historical mother snapshot',()=>{
+  for(const tableName of ['sys_config','sys_user']) {
+    const original=definition.fields.find(field=>field.TableName===tableName&&field.Name==='NavigationLayout');
+    const before=structuredClone(original),projected=projectNavigationFieldDefinition(original);
+    assert.equal(projected.DefaultValue,tableName==='sys_config'?'TopSide':'System');
+    assert.ok(JSON.parse(projected.Data).some(option=>option.Key==='TopSide'));
+    const name=tableName==='sys_config'?'sys-config':'sys_user';
+    const packaged=read(name).DiyFields.find(field=>String(field.TableName).toLowerCase()===tableName&&field.Name==='NavigationLayout');
+    assert.equal(projected.Description,packaged.Description);
+    assert.deepEqual(projectNavigationFieldDefinition(projected),projected);
+    assert.deepEqual(original,before,'不能伪造原母版快照或其来源hash');
+  }
+  assert.equal(projectNavigationFieldDefinition({TableName:'sys_config',Name:'MenuChildExpandMode',DefaultValue:'Down'}).DefaultValue,'Right');
 });

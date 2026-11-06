@@ -1,13 +1,13 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；租户扩展请使用独立 Provider 接口。
- * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.5 | StopHttp: 1
+ * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.6 | StopHttp: 1
  * 固定阿里云端点、当前租户凭据；不接受调用方传入密钥、端点或任意 SQL。
  */
 
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-aliyun
- * Version: v1.2.5
+ * Version: v1.2.6
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -302,7 +302,7 @@ function chromiumRedirectCloud(action) {
     var platform = p.Platform == null ? 'win64' : String(p.Platform);
     var definition = definitions.filter(function(d) { return d.Platform === platform; })[0];
     if (!definition) fail('ChromiumPlatformDenied');
-    function fixedArgs(d) { return { regex: '^' + d.Path.replace(/[.]/g, '\\.') + '$', replacement: 'https://api.itdos.com/apiengine/' + d.SelectorKey + '--OsClient--iTdos--', flag: 'redirect', rewrite_method: '302', sequence: d.Sequence }; }
+    function fixedArgs(d, legacy) { return { regex: '^' + d.Path.replace(/[.]/g, '\\.') + '$', replacement: (legacy ? 'https://api.itdos.com' : 'https://api.microi.net') + '/apiengine/' + d.SelectorKey + '--OsClient--iTdos--', flag: 'redirect', rewrite_method: '302', sequence: d.Sequence }; }
     var expectedArgs = fixedArgs(definition);
     function siblingOwned(rule, otherHash) {
         var q = V8.FormEngine.GetTableData('mci_cdn_operation', { _Where: [['Tenant','=',String(V8.OsClient)],['Provider','=','aliyun'],['Domain','=',fixedDomain],['Action','=','InstallChromiumRedirect'],['Status','=','Succeeded'],['ResultJson','Like','"CloudConfigId":"' + rule.ConfigId + '"']], _PageIndex:1, _PageSize:2, _ReadPrimary:true });
@@ -343,7 +343,9 @@ function chromiumRedirectCloud(action) {
             var row = { Id: String(c.ConfigId), Name: c.FunctionName, Parent: parent, Status: c.Status,
                 Args: Object.keys(args).sort().map(function (k) { return [k, args[k]]; }) };
             normalized.push(row);
-            var matched = definitions.filter(function(d) { var fixed=fixedArgs(d); return c.FunctionName==='host_redirect' && ['-1','0'].indexOf(parent)>=0 && Object.keys(args).length===Object.keys(fixed).length && Object.keys(fixed).every(function(k) { return args[k]===fixed[k]; }); });
+            // Old exact rules remain recognizable/removable under their original
+            // ownership receipt; every newly installed rule uses the current API.
+            var matched = definitions.filter(function(d) { return [false,true].some(function(legacy) { var fixed=fixedArgs(d,legacy); return c.FunctionName==='host_redirect' && ['-1','0'].indexOf(parent)>=0 && Object.keys(args).length===Object.keys(fixed).length && Object.keys(fixed).every(function(k) { return args[k]===fixed[k]; }); }); });
             if (matched.length) {
                 var identity=matched[0].Platform;
                 if (recognized.some(function(r) { return r.Platform===identity; })) deny('DuplicateExactRule');

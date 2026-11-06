@@ -1,6 +1,6 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-file-resource-empty-database-download
- * Version: v1.0.1; ResponseType: HTTP; AllowAnonymous: 1; EnableLog: 0
+ * Version: v1.0.2; ResponseType: HTTP; AllowAnonymous: 1; EnableLog: 0
  * 七种官方空库的当前公开副本，只返回地址和完整性元数据，不读取正文或触发复制。
  */
 var files = {
@@ -27,7 +27,7 @@ try {
     if (!Object.prototype.hasOwnProperty.call(files, database)) return reply(404);
     var method = String(p._HttpMethod || p._RequestMethod || 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') return reply(405);
-    var key = 'install/' + files[database], fallback = 'https://static.itdos.com/' + key;
+    var key = 'install/' + files[database], fallback = 'https://file.microi.net/' + key;
     var result = V8.Method.GetPublicResourceBackupUrls({ ObjectKeys: [key] });
     var d = result && result.Code === 1 && result.Data, b = d && d.Binding, x = d && d.Routes && d.Routes.length === 1 && d.Routes[0];
     if (!d || d.Protocol !== 'GenericPublicResourceRoutes/1' || d.PrivateRoutingSupported !== false || !b ||

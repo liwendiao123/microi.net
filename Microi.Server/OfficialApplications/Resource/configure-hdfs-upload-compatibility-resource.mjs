@@ -2,9 +2,25 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {advanceOfficialPackageVersion} from './resource-sync-core.mjs';
+import {applyOfficialNotice} from './official-api-engine-notice.mjs';
 
 export const legacyUploadVersions = {'app.microi.sys-config.json':'v6.4.7','app.microi.saas-engine.json':'v8.3.17'};
 export const legacyUploadFieldName = 'CompatiblePlatformOldVersion';
+
+// 官方新装模板的注释示例来自独立源码；不能为同步示例覆盖租户已有 Hook 或重设接口权限。
+export function synchronizeHdfsUploadHookSource(input, source) {
+  const pkg = structuredClone(input), key = 'platform-hdfs-upload-hook';
+  assert.equal(pkg.PackageInfo.Name, '系统设置');
+  const matches = pkg.SysApiEngines.filter(row => row.ApiEngineKey === key);
+  assert.equal(matches.length, 1, '上传 Hook 模板必须已唯一存在');
+  const policy = pkg.ResourcePolicies?.ApiEngines?.[key];
+  assert.equal(policy?.UpgradePolicy, 'CreateIfMissing', '不能把租户 Hook 改成强制覆盖');
+  assert.equal(policy.Ownership, 'Tenant');
+  const version = source.match(/Version:\s*(v\d+\.\d+\.\d+)/)?.[1];
+  assert.ok(version, '上传 Hook 源码版本缺失');
+  Object.assign(matches[0], { Version: version, ApiV8Code: applyOfficialNotice(source, { appName: pkg.PackageInfo.Name, key, policy }) });
+  return pkg;
+}
 
 // 字段与引擎 Id 来自官方 MCP 母版回读；只补本能力，不导出母租户设置值。
 export function configureLegacyUpload(input, resourceName, field, engines) {
@@ -59,6 +75,15 @@ export function configureLegacyUpload(input, resourceName, field, engines) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--synchronize-hook-source')) {
+    const file = new URL('app.microi.sys-config.json', import.meta.url);
+    const before = fs.readFileSync(file, 'utf8');
+    const source = fs.readFileSync(new URL('platform-hdfs-upload-hook.js', import.meta.url), 'utf8');
+    const after = JSON.stringify(synchronizeHdfsUploadHookSource(JSON.parse(before), source), null, 2) + '\n';
+    if (process.argv.includes('--check')) assert.equal(before, after, '上传 Hook 包内模板与独立源码不同');
+    else { assert.ok(process.argv.includes('--write')); fs.writeFileSync(file, after); }
+    console.log(JSON.stringify({ localCandidateOnly: true, hook: 'platform-hdfs-upload-hook', verified: process.argv.includes('--check') }));
+  } else {
   const master=process.argv[process.argv.indexOf('--master')+1];
   assert.ok(process.argv.includes('--write') && process.argv.includes('--master') && master,
     '先通过官方MCP回读母版，再传 --master <回读目录> --write');
@@ -70,5 +95,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const after=configureLegacyUpload(before,name,field,engines);
     fs.writeFileSync(file,JSON.stringify(after,null,2)+'\n');
     console.log(name+' '+after.PackageInfo.Version);
+  }
   }
 }

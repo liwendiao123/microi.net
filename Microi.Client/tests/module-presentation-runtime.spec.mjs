@@ -160,7 +160,7 @@ test("PageTabs badges stay inside the tabs layout instead of using clipped negat
 
 test("templated trailing fields render their own visual without a second chip or descriptor icon", () => {
     const source = fs.readFileSync(new URL("../src/views/form-engine/diy-table.vue", import.meta.url), "utf8");
-    const start = source.indexOf('v-for="trailingField in GetListColumnTrailingFields(field)"');
+    const start = source.indexOf('v-for="trailingField in GetVisibleListColumnTrailingFields(field, scope.row)"');
     const block = start >= 0 ? source.slice(start, start + 1800) : "";
     const templateEnd = block.indexOf("v-else");
     const templateBranch = templateEnd >= 0 ? block.slice(0, templateEnd) : block;

@@ -44,4 +44,3 @@ if (String(V8.Param.View || '') === 'PersonalSettings') {
   return { Code: 1, Data: profile };
 }
 return { Code: 1, Data: V8.CurrentUser };
-

@@ -1,5 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import { validateFieldQuality } from './form-generation-quality.js';
+import { fieldDescriptionModeValue, tableAlignValue } from './form-presentation.js';
+import { normalizeTableV8Event } from './table-v8-events.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
   privateUploadCheckpointPath, readPrivateUploadCheckpoint, writePrivateUploadCheckpoint,
@@ -3386,7 +3388,7 @@ export class MicroiClient {
   ): Promise<ApiResponse<V8Event>> {
     // 历史文档名 DataFilterV8 对应运行时真实字段 ServerDataV8。
     // 直接把别名写入 diy_table 会得到成功响应，却不会执行脱敏/过滤。
-    eventType = eventType === 'DataFilterV8' ? 'ServerDataV8' : eventType;
+    eventType = normalizeTableV8Event(eventType);
     return this.post(API.GET_EVENT_CODE, {
       OsClient: this.config.osClient,
       FormEngineKey: formEngineKey,
@@ -3395,7 +3397,7 @@ export class MicroiClient {
   }
 
   async saveEventCode(formEngineKey: string, eventType: string, code: string, options?: { functionDescription?: string; changeSummary?: string }): Promise<ApiResponse> {
-    eventType = eventType === 'DataFilterV8' ? 'ServerDataV8' : eventType;
+    eventType = normalizeTableV8Event(eventType);
     assertSourceIntegrity(code, `保存 V8 事件 ${formEngineKey}/${eventType}`);
     let remote: V8Event | undefined;
     try {
@@ -3404,7 +3406,7 @@ export class MicroiClient {
     } catch {
       remote = undefined;
     }
-    const prepared = prepareV8VersionedCode({
+    const prepared = !code.trim() ? { code: '', version: undefined, changeHistory: undefined } : prepareV8VersionedCode({
       kind: 'V8Event',
       key: formEngineKey,
       eventType,
@@ -3419,8 +3421,7 @@ export class MicroiClient {
       FormEngineKey: formEngineKey,
       EventType: eventType,
       V8Code: prepared.code,
-      Version: prepared.version,
-      ChangeHistory: prepared.changeHistory,
+      ...(prepared.version ? { Version: prepared.version, ChangeHistory: prepared.changeHistory } : {}),
     };
     try {
       return await this.post(API.UPDATE_EVENT_CODE, payload, {
@@ -3512,7 +3513,7 @@ export class MicroiClient {
   // ---------- 低代码系统设计 API 方法 ----------
 
   async createTable(name: string, description?: string, options?: {
-      Tabs?: string; IsTree?: number; ReadPrimary?: number | null; Column?: number;
+      Tabs?: string; IsTree?: number; ReadPrimary?: number | null; FieldDescriptionMode?: string | null; Column?: number;
     FormOpenType?: string; FormOpenWidth?: string;
     V8Limit?: number;
     /** @deprecated Compatibility alias. Prefer V8Limit; 1 maps to V8Limit=0. */
@@ -3527,6 +3528,8 @@ export class MicroiClient {
     if (readPrimary !== undefined && readPrimary !== null && readPrimary !== 0 && readPrimary !== 1)
       throw new Error('ReadPrimary 只允许 null、0 或 1');
     delete payload.ReadPrimary;
+    const descriptionMode = fieldDescriptionModeValue(payload);
+    delete payload.FieldDescriptionMode;
     const created = await this.post(API.CREATE_TABLE, {
       OsClient: this.config.osClient,
       Name: name,
@@ -3534,13 +3537,14 @@ export class MicroiClient {
       ...payload,
     });
     // 复用标准更新协议及后端主库回读；旧 create_table 路由不会静默丢弃新配置。
-    if (created.Code !== 1 || readPrimary === undefined) return created;
+    if (created.Code !== 1 || (readPrimary === undefined && descriptionMode === undefined)) return created;
     const tableId = (created.Data as { TableId?: string; Id?: string })?.TableId
       || (created.Data as { Id?: string })?.Id;
-    if (!tableId) return { Code: 0, Data: null, Msg: '表创建后缺少 TableId，未配置 ReadPrimary' };
-    const configured = await this.updateTable({ Id: tableId, ReadPrimary: readPrimary });
+    if (!tableId) return { Code: 0, Data: null, Msg: '表创建后缺少 TableId，未配置请求的表属性' };
+    const requested = { ...(readPrimary !== undefined ? { ReadPrimary: readPrimary } : {}), ...(descriptionMode !== undefined ? { FieldDescriptionMode: descriptionMode } : {}) };
+    const configured = await this.updateTable({ Id: tableId, ...requested });
     if (configured.Code !== 1) return configured;
-    return { ...created, Data: { ...(created.Data as object), ReadPrimary: readPrimary } };
+    return { ...created, Data: { ...(created.Data as object), ...requested } };
   }
 
   async repairFixedAuditFields(input: { tableId?: string; tableName?: string }): Promise<ApiResponse> {
@@ -3555,7 +3559,7 @@ export class MicroiClient {
     TableId: string; Name: string; Label: string;
     Type?: string; Component?: string;
     Visible?: number; AppVisible?: number;
-    Tab?: string; TableWidth?: number; Sort?: number;
+    Tab?: string; TableWidth?: number; TableAlign?: string | null; Sort?: number;
     NameConfirm?: number; Readonly?: number;
     NotEmpty?: number; Unique?: number;
     DefaultValue?: string; Placeholder?: string;
@@ -3580,6 +3584,7 @@ export class MicroiClient {
   }
 
   async updateField(patch: Record<string, unknown>): Promise<ApiResponse> {
+    tableAlignValue(patch);
     // 更新路径也检查显式配置，但不补写未传属性或用默认值覆盖原配置。
     if (patch.Config !== undefined) {
       const checked = validateFieldQuality(patch);
@@ -3592,6 +3597,7 @@ export class MicroiClient {
   }
 
   async updateFieldList(patch: Record<string, unknown>): Promise<ApiResponse> {
+    if (Array.isArray(patch.FieldList)) for (const field of patch.FieldList) tableAlignValue(field as Record<string, unknown>);
     return this.post(API.UPDATE_FIELD_LIST, {
       OsClient: this.config.osClient,
       ...patch,
@@ -3607,6 +3613,7 @@ export class MicroiClient {
   }
 
   async updateTable(patch: Record<string, unknown>): Promise<ApiResponse> {
+    fieldDescriptionModeValue(patch);
     return this.post(API.UPDATE_TABLE, {
       OsClient: this.config.osClient,
       ...patch,

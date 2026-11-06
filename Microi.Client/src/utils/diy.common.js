@@ -250,7 +250,7 @@ var DiyCommon = {
         if (!DiyCommon.IsNull(result)) {
             return result.TrimEnd('/');
         }
-        return "https://static.itdos.com";
+        return "https://file.microi.net";
     },
     GetMediaServer: function () {
         var result = store.state.DiyStore.MediaServer;
@@ -258,7 +258,7 @@ var DiyCommon = {
             return result.TrimEnd('/');
         }
         var osClient = DiyCommon.GetOsClient();
-        return "https://static.itdos.com";
+        return "https://file.microi.net";
     },
     //如果是"."开头，会直接返回
     GetServerPath: function (url, returnNoImg) {

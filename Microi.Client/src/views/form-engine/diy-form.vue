@@ -206,13 +206,19 @@
                                             :class="'form-item' + (field.NotEmpty && FormMode != 'View' ? ' is-required ' : '')
                                                     + (shouldShowLabel(field) ? '' : ' hide-label ')
                                                     + (field.Component === 'Button' ? ' is-button-field ' : '')
+                                                    + (['TableChild', 'JoinForm', 'CollapseGroup', 'Tabs', 'DevComponent'].includes(field.Component) ? ' is-field-container ' : '')
                                                     + (GetFieldReadOnly(field) ? ' is-field-readonly ' : '')"
                                         >
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <DiyFieldDescriptionHint
+                                                        v-if="ShouldShowFieldDescriptionTooltip(field)"
+                                                        :description="field.Description"
+                                                        :label="GetFormItemLabel(field)"
+                                                    />
                                                     <el-tooltip
-                                                        v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) === 'top'"
+                                                        v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) === 'top'"
                                                         :content="field.Description"
                                                         placement="top"
                                                         popper-class="diy-field-description-tooltip"
@@ -269,7 +275,7 @@
                                             />
                                         </el-form-item>
                                         <el-tooltip
-                                            v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) !== 'top'"
+                                            v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) !== 'top'"
                                             :content="field.Description"
                                             placement="top"
                                             popper-class="diy-field-description-tooltip"
@@ -310,14 +316,20 @@
                                                     + (field.NotEmpty && FormMode != 'View' ? ' is-required ' : '')
                                                     + (shouldShowLabel(field) ? '' : ' hide-label ')
                                                     + (field.Component === 'Button' ? ' is-button-field ' : '')
+                                                    + (['TableChild', 'JoinForm', 'CollapseGroup', 'Tabs', 'DevComponent'].includes(field.Component) ? ' is-field-container ' : '')
                                                     + (GetFieldReadOnly(field) ? ' is-field-readonly ' : '')"
                                         >
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <DiyFieldDescriptionHint
+                                                        v-if="ShouldShowFieldDescriptionTooltip(field)"
+                                                        :description="field.Description"
+                                                        :label="GetFormItemLabel(field)"
+                                                    />
                                                     <el-tooltip
-                                                        v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) === 'top'"
+                                                        v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) === 'top'"
                                                         :content="field.Description"
                                                         placement="top"
                                                         popper-class="diy-field-description-tooltip"
@@ -381,7 +393,7 @@
                                             />
                                         </el-form-item>
                                         <el-tooltip
-                                            v-if="!DiyCommon.IsNull(field.Description) && GetLabelPosition(field) !== 'top'"
+                                            v-if="ShouldShowInlineFieldDescription(field) && GetLabelPosition(field) !== 'top'"
                                             :content="field.Description"
                                             placement="top"
                                             popper-class="diy-field-description-tooltip"
@@ -430,6 +442,7 @@
 </template>
 
 <script>
+import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { createFormBoundSetter } from './form-v8-context.js';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
@@ -444,6 +457,7 @@ import { initV8Print } from "@/utils/v8-print.js";
 import { formTrace } from "@/utils/form-engine-trace.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
 import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
+import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 
@@ -466,6 +480,7 @@ export default {
     // name: "DiyForm",
     directives: {},
     mixins: [
+        recordActivityV8Mixin,
         diyCommonMixin,
         formUtilsMixin,
         diyFormCleanupMixin,
@@ -479,6 +494,7 @@ export default {
     components: {
         draggable,
         DiyReadonlyValue,
+        DiyFieldDescriptionHint,
         StandardFormBanner,
         MicroiMqttExecutionLogs: defineAsyncComponent(() => import('@/views/mqtt-engine/ExecutionLogs.vue'))
     },
@@ -2210,6 +2226,9 @@ export default {
         },
         async FormSubmitFuncton(formParam, callback) {
             var self = this;
+            if (self._RecordActivityFormSave?.current()) return;
+            var activitySaveToken;
+            var releaseActivitySave = () => { if (self._RecordActivityFormSave === activitySaveToken) self._RecordActivityFormSave = null; };
             var actionType = "";
             if (formParam.FormMode == "Edit" || formParam.FormMode == "View") {
                 actionType = "Update";
@@ -2367,14 +2386,38 @@ export default {
                         callback(false);
                         return;
                     }
+                    var activityPlan = self.CreateRecordActivityPlan({ action: actionType, rowId: param.Id,
+                        formData: param._FormData, dataLog: param._DataLog });
+                    if (self.HasRecordActivityEvents(activityPlan, 'BeforeClient') || self.HasRecordActivityEvents(activityPlan, 'AfterClient')) {
+                        if (self._RecordActivityFormSave?.current()) return;
+                        activitySaveToken = activityPlan;
+                        self._RecordActivityFormSave = activitySaveToken;
+                    }
+                    if (self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
+                        var activityBefore = await self.RunRecordActivityBefore(activityPlan);
+                        if (Number(activityBefore.Code) !== 1) {
+                            releaseActivitySave();
+                            formParam.SaveLoading = false;
+                            if (activityBefore.Msg) self.DiyCommon.Tips(activityBefore.Msg, false);
+                            callback(false);
+                            return;
+                        }
+                        try { self.ApplyRecordActivityDrafts(activityPlan, param); }
+                        catch (error) { releaseActivitySave(); formParam.SaveLoading = false; self.DiyCommon.Tips(error.message, false); callback(false); return; }
+                    }
+                    if (!activityPlan.current()) { releaseActivitySave(); formParam.SaveLoading = false; return; }
                     //---------
                     //2022-09-01 提前定义表单提交执行完后的事件，可能会在事件替换后执行
                     async function SubmitCallback(result) {
+                        try {
                         formParam.SaveLoading = false;
+                        if (!activityPlan.current()) return;
                         if (self.DiyCommon.Result(result)) {
                             if (result.Data && result.Data.Id) {
                                 formData.Id = result.Data.Id;
                             }
+                            await self.RunRecordActivityAfter(activityPlan, result);
+                            if (!activityPlan.current()) return;
                             //--如果是子表Form提交。并且主表Form是新增状态，那么主表Form需要保存并修改
                             //2021-09-06取消新增数据时添加子表数据会自动提交主表
                             // self.$emit('CallbackParentFormSubmit', {});
@@ -2473,6 +2516,7 @@ export default {
                         } else {
                             callback(false);
                         }
+                        } finally { releaseActivitySave(); }
                     }
                     // 编码仅存在于最后发送的网络副本；前端V8、数据日志、表单状态及
                     // SubmitCallback仍使用明文，后端会在服务端V8事件和入库前解码。
@@ -2492,14 +2536,16 @@ export default {
                         self.SetV8DefaultValue(V8);
 
                         //传入V8、Param、callback,  必须执行SubmitCallback(DosResult)
-                        let result = self.EventReplace.Submit(V8, transportParam, SubmitCallback);
+                        try { await self.EventReplace.Submit(V8, transportParam, SubmitCallback); }
+                        catch (error) { releaseActivitySave(); formParam.SaveLoading = false; callback(false); }
                     } else if (typeof formParam._AlternateSubmit === "function") {
                         // 事务合并钩子：把已构建好的 url/param 交给外部（如工作流合并端点），由其完成HTTP并回传 DosResult
                         try {
                             formParam._AlternateSubmit(url, transportParam, async function (result) {
-                                SubmitCallback(result);
+                                return await SubmitCallback(result);
                             });
                         } catch (e) {
+                            releaseActivitySave();
                             formParam.SaveLoading = false;
                             callback(false);
                         }
@@ -2508,9 +2554,10 @@ export default {
                             url,
                             transportParam,
                             async function (result) {
-                                SubmitCallback(result);
+                                return await SubmitCallback(result);
                             },
                             function (error) {
+                                releaseActivitySave();
                                 formParam.SaveLoading = false;
                                 callback(false);
                             }
@@ -2519,6 +2566,7 @@ export default {
                 });
                 return;
             } catch (error) {
+                releaseActivitySave();
                 formParam.SaveLoading = false;
                 // removed debug log
             }

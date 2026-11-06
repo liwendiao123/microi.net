@@ -1412,6 +1412,7 @@
 </template>
 
 <script>
+import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { normalizeFormOpenMode } from './form-open-mode.js';
 import { defineAsyncComponent, computed } from "vue";
 import { Refresh, Search } from "@element-plus/icons-vue";
@@ -1438,6 +1439,7 @@ export default {
     name: "diy-form-full",
     directives: {},
     mixins: [
+        recordActivityV8Mixin,
         diyFormFullCleanupMixin,
         diyFormFullMobileMixin,
         diyFormFullStateMixin,

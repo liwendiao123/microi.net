@@ -51,6 +51,23 @@ export default {
             }
             return !noLabelComponents.includes(field.Component);
         },
+
+        GetFieldDescriptionMode() {
+            return String(this.DiyTableModel?.FieldDescriptionMode ?? "").trim().toLowerCase() === "tooltip"
+                ? "tooltip" : "inline";
+        },
+        ShouldShowFieldDescriptionTooltip(field) {
+            return Boolean(String(field?.Description ?? "").trim())
+                && field.Component !== "Button"
+                && this.shouldShowLabel(field)
+                && this.GetFieldDescriptionMode() === "tooltip";
+        },
+        ShouldShowInlineFieldDescription(field) {
+            if (!String(field?.Description ?? "").trim()) return false;
+            // 布局/说明卡片自己的描述不受普通字段模式影响，保留原来的显示契约。
+            return !this.shouldShowLabel(field) || field.Component === "Button"
+                || this.GetFieldDescriptionMode() !== "tooltip";
+        },
         
         /**
          * 获取字段 Label 样式

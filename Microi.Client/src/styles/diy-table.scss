@@ -2958,6 +2958,26 @@
     &.is-info { color: var(--mci-color-info, var(--el-color-info, #909399)); }
 }
 
+// Element 的单元格文本对齐需要同步到复合列的 flex 次要行；不改变右侧标签区域。
+.diy-table .el-table td.is-center .module-composite-line {
+    justify-content: center;
+}
+
+.diy-table .el-table td.is-right .module-composite-line {
+    justify-content: flex-end;
+}
+
+// 专用图片/文件/进度渲染器内部有 flex 或块布局，也要服从所在单元格的显式对齐。
+.diy-table :deep(.el-table td.is-left .diy-special-images) { justify-content: flex-start; }
+.diy-table :deep(.el-table td.is-center .diy-special-images) { justify-content: center; }
+.diy-table :deep(.el-table td.is-right .diy-special-images) { justify-content: flex-end; }
+.diy-table :deep(.el-table td.is-left .diy-special-files) { align-items: flex-start; }
+.diy-table :deep(.el-table td.is-center .diy-special-files) { align-items: center; }
+.diy-table :deep(.el-table td.is-right .diy-special-files) { align-items: flex-end; }
+.diy-table :deep(.el-table td.is-left .diy-special-progress) { margin-inline: 0 auto; }
+.diy-table :deep(.el-table td.is-center .diy-special-progress) { margin-inline: auto; }
+.diy-table :deep(.el-table td.is-right .diy-special-progress) { margin-inline: auto 0; }
+
 .module-composite-label {
     flex: 0 0 auto;
     color: var(--mci-text-tertiary, var(--el-text-color-secondary, #909399));

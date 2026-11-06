@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 
 export const publicResourceRuntimeEngines = ['mci-file-resource-runtime', 'mci-file-resource-public-url', 'mci-file-resource-archive-download'];
+// 这些已发布引擎只同步受管源码；匿名、StopHttp、路由和超时继续取原正式定义，不能套用通用下载模板。
+export const publicResourceSourceOnlyEngines = ['mci-file-resource-empty-database-download',
+  'mci-file-resource-chromium-download', 'mci-file-resource-chromium-download-mac-x64', 'mci-file-resource-chromium-download-mac-arm64',
+  'mci-cdn-chromium-redirect', 'mci-cdn-aliyun'];
 export function configurePublicResourceRuntime(input) {
   const pkg = structuredClone(input);
   assert.equal(pkg.PackageInfo.AppId, 'app.microi.sys-log');
@@ -20,6 +24,15 @@ export function configurePublicResourceRuntime(input) {
     if (index >= 0) pkg.SysApiEngines[index] = engine; else pkg.SysApiEngines.push(engine);
     pkg.ResourcePolicies ||= {}; pkg.ResourcePolicies.ApiEngines ||= {};
     pkg.ResourcePolicies.ApiEngines[key] = { Ownership: 'Application', UpgradePolicy: 'Managed' };
+  }
+  for (const key of publicResourceSourceOnlyEngines) {
+    const matches = pkg.SysApiEngines.filter(row => row.ApiEngineKey === key);
+    assert.equal(matches.length, 1, `既有公开资源引擎必须唯一：${key}`);
+    const code = fs.readFileSync(new URL(`../PlatformService/engines/${key}.js`, import.meta.url), 'utf8');
+    const version = code.match(/Version:\s*(v\d+\.\d+\.\d+)/)?.[1];
+    assert.ok(version, `源码缺少版本：${key}`);
+    assert.equal(pkg.ResourcePolicies?.ApiEngines?.[key]?.UpgradePolicy, 'Managed', `不能覆盖租户Hook：${key}`);
+    Object.assign(matches[0], { ApiV8Code: code, Version: version });
   }
   pkg.PackageInfo.ApiEngineCount = pkg.SysApiEngines.length;
   return pkg;

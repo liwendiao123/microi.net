@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {readOfficialApiSource} from './official-api-source.mjs';
+import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const resource = JSON.parse(fs.readFileSync(path.join(directory, 'app.microi.sso.json'), 'utf8'));
@@ -37,7 +38,8 @@ function executableBody(source) {
 test('SSO official package has stable identity and no tenant data', () => {
   assert.equal(resource.PackageInfo.Name, 'SSO 身份联邦');
   assert.equal(resource.PackageInfo.AppId, 'app.microi.sso');
-  assert.equal(resource.PackageInfo.Version, 'v8.3.6');
+  assert.equal(resource.PackageInfo.Version, officialPackageChangeLogDefinitions['app.microi.sso.json'].version);
+  assert.ok(compareVersions(resource.PackageInfo.Version, 'v8.3.6') >= 0);
   assert.equal(resource.PackageInfo.ApplicationType, 'Platform');
   assert.deepEqual(resource.PackageInfo.RequiredPlatformCapabilities, [
     'ApiEngine:sso_capabilities',

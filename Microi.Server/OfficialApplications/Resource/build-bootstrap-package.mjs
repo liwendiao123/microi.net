@@ -30,6 +30,21 @@ export const bootstrapTables = [
 // application, not to ordinary login or marketplace recovery. Physical columns
 // remain intact for historical schemas and compiled entity compatibility.
 export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
+// These are administration-UI definitions owned by the complete applications,
+// not prerequisites for login or marketplace recovery. Keep their physical
+// columns and CREATE TABLE definitions below: compiled entities still select
+// those columns even when the optional form-design UI is not installed.
+export const bootstrapApplicationOnlyFields = {
+  sys_config: ['FileServerBakSizeMiB'],
+  sys_user: ['LoginWallpaper'],
+  diy_field: ['TableAlign'],
+  diy_table: [
+    'FieldDescriptionMode',
+    'DataLogBeforeClientV8', 'DataLogBeforeServerV8', 'DataLogAfterServerV8', 'DataLogAfterClientV8',
+    'DataCommentBeforeClientV8', 'DataCommentBeforeServerV8', 'DataCommentAfterServerV8', 'DataCommentAfterClientV8',
+    'DataVersionBeforeClientV8', 'DataVersionBeforeServerV8', 'DataVersionAfterServerV8', 'DataVersionAfterClientV8'
+  ]
+};
 // SaaS referrals and user invitations are optional application features. Their
 // indexes must not block login/marketplace recovery on an older core schema.
 export const bootstrapIndexes = [
@@ -102,10 +117,9 @@ export function buildBootstrapPackage() {
       // installed SaaS application's metadata and tenant settings stay owned by it.
       tables.set(tableName, physicalOnly ? {Id:table.Id, Name:table.Name, Description:table.Description} : structuredClone(table));
       if (!physicalOnly) for (const field of pkg.DiyFields || []) {
-        // NAS 分流与个人壁纸属于完整应用的可选界面，不是登录和商城恢复的前置条件。
-        // 启动包保留物理列兼容；字段元数据继续由完整系统设置、账号应用拥有。
-        const optionalApplicationField = (tableName === 'sys_config' && field.Name === 'FileServerBakSizeMiB')
-          || (tableName === 'sys_user' && field.Name === 'LoginWallpaper');
+        // Only explicit UI definitions are omitted; this is not a retirement or
+        // a physical-schema filter, and does not mutate the owning full package.
+        const optionalApplicationField = bootstrapApplicationOnlyFields[tableName]?.includes(field.Name) === true;
         if (field.TableId === table.Id && !optionalApplicationField) {
           fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
         }

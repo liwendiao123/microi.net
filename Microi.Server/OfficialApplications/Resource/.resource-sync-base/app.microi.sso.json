@@ -1,7 +1,7 @@
 {
   "PackageInfo": {
     "Name": "SSO 身份联邦",
-    "Version": "v8.3.6",
+    "Version": "v8.3.7",
     "CreateTime": "2026-08-21T12:00:00.000Z",
     "CreateUser": "管理员",
     "OsClient": "iTdos",
@@ -12,13 +12,18 @@
     "NodeCount": 0,
     "LineCount": 0,
     "DDLCount": 1,
-    "PhysicalColumnCount": 313,
+    "PhysicalColumnCount": 327,
     "ApiEngineCount": 35,
     "DataSetCount": 0,
     "DataRowCount": 0,
     "AiApplicationCount": 0,
     "Description": "Microi 吾码官方双向 SSO 应用：OIDC、SAML2、CAS 与存量 Token 兼容。全部公开 HTTP 路由、连接投影、JIT/绑定、角色映射、审计与租户 Hook 均由应用接口引擎交付；Microi.net 只保留签名验签、协议编解码、一次性票据和 DiyToken 等不可覆盖的可信原子。",
     "ChangeHistory": [
+      {
+        "Version": "v8.3.7",
+        "Date": "2026-11-05",
+        "Description": "同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，使新安装与增量升级保持结构一致；不修改 SSO 协议、身份绑定、租户配置或业务数据。"
+      },
       {
         "Version": "v8.3.6",
         "Date": "2026-10-17",
@@ -104,11 +109,11 @@
     ],
     "ApplicationType": "Platform",
     "ChangeLog": {
-      "Version": "v8.3.6",
-      "Title": "共享模块标题物理快照",
+      "Version": "v8.3.7",
+      "Title": "字段呈现共享结构兼容",
       "ChangeType": "Fix",
-      "Content": "同步模块评论、日志和版本 Tab 自定义标题的三个可空物理列，保持共享表快照一致；不覆盖租户标题或其它业务配置。",
-      "ReleaseTime": "2026-10-17 20:17:35"
+      "Content": "同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，使新安装与增量升级保持结构一致；不修改 SSO 协议、身份绑定、租户配置或业务数据。",
+      "ReleaseTime": "2026-11-05 16:50:00"
     }
   },
   "DDLStatements": [
@@ -3874,6 +3879,174 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 123
+    },
+    {
+      "TABLE_NAME": "diy_field",
+      "COLUMN_NAME": "TableAlign",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "表格对齐",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 44
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "FieldDescriptionMode",
+      "COLUMN_TYPE": "varchar(20)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "字段说明模式",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 85
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataLogBeforeClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据日志写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 86
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataLogBeforeServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据日志写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 87
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataLogAfterServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据日志写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 88
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataLogAfterClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据日志写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 89
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataCommentBeforeClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据评论写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 90
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataCommentBeforeServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据评论写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 91
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataCommentAfterServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据评论写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 92
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataCommentAfterClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据评论写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 93
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataVersionBeforeClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据版本写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 94
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataVersionBeforeServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据版本写入前V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 95
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataVersionAfterServerV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "后端数据版本写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 96
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "DataVersionAfterClientV8",
+      "COLUMN_TYPE": "mediumtext",
+      "DATA_TYPE": "mediumtext",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "前端数据版本写入后V8事件",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 97
     }
   ],
   "SysMenus": [

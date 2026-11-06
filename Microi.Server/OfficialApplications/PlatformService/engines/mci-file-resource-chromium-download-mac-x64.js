@@ -1,12 +1,12 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；官方更新恢复本接口，租户扩展使用独立 Key。
- * ApiEngineKey: mci-file-resource-chromium-download-mac-x64 | Version: v1.1.1
+ * ApiEngineKey: mci-file-resource-chromium-download-mac-x64 | Version: v1.1.2
  * ResponseType: HTTP; AllowAnonymous: 1; StopHttp: 0; EnableLog: 0
  * 只处理固定 Chromium 137.0.7151.68；不读取文件正文、不复制、不签发私有地址。
  */
 var chromiumPlatform = 'mac-x64';
 var chromiumAuthority = {"Contract":"ChromiumThreeOriginBinding/1","Platform":"mac-x64","Tenant":"itdos","ObjectKey":"openclaw/chromium/chrome-mac-x64-137.0.7151.68.zip","PublicBucket":"itdos","PrimaryBase":"https://file.microi.net","BackupOrigin":"https://hub.microi.net:1120","FallbackUrl":"https://itdos.oss-cn-beijing.aliyuncs.com/openclaw/chromium/chrome-mac-x64-137.0.7151.68.zip","Size":168808521,"VerifiedSha256":"d15327182bee2493286f5f0c526ab6efb7888944d6714ffba5b67997e6c1af93","SourceRevision":"253acd73ecaf6b393e90aecde1542cbf9127bf91ec9ec6662f55e1481d78b33b","TargetConfigHash":"d1875e1fe01c3337f78bb5b73e96d90dcb5798cd49938d2afa77277a96f35e78","OriginRulesHash":"eb2a0f49298bb49502d804c3fb3dc37d1a85afe34fc57af34a0dd5c282083b53","EvidenceSha256":"f57c1359aa123848d90d03e03d2653b7236955ef57d276a249a46bfba4cfadc0"}; // CHROMIUM_THREE_AUTHORITY_BINDING_V1
-var chromiumSelector = 'https://api.itdos.com/apiengine/mci-file-resource-chromium-download-mac-x64--OsClient--iTdos--';
+var chromiumSelector = 'https://api.microi.net/apiengine/mci-file-resource-chromium-download-mac-x64--OsClient--iTdos--';
 function chromiumReply(status, location) {
     var headers = { 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
     if (location) headers.Location = location;

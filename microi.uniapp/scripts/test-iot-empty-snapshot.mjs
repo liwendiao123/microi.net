@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 import { isWideSnapshotMetric } from '../src/platform/snapshot-presentation.mjs'
 
-const require = createRequire(import.meta.url)
-const { findSyncedXjyEngine } = require('./lib/workspace-paths.js')
-const source = fs.readFileSync(process.env.IOT_SNAPSHOT_SOURCE || findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'xjy-device-iot-snapshot'), 'utf8')
+// 默认与绑定状态回归使用同一份真实接口源；显式替换路径仅用于旧行为失败验证。
+const source = fs.readFileSync(process.env.IOT_SNAPSHOT_SOURCE || new URL('../src/tenants/xjy/api-engines/xjy-device-iot-snapshot.js', import.meta.url), 'utf8')
 const run = new Function('V8', 'DateNow', source)
 const parentId = 'c3dc60a5-2702-495e-b819-3afb1be78d28'
 const parent = { Id: parentId, TenantId: 'merchant-a', UserId: 'user-a', ShebeiBH: 'business-code', ShangpinMC: '饮水设备', ShebeiXH: '型号甲', AnzhuangWZ: '大厅' }

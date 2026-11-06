@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
+import { FORM_PRESENTATION_METADATA } from './form-presentation.js';
+import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
+import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
@@ -3430,6 +3433,8 @@ BOUNDARY RULES:
 - ✅ 菜单按钮 V8Code 中调用的业务接口（典型模式：按钮点击 → V8.ApiEngine.Run('your-key', {...})）
 **判断口诀**：能用一句 SQL/单表 CRUD 完成的不要建；逻辑超过 5 行 JS 或涉及多表/外部系统的，建一个接口引擎。
 
+**业务 SQL 来源强制边界**：${BUSINESS_SQL_SECURITY}
+
 ## 🔘 菜单按钮（重要！业务系统必备）
 菜单模块（sys_menu）支持下列按钮 JSON 字段，每个按钮可写 V8 代码触发业务逻辑：
 | 字段 | 说明 | 触发位置 |
@@ -3576,6 +3581,9 @@ MCP 后端会自动解析 \`data\` 字符串并构建正确的 \`Config\` JSON�
 | SubmitAfterServerV8 | 后端 | 数据写入DB后（仍在事务中） |
 | OutFormV8 | 前端 | 表单关闭后 |
 | DataFilterV8 | 后端 | 获取数据后每行执行 |
+
+日志、评论、数据版本另各有 BeforeClient/BeforeServer/AfterServer/AfterClient 四事件，
+字段名为 Data{Log|Comment|Version}{阶段}V8。${ACTIVITY_EVENT_CONTRACT}
 
 ## 界面引擎（Page Engine）
 界面引擎用于创建自定义页面（仪表盘、数据概览、报表等），数据存储在 mic_page 表。
@@ -5669,7 +5677,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     `Save (update) API engine JavaScript code on Microi server (OsClient: ${osClient}). Increments semantic Version (v1.0.0 -> v1.0.1, patch/minor max 9), writes a header with function description only, appends the change summary to the API-engine history TableChild (the server falls back to legacy ChangeHistory on old databases), and preserves AllowAnonymous, StopHttp, IsEnable, ApiAddress and other HTTP/security metadata unless apiRoutes is explicitly supplied. Optional apiRoutes updates sys_apiengine.ApiRoutes（多路由）using semicolon-separated compatibility paths; every alias executes the same engine and is verified by readback. Optional responseType=Stream enables SSE/NDJSON streaming through V8.Stream.Write/WriteAsync. Optional v8Limit uses positive semantics: false/default means no Jint per-execution budget, true enables the configured timeout/statement/recursion/allocation limits. Runtime values are verified by remote readback. Transport timeouts are automatically verified by remote readback. Do not bypass this tool with raw HTTP, FormEngine, SQL, or a temporary maintenance engine.`,
     {
       apiEngineKey: z.string().describe('The unique key of the API engine'),
-      code: z.string().describe('The complete JavaScript source code to save'),
+      code: z.string().describe(`The complete JavaScript source code to save. ${BUSINESS_SQL_SECURITY}`),
       functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary appended to the API-engine history TableChild; old databases use the server-side legacy fallback.'),
       v8Limit: z.boolean().optional().describe('Positive switch. false/default means unrestricted Jint execution budgets; true applies this engine\'s configured timeout/statement/recursion/allocation limits. Omit to preserve the current value.'),
@@ -5713,7 +5721,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       apiEngineKey: z.string().describe('Unique key for the new engine (lowercase, hyphens allowed, e.g. "my-new-api")'),
       apiName: z.string().describe('Display name of the engine'),
       category: z.string().optional().describe('Category to organize engines'),
-      code: z.string().optional().describe('Initial JavaScript code for the engine'),
+      code: z.string().optional().describe(`Initial JavaScript code for the engine. ${BUSINESS_SQL_SECURITY}`),
       functionDescription: z.string().optional().describe('Complete function description to keep in the initial code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary appended to the API-engine history TableChild; old databases use the server-side legacy fallback.'),
       apiAddress: z.string().optional().describe('Custom URL path. Default: /apiengine/{apiEngineKey}. ⚠️ Empty string causes 404 — MCP auto-fills this; only override when you need a custom alias.'),
@@ -5871,7 +5879,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     `Get form/table V8 event JavaScript code by table name and event type (OsClient: ${osClient}). Use this for 表单V8事件 such as SubmitBeforeServerV8, SubmitAfterServerV8 and DataFilterV8.`,
     {
       formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
-      eventType: z.string().describe('Event type: InFormV8 | SubmitFormV8 | OutFormV8 | SubmitBeforeServerV8 | SubmitAfterServerV8 | DataFilterV8'),
+      eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
     },
     async ({ formEngineKey, eventType }) => {
       try {
@@ -5907,7 +5915,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     `Save (update) form/table V8 event code on Microi server (OsClient: ${osClient}). This is the MCP tool for submitting 表单V8事件 code. Increments semantic Version in the code header and keeps only the complete function description in code; change history is not written into event source code. Transport timeouts are automatically verified by remote readback. Do not switch to Diy_Table/FormEngine direct writes or SQL after a timeout.`,
     {
       formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
-      eventType: z.string().describe('Event type: InFormV8 | SubmitFormV8 | OutFormV8 | SubmitBeforeServerV8 | SubmitAfterServerV8 | DataFilterV8'),
+      eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
       code: z.string().describe('The complete JavaScript source code to save'),
       functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary for audit/future compatible storage.'),
@@ -6271,17 +6279,18 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       tabs: z.string().optional().describe('Form tab layout JSON (e.g. \'[{"Id":"basic","Name":"基本信息","Sort":10},{"Id":"business","Name":"业务信息","Sort":20}]\'). Groups fields into diy_table.Tabs. When using microi_generate_system, many-field tables can be auto-tabbed.'),
       isTree: z.number().optional().describe('Enable tree structure (1=tree table with ParentId self-referencing, 0=flat). Default: 0'),
       readPrimary: z.union([z.literal(0), z.literal(1)]).nullable().optional().describe('Trusted table configuration: 1 uses its database writer for native rows/count/sum/tree/export. null/0 uses the existing default; omit preserves existing configuration. Does not change explicit transaction isolation.'),
+      fieldDescriptionMode: z.enum(['', 'inline', 'tooltip']).nullable().optional().describe(FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description),
       column: z.number().optional().describe('Number of form columns (1, 2, or 3). Controls form layout. Default: 2 (双列，更紧凑现代)'),
       formOpenType: z.string().optional().describe('How to open form: "Dialog" (弹窗), "Drawer" (抽屉), "Page" (新页面). Default: Dialog'),
       formOpenWidth: z.string().optional().describe('Form dialog/drawer width (e.g. "800px", "80%"). Default: 80%'),
       v8Limit: z.boolean().optional().describe('Default false for new tables; omit to preserve an existing table. true enables Jint per-execution timeout, statement, recursion and allocation budgets for this table\'s backend V8 events.'),
       v8Unlimited: z.boolean().optional().describe('Deprecated compatibility alias. Prefer v8Limit; true is equivalent to v8Limit=false.'),
     },
-    async ({ name, description, tabs, isTree, readPrimary, column, formOpenType, formOpenWidth, v8Limit, v8Unlimited }) => {
+    async ({ name, description, tabs, isTree, readPrimary, fieldDescriptionMode, column, formOpenType, formOpenWidth, v8Limit, v8Unlimited }) => {
       try {
         const requestedV8Limit = v8Limit ?? (v8Unlimited === undefined ? undefined : !v8Unlimited);
         const result = await client.createTable(name, description, {
-          Tabs: tabs, IsTree: isTree, ReadPrimary: readPrimary, Column: column ?? 2,
+          Tabs: tabs, IsTree: isTree, ReadPrimary: readPrimary, FieldDescriptionMode: fieldDescriptionMode, Column: column ?? 2,
           FormOpenType: formOpenType || 'Dialog', FormOpenWidth: formOpenWidth || '80%',
           V8Limit: requestedV8Limit === undefined ? undefined : (requestedV8Limit ? 1 : 0),
         });
@@ -6335,6 +6344,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       appVisible: z.number().optional().describe('Is visible in mobile app (1=yes, 0=no). Default: 1'),
       tab: z.string().optional().describe('Form tab group name (for organizing fields into tabs)'),
       tableWidth: z.number().optional().describe('Column width in list view (pixels). When omitted, MCP infers a stable width from field semantics: titles/addresses are wider, dates/codes medium, numbers/statuses compact.'),
+      tableAlign: z.enum(['', 'auto', 'left', 'center', 'right']).nullable().optional().describe(FORM_PRESENTATION_METADATA.field.TableAlign.description),
       sort: z.number().optional().describe('Field display order (smaller = front). If omitted, MCP auto-increments per table starting at 100, step 10 — so adding fields in business-meaningful order produces correct list/form ordering automatically. Override only when you need a specific position.'),
       readonly: z.number().optional().describe('Is readonly (1=yes, 0=no). Default: 0'),
       notEmpty: z.number().optional().describe('Required field validation (1=required, 0=optional). Default: 0'),
@@ -6349,7 +6359,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       encrypt: z.number().optional().describe('Enable encryption storage (1=encrypt, 0=plain). Default: 0. For sensitive data like phone/ID number.'),
       inTableEdit: z.number().optional().describe('Enable inline editing in table list view (1=yes, 0=no). Default: 0'),
     },
-    async ({ tableId, name, label, type, component, visible, appVisible, tab, tableWidth, sort,
+    async ({ tableId, name, label, type, component, visible, appVisible, tab, tableWidth, tableAlign, sort,
       readonly: readonlyVal, notEmpty, unique, defaultValue, placeholder, formWidth, data, config, v8Code, description, encrypt, inTableEdit }) => {
       try {
         // 自动映射编程语言类型为 MySQL 类型
@@ -6364,6 +6374,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           Visible: visible ?? 1, AppVisible: appVisible ?? 1,
           Tab: tab,
           TableWidth: tableWidth ?? inferTableColumnWidth({ Name: name, Label: label, Type: normalizedType, Component: component }),
+          TableAlign: tableAlign,
           Sort: sort ?? nextSortFor(tableId),
           Readonly: readonlyVal,
           NotEmpty: notEmpty, Unique: unique,
@@ -6507,8 +6518,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       }
 
       const tableSelectFields = [
-        'Id', 'Name', 'Tabs', 'SubmitFormV8', 'SubmitBeforeServerV8', 'SubmitAfterServerV8',
-        'InFormV8', 'OutFormV8', 'ServerDataV8', 'UpdateTime',
+        'Id', 'Name', 'Tabs', ...TABLE_V8_EVENT_FIELDS, 'UpdateTime',
       ];
       const fieldSelectFields = [
         'Id', 'TableId', 'Name', 'Label', 'Component', 'Sort', 'Visible', 'AppVisible',
@@ -6543,12 +6553,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           Id: state.table.Id ?? '',
           Name: state.table.Name ?? '',
           Tabs: state.table.Tabs ?? '',
-          SubmitFormV8: state.table.SubmitFormV8 ?? '',
-          SubmitBeforeServerV8: state.table.SubmitBeforeServerV8 ?? '',
-          SubmitAfterServerV8: state.table.SubmitAfterServerV8 ?? '',
-          InFormV8: state.table.InFormV8 ?? '',
-          OutFormV8: state.table.OutFormV8 ?? '',
-          ServerDataV8: state.table.ServerDataV8 ?? '',
+          ...tableV8Snapshot(state.table),
         },
         fields: state.fields
           .map(field => ({
@@ -6618,12 +6623,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       };
       const immutableState = (state: { table: Record<string, unknown>; fields: Array<Record<string, unknown>> }, newNames: Set<string>) => ({
         tableEvents: {
-          SubmitFormV8: state.table.SubmitFormV8 ?? '',
-          SubmitBeforeServerV8: state.table.SubmitBeforeServerV8 ?? '',
-          SubmitAfterServerV8: state.table.SubmitAfterServerV8 ?? '',
-          InFormV8: state.table.InFormV8 ?? '',
-          OutFormV8: state.table.OutFormV8 ?? '',
-          ServerDataV8: state.table.ServerDataV8 ?? '',
+          ...tableV8Snapshot(state.table),
         },
         fields: state.fields
           .filter(field => !newNames.has(String(field.Name || '')))
@@ -6994,6 +6994,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       sort: z.number().optional(),
       formWidth: z.number().nullable().optional(),
       tableWidth: z.number().optional(),
+      tableAlign: z.enum(['', 'auto', 'left', 'center', 'right']).nullable().optional().describe(FORM_PRESENTATION_METADATA.field.TableAlign.description),
       placeholder: z.string().optional(),
       defaultValue: z.string().optional(),
       tab: z.string().optional(),
@@ -7015,7 +7016,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           label: 'Label', type: 'Type', component: 'Component',
           visible: 'Visible', appVisible: 'AppVisible', readonly: 'Readonly',
           notEmpty: 'NotEmpty', unique: 'Unique', sort: 'Sort',
-          formWidth: 'FormWidth', tableWidth: 'TableWidth',
+          formWidth: 'FormWidth', tableWidth: 'TableWidth', tableAlign: 'TableAlign',
           placeholder: 'Placeholder', defaultValue: 'DefaultValue', tab: 'Tab',
           data: 'Data', config: 'Config', description: 'Description',
           // zhy: map MCP V8 arguments to the real diy_field runtime columns.
@@ -7091,6 +7092,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         label: z.string().optional(),
         formWidth: z.number().nullable().optional(),
         tableWidth: z.number().optional(),
+        tableAlign: z.enum(['', 'auto', 'left', 'center', 'right']).nullable().optional().describe(FORM_PRESENTATION_METADATA.field.TableAlign.description),
         notEmpty: z.number().optional(),
         readonly: z.number().optional(),
         placeholder: z.string().optional(),
@@ -7115,6 +7117,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           if (f.label !== undefined) out.Label = f.label;
           if (f.formWidth !== undefined) out.FormWidth = f.formWidth;
           if (f.tableWidth !== undefined) out.TableWidth = f.tableWidth;
+          if (f.tableAlign !== undefined) out.TableAlign = f.tableAlign;
           if (f.notEmpty !== undefined) out.NotEmpty = f.notEmpty;
           if (f.readonly !== undefined) out.Readonly = f.readonly;
           if (f.placeholder !== undefined) out.Placeholder = f.placeholder;
@@ -7151,6 +7154,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       description: z.string().optional(),
       isTree: z.number().optional(),
       readPrimary: z.union([z.literal(0), z.literal(1)]).nullable().optional().describe('Set trusted diy_table.ReadPrimary: 1=target database writer, 0/null=default read source. Omit preserves it. Requires upgraded backend and official form-engine metadata; explicit DbTrans is preserved.'),
+      fieldDescriptionMode: z.enum(['', 'inline', 'tooltip']).nullable().optional().describe(FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description),
       tabs: z.string().optional(),
       formOpenType: z.string().optional(),
       formOpenWidth: z.string().optional(),
@@ -7179,6 +7183,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (args.description !== undefined) patch.Description = args.description;
         if (args.isTree !== undefined) patch.IsTree = args.isTree;
         if (args.readPrimary !== undefined) patch.ReadPrimary = args.readPrimary;
+        if (args.fieldDescriptionMode !== undefined) patch.FieldDescriptionMode = args.fieldDescriptionMode;
         if (args.tabs !== undefined) patch.Tabs = args.tabs;
         if (args.formOpenType !== undefined) patch.FormOpenType = args.formOpenType;
         if (args.formOpenWidth !== undefined) patch.FormOpenWidth = args.formOpenWidth;

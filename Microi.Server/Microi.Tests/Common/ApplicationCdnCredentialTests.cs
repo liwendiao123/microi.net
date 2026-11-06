@@ -23,6 +23,7 @@ public class ApplicationCdnCredentialTests
     [InlineData("http://storage.internal:9000/public/tenant/micro-app/planner/index.html")]
     [InlineData("https://storage.example/public/tenant/micro-app/planner/index.html")]
     [InlineData("https://static.itdos.com.example/public/tenant/micro-app/planner/index.html")]
+    [InlineData("https://file.microi.net.example/public/tenant/micro-app/planner/index.html")]
     public void NonOfficialStorageDoesNotRequireAliyunPurge(string url)
     {
         var result = RefreshTarget(url);
@@ -34,6 +35,8 @@ public class ApplicationCdnCredentialTests
     [Theory]
     [InlineData("https://static.itdos.com/tenant/micro-app/planner/index.html")]
     [InlineData("https://STATIC.ITDOS.COM/tenant/micro-app/planner/index.html")]
+    [InlineData("https://file.microi.net/tenant/micro-app/planner/index.html")]
+    [InlineData("https://FILE.MICROI.NET/tenant/micro-app/planner/index.html")]
     public void OfficialCdnStillRequiresAuthenticatedRefresh(string url)
     {
         var result = RefreshTarget(url);
@@ -43,6 +46,9 @@ public class ApplicationCdnCredentialTests
 
     [Theory]
     [InlineData("http://static.itdos.com/tenant/micro-app/planner/index.html")]
+    [InlineData("http://file.microi.net/tenant/micro-app/planner/index.html")]
+    [InlineData("https://user:secret@file.microi.net/tenant/index.html")]
+    [InlineData("https://file.microi.net/tenant/index.html?credential=unsafe")]
     [InlineData("https://user:secret@static.itdos.com/tenant/index.html")]
     [InlineData("http://user:secret@192.0.2.20/public/tenant/index.html")]
     [InlineData("https://static.itdos.com/tenant/index.html?credential=unsafe")]
@@ -74,6 +80,19 @@ public class ApplicationCdnCredentialTests
         Assert.NotNull(method);
         Assert.Equal(expected, method.Invoke(null, new object[] { url,
             new Uri("https://static.itdos.com/tenant/micro-app/planner/index.html") }));
+    }
+
+    [Theory]
+    [InlineData("https://file.microi.net/tenant/micro-app/planner/assets/main.js", true)]
+    [InlineData("https://static.itdos.com/tenant/micro-app/planner/assets/main.js", false)]
+    [InlineData("https://file.microi.net:444/tenant/micro-app/planner/assets/main.js", false)]
+    [InlineData("https://file.microi.net.example/tenant/micro-app/planner/assets/main.js", false)]
+    [InlineData("http://file.microi.net/tenant/micro-app/planner/assets/main.js", false)]
+    public void CurrentOfficialCdnAssetsStayOnTheirExactConfiguredAuthority(string url, bool expected)
+    {
+        var method = typeof(V8McpLogic).GetMethod("IsApplicationCdnRefreshAssetUrl", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method);
+        Assert.Equal(expected, method.Invoke(null, new object[] { url, new Uri("https://file.microi.net/tenant/micro-app/planner/index.html") }));
     }
 
     private static bool IsMissingPublicObject(DosResult result)

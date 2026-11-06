@@ -328,11 +328,11 @@ var DiyOsClient = {
                 return FileServer;
             }
         } catch (error) {}
-        return "https://static.itdos.com";
+        return "https://file.microi.net";
     },
     //此函数其实不再使用，MediaServer都是通过系统设置里面的MediaServer获取了。 --2022-06-09
     GetMediaServer: function (osClient) {
-        return "https://static.itdos.com";
+        return "https://file.microi.net";
     }
 };
 export { DiyOsClient };

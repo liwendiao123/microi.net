@@ -128,6 +128,32 @@ export class ReleaseSession {
     if(!dryRun){state.credentialRotations=[rotation];state.controlRecovery=rotation.controlProof;this.save(state);}
     return {schema:'microi.release.credential-recovery.v1',dryRun,registered:!dryRun,credentialsReady:true,oldPlanHash:state.planHash,newPlanHash};
   }
+  async registerNugetResumeRecovery(controlProof,currentPlan){
+    const state=this.load();
+    this.plan(currentPlan);
+    if(state.credentialRotations?.length||state.controlRecovery)throw Error('NuGet resume control cannot combine credential recovery');
+    const {proof}=verifyControlProof(controlProof,{root:state.root});
+    if(proof.schema!=='microi.release.nuget-resume-control.v1'||path.resolve(proof.sessionFile)!==this.file)throw Error('Invalid NuGet resume control identity');
+    const original=readJson(state.candidate.file);
+    const {snapshotCandidate,changedReleaseCandidate}=await import('./release-candidate.mjs');
+    const current=await snapshotCandidate(state.root,undefined,{testPolicy:'PlatformRelease',includeDocumentation:Boolean(original.documentationIncluded)});
+    if(changedReleaseCandidate(original,current,{root:state.root,controlProof}).length)throw Error('Product changed during NuGet resume recovery');
+    if(state.nugetResumeRecovery){
+      if(state.nugetResumeRecovery.sha256!==fingerprint(controlProof).sha256)throw Error('A different NuGet resume control is already registered');
+      return {registered:true,idempotent:true};
+    }
+    if(Object.keys(state.stages).some(key=>key==='docs'||key.startsWith('image:')||key.startsWith('docker:')))throw Error('NuGet resume repair is limited to the pre-Docker checkpoint');
+    if(!Object.keys(state.stages).some(key=>key.startsWith('nuget:')))throw Error('NuGet resume repair requires accepted packages');
+    for(const key of ['tests','resources','client','backend'])if(!state.stages[key])throw Error('Required accepted release stage missing: '+key);
+    const previous=process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY;
+    process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY=path.resolve(controlProof);
+    try{
+      for(const key of Object.keys(state.stages))if(await this.decision(key)!=='reuse')throw Error('Original accepted evidence cannot be reused: '+key);
+    }finally{if(previous===undefined)delete process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY;else process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY=previous;}
+    state.nugetResumeRecovery=fingerprint(regularRecoveryFile(controlProof,state.gateDir));
+    this.save(state);
+    return {registered:true,idempotent:false,acceptedNuget:Object.keys(proof.acceptedNuget).length};
+  }
   invalidateUnacceptedCandidate() {
     const state = this.load();
     // 仅修复尚未取得任何成功阶段的失败候选；一旦有测试/产物/渠道回执就保持原来的严格拒绝。
@@ -194,7 +220,7 @@ async function main() {
   else if (mode === 'plan') session.plan(args.join('\n'));
   else if (mode === 'get') {
     const state = session.load(), fields = {version: state.version, started: state.started, timing: state.timingFile, gate: state.gateDir,
-      candidate: state.candidate?.file || '', clientVersion: state.clientVersion || '', tests: state.testReceipt || '',controlRecovery:state.controlRecovery?.file||'',credentialConfigSha256:state.credentialRotations?.at(-1)?.newConfigSha256||''};
+      candidate: state.candidate?.file || '', clientVersion: state.clientVersion || '', tests: state.testReceipt || '',controlRecovery:state.controlRecovery?.file||'',nugetResumeRecovery:state.nugetResumeRecovery?.file||'',credentialConfigSha256:state.credentialRotations?.at(-1)?.newConfigSha256||''};
     if (!Object.hasOwn(fields, args[0])) throw Error('Unknown release session field');
     process.stdout.write(String(fields[args[0]]));
   }
