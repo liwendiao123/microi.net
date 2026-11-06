@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 
 const source = readFileSync(new URL('../src/tenants/xjy/api-engines/shenqing-shouhou.js', import.meta.url), 'utf8')
 
 // 执行真实接口正文，只替换持久化边界；不创建线上任务或修改设备状态。
-function submit(params = {}, overrides = {}) {
+export function submit(params = {}, overrides = {}) {
   const writes = []
   const device = { Id: 'device-1', KehuID: 'customer-1', TenantId: 'tenant-1', KehuZHID: 'user-1', DingdanID: 'order-1' }
   const customer = { Id: 'customer-1', LianxiR: '普通客户联系人', LianxiDH: '13800000000' }
@@ -13,14 +14,17 @@ function submit(params = {}, overrides = {}) {
     Param: { KehuSBID: device.Id, ...params },
     CurrentUser: { Id: 'user-1', Level: 1 },
     Method: { NewGuid: () => 'task-1' },
+    EncryptHelper: { Sha256Hex: value => createHash('sha256').update(value).digest('hex') },
+    DbTrans: { FromSql: sql => ({ AddInParameter() { return this }, First: () => sql.includes('FROM Diy_KehuSB') ? { Id: device.Id } : null }) },
     ApiEngine: { Run: () => ({ Code: 1, Data: { ShouhouRYID: 'service-1' } }) },
     FormEngine: {
-      GetFormData({ FormEngineKey }) {
+      GetFormData(table) {
+        const FormEngineKey = typeof table === 'string' ? table : table.FormEngineKey
         if (FormEngineKey === 'Diy_KehuSB') return { Code: 1, Data: device }
         if (FormEngineKey === 'Diy_Kehu') return { Code: 1, Data: customer }
         return { Code: 2 }
       },
-      AddFormData(request) { writes.push(request); return { Code: 1 } },
+      AddFormData(request,row) { writes.push(typeof request==='string'?{FormEngineKey:request,...row}:request); return { Code: 1 } },
       UptFormData() { return { Code: 1 } }
     },
     ...overrides
@@ -40,7 +44,9 @@ test('报修联系人写入安装字段，普通客户联系方式保持独立',
   assert.equal(task.KehuSBID, 'device-1')
   assert.equal(task.DingdanID, 'order-1')
   assert.equal(task.ShouhouRYID, 'service-1')
-  assert.equal(writes.length, 2)
+  assert.equal(writes.length, 3)
+  assert.equal(writes[2].TaskId, 'task-1')
+  assert.equal(task.TaskSource, 'CustomerRepair')
 })
 
 test('旧版平铺与 _RowModel 联系参数均能生成安装联系快照', () => {

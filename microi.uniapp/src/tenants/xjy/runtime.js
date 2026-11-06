@@ -1,17 +1,39 @@
 import { buildTaskScopeWhere } from './task-responsibility.mjs'
 
 /** 工作台独立待办提醒，不依赖消息 Tab 或 AI 助手开关。 */
-export async function loadWorkspaceNotices({ callApiEngine }) {
-  const result = await callApiEngine('xjy-iot-fault-action', { Action: 'Metrics' })
-  if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '设备故障提醒加载失败')
-  const data = result.Data || {}
-  const count = Number(data.Value || 0)
-  if (!Number.isFinite(count) || count <= 0 || !data.MenuId) return []
-  return [{
-    key: 'device-fault', title: '物联网设备故障待处理', count,
-    detail: `${Number(data.Pending || 0)} 条待接单，${Number(data.Unassigned || 0)} 条待人工分派`,
-    menuId: String(data.MenuId)
-  }]
+export async function loadWorkspaceNotices({ callApiEngine, previousNotices = [] }) {
+  const sources = [
+    { key: 'device-fault', engine: 'xjy-iot-fault-action', title: '物联网故障', tone: 'danger' },
+    { key: 'customer-repair', engine: 'xjy-repair-notices', title: '客户报修', tone: 'warning' }
+  ]
+  // 两个来源独立刷新；单个来源失败保留其上次结果，不能把失败解释为没有待办。
+  const results = await Promise.allSettled(sources.map(async (source) => {
+    const result = await callApiEngine(source.engine, { Action: 'Metrics' })
+    if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || `${source.title}提醒加载失败`)
+    const data = result.Data || {}
+    const count = Number(data.Value || 0)
+    if (!Number.isFinite(count) || count <= 0 || !data.MenuId) return []
+    return [{
+      key: source.key, title: source.title, tone: source.tone, count,
+      detail: `${Number(data.Pending || 0)} 条待接单 · ${Number(data.Unassigned || 0)} 条待分派`,
+      menuId: String(data.MenuId), allAuthorized: data.AllAuthorized === true,
+      taskId: source.key === 'customer-repair' && count === 1 ? String(data.TaskId || '') : ''
+    }]
+  }))
+  if (results.every((result) => result.status === 'rejected')) throw results[0].reason
+  const notices = results.flatMap((result, index) => result.status === 'fulfilled'
+    ? result.value : previousNotices.filter((notice) => notice.key === sources[index].key))
+  if (results.some((result) => result.status === 'rejected')) notices.hasErrors = true
+  return notices
+}
+
+/** 路由由租户代码固定构造；服务端只返回经过授权的业务编号。 */
+export function openWorkspaceNotice({ notice, navigateTo }) {
+  if (notice.key !== 'customer-repair') return false
+  const url = notice.taskId ? `/pages/task/detail?id=${encodeURIComponent(notice.taskId)}`
+    : `/pages/task/list?source=CustomerRepair&repairScope=${notice.allAuthorized ? 'all' : 'assigned'}&scope=all&state=%E5%BE%85%E6%8E%A5%E5%8D%95&period=all`
+  navigateTo({ url })
+  return true
 }
 
 export async function loadHomeSummary(context, options = {}) {
@@ -112,6 +134,7 @@ export function scanDevice(context) {
 
 export default {
   loadWorkspaceNotices,
+  openWorkspaceNotice,
   loadHomeSummary,
   openBusiness,
   scanDevice

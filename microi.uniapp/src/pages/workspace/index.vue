@@ -57,8 +57,9 @@
     >
       <view class="home-content">
         <view v-if="workspaceNotices.length" class="workspace-notices">
-          <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
-            <view class="workspace-notice__count"><text>{{ compactNumber(notice.count) }}</text></view>
+          <text class="workspace-notices__heading">服务提醒</text>
+          <view v-for="notice in workspaceNotices" :key="notice.key" class="workspace-notice" :class="{ 'workspace-notice--warning': notice.tone === 'warning' }" hover-class="quick-item--pressed" @tap="openWorkspaceNotice(notice)">
+            <view class="workspace-notice__count"><text>{{ compactNumber(notice.count) }}</text><text class="workspace-notice__unit">待处理</text></view>
             <view class="workspace-notice__copy"><text class="workspace-notice__title">{{ notice.title }}</text><text class="workspace-notice__detail">{{ notice.detail }}</text></view>
             <text class="workspace-notice__arrow">›</text>
           </view>
@@ -374,10 +375,10 @@ export default {
       const userId = String(this.currentUser.Id || '')
       this.workspaceNoticesLoading = true
       try {
-        const notices = await tenantRuntime.loadWorkspaceNotices({ user: this.currentUser, callApiEngine })
+        const notices = await tenantRuntime.loadWorkspaceNotices({ user: this.currentUser, callApiEngine, previousNotices: this.workspaceNotices })
         if (requestId !== this.workspaceNoticesRequestId || userId !== String((getUser() || {}).Id || '') || !getToken()) return
         this.workspaceNotices = Array.isArray(notices) ? notices : []
-        this.workspaceNoticesError = false
+        this.workspaceNoticesError = Boolean(notices && notices.hasErrors)
       } catch (error) {
         if (requestId === this.workspaceNoticesRequestId) this.workspaceNoticesError = true
       } finally {
@@ -385,6 +386,7 @@ export default {
       }
     },
     openWorkspaceNotice(notice) {
+      if (typeof tenantRuntime.openWorkspaceNotice === 'function' && tenantRuntime.openWorkspaceNotice({ notice, navigateTo: (options) => uni.navigateTo(options) })) return
       if (!notice.menuId) return
       uni.navigateTo({ url: `/pages/module/list?menuId=${encodeURIComponent(notice.menuId)}` })
     },
@@ -512,17 +514,23 @@ export default {
 
 <style lang="scss" scoped>
 .workspace-notices { margin-bottom: 24rpx; }
+.workspace-notices__heading { display: block; margin: 0 0 14rpx; color: var(--mci-text-primary, #18313d); font-size: 29rpx; font-weight: 600; }
+.workspace-notice + .workspace-notice { margin-top: 12rpx; }
+.workspace-notice--warning { --notice-color: #ad5708; }
 .workspace-notice {
+  --notice-color: var(--mci-danger, #d9472b);
   display: flex;
   align-items: center;
   gap: 20rpx;
   padding: 24rpx;
   border-radius: 12rpx;
-  border-left: 6rpx solid var(--mci-danger, #d9472b);
+  border-left: 6rpx solid var(--notice-color);
   background: var(--mci-surface, #fff);
   color: var(--mci-text-primary, #18313d);
 }
-.workspace-notice__count { color: var(--mci-danger, #d9472b); font-size: 40rpx; font-weight: 700; }
+.workspace-notice.workspace-notice--warning { --notice-color: var(--mci-warning-text, #ad5708); }
+.workspace-notice__count { min-width: 78rpx; text-align: center; color: var(--notice-color); font-size: 36rpx; font-weight: 700; }
+.workspace-notice__unit { display: block; font-size: 20rpx; line-height: 1.6; font-weight: 400; }
 .workspace-notice__copy { flex: 1; min-width: 0; }
 .workspace-notice__title { display: block; font-size: 29rpx; font-weight: 600; line-height: 1.5; }
 .workspace-notice__detail { display: block; color: var(--mci-text-secondary, #667981); font-size: 24rpx; line-height: 1.6; }

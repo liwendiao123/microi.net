@@ -39,3 +39,31 @@ test('同一页面同时触发刷新只请求一次',async()=>{
   const first=page.loadWorkspaceNotices();await page.loadWorkspaceNotices();assert.equal(calls,1)
   resolve([{count:1}]);await first;assert.equal(page.workspaceNotices[0].count,1)
 })
+test('两类提醒独立统计，唯一报修直达任务且不触发弹窗',async()=>{
+  const notices=await runtime.loadWorkspaceNotices({callApiEngine:async(key)=>({Code:1,Data:key==='xjy-repair-notices'
+    ? {Value:1,Pending:1,Unassigned:0,MenuId:'tasks',TaskId:'repair/1'}
+    : {Value:2,Pending:1,Unassigned:1,MenuId:'faults'}})})
+  assert.deepEqual(notices.map(n=>[n.key,n.count]),[['device-fault',2],['customer-repair',1]])
+  let route
+  assert.equal(runtime.openWorkspaceNotice({notice:notices[1],navigateTo:o=>route=o.url}),true)
+  assert.equal(route,'/pages/task/detail?id=repair%2F1')
+  assert.equal(runtime.openWorkspaceNotice({notice:notices[0],navigateTo:()=>assert.fail()}),false)
+})
+test('报修多条时携带来源、待接单和全时间范围，不受默认本月筛选影响',()=>{
+  let route
+  runtime.openWorkspaceNotice({notice:{key:'customer-repair'},navigateTo:o=>route=o.url})
+  const url=new URL(route,'https://fixture.invalid')
+  assert.equal(url.searchParams.get('source'),'CustomerRepair')
+  assert.equal(url.searchParams.get('period'),'all')
+  assert.equal(url.searchParams.get('state'),'待接单')
+})
+test('一个来源失败保留该来源旧结果，另一个来源仍更新并显示重试状态',async()=>{
+  const previousNotices=[{key:'device-fault',count:8}]
+  const notices=await runtime.loadWorkspaceNotices({previousNotices,callApiEngine:async(key)=>{
+    if(key==='xjy-iot-fault-action')throw Error('offline')
+    return {Code:1,Data:{Value:1,MenuId:'tasks',TaskId:'task-1',Pending:1}}
+  }})
+  assert.equal(notices[0].count,8)
+  assert.equal(notices[1].count,1)
+  assert.equal(notices.hasErrors,true)
+})
