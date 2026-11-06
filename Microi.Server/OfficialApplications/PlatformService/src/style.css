@@ -2,6 +2,13 @@
 html, body, #app { width: 100%; min-height: 100%; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 0; background: #f7f9fc; }
+/* 材质只影响本应用根及内容面板，iframe显式接收宿主令牌，不污染宿主html/body。 */
+[data-mci-ui-root="microi-platform-service"]:is([data-mci-material="glass"],[data-mci-material="frosted"],[data-mci-material="liquid"]) { background:transparent; }
+[data-mci-ui-root="microi-platform-service"]:is([data-mci-material="glass"],[data-mci-material="frosted"],[data-mci-material="liquid"]) .settings-page { --bg:transparent; background:transparent; }
+[data-mci-ui-root="microi-platform-service"]:is([data-mci-material="glass"],[data-mci-material="frosted"],[data-mci-material="liquid"]) :is(.settings-nav,.settings-panel,.tenant-form,.tenant-task,.offline-installer__card) { background:var(--mci-host-material-overlay); border-color:var(--mci-host-material-border); backdrop-filter:blur(var(--mci-host-material-blur,0px)) saturate(var(--mci-host-material-saturate,1)); }
+@media (prefers-reduced-transparency:reduce),(forced-colors:active) {
+  [data-mci-ui-root="microi-platform-service"]:is([data-mci-material="glass"],[data-mci-material="frosted"],[data-mci-material="liquid"]) :is(.settings-nav,.settings-panel,.tenant-form,.tenant-task,.offline-installer__card) { backdrop-filter:none; }
+}
 button, input { font: inherit; }
 .tenant-app {
   height: var(--micro-app-available-height, 100vh);

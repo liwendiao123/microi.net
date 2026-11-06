@@ -97,6 +97,9 @@ export const useDiyStore = defineStore("diy", {
         themeColor: getLocalThemeColor(),
         // 登录模板的即时预览值由框架主题解析器派生，不作为另一份持久化事实源。
         loginStyle: '',
+        // 与 loginStyle 一样由框架解析器派生；persist.pick 不包含这些渲染值。
+        themeMaterial: 'Solid',
+        materialWallpaperId: '',
         // 匿名主题设置只在当前页面预览，不进入个人设置或 persist。
         loginAppearancePreview: {},
         loginAppearanceActive: false

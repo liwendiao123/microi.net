@@ -906,6 +906,10 @@ function navigateMicroRoute(path) {
 
 使用 `--mci-ui-scale` 和传入的字号、控件尺寸、间距变量调整表格、表单、按钮、页头及弹窗各区；禁止整页 `zoom/transform:scale`。浅色、深色及非默认主题色分别保持表面和文字可读，边角、关闭渐变及阴影等开关也从 `themeTokens` 应用到本页面。全局 CSS 文件改为带作用域导入或 AppKey 命名空间，避免商城等页面的通用类名污染个人中心。
 
+玻璃材质由 `themeTokens.material` 标识，固定语义值包括 `materialSurface/materialOverlay/materialControl/materialRowHover`、`materialText/materialTextSecondary/materialTextMuted`、`materialBorder/materialControlBorder/materialFocus`、主操作按钮的 `materialPrimaryBg/materialPrimaryHover/materialPrimaryText`，以及原有模糊和饱和度。大面板只铺一层低透明表面，内部画布透明；静态边界保持细暗，活动控件及键盘焦点再加强，不能通过容器 `opacity` 淡化文字或图片。实色模式清除旧材质令牌，原生选项菜单等无法采样宿主背景的区域采用同调实色回退。
+
+真正的独立 iframe 不继承父页面 CSS。吾码当前微应用 iframe 沙箱隔离脚本时，可见 DOM 会投影在宿主的 `micro-app-body`；宿主兼容样式必须限定精确 AppKey 根及其所属投影区域，也包含该区域内的弹窗，不把规则扩散到其他应用。子应用仍消费主题快照、保持自身样式隔离，不读取父 DOM、不传入任意 CSS 或壁纸地址，也不借主题消息改变用户偏好或权限。
+
 交付前需在真实菜单和弹窗宿主中覆盖 90/100/110 密度、明暗切换、4K 与窄屏，测量输入框、按钮、表格行、页头和弹窗的实际尺寸，并确认未保存值及内部路由保留。仅独立预览或源码字符串检查不代表宿主验收通过。AI 开发此类页面前必须读取 `microi.skills/microi-microservice/SKILL.md` 的主题与密度契约。
 
 菜单型微服务遵守“单一纵向滚动所有者”契约：外层宿主只负责可用区尺寸并隐藏自身溢出，`<micro-app>` 边界提供框架兜底滚动。普通长页面只需让内容自然增高，超出可用区时由框架显示一条滚动条；如果子应用需要内部 sticky 工具栏或虚拟列表，则把自己的滚动容器约束为 `height: var(--micro-app-available-height)`（或等价的确定高度）并设置 `overflow-y:auto`，此时内容不会再溢出 `<micro-app>`，框架兜底条会自动消失，只保留子应用的一条。仅在自动高度元素上写 `overflow:auto` 不算真正的自适应滚动容器，也不会制造第二条滚动条。

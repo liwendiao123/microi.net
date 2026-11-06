@@ -1,6 +1,6 @@
 // 登录前只保留渲染所需标量；快照绝不进入 CurrentUser、权限判断或请求身份。
 export const LOGIN_APPEARANCE_FIELDS = Object.freeze([
-    'ThemeMode', 'ThemeColor', 'MenuTextColor', 'CornerStyle', 'NavigationLayout',
+    'ThemeMode', 'ThemeMaterial', 'ThemeColor', 'MenuTextColor', 'CornerStyle', 'NavigationLayout',
     'MenuChildExpandMode', 'UiDensityScale', 'DisableGradient', 'DisableShadow',
     'DisableButtonIcon', 'LoginStyle', 'LoginWallpaper'
 ]);

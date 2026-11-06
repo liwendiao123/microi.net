@@ -108,7 +108,10 @@
             <div class="left-tree-actions">
             <el-button type="primary" @click="OpenPageConfig()" v-if="GetCurrentUser.Level >= 9999">页面配置 </el-button>
             <el-button type="primary" @click="OpenAnyForm({}, 'Add')" v-if="LeftTreeData.ShudingJXZ === 1">添加分类 </el-button>
-            <el-button style="margin-left: 5px" @click="refreshTree" v-if="LeftTreeData.ShushuaX === 1">刷新 </el-button>
+            <el-button @click="refreshTree" v-if="LeftTreeData.ShushuaX === 1">刷新 </el-button>
+            <el-button v-if="ShowCollapseButton" class="left-tree-collapse-button" :title="$t('Msg.FrameworkAppearance.collapsePanel', { label: LeftTreeData.ShubiaoT || '分类' })" :aria-label="$t('Msg.FrameworkAppearance.collapsePanel', { label: LeftTreeData.ShubiaoT || '分类' })" @click="$emit('collapse')">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+            </el-button>
             </div>
         </div>
 
@@ -238,6 +241,7 @@ export default {
         return { diyStore, GetCurrentUser };
     },
     props: {
+        ShowCollapseButton: { type: Boolean, default: false },
         LeftTreeData: {
             type: Object,
             default() {
@@ -791,6 +795,7 @@ export default {
     flex: 0 0 auto;
     min-height: 32px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -809,12 +814,21 @@ export default {
 .left-tree-actions {
     flex: 0 0 auto;
     display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     align-items: center;
     gap: 6px;
 }
 
 .left-tree-actions .el-button + .el-button {
     margin-left: 0;
+}
+
+.left-tree-collapse-button { padding-inline: 6px; flex: 0 0 auto; }
+.left-tree-collapse-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+@media (max-width: 768px) {
+    .left-tree-actions .el-button { min-height: max(44px, var(--mci-touch-target, 44px)) !important; }
+    .left-tree-collapse-button { min-width: max(44px, var(--mci-touch-target, 44px)); }
 }
 
 /* 树形容器样式 - 添加滚动条 */

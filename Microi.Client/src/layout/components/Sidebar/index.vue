@@ -8,6 +8,8 @@
         :data-menu-child-expand-mode="menuChildExpandMode"
         @mouseover="handleCompactMenuMouseOver"
         @focusin="handleCompactMenuMouseOver"
+        @focusout="handleCompactFocusOut"
+        @keydown.esc.stop.prevent="closeCompactMenu"
         @click="handleFlyoutMenuClick"
         @mouseleave="scheduleCompactClose"
     >
@@ -52,11 +54,16 @@
                 v-show="useFlyoutMenu"
                 :key="panel.key"
                 class="mci-sidebar-menu-popper mci-sidebar-compact-flyout"
+                :class="{ 'mci-sidebar-compact-flyout--leaf': panel.leaf }"
                 :data-panel-index="panelIndex"
                 :style="{ left: `${panel.left}px`, top: `${panel.top}px` }"
                 role="menu"
+                :aria-label="panel.label || undefined"
                 @mouseenter="cancelCompactClose"
                 @mouseleave="scheduleCompactClose"
+                @focusin="cancelCompactClose"
+                @focusout="handleCompactFocusOut"
+                @keydown.esc.stop.prevent="closeCompactMenu"
             >
                 <div
                     v-for="node in panel.items"
@@ -66,6 +73,7 @@
                     role="menuitem"
                     tabindex="0"
                     :data-target="node.target || undefined"
+                    :aria-label="node.title"
                     :aria-haspopup="node.hasChildren ? 'menu' : undefined"
                     @mouseenter="openCompactChild(node, panelIndex, $event)"
                     @focus="openCompactChild(node, panelIndex, $event)"
@@ -182,6 +190,10 @@ export default {
         };
     },
     watch: {
+        isCollapse() {
+            // 切回展开态即撤掉叶子提示，不能因 Right 模式仍启用而留下旧浮层。
+            this.closeCompactMenu();
+        },
         useFlyoutMenu(value) {
             if (!value) this.closeCompactMenu();
         },
@@ -201,6 +213,8 @@ export default {
     },
     mounted() {
         var self = this;
+        // 鼠标悬停打开时焦点可能仍在顶栏；只在导航浮层打开时响应Escape，不抢占其它快捷键。
+        window.addEventListener('keydown', this.handleCompactEscape);
         self.$nextTick(function () {
             // require("@/views/microi/js/animate-star");
             // AnimateStar.run();
@@ -210,9 +224,13 @@ export default {
         });
     },
     beforeUnmount() {
+        window.removeEventListener('keydown', this.handleCompactEscape);
         this.cancelCompactClose();
     },
     methods: {
+        handleCompactEscape(event) {
+            if (event.key === 'Escape' && !event.defaultPrevented && this.compactPanels.length) this.closeCompactMenu();
+        },
         visibleCompactChildren(item) {
             return Array.isArray(item?.children)
                 ? item.children.filter((child) => child?.Display !== 0 && !child?.hidden)
@@ -324,11 +342,16 @@ export default {
             if (!this.useFlyoutMenu || !payload?.item || !payload?.rect) return;
             this.cancelCompactClose();
             const rootNode = this.buildCompactNode(payload.item, payload.basePath || payload.item.path || "");
-            if (!rootNode?.hasChildren) {
+            if (!rootNode) {
                 this.closeCompactMenu();
                 return;
             }
-            const rootItems = this.buildCompactChildren(rootNode);
+            // 收起态的叶子同样需要可读名称；复用现有导航浮层而不叠加 Tooltip。
+            // 展开态 Right 的叶子已有正文，仍不弹出；多级菜单继续只展示其子项。
+            const leaf = !rootNode.hasChildren;
+            const rootItems = leaf
+                ? (this.isCollapse && rootNode.title ? [rootNode] : [])
+                : this.buildCompactChildren(rootNode);
             if (!rootItems.length) {
                 this.closeCompactMenu();
                 return;
@@ -337,6 +360,8 @@ export default {
             this.compactPanels = [{
                 key: `compact-root-${++this.compactPanelSequence}`,
                 items: rootItems,
+                leaf,
+                label: rootNode.title,
                 left: Math.round(payload.rect.right + 4),
                 top: Math.round(payload.rect.top)
             }];
@@ -401,6 +426,13 @@ export default {
             if (!this.useFlyoutMenu) return;
             this.handleCompactMenuMouseOver(event);
         },
+        handleCompactFocusOut(event) {
+            // Teleport 后的浮层不属于侧栏 DOM；键盘移入浮层不能被当作离开导航。
+            const target = event?.relatedTarget;
+            if (target && (event.currentTarget?.contains(target)
+                || target.closest?.(".mci-sidebar-compact-flyout"))) return;
+            this.scheduleCompactClose();
+        },
         scheduleCompactClose() {
             this.cancelCompactClose();
             this.compactCloseTimer = window.setTimeout(() => {
@@ -432,6 +464,21 @@ export default {
 };
 </script>
 <style scoped lang="scss">
+// 只有单叶名称可多行，完整长名称无需再叠提示框；父级弹出菜单的尺寸保持原样。
+:global(.mci-sidebar-compact-flyout.mci-sidebar-compact-flyout--leaf .mci-sidebar-flyout-item) {
+    height: auto;
+    min-height: 40px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+:global(.mci-sidebar-compact-flyout.mci-sidebar-compact-flyout--leaf .menu-title) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    line-height: 1.5;
+}
+
 // 侧边栏背景由主题运行时生成：浅色保留品牌渐变，暗色使用低饱和表面渐变。
 .has-logo {
     background: var(--sidebar-bg-gradient, linear-gradient(180deg,

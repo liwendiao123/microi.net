@@ -193,6 +193,7 @@
                 <label><span>主题色</span><div class="color-field"><input v-model="preference.ThemeColor" type="color" /><code>{{ preference.ThemeColor || '跟随系统' }}</code></div></label>
                 <label><span>菜单文字颜色</span><select v-model="preference.MenuTextColor"><option value="Auto">跟随主题</option><option value="Light">浅色</option><option value="Dark">深色</option></select></label>
                 <label><span>浅色 / 深色</span><select v-model="preference.ThemeMode"><option value="light">浅色</option><option value="dark">深色</option></select></label>
+                <label><span>界面材质</span><select v-model="preference.ThemeMaterial"><option value="System">跟随系统</option><option value="Solid">实色</option><option value="Glass">普通玻璃</option><option value="Frosted">磨砂玻璃</option><option value="Liquid">液态玻璃</option></select></label>
                 <label><span>菜单子级展开方式</span><select v-model="preference.MenuChildExpandMode"><option value="System">跟随系统设置</option><option value="Down">向下展开</option><option value="Right">逐级向右展开</option></select></label>
                 <label><span>边角风格</span><select v-model="preference.CornerStyle"><option value="System">跟随系统设置</option><option value="round">圆角</option><option value="square">直角</option></select></label>
                 <label><span>导航菜单位置</span><select v-model="preference.NavigationLayout"><option value="System">跟随系统设置</option><option value="Side">侧边导航</option><option value="Top">顶部导航</option><option value="TopSide">顶部 + 侧边导航</option></select></label>
@@ -307,6 +308,7 @@ const preference = reactive({
   DefaultIndexUrl: '',
   ThemeColor: '#409eff',
   ThemeMode: 'light',
+  ThemeMaterial: 'System',
   MenuTextColor: 'Auto',
   MenuChildExpandMode: 'System',
   CornerStyle: 'System',
@@ -589,6 +591,9 @@ async function load() {
     preference.ThemeMode = ['light', 'dark'].includes(String(user.value.ThemeMode || '').toLowerCase())
       ? String(user.value.ThemeMode).toLowerCase()
       : (context.themeMode || 'light')
+    // 继承是个人偏好本身，不能用宿主当前生效材质填成个人覆盖。
+    preference.ThemeMaterial = ['Solid', 'Glass', 'Frosted', 'Liquid'].includes(user.value.ThemeMaterial)
+      ? user.value.ThemeMaterial : 'System'
     preference.MenuChildExpandMode = ['Down', 'Right'].includes(user.value.MenuChildExpandMode)
       ? user.value.MenuChildExpandMode
       : 'System'
@@ -810,6 +815,7 @@ async function savePreference() {
       DefaultIndexUrl: preference.DefaultIndexUrl,
       ThemeColor: preference.ThemeColor,
       ThemeMode: preference.ThemeMode,
+      ThemeMaterial: preference.ThemeMaterial,
       MenuTextColor: preference.MenuTextColor,
       MenuChildExpandMode: preference.MenuChildExpandMode,
       CornerStyle: preference.CornerStyle,

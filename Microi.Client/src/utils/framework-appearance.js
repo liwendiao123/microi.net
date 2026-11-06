@@ -3,10 +3,11 @@ import { applyUiDensity, normalizeUiDensityScale, UI_DENSITY_STORAGE_KEY } from 
 import { setThemeColor, setThemeMode } from './theme-color.js';
 import { setCornerStyle } from './theme-shape.js';
 import { getLoginAppearanceUser } from './login-appearance.js';
+import { applyThemeMaterial, applyMaterialMenuColors, resolveThemeMaterial } from './theme-material.js';
 
 export const APPEARANCE_SWITCHES = Object.freeze(['DisableGradient', 'DisableShadow', 'DisableButtonIcon']);
 export const FRAMEWORK_FUNCTIONS = Object.freeze(['Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen']);
-export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', LoginWallpaper: '', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
+export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeMaterial: 'System', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', LoginWallpaper: '', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
 export function getAppearanceWatchValues(store) {
     const user = getLoginAppearanceUser(store), system = store.SysConfig || {};
     // 只订阅外观标量，避免主题监听深遍历大型角色权限和其它系统配置。
@@ -117,7 +118,13 @@ export function applyFrameworkAppearance(store, local) {
     const mode = resolveUserThemeMode(user, local.ThemeMode || '', system.ThemeMode);
     // 继承全局值只渲染，不写成个人选择；否则刷新会把全局默认固化成本地覆盖。
     setThemeMode(mode, { persist: false });
-    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode, menuTextColor: resolveUserMenuTextColor(user, local.MenuTextColor, system.MenuTextColor) });
+    // 派生值仅供壁纸层响应旧租户的本机预览；不持久化，不成为另一份个人设置。
+    store.themeMaterial = applyThemeMaterial(resolveThemeMaterial(user, system, local));
+    store.materialWallpaperId = String(user.LoginWallpaper || (!hasInstalledUserPreference(user, 'LoginWallpaper') && local.LoginWallpaper) || '');
+    const menuTextColor = resolveUserMenuTextColor(user, local.MenuTextColor, system.MenuTextColor);
+    setThemeColor(resolveUserThemeColor(user, local.ThemeColor || store.themeColor || '', system.ThemeColor), { mode, menuTextColor });
+    // 材质接管整套语义表面；切回Solid时也调用，清掉旧色板而不改用户配色偏好。
+    applyMaterialMenuColors(document.documentElement, { mode, menuTextColor });
     setCornerStyle(resolveUserCornerStyle(user, local.CornerStyle || '', system.CornerStyle), { persist: false });
     applyUiDensity(resolveAppearanceDensity(user, system, local), { persist: false });
     const personalLogin = user.LoginStyle && user.LoginStyle !== 'System' ? user.LoginStyle : '';

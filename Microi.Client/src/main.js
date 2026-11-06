@@ -199,6 +199,7 @@ app.component('font-awesome-icon', FontAwesomeIcon);
 import 've-plus/dist/ve-plus.css';
 // 管理后台主题桥接层必须晚于第三方组件样式加载，保证浅色/暗色令牌生效。
 import './styles/mci-admin-theme.scss';
+import './styles/theme-material.scss';
 import './styles/mci-loading.scss';
 // WebOS 样式（使用 glob 动态加载，webos 目录不存在时静默跳过）
 import.meta.glob('@/views/webos/styles/*.scss', { eager: true });

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-05T16:51:15.354Z",
+  "generatedAt": "2026-11-06T05:43:02.877Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "a4d629bd56a871123f43b4fa92ea05d2a685f908168e9f1b1e1fff911c310ff6",
-      "originalLines": 747,
+      "originalSha256": "473789843eddbe8047ffd6c3d54e55b20ba383cc1988a46fd9f24cbd78598f41",
+      "originalLines": 751,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 281,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "162a8ec35c74cce48d108093dc3bfc05cc97866e067469487587ecccc020e7e9",
-          "lines": 139,
+          "sha256": "3e1caf31cd86b3f2afb1a0a1fd8449504a920e42595c8edd0b100c7e593d3e29",
+          "lines": 143,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -1654,8 +1654,8 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "2255777495e1da72736089a89f940c4cc55224fbea92b922f88be3176c4cc6a3",
-      "originalLines": 1652,
+      "originalSha256": "564197aacfdbc867d9b8ae647834756bc42a28c87b85e1bfaed9edad0adca8d5",
+      "originalLines": 1653,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
       "entryLines": 228,
@@ -1720,8 +1720,8 @@
           "id": "ui-design-007",
           "ordinal": 6,
           "destination": "ui-design/references/progressive-01-颜色体系-css-variables-支持主题切换.md",
-          "sha256": "bd9e24e1cdc0017a1bffccbe48505ad8d0a274d65f28f4e6a80e591dec813407",
-          "lines": 147,
+          "sha256": "ebbab60498811bb1736c9ee40b0942539a3a838b18ab866b42c9445d5bd6b0e7",
+          "lines": 148,
           "heading": "颜色体系（CSS Variables — 支持主题切换）"
         },
         {

@@ -3,7 +3,7 @@
         <el-row :gutter="isRoleTreeLayout ? 0 : 10" class="main-container left-right-layout" :class="{ 'role-tree-layout': isRoleTreeLayout }" v-if="ShowRowView">
             <component :is="isRoleTreeLayout ? 'MciResizablePane' : 'el-col'" v-if="!diyStore.IsPhoneView" v-bind="leftPanelProps" class="left-right-col left-tree-col" @commit="isRoleTreeLayout && savePanelLayout({ RoleTreeWidth: $event })" @update:collapsed="isRoleTreeLayout && savePanelLayout({ RoleTreeCollapsed: $event ? 1 : 0 })">
                 <el-card class="box-card left-tree-card">
-                    <LeftView :LeftTreeData="LeftTreeData" @LeftViewClick="LeftViewClick" @ShowRightClick="ShowRightClick"></LeftView>
+                    <LeftView :LeftTreeData="LeftTreeData" :ShowCollapseButton="isRoleTreeLayout" @collapse="savePanelLayout({ RoleTreeCollapsed: 1 })" @LeftViewClick="LeftViewClick" @ShowRightClick="ShowRightClick"></LeftView>
                 </el-card>
             </component>
             <el-col :span="diyStore.IsPhoneView || isRoleTreeLayout ? 24 : colData.Right" class="left-right-col right-table-col">
@@ -117,11 +117,12 @@ export default {
         };
     },
     computed: {
-        // 使用服务端菜单投影的表名识别角色模块，避免把中文标题或路由别名当作身份。
-        isRoleTreeLayout() { return String(this.$route.meta?.DiyTableName || "").toLowerCase() === "sys_role"; },
+        // 账号与角色的组织树共用面板宽度/折叠偏好；只按权威表名识别，
+        // 避免中文标题和路由别名影响其它左右布局模块的配置比例。
+        isRoleTreeLayout() { return ["sys_role", "sys_user"].includes(String(this.$route.meta?.DiyTableName || "").toLowerCase()); },
         leftPanelProps() {
             return this.isRoleTreeLayout
-                ? { width: this.roleTreeWidthPreference, collapsed: this.roleTreeCollapsedPreference, label: this.$t("Msg.Org") }
+                ? { width: this.roleTreeWidthPreference, collapsed: this.roleTreeCollapsedPreference, showToggle: this.roleTreeCollapsedPreference, label: this.$t("Msg.Org") }
                 : { span: this.colData.Left };
         }
     },
@@ -223,6 +224,7 @@ export default {
                 }
             }
             var self = this;
+            var nodeResultWhere;
             if (self.LeftTreeData.ShujieDDJSJ) {
                 var V8 = {
                     Origin: self.clickData && self.clickData.Origin ? self.clickData.Origin : "LeftTreeJoinRightForm",
@@ -233,6 +235,11 @@ export default {
                 try {
                     await eval("(async () => {\n " + self.LeftTreeData.ShujieDDJSJ + " \n})()");
                     var result = await V8.Result;
+                    // 可信模块节点V8可返回主部门/兼职部门等结构化OR条件。
+                    // 这里只接受条件数组，不接收SQL字符串；旧模块继续使用原关联过滤。
+                    if (result && typeof result === "object" && !Array.isArray(result) && Array.isArray(result.PropsWhere)) {
+                        nodeResultWhere = JSON.parse(JSON.stringify(result.PropsWhere));
+                    }
                 } catch (error) {
                     self.DiyCommon.Tips("树节点点击事件V8引擎代码出现错误：" + error.message, false);
                 } finally {
@@ -274,7 +281,7 @@ export default {
                     ? ""
                     : String(data[this.tableChildRelation.ParentFieldName || this.LeftTreeData.FubiaoGLZD || "Id"]);
 
-                this.whereList = [
+                this.whereList = nodeResultWhere ?? [
                     {
                         Name: this.LeftTreeData.ZibiaoGLZD,
                         Value: `${data[this.LeftTreeData.FubiaoGLZD]}`,

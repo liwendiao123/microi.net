@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "exportedVia": "microi_itdos_api_microi_net/export-microi-store-package",
+  "exportedAt": "2026-11-06T01:55:45.616Z",
+  "fields": [
+    {
+      "TableName": "sys_config",
+      "AppVisible": 1,
+      "Tab": "f7e10da1-0b96-4624-90ea-07c7e6991b74",
+      "Type": "varchar(25)",
+      "Name": "ThemeMaterial",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 130,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
+      "TableId": "c8570fa6-c10f-4014-8cb4-4b046e7ba69c",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "Solid",
+      "Component": "Radio",
+      "Description": "配置全局界面材质，默认实色；与显示模式、主题色分别配置。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"Solid\",\"Value\":\"实色\"},{\"Key\":\"Glass\",\"Value\":\"普通玻璃\"},{\"Key\":\"Frosted\",\"Value\":\"磨砂玻璃\"},{\"Key\":\"Liquid\",\"Value\":\"液态玻璃\"}]",
+      "Sort": 2015,
+      "NotEmpty": 0,
+      "Label": "界面材质",
+      "Id": "01M6Q90FF21V1ESM1G94QPZ78D",
+      "CreateTime": "2026-11-06 09:54:11"
+    },
+    {
+      "TableName": "sys_user",
+      "AppVisible": 1,
+      "Tab": "01KGFAYTX109WCP98XJZP395VY",
+      "Type": "varchar(25)",
+      "Name": "ThemeMaterial",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 130,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
+      "TableId": "026be7b3-0634-416c-b462-789f0e8931b5",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "System",
+      "Component": "Radio",
+      "Description": "跟随系统或选择独立界面材质；与显示模式、主题色分别配置。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"System\",\"Value\":\"跟随系统\"},{\"Key\":\"Solid\",\"Value\":\"实色\"},{\"Key\":\"Glass\",\"Value\":\"普通玻璃\"},{\"Key\":\"Frosted\",\"Value\":\"磨砂玻璃\"},{\"Key\":\"Liquid\",\"Value\":\"液态玻璃\"}]",
+      "Sort": 5805,
+      "NotEmpty": 0,
+      "Label": "个人界面材质",
+      "Id": "01M6Q90E9AHX0MS1WGMFNXENPP",
+      "CreateTime": "2026-11-06 09:54:10"
+    }
+  ],
+  "columns": [
+    {
+      "TABLE_NAME": "sys_user",
+      "COLUMN_NAME": "ThemeMaterial",
+      "COLUMN_TYPE": "varchar(25)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "个人界面材质",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 78
+    },
+    {
+      "TABLE_NAME": "sys_config",
+      "COLUMN_NAME": "ThemeMaterial",
+      "COLUMN_TYPE": "varchar(25)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "界面材质",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 155
+    }
+  ],
+  "columnDdl": {
+    "sys_config.ThemeMaterial": "`ThemeMaterial` varchar(25) NULL COMMENT '界面材质'",
+    "sys_user.ThemeMaterial": "`ThemeMaterial` varchar(25) NULL COMMENT '个人界面材质'"
+  }
+}

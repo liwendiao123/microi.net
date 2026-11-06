@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-user-update-preferences
- * Version: v1.2.1
+ * Version: v1.2.2
  * Function:
- * - 仅允许当前 DiyToken 用户保存自己的首页、主题、边角、导航、菜单展开、面板宽度/折叠、公开登录壁纸Id与桌面偏好；空值或 System 跟随租户设置。
+ * - 仅允许当前 DiyToken 用户保存自己的首页、主题/材质、边角、导航、菜单展开、面板宽度/折叠、公开登录壁纸Id与桌面偏好；空值或 System 跟随租户设置。
  */
 
 if (!V8.CurrentUser || !V8.CurrentUser.Id) {
@@ -102,6 +102,16 @@ if (hasAppearanceValue('ThemeMode')) {
     return fail('显示模式只能是 System、light 或 dark。');
   }
   updateModel.ThemeMode = themeMode === 'system' ? '' : themeMode;
+  updateCount++;
+}
+
+if (hasAppearanceValue('ThemeMaterial')) {
+  // 玻璃是独立材质枚举，不接收CSS/透明度/图片URL；身份与租户继续只来自可信DiyToken。
+  if (param.ThemeMaterial !== null && typeof param.ThemeMaterial !== 'string') return fail('界面材质只能为System、Solid、Glass、Frosted或Liquid。');
+  var materialRaw = text(param.ThemeMaterial).toLowerCase();
+  var materialValues = { system: 'System', solid: 'Solid', glass: 'Glass', frosted: 'Frosted', liquid: 'Liquid' };
+  if (materialRaw && !Object.prototype.hasOwnProperty.call(materialValues, materialRaw)) return fail('界面材质只能为System、Solid、Glass、Frosted或Liquid。');
+  updateModel.ThemeMaterial = materialRaw ? materialValues[materialRaw] : 'System';
   updateCount++;
 }
 
@@ -309,7 +319,7 @@ function comparablePreference(name, value) {
   }
   var result = text(value);
   if (name === 'ThemeColor') return result.toUpperCase();
-  if (name === 'ThemeMode' || name === 'CornerStyle' || name === 'DesktopType') return result.toLowerCase();
+  if (name === 'ThemeMode' || name === 'ThemeMaterial' || name === 'CornerStyle' || name === 'DesktopType') return result.toLowerCase();
   return result;
 }
 

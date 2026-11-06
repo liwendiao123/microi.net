@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-current-user
- * Version: v1.0.2
+ * Version: v1.0.3
  * Function:
- * - 请补充该 V8 代码的完整功能说明。
+ * - 按当前DiyToken读取本人；个人设置使用最小资料与外观白名单，保留Hook但不泄露权限树或秘密。
  */
 
 if (!V8.CurrentUser || !V8.CurrentUser.Id) return { Code: 1001, Msg: '登录身份已过期，请重新登录。' };
@@ -32,7 +32,7 @@ if (!afterHook || afterHook.Code !== 1) return afterHook || { Code: 0, Msg: '平
 if (String(V8.Param.View || '') === 'PersonalSettings') {
   var fields = ['Id', 'Account', 'Name', 'Email', 'Phone', 'Sex', 'Lang', 'DeptName',
     'RoleName', 'Avatar', 'PublicAvatar', 'DefaultIndexUrl', 'ThemeColor', 'CornerStyle',
-    'NavigationLayout', 'ThemeMode', 'MenuTextColor', 'MenuChildExpandMode', 'DesktopType', 'DesktopBg',
+    'NavigationLayout', 'ThemeMode', 'ThemeMaterial', 'MenuTextColor', 'MenuChildExpandMode', 'DesktopType', 'DesktopBg',
     'RandomDesktopBg', 'OpenTreeMenu', 'DesktopDockMenu'];
   var profile = {};
   for (var i = 0; i < fields.length; i++) profile[fields[i]] = V8.CurrentUser[fields[i]];

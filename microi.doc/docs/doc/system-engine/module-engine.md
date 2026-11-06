@@ -102,10 +102,11 @@
 
 管理员也可在【系统账号】表单的“个人设置”页签维护该字段。MCP 维护账号数据时使用同名字段 `DefaultIndexUrl`；留空表示继承系统默认值。
 
-个人设置还支持 `sys_user.ThemeColor`、`ThemeMode`、`CornerStyle`、`NavigationLayout`、`MenuChildExpandMode`、`UiDensityScale`、`DisableGradient`、`DisableShadow`、`DisableButtonIcon` 和 `LoginStyle`。右上角主题设置与平台个人中心统一调用官方 Managed 接口引擎 `platform-user-update-preferences` 保存：
+个人设置还支持 `sys_user.ThemeColor`、`ThemeMode`、`ThemeMaterial`、`CornerStyle`、`NavigationLayout`、`MenuChildExpandMode`、`UiDensityScale`、`DisableGradient`、`DisableShadow`、`DisableButtonIcon` 和 `LoginStyle`。右上角主题设置与平台个人中心统一调用官方 Managed 接口引擎 `platform-user-update-preferences` 保存：
 
 - `ThemeColor` 留空时继承 `sys_config.ThemeColor`；
 - `ThemeMode` 使用 `light / dark`；
+- `ThemeMaterial` 使用 `System / Solid / Glass / Frosted / Liquid`，独立于明暗和颜色；`System` 或空值继承全局，完整说明见[系统设置的玻璃材质](../more/sys-config#玻璃材质)；
 - `CornerStyle` 使用 `round / square`，默认圆角；
 - `NavigationLayout` 使用 `System / Side / Top / TopSide`，其中 `System` 继承系统设置；
 - `MenuChildExpandMode` 使用 `System / Down / Right`，其中 `System` 继承系统设置；
@@ -624,6 +625,21 @@ V8.Result = {
 ```
 
 此时配置 `ShuxianSZDM=TreeTitle`、`FubiaoGLZD=Id`。右侧表格根据 `ZibiaoGLZD = 当前节点.Id` 查询；点击【全部】时清除关联条件。
+
+需要“主部门或兼职部门”等复合关系时，可在节点点击事件 `ShujieDDJSJ` 中返回结构化筛选：
+
+```js
+var id = String(V8.Form.Id || '');
+V8.Result = { PropsWhere: [
+    { Name: 'DeptId', Type: '=', Value: id, GroupStart: true },
+    { AndOr: 'OR', Name: 'DeptIds', Type: 'Like', Value: '"' + id + '"', GroupEnd: true }
+] };
+```
+
+字段名和 Id 的存储格式应先回读确认。组件深复制 `PropsWhere` 数组；明确空数组会清除节点筛选，
+缺少该结果或类型不正确时继续原单外键规则。异步事件只接受当前节点结果，快速切换不会被旧响应覆盖。
+这里使用结构化条件，不接收 SQL；后端菜单权限、表权限和数据范围保持生效。
+系统账号和角色管理的组织树复用同一组个人宽度／收起偏好，收缩按钮与刷新按钮在同一工具栏排列。
 
 加载期间组件显示“正在加载项目...”，不会先显示“暂无数据”；并发搜索/翻页只接受最后一次请求结果，避免旧页覆盖新页。禁止用大 `_PageSize` 一次拉取完整项目表。
 

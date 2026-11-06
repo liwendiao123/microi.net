@@ -5492,7 +5492,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       params: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe('接口引擎参数，原样传入 V8.Param。标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源。'),
+        .describe('接口引擎参数，原样传入 V8.Param。个人外观复用 platform-user-update-preferences：ThemeMaterial=System/Solid/Glass/Frosted/Liquid，空值继承系统；只保存当前DiyToken用户，不传目标Id/OsClient，不接受CSS或图片URL。先 microi_get_field_list 回读 sys_user/sys_config 的真实字段，旧租户先更新系统账号/系统设置应用。标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源。'),
       confirmExecution: z.string().optional().describe('Required because engine execution may write data. Use apiEngineKey or EXECUTE.'),
     },
     async ({ apiEngineKey, params, confirmExecution }) => {
@@ -7793,7 +7793,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       operation: z.enum(['query', 'get', 'add', 'update', 'delete']).describe('query/get are read-only; add/update/delete are single-row writes.'),
       tableName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).describe('Registered current-tenant table name.'),
       query: z.record(z.string(), z.unknown()).optional().describe('For query: _Where, _SelectFields, _SelectNotFields, _OrderBy, _OrderByType, _OrderBys, _PageIndex, _PageSize (server-capped at 200), _Top, _Keyword, supported _Search fields, Id/Ids/IsDeleted.'),
-      row: z.record(z.string(), z.unknown()).optional().describe('For add/update: one row. update requires Id here or in id. Caller-supplied OsClient, identity, transport and secret fields are rejected.'),
+      row: z.record(z.string(), z.unknown()).optional().describe('For add/update: one row. update requires Id here or in id. Caller-supplied OsClient, identity, transport and secret fields are rejected. Existing diy_LeftJoinRightView.ShujieDDJSJ may return V8.Result={PropsWhere:[structured conditions]} for composite node filters; GroupStart/GroupEnd are booleans and AndOr may be OR. Explicit [] clears the node filter; missing/invalid result keeps the existing single-field filter. Never accept client-supplied SQL. Read the exact module/field metadata before editing and read back after writing.'),
       id: z.string().max(256).optional().describe('Required for get/update/delete. update may alternatively provide row.Id.'),
       confirmExecution: z.string().optional().describe('Writes only. Exact value: ADD:<tableName>, UPDATE:<tableName>:<Id>, or DELETE:<tableName>:<Id>.'),
     },

@@ -48,6 +48,18 @@
                     </div>
                 </div>
 
+                <!-- 材质不是第三种明暗模式，也不是颜色；每种明暗/主题色都可独立组合。 -->
+                <div class="mci-theme-section mci-material-section">
+                    <div class="mci-theme-title"><el-icon><MagicStick /></el-icon><span>{{ $t('Msg.FrameworkAppearance.material') }}</span></div>
+                    <div class="mci-material-grid" role="group" :aria-label="$t('Msg.FrameworkAppearance.material')">
+                        <button v-for="option in materialOptions" :key="option.value" type="button" class="mci-material-option" :class="{ active: materialPreference === option.value }" :aria-pressed="materialPreference === option.value" @click="changeMaterial(option.value)">
+                            <span class="mci-material-preview" :data-material="option.value.toLowerCase()" aria-hidden="true"><i></i></span>
+                            <span>{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</span>
+                        </button>
+                    </div>
+                    <p class="mci-material-hint">{{ $t('Msg.FrameworkAppearance.materialHint') }}</p>
+                </div>
+
                 <!-- 主题色（MCI 设计系统统一调色板） -->
                 <div class="mci-theme-section">
                     <div class="mci-theme-title">
@@ -180,6 +192,7 @@ import { getCornerStyle, setCornerStyle } from "@/utils/theme-shape.js";
 import { APPEARANCE_RESET, applyFrameworkAppearance, clearLocalAppearance, readLocalAppearance, saveLocalAppearance, resolveAppearanceSwitch } from '@/utils/framework-appearance.js';
 import { getLoginAppearanceUser, rememberLoginAppearancePatch } from '@/utils/login-appearance.js';
 import { normalizeLoginWallpapers } from '@/utils/login-wallpaper.js';
+import { normalizeThemeMaterial } from '@/utils/theme-material.js';
 import {
     getThemePalettes,
     setThemeColor as applyThemeColor,
@@ -273,6 +286,7 @@ export default {
             wallpaperError: false,
             wallpaperLoadVersion: 0,
             themeMode: 'light',
+            materialOptions: [{value:'System',labelKey:'followSystem'},{value:'Solid',labelKey:'materialSolid'},{value:'Glass',labelKey:'materialGlass'},{value:'Frosted',labelKey:'materialFrosted'},{value:'Liquid',labelKey:'materialLiquid'}],
             cornerStyle: getCornerStyle(),
             cornerOptions: [{value:'System',labelKey:'followSystem'},{value:'round',labelKey:'round'},{value:'square',labelKey:'square'}],
             navigationOptions: [{value:'System',labelKey:'followSystem'},{value:'Side',labelKey:'side'},{value:'Top',labelKey:'top'},{value:'TopSide',labelKey:'topSide'}],
@@ -290,6 +304,9 @@ export default {
         preferenceSaveState: { get() { return this.preferenceSaveSession.preferenceSaveState; }, set(value) { this.preferenceSaveSession.preferenceSaveState = value; } },
         preferenceSaveError: { get() { return this.preferenceSaveSession.preferenceSaveError; }, set(value) { this.preferenceSaveSession.preferenceSaveError = value; } },
         cornerPreference() { return normalizeUserCornerStyle(this.CurrentUser?.CornerStyle); },
+        materialPreference() {
+            return normalizeThemeMaterial(hasInstalledUserPreference(this.CurrentUser, 'ThemeMaterial') ? this.CurrentUser.ThemeMaterial : readLocalAppearance(this.diyStore, this.CurrentUser).ThemeMaterial);
+        },
         navigationPreference() { return normalizeUserNavigationLayout(this.CurrentUser?.NavigationLayout); },
         menuTextPreference() { return resolveUserMenuTextColor(this.CurrentUser, readLocalAppearance(this.diyStore, this.CurrentUser).MenuTextColor, this.SysConfig?.MenuTextColor); },
         menuExpandPreference() { return normalizeUserMenuChildExpandMode(this.CurrentUser?.MenuChildExpandMode); },
@@ -302,6 +319,7 @@ export default {
         canSyncThemePreferences() {
             if (this.anonymous) return false;
             return hasInstalledUserPreference(this.CurrentUser, "ThemeMode")
+                || hasInstalledUserPreference(this.CurrentUser, "ThemeMaterial")
                 || hasInstalledUserPreference(this.CurrentUser, "ThemeColor")
                 || hasInstalledUserPreference(this.CurrentUser, "CornerStyle")
                 || hasInstalledUserPreference(this.CurrentUser, "NavigationLayout")
@@ -394,6 +412,9 @@ export default {
         },
         changeDensity(value) {
             this.saveInstalledVisualPreferences({ UiDensityScale: value });
+        },
+        changeMaterial(value) {
+            this.saveInstalledVisualPreferences({ ThemeMaterial: normalizeThemeMaterial(value) });
         },
         changeLoginStyle(value) {
             this.saveInstalledVisualPreferences({ LoginStyle: value });
@@ -688,6 +709,24 @@ export default {
     gap: 8px;
 }
 .mci-navigation-mode-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+.mci-material-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mci-material-option {
+    min-width: 0; padding: 6px 4px; display: grid; gap: 4px; justify-items: center;
+    font: inherit; font-size: 12px; color: var(--el-text-color-regular); background: var(--el-bg-color);
+    border: 1px solid var(--el-border-color); border-radius: 8px; cursor: pointer;
+    &:hover, &.active { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+    &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+}
+.mci-material-preview {
+    width: 100%; height: 30px; border-radius: 4px; display: grid; place-items: center; overflow: hidden;
+    background: linear-gradient(120deg, var(--el-color-primary), var(--el-color-primary-light-7) 46%, var(--el-color-primary-dark-2));
+    i { width: 62%; height: 20px; border-radius: 4px; background: var(--el-bg-color); border: 1px solid var(--el-border-color); }
+    &[data-material="system"] i { border-style: dashed; }
+    &[data-material="glass"] i { background: rgba(255, 255, 255, .25); }
+    &[data-material="frosted"] i { background: rgba(255, 255, 255, .5); backdrop-filter: blur(4px); }
+    &[data-material="liquid"] i { background: rgba(255, 255, 255, .2); backdrop-filter: blur(2px); box-shadow: inset 0 1px 2px #fff, inset 0 -1px 1px #64748b; }
+}
+.mci-material-hint { font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); margin: 6px 0 0; }
 .mci-mode-btn {
     flex: 1;
     display: flex;

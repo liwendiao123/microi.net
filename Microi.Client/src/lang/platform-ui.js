@@ -573,18 +573,24 @@ const appearanceEn = {
 };
 
 Object.assign(appearanceZhCn, {
+    material: '界面材质', materialSolid: '实色', materialGlass: '普通玻璃', materialFrosted: '磨砂玻璃', materialLiquid: '液态玻璃',
+    materialHint: '可搭配深色、浅色及任意主题色，背景沿用壁纸选择；减少透明效果时自动使用实色。',
     wallpaperSelection: '壁纸选择', wallpaperInherit: '跟随系统壁纸', wallpaperLoading: '正在读取壁纸…',
     wallpaperRetry: '壁纸加载失败，点击重试', wallpaperEmpty: '暂无可选壁纸，使用系统背景',
     previewOnly: '仅预览，不保存个人设置', previewHint: '登录前的调整只在本次登录页预览；登录后在主题设置中保存个人偏好。',
     wallpaperLoadFailed: '壁纸加载失败，已保留当前背景。'
 });
 Object.assign(appearanceZhTw, {
+    material: '介面材質', materialSolid: '實色', materialGlass: '普通玻璃', materialFrosted: '磨砂玻璃', materialLiquid: '液態玻璃',
+    materialHint: '可搭配深色、淺色與任意主題色，背景沿用桌布選擇；減少透明效果時自動使用實色。',
     wallpaperSelection: '桌布選擇', wallpaperInherit: '跟隨系統桌布', wallpaperLoading: '正在讀取桌布…',
     wallpaperRetry: '桌布載入失敗，點擊重試', wallpaperEmpty: '暫無可選桌布，使用系統背景',
     previewOnly: '僅預覽，不儲存個人設定', previewHint: '登入前的調整僅在本次登入頁預覽；登入後在主題設定中儲存個人偏好。',
     wallpaperLoadFailed: '桌布載入失敗，已保留目前背景。'
 });
 Object.assign(appearanceEn, {
+    material: 'Surface material', materialSolid: 'Solid', materialGlass: 'Glass', materialFrosted: 'Frosted', materialLiquid: 'Liquid glass',
+    materialHint: 'Combine with light, dark or any theme color and your selected wallpaper. Reduced transparency uses solid surfaces.',
     wallpaperSelection: 'Wallpaper', wallpaperInherit: 'Use system wallpaper', wallpaperLoading: 'Loading wallpapers…',
     wallpaperRetry: 'Could not load wallpapers. Click to retry.', wallpaperEmpty: 'No wallpapers available. Using the system background.',
     previewOnly: 'Preview only; personal settings are not saved', previewHint: 'Changes before sign-in apply to this login page only. Save personal preferences in theme settings after signing in.',
