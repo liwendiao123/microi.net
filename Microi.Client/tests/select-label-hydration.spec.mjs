@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import { parse } from '@vue/compiler-sfc';
 import { mergeCurrentSelectOptions, resolveCurrentSelectOption, resolveTextSelectValueKey } from '../src/utils/select-option-merge.js';
+import { createSelectedOptionHydrator, mergeResolvedOptions } from '../src/utils/selected-option-hydration.js';
 
 // Execute the real Select watcher/methods: options can arrive after the stored Id
 // has already become an object whose label is only a placeholder.
@@ -38,6 +39,123 @@ function remoteEditor() {
         Post: (_url, _data, complete) => pending.push(complete) };
     return { ...fixture, pending, changeActor: value => { actor = value; } };
 }
+
+for (const source of ['Sql', 'Api', 'ApiEngine', 'DataSource']) {
+    for (const multiple of [false, true]) for (const format of ['Text', 'Json']) for (const remote of [false, true]) {
+        test(`${source}/${multiple ? 'multi' : 'single'}/${format}/${remote ? 'remote' : 'local'}: value assigned after mount resolves an off-page label without changing saved data`, async () => {
+            const saved = format === 'Json' ? JSON.stringify(multiple ? [{ Key: 'outside', Value: 'outside', Snapshot: 'keep' }] : { Key: 'outside', Value: 'outside', Snapshot: 'keep' }) : multiple ? ['outside'] : 'outside';
+            const f = editor(saved, { DataSource: source, SelectSaveField: 'Key', SelectLabel: 'Value', SelectSaveFormat: format,
+                DataSourceSqlRemote: remote, SelectedValueLookup: true, Sql: 'select Key,Value from t limit 20', Api: '/options', DataSourceApiEngineKey: 'options', DataSourceId: 'options' }, multiple);
+            f.field.Data = [{ Key: 'first-page', Value: 'Current page only' }];
+            const requests = [];
+            const hydrate = createSelectedOptionHydrator({ identity: () => 'tenant/user/session', sqlUrl: '/sql', engineUrl: () => '/engine', dataSourceUrl: '/data-source', request: async (_url, body) => {
+                requests.push(body);
+                const result = { Code: 1, Data: [{ Key: 'outside', Value: 'Readable name' }], DataAppend: { SelectedValuesResolved: true } };
+                return source === 'Sql' ? { Code: 1, Data: [{ FieldId: f.field.Id, Result: result }] } : result;
+            } });
+            Object.assign(f.control.DiyCommon, { ResolveFieldsSelectedData: hydrate, MergeResolvedFieldOptions: mergeResolvedOptions,
+                GetApiBase: () => '/api', GetOsClient: () => 'tenant', getToken: () => 'session' });
+            const original = JSON.stringify(f.form);
+            component.watch.modelValue.call(f.control, saved, 'old');
+            while (f.ticks.length) await f.ticks.shift()();
+            assert.equal(requests.length, 1, 'a newly assigned value needs an authorized selected-value lookup, not another candidate page');
+            assert.equal(f.field.Data.find(item => item.Key === 'outside')?.Value, 'Readable name');
+            assert.equal(JSON.stringify(f.form), original);
+            assert.deepEqual(f.emissions, []);
+        });
+    }
+}
+
+for (const change of ['record', 'form', 'actor', 'config', 'selection', 'unmount']) {
+    test(`selected-value lookup from a previous ${change} is discarded without changing saved data`, async () => {
+        const f = editor('outside', { SelectedValueLookup: true });
+        f.control.ModelValue = { Id: 'outside', Name: 'outside' };
+        let finish, actor = 'session-a';
+        Object.assign(f.control.DiyCommon, { GetApiBase: () => '/api', GetOsClient: () => 'tenant', getToken: () => actor,
+            MergeResolvedFieldOptions: mergeResolvedOptions,
+            ResolveFieldsSelectedData: ([projection]) => new Promise(resolve => { finish = () => {
+                projection._SelectedOptionLabels = [{ Id: 'outside', Name: 'Old label' }]; resolve();
+            }; }) });
+        const work = f.control.HydrateSelectedOptions();
+        if (change === 'record') f.form.Id = 'record-b';
+        if (change === 'form') f.control.FormDiyTableModel = { ...f.form };
+        if (change === 'actor') actor = 'session-b';
+        if (change === 'config') f.field.Config.Sql = 'another source';
+        if (change === 'selection') f.control.selectedValueEpoch++;
+        if (change === 'unmount') component.beforeUnmount.call(f.control);
+        finish(); await work;
+        assert.equal(f.field.Data.some(item => item.Name === 'Old label'), false);
+        assert.equal(f.form.Department, 'outside');
+        assert.deepEqual(f.emissions, []);
+    });
+}
+
+test('inline cells sharing field metadata resolve independently and retain both selected labels', async () => {
+    const a = editor('a'), b = editor('b');
+    b.control.field = a.field;
+    const finishes = [];
+    for (const f of [a, b]) {
+        f.control.ModelValue = { Id: f.form.Department, Name: f.form.Department };
+        Object.assign(f.control.DiyCommon, { MergeResolvedFieldOptions: mergeResolvedOptions,
+            ResolveFieldsSelectedData: ([projection], selected) => new Promise(resolve => finishes.push(() => {
+                projection._SelectedOptionLabels = [{ Id: selected.Department.Id, Name: 'Label ' + selected.Department.Id }]; resolve();
+            })) });
+    }
+    const first = a.control.HydrateSelectedOptions(), second = b.control.HydrateSelectedOptions();
+    finishes[1](); await second; finishes[0](); await first;
+    assert.deepEqual(clone(a.field.Data).map(item => item.Id).sort(), ['a', 'b']);
+    assert.equal(a.control.ModelValue.Name, 'Label a');
+    assert.equal(b.control.ModelValue.Name, 'Label b');
+    assert.equal(a.form.Department, 'a'); assert.equal(b.form.Department, 'b');
+    assert.deepEqual(a.emissions, []); assert.deepEqual(b.emissions, []);
+});
+
+test('candidate page replacement replays cached selected labels without another lookup or event', async () => {
+    const f = editor(['outside'], { DataSourceSqlRemote: true }, true);
+    f.control.ModelValue = ['outside']; f.control.NeedResetDataSourse = false;
+    let calls = 0;
+    Object.assign(f.control.DiyCommon, { MergeResolvedFieldOptions: mergeResolvedOptions,
+        ResolveFieldsSelectedData: async ([projection]) => { calls++; projection._SelectedOptionLabels = [{ Id: 'outside', Name: 'Resolved label' }]; } });
+    await f.control.HydrateSelectedOptions();
+    f.field.Data = [{ Id: 'another-page', Name: 'New candidates' }];
+    component.watch['field.Data'].call(f.control, f.field.Data, []);
+    while (f.ticks.length) await f.ticks.shift()();
+    assert.equal(calls, 1);
+    assert.equal(f.field.Data.find(item => item.Id === 'outside')?.Name, 'Resolved label');
+    assert.deepEqual(f.form.Department, ['outside']);
+    assert.deepEqual(f.emissions, []);
+});
+
+test('menu and parent-child authorization becoming available invalidate an unconfigured lookup', async () => {
+    const f = editor('outside'); f.control.ModelValue = { Id: 'outside', Name: 'outside' };
+    const contexts = [];
+    f.control.DiyCommon.ResolveFieldsSelectedData = async (_fields, _rows, context) => { contexts.push(context); };
+    await f.control.HydrateSelectedOptions();
+    f.control.TableChildAuth = { ParentTableId: 'parent', ParentRowId: 'row', ChildFieldId: 'child' };
+    f.control.SysMenuId = 'ready-menu';
+    await f.control.HydrateSelectedOptions();
+    assert.equal(contexts.length, 2);
+    assert.equal(contexts[1].menuId, 'ready-menu');
+    assert.deepEqual(clone(contexts[1].tableChildAuth), f.control.TableChildAuth);
+});
+
+test('concurrent selected lookups share a failure, keep the Id and allow a subsequent retry', async () => {
+    const f = editor('outside'); f.control.ModelValue = { Id: 'outside', Name: 'outside' };
+    let reject, calls = 0;
+    Object.assign(f.control.DiyCommon, { MergeResolvedFieldOptions: mergeResolvedOptions,
+        ResolveFieldsSelectedData: ([projection]) => {
+            if (++calls === 1) return new Promise((_resolve, fail) => { reject = fail; });
+            projection._SelectedOptionLabels = [{ Id: 'outside', Name: 'Recovered label' }];
+            return Promise.resolve();
+        } });
+    const first = f.control.HydrateSelectedOptions(), duplicate = f.control.HydrateSelectedOptions();
+    reject(new Error('offline')); await Promise.all([first, duplicate]);
+    assert.equal(f.control.ModelValue.Name, 'outside');
+    await f.control.HydrateSelectedOptions();
+    assert.equal(calls, 2);
+    assert.equal(f.control.ModelValue.Name, 'Recovered label');
+    assert.equal(f.form.Department, 'outside'); assert.deepEqual(f.emissions, []);
+});
 
 for (const DataSource of ['Sql', 'Api', 'ApiEngine', 'DataSource']) {
     test(`${DataSource}: remote candidates replace an Id placeholder label even while resetting is disabled`, () => {

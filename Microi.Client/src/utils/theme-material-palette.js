@@ -4,9 +4,9 @@
  * 本模块不读 DOM、不存偏好、不处理媒体查询；Solid 返回空对象，由调用方清理旧变量。
  */
 export const THEME_MATERIAL_PRESETS = Object.freeze({
-    Glass: Object.freeze({ alpha: 0.08, overlayAlpha: 0.68, blur: 12, saturation: 1.04 }),
-    Frosted: Object.freeze({ alpha: 0.14, overlayAlpha: 0.76, blur: 24, saturation: 1.02 }),
-    Liquid: Object.freeze({ alpha: 0.10, overlayAlpha: 0.70, blur: 16, saturation: 1.04 })
+    Glass: Object.freeze({ alpha: 0.08, overlayAlpha: 0.68, floatingAlpha: 0.78, blur: 12, saturation: 1.04 }),
+    Frosted: Object.freeze({ alpha: 0.14, overlayAlpha: 0.76, floatingAlpha: 0.80, blur: 24, saturation: 1.02 }),
+    Liquid: Object.freeze({ alpha: 0.10, overlayAlpha: 0.70, floatingAlpha: 0.80, blur: 16, saturation: 1.04 })
 });
 
 export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
@@ -17,15 +17,15 @@ export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
     functionalBoundary: 3
 });
 
-const VEIL_ALPHA = Object.freeze({ light: 0.52, dark: 0.57 });
+const VEIL_ALPHA = Object.freeze({ light: 0.59, dark: 0.59 });
 const TONES = Object.freeze({
     light: Object.freeze({
-        rgb: [255, 255, 255], text: '#0B1220', secondary: '#111827', muted: '#111827',
+        rgb: [255, 255, 255], text: '#080C11', secondary: '#111827', muted: '#111827',
         border: 'rgba(0, 0, 0, 0.12)', controlEdge: 'rgba(39, 56, 77, 0.24)', controlBorder: '#26364A', focus: '#1F344D',
         fallback: '#F2F4F7', menuSolid: '#F6F7F9'
     }),
     dark: Object.freeze({
-        rgb: [0, 0, 0], text: '#F8FAFC', secondary: '#F1F5F9', muted: '#F1F5F9',
+        rgb: [0, 0, 0], text: '#FFFFFF', secondary: '#F4F7FB', muted: '#F4F7FB',
         border: 'rgba(0, 0, 0, 0.24)', controlEdge: 'rgba(143, 164, 187, 0.26)', controlBorder: '#BECCDD', focus: '#D0D9E5',
         fallback: '#16191F', menuSolid: '#171A1F'
     })
@@ -118,7 +118,7 @@ export function buildThemeMaterialPalette(options = {}) {
         // 弹窗会悬在任意业务文字上，不能复用8%页面底；只增强这一层，内部画布仍透明。
         '--mci-material-overlay': rgba(tone.rgb, preset.overlayAlpha),
         '--mci-material-control': rgba(tone.rgb, 0.12),
-        '--mci-material-row-hover': rgba(tone.rgb, Math.min(0.18, preset.alpha + 0.04)),
+        '--mci-material-row-hover': rgba(tone.rgb, Math.min(0.14, preset.alpha + 0.04)),
         '--mci-material-text': tone.text,
         '--mci-material-text-secondary': tone.secondary,
         '--mci-material-text-muted': tone.muted,
@@ -130,12 +130,12 @@ export function buildThemeMaterialPalette(options = {}) {
         ...primaryPair(accent, mode),
         '--mci-material-veil': rgba(tone.rgb, VEIL_ALPHA[mode]),
         // 仅壁纸层消减艳色污染，不给文字/图标/业务图片套滤镜，保留透明玻璃后的纹理。
-        '--mci-material-wallpaper-saturation': '0.62',
+        '--mci-material-wallpaper-saturation': '0.38',
         '--mci-material-depth-shadow': mode === 'dark' ? '0 16px 44px rgba(0, 0, 0, 0.32)' : '0 12px 36px rgba(15, 23, 42, 0.16)',
         // 弹层下方还可能有白字/深字业务内容；单独轻调理其模糊结果，不改变整页壁纸veil。
         '--mci-material-modal-veil': rgba(tone.rgb, 0.18),
         // 浮层没有全屏遮罩，后方可能正好是业务白字或黑字；独立局部调理保证最差背景可读。
-        '--mci-material-floating-surface': rgba(tone.rgb, preset.overlayAlpha),
+        '--mci-material-floating-surface': rgba(tone.rgb, preset.floatingAlpha),
         '--mci-material-blur': `${preset.blur}px`,
         '--mci-material-saturation': String(preset.saturation),
         // 用户选择细暗边。装饰线不承担控件识别职责，亦不能把功能边界降为这条低对比线。

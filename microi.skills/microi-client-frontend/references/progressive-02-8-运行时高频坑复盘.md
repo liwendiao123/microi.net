@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=a435b99b6bfad7ab62d95ef78f0614205e5da51cfc0d4f2b7d3a1f7c6eb9c2ea -->
+<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=623b0534fc9e52cb589df8e5b1f8fed4b85b2c14b28cae106dc337affc05cc7b -->
 ## 8. 运行时高频坑复盘
 
 ### 原生 FormSet 的异步上下文绑定
@@ -12,6 +12,15 @@
 不得恢复成会把旧异步响应写入新记录的共享 `self.FormSet` 引用。运行
 `form-v8-context.spec.mjs`，验证切记录、同记录重载、卸载和正常事件链；直接写 `V8.Form`
 及其它异步副作用仍需自己的当前性检查。
+
+### Select 动态赋值与子表回显
+
+- `diy-select.vue` 在挂载、`modelValue/ModelProps` 变化后的 `nextTick`、远程候选完成或 `field.Data` 整体替换后，复用 `DiyCommon.ResolveFieldsSelectedData` 补齐缺失标签。候选分页与已选值补查独立，不能扫描全部页或把第一页当作全部选项。
+- 单/多选、Id/Label、Text/Json 及数组按既有保存配置解释；`0/false` 是有效键，清空保持清空。普通 Data/KeyValue 和直接存 Label 继续本地处理。SQL 使用服务端受控解析；Api/ApiEngine/DataSource 只有 `Config.SelectedValueLookup===true` 且返回 `DataAppend.SelectedValuesResolved===true` 才接受补查结果，否则保留原 Id。
+- 每个控件独立构建字段补查投影，不能让多行共用字段对象的请求彼此作废；真实 Label 可替换同键的临时 Id 占位并刷新 Element 显示缓存。此路径只更新显示选项，不 emit `ModelChange`、不触发字段 V8、不写 `V8.Form` 或改变提交格式，更不是其它业务字段的关联回填。
+- 请求携带当前表单、菜单和子表授权上下文；API、租户、会话、表单引用、记录、选择代次、配置变化或组件卸载后，丢弃迟到结果。无权限、已删除、契约未确认或失败时保留原保存值，不扩大候选范围。
+- 实例短缓存命中仍应用已选 Label，只是不重复 HTTP；比较选项列表以避免 watch 反馈循环，不把独立投影存进共享字段的长期缓存。授权/菜单就绪后重建上下文使旧负缓存失效；补查失败捕获后释放实例缓存，允许后续重试。
+- 修改须验证单/多选×Text/Json×本地/远程搜索×Sql/Api/ApiEngine/DataSource，补充多行共享元数据、清空、数值键、Label/Data/KeyValue、迟到及无业务回写断言。真实子表和 V8 动态赋值应另做页面验收。
 
 ### 前端 V8.Http 与后端同构契约
 

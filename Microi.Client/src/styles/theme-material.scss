@@ -13,8 +13,12 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     @each $name in ('--el-bg-color', '--el-bg-color-page', '--el-fill-color-blank', '--mci-bg-base', '--mci-bg-page', '--mci-bg-color-page', '--mci-bg-content', '--mci-bg-sidebar') {
         #{$name}: transparent !important;
     }
-    @each $name in ('--el-bg-color-overlay', '--el-card-bg-color', '--el-dialog-bg-color', '--el-drawer-bg-color', '--mci-bg-card', '--mci-bg-surface', '--mci-bg-elevated', '--mci-bg-overlay', '--mci-bg-glass') {
+    @each $name in ('--el-card-bg-color', '--mci-bg-card', '--mci-bg-surface', '--mci-bg-glass') {
         #{$name}: var(--mci-material-surface) !important;
+    }
+    // 浮层语义不能复用页面的8%表面；自定义Teleport菜单也通过同一预算保护后方文字。
+    @each $name in ('--el-bg-color-overlay', '--el-dialog-bg-color', '--el-drawer-bg-color', '--mci-bg-elevated', '--mci-bg-overlay') {
+        #{$name}: var(--mci-material-floating-surface) !important;
     }
     @each $name in ('--el-fill-color', '--el-fill-color-light', '--el-fill-color-lighter', '--el-fill-color-extra-light', '--el-fill-color-dark', '--el-fill-color-darker', '--el-disabled-bg-color', '--mci-bg-soft', '--mci-bg-page-alt', '--mci-bg-card-hover', '--mci-bg-header', '--mci-bg-primary-soft') {
         #{$name}: var(--mci-material-control) !important;
@@ -208,7 +212,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     }
     &[data-mci-disable-shadow="true"] {
         --mci-material-edge: none !important;
-        body :is(.el-table, .navbar-microi, .el-dialog, .el-drawer, .el-popper, .el-card) { box-shadow: none !important; }
+        body :is(.el-table, .navbar-microi, .el-dialog, .el-drawer, .el-popper, .el-card, .global-col-header-menu, .global-more-menu, .diy-search-popover) { box-shadow: none !important; }
     }
 }
 

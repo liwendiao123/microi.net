@@ -97,6 +97,7 @@ import { ensureFieldDataLoaded } from "./field-data-load-fallback.js";
 
 // Keep request/session fingerprints out of field metadata and serialized forms.
 const selectRemoteContexts = new WeakMap();
+const selectHydrationContexts = new WeakMap();
 
 export default {
     name: "diy-select",
@@ -171,6 +172,7 @@ export default {
             var self = this;
             if (newVal !== oldVal) {
                 self.selectedValueEpoch++;
+                self.$nextTick(() => self.HydrateSelectedOptions());
                 // 先标准化值
                 const normalizedVal = self.normalizeSelectValue(newVal);
                 if (self._isEmptySelectValue(normalizedVal)) {
@@ -213,6 +215,7 @@ export default {
             var self = this;
             if (newVal !== oldVal) {
                 self.selectedValueEpoch++;
+                self.$nextTick(() => self.HydrateSelectedOptions());
                 // 先标准化值
                 const normalizedVal = self.normalizeSelectValue(newVal);
                 if (self._isEmptySelectValue(normalizedVal)) {
@@ -258,7 +261,9 @@ export default {
             self.RefreshSelectedOptionLabels();
             // Element Plus 的 remote 模式不会在选项 label 更新时重算已选标签。
             // 等 el-option 更新后只刷新显示缓存，不清空 ModelValue、不触发 change/V8。
-            self.$nextTick(() => {
+            self.$nextTick(async () => {
+                if (self._selectDestroyed) return;
+                await self.HydrateSelectedOptions();
                 if (!self._selectDestroyed) self.$refs.selectControl?.setSelected?.();
             });
             // if (newVal.length > 0 && self.FieldAllData.length == 0) {//2023-10-27注释
@@ -471,9 +476,56 @@ export default {
             self.Initing = false;
         });
         self.ScheduleFieldDataFallback();
+        self.HydrateSelectedOptions();
     },
 
     methods: {
+        async HydrateSelectedOptions() {
+            if (this._selectDestroyed || this._isEmptySelectValue(this.ModelValue)
+                || !this._isObjectDataSource() || typeof this.DiyCommon.ResolveFieldsSelectedData !== 'function') return;
+            const field = this.field, form = this.FormDiyTableModel;
+            let context;
+            try { context = this.GetSelectRequestContext(field); } catch { return; }
+            const previous = selectHydrationContexts.get(this);
+            if (previous?.context === context && previous.field === field && previous.form === form && Date.now() - previous.time < 30000) {
+                try {
+                    await previous.promise;
+                    previous.apply(); // 翻页可替换候选；缓存命中仍恢复当前标签，不重复请求。
+                } catch {
+                    if (selectHydrationContexts.get(this) === previous) selectHydrationContexts.delete(this);
+                }
+                return;
+            }
+            // 行内子表各单元格可能共用 field；独立补查投影避免不同记录的在途请求互相作废。
+            // 仅复用可信已选值协议，不遍历候选分页，也不修改业务存储值或触发字段事件。
+            const projection = { ...field, Data: [...(Array.isArray(field.Data) ? field.Data : [])], _SelectedOptionLabels: [] };
+            const state = { context, field, form, time: Date.now() };
+            selectHydrationContexts.set(this, state);
+            const current = () => {
+                try { return !this._selectDestroyed && this.field === field && this.FormDiyTableModel === form
+                    && selectHydrationContexts.get(this) === state && this.GetSelectRequestContext(field) === context; }
+                catch { return false; }
+            };
+            state.apply = () => {
+                if (!current() || !projection._SelectedOptionLabels.length) return;
+                const nextData = this.DiyCommon.MergeResolvedFieldOptions(projection, field.Data);
+                if (!this._isSameOptionList(field.Data, nextData)) field.Data = nextData;
+                this.RefreshSelectedOptionLabels();
+                this.$nextTick(() => {
+                    if (current()) this.$refs.selectControl?.setSelected?.();
+                });
+            };
+            try {
+                state.promise = this.DiyCommon.ResolveFieldsSelectedData([projection], { [field.Name]: this.ModelValue }, {
+                    formData: form, tableChildAuth: this.TableChildAuth || field._TableChildAuth || null, menuId: this.SysMenuId
+                });
+                await state.promise;
+                state.apply();
+            } catch {
+                // 无权、停用、网络或旧协议失败保持原 Id；恢复后允许主动重试，不伪造显示名。
+                if (selectHydrationContexts.get(this) === state) selectHydrationContexts.delete(this);
+            }
+        },
         RefreshSelectedOptionLabels() {
             if (this._selectDestroyed || this._isEmptySelectValue(this.ModelValue)) return;
             if (this.field.Config.DataSource === 'KeyValue') {
@@ -1211,7 +1263,7 @@ export default {
                 this.selectedValueEpoch, this.FormDiyTableModel,
                 config.DataSource, config.Sql, config.Api, config.DataSourceId,
                 config.DataSourceApiEngineKey, config.SelectSaveField, config.SelectLabel,
-                config.SelectSaveFormat, this.ApiReplace?.GetDiyFieldSqlData
+                config.SelectSaveFormat, config.SelectedValueLookup, this.ApiReplace?.GetDiyFieldSqlData
             ]);
         },
         SelectRemoteMethod(query, field) {
@@ -1294,6 +1346,7 @@ export default {
                         if (!self._isSameOptionList(field.Data, nextData)) {
                             field.Data = nextData;
                         }
+                        self.HydrateSelectedOptions();
                         if (markLoaded !== false) {
                             field._SelectRemoteLoadedQuery = query;
                             contexts.loaded = requestContext;

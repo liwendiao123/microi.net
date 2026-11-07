@@ -2178,6 +2178,7 @@ import MciRenderSourceBadge from "@/components/MciRenderSourceBadge/index.vue";
 import { getFieldConfig, isSpecialTableField } from "@/views/form-engine/utils/table-special-field";
 import { scheduleTableInit, scheduleTableFilterReload } from "@/views/form-engine/utils/diy-table-init.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
+import { createDetailPageGuard } from "./form-detail-takeover.js";
 import {
     buildPageTabQuery,
     findPageTabTargetRoute
@@ -3358,15 +3359,21 @@ export default {
                 }
                 self.BtnLoading = false;
                 return;
-            } else if (formMode == "View" && !self.DiyCommon.IsNull(self.SysMenuModel.DetailPageV8)) {
+            } else if (formMode == "View" && isDefaultOpen !== true && !self.DiyCommon.IsNull(self.SysMenuModel.DetailPageV8)) {
+                var detailGuard = createDetailPageGuard(self);
                 var V8 = await self.DiyCommon.InitV8Code({}, self.$router);
+                if (!detailGuard.isCurrent()) return;
                 V8.Form = tableRowModel;
                 V8.FormSet = (fieldName, value) => {
-                    return self.FormSet(fieldName, value, row);
+                    return self.FormSet(fieldName, value, tableRowModel);
                 }; // 给Form表单其它字段赋值
                 V8.GetDiyTableRow = self.GetDiyTableRow;
                 V8.EventName = "BtnFormDetailRun";
                 self.SetV8DefaultValue(V8);
+                V8.FormMode = formMode;
+                V8.LoadMode = self.LoadMode || 'View';
+                V8.OpenForm = (row, type) => self.OpenDetail(row, type, true);
+                detailGuard.bind(V8);
 
                 if (!self.DiyCommon.IsNull(self.TableRowId)) {
                     V8.Form.Id = self.TableRowId;
@@ -3379,11 +3386,11 @@ export default {
                     // eval(self.SysMenuModel.DetailPageV8);
                     await eval("(async () => {\n " + self.SysMenuModel.DetailPageV8 + " \n})()");
                 } catch (error) {
-                    self.DiyCommon.Tips("执行详情按钮V8代码出现错误：" + error.message, false);
+                    if (detailGuard.isCurrent()) self.DiyCommon.Tips("执行详情按钮V8代码出现错误：" + error.message, false);
                 } finally {
 
                 }
-                self.BtnLoading = false;
+                if (detailGuard.isCurrent()) self.BtnLoading = false;
                 return;
             } else {
                 self.FieldFormSelectFields = [];

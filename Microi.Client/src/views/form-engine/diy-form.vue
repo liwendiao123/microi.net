@@ -1464,6 +1464,8 @@ export default {
 
                     self.CollapseGroupState = {};
                     self.FieldTabsState = {};
+                    self._collapseRuntimeScope = undefined;
+                    self._collapseInitialTabs = {};
 
                     // 性能优化：初始化第一个 tab 为已渲染（懒加载优化）
                     Object.values(self._tabRenderTimers || {}).forEach((timer) => clearTimeout(timer));

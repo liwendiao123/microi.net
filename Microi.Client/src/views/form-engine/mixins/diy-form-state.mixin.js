@@ -14,6 +14,7 @@ import {
 export default {
     watch: {
         FieldActiveTab(tabKey) {
+            this.ScheduleRefreshDiyFieldRuntimeState();
             // 初始化和代码切换 Tab 时也要续跑已中断的重型字段批次，不能只依赖鼠标 tab-click。
             this.$nextTick(() => {
                 if (!this._isDestroyed && tabKey && this.renderedTabs && this.renderedTabs.has(tabKey)) {
@@ -682,6 +683,7 @@ export default {
 
             self._runtimeRefreshing = true;
             try {
+                self.EnsureCollapseRuntimeScope();
                 formTrace("runtime:refresh-start", {
                     table: self.DiyTableModel && self.DiyTableModel.Name,
                     tableId: self.DiyTableModel && self.DiyTableModel.Id,
@@ -699,6 +701,7 @@ export default {
                     if (self.ShouldUseAdvancedFieldLayoutRuntime()) {
                         self.ApplyCollapseGroupState(grouped[key], key);
                         self.ApplyFieldTabsState(grouped[key], key);
+                        self.EnsureInitialCollapseContent(grouped[key], key);
                     } else {
                         self.ResetAdvancedFieldLayoutRuntime(grouped[key]);
                     }
@@ -713,6 +716,36 @@ export default {
         },
         GetCollapseStateKey(field, tabKey, index) {
             return field.Id || field.Name || (tabKey + "_" + index);
+        },
+        EnsureCollapseRuntimeScope() {
+            var scope = JSON.stringify([this.DiyCommon?.GetApiBase?.(), this.DiyCommon?.GetOsClient?.(),
+                this.DiyCommon?.GetCurrentUser?.()?.Id, this.TableId, this.TableName, this.TableRowId, this.FormMode, this.LoadMode]);
+            if (this._collapseRuntimeScope !== undefined && this._collapseRuntimeScope !== scope) {
+                this.CollapseGroupState = {};
+                this._collapseInitialTabs = {};
+            }
+            this._collapseRuntimeScope = scope;
+            this._collapseInitialTabs = this._collapseInitialTabs || {};
+        },
+        EnsureInitialCollapseContent(fields, tabKey) {
+            var self = this;
+            var viewKey = JSON.stringify([tabKey, fields.filter(field => field && field.Component === 'Tabs')
+                .map(field => [field.Id || field.Name, field._fieldTabsActiveKey])]);
+            if (self.LoadMode === 'Design' || String(self.FieldActiveTab || tabKey) !== String(tabKey)
+                || self._collapseInitialTabs[viewKey]) return;
+            self._collapseInitialTabs[viewKey] = true;
+            var visible = field => field && field._baseIsShow !== false && field._fieldTabsHidden !== true;
+            var groups = fields.filter(field => visible(field) && field.Component === 'CollapseGroup'
+                && field._collapseChildCount > 0 && field._isShow !== false);
+            var layout = new Set(['CollapseGroup', 'Tabs', 'Divider', 'Alert', 'StaticText', 'Html']);
+            var hasContent = fields.some(field => visible(field) && !layout.has(field.Component) && field._isShow !== false);
+            if (!groups.length || hasContent || groups.some(field => field._collapseCollapsed !== true)
+                || groups.some(field => Object.prototype.hasOwnProperty.call(self.CollapseGroupState, field._collapseStateKey))) return;
+            // 仅首次空白Tab兜底；不改元数据，也不反复覆盖用户主动收起的状态。
+            var first = groups[0];
+            self.CollapseGroupState = { ...self.CollapseGroupState, [first._collapseStateKey]: false };
+            self.ApplyCollapseGroupState(fields, tabKey);
+            self.ApplyFieldTabsState(fields, tabKey);
         },
         GetCollapseGroupConfig(field) {
             return (field && field.Config && field.Config.CollapseGroup) ? field.Config.CollapseGroup : {};

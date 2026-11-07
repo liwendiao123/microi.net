@@ -5,6 +5,16 @@
 ![module-engine](https://file.microi.net/upload/img/csdn/a1501c7cf43c402eb961952ec2619f43.png#pic_center)
 ## 模块配置
 
+### 用 DetailPageV8 替换详情
+
+希望点击详情直接进入微服务页面时，应在实际打开记录的模块配置 `sys_menu.DetailPageV8`，通过 `V8.OpenAppDialog` 打开已发布应用。子表使用隐藏模块时，也必须配置这个隐藏模块，不能仅修改同表的主列表菜单。可通过 `microi_update_module` 维护该物理字段并回读。
+
+`diy_table.InFormV8` 是原生表单已打开后的初始化阶段，适合设置字段、选项、显隐和默认值；在其中再次打开微服务会先出现原生窗口。修复已有配置时，只迁移 `View` 的详情接管段，保留 Add/Edit 初始化和其它事件，不能把整段 `FormIn` 提前执行。
+
+配置 `DetailPageV8` 即接管默认详情，两个入口都不会因返回 `undefined/Code=1` 自动再开原生。需要原生详情时，脚本显式调用既有 `V8.OpenForm(V8.Form, 'View')`，平台会避免递归替换；未配置详情脚本时保持普通原生打开。微服务接管后建议显式 `return false`，兼容旧版 PC。
+
+详情接管仍保留真实菜单、`ParentV8`、子表上下文和后端记录权限。调用方传入的记录 Id、TaskId 或前端事件不能替代服务端授权。异步取消与兼容行为见[前端 V8 详情事件](/doc/v8-engine/v8-client#详情替换与表单初始化的边界)。
+
 ### 审批工作流打开方式
 
 模块【打开方式】选择 `WorkFlow` 时，【关联流程引擎】保存的是

@@ -14,6 +14,21 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     // 菜单有自己的反色配对；其它浮层独立保护后方业务高亮，主页面低alpha不变。
     .el-popper.el-popper:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout) {
         background: var(--mci-material-floating-surface) !important;
+        -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
+    }
+    // 列头和行操作是自有Teleport浮层，没有el-popper外壳，不能继承透明画布。
+    :is(.global-col-header-menu, .global-more-menu, .diy-search-popover) {
+        background: var(--mci-material-floating-surface) !important;
+        color: var(--mci-material-text) !important;
+        border-color: var(--mci-material-control-edge) !important;
+        box-shadow: var(--mci-material-depth-shadow) !important;
+        -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
+        :is(.global-col-menu-head, .global-more-menu-header) { background: transparent !important; }
+        :is(.global-col-menu-item, .global-more-menu-item) { color: var(--mci-material-text) !important; }
+        :is(.global-col-menu-item, .global-more-menu-item):hover { background: var(--mci-material-row-hover) !important; }
+        .global-more-menu-item-danger { color: color-mix(in srgb, var(--el-color-danger, #f56c6c) 45%, var(--mci-material-text)) !important; }
     }
     .mci-theme-panel {
         :is(.mci-material-option.mci-material-option, .mci-mode-btn.mci-mode-btn) {
@@ -439,7 +454,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
 
 // 降级由主材质palette提供实色语义值；此处只关闭组件滤镜，不另建偏好或覆盖主令牌。
 @media (prefers-reduced-transparency: reduce), (forced-colors: active), print {
-    html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body :is(.el-dialog,.el-drawer,.el-message-box,.el-message,.el-notification,.el-popper,.ve__dialog-wrap,.ve__layer-wrap) {
+    html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body :is(.el-dialog,.el-drawer,.el-message-box,.el-message,.el-notification,.el-popper,.ve__dialog-wrap,.ve__layer-wrap,.global-col-header-menu,.global-more-menu,.diy-search-popover) {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
     }

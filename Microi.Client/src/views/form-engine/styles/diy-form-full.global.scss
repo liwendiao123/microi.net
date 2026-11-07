@@ -967,6 +967,61 @@ html[data-mci-ui-density] .diy-form-toolbar :is(.el-button, .el-input__wrapper, 
 }
 @media (prefers-reduced-motion: reduce) { .mci-form-field-located { animation-duration: .01ms; } }
 
+// 设计器右栏/嵌入表单按自身宽度收敛导航，不能让桌面viewport掩盖320px属性栏。
+.itdos-diy-form:is(.diy-form--settingscenter, .diy-form--controlcenter) {
+    container: mci-form-sections / inline-size;
+}
+@container mci-form-sections (max-width: 480px) {
+    .diy-form-presentation-layout.is-control-center {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "section-nav" "section-main";
+    }
+    .diy-form-presentation-layout.section-nav-bottom { grid-template-areas: "section-main" "section-nav"; }
+    .itdos-diy-form .diy-form-section-nav {
+        position: static;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+        flex-direction: column;
+        overflow-x: hidden;
+    }
+    // 仅收起重复概览与数量；业务分组标题始终可见，不用省略号代替完整标题。
+    .itdos-diy-form .diy-form-section-nav__head,
+    .itdos-diy-form .diy-form-section-nav__count,
+    .itdos-diy-form .diy-form-section-nav__copy small { display: none; }
+    .itdos-diy-form .diy-form-section-nav__items {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: 100%;
+        flex-flow: row wrap;
+    }
+    .itdos-diy-form .diy-form-section-nav .diy-form-section-nav__item {
+        flex: 1 1 110px;
+        width: auto;
+        min-width: 0;
+        min-height: calc(32px * var(--mci-ui-scale, 1));
+        padding: calc(4px * var(--mci-ui-scale, 1)) calc(6px * var(--mci-ui-scale, 1));
+        gap: calc(5px * var(--mci-ui-scale, 1));
+    }
+    .itdos-diy-form .diy-form-section-nav .diy-form-section-nav__icon {
+        width: calc(20px * var(--mci-ui-scale, 1));
+        height: calc(20px * var(--mci-ui-scale, 1));
+        flex-basis: calc(20px * var(--mci-ui-scale, 1));
+    }
+    .itdos-diy-form .diy-form-section-nav__copy { min-width: 0; }
+    .itdos-diy-form .diy-form-section-nav__copy b {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.3;
+    }
+    .itdos-diy-form .diy-form-section-nav__footer { min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 768px) {
+    @container mci-form-sections (max-width: 480px) {
+        .itdos-diy-form .diy-form-section-nav .diy-form-section-nav__item { min-height: max(44px, var(--mci-touch-target, 44px)); }
+    }
+}
+
 // 小密度额外压缩留白与呈现层；100/105/110保持原布局，不固定重型控件内容高度。
 html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
     // 分组导航使用原生按钮；图标和内外间距一起缩放，避免只压高度截断文案。

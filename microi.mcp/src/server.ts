@@ -3576,7 +3576,7 @@ MCP 后端会自动解析 \`data\` 字符串并构建正确的 \`Config\` JSON�
 ## V8 事件类型（microi_get_event_code / microi_save_event_code 的 eventType）
 | eventType | 运行端 | 触发时机 |
 |-----------|--------|---------|
-| InFormV8 | 前端 | 表单打开时 |
+| InFormV8 | 前端 | 原生表单已打开后的初始化；替换详情使用模块 sys_menu.DetailPageV8 |
 | SubmitFormV8 | 前端 | 表单提交时 |
 | SubmitBeforeServerV8 | 后端 | 数据写入DB前（事务中） |
 | SubmitAfterServerV8 | 后端 | 数据写入DB后（仍在事务中） |
