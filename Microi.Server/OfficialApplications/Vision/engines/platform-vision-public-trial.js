@@ -2,8 +2,17 @@
  * 所属官方应用：microi-vision（视觉引擎）。可信官方安装、更新或重装会恢复此Managed官方核心。
  * 个性化扩展使用platform-vision-custom-hook；本匿名敏感通道不调用Hook，不传票据、密钥或原图。
  * 公开试用默认关闭；短作业能力不建立用户、角色或DiyToken身份。
- * Version: v1.0.0 — 参数/结果日志必须关闭。
+ * Version: v1.0.5 — 单画面跟随投影与有界关闭排空；参数/结果日志必须关闭。
  */
+
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-vision-public-trial
+ * Version: v1.0.5
+ * Function:
+ * - 受限匿名视觉试用：固定公开示例/临时相机帧、独立签名、原限额；复用V9真实匿名跟随与同帧人脸/手机证据，安全帽CPU和1B候选保持未知与未验收边界。Close幂等排空及120秒只清理宽限，私有媒体、人员、身份与图库继续DiyToken授权；请求和结果日志关闭。
+ */
+
 var p=JSON.parse(JSON.stringify(V8.Param||{})),tenant=String(V8.OsClient||'').toLowerCase();
 var action=String(p.Action||'Bootstrap'),secret=String((V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.SigningKey']||'');
 var PREFIX='VisionPublicTrialV1:',MAX_IMAGE=699052;
@@ -97,13 +106,28 @@ function publicResult(value){
  var out={};for(var key of allowed)if(Object.hasOwn(value,key))out[key]=value[key];
  if(value.result){
   var r=value.result;out.result={width:r.width,height:r.height,valid:r.valid,personModel:r.personModel,personModelSha256:r.personModelSha256,helmetStatus:r.helmetStatus,phoneStatus:r.phoneStatus,phoneReason:r.phoneReason,people:[]};
+  // 跟随证据仍只是显示位置；逐项白名单不泄漏节点owner、私有签名或原生诊断正文。
+  if(r.tracking){
+   var t=r.tracking;need(typeof t.algorithm==='string'&&t.algorithm.length<=180&&['personCountKnown','faceCountKnown'].every(k=>typeof t[k]==='boolean'),'TrialResultInvalid');
+   out.result.tracking={algorithm:t.algorithm,personCountKnown:t.personCountKnown,faceCountKnown:t.faceCountKnown};
+   for(var k of ['personReason','faceReason','continuity','labelScope']){need(typeof t[k]==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(t[k]),'TrialResultInvalid');out.result.tracking[k]=t[k];}
+  }
   need(Array.isArray(r.people)&&r.people.length<=6,'TrialResultInvalid');
   out.result.people=r.people.map(row=>{
    need(row.box&&['x','y','w','h'].every(k=>number(row.box[k],0,1)),'TrialResultInvalid');
    var person={id:String(row.id),box:{x:row.box.x,y:row.box.y,w:row.box.w,h:row.box.h},score:row.score,helmet:null,phoneUse:typeof row.phoneUse==='boolean'?row.phoneUse:null,photographing:typeof row.photographing==='boolean'?row.photographing:null};
+   if(row.trackId!==undefined){need(typeof row.trackId==='string'&&/^[a-f0-9]{20}$/.test(row.trackId)&&row.trackId===person.id,'TrialResultInvalid');person.trackId=row.trackId;}
+   if(row.faceBox){need(['x','y','w','h'].every(k=>number(row.faceBox[k],0,1)),'TrialResultInvalid');person.faceBox={x:row.faceBox.x,y:row.faceBox.y,w:row.faceBox.w,h:row.faceBox.h};}
    if(row.helmetCandidate)person.helmetCandidate={state:row.helmetCandidate.state,reason:row.helmetCandidate.reason,score:row.helmetCandidate.score,headBox:row.helmetCandidate.headBox};
    return person;
   });
+  if(r.faces){
+   need(Array.isArray(r.faces)&&r.faces.length<=6,'TrialResultInvalid');
+   out.result.faces=r.faces.map(row=>{
+    need(typeof row.trackId==='string'&&/^[a-f0-9]{20}$/.test(row.trackId)&&row.box&&['x','y','w','h'].every(k=>number(row.box[k],0,1))&&number(row.score,0,1)&&['Detection','Tracking'].includes(row.evidenceKind),'TrialResultInvalid');
+    return {trackId:row.trackId,box:{x:row.box.x,y:row.box.y,w:row.box.w,h:row.box.h},score:row.score,evidenceKind:row.evidenceKind};
+   });
+  }
  }
  return out;
 }
@@ -115,7 +139,9 @@ try{
  // 在读取目录/访问节点之前先限额，匿名Bootstrap不能绕过Open/Frame成本门。
  count('Requests:'+minute+':'+actor,'count',180,90);
  if(action==='Bootstrap'){count('Bootstrap:'+minute+':'+actor,'count',6,90);count('BootstrapGlobal:'+minute,'count',60,90);}
- var profile=profiles(),examples=publicExamples(profile),policyId=String(profile.Id);
+ // 撤销试用或目录故障时仍允许清理本人的原票据，不继续读取候选或申请推理。
+ // 只有Close/Cancel跳过目录；受保护票据仍绑定本租户/本接口及客户端IP。
+ var cleanupOnly=['Close','Cancel'].includes(action),profile=cleanupOnly?null:profiles(),examples=cleanupOnly?[]:publicExamples(profile),policyId=profile?String(profile.Id):null;
  if(action==='Bootstrap'){
   need(keys(p,['Action']),'TrialPayloadInvalid');var caps=await node('Capabilities',{},id());
   return {Code:1,Data:{enabled:true,examples,capabilities:caps,limits:{ttlSeconds:300,frames:30,minIntervalMs:2000,maxImageBytes:524288,maxLongEdge:640,phoneReviews:1},candidateOnly:true,requiresLoginFor:['upload','privateMedia','personManagement','identity','gallery']}};
@@ -125,12 +151,14 @@ try{
   var example=p.SourceKind==='Example'?examples.find(row=>row.id===p.ExampleId):null;need(p.SourceKind==='Camera'||example,'TrialExampleRejected');
   count('Open:'+windowNo+':'+actor,'count',6,660);
   var ticket=id()+id(),ticketHash=hash(ticket),session=id(),state={session,actor,policyId,kind:p.SourceKind,source:example?example.id:'camera',created:Date.now(),expires:Date.now()+300000,closed:false};
-  put('Ticket:'+ticketHash,state,300);return {Code:1,Data:{ticket,session,source:state.source,expiresAtMs:state.expires,candidateOnly:true}};
+  // 识别期限仍为5分钟；额外120秒只允许原票据清理，不延长Frame成本或授权。
+  put('Ticket:'+ticketHash,state,420);return {Code:1,Data:{ticket,session,source:state.source,expiresAtMs:state.expires,candidateOnly:true}};
  }
  need(typeof p.Ticket==='string'&&/^[a-f0-9]{64}$/.test(p.Ticket),'TrialTicketInvalid');
- var ticketHash=hash(p.Ticket),state=get('Ticket:'+ticketHash);need(state&&state.actor===actor&&state.policyId===policyId&&state.expires>Date.now()&&!state.closed,'TrialTicketExpired');
+ var ticketHash=hash(p.Ticket),state=get('Ticket:'+ticketHash),cleanup=['Close','Read','Cancel'].includes(action);
+ need(state&&state.actor===actor&&(cleanupOnly||state.policyId===policyId)&&(cleanup?state.expires+120000>Date.now():state.expires>Date.now()&&!state.closed),'TrialTicketExpired');
  // 运行时撤销目录/策略后即时拒绝，已有短票据不延长授权。
- need(state.kind==='Camera'||examples.some(row=>row.id===state.source),'TrialExampleRevoked');
+ need(cleanupOnly||state.kind==='Camera'||examples.some(row=>row.id===state.source),'TrialExampleRevoked');
  if(action==='Frame'){
   need(keys(p,['Action','Ticket','Image','Time','Sequence','RequestId'])&&typeof p.Image==='string'&&p.Image.length>0&&p.Image.length<=MAX_IMAGE&&number(p.Time,0,1e9)&&Number.isSafeInteger(p.Sequence)&&p.Sequence>=1&&p.Sequence<=1000&&typeof p.RequestId==='string'&&/^[a-f0-9]{32}$/.test(p.RequestId),'TrialFrameInvalid');
   var fingerprint=hash(JSON.stringify([p.Image,p.Time,p.Sequence])),requestKey='Request:'+ticketHash+':'+p.RequestId,previous=get(requestKey);
@@ -143,11 +171,14 @@ try{
   put(requestKey,{fingerprint,value},120);return {Code:1,Data:value};
  }
  if(action==='Close'){
-  need(keys(p,['Action','Ticket']),'TrialPayloadInvalid');var value=publicResult(await node('Close',{},state.session));state.closed=true;put('Ticket:'+ticketHash,state,Math.max(1,Math.ceil((state.expires-Date.now())/1000)));return {Code:1,Data:value};
+  // Close可重复读取真实排空；第一次撤销发布后仍不得提前新开原生工作。
+  need(keys(p,['Action','Ticket']),'TrialPayloadInvalid');var value=publicResult(await node('Close',{},state.session));state.closed=true;put('Ticket:'+ticketHash,state,Math.max(1,Math.ceil((state.expires+120000-Date.now())/1000)));return {Code:1,Data:value};
  }
  need(keys(p,['Action','Ticket','JobId'])&&typeof p.JobId==='string'&&/^[a-f0-9]{32}$/.test(p.JobId),'TrialJobInvalid');
  count('Poll:'+ticketHash+':'+Math.floor(Date.now()/1000),'count',2,3);
- return {Code:1,Data:publicResult(await node(action,{id:p.JobId},state.session))};
+ var value=await node(action,{id:p.JobId},state.session);
+ if(cleanupOnly)delete value.result;
+ return {Code:1,Data:publicResult(value)};
 }catch(error){
  var code=String(error&&error.message||'TrialUnavailable');if(!/^Trial[A-Za-z]+$/.test(code))code='TrialUnavailable';
  var limited=code==='TrialRateLimited';return {Code:limited?429:0,Msg:limited?'试用请求较多，请稍后再试。':code==='TrialNotEnabled'?'当前租户尚未开启公开试用。':'公开试用暂不可用，请稍后重试。',DataAppend:{TrialError:code,RetryAfterSeconds:limited?60:0}};

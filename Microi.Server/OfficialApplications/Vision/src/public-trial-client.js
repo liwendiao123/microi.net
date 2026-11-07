@@ -1,6 +1,7 @@
 // 公开job cap与平台登录分离：永不读取/保存DiyToken，不向节点发送浏览器身份。
-export function shouldUsePublicTrial({embedded,authenticated,loginRequested}={}){
- return !embedded&&!authenticated&&!loginRequested;
+export function shouldUsePublicTrial({embedded,loginRequested}={}){
+ // 独立入口由用户明确进入工作台；缓存或旧别名Token不能自动切到私有接口。
+ return !embedded&&!loginRequested;
 }
 /** @param {{apiBase:string,tenant:string,fetcher?:typeof globalThis.fetch}} options */
 export function createPublicTrialApi({apiBase,tenant,fetcher=globalThis.fetch}){

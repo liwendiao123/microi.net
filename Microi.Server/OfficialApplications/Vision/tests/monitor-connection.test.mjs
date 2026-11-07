@@ -14,7 +14,7 @@ assert.deepEqual(template.errors,[])
 const renderModule={exports:{},require:name=>{assert.equal(name,'vue');return vue}}
 vm.runInNewContext(ts.transpileModule(template.code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,renderModule)
 const actual={}
-for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior','server-tracking','file-frame-display','helmet-candidate'])actual[name]=await import('../src/'+name+'.js')
+for(const name of ['monitoring-rules','media-playback','service-state','edge-connection','hls-playback','camera-source','browser-observations','capture-budget','visual-follow','behavior-jobs','edge-origin','session-close','timeline-client','timeline-behavior','timeline-playback','face-locations','person-locations','current-people','current-behavior','server-tracking','file-frame-display','helmet-candidate','public-monitor-controller','public-trial-client'])actual[name]=await import('../src/'+name+'.js')
 const apiScope={exports:{},Error,require:name=>{if(name==='./edge-origin.js')return actual['edge-origin'];if(name==='./microi')return {};if(name==='./relay-client')return {};throw Error(name)}}
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/monitor-api.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,apiScope)
 const typedApi=apiScope.exports
@@ -53,7 +53,7 @@ test('native File auto-runs formal timeline separately, presents exact JPEG cloc
  }finally{p.close();await flush();}
 });
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,trackingCaptureAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false,locationHooks,frameCaptureAdapter,encodeFrame}={}){
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,trackingCaptureAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false,locationHooks,frameCaptureAdapter,encodeFrame,accessMode,publicApi,publicControllerAdapter,publicCaptureAdapter}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
  const ownedTimeout=(fn,delay)=>{const id=(timerApi?.setTimeout||setTimeout)(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
@@ -68,6 +68,8 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   if(name==='../vision-api')return {createRequestId:()=> 'test',fileToBase64:encodeFrame||(()=>{throw Error('No video sampling in connection test')})}
   if(name.endsWith('.vue'))return {default:{render:()=>vue.h('svg',{'aria-hidden':'true'})}}
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
+  if(name==='../public-trial-client.js'&&publicApi)return {...module,createPublicTrialApi:()=>publicApi}
+  if(name==='../public-monitor-controller.js')return {...module,...(publicControllerAdapter?{createPublicMonitorController:publicControllerAdapter}:{}),...(publicCaptureAdapter?{createPublicMonitorCapture:publicCaptureAdapter}:{})}
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
   if(name==='../server-tracking.js'&&(trackingAdapter||trackingCaptureAdapter))return {...module,createServerTracking:trackingAdapter||module.createServerTracking,createTrackingCapture:trackingCaptureAdapter||module.createTrackingCapture}
   if(name==='../file-frame-display.js'&&fileFrameAdapter)return {...module,createFileFrameDisplay:fileFrameAdapter}
@@ -78,9 +80,40 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   return name==='../camera-source.js'?{...module,defaultVideoSource:()=>module.defaultVideoSource({userAgent:mobile?'iPhone':'Windows'})}:module
  },window:{matchMedia:query=>({matches:query==='(pointer: coarse)'&&coarsePointer}),sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},addEventListener(){},removeEventListener(){},setTimeout:ownedTimeout},navigator:{mediaDevices},document:{addEventListener(){},removeEventListener(){}},location:{origin:'https://api.example.com'},ResizeObserver:class{observe(){}disconnect(){}},URL,AbortController,setTimeout:ownedTimeout,clearTimeout:ownedClearTimeout,performance,console}
  vm.runInNewContext(compiled,context,{filename:'MonitorPage.connection-test.js'})
- const state=scope.run(()=>context.exports.default.setup({context:{apiBase:'https://api.example.com',osClient:'iTdos'}},{expose(){}}))
+ const state=scope.run(()=>context.exports.default.setup({context:{apiBase:'https://api.example.com',osClient:'iTdos'},accessMode},{expose(){},emit:name=>actions.push({action:'Ui:'+name})}))
  return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)ownedClearTimeout(id);timers.clear();scope.stop()}}
 }
+
+function publicPage(){
+ const calls=[],control=[];let hooks;
+ const p=page({accessMode:'public-trial',mobile:false,publicApi:async action=>{calls.push(action);assert.equal(action,'Bootstrap');return {examples:[{id:'a'.repeat(32),name:'公开示例',url:'https://backup.example.invalid/video.mp4',duration:10}],capabilities:{personLocationsReady:true,helmetCandidateReady:true,behaviorModelConfigured:true}}},publicControllerAdapter:options=>{hooks=options;return {async start(s){control.push({action:'start',source:s});options.onState({status:'Ready',running:true,loading:false})},async stop(){control.push({action:'stop'});options.onState({status:'Paused',running:false,loading:false});options.clear()},async close(){control.push({action:'close'})}}}});
+ return {p,calls,control,get hooks(){return hooks}};
+}
+test('actual shared Monitor public mount/settings/private buttons make zero protected calls and keep six original metrics',async()=>{
+ const f=publicPage(),{p}=f;
+ try{p.mount();await flush();assert.deepEqual(f.calls,['Bootstrap']);assert.equal(p.actions.length,0);assert.equal(p.requests.length,0);p.state.settings.value=true;await flush();assert.deepEqual(f.calls,['Bootstrap']);
+  await p.state.loadLibrary();await p.state.beginDrawing();assert(p.actions.every(a=>a.action==='Ui:login'));assert.equal(p.requests.length,0);
+  const html=await p.render();assert.equal((html.match(/<video\b/g)||[]).length,1);assert.equal((html.match(/<article[^>]*class="[^"]*\bmetric\b/g)||[]).length,6);assert(!html.includes('trial-workspace'));assert(html.includes('公开试用不记录考勤'));assert.equal(p.state.stationPresence.value,'待判断');assert.equal(p.state.currentPeopleCount.value,null);
+ }finally{p.close();await flush()}
+});
+test('actual public accurate playback pauses video, presents one exact JPEG, then seeks real PTS by 0.2 without canceling its own step',async()=>{
+ const f=publicPage(),{p}=f;const listeners=new Map();let time=0,drawn=0;
+ const v={paused:false,readyState:4,videoWidth:1280,videoHeight:720,seeking:false,duration:10,pause(){this.paused=true},async play(){this.paused=false},removeAttribute(){},load(){},addEventListener(n,fn){listeners.set(n,fn)},removeEventListener(n,fn){if(listeners.get(n)===fn)listeners.delete(n)}};
+ Object.defineProperty(v,'currentTime',{get:()=>time,set:value=>{time=value;p.state.onTrackingSeeking();queueMicrotask(()=>{listeners.get('seeked')?.();p.state.onSeek()})}});
+ try{p.mount();await flush();p.state.video.value=v;p.state.ready.value=true;p.state.mediaDuration.value=10;p.state.publicExampleId='a'.repeat(32);p.state.trackingCanvas.value={width:0,height:0,dataset:{},getContext:()=>({drawImage(){drawn++},clearRect(){}})};p.state.stage.value={clientWidth:960,clientHeight:540};
+  await p.state.startPublic();assert.equal(v.paused,true);assert.equal(f.control.filter(x=>x.action==='start').length,1);
+  const packet={sequence:1,sourceTime:0,imageSha256:'e'.repeat(64),result:{width:640,height:360,valid:true,people:[],tracking:{personCountKnown:true,continuity:'Unknown'}}};f.hooks.present({surface:{},width:640,height:360},packet);assert.equal(drawn,1);assert.equal(p.state.publicFrame.value.sequence,1);assert.equal(p.state.publicPicture.value,true);
+  const before=f.control.filter(x=>x.action==='stop').length;assert.equal(await f.hooks.advance(0,new AbortController().signal),true);assert.equal(time,.2);assert.equal(f.control.filter(x=>x.action==='stop').length,before);assert.equal(p.state.publicFrame.value.sourceTime,0);
+  await p.state.togglePublicAccuracy();assert.equal(p.state.publicAccurate.value,false);assert.equal(v.paused,false);assert.equal(p.state.publicFrame.value,null);
+  time=5;f.hooks.present({surface:{},width:640,height:360},packet);assert.equal(p.state.publicFrame.value,null);assert.equal(drawn,1,'late original JPEG cannot replace fluent preview');assert.equal(p.state.currentPeopleCount.value,null);
+ }finally{p.close();await flush()}
+});
+test('public face-only observations draw real face boxes but do not become body count or attendance',async()=>{
+ const f=publicPage(),{p}=f;
+ try{p.state.publicFrame.value={result:{valid:true,people:[],faces:[{trackId:'b'.repeat(20),box:{x:.2,y:.2,w:.1,h:.1}}],tracking:{personCountKnown:false}}};assert.equal(p.state.quickFaces.value.length,1);assert.equal(p.state.visiblePeople.value.length,0);assert.equal(p.state.currentPeopleCount.value,null);assert.equal(p.state.stationPresence.value,'待判断');
+  p.state.publicFrame.value={result:{valid:true,people:[{id:'c'.repeat(20),box:{x:.1,y:.1,w:.4,h:.6}}],faces:[{trackId:'b'.repeat(20),box:{x:.2,y:.2,w:.1,h:.1}}],tracking:{personCountKnown:true}}};assert.equal(p.state.quickFaces.value.length,0);assert.equal(p.state.visiblePeople.value.length,1);
+ }finally{p.close();await flush()}
+});
 
 test('page reuses mobile device detection and coarse pointer for the two-per-second JPEG capture floor',()=>{
  for(const [mobile,coarsePointer,expected] of [[true,false,500],[false,true,500],[false,false,200]]){

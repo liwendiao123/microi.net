@@ -212,7 +212,7 @@ export function configureMicroiV8(context: MicroiContext = getMicroiContext()) {
     onTokenChanged: (token: string, requestToken: string) => {
       window.microApp?.dispatch?.({ type: 'micro-app:token', data: { token, requestToken } })
     },
-    onAuthExpired: () => window.dispatchEvent(new CustomEvent('microi:auth-expired')),
+    onAuthExpired: (body: unknown) => window.dispatchEvent(new CustomEvent('microi:auth-expired', { detail: body })),
   })
   if (context.token && context.token !== appliedHostToken) {
     appliedHostToken = context.token

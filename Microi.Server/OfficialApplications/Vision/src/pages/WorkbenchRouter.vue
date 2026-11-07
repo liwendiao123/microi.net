@@ -4,10 +4,11 @@
     <h1><span class="mci-vision-brandmark"><VisionIcon name="scan"/></span><span>视觉引擎<small>VISION / 01</small></span></h1>
     <nav class="vision-workbench-modes" aria-label="视觉工作模式">
       <button :aria-pressed="mode==='video'" @click="mode='video'"><VisionIcon name="video"/>视频巡检</button>
-      <button :aria-pressed="mode==='image'" @click="mode='image'"><VisionIcon name="scan"/>图片识别</button>
+      <button :aria-pressed="mode==='image'" @click="accessMode==='public-trial'?emit('login'):mode='image'"><VisionIcon name="scan"/>图片识别</button>
+      <button v-if="accessMode==='public-trial'" @click="emit('login')">登录</button>
     </nav>
     </header>
-    <MonitorPage v-if="mode==='video'" :context="context" />
+    <MonitorPage v-if="mode==='video'" :context="context" :access-mode="accessMode" @login="emit('login')" />
     <WorkbenchPage v-else :context="context" :route="route" />
   </section>
 </template>
@@ -18,7 +19,8 @@ import type {MicroServiceRoute} from '../routes'
 import MonitorPage from './MonitorPage.vue'
 import WorkbenchPage from './WorkbenchPage.vue'
 import VisionIcon from './VisionIcon.vue'
-defineProps<{context:MicroiContext;route:MicroServiceRoute;presentation?:'standalone'|'embedded'}>()
+defineProps<{context:MicroiContext;route:MicroServiceRoute;presentation?:'standalone'|'embedded';accessMode?:'authenticated'|'public-trial'}>()
+const emit=defineEmits<{login:[]}>()
 const mode=ref('video')
 </script>
 <style scoped src="./monitor-theme.css"></style>

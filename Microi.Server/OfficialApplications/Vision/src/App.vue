@@ -11,11 +11,15 @@
     :style="themeStyles"
     data-testid="microservice-root"
   >
-    <PublicTrialPage v-if="publicTrial" :context="context" @login="loginRequested=true" />
+    <PublicTrialPage v-if="publicTrial" :context="context" @login="enterWorkbench" />
 
     <section v-else-if="auth.loading && !auth.authenticated" class="mci-auth-state" aria-live="polite">
       <span class="mci-auth-spinner" aria-hidden="true"></span>
       <div><strong>正在连接当前平台</strong><p>正在读取租户配置与登录状态…</p></div>
+    </section>
+
+    <section v-else-if="!auth.authenticated && (embedded || auth.retryable)" class="mci-auth-state" aria-live="polite">
+      <div><strong>{{ embedded ? '等待平台登录态' : '暂时无法连接工作台' }}</strong><p role="alert">{{ auth.error }}</p><button type="button" @click="retryAuth">重试连接</button><button v-if="!embedded" type="button" @click="loginRequested=false">返回公开试用</button></div>
     </section>
 
     <form v-else-if="!auth.authenticated" class="mci-auth-card" data-testid="standalone-login" @submit.prevent="signIn">
@@ -42,7 +46,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMicroiAuthentication } from './auth'
-import { configureMicroiV8, createMicroiThemeStyles, getMicroiContext } from './microi'
+import { createMicroiThemeStyles, getMicroiContext } from './microi'
 import type { MicroiContext } from './microi'
 import { findRoute, normalizeRoutePath, routes } from './routes'
 import PublicTrialPage from './pages/PublicTrialPage.vue'
@@ -137,8 +141,8 @@ watch(runtimeReady, async ready => {
 function refreshContext(data?: Record<string, unknown>) {
   context.value = { ...getMicroiContext(), ...(data || {}) } as MicroiContext
   localRoute.value = normalizeRoutePath(context.value.microRoute || context.value.route?.microRoute || context.value.route?.microRoutePath || localRoute.value)
-  configureMicroiV8(context.value)
-  authFlow.acceptHostContext(context.value)
+  const hostChanged = authFlow.acceptHostContext(context.value)
+  if (embedded.value && hostChanged) void authFlow.initialize(context.value)
 }
 
 function setLocalRoute(routePath: string) {
@@ -148,9 +152,10 @@ function setLocalRoute(routePath: string) {
 }
 
 async function signIn() { await authFlow.login(context.value) }
+async function enterWorkbench() { loginRequested.value = true; await authFlow.initialize(context.value) }
 async function retryAuth() { await authFlow.initialize(context.value) }
 async function refreshCaptcha() { await authFlow.refreshCaptcha(context.value).catch(error => { auth.error = error instanceof Error ? error.message : String(error) }) }
-const handleAuthExpired = () => { void authFlow.expire(context.value) }
+const handleAuthExpired = (event: Event) => { authFlow.expire(context.value, (event as CustomEvent<unknown>).detail) }
 const handleAppStateChange = (event: Event) => {
   const appState = (event as CustomEvent<{ appState?: string }>).detail?.appState
   if (appState === 'aftershow') {
@@ -178,7 +183,7 @@ onMounted(async () => {
   window.addEventListener('resize', scheduleRuntimeHeightSync)
   window.addEventListener('orientationchange', scheduleRuntimeHeightSync)
   window.visualViewport?.addEventListener('resize', scheduleRuntimeHeightSync)
-  await authFlow.initialize(context.value)
+  if (embedded.value) await authFlow.initialize(context.value)
   await nextTick()
   scheduleRuntimeHeightSync()
 })

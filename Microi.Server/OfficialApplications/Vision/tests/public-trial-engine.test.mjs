@@ -9,7 +9,7 @@ const KEY='fixture-only-public-trial-signing-key'.repeat(2)
 const mac=raw=>crypto.createHmac('sha256',KEY).update(raw).digest('base64')
 const sha=raw=>crypto.createHash('sha256').update(String(raw)).digest('hex')
 function fixture(){
- let now=1794050000000,counter=0,ip='192.0.2.123',enabled=1,badSignature=false
+ let now=1794050000000,counter=0,ip='192.0.2.123',enabled=1,badSignature=false,nodeResult=null
  const cache=new Map(),hashes=new Map(),calls=[]
  const row={AssetId:'a'.repeat(32),ObjectId:'public-fixture',StorageBindingHash:'b'.repeat(64),PublicUrl:'https://backup.example.invalid/bucket/public/video.mp4',Bytes:1000,Sha256:'c'.repeat(64),BlockBytes:1048576,BlockHashesJson:JSON.stringify(['c'.repeat(64)]),Duration:30,TimelineStartSeconds:0,Status:'Ready',IsExample:1,UserId:'private-owner-not-for-browser'}
  const seal=()=>mac('VisionMediaRegistry/1\n'+JSON.stringify(['itdos',String(row.UserId),String(row.AssetId),String(row.ObjectId),String(row.StorageBindingHash),String(row.PublicUrl),Number(row.Bytes),String(row.Sha256),Number(row.BlockBytes),String(row.BlockHashesJson),Number(row.Duration),Number(row.TimelineStartSeconds),String(row.Status),Number(row.IsExample)]))
@@ -25,11 +25,12 @@ function fixture(){
    const request=JSON.parse(envelope.request);calls.push(request)
    let result=request.action==='Capabilities'?{personLocationsReady:true,anonymousTrial:true}:{id:'d'.repeat(32),status:'Running',session:request.session,source:'camera',generation:1,sequence:1,sourceTime:1,imageSha256:'e'.repeat(64),nativeDrained:false,privatePassword:'must-not-leave'}
    if(request.action==='Close')result={closed:true,nativeDrained:true}
+   if(nodeResult)result={...result,...nodeResult}
    const response=JSON.stringify({protocol:'VisionPublicTrialResult/1',tenant:'itdos',session:request.session,requestId:request.requestId,wallTimeMs:now,result})
    return {StatusCode:200,Content:JSON.stringify({response,signature:badSignature?'A'.repeat(43)+'=':mac('VisionPublicTrialResult/1\n'+response)})}
   }}
  }
- return {row,calls,cache,hashes,seal,V8,enabled:value=>enabled=value,ip:value=>ip=value,badSignature:()=>badSignature=true,tick:ms=>now+=ms,
+ return {row,calls,cache,hashes,seal,V8,result:value=>nodeResult=value,enabled:value=>enabled=value,ip:value=>ip=value,badSignature:()=>badSignature=true,tick:ms=>now+=ms,
   run:async p=>{V8.Param=p;return await vm.runInNewContext('(async function(){'+source+'\n})()',{V8,Date:{now:()=>now},console:{log:()=>{}}},{timeout:1000})}}
 }
 const frame=ticket=>({Action:'Frame',Ticket:ticket,Image:'fixture-encoded-image',Time:1,Sequence:1,RequestId:'f'.repeat(32)})
@@ -128,4 +129,50 @@ test('Bootstrap limits apply before catalog DB and node calls',async()=>{
  f.V8.FormEngine.GetTableData=(...args)=>{reads++;return original(...args)}
  for(let i=0;i<6;i++)assert.equal((await f.run({Action:'Bootstrap'})).Code,1)
  const prior=reads;assert.equal((await f.run({Action:'Bootstrap'})).Code,429);assert.equal(reads,prior);assert.equal(f.calls.length,6)
+})
+test('Close remains idempotent until native drain while closed tickets cannot submit frames',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket
+ f.result({nativeDrained:false});assert.equal((await f.run({Action:'Close',Ticket})).Data.nativeDrained,false)
+ assert.equal((await f.run(frame(Ticket))).Code,0)
+ f.result({nativeDrained:true});const again=await f.run({Action:'Close',Ticket})
+ assert.equal(again.Code,1);assert.equal(again.Data.nativeDrained,true)
+})
+test('expired ticket has only a bounded cleanup grace without renewed inference or scope changes',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket
+ f.tick(300001);assert.equal((await f.run(frame(Ticket))).Code,0)
+ assert.equal((await f.run({Action:'Close',Ticket})).Code,1)
+ f.ip('192.0.2.124');assert.equal((await f.run({Action:'Close',Ticket})).Code,0)
+ f.ip('192.0.2.123');f.tick(120000);assert.equal((await f.run({Action:'Close',Ticket})).Code,0)
+})
+test('signed current-frame tracking projects real ids and face boxes without internal scope or diagnostics',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),box={x:.1,y:.2,w:.2,h:.3}
+ f.result({status:'Completed',result:{width:640,height:360,valid:true,people:[{id:'a'.repeat(20),trackId:'a'.repeat(20),box,faceBox:{x:.12,y:.21,w:.05,h:.05},score:.9}],tracking:{algorithm:'OpenCV/9',personCountKnown:true,faceCountKnown:true,personReason:'Tracking',faceReason:'Tracking',continuity:'Tracked',labelScope:'SessionFrameTracking',owner:'private-owner',observation:'private-signed-body'}}})
+ const value=await f.run(frame(open.Data.ticket));assert.equal(value.Code,1)
+ assert.equal(value.Data.result.people[0].trackId,'a'.repeat(20));assert.equal(value.Data.result.people[0].faceBox.x,.12)
+ assert.equal(value.Data.result.tracking.continuity,'Tracked');assert(!JSON.stringify(value).includes('private-owner'));assert(!JSON.stringify(value).includes('private-signed-body'))
+})
+test('policy revocation immediately blocks reads but cannot prevent original ticket cleanup',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket
+ f.enabled(0);assert.equal((await f.run({Action:'Read',Ticket,JobId:'d'.repeat(32)})).DataAppend.TrialError,'TrialNotEnabled')
+ f.V8.FormEngine.GetTableData=()=>{throw Error('catalog offline')}
+ f.result({result:{people:[],private:'must-not-leave-cleanup'}})
+ const cancelled=await f.run({Action:'Cancel',Ticket,JobId:'d'.repeat(32)})
+ assert.equal(cancelled.Code,1);assert(!Object.hasOwn(cancelled.Data,'result'))
+ assert.equal((await f.run({Action:'Close',Ticket})).Code,1)
+ f.ip('192.0.2.124');assert.equal((await f.run({Action:'Close',Ticket})).Code,0)
+})
+test('actual Python tracking-service outputs survive the Managed projection without invented fields',async()=>{
+ const contract=JSON.parse(fs.readFileSync(new URL('./fixtures/public-trial-python-contract.json',import.meta.url),'utf8'))
+ assert.equal(contract.modelInferenceExecuted,false);assert.equal(contract.realOpenCvKcfExecuted,true)
+ for(const sample of contract.samples){
+  const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'});f.result(sample.nodeResult)
+  const projected=await f.run(frame(open.Data.ticket));assert.equal(projected.Code,1)
+  const a=sample.nodeResult.result,b=projected.Data.result
+  assert.equal(b.tracking.continuity,a.tracking.continuity);assert.equal(b.tracking.labelScope,a.tracking.labelScope)
+  assert.equal(b.tracking.personCountKnown,a.tracking.personCountKnown);assert.equal(b.tracking.faceCountKnown,a.tracking.faceCountKnown)
+  assert.equal(b.people.length,a.people.length);assert.equal(b.faces.length,a.faces.length)
+  for(let i=0;i<a.people.length;i++)assert.equal(b.people[i].trackId,a.people[i].trackId)
+  for(let i=0;i<a.faces.length;i++)assert.equal(b.faces[i].trackId,a.faces[i].trackId)
+  assert(!Object.hasOwn(b.tracking,'elapsedMs'));assert(!Object.hasOwn(b.tracking,'owner'))
+ }
 })

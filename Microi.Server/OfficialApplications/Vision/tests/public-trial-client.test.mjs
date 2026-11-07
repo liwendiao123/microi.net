@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {shouldUsePublicTrial,createPublicTrialApi,safeTrialExample,trialFrameMatches,publicTrialImageSha256} from '../src/public-trial-client.js'
 test('anonymous standalone opens trial while explicit login and host keep original flow',()=>{
  assert.equal(shouldUsePublicTrial({embedded:false,authenticated:false,loginRequested:false}),true)
- for(const value of [{embedded:true},{authenticated:true},{loginRequested:true}])assert.equal(shouldUsePublicTrial(value),false)
+ assert.equal(shouldUsePublicTrial({authenticated:true}),true,'cached authentication never opts standalone into private APIs')
+ for(const value of [{embedded:true},{loginRequested:true}])assert.equal(shouldUsePublicTrial(value),false)
 })
 test('public requests never send login cookies or auth tokens and use stable Managed route',async()=>{
  let sent;const api=createPublicTrialApi({apiBase:'https://api.example.invalid/root',tenant:'iTdos',fetcher:async(...args)=>{sent=args;return {ok:true,json:async()=>({Code:1,Data:{enabled:true}})}}})
