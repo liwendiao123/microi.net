@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportOfficialPackageViaConfiguredMcp } from './mcp-resource-publisher.mjs';
 
@@ -38,7 +39,8 @@ export function reconcileFormPresentation(input, mother, specs = requirements) {
       assert.ok(!model.DiyFields.some(f => f.Id === fields[0].Id && (f.Name !== spec.field || f.TableId !== tables[0].Id)), '字段 Id 被其它资源占用');
       const field = structuredClone(fields[0]);
       if (!existing.length) { model.DiyFields.push(field); changed.push(`${spec.table}.${spec.field}:metadata`); }
-      else if (JSON.stringify(existing[0]) !== JSON.stringify(field)) { Object.assign(existing[0], field); changed.push(`${spec.table}.${spec.field}:metadata`); }
+      // MCP 导出与已发布包的对象键顺序可能不同；仍精确比较全部键和值，不能把排序差异当作资源变更。
+      else if (!isDeepStrictEqual(existing[0], field)) { Object.assign(existing[0], field); changed.push(`${spec.table}.${spec.field}:metadata`); }
     }
     // 所有已经快照共享表的包都必须带同一物理列；不把原本没有该表的包扩展为新所有者。
     if (ownsTable || model.PhysicalColumns?.some(c => sameTable(c.TABLE_NAME, spec.table))) {
@@ -46,7 +48,7 @@ export function reconcileFormPresentation(input, mother, specs = requirements) {
       assert.ok(existing.length <= 1, `候选物理列重复：${spec.field}`);
       const column = structuredClone(columns[0]);
       if (!existing.length) { model.PhysicalColumns.push(column); changed.push(`${spec.table}.${spec.field}:physical`); }
-      else if (JSON.stringify(existing[0]) !== JSON.stringify(column)) { Object.assign(existing[0], column); changed.push(`${spec.table}.${spec.field}:physical`); }
+      else if (!isDeepStrictEqual(existing[0], column)) { Object.assign(existing[0], column); changed.push(`${spec.table}.${spec.field}:physical`); }
     }
     for (const ddl of model.DDLStatements || []) {
       if (!sameTable(ddl.TableName, spec.table) || !/^CREATE TABLE\b/i.test(ddl.DDL) || ddl.DDL.includes('`' + spec.field + '`')) continue;

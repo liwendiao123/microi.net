@@ -49,6 +49,32 @@ test('final observability log remains reproducible from its mother source and re
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('the three completed mother releases advance their logs once, preserve all previous Chinese history, and reject version rollback', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-mother-release-log-'));
+  try {
+    for (const name of ['form-engine', 'sys_user', 'saas-engine'].map(name => `app.microi.${name}.json`)) {
+      const current = JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
+      const release = officialPackageChangeLogDefinitions[name];
+      const earlier = structuredClone(current);
+      const history = current.PackageInfo.ChangeHistory.split(/\r?\n/).slice(1).join('\n');
+      const previousVersion = /^\S+ (v[\d.]+) /.exec(history)?.[1];
+      assert.ok(previousVersion, `${name}: prior release history must exist`);
+      earlier.PackageInfo.Version = previousVersion; earlier.PackageInfo.ChangeHistory = history;
+      delete earlier.PackageInfo.ChangeLog;
+      const file = path.join(root, name); fs.writeFileSync(file, JSON.stringify(earlier));
+      configureOfficialPackageChangeLogs(root, { fileNames: [name] });
+      const updated = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(updated.PackageInfo.ChangeHistory,
+        `${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}\n${history}`);
+      assert.deepEqual(updated, current, `${name}: only the completed current release log may be restored`);
+      const higher = structuredClone(current); higher.PackageInfo.Version = 'v999.0.0';
+      const higherBytes = JSON.stringify(higher); fs.writeFileSync(file, higherBytes);
+      assert.throws(() => configureOfficialPackageChangeLogs(root, { fileNames: [name] }), /高于日志生成器定义/);
+      assert.equal(fs.readFileSync(file, 'utf8'), higherBytes, '拒绝回退时不得改写候选正文');
+    }
+  } finally { fs.rmSync(root, { recursive: true }); }
+});
+
 test('form event and request-hash metadata declares the real required API and PC framework versions', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-form-min-version-'));
   try {

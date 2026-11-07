@@ -10,13 +10,13 @@ const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.0",
+  "version": "v7.8.1",
   "serverMinVersion": "8.9.3",
   "clientMinVersion": "8.9.3",
-  "title": "稳定弹窗高度与自动布局",
-  "changeType": "Feature",
-  "content": "新增弹窗高度FormOpenHeight可空物理列及表单属性，支持安全CSS长度、最多有效字段Tab自动估算和固定首帧布局，切换Tab不跳动。保留原字段、权限、历史配置与业务数据。",
-  "releaseTime": "2026-11-06 18:50:00"
+  "title": "表单属性事件分区与窄栏导航",
+  "changeType": "Enhancement",
+  "content": "日志、评论、数据版本共十二个四阶段写入事件归入既有事件Tab，增加三个仅元数据的事件分隔标题；保留原事件代码、字段与物理结构。配套新版前端按属性栏容器宽度紧凑显示分组，保留业务标题和手机触控目标。",
+  "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.9",
@@ -33,11 +33,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-06 18:00:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.16",
-  "title": "平台管理表单与批量操作完善",
-  "changeType": "Optimize",
-  "content": "角色增加受保护的批量删除和基础信息、MCP配置、表直连权限分组。",
-  "releaseTime": "2026-11-06 18:00:00"
+  "version": "v8.8.17",
+  "title": "新租户帐号基本资料与头像布局",
+  "changeType": "Enhancement",
+  "content": "同步系统帐号母版的基本资料默认展开、内部/公开头像各占50%且默认开启裁剪，保持私有/公有桶和上传限制；仅更新本包已拥有的sys_user元数据，不改其它表头像或租户运行配置。",
+  "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -47,11 +47,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.13",
-  "title": "平台管理表单与批量操作完善",
-  "changeType": "Optimize",
-  "content": "帐号、岗位增加受保护的批量删除，保留可信目录与会话处理。",
-  "releaseTime": "2026-11-06 18:00:00"
+  "version": "v8.7.14",
+  "title": "基本资料默认展开与头像并排裁剪",
+  "changeType": "Enhancement",
+  "content": "系统帐号基本资料分组默认展开；头像明确标为内部头像，与公开头像在同一组各占50%并默认开启上传裁剪。保留原私有/公有桶、上传限制、字段身份和所有其它分组配置。",
+  "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.15",
