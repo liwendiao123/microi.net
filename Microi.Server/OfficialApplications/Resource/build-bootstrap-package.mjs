@@ -45,6 +45,13 @@ export const bootstrapApplicationOnlyFields = {
     'DataVersionBeforeClientV8', 'DataVersionBeforeServerV8', 'DataVersionAfterServerV8', 'DataVersionAfterClientV8'
   ]
 };
+export function isBootstrapApplicationOnlyField(tableName, field) {
+  if (bootstrapApplicationOnlyFields[tableName]?.includes(field.Name) === true) return true;
+  // Only form-property Divider metadata is optional UI. Other tables/controls
+  // and legacy Divider fields with a declared physical type keep their scope.
+  return tableName === 'diy_table' && field.Component === 'Divider'
+    && (field.Type == null || (typeof field.Type === 'string' && field.Type.trim() === ''));
+}
 // SaaS referrals and user invitations are optional application features. Their
 // indexes must not block login/marketplace recovery on an older core schema.
 export const bootstrapIndexes = [
@@ -119,7 +126,7 @@ export function buildBootstrapPackage() {
       if (!physicalOnly) for (const field of pkg.DiyFields || []) {
         // Only explicit UI definitions are omitted; this is not a retirement or
         // a physical-schema filter, and does not mutate the owning full package.
-        const optionalApplicationField = bootstrapApplicationOnlyFields[tableName]?.includes(field.Name) === true;
+        const optionalApplicationField = isBootstrapApplicationOnlyField(tableName, field);
         if (field.TableId === table.Id && !optionalApplicationField) {
           fields.set(`${tableName}/${field.Name}`, projectBootstrapField(field));
         }

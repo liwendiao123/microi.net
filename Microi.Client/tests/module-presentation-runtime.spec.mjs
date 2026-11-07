@@ -165,7 +165,8 @@ test("templated trailing fields render their own visual without a second chip or
     const templateEnd = block.indexOf("v-else");
     const templateBranch = templateEnd >= 0 ? block.slice(0, templateEnd) : block;
     assert.match(templateBranch, /v-if="isMuban\(trailingField, scope\)"/);
-    assert.match(templateBranch, /class="module-composite-template-result"/);
+    const templateClasses = [...templateBranch.matchAll(/class="([^"]*)"/g)].flatMap(([, value]) => value.split(/\s+/));
+    assert.ok(templateClasses.includes("module-composite-template-result"), "the template branch retains its visual class alongside material markers");
     assert.doesNotMatch(templateBranch, /<fa-icon/);
     assert.match(block.slice(templateEnd), /class="module-composite-chip"/);
     assert.match(block.slice(templateEnd), /<fa-icon v-if="trailingField\.Icon"/);

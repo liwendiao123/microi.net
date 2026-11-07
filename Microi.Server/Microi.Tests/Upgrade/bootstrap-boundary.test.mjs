@@ -163,6 +163,36 @@ test('高级表单配置元数据归完整应用，启动仍保留新增实体�
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0, '缩小启动界面不能删除已安装Form应用的高级配置');
 });
 
+test('表单属性纯分隔元数据只由完整应用交付，启动过滤不触及实体结构', async () => {
+  const {buildBootstrapPackage, isBootstrapApplicationOnlyField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
+  const file = path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json');
+  const original = fs.readFileSync(file, 'utf8');
+  const full = JSON.parse(original), table = full.DiyTables.find(row => row.Name.toLowerCase() === 'diy_table');
+  const names = ['ActivityDataLogEventsDivider', 'ActivityDataCommentDivider', 'ActivityDataVersionDivider'];
+  const boot = buildBootstrapPackage(), bootTable = boot.DiyTables.find(row => row.Name.toLowerCase() === 'diy_table');
+  for (const name of names) {
+    const fields = full.DiyFields.filter(field => field.TableId === table.Id && field.Name === name);
+    assert.equal(fields.length, 1, `完整表单应用仍须交付事件分区：${name}`);
+    assert.equal(fields[0].Component, 'Divider'); assert.equal(fields[0].Type, '');
+    assert.equal(boot.DiyFields.some(field => field.TableId === bootTable.Id && field.Name === name), false);
+    assert.equal(full.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'diy_table' && column.COLUMN_NAME === name), false);
+    assert.equal(boot.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'diy_table' && column.COLUMN_NAME === name), false);
+    assert.equal(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'diy_table' && row.DDL.includes('`' + name + '`')), false);
+  }
+  for (const type of [undefined, null, '', ' \t']) {
+    const future = {Name: 'FutureEventDivider', Component: 'Divider', Type: type};
+    assert.equal(isBootstrapApplicationOnlyField('diy_table', future), true, '后续属性分区不应继续扩大默认恢复界面');
+    assert.equal(isBootstrapApplicationOnlyField('sys_user', future), false, '其它表的布局不得静默过滤');
+    assert.equal(isBootstrapApplicationOnlyField('diy_field', future), false);
+  }
+  for (const component of ['Text', 'CodeEditor', 'CollapseGroup'])
+    assert.equal(isBootstrapApplicationOnlyField('diy_table', {Name: 'CustomProperty', Component: component, Type: ''}), false);
+  for (const type of ['varchar(20)', 'int', 0, false])
+    assert.equal(isBootstrapApplicationOnlyField('diy_table', {Name: 'LegacyTypedDivider', Component: 'Divider', Type: type}), false);
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), original, '投影不能修改完整表单包的元数据、物理列或DDL');
+});
+
 test('可选NAS大小配置保留完整应用元数据和物理兼容，不扩大最小启动界面', () => {
   const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
