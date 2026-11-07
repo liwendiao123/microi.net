@@ -421,12 +421,13 @@ test('显式相反菜单字色的侧栏弹层保留菜单配对，普通浮层�
     } finally { await page.close(); }
 });
 
-test('Monaco原生工具栏与AI按钮随玻璃明暗成对切换，Solid和代码像素保持原样', async () => {
+test('Monaco字段工具栏与AI按钮固定暗色，平台材质不改语法像素和键盘焦点', async () => {
     const editor = parse(readFileSync(new URL('../src/views/form-engine/diy-field-component/diy-code-editor.vue', import.meta.url), 'utf8')).descriptor;
     const editorCss = editor.styles.map(style => compile(style.content)).join('\n');
-    const page = await fixture(`<style>${editorCss}</style><button id="focus-start">起点</button><button class="toolbar-btn" id="unrelated-toolbar" style="background:#892314;color:#fff">其它业务工具</button><section class="monaco-container"><div class="monaco-toolbar"><div class="toolbar-left"><button class="toolbar-btn" id="undo" onclick="this.dataset.clicks=Number(this.dataset.clicks||0)+1"><i class="el-icon">↶</i>撤销</button><button class="toolbar-btn ai-btn active">AI编程</button></div><div class="toolbar-right"><i class="el-icon">⛶</i></div></div><div class="editor-body"><div class="editor-main"><div class="monaco-editor"><span class="mtk1" style="color:#ce9178">return '代码';</span><canvas id="editor-canvas" width="1" height="1"></canvas></div></div></div><div class="resize-handle"><i class="el-icon">⌁</i></div></section>`);
+    const page = await fixture(`<style>${editorCss}</style><button id="focus-start">起点</button><button class="toolbar-btn" id="unrelated-toolbar" style="background:#892314;color:#fff">其它业务工具</button><section class="monaco-container mci-code-editor-surface"><div class="monaco-toolbar"><div class="toolbar-left"><button class="toolbar-btn" id="undo" onclick="this.dataset.clicks=Number(this.dataset.clicks||0)+1"><i class="el-icon">↶</i>撤销</button><button class="toolbar-btn ai-btn active">AI编程</button></div><div class="toolbar-right"><i class="el-icon">⛶</i></div></div><div class="editor-body"><div class="editor-main"><div class="monaco-editor"><span class="mtk1" style="color:#ce9178">return '代码';</span><canvas id="editor-canvas" width="1" height="1"></canvas></div></div></div><div class="resize-handle"><i class="el-icon">⌁</i></div></section>`);
     try {
         await page.locator('#editor-canvas').evaluate(canvas => { const context = canvas.getContext('2d'); context.fillStyle = '#b53049'; context.fillRect(0, 0, 1, 1); });
+        let baseline, hoverBaseline;
         for (const mode of ['light', 'dark']) for (const material of ['Glass', 'Frosted', 'Liquid']) {
             const palette = buildThemeMaterialPalette({ material, mode });
             await page.evaluate(({ material, mode, palette }) => {
@@ -440,20 +441,22 @@ test('Monaco原生工具栏与AI按钮随玻璃明暗成对切换，Solid和代�
                 const style = selector => { const s = getComputedStyle(document.querySelector(selector)); return { background: s.backgroundColor, image: s.backgroundImage, color: s.color, shadow: s.boxShadow }; };
                 return { toolbar: style('.monaco-toolbar'), normal: style('#undo'), ai: style('.ai-btn'), icon: style('.toolbar-right .el-icon'), resize: style('.resize-handle'), syntax: style('.mtk1'), outside: style('#unrelated-toolbar') };
             });
-            for (const key of ['toolbar', 'normal', 'resize']) assert.ok(rgba(values[key].background)[3] <= .3, `${material}/${mode}: ${key} must not retain opaque grey paint`);
-            assert.equal(values.normal.color, cssRgb(palette['--mci-material-text']));
+            assert.equal(values.toolbar.background, 'rgb(30, 30, 30)');
+            assert.equal(values.normal.background, 'rgb(45, 45, 48)');
+            assert.equal(values.normal.color, 'rgb(204, 204, 204)');
             assert.equal(values.icon.color, values.normal.color);
-            assert.equal(values.ai.image, 'none', 'the original purple gradient is replaced by the paired material primary');
-            assert.deepEqual(rgba(values.ai.background), rgba(palette['--mci-material-primary-bg']));
-            assert.equal(values.ai.color, cssRgb(palette['--mci-material-primary-text']));
-            assert.equal(values.ai.shadow, 'none', 'active AI does not restore a white/glowing halo');
+            assert.match(values.ai.image, /linear-gradient/, 'the editor keeps its independent native chrome');
+            assert.equal(values.ai.color, 'rgb(255, 255, 255)');
+            baseline ??= values;
+            assert.deepEqual(values, baseline, `${material}/${mode}: editor colors and active shadows are appearance-independent`);
             assert.equal(values.syntax.color, 'rgb(206, 145, 120)', 'syntax token colors stay owned by Monaco');
             assert.equal(values.outside.background, 'rgb(137, 35, 20)', 'only .monaco-container chrome is targeted');
             await page.locator('.ai-btn').hover();
             await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState === 'finished'));
             const aiHover = await page.locator('.ai-btn').evaluate(el => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }));
             assert.equal(aiHover.color, values.ai.color, 'AI hover keeps the primary paired foreground instead of the generic toolbar text');
-            assert.deepEqual(rgba(aiHover.background), rgba(palette['--mci-material-primary-hover']));
+            hoverBaseline ??= aiHover;
+            assert.deepEqual(aiHover, hoverBaseline, 'native AI hover is independent of platform appearance');
         }
         await page.locator('#focus-start').focus();
         await page.keyboard.press('Tab');

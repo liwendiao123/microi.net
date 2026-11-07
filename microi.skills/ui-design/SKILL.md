@@ -69,7 +69,7 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-002 sha256=79936243542f9b676660239542c17a3e7281e3a9690b53771c893c076a343b2b -->
+<!-- microi-progressive:chunk id=ui-design-002 sha256=c8c59054fae6fcd9db153827ca5f79d5348aeae3a0d9cd056d47528115c1e309 -->
 ## 高端视觉标准
 
 - 每个新页面必须有首屏视觉重心：核心数据、主任务、产品/品牌对象或可操作内容应在第一屏明确出现，不能只有说明文字或空白装饰。
@@ -93,7 +93,7 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 
 ## 玻璃材质的分层与真实清晰度（强制）
 
-- `Solid/Glass/Frosted/Liquid` 是独立材质维度，不替换明暗模式、主题色或用户密度。沿用吾码语义变量；不导入外部 Skill 命令、自动 DOM 接管或另一套持久偏好。
+- `Solid/Glass/Frosted/Liquid` 是独立材质维度，不替换明暗模式、主题色或用户密度。沿用吾码语义变量；不导入外部 Skill 命令、自动 DOM 接管或另一套持久偏好。表单 `CodeEditor` 例外：工具栏、原生 Monaco 画布／语法及 AI 内部控件保留独立固定暗色域，不跟随平台外观，也不逐项重写语法 token。
 - 背景应保留壁纸色彩与明暗结构，不通过全局去饱和滤镜或厚重白／黑 veil 把整页压成灰底，再用更多透明层补救。一个独立外壳只采样一次背景；导航、表格／表单外壳、Dialog/Drawer、Popover 与 WebOS 窗口各有明确所有者，内层画布透明、按钮与控件轻填充，不给每个字段或表格单元格再套独立模糊。
 - 背景采样、局部填充、边缘与正文分层。正文和图标保持正常 opacity，不用 `filter` 或 `mix-blend-mode` 混合文字；静态边为细暗边，有限方向反光只帮助识别轮廓，不画泛白整圈或发光外框。圆角、焦点与字号仍服从宿主、小密度及输入设备约定，不照搬展示型玻璃的尺寸。
 - 弹窗、嵌套弹窗、普通下拉与列菜单必须阻止后方业务文字透穿，保留背景色块与纹理；不能只减低填充数值而让两套文字重叠，也不能为单个浮层加厚全局底。`body` Teleport 的浮层继续接收本宿主语义 token，保留焦点、层级、拖动、滚动和权限行为。

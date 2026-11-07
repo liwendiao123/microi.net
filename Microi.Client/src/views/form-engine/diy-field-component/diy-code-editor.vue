@@ -19,7 +19,7 @@
             align-center
             @closed="onMiniDialogClosed"
         >
-            <div class="monaco-container" :class="{ 'ai-panel-open': aiPanelVisible }" :id="'monaco-container-' + (field && field.Id) + '-' + RandomValue" :style="{ height: EditorHeight }">
+            <div class="monaco-container mci-code-editor-surface" :class="{ 'ai-panel-open': aiPanelVisible }" :id="'monaco-container-' + (field && field.Id) + '-' + RandomValue" :style="{ height: EditorHeight }">
                 <div class="monaco-toolbar">
                     <div class="toolbar-left">
                         <button class="toolbar-btn" @click.prevent="undoCode" title="撤销 (Ctrl+Z)">
@@ -104,7 +104,7 @@
     </div>
 
     <!-- 正常模式：完整编辑器 -->
-    <div v-else class="monaco-container" :class="{ 'ai-panel-open': aiPanelVisible }" :id="'monaco-container-' + (field && field.Id) + '-' + RandomValue" :style="{ height: EditorHeight }">
+    <div v-else class="monaco-container mci-code-editor-surface" :class="{ 'ai-panel-open': aiPanelVisible }" :id="'monaco-container-' + (field && field.Id) + '-' + RandomValue" :style="{ height: EditorHeight }">
         <pre class="diy-code-editor-print-source" aria-label="代码内容">{{ ModelValue || '（无代码）' }}</pre>
         <div class="monaco-toolbar">
             <div class="toolbar-left">
@@ -329,7 +329,7 @@
         @opened="initCodeVersionPreviewEditor"
         @closed="disposeCodeVersionPreviewEditor"
     >
-        <div ref="codeVersionPreviewEditorRef" class="code-version-preview-editor"></div>
+        <div ref="codeVersionPreviewEditorRef" class="code-version-preview-editor mci-code-editor-surface"></div>
     </el-dialog>
 
     <el-dialog
@@ -346,7 +346,7 @@
             <span class="is-version">左侧：历史版本</span>
             <span class="is-current">右侧：当前代码</span>
         </div>
-        <div ref="codeVersionDiffEditorRef" class="code-version-diff-editor"></div>
+        <div ref="codeVersionDiffEditorRef" class="code-version-diff-editor mci-code-editor-surface"></div>
     </el-dialog>
 
     <DiyCodeDesign
@@ -622,8 +622,10 @@ const currentFontSize = ref(12);
 const isFolded = ref(false);
 const codeDesignerRef = ref(null);
 
+// 代码字段独立使用原生暗色域；平台的明暗、品牌与玻璃不能拆开语法色和画布配对。
+const CODE_EDITOR_THEME = 'vs-dark';
 const EditorOption = reactive({
-    theme: 'vs-dark',
+    theme: CODE_EDITOR_THEME,
     language: 'javascript',
     renderLineHighlight: 'gutter',
     folding: true,
@@ -1340,7 +1342,7 @@ const initCodeVersionPreviewEditor = async () => {
     const model = monacoApi.editor.createModel(codeVersionPreviewCode.value || '', getCodeVersionLanguage());
     codeVersionPreviewEditor = monacoApi.editor.create(codeVersionPreviewEditorRef.value, {
         model,
-        theme: EditorOption.theme || 'vs-dark',
+        theme: CODE_EDITOR_THEME,
         readOnly: true,
         domReadOnly: true,
         automaticLayout: true,
@@ -1361,7 +1363,7 @@ const initCodeVersionDiffEditor = async () => {
     const original = monacoApi.editor.createModel(codeVersionPreviewCode.value || '', getCodeVersionLanguage());
     const modified = monacoApi.editor.createModel(codeVersionCurrentCode.value || '', getCodeVersionLanguage());
     codeVersionDiffEditor = monacoApi.editor.createDiffEditor(codeVersionDiffEditorRef.value, {
-        theme: EditorOption.theme || 'vs-dark',
+        theme: CODE_EDITOR_THEME,
         readOnly: true,
         originalEditable: false,
         automaticLayout: true,
@@ -1997,6 +1999,42 @@ defineExpose({
 </script>
 
 <style lang="scss">
+// 只隔离此字段及其自有Teleport层，不修改共享Monaco实例的语法token或其它编辑器。
+:is(.mci-code-editor-surface, .mci-code-editor-popper, .code-editor-runtime-dialog,
+    .code-version-dialog, .code-version-preview-dialog, .code-version-diff-dialog) {
+    color-scheme: dark;
+    color: #d4d4d4;
+    --mci-material-surface: #1e1e1e;
+    --mci-material-overlay: #252526;
+    --mci-material-floating-surface: #252526;
+    --mci-material-control: #2d2d30;
+    --mci-material-row-hover: #37373d;
+    --mci-material-text: #d4d4d4;
+    --mci-material-text-secondary: #b8bbc0;
+    --mci-material-text-muted: #a5adba;
+    --mci-material-border: #454545;
+    --mci-material-control-border: #5b5b60;
+    --mci-material-control-edge: #454545;
+    --mci-material-focus: #75beff;
+    --mci-material-accent: #75beff;
+    --mci-material-primary-bg: #0e639c;
+    --mci-material-primary-hover: #1177bb;
+    --mci-material-primary-text: #fff;
+    --mci-material-blur: 0px;
+    --mci-material-saturation: 1;
+    --mci-material-sheen: none;
+    --el-color-primary: #75beff;
+    --el-input-text-color: #d4d4d4;
+    --el-input-border-color: #454545;
+    @each $name in ('--el-bg-color', '--el-bg-color-page', '--el-bg-color-overlay', '--el-dialog-bg-color') { #{$name}: #252526; }
+    @each $name in ('--el-fill-color-blank', '--el-fill-color', '--el-fill-color-light', '--el-fill-color-lighter', '--el-fill-color-extra-light') { #{$name}: #2d2d30; }
+    @each $name in ('--el-text-color-primary', '--el-text-color-regular', '--mci-text-primary', '--mci-text-color') { #{$name}: #d4d4d4; }
+    @each $name in ('--el-text-color-secondary', '--el-text-color-placeholder', '--el-text-color-disabled', '--mci-text-secondary', '--mci-text-tertiary') { #{$name}: #a5adba; }
+    @each $name in ('--el-border-color', '--el-border-color-light', '--el-border-color-lighter', '--el-border-color-extra-light') { #{$name}: #454545; }
+}
+.mci-code-editor-surface { background: #1e1e1e; }
+.el-popper.mci-code-editor-popper { background: #252526 !important; color: #d4d4d4 !important; border-color: #454545 !important; }
+
 .editor-fullscreen {
     position: fixed !important;
     top: 0;
@@ -2059,6 +2097,8 @@ defineExpose({
                 color: #ffffff;
                 border-color: #007acc;
             }
+
+            &:focus-visible { outline: 2px solid #75beff; outline-offset: 2px; }
 
             .el-icon {
                 font-size: 13px;
@@ -2239,7 +2279,7 @@ defineExpose({
             .ai-model-select {
                 flex: 1;
 
-                .el-input__wrapper {
+                :is(.el-input__wrapper, .el-select__wrapper) {
                     background: #242445 !important;
                     border-color: #30305a !important;
                     box-shadow: none !important;

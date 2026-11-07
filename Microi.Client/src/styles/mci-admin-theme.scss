@@ -68,6 +68,13 @@ html .navbar-microi.navbar-microi--themed {
     box-shadow: none !important;
 }
 
+// 框架内容贴合视口底边；底部圆角会露出壁纸暗角。只处理内容外壳，不取消卡片/弹窗或顶部的圆角。
+.tags-view-container-microi,
+.app-main-microi {
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+
 .tags-view-container-microi .el-tabs:not(.mci-tabs) .el-tabs__header,
 .tags-view-container-microi .el-tabs:not(.mci-tabs) .el-tabs__nav-wrap,
 .tags-view-container-microi .el-tabs:not(.mci-tabs) .el-tabs__nav-scroll {

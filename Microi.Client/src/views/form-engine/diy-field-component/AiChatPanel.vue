@@ -20,6 +20,7 @@
                 placeholder="选择AI模型"
                 :loading="aiModelLoading"
                 class="ai-model-select"
+                popper-class="mci-code-editor-popper"
             >
                 <el-option
                     v-for="model in aiModelList"

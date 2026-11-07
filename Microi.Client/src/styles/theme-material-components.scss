@@ -3,7 +3,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     // 大容器只铺一层玻璃；内部画布透明，不能让高alpha面板反复叠加回实色。
     // 导航弹层沿菜单字色配对；:where排除不抬高其它弹层的级联优先级。
     :is(.el-dialog, .el-drawer, .el-message-box, .el-message, .el-notification,
-        .el-popper:where(:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout)), .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
+        .el-popper:where(:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout):not(.mci-code-editor-popper)), .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
         background: var(--mci-material-overlay) !important;
         background-image: var(--mci-material-sheen, none) !important;
         background-clip: padding-box;
@@ -14,7 +14,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
     }
     // 菜单有自己的反色配对；其它浮层独立保护后方业务高亮，不改变工作区单层表面的预算。
-    .el-popper.el-popper:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout) {
+    .el-popper.el-popper:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout):not(.mci-code-editor-popper) {
         background: var(--mci-material-floating-surface) !important;
         background-image: var(--mci-material-sheen, none) !important;
         -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
@@ -373,45 +373,10 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         :is(.el-input__inner, .el-select__wrapper):focus-visible { outline-color: var(--mci-material-menu-focus) !important; }
     }
 
-    // 仅编辑器的CSS画布接通玻璃；Canvas、视频和业务图片从不加opacity/filter。
-    :is(.monaco-editor, .monaco-editor-background, .monaco-editor .margin, .monaco-scrollable-element,
-        .CodeMirror, .CodeMirror-gutters, .cm-editor, .cm-scroller, .cm-gutters) {
+    // Monaco代码字段独立保留原生暗色画布；其它既有编辑器继续沿用原适配。
+    :is(.CodeMirror, .CodeMirror-gutters, .cm-editor, .cm-scroller, .cm-gutters) {
         background: transparent !important;
         border-color: var(--mci-material-border) !important;
-    }
-
-    // 原生编辑器的chrome不属于Monaco语法层；只接管框架工具栏，不触碰代码token/Canvas像素。
-    .monaco-container {
-        background: transparent !important;
-        border-color: var(--mci-material-border) !important;
-        > .monaco-toolbar, > .resize-handle {
-            background: var(--mci-material-control) !important;
-            border-color: var(--mci-material-control-edge) !important;
-            color: var(--mci-material-text) !important;
-            box-shadow: none !important;
-        }
-        .monaco-toolbar .toolbar-btn {
-            background: var(--mci-material-control) !important;
-            color: var(--mci-material-text) !important;
-            border-color: var(--mci-material-control-edge) !important;
-            box-shadow: none !important;
-            &:not(:disabled):hover {
-                background: var(--mci-material-row-hover) !important;
-                color: var(--mci-material-text) !important;
-            }
-            &:focus-visible { outline: 2px solid var(--mci-material-focus) !important; outline-offset: 2px; }
-            > .el-icon { color: inherit !important; }
-            &.ai-btn {
-                background: var(--mci-material-primary-bg) !important;
-                color: var(--mci-material-primary-text) !important;
-                &:not(:disabled):hover { background: var(--mci-material-primary-hover) !important; color: var(--mci-material-primary-text) !important; }
-                &.active { border-color: var(--mci-material-focus) !important; }
-            }
-        }
-        :is(.monaco-toolbar .toolbar-right, .resize-handle) > .el-icon {
-            color: var(--mci-material-text) !important;
-            &:hover { color: var(--mci-material-accent) !important; }
-        }
     }
 
     // iframe沙箱的可见DOM位于micro-app-body。以真实AppKey标记限定官方平台应用，

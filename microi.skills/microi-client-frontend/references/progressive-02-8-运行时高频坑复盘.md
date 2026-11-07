@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=c8d7aaef5001fcde158762d4dc7b693fc9828d458c9bd7fde6ddd2c2266126d3 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-008 sha256=d0192d6d272dafa342f51af6b30e6e6d2b5d916898b94116fc62d1bcd5a03f87 -->
 ## 8. 运行时高频坑复盘
 
 ### 原生 FormSet 的异步上下文绑定
@@ -165,8 +165,8 @@ DiyCommon.FormEngine.AddFormData("table_name", { Field: "value" }, function (res
 
 ### 玻璃材质采样与清晰度
 
-- 全框架玻璃沿统一材质色板和语义令牌覆盖表格、表单、控件、弹层及精确 AppKey 微应用。背景保留壁纸原有色彩与明暗结构，不使用全局去色滤镜或厚重白／黑 veil；一个独立外壳只采样一次背景，内层画布透明，按钮与控件用轻填充，不对每个字段、Tag 或表格单元格叠独立滤镜。`theme-material-components.scss` 承接表单、Banner、折叠/Tab、Element 控件与官方平台应用投影；WebOS 窗口、工具栏、Dock、右键菜单与加载态也复用材质语义令牌，不另存偏好。
-- 经典桌面显示 TagsView 时，由完整 `.tags-view-container` 独占页签与路由内容的玻璃采样；仅玻璃模式把 `.classic-workspace.with-tags` 的 `padding-inline` 归零，将原有 10px 留白放进直接页签容器，内部 strip 与 route host 均不再铺背景或 blur，四边不得露出原始壁纸边带。手机和无 TagsView 的 AppMain 仍保留自己的材质所有者。浅色采用亮珍珠局部表面，让导航同亮度、卡片轻填充并保留层次，不把整屏等量染色；深色沿用独立色板。
+- 全框架玻璃沿统一材质色板和语义令牌覆盖表格、表单、控件、弹层及精确 AppKey 微应用。背景保留壁纸原有色彩与明暗结构，不使用全局去色滤镜或厚重白／黑 veil；一个独立外壳只采样一次背景，内层画布透明，按钮与控件用轻填充，不对每个字段、Tag 或表格单元格叠独立滤镜。`theme-material-components.scss` 承接表单、Banner、折叠/Tab、Element 控件与官方平台应用投影；WebOS 窗口、工具栏、Dock、右键菜单与加载态也复用材质语义令牌，不另存偏好。`diy-code-editor` 为明确例外：自身、版本预览／对比及 AI 内部控件使用固定原生 `vs-dark` 暗色域和独立语义变量，不能把 Monaco 画布改透明或跟随品牌／明暗／材质；保留共享 loader 与原生 token，模型 Teleport 下拉仅用自有 class 隔离，不污染其它编辑器。
+- 经典桌面显示 TagsView 时，由完整 `.tags-view-container-microi` 独占页签与路由内容的玻璃采样；仅玻璃模式把 `.classic-workspace.with-tags` 的 `padding-inline` 归零，将原有 10px 留白放进直接页签容器，内部 strip 与 route host 均不再铺背景或 blur，四边不得露出原始壁纸边带。手机和无 TagsView 的 AppMain 仍保留自己的材质所有者。浅色采用亮珍珠局部表面，让导航同亮度、卡片轻填充并保留层次，不把整屏等量染色；深色沿用独立色板。
 - Dialog、Drawer、列设置、行操作与下拉浮层使用独立语义表面，不把页面薄底或固定透明度数字直接套到任意文字背景。必须让背景色块和纹理透射、后方文字被充分处理，嵌套浮层也不出现正文重叠；不能为修某个浮层而加厚整页底。背景、局部填充、边缘和正文分层，正文不降低容器 opacity，不施加文字 filter/mix-blend；静态边用细暗 `--mci-material-border`，有限方向反光不变成白圈或光晕，focus-visible 独立清晰。小范围主操作使用成对 primary-bg/hover/text 保留主次；Canvas/业务图片/显式背景图保留像素，固定列继续几何裁剪防透字，退出材质恢复。
 - 检查真实 backdrop 采样路径，避免父级 filter、opacity、mask/clip-path 或已有 backdrop-filter 使子层只采到内部平底；不要把 stacking context 一概当作 backdrop root，也不要盲删原有 transform。光学增强只用于少量外壳，不全页复制 DOM、引入持续 WebGL 或把第三方自动交互挂到 Element Plus。真实跨文档 iframe 不继承 CSS，lightDOM 微应用投影只能在所属 AppKey 适配，不能用裸 micro-app-body 污染其他应用。
 - 表格、表单和微服务统一加载所有者：同一区域及嵌套父子请求只绘制一层骨架，暂挂旧正文绘制和交互但保留几何、组件与草稿；成功／失败释放，失败可重试，关闭／换记录作废迟到响应。不要只把 mask 改透明而叠显示旧正文；实际 Dialog Loading 骨架、分页与默认 Banner metric 必须消费材质令牌，无纯白底、无第二次 blur。材质验收覆盖亮／暗、三种玻璃、真实彩色／明暗壁纸、单层／嵌套 Dialog、Drawer、列菜单、普通下拉与 WebOS，同时检查纹理透射、文字／焦点对比度与细边；无滤镜、减少透明及强制颜色回退可读实色。外部设计与许可范围见 `ui-design` 玻璃分层章节，不导入其 Skill 指令或另建偏好通道。
