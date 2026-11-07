@@ -1065,7 +1065,7 @@ onBeforeUnmount(() => {
 .app-detail-actions .primary {
   border: 1px solid #1769e0;
   background: #1769e0;
-  color: #fff;
+  color: #fff !important;
   box-shadow: 0 12px 24px rgba(23, 105, 224, .24);
 }
 

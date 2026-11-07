@@ -91,10 +91,24 @@ test("SaaS engine delivers role and department management as low-code tree-table
   );
   assert.equal(permissionField.Component, "DevComponent");
   assert.equal(permissionField.IsVirtual, 1);
-  assert.deepEqual(JSON.parse(permissionField.Config), {
-    DevComponentName: "SysrolePermissionField",
-    DevComponentPath: "/views/system/components/sysrole-permission-field.vue",
-  });
+  const permissionConfig = JSON.parse(permissionField.Config);
+  assert.equal(permissionConfig.DevComponentName, "SysrolePermissionField");
+  assert.equal(permissionConfig.DevComponentPath, "/system/components/sysrole-permission-field.vue");
+  assert.equal(permissionConfig.ParamData.PermissionSection, "Menu");
+  assert.deepEqual(JSON.parse(roleTable.Tabs).map(tab => tab.Name), ["基础信息", "MCP配置", "表直连权限"]);
+  assert.equal(permissionField.Tab, "基础信息");
+  for (const [name, tab, section] of [["RoleMcpPermissionSection", "MCP配置", "Mcp"], ["RoleTablePermissionSection", "表直连权限", "Table"]]) {
+    const host = packageModel.DiyFields.find(item => item.TableId === roleTable.Id && item.Name === name);
+    assert.ok(host, `${name} metadata host missing`);
+    assert.equal(host.Component, "Divider");
+    assert.ok(!host.Type, "layout hosts must not create physical columns");
+    assert.equal(host.Tab, tab);
+    assert.equal(JSON.parse(host.Config).ParamData.PermissionSection, section);
+    assert.equal(packageModel.PhysicalColumns.some(item => item.TABLE_NAME === "sys_role" && item.COLUMN_NAME === name), false);
+  }
+  const readOnlyLimit = packageModel.DiyFields.find(item => item.TableId === roleTable.Id && item.Name === "BaseLimit");
+  assert.equal(readOnlyLimit.Label, "只读限制");
+  assert.deepEqual(JSON.parse(readOnlyLimit.Data).map(item => item.Key), ["OnlyGet"]);
   assert.equal(packageModel.PhysicalColumns.some(
     (item) => item.TABLE_NAME === "sys_role" && item.COLUMN_NAME === "RolePermissionDetails",
   ), false);
@@ -160,4 +174,18 @@ test("SaaS engine delivers role and department management as low-code tree-table
   assert.equal(packageModel.PackageInfo.FieldCount, packageModel.DiyFields.length);
   assert.equal(packageModel.PackageInfo.DDLCount, packageModel.DDLStatements.length);
   assert.equal(packageModel.PackageInfo.PhysicalColumnCount, packageModel.PhysicalColumns.length);
+});
+
+test("standalone role updates preserve the shared permission editors and cannot restore legacy role events", async () => {
+  const standalone = JSON.parse(await readFile(new URL("./StandaloneApplications/app.microi.sys-role.json", import.meta.url), "utf8"));
+  const role = packageModel.DiyTables.find(item => item.Name === "sys_role");
+  const delivered = standalone.DiyTables.find(item => item.Name === "sys_role");
+  assert.deepEqual(delivered, role, "独立角色应用必须与共享责任包的当前权限事件及分组一致");
+  assert.deepEqual(standalone.DiyFields.filter(item => item.TableId === role.Id), packageModel.DiyFields.filter(item => item.TableId === role.Id));
+  assert.equal(standalone.PackageInfo.FieldCount, standalone.DiyFields.length);
+  assert.equal(standalone.PackageInfo.ChangeLog.Version, standalone.PackageInfo.Version);
+  assert.ok(standalone.DataSets.some(item => item.TableName === "diy_LeftJoinRightView" && item.Rows.length === 1));
+  for (const name of ["RoleMcpPermissionSection", "RoleTablePermissionSection"]) {
+    assert.ok(!standalone.PhysicalColumns.some(item => item.TABLE_NAME === "sys_role" && item.COLUMN_NAME === name));
+  }
 });

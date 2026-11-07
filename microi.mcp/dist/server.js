@@ -5565,10 +5565,6 @@ export function createMcpServer(client, context) {
         const tableSelectFields = [
             'Id', 'Name', 'Tabs', ...TABLE_V8_EVENT_FIELDS, 'UpdateTime',
         ];
-        const fieldSelectFields = [
-            'Id', 'TableId', 'Name', 'Label', 'Component', 'Sort', 'Visible', 'AppVisible',
-            'FormWidth', 'TableWidth', 'Tab', 'Data', 'Config', 'V8Code', 'KeyupV8Code', 'UpdateTime', 'IsDeleted',
-        ];
         const readState = async (tableId) => {
             const tableResponse = await client.getTableData('diy_table', {
                 _Where: [['Id', '=', tableId]],
@@ -5581,14 +5577,10 @@ export function createMcpServer(client, context) {
             const tableRows = unwrapList(tableResponse.Data);
             if (tableRows.length !== 1)
                 throw new Error(tableRows.length ? 'TableId 命中多张表' : '未找到表');
-            const fieldResponse = await client.getTableData('diy_field', {
-                _Where: [['TableId', '=', tableId], ['IsDeleted', '=', 0]],
-                _SelectFields: fieldSelectFields,
-                _OrderBy: 'Sort',
-                _OrderByType: 'ASC',
-                _PageIndex: 1,
-                _PageSize: 500,
-            });
+            // 布局的CAS和写后核验必须来自字段元数据专用读取；通用管理员数据读取
+            // 会按敏感键脱敏Config（如TextShowPassword:false），不能作为权威配置正文。
+            // 仍走现有getFieldList权限边界，不把脱敏占位符当通配符或跳过完整Config比较。
+            const fieldResponse = await client.getFieldList(undefined, tableId);
             if (fieldResponse.Code !== 1)
                 throw new Error(fieldResponse.Msg || '读取 diy_field 失败');
             return {

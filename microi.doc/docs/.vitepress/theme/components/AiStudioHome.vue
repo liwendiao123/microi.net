@@ -28,6 +28,7 @@
     </section>
 
     <AiDeliveryFactoryStage />
+    <!-- 保留原文字版源码供后续维护；首页不再输出该展开入口及其内容。
     <details class="ai-studio-text-companion">
       <summary>{{ locale === 'en-US' ? 'Explore Microi architecture in text' : '文字版：吾码平台能力与技术架构' }}</summary>
       <section class="ai-studio-stage" aria-label="吾码平台介绍文字版">
@@ -110,6 +111,7 @@
 
       <MciNugetStats variant="home" :locale="locale" />
     </details>
+    -->
     <ProductShowcase :locale="locale" />
   </main>
 </template>

@@ -3599,12 +3599,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .profile-page :deep(.ai-chat-head), .profile-page :deep(.ai-chat-main), .profile-page :deep(.ai-chat-composer) { background: var(--portal-surface); border-color: var(--portal-line); }
 .profile-page :deep(.ai-chat-history), .profile-page :deep(.history-title small), .profile-page :deep(.quick-prompts button) { background: var(--portal-bg); border-color: var(--portal-line); }
 .profile-page :deep(.ai-chat-head h2), .profile-page :deep(.ai-chat-welcome h3), .profile-page :deep(.ai-chat-composer textarea), .profile-page :deep(.quick-prompts button) { color: var(--portal-text); }
-.profile-page :deep(.history-empty), .profile-page :deep(.history-title), .profile-page :deep(.ai-chat-toolbar label), .profile-page :deep(.api-status), .profile-page :deep(.ai-chat-head p), .profile-page :deep(.ai-chat-welcome p), .profile-page :deep(.composer-bottom > span) { color: var(--portal-muted); }
-.profile-page :deep(.ai-chat-toolbar select) { color: var(--portal-text); background: var(--portal-bg); border-color: var(--portal-line); color-scheme: normal; }
+.profile-page :deep(.history-empty), .profile-page :deep(.history-title), .profile-page :deep(.ai-chat-toolbar label), .profile-page :deep(.api-status), .profile-page :deep(.ai-chat-head p), .profile-page :deep(.ai-chat-welcome p), .profile-page :deep(.composer-bottom > span) { color: var(--profile-chat-muted, var(--portal-muted)); }
+.profile-page :deep(.ai-chat-toolbar select) { color: var(--portal-text); background: var(--portal-bg); border-color: var(--portal-line); color-scheme: inherit; }
 .profile-page :deep(.new-chat), .profile-page :deep(.send-button) { color: #fff; background: #2563eb; border-color: #2563eb; border-radius: 7px; }
-.profile-page :deep(.ai-chat-brand) { color: var(--portal-muted); }
-.profile-page :deep(.history-title span), .profile-page :deep(.ai-chat-history span) { color: var(--portal-muted); }
-.profile-page :deep(.ai-chat-composer textarea::placeholder) { color: var(--portal-muted); opacity: 1; }
+.profile-page :deep(.ai-chat-brand) { color: var(--profile-chat-muted, var(--portal-muted)); }
+.profile-page :deep(.history-title span), .profile-page :deep(.ai-chat-history span) { color: var(--profile-chat-muted, var(--portal-muted)); }
+.profile-page :deep(.ai-chat-composer textarea::placeholder) { color: var(--profile-chat-muted, var(--portal-muted)); opacity: 1; }
 .profile-page :deep(.ai-chat-welcome > span) { background: #2563eb; border-color: #2563eb; color: #fff; }
 .profile-page .avatar-generator-mark { background: #2563eb; color: #fff; }
 .profile-page .avatar-generator-close, .profile-page .star-reminder-close { background: var(--portal-bg); color: var(--portal-text); }

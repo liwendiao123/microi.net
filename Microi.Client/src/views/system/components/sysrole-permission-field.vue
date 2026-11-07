@@ -1,6 +1,7 @@
 <template>
     <section class="mci-role-permission-field">
         <el-alert
+            v-if="ownsSection('Menu')"
             title="菜单权限决定业务访问；MCP AI 开发权限在“MCP配置”中单独授权，默认关闭。"
             type="warning"
             :closable="false"
@@ -8,8 +9,8 @@
             class="mci-role-permission-field__notice"
         />
         <!-- 不启用lazy或v-if切换正文，避免换Tab卸载尚未提交的权限草稿。 -->
-        <el-tabs v-model="activePermissionTab" class="mci-role-permission-field__tabs">
-        <el-tab-pane label="基础信息" name="base" :lazy="false">
+        <component :is="permissionSection ? 'div' : 'el-tabs'" v-model="activePermissionTab" class="mci-role-permission-field__tabs">
+        <component :is="permissionSection ? 'div' : 'el-tab-pane'" v-if="ownsSection('Menu')" label="基础信息" name="base" :lazy="false">
         <div class="mci-role-permission-field__toolbar">
             <el-input
                 v-model="keyword"
@@ -38,11 +39,11 @@
             />
             <el-empty v-if="visibleMenus.length === 0" description="没有匹配的菜单" :image-size="64" />
         </div>
-        </el-tab-pane>
-        <el-tab-pane v-if="isAdministrator" label="MCP配置" name="mcp" :lazy="false">
-            <MciMcpRolePermissions ref="mcpPermission" :role-id="String(FormData.Id||'')" :role-name="FormData.Name||'新角色'" :role-level="Number(FormData.Level||0)" :readonly="readonly" deferred @change="handleMcpChange"/>
-        </el-tab-pane>
-        <el-tab-pane v-if="isAdministrator" label="表直连权限" name="table" :lazy="false">
+        </component>
+        <component :is="permissionSection ? 'div' : 'el-tab-pane'" v-if="isAdministrator && ownsSection('Mcp')" label="MCP配置" name="mcp" :lazy="false">
+            <MciMcpRolePermissions ref="mcpPermission" :role-id="String(FormData.Id||'')" :role-name="FormData.Name||'新角色'" :role-level="Number(FormData.Level||0)" :readonly="readonly" :deferred-draft="mcpDraft" deferred @change="handleMcpChange"/>
+        </component>
+        <component :is="permissionSection ? 'div' : 'el-tab-pane'" v-if="isAdministrator && ownsSection('Table')" label="表直连权限" name="table" :lazy="false">
         <section v-if="!loading && !loadError" class="mci-role-permission-field__direct-table">
             <div class="mci-role-permission-field__section-heading">
                 <div>
@@ -58,8 +59,8 @@
                 @update:model-value="handleTableLimitsChange"
             />
         </section>
-        </el-tab-pane>
-        </el-tabs>
+        </component>
+        </component>
     </section>
 </template>
 
@@ -70,6 +71,7 @@ import SysroleMenuPermissionRow from "./sysrole-menu-permission-row.vue";
 import SysroleTablePermission from "./sysrole-table-permission.vue";
 import MciMcpRolePermissions from "@/components/MciMcpRolePermissions/index.vue";
 import { ensureRoleMenuPathReadable, setRoleMenuChecked } from "../utils/sysrole-menu-permission.js";
+import { mergeRolePermissionBranches, readRolePermissionBranch } from "../utils/sysrole-permission-draft.js";
 
 const BASE_PERMISSION_NAMES = ["Read", "Add", "Edit", "Del", "Export", "Import"];
 const BUTTON_GROUPS = ["MoreBtns", "ExportMoreBtns", "BatchSelectMoreBtns", "PageBtns", "PageTabs", "FormBtns"];
@@ -86,7 +88,7 @@ export default {
         ReadonlyFields: { type: Array, default: () => [] },
         field: { type: Object, default: () => ({}) }
     },
-    emits: ["update:modelValue", "CallbackFormValueChange"],
+    emits: ["update:modelValue", "CallbackFormValueChange", "ParentFormSet"],
     setup() {
         const diyStore = useDiyStore();
         const currentUser = computed(() => diyStore.GetCurrentUser || {});
@@ -105,16 +107,26 @@ export default {
             loadVersion: 0,
             loadedRoleId: null,
             loadPromise: null,
-            finishLoad: null
         };
     },
     computed: {
+        permissionSection() {
+            let param = this.field?.Config?.ParamData || {};
+            if (typeof param === "string") {
+                try { param = JSON.parse(param); } catch { param = {}; }
+            }
+            return ["Menu", "Mcp", "Table"].find(value => value.toLowerCase() === String(param.PermissionSection || "").toLowerCase()) || "";
+        },
+        mcpDraft() {
+            return readRolePermissionBranch(this.FormData, "Mcp") || null;
+        },
         isAdministrator() {
             return Number(this.currentUser?.Level || 0) >= 9999;
         },
         readonly() {
             return this.FieldReadonly
                 || this.FormMode === "View"
+                || this.ReadonlyFields.includes("RolePermissionDetails")
                 || this.ReadonlyFields.includes(this.field?.Name);
         },
         permissionLabels() {
@@ -145,6 +157,9 @@ export default {
         this.loadPermissions();
     },
     methods: {
+        ownsSection(section) {
+            return !this.permissionSection || this.permissionSection === section;
+        },
         parsePermissions(value) {
             if (Array.isArray(value)) return value.filter(Boolean);
             if (!value) return [];
@@ -197,17 +212,22 @@ export default {
             return result;
         },
         emitValue(notifyChange = true) {
-            const value = JSON.stringify({
+            const branches = {
                 ...(this.mcpPermission ? { Mcp: this.mcpPermission } : {}),
                 Menu: this.collectLimits(this.menus, []),
                 Table: (this.tableLimits || []).map((item) => ({
                     Id: item.Id || item.FkId,
                     Permission: item.Permission
                 })).filter((item) => item.Id)
-            });
-            this.$emit("update:modelValue", value);
+            };
+            const owned = Object.fromEntries(Object.entries(branches).filter(([branch]) => this.ownsSection(branch)));
+            const value = mergeRolePermissionBranches(this.FormData, this.loadedRoleId, owned);
+            if (value === null) return null;
+            // Layout-only hosts never save a second payload into their own field.
+            if (!this.permissionSection || this.permissionSection === "Menu") this.$emit("update:modelValue", value);
             if (notifyChange) {
-                this.$emit("CallbackFormValueChange", this.field, value);
+                this.$emit("ParentFormSet", "RolePermissionDetails", value);
+                this.$emit("CallbackFormValueChange", { ...this.field, Name: "RolePermissionDetails" }, value);
             }
             return value;
         },
@@ -242,15 +262,16 @@ export default {
             }
             const version = ++this.loadVersion;
             this.loading = true;
+            let finishLoad;
             this.loadPromise = new Promise((resolve) => {
-                this.finishLoad = resolve;
+                finishLoad = resolve;
             });
             this.loadError = "";
             this.loadedRoleId = roleId;
+            this.mcpPermission = readRolePermissionBranch(this.FormData, "Mcp") || null;
             try {
-                const requests = [
-                    this.requestRolePermissionMenus()
-                ];
+                if (this.permissionSection === "Mcp") return true;
+                const requests = [this.ownsSection("Menu") ? this.requestRolePermissionMenus() : Promise.resolve({ Code: 1, Data: [] })];
                 if (roleId) {
                     requests.push(this.DiyCommon.FormEngine.GetTableData("sys_rolelimit", {
                         _Where: [["RoleId", "=", roleId]],
@@ -273,10 +294,15 @@ export default {
                 }
                 const limits = roleId ? results[1].Data || [] : [];
                 const menuLimits = limits.filter((item) => String(item.Type || "Menu").toLowerCase() === "menu");
-                this.tableLimits = limits
+                const tableLimits = limits
                     .filter((item) => String(item.Type || "").toLowerCase() === "table")
                     .map((item) => ({ Id: item.FkId || item.Id, Permission: item.Permission }));
-                this.applyLimits(menuResult.Data, new Map(menuLimits.map((item) => [item.FkId || item.Id, item])));
+                const normalizedMenu = menuLimits.map(item => ({ Id: item.FkId || item.Id, Permission: item.Permission }));
+                mergeRolePermissionBranches(this.FormData, roleId, {
+                    ...(this.ownsSection("Menu") ? { Menu: normalizedMenu } : {}), Table: tableLimits
+                }, true);
+                this.tableLimits = readRolePermissionBranch(this.FormData, "Table") || [];
+                this.applyLimits(menuResult.Data, new Map((readRolePermissionBranch(this.FormData, "Menu") || []).map(item => [item.FkId || item.Id, item])));
                 this.menus = menuResult.Data;
                 // 初始化只同步虚拟字段值，不应把刚打开的表单标记成“已修改”。
                 this.emitValue(false);
@@ -284,8 +310,7 @@ export default {
                 this.loadError = error?.message || "菜单权限加载失败";
             } finally {
                 if (version === this.loadVersion) this.loading = false;
-                if (this.finishLoad) this.finishLoad();
-                this.finishLoad = null;
+                finishLoad();
             }
             return !this.loadError;
         },
@@ -345,8 +370,11 @@ export default {
             this.tableLimits = Array.isArray(value) ? value : [];
             this.emitValue();
         },
-        handleMcpChange(value, notify = true) {
-            this.mcpPermission = value;
+        handleMcpChange(value, notify = true, sourceRoleId = String(this.FormData?.Id || "")) {
+            const roleId = String(this.FormData?.Id || "");
+            if (String(sourceRoleId) !== roleId || (notify && this.readonly)) return;
+            mergeRolePermissionBranches(this.FormData, roleId, { Mcp: value }, !notify);
+            this.mcpPermission = readRolePermissionBranch(this.FormData, "Mcp");
             // 初始化不会标脏；后续交给表单原有保存事务，与菜单授权一起提交。
             this.emitValue(notify && !this.loading && this.loadedRoleId !== null);
         },
@@ -369,7 +397,7 @@ export default {
                 const tableReady = await this.$refs.tablePermission.flushPendingSync();
                 if (tableReady === false) return false;
             }
-            this.emitValue();
+            this.emitValue(false);
             return true;
         }
     }

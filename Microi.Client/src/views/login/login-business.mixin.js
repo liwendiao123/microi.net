@@ -14,7 +14,8 @@ import { DiyApi } from "@/utils/api.itdos";
 import { getFirstValidRoutePath, hasAccessibleRoutePath, normalizeMenuRoutePath } from "@/pinia/modules/permission";
 import { getStoredLanguage, resolveSysLocale } from "@/lang";
 import { resolveLoginResourceUrl, resolveLoginSystemLogoUrl } from "@/utils/login-branding.js";
-import { normalizeLoginWallpapers, pickNextLoginWallpaper } from "@/utils/login-wallpaper.js";
+import { pickNextLoginWallpaper } from "@/utils/login-wallpaper.js";
+import { getWallpaperRuntime, prepareFrameworkWallpaper, previewRuntimeWallpaper } from "@/utils/wallpaper-runtime.js";
 import { getLoginAppearanceUser } from "@/utils/login-appearance.js";
 import { getPlatformSysConfig } from "@/utils/platform-sys-config.js";
 import { mergeLoginSysConfig } from "@/utils/platform-edition.js";
@@ -150,6 +151,8 @@ export default {
             return title ? title.charAt(0).toUpperCase() : "M";
         },
         LoginBackgroundUrl() {
+            const runtimeUrl = getWallpaperRuntime(this.diyStore).loginUrl;
+            if (runtimeUrl) return runtimeUrl;
             if (this.ActiveLoginWallpaperUrl) return this.ActiveLoginWallpaperUrl;
             return resolveLoginResourceUrl(
                 this.DesktopBg?.LockImgUrl || this.SysConfig?.LoginBgImg,
@@ -665,25 +668,11 @@ export default {
             var loadVersion = ++this.WallpaperLoadVersion;
             this.WallpaperLoading = true;
             try {
-                var result = await this.DiyCommon.PostAsync({
-                    url: "/apiengine/platform-login-wallpapers",
-                    data: {
-                        OsClient: this.OsClient
-                    },
-                    skipAuthorization: true,
-                    suppressAuthFailure: true,
-                    suppressErrorNotification: true
-                });
+                const runtime = await prepareFrameworkWallpaper(this.diyStore, 'login', this.DiyCommon, { user: getLoginAppearanceUser(this.diyStore), forceCatalog: true });
                 if (loadVersion !== this.WallpaperLoadVersion || this.LoginComponentUnmounted) return;
-                this.LoginWallpapers = normalizeLoginWallpapers(
-                    result && result.Code === 1 ? result.Data : [],
-                    (value, returnNoImg) => this.DiyCommon.GetServerPath(value, returnNoImg)
-                );
-                if (!forceRandom && this.PreferredLoginWallpaper) {
-                    await this.ApplyPreferredLoginWallpaper();
-                } else if (forceRandom || this.isEnabledFlag(sysConfig?.LoginBgImgRandom)) {
-                    await this.ApplyRandomLoginWallpaper(forceRandom);
-                }
+                this.LoginWallpapers = runtime.rows;
+                if (forceRandom) await this.ApplyRandomLoginWallpaper(true);
+                else if (runtime.loginUrl) this.SetActiveLoginWallpaper(this.LoginWallpapers.find(row => row.Url === runtime.loginUrl) || { Url: runtime.loginUrl });
             } catch (error) {
                 // 壁纸属于体验增强，失败时继续使用 SysConfig.LoginBgImg。
                 this.LoginWallpapers = [];
@@ -753,6 +742,7 @@ export default {
             });
         },
         SetActiveLoginWallpaper(wallpaper) {
+            previewRuntimeWallpaper(this.diyStore, 'login', wallpaper);
             const nextUrl = String(wallpaper?.Url || "").trim();
             if (!nextUrl) return false;
             const previousUrl = this.LoginBackgroundUrl;

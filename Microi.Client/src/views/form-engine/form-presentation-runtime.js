@@ -229,7 +229,9 @@ function countSectionFields(fields) {
     return (Array.isArray(fields) ? fields : []).reduce((result, field) => {
         const hasBaseVisibility = Boolean(field) && Object.prototype.hasOwnProperty.call(field, "_baseIsShow");
         const isBaseVisible = hasBaseVisibility ? field._baseIsShow !== false : field && field._isShow !== false;
-        if (!field || !isBaseVisible || LAYOUT_COMPONENTS.has(String(field.Component || ""))) {
+        const customComponent = String(field?.Config?.DevComponentName || "").trim();
+        // 开发组件可复用无物理列的布局字段；计数应与实际组件解析优先级一致。
+        if (!field || !isBaseVisible || (!customComponent && LAYOUT_COMPONENTS.has(String(field.Component || "")))) {
             return result;
         }
         result.FieldCount += 1;

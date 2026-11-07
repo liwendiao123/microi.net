@@ -127,6 +127,13 @@ test("legacy none placeholders fall back to the table description", () => {
     assert.equal(section.SectionTitle, "订单信息");
 });
 
+test("layout hosts count their real custom editor while ordinary or hidden dividers remain decorative", () => {
+    const count = fields => buildFormPresentationSections({ table: {}, config: {}, tabs: [{ Id: "mcp", Name: "mcp" }], groupedFields: { mcp: fields } })[0].FieldCount;
+    assert.equal(count([{ Name: "RoleMcpPermissionSection", Component: "Divider", Config: { DevComponentName: "SysrolePermissionField" } }]), 1);
+    assert.equal(count([{ Name: "line", Component: "Divider", Config: {} }]), 0);
+    assert.equal(count([{ Name: "hiddenHost", Component: "Divider", Config: { DevComponentName: "SysrolePermissionField" }, _baseIsShow: false }]), 0);
+});
+
 test("single default section inherits the configured form subtitle", () => {
     const [section] = buildFormPresentationSections({
         tabs: [{ Id: "none", Name: "none", Icon: "far fa-file-alt" }],

@@ -26,18 +26,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.8.6",
-  "title": "平台管理表单与批量操作完善",
-  "changeType": "Optimize",
-  "content": "发布新应用仅保留基础关键信息，次要字段移至更多信息；保留制作应用与更新日志。",
-  "releaseTime": "2026-11-06 18:00:00"
+  "version": "v8.8.7",
+  "serverMinVersion": "8.7.10",
+  "clientMinVersion": "8.5.10",
+  "title": "修复新增受管接口的同包发布幂等",
+  "changeType": "修复",
+  "content": "发布器v2.1.3在已验证的现代发布快照中，对相同源码、策略与归属的新增受管接口保留缺失审计基线，避免首次发布后重试自行改变资源摘要；旧包缺失或损坏基线继续按旧源码重建，真实源码与策略变化仍推进审计基线，租户Hook策略不变。",
+  "releaseTime": "2026-11-07 21:49:56"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.17",
-  "title": "新租户帐号基本资料与头像布局",
-  "changeType": "Enhancement",
-  "content": "同步系统帐号母版的基本资料默认展开、内部/公开头像各占50%且默认开启裁剪，保持私有/公有桶和上传限制；仅更新本包已拥有的sys_user元数据，不改其它表头像或租户运行配置。",
-  "releaseTime": "2026-11-07 11:22:44"
+  "version": "v8.8.18",
+  "serverMinVersion": "8.8.8",
+  "clientMinVersion": "8.5.13",
+  "title": "角色权限改用表单全局分组",
+  "changeType": "Improvement",
+  "content": "角色权限改为基础信息、MCP配置、表直连权限三个表单全局分组；保留OnlyGet后端只读限制，去除无实际授权作用的旧勾选项。两个分区宿主仅为元数据，不新增物理列；保留原内置微服务、物理契约及租户扩展。",
+  "releaseTime": "2026-11-07 22:42:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -47,11 +51,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.14",
-  "title": "基本资料默认展开与头像并排裁剪",
-  "changeType": "Enhancement",
-  "content": "系统帐号基本资料分组默认展开；头像明确标为内部头像，与公开头像在同一组各占50%并默认开启上传裁剪。保留原私有/公有桶、上传限制、字段身份和所有其它分组配置。",
-  "releaseTime": "2026-11-07 11:22:44"
+  "version": "v8.7.15",
+  "serverMinVersion": "8.7.4",
+  "title": "系统账号卡片状态右上展示",
+  "changeType": "Improvement",
+  "content": "系统账号卡片的启用、禁用状态使用模块RightFields展示于右上角，避免挤占姓名、登录账号及主体信息；保留角色、部门、岗位与原有批量操作和树表联动配置。",
+  "releaseTime": "2026-11-07 22:42:00"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.15",

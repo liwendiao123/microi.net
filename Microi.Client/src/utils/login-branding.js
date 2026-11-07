@@ -7,6 +7,20 @@ const FILE_REFERENCE_KEYS = [
     "url"
 ];
 
+export function canonicalPublicBrandingUrl(value) {
+    // 只迁移吾码已退役的公开图床；客户HTTP、自建地址、签名URL与特殊端口保持原样。
+    // 文件对象/JSON先解包再规范化，不能对整段JSON或客户域名做字符串替换。
+    try {
+        const url = new URL(value);
+        if (url.protocol === 'https:' && url.hostname === 'static.itdos.com' && !url.port
+            && !url.username && !url.password && !url.search && !url.hash) {
+            url.hostname = 'file.microi.net';
+            return url.href;
+        }
+    } catch { /* 相对HDFS路径继续交给当前租户FileServer解析。 */ }
+    return value;
+}
+
 function unwrapFileReference(value, depth = 0) {
     if (value == null || depth > 5) return "";
 
@@ -52,7 +66,7 @@ export function resolveLoginResourceUrl(value, getServerPath) {
     if (!path) return "";
 
     if (/^(?:https?:|data:|blob:)/i.test(path) || path.startsWith("//") || path.startsWith(".")) {
-        return path;
+        return canonicalPublicBrandingUrl(path);
     }
 
     const storagePath = path.startsWith("/") ? path : `/${path}`;

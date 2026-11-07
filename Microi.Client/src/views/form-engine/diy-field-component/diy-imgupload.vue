@@ -36,20 +36,14 @@
                 show-crop-toggle
                 v-model:crop-enabled="runtimeCropEnabled"
             />
-            <template #tip>
+            <template v-if="showCameraCapture" #tip>
                 <div class="image-upload-actions">
                     <el-button
-                        v-if="showCameraCapture"
                         type="primary"
                         :icon="Camera"
                         data-testid="image-upload-camera-button"
                         @click.stop="openImagePicker('camera')"
                     >{{ t('Msg.ImageUploadTakePhoto') }}</el-button>
-                    <el-button
-                        :icon="Picture"
-                        data-testid="image-upload-gallery-button"
-                        @click.stop="openImagePicker('gallery')"
-                    >{{ t('Msg.ImageUploadChooseImages') }}</el-button>
                 </div>
             </template>
         </el-upload>
@@ -373,7 +367,7 @@
 import { ref, computed, getCurrentInstance, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { createPublicResourceAssignmentGuard, isExplicitPublicResource } from '@/utils/public-resource-router.mjs';
 import { useI18n } from 'vue-i18n';
-import { Delete, Rank, Edit, Crop, Camera, Picture } from '@element-plus/icons-vue';
+import { Delete, Rank, Edit, Crop, Camera } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
 import Sortable from 'sortablejs';
 import { useDiyStore } from "@/pinia";

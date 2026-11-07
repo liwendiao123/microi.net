@@ -388,12 +388,12 @@ onUnmounted(() => {
   margin: 4px 8px;
 }
 
-/* 首页强制暗色导航，账号区需要独立提升对比度 */
+/* 账号入口与实际导航表面配对，首页切浅色时不能保留强制白字。 */
 .home-user-bar {
-  --microi-userbar-home-text: rgba(255, 255, 255, 0.96);
-  --microi-userbar-home-muted: rgba(255, 255, 255, 0.74);
-  --microi-userbar-home-border: rgba(148, 163, 255, 0.46);
-  --microi-userbar-home-bg: rgba(18, 31, 67, 0.78);
+  --microi-userbar-home-text: var(--vp-c-text-1);
+  --microi-userbar-home-muted: var(--vp-c-text-2);
+  --microi-userbar-home-border: var(--vp-c-divider);
+  --microi-userbar-home-bg: var(--vp-c-bg-elv);
 }
 
 .home-user-bar .login-link,
@@ -407,41 +407,39 @@ onUnmounted(() => {
 
 .home-user-bar .user-info:hover,
 .home-user-bar .login-link:hover {
-  background: rgba(35, 50, 104, 0.86);
-  border-color: rgba(255, 90, 46, 0.58);
+  background: var(--vp-c-bg-soft);
+  border-color: var(--vp-c-brand-1);
 }
 
 .home-user-bar .user-name,
-.home-user-bar .arrow-icon,
-.home-user-bar .login-link span,
-.home-user-bar .login-link svg {
+.home-user-bar .arrow-icon {
   color: var(--microi-userbar-home-text) !important;
   opacity: 1;
 }
 
 .home-user-bar .default-avatar {
-  background: rgba(255, 90, 46, 0.16);
-  color: #ff7a45;
-  border-color: rgba(255, 90, 46, 0.5);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-brand-1);
+  border-color: var(--vp-c-divider);
 }
 
 .home-user-bar .dropdown-menu {
-  background: rgba(8, 16, 40, 0.96);
-  border-color: rgba(148, 163, 255, 0.26);
+  background: var(--vp-c-bg-elv);
+  border-color: var(--vp-c-divider);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
 }
 
 .home-user-bar .menu-item {
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--vp-c-text-1);
 }
 
 .home-user-bar .menu-item:hover {
   background: rgba(255, 90, 46, 0.16);
-  color: #fff;
+  color: var(--vp-c-text-1);
 }
 
 .home-user-bar .menu-divider {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--vp-c-divider);
 }
 
 /* 下拉动画 */

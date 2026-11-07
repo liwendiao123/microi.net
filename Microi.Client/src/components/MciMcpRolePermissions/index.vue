@@ -19,7 +19,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { DiyCommon } from '@/utils/diy.common';
 import { changedMcpRoles, emptyMcpPolicy, normalizeMcpPolicy } from '@/utils/mcp-role-permissions';
-const props=defineProps({roleId:{type:String,default:''},roleName:{type:String,default:'新角色'},roleLevel:{type:Number,default:0},readonly:Boolean,deferred:Boolean});
+const props=defineProps({roleId:{type:String,default:''},roleName:{type:String,default:'新角色'},roleLevel:{type:Number,default:0},readonly:Boolean,deferred:Boolean,deferredDraft:{type:Object,default:null}});
 const emit=defineEmits(['change']);
 const rows=ref([]), originals=ref({}), keyword=ref(''),page=ref(1),total=ref(0),loading=ref(false),saving=ref(false),error=ref('');
 let generation=0,pending=Promise.resolve(true);
@@ -27,12 +27,15 @@ const changes=computed(()=>changedMcpRoles(rows.value,originals.value)),dirty=co
 const locked=row=>props.readonly||loading.value||saving.value||Number(row.Level)>=9999;
 // 角色数组与嵌套策略必须保留 JSON 类型；默认 form 会将 Roles 编码为字符串。
 const action=async(Action,data={})=>{const result=await DiyCommon.Http.Post({Url:'/apiengine/platform-sys-role',PostParam:{Action,...data},ParamType:'json'});return typeof result==='string'?JSON.parse(result):result;};
-function changed(notify=true){if(props.deferred&&rows.value[0])emit('change',{Policy:normalizeMcpPolicy(rows.value[0].Policy),Version:rows.value[0].Version},notify);}
+function changed(notify=true){if(props.deferred&&rows.value[0])emit('change',{Policy:normalizeMcpPolicy(rows.value[0].Policy),Version:rows.value[0].Version},notify,props.roleId);}
 function change(row,key,value){row.Policy=normalizeMcpPolicy({...row.Policy,[key]:value});changed();}
-async function load(){
+async function load(useDraft=true){
     const version=++generation;loading.value=true;error.value='';rows.value=[];originals.value={};
     try{
-        const result=props.deferred&&!props.roleId?{Code:1,Data:[{Id:'',Name:props.roleName,Level:props.roleLevel,Policy:emptyMcpPolicy(),Version:'none'}],DataCount:1}:await action('GetMcpRolePermissions',{RoleId:props.roleId,Keyword:keyword.value,PageIndex:page.value,PageSize:50});
+        // A global form Tab may remount this deferred editor. Restore its own
+        // form draft instead of replacing unsaved permissions with a DB read.
+        const draft=useDraft&&props.deferred&&props.deferredDraft;
+        const result=draft||props.deferred&&!props.roleId?{Code:1,Data:[{Id:props.roleId,Name:props.roleName,Level:props.roleLevel,Policy:draft?.Policy||emptyMcpPolicy(),Version:draft?.Version||'none'}],DataCount:1}:await action('GetMcpRolePermissions',{RoleId:props.roleId,Keyword:keyword.value,PageIndex:page.value,PageSize:50});
         if(version!==generation)return false;
         if(result?.Code!==1||!Array.isArray(result.Data))throw new Error(result?.Msg||'角色 MCP 授权加载失败');
         rows.value=result.Data.map(row=>({...row,Policy:normalizeMcpPolicy(row.Policy)}));total.value=result.DataCount||0;
@@ -40,7 +43,7 @@ async function load(){
     }catch(e){if(version===generation)error.value=e.message||'加载失败';return false;}
     finally{if(version===generation)loading.value=false;}
 }
-async function reload(){if(dirty.value){try{await ElMessageBox.confirm('刷新会丢弃尚未保存的角色授权变更，继续吗？','重新读取角色授权',{confirmButtonText:'丢弃并刷新',cancelButtonText:'保留变更',type:'warning'});}catch{return;}}pending=load();await pending;}
+async function reload(){if(dirty.value){try{await ElMessageBox.confirm('刷新会丢弃尚未保存的角色授权变更，继续吗？','重新读取角色授权',{confirmButtonText:'丢弃并刷新',cancelButtonText:'保留变更',type:'warning'});}catch{return;}}pending=load(false);if(await pending&&props.deferred)changed();}
 function search(){if(dirty.value){ElMessage.warning('请先保存当前变更，再搜索。');return;}page.value=1;reload();}
 function turnPage(value){page.value=value;reload();}
 async function save(){

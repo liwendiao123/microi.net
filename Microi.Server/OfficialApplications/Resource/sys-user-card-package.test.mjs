@@ -16,7 +16,8 @@ const cardFields = () => [
 test('系统账号卡片交付登录身份、联系方式、组织与授权信息，而非桌面偏好和密码信息', () => {
     assert.equal(card.TitleField, 'Name');
     assert.equal(card.AvatarField, 'Avatar');
-    assert.ok(card.StatusFields.some(item => fieldName(item) === 'State'));
+    assert.ok(!card.StatusFields.some(item => fieldName(item) === 'State'), '状态不再重复占据标题下方');
+    assert.ok(card.RightFields.some(item => fieldName(item) === 'State' && item.ShowLabel === false && item.DisplayStyle === 'Tag'), '状态必须交付到卡片右上角');
     assert.ok(card.TopFields.some(item => fieldName(item) === 'UserType'));
     assert.ok(card.SubtitleFields.some(item => fieldName(item) === 'Account' && item.ShowLabel === true));
     for (const name of ['Phone', 'Email', 'DeptName', 'RoleIds', 'Jobs']) {

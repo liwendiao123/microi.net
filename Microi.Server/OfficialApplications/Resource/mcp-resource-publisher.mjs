@@ -937,6 +937,28 @@ export async function exportOfficialPackageViaConfiguredMcp(selection, options =
   });
 }
 
+// Standalone platform applications use the same official MCP and native package reader.
+// Keep the hydrated body inside the process and verify the persisted pointer before reuse.
+export async function readOfficialStorePackageViaConfiguredMcp(storeId, options = {}) {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(String(storeId || ''))) throw new Error('商城记录标识无效。');
+  return withConfiguredItDosMcp(options, async client => {
+    const engine = 'get-microi-store-model';
+    const result = await client.request('tools/call', { name: 'microi_codex', arguments: {
+      action: 'microi_run_engine', params: { apiEngineKey: engine,
+        params: { Id: storeId, IncludePackage: true, AcceptHdfsPackagePointer: false }, confirmExecution: engine }
+    } }, 180_000);
+    const row = parseCodexExecutionResult(result, '回读独立官方应用安装包').Data;
+    const body = row?.AppPakcet;
+    if (String(row?.Id) !== storeId || typeof body !== 'string'
+        || Buffer.byteLength(body) !== Number(row.PackageSize)
+        || createHash('sha256').update(body).digest('hex') !== String(row.PackageSha256).toLowerCase()) {
+      throw new Error('独立官方应用安装包正文与持久指针不一致。');
+    }
+    return { storeId, version: row.AppVersion, sha256: row.PackageSha256,
+      size: Number(row.PackageSize), content: body };
+  });
+}
+
 // 官方内置微服务修改前必须完整拉取；正文留在MCP工具进程内，不能让AI切片源码或丢弃大文件。
 // 此处只读取已授权iTdos的私有源码，不发布、不改变远端或本地基线。
 export async function readOfficialApplicationSourceViaConfiguredMcp(appIdOrKey, options = {}) {

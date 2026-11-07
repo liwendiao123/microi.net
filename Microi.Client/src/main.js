@@ -38,6 +38,8 @@ import "./styles/theme-shape.scss";
 import "./styles/ui-density.scss";
 import "./styles/framework-appearance.scss";
 import { applyFrameworkAppearance, getAppearanceWatchValues } from "./utils/framework-appearance.js";
+import { getLoginAppearanceUser } from "./utils/login-appearance.js";
+import { prepareFrameworkWallpaper } from "./utils/wallpaper-runtime.js";
 import { initializeUiDensity } from "./utils/ui-density.js";
 import axios from "axios";
 import { DiyOsClient } from "./utils/itdos.osclient";
@@ -598,6 +600,10 @@ initApp().then(async function () {
     // 租户配置完成后仍需等待首个路由组件解析并至少完成两帧绘制。
     // 否则启动层虽然等到了后端，仍可能在异步路由尚未呈现时露出短暂白屏。
     await router.isReady();
+    // 首屏背景也属于可见就绪状态；与登录/玻璃/WebOS复用同次选择与预载，避免100%后再跳图。
+    const wallpaperStore = useDiyStore();
+    const wallpaperScene = wallpaperStore.loginAppearanceActive || !wallpaperStore.Token ? 'login' : 'desktop';
+    await prepareFrameworkWallpaper(wallpaperStore, wallpaperScene, DiyCommon, { user: getLoginAppearanceUser(wallpaperStore) });
     await nextTick();
     await new Promise(function (resolve) {
         requestAnimationFrame(function () {

@@ -42,6 +42,8 @@
             --mci-color-danger: #E8294A;
 
             --mci-bg-base: #F7F9FC;
+            /* 启动屏不是业务玻璃画布：必须独立不透明，不能透出未就绪登录/壁纸。 */
+            --mci-startup-surface: #F7F9FC;
             --mci-bg-elevated: #FFFFFF;
             --mci-bg-card: rgba(255, 255, 255, 0.92);
 
@@ -69,6 +71,7 @@
 
         /* === 官网暗：中性蓝灰表面，不随品牌主色整页染色 === */
         :root[data-theme="dark"] {
+            --mci-startup-surface: #0B0B1F;
             --mci-color-primary: #722BFF;
             --mci-color-primary-on-surface: #9B5FFF;
             --mci-text-on-primary: #FFFFFF;
@@ -124,7 +127,7 @@
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
             z-index: 9999;
-            background: var(--mci-bg-base);
+            background: var(--mci-startup-surface, #F7F9FC);
             overflow: hidden;
             transition: opacity 0.5s ease;
             /* iOS 安全区内边距、但不产生外部滚条 */
