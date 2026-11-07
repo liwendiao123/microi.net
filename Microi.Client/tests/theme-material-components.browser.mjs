@@ -14,6 +14,7 @@ const componentSource = process.env.MICROI_TEST_COMPONENTS_SCSS
     : existsSync(sourcePath) ? readFileSync(sourcePath, 'utf8') : '';
 const compile = source => compileString(source, { loadPaths: [fileURLToPath(stylesRoot)], logger: { warn() {}, debug() {} } }).css;
 const css = compile(componentSource);
+const cssRgb = hex => `rgb(${hex.replace('#', '').match(/../g).map(value => parseInt(value, 16)).join(', ')})`;
 const productionBase = compile(`@use "mci-design"; @use "mci-admin-theme";`)
     + compile(readFileSync(new URL('../src/views/form-engine/styles/diy-form-full.global.scss', import.meta.url), 'utf8'));
 
@@ -30,6 +31,25 @@ async function fixture(body) {
     return page;
 }
 const rgba = value => value.match(/[\d.]+/g)?.map(Number);
+
+test('列头设置与行操作等自有浮层复用独立玻璃，不能继承透明画布并透出底层字', async () => {
+    const page = await fixture(`<style>.global-col-menu-section-title {color:#909399}</style><div class="global-col-header-menu fixture-original" style="padding:20px"><header class="global-col-menu-head">列设置</header><div class="global-col-menu-item">升序排列</div><div class="global-col-menu-section-title">当页筛选条件</div><input value="筛选条件"></div><div class="global-more-menu fixture-original">行操作</div><div class="diy-search-popover fixture-original">搜索条件</div><div class="unrelated-business">业务内容</div>`);
+    try {
+        for (const mode of ['light','dark']) for (const material of ['Glass','Frosted','Liquid']) {
+            const palette = buildThemeMaterialPalette({material,mode});
+            await page.locator('html').evaluate((root,{palette,material,mode}) => {root.dataset.mciMaterial=material.toLowerCase();root.dataset.theme=mode;for(const [key,value]of Object.entries(palette))root.style.setProperty(key,value);},{palette,material,mode});
+            for (const selector of ['.global-col-header-menu','.global-more-menu','.diy-search-popover']) {
+                const actual = await page.locator(selector).evaluate(e=>{const s=getComputedStyle(e);return {background:s.backgroundColor,color:s.color,blur:s.backdropFilter,opacity:s.opacity};});
+                assert.deepEqual(rgba(actual.background),rgba(palette['--mci-material-floating-surface']));
+                assert.ok(/blur\(/.test(actual.blur));
+                assert.equal(actual.opacity,'1','只处理背景，不降低整窗文字透明度');
+            }
+            assert.equal(await page.locator('.global-col-menu-section-title').evaluate(e=>getComputedStyle(e).color),cssRgb(palette['--mci-material-text-muted']),'有效筛选分节标题不能沿用低对比的禁用灰');
+        }
+        await page.locator('html').evaluate(root=>root.dataset.mciMaterial='solid');
+        assert.equal(await page.locator('.global-col-header-menu').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+    } finally {await page.close();}
+});
 
 test('all three glass choices remove nested form/inline right-panel solid paint and restore Solid unchanged', async () => {
     const page = await fixture(`<div class="diy-form-container el-dialog diy-form-modern-dialog fixture-original"><header class="el-dialog__header">标题</header><section class="el-dialog__body"><div class="itdos-diy-form"><div class="diy-form-presentation-main"><div class="diy-standard-form-banner"><h2>项目信息</h2></div><div class="diy-collapse-group"><div class="diy-collapse-group__header">分组</div></div><div class="diy-field-tabs"><div class="el-tabs__header">Tab</div></div><div class="el-input"><div class="el-input__wrapper"><input class="el-input__inner" value="保留内容"></div></div></div><aside class="page-right-col diy-form-right-panel-col" style="background-color:rgb(245,247,250)">日志</aside></div></section></div>`);
@@ -169,7 +189,7 @@ test('显式相反菜单字色的侧栏弹层保留菜单配对，普通浮层�
                 assert.deepEqual(actual.slice(0, 3), expected.slice(0, 3), `${mode}: the menu must use its own paired RGB surface`);
                 // Chromium将alpha按8位通道量化；容差只允许一个通道单位，不能换成通用overlay。
                 assert.ok(Math.abs(actual[3] - expected[3]) <= 1 / 255, `${mode}: menu-specific alpha must win over generic .el-popper (${actual[3]} vs ${expected[3]})`);
-                assert.equal(row.color, mode === 'light' ? 'rgb(248, 250, 252)' : 'rgb(11, 18, 32)');
+                assert.equal(row.color, cssRgb(palette['--mci-material-menu-text']));
             }
             assert.deepEqual(rgba(values[2].background), rgba(palette['--mci-material-floating-surface']), 'ordinary popovers keep their isolated floating surface');
         }
@@ -196,11 +216,11 @@ test('Monaco原生工具栏与AI按钮随玻璃明暗成对切换，Solid和代�
                 return { toolbar: style('.monaco-toolbar'), normal: style('#undo'), ai: style('.ai-btn'), icon: style('.toolbar-right .el-icon'), resize: style('.resize-handle'), syntax: style('.mtk1'), outside: style('#unrelated-toolbar') };
             });
             for (const key of ['toolbar', 'normal', 'resize']) assert.ok(rgba(values[key].background)[3] <= .3, `${material}/${mode}: ${key} must not retain opaque grey paint`);
-            assert.equal(values.normal.color, mode === 'dark' ? 'rgb(248, 250, 252)' : 'rgb(11, 18, 32)');
+            assert.equal(values.normal.color, cssRgb(palette['--mci-material-text']));
             assert.equal(values.icon.color, values.normal.color);
             assert.equal(values.ai.image, 'none', 'the original purple gradient is replaced by the paired material primary');
             assert.deepEqual(rgba(values.ai.background), rgba(palette['--mci-material-primary-bg']));
-            assert.equal(values.ai.color, palette['--mci-material-primary-text'] === '#F8FAFC' ? 'rgb(248, 250, 252)' : 'rgb(11, 18, 32)');
+            assert.equal(values.ai.color, cssRgb(palette['--mci-material-primary-text']));
             assert.equal(values.ai.shadow, 'none', 'active AI does not restore a white/glowing halo');
             assert.equal(values.syntax.color, 'rgb(206, 145, 120)', 'syntax token colors stay owned by Monaco');
             assert.equal(values.outside.background, 'rgb(137, 35, 20)', 'only .monaco-container chrome is targeted');

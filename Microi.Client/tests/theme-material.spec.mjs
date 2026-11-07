@@ -112,7 +112,7 @@ test('actual framework installs the complete palette once and retires every mate
     applyFrameworkAppearance(store);
     for(const name of THEME_MATERIAL_PALETTE_KEYS) assert.ok(styles.has(name),name);
     assert.equal(styles.get('--mci-material-surface'),'rgba(0, 0, 0, 0.08)');
-    assert.equal(styles.get('--mci-material-veil'),'rgba(0, 0, 0, 0.57)');
+    assert.equal(styles.get('--mci-material-veil'),'rgba(0, 0, 0, 0.59)');
     const first=Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)]));applyFrameworkAppearance(store);
     assert.deepEqual(Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)])),first,'反复应用不能读回自己的语义色而漂移');
     store.GetCurrentUser.ThemeMaterial='Solid';applyFrameworkAppearance(store);

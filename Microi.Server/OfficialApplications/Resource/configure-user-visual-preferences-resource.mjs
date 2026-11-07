@@ -150,7 +150,7 @@ function configurePackage(packagePath) {
       TableName: 'sys_user', TableId: table.Id, Id: current.Id || IDS[group.name],
       Name: group.name, Label: group.label, Type: '', Component: 'CollapseGroup',
       Data: '[]', Config: JSON.stringify({ CollapseGroup: {
-        DefaultCollapsed: true, ScopeMode: 'UntilNextGroup', Description: group.description,
+        DefaultCollapsed: group.name !== 'UserBasicProfileGroup', ScopeMode: 'UntilNextGroup', Description: group.description,
         Icon: group.icon, Theme: 'primary', ShowFieldCount: true,
       } }),
       Tab: group.tab, Sort: group.sort, Description: group.description,
@@ -167,6 +167,13 @@ function configurePackage(packagePath) {
       if (!field) continue;
       field.Tab = group.tab;
       field.Sort = sort;
+      if (fieldName === 'Avatar' || fieldName === 'PublicAvatar') {
+        if (fieldName === 'Avatar') field.Label = '内部头像';
+        field.FormWidth = 12;
+        const config = JSON.parse(field.Config || '{}');
+        config.ImgUpload = { ...config.ImgUpload, Crop: { ...config.ImgUpload?.Crop, Enabled: true } };
+        field.Config = JSON.stringify(config);
+      }
     }
   }
 

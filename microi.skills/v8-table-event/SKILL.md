@@ -51,7 +51,7 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 | `DataFilterV8.js` | **后端** | `DataFilter` | 获取列表/表单数据后 | 每行数据加工、脱敏、补充字段 |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-table-event-002 sha256=470d1827cce01a45e424639cc7273c7b838c8e158f125bff524466393c1e4b41 -->
+<!-- microi-progressive:chunk id=v8-table-event-002 sha256=05744c5423f5e7f324ba28472b4032e890fffde8f8790b570f09c83c13843d68 -->
 ## 事件触发规则
 
 - 后端 V8 事件 / 接口引擎中调用 `V8.FormEngine` 增删改 → **不触发**表单 V8 事件
@@ -63,6 +63,7 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 ### 日志、评论、数据版本的 12 个写入事件
 
 事件仍是顶层 `diy_table` 属性，不属于 `sys_menu`、字段 Config 或临时接口。
+设计器中统一归入已有“事件”Tab，按日志、评论、数据版本以三个元数据 Divider 分区；不得把十二项留在基础信息，也不得给分隔标题创建物理业务列。
 `microi_list_events/get_event_code/save_event_code` 与 Manifest `events[]` 使用相同名称。
 `V8.EventName` 等于属性名去掉末尾 `V8`。
 

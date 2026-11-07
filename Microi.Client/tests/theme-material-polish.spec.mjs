@@ -43,3 +43,14 @@ test('静态控件用单层低alpha细边，功能焦点仍独立可辨；壁纸
     }
     assert.deepEqual(buildThemeMaterialPalette({ material: 'Solid' }), {});
 });
+
+test('无全屏遮罩的浮层单独抑制底层正文，整页保持透底并提高明暗分离', () => {
+    for (const mode of ['light', 'dark']) for (const material of ['Glass', 'Frosted', 'Liquid']) {
+        const palette = buildThemeMaterialPalette({ material, mode });
+        const floating = rgba(palette['--mci-material-floating-surface']);
+        assert.ok(floating.alpha >= .76 && floating.alpha <= .80);
+        assert.ok(1 - floating.alpha >= .19, '仍保留玻璃透底');
+        assert.ok(rgba(palette['--mci-material-veil']).alpha >= .58, '单次底景调理须建立文字明暗分离');
+        assert.ok(Number(palette['--mci-material-wallpaper-saturation']) <= .4, '艳色壁纸不应污染所有文字表面');
+    }
+});

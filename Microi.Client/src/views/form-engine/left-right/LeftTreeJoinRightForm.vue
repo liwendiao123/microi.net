@@ -450,6 +450,19 @@ export default {
     flex: 0 0 auto;
 }
 
+@media (min-width: 768px) {
+    /* 表格有独立行滚动层，卡片也必须占据可收缩的剩余高度；不能让上层 hidden 裁掉后几排。
+       只滚右侧卡片集合，搜索、分页、树和框架导航保持原位，手机仍沿下方自然文档滚动规则。 */
+    :deep(.left-right-diy-table .box-card-table-row-list > .el-card__body > .table-card-el-row) {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        align-content: flex-start;
+        overscroll-behavior-y: contain;
+    }
+}
+
 /* 其他样式保持不变 */
 .el-table {
     flex: 1;

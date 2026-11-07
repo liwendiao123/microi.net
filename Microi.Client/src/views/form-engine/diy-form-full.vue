@@ -1425,6 +1425,7 @@ import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
 import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
 import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
+import { createDetailPageGuard } from "./form-detail-takeover.js";
 import {
     diyFormFullCleanupMixin,
     diyFormFullMobileMixin,
@@ -2089,7 +2090,8 @@ export default {
 
         async OpenDetailHandler(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
-            if (formMode == "View" && !self.DiyCommon.IsNull(self.SysMenuModel.DetailPageV8)) {
+            if (formMode == "View" && isDefaultOpen !== true && !self.DiyCommon.IsNull(self.SysMenuModel.DetailPageV8)) {
+                var detailGuard = createDetailPageGuard(self);
                 var V8 = {
                     Form: tableRowModel,
                     FormSet: (fieldName, value) => {
@@ -2100,14 +2102,27 @@ export default {
                 };
                 self.SetV8DefaultValue(V8);
                 await self.DiyCommon.InitV8Code(V8, self.$router);
+                if (!detailGuard.isCurrent()) return;
+                V8.FormMode = formMode;
+                V8.LoadMode = self.LoadMode || 'View';
+                V8.OpenForm = (row, type) => self.OpenDetail(row, type, true);
+                V8.Result = null;
+                detailGuard.bind(V8);
                 if (!self.DiyCommon.IsNull(self.TableRowId)) {
                     V8.Form.Id = self.TableRowId;
                 }
                 try {
                     await eval("(async () => {\n " + self.SysMenuModel.DetailPageV8 + " \n})()");
+                    if (!detailGuard.isCurrent()) return;
                 } catch (error) {
+                    if (!detailGuard.isCurrent()) return;
+                    self.BtnLoading = false;
                     self.DiyCommon.Tips("执行详情按钮V8代码出现错误：" + error.message, false);
+                    return;
                 }
+                // 详情V8属于页面替换；即使无返回值，也与DiyTable一样不再创建原生详情。
+                self.BtnLoading = false;
+                return;
             } else {
                 self.FieldFormSelectFields = self.FieldFormSelectFields || [];
                 self.FieldFormFixedTabs = [];

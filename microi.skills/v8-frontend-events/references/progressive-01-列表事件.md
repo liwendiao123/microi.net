@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-frontend-events-006 sha256=b5dc7a887237bb719a26a0d56974d3fc99cb051b88223351742204eb7612b2ef -->
+<!-- microi-progressive:chunk id=v8-frontend-events-006 sha256=98758a2a95fe35e6c7413d8d6d6e6e0e05d2b9fdd349e8f21d482e4a00c1e3df -->
 ## 列表事件
 
 ### TableRowClick — 行点击
@@ -13,6 +13,26 @@ console.log('点击行：', V8.Form.Id);
 // 自定义跳转
 V8.OpenAnyForm({ TableName: 'OrderDetail', Id: V8.Form.Id, FormMode: 'View' });
 ```
+
+### DetailPageV8 — 详情替换与 InFormV8 初始化
+
+- 替换详情写入实际入口模块的 `sys_menu.DetailPageV8`，包括隐藏子表模块；不要写在 `diy_table.InFormV8`。后者在原生表单已打开后初始化字段，直接从中再开微服务会产生先原生后微服务的闪窗。
+- DiyTable 与 `diy-form-full` 统一“配置即替换默认详情”：有 `DetailPageV8` 就等待脚本并由其接管，返回 `undefined` 或 `{ Code: 1 }` 也不自动再开原生。`return false`、`return { Code: 0, Msg: '原因' }` 或将相同值写入 `V8.Result` 表示取消其它 UI。脚本出错结束本次流程并提示，不能悄悄回退原生表单；没有配置详情脚本的普通详情及 Add/Edit 保持原生行为。
+- 脚本需要明确打开原生详情时，调用既有 `V8.OpenForm(V8.Form, 'View')`；该方法传递内部已有的 `isDefaultOpen===true`，避免递归再次执行详情替换。不要新增“继续原生”的业务 flag，也不要把 `undefined` 当作继续原生协议。迁移客户配置时仍显式 `return false`，兼容旧 PC。
+- 新事件对象局部包装 `V8.OpenAppDialog` 并绑定表、记录、菜单、API、租户、用户、初始化/关闭代次及销毁状态；关闭或上下文变化后，迟到脚本不能开旧窗口。不得改写全局或 `ParentV8.OpenAppDialog`。若旧代码用 `ParentV8` 开窗，保留父上下文并显式 `return false`，异步父副作用仍须自行检查当前性。
+- 迁移旧配置只移动 View 接管段，保留 Add/Edit 初始化和原有事件/按钮；不提前执行整段 FormIn。菜单、子表授权和服务端记录权限继续生效，传入 Id、TaskId 不等于授权。验收含列表/子表/嵌套详情、同步/异步取消、正常原生 Hook、异常及关闭/换身份迟到。
+
+```javascript
+// 配置在实际模块 sys_menu.DetailPageV8，AppKey/RoutePath先从当前租户在线应用回读。
+V8.OpenAppDialog({
+  AppKey: '已发布应用的真实Key',
+  RoutePath: '/detail',
+  Data: { Id: V8.Form.Id }
+});
+return false;
+```
+
+`await` 用于事件中的异步准备，并不把打开动作变成等待用户关闭的 Promise；表单初始化逻辑仍留在 InFormV8。
 
 ### OpenTableBefore — 打开列表前（拦截/初始化筛选）
 

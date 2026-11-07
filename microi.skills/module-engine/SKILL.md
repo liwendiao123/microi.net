@@ -19,6 +19,9 @@ description: Microi 模块引擎与 sys_menu 配置指南。用于创建或修�
 代码字段是否显示按钮由各字段 `Config.CodeEditor.DisplayMode` 决定，禁止按 `sys_menu` 表名强制覆盖；
 未配置时默认 `Inline`，需要紧凑按钮的字段显式保存 `Dialog`。
 
+模块详情要由微服务接管时，配置真实入口模块的 `sys_menu.DetailPageV8`；隐藏子表模块也使用自己的该字段，不能只修改同表另一个可见菜单。`InFormV8` 在原生表单已打开后初始化字段，不能承担无闪窗的详情替换。迁移只移动 View 接管段，保留 Add/Edit 初始化、原按钮、事件、`ParentV8` 和数据权限；具体取消/异步边界见 `../v8-frontend-events/references/progressive-01-列表事件.md`。
+列表与 full 入口均为“配置即替换”，`undefined/Code=1` 不继续原生；显式原生用既有 `V8.OpenForm(V8.Form, 'View')` 防递归，无 Hook 时保持原生。微服务接管后显式 `return false` 兼容旧 PC，不新增继续原生 flag。
+
 列表【更多功能】使用与【更多搜索】一致的次级按钮样式。模块物理字段
 `sys_menu.HideMoreFunctions` 对应【隐藏更多功能】，只有明确 `1/true` 隐藏当前模块入口，
 缺失/空/0 保持显示；嵌入页 `PropsHideMoreFunctions=true` 同样可隐藏当前实例。

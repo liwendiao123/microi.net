@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const packageModel = JSON.parse(await readFile(new URL('./app.microi.saas-engine.json', import.meta.url), 'utf8'));
 const versionAtLeast = (actual, minimum) => {
@@ -46,7 +49,7 @@ test('sys_user settings are grouped across account, organization and personal ta
     assert.equal(group.Type, '');
     assert.equal(group.FormWidth, 24);
     const config = JSON.parse(group.Config).CollapseGroup;
-    assert.equal(config.DefaultCollapsed, true);
+    assert.equal(config.DefaultCollapsed, group.Name !== 'UserBasicProfileGroup');
     assert.equal(config.ShowFieldCount, true);
     assert.ok(config.Icon);
     assert.ok(group.Description);
@@ -56,4 +59,37 @@ test('sys_user settings are grouped across account, organization and personal ta
     .map(item => item.COLUMN_NAME));
   for (const name of names) assert.ok(physical.has(name), `missing ${name}`);
   for (const group of groups) assert.equal(physical.has(group.Name), false, `${group.Name} must remain metadata-only`);
+});
+
+test('native user metadata preparation keeps basic expanded and avatar scopes/crop stable on repeat', async () => {
+  const source = await readFile(new URL('./configure-user-visual-preferences-resource.mjs', import.meta.url), 'utf8');
+  const directory = path.dirname(fileURLToPath(import.meta.url));
+  const executable = source.replace(/^import .*;\r?\n/gm, '')
+    .replace('const resourceDir = path.dirname(fileURLToPath(import.meta.url));', `const resourceDir = ${JSON.stringify(directory)};`);
+  let current = structuredClone(packageModel);
+  const userFields = model => model.DiyFields.filter(f => f.TableId === table.Id);
+  const initialAvatar = userFields(current).find(f => f.Name === 'Avatar');
+  const avatarConfig = JSON.parse(initialAvatar.Config);
+  avatarConfig.ImgUpload.Crop = { Enabled: false, Mode: 'fixed', Ratio: '1:1', AllowRotate: false };
+  avatarConfig.Upload.BeforeUploadV8 = 'return { Code: 1 };';
+  initialAvatar.Config = JSON.stringify(avatarConfig);
+  const initialPublic = userFields(current).find(f => f.Name === 'PublicAvatar');
+  const scopeBefore = [JSON.parse(initialAvatar.Config).ImgUpload.Limit, JSON.parse(initialPublic.Config).ImgUpload.Limit];
+  for (let pass = 0; pass < 2; pass++) {
+    vm.runInNewContext(executable, {
+      fs: { readFileSync: () => JSON.stringify(current), writeFileSync: (_file, text) => { current = JSON.parse(text); } },
+      path, process: { argv: [] }, console: { log() {} },
+    });
+    const fields = userFields(current), a = fields.find(f => f.Name === 'Avatar'), b = fields.find(f => f.Name === 'PublicAvatar');
+    assert.equal(JSON.parse(fields.find(f => f.Name === 'UserBasicProfileGroup').Config).CollapseGroup.DefaultCollapsed, false);
+    assert.equal(JSON.parse(fields.find(f => f.Name === 'UserAccountSecurityGroup').Config).CollapseGroup.DefaultCollapsed, true);
+    assert.equal(a.Label, '内部头像'); assert.equal(a.FormWidth, 12); assert.equal(b.FormWidth, 12);
+    assert.equal(a.Tab, b.Tab); assert.ok(a.Sort < b.Sort);
+    const crop = JSON.parse(a.Config).ImgUpload.Crop;
+    assert.equal(crop.Enabled, true); assert.equal(crop.Mode, 'fixed'); assert.equal(crop.AllowRotate, false);
+    assert.equal(JSON.parse(b.Config).ImgUpload.Crop.Enabled, true);
+    assert.deepEqual([JSON.parse(a.Config).ImgUpload.Limit, JSON.parse(b.Config).ImgUpload.Limit], scopeBefore);
+    assert.equal(JSON.parse(a.Config).Upload.BeforeUploadV8, 'return { Code: 1 };');
+    assert.deepEqual(current.DataSets, packageModel.DataSets);
+  }
 });

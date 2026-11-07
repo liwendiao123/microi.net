@@ -101,6 +101,14 @@ AI 创建表单时应先读取当前表和来源表的全部相关字段，列�
 
 配套升级支持此能力的 API 与 PC 前端后，标准 Select、MultipleSelect、Radio、Checkbox、Autocomplete 在列表、编辑和只读详情中，共用已选值补查。候选分页和已选值回显是两次不同的读取：搜索仍只加载候选页；回显只查询本页记录实际保存、且当前选项缺失的值。普通数据及 Key-Value 在本地匹配，不发额外请求；树形控件继续使用自身树节点/祖先回显机制。
 
+### 子表与 V8 动态赋值后的显示补查
+
+Select 不只在首次打开表单时解析名称。子表行的值或 V8 `FormSet` 更新后，组件在下一次渲染时继续补查当前已选键；远程候选完成或 `field.Data` 被整体替换时，也会合并真实标签并替换临时 Id 占位。实例缓存命中仍应用标签，不重复 HTTP；各行使用独立上下文，不把投影存为共享字段的长期缓存。授权/菜单就绪后旧负缓存失效，失败可后续重试。
+
+单选、多选、Text/Json、Id、Label 和数组均保持原保存配置；`0/false` 不是空值，清空不会被旧响应重新填回。普通数据、Key-Value 和直接保存 Label 的字段仍在本地匹配。Api/ApiEngine/DataSource 继续同时要求 `SelectedValueLookup=true` 与服务端 `SelectedValuesResolved=true`，没有确认时显示原 Id；SQL 继续受原筛选与权限约束。
+
+补查只更新选项的显示缓存，不改表单值、不触发字段值变更 V8、不做其它列的业务回填。切换 API、租户、会话、表单或记录，改变选择/配置，或卸载组件后，迟到结果均失效。不能通过取消菜单权限、把 Id 改存名称、打开所有分页来掩盖回显问题。
+
 ### SQL 数据源
 
 平台从服务端字段配置读取 SQL，验证所属表和字段权限，保留原 `WHERE`、`JOIN`、当前用户及表单条件。仅对可识别的单条 SELECT 移除最外层候选 `ORDER BY/LIMIT`，在外层用参数化 `IN` 查询配置的保存键，只返回键和显示字段；不会追加一个绕过原条件的 `OR Id IN (...)`。例如 `SELECT Id,Name FROM biz_contact WHERE IsDeleted=0 AND Name LIKE '%$Keyword$%' LIMIT 0,20` 可以补查首屏外仍满足条件的联系人。

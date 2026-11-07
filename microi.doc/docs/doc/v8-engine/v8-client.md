@@ -945,6 +945,16 @@ V8.OpenDialog({
 ## V8.OpenAppDialog
 >* 在表格、表单、页面按钮等前端 V8 代码中，以标准 Dialog/Drawer 打开一个已经发布的在线微服务应用。适合复杂交互页面，可避免把大量 HTML、CSS、JavaScript 直接写进按钮 V8 代码。
 
+### 详情替换与表单初始化的边界
+
+点击详情直接由微服务接管时，将代码配置在实际入口模块的 `sys_menu.DetailPageV8`，隐藏子表模块同样使用自己的该字段。`diy_table.InFormV8` 是原生表单已打开后的初始化阶段，用来配置字段、选项、显隐与默认值；在这里另开微服务，原生窗口已经出现。
+
+列表与完整表单入口统一采用“配置即替换默认详情”：配置 `DetailPageV8` 后会等待脚本（包括 `await` 的准备工作），由脚本接管打开；返回 `undefined` 或 `{ Code: 1 }` 都不会再隐式打开原生详情。`return false`、`return { Code: 0, Msg: '取消原因' }`，或给 `V8.Result` 赋相同值，表示取消其它 UI。错误会终止本次打开并提示，不以原生表单掩盖错误。
+
+没有详情脚本时，普通详情和 Add/Edit 继续原生。已配置脚本但希望打开原生详情时，调用既有 `V8.OpenForm(V8.Form, 'View')`；平台内部沿用 `isDefaultOpen===true` 跳过本次替换，避免递归。不要新增继续原生的配置开关，也不要把 `undefined` 当作继续原生协议。微服务替换代码在 `V8.OpenAppDialog(...)` 后显式 `return false`，同时兼容旧 PC。
+
+关闭、切换记录/菜单/API/租户/用户、重新初始化或销毁后，当前事件的迟到开窗会被丢弃。运行时只包装本次 V8，不修改全局或 `ParentV8` 方法；旧逻辑若通过 `ParentV8` 开窗，应保留父上下文、明确取消原生打开，并自行检查异步父副作用的当前性。迁移仅移动原 View 接管段，保留 Add/Edit 初始化，不把整段 FormIn 提前执行。实际菜单、子表上下文和后端记录权限始终保留，前端传来的 Id/TaskId 不是授权凭据。
+
 ```js
 V8.OpenAppDialog({
     AppKey: 'saas_tenant_creator',

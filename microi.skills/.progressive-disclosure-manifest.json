@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-06T21:08:15.858Z",
+  "generatedAt": "2026-11-07T03:27:41.712Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,8 +169,8 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "f256035727dfca62acff58a838b5153eacb4a34593154d29b300f832d353219b",
-      "originalLines": 751,
+      "originalSha256": "3948c6b26bf4be99e82951f46d4f761a1e9d6e7787dcec0b6717b61a9c0c8690",
+      "originalLines": 760,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
       "entryLines": 285,
@@ -195,7 +195,7 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "d8baa6563c8a504891adcea671a5ead9844c851a32d684596369e48e35255fc8",
+          "sha256": "d2cb1993034a5e208ddc56983e9ad3b88bc496dd7081cad6e8e91f480be4197f",
           "lines": 144,
           "heading": "2. 表单引擎三层结构"
         },
@@ -243,8 +243,8 @@
           "id": "microi-client-frontend-008",
           "ordinal": 8,
           "destination": "microi-client-frontend/references/progressive-02-8-运行时高频坑复盘.md",
-          "sha256": "a435b99b6bfad7ab62d95ef78f0614205e5da51cfc0d4f2b7d3a1f7c6eb9c2ea",
-          "lines": 152,
+          "sha256": "623b0534fc9e52cb589df8e5b1f8fed4b85b2c14b28cae106dc337affc05cc7b",
+          "lines": 161,
           "heading": "8. 运行时高频坑复盘"
         },
         {
@@ -2403,18 +2403,18 @@
       ]
     },
     "v8-frontend-events": {
-      "originalSha256": "06cd2aea5aa78076aab9ed6325c9e5da1a9134058f1b066c1c34bb9f5c2e2b99",
-      "originalLines": 375,
+      "originalSha256": "034f40389b10682fc09cb7c40ca4ac54421808b7f5db796f0257cd6926a39010",
+      "originalLines": 396,
       "prefixSha256": "2a1ea30769327bb6e98bfe19aad03843e4300a6553505618aaa73300a0776531",
       "prefixBytes": 1300,
-      "entryLines": 189,
+      "entryLines": 190,
       "chunks": [
         {
           "id": "v8-frontend-events-000",
           "ordinal": 0,
           "destination": "v8-frontend-events/SKILL.md",
-          "sha256": "69ad0ebf0c8aca6edcbc0bbfe7e280986525bf28f68da8cb33c8efbc4509f7da",
-          "lines": 10,
+          "sha256": "fc639b3e0fbde86aaec6a60839e6e8dc9526e01486da4ec325686cbbbae44527",
+          "lines": 11,
           "heading": "能力路由"
         },
         {
@@ -2461,8 +2461,8 @@
           "id": "v8-frontend-events-006",
           "ordinal": 3,
           "destination": "v8-frontend-events/references/progressive-01-列表事件.md",
-          "sha256": "b5dc7a887237bb719a26a0d56974d3fc99cb051b88223351742204eb7612b2ef",
-          "lines": 37,
+          "sha256": "98758a2a95fe35e6c7413d8d6d6e6e0e05d2b9fdd349e8f21d482e4a00c1e3df",
+          "lines": 57,
           "heading": "列表事件"
         },
         {
@@ -2995,11 +2995,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "92247553f3c7315c6522fbeadc64ad79ee5cc48deaa12c9a4c2a93273b509576",
-      "originalLines": 448,
+      "originalSha256": "0d548b2ed5ab9338cce6ceadc1b5919fb63853442eda95e308687237d77257cf",
+      "originalLines": 449,
       "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
       "prefixBytes": 778,
-      "entryLines": 226,
+      "entryLines": 227,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3021,8 +3021,8 @@
           "id": "v8-table-event-002",
           "ordinal": 2,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "470d1827cce01a45e424639cc7273c7b838c8e158f125bff524466393c1e4b41",
-          "lines": 58,
+          "sha256": "05744c5423f5e7f324ba28472b4032e890fffde8f8790b570f09c83c13843d68",
+          "lines": 59,
           "heading": "事件触发规则"
         },
         {
