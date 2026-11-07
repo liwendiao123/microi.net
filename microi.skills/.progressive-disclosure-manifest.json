@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-07T09:52:22.763Z",
+  "generatedAt": "2026-11-07T13:18:13.849Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3645,18 +3645,18 @@
       ]
     },
     "vision-engine": {
-      "originalSha256": "f61aad44ba78d19e1cc68a69ddb2acfdb912955e3f730059b6268ae2de044045",
-      "originalLines": 273,
-      "prefixSha256": "37e9b497263de639624fd742d7609578f1b25123ba3974c3b96d7ed59ad0ecf3",
-      "prefixBytes": 757,
-      "entryLines": 281,
+      "originalSha256": "4105e99b3dae6ebe667428900ae347490e677ff50386721151a4b30b7cd49df5",
+      "originalLines": 276,
+      "prefixSha256": "4f0b123580d91ee66f7ddb538249ee4704e9490bb8ec0f81451ebedc84c1a5d5",
+      "prefixBytes": 766,
+      "entryLines": 284,
       "chunks": [
         {
           "id": "vision-engine-000",
           "ordinal": 0,
           "destination": "vision-engine/SKILL.md",
-          "sha256": "70053ac1db19e3d2ea23cc875a3de5fedb7c614d3c348572972309bf4a9ff4a8",
-          "lines": 264,
+          "sha256": "feb5033ba2aee8445af8a12bbe47db5064bf263d97262936c9c8478325beb160",
+          "lines": 267,
           "heading": "先读取相关规范"
         }
       ],

@@ -8,7 +8,7 @@ description: 设计、实现、配置、扩展和验收视觉引擎能力。处�
 # 视觉引擎
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=vision-engine-000 sha256=70053ac1db19e3d2ea23cc875a3de5fedb7c614d3c348572972309bf4a9ff4a8 -->
+<!-- microi-progressive:chunk id=vision-engine-000 sha256=feb5033ba2aee8445af8a12bbe47db5064bf263d97262936c9c8478325beb160 -->
 ## 先读取相关规范
 
 - 涉及完整表、字段、菜单和权限交付时，读取 `../microi-system-delivery/SKILL.md`。
@@ -45,7 +45,7 @@ Microi.Vision 是可信 .NET 宿主中的最小视觉原子层，只负责：
 | `platform-vision-custom-hook` | `CreateIfMissing` | 租户自己的低敏业务扩展，官方升级永不覆盖 |
 | `microi-vision/workbench` | MicroService | 图片、摄像头帧、连续模式、来源阶段、最近记录、纠错与样本录入 |
 
-详细数据、状态、协议和验收规范见 [architecture-and-acceptance.md](references/architecture-and-acceptance.md)。
+详细数据、状态、协议和验收规范见 [architecture-and-acceptance.md](references/architecture-and-acceptance.md)；巡检、中继、可信媒体与公开试用组件见 [视频参考](references/video-timeline.md#公开试用与登录时间轴隔离)。
 
 ## 数据库优先，AI 异步回退
 
@@ -173,6 +173,9 @@ FP16/量化候选必须与原精度逐图比较人数、框坐标和输出有效
 - 对象/样本通过runtime保护模板和私有存储入库；未知建未命名人员，模糊区不乱合并也不反复建对象，后续名称取权威subject.Name。每帧最多新增1张、公平轮转，每人最多3张且间隔至少30秒；256帧有界ledger记录零新增与成功回执，同帧改包拒绝。当前读与真实双并发验收须在实际提供商执行；当前自动归档仅MySQL验证，其它提供商在上传前失败关闭。
 - Capture使用独立事务；v1.9.6起仅可信runtime明确分类为Operational的图库存储故障返回captureError并保留已验签人员观测，Rejected、签名/身份拒绝、未知分类及网络超时仍失败。失败上传只能补偿本次自有私有路径；数据库事务不等于对象存储原子回滚。普通结果仅gallerySubjectId/gallerySubjectName/samplesAdded，不返回图片、模板或私有路径；runtime/monitor/relay关闭请求正文日志。
 - Bootstrap的CanCaptureFaces来自当前租户授权与管理员权限，前端开关仅在true时有效。v1.9.7的ExampleVideos仅向已登录的同租户查看者只读共享当前默认策略ExampleVideosJson中管理员明确配置且Ready的白名单，节点只接受relay权威签发的ReadOnlyExampleAssetIds，观测owner/session仍绑定查看者；非示例媒体、上传/删除及人脸样本和模板不随之开放，用户明确授权的原片可通过独立BackupPublic流程公有发布，不开放图库或匿名识别；桌面显著提供示例入口，手机初始仍camera。官方包DataSelections只保留非空分类种子，不导出profile/AutoCaptureFaces/ExampleVideosJson/CaptureReceiptsJson及任何客户样本或录像。
+- 匿名试用须唯一默认profile显式`EnablePublicTrial=1`（默认0），仅独立Managed `platform-vision-public-trial`的有界公开示例/临时帧；不回退为匿名、不开放私有媒体/身份/图库，票据不替代DiyToken。协议、限额、真实排空及Candidate/Unknown边界见[视频参考](references/video-timeline.md#公开试用与登录时间轴隔离)。
+- FileServerBak `BackupPublic`只复用授权并已校验的对象，分别冻结母片/播放件/原生像素/展示与送检帧的质量；下载、播放和准确率分别验收，不为修页面重复上传或降清晰度。详见[来源与有界计算](references/video-timeline.md#来源与有界计算)。
+- 正式浏览器Origin须精确进入节点CORS并核真实响应；长期组合以单一持久Compose管理，完整保护挂载/资源/其它服务并按实际镜像回滚。宝塔路径和诊断步骤见[正式来源与持久编排](references/video-timeline.md#正式来源与持久编排)。
 - 行为使用POST `/behavior-jobs`、GET/DELETE `/behavior-jobs/{32位小写hex}`，单并发、2秒轮询、有界600秒生命周期；暂停/切源/卸载取消所属旧节点任务。Queued/Running/Completed/Failed/Cancelled/Expired分别呈现。Completed必须核对原session/sequence/time与签名，来源错配拒绝。
 - 安全帽/手机使用/拍摄当前进入candidateEvents，标Candidate/Unvalidated/需复核、原帧时间和模型摘要，formalBehaviorCount保持0；不能靠节点自报validated升级正式违规。完成无候选也不构成90%通过；模型未配不发无效任务。正式门禁、候选演示与专用模型研究分开报告。
 - UI以视频、紧凑工具栏与六指标为核心，历史/候选明细用抽屉或内部滚动，不堆叠长页。明暗/安全区/320宽/手机前后切换继续验收；不为科幻效果牺牲未知提示或添加高耗持续动画。

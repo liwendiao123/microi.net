@@ -7,10 +7,56 @@
 ## 来源与有界计算
 
 - 正式示例播放文件属于租户明确授权的 FileServerBak 公开对象；浏览器播放零起点 H264 MP4。H265 原片另行保管，不能将原片可下载当作浏览器可解码。节点 `/data` 仅是有界计算缓存，不长期复制整片或把临时媒体目录当正式对象存储。
+- `BackupPublic`公开下载须有素材授权；已校验的备份对象不因页面Failed to fetch而重新上传或换低清副本。原件、转码播放件、原生解码像素、展示JPEG和浏览器送检帧分别记录字节/摘要与尺寸，转码说明保留来源/编码/PTS起点，缩图再放大不算恢复原片质量。播放验TLS、MIME、HEAD大小、Range206/Content-Range及正式Origin的CORS，不用对象可下代替精度验收。
 - 管理员通过 `platform-vision-media.RegisterObject`，从 `V8.Method.GetCompletedPublicUploadProof` 获取 Completed、公有回读通过的对象Id、存储绑定、完整SHA、大小和私有上传manifest分块SHA。URL和块摘要不能来自浏览器自行声明。目录、游标与逐帧投影分别用固定域封存。
 - 节点只在固定API、当前DiyToken及 `VisionMediaGrant/1` 专用签名请求通过后使用 `VisionRemoteObject/1` 授权；绑定tenant/owner/object/session/generation/sequence/rules/model。首版 `timelineTransport=direct`，不经中继转运用户Token。
 - Range固定HTTPS来源与规范ASCII路径；校验全公网DNS、TLS主机并固定连接IP，无重定向/任意URL。服务器可信1MiB或16MiB块逐块验SHA，32MiB缓存、64MiB作业总读取预算；失败保持明确错误，不能静默下载全片。
 - 既有FFmpeg只访问本进程127.0.0.1随机路径桥；限定mov/dref关闭，桥无公开端口、无Docker服务、无任意代理。取消必须等待本次原生操作退出才释放共享推理锁，finally关闭本次桥与进程。
+
+正式页面Origin与已登记节点地址是两个配置边界。节点`origins`须精确包含地址栏的协议/主机/端口，验证OPTIONS和实际响应；另一个API别名或静态预览通过不算正式入口通过。普通capabilities继续鉴权，CORS不是匿名授权；匿名试用另需默认关闭、显式启用的独立Managed入口及专用限额票据，不能作为登录或节点故障时的自动回退。
+
+### 公开试用与登录时间轴隔离
+
+`platform-vision-public-trial`的`Bootstrap/Open/Frame/Read/Cancel/Close`不建立用户或DiyToken，
+每次重读唯一启用默认profile的`EnablePublicTrial=1`（默认0）。公开Example同时核当前
+ExampleVideosJson白名单、Ready/IsExample、RegistrySeal与FileServerBak规范路径；撤销即时生效。
+Camera只传临时JPEG，不能从参数指定任意媒体URL。普通Grant/AcceptFrame/身份/图库仍要求登录。
+安装包不含启用值或客户素材。Read/Cancel/Close只限本票；正文日志关闭，不建账号，不开放私有录像、上传管理、身份/人脸模板、图库、样本、考勤和正式告警。
+
+平台与节点`POST /public-trial`采用独立的`VisionPublicTrialRequest/1`请求和
+`VisionPublicTrialResult/1`响应域，绑定tenant/session/requestId/短效时刻及payload；
+HMAC密钥不出可信后端。浏览器票据5分钟，绑定IP摘要/profile/session/source；每票30帧，
+最短2秒、JPEG≤512KiB/长边≤640，每IP6次Open/10分钟、租户120帧/10分钟，匿名native单在途。
+每票最多1次独立手机证据下的1B复核；帽子仍走专用CPU，缺证据/故障保持Unknown。
+
+P1/P2为当帧重新枚举的匿名人员标签，不表示跨帧稳定跟随或身份。浏览器逐帧核
+会话/source/generation/sequence/PTS及实际送检Base64摘要，只将候选画在同张JPEG上。
+结果只含匿名人员位置与分项候选，`assurance=Candidate/accuracyValidated=false/formalBehaviorCount=0`，
+不写正式时间轴统计、媒体库、身份、样本或图库。取消撤销发布，原生完成前不释放唯一槽；
+关闭、过期和离页均须记录清理结果，不能把Cancel响应当native已停。票据/图片/签名不进URL、
+普通日志或长期证据。浏览器原片播放、640送检采样与原生帧显示是不同通路，不能互作精度证明。
+
+以下新增组件均为Managed，完整登录与公开试用各守自己的授权边界：
+
+| 组件 | 策略 | 职责 |
+|---|---|---|
+| `platform-vision-monitor` | `Managed` | 授权巡检会话、人员准入、时间轴复核与报告 |
+| `platform-vision-edge-relay` | `Managed` | 当前用户与租户的受限节点中继能力 |
+| `platform-vision-edge-media` | `Managed` | 受限中继媒体与分片读取 |
+| `platform-vision-media` | `Managed` | 可信录像对象、租约、原时刻窗口与封印回读 |
+| `platform-vision-public-trial` | `Managed` | 默认关闭的受限匿名示例/相机试用，与登录业务隔离 |
+
+### 正式来源与持久编排
+
+正式页面的浏览器 Origin 必须精确进入节点 `origins`；登记公开节点地址不自动完成 CORS。
+别名 API、本地或服务器预览通过不能代替正式入口，须同时核预检与实际响应的 CORS、TLS、
+身份和分项能力。命令行200而浏览器Failed to fetch时先查这些边界，不重装模型或把连接异常
+当未配置；日志只留origin/path与安全状态，Token、完整Header和签名query不落档。
+
+长期运行组合保持一份持久Compose事实源，固定实际镜像、限额、模型只读挂载及私网服务名。
+宝塔文件缺失先核项目登记的绝对路径、文件名与相对挂载解析，不在错误目录另建空编排。
+迁移保留raw inspect并比较完整实际Mounts语义，不以Binds表示或数组顺序差异替代实际差异；
+回滚恢复原配置和运行镜像组合，历史base指向旧镜像时必须包含正确overlay。不要启停无关服务。
 
 ## 原时刻与展示
 
