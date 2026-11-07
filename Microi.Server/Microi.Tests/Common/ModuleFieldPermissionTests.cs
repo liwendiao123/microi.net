@@ -43,4 +43,37 @@ public sealed class ModuleFieldPermissionTests
     }
     [Theory][InlineData("not-json")][InlineData("{\"Version\":2,\"Enabled\":true,\"Rules\":[]}")][InlineData("{\"Version\":1,\"Enabled\":true,\"Rules\":[{\"Fields\":[{\"Name\":\"X\",\"Visible\":1}]}]}")]
     public void MalformedPoliciesNeverBecomeAnImplicitGrant(string json) => Assert.ThrowsAny<Exception>(()=>ModuleFieldPermission.Resolve(json,Principal()));
+
+    [Theory]
+    [InlineData(null)] [InlineData("")] [InlineData("  \r\n")] [InlineData("null")] [InlineData(" \r\nnull ")] [InlineData("{}")]
+    public void MissingLegacyPolicyIsAcceptedAtBothWriteAndReadBoundaries(string? json)
+    {
+        ModuleFieldPermission.Validate(json!);
+        var policy = ModuleFieldPermission.Resolve(json!, Principal());
+        Assert.True(policy.Visible("Name"));
+        Assert.True(policy.Editable("Name"));
+        Assert.False(policy.Restricted);
+        var row = new JObject { ["Url"] = "/mic-job", ["FieldPermissions"] = json == null ? JValue.CreateNull() : new JValue(json) };
+        SysMenuConfigurationNormalizer.NormalizeNotShowFieldsForWrite("sys_menu", row);
+        Assert.Equal("/mic-job", (string?)row["Url"]);
+    }
+
+    [Theory]
+    [InlineData("[]")] [InlineData("[null]")] [InlineData("true")] [InlineData("0")] [InlineData("\"null\"")] [InlineData("\"\"")] [InlineData("{broken")]
+    public void NonObjectPolicyNeverDisablesValidationOrGrantsAccess(string json)
+    {
+        Assert.Throws<InvalidOperationException>(() => ModuleFieldPermission.Validate(json));
+        Assert.Throws<InvalidOperationException>(() => ModuleFieldPermission.Resolve(json, Principal()));
+        var row = new JObject { ["FieldPermissions"] = json };
+        Assert.Throws<InvalidOperationException>(() => SysMenuConfigurationNormalizer.NormalizeNotShowFieldsForWrite("sys_menu", row));
+    }
+
+    [Fact]
+    public void NativeJsonObjectPolicyRetainsDenyAtMenuWriteAndRuntimeRead()
+    {
+        var config = JObject.Parse(Config("Users", "user", false, false));
+        var row = new JObject { ["FieldPermissions"] = config };
+        SysMenuConfigurationNormalizer.NormalizeNotShowFieldsForWrite("SYS_MENU", row);
+        Assert.False(ModuleFieldPermission.Resolve(row["FieldPermissions"]!.ToString(), Principal()).Visible("Secret"));
+    }
 }

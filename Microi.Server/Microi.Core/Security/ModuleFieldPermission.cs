@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -28,9 +29,9 @@ namespace Microi.net
         public static ModuleFieldPermission Resolve(string json, FormEngineAuthorizationSnapshot principal)
         {
             var policy = new ModuleFieldPermission();
-            if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return policy;
-            Validate(json);
-            var config = JObject.Parse(json);
+            var config = ParseConfiguration(json);
+            if (config == null) return policy;
+            ValidateConfiguration(config);
             if (config["Enabled"]?.Value<bool>() != true) return policy;
             if (config["Version"]?.Value<int>() != 1) throw new InvalidOperationException("字段权限协议版本不支持。");
             policy.DefaultVisible = config["DefaultVisible"]?.Value<bool>() ?? true;
@@ -57,9 +58,25 @@ namespace Microi.net
         }
         public static void Validate(string json)
         {
-            if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return;
+            var config = ParseConfiguration(json);
+            if (config != null) ValidateConfiguration(config);
+        }
+        /// <summary>写入与鉴权读取共享同一根类型边界，历史空值不等于损坏的权限对象。</summary>
+        private static JObject ParseConfiguration(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
             if (json.Length > 1024 * 1024) throw new InvalidOperationException("字段权限配置超出大小限制。");
-            var config = JObject.Parse(json);
+            JToken token;
+            try { token = JToken.Parse(json); }
+            catch (JsonException error) { throw new InvalidOperationException("字段权限配置必须为 JSON 对象或空值。", error); }
+            // 可选菜单元数据经商城序列化后会将数据库 NULL 传为 JSON null；仅该空根兼容为未配置。
+            // 非空数组/标量/畸形 JSON 仍拒绝，不能以容错为由静默取消已有权限。
+            if (token.Type == JTokenType.Null) return null;
+            if (!(token is JObject config)) throw new InvalidOperationException("字段权限配置必须为 JSON 对象或空值。");
+            return config;
+        }
+        private static void ValidateConfiguration(JObject config)
+        {
             foreach (var key in new[] { "Enabled", "DefaultVisible", "DefaultEditable" })
                 if (config[key] != null && config[key].Type != JTokenType.Boolean) throw new InvalidOperationException("字段权限开关必须为布尔值。");
             if (config["Enabled"]?.Value<bool>() != true) return;
