@@ -10,12 +10,12 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: ai_app_publish_store
- * Version: v2.1.2
+ * Version: v2.1.3
  * Function:
  * - 应用源码、运行与正式安装包发布。已提交V3运行资产按当前租户、应用、版本与请求指纹验证对象身份，私有HDFS不足时使用固定平台稳定地址，并校验实际字节大小和SHA256。
  * - 组合运行应用从源权威记录携带严格IsPublic/IsApprove标记，拒绝请求覆盖与无效类型；保留历史公开兼容和源码独立授权。
  * - RuntimeAssetsOnly 显式交付编译运行资产，禁止平台结构、资源代码及源码泄入游戏安装包；旧调用保持兼容。
- * - 相同受管源码、策略与所有权的重复发布保留已发布基线，避免接口更新后资源快照摘要漂移。
+ * - 相同受管源码、策略与所有权的重复发布保留有效基线；有完整资源快照证明的现代包也保留基线缺失状态，旧包或无效基线仍从实际旧源码建立。
  */
 
 /* SPARSE_TABLE_SELECTION_V1：只接受固定元数据Id；不接任意表定义、DDL或包正文覆盖。
@@ -1248,6 +1248,28 @@ function normalizeSha256Hashes(value) {
   }
   return result;
 }
+/* 已由 readStoredPackage 校验的包，仍需重算其现代资源快照，才能保留有意缺失的基线。 */
+function hasPublishedResourceSnapshot(packageModel) {
+  try {
+    var info = parseObject(packageModel.PackageInfo, {});
+    var snapshot = parseObject(packageModel.ResourceSnapshot, {});
+    var policies = parseObject(packageModel.ResourcePolicies, {});
+    var hash = text(info.ResourceSnapshotHash).toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(hash)
+        || snapshot.Schema !== RESOURCE_SNAPSHOT_SCHEMA
+        || snapshot.SchemaVersion !== RESOURCE_SNAPSHOT_SCHEMA_VERSION
+        || snapshot.HashAlgorithm !== 'SHA256'
+        || text(snapshot.Hash).toLowerCase() !== hash
+        || policies.SchemaVersion !== 1 || !policies.ApiEngines) return false;
+    // PackageInfo.AppId 是持久化包的 AppKey；不用当前数据库行 Id 猜测映射。
+    var receipt = createResourceSnapshotReceipt(
+      text(info.AppId), info.AppVersion || info.Version, null, packageModel, policies
+    );
+    return receipt.ResourceSnapshotHash === hash;
+  } catch (error) {
+    return false;
+  }
+}
 function buildApiEngineResourcePolicies(engines, requestedPolicies, existingStore, publicationContext) {
   var rows = toArray(engines);
   if (rows.length === 0) return null;
@@ -1257,6 +1279,7 @@ function buildApiEngineResourcePolicies(engines, requestedPolicies, existingStor
   var previousEngines = apiEngineMap(previousPackage.SysApiEngines);
   var previousRoot = parseObject(previousPackage.ResourcePolicies, {});
   var previousPolicies = parseObject(previousRoot.ApiEngines, {});
+  var previousSnapshotProven = null;
   // OFFICIAL_PLATFORM_API_ENGINE_OWNERSHIP_V1: official Platform packages publish
   // shared managed engines as platform-owned resources. Explicit caller ownership
   // remains authoritative, and tenant hooks stay CreateIfMissing/Tenant.
@@ -1295,14 +1318,21 @@ function buildApiEngineResourcePolicies(engines, requestedPolicies, existingStor
       // for identical source/policy/ownership. Recomputing it from the just-published
       // engine changes ResourceSnapshotHash on a retry after a successful upgrade.
       var previousBaseHash = text(previousPolicy.BaseHash).toLowerCase();
-      var preservePublishedBase = previousEngine
+      var identicalPublishedDefinition = previousEngine
         && text(previousEngine.ApiV8Code) === text(engine.ApiV8Code)
         && text(previousPolicy.UpgradePolicy || previousPolicy.Policy || 'Managed') === 'Managed'
-        && text(previousPolicy.Ownership || 'Application') === ownership
+        && text(previousPolicy.Ownership || 'Application') === ownership;
+      var preservePublishedBase = identicalPublishedDefinition
         && /^[a-f0-9]{64}$/.test(previousBaseHash);
+      var preservePublishedMissingBase = false;
+      if (identicalPublishedDefinition
+          && !Object.prototype.hasOwnProperty.call(previousPolicy, 'BaseHash')) {
+        if (previousSnapshotProven === null) previousSnapshotProven = hasPublishedResourceSnapshot(previousPackage);
+        preservePublishedMissingBase = previousSnapshotProven;
+      }
       var baseHash = preservePublishedBase
         ? previousBaseHash
-        : previousEngine
+        : preservePublishedMissingBase ? '' : previousEngine
           ? sha256Hex(text(previousEngine.ApiV8Code))
           : text(source.BaseHash).toLowerCase();
       if (baseHash) entry.BaseHash = baseHash;
