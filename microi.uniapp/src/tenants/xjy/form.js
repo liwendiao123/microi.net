@@ -2394,6 +2394,9 @@ export function getFieldPresentation(context, field) {
   if (isAfterSalesForm(context)) {
     const name = String(field?.Name || '').toLowerCase()
     const adding = context.mode === 'Add' && !context.rowId
+    if (['genjinsj', 'xiacigjrq'].includes(name)) {
+      return { visible: !adding && (context.form.Leixing === '回访' || Number(context.form.LeixingZ) === 7) }
+    }
     // 与服务人员使用相同的姓名选择方式；ID 永远是隐藏关联值，不能在详情里直接显示。
     if (name === 'houxufzrid') return { visible: false, readonly: true }
     if (name === 'houxufzr') return { visible: true, readonly: !adding }
@@ -2572,6 +2575,15 @@ export function getFieldActions(context, field) {
   if (!field) return []
   const name = String(field.Name || '').toLowerCase()
   const label = String(field.Label || '').trim()
+  // 客户名称只是快照，跳转只使用当前表单保存的关联 Id，避免同名客户串单。
+  const customerField = isContactForm(context)
+    ? fieldName(context, CONTACT_FIELDS.customerName, '所属客户')
+    : isPrimaryFollowupForm(context) ? fieldName(context, FOLLOWUP_FIELDS.targetName, '拜访对象') : ''
+  if (customerField && name === customerField.toLowerCase() &&
+    (!isPrimaryFollowupForm(context) || !context.form.BaifangDXLX || context.form.BaifangDXLX === '客户')) {
+    return [{ key: 'xjy-related-customer-detail', label: '查看客户详情', position: 'label',
+      disabled: !String(context.form.KehuID || '').trim() }]
+  }
   if (isInstallationPositionForm(context) && isReusedInstallationPosition(context.form) && name === 'yulansbxq') {
     return [{ key: 'xjy-renewal-device-detail', label: '查看沿用设备', icon: '▤', disabled: !context.form.ReuseKehuSBID }]
   }
@@ -2651,6 +2663,23 @@ export function getFieldActions(context, field) {
 }
 
 export async function runFieldAction(context, field, action) {
+  if (action?.key === 'xjy-related-customer-detail') {
+    const customerId = String(context.form.KehuID || '').trim()
+    if (!customerId || (isPrimaryFollowupForm(context) && context.form.BaifangDXLX && context.form.BaifangDXLX !== '客户')) {
+      throw new Error('请先选择已建档的客户')
+    }
+    const menu = await findMenu(['客户管理', '客户列表', '我的客户'], CUSTOMER_TABLE)
+    if (!menu?.Id) throw new Error('当前账号没有客户查看权限')
+    // 与客户列表复用同一业务详情页，统计面板、合同汇总和底部操作由原页面统一加载。
+    await new Promise((resolve, reject) => {
+      uni.navigateTo({
+        url: `/pages/business/detail?key=customers&id=${encodeURIComponent(customerId)}&menuId=${encodeURIComponent(menu.Id)}`,
+        success: resolve,
+        fail: () => reject(new Error('客户详情页面打开失败，请重试'))
+      })
+    })
+    return { handled: true }
+  }
   if (action?.key === 'xjy-renewal-device-detail') {
     const id = context.form.ReuseKehuSBID
     if (!id || !isReusedInstallationPosition(context.form)) throw new Error('沿用设备信息不完整，请重新打开点位')

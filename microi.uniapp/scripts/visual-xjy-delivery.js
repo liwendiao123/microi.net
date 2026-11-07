@@ -524,6 +524,13 @@ function visualTable(tableKey) {
 function visualFields(tableKey) {
   const table = visualTable(tableKey);
   const normalized = String(table.Name || '').toLowerCase();
+  if (normalized === 'diy_genjinjl' || normalized === 'diy_lianxir') {
+    const definitions = normalized === 'diy_genjinjl'
+      ? [['BaifangDXLX', '拜访对象类型'], ['KehuMC', '拜访对象'], ['GenjinJL', '跟进记录'], ['GenjinFS', '跟进方式']]
+      : [['Xingming', '姓名'], ['SuoshuKH', '所属客户']];
+    return [...definitions.map(([Name, Label], index) => ({ Id: `visual-${Name}`, Name, Label, Component: 'Text', Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}' })),
+      { Id: 'visual-customer-id', Name: 'KehuID', Label: '客户Id', Component: 'Text', Visible: 0, AppVisible: 0, Config: '{}' }];
+  }
   if (normalized === 'diy_shouhousp') return ['JieguoTP', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP', 'ShipinSC'].map(Name => ({
     Id: `visual-service-photo-${Name}`, Name, Label: Name, Component: 'ImgUpload', Visible: 1, AppVisible: 1, Config: '{}'
   }));
@@ -985,6 +992,14 @@ const targets = [
     required: ['.task-band', '.upload-panel', '.bottom-bar']
   },
   {
+    name: 'followup-customer-detail', route: '/#/pages/native-form/index?table=Diy_GenjinJL&id=visit-001&mode=View', selector: '.native-form-page .tenant-field-label-action',
+    required: ['.visit-target-fields__heading--actions .tenant-field-label-action'], expectedText: ['查看客户详情', '拜访对象'], relatedCustomerDetail: true
+  },
+  {
+    name: 'contact-customer-detail', route: '/#/pages/native-form/index?table=Diy_LianxiR&id=contact-001&mode=View', selector: '.native-form-page .tenant-field-label-action',
+    required: ['.form-field__label .tenant-field-label-action'], expectedText: ['查看客户详情', '所属客户'], relatedCustomerDetail: true
+  },
+  {
     name: 'watermark-camera', route: '/#/pages/native/watermark-camera?customer=滨江区实验学校&address=江南大道88号', selector: '.camera-page',
     required: ['.camera-fallback', '.watermark-preview', '.camera-controls']
   },
@@ -993,7 +1008,7 @@ const targets = [
     required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
   },
   {
-    name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-picker', selectorAfterClick: '.feedback-page',
+    name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-radio', selectorAfterClick: '.feedback-page',
     required: ['.summary-band', '.follow-type-picker', '.bottom-bar'], expectedText: ['回访信息', '电话'],
     forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
   },
@@ -1502,6 +1517,10 @@ function buildMockResponse(request) {
       ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
     } };
     return { Code: 1, Data: taskDetail };
+  }
+  if (lowerUrl.includes('getformdata') && ['diy_genjinjl', 'diy_lianxir'].includes(String(table).toLowerCase())) {
+    return { Code: 1, Data: { Id: body.Id, KehuID: 'customer-001', SuoshuKH: customerDetail.KehuMC, Xingming: '李老师',
+      BaifangDXLX: '客户', KehuMC: customerDetail.KehuMC, BaifangDX: customerDetail.KehuMC, GenjinJL: '确认客户设备使用情况与后续服务计划。', GenjinFS: '电话' } };
   }
   if (lowerUrl.includes('getformdata') && String(table).toLowerCase() === 'diy_dingdansp') {
     return { Code: 1, Data: { Id: 'order-product-001', ShangpinID: 'product-001' } };
@@ -2819,23 +2838,18 @@ async function main() {
         }
         if (target.feedbackVisit) {
           const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
-            const picker = document.querySelector('.follow-type-picker');
-            let component = picker?.__vueParentComponent;
+            const radio = document.querySelector('.follow-type-radio');
+            let component = radio?.__vueParentComponent;
             while (component && !component.proxy?.selectFollowType) component = component.parent;
             const page = component?.proxy;
-            picker?.scrollIntoView({ block: 'center', behavior: 'instant' });
-            return { options: page?.followTypeOptions?.map(item => item.Value), selected: page?.selectedFollowType?.Key };
+            radio?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { options: [...radio.querySelectorAll('.native-control__option')].map(item => item.innerText.trim()), selected: page?.selectedFollowType?.Key, active: radio.querySelector('.native-control__option.active')?.innerText.trim() };
           })()`, returnByValue: true });
-          if (JSON.stringify(state.result.value?.options) !== JSON.stringify(['线下','电话','微信','其它']) || state.result.value.selected !== '1') fail(`回访下拉选项或回显错误: ${JSON.stringify(state.result.value)}`);
-          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.follow-type-picker').click()` });
-          await waitForSelector(cdp, '.uni-picker-container');
-          await delay(350);
-          const pickerState = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-container')?.innerText`, returnByValue: true });
-          if (!['线下','电话','微信','其它'].every(value => pickerState.result.value?.includes(value))) fail('跟进方式下拉面板缺少平台选项');
-          const pickerShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-          fs.writeFileSync(path.join(outputRoot, `task-feedback-visit-picker-${viewport.name}.png`), Buffer.from(pickerShot.data, 'base64'));
-          await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.uni-picker-action-confirm').click()` });
-          await waitForExpression(cdp, `document.querySelector('.follow-type-value')?.innerText.includes('电话')`);
+          if (JSON.stringify(state.result.value?.options) !== JSON.stringify(['线下','电话','微信','其它']) || state.result.value.selected !== '1' || state.result.value.active !== '电话') fail(`回访单选选项或回显错误: ${JSON.stringify(state.result.value)}`);
+          for (const label of ['微信', '电话']) {
+            await cdp.send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.follow-type-radio .native-control__option')].find(item => item.innerText.trim() === ${JSON.stringify(label)}).click()` });
+            await waitForExpression(cdp, `document.querySelector('.follow-type-radio .native-control__option.active')?.innerText.trim() === ${JSON.stringify(label)}`);
+          }
         }
         if (target.taskDeviceForm) {
           const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
@@ -2961,6 +2975,20 @@ async function main() {
         if (!layout || !layout.ok) fail(`Layout check failed for ${target.name} at ${viewport.name}: ${JSON.stringify(layout)}`);
         if (unexpectedBrowserErrors.length) fail(`Browser error for ${target.name} at ${viewport.name}: ${JSON.stringify(unexpectedBrowserErrors)}`);
         if (fileSize < 12000 || layout.bodyTextLength < 20) fail(`Screenshot appears blank for ${target.name} at ${viewport.name}.`);
+        if (target.relatedCustomerDetail) {
+          const geometry = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const action = [...document.querySelectorAll('.tenant-field-label-action')].find(item => item.innerText.includes('查看客户详情'));
+            const heading = action?.closest('.form-field__label, .visit-target-fields__heading');
+            const label = heading?.querySelector('.form-field__label-copy') || heading?.querySelector('text, uni-text');
+            const rect = action?.getBoundingClientRect(), left = label?.getBoundingClientRect();
+            return rect && left ? { height: rect.height, gap: rect.left-left.right, disabled: action.classList.contains('tenant-field-label-action--disabled') } : null;
+          })()`, returnByValue: true });
+          if (!geometry.result.value || geometry.result.value.disabled || geometry.result.value.height > 32 || geometry.result.value.gap < 6) fail(`客户详情按钮尺寸/间距异常: ${JSON.stringify(geometry.result.value)}`);
+          await cdp.send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.tenant-field-label-action')].find(item => item.innerText.includes('查看客户详情')).click()` });
+          await waitForExpression(cdp, `location.hash.includes('/pages/business/detail?') && location.hash.includes('key=customers') && location.hash.includes('id=customer-001')`);
+          await waitForSelector(cdp, '.detail-page .hero-band .metric-row');
+          await waitForSelector(cdp, '.detail-page .contract-totals');
+        }
         console.log(`PASS ${target.name} ${viewport.name} -> ${screenshotPath}`);
         if (target.name === 'proposal-pdf') await proposalPdfVisual.inspect(cdp, mockRequestLog, waitForExpression);
         if (renewalFlow && !renewalFlow.committed) {

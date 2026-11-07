@@ -1,3 +1,5 @@
+import { readDetailPhoneBindings } from './detail-contact-phone.mjs'
+
 const SCENES = ['Detail', 'Edit', 'List', 'Card']
 const DEVICES = ['PC', 'Mobile', 'All']
 const ACTION_TYPES = [
@@ -571,7 +573,9 @@ export function buildRenderManifest(menu, options = {}) {
   if (!menu || typeof menu !== 'object') return null
   const schema = extractViewSchema(menu)
   const view = selectViewDefinition(menu, options)
-  if (!view) return null
+  const mobileDetail = canonical(options.scene, SCENES) === 'Detail' && canonical(options.device, DEVICES) === 'Mobile'
+  const phoneBindings = mobileDetail ? readDetailPhoneBindings(menu.ViewSchema) : []
+  if (!view && !phoneBindings.length) return null
   const manifest = {
     SchemaVersion: schema.SchemaVersion,
     ConfigVersion: schema.ConfigVersion,
@@ -584,11 +588,11 @@ export function buildRenderManifest(menu, options = {}) {
       UpdateTime: cleanString(menu.UpdateTime, 50)
     },
     Context: {
-      Scene: view.Scene,
+      Scene: view ? view.Scene : 'Detail',
       Device: canonical(options.device, DEVICES, 'All')
     },
     View: view,
-    Actions: view.Layout.Actions,
+    Actions: view ? view.Layout.Actions : [],
     Legacy: {
       MobileListFields: legacyValue(menu, 'MobileListFields'),
       CardTitleTagFields: legacyValue(menu, 'CardTitleTagFields'),
@@ -599,6 +603,8 @@ export function buildRenderManifest(menu, options = {}) {
       DefaultOrderBy: legacyValue(menu, 'DefaultOrderBy')
     }
   }
+  // 手机详情字段组合独立于自定义表单视图；不改变视图选择、PC、编辑或列表的既有路径。
+  if (phoneBindings.length) manifest.MobileDetail = { PhoneBindings: phoneBindings }
   manifest.ManifestVersion = `${schema.ConfigVersion}-${hashText(JSON.stringify(stableObject(manifest)))}`
   return manifest
 }

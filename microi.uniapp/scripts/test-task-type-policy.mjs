@@ -27,18 +27,27 @@ test('小程序任务详情 Vue 模板可编译', () => {
 function runFinish(policy, taskPatch = {}) {
   const task = {
     Id: 'task-1', LeixingZ: 7, ZhuangtaiZ: 2, Zhuangtai: '待服务',
+    TenantId: 'tenant-1', KehuID: 'customer-1', ShouhouRYID: 'owner',
     PolicyOverrideEnabled: 0, MerchantAcceptanceOverride: 1,
     CustomerAcceptanceOverride: 1, EvaluationOverride: 1, ...taskPatch
   }
   let updated
   const v8 = {
-    Param: { Id: task.Id }, DbTrans: { Commit() {}, Rollback() {} },
+    Param: { Id: task.Id, Jieguo: '回访确认运行正常', GenjinFS: '电话', GenjinSJ: '2026-09-23 11:00:00' },
+    CurrentUser: { Id: 'owner', TenantId: 'tenant-1', Level: 1 },
+    DbTrans: { FromSql: () => ({ AddInParameter() { return this }, First: () => ({ Id: task.Id }) }) },
+    ApiEngine: { Run: () => ({ Code: 1, Data: {} }) },
     Action: { GetDateTimeNow: () => '2026-09-23 12:00:00' },
     Db: { FromSql: () => ({ AddInParameter() { return this }, First: () => null }) },
     FormEngine: {
-      GetFormData: (query) => {
+      GetFormData: (input) => {
+        const query = typeof input === 'string' ? { FormEngineKey: input } : input
         if (query.FormEngineKey === 'Diy_ShouhouDD') return { Code: 1, Data: task }
         if (query.FormEngineKey === 'Diy_ShouhouTypePolicy') return policy
+        if (query.FormEngineKey === 'Sys_BaseData') return { Code: 1, Data: { Key: '1', Value: '电话' } }
+        if (query.FormEngineKey === 'Diy_Kehu') return { Code: 1, Data: { Id: 'customer-1', KehuMC: '客户', TenantId: 'tenant-1' } }
+        if (query.FormEngineKey === 'Sys_User') return { Code: 1, Data: { Id: 'owner', Name: '负责人', TenantId: 'tenant-1', State: 1 } }
+        if (query.FormEngineKey === 'Diy_GenjinJL') return { Code: 2 }
         throw new Error(`unexpected table ${query.FormEngineKey}`)
       },
       UptFormData: (table, value) => { if (table === 'Diy_ShouhouDD') updated = value; return { Code: 1 } },

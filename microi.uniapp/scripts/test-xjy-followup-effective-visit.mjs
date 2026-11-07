@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { isReusedInstallationPosition } from '../src/tenants/xjy/order-renewal.mjs'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
   .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
@@ -12,6 +13,7 @@ const hooks = vm.runInNewContext(`${source}; exported`, {
   console,
   setTimeout,
   clearTimeout,
+  isReusedInstallationPosition,
   getUser: () => ({ Id: 'user-1', Name: '测试人员' }),
   followupApprovalDefaultValues: () => ({}),
   parseJson: (value, fallback) => {
