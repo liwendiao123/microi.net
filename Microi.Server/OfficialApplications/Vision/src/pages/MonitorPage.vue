@@ -445,7 +445,7 @@ async function togglePublicAccuracy(){
 if(publicMode){
  publicApi=createPublicTrialApi({apiBase:props.context.apiBase,tenant:props.context.osClient})
  publicCapture=createPublicMonitorCapture({encode:fileToBase64})
- publicController=createPublicMonitorController({api:publicApi,capture:(signal:AbortSignal)=>publicCapture.read(video.value,currentTime(),signal),clear:clearPublicPicture,
+ publicController=createPublicMonitorController({api:publicApi,capture:(signal:AbortSignal,sourceKind:'Example'|'Camera')=>publicCapture.read(video.value,currentTime(),signal,sourceKind),clear:clearPublicPicture,
   present:(frame:any,packet:any)=>{
    if(disposed)return
    if(source.value==='File'&&!publicAccurate.value&&!isPlaybackFrameCurrent(packet.sourceTime,currentTime())){clearPublicPicture();message.value='流畅预览中；当前画面没有同帧回执，人员与行为保持未知。';return}

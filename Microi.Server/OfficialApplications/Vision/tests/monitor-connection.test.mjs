@@ -84,9 +84,9 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
  return {state,requests,actions,storage,render(){return renderToString(vue.createSSRApp({setup:()=>state,render:renderModule.exports.render}))},mount(){for(const fn of mounted)fn()},close(){for(const fn of unmounted)fn();for(const id of timers)ownedClearTimeout(id);timers.clear();scope.stop()}}
 }
 
-function publicPage(){
+function publicPage(overrides={}){
  const calls=[],control=[];let hooks;
- const p=page({accessMode:'public-trial',mobile:false,publicApi:async action=>{calls.push(action);assert.equal(action,'Bootstrap');return {examples:[{id:'a'.repeat(32),name:'公开示例',url:'https://backup.example.invalid/video.mp4',duration:10}],capabilities:{personLocationsReady:true,helmetCandidateReady:true,behaviorModelConfigured:true}}},publicControllerAdapter:options=>{hooks=options;return {async start(s){control.push({action:'start',source:s});options.onState({status:'Ready',running:true,loading:false})},async stop(){control.push({action:'stop'});options.onState({status:'Paused',running:false,loading:false});options.clear()},async close(){control.push({action:'close'})}}}});
+ const p=page({accessMode:'public-trial',mobile:false,publicApi:async action=>{calls.push(action);assert.equal(action,'Bootstrap');return {examples:[{id:'a'.repeat(32),name:'公开示例',url:'https://backup.example.invalid/video.mp4',duration:10}],capabilities:{personLocationsReady:true,helmetCandidateReady:true,behaviorModelConfigured:true}}},publicControllerAdapter:options=>{hooks=options;return {async start(s){control.push({action:'start',source:s});options.onState({status:'Ready',running:true,loading:false})},async stop(){control.push({action:'stop'});options.onState({status:'Paused',running:false,loading:false});options.clear()},async close(){control.push({action:'close'})}}},...overrides});
  return {p,calls,control,get hooks(){return hooks}};
 }
 test('actual shared Monitor public mount/settings/private buttons make zero protected calls and keep six original metrics',async()=>{
@@ -94,6 +94,14 @@ test('actual shared Monitor public mount/settings/private buttons make zero prot
  try{p.mount();await flush();assert.deepEqual(f.calls,['Bootstrap']);assert.equal(p.actions.length,0);assert.equal(p.requests.length,0);p.state.settings.value=true;await flush();assert.deepEqual(f.calls,['Bootstrap']);
   await p.state.loadLibrary();await p.state.beginDrawing();assert(p.actions.every(a=>a.action==='Ui:login'));assert.equal(p.requests.length,0);
   const html=await p.render();assert.equal((html.match(/<video\b/g)||[]).length,1);assert.equal((html.match(/<article[^>]*class="[^"]*\bmetric\b/g)||[]).length,6);assert(!html.includes('trial-workspace'));assert(html.includes('公开试用不记录考勤'));assert.equal(p.state.stationPresence.value,'待判断');assert.equal(p.state.currentPeopleCount.value,null);
+ }finally{p.close();await flush()}
+});
+
+test('public Monitor passes the controller frozen source kind to capture without reading the current UI source',async()=>{
+ const kinds=[],f=publicPage({publicCaptureAdapter:()=>({async read(_video,_time,_signal,kind){kinds.push(kind);return null},close(){}})}),{p}=f;
+ try{
+  const signal=new AbortController().signal;await f.hooks.capture(signal,'Example');p.state.source.value='Camera';p.state.publicExampleId='f'.repeat(32);await f.hooks.capture(signal,'Example');await f.hooks.capture(signal,'Camera');
+  assert.deepEqual(kinds,['Example','Example','Camera']);assert.equal(p.actions.length,0);assert.equal(p.requests.length,0);
  }finally{p.close();await flush()}
 });
 test('actual public accurate playback pauses video, presents one exact JPEG, then seeks real PTS by 0.2 without canceling its own step',async()=>{

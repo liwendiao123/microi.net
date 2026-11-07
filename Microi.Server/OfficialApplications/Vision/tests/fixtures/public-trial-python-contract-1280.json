@@ -1,0 +1,224 @@
+{
+  "schema": "VisionPublicTrackingActualPythonContractFixture/1",
+  "modelInferenceExecuted": false,
+  "httpExecuted": false,
+  "syntheticClockUsed": true,
+  "realOpenCvKcfExecuted": true,
+  "detector": "Fixed fixture; no ORT session",
+  "dimensions": [
+    1280,
+    720
+  ],
+  "sourceKind": "Example",
+  "syntheticPixelResize": true,
+  "samples": [
+    {
+      "sequence": 1,
+      "sourceTime": 0.0,
+      "imageSha256": "20493340d37e46c64854809e6b78a44decd5110978e3c52466124b08cd6ecbec",
+      "nodeResult": {
+        "id": "e8107ecdb98abd9e6e7699cc8596810a",
+        "status": "Completed",
+        "session": "11111111111111111111111111111111",
+        "sequence": 1,
+        "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "generation": 1,
+        "sourceTime": 0.0,
+        "imageSha256": "20493340d37e46c64854809e6b78a44decd5110978e3c52466124b08cd6ecbec",
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "nativeDrained": true,
+        "result": {
+          "width": 1280,
+          "height": 720,
+          "valid": true,
+          "people": [
+            {
+              "id": "ebf17e216687e755b16e",
+              "trackId": "ebf17e216687e755b16e",
+              "box": {
+                "x": 0.3125,
+                "y": 0.3333333333333333,
+                "w": 0.1875,
+                "h": 0.4166666666666667
+              },
+              "score": 0.95,
+              "evidenceKind": "Detection",
+              "faceBox": {
+                "x": 0.34375,
+                "y": 0.375,
+                "w": 0.075,
+                "h": 0.1
+              },
+              "helmet": null,
+              "phoneUse": null,
+              "photographing": null
+            }
+          ],
+          "personModel": "yolox-s-coco-0.1.1rc0+current-person-v1",
+          "personModelSha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+          "helmetStatus": "Unknown",
+          "phoneStatus": "Unknown",
+          "phoneReason": "NoPhoneEvidence",
+          "faces": [
+            {
+              "trackId": "6429066ce3947ea1a1ef",
+              "box": {
+                "x": 0.34375,
+                "y": 0.375,
+                "w": 0.075,
+                "h": 0.1
+              },
+              "score": 0.98,
+              "evidenceKind": "Detection"
+            }
+          ],
+          "personCountKnown": true,
+          "faceCountKnown": true,
+          "tracking": {
+            "algorithm": "OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9",
+            "continuity": "Reanchored",
+            "labelScope": "CurrentFrameOnly",
+            "personCountKnown": true,
+            "faceCountKnown": true,
+            "personReason": "DetectionAnchor",
+            "faceReason": "DetectionAnchor",
+            "requiresDetection": false,
+            "personAnchor": true,
+            "faceAnchor": true,
+            "elapsedMs": 0
+          }
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "sourceTime": 0.2,
+      "imageSha256": "f9ed903b319e8af1229cff9b4c3e26bc9a602b1d0fbbe8e9f2054dbfa81d0973",
+      "nodeResult": {
+        "id": "003d952b1f063679a7e19b41e3d02172",
+        "status": "Completed",
+        "session": "11111111111111111111111111111111",
+        "sequence": 2,
+        "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "generation": 1,
+        "sourceTime": 0.2,
+        "imageSha256": "f9ed903b319e8af1229cff9b4c3e26bc9a602b1d0fbbe8e9f2054dbfa81d0973",
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "nativeDrained": true,
+        "result": {
+          "width": 1280,
+          "height": 720,
+          "valid": true,
+          "people": [
+            {
+              "id": "ebf17e216687e755b16e",
+              "trackId": "ebf17e216687e755b16e",
+              "box": {
+                "x": 0.321875,
+                "y": 0.3333333333333333,
+                "w": 0.1875,
+                "h": 0.4166666666666667
+              },
+              "score": 0.95,
+              "evidenceKind": "Detection",
+              "faceBox": {
+                "x": 0.353125,
+                "y": 0.375,
+                "w": 0.075,
+                "h": 0.1
+              },
+              "helmet": null,
+              "phoneUse": null,
+              "photographing": null
+            }
+          ],
+          "personModel": "yolox-s-coco-0.1.1rc0+current-person-v1",
+          "personModelSha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+          "helmetStatus": "Unknown",
+          "phoneStatus": "Unknown",
+          "phoneReason": "NoPhoneEvidence",
+          "faces": [
+            {
+              "trackId": "6429066ce3947ea1a1ef",
+              "box": {
+                "x": 0.353125,
+                "y": 0.375,
+                "w": 0.075,
+                "h": 0.1
+              },
+              "score": 0.98,
+              "evidenceKind": "Detection"
+            }
+          ],
+          "personCountKnown": true,
+          "faceCountKnown": true,
+          "tracking": {
+            "algorithm": "OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9",
+            "continuity": "Reanchored",
+            "labelScope": "SessionFrameTracking",
+            "personCountKnown": true,
+            "faceCountKnown": true,
+            "personReason": "DetectionAnchor",
+            "faceReason": "DetectionAnchor",
+            "requiresDetection": false,
+            "personAnchor": true,
+            "faceAnchor": true,
+            "elapsedMs": 0
+          }
+        }
+      }
+    },
+    {
+      "sequence": 3,
+      "sourceTime": 0.4,
+      "imageSha256": "b032800d07ad79757b5b42a82a3069ca6074cbc6e7be40fb2a7f9aa6642d5c3d",
+      "nodeResult": {
+        "id": "409de0c83862da1a272d4792cb1e9683",
+        "status": "Completed",
+        "session": "11111111111111111111111111111111",
+        "sequence": 3,
+        "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "generation": 1,
+        "sourceTime": 0.4,
+        "imageSha256": "b032800d07ad79757b5b42a82a3069ca6074cbc6e7be40fb2a7f9aa6642d5c3d",
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "nativeDrained": true,
+        "result": {
+          "width": 1280,
+          "height": 720,
+          "valid": false,
+          "people": [],
+          "personModel": "yolox-s-coco-0.1.1rc0+current-person-v1",
+          "personModelSha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+          "helmetStatus": "Unknown",
+          "phoneStatus": "Unknown",
+          "phoneReason": "PhoneEvidenceUnavailable",
+          "faces": [],
+          "personCountKnown": false,
+          "faceCountKnown": false,
+          "tracking": {
+            "algorithm": "OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9",
+            "continuity": "Unknown",
+            "labelScope": "CurrentFrameOnly",
+            "personCountKnown": false,
+            "faceCountKnown": false,
+            "personReason": "UnusableImage",
+            "faceReason": "UnusableImage",
+            "requiresDetection": true,
+            "personAnchor": false,
+            "faceAnchor": false,
+            "elapsedMs": 0
+          }
+        }
+      }
+    }
+  ],
+  "actualDetectorCalls": 2,
+  "closedScopeDrained": true
+}
