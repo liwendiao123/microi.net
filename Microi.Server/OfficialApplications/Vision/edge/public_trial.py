@@ -96,8 +96,7 @@ class PublicTrialService:
              and located.get('time') == job['time'] and located.get('imageSha256') == job['imageSha256']
              and type(located.get('valid')) is bool
              and all(type(located.get(k)) is bool for k in ('personCountKnown','faceCountKnown','requiresDetection','personAnchor','faceAnchor'))
-             and all(type(located.get(k)) is int and 16<=located[k]<=1280 and located[k]==job[k] for k in ('width','height'))
-             and located['width']*located['height']<=1280*720
+             and all(type(located.get(k)) is int and 16<=located[k]<=640 for k in ('width','height'))
              and finite(located.get('elapsedMs'),0,1e9)
              and all(isinstance(located.get(k),str) and re.fullmatch('[A-Za-z]{1,80}',located[k]) for k in ('personReason','faceReason'))
              and type(located.get('phoneEvidenceAvailable')) is bool and isinstance(located.get('phones'),list)
@@ -202,8 +201,7 @@ class PublicTrialService:
                     'behaviorSupportedKinds', 'behaviorRequiresPhoneEvidence', 'nodeVersion',
                     'publicTrialReady', 'publicTrialProtocol')
             result = {key: copy.deepcopy(caps[key]) for key in keys if key in caps}
-            result.update(anonymousTrial=True, accuracyValidated=False, maxLongEdge=1280, maxPixels=1280*720,
-                          cameraMaxLongEdge=640, cameraMaxPixels=640*640,
+            result.update(anonymousTrial=True, accuracyValidated=False, maxLongEdge=640,
                           maxImageBytes=512*1024, minimumIntervalMs=2000,
                           identityEnabled=False, galleryEnabled=False, storageEnabled=False,
                           crossFrameTracking=self.tracking is not None, labelScope='CurrentFrameOnly',
@@ -214,7 +212,7 @@ class PublicTrialService:
             need(type(payload['sequence']) is int and 1 <= payload['sequence'] <= 1000
                  and type(payload['generation']) is int and 1 <= payload['generation'] <= 1000
                  and finite(payload['time'], 0, 1e9)
-                 and isinstance(payload['source'], str) and (payload['source']=='camera' or re.fullmatch('[a-f0-9]{32}',payload['source'])), 400, 'TrialFrameInvalid')
+                 and isinstance(payload['source'], str) and re.fullmatch('[A-Za-z0-9_-]{1,80}', payload['source']), 400, 'TrialFrameInvalid')
             image = payload['image']
             need(isinstance(image, str) and image.isascii() and 1 <= len(image) <= MAX_ENCODED, 413, 'TrialImageTooLarge')
             try:
@@ -222,11 +220,8 @@ class PublicTrialService:
                 need(len(raw) <= 512*1024, 413, 'TrialImageTooLarge')
                 from PIL import Image
                 with Image.open(io.BytesIO(raw)) as header:
-                    # source由已验HMAC的Managed票据冻结；相机仍保原640预算，只有目录示例可1280。
-                    edge,pixels=(640,640*640) if payload['source']=='camera' else (1280,1280*720)
-                    need(header.format == 'JPEG' and 16 <= min(header.size) and max(header.size) <= edge
-                         and header.width*header.height <= pixels, 400, 'TrialImageInvalid')
-                    width,height=header.size
+                    need(header.format == 'JPEG' and 16 <= min(header.size) and max(header.size) <= 640
+                         and header.width*header.height <= 640*640, 400, 'TrialImageInvalid')
             except PublicTrialError:
                 raise
             except Exception:
@@ -250,7 +245,6 @@ class PublicTrialService:
             job = {'id': identifier, 'session': session, 'sequence': payload['sequence'],
                    'generation': payload['generation'], 'source': payload['source'], 'time': payload['time'],
                    'imageSha256': hashlib.sha256(image.encode()).hexdigest(), 'image': image,
-                   'width': width, 'height': height,
                    'status': 'Running', 'cancelled': False, 'expires': now+300, 'deadline': now+120}
             task = asyncio.create_task(self._work(job), name='vision-public-trial')
             job['task'] = task
@@ -297,7 +291,6 @@ class PublicTrialService:
             else:
                 located = await self.people.locate(self._owner(job['session']),
                     {'session': job['session'], 'sequence': job['sequence'], 'time': job['time'], 'image': job['image']})
-                need(all(type(located.get(k)) is int and located[k]==job[k] for k in ('width','height')),502,'TrialOriginalDimensionsMismatch')
             if not self._alive(job):
                 return
             people = located['people'] if self.tracking is not None else [{'id': 'P'+str(index+1), 'box': copy.deepcopy(row['box']), 'score': row['score'],

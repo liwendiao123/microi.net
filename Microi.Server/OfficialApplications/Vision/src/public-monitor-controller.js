@@ -3,11 +3,6 @@ import {publicTrialImageSha256,trialFrameMatches} from './public-trial-client.js
 const abortError=()=>new DOMException('公开试用已暂停','AbortError');
 const hex=(value,size)=>typeof value==='string'&&new RegExp(`^[a-f0-9]{${size}}$`).test(value);
 const box=b=>b&&['x','y','w','h'].every(k=>Number.isFinite(b[k]))&&b.x>=0&&b.y>=0&&b.w>0&&b.h>0&&b.x+b.w<=1.000001&&b.y+b.h<=1.000001;
-function captureBounds(kind){
- if(kind==='Example')return {edge:1280,pixels:921600};
- if(kind==='Camera')return {edge:640,pixels:409600};
- throw Error('TrialSourceInvalid');
-}
 function wait(ms,signal){return new Promise((resolve,reject)=>{const cancel=()=>{clearTimeout(timer);reject(abortError());};const timer=setTimeout(()=>{signal?.removeEventListener('abort',cancel);resolve();},ms);signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();});}
 
 // 共用MonitorPage只接收核验后的原帧，不接收或保存票据。
@@ -59,7 +54,6 @@ export function createPublicMonitorController(options){
  async function loop(source,own,signal){
   let failure=null;
   try{
-   const bounds=captureBounds(source.SourceKind);
    while(alive(own)){
     if(!current||current.used>=30||now()>=current.expiresAtMs-5000){
      if(current){emit('Renewing',{message:'短试用已到期或达到30帧，正在排空并续开。'});await drain();}
@@ -68,10 +62,10 @@ export function createPublicMonitorController(options){
     // 成功ACK之后至少间隔2秒再提交，消除转发时延抖动；未知POST仍保留发送时预留，不因换票重置。
     const budgetWait=Math.max(0,2000-(now()-Math.max(lastSubmittedAt,lastAcceptedAt)));if(budgetWait)await sleep(budgetWait,signal);
     if(!alive(own))break;
-    const frame=await capture(signal,source.SourceKind);if(!frame){await sleep(500,signal);continue;}
+    const frame=await capture(signal);if(!frame){await sleep(500,signal);continue;}
     try{
      if(!alive(own))break;
-     if(typeof frame.image!=='string'||!frame.image.length||frame.image.length>699052||!Number.isFinite(frame.time)||frame.time<0||!Number.isInteger(frame.width)||!Number.isInteger(frame.height)||Math.max(frame.width,frame.height)>bounds.edge||frame.width*frame.height>bounds.pixels||Math.min(frame.width,frame.height)<1)throw Error('TrialCaptureInvalid');
+     if(typeof frame.image!=='string'||!frame.image.length||frame.image.length>699052||!Number.isFinite(frame.time)||frame.time<0||!Number.isInteger(frame.width)||!Number.isInteger(frame.height)||Math.max(frame.width,frame.height)>640||Math.min(frame.width,frame.height)<1)throw Error('TrialCaptureInvalid');
      const imageSha256=await digest(frame.image);if(!alive(own))break;
      const held=current,sequence=++held.sequence,binding={session:held.session,source:held.source,generation:1,sequence,time:frame.time,imageSha256};
      held.used++;emit('Submitting',{framesUsed:held.used,loading:false,nativeDrained:false});
@@ -98,17 +92,14 @@ export function createPublicMonitorController(options){
  async function quiesce(){const priorFailure=lastDrainFailed;if(task)await task.catch(()=>{});if(current){if(lastDrainFailed&&!priorFailure)throw Error('TrialNativeDrainPending');lastDrainFailed=false;await drain();}}
  function start(source){
   if(disposed)return Promise.reject(Error('TrialControllerClosed'));
-  const kind=source?.SourceKind,exampleId=source?.ExampleId;
-  if(!['Camera','Example'].includes(kind)||kind==='Example'&&!hex(exampleId,32))return Promise.reject(Error('TrialSourceInvalid'));
-  // 在排队或Open等待之前固定票据来源；采集尺寸不能跟随迟到的UI或调用方对象变化。
-  const frozenSource=Object.freeze(kind==='Example'?{SourceKind:kind,ExampleId:exampleId}:{SourceKind:kind});
+  if(!source||!['Camera','Example'].includes(source.SourceKind)||source.SourceKind==='Example'&&!hex(source.ExampleId,32))return Promise.reject(Error('TrialSourceInvalid'));
   const own=++epoch;running=false;abort?.abort();clearPicture();emit('Opening',{loading:true,error:''});
   const work=transition.catch(()=>{}).then(async()=>{
    await quiesce();if(own!==epoch||disposed)return;
    lastDrainFailed=false;running=true;abort=new AbortController();
-   if(!await open(frozenSource,own))return;
+   if(!await open(source,own))return;
    if(!alive(own))return;
-   task=loop(frozenSource,own,abort.signal);
+   task=loop({...source},own,abort.signal);
   }).catch(error=>{if(own===epoch){running=false;if(!lastDrainFailed)emit('Error',{loading:false,errorCode:error?.code||'TrialOpenFailed',retryAfterSeconds:Number(error?.retryAfterSeconds)||0,error:error?.code==='TrialRateLimited'?'公开试用开启次数已达到限额，请稍后重试。':'公开试用连接未完成，请重试。'});}throw error;});
   transition=work;return work;
  }
@@ -126,11 +117,9 @@ export function createPublicMonitorController(options){
 export function createPublicMonitorCapture({makeCanvas=()=>document.createElement('canvas'),encode,decode=blob=>createImageBitmap(blob)}={}){
  let canvas=null,epoch=0;
  return {
-  async read(video,time,signal,sourceKind='Camera'){
+  async read(video,time,signal){
    if(!video||video.seeking||video.readyState<2||!video.videoWidth||signal?.aborted)return null;
-   // 录像保留更多原始像素；相机仍用640。长边与面积同时有界，向下取整且不放大小图。
-   const own=epoch,bounds=captureBounds(sourceKind),scale=Math.min(1,bounds.edge/Math.max(video.videoWidth,video.videoHeight),Math.sqrt(bounds.pixels/(video.videoWidth*video.videoHeight)));
-   canvas??=makeCanvas();canvas.width=Math.max(1,Math.floor(video.videoWidth*scale));canvas.height=Math.max(1,Math.floor(video.videoHeight*scale));
+   const own=epoch;canvas??=makeCanvas();const scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
    const width=canvas.width,height=canvas.height;canvas.getContext('2d').drawImage(video,0,0,width,height);
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));if(!blob||blob.size>512*1024)throw Error('TrialCaptureInvalid');
    if(own!==epoch||signal?.aborted)return null;const image=await encode(blob);if(own!==epoch||signal?.aborted)return null;

@@ -176,11 +176,3 @@ test('actual Python tracking-service outputs survive the Managed projection with
   assert(!Object.hasOwn(b.tracking,'elapsedMs'));assert(!Object.hasOwn(b.tracking,'owner'))
  }
 })
-
-
-test('1280 example limits preserve camera and byte budgets',async()=>{
- const f=fixture(),r=await f.run({Action:'Bootstrap'});assert.equal(r.Code,1);
- assert.deepEqual(JSON.parse(JSON.stringify(r.Data.limits)),{ttlSeconds:300,frames:30,minIntervalMs:2000,maxImageBytes:524288,maxLongEdge:1280,maxPixels:921600,cameraMaxLongEdge:640,cameraMaxPixels:409600,phoneReviews:1});
- assert.equal(f.calls.length,1);assert.equal(f.calls[0].action,'Capabilities');
- assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0].payload)),{});
-});

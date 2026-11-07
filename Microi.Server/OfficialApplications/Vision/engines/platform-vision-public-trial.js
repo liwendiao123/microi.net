@@ -8,9 +8,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-public-trial
- * Version: v1.0.8
+ * Version: v1.0.9
  * Function:
- * - 受限匿名视觉试用：固定公开示例JPEG长边1280且最多921600像素，相机保留640且最多409600像素；512KiB、原限额、独立签名、原帧绑定、V9匿名跟随与同帧证据不变。Close幂等排空及120秒只清理宽限；安全帽CPU和1B候选保留未知与未验收边界，私有媒体、人员、身份与图库继续DiyToken授权，参数及结果日志关闭。
+ * - 受限匿名视觉试用：恢复固定公开示例和临时相机帧原640采样方案；512KiB、原限额、独立签名、原帧绑定和V9跟随门不变。1280默认试验因新增误检撤回，不替代准确率验收。Close幂等排空及120秒只清理宽限，安全帽CPU和1B候选保留未知与未验收边界；私有媒体、人员、身份与图库继续DiyToken授权，参数和结果日志关闭。
  */
 
 var p=JSON.parse(JSON.stringify(V8.Param||{})),tenant=String(V8.OsClient||'').toLowerCase();
@@ -144,7 +144,7 @@ try{
  var cleanupOnly=['Close','Cancel'].includes(action),profile=cleanupOnly?null:profiles(),examples=cleanupOnly?[]:publicExamples(profile),policyId=profile?String(profile.Id):null;
  if(action==='Bootstrap'){
   need(keys(p,['Action']),'TrialPayloadInvalid');var caps=await node('Capabilities',{},id());
-  return {Code:1,Data:{enabled:true,examples,capabilities:caps,limits:{ttlSeconds:300,frames:30,minIntervalMs:2000,maxImageBytes:524288,maxLongEdge:1280,maxPixels:921600,cameraMaxLongEdge:640,cameraMaxPixels:409600,phoneReviews:1},candidateOnly:true,requiresLoginFor:['upload','privateMedia','personManagement','identity','gallery']}};
+  return {Code:1,Data:{enabled:true,examples,capabilities:caps,limits:{ttlSeconds:300,frames:30,minIntervalMs:2000,maxImageBytes:524288,maxLongEdge:640,phoneReviews:1},candidateOnly:true,requiresLoginFor:['upload','privateMedia','personManagement','identity','gallery']}};
  }
  if(action==='Open'){
   need(keys(p,['Action','SourceKind','ExampleId'])&&['Example','Camera'].includes(p.SourceKind),'TrialSourceInvalid');

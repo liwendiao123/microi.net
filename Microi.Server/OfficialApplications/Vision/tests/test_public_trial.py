@@ -34,14 +34,12 @@ class TrackingFixture:
         self.calls.append((owner, dict(body)))
         if self.wait: await self.wait.wait()
         self.states[(owner, body['session'])] = True
-        with Image.open(io.BytesIO(base64.b64decode(body['image']))) as image:
-            width,height=image.size
         anchor = {'sequence': 1, 'time': .2, 'pixelSha256': 'd'*64, 'score': .95, 'model': self.model_sha}
         return {'protocol':'VisionTrackingFrame/1','action':'TrackCurrentFrame','displayOnly':True,
                 'owner':owner,'tenant':'iTdos',**{k:body[k] for k in ('session','source','generation','sequence','time')},
                 'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest(),'frameId':'c'*32,
                 'model':self.model,'modelSha256':self.model_sha,'algorithm':TRACKING_ALGORITHM,
-                'width':width,'height':height,'valid':True,'personCountKnown':True,'faceCountKnown':True,
+                'width':640,'height':360,'valid':True,'personCountKnown':True,'faceCountKnown':True,
                 'personReason':'Detected','faceReason':'Detected','requiresDetection':False,'personAnchor':True,'faceAnchor':True,'elapsedMs':1,
                 'people':[{'trackId':'a'*20,'box':{'x':.1,'y':.1,'w':.6,'h':.8},'anchor':anchor,'evidenceKind':'Detection','subjectName':'never-export'}],
                 'faces':[{'trackId':'b'*20,'box':{'x':.2,'y':.15,'w':.1,'h':.1},'anchor':anchor,'evidenceKind':'Detection','embedding':[9]}],
@@ -388,54 +386,6 @@ class Contract(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(str(error.exception),'TrialNativeBusy')
             self.assertFalse(closing.done());release.set();self.assertTrue(self.result(await closing)['nativeDrained'])
         finally:release.set();await self.service.close();tracking.pool.shutdown()
-
-    async def test_example_1280_landscape_portrait_and_pixel_boundary_preserve_one_tracking_call(self):
-        for width,height in ((1280,720),(720,1280),(960,960)):
-            tracking=TrackingFixture();service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
-            try:
-                queued=self.result(await service.handle(self.grant('Frame',self.frame(source='a'*32,time=.2,image=jpeg(width,height)))))
-                job=await self.done(queued['id'],service)
-                self.assertEqual(job['status'],'Completed');self.assertEqual((job['result']['width'],job['result']['height']),(width,height))
-                self.assertEqual((job['width'],job['height']),(width,height));self.assertEqual(len(tracking.calls),1);self.assertEqual(self.people.calls,0)
-                self.assertEqual(job['result']['people'][0]['trackId'],'a'*20);self.assertIsNone(job['result']['people'][0]['phoneUse'])
-                self.assertTrue(self.result(await service.handle(self.grant('Close')))['nativeDrained'])
-            finally:await service.close();tracking.pool.shutdown()
-
-    async def test_example_pixel_long_edge_and_unknown_source_fail_before_provider(self):
-        for changes in ({'source':'a'*32,'image':jpeg(1281,719)}, {'source':'a'*32,'image':jpeg(1280,721)},
-                        {'source':'a'*32,'image':jpeg(1280,1280)}, {'source':'a'*32,'image':jpeg(961,960)},
-                        {'source':'a'*32,'image':jpeg(1280,15)}, {'source':'camera','image':jpeg(641,360)},
-                        {'source':'not-a-known-source'}, {'source':'A'*32}):
-            with self.assertRaises(PublicTrialError):await self.service.handle(self.grant('Frame',self.frame(**changes)))
-        self.assertEqual(self.people.calls,0)
-
-    async def test_public_capabilities_publish_separate_example_and_camera_pixel_limits(self):
-        caps=self.result(await self.service.handle(self.grant('Capabilities')))
-        self.assertEqual({k:caps.get(k) for k in ('maxLongEdge','maxPixels','cameraMaxLongEdge','cameraMaxPixels','maxImageBytes','minimumIntervalMs')},
-                         {'maxLongEdge':1280,'maxPixels':921600,'cameraMaxLongEdge':640,'cameraMaxPixels':409600,'maxImageBytes':524288,'minimumIntervalMs':2000})
-
-    async def test_raw_512kib_boundary_is_not_only_base64_length(self):
-        raw=base64.b64decode(jpeg(1280,720));raw+=b'\0'*(512*1024-len(raw))
-        tracking=TrackingFixture();self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
-        try:
-            queued=self.result(await self.service.handle(self.grant('Frame',self.frame(source='a'*32,time=.2,image=base64.b64encode(raw).decode()))))
-            job=await self.done(queued['id']);self.assertEqual(job['status'],'Completed');self.assertEqual(len(tracking.calls),1)
-            self.now+=2.1
-            with self.assertRaises(PublicTrialError):await self.service.handle(self.grant('Frame',self.frame(sequence=2,source='a'*32,time=.4,image=base64.b64encode(raw+b'\0').decode())))
-            self.assertEqual(len(tracking.calls),1)
-        finally:await self.service.close();tracking.pool.shutdown()
-
-    async def test_tracking_dimensions_must_equal_frozen_original_header(self):
-        for dims in ((640,360),(1280,721),(1280,1280)):
-            tracking=TrackingFixture();original=tracking.locate
-            async def locate(owner,body):
-                value=await original(owner,body);value.update(width=dims[0],height=dims[1]);return value
-            tracking.locate=locate;service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
-            try:
-                queued=self.result(await service.handle(self.grant('Frame',self.frame(source='a'*32,time=.2,image=jpeg(1280,720)))))
-                job=await self.done(queued['id'],service);self.assertEqual(job['status'],'Failed');self.assertNotIn('result',job)
-                self.assertEqual(len(tracking.calls),1);self.assertFalse(tracking.states)
-            finally:await service.close();tracking.pool.shutdown()
 
 
 class TrackingPhoneEvidence(unittest.IsolatedAsyncioTestCase):
