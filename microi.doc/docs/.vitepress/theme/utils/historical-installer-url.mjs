@@ -1,6 +1,7 @@
 // This whitelist comes from committed V3 version rows, not filename version inference.
 // Unlisted historical downloads retain their original exact URL until separately admitted.
 const archives = [
+  ['v1.4.8', 'f4c93476c9c75d527009988882f63c3fdf37cca0da5750f100bea943c50c99bd', 'mciav-fa36366e58687d6b734ffac8f3d5f5', 'Microi-Agent-1.4.6-windows-x64-setup.exe', 'f6cd14cab19cf8c12343005b3cb2dc5f3188cc1eac1991d7fae532a8a5f8904a'],
   ['v1.4.6', '945d1bfb6ed83ebff98f6013b1872cd4bcc354ae5967d4b7aea8be9a4cf95e50', 'mciav-d8a77f237db1240c759d1dff70048b', 'Microi-Agent-1.4.5-windows-x64-setup.exe', '4ec16e559e3b7e3f4d4a24839fccb456d1c3e2dd241188dd4aba4b82a951348c'],
   ['v1.3.6', '5f22ed5595421f9c10db4bb5930d7df17b33dc6ba6ba54a70c366c374f00f247', 'mciav-20bf1c74b5087be25fe846c959541f', 'Microi-Agent-1.3.6-mac-universal.zip', 'fa450561060efee3bc5ff660cd89397c1c8a508b892ede0776e1fec1f8d43831'],
 
