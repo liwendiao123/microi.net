@@ -18,7 +18,7 @@
 ### 公开试用与登录时间轴隔离
 
 `platform-vision-public-trial`的`Bootstrap/Open/Frame/Read/Cancel/Close`不建立用户或DiyToken，
-每次重读唯一启用默认profile的`EnablePublicTrial=1`（默认0）。公开Example同时核当前
+识别、目录和Read每次重读唯一启用默认profile的`EnablePublicTrial=1`（默认0）。公开Example同时核当前
 ExampleVideosJson白名单、Ready/IsExample、RegistrySeal与FileServerBak规范路径；撤销即时生效。
 Camera只传临时JPEG，不能从参数指定任意媒体URL。普通Grant/AcceptFrame/身份/图库仍要求登录。
 安装包不含启用值或客户素材。Read/Cancel/Close只限本票；正文日志关闭，不建账号，不开放私有录像、上传管理、身份/人脸模板、图库、样本、考勤和正式告警。
@@ -29,8 +29,19 @@ HMAC密钥不出可信后端。浏览器票据5分钟，绑定IP摘要/profile/s
 最短2秒、JPEG≤512KiB/长边≤640，每IP6次Open/10分钟、租户120帧/10分钟，匿名native单在途。
 每票最多1次独立手机证据下的1B复核；帽子仍走专用CPU，缺证据/故障保持Unknown。
 
-P1/P2为当帧重新枚举的匿名人员标签，不表示跨帧稳定跟随或身份。浏览器逐帧核
-会话/source/generation/sequence/PTS及实际送检Base64摘要，只将候选画在同张JPEG上。
+公开入口须复用原监控单画面/工具栏/概览，不因匿名能力另建双播放画面。
+独立公开模式不因缓存Token非空自动进入私有API；只有用户明确进入工作台才权威验证会话，
+宿主身份仍按DiyToken校验，认证失败不能降级开放私有业务。到期/30帧耗尽时先Close确认
+nativeDrained再Open，保原限额；120秒过期清理宽限只允许Read/Cancel/Close，不接受Frame。
+撤销启用或目录故障仍允许原IP/受保护票据执行Close/Cancel及排空，Cancel不返回候选正文；
+Read继续核启用与示例白名单，不借清理宽限延长读取授权。
+
+匿名示例可复用V9真实trackId、同帧faceBox和固定失效门；准确显示按原PTS0.2秒步进，
+墙钟仍串行且最短2秒，不能称实时满帧率。Camera实采2秒不承诺跨帧连续；新会话、遮挡、
+超0.6秒PTS缺口、3秒墙钟闲置和原预算失败均如实重锚/Unknown，不扩大门限换稳定率。
+浏览器逐帧核会话/source/generation/sequence/PTS及实际送检Base64摘要，只将候选画在同张JPEG上。
+手机证据仅取该帧实际人体NN anchor/recovery的原检测输出，纯跟随帧缺独立证据时保持Unknown，
+不重复运行第二次人员模型、不借上帧手机框补推断。占用率/离岗等无正式时间轴依据显示未知。
 结果只含匿名人员位置与分项候选，`assurance=Candidate/accuracyValidated=false/formalBehaviorCount=0`，
 不写正式时间轴统计、媒体库、身份、样本或图库。取消撤销发布，原生完成前不释放唯一槽；
 关闭、过期和离页均须记录清理结果，不能把Cancel响应当native已停。票据/图片/签名不进URL、
