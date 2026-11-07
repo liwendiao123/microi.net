@@ -110,8 +110,8 @@ export function createFileFrameDisplay({createRequest,present,clear,onState=(_st
  let desired=null,worker=null,epoch=0,closed=false,blockedUntil=0,activeAbort=null;
  const live=(s,version)=>desired===s&&s.epoch===version&&!closed;
  const state=(s,status,extra={})=>{if(desired===s&&!closed)onState({status,...(s.lastTime!==null?{time:s.lastTime}:{}),...extra});};
- async function requestBound(request,path,options={}){
-  const abort=new AbortController();activeAbort=abort;let timer;
+ async function requestBound(request,path,options={},abortOnStop=true){
+  const abort=new AbortController();if(abortOnStop)activeAbort=abort;let timer;
   try{return await Promise.race([request(path,{...options,signal:abort.signal}),new Promise((_,reject)=>{timer=setTimeout(()=>{abort.abort();const error=new Error('录像原帧请求超时');error.name='TimeoutError';reject(error);},httpTimeoutMs);})]);}
   finally{clearTimeout(timer);if(activeAbort===abort)activeAbort=null;}
  }
@@ -119,7 +119,8 @@ export function createFileFrameDisplay({createRequest,present,clear,onState=(_st
   if(!job)return;
   const started=now();
   while(now()-started<=jobTimeoutMs){
-   const stopped=validateFileFrameJob(await requestBound(request,`/file-frame-jobs/${job.id}`,{method:'DELETE'}),binding,job.id);
+   // 取消确认负责资源回收，不再被连续切源/卸载中止；自身HTTP超时仍中止请求并保留未知TTL保护。
+   const stopped=validateFileFrameJob(await requestBound(request,`/file-frame-jobs/${job.id}`,{method:'DELETE'},false),binding,job.id);
    if(stopped.nativeDrained===true)return;
    await delay(pollMs);
   }
@@ -154,8 +155,9 @@ export function createFileFrameDisplay({createRequest,present,clear,onState=(_st
     state(s,'Presented',{time:packet.actualTime,sequence:packet.sequence});
     if(s.position>=s.scope.duration){s.playing=false;state(s,'End');}
    }catch(error){
-    // 明确429/4xx已拒绝准入；只有写入结果未知才等待原作业TTL，不能把Busy误锁两分钟。
-    if(submitted&&!job&&!Number.isInteger(error?.status))blockedUntil=Math.max(blockedUntil,now()+jobTimeoutMs);
+    // 明确的客户端拒绝（含429）不占作业；网关5xx及408/499超时/断开都可能已写入，仍保护原作业TTL。
+    const status=error?.status,definitelyRejected=Number.isInteger(status)&&status>=400&&status<500&&status!==408&&status!==499;
+    if(submitted&&!job&&!definitelyRejected)blockedUntil=Math.max(blockedUntil,now()+jobTimeoutMs);
     if(live(s,version)){
      if(error?.status===429){state(s,'WaitingForNode');await delay(Math.max(1000,pollMs));}
      else{s.playing=false;s.once=false;clear();state(s,'Unavailable',{error:'原帧分析暂未完成，请稍后继续'});}

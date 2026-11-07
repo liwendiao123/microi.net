@@ -84,3 +84,89 @@ test('seek waits for nativeDrained instead of treating DELETE200 as release',asy
  const f=fixture({request});try{f.client.open(scope,{time:4,playing:false});await until(()=>deletes===2);f.client.seek(40,{playing:false});await settle();assert.equal(posts,1);drain.resolve();await until(()=>posts===2&&f.pictures.length===2&&!f.client.diagnostics().active);assert.equal(f.pictures[1].actualTime,40);}finally{drain.resolve();f.client.close();}
 });
 test('Busy429 backs off and retries same source time, not a fake empty frame',async()=>{let n=0,b;const seen=[];const request=async(path,options={})=>{if(options.method==='POST'){b=JSON.parse(options.body);seen.push(b.requestedTime);if(++n===1){const e=Error('busy');e.status=429;throw e;}return {...job(b),frame:null};}return options.method==='DELETE'?{...job(b,'Cancelled'),nativeDrained:true}:job(b);};const f=fixture({request});try{f.client.open(scope,{time:4,playing:false});await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);assert.deepEqual(seen,[4,4]);assert(f.states.some(s=>s.status==='WaitingForNode'));assert.equal(f.client.diagnostics().draining,false);}finally{f.client.close();}});
+
+// 受控Promise只模拟网络等待，不模拟取消已成功：每次DELETE都要明确收到nativeDrained才准入下一源。
+function heldCancellationFixture(options={}){
+ const bodies=[],waiters=[],cancellations=[];let fakeNow=0;
+ const freshScope={...scope,session:'fresh-monitor-session'},freshId='d'.repeat(32);
+ const view=(body,id,status)=>({...job(body,status),id});
+ const request=async(path,init={})=>{
+  if(init.method==='POST'){
+   const body=JSON.parse(init.body);bodies.push(body);return {...view(body,bodies.length===1?jobId:freshId,bodies.length===1?'Running':'Completed'),frame:null};
+  }
+  if(init.method==='DELETE'&&path.endsWith(jobId)){
+   const pending=deferred(),record={signal:init.signal,ack:nativeDrained=>pending.resolve({...view(bodies[0],jobId,'Cancelled'),nativeDrained})};cancellations.push(record);
+   const abort=()=>{const error=Error('bounded request aborted');error.name='AbortError';pending.reject(error);};
+   if(init.signal.aborted)abort();else init.signal.addEventListener('abort',abort,{once:true});
+   return pending.promise;
+  }
+  const body=bodies.at(-1);return init.method==='DELETE'?{...view(body,freshId,'Cancelled'),nativeDrained:true}:view(body,freshId,'Completed');
+ };
+ const f=fixture({request,now:()=>fakeNow,delay:ms=>new Promise(resolve=>waiters.push({ms,resolve})),...options});
+ async function enterCancellation(){f.client.open(scope,{time:4,playing:false});await until(()=>waiters.length===1);f.client.stop();waiters.shift().resolve();await until(()=>cancellations.length===1);}
+ async function finish(){for(const pending of cancellations)pending.ack(true);for(const waiter of waiters.splice(0))waiter.resolve();f.client.close();await settle();}
+ return {...f,bodies,waiters,cancellations,freshScope,enterCancellation,finish,setNow:value=>{fakeNow=value;}};
+}
+
+test('double stop and reopening a source cannot abort an owned bounded cancellation DELETE',async()=>{
+ const f=heldCancellationFixture();
+ try{
+  await f.enterCancellation();f.client.stop();f.client.open(f.freshScope,{time:40,playing:false});await settle();
+  assert.equal(f.cancellations[0].signal.aborted,false,'a second stop must not make the cancellation result unknown');
+  assert.equal(f.bodies.length,1,'new source must wait for actual drain acknowledgement');
+  f.cancellations[0].ack(true);await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);
+  assert.equal(f.bodies.length,2);assert.equal(f.pictures[0].session,f.freshScope.session);assert.equal(f.pictures[0].actualTime,40);assert.equal(f.client.diagnostics().draining,false);
+ }finally{await f.finish();}
+});
+
+test('closing during native drain preserves the bounded DELETE and never revives or draws the closed source',async()=>{
+ const f=heldCancellationFixture();
+ try{
+  await f.enterCancellation();f.client.close();await settle();
+  assert.equal(f.cancellations[0].signal.aborted,false,'close must let the owned cleanup finish within its own deadline');
+  assert.equal(f.client.diagnostics().active,true);f.cancellations[0].ack(true);await until(()=>!f.client.diagnostics().active);
+  assert.equal(f.bodies.length,1);assert.equal(f.pictures.length,0);assert.equal(f.client.diagnostics().draining,false);
+ }finally{await f.finish();}
+});
+
+test('reopened source stays serial across a negative nativeDrained response and the next cancellation acknowledgement',async()=>{
+ const f=heldCancellationFixture();
+ try{
+  await f.enterCancellation();f.client.open(f.freshScope,{time:40,playing:false});f.cancellations[0].ack(false);
+  await until(()=>f.waiters.length===1);assert.equal(f.bodies.length,1);f.waiters.shift().resolve();await until(()=>f.cancellations.length===2);
+  assert.equal(f.bodies.length,1,'DELETE200/nativeDrained=false cannot release serial admission');assert.equal(f.pictures.length,0);
+  f.cancellations[1].ack(true);await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);assert.equal(f.bodies.length,2);assert.equal(f.pictures[0].session,f.freshScope.session);
+ }finally{await f.finish();}
+});
+
+test('an actual bounded DELETE timeout still aborts its HTTP and conservatively blocks new POST for the unchanged 125 second TTL',async()=>{
+ // 仅缩短测试HTTP计时器；产品jobTimeoutMs保持默认125000，不能靠第二个stop制造这里的真实超时。
+ const f=heldCancellationFixture({httpTimeoutMs:10});
+ try{
+  await f.enterCancellation();await until(()=>f.cancellations[0].signal.aborted&&f.client.diagnostics().draining);
+  f.client.open(f.freshScope,{time:40,playing:false});await until(()=>f.waiters.length===1);assert.equal(f.bodies.length,1);
+  f.setNow(124999);f.waiters.shift().resolve();await until(()=>f.waiters.length===1);assert.equal(f.bodies.length,1);assert.equal(f.client.diagnostics().draining,true);
+  f.setNow(125000);f.waiters.shift().resolve();await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);assert.equal(f.bodies.length,2);assert.equal(f.pictures[0].session,f.freshScope.session);
+ }finally{await f.finish();}
+});
+
+async function assertUnknownPostProtectsAdmission(status){
+ const bodies=[],waiters=[];let fakeNow=0;
+ const request=async(path,options={})=>{if(options.method==='POST'){const b=JSON.parse(options.body);bodies.push(b);if(bodies.length===1){const error=Error('uncertain upstream response');error.status=status;throw error;}return {...job(b),frame:null};}return options.method==='DELETE'?{...job(bodies.at(-1),'Cancelled'),nativeDrained:true}:job(bodies.at(-1));};
+ const f=fixture({request,now:()=>fakeNow,delay:ms=>new Promise(resolve=>waiters.push({ms,resolve}))});
+ try{
+  f.client.open(scope,{time:4,playing:false});await until(()=>!f.client.diagnostics().active);
+  f.client.open({...scope,session:'unknown-post-'+status},{time:40,playing:false});await until(()=>f.pictures.length>0||waiters.length===1);
+  assert.equal(bodies.length,1,`HTTP${status} may already have created the old job; do not admit a second POST`);assert.equal(f.pictures.length,0);assert.equal(f.client.diagnostics().draining,true);
+  fakeNow=124999;waiters.shift().resolve();await until(()=>waiters.length===1);assert.equal(bodies.length,1);
+  fakeNow=125000;waiters.shift().resolve();await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);assert.equal(bodies.length,2);assert.equal(f.pictures[0].actualTime,40);
+ }finally{f.client.close();for(const waiter of waiters.splice(0))waiter.resolve();await settle();}
+}
+for(const status of [502,504])test(`gateway HTTP${status} cannot prove POST rejection and retains the full unknown-write TTL`,async()=>{await assertUnknownPostProtectsAdmission(status);});
+test('request timeout 408 and client-closed 499 remain unknown even though their status class is 4xx',async()=>{for(const status of [408,499])await assertUnknownPostProtectsAdmission(status);});
+test('definite validation 400 and permission 403 rejection do not impose an unknown-write TTL on a fresh source',async()=>{
+ for(const status of [400,403]){
+  const bodies=[];const request=async(path,options={})=>{if(options.method==='POST'){const b=JSON.parse(options.body);bodies.push(b);if(bodies.length===1){const error=Error('definite rejection');error.status=status;throw error;}return {...job(b),frame:null};}return options.method==='DELETE'?{...job(bodies.at(-1),'Cancelled'),nativeDrained:true}:job(bodies.at(-1));};
+  const f=fixture({request,now:()=>0});try{f.client.open(scope,{time:4,playing:false});await until(()=>!f.client.diagnostics().active);assert.equal(f.client.diagnostics().draining,false);f.client.open({...scope,session:'rejected-post-'+status},{time:40,playing:false});await until(()=>f.pictures.length===1&&!f.client.diagnostics().active);assert.equal(bodies.length,2);assert.equal(f.pictures[0].actualTime,40);assert.equal(f.states.some(state=>state.status==='Draining'),false);}finally{f.client.close();}
+ }
+});
