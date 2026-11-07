@@ -1,3 +1,6 @@
+import {mkdtemp,mkdir,writeFile,readFile,access,symlink} from 'node:fs/promises'
+import {join} from 'node:path'
+import {fingerprintFinalStaticAssets} from '../scripts/vp-icon-assets.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -25,7 +28,10 @@ test('documentation keeps one shared Fancybox image preview implementation', () 
     assert.doesNotMatch(config, /["']\/assets\/fancybox\.(?:css|umd\.js)["']/)
   }
   assert.match(shared, /await writeFancyboxAssets\(siteConfig\)/)
+  assert.match(shared, /await fingerprintFinalStaticAssets\(siteConfig\)/)
   assert.match(shared, /await writeDiscoveryIndex\(siteConfig\)/)
+  assert(shared.indexOf('await writeFancyboxAssets(siteConfig)') < shared.indexOf('await fingerprintFinalStaticAssets(siteConfig)'))
+  assert(shared.indexOf('await fingerprintFinalStaticAssets(siteConfig)') < shared.indexOf('await writeDiscoveryIndex(siteConfig)'))
   assert.match(shared, /plugins: \[fancyboxDevPlugin\(\), nugetBuildSnapshotPlugin\(\)\]/)
   assert.doesNotMatch(theme, /DocImageLightbox/)
 })
@@ -324,4 +330,57 @@ test('Microi Code previews and training syllabus are prominent in docs and root 
       previous = position
     }
   }
+})
+
+const sha=b=>createHash('sha256').update(b).digest('hex')
+async function staticAssetFixture(t,extra) {
+  const tempRoot=path.resolve(projectRoot,'../.tmp');await mkdir(tempRoot,{recursive:true});const root=await mkdtemp(join(tempRoot,'site-static-assets-test-')),input=join(root,'public'),outDir=join(root,'dist');t.after(()=>{assert.equal(path.dirname(path.resolve(root)),tempRoot);assert.equal(fs.lstatSync(root).isSymbolicLink(),false);fs.rmSync(root,{recursive:true})})
+  t.diagnostic('Owned regular fixture: '+root)
+  await mkdir(join(input,'assets'),{recursive:true});await mkdir(join(outDir,'assets'),{recursive:true});await mkdir(join(outDir,'en'))
+  await writeFile(join(input,'assets/fancybox.css'),'/* vendor css */\n')
+  await writeFile(join(input,'assets/fancybox.umd.js'),'/* vendor */\r\nwindow.vendor=true;')
+  const snapshot=readFancyboxAssets(input);await writeFancyboxAssets({outDir},snapshot)
+  for(const asset of snapshot)await writeFile(join(outDir,'assets',asset.name),asset.bytes)
+  const css=Buffer.from('.vpi-social-github{mask-image:url(data:image/svg+xml;base64,AA==)}')
+  await writeFile(join(outDir,'vp-icons.css'),css)
+  const html='<html><head><link rel="preload stylesheet" href="/vp-icons.css" as="style"><script src="'+snapshot[1].url+'"></script></head><body>actual page</body></html>'
+  for(const file of ['index.html','en/index.html'])await writeFile(join(outDir,file),html)
+  const js=Buffer.from('export const actualBundle="unchanged";')
+  await writeFile(join(outDir,'assets/app.ABC12345.js'),js)
+  if(extra)await writeFile(join(outDir,extra.file),extra.content)
+  return {root,input,outDir,css,html,js,snapshot}
+}
+
+test('real Fancybox writer and final VitePress CSS retain raw bytes in fingerprints; only unhashed HTML changes',async t=>{
+  const f=await staticAssetFixture(t),inputBefore=await readFile(join(f.input,'assets/fancybox.umd.js'))
+  const result=await fingerprintFinalStaticAssets(f)
+  assert.equal(result.sha256,sha(f.css));assert.equal(result.htmlFilesRewritten,2)
+  assert((await readFile(join(f.outDir,result.url.slice(1)))).equals(f.css))
+  for(const file of ['index.html','en/index.html']){const html=await readFile(join(f.outDir,file),'utf8');assert(html.includes(result.url));assert(!html.includes('href="/vp-icons.css"'));assert(html.includes(f.snapshot[1].url))}
+  assert((await readFile(join(f.outDir,'assets/app.ABC12345.js'))).equals(f.js))
+  assert((await readFile(join(f.input,'assets/fancybox.umd.js'))).equals(inputBefore))
+  assert((await readFile(join(f.outDir,f.snapshot[1].url.slice(1)))).equals(inputBefore))
+  for(const file of ['vp-icons.css','assets/fancybox.umd.js','assets/fancybox.css'])await assert.rejects(access(join(f.outDir,file)),{code:'ENOENT'})
+  assert.equal(result.retired.length,3);assert.equal(result.originalPublicInputsRemoved,false);assert.equal(result.hashedJsCssJsonRewritten,false)
+})
+for(const [extension,reference]of [['js','/vp-icons.css'],['css','/assets/fancybox.css'],['json','/assets/fancybox.umd.js']]) {
+  test('unversioned '+extension+' dependency rejects before mutation instead of rewriting hashed content',async t=>{
+    const f=await staticAssetFixture(t,{file:'assets/extra.ABC12345.'+extension,content:JSON.stringify(reference)})
+    await assert.rejects(fingerprintFinalStaticAssets(f),/Unversioned static asset reference/)
+    assert.equal(await readFile(join(f.outDir,'index.html'),'utf8'),f.html)
+    assert((await readFile(join(f.outDir,'vp-icons.css'))).equals(f.css))
+    await access(join(f.outDir,'assets/fancybox.umd.js'))
+  })
+}
+test('unexpected VitePress HTML link contract rejects rather than dropping required icon CSS',async t=>{
+  const f=await staticAssetFixture(t)
+  await writeFile(join(f.outDir,'index.html'),f.html.replace('href="/vp-icons.css"','href="/vp-icons.css?unexpected=1"'))
+  await assert.rejects(fingerprintFinalStaticAssets(f),/Unversioned static asset reference/)
+  assert((await readFile(join(f.outDir,'vp-icons.css'))).equals(f.css))
+})
+test('symlink output is rejected without altering linked original',async t=>{
+  const f=await staticAssetFixture(t),originalDir=join(f.root,'original'),original=join(originalDir,'keep.txt');await mkdir(originalDir);await writeFile(original,'keep original')
+  await symlink(originalDir,join(f.outDir,'assets/linked-folder'),'junction')
+  await assert.rejects(fingerprintFinalStaticAssets(f),/link/)
+  assert.equal(await readFile(original,'utf8'),'keep original')
 })

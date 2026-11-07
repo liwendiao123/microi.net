@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 const publicDir = fileURLToPath(new URL('../docs/public/', import.meta.url))
 
-// Keep the existing public files as compatibility aliases. Only build output
-// receives fingerprinted copies; the hash and emitted bytes share one snapshot.
+// Public originals remain vendor inputs. The build serves fingerprinted copies;
+// the final static-asset step retires unreferenced aliases from output only.
 export function readFancyboxAssets(directory = publicDir) {
   return [
     ['fancybox.css', 'text/css; charset=utf-8'],

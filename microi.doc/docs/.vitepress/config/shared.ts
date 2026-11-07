@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { writeDiscoveryIndex } from '../../../scripts/seo-discovery.mjs'
 import { fancyboxUrls, fancyboxDevPlugin, writeFancyboxAssets } from '../../../scripts/fancybox-assets.mjs'
 import { nugetBuildSnapshotPlugin } from '../../../scripts/nuget-build-snapshot.mjs'
+import { fingerprintFinalStaticAssets } from '../../../scripts/vp-icon-assets.mjs'
 
 export const shared = defineConfig({
 	title: "Microi吾码",
@@ -36,6 +37,8 @@ export const shared = defineConfig({
 	transformHtml: transformSeoHtml,
 	async buildEnd(siteConfig) {
 		await writeFancyboxAssets(siteConfig)
+		const assets = await fingerprintFinalStaticAssets(siteConfig)
+		console.info('Final static assets: ' + JSON.stringify(assets))
 		await writeDiscoveryIndex(siteConfig)
 	},
 	themeConfig: {
