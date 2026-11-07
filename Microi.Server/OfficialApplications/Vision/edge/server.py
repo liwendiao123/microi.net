@@ -24,6 +24,7 @@ from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
 from identity_pool import IdentityPool
+from public_trial import PublicTrialService, PublicTrialError
 from builtin_models import optional_models,optional_model_path
 from helmet_detector import HelmetDetector,PROTOCOL as HELMET_PROTOCOL,PROFILE as HELMET_PROFILE,MODEL_SHA256 as HELMET_MODEL_SHA
 from helmet_candidates import HelmetCandidates,MAX_SOURCE_AGE_MS as HELMET_SOURCE_AGE,MAX_RESULT_AGE_MS as HELMET_RESULT_AGE
@@ -63,6 +64,7 @@ IDENTITY_POOL=None
 FILE_FRAME_SERVICE=None
 FILE_FRAME_FACE_DETECTOR=None
 HELMET_CANDIDATES=None
+PUBLIC_TRIAL=None
 
 @contextmanager
 def db():
@@ -585,7 +587,7 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def node_lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES,PUBLIC_TRIAL
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
@@ -616,6 +618,9 @@ async def node_lifespan(app):
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
     CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
+    # 匿名试用只接受平台后端的域分离签名，不授予普通身份、媒体或图库权限。
+    PUBLIC_TRIAL=PublicTrialService(CONFIG,people=PERSON_LOCATIONS,helmet=HELMET_CANDIDATES,
+        reviewer=behavior,review_lock=REVIEW_LOCK,capabilities=public_trial_capabilities,version=NODE_VERSION)
     TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable),infer_steps=infer_image_steps)
     await TIMELINE_SERVICE.jobs.start()
     relay_task=None
@@ -625,6 +630,8 @@ async def node_lifespan(app):
     maintenance_task=asyncio.create_task(maintain_private_state())
     try:yield
     finally:
+        # 先排空试用所复用的原生工作，再释放人员与安全帽模型，避免取消后并发重用。
+        if PUBLIC_TRIAL is not None:await PUBLIC_TRIAL.close();PUBLIC_TRIAL=None
         if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
         if HELMET_CANDIDATES is not None:await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
         FILE_FRAME_FACE_DETECTOR=None
@@ -754,6 +761,23 @@ def behavior_capabilities():
             'behaviorSupportedKinds':['phoneUse','photographing'] if light else ['helmet','phoneUse','photographing'] if profile else [],
             'behaviorHelmetSupported':bool(profile) and not light,'behaviorRequiresPhoneEvidence':light,
             'behaviorAccuracyValidated':False}
+
+def public_trial_capabilities():
+    # 白名单投影不包含身份、人脸、媒体目录、服务地址或私密配置。
+    return {**helmet_capabilities(),**behavior_capabilities(),
+            'publicTrialReady':PUBLIC_TRIAL is not None,'publicTrialProtocol':'VisionPublicTrial/1',
+            'personLocationsReady':PERSON_LOCATIONS is not None and not PERSON_LOCATIONS.closed,
+            'personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,
+            'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None,
+            'nodeVersion':NODE_VERSION,'accuracyValidated':False}
+
+@app.post('/public-trial')
+async def public_trial(request:Request):
+    # HMAC 验签由隔离的试用服务完成；互联网请求不能借此进入 identity 或私有端点。
+    if PUBLIC_TRIAL is None:raise HTTPException(503,'PublicTrialNotReady')
+    body=await bounded_json(request,768*1024)
+    try:return JSONResponse(await PUBLIC_TRIAL.handle(body),headers={'Cache-Control':'no-store'})
+    except PublicTrialError as error:raise HTTPException(error.status,str(error))
 
 @app.post('/helmet-candidates')
 async def helmet_candidates(request:Request):

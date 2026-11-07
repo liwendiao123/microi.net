@@ -1,0 +1,131 @@
+// 纯V8合同夹具：共享cache/DB/节点均假实现，不执行HTTP、模型或远端写入。
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import crypto from 'node:crypto'
+const source=fs.readFileSync(new URL('../engines/platform-vision-public-trial.js',import.meta.url),'utf8')
+const KEY='fixture-only-public-trial-signing-key'.repeat(2)
+const mac=raw=>crypto.createHmac('sha256',KEY).update(raw).digest('base64')
+const sha=raw=>crypto.createHash('sha256').update(String(raw)).digest('hex')
+function fixture(){
+ let now=1794050000000,counter=0,ip='192.0.2.123',enabled=1,badSignature=false
+ const cache=new Map(),hashes=new Map(),calls=[]
+ const row={AssetId:'a'.repeat(32),ObjectId:'public-fixture',StorageBindingHash:'b'.repeat(64),PublicUrl:'https://backup.example.invalid/bucket/public/video.mp4',Bytes:1000,Sha256:'c'.repeat(64),BlockBytes:1048576,BlockHashesJson:JSON.stringify(['c'.repeat(64)]),Duration:30,TimelineStartSeconds:0,Status:'Ready',IsExample:1,UserId:'private-owner-not-for-browser'}
+ const seal=()=>mac('VisionMediaRegistry/1\n'+JSON.stringify(['itdos',String(row.UserId),String(row.AssetId),String(row.ObjectId),String(row.StorageBindingHash),String(row.PublicUrl),Number(row.Bytes),String(row.Sha256),Number(row.BlockBytes),String(row.BlockHashesJson),Number(row.Duration),Number(row.TimelineStartSeconds),String(row.Status),Number(row.IsExample)]))
+ row.RegistrySeal=seal()
+ const V8={OsClient:'iTdos',CurrentUser:{},Param:{},DbTrans:{},SysConfig:{FileServerBak:'https://backup.example.invalid',VisionEdgePublicBase:'https://node.example.invalid/vision-edge',ServerPrivateSettings:{'Vision.Edge.SigningKey':KEY}},
+  EncryptHelper:{Sha256Hex:sha},Method:{NewGuid:()=>String(++counter).padStart(32,'0'),HmacSha256Sign:mac,ProtectApiEngineSecret:raw=>'fixture-sealed:'+raw,UnprotectApiEngineSecret:raw=>raw.replace(/^fixture-sealed:/,''),GetClientIP:()=>({Code:1,Data:ip})},
+  Cache:{Get:key=>cache.get(key)||'',Set:(key,value)=>{cache.set(key,value);return true},Expire:()=>true,
+   HashIncrement:(key,field,amount)=>{const id=key+':'+field,v=Number(hashes.get(id)||0)+amount;hashes.set(id,v);return v},HashGet:(key,field)=>hashes.get(key+':'+field),HashSet:(key,field,value)=>{const k=key+':'+field,old=hashes.has(k);hashes.set(k,value);return !old}},
+  FormEngine:{GetTableData:(table,query)=>{assert(query._PageIndex===1);if(table==='mci_vision_profile')return {Code:1,DataCount:1,Data:[{Id:'fixture-profile',Enabled:1,IsDefault:1,EnablePublicTrial:enabled,ExampleVideosJson:JSON.stringify([{id:row.AssetId,name:'已授权公开示例'}])}]};assert.equal(table,'mci_vision_media_object');return {Code:1,Data:[row],DataCount:1}}},
+  Http:{PostResponseAsync:async options=>{
+   assert.equal(options.Url,'https://node.example.invalid/vision-edge/public-trial')
+   const envelope=options.PostParam;assert.equal(envelope.signature,mac('VisionPublicTrialRequest/1\n'+envelope.request))
+   const request=JSON.parse(envelope.request);calls.push(request)
+   let result=request.action==='Capabilities'?{personLocationsReady:true,anonymousTrial:true}:{id:'d'.repeat(32),status:'Running',session:request.session,source:'camera',generation:1,sequence:1,sourceTime:1,imageSha256:'e'.repeat(64),nativeDrained:false,privatePassword:'must-not-leave'}
+   if(request.action==='Close')result={closed:true,nativeDrained:true}
+   const response=JSON.stringify({protocol:'VisionPublicTrialResult/1',tenant:'itdos',session:request.session,requestId:request.requestId,wallTimeMs:now,result})
+   return {StatusCode:200,Content:JSON.stringify({response,signature:badSignature?'A'.repeat(43)+'=':mac('VisionPublicTrialResult/1\n'+response)})}
+  }}
+ }
+ return {row,calls,cache,hashes,seal,V8,enabled:value=>enabled=value,ip:value=>ip=value,badSignature:()=>badSignature=true,tick:ms=>now+=ms,
+  run:async p=>{V8.Param=p;return await vm.runInNewContext('(async function(){'+source+'\n})()',{V8,Date:{now:()=>now},console:{log:()=>{}}},{timeout:1000})}}
+}
+const frame=ticket=>({Action:'Frame',Ticket:ticket,Image:'fixture-encoded-image',Time:1,Sequence:1,RequestId:'f'.repeat(32)})
+// Exact DefaultParam/Core projection, not an invented identity or a real HTTP run.
+// ApiEngineScriptParameters.Copy removes _CurrentUser/_McpDebug*, but keeps these.
+const httpParam=payload=>({...payload,ApiEngineKey:'platform-vision-public-trial',ApiAddress:'/apiengine/platform-vision-public-trial',OsClient:'iTdos',_InvokeType:'Client',_HttpMethod:'POST',_RequestPath:'/apiengine/platform-vision-public-trial',_RequestScheme:'https',_RequestHost:'api.example.invalid',_RequestPathBase:'',_ContentType:'application/json',_RawBody:JSON.stringify(payload)})
+
+test('DefaultParam HTTP metadata does not become unknown Bootstrap business input',async()=>{
+ const f=fixture(),param=httpParam({Action:'Bootstrap'}),before=JSON.stringify(param),value=await f.run(param)
+ assert.equal(value.Code,1);assert.equal(f.calls.length,1);assert.equal(JSON.stringify(param),before)
+ assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0].payload)),{})
+})
+
+test('all six actions accept exact HTTP routing metadata without forwarding it to node',async()=>{
+ const f=fixture(),run=p=>f.run({...httpParam(p),_DeviceId:'fixture-did',_RouteValues:{},_RequestApiEngineKey:'platform-vision-public-trial'})
+ assert.equal((await run({Action:'Bootstrap'})).Code,1)
+ const open=await run({Action:'Open',SourceKind:'Camera'});assert.equal(open.Code,1)
+ const request=frame(open.Data.ticket);assert.equal((await run(request)).Code,1)
+ for(const Action of ['Read','Cancel'])assert.equal((await run({Action,Ticket:open.Data.ticket,JobId:'d'.repeat(32)})).Code,1)
+ assert.equal((await run({Action:'Close',Ticket:open.Data.ticket})).Code,1)
+ for(const request of f.calls)for(const key of ['ApiEngineKey','OsClient','_RawBody','_DeviceId','_InvokeType'])assert(!Object.hasOwn(request.payload,key))
+})
+
+test('ApiEngineParam empty defaults and direct MCP core routing are explicitly bounded',async()=>{
+ const f=fixture(),value=await f.run({Action:'Bootstrap',ApiEngineKey:'platform-vision-public-trial',OsClient:'iTdos',_InvokeType:'Server',Id:null,LockKey:null,ApiRoutes:null,ApiKey:null,ApiAddress:null,_Lang:'cn',_FilesByteBase64:{}})
+ assert.equal(value.Code,1);assert.equal(f.calls.length,1)
+})
+
+test('known transport names cannot change tenant, target or carry file/route payloads',async()=>{
+ for(const change of [{OsClient:'other-tenant'},{ApiEngineKey:'private-engine'},{ApiAddress:'/private-engine'},{_RequestApiEngineKey:'private-engine'},{ApiKey:'private-engine'},{Id:'business-id'},{LockKey:'custom-lock'},{ApiRoutes:'/other'},{_FilesByteBase64:{file:'fixture-image'}},{_FilesByteBase64:'{"file":"fixture-image"}'},{_FilesByteBase64:'malformed-json'},{_FilesByteBase64:'null'},{_RouteValues:{SourceKind:'Private'}},{_InvokeType:'Background'}]){
+  const f=fixture(),value=await f.run({...httpParam({Action:'Bootstrap'}),...change});assert.equal(value.Code,0,JSON.stringify(Object.keys(change)));assert.equal(f.calls.length,0)
+ }
+})
+
+test('unknown business and underscore keys remain rejected with valid HTTP metadata',async()=>{
+ for(const change of [{model:'override'},{owner:'other'},{_Anything:'ignored?'},{_TrustedServerInvocation:true},{_CurrentUser:{Id:'forged'}},{osclient:'other'},{apiEngineKey:'private-engine'}]){
+  const f=fixture(),value=await f.run({...httpParam({Action:'Bootstrap'}),...change});assert.equal(value.Code,0);assert.equal(f.calls.length,0)
+ }
+})
+
+test('observed MCP legacy TestParam1 is a bounded discarded scalar, not an action source',async()=>{
+ for(const debug of [null,'fixture-legacy-debug','x'.repeat(200),true,false,0,42.5,'{"Action":"Open","SourceKind":"Camera"}']){
+  const f=fixture(),value=await f.run({Action:'Bootstrap',OsClient:'iTdos',ApiEngineKey:'platform-vision-public-trial',_InvokeType:'Server',TestParam1:debug})
+  assert.equal(value.Code,1);assert.equal(f.calls.length,1);assert.equal(f.calls[0].action,'Capabilities');assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0].payload)),{})
+  assert(!JSON.stringify(value).includes('fixture-legacy-debug'))
+ }
+})
+
+test('legacy TestParam1 rejects objects, arrays, oversized strings and unrelated debug names',async()=>{
+ for(const change of [{TestParam1:{}},{TestParam1:[]},{TestParam1:'x'.repeat(201)},{TestParam2:'fixture-legacy-debug'},{_TestParam1:'fixture-legacy-debug'}]){
+  const f=fixture(),value=await f.run({...httpParam({Action:'Bootstrap'}),...change});assert.equal(value.Code,0);assert.equal(f.calls.length,0)
+ }
+})
+test('trial is opt-in and disabled install cannot touch node or private tables',async()=>{
+ const f=fixture();f.enabled(0);const value=await f.run({Action:'Bootstrap'});assert.equal(value.Code,0);assert.equal(value.DataAppend.TrialError,'TrialNotEnabled');assert.equal(f.calls.length,0)
+})
+test('anonymous Bootstrap only returns explicitly sealed BackupPublic whitelist rows',async()=>{
+ const f=fixture(),value=await f.run({Action:'Bootstrap'});assert.equal(value.Code,1);assert.equal(value.Data.examples.length,1);const raw=JSON.stringify(value);assert(!raw.includes(KEY));assert(!raw.includes(f.row.UserId));assert(!raw.includes(f.row.RegistrySeal))
+ f.row.PublicUrl='https://primary.example.invalid/private/video.mp4';f.row.RegistrySeal=f.seal();assert.equal((await f.run({Action:'Bootstrap'})).Data.examples.length,0)
+})
+test('bad seal, private row and nonReady rows do not become public by supplied id',async()=>{
+ for(const change of [{RegistrySeal:'tampered'},{IsExample:0},{Status:'Receiving'}]){const f=fixture();Object.assign(f.row,change);const value=await f.run({Action:'Bootstrap'});assert.equal(value.Data.examples.length,0);const open=await f.run({Action:'Open',SourceKind:'Example',ExampleId:f.row.AssetId});assert.equal(open.Code,0)}
+})
+test('bounded camera ticket is separate from ordinary user and node proof never goes to browser',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'});assert.equal(open.Code,1);assert.match(open.Data.ticket,/^[a-f0-9]{64}$/)
+ const value=await f.run(frame(open.Data.ticket));assert.equal(value.Code,1);assert.equal(f.calls.at(-1).payload.source,'camera');assert.equal(f.calls.at(-1).requestId,'f'.repeat(32));assert(!JSON.stringify(value).includes('signature'));assert(!JSON.stringify(value).includes('privatePassword'))
+})
+test('ticket belongs to original source and IP, forged option and source overrides reject',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),request=frame(open.Data.ticket)
+ assert.equal((await f.run({...request,model:'override'})).Code,0)
+ assert.equal((await f.run({...request,source:'private'})).Code,0)
+ f.ip('192.0.2.124');assert.equal((await f.run(request)).DataAppend.TrialError,'TrialTicketExpired');assert.equal(f.calls.length,0)
+})
+test('same request is idempotent but changing image cannot reuse original receipt',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),request=frame(open.Data.ticket)
+ const a=await f.run(request),b=await f.run(request);assert.equal(a.Data.id,b.Data.id);assert.equal(f.calls.length,1)
+ assert.equal((await f.run({...request,Image:'other-frame'})).DataAppend.TrialError,'TrialRequestChanged')
+})
+test('HashSet overwrite false is valid and second frame respects wall cadence',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),request=frame(open.Data.ticket)
+ await f.run(request);assert.equal((await f.run({...request,Sequence:2,RequestId:'1'.repeat(32)})).Code,429)
+ f.tick(2100);assert.equal((await f.run({...request,Sequence:2,RequestId:'2'.repeat(32)})).Code,1)
+})
+test('short ticket expiry, Close and opt-in revocation immediately fail closed',async()=>{
+ const f=fixture(),a=await f.run({Action:'Open',SourceKind:'Camera'});f.tick(300001);assert.equal((await f.run(frame(a.Data.ticket))).Code,0)
+ const b=await f.run({Action:'Open',SourceKind:'Camera'});await f.run({Action:'Close',Ticket:b.Data.ticket});assert.equal((await f.run(frame(b.Data.ticket))).Code,0)
+ const c=await f.run({Action:'Open',SourceKind:'Camera'});f.enabled(0);assert.equal((await f.run(frame(c.Data.ticket))).DataAppend.TrialError,'TrialNotEnabled')
+})
+test('Open window budget and tampered signed node result are rejected',async()=>{
+ const f=fixture();for(let i=0;i<6;i++)assert.equal((await f.run({Action:'Open',SourceKind:'Camera'})).Code,1)
+ assert.equal((await f.run({Action:'Open',SourceKind:'Camera'})).Code,429)
+ const other=fixture();other.badSignature();assert.equal((await other.run({Action:'Bootstrap'})).DataAppend.TrialError,'TrialNodeProofRejected')
+})
+test('Bootstrap limits apply before catalog DB and node calls',async()=>{
+ const f=fixture(),original=f.V8.FormEngine.GetTableData;let reads=0;
+ f.V8.FormEngine.GetTableData=(...args)=>{reads++;return original(...args)}
+ for(let i=0;i<6;i++)assert.equal((await f.run({Action:'Bootstrap'})).Code,1)
+ const prior=reads;assert.equal((await f.run({Action:'Bootstrap'})).Code,429);assert.equal(reads,prior);assert.equal(f.calls.length,6)
+})

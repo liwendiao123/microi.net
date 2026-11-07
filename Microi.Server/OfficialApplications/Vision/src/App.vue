@@ -1,7 +1,7 @@
 <template>
   <main
     ref="pageRoot"
-    :class="['mci-page', { 'vision-runtime-ready': auth.authenticated }]"
+    :class="['mci-page', { 'vision-runtime-ready': runtimeReady }]"
     data-mci-ui-root="microi-vision"
     :data-theme="embedded ? context.themeMode : 'dark'"
     :data-presentation="embedded ? 'embedded' : 'standalone'"
@@ -11,7 +11,9 @@
     :style="themeStyles"
     data-testid="microservice-root"
   >
-    <section v-if="auth.loading && !auth.authenticated" class="mci-auth-state" aria-live="polite">
+    <PublicTrialPage v-if="publicTrial" :context="context" @login="loginRequested=true" />
+
+    <section v-else-if="auth.loading && !auth.authenticated" class="mci-auth-state" aria-live="polite">
       <span class="mci-auth-spinner" aria-hidden="true"></span>
       <div><strong>正在连接当前平台</strong><p>正在读取租户配置与登录状态…</p></div>
     </section>
@@ -24,6 +26,7 @@
       <p v-if="auth.error" class="mci-auth-error" role="alert">{{ auth.error }}</p>
       <div class="mci-auth-actions"><button type="submit" class="primary" :disabled="auth.loading">{{ auth.loading ? '登录中…' : '登录并进入' }}</button><button type="button" @click="retryAuth">重新读取配置</button></div>
       <p class="mci-auth-tip">嵌入平台菜单或应用弹窗时会安全复用宿主登录态；独立访问时才显示此登录页。</p>
+      <button v-if="!embedded" type="button" @click="loginRequested=false">返回公开试用</button>
     </form>
 
     <template v-else>
@@ -42,6 +45,8 @@ import { useMicroiAuthentication } from './auth'
 import { configureMicroiV8, createMicroiThemeStyles, getMicroiContext } from './microi'
 import type { MicroiContext } from './microi'
 import { findRoute, normalizeRoutePath, routes } from './routes'
+import PublicTrialPage from './pages/PublicTrialPage.vue'
+import {shouldUsePublicTrial} from './public-trial-client.js'
 
 const applicationName = "视觉引擎"
 const context = ref<MicroiContext>(getMicroiContext())
@@ -50,6 +55,9 @@ const auth = authFlow.state
 const localRoute = ref(context.value.microRoute || routes.find(item => item.isHome)?.path || routes[0]!.path)
 const activeRoute = computed(() => findRoute(localRoute.value))
 const embedded = computed(() => Boolean(window.microApp))
+const loginRequested=ref(false)
+const publicTrial=computed(()=>shouldUsePublicTrial({embedded:embedded.value,authenticated:auth.authenticated,loginRequested:loginRequested.value}))
+const runtimeReady=computed(()=>auth.authenticated||publicTrial.value)
 const pageRoot = ref<HTMLElement | null>(null)
 const runtimeHeight = ref('')
 const themeStyles = computed(() => ({
@@ -66,7 +74,7 @@ function syncRuntimeHeight() {
   window.clearTimeout(runtimeHeightTimer)
   runtimeHeightTimer = window.setTimeout(() => {
     const root = pageRoot.value
-    if (!root || !auth.authenticated) return
+    if (!root || !runtimeReady.value) return
     const rootTop = Math.max(0, root.getBoundingClientRect().top)
     // 页面缩放、微前端沙箱、移动端浏览器工具栏及软键盘可能让沙箱 window、
     // 顶层 window、documentElement 与 visualViewport 使用不同坐标系。
@@ -120,8 +128,8 @@ function scheduleRuntimeHeightSync() {
     .map(delay => window.setTimeout(syncRuntimeHeight, delay))
 }
 
-watch(() => auth.authenticated, async authenticated => {
-  if (!authenticated) return
+watch(runtimeReady, async ready => {
+  if (!ready) return
   await nextTick()
   scheduleRuntimeHeightSync()
 })
