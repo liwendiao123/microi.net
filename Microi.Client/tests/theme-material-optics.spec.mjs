@@ -14,8 +14,8 @@ test('壁纸保留原色与明暗分区：对比不能通过全屏白雾、黑�
         assert.equal(rgba(tokens['--mci-material-veil']).alpha, 0, `${material}/${mode}不应预先抹平壁纸`);
         assert.equal(Number(tokens['--mci-material-wallpaper-saturation']), 1);
         const surface = rgba(tokens['--mci-material-surface']);
-        assert.ok(surface.alpha >= .45 && surface.alpha <= .65, '可读性归独立外壳，不归全屏遮罩');
-        assert.ok(1 - surface.alpha >= .35, '独立面板仍需保留可见背景');
+        assert.ok(surface.alpha >= .45 && surface.alpha <= (mode === 'light' ? .82 : .65), '浅色珍珠与暗色玻璃分开配对，不由全屏遮罩调理');
+        assert.ok(1 - surface.alpha >= (mode === 'light' ? .17 : .35), '独立面板仍需保留可见背景');
     }
 });
 

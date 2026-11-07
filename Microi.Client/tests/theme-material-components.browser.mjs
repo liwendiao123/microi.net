@@ -14,6 +14,10 @@ const componentSource = process.env.MICROI_TEST_COMPONENTS_SCSS
     : existsSync(sourcePath) ? readFileSync(sourcePath, 'utf8') : '';
 const compile = source => compileString(source, { loadPaths: [fileURLToPath(stylesRoot)], logger: { warn() {}, debug() {} } }).css;
 const css = compile(componentSource);
+// 生产主样式会@use组件样式；夹具已精准注入当前/旧组件正文，排除这一个重复入口，
+// 避免“验证旧源码”时又从主样式偷偷载入当前修复而得到假通过。其余根样式完整保留。
+const materialRootCss = compile(readFileSync(new URL('../src/styles/theme-material.scss', import.meta.url), 'utf8')
+    .replace(/^@use\s+['"]\.\/theme-material-components\.scss['"];\s*/u, ''));
 const cssRgb = hex => `rgb(${hex.replace('#', '').match(/../g).map(value => parseInt(value, 16)).join(', ')})`;
 const productionBase = compile(`@use "mci-design"; @use "mci-admin-theme";`)
     + compile(readFileSync(new URL('../src/views/form-engine/styles/diy-form-full.global.scss', import.meta.url), 'utf8'));
@@ -31,6 +35,86 @@ async function fixture(body) {
     return page;
 }
 const rgba = value => value.match(/[\d.]+/g)?.map(Number);
+
+test('Teleport表单子表使用真实Loading与分页且Banner指标不重复铺白采样，Solid/草稿/所有权保持', async () => {
+    const origin = process.env.MICROI_TEST_VITE_URL || 'http://localhost:61500';
+    const url = new URL('/__mci_material_subtable_fixture__', origin).href;
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+        const elementCss = readFileSync(new URL('../node_modules/element-plus/dist/index.css', import.meta.url), 'utf8');
+        const loadingCss = compile(readFileSync(new URL('../src/styles/mci-loading.scss', import.meta.url), 'utf8'));
+        const tableCss = compile(readFileSync(new URL('../src/styles/diy-table.scss', import.meta.url), 'utf8'));
+        const rootCss = materialRootCss;
+        await page.route('https://business.example.test/hero.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path fill="#913225" d="M0 0h10v10H0z"/></svg>' }));
+        await page.route(url, route => route.fulfill({ contentType: 'text/html', body: `<html data-mci-material="solid" data-theme="light"><head><style>${elementCss}${productionBase}${loadingCss}${tableCss}${rootCss}${css}</style></head><body><div id="subtable-fixture"></div></body></html>` }));
+        await page.goto(url);
+        await page.evaluate(async () => {
+            const [{ createApp, h, ref, withDirectives }, { ElDialog, ElTable, ElTableColumn, ElPagination }, { MciLoadingDirective }, { default: Banner }] = await Promise.all([
+                import('/node_modules/.vite/deps/vue.js'), import('/node_modules/.vite/deps/element-plus.js'),
+                import('/src/utils/mci-loading.js'), import('/src/views/form-engine/form-view-blocks/standard-form-banner.vue')
+            ]);
+            const loading = ref(false), draft = ref('尚未提交的字段'), current = ref(1);
+            window.subtableFixture = { loading, draft, current, directive: MciLoadingDirective };
+            createApp({ setup: () => () => h(ElDialog, { modelValue: true, appendToBody: true, modalClass: 'mci-global-overlay--plain', width: 1000, class: 'diy-form-container' }, () => h('div', { class: 'itdos-diy-form' }, [
+                h(Banner, { config: { Enabled: true, Title: '售后部', Metrics: [{ Key: 'employees', Label: '员工信息数量', Value: 0 }] } }),
+                h(Banner, { id: 'custom-image-banner', config: { Enabled: true, Title: '业务自定义背景', Background: 'https://business.example.test/hero.svg', Metrics: [{ Key: 'business', Label: '业务值', Value: 7 }] } }),
+                h('div', { id: 'parent-loading-owner', class: 'diy-form-presentation-main' }, [h('div', { class: 'diy-table diy-child-table' }, [
+                    withDirectives(h(ElTable, { id: 'real-child-table', data: [{ Name: '旧正文应隐藏' }], style: { width: '100%' } }, () => h(ElTableColumn, { prop: 'Name', label: '出差信息' })), [[MciLoadingDirective, loading.value, 'table']]),
+                    h(ElPagination, { background: true, total: 30, pageSize: 10, currentPage: current.value, layout: 'total, prev, pager, next, jumper', 'onUpdate:currentPage': value => { current.value = value; } }),
+                    h('input', { 'aria-label': '保留子表草稿', value: draft.value, onInput: event => { draft.value = event.target.value; } })
+                ])])
+            ])) }).mount('#subtable-fixture');
+        });
+        await page.locator('.diy-standard-form-banner__metric').first().waitFor({ state: 'visible' });
+        await page.locator('#custom-image-banner.has-background-image').waitFor({ state: 'visible' });
+        await page.waitForFunction(() => document.getAnimations().every(a => a.playState === 'finished'));
+        const state = () => page.evaluate(() => {
+            const style = selector => { const s = getComputedStyle(document.querySelector(selector)); return { bg: s.backgroundColor, image: s.backgroundImage, blur: s.backdropFilter, color: s.color }; };
+            return { shell: style('.el-dialog'), pagination: style('.el-pagination'), metric: style('.diy-standard-form-banner__metric'), draft: document.querySelector('[aria-label="保留子表草稿"]').value };
+        });
+        const solid = await state();
+        const customImage = await page.locator('#custom-image-banner').evaluate(el => getComputedStyle(el).backgroundImage);
+        for (const mode of ['light', 'dark']) for (const material of ['Glass', 'Frosted', 'Liquid']) {
+            const palette = buildThemeMaterialPalette({ mode, material });
+            await page.locator('html').evaluate((root, { mode, material, palette }) => { root.dataset.theme = mode; root.dataset.mciMaterial = material.toLowerCase(); for (const [key,value] of Object.entries(palette)) root.style.setProperty(key,value); }, { mode, material, palette });
+            await page.evaluate(() => { window.subtableFixture.loading.value = true; });
+            const skeleton = page.locator('#real-child-table > .mci-loading-skeleton');
+            await skeleton.waitFor({ state: 'visible' });
+            const loaded = await state();
+            const skeletonStyle = await skeleton.evaluate(el => { const s = getComputedStyle(el); return { bg: s.backgroundColor, blur: s.backdropFilter }; });
+            assert.equal(rgba(skeletonStyle.bg)[3], 0, 'Teleport内已有独立表单玻璃，真实骨架不能再铺整块主表面');
+            assert.equal(skeletonStyle.blur, 'none', '真实指令的骨架只保留占位条，不能在窗口里再采样');
+            assert.equal(rgba(loaded.pagination.bg)[3], 0, '实际Element分页不再绘制白色底板');
+            assert.ok(rgba(loaded.metric.bg)[3] <= .3, '实际Banner指标保留轻填充而不是主表面');
+            assert.equal(loaded.metric.blur, 'none', '指标文字不经过额外局部模糊');
+            assert.equal(loaded.metric.image, 'none');
+            assert.equal(await page.locator('#custom-image-banner').evaluate(el => getComputedStyle(el).backgroundImage), customImage, '显式业务背景图片保留原像素，不被玻璃修复通杀');
+            assert.equal(await page.locator('#real-child-table .el-table__body-wrapper').evaluate(el => getComputedStyle(el).visibility), 'hidden');
+            await page.evaluate(() => window.subtableFixture.directive.mounted(document.querySelector('#parent-loading-owner'), { value: true, arg: 'form' }));
+            assert.equal(await page.locator('.mci-loading-skeleton:not([hidden])').count(), 1, '嵌套父子请求只保留一个实际绘制所有者');
+            await page.evaluate(() => window.subtableFixture.directive.updated(document.querySelector('#parent-loading-owner'), { value: false, arg: 'form' }));
+            assert.equal(await skeleton.isVisible(), true, '父请求完成时仍在加载的子表接管');
+            await page.evaluate(() => { window.subtableFixture.loading.value = false; });
+            await skeleton.waitFor({ state: 'hidden' });
+            assert.equal(await page.getByLabel('保留子表草稿').inputValue(), solid.draft);
+            assert.equal(await page.locator('#real-child-table .el-table__body-wrapper').evaluate(el => getComputedStyle(el).visibility), 'visible');
+        }
+        await page.locator('html').evaluate(root => { root.dataset.mciMaterial = 'solid'; root.dataset.theme = 'light'; });
+        const restored = await state();
+        assert.equal(restored.pagination.bg, solid.pagination.bg, '退出材质恢复真实分页原色');
+        assert.equal(restored.metric.bg, solid.metric.bg, '退出材质恢复原Banner指标');
+        await page.locator('html').evaluate(root => { root.dataset.mciMaterial = 'glass'; });
+        await page.emulateMedia({ forcedColors: 'active' });
+        assert.equal(await page.locator('.el-dialog').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+        await page.evaluate(() => { window.subtableFixture.loading.value = true; });
+        assert.equal(await page.locator('#real-child-table > .mci-loading-skeleton').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+        await page.evaluate(() => { window.subtableFixture.loading.value = false; });
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.locator('html').evaluate(root => { root.dataset.mciMaterial = 'solid'; });
+        await page.locator('.el-pager li').nth(1).click();
+        assert.equal(await page.evaluate(() => window.subtableFixture.current.value), 2, '不改变真实分页事件');
+    } finally { await page.close(); }
+});
 
 test('列头设置与行操作等自有浮层复用独立玻璃，不能继承透明画布并透出底层字', async () => {
     const page = await fixture(`<style>.global-col-menu-section-title {color:#909399}</style><div class="global-col-header-menu fixture-original" style="padding:20px"><header class="global-col-menu-head">列设置</header><div class="global-col-menu-item">升序排列</div><div class="global-col-menu-section-title">当页筛选条件</div><input value="筛选条件"></div><div class="global-more-menu fixture-original">行操作</div><div class="diy-search-popover fixture-original">搜索条件</div><div class="unrelated-business">业务内容</div>`);
@@ -109,7 +193,7 @@ test('独立微服务modal有单一光学外壳，遮罩滤镜只跟随显式blu
     const page = await fixture(`<style>.modal-backdrop{position:fixed;inset:20px;background:rgba(7,17,31,.62);backdrop-filter:blur(9px)}.modal-shell{padding:20px}.confirm-backdrop{position:fixed;inset:0;background:rgba(7,17,31,.62);backdrop-filter:blur(12px)}</style><micro-app-body><main data-mci-ui-root="microi-platform-service"></main><dialog class="modal-backdrop plain"><section class="modal-shell"><input aria-label="保留草稿" value="尚未提交"><button onclick="this.dataset.clicks=Number(this.dataset.clicks||0)+1">继续</button></section></dialog></micro-app-body><micro-app-body><section class="modal-shell unrelated-modal" style="background:rgb(18,45,67)">无关应用</section></micro-app-body>`);
     try {
         // 实际Classic应用位于工作区carrier内；完整主样式不能把独立弹窗当作内部卡片降透明。
-        await page.addStyleTag({content:compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        await page.addStyleTag({content:materialRootCss});
         await page.locator('micro-app-body').first().evaluate(body=>{
             const workspace=document.createElement('div');workspace.className='app-main-microi';
             body.replaceWith(workspace);workspace.append(body);
@@ -168,10 +252,10 @@ test('Dialog和桌面窗内Banner与子表不重复采样，外部弹层和箭�
 
 test('真实TagsView与AppMain内容壳承接工具栏和表格，弹窗遮罩保持fixed且不做祖先滤镜', async () => {
     const content=`<div class="diy-table"><div class="toolbar"><button class="el-button" onclick="this.dataset.clicked='1'">执行查询</button><div class="el-input"><div class="el-input__wrapper"><input class="el-input__inner" value="保留筛选"></div></div></div><div class="el-table">查询结果</div></div>`;
-    const page=await fixture(`<div id="tags-view-container-microi" class="tags-view-container-microi"><div class="tags-view-strip"><div class="el-tabs parent-tabs mci-tabs mci-tabs--workspace">工作区Tab</div></div><div class="mci-route-view-host">${content}</div></div><section class="app-main-microi">${content}</section><div class="el-overlay mci-global-overlay--plain"><div class="el-overlay-dialog"><article class="el-dialog">弹窗正文</article></div></div>`);
+    const page=await fixture(`<div class="desktop-shell"><main class="main-container-microi"><div class="classic-workspace with-tags"><div id="tags-view-container-microi" class="tags-view-container-microi"><div class="tags-view-strip"><div class="el-tabs parent-tabs mci-tabs mci-tabs--workspace">工作区Tab</div></div><div class="mci-route-view-host">${content}</div></div></div></main></div><section class="app-main-microi">${content}</section><div class="el-overlay mci-global-overlay--plain"><div class="el-overlay-dialog"><article class="el-dialog">弹窗正文</article></div></div>`);
     try {
         const shellStyles=['../src/layout/components/TagsView/index.vue','../src/layout/components/AppMain.vue'].flatMap(file=>parse(readFileSync(new URL(file,import.meta.url),'utf8')).descriptor.styles.map(style=>compile(style.content))).join('\n');
-        await page.addStyleTag({content:readFileSync(new URL('../node_modules/element-plus/dist/index.css',import.meta.url),'utf8')+'\n'+shellStyles+'\n'+compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        await page.addStyleTag({content:readFileSync(new URL('../node_modules/element-plus/dist/index.css',import.meta.url),'utf8')+'\n'+shellStyles+'\n'+materialRootCss});
         for(const mode of ['light','dark'])for(const material of ['Glass','Frosted','Liquid']){
             const palette=buildThemeMaterialPalette({mode,material});
             await page.locator('html').evaluate((root,{palette,mode,material})=>{
@@ -179,19 +263,26 @@ test('真实TagsView与AppMain内容壳承接工具栏和表格，弹窗遮罩�
                 for(const[k,v]of Object.entries(palette))root.style.setProperty(k,v);
             },{palette,mode,material});
             // 实际AppMain保留200ms主题色过渡，只读取完成帧，不能把中间插值当最终材质。
-            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'));
+            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'), null, { timeout: 2000 }).catch(async error=>{throw new Error(`${error.message}; animations=${JSON.stringify(await page.evaluate(()=>document.getAnimations().map(a=>({state:a.playState,name:a.animationName,target:a.effect?.target?.className}))))}`);});
             const actual=await page.evaluate(()=>{
                 const style=e=>{const s=getComputedStyle(e);return {background:s.backgroundColor,color:s.color,filter:s.backdropFilter,position:s.position}};
-                return {hosts:[...document.querySelectorAll('.mci-route-view-host,.app-main-microi')].map(host=>({self:style(host),table:style(host.querySelector('.el-table')),toolbar:style(host.querySelector('.toolbar')),input:style(host.querySelector('.el-input__wrapper'))})),overlay:style(document.querySelector('.el-overlay')),dialog:style(document.querySelector('.el-dialog'))};
+                const owners = el => { let count=0; for(let current=el;current&&current!==document.body;current=current.parentElement)if(getComputedStyle(current).backdropFilter!=='none')count++;return count; };
+                const classic=document.querySelector('.classic-workspace'),tags=document.querySelector('.tags-view-container-microi');
+                return {hosts:[...document.querySelectorAll('.tags-view-container-microi,.app-main-microi')].map(host=>({self:style(host),table:style(host.querySelector('.el-table')),toolbar:style(host.querySelector('.toolbar')),input:style(host.querySelector('.el-input__wrapper')),owners:owners(host.querySelector('.toolbar'))})),inner:[...document.querySelectorAll('.mci-route-view-host,.tags-view-strip')].map(style),classicPadding:getComputedStyle(classic).paddingLeft,tagsPadding:getComputedStyle(tags).paddingLeft,leftGap:tags.getBoundingClientRect().left-classic.getBoundingClientRect().left,overlay:style(document.querySelector('.el-overlay')),dialog:style(document.querySelector('.el-dialog'))};
             });
             for(const host of actual.hosts){
-                assert.deepEqual(rgba(host.self.background),rgba(palette['--mci-material-surface']),'两个真实路由宿主必须都提供主表面，不能只修AppMain');
+                assert.deepEqual(rgba(host.self.background),rgba(palette['--mci-material-surface']),'真实TagsView外壳与无Tags的AppMain分支必须分别提供可读主表面');
                 assert.match(host.self.filter,/blur\(/);
+                assert.equal(host.owners,1,'工具栏只由真实祖先采样一次，内部route/strip不能再各铺一层');
                 assert.equal(host.self.color,cssRgb(palette['--mci-material-text']));
                 assert.equal(rgba(host.table.background)[3],0,'表格由外壳承接，不再重复加厚');
                 assert.equal(host.table.filter,'none');
                 assert.ok(rgba(host.input.background)[3]<=.3,'控件仍为轻填充');
             }
+            for(const inner of actual.inner){assert.equal(rgba(inner.background)[3],0,'TagsView内部只负责布局');assert.equal(inner.filter,'none');}
+            assert.equal(actual.classicPadding,'0px','玻璃必须覆盖原Classic左右留白而不露深色壁纸缝');
+            assert.equal(actual.tagsPadding,'10px','原留白移入玻璃载体内，保留内容间距');
+            assert.equal(actual.leftGap,0);
             assert.equal(actual.overlay.position,'fixed','材质不能改变真实Element遮罩的定位/命中边界');
             assert.equal(actual.overlay.filter,'none','窗口祖先不建立Backdrop Root');
             assert.match(actual.dialog.filter,/blur\(/,'独立窗口仍负责自己的背景采样');
@@ -211,7 +302,7 @@ test('复合行和卡片标准Tone使用玻璃配对色，用户显式Color和So
     const body=kinds.map(kind=>`<span class="${kind} is-info" data-standard="${kind}">标准信息</span><span class="${kind} is-info" data-custom="${kind}" style="color:rgb(137,35,20)">自定义颜色</span>`).join('');
     const page=await fixture(`<main class="app-main-microi"><div class="diy-table">${body}</div></main>`);
     try {
-        await page.addStyleTag({content:compile(readFileSync(new URL('../src/styles/diy-table.scss',import.meta.url),'utf8'))+'\n'+compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        await page.addStyleTag({content:compile(readFileSync(new URL('../src/styles/diy-table.scss',import.meta.url),'utf8'))+'\n'+materialRootCss});
         const solid={};
         for(const mode of ['light','dark']){
             await page.locator('html').evaluate((root,mode)=>{root.dataset.mciMaterial='solid';root.dataset.theme=mode},mode);
@@ -307,7 +398,7 @@ test('真实Element日期与时间范围输入由自身外壳保留键盘焦点�
 test('显式相反菜单字色的侧栏弹层保留菜单配对，普通浮层仍独立隔离', async () => {
     const page = await fixture(`<div class="el-popper mci-sidebar-menu-popper"><ul class="el-menu el-menu--popup"><li class="el-menu-item">系统帐号</li></ul></div><div class="el-popper mci-sidebar-compact-flyout"><span>单级菜单</span></div><div class="el-popper ordinary-popup">普通选项</div>`);
     try {
-        await page.addStyleTag({ content: compile(readFileSync(new URL('../src/styles/theme-material.scss', import.meta.url), 'utf8')) });
+        await page.addStyleTag({ content: materialRootCss });
         for (const mode of ['light', 'dark']) {
             const palette = buildThemeMaterialPalette({ material: 'Glass', mode, menuTextColor: mode === 'light' ? 'Light' : 'Dark' });
             await page.evaluate(({ mode, palette }) => {

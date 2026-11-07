@@ -74,14 +74,17 @@ test('不再用全屏雾化换对比：一层可读外壳与轻控制项同时�
         const palette = buildThemeMaterialPalette({ mode, material });
         const veil = color(palette['--mci-material-veil']), surface = color(palette['--mci-material-surface']);
         assert.equal(veil.alpha, 0, '裸壁纸不承担正文底色');
-        assert.ok(surface.alpha >= .45 && surface.alpha <= .65);
+        assert.ok(surface.alpha >= .45 && surface.alpha <= (mode === 'light' ? .82 : .65));
         for (const key of ['control', 'row-hover', 'menu-hover', 'menu-active']) {
             const rgba = color(palette[`--mci-material-${key}`]);
             assert.ok(rgba.alpha <= 0.30, `${mode}/${material}/${key}不再是低alpha表面`);
-            assert.ok(rgba.rgb.every(value => value === (mode === 'dark' ? 0 : 255)), '表面应中性而非主题蓝大块');
+            assert.deepEqual(rgba.rgb, mode === 'dark' ? [0,0,0] : [248,250,253], '中性珍珠或暗玻璃，不采用主题蓝大块');
         }
-        assert.ok((1 - veil.alpha) * (1 - surface.alpha) >= THEME_MATERIAL_LAYER_BUDGET.minimumPrimaryWallpaperTransmission);
-        for (const inner of ['control', 'row-hover']) assert.ok((1 - surface.alpha) * (1 - color(palette[`--mci-material-${inner}`]).alpha) >= THEME_MATERIAL_LAYER_BUDGET.minimumNestedControlTransmission);
+        const sheenTransmission = 1 - Number(palette['--mci-material-sheen-alpha']);
+        const minimumPrimary = mode === 'light' ? THEME_MATERIAL_LAYER_BUDGET.lightMinimumPrimaryWallpaperTransmission : THEME_MATERIAL_LAYER_BUDGET.minimumPrimaryWallpaperTransmission;
+        const minimumNested = mode === 'light' ? THEME_MATERIAL_LAYER_BUDGET.lightMinimumNestedControlTransmission : THEME_MATERIAL_LAYER_BUDGET.minimumNestedControlTransmission;
+        assert.ok((1 - veil.alpha) * (1 - surface.alpha) * sheenTransmission >= minimumPrimary);
+        for (const inner of ['control', 'row-hover', 'card']) assert.ok((1 - surface.alpha) * (1 - color(palette[`--mci-material-${inner}`]).alpha) * sheenTransmission >= minimumNested);
     }
     assert.equal(THEME_MATERIAL_PRESETS.Frosted.blur > THEME_MATERIAL_PRESETS.Glass.blur, true);
     assert.equal(THEME_MATERIAL_LAYER_BUDGET.maxTintedSurfaceAncestors, 2);
@@ -91,7 +94,7 @@ test('472种极端灰阶/彩色壁纸：workspace外壳、浮层、内层控制�
     assert.equal(walls.length, 472);
     for (const mode of modes) for (const material of materials) for (const accent of brands) {
         const palette = buildThemeMaterialPalette({ mode, material, accent });
-        for (const path of [['surface'], ['surface', 'control'], ['surface', 'row-hover'], ['overlay']]) {
+        for (const path of [['surface'], ['surface', 'control'], ['surface', 'row-hover'], ['surface', 'card'], ['overlay']]) {
             const surfaces = backgrounds(palette, path);
             for (const key of ['text', 'text-secondary', 'text-muted', 'accent', 'tone-primary', 'tone-info', 'tone-success', 'tone-warning', 'tone-danger']) {
                 const text = color(palette[`--mci-material-${key}`]).rgb;
@@ -111,8 +114,8 @@ test('显式菜单Light/Dark只由菜单外壳配对，hover/active不再重复�
     for (const mode of modes) for (const material of materials) for (const menuTextColor of preferences) for (const accent of brands) {
         const palette = buildThemeMaterialPalette({ mode, material, menuTextColor, accent });
         const surface = color(palette['--mci-material-menu-surface']);
-        assert.ok(surface.alpha >= .45 && surface.alpha <= .65);
-        assert.ok(surface.alpha < 0.75, '显式字色也不能退回0.94菜单伪玻璃');
+        assert.ok(surface.alpha >= .45 && surface.alpha <= .82);
+        assert.ok(surface.alpha < .9, '显式字色仍保留背景透射');
         if (menuTextColor === 'Light') assert.ok(relativeLuminance(color(palette['--mci-material-menu-text']).rgb) > 0.9);
         if (menuTextColor === 'Dark') assert.ok(relativeLuminance(color(palette['--mci-material-menu-text']).rgb) < 0.02);
         for (const state of ['surface', 'hover', 'active']) {
@@ -196,7 +199,7 @@ test('无全屏遮罩的浮层保护任意业务底景，不能把下方白字/�
     for (const material of materials) for (const mode of modes) {
         const palette = buildThemeMaterialPalette({ material, mode });
         const floating = color(palette['--mci-material-floating-surface']);
-        assert.ok(floating.alpha >= 0.62 && floating.alpha <= 0.8, '浮层隔离正文且保留真实透底，不回到94%实色');
+        assert.ok(floating.alpha >= 0.62 && floating.alpha <= (mode === 'light' ? .86 : .8), '按明暗分别隔离正文，保留真实透底');
         for (const behind of walls) {
             const background = compose(floating, saturation(behind, Number(palette['--mci-material-saturation'])));
             for (const key of ['text', 'text-secondary', 'text-muted', 'accent']) {

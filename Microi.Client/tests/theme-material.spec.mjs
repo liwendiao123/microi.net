@@ -80,11 +80,11 @@ test('glass menu owns its readable surface and keeps hover/active light over tha
         assert.match(colors.veil,/, 0\)$/,'不再给壁纸覆盖全屏雾');
         const base=colors.surface.match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
         const baseHex='#'+base.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
-        assert.ok(Number(base[4])>=.45 && Number(base[4])<=.65);
+        assert.ok(Number(base[4])>=.45 && Number(base[4])<=.82);
         for(const key of ['surface','hover','active']) {
             const channels=colors[key].match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
             const hex='#'+channels.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
-            assert.ok(Number(channels[4])<.75,'导航不能再回到94%实底');
+            assert.ok(Number(channels[4])<.9,'导航保留实际背景透射');
             if(key!=='surface')assert.ok(Number(channels[4])<=.14,'hover不能再叠一层完整外壳');
             for(const behind of ['#000000','#FFFFFF']) {
                 const pane=mixColors(behind,baseHex,Number(base[4]));

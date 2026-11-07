@@ -22,7 +22,7 @@ test('弹窗与下拉浮层自身隔离正文，不依赖全屏雾化或变成�
         const page = rgba(palette['--mci-material-surface']);
         for (const key of ['overlay', 'floating-surface']) {
             const layer = rgba(palette[`--mci-material-${key}`]);
-            assert.ok(layer.alpha >= .52 && layer.alpha <= .80, `${material}/${mode}/${key}: text isolation`);
+            assert.ok(layer.alpha >= .52 && layer.alpha <= (mode === 'light' ? .86 : .80), `${material}/${mode}/${key}: text isolation`);
             assert.ok(layer.alpha > page.alpha, '独立窗口比workspace稍清楚，不再重复全屏veil');
             for (const wallpaper of [[0, 0, 0], [255, 255, 255], [66, 20, 161], [205, 35, 89]]) {
                 const behind = layer.rgb.map((value, index) => value * layer.alpha + wallpaper[index] * (1 - layer.alpha));
@@ -48,8 +48,8 @@ test('无全屏遮罩的浮层单独抑制底层正文，整页保持透底并�
     for (const mode of ['light', 'dark']) for (const material of ['Glass', 'Frosted', 'Liquid']) {
         const palette = buildThemeMaterialPalette({ material, mode });
         const floating = rgba(palette['--mci-material-floating-surface']);
-        assert.ok(floating.alpha >= .65 && floating.alpha <= .80);
-        assert.ok(1 - floating.alpha >= .19, '仍保留玻璃透底');
+        assert.ok(floating.alpha >= .65 && floating.alpha <= (mode === 'light' ? .86 : .80));
+        assert.ok(1 - floating.alpha >= (mode === 'light' ? .14 : .19) - Number.EPSILON, '按明暗分别保留玻璃透底');
         assert.equal(rgba(palette['--mci-material-veil']).alpha, 0, '不再通过灰雾抹平原背景');
         assert.equal(Number(palette['--mci-material-wallpaper-saturation']), 1);
     }

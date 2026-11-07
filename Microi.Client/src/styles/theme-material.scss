@@ -208,9 +208,11 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     body .el-tree :is(.el-tree-node__label, .el-tree-node__content) { color: var(--mci-material-text) !important; }
     body .el-tree .el-tree-node__content:hover { background: var(--mci-material-row-hover) !important; }
 
-    // Classic内容区是一块连续、可读的玻璃：工具栏和搜索标题不能裸压任意壁纸。
-    // 表格/卡片/分页在这一外壳内只分层，不逐个再采样、加厚或重复反光。
-    body :is(.app-main-microi, .mci-route-view-host) {
+    // 两侧padding原来属于Classic，页签下margin又在route-host之外；只给route-host铺玻璃会露出原图深色缝。
+    // 将同样的10px留白移入完整TagsView外壳，navbar仍在外壳之外，避免普通侧栏布局出现双层模糊。
+    body .desktop-shell .classic-workspace.with-tags { padding-inline: 0 !important; }
+    body .desktop-shell .classic-workspace.with-tags > .tags-view-container-microi { padding-inline: 10px !important; }
+    body :is(.app-main-microi, .tags-view-container-microi) {
         color: var(--mci-material-text) !important;
         background-color: var(--mci-material-surface) !important;
         background-image: var(--mci-material-sheen) !important;
@@ -232,19 +234,24 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
     }
-    body :is(.app-main-microi, .mci-route-view-host) :is(.module-presentation-header, .table-report-card, .card-redesign, .mci-card) {
+    body :is(.app-main-microi, .mci-route-view-host) :is(.module-presentation-header, .table-report-card) {
         background: var(--mci-material-control) !important;
+    }
+    body :is(.app-main-microi, .mci-route-view-host) :is(.card-redesign, .mci-card) {
+        background: var(--mci-material-card, var(--mci-material-control)) !important;
+        box-shadow: var(--mci-material-card-shadow, none) !important;
     }
     // 固定列靠现有几何裁剪隔开滚入文字；已有workspace玻璃时不再铺第二块厚底。
     body :is(.app-main-microi, .mci-route-view-host) .el-table :is(th, td):is(.el-table-fixed-column--right, .el-table-fixed-column--left) {
         background: var(--mci-material-control) !important;
     }
-    // 只有真正的页签条拥有表面，不能把包含整个工作区的TagsView容器再铺一层。
-    body :is(.tags-view-wrapper, .tags-view-strip) {
-        background-color: var(--mci-material-surface) !important;
-        background-image: var(--mci-material-sheen) !important;
-        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
-        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+    // TagsView已包含留白与整块内容，内部页签条和滚动host只负责布局，不再各画半张玻璃。
+    body :is(.mci-route-view-host, .tags-view-wrapper, .tags-view-strip),
+    body .webos-app-window .tags-view-container-microi {
+        background: transparent !important;
+        box-shadow: none !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
     }
     body .mobile-tabbar {
         color: var(--mci-material-text) !important;
@@ -281,6 +288,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     &[data-mci-disable-shadow="true"] {
         --mci-material-edge: none !important;
         --mci-material-panel-shadow: none !important;
+        --mci-material-card-shadow: none !important;
         body :is(.el-table, .navbar-microi, .el-dialog, .el-drawer, .el-popper, .el-card, .global-col-header-menu, .global-more-menu, .diy-search-popover) { box-shadow: none !important; }
     }
     &[data-mci-disable-gradient="true"] {
@@ -296,6 +304,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         --mci-material-overlay: var(--mci-material-fallback-surface) !important;
         --mci-material-floating-surface: var(--mci-material-fallback-surface) !important;
         --mci-material-control: var(--mci-material-fallback-surface) !important;
+        --mci-material-card: var(--mci-material-fallback-surface) !important;
         --mci-material-sheen: none !important;
         --mci-material-menu-sheen: none !important;
         --mci-material-blur: 0px !important;
@@ -304,7 +313,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         .mci-material-backdrop { background-image: none; }
         .mci-material-backdrop::before { display: none; }
         body :is(.navbar-microi, .sidebar-container-microi, .mci-sidebar-compact-flyout, .mci-sidebar-menu-popper) { background: var(--mci-material-menu-solid) !important; }
-        body :is(.app-main-microi, .mci-route-view-host, .tags-view-wrapper, .tags-view-strip, .mobile-tabbar, .el-table, .micro-app-host, .micro-app-dialog, .el-dialog, .el-drawer, .el-overlay, .el-popper, .card-redesign, .module-presentation-header) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+        body :is(.app-main-microi, .tags-view-container-microi, .mci-route-view-host, .tags-view-wrapper, .tags-view-strip, .mobile-tabbar, .el-table, .micro-app-host, .micro-app-dialog, .el-dialog, .el-drawer, .el-overlay, .el-popper, .card-redesign, .module-presentation-header) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
         body .el-overlay::before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
     }
 }

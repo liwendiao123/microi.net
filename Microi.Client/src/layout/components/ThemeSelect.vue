@@ -51,18 +51,6 @@
                     </div>
                 </div>
 
-                <!-- 材质不是第三种明暗模式，也不是颜色；每种明暗/主题色都可独立组合。 -->
-                <div class="mci-theme-section mci-material-section">
-                    <div class="mci-theme-title"><el-icon><MagicStick /></el-icon><span>{{ $t('Msg.FrameworkAppearance.material') }}</span></div>
-                    <div class="mci-material-grid" role="group" :aria-label="$t('Msg.FrameworkAppearance.material')">
-                        <button v-for="option in materialOptions" :key="option.value" type="button" class="mci-material-option" :class="{ active: materialPreference === option.value }" :aria-pressed="materialPreference === option.value" @click="changeMaterial(option.value)">
-                            <span class="mci-material-preview" :data-material="option.value.toLowerCase()" aria-hidden="true"><i></i></span>
-                            <span>{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</span>
-                        </button>
-                    </div>
-                    <p class="mci-material-hint">{{ $t('Msg.FrameworkAppearance.materialHint') }}</p>
-                </div>
-
                 <!-- 主题色（MCI 设计系统统一调色板） -->
                 <div class="mci-theme-section">
                     <div class="mci-theme-title">
@@ -108,6 +96,18 @@
                       <option v-for="option in menuTextOptions" :key="option.value" :value="option.value">{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</option>
                     </select>
                   </div>
+                </div>
+
+                <!-- 材质不是第三种明暗模式，也不是颜色；每种明暗/主题色都可独立组合。 -->
+                <div class="mci-theme-section mci-material-section">
+                    <div class="mci-theme-title"><el-icon><MagicStick /></el-icon><span>{{ $t('Msg.FrameworkAppearance.material') }}</span></div>
+                    <div class="mci-material-grid" role="group" :aria-label="$t('Msg.FrameworkAppearance.material')">
+                        <button v-for="option in materialOptions" :key="option.value" type="button" class="mci-material-option" :class="{ active: materialPreference === option.value }" :aria-pressed="materialPreference === option.value" @click="changeMaterial(option.value)">
+                            <span class="mci-material-preview" :data-material="option.value.toLowerCase()" aria-hidden="true"><i></i></span>
+                            <span>{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</span>
+                        </button>
+                    </div>
+                    <p class="mci-material-hint">{{ $t('Msg.FrameworkAppearance.materialHint') }}</p>
                 </div>
 
                 <!-- 当前账号可覆盖租户的界面默认值 -->

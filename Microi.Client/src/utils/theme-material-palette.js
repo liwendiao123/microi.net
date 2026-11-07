@@ -4,25 +4,29 @@
  * 本模块不读 DOM、不存偏好、不处理媒体查询；Solid 返回空对象，由调用方清理旧变量。
  */
 export const THEME_MATERIAL_PRESETS = Object.freeze({
-    Glass: Object.freeze({ alpha: 0.54, darkAlpha: 0.60, overlayAlpha: 0.58, darkOverlayAlpha: 0.64, floatingAlpha: 0.68, darkFloatingAlpha: 0.70, blur: 18, saturation: 1.24 }),
-    Frosted: Object.freeze({ alpha: 0.62, darkAlpha: 0.64, overlayAlpha: 0.66, darkOverlayAlpha: 0.68, floatingAlpha: 0.74, darkFloatingAlpha: 0.76, blur: 32, saturation: 1.16 }),
-    Liquid: Object.freeze({ alpha: 0.52, darkAlpha: 0.58, overlayAlpha: 0.56, darkOverlayAlpha: 0.62, floatingAlpha: 0.66, darkFloatingAlpha: 0.68, blur: 12, saturation: 1.30 })
+    // 浅色用局部珍珠色控制壁纸染色，不能沿用暗玻璃的透射比例把整页染成紫灰；暗色参数保持原样。
+    Glass: Object.freeze({ alpha: 0.78, darkAlpha: 0.60, overlayAlpha: 0.80, darkOverlayAlpha: 0.64, floatingAlpha: 0.84, darkFloatingAlpha: 0.70, blur: 18, saturation: 1.24 }),
+    Frosted: Object.freeze({ alpha: 0.82, darkAlpha: 0.64, overlayAlpha: 0.84, darkOverlayAlpha: 0.68, floatingAlpha: 0.86, darkFloatingAlpha: 0.76, blur: 32, saturation: 1.16 }),
+    Liquid: Object.freeze({ alpha: 0.76, darkAlpha: 0.58, overlayAlpha: 0.78, darkOverlayAlpha: 0.62, floatingAlpha: 0.82, darkFloatingAlpha: 0.68, blur: 12, saturation: 1.30 })
 });
 
 export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
     maxTintedSurfaceAncestors: 2,
     minimumPrimaryWallpaperTransmission: 0.35,
     minimumNestedControlTransmission: 0.30,
+    // 浅色与暗色分别验算；包含最亮方向反光和卡片轻填充，不能用降低全局对比度门槛换视觉。
+    lightMinimumPrimaryWallpaperTransmission: 0.17,
+    lightMinimumNestedControlTransmission: 0.14,
     normalText: 4.5,
     functionalBoundary: 3
 });
 
 // 保留旧CSS键以便已有宿主完整恢复；透明veil不再承担可读性或改变壁纸原色。
 const VEIL_ALPHA = Object.freeze({ light: 0, dark: 0 });
-const SHEEN_ALPHA = Object.freeze({ light: 0.07, dark: 0.025 });
+const SHEEN_ALPHA = Object.freeze({ light: 0.035, dark: 0.025 });
 const TONES = Object.freeze({
     light: Object.freeze({
-        rgb: [255, 255, 255], text: '#080C11', secondary: '#111827', muted: '#111827',
+        rgb: [248, 250, 253], text: '#080C11', secondary: '#111827', muted: '#111827',
         border: 'rgba(0, 0, 0, 0.12)', controlEdge: 'rgba(39, 56, 77, 0.24)', controlBorder: '#26364A', focus: '#1F344D',
         fallback: '#F2F4F7', menuSolid: '#F6F7F9'
     }),
@@ -124,6 +128,8 @@ export function buildThemeMaterialPalette(options = {}) {
         // 弹窗拥有自己的玻璃，不依赖全屏veil；其内部不能再铺一张完整外壳。
         '--mci-material-overlay': rgba(tone.rgb, overlayAlpha),
         '--mci-material-control': rgba(tone.rgb, 0.08),
+        '--mci-material-card': rgba(tone.rgb, mode === 'light' ? 0.18 : 0.08),
+        '--mci-material-card-shadow': mode === 'light' ? '0 4px 14px rgba(20, 28, 48, 0.055)' : 'none',
         '--mci-material-row-hover': rgba(tone.rgb, 0.13),
         '--mci-material-text': tone.text,
         '--mci-material-text-secondary': tone.secondary,
@@ -142,7 +148,7 @@ export function buildThemeMaterialPalette(options = {}) {
         '--mci-material-sheen': sheenFor(mode),
         '--mci-material-sheen-alpha': String(SHEEN_ALPHA[mode]),
         '--mci-material-depth-shadow': depth,
-        '--mci-material-panel-shadow': `inset 0 1px 0 rgba(255, 255, 255, ${mode === 'dark' ? 0.07 : 0.12}), inset 0 -1px 0 rgba(0, 0, 0, 0.08), ${depth}`,
+        '--mci-material-panel-shadow': `inset 0 1px 0 rgba(255, 255, 255, ${mode === 'dark' ? 0.07 : 0.08}), inset 0 -1px 0 rgba(0, 0, 0, 0.08), ${depth}`,
         // 遮罩只表达前后层级，不在包含窗口的祖先上模糊或再铺大块白雾。
         '--mci-material-modal-veil': 'rgba(0, 0, 0, 0.16)',
         // 浮层没有全屏遮罩，后方可能正好是业务白字或黑字；独立局部调理保证最差背景可读。

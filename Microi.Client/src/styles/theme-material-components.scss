@@ -182,15 +182,28 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         .mci-entity-hero:not([style*="url("]) .mci-entity-hero__avatar,
         .mci-entity-hero:not([style*="url("]) .mci-entity-hero__metric) {
         background: var(--mci-material-control) !important;
+        background-image: none !important;
         color: var(--mci-material-text) !important;
         border-color: var(--mci-material-border) !important;
         box-shadow: none !important;
+        // 指标位于已采样Banner/表单内，继承的10px模糊会再次漂白底色；显式图片分支继续保持原样。
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
     }
 
     // 弹窗/桌面窗口已经拥有一块可读玻璃。其内Banner、卡片及子表不能再叠半透明主表面和blur，
     // 否则每深入一层都会更接近灰白实板；独立页面的同类组件仍由工作区外壳负责。
     :is(.el-dialog, .el-drawer, .webos-app-window) {
         :is(.el-table, .el-card, .mci-card, .card-redesign, .table-report-card, .module-presentation-header) {
+            background: transparent !important;
+            background-image: none !important;
+            box-shadow: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+        // 子表真实 v-mci-loading 挂在ElTable根，且已暂挂旧正文；Teleport后不再属于路由host。
+        // 此处只收回内层画布的重复表面，继续由原指令管理隐藏、aria-busy和父子单一绘制所有者。
+        :is(.mci-loading-skeleton, .micro-app-skeleton, .module-page-tabs-skeleton, .pe-page-skeleton, .el-pagination) {
             background: transparent !important;
             background-image: none !important;
             box-shadow: none !important;

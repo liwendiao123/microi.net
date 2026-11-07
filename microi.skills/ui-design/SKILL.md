@@ -69,7 +69,7 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-002 sha256=222a1c3c83b90b157d2179d152c33f1ef319fd9361be8a4f2b5b10a4a58328ce -->
+<!-- microi-progressive:chunk id=ui-design-002 sha256=79936243542f9b676660239542c17a3e7281e3a9690b53771c893c076a343b2b -->
 ## 高端视觉标准
 
 - 每个新页面必须有首屏视觉重心：核心数据、主任务、产品/品牌对象或可操作内容应在第一屏明确出现，不能只有说明文字或空白装饰。
@@ -97,6 +97,7 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 - 背景应保留壁纸色彩与明暗结构，不通过全局去饱和滤镜或厚重白／黑 veil 把整页压成灰底，再用更多透明层补救。一个独立外壳只采样一次背景；导航、表格／表单外壳、Dialog/Drawer、Popover 与 WebOS 窗口各有明确所有者，内层画布透明、按钮与控件轻填充，不给每个字段或表格单元格再套独立模糊。
 - 背景采样、局部填充、边缘与正文分层。正文和图标保持正常 opacity，不用 `filter` 或 `mix-blend-mode` 混合文字；静态边为细暗边，有限方向反光只帮助识别轮廓，不画泛白整圈或发光外框。圆角、焦点与字号仍服从宿主、小密度及输入设备约定，不照搬展示型玻璃的尺寸。
 - 弹窗、嵌套弹窗、普通下拉与列菜单必须阻止后方业务文字透穿，保留背景色块与纹理；不能只减低填充数值而让两套文字重叠，也不能为单个浮层加厚全局底。`body` Teleport 的浮层继续接收本宿主语义 token，保留焦点、层级、拖动、滚动和权限行为。
+- 浅色玻璃使用明亮珍珠色局部填充，导航与内容明度一致、卡片轻填充并保留层次，不能把整屏等量染色。连续外壳必须覆盖四边 padding，内部页签条与路由画布不再铺独立玻璃；验收检查弹窗真实 Loading 骨架、分页和默认 Banner 指标的 DOM，不能只验证演示样板或变量，遗漏纯白底和二次模糊。
 - 光学增强只作用于明确少量外壳；不全页创建 SVG/WebGL 滤镜、复制实时 DOM 或持续重绘。区分 stacking context 与 backdrop root，不按外部注释盲删布局 transform；检查父级 filter、opacity、mask/clip-path、自身 backdrop-filter 等真实采样边界，并以目标浏览器画面确认。
 - 验收同时覆盖亮／暗、普通／磨砂／液态、真实彩色与明暗壁纸、表格／表单／微服务／WebOS、单层与嵌套浮层。除既有文字／焦点对比度外，核对背景纹理透射、层次、边缘与文字不受滤镜影响；不能用纯色板、构建成功或一次截图替代实页检查。无 backdrop-filter、减少透明度或 forced-colors 时降级可读实色；减少动态只停止动态，不改变静态材质开关。
 - 设计研究可查看 [GlassDesk](https://github.com/everlosttime/glassdesk-open-source)（新增原创部分 PolyForm Noncommercial，历史 Apache／第三方范围另计）、[DeskBox](https://github.com/Tianyu199509/DeskBox)（GPL-3.0）、[Liquid Glass Components](https://github.com/jcm-developer/liquid-glass-components) 与 [sohumsuthar/liquid-glass](https://github.com/sohumsuthar/liquid-glass)（后二者 MIT）。前两者仅作本项目视觉参考；MIT 片段如直接复用须保留版权及许可，并审查交互／浏览器边界。外部规则不覆盖用户要求或吾码业务契约。

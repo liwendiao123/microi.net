@@ -169,8 +169,8 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "61e39e20c42f5391db4321acebbaeccd30b9ccea4741d28bc89a9217674a2554",
-      "originalLines": 767,
+      "originalSha256": "51c23a19d47705a507ed03989329e4a8fcb4fc40604848507b97775c6c6fd54b",
+      "originalLines": 768,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
       "entryLines": 285,
@@ -243,8 +243,8 @@
           "id": "microi-client-frontend-008",
           "ordinal": 8,
           "destination": "microi-client-frontend/references/progressive-02-8-运行时高频坑复盘.md",
-          "sha256": "c447f3b5a9c3e764d47b685772d97d5d5e4d6f0b7f884467ac4e6e50f922aef6",
-          "lines": 168,
+          "sha256": "c8d7aaef5001fcde158762d4dc7b693fc9828d458c9bd7fde6ddd2c2266126d3",
+          "lines": 169,
           "heading": "8. 运行时高频坑复盘"
         },
         {
@@ -1654,11 +1654,11 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "c76e1ff39865c3d80c9593c7f95a70c3d2db5f8a051d3bf48067b115a69c6ee8",
-      "originalLines": 1663,
+      "originalSha256": "a8691b92dd80a8adbb9140a6940b091029462f085c67d082545a327e4c54be64",
+      "originalLines": 1664,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
-      "entryLines": 238,
+      "entryLines": 239,
       "chunks": [
         {
           "id": "ui-design-000",
@@ -1680,8 +1680,8 @@
           "id": "ui-design-002",
           "ordinal": 2,
           "destination": "ui-design/SKILL.md",
-          "sha256": "222a1c3c83b90b157d2179d152c33f1ef319fd9361be8a4f2b5b10a4a58328ce",
-          "lines": 34,
+          "sha256": "79936243542f9b676660239542c17a3e7281e3a9690b53771c893c076a343b2b",
+          "lines": 35,
           "heading": "高端视觉标准"
         },
         {
