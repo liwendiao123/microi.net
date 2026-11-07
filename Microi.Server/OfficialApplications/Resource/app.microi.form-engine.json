@@ -1,12 +1,12 @@
 {
   "PackageInfo": {
     "Name": "表单引擎",
-    "Version": "v7.8.0",
+    "Version": "v7.8.1",
     "CreateTime": "2026-08-08T18:11:58.929Z",
     "CreateUser": "管理员",
     "OsClient": "iTdos",
     "Description": "表单引擎基础资源。工作台、分组与紧凑主题化 Banner 均使用 diy_table 物理属性；Banner 支持字段图片、动态标签、接口引擎统计及旧表智能默认。",
-    "ChangeHistory": "2026-11-06 v7.8.0 新增弹窗高度FormOpenHeight可空物理列及表单属性，支持安全CSS长度、最多有效字段Tab自动估算和固定首帧布局，切换Tab不跳动。保留原字段、权限、历史配置与业务数据。\n2026-11-05 v7.7.9 新增字段级表格对齐和表级说明显示模式；新增日志、评论、数据版本各四阶段共十二个表事件及共享评论请求摘要列。事件空配置保留旧流程，启用后需配套新版前后端的权限、幂等与同父事务管线。官方母版元数据及可空物理列随包交付，保留既有业务值与权限。\n2026-10-20 v7.7.8 表单引擎字段页面改用现有树形加表格组件：左侧显示表名与表说明，支持分页和双字段搜索；选表后按 TableId 展示该表字段，点击全部恢复完整字段列表。随包交付左右结构配置及必要表定义，保留原菜单身份、字段列及权限。\n2026-10-17 v7.7.7 补齐三个模块标题共享列。配套平台前后端支持当前管理员按需读取安全字段历史、日志展开及跨记录清理；普通用户、访问密钥、掩码与敏感字段权限保持。应用包本身不替换平台二进制。\n2026-09-21 v7.7.6 修复后台菜单自定义导出未通过 Authorization 请求头携带 DiyToken 的问题；接口无需开启匿名调用，业务错误、解析错误和网络错误都会可靠结束导出按钮 Loading。\n2026-09-14 v7.7.5 补齐评论 ParentTableId 归属、主库回读与复合索引；配合新版前后端提供可信评论提交和代码版本按需单条读取。保持定时任务状态更新不生成版本、无代码变化不写版本，禁止自动回填旧评论。\n2026-09-10 v7.7.4 新增按表主库读取配置：原生行、计数、汇总、树及导出共用目标表主库策略；NULL/0保留默认，显式事务不变。必须同步部署支持该策略的后端，不能仅凭字段存在声明即时授权。\n2026-09-07 v7.7.3 表单分组、数量说明、页脚和记录选择器等界面文字列显式声明 SQL Server Unicode 契约，升级历史 ANSI 列并保留容量和约束，避免西文排序规则下中文变成问号。\n2026-09-06 v7.7.2 接口引擎修改历史子表的空字符串占位在前后端保存事件中规范为0，避免旧版客户端将空串写入 ChangeHistoryRows 整数列；保留现有路由校验、历史明细及业务代码。\n2026-09-05 v7.7.1 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v7.7.0 修复 diy_table.FormBannerEnabled 与 V8Limit 历史包内字段 Id 重复的问题，保留 FormBannerEnabled 稳定 Id，并将 V8Limit 恢复为其声明的唯一稳定 Id，避免安装器唯一性校验失败。\n2026-08-26 v7.6.7 将 diy_field.TableName 从 varchar(50) 扩容为 varchar(255)，兼容历史长表名并避免租户升级复制表名时中断。\n2026-09-02 v7.6.9 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-08-30 v7.6.8 新增 sys_apiengine.ApiRoutes“多路由”物理列与字段元数据；英文分号分隔的旧地址与主路由共同参与精确匹配、冲突检查和缓存。\n2026-08-26 v7.6.7 将 diy_field.TableName 的新装结构、物理字段元数据和表单字段元数据统一扩容为 varchar(255)，兼容历史长表名并避免升级复制 diy_table.Name 时中断。\n2026-08-25 v7.6.6 表单设计器搜索索引维护改由 Managed 接口引擎编排；copy_table 官方核心补齐醒目恢复提示和 Managed 所有权，并为当前应用版本补齐结构化更新日志与发布硬门禁。\n2026-08-25 v7.6.5 表单设计器搜索索引维护改由 Managed 接口引擎编排；copy_table 官方核心补齐醒目恢复提示和 Managed 所有权，应用更新时恢复官方源码，租户个性化逻辑继续放在独立扩展接口。\n2026-08-24 v7.6.4 表单设计器的 ES 结构/数据同步改为调用 Managed 接口引擎 platform-search-engine，移除对 SearchEngineController 的依赖。\n2026-08-23 v7.6.3 导入界面新增“整批回滚/跳过错误行继续”用户策略；展示当前表单单字段与组合唯一规则，服务端按权威规则安全定位同一 Id 后修改、未命中则新增，并拒绝跨规则冲突或宽泛多行更新；接口引擎同步获得 v2.2 策略与规则元数据。\n2026-08-23 v7.6.2 修复低匹配模板预览为空及首条数据误判；数据预览始终保留全部源列源行，未匹配列红色提示；新增完整原始工作簿预览及 UTF-8/GBK CSV 自动识别与服务端复核。\n2026-08-23 v7.6.1 通用与接口引擎自定义 Excel 导入统一升级：80% 宽弹层，自动识别工作表、单行/多级表头及数据起止行，低可信度人工校正、逐列映射、每页 15 条预览，确认后服务端按同一范围复核原文件。\n2026-08-23 v7.6.0 RichText 新增公有/私有桶、图片压缩、视频与文件附件配置；私有正文只保存稳定对象标识，每次打开按菜单、记录、字段权限换取短效审计地址，临时 Token 不落库。\n2026-08-23 v7.5.9 图片与文件上传合并拖放区和配置摘要，紧凑显示公有/私有桶、单多文件与最大数量、压缩状态、最大体积；ImgUpload 裁剪开关合并到同一面板。\n2026-08-23 v7.5.8 修复 ImgUpload 多图裁剪上传在接口返回数组时不回显；新增表单用户“上传前裁剪”开关与“不裁剪直接上传”；裁剪弹层及平台弹窗遮罩统一服从 FormMaskBlur，默认关闭毛玻璃。\n2026-08-23 v7.5.7 新增 ImgUpload 专业裁剪配置，支持自由、固定、运行时可选和自定义比例；裁剪图与未改动原图同请求上传，后端强制先将原图写入 HDFS 私有桶。\n2026-08-22 v7.5.6 修复表单分组统计接口引擎下拉的数据源字段代理，避免设计器把 BadgeApiEngineKey 当作不存在的 DiyField Id。\n2026-08-22 v7.5.5 新增表单 Banner 属性 Tab 与 8 个 diy_table 物理字段，支持标题/副标题/图片/背景/标签/接口统计配置；旧表无配置时按字段类型智能显示。\n2026-08-21 v7.5.4 将接口引擎修改历史改为 TableChild 子表；旧 ChangeHistory 按非空行幂等迁移，新版 MCP 与 VS Code 写入独立版本记录。\n2026-08-21 v7.5.1 将表单工作台配置迁移为 diy_table 物理属性并新增两个属性 Tab；TabsPosition 默认 top；新增正向 V8Limit，隐藏旧 FormPresentation/V8Unlimited 兼容字段。\n2026-08-21 v7.5.0 新增 diy_table.FormPresentation 与扩展 Tabs 配置，支持默认现代分组工作台、动态统计、必填计数、HTML 标题/说明、记录切换和移动端适配；弹层与直达页统一复用 DiyForm。\n2026-08-18 v6.9.10 新增 diy_table.DisableFormMaskBlur（关闭表单遮罩毛玻璃），默认 0；安装或升级后继续默认显示毛玻璃，仅显式开启该负向开关时关闭。\n",
+    "ChangeHistory": "2026-11-07 v7.8.1 日志、评论、数据版本共十二个四阶段写入事件归入既有事件Tab，增加三个仅元数据的事件分隔标题；保留原事件代码、字段与物理结构。配套新版前端按属性栏容器宽度紧凑显示分组，保留业务标题和手机触控目标。\n2026-11-06 v7.8.0 新增弹窗高度FormOpenHeight可空物理列及表单属性，支持安全CSS长度、最多有效字段Tab自动估算和固定首帧布局，切换Tab不跳动。保留原字段、权限、历史配置与业务数据。\n2026-11-05 v7.7.9 新增字段级表格对齐和表级说明显示模式；新增日志、评论、数据版本各四阶段共十二个表事件及共享评论请求摘要列。事件空配置保留旧流程，启用后需配套新版前后端的权限、幂等与同父事务管线。官方母版元数据及可空物理列随包交付，保留既有业务值与权限。\n2026-10-20 v7.7.8 表单引擎字段页面改用现有树形加表格组件：左侧显示表名与表说明，支持分页和双字段搜索；选表后按 TableId 展示该表字段，点击全部恢复完整字段列表。随包交付左右结构配置及必要表定义，保留原菜单身份、字段列及权限。\n2026-10-17 v7.7.7 补齐三个模块标题共享列。配套平台前后端支持当前管理员按需读取安全字段历史、日志展开及跨记录清理；普通用户、访问密钥、掩码与敏感字段权限保持。应用包本身不替换平台二进制。\n2026-09-21 v7.7.6 修复后台菜单自定义导出未通过 Authorization 请求头携带 DiyToken 的问题；接口无需开启匿名调用，业务错误、解析错误和网络错误都会可靠结束导出按钮 Loading。\n2026-09-14 v7.7.5 补齐评论 ParentTableId 归属、主库回读与复合索引；配合新版前后端提供可信评论提交和代码版本按需单条读取。保持定时任务状态更新不生成版本、无代码变化不写版本，禁止自动回填旧评论。\n2026-09-10 v7.7.4 新增按表主库读取配置：原生行、计数、汇总、树及导出共用目标表主库策略；NULL/0保留默认，显式事务不变。必须同步部署支持该策略的后端，不能仅凭字段存在声明即时授权。\n2026-09-07 v7.7.3 表单分组、数量说明、页脚和记录选择器等界面文字列显式声明 SQL Server Unicode 契约，升级历史 ANSI 列并保留容量和约束，避免西文排序规则下中文变成问号。\n2026-09-06 v7.7.2 接口引擎修改历史子表的空字符串占位在前后端保存事件中规范为0，避免旧版客户端将空串写入 ChangeHistoryRows 整数列；保留现有路由校验、历史明细及业务代码。\n2026-09-05 v7.7.1 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v7.7.0 修复 diy_table.FormBannerEnabled 与 V8Limit 历史包内字段 Id 重复的问题，保留 FormBannerEnabled 稳定 Id，并将 V8Limit 恢复为其声明的唯一稳定 Id，避免安装器唯一性校验失败。\n2026-08-26 v7.6.7 将 diy_field.TableName 从 varchar(50) 扩容为 varchar(255)，兼容历史长表名并避免租户升级复制表名时中断。\n2026-09-02 v7.6.9 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-08-30 v7.6.8 新增 sys_apiengine.ApiRoutes“多路由”物理列与字段元数据；英文分号分隔的旧地址与主路由共同参与精确匹配、冲突检查和缓存。\n2026-08-26 v7.6.7 将 diy_field.TableName 的新装结构、物理字段元数据和表单字段元数据统一扩容为 varchar(255)，兼容历史长表名并避免升级复制 diy_table.Name 时中断。\n2026-08-25 v7.6.6 表单设计器搜索索引维护改由 Managed 接口引擎编排；copy_table 官方核心补齐醒目恢复提示和 Managed 所有权，并为当前应用版本补齐结构化更新日志与发布硬门禁。\n2026-08-25 v7.6.5 表单设计器搜索索引维护改由 Managed 接口引擎编排；copy_table 官方核心补齐醒目恢复提示和 Managed 所有权，应用更新时恢复官方源码，租户个性化逻辑继续放在独立扩展接口。\n2026-08-24 v7.6.4 表单设计器的 ES 结构/数据同步改为调用 Managed 接口引擎 platform-search-engine，移除对 SearchEngineController 的依赖。\n2026-08-23 v7.6.3 导入界面新增“整批回滚/跳过错误行继续”用户策略；展示当前表单单字段与组合唯一规则，服务端按权威规则安全定位同一 Id 后修改、未命中则新增，并拒绝跨规则冲突或宽泛多行更新；接口引擎同步获得 v2.2 策略与规则元数据。\n2026-08-23 v7.6.2 修复低匹配模板预览为空及首条数据误判；数据预览始终保留全部源列源行，未匹配列红色提示；新增完整原始工作簿预览及 UTF-8/GBK CSV 自动识别与服务端复核。\n2026-08-23 v7.6.1 通用与接口引擎自定义 Excel 导入统一升级：80% 宽弹层，自动识别工作表、单行/多级表头及数据起止行，低可信度人工校正、逐列映射、每页 15 条预览，确认后服务端按同一范围复核原文件。\n2026-08-23 v7.6.0 RichText 新增公有/私有桶、图片压缩、视频与文件附件配置；私有正文只保存稳定对象标识，每次打开按菜单、记录、字段权限换取短效审计地址，临时 Token 不落库。\n2026-08-23 v7.5.9 图片与文件上传合并拖放区和配置摘要，紧凑显示公有/私有桶、单多文件与最大数量、压缩状态、最大体积；ImgUpload 裁剪开关合并到同一面板。\n2026-08-23 v7.5.8 修复 ImgUpload 多图裁剪上传在接口返回数组时不回显；新增表单用户“上传前裁剪”开关与“不裁剪直接上传”；裁剪弹层及平台弹窗遮罩统一服从 FormMaskBlur，默认关闭毛玻璃。\n2026-08-23 v7.5.7 新增 ImgUpload 专业裁剪配置，支持自由、固定、运行时可选和自定义比例；裁剪图与未改动原图同请求上传，后端强制先将原图写入 HDFS 私有桶。\n2026-08-22 v7.5.6 修复表单分组统计接口引擎下拉的数据源字段代理，避免设计器把 BadgeApiEngineKey 当作不存在的 DiyField Id。\n2026-08-22 v7.5.5 新增表单 Banner 属性 Tab 与 8 个 diy_table 物理字段，支持标题/副标题/图片/背景/标签/接口统计配置；旧表无配置时按字段类型智能显示。\n2026-08-21 v7.5.4 将接口引擎修改历史改为 TableChild 子表；旧 ChangeHistory 按非空行幂等迁移，新版 MCP 与 VS Code 写入独立版本记录。\n2026-08-21 v7.5.1 将表单工作台配置迁移为 diy_table 物理属性并新增两个属性 Tab；TabsPosition 默认 top；新增正向 V8Limit，隐藏旧 FormPresentation/V8Unlimited 兼容字段。\n2026-08-21 v7.5.0 新增 diy_table.FormPresentation 与扩展 Tabs 配置，支持默认现代分组工作台、动态统计、必填计数、HTML 标题/说明、记录切换和移动端适配；弹层与直达页统一复用 DiyForm。\n2026-08-18 v6.9.10 新增 diy_table.DisableFormMaskBlur（关闭表单遮罩毛玻璃），默认 0；安装或升级后继续默认显示毛玻璃，仅显式开启该负向开关时关闭。\n",
     "RequiredPlatformCapabilities": [
       "ClientFeature:FormPresentation",
       "ServerField:DiyTable.FormPresentation",
@@ -38,7 +38,7 @@
     ],
     "MenuCount": 4,
     "TableCount": 10,
-    "FieldCount": 219,
+    "FieldCount": 222,
     "FlowCount": 0,
     "NodeCount": 0,
     "LineCount": 0,
@@ -49,11 +49,11 @@
     "DataRowCount": 1,
     "AiApplicationCount": 0,
     "ChangeLog": {
-      "Version": "v7.8.0",
-      "Title": "稳定弹窗高度与自动布局",
-      "ChangeType": "Feature",
-      "Content": "新增弹窗高度FormOpenHeight可空物理列及表单属性，支持安全CSS长度、最多有效字段Tab自动估算和固定首帧布局，切换Tab不跳动。保留原字段、权限、历史配置与业务数据。",
-      "ReleaseTime": "2026-11-06 18:50:00"
+      "Version": "v7.8.1",
+      "Title": "表单属性事件分区与窄栏导航",
+      "ChangeType": "Enhancement",
+      "Content": "日志、评论、数据版本共十二个四阶段写入事件归入既有事件Tab，增加三个仅元数据的事件分隔标题；保留原事件代码、字段与物理结构。配套新版前端按属性栏容器宽度紧凑显示分组，保留业务标题和手机触控目标。",
+      "ReleaseTime": "2026-11-07 11:22:44"
     },
     "AppId": "app.microi.form-engine",
     "ApplicationType": "Platform",
@@ -10515,7 +10515,8 @@
       "NotEmpty": 0,
       "Label": "前端数据日志写入前V8事件",
       "Id": "01M6NKVK01FKY9V0Q3S5ZEAM0M",
-      "CreateTime": "2026-11-05 18:25:20"
+      "CreateTime": "2026-11-05 18:25:20",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10538,7 +10539,8 @@
       "NotEmpty": 0,
       "Label": "后端数据日志写入前V8事件",
       "Id": "01M6NKVQYZWTV09Y4YAA8EGXT1",
-      "CreateTime": "2026-11-05 18:25:25"
+      "CreateTime": "2026-11-05 18:25:25",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10561,7 +10563,8 @@
       "NotEmpty": 0,
       "Label": "后端数据日志写入后V8事件",
       "Id": "01M6NKVWP5HSYN6PQHCFPXENNT",
-      "CreateTime": "2026-11-05 18:25:30"
+      "CreateTime": "2026-11-05 18:25:30",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10584,7 +10587,8 @@
       "NotEmpty": 0,
       "Label": "前端数据日志写入后V8事件",
       "Id": "01M6NKW1GS5E4TBN26T3FNG8R6",
-      "CreateTime": "2026-11-05 18:25:35"
+      "CreateTime": "2026-11-05 18:25:35",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10607,7 +10611,8 @@
       "NotEmpty": 0,
       "Label": "前端数据评论写入前V8事件",
       "Id": "01M6NKW61KCQ1XTT2CB3XE8G47",
-      "CreateTime": "2026-11-05 18:25:40"
+      "CreateTime": "2026-11-05 18:25:40",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10630,7 +10635,8 @@
       "NotEmpty": 0,
       "Label": "后端数据评论写入前V8事件",
       "Id": "01M6NKWAP3N8K96RAF8RDWAZ9K",
-      "CreateTime": "2026-11-05 18:25:44"
+      "CreateTime": "2026-11-05 18:25:44",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10653,7 +10659,8 @@
       "NotEmpty": 0,
       "Label": "后端数据评论写入后V8事件",
       "Id": "01M6NKWF642KEVZ8TZ3S4H9G52",
-      "CreateTime": "2026-11-05 18:25:49"
+      "CreateTime": "2026-11-05 18:25:49",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10676,7 +10683,8 @@
       "NotEmpty": 0,
       "Label": "前端数据评论写入后V8事件",
       "Id": "01M6NKWKKMPDHPXSVYKD9SVA44",
-      "CreateTime": "2026-11-05 18:25:54"
+      "CreateTime": "2026-11-05 18:25:54",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10699,7 +10707,8 @@
       "NotEmpty": 0,
       "Label": "前端数据版本写入前V8事件",
       "Id": "01M6NKWREN4QYD4MHKW9TES73V",
-      "CreateTime": "2026-11-05 18:25:59"
+      "CreateTime": "2026-11-05 18:25:59",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10722,7 +10731,8 @@
       "NotEmpty": 0,
       "Label": "后端数据版本写入前V8事件",
       "Id": "01M6NKWXGZRSBDRVT67HSN7SMQ",
-      "CreateTime": "2026-11-05 18:26:05"
+      "CreateTime": "2026-11-05 18:26:05",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10745,7 +10755,8 @@
       "NotEmpty": 0,
       "Label": "后端数据版本写入后V8事件",
       "Id": "01M6NKX32G74EQK5EV3YHE1X64",
-      "CreateTime": "2026-11-05 18:26:10"
+      "CreateTime": "2026-11-05 18:26:10",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_table",
@@ -10768,7 +10779,8 @@
       "NotEmpty": 0,
       "Label": "前端数据版本写入后V8事件",
       "Id": "01M6NKX7TTNZA6WYA31R0JWRVD",
-      "CreateTime": "2026-11-05 18:26:14"
+      "CreateTime": "2026-11-05 18:26:14",
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5"
     },
     {
       "TableName": "diy_comment",
@@ -10832,6 +10844,81 @@
       "V8Code": null,
       "CodeEditor495": null,
       "TableAlign": null
+    },
+    {
+      "TableName": "diy_table",
+      "AppVisible": 1,
+      "FormWidth": 24,
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5",
+      "Name": "ActivityDataVersionDivider",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 120,
+      "Config": "{\"Divider\":{\"DividerPosition\":\"left\",\"Icon\":\"fas fa-clock-rotate-left\"}}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Divider",
+      "Description": "日志、评论、版本独立四阶段事件；只作表单属性元数据分区，不产生物理业务列。",
+      "Visible": 1,
+      "Data": "[]",
+      "Sort": 5790,
+      "NotEmpty": 0,
+      "Label": "数据版本写入事件",
+      "Id": "01M6SZT9C2WA4NX3C7BA4CVNZD",
+      "CreateTime": "2026-11-07 11:11:14",
+      "Type": ""
+    },
+    {
+      "TableName": "diy_table",
+      "AppVisible": 1,
+      "FormWidth": 24,
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5",
+      "Name": "ActivityDataCommentDivider",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 120,
+      "Config": "{\"Divider\":{\"DividerPosition\":\"left\",\"Icon\":\"far fa-comments\"}}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Divider",
+      "Description": "日志、评论、版本独立四阶段事件；只作表单属性元数据分区，不产生物理业务列。",
+      "Visible": 1,
+      "Data": "[]",
+      "Sort": 5390,
+      "NotEmpty": 0,
+      "Label": "数据评论写入事件",
+      "Id": "01M6SZT8MDSH6HJJ67JW8DGTTK",
+      "CreateTime": "2026-11-07 11:11:13",
+      "Type": ""
+    },
+    {
+      "TableName": "diy_table",
+      "AppVisible": 1,
+      "FormWidth": 24,
+      "Tab": "84fb2e1e-111a-4e44-b76b-65a2adf8a0d5",
+      "Name": "ActivityDataLogEventsDivider",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 120,
+      "Config": "{\"Divider\":{\"DividerPosition\":\"left\",\"Icon\":\"far fa-file-lines\"}}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "Component": "Divider",
+      "Description": "日志、评论、版本独立四阶段事件；只作表单属性元数据分区，不产生物理业务列。",
+      "Visible": 1,
+      "Data": "[]",
+      "Sort": 4990,
+      "NotEmpty": 0,
+      "Label": "数据日志写入事件",
+      "Id": "01M6SZQGCDM1BA72MAHQ76QNZW",
+      "CreateTime": "2026-11-07 11:09:43",
+      "Type": ""
     }
   ],
   "DataSets": [
