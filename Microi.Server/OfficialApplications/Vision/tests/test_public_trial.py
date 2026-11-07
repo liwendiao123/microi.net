@@ -9,9 +9,11 @@ import json
 from pathlib import Path
 import sys
 import shlex
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'edge'))
@@ -19,6 +21,31 @@ from public_trial import PublicTrialService, PublicTrialError, REQUEST_PROTOCOL,
 
 KEY = 'fixture-public-trial-key-'*3
 MODEL, DIGEST = 'fixture-registered-model', 'a'*64
+TRACKING_ALGORITHM = ast.literal_eval(next(n.value for n in ast.parse((Path(__file__).resolve().parents[1]/'edge/tracking.py').read_text('utf-8')).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='ALGORITHM' for t in n.targets)))
+
+
+class TrackingFixture:
+    model, model_sha = 'fixture-person', 'b'*64
+    def __init__(self, wait=None):
+        self.wait, self.calls, self.dropped = wait, [], []
+        self.lock, self.pool = asyncio.Lock(), ThreadPoolExecutor(max_workers=1)
+        self.states = {}
+    async def locate(self, owner, body):
+        self.calls.append((owner, dict(body)))
+        if self.wait: await self.wait.wait()
+        self.states[(owner, body['session'])] = True
+        anchor = {'sequence': 1, 'time': .2, 'pixelSha256': 'd'*64, 'score': .95, 'model': self.model_sha}
+        return {'protocol':'VisionTrackingFrame/1','action':'TrackCurrentFrame','displayOnly':True,
+                'owner':owner,'tenant':'iTdos',**{k:body[k] for k in ('session','source','generation','sequence','time')},
+                'imageSha256':hashlib.sha256(body['image'].encode()).hexdigest(),'frameId':'c'*32,
+                'model':self.model,'modelSha256':self.model_sha,'algorithm':TRACKING_ALGORITHM,
+                'width':640,'height':360,'valid':True,'personCountKnown':True,'faceCountKnown':True,
+                'personReason':'Detected','faceReason':'Detected','requiresDetection':False,'personAnchor':True,'faceAnchor':True,'elapsedMs':1,
+                'people':[{'trackId':'a'*20,'box':{'x':.1,'y':.1,'w':.6,'h':.8},'anchor':anchor,'evidenceKind':'Detection','subjectName':'never-export'}],
+                'faces':[{'trackId':'b'*20,'box':{'x':.2,'y':.15,'w':.1,'h':.1},'anchor':anchor,'evidenceKind':'Detection','embedding':[9]}],
+                'phones':[], 'phoneEvidenceAvailable':True}
+    def _drop(self, key):
+        self.dropped.append(key);self.states.pop(key,None)
 
 
 def jpeg(width=640, height=360):
@@ -268,6 +295,115 @@ class Contract(unittest.IsolatedAsyncioTestCase):
             gate.set(); job = await self.done(queued['id'])
             self.assertEqual(job['status'], 'Cancelled')
             self.assertNotIn('result', job)
+
+    async def test_tracking_uses_same_scope_real_ids_and_unique_face_projection(self):
+        tracking=TrackingFixture();self.service= self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        try:
+            first=self.result(await self.service.handle(self.grant('Frame',self.frame(time=.2))))
+            job=await self.done(first['id']);person=job['result']['people'][0]
+            self.assertEqual(person['id'],'a'*20);self.assertEqual(person['trackId'],'a'*20)
+            self.assertEqual(person['faceBox'],{'x':.2,'y':.15,'w':.1,'h':.1})
+            self.assertEqual(job['result']['tracking']['algorithm'],TRACKING_ALGORITHM)
+            self.assertTrue(job['result']['personCountKnown']);self.assertNotIn('subjectName',json.dumps(job['result']));self.assertNotIn('embedding',json.dumps(job['result']))
+            self.assertEqual(self.people.calls,0);self.assertEqual(tracking.dropped,[])
+            self.now+=2.1
+            second=self.result(await self.service.handle(self.grant('Frame',self.frame(sequence=2,time=.4))))
+            await self.done(second['id']);self.assertEqual(tracking.calls[0][0],tracking.calls[1][0]);self.assertEqual(tracking.dropped,[])
+            closed=self.result(await self.service.handle(self.grant('Close')))
+            self.assertTrue(closed['nativeDrained']);self.assertNotIn(('public-trial-'+'1'*32,'1'*32),tracking.states)
+            closed=self.result(await self.service.handle(self.grant('Close')));self.assertTrue(closed['nativeDrained'])
+        finally:await self.service.close();tracking.pool.shutdown()
+
+    async def test_cancel_tracking_waits_then_drops_only_own_scope(self):
+        gate=asyncio.Event();tracking=TrackingFixture(gate);tracking.states[('private-owner','private-session')]=True
+        self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        try:
+            queued=self.result(await self.service.handle(self.grant('Frame',self.frame(time=.2))))
+            await asyncio.sleep(0)
+            value=self.result(await self.service.handle(self.grant('Close')))
+            self.assertFalse(value['nativeDrained']);self.assertEqual(tracking.dropped,[])
+            gate.set();await self.done(queued['id']);self.assertIn(('private-owner','private-session'),tracking.states)
+            self.assertNotIn(('public-trial-'+'1'*32,'1'*32),tracking.states)
+            value=self.result(await self.service.handle(self.grant('Close')));self.assertTrue(value['nativeDrained'])
+        finally:gate.set();await self.service.close();tracking.pool.shutdown()
+
+    async def test_public_tracking_caps_state_limits_and_honest_live_continuity(self):
+        tracking=TrackingFixture();self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        try:
+            caps=self.result(await self.service.handle(self.grant('Capabilities')))
+            self.assertTrue(caps['crossFrameTracking']);self.assertEqual(caps['trackingAlgorithm'],TRACKING_ALGORITHM)
+            self.assertEqual(caps['trackingExampleStepSeconds'],.2);self.assertFalse(caps['liveContinuity'])
+        finally:await self.service.close();tracking.pool.shutdown()
+
+    async def test_tracking_binding_and_ambiguous_face_are_not_guessed(self):
+        tracking=TrackingFixture();original=tracking.locate
+        async def locate(owner,body):
+            value=await original(owner,body)
+            if body['sequence']==1:
+                value['people'].append({**value['people'][0],'trackId':'e'*20})
+            else:value['source']='wrong-source'
+            return value
+        tracking.locate=locate;self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        try:
+            queued=self.result(await self.service.handle(self.grant('Frame',self.frame(time=.2))))
+            first=await self.done(queued['id']);self.assertTrue(all(p['faceBox'] is None for p in first['result']['people']))
+            self.now+=2.1;queued=self.result(await self.service.handle(self.grant('Frame',self.frame(sequence=2,time=.4))))
+            failed=await self.done(queued['id']);self.assertEqual(failed['status'],'Failed');self.assertNotIn('result',failed)
+            self.assertNotIn(('public-trial-'+'1'*32,'1'*32),tracking.states)
+        finally:await self.service.close();tracking.pool.shutdown()
+
+    async def test_completed_job_cancel_drops_only_latest_scope_and_expiry_drops_scope(self):
+        tracking=TrackingFixture();self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        try:
+            first=self.result(await self.service.handle(self.grant('Frame',self.frame(time=.2))))
+            await self.done(first['id']);self.now+=2.1
+            second=self.result(await self.service.handle(self.grant('Frame',self.frame(sequence=2,time=.4))))
+            await self.done(second['id'])
+            await self.service.handle(self.grant('Cancel',{'id':first['id']}));self.assertEqual(tracking.dropped,[])
+            await self.service.handle(self.grant('Cancel',{'id':second['id']}))
+            self.assertNotIn(('public-trial-'+'1'*32,'1'*32),tracking.states)
+            self.now+=2.1
+            third=self.result(await self.service.handle(self.grant('Frame',self.frame(sequence=3,time=.6))))
+            await self.done(third['id']);self.now+=301
+            await self.service.handle(self.grant('Capabilities'))
+            self.assertNotIn(('public-trial-'+'1'*32,'1'*32),tracking.states)
+        finally:await self.service.close();tracking.pool.shutdown()
+
+    async def test_pending_scope_drop_keeps_public_native_slot_unavailable(self):
+        tracking=TrackingFixture();self.service=self.make(tracking=tracking,tracking_algorithm=TRACKING_ALGORITHM)
+        started,release=threading.Event(),threading.Event();original=tracking._drop
+        def drop(key):started.set();release.wait(5);original(key)
+        tracking._drop=drop
+        try:
+            queued=self.result(await self.service.handle(self.grant('Frame',self.frame(time=.2))))
+            await self.done(queued['id']);closing=asyncio.create_task(self.service.handle(self.grant('Close')))
+            for _ in range(100):
+                if started.is_set():break
+                await asyncio.sleep(.01)
+            self.assertTrue(started.is_set())
+            with self.assertRaises(PublicTrialError) as error:
+                await self.service.handle(self.grant('Frame',self.frame(),session='2'*32))
+            self.assertEqual(str(error.exception),'TrialNativeBusy')
+            self.assertFalse(closing.done());release.set();self.assertTrue(self.result(await closing)['nativeDrained'])
+        finally:release.set();await self.service.close();tracking.pool.shutdown()
+
+
+class TrackingPhoneEvidence(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_evidence_is_current_detection_only_and_default_shape_unchanged(self):
+        # Fixed detector fixture never constructs an ORT session; no local model/runtime install.
+        with patch.dict(sys.modules,{'onnxruntime':SimpleNamespace()}):
+            from test_tracking_service import PersonFixture,Clock,payload,CONFIG,FACE
+            from tracking import CurrentFrameTracker,TrackingLimits
+            from tracking_service import TrackingService
+        clock=Clock();person=PersonFixture();original=person.objects
+        def objects(image):return {**original(image),'phones':[{'box':{'x':.35,'y':.45,'w':.04,'h':.08},'score':.9}]}
+        person.objects=objects
+        service=TrackingService(CONFIG,person,lambda image:[FACE],'fixture',tracker=CurrentFrameTracker(TrackingLimits(max_sessions=8),clock=clock),clock=clock,include_phone_evidence=True)
+        try:
+            first=await service.locate('owner',payload());self.assertTrue(first['phoneEvidenceAvailable']);self.assertEqual(len(first['phones']),1)
+            clock.advance(.2);second=await service.locate('owner',payload(2,.2,dx=3));self.assertFalse(second['phoneEvidenceAvailable']);self.assertEqual(second['phones'],[]);self.assertEqual(person.calls,1)
+            service.include_phone_evidence=False;clock.advance(2.1);third=await service.locate('owner',payload(3,.4,dx=4));self.assertNotIn('phones',third);self.assertNotIn('phoneEvidenceAvailable',third)
+        finally:await service.close()
 
 
 class Packaging(unittest.TestCase):

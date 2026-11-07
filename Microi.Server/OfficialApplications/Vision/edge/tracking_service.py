@@ -31,12 +31,15 @@ class TrackingService(FaceLocations):
     action = 'TrackCurrentFrame'
     max_edge = 1280
 
-    def __init__(self, config, person_detector, detect_faces, node_version, *, tracker=None, clock=time.monotonic):
+    def __init__(self, config, person_detector, detect_faces, node_version, *, tracker=None, clock=time.monotonic,
+                 include_phone_evidence=False):
         if (not isinstance(config.get('tenant'), str) or not config['tenant']
                 or not isinstance(config.get('signing_key'), str) or not config['signing_key']
                 or getattr(person_detector, 'sha256', None) not in PERSON_MODELS
                 or person_detector.model != PERSON_MODELS[person_detector.sha256]['key']):
             raise ValueError('跟踪服务必须使用已登记模型与可信租户签名配置')
+        if type(include_phone_evidence) is not bool:
+            raise ValueError('手机原帧证据选项须由服务端明确配置')
         super().__init__(dict(config), detect_faces, node_version)
         self.person = person_detector
         self.model = person_detector.model
@@ -45,6 +48,7 @@ class TrackingService(FaceLocations):
         self.tracker = tracker or CurrentFrameTracker(TrackingLimits(max_sessions=MAX_SESSIONS * 2))
         self.states = {}
         self.reaper = None
+        self.include_phone_evidence = include_phone_evidence
 
     async def start(self):
         if self.closed:
@@ -134,6 +138,15 @@ class TrackingService(FaceLocations):
         work_started = time.perf_counter()
         stage_ms = {name: 0. for name in ('decode', 'prepare', 'personDetect', 'faceDetect', 'personCore', 'faceCore',
                                          'personRecoveryDetect', 'faceRecoveryDetect', 'personRecoveryCore', 'faceRecoveryCore')}
+        phone_evidence, phone_evidence_available = [], False
+        def person_detection():
+            nonlocal phone_evidence, phone_evidence_available
+            located = PersonLocations.locations(SimpleNamespace(detect=self.person), image)
+            if self.include_phone_evidence:
+                # 只带走本次已经运行的完整80类检测；不增加推理，也不跨帧保存手机证据。
+                phone_evidence = [{'box': dict(row['box']), 'score': row['score']} for row in located['phones']]
+                phone_evidence_available = True
+            return located['people']
         def elapsed(started):
             return round(max(0., (time.perf_counter()-started)*1000), 3)
         def timed(stage, operation, *args, **values):
@@ -198,7 +211,7 @@ class TrackingService(FaceLocations):
             if usable:
                 # 只运行该kind确实需要的检测器；两项仍使用原阈值、原图坐标与既有白名单。
                 if anchors[0]:
-                    detections[0] = timed('personDetect', PersonLocations.locations, SimpleNamespace(detect=self.person), image)['people']
+                    detections[0] = timed('personDetect', person_detection)
                 if anchors[1]:
                     detections[1] = timed('faceDetect', FaceLocations.locations, SimpleNamespace(detect=self.detect), image)['faces']
             results = []
@@ -215,7 +228,7 @@ class TrackingService(FaceLocations):
                     self.tracker.clear(scope)
                     anchors[index] = True
                     recovery_reasons[scope.kind] = result['reason']
-                    items = (timed('personRecoveryDetect', PersonLocations.locations, SimpleNamespace(detect=self.person), image)['people']
+                    items = (timed('personRecoveryDetect', person_detection)
                              if scope.kind == 'person' else timed('faceRecoveryDetect', FaceLocations.locations, SimpleNamespace(detect=self.detect), image)['faces'])
                     result = timed(scope.kind+'RecoveryCore', self.tracker.step, scope, image, sequence=body['sequence'], media_time=body['time'], detections=items)
                 if result.get('reason') in failed_reasons:
@@ -244,7 +257,7 @@ class TrackingService(FaceLocations):
                                 else old.get('emptyDetectWall') if old else None}
         self.states[key] = {'source': body['source'], 'generation': body['generation'], 'sequence': body['sequence'], 'time': body['time'],
                             'shape': image.shape, 'wall': self.clock(), 'scopes': scopes, 'kinds': next_kinds}
-        return {'people': people, 'faces': faces, 'valid': usable, 'quality': 'Usable' if usable else 'Unusable',
+        result = {'people': people, 'faces': faces, 'valid': usable, 'quality': 'Usable' if usable else 'Unusable',
                 'personCountKnown': results[0]['countKnown'], 'faceCountKnown': results[1]['countKnown'],
                 'personReason': reasons[0], 'faceReason': reasons[1],
                 'requiresDetection': any(item['needsDetection'] for item in next_kinds.values()),
@@ -252,6 +265,9 @@ class TrackingService(FaceLocations):
                 'trackingDiagnostics': {'anchorDueReason': dict(zip(kinds, due_reasons)), 'recoveryReason': recovery_reasons,
                                         'stageMs': {**stage_ms, 'total': elapsed(work_started)}},
                 'pixelSha256': pixel_sha, 'width': width, 'height': height}
+        if self.include_phone_evidence:
+            result.update(phones=phone_evidence, phoneEvidenceAvailable=phone_evidence_available)
+        return result
 
     async def locate(self, owner, body):
         if (not isinstance(owner, str) or not 1 <= len(owner) <= 256

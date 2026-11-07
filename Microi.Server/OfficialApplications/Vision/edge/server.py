@@ -65,6 +65,7 @@ FILE_FRAME_SERVICE=None
 FILE_FRAME_FACE_DETECTOR=None
 HELMET_CANDIDATES=None
 PUBLIC_TRIAL=None
+PUBLIC_TRACKING_SERVICE=None
 
 @contextmanager
 def db():
@@ -587,7 +588,7 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def node_lifespan(app):
-    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES,PUBLIC_TRIAL
+    global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES,PUBLIC_TRIAL,PUBLIC_TRACKING_SERVICE
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
@@ -598,6 +599,11 @@ async def node_lifespan(app):
             TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION)
             await TRACKING_SERVICE.start()
             TRACKING_BATCHES=TrackingBatch(TRACKING_SERVICE)
+            # 公共scope/ID与普通V9完全分离；共享已加载权重及YuNet，锁也必须共享以串行设置输入尺寸。
+            PUBLIC_TRACKING_SERVICE=TrackingService(CONFIG,PERSON_LOCATIONS.detect,
+                lambda image:detect_visible_faces(image,TRACKING_FACE_DETECTOR),NODE_VERSION,include_phone_evidence=True)
+            PUBLIC_TRACKING_SERVICE.lock=TRACKING_SERVICE.lock
+            await PUBLIC_TRACKING_SERVICE.start()
     if CONFIG.get('helmet_model'):
         try:
             # 专用PPE只占自身单槽/单核；旧RF或body-face主链忙时不排队争抢。
@@ -620,7 +626,8 @@ async def node_lifespan(app):
     CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
     # 匿名试用只接受平台后端的域分离签名，不授予普通身份、媒体或图库权限。
     PUBLIC_TRIAL=PublicTrialService(CONFIG,people=PERSON_LOCATIONS,helmet=HELMET_CANDIDATES,
-        reviewer=behavior,review_lock=REVIEW_LOCK,capabilities=public_trial_capabilities,version=NODE_VERSION)
+        reviewer=behavior,review_lock=REVIEW_LOCK,capabilities=public_trial_capabilities,version=NODE_VERSION,
+        tracking=PUBLIC_TRACKING_SERVICE,tracking_algorithm=TRACKING_ALGORITHM if PUBLIC_TRACKING_SERVICE is not None else None)
     TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable),infer_steps=infer_image_steps)
     await TIMELINE_SERVICE.jobs.start()
     relay_task=None
@@ -632,6 +639,7 @@ async def node_lifespan(app):
     finally:
         # 先排空试用所复用的原生工作，再释放人员与安全帽模型，避免取消后并发重用。
         if PUBLIC_TRIAL is not None:await PUBLIC_TRIAL.close();PUBLIC_TRIAL=None
+        if PUBLIC_TRACKING_SERVICE is not None:await PUBLIC_TRACKING_SERVICE.close();PUBLIC_TRACKING_SERVICE=None
         if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
         if HELMET_CANDIDATES is not None:await HELMET_CANDIDATES.close();HELMET_CANDIDATES=None
         FILE_FRAME_FACE_DETECTOR=None
