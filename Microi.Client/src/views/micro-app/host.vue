@@ -102,6 +102,8 @@ import {
     normalizeHostPlatformPrint,
     normalizeHostRouteTarget,
     normalizeHostTabTitle,
+    getResolvedMicroAppTabTitle,
+    withMicroAppTabTitle,
     normalizeMicroAppHostActionError,
     parseMicroAppHostAction
 } from "./host-bridge.js";
@@ -832,12 +834,15 @@ export default {
             if (!currentView) {
                 throw Object.assign(new Error("当前页面不在系统 Tab 中"), { code: "HOST_TAB_NOT_FOUND" });
             }
-            this.tagsViewStore.updateVisitedView({
-                ...currentView,
-                title,
-                meta: { ...(currentView.meta || {}), title }
-            });
+            this.tagsViewStore.updateVisitedView(withMicroAppTabTitle(currentView, title, "explicit"));
             return { title };
+        },
+        applyResolvedHostTabTitle(page, generation) {
+            // Resolve 迟到或组件卸载时不写标题；按冻结 fullPath 取回自己的页签，绝不修改当前其它页签。
+            if (generation !== this.resolveGeneration) return;
+            const currentView = this.getCurrentVisitedView();
+            const title = getResolvedMicroAppTabTitle(currentView, this.ownedRouteMeta, page);
+            if (title) this.tagsViewStore.updateVisitedView(withMicroAppTabTitle(currentView, title, "resolved-page"));
         },
         showHostMessage(input) {
             const result = normalizeHostMessage(input);
@@ -1008,7 +1013,7 @@ export default {
             }
             this.setRuntimeError(message, { reasonCode });
         },
-        async resolveManagedRuntime(config) {
+        async resolveManagedRuntime(config, generation) {
             const requirePage = this.ownedRouteMeta?.microAppFriendlyRoute === true;
             const bundledPageFallback = getBundledMicroAppPageFallback({
                 appKey: config.appKey,
@@ -1079,6 +1084,7 @@ export default {
                 }
             }
             const page = metadataRuntime.Page || runtime.Page;
+            if (generation !== undefined && generation !== this.resolveGeneration) return "";
             const routeMeta = parseJsonObject(page?.RouteMetaJson || page?.RouteMeta);
             this.appVersion = String(runtime.Version || config.version || "");
             this.pageKey = String(page?.PageKey || "");
@@ -1090,6 +1096,7 @@ export default {
                 || "");
             this.publishStatus = String(runtime.PublishStatus || "");
             this.assetSource = String(runtime.AssetSource || runtime.StorageMode || "");
+            if (generation !== undefined) this.applyResolvedHostTabTitle(page, generation);
             // Explicit menu versions must resolve to their immutable entry.
             // Unpinned routes keep using the stable committed pointer.
             return String((config.version && runtime.VersionedEntryUrl) || runtime.EntryUrl || "");
@@ -1374,7 +1381,7 @@ export default {
                 }
 
                 if (!url && config.appKey) {
-                    url = await this.resolveManagedRuntime(config);
+                    url = await this.resolveManagedRuntime(config, generation);
                     if (generation !== this.resolveGeneration) return;
                     if (!url) {
                         url = buildMicroAppEntryUrl({

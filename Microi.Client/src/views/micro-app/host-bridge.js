@@ -267,6 +267,46 @@ export function normalizeHostTabTitle(input) {
     return title;
 }
 
+function hasMicroAppMenuIdentity(meta) {
+    return Boolean(meta?.Id || meta?.id || meta?.SysMenuId || meta?.SourceMenuId);
+}
+
+// 深链的通用占位标题可以由权威 PageTitle 补齐；菜单名和显式 bridge 标题始终优先。
+export function getResolvedMicroAppTabTitle(view, ownedMeta, page) {
+    const meta = view?.meta || {};
+    if (!view || ownedMeta?.microAppFriendlyRoute !== true || ownedMeta.title !== "微服务" || hasMicroAppMenuIdentity(ownedMeta)
+        || hasMicroAppMenuIdentity(meta) || meta.microAppTabTitleSource === "explicit") return "";
+    const current = meta.title || view.title || "";
+    const isOwnedAutomatic = meta.microAppTabTitleSource === "resolved-page"
+        && current === meta.microAppResolvedPageTitle;
+    if (current !== "微服务" && !isOwnedAutomatic) return "";
+    // Resolve 兼容旧租户返回 PageTitle；不读取任意 RouteMeta 或依赖可选的 PageName 列。
+    const title = typeof page?.PageTitle === "string" ? page.PageTitle : "";
+    // 显示元数据为空或仅含控制字符时保持占位，不让标题补齐阻断正常应用挂载。
+    try { return normalizeHostTabTitle(title); } catch { return ""; }
+}
+
+export function withMicroAppTabTitle(view, title, source) {
+    const normalized = normalizeHostTabTitle(title);
+    return { ...view, title: normalized, meta: { ...(view.meta || {}), title: normalized,
+        microAppTabTitleSource: source,
+        microAppResolvedPageTitle: source === "resolved-page" ? normalized : undefined } };
+}
+
+// 语言切换会重新合并 router meta；只保留本实例已经确认的标题，不修改共享路由记录。
+export function preserveMicroAppTabTitleMeta(routeMeta, view) {
+    const current = view?.meta || {};
+    if (routeMeta?.microAppHost !== true || !["explicit", "resolved-page"].includes(current.microAppTabTitleSource)) return routeMeta;
+    let title;
+    try { title = normalizeHostTabTitle(current.title); } catch { return routeMeta; }
+    // 兼容既有调用者直接修改标签元数据：自动值已被改写时应视作显式值，不能在语言刷新时退回占位。
+    const source = current.microAppTabTitleSource === "resolved-page" && current.title !== current.microAppResolvedPageTitle
+        ? "explicit" : current.microAppTabTitleSource;
+    if (source === "resolved-page" && (routeMeta.microAppFriendlyRoute !== true || hasMicroAppMenuIdentity(routeMeta))) return routeMeta;
+    return { ...routeMeta, title, microAppTabTitleSource: source,
+        microAppResolvedPageTitle: source === "resolved-page" ? title : undefined };
+}
+
 export function normalizeHostMessage(input) {
     const data = isPlainObject(input) ? input : { message: input };
     const message = String(data.message ?? data.Message ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 1000);

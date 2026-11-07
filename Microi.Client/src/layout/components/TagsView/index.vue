@@ -164,6 +164,7 @@
 <script>
 import ScrollPane from "./ScrollPane";
 import { generateTitle } from "@/utils/i18n";
+import { preserveMicroAppTabTitleMeta } from "@/views/micro-app/host-bridge.js";
 // 使用浏览器兼容的 path 工具
 import path from "@/utils/path";
 import Item from "../Sidebar/Item"; // by itdos
@@ -432,7 +433,9 @@ export default {
                 var matched = resolved && resolved.matched && resolved.matched.length
                     ? resolved.matched[resolved.matched.length - 1]
                     : null;
-                var meta = Object.assign({}, this.$route.meta || {}, matched && matched.meta || {});
+                var routeMeta = Object.assign({}, this.$route.meta || {}, matched && matched.meta || {});
+                var currentView = this.visitedViews.find(view => view.fullPath === this.$route.fullPath);
+                var meta = preserveMicroAppTabTitleMeta(routeMeta, currentView);
                 this.tagsViewStore.updateVisitedView(Object.assign({}, this.$route, {
                     meta: meta,
                     title: meta.title || this.$route.name || ""
