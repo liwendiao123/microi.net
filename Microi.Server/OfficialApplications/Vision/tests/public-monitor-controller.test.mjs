@@ -17,7 +17,7 @@ function fixture(options={}){
   throw Error('UnexpectedFixtureAction:'+action);
  };
  const controller=createPublicMonitorController({api,now:()=>time,digest:async()=>'e'.repeat(64),id:()=>String(captured).padStart(32,'0'),sleep:async(ms,signal)=>{if(signal?.aborted)throw new DOMException('cancelled','AbortError');time+=ms;},capture:async()=>({image:'fixture-jpeg',time:captured++*.2,width:640,height:360,surface:{},close:()=>released++}),present:(frame,value)=>shown.push({frame,value}),clear:()=>{},onState:s=>states.push(s),advance:async()=>{if(options.expireAfterFrame&&captured===1)time+=300001;return captured<(options.frames||1);}});
- return {controller,calls,shown,states,get released(){return released;},setDrained:value=>drained=value,tick:ms=>time+=ms};
+ return {controller,calls,shown,states,get released(){return released;},setDrained:value=>drained=value,tick:ms=>time+=ms,now:()=>time};
 }
 const source={SourceKind:'Example',ExampleId:'a'.repeat(32)};
 
@@ -46,6 +46,33 @@ test('thirty-frame quota renews only after the old ticket really drains',async()
  const second=f.calls.indexOf(opens[1]);assert.equal(f.calls[second-1].action,'Close');assert.equal(f.calls.slice(0,second).filter(c=>c.action==='Frame').length,30);
  assert.equal(f.calls[second+1].payload.Sequence,1);assert.equal(f.controller.state().totalFrames,31);
  const frames=f.calls.filter(c=>c.action==='Frame');for(let i=1;i<frames.length;i++)assert(frames[i].at-frames[i-1].at>=2000);
+});
+test('variable forward latency cannot send the next frame inside the server two-second admission gap',async()=>{
+ let forwards=0,previous=-Infinity;const admitted=[];
+ const f=fixture({frames:2,api:async action=>{
+  if(action!=='Frame')return;
+  const forward=forwards++===0?350:10;f.tick(forward);const gap=f.now()-previous;admitted.push({arrival:f.now(),gap});
+  if(gap<2000){const e=Error('fixture-cadence');e.code='TrialRateLimited';throw e;}
+  previous=f.now();f.tick(50); // 回包已越过反向链路到达客户端，不能用此前发送时刻代替。
+ }});
+ await f.controller.start(source);await until(()=>['Paused','Error'].includes(f.controller.state().status));
+ assert.equal(f.shown.length,2,'the older send-time clock admits only one frame when forward latency falls');
+ assert(admitted[1].gap>=2000);assert.equal(f.calls.filter(c=>c.action==='Frame')[1].at-f.calls.filter(c=>c.action==='Frame')[0].at,2400);
+});
+test('slow Read completion consumes the ACK cooldown instead of adding another two seconds afterwards',async()=>{
+ let pending=null,active=0,maxActive=0;const completedAt=[];
+ const f=fixture({frames:2,api:async(action,payload)=>{
+  if(action==='Frame'){assert.equal(active,0);active++;maxActive=Math.max(maxActive,active);pending=payload;f.tick(200);return {id:'d'.repeat(32),status:'Queued'};}
+  if(action==='Read'){f.tick(4000);active--;completedAt.push(f.now());return {id:'d'.repeat(32),status:'Completed',session:'1'.padStart(32,'0'),source:source.ExampleId,generation:1,sequence:pending.Sequence,sourceTime:pending.Time,imageSha256:'e'.repeat(64),assurance:'Candidate',accuracyValidated:false,formalBehaviorCount:0,nativeDrained:true,result:{width:640,height:360,valid:true,people:[]}};}
+ }});
+ await f.controller.start(source);await until(()=>f.controller.state().status==='Paused');
+ assert.equal(f.shown.length,2);assert.equal(f.calls.filter(c=>c.action==='Frame')[1].at,completedAt[0]);assert.equal(maxActive,1);assert.equal(active,0);
+});
+test('unknown Frame outcome retains the original send-time reserve across Close and a manual new ticket',async()=>{
+ let first=true;const f=fixture({frames:2,api:async action=>{if(action==='Frame'&&first){first=false;throw Error('fixture-unknown-network-outcome');}}});
+ await f.controller.start(source);await until(()=>f.controller.state().status==='Error');assert.equal(f.controller.state().nativeDrained,true);
+ await f.controller.start(source);await until(()=>f.controller.state().status==='Paused');const sent=f.calls.filter(c=>c.action==='Frame');
+ assert.equal(sent.length,2);assert(sent[1].at-sent[0].at>=2000);assert.equal(f.calls.filter(c=>c.action==='Open').length,2);
 });
 test('stop during an unresolved Open clears loading and closes its late owned ticket without sampling',async()=>{
  const entered=deferred(),late=deferred();const f=fixture({api:async action=>{if(action==='Open'){entered.resolve();return late.promise;}}});

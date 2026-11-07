@@ -10,7 +10,7 @@ function wait(ms,signal){return new Promise((resolve,reject)=>{const cancel=()=>
 /** @param {any} options */
 export function createPublicMonitorController(options){
  const {api,capture,present,clear=()=>{},onState=()=>{},advance=async()=>true,now=()=>Date.now(),sleep=wait,id=()=>crypto.randomUUID().replace(/-/g,''),digest=publicTrialImageSha256}=options;
- let epoch=0,running=false,disposed=false,transition=Promise.resolve(),task=null,abort=null,current=null,draining=null,lastDrainFailed=false,stopPending=null,lastSubmittedAt=-Infinity,totalFrames=0;
+ let epoch=0,running=false,disposed=false,transition=Promise.resolve(),task=null,abort=null,current=null,draining=null,lastDrainFailed=false,stopPending=null,lastSubmittedAt=-Infinity,lastAcceptedAt=-Infinity,totalFrames=0;
  let state={status:'Idle',running:false,loading:false,nativeDrained:true,framesUsed:0};
  const emit=(status,extra={})=>{state={...state,status,running,loading:['Opening','Renewing'].includes(status),...extra};onState({...state});};
  const alive=own=>own===epoch&&running&&!disposed;
@@ -59,7 +59,8 @@ export function createPublicMonitorController(options){
      if(current){emit('Renewing',{message:'短试用已到期或达到30帧，正在排空并续开。'});await drain();}
      if(!alive(own)||!await open(source,own))break;
     }
-    const budgetWait=Math.max(0,2000-(now()-lastSubmittedAt));if(budgetWait)await sleep(budgetWait,signal);
+    // 成功ACK之后至少间隔2秒再提交，消除转发时延抖动；未知POST仍保留发送时预留，不因换票重置。
+    const budgetWait=Math.max(0,2000-(now()-Math.max(lastSubmittedAt,lastAcceptedAt)));if(budgetWait)await sleep(budgetWait,signal);
     if(!alive(own))break;
     const frame=await capture(signal);if(!frame){await sleep(500,signal);continue;}
     try{
@@ -69,6 +70,7 @@ export function createPublicMonitorController(options){
      const held=current,sequence=++held.sequence,binding={session:held.session,source:held.source,generation:1,sequence,time:frame.time,imageSha256};
      held.used++;emit('Submitting',{framesUsed:held.used,loading:false,nativeDrained:false});
      lastSubmittedAt=now();let value=await api('Frame',{Ticket:held.ticket,Image:frame.image,Time:frame.time,Sequence:sequence,RequestId:id()},signal);
+     lastAcceptedAt=now();
      const deadline=now()+125000;
      while(['Queued','Running'].includes(value.status)&&alive(own)){
       if(now()>=deadline)throw Error('TrialFrameDeadline');
