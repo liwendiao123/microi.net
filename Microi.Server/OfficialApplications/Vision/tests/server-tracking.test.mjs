@@ -377,6 +377,31 @@ test('batch snapshots registered algorithm, rejects mismatched signed frames and
 });
 
 const V3="OpenCV-KCF-face384-82944-rest640-230400+initial-appearance/3";
+const V6='OpenCV-KCF+validated-LK-face384-relative-rest640+initial-appearance+fresh-anchor/6';
+const V7='OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor/7';
+test('verified pixel NN reanchor v7 is exact, signed and isolated from all older algorithms',()=>{
+ const cap={serverTrackingReady:true,serverTrackingProtocol:TRACKING_PROTOCOL,serverTrackingTransport:'direct',serverTrackingAlgorithm:V7};
+ assert(supportsServerTracking(cap,'https://node.example'));
+ for(const algorithm of [V7+'-unregistered',V7.replace('/7','/8')])assert.equal(supportsServerTracking({...cap,serverTrackingAlgorithm:algorithm},'https://node.example'),false);
+ const request={...scope,sequence:1,time:1};
+ assert.equal(validateTrackingFrame(packet(request,{algorithm:V7}),{...scope,algorithm:V7},frame(),1,SHA).algorithm,V7);
+ for(const older of [V1,V2,V3,V6,'OpenCV-KCF-face384-relative-rest640+initial-appearance/4','OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5']){
+  assert(supportsServerTracking({...cap,serverTrackingAlgorithm:older},'https://node.example'));
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:older}),{...scope,algorithm:V7},frame(),1,SHA));
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:V7}),{...scope,algorithm:older},frame(),1,SHA));
+ }
+});
+test('validated LK v6 is registered exactly and cannot replace a different signed algorithm',()=>{
+ const cap={serverTrackingReady:true,serverTrackingProtocol:TRACKING_PROTOCOL,serverTrackingTransport:'direct',serverTrackingAlgorithm:V6};
+ assert(supportsServerTracking(cap,'https://node.example'));
+ for(const algorithm of [V6+'-unregistered',V6.replace('/6','/7')])assert.equal(supportsServerTracking({...cap,serverTrackingAlgorithm:algorithm},'https://node.example'),false);
+ const request={...scope,sequence:1,time:1};
+ assert.equal(validateTrackingFrame(packet(request,{algorithm:V6}),{...scope,algorithm:V6},frame(),1,SHA).algorithm,V6);
+ for(const older of [V1,V2,V3,'OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5']){
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:older}),{...scope,algorithm:V6},frame(),1,SHA));
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:V6}),{...scope,algorithm:older},frame(),1,SHA));
+ }
+});
 test('v3 capability is registered exactly and signed responses cannot switch the fixed scope',()=>{
  const cap={serverTrackingReady:true,serverTrackingProtocol:TRACKING_PROTOCOL,serverTrackingTransport:'direct',serverTrackingAlgorithm:V3};
  assert(supportsServerTracking(cap,'https://node.example'));
@@ -563,4 +588,19 @@ test('a recovery probe cannot display after its original six-second lifetime or 
   const count=h.shown.length;h.advance(6100);await h.reply(1);
   assert.equal(h.shown.length,count);assert.equal(h.captured[1].closed,1);assert.equal(h.liveImages,0);assert.equal(h.states.at(-1).status,'Waiting');assert.equal(h.states.at(-1).continuity,'Unknown');
  }finally{await h.close();}
+});
+
+
+test('bounded local refinement v9 is explicit and signed v7/v9 cannot cross a fixed scope',()=>{
+ const V9='OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9';
+ const cap={serverTrackingReady:true,serverTrackingProtocol:TRACKING_PROTOCOL,serverTrackingTransport:'direct',serverTrackingAlgorithm:V9};
+ assert(supportsServerTracking(cap,'https://node.example'));
+ for(const bad of [V9+'-unregistered',V9.replace('/9','/8'),'OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+partial-person/8'])
+  assert.equal(supportsServerTracking({...cap,serverTrackingAlgorithm:bad},'https://node.example'),false);
+ const request={...scope,sequence:1,time:1};
+ assert.equal(validateTrackingFrame(packet(request,{algorithm:V9}),{...scope,algorithm:V9},frame(),1,SHA).algorithm,V9);
+ for(const other of [V1,V2,V3,V6,V7]){
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:other}),{...scope,algorithm:V9},frame(),1,SHA));
+  assert.throws(()=>validateTrackingFrame(packet(request,{algorithm:V9}),{...scope,algorithm:other},frame(),1,SHA));
+ }
 });

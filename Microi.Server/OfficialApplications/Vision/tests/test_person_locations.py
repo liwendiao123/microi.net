@@ -18,6 +18,58 @@ class Detector:
     def __init__(self,result=None):self.result=result if result is not None else [PERSON];self.calls=0
     def __call__(self,image):self.calls+=1;return self.result
 class PersonLocationTests(unittest.IsolatedAsyncioTestCase):
+    def native_stub(self,digest,*,input_shape=None,input_type='tensor(float)',output_shape=None,output_type='tensor(float)'):
+        from types import SimpleNamespace
+        import tempfile
+        from unittest.mock import Mock
+        work=tempfile.TemporaryDirectory();self.addCleanup(work.cleanup)
+        path=pathlib.Path(work.name)/'synthetic-model.onnx';path.write_bytes(b'synthetic fixture, not model weights')
+        native=Mock()
+        native.get_inputs.return_value=[SimpleNamespace(name='images',shape=input_shape or [1,3,1280,1280],type=input_type)]
+        native.get_outputs.return_value=[SimpleNamespace(name='output',shape=output_shape or [1,33600,85],type=output_type)]
+        return path,native,patch('person_locations.hashlib.file_digest',return_value=SimpleNamespace(hexdigest=lambda:digest))
+
+    async def test_registered_original_native1280_remains_unvalidated_and_640_default_stays_intact(self):
+        from builtin_models import MODEL_SPECS
+        digest='b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110'
+        path,native,weight=self.native_stub(digest)
+        with weight,patch('person_locations.ort.InferenceSession',return_value=native):detector=PersonDetector(path)
+        self.assertEqual(detector.sha256,digest);self.assertEqual(detector.spec['size'],1280)
+        self.assertFalse(detector.spec['decoded']);self.assertFalse(detector.spec['accuracyValidated'])
+        self.assertEqual(detector.model,'yolox-s-coco-0.1.1rc0+current-person1280-v1')
+        self.assertEqual(MODEL_SPECS['current_person_model']['sha256'],'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063')
+        path,native,weight=self.native_stub(MODEL_SPECS['current_person_model']['sha256'],input_shape=[1,3,640,640])
+        with weight,patch('person_locations.ort.InferenceSession',return_value=native):legacy=PersonDetector(path)
+        self.assertEqual(legacy.spec['size'],640);self.assertEqual(legacy.model,'yolox-s-coco-0.1.1rc0+current-person-v1')
+        native.run.assert_not_called()
+
+    async def test_native1280_registration_rejects_input_dtype_and_non80_raw_output_contract(self):
+        digest='b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110'
+        for changes in ({'input_shape':[1,3,640,640]},{'input_type':'tensor(float16)'},
+                        {'output_shape':[1,33600,6]},{'output_shape':[1,8400,85]},{'output_type':'tensor(float16)'}):
+            path,native,weight=self.native_stub(digest,**changes)
+            with self.subTest(changes=changes),weight,patch('person_locations.ort.InferenceSession',return_value=native):
+                with self.assertRaises(ValueError):PersonDetector(path)
+                native.run.assert_not_called()
+
+    async def test_native1280_uses_true_input_shape_with_original_bgr_thresholds_and_nms(self):
+        digest='b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110'
+        path,native,weight=self.native_stub(digest)
+        output=np.zeros((1,33600,85),np.float32)
+        # 明确合成RAW合同夹具：不执行模型、不证明真实检测准确率。
+        # 原NMSBoxes保留其score_threshold严格大于行为，不把精确等值当通过或改产品阈值。
+        for index,label,score in ((6475,0,.501),(6476,0,.499),(6490,67,.301),(6491,67,.299)):
+            output[0,index,:4]=[.5,.5,np.log(20/8),np.log(80/8)]
+            output[0,index,4]=1;output[0,index,label+5]=score
+        native.run.return_value=[output]
+        with weight,patch('person_locations.ort.InferenceSession',return_value=native):detector=PersonDetector(path)
+        image=np.zeros((720,1280,3),np.uint8);image[0,0]=[3,2,1]
+        result=detector.objects(image);tensor=native.run.call_args.args[1]['images']
+        self.assertEqual(tensor.shape,(1,3,1280,1280));self.assertEqual(tensor.dtype,np.float32)
+        self.assertEqual(tensor[0,:,0,0].tolist(),[3,2,1]);self.assertTrue(np.all(tensor[0,:,1000,0]==114))
+        self.assertEqual(len(result['people']),1);self.assertEqual(len(result['phones']),1)
+        self.assertAlmostEqual(result['people'][0]['score'],.501);self.assertAlmostEqual(result['phones'][0]['score'],.301)
+
     async def test_signed_current_pts_has_separate_namespace_and_no_statistics_or_identity(self):
         detector=Detector([{**PERSON,'subjectName':'private','embedding':[1]}]);service=PersonLocations(CONFIG,detector,'test-node')
         try:

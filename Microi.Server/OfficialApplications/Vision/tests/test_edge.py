@@ -151,6 +151,115 @@ class DetectorContractTests(unittest.TestCase):
         with patch.object(edge,'decode_image',return_value=image),patch.object(edge,'infer_pixels',return_value={'detections':[partial]}):
             result=edge.infer_image('test');self.assertFalse(result['valid']);self.assertEqual(result['quality'],'PartialBody');self.assertEqual(result['detections'],[])
 
+class LightBehaviorProfileTests(unittest.IsolatedAsyncioTestCase):
+    ALIAS='microi-internvl3:1b-instruct-hf'
+    DIGEST='6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb'
+
+    def setUp(self):
+        import numpy as np
+        self.pixels=np.zeros((400,400,3),np.uint8)
+        self.config={'ollama':'http://behavior.test','behavior_model':self.ALIAS,
+                     'behavior_digest':self.DIGEST,'behavior_mode':'candidate','behavior_gpu_layers':None}
+
+    def person(self,**extra):
+        return {'label':'person','score':.9,'box':{'x':.2,'y':.1,'w':.4,'h':.8},**extra}
+
+    def phone(self,**extra):
+        return {'label':'cell phone','score':.3,'box':{'x':.3,'y':.4,'w':.025,'h':.025},**extra}
+
+    async def review(self,detections,answer=None,config=None,catalog_digest=None):
+        import json
+        calls=[];original=httpx.AsyncClient
+        def serve(request):
+            calls.append(request)
+            if request.url.path=='/api/tags':
+                return httpx.Response(200,json={'models':[{'name':self.ALIAS,'digest':catalog_digest or self.DIGEST}]})
+            return httpx.Response(200,json={'message':{'content':json.dumps(answer or {'helmet':True,'phoneUse':False,'photographing':False,'confidence':.9})}})
+        def client(**kwargs):return original(transport=httpx.MockTransport(serve),**kwargs)
+        with patch.dict(edge.CONFIG,config or self.config,clear=True),patch.object(edge,'decode_image',return_value=self.pixels),patch.object(edge.httpx,'AsyncClient',client):
+            result=await edge.behavior('synthetic-frame',{'detections':detections})
+        return result,calls
+
+    async def test_light_options_are_exact_cpu_only_and_reject_nonzero_or_bool_override(self):
+        expected={'num_ctx':1024,'num_batch':32,'num_thread':2,'num_gpu':0,'seed':0,'temperature':0,'num_predict':128}
+        for allowed in (None,0):self.assertEqual(edge.behavior_options(allowed,model=self.ALIAS),expected)
+        for bad in (1,-1,True,False,'0'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):edge.behavior_options(bad,model=self.ALIAS)
+
+    async def test_missing_or_insufficient_phone_evidence_skips_all_model_http_and_returns_unknown(self):
+        cases=[[],[self.phone(score=.299)],[self.phone(box={'x':.3,'y':.4,'w':.0249,'h':.025})],
+               [self.phone(box={'x':.3,'y':.4,'w':.025,'h':.0249})],
+               [self.phone(box={'x':.105,'y':.4,'w':.025,'h':.025})],
+               [self.phone(score=True)],[self.phone(score=float('nan'))]]
+        for phones in cases:
+            with self.subTest(phones=phones):
+                result,calls=await self.review([self.person(helmet=True,phoneUse=False,photographing=True,behaviorScore=.99),*phones])
+                person=result['detections'][0]
+                self.assertEqual(calls,[])
+                self.assertEqual([person.get(key) for key in ('helmet','phoneUse','photographing','behaviorScore')],[None]*4)
+                self.assertEqual(result['reviewedPeople'],0)
+                self.assertEqual(result['behaviorModel'],self.ALIAS)
+
+    async def test_light_bool_results_require_same_person_phone_and_helmet_is_always_unknown(self):
+        import json
+        for value in (True,False):
+            result,calls=await self.review([self.person(),self.phone()],
+                {'helmet':value,'phoneUse':value,'photographing':value,'confidence':.9})
+            person=result['detections'][0]
+            self.assertIsNone(person['helmet']);self.assertIs(person['phoneUse'],value);self.assertIs(person['photographing'],value)
+            self.assertEqual(result['reviewedPeople'],1)
+            request=json.loads(next(row.content for row in calls if row.url.path=='/api/chat'))
+            self.assertEqual(request['options'],edge.behavior_options(model=self.ALIAS));self.assertEqual(request['keep_alive'],0)
+            self.assertEqual(request['model'],self.ALIAS)
+
+    async def test_phone_in_neighbor_or_expanded_crop_does_not_authorize_this_person(self):
+        other=self.person(box={'x':.7,'y':.1,'w':.25,'h':.8})
+        result,calls=await self.review([self.person(),other,self.phone(box={'x':.8,'y':.4,'w':.025,'h':.025})])
+        self.assertEqual(len([row for row in calls if row.url.path=='/api/chat']),1)
+        self.assertIsNone(result['detections'][0]['phoneUse'])
+        self.assertIs(result['detections'][1]['phoneUse'],False)
+
+    async def test_invalid_light_config_is_rejected_before_model_http(self):
+        for change in ({'behavior_digest':'b'*64},{'behavior_mode':'validated'},{'behavior_gpu_layers':True}):
+            result,calls=await self.review([self.person(),self.phone()],config={**self.config,**change})
+            self.assertEqual(calls,[]);self.assertEqual(result['behaviorErrorCode'],'ProfileRejected')
+
+    async def test_disabled_light_runtime_still_cannot_retain_old_helmet_or_phone_values(self):
+        result,calls=await self.review([self.person(helmet=False,phoneUse=False,photographing=True,behaviorScore=.9)],
+                                      config={**self.config,'ollama':None})
+        self.assertEqual(calls,[])
+        self.assertEqual([result['detections'][0].get(key) for key in ('helmet','phoneUse','photographing','behaviorScore')],[None]*4)
+
+    async def test_installed_light_digest_mismatch_is_model_not_ready_without_native_call(self):
+        result,calls=await self.review([self.person(),self.phone()],catalog_digest='b'*64)
+        self.assertEqual([row.url.path for row in calls],['/api/tags'])
+        self.assertEqual(result['behaviorErrorCode'],'ModelNotReady')
+        self.assertFalse(result['behaviorModelReady']);self.assertEqual(result['reviewedPeople'],0)
+        self.assertEqual([result['detections'][0].get(key) for key in ('helmet','phoneUse','photographing')],[None]*3)
+
+    async def test_legacy_four_b_options_and_negative_without_phone_semantics_stay_unchanged(self):
+        config={**self.config,'behavior_model':'microi-qwen3-vl:4b-instruct-hf','behavior_digest':'a'*64}
+        original=httpx.AsyncClient
+        def serve(request):
+            if request.url.path=='/api/tags':return httpx.Response(200,json={'models':[{'name':config['behavior_model'],'digest':'a'*64}]})
+            return httpx.Response(200,json={'message':{'content':'{"helmet":true,"phoneUse":false,"photographing":false,"confidence":0.9}'}})
+        with patch.dict(edge.CONFIG,config,clear=True),patch.object(edge,'decode_image',return_value=self.pixels),patch.object(edge.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(serve),**kwargs)):
+            result=await edge.behavior('fixture',{'detections':[self.person()]})
+        self.assertEqual(edge.behavior_options(),{'temperature':0,'num_ctx':2048,'num_predict':128})
+        self.assertIs(result['detections'][0]['helmet'],True)
+        self.assertIs(result['detections'][0]['phoneUse'],False)
+        self.assertIs(result['detections'][0]['photographing'],False)
+
+    async def test_light_capabilities_explicitly_limit_behavior_and_keep_helmet_provider_separate(self):
+        with patch.dict(edge.CONFIG,self.config,clear=True):
+            result=await edge.health()
+        self.assertEqual(result['behaviorSupportedKinds'],['phoneUse','photographing'])
+        self.assertFalse(result['behaviorHelmetSupported']);self.assertTrue(result['behaviorRequiresPhoneEvidence'])
+        self.assertFalse(result['behaviorAccuracyValidated']);self.assertEqual(result['behaviorModel'],self.ALIAS)
+        self.assertEqual(result['behaviorModelDigest'],self.DIGEST)
+        self.assertIn('helmetCandidateReady',result)
+
+
 class RelayRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_authorization_is_cleared_before_next_exchange(self):
         async def response(_):return httpx.Response(200,json={'Code':1002,'Msg':'private diagnostic must not be stored'})

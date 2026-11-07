@@ -14,7 +14,7 @@ from PIL import Image
 from io import BytesIO
 import rtdetr
 import rfdetr
-from behavior_jobs import BehaviorJobs,BehaviorJobError
+from behavior_jobs import BehaviorJobs,BehaviorJobError,MODEL_ALIAS,LIGHT_MODEL_ALIAS,registered_behavior_profile
 from current_behavior import CurrentBehavior
 from timeline_service import TimelineService
 from timeline_faces import TimelineFaces
@@ -435,19 +435,36 @@ def infer_pixels(image):
     return {'detections':detections,'width':w,'height':h,'model':CONFIG.get('detector_key','yolox-s-coco-0.1.1rc0'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
 
 async def behavior(image,detected):
+    light=CONFIG.get('behavior_model')==LIGHT_MODEL_ALIAS
+    if light:
+        # 单次原生成功不证明帽子或手机语义准确。未知必须清旧值，1B永不判断安全帽。
+        for person in detected['detections']:
+            if person.get('label')=='person':person.update(helmet=None,phoneUse=None,photographing=None,behaviorScore=None)
     if not CONFIG.get('ollama'):return detected
+    try:registered_behavior_profile(CONFIG)
+    except ValueError:
+        detected.update(behaviorError='行为模型配置不符合固定profile，本帧行为未知',behaviorErrorCode='ProfileRejected',reviewedPeople=0)
+        return detected
     # 先按受信人体框裁剪，再逐人复核：避免整幅宽景挤占上下文、多人编号串位和思考输出耗尽预算。
     schema={'type':'object','properties':{'helmet':{'type':['boolean','null']},'phoneUse':{'type':['boolean','null']},'photographing':{'type':['boolean','null']},'confidence':{'type':'number'}},'required':['helmet','phoneUse','photographing','confidence']}
     prompt='Inspect only the central person in this workshop crop. Return concise JSON. helmet=true only for a protective hardhat, false only if the head is clearly bare; otherwise null. phoneUse=true only for a visible phone actively looked at or manipulated; a tool is not a phone. photographing=true only for a visible phone/camera deliberately aimed outward in a photographing pose. Holding/looking at a phone does not prove photographing. For phoneUse and photographing, false requires sufficiently visible hands and pose to exclude the behavior; unseen hands, low resolution or occlusion means null. Never infer identity or work intent.'
     pixels=decode_image(image);height,width=pixels.shape[:2];people=[d for d in detected['detections'] if d['label']=='person'];started=time.monotonic();reviewed=0
+    if light:
+        detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=0,behaviorModelReady=False)
+        # 独立检测到的手机必须在本人的原始ROI内；邻人手机或仅落在扩边crop都不授权任何bool。
+        people=[person for person in people if phone_evidence(detected['detections'],person['box'],width,height)]
+        if not people:return detected
     candidate=CONFIG.get('behavior_mode','candidate')=='candidate';budget=290 if candidate else 75
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             catalog=(await c.get(CONFIG['ollama']+'/api/tags')).json().get('models',[])
             installed=next((m for m in catalog if m.get('name')==CONFIG['behavior_model']),None)
             if not installed or installed.get('digest')!=CONFIG.get('behavior_digest'):
-                detected['behaviorError']='行为模型尚未就绪或版本校验失败，本帧行为未知';return detected
+                detected['behaviorError']='行为模型尚未就绪或版本校验失败，本帧行为未知'
+                if light:detected['behaviorErrorCode']='ModelNotReady'
+                return detected
             detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=0)
+            if light:detected['behaviorModelReady']=True
             for person in sorted(people,key=lambda p:p['box']['w']*p['box']['h'],reverse=True)[:6]:
                 remaining=budget-(time.monotonic()-started)
                 if remaining<=0:detected['behaviorError']='部分目标复核超时，其余行为未知';break
@@ -458,10 +475,11 @@ async def behavior(image,detected):
                 ok,jpeg=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,92])
                 if not ok:continue
                 # 四项JSON不需要长输出；限制上下文、图像与驻留，避免行为复核挤占人员检测资源。
-                r=await c.post(CONFIG['ollama']+'/api/chat',timeout=min(remaining,290 if candidate else 45),json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':'1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'))})
+                r=await c.post(CONFIG['ollama']+'/api/chat',timeout=min(remaining,290 if candidate else 45),json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':0 if light else '1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'),model=CONFIG['behavior_model'])})
                 r.raise_for_status();item=json.loads(r.json()['message']['content']);confidence=item.get('confidence')
                 if type(confidence) not in (float,int) or not 0<=confidence<=1:continue
                 person.update({k:item.get(k) if type(item.get(k))==bool else None for k in ('helmet','phoneUse','photographing')});person['behaviorScore']=confidence;reviewed+=1
+                if light:person['helmet']=None
                 # 放大不会恢复原始细节：远景头部不足以分清帽子/安全帽时，覆盖模型自报高置信为未知。
                 if bw*.32<32 or bh*.18<24:person['helmet']=None
                 phones=[d for d in detected['detections'] if d['label']=='cell phone' and d['score']>=.3 and d['box']['w']*width>=10 and d['box']['h']*height>=10 and x1/width<=d['box']['x']+d['box']['w']/2<=x2/width and y1/height<=d['box']['y']+d['box']['h']/2<=y2/height]
@@ -472,6 +490,19 @@ async def behavior(image,detected):
     except httpx.TimeoutException:detected.update(behaviorError='行为模型正在加载或处理超时，本帧未完成的行为未知',behaviorErrorCode='ReviewTimedOut',reviewedPeople=reviewed)
     except (httpx.HTTPError,ValueError,KeyError,TypeError):detected.update(behaviorError='行为模型响应未通过校验，本帧未完成的行为未知',behaviorErrorCode='ResponseInvalid',reviewedPeople=reviewed)
     return detected
+
+def phone_evidence(detections,person_box,width,height):
+    """Independent detector evidence, never a VLM self-report or an expanded crop."""
+    for item in detections:
+        if not isinstance(item,dict) or item.get('label')!='cell phone':continue
+        score,box=item.get('score'),item.get('box')
+        if type(score) not in (float,int) or not math.isfinite(score) or score<.3 or not isinstance(box,dict):continue
+        if any(type(box.get(key)) not in (float,int) or not math.isfinite(box[key]) for key in ('x','y','w','h')):continue
+        x,y,w,h=(box[key] for key in ('x','y','w','h'))
+        if (w*width>=10 and h*height>=10 and x>=0 and y>=0 and x+w<=1 and y+h<=1
+                and person_box['x']<=x and x+w<=person_box['x']+person_box['w']
+                and person_box['y']<=y and y+h<=person_box['y']+person_box['h']):return True
+    return False
 
 def prepare_analysis(asset_id,source):
     target=CONFIG['data']/asset_id/'analysis.mp4'
@@ -699,6 +730,17 @@ def helmet_capabilities():
             'helmetCandidateMode':'candidate','helmetCandidateMaxSourceAgeMs':HELMET_SOURCE_AGE,
             'helmetCandidateMaxResultAgeMs':HELMET_RESULT_AGE}
 
+def behavior_capabilities():
+    try:profile=registered_behavior_profile(CONFIG)
+    except ValueError:profile=None
+    light=profile=='internvl3-1b-phone-candidate'
+    return {'behaviorModelConfigured':profile is not None,'behaviorMode':CONFIG.get('behavior_mode','candidate'),
+            'behaviorProfile':profile,'behaviorModel':CONFIG.get('behavior_model') if profile else None,
+            'behaviorModelDigest':CONFIG.get('behavior_digest') if profile else None,
+            'behaviorSupportedKinds':['phoneUse','photographing'] if light else ['helmet','phoneUse','photographing'] if profile else [],
+            'behaviorHelmetSupported':bool(profile) and not light,'behaviorRequiresPhoneEvidence':light,
+            'behaviorAccuracyValidated':False}
+
 @app.post('/helmet-candidates')
 async def helmet_candidates(request:Request):
     # 身份先于provider就绪检查，每次请求均走当前DiyToken；中继不能绕过直连同帧证据。
@@ -710,12 +752,12 @@ async def helmet_candidates(request:Request):
     except FaceLocationError as error:raise HTTPException(error.status,str(error))
 
 @app.get('/health')
-async def health():return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorModelConfigured':bool(CONFIG.get('ollama')),'behaviorMode':CONFIG.get('behavior_mode','candidate'),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and bool(CONFIG.get('ollama')),'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+    return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
 
 def file_frame_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'原帧显示需要已登记的HTTPS直连节点')
@@ -1120,7 +1162,10 @@ def gateway_base(settings):
         raise ValueError('监控网关地址必须为不含凭据的HTTP(S)来源')
     return value
 
-def behavior_options(gpu_layers=None):
+def behavior_options(gpu_layers=None,*,model=MODEL_ALIAS):
+    if model==LIGHT_MODEL_ALIAS:
+        if gpu_layers is not None and (type(gpu_layers)!=int or gpu_layers!=0):raise ValueError('轻量行为模型固定CPU执行')
+        return {'temperature':0,'num_ctx':1024,'num_batch':32,'num_thread':2,'num_gpu':0,'seed':0,'num_predict':128}
     options={'temperature':0,'num_ctx':2048,'num_predict':128}
     if gpu_layers is not None:
         if type(gpu_layers)!=int or not 0<=gpu_layers<=200:raise ValueError('行为模型GPU层数必须为0至200的整数')
@@ -1128,7 +1173,7 @@ def behavior_options(gpu_layers=None):
     return options
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default='qwen3-vl:4b-instruct');parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default=MODEL_ALIAS);parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
     optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
     try:
         optional['helmet_model']=optional_model_path('helmet_model',args.helmet_model,mode=args.bundled_models)
@@ -1140,10 +1185,10 @@ def main():
     relay_credential=pathlib.Path(args.relay_credential_file) if args.relay_credential_file else pathlib.Path(args.signing_key_file).parent/'relay.key.dpapi'
     if relay_credential.is_file():CONFIG['relay_credential']=str(relay_credential)
     if len(key)<32:raise RuntimeError('签名密钥至少32个字符')
-    if args.ollama and not re.fullmatch(r'[a-f0-9]{64}',args.behavior_digest or ''):raise RuntimeError('启用行为模型必须指定固定SHA-256 digest')
+    if args.ollama:registered_behavior_profile(vars(args))
     CONFIG.update(data=pathlib.Path(args.data).resolve(),model=pathlib.Path(args.model).resolve(),api=args.api.rstrip('/'),tenant=args.tenant,signing_key=key,face_models=pathlib.Path(args.face_models).resolve() if args.face_models else None,imports=pathlib.Path(args.imports).resolve() if args.imports else None,ollama=args.ollama,behavior_model=args.behavior_model,behavior_digest=args.behavior_digest,behavior_gpu_layers=args.behavior_gpu_layers,behavior_mode=args.behavior_mode,provider=args.provider,encoder=args.encoder)
     CONFIG.update(optional,bundled_models=args.bundled_models)
-    behavior_options(args.behavior_gpu_layers)
+    behavior_options(args.behavior_gpu_layers,model=args.behavior_model)
     registered=json.loads(pathlib.Path(args.streams).read_text(encoding='utf-8-sig')) if args.streams else {'streams':[]}
     for s in registered['streams']:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['id']) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['path']):raise RuntimeError('监控源登记无效')

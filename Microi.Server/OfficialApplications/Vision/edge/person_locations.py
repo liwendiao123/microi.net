@@ -15,6 +15,11 @@ PERSON_MODELS = {
         'key': 'yolox-s-coco-0.1.1rc0+current-person-v1', 'size': 640, 'decoded': False,
         'accuracyValidated': False,
     },
+    # 既有官方完整80类FP32原版导出，与原生录像通道同SHA；仅显式运维选择，不改640默认。
+    'b043286f955262e16f5a7dbf09f35511bf0cecc9591285ee71cfa1d71a956110': {
+        'key': 'yolox-s-coco-0.1.1rc0+current-person1280-v1', 'size': 1280, 'decoded': False,
+        'accuracyValidated': False,
+    },
 }
 
 
@@ -34,6 +39,11 @@ class PersonDetector:
         size = self.spec['size']
         if self.session.get_inputs()[0].shape != [1, 3, size, size]:
             raise ValueError('当前人体定位模型输入不匹配')
+        if size == 1280:
+            inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
+            if (len(inputs) != 1 or inputs[0].type != 'tensor(float)' or len(outputs) != 1
+                    or outputs[0].shape != [1, 33600, 85] or outputs[0].type != 'tensor(float)'):
+                raise ValueError('当前1280人体定位模型须为完整80类FP32 RAW输出')
 
     def __call__(self, image):
         return self.objects(image)['people']

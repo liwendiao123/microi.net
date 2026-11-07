@@ -21,6 +21,7 @@ PROTOCOL = 'VisionTrackingFrame/1'
 MAX_SESSIONS = 4
 MAX_PIXELS = 1280 * 720
 ANCHOR_SECONDS = 2.0
+EMPTY_PERSON_RETRY_SECONDS = .5
 IDLE_SECONDS = 3.0
 FRAME_GAP_SECONDS = .6
 
@@ -166,9 +167,23 @@ class TrackingService(FaceLocations):
                         else 'SequenceGap' if body['sequence'] != state['sequence']+1
                         else 'ShapeChange' if state['shape'] != image.shape else None)
         previous = [state['kinds'][kind] if state else None for kind in kinds]
-        due_reasons = [(reset_reason or ('NoAcceptedAnchor' if old['anchorTime'] is None else 'PreviousFailure' if old['needsDetection']
-                       else 'MediaAnchorAge' if body['time']-old['anchorTime'] >= ANCHOR_SECONDS
-                       else 'WallAnchorAge' if now-old['anchorWall'] >= ANCHOR_SECONDS else 'Tracking')) for old in previous]
+        def anchor_due(kind, old):
+            if kind == 'person' and old and old.get('emptyDetectWall') is not None:
+                # 全空期间仍按真实墙钟限流；跳播/序号缺口后的检测不能绕过预算。
+                # core仍检查当前序号/PTS/形状并清旧状态，只有检测准入需要等待。
+                if now-old['emptyDetectWall'] < EMPTY_PERSON_RETRY_SECONDS:
+                    return 'Tracking'
+                return reset_reason or 'EmptyPersonRetry'
+            if reset_reason:
+                return reset_reason
+            if old['anchorTime'] is None:
+                return 'NoAcceptedAnchor'
+            if old['needsDetection']:
+                return 'PreviousFailure'
+            if body['time']-old['anchorTime'] >= ANCHOR_SECONDS:
+                return 'MediaAnchorAge'
+            return 'WallAnchorAge' if now-old['anchorWall'] >= ANCHOR_SECONDS else 'Tracking'
+        due_reasons = [anchor_due(kind, old) for kind, old in zip(kinds, previous)]
         anchors = [reason != 'Tracking' for reason in due_reasons]
         recovery_reasons = dict.fromkeys(kinds)
         preparing = time.perf_counter()
@@ -221,10 +236,12 @@ class TrackingService(FaceLocations):
         next_kinds = {}
         for kind, old, result, rows, accepted in zip(kinds, previous, results, (people, faces), accepted_anchors):
             needs = result['reason'] in failed_reasons or bool(old and result['reason'] == 'AwaitingDetection' and old['targets'] > 0)
-            # 真正检测到空列表仍按原2秒周期复查，不能因空脸列表每帧重跑模型。
+            # 真正空脸仍按原2秒周期复查；空person按500ms墙钟门重试，均不逐帧重跑。
             next_kinds[kind] = {'needsDetection': needs, 'targets': len(rows),
                                 'anchorTime': body['time'] if accepted else old['anchorTime'] if old else None,
-                                'anchorWall': self.clock() if accepted else old['anchorWall'] if old else now}
+                                'anchorWall': self.clock() if accepted else old['anchorWall'] if old else now,
+                                'emptyDetectWall': (now if not rows else None) if kind == 'person' and accepted
+                                else old.get('emptyDetectWall') if old else None}
         self.states[key] = {'source': body['source'], 'generation': body['generation'], 'sequence': body['sequence'], 'time': body['time'],
                             'shape': image.shape, 'wall': self.clock(), 'scopes': scopes, 'kinds': next_kinds}
         return {'people': people, 'faces': faces, 'valid': usable, 'quality': 'Usable' if usable else 'Unusable',

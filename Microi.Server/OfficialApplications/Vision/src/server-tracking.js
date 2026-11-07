@@ -3,7 +3,7 @@ export const TRACKING_PROTOCOL='VisionTrackingFrame/1';
 export const TRACKING_BATCH_PROTOCOL='VisionTrackingBatch/1';
 const FACE_MODEL='opencv-yunet-2023mar+face-location-v1';
 const LEGACY_ALGORITHM='OpenCV-KCF+initial-appearance/1';
-const REGISTERED_ALGORITHMS=Object.freeze([LEGACY_ALGORITHM,'OpenCV-KCF-work640-230400+initial-appearance/2','OpenCV-KCF-face384-82944-rest640-230400+initial-appearance/3','OpenCV-KCF-face384-relative-rest640+initial-appearance/4','OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5']);
+const REGISTERED_ALGORITHMS=Object.freeze([LEGACY_ALGORITHM,'OpenCV-KCF-work640-230400+initial-appearance/2','OpenCV-KCF-face384-82944-rest640-230400+initial-appearance/3','OpenCV-KCF-face384-relative-rest640+initial-appearance/4','OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5','OpenCV-KCF+validated-LK-face384-relative-rest640+initial-appearance+fresh-anchor/6','OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor/7','OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9']);
 // 旧能力字段缺失才兼容v1；显式未知值不得通过回包自行选择算法。
 function expectedAlgorithm(value){return value===undefined?LEGACY_ALGORITHM:REGISTERED_ALGORITHMS.includes(value)?value:null;}
 export function trackingAlgorithm(capabilities){return expectedAlgorithm(capabilities?.serverTrackingAlgorithm);}

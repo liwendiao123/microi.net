@@ -19,8 +19,27 @@ import sqlite3
 import time
 
 MODEL_ALIAS = 'microi-qwen3-vl:4b-instruct-hf'
+LIGHT_MODEL_ALIAS = 'microi-internvl3:1b-instruct-hf'
+LIGHT_MODEL_DIGEST = '6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb'
 ACTIVE = ('Queued', 'Running')
 TERMINAL = ('Completed', 'Failed', 'Cancelled', 'Expired')
+
+
+def registered_behavior_profile(config):
+    """Operator-owned node configuration only. No request can select a profile."""
+    model = config.get('behavior_model')
+    if (not config.get('ollama') or model not in (MODEL_ALIAS, LIGHT_MODEL_ALIAS)
+            or not re.fullmatch(r'[a-f0-9]{64}', str(config.get('behavior_digest', '')))
+            or config.get('behavior_mode', 'candidate') not in ('candidate', 'validated')):
+        raise ValueError('行为候选模型配置或固定摘要无效')
+    if model == LIGHT_MODEL_ALIAS:
+        gpu = config.get('behavior_gpu_layers')
+        if (config.get('behavior_digest') != LIGHT_MODEL_DIGEST
+                or config.get('behavior_mode', 'candidate') != 'candidate'
+                or gpu is not None and (type(gpu) is not int or gpu != 0)):
+            raise ValueError('轻量行为模型仅允许固定摘要、CPU和candidate模式')
+        return 'internvl3-1b-phone-candidate'
+    return 'qwen3-vl-4b'
 
 
 class BehaviorJobError(ValueError):
@@ -76,11 +95,10 @@ class BehaviorJobs:
         self._worker = asyncio.create_task(self._run(), name='vision-behavior-candidates')
 
     def _configured(self):
-        if (not self.config.get('ollama') or self.config.get('behavior_model') != MODEL_ALIAS
-                or not re.fullmatch(r'[a-f0-9]{64}', str(self.config.get('behavior_digest', '')))):
-            raise BehaviorJobError(503, '行为候选模型尚未接通或缺少固定模型摘要')
-        if self.config.get('behavior_mode', 'candidate') not in ('candidate', 'validated'):
-            raise BehaviorJobError(503, '行为运行模式无效')
+        try:
+            registered_behavior_profile(self.config)
+        except ValueError:
+            raise BehaviorJobError(503, '行为候选模型尚未接通或配置不符合固定profile') from None
 
     def _row(self, owner, job_id):
         if not isinstance(job_id, str) or not re.fullmatch(r'[a-f0-9]{32}', job_id):
@@ -132,6 +150,9 @@ class BehaviorJobs:
         self._reap()
         if not isinstance(body, dict):
             raise BehaviorJobError(400, '行为作业请求无效')
+        if set(body).intersection(('model', 'options', 'behavior_model', 'behavior_digest',
+                                   'behavior_gpu_layers', 'behavior_mode')):
+            raise BehaviorJobError(400, '行为模型与资源选项仅允许节点运维配置')
         original = body.get('observation')
         if not isinstance(original, str) or len(original) > 100000:
             raise BehaviorJobError(400, '检测帧格式无效')
@@ -233,7 +254,7 @@ class BehaviorJobs:
         observation = json.dumps(frame, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
         packet = {'observation': observation,
                   'signature': base64.b64encode(hmac.new(self.config['signing_key'].encode(), observation.encode(), hashlib.sha256).digest()).decode(),
-                  'behaviorModelReady': True, 'behaviorError': result.get('behaviorError'),
+                  'behaviorModelReady': result.get('behaviorModelReady', True), 'behaviorError': result.get('behaviorError'),
                   'assurance': 'Candidate', 'validationStatus': 'Unvalidated'}
         raw = json.dumps(packet, ensure_ascii=False, allow_nan=False)
         if len(raw) > 150000:

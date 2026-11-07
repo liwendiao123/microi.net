@@ -239,7 +239,8 @@ function applyNativeProjection(time:number){
  else{result.value=null;serverFrameValid.value=false}
  applyTimelineReview(time)
 }
-const trackingCapture=createTrackingCapture({encode:fileToBase64})
+// 桌面保留原生细节供服务端跟随；手机与粗指针设备仍使用低负载采样。
+const trackingCapture=createTrackingCapture({encode:fileToBase64,longEdge:mobileLowHeat?640:1280})
 let trackingSession='',trackingGeneration=0,lastPersonBehaviorAt=-Infinity
 function clearTrackingPicture(){trackingFrame.value=null;if(!fileFrameMode.value)clearTrackingCanvas(trackingCanvas.value)}
 // 复用设备判定；粗指针设备也限JPEG采集为最多2Hz，桌面继续按实际往返反馈调度。

@@ -132,7 +132,13 @@ class NativeGrantTests(unittest.TestCase):
                 session.assert_not_called()
 
     def test_native_export_shape_is_fixed_and_does_not_relax_old_640_registration(self):
-        self.assertNotIn(MODEL_SHA256, PERSON_MODELS)
+        # 原版1280现允许显式current-person候选；缺省仍是原640，不能等同提高准确率验收。
+        from builtin_models import MODEL_SPECS
+        self.assertEqual(PERSON_MODELS[MODEL_SHA256]['size'], 1280)
+        self.assertFalse(PERSON_MODELS[MODEL_SHA256]['accuracyValidated'])
+        default = MODEL_SPECS['current_person_model']['sha256']
+        self.assertEqual(default, 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063')
+        self.assertEqual(PERSON_MODELS[default]['size'], 640)
         with tempfile.TemporaryDirectory(prefix='vision-native-shape-contract-') as folder:
             file = Path(folder) / 'fixture-only.onnx'; file.write_bytes(b'shape-unit-fixture-not-real-model')
             fake = SimpleNamespace(get_inputs=lambda: [SimpleNamespace(shape=[1, 3, 1280, 1280], type='tensor(float)')],

@@ -249,6 +249,81 @@ class TrackingServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second['people'][0]['trackId'], first['people'][0]['trackId'])
         self.assertEqual(second['people'][0]['evidenceKind'], 'Tracking')
 
+    async def test_empty_person_recovery_retries_at_half_second_without_reviving_old_id(self):
+        first = await self.service.locate('owner-1', payload())
+        self.person.rows = []
+        with self._fail_one_kind('person', 'TrackingLost'):
+            self.clock.value = 100.2
+            empty = await self.service.locate('owner-1', payload(2, .2))
+        self.assertEqual(empty['people'], [])
+        self.assertTrue(empty['personAnchor']); self.assertTrue(empty['personCountKnown'])
+        self.assertEqual(empty['trackingDiagnostics']['recoveryReason']['person'], 'TrackingLost')
+        self.person.rows = [BODY]
+        for sequence, at in ((3, .4), (4, .699999)):
+            self.clock.value = 100+at
+            waiting = await self.service.locate('owner-1', payload(sequence, at))
+            self.assertEqual(waiting['people'], [])
+            self.assertFalse(waiting['personCountKnown'])
+            self.assertEqual(self.person.calls, 2)
+        self.clock.value = 100.7
+        recovered = await self.service.locate('owner-1', payload(5, .7))
+        self.assertEqual((self.person.calls, self.face_calls), (3, 1))
+        self.assertEqual(recovered['trackingDiagnostics']['anchorDueReason']['person'], 'EmptyPersonRetry')
+        self.assertEqual(recovered['people'][0]['evidenceKind'], 'Detection')
+        self.assertNotEqual(recovered['people'][0]['trackId'], first['people'][0]['trackId'])
+        self.assertEqual(recovered['people'][0]['anchor']['sequence'], 5)
+        self.assertEqual(recovered['people'][0]['anchor']['pixelSha256'], recovered['pixelSha256'])
+        self.assertEqual(recovered['faces'][0]['trackId'], first['faces'][0]['trackId'])
+        self.assertEqual(recovered['faces'][0]['anchor']['sequence'], 1)
+        self.assertEqual(json.loads(recovered['observation'])['people'], recovered['people'])
+
+    async def test_empty_person_retry_never_exceeds_two_hz_and_empty_faces_keep_two_second_period(self):
+        self.person.rows = []; self.face_rows = []
+        attempts = []
+        original = self.person.objects
+        def detect(image):
+            attempts.append(self.clock())
+            return original(image)
+        with patch.object(self.person, 'objects', side_effect=detect):
+            for sequence in range(1, 102):
+                wall = (sequence-1)*.1
+                self.clock.value = 100+wall
+                result = await self.service.locate('owner-1', payload(sequence, wall/2))
+                self.assertEqual((result['people'], result['faces']), ([], []))
+        self.assertEqual(len(attempts), 21)
+        self.assertTrue(all(b-a >= .5-1e-10 for a, b in zip(attempts, attempts[1:])))
+        self.assertEqual(self.face_calls, 6)
+
+    async def test_fast_source_pts_cannot_bypass_empty_person_wall_retry_budget(self):
+        self.person.rows = []; self.face_rows = []
+        await self.service.locate('owner-1', payload())
+        for sequence in range(2, 6):
+            self.clock.value = 100+(sequence-1)*.1
+            waiting = await self.service.locate('owner-1', payload(sequence, (sequence-1)*.5))
+            self.assertEqual(waiting['people'], [])
+            self.assertFalse(waiting['personCountKnown'])
+            self.assertEqual(self.person.calls, 1)
+        self.clock.value = 100.5
+        retried = await self.service.locate('owner-1', payload(6, 2.5))
+        self.assertEqual(self.person.calls, 2)
+        self.assertTrue(retried['personAnchor']); self.assertEqual(retried['people'], [])
+        self.assertEqual(retried['trackingDiagnostics']['anchorDueReason']['person'], 'EmptyPersonRetry')
+
+    async def test_source_discontinuities_clear_empty_state_without_bypassing_retry_budget(self):
+        self.person.rows = []; self.face_rows = []
+        await self.service.locate('owner-1', payload())
+        for sequence in range(2, 6):
+            self.clock.value = 100+(sequence-1)*.1
+            waiting = await self.service.locate('owner-1', payload(sequence, float(sequence-1)))
+            self.assertEqual(waiting['people'], [])
+            self.assertFalse(waiting['personCountKnown'])
+            self.assertEqual(self.person.calls, 1)
+        self.clock.value = 100.5
+        retried = await self.service.locate('owner-1', payload(6, 5.))
+        self.assertEqual(self.person.calls, 2)
+        self.assertTrue(retried['personAnchor']); self.assertEqual(retried['people'], [])
+        self.assertEqual(retried['trackingDiagnostics']['anchorDueReason']['person'], 'FrameGap')
+
     async def test_same_frame_reanchor_deadline_stays_unknown_and_is_not_retried_again(self):
         first = await self.service.locate('owner-1', payload())
         original = self.core.step

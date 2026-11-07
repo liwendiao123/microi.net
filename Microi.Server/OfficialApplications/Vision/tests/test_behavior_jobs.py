@@ -206,6 +206,37 @@ class BehaviorJobTests(unittest.IsolatedAsyncioTestCase):
         for patch in ({'action':'TimelineFrame'}, {'action':'ReviewTimeline'}):
             with self.assertRaises(jobs_module.BehaviorJobError):self.jobs.submit('alice',self.body(**patch))
 
+    async def test_light_profile_registers_only_exact_native_alias_digest_and_candidate(self):
+        self.config.update(behavior_model='microi-internvl3:1b-instruct-hf',
+            behavior_digest='6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb')
+        first=self.jobs.submit('alice',self.body());self.release.set()
+        done=await self.terminal('alice',first['id'])
+        self.assertEqual(done['status'],'Completed');self.assertEqual(done['assurance'],'Candidate')
+        self.assertEqual(done['model'],self.config['behavior_model'])
+        self.assertEqual(done['modelDigest'],self.config['behavior_digest'])
+        self.assertEqual(json.loads(done['result']['observation'])['validationStatus'],'Unvalidated')
+
+    async def test_light_wrong_digest_validated_or_gpu_override_never_enters_queue(self):
+        fixed={'behavior_model':'microi-internvl3:1b-instruct-hf',
+               'behavior_digest':'6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb',
+               'behavior_mode':'candidate','behavior_gpu_layers':None}
+        for changes in ({'behavior_digest':'b'*64},{'behavior_mode':'validated'},
+                        *({'behavior_gpu_layers':value} for value in (1,-1,True,False,'0'))):
+            with self.subTest(changes=changes):
+                self.config.update(fixed,**changes)
+                with self.assertRaises(jobs_module.BehaviorJobError):self.jobs.submit('alice',self.body())
+                self.assertEqual(self.jobs._images,{})
+        self.config.update(fixed,behavior_gpu_layers=0)
+        self.assertEqual(self.jobs.submit('alice',self.body())['status'],'Queued')
+
+    async def test_request_cannot_supply_model_digest_options_or_runtime_profile(self):
+        for key,value in (('model','other-model'),('options',{'num_gpu':1}),
+                          ('behavior_model','other-model'),('behavior_digest','b'*64),
+                          ('behavior_gpu_layers',1),('behavior_mode','validated')):
+            with self.subTest(key=key),self.assertRaises(jobs_module.BehaviorJobError):
+                self.jobs.submit('alice',{**self.body(),key:value})
+        self.assertEqual(self.jobs._images,{})
+
 
 if __name__ == '__main__':
     unittest.main()

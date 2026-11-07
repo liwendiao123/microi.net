@@ -28,3 +28,19 @@ test('connection, unknown capability and configured model remain distinct',()=>{
   assert.equal(behaviorServiceState({behaviorModelConfigured:false},'timeout').value,'连接异常')
   assert.equal(behaviorServiceState({behaviorModelConfigured:true},'timeout').ready,false)
 })
+
+test('light phone profile never enables helmet without its independent CPU provider',()=>{
+ const light={behaviorModelConfigured:true,behaviorProfile:'internvl3-1b-phone-candidate',behaviorSupportedKinds:['phoneUse','photographing'],behaviorHelmetSupported:false,behaviorRequiresPhoneEvidence:true,behaviorAccuracyValidated:false}
+ assert.equal(behaviorServiceState(light,'','helmet').ready,false)
+ assert.equal(behaviorServiceState(light,'','helmet').value,'未配置')
+ for(const kind of ['phoneUse','photographing']){
+  const state=behaviorServiceState(light,'',kind)
+  assert.equal(state.ready,true);assert.equal(state.candidateOnly,true);assert.match(state.detail,/独立手机证据/);assert.match(state.detail,/未知/)
+ }
+ const withHelmet={...light,helmetCandidateReady:true,helmetCandidateProtocol:HELMET_PROTOCOL,helmetCandidateProfile:HELMET_PROFILE,helmetCandidateModelSha256:HELMET_MODEL_SHA,helmetCandidateAccuracyValidated:false,helmetCandidateMode:'candidate',helmetCandidateMaxSourceAgeMs:2000,helmetCandidateMaxResultAgeMs:4000}
+ assert.equal(behaviorServiceState(withHelmet,'','helmet').value,'CPU候选已就绪')
+ assert.equal(behaviorServiceState(withHelmet,'','helmet','platform').value,'需直连')
+ assert.equal(behaviorServiceState(withHelmet,'','helmet','https://node.example.com',false).value,'需同步节点')
+ assert.equal(behaviorServiceState({behaviorModelConfigured:true},'','helmet').ready,true,'legacy nodes without explicit kinds stay compatible')
+ assert.equal(behaviorServiceState({...light,behaviorSupportedKinds:[]},'','phoneUse').ready,false)
+})

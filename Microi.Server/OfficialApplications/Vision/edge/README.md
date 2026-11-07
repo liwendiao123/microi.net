@@ -16,6 +16,7 @@ Linux 使用 `imageio-ffmpeg==0.8.0` 的更新二进制。旧 0.6.0 捆绑 FFmpe
 | IoU 高低分关联 | 当前镜头匿名轨迹 | 本应用规则；不称为完整 ByteTrack 或员工身份 |
 | OpenCV YuNet + SFace | 人脸检测、五点对齐、模板匹配 | opencv/opencv_zoo，对应模型目录分别为MIT、Apache-2.0 |
 | Qwen3-VL 4B + Ollama | 手机使用、安全帽、疑似拍摄复核 | QwenLM/Qwen3-VL；本地运行，不调用云模型 |
+| InternVL3-1B + Ollama CPU候选 | 仅有独立同人手机证据的手机使用/拍摄复核；安全帽走独立CPU通道 | 固定ggml-org revision、两份GGUF及原生manifest，见THIRD-PARTY-NOTICES.md |
 | MediaMTX | RTSP → HLS / 可选 WHEP | bluenviron/mediamtx v1.21.3，MIT |
 | FFmpeg / imageio-ffmpeg | MPEG-PS/HEVC 等私有录像转 H.264 | 原始文件只读，播放副本在媒体目录；留意所用 FFmpeg 构建许可 |
 
@@ -24,6 +25,8 @@ Linux 使用 `imageio-ffmpeg==0.8.0` 的更新二进制。旧 0.6.0 捆绑 FFmpe
 官网[视觉服务部署说明](https://microi.net/doc/getting-started/docker-run.html)中的安装包默认只启动 `vision`、`media` 两个服务，
 行为服务通过可选 profile 按需部署；模型下载及能力启用还需完成对应校验，不因容器启动而视为识别已达标。
 两种编排都复用已有吾码API、DiyToken、租户、数据库和缓存。
+
+服务器2的轻量试验profile使用节点已有五字段：`ollama`指向私网服务、`behavior_model=microi-internvl3:1b-instruct-hf`、固定`behavior_digest=6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb`、`behavior_mode=candidate`、`behavior_gpu_layers=0`。需先受控导入权重并核原生GGUF Jinja模板；现有4B导入命令仍只服务其原模型。1B固定1024上下文、32 batch、2线程、128输出token、keep_alive=0，请求不能覆盖配置。无合格同人手机框则全Unknown且跳过大模型；跳过不计真实推理，1B不判断安全帽。十次原生推理资源回归通过只证明服务器2资源稳定，手机使用和拍摄语义、90%精度、平台同PTS投影和物理手机温控分别验收。通用安装继续默认关闭行为服务。
 本机允许复用已存在的原生Ollama/MediaMTX；是否实际运行于容器以部署回执为准。
 Docker不是功能前置；生产部署需给媒体/模型单独的数据盘，并配置HTTPS或平台中继。
 没有登记的物理摄像头、实际手机或标注集不能声明已验收。

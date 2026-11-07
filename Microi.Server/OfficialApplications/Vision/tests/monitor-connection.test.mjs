@@ -53,7 +53,7 @@ test('native File auto-runs formal timeline separately, presents exact JPEG cloc
  }finally{p.close();await flush();}
 });
 
-function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false,locationHooks,frameCaptureAdapter,encodeFrame}={}){
+function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.example.com:1806',Sessions:[],ExampleVideos:[]}),edgeResponse,actionResponse,mediaResponse,mediaDevices={},hlsAdapter,nextTick=vue.nextTick,canvasFactory,trackingAdapter,trackingCaptureAdapter,fileFrameAdapter,timerApi,mobile=true,coarsePointer=false,locationHooks,frameCaptureAdapter,encodeFrame}={}){
  const mounted=[],unmounted=[],requests=[],actions=[],registration=actual['edge-origin'].createEdgeRegistration(),scope=vue.effectScope(),timers=new Set()
  // 夹具会手动提前触发续票，保留的原定时器也必须在退出时回收，不能等 180 秒自然到期。
  const ownedTimeout=(fn,delay)=>{const id=(timerApi?.setTimeout||setTimeout)(()=>{timers.delete(id);fn()},delay);timers.add(id);return id}
@@ -69,7 +69,7 @@ function page({storage=new Map(),bootstrap=()=>({EdgePublicBase:'https://nas.exa
   if(name.endsWith('.vue'))return {default:{render:()=>vue.h('svg',{'aria-hidden':'true'})}}
   const module=actual[name.replace('../','').replace('.js','')];assert(module,'Unexpected import '+name)
   if(name==='../hls-playback.js'&&hlsAdapter)return {createHlsPlayback:hlsAdapter}
-  if(name==='../server-tracking.js'&&trackingAdapter)return {...module,createServerTracking:trackingAdapter}
+  if(name==='../server-tracking.js'&&(trackingAdapter||trackingCaptureAdapter))return {...module,createServerTracking:trackingAdapter||module.createServerTracking,createTrackingCapture:trackingCaptureAdapter||module.createTrackingCapture}
   if(name==='../file-frame-display.js'&&fileFrameAdapter)return {...module,createFileFrameDisplay:fileFrameAdapter}
   if(name==='../capture-budget.js'&&frameCaptureAdapter)return {...module,createFrameCapture:frameCaptureAdapter}
   if(name==='../visual-follow.js'&&canvasFactory)return {...module,createVisualSampler:(_makeCanvas,longEdge)=>module.createVisualSampler(canvasFactory,longEdge)}
@@ -87,6 +87,20 @@ test('page reuses mobile device detection and coarse pointer for the two-per-sec
   let interval;const p=page({mobile,coarsePointer,trackingAdapter:options=>{interval=options.minimumCaptureIntervalMs;return {start(){},stop(){},close(){}};}});
   try{assert.equal(interval,expected);assert.equal(p.state.minimumCaptureIntervalMs,expected);assert.equal(p.state.source.value,mobile?'Camera':'File');}
   finally{p.close();}
+ }
+});
+
+test('desktop captures native 1280 JPEGs while mobile and coarse pointers retain the 640 low-heat budget',async()=>{
+ for(const [mobile,coarsePointer,longEdge] of [[true,false,640],[false,true,640],[false,false,1280]]){
+  const sizes=[],canvas={width:0,height:0,getContext:()=>({drawImage(){},getImageData(){assert.fail('No browser pixel inference');}}),toBlob(callback,type,quality){assert.equal(type,'image/jpeg');assert.equal(quality,.78);sizes.push([this.width,this.height]);callback(new Blob(['jpeg'],{type}));}};
+  const p=page({mobile,coarsePointer,encodeFrame:async()=> 'jpeg-base64',trackingCaptureAdapter:options=>actual['server-tracking'].createTrackingCapture({...options,makeCanvas:()=>canvas,decode:async()=>({surface:{},close(){}})})});
+  try{
+   for(const [videoWidth,videoHeight] of [[1920,1080],[1080,1920],[320,180]]){
+    const frame=await p.state.trackingCapture.read({videoWidth,videoHeight,paused:false,seeking:false,readyState:4},()=>1);
+    assert(frame);assert.equal(frame.time,1);assert.equal(frame.image,'jpeg-base64');frame.close();
+   }
+   assert.deepEqual(sizes,[[longEdge,longEdge*9/16],[longEdge*9/16,longEdge],[320,180]]);
+  }finally{p.close();}
  }
 });
 

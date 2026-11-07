@@ -10,6 +10,7 @@
 | YuNet | https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE （MIT） | 人脸检测 |
 | SFace | https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/README.md （Apache-2.0） | 人脸特征 |
 | Qwen3-VL-4B-Instruct | https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct （Apache-2.0） | 本地行为复核；实际Ollama模型另核验digest |
+| InternVL3-1B-Instruct Q8_0 + Q8_0 projector | [固定GGUF模型卡](https://huggingface.co/ggml-org/InternVL3-1B-Instruct-GGUF/blob/c622c04f3b46dc8ef733ca64ffb25a800c4041cc/README.md)、[原始模型卡](https://huggingface.co/OpenGVLab/InternVL3-1B-Instruct/blob/f91c6391476dbc8fd07674d2589e8168d3ca667f/README.md)（声明Apache-2.0）；[Qwen2.5-0.5B许可](https://huggingface.co/Qwen/Qwen2.5-0.5B/blob/060db6499f32faf8b98477b0a26969ef7d8b9987/LICENSE)、[InternViT-300M来源](https://huggingface.co/OpenGVLab/InternViT-300M-448px-V2_5/blob/8f86a5e87697180b439811ca69fabbfccd38d996/README.md)（声明MIT） | 服务器2轻量CPU候选；仅有独立同人手机证据的phoneUse/photographing，helmet固定未知；不计正式告警 |
 | ONNX Runtime | https://github.com/microsoft/onnxruntime/blob/main/LICENSE （MIT） | CPU/CUDA推理 |
 | OpenCV | https://github.com/opencv/opencv/blob/4.x/LICENSE （Apache-2.0） | 图像处理 |
 | OpenCV contrib / KCF | https://github.com/opencv/opencv_contrib/blob/4.13.0/LICENSE （Apache-2.0；KCF文件保留BSD三条款头） | 当前原帧匿名跟踪；保留发行包许可证，不使用额外训练权重；仅安装contrib-headless，不与另一cv2包双装 |
@@ -22,3 +23,5 @@ CUDA/cuDNN是NVIDIA免费使用的厂商运行库，遵循其分发条款；不�
 本方案未使用InsightFace非商用预训练权重，也不把第三方数据集的开源代码许可推断为其图片、标注或模型的商用许可。
 
 这些许可允许所述部署路线不另购模型授权，但不代表模型在客户场景已经达到90%，也不替代客户素材和员工模板的授权。
+
+轻量候选固定主GGUF `e87f98e2945c91da1a324034143f2f3bad014dcf6b34d440fcf885c00704378f`（675206560B）及projector `2d92c4d3dd95ae6a5974f48a1e6a77817ef6970b0eb09a48dd63ad95b69ea7e5`（332567840B）；Ollama原生manifest为 `6ed6a824388cb81c0c6a24494fbf12b34dfa01f515e754e0cd850efb6bc544bb`。部署保留各上游许可与通知，GGUF量化文件不进入本应用源码或浏览器包；运行时不下载权重。

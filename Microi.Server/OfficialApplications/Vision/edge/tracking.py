@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+from itertools import product
 import math
 import secrets
 import threading
@@ -12,7 +13,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
-ALGORITHM = 'OpenCV-KCF-face384-relative-rest640+initial-appearance+fresh-anchor/5'
+ALGORITHM = 'OpenCV-KCF+validated-LK-face384-relative-rest640+validated-pixel-NN-reanchor+bounded-local-refinement/9'
 PROTOCOL = 'VisionTrackingFrame/1'
 WORK_MAX_EDGE = 640
 WORK_MAX_PIXELS = 230400
@@ -99,6 +100,8 @@ class _Track:
     anchor: dict
     correlation: float = 1.0
     cell_correlation: float = 1.0
+    flow_points: np.ndarray | None = None
+    flow_fallbacks: int = 0
 
 
 @dataclass
@@ -109,6 +112,7 @@ class _Stream:
     media_time: float = -1.0
     wall_time: float = 0.0
     tracks: list = field(default_factory=list)
+    gray: np.ndarray | None = None
 
 
 def _iou(a, b):
@@ -165,8 +169,10 @@ class _BoundedKCF:
 class CurrentFrameTracker:
     """单次同步调用处理一张真实原帧；路由须等待 native 工作排空后释放请求锁。
 
-    无录像帧列表、无外观搜索回放、无身份/向量库。KCF 内部状态和小模板有上限，
-    未保留输入图片。实例使用非阻塞全局锁，繁忙直接 429，不积压过期画面。
+    无录像帧列表、无外观搜索回放、无身份/向量库。person每流保留一张最多
+    230400字节灰度图、每目标最多48角点；原始图片不留存。总灰度上限为
+    max_sessions*230400字节，总角点为max_sessions*max_targets*48*2*4字节。
+    繁忙直接429，不积压旧画面。
     """
     def __init__(self, limits: TrackingLimits | None = None, *, clock: Callable = time.monotonic):
         self.limits = limits or TrackingLimits()
@@ -201,7 +207,12 @@ class CurrentFrameTracker:
             return {'sessions': len(self._streams),
                     'targets': sum(len(s.tracks) for s in self._streams.values()),
                     'templateBytes': sum(t.template.nbytes for s in self._streams.values() for t in s.tracks if t.template is not None),
-                    'retainedFrames': 0, 'closed': self._closed}
+                    'retainedFrames': sum(s.gray is not None for s in self._streams.values()),
+                    'retainedOriginalFrames': 0,
+                    'retainedGrayBytes': sum(s.gray.nbytes for s in self._streams.values() if s.gray is not None),
+                    'flowPointBytes': sum(t.flow_points.nbytes for s in self._streams.values() for t in s.tracks if t.flow_points is not None),
+                    'flowFallbacks': sum(t.flow_fallbacks for s in self._streams.values() for t in s.tracks),
+                    'closed': self._closed}
 
     def step(self, scope: TrackingScope, image: np.ndarray, *, sequence: int,
              media_time: float, detections: list | None = None):
@@ -252,12 +263,14 @@ class CurrentFrameTracker:
                       or image.shape != state.shape):
             reason = 'FrameDiscontinuity'
             state.tracks.clear()
+            state.gray = None
         if state is None:
             if len(self._streams) >= self.limits.max_sessions:
                 raise TrackingError(429, 'TrackerSessionLimit')
             state = _Stream(scope=scope, shape=image.shape)
             self._streams[scope] = state
         last_pixel_wall = state.wall_time
+        previous_gray, state.gray = state.gray, None
         state.sequence, state.media_time, state.wall_time, state.shape = sequence, media_time, started, image.shape
         pixel_sha = hashlib.sha256(memoryview(image)).hexdigest()
         base = {'protocol': PROTOCOL, 'sequence': sequence, 'time': media_time,
@@ -281,9 +294,10 @@ class CurrentFrameTracker:
                 state.tracks.clear()
                 return self._result(base, state, False, 'AmbiguousDetections')
         previous, lost = state.tracks, False
+        flow_gray = self._flow_gray(gray) if scope.kind == 'person' and (previous or parsed) else None
         moved = []
         for track in previous:
-            if track.tracker is None or track.template is None:
+            if track.template is None:
                 lost = True
                 continue
             if self._expired(track, started, media_time):
@@ -296,15 +310,42 @@ class CurrentFrameTracker:
                 if not fresh_anchor_association:
                     lost = True
                     continue
+            kcf_box = None
+            refinement_init_failed = False
             try:
-                ok, box = track.tracker.update(image)
-                quality = self._appearance(track.template, image, box) if ok and self._valid_box(box, image) else None
+                ok, box = track.tracker.update(image) if track.tracker is not None else (False, None)
+                kcf_box = box if ok and self._valid_box(box, image) else None
+                quality = self._appearance(track.template, image, box) if kcf_box is not None else None
             except cv2.error:
                 quality = None
+            if (quality is None and scope.kind == 'person' and kcf_box is not None
+                    and parsed != [] and not self._over_budget(started)):
+                refined = self._refine_box(track.template, image, kcf_box, track.box, started)
+                if refined is not None and not self._over_budget(started):
+                    proposed, refined_quality = refined
+                    replacement = self._new_tracker(image, proposed, scope.kind)
+                    refinement_init_failed = replacement is None
+                    if replacement is not None and not self._over_budget(started):
+                        box, quality, track.tracker = proposed, refined_quality, replacement
+                        # 仅当前像素box/flow更新；template、anchor/_wall、ID仍来自原真实NN。
+            if (quality is None and scope.kind == 'person' and not refinement_init_failed
+                    and not self._over_budget(started)):
+                proposal = self._flow_box(previous_gray, flow_gray, track.flow_points, track.box, image)
+                quality = self._appearance(track.template, image, proposal) if proposal is not None else None
+                if self._over_budget(started):
+                    state.tracks.clear()
+                    return self._result(base, state, False, 'TrackingDeadlineExceeded')
+                if quality is not None:
+                    box = proposal
+                    # LK只提出当前真实像素ROI；原initial外观门通过后才重建KCF。
+                    # 检测锚/TTL/ID不刷新，不伪造本帧Detection。
+                    track.tracker = self._new_tracker(image, box, scope.kind)
+                    track.flow_fallbacks += 1
             if quality is None:
                 lost = True
             else:
                 track.box, track.correlation, track.cell_correlation = tuple(box), *quality
+                track.flow_points = self._flow_features(flow_gray, box, image) if scope.kind == 'person' else None
                 moved.append(track)
             if self._over_budget(started):
                 state.tracks.clear()
@@ -315,16 +356,18 @@ class CurrentFrameTracker:
             lost = True
             reason = 'AmbiguousTrackingOverlap'
         if parsed is not None:
-            tracks, ambiguous = self._associate(moved, parsed, image, sequence, media_time, pixel_sha, started, scope.model, scope.kind)
+            tracks, ambiguous = self._associate(moved, parsed, image, sequence, media_time, pixel_sha, started, scope.model, scope.kind, flow_gray)
             state.tracks = tracks
             if self._over_budget(started):
                 state.tracks.clear()
                 return self._result(base, state, False, 'TrackingDeadlineExceeded')
+            state.gray = flow_gray if any(t.flow_points is not None for t in tracks) else None
             return self._result(base, state, True, 'DetectionAnchorAnonymousIdsReset' if ambiguous else 'DetectionAnchor', detection=True)
         state.tracks = moved
         if self._over_budget(started):
             state.tracks.clear()
             return self._result(base, state, False, 'TrackingDeadlineExceeded')
+        state.gray = flow_gray if any(t.flow_points is not None for t in moved) else None
         # 只有检测锚点可知完整目标数；逐像素跟踪不能证明此时没有新人员进入。
         return self._result(base, state, False, reason or ('TrackingLost' if lost else ('Tracking' if moved else 'AwaitingDetection')))
 
@@ -399,10 +442,195 @@ class CurrentFrameTracker:
             return None
         return overall, minimum
 
+    @staticmethod
+    def _refinement_motion(previous, candidate, image):
+        # 只约束新增局部搜索，原KCF/LK成功路径不变；按原LK的640工作尺度核位移。
+        if not CurrentFrameTracker._valid_box(candidate, image):
+            return False
+        x, y, w, h = previous
+        cx, cy, cw, ch = candidate
+        if not .9 <= cw/w <= 1.1 or not .9 <= ch/h <= 1.1:
+            return False
+        height, width = image.shape[:2]
+        scale = min(1., WORK_MAX_EDGE/max(width, height), math.sqrt(WORK_MAX_PIXELS/(width*height)))
+        sx, sy = max(1, math.floor(width*scale))/width, max(1, math.floor(height*scale))/height
+        motion = math.hypot((cx+cw/2-x-w/2)*sx, (cy+ch/2-y-h/2)*sy)
+        return motion <= max(4., min(32., .5*max(w*sx, h*sy)))
+
+    def _refine_box(self, initial, image, proposal, previous, started):
+        if self._over_budget(started) or not self._refinement_motion(previous, proposal, image):
+            return None
+        passing = []
+        for delta in product((-2, 0, 2), repeat=4):
+            if delta == (0, 0, 0, 0):
+                continue
+            if self._over_budget(started):
+                return None
+            box = tuple(value+offset for value, offset in zip(proposal, delta))
+            if not self._refinement_motion(previous, box, image):
+                continue
+            quality = self._appearance(initial, image, box)
+            if self._over_budget(started):
+                return None
+            if quality is not None:
+                passing.append((sum(abs(value) for value in delta), box, quality))
+        if self._over_budget(started) or not passing:
+            return None
+        # 先核完整局部通过集，不能只挑高分掩盖另一个空间分离的纹理解。
+        if any(_iou(a[1], b[1]) <= self.limits.overlap_maximum
+               for index, a in enumerate(passing) for b in passing[index+1:]):
+            return None
+        selected = min(passing, key=lambda item: (item[0], -item[2][1], -item[2][0], *item[1]))
+        return selected[1], selected[2]
+
+    @staticmethod
+    def _flow_gray(gray):
+        h, w = gray.shape
+        scale = min(1., WORK_MAX_EDGE/max(w, h), math.sqrt(WORK_MAX_PIXELS/(w*h)))
+        size = max(1, math.floor(w*scale)), max(1, math.floor(h*scale))
+        return np.ascontiguousarray(gray if size == (w, h) else cv2.resize(gray, size, interpolation=cv2.INTER_AREA))
+
+    @staticmethod
+    def _distributed(points, box):
+        if points is None or len(points) < 12:
+            return False
+        xy = points.reshape(-1, 2)
+        x, y, w, h = box
+        relative = (xy-np.array([x, y]))/np.array([w, h])
+        if not np.isfinite(relative).all() or np.any(relative < 0) or np.any(relative > 1):
+            return False
+        spans = np.ptp(relative, axis=0)
+        cells = {(min(1, int(a*2)), min(2, int(b*3))) for a, b in relative}
+        return spans[0] >= .35 and spans[1] >= .45 and len(cells) >= 4
+
+    def _flow_features(self, gray, box, image):
+        if gray is None:
+            return None
+        sx, sy = gray.shape[1]/image.shape[1], gray.shape[0]/image.shape[0]
+        x, y, w, h = box[0]*sx, box[1]*sy, box[2]*sx, box[3]*sy
+        margin = max(1., .05*min(w, h))
+        left, top = math.ceil(x+margin), math.ceil(y+margin)
+        right, bottom = math.floor(x+w-margin), math.floor(y+h-margin)
+        if right-left < 8 or bottom-top < 8:
+            return None
+        mask = np.zeros_like(gray)
+        mask[max(0, top):min(gray.shape[0], bottom), max(0, left):min(gray.shape[1], right)] = 255
+        points = cv2.goodFeaturesToTrack(gray, maxCorners=48, qualityLevel=.01, minDistance=3,
+                                        mask=mask, blockSize=3, useHarrisDetector=False)
+        return np.ascontiguousarray(points, dtype=np.float32) if self._distributed(points, (x, y, w, h)) else None
+
+    def _flow_box(self, previous, current, points, box, image):
+        if previous is None or current is None or previous.shape != current.shape or points is None or not 12 <= len(points) <= 48:
+            return None
+        try:
+            options = {'winSize': (15, 15), 'maxLevel': 2,
+                       'criteria': (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 24, .01), 'minEigThreshold': 1e-4}
+            forward, status, _ = cv2.calcOpticalFlowPyrLK(previous, current, points, None, **options)
+            if forward is None or status is None:
+                return None
+            backward, reverse, _ = cv2.calcOpticalFlowPyrLK(current, previous, forward, None, **options)
+            if backward is None or reverse is None:
+                return None
+            valid = ((status.reshape(-1) == 1) & (reverse.reshape(-1) == 1)
+                     & np.isfinite(forward).all(axis=(1, 2)) & np.isfinite(backward).all(axis=(1, 2))
+                     & (np.linalg.norm(backward-points, axis=2).reshape(-1) <= .75))
+            required = max(12, math.ceil(.8*len(points)))
+            if int(valid.sum()) < required:
+                return None
+            a, b = points[valid].reshape(-1, 2), forward[valid].reshape(-1, 2)
+            matrix, inliers = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=.75,
+                                                         maxIters=1000, confidence=.99, refineIters=10)
+            if matrix is None or inliers is None or not np.isfinite(matrix).all() or int(inliers.sum()) < required:
+                return None
+            scale = math.hypot(matrix[0, 0], matrix[1, 0])
+            rotation = abs(math.degrees(math.atan2(matrix[1, 0], matrix[0, 0])))
+            if not .9 <= scale <= 1.1 or rotation > 15:
+                return None
+            sx, sy = current.shape[1]/image.shape[1], current.shape[0]/image.shape[0]
+            x, y, w, h = box[0]*sx, box[1]*sy, box[2]*sx, box[3]*sy
+            selected = inliers.reshape(-1).astype(bool)
+            if not self._distributed(a[selected], (x, y, w, h)):
+                return None
+            predicted = a[selected] @ matrix[:, :2].T+matrix[:, 2]
+            residual = np.linalg.norm(predicted-b[selected], axis=1)
+            if float(np.median(residual)) > .5 or float(np.max(residual)) > .750001:
+                return None
+            corners = np.array([[x, y], [x+w, y], [x, y+h], [x+w, y+h]]) @ matrix[:, :2].T+matrix[:, 2]
+            left, top = corners.min(axis=0); width, height = np.ptp(corners, axis=0)
+            if math.hypot(left+width/2-x-w/2, top+height/2-y-h/2) > max(4., min(32., .5*max(w, h))):
+                return None
+            if not self._distributed(b[selected], (left, top, width, height)):
+                return None
+            proposal = (float(left/sx), float(top/sy), float(width/sx), float(height/sy))
+            return proposal if self._valid_box(proposal, image) else None
+        except (cv2.error, ValueError, TypeError):
+            return None
+
+    @staticmethod
+    def _new_tracker(image, box, kind):
+        try:
+            tracker = _BoundedKCF(image, box, kind)
+            if tracker.init(image, tuple(box)) is False:
+                return None
+            bootstrapped, _ = tracker.update(image)
+            return tracker if bootstrapped else None
+        except cv2.error:
+            return None
+
     def _overlapping(self, boxes):
         return any(_iou(a, b) > self.limits.overlap_maximum for i, a in enumerate(boxes) for b in boxes[i + 1:])
 
-    def _associate(self, tracks, detections, image, sequence, media_time, pixel_sha, wall, model, kind):
+    def _associate(self, tracks, detections, image, sequence, media_time, pixel_sha, wall, model, kind, flow_gray=None):
+        if kind != 'person':
+            return self._associate_v6(tracks, detections, image, sequence, media_time, pixel_sha, wall, model, kind, flow_gray)
+        # V7实验：tracks只来自本帧已通过原KCF/LK、整体/四格外观和TTL的moved列表。
+        # 新NN框的裁剪抖动NCC可以低，但不能把低值伪装成合格；另记raw诊断。
+        # 匿名续接要求更严格的当前ROI证据、高IoU/比例和双向唯一，绝不靠置信分续命。
+        edges = []
+        self.association_diagnostics = []
+        fresh_templates = [self._template(image, item['box']) for item in detections]
+        for ti, track in enumerate(tracks):
+            for di, item in enumerate(detections):
+                box = item['box']
+                overlap = _iou(track.box, box)
+                width_ratio, height_ratio = box[2]/track.box[2], box[3]/track.box[3]
+                current_valid = (track.correlation >= self.limits.appearance_minimum
+                                 and track.cell_correlation >= self.limits.appearance_cell_minimum
+                                 and 0 <= media_time-track.anchor['time'] <= self.limits.max_anchor_age_seconds
+                                 and track.anchor['sequence'] < sequence)
+                current = fresh_templates[di]
+                raw_overall = self._correlation(track.template, current) if current is not None else None
+                raw_cells = ([self._correlation(track.template[y:y+32, x:x+24], current[y:y+32, x:x+24])
+                              for y in (0, 32) for x in (0, 24)] if current is not None else None)
+                eligible = (current_valid and current is not None and overlap >= .8
+                            and .8 <= width_ratio <= 1.2 and .8 <= height_ratio <= 1.2)
+                self.association_diagnostics.append({'oldId': track.identifier, 'newDetectionIndex': di,
+                    'iou': overlap, 'widthRatio': width_ratio, 'heightRatio': height_ratio,
+                    'validatedCurrentRoiOverall': track.correlation,
+                    'validatedCurrentRoiMinimumCell': track.cell_correlation,
+                    'rawNewNnCropOverall': raw_overall, 'rawNewNnCropCells': raw_cells,
+                    'sourceAnchorAgeSeconds': media_time-track.anchor['time'], 'eligibleBeforeUniqueness': eligible})
+                if eligible:
+                    edges.append((ti, di))
+        by_track = {ti: [di for old, di in edges if old == ti] for ti in range(len(tracks))}
+        by_detection = {di: [ti for ti, new in edges if new == di] for di in range(len(detections))}
+        matched = {di: tracks[ti] for ti, di in edges if len(by_track[ti]) == 1 and len(by_detection[di]) == 1}
+        ambiguous = any(len(v) > 1 for v in (*by_track.values(), *by_detection.values()))
+        result = []
+        for di, item in enumerate(detections):
+            box, template = item['box'], fresh_templates[di]
+            old = matched.get(di)
+            # 只有真实NN Detection才建立新template和新锚，纯Tracking代码逐字保持V6。
+            # 检测相似度是新锚对本帧自身，不等于上面raw旧template到新NN裁剪的低NCC。
+            tracker = self._new_tracker(image, box, kind) if template is not None else None
+            anchor = {'sequence': sequence, 'time': media_time, 'pixelSha256': pixel_sha,
+                      'score': item['score'], 'model': model, '_wall': wall}
+            result.append(_Track(old.identifier if old else secrets.token_hex(10), tracker, box, template, anchor,
+                                 flow_points=self._flow_features(flow_gray, box, image),
+                                 flow_fallbacks=old.flow_fallbacks if old else 0))
+        return result, ambiguous
+
+    def _associate_v6(self, tracks, detections, image, sequence, media_time, pixel_sha, wall, model, kind, flow_gray=None):
         # 边界与初始外观同时满足才关联。双向候选若接近则重建匿名 ID，避免多人交叉错继承。
         edges = []
         for ti, track in enumerate(tracks):
@@ -430,24 +658,13 @@ class CurrentFrameTracker:
             old = matched.get(di)
             template = old.template if old else self._template(image, box)
             # 纹理不足也显示本帧检测，但不给它无法复核的跨帧跟随资格。
-            tracker = None
-            if template is not None:
-                try:
-                    tracker = _BoundedKCF(image, box, kind)
-                    initialized = tracker.init(image, tuple(box))
-                    if initialized is False:
-                        tracker = None
-                    else:
-                        # OpenCV KCF 在第一次 update 才建立相关滤波特征；必须用锚点原图
-                        # 完成该步，否则下一帧第一次移动会被误当成初始位置。
-                        bootstrapped, _ = tracker.update(image)
-                        if not bootstrapped:
-                            tracker = None
-                except cv2.error:
-                    tracker = None
+            # KCF第一次update仍在锚点原图完成，不把下一帧移动当成初始化。
+            tracker = self._new_tracker(image, box, kind) if template is not None else None
             anchor = {'sequence': sequence, 'time': media_time, 'pixelSha256': pixel_sha,
                       'score': item['score'], 'model': model, '_wall': wall}
-            result.append(_Track(old.identifier if old else secrets.token_hex(10), tracker, box, template, anchor))
+            result.append(_Track(old.identifier if old else secrets.token_hex(10), tracker, box, template, anchor,
+                                 flow_points=self._flow_features(flow_gray, box, image) if kind == 'person' else None,
+                                 flow_fallbacks=old.flow_fallbacks if old else 0))
         return result, bool(ambiguous_tracks or ambiguous_detections)
 
     @staticmethod
