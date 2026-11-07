@@ -8,7 +8,7 @@ import { chromium } from '@playwright/test';
 
 const client = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const compile = file => compileString(fs.readFileSync(file, 'utf8'), { loadPaths: [path.join(client, 'src/styles')], importers: [{ findFileUrl(url) { return url.startsWith('@/') ? pathToFileURL(path.join(client, 'src', url.slice(2))) : null; } }], logger: { warn() {}, debug() {} } }).css;
-const css = compile(path.join(client, 'src/views/form-engine/styles/diy-form.scss')) + compile(process.env.MICROI_TEST_FORMNAV_SCSS || path.join(client, 'src/views/form-engine/styles/diy-form-full.global.scss'));
+const css = compile(process.env.MICROI_TEST_FORMNAV_SCSS || path.join(client, 'src/views/form-engine/styles/diy-form.scss')) + compile(path.join(client, 'src/views/form-engine/styles/diy-form-full.global.scss'));
 const titles = ['表单信息', '事件', '工作台与分组', '标题、说明与记录切换', '表单 Banner'];
 let browser;
 before(async () => { browser = await chromium.launch({ headless: true }); });

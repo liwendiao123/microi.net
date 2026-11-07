@@ -26,6 +26,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
         :is(.global-col-menu-head, .global-more-menu-header) { background: transparent !important; }
+        .global-col-menu-section-title { color: var(--mci-material-text-muted) !important; }
         :is(.global-col-menu-item, .global-more-menu-item) { color: var(--mci-material-text) !important; }
         :is(.global-col-menu-item, .global-more-menu-item):hover { background: var(--mci-material-row-hover) !important; }
         .global-more-menu-item-danger { color: color-mix(in srgb, var(--el-color-danger, #f56c6c) 45%, var(--mci-material-text)) !important; }

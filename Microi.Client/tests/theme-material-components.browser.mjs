@@ -33,7 +33,7 @@ async function fixture(body) {
 const rgba = value => value.match(/[\d.]+/g)?.map(Number);
 
 test('列头设置与行操作等自有浮层复用独立玻璃，不能继承透明画布并透出底层字', async () => {
-    const page = await fixture(`<div class="global-col-header-menu fixture-original" style="padding:20px"><header class="global-col-menu-head">列设置</header><div class="global-col-menu-item">升序排列</div><input value="筛选条件"></div><div class="global-more-menu fixture-original">行操作</div><div class="diy-search-popover fixture-original">搜索条件</div><div class="unrelated-business">业务内容</div>`);
+    const page = await fixture(`<style>.global-col-menu-section-title {color:#909399}</style><div class="global-col-header-menu fixture-original" style="padding:20px"><header class="global-col-menu-head">列设置</header><div class="global-col-menu-item">升序排列</div><div class="global-col-menu-section-title">当页筛选条件</div><input value="筛选条件"></div><div class="global-more-menu fixture-original">行操作</div><div class="diy-search-popover fixture-original">搜索条件</div><div class="unrelated-business">业务内容</div>`);
     try {
         for (const mode of ['light','dark']) for (const material of ['Glass','Frosted','Liquid']) {
             const palette = buildThemeMaterialPalette({material,mode});
@@ -44,6 +44,7 @@ test('列头设置与行操作等自有浮层复用独立玻璃，不能继承�
                 assert.ok(/blur\(/.test(actual.blur));
                 assert.equal(actual.opacity,'1','只处理背景，不降低整窗文字透明度');
             }
+            assert.equal(await page.locator('.global-col-menu-section-title').evaluate(e=>getComputedStyle(e).color),cssRgb(palette['--mci-material-text-muted']),'有效筛选分节标题不能沿用低对比的禁用灰');
         }
         await page.locator('html').evaluate(root=>root.dataset.mciMaterial='solid');
         assert.equal(await page.locator('.global-col-header-menu').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
