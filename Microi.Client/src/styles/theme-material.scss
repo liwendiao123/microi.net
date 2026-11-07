@@ -16,7 +16,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     @each $name in ('--el-card-bg-color', '--mci-bg-card', '--mci-bg-surface', '--mci-bg-glass') {
         #{$name}: var(--mci-material-surface) !important;
     }
-    // 浮层语义不能复用页面的8%表面；自定义Teleport菜单也通过同一预算保护后方文字。
+    // 浮层拥有独立可读外壳；Teleport后仍消费同一光学token。
     @each $name in ('--el-bg-color-overlay', '--el-dialog-bg-color', '--el-drawer-bg-color', '--mci-bg-elevated', '--mci-bg-overlay') {
         #{$name}: var(--mci-material-floating-surface) !important;
     }
@@ -83,14 +83,15 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         background-position: center; background-size: cover; background-repeat: no-repeat;
         filter: saturate(var(--mci-material-wallpaper-saturation));
     }
-    // 壁纸只调理一次明度；不在每张卡片上盖近实色底，也不把opacity施加给文字。
+    // 壁纸原色保留，明暗和对比度交给各个独立玻璃外壳，不再铺全屏白雾/黑雾。
     .mci-material-backdrop::before {
-        content: ''; position: absolute; inset: 0; background: var(--mci-material-veil); pointer-events: none;
+        display: none;
     }
     .mci-material-backdrop::after { display: none; }
 
     // 路由/列表/左右结构都是画布。尤其TagsView容器含整个内容区，不能当窄标签栏铺第二层白雾。
-    body :is(.app-wrapper-microi, .main-container-microi, .app-main-microi, .classic-workspace, .pluginPage, .diy-table,
+    // 这里只定义透明布局兜底；:where防止TagsView的ID把整组优先级抬高，盖掉真实workspace外壳。
+    body :where(.app-wrapper-microi, .main-container-microi, .app-main-microi, .classic-workspace, .pluginPage, .diy-table,
         #tags-view-container-microi, .tags-view-container-microi, .tags-view-content-microi, .tags-view-content,
         .left-right-layout, .left-right-col, .right-table-col, .right-content-card, .left-tree-card,
         .box-card-table-row-list, .box-card-table-row-list > .el-card__body,
@@ -115,6 +116,13 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     body :is(.module-presentation-header, .card-redesign, .table-report-card) :is(h1, h2, h3, h4, strong, b, .card-title, .card-title-main) { color: var(--mci-material-text) !important; }
     body :is(.module-presentation-header, .card-redesign) :is(small, p, .card-label, .card-field-label, .card-time) { color: var(--mci-material-text-secondary) !important; }
     body :is(.module-presentation-header, .table-report-card, .card-redesign) a { color: var(--mci-material-accent) !important; }
+    // 只配对平台标准Tone，不使用!important覆盖用户显式的字段Color。
+    @each $tone in (primary, info, success, warning, danger) {
+        body :is(.module-composite-line, .module-composite-chip, .card-meta-item,
+            .card-field-value, .card-title-tag, .card-bottom-tag, .card-right-value).is-#{$tone} {
+            color: var(--mci-material-tone-#{$tone});
+        }
+    }
 
     // 导航回到中性玻璃。显式菜单文字偏好由色板成对的局部调理保障，不再铺品牌蓝实底。
     body :is(.sidebar-container-microi, .navbar-microi, .mci-sidebar-menu-popper, .mci-sidebar-compact-flyout) {
@@ -131,9 +139,10 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         --sidebar-footer-wave-bg: transparent !important;
         --sidebar-footer-text-color: var(--mci-material-menu-text-secondary) !important;
         color: var(--mci-material-menu-text) !important;
-        background: var(--mci-material-menu-surface) !important; background-image: none !important;
+        background-color: var(--mci-material-menu-surface) !important;
+        background-image: var(--mci-material-menu-sheen) !important;
         border-color: var(--mci-material-border) !important;
-        box-shadow: none !important;
+        box-shadow: var(--mci-material-panel-shadow) !important;
         -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
     }
@@ -199,7 +208,53 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     body .el-tree :is(.el-tree-node__label, .el-tree-node__content) { color: var(--mci-material-text) !important; }
     body .el-tree .el-tree-node__content:hover { background: var(--mci-material-row-hover) !important; }
 
-    // 遮罩只模糊底层业务文字，不再盖黑mask破坏浅玻璃明度界限；输入阻挡和关闭行为仍由组件处理。
+    // Classic内容区是一块连续、可读的玻璃：工具栏和搜索标题不能裸压任意壁纸。
+    // 表格/卡片/分页在这一外壳内只分层，不逐个再采样、加厚或重复反光。
+    body :is(.app-main-microi, .mci-route-view-host) {
+        color: var(--mci-material-text) !important;
+        background-color: var(--mci-material-surface) !important;
+        background-image: var(--mci-material-sheen) !important;
+        border-color: var(--mci-material-border) !important;
+        box-shadow: var(--mci-material-panel-shadow) !important;
+        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        --el-card-bg-color: transparent !important;
+        --mci-bg-card: var(--mci-material-control) !important;
+        --mci-bg-surface: transparent !important;
+        --mci-presentation-header-bg: var(--mci-material-control) !important;
+    }
+    body :is(.app-main-microi, .mci-route-view-host) :is(.el-table, .card-redesign, .mci-card, .module-presentation-header,
+        .table-report-card, .el-pagination, .pagination-container, .table-pagination, .pagination-wrapper,
+        .micro-app-host, .micro-app-dialog, .mci-loading-skeleton, .micro-app-skeleton,
+        .module-page-tabs-skeleton, .pe-page-skeleton) {
+        background: transparent !important;
+        box-shadow: none !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+    body :is(.app-main-microi, .mci-route-view-host) :is(.module-presentation-header, .table-report-card, .card-redesign, .mci-card) {
+        background: var(--mci-material-control) !important;
+    }
+    // 固定列靠现有几何裁剪隔开滚入文字；已有workspace玻璃时不再铺第二块厚底。
+    body :is(.app-main-microi, .mci-route-view-host) .el-table :is(th, td):is(.el-table-fixed-column--right, .el-table-fixed-column--left) {
+        background: var(--mci-material-control) !important;
+    }
+    // 只有真正的页签条拥有表面，不能把包含整个工作区的TagsView容器再铺一层。
+    body :is(.tags-view-wrapper, .tags-view-strip) {
+        background-color: var(--mci-material-surface) !important;
+        background-image: var(--mci-material-sheen) !important;
+        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+    }
+    body .mobile-tabbar {
+        color: var(--mci-material-text) !important;
+        background-color: var(--mci-material-surface) !important;
+        background-image: var(--mci-material-sheen) !important;
+        -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+    }
+
+    // 包含Dialog的overlay不能成为Backdrop Root；它只负责遮罩命中和前后层级。
     body :is(.el-overlay-dialog, .diy-form-modern-overlay) {
         background: transparent !important;
         -webkit-backdrop-filter: none !important;
@@ -207,12 +262,30 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     }
     body :is(.el-overlay, .v-modal) {
         background: var(--mci-material-modal-veil) !important;
-        -webkit-backdrop-filter: blur(var(--mci-material-blur));
-        backdrop-filter: blur(var(--mci-material-blur));
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+    // FormMaskBlur是显式配置；模糊放在不包含窗口的伪元素，保留窗口自己的背景采样。
+    body .el-overlay:not(.mci-global-overlay--plain):not(.diy-form-modern-overlay--plain)::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px);
+    }
+    body .el-overlay > .el-overlay-dialog {
+        z-index: 1;
     }
     &[data-mci-disable-shadow="true"] {
         --mci-material-edge: none !important;
+        --mci-material-panel-shadow: none !important;
         body :is(.el-table, .navbar-microi, .el-dialog, .el-drawer, .el-popper, .el-card, .global-col-header-menu, .global-more-menu, .diy-search-popover) { box-shadow: none !important; }
+    }
+    &[data-mci-disable-gradient="true"] {
+        --mci-material-sheen: none !important;
+        --mci-material-menu-sheen: none !important;
     }
 }
 
@@ -223,13 +296,16 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         --mci-material-overlay: var(--mci-material-fallback-surface) !important;
         --mci-material-floating-surface: var(--mci-material-fallback-surface) !important;
         --mci-material-control: var(--mci-material-fallback-surface) !important;
+        --mci-material-sheen: none !important;
+        --mci-material-menu-sheen: none !important;
         --mci-material-blur: 0px !important;
         --el-bg-color: var(--mci-material-fallback-surface) !important;
         --el-bg-color-page: var(--mci-material-fallback-surface) !important;
         .mci-material-backdrop { background-image: none; }
         .mci-material-backdrop::before { display: none; }
         body :is(.navbar-microi, .sidebar-container-microi, .mci-sidebar-compact-flyout, .mci-sidebar-menu-popper) { background: var(--mci-material-menu-solid) !important; }
-        body :is(.el-table, .micro-app-host, .micro-app-dialog, .el-dialog, .el-drawer, .el-overlay, .el-popper, .card-redesign, .module-presentation-header) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+        body :is(.app-main-microi, .mci-route-view-host, .tags-view-wrapper, .tags-view-strip, .mobile-tabbar, .el-table, .micro-app-host, .micro-app-dialog, .el-dialog, .el-drawer, .el-overlay, .el-popper, .card-redesign, .module-presentation-header) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+        body .el-overlay::before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
     }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { @include opaque-material; }

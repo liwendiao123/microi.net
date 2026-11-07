@@ -37,7 +37,7 @@ export function materialMenuColors(background, foreground) {
     const text = normalizeHexColor(foreground) || '#FFFFFF';
     const mode = getContrastRatio(text, '#000000') > getContrastRatio(text, '#FFFFFF') ? 'dark' : 'light';
     const palette = buildThemeMaterialPalette({ material: 'Glass', mode, accent: background });
-    // 保留旧工具的返回形状，但对比必须连同一次性壁纸veil计算，不能再用94%实色导航冒充玻璃。
+    // 保留旧工具返回形状；可读性归菜单自己的外壳，不再依赖全屏veil或94%实色导航。
     return { solid: palette['--mci-material-menu-solid'], surface: palette['--mci-material-menu-surface'], hover: palette['--mci-material-menu-hover'], active: palette['--mci-material-menu-active'], veil: palette['--mci-material-veil'] };
 }
 

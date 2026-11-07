@@ -1,28 +1,33 @@
-/* 烟灰玻璃只接管已选材质的界面表面；业务图片/Canvas像素、尺寸、权限和交互保持原义。 */
+/* 玻璃外壳独占背景采样，正文与内部控件保持清晰；业务图片/Canvas像素和交互不参与滤镜。 */
 html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body {
     // 大容器只铺一层玻璃；内部画布透明，不能让高alpha面板反复叠加回实色。
     // 导航弹层沿菜单字色配对；:where排除不抬高其它弹层的级联优先级。
     :is(.el-dialog, .el-drawer, .el-message-box, .el-message, .el-notification,
         .el-popper:where(:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout)), .ve__dialog-wrap, .ve__layer-wrap:not(.ve__layer-toast)) {
         background: var(--mci-material-overlay) !important;
+        background-image: var(--mci-material-sheen, none) !important;
+        background-clip: padding-box;
         border-color: var(--mci-material-border) !important;
         color: var(--mci-material-text) !important;
-        box-shadow: var(--mci-material-depth-shadow) !important;
+        box-shadow: var(--mci-material-panel-shadow, var(--mci-material-depth-shadow)) !important;
         -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
     }
-    // 菜单有自己的反色配对；其它浮层独立保护后方业务高亮，主页面低alpha不变。
+    // 菜单有自己的反色配对；其它浮层独立保护后方业务高亮，不改变工作区单层表面的预算。
     .el-popper.el-popper:not(.mci-sidebar-menu-popper):not(.mci-sidebar-compact-flyout) {
         background: var(--mci-material-floating-surface) !important;
+        background-image: var(--mci-material-sheen, none) !important;
         -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
     }
     // 列头和行操作是自有Teleport浮层，没有el-popper外壳，不能继承透明画布。
     :is(.global-col-header-menu, .global-more-menu, .diy-search-popover) {
         background: var(--mci-material-floating-surface) !important;
+        background-image: var(--mci-material-sheen, none) !important;
+        background-clip: padding-box;
         color: var(--mci-material-text) !important;
         border-color: var(--mci-material-control-edge) !important;
-        box-shadow: var(--mci-material-depth-shadow) !important;
+        box-shadow: var(--mci-material-panel-shadow, var(--mci-material-depth-shadow)) !important;
         -webkit-backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
         backdrop-filter: blur(calc(var(--mci-material-blur) + 6px)) saturate(var(--mci-material-saturation));
         :is(.global-col-menu-head, .global-more-menu-header) { background: transparent !important; }
@@ -111,10 +116,15 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         .mci-template-output > span[title][style*="border-radius: 999px"]:has(> span[aria-hidden="true"]),
         .module-composite-chip, .mci-badge, .status-chip, .device-state) {
         background: var(--mci-material-control) !important;
-        color: var(--mci-material-text) !important;
         border-color: var(--mci-material-control-edge) !important;
         box-shadow: none !important;
     }
+    :is(.mci-template-pill,
+        .mci-template-output > span[title][style*="border-radius:999px"]:has(> span[aria-hidden="true"]),
+        .mci-template-output > span[title][style*="border-radius: 999px"]:has(> span[aria-hidden="true"]),
+        .mci-badge, .status-chip, .device-state) { color: var(--mci-material-text) !important; }
+    // 模块chip的标准Tone由统一配对色板提供，显式字段Color继续由原生内联样式决定。
+    .module-composite-chip { color: var(--mci-material-text); }
     :is(.mci-template-pill,
         .mci-template-output > span[title][style*="border-radius:999px"],
         .mci-template-output > span[title][style*="border-radius: 999px"]) > span[aria-hidden="true"] {
@@ -175,6 +185,24 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
         color: var(--mci-material-text) !important;
         border-color: var(--mci-material-border) !important;
         box-shadow: none !important;
+    }
+
+    // 弹窗/桌面窗口已经拥有一块可读玻璃。其内Banner、卡片及子表不能再叠半透明主表面和blur，
+    // 否则每深入一层都会更接近灰白实板；独立页面的同类组件仍由工作区外壳负责。
+    :is(.el-dialog, .el-drawer, .webos-app-window) {
+        :is(.el-table, .el-card, .mci-card, .card-redesign, .table-report-card, .module-presentation-header) {
+            background: transparent !important;
+            background-image: none !important;
+            box-shadow: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+        :is(.diy-standard-form-banner:not(.has-custom-background), .mci-entity-hero:not([style*="url("])) {
+            background: var(--mci-material-control) !important;
+            background-image: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
     }
 
     :is(.el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-input-number, .el-range-editor.el-input__wrapper,
@@ -317,7 +345,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
     :is(.el-dropdown-menu__item.is-disabled, .el-select-dropdown__item.is-disabled, .el-cascader-node.is-disabled,
         .el-tree-node.is-disabled .el-tree-node__label, .el-date-table td.disabled .el-date-table-cell,
         .el-date-table td.prev-month, .el-date-table td.next-month) { color: var(--mci-material-text-muted) !important; }
-    .el-popper__arrow::before { background: var(--mci-material-overlay) !important; border-color: var(--mci-material-border) !important; box-shadow: none !important; }
+    .el-popper__arrow::before { background: var(--mci-material-floating-surface) !important; border-color: var(--mci-material-border) !important; box-shadow: none !important; }
     :is(.el-date-table td.current:not(.disabled), .el-date-table td.start-date, .el-date-table td.end-date) .el-date-table-cell__text {
         background: var(--mci-material-primary-bg) !important;
         color: var(--mci-material-primary-text) !important;
@@ -397,7 +425,7 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
             color: var(--mci-material-text) !important;
         }
         :is(.settings-nav, .settings-panel, .settings-list, .tenant-form, .tenant-task, .offline-installer__card,
-            .app-card, .config-card, .metrics article, .metric-card, .modal-shell, .modal, .confirm-dialog,
+            .app-card, .config-card, .metrics article, .metric-card,
             .security-card, .password-card, .preference-section, .device-row, .face-enroll, .external-card,
             .avatar-setting-card, .totp-enrollment, .resource-details > div, .detail-fields > div,
             .tenant-task__versions > div, .tenant-task__log, .tenant-task__message, .package-head,
@@ -410,6 +438,45 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
             backdrop-filter: none !important;
         }
         :is(.settings-panel, .settings-nav, .settings-list, .tenant-form, .tenant-task, .offline-installer__card) { background: transparent !important; }
+        // 独立微服务弹窗没有Element Dialog的外壳，必须独自承担正文隔离；不能按内联卡片铺12%控件底。
+        :is(.modal-shell, .modal, .confirm-dialog) {
+            position: relative;
+            z-index: 1;
+            background: var(--mci-material-overlay) !important;
+            background-image: var(--mci-material-sheen, none) !important;
+            background-clip: padding-box;
+            border-color: var(--mci-material-border) !important;
+            color: var(--mci-material-text) !important;
+            box-shadow: var(--mci-material-panel-shadow, var(--mci-material-depth-shadow)) !important;
+            -webkit-backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+            backdrop-filter: blur(var(--mci-material-blur)) saturate(var(--mci-material-saturation));
+        }
+        // blur不能放在包含弹窗的祖先上形成Backdrop Root。遮罩只在同级伪元素绘制，
+        // 显式blurred沿现有FormMaskBlur上下文生效；plain和未配置保持无遮罩模糊。
+        :is(.modal-backdrop, .confirm-backdrop) {
+            background: transparent !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+            &::before {
+                content: '';
+                position: absolute;
+                inset: 0;
+                z-index: 0;
+                pointer-events: none;
+                background: var(--mci-material-modal-veil);
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+            &.blurred::before {
+                -webkit-backdrop-filter: blur(var(--mci-material-blur));
+                backdrop-filter: blur(var(--mci-material-blur));
+            }
+        }
+        dialog.modal-backdrop::backdrop {
+            background: transparent !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
         :is(.profile-hero, .settings-hero, .market-hero, .hero-copy, .hero-metrics, .intro, .offline-installer__intro) {
             background: var(--mci-material-surface) !important;
             color: var(--mci-material-text) !important;
@@ -456,7 +523,16 @@ html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-ma
 // 降级由主材质palette提供实色语义值；此处只关闭组件滤镜，不另建偏好或覆盖主令牌。
 @media (prefers-reduced-transparency: reduce), (forced-colors: active), print {
     html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body :is(.el-dialog,.el-drawer,.el-message-box,.el-message,.el-notification,.el-popper,.ve__dialog-wrap,.ve__layer-wrap,.global-col-header-menu,.global-more-menu,.diy-search-popover) {
+        background-image: none !important;
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
+    }
+    html:is([data-mci-material="glass"], [data-mci-material="frosted"], [data-mci-material="liquid"]) body micro-app-body:has([data-mci-ui-root="microi-platform-service"]) {
+        :is(.modal-shell,.modal,.confirm-dialog),
+        :is(.modal-backdrop,.confirm-backdrop)::before {
+            background-image: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
     }
 }

@@ -69,7 +69,7 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=ui-design-002 sha256=72fea6fc01b6bd0de8b0c7a1766f45e9dc92a9a0dbb0e5ad9b38b626e0dfd27a -->
+<!-- microi-progressive:chunk id=ui-design-002 sha256=222a1c3c83b90b157d2179d152c33f1ef319fd9361be8a4f2b5b10a4a58328ce -->
 ## 高端视觉标准
 
 - 每个新页面必须有首屏视觉重心：核心数据、主任务、产品/品牌对象或可操作内容应在第一屏明确出现，不能只有说明文字或空白装饰。
@@ -90,6 +90,16 @@ description: Microi UI 设计系统指南。用于设计 PC Vue、Element Plus�
 - 卡片背景必须服务页面氛围：暗色科技背景上的展示卡、价格卡、聊天卡不应突然变成大面积灰白卡；浅色卡片只在整体页面转为浅色内容区时使用，并且要有过渡带或区块背景承接。
 - 日志、告警、监控和审计表格的主标题与副标题默认各最多两行，使用 CSS line clamp 与原文 Tooltip/title 保留完整可读性；异常行、异常值和风险标签必须使用主题兼容的红色语义，并在悬停/聚焦时同时说明“可能原因、排查顺序、解决方案”，不能只显示红色数字。
 - 驾驶舱/数据大屏风格必须跟随当前主题令牌并保持紧凑信息密度。持续动效仅允许少量低振幅 `transform`、`opacity`、`background-position`，页面隐藏、微服务 `afterhidden` 或低性能模式时暂停；必须实现 `prefers-reduced-motion` 静态降级，长表格启用虚拟化或 `content-visibility`，禁止每个单元格独立定时器、持续阴影/模糊重绘和高频全量图表重算。
+
+## 玻璃材质的分层与真实清晰度（强制）
+
+- `Solid/Glass/Frosted/Liquid` 是独立材质维度，不替换明暗模式、主题色或用户密度。沿用吾码语义变量；不导入外部 Skill 命令、自动 DOM 接管或另一套持久偏好。
+- 背景应保留壁纸色彩与明暗结构，不通过全局去饱和滤镜或厚重白／黑 veil 把整页压成灰底，再用更多透明层补救。一个独立外壳只采样一次背景；导航、表格／表单外壳、Dialog/Drawer、Popover 与 WebOS 窗口各有明确所有者，内层画布透明、按钮与控件轻填充，不给每个字段或表格单元格再套独立模糊。
+- 背景采样、局部填充、边缘与正文分层。正文和图标保持正常 opacity，不用 `filter` 或 `mix-blend-mode` 混合文字；静态边为细暗边，有限方向反光只帮助识别轮廓，不画泛白整圈或发光外框。圆角、焦点与字号仍服从宿主、小密度及输入设备约定，不照搬展示型玻璃的尺寸。
+- 弹窗、嵌套弹窗、普通下拉与列菜单必须阻止后方业务文字透穿，保留背景色块与纹理；不能只减低填充数值而让两套文字重叠，也不能为单个浮层加厚全局底。`body` Teleport 的浮层继续接收本宿主语义 token，保留焦点、层级、拖动、滚动和权限行为。
+- 光学增强只作用于明确少量外壳；不全页创建 SVG/WebGL 滤镜、复制实时 DOM 或持续重绘。区分 stacking context 与 backdrop root，不按外部注释盲删布局 transform；检查父级 filter、opacity、mask/clip-path、自身 backdrop-filter 等真实采样边界，并以目标浏览器画面确认。
+- 验收同时覆盖亮／暗、普通／磨砂／液态、真实彩色与明暗壁纸、表格／表单／微服务／WebOS、单层与嵌套浮层。除既有文字／焦点对比度外，核对背景纹理透射、层次、边缘与文字不受滤镜影响；不能用纯色板、构建成功或一次截图替代实页检查。无 backdrop-filter、减少透明度或 forced-colors 时降级可读实色；减少动态只停止动态，不改变静态材质开关。
+- 设计研究可查看 [GlassDesk](https://github.com/everlosttime/glassdesk-open-source)（新增原创部分 PolyForm Noncommercial，历史 Apache／第三方范围另计）、[DeskBox](https://github.com/Tianyu199509/DeskBox)（GPL-3.0）、[Liquid Glass Components](https://github.com/jcm-developer/liquid-glass-components) 与 [sohumsuthar/liquid-glass](https://github.com/sohumsuthar/liquid-glass)（后二者 MIT）。前两者仅作本项目视觉参考；MIT 片段如直接复用须保留版权及许可，并审查交互／浏览器边界。外部规则不覆盖用户要求或吾码业务契约。
 
 ---
 

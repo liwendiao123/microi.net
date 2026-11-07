@@ -169,8 +169,8 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "3948c6b26bf4be99e82951f46d4f761a1e9d6e7787dcec0b6717b61a9c0c8690",
-      "originalLines": 760,
+      "originalSha256": "61e39e20c42f5391db4321acebbaeccd30b9ccea4741d28bc89a9217674a2554",
+      "originalLines": 767,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
       "entryLines": 285,
@@ -195,7 +195,7 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "d2cb1993034a5e208ddc56983e9ad3b88bc496dd7081cad6e8e91f480be4197f",
+          "sha256": "32bf5eb26b9e014cdbfba47a62d65fc376054ad8594ae752f9df712610b2c93d",
           "lines": 144,
           "heading": "2. 表单引擎三层结构"
         },
@@ -243,8 +243,8 @@
           "id": "microi-client-frontend-008",
           "ordinal": 8,
           "destination": "microi-client-frontend/references/progressive-02-8-运行时高频坑复盘.md",
-          "sha256": "623b0534fc9e52cb589df8e5b1f8fed4b85b2c14b28cae106dc337affc05cc7b",
-          "lines": 161,
+          "sha256": "c447f3b5a9c3e764d47b685772d97d5d5e4d6f0b7f884467ac4e6e50f922aef6",
+          "lines": 168,
           "heading": "8. 运行时高频坑复盘"
         },
         {
@@ -1654,11 +1654,11 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "66f933fe29b2e92085ceb312f325f1bae47f0442f4ae09ee61d0daaba76f14e6",
-      "originalLines": 1653,
+      "originalSha256": "c76e1ff39865c3d80c9593c7f95a70c3d2db5f8a051d3bf48067b115a69c6ee8",
+      "originalLines": 1663,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
-      "entryLines": 228,
+      "entryLines": 238,
       "chunks": [
         {
           "id": "ui-design-000",
@@ -1680,8 +1680,8 @@
           "id": "ui-design-002",
           "ordinal": 2,
           "destination": "ui-design/SKILL.md",
-          "sha256": "72fea6fc01b6bd0de8b0c7a1766f45e9dc92a9a0dbb0e5ad9b38b626e0dfd27a",
-          "lines": 24,
+          "sha256": "222a1c3c83b90b157d2179d152c33f1ef319fd9361be8a4f2b5b10a4a58328ce",
+          "lines": 34,
           "heading": "高端视觉标准"
         },
         {

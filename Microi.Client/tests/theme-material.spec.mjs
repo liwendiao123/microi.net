@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {THEME_MATERIALS,normalizeThemeMaterial,resolveThemeMaterial,applyThemeMaterial,materialWallpaper,cssWallpaperValue,materialMenuColors} from '../src/utils/theme-material.js';
 import {getContrastRatio,mixColors} from '../src/utils/theme-color.js';
-import {THEME_MATERIAL_PALETTE_KEYS} from '../src/utils/theme-material-palette.js';
+import {THEME_MATERIAL_PALETTE_KEYS,buildThemeMaterialPalette} from '../src/utils/theme-material-palette.js';
 import postcss from 'postcss';
 import {APPEARANCE_RESET,applyFrameworkAppearance,saveLocalAppearance,getAppearanceWatchValues} from '../src/utils/framework-appearance.js';
 import {getLoginAppearanceUser,rememberLoginAppearance,loginAppearanceStorageKey} from '../src/utils/login-appearance.js';
@@ -74,18 +74,22 @@ test('wallpaper follows validated catalog ID or tenant background; css url escap
     const malicious='a\"); color:red; /*';
     assert.equal(cssWallpaperValue(malicious),`url(${JSON.stringify(malicious)})`);
 });
-test('glass menu uses low alpha and preserves chosen foreground against the single conditioned wallpaper',()=>{
+test('glass menu owns its readable surface and keeps hover/active light over that same surface',()=>{
     for(const background of ['#409EFF','#F8FAFC','#111827','#16A34A','#D9A23A','#B51220']) for(const text of ['#FFFFFF','#111827']) {
         const colors=materialMenuColors(background,text);
-        const veil=colors.veil.match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
-        const veilHex='#'+veil.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
+        assert.match(colors.veil,/, 0\)$/,'不再给壁纸覆盖全屏雾');
+        const base=colors.surface.match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
+        const baseHex='#'+base.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
+        assert.ok(Number(base[4])>=.45 && Number(base[4])<=.65);
         for(const key of ['surface','hover','active']) {
             const channels=colors[key].match(/rgba\((\d+), (\d+), (\d+), (0\.\d+)\)/);
             const hex='#'+channels.slice(1,4).map(value=>Number(value).toString(16).padStart(2,'0')).join('');
-            assert.ok(Number(channels[4])<.3,'导航不能再回到94%实底');
+            assert.ok(Number(channels[4])<.75,'导航不能再回到94%实底');
+            if(key!=='surface')assert.ok(Number(channels[4])<=.14,'hover不能再叠一层完整外壳');
             for(const behind of ['#000000','#FFFFFF']) {
-                const conditioned=mixColors(behind,veilHex,Number(veil[4]));
-                assert.ok(getContrastRatio(text,mixColors(hex,conditioned,1-Number(channels[4])))>=4.5,`${background}/${text}/${key}/${behind}`);
+                const pane=mixColors(behind,baseHex,Number(base[4]));
+                const rendered=key==='surface'?pane:mixColors(pane,hex,Number(channels[4]));
+                assert.ok(getContrastRatio(text,rendered)>=4.5,`${background}/${text}/${key}/${behind}`);
             }
         }
     }
@@ -111,8 +115,8 @@ test('actual framework installs the complete palette once and retires every mate
     store.GetCurrentUser={Id:'u1',ThemeMaterial:'Glass',ThemeMode:'dark',ThemeColor:'#B51220',MenuTextColor:'Auto'};
     applyFrameworkAppearance(store);
     for(const name of THEME_MATERIAL_PALETTE_KEYS) assert.ok(styles.has(name),name);
-    assert.equal(styles.get('--mci-material-surface'),'rgba(0, 0, 0, 0.08)');
-    assert.equal(styles.get('--mci-material-veil'),'rgba(0, 0, 0, 0.59)');
+    assert.equal(styles.get('--mci-material-surface'),buildThemeMaterialPalette({material:'Glass',mode:'dark'})['--mci-material-surface']);
+    assert.equal(styles.get('--mci-material-veil'),'rgba(0, 0, 0, 0)');
     const first=Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)]));applyFrameworkAppearance(store);
     assert.deepEqual(Object.fromEntries(THEME_MATERIAL_PALETTE_KEYS.map(name=>[name,styles.get(name)])),first,'反复应用不能读回自己的语义色而漂移');
     store.GetCurrentUser.ThemeMaterial='Solid';applyFrameworkAppearance(store);

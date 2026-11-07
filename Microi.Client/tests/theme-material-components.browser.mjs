@@ -96,11 +96,145 @@ test('visible micro-app-body maps only PlatformService roots, including sibling 
     try {
         const values=await page.evaluate(()=>Object.fromEntries(['.settings-page','.settings-panel','.security-card','.system-settings','.config-card','.modal-shell','#unrelated'].map(selector=>{const s=getComputedStyle(document.querySelector(selector));return [selector,{bg:s.backgroundColor,color:s.color}];})));
         assert.equal(rgba(values['.settings-page'].bg)[3],0);
-        for(const selector of ['.settings-panel','.security-card','.config-card','.modal-shell'])assert.ok(rgba(values[selector].bg)[3]<=.3,selector);
+        for(const selector of ['.settings-panel','.security-card','.config-card'])assert.ok(rgba(values[selector].bg)[3]<=.3,selector);
+        assert.equal(rgba(values['.modal-shell'].bg)[3],.68,'独立modal必须自行隔离后方正文，不能误用内联12%控件底');
         assert.equal(values['.system-settings'].color,'rgb(241, 244, 248)');
         assert.equal(values['#unrelated'].bg,'rgba(255, 255, 255, 0.96)');
         await page.locator('html').evaluate(root=>root.dataset.mciMaterial='solid');
         assert.equal(await page.locator('.settings-page').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(244, 247, 251)');
+    } finally {await page.close();}
+});
+
+test('独立微服务modal有单一光学外壳，遮罩滤镜只跟随显式blurred且不阻断弹窗采样', async () => {
+    const page = await fixture(`<style>.modal-backdrop{position:fixed;inset:20px;background:rgba(7,17,31,.62);backdrop-filter:blur(9px)}.modal-shell{padding:20px}.confirm-backdrop{position:fixed;inset:0;background:rgba(7,17,31,.62);backdrop-filter:blur(12px)}</style><micro-app-body><main data-mci-ui-root="microi-platform-service"></main><dialog class="modal-backdrop plain"><section class="modal-shell"><input aria-label="保留草稿" value="尚未提交"><button onclick="this.dataset.clicks=Number(this.dataset.clicks||0)+1">继续</button></section></dialog></micro-app-body><micro-app-body><section class="modal-shell unrelated-modal" style="background:rgb(18,45,67)">无关应用</section></micro-app-body>`);
+    try {
+        // 实际Classic应用位于工作区carrier内；完整主样式不能把独立弹窗当作内部卡片降透明。
+        await page.addStyleTag({content:compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        await page.locator('micro-app-body').first().evaluate(body=>{
+            const workspace=document.createElement('div');workspace.className='app-main-microi';
+            body.replaceWith(workspace);workspace.append(body);
+        });
+        await page.locator('dialog').evaluate(dialog => dialog.showModal());
+        for (const mode of ['light', 'dark']) for (const material of ['Glass', 'Frosted', 'Liquid']) {
+            const palette = buildThemeMaterialPalette({ material, mode });
+            await page.locator('html').evaluate((root, { palette, material, mode }) => {
+                root.dataset.mciMaterial=material.toLowerCase();root.dataset.theme=mode;
+                for(const [key,value]of Object.entries(palette))root.style.setProperty(key,value);
+            },{palette,material,mode});
+            const actual = await page.locator('dialog').evaluate(dialog => {
+                const frame=getComputedStyle(dialog), mask=getComputedStyle(dialog,'::before'), nativeMask=getComputedStyle(dialog,'::backdrop');
+                const shell=getComputedStyle(dialog.querySelector('.modal-shell'));
+                return {frameBlur:frame.backdropFilter,frameBackground:frame.backgroundColor,maskBlur:mask.backdropFilter,nativeBlur:nativeMask.backdropFilter,nativeBackground:nativeMask.backgroundColor,shellBackground:shell.backgroundColor,shellBlur:shell.backdropFilter,shellOpacity:shell.opacity};
+            });
+            assert.deepEqual(rgba(actual.shellBackground),rgba(palette['--mci-material-overlay']));
+            assert.match(actual.shellBlur,/blur\(/);
+            assert.equal(actual.shellOpacity,'1');
+            assert.equal(actual.frameBlur,'none','包含正文的祖先不能建立独立Backdrop Root');
+            assert.equal(rgba(actual.frameBackground)[3],0,'背景仅由同级遮罩伪元素绘制一次');
+            assert.equal(actual.maskBlur,'none','plain保持关闭FormMaskBlur');
+            assert.equal(actual.nativeBlur,'none');
+            assert.equal(rgba(actual.nativeBackground)[3],0,'原生dialog不能再叠第二个遮罩');
+        }
+        await page.locator('dialog').evaluate(dialog=>dialog.classList.replace('plain','blurred'));
+        assert.match(await page.locator('dialog').evaluate(e=>getComputedStyle(e,'::before').backdropFilter),/blur\(/,'显式开启只作用于同级遮罩');
+        assert.equal(await page.locator('dialog').evaluate(e=>getComputedStyle(e).backdropFilter),'none');
+        assert.equal(await page.locator('.unrelated-modal').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(18, 45, 67)');
+        await page.locator('input').fill('保留的填写内容');
+        await page.getByRole('button',{name:'继续'}).click();
+        assert.equal(await page.getByRole('button',{name:'继续'}).getAttribute('data-clicks'),'1');
+        assert.equal(await page.locator('input').inputValue(),'保留的填写内容');
+        await page.emulateMedia({forcedColors:'active'});
+        assert.equal(await page.locator('.modal-shell').first().evaluate(e=>getComputedStyle(e).backdropFilter),'none');
+        assert.equal(await page.locator('dialog').evaluate(e=>getComputedStyle(e,'::before').backdropFilter),'none');
+    } finally {await page.close();}
+});
+
+test('Dialog和桌面窗内Banner与子表不重复采样，外部弹层和箭头保持独立材质', async () => {
+    const page=await fixture(`<style>.el-table,.mci-card{background:#fff;backdrop-filter:blur(9px)}</style><article class="el-dialog"><section class="diy-standard-form-banner"><h2>项目</h2></section><div class="el-table">子表</div><div class="mci-card">卡片</div></article><article class="webos-app-window"><section class="diy-standard-form-banner">账号</section><div class="el-table">子表</div></article><div class="el-popper is-light"><i class="el-popper__arrow"></i><div class="el-select-dropdown">可读的选项</div></div><div id="unrelated-business" style="background:#125432">业务区</div>`);
+    try {
+        const actual=await page.evaluate(()=>{
+            const get=e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,blur:s.backdropFilter,image:s.backgroundImage}};
+            return {tables:[...document.querySelectorAll('.el-table,.mci-card')].map(get),banners:[...document.querySelectorAll('.diy-standard-form-banner')].map(get),floating:get(document.querySelector('.el-popper')),arrow:getComputedStyle(document.querySelector('.el-popper__arrow'),'::before').backgroundColor};
+        });
+        assert.ok(actual.tables.every(s=>rgba(s.bg)[3]===0&&s.blur==='none'),'父窗口已采样，内部子表和卡片保持透明画布');
+        assert.ok(actual.banners.every(s=>rgba(s.bg)[3]<=.3&&s.blur==='none'),'Banner只用轻控件底，不能累计主表面');
+        assert.equal(actual.arrow,actual.floating.bg,'箭头与浮层使用同一个表面，不出现另一种色块');
+        assert.equal(await page.locator('#unrelated-business').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(18, 84, 50)');
+        await page.locator('html').evaluate(root=>root.dataset.mciMaterial='solid');
+        assert.equal(await page.locator('.el-table').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+        assert.equal(await page.locator('.el-table').first().evaluate(e=>getComputedStyle(e).backdropFilter),'blur(9px)');
+    } finally {await page.close();}
+});
+
+test('真实TagsView与AppMain内容壳承接工具栏和表格，弹窗遮罩保持fixed且不做祖先滤镜', async () => {
+    const content=`<div class="diy-table"><div class="toolbar"><button class="el-button" onclick="this.dataset.clicked='1'">执行查询</button><div class="el-input"><div class="el-input__wrapper"><input class="el-input__inner" value="保留筛选"></div></div></div><div class="el-table">查询结果</div></div>`;
+    const page=await fixture(`<div id="tags-view-container-microi" class="tags-view-container-microi"><div class="tags-view-strip"><div class="el-tabs parent-tabs mci-tabs mci-tabs--workspace">工作区Tab</div></div><div class="mci-route-view-host">${content}</div></div><section class="app-main-microi">${content}</section><div class="el-overlay mci-global-overlay--plain"><div class="el-overlay-dialog"><article class="el-dialog">弹窗正文</article></div></div>`);
+    try {
+        const shellStyles=['../src/layout/components/TagsView/index.vue','../src/layout/components/AppMain.vue'].flatMap(file=>parse(readFileSync(new URL(file,import.meta.url),'utf8')).descriptor.styles.map(style=>compile(style.content))).join('\n');
+        await page.addStyleTag({content:readFileSync(new URL('../node_modules/element-plus/dist/index.css',import.meta.url),'utf8')+'\n'+shellStyles+'\n'+compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        for(const mode of ['light','dark'])for(const material of ['Glass','Frosted','Liquid']){
+            const palette=buildThemeMaterialPalette({mode,material});
+            await page.locator('html').evaluate((root,{palette,mode,material})=>{
+                root.dataset.mciMaterial=material.toLowerCase();root.dataset.theme=mode;
+                for(const[k,v]of Object.entries(palette))root.style.setProperty(k,v);
+            },{palette,mode,material});
+            // 实际AppMain保留200ms主题色过渡，只读取完成帧，不能把中间插值当最终材质。
+            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'));
+            const actual=await page.evaluate(()=>{
+                const style=e=>{const s=getComputedStyle(e);return {background:s.backgroundColor,color:s.color,filter:s.backdropFilter,position:s.position}};
+                return {hosts:[...document.querySelectorAll('.mci-route-view-host,.app-main-microi')].map(host=>({self:style(host),table:style(host.querySelector('.el-table')),toolbar:style(host.querySelector('.toolbar')),input:style(host.querySelector('.el-input__wrapper'))})),overlay:style(document.querySelector('.el-overlay')),dialog:style(document.querySelector('.el-dialog'))};
+            });
+            for(const host of actual.hosts){
+                assert.deepEqual(rgba(host.self.background),rgba(palette['--mci-material-surface']),'两个真实路由宿主必须都提供主表面，不能只修AppMain');
+                assert.match(host.self.filter,/blur\(/);
+                assert.equal(host.self.color,cssRgb(palette['--mci-material-text']));
+                assert.equal(rgba(host.table.background)[3],0,'表格由外壳承接，不再重复加厚');
+                assert.equal(host.table.filter,'none');
+                assert.ok(rgba(host.input.background)[3]<=.3,'控件仍为轻填充');
+            }
+            assert.equal(actual.overlay.position,'fixed','材质不能改变真实Element遮罩的定位/命中边界');
+            assert.equal(actual.overlay.filter,'none','窗口祖先不建立Backdrop Root');
+            assert.match(actual.dialog.filter,/blur\(/,'独立窗口仍负责自己的背景采样');
+        }
+        await page.locator('.el-overlay').evaluate(e=>e.hidden=true);
+        // 真实框架只使用TagsView或AppMain其中一条分支。两条均已核对计算样式，
+        // 点击验证前移除互斥的替代夹具，避免其布局覆盖TagsView；不使用force click掩盖命中。
+        await page.locator('.app-main-microi').evaluate(e=>e.remove());
+        await page.getByRole('button',{name:'执行查询'}).first().click();
+        assert.equal(await page.getByRole('button',{name:'执行查询'}).first().getAttribute('data-clicked'),'1');
+        assert.equal(await page.locator('input').first().inputValue(),'保留筛选');
+    } finally {await page.close();}
+});
+
+test('复合行和卡片标准Tone使用玻璃配对色，用户显式Color和Solid样式保持原义', async () => {
+    const kinds=['module-composite-line','module-composite-chip','card-meta-item'];
+    const body=kinds.map(kind=>`<span class="${kind} is-info" data-standard="${kind}">标准信息</span><span class="${kind} is-info" data-custom="${kind}" style="color:rgb(137,35,20)">自定义颜色</span>`).join('');
+    const page=await fixture(`<main class="app-main-microi"><div class="diy-table">${body}</div></main>`);
+    try {
+        await page.addStyleTag({content:compile(readFileSync(new URL('../src/styles/diy-table.scss',import.meta.url),'utf8'))+'\n'+compile(readFileSync(new URL('../src/styles/theme-material.scss',import.meta.url),'utf8'))});
+        const solid={};
+        for(const mode of ['light','dark']){
+            await page.locator('html').evaluate((root,mode)=>{root.dataset.mciMaterial='solid';root.dataset.theme=mode},mode);
+            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'));
+            solid[mode]=await page.locator('[data-standard]').evaluateAll(nodes=>nodes.map(e=>getComputedStyle(e).color));
+        }
+        for(const mode of ['light','dark'])for(const material of ['Glass','Frosted','Liquid']){
+            const palette=buildThemeMaterialPalette({material,mode});
+            await page.locator('html').evaluate((root,{palette,mode,material})=>{
+                root.dataset.mciMaterial=material.toLowerCase();root.dataset.theme=mode;
+                for(const[k,v]of Object.entries(palette))root.style.setProperty(k,v);
+            },{palette,mode,material});
+            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'));
+            const actual=await page.locator('[data-standard]').evaluateAll(nodes=>nodes.map(e=>getComputedStyle(e).color));
+            assert.deepEqual(actual,kinds.map(()=>cssRgb(palette['--mci-material-tone-info'])),'平台默认info不能沿用低对比亮蓝，chip也不能被important正文色抹去语义');
+            assert.deepEqual(await page.locator('[data-custom]').evaluateAll(nodes=>nodes.map(e=>getComputedStyle(e).color)),kinds.map(()=>'rgb(137, 35, 20)'),'显式Color是用户配置，不能被主题important覆盖');
+        }
+        // 比较同一明暗下的原始样式，退出材质不能继续消费新Tone变量。
+        for(const mode of ['light','dark']){
+            await page.locator('html').evaluate((root,mode)=>{root.dataset.mciMaterial='solid';root.dataset.theme=mode},mode);
+            await page.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState==='finished'));
+            assert.deepEqual(await page.locator('[data-standard]').evaluateAll(nodes=>nodes.map(e=>getComputedStyle(e).color)),solid[mode]);
+        }
     } finally {await page.close();}
 });
 

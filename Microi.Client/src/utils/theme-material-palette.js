@@ -1,12 +1,12 @@
 /**
- * 框架玻璃材质的纯色板：壁纸只经过一次全局明度调理，组件保持低 alpha。
- * 灰字、功能边界和装饰细边分别定义；不以近实色白底或白色发光描边换可读性。
+ * 玻璃的对比度由独立外壳负责，不先用全屏灰雾抹平壁纸。
+ * 外壳只采样一次背景，内部控件轻填充；正文、细边与方向反光分别定义。
  * 本模块不读 DOM、不存偏好、不处理媒体查询；Solid 返回空对象，由调用方清理旧变量。
  */
 export const THEME_MATERIAL_PRESETS = Object.freeze({
-    Glass: Object.freeze({ alpha: 0.08, overlayAlpha: 0.68, floatingAlpha: 0.78, blur: 12, saturation: 1.04 }),
-    Frosted: Object.freeze({ alpha: 0.14, overlayAlpha: 0.76, floatingAlpha: 0.80, blur: 24, saturation: 1.02 }),
-    Liquid: Object.freeze({ alpha: 0.10, overlayAlpha: 0.70, floatingAlpha: 0.80, blur: 16, saturation: 1.04 })
+    Glass: Object.freeze({ alpha: 0.54, darkAlpha: 0.60, overlayAlpha: 0.58, darkOverlayAlpha: 0.64, floatingAlpha: 0.68, darkFloatingAlpha: 0.70, blur: 18, saturation: 1.24 }),
+    Frosted: Object.freeze({ alpha: 0.62, darkAlpha: 0.64, overlayAlpha: 0.66, darkOverlayAlpha: 0.68, floatingAlpha: 0.74, darkFloatingAlpha: 0.76, blur: 32, saturation: 1.16 }),
+    Liquid: Object.freeze({ alpha: 0.52, darkAlpha: 0.58, overlayAlpha: 0.56, darkOverlayAlpha: 0.62, floatingAlpha: 0.66, darkFloatingAlpha: 0.68, blur: 12, saturation: 1.30 })
 });
 
 export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
@@ -17,7 +17,9 @@ export const THEME_MATERIAL_LAYER_BUDGET = Object.freeze({
     functionalBoundary: 3
 });
 
-const VEIL_ALPHA = Object.freeze({ light: 0.59, dark: 0.59 });
+// 保留旧CSS键以便已有宿主完整恢复；透明veil不再承担可读性或改变壁纸原色。
+const VEIL_ALPHA = Object.freeze({ light: 0, dark: 0 });
+const SHEEN_ALPHA = Object.freeze({ light: 0.07, dark: 0.025 });
 const TONES = Object.freeze({
     light: Object.freeze({
         rgb: [255, 255, 255], text: '#080C11', secondary: '#111827', muted: '#111827',
@@ -62,9 +64,10 @@ function contrast(a, b) {
     return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-function readableAccent(accent, mode) {
+function readableAccent(accent, mode, alpha) {
     const base = rgb(accent), target = rgb(TONES[mode].text);
-    const worstCanvas = over(TONES[mode].rgb, VEIL_ALPHA[mode], mode === 'dark' ? [255, 255, 255] : [0, 0, 0]);
+    const tinted = over(TONES[mode].rgb, alpha, mode === 'dark' ? [255, 255, 255] : [0, 0, 0]);
+    const worstCanvas = mode === 'dark' ? over([255, 255, 255], SHEEN_ALPHA.dark, tinted) : tinted;
     // 品牌色只作为前景/小范围强调。向强前景靠拢，不能把未经检查的品牌蓝用于玻璃灰底文字。
     // 以4.7留少量余量；整像素取整后的真实输出再次验算，避免只验证未输出的浮点色。
     for (let step = 0; step <= 100; step++) {
@@ -108,17 +111,20 @@ export function buildThemeMaterialPalette(options = {}) {
     const { material, mode, menuMode, accent } = normalizeOptions(options);
     if (!material) return {};
     const preset = THEME_MATERIAL_PRESETS[material], tone = TONES[mode], menuTone = TONES[menuMode];
-    // 默认导航与画布同调。只有用户显式选择相反菜单字色时，才在菜单局部增加中性调理。
-    // 预合成RGBA使宿主直接background:var(--menu-surface)即可；这不是第二个全局veil。
-    const menuConditioner = menuMode === mode ? 0 : VEIL_ALPHA[menuMode];
-    const menuAlpha = alpha => 1 - (1 - menuConditioner) * (1 - alpha);
-    const surface = rgba(tone.rgb, preset.alpha);
+    const alpha = mode === 'dark' ? preset.darkAlpha : preset.alpha;
+    const menuAlpha = menuMode === 'dark' ? preset.darkAlpha : preset.alpha;
+    const surface = rgba(tone.rgb, alpha);
+    const overlayAlpha = mode === 'dark' ? preset.darkOverlayAlpha : preset.overlayAlpha;
+    const floatingAlpha = mode === 'dark' ? preset.darkFloatingAlpha : preset.floatingAlpha;
+    // 高光只在表面改变极少量亮度，文字本身不透明；暗色按高光最亮包络校验。
+    const sheenFor = scheme => `linear-gradient(132deg, rgba(255, 255, 255, ${SHEEN_ALPHA[scheme]}) 0%, rgba(255, 255, 255, 0) 46%, rgba(255, 255, 255, 0) 100%)`;
+    const depth = mode === 'dark' ? '0 18px 48px rgba(0, 0, 0, 0.34)' : '0 14px 38px rgba(15, 23, 42, 0.18)';
     return {
         '--mci-material-surface': surface,
-        // 弹窗会悬在任意业务文字上，不能复用8%页面底；只增强这一层，内部画布仍透明。
-        '--mci-material-overlay': rgba(tone.rgb, preset.overlayAlpha),
-        '--mci-material-control': rgba(tone.rgb, 0.12),
-        '--mci-material-row-hover': rgba(tone.rgb, Math.min(0.14, preset.alpha + 0.04)),
+        // 弹窗拥有自己的玻璃，不依赖全屏veil；其内部不能再铺一张完整外壳。
+        '--mci-material-overlay': rgba(tone.rgb, overlayAlpha),
+        '--mci-material-control': rgba(tone.rgb, 0.08),
+        '--mci-material-row-hover': rgba(tone.rgb, 0.13),
         '--mci-material-text': tone.text,
         '--mci-material-text-secondary': tone.secondary,
         '--mci-material-text-muted': tone.muted,
@@ -126,30 +132,37 @@ export function buildThemeMaterialPalette(options = {}) {
         '--mci-material-control-edge': tone.controlEdge,
         '--mci-material-control-border': tone.controlBorder,
         '--mci-material-focus': tone.focus,
-        '--mci-material-accent': readableAccent(accent, mode),
+        '--mci-material-accent': readableAccent(accent, mode, Math.min(alpha, overlayAlpha, floatingAlpha)),
+        // 语义色作为小字前景也必须配对；不能把Solid的亮蓝/浅绿直接放在透色玻璃上。
+        ...Object.fromEntries(Object.entries({ primary: accent, info: '#2196F3', success: '#16834A', warning: '#A46312', danger: '#B4233D' })
+            .map(([name, value]) => [`--mci-material-tone-${name}`, readableAccent(value, mode, Math.min(alpha, overlayAlpha, floatingAlpha))])),
         ...primaryPair(accent, mode),
         '--mci-material-veil': rgba(tone.rgb, VEIL_ALPHA[mode]),
-        // 仅壁纸层消减艳色污染，不给文字/图标/业务图片套滤镜，保留透明玻璃后的纹理。
-        '--mci-material-wallpaper-saturation': '0.38',
-        '--mci-material-depth-shadow': mode === 'dark' ? '0 16px 44px rgba(0, 0, 0, 0.32)' : '0 12px 36px rgba(15, 23, 42, 0.16)',
-        // 弹层下方还可能有白字/深字业务内容；单独轻调理其模糊结果，不改变整页壁纸veil。
-        '--mci-material-modal-veil': rgba(tone.rgb, 0.18),
+        '--mci-material-wallpaper-saturation': '1',
+        '--mci-material-sheen': sheenFor(mode),
+        '--mci-material-sheen-alpha': String(SHEEN_ALPHA[mode]),
+        '--mci-material-depth-shadow': depth,
+        '--mci-material-panel-shadow': `inset 0 1px 0 rgba(255, 255, 255, ${mode === 'dark' ? 0.07 : 0.12}), inset 0 -1px 0 rgba(0, 0, 0, 0.08), ${depth}`,
+        // 遮罩只表达前后层级，不在包含窗口的祖先上模糊或再铺大块白雾。
+        '--mci-material-modal-veil': 'rgba(0, 0, 0, 0.16)',
         // 浮层没有全屏遮罩，后方可能正好是业务白字或黑字；独立局部调理保证最差背景可读。
-        '--mci-material-floating-surface': rgba(tone.rgb, preset.floatingAlpha),
+        '--mci-material-floating-surface': rgba(tone.rgb, floatingAlpha),
         '--mci-material-blur': `${preset.blur}px`,
         '--mci-material-saturation': String(preset.saturation),
         // 用户选择细暗边。装饰线不承担控件识别职责，亦不能把功能边界降为这条低对比线。
         '--mci-material-edge': material === 'Liquid' ? 'inset 0 1px 0 rgba(0, 0, 0, 0.08)' : 'none',
         '--mci-material-fallback-surface': tone.fallback,
-        '--mci-material-menu-surface': rgba(menuTone.rgb, menuAlpha(preset.alpha)),
-        '--mci-material-menu-hover': rgba(menuTone.rgb, menuAlpha(Math.min(0.24, preset.alpha + 0.04))),
-        '--mci-material-menu-active': rgba(menuTone.rgb, menuAlpha(Math.min(0.28, preset.alpha + 0.10))),
+        '--mci-material-menu-surface': rgba(menuTone.rgb, menuAlpha),
+        '--mci-material-menu-sheen': sheenFor(menuMode),
+        '--mci-material-menu-sheen-alpha': String(SHEEN_ALPHA[menuMode]),
+        '--mci-material-menu-hover': rgba(menuTone.rgb, 0.08),
+        '--mci-material-menu-active': rgba(menuTone.rgb, 0.14),
         '--mci-material-menu-text': menuTone.text,
         '--mci-material-menu-text-secondary': menuTone.secondary,
         '--mci-material-menu-control': rgba(menuTone.rgb, 0.08),
         '--mci-material-menu-control-border': menuTone.controlBorder,
         '--mci-material-menu-focus': menuTone.focus,
-        '--mci-material-menu-accent': readableAccent(accent, menuMode),
+        '--mci-material-menu-accent': readableAccent(accent, menuMode, menuAlpha),
         '--mci-material-menu-solid': menuTone.menuSolid
     };
 }
@@ -171,27 +184,29 @@ const wallpaperCases = () => [
 ];
 
 /**
- * 只读数学审计，不是浏览器截图回执。覆盖裸画布、两层上限、控制项、hover及显式菜单字色；
- * 只对壁纸/背景进行saturate，文字始终不受父容器opacity/filter影响。
+ * 只读数学审计，不是浏览器截图回执。canvas指真实workspace可读外壳而非裸壁纸；
+ * 独立外壳只采样一次，子层不重复滤镜或高光，文字不受父容器opacity/filter影响。
  */
 export function getThemeMaterialWorstCaseModel(options = {}) {
     const normalized = normalizeOptions(options), palette = buildThemeMaterialPalette(options);
     if (!normalized.material) return { applicable: false, material: 'Solid' };
-    const veil = parseColor(palette['--mci-material-veil']);
     const surface = parseColor(palette['--mci-material-surface']);
     const control = parseColor(palette['--mci-material-control']);
     const hover = parseColor(palette['--mci-material-row-hover']);
     const saturation = Number(palette['--mci-material-saturation']);
     const paths = {
-        canvas: [], surface: [surface], nestedSurface: [surface, surface],
+        canvas: [surface], surface: [surface], nestedSurface: [surface, control],
         control: [surface, control], rowHover: [surface, hover],
         overlay: [parseColor(palette['--mci-material-overlay'])]
     };
     const result = {};
     for (const [name, layers] of Object.entries(paths)) {
-        const backgrounds = wallpaperCases().map(wallpaper => layers.reduce((bg, layer) => over(layer.color, layer.alpha, saturate(bg, saturation)), over(veil.color, veil.alpha, wallpaper)));
+        const backgrounds = wallpaperCases().flatMap(wallpaper => [0, SHEEN_ALPHA[normalized.mode]].map(sheen => {
+            const base = over(layers[0].color, layers[0].alpha, saturate(wallpaper, saturation));
+            return layers.slice(1).reduce((bg, layer) => over(layer.color, layer.alpha, bg), over([255, 255, 255], sheen, base));
+        }));
         result[name] = {
-            transmission: (1 - veil.alpha) * layers.reduce((value, layer) => value * (1 - layer.alpha), 1),
+            transmission: layers.reduce((value, layer) => value * (1 - layer.alpha), 1) * (1 - SHEEN_ALPHA[normalized.mode]),
             text: Object.fromEntries(['text', 'text-secondary', 'text-muted', 'accent'].map(key => [key, Math.min(...backgrounds.map(background => contrast(rgb(palette[`--mci-material-${key}`]), background)))])),
             controlBorder: Math.min(...backgrounds.map(background => contrast(rgb(palette['--mci-material-control-border']), background))),
             focus: Math.min(...backgrounds.map(background => contrast(rgb(palette['--mci-material-focus']), background)))
@@ -199,10 +214,14 @@ export function getThemeMaterialWorstCaseModel(options = {}) {
     }
     result.menu = {};
     for (const key of ['surface', 'hover', 'active']) {
-        const color = parseColor(palette[`--mci-material-menu-${key}`]);
-        const backgrounds = wallpaperCases().map(wallpaper => over(color.color, color.alpha, saturate(over(veil.color, veil.alpha, wallpaper), saturation)));
+        const base = parseColor(palette['--mci-material-menu-surface']);
+        const state = key === 'surface' ? null : parseColor(palette[`--mci-material-menu-${key}`]);
+        const backgrounds = wallpaperCases().flatMap(wallpaper => [0, SHEEN_ALPHA[normalized.menuMode]].map(sheen => {
+            const behind = over([255, 255, 255], sheen, over(base.color, base.alpha, saturate(wallpaper, saturation)));
+            return state ? over(state.color, state.alpha, behind) : behind;
+        }));
         result.menu[key] = {
-            transmission: (1 - veil.alpha) * (1 - color.alpha),
+            transmission: (1 - base.alpha) * (1 - (state?.alpha || 0)) * (1 - SHEEN_ALPHA[normalized.menuMode]),
             text: Math.min(...backgrounds.map(background => contrast(rgb(palette['--mci-material-menu-text']), background))),
             secondary: Math.min(...backgrounds.map(background => contrast(rgb(palette['--mci-material-menu-text-secondary']), background))),
             accent: Math.min(...backgrounds.map(background => contrast(rgb(palette['--mci-material-menu-accent']), background))),
@@ -214,7 +233,7 @@ export function getThemeMaterialWorstCaseModel(options = {}) {
     for (const key of ['bg', 'hover']) {
         const layer = parseColor(palette[`--mci-material-primary-${key}`]);
         const buttonBackgrounds = Object.values(paths).flatMap(layers => wallpaperCases().map(wallpaper => {
-            const background = layers.reduce((bg, item) => over(item.color, item.alpha, saturate(bg, saturation)), over(veil.color, veil.alpha, wallpaper));
+            const background = layers.reduce((bg, item, index) => over(item.color, item.alpha, index === 0 ? saturate(bg, saturation) : bg), wallpaper);
             return over(layer.color, layer.alpha, background);
         }));
         result.primary[key] = { text: Math.min(...buttonBackgrounds.map(background => contrast(rgb(palette['--mci-material-primary-text']), background))) };

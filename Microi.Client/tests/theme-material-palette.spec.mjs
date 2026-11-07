@@ -43,9 +43,16 @@ const brands = ['#409EFF', '#FFFFFF', '#000000', '#B51220', '#16A34A'];
 const preferences = ['Auto', 'Light', 'Dark'];
 
 function backgrounds(palette, paths) {
-    const veil = color(palette['--mci-material-veil']);
     const amount = Number(palette['--mci-material-saturation']);
-    return walls.map(wall => paths.reduce((bg, key) => compose(color(palette[`--mci-material-${key}`]), saturation(bg, amount)), compose(veil, wall)));
+    if (!paths.length) return walls;
+    // 独立外壳只滤一次；高光最弱/最强端点均验算，内层hover/控制项不再处理背景。
+    const sheenKey = paths[0].startsWith('menu-') ? '--mci-material-menu-sheen-alpha' : '--mci-material-sheen-alpha';
+    return walls.flatMap(wall => [0, Number(palette[sheenKey])].map(sheen => {
+        let result = compose(color(palette[`--mci-material-${paths[0]}`]), saturation(wall, amount));
+        result = compose({ rgb: [255, 255, 255], alpha: sheen }, result);
+        for (const key of paths.slice(1)) result = compose(color(palette[`--mci-material-${key}`]), result);
+        return result;
+    }));
 }
 
 test('纯函数不依赖DOM且不修改输入，Solid/System/未知材质返回空映射供宿主完整恢复', () => {
@@ -62,31 +69,31 @@ test('纯函数不依赖DOM且不修改输入，Solid/System/未知材质返回�
     for (const accent of ['rgba(0,0,0,0)', 'url(https://example.invalid)', '<style>', '#12', { color: 'red' }]) assert.deepEqual(buildThemeMaterialPalette({ material: 'Glass', accent }), buildThemeMaterialPalette({ material: 'Glass' }));
 });
 
-test('表面8/14/10%且透底预算有效，裸画布到两个着色祖先均不靠0.94近实色逃避', () => {
+test('不再用全屏雾化换对比：一层可读外壳与轻控制项同时满足透射预算', () => {
     for (const mode of modes) for (const material of materials) {
         const palette = buildThemeMaterialPalette({ mode, material });
         const veil = color(palette['--mci-material-veil']), surface = color(palette['--mci-material-surface']);
-        assert.equal(surface.alpha, { Glass: 0.08, Frosted: 0.14, Liquid: 0.10 }[material]);
-        // 页面继续低alpha；悬浮窗口会遮住任意业务正文，拥有独立隔离预算。
-        for (const key of ['surface', 'control', 'row-hover', 'menu-surface', 'menu-hover', 'menu-active']) {
+        assert.equal(veil.alpha, 0, '裸壁纸不承担正文底色');
+        assert.ok(surface.alpha >= .45 && surface.alpha <= .65);
+        for (const key of ['control', 'row-hover', 'menu-hover', 'menu-active']) {
             const rgba = color(palette[`--mci-material-${key}`]);
             assert.ok(rgba.alpha <= 0.30, `${mode}/${material}/${key}不再是低alpha表面`);
             assert.ok(rgba.rgb.every(value => value === (mode === 'dark' ? 0 : 255)), '表面应中性而非主题蓝大块');
         }
         assert.ok((1 - veil.alpha) * (1 - surface.alpha) >= THEME_MATERIAL_LAYER_BUDGET.minimumPrimaryWallpaperTransmission);
-        for (const inner of ['surface', 'control', 'row-hover']) assert.ok((1 - veil.alpha) * (1 - surface.alpha) * (1 - color(palette[`--mci-material-${inner}`]).alpha) >= THEME_MATERIAL_LAYER_BUDGET.minimumNestedControlTransmission);
+        for (const inner of ['control', 'row-hover']) assert.ok((1 - surface.alpha) * (1 - color(palette[`--mci-material-${inner}`]).alpha) >= THEME_MATERIAL_LAYER_BUDGET.minimumNestedControlTransmission);
     }
     assert.equal(THEME_MATERIAL_PRESETS.Frosted.blur > THEME_MATERIAL_PRESETS.Glass.blur, true);
     assert.equal(THEME_MATERIAL_LAYER_BUDGET.maxTintedSurfaceAncestors, 2);
 });
 
-test('472种极端灰阶/彩色壁纸：裸画布、浮层、两层控制项与hover所有正文灰字至少4.5，冷灰功能边界及focus至少3', () => {
+test('472种极端灰阶/彩色壁纸：workspace外壳、浮层、内层控制项与hover所有正文至少4.5，功能边界及focus至少3', () => {
     assert.equal(walls.length, 472);
     for (const mode of modes) for (const material of materials) for (const accent of brands) {
         const palette = buildThemeMaterialPalette({ mode, material, accent });
-        for (const path of [[], ['surface'], ['surface', 'surface'], ['surface', 'control'], ['surface', 'row-hover'], ['overlay']]) {
+        for (const path of [['surface'], ['surface', 'control'], ['surface', 'row-hover'], ['overlay']]) {
             const surfaces = backgrounds(palette, path);
-            for (const key of ['text', 'text-secondary', 'text-muted', 'accent']) {
+            for (const key of ['text', 'text-secondary', 'text-muted', 'accent', 'tone-primary', 'tone-info', 'tone-success', 'tone-warning', 'tone-danger']) {
                 const text = color(palette[`--mci-material-${key}`]).rgb;
                 const worst = Math.min(...surfaces.map(bg => ratio(text, bg)));
                 assert.ok(worst >= 4.5, `${mode}/${material}/${accent}/${path}/${key}=${worst}`);
@@ -100,17 +107,16 @@ test('472种极端灰阶/彩色壁纸：裸画布、浮层、两层控制项与h
     }
 });
 
-test('显式菜单Light/Dark通过菜单局部中性调理配对，Auto仍通透；hover/active/局部控件和五种品牌强调均可读', () => {
+test('显式菜单Light/Dark只由菜单外壳配对，hover/active不再重复叠完整玻璃；五种品牌均可读', () => {
     for (const mode of modes) for (const material of materials) for (const menuTextColor of preferences) for (const accent of brands) {
         const palette = buildThemeMaterialPalette({ mode, material, menuTextColor, accent });
         const surface = color(palette['--mci-material-menu-surface']);
-        const inverse = (mode === 'light' && menuTextColor === 'Light') || (mode === 'dark' && menuTextColor === 'Dark');
-        assert.equal(surface.alpha > 0.30, inverse);
+        assert.ok(surface.alpha >= .45 && surface.alpha <= .65);
         assert.ok(surface.alpha < 0.75, '显式字色也不能退回0.94菜单伪玻璃');
         if (menuTextColor === 'Light') assert.ok(relativeLuminance(color(palette['--mci-material-menu-text']).rgb) > 0.9);
         if (menuTextColor === 'Dark') assert.ok(relativeLuminance(color(palette['--mci-material-menu-text']).rgb) < 0.02);
         for (const state of ['surface', 'hover', 'active']) {
-            const surfaces = backgrounds(palette, [`menu-${state}`]);
+            const surfaces = backgrounds(palette, state === 'surface' ? ['menu-surface'] : ['menu-surface', `menu-${state}`]);
             // 菜单控件只添加8%同调表面，不重复叠菜单局部conditioner。
             const controlled = surfaces.map(bg => compose(color(palette['--mci-material-menu-control']), bg));
             for (const bg of [...surfaces, ...controlled]) {
@@ -197,7 +203,7 @@ test('无全屏遮罩的浮层保护任意业务底景，不能把下方白字/�
                 assert.ok(ratio(color(palette[`--mci-material-${key}`]).rgb, background) >= 4.5, `${material}/${mode}/${key}/${behind}`);
             }
         }
-        const oldSurface = color(palette['--mci-material-surface']);
+        const oldSurface = { rgb: mode === 'dark' ? [0, 0, 0] : [255, 255, 255], alpha: .08 };
         const oppositeBusinessInk = mode === 'dark' ? [255, 255, 255] : [0, 0, 0];
         assert.ok(ratio(color(palette['--mci-material-text']).rgb, compose(oldSurface, oppositeBusinessInk)) < 4.5);
     }
