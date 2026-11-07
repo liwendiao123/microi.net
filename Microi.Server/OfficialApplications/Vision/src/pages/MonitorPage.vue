@@ -752,7 +752,16 @@ function behaviorMetric(kind:string){
   if(!known.length)return {value:'待判断',detail:`原帧 ${stamp} · 细节不足`,count:0}
   return {value:positive?kind==='helmet'?`${positive}人疑似未戴`:`${positive}人疑似`:kind==='helmet'?'疑似已戴':'本帧未发现',detail:`原帧 ${stamp} · 候选待复核${known.length<rows.length?' · 部分未知':''}${reviewBusy.value?' · 更新中':''}`,count:positive}
 }
-function personLabel(person:any){const hat=person.helmetCandidate,suffix=hat?` · ${hat.state==='NoHelmet'?'疑似未戴帽':'疑似已戴帽'} ${(hat.score*100).toFixed(0)}%`:'';if(person.nativeDisplayOnly)return '人员'+suffix;if(person.trackingOnly)return '目标 '+String(person.id).slice(0,6)+suffix;const name=person.gallerySubjectName||person.subjectName||('未命名人员 '+String(person.id||'').replace(/^T/,''));return name+(person.phoneUse===true?' · 疑似手机':person.helmet===false?' · 疑似未戴帽':'')}
+function personLabel(person:any){
+ const hat=person.helmetCandidate
+ // 候选对象存在不代表已判断；只按明确状态及合法数值显示结论，Unknown与坏分数保留未知。
+ const knownHat=hat&&['Helmet','NoHelmet'].includes(hat.state)&&typeof hat.score==='number'&&Number.isFinite(hat.score)&&hat.score>=0&&hat.score<=1
+ const suffix=knownHat?` · ${hat.state==='NoHelmet'?'疑似未戴帽':'疑似已戴帽'} ${(hat.score*100).toFixed(0)}%`:''
+ if(person.nativeDisplayOnly)return '人员'+suffix
+ if(person.trackingOnly)return '目标 '+String(person.id).slice(0,6)+suffix
+ const name=person.gallerySubjectName||person.subjectName||('未命名人员 '+String(person.id||'').replace(/^T/,''))
+ return name+(person.phoneUse===true?' · 疑似手机':person.helmet===false?' · 疑似未戴帽':'')
+}
 function labelPosition(box:any){const scale=labelScale.value;return {x:Math.max(5*scale,Math.min(box.x*svgSize.value.w,svgSize.value.w-190*scale)),y:Math.max(36*scale,box.y*svgSize.value.h-27*scale)}}
 function cornerPath(box:any){const x=box.x*svgSize.value.w,y=box.y*svgSize.value.h,w=box.w*svgSize.value.w,h=box.h*svgSize.value.h,a=Math.min(12*labelScale.value,w*.35,h*.25);return `M${x},${y+a}v${-a}h${a} M${x+w-a},${y}h${a}v${a} M${x+w},${y+h-a}v${a}h${-a} M${x+a},${y+h}h${-a}v${-a}`}
 function resetLocal(){samplingState.value='Idle';clearVisual();frameCapture.reset();captureBudget.reset();latestBehavior.value=null;reviewError.value='';sceneMoving.value=false;serverFrameValid.value=false}

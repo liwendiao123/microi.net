@@ -115,6 +115,49 @@ test('public face-only observations draw real face boxes but do not become body 
  }finally{p.close();await flush()}
 });
 
+test('public Unknown or missing helmet evidence never becomes a positive or negative person label',()=>{
+ const {p}=publicPage();
+ try{
+  for(const helmetCandidate of [{state:'Unknown',score:0},undefined]){
+   p.state.publicFrame.value={result:{valid:true,people:[{id:'a'.repeat(20),trackId:'a'.repeat(20),box:{x:.1,y:.1,w:.2,h:.6},helmetCandidate}],tracking:{personCountKnown:true}}};
+   const people=p.state.visiblePeople.value;assert.equal(people.length,1);assert.deepEqual({...people[0].helmetCandidate},{...helmetCandidate});
+   const label=p.state.personLabel(people[0]);assert.equal(label,'目标 aaaaaa');assert(!/疑似(?:已|未)戴帽|%/.test(label));
+   assert.equal(p.state.behaviorMetric('helmet').value,'待判断');
+  }
+ }finally{p.close()}
+});
+
+test('only explicit Helmet and NoHelmet with bounded numeric scores add a candidate label',()=>{
+ const p=page();
+ try{
+  for(const [state,score,text] of [['Helmet',.747,'疑似已戴帽 75%'],['NoHelmet',.889,'疑似未戴帽 89%'],['Helmet',0,'疑似已戴帽 0%'],['NoHelmet',1,'疑似未戴帽 100%']]){
+   assert.equal(p.state.personLabel({nativeDisplayOnly:true,helmetCandidate:{state,score}}),'人员 · '+text);
+   assert.equal(p.state.personLabel({id:'b'.repeat(20),trackingOnly:true,helmetCandidate:{state,score}}),'目标 bbbbbb · '+text);
+  }
+ }finally{p.close()}
+});
+
+test('unknown states and absent malformed or nonfinite helmet scores cannot produce a signed conclusion',()=>{
+ const p=page();
+ try{
+  const invalid=[{state:'Unknown',score:.9},{state:'Other',score:.9},{score:.9},...['Helmet','NoHelmet'].flatMap(state=>[undefined,null,NaN,Infinity,-Infinity,-.01,1.01,'0.9'].map(score=>({state,score})))];
+  for(const helmetCandidate of invalid){
+   assert.equal(p.state.personLabel({nativeDisplayOnly:true,helmetCandidate}),'人员');
+   assert.equal(p.state.personLabel({id:'c'.repeat(20),trackingOnly:true,helmetCandidate}),'目标 cccccc');
+  }
+ }finally{p.close()}
+});
+
+test('ordinary identity and legacy private phone or helmet labels retain their original meaning',()=>{
+ const p=page();
+ try{
+  assert.equal(p.state.personLabel({gallerySubjectName:'授权人员'}),'授权人员');
+  assert.equal(p.state.personLabel({subjectName:'授权人员',phoneUse:true,helmet:false}),'授权人员 · 疑似手机');
+  assert.equal(p.state.personLabel({subjectName:'授权人员',helmet:false}),'授权人员 · 疑似未戴帽');
+  assert.equal(p.state.personLabel({subjectName:'授权人员',helmetCandidate:{state:'Unknown',score:0}}),'授权人员');
+ }finally{p.close()}
+});
+
 test('page reuses mobile device detection and coarse pointer for the two-per-second JPEG capture floor',()=>{
  for(const [mobile,coarsePointer,expected] of [[true,false,500],[false,true,500],[false,false,200]]){
   let interval;const p=page({mobile,coarsePointer,trackingAdapter:options=>{interval=options.minimumCaptureIntervalMs;return {start(){},stop(){},close(){}};}});

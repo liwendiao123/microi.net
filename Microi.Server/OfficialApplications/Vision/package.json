@@ -1,7 +1,7 @@
 {
   "name": "microi-vision",
   "private": true,
-  "version": "1.9.21",
+  "version": "1.9.22",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
