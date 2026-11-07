@@ -1,5 +1,5 @@
 <template>
-  <mci-page-shell class="task-page" :style="mciTokenStyle" title="售后任务" subtitle="接单、服务与验收全流程" @back="goBack">
+  <mci-page-shell class="task-page" :style="mciTokenStyle" :title="taskSource ? '客户报修' : '售后任务'" subtitle="接单、服务与验收全流程" @back="goBack">
     <template #right>
       <view class="nav-scan" hover-class="nav-scan--pressed" @tap="scan"><image :src="xjyAssets.scan" mode="aspectFit" /></view>
     </template>
@@ -209,6 +209,8 @@ export default {
       pageSize: 15,
       keyword: '',
       customerId: '',
+      taskSource: '',
+      repairAssignedOnly: false,
       state: '',
       type: '',
       period: 'month',
@@ -294,6 +296,8 @@ export default {
     if (this.dateFields.some((item) => item.value === options.dateField)) this.dateField = options.dateField
     if (options.customerId) this.customerId = decodeURIComponent(options.customerId)
     if (options.state) this.state = decodeURIComponent(options.state)
+    this.taskSource = options.source === 'CustomerRepair' ? 'CustomerRepair' : ''
+    this.repairAssignedOnly = !!this.taskSource && options.repairScope !== 'all'
     const user = getUser() || {}
     this.currentUser = user
     this.focusTaskId = decodeURIComponent(options.focusTaskId || options.taskId || '')
@@ -307,6 +311,8 @@ export default {
       'task-list:v4',
       user.Id || user.Account || 'guest',
       this.customerId || 'all-customers',
+      this.taskSource || 'all-sources',
+      this.repairAssignedOnly ? 'repair-assigned' : 'repair-authorized',
       options.state ? `entry-state:${this.state}` : 'default-state',
       this.isCustomerAccount ? 'customer-scope' : `${this.scope}-scope`
     ]
@@ -438,6 +444,11 @@ export default {
     },
     buildTaskFilterWhere() {
       return [
+        ...(this.taskSource ? [{ Name: 'TaskSource', Type: '=', Value: this.taskSource }] : []),
+        ...(this.repairAssignedOnly ? [
+          { GroupStart: true, Name: 'ShouhouRYID', Type: '=', Value: this.currentUser.Id },
+          { AndOr: 'OR', Name: 'HouxuFZRID', Type: '=', Value: this.currentUser.Id, GroupEnd: true }
+        ] : []),
         ...buildListFilterWhere([this.cityFilterField], { Chengshi: this.city }, this.currentUser),
         ...buildListFilterWhere(this.taskFilterFields, this.filterValues, this.currentUser)
       ]
@@ -524,7 +535,8 @@ export default {
         this.typeCounts = summary.typeCounts
         this.stateCounts = states
         let periods = summary.periodCounts
-        if (!Object.keys(periods).length) periods = await loadTaskPeriodCounts(filters)
+        // 旧周期统计不接收任务来源；报修入口从同一授权列表计数，避免混入物联网和其它维修。
+        if (this.taskSource || !Object.keys(periods).length) periods = await loadTaskPeriodCounts(filters)
         if (requestId !== this.loadRequestId) return
         this.periodCounts = periods
       } catch (error) {}

@@ -89,10 +89,11 @@ function directory() {
   return db
 }
 
-function runAdd(db, overrides = {}, relations = {}) {
+// 默认使用平台实际新增动作，避免只模拟 Add 别名而漏掉线上初始化分支。
+function runAdd(db, overrides = {}, relations = {}, action = 'Insert') {
   const form = { TenantId: 'tenant', HouxuFZRID: 'manual', HouxuFZR: '伪造', HouxuFZRDH: '伪造', ...overrides }
   let queryCount = 0
-  const result = submit({ FormSubmitAction: 'Add', Form: form,
+  const result = submit({ FormSubmitAction: action, Form: form,
     Action: { GetDateTimeNow: () => '2026-10-27 16:30:00' },
     DbTrans: { FromSql(sql) {
       assert.ok(sql.includes(supportEligibilitySql), '保存与候选应使用相同的权限条件')
@@ -109,6 +110,30 @@ function runAdd(db, overrides = {}, relations = {}) {
     } }
   })
   return { form, result, queryCount }
+}
+
+for (const action of ['Insert', 'Add']) {
+  test(`${action}: 故障接单创建维修任务时立即保存合同客服、姓名、电话及客户联系信息`, () => {
+    const db = directory()
+    try {
+      const { form, result } = runAdd(db, {
+        HouxuFZRID: '', HouxuFZR: '', HouxuFZRDH: '',
+        DingdanID: 'contract', KehuID: 'customer',
+        Leixing: '维修', LeixingZ: 4, Zhuangtai: '待服务', ZhuangtaiZ: 2
+      }, {
+        Diy_Dingdan: { TenantId: 'tenant', ZhaunshuKFID: 'order' },
+        Diy_Kehu: { TenantId: 'tenant', ZhuanshuKFID: 'customer', LianxiR: '客户联系人', LianxiDH: 'customer-phone' }
+      }, action)
+      assert.equal(result, undefined)
+      assert.equal(form.HouxuFZRID, 'order')
+      assert.equal(form.HouxuFZR, '同名')
+      assert.equal(form.HouxuFZRDH, 'phone-o')
+      assert.equal(form.HouxuFPLY, '合同订单专属客服')
+      assert.equal(form.KehuLXRR, '客户联系人')
+      assert.equal(form.KehuDH, 'customer-phone')
+      assert.equal(form.ZhuangtaiZ, 2, '初始化责任人不得推进任务状态')
+    } finally { db.close() }
+  })
 }
 
 test('SQL 与服务人员一样只返回 Id/Name/Phone、按姓名搜索，保留客服资格限制和分页上限', () => {

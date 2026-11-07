@@ -131,7 +131,7 @@
 								readonly compact />
 						</view>
 						<view class="field-row"
-							:class="{ 'field-row--map': tenantDetailFieldPresentation(field).type === 'map' }"
+							:class="{ 'field-row--map': tenantDetailFieldPresentation(field).type === 'map', 'field-row--contact': !!field.contactPhone }"
 							v-for="field in section.fields" :key="`${section.key}:${field.name}`">
 							<view class="field-label">
 								<text>{{ field.label }}</text>
@@ -142,7 +142,7 @@
 								</view>
 							</view>
 							<view class="field-value-wrap"
-								:class="{ 'field-value-wrap--scroll': isScrollableDetailField(field) }">
+								:class="{ 'field-value-wrap--scroll': isScrollableDetailField(field), 'field-value-wrap--contact': !!field.contactPhone }">
 								<view v-if="tenantDetailFieldPresentation(field).type === 'map'"
 									class="detail-field-map">
 									<map
@@ -174,6 +174,7 @@
 								<rich-text v-else-if="isFieldRich(field)" class="field-value field-value--rich"
 									:nodes="fieldRichHtml(field)" />
 								<text v-else class="field-value">{{ displayField(field) }}</text>
+								<mci-detail-contact-phone v-if="field.contactPhone" :contact="field.contactPhone" @dial="callPhone" />
 								<view v-if="field.format === 'phone' && detail[field.name]" class="inline-action"
 									@tap="callPhone(detail[field.name])">拨打</view>
 							</view>
@@ -400,6 +401,7 @@
 
 <script>
 import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { composeDetailPhoneRows } from '@/platform/detail-contact-phone.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 	import {
@@ -1521,7 +1523,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					const controlFields = this.key === 'devices' ? deviceControlFields({ fields: group.fields || [] }, this.currentUser, this.activeFormTabKey) : []
 					const joinTabs = this.activeRelatedTabs.filter(item => item.type === 'join' && item.field.layoutGroupKey === group.key)
 					const joinTableTabs = this.activeRelatedTabs.filter(item => item.type === 'joinTable' && item.field.layoutGroupKey === group.key)
-					const rows = (group.fields || []).filter((field) => {
+					const visibleRows = (group.fields || []).filter((field) => {
 						// 远程动作和静态反馈由原生控制卡片承接，避免再渲染成无值字段。
 						if (this.key === 'devices' && isDeviceControlField(field)) return false
 						// 客户详情保留折叠分组；分隔线不是数据字段，不能渲染成“标题 -”。
@@ -1537,6 +1539,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 						!this.isTenantMapCoordinateHelper(field) &&
 						this.tenantDetailFieldPresentation(field).visible !== false
 					)
+					const rows = composeDetailPhoneRows(visibleRows, this.viewManifest?.MobileDetail?.PhoneBindings || [], this.detail)
 					return {
 						title: group.name || '',
 						fields: rows,
@@ -2231,6 +2234,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 						this.menuId = manifest.Module?.Id || menuId
 					} else {
 						this.menuId = menuId
+						// 仅清理本扩展产生的缓存；关闭组合且没有自定义视图时，下次刷新必须恢复原电话行。
+						if (this.viewManifest?.MobileDetail) this.viewManifest = null
 					}
 				} catch (error) {
 					// 客户权限解析失败时必须失败关闭，不能继续使用上一次缓存的 menuId。
@@ -3576,6 +3581,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		border-bottom: none;
 	}
 
+	/* 只调整显式组合的详情行，原字段动作/原生只读组件仍由现有渲染器负责。 */
+	.field-row--contact { grid-template-columns: 152rpx minmax(0, 1fr); align-items: center; min-height: 52px; padding: 4px 0; }
+	.field-value-wrap--contact { align-items: center; flex-wrap: wrap; gap: 0 6px; }
+	.field-value-wrap--contact .field-value--native { width: auto; max-width: 100%; flex: 0 1 auto; }
+
 	.field-row--map {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 12rpx;
@@ -3647,10 +3657,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 
 	.field-value-wrap {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: flex-end;
 		min-width: 0;
-		gap: 14rpx;
+		gap: 30rpx;
 	}
 
 	/* zhy：跟进记录等长文本在详情字段区超过 11 行后可触摸滚动。 */

@@ -157,6 +157,8 @@ export default {
       authInitialized: false,
       authInitializing: false,
       submitting: false,
+      repairRequestId: '',
+      repairRequestPayload: '',
       error: '',
       form: { contact: '', phone: '', region: [], address: '', types: [], otherType: '', reason: '', images: '', videos: '' },
       uncommittedFileContext: UNCOMMITTED_PRIVATE_FILE_CONTEXT
@@ -343,7 +345,7 @@ export default {
           catch (error) { this.clearDevice(); throw error }
         }
         const user = getUser() || {}
-        const result = await callApiEngine('shenqing_shouhou', {
+        const payload = {
           KehuSBID: this.deviceId,
           AnzhuangLXR: this.form.contact.trim(),
           AnzhuangLXRDH: this.form.phone.trim(),
@@ -358,8 +360,23 @@ export default {
           TenantId: this.device.TenantId || this.customer.TenantId || user.TenantId || '',
           Shipin: this.form.videos || '[]',
           KehuGLZH: this.customer.KehuGLZH || this.device.KehuGLZH || ''
-        })
-        if (!result || Number(result.Code) !== 1) throw new Error((result && result.Msg) || '报修提交失败')
+        }
+        // 网络重试复用请求号；用户修改内容后视为新的提交，服务端仍负责并发和载荷核验。
+        const payloadText = JSON.stringify(payload)
+        if (!this.repairRequestId || this.repairRequestPayload !== payloadText) {
+          this.repairRequestId = `repair-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+          this.repairRequestPayload = payloadText
+        }
+        const result = await callApiEngine('shenqing_shouhou', { ...payload, RequestId: this.repairRequestId })
+        if (!result || Number(result.Code) !== 1) {
+          const existingId = result?.Data?.ExistingTaskId
+          if (existingId) {
+            uni.showToast({ title: result.Msg || '已有维修任务，请在任务中补充问题', icon: 'none' })
+            setTimeout(() => uni.redirectTo({ url: `/pages/task/detail?id=${encodeURIComponent(existingId)}` }), 900)
+            return
+          }
+          throw new Error((result && result.Msg) || '报修提交失败')
+        }
         const taskId = String(result.Data && (result.Data.TaskId || result.Data.Id) || '').trim()
         const targetUrl = taskId
           ? `/pages/task/list?scope=all&focusTaskId=${encodeURIComponent(taskId)}`

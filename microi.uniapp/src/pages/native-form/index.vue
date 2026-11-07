@@ -136,7 +136,15 @@
 							:permission-menu-id="visitTargetQueryScope === 'checkin' ? menuId : ''" @update:target-type="updateCheckinTargetType"
 							@update:target-name="updateCheckinTargetName" @update:target-id="updateCheckinTargetId"
 							@select="selectVisitTarget"
-							@open-change="handleVisitTargetOpen(field, $event)" />
+							@open-change="handleVisitTargetOpen(field, $event)">
+							<template #target-label-actions>
+								<view v-for="item in visitTargetLabelActions" :key="item.action.key" class="tenant-field-label-action"
+									:class="{ 'tenant-field-label-action--disabled': item.action.disabled }"
+									hover-class="tenant-field-action--pressed" @tap.stop="runTenantFieldAction(item.field, item.action)">
+									<text>{{ item.action.label }}</text>
+								</view>
+							</template>
+						</mci-visit-target-fields>
 						<template v-else-if="tenantFieldPresentation(field).type !== 'visit-target-member'">
 							<!-- 租户仅声明目标字段，平台负责将选择入口内嵌到字段之前并保留授权上下文。 -->
 							<mci-table-selector v-for="relatedTab in openTableRelatedBeforeField(field)" :key="relatedTab.key"
@@ -560,6 +568,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return String((isFollowup ? this.form.KehuMC : this.form.BaifangDX) || '')
 			},
 			checkinTargetId() { return String(this.form.KehuID || '') },
+			visitTargetLabelActions() {
+				// 组合控件中的目标字段仍复用租户声明，不把客户业务规则写进通用控件。
+				return (this.definition?.fields || []).filter(field => this.tenantFieldPresentation(field).type === 'visit-target-member')
+					.flatMap(field => this.tenantLabelFieldActions(field).map(action => ({ field, action })))
+			},
 			visitTargetQueryScope() {
 				return String(this.tableName || '').toLowerCase() === 'diy_location' ? 'checkin' : 'module'
 			},
