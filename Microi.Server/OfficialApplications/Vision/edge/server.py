@@ -367,9 +367,12 @@ def tile_detection_is_complete(detection,x,y,size,width,height):
                 (x+size<width and box['x']+box['w']>=1-margin) or
                 (y+size<height and box['y']+box['h']>=1-margin))
 
-def infer_image(encoded):
+def infer_image_steps(encoded):
+    """逐步执行同一帧计划；调用方必须在同一共享锁内由工作线程推进。"""
     image=decode_image(encoded);h,w=image.shape[:2]
+    yield None  # 解码也在池中执行，不能在事件循环上做大图解码。
     result=infer_pixels(image)
+    yield None
     # 车间宽景中的人物只占几十像素；重叠分块保留小目标细节，再在原图坐标统一NMS。
     if w>=1280:
         size=min(960,h,w)
@@ -381,6 +384,7 @@ def infer_image(encoded):
                     if not tile_detection_is_complete(detection,x,y,size,w,h):continue
                     box=detection['box'];box.update(x=(x+box['x']*size)/w,y=(y+box['y']*size)/h,w=box['w']*size/w,h=box['h']*size/h)
                     result['detections'].append(detection)
+                yield None  # 本次原生推理完成后才交锁，不改变分块顺序或合并输入。
     merged=[]
     for label in ('person','cell phone'):
         group=[d for d in result['detections'] if d['label']==label]
@@ -397,6 +401,16 @@ def infer_image(encoded):
     valid=bool(usable and not partial)
     result.update(detections=merged if usable else [],width=w,height=h,tiled=w>=1280,valid=valid,quality='PartialBody' if usable and partial else 'Usable' if usable else 'Unusable',model=detection_model(),nodeVersion=NODE_VERSION,faceModel=FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None)
     return result
+
+def infer_image(encoded):
+    # 同步调用者仍在原有整帧锁内跑完相同计划；不更换任何输入、阈值或模型。
+    steps=infer_image_steps(encoded)
+    try:
+        while True:next(steps)
+    except StopIteration as completed:
+        return completed.value
+    finally:
+        steps.close()
 
 def infer_pixels(image):
     if CONFIG.get('detector_key')==rfdetr.MODEL_KEY:
@@ -602,7 +616,7 @@ async def node_lifespan(app):
     BEHAVIOR_JOBS=BehaviorJobs(CONFIG,CONFIG['data']/'behavior-jobs.sqlite',behavior,REVIEW_FRAMES,review_lock=REVIEW_LOCK)
     await BEHAVIOR_JOBS.start()
     CURRENT_BEHAVIOR=CurrentBehavior(CONFIG,BEHAVIOR_JOBS,REVIEW_FRAMES)
-    TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable))
+    TIMELINE_SERVICE=TimelineService(CONFIG,infer_image,INFER_LOCK,POOL,detection_model,NODE_VERSION,behavior_jobs=lambda:BEHAVIOR_JOBS,faces=TimelineFaces(extract_faces,timeline_backend,CaptureArchiveUnavailable),infer_steps=infer_image_steps)
     await TIMELINE_SERVICE.jobs.start()
     relay_task=None
     if CONFIG.get('relay_credential'):

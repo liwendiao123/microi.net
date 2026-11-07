@@ -189,6 +189,8 @@ V9在有效人体KCF提案的原外观失败后、LK前，有限检查xywh各{-2
 
 服务器2轻量行为profile固定InternVL3-1B alias及原生manifest摘要，只允许CPU/candidate；1024 context、32 batch、2线程、128输出token、keep_alive=0。不得由请求覆盖模型/options，alias或digest漂移必须ModelNotReady。仅声明phoneUse/photographing，且同一人体原框内独立手机检测证据通过分数/尺寸门后才进入原生复核；无证据则Unknown并skip，不能把False或完成作业当语义通过，skip不计真实推理。helmet固定Unknown，由独立CPU专用模型承担。资源稳定、逐次ps.models严格空列表、平台同PTS签名链和每能力独立90%分别验收；8图加两次重复不增加独立样本。
 
+Timeline逐full/tile交接共享锁必须保原模型、逐步输入与调用顺序、阈值/NMS、末尾可变face锁及完整帧恰一次AcceptFrame；factory/next/close在工作线程执行，任意重复取消先native-drain再放锁，不能提交部分帧或饿死历史分析。旧同步入口仍整帧执行同一计划。调度本身不减少总NN量、不中断单ORT。390项回归与旧单图14RF两臂严格等价只是代码/模型证据；隔离2GiB预留不足而File=notRun不得计真实交锁通过。完整页面墙钟、File-only、逐NN耗时、120秒TTL/正式历史覆盖及90%分别记录；对照路径/外部负载不同不能把差额全归锁。测试临时目录须真满足原2GiB磁盘保护，不改生产门或断言换取通过。持久AST夹具用规范化结构与原文SHA并跨目标Python验证，不用版本相关默认ast.dump哈希冒充可移植。
+
 手机中继验收须走真实HTTPS API与本地节点出站轮询，覆盖512KiB上传校验/重复片/缺片/所有权、私有HLS票据/分段/到期、原分辨率取帧、内存复核、并发Control/Media通道和失效领取。普通请求不得注入ASGI身份，媒体票据不得跳读Detect作业而绕过生物特征清理。固定16槽以数据库Revision作CAS围栏，禁止将普通Redis SetIfNotExists当完整租约。旧FormEngine的_Cache为整数，传0；bigint毫秒期限在固定槽集合内比较，避免旧提供商筛选时转Int32。
 
 另覆盖分片上传断网→取消→名额释放→重新上传，以及合并后取消不删除转码输入。未知结果或浏览器消失时须有已授权录像库取消与闲置回收；不能让Receiving永久占住名额。临时复核帧到期须主动扫除，不能仅在下一次识别时惰性清理。

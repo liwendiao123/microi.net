@@ -17,7 +17,7 @@ from timeline_behavior import TimelineBehavior
 
 
 class TimelineService:
-    def __init__(self,config,infer,infer_lock,pool,model,version,*,platform_call=None,decoder=decode_via_bridge,transport=HttpsRangeTransport,behavior_jobs=lambda:None,faces=None):
+    def __init__(self,config,infer,infer_lock,pool,model,version,*,platform_call=None,decoder=decode_via_bridge,transport=HttpsRangeTransport,behavior_jobs=lambda:None,faces=None,infer_steps=None):
         self.config,self.infer,self.infer_lock,self.pool,self.model,self.version=config,infer,infer_lock,pool,model,version
         self.platform_call=platform_call or self._platform
         self.decoder,self.transport=decoder,transport
@@ -25,6 +25,7 @@ class TimelineService:
         self.submit_lock=asyncio.Lock()
         self.candidates=TimelineBehavior(behavior_jobs)
         self.faces=faces
+        self.infer_steps=infer_steps
 
     def signed(self,value,prefix=''):
         raw=json.dumps(value,ensure_ascii=False,separators=(',',':'),allow_nan=False)
@@ -98,6 +99,46 @@ class TimelineService:
             if future.done() and not future.cancelled():future.exception()
             raise
 
+    async def _infer_frame(self,encoded,cancelled):
+        if self.infer_steps is None:
+            # 未提供计划的旧调用者继续保持原来的整帧互斥与取消排空语义。
+            async with self.infer_lock:
+                if cancelled.is_set():raise asyncio.CancelledError()
+                return await self._blocking(lambda:self.infer(encoded),cancelled)
+        state={'steps':None}
+        def advance():
+            # 工厂及 next 均在池内：StopIteration 不可穿过 asyncio Future。
+            if state['steps'] is None:state['steps']=self.infer_steps(encoded)
+            try:
+                next(state['steps'])
+                return False,None
+            except StopIteration as completed:
+                return True,completed.value
+        async def close():
+            async with self.infer_lock:
+                await self._blocking(state['steps'].close,cancelled)
+        try:
+            while True:
+                async with self.infer_lock:
+                    if cancelled.is_set():raise asyncio.CancelledError()
+                    completed,result=await self._blocking(advance,cancelled)
+                if cancelled.is_set():raise asyncio.CancelledError()
+                if completed:return result
+        finally:
+            if state['steps'] is not None:
+                # next 已排空才关闭；清理等待锁时的重复取消不能丢掉图像释放。
+                closing=asyncio.create_task(close())
+                interrupted=False
+                try:
+                    while not closing.done():
+                        try:await asyncio.shield(closing)
+                        except asyncio.CancelledError:
+                            cancelled.set();interrupted=True
+                    closing.result()
+                finally:
+                    state.clear()
+                if interrupted:raise asyncio.CancelledError()
+
     async def _prepare(self,owner,obj,binding,requested,context,cancelled):
         if cancelled.is_set():raise asyncio.CancelledError()
         reader=context.get('reader')
@@ -107,10 +148,8 @@ class TimelineService:
         decoded=await self._blocking(lambda:self.decoder(imageio_ffmpeg.get_ffmpeg_exe(),reader,requested,close_reader=False),cancelled)
         if cancelled.is_set():raise asyncio.CancelledError()
         encoded=base64.b64encode(decoded['jpeg']).decode()
-        # 复用实时人员检测锁，不加载第二份模型；私有SFace只按后端授权策略另行提取。
-        async with self.infer_lock:
-            if cancelled.is_set():raise asyncio.CancelledError()
-            result=await self._blocking(lambda:self.infer(encoded),cancelled)
+        # 每一步仍复用原生互斥锁；整帧计划完成后才进入原有签名与正式接收路径。
+        result=await self._infer_frame(encoded,cancelled)
         if cancelled.is_set():raise asyncio.CancelledError()
         if result.get('model')!=binding['model']:raise TimelineError(502,'TimelineDetectorChanged')
         actual=round(decoded['time'],6)

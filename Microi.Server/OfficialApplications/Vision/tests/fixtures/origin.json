@@ -1,0 +1,23 @@
+{
+  "schema": "VisionInferImageFrozenFragmentOrigin/2",
+  "publicCommit": "6d1e90b03602d54ea8779df7b27e01fae5b8084c",
+  "publicCommitEvidence": "final-source-and-git-readback.json, existing Root readback; no Git operation by this helper",
+  "sourceFile": "edge/server.py",
+  "sourceFileBytes": 88382,
+  "sourceFileSha256": "97fe8c0bddb3789d8e5ef66d2574a30c508f525a6224ca23b62de3d0e9b4c341",
+  "sourceManifestHash": "52ad572b14120409f992c04abe53e5d51799798f22f5e524febf74c1738f95d2",
+  "sourceGateSha256": "146f3ff79d46322fad02d590674696b5b240fe82559f50b3c0648596fe437dba",
+  "fragmentFile": "infer-image-v9.py",
+  "fragmentBytes": 2188,
+  "fragmentSha256": "f22edf2f5de75f0e4797462465ae4c6865369849ef6edb0cc5f34dbea826fa09",
+  "sourceLines": {
+    "first": 370,
+    "last": 399
+  },
+  "extraction": "Exact source raw UTF-8 lines covering the original infer_image AST node, including terminal source newline; no newline translation.",
+  "scope": "Frozen original inference/postprocessing fixture, not an old full server/runtime or model output.",
+  "legacyFunctionAstDumpSha256": "0297a4cf5bbe355f7344b059b21b48f2c71b47190d093f50dacc366b161d508e",
+  "legacyFunctionAstDumpPython": "3.12.13",
+  "canonicalAstSha256": "83603274717001f19d6b59eebb91b7eec7a36598711477382206b4901bf83d19",
+  "canonicalAstEncoding": "Recursive AST {type,fields} from ast.iter_fields including None, lists recursively; omit only type_params when empty; UTF-8 JSON ensure_ascii=false sort_keys=true separators=comma/colon; no attributes."
+}
