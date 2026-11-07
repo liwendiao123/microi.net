@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
+import {runtimeScopeVariable,regularPcScope,mysqlRuntimeCase,mysqlRuntimeCaseSelected} from './ReleaseGate/runtime-case-selection.mjs';
 
 const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const {parse}=createRequire(path.join(workspace,'Microi.Client/package.json'))('@babel/parser');
@@ -33,13 +34,19 @@ export const regularNodeSpecialists={
  'Microi.Server/Microi.Tests/V8/directory-card.test.mjs':'XJY customer directory API source and customer-specific UniApp acceptance',
  'Microi.Server/Microi.Tests/V8/xjy-service-assignment.test.mjs':'XJY customer service-assignment API source and customer-specific business rules'
 };
+export function unselectedRuntimeCasesForFiles(files,{regularPlatform=false,workspaceRoot=workspace,environment={}}={}){
+ return !mysqlRuntimeCaseSelected(environment,regularPlatform)&&files.some(file=>path.relative(workspaceRoot,file).replaceAll('\\','/')===mysqlRuntimeCase.file)
+  ?[{...mysqlRuntimeCase,status:'NotSelected',reason:'Regular PC-only release did not select an external MySQL runtime; all pure contract cases in this file remain selected',sha256:createHash('sha256').update(fs.readFileSync(path.join(workspaceRoot,mysqlRuntimeCase.file))).digest('hex')}]:[];
+}
 // 精确路径声明专项责任，不按名称通配、不转换成 test.skip。默认/显式 Full 仍保留原发现范围。
-export function discoverNodeScope(directory,{regularPlatform=false,workspaceRoot=workspace}={}){
+export function discoverNodeScope(directory,{regularPlatform=false,workspaceRoot=workspace,environment={}}={}){
  const notApplicable=regularPlatform?Object.entries(regularNodeSpecialists).filter(([file])=>{
   const target=path.resolve(workspaceRoot,file),relative=path.relative(path.resolve(directory),target);
   return relative!==''&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative)&&fs.existsSync(target);
  }).map(([file,reason])=>({file,reason,status:'NotApplicable',sha256:createHash('sha256').update(fs.readFileSync(path.join(workspaceRoot,file))).digest('hex')})):[];
- return {scope:regularPlatform?'RegularPlatform':'AllPlatformNode',notApplicable,files:discoverTests(directory,{regularPlatform,workspaceRoot})};
+ const files=discoverTests(directory,{regularPlatform,workspaceRoot});
+ const unselectedRuntimeCases=unselectedRuntimeCasesForFiles(files,{regularPlatform,workspaceRoot,environment});
+ return {scope:regularPlatform?'RegularPlatform':'AllPlatformNode',notApplicable,files,...(unselectedRuntimeCases.length?{unselectedRuntimeCases}:{})};
 }
 export function discoverTests(directory,{regularPlatform=false,workspaceRoot=workspace}={}){
  return fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>{
@@ -100,6 +107,14 @@ export function assertTestSummary(output){
  if(!result.tests||result.tests!==result.pass||['fail','cancelled','skipped','todo'].some(k=>result[k]!==0))throw Error(`Regression tests were missing, failed or skipped: ${JSON.stringify(result)}`);
  return result;
 }
+export function validateRuntimeCaseTap(output,files,unselectedRuntimeCases=[],workspaceRoot=workspace){
+ if(!files.some(file=>path.relative(workspaceRoot,file).replaceAll('\\','/')===mysqlRuntimeCase.file))return;
+ const lines=output.split(/\r?\n/),selected=!unselectedRuntimeCases.some(row=>row.id===mysqlRuntimeCase.id);
+ const headers=lines.filter(line=>line==='# Subtest: '+mysqlRuntimeCase.name).length;
+ const results=lines.filter(line=>/^(?:not )?ok \d+ - /.test(line)&&line.replace(/^(?:not )?ok \d+ - /,'').split(/ # (?:SKIP|TODO)\b/)[0]===mysqlRuntimeCase.name).length;
+ if(headers!==(selected?1:0)||results!==(selected?1:0))throw Error('Node physical runtime case inventory does not match selected scope');
+ return {id:mysqlRuntimeCase.id,name:mysqlRuntimeCase.name,selected,headers,results};
+}
 
 export async function runNodeRegressionPlans(plans,{results,workspaceRoot=workspace,spawnProcess=spawn}={}){
  results=path.resolve(results);
@@ -107,12 +122,18 @@ export async function runNodeRegressionPlans(plans,{results,workspaceRoot=worksp
  const summary=[],failures=[];
  // 每次尝试使用独立结果目录，保留既有成功证据，不能让旧摘要冒充本轮结果。
  if(fs.existsSync(path.join(results,'node-regressions.json')))throw Error('Node success summary already exists; use a fresh attempt result directory');
- for(const {root,files,scope,notApplicable} of plans){
+ for(const {root,files,scope,notApplicable,unselectedRuntimeCases=[]} of plans){
   const log=regressionLogFile(results,root);
   try{
+   const expectedRuntimeCases=unselectedRuntimeCasesForFiles(files,{regularPlatform:scope==='RegularPlatform',workspaceRoot,environment:process.env});
+   if(JSON.stringify(unselectedRuntimeCases)!==JSON.stringify(expectedRuntimeCases))throw Error('Node optional runtime case selection differs from the current product scope or source');
    if(!files.length)throw Error(`No regression tests discovered: ${root}`);
    console.log(`Node regression discovery: ${root}: ${files.length} files`);
    for(const row of notApplicable)console.log(`Node NotApplicable: ${row.file}: ${row.reason}`);
+   for(const row of unselectedRuntimeCases)console.log(`Node runtime NotSelected: ${row.id}: ${row.reason}`);
+   const childEnvironment={...process.env};delete childEnvironment[runtimeScopeVariable];
+   // Never let an inherited PC marker exempt Full or another product's tests.
+   if(unselectedRuntimeCases.length&&scope==='RegularPlatform'&&process.env[runtimeScopeVariable]===regularPcScope)childEnvironment[runtimeScopeVariable]=regularPcScope;
    const output=await new Promise((resolve,reject)=>{
     let text='',settled=false;
     const finish=error=>{
@@ -121,13 +142,14 @@ export async function runNodeRegressionPlans(plans,{results,workspaceRoot=worksp
      if(error)reject(error);else resolve(text);
     };
     try{
-     const child=spawnProcess(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',...files.map(f=>path.relative(workspaceRoot,f))],{cwd:workspaceRoot,windowsHide:true});
+     const child=spawnProcess(process.execPath,['--test','--test-concurrency=1','--test-reporter=tap',...files.map(f=>path.relative(workspaceRoot,f))],{cwd:workspaceRoot,windowsHide:true,env:childEnvironment});
      child.stdout.on('data',b=>text+=b);child.stderr.on('data',b=>text+=b);
      child.on('error',error=>finish(Error(`Node regression launch failed: ${root}: ${error.message}`,{cause:error})));
      child.on('close',(code,signal)=>finish(code!==0||signal?Error(`Node regression failed (${code}${signal?`, ${signal}`:''}); inspect ${log}\n${text.split('\n').filter(l=>/^not ok|^# (?:fail|tests)|error:/.test(l)).slice(0,40).join('\n')}`):null));
     }catch(error){finish(error);}
    });
-   const counts=assertTestSummary(output);summary.push({root,scope,notApplicable,files:files.map(f=>path.relative(workspaceRoot,f)),...counts});
+   validateRuntimeCaseTap(output,files,unselectedRuntimeCases,workspaceRoot);
+   const counts=assertTestSummary(output);summary.push({root,scope,notApplicable,...(unselectedRuntimeCases.length?{unselectedRuntimeCases}:{}),files:files.map(f=>path.relative(workspaceRoot,f)),...counts});
    console.log(`${root}: ${counts.pass} passed, 0 failed/skipped`);
   }catch(error){
    failures.push({root,log,error:String(error.message)});
@@ -147,7 +169,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  const results=path.resolve(process.argv[2]||path.join(workspace,'.tmp/node-regressions'));
  fs.mkdirSync(results,{recursive:true});
  const regularPlatform=process.argv.slice(3).includes('--regular-platform');
- const plans=roots.map(root=>({root,...discoverNodeScope(path.join(workspace,root),{regularPlatform})}));
+ const plans=roots.map(root=>({root,...discoverNodeScope(path.join(workspace,root),{regularPlatform,environment:process.env})}));
  fs.writeFileSync(path.join(results,'node-regression-scope.json'),JSON.stringify(plans.map(({files,...plan})=>({...plan,files:files.map(file=>path.relative(workspace,file))})),null,2));
  await runNodeRegressionPlans(plans,{results});
 }

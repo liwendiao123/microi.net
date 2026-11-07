@@ -690,6 +690,8 @@ if ($Mode -eq 'PlatformRelease') {
         node = [ordered]@{ reportFile = $nodeReportFile; reportSha256 = (Get-FileHash -LiteralPath $nodeReportFile -Algorithm SHA256).Hash.ToLowerInvariant(); groups = $nodeGroups.Count; tests = $nodeTests; passed = $nodeTests; failed = 0; skipped = 0 }
         excludedScopes = $(if ($AllPlatformTests) { @('CodeAgentDesktopAndVSIX') } elseif ($PlatformFrontendTests) { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'ChatInstallation', 'RealPaidAI', 'CustomerSpecificAcceptance', 'SqlServerSpecialAcceptance') } else { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'NotificationChatInstallationAndBrowser') })
     }
+    $frozenNodeScope = (Get-Content -LiteralPath $platformPlanFile -Raw | ConvertFrom-Json).nodeRuntimeScope
+    if ($null -ne $frozenNodeScope) { $receipt.nodeRuntimeScope = $frozenNodeScope }
     if ($AllPlatformTests -or $PlatformFrontendTests) { $receipt.browser = $allPlatformBrowser }
     $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDirectory 'platform-release-tests.json') -Encoding UTF8
     node $platformMatrixTool verify-platform $platformPlanFile (Join-Path $ResultsDirectory 'platform-release-tests.json') (Join-Path $ResultsDirectory 'platform-release-result.json')

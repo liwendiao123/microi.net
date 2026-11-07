@@ -11,6 +11,7 @@ import {createHash} from 'node:crypto';
 import {preserveHdfsEvidence} from './staged-full-runtime.mjs';
 import os from 'node:os';
 import {platformFrontendScope} from './platform-all-tests.mjs';
+import {mysqlRuntimeCase} from './runtime-case-selection.mjs';
 
 test('post-cleanup storage verification accepts Git Bash mixed separators and rejects another results directory',()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'microi-matrix-proof-'));
@@ -74,11 +75,14 @@ test('PlatformRelease rereads raw TRX and each Node TAP and rejects hashes, omit
   fs.writeFileSync(trxFile,xml);
   const groups=nodeRoots.map(root=>{const selected=discoverNodeScope(path.join(workspace,root),{regularPlatform:true});return {root,...selected,files:selected.files.map(file=>path.relative(workspace,file)),tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0};});
   const tap='# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n';
-  for(const row of groups)fs.writeFileSync(regressionLogFile(directory,row.root),tap);
+  const runtimeTap='# Subtest: '+mysqlRuntimeCase.name+'\nok 1 - '+mysqlRuntimeCase.name+'\n'+tap;
+  for(const row of groups)fs.writeFileSync(regressionLogFile(directory,row.root),row.root==='Microi.Server/OfficialApplications/Resource'?runtimeTap:tap);
   fs.writeFileSync(reportFile,JSON.stringify(groups));
   const receipt={schemaVersion:1,scope:'PlatformRelease',filter:'Category!=FullStack',dotnet:{trxFile,trxSha256:sha(xml),tests:1,passed:1,failed:0,skipped:0},node:{reportFile,reportSha256:sha(fs.readFileSync(reportFile)),groups:groups.length,tests:groups.length*2,passed:groups.length*2,failed:0,skipped:0}};
   const save=()=>fs.writeFileSync(receiptFile,'\uFEFF'+JSON.stringify(receipt));save();
   const actual=await readPlatformReleaseTests(receiptFile);assert.equal(actual.node.tapReceipts.length,nodeRoots.length);
+  const runtimeTapFile=regressionLogFile(directory,'Microi.Server/OfficialApplications/Resource');
+  fs.writeFileSync(runtimeTapFile,tap);await assert.rejects(readPlatformReleaseTests(receiptFile),/runtime case inventory/);fs.writeFileSync(runtimeTapFile,runtimeTap);
   assert.equal(actual.node.tapReceipts.flatMap(row=>row.notApplicable).length,Object.keys(regularNodeSpecialists).length);
   const classification=groups[0].notApplicable;groups[0].notApplicable=[];fs.writeFileSync(reportFile,JSON.stringify(groups));receipt.node.reportSha256=sha(fs.readFileSync(reportFile));save();await assert.rejects(readPlatformReleaseTests(receiptFile),/专项分类/u);
   groups[0].notApplicable=classification;fs.writeFileSync(reportFile,JSON.stringify(groups));receipt.node.reportSha256=sha(fs.readFileSync(reportFile));save();

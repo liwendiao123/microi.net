@@ -1501,7 +1501,13 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
     if [ -n "$MICROI_PLATFORM_RUNTIME_OWNED_CONTROL" ]; then
         _platform_test_command=(node Microi.Server/tools/platform-release-runtime.mjs run-tests "$MICROI_PLATFORM_RUNTIME_OWNED_CONTROL" -- "${_platform_test_command[@]}")
     fi
-    if ! run_release_command "${_platform_test_command[@]}"; then
+    # Product scope belongs only to this test subprocess, never the API runtime.
+    # A plain PC release does not implicitly select an external native-DB case.
+    _node_runtime_scope="Platform"
+    if [ "$DEPLOY_MODE" = "3" ] && [ "$MICROI_RELEASE_TEST_POLICY" = "PlatformRelease" ] && [ "$MICROI_PLATFORM_FRONTEND_TESTS" != true ]; then
+        _node_runtime_scope="RegularPcOnly"
+    fi
+    if ! MICROI_TEST_RELEASE_SCOPE="$_node_runtime_scope" run_release_command "${_platform_test_command[@]}"; then
         print_fail "${MICROI_RELEASE_TEST_POLICY} 测试未通过；已停止官方应用资源写入和平台发布，禁止跳过失败用例。"
     fi
     if [ "$MICROI_FULL_ONLY" = true ]; then

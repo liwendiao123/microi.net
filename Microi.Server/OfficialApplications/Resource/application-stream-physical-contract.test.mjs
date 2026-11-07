@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { auditTable, auditColumns, gateIndexes, applyApplicationStreamPhysicalContract } from './application-stream-physical-contract.mjs';
 import { validateOfficialPackageInstallContracts } from './resource-sync-core.mjs';
+import { mysqlRuntimeCaseSelected } from '../../Microi.Tests/ReleaseGate/runtime-case-selection.mjs';
 
 const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const packageModel = JSON.parse(read('./app.microi.store.json'));
@@ -179,7 +180,9 @@ function nativeTransport() {
     return reply;
   };
 }
-test('isolated MySQL: empty install, old missing ledger, reinstallation and index/data conflicts', { skip: !nativeRequested && !requestedContainer && !autoMysql }, async t => {
+// Only the test runner's ordinary PC-only scope can leave this optional runtime
+// unselected. Explicit runtime inputs and Full retain the original test and guards.
+if (mysqlRuntimeCaseSelected(process.env, true)) test('isolated MySQL: empty install, old missing ledger, reinstallation and index/data conflicts', { skip: !nativeRequested && !requestedContainer && !autoMysql }, async t => {
   let container = requestedContainer;
   const native = nativeRequested ? nativeTransport() : null;
   const owner = autoMysql ? 'microservice-gate-contract-' + randomUUID() : 'microservice-gate-contract-20261013';

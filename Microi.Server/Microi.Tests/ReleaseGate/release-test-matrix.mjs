@@ -7,7 +7,8 @@ import {verifyHdfsEvidence} from './staged-full-runtime.mjs';
 import {releaseBrowserWidths} from './release-browser-viewports.mjs';
 import {snapshotDesktopInputs} from '../../tools/release-desktop-inputs.mjs';
 import {snapshotCandidate,changedCandidate,changedReleaseCandidate} from '../../tools/release-candidate.mjs';
-import {roots as nodeRoots,discoverNodeScope,assertTestSummary,regressionLogFile} from '../run-node-regressions.mjs';
+import {roots as nodeRoots,discoverNodeScope,assertTestSummary,regressionLogFile,validateRuntimeCaseTap} from '../run-node-regressions.mjs';
+import {captureNodeRuntimeScope,validateNodeRuntimeScope,nodeRuntimeScopeEnvironment} from './runtime-case-selection.mjs';
 import {discoverBrowserTests,validateBrowserReport,platformFrontendScope,browserCaseInventory} from './platform-all-tests.mjs';
 
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -132,6 +133,8 @@ export function validatePlatformReleaseSummary(receipt,dotnet,groups){
  const all=receipt?.allPlatformTests===true;
  const frontend=receipt?.platformFrontendTests===true;
  check(!(all&&frontend),'PlatformRelease regular and full browser scopes cannot be combined');
+ validateNodeRuntimeScope(receipt?.nodeRuntimeScope);
+ check(!receipt?.nodeRuntimeScope||(!all&&!frontend),'PC-only runtime scope cannot replace an explicit full/browser scope');
  check(receipt?.schemaVersion===1&&receipt.scope==='PlatformRelease'&&receipt.filter===(all?allPlatformTestsFilter:platformReleaseFilter),'PlatformRelease scope/filter 无效');
  const names=verifySuite(dotnet,'PlatformRelease');
  check(Array.isArray(groups)&&groups.length===nodeRoots.length,'PlatformRelease Node 责任范围缺失');
@@ -139,10 +142,12 @@ export function validatePlatformReleaseSummary(receipt,dotnet,groups){
  check(groups.every((row,index)=>row.root===nodeRoots[index]&&Number.isSafeInteger(row.tests)&&row.tests>0&&row.tests===row.pass&&['fail','cancelled','skipped','todo'].every(key=>row[key]===0)),'PlatformRelease Node 存在缺失、失败或跳过');
  check(receipt.dotnet?.tests===names.length&&receipt.dotnet.passed===names.length&&receipt.dotnet.failed===0&&receipt.dotnet.skipped===0,'PlatformRelease .NET 回执计数与 TRX 不一致');
  check(receipt.node?.groups===groups.length&&receipt.node.tests===total&&receipt.node.passed===total&&receipt.node.failed===0&&receipt.node.skipped===0,'PlatformRelease Node 回执计数不一致');
- return {scope:'PlatformRelease',filter:receipt.filter,allPlatformTests:all,platformFrontendTests:frontend,dotnetPassed:names.length,nodePassed:total,nodeGroups:groups.length,notExecuted:all?['CodeDesktop','AgentVsix']:frontend?[...platformExcluded,'RealPaidAI','CustomerSpecificAcceptance','SqlServerSpecialAcceptance']:[...platformExcluded]};
+ return {scope:'PlatformRelease',filter:receipt.filter,allPlatformTests:all,platformFrontendTests:frontend,...(receipt.nodeRuntimeScope?{nodeRuntimeScope:receipt.nodeRuntimeScope}:{}),dotnetPassed:names.length,nodePassed:total,nodeGroups:groups.length,notExecuted:all?['CodeDesktop','AgentVsix']:frontend?[...platformExcluded,'RealPaidAI','CustomerSpecificAcceptance','SqlServerSpecialAcceptance']:[...platformExcluded]};
 }
 async function verifyPlatformPlan(plan){
  check(!(plan.allPlatformTests&&plan.platformFrontendTests),'PlatformRelease regular and full browser scopes cannot be combined');
+ validateNodeRuntimeScope(plan.nodeRuntimeScope);
+ check(!plan.nodeRuntimeScope||(!plan.allPlatformTests&&!plan.platformFrontendTests),'PC-only runtime scope cannot replace an explicit full/browser plan');
  check(plan?.schemaVersion===1&&plan.scope==='PlatformRelease'&&plan.filter===(plan.allPlatformTests?allPlatformTestsFilter:platformReleaseFilter)&&plan.sourceHead===head(),'PlatformRelease 冻结范围或候选 HEAD 漂移');
  const bytes=readFile(plan.candidateManifest?.file);
  check(hash(bytes)===plan.candidateManifest.sha256,'PlatformRelease 候选清单字节漂移');
@@ -161,13 +166,15 @@ export async function readPlatformReleaseTests(receiptFile){
  check(Array.isArray(groups)&&groups.length===nodeRoots.length,'PlatformRelease Node 责任范围缺失');
  for(const [index,row] of groups.entries()){
   check(row.root===nodeRoots[index],'PlatformRelease Node 责任范围或顺序漂移');
-  const selection=discoverNodeScope(path.join(root,row.root),{regularPlatform:receipt.allPlatformTests!==true});
+  const selection=discoverNodeScope(path.join(root,row.root),{regularPlatform:receipt.allPlatformTests!==true,environment:nodeRuntimeScopeEnvironment(receipt.nodeRuntimeScope)});
   const actualFiles=selection.files.map(file=>path.relative(root,file));
   check(actualFiles.length>0&&JSON.stringify(actualFiles)===JSON.stringify(row.files),'PlatformRelease Node 文件发现清单漂移');
   check(row.scope===selection.scope&&JSON.stringify(row.notApplicable)===JSON.stringify(selection.notApplicable),'PlatformRelease Node 专项分类或原始源码摘要漂移');
+  check(JSON.stringify(row.unselectedRuntimeCases||[])===JSON.stringify(selection.unselectedRuntimeCases||[]),'PlatformRelease Node optional runtime case selection drifted');
   const tapFile=regressionLogFile(directory,row.root),tapBytes=readFile(tapFile),counts=assertTestSummary(tapBytes.toString('utf8'));
+  const runtimeCaseInventory=validateRuntimeCaseTap(tapBytes.toString('utf8'),selection.files,selection.unselectedRuntimeCases);
   check(Object.entries(counts).every(([key,value])=>row[key]===value),'PlatformRelease Node TAP 与报告计数不一致');
-  tapReceipts.push({file:tapFile,sha256:hash(tapBytes),scope:selection.scope,notApplicable:selection.notApplicable});
+  tapReceipts.push({file:tapFile,sha256:hash(tapBytes),scope:selection.scope,notApplicable:selection.notApplicable,...(selection.unselectedRuntimeCases?{unselectedRuntimeCases:selection.unselectedRuntimeCases}:{}),...(runtimeCaseInventory?{runtimeCaseInventory}:{})});
  }
  let browser;
  if(receipt.allPlatformTests===true||receipt.platformFrontendTests===true){
@@ -193,6 +200,7 @@ async function platformEvidence(plan,receiptFile){
  await verifyPlatformPlan(plan);
  const tests=await readPlatformReleaseTests(receiptFile);
  check(tests.filter===plan.filter&&tests.allPlatformTests===Boolean(plan.allPlatformTests)&&tests.platformFrontendTests===Boolean(plan.platformFrontendTests),'PlatformRelease test coverage differs from frozen plan');
+ check(JSON.stringify(tests.nodeRuntimeScope??null)===JSON.stringify(plan.nodeRuntimeScope??null),'PlatformRelease runtime selection differs from frozen plan');
  return {schemaVersion:1,accepted:true,sourceHead:plan.sourceHead,candidateManifest:plan.candidateManifest,...tests};
 }
 // 制品捕获/推送前再次验证同一范围和原始测试证据，拒绝把 Full 与 PlatformRelease 回执互换。
@@ -209,7 +217,8 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  if(mode==='freeze-platform'){
   const all=extra.includes('--all-platform-tests');
   const frontend=extra.includes('--platform-frontend-tests');
-  const bytes=readFile(file),plan={schemaVersion:1,scope:'PlatformRelease',allPlatformTests:all,platformFrontendTests:frontend,filter:all?allPlatformTestsFilter:platformReleaseFilter,sourceHead:head(),candidateManifest:{file,sha256:hash(bytes)},frozenAt:new Date().toISOString()};
+  const nodeRuntimeScope=captureNodeRuntimeScope(process.env,!all&&!frontend);
+  const bytes=readFile(file),plan={schemaVersion:1,scope:'PlatformRelease',allPlatformTests:all,platformFrontendTests:frontend,...(nodeRuntimeScope?{nodeRuntimeScope}:{}),filter:all?allPlatformTestsFilter:platformReleaseFilter,sourceHead:head(),candidateManifest:{file,sha256:hash(bytes)},frozenAt:new Date().toISOString()};
   await verifyPlatformPlan(plan);write(receipt,plan);console.log(all?'All Microi.Tests and frontend browser inputs selected; desktop products remain separate.':'PlatformRelease component candidate frozen; FullStack and desktop applications are not selected.');
  }else if(mode==='verify-platform'){
   const planBytes=readFile(file),result=await platformEvidence(JSON.parse(planBytes),receipt);
