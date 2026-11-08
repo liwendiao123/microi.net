@@ -54,7 +54,7 @@
           <mci-symbol name="info" tone="plain" :size="42" /><text>本页有 {{ manifest.warnings.length }} 类组件尚未移动化，已安全降级显示。</text>
         </view>
 
-        <mci-page-engine-renderer :manifest="manifest" />
+        <mci-page-engine-renderer :manifest="manifest" pagination @table-page="changeTablePage" />
 
         <view v-if="!manifest.wrappers.length" class="page-engine-empty">
           <image src="/static/microi-blue-256.png" mode="aspectFit" />
@@ -76,7 +76,7 @@
 import { themeMixin } from '@/utils/theme.js'
 import { getToken } from '@/utils/request.js'
 import MciPageEngineRenderer from '@/components/mci-page-engine-renderer/mci-page-engine-renderer.vue'
-import { loadAuthorizedPageEngine, refreshPageEngineData } from '@/platform/page-engine-runtime.js'
+import { loadAuthorizedPageEngine, refreshPageEngineData, refreshPageEngineTable } from '@/platform/page-engine-runtime.js'
 import { pageEngineFilterValues } from '@/platform/page-engine-core.mjs'
 
 export default {
@@ -89,6 +89,7 @@ export default {
       menu: null,
       manifest: null,
       filterValues: {},
+      appliedFilters: {},
       loading: true,
       dataLoading: false,
       refreshing: false,
@@ -128,6 +129,7 @@ export default {
         this.menu = result.menu
         this.manifest = result.manifest
         this.filterValues = pageEngineFilterValues(this.manifest)
+        this.appliedFilters = { ...this.filterValues }
         this.startAutoRefresh()
       } catch (error) {
         if (requestId === this.requestId) this.error = error && (error.message || error.Msg) || '界面页面加载失败'
@@ -146,13 +148,24 @@ export default {
       if (!this.manifest || !this.menu || this.dataLoading) return
       this.dataLoading = true
       try {
-        await refreshPageEngineData(this.manifest, this.menu, { ...this.filterValues })
+        const filters = { ...this.filterValues }
+        await refreshPageEngineData(this.manifest, this.menu, filters)
+        this.appliedFilters = filters
         this.manifest = { ...this.manifest }
       } catch (error) {
         uni.showToast({ title: error.message || '界面数据刷新失败', icon: 'none' })
       } finally {
         this.dataLoading = false
         this.refreshing = false
+      }
+    },
+    async changeTablePage({ key, page }) {
+      if (!this.manifest || !this.menu || this.dataLoading) return
+      this.dataLoading = true
+      try {
+        await refreshPageEngineTable(this.manifest, this.menu, key, this.appliedFilters, page)
+      } finally {
+        this.dataLoading = false
       }
     },
     filterLabel(filter) {

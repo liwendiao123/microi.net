@@ -13,7 +13,7 @@
         <view v-for="tab in wrapper.tabs" v-show="activeTab(wrapper) === tab.key" :key="`${wrapper.key}:${tab.key}`" class="pe-wrapper__body">
           <template v-for="widget in tab.widgets" :key="widget.key">
             <mci-page-engine-renderer v-if="widget.type === 'pageengine' && widget.child" class="pe-embedded" :manifest="widget.child" />
-            <mci-page-engine-widget v-else :widget="widget" />
+            <mci-page-engine-widget v-else :widget="widget" :pagination="pagination" @table-page="$emit('table-page', $event)" />
           </template>
         </view>
       </template>
@@ -22,7 +22,7 @@
         <view class="pe-wrapper__body">
           <template v-for="widget in wrapper.widgets" :key="widget.key">
             <mci-page-engine-renderer v-if="widget.type === 'pageengine' && widget.child" class="pe-embedded" :manifest="widget.child" />
-            <mci-page-engine-widget v-else :widget="widget" />
+            <mci-page-engine-widget v-else :widget="widget" :pagination="pagination" @table-page="$emit('table-page', $event)" />
           </template>
         </view>
       </template>
@@ -36,8 +36,10 @@ import MciPageEngineWidget from '@/components/mci-page-engine-widget/mci-page-en
 export default {
   name: 'MciPageEngineRenderer',
   components: { MciPageEngineWidget },
+  emits: ['table-page'],
   props: {
-    manifest: { type: Object, required: true }
+    manifest: { type: Object, required: true },
+    pagination: { type: Boolean, default: false }
   },
   data() {
     return { activeTabs: {} }

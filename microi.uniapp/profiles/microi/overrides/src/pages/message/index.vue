@@ -64,7 +64,7 @@
 
 			<scroll-view class="msg-scroll" scroll-y :refresher-enabled="true"
 				:refresher-triggered="refreshing" :aria-busy="loading" @refresherrefresh="onRefresh">
-				<view v-if="loading && messageList.length === 0" class="skeleton-list" aria-hidden="true">
+				<view v-if="loading && displayMessageList.length === 0" class="skeleton-list" aria-hidden="true">
 					<view class="sk-item" v-for="i in 6" :key="i">
 						<view class="sk-avatar" />
 						<view class="sk-content"><view class="sk-line sk-name" /><view class="sk-line sk-msg" /></view>
@@ -121,6 +121,7 @@
 	import { readCache, writeCache } from '@/platform/cache.js'
 	import { getAiAssistantEnabled } from '@/utils/sysconfig.js'
 	import { reLaunchToLogin } from '@/platform/auth-entry.mjs'
+	import { scheduleNoticeInbox } from '@/platform/schedule-notice-inbox.js'
 	import {
 		buildMessageCacheKey,
 		buildMessageChannelItems,
@@ -131,7 +132,7 @@
 		components: {
 			MciAuthPrompt
 		},
-		mixins: [themeMixin],
+		mixins: [themeMixin, scheduleNoticeInbox()],
 		data() {
 			return {
 				statusBarHeight: 0,
@@ -151,17 +152,31 @@
 		},
 
 		computed: {
+			displayMessageList() {
+				if (!this.scheduleNotices.length) return this.messageList
+				const schedules = this.scheduleNotices.map(notice => ({
+					Id: 'schedule:' + notice.id,
+					ContactUserName: notice.title,
+					LastMessage: notice.content,
+					MessageType: '日程提醒',
+					UpdateTime: notice.createdAt,
+					UnRead: notice.read ? 0 : 1,
+					scheduleNotice: notice
+				}))
+				const timestamp = item => Date.parse(String(item.UpdateTime || '').replace(' ', 'T')) || 0
+				return [...schedules, ...this.messageList].sort((left, right) => timestamp(right) - timestamp(left))
+			},
 			currentUser() {
 				return getUser() || {}
 			},
 			channelItems() {
 				return buildMessageChannelItems(
-					this.aiAssistantEnabled ? this.messageList : this.messageList.filter((item) => !this.isAiIdentity(item)),
+					this.aiAssistantEnabled ? this.displayMessageList : this.displayMessageList.filter((item) => !this.isAiIdentity(item)),
 					this.currentUser.Name || this.currentUser.NickName || this.currentUser.Account || ''
 				)
 			},
 			filteredMessageList() {
-				return filterMessageItems(this.messageList, {
+				return filterMessageItems(this.displayMessageList, {
 					query: this.searchKeyword,
 					channel: this.activeChannel,
 					currentUserName: this.currentUser.Name || this.currentUser.NickName || this.currentUser.Account || '',
@@ -193,6 +208,7 @@
 
 		onShow() {
 			uni.$emit('mci:tab-route', 'pages/message/index')
+			this.startScheduleNoticeInbox()
 			this.checkLoginAndLoad()
 			this.refreshAiAssistantVisibility()
 		},
@@ -520,6 +536,7 @@
 			},
 
 			openChat(msg) {
+				if (msg.scheduleNotice) return this.openScheduleNotice(msg.scheduleNotice)
 				if (this.isAiIdentity(msg) && !this.aiAssistantEnabled) return
 				uni.navigateTo({
 					url: `/pages/message/chat?id=${msg.ContactUserId}&name=${encodeURIComponent(msg.ContactUserName)}`
@@ -528,6 +545,7 @@
 
 			onRefresh() {
 				this.refreshing = true
+				this.refreshScheduleNotices()
 				if (!this.requestLastContacts()) return
 				this._refreshTimeout = setTimeout(() => this.finishMessageRefresh(), 1800)
 			},
@@ -568,10 +586,12 @@
 		},
 
 		onHide() {
+			this.stopScheduleNoticeInbox()
 			this.stopPolling()
 		},
 
 		onUnload() {
+			this.stopScheduleNoticeInbox()
 			this.stopPolling()
 			this.finishMessageRefresh()
 			this.cleanupSignalREvents()

@@ -1,5 +1,6 @@
+import appConfig from '@/config.js'
 import { getUser, V8 } from '@/utils/request.js'
-import { cachedRequest } from '@/platform/cache.js'
+import { cachedRequest, readCache } from '@/platform/cache.js'
 import { findMenu, loadMenuTree } from '@/platform/business-runtime.js'
 import { createNativeFormDefinition, loadNativeFormDefinition, loadNativeModuleFields, parseJson } from '@/platform/native-form.js'
 import { normalizeStringList } from '@/platform/view-schema-core.mjs'
@@ -152,10 +153,15 @@ function baseModule(menu, parent, table) {
   }
 }
 
-export async function loadAccessibleModules(refresh = false) {
+function moduleRegistryCacheKey() {
   const user = getUser() || {}
-  const identity = String(user.Id || user.Account || 'guest')
-  const result = await cachedRequest(`module-registry:v2:${identity}`, async () => {
+  return 'module-registry:v3:' + JSON.stringify([
+    appConfig.apiBase, appConfig.osClient, user.Id || user.Account || 'guest', user.Level, user.RoleIds
+  ])
+}
+
+export async function loadAccessibleModules(refresh = false) {
+  const result = await cachedRequest(moduleRegistryCacheKey(), async () => {
     const entries = collectMenus(await loadMenuTree(refresh))
     const tableMap = await loadTableMap(entries)
     return entries.map(({ menu, parent }) => {
@@ -166,8 +172,7 @@ export async function loadAccessibleModules(refresh = false) {
   return result.data || []
 }
 
-export async function loadAccessibleModuleGroups(refresh = false) {
-  const modules = await loadAccessibleModules(refresh)
+function groupAccessibleModules(modules) {
   const groups = new Map()
   modules.forEach((module) => {
     const key = module.parentId || `group:${module.parentName}`
@@ -183,6 +188,16 @@ export async function loadAccessibleModuleGroups(refresh = false) {
     groups.get(key).items.push(module)
   })
   return [...groups.values()]
+}
+
+export function readAccessibleModuleGroups() {
+  const snapshot = readCache(moduleRegistryCacheKey(), 10 * 60 * 1000)
+  if (!snapshot || snapshot.stale || !Array.isArray(snapshot.data)) return null
+  return groupAccessibleModules(snapshot.data)
+}
+
+export async function loadAccessibleModuleGroups(refresh = false) {
+  return groupAccessibleModules(await loadAccessibleModules(refresh))
 }
 
 function createModuleDefinition(module, definition, metadataFields = []) {

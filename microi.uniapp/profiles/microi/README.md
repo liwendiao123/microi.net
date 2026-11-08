@@ -18,6 +18,24 @@ npm run build:mp-weixin
 
 `profiles/microi/profile.cjs` 默认连接公开演示平台；用户可以在 App 内按 HTTPS API 与 OsClient 连接自己的租户。租户品牌与主题来自相应平台配置，移动端可以单独选择颜色。App 身份、商店素材与隐私文案仅属于 `microi` Profile，不能用于 `xjy` 或 `standard` 包。
 
+## HBuilderX 真机运行
+
+本工程是 CLI 项目，编译器来自项目的 `node_modules`，不会随 HBuilderX 自动升级。真机调试基座须与项目实际编译器版本匹配。使用 HBuilderX 5.31 Alpha 基座时，应在调试工作副本中同步安装对应的 uni-app CLI 依赖。
+
+根目录 `vite.config.js` 是构建配置的唯一维护入口，`src/vite.config.js` 将 HBuilderX 的配置发现转发到根目录。保留这个桥接文件，确保真机调试也加载 RSA 库的无 DOM 兼容插件；回归命令为 `npm run check:crypto-runtime`。
+
+HBuilderX 启动项目 CLI 时，平台插件可能来自内置编译器，`hbuilderEasycomCompat` 会同步初始化该编译器的组件扫描缓存，防止公共导航栏、表单输入和其他免注册组件缺失。修改构建配置后，停止当前运行任务，再从工程根目录重新运行到手机。回归命令为 `npm run check:hbuilder-easycom`，会验证本机双编译器缓存中的真实组件导入，不启动完整构建或真机。
+
+在工程根目录安装依赖并执行 `npm run profile:sync -- microi` 后，用 HBuilderX 打开整个工程根目录，再运行到手机。切换会同步配置、路由和源码覆盖层，建议在独立工作副本中使用。
+
+遇到“编译器版本与手机端 SDK 版本不一致”时，先检查真实编译器版本：
+
+```bash
+node -p "require('@dcloudio/vite-plugin-uni/package.json')['uni-app'].compilerVersion"
+```
+
+将项目的 uni-app 相关依赖统一到目标 HBuilderX 对应的官方 CLI 版本，安装后停止旧编译任务并重新运行。验收时同时检查编译日志和生成的 `manifest.json` 中 `plus.uni-app.compilerVersion`，并与手机 SDK 版本核对。
+
 ## 源码差异层
 
 不与官方同名的通用平台模块、页面和组件直接进入 `src/`，供未来其他 Profile 复用。与官方现有页面或模块同名、但 App 交互不同的文件放在 `overrides/src/`。`run-profile.cjs` 只在 `microi` 构建子进程期间临时激活这些差异，结束后恢复原文件；`check:profiles` 会验证激活及恢复。

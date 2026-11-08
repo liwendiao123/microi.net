@@ -92,19 +92,32 @@ export function buildHomeTodoItems(input = {}) {
   const notices = (Array.isArray(input.noticeActions) ? input.noticeActions : [])
     .map(normalizeNotice)
     .filter(Boolean)
+  const schedules = (Array.isArray(input.scheduleNotices) ? input.scheduleNotices : [])
+    .filter((notice) => notice.id && !notice.read)
+    .map((notice) => ({
+      key: 'schedule:' + notice.id,
+      type: 'schedule',
+      title: notice.title,
+      subtitle: notice.content || '查看今日日程',
+      timeLabel: '未读',
+      tone: 'danger',
+      notice
+    }))
   const limit = Math.max(1, Math.min(6, Number(input.limit || 3)))
-  return [...notices, ...reminders].slice(0, limit)
+  return [...schedules, ...notices, ...reminders].slice(0, limit)
 }
 
 export function buildFallbackHomeMetrics(input = {}) {
   const reminders = Array.isArray(input.reminders) ? input.reminders.filter((row) => row && row.Id) : []
   const notices = Array.isArray(input.noticeActions) ? input.noticeActions.filter(Boolean) : []
   const pending = reminders.filter((row) => !row.Done).length
+  const unreadSchedules = (Array.isArray(input.scheduleNotices) ? input.scheduleNotices : [])
+    .filter((notice) => notice.id && !notice.read).length
   const completed = reminders.filter((row) => row.Done).length
   const loadingValue = input.loading ? '—' : null
   const completionRate = reminders.length ? `${Math.round((completed / reminders.length) * 100)}%` : '—'
   return [
-    { key: 'pending', label: '待办事项', value: loadingValue ?? pending + notices.length },
+    { key: 'pending', label: '待办事项', value: loadingValue ?? pending + notices.length + unreadSchedules },
     { key: 'processing', label: '进行中', value: loadingValue ?? notices.length },
     { key: 'completed', label: '已完成', value: loadingValue ?? completed },
     { key: 'completion-rate', label: '完成率', value: loadingValue ?? completionRate }
