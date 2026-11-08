@@ -72,7 +72,7 @@ expect(lowContrast, '低对比度文字: ' + JSON.stringify(lowContrast.slice(0,
 5. 价格区间、状态、筛选这类**导航/筛选元素出现在列表中部作为标题**——必须移到顶部 sticky 工具栏，并与正文形成色彩区隔。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-014 sha256=e5858cce6f743573d699ed7d2d07f958d15be96c28028a91163e841f6d3c016a -->
+<!-- microi-progressive:chunk id=playwright-e2e-014 sha256=fa0a033169b6c3e53a2e8124c762d1d98b2e7c91f1cde56b4fdcecab58c43f65 -->
 ## 安装
 
 ```bash
@@ -80,9 +80,9 @@ npm i -D @playwright/test
 npx playwright install chromium
 ```
 
-### 浏览器选择强制顺序
+### 独立 Playwright 进程的外部浏览器探测顺序
 
-做本地页面级 Playwright 验收时，不能因为 Playwright 官方 Chromium 缓存缺失或下载超时就结束任务。必须按下面顺序自动兜底：
+当前 AI 宿主的页面操作先执行 `workspace-conventions/SKILL.md` 的内置浏览器优先规则；不得跳过宿主能力发现而直接使用以下本机探测。仅在已确认需要外部浏览器，或运行独立 CI/Playwright Test/VS Code 测试进程时，才按下列顺序处理 Chromium 缺失与下载超时，并记录适用模式及依据：
 
 1. 优先读取 `PW_CHROMIUM_EXECUTABLE` / `PW_BROWSER_EXECUTABLE`。
 2. Windows 优先探测本机 Edge / Chrome：`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`、`C:/Program Files/Microsoft/Edge/Application/msedge.exe`、`C:/Users/Administrator/AppData/Local/Google/Chrome/Bin/chrome.exe`、`C:/Program Files/Google/Chrome/Application/chrome.exe`、`C:/Program Files (x86)/Google/Chrome/Application/chrome.exe`。
@@ -92,7 +92,7 @@ npx playwright install chromium
 
 手写一次性脚本必须把浏览器探测逻辑写在 `.tmp/*.mjs` 中，截图和报告也必须输出到 `.tmp/screenshots/` 或 `.tmp/reports/`，不要写到 `Microi.Client/`、`Microi.Server/` 等子项目目录。
 
-国内或内网环境如果下载浏览器困难，可以使用本机 Edge：
+在上述外部浏览器模式中，国内或内网下载浏览器困难时可以使用本机 Edge：
 
 ```bash
 $env:PW_BROWSER_CHANNEL='msedge'

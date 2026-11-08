@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-07T14:32:10.169Z",
+  "generatedAt": "2026-11-08T10:06:36.126Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -763,11 +763,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "a5077b92226c9a0747426f7d97be1d575ac96c6d20082e78441e35b798368645",
-      "originalLines": 729,
-      "prefixSha256": "5cf0c7a5be5fa805e324b09392bfcc931d4c4723859fd42243a005c647033490",
-      "prefixBytes": 7817,
-      "entryLines": 126,
+      "originalSha256": "c254bff4c5777be18ddd6dc60f335793068b90ca0e23eb6c6c1f668ccf0626c9",
+      "originalLines": 731,
+      "prefixSha256": "4b47d6495c29cfb205ebb2dec56bfba35ee20bc73643c3d5388ea01a28baa195",
+      "prefixBytes": 8237,
+      "entryLines": 128,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -1388,11 +1388,11 @@
       ]
     },
     "playwright-e2e": {
-      "originalSha256": "3f38f36f2d0a0f1287276948a9fdc7419c871dc4ab30902c162d2f29828bb22c",
-      "originalLines": 819,
-      "prefixSha256": "7193a78f9c53122f8df47bf1058ea9147741558c9a132eefa51583ecf1f21807",
-      "prefixBytes": 4679,
-      "entryLines": 211,
+      "originalSha256": "bef4b6a9ec0e2483b40b1ed27cf79dba9eea5bc9c172666c96dd4772b72eeea0",
+      "originalLines": 820,
+      "prefixSha256": "74e6f0b54b3fb4a3550c7762c89773f14db8987a139d6d0a21e2413fb43addd3",
+      "prefixBytes": 5151,
+      "entryLines": 212,
       "chunks": [
         {
           "id": "playwright-e2e-000",
@@ -1430,8 +1430,8 @@
           "id": "playwright-e2e-004",
           "ordinal": 4,
           "destination": "playwright-e2e/SKILL.md",
-          "sha256": "f71fe44f7d5753b93804dac958ea8205cddcaee25188a8417b33770e305c46ed",
-          "lines": 21,
+          "sha256": "b7a26c2ead0ff75d3aa6f19b96b86a28dcd07446c1a6f14049c220b3009677c6",
+          "lines": 22,
           "heading": "必备环境变量"
         },
         {
@@ -1510,7 +1510,7 @@
           "id": "playwright-e2e-014",
           "ordinal": 14,
           "destination": "playwright-e2e/references/progressive-02-文字对比度与可读性自动化检查-必做.md",
-          "sha256": "e5858cce6f743573d699ed7d2d07f958d15be96c28028a91163e841f6d3c016a",
+          "sha256": "fa0a033169b6c3e53a2e8124c762d1d98b2e7c91f1cde56b4fdcecab58c43f65",
           "lines": 49,
           "heading": "安装"
         },
@@ -1574,7 +1574,7 @@
           "id": "playwright-e2e-022",
           "ordinal": 22,
           "destination": "playwright-e2e/references/progressive-03-microi-helper-模板.md",
-          "sha256": "4c8a62a896b5f1f97ea41bcd3afdb0dc3c3609ead6c92283dcfa703c09311b42",
+          "sha256": "20ffa70428d90ae28b3961f6a1384066429c647d4fcb06915c08196096d30902",
           "lines": 25,
           "heading": "与 VS Code 插件的配合"
         },
@@ -1590,7 +1590,7 @@
           "id": "playwright-e2e-024",
           "ordinal": 24,
           "destination": "playwright-e2e/references/progressive-04-ci-建议.md",
-          "sha256": "e14464e157beb905d85fdd1f284b677538f60d6d9d3a860515626e52738dac5b",
+          "sha256": "49c23c0ea92474553c4406949b463e3ae8d1daaa62ba4791acf7524e61e4a053",
           "lines": 61,
           "heading": "常见问题"
         },
@@ -3263,11 +3263,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "6645d4a3688b943e53467134a53941f4375e1b4af6ab4a9935ff0dcb9f68ef09",
-      "originalLines": 759,
-      "prefixSha256": "a7de0452044ae9e3da04f68250bb3254e8e7af47f0d2394eaffad092d80efcc2",
-      "prefixBytes": 21649,
-      "entryLines": 199,
+      "originalSha256": "d1ac872c07475b7eccc1f9549523a726ccaf6d288b72f373ef2b06e620be8236",
+      "originalLines": 762,
+      "prefixSha256": "0904cb050a08222c24f04be8847bba4fc2fde86cf4bc777238afa5c9e9bf117b",
+      "prefixBytes": 23322,
+      "entryLines": 202,
       "chunks": [
         {
           "id": "workspace-conventions-000",

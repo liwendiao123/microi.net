@@ -28,7 +28,7 @@ jobs:
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-024 sha256=e14464e157beb905d85fdd1f284b677538f60d6d9d3a860515626e52738dac5b -->
+<!-- microi-progressive:chunk id=playwright-e2e-024 sha256=49c23c0ea92474553c4406949b463e3ae8d1daaa62ba4791acf7524e61e4a053 -->
 ## 常见问题
 
 | 现象 | 原因 | 处理 |
@@ -41,7 +41,7 @@ jobs:
 | 保存接口代码后 MCP 自己报 `string does not contain DosIsNullOrWhiteSpace` | 后端 C# 在动态对象路径上调用扩展方法 | 改用 `string.IsNullOrWhiteSpace`，不要在 MCP 路径新增 `DosIsNullOrWhiteSpace` 调用 |
 | MCP `run_engine` 里 `V8.Db` 为 null | MCP 执行上下文没有注入直连 Db | 维护/测试引擎优先使用 `V8.FormEngine.GetTableData/UptFormData` |
 | H5 静态资源 404 | `vite.config.js` 未配置相对路径 | uni-app H5 设置 `base: './'` |
-| 本地浏览器下载失败 | Playwright 下载 Chromium 受阻 | 先用 `PW_BROWSER_CHANNEL=msedge`，没有 Edge 时从吾码 CDN 下载 Chromium 并设置 `PW_CHROMIUM_EXECUTABLE` |
+| 独立测试进程的本地浏览器下载失败 | Playwright 下载 Chromium 受阻 | 仅在已选择外部浏览器的 CI/Playwright Test/VS Code 进程中，使用 `PW_BROWSER_CHANNEL=msedge`，或从吾码 CDN 下载 Chromium；宿主交互验收先检查内置浏览器，不能直接套用本机兜底 |
 | 用例偶发失败 | HMR 或网络请求未稳定 | CI 使用静态构建，断言明确等待关键元素 |
 | 页面有横向滚动 | 组件撑出视口 | 对根容器和列表容器加 `max-width:100vw; overflow-x:hidden` |
 

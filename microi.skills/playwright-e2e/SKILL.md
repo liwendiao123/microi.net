@@ -7,7 +7,7 @@ description: 按 Microi 系统真实业务逻辑进行 Playwright 全自动化�
 
 # Microi 吾码 Playwright E2E 自动化测试
 
-用户浏览器的扩展、连接或控制能力不可用时，必须执行 [浏览器不可用时继续交付](../workspace-conventions/SKILL.md#浏览器不可用时继续交付强制入口)：尝试宿主内置浏览器，展示需要用户登录的页面，并继续独立的 MCP、源码与验证工作。明确的安全拒绝不属于可换工具绕过的能力故障；等待登录、页面打开或接口成功都不能冒充业务验收完成。
+浏览器选择统一执行 [浏览器不可用时继续交付](../workspace-conventions/SKILL.md#浏览器不可用时继续交付强制入口)：用户未指定浏览器时，当前 Codex/WorkBuddy/DSH 宿主内的 PC 后台、UniApp/H5、本地预览与截图交互验收默认使用宿主内置浏览器，复用已登录的目标标签；先核对 URL、账号及租户。只有没有内置浏览器、必要能力不受支持或有界诊断确认不可用时，才降级到本地 Edge/Chrome，并记录原因。不能因为要测试新开发后台或使用 Playwright，就默认启动本地浏览器。独立 CI/Playwright Test/VS Code 测试进程的浏览器矩阵按该统一规则区分处理，不把测试模板中的外部浏览器配置当作交互验收默认值。明确的安全拒绝不属于可换工具绕过的能力故障；等待登录、页面打开或接口成功都不能冒充业务验收完成。
 
 桌面人工补充或新建浏览器验收默认只选一个常规 CSS 视口：优先复现用户实际浏览器尺寸，未知时用 1920×1080。截图文件像素还受设备缩放影响，不能据此强制 4K；仅用户明确要求或问题涉及超宽屏时追加 4K，移动端或响应式改动按需补充相关窄屏。沿用已有有效验收，不为截图分辨率重复整套用例；正式脚本既有 Full 不在运行中删减。核心发布已冻结后，新增规范文案独立交付，不因此重启合格候选的构建、测试或上传。
 
@@ -90,7 +90,7 @@ AI 在工作区内生成的**一次性临时脚本、诊断文件、截图、测
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-004 sha256=f71fe44f7d5753b93804dac958ea8205cddcaee25188a8417b33770e305c46ed -->
+<!-- microi-progressive:chunk id=playwright-e2e-004 sha256=b7a26c2ead0ff75d3aa6f19b96b86a28dcd07446c1a6f14049c220b3009677c6 -->
 ## 必备环境变量
 
 ```bash
@@ -99,8 +99,9 @@ PW_API_BASE=https://api.example.com
 PW_OS_CLIENT=demo
 PW_WEB_SERVER_COMMAND="npm run dev:h5 -- --host 0.0.0.0 --port 5180"
 PW_WEB_SERVER_URL=http://127.0.0.1:5180
-PW_BROWSER_CHANNEL=msedge
 ```
+
+以上为独立 Playwright Test 进程的连接配置。`PW_BROWSER_CHANNEL`、`PW_CHROMIUM_EXECUTABLE` / `PW_BROWSER_EXECUTABLE` 是外部浏览器模式的可选项；只有明确进入该模式后才设置，不作为宿主内置浏览器交互验收的必备变量或默认选择。
 
 常用业务变量：
 
