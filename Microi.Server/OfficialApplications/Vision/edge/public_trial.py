@@ -196,6 +196,7 @@ class PublicTrialService:
             need(not payload, 400, 'TrialPayloadInvalid')
             caps = self.capabilities()
             keys = ('personLocationsReady', 'personLocationsModel', 'personLocationsModelSha256',
+                    'realtimeFramesReady','realtimeFramesProtocol','realtimeFramesAlgorithm','realtimeFramesMaxFps',
                     'helmetCandidateReady', 'helmetCandidateProfile', 'helmetCandidateModelSha256',
                     'behaviorModelConfigured', 'behaviorProfile', 'behaviorModel', 'behaviorModelDigest',
                     'behaviorSupportedKinds', 'behaviorRequiresPhoneEvidence', 'nodeVersion',

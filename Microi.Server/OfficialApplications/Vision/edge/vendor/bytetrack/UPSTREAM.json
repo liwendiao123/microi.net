@@ -1,0 +1,33 @@
+{
+  "repository": "https://github.com/FoundationVision/ByteTrack",
+  "commit": "d1bf0191adff59bc8fcfeaa0b33d3d1642552a99",
+  "license": "MIT",
+  "adaptation": "Remove unused torch imports; relative import; NumPy float compatibility; matching.py uses bounded SciPy assignment and continuous IoU without lap/cython_bbox. Retain last detection tlwh separately from Kalman prediction for exact current-evidence rendering.",
+  "files": [
+    {
+      "path": "basetrack.py",
+      "upstreamSha256": "c938afcf7c516bba4a77155c2499fcae6f926df7a2faa6f73a4be1b073f9bb2d",
+      "localSha256": "c938afcf7c516bba4a77155c2499fcae6f926df7a2faa6f73a4be1b073f9bb2d"
+    },
+    {
+      "path": "byte_tracker.py",
+      "upstreamSha256": "7cecdcdd7998103969a4ba1772f4c9fb5560fd5eef05ca03e0d2df28346ca50b",
+      "localSha256": "c21affbc7c991882c7c3268a99285da0346e24954435c83dad48a8ca33e0d0a2"
+    },
+    {
+      "path": "kalman_filter.py",
+      "upstreamSha256": "9842d0dd9957c97e312d42e5789441add55082066d87cc051ac768143a46eb39",
+      "localSha256": "9842d0dd9957c97e312d42e5789441add55082066d87cc051ac768143a46eb39"
+    },
+    {
+      "path": "LICENSE",
+      "upstreamSha256": "e9d83751678cbaba6dfba902ea39215c423d93425e58f8450d6001f7261696f9",
+      "localSha256": "e9d83751678cbaba6dfba902ea39215c423d93425e58f8450d6001f7261696f9"
+    },
+    {
+      "path": "matching.py",
+      "upstreamSha256": "2f54bf0c183f577087391901562ae2bcd3c01633a3e077bd5d4168fafbd899a6",
+      "localSha256": "020c8891d61398eef3b20e45b2fb62204f2c9f48102ff45444c0f967d709c14a"
+    }
+  ]
+}

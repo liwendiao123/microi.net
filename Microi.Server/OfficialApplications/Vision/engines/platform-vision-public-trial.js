@@ -8,9 +8,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-public-trial
- * Version: v1.0.9
+ * Version: v1.1.0
  * Function:
- * - 受限匿名视觉试用：恢复固定公开示例和临时相机帧原640采样方案；512KiB、原限额、独立签名、原帧绑定和V9跟随门不变。1280默认试验因新增误检撤回，不替代准确率验收。Close幂等排空及120秒只清理宽限，安全帽CPU和1B候选保留未知与未验收边界；私有媒体、人员、身份与图库继续DiyToken授权，参数和结果日志关闭。
+ * - 受限匿名视觉试用：保留固定公有示例与临时相机授权；新增30秒短签名、300秒会话及有界JPEG二进制直连的实时定位通道，视频连续播放不等待识别。服务端YOLOX与ByteTrack分别跟随人体和人脸，安全帽异步候选；不计正式考勤，不开放人员身份、图库或私有媒体。旧逐帧检查协议兼容，参数和结果日志关闭。
  */
 
 var p=JSON.parse(JSON.stringify(V8.Param||{})),tenant=String(V8.OsClient||'').toLowerCase();
@@ -133,7 +133,7 @@ function publicResult(value){
 }
 try{
  p=businessParam(p);
- need(tenant&&['Bootstrap','Open','Frame','Read','Cancel','Close'].includes(action),'TrialActionRejected');
+ need(tenant&&['Bootstrap','Open','Frame','Read','Cancel','Close','GrantRealtime'].includes(action),'TrialActionRejected');
  var ipResult=V8.Method.GetClientIP(),ip=String(ipResult&&ipResult.Data||'');need(ip,'TrialClientUnavailable');
  var actor=hash(ip),minute=Math.floor(Date.now()/60000),windowNo=Math.floor(Date.now()/600000);
  // 在读取目录/访问节点之前先限额，匿名Bootstrap不能绕过Open/Frame成本门。
@@ -159,6 +159,16 @@ try{
  need(state&&state.actor===actor&&(cleanupOnly||state.policyId===policyId)&&(cleanup?state.expires+120000>Date.now():state.expires>Date.now()&&!state.closed),'TrialTicketExpired');
  // 运行时撤销目录/策略后即时拒绝，已有短票据不延长授权。
  need(cleanupOnly||state.kind==='Camera'||examples.some(row=>row.id===state.source),'TrialExampleRevoked');
+ if(action==='GrantRealtime'){
+  need(keys(p,['Action','Ticket']),'TrialPayloadInvalid');
+  // 与旧的 30 帧逐帧检查协议分离。短租约每次重新检查启用/目录，节点独立限制总帧和零排队。
+  count('RealtimeLease:'+ticketHash+':'+Math.floor(Date.now()/10000),'count',2,15);
+  var base=V8.SysConfig.VisionEdgePublicBase;if(base===null||typeof base==='undefined')base=(V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.PublicBase'];
+  base=String(base||'').trim().replace(/\/+$/,'');
+  need(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9_.-]+)*$/i.test(base),'TrialNodeUnavailable');
+  var now=Date.now(),grant=JSON.stringify({protocol:'VisionRealtimeGrant/1',tenant,session:state.session,source:state.source,actor:state.actor,issuedAtMs:now,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,maxFrames:1200,minIntervalMs:200,maxLongEdge:1280,nonce:id()});
+  return {Code:1,Data:{endpoint:base,grant,signature:sign('VisionRealtimeGrant/1\n'+grant),session:state.session,source:state.source,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,candidateOnly:true}};
+ }
  if(action==='Frame'){
   need(keys(p,['Action','Ticket','Image','Time','Sequence','RequestId'])&&typeof p.Image==='string'&&p.Image.length>0&&p.Image.length<=MAX_IMAGE&&number(p.Time,0,1e9)&&Number.isSafeInteger(p.Sequence)&&p.Sequence>=1&&p.Sequence<=1000&&typeof p.RequestId==='string'&&/^[a-f0-9]{32}$/.test(p.RequestId),'TrialFrameInvalid');
   var fingerprint=hash(JSON.stringify([p.Image,p.Time,p.Sequence])),requestKey='Request:'+ticketHash+':'+p.RequestId,previous=get(requestKey);

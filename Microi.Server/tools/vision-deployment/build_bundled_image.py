@@ -78,7 +78,26 @@ def runtime_files(edge):
             or any(not re.fullmatch(r'[A-Za-z0-9_]+\.py', name) for name in files)
             or set(files) != {file.name for file in edge.glob('*.py')}):
         raise ValueError('CanonicalRuntimeClosureInvalid')
+    # vendored ByteTrack 是运行闭包的一部分；只收纳审定文件，不递归携带任意客户目录。
+    vendor = ['vendor/__init__.py'] + ['vendor/bytetrack/' + name for name in (
+        '__init__.py', 'basetrack.py', 'byte_tracker.py', 'kalman_filter.py',
+        'matching.py', 'LICENSE', 'UPSTREAM.json')]
+    if (edge / 'vendor').exists():
+        actual = {file.relative_to(edge).as_posix() for file in (edge / 'vendor').rglob('*')
+                  if file.is_file() and '__pycache__' not in file.parts}
+        if actual != set(vendor):
+            raise ValueError('CanonicalVendorClosureInvalid')
+        return files + ['requirements.txt'] + vendor
     return files + ['requirements.txt']
+
+
+def validate_base_dependencies(base_image, edge=EDGE):
+    """COPY模型层不会安装依赖；禁止把新实时源码覆盖到缺SciPy的旧CPU镜像上。"""
+    if 'scipy==1.16.3' in (Path(edge)/'requirements.txt').read_text('utf-8'):
+        subprocess.run(['docker','run','--rm','--network','none','--read-only','--cpus','1',
+            '--memory','256m','--pids-limit','32','--entrypoint','python',base_image,'-I','-B','-c',
+            "import importlib.metadata as m; assert m.version('scipy')=='1.16.3', 'UpdatedCpuBaseRequired'"],
+            check=True,timeout=30)
 
 
 def prepare_context(output, supplied, *, edge=EDGE, base_image=BASE_IMAGE):
@@ -132,17 +151,17 @@ def prepare_context(output, supplied, *, edge=EDGE, base_image=BASE_IMAGE):
     copied = []
     try:
         for item in inputs + model_inputs:
-            target = output / item['path']; target.parent.mkdir(exist_ok=True)
+            target = output / item['path']; target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(item['source'], target)
             if target.stat().st_size != item['bytes'] or digest(target) != item['sha256']:
                 raise ValueError('ContextByteReadbackMismatch')
             copied.append({key: value for key, value in item.items() if key != 'source'})
         shutil.copyfile(notice, output / 'models/NOTICE.txt')
         shutil.copyfile(recipe, output / 'Dockerfile')
-        (output / '.dockerignore').write_text('*\n!Dockerfile\n!runtime/\n!runtime/*.py\n!runtime/requirements.txt\n!models/\n!models/*.onnx\n!models/NOTICE.txt\n', 'utf-8')
+        (output / '.dockerignore').write_text('*\n!Dockerfile\n!runtime/\n' + ''.join('!runtime/' + name + '\n' for name in sorted({*code_names, 'vendor/', 'vendor/bytetrack/'})) + '!models/\n!models/*.onnx\n!models/NOTICE.txt\n', 'utf-8')
         manifest = {'schema': 'VisionControlledBundledImageContext/1', 'baseImage': base_image,
                     'modelRegistrySha256': digest(edge / 'bundled-models.lock.json'), 'activeProfiles': lock['activeProfiles'],
-                    'files': copied, 'runtimePy': len(code_names) - 1, 'models': len(models),
+                    'files': copied, 'runtimePy': sum(name.endswith('.py') for name in code_names), 'models': len(models),
                     'modelBytes': sum(item['bytes'] for item in model_inputs), 'noticeSha256': digest(notice),
                     'dockerfileSha256': digest(output / 'Dockerfile'), 'containsSecrets': False,
                     'containsCustomerMedia': False, 'networkModelDownload': False, 'built': False,
@@ -173,6 +192,7 @@ def main():
         supplied[key] = Path(file)
     manifest = prepare_context(args.context, supplied, base_image=args.base_image)
     if args.build:
+        validate_base_dependencies(args.base_image)
         # 构建仅继承固定CPU依赖和复制已核字节；宿主资源门禁由发行入口持有，不能发布浮动通道。
         subprocess.run(['docker', 'build', '--platform', 'linux/amd64', '--network', 'none', '--provenance=false',
                 '--build-arg', 'CPU_IMAGE=' + args.base_image, '--tag', LOCAL_TAG, str(Path(args.context))], check=True)

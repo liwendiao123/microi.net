@@ -60,6 +60,27 @@ class BundledImageContextTests(unittest.TestCase):
             self.assertFalse((self.root / 'rejected').exists())
         file.write_bytes(original)
 
+    def test_nested_vendor_closure_and_license_are_included_but_unknown_files_rejected(self):
+        names=['vendor/__init__.py']+['vendor/bytetrack/'+name for name in (
+            '__init__.py','basetrack.py','byte_tracker.py','kalman_filter.py','matching.py','LICENSE','UPSTREAM.json')]
+        for name in names:
+            target=self.edge/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text('# fixture\n','utf-8')
+        result=build.prepare_context(self.root/'context',self.supplied,edge=self.edge)
+        self.assertTrue((self.root/'context/runtime/vendor/bytetrack/LICENSE').is_file())
+        self.assertIn('!runtime/vendor/bytetrack/\n',(self.root/'context/.dockerignore').read_text())
+        self.assertEqual(result['runtimePy'],8)
+        (self.edge/'vendor/private.txt').write_text('do not ship')
+        with self.assertRaisesRegex(ValueError,'CanonicalVendorClosureInvalid'):
+            build.prepare_context(self.root/'rejected',self.supplied,edge=self.edge)
+
+    def test_updated_runtime_requires_base_dependency_proof_before_copy_build(self):
+        (self.edge/'requirements.txt').write_text('scipy==1.16.3\n','utf-8')
+        with patch.object(build.subprocess,'run') as run:
+            build.validate_base_dependencies(build.BASE_IMAGE,self.edge)
+            args=run.call_args.args[0]
+            self.assertIn('--read-only',args);self.assertIn('--network',args);self.assertIn('none',args)
+            self.assertIn(build.BASE_IMAGE,args);self.assertIn('1.16.3',args[-1])
+
     def test_missing_extra_or_unknown_profile_and_ambiguous_registry_rejected(self):
         for supplied in ({}, {**self.supplied, 'unknown': self.root / 'secret'}, {'other': self.root / 'x'}):
             with self.assertRaisesRegex(ValueError, 'ExactActiveModelInputsRequired'):

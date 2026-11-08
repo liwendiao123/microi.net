@@ -19,12 +19,13 @@ from current_behavior import CurrentBehavior
 from timeline_service import TimelineService
 from timeline_faces import TimelineFaces
 from face_locations import FaceLocations,FaceLocationError
-from person_locations import PersonDetector,PersonLocations
+from person_locations import PersonDetector,PersonLocations,RealtimePersonDetector
 from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
 from identity_pool import IdentityPool
 from public_trial import PublicTrialService, PublicTrialError
+from realtime_frames import RealtimeFrames, RealtimeError, PROTOCOL as REALTIME_PROTOCOL, ALGORITHM as REALTIME_ALGORITHM, PRIVATE_GRANT_PROTOCOL, unique as realtime_unique
 from builtin_models import optional_models,optional_model_path
 from helmet_detector import HelmetDetector,PROTOCOL as HELMET_PROTOCOL,PROFILE as HELMET_PROFILE,MODEL_SHA256 as HELMET_MODEL_SHA
 from helmet_candidates import HelmetCandidates,MAX_SOURCE_AGE_MS as HELMET_SOURCE_AGE,MAX_RESULT_AGE_MS as HELMET_RESULT_AGE
@@ -41,7 +42,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.9.9'
+NODE_VERSION='1.10.3'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -66,6 +67,8 @@ FILE_FRAME_FACE_DETECTOR=None
 HELMET_CANDIDATES=None
 PUBLIC_TRIAL=None
 PUBLIC_TRACKING_SERVICE=None
+REALTIME_FRAMES=None
+REALTIME_FACE_DETECTOR=None
 
 @contextmanager
 def db():
@@ -451,6 +454,27 @@ def infer_pixels(image):
         detections.append({'label':'person' if classes[idx]==0 else 'cell phone','score':round(float(scores[idx]),5),'box':{'x':x1,'y':y1,'w':x2-x1,'h':y2-y1},'helmet':None,'phoneUse':None,'photographing':None,'behaviorScore':None,'identityQuality':'Unknown'})
     return {'detections':detections,'width':w,'height':h,'model':CONFIG.get('detector_key','yolox-s-coco-0.1.1rc0'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
 
+async def realtime_phone_review(raw,person,phones):
+    # 复用固定轻量模型和全节点行为单槽；外部旧任务仍驻留时直接未知，绝不排队。
+    if not CONFIG.get('ollama') or REVIEW_LOCK.locked():return {'status':'Unknown','reason':'ProviderBusy'}
+    async with REVIEW_LOCK:
+        try:
+            async with httpx.AsyncClient(timeout=5,follow_redirects=False,trust_env=False) as client:
+                response=await client.get(CONFIG['ollama']+'/api/ps');response.raise_for_status()
+                if response.json().get('models'):return {'status':'Unknown','reason':'ProviderBusy'}
+            detected={'detections':[{'label':'person',**person}]+[{'label':'cell phone',**phone} for phone in phones]}
+            result=await behavior(base64.b64encode(raw).decode(),detected)
+            if result.get('behaviorModel')!=LIGHT_MODEL_ALIAS or result.get('behaviorDigest')!=CONFIG.get('behavior_digest'):
+                return {'status':'Unknown','reason':'ProfileRejected'}
+            row=result['detections'][0];score=row.get('behaviorScore')
+            clean={'status':'Reviewed' if result.get('reviewedPeople') else 'Unknown','reason':result.get('behaviorErrorCode','CandidateOnly')}
+            if type(score) in (int,float) and .8<=score<=1:
+                clean['score']=score
+                for key in ('phoneUse','photographing'):
+                    if type(row.get(key)) is bool:clean[key]=row[key]
+            return clean
+        except (httpx.HTTPError,ValueError,KeyError,TypeError):return {'status':'Unknown','reason':'ProviderUnavailable'}
+
 async def behavior(image,detected):
     light=CONFIG.get('behavior_model')==LIGHT_MODEL_ALIAS
     if light:
@@ -588,11 +612,21 @@ async def relay_media(asset_id:str,resource:str,request:Request):
 
 @asynccontextmanager
 async def node_lifespan(app):
+    global REALTIME_FRAMES,REALTIME_FACE_DETECTOR
     global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES,PUBLIC_TRIAL,PUBLIC_TRACKING_SERVICE
     init_storage();load_model()
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
         PERSON_LOCATIONS=PersonLocations(CONFIG,PersonDetector(CONFIG['current_person_model']),NODE_VERSION)
+        # 新定位通道只复用不可变 ONNX 会话；YuNet 的可变输入尺寸由专属实例/单线程持有。
+        if FAST_FACE_DETECTOR is not None:
+            REALTIME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
+        realtime_people=(RealtimePersonDetector(PersonDetector(CONFIG['realtime_person_model']),PERSON_LOCATIONS.detect)
+                         if CONFIG.get('realtime_person_model') else PERSON_LOCATIONS.detect)
+        REALTIME_FRAMES=RealtimeFrames(CONFIG,realtime_people,
+            (lambda image:detect_visible_faces(image,REALTIME_FACE_DETECTOR)) if REALTIME_FACE_DETECTOR is not None else None,
+            helmet=lambda:HELMET_CANDIDATES,phone=realtime_phone_review)
+        await REALTIME_FRAMES.start()
         if FAST_FACE_DETECTOR is not None:
             # FaceDetectorYN owns mutable input dimensions; never share the old lane's instance across workers.
             TRACKING_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
@@ -638,6 +672,8 @@ async def node_lifespan(app):
     try:yield
     finally:
         # 先排空试用所复用的原生工作，再释放人员与安全帽模型，避免取消后并发重用。
+        if REALTIME_FRAMES is not None:await REALTIME_FRAMES.close();REALTIME_FRAMES=None
+        REALTIME_FACE_DETECTOR=None
         if PUBLIC_TRIAL is not None:await PUBLIC_TRIAL.close();PUBLIC_TRIAL=None
         if PUBLIC_TRACKING_SERVICE is not None:await PUBLIC_TRACKING_SERVICE.close();PUBLIC_TRACKING_SERVICE=None
         if FILE_FRAME_SERVICE is not None:await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
@@ -659,6 +695,7 @@ async def node_lifespan(app):
 
 @asynccontextmanager
 async def lifespan(app):
+    global REALTIME_FRAMES,REALTIME_FACE_DETECTOR
     global IDENTITY_POOL,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES
     pool=IdentityPool(CONFIG['api'],CONFIG['tenant'])
     await pool.start();IDENTITY_POOL=pool
@@ -667,6 +704,9 @@ async def lifespan(app):
         async with node_lifespan(app):yield
     finally:
         # node_lifespan在后续服务启动失败、尚未yield时也须回收新增显示池和原生任务。
+        if REALTIME_FRAMES is not None:
+            await REALTIME_FRAMES.close();REALTIME_FRAMES=None
+        REALTIME_FACE_DETECTOR=None
         if FILE_FRAME_SERVICE is not None:
             await FILE_FRAME_SERVICE.close();FILE_FRAME_SERVICE=None
         FILE_FRAME_FACE_DETECTOR=None
@@ -770,9 +810,15 @@ def behavior_capabilities():
             'behaviorHelmetSupported':bool(profile) and not light,'behaviorRequiresPhoneEvidence':light,
             'behaviorAccuracyValidated':False}
 
+def realtime_capabilities():
+    people=REALTIME_FRAMES.people if REALTIME_FRAMES is not None else None
+    return {'realtimeFramesReady':people is not None and people.sha256 in {'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063','3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'},
+            'realtimeFramesProtocol':REALTIME_PROTOCOL,'realtimeFramesAlgorithm':getattr(people,'algorithm',REALTIME_ALGORITHM),
+            'realtimeFramesModelSha256':people.sha256 if people is not None else None,'realtimeFramesMaxFps':5}
+
 def public_trial_capabilities():
     # 白名单投影不包含身份、人脸、媒体目录、服务地址或私密配置。
-    return {**helmet_capabilities(),**behavior_capabilities(),
+    return {**helmet_capabilities(),**behavior_capabilities(),**realtime_capabilities(),
             'publicTrialReady':PUBLIC_TRIAL is not None,'publicTrialProtocol':'VisionPublicTrial/1',
             'personLocationsReady':PERSON_LOCATIONS is not None and not PERSON_LOCATIONS.closed,
             'personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,
@@ -787,6 +833,86 @@ async def public_trial(request:Request):
     try:return JSONResponse(await PUBLIC_TRIAL.handle(body),headers={'Cache-Control':'no-store'})
     except PublicTrialError as error:raise HTTPException(error.status,str(error))
 
+@app.post('/realtime/frames')
+async def realtime_frame(request:Request):
+    # 授权先于读取图像；不接受 URL、模型路径、身份或浏览器自报坐标。
+    if REALTIME_FRAMES is None:raise HTTPException(503,'RealtimeNotReady')
+    try:
+        grant=REALTIME_FRAMES.grant(request.headers.get('x-vision-grant'),request.headers.get('x-vision-signature'))
+        raw_meta=request.headers.get('x-vision-frame','')
+        if len(raw_meta)>2048:raise RealtimeError(400,'RealtimeMetadataInvalid')
+        try:meta=json.loads(raw_meta,object_pairs_hook=realtime_unique)
+        except (ValueError,TypeError,RecursionError):raise RealtimeError(400,'RealtimeMetadataInvalid') from None
+        if request.headers.get('content-type')!='image/jpeg':raise RealtimeError(400,'RealtimeImageInvalid')
+        raw=bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw)>512*1024:raise RealtimeError(413,'RealtimeImageTooLarge')
+        async def identify(encoded,faces):
+            if await identity(request)!=grant.get('owner'):raise RealtimeError(403,'RealtimeScopeRejected')
+            detections=[{'label':'person','box':row['box'],'faceBox':row['box']} for row in faces]
+            # 身份特征只在已授权后台旁路生成，不进入定位响应，不下载模板到浏览器。
+            async with INFER_LOCK:
+                features=await asyncio.get_running_loop().run_in_executor(POOL,extract_faces,base64.b64encode(encoded).decode(),detections)
+            if not features:return []
+            matched=await signed_backend(request,{'action':'MatchFaces','faces':features,'consent':True})
+            rows=[]
+            for row in matched.get('Matches',[]):
+                index=row.get('index')
+                if (type(index) is int and 0<=index<len(faces) and all(isinstance(row.get(k),str) and 0<len(row[k])<=200 for k in ('subjectId','subjectName'))
+                        and type(row.get('similarity')) in (int,float) and .6<=row['similarity']<=1):
+                    rows.append({'id':faces[index]['id'],**{k:row[k] for k in ('subjectId','subjectName','similarity')}})
+            return rows
+        value=await REALTIME_FRAMES.frame(grant,meta,bytes(raw),identify=identify if grant['protocol']==PRIVATE_GRANT_PROTOCOL and grant['identity'] else None)
+        return JSONResponse(value,headers={'Cache-Control':'no-store'})
+    except RealtimeError as error:raise HTTPException(error.status,str(error))
+
+def private_realtime_lease(value):
+    now=round(time.time()*1000)
+    if now>=value['sessionExpiresAtMs']:raise HTTPException(403,'RealtimeSessionExpired')
+    value={**value,'issuedAtMs':now,'expiresAtMs':min(now+30000,value['sessionExpiresAtMs']),'nonce':secrets.token_hex(16)}
+    raw=json.dumps(value,separators=(',',':'),allow_nan=False)
+    signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),(PRIVATE_GRANT_PROTOCOL+'\n'+raw).encode(),hashlib.sha256).digest()).decode()
+    return {'ticket':hashlib.sha256(raw.encode()).hexdigest(),'session':value['session'],'source':value['source'],'expiresAtMs':value['expiresAtMs'],
+            'sessionExpiresAtMs':value['sessionExpiresAtMs'],'grant':raw,'signature':signature}
+
+@app.post('/realtime/private-open')
+async def realtime_private_open(request:Request):
+    owner=await identity(request)
+    if REALTIME_FRAMES is None:raise HTTPException(503,'RealtimeNotReady')
+    body=await bounded_json(request,4096)
+    if (not isinstance(body,dict) or set(body)!={'sourceKind','identity','consent'} or body['sourceKind'] not in ('File','Camera','Gateway')
+            or type(body['identity']) is not bool or type(body['consent']) is not bool or body['identity'] and not body['consent']):
+        raise HTTPException(400,'RealtimePrivateScopeInvalid')
+    now=round(time.time()*1000)
+    value=private_realtime_lease({'protocol':PRIVATE_GRANT_PROTOCOL,'tenant':CONFIG['tenant'].lower(),
+        'session':secrets.token_hex(16),'source':secrets.token_hex(16),'actor':hashlib.sha256(('private:'+owner).encode()).hexdigest(),
+        'owner':owner,'identity':body['identity'],'sessionExpiresAtMs':now+300000,'maxFrames':1200,'minIntervalMs':200,'maxLongEdge':1280})
+    return JSONResponse(value,headers={'Cache-Control':'no-store'})
+
+@app.post('/realtime/private-renew')
+async def realtime_private_renew(request:Request):
+    owner=await identity(request)
+    if REALTIME_FRAMES is None:raise HTTPException(503,'RealtimeNotReady')
+    body=await bounded_json(request,8192)
+    if not isinstance(body,dict) or set(body)!={'grant','signature'}:raise HTTPException(400,'RealtimePrivateScopeInvalid')
+    try:
+        grant=REALTIME_FRAMES.grant(body['grant'],body['signature'],cleanup=True)
+        if grant['protocol']!=PRIVATE_GRANT_PROTOCOL or grant['owner']!=owner:raise RealtimeError(403,'RealtimeScopeRejected')
+        state=REALTIME_FRAMES._state(grant,create=False)
+        if state and state['closed']:raise RealtimeError(403,'RealtimeSessionExpired')
+        return JSONResponse(private_realtime_lease(grant),headers={'Cache-Control':'no-store'})
+    except RealtimeError as error:raise HTTPException(error.status,str(error))
+
+@app.post('/realtime/close')
+async def realtime_close(request:Request):
+    if REALTIME_FRAMES is None:raise HTTPException(503,'RealtimeNotReady')
+    try:
+        # 到期宽限仅允许撤销及排空，不能读结果或再启动算子。
+        grant=REALTIME_FRAMES.grant(request.headers.get('x-vision-grant'),request.headers.get('x-vision-signature'),cleanup=True)
+        return JSONResponse(await REALTIME_FRAMES.close_session(grant),headers={'Cache-Control':'no-store'})
+    except RealtimeError as error:raise HTTPException(error.status,str(error))
+
 @app.post('/helmet-candidates')
 async def helmet_candidates(request:Request):
     # 身份先于provider就绪检查，每次请求均走当前DiyToken；中继不能绕过直连同帧证据。
@@ -798,12 +924,12 @@ async def helmet_candidates(request:Request):
     except FaceLocationError as error:raise HTTPException(error.status,str(error))
 
 @app.get('/health')
-async def health():return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
+async def health():return {**realtime_capabilities(),**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'ready':SESSION is not None,'detector':CONFIG.get('detector_key'),'model':detection_model(),'nodeVersion':NODE_VERSION,'providers':CONFIG.get('active_providers',[]),'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'relayOnline':bool(CONFIG.get('relay_online')),'relayStatus':CONFIG.get('relay_last_error',''),'relayLastOnlineMs':CONFIG.get('relay_last_online_ms')}
 
 @app.get('/capabilities')
 async def capabilities(request:Request):
     await identity(request)
-    return {**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
+    return {**realtime_capabilities(),**tracking_capabilities(),**file_frame_capabilities(),**helmet_capabilities(),**behavior_capabilities(),'detectorReady':SESSION is not None,'maxUploadBytes':MAX_UPLOAD,'behaviorJobsSupported':True,'currentBehaviorJobsSupported':CURRENT_BEHAVIOR is not None and PERSON_LOCATIONS is not None and behavior_capabilities()['behaviorModelConfigured'],'faceDetectionReady':FACE_DETECTOR is not None,'faceModel':FACE_DETECTION_MODEL if FACE_DETECTOR is not None else None,'identityModelReady':FACE_RECOGNIZER is not None,'sourceKinds':['File','Camera','Gateway'],'importsAvailable':bool(CONFIG.get('imports')),'timelineTransport':'direct','timelineReady':TIMELINE_SERVICE is not None,'timelineMaxFrames':8,'faceLocationsReady':FACE_LOCATIONS is not None,'faceLocationsTransport':'direct','personLocationsReady':PERSON_LOCATIONS is not None,'personLocationsTransport':'direct','personLocationsModel':PERSON_LOCATIONS.model if PERSON_LOCATIONS is not None else None,'personLocationsModelSha256':PERSON_LOCATIONS.detect.sha256 if PERSON_LOCATIONS is not None else None}
 
 def file_frame_service(request):
     if request.scope.get('vision_relay_actor'):raise HTTPException(409,'原帧显示需要已登记的HTTPS直连节点')
@@ -1218,9 +1344,17 @@ def behavior_options(gpu_layers=None,*,model=MODEL_ALIAS):
         options['num_gpu']=gpu_layers
     return options
 
+def configure_cors(application,origins):
+    # 只允许已登记来源与固定运输头。新二进制通道必须通过真实预检，路由拦截测试不能代替它。
+    application.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=['GET','POST','DELETE'],
+        allow_headers=['authorization','osclient','content-type','x-file-name','x-vision-grant','x-vision-signature','x-vision-frame'],
+        expose_headers=['authorization','content-length','content-range','accept-ranges'])
+
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default=MODEL_ALIAS);parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default=MODEL_ALIAS);parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--realtime-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
     optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
+    # 独立节点的受信只读配置；不从匿名请求、租户V8或任意URL选择权重。
+    optional['realtime_person_model']=pathlib.Path(args.realtime_person_model).resolve() if args.realtime_person_model else None
     try:
         optional['helmet_model']=optional_model_path('helmet_model',args.helmet_model,mode=args.bundled_models)
     except (ValueError,OSError):
@@ -1240,7 +1374,7 @@ def main():
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['id']) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',s['path']):raise RuntimeError('监控源登记无效')
     credentials=registered.get('gateway',{})
     CONFIG.update(streams=registered['streams'],gateway_base=gateway_base(credentials),gateway_auth=(credentials['user'],credentials['password']) if credentials.get('user') and credentials.get('password') else None)
-    app.add_middleware(CORSMiddleware,allow_origins=args.origin,allow_methods=['GET','POST','DELETE'],allow_headers=['authorization','osclient','content-type','x-file-name'],expose_headers=['authorization','content-length','content-range','accept-ranges'])
+    configure_cors(app,args.origin)
     import uvicorn
     uvicorn.run(app,host=args.host,port=args.port,access_log=False)
 

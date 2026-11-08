@@ -6,6 +6,11 @@
 数据库、缓存、DiyToken 和视觉应用，不重复部署整个平台。当前视频节点是 Python 服务；
 `Microi.Vision` 仍提供原有 .NET 视觉原子，不把容器节点称为 .NET 内核的一部分。
 
+1.10.0 实时定位源码新增固定 SciPy 1.16.3 与 vendored ByteTrack。完整CPU镜像应从当前
+`edge/Dockerfile`及`requirements.txt`构建；旧1.9.x CPU镜像不能仅COPY新源码后冒充完整升级。
+`build_bundled_image.py --build`会在离线、受限的临时容器中验证这一依赖，缺失即拒绝。
+服务器2本轮使用已经独立构建和回读的本地不可变镜像；本地部署不代表公共CPU镜像通道已推进。
+
 服务器需要 Python 3.11+、Docker Engine、Compose V2。CUDA 方案还需要 NVIDIA 驱动和
 NVIDIA Container Toolkit；Compose 的 `gpus` 属性要求 2.30.0+。CPU 方案可以运行模型，
 速度和多路容量需要另测。请为镜像、模型、私有录像和升级回滚预留数据盘容量。

@@ -34,6 +34,22 @@ function fixture(){
   run:async p=>{V8.Param=p;return await vm.runInNewContext('(async function(){'+source+'\n})()',{V8,Date:{now:()=>now},console:{log:()=>{}}},{timeout:1000})}}
 }
 const frame=ticket=>({Action:'Frame',Ticket:ticket,Image:'fixture-encoded-image',Time:1,Sequence:1,RequestId:'f'.repeat(32)})
+test('realtime lease is a short signed display scope, not a user token or private-media grant',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'});
+ const result=await f.run({Action:'GrantRealtime',Ticket:open.Data.ticket});assert.equal(result.Code,1);
+ const value=result.Data,grant=JSON.parse(value.grant);assert.equal(value.signature,mac('VisionRealtimeGrant/1\n'+value.grant));assert.equal(grant.protocol,'VisionRealtimeGrant/1');assert.equal(grant.tenant,'itdos');assert.equal(grant.session,open.Data.session);assert.equal(grant.source,'camera');assert.equal(grant.expiresAtMs-grant.issuedAtMs,30000);assert.equal(grant.maxFrames,1200);assert.equal(grant.minIntervalMs,200);assert.equal(grant.maxLongEdge,1280);
+ assert.equal(f.calls.length,0);assert(!JSON.stringify(value).includes(KEY));assert(!JSON.stringify(value).includes('authorization'));
+});
+test('realtime renewal rechecks policy and IP and cannot override target, model or source',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket;
+ for(const change of [{source:'private'},{endpoint:'https://other.example'},{maxFrames:999999},{minIntervalMs:0},{identity:true}])assert.equal((await f.run({Action:'GrantRealtime',Ticket,...change})).Code,0);
+ f.enabled(0);assert.equal((await f.run({Action:'GrantRealtime',Ticket})).DataAppend.TrialError,'TrialNotEnabled');f.enabled(1);f.ip('192.0.2.124');assert.equal((await f.run({Action:'GrantRealtime',Ticket})).DataAppend.TrialError,'TrialTicketExpired');assert.equal(f.calls.length,0);
+});
+test('realtime lease expires with its original ticket and cannot renew after Close',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket;
+ f.tick(290001);const result=await f.run({Action:'GrantRealtime',Ticket});assert.equal(result.Code,1);const grant=JSON.parse(result.Data.grant);assert.equal(grant.expiresAtMs,open.Data.expiresAtMs);
+ await f.run({Action:'Close',Ticket});assert.equal((await f.run({Action:'GrantRealtime',Ticket})).Code,0);
+});
 // Exact DefaultParam/Core projection, not an invented identity or a real HTTP run.
 // ApiEngineScriptParameters.Copy removes _CurrentUser/_McpDebug*, but keeps these.
 const httpParam=payload=>({...payload,ApiEngineKey:'platform-vision-public-trial',ApiAddress:'/apiengine/platform-vision-public-trial',OsClient:'iTdos',_InvokeType:'Client',_HttpMethod:'POST',_RequestPath:'/apiengine/platform-vision-public-trial',_RequestScheme:'https',_RequestHost:'api.example.invalid',_RequestPathBase:'',_ContentType:'application/json',_RawBody:JSON.stringify(payload)})

@@ -40,13 +40,18 @@ export function isEdgeHttpError(error:unknown,status:number,path:string):error i
   return error instanceof EdgeHttpError&&error.status===status&&error.path===path
 }
 
-export async function edgeRequest(base:string,path:string,options:RequestInit={}) {
-  if(base==='platform')return relayRequest(path,options)
+export async function edgeFetch(base:string,path:string,options:RequestInit={}) {
+  if(base==='platform')throw Error('连续播放识别需要已登记的HTTPS节点')
   const context=getMicroiContext()
   const token=microiV8.getToken?.()||context.token
   const r=await fetch(edgeBase(base)+path,{...options,headers:{Authorization:`Bearer ${String(token||'')}`,osclient:context.osClient,...options.headers}})
   const renewed=r.headers.get('authorization')
   if(renewed)microiV8.setToken?.(renewed.replace(/^Bearer\s+/i,''))
+  return r
+}
+export async function edgeRequest(base:string,path:string,options:RequestInit={}) {
+  if(base==='platform')return relayRequest(path,options)
+  const r=await edgeFetch(base,path,options)
   if(!r.ok){const data=await r.json().catch(()=>({}));throw new EdgeHttpError(r.status,path,typeof data.detail==='string'?data.detail:`视觉节点请求失败 (${r.status})`)}
   return await r.json()
 }

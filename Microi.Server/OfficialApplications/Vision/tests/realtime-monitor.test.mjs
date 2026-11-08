@@ -1,0 +1,70 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {REALTIME_PROTOCOL,REALTIME_ALGORITHM,REALTIME_RF_ALGORITHM,supportsRealtimeMonitor,validateRealtimeFrame,createRealtimeProjection,createRealtimeCapture,createRealtimeMonitor,createPrivateRealtimeApi} from '../src/realtime-monitor.js';
+const session='a'.repeat(32),source='b'.repeat(32),imageSha256='c'.repeat(64);
+const box={x:.2,y:.2,w:.2,h:.6};
+function frame(time=1,sequence=1){return {protocol:REALTIME_PROTOCOL,algorithm:REALTIME_ALGORITHM,session,source,generation:1,sequence,sourceTime:time,imageSha256,width:1280,height:720,valid:true,people:[{id:'d'.repeat(20),box:{...box},score:.9,evidenceKind:'Detection'}],faces:[{id:'f'.repeat(20),box:{x:.25,y:.21,w:.05,h:.07},score:.95,evidenceKind:'Detection'}],modelSha256:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',assurance:'Candidate',accuracyValidated:false,formalBehaviorCount:0,reset:false};}
+const binding={session,source,generation:1,sequence:1,time:1,imageSha256,width:1280,height:720};
+test('both frozen detector algorithms are supported and their actual model digest must match',()=>{
+ assert(supportsRealtimeMonitor({realtimeFramesReady:true,realtimeFramesProtocol:REALTIME_PROTOCOL,realtimeFramesAlgorithm:REALTIME_RF_ALGORITHM}));
+ const packet={...frame(),algorithm:REALTIME_RF_ALGORITHM,modelSha256:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'};
+ assert.equal(validateRealtimeFrame(packet,binding).algorithm,REALTIME_RF_ALGORITHM);
+ assert.throws(()=>validateRealtimeFrame({...packet,modelSha256:frame().modelSha256},binding));
+ assert.throws(()=>validateRealtimeFrame({...frame(),modelSha256:'0'.repeat(64)},binding));
+});
+test('identity names are rejected on anonymous frames and bounded on authorized frames',()=>{
+ const packet=frame();Object.assign(packet.faces[0],{subjectId:'person',subjectName:'Fixture',similarity:.8,identitySourceTime:1});
+ assert.throws(()=>validateRealtimeFrame(packet,binding),/IdentityRejected/);
+ assert.equal(validateRealtimeFrame(packet,{...binding,allowIdentity:true}).faces[0].subjectName,'Fixture');
+ packet.faces[0].identitySourceTime=-1;assert.throws(()=>validateRealtimeFrame(packet,{...binding,allowIdentity:true}));
+});
+test('private adapter retains its authorized source, renews short grants and closes only the owned ticket',async()=>{
+ const calls=[],value={ticket:'1'.repeat(64),session,source,expiresAtMs:30000,sessionExpiresAtMs:300000,grant:'private',signature:'signed'};
+ const api=createPrivateRealtimeApi({endpoint:()=> 'https://edge.example/vision',identity:()=>true,request:async(path,options)=>{calls.push({path,options});return path.endsWith('/close')?{closed:true,nativeDrained:true,session}:value;}});
+ const opened=await api('Open',{SourceKind:'Gateway'});assert.equal(opened.expiresAtMs,300000);
+ assert.deepEqual(JSON.parse(calls[0].options.body),{sourceKind:'Gateway',identity:true,consent:true});
+ await assert.rejects(api('GrantRealtime',{Ticket:'foreign'}));
+ const renewed=await api('GrantRealtime',{Ticket:value.ticket});assert.equal(renewed.endpoint,'https://edge.example/vision');assert.equal(renewed.expiresAtMs,30000);
+ assert.deepEqual(JSON.parse(calls[1].options.body),{grant:'private',signature:'signed'});
+ await api('Close',{Ticket:value.ticket});assert.equal(calls[2].options.headers['x-vision-grant'],'private');
+});
+const until=async predicate=>{for(let i=0;i<300;i++){if(predicate())return;await new Promise(r=>setImmediate(r));}throw Error('DidNotSettle');};
+test('realtime metadata binds source, epoch, actual bytes, dimensions and candidate scope',()=>{
+ assert.equal(validateRealtimeFrame(frame(),binding).sequence,1);
+ for(const delta of [{session:'wrong'},{source:'camera'},{generation:2},{sequence:2},{sourceTime:2},{imageSha256:'0'.repeat(64)},{width:640},{assurance:'Validated'},{accuracyValidated:true},{formalBehaviorCount:1},{algorithm:'unknown'}])assert.throws(()=>validateRealtimeFrame({...frame(),...delta},binding));
+ assert.throws(()=>validateRealtimeFrame({...frame(),faces:[{...frame().faces[0],box:{x:NaN,y:0,w:1,h:1}}]},binding));
+ assert.throws(()=>validateRealtimeFrame({...frame(),valid:false},binding));
+});
+test('body and face remain separate boxes; only current detected IDs may be projected',()=>{
+ let now=0;const p=createRealtimeProjection({now:()=>now});p.offer(frame(1));const second=frame(1.2,2);second.people[0].box.x=.22;p.offer(second);
+ let value=p.read(1.3);assert.equal(value.people.length,1);assert.equal(value.faces.length,1);assert(Math.abs(value.people[0].box.x-.23)<1e-10);assert.equal(value.people[0].box.h,.6);assert.equal(value.faces[0].box.h,.07);
+ const empty=frame(1.4,3);empty.people=[];empty.faces=[];p.offer(empty);assert.deepEqual(p.read(1.5).people,[]);
+});
+test('source age, wall age, reverse seek, invalid picture and new generation cannot retain old boxes',()=>{
+ let now=0;const p=createRealtimeProjection({now:()=>now});p.offer(frame());assert.equal(p.read(2.001),null);assert.equal(p.read(.9),null);now=801;assert.equal(p.read(1.2),null);
+ now=0;p.offer({...frame(),valid:false,people:[],faces:[]});assert.equal(p.read(1.2),null);p.clear();assert.equal(p.read(1),null);
+ p.offer(frame(2));p.offer({...frame(2.2,2),generation:2,people:[{...frame().people[0],box:{...box,x:.5}}]});assert.equal(p.read(2.3).people[0].box.x,.5);
+});
+test('CPU round-trip gaps use bounded display prediction and newer empty detections clear immediately',()=>{
+ let now=0;const p=createRealtimeProjection({now:()=>now});p.offer(frame(1));const next=frame(1.3,2);next.people[0].box.x=.23;p.offer(next);
+ const predicted=p.read(2.1);assert(predicted);assert(predicted.displayOnly);assert(Math.abs(predicted.people[0].box.x-.295)<1e-10);
+ assert.equal(predicted.sourceTime,1.3);assert.equal(predicted.formalBehaviorCount,0);assert.equal(p.read(2.301),null);
+ const lost=frame(2.2,3);lost.people=[];lost.faces=[];p.offer(lost);assert.deepEqual(p.read(2.3).people,[]);
+});
+test('capture preserves raw video dimensions and never calls pause/play/seek or decodes a display JPEG',async()=>{
+ let draw,closed=0;const video={readyState:2,videoWidth:1920,videoHeight:1080,seeking:false,pause(){throw Error('MustNotPause');},play(){throw Error('MustNotPlay');}};
+ const c=createRealtimeCapture({makeCanvas:()=>({width:0,height:0,getContext:()=>({drawImage(...args){draw=args;}}),toBlob(done,mime,quality){assert.equal(mime,'image/jpeg');assert.equal(quality,.9);done(new Blob(['actual-bytes'],{type:mime}));}}),hash:async()=>imageSha256});
+ const result=await c.read(video,()=>3,new AbortController().signal);assert.equal(result.width,1280);assert.equal(result.height,720);assert.equal(result.time,3);assert.equal(draw[0],video);assert.equal(video.videoWidth,1920);c.close();
+});
+test('controller sends binary JPEG directly and drains both protocols without touching video playback',async()=>{
+ let stamp=1000000,closed=false,controller,done=false;const calls=[],states=[],shown=[];
+ const api=async(action,payload)=>{calls.push(action);if(action==='Open')return {ticket:'1'.repeat(64),session,source,expiresAtMs:stamp+300000};if(action==='GrantRealtime')return {session,source,endpoint:'https://edge.example/vision',grant:'signed-grant',signature:'signature',expiresAtMs:stamp+30000,sessionExpiresAtMs:stamp+300000};if(action==='Close')return {closed:true,nativeDrained:true};throw Error('UnexpectedAction');};
+ const fetcher=async(url,options)=>{assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');assert(!url.includes('signed-grant'));if(url.endsWith('/close')){closed=true;return {ok:true,json:async()=>({session,closed:true,nativeDrained:true})};}assert(options.body instanceof Blob);assert.equal(options.headers['Content-Type'],'image/jpeg');const meta=JSON.parse(options.headers['x-vision-frame']);return {ok:true,json:async()=>({...frame(meta.time,meta.sequence),generation:meta.generation})};};
+ controller=createRealtimeMonitor({api,fetcher,now:()=>stamp,sleep:async ms=>{stamp+=ms;},capture:async()=>({blob:new Blob(['jpeg']),time:1,width:1280,height:720,imageSha256}),present:p=>{shown.push(p);void controller.stop().then(()=>done=true);},onState:s=>states.push(s)});
+ await controller.start({SourceKind:'Example',ExampleId:source});await until(()=>done);assert.equal(shown.length,1);assert(closed);assert.deepEqual(calls,['Open','GrantRealtime','Close']);assert(!JSON.stringify(states).includes('signed-grant'));await controller.close();
+});
+test('wrong realtime response is never presented and cannot become a formal observation',async()=>{
+ let controller,failed=false,presented=0;const api=async action=>action==='Open'?{ticket:'1'.repeat(64),session,source,expiresAtMs:Date.now()+300000}:action==='GrantRealtime'?{session,source,endpoint:'https://edge.example',grant:'grant',signature:'signature',expiresAtMs:Date.now()+30000}:{closed:true,nativeDrained:true};
+ controller=createRealtimeMonitor({api,capture:async()=>({blob:new Blob(['jpeg']),time:1,width:1280,height:720,imageSha256}),fetcher:async url=>({ok:true,json:async()=>url.endsWith('close')?{closed:true,nativeDrained:true,session}:{...frame(),source:'wrong'}}),present:()=>presented++,onState:s=>{if(s.status==='Recovering'){failed=true;void controller.stop();}}});
+ await controller.start({SourceKind:'Example',ExampleId:source});await until(()=>failed);await controller.close();assert.equal(presented,0);
+});

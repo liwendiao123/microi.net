@@ -1,5 +1,7 @@
 # 视觉巡检节点
 
+实时通道自1.10.2支持可选 `realtime_person_model`：固定RF-DETR Nano 384、FP32、COCO91输出，SHA `3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2`（107816789B）。通过只读节点JSON或 `--realtime-person-model` 运维配置，不能由HTTP/V8指定路径或URL。需已有固定YOLOX-S640作为按需补检；主检/补检串行在原实时单槽，无新Docker服务、无PyTorch。算法回执与前端固定模型摘要一并校验。该可选权重未加入旧公有CPU镜像，部署时需明确提供已校验的只读挂载；不能仅升级页面便声称所有节点启用。
+
 节点承担媒体上传、受控转码、人员检测、经授权的人脸特征和异步行为复核。
 
 开发候选 1.9.9（未正式部署）：当前定位使用独立 `/person-locations`，配置 `current_person_model` 为已登记 YOLOX-S；行为通过当前原帧缓存引用自动进入 `/current-behavior-jobs`，已有 `/behavior-jobs/{id}` 读取/取消。返回 `ReviewCurrent / Candidate / Unvalidated`，仅用于带原时刻的候选提示，不提交平台历史考勤或身份。没有清晰人体细节时返回 `DetailInsufficient`；CPU 复核超时明确返回 `ReviewTimedOut`，不能伪装成完成或正常。两项接口仍需原 DiyToken、租户和已登记来源。
