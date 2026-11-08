@@ -1,5 +1,6 @@
+import appConfig from '@/config.js'
 import { getUser, V8 } from '@/utils/request.js'
-import { cachedRequest } from '@/platform/cache.js'
+import { cachedRequest, readCache } from '@/platform/cache.js'
 import { findMenu, loadMenuTree } from '@/platform/business-runtime.js'
 import { loadNativeFormDefinition, parseJson } from '@/platform/native-form.js'
 import { normalizeStringList } from '@/platform/view-schema-core.mjs'
@@ -9,6 +10,8 @@ import { resolvePageEngineMenuReference } from '@/platform/page-engine-core.mjs'
 import { businessModules } from '@/platform/business.js'
 
 const DEFAULT_ICON = '/static/microi-blue-256.png'
+const MODULE_CACHE_MAX_AGE = 2 * 60 * 1000
+const HOME_MODULE_SNAPSHOT_MAX_AGE = 10 * 60 * 1000
 const HEAVY_COMPONENTS = new Set([
   'RichText',
   'ImgUpload',
@@ -156,10 +159,15 @@ function baseModule(menu, parent, table) {
   }
 }
 
-export async function loadAccessibleModules(refresh = false) {
+function moduleRegistryCacheKey() {
   const user = getUser() || {}
-  const identity = String(user.Id || user.Account || 'guest')
-  const result = await cachedRequest(`module-registry:v2:${identity}`, async () => {
+  return 'module-registry:v3:' + JSON.stringify([
+    appConfig.apiBase, appConfig.osClient, user.Id || user.Account || 'guest', user.Level, user.RoleIds
+  ])
+}
+
+export async function loadAccessibleModules(refresh = false) {
+  const result = await cachedRequest(moduleRegistryCacheKey(), async () => {
     const entries = collectMenus(await loadMenuTree(refresh))
     const tableMap = await loadTableMap(entries)
     return entries.map(({ menu, parent }) => {
@@ -191,12 +199,11 @@ export async function loadAccessibleModules(refresh = false) {
       const table = tableMap.get(String(menu.DiyTableId || ''))
       return baseModule(menu, parent, table)
     }).filter((module) => module.key && (module.table || ['api-report', 'page-engine'].includes(module.target)))
-  }, { refresh, maxAge: 2 * 60 * 1000, allowStale: true })
+  }, { refresh, maxAge: MODULE_CACHE_MAX_AGE, allowStale: true })
   return result.data || []
 }
 
-export async function loadAccessibleModuleGroups(refresh = false) {
-  const modules = await loadAccessibleModules(refresh)
+function groupAccessibleModules(modules) {
   const groups = new Map()
   modules.forEach((module) => {
     const key = module.parentId || `group:${module.parentName}`
@@ -212,6 +219,16 @@ export async function loadAccessibleModuleGroups(refresh = false) {
     groups.get(key).items.push(module)
   })
   return [...groups.values()]
+}
+
+export function readAccessibleModuleGroups() {
+  const snapshot = readCache(moduleRegistryCacheKey(), HOME_MODULE_SNAPSHOT_MAX_AGE)
+  if (!snapshot || snapshot.stale || !Array.isArray(snapshot.data)) return null
+  return groupAccessibleModules(snapshot.data)
+}
+
+export async function loadAccessibleModuleGroups(refresh = false) {
+  return groupAccessibleModules(await loadAccessibleModules(refresh))
 }
 
 function createModuleDefinition(module, definition) {

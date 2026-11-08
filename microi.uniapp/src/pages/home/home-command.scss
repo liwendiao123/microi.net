@@ -142,6 +142,13 @@
 .native-home__app-grid { padding: 4rpx 12rpx 16rpx; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .native-home__app { min-width: 0; min-height: 138rpx; padding: 13rpx 5rpx 9rpx; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 9rpx; border-radius: 18rpx; transition: transform .15s ease, background-color .15s ease; }
 .native-home__app--pressed { transform: scale(.93); background: var(--mci-color-primary-faint, rgba(37,99,235,.05)); }
+.native-home__app-mark { position: relative; width: 70rpx; height: 70rpx; display: flex; align-items: center; justify-content: center; }
+.native-home__app-badge {
+  position: absolute; top: -6rpx; right: -16rpx; z-index: 1;
+  min-width: 32rpx; height: 32rpx; padding: 0 6rpx; box-sizing: border-box;
+  border: 2rpx solid #fff; border-radius: 16rpx; background: var(--mci-color-danger, #ef4444);
+  color: #fff; font-size: 19rpx; font-weight: 700; line-height: 28rpx; text-align: center; white-space: nowrap;
+}
 .native-home__app-icon { width: 66rpx; height: 66rpx; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; background: var(--mci-color-primary-soft, #eff6ff); }
 .native-home__app-icon image { width: 48rpx; height: 48rpx; }
 .native-home__app > text { width: 100%; overflow: hidden; color: var(--mci-text-primary, #111827); font-size: 22rpx; line-height: 30rpx; font-weight: 560; text-align: center; text-overflow: ellipsis; white-space: nowrap; }

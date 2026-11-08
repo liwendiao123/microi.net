@@ -70,9 +70,12 @@
               <view v-for="index in 4" :key="index" class="native-home__app-skeleton"><view /><view /></view>
             </view>
             <view v-else-if="homeLaunchItems.length" class="native-home__app-grid">
-              <view v-for="item in homeLaunchItems" :key="item.menuId || item.key" class="native-home__app" hover-class="native-home__app--pressed" role="button" tabindex="0" @tap="openRuntimeModule(item)" @keyup.enter="openRuntimeModule(item)" @keyup.space.prevent="openRuntimeModule(item)">
-                <view v-if="hasUsableIcon(item.icon)" class="native-home__app-icon"><image :src="actionIcon(item.icon)" mode="aspectFit" aria-hidden="true" /></view>
-                <mci-symbol v-else :name="semanticIcon(item)" :size="70" />
+              <view v-for="item in homeLaunchItems" :key="item.menuId || item.key" class="native-home__app" hover-class="native-home__app--pressed" role="button" tabindex="0" :aria-label="appBadges[item.menuId] ? `${item.title}，角标 ${appBadges[item.menuId]}` : item.title" @tap="openRuntimeModule(item)" @keyup.enter="openRuntimeModule(item)" @keyup.space.prevent="openRuntimeModule(item)">
+                <view class="native-home__app-mark">
+                  <view v-if="hasUsableIcon(item.icon)" class="native-home__app-icon"><image :src="actionIcon(item.icon)" mode="aspectFit" aria-hidden="true" /></view>
+                  <mci-symbol v-else :name="semanticIcon(item)" :size="70" />
+                  <text v-if="appBadges[item.menuId]" class="native-home__app-badge" aria-hidden="true">{{ appBadges[item.menuId] }}</text>
+                </view>
                 <text>{{ item.title }}</text>
               </view>
             </view>
@@ -92,7 +95,7 @@
             </view>
             <view v-if="homeTodoItems.length" class="native-home__todo-list">
               <view v-for="item in homeTodoItems" :key="item.key" class="native-home__todo" hover-class="native-home__todo--pressed" role="button" tabindex="0" @tap="openHomeTodo(item)" @keyup.enter="openHomeTodo(item)" @keyup.space.prevent="openHomeTodo(item)">
-                <mci-symbol :name="item.type === 'reminder' ? 'reminders' : semanticIcon(item)" tone="plain" :size="42" />
+                <mci-symbol :name="item.type === 'notice' ? semanticIcon(item) : 'reminders'" tone="plain" :size="42" />
                 <view class="native-home__todo-copy"><text>{{ item.title }}</text><text>{{ item.subtitle }}</text></view>
                 <text v-if="item.timeLabel" class="native-home__todo-time" :class="{ 'native-home__todo-time--danger': item.tone === 'danger' }">{{ item.timeLabel }}</text>
                 <view v-else class="native-home__row-arrow" aria-hidden="true" />
@@ -119,12 +122,12 @@
 import appConfig from '@/config.js'
 import MciAuthPrompt from '@/components/mci-auth-prompt/mci-auth-prompt.vue'
 import MciSymbol from '@/components/mci-symbol/mci-symbol.vue'
-import { getToken, getUser, removeToken } from '@/utils/request.js'
+import { getToken, getUser, removeToken, V8 } from '@/utils/request.js'
 import { getAiAssistantEnabled, getSysConfig } from '@/utils/sysconfig.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getRoleProfile } from '@/platform/business.js'
 import { openBusiness, scanDevice } from '@/platform/business-runtime.js'
-import { loadAccessibleModuleGroups } from '@/platform/module-registry.js'
+import { loadAccessibleModuleGroups, readAccessibleModuleGroups } from '@/platform/module-registry.js'
 import { loadSummarySnapshot, readSummarySnapshot, warmPrimaryTabs } from '@/platform/preload.js'
 import { hasFeature, getProfileRoute } from '@/platform/profile/index.js'
 import { captureInvitation } from '@/platform/invitation.js'
@@ -133,20 +136,30 @@ import { loadViewMetricValues } from '@/platform/view-metrics.js'
 import { executeViewAction } from '@/platform/view-actions.js'
 import { publicAssetUrl } from '@/platform/display.js'
 import { buildDefaultHomeActions } from '@/platform/home-workbench.mjs'
+import { homeAppBadgeRequests, loadHomeAppBadges } from '@/platform/home-app-badges.mjs'
 import { buildFallbackHomeMetrics, buildHomeTodoItems } from '@/platform/home-todo.mjs'
 import { readRecentModules, rememberRecentModule } from '@/platform/home-recent.js'
 import { openModuleEntry } from '@/platform/module-navigation.mjs'
 import { resolveSemanticIcon } from '@/platform/semantic-icon.mjs'
 import { loadReminders } from '@/platform/reminders.js'
+import { scheduleNoticeInbox } from '@/platform/schedule-notice-inbox.js'
 import shareMixin from '@/utils/share.js'
 import { reLaunchToLogin } from '@/platform/auth-entry.mjs'
 
 const EMPTY_SUMMARY = Object.freeze({ orders: 0, devices: 0, services: 0, tasks: 0, customers: 0 })
+const APP_BADGE_REFRESH_MS = 60 * 1000
+
+function currentAppBadgeScope() {
+  const user = getUser()
+  return user?.Id && getToken()
+    ? JSON.stringify([appConfig.apiBase, appConfig.osClient, user.Id, user.Level, user.RoleIds])
+    : ''
+}
 
 export default {
   name: 'NativeHomePage',
   components: { MciAuthPrompt, MciSymbol },
-  mixins: [themeMixin, shareMixin],
+  mixins: [themeMixin, shareMixin, scheduleNoticeInbox({ unreadOnly: true })],
   data() {
     return {
       appConfig,
@@ -154,6 +167,11 @@ export default {
       currentUser: {},
       runtimeBusinessGroups: [],
       recentModules: [],
+      appBadges: {},
+      appBadgeScope: '',
+      appBadgeRequestId: 0,
+      appBadgeTimer: null,
+      homeVisible: false,
       homeManifest: null,
       homeConfig: null,
       metricValues: {},
@@ -247,13 +265,14 @@ export default {
     },
     noticeActions() { return (this.noticeBlock.actions || []).slice(0, this.noticeBlock.limit || 6) },
     homeTodoItems() {
-      return buildHomeTodoItems({ reminders: this.reminders, noticeActions: this.noticeActions, limit: 3 })
+      return buildHomeTodoItems({ reminders: this.reminders, noticeActions: this.noticeActions, scheduleNotices: this.scheduleNotices, limit: 3 })
     },
     todoTotal() {
-      return this.reminders.filter((row) => !row.Done).length + this.noticeActions.length
+      return this.reminders.filter((row) => !row.Done).length + this.noticeActions.length + this.scheduleNotices.filter((notice) => !notice.read).length
     },
     todoSubtitle() {
       if (this.loading) return '正在同步当前账号的待处理事项'
+      if (this.scheduleNotices.length) return '优先展示未读日程提醒'
       if (this.todoTotal) return '优先展示租户待办和个人提醒'
       return '当前账号暂无待处理事项'
     },
@@ -287,6 +306,7 @@ export default {
       return buildFallbackHomeMetrics({
         reminders: this.reminders,
         noticeActions: this.noticeActions,
+        scheduleNotices: this.scheduleNotices,
         loading: this.loading
       })
     }
@@ -299,11 +319,26 @@ export default {
     warmPrimaryTabs(80)
   },
   onShow() {
+    this.homeVisible = true
     uni.$emit('mci:tab-route', 'pages/home/index')
     const token = getToken()
     const user = getUser() || {}
     this.isLoggedIn = !!token && !!user.Id
     this.currentUser = this.isLoggedIn ? user : {}
+    this.startScheduleNoticeInbox()
+    const badgeScope = currentAppBadgeScope()
+    if (badgeScope !== this.appBadgeScope) {
+      this.appBadgeScope = badgeScope
+      this.appBadges = {}
+      this.runtimeBusinessGroups = []
+      this.recentModules = []
+      this.requestId += 1
+      this.loading = false
+      if (badgeScope) {
+        this.runtimeBusinessGroups = readAccessibleModuleGroups() || []
+        this.recentModules = readRecentModules(this.runtimeModules, 4)
+      }
+    }
     this.reminders = this.isLoggedIn ? loadReminders() : []
     if (!this.isLoggedIn) {
       if (token) removeToken()
@@ -321,9 +356,42 @@ export default {
       return
     }
     this.resolveAiEntry()
+    if (this.loading) this.refreshAppBadges()
     this.loadHomeData()
   },
+  onHide() {
+    this.stopAppBadgeRefresh()
+    this.stopScheduleNoticeInbox()
+  },
+  onUnload() {
+    this.stopAppBadgeRefresh()
+    this.stopScheduleNoticeInbox()
+  },
   methods: {
+    stopAppBadgeRefresh() {
+      this.homeVisible = false
+      this.appBadgeRequestId += 1
+      clearTimeout(this.appBadgeTimer)
+      this.appBadgeTimer = null
+    },
+    async refreshAppBadges() {
+      clearTimeout(this.appBadgeTimer)
+      this.appBadgeTimer = null
+      const requestId = ++this.appBadgeRequestId
+      const scope = this.appBadgeScope
+      const isCurrent = () => this.homeVisible && requestId === this.appBadgeRequestId &&
+        Boolean(scope) && scope === currentAppBadgeScope()
+      if (!isCurrent()) return
+      const requests = homeAppBadgeRequests(this.homeLaunchItems)
+      const badges = await loadHomeAppBadges(requests, appConfig.osClient, (key, params) => {
+        if (isCurrent()) return V8.ApiEngine.Run(key, params, { checkCode: false, silentError: true, timeout: 8000 })
+      })
+      if (!isCurrent()) return
+      this.appBadges = badges
+      if (requests.length) {
+        this.appBadgeTimer = setTimeout(() => this.refreshAppBadges(), APP_BADGE_REFRESH_MS)
+      }
+    },
     featureEnabled(name) { return hasFeature(name) },
     hasUsableIcon(value) {
       const source = String(value || '').trim()
@@ -369,16 +437,21 @@ export default {
     async loadHomeData(refresh = false) {
       if (this.loading && !refresh) return
       const requestId = ++this.requestId
+      const scope = this.appBadgeScope
       this.loading = true
       try {
-        const [groups, manifest, summary] = await Promise.all([
-          loadAccessibleModuleGroups(refresh),
+        const modules = loadAccessibleModuleGroups(true).then(groups => {
+          if (requestId !== this.requestId || scope !== currentAppBadgeScope()) return
+          this.runtimeBusinessGroups = groups
+          this.recentModules = readRecentModules(this.runtimeModules, 4)
+          this.refreshAppBadges()
+        })
+        const [, manifest, summary] = await Promise.all([
+          modules,
           loadHomeViewManifest({ refresh, user: this.currentUser }),
           this.featureEnabled('business') ? loadSummarySnapshot({ refresh }) : Promise.resolve({ ...EMPTY_SUMMARY })
         ])
-        if (requestId !== this.requestId) return
-        this.runtimeBusinessGroups = groups
-        this.recentModules = readRecentModules(this.runtimeModules, 4)
+        if (requestId !== this.requestId || scope !== currentAppBadgeScope()) return
         this.homeManifest = manifest
         this.homeConfig = manifest ? compileHomeConfig(manifest) : null
         this.summary = summary
@@ -430,6 +503,7 @@ export default {
       })
     },
     openHomeTodo(item) {
+      if (item?.type === 'schedule') return this.openScheduleNotice(item.notice)
       if (item?.type === 'notice' && item.action) return this.runSchemaAction(item.action)
       this.goReminders()
     },
@@ -450,6 +524,7 @@ export default {
       try {
         await Promise.all([
           this.loadBrand(),
+          this.refreshScheduleNotices(),
           this.isLoggedIn ? this.loadHomeData(true) : Promise.resolve(),
           this.isLoggedIn ? this.resolveAiEntry(true) : Promise.resolve()
         ])

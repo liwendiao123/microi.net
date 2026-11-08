@@ -115,7 +115,7 @@
 					<view v-for="field in group.fields" :key="field.Id || field.Name" class="form-field"
 						v-show="tenantFieldPresentation(field).visible !== false"
 						:class="{ 'form-field--readonly': isReadonly(field), 'form-field--select-open': openSelectorField === field.Name }">
-						<template>
+						<!-- 字段直接渲染到行容器；普通 template 会在 App WebView 中隐藏内部内容。 -->
 						<view class="form-field__label">
 							<view class="form-field__label-copy">
 								<text>{{ field.Label || field.Name }}</text>
@@ -189,7 +189,6 @@
 
 						<text v-if="field.optionError" class="form-field__option-error">选项暂未加载，可稍后重试</text>
 						<text v-if="field.Description" class="form-field__description">{{ field.Description }}</text>
-						</template>
 					</view>
 					<mci-business-related-list
 						v-for="relatedTab in embeddedChildRelatedForGroup(group)"

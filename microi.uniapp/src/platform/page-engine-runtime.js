@@ -3,6 +3,7 @@ import { findMenu } from '@/platform/business-runtime.js'
 import {
   compilePageEngineRecord,
   pageEngineFilterValues,
+  pageEngineTablePaging,
   pageEngineWidgets,
   resolvePageEngineMenuReference
 } from '@/platform/page-engine-core.mjs'
@@ -99,8 +100,12 @@ async function hydrateWidget(widget, context) {
       // 界面组件只走当前平台稳定 ApiEngine 路由。失败时不再兼容重试，避免一个
       // 只读页面把同一接口执行两次，也不允许数据源把完整 URL 交给请求层。
       const response = await V8.ApiEngine.Run(widget.dataSource.apiEngineKey,
-        requestParams(widget, context.filters, context.menu), { checkCode: false })
+        {
+          ...requestParams(widget, context.filters, context.menu),
+          ...pageEngineTablePaging(widget, context.tablePage)
+        }, { checkCode: false })
       widget.data = normalizedWidgetData(widget.type, response, widget.data)
+      widget.currentPage = context.tablePage || 1
     }
     if (widget.type === 'pageengine' && widget.pageId) {
       if (context.depth >= MAX_EMBED_DEPTH) {
@@ -177,6 +182,13 @@ export async function refreshPageEngineData(manifest, menu, filters = {}) {
     visited: new Set([manifest.page?.id].filter(Boolean)),
     filters
   })
+}
+
+export async function refreshPageEngineTable(manifest, menu, widgetKey, filters, page) {
+  if (!manifest || !menu || String(manifest.authorization?.menuId || '') !== String(menu.Id || '')) return
+  const widget = pageEngineWidgets(manifest).find((item) => item.key === widgetKey)
+  if (!widget || !pageEngineTablePaging(widget).pageSize) return
+  await hydrateWidget(widget, { menu, filters, tablePage: page })
 }
 
 export default {

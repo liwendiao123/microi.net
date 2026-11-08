@@ -94,7 +94,7 @@ export default {
 
 <style lang="scss">
 /* MCI 设计系统全局接入：注入所有 CSS 变量与 .mci-* 工具类 */
-@import './styles/mci-design.scss';
+@use './styles/mci-design.scss';
 
 /* 全局 page 基础样式 */
 page {

@@ -46,6 +46,11 @@
 
     <view v-else-if="widget.type === 'tabel'" class="pe-table-cards">
       <view v-if="tableTotal" class="pe-table-cards__summary">共 {{ tableTotal }} 条</view>
+      <view v-if="tablePageCount > 1" class="pe-table-cards__pager">
+        <button size="mini" :disabled="tablePage <= 1" @tap="turnTablePage(-1)">上一页</button>
+        <text>{{ tablePage }} / {{ tablePageCount }}</text>
+        <button size="mini" :disabled="tablePage >= tablePageCount" @tap="turnTablePage(1)">下一页</button>
+      </view>
       <view v-for="(row, rowIndex) in tableRows" :key="row.Id || `${widget.key}:${rowIndex}`" class="pe-table-card">
         <view v-for="header in tableHeaders" :key="header.prop" class="pe-table-card__field">
           <text>{{ header.label }}</text><text>{{ displayValue(row[header.prop]) }}</text>
@@ -123,7 +128,11 @@ function numberValue(value) {
 
 export default {
   name: 'MciPageEngineWidget',
-  props: { widget: { type: Object, required: true } },
+  emits: ['table-page'],
+  props: {
+    widget: { type: Object, required: true },
+    pagination: { type: Boolean, default: false }
+  },
   data() {
     return {
       expanded: {},
@@ -142,6 +151,11 @@ export default {
       return headers.filter((item) => item && item.prop).slice(0, 5).map((item) => ({ prop: item.prop, label: item.label || item.prop }))
     },
     tableTotal() { return Number(this.widget.data?.total || this.tableRows.length) },
+    tablePage() { return Number(this.widget.currentPage || 1) },
+    tablePageCount() {
+      const size = this.pagination && this.widget.dataSource && Number(this.widget.options?.tablePageSize)
+      return size > 0 ? Math.ceil(this.tableTotal / size) : 1
+    },
     stepRows() {
       if (Array.isArray(this.widget.data)) return this.widget.data
       return Array.isArray(this.widget.data?.stepArr) ? this.widget.data.stepArr : this.dataRows
@@ -191,6 +205,10 @@ export default {
     }
   },
   methods: {
+    turnTablePage(offset) {
+      const page = this.tablePage + offset
+      if (page >= 1 && page <= this.tablePageCount) this.$emit('table-page', { key: this.widget.key, page })
+    },
     color(index) { return COLORS[index % COLORS.length] },
     asset(value) {
       const source = String(value || '').trim()
@@ -240,6 +258,8 @@ export default {
 .pe-stat { min-height: 132rpx; padding: 19rpx; display: flex; flex-direction: column; justify-content: center; box-sizing: border-box; border: 1rpx solid var(--mci-border-color,#e1e9ec); border-top: 6rpx solid; border-radius: 17rpx; background: var(--mci-bg-elevated,#fff); }
 .pe-stat__label { overflow: hidden; color: var(--mci-text-secondary,#6d828b); font-size: 21rpx; text-overflow: ellipsis; white-space: nowrap; }.pe-stat__value { margin-top: 8rpx; font-size: 34rpx; font-weight: 780; }
 .pe-progress-list,.pe-timeline,.pe-collapse,.pe-descriptions,.pe-table-cards,.pe-chart { display: flex; flex-direction: column; gap: 16rpx; }
+.pe-table-cards__pager { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; color: var(--mci-text-secondary, #6d828b); font-size: 24rpx; }
+.pe-table-cards__pager button { margin: 0; min-height: 70rpx; line-height: 70rpx; }
 .pe-progress__heading,.pe-chart__heading { display: flex; justify-content: space-between; gap: 16rpx; font-size: 23rpx; }.pe-progress__heading text:last-child,.pe-chart__heading text:last-child { font-weight: 720; }
 .pe-progress__note { margin-top: 7rpx; color: var(--mci-text-tertiary,#8da0a8); font-size: 20rpx; }
 .pe-links { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14rpx 8rpx; }.pe-link { min-width: 0; min-height: 120rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9rpx; border-radius: 16rpx; background: var(--mci-bg-base,#f4f8fa); }.pe-link--pressed { transform: scale(.95); opacity: .76; }.pe-link image { width: 54rpx; height: 54rpx; }.pe-link text { width: 100%; overflow: hidden; font-size: 20rpx; text-align: center; text-overflow: ellipsis; white-space: nowrap; }

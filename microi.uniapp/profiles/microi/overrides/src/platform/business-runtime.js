@@ -11,7 +11,7 @@ import { buildModuleKeywordWhere } from '@/platform/module-keyword-filter.mjs'
 import tenantRuntime from '@/generated/tenant-runtime.js'
 
 const TABLE_CACHE_KEY = 'microi_diy_table_ids_v2'
-const MENU_CACHE_KEY = 'microi_mobile_menu_tree_v2'
+const MENU_CACHE_KEY = 'microi_mobile_menu_tree_v3'
 let tableIdCache = null
 let menuTreeCache = null
 
@@ -362,7 +362,10 @@ function flattenMenus(items, output = []) {
 }
 
 export async function loadMenuTree(refresh = false) {
-  const identityKey = currentIdentityKey()
+  const user = getUser() || {}
+  const identityKey = JSON.stringify([
+    appConfig.apiBase, appConfig.osClient, user.Id || user.Account || 'guest', user.Level, user.RoleIds
+  ])
   const storageKey = `${MENU_CACHE_KEY}:${identityKey}`
   if (!refresh && menuTreeCache && menuTreeCache.identityKey === identityKey) return menuTreeCache.data
   if (!refresh) {
@@ -379,7 +382,10 @@ export async function loadMenuTree(refresh = false) {
     _OrderBy: 'Sort',
     _OrderByType: 'ASC'
   }, true)
-  const data = result && result.Code === 1 && Array.isArray(result.Data) ? result.Data : []
+  if (Number(result?.Code) !== 1 || !Array.isArray(result.Data)) {
+    throw new Error(result?.Msg || '无法同步授权菜单')
+  }
+  const data = result.Data
   menuTreeCache = { identityKey, data }
   writeStorage(storageKey, { time: Date.now(), data })
   return data

@@ -1,7 +1,7 @@
 /**
  * RSA 加密工具
- * 在小程序环境中，encryptlong (基于 jsencrypt) 依赖 navigator.appName
- * 通过 vite.config.js 的 transform 插件直接将 navigator.appName 替换为 "Netscape"
+ * encryptlong 需要浏览器变量；构建时通过局部模块包装兼容 App/小程序服务环境，
+ * 保持原 RSA 密文协议，并避免向运行时全局添加 window 或 navigator。
  */
 
 import Encrypt from 'encryptlong'

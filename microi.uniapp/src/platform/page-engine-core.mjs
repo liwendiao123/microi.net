@@ -151,7 +151,7 @@ function paramAt(widget, sort) {
 }
 
 function normalizeFilter(item) {
-  if (!item || typeof item !== 'object') return null
+  if (!item || typeof item !== 'object' || item.mobileHidden === true) return null
   const prop = cleanString(item.prop || item.Prop || item.name || item.Name, 100)
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(prop) || FORBIDDEN_KEYS.has(prop)) return null
   const type = ['input', 'select', 'date', 'daterange'].includes(String(item.type || '').toLowerCase())
@@ -214,12 +214,22 @@ function normalizeWidget(widget, wrapperKey, index, filters, warnings) {
       : '',
     options: sanitizeValue({
       progressWidth: paramAt(widget, 6)?.value,
+      tablePageSize: originalType === 'tabel' && option.mobilePagination === true
+        ? Math.min(20, Math.max(0, Math.floor(Number(paramAt(widget, 7)?.value) || 0)))
+        : 0,
       controls: paramAt(widget, 1)?.value,
       autoplay: paramAt(widget, 2)?.value,
       loop: paramAt(widget, 3)?.value,
       muted: paramAt(widget, 4)?.value
     }) || {}
   }
+}
+
+export function pageEngineTablePaging(widget, page = 1) {
+  const pageSize = widget.type === 'tabel' && widget.dataSource ? widget.options?.tablePageSize : 0
+  return pageSize > 0
+    ? { currentPage: Math.max(1, Math.floor(Number(page) || 1)), pageSize }
+    : {}
 }
 
 function normalizeWrapper(wrapper, index, filters, warnings) {
