@@ -167,8 +167,9 @@ class LightBehaviorProfileTests(unittest.IsolatedAsyncioTestCase):
     def phone(self,**extra):
         return {'label':'cell phone','score':.3,'box':{'x':.3,'y':.4,'w':.025,'h':.025},**extra}
 
-    async def review(self,detections,answer=None,config=None,catalog_digest=None):
+    async def review(self,detections,answer=None,config=None,catalog_digest=None,provider_ready=True):
         import json
+        from types import SimpleNamespace
         calls=[];original=httpx.AsyncClient
         def serve(request):
             calls.append(request)
@@ -176,9 +177,46 @@ class LightBehaviorProfileTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200,json={'models':[{'name':self.ALIAS,'digest':catalog_digest or self.DIGEST}]})
             return httpx.Response(200,json={'message':{'content':json.dumps(answer or {'helmet':True,'phoneUse':False,'photographing':False,'confidence':.9})}})
         def client(**kwargs):return original(transport=httpx.MockTransport(serve),**kwargs)
-        with patch.dict(edge.CONFIG,config or self.config,clear=True),patch.object(edge,'decode_image',return_value=self.pixels),patch.object(edge.httpx,'AsyncClient',client):
+        with patch.dict(edge.CONFIG,config or self.config,clear=True),patch.object(edge,'decode_image',return_value=self.pixels),patch.object(edge.httpx,'AsyncClient',client),patch.object(edge,'BEHAVIOR_PROVIDER_GATE',SimpleNamespace(ready=provider_ready,reason='ProviderRecoveryPending'),create=True):
             result=await edge.behavior('synthetic-frame',{'detections':detections})
         return result,calls
+
+    async def test_recovery_pending_does_not_submit_even_a_phone_evidence_frame(self):
+        result,calls=await self.review([self.person(),self.phone()],provider_ready=False)
+        self.assertEqual(calls,[])
+        self.assertEqual(result['behaviorErrorCode'],'ProviderRecoveryPending')
+        self.assertIsNone(result['detections'][0]['phoneUse'])
+
+    async def test_realtime_idle_compatible_resident_is_not_permanently_busy(self):
+        from behavior_provider import OllamaRecoveryGate
+        from unittest.mock import AsyncMock
+        original=httpx.AsyncClient
+        gate=OllamaRecoveryGate(self.ALIAS,self.DIGEST);gate.ready=True
+        def serve(request):
+            return httpx.Response(200,json={'models':[{'name':self.ALIAS,'model':self.ALIAS,'digest':self.DIGEST}]})
+        model=AsyncMock(return_value={'behaviorModel':self.ALIAS,'behaviorDigest':self.DIGEST,'reviewedPeople':1,
+            'detections':[self.person(phoneUse=True,photographing=False,behaviorScore=.9)]})
+        with patch.dict(edge.CONFIG,self.config,clear=True),patch.object(edge,'BEHAVIOR_PROVIDER_GATE',gate,create=True),patch.object(edge,'behavior',model),patch.object(edge.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(serve),**kwargs)):
+            value=await edge.realtime_phone_review(b'frame',self.person(),[self.phone()])
+        model.assert_awaited_once()
+        self.assertEqual(value['status'],'Reviewed');self.assertIs(value['phoneUse'],True)
+
+    async def test_chat_transport_unknown_or_cancel_requires_new_external_drain_proof(self):
+        from behavior_provider import OllamaRecoveryGate
+        original=httpx.AsyncClient
+        for failure in ('timeout','disconnect','cancel'):
+            gate=OllamaRecoveryGate(self.ALIAS,self.DIGEST);gate.ready=True
+            def serve(request):
+                if request.url.path=='/api/tags':return httpx.Response(200,json={'models':[{'name':self.ALIAS,'digest':self.DIGEST}]})
+                if failure=='cancel':raise asyncio.CancelledError()
+                raise (httpx.ReadTimeout if failure=='timeout' else httpx.ReadError)('fixture transport unknown',request=request)
+            with self.subTest(failure=failure),patch.dict(edge.CONFIG,self.config,clear=True),patch.object(edge,'BEHAVIOR_PROVIDER_GATE',gate),patch.object(edge,'decode_image',return_value=self.pixels),patch.object(edge.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(serve),**kwargs)):
+                if failure=='cancel':
+                    with self.assertRaises(asyncio.CancelledError):await edge.behavior('fixture',{'detections':[self.person(),self.phone()]})
+                else:
+                    value=await edge.behavior('fixture',{'detections':[self.person(),self.phone()]})
+                    self.assertIsNone(value['detections'][0]['phoneUse'])
+            self.assertFalse(gate.ready);self.assertEqual(gate.reason,'ProviderTransportUncertain')
 
     async def test_light_options_are_exact_cpu_only_and_reject_nonzero_or_bool_override(self):
         expected={'num_ctx':1024,'num_batch':32,'num_thread':2,'num_gpu':0,'seed':0,'temperature':0,'num_predict':128}
@@ -594,7 +632,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             result=(await self.client.get('/health')).json()
             self.assertEqual(result['detector'],edge.rfdetr.MODEL_KEY)
             self.assertEqual(result['model'],edge.rfdetr.MODEL_KEY+'+tile-small-v2')
-            self.assertEqual(result['nodeVersion'],'1.10.3')
+            self.assertEqual(result['nodeVersion'],'1.11.0')
         with patch.dict(edge.CONFIG,{},clear=True):
             self.assertIsNone((await self.client.get('/health')).json()['model'])
     async def test_signed_detection_and_review_bind_algorithm_version_and_reject_tampering(self):
@@ -610,7 +648,7 @@ class EdgeProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(detected.status_code,200)
             result=detected.json();frame=json.loads(result['observation'])
             self.assertEqual(result['model'],expected);self.assertEqual(frame['model'],expected)
-            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.10.3')
+            self.assertNotEqual(frame['model'],edge.rfdetr.MODEL_KEY);self.assertEqual(frame['nodeVersion'],'1.11.0')
             signature=lambda value:base64.b64encode(hmac.new(key.encode(),value.encode(),hashlib.sha256).digest()).decode()
             self.assertEqual(result['signature'],signature(result['observation']))
             review={'observation':result['observation'],'signature':result['signature'],'reviewFrameId':result['reviewFrameId']}

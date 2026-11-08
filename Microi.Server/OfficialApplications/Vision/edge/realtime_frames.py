@@ -25,9 +25,10 @@ from vendor.bytetrack.byte_tracker import BYTETracker
 GRANT_PROTOCOL = 'VisionRealtimeGrant/1'
 PRIVATE_GRANT_PROTOCOL = 'VisionPrivateRealtimeGrant/1'
 PROTOCOL = 'VisionRealtimeFrame/1'
-ALGORITHM = 'YOLOX-S640+ByteTrack-body-face/2'
+ALGORITHM = 'YOLOX-S640+ByteTrack-body-face/3'
 MAX_IMAGE_BYTES = 512*1024
 MAX_RECORDS = 8
+MAX_CLOSED_RECORDS = 64
 
 
 class RealtimeError(ValueError):
@@ -55,8 +56,9 @@ def unique(pairs):
 
 
 class RealtimeFrames:
-    def __init__(self, config, people, faces, *, helmet=None, phone=None, clock=time.time, monotonic=time.monotonic):
+    def __init__(self, config, people, faces, *, faces_with_people=None, helmet=None, phone=None, clock=time.time, monotonic=time.monotonic):
         self.config, self.people, self.faces = config, people, faces
+        self.faces_with_people=faces_with_people
         self.clock, self.monotonic = clock, monotonic
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='vision-realtime')
         self.lock = asyncio.Lock()
@@ -89,7 +91,7 @@ class RealtimeFrames:
              and isinstance(value['actor'], str) and re.fullmatch('[a-f0-9]{64}', value['actor'])
              and (value['source'] == 'camera' or isinstance(value['source'], str) and re.fullmatch('[a-f0-9]{32}', value['source'])), 403, 'RealtimeScopeRejected')
         need(all(type(value[k]) is int for k in ('issuedAtMs','expiresAtMs','sessionExpiresAtMs','maxFrames','minIntervalMs','maxLongEdge'))
-             and value['maxFrames'] == 1200 and value['minIntervalMs'] == 200 and value['maxLongEdge'] == 1280
+             and value['maxFrames'] == 1200 and value['minIntervalMs'] == 200 and value['maxLongEdge'] in (1280,1920)
              and value['issuedAtMs'] <= self.clock()*1000+5000
              and value['issuedAtMs'] < value['expiresAtMs'] <= value['issuedAtMs']+30000
              and value['expiresAtMs'] <= value['sessionExpiresAtMs'] <= value['issuedAtMs']+300000,
@@ -108,7 +110,13 @@ class RealtimeFrames:
         key = grant['session']
         state = self.states.get(key)
         if state is None and create:
-            need(len(self.states) < MAX_RECORDS, 429, 'RealtimeSessionCapacity')
+            # 已排空的关闭票据只保留重放拒绝标记，不能占掉8个实时租约名额。
+            # 总缓存仍有硬上限；native尚未排空的关闭记录继续占实时名额。
+            live=sum(not row['closed'] or any(task is not None and not task.done()
+                     for task in (row['future'],row['auxTask'],row['identityTask']))
+                     for row in self.states.values())
+            need(live < MAX_RECORDS and len(self.states) < MAX_RECORDS+MAX_CLOSED_RECORDS,
+                 429, 'RealtimeSessionCapacity')
             state = {'actor': grant['actor'], 'source': grant['source'],'grantProtocol':grant['protocol'],
                      'identity':grant.get('identity',False),'owner':grant.get('owner'),
                      'expires': grant['sessionExpiresAtMs']/1000, 'closed': False,
@@ -117,7 +125,7 @@ class RealtimeFrames:
                      'width': 0, 'height': 0, 'digest': None, 'result': None, 'lastStart': -math.inf,
                      'auxTask':None,'auxResult':None,'auxAt':-math.inf,
                      'identityTask':None,'identityResult':None,'identityAt':-math.inf,
-                     'phoneAt':-math.inf,'phoneResult':None}
+                     'phoneAt':-math.inf,'phoneResult':None,'discoveryIndex':0}
             self.states[key] = state
         if state:
             need(state['actor'] == grant['actor'] and state['source'] == grant['source']
@@ -126,8 +134,11 @@ class RealtimeFrames:
         return state
 
     @staticmethod
-    def _tracker():
+    def _tracker(kind='body'):
+        if kind not in ('body','face'):raise ValueError('Realtime tracker kind invalid')
         return BYTETracker(SimpleNamespace(track_thresh=.5, match_thresh=.8,
+                           weak_match_thresh=.7 if kind=='body' else .5,
+                           weak_relaxed_min_score=.2 if kind=='body' else 0,
                            track_buffer=30, mot20=False), frame_rate=5)
 
     @staticmethod
@@ -140,6 +151,12 @@ class RealtimeFrames:
         values=original.copy()
         if kind=='body' and len(values):
             half=(values[:,2]-values[:,0])*.5;values[:,0]-=half;values[:,2]+=half
+        elif kind=='face' and len(values):
+            # 小脸一帧可移动接近自身宽度。只扩大关联搜索窗，输出仍还原原始脸检测，
+            # 不延长丢失轨迹的显示，也不把搜索区当脸或用于身份模板。
+            horizontal=(values[:,2]-values[:,0])*.25;vertical=(values[:,3]-values[:,1])*.25
+            values[:,0]-=horizontal;values[:,2]+=horizontal
+            values[:,1]-=vertical;values[:,3]+=vertical
         tracks = tracker.update(values, (height, width), (height, width))
         # 已有真实强检测不等于确认了稳定身份。立即显示本帧新目标，不能因两帧确认
         # 的IoU门而让快走者直到站定才出框；ID/行为仍只作Candidate。
@@ -150,6 +167,7 @@ class RealtimeFrames:
         for track in tracks:
             x1,y1,w,h=track.last_detection_tlwh.copy()
             if kind=='body':x1+=w*.25;w*=.5
+            elif kind=='face':x1+=w/6;y1+=h/6;w/=1.5;h/=1.5
             x2,y2=x1+w,y1+h
             track.is_activated=True
             x1, x2 = max(0, x1/width), min(1, x2/width)
@@ -159,15 +177,18 @@ class RealtimeFrames:
             rows.append({'id': hashlib.sha256((session+':'+kind+':'+str(track.track_id)).encode()).hexdigest()[:20],
                          'box': {'x':float(x1),'y':float(y1),'w':float(x2-x1),'h':float(y2-y1)},
                          'score':float(track.score), 'evidenceKind': 'Detection' if track.tracklet_len == 0 else 'AssociatedDetection'})
-        return sorted(rows, key=lambda row: row['score'], reverse=True)[:6]
+        # 专项复核每次6人的算力预算不应截断真实检测人数；展示仍有30目标硬上限。
+        return sorted(rows, key=lambda row: row['score'], reverse=True)[:30]
 
     def _infer(self, state, raw, meta, grant):
         started = self.monotonic()
         try:
             with Image.open(BytesIO(raw)) as probe:
                 width, height = probe.size
-                need(probe.format == 'JPEG' and 16 <= width <= 1280 and 16 <= height <= 1280
-                     and width*height <= 1280*720, 400, 'RealtimeImageInvalid')
+                # 桌面保留1080p中真实脸/小目标像素；仍受签名尺寸与同一512KiB字节预算约束。
+                edge=grant['maxLongEdge'];pixels=1920*1080 if edge==1920 else 1280*720
+                need(probe.format == 'JPEG' and 16 <= width <= edge and 16 <= height <= edge
+                     and width*height <= pixels, 400, 'RealtimeImageInvalid')
                 probe.verify()
             image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
             need(image is not None and image.shape[:2] == (height, width), 400, 'RealtimeImageInvalid')
@@ -179,21 +200,41 @@ class RealtimeFrames:
         # NumPy 比较产生 np.bool_；协议必须返回标准 JSON bool，不能等 HTTP 序列化时失败。
         usable = bool(float(gray.std()) > 2 and cv2.Laplacian(gray, cv2.CV_32F).var() > 3)
         gap = meta['time']-state['time']
-        reset = (state['generation'] != meta['generation'] or state['body'] is None
-                 or gap <= 0 or gap > 1 or self.monotonic()-state['wall'] > 3
-                 or (width, height) != (state['width'], state['height']))
+        source_reset=(state['generation'] != meta['generation'] or (width,height)!=(state['width'],state['height']))
+        # 稀疏采样仍可关联本次真实弱检测；保留关联状态不等于输出丢失轨迹。
+        # _rows只取当前frame_id，浏览器的1秒证据期限保持不变。
+        reset = (source_reset or state['body'] is None
+                 or gap <= 0 or gap > 3 or self.monotonic()-state['wall'] > 3
+                 )
         if reset:
-            state['body'], state['face'] = self._tracker(), self._tracker()
+            state['body'], state['face'] = self._tracker(), self._tracker('face')
+        if source_reset:
+            # 慢采样只重建运动关联，不能把全画面扫描永远重置到第一块而漏掉其它位置。
+            state['discoveryIndex']=0
         previous=[]
         if usable and hasattr(self.people,'track_objects'):
             for track in (state['body'].tracked_stracks+state['body'].lost_stracks)[:30]:
                 x1,y1,x2,y2=track.tlbr
                 center=(x1+x2)/2;half=(x2-x1)/4;x1,x2=center-half,center+half
                 previous.append({'x':float(x1/width),'y':float(y1/height),'w':float((x2-x1)/width),'h':float((y2-y1)/height)})
-        objects = (self.people.track_objects(image,previous) if hasattr(self.people,'track_objects')
-                   else self.people.objects(image, track_candidates=True)) if usable else {'people': [],'trackCandidates': [],'phones': []}
-        faces = self.faces(image) if usable and self.faces else []
+        # 身体定位使用固定1280预算；人脸/头盔继续读取原始1080像素。
+        # 模型输出为归一化框，关联和回传仍在原图坐标系，不能二次缩放。
+        body_image=image
+        if max(width,height)>1280:
+            scale=1280/max(width,height)
+            body_image=cv2.resize(image,(round(width*scale),round(height*scale)),interpolation=cv2.INTER_AREA)
+        if usable and getattr(self.people,'supports_discovery',False):
+            # 每会话独立轮转全画面发现，不能让共享检测器把不同客户固定在不同象限。
+            objects=self.people.track_objects(body_image,previous,discovery_index=state['discoveryIndex'])
+            cursor=objects.get('nextDiscoveryIndex')
+            need(type(cursor) is int and 0<=cursor<8,502,'RealtimeDiscoveryInvalid')
+            state['discoveryIndex']=cursor
+        else:
+            objects = (self.people.track_objects(body_image,previous) if hasattr(self.people,'track_objects')
+                       else self.people.objects(body_image, track_candidates=True)) if usable else {'people': [],'trackCandidates': [],'phones': []}
         people_rows = self._rows(state['body'], objects['trackCandidates'], width, height, grant['session'], 'body')
+        faces = (self.faces_with_people(image,people_rows,meta['sequence']) if self.faces_with_people is not None
+                 else self.faces(image) if self.faces else []) if usable else []
         face_rows = self._rows(state['face'], faces, width, height, grant['session'], 'face')
         if not usable:
             state['body'], state['face'] = None, None
@@ -374,6 +415,8 @@ class RealtimeFrames:
         drained = all(x.done() for x in pending)
         if drained:
             state['body'],state['face'],state['result'] = None,None,None
+            state['future'],state['auxTask'],state['identityTask']=None,None,None
+            state['auxResult'],state['identityResult'],state['phoneResult']=None,None,None
         return {'closed':True,'nativeDrained':drained,'session':grant['session'],
                 'externalBehaviorDrained':not self.phone_task or self.phone_task.done()}
 

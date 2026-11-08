@@ -15,10 +15,12 @@ from io import BytesIO
 import rtdetr
 import rfdetr
 from behavior_jobs import BehaviorJobs,BehaviorJobError,MODEL_ALIAS,LIGHT_MODEL_ALIAS,registered_behavior_profile
+from behavior_provider import OllamaRecoveryGate
 from current_behavior import CurrentBehavior
 from timeline_service import TimelineService
 from timeline_faces import TimelineFaces
 from face_locations import FaceLocations,FaceLocationError
+from visible_faces import VisibleFaces,FACE_PIPELINE
 from person_locations import PersonDetector,PersonLocations,RealtimePersonDetector
 from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
@@ -42,7 +44,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.10.3'
+NODE_VERSION='1.11.0'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -53,6 +55,7 @@ REVIEW_LOCK=asyncio.Lock()
 REVIEW_FRAMES={}
 MEDIA_SEGMENTS={}
 BEHAVIOR_JOBS=None
+BEHAVIOR_PROVIDER_GATE=None
 TIMELINE_SERVICE=None
 FACE_LOCATIONS=None
 PERSON_LOCATIONS=None
@@ -455,13 +458,17 @@ def infer_pixels(image):
     return {'detections':detections,'width':w,'height':h,'model':CONFIG.get('detector_key','yolox-s-coco-0.1.1rc0'),'behaviorModelReady':bool(CONFIG.get('ollama'))}
 
 async def realtime_phone_review(raw,person,phones):
-    # 复用固定轻量模型和全节点行为单槽；外部旧任务仍驻留时直接未知，绝不排队。
+    # 驻留只代表模型已加载；是否在途由全节点共享锁控制。重启先取得外部排空证据，
+    # 不能把“模型空闲但仍驻留”永久当Busy，也不能在旧外部任务尚未排空时重投。
     if not CONFIG.get('ollama') or REVIEW_LOCK.locked():return {'status':'Unknown','reason':'ProviderBusy'}
+    if BEHAVIOR_PROVIDER_GATE is None or not BEHAVIOR_PROVIDER_GATE.ready:
+        return {'status':'Unknown','reason':BEHAVIOR_PROVIDER_GATE.reason if BEHAVIOR_PROVIDER_GATE else 'ProviderRecoveryPending'}
     async with REVIEW_LOCK:
         try:
             async with httpx.AsyncClient(timeout=5,follow_redirects=False,trust_env=False) as client:
                 response=await client.get(CONFIG['ollama']+'/api/ps');response.raise_for_status()
-                if response.json().get('models'):return {'status':'Unknown','reason':'ProviderBusy'}
+                if not BEHAVIOR_PROVIDER_GATE.resident_allowed(response.json()):
+                    return {'status':'Unknown','reason':BEHAVIOR_PROVIDER_GATE.reason}
             detected={'detections':[{'label':'person',**person}]+[{'label':'cell phone',**phone} for phone in phones]}
             result=await behavior(base64.b64encode(raw).decode(),detected)
             if result.get('behaviorModel')!=LIGHT_MODEL_ALIAS or result.get('behaviorDigest')!=CONFIG.get('behavior_digest'):
@@ -495,7 +502,12 @@ async def behavior(image,detected):
         # 独立检测到的手机必须在本人的原始ROI内；邻人手机或仅落在扩边crop都不授权任何bool。
         people=[person for person in people if phone_evidence(detected['detections'],person['box'],width,height)]
         if not people:return detected
+        if BEHAVIOR_PROVIDER_GATE is None or not BEHAVIOR_PROVIDER_GATE.ready:
+            detected.update(behaviorError='行为服务正在确认上次任务排空，本帧行为未知',
+                behaviorErrorCode=BEHAVIOR_PROVIDER_GATE.reason if BEHAVIOR_PROVIDER_GATE else 'ProviderRecoveryPending')
+            return detected
     candidate=CONFIG.get('behavior_mode','candidate')=='candidate';budget=290 if candidate else 75
+    chat_inflight=False
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             catalog=(await c.get(CONFIG['ollama']+'/api/tags')).json().get('models',[])
@@ -516,7 +528,9 @@ async def behavior(image,detected):
                 ok,jpeg=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,92])
                 if not ok:continue
                 # 四项JSON不需要长输出；限制上下文、图像与驻留，避免行为复核挤占人员检测资源。
+                chat_inflight=True
                 r=await c.post(CONFIG['ollama']+'/api/chat',timeout=min(remaining,290 if candidate else 45),json={'model':CONFIG['behavior_model'],'stream':False,'format':schema,'think':False,'keep_alive':0 if light else '1m','messages':[{'role':'user','content':prompt,'images':[base64.b64encode(jpeg).decode()]}],'options':behavior_options(CONFIG.get('behavior_gpu_layers'),model=CONFIG['behavior_model'])})
+                chat_inflight=False
                 r.raise_for_status();item=json.loads(r.json()['message']['content']);confidence=item.get('confidence')
                 if type(confidence) not in (float,int) or not 0<=confidence<=1:continue
                 person.update({k:item.get(k) if type(item.get(k))==bool else None for k in ('helmet','phoneUse','photographing')});person['behaviorScore']=confidence;reviewed+=1
@@ -528,7 +542,19 @@ async def behavior(image,detected):
                     for kind in ('phoneUse','photographing'):
                         if person[kind] is True:person[kind]=None
         detected.update(behaviorModel=CONFIG['behavior_model'],behaviorDigest=CONFIG['behavior_digest'],reviewedPeople=reviewed)
-    except httpx.TimeoutException:detected.update(behaviorError='行为模型正在加载或处理超时，本帧未完成的行为未知',behaviorErrorCode='ReviewTimedOut',reviewedPeople=reviewed)
+    except asyncio.CancelledError:
+        if light and chat_inflight and BEHAVIOR_PROVIDER_GATE is not None:
+            BEHAVIOR_PROVIDER_GATE.invalidate('ProviderTransportUncertain')
+        raise
+    except httpx.TimeoutException:
+        if light and chat_inflight and BEHAVIOR_PROVIDER_GATE is not None:
+            BEHAVIOR_PROVIDER_GATE.invalidate('ProviderTransportUncertain')
+        detected.update(behaviorError='行为模型正在加载或处理超时，本帧未完成的行为未知',behaviorErrorCode='ReviewTimedOut',reviewedPeople=reviewed)
+    except httpx.RequestError:
+        # 传输已结束不等于提供器已停止；下一次须重新握手排空，不能叠加未知旧任务。
+        if light and chat_inflight and BEHAVIOR_PROVIDER_GATE is not None:
+            BEHAVIOR_PROVIDER_GATE.invalidate('ProviderTransportUncertain')
+        detected.update(behaviorError='行为服务连接中断，本帧未完成的行为未知',behaviorErrorCode='ProviderUnavailable',reviewedPeople=reviewed)
     except (httpx.HTTPError,ValueError,KeyError,TypeError):detected.update(behaviorError='行为模型响应未通过校验，本帧未完成的行为未知',behaviorErrorCode='ResponseInvalid',reviewedPeople=reviewed)
     return detected
 
@@ -610,21 +636,42 @@ async def relay_media(asset_id:str,resource:str,request:Request):
     except ValueError:raise HTTPException(502,'媒体分段尚不可播放')
     return Response(content,media_type='video/mp2t')
 
+async def maintain_behavior_provider():
+    # 恢复是单独的有界后台握手，不让人体/人脸等原生算子等待1B装卸。
+    # 失败后最多每30秒重试；不因超时自行宣布旧任务已结束。
+    while BEHAVIOR_PROVIDER_GATE is not None:
+        if not BEHAVIOR_PROVIDER_GATE.ready and not REVIEW_LOCK.locked():
+            async with REVIEW_LOCK:
+                async with httpx.AsyncClient(base_url=CONFIG['ollama'],timeout=30,follow_redirects=False,trust_env=False) as client:
+                    await BEHAVIOR_PROVIDER_GATE.recover(client)
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def node_lifespan(app):
     global REALTIME_FRAMES,REALTIME_FACE_DETECTOR
+    global BEHAVIOR_PROVIDER_GATE
     global BEHAVIOR_JOBS,TIMELINE_SERVICE,FACE_LOCATIONS,PERSON_LOCATIONS,CURRENT_BEHAVIOR,TRACKING_SERVICE,TRACKING_FACE_DETECTOR,TRACKING_BATCHES,FILE_FRAME_SERVICE,FILE_FRAME_FACE_DETECTOR,HELMET_CANDIDATES,PUBLIC_TRIAL,PUBLIC_TRACKING_SERVICE
     init_storage();load_model()
+    BEHAVIOR_PROVIDER_GATE=None
+    if CONFIG.get('ollama') and CONFIG.get('behavior_model')==LIGHT_MODEL_ALIAS:
+        try:
+            registered_behavior_profile(CONFIG)
+            BEHAVIOR_PROVIDER_GATE=OllamaRecoveryGate(LIGHT_MODEL_ALIAS,CONFIG['behavior_digest'])
+        except ValueError:pass
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
         PERSON_LOCATIONS=PersonLocations(CONFIG,PersonDetector(CONFIG['current_person_model']),NODE_VERSION)
         # 新定位通道只复用不可变 ONNX 会话；YuNet 的可变输入尺寸由专属实例/单线程持有。
         if FAST_FACE_DETECTOR is not None:
             REALTIME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
-        realtime_people=(RealtimePersonDetector(PersonDetector(CONFIG['realtime_person_model']),PERSON_LOCATIONS.detect)
+        # 全图轻模型先保近人，Nano用于轮转空间发现及原帧ROI复检，避免每帧重复大范围计算。
+        realtime_people=(RealtimePersonDetector(PersonDetector(CONFIG['realtime_person_model']),PERSON_LOCATIONS.detect,spatial_baseline='yolox')
                          if CONFIG.get('realtime_person_model') else PERSON_LOCATIONS.detect)
         REALTIME_FRAMES=RealtimeFrames(CONFIG,realtime_people,
             (lambda image:detect_visible_faces(image,REALTIME_FACE_DETECTOR)) if REALTIME_FACE_DETECTOR is not None else None,
+            # 全图独立定位仍保留；可信人体只提供同帧原像素ROI，不能代替真实脸检测。
+            faces_with_people=VisibleFaces(REALTIME_FACE_DETECTOR).locations if REALTIME_FACE_DETECTOR is not None else None,
             helmet=lambda:HELMET_CANDIDATES,phone=realtime_phone_review)
         await REALTIME_FRAMES.start()
         if FAST_FACE_DETECTOR is not None:
@@ -669,8 +716,10 @@ async def node_lifespan(app):
         from relay import Relay
         relay_task=asyncio.create_task(Relay(app,CONFIG).run())
     maintenance_task=asyncio.create_task(maintain_private_state())
+    provider_task=asyncio.create_task(maintain_behavior_provider()) if BEHAVIOR_PROVIDER_GATE is not None else None
     try:yield
     finally:
+        if provider_task:provider_task.cancel();await asyncio.gather(provider_task,return_exceptions=True)
         # 先排空试用所复用的原生工作，再释放人员与安全帽模型，避免取消后并发重用。
         if REALTIME_FRAMES is not None:await REALTIME_FRAMES.close();REALTIME_FRAMES=None
         REALTIME_FACE_DETECTOR=None
@@ -686,6 +735,7 @@ async def node_lifespan(app):
         if PERSON_LOCATIONS is not None:await PERSON_LOCATIONS.close();PERSON_LOCATIONS=None
         await TIMELINE_SERVICE.jobs.close();TIMELINE_SERVICE=None
         await BEHAVIOR_JOBS.close();BEHAVIOR_JOBS=None
+        BEHAVIOR_PROVIDER_GATE=None
         CURRENT_BEHAVIOR=None
         maintenance_task.cancel();await asyncio.gather(maintenance_task,return_exceptions=True)
         if relay_task:relay_task.cancel();await asyncio.gather(relay_task,return_exceptions=True)
@@ -808,13 +858,16 @@ def behavior_capabilities():
             'behaviorModelDigest':CONFIG.get('behavior_digest') if profile else None,
             'behaviorSupportedKinds':['phoneUse','photographing'] if light else ['helmet','phoneUse','photographing'] if profile else [],
             'behaviorHelmetSupported':bool(profile) and not light,'behaviorRequiresPhoneEvidence':light,
-            'behaviorAccuracyValidated':False}
+            'behaviorAccuracyValidated':False,
+            'behaviorProviderReady':bool(BEHAVIOR_PROVIDER_GATE and BEHAVIOR_PROVIDER_GATE.ready) if light else None,
+            'behaviorProviderState':BEHAVIOR_PROVIDER_GATE.reason if BEHAVIOR_PROVIDER_GATE is not None else 'NotConfigured' if not profile else 'LegacyProfile'}
 
 def realtime_capabilities():
     people=REALTIME_FRAMES.people if REALTIME_FRAMES is not None else None
     return {'realtimeFramesReady':people is not None and people.sha256 in {'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063','3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'},
             'realtimeFramesProtocol':REALTIME_PROTOCOL,'realtimeFramesAlgorithm':getattr(people,'algorithm',REALTIME_ALGORITHM),
-            'realtimeFramesModelSha256':people.sha256 if people is not None else None,'realtimeFramesMaxFps':5}
+            'realtimeFramesModelSha256':people.sha256 if people is not None else None,'realtimeFramesMaxFps':5,
+            'realtimeFramesMaxLongEdge':1920,'realtimeFacePipeline':FACE_PIPELINE}
 
 def public_trial_capabilities():
     # 白名单投影不包含身份、人脸、媒体目录、服务地址或私密配置。
@@ -874,7 +927,7 @@ def private_realtime_lease(value):
     raw=json.dumps(value,separators=(',',':'),allow_nan=False)
     signature=base64.b64encode(hmac.new(CONFIG['signing_key'].encode(),(PRIVATE_GRANT_PROTOCOL+'\n'+raw).encode(),hashlib.sha256).digest()).decode()
     return {'ticket':hashlib.sha256(raw.encode()).hexdigest(),'session':value['session'],'source':value['source'],'expiresAtMs':value['expiresAtMs'],
-            'sessionExpiresAtMs':value['sessionExpiresAtMs'],'grant':raw,'signature':signature}
+            'sessionExpiresAtMs':value['sessionExpiresAtMs'],'maxLongEdge':value['maxLongEdge'],'grant':raw,'signature':signature}
 
 @app.post('/realtime/private-open')
 async def realtime_private_open(request:Request):
@@ -887,7 +940,7 @@ async def realtime_private_open(request:Request):
     now=round(time.time()*1000)
     value=private_realtime_lease({'protocol':PRIVATE_GRANT_PROTOCOL,'tenant':CONFIG['tenant'].lower(),
         'session':secrets.token_hex(16),'source':secrets.token_hex(16),'actor':hashlib.sha256(('private:'+owner).encode()).hexdigest(),
-        'owner':owner,'identity':body['identity'],'sessionExpiresAtMs':now+300000,'maxFrames':1200,'minIntervalMs':200,'maxLongEdge':1280})
+        'owner':owner,'identity':body['identity'],'sessionExpiresAtMs':now+300000,'maxFrames':1200,'minIntervalMs':200,'maxLongEdge':1920})
     return JSONResponse(value,headers={'Cache-Control':'no-store'})
 
 @app.post('/realtime/private-renew')

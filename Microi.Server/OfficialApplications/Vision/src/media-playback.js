@@ -23,6 +23,47 @@ export function createMediaPlayback(getVideo, onBlocked, onError) {
   }
 }
 
+/** 换源会淘汰整个解码器；旧元素排队中的事件不能暂停或改写新录像。 */
+export function isCurrentMediaEvent(event, video) {
+  return event == null || event.currentTarget === video
+}
+
+/**
+ * 只观察解码进度，不根据画面明暗判断黑屏。seek 后若真实解码仍停滞，最多通知一次恢复；
+ * 用户暂停、换源、隐藏和下一次拖动都会撤销旧定时器，恢复不得越过这些播放意图。
+ * @param {any} options
+ */
+export function createMediaProgressGuard({getVideo, onStall, delayMs = 8000,
+  setTimer = setTimeout, clearTimer = clearTimeout} = {}) {
+  let generation = 0, timer = null
+  const frames = video => {
+    try { const value = video.getVideoPlaybackQuality?.().totalVideoFrames; return Number.isFinite(value) ? value : null }
+    catch { return null }
+  }
+  function cancel() { generation++; if (timer !== null) clearTimer(timer); timer = null }
+  return {
+    cancel,
+    /** @param {any} options */
+    watch(options = {}) {
+      const {wanted, isCurrent = () => true} = options
+      cancel()
+      const video = getVideo(), own = generation
+      if (!video || !Number.isFinite(video.currentTime) || !isCurrent()) return
+      const first = {time:video.currentTime, frames:frames(video), source:video.currentSrc || video.src || ''}
+      timer = setTimer(() => {
+        timer = null
+        if (own !== generation || getVideo() !== video || !isCurrent() ||
+          (video.currentSrc || video.src || '') !== first.source) return
+        const lastFrames = frames(video), decoded = first.frames !== null && lastFrames !== null ? lastFrames > first.frames : video.readyState >= 2
+        const advanced = !wanted || video.currentTime > first.time + .1
+        if (!video.error && !video.seeking && video.readyState >= 2 && decoded && advanced) return
+        // 原生播放在 seek 后可能自行停住。保留提交 seek 时的用户意图，由调用方再核对来源和代次。
+        onStall({video, source:first.source, time:video.currentTime, wanted:!!wanted})
+      }, delayMs)
+    }
+  }
+}
+
 /** 录像分析锁住采样帧；暂停、切源、拖动后，迟到结果不得恢复播放。 */
 export function isPlaybackFrameCurrent(resultTime, mediaTime) {
   return Number.isFinite(resultTime) && Number.isFinite(mediaTime) && Math.abs(resultTime - mediaTime) <= .12

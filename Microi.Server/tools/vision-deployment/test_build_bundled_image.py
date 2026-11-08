@@ -10,6 +10,14 @@ import build_bundled_image as build
 
 
 class BundledImageContextTests(unittest.TestCase):
+    def test_actual_canonical_runtime_copy_covers_all_python_and_vendor_dependencies(self):
+        # 使用真正发行Dockerfile，不能让简化夹具的一行COPY掩盖发行闭包已漂移。
+        files=build.runtime_files(build.EDGE)
+        self.assertEqual({name for name in files if '/' not in name and name.endswith('.py')},
+                         {file.name for file in build.EDGE.glob('*.py')})
+        self.assertIn('realtime_frames.py',files);self.assertIn('visible_faces.py',files)
+        self.assertIn('behavior_provider.py',files);self.assertIn('vendor/bytetrack/LICENSE',files)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='vision-model-layer-tests-')
         self.addCleanup(self.temp.cleanup)

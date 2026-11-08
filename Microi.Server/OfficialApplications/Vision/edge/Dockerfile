@@ -4,8 +4,7 @@ WORKDIR /app
 ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt && useradd --uid 10001 --create-home vision
-COPY server.py public_trial.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py current_behavior.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py person_locations.py tracking.py tracking_service.py tracking_batch.py identity_pool.py file_frame_detector.py file_frame_service.py builtin_models.py helmet_detector.py helmet_candidates.py /app/
-COPY realtime_frames.py /app/
+COPY server.py public_trial.py realtime_frames.py visible_faces.py behavior_provider.py relay.py rtdetr.py rfdetr.py launch.py behavior_jobs.py current_behavior.py remote_media.py range_bridge.py timeline_jobs.py timeline_service.py timeline_behavior.py timeline_faces.py face_locations.py person_locations.py tracking.py tracking_service.py tracking_batch.py identity_pool.py file_frame_detector.py file_frame_service.py builtin_models.py helmet_detector.py helmet_candidates.py /app/
 COPY vendor /app/vendor
 USER 10001:10001
 EXPOSE 61502

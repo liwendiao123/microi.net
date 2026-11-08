@@ -8,9 +8,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-vision-public-trial
- * Version: v1.1.0
+ * Version: v1.2.2
  * Function:
- * - 受限匿名视觉试用：保留固定公有示例与临时相机授权；新增30秒短签名、300秒会话及有界JPEG二进制直连的实时定位通道，视频连续播放不等待识别。服务端YOLOX与ByteTrack分别跟随人体和人脸，安全帽异步候选；不计正式考勤，不开放人员身份、图库或私有媒体。旧逐帧检查协议兼容，参数和结果日志关闭。
+ * - 公开视觉体验：匿名会话、固定示例视频、受限实时识别与节点能力协商；短签名授权直接送检，禁止访问租户私有图库及人员模板。
  */
 
 var p=JSON.parse(JSON.stringify(V8.Param||{})),tenant=String(V8.OsClient||'').toLowerCase();
@@ -149,7 +149,10 @@ try{
  if(action==='Open'){
   need(keys(p,['Action','SourceKind','ExampleId'])&&['Example','Camera'].includes(p.SourceKind),'TrialSourceInvalid');
   var example=p.SourceKind==='Example'?examples.find(row=>row.id===p.ExampleId):null;need(p.SourceKind==='Camera'||example,'TrialExampleRejected');
-  count('Open:'+windowNo+':'+actor,'count',6,660);
+  // 切换几个已授权示例不能共用6次额度；按可信源分别计6次，并保留总量上限。
+  // 相机仍是单独6次；来源必须先经过上面的固定目录校验，不能自造Key绕过额度。
+  count('OpenTotal:'+windowNo+':'+actor,'count',60,660);
+  count('Open:'+windowNo+':'+actor+':'+(example?example.id:'camera'),'count',6,660);
   var ticket=id()+id(),ticketHash=hash(ticket),session=id(),state={session,actor,policyId,kind:p.SourceKind,source:example?example.id:'camera',created:Date.now(),expires:Date.now()+300000,closed:false};
   // 识别期限仍为5分钟；额外120秒只允许原票据清理，不延长Frame成本或授权。
   put('Ticket:'+ticketHash,state,420);return {Code:1,Data:{ticket,session,source:state.source,expiresAtMs:state.expires,candidateOnly:true}};
@@ -160,14 +163,17 @@ try{
  // 运行时撤销目录/策略后即时拒绝，已有短票据不延长授权。
  need(cleanupOnly||state.kind==='Camera'||examples.some(row=>row.id===state.source),'TrialExampleRevoked');
  if(action==='GrantRealtime'){
-  need(keys(p,['Action','Ticket']),'TrialPayloadInvalid');
+  need(keys(p,['Action','Ticket','MaxLongEdge']),'TrialPayloadInvalid');
+  // 老客户端缺省1280；1920仅明确协商的桌面范围，仍不扩大总帧/字节/身份权限。
+  var maxEdge=p.MaxLongEdge===null||typeof p.MaxLongEdge==='undefined'?1280:p.MaxLongEdge;
+  need(maxEdge===1280||maxEdge===1920,'TrialPayloadInvalid');
   // 与旧的 30 帧逐帧检查协议分离。短租约每次重新检查启用/目录，节点独立限制总帧和零排队。
   count('RealtimeLease:'+ticketHash+':'+Math.floor(Date.now()/10000),'count',2,15);
   var base=V8.SysConfig.VisionEdgePublicBase;if(base===null||typeof base==='undefined')base=(V8.SysConfig.ServerPrivateSettings||{})['Vision.Edge.PublicBase'];
   base=String(base||'').trim().replace(/\/+$/,'');
   need(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9_.-]+)*$/i.test(base),'TrialNodeUnavailable');
-  var now=Date.now(),grant=JSON.stringify({protocol:'VisionRealtimeGrant/1',tenant,session:state.session,source:state.source,actor:state.actor,issuedAtMs:now,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,maxFrames:1200,minIntervalMs:200,maxLongEdge:1280,nonce:id()});
-  return {Code:1,Data:{endpoint:base,grant,signature:sign('VisionRealtimeGrant/1\n'+grant),session:state.session,source:state.source,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,candidateOnly:true}};
+  var now=Date.now(),grant=JSON.stringify({protocol:'VisionRealtimeGrant/1',tenant,session:state.session,source:state.source,actor:state.actor,issuedAtMs:now,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,maxFrames:1200,minIntervalMs:200,maxLongEdge:maxEdge,nonce:id()});
+  return {Code:1,Data:{endpoint:base,grant,signature:sign('VisionRealtimeGrant/1\n'+grant),session:state.session,source:state.source,maxLongEdge:maxEdge,expiresAtMs:Math.min(now+30000,state.expires),sessionExpiresAtMs:state.expires,candidateOnly:true}};
  }
  if(action==='Frame'){
   need(keys(p,['Action','Ticket','Image','Time','Sequence','RequestId'])&&typeof p.Image==='string'&&p.Image.length>0&&p.Image.length<=MAX_IMAGE&&number(p.Time,0,1e9)&&Number.isSafeInteger(p.Sequence)&&p.Sequence>=1&&p.Sequence<=1000&&typeof p.RequestId==='string'&&/^[a-f0-9]{32}$/.test(p.RequestId),'TrialFrameInvalid');

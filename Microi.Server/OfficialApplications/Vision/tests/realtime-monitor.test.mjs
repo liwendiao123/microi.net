@@ -5,6 +5,19 @@ const session='a'.repeat(32),source='b'.repeat(32),imageSha256='c'.repeat(64);
 const box={x:.2,y:.2,w:.2,h:.6};
 function frame(time=1,sequence=1){return {protocol:REALTIME_PROTOCOL,algorithm:REALTIME_ALGORITHM,session,source,generation:1,sequence,sourceTime:time,imageSha256,width:1280,height:720,valid:true,people:[{id:'d'.repeat(20),box:{...box},score:.9,evidenceKind:'Detection'}],faces:[{id:'f'.repeat(20),box:{x:.25,y:.21,w:.05,h:.07},score:.95,evidenceKind:'Detection'}],modelSha256:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',assurance:'Candidate',accuracyValidated:false,formalBehaviorCount:0,reset:false};}
 const binding={session,source,generation:1,sequence:1,time:1,imageSha256,width:1280,height:720};
+
+test('current detection metadata supports bounded crowds instead of hiding people after six',()=>{
+ const packet=frame();packet.people=Array.from({length:30},(_,index)=>({...packet.people[0],id:index.toString(16).padStart(20,'0')}));
+ assert.equal(validateRealtimeFrame(packet,binding).people.length,30);
+ packet.people.push({...packet.people[0],id:'e'.repeat(20)});
+ assert.throws(()=>validateRealtimeFrame(packet,binding),/RealtimeRowsRejected/);
+});
+
+test('spatial discovery revision is bound to the unchanged frozen primary model digest',()=>{
+ const packet={...frame(),algorithm:'RFDETR-N384-Tiled+YOLOX-S640+ByteTrack-body-face/3',modelSha256:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'};
+ assert.equal(validateRealtimeFrame(packet,binding).algorithm,packet.algorithm);
+ assert.throws(()=>validateRealtimeFrame({...packet,modelSha256:frame().modelSha256},binding));
+});
 test('both frozen detector algorithms are supported and their actual model digest must match',()=>{
  assert(supportsRealtimeMonitor({realtimeFramesReady:true,realtimeFramesProtocol:REALTIME_PROTOCOL,realtimeFramesAlgorithm:REALTIME_RF_ALGORITHM}));
  const packet={...frame(),algorithm:REALTIME_RF_ALGORITHM,modelSha256:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'};
@@ -55,6 +68,28 @@ test('capture preserves raw video dimensions and never calls pause/play/seek or 
  let draw,closed=0;const video={readyState:2,videoWidth:1920,videoHeight:1080,seeking:false,pause(){throw Error('MustNotPause');},play(){throw Error('MustNotPlay');}};
  const c=createRealtimeCapture({makeCanvas:()=>({width:0,height:0,getContext:()=>({drawImage(...args){draw=args;}}),toBlob(done,mime,quality){assert.equal(mime,'image/jpeg');assert.equal(quality,.9);done(new Blob(['actual-bytes'],{type:mime}));}}),hash:async()=>imageSha256});
  const result=await c.read(video,()=>3,new AbortController().signal);assert.equal(result.width,1280);assert.equal(result.height,720);assert.equal(result.time,3);assert.equal(draw[0],video);assert.equal(video.videoWidth,1920);c.close();
+});
+
+test('1080p capture is negotiated and cannot exceed an older 1280 lease',async()=>{
+ const video={readyState:2,videoWidth:1920,videoHeight:1080,seeking:false};
+ const c=createRealtimeCapture({longEdge:()=>1920,makeCanvas:()=>({width:0,height:0,getContext:()=>({drawImage(){}}),toBlob(done,mime){done(new Blob(['pixels'],{type:mime}));}}),hash:async()=>imageSha256});
+ assert.equal((await c.read(video,()=>1,null,1920)).width,1920);
+ const old=await c.read(video,()=>1,null,1280);assert.equal(old.width,1280);assert.equal(old.height,720);c.close();
+});
+
+test('native desktop JPEG stays within the byte budget using bounded quality retries',async()=>{
+ const sizes=[530000,500000],qualities=[],draws=[];
+ const c=createRealtimeCapture({longEdge:1920,makeCanvas:()=>({width:0,height:0,getContext:()=>({drawImage(...args){draws.push(args);}}),toBlob(done,mime,q){qualities.push(q);done(new Blob([new Uint8Array(sizes.shift())],{type:mime}));}}),hash:async()=>imageSha256});
+ const value=await c.read({readyState:2,videoWidth:1920,videoHeight:1080},()=>5,null,1920);
+ assert.equal(value.width,1920);assert.equal(value.height,1080);assert.equal(value.blob.size,500000);
+ assert.deepEqual(qualities,[.9,.82]);assert.equal(draws.length,1);c.close();
+});
+
+test('oversized desktop fallback resamples once and binds the new actual source time',async()=>{
+ const sizes=[530000,530000,100],qualities=[],draws=[];let time=0;
+ const c=createRealtimeCapture({longEdge:1920,makeCanvas:()=>({width:0,height:0,getContext:()=>({drawImage(...args){draws.push(args);}}),toBlob(done,mime,q){qualities.push(q);done(new Blob([new Uint8Array(sizes.shift())],{type:mime}));}}),hash:async()=>imageSha256});
+ const value=await c.read({readyState:2,videoWidth:1920,videoHeight:1080},()=>++time,null,1920);
+ assert.equal(value.width,1280);assert.equal(value.time,2);assert.equal(draws.length,2);assert.deepEqual(qualities,[.9,.82,.9]);c.close();
 });
 test('controller sends binary JPEG directly and drains both protocols without touching video playback',async()=>{
  let stamp=1000000,closed=false,controller,done=false;const calls=[],states=[],shown=[];

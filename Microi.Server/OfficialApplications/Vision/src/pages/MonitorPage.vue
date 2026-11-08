@@ -24,7 +24,7 @@
       <div class="viewer" :class="{expanded}">
         <div class="viewer-heading"><div><span class="mci-feed-code" aria-hidden="true">{{source==='Camera'?'CAM':source==='File'?'REC':'NET'}}</span><span class="feed-dot" :class="{active:running&&serverOnline}"></span><strong>{{publicMode||realtimeActive?publicHeading:fileFrameMode?nativeDisplayTitle:timelineWaiting?'等待原时刻分析':analysisHolding?'分析当前画面':running?(remoteMedia&&!currentFrameFresh?(quickFaces.length?'人脸定位 · 人员分析中':'等待人员分析'):serverOnline?'识别中':'正在连接'):ready?'画面就绪':'待接入画面'}}</strong><select v-if="stationZones.length>1" v-model="selectedZone" class="station-select" aria-label="统计工位"><option v-for="z in stationZones" :key="z.id" :value="z.id">{{z.name}}</option></select><small v-else>{{activeZone?.name||'全画面'}}</small></div><div class="viewer-tools"><button v-if="exampleVideos.length" class="station-button" @click="examplesOpen=true" aria-label="示例监控"><VisionIcon name="video"/>示例</button><button @click="beginDrawing" :disabled="!ready" class="station-button"><VisionIcon name="scan"/>{{drawing?'取消画区':'设置工位'}}</button></div></div>
         <div ref="stage" class="stage" :class="{drawing,'server-tracking-stage':trackingDisplay||fileFramePicture||publicPicture}" @pointerdown="drawPoint" @pointermove="moveDraw" @pointerup="endDraw" @pointercancel="endDraw">
-          <video ref="video" crossorigin="anonymous" playsinline webkit-playsinline muted preload="metadata" @loadedmetadata="onMetadata" @seeking="onTrackingSeeking" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="pause" @error="mediaError" />
+          <video :key="videoElementEpoch" ref="video" crossorigin="anonymous" playsinline webkit-playsinline muted preload="metadata" @loadedmetadata="onMetadata" @seeking="onTrackingSeeking" @seeked="onSeek" @pause="onVideoPause" @play="onVideoPlay" @ended="onVideoEnded" @error="mediaError" @timeupdate="onVideoTimeUpdate" />
           <canvas ref="trackingCanvas" v-show="trackingDisplay||fileFramePicture||publicPicture" class="tracking-picture" :style="overlayStyle" :data-capture-interval-ms="trackingState.captureIntervalMs" :data-http-per-frame-ms="trackingState.httpPerFrameMs" :data-capture-work-ms="trackingState.captureWorkMs" :data-capture-pts-gap-ms="trackingState.capturePtsGapMs" :data-buffered-frames="trackingState.bufferedFrames" :data-queued-frames="trackingState.queuedFrames" :data-ready-frames="trackingState.readyFrames" :data-continuity="trackingState.continuity" :data-admission-reserve-ms="trackingState.admissionReserveMs" :data-deadline-dropped-frames="trackingState.deadlineDroppedFrames" :data-admission-probe="trackingState.admissionProbe" aria-label="服务端当前原帧同步分析画面"/>
           <div class="camera-vignette"></div><div class="scan-frame"><i></i><i></i><i></i><i></i></div>
           <div v-if="ready" class="video-hud"><span class="hud-state" :class="{absent:livePresence==='无人',unknown:livePresence!=='有人'&&livePresence!=='无人'}"><i></i>{{livePresence}}</span><span>{{currentPeopleCount===null?'—':currentPeopleCount}}{{publicMode?(realtimeActive||publicFrame?.result?.tracking?.personCountKnown===false) && currentPeopleCount!==null?'+':'':fileFrameMode?!nativeFileRows.complete && currentPeopleCount!==null?'+':'':serverTrackingMode?!trackingRows.complete && currentPeopleCount!==null?'+':'':liveFollow&&!liveFollow.complete?'+':''}} 人</span><span v-if="publicMode||realtimeActive" class="hud-engine">{{realtimeActive?'高清播放 · 服务器识别':publicPicture?'原帧候选':'画面预览 · 待判断'}}<template v-if="publicFrame"> · {{duration(publicFrame.sourceTime)}}</template></span><span v-else-if="fileFrameMode" class="hud-engine">原帧分析 · {{nativeFileFrame?duration(nativeFileFrame.actualTime):'等待画面'}}<span v-if="running&&nativeFileState.status!=='Presented'"> · {{nativeDisplayTitle}}</span></span><span v-else-if="trackingDisplay" class="hud-engine">延迟同步 · {{Math.round(trackingState.captureIntervalMs||minimumCaptureIntervalMs)}}ms/帧<span v-if="trackingState.continuity==='Unknown'"> · 连续覆盖待判断</span><span v-if="trackingFrame"> · {{duration(trackingFrame.time)}}</span></span><span v-else-if="remoteMedia&&timelineWaiting" class="hud-engine" role="status" :title="timelineMessage">等待连续分析</span><span v-else-if="remoteMedia&&historySummary" class="hud-engine">历史结果</span><span v-if="liveFollow" class="hud-engine">图像跟随 · 等待新帧复核</span><span v-if="!publicMode&&mobileLowHeat&&!fileFrameMode&&!serverTrackingMode" class="hud-engine">{{serverOnline?'低热服务器识别 · 连续跟随待节点升级':'等待识别服务 · 低热模式'}}</span></div>
@@ -54,7 +54,7 @@
           <div v-if="!ready" class="empty"><VisionIcon :name="source==='Camera'?'camera':'video'"/><strong>{{source==='Camera'?'打开摄像头，开始巡检':source==='Gateway'?'连接车间监控':publicMode?'选择公开示例，开始试用':'上传一段录像，开始巡检'}}</strong><p>默认识别全画面 · 人脸优先跟随</p><button v-if="exampleVideos.length" class="demo-button" @click="examplesOpen=true"><VisionIcon name="play"/>体验示例监控</button></div>
         </div>
         <div v-if="drawing" class="draw-actions"><span>{{draft.length===4?'工位已框选，点击“应用工位”':draft.length===1?'再点一个对角，或拖动框选':'拖动框选；手机也可点选两个对角'}}</span><button class="primary" @click="finishZone" :disabled="draft.length<3">应用工位</button><button @click="draft=[];drawAnchor=null">重画</button><button @click="drawing=false;draft=[]">取消</button></div>
-        <div class="playback-controls" aria-label="视频播放控制"><button v-if="publicMode&&source==='File'" @click="togglePublicAccuracy" :aria-pressed="publicAccurate" aria-label="逐帧检查模式" :title="publicAccurate?'原帧检查：等待识别后步进；点击恢复连续播放':'高清连续播放；点击逐帧检查同张送检图像'">{{publicAccurate?'逐帧检查':'连续播放'}}</button><button v-if="remoteMedia&&!fileFrameMode&&!serverTrackingMode" @click="accuracyPlayback=!accuracyPlayback" :aria-pressed="accuracyPlayback" aria-label="准确率优先播放" :title="accuracyPlayback?'等待连续原帧分析；点击切换流畅预览':'未覆盖时段为未知，不计统计；点击切换准确率优先'">{{accuracyPlayback?'准确优先':'流畅预览'}}</button><button @click="togglePlayback" :disabled="!ready||drawing" :aria-label="playing||timelineWaiting?'暂停播放':'播放视频'"><VisionIcon :name="playing||timelineWaiting?'pause':'play'"/><span>{{playing||timelineWaiting?'暂停':'播放'}}</span></button><input v-if="source==='File'" type="range" min="0" :max="mediaDuration||1" step="0.1" :value="seekPosition" @pointerdown="beginScrub" @input="previewScrub" @pointerup="scrub" @pointercancel="cancelScrub" @change="scrub" aria-label="录像进度" :disabled="!ready||drawing"/><span>{{duration(seekPosition)}}<template v-if="source==='File'"> / {{duration(mediaDuration)}}</template></span><button @click="expanded=!expanded;nextTick(fit)" :aria-label="expanded?'退出大画面':'展开大画面'"><VisionIcon name="expand"/><span>{{expanded?'收起':'大画面'}}</span></button></div>
+        <div class="playback-controls" aria-label="视频播放控制"><button v-if="publicMode&&source==='File'" @click="togglePublicAccuracy" :aria-pressed="publicAccurate" aria-label="逐帧检查模式" :title="publicAccurate?'原帧检查：等待识别后步进；点击恢复连续播放':'高清连续播放；点击逐帧检查同张送检图像'">{{publicAccurate?'逐帧检查':'连续播放'}}</button><button v-if="remoteMedia&&!fileFrameMode&&!serverTrackingMode" @click="accuracyPlayback=!accuracyPlayback" :aria-pressed="accuracyPlayback" aria-label="准确率优先播放" :title="accuracyPlayback?'等待连续原帧分析；点击切换流畅预览':'未覆盖时段为未知，不计统计；点击切换准确率优先'">{{accuracyPlayback?'准确优先':'流畅预览'}}</button><button @click="togglePlayback" :disabled="!ready||drawing" :aria-label="playing||timelineWaiting?'暂停播放':'播放视频'"><VisionIcon :name="playing||timelineWaiting?'pause':'play'"/><span>{{playing||timelineWaiting?'暂停':'播放'}}</span></button><input v-if="source==='File'" type="range" min="0" :max="mediaDuration||1" step="0.1" :value="seekPosition" @pointerdown="beginScrub" @input="previewScrub" @pointerup="scrub" @pointercancel="cancelScrub" @change="scrub" aria-label="录像进度" :disabled="!ready||drawing"/><span>{{duration(seekPosition)}}<template v-if="source==='File'"> / {{duration(mediaDuration)}}</template></span><button v-if="publicMode&&source==='File'&&publicExampleId" @click="recoverPublicPlayback()" :disabled="mediaRecovering" aria-label="恢复录像画面" title="按当前进度重新载入解码器，不改变暂停意图">{{mediaRecovering?'正在恢复':'恢复画面'}}</button><button @click="expanded=!expanded;nextTick(fit)" :aria-label="expanded?'退出大画面':'展开大画面'"><VisionIcon name="expand"/><span>{{expanded?'收起':'大画面'}}</span></button></div>
 
       </div>
 
@@ -117,7 +117,7 @@ import {createRequestId,fileToBase64} from '../vision-api'
 import {validateRules,withDefaultMonitoringRules} from '../monitoring-rules.js'
 import IdentityPanel from './IdentityPanel.vue'
 import VisionIcon from './VisionIcon.vue'
-import {createMediaPlayback,createAnalysisHold,isPlaybackFrameCurrent} from '../media-playback.js'
+import {createMediaPlayback,createAnalysisHold,isPlaybackFrameCurrent,isCurrentMediaEvent,createMediaProgressGuard} from '../media-playback.js'
 import {createHlsPlayback} from '../hls-playback.js'
 import {behaviorServiceState} from '../service-state.js'
 import {connectionPreferenceKey,readConnectionPreference,saveConnectionPreference,selectBootstrapEdge,createServiceProbe} from '../edge-connection.js'
@@ -367,7 +367,9 @@ const legacyBehaviorEnabled=computed(()=>behaviorEnabled.value&&capabilities.val
 let cameraOpeningOp=-1
 function currentTime(){return fileFrameMode.value?clock.value:mediaClock.read(video.value?.currentTime||0,source.value!=='File')}
 const rules=ref<{graceSeconds:number;confirmSeconds:number;maxGapSeconds:number;recordedAt?:string;monitorHelmet?:boolean;monitorPhotography?:boolean;zones:Zone[]}>(withDefaultMonitoringRules({}) as any)
-const video=ref<HTMLVideoElement|null>(null),stage=ref<HTMLElement|null>(null),fileInput=ref<HTMLInputElement|null>(null),overlayStyle=ref<Record<string,string>>({})
+const video=ref<HTMLVideoElement|null>(null),videoElementEpoch=ref(0),stage=ref<HTMLElement|null>(null),fileInput=ref<HTMLInputElement|null>(null),overlayStyle=ref<Record<string,string>>({})
+const mediaRecovering=ref(false)
+let publicLoadAbort:AbortController|null=null,mediaResumeWanted=false
 const ready=ref(false),camera=ref(false),running=ref(false),busy=ref(false),uploading=ref(false),error=ref(''),message=ref(''),enableBehavior=ref(true),enableIdentity=ref(false),peoplePanel=ref(false),result=ref<any>(null),clock=ref(0)
 const scrubDraft=ref<number|null>(null),seekPosition=computed(()=>scrubDraft.value??clock.value);let scrubChanged=false
 let media:MediaStream|null=null,operation=0,timer=0,revision=0,sequence=0,session='',asset='',lastCaptured=-1,discontinuity=true,sourceObject='',controller:AbortController|null=null,resize:ResizeObserver|null=null,peer:RTCPeerConnection|null=null,disposed=false,ticketTimer=0
@@ -380,6 +382,12 @@ const recordedStart=computed({get:()=>{const v=rules.value.recordedAt;if(!v)retu
 const expanded=ref(false),playing=ref(false),mediaDuration=ref(0),playbackBlocked=ref(false)
 const connection=computed({get:()=>edge.value==='platform'?'platform':'direct',set:(v:string)=>{connectionPreference=v;saveConnectionPreference(preferenceStorage,preferenceKey,v);edge.value=v==='platform'?'platform':registeredEdge.value||(defaultEdgeBase()==='platform'?'':defaultEdgeBase());void checkService()}})
 const playback=createMediaPlayback(()=>video.value,()=>{playbackBlocked.value=true;message.value='视频已就绪，点击“播放”即可继续。'},(text:string)=>{error.value=text})
+const mediaProgressGuard=createMediaProgressGuard({getVideo:()=>video.value,onStall:(state:any)=>{void recoverPublicPlayback(state)}})
+// 同一video元素连续换大录像会复用原生解码器；换源明确淘汰旧DOM并隔离其排队事件。
+async function replaceVideoElement(op:number){
+ mediaProgressGuard.cancel();playback.invalidate();videoElementEpoch.value++
+ await nextTick();return op===operation&&!disposed?video.value:null
+}
 const hlsPlayback=createHlsPlayback(()=>video.value,async()=>(await import('hls.js')).default,(text='')=>{error.value=text;pause()})
 const analysisHold=createAnalysisHold(()=>video.value,(held=false)=>{analysisHolding.value=held})
 async function playSafely(op=operation,valid=()=>true){playbackBlocked.value=false;return playback.play(()=>op===operation&&!disposed&&valid())}
@@ -403,13 +411,18 @@ function publicBehaviorMetric(kind:string){
  if(!packet||packet.result.valid!==true)return {value:'待判断',detail:stamp,count:0}
  if(kind==='helmet'){
   const known=people.filter((p:any)=>['Helmet','NoHelmet'].includes(p.helmetCandidate?.state)),bad=known.filter((p:any)=>p.helmetCandidate.state==='NoHelmet').length
-  return {value:known.length?bad?`${bad}人疑似未戴`:'疑似已戴':'待判断',detail:stamp+(known.length<people.length?' · 部分未知':''),count:bad}
+  const insufficient=!known.length&&people.some((p:any)=>['PersonTooSmall','NoHeadEvidence'].includes(p.helmetCandidate?.reason))
+  return {value:known.length?bad?`${bad}人疑似未戴`:'疑似已戴':'待判断',detail:stamp+(insufficient?' · 头部细节不足':known.length<people.length?' · 部分未知':''),count:bad}
  }
  const known=people.filter((p:any)=>typeof p[kind]==='boolean'),bad=known.filter((p:any)=>p[kind]===true).length
  if(!known.length&&realtimeActive.value){
   const review=packet?.result?.phoneReview
   if(review?.status==='Running')return {value:'复核中',detail:`手机目标原帧 ${duration(review.sourceTime)} · 视频继续播放`,count:0}
   if(review?.status==='Reviewed'&&typeof review[kind]==='boolean')return {value:review[kind]?'历史疑似':'历史未发现',detail:`原帧 ${duration(review.sourceTime)} · 不代表当前画面`,count:0}
+  if(review?.status==='Unknown'){
+   const reason=String(review.reason||''),detail=reason.startsWith('ProviderRecovery')?'行为服务准备中':reason==='ProviderBusy'?'行为服务忙':reason==='ProviderModelConflict'||reason==='ProfileRejected'?'行为服务配置待检查':'未取得可靠行为结论'
+   return {value:'待判断',detail:`原帧 ${duration(review.sourceTime)} · ${detail}，结果未知`,count:0}
+  }
   const phones=people.filter((p:any)=>p.phoneCandidate?.state==='PhoneVisible').length
   return {value:phones?'手机目标待复核':'待判断',detail:phones?'已发现手机目标；使用或拍摄行为待复核':'未取得清晰手机证据，行为未知',count:0}
  }
@@ -425,7 +438,8 @@ async function bootstrapPublic(){
 }
 async function waitPublicMedia(op:number){
  const v=video.value;if(!v)return false;if(v.readyState>=2)return op===operation&&!disposed
- await new Promise<void>((resolve,reject)=>{const done=()=>{cleanup();resolve()},failed=()=>{cleanup();reject(Error('公开示例未能解码'))},timeout=setTimeout(()=>{cleanup();reject(Error('公开示例读取超时'))},10000);function cleanup(){clearTimeout(timeout);v!.removeEventListener('loadeddata',done);v!.removeEventListener('error',failed)}v.addEventListener('loadeddata',done,{once:true});v.addEventListener('error',failed,{once:true})})
+ const signal=publicLoadAbort?.signal;if(signal?.aborted)return false
+ await new Promise<void>((resolve,reject)=>{const done=()=>{cleanup();resolve()},failed=()=>{cleanup();reject(Error('公开示例未能解码，可点击“恢复画面”重试'))},cancel=()=>{cleanup();reject(new DOMException('已取消','AbortError'))},timeout=setTimeout(()=>{cleanup();reject(Error('公开示例读取超时，可点击“恢复画面”重试'))},10000);function cleanup(){clearTimeout(timeout);v!.removeEventListener('loadeddata',done);v!.removeEventListener('error',failed);signal?.removeEventListener('abort',cancel)}v.addEventListener('loadeddata',done,{once:true});v.addEventListener('error',failed,{once:true});signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel()})
  return op===operation&&!disposed
 }
 async function seekPublic(time:number,signal:AbortSignal){
@@ -438,10 +452,37 @@ async function seekPublic(time:number,signal:AbortSignal){
 }
 async function openPublicExample(id:string){
  const example=publicExamples.value.find((row:any)=>row.id===id);if(!example)return
- examplesOpen.value=false;source.value='File';await nextTick();stopMedia();const op=operation;publicExampleId=id;error.value=''
- const v=video.value;if(!v)return;v.crossOrigin='anonymous';v.src=example.url;v.load()
+ examplesOpen.value=false;source.value='File';await nextTick();stopMedia();const op=operation;publicExampleId=id;error.value='';mediaRecovering.value=false;mediaResumeWanted=true
+ const v=await replaceVideoElement(op);if(!v)return;publicLoadAbort=new AbortController();v.crossOrigin='anonymous';v.src=example.url;v.load()
  try{if(!await playSafely(op)||!await waitPublicMedia(op))return;if(publicAccurate.value)v.pause();ready.value=true;mediaDuration.value=Number.isFinite(v.duration)?v.duration:example.duration;fit();await startPublic()}
- catch(e){if(op===operation)fail(e)}
+ catch(e){if(op===operation&&(e as Error).name!=='AbortError')fail(e)}
+}
+function armPublicMediaRecovery(){
+ if(!publicMode||source.value!=='File'||publicAccurate.value||mediaRecovering.value||document.hidden||!publicExampleId)return
+ const op=operation,generation=runGeneration
+ mediaProgressGuard.watch({wanted:mediaResumeWanted||!video.value?.paused,isCurrent:()=>!disposed&&!document.hidden&&op===operation&&generation===runGeneration})
+}
+async function recoverPublicPlayback(state?:{video:HTMLVideoElement;source:string;time:number;wanted:boolean}){
+ if(!publicMode||source.value!=='File'||mediaRecovering.value||disposed)return
+ const old=video.value,example=publicExamples.value.find((row:any)=>row.id===publicExampleId)
+ if(!old||!example||state&&(state.video!==old||state.source!==(old.currentSrc||old.src)))return
+ const wanted=state?.wanted??mediaResumeWanted,time=Math.max(0,Number.isFinite(state?.time)?state!.time:Number.isFinite(old.currentTime)?old.currentTime:0)
+ mediaRecovering.value=true;stopMedia();const op=operation,generation=runGeneration;mediaResumeWanted=wanted
+ message.value='正在恢复录像画面，保留刚才进度和播放状态。';error.value=''
+ const current=()=>op===operation&&generation===runGeneration&&!disposed
+ try{
+  const v=await replaceVideoElement(op);if(!v||!current())return
+  publicLoadAbort=new AbortController();v.crossOrigin='anonymous';v.src=example.url;v.load()
+  if(!await waitPublicMedia(op)||!current())return
+  mediaDuration.value=Number.isFinite(v.duration)?v.duration:example.duration
+  const target=Math.min(time,Math.max(0,mediaDuration.value-.1))
+  if(target>0)await seekPublic(target,publicLoadAbort.signal)
+  if(!current())return;ready.value=true;clock.value=v.currentTime;fit()
+  if(wanted){if(!await playSafely(op,current)||!current())return;await startPublic()}
+  else{v.pause();playing.value=false}
+  if(op===operation)message.value='录像画面已重新载入；人员与行为等待新原帧。'
+ }catch(e){if(current()&&(e as Error).name!=='AbortError')error.value=(e as Error).message||'录像仍未能解码，请切换示例或重试。'}
+ finally{if(op===operation)mediaRecovering.value=false}
 }
 async function startPrivateRealtime(){
  if(disposed||!ready.value||running.value||publicStatus.value.loading)return
@@ -462,6 +503,7 @@ async function startPublic(){
   if(!capabilities.value?.personLocationsReady)throw Error(serviceError.value||'人员模型尚未就绪')
   if(realtimeActive.value){await publicController.stop();if(op!==operation||generation!==runGeneration)return;await realtimeController.start(source.value==='Camera'?{SourceKind:'Camera'}:{SourceKind:'Example',ExampleId:publicExampleId});startRealtimeRender()}
   else{await realtimeController?.stop();if(op!==operation||generation!==runGeneration)return;await publicController.start(source.value==='Camera'?{SourceKind:'Camera'}:{SourceKind:'Example',ExampleId:publicExampleId})}
+  if(op===operation&&generation===runGeneration)armPublicMediaRecovery()
  }catch(e){if(op===operation&&generation===runGeneration)error.value=e instanceof Error?e.message:'公开试用未完成'}
  finally{if(op===operation&&generation===runGeneration)publicStatus.value={...publicStatus.value,loading:false}}
 }
@@ -470,8 +512,9 @@ async function togglePublicAccuracy(){
 }
 publicApi=publicMode?createPublicTrialApi({apiBase:props.context.apiBase,tenant:props.context.osClient}):null
 const realtimeApi=publicMode?publicApi:createPrivateRealtimeApi({request:(path:string,options:any)=>edgeRequest(edge.value,path,options),endpoint:()=>edgeBase(edge.value),identity:()=>enableIdentity.value})
- realtimeCapture=createRealtimeCapture({longEdge:mobileLowHeat?640:1280})
- realtimeController=createRealtimeMonitor({api:realtimeApi,sourceKinds:publicMode?['Camera','Example']:['Camera','File','Gateway'],allowIdentity:!publicMode,fetcher:publicMode?globalThis.fetch:(url:string,options:any)=>{const base=edgeBase(edge.value);if(!url.startsWith(base+'/realtime/'))throw Error('RealtimeEndpointRejected');return edgeFetch(edge.value,url.slice(base.length),options)},minimumIntervalMs:mobileLowHeat?500:200,capture:(signal:AbortSignal)=>document.hidden?null:realtimeCapture.read(video.value,currentTime,signal),clear:clearPublicPicture,present:(packet:any)=>{
+ const realtimeImageEdge=()=>mobileLowHeat?640:capabilities.value?.realtimeFramesMaxLongEdge===1920?1920:1280
+ realtimeCapture=createRealtimeCapture({longEdge:realtimeImageEdge})
+ realtimeController=createRealtimeMonitor({api:realtimeApi,sourceKinds:publicMode?['Camera','Example']:['Camera','File','Gateway'],allowIdentity:!publicMode,fetcher:publicMode?globalThis.fetch:(url:string,options:any)=>{const base=edgeBase(edge.value);if(!url.startsWith(base+'/realtime/'))throw Error('RealtimeEndpointRejected');return edgeFetch(edge.value,url.slice(base.length),options)},minimumIntervalMs:mobileLowHeat?500:200,maxLongEdge:()=>realtimeImageEdge()===1920?1920:1280,capture:(signal:AbortSignal,maxLongEdge:number)=>document.hidden?null:realtimeCapture.read(video.value,currentTime,signal,maxLongEdge),clear:clearPublicPicture,present:(packet:any)=>{
   if(disposed||!realtimeActive.value)return
   realtimeProjection.offer(packet);realtimeFrame.value=realtimeProjection.read(currentTime())
   publicFrame.value={...packet,result:{...packet,tracking:{personCountKnown:false,continuity:'Candidate'}}};publicPicture.value=false;serverFrameValid.value=packet.valid;startRealtimeRender()
@@ -514,7 +557,7 @@ async function syncTimelinePlayback(){
  try{if(await playSafely(op,()=>running.value&&generation===runGeneration&&timelineGate.current(decision.epoch))){if(op===operation&&generation===runGeneration&&timelineGate.current(decision.epoch)){playing.value=true;startTimelineFrames()}}}
  finally{timelineResuming=false}
 }
-function onVideoPlay(){if(fileFrameMode.value){playback.pause();return}playing.value=true;if(running.value)startFastFaces();if(remoteMedia.value&&running.value)void syncTimelinePlayback()}
+function onVideoPlay(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;if(publicMode){mediaResumeWanted=true;armPublicMediaRecovery()}if(fileFrameMode.value){playback.pause();return}playing.value=true;if(running.value)startFastFaces();if(remoteMedia.value&&running.value)void syncTimelinePlayback()}
 // 一次媒体打开只消费一次自动识别意图；暂停、切源、卸载会撤销，续票和时间事件不能重新开启。
 function armMediaStart(op:number){pendingMediaStart={op,prepared:false}}
 async function startPreparedMedia(op=operation,prepared=false){
@@ -525,7 +568,10 @@ async function startPreparedMedia(op=operation,prepared=false){
  if(error.value){pendingMediaStart=null;return}
  pendingMediaStart=null;await start()
 }
-async function togglePlayback(){if(publicMode||realtimeActive.value){if(running.value)pause();else await start();return}try{if(fileFrameMode.value){if(!running.value){await start();return}if(playing.value){nativeFile.pause();playing.value=false}else{playing.value=true;nativeFile.play()}return}if(remoteMedia.value&&running.value){if(timelineGate.wanted&&(timelineWaiting.value||!video.value?.paused)){timelineGate.intent(false);playback.invalidate();playback.pause();playing.value=false;timelineWaiting.value=false}else{timelineGate.intent(true);timeline.seek(currentTime());playbackBlocked.value=false;await syncTimelinePlayback()}return}if(analysisHold.held||!video.value?.paused){analysisHold.cancel();pause();playback.pause();playing.value=false}else{await playSafely();await startPreparedMedia()}}catch(e){fail(e)}}
+async function togglePlayback(){if(publicMode||realtimeActive.value){
+ // 播放按钮由原生视频和用户意图决定；识别掉线/排空不能把“暂停”反向解释为再次开始。
+ if(!video.value?.paused||running.value||publicStatus.value.loading)pause();else await start();return
+}try{if(fileFrameMode.value){if(!running.value){await start();return}if(playing.value){nativeFile.pause();playing.value=false}else{playing.value=true;nativeFile.play()}return}if(remoteMedia.value&&running.value){if(timelineGate.wanted&&(timelineWaiting.value||!video.value?.paused)){timelineGate.intent(false);playback.invalidate();playback.pause();playing.value=false;timelineWaiting.value=false}else{timelineGate.intent(true);timeline.seek(currentTime());playbackBlocked.value=false;await syncTimelinePlayback()}return}if(analysisHold.held||!video.value?.paused){analysisHold.cancel();pause();playback.pause();playing.value=false}else{await playSafely();await startPreparedMedia()}}catch(e){fail(e)}}
 // 显式查看已分析原时刻才进入同步等待；切换不跳过后台分析游标，不把旧结果贴到正在播放的画面。
 function showAnalyzedFrame(){const v=video.value;if(!v||timelineProgress.value.through<0)return;accuracyPlayback.value=true;timelineGate.intent(true);v.currentTime=Math.max(0,timelineProgress.value.through-(timelineProgress.value.acceptedCount>1?1:0))}
 let resumeAfterSeek:number|null=null
@@ -555,9 +601,9 @@ function kindName(v:string){return ({Workstation:'工位',Restricted:'限制进�
 function statusName(v:string){return ({Unknown:'待判断',Present:'有人',Absent:'无人'} as Record<string,string>)[v]||v}
 function eventName(v:string){return ({PhoneUse:'疑似使用手机',NoHelmet:'疑似未戴安全帽',PossiblePhotography:'疑似拍摄',UnauthorizedEntry:'未授权进入',IdentityUnknown:'人员身份待核验',UnregisteredEntry:'未匹配登记人员（需复核）'} as Record<string,string>)[v]||v}
 function fit(){const v=video.value,s=stage.value;if(!v||!s||!v.videoWidth&&!nativeFileFrame.value)return;const native=fileFramePicture.value?nativeFileFrame.value:null,width=publicMode&&publicFrame.value?publicFrame.value.result.width:native?.displayWidth||(trackingDisplay.value&&trackingFrame.value?trackingFrame.value.width:v.videoWidth),height=publicMode&&publicFrame.value?publicFrame.value.result.height:native?.displayHeight||(trackingDisplay.value&&trackingFrame.value?trackingFrame.value.height:v.videoHeight);if(!width||!height)return;svgSize.value={w:width,h:height};const scale=Math.min(s.clientWidth/width,s.clientHeight/height),w=width*scale,h=height*scale;overlayStyle.value={width:`${w}px`,height:`${h}px`,left:`${(s.clientWidth-w)/2}px`,top:`${(s.clientHeight-h)/2}px`}}
-function onMetadata(){ready.value=true;mediaDuration.value=Number.isFinite(video.value?.duration)?video.value!.duration:0;fit();error.value='';void startPreparedMedia()}
+function onMetadata(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;ready.value=true;mediaDuration.value=Number.isFinite(video.value?.duration)?video.value!.duration:0;fit();error.value='';void startPreparedMedia()}
 function cancelUpload(){const transferring=!!uploadController;stopMedia();message.value=transferring?'上传已取消，未完成的分片将回收。':'已停止等待，已提交的录像可在录像库查看。'}
-function stopMedia(){stopNativeFile();cancelScrub();historySummary.value=null;historySession.value='';closeCurrentSession();timeline.cancel();remoteMedia.value=null;timelineMessage.value='';cameraSource.stop();cameraBusy.value=false;mediaClock.reset();clock.value=0;playback.invalidate();playbackBlocked.value=false;resetLocal();serverOnline.value=false;uploadController?.abort();uploadController=null;uploading.value=false;clearTimeout(ticketTimer);pause();operation++;media?.getTracks().forEach(t=>t.stop());media=null;camera.value=false;peer?.close();peer=null;hlsPlayback.destroy();if(video.value){playback.pause();video.value.srcObject=null;video.value.removeAttribute('src');video.value.load()}if(sourceObject)URL.revokeObjectURL(sourceObject);sourceObject='';ready.value=false;playing.value=false;mediaDuration.value=0;session='';asset='';result.value=null;sequence=0;lastCaptured=-1}
+function stopMedia(){mediaProgressGuard.cancel();publicLoadAbort?.abort();publicLoadAbort=null;stopNativeFile();cancelScrub();historySummary.value=null;historySession.value='';closeCurrentSession();timeline.cancel();remoteMedia.value=null;timelineMessage.value='';cameraSource.stop();cameraBusy.value=false;mediaClock.reset();clock.value=0;playback.invalidate();playbackBlocked.value=false;resetLocal();serverOnline.value=false;uploadController?.abort();uploadController=null;uploading.value=false;clearTimeout(ticketTimer);pause();operation++;media?.getTracks().forEach(t=>t.stop());media=null;camera.value=false;peer?.close();peer=null;hlsPlayback.destroy();if(video.value){playback.pause();video.value.srcObject=null;video.value.removeAttribute('src');video.value.load()}if(sourceObject)URL.revokeObjectURL(sourceObject);sourceObject='';ready.value=false;playing.value=false;mediaDuration.value=0;session='';asset='';result.value=null;sequence=0;lastCaptured=-1}
 async function activateCamera(target:string,switching=false){
   if(cameraBusy.value)return
   const resume=running.value||!camera.value;stopMedia();const op=operation;if(resume)armMediaStart(op);cameraOpeningOp=op;cameraBusy.value=true;error.value=''
@@ -705,11 +751,13 @@ async function capture(force=false){
   }}
   finally{await analysisHold.release(lease,()=>playSafely(op,()=>running.value&&generation===runGeneration),()=>op===operation&&generation===runGeneration&&frameSeek===seekVersion&&running.value&&!disposed&&!document.hidden);busy.value=false;controller=null;schedule()}
 }
-function onSeek(){if(realtimeActive.value){clock.value=currentTime();realtimeController.invalidate();return}if(publicMode){clock.value=currentTime();if(publicSeekDepth)return;if(publicResumeSeek){publicResumeSeek=false;void start()}return}if(fileFrameMode.value)return;stopFastFaces();clearVisual();if(remoteMedia.value){timelineReviewer.cancel();latestBehavior.value=null;reviewError.value='';reviewBusy.value=false;result.value=null;serverFrameValid.value=false;clock.value=currentTime();timeline.seek(clock.value);if(running.value){startFastFaces();void syncTimelinePlayback();startTimelineFrames()}return}const resume=resumeAfterSeek;resumeAfterSeek=null;analysisHold.cancel();seekVersion++;controller?.abort();discontinuity=true;clock.value=currentTime();if(session&&result.value&&clock.value<result.value.time-.1){const old=session;session='';revision=0;sequence=0;void sessionCloser.request(old)}lastCaptured=-1;resetLocal();if(running.value){startFastFaces();tickVisual()}if(resume!==null&&resume===runGeneration&&running.value&&source.value==='File')void playSafely(operation,()=>running.value&&resume===runGeneration)}
-function onTrackingSeeking(){if(realtimeActive.value){realtimeController.invalidate();return}if(publicMode){if(!publicSeekDepth){if(realtimeActive.value){realtimeController.invalidate();return}publicResumeSeek=running.value;clearPublicPicture();void publicController.stop().catch(()=>{});}return}if(fileFrameMode.value)return;if(serverTrackingMode.value)stopServerTracking()}
-function onVideoPause(){if(publicMode||realtimeActive.value){if(source.value==='Camera'||!publicAccurate.value)playing.value=false;return}if(fileFrameMode.value)return;if(analysisHold.held)return;if(serverTrackingMode.value)stopServerTracking();playing.value=false;if(remoteMedia.value&&running.value){if(timelinePauseExpected){timelinePauseExpected=false;return}if(!timelineGate.waiting)timelineGate.intent(false);return;}if(source.value==='File')discontinuity=true}
+function onSeek(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;if(realtimeActive.value){clock.value=currentTime();realtimeController.invalidate();return}if(publicMode){clock.value=currentTime();if(publicSeekDepth)return;if(publicResumeSeek){publicResumeSeek=false;void start()}return}if(fileFrameMode.value)return;stopFastFaces();clearVisual();if(remoteMedia.value){timelineReviewer.cancel();latestBehavior.value=null;reviewError.value='';reviewBusy.value=false;result.value=null;serverFrameValid.value=false;clock.value=currentTime();timeline.seek(clock.value);if(running.value){startFastFaces();void syncTimelinePlayback();startTimelineFrames()}return}const resume=resumeAfterSeek;resumeAfterSeek=null;analysisHold.cancel();seekVersion++;controller?.abort();discontinuity=true;clock.value=currentTime();if(session&&result.value&&clock.value<result.value.time-.1){const old=session;session='';revision=0;sequence=0;void sessionCloser.request(old)}lastCaptured=-1;resetLocal();if(running.value){startFastFaces();tickVisual()}if(resume!==null&&resume===runGeneration&&running.value&&source.value==='File')void playSafely(operation,()=>running.value&&resume===runGeneration)}
+function onTrackingSeeking(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;armPublicMediaRecovery();if(realtimeActive.value){realtimeController.invalidate();return}if(publicMode){if(!publicSeekDepth){if(realtimeActive.value){realtimeController.invalidate();return}publicResumeSeek=running.value;clearPublicPicture();void publicController.stop().catch(()=>{});}return}if(fileFrameMode.value)return;if(serverTrackingMode.value)stopServerTracking()}
+function onVideoPause(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;if(publicMode||realtimeActive.value){if(source.value==='Camera'||!publicAccurate.value)playing.value=false;return}if(fileFrameMode.value)return;if(analysisHold.held)return;if(serverTrackingMode.value)stopServerTracking();playing.value=false;if(remoteMedia.value&&running.value){if(timelinePauseExpected){timelinePauseExpected=false;return}if(!timelineGate.waiting)timelineGate.intent(false);return;}if(source.value==='File')discontinuity=true}
 function seekEvent(time:number){if(fileFrameMode.value&&nativeFileSession){nativeFile.seek(Math.min(time,Math.max(0,mediaDuration.value-.4)),{playing:false});playing.value=false;timeline.seek(time);return}if(source.value==='File'&&video.value){pause();playback.pause();video.value.currentTime=time;onSeek()}}
-function mediaError(){if(fileFrameMode.value)return;if(ready.value)error.value='视频播放失败或授权已过期，请重新连接媒体';pause()}
+function onVideoEnded(event?:Event){if(isCurrentMediaEvent(event,video.value))pause()}
+function onVideoTimeUpdate(event?:Event){if(!isCurrentMediaEvent(event,video.value))return;if(!fileFrameMode.value&&video.value&&video.value.readyState>=2){clock.value=currentTime();if(publicMode&&!realtimeActive.value&&!publicAccurate.value&&publicFrame.value&&!isPlaybackFrameCurrent(publicFrame.value.sourceTime,clock.value))clearPublicPicture();}}
+function mediaError(event?:Event){if(!isCurrentMediaEvent(event,video.value)||fileFrameMode.value)return;const wanted=mediaResumeWanted;error.value='录像读取或解码失败；可点击“恢复画面”按原进度重试。';pause();mediaResumeWanted=wanted;}
 async function buildReport(){
  if(remoteMedia.value){
   const target=session||historySession.value;if(!target)throw Error('没有可导出的巡检会话')
@@ -724,7 +772,7 @@ let hostHidden=false,backgroundPlayback:{operation:number;generation:number;want
 function visibilityChanged(){
  const invisible=document.hidden||hostHidden
  if(invisible){
-  expanded.value=false
+  mediaProgressGuard.cancel();expanded.value=false
   if(!backgroundPlayback)backgroundPlayback={operation,generation:runGeneration,wanted:!video.value?.paused}
   // 隐藏只暂停送检/撤销框；不能把浏览器切页当作用户点击暂停或关闭媒体。
   realtimeController?.setVisible(false);clearPublicPicture();stopFastFaces()
@@ -829,7 +877,7 @@ function finishZone(){
 }
 function removeZone(id:string){closeCurrentSession();rules.value.zones=withDefaultMonitoringRules({...rules.value,zones:rules.value.zones.filter(z=>z.id!==id)}).zones;session='';result.value=null;resetLocal()}
 function resetToWholeFrame(){rules.value=withDefaultMonitoringRules({...rules.value,zones:[]}) as any;selectedZone.value='whole-frame';message.value='已恢复全画面巡检，无需画区。'}
-function pause(){if(publicMode||realtimeActive.value){pendingMediaStart=null;runGeneration++;running.value=false;playing.value=false;publicResumeSeek=false;publicStatus.value={...publicStatus.value,loading:false};playback.pause();publicCapture?.close();realtimeCapture?.close();cancelAnimationFrame(realtimeRenderHandle);realtimeRenderHandle=0;void realtimeController?.stop().catch(()=>{});void publicController?.stop().catch(()=>{});return}nativeFile.pause();if(fileFrameMode.value)playing.value=false;stopFastFaces();timelinePauseExpected=false;timelineGate.reset();timelineWaiting.value=false;timelineReviewer.cancel();timeline.cancel();pendingMediaStart=null;if(analysisHold.held)playing.value=false;analysisHold.cancel();resumeAfterSeek=null;playback.invalidate();running.value=false;samplingState.value='Idle';clearTimeout(timer);clearVisual();runGeneration++;controller?.abort();controller=null;reviewController?.abort();reviewController=null;reviewBusy.value=false;discontinuity=true;serverFrameValid.value=false;frameCapture.reset()}
+function pause(){mediaProgressGuard.cancel();publicLoadAbort?.abort();publicLoadAbort=null;mediaResumeWanted=false;if(publicMode||realtimeActive.value){pendingMediaStart=null;runGeneration++;running.value=false;playing.value=false;publicResumeSeek=false;publicStatus.value={...publicStatus.value,loading:false};playback.pause();publicCapture?.close();realtimeCapture?.close();cancelAnimationFrame(realtimeRenderHandle);realtimeRenderHandle=0;void realtimeController?.stop().catch(()=>{});void publicController?.stop().catch(()=>{});return}nativeFile.pause();if(fileFrameMode.value)playing.value=false;stopFastFaces();timelinePauseExpected=false;timelineGate.reset();timelineWaiting.value=false;timelineReviewer.cancel();timeline.cancel();pendingMediaStart=null;if(analysisHold.held)playing.value=false;analysisHold.cancel();resumeAfterSeek=null;playback.invalidate();running.value=false;samplingState.value='Idle';clearTimeout(timer);clearVisual();runGeneration++;controller?.abort();controller=null;reviewController?.abort();reviewController=null;reviewBusy.value=false;discontinuity=true;serverFrameValid.value=false;frameCapture.reset()}
 async function start(){
   if(!publicMode&&realtimeActive.value){await startPrivateRealtime();return}
   if(publicMode){await startPublic();return}
@@ -855,7 +903,7 @@ watch(settings,async open=>{if(open){if(publicMode)return;void checkService();tr
 // 会话规则是服务端授权依据；变更勾选必须关闭旧会话，不能让新请求悄悄沿用旧授权。
 watch([enableBehavior,enableIdentity,captureFaces,canCaptureFaces],()=>{if(!session&&!running.value)return;const resume=running.value;closeCurrentSession();pause();resetLocal();if(resume)void start()})
 watch(rules,()=>{closeCurrentSession();pause();session='';result.value=null;resetLocal()},{deep:true})
-onMounted(()=>{if(publicMode)void bootstrapPublic();else void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);window.addEventListener('pagehide',stopMedia);video.value?.addEventListener('timeupdate',()=>{if(!fileFrameMode.value&&video.value&&video.value.readyState>=2){clock.value=currentTime();if(publicMode&&!realtimeActive.value&&!publicAccurate.value&&publicFrame.value&&!isPlaybackFrameCurrent(publicFrame.value.sourceTime,clock.value))clearPublicPicture();}})})
+onMounted(()=>{if(publicMode)void bootstrapPublic();else void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);window.addEventListener('pagehide',stopMedia)})
 onUnmounted(()=>{disposed=true;cancelAnimationFrame(realtimeRenderHandle);realtimeRenderHandle=0;publicCapture?.close();realtimeCapture?.close();void realtimeController?.close().catch(()=>{});void publicController?.close().catch(()=>{});helmetReviewer.close();nativeFile.close();serverTracker.close();trackingCapture.close();serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
 
 </script>

@@ -152,6 +152,14 @@ class BYTETracker(object):
 
         self.frame_id = 0
         self.args = args
+        # Realtime low-rate body matching may opt into a wider current-detection
+        # association. Other callers retain upstream's .5 second-stage distance.
+        self.weak_match_thresh = float(getattr(args, 'weak_match_thresh', .5))
+        if not 0 < self.weak_match_thresh < 1:
+            raise ValueError('Invalid weak association threshold')
+        self.weak_relaxed_min_score = float(getattr(args, 'weak_relaxed_min_score', 0))
+        if not 0 <= self.weak_relaxed_min_score < args.track_thresh:
+            raise ValueError('Invalid relaxed weak score threshold')
         #self.det_thresh = args.track_thresh
         self.det_thresh = args.track_thresh + 0.1
         self.buffer_size = int(frame_rate / 30.0 * args.track_buffer)
@@ -231,7 +239,12 @@ class BYTETracker(object):
             detections_second = []
         r_tracked_stracks = [strack_pool[i] for i in u_track if strack_pool[i].state == TrackState.Tracked]
         dists = matching.iou_distance(r_tracked_stracks, detections_second)
-        matches, u_track, u_detection_second = matching.linear_assignment(dists, thresh=0.5)
+        # Very weak candidates retain upstream's overlap requirement. A wider
+        # low-rate body association must not attach an ambiguous .1-score ROI.
+        for column, detection in enumerate(detections_second):
+            if detection.score < self.weak_relaxed_min_score:
+                dists[:, column] = np.where(dists[:, column] <= .5, dists[:, column], 1.)
+        matches, u_track, u_detection_second = matching.linear_assignment(dists, thresh=self.weak_match_thresh)
         for itracked, idet in matches:
             track = r_tracked_stracks[itracked]
             det = detections_second[idet]

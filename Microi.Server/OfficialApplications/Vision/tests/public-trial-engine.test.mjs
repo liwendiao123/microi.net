@@ -34,6 +34,24 @@ function fixture(){
   run:async p=>{V8.Param=p;return await vm.runInNewContext('(async function(){'+source+'\n})()',{V8,Date:{now:()=>now},console:{log:()=>{}}},{timeout:1000})}}
 }
 const frame=ticket=>({Action:'Frame',Ticket:ticket,Image:'fixture-encoded-image',Time:1,Sequence:1,RequestId:'f'.repeat(32)})
+test('authorized examples have separate bounded opens while camera and aggregate limits remain enforced',async()=>{
+ const f=fixture(),openCamera=()=>f.run({Action:'Open',SourceKind:'Camera'}),openExample=()=>f.run({Action:'Open',SourceKind:'Example',ExampleId:f.row.AssetId});
+ for(let i=0;i<6;i++)assert.equal((await openCamera()).Code,1);
+ for(let i=0;i<6;i++)assert.equal((await openExample()).Code,1);
+ assert.equal((await openCamera()).Code,429);assert.equal((await openExample()).Code,429);
+ f.row.AssetId='b'.repeat(32);f.row.RegistrySeal=f.seal();
+ assert.equal((await openExample()).Code,1);
+ assert.equal((await f.run({Action:'Open',SourceKind:'Example',ExampleId:'c'.repeat(32)})).Code,0);
+});
+test('different authorized catalog sources cannot bypass the aggregate open budget',async()=>{
+ const f=fixture();
+ for(let source=0;source<10;source++){
+  f.row.AssetId=source.toString(16).padStart(32,'0');f.row.RegistrySeal=f.seal();
+  for(let i=0;i<6;i++)assert.equal((await f.run({Action:'Open',SourceKind:'Example',ExampleId:f.row.AssetId})).Code,1);
+ }
+ f.row.AssetId='f'.repeat(32);f.row.RegistrySeal=f.seal();
+ assert.equal((await f.run({Action:'Open',SourceKind:'Example',ExampleId:f.row.AssetId})).Code,429);
+});
 test('realtime lease is a short signed display scope, not a user token or private-media grant',async()=>{
  const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'});
  const result=await f.run({Action:'GrantRealtime',Ticket:open.Data.ticket});assert.equal(result.Code,1);
@@ -44,6 +62,13 @@ test('realtime renewal rechecks policy and IP and cannot override target, model 
  const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket;
  for(const change of [{source:'private'},{endpoint:'https://other.example'},{maxFrames:999999},{minIntervalMs:0},{identity:true}])assert.equal((await f.run({Action:'GrantRealtime',Ticket,...change})).Code,0);
  f.enabled(0);assert.equal((await f.run({Action:'GrantRealtime',Ticket})).DataAppend.TrialError,'TrialNotEnabled');f.enabled(1);f.ip('192.0.2.124');assert.equal((await f.run({Action:'GrantRealtime',Ticket})).DataAppend.TrialError,'TrialTicketExpired');assert.equal(f.calls.length,0);
+});
+
+test('explicit desktop lease preserves native 1080 pixels without granting a larger arbitrary scope',async()=>{
+ const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket;
+ const result=await f.run({Action:'GrantRealtime',Ticket,MaxLongEdge:1920});assert.equal(result.Code,1);
+ assert.equal(JSON.parse(result.Data.grant).maxLongEdge,1920);assert.equal(result.Data.maxLongEdge,1920);
+ for(const MaxLongEdge of [640,4096,'1920',true])assert.equal((await f.run({Action:'GrantRealtime',Ticket,MaxLongEdge})).Code,0);
 });
 test('realtime lease expires with its original ticket and cannot renew after Close',async()=>{
  const f=fixture(),open=await f.run({Action:'Open',SourceKind:'Camera'}),Ticket=open.Data.ticket;

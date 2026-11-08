@@ -196,10 +196,10 @@ class PublicTrialService:
             need(not payload, 400, 'TrialPayloadInvalid')
             caps = self.capabilities()
             keys = ('personLocationsReady', 'personLocationsModel', 'personLocationsModelSha256',
-                    'realtimeFramesReady','realtimeFramesProtocol','realtimeFramesAlgorithm','realtimeFramesMaxFps',
+                    'realtimeFramesReady','realtimeFramesProtocol','realtimeFramesAlgorithm','realtimeFramesMaxFps','realtimeFramesMaxLongEdge','realtimeFacePipeline',
                     'helmetCandidateReady', 'helmetCandidateProfile', 'helmetCandidateModelSha256',
                     'behaviorModelConfigured', 'behaviorProfile', 'behaviorModel', 'behaviorModelDigest',
-                    'behaviorSupportedKinds', 'behaviorRequiresPhoneEvidence', 'nodeVersion',
+                    'behaviorSupportedKinds', 'behaviorRequiresPhoneEvidence','behaviorProviderReady','behaviorProviderState', 'nodeVersion',
                     'publicTrialReady', 'publicTrialProtocol')
             result = {key: copy.deepcopy(caps[key]) for key in keys if key in caps}
             result.update(anonymousTrial=True, accuracyValidated=False, maxLongEdge=640,

@@ -89,6 +89,34 @@ function publicPage(){
  const p=page({accessMode:'public-trial',mobile:false,publicApi:async action=>{calls.push(action);assert.equal(action,'Bootstrap');return {examples:[{id:'a'.repeat(32),name:'公开示例',url:'https://backup.example.invalid/video.mp4',duration:10}],capabilities:{personLocationsReady:true,helmetCandidateReady:true,behaviorModelConfigured:true}}},publicControllerAdapter:options=>{hooks=options;return {async start(s){control.push({action:'start',source:s});options.onState({status:'Ready',running:true,loading:false})},async stop(){control.push({action:'stop'});options.onState({status:'Paused',running:false,loading:false});options.clear()},async close(){control.push({action:'close'})}}}});
  return {p,calls,control,get hooks(){return hooks}};
 }
+
+test('retired video events cannot clear or pause the current public recording',async()=>{
+ const {p}=publicPage();
+ const current={paused:false,readyState:4,duration:120,currentTime:20,videoWidth:1920,videoHeight:1080,pause(){this.paused=true},removeAttribute(){},load(){}};
+ const retired={paused:true,readyState:0,duration:5,currentTime:0};
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();p.state.video.value=current;p.state.ready.value=true;p.state.running.value=true;p.state.playing.value=true;p.state.mediaDuration.value=120;
+  p.state.onVideoPause({currentTarget:retired});assert.equal(p.state.playing.value,true,'old pause must not change current playing state');
+  p.state.onMetadata({currentTarget:retired});assert.equal(p.state.mediaDuration.value,120,'old metadata must not alter active duration');
+  p.state.mediaError({currentTarget:retired});assert.equal(p.state.running.value,true,'old error must not pause current stream');assert.equal(current.paused,false);
+ }finally{p.close();await flush()}
+});
+
+test('decode failure before first metadata remains visible and recoverable',async()=>{
+ const {p}=publicPage(),v={paused:true,currentTime:0,readyState:0,error:{code:3},pause(){},removeAttribute(){},load(){}};
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();p.state.video.value=v;p.state.ready.value=false;p.state.mediaError({currentTarget:p.state.video.value});
+  assert.match(p.state.error.value,/播放|解码|读取/);assert.notEqual(p.state.error.value,'','metadata absence must not hide decode errors');
+ }finally{p.close();await flush()}
+});
+
+test('playback pause follows the decoded video when recognition is recovering',async()=>{
+ const f=publicPage(),{p}=f,v={paused:false,currentTime:20,readyState:4,duration:120,pause(){this.paused=true},async play(){this.paused=false},removeAttribute(){},load(){}};
+ try{
+  p.mount();await flush();p.state.source.value='File';await flush();p.state.video.value=v;p.state.ready.value=true;p.state.playing.value=true;p.state.running.value=false;
+  await p.state.togglePlayback();assert.equal(v.paused,true);assert.equal(f.control.filter(x=>x.action==='start').length,0,'pause button must not restart recognition because the node is recovering');
+ }finally{p.close();await flush()}
+});
 test('actual shared Monitor public mount/settings/private buttons make zero protected calls and keep six original metrics',async()=>{
  const f=publicPage(),{p}=f;
  try{p.mount();await flush();assert.deepEqual(f.calls,['Bootstrap']);assert.equal(p.actions.length,0);assert.equal(p.requests.length,0);p.state.settings.value=true;await flush();assert.deepEqual(f.calls,['Bootstrap']);
