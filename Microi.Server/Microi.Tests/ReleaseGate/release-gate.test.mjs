@@ -393,6 +393,24 @@ test('real schedule stores belong to explicit Full or all-platform scope and fai
  }
 });
 
+test('native release clock includes the original request preparation and resume retains its own recorded start',()=>{
+ const start=source.indexOf('START_TIME=$(date +%s)',source.indexOf('# 开始执行'));
+ const end=source.indexOf('\nif [ "$MICROI_FULL_ONLY"',start);
+ assert.ok(start>0&&end>start);
+ for(const fixture of [
+  {request:'',expected:'1800000000'}, {request:'1790000000',expected:'1790000000'},
+  {request:'1900000000',exit:91}, {request:'invalid',exit:91},
+  {request:'1790000000; echo forged',exit:91},
+  {request:'1900000000',resume:'original.json',expected:'1791000000'}
+ ]){
+  const result=spawnSync(bash,['--noprofile','--norc','-s'],{encoding:'utf8',windowsHide:true,
+   env:{...process.env,MICROI_RELEASE_REQUEST_STARTED_AT:fixture.request,MICROI_RELEASE_RESUME:fixture.resume||''},
+   input:'date(){ printf 1800000000; }; node(){ printf 1791000000; }; print_fail(){ exit 91; };\n'+source.slice(start,end)+'\nprintf "%s" "$START_TIME"\n'});
+  assert.equal(result.status,fixture.exit||0,result.stderr);
+  if(!fixture.exit)assert.equal(result.stdout,fixture.expected);
+ }
+});
+
 for(const mode of ['PlatformRelease','OverTarget','OverTargetFailure','OverTargetTimeout','OverTargetCancel','Full'])test(`actual shell elapsed-time target integration: ${mode}`,()=>{
  const directory=fs.mkdtempSync(path.join(root,'.tmp','release-budget-shell-'));
  const quote=value=>"'"+value.replaceAll('\\','/').replaceAll("'","'\\''")+"'";

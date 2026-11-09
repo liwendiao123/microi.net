@@ -26,22 +26,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.8.8",
+  "version": "v8.9.10",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.46 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
-  "releaseTime": "2026-11-09 19:25:24"
+  "title": "修复历史平台表行格式导致安装失败",
+  "changeType": "Fix",
+  "content": "平台应用安装前幂等修复旧 MySQL 平台表的 COMPACT/REDUNDANT 行格式，解除 TEXT 前缀造成的 8126 字节限制；按后台检查点逐表推进并强回读，保留原列、索引、默认值、数据和租户扩展。",
+  "releaseTime": "2026-11-10 02:45:30"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.19",
-  "serverMinVersion": "8.8.8",
+  "version": "v8.8.20",
+  "serverMinVersion": "8.9.9",
   "clientMinVersion": "8.5.13",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.46 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
-  "releaseTime": "2026-11-09 19:25:24"
+  "title": "OceanBase MySQL 模式接入",
+  "changeType": "Fix",
+  "content": "SaaS 主库、只读库与扩展数据库增加 OceanBase MySQL 兼容模式选项；复用 Dos.ORM 参数化 MySQL 方言及连接生命周期，兼容旧表行存储，不改动租户业务数据。",
+  "releaseTime": "2026-11-10 02:45:30"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

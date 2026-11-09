@@ -50,6 +50,13 @@ namespace Dos.ORM.MySql
         /// </summary>
         public override bool SupportBatch => true;
 
+        internal override void OnConnectionOpened(DbConnection connection)
+        {
+            var mysql = (MySqlConnection)connection;
+            var settings = new MySqlConnectionStringBuilder(mysql.ConnectionString);
+            MySqlSessionCompatibility.ConfigureOceanBase(mysql, checked((int)settings.DefaultCommandTimeout));
+        }
+
         /// <summary>
         /// 预处理命令参数（处理MySQL特定的数据类型转换）
         /// </summary>

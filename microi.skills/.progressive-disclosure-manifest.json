@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-09T12:43:48.937Z",
+  "generatedAt": "2026-11-09T20:55:49.282Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -1395,7 +1395,7 @@
       "originalLines": 820,
       "prefixSha256": "74e6f0b54b3fb4a3550c7762c89773f14db8987a139d6d0a21e2413fb43addd3",
       "prefixBytes": 5151,
-      "entryLines": 212,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "playwright-e2e-000",
@@ -2268,7 +2268,7 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "27437eda886f63fd36c507c7bbb41444abcaf865442a373808077a378a14008b",
+      "originalSha256": "66d0d0f0dbbd22f3a3aedae1de9fd2d4639cafb9316208fd7aa4f5ae01280cd1",
       "originalLines": 823,
       "prefixSha256": "7122b5d00aa238fb5b085079a51f9551589ff1892dd5ca980d2e479eac83fa65",
       "prefixBytes": 27771,
@@ -2278,7 +2278,7 @@
           "id": "v8-file-upload-000",
           "ordinal": 0,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "9402f7173710e8d110392f184119154a50187138ab7d698fce0b73b5f12123e2",
+          "sha256": "a7a4a8bcc549a25112f58dabc79ed44ede5d48d87e3c53dbbe0224548ff3f162",
           "lines": 20,
           "heading": "核心 API"
         },

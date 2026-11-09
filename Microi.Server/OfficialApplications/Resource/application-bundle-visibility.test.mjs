@@ -135,7 +135,9 @@ function validateFull(incoming, validateOnly = true, healthyPhysicalSchema = fal
   Method: { NewGuid: () => 'install-operation' },
   Db: { FromSql(sql) { const read = { sql, parameters: [] }; reads.push(read); return {
     AddInParameter(name, value) { read.parameters.push([name, value]); return this; },
-    ToArray: () => healthyPhysicalSchema ? prerequisiteColumns : Array.from({ length: 100 }, (_, i) => ({ ColumnName: 'unused' + i })),
+    ToArray: () => /FROM information_schema\.TABLES/i.test(sql)
+      ? [{ StorageEngine: 'InnoDB', RowFormat: 'Dynamic' }]
+      : healthyPhysicalSchema ? prerequisiteColumns : Array.from({ length: 100 }, (_, i) => ({ ColumnName: 'unused' + i })),
     ExecuteNonQuery() { effects.push(sql); throw Error('Unexpected physical write'); }
   }; } },
   FormEngine: new Proxy({}, { get: (_, name) => (...args) => { effects.push([name, args]); throw Error('Unexpected FormEngine I/O'); } }),
@@ -180,19 +182,29 @@ for (const [publicFlag, approvalFlag] of [[0,0], [false,false], ['0','0'], [1,1]
   });
 }
 
-test('non-ValidateOnly canonical source flags retain the four parameterized physical prerequisite reads', () => {
+test('non-ValidateOnly canonical source flags retain four column reads and inspect every platform storage prerequisite', () => {
   for (const flags of [[0,0], [false,false], ['0','0'], [1,1], [true,true], ['1','1']]) {
     for (const envelope of ['plural', 'ApplicationBundle', 'AiApplication', 'FrontendApplication']) {
       const h = validateFull(bundle({ IsPublic: flags[0], IsApprove: flags[1] }), false, true, envelope, true);
       assert.equal(h.result.Code, 1, JSON.stringify(h.result));
       assert.equal(h.result.ReachedResourceWrites, true, 'valid declarations reach the real resource-write boundary');
       assert.equal(h.effects.length, 0, 'a healthy physical schema requires no bootstrap writes');
-      assert.equal(h.reads.length, 4, 'formal installation still inspects every prerequisite table');
-      assert.deepEqual(h.reads.map(read => read.parameters), [
+      const columns = h.reads.filter(read => /INFORMATION_SCHEMA\.COLUMNS/.test(read.sql));
+      const storage = h.reads.filter(read => /information_schema\.TABLES/.test(read.sql));
+      assert.equal(h.reads.length, 16, 'all physical checks are parameterized and no unclassified read is hidden');
+      assert.equal(storage.length, 12);
+      assert.deepEqual(storage.map(read => read.parameters), [
+        'sys_menu', 'sys_config', 'sys_osclients', 'sys_user', 'sys_role',
+        'mci_ai_app_version', 'mci_ai_app_file', 'mci_app_stream_gate_transition',
+        'sys_apiengine', 'diy_table', 'diy_field', 'sys_microistore'
+      ].map(name => [['@p0', name]]));
+      assert.equal(columns.length, 4, 'formal installation still inspects every column prerequisite table');
+      assert.deepEqual(columns.map(read => read.parameters), [
         [['@p0', 'sys_apiengine']], [['@p0', 'diy_table']],
         [['@p0', 'diy_field']], [['@p0', 'sys_microistore']]
       ]);
-      for (const read of h.reads) assert.match(read.sql,
+      for (const read of storage) assert.match(read.sql, /TABLE_NAME=@p0$/);
+      for (const read of columns) assert.match(read.sql,
         /^SELECT COLUMN_NAME AS ColumnName FROM INFORMATION_SCHEMA\.COLUMNS WHERE TABLE_SCHEMA=DATABASE\(\) AND LOWER\(TABLE_NAME\)=LOWER\(@p0\)$/);
     }
   }

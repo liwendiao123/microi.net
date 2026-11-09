@@ -1158,6 +1158,14 @@ AI 应用工作台“发布应用商城”
 
 排查时查看后台巡检回执的 `VerifiedCheckpointSkipped`、`RetryBackoffSkipped` 与 `NextCheckAtUtc`，并在等待窗口内确认同一文件的重复 GET 减少。正式验收仍需覆盖全部实际运行节点，核对后端已部署该修复、元数据变更后重新校验及失败后的恢复。源码修改、测试通过或镜像上传均不能单独证明线上流量已经下降。
 
+### 发布停留在 Verifying，文件已上传但校验计数不前进
+
+先区分上传完成、`ReleaseVerified` 和稳定入口切换。网络超时或进程重启后，保留原 `requestId`、fingerprint、冻结文件与最初应用 CAS 基线，回读版本行、检查点和当前运行版本；只有版本行的 `expectedVersionRowVersion` 按权威回读更新。不要新建请求、改写 `Verified`、清锁或重置 active/committed 指针。
+
+后台任务分别调度 V3 验证/投影恢复、历史已发布别名收敛、历史安装别名恢复。每类只有一个顺序执行的循环，共享宿主取消令牌；慢速对象存储扫描不会阻塞其它类别的下一轮调度。每类仍保留原有启动延迟、轮间间隔、应用租约、栅栏、CAS、持久检查点和完整字节校验。它不保证单个存储请求的固定完成时间，也不替代对全部运行节点的核验。
+
+如果持续停在同一版本行与零计数，先确认所有后端节点均已部署调度修复，再用原发布契约重试并观察真实进度。上传的幂等命中、局部测试通过或镜像推送都不能代替 `ReleaseVerified`、正式 finalize、主库回读与公开入口的实际文件核验。
+
 ### PublicPublishPath 没有租户前缀
 
 先检查 `sys_microiservice.StorageMode`。`microi-platform-service` 等受信任平台启动包使用 `StorageMode=db、MsUrl=db` 从目标租户数据库内联产物运行，安装器可将 `PublicPublishPath` 保存为 `micro-app/{AppKey}/{Version}`；该值没有租户前缀不等于缺文件。不要直接补前缀或切换为 file。普通 file 应用应核对 `AssetsJson/AssetManifestJson` 内每项 `HdfsPath/FilePathName`、当前租户 `FileServer` 与实际对象，按正常重新安装或发布流程修复；单改商城展示字段不能证明运行入口恢复。

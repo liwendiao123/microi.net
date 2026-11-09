@@ -97,7 +97,7 @@ namespace Dos.ORM
                           `UserName` varchar(255) NULL COMMENT '操作人',
                           `IsDeleted` int NULL DEFAULT b'0' COMMENT '是否删除',
                           PRIMARY KEY(`Id`)
-                        ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4";
+                        ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 ROW_FORMAT=DYNAMIC";
             
                 dynamic session = (object)_trans ?? param.DbSession;
                 session.FromSql(sql).ExecuteNonQuery();

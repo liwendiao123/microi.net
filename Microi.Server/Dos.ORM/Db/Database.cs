@@ -789,6 +789,14 @@ namespace Dos.ORM
             try
             {
                 newConnection.ConnectionString = EffectiveConnectionString();
+                // Includes adapter-managed opens and asynchronous/bulk paths;
+                // the default provider callback is a no-op. Never bypass the
+                // existing open guard or change any server-global variables.
+                newConnection.StateChange += (_, state) =>
+                {
+                    if (state.CurrentState == ConnectionState.Open)
+                        dbProvider.OnConnectionOpened(newConnection);
+                };
                 return newConnection;
             }
             catch

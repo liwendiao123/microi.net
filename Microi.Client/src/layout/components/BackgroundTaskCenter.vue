@@ -17,40 +17,29 @@
         destroy-on-close
         @opened="handleCenterOpened"
     >
-        <div class="notification-shell">
-            <div class="notification-summary">
-                <div class="summary-card">
-                    <el-icon><Bell /></el-icon>
-                    <span>{{ $t("Msg.BackgroundTasks") }}</span>
-                    <strong>{{ tasks.length }}</strong>
-                </div>
-                <div class="summary-card primary">
-                    <el-icon><Bell /></el-icon>
-                    <span>{{ $t("Msg.PlatformMessages") }}</span>
-                    <strong>{{ notificationUnreadCount }}</strong>
-                </div>
-                <div v-if="isAdmin" class="summary-card warning">
-                    <el-icon><Monitor /></el-icon>
-                    <span>{{ $t("Msg.OfficialApps") }}</span>
-                    <strong>{{ appNoticeCount }}</strong>
-                </div>
-                <div class="summary-card success">
-                    <el-icon><Monitor /></el-icon>
-                    <span>{{ $t("Msg.MyOnlineTerminals") }}</span>
-                    <strong>{{ myTerminals.length }}</strong>
-                </div>
-                <div v-if="isSuperAdmin" class="summary-card admin">
-                    <el-icon><UserFilled /></el-icon>
-                    <span>{{ $t("Msg.CurrentOnlineUsers") }}</span>
-                    <strong>{{ onlineUsers.length }}</strong>
-                </div>
+        <template #header="{ titleId, titleClass }">
+            <div class="notification-heading">
+                <span class="notification-heading-icon"><el-icon><Bell /></el-icon></span>
+                <h2 :id="titleId" :class="titleClass">{{ $t("Msg.NotificationCenter") }}</h2>
             </div>
-
+        </template>
+        <div class="notification-shell">
             <div class="notification-toolbar">
-                <span class="notification-tip">{{ $t("Msg.NotificationCenterTip") }}</span>
-                <el-button size="small" :icon="Refresh" :loading="loading || notificationLoading || storeLoading || terminalLoading" @click="refreshAll">
-                    {{ $t("Msg.Refresh") }}
-                </el-button>
+                <div class="notification-intro">
+                    <span class="notification-tip">{{ $t("Msg.NotificationCenterTip") }}</span>
+                </div>
+                <div class="notification-toolbar-actions">
+                    <el-button :icon="Refresh" :loading="loading || notificationLoading || storeLoading || terminalLoading" @click="refreshAll">
+                        {{ $t("Msg.Refresh") }}
+                    </el-button>
+                    <el-button
+                        v-if="canBulkMaintainPlatformApps"
+                        type="primary"
+                        :icon="Download"
+                        :loading="bulkPlatformAppsLoading"
+                        @click="installOrUpdateAllPlatformApps"
+                    >{{ $t("Msg.InstallUpdateAllPlatformApps") }}</el-button>
+                </div>
             </div>
 
             <el-tabs v-model="activeTab" class="notification-tabs mci-tabs mci-tabs--module">
@@ -239,18 +228,6 @@
 
                     <div class="app-panel-toolbar">
                         <span class="app-panel-tip">{{ $t("Msg.OfficialAppUpdateTip") }}</span>
-                        <div class="app-panel-actions">
-                            <el-button
-                                v-if="canBulkMaintainPlatformApps"
-                                type="primary"
-                                size="small"
-                                :loading="bulkPlatformAppsLoading"
-                                @click="installOrUpdateAllPlatformApps"
-                            >
-                                {{ $t("Msg.InstallUpdateAllPlatformApps") }}
-                            </el-button>
-                            <el-button type="primary" link size="small" @click="goAppStore">{{ $t("Msg.GoAppStore") }}</el-button>
-                        </div>
                     </div>
                     <el-alert
                         v-if="!storeLoading && storeLoadError"
@@ -278,11 +255,6 @@
                         </el-table-column>
                         <el-table-column :label="$t('Msg.OfficialAppLatestVersion')" min-width="120" show-overflow-tooltip>
                             <template #default="{ row }">{{ row.AppVersion || "-" }}</template>
-                        </el-table-column>
-                        <el-table-column :label="$t('Msg.Operation')" width="100" fixed="right">
-                            <template #default>
-                                <el-button link type="primary" size="small" @click="goAppStore">{{ $t("Msg.GoAppStore") }}</el-button>
-                            </template>
                         </el-table-column>
                     </el-table>
                 </el-tab-pane>
@@ -1235,10 +1207,6 @@ export default {
                 this.bulkPlatformAppsLoading = false;
             }
         },
-        goAppStore() {
-            this.visible = false;
-            this.$router.push({ path: "/microi-store" });
-        },
         async clearCompleted() {
             const result = await DiyCommon.PostAsync("/apiengine/platform-background-task", {
                 Action: "ClearCompleted"
@@ -1471,6 +1439,8 @@ export default {
 
 :global(.el-dialog.microi-notification-dialog > .el-dialog__header) {
     flex: 0 0 auto;
+    min-height: 60px;
+    padding-block: 12px;
 }
 
 :global(.el-dialog.microi-notification-dialog > .el-dialog__body) {
@@ -1486,62 +1456,41 @@ export default {
     min-height: 460px;
 }
 
-.notification-summary {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    margin-bottom: 8px;
-}
-
-.summary-card {
-    display: grid;
-    grid-template-columns: 30px 1fr auto;
+.notification-heading {
+    display: flex;
+    min-width: 0;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border: 1px solid var(--mci-border-color, #ebeef5);
-    border-radius: 6px;
-    background: linear-gradient(
-        135deg,
-        rgba(var(--mci-primary-rgb, 255, 90, 40), 0.09),
-        rgba(var(--mci-surface-rgb, 255, 255, 255), 0.96)
-    );
-    color: var(--mci-text-color, #303133);
+    gap: 10px;
+    padding-right: 40px;
 
-    .el-icon {
-        width: 30px;
-        height: 30px;
-        border-radius: 6px;
-        background: rgba(var(--mci-primary-rgb, 255, 90, 40), 0.12);
-        color: var(--mci-primary-color, #ff5a28);
-    }
-
-    span {
-        min-width: 0;
-        font-size: 12px;
-        color: var(--mci-text-color-secondary, #606266);
-    }
-
-    strong {
-        font-size: 18px;
-        color: var(--mci-text-color, #303133);
-    }
-
-    &.warning .el-icon {
-        background: rgba(230, 162, 60, 0.14);
-        color: #e6a23c;
-    }
-
-    &.success .el-icon {
-        background: rgba(103, 194, 58, 0.14);
-        color: #67c23a;
-    }
-
-    &.admin .el-icon {
-        background: rgba(64, 158, 255, 0.14);
-        color: #409eff;
-    }
+    h2 { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 650; }
 }
+
+.notification-heading-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: var(--mci-radius-sm, 8px);
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+}
+
+/* The notification center is a compact workspace: counts live only in tabs. */
+.notification-toolbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 0 0 auto;
+
+    :deep(.el-button + .el-button) { margin-left: 0; }
+}
+
+.notification-intro { min-width: 0; }
 
 .notification-toolbar,
 .task-sub-actions,
@@ -1552,15 +1501,11 @@ export default {
     gap: 10px;
 }
 
-.app-panel-actions {
-    display: flex;
-    align-items: center;
-    flex: none;
-    gap: 8px;
-}
-
 .notification-toolbar {
-    margin-bottom: 8px;
+    align-items: flex-start;
+    padding: 0 0 16px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--mci-border-color, var(--el-border-color-lighter));
 }
 
 .notification-tip,
@@ -1568,9 +1513,8 @@ export default {
     min-width: 0;
     color: var(--mci-text-color-secondary, #909399);
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
 }
 
 .notification-tabs :deep(.el-tabs__header) {
@@ -1586,21 +1530,24 @@ export default {
     margin-left: 5px;
     padding: 0 5px;
     border-radius: 9px;
-    background: #ff4d2e;
-    color: #fff;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
     font-size: 11px;
     line-height: 16px;
 
     &.warning {
-        background: #e6a23c;
+        background: var(--el-color-warning-light-9);
+        color: var(--el-color-warning);
     }
 
     &.success {
-        background: #67c23a;
+        background: var(--el-color-success-light-9);
+        color: var(--el-color-success);
     }
 
     &.admin {
-        background: #409eff;
+        background: var(--el-color-info-light-9);
+        color: var(--el-color-info);
     }
 }
 
@@ -1681,16 +1628,17 @@ export default {
 }
 
 .notification-compact-table :deep(.el-table__cell) {
-    padding: 4px 0;
+    padding: 8px 0;
+    font-size: 13px;
 }
 
 .notification-compact-table :deep(.cell) {
-    line-height: 18px;
+    line-height: 20px;
 }
 
 .notification-compact-table :deep(.el-button--small) {
-    height: 22px;
-    padding: 0 4px;
+    min-height: 28px;
+    padding: 0 8px;
 }
 
 .task-table :deep(.el-table__expanded-cell) {
@@ -1765,19 +1713,18 @@ export default {
     white-space: pre-wrap;
 }
 
-@media (max-width: 768px) {
-    .notification-summary {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+@media (max-width: 960px) {
+    .notification-toolbar { flex-direction: column; gap: 12px; }
+    .notification-toolbar-actions { width: 100%; justify-content: flex-start; }
+}
 
-    .summary-card {
-        grid-template-columns: 30px 1fr;
-
-        strong {
-            grid-column: 2;
-            font-size: 20px;
-        }
-    }
+@media (max-width: 600px) {
+    :global(.el-dialog.microi-notification-dialog) { width: calc(100% - 24px); }
+    .notification-shell { min-height: 320px; }
+    .notification-toolbar-actions :deep(.el-button) { min-height: 40px; }
+    .notification-toolbar-actions :deep(.el-button--primary) { flex: 1 1 220px; }
+    .task-detail__row { grid-template-columns: 1fr; gap: 4px; }
+    .task-table :deep(.el-table__expanded-cell) { padding: 8px; }
 }
 
 </style>

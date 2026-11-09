@@ -5,10 +5,10 @@ namespace Dos.ORM.Tests.Db;
 public class ExternalDatabaseCatalogTests
 {
     [Fact]
-    public void CertifiedCatalog_ContainsExactlySixRuntimePlatforms()
+    public void CertifiedCatalog_IncludesOceanBaseMysqlWithoutAddingAnOracleModeAlias()
     {
         Assert.Equal(
-            new[] { "MySql", "SqlServer", "Oracle", "PostgreSql", "DaMeng", "KingBase" },
+            new[] { "MySql", "OceanBase", "SqlServer", "Oracle", "PostgreSql", "DaMeng", "KingBase" },
             ExternalDatabaseCatalog.Definitions.Select(item => item.Key).ToArray());
         Assert.All(ExternalDatabaseCatalog.Definitions, item =>
         {
@@ -19,6 +19,8 @@ public class ExternalDatabaseCatalogTests
 
     [Theory]
     [InlineData("mysql8", DatabaseType.MySql)]
+    [InlineData("OceanBase", DatabaseType.MySql)]
+    [InlineData("oceanbase-mysql", DatabaseType.MySql)]
     [InlineData("mssql", DatabaseType.SqlServer)]
     [InlineData("sqlserver9", DatabaseType.SqlServer)]
     [InlineData("oracle11g", DatabaseType.Oracle)]
@@ -34,6 +36,7 @@ public class ExternalDatabaseCatalogTests
     [InlineData("Sqlite")]
     [InlineData("MsAccess")]
     [InlineData("future-db")]
+    [InlineData("OceanBase-Oracle")]
     public void ResolveType_RejectsNonCertifiedProviders(string configuredName)
     {
         Assert.Throws<NotSupportedException>(() => ExternalDatabaseCatalog.ResolveType(configuredName));

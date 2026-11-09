@@ -55,6 +55,7 @@ namespace Microi.net
                     using (UpgradeExecutionLeaseContext.Enter(upgradeLease))
                     {
                         upgradeLease.ThrowIfLost();
+                        RuntimeTableStorageFormat.EnsureUnderLease(osClientSecret);
                         EnsureApiEngineRuntimeColumns(osClientSecret);
                         SqlServerStringColumnCapacity.EnsureUnderLease(
                             osClientSecret, "sys_menu", LegacyMenuConfigColumnTypes);
@@ -1020,6 +1021,7 @@ if (_microiLegacyMenuConfigChanged) {
         private bool RuntimePhysicalPrerequisitesReady(OsClientSecret osClientSecret)
         {
             if (osClientSecret?.Db == null) return false;
+            if (!RuntimeTableStorageFormat.Ready(osClientSecret)) return false;
             if (!RuntimeColumnNullability.Ready(osClientSecret)) return false;
             if (!SqlServerStringColumnCapacity.Ready(
                 osClientSecret, "sys_menu", LegacyMenuConfigColumnTypes)) return false;

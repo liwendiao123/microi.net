@@ -9,9 +9,22 @@ namespace Dos.ORM
     {
         public static string NormalizeConfigurationName(string databaseTypeName)
         {
+            if (IsMySqlConfigurationName(databaseTypeName)) return nameof(DatabaseType.MySql);
             return IsSqlServerConfigurationName(databaseTypeName)
                 ? nameof(DatabaseType.SqlServer)
                 : databaseTypeName;
+        }
+
+        /// <summary>OceanBase only supports the explicitly selected MySQL-compatible mode.</summary>
+        public static bool IsMySqlConfigurationName(string databaseTypeName)
+        {
+            switch (databaseTypeName?.Trim().ToLowerInvariant())
+            {
+                case "mysql": case "mysql5.7": case "mysql8":
+                case "oceanbase": case "oceanbase-mysql": case "oceanbasemysql":
+                    return true;
+                default: return false;
+            }
         }
 
         /// <summary>

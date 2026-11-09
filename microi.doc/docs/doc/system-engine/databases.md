@@ -9,6 +9,7 @@
 | DbType | 数据库 | 默认端口 | 连接字符串示例 |
 |---|---|---:|---|
 | `MySql` | MySQL | 3306 | `Server=127.0.0.1;Port=3306;Database=app;Uid=user;Pwd=***;` |
+| `OceanBase` | OceanBase MySQL 兼容模式 | 2881 | `Server=127.0.0.1;Port=2881;Database=app;User Id=user@tenant;Password=***;` |
 | `SqlServer` | SQL Server | 1433 | `Server=db.example.com,1433;Database=app;User Id=user;Password=***;Encrypt=True;TrustServerCertificate=False;` |
 | `Oracle` | Oracle | 1521 | `User Id=user;Password=***;Data Source=127.0.0.1:1521/ORCL;` |
 | `PostgreSql` | PostgreSQL | 5432 | `Host=127.0.0.1;Port=5432;Database=app;Username=user;Password=***;` |
@@ -16,6 +17,14 @@
 | `KingBase` | 人大金仓 KingbaseES V9 | 54321 | `Host=127.0.0.1;Port=54321;Database=app;Username=user;Password=***;` |
 
 这里的“支持”表示 Dos.ORM 已包含对应驱动、SQL 方言和结构读取实现。正式接入仍需用目标数据库的真实版本、网络、字符集和最小权限账号进行连接、查询与写入验收。
+
+### OceanBase MySQL 兼容模式
+
+`OceanBase`、`OceanBase-MySql` 和 `OceanBaseMySql` 使用 MySQL 协议、参数绑定及 Dos.ORM 的 MySQL 方言；平台运行时将这些名称归一为 `MySql`。Oracle 兼容模式不在此入口支持范围内，不能填 `OceanBase-Oracle` 冒充 MySQL 连接。SaaS 主库、只读库、扩展数据库及 MCP 数据库目录共用此规则。
+
+OceanBase 的 SQL 用户通常为 `用户@租户`。Docker 内部 SQL 端口为 `2881`，外部连接使用实际映射端口；仅供本地验收时可绑定 `127.0.0.1` 并经 SSH 隧道连接，无需公开数据库端口。社区版单节点镜像适合兼容验收，生产集群按 OceanBase 官方部署规范另行规划。
+
+Dos.ORM 会读取实际服务端版本识别 OceanBase，并在当前连接内将 `ob_query_timeout` 与连接串的 `Default Command Timeout` 对齐。原生空库导入另设置当前会话的事务超时，避免服务端默认 10 秒中止大型 INSERT；不会修改全局数据库参数。客户端超时为零的导入使用有界的十分钟服务端预算。
 
 驱动支持不等于已经取得国产化适配认证，也不代表任意 CPU、操作系统、数据库版本及部署组合均已验证。项目选型应记录具体组合，验证连接、类型与字符集、参数化查询、事务、结构变更和备份恢复；需要认证时，单独核对证书的机构、产品版本、适用组合及有效范围，不能以本页列表代替证书。
 

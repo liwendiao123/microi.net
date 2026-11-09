@@ -6,6 +6,10 @@ outline: [2, 3]
 
 在 Linux 服务器安装 Microi吾码。**新装选 ①，已有环境更新选 ②；③ 是移除容器，请谨慎操作。**
 
+WebSocket 与 API 共用 HTTP(S) 地址下的 `/diy-websocket`，不是另一个固定端口；默认安装中 API 宿主端口通常为 `61601`，遇到占用会整体顺延。MQTT 与 TCP 分别映射到 API 容器的 `1883/tcp`、`1885/tcp`，以安装器输出和实际编排为准。反向代理需支持 WebSocket Upgrade；HTTPS 前端应连接 HTTPS API，避免混合内容被浏览器阻止。
+
+安装器同时检查宿主监听、Docker 的实际端口绑定（含已停止容器）和待安装 Ops 的端口，避免关闭 Docker userland-proxy 后漏判 DNAT 端口。Ops 默认独立使用 `61880`；自定义 `OPS_HTTP_PORT` 也会预留。提示“Ops 正在运行，请从平台运维中心发起 API/Web 更新”表示两个更新控制器互斥，应从运维中心更新；它不表示 WebSocket、MQTT 或 TCP 端口冲突。
+
 <div class="mci-docker-guide">
 
 | 想部署什么 | 本页入口 |

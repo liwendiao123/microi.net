@@ -1273,6 +1273,15 @@ sleep 1
 START_TIME=$(date +%s)
 if [ -n "$MICROI_RELEASE_RESUME" ]; then
     START_TIME=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" started) || print_fail "原累计起点无效。"
+elif [ -n "${MICROI_RELEASE_REQUEST_STARTED_AT:-}" ]; then
+    # 接续已开始的人工发布请求时，把规范读取、Git、准备、修复和等待纳入原生计时。
+    # 仅新会话接受更早的真实 Unix 起点；续发始终以原会话为准，不能重置或前移回执。
+    if ! [[ "$MICROI_RELEASE_REQUEST_STARTED_AT" =~ ^[0-9]{10}$ ]] \
+        || [ "$MICROI_RELEASE_REQUEST_STARTED_AT" -le 0 ] \
+        || [ "$MICROI_RELEASE_REQUEST_STARTED_AT" -gt "$START_TIME" ]; then
+        print_fail "MICROI_RELEASE_REQUEST_STARTED_AT 必须是真实且不晚于当前时间的 Unix 秒数。"
+    fi
+    START_TIME="$MICROI_RELEASE_REQUEST_STARTED_AT"
 fi
 if [ "$MICROI_FULL_ONLY" != true ]; then
     MICROI_RELEASE_DEADLINE=$((START_TIME + 1800))

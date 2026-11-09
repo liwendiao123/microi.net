@@ -403,6 +403,8 @@ namespace Dos.ORM
 
         }
 
+        internal virtual void OnConnectionOpened(DbConnection connection) { }
+
         /// <summary>
         /// 调整DbCommand命令
         /// </summary>

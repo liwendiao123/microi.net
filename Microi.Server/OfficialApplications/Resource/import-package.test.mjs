@@ -2671,6 +2671,8 @@ test("legacy physical prerequisites commit at most one metadata table per backgr
               return this;
             },
             ToArray() {
+              if (/FROM information_schema\.TABLES/i.test(sql))
+                return schemas[selectedTable] ? [{ StorageEngine: 'InnoDB', RowFormat: 'Dynamic' }] : [];
               return [...(schemas[selectedTable] || [])].map(ColumnName => ({ ColumnName }));
             },
             ExecuteNonQuery() {

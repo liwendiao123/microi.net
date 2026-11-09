@@ -247,6 +247,8 @@ staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本�
 
 ## 安装流程
 
+旧 MySQL 平台表的物理行格式与重复覆盖安装约束见 [平台表行格式](references/platform-row-format.md)。
+
 1. 校验签名/哈希、包版本、平台兼容性、依赖和磁盘/配额。
 2. 创建全局唯一 `InstallationId` 和稳定幂等键。
 3. 使用后台任务执行，阶段性持久化进度与 checkpoint。

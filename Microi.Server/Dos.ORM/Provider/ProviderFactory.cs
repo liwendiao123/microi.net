@@ -124,7 +124,8 @@ namespace Dos.ORM
                     databaseType = DatabaseType.MsAccess;
                 }
             }
-            else if (className.IndexOf("mysql", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (className.IndexOf("mysql", StringComparison.OrdinalIgnoreCase) >= 0
+                || DatabaseTypeCompatibility.IsMySqlConfigurationName(className))
             {
                 className = "Dos.ORM.MySql.MySqlProvider";
                 assemblyName = null; // MySql provider merged into Dos.ORM

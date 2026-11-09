@@ -18,6 +18,11 @@ namespace Dos.ORM.Platform
                 case "mysql":
                 case "mysql5.7":
                 case "mysql8":
+                // OceanBase Community Edition exposes the MySQL protocol and
+                // dialect. Oracle-compatible tenants are deliberately excluded.
+                case "oceanbase":
+                case "oceanbase-mysql":
+                case "oceanbasemysql":
                     return Create('`', '`', '?', DatabaseType.MySql);
                 case "sqlserver":
                 case "mssql":

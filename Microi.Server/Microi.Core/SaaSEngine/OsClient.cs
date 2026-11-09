@@ -1097,8 +1097,8 @@ namespace Microi.net
 
                     try
                     {
-                        // 使用工厂创建会话（Dos.ORM）
-                        var dbType = (DatabaseType)Enum.Parse(typeof(DatabaseType), dbTypeString);
+                        // 主库、只读库和冷缓存子租户统一解析配置别名，不能绕开 Dos.ORM 的 OceanBase 映射。
+                        var dbType = DiyCommon.GetDbInfo(dbTypeString).DbType;
                         client.Db = MicroiORMExtensions.CreateDbSession(client.OsClientModel["DbConn"].Val<string>(), dbType);
 
                         // 【防御】检查 DbReadType 是否有效，为空时使用默认值 MySql
@@ -1108,7 +1108,7 @@ namespace Microi.net
                             dbReadTypeString = "MySql";
                         }
 
-                        var dbReadType = (DatabaseType)Enum.Parse(typeof(DatabaseType), dbReadTypeString);
+                        var dbReadType = DiyCommon.GetDbInfo(dbReadTypeString).DbType;
                         // 【防御】DbReadConn 为空时回退到 DbConn（读写共用主库连接），避免 ArgumentNullException
                         var dbReadConnStr = client.OsClientModel["DbReadConn"]?.Val<string>();
                         if (dbReadConnStr.DosIsNullOrWhiteSpace())

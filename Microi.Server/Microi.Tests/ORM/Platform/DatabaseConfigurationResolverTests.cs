@@ -6,6 +6,9 @@ public sealed class DatabaseConfigurationResolverTests
 {
     [Theory]
     [InlineData("mysql", DatabaseType.MySql, '`', '?')]
+    [InlineData("OceanBase", DatabaseType.MySql, '`', '?')]
+    [InlineData("oceanbase-mysql", DatabaseType.MySql, '`', '?')]
+    [InlineData(" OceanBaseMySql ", DatabaseType.MySql, '`', '?')]
     [InlineData("sqlserver", DatabaseType.SqlServer, '[', '@')]
     [InlineData("sqlserver9", DatabaseType.SqlServer9, '[', '@')]
     [InlineData("mssql", DatabaseType.SqlServer, '[', '@')]
@@ -47,6 +50,18 @@ public sealed class DatabaseConfigurationResolverTests
     {
         Assert.Throws<NotSupportedException>(() =>
             DatabaseConfigurationResolver.Resolve("future-db"));
+        Assert.Throws<NotSupportedException>(() => DatabaseConfigurationResolver.Resolve("OceanBase-Oracle"));
+    }
+
+    [Theory]
+    [InlineData("OceanBase")]
+    [InlineData("oceanbase-mysql")]
+    [InlineData("OceanBaseMySql")]
+    public void Oceanbase_mysql_aliases_share_driver_connection_options_and_platform_dialect(string name)
+    {
+        Assert.Equal("MySql", DatabaseTypeCompatibility.NormalizeConfigurationName(name));
+        var session = new DbSession(null, name, "Server=127.0.0.1;Database=fixture;User Id=root;Password=unused");
+        Assert.Equal(DatabaseType.MySql, session.Db.DbProvider.DatabaseType);
     }
 
     [Theory]

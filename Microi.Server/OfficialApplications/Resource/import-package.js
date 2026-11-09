@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.3
+ * Version: v3.1.4
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -92,7 +92,7 @@ function validateRuntimeApprovalData(packageModel) {
  * 安装包只可声明结构。逐字符识别字符串、标识符与注释，不能用contains或
  * 调用者的TableName掩盖第二语句、动态执行或另一个真实目标表。
  */
-function readDeclarativePackageDdl(sql, declaredTableName) {
+function readDeclarativePackageDdl(sql, declaredTableName, normalizeInnoDbStorageSuffix) {
     sql=String(sql||'');if(!sql.trim()||sql.length>2097152)throw new Error('应用包DDL为空或超过有界长度');
     var tokens=[],i=0,ended=false;
     function token(kind,value){if(ended)throw new Error('应用包DDL禁止多语句');tokens.push({Kind:kind,Value:value,Upper:value.toUpperCase()});}
@@ -156,6 +156,31 @@ function readDeclarativePackageDdl(sql, declaredTableName) {
         if(option.Kind!=='word'||!/^(ENGINE|INNODB|MYISAM|DEFAULT|CHARSET|CHARACTER|SET|COLLATE|ROW_FORMAT|DYNAMIC|COMPACT|COMPRESSED|REDUNDANT|COMMENT|AUTO_INCREMENT|UTF8[A-Z0-9_]*|LATIN1[A-Z0-9_]*)$/.test(option.Upper))throw new Error('应用包CREATE尾部包含未支持选项');
     }
     if(kind==='index'&&outerClosed!==tokens.length-1)throw new Error('应用包INDEX尾部包含未支持语法');
+    // Use the already validated token model, never a global SQL replacement:
+    // comments/default string literals may themselves contain ROW_FORMAT text.
+    if (normalizeInnoDbStorageSuffix === true) {
+        if (kind !== 'table') return null;
+        var options = tokens.slice(outerClosed + 1), engine = '', formatFound = false;
+        for (var optionIndex = 0; optionIndex < options.length; optionIndex++) {
+            var currentOption = options[optionIndex];
+            if (currentOption.Kind !== 'word') continue;
+            var valueIndex = optionIndex + 1;
+            if (options[valueIndex] && options[valueIndex].Value === '=') valueIndex++;
+            var optionValue = options[valueIndex];
+            if (currentOption.Upper === 'ENGINE' && optionValue) engine = optionValue.Upper;
+            if (currentOption.Upper === 'ROW_FORMAT' && optionValue) {
+                formatFound = true;
+                if (/^(COMPACT|REDUNDANT|DEFAULT)$/.test(optionValue.Upper)) {
+                    optionValue.Value = 'DYNAMIC'; optionValue.Upper = 'DYNAMIC';
+                }
+            }
+        }
+        if (engine !== 'INNODB') return null;
+        if (!formatFound) options.push({Kind:'word',Value:'ROW_FORMAT'}, {Kind:'symbol',Value:'='}, {Kind:'word',Value:'DYNAMIC'});
+        return options.map(function(option) {
+            return option.Kind === 'string' ? "'" + option.Value.replace(/'/g, "''") + "'" : option.Value;
+        }).join(' ');
+    }
     return {Kind:kind,TableName:table,IndexName:index};
 }
 function validateDeclarativePackageDdl(packageModel) {
@@ -472,11 +497,40 @@ function ensureGeneratedEntityPhysicalPrerequisites(maxChangedTables) {
     ).toLowerCase();
     var isSqlServer = dbType.indexOf('sqlserver') >= 0 || dbType.indexOf('mssql') >= 0;
     var isOracle = dbType.indexOf('oracle') >= 0;
+    var isMySqlStorage = /^(mysql|mysql5\.7|mysql8|oceanbase|oceanbase-mysql|oceanbasemysql)$/.test(dbType);
     var quoteOpen = isSqlServer ? '[' : (isOracle ? '"' : '`');
     var quoteClose = isSqlServer ? ']' : (isOracle ? '"' : '`');
     var added = [];
     maxChangedTables = parseInt(maxChangedTables || 999, 10);
     if (isNaN(maxChangedTables) || maxChangedTables < 1) maxChangedTables = 1;
+
+    // PLATFORM_INNODB_DYNAMIC_ROW_FORMAT_V1: old empty databases and restored
+    // tenants can still use COMPACT even on MySQL 8. Covering app rows does not
+    // fix the 768-byte inline TEXT prefixes. Repair before adding columns/DML,
+    // once per owned prerequisite slice; never alter user columns or SQL mode.
+    function ensureTableStorageFormat(tableName, allowWrite) {
+        if (!isMySqlStorage) return { Missing: 0, Written: false };
+        var sql = 'SELECT ENGINE AS StorageEngine, ROW_FORMAT AS RowFormat FROM information_schema.TABLES '
+            + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' AND TABLE_NAME=@p0";
+        function read() { return V8.Db.FromSql(sql).AddInParameter('@p0', tableName).ToArray(); }
+        function legacy(rows) {
+            if (!rows || rows.length == 0) return false;
+            if (rows.length != 1) throw new Error('平台表行格式身份不唯一：' + tableName);
+            var row = rows[0] || {};
+            return String(row.StorageEngine || row.STORAGEENGINE || '').toLowerCase() == 'innodb'
+                && /^(compact|redundant)$/i.test(String(row.RowFormat || row.ROWFORMAT || ''));
+        }
+        if (!legacy(read())) return { Missing: 0, Written: false };
+        if (!allowWrite) return { Missing: 1, Written: false };
+        V8.Db.FromSql('ALTER TABLE `' + tableName + '` ROW_FORMAT=DYNAMIC').ExecuteNonQuery();
+        var readback = read();
+        if (!readback || readback.length != 1
+            || String(readback[0].StorageEngine || readback[0].STORAGEENGINE || '').toLowerCase() != 'innodb'
+            || String(readback[0].RowFormat || readback[0].ROWFORMAT || '').toLowerCase() != 'dynamic')
+            throw new Error('平台表 DYNAMIC 行格式回读失败：' + tableName);
+        added.push(tableName + ':ROW_FORMAT=DYNAMIC');
+        return { Missing: 1, Written: true };
+    }
 
     function textType(length) {
         if (isOracle) return 'VARCHAR2(' + length + ')';
@@ -512,6 +566,8 @@ function ensureGeneratedEntityPhysicalPrerequisites(maxChangedTables) {
         return map;
     }
     function ensureTableColumns(tableName, definitions, allowWrite, createInPackageDdl) {
+        // 仅需修复行格式的表不读列目录；原有四张元数据表仍完整校验物理列。
+        if (definitions.length == 0) return { Missing: 0, Written: false };
         var existing = readColumns(tableName);
         // ABSENT_PACKAGE_TABLE_DEFER_DDL_V1: first-time installations do not yet
         // have sys_microistore. Its owning package creates it in the DDL phase;
@@ -589,6 +645,14 @@ function ensureGeneratedEntityPhysicalPrerequisites(maxChangedTables) {
     }
 
     var prerequisiteTables = [
+        { TableName: 'sys_menu', Definitions: [] },
+        { TableName: 'sys_config', Definitions: [] },
+        { TableName: 'sys_osclients', Definitions: [] },
+        { TableName: 'sys_user', Definitions: [] },
+        { TableName: 'sys_role', Definitions: [] },
+        { TableName: 'mci_ai_app_version', Definitions: [] },
+        { TableName: 'mci_ai_app_file', Definitions: [] },
+        { TableName: 'mci_app_stream_gate_transition', Definitions: [] },
         {
             TableName: 'sys_apiengine',
             Definitions: [
@@ -643,14 +707,16 @@ function ensureGeneratedEntityPhysicalPrerequisites(maxChangedTables) {
     var remainingTableCount = 0;
     for (var prerequisiteIndex = 0; prerequisiteIndex < prerequisiteTables.length; prerequisiteIndex++) {
         var prerequisiteTable = prerequisiteTables[prerequisiteIndex];
+        var storageResult = ensureTableStorageFormat(
+            prerequisiteTable.TableName, changedTableCount < maxChangedTables);
         var prerequisiteResult = ensureTableColumns(
             prerequisiteTable.TableName,
             prerequisiteTable.Definitions,
             changedTableCount < maxChangedTables,
             prerequisiteTable.CreateInPackageDdl === true
         );
-        if (prerequisiteResult.Missing < 1) continue;
-        if (prerequisiteResult.Written) changedTableCount++;
+        if (prerequisiteResult.Missing < 1 && storageResult.Missing < 1) continue;
+        if (prerequisiteResult.Written || storageResult.Written) changedTableCount++;
         else remainingTableCount++;
     }
     return {
@@ -6873,7 +6939,7 @@ try {
             + (error ? String(error.message || error) : 'DDL 执行后强回读仍不存在'));
     };
 
-    var normalizePackageDdlNullability = function (ddl) {
+    var normalizePackageDdlNullability = function (ddl, declaredTableName) {
         if (runtimeIsSqlServer || !/^\s*CREATE\s+TABLE\b/i.test(String(ddl || ''))) return ddl;
         // 历史包可能只有 CREATE TABLE。按最外层列定义切分，保留引号中的逗号、
         // NOT NULL 文本、默认值及表级索引，不能用全局替换破坏注释和主键。
@@ -6917,7 +6983,12 @@ try {
             }
         }
         parts = parts.map(makeNullable);
-        return ddl.substring(0, start + 1) + parts.join(',') + ddl.substring(end);
+        var suffix = ddl.substring(end);
+        if (declaredTableName && !runtimeIsOracle) {
+            var storage = readDeclarativePackageDdl(ddl, declaredTableName, true);
+            if (storage !== null) suffix = ') ' + storage + (/;\s*$/.test(ddl) ? ';' : '');
+        }
+        return ddl.substring(0, start + 1) + parts.join(',') + suffix;
     };
 
     var executePackageDdl = function (ddlItem, ddlInfo) {
@@ -7049,7 +7120,7 @@ try {
             if (tableItem) throw new Error('索引依赖表存在多个建表声明：' + ddlInfo.TableName);
             tableItem = {};
             for (var property in candidate) tableItem[property] = candidate[property];
-            tableItem.DDL = normalizePackageDdlNullability(String(candidate.DDL));
+            tableItem.DDL = normalizePackageDdlNullability(String(candidate.DDL), candidate.TableName);
             tableInfo = candidateInfo;
         }
         if (!tableItem) throw new Error('索引依赖表缺失且应用包未声明建表：' + ddlInfo.TableName);
@@ -7086,7 +7157,7 @@ try {
         if (!ddlItem.DDL || !ddlItem.TableName) continue;
         var normalizedDdlItem = {};
         for (var ddlProperty in ddlItem) normalizedDdlItem[ddlProperty] = ddlItem[ddlProperty];
-        normalizedDdlItem.DDL = normalizePackageDdlNullability(String(ddlItem.DDL));
+        normalizedDdlItem.DDL = normalizePackageDdlNullability(String(ddlItem.DDL), ddlItem.TableName);
         ddlItem = normalizedDdlItem;
 
         var ddlInfo = classifyDdlStatement(ddlItem.DDL, ddlItem.TableName);

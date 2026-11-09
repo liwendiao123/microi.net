@@ -1830,7 +1830,7 @@ namespace Microi.net
             if (aiApiKey.DosIsNullOrWhiteSpace()) return;
             try
             {
-                var db = MicroiORMExtensions.CreateDbSession(dbConn, (DatabaseType)Enum.Parse(typeof(DatabaseType), dbType));
+                var db = MicroiORMExtensions.CreateDbSession(dbConn, DiyCommon.GetDbInfo(dbType).DbType);
                 if (!db.TableExists("mic_ai")) return;
                 var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 var affected = db.FromSql(@"UPDATE mic_ai SET Name=@p0,AiModel=@p0,Endpoint=@p1,ApiKey=@p2,
@@ -1999,7 +1999,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             string osClient, string systemName, string aiApiKey = null)
         {
             var newDb = MicroiORMExtensions.CreateDbSession(
-                newDbConn, (DatabaseType)Enum.Parse(typeof(DatabaseType), dbType));
+                newDbConn, DiyCommon.GetDbInfo(dbType).DbType);
 
             CopyMainSysConfigToTenant(mainClient, newDb, osClient);
             if (GetEnabledSysConfigCount(newDb) == 0)
@@ -3859,7 +3859,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                 osClient = (osClient ?? "").Trim();
 
                 var newDb = MicroiORMExtensions.CreateDbSession(
-                    newDbConn, (DatabaseType)Enum.Parse(typeof(DatabaseType), dbType));
+                    newDbConn, DiyCommon.GetDbInfo(dbType).DbType);
                 {
                     var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                     const string adminSql = @"SELECT Id FROM sys_user

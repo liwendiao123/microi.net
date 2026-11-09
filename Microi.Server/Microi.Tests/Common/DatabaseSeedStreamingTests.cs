@@ -6,6 +6,27 @@ namespace Microi.Tests.Common;
 
 public sealed class DatabaseSeedStreamingTests
 {
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    public void StreamingReader_PreservesMultilineResourceValuesAndTheirExactHashes(string ending)
+    {
+        var literal = "const message = '中文😀';" + ending + "return message;";
+        var statement = "INSERT INTO fixture VALUES ('" + literal.Replace("'", "''") + "')";
+        Assert.Equal(statement, Assert.Single(DatabaseSeedImporter.ReadMySqlStatements(new StringReader(statement + ";" + ending))));
+    }
+
+    [Fact]
+    public void StreamingReader_EscapedPhysicalLineEndingDoesNotEscapeTheNextQuote()
+    {
+        const string sql = "INSERT INTO fixture VALUES ('first\\\r\n');\r\nSELECT 2;";
+        var statements = DatabaseSeedImporter.ReadMySqlStatements(new StringReader(sql)).ToArray();
+        Assert.Equal(2, statements.Length);
+        Assert.Contains("first\\\r\n'", statements[0]);
+        Assert.Equal("SELECT 2", statements[1]);
+    }
+
     [Fact]
     public void StreamingReader_SplitsStatementsWithoutBreakingQuotedSemicolons()
     {

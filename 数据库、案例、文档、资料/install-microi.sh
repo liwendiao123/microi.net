@@ -2439,6 +2439,7 @@ repair_mode_cleanup() {
 repair_microi_app() {
   if [ -n "$(docker ps --filter label=io.microi.ops.controller=true --format '{{.Names}}' 2>/dev/null)" ]; then
     echo 'Microi：Ops 正在运行，请从平台运维中心发起 API/Web 更新；命令行救援前应先停止此 Ops，避免两个控制器竞争。'
+    echo 'Microi：这是更新控制器互斥检查，不是端口冲突；WebSocket 与 API 共用 API 地址下的 /diy-websocket，MQTT/TCP 使用编排中各自的宿主端口。'
     return 1
   fi
   # 官方救援使用同一宿主机数据目录；自定义映射无法共享此锁时不得假定已经互斥。
@@ -5565,23 +5566,42 @@ PORT_COUNT=${#PORT_LABELS[@]}
 
 check_port_in_use() {
   local port="$1"
+  # Docker 禁用 userland-proxy 时，DNAT 端口不出现在 ss/netstat 中。
+  # 停止的容器仍保留绑定合同，避免恢复时与本次安装竞争。
+  if printf '%s\n' "${DOCKER_RESERVED_TCP_PORTS:-}" | grep -qx -- "$port"; then return 0; fi
+  # Ops 最后安装，须提前预留其端口，也覆盖 OPS_HTTP_PORT 自定义值。
+  if [ "$port" = "${OPS_HTTP_PORT:-61880}" ]; then return 0; fi
   # 使用 ss 检测 TCP 端口是否被监听
   if command -v ss > /dev/null 2>&1; then
-    if ss -tln 2>/dev/null | awk '{print $4}' | grep -q ":${port}$"; then
+    local listeners
+    listeners=$(ss -tln 2>/dev/null) || return 2
+    if printf '%s\n' "$listeners" | awk '{print $4}' | grep -q ":${port}$"; then
       return 0
     fi
     return 1
   fi
   # 降级到 netstat
   if command -v netstat > /dev/null 2>&1; then
-    if netstat -tln 2>/dev/null | awk '{print $4}' | grep -q ":${port}$"; then
+    local listeners
+    listeners=$(netstat -tln 2>/dev/null) || return 2
+    if printf '%s\n' "$listeners" | awk '{print $4}' | grep -q ":${port}$"; then
       return 0
     fi
     return 1
   fi
-  # 都不可用时假设端口空闲
-  return 1
+  echo 'Microi：无法核实宿主监听端口，请先安装 ss(iproute2) 或 netstat(net-tools)。' >&2
+  return 2
 }
+
+# 一次读取已有 Docker 的实际绑定，不能只检查 ss 或默认端口号。
+DOCKER_RESERVED_TCP_PORTS=''
+_microi_container_ids=$(docker ps -aq) || { echo 'Microi：无法核实已有 Docker 容器，停止分配端口。' >&2; exit 1; }
+if [ -n "$_microi_container_ids" ]; then
+  _microi_port_bindings=$(docker inspect --format '{{range $port,$bindings := .HostConfig.PortBindings}}{{range $bindings}}{{printf "%s/%s\n" .HostPort $port}}{{end}}{{end}}' $_microi_container_ids) \
+    || { echo 'Microi：无法核实已有 Docker 端口绑定，停止分配端口。' >&2; exit 1; }
+  DOCKER_RESERVED_TCP_PORTS=$(printf '%s\n' "$_microi_port_bindings" | awk -F/ '$3=="tcp" {print $1}' | sort -nu)
+fi
+unset _microi_container_ids _microi_port_bindings
 
 PORT_START=61600
 PORT_MAX_INCREMENT_ATTEMPTS=100
@@ -5611,6 +5631,9 @@ while [ ${PORT_INCREMENT_ATTEMPTS} -le ${PORT_MAX_INCREMENT_ATTEMPTS} ]; do
       echo "Microi：  ✗ 端口 ${port} (${PORT_LABELS[$i]}) 已被占用"
       ALL_FREE=false
       CONFLICT_PORTS="${CONFLICT_PORTS} ${port}"
+    else
+      port_probe_status=$?
+      if [ "$port_probe_status" -ne 1 ]; then exit "$port_probe_status"; fi
     fi
   done
 

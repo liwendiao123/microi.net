@@ -30,6 +30,7 @@ namespace Dos.ORM.SeedConversion
                 using (var connection = new MySqlConnection(connectionBuilder.ConnectionString))
                 {
                     connection.Open();
+                    MySqlSessionCompatibility.ConfigureOceanBase(connection, 0, importing: true);
                     var statementCount = new MySqlScript(connection, sourceSql).Execute();
                     return new SeedImportResult(
                         statementCount,
@@ -99,6 +100,7 @@ namespace Dos.ORM.SeedConversion
             };
             using var connection = new MySqlConnection(connectionBuilder.ConnectionString);
             connection.Open();
+            MySqlSessionCompatibility.ConfigureOceanBase(connection, 0, importing: true);
             using var command = connection.CreateCommand();
             command.CommandTimeout = 0;
 
@@ -386,11 +388,11 @@ namespace Dos.ORM.SeedConversion
             var inBlockComment = false;
             var escapeNext = false;
             var hasExecutableContent = false;
-            string line;
             var firstLine = true;
 
-            while ((line = reader.ReadLine()) != null)
+            foreach (var sourceLine in ReadSourceLines(reader, maximumStatementCharacters))
             {
+                var line = sourceLine.Text;
                 if (firstLine)
                 {
                     line = line.TrimStart('\uFEFF');
@@ -510,13 +512,39 @@ namespace Dos.ORM.SeedConversion
                     if (!char.IsWhiteSpace(current)) hasExecutableContent = true;
                     AppendChecked(statement, current, maximumStatementCharacters);
                 }
-                AppendChecked(statement, '\n', maximumStatementCharacters);
+                // SQL 字符串内部的 CRLF/CR 是真实数据，不能用 ReadLine 后统一补 LF。
+                // 保留原字节对应的换行字符，避免 V8、JSON 和文件资源正文及哈希悄悄变化。
+                foreach (var ending in sourceLine.Ending)
+                    AppendChecked(statement, ending, maximumStatementCharacters);
+                if (sourceLine.Ending.Length > 0) escapeNext = false;
             }
 
             if (quote != '\0') throw new InvalidDataException("SQL 文件存在未闭合的字符串或标识符。");
             if (inBlockComment) throw new InvalidDataException("SQL 文件存在未闭合的块注释。");
             var remaining = statement.ToString().Trim();
             if (remaining.Length > 0 && hasExecutableContent) yield return remaining;
+        }
+
+        private static IEnumerable<(string Text, string Ending)> ReadSourceLines(TextReader reader, int maximumCharacters)
+        {
+            var line = new StringBuilder();
+            int value;
+            while ((value = reader.Read()) >= 0)
+            {
+                var current = (char)value;
+                if (current == '\r' || current == '\n')
+                {
+                    var ending = current.ToString();
+                    if (current == '\r' && reader.Peek() == '\n')
+                    {
+                        reader.Read(); ending = "\r\n";
+                    }
+                    yield return (line.ToString(), ending);
+                    line.Clear();
+                }
+                else AppendChecked(line, current, maximumCharacters);
+            }
+            if (line.Length > 0) yield return (line.ToString(), "");
         }
 
         private static bool MatchesDelimiter(string line, int index, string delimiter)

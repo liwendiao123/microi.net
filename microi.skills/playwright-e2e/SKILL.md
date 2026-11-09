@@ -209,3 +209,10 @@ uni-app H5 或移动端前端按项目自身命令启动，例如 `npm run dev:h
 - [references/progressive-03-microi-helper-模板.md](references/progressive-03-microi-helper-模板.md)：Microi helper 模板；典型用例；Microi 专属测试策略；最少冒烟集；完整业务验收门槛；与 MCP 的配合；与 VS Code 插件的配合
 - [references/progressive-04-ci-建议.md](references/progressive-04-ci-建议.md)：CI 建议；常见问题；前端微服务 E2E 必测点；动态模块按钮验收
 <!-- microi-progressive:end -->
+
+
+## 大资源响应体取证
+
+- 页面先加载大型私有资源时，Playwright的response.body可能因浏览器inspector缓存淘汰而失败；这既不证明资源SHA不符，也不能算哈希验证通过。保留失败并区分实际HTTP/解码/图形错误与取证通道错误。
+- 确需证明浏览器加载的实际字节时，可在加载前对任务自有页面建立独立CDP Network通道，按最大目标文件和可用内存设置有界per-resource/total buffer，在loadingFinished后读取响应体并校验原大小/SHA；只选目标应用路径，不读取无关私有资源，记录取证方式。保留所有原有哈希、权限、质量和完成断言，不能改成只查状态码。
+- 匿名全文件回读、浏览器实际加载字节和静态像素门禁分别留证。截图和响应体复制不得混入连续FPS采样窗口；关闭本任务CDP会话与浏览器，不改变用户浏览器、驱动、画质或安全标志。

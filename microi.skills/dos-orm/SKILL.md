@@ -15,6 +15,8 @@ Dos.ORM 是 Microi.Server 底层 C# ORM。它不是接口引擎里的 `V8.Db`：
 
 完整 API、跨库行为与示例见 `references/api-reference.md`。
 
+OceanBase MySQL 兼容模式接入、会话超时及真实空库验收见 [OceanBase 接入](references/oceanbase-mysql.md)。
+
 ## 默认选择
 
 | 需求 | 首选 |
