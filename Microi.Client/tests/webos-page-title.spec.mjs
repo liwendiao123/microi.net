@@ -23,7 +23,8 @@ function container(t, meta = { Id: 'menu-a', DiyTableId: 'table-a', title: '公�
         useRoute: () => route, useRouter: () => ({ push() {}, replace: () => Promise.resolve() }),
         useDiyStore: () => ({ SysConfig: {}, getToken: () => 'test-session', GetCurrentUser: {} }),
         useWebosStore: () => ({}), isEmbeddedWindowContext: () => embedded,
-        window, document: { title: '平台首页' }, V8: {},
+        window, document: { title: '平台首页' }, V8: {}, DiyCommon: {},
+        prepareFrameworkWallpaper() {}, getWallpaperRuntime: () => ({}),
     });
     scope.run(() => vm.runInContext(`${script}\nglobalThis.instance = { title: () => unref(${titleExpression}), menu: CurrentSysMenuModel, table: CurrentDiyTableModel, menuCallback: CallbackSysMenuModel, tableCallback: CallbackCurrentDiyTableModel, notify: notifyParentRoute };`, context));
     return { ...context.instance, route, messages };

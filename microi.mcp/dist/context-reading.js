@@ -102,7 +102,32 @@ export function sourceFileMetadata(value) {
 const textExtensions = new Set(['.vue', '.js', '.jsx', '.ts', '.tsx', '.json', '.html', '.htm', '.css', '.scss', '.sass', '.less', '.md', '.txt', '.xml', '.yaml', '.yml', '.toml', '.ini', '.env', '.cs', '.csproj', '.sln', '.java', '.kt', '.go', '.py', '.php', '.rb', '.rs', '.sql', '.sh', '.ps1', '.bat', '.cmd']);
 export function isTextSourceFile(file, filePath) {
     const extension = path.posix.extname(String(file.FilePath || filePath));
-    return file.ContentEncoding === 'utf-8' || !extension || textExtensions.has(extension.toLowerCase());
+    return file.ContentEncoding === 'utf-8' || !extension || extension.toLowerCase() === '.svg' || textExtensions.has(extension.toLowerCase());
+}
+/** HDFS may encode UTF-8 source as Base64; preserve raw BOM/newlines and never decode binary by accident. */
+export function decodeApplicationTextContent(file) {
+    if (typeof file.Content === 'string' || !isTextSourceFile(file, String(file.FilePath || '')))
+        return file;
+    if (typeof file.FileByteBase64 !== 'string')
+        return file;
+    try {
+        const encoded = file.FileByteBase64;
+        const bytes = Buffer.from(encoded, 'base64');
+        if (bytes.toString('base64') !== encoded)
+            throw Error('encoding');
+        const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+        if (typeof file.ContentHash === 'string' && /^[a-f0-9]{64}$/i.test(file.ContentHash) && file.ContentHash.toLowerCase() !== hash)
+            throw Error('hash');
+        if (file.Size !== undefined && Number(file.Size) !== bytes.length)
+            throw Error('size');
+        const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+        if (!Buffer.from(content, 'utf8').equals(bytes))
+            throw Error('roundtrip');
+        return { ...sourceFileMetadata(file), Content: content, ContentEncoding: 'utf-8', OriginalContentEncoding: 'base64', RawByteSha256: hash };
+    }
+    catch {
+        return { ...sourceFileMetadata(file), ContentSkipped: true, ContentReadError: '源码编码、大小或原始字节哈希未通过，未返回不完整正文。' };
+    }
 }
 export function buildSchemaRead(scope, data, options) {
     const names = exactNames(options.tableNames);

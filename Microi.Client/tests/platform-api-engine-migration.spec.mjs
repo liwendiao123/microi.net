@@ -90,6 +90,7 @@ test("anonymous bootstrap and language requests explicitly omit Authorization", 
     const permissionSource = await readFile(path.join(sourceRoot, "permission.js"), "utf8");
     const commonSource = await readFile(path.join(sourceRoot, "utils", "diy.common.js"), "utf8");
     const loginSource = await readMountedLoginBusinessSource();
+    const wallpaperSource = await readFile(path.join(sourceRoot, "utils", "wallpaper-runtime.js"), "utf8");
     const remoteSource = await readFile(path.join(sourceRoot, "views", "file-manage", "api.js"), "utf8");
 
     assert.match(osClientSource, /platform-os-client-by-domain[\s\S]{0,400}skipAuthorization:\s*true/);
@@ -103,7 +104,8 @@ test("anonymous bootstrap and language requests explicitly omit Authorization", 
     assert.match(permissionSource, /await loadLegacySsoCapabilities\(\)[\s\S]{0,100}catch\s*\(_\)[\s\S]{0,80}diySsoArray\s*=\s*\[\]/);
     assert.match(commonSource, /platform-lang-bundle[\s\S]{0,500}skipAuthorization:\s*true/);
     assert.match(loginSource, /getPlatformSysConfig\(self\.DiyCommon/);
-    assert.match(loginSource, /platform-login-wallpapers[\s\S]{0,500}skipAuthorization:\s*true/);
+    assert.match(loginSource, /prepareFrameworkWallpaper/);
+    assert.match(wallpaperSource, /platform-login-wallpapers[\s\S]{0,500}skipAuthorization:\s*true/);
     assert.match(loginSource, /send_sms_reg[\s\S]{0,500}skipAuthorization:\s*true/);
     assert.match(loginSource, /platform_auth_sms_login[\s\S]{0,900}skipAuthorization:\s*true/);
     assert.match(remoteSource, /requestConfig[\s\S]{0,500}apiengine:\s*['"]1['"]/);

@@ -27,8 +27,9 @@ public sealed class McpLibraryMigrationTests
     {
         var actions = typeof(V8EngineController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any()).ToArray();
-        // 两个新增文件流原子也必须完整转发到 MCP 功能类库，不能在 Controller 漏审实现。
-        Assert.Equal(119, actions.Length);
+        // 文件流及可信短信复制原子必须完整转发到 MCP 功能类库，不能在 Controller 漏审实现。
+        Assert.Equal(120, actions.Length);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PrivateFileUploadControl));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.UploadPrivateFilePart));
         foreach (var action in actions)

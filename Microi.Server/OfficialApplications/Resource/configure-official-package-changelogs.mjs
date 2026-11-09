@@ -26,22 +26,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.8.7",
+  "version": "v8.8.8",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "修复新增受管接口的同包发布幂等",
-  "changeType": "修复",
-  "content": "发布器v2.1.3在已验证的现代发布快照中，对相同源码、策略与归属的新增受管接口保留缺失审计基线，避免首次发布后重试自行改变资源摘要；旧包缺失或损坏基线继续按旧源码重建，真实源码与策略变化仍推进审计基线，租户Hook策略不变。",
-  "releaseTime": "2026-11-07 21:49:56"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.46 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
+  "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.18",
+  "version": "v8.8.19",
   "serverMinVersion": "8.8.8",
   "clientMinVersion": "8.5.13",
-  "title": "角色权限改用表单全局分组",
-  "changeType": "Improvement",
-  "content": "角色权限改为基础信息、MCP配置、表直连权限三个表单全局分组；保留OnlyGet后端只读限制，去除无实际授权作用的旧勾选项。两个分区宿主仅为元数据，不新增物理列；保留原内置微服务、物理契约及租户扩展。",
-  "releaseTime": "2026-11-07 22:42:00"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.46 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
+  "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -66,11 +66,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-06 10:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.5",
+  "version": "v8.8.6",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增玻璃材质个人偏好与嵌入主题同步，并保留本轮账号组织树与先前已交付修复。",
-  "releaseTime": "2026-11-06 10:24:42"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
+  "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v7.7.9",
@@ -80,11 +80,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.5",
+  "version": "v8.8.6",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.45 的已校验运行产物与个人外观设置。新增玻璃材质个人偏好与嵌入主题同步，并保留本轮账号组织树与先前已交付修复。",
-  "releaseTime": "2026-11-06 10:24:42"
+  "content": "同步平台内置微服务 v2.0.46 的已校验运行产物与个人外观设置。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
+  "releaseTime": "2026-11-09 19:25:24"
 })
 });
 

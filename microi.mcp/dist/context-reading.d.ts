@@ -33,6 +33,8 @@ export declare function exactNames(values: string[] | undefined): string[];
 export declare function applicationSummary(value: unknown): RecordValue;
 export declare function sourceFileMetadata(value: unknown): RecordValue;
 export declare function isTextSourceFile(file: RecordValue, filePath: string): boolean;
+/** HDFS may encode UTF-8 source as Base64; preserve raw BOM/newlines and never decode binary by accident. */
+export declare function decodeApplicationTextContent(file: RecordValue): RecordValue;
 export declare function buildSchemaRead(scope: ContextReadScope, data: RecordValue, options: ReadPageOptions & {
     detail?: 'summary' | 'fields';
     tableName?: string;

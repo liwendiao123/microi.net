@@ -29,6 +29,9 @@ public class MongoCompatibilitySourceTests
             (int Code, string Output) Extract()
             {
                 var start = new ProcessStartInfo("dotnet") { WorkingDirectory = project, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+                // 此夹具验证独立检出项目的默认 obj 路径；不能继承外层发布回归的隔离输出根。
+                start.Environment.Remove("ArtifactsPath");
+                start.Environment.Remove("UseArtifactsOutput");
                 foreach (var arg in new[] { "msbuild", "Microi.MongoDB.Driver.csproj", "-t:PrepareVerifiedMongoDriverSource", "-nologo", "-v:minimal" }) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start)!;
                 var stdout = process.StandardOutput.ReadToEndAsync();

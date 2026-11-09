@@ -582,6 +582,12 @@ export declare class MicroiClient {
         confirmExecution?: string;
         configuration?: Record<string, unknown>;
     }): Promise<ApiResponse>;
+    copyMainTenantSmsCredentials(input: {
+        action: 'Inspect' | 'Copy';
+        targetOsClient: string;
+        expectedRevision?: string;
+        confirmExecution?: string;
+    }): Promise<ApiResponse>;
     administerTableData(input: {
         operation: 'query' | 'get' | 'add' | 'update' | 'delete';
         tableName: string;

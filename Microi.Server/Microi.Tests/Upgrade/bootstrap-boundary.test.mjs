@@ -202,6 +202,23 @@ test('可选NAS大小配置保留完整应用元数据和物理兼容，不扩�
   assert.equal(boot.DiyFields.some(f => f.Name === 'FileServerBakSizeMiB'), false);
 });
 
+test('角色权限分隔标题只由完整 SaaS 应用交付，最小启动不删除实体或既有元数据', () => {
+  const file = path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.saas-engine.json');
+  const before = fs.readFileSync(file, 'utf8'), full = JSON.parse(before);
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const fullRole = full.DiyTables.find(t => t.Name.toLowerCase() === 'sys_role');
+  const bootRole = boot.DiyTables.find(t => t.Name.toLowerCase() === 'sys_role');
+  for (const name of ['RoleTablePermissionSection', 'RoleMcpPermissionSection']) {
+    const fields = full.DiyFields.filter(f => f.TableId === fullRole.Id && f.Name === name);
+    assert.equal(fields.length, 1); assert.equal(fields[0].Component, 'Divider');
+    assert.ok(!fields[0].Type);
+    assert.equal(boot.DiyFields.some(f => f.TableId === bootRole.Id && f.Name === name), false);
+    assert.equal(boot.PhysicalColumns.some(c => c.TABLE_NAME.toLowerCase() === 'sys_role' && c.COLUMN_NAME === name), false);
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
 test('个人壁纸偏好归完整应用，启动只保留物理兼容而不安装偏好界面或接口', () => {
   const resource = path.join(root, 'Microi.Server/OfficialApplications/Resource');
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));

@@ -37,6 +37,7 @@ export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
 export const bootstrapApplicationOnlyFields = {
   sys_config: ['FileServerBakSizeMiB', 'ThemeMaterial'],
   sys_user: ['LoginWallpaper', 'ThemeMaterial'],
+  sys_role: ['RoleTablePermissionSection', 'RoleMcpPermissionSection'],
   diy_field: ['TableAlign'],
   diy_table: [
     'FieldDescriptionMode', 'FormOpenHeight',
