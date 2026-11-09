@@ -11,7 +11,8 @@
     <AssemblyOriginatorKeyFile>MongoDB.Driver.snk</AssemblyOriginatorKeyFile>
     <IsPackable>false</IsPackable>
     <Description>Microi MongoDB 平台兼容构建；上游安全版本与源码摘要见 provenance.json。</Description>
-    <UpstreamSource>$(BaseIntermediateOutputPath)mongo-src</UpstreamSource>
+    <!-- MSBuild 可复用工作节点；不能让任务的进程工作目录决定源码实际写入位置。 -->
+    <UpstreamSource>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'mongo-src'))</UpstreamSource>
     <!-- 内联任务的 XML 不执行 Reference 上的 Condition，先由 MSBuild 选择宿主引用。 -->
     <MongoZipReference>System.IO.Compression</MongoZipReference>
     <MongoZipFileReference>System.IO.Compression.FileSystem</MongoZipFileReference>
