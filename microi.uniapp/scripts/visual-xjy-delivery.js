@@ -164,6 +164,7 @@ const orderDetail = {
   Id: 'order-001', DingdanBH: 'DD202512080032', HetongBH: 'HT202512080018', DingdanZT: '待审批', DingdanZTZ: 1,
   XinLDD: '新签订单', DingdanHZFS: '租赁服务', DingdanJE: 268000, XiadanRQ: '2026-07-15', YujiSKSJ: '2026-07-25',
   DingdanXJ: 268000, HuanxinJE: 0, YouhuiHHTZJ: 0, YouhuiFD: 0,
+  ApprovalInformation: '非常好，同意',
   KehuID: 'customer-001', KehuMC: '滨江区实验学校', LianxiR: '李老师', LianxiDH: '13800001234',
   YewuY: '王经理', YewuYDH: '13700001234', TenantName: '集福鲤杭州运营中心',
   HetongKSSJ: '2026-08-01', HetongJSSJ: '2029-07-31', FuwuKSSJ: '2026-08-01', FuwuJSSJ: '2029-07-31',
@@ -593,6 +594,9 @@ function visualFields(tableKey) {
     ].map((field, index) => ({ Id: `visual-order-${field.Name}`, Component: 'Text', Sort: 70 + index,
       Config: '{}', AppVisible: field.Visible, ...field })));
     fields.push(visualChildField('ShangpinSZ', '商品列表', 'Diy_DingdanSP', 'DingdanID', 100));
+    fields.push({ Id:'visual-order-approval-info', Name:'ApprovalInformation', Label:'审批意见', Component:'Textarea',
+      Visible:1, AppVisible:1, Readonly:1, FormWidth:24, Sort:90,
+      Config:JSON.stringify({Textarea:{DefaultRows:3}}) });
     fields.push(visualChildField('XiangguanDD', '相关订单', 'diy_dingdanxq_relation', 'ParentDingdanID', 110));
     // 新增入口回归使用七个折叠组，覆盖只有关联控件、没有普通字段的分组。
     if (visualOrderAdd) {
@@ -847,6 +851,10 @@ const targets = [
     name: 'order-approval', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page',
     clickSelector: '.bottom-actions .action-button--primary', afterSelector: '.approval-opinion',
     required: ['.hero-band', '.dialog-panel', '.approval-opinion'], expectedText: ['审批通过', '资料完整']
+  },
+  {
+    name:'order-approval-information', route:'/#/pages/business/detail?key=orders&id=order-001', selector:'.detail-page',
+    required:['.field-row'], expectedText:['审批意见','非常好，同意'], forbiddenText:['暂无审批记录']
   },
   {
     name: 'order-add-empty', route: '/#/pages/business/list?key=orders', selector: '.list-page',

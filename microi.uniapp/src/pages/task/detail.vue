@@ -98,8 +98,17 @@
       <view class="bottom-sheet bottom-sheet--compact" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="sheet-heading"><text>收款验收通过</text><view @tap="closePaymentAcceptance"><text>×</text></view></view>
-        <text class="payment-acceptance-note">请填写收款到账时间，确认后保存并通过商家验收。</text>
-        <view class="payment-acceptance-date"><text>收款到账时间 *</text><picker mode="date" :value="paymentAcceptanceDate" :disabled="submitting" @change="paymentAcceptanceDate = $event.detail.value"><text>{{ paymentAcceptanceDate || '请选择到账日期' }}</text><text>›</text></picker></view>
+        <text class="payment-acceptance-note">请填写收款到账时间</text>
+        <view class="payment-acceptance-date">
+          <text>收款到账时间 <text class="payment-acceptance-required">*</text></text>
+          <picker class="payment-acceptance-picker" mode="date" :value="paymentAcceptanceDate" :disabled="submitting" @change="paymentAcceptanceDate = $event.detail.value">
+            <!-- 原生 picker 内有包装节点，使用整行内容容器控制文字和箭头的布局。 -->
+            <view class="payment-acceptance-control" :class="{ 'is-filled': paymentAcceptanceDate }" hover-class="payment-acceptance-control--pressed">
+              <text class="payment-acceptance-value">{{ paymentAcceptanceDate || '请选择到账日期' }}</text>
+              <text class="payment-acceptance-arrow">›</text>
+            </view>
+          </picker>
+        </view>
         <view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="closePaymentAcceptance"><text>取消</text></view><view class="sheet-button sheet-button--primary" :class="{ disabled: submitting }" @tap="submitPaymentAcceptance"><text>{{ submitting ? '正在提交' : '确认并通过' }}</text></view></view>
       </view>
     </view>
@@ -551,9 +560,15 @@ export default {
 </script>
 
 <style scoped>
-.payment-acceptance-note { display: block; margin: 12rpx 0 24rpx; color: #70858d; font-size: 23rpx; line-height: 1.65; }
-.payment-acceptance-date { display: grid; gap: 16rpx; color: #315563; font-size: 25rpx; }
-.payment-acceptance-date picker { display: flex; align-items: center; justify-content: space-between; padding: 22rpx; border: 1px solid #dce7eb; border-radius: 6px; background: #f7fafb; }
+.payment-acceptance-note { display: block; margin: 12rpx 0 28rpx; color: #70858d; font-size: 24rpx; line-height: 1.65; }
+.payment-acceptance-date { display: flex; flex-direction: column; gap: 16rpx; width: 100%; color: #315563; font-size: 25rpx; }
+.payment-acceptance-required { color: #e54625; }
+.payment-acceptance-picker { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+.payment-acceptance-control { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; width: 100%; min-height: 100rpx; padding: 22rpx 26rpx; border: 1px solid #dce7eb; border-radius: 14rpx; box-sizing: border-box; background: #f7fafb; }
+.payment-acceptance-value { flex: 1; min-width: 0; color: #8a9da5; font-size: 28rpx; line-height: 1.5; text-align: left; }
+.payment-acceptance-control.is-filled .payment-acceptance-value { color: #234b5b; font-weight: 600; }
+.payment-acceptance-arrow { flex-shrink: 0; color: #7c959f; font-size: 40rpx; line-height: 1; }
+.payment-acceptance-control--pressed { border-color: #86b1c3; background: #eef6fa; }
 .sheet-button.disabled { opacity: .6; }
 .detail-page { height: 100vh; overflow: hidden; }
 .nav-more { width: 70rpx; height: 62rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #315563; font-size: 26rpx; letter-spacing: 2rpx; transition: transform .18s ease, background .18s ease; }
