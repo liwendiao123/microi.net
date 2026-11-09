@@ -423,7 +423,9 @@ for(const mode of ['PlatformRelease','OverTarget','OverTargetFailure','OverTarge
  const marker=path.join(directory,'executed.txt');
  try{
   // 回放真实初始化、阶段、命令包装器及退出回执；超过目标的成功与真实失败不能混为一谈。
-  const result=spawnSync(bash,['--noprofile','--norc','-s'],{cwd:root,encoding:'utf8',timeout:20000,input:`
+  // 本用例使用模拟时钟，不能继承外层正式发布的真实起点；上一个用例单独验证原起点与续发语义。
+  const result=spawnSync(bash,['--noprofile','--norc','-s'],{cwd:root,encoding:'utf8',timeout:20000,
+   env:{...process.env,MICROI_RELEASE_REQUEST_STARTED_AT:'',MICROI_RELEASE_RESUME:''},input:`
 set -e
 print_info(){ :; }; is_windows_shell(){ return 1; }
 stop_active_client_build(){ :; }; cleanup_release_scratch(){ :; }; release_workspace_lock(){ :; }
