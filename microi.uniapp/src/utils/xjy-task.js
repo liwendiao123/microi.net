@@ -634,7 +634,8 @@ export async function runTaskAction(action, task, values = {}) {
     cancel: ['shouhoudd_chexiao', { Id: id, ShouhouRYID: user.Id }],
     finish: ['shouhoudd_finish', { Id: id, ...values }],
     reassignSupport: ['shouhoudd_reassign_support', { Id: id, HouxuFZRID: values.HouxuFZRID, Reason: values.reason || '' }],
-    merchantPass: ['task_acceptance', { Id: id, ShangjiaYSZT: '通过', type: 1 }],
+    merchantPass: ['task_acceptance', { Id: id, ShangjiaYSZT: '通过', type: 1,
+      ...(values.ShoukuanDZSJ !== undefined ? { ShoukuanDZSJ: values.ShoukuanDZSJ } : {}) }],
     merchantReject: ['task_acceptance', { Id: id, ShangjiaYSZT: '不通过', ShangjiaYSYJ: values.reason || '', type: 3 }],
     customerPass: ['task_acceptance', { Id: id, KehuYSZT: '通过', type: 2 }],
     customerReject: ['task_acceptance', { Id: id, KehuYSZT: '不通过', KehuYSYJ: values.reason || '', type: 4 }]

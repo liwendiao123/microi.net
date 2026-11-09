@@ -85,6 +85,8 @@ if (accepted.Code !== 1) showError(accepted.Msg);
 
 历史租户配置的原始 `FileServer` 主地址兼容 `http://` 和 `https://`。公有相对路径回退时保留其协议、端口及路径前缀，不强行升级 HTTPS，也不改拼 API Base。此兼容只用于已配置的原始主地址：备用绑定、源地址映射和别名仍要求 HTTPS 及对应的校验，不能因为主地址使用 HTTP 就放宽备用路由。私有路径、带凭据地址和危险协议仍按原安全规则拒绝或鉴权取址。
 
+小程序缺少浏览器的 `URL`、`AbortController` 或 `queueMicrotask` 时，SDK 使用经过校验的原始 `FileServer` 公有地址，暂停备份路由解析。缺少 `URL` 时的主地址兼容仅接受普通域名或 IPv4；IPv6、国际域名及无法可靠识别的地址保持空值。私有文件仍走原有鉴权流程。若生成接口返回成功但图片显示“图片暂不可用”，且没有发出图片请求，应先检查解析结果是否为空及运行时是否缺少这些 API；更新 SDK 后重新编译小程序生效。
+
 ```js
 // 配置来自当前租户的系统设置；切换租户/API 时同步重新 configure。
 V8.configure({ apiBase, osClient, fileServer, fileServerBak });

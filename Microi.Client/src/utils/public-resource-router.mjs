@@ -10,9 +10,21 @@ function key(value) {
   return value;
 }
 const encodeKey = value => value.split('/').map(encodeURIComponent).join('/');
+function primaryHttpUrl(value) {
+  if (typeof URL === 'function') return new URL(value);
+  // 小程序可能没有 WHATWG URL；这里只校验原始主地址，不仿造全局 URL 或据此签发备份路由。
+  // 无法可靠识别的主机（含凭据、编码主机、IPv6/国际域名）保持失败关闭。
+  if (typeof value !== 'string' || /[\\@\u0000-\u0020\u007f]/.test(value)) throw Error('InvalidPublicBinding');
+  const match = /^(https?):\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(value);
+  if (!match || match[2].length > 253 || match[2].split('.').some(label =>
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+      || (match[3] && Number(match[3]) > 65535)) throw Error('InvalidPublicBinding');
+  return { protocol: match[1].toLowerCase() + ':', pathname: match[4] || '/',
+    search: match[5] || '', hash: match[6] || '', username: '', password: '' };
+}
 function plainBase(value, originOnly = false, legacyPrimary = false) {
   if (typeof value !== 'string' || /[\\%?#@\u0000-\u0020\u007f]/.test(value)) throw Error('InvalidPublicBinding');
-  const parsed = new URL(value);
+  const parsed = legacyPrimary ? primaryHttpUrl(value) : new URL(value);
   if ((parsed.protocol !== 'https:' && !(legacyPrimary && parsed.protocol === 'http:')) || parsed.username || parsed.password || parsed.search || parsed.hash
       || (originOnly && parsed.pathname !== '/')) throw Error('InvalidPublicBinding');
   return value.replace(/\/+$/, '');
@@ -34,7 +46,7 @@ function legacyPublicFallback(input, binding) {
   const path = input.path;
   try {
     if (/^https?:/i.test(path)) {
-      const url = new URL(path);
+      const url = primaryHttpUrl(path);
       return !/[\\\u0000-\u0020\u007f]/.test(path) && !url.username && !url.password ? path : '';
     }
     if (path.startsWith('//') || path.startsWith('.')) return '';
@@ -268,6 +280,8 @@ export function createPublicResourceClient({ getContext, post, now = Date.now, f
   async function ensureBinding() {
     const current = context(), id = signature(current);
     if (active !== id) { active = id; binding = null; bootstrap = null; expires = 0; generation++; router.clear(); aliases.clear(); }
+    // 缺少浏览器原子能力时只使用经过校验的原 FileServer；不启动会悬挂或返回空地址的备份解析。
+    if (typeof URL !== 'function' || typeof AbortController !== 'function' || typeof queueMicrotask !== 'function') return false;
     if (binding && expires > now()) return true;
     if (!binding && expires > now()) return false;
     if (bootstrap) return bootstrap;

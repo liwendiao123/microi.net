@@ -94,6 +94,15 @@
     <view v-if="rejectVisible" class="sheet-mask" @tap="rejectVisible = false"><view class="bottom-sheet bottom-sheet--compact" @tap.stop><view class="sheet-handle"></view><view class="sheet-heading"><text>{{ rejectMode === 'merchant' ? '商家验收不通过' : '客户验收不通过' }}</text><view @tap="rejectVisible = false"><text>×</text></view></view><textarea v-model="rejectReason" class="reason-textarea" maxlength="500" placeholder="请填写具体问题和返工要求" /><view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="rejectVisible = false"><text>取消</text></view><view class="sheet-button sheet-button--danger" @tap="submitReject"><text>确认退回</text></view></view></view></view>
 
     <view v-if="evaluateVisible" class="sheet-mask" @tap="evaluateVisible = false"><view class="bottom-sheet" @tap.stop><view class="sheet-handle"></view><view class="sheet-heading"><text>服务评价</text><view @tap="evaluateVisible = false"><text>×</text></view></view><view v-for="item in ratingFields" :key="item.field" class="rating-row"><text>{{ item.label }}</text><view><text v-for="star in 5" :key="star" class="rating-star" :class="{ active: evaluation[item.field] >= star }" @tap="evaluation[item.field] = star">★</text></view></view><view class="evaluation-tags"><view v-for="tag in evaluationTags" :key="tag" :class="{ active: evaluation.tags.includes(tag) }" @tap="toggleEvaluationTag(tag)">{{ tag }}</view></view><textarea v-model="evaluation.content" class="reason-textarea" maxlength="500" placeholder="说说本次服务体验（选填）" /><view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="evaluateVisible = false"><text>取消</text></view><view class="sheet-button sheet-button--primary" @tap="submitEvaluation"><text>提交评价</text></view></view></view></view>
+    <view v-if="paymentAcceptanceVisible" class="sheet-mask" @tap="closePaymentAcceptance">
+      <view class="bottom-sheet bottom-sheet--compact" @tap.stop>
+        <view class="sheet-handle"></view>
+        <view class="sheet-heading"><text>收款验收通过</text><view @tap="closePaymentAcceptance"><text>×</text></view></view>
+        <text class="payment-acceptance-note">请填写收款到账时间，确认后保存并通过商家验收。</text>
+        <view class="payment-acceptance-date"><text>收款到账时间 *</text><picker mode="date" :value="paymentAcceptanceDate" :disabled="submitting" @change="paymentAcceptanceDate = $event.detail.value"><text>{{ paymentAcceptanceDate || '请选择到账日期' }}</text><text>›</text></picker></view>
+        <view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="closePaymentAcceptance"><text>取消</text></view><view class="sheet-button sheet-button--primary" :class="{ disabled: submitting }" @tap="submitPaymentAcceptance"><text>{{ submitting ? '正在提交' : '确认并通过' }}</text></view></view>
+      </view>
+    </view>
   </mci-page-shell>
 </template>
 
@@ -140,12 +149,14 @@ export default {
       metadataDefinition: null, taskMenuId: '', taskMenu: null, pendingCardAction: '', customerMenuId: '', expandedMetadata: {},
       selectedUser: null, userKeyword: '', userSearchTimer: null, userLoadRequestId: 0, timeVisible: false, timeEditor: {}, editorDate: '', editorTime: '',
       rejectVisible: false, rejectMode: 'merchant', rejectReason: '', evaluateVisible: false,
+      paymentAcceptanceVisible: false, paymentAcceptanceDate: '', paymentAcceptanceTaskId: '',
       evaluation: { rate: 5, deviceRate: 5, staffRate: 5, tags: [], content: '' },
       evaluationTags: ['响应及时', '技术专业', '服务热情', '现场整洁', '问题解决'],
       ratingFields: [{ field: 'rate', label: '总体评价' }, { field: 'deviceRate', label: '设备评价' }, { field: 'staffRate', label: '人员评价' }]
     }
   },
   computed: {
+    isPaymentTask() { return this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10 },
     shortType() { return String(this.task.type || '服务').slice(0, 2) },
     isOwner() { return !!(this.currentUser.Id && String(this.currentUser.Id) === String(this.task.serviceUserId)) },
     isAdmin() { return Number(this.currentUser.Level || 0) >= 999 || /管理员/.test(this.currentUser.RoleName || '') },
@@ -167,6 +178,9 @@ export default {
         showFieldCount: group.showFieldCount !== false,
         fields: composeDetailPhoneRows(
           (group.fields || []).filter((field) => !CUSTOM_DETAIL_FIELDS.has(field.Name))
+            // 定制详情与新增/编辑采用相同收款条件，后台新增字段不能在其它任务中泄漏展示。
+            .filter((field) => !['yujisksj', 'shoukuandzsj'].includes(String(field.Name || '').toLowerCase()) ||
+              (this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10))
             .map((field) => ({ name: field.Name, label: field.Label || field.Name, nativeField: field })),
           bindings, this.task
         ).map((row) => row.contactPhone ? { ...row.nativeField, contactPhone: row.contactPhone } : row.nativeField)
@@ -242,7 +256,7 @@ export default {
     this.loadAll(Boolean(this.pendingCardAction)).then(() => this.consumeCardAction())
   },
   onShow() { if (!this.loading && this.id) this.loadAll(true, false) },
-  onUnload() { clearTimeout(this.userSearchTimer) },
+  onUnload() { clearTimeout(this.userSearchTimer); this.paymentAcceptanceTaskId = '' },
   methods: {
     taskStateClass,
     taskStateLabel(value) { return taskStateLabel(value) },
@@ -402,9 +416,44 @@ export default {
       if (key === 'merchantReject' || key === 'customerReject') { this.rejectMode = key.startsWith('merchant') ? 'merchant' : 'customer'; this.rejectReason = ''; this.rejectVisible = true; return }
       if (key === 'evaluate') { this.evaluateVisible = true; return }
       if (key === 'followUp') { uni.navigateTo({ url: `/pages/native/task-follow-up?id=${encodeURIComponent(this.id)}` }); return }
+      if (key === 'merchantPass' && this.isPaymentTask) {
+        // 到账日期由验收人员确认；取消弹框不写字段，也不推进任务。
+        this.paymentAcceptanceDate = String(this.task.ShoukuanDZSJ || '').slice(0, 10)
+        this.paymentAcceptanceTaskId = this.id
+        this.paymentAcceptanceVisible = true
+        return
+      }
       const confirms = { claim: '确认领取当前任务吗？', cancel: '确认撤销接单并将任务退回待接单吗？', merchantPass: '确认服务结果符合要求并通过商家验收吗？', customerPass: '确认服务结果符合要求并通过客户验收吗？' }
       if (!(await this.confirm(confirms[key] || '确认执行该操作吗？'))) return
       await this.withSubmit(async () => { await runTaskAction(key, this.task); await this.loadAll(true, false); uni.showToast({ title: '操作成功', icon: 'success' }) })
+    },
+    closePaymentAcceptance() {
+      if (this.submitting) return
+      this.paymentAcceptanceVisible = false
+      this.paymentAcceptanceDate = ''
+      this.paymentAcceptanceTaskId = ''
+    },
+    async submitPaymentAcceptance() {
+      if (this.submitting || !this.paymentAcceptanceVisible) return
+      if (this.paymentAcceptanceTaskId !== this.id || !this.isPaymentTask || !this.canRunTaskAction('merchantPass')) {
+        uni.showToast({ title: '当前任务或验收权限已变化，请重新打开', icon: 'none' })
+        return
+      }
+      const value = String(this.paymentAcceptanceDate || '').trim()
+      const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+      const date = parts && new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))
+      if (!parts || date.getFullYear() !== Number(parts[1]) || date.getMonth() + 1 !== Number(parts[2]) || date.getDate() !== Number(parts[3])) {
+        uni.showToast({ title: '请选择有效的收款到账日期', icon: 'none' })
+        return
+      }
+      // 日期与验收动作同次提交；失败保持弹框和输入，不提前更新详情里的到账值。
+      await this.withSubmit(async () => {
+        await runTaskAction('merchantPass', this.task, { ShoukuanDZSJ: value })
+        this.paymentAcceptanceVisible = false
+        this.paymentAcceptanceTaskId = ''
+        await this.loadAll(true, false)
+        uni.showToast({ title: '验收通过', icon: 'success' })
+      })
     },
     searchUsers() {
       clearTimeout(this.userSearchTimer)
@@ -482,7 +531,10 @@ export default {
     },
     openFeedback() {
       const query = [`taskId=${encodeURIComponent(this.id)}`, `taskNo=${encodeURIComponent(this.task.no || '')}`, `customer=${encodeURIComponent(this.task.customer || '')}`, `taskType=${encodeURIComponent(this.task.type || '')}`].join('&')
-      uni.navigateTo({ url: `/pages/native/task-feedback?${query}` })
+      uni.navigateTo({ url: `/pages/native/task-feedback?${query}`, events: {
+        // 完成页明确保存成功后强制回读，预计收款时间与处理结果一同刷新。
+        taskFinished: (event) => { if (event && String(event.taskId) === String(this.id)) this.loadAll(true, false) }
+      } })
     },
     openFullForm() {
       if (!this.canEditTaskRecord) { uni.showToast({ title: '当前账号没有编辑权限', icon: 'none' }); return }
@@ -499,6 +551,10 @@ export default {
 </script>
 
 <style scoped>
+.payment-acceptance-note { display: block; margin: 12rpx 0 24rpx; color: #70858d; font-size: 23rpx; line-height: 1.65; }
+.payment-acceptance-date { display: grid; gap: 16rpx; color: #315563; font-size: 25rpx; }
+.payment-acceptance-date picker { display: flex; align-items: center; justify-content: space-between; padding: 22rpx; border: 1px solid #dce7eb; border-radius: 6px; background: #f7fafb; }
+.sheet-button.disabled { opacity: .6; }
 .detail-page { height: 100vh; overflow: hidden; }
 .nav-more { width: 70rpx; height: 62rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #315563; font-size: 26rpx; letter-spacing: 2rpx; transition: transform .18s ease, background .18s ease; }
 .nav-more--pressed { transform: scale(.94); background: #edf5f8; }

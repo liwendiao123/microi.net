@@ -84,7 +84,7 @@ function runAcceptance({ type = 1, state = 11, policy = enabledPolicy(), taskPat
   let notified = false
   const v8 = {
     Param: { Id: task.Id, type, ShangjiaYSYJ: '需返工', KehuYSYJ: '客户要求返工' },
-    CurrentUser: { Id: 'user-1', RoleName: '客服' }, DbTrans: {},
+    CurrentUser: { Id: 'user-1', RoleName: '客服' }, DbTrans: { FromSql: () => ({ AddInParameter() { return this }, First: () => ({ Id: task.Id }) }) },
     Action: { GetDateTimeNow: () => '2026-09-23 12:00:00' },
     Method: { NewGuid: () => 'rework-1' },
     ApiEngine: { Run: (key, params) => {

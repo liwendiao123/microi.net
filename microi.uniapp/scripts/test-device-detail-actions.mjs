@@ -203,7 +203,8 @@ test('设备新增和编辑页把动作挂到永久二维码图片字段并使�
   assert.doesNotMatch(formExtensionSource, /nativeComponent: 'Qrcode'/)
   assert.match(nativeFormSource, /tenantNativeField\(field\)/)
   assert.match(nativeFormSource, /tenant-field-action--compact/)
-  assert.match(nativeFieldSource, /<mci-media-uploader v-if="isImage && hasModelValue"/)
+  // 只读字段先判断时间线，再进入上传图片分支；同时断言真实文件授权上下文，避免旧 v-if 文本误报。
+  assert.match(nativeFieldSource, /<template v-if="readonly">[\s\S]*?<mci-media-uploader v-else-if="isImage && hasModelValue"[^>]*:file-context="fileAccessContext" readonly/)
   assert.match(mediaUploaderSource, /preview\(index\)[\s\S]*?uni\.previewImage/)
   assert.match(detailSource, /this\.key === 'devices' \? V8\.FormEngine\.Request\('getformdata'[\s\S]*?readUseQueryEngine: false/)
   assert.doesNotMatch(formExtensionSource, /xjy-device-qrcode[\s\S]{0,1200}uni\.showModal/)
