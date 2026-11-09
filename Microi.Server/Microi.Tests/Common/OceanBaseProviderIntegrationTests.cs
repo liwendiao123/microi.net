@@ -253,7 +253,13 @@ public class OceanBaseProviderIntegrationTests
     [Fact(Skip = "Explicit OceanBase fixture required", SkipUnless = nameof(HasTarget))]
     public async Task OrmDdlTypedCrudTransactionsBulkUpsertAndPaging_UseRealOceanBase()
     {
-        var db = Target.Value.Db;
+        await VerifyTypedOrmAsync(Target.Value.Db);
+    }
+
+    // 还原摘要与启动升级分阶段验收。升级后的库复测 ORM 时复用同一断言，
+    // 不再触发 Initialize 中的种子结构比较或整库重建。
+    internal static async Task VerifyTypedOrmAsync(DbSession db)
+    {
         db.FromSql("DROP TABLE IF EXISTS " + TableName).ExecuteNonQuery();
         var ddl = new MySqlService();
         var result = ddl.AddDiyTable(new DbServiceParam { TableName = TableName, DbSession = db });

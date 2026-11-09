@@ -13,6 +13,20 @@ public class OceanBaseTextRoundtripTests
     public static bool HasTarget => OceanBaseProviderIntegrationTests.HasTarget;
 
     [Fact(Skip = "Explicit OceanBase fixture required", SkipUnless = nameof(HasTarget))]
+    public async Task PostStartupTypedOrm_DdlCrudTransactionsBulkUpsertAndPaging()
+    {
+        var input = JObject.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("MICROI_OCEANBASE_CONNECTION_FILE")!));
+        var settings = new MySqlConnectionStringBuilder(input["ConnectionString"]!.ToString());
+        Assert.Equal("127.0.0.1", settings.Server);
+        Assert.Equal(63965u, settings.Port);
+        Assert.Equal("microi_empty", settings.Database);
+        var db = new DbSession(null, "OceanBase", ConnectionStringCompatibility.Normalize(DatabaseType.MySql, settings.ConnectionString, 100, 0, 90));
+        Assert.Equal("microi-oceanbase-20261110-01a1bfff", input["Owner"]!.ToString());
+        Assert.Equal(input["Owner"]!.ToString(), db.FromSql("SELECT Owner FROM microi_oceanbase_acceptance WHERE Id=1").ToScalar<string>());
+        await OceanBaseProviderIntegrationTests.VerifyTypedOrmAsync(db);
+    }
+
+    [Fact(Skip = "Explicit OceanBase fixture required", SkipUnless = nameof(HasTarget))]
     public async Task PooledReset_MixedAsyncAndSyncConnections_PreserveAuthenticationAndText()
     {
         var input = JObject.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("MICROI_OCEANBASE_CONNECTION_FILE")!));
