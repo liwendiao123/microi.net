@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: kehu_dingqirw
- * Version: v1.1.3
+ * Version: v1.1.5
  * Function:
- * - Preview 只读预览，Generate 按已审批合同重建待办周期任务；订单周期优先，空值回退客户，0关闭。保留其他合同、已执行任务及明细。普通与续签收款、回访的服务人员取订单负责人、客户负责人；验收人员取订单专项验收人员、客户专项验收人员，人员和电话保持同一来源。其他类型、金额与排程规则保持原有逻辑。
+ * - Preview 只读预览，Generate 按已审批合同重建待办周期任务；订单周期优先，空值回退客户，0关闭。保留其他合同、已执行任务及明细。普通与续签收款、回访的服务人员取订单负责人、客户负责人；验收人员取订单专项验收人员、客户专项验收人员，人员和电话保持同一来源。周期任务按本任务设备、无设备时按本合同商品保存去重名称摘要，保留非空名称。其他类型、金额与排程规则保持原有逻辑。
  */
 
 // 文本与集合只用于业务输入；身份始终由当前会话及主库提供。
@@ -89,6 +89,18 @@ function applyCollectionFollowupOwners(task,order,customer){
 }
 function taskKey(t,deviceIds){return [txt(t.DingdanID),txt(t.YujiSHSJ).slice(0,10),Number(t.LeixingZ),Number(t.ShouhouFY||0),deviceIds.slice().sort().join(',')].join('|');}
 function childrenMap(children){var map={};children.forEach(function(c){var r=c._RowModel||c,k=txt(r.ShouhouDDID);(map[k]||(map[k]=[])).push(txt(r.KehuSBID));});return map;}
+// 名称摘要沿用主表50字符容量；只遍历已批量读取的本合同数据，不新增逐任务数据库查询。
+function productNameSummary(items,field){
+  var seen=Object.create(null),names=[];
+  items.forEach(function(item){var name=txt(item[field]);if(name&&!seen[name]){seen[name]=true;names.push(name);}});
+  var summary=names.join('、');return summary.length>50?summary.slice(0,49)+'…':summary;
+}
+// 有明细的任务只显示自身设备；无明细的收款、回访等显示本合同商品，不借用其他合同设备。
+function applyTaskProductNames(tasks,children,products){
+  var byTask=Object.create(null),orderSummary=productNameSummary(products,'ShangpinMC');
+  children.forEach(function(child){var row=child._RowModel||child,key=txt(row.ShouhouDDID);(byTask[key]||(byTask[key]=[])).push(row);});
+  tasks.forEach(function(task){var row=task._RowModel;if(!blank(row.ShangpinMC))return;var own=byTask[txt(task.Id)];var summary=own?productNameSummary(own,'ShebeiMC'):orderSummary;if(summary)row.ShangpinMC=summary;});
+}
 // 已执行任务的金额/合并类型变化时不自动再收款或再派同一设备服务，交由人工核对。
 function conflicts(done,planned,oldDevices,newDevices){
   if(txt(done.DingdanID)!==txt(planned.DingdanID)||txt(done.YujiSHSJ).slice(0,10)!==txt(planned.YujiSHSJ).slice(0,10))return false;
@@ -122,7 +134,7 @@ try{
     devices=table('Diy_KehuSB',[['KehuID','=',customerId],['TenantId','=',customer.TenantId],['ShebeiZTZ','NotIn',[4,5,8]]],['Id','DingdanID','DingdanBH','DingdanSPID','FuwuKSSJ','FuwuJSSJ','ShangpinMC','ShangpinID','ShebeiXH','ShebeiBH','AnzhuangWZ','XianchangZP','Paixu']);
     periods=rows("SELECT s.DeviceId,s.OrderId,s.ProductId,s.StartDate,s.EndDate FROM diy_order_device_service s INNER JOIN Diy_Dingdan o ON o.Id=s.OrderId WHERE s.CustomerId=@k AND s.TenantId=@t AND o.KehuID=@k AND o.TenantId=@t AND s.Status='Approved' AND IFNULL(s.IsDeleted,0)<>1 AND IFNULL(o.IsDeleted,0)<>1 AND o.DingdanZTZ IN (2,3,7) ORDER BY s.Id LIMIT 10001",args);
     required(periods.length<=10000,'设备服务记录过多，请分批处理');
-    products=table('Diy_DingdanSP',[['DingdanID','In',valid.map(function(o){return o.Id;})],['KehuID','=',customerId],['TenantId','=',customer.TenantId]],['Id','DingdanID']);
+    products=table('Diy_DingdanSP',[['DingdanID','In',valid.map(function(o){return o.Id;})],['KehuID','=',customerId],['TenantId','=',customer.TenantId]],['Id','DingdanID','ShangpinMC']);
     if(products.length)filters=table('diy_dingdansphc',[['DingdanSPID','In',products.map(function(p){return p.Id;})]],['Id','DingdanSPID','GenghuanZQ','LvxinMC','LvxinXH','Paixu','ShangpinID']);
   }
   var plans=[],contact={};
@@ -134,6 +146,7 @@ try{
     var fs=filters.filter(function(f){return pids.indexOf(txt(f.DingdanSPID))>=0;});
     required(fs.every(function(f){return blank(f.GenghuanZQ)||(Number.isInteger(Number(f.GenghuanZQ))&&Number(f.GenghuanZQ)>=0&&Number(f.GenghuanZQ)<=120);}),o.DingdanBH+' 换芯周期必须为0至120的整数月');
     var plan=checked(planOrder(o,e.Model,ds,ps,fs,contact));
+    applyTaskProductNames(plan.Tasks,plan.Children,ps);
     plan.Tasks.forEach(function(t){applyCollectionFollowupOwners(t._RowModel,o,customer);});
     if(!plan.Tasks.length){skipped.push({OrderId:o.Id,OrderNo:o.DingdanBH,Reason:ds.length?'未配置可生成的周期任务':'未配置非设备周期任务，或尚无有效设备'});return;}
     plans.push({Order:o,Model:e.Model,Sources:e.Sources,Tasks:plan.Tasks,Children:plan.Children,Filters:plan.Filters});
