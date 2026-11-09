@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import {
   compilePageEngineRecord,
   pageEngineFilterValues,
+  pageEngineTablePaging,
   pageEngineWidgets,
   parsePageEngineDataSource,
   resolvePageEngineMenuReference
@@ -115,6 +116,35 @@ assert.equal(pageEngineWidgets(manifest).find((widget) => widget.originalType ==
 assert.equal(Object.prototype.polluted, undefined)
 assert.equal(Object.prototype.hasOwnProperty.call(pageEngineWidgets(manifest)[0].data, '__proto__'), false)
 assert.equal(moduleEntryUrl({ target: 'page-engine', menuId }), `/pages/page-engine/index?menuId=${encodeURIComponent(menuId)}`)
+
+const pagedPage = compilePageEngineRecord({
+  JsonObj: {
+    wrapperList: [{
+      type: 'pannel',
+      widgetList: [{
+        type: 'tabel',
+        widgetOption: { mobilePagination: true },
+        widgetParams: [
+          {
+            sort: 0,
+            value: '$ApiBase$/apiengine/operation-summary',
+            typeOptions: { dataJson: { searchData: [
+              { prop: 'period', value: 'month', mobileHidden: true },
+              { prop: 'keyword', value: '' }
+            ] } }
+          },
+          { sort: 7, value: 20 }
+        ]
+      }]
+    }]
+  }
+})
+const [table] = pageEngineWidgets(pagedPage)
+assert.equal(table.dataSource.apiEngineKey, 'operation-summary')
+assert.deepEqual(pageEngineFilterValues(pagedPage), { keyword: '' })
+assert.deepEqual(pageEngineTablePaging(table), { currentPage: 1, pageSize: 20 })
+assert.deepEqual(pageEngineTablePaging(table, 3), { currentPage: 3, pageSize: 20 })
+assert.deepEqual(pageEngineTablePaging({ ...table, dataSource: null }, 3), {})
 
 const runtimeSource = fs.readFileSync(new URL('../src/platform/page-engine-runtime.js', import.meta.url), 'utf8')
 const pageSource = fs.readFileSync(new URL('../src/pages/page-engine/index.vue', import.meta.url), 'utf8')

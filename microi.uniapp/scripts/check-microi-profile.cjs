@@ -25,10 +25,15 @@ function checkOverrides(directory) {
 checkOverrides(path.join(projectRoot, 'profiles', 'microi', 'overrides', 'src'))
 
 const tests = [
+  'test-hbuilder-easycom.cjs',
+  'test-native-form-template-visibility.mjs',
+  'test-crypto-runtime.cjs',
   'test-ai-consent.mjs',
   'test-app-native-dock.mjs',
   'test-auth-entry.mjs',
   'test-home-todo.mjs',
+  'test-home-app-badges.mjs',
+  'test-schedule-reminder.mjs',
   'test-home-workbench.mjs',
   'test-message-baseline.mjs',
   'test-message-center.mjs',

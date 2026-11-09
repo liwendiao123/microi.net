@@ -4,6 +4,9 @@
   "description": "Microi.net 低代码平台小程序端",
   "main": "main.js",
   "scripts": {
+    "check:form-template": "node --test scripts/test-native-form-template-visibility.mjs",
+    "check:hbuilder-easycom": "node --test scripts/test-hbuilder-easycom.cjs",
+    "check:crypto-runtime": "node --test scripts/test-crypto-runtime.cjs",
     "dev:mp-weixin": "node scripts/run-profile.cjs xjy dev mp-weixin",
     "dev:mp-weixin:standard": "node scripts/run-profile.cjs standard dev mp-weixin",
     "dev:mp-weixin:microi": "node scripts/run-profile.cjs microi dev mp-weixin",
