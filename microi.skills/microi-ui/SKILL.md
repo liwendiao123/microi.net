@@ -121,10 +121,12 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 可点击整卡必须有 hover/focus/pressed、键盘 Enter/Space、可见焦点与内部控件事件隔离；骨架屏和最终卡片结构等高。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-005 sha256=f46f6672b60d4faad4a0fc501036bcb7b9d04545952ad8acb716668aac699454 -->
+<!-- microi-progressive:chunk id=microi-ui-005 sha256=17eb044095135aefaa5f57ef50201aa68f283217f36cff17d9d9f5f33df92601 -->
 ## 高品质移动端视觉标准
 
 移动端应用必须像经过打磨的产品，而不是把后台表单硬塞进手机视口。
+
+整站设计、重设计及用户反馈复测前，必读 [移动产品设计语言与可执行视觉门禁](../ui-design/references/mobile-product-language.md)。先确定消费产品的视觉意图、共享组件和动效，再实现；“默认紧凑”不能否定用户明确要求的表现性方向。Tab、图标与排序控件须量测真实中心线、间距和触控框，桌面独立与原菜单的手机预览必须同视口对比；无报错不代表视觉通过。
 
 写页面局部 CSS 前，优先使用这些基础能力：
 

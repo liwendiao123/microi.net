@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-09T00:48:11.882Z",
+  "generatedAt": "2026-11-09T11:23:48.044Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -880,11 +880,11 @@
       ]
     },
     "microi-ui": {
-      "originalSha256": "76e5aec46ca55d1e8707578e1b475ffa1ab66783eb9b4c35f940c71efc099e56",
-      "originalLines": 343,
+      "originalSha256": "46d233bdfb6a8f9dad5efab929a81af8b5e7368560c65da7cd41875f76ffcb25",
+      "originalLines": 345,
       "prefixSha256": "3ead290dee4a8e42582aa01a9d5de7ce81612222fbed81674bf9f783c907ed84",
       "prefixBytes": 1538,
-      "entryLines": 193,
+      "entryLines": 195,
       "chunks": [
         {
           "id": "microi-ui-000",
@@ -930,8 +930,8 @@
           "id": "microi-ui-005",
           "ordinal": 5,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "f46f6672b60d4faad4a0fc501036bcb7b9d04545952ad8acb716668aac699454",
-          "lines": 62,
+          "sha256": "17eb044095135aefaa5f57ef50201aa68f283217f36cff17d9d9f5f33df92601",
+          "lines": 64,
           "heading": "高品质移动端视觉标准"
         },
         {
@@ -1657,18 +1657,18 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "3165da13c21c62b16119629d3260db303315093149e69062fc4da8428c5014fc",
-      "originalLines": 1664,
+      "originalSha256": "330f248b4327acd36e4b78711808115f668a6f5d9f83fbe4fb41b6e432b1c2e5",
+      "originalLines": 1666,
       "prefixSha256": "fe80f1234b699c315ae180876dd81f374516eee7d57455e4a4b2ffca488f7d9a",
       "prefixBytes": 1679,
-      "entryLines": 239,
+      "entryLines": 241,
       "chunks": [
         {
           "id": "ui-design-000",
           "ordinal": 0,
           "destination": "ui-design/SKILL.md",
-          "sha256": "b8b3dedc3fc95b9d32189e094b8b90fbf67b9f7c2e4a0307fa3e58ccce6d5de1",
-          "lines": 37,
+          "sha256": "8dc868f50c4ae8470871260f247f73f8d9be5aaf98eda4a8a5dace2d222379d3",
+          "lines": 39,
           "heading": "整体风格定义"
         },
         {
