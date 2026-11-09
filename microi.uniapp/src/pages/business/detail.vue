@@ -50,6 +50,9 @@
 					</view>
 				</view>
 
+				<XjyOrderProductOverview v-if="key === 'orders'" :order-id="String(detail.Id || id)"
+					:menu-id="menuId" :revision="orderProductOverviewRevision" />
+
 				<xjy-customer-contract-totals v-if="showCustomerContractTotalsOnActiveTab"
 					:state="customerContractTotals" collapsible @retry="loadCustomerContractAmounts" />
 
@@ -464,6 +467,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 	import { customerCaseChildField } from '@/tenants/xjy/native-table.js'
 	import XjyCustomerContractTotals from '@/tenants/xjy/components/customer-contract-totals.vue'
+	import XjyOrderProductOverview from '@/tenants/xjy/components/order-product-overview.vue'
 	import XjyDeviceIoTActions from '@/tenants/xjy/components/device-iot-actions.vue'
 	import XjyDeviceIoTControls from '@/tenants/xjy/components/device-iot-controls.vue'
 	import XjyDeviceIoTSchedule from '@/tenants/xjy/components/device-iot-schedule.vue'
@@ -1313,7 +1317,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/detail') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/detail') },
-		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyDeviceIoTActions, XjyDeviceIoTControls, XjyDeviceIoTSchedule },
+		components: { MciBusinessRelatedList, XjyCustomerContractTotals, XjyOrderProductOverview, XjyDeviceIoTActions, XjyDeviceIoTControls, XjyDeviceIoTSchedule },
 		mixins: [themeMixin, relatedTabRecovery],
 		data() {
 			return {
@@ -1346,6 +1350,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				metricValues: {},
 				customerContractTotals: { status: 'loading' },
 				customerContractTotalsRequestId: 0,
+				orderProductOverviewRevision: 0,
 				tenantDerivedState: {},
 				expandedSections: {},
 				activeFormTabKey: '',
@@ -2153,6 +2158,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					if (!result || result.Code !== 1 || !result.Data) throw new Error((result && result.Msg) ||
 						'未找到该条业务数据')
 					this.detail = result.Data
+					// 返回订单详情后刷新独立概览，不依赖商品分组或商品列表的挂载状态。
+					this.orderProductOverviewRevision++
 					if (definitionResult) {
 						this.definition = definitionResult
 						this.initializeFormTabs()

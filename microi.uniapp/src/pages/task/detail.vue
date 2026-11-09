@@ -67,11 +67,14 @@
           <text class="metadata-section__arrow">{{ expandedMetadata[index] ? '⌃' : '⌄' }}</text>
         </view>
         <view v-if="expandedMetadata[index]" class="metadata-section__body">
-          <view v-for="field in group.fields" :key="field.Id || field.Name" class="metadata-field">
+          <view v-for="field in group.fields" :key="field.Id || field.Name" class="metadata-field" :class="{ 'metadata-field--contact': !!field.contactPhone }">
             <text class="metadata-field__label">{{ field.Label || field.Name }}</text>
-            <view class="metadata-field__value">
-              <mci-native-field :model-value="task[field.Name]" :field="field" readonly
-                table-name="Diy_ShouhouDD" :form-data="task" :form-data-id="id" :menu-id="taskMenuId" />
+            <view class="metadata-field__value" :class="{ 'metadata-field__value--contact': !!field.contactPhone }">
+              <view class="metadata-field__content">
+                <mci-native-field :model-value="task[field.Name]" :field="field" readonly
+                  table-name="Diy_ShouhouDD" :form-data="task" :form-data-id="id" :menu-id="taskMenuId" />
+              </view>
+              <mci-detail-contact-phone v-if="field.contactPhone" :contact="field.contactPhone" @dial="callPhone" />
             </view>
           </view>
         </view>
@@ -102,6 +105,7 @@ import { canEditMenuRecord } from '@/platform/menu-permission.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
+import { composeDetailPhoneRows, detailDialNumber, readDetailPhoneBindings } from '@/platform/detail-contact-phone.mjs'
 import { buildTaskTimeline, formatTaskLoadError, taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import {
   hasTaskPermission,
@@ -156,10 +160,16 @@ export default {
     incompleteDeviceCount() { return Math.max(0, this.devices.length - this.completedDeviceCount) },
     metadataGroups() {
       const groups = this.metadataDefinition && this.metadataDefinition.groups || []
+      // 复用授权菜单中的移动详情配置；与自定义表单开关独立，且只组合本分组原本可见的字段。
+      const bindings = readDetailPhoneBindings(this.taskMenu && this.taskMenu.ViewSchema)
       return groups.map((group) => ({
         name: group.name || '更多业务信息',
         showFieldCount: group.showFieldCount !== false,
-        fields: (group.fields || []).filter((field) => !CUSTOM_DETAIL_FIELDS.has(field.Name))
+        fields: composeDetailPhoneRows(
+          (group.fields || []).filter((field) => !CUSTOM_DETAIL_FIELDS.has(field.Name))
+            .map((field) => ({ name: field.Name, label: field.Label || field.Name, nativeField: field })),
+          bindings, this.task
+        ).map((row) => row.contactPhone ? { ...row.nativeField, contactPhone: row.contactPhone } : row.nativeField)
       })).filter((group) => group.fields.length)
     },
     timeline() {
@@ -307,6 +317,10 @@ export default {
     },
     async refresh() { this.refreshing = true; try { await this.loadAll(true, false) } finally { this.refreshing = false } },
     formatTime: formatDateTime,
+    callPhone(value) {
+      const phoneNumber = detailDialNumber(value)
+      if (phoneNumber) uni.makePhoneCall({ phoneNumber })
+    },
     toggleMetadataGroup(index) {
       this.expandedMetadata[index] = !this.expandedMetadata[index]
     },
@@ -544,6 +558,12 @@ export default {
 .metadata-field:last-child { border-bottom: 0; }
 .metadata-field__label { color: #82949b; font-size: 23rpx; line-height: 1.55; }
 .metadata-field__value { min-width: 0; color: #294750; font-size: 24rpx; line-height: 1.55; overflow-wrap: anywhere; }
+.metadata-field--contact { grid-template-columns: 152rpx minmax(0, 1fr); align-items: center; min-height: 52px; padding: 4px 0; }
+/* 与合同详情保持一致：姓名按内容收缩，与号码及图标紧凑靠右，避免姓名区拉伸出大片空白。 */
+.metadata-field__value--contact { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 6px; }
+.metadata-field__content { min-width: 0; }
+.metadata-field__value--contact .metadata-field__content { width: auto; max-width: 100%; flex: 0 1 auto; text-align: right; }
+.metadata-field__value--contact :deep(.native-control__value) { text-align: right; }
 .metadata-field__value :deep(.native-control--readonly) { min-height: auto; padding: 0; border: 0; background: transparent; }
 .info-row { min-height: 75rpx; display: grid; grid-template-columns: 160rpx minmax(0,1fr); gap: 16rpx; align-items: center; border-bottom: 1px solid #f0f4f5; box-sizing: border-box; }.info-row:last-child { border-bottom: none; }.info-row--multiline { padding: 17rpx 0; align-items: start; }
 .info-row__label { color: #71868f; font-size: 23rpx; }.info-row__value-wrap { display: flex; align-items: center; justify-content: flex-end; min-width: 0; gap: 10rpx; }.info-row__value { color: #294b57; font-size: 24rpx; line-height: 1.55; text-align: right; word-break: break-all; }.inline-icon { flex: none; width: 49rpx; height: 49rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #087da8; background: #eaf6f9; font-size: 20rpx; }
