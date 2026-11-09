@@ -230,7 +230,7 @@
 
 .mci-mobile-titlebar {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin: 24px 0 12px;
@@ -245,9 +245,25 @@
 }
 
 .mci-mobile-titlebar__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
   color: var(--mci-text-tertiary);
   font-size: var(--mci-text-sm);
-  line-height: 1;
+  line-height: 1.25;
+}
+
+.mci-mobile-titlebar__action > svg,
+.mci-mobile-icon-label > svg { flex-shrink: 0; }
+
+.mci-mobile-icon-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  line-height: 1.25;
 }
 
 .mci-mobile-bubble-grid {
@@ -318,6 +334,8 @@
 .mci-mobile-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   min-height: 32px;
   padding: 0 14px;
   border-radius: var(--mci-radius-pill);

@@ -390,6 +390,14 @@ namespace Microi.net.Api
             return await Mcp.SaveDatabaseConnection(param);
         }
 
+        /// <summary>仅转发可信短信凭据迁移；秘密不进入普通 V8、HTTP 回执或日志。</summary>
+        [HttpPost]
+        [V8McpCapability(V8McpScope.Admin)]
+        public async Task<IActionResult> CopyMainTenantSmsCredentials([FromBody] JObject param)
+        {
+            return await Mcp.CopyMainTenantSmsCredentials(param);
+        }
+
         /// <summary>仅承载管理员存储配置协议；密钥、探测和 CAS 实现归 MCP 类库。</summary>
         [HttpPost]
         [V8McpCapability(V8McpScope.Admin)]

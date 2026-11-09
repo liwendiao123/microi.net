@@ -450,6 +450,7 @@
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from './form-child-save-batch.js';
 import { createFormBoundSetter } from './form-v8-context.js';
+import { validateChangedField } from './form-field-validation.js';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
 import _ from "underscore";
@@ -2644,22 +2645,13 @@ export default {
                 self.ModifiedFields.push(field.Name);
             }
             self.$emit("CallbackFormValueChange", field, thisValue);
-            // zhy修复单选按钮第一次点击了值却仍然弹出提示的问题（如果该字段存在校验规则，则主动触发 el-form 的 validateField）
-            try {
-                if (field && field.Name && self.FormRules && self.FormRules[field.Name]) {
-                    var formRef = self.$refs.FormDiyTableModel;
-                    if (Array.isArray(formRef)) {
-                        formRef.forEach(function (f) {
-                            try {
-                                if (f && typeof f.validateField === 'function') f.validateField(field.Name);
-                            } catch (e) {}
-                        });
-                    } else if (formRef && typeof formRef.validateField === 'function') {
-                        formRef.validateField(field.Name);
-                    }
-                }
-            } catch (e) {
-                // ignore
+            // 必填失败保留 Element Plus 的字段提示，只消费当前字段的标准校验拒绝。
+            if (field && field.Name && self.FormRules && self.FormRules[field.Name]) {
+                validateChangedField(self.$refs.FormDiyTableModel, field.Name, function (error) {
+                    var handler = self.$ && self.$.appContext && self.$.appContext.config.errorHandler;
+                    if (typeof handler === 'function') handler(error, self, 'diy-form field validation');
+                    else console.error('[Microi] 字段校验异常', error);
+                });
             }
         },
         GetBusinessTranslateFields() {

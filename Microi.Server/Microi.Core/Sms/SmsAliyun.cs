@@ -39,13 +39,12 @@ namespace Microi.net
         /// <returns></returns>
         public DosResult Send(SmsParam param)
         {
-            // 请确保代码运行环境设置了环境变量 ALIBABA_CLOUD_ACCESS_KEY_ID 和 ALIBABA_CLOUD_ACCESS_KEY_SECRET。
-            // 工程代码泄露可能会导致 AccessKey 泄露，并威胁账号下所有资源的安全性。以下代码示例使用环境变量获取 AccessKey 的方式进行调用，仅供参考，建议使用更安全的 STS 方式，更多鉴权访问方式请参见：https://help.aliyun.com/document_detail/378671.html
+            // 凭据由租户后端私有设置传入，不读取生产环境变量，不输出凭据或签名请求。
             AlibabaCloud.SDK.Dysmsapi20170525.Client client = CreateClient(param.AccessKeyId, param.AccessKeySecret);
             AlibabaCloud.SDK.Dysmsapi20170525.Models.SendSmsRequest sendSmsRequest = new AlibabaCloud.SDK.Dysmsapi20170525.Models.SendSmsRequest();
             RuntimeOptions runtime = new RuntimeOptions();
-            // 忽略证书校验
-            runtime.IgnoreSSL = true;
+            // 供应商 TLS 属于可信网络边界，V8 业务脚本不能关闭证书校验。
+            runtime.IgnoreSSL = false;
             sendSmsRequest.PhoneNumbers = param.PhoneNumbers;
             sendSmsRequest.SignName = param.SignName;
             sendSmsRequest.TemplateCode = param.TemplateCode;

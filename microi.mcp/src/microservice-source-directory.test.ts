@@ -5,6 +5,22 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildLocalMicroServiceSourceManifest } from './server.js';
 
+test('excluded dependency junction is never followed, while source links remain rejected', async () => {
+  await withTemporaryProject(async directory => {
+    const external = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-excluded-source-'));
+    try {
+      fs.writeFileSync(path.join(external, 'private.key'), 'must never enter source manifest');
+      fs.writeFileSync(path.join(directory, 'App.vue'), '<template>source</template>');
+      fs.symlinkSync(external,path.join(directory,'node_modules'), process.platform==='win32'?'junction':'dir');
+      const manifest=await buildLocalMicroServiceSourceManifest(directory);
+      assert.deepEqual(manifest.files.map(file=>file.relativePath),['App.vue']);
+      assert.deepEqual(manifest.skippedDirectories,['node_modules']);
+      fs.symlinkSync(external,path.join(directory,'src-linked'), process.platform==='win32'?'junction':'dir');
+      await assert.rejects(buildLocalMicroServiceSourceManifest(directory),/不允许符号链接/);
+    } finally { fs.rmSync(external,{recursive:true,force:true}); }
+  });
+});
+
 function withTemporaryProject(run: (directory: string) => Promise<void> | void): Promise<void> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-source-directory-'));
   return Promise.resolve(run(directory)).finally(() => {

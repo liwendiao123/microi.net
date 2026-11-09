@@ -2052,6 +2052,12 @@ export class MicroiClient {
     }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS MinIO configuration', allowNativeFallback: false, redirect: 'error' });
   }
 
+  async copyMainTenantSmsCredentials(input: {action:'Inspect'|'Copy';targetOsClient:string;expectedRevision?:string;confirmExecution?:string}):Promise<ApiResponse> {
+    return this.post('/api/V8Engine/CopyMainTenantSmsCredentials', {
+      Action:input.action,TargetOsClient:input.targetOsClient,ExpectedRevision:input.expectedRevision,ConfirmExecution:input.confirmExecution,
+    },{timeoutMs:this.writeRequestTimeoutMs,operationName:'SMS credential copy',allowNativeFallback:false,redirect:'error'});
+  }
+
   async administerTableData(input: {
     operation: 'query' | 'get' | 'add' | 'update' | 'delete';
     tableName: string;

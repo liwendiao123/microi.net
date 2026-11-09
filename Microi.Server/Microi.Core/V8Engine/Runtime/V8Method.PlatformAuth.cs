@@ -27,7 +27,7 @@ namespace Microi.net
                 var osClient = V8TenantContext.Current.OsClient;
                 var phone = SsoAtomText(request["Phone"], 32);
                 var code = SsoAtomText(request["Code"], 32);
-                if (!Regex.IsMatch(phone, "^1[0-9]{10}$") || code.DosIsNullOrWhiteSpace())
+                if (!Regex.IsMatch(phone, "^1[0-9]{10}$") || !IsPlatformSmsCodeFormat(code))
                     return new DosResult(0, null, "手机号或短信验证码无效。");
 
                 var database = MicroiEngine.CacheTenant.Cache(osClient).GetIDatabase();
@@ -40,7 +40,7 @@ namespace Microi.net
                 const string script = @"
 local value = redis.call('get', KEYS[1])
 if not value then return 0 end
-if value ~= ARGV[1] and value ~= 'Allow' then return -1 end
+if value ~= ARGV[1] then return -1 end
 redis.call('del', KEYS[1])
 return 1";
                 var status = (long)database.ScriptEvaluate(
@@ -114,6 +114,17 @@ return 1";
                 if (!passwordError.DosIsNullOrWhiteSpace())
                     return new DosResult(0, null, passwordError);
 
+                // 角色只来自管理员保存的租户私有配置；匿名请求/V8参数不能选择注册角色。
+                var defaultRoleId=TenantSystemSettingsSecurity.GetText(TenantSystemSettingsSecurity.LoadSnapshot(osClient),"Auth.Sms.DefaultRoleId");
+                var defaultRoles=new JArray();
+                if(!string.IsNullOrWhiteSpace(defaultRoleId))
+                {
+                    var role=OsClientExtend.GetClient(osClient).Db.From<SysRole>()
+                        .Select(SysRole._.Id,SysRole._.IsDeleted,SysRole._.Level)
+                        .Where(r=>r.Id==defaultRoleId&&r.IsDeleted!=1).First();
+                    if(!IsSmsRegistrationRoleAllowed(role))return new DosResult(0,null,"短信注册默认角色未就绪，请联系管理员。");
+                    defaultRoles.Add(role.Id);
+                }
                 var add = MicroiEngine.FormEngine.AddFormDataAsync("sys_user", new JObject
                 {
                     ["Account"] = phone,
@@ -124,7 +135,7 @@ return 1";
                     ["Level"] = 1,
                     ["State"] = 1,
                     ["IsDeleted"] = 0,
-                    ["RoleIds"] = "[]",
+                    ["RoleIds"] = defaultRoles.ToString(Formatting.None),
                     ["OsClient"] = osClient
                 }).GetAwaiter().GetResult();
                 if (add.Code != 1)
@@ -153,6 +164,11 @@ return 1";
                 return new DosResult(0, null, "注册失败，请稍后重试。");
             }
         }
+
+        internal static bool IsPlatformSmsCodeFormat(string code) => Regex.IsMatch(code ?? "", "^[0-9]{6}$");
+
+        internal static bool IsSmsRegistrationRoleAllowed(SysRole role) => role != null && role.IsDeleted != 1
+            && !string.IsNullOrWhiteSpace(role.Id) && role.Level >= 0 && role.Level <= 1;
 
         public DosResult CompletePlatformSmsLogin(dynamic dynamicParam)
         {

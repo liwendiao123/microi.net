@@ -454,7 +454,7 @@ namespace Microi.net
 
         private static string SanitizeLogPayload(string value, int max)
         {
-            var limited = LimitLogText(value, max);
+            var limited = OperationalLogStorage.SanitizeContent(LimitLogText(value, max));
             if (limited.DosIsNullOrWhiteSpace()) return limited;
             try
             {
@@ -493,7 +493,7 @@ namespace Microi.net
 
         private static string SanitizeRuntimeLog(string value)
         {
-            var limited = LimitLogText(value, 4000);
+            var limited = OperationalLogStorage.SanitizeContent(LimitLogText(value, 4000));
             return ObservabilitySecretPattern.Replace(limited ?? "", "$1=[REDACTED]");
         }
 

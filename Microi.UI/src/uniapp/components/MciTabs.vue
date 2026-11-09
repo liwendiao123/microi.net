@@ -62,7 +62,7 @@ function selectOption(option) {
 }
 
 .mci-uni-tabs__item {
-  min-height: 72rpx;
+  min-height: max(44px, 72rpx);
   flex: 1;
   padding: 0 24rpx;
   border-radius: var(--mci-shape-button);
@@ -70,6 +70,8 @@ function selectOption(option) {
   align-items: center;
   justify-content: center;
   gap: 10rpx;
+  box-sizing: border-box;
+  line-height: 1.25;
   color: var(--mci-text-secondary);
   font-size: 26rpx;
   font-weight: 750;
@@ -77,13 +79,13 @@ function selectOption(option) {
 }
 
 .mci-uni-tabs--sm .mci-uni-tabs__item {
-  min-height: 60rpx;
+  min-height: max(44px, 60rpx);
   padding: 0 18rpx;
   font-size: 24rpx;
 }
 
 .mci-uni-tabs--lg .mci-uni-tabs__item {
-  min-height: 88rpx;
+  min-height: max(44px, 88rpx);
   padding: 0 30rpx;
   font-size: 30rpx;
 }
@@ -117,5 +119,10 @@ function selectOption(option) {
 .mci-uni-tabs__item.is-active .mci-uni-tabs__badge {
   background: rgba(255, 255, 255, .24);
   color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mci-uni-tabs__item { transition: none; }
+  .mci-uni-tabs__item:not(.is-disabled):active { transform: none; }
 }
 </style>

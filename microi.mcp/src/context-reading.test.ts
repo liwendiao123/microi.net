@@ -5,7 +5,22 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './server.js';
 import { MicroiClient } from './microi-client.js';
-import { buildSourceRead, createContextReadScope, readPage } from './context-reading.js';
+import { buildSourceRead, createContextReadScope, readPage, decodeApplicationTextContent } from './context-reading.js';
+
+test('Base64 UTF-8 source context returns complete text with raw BOM and CRLF, without a second file read',async()=>{
+ const source='\uFEFF<template>中文</template>\r\n';const bytes=Buffer.from(source),hash=crypto.createHash('sha256').update(bytes).digest('hex');
+ const file={FilePath:'src/view.vue',Size:bytes.length,ContentHash:hash,ContentEncoding:'base64',FileByteBase64:bytes.toString('base64')};
+ let reads=0;const f=await fixture({getApplicationContext:async()=>({Code:1,Data:{Files:[file],FileCount:1,SourceManifestHash:'fixture'}}),getApplicationFile:async()=>{reads++;return {Code:1,Data:{File:file}};}});
+ try{const got=(await f.call('microi_get_application_context',{appIdOrKey:'app0',includeContents:true})).data;
+  assert.equal(got.Data.Files[0].Content,source);assert.equal(got.Data.Files[0].RawByteSha256,hash);assert.equal(got.Data.Files[0].FileByteBase64,undefined);assert.equal(got.Data.ContentsComplete,true);assert.equal(reads,1);
+ }finally{await f.close();}
+});
+test('corrupted or non-UTF8 text fails closed while binary remains a reference',()=>{
+ for(const patch of [{FileByteBase64:'not canonical'},{ContentHash:'b'.repeat(64)},{Size:100},{FileByteBase64:Buffer.from([255,254]).toString('base64'),Size:2}]){
+  const file=decodeApplicationTextContent({FilePath:'src/main.ts',ContentEncoding:'base64',Size:3,FileByteBase64:Buffer.from('abc').toString('base64'),...patch});assert.equal(file.Content,undefined);assert.equal(file.ContentSkipped,true);
+ }
+ const binary={FilePath:'assets/a.png',FileByteBase64:'AAECAw==',Size:4};assert.equal(decodeApplicationTextContent(binary),binary);
+});
 
 async function fixture(overrides: Record<string, unknown> = {}, tenant = 'fixture') {
   const calls: Record<string, any>[] = [];

@@ -2,6 +2,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import crypto from 'node:crypto';
 import { ToolPayloadMetrics } from './tool-metrics.js';
+import { projectAdministrativeReadback } from './administrative-readback.js';
 import { withOperationProgress, notExecuted } from './operation-progress.js';
 import fs from 'node:fs';
 import { isIP } from 'node:net';
@@ -12,10 +13,11 @@ import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
 import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
+import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
 import { resolveMenuIconClass } from './menu-icons.js';
 import {
-  applicationSummary, buildSchemaRead, buildSourceRead, createContextReadScope, createReadIdentityGuard,
+  applicationSummary, buildSchemaRead, buildSourceRead, createContextReadScope, createReadIdentityGuard, decodeApplicationTextContent,
   exactNames, isTextSourceFile, readPage, record, sortedRecords, sourceFileMetadata,
 } from './context-reading.js';
 import type {
@@ -1158,8 +1160,13 @@ export async function buildLocalMicroServiceSourceManifest(
     for (const item of fs.readdirSync(current, { withFileTypes: true })) {
       const absolutePath = path.join(current, item.name);
       const itemStat = fs.lstatSync(absolutePath);
-      if (itemStat.isSymbolicLink()) throw new Error(`源码目录不允许符号链接：${absolutePath}`);
       const relativePath = normalizeLocalApplicationRelativePath(path.relative(rootRealPath, absolutePath));
+      // 依赖/构建树中的链接不进入源码清单，也不解析其目标。真实源码链接仍严格拒绝。
+      if (itemStat.isSymbolicLink() && MICRO_SERVICE_SOURCE_EXCLUDED_DIRECTORIES.has(item.name.toLowerCase())) {
+        skippedDirectories.push(relativePath);
+        continue;
+      }
+      if (itemStat.isSymbolicLink()) throw new Error(`源码目录不允许符号链接：${absolutePath}`);
       const resolvedRealPath = fs.realpathSync(absolutePath);
       if (resolvedRealPath !== rootRealPath && !resolvedRealPath.startsWith(rootRealPath + path.sep)) {
         throw new Error(`源码文件越过了根目录：${absolutePath}`);
@@ -2825,6 +2832,7 @@ const CORE_TOOL_REGISTRATION_ORDER = [
   'microi_codex',
   'microi_get_status',
   'microi_get_administrative_capabilities',
+  'microi_copy_main_sms_credentials',
   'microi_chat',
   'microi_ai',
   'microi_generate_minimax_image',
@@ -7792,9 +7800,10 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       query: z.record(z.string(), z.unknown()).optional().describe('For query: _Where, _SelectFields, _SelectNotFields, _OrderBy, _OrderByType, _OrderBys, _PageIndex, _PageSize (server-capped at 200), _Top, _Keyword, supported _Search fields, Id/Ids/IsDeleted.'),
       row: z.record(z.string(), z.unknown()).optional().describe('For add/update: one row. update requires Id here or in id. Caller-supplied OsClient, identity, transport and secret fields are rejected. Existing diy_LeftJoinRightView.ShujieDDJSJ may return V8.Result={PropsWhere:[structured conditions]} for composite node filters; GroupStart/GroupEnd are booleans and AndOr may be OR. Explicit [] clears the node filter; missing/invalid result keeps the existing single-field filter. Never accept client-supplied SQL. Read the exact module/field metadata before editing and read back after writing.'),
       id: z.string().max(256).optional().describe('Required for get/update/delete. update may alternatively provide row.Id.'),
+      readbackFields: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(100).optional().describe('Optional response projection of already server-redacted Data rows; Id is retained. For small configuration changes select only changed fields to avoid returning unrelated scripts/configuration. No effect on server permissions or mutations; omit for legacy full response.'),
       confirmExecution: z.string().optional().describe('Writes only. Exact value: ADD:<tableName>, UPDATE:<tableName>:<Id>, or DELETE:<tableName>:<Id>.'),
     },
-    async ({ operation, tableName, query, row, id, confirmExecution }) => {
+    async ({ operation, tableName, query, row, id, confirmExecution, readbackFields }) => {
       try {
         const rowId = String(id || row?.Id || '').trim();
         if ((operation === 'get' || operation === 'update' || operation === 'delete') && !rowId) {
@@ -7841,7 +7850,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           confirmExecution,
         });
         return {
-          content: [{ type: 'text', text: JSON.stringify(result.Data ?? result, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(result.Code === 1 ? projectAdministrativeReadback(result.Data ?? result, readbackFields) : result.Data ?? result, null, 2) }],
           ...(result.Code !== 1 ? { isError: true } : {}),
         };
       } catch (e: unknown) {
@@ -8309,7 +8318,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           const response = await client.getApplicationFile({ AppIdOrKey: appIdOrKey, FilePath: filePath, IncludeContents: true, MaxFileBytes: maxFileBytes ?? 2 * 1024 * 1024 });
           if (response.Code !== 1) return readResult(response);
           assertReadIdentity();
-          const actual = record(record(response.Data).File);
+          const actual = decodeApplicationTextContent(record(record(response.Data).File));
           scheduledBytes += typeof actual.Content === 'string' ? Buffer.byteLength(actual.Content, 'utf8') : size;
           if (scheduledBytes > (maxTotalBytes ?? 2 * 1024 * 1024)) outputFiles.push({ ...sourceFileMetadata(actual), ContentSkipped: true, ContentReadError: '实际正文超过总读取预算，请用单文件读取。' });
           else outputFiles.push(actual.FileByteBase64 ? sourceFileMetadata(actual) : actual);
@@ -8727,6 +8736,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerMessageNotificationTools(server, client, context);
   registerServerPrivateSettingsTools(server, client);
   registerSaasMinioTools(server, client, context.osClient);
+  registerSmsCredentialCopyTool(server, client);
   registerAiRuntimeTools(server, client);
 
   toolRegistry.flush(context.codexMode ? ['microi_codex'] : undefined);

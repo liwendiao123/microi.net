@@ -367,6 +367,10 @@ AI：[调用 microi_generate_system(dryRun:false, confirmExecution:"EXECUTE") �
 
 ## 安全性
 
+跨租户短信配置使用专用 `microi_copy_main_sms_credentials`，仅主租户真实平台管理员可执行。Inspect返回状态与HMAC revision，Copy必须精确确认目标和revision；服务端只迁移短信凭据对、在目标重新加密且不覆盖已有秘密，任何密钥或密文不进入MCP回执。旧后端失败关闭，不降级通用表/SQL读取。该操作不发送短信、不开放注册。
+
+`microi_admin_table_data` 的可选 `readbackFields` 只投影服务端已脱敏的 `Data` 行，自动保留Id与操作、告警等回执元数据；适合少数字段配置修改，省略时保持完整旧回执。目录源码扫描不跟随已排除依赖/构建目录的链接，实际源码链接仍拒绝。
+
 - 所有操作受 Microi 后端权限控制，用户只能访问自己有权限的数据
 - 使用 RSA 加密登录 + JWT Token 认证
 - SSE 模式每个连接独立认证，仅知道 URL 无法访问
