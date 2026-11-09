@@ -16,6 +16,10 @@ class BundledImageContextTests(unittest.TestCase):
         self.assertEqual({name for name in files if '/' not in name and name.endswith('.py')},
                          {file.name for file in build.EDGE.glob('*.py')})
         self.assertIn('realtime_frames.py',files);self.assertIn('visible_faces.py',files)
+        # Async HP07 uses existing modules: shared-S admission and worker lifecycle must ship.
+        self.assertIn('current_phone_roi.py',files);self.assertIn('low_frequency_phone_roi.py',files)
+        self.assertIn('person_locations.py',files)
+        self.assertIn('fov_person.py',files);self.assertIn('motion_regions.py',files)
         self.assertIn('behavior_provider.py',files);self.assertIn('vendor/bytetrack/LICENSE',files)
 
     def setUp(self):

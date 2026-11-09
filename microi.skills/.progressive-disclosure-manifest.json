@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-08T10:06:36.126Z",
+  "generatedAt": "2026-11-09T00:48:11.882Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3649,7 +3649,7 @@
       "originalLines": 276,
       "prefixSha256": "4f0b123580d91ee66f7ddb538249ee4704e9490bb8ec0f81451ebedc84c1a5d5",
       "prefixBytes": 766,
-      "entryLines": 284,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "vision-engine-000",

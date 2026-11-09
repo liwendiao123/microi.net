@@ -22,6 +22,9 @@ from timeline_faces import TimelineFaces
 from face_locations import FaceLocations,FaceLocationError
 from visible_faces import VisibleFaces,FACE_PIPELINE
 from person_locations import PersonDetector,PersonLocations,RealtimePersonDetector
+from fov_person import RealtimePersonDetector as FovPersonDetector, ALGORITHM as FOV_ALGORITHM, MODEL_ARTIFACTS as FOV_MODEL_ARTIFACTS
+from speed_person import RealtimePersonDetector as FastPersonDetector
+from realtime_profiles import FAST_ALGORITHM, FAST_GLOBAL_SHA, RECT_ALGORITHM, RECT_GLOBAL_SHA, HARDPOS_RECT_ALGORITHM, artifacts_for as realtime_artifacts_for, primary_for as realtime_primary_for
 from tracking_service import TrackingService,PROTOCOL as TRACKING_PROTOCOL
 from tracking import ALGORITHM as TRACKING_ALGORITHM
 from tracking_batch import TrackingBatch,PROTOCOL as TRACKING_BATCH_PROTOCOL,MAX_FRAMES as TRACKING_BATCH_MAX_FRAMES
@@ -44,7 +47,7 @@ MAX_UPLOAD=8*1024**3
 POOL=ThreadPoolExecutor(max_workers=2, thread_name_prefix='vision-inference')
 MEDIA_POOL=ThreadPoolExecutor(max_workers=2,thread_name_prefix='vision-transcode')
 CONFIG={}
-NODE_VERSION='1.11.0'
+NODE_VERSION='1.12.3'
 DETECTION_PIPELINE_VERSION='tile-small-v2'
 SESSION=None
 FACE_DETECTOR=None
@@ -661,13 +664,12 @@ async def node_lifespan(app):
         except ValueError:pass
     if FAST_FACE_DETECTOR is not None:FACE_LOCATIONS=FaceLocations(CONFIG,lambda image:detect_visible_faces(image,FAST_FACE_DETECTOR),NODE_VERSION)
     if CONFIG.get('current_person_model'):
-        PERSON_LOCATIONS=PersonLocations(CONFIG,PersonDetector(CONFIG['current_person_model']),NODE_VERSION)
+        PERSON_LOCATIONS=PersonLocations(CONFIG,configured_current_person_detector(),NODE_VERSION)
         # 新定位通道只复用不可变 ONNX 会话；YuNet 的可变输入尺寸由专属实例/单线程持有。
         if FAST_FACE_DETECTOR is not None:
             REALTIME_FACE_DETECTOR=cv2.FaceDetectorYN.create(str(pathlib.Path(CONFIG['face_models'])/'face_detection_yunet_2023mar.onnx'),'',(640,640),.9,.3,100)
         # 全图轻模型先保近人，Nano用于轮转空间发现及原帧ROI复检，避免每帧重复大范围计算。
-        realtime_people=(RealtimePersonDetector(PersonDetector(CONFIG['realtime_person_model']),PERSON_LOCATIONS.detect,spatial_baseline='yolox')
-                         if CONFIG.get('realtime_person_model') else PERSON_LOCATIONS.detect)
+        realtime_people=configured_realtime_person_detector(PERSON_LOCATIONS.detect)
         REALTIME_FRAMES=RealtimeFrames(CONFIG,realtime_people,
             (lambda image:detect_visible_faces(image,REALTIME_FACE_DETECTOR)) if REALTIME_FACE_DETECTOR is not None else None,
             # 全图独立定位仍保留；可信人体只提供同帧原像素ROI，不能代替真实脸检测。
@@ -862,12 +864,44 @@ def behavior_capabilities():
             'behaviorProviderReady':bool(BEHAVIOR_PROVIDER_GATE and BEHAVIOR_PROVIDER_GATE.ready) if light else None,
             'behaviorProviderState':BEHAVIOR_PROVIDER_GATE.reason if BEHAVIOR_PROVIDER_GATE is not None else 'NotConfigured' if not profile else 'LegacyProfile'}
 
+def configured_current_person_detector():
+    if CONFIG.get('realtime_refiner_model'):
+        return PersonDetector(CONFIG['current_person_model'],allow_spinning=False)
+    return PersonDetector(CONFIG['current_person_model'])
+
+
+def configured_realtime_person_detector(fallback):
+    # This selector reads trusted local node configuration, never an HTTP parameter.
+    if CONFIG.get('realtime_refiner_model'):
+        if not CONFIG.get('realtime_person_model'):
+            raise ValueError('FOV refiner requires the explicitly configured Nano discovery model')
+        primary=PersonDetector(CONFIG['realtime_person_model'],allow_spinning=False)
+        refiner=PersonDetector(CONFIG['realtime_refiner_model'],allow_spinning=False)
+        factory=FastPersonDetector if primary.sha256 in {FAST_GLOBAL_SHA,RECT_GLOBAL_SHA} else FovPersonDetector
+        return factory(primary,fallback,refiner=refiner,spatial_baseline='yolox')
+    return (RealtimePersonDetector(PersonDetector(CONFIG['realtime_person_model']),fallback,spatial_baseline='yolox')
+            if CONFIG.get('realtime_person_model') else fallback)
+
+
 def realtime_capabilities():
     people=REALTIME_FRAMES.people if REALTIME_FRAMES is not None else None
-    return {'realtimeFramesReady':people is not None and people.sha256 in {'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063','3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'},
+    result={'realtimeFramesReady':people is not None and (people.sha256 in {'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063','3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'} or getattr(people,'algorithm',None) in {FAST_ALGORITHM,RECT_ALGORITHM,HARDPOS_RECT_ALGORITHM} and people.sha256==realtime_primary_for(people.algorithm)),
             'realtimeFramesProtocol':REALTIME_PROTOCOL,'realtimeFramesAlgorithm':getattr(people,'algorithm',REALTIME_ALGORITHM),
             'realtimeFramesModelSha256':people.sha256 if people is not None else None,'realtimeFramesMaxFps':5,
             'realtimeFramesMaxLongEdge':1920,'realtimeFacePipeline':FACE_PIPELINE}
+    algorithm=getattr(people,'algorithm',None)
+    expected=realtime_artifacts_for(algorithm)
+    if expected is not None:
+        artifacts=getattr(people,'model_artifacts',None)
+        result['realtimeFramesReady']=result['realtimeFramesReady'] and artifacts==expected and people.sha256==realtime_primary_for(algorithm)
+        if result['realtimeFramesReady']:result['realtimeFramesModelArtifacts']=dict(expected)
+    if (result['realtimeFramesReady'] and algorithm==HARDPOS_RECT_ALGORITHM
+            and callable(getattr(REALTIME_FRAMES,'_uses_async_phone',None)) and REALTIME_FRAMES._uses_async_phone()):
+        # Candidate delivery changed explicitly; PhoneVisible never means phone use.
+        result.update(realtimePhoneCandidatePolicy='AsyncOriginalPTSReview/1',
+                      realtimePhoneNativeMaxInflight=1,realtimePhoneNativeQueueCapacity=0,
+                      realtimePhoneNativeMinIntervalMs=2000)
+    return result
 
 def public_trial_capabilities():
     # 白名单投影不包含身份、人脸、媒体目录、服务地址或私密配置。
@@ -1404,10 +1438,11 @@ def configure_cors(application,origins):
         expose_headers=['authorization','content-length','content-range','accept-ranges'])
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default=MODEL_ALIAS);parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--realtime-person-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--data',required=True);parser.add_argument('--model',required=True);parser.add_argument('--api',required=True);parser.add_argument('--tenant',required=True);parser.add_argument('--signing-key-file',required=True);parser.add_argument('--relay-credential-file');parser.add_argument('--face-models');parser.add_argument('--port',type=int,default=61502);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--origin',action='append',default=[]);parser.add_argument('--imports');parser.add_argument('--ollama');parser.add_argument('--behavior-model',default=MODEL_ALIAS);parser.add_argument('--behavior-digest');parser.add_argument('--behavior-gpu-layers',type=int);parser.add_argument('--behavior-mode',choices=['candidate','validated'],default='candidate');parser.add_argument('--streams');parser.add_argument('--provider',choices=['auto','cpu','directml','cuda'],default='auto');parser.add_argument('--encoder',choices=['cpu','nvenc'],default='cpu');parser.add_argument('--current-person-model');parser.add_argument('--realtime-person-model');parser.add_argument('--realtime-refiner-model');parser.add_argument('--file-frame-person-model');parser.add_argument('--helmet-model');parser.add_argument('--bundled-models',choices=['auto','disabled'],default='auto');args=parser.parse_args()
     optional=optional_models(args.current_person_model,args.file_frame_person_model,mode=args.bundled_models)
     # 独立节点的受信只读配置；不从匿名请求、租户V8或任意URL选择权重。
     optional['realtime_person_model']=pathlib.Path(args.realtime_person_model).resolve() if args.realtime_person_model else None
+    optional['realtime_refiner_model']=pathlib.Path(args.realtime_refiner_model).resolve() if args.realtime_refiner_model else None
     try:
         optional['helmet_model']=optional_model_path('helmet_model',args.helmet_model,mode=args.bundled_models)
     except (ValueError,OSError):

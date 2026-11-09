@@ -8,6 +8,32 @@ export const REALTIME_PROTOCOL='VisionRealtimeFrame/1';
 export const REALTIME_ALGORITHM='YOLOX-S640+ByteTrack-body-face/3';
 export const REALTIME_RF_ALGORITHM='RFDETR-N384+YOLOX-S640+ByteTrack-body-face/2';
 export const REALTIME_TILED_ALGORITHM='RFDETR-N384-Tiled+YOLOX-S640+ByteTrack-body-face/3';
+export const REALTIME_FOV_ALGORITHM='RFDETR-N384+FOVTiny416+YOLOX-S640-MotionROI/1';
+export const REALTIME_FAST_FOV_ALGORITHM='FOVTiny832+FOVTiny416-TwoCurrentROI/1';
+export const REALTIME_RECT_FOV_ALGORITHM='FOVTiny1088x640+FOVTiny416-TwoCurrentROI/1';
+export const REALTIME_HARDPOS_RECT_FOV_ALGORITHM='FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1';
+const HARDPOS_RECT_FOV_MODEL_ARTIFACTS=Object.freeze({
+ global:'ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77',
+ refiner:'07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e',
+ phone:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
+});
+const RECT_FOV_MODEL_ARTIFACTS=Object.freeze({
+ global:'ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77',
+ refiner:'e5accedc4af35336e992b9383bff6d2ce65ac8ba810824319c7163a5874225d1',
+ phone:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
+});
+const FAST_FOV_MODEL_ARTIFACTS=Object.freeze({
+ global:'1f86e97430daf8c6f6c3ef7af48b4bcc28bbe897b0e4dab3045ae6b6d7c12159',
+ refiner:'e5accedc4af35336e992b9383bff6d2ce65ac8ba810824319c7163a5874225d1',
+ phone:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
+});
+const FOV_MODEL_ARTIFACTS=Object.freeze({
+ discovery:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2',
+ refiner:'e5accedc4af35336e992b9383bff6d2ce65ac8ba810824319c7163a5874225d1',
+ global:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
+});
+const PROFILE_ARTIFACTS=Object.freeze({[REALTIME_FOV_ALGORITHM]:FOV_MODEL_ARTIFACTS,[REALTIME_FAST_FOV_ALGORITHM]:FAST_FOV_MODEL_ARTIFACTS,[REALTIME_RECT_FOV_ALGORITHM]:RECT_FOV_MODEL_ARTIFACTS,[REALTIME_HARDPOS_RECT_FOV_ALGORITHM]:HARDPOS_RECT_FOV_MODEL_ARTIFACTS});
+const validProfileArtifacts=(profile,value)=>!!(value&&typeof value==='object'&&Object.keys(value).length===3&&Object.entries(PROFILE_ARTIFACTS[profile]).every(([key,digest])=>Object.hasOwn(value,key)&&value[key]===digest));
 const MODEL_HASHES={
  'YOLOX-S640+ByteTrack-body-face/1':'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
  'RFDETR-N384+YOLOX-S640+ByteTrack-body-face/1':'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2',
@@ -15,13 +41,18 @@ const MODEL_HASHES={
  [REALTIME_ALGORITHM]:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
  [REALTIME_RF_ALGORITHM]:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2',
  [REALTIME_TILED_ALGORITHM]:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2',
+ [REALTIME_FOV_ALGORITHM]:FOV_MODEL_ARTIFACTS.discovery,
+ [REALTIME_FAST_FOV_ALGORITHM]:FAST_FOV_MODEL_ARTIFACTS.global,
+ [REALTIME_RECT_FOV_ALGORITHM]:RECT_FOV_MODEL_ARTIFACTS.global,
+ [REALTIME_HARDPOS_RECT_FOV_ALGORITHM]:HARDPOS_RECT_FOV_MODEL_ARTIFACTS.global,
 };
-export function supportsRealtimeMonitor(capabilities){return capabilities?.realtimeFramesReady===true&&capabilities.realtimeFramesProtocol===REALTIME_PROTOCOL&&Object.hasOwn(MODEL_HASHES,capabilities.realtimeFramesAlgorithm);}
+export function supportsRealtimeMonitor(capabilities){return capabilities?.realtimeFramesReady===true&&capabilities.realtimeFramesProtocol===REALTIME_PROTOCOL&&Object.hasOwn(MODEL_HASHES,capabilities.realtimeFramesAlgorithm)&&(!Object.hasOwn(PROFILE_ARTIFACTS,capabilities.realtimeFramesAlgorithm)||validProfileArtifacts(capabilities.realtimeFramesAlgorithm,capabilities.realtimeFramesModelArtifacts));}
 
 export async function imageBytesSha256(blob){const bytes=await blob.arrayBuffer();return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');}
 
 export function validateRealtimeFrame(packet,binding){
  if(!packet||packet.protocol!==REALTIME_PROTOCOL||!Object.hasOwn(MODEL_HASHES,packet.algorithm)||packet.modelSha256!==MODEL_HASHES[packet.algorithm]||packet.session!==binding.session||packet.source!==binding.source||packet.generation!==binding.generation||packet.sequence!==binding.sequence||packet.sourceTime!==binding.time||packet.imageSha256!==binding.imageSha256||packet.width!==binding.width||packet.height!==binding.height||packet.assurance!=='Candidate'||packet.accuracyValidated!==false||packet.formalBehaviorCount!==0||typeof packet.valid!=='boolean'||!hex(packet.modelSha256,64))throw Error('RealtimeBindingRejected');
+ if(Object.hasOwn(PROFILE_ARTIFACTS,packet.algorithm)&&!validProfileArtifacts(packet.algorithm,packet.modelArtifacts))throw Error('RealtimeModelArtifactsRejected');
  for(const kind of ['people','faces']){
   // 与节点有界30目标保持一致，专项复核的6人预算不能静默截断实际人体/人脸显示。
   const rows=packet[kind];if(!Array.isArray(rows)||rows.length>30||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('RealtimeRowsRejected');
@@ -36,7 +67,9 @@ export function validateRealtimeFrame(packet,binding){
 }
 
 // 仅短期显示投影；每条轨迹必须来自最新真实检测，已丢失的人不会靠预测长期留屏。
-// CPU节点实测P95约500ms；显示外推最多650ms，总媒体年龄1000ms/收包墙钟800ms。
+// 硬验收门仍为媒体年龄1000ms/收包墙钟800ms；显示提前50ms清除，为帧排程与Vue提交留余量。
+// 固定内部显示预算不接受请求配置；外推仍最多650ms，不能据此保证长任务停顿或覆盖率。
+const REALTIME_SOURCE_DISPLAY_SECONDS=.95,REALTIME_RECEIVE_DISPLAY_MS=750;
 // 最新检测删除ID即清屏；显示预测不回写人数、身份或考勤。
 export function createRealtimeProjection({now=()=>performance.now()}={}){
  let previous=null,current=null,receivedAt=0;
@@ -44,7 +77,7 @@ export function createRealtimeProjection({now=()=>performance.now()}={}){
   clear(){previous=current=null;receivedAt=0;},
   offer(packet){previous=current?.session===packet.session&&current.generation===packet.generation&&!packet.reset?current:null;current=packet;receivedAt=now();},
   read(time){
-   if(!current||!current.valid||now()-receivedAt>800||!finite(time,0,1e9)||time-current.sourceTime<-.08||time-current.sourceTime>1)return null;
+   if(!current||!current.valid||now()-receivedAt>=REALTIME_RECEIVE_DISPLAY_MS||!finite(time,0,1e9)||time-current.sourceTime<-.08||time-current.sourceTime>=REALTIME_SOURCE_DISPLAY_SECONDS)return null;
    const age=Math.min(.65,Math.max(0,time-current.sourceTime)),dt=previous?current.sourceTime-previous.sourceTime:0;
    const project=kind=>current[kind].map(row=>{
     let box={...row.box};const old=previous?.[kind]?.find(p=>p.id===row.id);
@@ -60,9 +93,12 @@ export function createRealtimeProjection({now=()=>performance.now()}={}){
 /** @param {any} options */
 export function createRealtimeCapture({longEdge=1280,makeCanvas=()=>document.createElement('canvas'),hash=imageBytesSha256}={}){
  if(typeof longEdge!=='function'&&![640,1280,1920].includes(longEdge))throw Error('RealtimeCaptureSizeInvalid');
- let canvas=null,epoch=0;
+ let canvas=null,epoch=0,qualityScope=null,qualityMemory=null;
+ const same=(a,b)=>a&&b&&Object.keys(a).every(key=>a[key]===b[key]);
+ const clearQuality=()=>{qualityScope=qualityMemory=null;};
  return {
-  async read(video,readTime,signal,grantedLongEdge=1920){
+  async read(video,readTime,signal,grantedLongEdge=1920,captureScope=null){
+   if(video?.seeking)clearQuality();
    if(!video||video.seeking||video.readyState<2||!video.videoWidth||signal?.aborted)return null;
    const desired=typeof longEdge==='function'?longEdge():longEdge;
    if(![640,1280,1920].includes(desired)||![1280,1920].includes(grantedLongEdge))throw Error('RealtimeCaptureSizeInvalid');
@@ -71,21 +107,34 @@ export function createRealtimeCapture({longEdge=1280,makeCanvas=()=>document.cre
     const pixels=edge===1920?2073600:921600,scale=Math.min(1,edge/Math.max(video.videoWidth,video.videoHeight),Math.sqrt(pixels/(video.videoWidth*video.videoHeight)));
     width=Math.max(16,Math.round(video.videoWidth*scale));height=Math.max(16,Math.round(video.videoHeight*scale));
     if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
-    // 每次实际采图同时记录PTS；降尺寸重采也不能沿用上一张图片的媒体时刻。
     time=readTime();canvas.getContext('2d').drawImage(video,0,0,width,height);
    };
    const encode=quality=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-   draw(Math.min(desired,grantedLongEdge));let blob=await encode(.9);
-   // 主画面不变。最多两档JPEG质量加一次1280回退，始终守住原512KiB上传预算。
-   if(blob?.size>512*1024&&desired===1920&&grantedLongEdge===1920)blob=await encode(.82);
-   if(own!==epoch||signal?.aborted)return null;
+   draw(Math.min(desired,grantedLongEdge));
+   // Cache only a scoped fact that .9 exceeded512KiB. Never store pixels, Blob or PTS.
+   const scoped=captureScope&&Number.isInteger(captureScope.generation)&&typeof captureScope.session==='string'&&typeof captureScope.source==='string'
+    &&captureScope.grant&&typeof captureScope.grant==='object'&&desired===1920&&grantedLongEdge===1920;
+   const nextScope=scoped?{video,sourceURL:video.currentSrc||video.src||'',srcObject:video.srcObject||null,videoWidth:video.videoWidth,videoHeight:video.videoHeight,
+    width,height,desired,grantedLongEdge,session:captureScope.session,source:captureScope.source,generation:captureScope.generation,grant:captureScope.grant,signal}:null;
+   if(!same(qualityScope,nextScope)){qualityScope=nextScope;qualityMemory=null;}
+   const ownScope=qualityScope,hit=ownScope&&qualityMemory?.scope===ownScope&&qualityMemory.remaining>0?qualityMemory:null;
+   const live=()=>own===epoch&&!signal?.aborted&&qualityScope===ownScope&&(!ownScope||!video.seeking&&video.videoWidth===ownScope.videoWidth&&video.videoHeight===ownScope.videoHeight&&(video.currentSrc||video.src||'')===ownScope.sourceURL&&(video.srcObject||null)===ownScope.srcObject);
+   const firstQuality=hit ? .82 : .9;let blob=await encode(firstQuality);
+   if(!live())return null;
+   const provedHighOversize=firstQuality===.9&&blob?.size>512*1024&&scoped;
+   // One new draw per sample; only the existing1280 fallback may draw again with a fresh PTS.
+   if(firstQuality===.9&&blob?.size>512*1024&&desired===1920&&grantedLongEdge===1920)blob=await encode(.82);
+   if(!live())return null;
    if(blob?.size>512*1024&&width>1280){draw(1280);blob=await encode(.9);}
-   if(own!==epoch||signal?.aborted)return null;
-   if(!blob||blob.size>512*1024)throw Error('RealtimeCaptureInvalid');
-   const imageSha256=await hash(blob);if(own!==epoch||signal?.aborted)return null;
+   if(!live())return null;
+   if(!blob||blob.size>512*1024){qualityMemory=null;throw Error('RealtimeCaptureInvalid');}
+   const imageSha256=await hash(blob);if(!live())return null;
+   if(provedHighOversize)qualityMemory={scope:ownScope,remaining:29};
+   else if(hit&&qualityMemory===hit)qualityMemory={scope:ownScope,remaining:hit.remaining-1};
+   else qualityMemory=null;
    return {blob,time,width,height,imageSha256};
   },
-  close(){epoch++;if(canvas){canvas.width=canvas.height=1;canvas=null;}}
+  close(){epoch++;clearQuality();if(canvas){canvas.width=canvas.height=1;canvas=null;}}
  };
 }
 
@@ -126,7 +175,7 @@ export function createRealtimeMonitor({api,capture,present,clear=()=>{},onState=
     if(!lease||now()>=lease.expiresAtMs-7000){const edge=maxLongEdge();lease=checkedLease(await api('GrantRealtime',{Ticket:current.ticket,...(edge===1920?{MaxLongEdge:1920}:{})}));if(!live(own))break;}
     const started=now(),ownGeneration=generation;
     try{
-     const frame=await capture(signal,lease.maxLongEdge);if(!frame){await sleep(150,signal);continue;}
+     const frame=await capture(signal,lease.maxLongEdge,{session:current.session,source:current.source,generation:ownGeneration,grant:lease});if(!frame){await sleep(150,signal);continue;}
      if(!live(own)||!visible||ownGeneration!==generation)continue;
      if(frame.time===lastTime){await sleep(100,signal);continue;}lastTime=frame.time;
      const metadata={generation:ownGeneration,sequence:++sequence,time:frame.time,imageSha256:frame.imageSha256};

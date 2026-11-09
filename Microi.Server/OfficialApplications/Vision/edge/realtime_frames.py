@@ -12,8 +12,9 @@ import re
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from io import BytesIO
-from types import SimpleNamespace
+from types import SimpleNamespace, MappingProxyType
 import base64
 
 import cv2
@@ -21,6 +22,12 @@ import numpy as np
 from PIL import Image
 
 from vendor.bytetrack.byte_tracker import BYTETracker
+from body_relative_faces import BodyRelativeFaces
+from fov_person import ALGORITHM as FOV_ALGORITHM, MODEL_ARTIFACTS as FOV_MODEL_ARTIFACTS, attach_roi_hints, tracker_priors
+from person_locations import decode_body_box, validate_body_y_scale
+from realtime_profiles import artifacts_for, primary_for, source_profile, RECT_ALGORITHM, RECT_GLOBAL_SHA, HARDPOS_RECT_ALGORITHM
+from low_frequency_phone_roi import SourcePhoneROI, AsyncSourcePhoneROI, project_current_phone_evidence
+from current_phone_roi import S640_SHA256
 
 GRANT_PROTOCOL = 'VisionRealtimeGrant/1'
 PRIVATE_GRANT_PROTOCOL = 'VisionPrivateRealtimeGrant/1'
@@ -29,6 +36,25 @@ ALGORITHM = 'YOLOX-S640+ByteTrack-body-face/3'
 MAX_IMAGE_BYTES = 512*1024
 MAX_RECORDS = 8
 MAX_CLOSED_RECORDS = 64
+MAX_PREVIOUS_IMAGE_BYTES = 1920*1080*3
+
+
+def _readonly_metadata(value):
+    if isinstance(value,dict):return MappingProxyType({k:_readonly_metadata(v) for k,v in value.items()})
+    if isinstance(value,(list,tuple)):return tuple(_readonly_metadata(v) for v in value)
+    return value
+
+
+@dataclass(frozen=True)
+class _PhoneROIJob:
+    """Private native observation boundary; never serialized or accepted over HTTP."""
+    binding: object
+    people: tuple
+    raw: bytes
+    pixels: np.ndarray
+    scheduler: object
+    reservation: object
+    detector: object
 
 
 class RealtimeError(ValueError):
@@ -70,6 +96,34 @@ class RealtimeFrames:
         self.helmet = helmet or (lambda:None)
         self.phone=phone
         self.phone_task=None
+        # One native worker only. Current pixels are committed to an open state by the async owner.
+        self._completed_pixels=None
+        # HP07 changes only phone candidate delivery: one independent native slot, no queue.
+        self.phone_native_pool=None
+        self.phone_native_future=None  # Actual concurrent Future, never a cancellable asyncio wrapper.
+        self.phone_native_task=None
+        if self._uses_async_phone():
+            self._enable_async_phone()
+
+    def _uses_async_phone(self):
+        return (getattr(self.people,'algorithm',None)==HARDPOS_RECT_ALGORITHM
+                and getattr(self.people,'sha256',None)==primary_for(HARDPOS_RECT_ALGORITHM)
+                and getattr(self.people,'model_artifacts',None)==artifacts_for(HARDPOS_RECT_ALGORITHM)
+                and getattr(getattr(self.people,'fallback',None),'sha256',None)==S640_SHA256)
+
+    def _enable_async_phone(self):
+        fallback=getattr(self.people,'fallback',None)
+        need(callable(getattr(fallback,'enable_single_flight',None)),502,'RealtimePhoneAdmissionUnavailable')
+        # Same detector instance is already held by PERSON_LOCATIONS and Tracking services.
+        # No proxy: sha/spec/model/session (including observation setters) remain unchanged.
+        fallback.enable_single_flight()
+        if self.phone_native_pool is None:
+            self.phone_native_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='vision-realtime-phone-s')
+
+    @staticmethod
+    def _phone_native_pending(state):
+        return any(value is not None and not value.done()
+                   for value in (state.get('phoneNativeFuture'),state.get('phoneNativeTask')))
 
     def grant(self, raw, signature, *, cleanup=False):
         need(isinstance(raw, str) and len(raw.encode()) <= 4096 and isinstance(signature, str), 403, 'RealtimeGrantInvalid')
@@ -105,7 +159,10 @@ class RealtimeFrames:
         # 活跃流只租用短期显示缓存，不是业务完成事实源；重启后客户端须重新取授权。
         now = self.clock()
         for key, state in list(self.states.items()):
-            if key != self.active and state['expires']+120 < now:
+            if key != self.active and state['expires']+120 < now and not self._phone_native_pending(state):
+                state['previousImage']=None
+                self._clear_phone_roi(state,close=True)
+                self._clear_face_parent(state)
                 self.states.pop(key, None)
         key = grant['session']
         state = self.states.get(key)
@@ -113,7 +170,7 @@ class RealtimeFrames:
             # 已排空的关闭票据只保留重放拒绝标记，不能占掉8个实时租约名额。
             # 总缓存仍有硬上限；native尚未排空的关闭记录继续占实时名额。
             live=sum(not row['closed'] or any(task is not None and not task.done()
-                     for task in (row['future'],row['auxTask'],row['identityTask']))
+                     for task in (row['future'],row['auxTask'],row['identityTask'],row.get('phoneNativeFuture'),row.get('phoneNativeTask')))
                      for row in self.states.values())
             need(live < MAX_RECORDS and len(self.states) < MAX_RECORDS+MAX_CLOSED_RECORDS,
                  429, 'RealtimeSessionCapacity')
@@ -121,11 +178,16 @@ class RealtimeFrames:
                      'identity':grant.get('identity',False),'owner':grant.get('owner'),
                      'expires': grant['sessionExpiresAtMs']/1000, 'closed': False,
                      'sequence': 0, 'generation': 0, 'time': -1, 'wall': -math.inf,
-                     'frames': 0, 'body': None, 'face': None, 'future': None,
+                     'frames': 0, 'body': None, 'face': None, 'faceParent': None, 'future': None,
                      'width': 0, 'height': 0, 'digest': None, 'result': None, 'lastStart': -math.inf,
                      'auxTask':None,'auxResult':None,'auxAt':-math.inf,
                      'identityTask':None,'identityResult':None,'identityAt':-math.inf,
-                     'phoneAt':-math.inf,'phoneResult':None,'discoveryIndex':0}
+                     'phoneAt':-math.inf,'phoneResult':None,'discoveryIndex':0,'previousImage':None,'phoneROI':None,
+                     'phoneNativeFuture':None,'phoneNativeTask':None,
+                     'phoneSResult':None,'phoneReviewEpoch':0}
+            if source_profile(getattr(self.people,'algorithm',None)):
+                scheduler=AsyncSourcePhoneROI if self._uses_async_phone() else SourcePhoneROI
+                state['phoneROI']=scheduler({k:grant[k] for k in ('tenant','actor','session','source')})
             self.states[key] = state
         if state:
             need(state['actor'] == grant['actor'] and state['source'] == grant['source']
@@ -134,15 +196,36 @@ class RealtimeFrames:
         return state
 
     @staticmethod
-    def _tracker(kind='body'):
-        if kind not in ('body','face'):raise ValueError('Realtime tracker kind invalid')
+    def _clear_face_parent(state):
+        value=state.get('faceParent')
+        if value is not None:value.close()
+        state['faceParent']=None
+
+    @staticmethod
+    def _clear_phone_roi(state, *, close=False):
+        value=state.get('phoneROI')
+        if isinstance(value, AsyncSourcePhoneROI):
+            # A seek or reset can keep the same generation. Invalidate pending review
+            # publication without releasing a native or external behavior slot early.
+            state['phoneReviewEpoch'] += 1
+            state['phoneSResult'] = None
+            state['phoneResult'] = None
+        if value is not None:
+            value.close() if close else value.clear()
+
+    @staticmethod
+    def _tracker(kind='body', *, score_fusion=True, weak_size_floor=False):
+        if (kind not in ('body','face') or type(score_fusion) is not bool or type(weak_size_floor) is not bool
+                or kind=='face' and (not score_fusion or weak_size_floor) or weak_size_floor and score_fusion):
+            raise ValueError('Realtime tracker kind or association policy invalid')
         return BYTETracker(SimpleNamespace(track_thresh=.5, match_thresh=.8,
                            weak_match_thresh=.7 if kind=='body' else .5,
                            weak_relaxed_min_score=.2 if kind=='body' else 0,
-                           track_buffer=30, mot20=False), frame_rate=5)
+                           track_buffer=30, mot20=not score_fusion, weak_size_floor=weak_size_floor), frame_rate=5)
 
     @staticmethod
-    def _rows(tracker, detections, width, height, session, kind):
+    def _rows(tracker, detections, width, height, session, kind, *, body_y_scale=1., new_track_eligible=None):
+        scale=validate_body_y_scale(body_y_scale)
         # 低检测帧率下，快走目标可能一帧移动一个身宽。仅关联搜索框扩宽；输出仍是
         # 本次真实检测的原框，不把搜索窗/预测/已丢失轨迹画成人，也不增加统计。
         original=np.asarray([[p['box']['x']*width,p['box']['y']*height,
@@ -151,13 +234,16 @@ class RealtimeFrames:
         values=original.copy()
         if kind=='body' and len(values):
             half=(values[:,2]-values[:,0])*.5;values[:,0]-=half;values[:,2]+=half
+            half_y=(values[:,3]-values[:,1])*(scale-1)/2;values[:,1]-=half_y;values[:,3]+=half_y
         elif kind=='face' and len(values):
             # 小脸一帧可移动接近自身宽度。只扩大关联搜索窗，输出仍还原原始脸检测，
             # 不延长丢失轨迹的显示，也不把搜索区当脸或用于身份模板。
             horizontal=(values[:,2]-values[:,0])*.25;vertical=(values[:,3]-values[:,1])*.25
             values[:,0]-=horizontal;values[:,2]+=horizontal
             values[:,1]-=vertical;values[:,3]+=vertical
-        tracks = tracker.update(values, (height, width), (height, width))
+        # 掩码与原始candidate索引对齐，只限制新轨激活；不改分数、搜索框或既有轨迹的关联资格。
+        tracks = (tracker.update(values, (height, width), (height, width)) if new_track_eligible is None
+                  else tracker.update(values, (height, width), (height, width), new_track_eligible=new_track_eligible))
         # 已有真实强检测不等于确认了稳定身份。立即显示本帧新目标，不能因两帧确认
         # 的IoU门而让快走者直到站定才出框；ID/行为仍只作Candidate。
         tracks=[track for track in tracker.tracked_stracks if track.frame_id==tracker.frame_id]
@@ -165,8 +251,12 @@ class RealtimeFrames:
         tracker.removed_stracks = tracker.removed_stracks[-64:]
         rows = []
         for track in tracks:
+            display_box=None
             x1,y1,w,h=track.last_detection_tlwh.copy()
-            if kind=='body':x1+=w*.25;w*=.5
+            if kind=='body' and scale==1.:x1+=w*.25;w*=.5
+            elif kind=='body':
+                display_box=decode_body_box((x1,y1,w,h),width,height,y_scale=scale)
+                if display_box is None:continue
             elif kind=='face':x1+=w/6;y1+=h/6;w/=1.5;h/=1.5
             x2,y2=x1+w,y1+h
             track.is_activated=True
@@ -175,13 +265,20 @@ class RealtimeFrames:
             if x2 <= x1 or y2 <= y1:
                 continue
             rows.append({'id': hashlib.sha256((session+':'+kind+':'+str(track.track_id)).encode()).hexdigest()[:20],
-                         'box': {'x':float(x1),'y':float(y1),'w':float(x2-x1),'h':float(y2-y1)},
+                         'box': display_box if display_box is not None else {'x':float(x1),'y':float(y1),'w':float(x2-x1),'h':float(y2-y1)},
                          'score':float(track.score), 'evidenceKind': 'Detection' if track.tracklet_len == 0 else 'AssociatedDetection'})
         # 专项复核每次6人的算力预算不应截断真实检测人数；展示仍有30目标硬上限。
         return sorted(rows, key=lambda row: row['score'], reverse=True)[:30]
 
     def _infer(self, state, raw, meta, grant):
         started = self.monotonic()
+        self._completed_pixels=None
+        fov_profile=source_profile(getattr(self.people,'algorithm',None))
+        profile_artifacts=artifacts_for(getattr(self.people,'algorithm',None))
+        if fov_profile:
+            need(getattr(self.people,'model_artifacts',None)==profile_artifacts
+                 and self.people.sha256==primary_for(self.people.algorithm),502,'RealtimeModelArtifactsInvalid')
+            need(getattr(self.people,'body_search_y_scale',None)==1.5,502,'RealtimeBodyAssociationInvalid')
         try:
             with Image.open(BytesIO(raw)) as probe:
                 width, height = probe.size
@@ -207,16 +304,37 @@ class RealtimeFrames:
                  or gap <= 0 or gap > 3 or self.monotonic()-state['wall'] > 3
                  )
         if reset:
-            state['body'], state['face'] = self._tracker(), self._tracker('face')
+            self._clear_face_parent(state)
+            # New Rect profile explicitly selects geometry-only body association. This changes the
+            # effective first-stage gate; legacy832/Nano and every face tracker keep score fusion.
+            geometry_body=(getattr(self.people,'algorithm',None) in {RECT_ALGORITHM,HARDPOS_RECT_ALGORITHM}
+                and getattr(self.people,'sha256',None)==RECT_GLOBAL_SHA
+                and getattr(self.people,'rect_policy_opt_in',False) is True
+                and getattr(self.people,'body_score_fusion',True) is False)
+            # 仅精确Hard07当前弱关联启用备用尺寸；数值门不改，但这确实改变有效关联几何。
+            weak_size_floor=(geometry_body and getattr(self.people,'algorithm',None)==HARDPOS_RECT_ALGORITHM
+                and getattr(self.people,'model_artifacts',None)==artifacts_for(HARDPOS_RECT_ALGORITHM))
+            state['body'], state['face'] = self._tracker(score_fusion=not geometry_body,weak_size_floor=weak_size_floor), self._tracker('face')
+            state['faceParent']=BodyRelativeFaces(
+                lambda:self._tracker('face'),
+                lambda tracker,rows,w,h,session:self._rows(tracker,rows,w,h,session,'face'),
+                global_tracker=state['face'])
+        previous_image=state['previousImage'] if fov_profile and not reset and usable else None
+        if reset or not usable:
+            state['previousImage']=None
+            self._clear_phone_roi(state)
         if source_reset:
             # 慢采样只重建运动关联，不能把全画面扫描永远重置到第一块而漏掉其它位置。
             state['discoveryIndex']=0
         previous=[]
         if usable and hasattr(self.people,'track_objects'):
-            for track in (state['body'].tracked_stracks+state['body'].lost_stracks)[:30]:
-                x1,y1,x2,y2=track.tlbr
-                center=(x1+x2)/2;half=(x2-x1)/4;x1,x2=center-half,center+half
-                previous.append({'x':float(x1/width),'y':float(y1/height),'w':float((x2-x1)/width),'h':float((y2-y1)/height)})
+            if fov_profile:
+                previous=tracker_priors(state['body'],width,height,width,height,body_y_scale=self.people.body_search_y_scale)
+            else:
+                for track in (state['body'].tracked_stracks+state['body'].lost_stracks)[:30]:
+                    x1,y1,x2,y2=track.tlbr
+                    center=(x1+x2)/2;half=(x2-x1)/4;x1,x2=center-half,center+half
+                    previous.append({'x':float(x1/width),'y':float(y1/height),'w':float((x2-x1)/width),'h':float((y2-y1)/height)})
         # 身体定位使用固定1280预算；人脸/头盔继续读取原始1080像素。
         # 模型输出为归一化框，关联和回传仍在原图坐标系，不能二次缩放。
         body_image=image
@@ -225,18 +343,31 @@ class RealtimeFrames:
             body_image=cv2.resize(image,(round(width*scale),round(height*scale)),interpolation=cv2.INTER_AREA)
         if usable and getattr(self.people,'supports_discovery',False):
             # 每会话独立轮转全画面发现，不能让共享检测器把不同客户固定在不同象限。
-            objects=self.people.track_objects(body_image,previous,discovery_index=state['discoveryIndex'])
+            if fov_profile:
+                objects=self.people.track_objects(body_image,previous,discovery_index=state['discoveryIndex'],
+                                                 source_image=image,previous_image=previous_image)
+            else:
+                objects=self.people.track_objects(body_image,previous,discovery_index=state['discoveryIndex'])
             cursor=objects.get('nextDiscoveryIndex')
-            need(type(cursor) is int and 0<=cursor<8,502,'RealtimeDiscoveryInvalid')
+            if fov_profile:
+                try:valid_cursor=self.people.validate_discovery_cursor(cursor,width,height)
+                except (ValueError,TypeError):valid_cursor=False
+                need(valid_cursor is True,502,'RealtimeDiscoveryInvalid')
+            else:need(type(cursor) is int and 0<=cursor<8,502,'RealtimeDiscoveryInvalid')
             state['discoveryIndex']=cursor
         else:
             objects = (self.people.track_objects(body_image,previous) if hasattr(self.people,'track_objects')
                        else self.people.objects(body_image, track_candidates=True)) if usable else {'people': [],'trackCandidates': [],'phones': []}
-        people_rows = self._rows(state['body'], objects['trackCandidates'], width, height, grant['session'], 'body')
+        seed_mask=([row.get('seedEligible') for row in objects['trackCandidates']]
+                   if getattr(self.people,'requires_seed_eligibility',False) else None)
+        people_rows = self._rows(state['body'], objects['trackCandidates'], width, height, grant['session'], 'body',
+                                 body_y_scale=self.people.body_search_y_scale if fov_profile else 1.,new_track_eligible=seed_mask)
+        if fov_profile:attach_roi_hints(state['body'],objects,width,height,width,height,body_y_scale=self.people.body_search_y_scale)
         faces = (self.faces_with_people(image,people_rows,meta['sequence']) if self.faces_with_people is not None
                  else self.faces(image) if self.faces else []) if usable else []
-        face_rows = self._rows(state['face'], faces, width, height, grant['session'], 'face')
+        face_rows = state['faceParent'].update(faces,people_rows,width,height,grant['session'],meta['time'])
         if not usable:
+            self._clear_face_parent(state)
             state['body'], state['face'] = None, None
             people_rows, face_rows = [], []
         for person in people_rows:
@@ -246,26 +377,116 @@ class RealtimeFrames:
                     and box['x']<=phone['box']['x'] and box['y']<=phone['box']['y']
                     and phone['box']['x']+phone['box']['w']<=box['x']+box['w'] and phone['box']['y']+phone['box']['h']<=box['y']+box['h']]
             if phones:person['phoneCandidate']={'state':'PhoneVisible','score':max(p['score'] for p in phones),'sourceTime':meta['time']}
-        return {'protocol':PROTOCOL, 'session':grant['session'], 'source':grant['source'],
+        phone_evidence=objects['phones'][:6]
+        if fov_profile and usable:
+            binding={**{k:grant[k] for k in ('tenant','actor','session','source')},
+                     **meta,'width':width,'height':height}
+            scheduler=state.get('phoneROI')
+            # Legacy profiles retain synchronous 30-second S. HP07 defers S until acceptance.
+            # 超过1秒则把余下原1.5秒deadline留给主结果，不在同帧追加旁路；不是硬抢占NN。
+            roi=(scheduler.offer(image,people_rows,getattr(self.people,'fallback',None),binding,
+                 body_binding=dict(binding),raw=raw,now=self.monotonic(),profile=self.people.algorithm,
+                 allow_inference=self.monotonic()-started<=1.) if scheduler is not None
+                 and self.people.algorithm!=HARDPOS_RECT_ALGORITHM else None)
+            projection=project_current_phone_evidence(people_rows,{'binding':binding,'phones':objects['phones']},roi,binding)
+            people_rows,phone_evidence=projection['people'],projection['phoneEvidence']
+            if self.people.algorithm==HARDPOS_RECT_ALGORITHM:
+                # S evidence is delivered only as an original-PTS review, never on later people.
+                for person in people_rows:person.pop('phoneCandidate',None)
+                phone_evidence=[]
+        if fov_profile and usable:
+            need(image.nbytes<=MAX_PREVIOUS_IMAGE_BYTES,502,'RealtimePreviousImageBudget')
+            # This private single-worker slot is never placed into packet/state result/logs.
+            # Close marks the state before awaiting native; only the async owner may retain it.
+            self._completed_pixels=image
+        packet={'protocol':PROTOCOL, 'session':grant['session'], 'source':grant['source'],
                 'generation':meta['generation'], 'sequence':meta['sequence'], 'sourceTime':meta['time'],
                 'imageSha256':meta['imageSha256'], 'width':width, 'height':height, 'valid':usable,
                 'people':people_rows, 'faces':face_rows, 'personCountKnown':False,
                 'algorithm':getattr(self.people,'algorithm',ALGORITHM),'model':self.people.model,'modelSha256':self.people.sha256,
                 'elapsedMs':round((self.monotonic()-started)*1000,3), 'assurance':'Candidate',
-                'accuracyValidated':False,'formalBehaviorCount':0,'reset':reset,'phoneEvidence':objects['phones'][:6]}
+                'accuracyValidated':False,'formalBehaviorCount':0,'reset':reset,'phoneEvidence':phone_evidence}
+        if fov_profile:packet['modelArtifacts']=dict(profile_artifacts)
+        return packet
 
-    def _offer_phone(self,state,value,raw):
+    def _offer_native_phone(self,state,value,raw,image,grant,*,allow_inference):
+        if not self._uses_async_phone():return
+        scheduler=state.get('phoneROI')
+        if not isinstance(scheduler,AsyncSourcePhoneROI):return
+        binding={**{k:grant[k] for k in ('tenant','actor','session','source')},
+                 'generation':value['generation'],'sequence':value['sequence'],'time':value['sourceTime'],
+                 'width':value['width'],'height':value['height'],'imageSha256':value['imageSha256']}
+        now=self.monotonic()
+        # Always observe accepted frames, including invalid, cooldown and node-busy frames.
+        if scheduler.observe(binding,now=now) is not None:return
+        if (self.closed or state['closed'] or not value['valid'] or image is None
+                or self.phone_native_future is not None and not self.phone_native_future.done()
+                or self.phone_native_task is not None and not self.phone_native_task.done()):return
+        if self.phone_native_pool is None:self._enable_async_phone()
+        token,rejected=scheduler.reserve(value['people'],binding,now=now,
+                                       profile=self.people.algorithm,allow_inference=allow_inference)
+        if token is None:return
+        review_epoch=state['phoneReviewEpoch']
+        try:
+            # At most one 512KiB immutable JPEG, 30 current rows and one 1920x1080 image.
+            # Copy only an admitted snapshot; the S worker independently decodes and compares it.
+            snapshot=image.copy();snapshot.setflags(write=False)
+            job=_PhoneROIJob(_readonly_metadata(binding),_readonly_metadata(token['people']),raw,snapshot,
+                             scheduler,token,self.people.fallback)
+            future=self.phone_native_pool.submit(self._run_phone_roi,job)
+        except Exception:
+            scheduler.cancel_reservation(token)
+            return
+        self.phone_native_future=state['phoneNativeFuture']=future
+        async def complete():
+            wrapped=asyncio.wrap_future(future)
+            cancelled=False
+            try:
+                while not future.done():
+                    try:await asyncio.shield(wrapped)
+                    except asyncio.CancelledError:cancelled=True
+                roi=future.result()
+                if (cancelled or self.closed or state['closed'] or state['generation']!=binding['generation']
+                        or state['phoneReviewEpoch']!=review_epoch
+                        or self.clock()>=min(state['expires'],grant['expiresAtMs']/1000)
+                        or roi.get('binding')!=binding):return
+                projected=project_current_phone_evidence(token['people'],{},roi,binding)
+                selected=roi.get('selectedPersonId')
+                if selected:
+                    state['phoneSResult']={'status':'Unknown','reason':roi.get('reason','NoEligiblePhoneDetection'),
+                        'sourceTime':binding['time'],'generation':binding['generation'],'id':selected,
+                        '_epoch':review_epoch}
+                # Private value is bound to the sampled original PTS/JPEG. No result/people mutation.
+                private={**value,'people':projected['people'],'phoneEvidence':projected['phoneEvidence']}
+                self._offer_phone(state,private,raw,review_epoch=review_epoch)
+            finally:
+                # Cancellation is never proof that native stopped; this branch runs after actual done.
+                if future.done() and self.phone_native_future is future:self.phone_native_future=None
+                if future.done() and state.get('phoneNativeFuture') is future:state['phoneNativeFuture']=None
+        task=asyncio.create_task(complete(),name='vision-realtime-phone-s-complete')
+        self.phone_native_task=state['phoneNativeTask']=task
+
+    def _run_phone_roi(self,job):
+        # A wrapper can bind this original job to thread-local NN observations. It must call
+        # this original function, preserving JPEG decode/pixel checks and actual native work.
+        return job.scheduler.run(job.reservation,job.pixels,job.detector,raw=job.raw,monotonic=self.monotonic)
+
+    def _offer_phone(self,state,value,raw,*,review_epoch=None):
         if (self.phone is None or state['closed'] or self.monotonic()-state['phoneAt']<30
-                or self.phone_task and not self.phone_task.done()):return
+                or self.phone_task and not self.phone_task.done()
+                or review_epoch is not None and state['phoneReviewEpoch']!=review_epoch):return
         person=next((row for row in value['people'] if row['score']>=.5 and row.get('phoneCandidate')),None)
         if person is None:return
         state['phoneAt']=self.monotonic()
-        state['phoneResult']={'status':'Running','sourceTime':value['sourceTime'],'generation':value['generation'],'id':person['id']}
+        original={'sourceTime':value['sourceTime'],'generation':value['generation'],'id':person['id']}
+        if review_epoch is not None:original['_epoch']=review_epoch
+        state['phoneResult']={'status':'Running',**original}
         async def review():
             try:result=await self.phone(raw,person,value['phoneEvidence'])
             except Exception:result={'status':'Unknown','reason':'ProviderUnavailable'}
-            if not self.closed and not state['closed'] and state['generation']==value['generation']:
-                state['phoneResult']={**state['phoneResult'],**result}
+            if (not self.closed and not state['closed'] and state['generation']==value['generation']
+                    and (review_epoch is None or state['phoneReviewEpoch']==review_epoch)):
+                state['phoneResult']={**result,**original}
         # 外部行为任务独立于本地原生定位槽。全节点只留一个任务，无队列；换源撤销输出，
         # 即使旧复核尚未返回也不暂停主视频，新输入不能再启动第二个外部模型任务。
         self.phone_task=asyncio.create_task(review(),name='vision-realtime-phone-review')
@@ -367,6 +588,7 @@ class RealtimeFrames:
             future = asyncio.get_running_loop().run_in_executor(self.pool,self._infer,state,raw,meta,grant)
             state['future'] = future
             cancelled = False
+            succeeded = False
             try:
                 # 请求取消不能释放仍在运行的 ONNX 槽，始终等实际 native 完成。
                 while not future.done():
@@ -375,48 +597,81 @@ class RealtimeFrames:
                     except asyncio.CancelledError:
                         cancelled = True
                 value = future.result()
+                next_pixels=self._completed_pixels
+                self._completed_pixels=None
                 if cancelled:
                     raise asyncio.CancelledError()
                 need(not state['closed'] and self.clock() < min(state['expires'],grant['expiresAtMs']/1000),403,'RealtimeGrantExpired')
                 need(self.monotonic()-now <= 1.5,504,'RealtimeFrameDeadline')
                 state.update(generation=meta['generation'],time=meta['time'],width=value['width'],height=value['height'],result=value)
+                if source_profile(getattr(self.people,'algorithm',None)):
+                    # No await between the open/grant checks and this state commit.
+                    state['previousImage']=next_pixels if value['valid'] else None
                 self._offer_helmet(state,value,raw)
                 self._offer_identity(state,value,raw,grant,identify)
-                self._offer_phone(state,value,raw)
+                if getattr(self.people,'algorithm',None)==HARDPOS_RECT_ALGORITHM:
+                    self._offer_native_phone(state,value,raw,next_pixels,grant,
+                                             allow_inference=self.monotonic()-now<=1.)
+                else:self._offer_phone(state,value,raw)
                 result=self._attach_helmet(state,json.loads(json.dumps(value)))
                 result=self._attach_identity(state,result,grant)
+                async_phone=self._uses_async_phone()
                 phone=state['phoneResult']
+                if async_phone:
+                    # A same-epoch 1B result owns the review display. S never replaces it,
+                    # and a historical review must not become a current person-row behavior.
+                    phone=next((review for review in (phone,state['phoneSResult']) if review
+                                and review['generation']==value['generation']
+                                and review.get('_epoch')==state['phoneReviewEpoch']
+                                and review['sourceTime']<=value['sourceTime']),None)
                 if phone and phone['generation']==value['generation']:
-                    result['phoneReview']=dict(phone)
-                    if 0<=value['sourceTime']-phone['sourceTime']<=2.5:
+                    result['phoneReview']={key:val for key,val in phone.items() if key!='_epoch'}
+                    if not async_phone and 0<=value['sourceTime']-phone['sourceTime']<=2.5:
                         for row in result['people']:
                             if row['id']==phone['id']:
                                 for key in ('phoneUse','photographing'):
                                     if type(phone.get(key)) is bool:row[key]=phone[key]
                 result.pop('phoneEvidence',None)
                 state['result']=result
-                return json.loads(json.dumps(result))
+                packet=json.loads(json.dumps(result))
+                succeeded=True
+                return packet
             finally:
+                self._completed_pixels=None
+                if not succeeded or state['closed'] or self.closed:
+                    state['previousImage']=None
+                    self._clear_phone_roi(state,close=state['closed'] or self.closed)
                 state['wall'] = self.monotonic()
                 state['future'] = None
                 self.active = None
                 if state['closed']:
+                    self._clear_face_parent(state)
                     state['body'],state['face'],state['result'] = None,None,None
 
     async def close_session(self, grant):
         state = self._state(grant, create=True)
         state['closed'] = True
-        pending=[x for x in (state['future'],state['auxTask'],state['identityTask']) if x is not None and not x.done()]
+        state['previousImage']=None
+        self._clear_phone_roi(state,close=True)
+        pending=[x for x in (state['future'],state['auxTask'],state['identityTask'],state['phoneNativeTask']) if x is not None and not x.done()]
+        native=state['phoneNativeFuture']
+        if native is not None and not native.done():pending.append(asyncio.wrap_future(native))
         if pending:
             try:
                 await asyncio.wait_for(asyncio.shield(asyncio.gather(*pending,return_exceptions=True)),2)
             except (asyncio.TimeoutError, Exception):
                 pass
-        drained = all(x.done() for x in pending)
+        drained = all(x.done() for x in pending) and (native is None or native.done())
         if drained:
+            state['previousImage']=None
+            if self.active==grant['session']:self._completed_pixels=None
+            self._clear_face_parent(state)
             state['body'],state['face'],state['result'] = None,None,None
             state['future'],state['auxTask'],state['identityTask']=None,None,None
             state['auxResult'],state['identityResult'],state['phoneResult']=None,None,None
+            state['phoneSResult']=None
+            state['phoneROI']=None
+            state['phoneNativeFuture']=state['phoneNativeTask']=None
         return {'closed':True,'nativeDrained':drained,'session':grant['session'],
                 'externalBehaviorDrained':not self.phone_task or self.phone_task.done()}
 
@@ -428,20 +683,44 @@ class RealtimeFrames:
                     now = self.monotonic()
                     for state in self.states.values():
                         if now-state['wall'] > 3:
+                            self._clear_face_parent(state)
                             state['body'],state['face'],state['result'] = None,None,None
+                            state['previousImage']=None
+                            self._clear_phone_roi(state)
                     for key,state in list(self.states.items()):
-                        if self.clock() > state['expires']+120:
+                        if self.clock() > state['expires']+120 and not self._phone_native_pending(state):
+                            state['previousImage']=None
+                            self._clear_phone_roi(state,close=True)
+                            self._clear_face_parent(state)
                             self.states.pop(key,None)
         self.reaper = asyncio.create_task(reap(), name='vision-realtime-reap')
 
     async def close(self):
         self.closed = True
+        for state in self.states.values():
+            state['closed']=True
+            self._clear_phone_roi(state,close=True)
         if self.reaper:
             self.reaper.cancel()
             await asyncio.gather(self.reaper,return_exceptions=True)
         async with self.lock:
+            # Preserve real native draining even if its completion Task was cancelled externally.
+            native=self.phone_native_future
+            if native is not None:
+                wrapped=asyncio.wrap_future(native)
+                while not native.done():
+                    try:await asyncio.shield(wrapped)
+                    except asyncio.CancelledError:pass
+            if self.phone_native_task:await asyncio.gather(self.phone_native_task,return_exceptions=True)
+            self.phone_native_future=self.phone_native_task=None
             tasks=[s[key] for s in self.states.values() for key in ('auxTask','identityTask') if s[key] and not s[key].done()]
             if tasks:await asyncio.gather(*tasks,return_exceptions=True)
             if self.phone_task:await asyncio.gather(self.phone_task,return_exceptions=True)
+            self._completed_pixels=None
+            for state in self.states.values():
+                state['previousImage']=None
+                self._clear_phone_roi(state,close=True)
+            for state in self.states.values():self._clear_face_parent(state)
             self.states.clear()
         self.pool.shutdown(wait=True,cancel_futures=True)
+        if self.phone_native_pool:self.phone_native_pool.shutdown(wait=True,cancel_futures=True)

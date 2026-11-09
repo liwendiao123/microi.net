@@ -1,0 +1,2383 @@
+{
+  "schema": "RealtimeDisplayExpiryObservedV1122/1",
+  "originProofs": [
+    {
+      "relativeEvidenceDirectory": "browser-nn-fresh",
+      "sha256": "9516de2b9242894dd11202b13cc3614b51a232a5ef1b1414a249e65476472344",
+      "rawPassed": false
+    },
+    {
+      "relativeEvidenceDirectory": "browser-face-ppe",
+      "sha256": "e17a6831419057a70d3e1e8c6f642b0dc71c04cb763a5d5111c5f4d8d46fd2c1",
+      "rawPassed": false
+    }
+  ],
+  "observedExpirySamples": [
+    {
+      "origin": "browser-nn-fresh",
+      "sourceObservedTime": 11.8295,
+      "sourceAgeObservedSeconds": 1.001199999999999,
+      "receiveAgeObservedMs": 517.2000000029802,
+      "observedWallMs": 4614,
+      "observedBodyCount": 5,
+      "observedFaceCount": 0,
+      "packet": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 4,
+        "sourceTime": 10.8283,
+        "imageSha256": "7cf3aa8c4ef4cacb2484644af6f605eec14d31194cb13e58247f04838fa5347e",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "2606dcf88d8dcab83537",
+            "box": {
+              "x": 0.739992880821228,
+              "y": 0.1392019342493128,
+              "w": 0.012836906313896113,
+              "h": 0.055755541059705954
+            },
+            "score": 0.8761846423149109,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "6de54134205789ac3e35",
+            "box": {
+              "x": 0.756536356608073,
+              "y": 0.14407207347728587,
+              "w": 0.0175468484560648,
+              "h": 0.07073021641484015
+            },
+            "score": 0.8094963431358337,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.1667784055074056,
+              "y": 0.5500247531467014,
+              "w": 0.06854989528656005,
+              "h": 0.14563502558955443
+            },
+            "score": 0.6777057647705078,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5049518585205078,
+              "y": 0.3693253411187066,
+              "w": 0.03477077881495161,
+              "h": 0.1790384221959997
+            },
+            "score": 0.46514949202537537,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "7346e75450e840433bfb",
+            "box": {
+              "x": 0.0838685671488444,
+              "y": 0.1649348082365813,
+              "w": 0.025509444872538256,
+              "h": 0.09382387090612343
+            },
+            "score": 0.4341217875480652,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 364.162,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        }
+      },
+      "previousPacket": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 3,
+        "sourceTime": 10.3712,
+        "imageSha256": "24dd78ba1848e78cbe5fef9500bb059b291426e721a7fd505147665815f5d3aa",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5024346033732097,
+              "y": 0.3617976435908565,
+              "w": 0.0329750716686249,
+              "h": 0.18785024572301795
+            },
+            "score": 0.8421178460121155,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.1668094793955485,
+              "y": 0.5482796563042535,
+              "w": 0.06844454606374106,
+              "h": 0.14699998078522858
+            },
+            "score": 0.697564959526062,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "7346e75450e840433bfb",
+            "box": {
+              "x": 0.0855459451675415,
+              "y": 0.1652865657099971,
+              "w": 0.023370118935902906,
+              "h": 0.0932207884611907
+            },
+            "score": 0.6357132196426392,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 356.647,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": true,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        }
+      },
+      "description": "Observed old DOM failure preserved. Replay models last projector read16/33ms before the recorded observation; it does not assert actual historic rAF timestamp."
+    },
+    {
+      "origin": "browser-nn-fresh",
+      "sourceObservedTime": 13.3838,
+      "sourceAgeObservedSeconds": 1.0132000000000012,
+      "receiveAgeObservedMs": 413.19999999552965,
+      "observedWallMs": 6168.19999999553,
+      "observedBodyCount": 4,
+      "observedFaceCount": 0,
+      "packet": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 7,
+        "sourceTime": 12.3706,
+        "imageSha256": "8f868d1fdd074a2f7494ec53e31679ead90e94909ea493d900db1333d66905ff",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "2606dcf88d8dcab83537",
+            "box": {
+              "x": 0.7520268996556599,
+              "y": 0.13859484637225117,
+              "w": 0.015233685572942135,
+              "h": 0.06766850506817851
+            },
+            "score": 0.8740021586418152,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5010730107625325,
+              "y": 0.35815497504340277,
+              "w": 0.035121917724609375,
+              "h": 0.18617908336498123
+            },
+            "score": 0.8458665013313293,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7479293346405029,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.16744200388590494,
+              "y": 0.5481130529333044,
+              "w": 0.06403751373291017,
+              "h": 0.14118576049804688
+            },
+            "score": 0.7286749482154846,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7688091397285461,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "6de54134205789ac3e35",
+            "box": {
+              "x": 0.7960647583007813,
+              "y": 0.14687420880353008,
+              "w": 0.017090562979380275,
+              "h": 0.07310273205792464
+            },
+            "score": 0.35189205408096313,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 465.818,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 11.3137,
+          "imageSha256": "c7f531f59fdf8c0ed28806c9c4766dea1248790a1dd082b1d26a1e321a83c90d",
+          "status": "Candidate"
+        }
+      },
+      "previousPacket": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 6,
+        "sourceTime": 11.9168,
+        "imageSha256": "8aef3b5424a2ab90de7b98db748722bc2b271144100bf60dd6a3cfdcabef6486",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "6de54134205789ac3e35",
+            "box": {
+              "x": 0.7845790942509969,
+              "y": 0.14368441546404803,
+              "w": 0.017000325520833304,
+              "h": 0.06827368559660735
+            },
+            "score": 0.8621897101402283,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "2606dcf88d8dcab83537",
+            "box": {
+              "x": 0.7506171067555746,
+              "y": 0.14124216150354457,
+              "w": 0.014734276135762503,
+              "h": 0.06022540904857493
+            },
+            "score": 0.8605812788009644,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5013823509216309,
+              "y": 0.3582902131257234,
+              "w": 0.0336181163787842,
+              "h": 0.1843007688169126
+            },
+            "score": 0.8531157374382019,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7479293346405029,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.16675055821736653,
+              "y": 0.547544578269676,
+              "w": 0.06850149631500244,
+              "h": 0.14823300396954564
+            },
+            "score": 0.6714105606079102,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7688091397285461,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 338.528,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 11.3137,
+          "imageSha256": "c7f531f59fdf8c0ed28806c9c4766dea1248790a1dd082b1d26a1e321a83c90d",
+          "status": "Candidate"
+        }
+      },
+      "description": "Observed old DOM failure preserved. Replay models last projector read16/33ms before the recorded observation; it does not assert actual historic rAF timestamp."
+    },
+    {
+      "origin": "browser-nn-fresh",
+      "sourceObservedTime": 13.9869,
+      "sourceAgeObservedSeconds": 1.0153999999999996,
+      "receiveAgeObservedMs": 506.29999999701977,
+      "observedWallMs": 6771.39999999851,
+      "observedBodyCount": 3,
+      "observedFaceCount": 0,
+      "packet": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 8,
+        "sourceTime": 12.9715,
+        "imageSha256": "7d74fff8f38780b5f40ffeb330130ff62dade31ac1433fdb43d28f0be8ab6b92",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "2606dcf88d8dcab83537",
+            "box": {
+              "x": 0.7548215786616007,
+              "y": 0.13839437696668838,
+              "w": 0.016338431835174583,
+              "h": 0.06586923246030452
+            },
+            "score": 0.8857252597808838,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5020279248555501,
+              "y": 0.35866721824363423,
+              "w": 0.03423475424448652,
+              "h": 0.18562647501627605
+            },
+            "score": 0.8440999388694763,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7479293346405029,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.16788843472798665,
+              "y": 0.5489658496997974,
+              "w": 0.0614701509475708,
+              "h": 0.13827340867784288
+            },
+            "score": 0.7702991366386414,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7688091397285461,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 383.032,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 11.3137,
+          "imageSha256": "c7f531f59fdf8c0ed28806c9c4766dea1248790a1dd082b1d26a1e321a83c90d",
+          "status": "Candidate"
+        }
+      },
+      "previousPacket": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "950ac49c94dc42409634c5626d8f50c4",
+        "source": "6f9e8d041445163bba6e9ac329896db3",
+        "generation": 4,
+        "sequence": 7,
+        "sourceTime": 12.3706,
+        "imageSha256": "8f868d1fdd074a2f7494ec53e31679ead90e94909ea493d900db1333d66905ff",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "2606dcf88d8dcab83537",
+            "box": {
+              "x": 0.7520268996556599,
+              "y": 0.13859484637225117,
+              "w": 0.015233685572942135,
+              "h": 0.06766850506817851
+            },
+            "score": 0.8740021586418152,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "ac016f4e47b0462f81e9",
+            "box": {
+              "x": 0.5010730107625325,
+              "y": 0.35815497504340277,
+              "w": 0.035121917724609375,
+              "h": 0.18617908336498123
+            },
+            "score": 0.8458665013313293,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7479293346405029,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "4ae339b3b7194d1ede61",
+            "box": {
+              "x": 0.16744200388590494,
+              "y": 0.5481130529333044,
+              "w": 0.06403751373291017,
+              "h": 0.14118576049804688
+            },
+            "score": 0.7286749482154846,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.7688091397285461,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 11.3137
+            }
+          },
+          {
+            "id": "6de54134205789ac3e35",
+            "box": {
+              "x": 0.7960647583007813,
+              "y": 0.14687420880353008,
+              "w": 0.017090562979380275,
+              "h": 0.07310273205792464
+            },
+            "score": 0.35189205408096313,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 11.3137
+            }
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 465.818,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 11.3137,
+          "imageSha256": "c7f531f59fdf8c0ed28806c9c4766dea1248790a1dd082b1d26a1e321a83c90d",
+          "status": "Candidate"
+        }
+      },
+      "description": "Observed old DOM failure preserved. Replay models last projector read16/33ms before the recorded observation; it does not assert actual historic rAF timestamp."
+    },
+    {
+      "origin": "browser-face-ppe",
+      "sourceObservedTime": 4.5552,
+      "sourceAgeObservedSeconds": 1.0099,
+      "receiveAgeObservedMs": 456.6000000014901,
+      "observedWallMs": 6258.79999999702,
+      "observedBodyCount": 3,
+      "observedFaceCount": 1,
+      "packet": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "786a13f4a0f1448abded0b6aa6681794",
+        "source": "5542d88b63368a7c6d3fff9d10cf0a25",
+        "generation": 2,
+        "sequence": 6,
+        "sourceTime": 3.5453,
+        "imageSha256": "ef98926c4a2b2bc864f59f081406afe67c656a9864bbfc320219d6d07c14824b",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "c406d2ac31f2eda93c00",
+            "box": {
+              "x": 0.6053367376327514,
+              "y": 0.14537137349446613,
+              "w": 0.014226258794466706,
+              "h": 0.09009443212438514
+            },
+            "score": 0.8620630502700806,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "806f65944da6d2ecbd65",
+            "box": {
+              "x": 0.5486890792846679,
+              "y": 0.6163644861291956,
+              "w": 0.05378635724385583,
+              "h": 0.22277635644983362
+            },
+            "score": 0.8258965015411377,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.8056288361549377,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 2.719
+            }
+          },
+          {
+            "id": "6daed38a17027b2a3119",
+            "box": {
+              "x": 0.16695473988850912,
+              "y": 0.5408204255280671,
+              "w": 0.07449377377827962,
+              "h": 0.15807736714680998
+            },
+            "score": 0.7163171172142029,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "NoHelmet",
+              "score": 0.8033128976821899,
+              "reason": "UniqueHeadAssociation",
+              "sourceTime": 2.719
+            }
+          }
+        ],
+        "faces": [
+          {
+            "id": "085405a78a83428ebd9d",
+            "box": {
+              "x": 0.553522898753484,
+              "y": 0.6360098238344546,
+              "w": 0.014729531606038411,
+              "h": 0.032130901901810255
+            },
+            "score": 0.63117,
+            "evidenceKind": "Detection"
+          }
+        ],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 422.3,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 2.719,
+          "imageSha256": "d14c5b009ab39bf59f0f4d9a2fa479407912e8409ed7cc2c0471f8c4e858eeeb",
+          "status": "Candidate"
+        }
+      },
+      "previousPacket": {
+        "protocol": "VisionRealtimeFrame/1",
+        "session": "786a13f4a0f1448abded0b6aa6681794",
+        "source": "5542d88b63368a7c6d3fff9d10cf0a25",
+        "generation": 2,
+        "sequence": 5,
+        "sourceTime": 2.719,
+        "imageSha256": "d14c5b009ab39bf59f0f4d9a2fa479407912e8409ed7cc2c0471f8c4e858eeeb",
+        "width": 1920,
+        "height": 1080,
+        "valid": true,
+        "people": [
+          {
+            "id": "8778f076ef48c5e4876a",
+            "box": {
+              "x": 0.6314843495686849,
+              "y": 0.15129595156069156,
+              "w": 0.02398323019345594,
+              "h": 0.08859994676378039
+            },
+            "score": 0.8797107934951782,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 0.4793
+            }
+          },
+          {
+            "id": "806f65944da6d2ecbd65",
+            "box": {
+              "x": 0.5316292444864907,
+              "y": 0.6194299768518519,
+              "w": 0.05312522649765028,
+              "h": 0.23130572283709494
+            },
+            "score": 0.8489798307418823,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "0657ea527835abbedbab",
+            "box": {
+              "x": 0.2141961097717285,
+              "y": 0.1652378929985894,
+              "w": 0.015561130642890941,
+              "h": 0.06454044624611185
+            },
+            "score": 0.8382228016853333,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "5d3ae63d817827a54a88",
+            "box": {
+              "x": 0.5602579752604167,
+              "y": 0.08928601300274884,
+              "w": 0.00960742731889086,
+              "h": 0.055146418677435985
+            },
+            "score": 0.7908168435096741,
+            "evidenceKind": "Detection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null
+          },
+          {
+            "id": "d7722d3b576b8a42cecb",
+            "box": {
+              "x": 0.7217087388038635,
+              "y": 0.12122100194295247,
+              "w": 0.0145589619874954,
+              "h": 0.07247145617449725
+            },
+            "score": 0.7637176513671875,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "PersonTooSmall",
+              "sourceTime": 0.4793
+            }
+          },
+          {
+            "id": "6daed38a17027b2a3119",
+            "box": {
+              "x": 0.1672799269358317,
+              "y": 0.5430310284649884,
+              "w": 0.06337327957153319,
+              "h": 0.14706049318666814
+            },
+            "score": 0.7179945707321167,
+            "evidenceKind": "AssociatedDetection",
+            "phoneUse": null,
+            "photographing": null,
+            "helmet": null,
+            "helmetCandidate": {
+              "state": "Unknown",
+              "score": null,
+              "reason": "NoHeadEvidence",
+              "sourceTime": 0.4793
+            }
+          }
+        ],
+        "faces": [],
+        "personCountKnown": false,
+        "algorithm": "FOVTiny1088x640+HardPositiveTiny416-TwoCurrentROI/1",
+        "model": "yolox-tiny-domain80-fov-v1-1088x640-candidate+hardpositive150-exp02-two-current416-ROI;S640-phone-only",
+        "modelSha256": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+        "elapsedMs": 710.335,
+        "assurance": "Candidate",
+        "accuracyValidated": false,
+        "formalBehaviorCount": 0,
+        "reset": false,
+        "modelArtifacts": {
+          "global": "ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77",
+          "refiner": "07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e",
+          "phone": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+        },
+        "helmetReview": {
+          "sourceTime": 0.4793,
+          "imageSha256": "e2bc075eb21416ddf04f3dfa0b116fa72d0bb422bca50e9dc0dc1acbcb3e9357",
+          "status": "Unknown"
+        }
+      },
+      "description": "Observed old DOM failure preserved. Replay models last projector read16/33ms before the recorded observation; it does not assert actual historic rAF timestamp."
+    }
+  ],
+  "readToObservedDelayMs": [
+    16,
+    33
+  ],
+  "scheduleModels": [
+    {
+      "rafIntervalMs": 16,
+      "vueCommitMs": 16
+    },
+    {
+      "rafIntervalMs": 16,
+      "vueCommitMs": 33
+    },
+    {
+      "rafIntervalMs": 33,
+      "vueCommitMs": 16
+    },
+    {
+      "rafIntervalMs": 33,
+      "vueCommitMs": 0
+    }
+  ],
+  "sourceBudgetSeconds": 0.95,
+  "receiveBudgetMs": 750,
+  "acceptanceSourceHardSeconds": 1,
+  "acceptanceReceiveHardMs": 800,
+  "projectionHorizonSecondsUnchanged": 0.65,
+  "combinedSchedulingBoundMs": 50,
+  "knownNotCoveredCombinedDelayMs": 66,
+  "scope": "Pure recorded-packet and bounded render queue regression; no browser/NN acceptance or coverage improvement claim.",
+  "lowLatencyCases": [
+    {
+      "packetIndex": 0,
+      "sourceAgeSeconds": 0.2,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "score": 0.8761846423149109,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "score": 0.8094963431358337,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.16676480940670865,
+            "y": 0.5507883045982209,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "score": 0.6777057647705078,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.16676480940670865,
+            "y": 0.5507883045982209,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5060532609039242,
+            "y": 0.3726190175693082,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "score": 0.46514949202537537,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.5060532609039242,
+            "y": 0.3726190175693082,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "7346e75450e840433bfb",
+          "box": {
+            "x": 0.08313464546050614,
+            "y": 0.16478089991305656,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "score": 0.4341217875480652,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.08313464546050614,
+            "y": 0.16478089991305656,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 10.8283,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 0,
+      "sourceAgeSeconds": 0.65,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "score": 0.8761846423149109,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "score": 0.8094963431358337,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "score": 0.6777057647705078,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "score": 0.46514949202537537,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "7346e75450e840433bfb",
+          "box": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "score": 0.4341217875480652,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 10.8283,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 0,
+      "sourceAgeSeconds": 0.8,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "score": 0.8761846423149109,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "score": 0.8094963431358337,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "score": 0.6777057647705078,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "score": 0.46514949202537537,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "7346e75450e840433bfb",
+          "box": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "score": 0.4341217875480652,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 10.8283,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 0,
+      "sourceAgeSeconds": 0.949,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "score": 0.8761846423149109,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.739992880821228,
+            "y": 0.1392019342493128,
+            "w": 0.012836906313896113,
+            "h": 0.055755541059705954
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "score": 0.8094963431358337,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.756536356608073,
+            "y": 0.14407207347728587,
+            "w": 0.0175468484560648,
+            "h": 0.07073021641484015
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "score": 0.6777057647705078,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.1667342181801405,
+            "y": 0.55250629536414,
+            "w": 0.06854989528656005,
+            "h": 0.14563502558955443
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "score": 0.46514949202537537,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.5085314162666111,
+            "y": 0.38002978958316197,
+            "w": 0.03477077881495161,
+            "h": 0.1790384221959997
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "7346e75450e840433bfb",
+          "box": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "score": 0.4341217875480652,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.08148332166174505,
+            "y": 0.16443460618512587,
+            "w": 0.025509444872538256,
+            "h": 0.09382387090612343
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 10.8283,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 1,
+      "sourceAgeSeconds": 0.2,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.7526482275093775,
+            "y": 0.1374281142738407,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "score": 0.8740021586418152,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.7526482275093775,
+            "y": 0.1374281142738407,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5009366775059885,
+            "y": 0.3580953725390746,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "score": 0.8458665013313293,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7479293346405029,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.5009366775059885,
+            "y": 0.3580953725390746,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.16774673974687382,
+            "y": 0.5483635926704699,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "score": 0.7286749482154846,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7688091397285461,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.16774673974687382,
+            "y": 0.5483635926704699,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.8011267521526033,
+            "y": 0.1482800234088549,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "score": 0.35189205408096313,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.8011267521526033,
+            "y": 0.1482800234088549,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 12.3706,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 1,
+      "sourceAgeSeconds": 0.65,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "score": 0.8740021586418152,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "score": 0.8458665013313293,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7479293346405029,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "score": 0.7286749482154846,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7688091397285461,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "score": 0.35189205408096313,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 12.3706,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 1,
+      "sourceAgeSeconds": 0.8,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "score": 0.8740021586418152,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "score": 0.8458665013313293,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7479293346405029,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "score": 0.7286749482154846,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7688091397285461,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "score": 0.35189205408096313,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 12.3706,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 1,
+      "sourceAgeSeconds": 0.949,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "2606dcf88d8dcab83537",
+          "box": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "score": 0.8740021586418152,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.7540462151802423,
+            "y": 0.13480296705241707,
+            "w": 0.015233685572942135,
+            "h": 0.06766850506817851
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "ac016f4e47b0462f81e9",
+          "box": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "score": 0.8458665013313293,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7479293346405029,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.5006299276787646,
+            "y": 0.3579612669043362,
+            "w": 0.035121917724609375,
+            "h": 0.18617908336498123
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "4ae339b3b7194d1ede61",
+          "box": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "score": 0.7286749482154846,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.7688091397285461,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.16843239543405383,
+            "y": 0.5489273070790921,
+            "w": 0.06403751373291017,
+            "h": 0.14118576049804688
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6de54134205789ac3e35",
+          "box": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "score": 0.35189205408096313,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 11.3137
+          },
+          "displayBox": {
+            "x": 0.8125162383192032,
+            "y": 0.1514431062708358,
+            "w": 0.017090562979380275,
+            "h": 0.07310273205792464
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [],
+      "sourceTime": 12.3706,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 3,
+      "sourceAgeSeconds": 0.2,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "c406d2ac31f2eda93c00",
+          "box": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "score": 0.8620630502700806,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "806f65944da6d2ecbd65",
+          "box": {
+            "x": 0.5528182901761546,
+            "y": 0.6156225060438376,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "score": 0.8258965015411377,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8056288361549377,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.5528182901761546,
+            "y": 0.6156225060438376,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6daed38a17027b2a3119",
+          "box": {
+            "x": 0.16687603069152918,
+            "y": 0.5402853649116031,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "score": 0.7163171172142029,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8033128976821899,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.16687603069152918,
+            "y": 0.5402853649116031,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [
+        {
+          "id": "085405a78a83428ebd9d",
+          "box": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "score": 0.63117,
+          "evidenceKind": "Detection",
+          "displayBox": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "sourceTime": 3.5453,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 3,
+      "sourceAgeSeconds": 0.65,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "c406d2ac31f2eda93c00",
+          "box": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "score": 0.8620630502700806,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "806f65944da6d2ecbd65",
+          "box": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "score": 0.8258965015411377,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8056288361549377,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6daed38a17027b2a3119",
+          "box": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "score": 0.7163171172142029,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8033128976821899,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [
+        {
+          "id": "085405a78a83428ebd9d",
+          "box": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "score": 0.63117,
+          "evidenceKind": "Detection",
+          "displayBox": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "sourceTime": 3.5453,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 3,
+      "sourceAgeSeconds": 0.8,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "c406d2ac31f2eda93c00",
+          "box": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "score": 0.8620630502700806,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "806f65944da6d2ecbd65",
+          "box": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "score": 0.8258965015411377,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8056288361549377,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6daed38a17027b2a3119",
+          "box": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "score": 0.7163171172142029,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8033128976821899,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [
+        {
+          "id": "085405a78a83428ebd9d",
+          "box": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "score": 0.63117,
+          "evidenceKind": "Detection",
+          "displayBox": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "sourceTime": 3.5453,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    },
+    {
+      "packetIndex": 3,
+      "sourceAgeSeconds": 0.949,
+      "receiveAgeMs": 200,
+      "people": [
+        {
+          "id": "c406d2ac31f2eda93c00",
+          "box": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "score": 0.8620630502700806,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "displayBox": {
+            "x": 0.6053367376327514,
+            "y": 0.14537137349446613,
+            "w": 0.014226258794466706,
+            "h": 0.09009443212438514
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "806f65944da6d2ecbd65",
+          "box": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "score": 0.8258965015411377,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8056288361549377,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.5621090146819996,
+            "y": 0.6139530508517823,
+            "w": 0.05378635724385583,
+            "h": 0.22277635644983362
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        },
+        {
+          "id": "6daed38a17027b2a3119",
+          "box": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "score": 0.7163171172142029,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8033128976821899,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 2.719
+          },
+          "displayBox": {
+            "x": 0.16669893499832433,
+            "y": 0.5390814785245588,
+            "w": 0.07449377377827962,
+            "h": 0.15807736714680998
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "faces": [
+        {
+          "id": "085405a78a83428ebd9d",
+          "box": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "score": 0.63117,
+          "evidenceKind": "Detection",
+          "displayBox": {
+            "x": 0.553522898753484,
+            "y": 0.6360098238344546,
+            "w": 0.014729531606038411,
+            "h": 0.032130901901810255
+          },
+          "displayOnly": true,
+          "locationOnly": true,
+          "trackingOnly": true
+        }
+      ],
+      "sourceTime": 3.5453,
+      "description": "Expected rows frozen by unchanged v1122 projector; candidate must preserve all original box/score/flags here."
+    }
+  ]
+}

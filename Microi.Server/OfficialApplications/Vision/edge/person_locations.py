@@ -2,16 +2,40 @@
 import hashlib
 import math
 import pathlib
+import threading
 
 import cv2
 import numpy as np
 import onnxruntime as ort
 
 from face_locations import FaceLocations, FaceLocationError, finite
+from current_phone_roi import CurrentDetectorBusy, S640_SHA256
 
 PROTOCOL = 'VisionPersonLocations/1'
 # 只登记已冻结来源/许可的权重；训练候选必须先留下独立评测，不接受请求指定的路径/模型。
 PERSON_MODELS = {
+    # Official checkpoint restart:150 fixed development steps; current person evidence only.
+    '07b3da7404d6203e959b0d11a3943bacdf1e303f350d30cc9c6cf00d4850624e': {
+        'key':'yolox-tiny-hardpositive150-official-restart-exp02-candidate', 'size':416, 'decoded':False,
+        'bytes':20258871, 'rawShape':[1,3549,85],
+        'accuracyValidated':False, 'phoneEvidenceEligible':False,
+    },
+    'ed1105dc8259c93c5c8358f83fa68f0ff8b661b301fea7ff9195535504504d77': {
+        'key':'yolox-tiny-domain80-fov-v1-1088x640-candidate', 'inputShape':[1,3,640,1088], 'decoded':False,
+        'bytes':20258871, 'rawShape':[1,14280,85],
+        'accuracyValidated':False, 'phoneEvidenceEligible':False,
+    },
+    '1f86e97430daf8c6f6c3ef7af48b4bcc28bbe897b0e4dab3045ae6b6d7c12159': {
+        'key':'yolox-tiny-domain80-fov-v1-832-candidate', 'size':832, 'decoded':False,
+        'bytes':20258871, 'rawShape':[1,14196,85],
+        'accuracyValidated':False, 'phoneEvidenceEligible':False,
+    },
+    # Frozen FOV v1 remains Candidate; retain its prior 21-Unknown negative history.
+    'e5accedc4af35336e992b9383bff6d2ce65ac8ba810824319c7163a5874225d1': {
+        'key':'yolox-tiny-domain80-fov-v1-candidate', 'size':416, 'decoded':False,
+        'bytes':20258871, 'rawShape':[1,3549,85],
+        'accuracyValidated':False, 'phoneEvidenceEligible':False,
+    },
     '3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2': {
         'key': 'rf-detr-nano-coco+current-person-v1', 'size': 384,
         'family': 'rfdetr', 'accuracyValidated': False,
@@ -29,7 +53,9 @@ PERSON_MODELS = {
 
 
 class PersonDetector:
-    def __init__(self, path):
+    def __init__(self, path, *, allow_spinning=True):
+        self._native_slot = None
+        if type(allow_spinning) is not bool:raise ValueError('Invalid explicit runtime spinning policy')
         path = pathlib.Path(path)
         with path.open('rb') as weight:
             self.sha256 = hashlib.file_digest(weight, 'sha256').hexdigest()
@@ -37,12 +63,25 @@ class PersonDetector:
             raise ValueError('当前人体定位权重未登记，不能加载未验收的训练候选')
         self.spec = PERSON_MODELS[self.sha256]
         self.model = self.spec['key']
+        if 'bytes' in self.spec and path.stat().st_size != self.spec['bytes']:
+            raise ValueError('Registered FOV model byte size mismatch')
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
+        if not allow_spinning:
+            options.add_session_config_entry('session.intra_op.allow_spinning','0')
+            options.add_session_config_entry('session.inter_op.allow_spinning','0')
         self.session = ort.InferenceSession(str(path), sess_options=options, providers=['CPUExecutionProvider'])
-        size = self.spec['size']
-        if self.session.get_inputs()[0].shape != [1, 3, size, size]:
+        size = self.spec.get('size')
+        # Dimensions are an immutable choice of the registered SHA, never a request option.
+        input_shape = self.spec.get('inputShape', [1, 3, size, size])
+        if (not isinstance(input_shape, (tuple, list)) or len(input_shape)!=4 or list(input_shape[:2])!=[1,3]
+                or any(type(value) is not int or value<=0 for value in input_shape)):
+            raise ValueError('Registered person model input shape invalid')
+        self.input_shape = tuple(input_shape)
+        if self.spec.get('rawShape') and len(self.session.get_inputs())!=1:
+            raise ValueError('FOV model must have exactly one FP32 input')
+        if self.session.get_inputs()[0].shape != list(self.input_shape):
             raise ValueError('当前人体定位模型输入不匹配')
         if self.spec.get('family') == 'rfdetr':
             inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
@@ -50,6 +89,11 @@ class PersonDetector:
                     or [o.shape for o in outputs]!=[[1,300,4],[1,300,91]]
                     or any(o.type!='tensor(float)' for o in outputs)):
                 raise ValueError('当前RF-DETR人体定位模型须为固定COCO91 FP32导出')
+        if self.spec.get('rawShape'):
+            inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
+            if (len(inputs)!=1 or inputs[0].type!='tensor(float)' or len(outputs)!=1
+                    or outputs[0].shape!=self.spec['rawShape'] or outputs[0].type!='tensor(float)'):
+                raise ValueError('FOV model must match its registered full80 FP32 RAW shape')
         if size == 1280:
             inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
             if (len(inputs) != 1 or inputs[0].type != 'tensor(float)' or len(outputs) != 1
@@ -59,31 +103,58 @@ class PersonDetector:
     def __call__(self, image):
         return self.objects(image)['people']
 
+    def enable_single_flight(self):
+        """Startup-only HP07 opt-in, on the same instance shared by all current-S lanes.
+
+        Model/session/spec stay on this object, including session observation setters.
+        Legacy profiles do not call this method and keep their existing execution policy.
+        """
+        if self.sha256 != S640_SHA256:
+            raise ValueError('Shared native admission requires the registered independent S640')
+        if getattr(self,'_native_slot',None) is None:
+            self._native_slot = threading.Lock()
+
     def objects(self, image, *, track_candidates=False):
+        slot = getattr(self,'_native_slot',None)
+        if slot is None:
+            return self._objects(image, track_candidates=track_candidates)
+        if not slot.acquire(blocking=False):
+            raise CurrentDetectorBusy('CurrentDetectorBusy')
+        try:
+            return self._objects(image, track_candidates=track_candidates)
+        finally:
+            slot.release()
+
+    def _objects(self, image, *, track_candidates=False):
         if self.spec.get('family') == 'rfdetr':
             return self._rfdetr_objects(image, track_candidates=track_candidates)
         height, width = image.shape[:2]
-        size = self.spec['size']
-        ratio = min(size/width, size/height)
-        tensor = np.full((size, size, 3), 114, np.float32)
+        input_h, input_w = self.input_shape[2:]
+        ratio = min(input_w/width, input_h/height)
+        tensor = np.full((input_h, input_w, 3), 114, np.float32)
         resized = cv2.resize(image, (int(width*ratio), int(height*ratio)))
         tensor[:resized.shape[0], :resized.shape[1]] = resized
-        output = self.session.run(None, {self.session.get_inputs()[0].name: tensor.transpose(2, 0, 1)[None]})[0][0].copy()
+        raw = self.session.run(None, {self.session.get_inputs()[0].name: tensor.transpose(2, 0, 1)[None]})
+        if self.spec.get('rawShape') and (len(raw)!=1 or list(raw[0].shape)!=self.spec['rawShape']
+                or raw[0].dtype!=np.float32):
+            raise FaceLocationError(502, 'FOV runtime must return its registered full80 FP32 RAW shape')
+        output = raw[0][0].copy()
         if output.ndim != 2 or output.shape[1] < 6 or not np.isfinite(output).all():
             raise FaceLocationError(502, '当前人体定位模型输出无效')
         if not self.spec['decoded']:
             grids = []; strides = []
             for stride in (8, 16, 32):
-                y, x = np.meshgrid(np.arange(size//stride), np.arange(size//stride), indexing='ij')
+                y, x = np.meshgrid(np.arange(input_h//stride), np.arange(input_w//stride), indexing='ij')
                 grids.append(np.stack((x, y), axis=2).reshape(-1, 2))
-                strides.extend([stride]*((size//stride)**2))
+                strides.extend([stride]*((input_h//stride)*(input_w//stride)))
             stride = np.array(strides)[:, None]
             output[:, :2] = (output[:, :2]+np.concatenate(grids))*stride
             output[:, 2:4] = np.exp(np.clip(output[:, 2:4], -15, 15))*stride
         # 固定person阈值，不为持续出框降低分数。类别0是COCO和单类训练的person。
         result = {'people': [], 'phones': []}
         # 低分框只提供给新 ByteTrack 的第二阶段关联，不改变旧定位接口的 .5 门。
-        tasks = [('people', 0, .5), ('phones', 67, .3)]
+        tasks = [('people', 0, .5)]
+        if self.spec.get('phoneEvidenceEligible', True):tasks.append(('phones', 67, .3))
         if track_candidates:
             result['trackCandidates'] = []
             tasks.append(('trackCandidates', 0, .1))
@@ -138,26 +209,49 @@ def box_iou(a,b):
     return area/max(1e-9,a['w']*a['h']+b['w']*b['h']-area)
 
 
-def body_search_iou(a,b):
+def validate_body_y_scale(value):
+    if type(value) not in (int,float) or value not in (1.,1.5):
+        raise ValueError('Unregistered body association Y scale')
+    return float(value)
+
+
+def decode_body_box(tlwh,width,height,*,y_scale=1.,clip=True):
+    """Invert only the association search geometry; never synthesize a detection."""
+    scale=validate_body_y_scale(y_scale)
+    values=np.asarray(tlwh,dtype=float).reshape(4)
+    if width<=0 or height<=0:raise ValueError('Invalid body dimensions')
+    if not np.isfinite(values).all() or values[2]<=0 or values[3]<=0:return None
+    x,y,w,h=map(float,values);x+=w*.25;w*=.5
+    y+=h*(1-1/scale)/2;h/=scale
+    left,top,right,bottom=x/width,y/height,(x+w)/width,(y+h)/height
+    if clip:left,top,right,bottom=max(0.,left),max(0.,top),min(1.,right),min(1.,bottom)
+    if right<=left or bottom<=top:return None
+    return {'x':float(left),'y':float(top),'w':float(right-left),'h':float(bottom-top)}
+
+
+def body_search_iou(a,b,*,vertical_scale=1.):
     # 与RealtimeFrames._rows的人体关联搜索一致：只扩横向搜索窗，不能将扩窗输出。
     # 否则远人移动约半个身宽后，维护预过滤会先丢掉ByteTrack本可接续的本帧真框。
-    def search(box):return {**box,'x':box['x']-box['w']*.5,'w':box['w']*2}
+    scale=validate_body_y_scale(vertical_scale)
+    def search(box):return {**box,'x':box['x']-box['w']*.5,'w':box['w']*2,
+                            'y':box['y']-box['h']*(scale-1)/2,'h':box['h']*scale}
     return box_iou(search(a),search(b))
 
 
-def adequate_body_detection(prior,row):
+def adequate_body_detection(prior,row,*,vertical_scale=1.):
     box=row['box']
     # 低分关联不能以省CPU为由把完整身体退化为头/腿小框；明显缩水必须重看当前ROI。
-    return (row['score']>=.1 and body_search_iou(prior,box)>=.3
+    return (row['score']>=.1 and body_search_iou(prior,box,vertical_scale=vertical_scale)>=.3
             and box['h']>=prior['h']*.7 and box['w']>=prior['w']*.5
             and (not touches_frame_edge(prior) or row['score']>=.5))
 
 
-def body_associations(previous,rows):
+def body_associations(previous,rows,*,vertical_scale=1.):
     # 维护的省略条件也必须一对一，不能让横向扩窗中同一个弱框同时遮住两个旧人。
-    pairs=sorted((body_search_iou(prior,row['box']),row['score'],prior_index,row_index)
+    scale=validate_body_y_scale(vertical_scale)
+    pairs=sorted((body_search_iou(prior,row['box'],vertical_scale=scale),row['score'],prior_index,row_index)
                  for prior_index,prior in enumerate(previous[:30]) for row_index,row in enumerate(rows)
-                 if adequate_body_detection(prior,row))
+                 if adequate_body_detection(prior,row,vertical_scale=scale))
     used_priors,used_rows=set(),set()
     for _,_,prior_index,row_index in reversed(pairs):
         if prior_index in used_priors or row_index in used_rows:continue

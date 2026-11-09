@@ -10,6 +10,8 @@ import math
 import re
 import secrets
 import time
+from fov_person import ALGORITHM as FOV_ALGORITHM, MODEL_ARTIFACTS as FOV_MODEL_ARTIFACTS
+from realtime_profiles import artifacts_for
 
 REQUEST_PROTOCOL = 'VisionPublicTrialRequest/1'
 RESULT_PROTOCOL = 'VisionPublicTrialResult/1'
@@ -196,12 +198,21 @@ class PublicTrialService:
             need(not payload, 400, 'TrialPayloadInvalid')
             caps = self.capabilities()
             keys = ('personLocationsReady', 'personLocationsModel', 'personLocationsModelSha256',
-                    'realtimeFramesReady','realtimeFramesProtocol','realtimeFramesAlgorithm','realtimeFramesMaxFps','realtimeFramesMaxLongEdge','realtimeFacePipeline',
+                    'realtimeFramesReady','realtimeFramesProtocol','realtimeFramesAlgorithm','realtimeFramesModelSha256','realtimeFramesMaxFps','realtimeFramesMaxLongEdge','realtimeFacePipeline',
+                    'realtimePhoneCandidatePolicy','realtimePhoneNativeMaxInflight','realtimePhoneNativeQueueCapacity','realtimePhoneNativeMinIntervalMs',
                     'helmetCandidateReady', 'helmetCandidateProfile', 'helmetCandidateModelSha256',
                     'behaviorModelConfigured', 'behaviorProfile', 'behaviorModel', 'behaviorModelDigest',
                     'behaviorSupportedKinds', 'behaviorRequiresPhoneEvidence','behaviorProviderReady','behaviorProviderState', 'nodeVersion',
                     'publicTrialReady', 'publicTrialProtocol')
             result = {key: copy.deepcopy(caps[key]) for key in keys if key in caps}
+            # 公有能力投影也须保留固定模型组合；未知扩展不得混入匿名返回。
+            artifacts=caps.get('realtimeFramesModelArtifacts')
+            expected=artifacts_for(caps.get('realtimeFramesAlgorithm'))
+            if expected is not None:
+                if isinstance(artifacts,dict) and artifacts==expected:
+                    result['realtimeFramesModelArtifacts']=dict(expected)
+                else:
+                    result['realtimeFramesReady']=False
             result.update(anonymousTrial=True, accuracyValidated=False, maxLongEdge=640,
                           maxImageBytes=512*1024, minimumIntervalMs=2000,
                           identityEnabled=False, galleryEnabled=False, storageEnabled=False,
