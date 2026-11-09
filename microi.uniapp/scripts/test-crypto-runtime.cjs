@@ -14,11 +14,12 @@ const keys = generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
 })
 
-function loadRuntime(globals = {}) {
+function loadRuntime(globals = {}, moduleId = dependencyPath) {
   const exports = {}
   const context = vm.createContext({ exports, module: { exports }, navigator: undefined, window: undefined, ...globals })
   const watched = []
-  const result = encryptlongRuntimeCompat().load.call({ addWatchFile: file => watched.push(file) }, dependencyPath)
+  const result = encryptlongRuntimeCompat().load.call({ addWatchFile: file => watched.push(file) }, moduleId)
+  assert(result, '真实依赖入口必须应用无浏览器兼容处理')
   vm.runInContext(result.code, context, { timeout: 5000 })
   assert.deepEqual(watched, [dependencyPath])
   return { Encrypt: exports.default, context }
@@ -49,6 +50,43 @@ test('兼容模块可在没有 DOM 的 App/小程序中启动且不污染全局'
   assert.equal(context.window, undefined)
   assert.equal(context.navigator, undefined)
   assert.equal(context.JSEncrypt, undefined)
+})
+
+test('Windows 路径与 Vite 正斜杠模块 ID 均能启动并完成真实密码加密', () => {
+  // require.resolve 在 Windows 返回反斜杠，Vite load 却传正斜杠；只测原路径会漏掉真实编译故障。
+  for (const moduleId of new Set([dependencyPath.replace(/\\/g, '/'), dependencyPath.replace(/\//g, '\\')])) {
+    const { Encrypt, context } = loadRuntime({ crypto: webcrypto }, moduleId)
+    const encrypt = new Encrypt()
+    encrypt.setPublicKey(keys.publicKey)
+    assert.equal(decryptPassword(encrypt.encryptLong('小程序密码123')), '小程序密码123')
+    assert.equal(context.window, undefined)
+    assert.equal(context.navigator, undefined)
+  }
+})
+
+test('实际 Vite 打包产物在无浏览器的小程序环境中仍能初始化和加密', async () => {
+  // 不写磁盘、不切换 Profile；走真实模块解析及 CommonJS 转换，覆盖仅直调 load 无法发现的问题。
+  const { build } = await import('vite')
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [encryptlongRuntimeCompat()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: dependencyPath, formats: ['cjs'] }
+    }
+  })
+  const chunk = [result].flat().flatMap(bundle => bundle.output).find(output => output.type === 'chunk')
+  assert(chunk, '必须生成实际依赖代码')
+  const exports = {}
+  const context = vm.createContext({ exports, module: { exports }, crypto: webcrypto })
+  vm.runInContext(chunk.code, context, { timeout: 5000 })
+  const encrypt = new context.module.exports()
+  encrypt.setPublicKey(keys.publicKey)
+  assert.equal(decryptPassword(encrypt.encryptLong('打包密码123')), '打包密码123')
+  assert.equal(context.window, undefined)
+  assert.equal(context.navigator, undefined)
 })
 
 test('保留密码加密协议，ASCII 和中文密文均可由真实私钥还原', () => {
@@ -84,6 +122,7 @@ test('无效公钥保持加密失败，不返回明文', () => {
 test('兼容加载只处理 encryptlong 的真实入口，不改动其他模块', () => {
   assert.equal(encryptlongRuntimeCompat().load('src/config.js'), undefined)
   assert.equal(encryptlongRuntimeCompat().load('\0commonjsHelpers.js'), undefined)
+  assert.equal(encryptlongRuntimeCompat().load(dependencyPath + '?commonjs-proxy'), undefined)
 })
 
 test('HBuilderX 配置发现实际选择项目 src 入口，避免绕过项目兼容插件', () => {
@@ -94,6 +133,8 @@ test('HBuilderX 配置发现实际选择项目 src 入口，避免绕过项目�
     cwd: root,
     env: {
       ...process.env,
+      // 锁定版本的 DCloud 编译器通过 HX_APP_ROOT 识别 HBuilderX，不能只模拟插件路径。
+      HX_APP_ROOT: path.join(root, '.test-hbuilder'),
       HX_PLUGIN_PATHS: '{}',
       VITE_CJS_IGNORE_WARNING: 'true',
       UNI_HBUILDERX_PLUGINS: path.join(root, '.test-hbuilder-plugins'),

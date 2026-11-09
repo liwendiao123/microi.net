@@ -198,6 +198,8 @@ npm run dev:mp-weixin
 dist/dev/mp-weixin
 ```
 
+Windows 下若启动时报 `Cannot read properties of undefined (reading 'appName')`，并伴随页面未注册，先检查 `encryptlong` 的无浏览器兼容插件是否命中实际入口。Vite 使用正斜杠模块 ID，插件须将它与 `require.resolve()` 返回的 Windows 路径统一后匹配。修复编译配置或插件后，在 HBuilderX 停止并重新运行项目；不要手工修改 `dist`。可执行 `npm run check:crypto-runtime` 验证实际打包与密码加密。
+
 生产构建与导入目录：
 
 ```bash
