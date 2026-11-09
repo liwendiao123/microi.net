@@ -12,6 +12,11 @@
     <IsPackable>false</IsPackable>
     <Description>Microi MongoDB 平台兼容构建；上游安全版本与源码摘要见 provenance.json。</Description>
     <UpstreamSource>$(BaseIntermediateOutputPath)mongo-src</UpstreamSource>
+    <!-- 内联任务的 XML 不执行 Reference 上的 Condition，先由 MSBuild 选择宿主引用。 -->
+    <MongoZipReference>System.IO.Compression</MongoZipReference>
+    <MongoZipFileReference>System.IO.Compression.FileSystem</MongoZipFileReference>
+    <MongoZipReference Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)/ref/netstandard.dll</MongoZipReference>
+    <MongoZipFileReference Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)/ref/netstandard.dll</MongoZipFileReference>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MongoDB.Bson" Version="3.11.2" />
@@ -37,9 +42,8 @@
       <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
     </ParameterGroup>
     <Task>
-      <Reference Include="$(MSBuildToolsPath)/ref/netstandard.dll" Condition="'$(MSBuildRuntimeType)' == 'Core'" />
-      <Reference Include="System.IO.Compression" Condition="'$(MSBuildRuntimeType)' != 'Core'" />
-      <Reference Include="System.IO.Compression.FileSystem" Condition="'$(MSBuildRuntimeType)' != 'Core'" />
+      <Reference Include="$(MongoZipReference)" />
+      <Reference Include="$(MongoZipFileReference)" />
       <Using Namespace="System.IO" />
       <Using Namespace="System.IO.Compression" />
       <Using Namespace="System.Linq" />
