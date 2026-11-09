@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.0.8
+ * Version: v1.1.1
  * Function:
- * - 保留售后初始化和人员权限；回访展示选填服务汇总、跟进方式与时间，不阻断指派新增。
+ * - 保留售后初始化和人员权限；回访展示选填服务汇总、跟进方式与时间；预计收款时间和收款到账时间仅在收款任务的新增、编辑和详情显示。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -35,6 +35,9 @@ if (V8.FormMode === 'Add') {
 
 window.VisibleFunc = function(){
   var isShouKuan = V8.Form.Leixing == '收款';
+  // 新增、编辑、详情共用入口，类型切换沿用 VisibleFunc；隐藏时保留历史日期。
+  V8.FieldSet('YujiSKSJ', 'Visible', isShouKuan);
+  V8.FieldSet('ShoukuanDZSJ', 'Visible', isShouKuan);
   var isHuiFang = V8.Form.Leixing == '回访';
   var isFormAdd = V8.FormMode == "Add";
   // 回访服务信息选填，普通跟进表单自己的必填配置保持独立。

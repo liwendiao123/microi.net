@@ -15,12 +15,16 @@
 
       <view class="section-band">
         <view class="section-heading"><view></view><text>服务汇总</text><text class="section-heading__hint">选填</text></view>
-        <view v-if="isPaymentTask" class="amount-row"><text>服务费用</text><view><text>¥</text><input v-model="form.amount" type="digit" placeholder="0.00" /></view></view>
+        <view v-if="isPaymentTask" class="amount-row"><text>收款金额</text><view><text>¥</text><input v-model="form.amount" type="digit" placeholder="0.00" /></view></view>
+        <view v-if="isPaymentTask" class="form-row payment-date-row"><text>预计收款时间</text><view class="follow-time-controls">
+          <picker mode="date" :value="form.expectedPaymentDate" @change="form.expectedPaymentDate=$event.detail.value"><text>{{ form.expectedPaymentDate || '选择日期（选填）' }}</text></picker>
+          <text v-if="form.expectedPaymentDate" @tap="form.expectedPaymentDate=''">清除</text>
+        </view></view>
         <textarea v-model="form.result" class="result-textarea" maxlength="1500" :placeholder="isFollowUpTask ? '请填写服务内容：客户基本情况、设备使用情况等' : '请填写现场处理过程、结果及后续建议'" /><view class="word-count"><text>{{ form.result.length }}/1500</text></view>
       </view>
 
       <view class="section-band">
-        <view class="section-heading"><view></view><text>服务结果照片</text><text class="section-heading__hint">最多 9 张</text></view>
+        <view class="section-heading"><view></view><text>{{ isPaymentTask ? '上传发票' : '服务结果照片' }}</text><text class="section-heading__hint">最多 9 张</text></view>
         <view class="upload-block"><mci-media-uploader v-model="form.photos" :max-count="9" :upload-path="`xjy/task-result/${taskId}/photos`" :file-context="taskFileContext('JieguoTP')" /></view>
         <view class="watermark-command" hover-class="watermark-command--pressed" @tap="openWatermarkCamera"><image src="/static/xjy/watermarkCamera/camera.png" mode="aspectFit" /><text>使用现场水印相机拍摄</text><text>›</text></view>
       </view>
@@ -75,7 +79,7 @@ export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/task-feedback') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/task-feedback') },
   mixins:[themeMixin],
-  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,draftRestored:false,draftSavedAt:0,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
+  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,draftRestored:false,draftSavedAt:0,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
   computed:{
     // 与后台售后表单 VisibleFunc 一致；未知类型保留设备流程，不能因无设备就误判任务类型。
     requiresDeviceTasks(){return !['回访','收款'].includes(this.taskType)},
@@ -105,6 +109,8 @@ export default {
         this.taskType=this.task.type||this.task.Leixing||this.taskType
         await Promise.all([this.prepareTaskFileContexts(),this.loadDevices(true),this.isFollowUpTask?this.loadFollowTypeOptions():Promise.resolve()])
         this.form.amount=this.task.ShouhouFY||''
+        // 预计时间由服务人员填写；实际到账时间由商家验收通过时单独确认。
+        this.form.expectedPaymentDate=String(this.task.YujiSKSJ||'').slice(0,10)
         this.form.result=this.task.result||''
         this.form.photos=this.task.JieguoTP||'[]'
         this.form.videos=this.task.ShipinSC||'[]'
@@ -178,7 +184,7 @@ export default {
       }
       const values={Jieguo:String(this.form.result||'').trim(),JieguoTP:this.form.photos||'[]',ShipinSC:this.form.videos||'[]'}
       // 隐藏字段不参与提交，防止旧草稿把非收款任务的应收金额或原跟进方式覆盖为空。
-      if(this.isPaymentTask)values.ShouhouFY=Number(this.form.amount||0)
+      if(this.isPaymentTask){values.ShouhouFY=Number(this.form.amount||0);values.YujiSKSJ=this.form.expectedPaymentDate||''}
       if(this.isFollowUpTask){values.GenjinFS=this.selectedFollowType?this.selectedFollowType.Value:'';values.GenjinFSZ=this.selectedFollowType?this.selectedFollowType.Key:null;values.GenjinSJ=this.form.followDate?`${this.form.followDate} ${this.form.followTime}:00`:'';values.XiaciGJRQ=this.form.nextDate?`${this.form.nextDate} ${this.form.nextTime}:00`:''}
       this.submitting=true;uni.showLoading({title:'正在提交',mask:true})
       try{await runTaskAction('finish',this.task,values);removeTaskDraft(`finish:${this.taskId}`);const channel=this.getOpenerEventChannel&&this.getOpenerEventChannel();if(channel&&channel.emit)channel.emit('taskFinished',{taskId:this.taskId});uni.showToast({title:'服务已提交验收',icon:'success'});setTimeout(()=>this.goBack(),700)}catch(error){this.saveDraft(false);uni.showToast({title:error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
