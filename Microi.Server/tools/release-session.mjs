@@ -154,6 +154,43 @@ export class ReleaseSession {
     this.save(state);
     return {registered:true,idempotent:false,acceptedNuget:Object.keys(proof.acceptedNuget).length};
   }
+  retargetUnacceptedVersion(version, previousPlan, nextPlan) {
+    const state = this.load();
+    // 仅用户明确改定最终版本、且本会话从未取得成功阶段时允许顺延。
+    // 不复用旧测试或渠道，不改签成功回执；旧候选、原计划与累计起点完整留档。
+    if (Object.keys(state.stages).length || state.testReceipt) throw Error('Accepted release stages prevent version transition');
+    if (state.versionTransitions !== undefined && (!Array.isArray(state.versionTransitions) || state.versionTransitions.length))
+      throw Error('Only one explicit unaccepted version transition is permitted');
+    if (state.controlRecovery || state.nugetResumeRecovery || state.credentialRotations)
+      throw Error('Control or credential recovery cannot be combined with a version transition');
+    const parse = value => {
+      if (typeof value !== 'string' || !/^\d+\.\d+\.\d+$/.test(value)) throw Error('Invalid final release version');
+      const parts = value.split('.').map(Number);
+      if (!parts.every(Number.isSafeInteger)) throw Error('Invalid final release version');
+      return parts;
+    };
+    const oldParts = parse(state.version), newParts = parse(version);
+    const changedPart = oldParts.findIndex((part, index) => part !== newParts[index]);
+    if (changedPart < 0 || newParts[changedPart] <= oldParts[changedPart]) throw Error('Final release version must advance');
+    const planParts = String(previousPlan).split('|');
+    // Docker 方案本身也含竖线；除版本外，整份原计划作为不透明字节保持不变。
+    if (digest(previousPlan) !== state.planHash || planParts.length < 7 || planParts[1] !== state.version)
+      throw Error('Original release plan does not match');
+    planParts[1] = version;
+    if (planParts.join('|') !== nextPlan) throw Error('Version transition cannot change credentials, channels or test scope');
+    const history = state.candidateHistory || [];
+    for (const entry of [...history, ...(state.candidate ? [{candidate: state.candidate}] : [])]) {
+      if (!entry?.candidate || this.checked(state, entry.candidate.file).sha256 !== entry.candidate.sha256)
+        throw Error('Original candidate evidence changed');
+    }
+    const transition = {from: state.version, to: version, previousPlanHash: state.planHash,
+      nextPlanHash: digest(nextPlan), changedAt: new Date().toISOString(), reason: 'ExplicitUnacceptedVersionTransition'};
+    if (state.candidate) state.candidateHistory = [...history, {candidate: state.candidate,
+      clientVersion: state.clientVersion, invalidatedAt: transition.changedAt, reason: transition.reason}];
+    state.version = version; state.planHash = transition.nextPlanHash; state.versionTransitions = [transition];
+    delete state.candidate; delete state.clientVersion;
+    this.save(state); return transition;
+  }
   invalidateUnacceptedCandidate() {
     const state = this.load();
     // 仅修复尚未取得任何成功阶段的失败候选；一旦有测试/产物/渠道回执就保持原来的严格拒绝。
@@ -227,6 +264,7 @@ async function main() {
   else if (mode === 'decision') process.stdout.write(await session.decision(args[0]));
   else if (mode === 'bind') session.bind(args[0], args[1]);
   else if (mode === 'invalidate-unaccepted-candidate') session.invalidateUnacceptedCandidate();
+  else if (mode === 'retarget-unaccepted-version') session.retargetUnacceptedVersion(args[0], args[1], args[2]);
   else if (mode === 'seal') await session.seal(args[0], args.slice(1));
   else if (mode === 'seal-tree') await session.seal(args[0], [], {tree: args[1], ...(args[2] ? {image: args[2]} : {})});
   else if (mode === 'seal-image') await session.seal(args[0], [], {image: args[1]});

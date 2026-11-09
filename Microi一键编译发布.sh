@@ -135,6 +135,8 @@ MICROI_REQUESTED_RELEASE_VERSION=""
 MICROI_RELEASE_VERSION_EXPLICIT=false
 MICROI_RELEASE_RESUME=""
 MICROI_RELEASE_REFREEZE_UNACCEPTED=false
+MICROI_RELEASE_RETARGET_VERSION=""
+MICROI_RELEASE_ORIGINAL_VERSION=""
 MICROI_RELEASE_ROTATE_NUGET=""
 MICROI_RELEASE_CONTROL_PROOF=""
 MICROI_RELEASE_CREDENTIAL_DRY_RUN=false
@@ -156,6 +158,12 @@ for _release_argument in "$@"; do
             MICROI_COMPLETE_PLATFORM_RELEASE=true ;;
         --resume) echo "请使用 --resume=<原发布会话JSON>；不要截取或改写原脚本续发。" >&2; exit 1 ;;
         --refreeze-unaccepted-candidate) MICROI_RELEASE_REFREEZE_UNACCEPTED=true ;;
+        --retarget-unaccepted-version=*)
+            [ -z "$MICROI_RELEASE_RETARGET_VERSION" ] || { echo "最终版本顺延只能指定一次。" >&2; exit 1; }
+            MICROI_RELEASE_RETARGET_VERSION="${_release_argument#--retarget-unaccepted-version=}"
+            [[ "$MICROI_RELEASE_RETARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "最终版本必须为三段数字。" >&2; exit 1; }
+            ;;
+        --retarget-unaccepted-version) echo "请使用 --retarget-unaccepted-version=<最终版本>。" >&2; exit 1 ;;
         --rotate-nuget-credential=*) MICROI_RELEASE_ROTATE_NUGET="${_release_argument#--rotate-nuget-credential=}" ;;
         --credential-control-proof=*) MICROI_RELEASE_CONTROL_PROOF="${_release_argument#--credential-control-proof=}" ;;
         --credential-recovery-dry-run) MICROI_RELEASE_CREDENTIAL_DRY_RUN=true ;;
@@ -183,6 +191,9 @@ for _release_argument in "$@"; do
         exit 1
     fi
 done
+if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ] && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; }; then
+    echo "最终版本顺延必须沿原 --resume 单独执行，不能叠加重冻、凭据或控制恢复参数。" >&2; exit 1
+fi
 if [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ] \
     && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ]; }; then
     echo "NuGet续发修复必须沿用原--resume及精确独立评审，不能重冻、换凭据或更换渠道。" >&2
@@ -556,8 +567,13 @@ MICROI_RELEASE_SESSION_TOOL="$PWD/Microi.Server/tools/release-session.mjs"
 if [ -n "$MICROI_RELEASE_RESUME" ]; then
     MICROI_RELEASE_SESSION="$MICROI_RELEASE_RESUME"
     _session_version=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" version) || print_fail "无法读取原发布会话。"
-    if [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] && [ "$MICROI_REQUESTED_RELEASE_VERSION" != "$_session_version" ]; then print_fail "--resume 不能切换成另一个发布版本。"; fi
-    MICROI_REQUESTED_RELEASE_VERSION="$_session_version"
+    MICROI_RELEASE_ORIGINAL_VERSION="$_session_version"
+    if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
+        MICROI_REQUESTED_RELEASE_VERSION="$MICROI_RELEASE_RETARGET_VERSION"
+    else
+        if [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] && [ "$MICROI_REQUESTED_RELEASE_VERSION" != "$_session_version" ]; then print_fail "--resume 不能切换成另一个发布版本。"; fi
+        MICROI_REQUESTED_RELEASE_VERSION="$_session_version"
+    fi
     MICROI_RELEASE_GATE_DIR=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" gate) || print_fail "原发布目录无效。"
 fi
 release_stage_needed() {
@@ -1274,6 +1290,13 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     _session_config_hash=$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$CONFIG_FILE")
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
+        if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
+            # 原会话零成功阶段才可按用户明确要求顺延；同配置、同渠道、同范围和原累计计时均须通过门禁。
+            acquire_workspace_lock
+            _previous_session_plan="$_session_config_hash|$MICROI_RELEASE_ORIGINAL_VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
+            node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" || print_fail "原会话已有成功阶段、证据漂移或计划变化，不能顺延最终版本。"
+            print_warning "已按明确要求顺延唯一最终发行版本；原失败证据、版本历史及累计起点保留，全部门禁重新执行。"
+        fi
         if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then
             MICROI_RELEASE_SMOKE_CONFIG=$(node Microi.Server/tools/release-credential-recovery.mjs context "$MICROI_RELEASE_CONTROL_PROOF") || print_fail "恢复工具或原配置证明失效。"
             export MICROI_RELEASE_SMOKE_CONFIG
