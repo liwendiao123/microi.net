@@ -2,7 +2,7 @@
   "repository": "https://github.com/FoundationVision/ByteTrack",
   "commit": "d1bf0191adff59bc8fcfeaa0b33d3d1642552a99",
   "license": "MIT",
-  "adaptation": "Remove unused torch imports; relative import; NumPy float compatibility; matching.py uses bounded SciPy assignment and continuous IoU without lap/cython_bbox. Retain last detection tlwh separately from Kalman prediction for exact current-evidence rendering. Optional caller-scoped second-stage association distance; upstream .5 remains default, realtime low-rate body uses .7 only for current scores at least .2; weaker candidates and face retain .5. Lost tracks are still excluded from output and weak detections cannot create tracks.",
+  "adaptation": "Remove unused torch imports; relative import; NumPy float compatibility; matching.py uses bounded SciPy assignment and continuous IoU without lap/cython_bbox. Retain last detection tlwh separately from Kalman prediction for exact current-evidence rendering. Optional caller-scoped second-stage association distance; upstream .5 remains default, realtime low-rate body uses .7 only for current scores at least .2; weaker candidates and face retain .5. Lost tracks are still excluded from output and weak detections cannot create tracks. Optional keyword-only new_track_eligible is an original-detection-row boolean vector; None preserves legacy all-eligible behavior. Validate type/shape before frame/state mutation, carry eligibility with high-score detection objects through index filtering and residual assignment, and check it only at Stage4 activation. Association-only/internal-crop-edge detections keep original bbox/score and may still update existing tracks, but cannot start a new track. The preceding seed-mask adaptation changed no matcher, score threshold, TTL, or display policy. New explicit Hard07-body-only Stage2 fallback is an effective association geometry policy change: only original-gate-isolated rows/columns may use the same predicted center with max(predicted,last actual detection) size, and new feasible edges must be mutually unique. Existing feasible edges, numeric thresholds, seed eligibility, current original output boxes/scores, face and legacy policies remain unchanged.",
   "files": [
     {
       "path": "basetrack.py",
@@ -12,7 +12,7 @@
     {
       "path": "byte_tracker.py",
       "upstreamSha256": "7cecdcdd7998103969a4ba1772f4c9fb5560fd5eef05ca03e0d2df28346ca50b",
-      "localSha256": "310a1029d89677e2bea38369f4ee0889a0c519ef043db8cfb289446997f14b54"
+      "localSha256": "c1eb07b4ad31736d208c510d3fc8d3ca2088096423ac5fd9d69a1e2b70e5c848"
     },
     {
       "path": "kalman_filter.py",
@@ -27,7 +27,7 @@
     {
       "path": "matching.py",
       "upstreamSha256": "2f54bf0c183f577087391901562ae2bcd3c01633a3e077bd5d4168fafbd899a6",
-      "localSha256": "020c8891d61398eef3b20e45b2fb62204f2c9f48102ff45444c0f967d709c14a"
+      "localSha256": "e986c085e0d98da164e3c707953e61803b74a1b183b5ea05a6cffd3016fcc1a0"
     }
   ]
 }

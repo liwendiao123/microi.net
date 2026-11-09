@@ -280,4 +280,5 @@ Python 节点迁入 .NET 时必须分别列明媒体网关、FFmpeg、模型/GPU
 
 - [references/architecture-and-acceptance.md](references/architecture-and-acceptance.md)：架构与验收
 - [references/video-timeline.md](references/video-timeline.md)：可信录像时间线与快速人脸定位
+- [references/realtime-cpu-profiles.md](references/realtime-cpu-profiles.md)：实时CPU模型、跟随策略与候选训练边界
 <!-- microi-progressive:end -->

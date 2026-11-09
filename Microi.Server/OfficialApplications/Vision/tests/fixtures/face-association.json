@@ -1,0 +1,164 @@
+{
+  "schema": "FaceAssociationPureCurrentRows/1",
+  "sourceProofSha256": "97def13c204842e274cfc5cc64a6826f459e1420eb69a8d071c548c93c29b63e",
+  "actualNNReexecuted": false,
+  "humanIdentityNotVerified": true,
+  "frames": [
+    {
+      "sourceTime": 5.6585,
+      "sequence": 11,
+      "originalImageSha256": "07c4012d7013b041a73974647c2d0a559804f2cf765eb3d5e121b9da9786b048",
+      "faces": [
+        {
+          "box": {
+            "x": 0.5407304704189301,
+            "y": 0.6327115730003074,
+            "w": 0.015371389190355966,
+            "h": 0.032655302683512355
+          },
+          "score": 0.74506
+        }
+      ],
+      "people": [
+        {
+          "id": "b600ef392ceac6025958",
+          "box": {
+            "x": 0.5351717631022136,
+            "y": 0.6149612426757812,
+            "w": 0.06310544808705643,
+            "h": 0.22241244845920138
+          },
+          "score": 0.839786946773529,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "NoHeadEvidence",
+            "sourceTime": 5.1763
+          }
+        },
+        {
+          "id": "e2c00246d1dfacc75bb4",
+          "box": {
+            "x": 0.5414764404296875,
+            "y": 0.14517573603877315,
+            "w": 0.016914653778076216,
+            "h": 0.08960701977765118
+          },
+          "score": 0.7413048148155212,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 5.1763
+          }
+        },
+        {
+          "id": "ea32b3f28c7630b6814e",
+          "box": {
+            "x": 0.17019397417704266,
+            "y": 0.5553090413411458,
+            "w": 0.05335828065872192,
+            "h": 0.13021679630985972
+          },
+          "score": 0.690436065196991,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8123540282249451,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 5.1763
+          }
+        }
+      ]
+    },
+    {
+      "sourceTime": 6.16,
+      "sequence": 12,
+      "originalImageSha256": "4d5963b4fcda2833937f74f784dca8bd66783a021f354c13ba3b72a07436fedf",
+      "faces": [
+        {
+          "box": {
+            "x": 0.5631503959496816,
+            "y": 0.624312867058648,
+            "w": 0.013498325149218227,
+            "h": 0.02757267598752622
+          },
+          "score": 0.63488
+        }
+      ],
+      "people": [
+        {
+          "id": "e2c00246d1dfacc75bb4",
+          "box": {
+            "x": 0.5353147506713867,
+            "y": 0.14132817586263022,
+            "w": 0.01595087945461282,
+            "h": 0.08366143968370224
+          },
+          "score": 0.8168648481369019,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "PersonTooSmall",
+            "sourceTime": 5.1763
+          }
+        },
+        {
+          "id": "b600ef392ceac6025958",
+          "box": {
+            "x": 0.5544700225194296,
+            "y": 0.6064274681939019,
+            "w": 0.04794519344965609,
+            "h": 0.2221273916739005
+          },
+          "score": 0.6986767649650574,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "Unknown",
+            "score": null,
+            "reason": "NoHeadEvidence",
+            "sourceTime": 5.1763
+          }
+        },
+        {
+          "id": "ea32b3f28c7630b6814e",
+          "box": {
+            "x": 0.17033670743306478,
+            "y": 0.5565286141854745,
+            "w": 0.053189543883005785,
+            "h": 0.1300877041286893
+          },
+          "score": 0.6737390756607056,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null,
+          "helmetCandidate": {
+            "state": "NoHelmet",
+            "score": 0.8123540282249451,
+            "reason": "UniqueHeadAssociation",
+            "sourceTime": 5.1763
+          }
+        }
+      ]
+    }
+  ]
+}

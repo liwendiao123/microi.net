@@ -19,14 +19,14 @@ def build(output, include_edge=False):
     if include_edge:
         # 显式白名单覆盖 Docker COPY 的完整运行闭包，不扫描私有配置或模型目录。
         for name in (
-            'Dockerfile', 'Dockerfile.cuda', '.dockerignore', 'requirements.txt',
+            'Dockerfile', 'Dockerfile.cuda', '.dockerignore', 'requirements.txt', 'THIRD-PARTY-NOTICES.md',
             'server.py', 'behavior_jobs.py', 'relay.py', 'rtdetr.py', 'rfdetr.py',
             'launch.py', 'remote_media.py', 'range_bridge.py', 'timeline_jobs.py',
             'timeline_service.py', 'timeline_behavior.py', 'timeline_faces.py',
-            'face_locations.py', 'models.lock.json', 'person_locations.py', 'current_behavior.py',
+            'face_locations.py', 'models.lock.json', 'person_locations.py', 'fov_person.py', 'speed_person.py', 'realtime_profiles.py', 'motion_regions.py', 'current_behavior.py',
             'tracking.py', 'tracking_service.py', 'tracking_batch.py', 'identity_pool.py',
             'file_frame_detector.py', 'file_frame_service.py', 'builtin_models.py', 'helmet_detector.py', 'helmet_candidates.py',
-            'public_trial.py', 'realtime_frames.py', 'visible_faces.py', 'behavior_provider.py', 'vendor/__init__.py',
+            'public_trial.py', 'realtime_frames.py', 'body_relative_faces.py', 'current_phone_roi.py', 'low_frequency_phone_roi.py', 'visible_faces.py', 'behavior_provider.py', 'vendor/__init__.py',
             'vendor/bytetrack/__init__.py', 'vendor/bytetrack/basetrack.py',
             'vendor/bytetrack/byte_tracker.py', 'vendor/bytetrack/kalman_filter.py',
             'vendor/bytetrack/matching.py', 'vendor/bytetrack/LICENSE', 'vendor/bytetrack/UPSTREAM.json',

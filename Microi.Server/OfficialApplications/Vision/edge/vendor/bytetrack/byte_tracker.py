@@ -157,6 +157,8 @@ class BYTETracker(object):
         self.weak_match_thresh = float(getattr(args, 'weak_match_thresh', .5))
         if not 0 < self.weak_match_thresh < 1:
             raise ValueError('Invalid weak association threshold')
+        self.weak_size_floor = getattr(args, 'weak_size_floor', False)
+        if type(self.weak_size_floor) is not bool:raise ValueError('Invalid body weak size-floor policy')
         self.weak_relaxed_min_score = float(getattr(args, 'weak_relaxed_min_score', 0))
         if not 0 <= self.weak_relaxed_min_score < args.track_thresh:
             raise ValueError('Invalid relaxed weak score threshold')
@@ -166,7 +168,21 @@ class BYTETracker(object):
         self.max_time_lost = self.buffer_size
         self.kalman_filter = KalmanFilter()
 
-    def update(self, output_results, img_info, img_size):
+    def update(self, output_results, img_info, img_size, *, new_track_eligible=None):
+        # 只控制本次原检测能否新建轨迹，None保持上游/旧调用全可种新；错误掩码在状态推进前拒绝。
+        count=output_results.shape[0]
+        if new_track_eligible is None:
+            seed_allowed=np.ones(count,dtype=bool)
+        elif isinstance(new_track_eligible,(list,tuple)):
+            if any(type(value) not in (bool,np.bool_) for value in new_track_eligible):
+                raise ValueError('new_track_eligible must contain only booleans')
+            seed_allowed=np.asarray(new_track_eligible,dtype=bool)
+        elif isinstance(new_track_eligible,np.ndarray) and new_track_eligible.dtype==np.dtype(bool):
+            seed_allowed=new_track_eligible
+        else:
+            raise ValueError('new_track_eligible must be a boolean vector')
+        if seed_allowed.shape!=(count,):
+            raise ValueError('new_track_eligible must match original detection row count')
         self.frame_id += 1
         activated_starcks = []
         refind_stracks = []
@@ -192,6 +208,7 @@ class BYTETracker(object):
         dets_second = bboxes[inds_second]
         dets = bboxes[remain_inds]
         scores_keep = scores[remain_inds]
+        seed_keep = seed_allowed[remain_inds]
         scores_second = scores[inds_second]
 
         if len(dets) > 0:
@@ -200,6 +217,9 @@ class BYTETracker(object):
                           (tlbr, s) in zip(dets, scores_keep)]
         else:
             detections = []
+        # 资格跟随检测对象穿过高分筛选、两轮assignment残余索引；不向既有轨迹更新路径加门。
+        for detection,eligible in zip(detections,seed_keep):
+            detection.new_track_eligible=bool(eligible)
 
         ''' Add newly detected tracklets to tracked_stracks'''
         unconfirmed = []
@@ -239,6 +259,9 @@ class BYTETracker(object):
             detections_second = []
         r_tracked_stracks = [strack_pool[i] for i in u_track if strack_pool[i].state == TrackState.Tracked]
         dists = matching.iou_distance(r_tracked_stracks, detections_second)
+        if self.weak_size_floor:
+            dists=matching.unique_body_weak_size_floor(dists,r_tracked_stracks,detections_second,
+                weak_match_thresh=self.weak_match_thresh,weak_relaxed_min_score=self.weak_relaxed_min_score)
         # Very weak candidates retain upstream's overlap requirement. A wider
         # low-rate body association must not attach an ambiguous .1-score ROI.
         for column, detection in enumerate(detections_second):
@@ -278,7 +301,7 @@ class BYTETracker(object):
         """ Step 4: Init new stracks"""
         for inew in u_detection:
             track = detections[inew]
-            if track.score < self.det_thresh:
+            if track.score < self.det_thresh or not track.new_track_eligible:
                 continue
             track.activate(self.kalman_filter, self.frame_id)
             activated_starcks.append(track)

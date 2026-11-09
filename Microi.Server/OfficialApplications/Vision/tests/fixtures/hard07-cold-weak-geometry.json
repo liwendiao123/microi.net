@@ -1,0 +1,1507 @@
+{
+  "schema": "Hard07ActualColdWeakGeometryFixture/1",
+  "rawProofSha256": "b3515d37134293dbbe727dd53109e0078049f52b5725a13edb915e9100456a74",
+  "scope": "Recorded real NN candidate rows for pure BYTE replay; no new or full changed-policy NN proof.",
+  "frames": [
+    {
+      "sourceTime": 10.1489,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "ea9e441fdfbc1e9b9693c3c4e84fe6c00d1fe5e3dee1c5743eff2953dce78415",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5014719009399414,
+            "y": 0.36359744601779515,
+            "w": 0.03419062693913777,
+            "h": 0.18627231739185474
+          },
+          "score": 0.8192083835601807,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.1668853759765625,
+            "y": 0.5492811980070891,
+            "w": 0.06870536009470621,
+            "h": 0.14558809068467882
+          },
+          "score": 0.7001286149024963,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5014719009399414,
+            "y": 0.36359744601779515,
+            "w": 0.03419062693913777,
+            "h": 0.18627231739185474
+          },
+          "score": 0.8192083835601807,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.1668853759765625,
+            "y": 0.5492811980070891,
+            "w": 0.06870536009470621,
+            "h": 0.14558809068467882
+          },
+          "score": 0.7001286149024963,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 10.6533,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "70ee97978840d823a63ef9ef201ed38aff05ded5fec8fae87da526ee1de2afe6",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5040438016255696,
+            "y": 0.362258459020544,
+            "w": 0.03295619686444606,
+            "h": 0.18676131919578265
+          },
+          "score": 0.8357883095741272,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16684854825337728,
+            "y": 0.5493606002242477,
+            "w": 0.0673144578933716,
+            "h": 0.1458096539532696
+          },
+          "score": 0.7088851928710938,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7550694068272908,
+            "y": 0.13780932956271702,
+            "w": 0.01423500776290898,
+            "h": 0.07396654199670863
+          },
+          "score": 0.8606680631637573,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7359122514724732,
+            "y": 0.14154355084454573,
+            "w": 0.014313707749048832,
+            "h": 0.055181054715757016
+          },
+          "score": 0.8242983818054199,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.7550694068272908,
+            "y": 0.13780932956271702,
+            "w": 0.01423500776290898,
+            "h": 0.07396654199670863
+          },
+          "score": 0.8606680631637573,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5040438016255695,
+            "y": 0.362258459020544,
+            "w": 0.032956196864446174,
+            "h": 0.18676131919578265
+          },
+          "score": 0.8357883095741272,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7359122514724732,
+            "y": 0.14154355084454573,
+            "w": 0.014313707749048832,
+            "h": 0.055181054715757016
+          },
+          "score": 0.8242983818054199,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16684854825337728,
+            "y": 0.5493606002242477,
+            "w": 0.0673144578933716,
+            "h": 0.1458096539532696
+          },
+          "score": 0.7088851928710938,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 11.1028,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "785471cced1d7afa76826cb28f43fdfe3e7855738f2b469c4910facedb485a7f",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.1666664759318034,
+            "y": 0.5489637586805556,
+            "w": 0.0688180685043335,
+            "h": 0.1470163981119792
+          },
+          "score": 0.676740288734436,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.4942655404408773,
+            "y": 0.3519756529066298,
+            "w": 0.05131175518035885,
+            "h": 0.18319534019187644
+          },
+          "score": 0.7672919034957886,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7673300504684448,
+            "y": 0.13882389775028936,
+            "w": 0.014258561531702685,
+            "h": 0.06741062446876808
+          },
+          "score": 0.8574204444885254,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7417434136072795,
+            "y": 0.138666421395761,
+            "w": 0.014392346143722534,
+            "h": 0.05746130413479275
+          },
+          "score": 0.85671466588974,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.7673300504684448,
+            "y": 0.13882389775028936,
+            "w": 0.014258561531702685,
+            "h": 0.06741062446876808
+          },
+          "score": 0.8574204444885254,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7417434136072795,
+            "y": 0.138666421395761,
+            "w": 0.014392346143722534,
+            "h": 0.05746130413479275
+          },
+          "score": 0.85671466588974,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.4942655404408773,
+            "y": 0.3519756529066298,
+            "w": 0.05131175518035885,
+            "h": 0.18319534019187644
+          },
+          "score": 0.7672919034957886,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.1666664759318034,
+            "y": 0.5489637586805556,
+            "w": 0.0688180685043335,
+            "h": 0.1470163981119792
+          },
+          "score": 0.676740288734436,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 11.7336,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "44a41d8678369f2f8c4b9b6b4b6810a707d12a53d61658b49703b43a3c601d98",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5016465822855631,
+            "y": 0.3582082112630208,
+            "w": 0.033904866377512666,
+            "h": 0.18499792593496822
+          },
+          "score": 0.8556152582168579,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16666118303934732,
+            "y": 0.5485829106083623,
+            "w": 0.06854089895884197,
+            "h": 0.14706083227086952
+          },
+          "score": 0.6685763001441956,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7476948658625285,
+            "y": 0.13954620361328124,
+            "w": 0.015982049703597956,
+            "h": 0.06379889029043692
+          },
+          "score": 0.8396361470222473,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.77964874903361,
+            "y": 0.1426826900906033,
+            "w": 0.017053673664728763,
+            "h": 0.06806128466570818
+          },
+          "score": 0.7888984084129333,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5016465822855631,
+            "y": 0.3582082112630208,
+            "w": 0.033904866377512666,
+            "h": 0.18499792593496822
+          },
+          "score": 0.8556152582168579,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7476948658625285,
+            "y": 0.13954620361328124,
+            "w": 0.015982049703597956,
+            "h": 0.06379889029043692
+          },
+          "score": 0.8396361470222473,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.77964874903361,
+            "y": 0.1426826900906033,
+            "w": 0.017053673664728763,
+            "h": 0.06806128466570818
+          },
+          "score": 0.7888984084129333,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16666118303934732,
+            "y": 0.5485829106083623,
+            "w": 0.06854089895884197,
+            "h": 0.14706083227086952
+          },
+          "score": 0.6685763001441956,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 12.2032,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "b91e8fd27a9a31be58339bf1db6df0e5489614fff9f5c3a34a95f74c5fde4d43",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5009009679158528,
+            "y": 0.35807837027090567,
+            "w": 0.03491994937260956,
+            "h": 0.18624175742820454
+          },
+          "score": 0.8526549935340881,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16734522183736164,
+            "y": 0.5464956212926794,
+            "w": 0.0641937255859375,
+            "h": 0.14298942000777637
+          },
+          "score": 0.7319112420082092,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7516875267028809,
+            "y": 0.13993174235026043,
+            "w": 0.014777315656344103,
+            "h": 0.06504996970847798
+          },
+          "score": 0.872469425201416,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7930475234985351,
+            "y": 0.1447601318359375,
+            "w": 0.013331781824429845,
+            "h": 0.06442511523211444
+          },
+          "score": 0.5863409638404846,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7516875267028809,
+            "y": 0.13993174235026043,
+            "w": 0.014777315656344103,
+            "h": 0.06504996970847798
+          },
+          "score": 0.872469425201416,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5009009679158527,
+            "y": 0.35807837027090567,
+            "w": 0.03491994937260967,
+            "h": 0.18624175742820454
+          },
+          "score": 0.8526549935340881,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16734522183736164,
+            "y": 0.5464956212926794,
+            "w": 0.0641937255859375,
+            "h": 0.14298942000777637
+          },
+          "score": 0.7319112420082092,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.7930475234985351,
+            "y": 0.1447601318359375,
+            "w": 0.013331781824429845,
+            "h": 0.06442511523211444
+          },
+          "score": 0.5863409638404846,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 12.6744,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "518b57505538292b821e933fff2224e2f59d11548d2388d309a40973da25f0fe",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.501598326365153,
+            "y": 0.35843827989366317,
+            "w": 0.034911167621612504,
+            "h": 0.1857259114583334
+          },
+          "score": 0.8498475551605225,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16770052909851074,
+            "y": 0.5483769734700521,
+            "w": 0.06293909549713134,
+            "h": 0.13965788947211366
+          },
+          "score": 0.7562884092330933,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7527955214182536,
+            "y": 0.137328126695421,
+            "w": 0.016114710768063922,
+            "h": 0.06619197704173901
+          },
+          "score": 0.8907034993171692,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8030919710795085,
+            "y": 0.1472355877911603,
+            "w": 0.0176053861776988,
+            "h": 0.045833036634657126
+          },
+          "score": 0.7456616759300232,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7527955214182536,
+            "y": 0.137328126695421,
+            "w": 0.016114710768063922,
+            "h": 0.06619197704173901
+          },
+          "score": 0.8907034993171692,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.501598326365153,
+            "y": 0.35843827989366317,
+            "w": 0.034911167621612504,
+            "h": 0.1857259114583334
+          },
+          "score": 0.8498475551605225,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16770052909851074,
+            "y": 0.5483769734700521,
+            "w": 0.06293909549713134,
+            "h": 0.13965788947211366
+          },
+          "score": 0.7562884092330933,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.8030919710795085,
+            "y": 0.1472355877911603,
+            "w": 0.0176053861776988,
+            "h": 0.045833036634657126
+          },
+          "score": 0.7456616759300232,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 13.1391,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "992429c22882eb0d792571b2c64015afffc2afd65f98bdb1007347b154b662dd",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5021585464477539,
+            "y": 0.3586689136646412,
+            "w": 0.03413887421290074,
+            "h": 0.18540017869737407
+          },
+          "score": 0.8485339283943176,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16784278551737467,
+            "y": 0.5490767867476852,
+            "w": 0.062056044737497984,
+            "h": 0.1381159464518229
+          },
+          "score": 0.7712523341178894,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.758063538869222,
+            "y": 0.1351284450954861,
+            "w": 0.016276789704958605,
+            "h": 0.06900221506754559
+          },
+          "score": 0.8540711998939514,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8139667828877767,
+            "y": 0.14895023769802518,
+            "w": 0.01217134495576222,
+            "h": 0.0413787594547978
+          },
+          "score": 0.2738219201564789,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.758063538869222,
+            "y": 0.1351284450954861,
+            "w": 0.016276789704958605,
+            "h": 0.06900221506754559
+          },
+          "score": 0.8540711998939514,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5021585464477539,
+            "y": 0.3586689136646412,
+            "w": 0.03413887421290074,
+            "h": 0.18540017869737407
+          },
+          "score": 0.8485339283943176,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16784278551737467,
+            "y": 0.5490767867476852,
+            "w": 0.062056044737497984,
+            "h": 0.1381159464518229
+          },
+          "score": 0.7712523341178894,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "b3bdbb5cb5c16d2f6dee",
+          "box": {
+            "x": 0.8139667828877767,
+            "y": 0.14895023769802518,
+            "w": 0.01217134495576222,
+            "h": 0.0413787594547978
+          },
+          "score": 0.2738219201564789,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 13.7437,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "72ac1573b4245b08ee107a5df726c3ac59d273d4431abd9a78f53d757d28da88",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5028196652730306,
+            "y": 0.35981417055483217,
+            "w": 0.03330288330713915,
+            "h": 0.1841184262876157
+          },
+          "score": 0.8461024761199951,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16819225947062175,
+            "y": 0.550376213921441,
+            "w": 0.057750662167867034,
+            "h": 0.13551816587094911
+          },
+          "score": 0.7286282777786255,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7609721342722575,
+            "y": 0.13439031530309606,
+            "w": 0.015855957070986415,
+            "h": 0.06681782757794416
+          },
+          "score": 0.8738945722579956,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8197418053944906,
+            "y": 0.14785755298755787,
+            "w": 0.016737870375315267,
+            "h": 0.05763716521086515
+          },
+          "score": 0.4032457768917084,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7609721342722575,
+            "y": 0.13439031530309606,
+            "w": 0.015855957070986415,
+            "h": 0.06681782757794416
+          },
+          "score": 0.8738945722579956,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5028196652730306,
+            "y": 0.35981417055483217,
+            "w": 0.03330288330713915,
+            "h": 0.1841184262876157
+          },
+          "score": 0.8461024761199951,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16819225947062175,
+            "y": 0.550376213921441,
+            "w": 0.057750662167867034,
+            "h": 0.13551816587094911
+          },
+          "score": 0.7286282777786255,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 14.2651,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "f0443d132df3f7f79652e33c144f3a5c26e1ad084f1a80d679a6708b643b5cd4",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5031870524088542,
+            "y": 0.35947737517180267,
+            "w": 0.03354842265446978,
+            "h": 0.18474533646195024
+          },
+          "score": 0.8391432166099548,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.1681613286336263,
+            "y": 0.5440745035807292,
+            "w": 0.05855773289998373,
+            "h": 0.14156066046820748
+          },
+          "score": 0.7416434288024902,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7668615976969401,
+            "y": 0.1361651243986907,
+            "w": 0.01556286017100017,
+            "h": 0.06704926667390046
+          },
+          "score": 0.7284755706787109,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8336725433667501,
+            "y": 0.15608301515932435,
+            "w": 0.013929332296053532,
+            "h": 0.052114476097954665
+          },
+          "score": 0.16104751825332642,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5031870524088542,
+            "y": 0.35947737517180267,
+            "w": 0.03354842265446978,
+            "h": 0.18474533646195024
+          },
+          "score": 0.8391432166099548,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.1681613286336263,
+            "y": 0.5440745035807292,
+            "w": 0.05855773289998373,
+            "h": 0.14156066046820748
+          },
+          "score": 0.7416434288024902,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7668615976969401,
+            "y": 0.1361651243986907,
+            "w": 0.01556286017100017,
+            "h": 0.06704926667390046
+          },
+          "score": 0.7284755706787109,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 14.7149,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "be2629bb9f3f53a6b39fc40ad37b933d0a562185f685118f3ac800eeacc8d67d",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5027417500813802,
+            "y": 0.3585704097041377,
+            "w": 0.035064180692036984,
+            "h": 0.18576788725676358
+          },
+          "score": 0.8615765571594238,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16990698178609212,
+            "y": 0.545660400390625,
+            "w": 0.052764948209126805,
+            "h": 0.14088835539641198
+          },
+          "score": 0.7521841526031494,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7709361712137858,
+            "y": 0.12916675143771703,
+            "w": 0.016503809889157672,
+            "h": 0.07158167803729021
+          },
+          "score": 0.841863751411438,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8402739683787028,
+            "y": 0.16516141538266782,
+            "w": 0.02030122478802998,
+            "h": 0.04933584707754629
+          },
+          "score": 0.1220114529132843,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5027417500813802,
+            "y": 0.3585704097041377,
+            "w": 0.035064180692036984,
+            "h": 0.18576788725676358
+          },
+          "score": 0.8615765571594238,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7709361712137858,
+            "y": 0.12916675143771703,
+            "w": 0.016503809889157672,
+            "h": 0.07158167803729021
+          },
+          "score": 0.841863751411438,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16990698178609212,
+            "y": 0.545660400390625,
+            "w": 0.052764948209126805,
+            "h": 0.14088835539641198
+          },
+          "score": 0.7521841526031494,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 15.1764,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "1132d4b5ada54fcd3143904d3a253b975573a098742c06c1f1321c4422b4b4cf",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5030609130859375,
+            "y": 0.35698530409071183,
+            "w": 0.034225646654764796,
+            "h": 0.1875826517740885
+          },
+          "score": 0.8539215326309204,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16876931190490724,
+            "y": 0.5407623291015625,
+            "w": 0.05875589450200397,
+            "h": 0.14856313069661453
+          },
+          "score": 0.7158201336860657,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7770697196324666,
+            "y": 0.13292986551920574,
+            "w": 0.01432749629020691,
+            "h": 0.06633647636131002
+          },
+          "score": 0.8170166015625,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5030609130859375,
+            "y": 0.35698530409071183,
+            "w": 0.034225646654764796,
+            "h": 0.1875826517740885
+          },
+          "score": 0.8539215326309204,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7770697196324666,
+            "y": 0.13292986551920574,
+            "w": 0.01432749629020691,
+            "h": 0.06633647636131002
+          },
+          "score": 0.8170166015625,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16876931190490724,
+            "y": 0.5407623291015625,
+            "w": 0.05875589450200397,
+            "h": 0.14856313069661453
+          },
+          "score": 0.7158201336860657,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 15.7676,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "c295e0910ce84f66979231f55a1f44446e2b09ffd022f13925ce03f16e38731e",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5030672073364257,
+            "y": 0.35620704933449077,
+            "w": 0.0331876277923584,
+            "h": 0.1879708607991536
+          },
+          "score": 0.8562120199203491,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16685099601745607,
+            "y": 0.5406990898980035,
+            "w": 0.06695035298665364,
+            "h": 0.1529170989990234
+          },
+          "score": 0.6457473635673523,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7838540633519491,
+            "y": 0.1375538296169705,
+            "w": 0.01563215156396225,
+            "h": 0.061853719640661164
+          },
+          "score": 0.8497363924980164,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8466271718343099,
+            "y": 0.17269788671422887,
+            "w": 0.018319942553838064,
+            "h": 0.03645482946325232
+          },
+          "score": 0.11678226292133331,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5030672073364256,
+            "y": 0.35620704933449077,
+            "w": 0.03318762779235851,
+            "h": 0.1879708607991536
+          },
+          "score": 0.8562120199203491,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7838540633519491,
+            "y": 0.1375538296169705,
+            "w": 0.01563215156396225,
+            "h": 0.061853719640661164
+          },
+          "score": 0.8497363924980164,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16685099601745607,
+            "y": 0.5406990898980035,
+            "w": 0.06695035298665364,
+            "h": 0.1529170989990234
+          },
+          "score": 0.6457473635673523,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 16.226,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "474ed5ffa723b6c78dc5258a58ae5a3c9b2dd5497201231062fcac45a1e0243b",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5011068026224772,
+            "y": 0.35781679506655095,
+            "w": 0.03526501655578618,
+            "h": 0.1859986057987919
+          },
+          "score": 0.8481839299201965,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16726512908935548,
+            "y": 0.541082255045573,
+            "w": 0.06626965602238971,
+            "h": 0.15242364671495223
+          },
+          "score": 0.737691342830658,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.78854927221934,
+            "y": 0.13791430438006366,
+            "w": 0.016539391875266984,
+            "h": 0.06138887052182798
+          },
+          "score": 0.7452775835990906,
+          "seedEligible": true
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5011068026224772,
+            "y": 0.35781679506655095,
+            "w": 0.03526501655578618,
+            "h": 0.1859986057987919
+          },
+          "score": 0.8481839299201965,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.78854927221934,
+            "y": 0.13791430438006366,
+            "w": 0.016539391875266984,
+            "h": 0.06138887052182798
+          },
+          "score": 0.7452775835990906,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16726512908935548,
+            "y": 0.541082255045573,
+            "w": 0.06626965602238971,
+            "h": 0.15242364671495223
+          },
+          "score": 0.737691342830658,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 16.6933,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "988b29ec10aa96048152557a3b175fe3872323f09661fe17a208365cb77b91b4",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5000150998433431,
+            "y": 0.35721729419849535,
+            "w": 0.03401376406351719,
+            "h": 0.185900370279948
+          },
+          "score": 0.8324044942855835,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16664773623148602,
+            "y": 0.5426233927408854,
+            "w": 0.06923399766286212,
+            "h": 0.1523562254729094
+          },
+          "score": 0.6782326102256775,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.7980680783589681,
+            "y": 0.13456411008481625,
+            "w": 0.013350685437520382,
+            "h": 0.05919743997079355
+          },
+          "score": 0.4494435787200928,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5000150998433432,
+            "y": 0.35721729419849535,
+            "w": 0.03401376406351708,
+            "h": 0.185900370279948
+          },
+          "score": 0.8324044942855835,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16664773623148602,
+            "y": 0.5426233927408854,
+            "w": 0.06923399766286212,
+            "h": 0.1523562254729094
+          },
+          "score": 0.6782326102256775,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.7980680783589681,
+            "y": 0.13456411008481625,
+            "w": 0.013350685437520382,
+            "h": 0.05919743997079355
+          },
+          "score": 0.4494435787200928,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 17.1486,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "6a617eff41863e8b14bb730dd678a7c9514b7c2399ddd33e5ac08bd3f507edd7",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.5014758745829264,
+            "y": 0.3593475906937211,
+            "w": 0.0343126932779948,
+            "h": 0.18465174922236688
+          },
+          "score": 0.7381470799446106,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16674060821533204,
+            "y": 0.5428245827003761,
+            "w": 0.06931369304656981,
+            "h": 0.15209415577076102
+          },
+          "score": 0.685396671295166,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.3077776749928792,
+            "y": 0.07935189141167534,
+            "w": 0.010935485363006592,
+            "h": 0.04502545109501592
+          },
+          "score": 0.737874448299408,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.8039409796396891,
+            "y": 0.13904701515480325,
+            "w": 0.015154682596524527,
+            "h": 0.0497632344563802
+          },
+          "score": 0.420535683631897,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.5014758745829264,
+            "y": 0.3593475906937211,
+            "w": 0.0343126932779948,
+            "h": 0.18465174922236688
+          },
+          "score": 0.7381470799446106,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "ed5618ff470107b87a7c",
+          "box": {
+            "x": 0.3077776749928792,
+            "y": 0.07935189141167534,
+            "w": 0.010935485363006592,
+            "h": 0.04502545109501592
+          },
+          "score": 0.737874448299408,
+          "evidenceKind": "Detection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16674060821533204,
+            "y": 0.5428245827003761,
+            "w": 0.06931369304656981,
+            "h": 0.15209415577076102
+          },
+          "score": 0.685396671295166,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "e9e04f7b9d2d8f4f3478",
+          "box": {
+            "x": 0.8039409796396891,
+            "y": 0.13904701515480325,
+            "w": 0.015154682596524527,
+            "h": 0.0497632344563802
+          },
+          "score": 0.420535683631897,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    },
+    {
+      "sourceTime": 17.7738,
+      "session": "4a2bcfafb2284d369bfa80a8499fc7d2",
+      "imageSha256": "0dad880f44488418cded61a907f8b88f1ff7d1b806115aa1351f5a13bb7e9e86",
+      "candidates": [
+        {
+          "box": {
+            "x": 0.49921722412109376,
+            "y": 0.35985935352466725,
+            "w": 0.03540877501169842,
+            "h": 0.18449403268319586
+          },
+          "score": 0.7530239820480347,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.16704630851745605,
+            "y": 0.5428128277813947,
+            "w": 0.06564661264419555,
+            "h": 0.1499099872730396
+          },
+          "score": 0.7396764755249023,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.3077892144521078,
+            "y": 0.07936363926640264,
+            "w": 0.010917991399765015,
+            "h": 0.04505700005425346
+          },
+          "score": 0.7466475367546082,
+          "seedEligible": true
+        },
+        {
+          "box": {
+            "x": 0.2145208756128947,
+            "y": 0.08597751193576389,
+            "w": 0.01085541745026905,
+            "h": 0.038844860924614796
+          },
+          "score": 0.13714076578617096,
+          "seedEligible": false
+        },
+        {
+          "box": {
+            "x": 0.25057544708251955,
+            "y": 0.0743180027714482,
+            "w": 0.00663333187500631,
+            "h": 0.030087124859845202
+          },
+          "score": 0.10901974886655807,
+          "seedEligible": false
+        }
+      ],
+      "originalPeople": [
+        {
+          "id": "91e1d67e0a77ade32f74",
+          "box": {
+            "x": 0.49921722412109376,
+            "y": 0.35985935352466725,
+            "w": 0.03540877501169842,
+            "h": 0.18449403268319586
+          },
+          "score": 0.7530239820480347,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "ed5618ff470107b87a7c",
+          "box": {
+            "x": 0.3077892144521078,
+            "y": 0.07936363926640264,
+            "w": 0.010917991399765015,
+            "h": 0.04505700005425346
+          },
+          "score": 0.7466475367546082,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        },
+        {
+          "id": "c8733d76ac12d559dc73",
+          "box": {
+            "x": 0.16704630851745605,
+            "y": 0.5428128277813947,
+            "w": 0.06564661264419555,
+            "h": 0.1499099872730396
+          },
+          "score": 0.7396764755249023,
+          "evidenceKind": "AssociatedDetection",
+          "phoneUse": null,
+          "photographing": null,
+          "helmet": null
+        }
+      ]
+    }
+  ]
+}

@@ -68,7 +68,7 @@
           <article class="metric departures"><VisionIcon class="metric-icon" name="exit"/><div><span>离岗次数</span><strong>{{publicMode||fileFrameMode&&!result?'—':activeZone?.absenceCount??0}}<em>次</em></strong><small>{{publicMode?'公开试用不记录考勤':activeZone?.openAbsence?'离岗中':'累计'}}</small></div></article>
           <article class="metric departures"><VisionIcon class="metric-icon" name="clock"/><div><span>离岗时长</span><strong>{{shortDuration(activeZone?.awaySeconds)}}</strong><small>{{publicMode?'公开试用不记录考勤':activeZone?.openAbsence?`本次 ${shortDuration(activeZone.openAbsence.duration)}`:'累计'}}</small></div></article>
         </div>
-        <div class="photography-line" :class="{alert:behaviorMetric('photographing').count>0}"><VisionIcon name="camera"/><span>拍摄</span><strong>{{behaviorMetric('photographing').value}}</strong><button v-if="!behaviorCapability('photographing').ready||reviewError" class="service-link" @click="settings=true" aria-label="行为服务配置说明">配置说明</button><small v-else>{{behaviorStamp}}</small></div>
+        <div class="photography-line" :class="{alert:behaviorMetric('photographing').count>0}"><VisionIcon name="camera"/><span>拍摄</span><strong>{{behaviorMetric('photographing').value}}</strong><button v-if="!behaviorCapability('photographing').ready||reviewError" class="service-link" @click="settings=true" aria-label="行为服务配置说明">配置说明</button><small v-else>{{realtimeActive?behaviorMetric('photographing').detail:behaviorStamp}}</small></div>
         <button class="records-trigger" @click="publicMode?requestLogin():recordsOpen=true" aria-label="巡检记录与统计说明"><VisionIcon name="archive"/><span>巡检记录</span><small>{{publicMode||fileFrameMode&&!result?'—':activeZone?.absenceCount??0}} 次离岗 · {{recentEvents.length}} 条提醒</small><b>↗</b></button>
       </aside>
     </div>
@@ -412,7 +412,10 @@ function publicBehaviorMetric(kind:string){
  if(kind==='helmet'){
   const known=people.filter((p:any)=>['Helmet','NoHelmet'].includes(p.helmetCandidate?.state)),bad=known.filter((p:any)=>p.helmetCandidate.state==='NoHelmet').length
   const insufficient=!known.length&&people.some((p:any)=>['PersonTooSmall','NoHeadEvidence'].includes(p.helmetCandidate?.reason))
-  return {value:known.length?bad?`${bad}人疑似未戴`:'疑似已戴':'待判断',detail:stamp+(insufficient?' · 头部细节不足':known.length<people.length?' · 部分未知':''),count:bad}
+  const times=(known.length?known:people).map((p:any)=>p.helmetCandidate?.sourceTime).filter((t:any)=>typeof t==='number'&&Number.isFinite(t)&&t>=0&&t<=packet.sourceTime)
+  const originalTime=times.length?Math.min(...times):packet.result.helmetReview?.sourceTime
+  const helmetStamp=typeof originalTime==='number'&&Number.isFinite(originalTime)&&originalTime>=0&&originalTime<=packet.sourceTime?`原帧 ${duration(originalTime)} · 候选`:stamp
+  return {value:known.length?bad?`${bad}人疑似未戴`:'疑似已戴':'待判断',detail:helmetStamp+(insufficient?' · 头部细节不足':known.length<people.length?' · 部分未知':''),count:bad}
  }
  const known=people.filter((p:any)=>typeof p[kind]==='boolean'),bad=known.filter((p:any)=>p[kind]===true).length
  if(!known.length&&realtimeActive.value){
@@ -514,7 +517,7 @@ publicApi=publicMode?createPublicTrialApi({apiBase:props.context.apiBase,tenant:
 const realtimeApi=publicMode?publicApi:createPrivateRealtimeApi({request:(path:string,options:any)=>edgeRequest(edge.value,path,options),endpoint:()=>edgeBase(edge.value),identity:()=>enableIdentity.value})
  const realtimeImageEdge=()=>mobileLowHeat?640:capabilities.value?.realtimeFramesMaxLongEdge===1920?1920:1280
  realtimeCapture=createRealtimeCapture({longEdge:realtimeImageEdge})
- realtimeController=createRealtimeMonitor({api:realtimeApi,sourceKinds:publicMode?['Camera','Example']:['Camera','File','Gateway'],allowIdentity:!publicMode,fetcher:publicMode?globalThis.fetch:(url:string,options:any)=>{const base=edgeBase(edge.value);if(!url.startsWith(base+'/realtime/'))throw Error('RealtimeEndpointRejected');return edgeFetch(edge.value,url.slice(base.length),options)},minimumIntervalMs:mobileLowHeat?500:200,maxLongEdge:()=>realtimeImageEdge()===1920?1920:1280,capture:(signal:AbortSignal,maxLongEdge:number)=>document.hidden?null:realtimeCapture.read(video.value,currentTime,signal,maxLongEdge),clear:clearPublicPicture,present:(packet:any)=>{
+ realtimeController=createRealtimeMonitor({api:realtimeApi,sourceKinds:publicMode?['Camera','Example']:['Camera','File','Gateway'],allowIdentity:!publicMode,fetcher:publicMode?globalThis.fetch:(url:string,options:any)=>{const base=edgeBase(edge.value);if(!url.startsWith(base+'/realtime/'))throw Error('RealtimeEndpointRejected');return edgeFetch(edge.value,url.slice(base.length),options)},minimumIntervalMs:mobileLowHeat?500:200,maxLongEdge:()=>realtimeImageEdge()===1920?1920:1280,capture:(signal:AbortSignal,maxLongEdge:number,captureScope:any)=>document.hidden?null:realtimeCapture.read(video.value,currentTime,signal,maxLongEdge,captureScope),clear:clearPublicPicture,present:(packet:any)=>{
   if(disposed||!realtimeActive.value)return
   realtimeProjection.offer(packet);realtimeFrame.value=realtimeProjection.read(currentTime())
   publicFrame.value={...packet,result:{...packet,tracking:{personCountKnown:false,continuity:'Candidate'}}};publicPicture.value=false;serverFrameValid.value=packet.valid;startRealtimeRender()
@@ -780,6 +783,8 @@ function visibilityChanged(){
   realtimeController?.setVisible(true);fit()
   const prior=backgroundPlayback;backgroundPlayback=null
   if(prior&&prior.operation===operation&&prior.generation===runGeneration&&prior.wanted&&video.value?.paused)void playSafely(operation,()=>prior.generation===runGeneration)
+  // 仍在播放的视频不会再触发play事件；前台恢复必须重新观察真实解码进度。
+  if(video.value&&!video.value.paused)armPublicMediaRecovery()
   if(running.value){startFastFaces();startRealtimeRender();tickVisual();startTimelineFrames()}
  }
 }

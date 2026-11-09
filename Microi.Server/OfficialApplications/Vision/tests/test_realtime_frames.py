@@ -26,6 +26,56 @@ class Detector:
 
 
 class RealtimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_geometry_body_requires_exact_rect_profile_and_keeps_face_policy(self):
+        from realtime_profiles import RECT_ALGORITHM,RECT_GLOBAL_SHA,FAST_ALGORITHM,FAST_GLOBAL_SHA,artifacts_for
+        self.detector.algorithm=RECT_ALGORITHM
+        self.detector.sha256=RECT_GLOBAL_SHA
+        self.detector.model_artifacts=artifacts_for(RECT_ALGORITHM)
+        self.detector.body_search_y_scale=1.5
+        self.detector.rect_policy_opt_in=True
+        self.detector.body_score_fusion=False
+        for generation,enabled in ((1,True),(2,False),(3,True)):
+            self.detector.rect_policy_opt_in=enabled
+            if generation==3:
+                self.detector.algorithm=FAST_ALGORITHM
+                self.detector.sha256=FAST_GLOBAL_SHA
+                self.detector.model_artifacts=artifacts_for(FAST_ALGORITHM)
+            await self.service.frame(self.grant,self.meta(generation,1+generation*.3,generation=generation),self.raw)
+            state=self.service.states[self.grant['session']]
+            self.assertEqual(state['body'].args.mot20,generation==1)
+            self.assertFalse(state['face'].args.mot20)
+            self.tick(.3)
+
+    async def test_face_parent_scope_resets_on_generation_and_closes_after_drain(self):
+        actual={'box':{'x':.25,'y':.23,'w':.03,'h':.05},'score':.9}
+        self.service.faces=lambda image:[actual]
+        first=await self.service.frame(self.grant,self.meta(),self.raw)
+        parent=self.service.states[self.grant['session']]['faceParent']
+        self.assertEqual(len(parent.groups),1)
+        self.tick(.3)
+        second=await self.service.frame(self.grant,self.meta(2,1.3,generation=2),self.raw)
+        current=self.service.states[self.grant['session']]['faceParent']
+        self.assertTrue(parent.closed)
+        self.assertEqual(parent.groups,{})
+        self.assertIsNot(parent,current)
+        self.assertNotEqual(first['faces'][0]['id'],second['faces'][0]['id'])
+        self.assertEqual(second['faces'][0]['box'],actual['box'])
+        self.assertTrue((await self.service.close_session(self.grant))['nativeDrained'])
+        self.assertTrue(current.closed)
+        self.assertEqual(current.groups,{})
+        self.assertIsNone(self.service.states[self.grant['session']]['faceParent'])
+
+    async def test_missing_current_face_does_not_paint_parent_prediction(self):
+        actual={'box':{'x':.25,'y':.23,'w':.03,'h':.05},'score':.9}
+        self.service.faces=lambda image:[actual]
+        first=await self.service.frame(self.grant,self.meta(),self.raw)
+        self.assertEqual(len(first['faces']),1)
+        self.service.faces=lambda image:[]
+        self.tick(.3)
+        missing=await self.service.frame(self.grant,self.meta(2,1.3),self.raw)
+        self.assertEqual(missing['faces'],[])
+        self.assertEqual(len(missing['people']),1)
+
     async def test_more_than_six_current_people_are_not_silently_hidden(self):
         tracker=RealtimeFrames._tracker()
         detections=[{'box':{'x':.02+i*.13,'y':.2,'w':.03,'h':.2},'score':.95} for i in range(7)]

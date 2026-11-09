@@ -133,6 +133,24 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['identityEnabled']); self.assertFalse(result['galleryEnabled'])
         self.assertNotIn('secret', result); self.assertNotIn('identityModelReady', result)
 
+    async def test_signed_public_capabilities_preserve_fov_model_manifest(self):
+        from fov_person import ALGORITHM, MODEL_ARTIFACTS
+        self.service.capabilities=lambda: {'realtimeFramesReady':True,'realtimeFramesAlgorithm':ALGORITHM,
+            'realtimeFramesModelSha256':MODEL_ARTIFACTS['discovery'],'realtimeFramesModelArtifacts':dict(MODEL_ARTIFACTS),'secret':'private'}
+        result=self.result(await self.service.handle(self.grant('Capabilities')))
+        self.assertTrue(result['realtimeFramesReady'])
+        self.assertEqual(result['realtimeFramesModelArtifacts'],MODEL_ARTIFACTS)
+        self.assertEqual(result['realtimeFramesModelSha256'],MODEL_ARTIFACTS['discovery'])
+        self.assertNotIn('secret',result)
+
+    async def test_incomplete_or_extra_fov_artifacts_fail_closed_without_exporting_extras(self):
+        from fov_person import ALGORITHM, MODEL_ARTIFACTS
+        for artifacts in (None, {'discovery':MODEL_ARTIFACTS['discovery']}, {**MODEL_ARTIFACTS,'secret':'private'}, {**MODEL_ARTIFACTS,'refiner':'0'*64}):
+            self.service.capabilities=lambda: {'realtimeFramesReady':True,'realtimeFramesAlgorithm':ALGORITHM,'realtimeFramesModelArtifacts':artifacts}
+            result=self.result(await self.service.handle(self.grant('Capabilities')))
+            self.assertFalse(result['realtimeFramesReady'])
+            self.assertNotIn('realtimeFramesModelArtifacts',result)
+
     async def test_oversize_dimension_nonjpeg_and_extra_options_rejected(self):
         for payload in (self.frame(image=jpeg(641, 360)), self.frame(image='A'*700_000),
                         self.frame(image=base64.b64encode(b'not-an-image').decode()), self.frame(model='override')):

@@ -1,10 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {REALTIME_PROTOCOL,REALTIME_ALGORITHM,REALTIME_RF_ALGORITHM,supportsRealtimeMonitor,validateRealtimeFrame,createRealtimeProjection,createRealtimeCapture,createRealtimeMonitor,createPrivateRealtimeApi} from '../src/realtime-monitor.js';
+import {REALTIME_PROTOCOL,REALTIME_ALGORITHM,REALTIME_RF_ALGORITHM,REALTIME_FOV_ALGORITHM,supportsRealtimeMonitor,validateRealtimeFrame,createRealtimeProjection,createRealtimeCapture,createRealtimeMonitor,createPrivateRealtimeApi} from '../src/realtime-monitor.js';
 const session='a'.repeat(32),source='b'.repeat(32),imageSha256='c'.repeat(64);
 const box={x:.2,y:.2,w:.2,h:.6};
 function frame(time=1,sequence=1){return {protocol:REALTIME_PROTOCOL,algorithm:REALTIME_ALGORITHM,session,source,generation:1,sequence,sourceTime:time,imageSha256,width:1280,height:720,valid:true,people:[{id:'d'.repeat(20),box:{...box},score:.9,evidenceKind:'Detection'}],faces:[{id:'f'.repeat(20),box:{x:.25,y:.21,w:.05,h:.07},score:.95,evidenceKind:'Detection'}],modelSha256:'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',assurance:'Candidate',accuracyValidated:false,formalBehaviorCount:0,reset:false};}
 const binding={session,source,generation:1,sequence:1,time:1,imageSha256,width:1280,height:720};
+
+test('FOV motion profile binds all three actual model artifacts without changing legacy nodes',()=>{
+ const artifacts={global:frame().modelSha256,refiner:'e5accedc4af35336e992b9383bff6d2ce65ac8ba810824319c7163a5874225d1',discovery:'3fcbba0f68bad4939fdf1c38f432783b95691e2869af3be369780aa5be67abb2'};
+ const packet={...frame(),algorithm:REALTIME_FOV_ALGORITHM,modelSha256:artifacts.discovery,modelArtifacts:artifacts};
+ const caps={realtimeFramesReady:true,realtimeFramesProtocol:REALTIME_PROTOCOL,realtimeFramesAlgorithm:REALTIME_FOV_ALGORITHM,realtimeFramesModelArtifacts:artifacts};
+ assert(supportsRealtimeMonitor(caps));assert.equal(validateRealtimeFrame(packet,binding),packet);
+ for(const invalid of [undefined,{}, {...artifacts,refiner:'70bc05ff0e51838b259cdb50a3d344ef24d272c5fd7ee53549429dcfe2fa01b7'},{...artifacts,global:'0'.repeat(64)},{...artifacts,unregistered:'extra'}]){
+  assert.equal(supportsRealtimeMonitor({...caps,realtimeFramesModelArtifacts:invalid}),false);
+  assert.throws(()=>validateRealtimeFrame({...packet,modelArtifacts:invalid},binding),/ModelArtifactsRejected/);
+ }
+ assert.equal(validateRealtimeFrame(frame(),binding).algorithm,REALTIME_ALGORITHM);
+});
 
 test('current detection metadata supports bounded crowds instead of hiding people after six',()=>{
  const packet=frame();packet.people=Array.from({length:30},(_,index)=>({...packet.people[0],id:index.toString(16).padStart(20,'0')}));
