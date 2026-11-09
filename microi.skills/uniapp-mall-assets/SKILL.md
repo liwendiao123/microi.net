@@ -43,6 +43,7 @@ Microi 上传字段存在四种必须长期兼容的存储形态，不能假设�
 
 - 历史配置的原始 `FileServer` 主地址兼容 HTTP/HTTPS。公有相对路径的兼容回退保留协议、端口和路径前缀，不强制升级 HTTPS，也不改拼 API Base；仅此原始主地址允许 HTTP。备用绑定、源地址映射和别名仍限定 HTTPS 并通过原验证，私有路径、带凭据地址及危险协议的限制不变。
 - 公共解析器以 `Microi.Client/src/utils/public-resource-router.mjs` 为单一事实源；修改后运行 `node microi.skills/scripts/sync-public-resource-router.mjs --write` 同步三份 SDK 生成块并执行 `--check`。PlatformService 的 SDK 属于其源码输入，变更后必须按原生 Bundle 入口重建及更新四个所属应用包，不能只更新 PC 或手改嵌入 Base64。
+- 小程序运行时可能没有 `URL`、`AbortController` 或 `queueMicrotask`。公有资源解析必须在缺少这些能力时保留经过校验的原始 `FileServer` 地址，不得因浏览器 API 异常把有效路径变为空串；备份路由仅在依赖齐全时启用，不向全局伪造浏览器对象。回归需在隔离运行时移除这些 API，覆盖公有图片、端口/路径前缀、私有拒绝、危险路径与租户切换；普通 Node/H5 测试不能代替该兼容检查。只改本地 SDK 不等于应用包已发布。
 
 ### 跨端上传字段的形态与桶属性
 

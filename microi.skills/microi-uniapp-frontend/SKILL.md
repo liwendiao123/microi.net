@@ -226,6 +226,10 @@ row.OwnerAvatarUrl = await resolveAvatarUrl(rawAvatar);
 ```
 
 <!-- /microi-progressive:chunk -->
+## 跨平台构建插件与无浏览器依赖
+
+Vite/Rollup 插件匹配依赖时，须统一模块 ID 与 `require.resolve()` 路径的斜杠；Windows 的反斜杠不能直接与 Vite 正斜杠 ID 比较。兼容加载仅处理真实依赖入口，不能扩大到虚拟模块或 CommonJS 代理模块。第三方依赖读取 `navigator.appName` 或 `window` 导致启动失败时，在模块局部兼容，不向 App/小程序全局伪造浏览器对象。回归同时覆盖两种路径、真实 Vite 打包产物在无浏览器环境中初始化、既有加密协议与浏览器随机数接口；只直调插件原始文件路径不足以证明真实构建有效。编译配置更新后重新运行原开发入口，再确认页面注册，不能把启动异常后的页面未注册当作独立路由缺失处理。
+
 ## 详细参考路由（渐进披露）
 
 仅在当前任务涉及对应主题时读取；下列文件合计保留了原 SKILL.md 的全部详细知识。

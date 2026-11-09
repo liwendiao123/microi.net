@@ -13,11 +13,13 @@ function wrapEncryptlongRuntime(source) {
 
 function encryptlongRuntimeCompat() {
   const dependencyPath = require.resolve('encryptlong')
+  // Windows 的 require.resolve 使用反斜杠，Vite 模块 ID 使用正斜杠，须统一后才能命中真实入口。
+  const dependencyId = dependencyPath.replace(/\\/g, '/')
   return {
     name: 'microi-encryptlong-runtime-compat',
     enforce: 'pre',
     load(id) {
-      if (id !== dependencyPath) return
+      if (id.replace(/\\/g, '/') !== dependencyId) return
       this.addWatchFile(dependencyPath)
       // 在 CommonJS 转换前建立模块局部环境，让依赖分析和最终执行采用同一份兼容源码。
       return {

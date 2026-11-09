@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.1.4
+ * Version: v1.1.8
  * Function:
- * - 完成售后服务并推进原验收流程；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
+ * - 完成售后服务并推进原验收流程；收款任务可选填预计收款日期，收款到账日期由商家验收人员填写；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
  */
 
 function getTypePolicy(task) {
@@ -309,6 +309,25 @@ for(var fieldIndex = 0; fieldIndex < allowedUpdateFields.length; fieldIndex++){
   var fieldValue = V8.Param[fieldName];
   if(fieldValue !== undefined && fieldValue !== null){
     updateModel[fieldName] = fieldValue;
+  }
+}
+// 仅以数据库任务类型接收日期，省略参数保留原值；空串表示用户主动清空。
+if (shouhouDDModel.Leixing === '收款') {
+  var paymentDateFields = [['YujiSKSJ', '预计收款日期']];
+  for (var paymentDateIndex = 0; paymentDateIndex < paymentDateFields.length; paymentDateIndex++) {
+    var paymentDateField = paymentDateFields[paymentDateIndex];
+    var paymentDateValue = V8.Param[paymentDateField[0]];
+    if (paymentDateValue === undefined || paymentDateValue === null) continue;
+    var paymentDateText = String(paymentDateValue).trim();
+    if (paymentDateText) {
+      var paymentDateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(paymentDateText);
+      var paymentDate = paymentDateParts ? new Date(Number(paymentDateParts[1]), Number(paymentDateParts[2]) - 1, Number(paymentDateParts[3])) : null;
+      if (!paymentDateParts || paymentDate.getFullYear() !== Number(paymentDateParts[1]) ||
+        paymentDate.getMonth() + 1 !== Number(paymentDateParts[2]) || paymentDate.getDate() !== Number(paymentDateParts[3])) {
+        return { Code: 0, Msg: '请填写有效的' + paymentDateField[1] + '。' };
+      }
+    }
+    updateModel[paymentDateField[0]] = paymentDateText;
   }
 }
 if (isReturnVisit) {

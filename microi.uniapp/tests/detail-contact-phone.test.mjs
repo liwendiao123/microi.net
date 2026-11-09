@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { compileTemplate, parse } from '@vue/compiler-sfc'
 import { composeDetailPhoneRows, detailDialNumber, readDetailPhoneBindings } from '../src/platform/detail-contact-phone.mjs'
 import { buildRenderManifest, compileDetailPreset, selectViewDefinition } from '../src/platform/view-schema-core.mjs'
 
@@ -83,6 +84,104 @@ test('the actual business-detail computed groups consume only the configured pho
   assert.equal(fields.length, 8)
   page.viewManifest = null
   assert.equal(computed.visibleSections.call(page)[0].fields.length, 8)
+})
+
+const taskSource = readFileSync(new URL('../src/pages/task/detail.vue', import.meta.url), 'utf8')
+const taskComputed = vm.runInNewContext(`({${taskSource.slice(taskSource.indexOf('metadataGroups() {'), taskSource.indexOf('timeline() {'))}})`, {
+  composeDetailPhoneRows, readDetailPhoneBindings, CUSTOM_DETAIL_FIELDS: new Set(['ShouhouRYID'])
+})
+const taskPairs = [
+  { ...pair, PersonField: 'ShouhouRY', PhoneField: 'ShouhouRYDH' },
+  { ...pair, PersonField: 'HouxuFZR', PhoneField: 'HouxuFZRDH' },
+  { ...pair, PersonField: 'AnzhuangLXR', PhoneField: 'AnzhuangLXRDH' }
+]
+function taskPage(bindings = taskPairs) {
+  const fields = taskPairs.flatMap(item => [
+    { Name: item.PersonField, Label: '人员', visible: true },
+    { Name: item.PhoneField, Label: '电话', visible: true }
+  ])
+  return {
+    taskMenu: { EnableViewSchema: 0, ViewSchema: JSON.stringify({ MobileDetail: { PhoneBindings: bindings } }) },
+    metadataDefinition: { groups: [{ name: '指派信息', showFieldCount: false, fields: fields.slice(0, 4) }, { name: '客户信息', fields: fields.slice(4) }] },
+    task: Object.freeze(Object.fromEntries(taskPairs.flatMap(item => [[item.PersonField, '服务人员'], [item.PhoneField, '13800008001']])))
+  }
+}
+const taskGroups = page => taskComputed.metadataGroups.call(page)
+
+test('task detail applies all configured pairs within their original groups without enabling custom forms', () => {
+  const page = taskPage()
+  const groups = taskGroups(page)
+  assert.equal(groups[0].fields.length, 2)
+  assert.equal(groups[1].fields.length, 1)
+  assert.equal(groups[0].showFieldCount, false)
+  assert.equal(groups[0].fields[0].Name, 'ShouhouRY')
+  assert.equal(groups[0].fields[0].contactPhone.dialNumber, '13800008001')
+  assert.equal(groups[1].fields[0].contactPhone.phoneField, 'AnzhuangLXRDH')
+  assert.equal(page.metadataDefinition.groups[0].fields.length, 4)
+  assert.ok(page.metadataDefinition.groups.flatMap(group => group.fields).every(field => !field.contactPhone))
+})
+
+test('task detail follows refreshed, removed and malformed menu configuration', () => {
+  const page = taskPage()
+  assert.equal(taskGroups(page)[0].fields.length, 2)
+  for (const menu of [null, {}, { ViewSchema: '{' }, { ViewSchema: { MobileDetail: { PhoneBindings: [] } } }]) {
+    page.taskMenu = menu
+    const groups = taskGroups(page)
+    assert.equal(groups[0].fields.length, 4)
+    assert.equal(groups[0].fields[0], page.metadataDefinition.groups[0].fields[0])
+  }
+})
+
+test('task detail honors enabled, number, dial and independent phone-row switches', () => {
+  const page = taskPage(taskPairs.map(item => ({ ...item, ShowNumber: false, EnableDial: true, HidePhoneRow: false })))
+  let fields = taskGroups(page)[0].fields
+  assert.equal(fields.length, 4)
+  assert.equal(fields[0].contactPhone.showNumber, false)
+  assert.equal(fields[0].contactPhone.dialNumber, '13800008001')
+  page.taskMenu.ViewSchema = { MobileDetail: { PhoneBindings: taskPairs.map(item => ({ ...item, EnableDial: false })) } }
+  fields = taskGroups(page)[0].fields
+  assert.equal(fields.length, 2)
+  assert.equal(fields[0].contactPhone.showNumber, true)
+  assert.equal(fields[0].contactPhone.dialNumber, '')
+  page.taskMenu.ViewSchema.MobileDetail.PhoneBindings[0].Enabled = false
+  assert.equal(taskGroups(page)[0].fields.length, 3)
+})
+
+test('task detail preserves missing, hidden and cross-group phone rows without exposing another field', () => {
+  for (const change of ['missing-value', 'hidden-phone', 'cross-group', 'excluded-person']) {
+    const page = taskPage()
+    const fields = page.metadataDefinition.groups[0].fields
+    if (change === 'missing-value') { page.task = { ...page.task }; delete page.task.ShouhouRYDH }
+    if (change === 'hidden-phone') fields[1].visible = false
+    if (change === 'cross-group') page.metadataDefinition.groups[1].fields.push(fields.splice(1, 1)[0])
+    if (change === 'excluded-person') page.taskMenu.ViewSchema = { MobileDetail: { PhoneBindings: [{ ...pair, PersonField: 'ShouhouRYID', PhoneField: 'ShouhouRYDH' }] } }
+    const groups = taskGroups(page)
+    assert.ok(!groups.flatMap(group => group.fields).some(field => field.contactPhone?.phoneField === 'ShouhouRYDH'), change)
+    assert.ok(groups.flatMap(group => group.fields).some(field => field.Name === 'ShouhouRYDH'), change)
+  }
+})
+
+test('task detail keeps empty and masked phones safe and the actual template compiles', () => {
+  const page = taskPage()
+  for (const phone of ['', null, '138****8001']) {
+    page.task = { ...page.task, ShouhouRYDH: phone }
+    const contact = taskGroups(page)[0].fields[0].contactPhone
+    assert.equal(contact.dialNumber, '')
+    assert.equal(contact.value, phone || '')
+  }
+  const parsed = parse(taskSource)
+  assert.deepEqual(parsed.errors, [])
+  assert.deepEqual(compileTemplate({ source: parsed.descriptor.template.content, filename: 'task/detail.vue', id: 'task-contact-phone' }).errors, [])
+})
+
+test('task detail only sends a valid normalized phone to the native dialer', () => {
+  const calls = []
+  const method = taskSource.slice(taskSource.indexOf('callPhone(value) {'), taskSource.indexOf('toggleMetadataGroup(index) {'))
+  const methods = vm.runInNewContext(`({${method}})`, { detailDialNumber, uni: { makePhoneCall: args => calls.push(args.phoneNumber) } })
+  for (const value of ['', null, '138****8001', '暂无', '<script>']) methods.callPhone(value)
+  assert.deepEqual(calls, [])
+  methods.callPhone('+86 (138) 0000-8001')
+  assert.deepEqual(calls, ['+8613800008001'])
 })
 
 test('turning off phone composition clears only its own old manifest when no custom view is selected', async () => {

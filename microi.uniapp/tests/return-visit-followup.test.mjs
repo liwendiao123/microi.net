@@ -83,6 +83,56 @@ test('非回访保持原有选填和状态流程', () => {
   const r = execute({ taskPatch: { Leixing: '维修', LeixingZ: 4 }, params: { Jieguo: '', GenjinFS: '', GenjinSJ: '' } })
   assert.equal(r.result.Code, 1); assert.ok(!r.writes.some(x => x.table === 'Diy_GenjinJL'))
 })
+
+test('仅真实收款任务可保存预计收款日期，省略保留原值，空串可清空', () => {
+  for (const value of ['2026-11-20', '', undefined]) {
+    const r = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10, YujiSKSJ: '2026-11-10' }, params: { YujiSKSJ: value } })
+    assert.equal(r.result.Code, 1)
+    const row = r.writes.find(x => x.table === 'Diy_ShouhouDD').row
+    if (value === undefined) assert.equal(Object.hasOwn(row, 'YujiSKSJ'), false)
+    else assert.equal(row.YujiSKSJ, value)
+    assert.equal(r.writes.find(x => x.table === 'Diy_ShouhouDD').transaction, r.V8.DbTrans)
+  }
+  const other = execute({ params: { YujiSKSJ: '2026-11-20' } })
+  assert.equal(Object.hasOwn(other.writes.find(x => x.table === 'Diy_ShouhouDD').row, 'YujiSKSJ'), false)
+})
+
+test('服务完成忽略旧客户端所有到账日期值，预计日期仍独立保存', () => {
+  for (const value of ['2026-11-21', '', undefined, null, '2026-02-30', 'abc']) {
+    const r = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10, ShoukuanDZSJ: '2026-11-20' }, params: { ShoukuanDZSJ: value, YujiSKSJ: '2026-11-19' } })
+    assert.equal(r.result.Code, 1)
+    const row = r.writes.find(x => x.table === 'Diy_ShouhouDD').row
+    assert.equal(Object.hasOwn(row, 'ShoukuanDZSJ'), false)
+    assert.equal(row.YujiSKSJ, '2026-11-19')
+    assert.equal(r.writes.find(x => x.table === 'Diy_ShouhouDD').transaction, r.V8.DbTrans)
+  }
+})
+
+for (const value of ['2026-02-30', '2026-13-01', '2026-11-20 12:00:00', 'abc']) test(`预计收款日期拒绝非法日历值：${value}`, () => {
+  const r = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10 }, params: { YujiSKSJ: value } })
+  assert.equal(r.result.Code, 0)
+  assert.equal(r.writes.length, 0)
+})
+
+test('PC新增、编辑、查看和动态切换均按收款类型显示日期，隐藏不清空原值', () => {
+  const source = fs.readFileSync(new URL('../src/tenants/xjy/form-config/after-sales-in-form.js', import.meta.url), 'utf8')
+  const start = source.indexOf('window.VisibleFunc = function()')
+  const end = source.indexOf('window.VisibleFunc();', start)
+  for (const mode of ['Add', 'Edit', 'View']) {
+    const values = new Map()
+    const V8 = { FormMode: mode, Form: { Leixing: '收款', YujiSKSJ: '2026-11-20', ShoukuanDZSJ: '2026-11-21' }, FieldSet: (name, property, value) => values.set(`${name}.${property}`, value) }
+    const sandbox = { V8, window: {}, $: () => ({ text() {} }) }
+    vm.runInNewContext(source.slice(start, end) + ';window.VisibleFunc();', sandbox)
+    assert.equal(values.get('YujiSKSJ.Visible'), true)
+    assert.equal(values.get('ShoukuanDZSJ.Visible'), true)
+    V8.Form.Leixing = '维修'
+    sandbox.window.VisibleFunc()
+    assert.equal(values.get('YujiSKSJ.Visible'), false)
+    assert.equal(values.get('ShoukuanDZSJ.Visible'), false)
+    assert.equal(V8.Form.YujiSKSJ, '2026-11-20')
+    assert.equal(V8.Form.ShoukuanDZSJ, '2026-11-21')
+  }
+})
 test('普通跟进不能伪造来源，旧标记投影为正确类型', () => {
   const before = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/followup-submit-before.js', import.meta.url), 'utf8')
   const V8 = { FormSubmitAction: 'Add', Form: { RecordType: 'return_visit', SourceTaskId: 'forged', ShifouYHFSC: 1 }, CurrentUser: { TenantId: 'tenant' } }

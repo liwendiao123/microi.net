@@ -163,6 +163,8 @@ const taskDetail = {
 const orderDetail = {
   Id: 'order-001', DingdanBH: 'DD202512080032', HetongBH: 'HT202512080018', DingdanZT: '待审批', DingdanZTZ: 1,
   XinLDD: '新签订单', DingdanHZFS: '租赁服务', DingdanJE: 268000, XiadanRQ: '2026-07-15', YujiSKSJ: '2026-07-25',
+  DingdanXJ: 268000, HuanxinJE: 0, YouhuiHHTZJ: 0, YouhuiFD: 0,
+  ApprovalInformation: '非常好，同意',
   KehuID: 'customer-001', KehuMC: '滨江区实验学校', LianxiR: '李老师', LianxiDH: '13800001234',
   YewuY: '王经理', YewuYDH: '13700001234', TenantName: '集福鲤杭州运营中心',
   HetongKSSJ: '2026-08-01', HetongJSSJ: '2029-07-31', FuwuKSSJ: '2026-08-01', FuwuJSSJ: '2029-07-31',
@@ -592,6 +594,9 @@ function visualFields(tableKey) {
     ].map((field, index) => ({ Id: `visual-order-${field.Name}`, Component: 'Text', Sort: 70 + index,
       Config: '{}', AppVisible: field.Visible, ...field })));
     fields.push(visualChildField('ShangpinSZ', '商品列表', 'Diy_DingdanSP', 'DingdanID', 100));
+    fields.push({ Id:'visual-order-approval-info', Name:'ApprovalInformation', Label:'审批意见', Component:'Textarea',
+      Visible:1, AppVisible:1, Readonly:1, FormWidth:24, Sort:90,
+      Config:JSON.stringify({Textarea:{DefaultRows:3}}) });
     fields.push(visualChildField('XiangguanDD', '相关订单', 'diy_dingdanxq_relation', 'ParentDingdanID', 110));
     // 新增入口回归使用七个折叠组，覆盖只有关联控件、没有普通字段的分组。
     if (visualOrderAdd) {
@@ -678,6 +683,27 @@ function periodCount(body, fallback) {
 
 const targets = [
   proposalPdfVisual.target,
+  {
+    name: 'order-product-overview', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page .order-overview__item',
+    selectorAfterClick: '.detail-page', orderOverview: true,
+    required: ['.hero-band', '.order-overview__total', '.order-overview__expand'],
+    expectedText: ['商品概览', '设备合计 14 台', '展开全部（共 4 项）']
+  },
+  {
+    name: 'order-product-overview-collapsed', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page .order-overview__item',
+    clickSelector: '.order-overview__heading', afterSelector: '.order-overview__heading[aria-expanded="false"]',
+    selectorAfterClick: '.detail-page', orderOverview: true,
+    required: ['.hero-band', '.order-overview__total', '.order-overview__arrow'],
+    forbiddenSelectors: ['.order-overview__body', '.order-overview__item'],
+    expectedText: ['商品概览', '设备合计 14 台']
+  },
+  {
+    name: 'order-product-overview-expanded', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page .order-overview__item',
+    clickSelector: '.order-overview__expand', afterSelector: '.order-overview__item:nth-child(4)',
+    selectorAfterClick: '.detail-page', orderOverview: true,
+    required: ['.hero-band', '.order-overview__total', '.order-overview__expand'],
+    expectedText: ['商品概览', '设备合计 14 台', '收起', '第 4 款商品']
+  },
   ...['安装', '维修', '换芯保养'].map((type, index) => ({
     name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
     selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
@@ -825,6 +851,10 @@ const targets = [
     name: 'order-approval', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page',
     clickSelector: '.bottom-actions .action-button--primary', afterSelector: '.approval-opinion',
     required: ['.hero-band', '.dialog-panel', '.approval-opinion'], expectedText: ['审批通过', '资料完整']
+  },
+  {
+    name:'order-approval-information', route:'/#/pages/business/detail?key=orders&id=order-001', selector:'.detail-page',
+    required:['.field-row'], expectedText:['审批意见','非常好，同意'], forbiddenText:['暂无审批记录']
   },
   {
     name: 'order-add-empty', route: '/#/pages/business/list?key=orders', selector: '.list-page',
@@ -1364,6 +1394,12 @@ function buildMockResponse(request) {
   } };
   if (apiEngineKey === 'xjy-order-draft' || apiEngineKey === 'xjy-order-renewal') return orderDraftMock(apiEngineKey, body);
   if (lowerUrl.includes('/formengine/addformdata') && String(table).toLowerCase() === 'diy_dingdan') return saveVisualRenewalOrder(body);
+  if (apiEngineKey === 'xjy-order-product-overview') {
+    if (!body.OrderId || !body.OrderSysMenuId) return { Code: 0, Msg: '缺少订单授权上下文' };
+    return { Code: 1, Data: { OrderId: body.OrderId, Complete: true, RowCount: 4, TotalQuantity: 14, MissingQuantityCount: 0,
+      Items: [2, 3, 4, 5].map((Quantity, index) => ({ Key: `overview-${index}`, ProductName: `第 ${index + 1} 款商品`,
+        Model: index === 0 ? '光年SHRO1000-A01S(B)-长型号完整换行验收' : `设备型号 ${index + 1}`, Quantity, RowCount: 1 })) } };
+  }
   if (apiEngineKey === 'xjy-order-contract-totals') {
     const valid = body.Filters?.ValidOnly !== false;
     if (body._TableChildAuth) {
@@ -2945,6 +2981,35 @@ async function main() {
           returnByValue: true
         });
         const layout = await inspectLayout(cdp, target, viewport);
+        if (target.orderOverview) {
+          const overview = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const panel = document.querySelector('.order-overview');
+            const hero = document.querySelector('.hero-band').getBoundingClientRect();
+            const rect = panel.getBoundingClientRect();
+            const info = document.querySelector('.info-band')?.getBoundingClientRect();
+            const arrow = panel.querySelector('.order-overview__arrow').getBoundingClientRect();
+            const total = panel.querySelector('.order-overview__total').getBoundingClientRect();
+            return { rows: panel.querySelectorAll('.order-overview__item').length,
+              text: panel.innerText, afterHero: rect.top >= hero.bottom - 1,
+              beforeInfo: !info || rect.bottom <= info.top + 1,
+              arrowAfterTotal: arrow.left > total.right,
+              overflow: panel.scrollWidth > panel.clientWidth + 1 };
+          })()`, returnByValue: true });
+          const value = overview.result.value;
+          const expected = target.name.endsWith('-collapsed') ? 0 : target.name.endsWith('-expanded') ? 4 : 3;
+          if (!value || value.rows !== expected || !value.afterHero || !value.beforeInfo || !value.arrowAfterTotal || value.overflow ||
+              !value.text.includes('设备合计 14 台')) fail(`订单商品概览展示异常: ${JSON.stringify(value)}`);
+          if (expected === 0) {
+            const reads = () => mockRequestLog.filter(item => item.url.includes('xjy-order-product-overview')).length;
+            const before = reads();
+            await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.order-overview__heading').click()` });
+            await waitForSelector(cdp, '.order-overview__body');
+            await waitForExpression(cdp, `document.querySelectorAll('.order-overview__item').length === 3 && document.querySelector('.order-overview__total').innerText.includes('14 台')`);
+            if (reads() !== before) fail('展开商品概览不应重新请求汇总');
+            await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.order-overview__heading').click()` });
+            await waitForExpression(cdp, `!document.querySelector('.order-overview__body')`);
+          }
+        }
         const waterMotion = await verifyHeroVideo(cdp, target);
         const customerContractTotals = await inspectCustomerContractTotals(cdp, target);
         if (target.name === 'customers') await inspectCustomerListSummary(cdp);

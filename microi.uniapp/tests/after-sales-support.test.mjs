@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { supportCandidateSql, supportEligibilitySql, supportSelectionV8, supportInFormV8, supportFieldPatches } from '../src/tenants/xjy/form-config/after-sales-support.mjs'
+import { composeDetailPhoneRows, readDetailPhoneBindings } from '../src/platform/detail-contact-phone.mjs'
 
 const formSource = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
   .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
@@ -20,6 +21,25 @@ function context(mode = 'Add') {
   ctx.patchForm = values => Object.assign(ctx.form, values)
   return ctx
 }
+
+test('两个收款日期在新增、编辑、查看均仅收款显示，类型切换不沿用旧类型值', () => {
+  for (const mode of ['Add', 'Edit', 'View']) {
+    const ctx = context(mode)
+    for (const [form, visible] of [
+      [{ Leixing: '收款', LeixingZ: 10 }, true],
+      [{ LeixingZ: '10' }, true],
+      [{ Leixing: '维修', LeixingZ: 10 }, false],
+      [{ Leixing: '回访', LeixingZ: 7 }, false],
+      [{}, false]
+    ]) {
+      ctx.form = { YujiSKSJ: '2026-11-20', ShoukuanDZSJ: '2026-11-21', ...form }
+      for (const name of ['YujiSKSJ', 'ShoukuanDZSJ']) {
+        assert.equal(hooks.getFieldPresentation(ctx, { Name: name }).visible, visible)
+        assert.ok(ctx.form[name])
+      }
+    }
+  }
+})
 
 test('新增客服按姓名选择并联动隐藏 ID，换人、无电话和清空都同步三项提交值', async () => {
   const ctx = context()
@@ -252,8 +272,22 @@ test('真实任务详情计算分组过滤旧缓存中的客服 ID，只保留�
     .match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
     .replace('export default', 'const component =')
-  const page = vm.runInNewContext(`${source}; component`, { themeMixin: {}, taskStateClass() {}, formatDateTime() {} })
+  const page = vm.runInNewContext(`${source}; component`, { themeMixin: {}, taskStateClass() {}, formatDateTime() {}, composeDetailPhoneRows, readDetailPhoneBindings })
   const fields = ['ShouhouRY', 'ShouhouRYDH', 'HouxuFZRID', 'HouxuFZR', 'HouxuFZRDH'].map(Name => ({ Name, Label: Name.startsWith('HouxuFZR') ? '客服验收负责人' : Name }))
-  const groups = page.computed.metadataGroups.call({ metadataDefinition: { groups: [{ name: '指派信息', fields }] } })
+  const groups = page.computed.metadataGroups.call({ task: {}, taskMenu: {}, metadataDefinition: { groups: [{ name: '指派信息', fields }] } })
   assert.deepEqual(Array.from(groups[0].fields, field => field.Name), ['ShouhouRY', 'ShouhouRYDH', 'HouxuFZR', 'HouxuFZRDH'])
+})
+
+test('真实任务详情保留两个收款日期字段，非收款和旧缓存残值均隐藏', () => {
+  const source = fs.readFileSync(new URL('../src/pages/task/detail.vue', import.meta.url), 'utf8')
+    .match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
+    .replace('export default', 'const component =')
+  const page = vm.runInNewContext(`${source}; component`, { themeMixin: {}, taskStateClass() {}, formatDateTime() {}, composeDetailPhoneRows, readDetailPhoneBindings })
+  for (const [task, visible] of [[{ Leixing: '收款' }, true], [{ LeixingZ: 10 }, true], [{ type: '收款' }, true], [{ Leixing: '维修', LeixingZ: 10 }, false], [{ Leixing: '回访' }, false], [{}, false]]) {
+    const fields = [{ Name: 'YujiSKSJ', Label: '预计收款时间' }, { Name: 'ShoukuanDZSJ', Label: '收款到账时间' }]
+    const groups = page.computed.metadataGroups.call({ task: { ...task, YujiSKSJ: '2026-11-20', ShoukuanDZSJ: '2026-11-21' }, taskMenu: {}, metadataDefinition: { groups: [{ name: '服务信息', fields }] } })
+    assert.equal(groups.length > 0, visible)
+    if (visible) assert.deepEqual(Array.from(groups[0].fields, field => field.Name), ['YujiSKSJ', 'ShoukuanDZSJ'])
+  }
 })
