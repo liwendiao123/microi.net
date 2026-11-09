@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using Microi.net;
@@ -10,6 +11,60 @@ namespace Microi.Tests.Common;
 
 public class MongoCompatibilitySourceTests
 {
+    [Fact]
+    public void UpstreamSourceExtraction_PreservesBytesUnderDeepWindowsCheckout()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "Microi.Server", "Microi.MongoDB.Driver"))) root = root.Parent;
+        Assert.NotNull(root);
+        var source = Path.Combine(root.FullName, "Microi.Server", "Microi.MongoDB.Driver");
+        // 重现用户深目录检出的路径叠加，编译输入必须保持原始字节且无需启用系统长路径。
+        var owned = Path.Combine(Path.GetTempPath(), "MicroiMongo-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(owned, new string('a', 75));
+        Directory.CreateDirectory(project);
+        try
+        {
+            foreach (var name in new[] { "Microi.MongoDB.Driver.csproj", "upstream-3.11.2.source.zip" })
+                File.Copy(Path.Combine(source, name), Path.Combine(project, name));
+            (int Code, string Output) Extract()
+            {
+                var start = new ProcessStartInfo("dotnet") { WorkingDirectory = project, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+                foreach (var arg in new[] { "msbuild", "Microi.MongoDB.Driver.csproj", "-t:PrepareVerifiedMongoDriverSource", "-nologo", "-v:minimal" }) start.ArgumentList.Add(arg);
+                using var process = Process.Start(start)!;
+                var stdout = process.StandardOutput.ReadToEndAsync();
+                var stderr = process.StandardError.ReadToEndAsync();
+                Assert.True(process.WaitForExit(60000), "MongoDB 源码解压超时。");
+                return (process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+            }
+            var result = Extract();
+            Assert.True(result.Code == 0, result.Output);
+            using (var archive = ZipFile.OpenRead(Path.Combine(project, "upstream-3.11.2.source.zip")))
+            {
+                var entries = archive.Entries.Where(entry => entry.FullName.EndsWith(".cs", StringComparison.Ordinal)
+                    && entry.FullName != "MongoDB.Driver/Core/Misc/WireVersion.cs"
+                    && (entry.FullName.StartsWith("MongoDB.Driver/", StringComparison.Ordinal)
+                        || (entry.FullName.StartsWith("MongoDB.Shared/", StringComparison.Ordinal) && entry.FullName.LastIndexOf('/') == "MongoDB.Shared".Length)))
+                    .OrderBy(entry => entry.FullName, StringComparer.Ordinal).ToArray();
+                Assert.NotEmpty(entries);
+                Assert.True(entries.Max(entry => Path.Combine(project, "obj", "upstream", entry.FullName).Length) > 260);
+                var files = Directory.GetFiles(Path.Combine(project, "obj", "mongo-src"), "*.cs");
+                Assert.Equal(entries.Length, files.Length);
+                for (var index = 0; index < entries.Length; index++)
+                {
+                    var file = Path.Combine(project, "obj", "mongo-src", index.ToString("D5") + ".cs");
+                    Assert.True(file.Length < 260);
+                    using var input = entries[index].Open();
+                    Assert.Equal(SHA256.HashData(input), SHA256.HashData(File.ReadAllBytes(file)));
+                }
+            }
+            // 同一路径再次编译不改写相同字节；归档被篡改仍必须被摘要门禁拒绝。
+            Assert.Equal(0, Extract().Code);
+            File.AppendAllText(Path.Combine(project, "upstream-3.11.2.source.zip"), "tampered");
+            Assert.NotEqual(0, Extract().Code);
+        }
+        finally { Directory.Delete(owned, true); }
+    }
+
     [Fact]
     public void CurrentMongoFixtureRequiresExactVersionAndRejectsDuplicateMatrixEndpoints()
     {

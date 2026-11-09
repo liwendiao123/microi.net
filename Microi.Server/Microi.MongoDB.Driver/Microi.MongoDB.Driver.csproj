@@ -11,7 +11,7 @@
     <AssemblyOriginatorKeyFile>MongoDB.Driver.snk</AssemblyOriginatorKeyFile>
     <IsPackable>false</IsPackable>
     <Description>Microi MongoDB 平台兼容构建；上游安全版本与源码摘要见 provenance.json。</Description>
-    <UpstreamSource>$(BaseIntermediateOutputPath)upstream</UpstreamSource>
+    <UpstreamSource>$(BaseIntermediateOutputPath)mongo-src</UpstreamSource>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MongoDB.Bson" Version="3.11.2" />
@@ -28,15 +28,58 @@
   </ItemGroup>
   <!-- 源码随仓库提供，构建不从网络下载可变内容；每次编译校验不可变来源摘要。
        保留上游 3.11.2 的完整安全修复，只替换有真实旧版本数据库回归覆盖的兼容门槛。 -->
+  <!-- Windows 用户常在较深的目录中解压公开源码。只展开编译所需文件到短文件名，
+       避免把上游命名空间目录叠加到工作区路径；源码字节与摘要验证保持不变。 -->
+  <UsingTask TaskName="ExtractFlatMongoSources" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Archive ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Reference Include="$(MSBuildToolsPath)/ref/netstandard.dll" Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+      <Reference Include="System.IO.Compression" Condition="'$(MSBuildRuntimeType)' != 'Core'" />
+      <Reference Include="System.IO.Compression.FileSystem" Condition="'$(MSBuildRuntimeType)' != 'Core'" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(Destination);
+        var sources = new List<Microsoft.Build.Framework.ITaskItem>();
+        using (var archive = ZipFile.OpenRead(Archive))
+        {
+            foreach (var entry in archive.Entries.OrderBy(item => item.FullName, System.StringComparer.Ordinal))
+            {
+                var name = entry.FullName;
+                if (!name.EndsWith(".cs", System.StringComparison.Ordinal) ||
+                    name == "MongoDB.Driver/Core/Misc/WireVersion.cs" ||
+                    !(name.StartsWith("MongoDB.Driver/", System.StringComparison.Ordinal) ||
+                      (name.StartsWith("MongoDB.Shared/", System.StringComparison.Ordinal) && name.LastIndexOf('/') == "MongoDB.Shared".Length))) continue;
+                var target = Path.Combine(Destination, sources.Count.ToString("D5") + ".cs");
+                using (var input = entry.Open())
+                using (var bytes = new MemoryStream())
+                {
+                    input.CopyTo(bytes);
+                    var content = bytes.ToArray();
+                    if (!File.Exists(target) || !File.ReadAllBytes(target).SequenceEqual(content))
+                        File.WriteAllBytes(target, content);
+                }
+                sources.Add(new Microsoft.Build.Utilities.TaskItem(target));
+            }
+        }
+        if (sources.Count == 0) throw new InvalidDataException("MongoDB 上游源码归档缺少编译输入。");
+        Sources = sources.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
   <Target Name="PrepareVerifiedMongoDriverSource" BeforeTargets="CoreCompile">
     <GetFileHash Files="upstream-3.11.2.source.zip" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="VerifiedMongoSource" />
     </GetFileHash>
     <Error Condition="'%(VerifiedMongoSource.FileHash)' != '2612F9503528513BA639209185C5BC22CD1D3242353F828745366A98D9E9718C'" Text="MongoDB 兼容驱动上游源码摘要不一致，拒绝构建。" />
-    <Unzip SourceFiles="upstream-3.11.2.source.zip" DestinationFolder="$(UpstreamSource)" SkipUnchangedFiles="true" />
-    <ItemGroup>
-      <Compile Include="$(UpstreamSource)/MongoDB.Driver/**/*.cs" Exclude="$(UpstreamSource)/MongoDB.Driver/Core/Misc/WireVersion.cs" />
-      <Compile Include="$(UpstreamSource)/MongoDB.Shared/*.cs" />
-    </ItemGroup>
+    <ExtractFlatMongoSources Archive="$(MSBuildProjectDirectory)/upstream-3.11.2.source.zip" Destination="$(UpstreamSource)">
+      <Output TaskParameter="Sources" ItemName="Compile" />
+    </ExtractFlatMongoSources>
   </Target>
 </Project>

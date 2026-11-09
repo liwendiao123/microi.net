@@ -173,7 +173,7 @@
       "originalLines": 775,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 292,
+      "entryLines": 249,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -210,7 +210,7 @@
         {
           "id": "microi-client-frontend-004",
           "ordinal": 7,
-          "destination": "microi-client-frontend/SKILL.md",
+          "destination": "microi-client-frontend/references/progressive-04-前端接口与缓存恢复.md",
           "sha256": "7cf7bca3618237a68089a9891292028c6293c17eee973cb3af40afaef3740383",
           "lines": 44,
           "heading": "7. 验证建议"
@@ -312,6 +312,9 @@
             "在线 AI 应用与微服务页面协作",
             "浏览器访问密钥路由"
           ]
+        },
+        {
+          "path": "references/progressive-04-前端接口与缓存恢复.md"
         }
       ]
     },
@@ -1968,11 +1971,11 @@
       ]
     },
     "v8-crud-api": {
-      "originalSha256": "768404707d7caa39865fa3887a575665fe7c8894dad3e818a36e05a48e368b22",
-      "originalLines": 406,
+      "originalSha256": "6bb8aece2f493d1287da5539ced251fcd2f44914543d95b1787977ceb88433c1",
+      "originalLines": 407,
       "prefixSha256": "13f655834028b792eb87f441f2929a90688ca77dd56029bb932af229a9946162",
       "prefixBytes": 818,
-      "entryLines": 181,
+      "entryLines": 182,
       "chunks": [
         {
           "id": "v8-crud-api-000",
@@ -1986,8 +1989,8 @@
           "id": "v8-crud-api-001",
           "ordinal": 1,
           "destination": "v8-crud-api/SKILL.md",
-          "sha256": "6aab6dc9a9cefda0938f29ca5f13c85c5c86ccfde52b9f31e8510465fc56a730",
-          "lines": 17,
+          "sha256": "2a6abff4cdc1c1f3d163e4cce0c5c3eec63ce254a77bf6f1aca4ff008b103de5",
+          "lines": 18,
           "heading": "核心规则"
         },
         {

@@ -18,6 +18,11 @@
 - 使用 Git 从开源地址拉取最新代码：[GitHub 仓库](https://github.com/itdos/microi.net) / [Gitee 仓库](https://gitee.com/ITdos/microi.net)
 - 下载并安装 .NET 10 SDK：[.NET 下载页](https://dotnet.microsoft.com/zh-cn/download)
 
+Windows 中若旧源码编译 `Microi.MongoDB.Driver` 时出现 `MSB3936`，且错误路径包含
+`obj/upstream/MongoDB.Driver/Linq/...`，请更新源码后重新生成。新版将已验证的上游源码
+按原始字节展开为 `obj/mongo-src/00000.cs` 等短路径，保留归档 SHA-256 校验；无需修改
+MongoDB 版本或启用系统长路径。旧 `obj/upstream` 不再参与编译。
+
 ---
 
 ### 🛠️ 使用 VS Code 打开解决方案（Mac 推荐）

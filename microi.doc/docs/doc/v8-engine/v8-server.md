@@ -52,16 +52,26 @@ Content-Type: application/json
 
 嵌套 JSON 的 `JObject/JArray` 在 Jint 中可能仍是宿主对象，直接调用 `Array.isArray(V8.Param.rows)` 会与普通 JavaScript 数组不同。需要严格结构校验的业务入口，可先规范化有界业务参数，再执行字段白名单、真实数组、布尔、条数、权限与状态检查：
 
+动态参数的缺失字段可能返回 `null`，同名属性读取也可能命中 CLR 宿主成员，
+例如 `values`。因此，`V8.Param[name] !== undefined` 或 `!= null` 都不足以证明
+调用方提交了该字段。应在规范化后的纯 JSON 上检查自有键，再分别处理缺失、
+显式 `null`、`0`、`false` 与非法类型；不要调用可能被输入覆盖的
+`input.hasOwnProperty()`。
+
 严格业务白名单需要先区分宿主传输元数据。真实 HTTP 入口会重建 `ApiEngineKey / ApiAddress`、`_InvokeType`、`_DeviceId`、`_RouteValues` 和 `_HttpMethod / _RequestPath / _RequestScheme / _RequestHost / _RequestPathBase / _ContentType / _RawBody`；固定业务入口可逐项排除其确实支持的传输字段，并校验固定路由归属。不要整体允许所有下划线字段，不要重新解析 `_RawBody` 改写业务动作，也不要据这些值授权。已有历史调试器追加的 `TestParam1` 仅兼容 null/undefined、最多 200 字符的字符串、有限数字或布尔值，并立即丢弃；对象、数组、超长值和其它未知字段仍拒绝。实际 HTTP 验收须同时覆盖普通岗位、管理员、未知字段与越权输入，不能把离线干净参数等同于宿主实际请求。
 
 ```javascript
 var input = JSON.parse(JSON.stringify(V8.Param || {}));
-if (!Array.isArray(input.rows) || input.rows.length > 200) {
+var hasOwn = Object.prototype.hasOwnProperty;
+if (!hasOwn.call(input, 'rows') || !Array.isArray(input.rows) || input.rows.length > 200) {
   return { Code: 0, Msg: '请提供不超过200条的真实JSON列表' };
 }
 ```
 
 这个转换只处理业务 JSON，不能恢复可信身份或事务；继续使用当前 `V8.CurrentUser`、`V8.DbTrans` 和原生 `V8.WF`，拒绝客户端伪造的身份、处理人和流程字段。不要用“含 `length` 属性”放宽数组规则，也不要把大文件正文或整个可信 V8 对象往返序列化。修改后需要重新保存归属接口或更新应用包，并用真实 HTTP 参数、重放及非法类型验收；仅离线 JavaScript 数组测试不能证明宿主互操作通过。
+
+JSON 规范化不替代请求大小、条数和深度限制。参数校验回归还应覆盖缺失返回
+`null` 的宿主、同名成员碰撞、显式空值和普通 JSON 输入；它不构成新的鉴权方式。
 
 新增或可修改的前端、微服务、UniApp、MCP 与外部集成必须使用动态路径或引擎配置的唯一 `ApiAddress`，不得新增 `/api/ApiEngine/Run` 依赖。这样系统日志/监控、网关限流、访问审计和流量排行才能直接显示真实接口引擎；旧地址只保留在显式 `RunLegacy` 兼容方法中。
 
