@@ -3,6 +3,10 @@ export function statusOnlyListSupported(table) {
   return ['diy_kehusb', 'diy_genjinjl'].includes(String(table || '').trim().toLowerCase())
 }
 
+export function listSummaryHidden(table) {
+  return statusOnlyListSupported(table) || String(table || '').trim().toLowerCase() === 'diy_kehufaxx'
+}
+
 export async function loadStatusListCounts(config, options, loadRows, isCurrent = () => true) {
   const statuses = ['', ...new Set((config.statusField ? config.statusOptions || [] : [])
     .filter(value => value !== '' && value !== null && value !== undefined).map(String))]

@@ -1,5 +1,5 @@
 <template>
-  <view class="list-page" :style="mciTokenStyle">
+  <view class="list-page" :class="{ 'list-page--without-summary': hideListSummary, 'list-page--proposal': key === 'proposals' }" :style="mciTokenStyle">
     <view class="page-header mci-safe-top">
       <view class="nav-row mci-safe-nav-row">
         <view class="nav-icon" hover-class="nav-icon--pressed" @tap="goBack"><text>‹</text></view>
@@ -79,7 +79,7 @@
     </view>
 
     <view v-if="metadataError" class="metadata-error" @tap="initializeList(false, true)">{{ metadataError }}，点击重试</view>
-    <view v-else-if="!showStatusOnlySummary" class="summary-strip">
+    <view v-else-if="!hideListSummary" class="summary-strip">
       <image class="summary-icon" :src="entry.icon" mode="aspectFit" />
       <view
         class="summary-metrics"
@@ -304,7 +304,7 @@ import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filt
 import MciRestrictedRecordCard from '@/components/mci-restricted-record-card/mci-restricted-record-card.vue'
 import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, customerContractTotalsSupported, customerContractTotalsVisible, hydrateCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
 import { loadCustomerListSummary } from '@/tenants/xjy/customer-list-summary.mjs'
-import { statusOnlyListSupported, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
+import { statusOnlyListSupported, listSummaryHidden, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
 import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from '@/tenants/xjy/order-list-summary.mjs'
 import {
   formatDateTime,
@@ -436,6 +436,9 @@ export default {
     },
     showStatusOnlySummary() {
       return statusOnlyListSupported(this.config.table || this.baseConfig.table)
+    },
+    hideListSummary() {
+      return listSummaryHidden(this.config.table || this.baseConfig.table)
     },
     showStatusCounts() {
       return this.showContractListSummary || this.showStatusOnlySummary
@@ -885,6 +888,8 @@ export default {
         }
         return
       }
+      // 需求方案保留日期筛选计数，隐藏的指标不再额外请求。
+      if (this.hideListSummary) return
       const metrics = this.config.statisticsMetrics || []
       const summaryEngine = this.showOrderContractSummary ? ORDER_CONTRACT_TOTALS_ENGINE : CUSTOMER_CONTRACT_TOTALS_ENGINE
       if ((this.showCustomerContractTotals || this.showOrderContractSummary) && metrics.some(metric => metric.apiEngineKey === summaryEngine)) {
@@ -1950,12 +1955,28 @@ export default {
   height: calc(100vh - 438rpx - var(--mci-safe-top));
 }
 
-.data-scroll--proposal { height: calc(100vh - 534rpx - var(--mci-safe-top)); }
+// 方案顶部没有统计块且筛选高度可变，按实际剩余高度分配滚动区，避免旧固定扣减留下空白。
+.list-page--proposal {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-bottom: var(--mci-safe-bottom);
+}
+.list-page--proposal .page-header,
+.list-page--proposal .proposal-compare-tools { flex-shrink: 0; }
+.data-scroll--proposal { flex: 1; height: 0; min-height: 0; }
+
+// 移除统计块后补回与卡片之间相同的 18rpx 留白；方案比价栏仍保留独立操作区域。
+.list-page--without-summary .data-scroll { margin-top: 18rpx; }
+.list-page--without-summary .proposal-compare-tools { margin-top: 18rpx; margin-bottom: 0; }
 
 .data-list,
 .skeleton-list {
   padding: 0 24rpx calc(140rpx + var(--mci-safe-bottom));
 }
+
+// 方案安全区由外层统一留出，内容尾部只保留悬浮新增按钮所需间距。
+.list-page--proposal .data-list { padding-bottom: 140rpx; }
 
 .restricted-results {
   margin-bottom: 22rpx;

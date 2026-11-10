@@ -41,8 +41,25 @@ test('仅设备和跟进列表用状态角标替代统计块，其它列表保�
     instance.config.table = table
     assert.equal(instance.showStatusOnlySummary, false)
   }
-  assert.match(source, /v-else-if="!showStatusOnlySummary" class="summary-strip"/)
+  assert.match(source, /v-else-if="!hideListSummary" class="summary-strip"/)
   assert.equal((source.match(/v-if="showStatusCounts" class="status-item__badge"/g) || []).length, 2)
+})
+
+test('需求方案只移除统计块，不启用设备和跟进列表的状态统计；其它列表不变', async () => {
+  const instance = await page()
+  for (const table of ['Diy_KehuSB', 'Diy_GenjinJL', 'DIY_KEHUFAXX']) {
+    instance.config.table = table
+    assert.equal(instance.hideListSummary, true)
+  }
+  instance.config.table = 'Diy_kehufaxx'
+  assert.equal(instance.showStatusOnlySummary, false)
+  assert.equal(instance.showStatusCounts, false)
+  await instance.loadPlatformStatistics({}, 1)
+  assert.equal(instance.customerStatisticsRequestId, 0)
+  for (const table of ['Diy_Kehu', 'Diy_Dingdan', 'Diy_LianxiR', '']) {
+    instance.config.table = table
+    assert.equal(instance.hideListSummary, false)
+  }
 })
 
 test('角标取服务端总数，保留授权、日期、关键词和筛选且不受选中状态或当前页限制', async () => {
