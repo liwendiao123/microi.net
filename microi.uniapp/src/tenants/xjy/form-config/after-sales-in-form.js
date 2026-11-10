@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.1.1
+ * Version: v1.1.3
  * Function:
- * - 保留售后初始化和人员权限；回访展示选填服务汇总、跟进方式与时间；预计收款时间和收款到账时间仅在收款任务的新增、编辑和详情显示。
+ * - 保留售后初始化、人员权限、回访汇总和收款日期显隐；不通过意见在详情只读展示，退回弹窗必填本次问题和返工要求。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -142,3 +142,20 @@ if(V8.Form.Leixing == '回访') {
 // console.log(V8.Form);
 
 V8.FormSet('TenantName', V8.CurrentUser.TenantName);
+
+// 不通过意见属于流程结果：普通详情只读展示，退回弹窗单独开放本次输入。
+if (V8.LoadMode !== 'Design') {
+  var acceptanceRejectContext = V8.DataAppend && V8.DataAppend.Type === 'AcceptanceReject';
+  var acceptanceRejectField = acceptanceRejectContext ? V8.DataAppend.AcceptanceOpinionField : '';
+  ['ShangjiaYSYJ', 'KehuYSYJ'].forEach(function(fieldName) {
+    var isRejectionInput = acceptanceRejectContext && acceptanceRejectField === fieldName;
+    V8.FieldSet(fieldName, 'Visible', isRejectionInput || (V8.FormMode !== 'Add' && !!String(V8.Form[fieldName] || '').trim()));
+    V8.FieldSet(fieldName, 'Readonly', !isRejectionInput);
+    V8.FieldSet(fieldName, 'Required', !!isRejectionInput);
+    if (isRejectionInput) {
+      V8.FieldSet(fieldName, 'Label', '具体问题和返工要求');
+      V8.FieldSet(fieldName, 'Placeholder', '请填写具体问题和返工要求（最多500字）');
+      V8.FormSet(fieldName, '');
+    }
+  });
+}
