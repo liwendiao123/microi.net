@@ -78,6 +78,7 @@ import { findMenu, openForm, requireLogin } from '@/platform/business-runtime.js
 import { initializeAuthenticatedPage } from '@/platform/login-navigation.mjs'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import { canEditMenuRecord } from '@/platform/menu-permission.js'
+import { openPdfFile } from '@/platform/pdf-file.js'
 
 const CASEBOOK_TABLE = 'diy_anlice'
 const CASE_CHILD_TABLE = 'diy_anlice_child'
@@ -393,43 +394,7 @@ export default {
       }
     },
     async openPdf(file) {
-      const fileName = String(file.FileName || `${this.bookName || '案例册'}.pdf`).replace(/[\\/:*?"<>|]/g, '_')
-      const base64 = String(file.FileByteBase64 || '').replace(/^data:application\/pdf;base64,/i, '')
-      if (!base64 || !/^JVBER/i.test(base64)) throw new Error('PDF 文件内容无效')
-
-      // #ifdef MP-WEIXIN
-      const filePath = `${wx.env.USER_DATA_PATH}/${Date.now()}-${fileName}`
-      await new Promise((resolve, reject) => wx.getFileSystemManager().writeFile({
-        filePath,
-        data: base64,
-        encoding: 'base64',
-        success: resolve,
-        fail: (error) => reject(new Error(error.errMsg || 'PDF 保存失败'))
-      }))
-      await new Promise((resolve, reject) => uni.openDocument({
-        filePath,
-        fileType: 'pdf',
-        showMenu: true,
-        success: resolve,
-        fail: (error) => reject(new Error(error.errMsg || 'PDF 打开失败'))
-      }))
-      return
-      // #endif
-
-      // #ifdef H5
-      const binary = atob(base64)
-      const bytes = new Uint8Array(binary.length)
-      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = fileName
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      return
-      // #endif
-
-      throw new Error('当前平台暂不支持 PDF 文档分享')
+      await openPdfFile(file, this.bookName || '案例册')
     },
     openChildDetail(item) {
       if (item._pending) {
