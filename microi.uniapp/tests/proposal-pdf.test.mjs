@@ -115,6 +115,62 @@ function tableRow(page, title) {
     .sort((a, b) => a.X - b.X), e => e.Text)
 }
 
+test('总览和点位费用说明均解释水电公式、年系数及分摊舍入口径',()=>{
+  const {result,calls}=run({points:[{...seed,DangqianYSFS:'桶装水',TongzhuangSDJ:12.34}]})
+  assert.equal(result.Code,1)
+  assert.equal(result.Data.PageCount,2,'普通点位的图文、费用及公式应在同一页')
+  for (const page of calls.pages) {
+    const notes=page.Elements.filter(e=>e.Type==='text'&&e.Y<1620).map(e=>e.Text).join('')
+    for (const formula of ['年水费：','非桶装水＝人数×2.4×现有设备数','桶装水＝单价×20×人数×现有设备数',
+      '合作后＝点位人数×2.4','年电费：','开水机/电水壶＝人数×90×现有设备数',
+      '直饮机/桶装水＝人数×30×现有设备数','合作后＝点位人数×30','20桶/人/年','元/人/年','四舍五入到分']) {
+      assert.ok(notes.includes(formula),`缺少计算说明：${formula}`)
+    }
+    assert.ok(page.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620))
+  }
+})
+
+test('设备需求在设备介绍右侧逐项纵排，多选和长值换行后仍保留下一项',()=>{
+  const {result,calls}=run({points:[{...seed,ShuizhiYQ:'超滤',DashuiFS:'["水杯","水桶"]',
+    JiareFS:'热推式',ShuiwenYQ:'["温开水","常温水","冰水"]',GaofengSDKSL:0}]})
+  assert.equal(result.Code,1)
+  assert.equal(result.Data.PageCount,2)
+  const page=calls.pages[1],items=page.Elements.filter(e=>e.Type==='text')
+  const detail=items.find(e=>e.Text.startsWith('设备名称：'))
+  const requirements=['水质：','打水方式：','加热方式：','水温：','高峰时段开水量：'].map(prefix=>{
+    const item=items.find(e=>e.Text.startsWith(prefix))
+    assert.ok(item,`缺少设备需求：${prefix}`)
+    assert.ok(item.X>detail.X)
+    assert.equal(item.FontSize,detail.FontSize)
+    return item
+  })
+  assert.equal(requirements[0].Y,detail.Y)
+  requirements.slice(1).forEach((item,i)=>{
+    assert.equal(item.X,requirements[0].X)
+    assert.ok(item.Y>requirements[i].Y)
+  })
+  const needLines=items.filter(e=>e.X===requirements[0].X)
+  assert.ok(needLines.map(e=>e.Text).join('').includes('水温：温开水、常温水、冰水'))
+  assert.ok(needLines.map(e=>e.Text).join('').includes('高峰时段开水量：0'))
+  assert.ok(needLines.every(e=>e.X+Array.from(e.Text).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?2:1),0)*e.FontSize/1.8<=1152.01))
+  const costTitle=items.find(e=>e.Text==='本点位费用测算')
+  assert.ok(costTitle.Y>Math.max(...needLines.map(e=>e.Y+e.FontSize*1.45)))
+})
+
+test('截图中的完整设备型号和饮水方式不会挤走点位费用说明',()=>{
+  const {result,calls}=run({points:[{...seed,AnzhuangCS:'测试一台1',ShebeiMC:'世虹商用直饮机',
+    ShebeiXH:'光年SHRO1000-A01S(B)',DangqianYSFS:'老式开水机（有过滤）',ShuizhiYQ:'超滤',
+    DashuiFS:'["水杯","水桶"]',JiareFS:'热推式',ShuiwenYQ:'温开水',GaofengSDKSL:10}]})
+  assert.equal(result.Code,1)
+  const pointPages=calls.pages.filter(p=>p.Elements.some(e=>e.Text==='安装点位与费用测算'||e.Text==='点位 1 · 费用测算（续）'))
+  assert.equal(pointPages.length,1)
+  const text=pointPages[0].Elements.filter(e=>e.Type==='text').map(e=>e.Text).join('')
+  assert.ok(text.includes('设备型号：光年SHRO1000-A01S(B)'))
+  assert.ok(text.includes('现有饮水方式：老式开水机（有过滤）'))
+  assert.ok(text.includes('年水费：'))
+  assert.ok(text.includes('年电费：'))
+})
+
 test('首页双列留出间距，长客户名换行后下一行下移，移除统一试算字段',()=>{
   for (const customer of ['示例客户','客户名称'.repeat(18)]) {
     const {result,calls,texts}=run({customer})

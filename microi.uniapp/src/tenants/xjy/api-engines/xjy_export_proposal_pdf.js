@@ -1,7 +1,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy_export_proposal_pdf
- * Version: v1.0.5
+ * Version: v1.0.6
  * Function:
  * - 按当前用户权限导出需求方案，双列概况、逐点位设备照片与费用；批量封装、鉴权后有界复用及阶段耗时；支持每页释放字体缓存，旧部署明确标记能力未启用。
  */
@@ -172,15 +172,19 @@ function drawCostTable(p, plan, states, y, compact) {
 function costNotes(pointOnly) {
   return [
     '费用说明',
-    '预计合作金额不含水电费；累计总成本包含水电及服务费用，买断设备购置款仅计入一次。',
-    pointOnly ? '本表仅统计本点位，已按设备数量汇总；资料不全显示待完善，免费项目须填写 0。' : '费用按当前已保存资料与系统测算模型计算；尚未完善的方案不展示整套合计，零元费用须明确填写 0。',
-    '现状人数沿用单台服务口径，合作后人数沿用点位口径；本报告不计算节省率，不作为改造节省承诺。'
+    '预计合作金额不含水电费；累计总成本含水电及服务费，买断设备款只计一次。',
+    pointOnly ? '本表为本点位合计；资料不全显示待完善，免费项目须填 0。' : '总览汇总各点位；仅展示资料完整的方案合计，免费项目须填 0。',
+    // 注释沿用比价引擎实际年系数，不虚构日用水量、水电单价或工作天数。
+    '年水费：现状非桶装水＝人数×2.4×现有设备数；桶装水＝单价×20×人数×现有设备数；合作后＝点位人数×2.4。',
+    '年电费：现状开水机/电水壶＝人数×90×现有设备数；直饮机/桶装水＝人数×30×现有设备数；合作后＝点位人数×30。',
+    '2.4、90、30 的单位为元/人/年；桶装水按20桶/人/年；合作后分摊单台、四舍五入到分再汇总。',
+    '人数口径：现状按单台，合作后按点位；不计算节省率，不作节省承诺。'
   ];
 }
 // 绘制可换行说明，返回末行之后的位置供分页边界检查。
 function drawCostNotes(p, y, pointOnly) {
   var notes = costNotes(pointOnly), e = p.Elements;
-  for(var n=0;n<notes.length;n++) y += paragraph(e,notes[n],64,y,1112,n===0?28:23,n===0?'#172033':'#667085',n===0)+12;
+  for(var n=0;n<notes.length;n++) y += paragraph(e,notes[n],64,y,1112,n===0?28:22,n===0?'#172033':'#667085',n===0)+8;
   return y;
 }
 function summaryPage(plan, customer, states) {
@@ -225,8 +229,8 @@ function appendPointPages(pages, card, years) {
   drawCard(p,card,194);
   var y=194+card.Height+22, notes=costNotes(true), blockHeight=42+56*9+24;
   for(var n=0;n<notes.length;n++) {
-    var size=n===0?28:23;
-    blockHeight+=wrapped(notes[n],1112,size).length*size*1.45+12;
+    var size=n===0?28:22;
+    blockHeight+=wrapped(notes[n],1112,size).length*size*1.45+8;
   }
   // 常规点位照片与测算同页；长名称/需求使用明确续页，不能压缩照片或截断费用行。
   if(y+blockHeight>1620) {
@@ -254,12 +258,21 @@ function pointCard(point, index, img) {
     '滤芯服务：'+money(point.GenghuanLXJG)+' 元/台/年'
   ];
   var lines=[];
-  for(var d=0;d<details.length;d++) lines=lines.concat(wrapped(details[d],680,24));
+  for(var d=0;d<details.length;d++) lines=lines.concat(wrapped(details[d],414,24));
   var needs=[], fields=[['ShuizhiYQ','水质'],['DashuiFS','打水方式'],['JiareFS','加热方式'],['ShuiwenYQ','水温'],['GaofengSDKSL','高峰时段开水量']];
   for(var f=0;f<fields.length;f++) if(text(point[fields[f][0]])) needs.push(fields[f][1]+'：'+text(point[fields[f][0]]));
-  var needLines=needs.length?wrapped(needs.join('；'),1056,23):[];
+  // 图、设备介绍、需求三列顶端对齐；每项独立换行，卡片高度取三列最大值。
+  var needLines=[];
+  for(var n=0;n<needs.length;n++) needLines=needLines.concat(wrapped(needs[n],280,24));
+  var height=44+title.length*40+Math.max(340,lines.length*34,needLines.length*34)+28, needsBelow=height>1420;
+  // 极长的历史需求仍须完整保留；右列超过整页时改为图文下方逐项纵排，费用照常续页。
+  if(needsBelow) {
+    needLines=[];
+    for(var b=0;b<needs.length;b++) needLines=needLines.concat(wrapped(needs[b],1056,24));
+    height=44+title.length*40+Math.max(340,lines.length*34)+24+needLines.length*34+28;
+  }
   return { Point:point, Index:index, Image:img, Title:title, Lines:lines, Needs:needLines,
-    Height:44+title.length*40+Math.max(340,lines.length*34)+24+needLines.length*32+28 };
+    NeedsBelow:needsBelow, Height:height };
 }
 function drawCard(p, card, y) {
   rect(p.Elements,64,y,1112,card.Height,'#f8fafc');
@@ -270,8 +283,8 @@ function drawCard(p, card, y) {
   placeImage(p,card.Image,88,top,308,308,'设备图片待补充');
   label(p.Elements,'设备商品图',88,top+316,20,'#667085');
   for(var l=0;l<card.Lines.length;l++) label(p.Elements,card.Lines[l],430,top+l*34,24);
-  top+=Math.max(340,card.Lines.length*34)+22;
-  for(var n=0;n<card.Needs.length;n++) label(p.Elements,card.Needs[n],88,top+n*32,23,'#667085');
+  if(card.NeedsBelow) top+=Math.max(340,card.Lines.length*34)+24;
+  for(var n=0;n<card.Needs.length;n++) label(p.Elements,card.Needs[n],card.NeedsBelow?88:872,top+n*34,24);
 }
 function renderPage(p, index, total) {
   p.Elements.push({Type:'text',Text:(index+1)+' / '+total,X:PAGE_WIDTH/2,Y:1666,FontSize:20,Color:'#667085',Align:'center',VerticalAlign:'top'});
@@ -345,7 +358,7 @@ try {
   // 单个缓存有大小上限，固定键覆盖，资料/照片引用/私有配置变化立即失效。
   var cacheKey='Microi:'+V8.OsClient+':ProposalPdf:'+V8.CurrentUser.Id+':'+id, fingerprint='';
   try {
-    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-4',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
+    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-5',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
     var cached=V8.Cache.Get(cacheKey), cachedPdf=cached?JSON.parse(String(cached)):null;
     if(cachedPdf&&cachedPdf.Fingerprint===fingerprint&&cachedPdf.Data&&cachedPdf.Data.FileByteBase64) {
       timings.CacheHit=true;timings.ReadMs=Date.now()-started;return success(cachedPdf.Data);
