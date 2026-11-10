@@ -498,6 +498,18 @@ const visualMenus = Object.entries(moduleRows).map(([tableName]) => ({
   MobileListFields: ({ Diy_Kehu: ['KehuMC', 'Zhuangtai', 'KehuLX', 'FuzeR'], Diy_Tenant: ['TenantName', 'LianxiR', 'LianxiRDH', 'Chengshi'] })[tableName] || [],
   CardTitleTagFields: [], CardBottomTagFields: [], DefaultOrderBy: 'CreateTime'
 }));
+const statusListFixtures = {
+  Diy_KehuSB: { key: 'devices', field: 'ShebeiZT', counts: { All: 9, 待安装: 3, 使用中: 6, 库存中: 0, 已退机: 0, 已报废: 0, 已报废换新: 0 }, row: deviceDetail },
+  Diy_GenjinJL: { key: 'visits', field: 'ShenpiZT', counts: { All: 20, 已驳回: 6, 待审批: 12, 已审批: 2 },
+    row: { Id: 'visit-001', KehuMC: '滨江区实验学校', ShenpiZT: '待审批', GenjinJL: '回访确认设备运行正常', GenjinSJ: '2026-11-10 09:30:00' } }
+};
+for (const [table, fixture] of Object.entries(statusListFixtures)) {
+  visualMenus.find(menu => menu.DiyTableName === table).ViewSchema = JSON.stringify({ SchemaVersion: '1.0', Views: [{
+    Key: `${fixture.key}:list`, Scene: 'List', Device: 'Mobile', Enabled: true,
+    Layout: { Card: { TitleField: 'KehuMC', StatusFields: [{ Name: fixture.field }] },
+      Search: { StatusOptions: Object.keys(fixture.counts).filter(key => key !== 'All'), PeriodField: 'CreateTime' } }
+  }] });
+}
 // 客户列表视觉测试读取与平台配置同一份指标定义，验证真实协议而非前端硬编码指标。
 const customerListMetrics = JSON.parse(fs.readFileSync(path.join(root, 'profiles/xjy/metadata/customer-list-statistics.json'), 'utf8')).metrics;
 const customerVisualMenu = visualMenus.find(item => item.DiyTableName === 'Diy_Kehu');
@@ -683,6 +695,11 @@ function periodCount(body, fallback) {
 
 const targets = [
   proposalPdfVisual.target,
+  ...Object.values(statusListFixtures).map(fixture => ({
+    name: `${fixture.key}-status-counts`, route: `/#/pages/business/list?key=${fixture.key}`,
+    selector: '.status-item__badge', required: ['.status-item__badge', '.data-card'],
+    forbiddenSelectors: ['.summary-strip'], statusList: fixture
+  })),
   {
     name: 'order-product-overview', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page .order-overview__item',
     selectorAfterClick: '.detail-page', orderOverview: true,
@@ -1477,6 +1494,11 @@ function buildMockResponse(request) {
     return { Code: 1, Data: matches, DataCount: matches.length };
   }
   if (lowerUrl.includes('moduleengine/gettabledata') || apiEngineKey === 'platform-module-data') {
+    const statusFixture = statusListFixtures[table] || statusListFixtures[visualMenus.find(menu => menu.Id === table)?.DiyTableName];
+    if (statusFixture && !body._TableChildAuth) {
+      const state = (body._Where || []).find(item => item.Name === statusFixture.field)?.Value;
+      return { Code: 1, Data: [statusFixture.row], DataCount: periodCount(body, statusFixture.counts[state || 'All'] || 0) };
+    }
     if (visualTaskTypeCounts && table === 'Diy_ShouhouDD') {
       const selectedType = (body._Where || []).find(item => item.Name === 'Leixing')?.Value;
       const selectedState = (body._Where || []).find(item => item.Name === 'Zhuangtai')?.Value;
@@ -2980,6 +3002,27 @@ async function main() {
           awaitPromise: true,
           returnByValue: true
         });
+        if (target.statusList) {
+          const expected = Object.values(target.statusList.counts).map(String);
+          const badgeCheck = `JSON.stringify([...document.querySelectorAll('.status-item__badge')].map(item => item.innerText)) === ${JSON.stringify(JSON.stringify(expected))}`;
+          try { await waitForExpression(cdp, badgeCheck); }
+          catch (error) {
+            const observed = await cdp.send('Runtime.evaluate', { expression: `({ text: document.querySelector('.list-page')?.innerText,
+              badges: [...document.querySelectorAll('.status-item__badge')].map(item => item.innerText) })`, returnByValue: true });
+            fail(`${error.message}; status list observed: ${JSON.stringify(observed.result.value)}; queries: ${JSON.stringify(mockRequestLog.filter(item => item.table === (target.statusList.key === 'devices' ? 'Diy_KehuSB' : 'Diy_GenjinJL')).map(item => item.body).slice(-12))}`);
+          }
+          // 点击状态后其它角标仍保留，且角标位于按钮右上方、没有被滚动容器裁掉。
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelectorAll('.status-item')[1].click()` });
+          await waitForExpression(cdp, badgeCheck);
+          const geometry = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const item = document.querySelector('.status-item');
+            const badge = item.querySelector('.status-item__badge').getBoundingClientRect();
+            const tab = item.getBoundingClientRect();
+            const scroll = document.querySelector('.status-scroll').getBoundingClientRect();
+            return badge.top < tab.top && badge.top >= scroll.top && badge.right > tab.right - 20;
+          })()`, returnByValue: true });
+          if (!geometry.result.value) fail('状态数量角标未完整显示在按钮右上角');
+        }
         const layout = await inspectLayout(cdp, target, viewport);
         if (target.orderOverview) {
           const overview = await cdp.send('Runtime.evaluate', { expression: `(() => {

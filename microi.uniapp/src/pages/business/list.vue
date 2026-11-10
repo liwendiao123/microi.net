@@ -64,22 +64,22 @@
 
       <scroll-view v-if="statusOptions.length" class="status-scroll" scroll-x :show-scrollbar="false">
         <view class="status-tabs">
-          <view class="status-item" :class="{ active: status === '', 'status-item--counted': showContractListSummary }" @tap="changeStatus('')">
-            <text>全部状态</text><text v-if="showContractListSummary" class="status-item__badge">{{ customerStatusCount('All') }}</text>
+          <view class="status-item" :class="{ active: status === '', 'status-item--counted': showStatusCounts }" @tap="changeStatus('')">
+            <text>全部状态</text><text v-if="showStatusCounts" class="status-item__badge">{{ customerStatusCount('All') }}</text>
           </view>
           <view
             v-for="item in statusOptions"
             :key="item"
             class="status-item"
-            :class="{ active: String(status) === String(item), 'status-item--counted': showContractListSummary }"
+            :class="{ active: String(status) === String(item), 'status-item--counted': showStatusCounts }"
             @tap="changeStatus(item)"
-          ><text>{{ statusOptionLabel(item) }}</text><text v-if="showContractListSummary" class="status-item__badge">{{ customerStatusCount(item) }}</text></view>
+          ><text>{{ statusOptionLabel(item) }}</text><text v-if="showStatusCounts" class="status-item__badge">{{ customerStatusCount(item) }}</text></view>
         </view>
       </scroll-view>
     </view>
 
     <view v-if="metadataError" class="metadata-error" @tap="initializeList(false, true)">{{ metadataError }}，点击重试</view>
-    <view v-else class="summary-strip">
+    <view v-else-if="!showStatusOnlySummary" class="summary-strip">
       <image class="summary-icon" :src="entry.icon" mode="aspectFit" />
       <view
         class="summary-metrics"
@@ -304,6 +304,7 @@ import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filt
 import MciRestrictedRecordCard from '@/components/mci-restricted-record-card/mci-restricted-record-card.vue'
 import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, customerContractTotalsSupported, customerContractTotalsVisible, hydrateCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
 import { loadCustomerListSummary } from '@/tenants/xjy/customer-list-summary.mjs'
+import { statusOnlyListSupported, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
 import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from '@/tenants/xjy/order-list-summary.mjs'
 import {
   formatDateTime,
@@ -432,6 +433,12 @@ export default {
     },
     showContractListSummary() {
       return this.showCustomerContractTotals || this.showOrderContractSummary
+    },
+    showStatusOnlySummary() {
+      return statusOnlyListSupported(this.config.table || this.baseConfig.table)
+    },
+    showStatusCounts() {
+      return this.showContractListSummary || this.showStatusOnlySummary
     },
     canAddRecord() {
       return canAddMenuRecord(this.menuId, this.currentUser)
@@ -564,6 +571,7 @@ export default {
   onUnload() {
     clearTimeout(this.searchTimer)
     this.clearRestrictedLookup()
+    this.customerStatisticsRequestId += 1
   },
   methods: {
     hasFilterValue(value) {
@@ -864,6 +872,19 @@ export default {
       }
     },
     async loadPlatformStatistics(options, requestId) {
+      if (this.showStatusOnlySummary) {
+        const summaryRequestId = ++this.customerStatisticsRequestId
+        // 统计仅随筛选刷新失效，普通翻页不改变口径；卸载和新筛选均拒绝旧结果回写。
+        const isCurrent = () => summaryRequestId === this.customerStatisticsRequestId
+        this.customerStatusCounts = {}
+        this.customerStatisticsError = ''
+        const result = await loadStatusListCounts(this.config, options, loadModuleRows, isCurrent)
+        if (isCurrent()) {
+          this.customerStatusCounts = result.counts
+          this.customerStatisticsError = result.warning
+        }
+        return
+      }
       const metrics = this.config.statisticsMetrics || []
       const summaryEngine = this.showOrderContractSummary ? ORDER_CONTRACT_TOTALS_ENGINE : CUSTOMER_CONTRACT_TOTALS_ENGINE
       if ((this.showCustomerContractTotals || this.showOrderContractSummary) && metrics.some(metric => metric.apiEngineKey === summaryEngine)) {

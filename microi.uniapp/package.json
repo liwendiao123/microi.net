@@ -92,7 +92,7 @@
     "check:performance-stats-navigation": "node --test scripts/test-performance-stats-navigation.mjs",
     "check:task-post-service-permission": "npm run check:task-flow-capabilities && node --test scripts/test-task-responsibility.mjs scripts/test-task-rework-source.mjs scripts/test-task-feedback-media-context.mjs scripts/test-task-feedback-fields.mjs scripts/test-task-action-permissions.mjs scripts/test-task-assignee-search.mjs tests/after-sales-support.test.mjs tests/after-sales-personnel.test.mjs tests/after-sales-defaults.test.mjs",
     "check:list-loading": "node --test scripts/list-loading.test.mjs scripts/test-request-cache.mjs",
-    "check:list-session": "node --test scripts/test-list-session.mjs",
+    "check:list-session": "node --test scripts/test-list-session.mjs tests/business-list-status-counts.test.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:repair": "node --test scripts/test-direct-repair.mjs tests/repair-installation-contact.test.mjs tests/repair-notification.test.mjs tests/workspace-notices.test.mjs",
     "check:profiles": "node scripts/check-profiles.cjs && node scripts/test-profile-overrides.cjs && node --test scripts/test-built-profile-styles.cjs",
