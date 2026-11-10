@@ -1,7 +1,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy_export_proposal_pdf
- * Version: v1.0.7
+ * Version: v1.0.8
  * Function:
  * - 按当前用户权限导出需求方案，展示逐点位设备商品图、设备介绍和纵向需求、费用测算及水电费计算口径；兼容长内容续页、私有图片授权、短期缓存及字体缓存释放。
  */
@@ -260,7 +260,7 @@ function pointCard(point, index, img) {
   var lines=[];
   for(var d=0;d<details.length;d++) lines=lines.concat(wrapped(details[d],414,24));
   var needs=[], fields=[['ShuizhiYQ','水质'],['DashuiFS','打水方式'],['JiareFS','加热方式'],['ShuiwenYQ','水温'],['GaofengSDKSL','高峰时段开水量']];
-  for(var f=0;f<fields.length;f++) if(text(point[fields[f][0]])) needs.push(fields[f][1]+'：'+text(point[fields[f][0]]));
+  for(var f=0;f<fields.length;f++) if(text(point[fields[f][0]])) needs.push(fields[f][1]+'：'+text(point[fields[f][0]])+(fields[f][0]==='GaofengSDKSL'?' L':''));
   // 图、设备介绍、需求三列顶端对齐；每项独立换行，卡片高度取三列最大值。
   var needLines=[];
   for(var n=0;n<needs.length;n++) needLines=needLines.concat(wrapped(needs[n],280,24));
@@ -358,7 +358,7 @@ try {
   // 单个缓存有大小上限，固定键覆盖，资料/照片引用/私有配置变化立即失效。
   var cacheKey='Microi:'+V8.OsClient+':ProposalPdf:'+V8.CurrentUser.Id+':'+id, fingerprint='';
   try {
-    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-5',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
+    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-6',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
     var cached=V8.Cache.Get(cacheKey), cachedPdf=cached?JSON.parse(String(cached)):null;
     if(cachedPdf&&cachedPdf.Fingerprint===fingerprint&&cachedPdf.Data&&cachedPdf.Data.FileByteBase64) {
       timings.CacheHit=true;timings.ReadMs=Date.now()-started;return success(cachedPdf.Data);
