@@ -12,6 +12,18 @@
 - 通过色调、版面与有限材质区分品牌首屏、功能入口、商品、资产和表单。保留空/错/无权/禁用/成功状态与焦点，不用渐变和阴影掩盖结构不足。
 - 系统原生控件的交互惯例与返回行为优先；原生导航、触控及安全区原则可吸收，SwiftUI/Compose/React Native 示例不能直接粘贴到 UniApp。
 
+## 参考图要转译为构图，不只提取配色
+
+用户给出有个性的参考时，先识别主对象占比、标题/正文尺度、图像裁切、色块的语义、留白节奏和主要动作位置，再对应到本业务。人物服务图可启发身份与行动关系，时间表可启发状态轨道；行业照片、名称、数据和交易步骤不能无条件移植。明确哪些是用户审美偏好、哪些只是参考图所属行业。
+
+在 `MCI-DESIGN.md` 记录项目设计签名及页面族构图表，按 [项目设计签名与场景配方](design-pattern-library.md#项目设计签名与场景配方) 落地。首页、目录、券包、记录、资料与聊天应共享视觉语法，同时围绕各自任务形成不同阅读顺序；不能47条路由都套同一标题、图标和白卡列表后宣称整站重设计。
+
+- 先用主对象和关键任务建立记忆点；可以是有来源的场景图、票券/通行证、资产刻度、服务时间轨道或编辑式内容组合。不是每一页都需要大 Hero、英文眉题、照片或多色背景。
+- 一个主表面与次表面通过面积、色调、排版或材质产生主次，避免每项内容大小相同、白底相同、阴影相同。可比较的同类记录仍保持稳定几何，不能随机排布破坏扫读。
+- 参考里的大标题与留白只有在主任务仍可触达、中文换行稳定时才成立。中文正文/数字/标签分别定义角色，不使用全部加粗或所有字号相近来假装层次。
+- 浮动底部导航可作为一种有业务依据的结构选择，保留文字、图标、选中态、焦点及所有原入口。正文只预留一次导航实测总高度与偏移，弹层/键盘/横屏时检查遮挡；无需中央主动作时不为了造型增加加号。
+- 动效沿用户动作和业务对象建立连续性；入场结束后页面仍应有清楚节奏。图片和插画不能只证明“有图”，应核对来源、主体裁切、真实加载与失败态；通用图形不能冒充不存在的商品实拍。
+
 ## 图标、Tab 与排序控件必须量测
 
 图标加文字统一使用独立节点和 `inline-flex/flex`：`align-items:center; justify-content:center; gap:6px~10px`。图标设置稳定宽高和 `flex-shrink:0`；标签给明确行高。禁止把 `⌄/∨/→` 紧贴业务文案充当唯一图标，禁止靠空格或单个 `padding-top` 修正所有平台。
@@ -46,7 +58,9 @@ Tab/分段项必须显式设置 `box-sizing:border-box`、触控高度和上下�
 
 ## 视觉通过与功能通过分别判定
 
-按全部路由登记共享壳与页面模式；每类至少检查真实长数据、空态和错误。主要 Tab、详情、表单、资产、设置、聊天覆盖亮/暗及非默认主色；逐页截图后列出并修正最明显的三项问题。业务测试、对比度、几何检查与人工视觉批判共同构成门禁；“无 JS 错误”不能替代设计质量。
+按全部路由登记共享壳与页面模式；每类至少检查真实长数据、空态和错误。主要 Tab、详情、表单、资产、设置、聊天覆盖亮/暗及非默认主色；逐页截图后列出并修正最明显的问题。截图必须匹配当前页面标题/身份、等待加载骨架消失、真实内容和媒体出现以及入场动画结束，不能把骨架或半透明入场帧计为已验。业务测试、对比度、几何检查与人工视觉批判共同构成门禁；“无 JS 错误”不能替代设计质量。
+
+对明显重设计，在相同视口与内容下保存前后对比，说明主要对象、阅读顺序和不同页面族如何变化。临时忽略品牌色后仍只有同样的卡片墙，说明只是换肤；几何检查通过而构图仍同质时继续记录视觉缺口，不用更多自动化数量关闭它。可运行的原创场景见 [模式实验室](../assets/pattern-showcase/index.html#expressive)。
 
 ## 方法来源与适用边界
 
@@ -61,3 +75,19 @@ Tab/分段项必须显式设置 `box-sizing:border-box`、触控高度和上下�
 | [wshobson UI Design](https://github.com/wshobson/agents/tree/main/plugins/ui-design/skills) | 42343 | iOS/Android 的层次、主题与适应式布局；MIT，保留吾码自身栈与权限 |
 
 补充核验 [Expo design-system/native-ui](https://github.com/expo/skills)（4098 star、MIT）的单一 token 事实源与平台原生惯例；它是移动专项补充，不因名次较低而遗漏。Gitee 可核对 [UI UX Pro Max 镜像](https://gitee.com/llm_4/ui-ux-pro-max-skill)。star 是当次查询快照，不能证明 Skill 必然产出好设计；仍以本页可执行门禁判断结果。
+
+### 2026-11-10 的场景与源码补充
+
+研究按“页面任务 → 视觉方法 → 实际可运行示例 → 许可、维护和端适配”筛选，不把高星当作安装建议。下表是原创规则的研究来源；没有把第三方组件、截图、照片或脚本加入吾码分发。代码许可、示例资产许可和维护状态分别核对，聚合组件库的总许可不能覆盖每个上游。
+
+| 原始来源 | 可迁移的方法 | 使用边界 |
+|---|---|---|
+| [Magic UI BentoGrid](https://github.com/magicuidesign/magicui/blob/main/apps/www/registry/magicui/bento-grid.tsx) 与 Dock | 背景媒体、内容与 CTA 分层；格子跨列有大小语义；触屏动作常显 | MIT正文已核；React/Tailwind实现不直接移入uni-app，hover只能增强不能承载唯一动作 |
+| [Motion Primitives](https://github.com/ibelick/motion-primitives) 的 animated-background、transition-panel | 选中项与背景分开，内容切换保持方向和上下文 | API标记MIT但本轮未找到根许可正文，仅归纳方法，不分发源码 |
+| [ColorUI](https://github.com/weilanwl/coloruicss) 与 [Gitee uv-ui](https://gitee.com/climblee/uv-ui) | 原生移动目录、卡片/时间线及固定导航等高占位、安全区 | MIT正文已核；旧语法、示例照片、营销数值不继承；底栏高度、gap与安全区按自己的容器实测 |
+| [TDesign UniApp](https://github.com/Tencent/tdesign-miniprogram/tree/develop/packages/uniapp-components) | 圆形/标签导航、图标可访问名称、触控基础 | MIT已核；只是控件基础，不能代替产品构图，也不因可用图标就默认去掉导航文字 |
+| [Flutter Responsive Admin](https://github.com/abuanwar072/Flutter-Responsive-Admin-Panel-or-Dashboard) 与 [Tremor](https://github.com/tremorlabs/tremor) | 主工作区与辅助分析分工，移动侧区归入正常信息流，图表数据/图例/尺度各有职责 | 前者MIT、后者Apache-2.0正文已核且部分组件另有MIT说明；只迁移结构和语义，不复用演示统计或把Flutter改成Vue语法 |
+| [Cult UI](https://github.com/nolly-studio/cult-ui) 与 [Kokonut UI](https://github.com/kokonut-labs/kokonutui) | 浮动区域保留触发位置，模块尺寸编码内容层级，动效可减弱 | MIT正文已核；只研究免费公开源码，不复制付费图片/区块，拖动仍要有键盘替代 |
+| [Vue Bits](https://github.com/DavidHDev/vue-bits) / [React Bits](https://github.com/DavidHDev/react-bits)、[Vaul](https://github.com/emilkowalski/vaul)、[Flutter商城示例](https://github.com/abuanwar072/E-commerce-Complete-Flutter-UI) | 表现性媒介、抽屉边界与多章节构图可供批判性比较 | Bits为MIT+Commons Clause，组件/模板/移植再分发受限；Vaul许可MIT但明确未维护；商城未发现LICENSE。这些不是吾码公共组件的拷贝源或默认依赖 |
+
+公众号或作品展示不可访问时，只依据已提供并实际看到的截图讨论构图，不声称读完文章；设计者署名不代表素材授权。每次新研究保留实际查询日期、URL与许可事实，失效链接和未取得的正文如实标注，不能编造全量阅读或“全球前五”。

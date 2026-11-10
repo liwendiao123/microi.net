@@ -15,6 +15,7 @@
         <span>Microi Pattern Lab</span>
       </a>
       <nav class="mci-lab__nav-links" aria-label="页面导航">
+        <a href="#expressive">可运行场景</a>
         <a href="#patterns">设计模式</a>
         <a href="#flow">产品流程</a>
         <a href="#contract">设计契约</a>
@@ -32,18 +33,47 @@
       <div class="mci-hero__content">
         <span class="mci-eyebrow">MICROI ORIGINAL DESIGN SYSTEM</span>
         <h1>让业务界面先有<br><em>清晰的设计意图</em></h1>
-        <p>本页展示多种明确视觉方向下的可选模式，不是通用页面的默认尺寸。默认紧凑适度，不鼓励大标题、大圆角和大间距；数据操作页按宿主可用区设计。</p>
+        <p>先决定主要对象和阅读顺序，再选择色彩与形状。下方两个原创交互场景展示：同一套语义主题怎样支撑不同的任务与构图，标准后台操作区仍保持清楚稳定。</p>
         <div class="mci-hero__actions">
-          <a class="mci-button mci-button--primary" href="#patterns">浏览设计模式 <span aria-hidden="true">↘</span></a>
+          <a class="mci-button mci-button--primary" href="#expressive">体验原创场景 <span aria-hidden="true">↘</span></a>
           <a class="mci-button mci-button--quiet" href="#flow">查看真实流程</a>
         </div>
       </div>
       <div class="mci-hero__console" aria-label="设计系统实时状态">
         <div class="mci-console__head"><span></span><span></span><span></span><b>MCI-DESIGN</b></div>
         <div class="mci-console__orbit" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div class="mci-console__metric"><small>组件状态覆盖率</small><strong>08</strong><span>default → error</span></div>
+        <div class="mci-console__metric"><small>组件状态示意</small><strong>08</strong><span>default → error</span></div>
         <div class="mci-console__footer"><span>responsive</span><span>accessible</span><span>reduced-motion</span></div>
       </div>
+    </section>
+
+    <section class="mci-expression" id="expressive" aria-labelledby="expressiveTitle">
+      <div class="mci-expression__heading">
+        <div><p class="mci-expression__kicker">原创交互样例 · 本地演示数据</p><h2 id="expressiveTitle">让同一套设计语言，长出不同的产品。</h2></div>
+        <div class="mci-expression__controls">
+          <button id="scenePaletteToggle" type="button" aria-pressed="false">场景配色：海松</button>
+          <button id="sceneMotionToggle" type="button" aria-pressed="false">减少动态：关闭</button>
+          <button id="sceneReset" type="button">重置演示</button>
+        </div>
+      </div>
+      <p class="mci-expression__notice">这里的领取、筛选和完成只改变本页状态，不连接租户、不执行交易。原生按钮可键盘操作；可切明暗、场景配色与减少动态。</p>
+      <div class="mci-expression__mobile-layout">
+        <article class="mci-life-phone" aria-label="编辑式会员服务场景">
+          <header class="mci-life-head"><span class="mci-life-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 9h18v14H7zM11 5v8m10-8v8M11 18h10"/></svg></span><span>城市生活通行证<small>把时间留给喜欢的日常</small></span><span class="mci-life-head__dot" aria-hidden="true"></span></header>
+          <div id="lifeScene" class="mci-life-body" aria-live="polite"></div>
+          <nav class="mci-life-dock" aria-label="会员场景导航">
+            <button type="button" data-life-view="discover" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8v10h-6v-7H9v7H3z"/></svg><span>精选</span></button>
+            <button type="button" data-life-view="benefits" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 7v2m0 2v2m0 2v2"/></svg><span>权益</span><span id="lifeClaimCount" class="mci-life-dock__count">0</span></button>
+            <button type="button" data-life-view="profile" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span>我的</span></button>
+          </nav>
+        </article>
+        <aside class="mci-expression__notes"><span>移动产品 · 编辑式会员页</span><h3>一张通行证，<br>串起权益与生活。</h3><p>标题、主体插画、票券形态与不同尺度分区形成阅读顺序。选择分类会改变内容，领取会去重并更新导航计数；切到“权益”可查看已领取记录。</p><dl><div><dt>设计签名</dt><dd>票券切口、轻纸感、路线插画与悬浮导航</dd></div><div><dt>页面任务</dt><dd>先发现内容，再领取并管理权益</dd></div><div><dt>接入业务时</dt><dd>用真实商品、规则、身份和后端命令替换演示数据</dd></div></dl></aside>
+      </div>
+      <article class="mci-workroom" aria-labelledby="workroomTitle">
+        <header class="mci-workroom__head"><div><span>PC 定制微服务 · 运营简报</span><h3 id="workroomTitle">今天的服务，先处理要紧的事。</h3></div><span class="mci-workroom__stamp">本地示例状态</span></header>
+        <div class="mci-workroom__toolbar"><div role="group" aria-label="任务日期"><button type="button" data-work-day="today" aria-pressed="true">今天</button><button type="button" data-work-day="all" aria-pressed="false">全部日期</button></div><label>任务范围<select id="workFilter"><option value="open">待处理</option><option value="risk">优先关注</option><option value="all">全部状态</option></select></label><p id="workSummary" role="status"></p></div>
+        <div class="mci-workroom__canvas"><section class="mci-workroom__queue" aria-labelledby="workQueueTitle"><div class="mci-workroom__section-head"><h4 id="workQueueTitle">行动队列</h4><span id="workQueueCount"></span></div><div id="workQueue"></div></section><aside class="mci-workroom__detail" id="workDetail" aria-live="polite"></aside></div>
+      </article>
     </section>
 
     <section class="mci-section" id="patterns">
@@ -112,7 +142,7 @@
         <article class="mci-pattern mci-pattern--data" data-kind="data">
           <div class="mci-pattern__visual">
             <span class="mci-pattern__index">06</span>
-            <div class="mci-data-head"><span>运营总览</span><b>实时</b></div>
+            <div class="mci-data-head"><span>运营总览</span><b>本地示例</b></div>
             <div class="mci-data-metrics"><span><small>服务中</small><b>128</b></span><span><small>完成率</small><b>96%</b></span><span><small>风险项</small><b>07</b></span></div>
             <div class="mci-data-chart" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
@@ -158,6 +188,7 @@
 
     <footer class="mci-lab__footer"><span>Microi.UI Original Pattern Asset</span><span>Local only · No external dependency</span></footer>
   </main>
+  <script src="./scenario-state.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

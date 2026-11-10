@@ -14,12 +14,12 @@ Microi.UI 是 Microi 产品共享前端设计系统。Vue 3 网站、响应式�
 这是自动规则。不要等用户明确说“遵循 `microi.skills/microi-ui/SKILL.md`”。只要仓库、需求、文件路径或项目上下文属于 Microi 生态，且工作涉及前端界面、网站界面、H5、uni-app、小程序、客户/员工/会员页面、报告、仪表盘或视觉打磨，就默认读取并应用本 skill。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-ui-000 sha256=a400da7a05d4e24e763880a997f27c1fcd859bcbe01693765695f02214bdb550 -->
+<!-- microi-progressive:chunk id=microi-ui-000 sha256=1229187f57bb1623782c22a9086a8e93dc03362397e7a137c7c9a6d68df3ddc3 -->
 ## 核心承诺
 
 Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 
-- 默认紧凑适度，不鼓励大标题、大圆角、大间距；只有用户明确选择表现性方向或真实可读/触控需要才扩大相应尺度。减少重复标题、说明、统计卡和无业务意义装饰，用清楚层级、稳定对齐与真实内容建立品质。
+- 标准后台表单和高频数据区默认紧凑适度；定制微服务、移动产品、门户和内容页先确定自己的构图与视觉性格，不能把后台 token 的示例值当全产品上限。用户明确要求个性化时，主动形成有业务依据的排版、媒体、形状和空间关系；避免重复标题、同权统计卡与无意义装饰，也避免全站只有换色白卡。
 - 清爽不等于大面积空白或固定白底；页面必须在信息密度与可扫读性之间取得平衡，核心任务和主要操作应在首屏内清楚可见。管理/分析/监控页先读取 [数据工作台密度规范](../ui-design/references/data-workspace-density.md)，按宿主可用内容区满宽、容器断点和实际字号/几何验收，不把移动 premium 或营销 Hero 作为后台默认。
 - 每个组件和页面都必须消费语义 token，适配任意租户主题色，并同时支持亮色、暗色模式；禁止把某一种主色、白色表面或深色背景写成唯一正确外观。
 - 新增视觉验收至少覆盖一个浅色主题、一个暗色主题和一个非默认租户主题色，并检查文字、边界、状态色及焦点态的可读性。
@@ -30,7 +30,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 每个移动端页面都必须处理安全区、加载状态、按下反馈和底部操作。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-001 sha256=33d0fbc900090983a0e5959e10f611a3ebb3b9b2c0dc1d13ce7569cfc4701211 -->
+<!-- microi-progressive:chunk id=microi-ui-001 sha256=cda04dc6f6e7b164ca2de2a7f7aeec711d629bf82a546849dc56b09bdb3aa64a -->
 ## 内置设计模式
 
 当需求只说“主流、高级、好看”时，先为页面确定一种主模式，再开始选组件和写样式：
@@ -45,6 +45,7 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 | 数据工作台 | 优先异常、趋势、明细和筛选回显 | `MciMetricCard + MciFilterBar + MciDataState` |
 
 - 一页只能有一个主模式，辅助能力最多两项；禁止把六种风格堆成拼盘。
+- 整站或显著重设计先读取 [项目设计签名与场景配方](../ui-design/references/design-pattern-library.md#项目设计签名与场景配方)。主模式只决定任务优先级，不要求所有页面套同一骨架；首页、资产、目录、表单与 PC 工作台共享语义 token，同时各自组织主要对象和动作。
 - 先完成默认、加载、空、错误、禁用、权限、成功状态，再增加装饰和动效。
 - 涉及完整产品设计时，读取 [设计模式库](../ui-design/references/design-pattern-library.md)；涉及登录、订阅、支付、权限、搜索和设置时读取 [产品流程配方](../ui-design/references/product-flow-recipes.md)；涉及动效、Canvas/WebGL、图片或视频时读取 [动效与媒体规范](../ui-design/references/motion-and-media.md)。
 - 整站或长期维护项目必须在项目根目录维护 `MCI-DESIGN.md`，按 [设计契约规范](../ui-design/references/mci-design-contract.md) 描述 token、组件状态、动效、响应式和降级策略；可复制 [契约模板](../ui-design/assets/templates/MCI-DESIGN.md)。
@@ -121,12 +122,12 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 可点击整卡必须有 hover/focus/pressed、键盘 Enter/Space、可见焦点与内部控件事件隔离；骨架屏和最终卡片结构等高。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-005 sha256=17eb044095135aefaa5f57ef50201aa68f283217f36cff17d9d9f5f33df92601 -->
+<!-- microi-progressive:chunk id=microi-ui-005 sha256=3d000f626ee1b0a3560577033f95b948845236fb117d47f4adfa1a93c076cfd3 -->
 ## 高品质移动端视觉标准
 
 移动端应用必须像经过打磨的产品，而不是把后台表单硬塞进手机视口。
 
-整站设计、重设计及用户反馈复测前，必读 [移动产品设计语言与可执行视觉门禁](../ui-design/references/mobile-product-language.md)。先确定消费产品的视觉意图、共享组件和动效，再实现；“默认紧凑”不能否定用户明确要求的表现性方向。Tab、图标与排序控件须量测真实中心线、间距和触控框，桌面独立与原菜单的手机预览必须同视口对比；无报错不代表视觉通过。
+整站设计、重设计及用户反馈复测前，必读 [移动产品设计语言与可执行视觉门禁](../ui-design/references/mobile-product-language.md)。先把参考中的排版、主体比例、色块用途和任务顺序转译为当前产品的原创设计签名，再确定共享组件和动效；“默认紧凑”不能否定用户明确要求的表现性方向。Tab、图标与排序控件须量测真实中心线、间距和触控框，桌面独立与原菜单的手机预览必须同视口对比；无报错或几何正确不代表视觉已经出众。原创可交互场景见 [模式实验室](../ui-design/assets/pattern-showcase/index.html#expressive)。
 
 写页面局部 CSS 前，优先使用这些基础能力：
 
