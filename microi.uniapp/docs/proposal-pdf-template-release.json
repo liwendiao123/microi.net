@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-10",
+  "tenant": "xjy",
+  "apiBase": "https://api.jifulii.com",
+  "application": "jifulii-crm",
+  "appVersion": "v1.1.13",
+  "exportEngineVersion": "v1.1.0",
+  "templateEngineVersion": "v1.0.2",
+  "sourceManifestHash": "eb633dd262a14e51812d1011a45bbd85995418709e0839a07f000a47e95bcf46",
+  "runtimeManifestHash": "298ed4227cef5e7db2c1a5cc8345f9b9589aae1ed05ffd352c7d5eb1f536e175",
+  "menuId": "01M72BWTB8W4VG5TZSAS9JXCRF",
+  "menuUrl": "/micro-app/xjy/jifulii-crm/proposal-pdf-template",
+  "tests": {
+    "application": 79,
+    "pdf": 34
+  },
+  "realChecks": {
+    "defaultPdf": {
+      "pages": 3,
+      "size": 1493702,
+      "warnings": 0
+    },
+    "draftPreview": {
+      "pages": 3,
+      "size": 1395382,
+      "warnings": 0,
+      "visualReview": "3 embedded JPEG pages reviewed"
+    },
+    "savePublishRollbackPassed": true,
+    "staleRevisionRejected": true,
+    "invalidConfigRejected": true
+  },
+  "browserPageCheck": "待执行",
+  "notes": [
+    "配置变更无需重新发布小程序",
+    "普通账号和匿名负例为离线回归，未冒用线上业务账号",
+    "实际 API 未提供字体缓存释放方法，保持既有兼容行为"
+  ]
+}

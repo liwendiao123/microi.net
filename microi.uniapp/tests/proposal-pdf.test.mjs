@@ -10,6 +10,9 @@ import { proposalPdfPresentation, exportProposalPdf } from '../src/tenants/xjy/p
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const source = fs.readFileSync(path.join(root, 'microi.uniapp/src/tenants/xjy/api-engines/xjy_export_proposal_pdf.js'), 'utf8')
+// 使用交付脚本自身的协议构造配置夹具，测试无需访问租户私有微服务源码目录。
+const bootstrap=source.slice(0,source.indexOf('if(!V8.CurrentUser'))
+const templateKit=vm.runInNewContext('(function(){'+bootstrap+';return createProposalPdfTemplateKit();})()')
 const ID = 'a892f4a1-e82e-4a1e-b707-4cbfebf4d0f0'
 const seed = { Id:'p1', AnzhuangCS:'三楼茶水间', ShebeiXH:'MODEL-01', ShebeiMC:'商用直饮机', ShebeiSL:2,
   Renshu:100, DangqianYSFS:'开水机', DangqianYSSBSL:1, ShebeiDJZL:1000, ShebeiDJ:7000, GenghuanLXJG:500 }
@@ -29,7 +32,7 @@ function run(options = {}) {
     Param:{ProposalId:options.id || ID},CurrentUser:options.anonymous?null:{Id:options.user || 'user'},SysConfig:{FileServer:'https://cdn.example.com'},OsClient:options.tenant || 'test',
     EncryptHelper:{SHA256:s=>createHash('sha256').update(s).digest('hex')},
     Cache:{Get(key){if(options.cacheFailure)throw new Error('Redis unavailable');return cache.get(key)},Set(key,value,ttl){if(options.cacheFailure)throw new Error('Redis unavailable');calls.cacheWrites.push({key,ttl});cache.set(key,value)}},
-    ApiEngine:{Run(){return options.denied?{Code:0,Msg:'无权查看'}:{Code:1,Data:[plan]}}},
+    ApiEngine:{Run(key){if(key==='xjy_proposal_pdf_template')return options.templateDenied?{Code:0,Msg:'模板无权限'}:{Code:1,Data:{Layout:options.layout||templateKit.defaults(),VersionId:options.templateVersion||'v1',Version:1,Hash:JSON.stringify(options.layout||{})}};return options.denied?{Code:0,Msg:'无权查看'}:{Code:1,Data:[plan]}}},
     FormEngine:{
       GetTableData(table){calls.reads.push(table);return {Code:1,Data:table==='diy_anzhuang_dw'
         ? points.map(p=>({Id:p.Id,ShebeiXH:p.ShebeiXH,ShebeiXHID:options.noLink?'':'product',XianchangZP:options.attachment || ''}))
@@ -340,6 +343,27 @@ function clientHarness(responses,{openError,elapsed=0}={}) {
   return {context,calls,deps}
 }
 const ready={Code:1,Data:{FileByteBase64:'pdf',WarningCount:0}}
+test('后台模板隐藏字段和照片后重新排版，字段改名排序与页码设置生效',()=>{
+  const layout=templateKit.defaults();layout.Page.Brand='客户饮水建议';layout.Page.ShowPageNumber=false;
+  const blocks=layout.Sections[2].Blocks;blocks[0].Image=false;
+  blocks[0].Fields.find(f=>f.Key==='ShebeiXH').Label='推荐型号';blocks[0].Fields.find(f=>f.Key==='ShebeiDJ').Visible=false;
+  layout.Sections[1].Modes=['Rental'];layout.Sections[1].Fields.find(f=>f.Key==='water').Visible=false;
+  const {result,calls,texts}=run({layout});assert.equal(result.Code,1);assert.equal(calls.urls.length,0);
+  assert.ok(texts.includes('客户饮水建议'));assert.ok(texts.some(t=>t.includes('推荐型号：MODEL-01')));
+  assert.ok(!texts.some(t=>t.startsWith('买断单价：')));assert.ok(!texts.some(t=>/^\d+ \/ \d+$/.test(t)));
+});
+test('模板更新不命中旧 PDF 缓存，损坏模板和预览权限错误明确拒绝',()=>{
+  const cache=new Map();run({cache});const second=run({cache,templateVersion:'v2'});assert.equal(second.result.DataAppend.CacheHit,false);
+  const layout=templateKit.defaults();layout.Page.FontSize=999;assert.equal(run({layout}).result.Code,0);
+  assert.equal(run({templateDenied:true}).result.Code,0);
+});
+test('配置布局的长文本完整跨页且不遮挡页脚，关闭板块不会保留空图片',()=>{
+  const layout=templateKit.defaults();layout.Sections[2].Blocks[0].Image=false;layout.Sections[1].Visible=false;
+  const {result,calls,texts}=run({layout,points:[{...seed,ShuizhiYQ:'水质完整保留'.repeat(900)}]});
+  assert.equal(result.Code,1);assert.ok(result.Data.PageCount>3);
+  calls.pages.forEach(p=>assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620)));
+  assert.ok(texts.some(t=>t.includes('水质完整保留')));
+});
 test('网关 HTML / 503 恢复后只打开一次文件，重试仍走相同 SDK 和方案参数',async()=>{
   const h=clientHarness(['<html><h1>502 Bad Gateway</h1>alb</html>',{statusCode:503},ready])
   await exportProposalPdf(h.context,h.deps)

@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy_export_proposal_pdf
- * Version: v1.0.8
+ * Version: v1.1.0
  * Function:
- * - 按当前用户权限导出需求方案，展示逐点位设备商品图、设备介绍和纵向需求、费用测算及水电费计算口径；兼容长内容续页、私有图片授权、短期缓存及字体缓存释放。
+ * - 按当前用户权限导出需求方案，读取已发布的声明式 PDF 模板，支持板块字段显隐排序和动态分页、管理员草稿预览；保留权威费用计算、私有图片授权、模板版本缓存及字体释放
  */
 
 /*
@@ -14,6 +14,156 @@
 var PAGE_WIDTH = 1240, PAGE_HEIGHT = 1754, MAX_POINTS = 30, MAX_PAGES = 46;
 var warnings = [], imageCache = {}, started = Date.now(), imageStarted = started;
 var timings = { CacheHit:false };
+// 纯声明式协议同时供管理接口与导出使用；所有字段均来自服务端白名单，不执行模板代码。
+function createProposalPdfTemplateKit() {
+  var catalog={
+    overview:[['FanganMC','方案名称'],['CustomerName','客户'],['YujiHZSJ','预计合作时间'],['PointCount','安装点位'],['DeviceCount','拟配设备']],
+    device:[['AnzhuangCS','安装场所'],['ShebeiMC','设备名称'],['ShebeiXH','设备型号'],['ShebeiSL','拟安装数量'],['DangqianYSFS','现有饮水方式'],['DangqianYSSBSL','现有设备'],['Renshu','人数（录入值）'],['ShebeiDJZL','租赁单价'],['ShebeiDJ','买断单价'],['GenghuanLXJG','滤芯服务']],
+    requirements:[['ShuizhiYQ','水质'],['DashuiFS','打水方式'],['JiareFS','加热方式'],['ShuiwenYQ','水温'],['GaofengSDKSL','高峰时段开水量']],
+    costs:[['complete','完成测算点位'],['quantity','设备数量（台）'],['purchase','一次性设备购置款'],['electricity','年用电费用'],['water','年用水费用'],['service','年服务 / 租赁费用'],['annual','年度使用成本'],['total','{Years} 年累计总成本'],['cooperation','{Years} 年预计合作金额']],
+    attachments:[['XianchangZP','现场照片'],['AnzhuangXGT','安装效果图']]
+  };
+  // 返回全新默认对象，避免一次编辑污染另一次请求。
+  function fields(key){return catalog[key].map(function(f){return {Key:f[0],Label:f[1],Visible:true,Span:f[0]==='FanganMC'?2:1,Empty:key==='requirements'?'':'未填写'};});}
+  function block(key,title,source){return {Key:key,Title:title,Visible:true,Columns:2,BreakBefore:false,Fields:fields(source||key)};}
+  function defaults(){
+    var costs=block('summaryCosts','费用对比','costs');costs.Modes=['Current','Rental','Buyout'];
+    var device=block('device','设备信息');device.Image=true;
+    var pc=block('pointCosts','本点位费用测算','costs');pc.Fields.shift();pc.Modes=['Current','Rental','Buyout'];
+    var attach=block('attachments','现场资料与安装效果');attach.ImagesPerPage=2;attach.BreakBefore=true;
+    return {SchemaVersion:1,Page:{Brand:'新纪源 · 饮水需求方案',Title:'饮水需求方案',Color:'#e94b2c',FontSize:24,Margin:64,ShowPageNumber:true},Sections:[
+      block('overview','方案概况'),costs,{Key:'points',Title:'安装点位与费用测算',Visible:true,BreakBefore:true,Blocks:[device,block('requirements','用水要求'),pc]},
+      attach,{Key:'notes',Title:'补充说明',Visible:false,BreakBefore:false,Text:''}
+    ]};
+  }
+  function check(ok,msg){if(!ok)throw new Error(msg);}
+  function keys(o,allowed){check(o&&typeof o==='object'&&!Array.isArray(o),'配置必须为对象');Object.keys(o).forEach(function(k){check(allowed.indexOf(k)>=0,'未知配置项：'+k);});}
+  function str(v,max){check(typeof v==='string'&&v.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v),'文字配置无效或过长');}
+  function bool(v){check(typeof v==='boolean','显示开关必须是布尔值');}
+  function integer(v,min,max){check(typeof v==='number'&&Math.floor(v)===v&&v>=min&&v<=max,'尺寸或数量超出范围');}
+  function list(v,min,max){check(Array.isArray(v)&&v.length>=min&&v.length<=max,'配置列表数量无效');}
+  // 对完整树做严格验证，拒绝未知键、重复键及跨板块字段；缺字段不擅自恢复成可见。
+  function validate(input){
+    check(JSON.stringify(input).length<=48000,'模板超过大小限制');
+    var d=JSON.parse(JSON.stringify(input));keys(d,['SchemaVersion','Page','Sections']);check(d.SchemaVersion===1,'不支持的模板结构版本');
+    keys(d.Page,['Brand','Title','Color','FontSize','Margin','ShowPageNumber']);str(d.Page.Brand,32);str(d.Page.Title,32);
+    check(/^#[0-9a-fA-F]{6}$/.test(d.Page.Color),'主题色无效');integer(d.Page.FontSize,18,32);integer(d.Page.Margin,40,100);bool(d.Page.ShowPageNumber);
+    function blocks(items,expected){
+      list(items,expected.length,expected.length);var seen={};
+      items.forEach(function(s){
+        keys(s,['Key','Title','Visible','Columns','BreakBefore','Fields','Modes','Image','ImagesPerPage','Blocks','Text']);
+        check(expected.indexOf(s.Key)>=0&&!seen[s.Key],'未知或重复板块');seen[s.Key]=true;str(s.Title,80);bool(s.Visible);bool(s.BreakBefore);
+        if(s.Key==='points'){check(!s.Fields&&!s.Modes&&!s.Text,'点位板块配置无效');blocks(s.Blocks,['device','requirements','pointCosts']);return;}
+        if(s.Key==='notes'){str(s.Text,2000);return;}
+        integer(s.Columns,1,2);var type=s.Key==='summaryCosts'||s.Key==='pointCosts'?'costs':s.Key;
+        list(s.Fields,0,catalog[type].length);var fieldSeen={};
+        s.Fields.forEach(function(f){keys(f,['Key','Label','Visible','Span','Empty']);check(catalog[type].some(function(c){return c[0]===f.Key;})&&!fieldSeen[f.Key],'未知或重复字段：'+f.Key);fieldSeen[f.Key]=true;str(f.Label,80);str(f.Empty,40);bool(f.Visible);integer(f.Span,1,2);});
+        if(type==='costs'){list(s.Modes,1,3);var modes={};s.Modes.forEach(function(m){check(['Current','Rental','Buyout'].indexOf(m)>=0&&!modes[m],'费用模式无效');modes[m]=true;});}
+        if(s.Key==='device')bool(s.Image);
+        if(s.Key==='attachments')integer(s.ImagesPerPage,1,2);
+      });
+    }
+    blocks(d.Sections,['overview','summaryCosts','points','attachments','notes']);check(d.Sections.some(function(s){return s.Visible&&s.Key!=='notes';}),'至少显示一个业务板块');return d;
+  }
+  return {defaults:defaults,validate:validate,catalog:catalog};
+}
+
+function proposalCostRows(plan,states,compact){var c=plan.CostFields;
+  var valid = [states.Current === plan.PointCount && plan.PointCount > 0, states.Rental === plan.PointCount && plan.PointCount > 0, states.Buyout === plan.PointCount && plan.PointCount > 0];
+  var rows = [
+    ['设备数量（台）',number(c.DangqianYSSBSL)?c.DangqianYSSBSL:'待完善',number(c.HezuoHYSSBSL)?c.HezuoHYSSBSL:'待完善',number(c.HezuoHYSSBSLMD)?c.HezuoHYSSBSLMD:'待完善'],
+    ['一次性设备购置款','无','无',valid[2]?money(c.ShebeiMDCBDT):'待完善'],
+    ['年用电费用',valid[0]?money(c.DangqianYDCB):'待完善',valid[1]?money(c.HezuoHYDCB):'待完善',valid[2]?money(c.HezuoHYDCBMD):'待完善'],
+    ['年用水费用',valid[0]?money(c.DangqianYSCB):'待完善',valid[1]?money(c.HezuoHYSCB):'待完善',valid[2]?money(c.HezuoHYSCBMD):'待完善'],
+    ['年服务 / 租赁费用',valid[0]?money(c.DangqianFWCB):'待完善',valid[1]?money(c.HezuoHFWCB):'待完善',valid[2]?money(c.HezuoHFWCBMD):'待完善'],
+    ['年度使用成本',valid[0]?money(plan.CurrentAnnualCost):'待完善',valid[1]?money(plan.RentalAnnualCost):'待完善',valid[2]?money(plan.BuyoutAnnualCost):'待完善'],
+    [plan.Years+' 年累计总成本',valid[0]?money(plan.CurrentMultiYearCost):'待完善',valid[1]?money(plan.RentalMultiYearCost):'待完善',valid[2]?money(plan.BuyoutMultiYearCost):'待完善'],
+    [plan.Years+' 年预计合作金额','无',valid[1]?money(c.YujihezuoJEZL):'待完善',valid[2]?money(c.YujihezuoJEMD):'待完善']
+  ];
+  if(!compact) rows.unshift(['完成测算点位',states.Current+'/'+plan.PointCount,states.Rental+'/'+plan.PointCount,states.Buyout+'/'+plan.PointCount]);
+return rows;}
+// 复用原有图片授权、金额及 PDF 封装，仅将声明式布局转换为页面元素。
+function renderConfiguredProposal(layout,plan,customer,states,cards,attachments){
+  var pages=[],p=null,y=200,m=layout.Page.Margin,w=PAGE_WIDTH-2*m,size=layout.Page.FontSize;
+  function newPage(title){
+    if(pages.length>=MAX_PAGES)throw new Error('导出页数超过限制，请减少内容');
+    p={Elements:[],Images:[],Title:title};pages.push(p);y=200;
+    rect(p.Elements,0,0,PAGE_WIDTH,16,layout.Page.Color);
+    label(p.Elements,layout.Page.Brand,m,48,30,layout.Page.Color,true);
+    label(p.Elements,layout.Page.Title,m,98,28,'#172033',true);
+    rect(p.Elements,m,160,w,2,'#e4e7ec');
+  }
+  function ensure(h,title){if(!p||y+h>1615)newPage(title||'内容续页');}
+  // 按真实换行逐行分页，任意长文本不会越过页脚或被截断。
+  function write(value,font,bold,color){
+    var lines=wrapped(value,w,font),step=font*1.45;
+    for(var i=0;i<lines.length;i++){ensure(step,'内容续页');label(p.Elements,lines[i],m,y,font,color||'#243247',bold);y+=step;}y+=10;
+  }
+  function heading(s){if(s.BreakBefore||!p)newPage(s.Title);ensure(65,s.Title);write(s.Title,28,true);}
+  function value(f,row){
+    var v=row[f.Key];if(v===null||v===undefined||text(v)==='')return f.Empty;
+    if(['ShebeiDJ','ShebeiDJZL','GenghuanLXJG'].indexOf(f.Key)>=0)return money(v)+(f.Key==='ShebeiDJ'?' 元/台':' 元/台/年');
+    if(['ShebeiSL','DangqianYSSBSL','DeviceCount'].indexOf(f.Key)>=0)return text(v)+' 台';
+    if(f.Key==='PointCount')return text(v)+' 个';if(f.Key==='Renshu')return text(v)+' 人';
+    if(f.Key==='GaofengSDKSL')return text(v)+' L';if(f.Key==='YujiHZSJ')return text(v).substring(0,10);return text(v);
+  }
+  function drawFields(s,row){
+    var fields=s.Fields.filter(function(f){return f.Visible&&value(f,row)!=='';}),i=0;
+    while(i<fields.length){
+      var f=fields[i++],pair=s.Columns===2&&f.Span!==2&&i<fields.length&&fields[i].Span!==2?[f,fields[i++]]:[f];
+      var cw=pair.length===2?(w-32)/2:w,lines=pair.map(function(a){return wrapped(a.Label+'：'+value(a,row),cw,size);});
+      var height=Math.max.apply(null,lines.map(function(l){return l.length;}))*size*1.45+14;
+      if(height>1300){pair.forEach(function(a){write(a.Label+'：'+value(a,row),size,false);});continue;}
+      ensure(height,s.Title+'（续）');
+      lines.forEach(function(ls,col){for(var j=0;j<ls.length;j++)label(p.Elements,ls[j],m+col*(cw+32),y+j*size*1.45,size);});y+=height;
+    }
+  }
+  function costs(s,data,status,compact){
+    var rows=proposalCostRows(data,status,compact),keys=['quantity','purchase','electricity','water','service','annual','total','cooperation'];if(!compact)keys.unshift('complete');
+    var lookup={};for(var i=0;i<keys.length;i++)lookup[keys[i]]=rows[i];
+    var modes=s.Modes,modeIndex={Current:1,Rental:2,Buyout:3},names={Current:'现状（测算）',Rental:'租赁方案',Buyout:'买断方案'},titleWidth=w*0.36,colWidth=(w-titleWidth)/modes.length;
+    function header(){ensure(60,s.Title+'（续）');rect(p.Elements,m,y,w,54,'#243247');label(p.Elements,'费用项目 / 人民币元',m+10,y+14,22,'#ffffff',true);modes.forEach(function(mode,j){label(p.Elements,names[mode],m+titleWidth+j*colWidth+10,y+14,22,'#ffffff',true);});y+=54;}
+    header();
+    s.Fields.filter(function(f){return f.Visible&&lookup[f.Key];}).forEach(function(f,index){
+      var title=f.Label.replace(/\{Years\}/g,String(data.Years)),ls=wrapped(title,titleWidth-20,22),rh=Math.max(56,ls.length*32+16);
+      if(y+rh>1615){newPage(s.Title+'（续）');header();}
+      var highlight=f.Key==='total';rect(p.Elements,m,y,w,rh,highlight?'#fff0eb':index%2?'#ffffff':'#f5f7fa');
+      ls.forEach(function(t,j){label(p.Elements,t,m+10,y+12+j*32,22,'#243247',highlight);});
+      modes.forEach(function(mode,j){label(p.Elements,lookup[f.Key][modeIndex[mode]],m+titleWidth+j*colWidth+10,y+14,22,'#243247',highlight);});y+=rh;
+    });y+=20;
+    // 计算口径不随展示行隐藏而消失，避免隐藏金额明细后改变报价含义。
+    costNotes(compact).forEach(function(t,i){write(t,i===0?26:22,i===0,'#667085');});
+  }
+  function pointBlocks(group){
+    cards.forEach(function(card,index){
+      if(group.BreakBefore||!p)newPage(group.Title);
+      write('点位 '+(index+1)+' · '+(text(card.Point.AnzhuangCS)||'场所待填写'),28,true);
+      group.Blocks.filter(function(b){return b.Visible;}).forEach(function(b){
+        heading(b);
+        if(b.Key==='device'){
+          if(b.Image){ensure(360,b.Title+'（续）');placeImage(p,card.Image,m,y,340,320,'设备图片待补充');y+=350;}
+          drawFields(b,card.Point);
+        }else if(b.Key==='requirements')drawFields(b,card.Point);
+        else{var cs=completePoint(card.Point);costs(b,pointCostPlan(card.Point,plan.Years),{Current:cs.Current?1:0,Rental:cs.Rental?1:0,Buyout:cs.Buyout?1:0},true);}
+      });
+    });
+  }
+  layout.Sections.filter(function(s){return s.Visible;}).forEach(function(s){
+    if(s.Key==='points'){pointBlocks(s);return;}
+    if(s.Key==='attachments'){
+      var enabled={};s.Fields.forEach(function(f){if(f.Visible)enabled[f.Key]=f.Label;});var selected=attachments.filter(function(a){return enabled[a.Key];});
+      selected.forEach(function(a,i){if(i%s.ImagesPerPage===0)newPage(s.Title);write(a.PointTitle+' · '+enabled[a.Key],26,true);var height=s.ImagesPerPage===1?1120:560;ensure(height+20,s.Title);placeImage(p,a.Image,m,y,w,height,'图片暂不可用');y+=height+35;});return;
+    }
+    heading(s);
+    if(s.Key==='overview'){var data=plain(plan);data.CustomerName=customer;drawFields(s,data);}
+    if(s.Key==='summaryCosts')costs(s,plan,states,false);
+    if(s.Key==='notes'&&s.Text)write(s.Text,size,false);
+  });
+  if(!pages.length)newPage(layout.Page.Title);
+  return pages;
+}
+
+var activeLayout=null;
 function success(data) { timings.TotalMs=Date.now()-started; return {Code:1,Msg:data.WarningCount?'PDF 已生成，请查看资料完善提示':'PDF 生成成功',Data:data,DataAppend:timings}; }
 function fail(message) { return { Code: 0, Msg: message }; }
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
@@ -57,8 +207,8 @@ function paragraph(e, value, x, y, width, size, color, bold) {
 }
 function page(title) {
   var p = { Elements:[], Images:[], Title:title };
-  rect(p.Elements, 0, 0, PAGE_WIDTH, 16, '#e94b2c');
-  label(p.Elements, '新纪源 · 饮水需求方案', 64, 48, 30, '#e94b2c', true);
+  rect(p.Elements, 0, 0, PAGE_WIDTH, 16, activeLayout?activeLayout.Page.Color:'#e94b2c');
+  label(p.Elements, activeLayout?activeLayout.Page.Brand:'新纪源 · 饮水需求方案', 64, 48, 30, activeLayout?activeLayout.Page.Color:'#e94b2c', true);
   label(p.Elements, title, 64, 98, 28, '#172033', true);
   rect(p.Elements, 64, 160, 1112, 2, '#e4e7ec');
   return p;
@@ -287,7 +437,7 @@ function drawCard(p, card, y) {
   for(var n=0;n<card.Needs.length;n++) label(p.Elements,card.Needs[n],card.NeedsBelow?88:872,top+n*34,24);
 }
 function renderPage(p, index, total) {
-  p.Elements.push({Type:'text',Text:(index+1)+' / '+total,X:PAGE_WIDTH/2,Y:1666,FontSize:20,Color:'#667085',Align:'center',VerticalAlign:'top'});
+  if(!activeLayout||activeLayout.Page.ShowPageNumber)p.Elements.push({Type:'text',Text:(index+1)+' / '+total,X:PAGE_WIDTH/2,Y:1666,FontSize:20,Color:'#667085',Align:'center',VerticalAlign:'top'});
   // 老版本继续兼容；原子能力随 V8Engine 升级后自动启用，避免每页字体缓存累积。
   releaseFontCache();
   var created;
@@ -334,6 +484,17 @@ try {
   var plans=arrayOf(compared,'方案读取失败');
   if(plans.length!==1||String(plans[0].Id)!==id) return fail('方案不存在或无权查看');
   var plan=plans[0],points=plan.Locations||[];
+  // 普通导出只取已发布版本；草稿预览仍由模板接口重新验证管理员，不能靠前端开关绕过。
+  var templateResult=V8.ApiEngine.Run('xjy_proposal_pdf_template',{Action:'Resolve',VersionId:String(V8.Param.PreviewVersionId||'')},V8.DbTrans);
+  if(!templateResult||Number(templateResult.Code)!==1||!templateResult.Data)throw new Error(templateResult&&templateResult.Msg||'PDF 模板读取失败');
+  var templateMeta=plain(templateResult.Data),templateKit=createProposalPdfTemplateKit();
+  activeLayout=templateKit.validate(templateMeta.Layout);
+  var useConfigured=JSON.stringify(activeLayout)!==JSON.stringify(templateKit.defaults());
+  var pointSection=activeLayout.Sections.filter(function(s){return s.Key==='points';})[0];
+  var deviceSection=pointSection.Blocks.filter(function(s){return s.Key==='device';})[0];
+  var showDeviceImage=pointSection.Visible&&deviceSection.Visible&&deviceSection.Image;
+  var attachmentSection=activeLayout.Sections.filter(function(s){return s.Key==='attachments';})[0];
+  var enabledAttachments={};attachmentSection.Fields.forEach(function(f){if(attachmentSection.Visible&&f.Visible)enabledAttachments[f.Key]=true;});
   if(!points.length) return fail('请先保存至少一个安装点位');
   if(points.length>MAX_POINTS) return fail('单次最多导出 '+MAX_POINTS+' 个安装点位，请拆分方案');
   var extra=arrayOf(V8.FormEngine.GetTableData('diy_anzhuang_dw',{
@@ -358,7 +519,7 @@ try {
   // 单个缓存有大小上限，固定键覆盖，资料/照片引用/私有配置变化立即失效。
   var cacheKey='Microi:'+V8.OsClient+':ProposalPdf:'+V8.CurrentUser.Id+':'+id, fingerprint='';
   try {
-    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-6',DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
+    fingerprint=String(V8.EncryptHelper.SHA256(JSON.stringify(['layout-template-1',templateMeta.VersionId,templateMeta.Hash,activeLayout,DateNow('yyyyMMdd'),plan,extra,products,privateFields,customer,warnings,V8.SysConfig.FileServer])));
     var cached=V8.Cache.Get(cacheKey), cachedPdf=cached?JSON.parse(String(cached)):null;
     if(cachedPdf&&cachedPdf.Fingerprint===fingerprint&&cachedPdf.Data&&cachedPdf.Data.FileByteBase64) {
       timings.CacheHit=true;timings.ReadMs=Date.now()-started;return success(cachedPdf.Data);
@@ -374,21 +535,25 @@ try {
     if(!status.Rental)warn(name+'：租赁报价或点位资料待完善');
     if(!status.Buyout)warn(name+'：买断报价、滤芯费用或点位资料待完善');
     var product=productById[String(detail.ShebeiXHID||'')],img=null;
-    if(product&&text(product.ShangpinBH)===text(point.ShebeiXH))img=imageFor(product.Tupian,privateFields['4ea63095-5405-4c7c-8959-2a332df869ac']!==false);
-    if(!img)warn(name+'：对应设备商品图未能读取，请补充图片或确认型号关联');
+    if(showDeviceImage&&product&&text(product.ShangpinBH)===text(point.ShebeiXH))img=imageFor(product.Tupian,privateFields['4ea63095-5405-4c7c-8959-2a332df869ac']!==false);
+    if(showDeviceImage&&!img)warn(name+'：对应设备商品图未能读取，请补充图片或确认型号关联');
     cards.push(pointCard(point,pi,img));
     var attachmentFields=[['XianchangZP','现场照片','01KWGBHM4NSMHEZDDG51Z4JE2H'],['AnzhuangXGT','安装效果图','01KWGBMZ39BQ2YGXMD4FNNE5FQ']];
     for(var af=0;af<attachmentFields.length;af++) {
+      if(!enabledAttachments[attachmentFields[af][0]])continue;
       var f=attachmentFields[af],entries=uploads(detail[f[0]],privateFields[f[2]]!==false);
       if(!entries.length)continue;
       if(entries.length>1)warn(name+'：'+f[1]+'仅展示首张可用图片');
       var attach=imageFor(detail[f[0]],privateFields[f[2]]!==false);
-      attachments.push({Title:name+' · '+f[1],Image:attach});
+      attachments.push({Title:name+' · '+f[1],PointTitle:name,Key:f[0],Image:attach});
       if(!attach)warn(name+'：'+f[1]+'暂不可用');
     }
   }
   timings.ImageMs=Date.now()-imageStarted;
-  var renderStarted=Date.now(),pages=[summaryPage(plan,customer,states)];
+  var renderStarted=Date.now(),pages;
+  if(useConfigured)pages=renderConfiguredProposal(activeLayout,plan,customer,states,cards,attachments);
+  else {
+  pages=[summaryPage(plan,customer,states)];
   for(var ci=0;ci<cards.length;ci++) appendPointPages(pages,cards[ci],plan.Years);
   for(var ai=0;ai<attachments.length;ai+=2){
     var ap=page('现场资料与安装效果');pages.push(ap);
@@ -398,6 +563,7 @@ try {
       if(ah>100)return fail('附件点位名称过长，请精简后导出');
       placeImage(ap,attachments[aj].Image,64,ay+ah+16,1112,560,'图片暂不可用');
     }
+  }
   }
   if(warnings.length){
     var wp=page('资料完善提示');pages.push(wp);var wy=200;
@@ -417,6 +583,7 @@ try {
     FileName:(text(plan.FanganMC)||'需求方案').replace(/[\\/:*?"<>|]/g,'_').substring(0,80)+'_'+DateNow('yyyyMMdd')+'.pdf',
     ContentType:'application/pdf',FileByteBase64:V8.Base64.StringToBase64(pdf),Size:pdf.length,
     PageCount:pages.length,PointCount:points.length,WarningCount:warnings.length,Warnings:warnings
+    ,TemplateVersionId:templateMeta.VersionId,TemplateVersion:templateMeta.Version,TemplateHash:templateMeta.Hash,Preview:!!templateMeta.Preview
   };
   timings.PdfMs=Date.now()-pdfStarted;
   if(fingerprint&&!warnings.length&&pdf.length<=2*1024*1024) {
