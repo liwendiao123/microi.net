@@ -20,7 +20,7 @@ export function registerAiRuntimeTools(server, client) {
             return { content: [{ type: 'text', text: JSON.stringify({ actions: aiRuntimeActions, imageOperations,
                             exactOperations: ['resize', 'grayscale', 'remove-solid-background', 'crop', 'rotate', 'flip', 'convert', 'merge'],
                             frontendStreams: ['V8.AI.ChatStream', 'V8.AI.ChatSignalR', 'V8.AI.NL2V8Stream'], backendEvents: 'V8.AI.ChatEvents',
-                            localMedia: { minimumServerVersion: '9.0.0', catalog: 'GetLocalMediaModels', queue: 'QueueLocalMedia', query: 'GetLocalMediaTask', queueConcurrency: 1 },
+                            localMedia: { minimumServerVersion: '9.0.1', catalog: 'GetLocalMediaModels', queue: 'QueueLocalMedia', query: 'GetLocalMediaTask', queueConcurrency: 1 },
                             note: 'Capabilities describe the contract. Use live model catalog and server/app versions to verify availability; editing operations require a supporting protocol.' }) }] };
         // 本机队列只接受已落库业务编号；服务端才读取工作流、模型档位、身份和网络目标。
         const safe = action === 'QueueLocalMedia' ? { BusinessId: payload.BusinessId }

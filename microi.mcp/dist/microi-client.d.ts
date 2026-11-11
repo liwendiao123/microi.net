@@ -582,6 +582,14 @@ export declare class MicroiClient {
         confirmExecution?: string;
         configuration?: Record<string, unknown>;
     }): Promise<ApiResponse>;
+    restoreModule(input: {
+        action: 'Inspect' | 'Restore';
+        moduleId: string;
+        duplicateModuleId?: string;
+        expectedHash?: string;
+        retirePermissionIds?: string[];
+        confirmExecution?: string;
+    }): Promise<ApiResponse>;
     copyMainTenantSmsCredentials(input: {
         action: 'Inspect' | 'Copy';
         targetOsClient: string;
