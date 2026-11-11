@@ -945,6 +945,24 @@ public class FormEngineTenantBoundaryTests
     }
 
     [Fact]
+    public async Task TypedNativeMetadataContextSurvivesAdapterWithoutAuthorizationElevation()
+    {
+        var source = new DiyTableRowParam
+        {
+            FormEngineKey = "diy_field", _InvokeType = "Client", _RunV8Event = "0"
+        };
+        typeof(BaseParam).GetProperty("NativeDiyFieldInsert", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(source, true);
+        var engine = new FormEngine();
+        var native = await engine.DynamicToDiyTableRowParam(source);
+        Assert.False(native._TrustedServerInvocation);
+        Assert.False(CoreFormV8EventPolicy.ShouldRunClientEvents(native, isInsert: true));
+        var external = await engine.DynamicToDiyTableRowParam(JObject.FromObject(source));
+        Assert.False(external._TrustedServerInvocation);
+        Assert.True(CoreFormV8EventPolicy.ShouldRunClientEvents(external, isInsert: true));
+    }
+
+    [Fact]
     public async Task McpTrustedWrite_UsesServerOnlyMarker_ThatJsonCannotForge()
     {
         var helper = typeof(V8McpLogic).GetMethod(

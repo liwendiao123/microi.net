@@ -1111,6 +1111,7 @@ namespace Microi.net
                             // time; MySQL happened to tolerate that duplicate, whereas
                             // SQL Server correctly rejects the repeated ALTER TABLE.
                             _RunV8Event = "0",
+                            NativeDiyFieldInsert = true,
                             _TrustedServerInvocation =
                                 sourceBaseParam?._TrustedServerInvocation == true,
                             _RowModel = (JObject)param.DeepClone()

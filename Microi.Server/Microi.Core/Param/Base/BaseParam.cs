@@ -50,10 +50,18 @@ namespace Microi.net
         /// server V8 code may set _InvokeType=Client only to run form events.
         /// </summary>
         [JsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool _TrustedServerInvocation { get; set; }
+
+        // Native AddDiyField owns the physical DDL. Its nested metadata insert
+        // must not invoke the same DDL through form events. This is independent
+        // of authorization provenance and cannot be set by either JSON binder.
+        [JsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal bool NativeDiyFieldInsert { get; set; }
         /// <summary>
-        /// 是否执行V8引擎事件。0或空表示不执行，1表示执行。默认1
-        /// 主要用于表单引擎提交时，区分是否执行SubmitBeforeServerV8和SubmitAfterServerV8事件
+        /// 可信服务端调用的表单事件开关；0/false 可关闭，默认执行。
+        /// 外部 Client 请求不能关闭服务端提交事件。
         /// </summary>
         public string _RunV8Event { get; set; }
 
