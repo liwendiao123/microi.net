@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.4.6
+ * Version: v1.4.7
  * Function:
- * - 官方固定资源发布与投影控制面。默认九应用全量投影保持不变；SystemLog作用范围只接受app.microi.sys-log.json及同一PackageInfo.AppId，在可信官方管理员、完整已发布SHA和事务锁下复用现有Managed/CIM投影及缓存失效。
+ * - 官方固定资源发布与投影控制面，最低运行版本随包版本和指针同写并强回读。默认九应用全量投影保持不变；SystemLog只接受固定sys-log包及AppId，沿可信官方鉴权、完整SHA和事务锁复用Managed/CIM投影与缓存失效。
  */
 
 var PARAM = V8.Param || {};
@@ -109,7 +109,7 @@ function readRawResource(name) {
     _SelectFields: ["Id", "AppId", "AppName", "AppVersion", "AppType", "AppDetail", "IsPublic", "AppPakcet",
       "PackageId", "PackageStorageMode", "PackageHdfsPath", "PackageSha256", "PackageSize",
       "PackageContentType", "PackageFormatVersion", "PackageUploadedAt", "SelectTable",
-      "SelectApiEngine", "UpdateTime"]
+      "SelectApiEngine", "ServerMinVersion", "ClientMinVersion", "UpdateTime"]
   });
   if (!storeResult || storeResult.Code !== 1 || !storeResult.Data) {
     return result(0, null, "读取应用商城数据失败：" + (storeResult && storeResult.Msg ? storeResult.Msg : ""));
@@ -144,6 +144,8 @@ function readRawResource(name) {
     AppId: row.AppId || "",
     AppName: row.AppName || "",
     AppVersion: row.AppVersion || "",
+    ServerMinVersion: row.ServerMinVersion || "",
+    ClientMinVersion: row.ClientMinVersion || "",
     SelectTable: row.SelectTable || "[]",
     SelectApiEngine: row.SelectApiEngine || "[]",
     RowId: row.Id,
@@ -604,6 +606,27 @@ function validateV8FirstPackage(name, packageModel) {
   }
 }
 
+// OFFICIAL_RESOURCE_RUNTIME_MINIMUMS_V1: 列表元数据必须与同一个已校验包一致，
+// 未声明的最低版本清空旧值；不能把上一版的兼容性承诺带到新包。
+function packageRuntimeMinimums(info) {
+  var output = {};
+  var fields = ["ServerMinVersion", "ClientMinVersion"];
+  for (var index = 0; index < fields.length; index++) {
+    var key = fields[index];
+    var raw = info && info[key];
+    var value = text(raw).trim();
+    if (raw != null && typeof raw !== 'string'
+        || value && (!/^v?\d+\.\d+\.\d+(?:\.\d+)?$/i.test(value) || value.length > 48
+          || value.replace(/^v/i, '').split('.').some(function(part) {
+            return !isFinite(Number(part)) || Number(part) > 2147483647;
+          }))) {
+      throw new Error("官方应用最低版本格式不正确：" + key);
+    }
+    output[key] = value;
+  }
+  return output;
+}
+
 function validatePublishResource(name, content) {
   if (!content || content.length < 20) {
     throw new Error("升级资源[" + name + "]内容为空或过短");
@@ -640,6 +663,7 @@ function validatePublishResource(name, content) {
     throw new Error("升级资源[" + name + "]包名或版本不正确");
   }
   validateV8FirstPackage(name, packageModel);
+  packageRuntimeMinimums(packageModel.PackageInfo);
   validatePackageChangeLog(packageModel);
   return {
     Version: text(packageModel.PackageInfo.Version),
@@ -1086,6 +1110,7 @@ function applyPublishResource(item, current) {
     });
   } else {
     var exactSelections = validated.ExactSelections;
+    var minimums = packageRuntimeMinimums(validated.PackageModel.PackageInfo);
     ensurePackageChangeLog(current.Data.RowId, validated.PackageModel);
     var storageResult = V8.ApiEngine.Run("microi-store-package-storage", {
       Action: "Store",
@@ -1108,6 +1133,8 @@ function applyPublishResource(item, current) {
       Id: current.Data.RowId,
       AppPakcet: "",
       AppVersion: validated.Version,
+      ServerMinVersion: minimums.ServerMinVersion,
+      ClientMinVersion: minimums.ClientMinVersion,
       PackageId: pointer.PackageId,
       PackageStorageMode: pointer.PackageStorageMode,
       PackageHdfsPath: pointer.PackageHdfsPath,
@@ -1144,6 +1171,10 @@ function applyPublishResource(item, current) {
       "发布升级资源[" + name + "]后商城版本 "
       + text(verified.Data.AppVersion) + " 与包内版本 " + validated.Version + " 不一致"
     );
+  }
+  if (!engineKey && (text(verified.Data.ServerMinVersion) !== minimums.ServerMinVersion
+      || text(verified.Data.ClientMinVersion) !== minimums.ClientMinVersion)) {
+    throw new Error("发布升级资源[" + name + "]后最低版本元数据与包内声明不一致");
   }
   if (!engineKey
       && (!storedSelectionEquals(

@@ -17,9 +17,15 @@ description: Microi 应用商城开发、打包、安装和升级规范。用于
 
 ## 最低运行版本与只读预检
 
+导入器`v3.1.6`在菜单写入前恢复已提交的微服务页面绑定，再按实际服务/页面/路由和声明旧URL别名
+查找唯一活动原菜单。重装保留该菜单Id、URL、ParentId、Sort和权限链接，避免先插入稳定地址菜单后
+又迁移到被占用的旧URL。多个活动身份、查询失败或读取不全须停止；历史重复菜单先使用正式恢复工具
+明确处理，不自动删菜单、合并权限或修改旧失败任务。安装后仍需回读原菜单身份和成功终态。
+
 - 从安装器 v3.1.1 开始，`PackageInfo.ServerMinVersion/ClientMinVersion` 接受可选 `v` 前缀的三段或四段非负整数版本；不接受范围、预发布后缀、非字符串或不合法数字。省略、空白或 null 保留旧包兼容，返回 `NotDeclared`，不得宣称已经核验。
 - 后端只信任当前节点 `V8.Method.GetBackendVersion()`，低于要求返回 `PACKAGE_RUNTIME_VERSION_TOO_LOW`；有声明但能力缺失、异常或运行版本无法解析返回 `PACKAGE_RUNTIME_VERSION_UNAVAILABLE`。格式错误返回 `PACKAGE_RUNTIME_VERSION_INVALID`。直接包、下载包、Managed 同版本重装和每个后台续跑分片都在任何安装写入前核验，不采信请求参数或历史检查点里的版本。
 - 服务端无法可信获取浏览器实际部署版本，前端声明仅返回 `PendingClientVerification` 和警告；不得从 `V8.Param.ClientVersion` 冒充检查通过，也不能据此宣称前端已部署或验收。
+- 官方资源发布器 v1.4.7 起，发布同一个已校验包的版本/指针时同时投影 `ServerMinVersion/ClientMinVersion` 到商城当前行并强回读。未声明则清空当前行旧值，不沿用旧包最低版本；格式与安装器三/四段约束一致。列表最低版本、包内门禁、浏览器实际版本分别验收；安装器仍以完整包声明和当前可信后端版本判断，不能只信商城行。
 - 使用现有 MCP `microi_run_engine` 调用 `import-microi-store-package`，传 `ValidateOnly:true`（或 `Action:"validate"`）检查结构及 `Data.Compatibility`。只读预检不得运行物理引导 DDL、更新后台进度或写包正文缓存；它不替代正式安装任务和资源回读。无需新增工具或绕过 MCP；升级应用商城交付安装器，目标后端没有可信版本原子时先升级后端。
 
 ## 平台升级的应用商城边界（强制）
