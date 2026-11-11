@@ -11,7 +11,24 @@ outline: [2, 3]
 
 Microi Agent 是基于DeepSeek Harness官方桌面源码的吾码AI工作台，提供Windows与macOS下载、版本校验，以及与VS Code、CLI共享的吾码能力。从 1.3.8 起采用官方桌面宿主；下载按钮显示各平台已发布的可下载版本；手动安装包与自动更新频道分别记录，不能把源码版本或手动发行当作频道升级。
 
+macOS 按芯片分别选择下载：**Intel x64 1.4.7 已签名、公证并通过实包启动验收**；**Apple Silicon 继续使用已发布的 1.3.6 Universal**。两个入口分别读取各自的更新清单，新 ARM 包仍须另行构建和真机验收。
+
 <MicroiAgentShowcase />
+
+## macOS Intel 1.4.7 发行与验收（2026-11-11）
+
+**Intel x64 1.4.7** 使用当前 DeepSeek 官方桌面宿主，保留吾码账号、MCP、Skills、AI 员工和 Office 能力。App 与 DMG 均已通过 Developer ID 签名、Apple 公证、票据及 Gatekeeper 检查；ZIP 和只读挂载的 DMG 内 App 与实测 App 的哈希一致。
+
+实际发行 App 完成两次独立进程启动、生产 Harness/Worker、未登录引导、输入与技能资产、宽窄窗口及明暗主题等 **11 项基础原生检查**，另完成真实官方账号登录、冷启动保留及局部退出 **5 项检查**。这些结果不代替员工真实模型、完整商业流程、Windows 或 Apple Silicon 验收。
+
+| Intel x64 文件 | 大小 | SHA-256 |
+| --- | ---: | --- |
+| [DMG 手动安装包](https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.5.0/requests/a3153c79d9c7d69295b3abc9131c057787750f2df954719226f907da3e11978c/assets/Microi-Agent-1.4.7-mac-x64.dmg) | 314990109 字节 | `2ed4ed15f29e27a84f71afe6ffbd3010ba8d6f83c9655989cb5a31d1aa0be523` |
+| [ZIP 自动更新包](https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.5.0/requests/a3153c79d9c7d69295b3abc9131c057787750f2df954719226f907da3e11978c/assets/Microi-Agent-1.4.7-mac-x64.zip) | 391922307 字节 | `76534a2c516d1470457683e2cb7c3895bac13be4db6ce707aac54e4041644ff5` |
+
+顶部新增 [macOS Intel 专属入口](https://microi.net/download/microi-agent/latest.html?platform=mac&arch=x64)，只读取 `x64/latest-mac.yml`。原有 [Mac 永久入口](https://microi.net/download/microi-agent/latest.html?platform=mac)及其 generic `latest-mac.yml` 继续保留 1.3.6 Universal，供 Apple Silicon 使用；Windows 下载入口和频道保持独立。浏览器 UA 不用于判断芯片，避免 Apple Silicon 被误导到 Intel 包。
+
+已安装 1.3.6 的 Intel 用户请手动安装本页 Intel DMG；旧 Universal 频道不会自动升级到单架构包。安装 1.4.7 后使用 Intel 专属自动更新频道。本轮仅补发 Mac 包，原 Windows 1.4.7 安装包保留原字节；在 Mac 上通过测试不代表重新打包或验收了 Windows。
 
 ## 1.4.7 发行与验收（2026-11-08）
 
@@ -219,7 +236,9 @@ Microi Agent 的本机开发会话由 DeepSeek Harness 执行；吾码小龙虾�
 
 ## 安装、签名与平台兼容
 
-页面顶部的 Windows 按钮优先提供版本记录中较新的已发布不可变安装包；自动更新频道达到同版或更高版本后，按钮改用永久 latest 入口，后续频道升版无需再改官网。手动下载可用不表示自动更新已经推进；未取得发布与完整文件回读证据的候选不加入版本记录。macOS 按钮继续使用独立 latest 入口。旧版归档和当前安装包的 SHA-256 可在下方展开“版本记录”后查看；版本越多会自动分页。更新元数据由 [Windows latest.yml](https://api.microi.net/microi-code/updates/latest/latest.yml)、[macOS latest-mac.yml](https://api.microi.net/microi-code/updates/latest/latest-mac.yml) 和 [版本目录](https://api.microi.net/microi-code/updates/versions.json) 提供。macOS 自动更新使用 ZIP，DMG 用于手动安装。
+页面顶部的 Windows 按钮优先提供版本记录中较新的已发布不可变安装包；自动更新频道达到同版或更高版本后，按钮改用永久 latest 入口，后续频道升版无需再改官网。手动下载可用不表示自动更新已经推进；未取得发布与完整文件回读证据的候选不加入版本记录。旧版归档和当前安装包的 SHA-256 可在下方展开“版本记录”后查看；版本越多会自动分页。
+
+macOS 的 Intel x64 与 Apple Silicon 下载入口分别读取对应清单，版本只按有效频道显示；没有有效 Intel 清单时显示准备状态，不显示假版本。无 `arch` 参数的原 Mac 入口保持 generic 1.3.6 Universal，不会自动切换成单架构 Intel 包。更新元数据由 [Windows latest.yml](https://api.microi.net/microi-code/updates/latest/latest.yml)、[macOS generic latest-mac.yml](https://api.microi.net/microi-code/updates/latest/latest-mac.yml)、[Intel x64 独立频道](https://api.microi.net/microi-code/updates/latest/x64/latest-mac.yml)和 [版本目录](https://api.microi.net/microi-code/updates/versions.json)提供；Intel 1.4.7 同时保留[不可变版本清单](https://api.microi.net/microi-code/updates/archive/1.4.7/x64/latest-mac.yml)。macOS 自动更新使用 ZIP，DMG 用于手动安装。
 
 **本次发行记录（2026-10-18）**：Windows **1.4.2** 对应下载资源 **v1.4.3**；【渠道 Completed；完整 EXE 与清单回读通过；资源提交第 15 版，发行清单 SHA-256 19fc3bbba1b041455070a35b498d8ba514de33fa9de8c80fde619346febbf33d】。Mac 最新渠道 **1.3.6** / 清单 SHA-256 `ac9fab14113ab5ddd48b14c75aab865b867b912c102ad3b7fb96e38eec154a06` 已在发布前后完整回读并保留，不能由 Windows 结果推进。
 
@@ -246,7 +265,7 @@ Microi Agent 的本机开发会话由 DeepSeek Harness 执行；吾码小龙虾�
 - **Windows 1.3.1 回环恢复**：客户确认 1.2.9 仍在 `127.0.0.1` 上出现 Node 与 Chromium 双通道连接超时。新版连续确认两次连接失败后，只重启一次 Harness 到新的 IPv6 回环地址 `::1`；仍须取得本次认证信息并收到真实 HTTP 响应才加载页面，不监听公网地址、不绕过认证。IPv6 不可用时停止重试并保留具体错误。本机 HTTP 端口避开浏览器禁止端口，自动选到禁止端口时有界重选，显式配置和真实权限、占用错误继续报错。日志增加实际应用版本、监听地址和子进程内 HTTP 自检，便于区分监听失败与桌面连接失败。请从顶部永久下载入口升级，若仍失败，请提供新 `harness.log`；开发环境通过不能代替该客户 Windows 安装和启动确认。
 - **安装仍失败时**：Windows 1.2.7 起已将诊断集成进安装器。失败窗口提供「复制安装日志」和「打开日志」，无需下载独立诊断工具。日志保存在 `%LOCALAPPDATA%\Microi Agent\installer-logs\`；目录不可写时使用 `%TEMP%\Microi-Agent-installer-logs\`，退出安装后仍保留。日志包含实际失败步骤、文件路径、迁移的 Win32 错误、卸载器或 7-Zip 退出码、回滚错误，以及只读文件访问和 Restart Manager 占用 PID 检查。请把复制的日志提供给支持人员；本机测试通过仍不代表该客户设备已通过验收。
 - “工作区服务连接已断开”与云端账号未登录是不同问题。新版修复了旧空凭据保险库导致服务退出的情况；对损坏或其他 Windows 用户加密的凭据会保留原文件并报告具体错误，不会静默清空凭据。安装成功后还应打开「Microi吾码」和「AI 员工」检查本机服务连接。
-- macOS 正式安装包采用 Universal 通用架构，原生支持 Intel 与 Apple Silicon，最低要求 macOS 13.5。正式发布使用 Developer ID Application 签名，并在发布前完成 Apple 公证及 Gatekeeper 验证；历史未签名包的状态以对应归档记录为准。内部源码根目录执行 `bash ./一键打包Mac.sh --signed --current` 可以按源码当前版本生成签名 DMG/ZIP；默认构建 Universal，也可使用 `--arch arm64` 或 `--arch x64` 选择与宿主匹配的单架构。首次打包会下载并校验固定版本的 cloudflared；网络中断后重新执行同一命令即可续传，也可通过 `MICROI_CLOUDFLARED_ASSET=/已下载的官方压缩包路径` 指定本地文件，哈希不符会停止构建。Dock 图标在 Mac 构建时自动生成合适留白。一键脚本在证书与 `notarytool` 凭据完整时自动启用签名、公证；`--signed` 在缺少凭据时失败。
+- macOS **1.4.7** 为 Intel x64 包，**1.3.6** 继续提供 Universal 通用架构供 Apple Silicon 使用，最低要求 macOS 13.5。两个版本均有各自的 Developer ID 签名、公证与发行记录；不能据 Intel 新包声明 ARM 新版可用。内部打包以当前源码根脚本及《macOS一键打包.md》为准，分别按目标架构执行并验收，不把单架构文件改名为 Universal，也不以一台 Intel Mac 的运行代替 Apple Silicon 原生验收。
 - 当前 Electron 桌面应用不能直接生成 iOS/Android 安装包。Mac App Store 版采用独立 App Sandbox 客户端，提供本地提示词管理和桌面配对会话；Node/Harness、Shell、项目文件、插件与 MCP 在已配对的桌面或其服务端执行。1.3.2（构建 1.3.3）已于 2026 年 10 月 2 日提交，最近一次后台核对为等待审核；2026 年 10 月 3 日公开入口仍**尚未开放商店下载**；商店入口为 [Mac App Store](https://apps.apple.com/app/id6818076490)。需要完整本机开发能力时，仍使用本页顶部的已签名、公证 DMG。商店版本由 App Store 更新，不安装站外更新或插件。
 
 ### Windows 版本与下载选择
@@ -1068,6 +1087,13 @@ npm run publish:cli:resume
 :::
 
 ## 更新日志
+
+### v1.4.7 - (2026-11-11) macOS Intel
+
+- 补发官方桌面宿主的 Intel x64 1.4.7，App、DMG 完成 Developer ID 签名、Apple 公证、票据与 Gatekeeper 检查；归档成员、最终副本与实测 App 的哈希一致。
+- 实包基础原生 11 项、官方账号登录与冷启动恢复 5 项通过，覆盖实际启动、宽窄窗口和明暗主题；这些结果不代替员工模型商业流程或其它系统的验收。
+- Apple Silicon 保留已发布的 1.3.6 Universal 与原 generic Mac 频道；Windows 入口不变，不将 Intel 包推入原 Mac 通用频道，也不声称本轮已完成新 ARM 包验收。
+- 官网依据显式 `arch=x64` 参数选择独立 Intel 频道，并校验清单版本与包文件架构；下载资源 v1.5.0 提供不可变 DMG、ZIP 与校验摘要。旧 1.3.6 Intel 用户手动安装新版后使用专属自动更新频道。
 
 ### v1.4.6 - (2026-11-07)
 
