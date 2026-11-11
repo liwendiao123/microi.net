@@ -308,7 +308,8 @@ public class FormEngineTenantBoundaryTests
             "mci_platform_reminder", "mci_platform_reminder_batch", "mci_platform_reminder_target", "mci_platform_reminder_receipt",
             "mci_user_access_key", "mci_security_access_log", "mci_security_attack_event", "mci_security_ip_block", "mci_runtime_incident", "mci_runtime_installation", "mci_app_stream_gate_transition", "mci_file_offload_state",
             "mci_spider_account", "mci_spider_profile", "mci_spider_rule",
-            "mci_ai_app", "mci_ai_app_file", "mci_ai_app_version", "mci_ai_data_domain", "mci_ai_role_policy"
+            "mci_ai_app", "mci_ai_app_file", "mci_ai_app_version", "mci_ai_data_domain", "mci_ai_role_policy",
+            "mci_ai_gpu_slot", "mci_ai_local_media_receipt"
         };
         Assert.Equal(expected.OrderBy(name => name, StringComparer.OrdinalIgnoreCase),
             PlatformResourceSecurity.PlatformTableNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
