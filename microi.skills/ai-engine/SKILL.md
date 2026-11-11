@@ -115,7 +115,7 @@ AI 业务统一实现在 `Microi.Server/Microi.AI`。`Microi.Server/Microi.net.A
 
 ## 模型与密钥
 
-### 本机图像与视频的统一排队（9.0.0）
+### 本机图像与视频的统一排队（最低9.0.1）
 
 - 后端 `V8.AI.GetLocalMediaModels()`、`V8.AI.QueueLocalMedia(businessId)`、`V8.AI.GetLocalMediaTask(taskId)` 通过 Managed `platform-ai-runtime` 的同名动作暴露；入队参数仅 `BusinessId`，查询仅 `TaskId`。MCP `microi_ai` 的本机入队要求 `confirmExecution=原BusinessId`，目录与任务查询只读。不能提交客户端 Graph、节点、Endpoint、密钥、用户或租户覆盖；旧节点明确提示升级，不回退直连 ComfyUI。
 - 运行时实现在 `Microi.AI`，由现有 API 宿主注册，复用 `mci_background_task` 与固定原生 Worker `__microi_native_ai_local_media__`；全部用户、图像和视频模型共享一个物理 GPU 持久槽，重推理并发为 1。`mci_ai_gpu_slot` 和 `mci_ai_local_media_receipt` 归 AI助手应用，只有结构、只读字段及真实唯一索引，无用户菜单、GPU种子或执行数据。普通角色的通用 CRUD 被可信平台拒绝；管理员仍有既有运维权限。
@@ -124,7 +124,7 @@ AI 业务统一实现在 `Microi.Server/Microi.AI`。`Microi.Server/Microi.net.A
 - 业务先在同一事务提交任务与积分预占，再由独立请求入队；运行时只读取已提交业务信封。准入接口的 `Load/Claim/Complete/Fail/Unknown` 先调用 `V8.Method.RequireLocalMediaDispatchContext(V8.Param)`，宿主校验不可伪造的原生上下文、精确引擎、动作、租户、负责人、业务编号、摘要、原生任务和栅栏。`StopHttp`、参数标记或当前用户本身都不能代替此证明。
 - 服务端冻结请求、批准 Profile 和运行配置及摘要；提交前持久化 Submitted，丢失响应只查询同一个带连字符 UUID，不再次 POST。ComfyUI 不保证同 UUID 去重，重启会丢失内存历史；查无明确结果保持 Unknown 并人工核对，不能自动重生或自动退费。终态先持久收据，再释放 GPU，恢复不会再次生成。
 - 参考图最多两张，每张不超过 10 MiB，须由画布按批准宽高裁剪或留边后导出静态 PNG；校验完整 PNG 块、CRC 与结尾，拒绝 APNG、多图和尺寸不符，不能拉伸人物。结果保存当前用户私有 HDFS 的永久 `FilePath`；本人查询才签发临时 `FileUrl` 并标记 `UrlIsTemporary=true`，不要把签名 URL 当永久资产。
-- 先部署匹配的 Core/AI/API 9.0.0 或更新版，再安装新版 AI助手、SaaS引擎与后台任务依赖，回读表、索引、准入接口、目录和真实生成结果。应用包、MCP源码或模拟测试不代表 GPU 已部署；未知结果、跨用户拒绝、崩溃恢复、单槽并发、计费和实际图像/视频质量分别验收。
+- 先部署匹配的 Core/AI/API 9.0.1 或更新版，再安装 AI助手7.8.1、SaaS引擎8.8.22及后台任务依赖。9.0.0仅有原子与队列代码，仍缺少客户端不能禁用可信写入事件的边界修复，不能据此启用生产生成。任务归属、准入与积分预留的服务端事件必须始终执行；回读表、索引、准入接口、关闭/启用目录和真实生成结果。应用包、MCP源码或模拟测试不代表 GPU 已部署；未知结果、跨用户拒绝、崩溃恢复、单槽并发、计费和实际图像/视频质量分别验收。
 
 ### 媒体目录与图片任务的 Managed 调用
 

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.4
+ * Version: v3.1.5
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -18,6 +18,7 @@
  * - 随包数据的查重、父记录与元数据读写共享安装事务；保留已有租户配置值，任何真实查询或写入失败均回滚本片。
  * - 每片重读商城权限与不可变指针后复用有界已验包缓存，命中仍校验 SHA-256 和字节数，避免整包重复下载。
  * - 写入前按当前节点真实后端版本校验包最低要求；前端最低版本明确待核验，ValidateOnly不执行物理自举或缓存写入。
+ * - 微服务旧路由已绑定同一运行时页面时保留原菜单身份与权限，仅退役尚未迁移的旧入口，重复安装不重建已接管菜单。
  */
 
 /* EMPTY_SHARED_TABLE_PREREQUISITE_V1
@@ -9656,7 +9657,16 @@ try {
                 && Number(legacyMenu.IsMicroiService || 0) !== 1
                 && componentPath
                 && componentPath != '/micro-app/host';
-            if (binding.RetireLegacyMenus && declaredLegacyMenuIds[String(legacyMenu.Id)]) {
+            // BOUND_MICROSERVICE_MENU_IDENTITY_V1：LegacyMenuUrls is also an alias
+            // retained by an already migrated menu. Retiring that same live page on
+            // every upgrade loses its stable identity and leaves stale role links.
+            // Only the not-yet-migrated legacy shell participates in retirement.
+            var isBoundToTargetPage = openType == 'microservice'
+                && componentPath == '/micro-app/host'
+                && String(legacyMenu.MicroServiceId || '').toLowerCase() == String(binding.ServiceId || '').toLowerCase()
+                && String(legacyMenu.MicroServicePageId || '').toLowerCase() == String(binding.PageId || '').toLowerCase()
+                && String(legacyMenu.MicroServiceRoutePath || '').toLowerCase() == String(binding.RoutePath || '').toLowerCase();
+            if (binding.RetireLegacyMenus && declaredLegacyMenuIds[String(legacyMenu.Id)] && !isBoundToTargetPage) {
                 var retireResult = runWriteWithRetry(function () {
                     return V8.FormEngine.DelFormData('sys_menu', { Id: legacyMenu.Id });
                 }, 'retire_microservice_legacy_menu_' + legacyMenu.Id);

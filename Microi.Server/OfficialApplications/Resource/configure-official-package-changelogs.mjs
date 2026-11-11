@@ -19,29 +19,29 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.9",
-  "title": "列表对齐与字段说明共享结构",
-  "changeType": "Optimize",
-  "content": "同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，配套新版前端按类型对齐并隐藏无值复合标签；保留显式复合列 Align、零值、布尔值、权限及业务数据。应用包本身不替换客户端。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v8.4.10",
+  "title": "菜单身份恢复运维能力声明",
+  "changeType": "Feature",
+  "content": "声明后端9.0.1新增的正式MCP菜单恢复能力：管理员先Inspect固定菜单及重复项、权限和引用摘要，再凭ExpectedHash在同一事务恢复软删除原菜单身份；只允许显式重复入口及其管理员链接退役，保留原菜单权限与历史。该可选运维功能需要9.0.1，不提高普通模块配置的全包最低版本，不自动恢复菜单或修改业务数据。",
+  "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.9.10",
+  "version": "v8.9.11",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "修复历史平台表行格式导致安装失败",
+  "title": "保留已接管微服务菜单的稳定身份",
   "changeType": "Fix",
-  "content": "平台应用安装前幂等修复旧 MySQL 平台表的 COMPACT/REDUNDANT 行格式，解除 TEXT 前缀造成的 8126 字节限制；按后台检查点逐表推进并强回读，保留原列、索引、默认值、数据和租户扩展。",
-  "releaseTime": "2026-11-10 02:45:30"
+  "content": "导入器v3.1.5区分已绑定同一微服务页面的旧路由别名与尚未迁移的历史入口；升级和重复安装保留原菜单Id、URL、层级和角色权限，仅按显式Retire声明退役未接管壳。修复SaaS消息通知已迁移菜单每次升级被软删除并重建的问题，不自动恢复历史软删除菜单、不修改租户业务数据。",
+  "releaseTime": "2026-11-11 18:48:29"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.21",
-  "serverMinVersion": "9.0.0",
+  "version": "v8.8.22",
+  "serverMinVersion": "9.0.1",
   "clientMinVersion": "8.5.13",
-  "title": "主租户本机媒体运行配置",
-  "changeType": "Feature",
-  "content": "新增主租户本机媒体调度实体配置AiLocalMediaRuntime，归入既有后端运行配置Tab，保持默认空与关闭。只交付字段和物理列，不复制Endpoint、GPU、批准图、凭据或客户业务配置。需要匹配的Core、AI、API 9.0.0和AI助手本机队列资源；不增加环境变量或appsettings第二配置源。",
-  "releaseTime": "2026-11-11 16:40:00"
+  "title": "本机媒体配置的写入事件安全前提",
+  "changeType": "Fix",
+  "content": "本机媒体运行配置最低后端提升为9.0.1，要求可信服务端写入事件不受客户端禁用提示影响，避免任务归属和准入检查被绕过。保留AiLocalMediaRuntime字段、默认空与关闭、主租户配置归属及原物理闭包，不复制客户Endpoint、GPU、批准图、凭据或启用状态。",
+  "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,12 +73,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v7.8.0",
-  "serverMinVersion": "9.0.0",
-  "title": "本机媒体统一队列与私有执行结果",
-  "changeType": "Feature",
-  "content": "新增本机图像与视频统一持久队列及三项身份绑定原子入口，补齐物理GPU槽和永久执行收据结构、只读元数据与唯一索引。所有用户和模型重推理串行；未知提交不重发，结果保存在本人私有HDFS。需要匹配的Core、AI、API 9.0.0及后台任务、SaaS运行配置和已实测批准工作流；默认不启用，不携带客户配置、模型、业务准入或运行数据。",
-  "releaseTime": "2026-11-11 16:40:00"
+  "version": "v7.8.1",
+  "serverMinVersion": "9.0.1",
+  "title": "本机媒体任务的写入事件安全前提",
+  "changeType": "Fix",
+  "content": "本机媒体任务最低后端提升为9.0.1，要求客户端不能禁用可信服务端写入事件，保证业务任务归属、准入和积分预留检查始终执行。保留两张原生协调表、只读字段、唯一索引、三项Managed动作和原有AI功能；默认关闭，不携带客户配置、批准图、模型或业务执行数据。",
+  "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.6",

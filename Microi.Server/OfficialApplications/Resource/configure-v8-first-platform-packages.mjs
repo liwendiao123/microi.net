@@ -177,7 +177,7 @@ export const packageDefinitions = Object.freeze([
     bootstrapSize: 732784,
     history: `${localMediaRelease.releaseTime.slice(0, 10)} ${localMediaRelease.version} ${localMediaRelease.content}`,
     changeLogTitle: localMediaRelease.title,
-    changeType: 'Feature',
+    changeType: localMediaRelease.changeType,
     changeLogContent: localMediaRelease.content,
     releaseTime: localMediaRelease.releaseTime,
     capabilities: [

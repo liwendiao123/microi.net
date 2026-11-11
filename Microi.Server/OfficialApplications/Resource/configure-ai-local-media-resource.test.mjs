@@ -16,7 +16,7 @@ function exported(){
     SysApiEngines:ai.SysApiEngines.filter(x=>x.ApiEngineKey==='platform-ai-runtime')}};
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.0.0');assert.equal(saas.PackageInfo.ServerMinVersion,'9.0.0');
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.0.1');assert.equal(saas.PackageInfo.ServerMinVersion,'9.0.1');
   for(const name of names){
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);
     assert.ok(ai.DiyFields.filter(x=>x.TableId===t[0].Id).every(x=>x.Readonly===1));

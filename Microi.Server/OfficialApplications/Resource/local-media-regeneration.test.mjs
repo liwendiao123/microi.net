@@ -25,8 +25,8 @@ test('official raw export provenance restores both native tables, immutable fiel
     const selected=row=>nativeNames.has(row.Name)||ids.has(row.TableId)||nativeNames.has(row.TABLE_NAME)||nativeNames.has(row.TableName);
     assert.deepEqual(rebuilt[name].filter(selected),mother[name].filter(selected),name);
   }
-  assert.equal(rebuilt.PackageInfo.ServerMinVersion,'9.0.0');
-  assert.equal(rebuilt.PackageInfo.Version,'v7.8.0');
+  assert.equal(rebuilt.PackageInfo.ServerMinVersion,'9.0.1');
+  assert.equal(rebuilt.PackageInfo.Version,'v7.8.1');
   assert.ok(!rebuilt.DataSets.some(row=>nativeNames.has(row.TableName)));
   assert.ok(!rebuilt.SysMenus.some(row=>ids.has(row.DiyTableId)));
   assert.ok(rebuilt.DiyFields.filter(row=>ids.has(row.TableId)).every(row=>row.Readonly===1));
@@ -70,7 +70,7 @@ test('newer managed runtime fails closed instead of silently replacing its versi
   assert.equal(runtime.ApiV8Code,'newer runtime');
   assert.equal(runtime.Version,'v9.0.0');
 });
-test('AI and SaaS central release logs regenerate exact current package bytes and retain 9.0.0 requirement',()=>{
+test('AI and SaaS central release logs regenerate exact current package bytes and retain 9.0.1 requirement',()=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'microi-local-media-regenerate-'));
   try {
     const names=['app.microi.ai-engine.json','app.microi.saas-engine.json'];
@@ -79,7 +79,7 @@ test('AI and SaaS central release logs regenerate exact current package bytes an
       configureOfficialPackageChangeLogs(directory,{fileNames:names});
       for(const name of names) {
         assert.equal(fs.readFileSync(path.join(directory,name),'utf8'),fs.readFileSync(new URL(name,import.meta.url),'utf8'));
-        assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,'9.0.0');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,'9.0.1');
       }
     }
   } finally {fs.rmSync(directory,{recursive:true});}

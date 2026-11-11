@@ -89,7 +89,9 @@ test('microi_ai local media confirms the committed BusinessId and forwards only 
   await Promise.all([server.connect(b),client.connect(a)]);
   const call=(params:unknown)=>client.callTool({name:'microi_codex',arguments:{action:'microi_ai',params}});
   try {
-    assert.match(JSON.stringify(await call({action:'Capabilities'})),/GetLocalMediaModels/);
+    const capabilities=JSON.stringify(await call({action:'Capabilities'}));
+    assert.match(capabilities,/GetLocalMediaModels/);
+    assert.match(capabilities,/minimumServerVersion[^\d]*9\.0\.1/);
     await call({action:'QueueLocalMedia',payload:{BusinessId:'committed-business'},confirmExecution:'QueueLocalMedia'});
     await call({action:'QueueLocalMedia',payload:{},confirmExecution:''});
     assert.equal(calls.length,0);

@@ -161,13 +161,13 @@ test('account and usage tables remain in the administrator-only resource catalog
   assert.match(catalog, /"mci_ai_token_log"/);
 });
 
-test('local media release requires backend 9.0.0 and retains the prior account control-plane capability', () => {
+test('local media release requires backend 9.0.1 and retains the prior account control-plane capability', () => {
   const model = loadPackage();
-  assert.equal(definition.version, 'v7.8.0');
-  assert.equal(definition.serverMinVersion, '9.0.0');
+  assert.equal(definition.version, 'v7.8.1');
+  assert.equal(definition.serverMinVersion, '9.0.1');
   assert.equal(model.PackageInfo.Version, release.version);
   assert.ok(compareSemanticVersions(model.PackageInfo.Version, definition.version) >= 0);
-  assert.equal(model.PackageInfo.ServerMinVersion, '9.0.0');
+  assert.equal(model.PackageInfo.ServerMinVersion, '9.0.1');
   assert.equal(model.PackageInfo.ChangeLog.Version, release.version);
   assert.ok(model.PackageInfo.ChangeHistory.startsWith(`${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}`));
   assert.match(model.PackageInfo.ChangeHistory, /(?:^|\n)2026-10-25 v7\.7\.8 /);
@@ -181,7 +181,7 @@ test('local media release requires backend 9.0.0 and retains the prior account c
   assert.match(engine.ApiV8Code, /RELAY_TOKEN_LIMIT_ADMIN_V1/);
 });
 
-test('the actual importer rejects pre-9.0 Core or an unavailable runtime version', () => {
+test('the actual importer rejects pre-9.0.1 Core or an unavailable runtime version', () => {
   const importer = fs.readFileSync(new URL('./import-package.js', import.meta.url), 'utf8');
   const start = importer.indexOf('function readPackageRuntimeVersion(');
   const end = importer.indexOf('var Package = V8.Param.Package', start);
@@ -192,6 +192,7 @@ test('the actual importer rejects pre-9.0 Core or an unavailable runtime version
     ['v8.6.9', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v8.7.0', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v8.9.9', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.0.0', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['', 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
     [undefined, 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
   ]) {
@@ -200,7 +201,7 @@ test('the actual importer rejects pre-9.0 Core or an unavailable runtime version
     assert.equal(result.Code, 0);
     assert.equal(result.Data.ErrorType, error);
   }
-  const allowed = check({ Method: { GetBackendVersion: () => 'v9.0.0' } }, info);
+  const allowed = check({ Method: { GetBackendVersion: () => 'v9.0.1' } }, info);
   assert.equal(allowed.Code, 1);
   assert.equal(allowed.Data.ServerStatus, 'Compatible');
 });
