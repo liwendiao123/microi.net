@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { normalizeOfficialApiEnginePolicies } from './official-api-engine-notice.mjs';
 import { normalizeOfficialPackageExecutionLimits } from './resource-sync-core.mjs';
 import { compareSemanticVersions } from './application-store-replica-sync.mjs';
+import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const baseRoot = path.join(root, '.resource-sync-base');
 const releaseTime = '2026-08-25 16:00:00';
+const localMediaRelease = officialPackageChangeLogDefinitions['app.microi.ai-engine.json'];
+export const aiLocalMediaTableNames = Object.freeze(['mci_ai_gpu_slot', 'mci_ai_local_media_receipt']);
 
 export const aiSubscriptionTableNames = Object.freeze([
   'mic_sub_provider',
@@ -28,6 +31,7 @@ export const aiRelayUsageTableNames = Object.freeze([
 export const aiRuntimeTableNames = Object.freeze([
   ...aiSubscriptionTableNames,
   ...aiRelayUsageTableNames,
+  ...aiLocalMediaTableNames,
 ]);
 export const aiRemovedDuplicateTableNames = Object.freeze([
   'mci_ai_app_version',
@@ -166,16 +170,16 @@ export const packageDefinitions = Object.freeze([
   Object.freeze({
     file: 'app.microi.ai-engine.json',
     name: 'AI助手',
-    version: 'v7.7.8',
-    serverMinVersion: '8.7.0',
+    version: localMediaRelease.version,
+    serverMinVersion: localMediaRelease.serverMinVersion,
     bootstrapUrl: 'https://file.microi.net/itdos/microi-store/packages/01kggwkhpq6hw8axdaz4n94rq2/202608/app_microi_ai-engine-v6_3_4-efb7fcdf70c2f467.json',
     bootstrapSha256: 'efb7fcdf70c2f467ffd99b72581b15bcd8790ad977a3ba1f78b33cfd71069763',
     bootstrapSize: 732784,
-    history: '2026-10-25 v7.7.8 新增主租户管理员中转无限额度查询、授予与撤销动作，严格校验精确目标、布尔值和预期权益状态；补齐账户开关及最近操作人、时间的物理列和表单元数据。无限权益仅免本地中转赠送 Token 上限，保留余额、实际用量和历史，不替代订阅、供应商配额、身份与并发保护。要求先更新支持最低版本预检的商城导入器并部署平台 Core、AI、API 8.7.0 或更高兼容版本；应用包不替换二进制，不包含实际账户数据，保留模型、密钥、媒体任务与租户扩展。',
-    changeLogTitle: '中转无限额度与受控管理员管理',
+    history: `${localMediaRelease.releaseTime.slice(0, 10)} ${localMediaRelease.version} ${localMediaRelease.content}`,
+    changeLogTitle: localMediaRelease.title,
     changeType: 'Feature',
-    changeLogContent: '新增主租户管理员中转无限额度查询、授予与撤销动作，严格校验精确目标、布尔值和预期权益状态；补齐账户开关及最近操作人、时间的物理列和表单元数据。无限权益仅免本地中转赠送 Token 上限，保留余额、实际用量和历史，不替代订阅、供应商配额、身份与并发保护。要求先更新支持最低版本预检的商城导入器并部署平台 Core、AI、API 8.7.0 或更高兼容版本；应用包不替换二进制，不包含实际账户数据，保留模型、密钥、媒体任务与租户扩展。',
-    releaseTime: '2026-10-25 22:41:42',
+    changeLogContent: localMediaRelease.content,
+    releaseTime: localMediaRelease.releaseTime,
     capabilities: [
       'ApiEngine:mci_ai_data_assistant@v1.1.8',
       'ApiEngine:platform-ai-account@v1.1.0',
@@ -209,6 +213,15 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.GetMiniMaxImageTask',
       'V8.AI.RecoverMiniMaxImageTask',
       'ApiEngine:platform-ai-account@v1.1.1',
+      'ApiEngine:platform-ai-runtime@v1.1.4',
+      'V8.AI.GetLocalMediaModels',
+      'V8.AI.QueueLocalMedia',
+      'V8.AI.GetLocalMediaTask',
+      'V8.Method.RequireLocalMediaDispatchContext',
+      'ServerFeature:AiLocalMediaDurableGpuSlotV1',
+      'Table:mci_background_task',
+      'ServerField:sys_osclients.AiLocalMediaRuntime',
+      'ApiEngine:platform-ai-runtime@v1.1.5',
     ],
     exactEngineKeys: [
       'mci_ai_data_assistant',
@@ -238,7 +251,7 @@ export const packageDefinitions = Object.freeze([
         name: 'AI 非流式兼容运行时',
         source: 'platform-ai-runtime.js',
         id: '019d2a01-9d63-7f91-8c02-00000000000a',
-        version: 'v1.1.3',
+        version: 'v1.1.5',
         enableLog: 1,
         history: '2026-09-04 v1.1.1 意图识别改传受限附件摘要并隔离 JS 集合，同时将其它动作的空附件和空历史数组归一化为 null，避免 Jint 绑定 .NET List 时触发 IConvertible 异常。',
       },
@@ -506,10 +519,64 @@ function configureOwnedTable(packageModel, spec) {
   }));
 }
 
+function configureLocalMediaNativeSchemas(packageModel) {
+  // Exact bytes from the authenticated official mother's STANDARD structure-only export.
+  // The exporter also includes shared physical snapshots; only these two owned tables
+  // are projected. Never manufacture identities, indexes, menus or business seed rows.
+  const bytes = fs.readFileSync(path.join(root, 'ai-local-media-native-schema.source.json'));
+  if (sha256(bytes) !== '1ef2ed3ce9b246996a046b99ebe61113f8a01ec24893eebf4689c8c826926d41') {
+    throw new Error('本机媒体原生结构母版来源摘要不匹配，须重新完成官方导出验收。');
+  }
+  const source = JSON.parse(bytes.toString('utf8'));
+  const names = new Set(aiLocalMediaTableNames);
+  const tables = source.DiyTables || [];
+  const ids = new Set(tables.map(row => row.Id));
+  const fields = (source.DiyFields || []).filter(row => ids.has(row.TableId));
+  const columns = (source.PhysicalColumns || []).filter(row => names.has(row.TABLE_NAME));
+  const ddl = (source.DDLStatements || []).filter(row => names.has(row.TableName));
+  if (tables.length !== 2 || tables.some(row => !names.has(row.Name) || row.ReadPrimary !== 1)
+      || fields.length !== 20 || fields.some(row => row.Readonly !== 1)
+      || columns.length !== 20 || ddl.length !== 4
+      || (source.SysMenus || []).length || (source.DataSets || []).length) {
+    throw new Error('本机媒体原生结构母版闭包或只读约束不正确。');
+  }
+  for (const [name, index, column] of [
+    ['mci_ai_gpu_slot', 'ux_mci_ai_gpu_slot_resource', 'ResourceId'],
+    ['mci_ai_local_media_receipt', 'ux_mci_ai_local_media_receipt_task', 'TaskKey'],
+  ]) {
+    if (!ddl.some(row => row.TableName === name && row.DDL === `CREATE UNIQUE INDEX \`${index}\` ON \`${name}\` (\`${column}\`);`)) {
+      throw new Error(`本机媒体原生结构缺少真实唯一索引 ${index}。`);
+    }
+  }
+  const appendExact = (target, values, identity) => {
+    for (const value of values) {
+      const existing = target.filter(row => identity(row) === identity(value));
+      if (existing.length > 1 || (existing.length && JSON.stringify(existing[0]) !== JSON.stringify(value))) {
+        throw new Error(`本机媒体原生结构与官方母版冲突：${identity(value)}`);
+      }
+      if (!existing.length) target.push(structuredClone(value));
+    }
+  };
+  appendExact(packageModel.DiyTables, tables, row => row.Name);
+  appendExact(packageModel.DiyFields, fields, row => row.Id);
+  appendExact(packageModel.PhysicalColumns, columns, row => `${row.TABLE_NAME}:${row.COLUMN_NAME}`);
+  appendExact(packageModel.DDLStatements, ddl, ddlIdentity);
+  if ((packageModel.DataSets || []).some(row => names.has(row.TableName))
+      || (packageModel.SysMenus || []).some(row => ids.has(row.DiyTableId))) {
+    throw new Error('本机媒体原生表不得包含业务行或用户菜单。');
+  }
+}
+
+function ddlIdentity(row) {
+  const index = String(row.DDL || '').match(/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+[`"]?([A-Za-z0-9_]+)[`"]?/i)?.[1];
+  return `${tableNameOf(row)}:${index || 'table'}`;
+}
+
 export function configureAiRuntimeSchemas(packageModel) {
   removeTableResources(packageModel, aiRemovedDuplicateTableNames);
   const specs = [...loadSubscriptionTableSpecs(), ...loadRelayUsageTableSpecs()];
   for (const spec of specs) configureOwnedTable(packageModel, spec);
+  configureLocalMediaNativeSchemas(packageModel);
   const tableNames = (packageModel.DiyTables || []).map(row => String(row.Name || '').toLowerCase());
   for (const name of aiRuntimeTableNames) {
     if (tableNames.filter(value => value === name.toLowerCase()).length !== 1) {
@@ -705,6 +772,10 @@ function configureEngine(packageModel, definition) {
     engine = newEngine(definition);
     packageModel.SysApiEngines.push(engine);
   }
+  if (definition.key === 'platform-ai-runtime'
+      && compareSemanticVersions(engine.Version, definition.version) > 0) {
+    throw new Error('AI运行时版本高于生成器定义，禁止用旧源码回退新能力。');
+  }
   Object.assign(engine, {
     Id: definition.id || engine.Id,
     Version: definition.version,
@@ -855,6 +926,8 @@ export function configurePackageModel(packageModel, definition) {
   // generated fields. Regeneration must retain that order, not create false content
   // drift by moving every regenerated field to the end. Align by natural identity.
   const engineSourceBytes = new Map((packageModel.SysApiEngines || []).map(row => [row.ApiEngineKey, row.ApiV8Code]));
+  const tableOrder = new Map((packageModel.DiyTables || []).map((row, index) => [String(row.Name || '').toLowerCase(), index]));
+  const ddlOrder = new Map((packageModel.DDLStatements || []).map((row, index) => [ddlIdentity(row), index]));
   const tableNames = new Map((packageModel.DiyTables || []).map(row => [row.Id, row.Name]));
   const fieldKey = row => `${String(row.TableName || tableNames.get(row.TableId) || '').toLowerCase()}:${String(row.Name || '').toLowerCase()}`;
   const fieldOrder = new Map((packageModel.DiyFields || []).map((row, index) => [fieldKey(row), index]));
@@ -891,6 +964,12 @@ export function configurePackageModel(packageModel, definition) {
   packageModel.PhysicalColumns?.sort((left, right) =>
     (columnOrder.get(columnKey(left)) ?? Number.MAX_SAFE_INTEGER)
     - (columnOrder.get(columnKey(right)) ?? Number.MAX_SAFE_INTEGER));
+  packageModel.DiyTables?.sort((left, right) =>
+    (tableOrder.get(String(left.Name || '').toLowerCase()) ?? Number.MAX_SAFE_INTEGER)
+    - (tableOrder.get(String(right.Name || '').toLowerCase()) ?? Number.MAX_SAFE_INTEGER));
+  packageModel.DDLStatements?.sort((left, right) =>
+    (ddlOrder.get(ddlIdentity(left)) ?? Number.MAX_SAFE_INTEGER)
+    - (ddlOrder.get(ddlIdentity(right)) ?? Number.MAX_SAFE_INTEGER));
 
   if (exactEngineKeys.size) {
     const actualKeys = (packageModel.SysApiEngines || [])

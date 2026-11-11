@@ -35,13 +35,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-10 02:45:30"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.20",
-  "serverMinVersion": "8.9.9",
+  "version": "v8.8.21",
+  "serverMinVersion": "9.0.0",
   "clientMinVersion": "8.5.13",
-  "title": "OceanBase MySQL 模式接入",
-  "changeType": "Fix",
-  "content": "SaaS 主库、只读库与扩展数据库增加 OceanBase MySQL 兼容模式选项；复用 Dos.ORM 参数化 MySQL 方言及连接生命周期，兼容旧表行存储，不改动租户业务数据。",
-  "releaseTime": "2026-11-10 02:45:30"
+  "title": "主租户本机媒体运行配置",
+  "changeType": "Feature",
+  "content": "新增主租户本机媒体调度实体配置AiLocalMediaRuntime，归入既有后端运行配置Tab，保持默认空与关闭。只交付字段和物理列，不复制Endpoint、GPU、批准图、凭据或客户业务配置。需要匹配的Core、AI、API 9.0.0和AI助手本机队列资源；不增加环境变量或appsettings第二配置源。",
+  "releaseTime": "2026-11-11 16:40:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,11 +73,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v7.7.9",
-  "title": "字段呈现共享结构与 AI 知识同步",
-  "changeType": "Optimize",
-  "content": "同步字段对齐、字段说明模式的可空共享物理列。配套发行内嵌 Skills 与 MCP 识别新配置并明确禁止业务接口执行客户端 SQL；不更改用户模型密钥、业务数据或 AI 权限。",
-  "releaseTime": "2026-11-05 16:50:00"
+  "version": "v7.8.0",
+  "serverMinVersion": "9.0.0",
+  "title": "本机媒体统一队列与私有执行结果",
+  "changeType": "Feature",
+  "content": "新增本机图像与视频统一持久队列及三项身份绑定原子入口，补齐物理GPU槽和永久执行收据结构、只读元数据与唯一索引。所有用户和模型重推理串行；未知提交不重发，结果保存在本人私有HDFS。需要匹配的Core、AI、API 9.0.0及后台任务、SaaS运行配置和已实测批准工作流；默认不启用，不携带客户配置、模型、业务准入或运行数据。",
+  "releaseTime": "2026-11-11 16:40:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.6",
@@ -127,7 +128,10 @@ function ensureCurrentHistory(packageInfo, definition) {
   const lines = String(existing || '').split(/\r?\n/).filter(Boolean);
   if (lines[0] === line) return;
   const withoutCurrent = lines.filter(item => !item.includes(` ${definition.version} `));
-  packageInfo.ChangeHistory = [line, ...withoutCurrent].join('\n') + '\n';
+  // Keep the mother's existing history termination. Adding/removing a trailing
+  // newline is an unrelated byte change, especially after an incremental export.
+  packageInfo.ChangeHistory = [line, ...withoutCurrent].join('\n')
+    + (/\r?\n$/.test(String(existing || '')) ? '\n' : '');
 }
 
 export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNames = null } = {}) {

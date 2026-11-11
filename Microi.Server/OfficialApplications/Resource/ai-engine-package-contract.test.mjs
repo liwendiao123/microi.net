@@ -152,9 +152,9 @@ function engine(model, key) {
   return model.SysApiEngines.find(item => item.ApiEngineKey === key);
 }
 
-test('AI assistant v7.7.8 has an exact four-engine closure', () => {
+test('AI assistant v7.8.0 has an exact four-engine closure', () => {
   assert.ok(aiDefinition, 'missing app.microi.ai-engine package definition');
-  assert.equal(aiDefinition.version, 'v7.7.8');
+  assert.equal(aiDefinition.version, 'v7.8.0');
   assert.deepEqual([...aiDefinition.exactEngineKeys].sort(), [...expectedKeys].sort());
   assert.deepEqual([...aiDefinition.removeEngines].sort(), [...legacyStoreEngineKeys].sort());
 
@@ -162,7 +162,7 @@ test('AI assistant v7.7.8 has an exact four-engine closure', () => {
   const actualKeys = model.SysApiEngines.map(item => item.ApiEngineKey);
   assert.deepEqual([...actualKeys].sort(), [...expectedKeys].sort());
   assert.equal(new Set(actualKeys).size, 4);
-  assert.equal(model.PackageInfo.Version, 'v7.7.8');
+  assert.equal(model.PackageInfo.Version, 'v7.8.0');
   assert.equal(model.PackageInfo.ApiEngineCount, 4);
   assert.deepEqual(
     Object.keys(model.ResourcePolicies.ApiEngines).sort(),
@@ -174,18 +174,18 @@ test('AI assistant v7.7.8 has an exact four-engine closure', () => {
   }
 });
 
-test('AI assistant owns all 11 runtime tables through DDL, physical and low-code metadata', () => {
+test('AI assistant owns all 13 runtime tables through DDL, physical and low-code metadata', () => {
   const model = configuredFixture();
   assert.equal(aiSubscriptionTableNames.length, 9);
-  assert.equal(aiRuntimeTableNames.length, 11);
-  assert.equal(new Set(aiRuntimeTableNames.map(name => name.toLowerCase())).size, 11);
+  assert.equal(aiRuntimeTableNames.length, 13);
+  assert.equal(new Set(aiRuntimeTableNames.map(name => name.toLowerCase())).size, 13);
   assert.ok(!aiRuntimeTableNames.includes('mci_ai_token_recharge'));
 
   for (const tableName of aiRuntimeTableNames) {
     const tables = model.DiyTables.filter(row => row.Name === tableName);
-    const ddls = model.DDLStatements.filter(row => row.TableName === tableName);
+    const ddls = model.DDLStatements.filter(row => row.TableName === tableName && /^CREATE TABLE/i.test(row.DDL));
     const columns = model.PhysicalColumns.filter(row => row.TABLE_NAME === tableName);
-    const fields = model.DiyFields.filter(row => row.TableName === tableName);
+    const fields = model.DiyFields.filter(row => row.TableName === tableName || row.TableId === tables[0].Id);
     assert.equal(tables.length, 1, `${tableName} must have one DiyTable`);
     assert.equal(ddls.length, 1, `${tableName} must have one DDL statement`);
     assert.ok(columns.length > 0, `${tableName} must have physical columns`);
@@ -246,7 +246,7 @@ test('AI assistant drops three duplicate Store tables from every package resourc
   assert.ok(!model.DiyTables.some(row => String(row.Name).toLowerCase() === 'sys_user'));
 });
 
-test('the 11 new AI runtime tables have no competing local official package owner', () => {
+test('the 13 AI runtime tables have no competing local official package owner', () => {
   const otherPackages = fs.readdirSync(resourceRoot)
     .filter(file => /^app\..+\.json$/i.test(file) && file !== 'app.microi.ai-engine.json')
     .map(file => ({
@@ -269,10 +269,10 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: aiDefinition,
       file: 'app.microi.ai-engine.json',
       counts: {
-        TableCount: 17,
-        FieldCount: 253,
-        DDLCount: 17,
-        PhysicalColumnCount: 546, // 新增14个表单实体物理列；元数据仍由Form包拥有。
+        TableCount: 19,
+        FieldCount: 273,
+        DDLCount: 21, // 19建表 + 2个原生队列去重唯一索引。
+        PhysicalColumnCount: 566, // 保留14个表单实体兼容列并新增20个原生列。
         ApiEngineCount: 4,
         DataSetCount: 1,
         DataRowCount: 6,
