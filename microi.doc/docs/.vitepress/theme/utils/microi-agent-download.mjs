@@ -14,6 +14,8 @@ export function installerFromYaml(yaml, platform) {
 }
 
 export const WINDOWS_LATEST_URL = 'https://microi.net/download/microi-agent/latest.html?platform=windows'
+export const MAC_LATEST_URL = 'https://microi.net/download/microi-agent/latest.html?platform=mac'
+export const MAC_X64_LATEST_URL = 'https://microi.net/download/microi-agent/latest.html?platform=mac&arch=x64'
 
 function releaseParts(version) {
   if (typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) return null
@@ -30,12 +32,12 @@ export function compareReleaseVersions(left, right) {
   return 0
 }
 
-function publicInstallerUrl(value) {
+function publicInstallerUrl(value, extension = '.exe') {
   try {
     const url = new URL(resolveOfficialPublicFileAlias(value))
     if (url.protocol === 'https:' && url.hostname === 'file.microi.net'
       && !url.port && !url.username && !url.password && !url.search && !url.hash
-      && url.pathname.endsWith('.exe')) return url
+      && url.pathname.endsWith(extension)) return url
   } catch { /* 无效下载记录不替代官方频道入口。 */ }
   return null
 }
@@ -68,4 +70,21 @@ export function selectWindowsDownload(releases, feedYaml = '') {
     return { version, url: WINDOWS_LATEST_URL, source: 'channel' }
   }
   return archive || { version: '', url: WINDOWS_LATEST_URL, source: 'channel' }
+}
+
+// Intel 单架构发行不能推动原 Universal/Apple Silicon 入口；只展示对应频道真实声明的版本。
+// 此处与永久下载页同时校验架构和文件版本，避免可信 CDN 上的另一架构包被误认为可用。
+export function selectMacDownload(feedYaml = '', architecture = '') {
+  if (!['', 'x64'].includes(architecture)) throw new Error('不支持的 macOS 下载架构')
+  const result = { version: '', url: architecture === 'x64' ? MAC_X64_LATEST_URL : MAC_LATEST_URL, source: 'channel' }
+  const versions = [...String(feedYaml).matchAll(/^version:[ \t]*([^\r\n]+?)[ \t]*\r?$/gm)]
+  const version = versions.length === 1 ? versions[0][1] : ''
+  if (!releaseParts(version)) return result
+  const suffix = architecture === 'x64' ? 'x64' : '(?:universal|arm64)'
+  const expected = new RegExp('^Microi-Agent-' + version.replaceAll('.', '\\.') + '-mac-' + suffix + '\\.dmg$')
+  for (const [, value] of String(feedYaml).matchAll(/^\s*-\s*url:\s*(https:\/\/\S+)\s*$/gm)) {
+    const installer = publicInstallerUrl(value, '.dmg')
+    if (installer && expected.test(installer.pathname.split('/').at(-1))) return { ...result, version }
+  }
+  return result
 }

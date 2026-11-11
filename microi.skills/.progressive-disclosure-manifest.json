@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-10T06:26:09.637Z",
+  "generatedAt": "2026-11-10T20:59:31.660Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "c254bff4c5777be18ddd6dc60f335793068b90ca0e23eb6c6c1f668ccf0626c9",
-      "originalLines": 731,
-      "prefixSha256": "4b47d6495c29cfb205ebb2dec56bfba35ee20bc73643c3d5388ea01a28baa195",
-      "prefixBytes": 8237,
-      "entryLines": 128,
+      "originalSha256": "2930b8a85199ce15527a7ebeee374c76551ef4d52a0aa03494ff5e4505298398",
+      "originalLines": 736,
+      "prefixSha256": "1a6be01a6e0383bd3eb5ac6402bb8d4f98d570122a49d4dfc00aae3c5a61e795",
+      "prefixBytes": 9086,
+      "entryLines": 133,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -989,11 +989,11 @@
       ]
     },
     "microi-uniapp-frontend": {
-      "originalSha256": "e7ff8a0c5915060aebed5de043fa88ea497d81a4c8e10420524d93e5569f32d9",
-      "originalLines": 581,
-      "prefixSha256": "65800093e36bea00659b3aa2ae67919c860ac6cf83c4480a6c9b65cd9f1e901a",
-      "prefixBytes": 4933,
-      "entryLines": 236,
+      "originalSha256": "ffd4f92bb81bcf58282c76d13ae056321dda6ecff8cc959ae66dca276e009d29",
+      "originalLines": 583,
+      "prefixSha256": "a38aecd8377a87ec927ad7b184a1b81fa3b7c4de2b2831ab2e40c91b60e5bc8d",
+      "prefixBytes": 5311,
+      "entryLines": 242,
       "chunks": [
         {
           "id": "microi-uniapp-frontend-000",

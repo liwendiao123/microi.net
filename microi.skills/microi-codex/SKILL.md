@@ -33,6 +33,7 @@ description: 在 Microi Agent、Codex 或 DeepSeek Harness 中完成 Microi吾�
 
 ## Microi Agent 桌面宿主
 
+- macOS 单架构发行必须隔离更新频道：正式运行时按自身 `process.arch`，打包元数据按目标架构选择 `/microi-code/updates/latest/x64/` 或 `/arm64/`；Windows 继续原频道。旧共用 Mac 清单可能服务 Universal 用户，不能用仅 x64 的新版覆盖它，也不能依靠浏览器 UA 推断 Apple Silicon。官网下载应明确列出架构；缺少对应架构清单时显示不可用，不跨架构降级。签名、公证、最终包原生验收和 CDN 字节回读分别记录，另一架构通过不能替代本机结果。
 - 完整版在所有平台用物理 `node_modules/node/bin/node[.exe]` 启动 Harness、Worker 和插件命令，不能换成 Electron Helper/utilityProcess；后者会在特定 Electron 指纹下被原生加载器拒绝。每次发布最终安装包先运行 `test:packaged-desktop`，设置真实产物与独立证据目录，验收生产 main 两次正常启动、Worker IPC、员工引导及 Harness 重启，并核对日志 `electron=none`。直接启动 Harness、签名公证成功或跳过完整应用用例均不足以证明用户能正常启动；不同系统和架构覆盖分别记录。同步上游必须保留该选择器、门禁脚本与回归用例。
 - 桌面包内置技能目录；干净工作区输入 `/microi` 可发现吾码入口，再读取基础规范与专项技能。查不到时先核对当前桌面版本及内置技能资源，不要求用户复制开发机目录，也不要把 MCP 工具名当成斜杠技能名。
 - 对话输入框上下键回填成功提交的提示词，向下可恢复未发送草稿。菜单、输入法候选、选区和多行正常光标移动优先；不要在用户编辑文本时强行覆盖草稿。

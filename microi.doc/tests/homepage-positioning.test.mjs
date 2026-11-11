@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { installerFromYaml, compareReleaseVersions, selectWindowsDownload, WINDOWS_LATEST_URL } from '../docs/.vitepress/theme/utils/microi-agent-download.mjs'
+import { installerFromYaml, compareReleaseVersions, selectMacDownload, selectWindowsDownload, WINDOWS_LATEST_URL, MAC_LATEST_URL, MAC_X64_LATEST_URL } from '../docs/.vitepress/theme/utils/microi-agent-download.mjs'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workspaceRoot = path.resolve(projectRoot, '..')
@@ -127,7 +127,13 @@ test('homepage presents Microi as an open-source AI development framework', () =
   assert.match(microiCodeShowcase, /const historyOpen = ref\(false\)/, 'release history starts collapsed')
   assert.match(microiCodeShowcase, /v-for="release in visibleReleases"/, 'release history is paginated')
   assert.match(microiCodeShowcase, /const pageSize = 6/)
-  assert.match(microiCodeShowcase, /下载 macOS <small v-if="liveVersions\.mac">v\{\{ liveVersions\.mac \}\}<\/small>/)
+  assert.match(microiCodeShowcase, /下载 macOS Apple Silicon <small v-if="liveVersions\.mac">v\{\{ liveVersions\.mac \}\}<\/small>/)
+  assert.match(microiCodeShowcase, /v-if="liveVersions\.macIntel" :href="downloadUrls\.macIntel"/)
+  assert.match(microiCodeShowcase, /下载 macOS Intel x64/)
+  assert.match(microiCodeShowcase, /const macIntelVersion = ref\(''\)/)
+  assert.match(microiCodeShowcase, /macIntelVersion\.value = selectMacDownload\(yaml, 'x64'\)\.version/)
+  assert.match(microiCodeShowcase, /fetch\(UPDATE_BASE \+ 'x64\/latest-mac\.yml'/)
+  assert.match(microiCodeShowcase, /v-else class="microi-code-download-pending" role="status"/)
   assert.match(microiCodeShowcase, /\/microi-code\/latest\/Microi-Code-latest-windows-x64-setup\.exe/)
   assert.doesNotMatch(microiCodeShowcase, /\/microi-code\/latest\/202609\//)
   assert.match(microiCodeShowcase, /https:\/\/file\.microi\.net\/itdos\/microi-code\/1\.0\.8\/61546bc443f2\//)
@@ -355,4 +361,42 @@ test('Windows rejects a channel version whose installer filename names another r
     assert.deepEqual(selectWindowsDownload(releases, yaml), { version: latest.version, url: latest.url, source: 'archive' })
     assert.deepEqual(selectWindowsDownload([], yaml), { version: '', url: WINDOWS_LATEST_URL, source: 'channel' })
   }
+})
+
+// 合成 URL 只用于离线路由边界，不作为已发布资源或频道状态的证据。
+const macArchitectureFixture = architecture => `https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v9.9.9/requests/${'a'.repeat(64)}/assets/Microi-Agent-9.9.9-mac-${architecture}.dmg`
+
+test('Mac download versions are bound to separate explicit architecture channels', () => {
+  assert.equal(MAC_LATEST_URL, 'https://microi.net/download/microi-agent/latest.html?platform=mac')
+  assert.equal(MAC_X64_LATEST_URL, 'https://microi.net/download/microi-agent/latest.html?platform=mac&arch=x64')
+  const yaml = architecture => `version: 9.9.9\nfiles:\n  - url: ${macArchitectureFixture(architecture)}\n`
+  assert.deepEqual(selectMacDownload(yaml('x64'), 'x64'), { version: '9.9.9', url: MAC_X64_LATEST_URL, source: 'channel' })
+  for (const architecture of ['universal', 'arm64']) {
+    assert.deepEqual(selectMacDownload(yaml(architecture)), { version: '9.9.9', url: MAC_LATEST_URL, source: 'channel' })
+    assert.equal(selectMacDownload(yaml(architecture), 'x64').version, '')
+  }
+  assert.equal(selectMacDownload(yaml('x64')).version, '')
+  assert.throws(() => selectMacDownload(yaml('arm64'), 'arm64'), /架构/)
+})
+
+test('Mac unavailable, ambiguous and unsafe metadata never displays a downloadable version', () => {
+  const url = macArchitectureFixture('x64')
+  for (const yaml of [
+    '', 'unavailable', 'version: 9.9.9\nfiles: []\n',
+    `version: 9.9.9\nversion: 9.9.8\nfiles:\n  - url: ${url}\n`,
+    `version: 9.9.8\nfiles:\n  - url: ${url}\n`,
+    `version: 09.9.9\nfiles:\n  - url: ${url}\n`,
+    ...[
+      url.replace('file.microi.net', 'evil.invalid'),
+      url.replace('file.microi.net', 'file.microi.net:444'),
+      url.replace('file.microi.net', 'user@file.microi.net'),
+      url + '?signature=private', url + '#fragment', url.replace('.dmg', '.zip')
+    ].map(value => `version: 9.9.9\nfiles:\n  - url: ${value}\n`)
+  ]) assert.deepEqual(selectMacDownload(yaml, 'x64'), { version: '', url: MAC_X64_LATEST_URL, source: 'channel' })
+})
+
+test('Mac multi-file metadata selects a matching architecture instead of its first DMG', () => {
+  const yaml = `version: 9.9.9\nfiles:\n  - url: ${macArchitectureFixture('universal')}\n  - url: ${macArchitectureFixture('x64')}\n`
+  assert.equal(selectMacDownload(yaml, 'x64').version, '9.9.9')
+  assert.equal(selectMacDownload(yaml).version, '9.9.9')
 })

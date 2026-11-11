@@ -9,6 +9,8 @@ description: Microi 吾码 UniApp/H5/App/小程序前端规范。用于创建或
 
 本 Skill 适用于任何 Microi 吾码 UniApp/H5 项目，包括商城、OA、ERP、MES、CRM、互联网项目、预约项目等。不要把规则写成某一个业务应用专属规范。
 
+设计、创建或修改 UniApp、移动 H5、App、微信小程序页面时，默认执行[前端界面任务默认路由](../microi-system-delivery/SKILL.md#前端界面任务默认路由)。用户直接提出页面需求时，同样先读取并应用 [吾码 UI 设计](../ui-design/SKILL.md) 和 [Microi.UI](../microi-ui/SKILL.md)，并执行下方移动端质量门禁。
+
 ## 视频选择与开发者工具兼容
 
 视频上传必须区分微信开发者工具与真机：只在微信运行时明确返回 `platform='devtools'`

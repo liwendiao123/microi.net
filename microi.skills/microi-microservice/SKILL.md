@@ -15,6 +15,8 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 
 完整数据模型、文件/路由协议和宿主通信见 `references/runtime-delivery.md`。
 
+设计、创建或修改吾码前端微服务页面、菜单应用或定制弹窗时，默认执行[前端界面任务默认路由](../microi-system-delivery/SKILL.md#前端界面任务默认路由)。用户直接提出页面需求时，同样先读取并应用 [吾码 UI 设计](../ui-design/SKILL.md) 和 [Microi.UI](../microi-ui/SKILL.md)。
+
 ## 何时使用
 
 ### 看板与复杂页面的三种实现方式
