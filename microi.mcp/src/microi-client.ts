@@ -2052,6 +2052,14 @@ export class MicroiClient {
     }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS MinIO configuration', allowNativeFallback: false, redirect: 'error' });
   }
 
+  async restoreModule(input:{action:'Inspect'|'Restore';moduleId:string;duplicateModuleId?:string;
+    expectedHash?:string;retirePermissionIds?:string[];confirmExecution?:string}):Promise<ApiResponse>{
+    return this.post('/api/V8Engine/RestoreModule',{
+      Action:input.action,ModuleId:input.moduleId,DuplicateModuleId:input.duplicateModuleId,
+      ExpectedHash:input.expectedHash,RetirePermissionIds:input.retirePermissionIds,ConfirmExecution:input.confirmExecution,
+    },{timeoutMs:this.writeRequestTimeoutMs,operationName:'Restore menu identity',allowNativeFallback:false,redirect:'error'});
+  }
+
   async copyMainTenantSmsCredentials(input: {action:'Inspect'|'Copy';targetOsClient:string;expectedRevision?:string;confirmExecution?:string}):Promise<ApiResponse> {
     return this.post('/api/V8Engine/CopyMainTenantSmsCredentials', {
       Action:input.action,TargetOsClient:input.targetOsClient,ExpectedRevision:input.expectedRevision,ConfirmExecution:input.confirmExecution,

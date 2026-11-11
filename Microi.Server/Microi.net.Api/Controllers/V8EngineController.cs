@@ -406,6 +406,11 @@ namespace Microi.net.Api
             return await Mcp.ManageSaasMinio(param);
         }
 
+        /// <summary>菜单回收站的正式管理员协议；身份、摘要、引用与事务边界由MCP实现。</summary>
+        [HttpPost]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> RestoreModule([FromBody] JObject param) => Mcp.RestoreModule(param);
+
         [HttpPost]
         [V8McpCapability(V8McpScope.Write)]
         public async Task<IActionResult> ImportExternalAttachment([FromBody] JObject param)

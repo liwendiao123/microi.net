@@ -18,7 +18,7 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 | 平台管理员数据控制面 | `microi_get_administrative_capabilities`、`microi_admin_table_data` | 服务端实时复核超级管理员后，在当前租户查询或单行新增、修改、删除任意已注册表数据 |
 | V8 与接口引擎 | `microi_list_engines`、`microi_get_engine_code`、`microi_save_engine_code`、`microi_run_engine` | 读取、版本化保存与远程执行 |
 | 表单事件 | `microi_list_events`、`microi_get_event_code`、`microi_save_event_code` | 维护前后端表单 V8 事件 |
-| 模块与权限 | `microi_create_module`、`microi_update_module`、`microi_set_role_permission` | 菜单、列、按钮、Tab 与角色授权 |
+| 模块与权限 | `microi_create_module`、`microi_update_module`、`microi_restore_module`、`microi_set_role_permission` | 菜单、列、按钮、Tab、原身份恢复与角色授权 |
 | Manifest 全系统交付 | `microi_get_manifest_schema`、`microi_plan_system`、`microi_generate_system`、`microi_validate_system` | 从自然语言编排完整低代码系统 |
 | 页面与打印 | `microi_build_page_design`、`microi_save_page_design`、`microi_build_print_template_design` | 校验、生成并保存设计 JSON |
 | 工作流与任务 | `microi_check_workflow_package`、`microi_test_workflow_condition`、`microi_save_workflow_package`、`microi_save_job` | 流程拓扑、条件测试与调度 |
@@ -251,6 +251,12 @@ microi doctor
 工具返回 `Code=1` 只代表该次协议调用成功。安装、备份、文件迁移等后台任务还要读取任务状态和最终对象；前端功能还要做真实 PC/移动页面验收。
 
 ### 平台管理员通用数据控制面
+
+软删除菜单恢复使用专用 `microi_restore_module`（后端最低9.0.1），而非通用update或临时SQL。
+先Inspect原菜单与明确重复菜单，核对CanRestore、ExpectedHash和RetirePermissionIds，再用原摘要及
+`RESTORE_MODULE:<原Id>:<摘要>`确认Restore。原生事务保留原身份、URL、配置和权限，只可软退役
+无引用、同构且仅有管理员权限的明确重复菜单。未知引用、路由或旧值冲突失败关闭，详见
+[菜单恢复协议](/doc/system-engine/module-engine)。
 
 普通的 `microi_get_table_data`、`microi_add_form_data` 和 `microi_update_form_data` 继续执行 FormEngine 的菜单、表、行和动作权限，不会因为模型声称自己是管理员而放宽。确需维护保护表或执行通用删除时，按以下顺序调用：
 

@@ -13,6 +13,7 @@ import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
 import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
+import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
 import { resolveMenuIconClass } from './menu-icons.js';
@@ -8736,6 +8737,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerMessageNotificationTools(server, client, context);
   registerServerPrivateSettingsTools(server, client);
   registerSaasMinioTools(server, client, context.osClient);
+  registerModuleRestoreTools(server, client);
   registerSmsCredentialCopyTool(server, client);
   registerAiRuntimeTools(server, client);
 

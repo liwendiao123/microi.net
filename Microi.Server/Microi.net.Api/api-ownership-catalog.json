@@ -14,7 +14,7 @@
     "ApiEngineController": { "OwnerType": "HostKernel", "OwnerId": "microi.server.platform-runtime", "Disposition": "KernelRuntime" },
     "FormEngineController": { "OwnerType": "HostKernel", "OwnerId": "microi.server.platform-runtime", "Disposition": "KernelRuntime" },
     "HDFSController": { "OwnerType": "HostKernel", "OwnerId": "microi.server.platform-runtime", "Disposition": "KernelRuntime", "Reason": "可信会话、当前租户存储命名空间及原始文件协议；DeleteEmptyDirectoryMarker仅强制EmptyDirectoryOnly并复用删除内核，旧后端404不得退回递归删除。精确标记/原始元数据/分页/回读由HDFS供应商原子核验，业务事故恢复证据与请求隔离仍归应用。" },
-    "V8EngineController": { "OwnerType": "HostKernel", "OwnerId": "microi.server.mcp", "Disposition": "KernelRuntime", "ImplementationProject": "Microi.MCP", "Implementation": "Http/V8McpEndpointService.cs", "Reason": "MCP可信鉴权与原始流协议；PrivateFileUploadControl/UploadPrivateFilePart仅承接当前租户管理员的固定Primary/BackupPrivate私有上传及显式授权BackupPublic最终文件，分片/回执始终私有。提供商凭据、续租锁、配额、原字节与匿名有界回读由Microi.MCP原子实现，不向V8开放大文件或自由存储端点。" }
+    "V8EngineController": { "OwnerType": "HostKernel", "OwnerId": "microi.server.mcp", "Disposition": "KernelRuntime", "ImplementationProject": "Microi.MCP", "Implementation": "Http/V8McpEndpointService.cs", "Reason": "MCP可信鉴权与原始流协议；PrivateFileUploadControl/UploadPrivateFilePart仅承接当前租户管理员的固定Primary/BackupPrivate私有上传及显式授权BackupPublic最终文件，分片/回执始终私有。提供商凭据、续租锁、配额、原字节与匿名有界回读由Microi.MCP原子实现，不向V8开放大文件或自由存储端点。RestoreModule仅承接真实管理员的菜单回收站窄协议，原身份、摘要CAS、引用闭包和单事务软恢复由Microi.MCP维护，不向V8暴露任意SQL或字段写入。" }
   },
   "UploadProtocol": {
     "OwnerId": "app.microi.sys-config",

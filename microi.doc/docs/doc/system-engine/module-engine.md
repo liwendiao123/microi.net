@@ -5,6 +5,30 @@
 ![module-engine](https://file.microi.net/upload/img/csdn/a1501c7cf43c402eb961952ec2619f43.png#pic_center)
 ## 模块配置
 
+### 恢复原菜单身份（后端9.0.1）
+
+菜单被误软删除后，应恢复原 `sys_menu.Id`，保留书签、角色权限、按钮、页面与微服务绑定。
+正式 MCP 工具 `microi_restore_module` 仅允许当前租户的真实平台管理员，拒绝访问密钥和委托开发角色。
+它不接受任意SQL、表名或字段补丁，也不需要创建临时维护接口。
+
+```json
+{"action":"Inspect","moduleId":"原菜单Id","duplicateModuleId":"明确的重复菜单Id"}
+```
+
+核对 `CanRestore`、原菜单投影、重复引用、`ExpectedHash` 与 `RetirePermissionIds` 后，传
+`action:"Restore"`、同一 `moduleId/duplicateModuleId`、`expectedHash` 和 `retirePermissionIds`，
+确认值为 `RESTORE_MODULE:<原菜单Id>:<原摘要>`。没有重复菜单时省略duplicateModuleId，权限数组使用空数组。
+
+摘要按canonical JSON（属性名ordinal排序）计算SHA256，绑定两个完整菜单、相关权限及引用检查。
+事务中锁定重读后，只恢复原菜单删除位；可选重复菜单须配置同构、无控制面引用且仅关联管理员Menu权限，
+才可连同明确权限链接软退役。不会删除业务记录、重建原权限或覆盖其它配置。
+检查覆盖菜单子项/按钮JSON、系统设置、用户首页/模块偏好、角色、SaaS与表单元数据、微服务和蓝图。
+单个控制面超过20000行、未知偏好容器、路由冲突、摘要变化、引用存在或读取不完整均拒绝恢复。
+
+写入响应丢失时先Inspect，保留原摘要和权限数组确认是否AlreadyApplied，不能换摘要自动重放。
+提交后清理菜单和授权缓存，不清登录会话；缓存失效未完成会显式返回Persisted=true，不能因此重新退役菜单。
+工具源码存在不等于已发布，旧MCP进程需通过正常CLI更新后由新进程接管；正式后端最低9.0.1。
+
 ### 用 DetailPageV8 替换详情
 
 希望点击详情直接进入微服务页面时，应在实际打开记录的模块配置 `sys_menu.DetailPageV8`，通过 `V8.OpenAppDialog` 打开已发布应用。子表使用隐藏模块时，也必须配置这个隐藏模块，不能仅修改同表的主列表菜单。可通过 `microi_update_module` 维护该物理字段并回读。

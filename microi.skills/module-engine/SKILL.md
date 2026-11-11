@@ -67,6 +67,22 @@ PC 卡片优先选择当前终端 Card 视图，没有时复用 Mobile Card；�
 
 ## 创建/修改标准流程
 
+### 恢复软删除菜单身份（后端9.0.1）
+
+原菜单被误退役时使用正式 `microi_restore_module`，不重建菜单、不用临时维护引擎或任意SQL。
+仅真实当前租户平台管理员可调用，访问密钥和开发角色授权均不能替代。先传
+`action:Inspect,moduleId:原Id`，必要时明确 `duplicateModuleId`；检查 `CanRestore`、引用、
+`ExpectedHash` 和 `RetirePermissionIds`。再用 `action:Restore,expectedHash:原摘要,
+retirePermissionIds:原返回数组,confirmExecution:RESTORE_MODULE:<原Id>:<摘要>`。
+摘要是按序键canonical JSON的SHA256，绑定两菜单完整行、权限和引用检查；不能只重取新摘要来重放旧意图。
+
+原生事务只恢复原行IsDeleted，保留Id/URL/配置/原权限。可选重复菜单必须同构、无子项/JSON/
+用户偏好等控制面引用，且仅关联明确的管理员Menu权限；只软退役该行及返回的权限链接，不改业务数据。
+单表/控制面扫描最多20000行，未知偏好容器、路由冲突、摘要变化或读取不全均失败关闭。
+范围是固定设计/导航控制面，含rpt_user_module_setting和rpt_user_setting；不会扫描或改写任意业务正文。
+丢响应先Inspect，保留同一原摘要和权限数组核对AlreadyApplied；已提交但缓存待失效时不再次改变删除位。
+源码、CLI工具和后端部署分别验收；旧MCP进程没有新工具时正常更新并新建进程，不临时绕过。
+
 1. `microi_get_db_schema` 读取真实 `diy_table`、字段、已有菜单和父菜单。
 2. 绑定表的菜单使用 `microi_create_module`/Manifest，不直接写 `sys_menu`。
 3. 明确 `openType`、父菜单、路由、PC/移动端显隐和角色范围。
