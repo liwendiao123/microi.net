@@ -1,6 +1,6 @@
 {
-  "version": "6.2.9",
+  "version": "6.3.0",
   "versionRule": "Microi version uses three numeric parts. Each publish increments the last part; when a part exceeds 9 it carries to the previous part: 1.0.9 -> 1.1.0, 1.9.9 -> 2.0.0.",
   "managedBy": "Microi.Agent/bump-version.js",
-  "updatedAt": "2026-11-10T21:00:54.236Z"
+  "updatedAt": "2026-11-11T01:45:43.862Z"
 }
