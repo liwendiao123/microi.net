@@ -51,12 +51,13 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 | `DataFilterV8.js` | **后端** | `DataFilter` | 获取列表/表单数据后 | 每行数据加工、脱敏、补充字段 |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-table-event-002 sha256=05744c5423f5e7f324ba28472b4032e890fffde8f8790b570f09c83c13843d68 -->
+<!-- microi-progressive:chunk id=v8-table-event-002 sha256=545d34fd13c68a4f93cda7fab2a95fd9ab16a43c180aa496c74ce5a1b92267bd -->
 ## 事件触发规则
 
 - 后端 V8 事件 / 接口引擎中调用 `V8.FormEngine` 增删改 → **不触发**表单 V8 事件
 - 传入 `_InvokeType: 'Client'` → **触发**表单 V8 事件
 - Postman 等直接调用接口 → 前端事件**不执行**，后端事件**仍执行**
+- 外部 Client 请求不能通过 `_RunV8Event: '0'/'false'` 关闭服务端提交前/后事件；该开关仅供真实可信服务端上下文使用。`_InvokeType`、可信标记和原生元数据标记不能由请求 JSON 建立信任。原生 AddDiyField 的嵌套字段元数据插入有单独的内部标记以避免重复 DDL，该标记不授予管理员权限，也不能用于修改、删除或普通业务表。
 - 服务器端提交前/后 V8 事件在**同一事务**中执行
 - `diy_table.V8Limit` 是表后端提交前、提交后和数据处理 V8 的正向开关：缺失、`null`、`0/false` 均不设置 Jint 单次超时、语句、函数递归和累计分配预算，只有 `1/true` 才启用这些限制。旧 `V8Unlimited` 仅在新字段不存在时反向推断，新的 MCP、Manifest 和应用资源只写 `V8Limit`。进程常驻内存、取消、并发、接口嵌套深度、权限和数据库保护始终生效。
 

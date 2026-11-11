@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-11T08:34:03.172Z",
+  "generatedAt": "2026-11-11T10:47:06.499Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2998,11 +2998,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "0919fa771eb9b26fc5a4e29b54349559b9a78b0539655be10df48429acffea27",
-      "originalLines": 456,
+      "originalSha256": "15b40c97ec4c1c68ad199ae003ab42fd4b300b5509d498814ec9a9462313ccbe",
+      "originalLines": 457,
       "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
       "prefixBytes": 778,
-      "entryLines": 234,
+      "entryLines": 235,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3024,8 +3024,8 @@
           "id": "v8-table-event-002",
           "ordinal": 2,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "05744c5423f5e7f324ba28472b4032e890fffde8f8790b570f09c83c13843d68",
-          "lines": 59,
+          "sha256": "545d34fd13c68a4f93cda7fab2a95fd9ab16a43c180aa496c74ce5a1b92267bd",
+          "lines": 60,
           "heading": "事件触发规则"
         },
         {
