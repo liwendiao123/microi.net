@@ -26,8 +26,10 @@ public sealed class V8McpAuthorizationTests
             .Where(method => method.GetCustomAttributes<HttpMethodAttribute>(true).Any())
             .ToArray();
 
-        // 原 119 个动作加上可信跨租户短信凭据复制；逐项权限审计仍覆盖全部路由。
-        Assert.Equal(120, actions.Length);
+        // 可信短信复制与原菜单回收站恢复均纳入逐项权限审计。
+        Assert.Equal(121, actions.Length);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule)
+            && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Equal(actions.Length, Microi.net.McpRoleActionCatalog.Scopes.Count);
