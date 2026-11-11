@@ -24,6 +24,8 @@
     "Reason": "HDFSController只保留当前请求文件流及既有鉴权、裁剪和内容安全边界。返回编排由接口引擎执行；主库确认地址与固定Key缺失才使用编译兜底，禁用或执行失败不兜底。"
   },
   "ProtocolGateways": {
+    "PaymentGatewayController": { "Project": "Microi.net.Api", "Source": "Controllers/PaymentGatewayController.cs", "OwnerType": "Application", "OwnerId": "app.microi.saas-engine", "Disposition": "ProtocolGateway", "Reason": "仅保留原始支付正文/重复签名头、验签及异步商户网络；Prepare与Apply分别调用可信租户固定StopHttp业务引擎并独立提交，网络中不持钱包锁，不接受浏览器金额、积分或付款状态。" },
+    "PaymentChannelAdminController": { "Project": "Microi.net.Api", "Source": "Controllers/PaymentChannelAdminController.cs", "OwnerType": "Application", "OwnerId": "app.microi.sys-config", "Disposition": "ProtocolGateway", "Reason": "仅当前权威管理员的商户秘密HTTPS写入及安全状态投影；私钥不进入可编辑V8/日志，配置采用每租户PrivateSettings不可变加密版本，不承载订单或钱包业务CRUD。" },
     "LegacyMobileCompatibilityController": { "Project": "Microi.net.Api", "Source": "Controllers/LegacyMobileCompatibilityController.cs", "OwnerType": "HostKernel", "OwnerId": "microi.server.platform-runtime", "Disposition": "BootstrapCompatibility", "Reason": "仅兼容、禁止新增业务、未来可能整体删除；租户接口引擎明确缺失时复用可信登录、基础导航、服务器时间和客户端语义日志原子，已有接口始终优先。" },
     "AiController": { "Project": "Microi.net.Api", "Source": "Controllers/AiController.cs", "OwnerType": "Application", "OwnerId": "app.microi.ai-engine", "Disposition": "ProtocolGateway" },
     "CaptchaController": { "Project": "Microi.net.Api", "Source": "Controllers/CaptchaController.cs", "OwnerType": "Application", "OwnerId": "app.microi.saas-engine", "Disposition": "BootstrapIdentity" },

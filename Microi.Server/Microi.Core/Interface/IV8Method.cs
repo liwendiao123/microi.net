@@ -65,6 +65,8 @@ namespace Microi.net
         /// 不接受任何 V8 参数，租户脚本不能自行签发或重放。
         /// </summary>
         DosResult RequireManagedProtocolContext();
+        /// <summary>仅消费由原生支付协议网关签发的当前租户、固定业务引擎一次性证明。</summary>
+        DosResult RequirePaymentGatewayContext() => new DosResult(0, null, "PaymentGatewayContextUnsupported");
 
         /// <summary>验证当前租户及接口引擎确由 SignalR 双向传输宿主调用，不能通过 V8.Param 伪造。</summary>
         DosResult RequireApiEngineSocketContext();

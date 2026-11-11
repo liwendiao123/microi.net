@@ -18,6 +18,7 @@ namespace Microi.net
                 },
                 ["IdentityVerification"] = new[] { "platform-identity-verification" },
                 ["TenantSystemSettings"] = new[] { "platform-tenant-system-settings" },
+                ["PaymentChannelMetadata"] = new[] { "platform-payment-channel-metadata" },
                 ["WeChatContentSecurity"] = new[]
                 {
                     "platform-wechat-content-security",

@@ -42,6 +42,8 @@ public sealed class ApiControllerOwnershipCatalogTests
                 "LicenseController",
                 "MessageController",
                 "MicroAppController",
+                "PaymentChannelAdminController",
+                "PaymentGatewayController",
                 "V8EngineController"
             },
             sourceControllers);

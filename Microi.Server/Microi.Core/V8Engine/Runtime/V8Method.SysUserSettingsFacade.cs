@@ -206,6 +206,8 @@ namespace Microi.net
                 if (!string.Equals(action, "List", StringComparison.OrdinalIgnoreCase))
                 {
                     var key = TenantSystemSettingsSecurity.NormalizeKey(request["ConfigKey"].Val<string>());
+                    if (TenantSystemSettingsSecurity.IsNativePaymentManagedKey(key))
+                        return new DosResult(0, null, "支付通道配置只能通过专用加密配置入口维护，历史版本不能改写或删除。");
                     if (TenantSystemSettingsSecurity.IsMigratedPublicSettingKey(key))
                         return new DosResult(0, null,
                             "此公开开关已迁移到“系统设置 → 登录界面与入口”，不能通过私有设置管理。");

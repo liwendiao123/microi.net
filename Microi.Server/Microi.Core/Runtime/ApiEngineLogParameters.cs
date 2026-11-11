@@ -14,6 +14,11 @@ namespace Microi.net
             if (parameters == null) return null;
             try
             {
+                // Native payment proofs travel in a one-use kernel scope, never in loggable Param.
+                // The metadata-only config engine accepts no secrets; omit unexpected input even in slow/error logs.
+                if (Payments.TrustedPaymentScope.HasActiveScope
+                    || string.Equals(parameters["ApiEngineKey"]?.ToString(), "platform-payment-channel-metadata", StringComparison.Ordinal))
+                    return "{\"PaymentParametersSuppressed\":true}";
                 // _CurrentUser 是平台注入的完整身份，不是业务输入；日志已有 UserId/UserName。
                 // 只建立顶层只读引用投影，避免先 DeepClone/序列化数千条权限再脱敏或截断。
                 // 嵌套业务字段、空值和 JToken 类型仍交给原 JSON 设置处理，不修改执行参数。
