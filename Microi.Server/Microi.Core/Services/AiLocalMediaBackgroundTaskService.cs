@@ -84,6 +84,10 @@ namespace Microi.net
             parameter["_InvokeType"] = "Client";
             parameter["_TrustedServerInvocation"] = true;
             using (LocalMediaDispatchContext.Enter(key, action, tenant, user?["Id"]?.ToString(), businessId, requestHash, taskId, fence))
+            // Load precedes creation of a background task and therefore has no task id/fence.
+            // Use the existing exact engine/tenant host protocol grant to cross StopHttp;
+            // the admission script still validates the independent native owner/business envelope.
+            using (V8TrustedExecutionContext.EnterManagedProtocol(key, tenant))
             {
                 var raw = await MicroiEngine.BackgroundTaskApiEngine.RunBackgroundAsync(parameter, user, token).ConfigureAwait(false);
                 return raw is DosResult result ? result : JObject.FromObject((object)raw).ToObject<DosResult>();
