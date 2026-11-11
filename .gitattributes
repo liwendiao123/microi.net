@@ -32,3 +32,5 @@ Microi.Server/OfficialApplications/Vision/** -text whitespace=blank-at-eol,blank
 # 视觉部署工具同样按原始字节绑定构建回执，禁止检出时自动转换换行。
 Microi.Server/tools/vision-deployment/*.py -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 Microi.Server/OfficialApplications/Resource/app.microi.*.json text eol=lf
+# 标准母版导出的原生媒体结构按原始字节SHA校验，Windows检出也须保持LF。
+Microi.Server/OfficialApplications/Resource/ai-local-media-native-schema.source.json text eol=lf
