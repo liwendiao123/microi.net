@@ -14,7 +14,7 @@ function appendUnique(target,source,key){for(const row of source){const id=key(r
 function setVersion(model,version,title,content,time){
   const info=model.PackageInfo;
   const line=`${time.slice(0,10)} ${version} ${content}`;
-  info.Version=version;info.ServerMinVersion='9.0.1';
+  info.Version=version;info.ServerMinVersion='9.0.2';
   if(!String(info.ChangeHistory||'').split(/\r?\n/).includes(line))info.ChangeHistory=`${line}\n${info.ChangeHistory||''}`.trimEnd();
   info.ChangeLog={Version:version,Title:title,ChangeType:'Fix',Content:content,ReleaseTime:time};
   for(const [count,key] of Object.entries({TableCount:'DiyTables',FieldCount:'DiyFields',DDLCount:'DDLStatements',PhysicalColumnCount:'PhysicalColumns',MenuCount:'SysMenus',ApiEngineCount:'SysApiEngines'}))info[count]=(model[key]||[]).length;
@@ -53,7 +53,7 @@ export function configureLocalMediaPackages(aiInput,saasInput,nativeExport,confi
   if(!ddl.DDL.includes('`AiLocalMediaRuntime`'))ddl.DDL=ddl.DDL.replace('\n)',',\n'+line.replace(/,\s*$/,'')+'\n)');
   ai.PackageInfo.RequiredPlatformCapabilities=[...new Set([...(ai.PackageInfo.RequiredPlatformCapabilities||[]),
     'ApiEngine:platform-ai-runtime@v1.1.5','V8.AI.GetLocalMediaModels','V8.AI.QueueLocalMedia','V8.AI.GetLocalMediaTask',
-    'V8.Method.RequireLocalMediaDispatchContext','ServerFeature:AiLocalMediaDurableGpuSlotV1',
+    'V8.Method.RequireLocalMediaDispatchContext','ServerFeature:AiLocalMediaDurableGpuSlotV1','ServerFeature:AiLocalMediaAdmissionManagedProtocolV1',
     'Table:mci_background_task','ServerField:sys_osclients.AiLocalMediaRuntime'])];
   setVersion(ai,aiRelease.version,aiRelease.title,aiRelease.content,releaseTime);
   setVersion(saas,saasRelease.version,saasRelease.title,saasRelease.content,releaseTime);
@@ -67,7 +67,7 @@ async function main(){
   const read=x=>readFileSync(x,'utf8');
   const nativeText=read(inputs[0]),configText=read(inputs[1]);
   const result=configureLocalMediaPackages(JSON.parse(read(resolve(directory,'app.microi.ai-engine.json'))),JSON.parse(read(resolve(directory,'app.microi.saas-engine.json'))),JSON.parse(nativeText),JSON.parse(configText));
-  const report={published:false,serverMinVersion:'9.0.1',inputSha256:{native:sha256(nativeText),runtimeAndSaas:sha256(configText)},packages:[]};
+  const report={published:false,serverMinVersion:'9.0.2',inputSha256:{native:sha256(nativeText),runtimeAndSaas:sha256(configText)},packages:[]};
   for(const [name,model] of [['ai-engine',result.ai],['saas-engine',result.saas]]){
     const content=JSON.stringify(model,null,2)+'\n';
     if(process.argv.includes('--write'))writeFileSync(resolve(directory,`app.microi.${name}.json`),content);

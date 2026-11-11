@@ -49,6 +49,7 @@ OceanBase MySQL 兼容模式接入、会话超时及真实空库验收见 [Ocean
 - AI 在线恢复使用 `microi_manage_system_observability(action=ResetDatabasePools)` 的预览、确认和回读协议，详细决策见 [系统日志/监控](../system-observability/SKILL.md)。需要升级含 `database-pools/v1` 的后端和 MCP；事故恢复本身不要求重启数据库/API。
 
 - 数据值全程参数化；`FromSql` 的动态值用 `AddInParameter`。
+- C#中密文、支付入口或秘密值改用`SqlSection.AddSensitiveInParameter(name,value)`；普通与慢SQL的参数和可执行SQL投影均按`Section.IsSensitiveParameter`脱敏。已加密也不能把完整密文写日志；不能用日志过滤替代参数化。
 - 表名、字段名、排序名不能来自未经白名单验证的用户输入。
 - 保留 `{0}Name{1}` 标识符延迟绑定机制，不能改成字符串替换。
 - `OrderByClip` 的校验不是授权；可排序字段仍需业务白名单。

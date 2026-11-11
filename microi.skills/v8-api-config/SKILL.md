@@ -276,7 +276,7 @@ return {
 
 ## 7. 日志记录（LogParam / LogResult）
 
-支付、撤销等敏感接口建议开启，自动记到 `sys_log` 用于审计回溯：
+仅对经审查的无秘密业务参数开启；支付通道、商户材料和原始回调关闭参数/结果日志，使用脱敏专用审计：
 
 ```
 LogParam = true     # 记录每次入参
@@ -319,7 +319,7 @@ Body: {"ApiEngineKey":"your_key","Action":"Bootstrap"}
 - `ApiAddress` 不能为空字符串；空字符串可能导致 404。
 - 响应不能是空 body、字符串 `null`、非 JSON；业务接口必须返回标准 DosResult。
 - 普通 `POST/PUT/PATCH/DELETE` 必须使用稳定路径 `/apiengine/{ApiEngineKey}`，租户放在唯一的 `osclient` Header，并可在 JSON/Form Body 中冗余传入；禁止无脑给路径追加 `--OsClient--...--`。普通 GET 优先 Header 或 `?OsClient=`。只有微信/支付等第三方回调（包括 POST）、浏览器直接下载等调用方确实无法设置 Header 或 Query 的场景，才使用 `--OsClient--{OsClient}--` 特殊路径；Query 参数名固定为 `OsClient`，禁止 `o` 等缩写。
-- 需要 C# 验签/AES 解密、协议编解码或隐藏 SaaS 密钥的回调，使用“`Managed` HTTP 接口引擎 + 精确 Key 可调用的最小 `V8.Method` 可信原子 + `CreateIfMissing` 租户 Hook”。公开地址仍归接口引擎，禁止为此恢复 Controller；传给 Hook 的事件必须脱敏，并包含稳定 `EventId` 供幂等。
+- 一般验签/解密回调使用Managed引擎与精确Key可信原子；后端9.0.2支付原始字节/重复头与独立事务寿命使用已审薄协议Controller，业务仍归固定StopHttp引擎。该引擎先一次消费无参数`RequirePaymentGatewayContext()`，不能由HTTP/JSON或租户Hook建立证明。详情见[支付边界](../v8-security/references/payment-gateway.md)。
 - 更新接口代码时保留 HTTP 元数据，避免只覆盖 JS 代码却把匿名、启用、自定义地址等配置冲掉。
 
 ### 路由冷缓存与客户端直达头（强制）

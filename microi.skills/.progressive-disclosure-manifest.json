@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-11T10:47:06.499Z",
+  "generatedAt": "2026-11-11T14:06:31.380Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -410,11 +410,11 @@
       ]
     },
     "microi-frontend-sdk": {
-      "originalSha256": "b7dbc04829a5437074db06ab0d52e62b1771ae47d1e8c59809c6298619db5cf6",
-      "originalLines": 321,
+      "originalSha256": "185fcfaf257cba12cafd17b530734028b66203a3459cc1cc46d3651d5966aee4",
+      "originalLines": 323,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 207,
+      "entryLines": 209,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -460,8 +460,8 @@
           "id": "microi-frontend-sdk-005",
           "ordinal": 6,
           "destination": "microi-frontend-sdk/SKILL.md",
-          "sha256": "1a9d0a33adbff849decf01d114e72cad96f80a6122f0b281cecf9092bbcd0c42",
-          "lines": 23,
+          "sha256": "c1d756f5276ce9089c5ea42939e2d05cf2a06c695785fcdcb8eb9338c4b68ce0",
+          "lines": 25,
           "heading": "项目封装规则"
         },
         {
@@ -880,11 +880,11 @@
       ]
     },
     "microi-ui": {
-      "originalSha256": "aee808d10ba2a01d5be1c09b9e1d10daabee425b13588e6214173b24b2de87e3",
-      "originalLines": 346,
+      "originalSha256": "df924f40e553905ea65a7f9bc362635eaf6aaace12987dd0cae790e11c3d1948",
+      "originalLines": 348,
       "prefixSha256": "3ead290dee4a8e42582aa01a9d5de7ce81612222fbed81674bf9f783c907ed84",
       "prefixBytes": 1538,
-      "entryLines": 196,
+      "entryLines": 202,
       "chunks": [
         {
           "id": "microi-ui-000",
@@ -898,8 +898,8 @@
           "id": "microi-ui-001",
           "ordinal": 1,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "cda04dc6f6e7b164ca2de2a7f7aeec711d629bf82a546849dc56b09bdb3aa64a",
-          "lines": 23,
+          "sha256": "881ad77d07f02a6887d3814d3489c88ec313765bc1f2be7beb0877febe18180d",
+          "lines": 25,
           "heading": "内置设计模式"
         },
         {
@@ -2856,11 +2856,11 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "dd7da925b1cf72e261bf1d2a78f9900dd367de8164c818fa85d8dd6e9aafd57c",
-      "originalLines": 613,
-      "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
-      "prefixBytes": 8550,
-      "entryLines": 278,
+      "originalSha256": "8a4cc68d9d4a41d3f6f61f39e35cd4bdcd729e6d011aa098fb8d9ca0b72a0b13",
+      "originalLines": 615,
+      "prefixSha256": "42336f900d5ea727bab2dfe0c3508766e54fad0a03dad33268a10c428ea19184",
+      "prefixBytes": 8727,
+      "entryLines": 280,
       "chunks": [
         {
           "id": "v8-security-000",
@@ -2874,7 +2874,7 @@
           "id": "v8-security-001",
           "ordinal": 1,
           "destination": "v8-security/SKILL.md",
-          "sha256": "51070dc1148f49c796dd605045b7fcb5970290638cf85e844c17d81962afa7aa",
+          "sha256": "516232642128c348947bdd7fcaa359d69e75757eba9a03aa991a49815e48cede",
           "lines": 24,
           "heading": "0.5 接口引擎配置安全"
         },
@@ -2998,11 +2998,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "15b40c97ec4c1c68ad199ae003ab42fd4b300b5509d498814ec9a9462313ccbe",
-      "originalLines": 457,
+      "originalSha256": "8d4ea5e1e6e680c5c37d3811236439bd85df1bf64a4a62b21bad99f8ce41fdf8",
+      "originalLines": 461,
       "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
       "prefixBytes": 778,
-      "entryLines": 235,
+      "entryLines": 239,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3024,8 +3024,8 @@
           "id": "v8-table-event-002",
           "ordinal": 2,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "545d34fd13c68a4f93cda7fab2a95fd9ab16a43c180aa496c74ce5a1b92267bd",
-          "lines": 60,
+          "sha256": "cbcfbe20d02e4dcf34652bdffa9c0b45d25f83d653ea42426c6467a1640bce14",
+          "lines": 64,
           "heading": "事件触发规则"
         },
         {

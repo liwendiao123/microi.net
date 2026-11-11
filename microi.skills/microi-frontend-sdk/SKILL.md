@@ -153,8 +153,10 @@ SDK 的 `buildHeaders` 必须集中处理所有请求头，不能让页面、业
 当上传突然报 `移动端文件上传路径不合法！` 时，先检查实际 multipart 表单字段和请求头。在 Microi 移动端/会员 Token 流程中，后端会在 HDFS 上传前校验 `Path`；错误的 `Content-Type` 会导致后端读不到表单字段，并表现为路径错误。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-frontend-sdk-005 sha256=1a9d0a33adbff849decf01d114e72cad96f80a6122f0b281cecf9092bbcd0c42 -->
+<!-- microi-progressive:chunk id=microi-frontend-sdk-005 sha256=c1d756f5276ce9089c5ea42939e2d05cf2a06c695785fcdcb8eb9338c4b68ce0 -->
 ## 项目封装规则
+
+支付专用HTTPS协议由项目请求模块薄封装，复用同一SDK的当前Token、唯一osclient头与续签规则，不改走通用ApiEngine/普通FormEngine传秘密。客户端只传稳定业务Id/RequestId，金额与积分由服务器冻结；未知结果查询原单，支付跳转/二维码扫描不代表入账。隐藏或会话变化取消轮询并丢弃迟到结果，二维码本地生成，不把URI交给外部服务。
 
 面向业务页面的函数名要保持稳定。如果已有项目导出 `callEngine`、`formEngineGet`、`getImageUrl`、`parseImages` 或 `uploadFile`，保留这些导出，内部委托给 `V8`。这样既能统一 SDK，又能避免大面积改页面。
 

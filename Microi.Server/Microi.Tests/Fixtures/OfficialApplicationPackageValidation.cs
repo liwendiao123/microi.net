@@ -1041,6 +1041,42 @@ namespace Microi.net
             {
                 if (!(byKey["platform-tenant-system-settings"].Value<string>("ApiV8Code") ?? string.Empty)
                     .Contains("platform-system-settings-custom-hook")) return false;
+                // 旧包保持原闭包；新支付能力必须以固定身份、归属、日志和宿主依赖成套交付。
+                const string paymentKey = "platform-payment-channel-metadata";
+                var paymentCapabilities = package["PackageInfo"]?["RequiredPlatformCapabilities"] as JArray ?? new JArray();
+                var declaresPayment = packageVersion >= new System.Version(8, 6, 16)
+                    || byKey.ContainsKey(paymentKey) || paymentCapabilities.Any(value =>
+                        Regex.IsMatch(value?.ToString() ?? string.Empty, "PaymentChannelMetadata|NativePaymentGateway"));
+                var allowedKeys = new HashSet<string>(new[] { "platform-tenant-system-settings", "platform-system-settings-custom-hook",
+                    "platform-hdfs-upload", "platform-hdfs-upload-hook" }, StringComparer.Ordinal);
+                if (declaresPayment)
+                {
+                    allowedKeys.Add(paymentKey);
+                    if (!byKey.TryGetValue(paymentKey, out var payment)) return false;
+                    var paymentPolicy = package["ResourcePolicies"]?["ApiEngines"]?[paymentKey];
+                    var body = payment.Value<string>("ApiV8Code") ?? string.Empty;
+                    if (package["PackageInfo"]?["AppId"]?.ToString() != "app.microi.sys-config"
+                        || packageVersion < new System.Version(8, 6, 16)
+                        || !System.Version.TryParse((package["PackageInfo"]?["ServerMinVersion"]?.ToString() ?? string.Empty).TrimStart('v', 'V'), out var minimum)
+                        || minimum < new System.Version(9, 0, 2)
+                        || payment.Value<string>("Id") != "019e2df0-9012-7a12-9802-000000000001"
+                        || payment.Value<string>("Version") != "v1.0.0"
+                        || payment.Value<string>("ApiAddress") != "/apiengine/" + paymentKey
+                        || !string.IsNullOrEmpty(payment.Value<string>("ApiRoutes"))
+                        || !string.Equals(payment.Value<string>("RequestType"), "Post", StringComparison.OrdinalIgnoreCase)
+                        || payment.Value<int?>("IsEnable") != 1 || payment.Value<int?>("IsDeleted") != 0
+                        || payment.Value<int?>("AllowAnonymous") != 0 || payment.Value<int?>("StopHttp") != 0
+                        || payment.Value<int?>("EnableLog") != 0 || payment.Value<int?>("LogParam") != 0 || payment.Value<int?>("LogResult") != 0
+                        || payment.Value<string>("ApiRole") != "[]" || paymentPolicy?["Ownership"]?.ToString() != "Platform"
+                        || paymentPolicy?["UpgradePolicy"]?.ToString() != "Managed"
+                        || !body.StartsWith("/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1", StringComparison.Ordinal)
+                        || !body.Contains("Version: v1.0.0") || !body.Contains("MetadataFieldsOnly")
+                        || !body.Contains("RuntimeKey: 'PaymentChannelMetadata'")
+                        || new[] { "ApiEngine:platform-payment-channel-metadata@v1.0.0", "V8.Method.RunPlatformApiRuntime:PaymentChannelMetadata",
+                            "V8.Method.RequirePaymentGatewayContext", "ServerFeature:NativePaymentGatewayV1" }
+                            .Any(required => !paymentCapabilities.Any(item => item?.ToString() == required))) return false;
+                }
+                if (byKey.Keys.Any(key => !allowedKeys.Contains(key))) return false;
                 var uploadFields = (package["DiyFields"] as JArray ?? new JArray()).Children<JObject>()
                     .Where(row => string.Equals(row.Value<string>("Name"), "CompatiblePlatformOldVersion", StringComparison.OrdinalIgnoreCase))
                     .ToArray();
@@ -1137,6 +1173,10 @@ namespace Microi.net
                     .TrimStart('v', 'V');
                 var aiCapabilities = package["PackageInfo"]?["RequiredPlatformCapabilities"] as JArray
                     ?? new JArray();
+                if (packageVersion >= new System.Version(7, 8, 2)
+                    && (!System.Version.TryParse((package["PackageInfo"]?["ServerMinVersion"]?.ToString() ?? string.Empty).TrimStart('v', 'V'), out var admissionMinimum)
+                        || admissionMinimum < new System.Version(9, 0, 2)
+                        || !aiCapabilities.Any(value => value?.ToString() == "ServerFeature:AiLocalMediaAdmissionManagedProtocolV1"))) return false;
                 return assistantCode.Contains("AI_DATA_ASSISTANT_SAFE_TENANT_HOOK_V1")
                     && assistantCode.Contains("platform-ai-custom-hook")
                     && accountCode.Contains("platform-ai-custom-hook")

@@ -6,11 +6,13 @@ import { normalizeOfficialApiEnginePolicies } from './official-api-engine-notice
 import { normalizeOfficialPackageExecutionLimits } from './resource-sync-core.mjs';
 import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
+import { configurePaymentMetadataPackage } from './configure-payment-channel-metadata-resource.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const baseRoot = path.join(root, '.resource-sync-base');
 const releaseTime = '2026-08-25 16:00:00';
 const localMediaRelease = officialPackageChangeLogDefinitions['app.microi.ai-engine.json'];
+const sysConfigRelease = officialPackageChangeLogDefinitions['app.microi.sys-config.json'];
 export const aiLocalMediaTableNames = Object.freeze(['mci_ai_gpu_slot', 'mci_ai_local_media_receipt']);
 
 export const aiSubscriptionTableNames = Object.freeze([
@@ -94,25 +96,31 @@ export const packageDefinitions = Object.freeze([
   Object.freeze({
     file: 'app.microi.sys-config.json',
     name: '系统设置',
-    version: 'v6.3.12',
+    version: 'v8.6.16',
+    serverMinVersion: '9.0.2',
     bootstrapUrl: 'https://file.microi.net/itdos/microi-store/packages/01kkdss2vvm84wx8rtrhfqpx9q/202608/app_microi_sys-config-v6_3_7-6f57fa6d6cef4e90.json',
     bootstrapSha256: '6f57fa6d6cef4e9026e34645ed14e055a6b12b16cad439f057138b1f021b02fd',
     bootstrapSize: 347390,
-    history: '2026-09-02 v6.3.12 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。',
-    changeLogTitle: 'WebOS iOS 拟物透明图标升级',
-    changeType: 'Optimize',
-    changeLogContent: '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。',
-    releaseTime: '2026-09-02 12:05:00',
+    history: `${sysConfigRelease.releaseTime.slice(0, 10)} ${sysConfigRelease.version} ${sysConfigRelease.content}`,
+    changeLogTitle: sysConfigRelease.title,
+    changeType: sysConfigRelease.changeType,
+    changeLogContent: sysConfigRelease.content,
+    releaseTime: sysConfigRelease.releaseTime,
     capabilities: [
       'ApiEngine:platform-tenant-system-settings@v1.0.0',
       'ApiEngine:platform-system-settings-custom-hook@v1.0.0',
       'V8.Method.RequireTenantSystemSettingsAdmin',
       'ServerField:sys_apiengine.ApiRoutes',
       'V8.Method.RunPlatformApiRuntime:TenantSystemSettings',
+      'ApiEngine:platform-payment-channel-metadata@v1.0.0',
+      'V8.Method.RunPlatformApiRuntime:PaymentChannelMetadata',
+      'V8.Method.RequirePaymentGatewayContext',
+      'ServerFeature:NativePaymentGatewayV1',
     ],
     engines: [
       { key: 'platform-tenant-system-settings', name: '租户系统设置管理', source: 'platform-tenant-system-settings.js', id: '019d2a01-9d63-7f91-8c02-000000000003', version: 'v1.0.0', enableLog: 1, allowAnonymous: 1 },
       { key: 'platform-system-settings-custom-hook', name: '系统设置个性化扩展', source: 'platform-system-settings-custom-hook.js', id: '019d2a01-9d63-7f91-8c02-000000000004', version: 'v1.0.0', enableLog: 1, stopHttp: 1, ownership: 'Tenant', upgradePolicy: 'CreateIfMissing' },
+      { key: 'platform-payment-channel-metadata', name: '支付通道安全元数据', source: 'platform-payment-channel-metadata.js', id: '019e2df0-9012-7a12-9802-000000000001', version: 'v1.0.0', enableLog: 0 },
     ],
   }),
   Object.freeze({
@@ -219,6 +227,7 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.GetLocalMediaTask',
       'V8.Method.RequireLocalMediaDispatchContext',
       'ServerFeature:AiLocalMediaDurableGpuSlotV1',
+      'ServerFeature:AiLocalMediaAdmissionManagedProtocolV1',
       'Table:mci_background_task',
       'ServerField:sys_osclients.AiLocalMediaRuntime',
       'ApiEngine:platform-ai-runtime@v1.1.5',
@@ -949,6 +958,10 @@ export function configurePackageModel(packageModel, definition) {
     }
   }
   for (const engine of definition.engines) configureEngine(packageModel, engine);
+  if (definition.file === 'app.microi.sys-config.json') {
+    Object.assign(packageModel, configurePaymentMetadataPackage(packageModel,
+      normalizeSource(fs.readFileSync(path.join(root, 'platform-payment-channel-metadata.js'), 'utf8'))));
+  }
   if (definition.file === 'app.microi.ai-engine.json') {
     configureAiDataAssistant(packageModel);
     configureAiRuntimeSchemas(packageModel);

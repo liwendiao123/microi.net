@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { validatePaymentMetadataContract } from './configure-payment-channel-metadata-resource.mjs';
 import {
   advanceOfficialPackageVersion,
   canonicalizeResource,
@@ -236,7 +237,7 @@ function validateReleaseCandidate(name, content) {
       },
       'app.microi.sys-config.json': {
         minimumVersion: 6_004_005,
-        exactKeys: ['platform-tenant-system-settings', 'platform-system-settings-custom-hook', 'platform-hdfs-upload', 'platform-hdfs-upload-hook'],
+        exactKeys: ['platform-tenant-system-settings', 'platform-system-settings-custom-hook', 'platform-hdfs-upload', 'platform-hdfs-upload-hook', ...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : [])],
         tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook'],
       },
       'app.microi.message-notification.json': {
@@ -274,6 +275,11 @@ function validateReleaseCandidate(name, content) {
         }
       }
       if (name === 'app.microi.ai-engine.json') {
+        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 7_008_002
+          && (semanticNumber(packageModel?.PackageInfo?.ServerMinVersion) < 9_000_002
+            || !packageModel.PackageInfo.RequiredPlatformCapabilities?.includes('ServerFeature:AiLocalMediaAdmissionManagedProtocolV1'))) {
+          throw new Error(`${name} 缺少9.0.2本机媒体可信准入宿主依赖。`);
+        }
         const dataAssistantCode = String(packageEngineMap.get('mci_ai_data_assistant')?.ApiV8Code || '');
         const accountCode = String(packageEngineMap.get('platform-ai-account')?.ApiV8Code || '');
         const runtimeCode = String(packageEngineMap.get('platform-ai-runtime')?.ApiV8Code || '');

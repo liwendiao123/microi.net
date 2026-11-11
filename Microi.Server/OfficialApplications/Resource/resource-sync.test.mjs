@@ -1417,9 +1417,18 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
       else assert.fail(`${key} 缺少受支持的资源策略`);
     }
   }
-  assert.equal(seenKeys.size, 179);
+  assert.equal(seenKeys.size, 180);
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount, 167);
+  assert.equal(managedCount, 168);
+  // 新支付桥只增加一个设置包Managed资源；数量变化与固定身份、路由、权限和日志边界一起验证。
+  const payment = publishedEngines.get('platform-payment-channel-metadata');
+  assert.equal(payment.packageName, 'app.microi.sys-config.json');
+  assert.deepEqual(payment.policy, {Ownership:'Platform', UpgradePolicy:'Managed'});
+  assert.equal(payment.engine.Id, '019e2df0-9012-7a12-9802-000000000001');
+  assert.equal(payment.engine.Version, 'v1.0.0');
+  assert.equal(payment.engine.ApiAddress, '/apiengine/platform-payment-channel-metadata');
+  assert.equal(payment.engine.RequestType, 'Post');
+  for (const field of ['AllowAnonymous','EnableLog','LogParam','LogResult','StopHttp']) assert.equal(payment.engine[field], 0);
   const directoryBatch = publishedEngines.get('platform-directory-batch-delete');
   assert.equal(directoryBatch.packageName, 'app.microi.sys_user.json');
   assert.deepEqual(directoryBatch.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });

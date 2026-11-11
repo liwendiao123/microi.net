@@ -7,6 +7,8 @@ description: Microi V8 安全指南。用于审查 DiyToken 与权限、可逆�
 
 # Microi V8 安全最佳实践
 
+支付接入先读[原生支付与业务事务边界](references/payment-gateway.md)：9.0.2专用原始协议、元数据MCP与秘密入口分离，不向V8传商户材料。
+
 你正在开发 Microi 吾码平台的 V8 引擎代码，必须遵守以下安全规范。
 
 登录与安全开关只能读取已启用且未删除的 `sys_config`；开关写入后须回读匿名能力和实际登录界面，避免历史停用/软删除行造成数据库与运行状态不一致。
@@ -125,7 +127,7 @@ Secret 只通过租户管理员专用端点写入租户绑定的认证密文。�
 - 多节点保存连接使用按 `OsClient + DbKey` 隔离的分布式锁，并由数据库唯一索引兜底；同步数据和附件仍必须使用业务幂等键，锁不能替代唯一约束、状态机或 inbox/outbox。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-security-001 sha256=51070dc1148f49c796dd605045b7fcb5970290638cf85e844c17d81962afa7aa -->
+<!-- microi-progressive:chunk id=v8-security-001 sha256=516232642128c348947bdd7fcaa359d69e75757eba9a03aa991a49815e48cede -->
 ## 0.5 接口引擎配置安全
 
 代码以外，接口本身的配置项也是安全防线（详见 `v8-api-config/SKILL.md`）：
@@ -136,10 +138,10 @@ Secret 只通过租户管理员专用端点写入租户绑定的认证密文。�
 | `StopHttp = true` | 内部接口（核心扣款、内部计算）防止外部直接 HTTP 调用 |
 | `LockKey = ...` | 写操作类接口（对账、补单）防止并发执行 |
 | `RateLimit = 60/m` | 公开接口（验证码、登录）防爬虫 |
-| `LogParam = true` | 支付/审计类接口记录请求 |
+| `LogParam = true` | 仅经审查的无秘密业务参数；原生支付与秘密配置关闭参数/结果日志 |
 | `ResponseType = HTTP` | 标准协议需要状态码、重定向、XML/纯文本或特定响应头 |
 
-`ResponseType=HTTP` 不是任意响应头旁路。普通 V8 只能返回安全白名单头，`Location` 经过站内/HTTPS 校验；Host、Content-Length、逐跳头始终禁止。`Set-Cookie` 等高风险头只接受平台可信原子的进程内签名结果，V8 不能获得或伪造签名密钥。需要协议编解码、签名验签或密钥隔离时，公开地址仍由 Managed 接口引擎拥有，C# 只实现精确 Key 可调用的最小 `V8.Method` 原子，禁止恢复业务 Controller。
+`ResponseType=HTTP` 不是任意响应头旁路。普通 V8 只能返回安全白名单头，`Location` 经过站内/HTTPS 校验；Host、Content-Length、逐跳头始终禁止。`Set-Cookie` 等高风险头只接受平台可信原子的进程内签名结果，V8 不能获得或伪造签名密钥。通常公开协议由Managed引擎与精确Key的最小原子承担；原始字节/重复头与独立事务寿命无法由V8保真的支付协议按上述专用契约使用薄Controller，禁止扩大为普通业务Controller。
 
 `ApiAddress` 使用 `{OsClient}`、`{ConnectionKey}` 路径模板时，模板值是权威值并覆盖同名 Query/Form/JSON 参数；多模板歧义必须失败关闭，防止跨租户或跨连接参数混淆。
 

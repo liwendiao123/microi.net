@@ -456,6 +456,36 @@ function validateV8FirstPackage(name, packageModel) {
         throw new Error("升级资源[" + name + "]缺少完整旧版上传兼容契约");
       }
     }
+    // 原设置包继续走原闭包；支付元数据是版本化的新能力，任何局部声明都必须成套满足，不能冒充旧包。
+    var paymentMetadataKey = "platform-payment-channel-metadata";
+    var paymentMetadata = findEngine(packageModel, paymentMetadataKey);
+    var paymentCapabilities = asArray(info.RequiredPlatformCapabilities);
+    var declaresPaymentMetadata = compareVersions(info.Version, "v8.6.16") >= 0 || !!paymentMetadata;
+    for (var paymentCapabilityIndex = 0; paymentCapabilityIndex < paymentCapabilities.length; paymentCapabilityIndex++) {
+      if (/PaymentChannelMetadata|NativePaymentGateway/.test(text(paymentCapabilities[paymentCapabilityIndex]))) declaresPaymentMetadata = true;
+    }
+    if (declaresPaymentMetadata) {
+      settingsKeys.push(paymentMetadataKey);
+      var paymentPolicy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[paymentMetadataKey];
+      var paymentCode = text(paymentMetadata && paymentMetadata.ApiV8Code);
+      var paymentRequired = ["ApiEngine:platform-payment-channel-metadata@v1.0.0", "V8.Method.RunPlatformApiRuntime:PaymentChannelMetadata", "V8.Method.RequirePaymentGatewayContext", "ServerFeature:NativePaymentGatewayV1"];
+      if (text(info.AppId) !== "app.microi.sys-config" || compareVersions(info.Version, "v8.6.16") < 0
+          || !/^v?\d+\.\d+\.\d+$/i.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion, "9.0.2") < 0
+          || !paymentMetadata || text(paymentMetadata.Id) !== "019e2df0-9012-7a12-9802-000000000001"
+          || text(paymentMetadata.Version) !== "v1.0.0" || text(paymentMetadata.ApiAddress) !== "/apiengine/" + paymentMetadataKey
+          || text(paymentMetadata.ApiRoutes) !== "" || text(paymentMetadata.RequestType).toUpperCase() !== "POST"
+          || Number(paymentMetadata.IsEnable) !== 1 || Number(paymentMetadata.IsDeleted) !== 0
+          || Number(paymentMetadata.AllowAnonymous) !== 0 || Number(paymentMetadata.StopHttp) !== 0
+          || Number(paymentMetadata.EnableLog) !== 0 || Number(paymentMetadata.LogParam) !== 0 || Number(paymentMetadata.LogResult) !== 0
+          || text(paymentMetadata.ApiRole) !== "[]" || !paymentPolicy || paymentPolicy.Ownership !== "Platform" || paymentPolicy.UpgradePolicy !== "Managed"
+          || paymentCode.indexOf("/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1") !== 0 || paymentCode.indexOf("Version: v1.0.0") < 0
+          || paymentCode.indexOf("MetadataFieldsOnly") < 0 || paymentCode.indexOf("RuntimeKey: 'PaymentChannelMetadata'") < 0) {
+        throw new Error("升级资源[" + name + "]缺少完整版本化支付元数据契约");
+      }
+      for (var paymentRequiredIndex = 0; paymentRequiredIndex < paymentRequired.length; paymentRequiredIndex++) {
+        if (paymentCapabilities.indexOf(paymentRequired[paymentRequiredIndex]) < 0) throw new Error("升级资源[" + name + "]缺少支付宿主能力声明");
+      }
+    }
     assertExactEngineKeys(packageModel, settingsKeys, name);
   }
   if (name === "app.microi.message-notification.json") {
@@ -503,6 +533,11 @@ function validateV8FirstPackage(name, packageModel) {
     }
   }
   if (name === "app.microi.ai-engine.json") {
+    if (compareVersions(info.Version, "v7.8.2") >= 0
+        && (!/^v?\d+\.\d+\.\d+$/i.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion, "9.0.2") < 0
+          || asArray(info.RequiredPlatformCapabilities).indexOf("ServerFeature:AiLocalMediaAdmissionManagedProtocolV1") < 0)) {
+      throw new Error("升级资源[" + name + "]缺少9.0.2本机媒体可信准入宿主依赖");
+    }
     assertExactEngineKeys(packageModel, [
       "mci_ai_data_assistant", "platform-ai-account", "platform-ai-runtime",
       "platform-ai-custom-hook"

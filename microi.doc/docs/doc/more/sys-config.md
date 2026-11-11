@@ -251,11 +251,46 @@ AI 接入畅捷通等第三方服务时，应先使用 `microi_manage_server_pri
 
 - `platform-tenant-system-settings` 是 Managed 核心，只编排管理员列表、删除和非 Secret 保存；
 - `platform-system-settings-custom-hook` 是 CreateIfMissing 租户扩展，默认直接返回 `{ Code: 1 }`，官方升级不覆盖；
+- `platform-hdfs-upload` 与 `platform-hdfs-upload-hook` 分别交付受控上传和旧版上传兼容扩展；
+- v8.6.16新增`platform-payment-channel-metadata` v1.0.0，固定Managed身份、POST、非匿名、参数与结果日志关闭，仅保存无秘密支付元数据；
 - Hook 只接收阶段、设置 Id、ConfigKey 和结果数量，不接收 `ConfigValue`、`SecretCipher` 或 Secret 原文。
 
 安装、更新或重新安装“系统设置”会恢复 Managed 核心源码，因此租户逻辑必须写入 Hook。旧 `/api/TenantSystemSettings/List`、`Delete` 与非 Secret `Save` 只保留兼容转发。Secret/Sensitive Key 保存仍由可信 C# 立即转换为租户绑定认证密文；`GetRevealChallenge + Reveal` 仍要求超级管理员的普通 DiyToken 会话和一次性 Passkey/TOTP/严格人脸票据。访问密钥、匿名 V8、普通 FormEngine HTTP 和租户 Hook 都不能获得通用加解密或 Reveal 能力。
 
-基础 SaaS 空库包仍可携带新租户初始化所需的表、字段和默认模板，但上述两个接口引擎只允许“系统设置”包拥有；SaaS 与应用商城包不得复制同 Key Managed 资源，避免多个官方包相互覆盖。
+基础SaaS空库包可携带初始化表、字段和默认模板，但上述五个引擎只由“系统设置”包拥有；SaaS与应用商城包不复制同Key资源。新支付桥要求后端9.0.2，旧v8.6.15设置包继续沿用原四引擎闭包。
+
+## 原生支付通道与业务积分
+
+后端9.0.2及“系统设置”v8.6.16支持微信直连Native/H5、支付宝国内电脑/手机网站支付协议。先升级全部API节点，再安装责任应用与租户业务适配。商户尚未开通可保存禁用配置；配置存在、源码编译或离线测试不代表真实收款已经验收。
+
+### 配置、秘密与版本
+
+平台管理员通过专用HTTPS配置窗口录入商户号、应用、产品、回调根地址及密钥材料。支付配置由当前租户`mci_system_setting`的`PaymentGateway.*`统一版本化托管，秘密采用绑定真实租户与配置键的认证加密；每次保存新revision并以ExpectedVersion保护头记录。它是支付协议专属存储，普通公开系统配置仍按上文双表归属规则维护。
+
+MCP `microi_manage_payment_channel`只执行Inspect或SaveMetadata，不接受私钥、APIv3密钥和验签材料。先Inspect读取Version，再以`SAVE_PAYMENT_METADATA:<channelKey>:<expectedVersion>`确认元数据保存；未知结果先Inspect回读，不盲重试。秘密只由专用HTTPS窗口录入，不经V8、MCP、普通表单或URL。通用Secret工具不能改删或揭示PaymentGateway历史；界面仅回HasSecret、Ready、版本和指纹。
+
+### 固定协议入口
+
+| 方法与地址 | 作用 |
+| --- | --- |
+| GET `/api/payment/admin/channels/{channelKey}` | 当前有效平台管理员读取安全配置状态 |
+| POST `/api/payment/admin/channels/{channelKey}` | HTTPS管理员加密保存；不回显秘密 |
+| GET `/api/payment/channels/{channelKey}/availability` | 登录用户读取安全可用状态与产品 |
+| POST `/api/payment/orders/{businessId}/create` | 当前用户恢复/创建原业务订单的支付入口；不接受金额、积分或付款状态 |
+| POST `/api/payment/orders/{businessId}/query` | 查询本人原单；验签后进入同一入账流程 |
+| POST `/api/payment/{tenant}/{channelKey}/{revision}/notify` | 机构原始回调；持久提交后才微信204或支付宝纯文本success |
+
+配置与用户操作拒绝AccessKey会话。回调可匿名传输，但必须先验证原始字节、重复头、签名、机构身份和冻结订单。原生薄Controller只负责V8不能保真的原始协议与独立事务寿命，不新建客户专属API工程，不把普通业务搬入Controller。安装网关不会自动开放公开网站登录或付费入口。
+
+### 业务适配与幂等
+
+可信通道配置固定唯一业务引擎，要求启用、`StopHttp=1`。首行调用无参数`V8.Method.RequirePaymentGatewayContext()`并确认Code=1；宿主按真实租户、精确引擎建立并一次消费证明，JSON中的Paid、Amount、CurrentUser或`_TrustedServerInvocation`不能建立付款信任。
+
+流程为Prepare事务冻结订单/产品/通道/revision/商户/App/金额/积分 → 结束事务 → 机构网络请求 → 独立Record/Apply事务。网络不持订单或钱包锁；查单与回调共用Apply。订单、钱包、账本、交易证据及outbox须在同一真实SQL事务提交，inbox/trade/ledger业务键有永久物理唯一约束；软删除不能重开幂等键。首期只适配MySQL家族，其它Provider明确拒绝，入账前核验真实索引。
+
+停用新订单仍保留旧单查询和回调。未知结果保留原单先查单，不换订单号重充，不把未验签404当成机构未创建。需要人工核对时进入ReconciliationHold；调查说明“已处理”不代表补积分或退款。退款、服务商、JSAPI、小程序和支付宝证书模式不在首期已实现范围。
+
+原生秘密入口只读取有界JSON，无秘密`[FromBody]` DTO，解析失败不泄露正文。审计仅保留通道、版本与指纹；C# SQL密文和支付入口使用`AddSensitiveInParameter`保护普通及慢SQL日志。离线密码学、真实MySQL原子性、应用安装、原菜单/手机界面和真实商户支付分别验收，成功回跳或扫码不能代替入账证据。
 
 ## 系统全局函数
 

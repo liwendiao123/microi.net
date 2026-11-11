@@ -30,8 +30,10 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 - 每个移动端页面都必须处理安全区、加载状态、按下反馈和底部操作。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-ui-001 sha256=cda04dc6f6e7b164ca2de2a7f7aeec711d629bf82a546849dc56b09bdb3aa64a -->
+<!-- microi-progressive:chunk id=microi-ui-001 sha256=881ad77d07f02a6887d3814d3489c88ec313765bc1f2be7beb0877febe18180d -->
 ## 内置设计模式
+
+支付页面遵守[产品流程配方](../ui-design/references/product-flow-recipes.md#结算与支付)：未知结果保留原单核实；秘密只在内存输入、不回填，二维码本地生成；宿主隐藏和卸载停止轮询。
 
 当需求只说“主流、高级、好看”时，先为页面确定一种主模式，再开始选组件和写样式：
 

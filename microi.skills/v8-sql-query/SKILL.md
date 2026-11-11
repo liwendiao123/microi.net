@@ -108,6 +108,8 @@ V8.FormEngine.GetTableData('Table', { _Where: objectWhere });
 
 ## 次选：V8.Db.FromSql（仅 SQL 字符串 + AddInParameter）
 
+支付商户材料不得进入可编辑V8/SQL。原生支付C#的密文和支付入口使用ORM `AddSensitiveInParameter`同时保护普通/慢SQL日志；业务永久幂等键不含IsDeleted，真实唯一索引是入账前提，详见[支付边界](../v8-security/references/payment-gateway.md)。
+
 > **⚠️ FormEngine 优先原则：** 增删改操作（INSERT / UPDATE / DELETE）必须**优先**使用 `V8.FormEngine.AddFormData` / `UptFormData` / `UptFormDataByWhere` / `DelFormData` 等方法。只有多表 JOIN、复杂子查询、GROUP BY 聚合等 FormEngine 无法表达的场景，或下文明确要求保留业务修改时间的原子计数，才使用参数化 SQL。
 
 > **⚠️ FromSql 调用规则：** `V8.Db.FromSql` 在 V8 中只传 SQL 字符串，不要把动态值作为第二个或后续参数传给 `FromSql`。动态值必须用链式 `.AddInParameter('@p0', value)` 绑定；否则会生成平台不支持的调用签名。

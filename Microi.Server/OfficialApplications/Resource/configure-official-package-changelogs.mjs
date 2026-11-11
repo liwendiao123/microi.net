@@ -19,28 +19,28 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.10",
-  "title": "菜单身份恢复运维能力声明",
+  "version": "v8.4.11",
+  "title": "菜单恢复的虚拟引用证明与安全诊断",
   "changeType": "Feature",
-  "content": "声明后端9.0.1新增的正式MCP菜单恢复能力：管理员先Inspect固定菜单及重复项、权限和引用摘要，再凭ExpectedHash在同一事务恢复软删除原菜单身份；只允许显式重复入口及其管理员链接退役，保留原菜单权限与历史。该可选运维功能需要9.0.1，不提高普通模块配置的全包最低版本，不自动恢复菜单或修改业务数据。",
+  "content": "可选后端9.0.2菜单恢复支持对缺少实体的固定个人设置报表证明存储映射，将完整报表定义与当前两个正式接口源码绑定同一摘要；未知虚拟引用拒绝恢复。失败返回安全诊断ID并记录阶段，不泄露SQL、配置或凭据。保留Inspect与ExpectedHash事务恢复原身份流程；普通模块功能不提高全包最低版本，不自动恢复菜单或修改业务数据。",
   "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.9.11",
+  "version": "v8.9.12",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "保留已接管微服务菜单的稳定身份",
+  "title": "导入前保留微服务菜单身份与最低版本元数据",
   "changeType": "Fix",
-  "content": "导入器v3.1.5区分已绑定同一微服务页面的旧路由别名与尚未迁移的历史入口；升级和重复安装保留原菜单Id、URL、层级和角色权限，仅按显式Retire声明退役未接管壳。修复SaaS消息通知已迁移菜单每次升级被软删除并重建的问题，不自动恢复历史软删除菜单、不修改租户业务数据。",
+  "content": "导入器v3.1.6在插入菜单前解析唯一已绑定微服务页面的原Id与URL，避免唯一路由冲突，并保留层级、排序和权限；多个候选或读取不完整时拒绝。官方资源控制接口v1.4.7同步发布包最低服务端与客户端版本，避免商城行显示旧值；保留存量升级与重复安装兼容，不自动恢复软删除菜单。",
   "releaseTime": "2026-11-11 18:48:29"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.22",
-  "serverMinVersion": "9.0.1",
+  "version": "v8.8.23",
+  "serverMinVersion": "9.0.2",
   "clientMinVersion": "8.5.13",
-  "title": "本机媒体配置的写入事件安全前提",
+  "title": "租户配置局部更新的事务后重载",
   "changeType": "Fix",
-  "content": "本机媒体运行配置最低后端提升为9.0.1，要求可信服务端写入事件不受客户端禁用提示影响，避免任务归属和准入检查被绕过。保留AiLocalMediaRuntime字段、默认空与关闭、主租户配置归属及原物理闭包，不复制客户Endpoint、GPU、批准图、凭据或启用状态。",
+  "content": "sys_osclients提交后事件按可信行Id在当前事务回读完整OsClient，支持只提交Id与本机媒体运行字段等合法局部更新；缺行、身份冲突或无事务拒绝重载。最低后端9.0.2，保持事务提交后重载、服务端事件安全与默认空关闭；不携带客户Endpoint、GPU、批准图、凭据或启用状态。",
   "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.sso.json": Object.freeze({
@@ -59,11 +59,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-07 22:42:00"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.15",
-  "title": "玻璃材质、账号目录与导航体验完善",
+  "version": "v8.6.16",
+  "serverMinVersion": "9.0.2",
+  "title": "支付通道无秘密元数据与安全协议入口",
   "changeType": "Feature",
-  "content": "新增独立界面材质设置，支持实色、普通玻璃、磨砂玻璃和液态玻璃；与显示模式及主题色组合，个人空值继续继承租户默认。",
-  "releaseTime": "2026-11-06 10:00:00"
+  "content": "新增固定身份的Managed支付通道元数据接口，仅当前租户有效平台管理员可读取或按ExpectedVersion更新非秘密配置；拒绝未知字段与商户私钥。商户秘密、原始回调验签及支付幂等由后端9.0.2专用协议承担，应用包不包含商户值或业务数据；保留既有系统设置、外观与上传兼容能力。",
+  "releaseTime": "2026-11-11 20:30:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.6",
@@ -73,11 +74,11 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-09 19:25:24"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v7.8.1",
-  "serverMinVersion": "9.0.1",
-  "title": "本机媒体任务的写入事件安全前提",
+  "version": "v7.8.2",
+  "serverMinVersion": "9.0.2",
+  "title": "本机媒体准入的可信宿主协议上下文",
   "changeType": "Fix",
-  "content": "本机媒体任务最低后端提升为9.0.1，要求客户端不能禁用可信服务端写入事件，保证业务任务归属、准入和积分预留检查始终执行。保留两张原生协调表、只读字段、唯一索引、三项Managed动作和原有AI功能；默认关闭，不携带客户配置、批准图、模型或业务执行数据。",
+  "content": "本机媒体任务最低后端9.0.2，后台Runner对固定准入Hook建立精确Managed宿主协议上下文，使StopHttp业务接口可由可信任务进入；继续独立校验任务归属、业务指纹与fence，不接受客户端伪造证明。保留两张协调表、唯一GPU队列、积分预留与原有AI功能；默认关闭，不包含客户配置、模型或执行数据。",
   "releaseTime": "2026-11-11 18:52:00"
 }),
   "app.microi.sys-log.json": Object.freeze({

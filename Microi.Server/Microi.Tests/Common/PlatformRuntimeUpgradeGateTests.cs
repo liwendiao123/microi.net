@@ -725,6 +725,70 @@ public class PlatformRuntimeUpgradeGateTests
     }
 
     [Fact]
+    public void PaymentMetadataPackageGate_PreservesOldPackageAndRequiresCompleteNewContract()
+    {
+        var validate = GetPrivateStaticMethod("HasPackagedV8FirstApplicationRuntime");
+        const string name = "app.microi.sys-config.json", key = "platform-payment-channel-metadata";
+        var current = JObject.Parse(LoadOfficialResources()[name]);
+        bool Accepts(JObject candidate) => Assert.IsType<bool>(validate.Invoke(null, new object[] { name, candidate }));
+        Assert.True(Accepts(current));
+        var old = (JObject)current.DeepClone();
+        old["SysApiEngines"]!.First(e => e["ApiEngineKey"]?.ToString() == key).Remove();
+        ((JObject)old["ResourcePolicies"]!["ApiEngines"]!).Property(key)!.Remove();
+        old["PackageInfo"]!["Version"] = "v8.6.15";
+        old["PackageInfo"]!["ServerMinVersion"] = "8.7.12";
+        old["PackageInfo"]!["RequiredPlatformCapabilities"] = new JArray(current["PackageInfo"]!["RequiredPlatformCapabilities"]!.Where(x =>
+            !x.ToString().Contains("PaymentChannelMetadata") && !x.ToString().Contains("PaymentGateway")));
+        Assert.True(Accepts(old));
+        var cases = new List<Action<JObject>>
+        {
+            model => model["PackageInfo"]!["AppId"] = "app.other",
+            model => model["PackageInfo"]!["Version"] = "v8.6.15",
+            model => model["PackageInfo"]!["ServerMinVersion"] = "9.0.1",
+            model => ((JObject)model["PackageInfo"]!).Property("ServerMinVersion")!.Remove(),
+            model => model["ResourcePolicies"]!["ApiEngines"]![key]!["Ownership"] = "Tenant",
+            model => model["ResourcePolicies"]!["ApiEngines"]![key]!["UpgradePolicy"] = "CreateIfMissing",
+            model => ((JArray)model["SysApiEngines"]!).Add(model["SysApiEngines"]!.First(e => e["ApiEngineKey"]?.ToString() == key).DeepClone()),
+            model => model["SysApiEngines"]!.First(e => e["ApiEngineKey"]?.ToString() == key).Remove(),
+            model => {
+                var extra = (JObject)model["SysApiEngines"]!.First(e => e["ApiEngineKey"]?.ToString() == key).DeepClone();
+                extra["ApiEngineKey"] = "unexpected-payment-bridge"; extra["Id"] = "other";
+                ((JArray)model["SysApiEngines"]!).Add(extra);
+                model["ResourcePolicies"]!["ApiEngines"]!["unexpected-payment-bridge"] = new JObject { ["Ownership"] = "Platform", ["UpgradePolicy"] = "Managed" };
+            }
+        };
+        foreach (var pair in new Dictionary<string, JToken>
+        {
+            ["Id"] = "other", ["Version"] = "v1.0.1", ["ApiAddress"] = "/other", ["ApiRoutes"] = "/extra",
+            ["RequestType"] = "Get", ["IsEnable"] = 0, ["IsDeleted"] = 1, ["AllowAnonymous"] = 1,
+            ["StopHttp"] = 1, ["EnableLog"] = 1, ["LogParam"] = 1, ["LogResult"] = 1,
+            ["ApiRole"] = "[\"role\"]", ["ApiV8Code"] = "return {Code:1};"
+        }) cases.Add(model => model["SysApiEngines"]!.First(e => e["ApiEngineKey"]?.ToString() == key)[pair.Key] = pair.Value.DeepClone());
+        foreach (var capability in new[] { "ApiEngine:platform-payment-channel-metadata@v1.0.0", "V8.Method.RunPlatformApiRuntime:PaymentChannelMetadata",
+            "V8.Method.RequirePaymentGatewayContext", "ServerFeature:NativePaymentGatewayV1" })
+            cases.Add(model => model["PackageInfo"]!["RequiredPlatformCapabilities"] = new JArray(model["PackageInfo"]!["RequiredPlatformCapabilities"]!.Where(x => x.ToString() != capability)));
+        foreach (var mutate in cases) { var broken = (JObject)current.DeepClone(); mutate(broken); Assert.False(Accepts(broken)); }
+    }
+
+    [Fact]
+    public void AiAdmissionPackageGate_RequiresNative902ForTheNewReleaseOnly()
+    {
+        var validate = GetPrivateStaticMethod("HasPackagedV8FirstApplicationRuntime");
+        const string name = "app.microi.ai-engine.json", capability = "ServerFeature:AiLocalMediaAdmissionManagedProtocolV1";
+        var current = JObject.Parse(LoadOfficialResources()[name]);
+        bool Accepts(JObject model) => Assert.IsType<bool>(validate.Invoke(null, new object[] { name, model }));
+        Assert.True(Accepts(current));
+        var missing = (JObject)current.DeepClone();
+        missing["PackageInfo"]!["RequiredPlatformCapabilities"] = new JArray(missing["PackageInfo"]!["RequiredPlatformCapabilities"]!.Where(value => value.ToString() != capability));
+        Assert.False(Accepts(missing));
+        missing["PackageInfo"]!["Version"] = "v7.8.1";
+        missing["PackageInfo"]!["ServerMinVersion"] = "9.0.1";
+        Assert.True(Accepts(missing));
+        var oldBackend = (JObject)current.DeepClone(); oldBackend["PackageInfo"]!["ServerMinVersion"] = "9.0.1";
+        Assert.False(Accepts(oldBackend));
+    }
+
+    [Fact]
     public void V8FirstApplicationGate_AllowsNewManagedEngineAndRejectsUnownedExtension()
     {
         var validate = GetPrivateStaticMethod("HasPackagedV8FirstApplicationRuntime");
