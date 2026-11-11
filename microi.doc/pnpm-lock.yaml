@@ -31,6 +31,9 @@ devDependencies:
   '@types/three':
     specifier: ^0.183.1
     version: 0.183.1
+  '@vue/compiler-sfc':
+    specifier: 3.5.26
+    version: 3.5.26
   markdown-it-custom-attrs:
     specifier: ^1.0.2
     version: 1.0.2
