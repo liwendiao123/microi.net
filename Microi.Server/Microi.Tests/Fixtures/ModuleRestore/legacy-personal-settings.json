@@ -1,0 +1,10 @@
+[
+  {
+    "ApiEngineKey": "get-personal-setting",
+    "ApiV8Code": "V8.Result = V8.FormEngine.GetFormData('sys_user', {\n  Id : V8.Param.Id,\n  _SelectFields: [ \"Id\", \"Account\", \"Name\", \"Lang\" ]\n});"
+  },
+  {
+    "ApiEngineKey": "upt-personal-setting",
+    "ApiV8Code": "var uptModel = {};\nvar canUptField = ['Lang', 'DesktopType', 'DesktopBg', 'PageHistory'];\ncanUptField.forEach(item => {\n  if(V8.Param[item]){\n    uptModel[item] = V8.Param[item];\n    V8.CurrentUser[item] = V8.Param[item];\n  }\n})\nvar dataAppend = {};\n//如果是随机一个皮肤\nif(V8.Param.DesktopBg == 'Random'){\n  //后期会让V8.FormEngine也支持传入【ORDER BY RAND() 】\n  var currentBg = V8.Param._DesktopBg || V8.CurrentUser.DesktopBg || V8.SysConfig.DesktopBgImg;\n  var bizhiResult = V8.Db.FromSql(`SELECT ImgUrl FROM diy_wallpaper where IsDeleted=0 AND ImgUrl <> '${currentBg}' ORDER BY RAND() LIMIT 1`).ToScalar();\n  dataAppend['DesktopBg'] = bizhiResult;\n  if(bizhiResult){\n    uptModel['DesktopBg'] = bizhiResult;\n    V8.CurrentUser['DesktopBg'] = bizhiResult;\n  }\n}\nvar uptResult = { Code : 1};\nif(V8.CurrentUser.Account != 'demo'){\n  // var uptResult = V8.FormEngine.UptFormData('sys_user', {\n  //   ...uptModel,\n  //   Id : V8.CurrentUser.Id\n  // });\n}\n//刷新缓存\nV8.Method.RefreshLoginUser(V8.CurrentUser.Id, V8.OsClient);\nuptResult.Data = V8.CurrentUser;\nif(!uptResult.DataAppend){\n  uptResult.DataAppend = dataAppend;\n}else{\n  uptResult.DataAppend = {...uptResult.DataAppend,...dataAppend};\n}\nV8.Result = uptResult;"
+  }
+]

@@ -1404,7 +1404,7 @@ namespace Microi.net
                             BackgroundTaskStore.RetryOrFail(
                                 item,
                                 new InvalidOperationException(result["Msg"]?.ToString() ?? "接口引擎返回失败。"),
-                                false);
+                                false, result);
                         }
                         else
                         {

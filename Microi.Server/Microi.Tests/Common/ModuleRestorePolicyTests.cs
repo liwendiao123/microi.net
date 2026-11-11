@@ -1,6 +1,8 @@
 using Microi.net;
 using Microi.net.Api;
 using Newtonsoft.Json.Linq;
+using Dos.ORM;
+using System.Data;
 
 namespace Microi.Tests.Common;
 
@@ -67,5 +69,53 @@ public sealed class ModuleRestorePolicyTests
         var auth=new McpRoleAuthorization();auth.Grants.Add(new McpRoleGrant{RoleId="developer",Policy=new(){Enabled=true,Scope="Full",CanWrite=true,CanDelete=true}});
         Assert.False(McpRoleRequestAuthorization.CanEnter(auth,"RestoreModule",V8McpScope.Admin));
         Assert.Equal(V8McpScope.Admin,McpRoleActionCatalog.Scopes["RestoreModule"]);
+    }
+
+    private static (JObject Definition, JArray Engines) VirtualSettings()
+    {
+        var engines = JArray.Parse(File.ReadAllText(Path.Combine(TestProjectPaths.ServerRoot(), "Microi.Tests", "Fixtures", "ModuleRestore", "legacy-personal-settings.json")));
+        foreach (var engine in engines.OfType<JObject>())
+        { engine["Id"] = engine["ApiEngineKey"]!.Value<string>(); engine["ApiAddress"] = "/apiengine/" + engine["ApiEngineKey"]; engine["IsEnable"] = 1; engine["IsDeleted"] = 0; }
+        return (new JObject { ["Name"] = "rpt_user_setting", ["ReportId"] = "legacy-report", ["ApiReplace"] = "{\"Insert\":\"\",\"Update\":\"/apiengine/upt-personal-setting\",\"Delete\":\"\",\"Select\":\"/apiengine/get-personal-setting\"}" }, engines);
+    }
+    [Fact] public void KnownVirtualReportRequiresTheActualBoundAndAuditedLegacyEngines()
+    {
+        var proof = VirtualSettings(); Assert.True(V8McpLogic.IsKnownVirtualPersonalSettings(proof.Definition, proof.Engines));
+        foreach (var mutate in new Action<JObject, JArray>[] {
+            (d,e)=>d["DataBaseId"]="external", (d,e)=>d["ApiReplace"]="{\"Select\":\"/arbitrary\"}",
+            (d,e)=>e[0]!["ApiAddress"]="/other", (d,e)=>e[0]!["ApiV8Code"]="return V8.Db.FromSql('SELECT * FROM unknown').ToArray();",
+            (d,e)=>e[0]!["IsEnable"]=0, (d,e)=>e[0]!["StopHttp"]=1, (d,e)=>e[0]!["ApiRoutes"]="/shadow",
+            (d,e)=>e.Add(e[0]!.DeepClone()), (d,e)=>d["ReportId"]="" })
+        { var changed=VirtualSettings();mutate(changed.Definition,changed.Engines);Assert.False(V8McpLogic.IsKnownVirtualPersonalSettings(changed.Definition,changed.Engines)); }
+        foreach(var e in proof.Engines.OfType<JObject>())e["ApiV8Code"]="\uFEFF"+e["ApiV8Code"]!.Value<string>()!.Replace("\n","\r\n")+"\r\n";
+        Assert.True(V8McpLogic.IsKnownVirtualPersonalSettings(proof.Definition,proof.Engines));
+    }
+    [Fact] public void VirtualReportDefinitionAndCurrentEngineRouteAreBoundIntoTheRestoreHash()
+    {
+        var proof=VirtualSettings(); var snapshot=Snapshot();
+        snapshot["VirtualReferenceMappings"]=new JArray(new JObject{["Definition"]=proof.Definition,["Engines"]=proof.Engines,["PhysicalSource"]="sys_user"});
+        var original=V8McpLogic.ModuleRestoreHash(snapshot);
+        snapshot["VirtualReferenceMappings"]![0]!["Engines"]![0]!["ApiRoutes"]="/new";
+        Assert.NotEqual(original,V8McpLogic.ModuleRestoreHash(snapshot));
+    }
+    [Fact] public void RealOrmDynamicMaterializationPreservesNullableMetadataTypes()
+    {
+        var table=new DataTable();table.Columns.Add("Id",typeof(string));table.Columns.Add("IsDeleted",typeof(int));table.Columns.Add("Level",typeof(decimal));table.Columns.Add("UpdateTime",typeof(DateTime));
+        table.Rows.Add("first",DBNull.Value,9999m,new DateTime(2026,11,11));table.Rows.Add("second",1,0m,DBNull.Value);
+        using var reader=table.CreateDataReader();
+        var rows=JArray.FromObject(EntityUtils.ReaderToEnumerable<dynamic>(reader).ToList());
+        Assert.Equal(JTokenType.Null,rows[0]!["IsDeleted"]!.Type);
+        Assert.Equal(9999,rows[0]!.Value<int?>("Level"));
+        Assert.Equal("2026-11-11 00:00:00",rows[0]!["UpdateTime"]);
+        Assert.Equal(1,rows[1]!.Value<int?>("IsDeleted"));
+    }
+    [Fact] public void RestoreDiagnosticRetainsStageAndProviderShapeWithoutExceptionMessages()
+    {
+        var diagnostic=V8McpLogic.ModuleRestoreFailureDiagnostic("Inspect","Read:rpt_user_setting","diagnostic-id",false,
+            new InvalidOperationException("Password=must-not-log;SELECT * FROM private"));
+        Assert.Equal("Read:rpt_user_setting",diagnostic["Stage"]);
+        Assert.Equal(typeof(InvalidOperationException).FullName,diagnostic["Exceptions"]![0]!["Type"]);
+        Assert.DoesNotContain("must-not-log",diagnostic.ToString());Assert.DoesNotContain("SELECT",diagnostic.ToString());
+        Assert.False(diagnostic.Value<bool>("Persisted"));
     }
 }

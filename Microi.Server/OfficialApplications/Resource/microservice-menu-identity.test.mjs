@@ -7,6 +7,13 @@ const start=source.indexOf('    var migratedMenuIds = {};');
 const end=source.indexOf('    // API_ENGINE_CHANGE_HISTORY_TABLECHILD_MIGRATION_V1',start);
 assert.ok(start>=0&&end>start,'complete migration unit must be present');
 const migrationSource=source.slice(start,end);
+const preStart=source.indexOf('    // BOUND_MICROSERVICE_MENU_PREIMPORT_IDENTITY_V1');
+const preEnd=source.indexOf('    // 按ParentId排序，确保父菜单先导入',preStart);
+const selectStart=source.indexOf('        var packageMenuId = menu.Id;');
+const selectEnd=source.indexOf('        var revivedDeletedMenu = false;',selectStart);
+assert.ok(preStart>0&&preEnd>preStart&&selectStart>0&&selectEnd>selectStart);
+const identitySource=source.slice(preStart,preEnd);
+const selectSource=source.slice(selectStart,selectEnd);
 const binding={ServiceId:'platform-service-id',ServiceKey:'microi-platform-service',PageId:'reminder-page-id',RoutePath:'/platform-reminders',RetireLegacyMenus:true,LegacyMenuUrls:['/xiaoxitongzhisz']};
 const migrated={Id:'original-menu-id',Name:'消息通知',Url:'/xiaoxitongzhisz',ParentId:'original-parent',Sort:210,OpenType:'MicroService',ComponentPath:'/micro-app/host',MicroServiceId:binding.ServiceId,MicroServicePageId:binding.PageId,MicroServiceRoutePath:binding.RoutePath,IsMicroiService:1,IsDeleted:0};
 function fixture(rows,declaredMenus=[]){
@@ -15,11 +22,11 @@ function fixture(rows,declaredMenus=[]){
   const matches=(row,conditions)=>conditions.every(c=>{const normalized=c[0]==='AND'?c.slice(1):c;const[field,op,value]=normalized;return op==='In'?value.includes(row[field]):row[field]===value});
   const context={sysMenus:declaredMenus,stats,debugLog:{},firstTextParam:values=>values.find(x=>String(x??'').trim())||'',runWriteWithRetry:fn=>fn(),V8:{OsClient:'nz',Cache:{Remove:key=>cache.push(key)},FormEngine:{
     GetTableData(table,q){assert.equal(table,'sys_menu');return {Code:1,Data:rows.filter(r=>r.IsDeleted!==1&&matches(r,q._Where))}},
-    UptFormData(table,patch){assert.equal(table,'sys_menu');const row=rows.find(r=>r.Id===patch.Id);assert.ok(row);Object.assign(row,patch);writes.push(structuredClone(patch));return {Code:1}},
+    UptFormData(table,patch){assert.equal(table,'sys_menu');const row=rows.find(r=>r.Id===patch.Id);assert.ok(row);if(rows.some(r=>r.IsDeleted!==1&&r.Id!==patch.Id&&r.Url===patch.Url))return {Code:0,Msg:'[Url]已存在唯一值：'+patch.Url};Object.assign(row,patch);writes.push(structuredClone(patch));return {Code:1}},
     DelFormData(table,query){assert.equal(table,'sys_menu');const row=rows.find(r=>r.Id===query.Id);assert.ok(row);row.IsDeleted=1;deletions.push(query.Id);return {Code:1}}
   }}};
   vm.runInNewContext(migrationSource+'\nthis.migrate=migrateLegacyMenus;',context);
-  return {run:(b=binding,field='Url',values=binding.LegacyMenuUrls)=>context.migrate(b,field,values),rows,writes,deletions,permissions,stats,cache};
+  return {run:(b=binding,field='Url',values=binding.LegacyMenuUrls)=>context.migrate(b,field,values),rows,writes,deletions,permissions,stats,cache,context};
 }
 test('retire alias preserves an already bound original menu identity, URL, hierarchy and role links',()=>{
  const f=fixture([structuredClone(migrated)]);f.run();
@@ -43,5 +50,27 @@ test('unrelated menus and native preservation behavior retain their existing con
 test('case compatible runtime IDs are preserved, but missing or wrong host bindings still retire',()=>{
  const compatible=fixture([{...migrated,MicroServiceId:binding.ServiceId.toUpperCase(),MicroServicePageId:binding.PageId.toUpperCase(),MicroServiceRoutePath:binding.RoutePath.toUpperCase()}]);compatible.run();assert.equal(compatible.deletions.length,0);
  for(const patch of [{ComponentPath:'/other'},{MicroServicePageId:''},{OpenType:'Iframe'}]){const f=fixture([{...migrated,...patch}]);f.run();assert.equal(f.deletions.length,1);}
+});
+
+const incoming=()=>({Id:'official-source-id',Url:'/micro-app/microi-platform-service/platform-reminders',MicroServiceKey:binding.ServiceKey,MicroServiceRoutePath:binding.RoutePath});
+test('old insert-then-migrate ordering reproduces the actual duplicate legacy URL failure',()=>{
+ const f=fixture([structuredClone(migrated),{...migrated,...incoming(),Id:'newly-inserted'}],[{...incoming(),Id:'newly-inserted'}]);
+ f.run();assert.match(f.context.debugLog.migrate_microservice_menu_error_newly_inserted||f.context.debugLog['migrate_microservice_menu_error_newly-inserted'],/\[Url\]已存在唯一值/);
+});
+function selectFixture(rows,patch={}){
+ const f=fixture(rows);let restores=0;const maps=[];
+ Object.assign(f.context,{applicationMenuBindings:[binding],restoreApplicationMenuBindingsFromPackage:()=>restores++,menu:{...incoming(),...patch},addIdMap:(...args)=>maps.push(args),checkExists:(_,id)=>rows.some(r=>r.Id===id&&r.IsDeleted!==1)});
+ vm.runInNewContext(identitySource+selectSource+'\nthis.selected={...menu};this.selectedExists=exists;',f.context);
+ return {...f,maps,restores,selected:f.context.selected,exists:f.context.selectedExists};
+}
+test('actual preimport selector reuses original identity before any new menu is inserted',()=>{
+ const rows=[structuredClone(migrated)];for(let i=0;i<3;i++){
+  const f=selectFixture(rows);assert.equal(f.restores,1);assert.equal(f.exists,true);assert.equal(f.selected.Id,migrated.Id);assert.equal(f.selected.Url,migrated.Url);assert.equal(f.selected.ParentId,migrated.ParentId);assert.equal(f.selected.Sort,migrated.Sort);
+  assert.deepEqual(f.maps,[['Menu','official-source-id',migrated.Id,incoming().Url]]);f.run();assert.equal(rows.length,1);assert.deepEqual(f.deletions,[]);assert.equal(Object.keys(f.context.debugLog).length,0);
+ }
+});
+test('unrelated page or URL does not merge identity, ambiguous active identity refuses before writes',()=>{
+ for(const patch of [{MicroServicePageId:'other'},{Url:'/deliberately-separate'}]){const f=selectFixture([{...migrated,...patch}]);assert.equal(f.exists,false);assert.equal(f.selected.Id,'official-source-id');assert.deepEqual(f.maps,[]);}
+ assert.throws(()=>selectFixture([structuredClone(migrated),{...migrated,Id:'duplicate',Url:incoming().Url}]),/多个活动菜单身份/);
 });
 

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.5
+ * Version: v3.1.6
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -18,7 +18,7 @@
  * - 随包数据的查重、父记录与元数据读写共享安装事务；保留已有租户配置值，任何真实查询或写入失败均回滚本片。
  * - 每片重读商城权限与不可变指针后复用有界已验包缓存，命中仍校验 SHA-256 和字节数，避免整包重复下载。
  * - 写入前按当前节点真实后端版本校验包最低要求；前端最低版本明确待核验，ValidateOnly不执行物理自举或缓存写入。
- * - 微服务旧路由已绑定同一运行时页面时保留原菜单身份与权限，仅退役尚未迁移的旧入口，重复安装不重建已接管菜单。
+ * - 菜单插入前按已验证的目标微服务/页面/路由和旧URL别名复用唯一活动原菜单，保留Id/层级/权限；歧义拒绝，不先新增再撞URL。
  */
 
 /* EMPTY_SHARED_TABLE_PREREQUISITE_V1
@@ -9268,6 +9268,38 @@ try {
         }
     };
 
+    // BOUND_MICROSERVICE_MENU_PREIMPORT_IDENTITY_V1：后台分片先恢复当前目标绑定。
+    // 必须在菜单插入之前识别已迁移的旧URL，不能先新建稳定URL菜单、再在迁移阶段撞旧URL。
+    restoreApplicationMenuBindingsFromPackage();
+    var findExistingBoundMicroserviceMenu = function (incoming) {
+        var serviceKey = firstTextParam([incoming.MicroServiceKey, incoming.MsKey, incoming.MicroServiceAppKey]).toLowerCase();
+        var route = firstTextParam([incoming.MicroServiceRoutePath, incoming.RoutePath]).toLowerCase();
+        if (!serviceKey || !route || !incoming.Url) return null;
+        var matchingBindings = applicationMenuBindings.filter(function (entry) {
+            return String(entry.ServiceKey || '').toLowerCase() == serviceKey
+                && String(entry.RoutePath || '').toLowerCase() == route;
+        });
+        if (matchingBindings.length > 1) throw new Error('微服务菜单目标绑定不唯一，已停止安装');
+        if (!matchingBindings.length) return null;
+        var target = matchingBindings[0];
+        var found = V8.FormEngine.GetTableData('sys_menu', {
+            _Where: [['MicroServiceId', '=', target.ServiceId], ['AND', 'MicroServicePageId', '=', target.PageId],
+                ['AND', 'MicroServiceRoutePath', '=', target.RoutePath]], _PageIndex: 1, _PageSize: 1000
+        });
+        if (!found || found.Code != 1 || !found.Data || Number(found.DataCount || found.Data.length) > 1000)
+            throw new Error('微服务菜单原身份读取不完整，已停止安装');
+        var aliases = (target.LegacyMenuUrls || []).concat([incoming.Url]).map(function (url) { return String(url || '').toLowerCase(); });
+        var candidates = [];
+        // FormEngine 的 Data 可能是 CLR 数组桥接对象，只使用稳定的长度/索引契约。
+        for (var candidateIndex = 0; candidateIndex < found.Data.length; candidateIndex++) {
+            var row = found.Data[candidateIndex] || {};
+            if (Number(row.IsDeleted || 0) != 1 && String(row.OpenType || '').toLowerCase() == 'microservice'
+                && String(row.ComponentPath || '').toLowerCase() == '/micro-app/host'
+                && aliases.indexOf(String(row.Url || '').toLowerCase()) >= 0) candidates.push(row);
+        }
+        if (candidates.length > 1) throw new Error('微服务页面存在多个活动菜单身份，请先用正式菜单恢复工具处理');
+        return candidates.length ? candidates[0] : null;
+    };
     // 按ParentId排序，确保父菜单先导入
     var sortedMenus = [];
     var menuMap = {};
@@ -9303,6 +9335,15 @@ try {
         }
 
         var packageMenuId = menu.Id;
+        var originalBoundMenu = findExistingBoundMicroserviceMenu(menu);
+        if (originalBoundMenu && String(originalBoundMenu.Id) != String(menu.Id)) {
+            addIdMap('Menu', packageMenuId, originalBoundMenu.Id, menu.Name || menu.Url);
+            menu.Id = originalBoundMenu.Id;
+            // 书签、树位置、排序与角色链接仍属于原菜单；只更新本包拥有的页面功能配置。
+            menu.Url = originalBoundMenu.Url;
+            menu.ParentId = originalBoundMenu.ParentId;
+            menu.Sort = originalBoundMenu.Sort;
+        }
         var exists = checkExists('sys_menu', menu.Id);
         var revivedDeletedMenu = false;
         if (!exists) {

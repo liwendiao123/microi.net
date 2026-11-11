@@ -993,6 +993,8 @@ WHERE Id=@p14 AND OsClient=@p15 AND Status='Running' AND LeaseOwner=@p16 AND Fen
             // successful chunks. A committed continuation is a recovery point.
             item.AttemptCount = 0;
             item.LastError = "";
+            item.Result = new JObject();
+            item.ResultJson = "{}";
             return OwnedUpdate(item, @"Status=CASE WHEN CancelRequested=1 THEN 'Canceled' ELSE 'Pending' END,
 StatusText=CASE WHEN CancelRequested=1 THEN @canceledText ELSE @pendingText END,
 Msg=CASE WHEN CancelRequested=1 THEN @canceledMessage ELSE @p0 END,
@@ -1002,7 +1004,7 @@ EndTime=CASE WHEN CancelRequested=1 THEN @p4 ELSE EndTime END,
  EstimatedEndTime=CASE WHEN CancelRequested=1 THEN NULL ELSE EstimatedEndTime END,
  RemainingSeconds=CASE WHEN CancelRequested=1 THEN NULL ELSE RemainingSeconds END,
  EstimateConfidence=CASE WHEN CancelRequested=1 THEN 'None' ELSE EstimateConfidence END,
- AttemptCount=0,LastError='',
+ AttemptCount=0,LastError='',ResultJson='{}',
  LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p4",
                 command => command
                     .AddInParameter("canceledText", "已停止")
@@ -1060,15 +1062,18 @@ LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p2",
                     .AddInParameter("p2", DbTime(DateTime.Now)));
         }
 
-        public static bool RetryOrFail(BackgroundTaskRecord item, Exception error, bool hostStopping)
+        public static bool RetryOrFail(BackgroundTaskRecord item, Exception error, bool hostStopping, JObject businessResult = null)
         {
+            // 返回 Code=0 的业务失败与执行器异常分开：保存本次脱敏详情，仍沿同一 owner/fence CAS。
+            // 不能只把 Msg 包成异常而丢失 Data 中的安装失败资源与原因。
+            BackgroundTaskBusinessFailure.Capture(item, businessResult);
             // BACKGROUND_TASK_INFRASTRUCTURE_CONTENTION_RETRY_V1: MaxAttempts is
             // the caller's business retry budget. A database deadlock or lock-wait
             // timeout can happen while the durable worker is persisting an otherwise
             // healthy checkpoint, so a MaxAttempts=1 task must not become a false
             // business failure. Give only low-budget tasks two additional bounded
             // infrastructure retries; a successful continuation clears LastError.
-            if (!hostStopping && TryRequeueInfrastructureContention(item, error))
+            if (businessResult == null && !hostStopping && TryRequeueInfrastructureContention(item, error))
             {
                 return true;
             }
@@ -1084,13 +1089,14 @@ LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p2",
                 item.StatusText = "执行失败";
                 item.Msg = safeError;
                 item.EndTime = now;
-                return OwnedUpdate(item, @"Status='Failed',StatusText=@failedText,Msg=@p0,LastError=@p0,
+                return OwnedUpdate(item, @"Status='Failed',StatusText=@failedText,Msg=@p0,LastError=@p0,ResultJson=@businessResult,
 AttemptCount=@p1,EndTime=@p2,EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
 LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p2",
                     command => command
                         .AddInParameter("failedText", "执行失败")
                         .AddInParameter("p0", safeError)
                         .AddInParameter("p1", nextAttempt)
+                        .AddInParameter("businessResult", item.ResultJson ?? "{}")
                         .AddInParameter("p2", DbTime(now)));
             }
 
@@ -1102,13 +1108,14 @@ LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p2",
             item.StatusText = statusText;
             item.Msg = safeError;
             item.NextRunTime = nextRun;
-            return OwnedUpdate(item, @"Status='Retrying',StatusText=@p0,Msg=@p1,LastError=@p1,
+            return OwnedUpdate(item, @"Status='Retrying',StatusText=@p0,Msg=@p1,LastError=@p1,ResultJson=@businessResult,
 AttemptCount=@p2,NextRunTime=@p3,EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
 LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p4",
                 command => command
                     .AddInParameter("p0", statusText)
                     .AddInParameter("p1", safeError)
                     .AddInParameter("p2", nextAttempt)
+                    .AddInParameter("businessResult", item.ResultJson ?? "{}")
                     .AddInParameter("p3", DbTime(nextRun))
                     .AddInParameter("p4", DbTime(now)));
         }
