@@ -4,6 +4,27 @@
 
 ## 使用流程
 
+<div class="mci-doc-grid">
+  <section class="mci-doc-card">
+    <h3>01 · 检查本人素材</h3>
+    <p>先检查节点是否就绪，再取得原生镜头的真实 SHA 与媒体探针。</p>
+  </section>
+  <section class="mci-doc-card">
+    <h3>02 · 冻结画面与音轨</h3>
+    <p>按镜头顺序固定入出点、原生旁白及已检查的私有配乐引用。</p>
+  </section>
+  <section class="mci-doc-card">
+    <h3>03 · 进入 CPU 队列</h3>
+    <p>保留原 RequestId，由独立 CPU 队列剪辑，不占模型 GPU 槽。</p>
+  </section>
+  <section class="mci-doc-card">
+    <h3>04 · 核验私有成片</h3>
+    <p>取得真实成功结果和私有 MP4 回读后，才进入播放、下载与复用。</p>
+  </section>
+</div>
+
+### API 调用顺序
+
 1. 读取`GetTimelineExportCapabilities`，以目标节点的`Ready`判断依赖是否齐全。
 2. 选择本人已成功的原生本机视频任务，通过`InspectTimelineSource`读取真实私有文件SHA和媒体探针。
 3. 用稳定`RequestId`调用`QueueTimelineExport`，冻结每镜的`NativeTaskId + OutputIndex + ExpectedSha256`、`InMs/OutMs`及顺序。

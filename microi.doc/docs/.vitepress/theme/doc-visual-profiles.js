@@ -43,6 +43,8 @@ export const DOC_VISUAL_PROFILES = Object.freeze({
   'more/sys-config': 'reference',
   'server-panel/overview': 'overview',
   'system-engine/ai-engine': 'overview',
+  'system-engine/ai-cpu-timeline': 'guide',
+  'system-engine/ai-local-speech-s2v': 'guide',
   'system-engine/ai-cad': 'showcase',
   'system-engine/digital-human-live': 'showcase',
   'system-engine/ai-employee-center': 'guide',

@@ -62,6 +62,8 @@
   "ai-employee-center.md":"AI员工中心与小龙虾",
   "ai-data-analysis.md":"AI数据分析",
   "ai-creative-studio.md":"AI创作中心（图片/视频/音乐）",
+  "ai-cpu-timeline.md":"CPU剪辑与多音轨导出",
+  "ai-local-speech-s2v.md":"本地配音与对口型视频",
   "ai-workflow-suite.md":"AI工作流、蓝图与状态机",
   "ai-platform-governance.md":"AI平台治理中心",
   "system-observability.md":"系统日志/监控",

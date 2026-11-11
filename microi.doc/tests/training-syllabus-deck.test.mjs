@@ -170,6 +170,9 @@ test('page 03 covers every official system-engine topic and every technical engi
   const topics = {
     'system-engine/ai-cad': ['AI CAD / SolidWorks'],
     'system-engine/ai-creative-studio': ['AI 创作中心'],
+    // 这两页细化创作中心的候选流程，不作为新增独立引擎或已上线专题。
+    'system-engine/ai-cpu-timeline': ['AI 创作中心'],
+    'system-engine/ai-local-speech-s2v': ['AI 创作中心'],
     'system-engine/ai-data-analysis': ['AI 数据分析'],
     'system-engine/ai-employee-center': ['AI 员工 / 吾码小龙虾'],
     'system-engine/ai-engine': ['AI 引擎 / 模型中转'],
