@@ -67,7 +67,9 @@ const INTERNAL_POLICIES = {
   'pages/native/watermark-camera': { title: '现场水印相机｜' + SHARE_TITLES.service, image: 'service', sharePath: '/pages/native/watermark-camera', safeCover: true },
   'pages/native/task-feedback': { title: '服务反馈｜' + SHARE_TITLES.service, image: 'service', sharePath: '/pages/native/task-feedback', allowedQuery: ['taskId', 'taskType'], safeCover: true },
   'pages/native/task-follow-up': { title: '追加评价｜' + SHARE_TITLES.service, image: 'service', sharePath: '/pages/native/task-follow-up', allowedQuery: ['id'], safeCover: true },
-  'pages/native/official-account': { title: '关注公众号｜' + SHARE_TITLES.platform, image: 'platform', sharePath: '/pages/native/official-account', timeline: true, pageSnapshot: true }
+  'pages/native/official-account': { title: '关注公众号｜' + SHARE_TITLES.platform, image: 'platform', sharePath: '/pages/native/official-account', timeline: true, pageSnapshot: true },
+  'pages/native/service-notifications': { title: '服务号通知｜' + SHARE_TITLES.platform, sharePath: '/pages/native/service-notifications', timeline: true },
+  'pages/native/service-notification-auth': { title: '服务号通知｜' + SHARE_TITLES.platform, sharePath: '/pages/native/service-notification-auth', timeline: true }
 }
 
 export const PAGE_POLICIES = Object.freeze({ ...PUBLIC_POLICIES, ...INTERNAL_POLICIES })
