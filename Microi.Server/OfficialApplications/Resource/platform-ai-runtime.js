@@ -7,6 +7,14 @@
  * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
 
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-ai-runtime
+ * Version: v1.1.5
+ * Function:
+ * - AI助手非流式受管入口：绑定当前用户和租户，提供对话、媒体目录、精确图像处理与持久任务；本机媒体仅传已提交业务/任务编号，禁止客户端工作流、地址或身份覆盖。
+ */
+
 /* PLATFORM_RUNTIME_DISPATCH_MARKER_V1 */
 var aiRuntimeRoute = String(V8.Param.ApiAddress || '').replace(/\?.*$/, '').toLowerCase();
 var aiRuntimeActions = {
@@ -21,7 +29,7 @@ if(aiRuntimeActions[aiRuntimeRoute]) V8.Param.Action = aiRuntimeActions[aiRuntim
 
 
 // Microi官方接口引擎：platform-ai-runtime
-// Version: v1.1.3
+// Version: v1.1.4
 // AI_RUNTIME_MANAGED_NON_STREAM_V1：非流式兼容动作由 V8 编排，身份、租户、密钥和权限由 V8.AI 绑定。
 var param = V8.Param || {};
 var action = text(param.Action);
@@ -37,6 +45,9 @@ var supportedActions = {
   ProcessImage: true,
   ListModels: true,
   GetMediaModels: true,
+  GetLocalMediaModels: true,
+  QueueLocalMedia: true,
+  GetLocalMediaTask: true,
   GenerateMiniMaxImage: true,
   GetMiniMaxImageTask: true,
   RecoverMiniMaxImageTask: true,
@@ -129,6 +140,18 @@ if (action === 'ListModels') {
   });
 }
 if (action === 'GetMediaModels') return await V8.AI.GetMediaModels();
+// AI_LOCAL_MEDIA_MANAGED_V1：只传已提交业务编号/本人的任务编号，不接受图、地址或身份覆盖。
+// 原生运行时负责重新读取业务准入、持久共享GPU槽和私有HDFS；旧节点明确拒绝，不回退直连ComfyUI。
+if (action === 'GetLocalMediaModels' || action === 'QueueLocalMedia' || action === 'GetLocalMediaTask') {
+  if (!V8.AI || typeof V8.AI[action] !== 'function') {
+    return { Code: 0, Data: { ReasonCode: 'LOCAL_MEDIA_RUNTIME_UPGRADE_REQUIRED' }, Msg: '本机媒体能力需要部署匹配的 9.0.0 或更新版 Core、AI 和 API，并更新 AI助手应用。' };
+  }
+  if (action === 'GetLocalMediaModels') return await V8.AI.GetLocalMediaModels();
+  var localId = text(action === 'QueueLocalMedia' ? param.BusinessId : param.TaskId);
+  if (!/^[A-Za-z0-9_.:-]{1,200}$/.test(localId)) return { Code: 0, Msg: '业务或任务编号无效。' };
+  if (action === 'QueueLocalMedia') return await V8.AI.QueueLocalMedia(localId);
+  return await V8.AI.GetLocalMediaTask(localId);
+}
 if (action === 'GenerateMiniMaxImage') return await V8.AI.GenerateMiniMaxImage(copyImageTaskParam(param));
 if (action === 'GenerateMiniMaxMusic') return await V8.AI.GenerateMiniMaxMusic(copyMusicTaskParam(param));
 if (action === 'GetMiniMaxImageTask') return await V8.AI.GetMiniMaxImageTask(text(param.TaskId).slice(0, 240));

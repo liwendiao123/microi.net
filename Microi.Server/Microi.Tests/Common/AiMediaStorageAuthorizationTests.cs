@@ -15,6 +15,7 @@ public class AiMediaStorageAuthorizationTests
     [InlineData("ai-music", false)]
     [InlineData("ai-speech", false)]
     [InlineData("ai-video", false)]
+    [InlineData("ai-local-media", true)]
     public void TrustedGeneratedMediaKeepsIntendedBucketButClientCannotForgeGrant(string path, bool limit)
     {
         var trusted = AiMediaStorageAuthorization.Authorize(Request(path, limit));
@@ -44,4 +45,8 @@ public class AiMediaStorageAuthorizationTests
     [Fact]
     public void ReferenceMaterialCannotBeMadePublic()
     { Assert.Throws<InvalidOperationException>(() => AiMediaStorageAuthorization.Authorize(Request("ai-image-references", false))); }
+
+    [Fact]
+    public void LocalMediaCannotBeMadePublic()
+    { Assert.Throws<InvalidOperationException>(() => AiMediaStorageAuthorization.Authorize(Request("ai-local-media", false))); }
 }

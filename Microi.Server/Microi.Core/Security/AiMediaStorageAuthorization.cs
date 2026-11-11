@@ -12,14 +12,14 @@ namespace Microi.net
     {
         private static readonly ConditionalWeakTable<DiyUploadParam, Grant> Grants = new ConditionalWeakTable<DiyUploadParam, Grant>();
         private static readonly HashSet<string> Roots = new HashSet<string>(StringComparer.Ordinal)
-        { "ai-images", "ai-image-references", "ai-music", "ai-speech", "ai-video" };
+        { "ai-images", "ai-image-references", "ai-music", "ai-speech", "ai-video", "ai-local-media" };
 
         internal static DiyUploadParam Authorize(DiyUploadParam param)
         {
             var userId = param?._CurrentUser?["Id"]?.ToString();
             if (param == null || string.IsNullOrWhiteSpace(param.OsClient)
                 || string.IsNullOrWhiteSpace(userId) || !Roots.Contains(param.Path ?? "")
-                || param.Limit != (param.Path == "ai-image-references"))
+                || param.Limit != (param.Path == "ai-image-references" || param.Path == "ai-local-media"))
                 throw new InvalidOperationException("媒体存储授权需要真实租户、用户和固定公私目录。");
             Grants.Add(param, new Grant(param.OsClient, userId, param.Path, param.Limit.Value));
             return param;

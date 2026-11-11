@@ -3219,6 +3219,58 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 推理/变更先给出确认值，生成使用原 `RequestId`，MCP 返回最终结果或任务回执。
 `microi_chat` 等既有工具继续兼容；MCP 回答不等同于逐 token 流或已执行工具的证明。
 
+### 本机图像与视频：统一 GPU 队列（9.0.0）
+
+本机模型通过现有 AI助手受管入口使用，运行逻辑位于 `Microi.AI`，由 API 宿主执行。
+图像、视频与全部用户共用一个持久 GPU 槽，重推理并发为 1。
+
+| 后端 V8 原子 | Managed `platform-ai-runtime` 参数 | 用途 |
+| --- | --- | --- |
+| `await V8.AI.GetLocalMediaModels()` | `Action:'GetLocalMediaModels'` | 读取当前已批准、启用的档位目录 |
+| `await V8.AI.QueueLocalMedia(businessId)` | `Action:'QueueLocalMedia', BusinessId` | 将已提交的本人业务任务排队 |
+| `await V8.AI.GetLocalMediaTask(taskId)` | `Action:'GetLocalMediaTask', TaskId` | 查询本人的原任务及结果 |
+
+业务接口先在事务中保存任务和积分预占，再由独立请求入队。客户端只提交编号，不能指定
+工作流图、节点、ComfyUI 地址、密钥、负责人或租户。`Code=2` 表示排队或运行；保存原
+业务编号与 TaskId 继续查询，超时不换编号重发。MCP `microi_ai` 的入队确认值是原
+`BusinessId`，目录与查询无需执行确认。
+
+管理员在主租户 SaaS 的 `sys_osclients.AiLocalMediaRuntime` 配置可信私网 ComfyUI、
+物理 GPU、业务准入接口和已实测档位；未配置或 `Enabled=false` 保持关闭。批准图只读
+挂载到 `/app/App_Data/local-media/workflows`，绑定 SHA-256、版本、宽高、帧数和显存阈值。
+当前仅配置主租户可用，不新增环境变量或 appsettings 作为第二配置源。
+
+准入接口处理 `Load/Claim/Complete/Fail/Unknown` 前先检查
+`V8.Method.RequireLocalMediaDispatchContext(V8.Param).Code === 1`；可信宿主把来源绑定到
+精确接口、动作、租户、本人、业务与原生任务、请求摘要和栅栏。普通 HTTP 参数和
+`StopHttp` 不能代替这个证明，业务权限、预占和结算仍须在接口事务内校验。
+
+运行时先持久化 Submitted，再发送 ComfyUI 请求；响应丢失只查询同一个 UUID，不重发
+生成。ComfyUI 重启后可能丢失内存历史，无法证明结果时保持 Unknown 并人工核对，不能
+自动再生成或退费。持久终态收据防止释放 GPU 后崩溃导致重复生成。
+
+参考图须按批准宽高裁剪或留边为静态 PNG，每张不超过 10 MiB、最多两张；禁止拉伸，
+拒绝尺寸不符、CRC 损坏、APNG 和多图。结果永久保存私有 HDFS 的 `FilePath`，本人查询
+才返回临时 `FileUrl` 与 `UrlIsTemporary=true`；签名地址过期后重新查询原任务。
+
+先部署配套 Core、AI、API 9.0.0 或更新版，再升级 AI助手、SaaS引擎和后台任务依赖。
+包中只交付两张原生状态表及唯一索引，不含客户配置、GPU种子、执行数据或业务准入实现。
+目录 Ready 与接口成功不等于画面质量、口型、长片一致性或所有硬件都已验收。
+
+### 匿名业务的一次性图形验证码（9.0.0）
+
+```javascript
+var captcha = V8.Method.ValidateAndConsumeCaptcha({
+  CaptchaId: V8.Param.CaptchaId, CaptchaValue: V8.Param.CaptchaValue
+});
+if (!captcha || captcha.Code !== 1 || !captcha.Data || captcha.Data.Valid !== true) return captcha;
+// 再执行固定业务校验和幂等写入；不要记录验证码或允许客户端指定租户。
+```
+
+此原子从可信上下文绑定当前租户，在共享 Redis 原子占用消费标记后验证平台验证码。
+错误、重复和过期均不能继续，错误尝试也须刷新验证码；依赖不可用时失败关闭。
+它不代替公开接口的限流、内容校验、唯一约束或业务事务。
+
 ## console
 >* Microi.net.dll从v3.5.1开始支持console往服务器端输出日志
 ```js

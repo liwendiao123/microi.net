@@ -3728,7 +3728,7 @@ export class MicroiClient {
   /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
   async runAiRuntime(action: string, payload: Record<string, unknown>): Promise<ApiResponse> {
     const native = ['CreateMiniMaxVideo','GetMiniMaxVideoTask','GetMiniMaxVideoFile','PersistMiniMaxVideoFile','GenerateMiniMaxSpeech'];
-    const managed = ['ListModels','GetMediaModels','RecognizeIntent','Chat','NL2SQL','NL2V8EngineSync',
+    const managed = ['ListModels','GetMediaModels','GetLocalMediaModels','QueueLocalMedia','GetLocalMediaTask','RecognizeIntent','Chat','NL2SQL','NL2V8EngineSync',
       'GenerateMiniMaxImage','GetMiniMaxImageTask','RecoverMiniMaxImageTask','ProcessImage','GenerateMiniMaxMusic',
       'GetMiniMaxMusicTask','RecoverMiniMaxMusicTask','ListConversationSummaries','GetConversationRecords','UpdateConversationTitle'];
     if (!native.includes(action) && !managed.includes(action)) throw new Error('Unsupported AI action.');

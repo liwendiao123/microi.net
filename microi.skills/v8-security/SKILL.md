@@ -189,8 +189,21 @@ V8.Db.FromSql("SELECT * FROM " + V8.Param.table).ToArray();
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-security-003 sha256=4f875f2eaf69716bf7d2b92d42ba079ec952cfcbc3211682b8d73f53ca8fd398 -->
+<!-- microi-progressive:chunk id=v8-security-003 sha256=d927a6a615a65a697606715b2eef74b977d8a5e28c4aeb62eecd9a0228861052 -->
 ## 3. 输入验证
+
+### 一次性图形验证码（9.0.0）
+
+公开登记等匿名业务使用 `V8.Method.ValidateAndConsumeCaptcha({CaptchaId,CaptchaValue})`。
+它从可信 V8 上下文读取当前租户，在共享 Redis 中原子占用消费标记，再校验平台验证码；
+重复、错误、过期或依赖不可用均失败关闭，错误尝试也会消费，前端须刷新后重试。
+不要自行先读后删缓存，不接受客户端指定租户，不记录验证码原文。
+`Code=1 + Data.Valid=true` 才继续业务写入；验证码成功不代替限流、业务校验或幂等。
+
+本机媒体准入接口先执行 `V8.Method.RequireLocalMediaDispatchContext(V8.Param)`，
+并要求 `Code=1`；它核对宿主内部 AsyncLocal 作用域和精确动作/租户/负责人/任务/摘要/栅栏，
+HTTP 参数、普通 V8 嵌套调用及伪造 `_TrustedServerInvocation` 不能建立该上下文。
+业务积分和任务状态仍由受信准入接口事务与唯一约束保证，不能把原生来源证明当业务授权。
 
 ### 必填校验
 

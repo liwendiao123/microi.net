@@ -15,6 +15,9 @@ namespace Microi.net
     /// </summary>
     public interface IV8Method
     {
+        DosResult RequireLocalMediaDispatchContext(dynamic parameters);
+        /// <summary>验证并一次性消费当前可信租户的图形验证码，不返回服务端答案。</summary>
+        DosResult ValidateAndConsumeCaptcha(dynamic parameters);
         DosResult RequireManagedStorageMaintenance(dynamic dynamicParam);
         DosResult ManageManagedStorageMaintenance(dynamic dynamicParam);
         /// <summary>当前 HTTP 上传请求的可信文件流入口，不接受可覆盖身份或桶策略的参数。</summary>

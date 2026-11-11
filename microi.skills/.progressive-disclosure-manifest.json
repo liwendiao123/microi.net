@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-10T20:59:31.660Z",
+  "generatedAt": "2026-11-11T08:34:03.172Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2856,11 +2856,11 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "4a216e0bacba70e223f6ce0b0c9930e99515be41baea8613dbf7327006590b0f",
-      "originalLines": 600,
+      "originalSha256": "dd7da925b1cf72e261bf1d2a78f9900dd367de8164c818fa85d8dd6e9aafd57c",
+      "originalLines": 613,
       "prefixSha256": "bf500844894621ccc29468c41013bc423fdc5768bfcc87e0cfe20675a0b0f1d8",
       "prefixBytes": 8550,
-      "entryLines": 265,
+      "entryLines": 278,
       "chunks": [
         {
           "id": "v8-security-000",
@@ -2890,8 +2890,8 @@
           "id": "v8-security-003",
           "ordinal": 4,
           "destination": "v8-security/SKILL.md",
-          "sha256": "4f875f2eaf69716bf7d2b92d42ba079ec952cfcbc3211682b8d73f53ca8fd398",
-          "lines": 42,
+          "sha256": "d927a6a615a65a697606715b2eef74b977d8a5e28c4aeb62eecd9a0228861052",
+          "lines": 55,
           "heading": "3. 输入验证"
         },
         {
@@ -2998,11 +2998,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "0d548b2ed5ab9338cce6ceadc1b5919fb63853442eda95e308687237d77257cf",
-      "originalLines": 449,
+      "originalSha256": "0919fa771eb9b26fc5a4e29b54349559b9a78b0539655be10df48429acffea27",
+      "originalLines": 456,
       "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
       "prefixBytes": 778,
-      "entryLines": 227,
+      "entryLines": 234,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3032,8 +3032,8 @@
           "id": "v8-table-event-003",
           "ordinal": 3,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "271cf2359a152663040ed31ecc2289836df4d32d0fc9c47735dffbf9b59b9837",
-          "lines": 51,
+          "sha256": "233cfaa83e2ec99359719ad7bbf9b8c718ceffae466dd6c6303b335324c42221",
+          "lines": 58,
           "heading": "⚠️ 关键陷阱（必读）"
         },
         {

@@ -79,6 +79,42 @@ test('microi_chat forwards only the declared chat contract through the authentic
   }
 });
 
+test('microi_ai local media confirms the committed BusinessId and forwards only identifiers',async()=>{
+  const calls:unknown[]=[];
+  const server=createMcpServer({runAiRuntime:async(action:string,payload:unknown)=>{
+    calls.push({action,payload});return {Code:2,Data:{TaskId:'same-task'}};
+  }} as unknown as MicroiClient,{osClient:'tenant-a',apiBaseUrl:'https://microi.test',label:'测试租户',codexMode:true});
+  const client=new Client({name:'local-media',version:'1.0'});
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(b),client.connect(a)]);
+  const call=(params:unknown)=>client.callTool({name:'microi_codex',arguments:{action:'microi_ai',params}});
+  try {
+    assert.match(JSON.stringify(await call({action:'Capabilities'})),/GetLocalMediaModels/);
+    await call({action:'QueueLocalMedia',payload:{BusinessId:'committed-business'},confirmExecution:'QueueLocalMedia'});
+    await call({action:'QueueLocalMedia',payload:{},confirmExecution:''});
+    assert.equal(calls.length,0);
+    await call({action:'QueueLocalMedia',payload:{BusinessId:'committed-business',Endpoint:'http://evil',Workflow:{nodes:[]},OsClient:'forged',RequestId:'new'},confirmExecution:'committed-business'});
+    await call({action:'GetLocalMediaTask',payload:{TaskId:'same-task',BusinessId:'forged',OwnerId:'other',Endpoint:'evil'}});
+    await call({action:'GetLocalMediaModels',payload:{Graph:'forged',Token:'secret'}});
+    assert.deepEqual(calls,[{action:'QueueLocalMedia',payload:{BusinessId:'committed-business'}},
+      {action:'GetLocalMediaTask',payload:{TaskId:'same-task'}},{action:'GetLocalMediaModels',payload:{}}]);
+  }finally{await client.close();await server.close();}
+});
+
+test('microi_ai uncertain local submission is not retried',async()=>{
+  let calls=0;
+  const server=createMcpServer({runAiRuntime:async()=>{calls++;throw new Error('network');}} as unknown as MicroiClient,
+    {osClient:'tenant-a',apiBaseUrl:'https://microi.test',label:'测试租户',codexMode:true});
+  const client=new Client({name:'local-media-unknown',version:'1.0'});
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(b),client.connect(a)]);
+  try{
+    const result=await client.callTool({name:'microi_codex',arguments:{action:'microi_ai',params:{
+      action:'QueueLocalMedia',payload:{BusinessId:'committed-business'},confirmExecution:'committed-business'}}});
+    assert.equal(result.isError,true);assert.match(JSON.stringify(result),/unknown/);assert.equal(calls,1);
+  }finally{await client.close();await server.close();}
+});
+
 test('microi_chat reports license rejection as an MCP tool error', async () => {
   const fakeClient = {
     chat: async () => ({ Code: 0, Data: null, Msg: '需要有效的 Microi License。' }),

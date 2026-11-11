@@ -12,6 +12,9 @@ namespace Microi.net
     /// </summary>
     public interface IV8AI
     {
+        Task<DosResult> GetLocalMediaModels();
+        Task<DosResult> QueueLocalMedia(string businessTaskId);
+        Task<DosResult> GetLocalMediaTask(string taskId);
         OnlineAiLicenseState GetLicenseState();
 
         /// <summary>

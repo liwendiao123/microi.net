@@ -150,6 +150,7 @@ namespace Microi.net
                        apiEngineKey,
                        DatabaseBackupService.WorkerApiEngineKey,
                        StringComparison.OrdinalIgnoreCase)
+                   || AiLocalMediaBackgroundTaskService.IsWorker(apiEngineKey)
                    || AiImageBackgroundTaskService.IsImageWorker(apiEngineKey)
                    || AiMusicBackgroundTaskService.IsMusicWorker(apiEngineKey)
                    || PrivateUploadBackgroundTaskService.IsWorker(apiEngineKey);
@@ -456,6 +457,9 @@ namespace Microi.net
         public static bool Cancel(string osClient, string userKey, string taskId)
         {
             if (taskId.DosIsNullOrWhiteSpace() || !BackgroundTaskStore.IsAvailable(osClient)) return false;
+            // GPU 外部执行不能由取消本地等待证明已停止。业务取消必须先完成原生调度仲裁。
+            var candidate = BackgroundTaskStore.GetForUser(osClient, userKey, taskId);
+            if (candidate != null && AiLocalMediaBackgroundTaskService.IsWorker(candidate.ApiEngineKey)) return false;
             var updated = BackgroundTaskStore.RequestCancel(osClient, userKey, taskId) == 1;
             if (!updated) return false;
             if (ActiveExecutions.TryGetValue(taskId, out var active))
@@ -722,10 +726,10 @@ namespace Microi.net
                             item = BackgroundTaskStore.TryClaimTenant(
                                 queueHint.OsClient,
                                 NodeId,
-                                PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                     queueHint.OsClient,
                                     running,
-                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null),
+                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null),
                                 queueHint.IsTenantRecovery ? null
                                     : BackgroundTaskSchedulingPolicy.RequiredApiEngineKeyForWakeHint(queueHint.ApiEngineKey),
                                 false,
@@ -764,10 +768,10 @@ namespace Microi.net
                                 tenant =>
                                 {
                                     var excluded = new HashSet<string>(
-                                        PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                        AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                             tenant,
                                             running,
-                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null),
+                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null),
                                         StringComparer.OrdinalIgnoreCase);
                                     if (forceRecoveryScan
                                         && string.Equals(
@@ -1314,6 +1318,13 @@ namespace Microi.net
                     {
                         var runtime = MicroiEngine.TryGetService<IAiMusicTaskRuntime>();
                         if (runtime == null) throw new InvalidOperationException("当前节点缺少 AI 音乐持久任务运行时，请完整更新平台后端。");
+                        rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
+                            trustedUser, param, cancellation.Token).ConfigureAwait(false);
+                    }
+                    else if (AiLocalMediaBackgroundTaskService.IsWorker(item.ApiEngineKey))
+                    {
+                        var runtime = MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>();
+                        if (runtime == null) throw new InvalidOperationException("本机媒体原生运行时尚未安装。");
                         rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
                             trustedUser, param, cancellation.Token).ConfigureAwait(false);
                     }
