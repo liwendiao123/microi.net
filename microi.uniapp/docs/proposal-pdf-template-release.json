@@ -1,39 +1,1927 @@
 {
-  "date": "2026-11-10",
+  "date": "2026-11-11",
   "tenant": "xjy",
   "apiBase": "https://api.jifulii.com",
   "application": "jifulii-crm",
-  "appVersion": "v1.1.13",
-  "exportEngineVersion": "v1.1.0",
-  "templateEngineVersion": "v1.0.2",
-  "sourceManifestHash": "eb633dd262a14e51812d1011a45bbd85995418709e0839a07f000a47e95bcf46",
-  "runtimeManifestHash": "298ed4227cef5e7db2c1a5cc8345f9b9589aae1ed05ffd352c7d5eb1f536e175",
+  "appVersion": "v1.1.18",
+  "exportEngineVersion": "v1.1.9",
+  "templateEngineVersion": "v1.1.0",
+  "sourceManifestHash": "a472d32a83c4b0581794a795de7827638e5624af7bbe896d5906df7fa0f74a68",
+  "runtimeManifestHash": "f7232788aa6eb0013edf0be4a247d595e7e5cb9ed1582c430af154663b2cfdc4",
   "menuId": "01M72BWTB8W4VG5TZSAS9JXCRF",
   "menuUrl": "/micro-app/xjy/jifulii-crm/proposal-pdf-template",
   "tests": {
-    "application": 79,
-    "pdf": 34
+    "application": 106,
+    "pdf": 43
   },
   "realChecks": {
-    "defaultPdf": {
-      "pages": 3,
-      "size": 1493702,
-      "warnings": 0
-    },
     "draftPreview": {
-      "pages": 3,
-      "size": 1395382,
+      "pages": 2,
+      "size": 687882,
       "warnings": 0,
-      "visualReview": "3 embedded JPEG pages reviewed"
+      "templateRevision": 18
     },
-    "savePublishRollbackPassed": true,
-    "staleRevisionRejected": true,
-    "invalidConfigRejected": true
+    "publishedPdf": {
+      "pages": 2,
+      "size": 1000953,
+      "warnings": 0,
+      "templateVersion": 1
+    },
+    "visualReview": "Both draft PDF pages reviewed: fee sections removed, standalone proposal/point notes present; overview before/after notes and device column notes rendered without clipping.",
+    "draftLayoutRestoredExactly": true,
+    "currentDraftRevision": 19,
+    "publishedTemplateUnchanged": true,
+    "publishedTemplateVersion": 1
   },
-  "browserPageCheck": "待执行",
+  "browserPageCheck": "全板块说明的真实接口及两页 PDF 已验证；本轮宿主 browsers=[]、browser access host unavailable，配置页面按钮点击未实测。",
   "notes": [
     "配置变更无需重新发布小程序",
     "普通账号和匿名负例为离线回归，未冒用线上业务账号",
     "实际 API 未提供字体缓存释放方法，保持既有兼容行为"
-  ]
+  ],
+  "fieldEditingRelease": {
+    "date": "2026-11-11",
+    "version": "v1.1.14",
+    "engineVersions": {
+      "export": "v1.1.4",
+      "template": "v1.0.6"
+    },
+    "engineHashes": {
+      "xjy_export_proposal_pdf": "57f251b82e8e1e46b0fd25cea1fed236578cf2d88478f945012b7e2a02221617",
+      "xjy_proposal_pdf_template": "9322af410e7850585a92a0f63464209c5aa001e90004cf48674c6e465f5b01c4"
+    },
+    "sourceManifestHash": "969fc67d315ac58fd9d4734dd5c4affa9167f17776f561848a0a01e7237ec4e0",
+    "runtimeManifestHash": "fc8d5530c59185475a589af46a7d6023977de222805e2946086ad1b8eeed039a",
+    "requestId": "e26946c2e66b1f8cbdc597b6cb5495c996c2600c2b3cc21a2a435e5800f17599",
+    "sourceFiles": 63,
+    "assets": 3,
+    "tests": {
+      "application": 85,
+      "pdf": 37
+    },
+    "realPdf": {
+      "pages": 5,
+      "bytes": 1602388,
+      "warnings": 0,
+      "preview": true,
+      "sourceFields": [
+        "proposal.UserName",
+        "point.TongzhuangSDJ"
+      ],
+      "removedPreset": "YujiHZSJ",
+      "visualReview": true
+    },
+    "restoredDraft": true,
+    "revision": 9,
+    "publishedVersionId": "6e2bf3a7-d78b-4a63-afdb-d956daa8fbd2",
+    "nativeChangelogReadback": true,
+    "publicDetailChangelogReadback": true,
+    "scope": "租户业务扩展；无新增平台 API/数据表/菜单权限；官方母版/中文文档/Skills/MCP 无需修改"
+  },
+  "layoutRelease": {
+    "userRequirements": {
+      "1": "分类型页面标题及左侧导航修复",
+      "2": "空板块标题不占位",
+      "3": "点位内容及普通字段均支持一至三列，图文顺序显隐及跨页"
+    },
+    "appCurrentVersion": 18,
+    "deliveryBatchId": "xjy-pdf-layout-20261111",
+    "requestId": "3a9f37e286f0202ebc0578162f1be10219747d998c1b410dd6b01f8e8082d1c9",
+    "sourceFileCount": 66,
+    "sourceBytes": 615644,
+    "sourceManifestHash": "5f3155ccb98fcf5ff7d6afc5ce4be28a7741b0913af2affbe9f9242378c47b48",
+    "runtimeAssetCount": 3,
+    "runtimeBytes": 195610,
+    "runtimeManifestHash": "2549663942b2d213fc289fe66a9e41b15ff9c31caa082847881126cac1c62edf",
+    "sourceAndRuntimeReadbackVerified": true,
+    "runtimeProbe": {
+      "ok": true,
+      "url": "https://api.jifulii.com/micro-app/xjy/jifulii-crm/index.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bodyBytes": 445,
+      "hasHead": true,
+      "hasBody": true
+    },
+    "stableAliasesVerified": true,
+    "routes": [
+      "/customer-assign",
+      "/proposal-compare",
+      "/device-schedule",
+      "/proposal-pdf-template"
+    ],
+    "nativeChangelogId": "5460ef67-3597-4e47-8d04-e66e9857f03e",
+    "nativeAndPublicChangelogVerified": true,
+    "versionChangeSummaryVerified": true,
+    "engines": {
+      "xjy_export_proposal_pdf": {
+        "version": "v1.1.5",
+        "updateTime": "2026-11-11 10:14:26"
+      },
+      "xjy_proposal_pdf_template": {
+        "version": "v1.0.7",
+        "updateTime": "2026-11-11 10:14:02"
+      }
+    },
+    "sourceBaseline": [
+      {
+        "path": ".gitignore",
+        "size": 83,
+        "sha256": "3674a74ac509526a491d05339e22c798bf8b4c97405613743e1d4f5bd7943cec"
+      },
+      {
+        "path": ".microi-micro-app.json",
+        "size": 422,
+        "sha256": "13d650ff961de5f5165abc16f0d3414cfd3fe3331431e21dddf2c71c28296375"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "size": 6008,
+        "sha256": "62b61ce56527bbdd4fb7185445d0d4d5c153978125fb3d31543369a7dbd8e66b"
+      },
+      {
+        "path": "docs/device-iot.md",
+        "size": 8032,
+        "sha256": "a36a9e5473915efddfd45126f7a72d988d7ead0acf2ca354ad223945ce77c35e"
+      },
+      {
+        "path": "engines/crm-customer-assign.js",
+        "size": 8925,
+        "sha256": "02653897e05d833a9ecc8fe98caa13c72d7db1145dd816fbe6dc05b89b323f1c"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-fields.js",
+        "size": 3650,
+        "sha256": "5ef101e5963b4aa877ee0bdd18031741fabee051587456b651543d4d400b0a74"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-render.js",
+        "size": 10346,
+        "sha256": "3f5ec5715323f0f1084414d374fe6a19a05f671f6a386c826a862a79410db2ca"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-template.js",
+        "size": 7553,
+        "sha256": "1360184a2cd78c0f1e510467bbde3f74c16b06a9204bd172164fdb437093e2eb"
+      },
+      {
+        "path": "engines/lib/schedule-codec.cjs",
+        "size": 3716,
+        "sha256": "5ea60ea76a0eb072e0f5bf8b7fe55fee35255fbc7355d1747a1625044ce6b317"
+      },
+      {
+        "path": "engines/proposal-pdf-export.base.js",
+        "size": 32121,
+        "sha256": "ee51df578e9aeca3cf25fa6496356ba1264830245da973e70a29e94b081b08f7"
+      },
+      {
+        "path": "engines/proposal-pdf-template-handler.js",
+        "size": 7400,
+        "sha256": "464d42a350998bec65de3f692f921f3bf7661e7cc5fb67d5f7c84b749a3f04f0"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink-tcp.js",
+        "size": 12095,
+        "sha256": "81a8ae97424dc619405e90e618432d04fc57f5d20328e771d2a3393ad6554df2"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink.js",
+        "size": 25383,
+        "sha256": "7bda03e67dbd83754f351db92ad9758dca9e73072b2d15fc01b43ad992bde9e4"
+      },
+      {
+        "path": "engines/xjy_export_proposal_pdf.js",
+        "size": 55359,
+        "sha256": "8cb041f0406083a0b1ecebbbc08fea7a0dd73550f7a9b67cb20c4feb51c4c19b"
+      },
+      {
+        "path": "engines/xjy_proposal_pdf_template.js",
+        "size": 18586,
+        "sha256": "a7d66b8dcf74a72a035a03dbac90d7fb3e261425307c5ccbc721520841dc5008"
+      },
+      {
+        "path": "engines/xjy-device-iot-control.js",
+        "size": 34765,
+        "sha256": "105390e912d634ccd4e65d6cd71342ea3f46a3069d0df9745f63ad4a13b75f10"
+      },
+      {
+        "path": "engines/xjy-device-iot-schedule.js",
+        "size": 18329,
+        "sha256": "618330f5f7dc57e36f93e4d6e9aa52523388da46f9641b22c7399911463afb22"
+      },
+      {
+        "path": "engines/xjy-device-iot-snapshot.js",
+        "size": 34192,
+        "sha256": "5077a4392a254d90b6ba8eefe5d12984d437f90c5f932f50ca3097973a18630e"
+      },
+      {
+        "path": "index.html",
+        "size": 308,
+        "sha256": "17b67fd1d29aae21c36f89517cb1d92f7aeefeac41729e4976ab2fcd7d575190"
+      },
+      {
+        "path": "microi.routes.json",
+        "size": 864,
+        "sha256": "7cc52724f13055c0df7b1b568629383dd0ed5a6577c36bb391ccf74b9a769880"
+      },
+      {
+        "path": "package-lock.json",
+        "size": 48040,
+        "sha256": "198fef2eac6efa74fbe9d6a6eef1b80b0aa1f9f23a782adc2d440641b1bca617"
+      },
+      {
+        "path": "package.json",
+        "size": 635,
+        "sha256": "b91b3141c133d7d4a9903caedbb35451d47d01e6d52c47bb26a12ae57429b83b"
+      },
+      {
+        "path": "README.md",
+        "size": 5495,
+        "sha256": "8538f7cb9c06f1633b6b4f40b81c8c48385a765bb199002ef0f0fd619d7da3e0"
+      },
+      {
+        "path": "resources/customer-assign-button.js",
+        "size": 783,
+        "sha256": "ec84cea2225204ed374768affce34ea14f64f909a6b9ad2188c0ad13d456dca9"
+      },
+      {
+        "path": "resources/device-schedule-button.js",
+        "size": 557,
+        "sha256": "61ecb1da0223ae5c460acc75c23e7fd2604d801e163d5e967c2e7cd561e7e2e6"
+      },
+      {
+        "path": "resources/diy_iot_device-SubmitBeforeServerV8.js",
+        "size": 8067,
+        "sha256": "9f8b07a6a1240b5d5c58f55fc739909b5209c8dd580a4e5c69b60eadccf785f7"
+      },
+      {
+        "path": "resources/Diy_KehuSB-InFormV8.js",
+        "size": 6743,
+        "sha256": "fb91b0b08e841b9031360d8328d3d45b22c8cd5fdf75ce09492d98652aaeff44"
+      },
+      {
+        "path": "resources/iot-fields.json",
+        "size": 2920,
+        "sha256": "03d0bb58a8a56e5d573c9fd428dfee468295d84429d92722c3a4abdd58625743"
+      },
+      {
+        "path": "resources/pdf-template-write-guard.js",
+        "size": 324,
+        "sha256": "f6a40172d80a34fd9eb2159938e81764bfa69ee5b1a369674e1ee645b804ec1a"
+      },
+      {
+        "path": "resources/proposal-compare-button.js",
+        "size": 663,
+        "sha256": "4a0a67c2bfbcb83c1577eed510ad710fedbff866120eabc843ae3bcb39a1f270"
+      },
+      {
+        "path": "resources/proposal-pdf-manifest.json",
+        "size": 3535,
+        "sha256": "6e6ffa09a8ec8df5a56fdeeb8ea4674c4caa8055c26f8677965fde78681be3df"
+      },
+      {
+        "path": "resources/resource-policies.json",
+        "size": 850,
+        "sha256": "d62a117776dc7e53f697562348c76a3d82c699623a20ae3f61eb9fc21b02caf7"
+      },
+      {
+        "path": "scripts/build-pdf-template.mjs",
+        "size": 1724,
+        "sha256": "151306fad45b0c523180a9b6c4710e3d1127f278fd88603571cab8a7ab9b68b7"
+      },
+      {
+        "path": "src/App.vue",
+        "size": 4816,
+        "sha256": "a70571b449e44d0b6140f19e7df7d9426c4f6c63b1eec8bd5c3f6fc46812fb7f"
+      },
+      {
+        "path": "src/auth.ts",
+        "size": 4082,
+        "sha256": "37b8d62e2acf20335ffcc4742e876e10edaf2f1f081515f72110c97f0e03ccb5"
+      },
+      {
+        "path": "src/env.d.ts",
+        "size": 429,
+        "sha256": "c753b6f328a99d8644af7cd8f0eaa23f290e116854f6c276ff939c2bbb4b5425"
+      },
+      {
+        "path": "src/host-events.ts",
+        "size": 896,
+        "sha256": "393f331c50da0a5c036505ff9365ca4d9d9ca1833f65dd32edfe08c0f641de26"
+      },
+      {
+        "path": "src/main.ts",
+        "size": 226,
+        "sha256": "4fcb9b7fd9f7ba5351e887fa49d28061a0ea3d5114dfdce287c8e329c33e37c1"
+      },
+      {
+        "path": "src/microi.ts",
+        "size": 2845,
+        "sha256": "82d874272c8063c411cb18400e048e33b2f035a8fda1e108b42b6bc173ee00e7"
+      },
+      {
+        "path": "src/pages/CustomerAssignPage.vue",
+        "size": 8986,
+        "sha256": "d0bf8feda73a5ca53ac0fe4b0eeabb03a46f971a3db78ad046c6fd6ff0c56a20"
+      },
+      {
+        "path": "src/pages/DeviceSchedulePage.vue",
+        "size": 25164,
+        "sha256": "a2ca91c323a166f0fbaa1f5378edf940ca0451fca1b70f7c633787fb1a1247d3"
+      },
+      {
+        "path": "src/pages/ProposalComparePage.vue",
+        "size": 8599,
+        "sha256": "ea9646fcfdd3da5e3e99a0295e32e840866b847b41f81d7ccd1cb7a0587dfe2d"
+      },
+      {
+        "path": "src/pages/ProposalPdfTemplatePage.vue",
+        "size": 22036,
+        "sha256": "82e87af750c8322513b9788cf5da343bedf174b7126157e08a33b006bbf3d306"
+      },
+      {
+        "path": "src/pdf-template-fields.ts",
+        "size": 1482,
+        "sha256": "2d28a1a3eeaed7639c809826c1e73816da4c80484f4b2f7ff45cb7f1c22cd83c"
+      },
+      {
+        "path": "src/pdf-template-layout.ts",
+        "size": 1409,
+        "sha256": "43d0d77888c6ba564fbf82c159dd87fca4430026eaf56372ef7ce0bb15eb6241"
+      },
+      {
+        "path": "src/proposal-compare.css",
+        "size": 6912,
+        "sha256": "72a139a905e09395b6b8b208df8ff18a88bb28821f59836ff77d8b18edfb38d2"
+      },
+      {
+        "path": "src/proposal-comparison.ts",
+        "size": 4581,
+        "sha256": "7da91b6348d9be5855a3351a53f85b054142bfb8a83608e02db4ac094e4d8076"
+      },
+      {
+        "path": "src/routes.ts",
+        "size": 1497,
+        "sha256": "559c926a7dd4516869bbfa93c569be5ff71dfa01b6a6f6665099e275b7e6a828"
+      },
+      {
+        "path": "src/schedule-feedback.js",
+        "size": 4206,
+        "sha256": "9ab20a5bb5e9cfca2825db4b16cf84a86d74cbeb95fd0925ef51d6923855b68e"
+      },
+      {
+        "path": "src/style.css",
+        "size": 8411,
+        "sha256": "a54995663c4ed1b2149136883baf4b1135ecb6decf389bfac722695215c7abb9"
+      },
+      {
+        "path": "src/utils/microi.v8.js",
+        "size": 73703,
+        "sha256": "258ffad9aa59cae2a1f5af8c36c875730369160010522ba694ed96866895db68"
+      },
+      {
+        "path": "tests/iot.test.cjs",
+        "size": 16847,
+        "sha256": "cb9b458d732e224bb4117e96f1b1207a06379b12bb941bc966cc8e95b8200c12"
+      },
+      {
+        "path": "tests/pdf-field-catalog.test.cjs",
+        "size": 2856,
+        "sha256": "a2d3acc39835675854d08b78195b66870f186976900befd44cb1928b518fa434"
+      },
+      {
+        "path": "tests/pdf-field-picker.test.mjs",
+        "size": 1319,
+        "sha256": "111d25dc2726a829296a4d965273dab4e2d65bd28bbb64254e8bf75d4b716a59"
+      },
+      {
+        "path": "tests/pdf-layout-ui.test.cjs",
+        "size": 820,
+        "sha256": "45001aa694260da39c5816425ff25bcce4faf4625eb1315906a6d1f3b6824192"
+      },
+      {
+        "path": "tests/pdf-layout.test.cjs",
+        "size": 4367,
+        "sha256": "6faf6bba1ac2877dcc7d82093f0fc28078ddeccf3b4bcce5571ff654d0756c3e"
+      },
+      {
+        "path": "tests/pdf-template-handler.test.cjs",
+        "size": 8065,
+        "sha256": "a05b144c9ff6a7759c4aacf957cc1545d29e84c80e14abdf020e753f96725793"
+      },
+      {
+        "path": "tests/pdf-template.test.cjs",
+        "size": 1407,
+        "sha256": "40ae29754e7227d2f71723f1f3893b51bad4db2807bab7e3041a75b4557c240d"
+      },
+      {
+        "path": "tests/proposal-comparison.test.mjs",
+        "size": 4260,
+        "sha256": "5f8deea5f1d33edbf9bc93028b1752b09498974c1cd300f3454f07bca12d6fce"
+      },
+      {
+        "path": "tests/schedule-feedback.browser.mjs",
+        "size": 1693,
+        "sha256": "a117203d305314c962194b8824c8e9753f9b740d3612cbff59c43018b276aee9"
+      },
+      {
+        "path": "tests/schedule-feedback.test.mjs",
+        "size": 3077,
+        "sha256": "3e82cd439705d90470266e2ae3c30d24326196eab7bc751284ca1577dabdcebf"
+      },
+      {
+        "path": "tests/schedule-selected-days.test.cjs",
+        "size": 2543,
+        "sha256": "259a72dde2e9e1a5ad55bbab8a2a8e67e4f5beeb38cff6f73eec094d14a000ba"
+      },
+      {
+        "path": "tests/schedule-submit.test.mjs",
+        "size": 9562,
+        "sha256": "9f37ca28b5509329003bf2c26831c13e4a5dd0073d372fc2aa236badfa2072e6"
+      },
+      {
+        "path": "tests/schedule-ui.browser.mjs",
+        "size": 9185,
+        "sha256": "eed61034d617b5ea68730d091c9e7ecd4afcb9de6457941af002ddf55cdd5eae"
+      },
+      {
+        "path": "tsconfig.json",
+        "size": 621,
+        "sha256": "1a0a388253edcdc1c86f0bfc071f71fe02ab522c4094d10bfbaf48876d44f51a"
+      },
+      {
+        "path": "vite.config.ts",
+        "size": 269,
+        "sha256": "37d2ebfba794e5d1a4d93c1d1d7d684d74dd7e53c4a298858986eaacb6908cac"
+      }
+    ],
+    "pdfHashes": {
+      "twoPoints": "7ac431495d34864896672281a886bb34cb5640e8b81fcf6b6bc8de6f284b45fe",
+      "threeColumns": "b7926c64aaf687805475d4fe7d1cece17142ef81dab5ca77209614e6c8c75053"
+    },
+    "syncStatus": "Both engine bodies and generated mirrors match remote; meta/mtime aligned. CLI sync status unavailable: Windows credential vault decrypt error.",
+    "cleanup": {
+      "directory": ".tmp/pdf-layout-20261111",
+      "removedFiles": 86,
+      "logicalBytes": 12139195,
+      "directoryAbsent": true,
+      "protectedHashesUnchanged": true,
+      "diskFreeSpace": "执行环境未返回可读容量，无法计算净空间变化",
+      "retained": "既有 node_modules/dist、正式源码和发布回执"
+    },
+    "gitPushed": false,
+    "realChecks": {
+      "draftPreview": {
+        "pages": 3,
+        "size": 1418662,
+        "warnings": 0,
+        "templateVersion": 11,
+        "templateVersionId": "draft-11"
+      },
+      "threeColumnPreview": {
+        "pages": 2,
+        "size": 940120,
+        "warnings": 0,
+        "templateVersion": 11,
+        "templateVersionId": "draft-11"
+      },
+      "publishedPdf": {
+        "pages": 2,
+        "size": 1000953,
+        "warnings": 0,
+        "templateVersion": 1,
+        "templateVersionId": "6e2bf3a7-d78b-4a63-afdb-d956daa8fbd2"
+      },
+      "visualReview": "Reviewed all 5 embedded JPEG pages from both draft exports; image/information/requirements aligned in three columns, costs below, distinct page titles, no blank section-title placeholders.",
+      "draftUnchanged": true,
+      "draftRevision": 11,
+      "publishedTemplateUnchanged": true,
+      "publishedTemplateVersion": 1
+    }
+  },
+  "sectionEditingRelease": {
+    "appVersion": "v1.1.16",
+    "currentVersion": 19,
+    "requirements": [
+      "方案级与点位级自建板块",
+      "自建及预设均可删除",
+      "删除确认、撤销及恢复预设",
+      "保留原布局和正式模板"
+    ],
+    "deliveryBatchId": "xjy-pdf-sections-20261111",
+    "requestId": "add7f1d09790df44914e0e48a3b2bc1256ef8d9df8f3053b1090561b836e54f3",
+    "sourceFileCount": 69,
+    "sourceBytes": 635804,
+    "sourceManifestHash": "b403f1b2223a27995d6bbd17df4dcba2f02488098760937746c5814842f84105",
+    "runtimeAssetCount": 3,
+    "runtimeBytes": 201613,
+    "runtimeManifestHash": "f030333740fb0a602f84f3185d46ac6199452bd9b98630958002524b62e707d8",
+    "verified": true,
+    "stableAliasesVerified": true,
+    "runtimeProbe": {
+      "ok": true,
+      "url": "https://api.jifulii.com/micro-app/xjy/jifulii-crm/index.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bodyBytes": 445,
+      "hasHead": true,
+      "hasBody": true
+    },
+    "sourceBaseline": [
+      {
+        "path": ".gitignore",
+        "size": 83,
+        "sha256": "3674a74ac509526a491d05339e22c798bf8b4c97405613743e1d4f5bd7943cec"
+      },
+      {
+        "path": ".microi-micro-app.json",
+        "size": 422,
+        "sha256": "13d650ff961de5f5165abc16f0d3414cfd3fe3331431e21dddf2c71c28296375"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "size": 6645,
+        "sha256": "0623422e3105f080ba41c0d6149119910fe8f0bed03ea14879619f5b6f5942f8"
+      },
+      {
+        "path": "docs/device-iot.md",
+        "size": 8032,
+        "sha256": "a36a9e5473915efddfd45126f7a72d988d7ead0acf2ca354ad223945ce77c35e"
+      },
+      {
+        "path": "engines/crm-customer-assign.js",
+        "size": 8925,
+        "sha256": "02653897e05d833a9ecc8fe98caa13c72d7db1145dd816fbe6dc05b89b323f1c"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-fields.js",
+        "size": 3650,
+        "sha256": "5ef101e5963b4aa877ee0bdd18031741fabee051587456b651543d4d400b0a74"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-render.js",
+        "size": 10983,
+        "sha256": "3a0ad8b60c2f1d31475b44ca839db0d1d173c457e3b01e312ef013f905b38934"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-template.js",
+        "size": 8809,
+        "sha256": "49a9d8e91ac0e592dc33f660228c33f2b339ed080245f0bb4a9426f56860a4c0"
+      },
+      {
+        "path": "engines/lib/schedule-codec.cjs",
+        "size": 3716,
+        "sha256": "5ea60ea76a0eb072e0f5bf8b7fe55fee35255fbc7355d1747a1625044ce6b317"
+      },
+      {
+        "path": "engines/proposal-pdf-export.base.js",
+        "size": 32140,
+        "sha256": "5a76bdf7be8e3636bd98951536629e390c8debae3e32f8c5919c27265728d063"
+      },
+      {
+        "path": "engines/proposal-pdf-template-handler.js",
+        "size": 7588,
+        "sha256": "053a78a8815fee2d5761c936c74bc53283c8ff3fa529d5d6732e259fd7e19f54"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink-tcp.js",
+        "size": 12095,
+        "sha256": "81a8ae97424dc619405e90e618432d04fc57f5d20328e771d2a3393ad6554df2"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink.js",
+        "size": 25383,
+        "sha256": "7bda03e67dbd83754f351db92ad9758dca9e73072b2d15fc01b43ad992bde9e4"
+      },
+      {
+        "path": "engines/xjy_export_proposal_pdf.js",
+        "size": 57271,
+        "sha256": "ed217f3846ac7c6994269dde378325b8253c8b1e7982ad440b4c09dbc704933b"
+      },
+      {
+        "path": "engines/xjy_proposal_pdf_template.js",
+        "size": 20030,
+        "sha256": "56b3791062822784716567b3759ed1ba28664f4ee9322f7fcfb362f9e1d58fb6"
+      },
+      {
+        "path": "engines/xjy-device-iot-control.js",
+        "size": 34765,
+        "sha256": "105390e912d634ccd4e65d6cd71342ea3f46a3069d0df9745f63ad4a13b75f10"
+      },
+      {
+        "path": "engines/xjy-device-iot-schedule.js",
+        "size": 18329,
+        "sha256": "618330f5f7dc57e36f93e4d6e9aa52523388da46f9641b22c7399911463afb22"
+      },
+      {
+        "path": "engines/xjy-device-iot-snapshot.js",
+        "size": 34192,
+        "sha256": "5077a4392a254d90b6ba8eefe5d12984d437f90c5f932f50ca3097973a18630e"
+      },
+      {
+        "path": "index.html",
+        "size": 308,
+        "sha256": "17b67fd1d29aae21c36f89517cb1d92f7aeefeac41729e4976ab2fcd7d575190"
+      },
+      {
+        "path": "microi.routes.json",
+        "size": 864,
+        "sha256": "7cc52724f13055c0df7b1b568629383dd0ed5a6577c36bb391ccf74b9a769880"
+      },
+      {
+        "path": "package-lock.json",
+        "size": 48040,
+        "sha256": "4e2c8f7fc7ad1db6569edb256ccaad794518d2b00bc47a598daafe3c9317173f"
+      },
+      {
+        "path": "package.json",
+        "size": 635,
+        "sha256": "2cf5a621e4475c60b67d00e5c4ef5648e2f0f149f38bae135a0622cd756e67f1"
+      },
+      {
+        "path": "README.md",
+        "size": 6709,
+        "sha256": "9e3b3a7c71b1d129eb6352792f0f4427ed001c1ee6e46846a9397d4ac7e7c720"
+      },
+      {
+        "path": "resources/customer-assign-button.js",
+        "size": 783,
+        "sha256": "ec84cea2225204ed374768affce34ea14f64f909a6b9ad2188c0ad13d456dca9"
+      },
+      {
+        "path": "resources/device-schedule-button.js",
+        "size": 557,
+        "sha256": "61ecb1da0223ae5c460acc75c23e7fd2604d801e163d5e967c2e7cd561e7e2e6"
+      },
+      {
+        "path": "resources/diy_iot_device-SubmitBeforeServerV8.js",
+        "size": 8067,
+        "sha256": "9f8b07a6a1240b5d5c58f55fc739909b5209c8dd580a4e5c69b60eadccf785f7"
+      },
+      {
+        "path": "resources/Diy_KehuSB-InFormV8.js",
+        "size": 6743,
+        "sha256": "fb91b0b08e841b9031360d8328d3d45b22c8cd5fdf75ce09492d98652aaeff44"
+      },
+      {
+        "path": "resources/iot-fields.json",
+        "size": 2920,
+        "sha256": "03d0bb58a8a56e5d573c9fd428dfee468295d84429d92722c3a4abdd58625743"
+      },
+      {
+        "path": "resources/pdf-template-write-guard.js",
+        "size": 324,
+        "sha256": "f6a40172d80a34fd9eb2159938e81764bfa69ee5b1a369674e1ee645b804ec1a"
+      },
+      {
+        "path": "resources/proposal-compare-button.js",
+        "size": 663,
+        "sha256": "4a0a67c2bfbcb83c1577eed510ad710fedbff866120eabc843ae3bcb39a1f270"
+      },
+      {
+        "path": "resources/proposal-pdf-manifest.json",
+        "size": 3535,
+        "sha256": "6e6ffa09a8ec8df5a56fdeeb8ea4674c4caa8055c26f8677965fde78681be3df"
+      },
+      {
+        "path": "resources/resource-policies.json",
+        "size": 850,
+        "sha256": "d62a117776dc7e53f697562348c76a3d82c699623a20ae3f61eb9fc21b02caf7"
+      },
+      {
+        "path": "scripts/build-pdf-template.mjs",
+        "size": 1724,
+        "sha256": "151306fad45b0c523180a9b6c4710e3d1127f278fd88603571cab8a7ab9b68b7"
+      },
+      {
+        "path": "src/App.vue",
+        "size": 4816,
+        "sha256": "a70571b449e44d0b6140f19e7df7d9426c4f6c63b1eec8bd5c3f6fc46812fb7f"
+      },
+      {
+        "path": "src/auth.ts",
+        "size": 4082,
+        "sha256": "37b8d62e2acf20335ffcc4742e876e10edaf2f1f081515f72110c97f0e03ccb5"
+      },
+      {
+        "path": "src/env.d.ts",
+        "size": 429,
+        "sha256": "c753b6f328a99d8644af7cd8f0eaa23f290e116854f6c276ff939c2bbb4b5425"
+      },
+      {
+        "path": "src/host-events.ts",
+        "size": 896,
+        "sha256": "393f331c50da0a5c036505ff9365ca4d9d9ca1833f65dd32edfe08c0f641de26"
+      },
+      {
+        "path": "src/main.ts",
+        "size": 226,
+        "sha256": "4fcb9b7fd9f7ba5351e887fa49d28061a0ea3d5114dfdce287c8e329c33e37c1"
+      },
+      {
+        "path": "src/microi.ts",
+        "size": 2845,
+        "sha256": "82d874272c8063c411cb18400e048e33b2f035a8fda1e108b42b6bc173ee00e7"
+      },
+      {
+        "path": "src/pages/CustomerAssignPage.vue",
+        "size": 8986,
+        "sha256": "d0bf8feda73a5ca53ac0fe4b0eeabb03a46f971a3db78ad046c6fd6ff0c56a20"
+      },
+      {
+        "path": "src/pages/DeviceSchedulePage.vue",
+        "size": 25164,
+        "sha256": "a2ca91c323a166f0fbaa1f5378edf940ca0451fca1b70f7c633787fb1a1247d3"
+      },
+      {
+        "path": "src/pages/ProposalComparePage.vue",
+        "size": 8599,
+        "sha256": "ea9646fcfdd3da5e3e99a0295e32e840866b847b41f81d7ccd1cb7a0587dfe2d"
+      },
+      {
+        "path": "src/pages/ProposalPdfTemplatePage.vue",
+        "size": 27019,
+        "sha256": "0d438cd8c52ffdb6956600809dad4d0fd17b2aa5bc6dc1585804ac139d8a69ea"
+      },
+      {
+        "path": "src/pdf-template-fields.ts",
+        "size": 1555,
+        "sha256": "6a08ae67dfc4949bc9ecf91abaddde9d01f537d73efa2f4516c6810951e8ad0b"
+      },
+      {
+        "path": "src/pdf-template-layout.ts",
+        "size": 1409,
+        "sha256": "43d0d77888c6ba564fbf82c159dd87fca4430026eaf56372ef7ce0bb15eb6241"
+      },
+      {
+        "path": "src/pdf-template-sections.ts",
+        "size": 2663,
+        "sha256": "d406f5c252969220550c268f4d9e5f7213ffbe234a70530429eaace5e75bffcd"
+      },
+      {
+        "path": "src/proposal-compare.css",
+        "size": 6912,
+        "sha256": "72a139a905e09395b6b8b208df8ff18a88bb28821f59836ff77d8b18edfb38d2"
+      },
+      {
+        "path": "src/proposal-comparison.ts",
+        "size": 4581,
+        "sha256": "7da91b6348d9be5855a3351a53f85b054142bfb8a83608e02db4ac094e4d8076"
+      },
+      {
+        "path": "src/routes.ts",
+        "size": 1497,
+        "sha256": "559c926a7dd4516869bbfa93c569be5ff71dfa01b6a6f6665099e275b7e6a828"
+      },
+      {
+        "path": "src/schedule-feedback.js",
+        "size": 4206,
+        "sha256": "9ab20a5bb5e9cfca2825db4b16cf84a86d74cbeb95fd0925ef51d6923855b68e"
+      },
+      {
+        "path": "src/style.css",
+        "size": 8411,
+        "sha256": "a54995663c4ed1b2149136883baf4b1135ecb6decf389bfac722695215c7abb9"
+      },
+      {
+        "path": "src/utils/microi.v8.js",
+        "size": 73703,
+        "sha256": "258ffad9aa59cae2a1f5af8c36c875730369160010522ba694ed96866895db68"
+      },
+      {
+        "path": "tests/iot.test.cjs",
+        "size": 16847,
+        "sha256": "cb9b458d732e224bb4117e96f1b1207a06379b12bb941bc966cc8e95b8200c12"
+      },
+      {
+        "path": "tests/pdf-field-catalog.test.cjs",
+        "size": 2856,
+        "sha256": "a2d3acc39835675854d08b78195b66870f186976900befd44cb1928b518fa434"
+      },
+      {
+        "path": "tests/pdf-field-picker.test.mjs",
+        "size": 1319,
+        "sha256": "111d25dc2726a829296a4d965273dab4e2d65bd28bbb64254e8bf75d4b716a59"
+      },
+      {
+        "path": "tests/pdf-layout-ui.test.cjs",
+        "size": 820,
+        "sha256": "45001aa694260da39c5816425ff25bcce4faf4625eb1315906a6d1f3b6824192"
+      },
+      {
+        "path": "tests/pdf-layout.test.cjs",
+        "size": 4367,
+        "sha256": "6faf6bba1ac2877dcc7d82093f0fc28078ddeccf3b4bcce5571ff654d0756c3e"
+      },
+      {
+        "path": "tests/pdf-sections-ui.test.cjs",
+        "size": 1525,
+        "sha256": "1e3b22e78df3eb7a7fa9731beaeed606dc19f1f992d4915ed31be4a0f5b4944d"
+      },
+      {
+        "path": "tests/pdf-sections.test.cjs",
+        "size": 2129,
+        "sha256": "8b433e3c78746c31de1a2993a25b24b7b6622e6ddf3b8a7fab1ec0f438cffe62"
+      },
+      {
+        "path": "tests/pdf-template-handler.test.cjs",
+        "size": 9545,
+        "sha256": "f10f649d8de3c08b459c8fbbc9a907c7846a26b1c7870fd28825ec72e3b9877e"
+      },
+      {
+        "path": "tests/pdf-template.test.cjs",
+        "size": 1407,
+        "sha256": "40ae29754e7227d2f71723f1f3893b51bad4db2807bab7e3041a75b4557c240d"
+      },
+      {
+        "path": "tests/proposal-comparison.test.mjs",
+        "size": 4260,
+        "sha256": "5f8deea5f1d33edbf9bc93028b1752b09498974c1cd300f3454f07bca12d6fce"
+      },
+      {
+        "path": "tests/schedule-feedback.browser.mjs",
+        "size": 1693,
+        "sha256": "a117203d305314c962194b8824c8e9753f9b740d3612cbff59c43018b276aee9"
+      },
+      {
+        "path": "tests/schedule-feedback.test.mjs",
+        "size": 3077,
+        "sha256": "3e82cd439705d90470266e2ae3c30d24326196eab7bc751284ca1577dabdcebf"
+      },
+      {
+        "path": "tests/schedule-selected-days.test.cjs",
+        "size": 2543,
+        "sha256": "259a72dde2e9e1a5ad55bbab8a2a8e67e4f5beeb38cff6f73eec094d14a000ba"
+      },
+      {
+        "path": "tests/schedule-submit.test.mjs",
+        "size": 9562,
+        "sha256": "9f37ca28b5509329003bf2c26831c13e4a5dd0073d372fc2aa236badfa2072e6"
+      },
+      {
+        "path": "tests/schedule-ui.browser.mjs",
+        "size": 9185,
+        "sha256": "eed61034d617b5ea68730d091c9e7ecd4afcb9de6457941af002ddf55cdd5eae"
+      },
+      {
+        "path": "tsconfig.json",
+        "size": 621,
+        "sha256": "1a0a388253edcdc1c86f0bfc071f71fe02ab522c4094d10bfbaf48876d44f51a"
+      },
+      {
+        "path": "vite.config.ts",
+        "size": 269,
+        "sha256": "37d2ebfba794e5d1a4d93c1d1d7d684d74dd7e53c4a298858986eaacb6908cac"
+      }
+    ],
+    "changelog": {
+      "id": "addba708-8ab1-4ddc-93d2-29d851bcbf3b",
+      "nativeFormEvent": true,
+      "publicDetailVerified": true,
+      "versionSummaryVerified": true,
+      "offlinePackageCreated": false
+    },
+    "draftTest": {
+      "revisionBefore": 11,
+      "revisionWithTemporarySections": 12,
+      "revisionAfterRemoval": 13,
+      "layoutRestoredExactly": true,
+      "publishedVersion": 1,
+      "previewPages": 4,
+      "previewBytes": 1111199,
+      "warnings": 0,
+      "pdfSha256": "a583aa53b7b0e43ca91b208fe3c096dda0907231d6e2ee2923b390155ed4d999",
+      "visualReview": "All 4 embedded JPEG pages reviewed; both custom scopes and field values rendered."
+    },
+    "tests": {
+      "application": 97,
+      "pdf": 38,
+      "build": true
+    },
+    "engineMetadataAndBodiesVerified": true,
+    "cliSyncStatus": "Windows credential vault decrypt error; engine bodies and mirror/meta/mtime independently aligned.",
+    "browserUi": "Host inventory returned browsers=[] and browser access host unavailable. Earlier native fallback could not verify Windows browser URL; no page-click verification claim.",
+    "cleanup": {
+      "directory": ".tmp/pdf-sections-20261111",
+      "removedFiles": 14,
+      "logicalBytes": 5008992,
+      "directoryAbsent": true,
+      "protectedHashesUnchanged": true,
+      "diskFreeSpace": "执行环境未提供可读容量，未计算净空间变化",
+      "retained": "既有依赖及 dist、正式源码和发布回执"
+    },
+    "gitPushed": false,
+    "realChecks": {
+      "draftPreview": {
+        "pages": 4,
+        "size": 1111199,
+        "warnings": 0,
+        "templateRevision": 12
+      },
+      "publishedPdf": {
+        "pages": 2,
+        "size": 1000953,
+        "warnings": 0,
+        "templateVersion": 1
+      },
+      "visualReview": "All 4 custom-section draft pages reviewed.",
+      "draftLayoutRestoredExactly": true,
+      "currentDraftRevision": 13,
+      "publishedTemplateUnchanged": true,
+      "publishedTemplateVersion": 1
+    }
+  },
+  "costNotesEditingRelease": {
+    "appVersion": "v1.1.17",
+    "currentVersion": 20,
+    "requirements": [
+      "总览/点位费用说明分别配置",
+      "修改标题和多段正文",
+      "显示开关、留空及恢复默认",
+      "文字与金额计算分离、旧模板兼容"
+    ],
+    "deliveryBatchId": "xjy-pdf-cost-notes-20261111",
+    "requestId": "f71a8ab4f2a6b637a2d59850af3739edbb49c0f74b809b99ba59b95e22821c85",
+    "sourceFileCount": 73,
+    "sourceBytes": 646530,
+    "sourceManifestHash": "0145ee3c45b2efd6b41e5e8a88011d19529010eb8ba5dce9f9f90afe7bdc4146",
+    "runtimeAssetCount": 3,
+    "runtimeBytes": 203253,
+    "runtimeManifestHash": "798cca38124f42a7858923b0b7003df08c2abdac751b37e070e07474048227f0",
+    "verified": true,
+    "stableAliasesVerified": true,
+    "runtimeProbe": {
+      "ok": true,
+      "url": "https://api.jifulii.com/micro-app/xjy/jifulii-crm/index.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bodyBytes": 445,
+      "hasHead": true,
+      "hasBody": true
+    },
+    "sourceBaseline": [
+      {
+        "path": ".gitignore",
+        "size": 83,
+        "sha256": "3674a74ac509526a491d05339e22c798bf8b4c97405613743e1d4f5bd7943cec"
+      },
+      {
+        "path": ".microi-micro-app.json",
+        "size": 422,
+        "sha256": "13d650ff961de5f5165abc16f0d3414cfd3fe3331431e21dddf2c71c28296375"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "size": 7068,
+        "sha256": "c275289e25d6f4bf1cb49de910decd14fc6af6daa9d3a2596c3e5e82eb1e1d67"
+      },
+      {
+        "path": "docs/device-iot.md",
+        "size": 8032,
+        "sha256": "a36a9e5473915efddfd45126f7a72d988d7ead0acf2ca354ad223945ce77c35e"
+      },
+      {
+        "path": "engines/crm-customer-assign.js",
+        "size": 8925,
+        "sha256": "02653897e05d833a9ecc8fe98caa13c72d7db1145dd816fbe6dc05b89b323f1c"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-cost-notes.js",
+        "size": 1324,
+        "sha256": "085d2308f209eb87011eb947999c796f8a1f42351edb09d5d4aa5a1547f0ae9f"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-fields.js",
+        "size": 3650,
+        "sha256": "5ef101e5963b4aa877ee0bdd18031741fabee051587456b651543d4d400b0a74"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-render.js",
+        "size": 11263,
+        "sha256": "967997db3d184426f4024849d3b1f497bc9cb92ece11015b70531abd57f87816"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-template.js",
+        "size": 9201,
+        "sha256": "0b0adae8cba55fe7c53faef26a18c446817ee229682859c0717e3671a9033899"
+      },
+      {
+        "path": "engines/lib/schedule-codec.cjs",
+        "size": 3716,
+        "sha256": "5ea60ea76a0eb072e0f5bf8b7fe55fee35255fbc7355d1747a1625044ce6b317"
+      },
+      {
+        "path": "engines/proposal-pdf-export.base.js",
+        "size": 31127,
+        "sha256": "d5f7f9aa85d4aa21bd1ed58ffbb7ffa73f3126afbad13ddf590836ae6b77445a"
+      },
+      {
+        "path": "engines/proposal-pdf-template-handler.js",
+        "size": 7689,
+        "sha256": "8f9a19c2e3ccd07f68c1f94fc429ae423bb45c55f36d0c73020066ff1f9be1da"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink-tcp.js",
+        "size": 12095,
+        "sha256": "81a8ae97424dc619405e90e618432d04fc57f5d20328e771d2a3393ad6554df2"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink.js",
+        "size": 25383,
+        "sha256": "7bda03e67dbd83754f351db92ad9758dca9e73072b2d15fc01b43ad992bde9e4"
+      },
+      {
+        "path": "engines/xjy_export_proposal_pdf.js",
+        "size": 58255,
+        "sha256": "22fbf63515f1ee231d24565d3caf2725b60dc8f2d6f856b6e9637e46ad9935c2"
+      },
+      {
+        "path": "engines/xjy_proposal_pdf_template.js",
+        "size": 21848,
+        "sha256": "06b96818be2e78fe4f22af9c01506f978b6238249b8f21f1fd9cbac73097c224"
+      },
+      {
+        "path": "engines/xjy-device-iot-control.js",
+        "size": 34765,
+        "sha256": "105390e912d634ccd4e65d6cd71342ea3f46a3069d0df9745f63ad4a13b75f10"
+      },
+      {
+        "path": "engines/xjy-device-iot-schedule.js",
+        "size": 18329,
+        "sha256": "618330f5f7dc57e36f93e4d6e9aa52523388da46f9641b22c7399911463afb22"
+      },
+      {
+        "path": "engines/xjy-device-iot-snapshot.js",
+        "size": 34192,
+        "sha256": "5077a4392a254d90b6ba8eefe5d12984d437f90c5f932f50ca3097973a18630e"
+      },
+      {
+        "path": "index.html",
+        "size": 308,
+        "sha256": "17b67fd1d29aae21c36f89517cb1d92f7aeefeac41729e4976ab2fcd7d575190"
+      },
+      {
+        "path": "microi.routes.json",
+        "size": 864,
+        "sha256": "7cc52724f13055c0df7b1b568629383dd0ed5a6577c36bb391ccf74b9a769880"
+      },
+      {
+        "path": "package-lock.json",
+        "size": 48040,
+        "sha256": "c8eca46af2668a584823e114f92403b42ec6b638f96e81b08c415dce86a704d8"
+      },
+      {
+        "path": "package.json",
+        "size": 635,
+        "sha256": "6dcc671530fc0abab6718b06a073ad3ad44814e0ca8e30555972eba865fd1839"
+      },
+      {
+        "path": "README.md",
+        "size": 7271,
+        "sha256": "132d9bcf4f2734ea912afcfa613f946ae0ed9f5456b3cd8b23d7ad058041ead0"
+      },
+      {
+        "path": "resources/customer-assign-button.js",
+        "size": 783,
+        "sha256": "ec84cea2225204ed374768affce34ea14f64f909a6b9ad2188c0ad13d456dca9"
+      },
+      {
+        "path": "resources/device-schedule-button.js",
+        "size": 557,
+        "sha256": "61ecb1da0223ae5c460acc75c23e7fd2604d801e163d5e967c2e7cd561e7e2e6"
+      },
+      {
+        "path": "resources/diy_iot_device-SubmitBeforeServerV8.js",
+        "size": 8067,
+        "sha256": "9f8b07a6a1240b5d5c58f55fc739909b5209c8dd580a4e5c69b60eadccf785f7"
+      },
+      {
+        "path": "resources/Diy_KehuSB-InFormV8.js",
+        "size": 6743,
+        "sha256": "fb91b0b08e841b9031360d8328d3d45b22c8cd5fdf75ce09492d98652aaeff44"
+      },
+      {
+        "path": "resources/iot-fields.json",
+        "size": 2920,
+        "sha256": "03d0bb58a8a56e5d573c9fd428dfee468295d84429d92722c3a4abdd58625743"
+      },
+      {
+        "path": "resources/pdf-template-write-guard.js",
+        "size": 324,
+        "sha256": "f6a40172d80a34fd9eb2159938e81764bfa69ee5b1a369674e1ee645b804ec1a"
+      },
+      {
+        "path": "resources/proposal-compare-button.js",
+        "size": 663,
+        "sha256": "4a0a67c2bfbcb83c1577eed510ad710fedbff866120eabc843ae3bcb39a1f270"
+      },
+      {
+        "path": "resources/proposal-pdf-manifest.json",
+        "size": 3535,
+        "sha256": "6e6ffa09a8ec8df5a56fdeeb8ea4674c4caa8055c26f8677965fde78681be3df"
+      },
+      {
+        "path": "resources/resource-policies.json",
+        "size": 850,
+        "sha256": "d62a117776dc7e53f697562348c76a3d82c699623a20ae3f61eb9fc21b02caf7"
+      },
+      {
+        "path": "scripts/build-pdf-template.mjs",
+        "size": 1776,
+        "sha256": "a94fdd398687f24bc2cd38503b671f8278fb96388204907a9796b4230a53889d"
+      },
+      {
+        "path": "src/App.vue",
+        "size": 4816,
+        "sha256": "a70571b449e44d0b6140f19e7df7d9426c4f6c63b1eec8bd5c3f6fc46812fb7f"
+      },
+      {
+        "path": "src/auth.ts",
+        "size": 4082,
+        "sha256": "37b8d62e2acf20335ffcc4742e876e10edaf2f1f081515f72110c97f0e03ccb5"
+      },
+      {
+        "path": "src/env.d.ts",
+        "size": 429,
+        "sha256": "c753b6f328a99d8644af7cd8f0eaa23f290e116854f6c276ff939c2bbb4b5425"
+      },
+      {
+        "path": "src/host-events.ts",
+        "size": 896,
+        "sha256": "393f331c50da0a5c036505ff9365ca4d9d9ca1833f65dd32edfe08c0f641de26"
+      },
+      {
+        "path": "src/main.ts",
+        "size": 226,
+        "sha256": "4fcb9b7fd9f7ba5351e887fa49d28061a0ea3d5114dfdce287c8e329c33e37c1"
+      },
+      {
+        "path": "src/microi.ts",
+        "size": 2845,
+        "sha256": "82d874272c8063c411cb18400e048e33b2f035a8fda1e108b42b6bc173ee00e7"
+      },
+      {
+        "path": "src/pages/CustomerAssignPage.vue",
+        "size": 8986,
+        "sha256": "d0bf8feda73a5ca53ac0fe4b0eeabb03a46f971a3db78ad046c6fd6ff0c56a20"
+      },
+      {
+        "path": "src/pages/DeviceSchedulePage.vue",
+        "size": 25164,
+        "sha256": "a2ca91c323a166f0fbaa1f5378edf940ca0451fca1b70f7c633787fb1a1247d3"
+      },
+      {
+        "path": "src/pages/ProposalComparePage.vue",
+        "size": 8599,
+        "sha256": "ea9646fcfdd3da5e3e99a0295e32e840866b847b41f81d7ccd1cb7a0587dfe2d"
+      },
+      {
+        "path": "src/pages/ProposalPdfTemplatePage.vue",
+        "size": 28894,
+        "sha256": "dd921a4a22c82ae734a0edb1aeb85747788f0c0cb150ed62a0d4ae43b8a4a97d"
+      },
+      {
+        "path": "src/pdf-template-cost-notes.ts",
+        "size": 661,
+        "sha256": "f36455d8aa97853d9fea105c7a325ea53e79ef6c1d2f18ac449fa01834a270b5"
+      },
+      {
+        "path": "src/pdf-template-fields.ts",
+        "size": 1555,
+        "sha256": "6a08ae67dfc4949bc9ecf91abaddde9d01f537d73efa2f4516c6810951e8ad0b"
+      },
+      {
+        "path": "src/pdf-template-layout.ts",
+        "size": 1409,
+        "sha256": "43d0d77888c6ba564fbf82c159dd87fca4430026eaf56372ef7ce0bb15eb6241"
+      },
+      {
+        "path": "src/pdf-template-sections.ts",
+        "size": 2663,
+        "sha256": "d406f5c252969220550c268f4d9e5f7213ffbe234a70530429eaace5e75bffcd"
+      },
+      {
+        "path": "src/proposal-compare.css",
+        "size": 6912,
+        "sha256": "72a139a905e09395b6b8b208df8ff18a88bb28821f59836ff77d8b18edfb38d2"
+      },
+      {
+        "path": "src/proposal-comparison.ts",
+        "size": 4581,
+        "sha256": "7da91b6348d9be5855a3351a53f85b054142bfb8a83608e02db4ac094e4d8076"
+      },
+      {
+        "path": "src/routes.ts",
+        "size": 1497,
+        "sha256": "559c926a7dd4516869bbfa93c569be5ff71dfa01b6a6f6665099e275b7e6a828"
+      },
+      {
+        "path": "src/schedule-feedback.js",
+        "size": 4206,
+        "sha256": "9ab20a5bb5e9cfca2825db4b16cf84a86d74cbeb95fd0925ef51d6923855b68e"
+      },
+      {
+        "path": "src/style.css",
+        "size": 8411,
+        "sha256": "a54995663c4ed1b2149136883baf4b1135ecb6decf389bfac722695215c7abb9"
+      },
+      {
+        "path": "src/utils/microi.v8.js",
+        "size": 73703,
+        "sha256": "258ffad9aa59cae2a1f5af8c36c875730369160010522ba694ed96866895db68"
+      },
+      {
+        "path": "tests/iot.test.cjs",
+        "size": 16847,
+        "sha256": "cb9b458d732e224bb4117e96f1b1207a06379b12bb941bc966cc8e95b8200c12"
+      },
+      {
+        "path": "tests/pdf-cost-notes-ui.test.cjs",
+        "size": 862,
+        "sha256": "af2d5b6cf52c6fc4da4778a6665c09befc1b067fda661330d1042dfb8812b7e3"
+      },
+      {
+        "path": "tests/pdf-cost-notes.test.cjs",
+        "size": 1283,
+        "sha256": "9eb1e769058000e2bc7a6766e9f6e411725c712f47f7d806b09130018f08d409"
+      },
+      {
+        "path": "tests/pdf-field-catalog.test.cjs",
+        "size": 2856,
+        "sha256": "a2d3acc39835675854d08b78195b66870f186976900befd44cb1928b518fa434"
+      },
+      {
+        "path": "tests/pdf-field-picker.test.mjs",
+        "size": 1319,
+        "sha256": "111d25dc2726a829296a4d965273dab4e2d65bd28bbb64254e8bf75d4b716a59"
+      },
+      {
+        "path": "tests/pdf-layout-ui.test.cjs",
+        "size": 820,
+        "sha256": "45001aa694260da39c5816425ff25bcce4faf4625eb1315906a6d1f3b6824192"
+      },
+      {
+        "path": "tests/pdf-layout.test.cjs",
+        "size": 4367,
+        "sha256": "6faf6bba1ac2877dcc7d82093f0fc28078ddeccf3b4bcce5571ff654d0756c3e"
+      },
+      {
+        "path": "tests/pdf-sections-ui.test.cjs",
+        "size": 1525,
+        "sha256": "1e3b22e78df3eb7a7fa9731beaeed606dc19f1f992d4915ed31be4a0f5b4944d"
+      },
+      {
+        "path": "tests/pdf-sections.test.cjs",
+        "size": 2129,
+        "sha256": "8b433e3c78746c31de1a2993a25b24b7b6622e6ddf3b8a7fab1ec0f438cffe62"
+      },
+      {
+        "path": "tests/pdf-template-handler.test.cjs",
+        "size": 10667,
+        "sha256": "c12b11f4f7ebf660106b426c7e066d2d6a60782cd411128a4e9fc5b48da582c5"
+      },
+      {
+        "path": "tests/pdf-template.test.cjs",
+        "size": 1407,
+        "sha256": "40ae29754e7227d2f71723f1f3893b51bad4db2807bab7e3041a75b4557c240d"
+      },
+      {
+        "path": "tests/proposal-comparison.test.mjs",
+        "size": 4260,
+        "sha256": "5f8deea5f1d33edbf9bc93028b1752b09498974c1cd300f3454f07bca12d6fce"
+      },
+      {
+        "path": "tests/schedule-feedback.browser.mjs",
+        "size": 1693,
+        "sha256": "a117203d305314c962194b8824c8e9753f9b740d3612cbff59c43018b276aee9"
+      },
+      {
+        "path": "tests/schedule-feedback.test.mjs",
+        "size": 3077,
+        "sha256": "3e82cd439705d90470266e2ae3c30d24326196eab7bc751284ca1577dabdcebf"
+      },
+      {
+        "path": "tests/schedule-selected-days.test.cjs",
+        "size": 2543,
+        "sha256": "259a72dde2e9e1a5ad55bbab8a2a8e67e4f5beeb38cff6f73eec094d14a000ba"
+      },
+      {
+        "path": "tests/schedule-submit.test.mjs",
+        "size": 9562,
+        "sha256": "9f37ca28b5509329003bf2c26831c13e4a5dd0073d372fc2aa236badfa2072e6"
+      },
+      {
+        "path": "tests/schedule-ui.browser.mjs",
+        "size": 9185,
+        "sha256": "eed61034d617b5ea68730d091c9e7ecd4afcb9de6457941af002ddf55cdd5eae"
+      },
+      {
+        "path": "tsconfig.json",
+        "size": 621,
+        "sha256": "1a0a388253edcdc1c86f0bfc071f71fe02ab522c4094d10bfbaf48876d44f51a"
+      },
+      {
+        "path": "vite.config.ts",
+        "size": 269,
+        "sha256": "37d2ebfba794e5d1a4d93c1d1d7d684d74dd7e53c4a298858986eaacb6908cac"
+      }
+    ],
+    "changelog": {
+      "id": "435c1d22-c8fd-4de0-988e-6a9247e9fb11",
+      "nativeFormEvent": true,
+      "publicDetailVerified": true,
+      "versionSummaryVerified": true,
+      "offlinePackageCreated": false
+    },
+    "draftTest": {
+      "revisionBefore": 13,
+      "firstDemoRevision": 14,
+      "recoveredToOriginalAt": 15,
+      "retryDemoRevision": 16,
+      "revisionAfterRestoration": 17,
+      "layoutRestoredExactly": true,
+      "publishedVersion": 1,
+      "previewPages": 2,
+      "previewBytes": 671546,
+      "warnings": 0,
+      "pdfSha256": "e6eea4153aec1d8ce530a48eebbf94c5425d24b4d7b49f81bfa9db28571e7459",
+      "visualReview": "Both pages reviewed",
+      "gateway502Recovered": true
+    },
+    "tests": {
+      "application": 101,
+      "pdf": 40,
+      "build": true
+    },
+    "engineMetadataAndBodiesVerified": true,
+    "cliSyncStatus": "Windows credential vault decrypt error; engine bodies and mirror/meta/mtime independently aligned.",
+    "browserUi": "Host inventory returned browsers=[] and browser access host unavailable. Previous native fallback could not verify Windows browser URL; page clicks were not verified.",
+    "cleanup": {
+      "directory": ".tmp/pdf-cost-notes-20261111",
+      "removedFiles": 15,
+      "logicalBytes": 5071656,
+      "directoryAbsent": true,
+      "protectedHashesUnchanged": true,
+      "diskFreeSpace": "执行环境未提供可读容量，未计算净空间变化",
+      "retained": "既有依赖及 dist、正式源码和发布回执"
+    },
+    "gitPushed": false,
+    "realChecks": {
+      "draftPreview": {
+        "pages": 2,
+        "size": 671546,
+        "warnings": 0,
+        "templateRevision": 16
+      },
+      "publishedPdf": {
+        "pages": 2,
+        "size": 1000953,
+        "warnings": 0,
+        "templateVersion": 1
+      },
+      "visualReview": "Both embedded JPEG pages reviewed; distinct configurable titles and separate paragraphs rendered.",
+      "draftLayoutRestoredExactly": true,
+      "currentDraftRevision": 17,
+      "publishedTemplateUnchanged": true,
+      "publishedTemplateVersion": 1
+    }
+  },
+  "generalNotesEditingRelease": {
+    "date": "2026-11-11",
+    "version": "v1.1.18",
+    "currentVersion": 21,
+    "engineVersions": {
+      "export": "v1.1.8",
+      "template": "v1.1.0"
+    },
+    "engineHashes": {
+      "xjy_proposal_pdf_template": "42f2423405f3c0f6a50bc4f82256ebb87cfd76b03f514655a757b0ee4175c068",
+      "xjy_export_proposal_pdf": "029cb0857a7bad1a1db850ed5f3e3b2c6465200b2c8b31568494710e8171ab3d"
+    },
+    "sourceManifestHash": "d4c371c9f181739de7485e074279138679a684ededa254de5197704612a57d0f",
+    "runtimeManifestHash": "f7232788aa6eb0013edf0be4a247d595e7e5cb9ed1582c430af154663b2cfdc4",
+    "requestId": "0c19926ba53956fab58e0294ddc67113ba4fe1536d16014e5eff49a3a8508f30",
+    "deliveryBatchId": "xjy-pdf-general-notes-20261111",
+    "publishedAt": "2026-11-11 14:16:04",
+    "sourceFiles": 77,
+    "sourceBytes": 668361,
+    "sourceManifest": [
+      {
+        "path": ".gitignore",
+        "size": 83,
+        "sha256": "3674a74ac509526a491d05339e22c798bf8b4c97405613743e1d4f5bd7943cec"
+      },
+      {
+        "path": ".microi-micro-app.json",
+        "size": 422,
+        "sha256": "02359491a5b8397686c37e39d4ce09a5f53fb6d0a0336fcba4a5197db14a00eb"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "size": 7519,
+        "sha256": "9659379a27576cc4b762879e3c75bf5c1749c98f61faca53f664a748f0552fe6"
+      },
+      {
+        "path": "docs/device-iot.md",
+        "size": 8032,
+        "sha256": "a36a9e5473915efddfd45126f7a72d988d7ead0acf2ca354ad223945ce77c35e"
+      },
+      {
+        "path": "engines/crm-customer-assign.js",
+        "size": 8925,
+        "sha256": "02653897e05d833a9ecc8fe98caa13c72d7db1145dd816fbe6dc05b89b323f1c"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-cost-notes.js",
+        "size": 1799,
+        "sha256": "5aa3ef4e5ac2bc2f3a4b8d1fae1fc1afcaae617642f455cc5ee9295d7e3e5618"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-fields.js",
+        "size": 3650,
+        "sha256": "5ef101e5963b4aa877ee0bdd18031741fabee051587456b651543d4d400b0a74"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-render.js",
+        "size": 12684,
+        "sha256": "9e65fa5eff0f09765da366c5cbeb3b75de712f5befd8dae3475ca9d4a6cb1780"
+      },
+      {
+        "path": "engines/lib/proposal-pdf-template.js",
+        "size": 9860,
+        "sha256": "8ecdb032028937f8d6a58cd2192846b76bd69850b719121903fa037cf6c47511"
+      },
+      {
+        "path": "engines/lib/schedule-codec.cjs",
+        "size": 3716,
+        "sha256": "5ea60ea76a0eb072e0f5bf8b7fe55fee35255fbc7355d1747a1625044ce6b317"
+      },
+      {
+        "path": "engines/proposal-pdf-export.base.js",
+        "size": 31107,
+        "sha256": "beb1f4232f8f253d0ed2faf0373fabf48052c45abcd6546dc11c7c768fd4a30c"
+      },
+      {
+        "path": "engines/proposal-pdf-template-handler.js",
+        "size": 7659,
+        "sha256": "79477e886bdf08beb217e0051279d294aa16bbfc9114e456a210b4a3f5128cfe"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink-tcp.js",
+        "size": 12095,
+        "sha256": "81a8ae97424dc619405e90e618432d04fc57f5d20328e771d2a3393ad6554df2"
+      },
+      {
+        "path": "engines/xinjiyuan-device-uplink.js",
+        "size": 25383,
+        "sha256": "7bda03e67dbd83754f351db92ad9758dca9e73072b2d15fc01b43ad992bde9e4"
+      },
+      {
+        "path": "engines/xjy_export_proposal_pdf.js",
+        "size": 60790,
+        "sha256": "029cb0857a7bad1a1db850ed5f3e3b2c6465200b2c8b31568494710e8171ab3d"
+      },
+      {
+        "path": "engines/xjy_proposal_pdf_template.js",
+        "size": 22952,
+        "sha256": "42f2423405f3c0f6a50bc4f82256ebb87cfd76b03f514655a757b0ee4175c068"
+      },
+      {
+        "path": "engines/xjy-device-iot-control.js",
+        "size": 34765,
+        "sha256": "105390e912d634ccd4e65d6cd71342ea3f46a3069d0df9745f63ad4a13b75f10"
+      },
+      {
+        "path": "engines/xjy-device-iot-schedule.js",
+        "size": 18329,
+        "sha256": "618330f5f7dc57e36f93e4d6e9aa52523388da46f9641b22c7399911463afb22"
+      },
+      {
+        "path": "engines/xjy-device-iot-snapshot.js",
+        "size": 34192,
+        "sha256": "5077a4392a254d90b6ba8eefe5d12984d437f90c5f932f50ca3097973a18630e"
+      },
+      {
+        "path": "index.html",
+        "size": 308,
+        "sha256": "17b67fd1d29aae21c36f89517cb1d92f7aeefeac41729e4976ab2fcd7d575190"
+      },
+      {
+        "path": "microi.routes.json",
+        "size": 864,
+        "sha256": "7cc52724f13055c0df7b1b568629383dd0ed5a6577c36bb391ccf74b9a769880"
+      },
+      {
+        "path": "package-lock.json",
+        "size": 48040,
+        "sha256": "96272ae02c780b518b373158b32190e473169d6a16091ed1da4d5e85e464d212"
+      },
+      {
+        "path": "package.json",
+        "size": 635,
+        "sha256": "8f68d1ab48f18ae05b1e4318013172159602b99767f670716188db590e514d44"
+      },
+      {
+        "path": "README.md",
+        "size": 8076,
+        "sha256": "0e71727487b7ca3e9731c8570e353a8d1eea393df198e2f896c5e058be33cd21"
+      },
+      {
+        "path": "resources/customer-assign-button.js",
+        "size": 783,
+        "sha256": "ec84cea2225204ed374768affce34ea14f64f909a6b9ad2188c0ad13d456dca9"
+      },
+      {
+        "path": "resources/device-schedule-button.js",
+        "size": 557,
+        "sha256": "61ecb1da0223ae5c460acc75c23e7fd2604d801e163d5e967c2e7cd561e7e2e6"
+      },
+      {
+        "path": "resources/diy_iot_device-SubmitBeforeServerV8.js",
+        "size": 8067,
+        "sha256": "9f8b07a6a1240b5d5c58f55fc739909b5209c8dd580a4e5c69b60eadccf785f7"
+      },
+      {
+        "path": "resources/Diy_KehuSB-InFormV8.js",
+        "size": 6743,
+        "sha256": "fb91b0b08e841b9031360d8328d3d45b22c8cd5fdf75ce09492d98652aaeff44"
+      },
+      {
+        "path": "resources/iot-fields.json",
+        "size": 2920,
+        "sha256": "03d0bb58a8a56e5d573c9fd428dfee468295d84429d92722c3a4abdd58625743"
+      },
+      {
+        "path": "resources/pdf-template-write-guard.js",
+        "size": 324,
+        "sha256": "f6a40172d80a34fd9eb2159938e81764bfa69ee5b1a369674e1ee645b804ec1a"
+      },
+      {
+        "path": "resources/proposal-compare-button.js",
+        "size": 663,
+        "sha256": "4a0a67c2bfbcb83c1577eed510ad710fedbff866120eabc843ae3bcb39a1f270"
+      },
+      {
+        "path": "resources/proposal-pdf-manifest.json",
+        "size": 3535,
+        "sha256": "6e6ffa09a8ec8df5a56fdeeb8ea4674c4caa8055c26f8677965fde78681be3df"
+      },
+      {
+        "path": "resources/resource-policies.json",
+        "size": 850,
+        "sha256": "d62a117776dc7e53f697562348c76a3d82c699623a20ae3f61eb9fc21b02caf7"
+      },
+      {
+        "path": "scripts/build-pdf-template.mjs",
+        "size": 1776,
+        "sha256": "a94fdd398687f24bc2cd38503b671f8278fb96388204907a9796b4230a53889d"
+      },
+      {
+        "path": "src/App.vue",
+        "size": 4816,
+        "sha256": "a70571b449e44d0b6140f19e7df7d9426c4f6c63b1eec8bd5c3f6fc46812fb7f"
+      },
+      {
+        "path": "src/auth.ts",
+        "size": 4082,
+        "sha256": "37b8d62e2acf20335ffcc4742e876e10edaf2f1f081515f72110c97f0e03ccb5"
+      },
+      {
+        "path": "src/components/PdfNotesEditor.vue",
+        "size": 5812,
+        "sha256": "b7586455cbd8d74a36e248db55f7e3866fbd453536de7d1b7c9214b4f6795499"
+      },
+      {
+        "path": "src/env.d.ts",
+        "size": 429,
+        "sha256": "c753b6f328a99d8644af7cd8f0eaa23f290e116854f6c276ff939c2bbb4b5425"
+      },
+      {
+        "path": "src/host-events.ts",
+        "size": 896,
+        "sha256": "393f331c50da0a5c036505ff9365ca4d9d9ca1833f65dd32edfe08c0f641de26"
+      },
+      {
+        "path": "src/main.ts",
+        "size": 226,
+        "sha256": "4fcb9b7fd9f7ba5351e887fa49d28061a0ea3d5114dfdce287c8e329c33e37c1"
+      },
+      {
+        "path": "src/microi.ts",
+        "size": 2845,
+        "sha256": "82d874272c8063c411cb18400e048e33b2f035a8fda1e108b42b6bc173ee00e7"
+      },
+      {
+        "path": "src/pages/CustomerAssignPage.vue",
+        "size": 8986,
+        "sha256": "d0bf8feda73a5ca53ac0fe4b0eeabb03a46f971a3db78ad046c6fd6ff0c56a20"
+      },
+      {
+        "path": "src/pages/DeviceSchedulePage.vue",
+        "size": 25164,
+        "sha256": "a2ca91c323a166f0fbaa1f5378edf940ca0451fca1b70f7c633787fb1a1247d3"
+      },
+      {
+        "path": "src/pages/ProposalComparePage.vue",
+        "size": 8599,
+        "sha256": "ea9646fcfdd3da5e3e99a0295e32e840866b847b41f81d7ccd1cb7a0587dfe2d"
+      },
+      {
+        "path": "src/pages/ProposalPdfTemplatePage.vue",
+        "size": 28677,
+        "sha256": "ae71a0d7de27505cd4707d096272d5dd5b46f3d8c9773c4eb7c69d74d133826f"
+      },
+      {
+        "path": "src/pdf-template-cost-notes.ts",
+        "size": 661,
+        "sha256": "f36455d8aa97853d9fea105c7a325ea53e79ef6c1d2f18ac449fa01834a270b5"
+      },
+      {
+        "path": "src/pdf-template-fields.ts",
+        "size": 1555,
+        "sha256": "6a08ae67dfc4949bc9ecf91abaddde9d01f537d73efa2f4516c6810951e8ad0b"
+      },
+      {
+        "path": "src/pdf-template-layout.ts",
+        "size": 1409,
+        "sha256": "43d0d77888c6ba564fbf82c159dd87fca4430026eaf56372ef7ce0bb15eb6241"
+      },
+      {
+        "path": "src/pdf-template-notes.ts",
+        "size": 3159,
+        "sha256": "8885814ec62b17ef54ac4f359060e097f1882efefb685c64556e0168c45aef04"
+      },
+      {
+        "path": "src/pdf-template-sections.ts",
+        "size": 2663,
+        "sha256": "d406f5c252969220550c268f4d9e5f7213ffbe234a70530429eaace5e75bffcd"
+      },
+      {
+        "path": "src/proposal-compare.css",
+        "size": 6912,
+        "sha256": "72a139a905e09395b6b8b208df8ff18a88bb28821f59836ff77d8b18edfb38d2"
+      },
+      {
+        "path": "src/proposal-comparison.ts",
+        "size": 4581,
+        "sha256": "7da91b6348d9be5855a3351a53f85b054142bfb8a83608e02db4ac094e4d8076"
+      },
+      {
+        "path": "src/routes.ts",
+        "size": 1497,
+        "sha256": "559c926a7dd4516869bbfa93c569be5ff71dfa01b6a6f6665099e275b7e6a828"
+      },
+      {
+        "path": "src/schedule-feedback.js",
+        "size": 4206,
+        "sha256": "9ab20a5bb5e9cfca2825db4b16cf84a86d74cbeb95fd0925ef51d6923855b68e"
+      },
+      {
+        "path": "src/style.css",
+        "size": 8411,
+        "sha256": "a54995663c4ed1b2149136883baf4b1135ecb6decf389bfac722695215c7abb9"
+      },
+      {
+        "path": "src/utils/microi.v8.js",
+        "size": 73703,
+        "sha256": "258ffad9aa59cae2a1f5af8c36c875730369160010522ba694ed96866895db68"
+      },
+      {
+        "path": "tests/iot.test.cjs",
+        "size": 16847,
+        "sha256": "cb9b458d732e224bb4117e96f1b1207a06379b12bb941bc966cc8e95b8200c12"
+      },
+      {
+        "path": "tests/pdf-cost-notes-ui.test.cjs",
+        "size": 862,
+        "sha256": "af2d5b6cf52c6fc4da4778a6665c09befc1b067fda661330d1042dfb8812b7e3"
+      },
+      {
+        "path": "tests/pdf-cost-notes.test.cjs",
+        "size": 1283,
+        "sha256": "9eb1e769058000e2bc7a6766e9f6e411725c712f47f7d806b09130018f08d409"
+      },
+      {
+        "path": "tests/pdf-field-catalog.test.cjs",
+        "size": 2856,
+        "sha256": "a2d3acc39835675854d08b78195b66870f186976900befd44cb1928b518fa434"
+      },
+      {
+        "path": "tests/pdf-field-picker.test.mjs",
+        "size": 1319,
+        "sha256": "111d25dc2726a829296a4d965273dab4e2d65bd28bbb64254e8bf75d4b716a59"
+      },
+      {
+        "path": "tests/pdf-layout-ui.test.cjs",
+        "size": 820,
+        "sha256": "45001aa694260da39c5816425ff25bcce4faf4625eb1315906a6d1f3b6824192"
+      },
+      {
+        "path": "tests/pdf-layout.test.cjs",
+        "size": 4367,
+        "sha256": "6faf6bba1ac2877dcc7d82093f0fc28078ddeccf3b4bcce5571ff654d0756c3e"
+      },
+      {
+        "path": "tests/pdf-notes-ui.test.cjs",
+        "size": 2674,
+        "sha256": "d96f07ef372e6662ef2afdfb0c8ef905d7785f0b7b679a3f9adced3667858801"
+      },
+      {
+        "path": "tests/pdf-notes.test.cjs",
+        "size": 1514,
+        "sha256": "2ff4daa3c049cf474ffe852889f1e09539b2dbbb62436f0d113c47d2f6cf4a4e"
+      },
+      {
+        "path": "tests/pdf-sections-ui.test.cjs",
+        "size": 1525,
+        "sha256": "1e3b22e78df3eb7a7fa9731beaeed606dc19f1f992d4915ed31be4a0f5b4944d"
+      },
+      {
+        "path": "tests/pdf-sections.test.cjs",
+        "size": 2129,
+        "sha256": "8b433e3c78746c31de1a2993a25b24b7b6622e6ddf3b8a7fab1ec0f438cffe62"
+      },
+      {
+        "path": "tests/pdf-template-handler.test.cjs",
+        "size": 12156,
+        "sha256": "34eab2d09d790e52782802b13cf4b0b55aa0a905c66a4ea48dd1876f7f9fc5b9"
+      },
+      {
+        "path": "tests/pdf-template.test.cjs",
+        "size": 1407,
+        "sha256": "40ae29754e7227d2f71723f1f3893b51bad4db2807bab7e3041a75b4557c240d"
+      },
+      {
+        "path": "tests/proposal-comparison.test.mjs",
+        "size": 4260,
+        "sha256": "5f8deea5f1d33edbf9bc93028b1752b09498974c1cd300f3454f07bca12d6fce"
+      },
+      {
+        "path": "tests/schedule-feedback.browser.mjs",
+        "size": 1693,
+        "sha256": "a117203d305314c962194b8824c8e9753f9b740d3612cbff59c43018b276aee9"
+      },
+      {
+        "path": "tests/schedule-feedback.test.mjs",
+        "size": 3077,
+        "sha256": "3e82cd439705d90470266e2ae3c30d24326196eab7bc751284ca1577dabdcebf"
+      },
+      {
+        "path": "tests/schedule-selected-days.test.cjs",
+        "size": 2543,
+        "sha256": "259a72dde2e9e1a5ad55bbab8a2a8e67e4f5beeb38cff6f73eec094d14a000ba"
+      },
+      {
+        "path": "tests/schedule-submit.test.mjs",
+        "size": 9562,
+        "sha256": "9f37ca28b5509329003bf2c26831c13e4a5dd0073d372fc2aa236badfa2072e6"
+      },
+      {
+        "path": "tests/schedule-ui.browser.mjs",
+        "size": 9185,
+        "sha256": "eed61034d617b5ea68730d091c9e7ecd4afcb9de6457941af002ddf55cdd5eae"
+      },
+      {
+        "path": "tsconfig.json",
+        "size": 621,
+        "sha256": "1a0a388253edcdc1c86f0bfc071f71fe02ab522c4094d10bfbaf48876d44f51a"
+      },
+      {
+        "path": "vite.config.ts",
+        "size": 269,
+        "sha256": "37d2ebfba794e5d1a4d93c1d1d7d684d74dd7e53c4a298858986eaacb6908cac"
+      }
+    ],
+    "assets": [
+      {
+        "path": "assets/index-Bs04Au0C.js",
+        "size": 179079,
+        "sha256": "38240dc857e2dfa2516a96d1d0fa9a2a8658a5673c53c42865df9a5ab8194223"
+      },
+      {
+        "path": "assets/index-t9K71w30.css",
+        "size": 30650,
+        "sha256": "3f2771728c27f5b575de2d096e75a7c726cdaa60e3890e408a89bdd8298508f9"
+      },
+      {
+        "path": "index.html",
+        "size": 409,
+        "sha256": "f498c2536fb0f843cea060acc630024ed93c7cc740382651b06c38d4dc1fd27c"
+      }
+    ],
+    "assetCount": 3,
+    "runtimeBytes": 210138,
+    "sourceReadbackVerified": true,
+    "runtimeVerified": true,
+    "stableAliasesVerified": true,
+    "entryHttpStatus": 200,
+    "routeCount": 4,
+    "menuBindingPreserved": true,
+    "features": [
+      "Notes supported on every preset and custom section",
+      "Multiple editable notes, Before/After placement, visibility and ordering",
+      "Copy/move across proposal and point sections, delete and undo",
+      "Standalone blank/summary-cost/point-cost note presets independent of cost tables",
+      "Legacy CostNotes and immutable snapshots preserved",
+      "Three-column long text continuation and attachment caption pagination"
+    ],
+    "limits": {
+      "notesPerSection": 10,
+      "titleCharacters": 80,
+      "textCharacters": 6000,
+      "layoutCharacters": 48000
+    },
+    "changelog": {
+      "id": "01M74KTS1BJYSEPVE93KHNDJ0D",
+      "nativeFormEvent": true,
+      "publicDetailVerified": true,
+      "versionSummaryVerified": true,
+      "offlinePackageCreated": false
+    },
+    "draftTest": {
+      "revisionBefore": 17,
+      "demoRevision": 18,
+      "revisionAfterRestoration": 19,
+      "layoutRestoredExactly": true,
+      "publishedVersion": 1,
+      "publishedVersionId": "6e2bf3a7-d78b-4a63-afdb-d956daa8fbd2",
+      "previewPages": 2,
+      "previewBytes": 687882,
+      "warnings": 0,
+      "pdfSha256": "b456427227b2e5f5b340034365fa76032c2f929a2139c08345c6bc4c30575b3e",
+      "visualReview": "Both pages reviewed",
+      "removedFeeSections": [
+        "summaryCosts",
+        "pointCosts"
+      ],
+      "independentNotesVerified": true
+    },
+    "tests": {
+      "application": 106,
+      "pdf": 43,
+      "build": true
+    },
+    "engineMetadataAndBodiesVerified": true,
+    "engineMirrorsMetaAndMtimesAligned": true,
+    "cliSyncStatus": "Windows credential vault decrypt error; engine bodies and mirror/meta/mtime independently aligned.",
+    "browserUi": "全板块说明的真实接口及两页 PDF 已验证；本轮宿主 browsers=[]、browser access host unavailable，配置页面按钮点击未实测。",
+    "toolchain": {
+      "cli": "6.3.0",
+      "skills": "6.3.0",
+      "loadedMcp": "6.2.4",
+      "latestObserved": "6.3.0",
+      "latestObservedCheckedAt": "2026-11-11T05:53:33.084Z",
+      "freshNpmLookup": "EACCES",
+      "backgroundUpdate": "EPERM; deferred without interrupting session"
+    },
+    "cleanup": {
+      "directory": ".tmp/pdf-general-notes-20261111",
+      "removedFiles": 17,
+      "logicalBytes": 4994509,
+      "directoryAbsent": true,
+      "protectedHashesUnchanged": true,
+      "processCheck": "All task writer calls completed; no task background process started. WMI inventory denied.",
+      "diskFreeSpace": "执行环境未提供可读容量，未计算净空间变化",
+      "retained": "既有依赖及 dist、正式源码和发布回执"
+    },
+    "scope": "租户业务扩展；无新增平台表/菜单权限/底层 API。应用 README/CHANGELOG 与租户文档同步；官方母版、官方中文文档、通用 Skills 及 MCP 无新增协议需修改。",
+    "gitPushed": false
+  },
+  "imageBackgroundHotfix": {
+    "date": "2026-11-11",
+    "engineVersion": "v1.1.9",
+    "updateTime": "2026-11-11 15:03:38",
+    "engineSha256": "6ddbad0b775e0d96ad6dbc2c2c928a4b2ca4d3e85f9458ab272be7f0718f3c9d",
+    "applicationRuntimeVersion": "v1.1.18",
+    "frontendRebuildRequired": false,
+    "sourceManifestHash": "a472d32a83c4b0581794a795de7827638e5624af7bbe896d5906df7fa0f74a68",
+    "sourceFiles": 77,
+    "sourceBytes": 668683,
+    "sourceFilesVerified": true,
+    "runtimeManifestHash": "f7232788aa6eb0013edf0be4a247d595e7e5cb9ed1582c430af154663b2cfdc4",
+    "change": "Remove gray image-slot backdrop; preserve contain scaling/centering and missing-image text; invalidate old PDF cache.",
+    "tests": {
+      "pdf": 39,
+      "failed": 0,
+      "newTestsAdded": false
+    },
+    "realPdf": {
+      "proposalId": "a892f4a1-e82e-4a1e-b707-4cbfebf4d0f0",
+      "proposalName": "新客户方案12",
+      "pages": 3,
+      "bytes": 1390500,
+      "warnings": 0,
+      "templateVersion": 4,
+      "preview": false,
+      "sha256": "eb4fbc590be158b21ffac88bce6a1a2ef57492930f2cf208289d7d52bdfc6a56",
+      "visualReview": "Both device pages (2 and 3) checked; gray side panels gone; device image and cost table positions preserved."
+    },
+    "cleanup": {"directory":".tmp/pdf-image-background-20261111","removedFiles":11,"logicalBytes":5606029,"directoryAbsent":true,"protectedHashesUnchanged":true,"activeWriters":"All task tool calls completed; no background task process created","diskFreeSpace":"执行环境不可读，未报告净空间变化"},
+    "templateConfigurationWritten": false,
+    "sourceCasUsed": true,
+    "engineBodyAndMirrorsVerified": true,
+    "metaAndMtimesAligned": true,
+    "cliSyncStatus": "Credential vault cannot decrypt under current Windows user; exact source baseline and live body compared, metadata/mtime aligned independently.",
+    "gitPushed": false
+  }
 }

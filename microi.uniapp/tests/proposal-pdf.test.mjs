@@ -14,6 +14,7 @@ const source = fs.readFileSync(path.join(root, 'microi.uniapp/src/tenants/xjy/ap
 const bootstrap=source.slice(0,source.indexOf('if(!V8.CurrentUser'))
 const templateKit=vm.runInNewContext('(function(){'+bootstrap+';return createProposalPdfTemplateKit();})()')
 const ID = 'a892f4a1-e82e-4a1e-b707-4cbfebf4d0f0'
+const sourceRow=(Name,TableName='diy_kehufaxx')=>({Name,Label:Name,TableName,Component:'Text',Config:'{}'})
 const seed = { Id:'p1', AnzhuangCS:'三楼茶水间', ShebeiXH:'MODEL-01', ShebeiMC:'商用直饮机', ShebeiSL:2,
   Renshu:100, DangqianYSFS:'开水机', DangqianYSSBSL:1, ShebeiDJZL:1000, ShebeiDJ:7000, GenghuanLXJG:500 }
 
@@ -34,12 +35,12 @@ function run(options = {}) {
     Cache:{Get(key){if(options.cacheFailure)throw new Error('Redis unavailable');return cache.get(key)},Set(key,value,ttl){if(options.cacheFailure)throw new Error('Redis unavailable');calls.cacheWrites.push({key,ttl});cache.set(key,value)}},
     ApiEngine:{Run(key){if(key==='xjy_proposal_pdf_template')return options.templateDenied?{Code:0,Msg:'模板无权限'}:{Code:1,Data:{Layout:options.layout||templateKit.defaults(),VersionId:options.templateVersion||'v1',Version:1,Hash:JSON.stringify(options.layout||{})}};return options.denied?{Code:0,Msg:'无权查看'}:{Code:1,Data:[plan]}}},
     FormEngine:{
-      GetTableData(table){calls.reads.push(table);return {Code:1,Data:table==='diy_anzhuang_dw'
-        ? points.map(p=>({Id:p.Id,ShebeiXH:p.ShebeiXH,ShebeiXHID:options.noLink?'':'product',XianchangZP:options.attachment || ''}))
+      GetTableData(table,query){calls.reads.push(table);if(table==='diy_kehufaxx')return {Code:1,Data:options.missingSource?[]:[{Id:ID,...options.mainRow}]};return {Code:1,Data:table==='diy_anzhuang_dw'
+        ? points.map(p=>({...p,Id:p.Id,ShebeiXH:p.ShebeiXH,ShebeiXHID:options.noLink?'':'product',XianchangZP:options.attachment || ''}))
         : [{Id:'product',ShangpinBH:'MODEL-01',Tupian:options.photo === undefined?[{Path:'/test/device.jpg',Limit:!!options.privateImage}]:options.photo}] }},
-      GetFormData(){return {Code:1,Data:{KehuMC:options.customer || '示例客户'}}}
+      GetFormData(table){if(table==='diy_kehufaxx'){calls.reads.push(table);return options.missingSource?{Code:0}:{Code:1,Data:{Id:ID,...options.mainRow}}}return {Code:1,Data:{KehuMC:options.customer || '示例客户'}}}
     },
-    Db:{FromSql(){const q={AddInParameter(){return q},ToArray(){return ['4ea63095-5405-4c7c-8959-2a332df869ac','01KWGBHM4NSMHEZDDG51Z4JE2H','01KWGBMZ39BQ2YGXMD4FNNE5FQ'].map(Id=>({Id,Config:JSON.stringify({ImgUpload:{Limit:!!options.privateField}})}))}};return q}},
+    Db:{FromSql(sql){const q={AddInParameter(){return q},ToArray(){if(sql.includes('INNER JOIN diy_table'))return options.fieldRows||[];return ['4ea63095-5405-4c7c-8959-2a332df869ac','01KWGBHM4NSMHEZDDG51Z4JE2H','01KWGBMZ39BQ2YGXMD4FNNE5FQ'].map(Id=>({Id,Config:JSON.stringify({ImgUpload:{Limit:!!options.privateField}})}))}};return q}},
     Http:{GetResponse({Url}){calls.urls.push(Url);return {StatusCode:options.badImage?403:200,RawBytes:Buffer.from(jpeg,'base64')}}},
     Method:{GetPrivateFileUrl(p){calls.signed.push(p);return options.signFailure?{Code:0}:{Code:1,Data:{Url:'https://private.example.com/signed'}}}},
     Image:{
@@ -312,7 +313,8 @@ test('长点位完整保留并续页测算，表格不挤出页脚',()=>{
   const {result,calls}=run({points:[{...seed,AnzhuangCS:longName,ShuizhiYQ:'水质要求'.repeat(140)}]})
   assert.equal(result.Code,1)
   assert.equal(result.Data.PageCount,3)
-  assert.ok(calls.pages[2].Elements.some(e=>e.Text==='点位 1 · 费用测算（续）'))
+  assert.ok(calls.pages[2].Elements.some(e=>e.Text==='安装点位与费用测算'&&e.Y===98),'点位续页继承点位页文档标题')
+  assert.ok(calls.pages[2].Elements.some(e=>e.Type==='text'&&e.Text.startsWith('点位 1')),'正文保留点位身份')
   assert.deepEqual(tableRow(calls.pages[2],'年度使用成本'),['9,740.00','5,240.00','4,240.00'])
   calls.pages.forEach(p=>assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620)))
 })
@@ -352,6 +354,59 @@ test('后台模板隐藏字段和照片后重新排版，字段改名排序与�
   assert.ok(texts.includes('客户饮水建议'));assert.ok(texts.some(t=>t.includes('推荐型号：MODEL-01')));
   assert.ok(!texts.some(t=>t.startsWith('买断单价：')));assert.ok(!texts.some(t=>/^\d+ \/ \d+$/.test(t)));
 });
+
+test('总览与点位费用说明可独立修改、隐藏和留空，不改变费用金额',()=>{
+  const layout=templateKit.defaults();layout.Sections[1].CostNotes={Visible:true,Title:'总览报价说明',Text:'汇总说明首段\n汇总说明第二段'};layout.Sections[2].Blocks[2].CostNotes={Visible:true,Title:'点位报价说明',Text:'点位维护事项'};
+  const r=run({layout}),base=run();assert.equal(r.result.Code,1,r.result.Msg);for(const t of ['总览报价说明','汇总说明首段','汇总说明第二段','点位报价说明','点位维护事项'])assert.ok(r.texts.includes(t),t);
+  assert.ok(!r.texts.includes('费用说明'));const costTitle=r.calls.pages[0].Elements.find(e=>e.Text==='年度使用成本');const values=Array.from(r.calls.pages[0].Elements.filter(e=>e.Type==='text'&&e.X>costTitle.X+300&&Math.abs(e.Y-costTitle.Y)<=3).sort((a,b)=>a.X-b.X),e=>e.Text);assert.deepEqual(values,tableRow(base.calls.pages[0],'年度使用成本'));
+  layout.Sections[1].CostNotes={Visible:true,Title:'',Text:''};layout.Sections[2].Blocks[2].CostNotes.Visible=false;
+  const hidden=run({layout});assert.equal(hidden.result.Code,1);assert.ok(!hidden.texts.some(t=>['总览报价说明','点位报价说明','点位维护事项','费用说明'].includes(t)));assert.ok(!hidden.texts.includes('未填写'));
+});
+
+test('长费用说明完整续页，标题和第一行同页，段落顺序不变且不侵入页脚',()=>{
+  const layout=templateKit.defaults(),body='长说明'.repeat(500)+'结束\n独立第二段';layout.Sections[1].CostNotes={Visible:true,Title:'服务条款说明',Text:body};layout.Sections[2].Blocks[2].CostNotes={Visible:false,Title:'',Text:''};
+  const r=run({layout});assert.equal(r.result.Code,1,r.result.Msg);assert.ok(r.result.Data.PageCount>2);
+  const titlePage=r.calls.pages.find(p=>p.Elements.some(e=>e.Text==='服务条款说明'));assert.ok(titlePage.Elements.some(e=>e.FontSize===22&&e.X===64&&e.Color==='#667085'));
+  const actual=r.calls.pages.flatMap(p=>p.Elements.filter(e=>e.Type==='text'&&e.FontSize===22&&e.X===64&&e.Color==='#667085').map(e=>e.Text)).join('');assert.equal(actual,body.replace('\n',''));
+  r.calls.pages.forEach(p=>assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620)));
+});
+
+test('自建方案及点位板块使用授权字段，删除预设费用后不自动补回，隐藏字段不读取',()=>{
+  const layout=templateKit.defaults(),main={Key:'custom_proposal_service',Name:'合作说明',Title:'合作说明',PageTitle:'专属说明页',Visible:true,BreakBefore:true,Columns:3,Text:'按合同约定履行服务',Fields:[{Key:'proposal.ServiceNote',Label:'服务内容',Visible:true,Span:1,Empty:''}]},point={Key:'custom_point_service',Name:'点位说明',Title:'点位补充',Visible:true,BreakBefore:false,Columns:3,Text:'按点位安排',Fields:[{Key:'point.ServiceNote',Label:'点位要求',Visible:true,Span:1,Empty:''}]};
+  layout.Sections.unshift(main);const group=layout.Sections.find(b=>b.Key==='points');group.Blocks=group.Blocks.filter(b=>b.Key!=='pointCosts');group.Blocks.push(point);layout.Sections=layout.Sections.filter(b=>b.Key!=='summaryCosts');
+  const options={layout,mainRow:{ServiceNote:'定期维护'},points:[{...seed,ServiceNote:'每周检查'}],fieldRows:[sourceRow('ServiceNote'),sourceRow('ServiceNote','diy_anzhuang_dw')]};
+  const {result,texts,calls}=run(options);assert.equal(result.Code,1,result.Msg);assert.ok(texts.includes('服务内容：定期维护'));assert.ok(texts.includes('点位要求：每周检查'));assert.ok(texts.includes('按合同约定履行服务'));assert.ok(!texts.includes('费用项目 / 人民币元'));assert.ok(calls.pages[0].Elements.some(e=>e.Y===98&&e.Text==='专属说明页'));
+  assert.equal(run({...options,missingSource:true}).result.Code,0);main.Visible=false;point.Visible=false;assert.equal(run({...options,missingSource:true}).result.Code,1);
+});
+test('所有板块的说明完整导出，位置和显隐生效，删除费用板块后独立说明仍可使用',()=>{
+  const layout=templateKit.defaults(),n=(id,t,Position='After')=>({Id:id,Visible:true,Title:'',Text:t,Position});
+  for(const b of layout.Sections.flatMap(s=>[s,...(s.Blocks||[])])){b.Visible=true;b.Notes=[n('before',b.Key+'前说明','Before'),n('after',b.Key+'后说明'),{...n('hidden',b.Key+'隐藏说明'),Visible:false}];}
+  const r=run({layout,attachment:'/test/site.jpg',points:[seed,{...seed,Id:'p2'}]});assert.equal(r.result.Code,1,r.result.Msg);
+  for(const b of layout.Sections.flatMap(s=>[s,...(s.Blocks||[])])){assert.ok(r.texts.includes(b.Key+'前说明'),b.Key);assert.ok(r.texts.includes(b.Key+'后说明'),b.Key);assert.ok(!r.texts.includes(b.Key+'隐藏说明'));}
+  for(const key of ['device','requirements','pointCosts','points'])assert.equal(r.texts.filter(t=>t===key+'后说明').length,2,key);
+  assert.ok(r.texts.indexOf('overview前说明')<r.texts.findIndex(t=>t.startsWith('方案名称：')));
+  const group=layout.Sections.find(b=>b.Key==='points');group.Blocks=group.Blocks.filter(b=>b.Key!=='pointCosts');layout.Sections=layout.Sections.filter(b=>b.Key!=='summaryCosts');
+  layout.Sections.unshift({Key:'custom_proposal_terms',Name:'费用说明',Title:'',Visible:true,BreakBefore:false,Columns:1,Fields:[],Notes:[n('terms','新的独立费用说明')]});
+  group.Blocks.push({Key:'custom_point_terms',Name:'点位说明',Title:'',Visible:true,BreakBefore:false,Columns:1,Fields:[],Notes:[n('terms','新的独立点位费用说明')]});
+  const replaced=run({layout});assert.equal(replaced.result.Code,1,replaced.result.Msg);assert.ok(replaced.texts.includes('新的独立费用说明'));assert.ok(replaced.texts.includes('新的独立点位费用说明'));assert.ok(!replaced.texts.includes('费用项目 / 人民币元'));
+});
+
+test('说明可单独撑起空字段列和无附件板块，显式删除不会恢复旧费用说明',()=>{
+  const layout=templateKit.defaults(),group=layout.Sections[2],device=group.Blocks[0];device.Fields=[];device.Title='';device.Image=false;device.Notes=[{Id:'n',Visible:true,Title:'',Text:'仅说明的设备列',Position:'After'}];
+  layout.Sections[3].Notes=[{Id:'n',Visible:true,Title:'',Text:'无图片时的资料说明',Position:'After'}];
+  layout.Sections[1].Notes=[];group.Blocks[2].Notes=[];
+  const r=run({layout});assert.equal(r.result.Code,1,r.result.Msg);assert.ok(r.texts.includes('仅说明的设备列'));assert.ok(r.texts.includes('无图片时的资料说明'));assert.ok(!r.texts.includes('费用说明'));
+});
+
+test('三列内长说明完整续排，不遮挡页脚且隐藏整个板块后不渲染',()=>{
+  const layout=templateKit.defaults(),device=layout.Sections[2].Blocks[0],body='长段说明'.repeat(600)+'终点';
+  device.Notes=[{Id:'long',Visible:true,Title:'列内说明',Text:body,Position:'After'}];
+  const r=run({layout});assert.equal(r.result.Code,1,r.result.Msg);
+  const actual=r.calls.pages.flatMap(p=>p.Elements.filter(e=>e.Color==='#667085'&&e.FontSize===22&&e.X>64).map(e=>e.Text)).join('');assert.equal(actual,body);
+  r.calls.pages.forEach(p=>assert.ok(p.Elements.filter(e=>e.Type==='text'&&e.Y<1620).every(e=>e.Y+e.FontSize*1.45<=1620)));
+  device.Visible=false;const hidden=run({layout});assert.equal(hidden.result.Code,1);assert.ok(!hidden.texts.includes('列内说明'));
+});
+
 test('模板更新不命中旧 PDF 缓存，损坏模板和预览权限错误明确拒绝',()=>{
   const cache=new Map();run({cache});const second=run({cache,templateVersion:'v2'});assert.equal(second.result.DataAppend.CacheHit,false);
   const layout=templateKit.defaults();layout.Page.FontSize=999;assert.equal(run({layout}).result.Code,0);
@@ -397,4 +452,24 @@ test('重试等待期间按钮持续禁用，二次点击不发新请求',async(
   assert.equal(proposalPdfPresentation(h.context).actionsBusy,true)
   await exportProposalPdf(h.context,h.deps);assert.equal(h.calls.requests.length,1)
   resume();await pending;assert.equal(h.calls.opened,1);assert.equal(h.context.state.proposalPdfExporting,false)
+})
+
+test('新增需求方案字段进入真实渲染、保持零值，字段值改变使同模板缓存失效',()=>{
+  const layout=templateKit.defaults();layout.Sections[0].Fields=[{Key:'proposal.Paixu',Label:'排序',Visible:true,Span:1,Empty:'空'}]
+  const cache=new Map(),params={layout,fieldRows:[sourceRow('Paixu')],mainRow:{Paixu:0},cache}
+  const a=run(params);assert.equal(a.result.Code,1,a.result.Msg);assert.ok(a.texts.some(t=>t.includes('排序：0')))
+  const b=run({...params,mainRow:{Paixu:82}});assert.equal(b.result.Code,1,b.result.Msg);assert.equal(b.result.DataAppend.CacheHit,false);assert.ok(b.texts.some(t=>t.includes('排序：82')))
+})
+test('点位新增字段按自身数据渲染，缺失字段/记录权限拒绝，隐藏字段不补读',()=>{
+  const layout=templateKit.defaults(),requirements=layout.Sections[2].Blocks[1]
+  requirements.Fields=[{Key:'point.TongzhuangSDJ',Label:'桶装水单价',Visible:true,Span:1,Empty:'空'}]
+  const row=sourceRow('TongzhuangSDJ','diy_anzhuang_dw'),a=run({layout,fieldRows:[row],points:[{...seed,TongzhuangSDJ:13}]})
+  assert.equal(a.result.Code,1,a.result.Msg);assert.ok(a.texts.some(t=>t.includes('桶装水单价：13')))
+  const main=templateKit.defaults();main.Sections[0].Fields=[{Key:'proposal.Renshu',Label:'人数',Visible:true,Span:1,Empty:''}]
+  for(const o of [{mainRow:{}},{missingSource:true}]){const r=run({...o,layout:main,fieldRows:[sourceRow('Renshu')]});assert.equal(r.result.Code,0);assert.equal(r.calls.pages.length,0)}
+  main.Sections[0].Fields[0].Visible=false;const hidden=run({layout:main,fieldRows:[sourceRow('Renshu')],missingSource:true});assert.equal(hidden.result.Code,1,hidden.result.Msg);assert.equal(hidden.calls.reads.includes('diy_kehufaxx'),false)
+})
+test('配置模板换页时费用说明标题与第一条正文保持同页',()=>{
+  const layout=templateKit.defaults();layout.Sections[0].Fields[0].Label='已配置方案';const r=run({layout,points:[seed,{...seed,Id:'p2'}]});assert.equal(r.result.Code,1,r.result.Msg);
+  for(const page of r.calls.pages){const text=page.Elements.filter(e=>e.Type==='text').map(e=>e.Text);const i=text.indexOf('费用说明');if(i>=0)assert.ok(text.slice(i+1).some(t=>t.startsWith('预计合作金额')),'说明标题不能独自留在页尾');}
 })
