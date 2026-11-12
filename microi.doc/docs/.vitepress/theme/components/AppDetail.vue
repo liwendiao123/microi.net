@@ -115,13 +115,14 @@
           </section>
 
           <section class="app-detail-cover-card" aria-label="应用预览图">
-            <img
-              v-if="app.AppPreviewUrl && !previewImageBroken"
-              :src="app.AppPreviewUrl"
+            <PublicResourceImage
+              v-if="app.AppPreviewSource && !previewImageBroken"
+              :value="app.AppPreviewSource"
+              :runtime="resourceRuntime"
               :alt="`${app.Name}应用预览图`"
               :class="previewFitClass(app.ApplicationType)"
               loading="eager"
-              @error="previewImageBroken = true"
+              @unavailable="previewImageBroken = true"
             />
             <div v-else class="app-detail-cover-empty">
               <div class="app-detail-icon small" :class="`tone-${app.tone}`">{{ app.icon }}</div>
@@ -215,10 +216,11 @@
                   <h2>应用详情</h2>
                 </div>
               </header>
-              <div
+              <PublicResourceRichText
                 v-if="app.DetailHtml"
                 class="app-detail-richtext vp-doc"
-                v-html="app.DetailHtml"
+                :html="app.DetailHtml"
+                :runtime="resourceRuntime"
               />
               <div v-else class="app-detail-description-empty">
                 <strong>{{ app.Name }}</strong>
@@ -259,6 +261,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vitepress'
+import PublicResourceImage from './PublicResourceImage.vue'
+import PublicResourceRichText from './PublicResourceRichText.vue'
 import {
   formatChangeLogDate,
   getChangeTypeMeta,
@@ -293,6 +297,8 @@ const favoriteMessage = ref('')
 const recommendBusy = ref(false)
 const recommendMessage = ref('')
 const fileServer = ref('')
+const fileServerBak = ref('')
+const resourceRuntime = computed(() => ({ apiBase: APP_API_BASE, osClient: OS_CLIENT, fileServer: fileServer.value, fileServerBak: fileServerBak.value }))
 const previewImageBroken = ref(false)
 const changeLogs = ref([])
 const changeLogTotal = ref(0)
@@ -351,6 +357,9 @@ function sanitizeRichText(value) {
   template.innerHTML = source
   template.content.querySelectorAll('script,style,iframe,object,embed,form,input,button,link,meta,base').forEach(node => node.remove())
   template.content.querySelectorAll('*').forEach(node => {
+    // 所有图片先交同一SDK择址；去掉响应式旁路与来稿伪标记，避免v-html抢先请求主CDN。
+    node.removeAttribute('srcset')
+    node.removeAttribute('data-mci-resource-source')
     for (const attr of [...node.attributes]) {
       const name = attr.name.toLowerCase()
       const rawValue = String(attr.value || '').trim()
@@ -368,7 +377,10 @@ function sanitizeRichText(value) {
       if (name === 'src') {
         const safeSrc = resolveAssetUrl(rawValue)
         if (!safeSrc || !/^(https?:|data:image\/|blob:|\/)/i.test(safeSrc)) node.removeAttribute(attr.name)
-        else node.setAttribute('src', safeSrc)
+        else if (node.tagName === 'IMG') {
+          node.setAttribute('data-mci-resource-source', safeSrc)
+          node.removeAttribute('src')
+        } else node.setAttribute('src', safeSrc)
       }
     }
   })
@@ -399,6 +411,7 @@ function normalizeApp(item) {
     Name: item.AppName || item.Name,
     Description: plainText(item.Description || item.AppDetail) || '基于 Microi吾码构建的在线应用。',
     DetailHtml: sanitizeRichText(item.AppDetail || item.Description),
+    AppPreviewSource: item.AppPreview,
     AppPreviewUrl: resolveAssetUrl(item.AppPreview),
     AppKey: item.AppKey || item.AppId,
     ApplicationType: applicationType,
@@ -603,6 +616,7 @@ async function loadApp() {
     const result = await response.json()
     if (result.Code !== 1 || !Array.isArray(result.Data)) throw new Error(result.Msg || '应用读取失败')
     fileServer.value = String(result.DataAppend?.FileServer || '').trim()
+    fileServerBak.value = String(result.DataAppend?.FileServerBak || '').trim()
     const matched = result.Data.find(item => String(item.AppKey || item.AppId || item.Id) === appKey)
     if (!matched) throw new Error('应用不存在或尚未发布')
     previewImageBroken.value = false

@@ -4,7 +4,17 @@
 
 ## 管理员配置
 
-在当前租户系统设置中维护 `PwdShortestLength`、`PwdContainNumber`、`PwdContainUpperLower`、`PwdContainSpecial` 与 `PwdForceFirstChange`。密码策略是普通可公开业务配置，由原系统设置权限管理；不另加容器环境变量或私密配置副本。每次服务端写密码读取主库唯一启用且未删除的配置，重复或非法配置拒绝执行。
+在当前租户系统设置中维护以下策略，继续由原系统设置权限管理。
+
+| 配置 | 作用 |
+| --- | --- |
+| `PwdShortestLength` | 密码最短长度 |
+| `PwdContainNumber` | 要求包含数字 |
+| `PwdContainUpperLower` | 同时包含 ASCII 大写和小写字母 |
+| `PwdContainSpecial` | 要求包含特殊字符 |
+| `PwdForceFirstChange` | 新建或管理员重置密码后的首次登录改密 |
+
+密码策略是普通可公开业务配置，不另加容器环境变量或私密配置副本。每次服务端写密码读取主库唯一启用且未删除的配置，重复或非法配置拒绝执行。
 
 “包含混合大小写”要求同时含 ASCII 大写、小写字母；数字是单独要求。验证和哈希处理原始密码，不擅自 trim。保留现有最短长度设置及历史缺省兼容规则。
 
