@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: diy_xjy_iot_fault
  * EventType: SubmitBeforeServerV8
- * Version: v1.0.5
+ * Version: v1.0.6
  * Function:
- * - 已获平台编辑权限的角色可以修改已有报警；人工新增、删除及未知动作仍拒绝。
+ * - 已获平台编辑或删除权限的角色按表单引擎授权操作已有报警；人工新增及未知动作拒绝。
  */
 
 // 编辑授权由表单引擎按当前菜单、角色及字段权限校验；不再用派单资格或角色名称重复限制。
@@ -23,6 +23,7 @@ if (faultSubmitAction === 'add' || faultSubmitAction === 'insert') {
   return { Code: 0, Msg: '报警记录由设备上报生成，不能通过表单手工新增。' };
 }
 if (faultSubmitAction === 'del' || faultSubmitAction === 'delete') {
-  return { Code: 0, Msg: '报警记录不能通过表单删除，请保留设备故障处理历史。' };
+  // 删除权限和数据范围由表单引擎校验，沿用原生删除；不连带删除已有售后任务。
+  return { Code: 1 };
 }
 return { Code: 0, Msg: '不支持的设备故障表单操作。' };

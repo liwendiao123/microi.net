@@ -46,5 +46,8 @@ test('普通编辑不能修改收件客服或重开通知，但原有业务字�
   }
   assert.equal(run({ Remark:'业务备注' }).Code, 1)
   assert.equal(run({}, {}, 'Add').Code, 0)
-  assert.equal(run({}, {}, 'Del').Code, 0)
+  // 删除的菜单/角色/行权限由原生 FormEngine 先校验，业务事件不再一律拒绝。
+  assert.equal(run({}, {}, 'Del').Code, 1)
+  assert.equal(run({}, {}, 'Delete').Code, 1)
+  assert.equal(run({}, {}, 'unknown').Code, 0)
 })
