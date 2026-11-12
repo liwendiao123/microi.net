@@ -67,6 +67,7 @@
   "ai-workflow-suite.md":"AI工作流、蓝图与状态机",
   "ai-platform-governance.md":"AI平台治理中心",
   "system-observability.md":"系统日志/监控",
+  "framework-status-widgets.md":"框架状态部件",
   "app-store.md":"应用商城",
   "mqtt-engine.md":"MQTT引擎（IoT物联网）",
   "wf-engine.md" : "流程引擎",
