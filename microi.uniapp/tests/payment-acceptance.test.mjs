@@ -123,8 +123,18 @@ test('PC 收款按钮只弹出日期字段，取消无请求，日期无效或�
   assert.equal(refreshes.length, 1)
   V8.ApiEngine.Run = async () => { throw Error('网络失败') }
   await submit('2026-11-22'); assert.equal(results.at(-1).Code, 0); assert.equal(refreshes.length, 1)
-  V8.Form.Leixing = '维修'; pcButton(V8)
-  assert.deepEqual(form.SelectFields, ['ShangjiaYSYJ'])
+  V8.Form.Leixing = '维修'
+  let confirm
+  V8.ConfirmTips = (message, action) => { confirm = { message, action } }
+  V8.Tips = () => {}
+  const previousForm = form
+  pcButton(V8)
+  assert.equal(form, previousForm)
+  assert.match(confirm.message, /通过商家验收/)
+  assert.equal(requests.length, 1)
+  V8.ApiEngine.Run = async value => { requests.push(value); return { Code: 1 } }
+  await confirm.action()
+  assert.deepEqual(requests.at(-1), { ApiEngineKey: 'shouhou_yanshou', Id: 'task', type: 1 })
 })
 
 function pageFixture({ payment = true, fail = false, submit } = {}) {

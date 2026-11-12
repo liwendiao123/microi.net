@@ -498,6 +498,18 @@ const visualMenus = Object.entries(moduleRows).map(([tableName]) => ({
   MobileListFields: ({ Diy_Kehu: ['KehuMC', 'Zhuangtai', 'KehuLX', 'FuzeR'], Diy_Tenant: ['TenantName', 'LianxiR', 'LianxiRDH', 'Chengshi'] })[tableName] || [],
   CardTitleTagFields: [], CardBottomTagFields: [], DefaultOrderBy: 'CreateTime'
 }));
+const statusListFixtures = {
+  Diy_KehuSB: { key: 'devices', field: 'ShebeiZT', counts: { All: 9, 待安装: 3, 使用中: 6, 库存中: 0, 已退机: 0, 已报废: 0, 已报废换新: 0 }, row: deviceDetail },
+  Diy_GenjinJL: { key: 'visits', field: 'ShenpiZT', counts: { All: 20, 已驳回: 6, 待审批: 12, 已审批: 2 },
+    row: { Id: 'visit-001', KehuMC: '滨江区实验学校', ShenpiZT: '待审批', GenjinJL: '回访确认设备运行正常', GenjinSJ: '2026-11-10 09:30:00' } }
+};
+for (const [table, fixture] of Object.entries(statusListFixtures)) {
+  visualMenus.find(menu => menu.DiyTableName === table).ViewSchema = JSON.stringify({ SchemaVersion: '1.0', Views: [{
+    Key: `${fixture.key}:list`, Scene: 'List', Device: 'Mobile', Enabled: true,
+    Layout: { Card: { TitleField: 'KehuMC', StatusFields: [{ Name: fixture.field }] },
+      Search: { StatusOptions: Object.keys(fixture.counts).filter(key => key !== 'All'), PeriodField: 'CreateTime' } }
+  }] });
+}
 // 客户列表视觉测试读取与平台配置同一份指标定义，验证真实协议而非前端硬编码指标。
 const customerListMetrics = JSON.parse(fs.readFileSync(path.join(root, 'profiles/xjy/metadata/customer-list-statistics.json'), 'utf8')).metrics;
 const customerVisualMenu = visualMenus.find(item => item.DiyTableName === 'Diy_Kehu');
@@ -683,6 +695,16 @@ function periodCount(body, fallback) {
 
 const targets = [
   proposalPdfVisual.target,
+  ...Object.values(statusListFixtures).map(fixture => ({
+    name: `${fixture.key}-status-counts`, route: `/#/pages/business/list?key=${fixture.key}`,
+    selector: '.status-item__badge', required: ['.status-item__badge', '.data-card'],
+    forbiddenSelectors: ['.summary-strip'], statusList: fixture, listSpacing: true
+  })),
+  {
+    name: 'proposals-spacing', route: '/#/pages/business/list?key=proposals', selector: '.data-card',
+    required: ['.data-card', '.proposal-compare-tools', '.period-tabs'], forbiddenSelectors: ['.summary-strip'],
+    expectedText: ['一键比价'], listSpacing: true
+  },
   {
     name: 'order-product-overview', route: '/#/pages/business/detail?key=orders&id=order-001', selector: '.detail-page .order-overview__item',
     selectorAfterClick: '.detail-page', orderOverview: true,
@@ -1477,6 +1499,17 @@ function buildMockResponse(request) {
     return { Code: 1, Data: matches, DataCount: matches.length };
   }
   if (lowerUrl.includes('moduleengine/gettabledata') || apiEngineKey === 'platform-module-data') {
+    const moduleTable = moduleRows[table] ? table : visualMenus.find(menu => menu.Id === table)?.DiyTableName;
+    const statusFixture = statusListFixtures[moduleTable];
+    if (statusFixture && !body._TableChildAuth) {
+      const state = (body._Where || []).find(item => item.Name === statusFixture.field)?.Value;
+      const rows = [statusFixture.row, { ...statusFixture.row, Id: `${statusFixture.row.Id}-second` }];
+      return { Code: 1, Data: rows.slice(0, Number(body._PageSize || 15)), DataCount: periodCount(body, statusFixture.counts[state || 'All'] || 0) };
+    }
+    if (moduleTable === 'Diy_kehufaxx' && !body._TableChildAuth) {
+      const rows = Array.from({ length: 12 }, (_, index) => ({ Id: `proposal-list-${index + 1}`, FanganMC: `校园饮水需求方案 ${index + 1}`, KehuMC: '滨江区实验学校', CreateTime: '2026-11-10 10:00:00' }));
+      return { Code: 1, Data: rows.slice(0, Number(body._PageSize || 15)), DataCount: periodCount(body, rows.length) };
+    }
     if (visualTaskTypeCounts && table === 'Diy_ShouhouDD') {
       const selectedType = (body._Where || []).find(item => item.Name === 'Leixing')?.Value;
       const selectedState = (body._Where || []).find(item => item.Name === 'Zhuangtai')?.Value;
@@ -2980,6 +3013,71 @@ async function main() {
           awaitPromise: true,
           returnByValue: true
         });
+        if (target.statusList) {
+          const expected = Object.values(target.statusList.counts).map(String);
+          const badgeCheck = `JSON.stringify([...document.querySelectorAll('.status-item__badge')].map(item => item.innerText)) === ${JSON.stringify(JSON.stringify(expected))}`;
+          try { await waitForExpression(cdp, badgeCheck); }
+          catch (error) {
+            const observed = await cdp.send('Runtime.evaluate', { expression: `({ text: document.querySelector('.list-page')?.innerText,
+              badges: [...document.querySelectorAll('.status-item__badge')].map(item => item.innerText) })`, returnByValue: true });
+            fail(`${error.message}; status list observed: ${JSON.stringify(observed.result.value)}; queries: ${JSON.stringify(mockRequestLog.filter(item => item.table === (target.statusList.key === 'devices' ? 'Diy_KehuSB' : 'Diy_GenjinJL')).map(item => item.body).slice(-12))}`);
+          }
+          // 点击状态后其它角标仍保留，且角标位于按钮右上方、没有被滚动容器裁掉。
+          await cdp.send('Runtime.evaluate', { expression: `document.querySelectorAll('.status-item')[1].click()` });
+          await waitForExpression(cdp, badgeCheck);
+          const geometry = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const item = document.querySelector('.status-item');
+            const badge = item.querySelector('.status-item__badge').getBoundingClientRect();
+            const tab = item.getBoundingClientRect();
+            const scroll = document.querySelector('.status-scroll').getBoundingClientRect();
+            return badge.top < tab.top && badge.top >= scroll.top && badge.right > tab.right - 20;
+          })()`, returnByValue: true });
+          if (!geometry.result.value) fail('状态数量角标未完整显示在按钮右上角');
+        }
+        if (target.listSpacing) {
+          const spacing = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const cards = [...document.querySelectorAll('.data-list .data-card')].map(card => card.getBoundingClientRect());
+            const header = document.querySelector('.page-header').getBoundingClientRect();
+            const tools = document.querySelector('.proposal-compare-tools')?.getBoundingClientRect();
+            if (cards.length < 2) return { cardCount: cards.length };
+            return { topGap: cards[0].top - (tools || header).bottom, cardGap: cards[1].top - cards[0].bottom,
+              toolsGap: tools ? tools.top - header.bottom : null };
+          })()`, returnByValue: true });
+          const gaps = spacing.result.value;
+          if (!gaps || !(gaps.cardGap > 0) || Math.abs(gaps.topGap - gaps.cardGap) > 1 ||
+            (gaps.toolsGap !== null && Math.abs(gaps.toolsGap - gaps.cardGap) > 1)) {
+            fail(`列表顶部间距与卡片间距不一致: ${JSON.stringify(gaps)}`);
+          }
+        }
+        if (target.name === 'proposals-spacing') {
+          const bounds = await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const page = document.querySelector('.list-page');
+            const root = page.getBoundingClientRect();
+            const scroll = page.querySelector('.data-scroll').getBoundingClientRect();
+            const safeBottom = parseFloat(getComputedStyle(page).getPropertyValue('--mci-safe-bottom')) || 0;
+            return { bottomGap: root.bottom - scroll.bottom, safeBottom, scrollHeight: scroll.height };
+          })()`, returnByValue: true });
+          const value = bounds.result.value;
+          if (!value || value.scrollHeight <= 0 || Math.abs(value.bottomGap - value.safeBottom) > 1) {
+            fail(`需求方案滚动区未填满安全区上方剩余高度: ${JSON.stringify(value)}`);
+          }
+          await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const host = document.querySelector('.data-scroll');
+            const scroller = [host, ...host.querySelectorAll('*')].find(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(node).overflowY));
+            if (!scroller) throw new Error('长列表没有可滚动容器');
+            scroller.scrollTop = scroller.scrollHeight;
+          })()` });
+          await waitForExpression(cdp, `(() => {
+            const last = [...document.querySelectorAll('.data-list .data-card')].at(-1).getBoundingClientRect();
+            const scroll = document.querySelector('.data-scroll').getBoundingClientRect();
+            return last.bottom <= scroll.bottom + 1 && last.top >= scroll.top - 1;
+          })()`);
+          await cdp.send('Runtime.evaluate', { expression: `(() => {
+            const host = document.querySelector('.data-scroll');
+            for (const node of [host, ...host.querySelectorAll('*')]) if (node.scrollTop) node.scrollTop = 0;
+          })()` });
+          await waitForExpression(cdp, `Math.abs(document.querySelector('.data-list .data-card').getBoundingClientRect().top - document.querySelector('.data-scroll').getBoundingClientRect().top) < 1`);
+        }
         const layout = await inspectLayout(cdp, target, viewport);
         if (target.orderOverview) {
           const overview = await cdp.send('Runtime.evaluate', { expression: `(() => {

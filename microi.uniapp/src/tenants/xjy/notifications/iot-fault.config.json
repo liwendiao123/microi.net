@@ -1,0 +1,180 @@
+{
+  "description": "2026-11-12 当前租户增量配置回读；恢复前先读取目标现状，不覆盖整个菜单或既有角色权限。",
+  "target": {
+    "profile": "microi_xjy",
+    "apiBase": "https://api.jifulii.com",
+    "osClient": "xjy",
+    "type": "Product",
+    "network": "Internal"
+  },
+  "fields": {
+    "table": "diy_xjy_iot_fault",
+    "tableId": "01M6D9B88YJPX6T07JR4J29SHV",
+    "definitions": [
+      {
+        "name": "SupportUserId",
+        "label": "专属客服ID",
+        "type": "varchar(50)",
+        "visible": 0,
+        "appVisible": 0,
+        "tab": "technical",
+        "component": "Text",
+        "id": "01M76T4VYHZWMD95D3SPT3XKP2",
+        "readonly": 1,
+        "nullable": true
+      },
+      {
+        "name": "SupportName",
+        "label": "通知专属客服",
+        "type": "varchar(200)",
+        "visible": 1,
+        "appVisible": 1,
+        "tab": "handling",
+        "component": "Text",
+        "id": "01M76T4W73JH79CTNETV566T9C",
+        "readonly": 1,
+        "nullable": true
+      },
+      {
+        "name": "SupportSource",
+        "label": "专属客服来源",
+        "type": "varchar(50)",
+        "visible": 1,
+        "appVisible": 1,
+        "tab": "handling",
+        "component": "Text",
+        "id": "01M76T4WEHTPFPZ68MF4W8X5YR",
+        "readonly": 1,
+        "nullable": true
+      },
+      {
+        "name": "WxNotifyState",
+        "label": "服务号通知结果",
+        "type": "varchar(100)",
+        "visible": 1,
+        "appVisible": 1,
+        "tab": "handling",
+        "component": "Text",
+        "id": "01M76T4WWMRJ4B3FW305AY8DV4",
+        "readonly": 1,
+        "nullable": true
+      },
+      {
+        "name": "WxNextCheckAt",
+        "label": "首次投递下次检查",
+        "type": "varchar(25)",
+        "visible": 0,
+        "appVisible": 0,
+        "tab": "technical",
+        "component": "DateTime",
+        "config": "{\"DateTimeType\":\"datetime\"}",
+        "id": "01M76T4XFM0T6423GM1687SV7B",
+        "readonly": 1,
+        "nullable": true
+      }
+    ],
+    "index": {
+      "name": "ix_xjy_fault_wechat_due",
+      "columns": [
+        "WxNextCheckAt",
+        "Id"
+      ],
+      "unique": false
+    }
+  },
+  "template": {
+    "Id": "01M76T75P36A97F6A3SFKX0KNP",
+    "Key": "IoTFaultTZ",
+    "Title": "物联网设备故障通知",
+    "TemplateId": "ZLbh2SUxrZTYuLaxIeMoOJVZi5wlI4iaRsuw4-5Frx8",
+    "Content": "{\"thing8\":{\"value\":\"$CustomerName$\"},\"thing12\":{\"value\":\"$FaultDescription$\"},\"thing17\":{\"value\":\"$DeviceName$\"},\"time10\":{\"value\":\"$FirstReportedAt$\"},\"thing5\":{\"value\":\"$Location$\"}}",
+    "Remark": "客户名称:{{thing8.DATA}}\n故障名称:{{thing12.DATA}}\n设备名称:{{thing17.DATA}}\n发生时间:{{time10.DATA}}\n设备地址:{{thing5.DATA}}",
+    "MiniProgramId": "e01022d1-80c2-41da-8b58-ebf26a759db1",
+    "MiniProgramAppId": "wx0e661a2fc4f52530",
+    "MiniProgramPagePath": "pages/business/detail?key=deviceFaults&id=$FaultId$",
+    "WxMpId": "db25b413-c13d-4cbd-85b6-6ff7c45f6a13"
+  },
+  "templatePageColumn": {
+    "table": "wx_tpl_msg",
+    "field": "MiniProgramPagePath",
+    "type": "varchar(500)"
+  },
+  "rule": {
+    "Id": "83a4471394bd488a47576e2bc9dff3bf",
+    "Key": "xjy_iot_fault_wechat",
+    "IsEnable": true,
+    "Type": [
+      "微信公众号模板消息"
+    ],
+    "Receivers": [],
+    "ReceiversRoles": [],
+    "ChannelApiEngineMap": {},
+    "WxTplMsgId": "01M76T75P36A97F6A3SFKX0KNP",
+    "ConfigRevision": 2
+  },
+  "engines": [
+    {
+      "Id": "01M76T7VVNGNMN0YWZPAN8XEYB",
+      "ApiEngineKey": "xjy-iot-fault-wechat",
+      "ApiName": "设备故障服务号首次通知",
+      "ApiAddress": "/apiengine/xjy-iot-fault-wechat",
+      "ApiRoutes": "",
+      "StopHttp": 1,
+      "AllowAnonymous": 0,
+      "IsEnable": 1,
+      "UpdateTime": "2026-11-12 10:56:15"
+    },
+    {
+      "Id": "01M6D9BFYAR40V3R7FKGJ0N7VW",
+      "ApiEngineKey": "xjy-iot-fault-action",
+      "ApiName": "设备故障处理",
+      "ApiAddress": "/apiengine/xjy-iot-fault-action",
+      "ApiRoutes": "",
+      "StopHttp": 0,
+      "AllowAnonymous": 0,
+      "IsEnable": 1,
+      "UpdateTime": "2026-11-12 10:51:20"
+    },
+    {
+      "Id": "01M6D9BFQ7CSD5457WVT5MP1TY",
+      "ApiEngineKey": "xjy-iot-fault-runtime",
+      "ApiName": "设备故障通知调度",
+      "ApiAddress": "/apiengine/xjy-iot-fault-runtime",
+      "ApiRoutes": "",
+      "StopHttp": 1,
+      "AllowAnonymous": 0,
+      "IsEnable": 1,
+      "UpdateTime": "2026-11-12 10:56:17"
+    }
+  ],
+  "menu": {
+    "id": "01M6D9BGBVYEA0BF6EBJ9W1GTS",
+    "scopeFile": "iot-fault-list-scope.sql",
+    "appendSelectFields": [
+      "SupportUserId",
+      "SupportName",
+      "SupportSource",
+      "WxNotifyState",
+      "WxNextCheckAt"
+    ],
+    "appendHiddenFields": [
+      "SupportUserId",
+      "WxNextCheckAt"
+    ],
+    "grant": {
+      "roleId": "e757d4f5-e204-4039-9624-960bc3c60cbf",
+      "appendOnly": [
+        "Read"
+      ]
+    }
+  },
+  "job": {
+    "Id": "01M6D9H8QT6H9N0QHECKRV1XZQ",
+    "JobName": "XjyIoTFaultNotify",
+    "ApiEngineKey": "xjy-iot-fault-runtime",
+    "CronExpression": "0/30 * * * * ?",
+    "Status": "正常",
+    "TimeZoneId": "Asia/Shanghai",
+    "Description": "设备故障售后与专属客服首次通知及任务状态同步，无重复提醒或自动转交"
+  }
+}

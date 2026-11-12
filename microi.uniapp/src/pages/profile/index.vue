@@ -137,6 +137,9 @@ export default {
         { key: 'personalInfo', title: '个人资料', note: '姓名、头像与联系方式', icon: '/static/xjy/user/users.png' },
         { key: 'password', title: '修改密码', note: '当前密码或短信验证', icon: '/static/xjy/business/shenqing.png' },
         { key: 'reminders', title: '提醒管理', note: '客户跟进与待办提醒', icon: '/static/xjy/business/tixing.png' },
+        // #ifdef MP-WEIXIN
+        { key: 'serviceNotifications', title: '开启服务号通知', note: '授权绑定后接收服务提醒', icon: '/static/xjy/business/tixing.png', feature: 'serviceNotifications' },
+        // #endif
         { key: 'providers', title: '我的服务商', note: '服务团队与联系方式', icon: '/static/xjy/user/fws.png', feature: 'business' },
         { key: 'intentions', title: '购买意向', note: '产品与服务意向记录', icon: '/static/xjy/user/my-goumaiyixiang.png', feature: 'business' },
         { key: 'favorites', title: '我的收藏', note: '已收藏商品与方案', icon: '/static/xjy/user/my-shoucang.png', feature: 'mall' },
@@ -185,7 +188,7 @@ export default {
           updateReady: this.updateState.updateReady
         } : item)
       if (!this.isLoggedIn || this.roleProfile.isAdmin) return available
-      const common = ['personalInfo', 'password', 'reminders', 'complaintCenter', 'complaintPublic', 'servicePhone', 'about']
+      const common = ['personalInfo', 'password', 'reminders', 'serviceNotifications', 'complaintCenter', 'complaintPublic', 'servicePhone', 'about']
       const roleKeys = this.roleProfile.isCustomer ? ['providers', 'intentions', 'favorites'] : []
       return available.filter((item) => [...common, ...roleKeys].includes(item.key))
     }
@@ -270,6 +273,7 @@ export default {
       else if (item.key === 'personalInfo') this.openProfile()
       else if (item.key === 'password') uni.navigateTo({ url: getProfileRoute('password', '/pages/native/password') })
       else if (item.key === 'reminders') uni.navigateTo({ url: getProfileRoute('reminders', '/pages/native/reminders') })
+      else if (item.key === 'serviceNotifications') uni.navigateTo({ url: getProfileRoute('serviceNotifications', '/pages/native/service-notifications') })
       else if (item.key === 'complaintCenter') uni.navigateTo({ url: getProfileRoute('complaintCenter', '/pages/complaint/index?tab=submit') })
       else openBusiness(item.key)
     },
