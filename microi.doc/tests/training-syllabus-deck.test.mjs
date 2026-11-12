@@ -186,6 +186,8 @@ test('page 03 covers every official system-engine topic and every technical engi
     'system-engine/digital-human-live': ['数字人直播 / AI 换脸'],
     'system-engine/email-engine': ['邮箱系统'],
     'system-engine/file-manage': ['文件柜', '分布式存储 / HDFS', '文件同步'],
+    // 运行状态部件是观测数据的框架UI展示，不新增独立引擎，也不把候选文档当线上安装。
+    'system-engine/framework-status-widgets': ['系统日志 / 监控 / 链路', 'Microi.UI 组件库'],
     'system-engine/job': ['任务调度 / 后台任务'],
     'system-engine/left-tree-descendants': ['模块引擎'],
     'system-engine/message-notification': ['消息通知引擎'],
