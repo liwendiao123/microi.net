@@ -51,3 +51,19 @@ Wan2.2的S2V需要专用视频权重和wav2vec2音频编码器。服务上有节
 4. CPU 有声成片与跨用户拒绝。
 
 本人状态查询保留SchedulingStatus；仅受保护槽与原任务完整匹配时显示RuntimeStage，“Submitted”表示推理已提交，不虚构GPU进度。分片等待的Pending不一定是等待GPU。已发CLI6.3.0尚不包含本地新增microi_ai动作，可由同源microi_run_engine调用既有Managed入口Action=GetLocalMediaTask；SDK/MCP候选回归不等于npm已发。
+
+## 语气预设候选与兼容
+
+9.0.5独立候选只增加“克制科幻”，首期适用于Vivian中文。自然配音继续使用原调用和请求摘要；新预设通过固定中文指令调整讲述方式，不开放任意风格提示词，也不保证语速、停顿、情绪或固定秒数。Qwen CustomVoice 1.7B的指令能力见[官方实现](https://github.com/QwenLM/Qwen3-TTS/blob/main/qwen_tts/inference/qwen3_tts_model.py)。
+
+网页仅在真实模型目录公开对应能力后提供选项。新图、隔离runner、平台合同和业务字段需要统一批准；已冻结稿件不能改风格后重新投递，须另存新稿。当前这是待发布、待目标GPU试听的候选，不代表在线能力或成片验收。
+
+## 本地纯音乐与真实就绪边界
+
+9.0.5独立候选将ACE-Step 1.5器乐BGM接到同一个GPU队列，首期固定15秒、batch1、无歌词人声指令。它与TTS分开建模：TTS朗读对白，音乐描述控制配乐方向；生成器乐条件不能保证每次音频质量或完全没有人声。音乐模型需要真实业务准入和管理员定价，未接通时入口关闭。
+
+候选由[Comfy官方模板](https://github.com/Comfy-Org/workflow_templates/blob/ea7faae6999fb31338f43408ff4a575bd3f7d9a0/templates/audio_ace_step_1_5_checkpoint.json)派生，采用[官方ACE-Step模型快照](https://huggingface.co/Comfy-Org/ACE-Step-1.5/tree/d84f74778c9389dba94211b51ee4354f7a9e6300)。模型卡标明Apache-2.0；代码仓库MIT许可是另一层，交付需分别保留。图和profile默认关闭，尚未通过目标GPU配乐生成及试听。
+
+模型目录Ready必须先通过批准图SHA及实际loader选项检查；空列表、缺节点或不匹配会显示Blocked，并在入队前与执行前再核。这个检查只能证明文件名已注册，不能证明模型字节SHA或能够推理；正式下载大小/整体SHA、物理加载、音频解码和试听仍分别验收。已提交或状态未知的原任务继续只查原标识，禁止重新生成。
+
+成功配乐沿原私有FLAC和探针/SHA落库，再以本人原生任务强引用进入[CPU剪辑混音](./ai-cpu-timeline.md)。音乐源码、节点存在和音频文件头检查均不等于专业配乐或最终成片验收。
