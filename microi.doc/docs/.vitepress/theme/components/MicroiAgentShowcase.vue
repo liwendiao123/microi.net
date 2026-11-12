@@ -12,12 +12,14 @@
             <a class="microi-code-store-link" href="https://apps.microsoft.com/detail/9NKCS76ZMFXR" target="_blank" rel="noopener noreferrer">Microsoft Store <small>已发布</small><span aria-hidden="true">↗</span></a>
           </div>
           <div class="microi-code-platform-download">
-            <a :href="downloadUrls.mac" target="_blank" rel="noopener"><DownloadIcon />下载 macOS <small v-if="liveVersions.mac">v{{ liveVersions.mac }}</small></a>
+            <a v-if="liveVersions.macIntel" :href="downloadUrls.macIntel" target="_blank" rel="noopener"><DownloadIcon />下载 macOS Intel x64 <small>v{{ liveVersions.macIntel }}</small></a>
+            <span v-else class="microi-code-download-pending" role="status">macOS Intel x64 · 频道准备中</span>
+            <a :href="downloadUrls.mac" target="_blank" rel="noopener"><DownloadIcon />下载 macOS Apple Silicon <small v-if="liveVersions.mac">v{{ liveVersions.mac }}</small></a>
             <a class="microi-code-store-link" href="https://apps.apple.com/app/id6818076490" target="_blank" rel="noopener noreferrer">Mac App Store <small>尚未开放下载</small><span aria-hidden="true">↗</span></a>
           </div>
         </div>
         <p class="microi-code-store-install"><a href="https://get.microsoft.com/installer/download/9NKCS76ZMFXR?referrer=appbadge" target="_blank" rel="noopener noreferrer">微软签名 EXE 在线安装器 <span aria-hidden="true">↗</span></a><span>商店版 1.3.3 · Windows 10 2004+ / 11 · x64 · 需联网</span></p>
-        <p class="microi-code-store-note">Windows 与 macOS 分别提供已发布的安装包；版本记录可查看校验值与自动更新状态。官网 Windows 完整 EXE 当前未签名；微软签名在线安装器提供商店版。macOS 已发布 DMG 的签名与公证状态见版本记录，Mac 商店尚未开放下载。</p>
+        <p class="microi-code-store-note">官网 Windows 完整 EXE 当前未签名；微软签名在线安装器提供商店版。macOS Intel x64 1.4.7 已完成 Developer ID 签名、Apple 公证及实包启动验收；Apple Silicon 继续使用 1.3.6 Universal，两个入口分别读取自己的频道。Mac 商店尚未开放下载。</p>
         <ul class="microi-code-facts" aria-label="Microi Agent 产品事实">
           <li><strong>官方账号</strong><span>登录即用 AI 中转站</span></li>
           <li><strong>多端桌面</strong><span>Windows 与 macOS</span></li>
@@ -79,7 +81,7 @@
 <script setup>
 import { computed, h, onMounted, ref } from 'vue'
 import { historicalInstallerUrl } from '../utils/historical-installer-url.mjs'
-import { installerFromYaml, selectWindowsDownload } from '../utils/microi-agent-download.mjs'
+import { MAC_X64_LATEST_URL, selectMacDownload, selectWindowsDownload } from '../utils/microi-agent-download.mjs'
 import { getDocAssetUrl } from '../doc-assets.js'
 
 const svgIcon = (path, fill = 'none') => () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill }, [h('path', { d: path })])
@@ -88,21 +90,23 @@ const DownloadIcon = svgIcon('M12 4v10m0 0 4-4m-4 4-4-4M5 19h14')
 // 手动发行与自动更新频道分别记录；只从下方已发布版本记录选择不可变 Windows 包。
 const windowsFeedYaml = ref('')
 const macVersion = ref('')
+const macIntelVersion = ref('')
 const windowsDownload = computed(() => selectWindowsDownload(releases, windowsFeedYaml.value))
-const liveVersions = computed(() => ({ windows: windowsDownload.value.version, mac: macVersion.value }))
+const liveVersions = computed(() => ({ windows: windowsDownload.value.version, mac: macVersion.value, macIntel: macIntelVersion.value }))
 const downloadUrls = computed(() => ({
   windows: historicalInstallerUrl(releases.find(item => item.url === windowsDownload.value.url) || windowsDownload.value),
-  mac: 'https://microi.net/download/microi-agent/latest.html?platform=mac'
+  mac: 'https://microi.net/download/microi-agent/latest.html?platform=mac',
+  macIntel: MAC_X64_LATEST_URL
 }))
 const UPDATE_BASE = 'https://api.microi.net/microi-code/updates/latest/'
-function versionFromYaml(yaml) {
-  return /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/m.exec(yaml)?.[1] || ''
-}
 onMounted(async () => {
   await Promise.all([
     fetch(UPDATE_BASE + 'latest.yml', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text() }).then(yaml => { windowsFeedYaml.value = yaml }).catch(() => {}),
     fetch(UPDATE_BASE + 'latest-mac.yml', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text() }).then(yaml => {
-      if (installerFromYaml(yaml, 'mac')) macVersion.value = versionFromYaml(yaml) || macVersion.value
+      macVersion.value = selectMacDownload(yaml).version
+    }).catch(() => {}),
+    fetch(UPDATE_BASE + 'x64/latest-mac.yml', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text() }).then(yaml => {
+      macIntelVersion.value = selectMacDownload(yaml, 'x64').version
     }).catch(() => {})
   ])
 })
@@ -131,13 +135,15 @@ const mac = {
 }
 
 const screenshots = [
-  { src: getDocAssetUrl('/images/microi-agent-official-home-1.3.9.png'), alt: 'Microi Agent 1.3.9 官方桌面首页', title: '官方桌面首页', caption: '官方工作区与 29 项图像工具' },
+  { src: 'https://hub.microi.net:1120/itdos-public-imports/public/v1/itdos/fup1-ef2ef0f125dde780e550630d2c96bb23a8bf2024/eb88924371499b9c3c5944ca2c6696073f6392a4403b82b90cd351e6eb22353e/1-production-harness-and-worker.png', alt: 'Microi Agent 1.4.7 macOS Intel 实际封包首页', title: '官方桌面首页', caption: 'macOS Intel 1.4.7 · 真实发行 App' },
   { src: getDocAssetUrl('/images/microi-agent-eleven-role-group-1.3.9.png'), alt: 'Microi Agent 1.3.9 十一岗项目群真实模型回复', title: 'AI 员工项目群', caption: '十一岗位 · 分别绑定模型 · 需求材料共享' },
   { src: 'https://file.microi.net/itdos/official-docs/images/8fe962bbfd025ac068db1b9fcac003eaa7e2d3f670da191981f380b005f744cb/202610/microi-code-task-workspace.png', alt: 'Microi Agent 历史任务工作区', title: '历史任务工作区', caption: '历史界面 · 轨迹、文件与后台任务' },
   { src: 'https://file.microi.net/itdos/official-docs/images/7438d971a1fd01845ce23d23e5681ca7a3870d6a6d9811b382f333d292f6b435/202610/microi-code-ai-remove-light.png', alt: 'Microi Agent 历史 AI 消除功能', title: '图像能力示例', caption: '历史界面 · 上传、参数、生成与下载' }
 ]
 
 const releases = [
+  { version: '1.4.7', platform: 'macOS Intel x64', note: '官方桌面 · Developer ID 签名与 Apple 公证 · 11 项基础原生及 5 项账号恢复验收 · macOS 13.5+', url: 'https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.5.0/requests/a3153c79d9c7d69295b3abc9131c057787750f2df954719226f907da3e11978c/assets/Microi-Agent-1.4.7-mac-x64.dmg', sha256: '2ed4ed15f29e27a84f71afe6ffbd3010ba8d6f83c9655989cb5a31d1aa0be523' },
+  { version: '1.4.7', platform: 'macOS Intel x64 ZIP', note: 'Intel 独立频道自动更新包 · 已签名、公证 · Apple Silicon 继续使用 1.3.6 Universal', url: 'https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.5.0/requests/a3153c79d9c7d69295b3abc9131c057787750f2df954719226f907da3e11978c/assets/Microi-Agent-1.4.7-mac-x64.zip', sha256: '76534a2c516d1470457683e2cb7c3895bac13be4db6ce707aac54e4041644ff5' },
   { version: '1.4.6', platform: 'Windows x64', note: '员工中心 1.2.5 · 个人置顶与归档 · 员工模型跨群复用 · 顺序工作链与测试返工真实验收通过 · 未签名', url: 'https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.4.8/requests/f4c93476c9c75d527009988882f63c3fdf37cca0da5750f100bea943c50c99bd/assets/Microi-Agent-1.4.6-windows-x64-setup.exe', sha256: 'f6cd14cab19cf8c12343005b3cb2dc5f3188cc1eac1991d7fae532a8a5f8904a' },
   { version: '1.4.2', platform: 'Windows x64', note: '紧凑群聊与发送确认 · 常用导航与统一设置 · 重新编辑会话去重 · Windows 原生验收通过 · 未签名', url: 'https://file.microi.net/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.4.3/requests/44f80b44c49aee765542dfd70fec9e427aed8990cb8c05898e0d9d8bd0619e55/assets/Microi-Agent-1.4.2-windows-x64-setup.exe', sha256: 'e0bb17a31d453e3c496cc0168be07bec5bbb81b329d01530ea22fa4af2a222de' },
   { version: '1.4.1', platform: 'Windows x64', note: '启动品牌与关于 · 多 MCP 与员工连接恢复 · 安装兼容修复 · 未签名', url: 'https://static.itdos.com/microi/application-assets/v3/tenants/itdos/kinds/runtime/apps/microi-code-downloads/releases/v1.4.2/requests/acce70703e77856f5fbce2cd361c0799b16f30c7cdb4e60b525b23564396c65a/assets/Microi-Agent-1.4.1-windows-x64-setup.exe', sha256: '03bfb220f43c95000f1b8e6df2e02595589792cc5ef23b823c24a052b54a1c32' },
@@ -263,6 +269,7 @@ const visibleReleases = computed(() => releases.slice((historyPage.value - 1) * 
 .microi-code-actions a svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .microi-code-actions a.is-text { padding-inline: 8px; border-color: transparent; background: transparent; color: var(--vp-c-text-2); }
 .microi-code-platform-download { display: flex; flex-direction: column; gap: 8px; min-width: 190px; }
+.microi-code-download-pending { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 16px; border: 1px dashed var(--vp-c-divider); border-radius: 11px; color: var(--vp-c-text-2); font-size: 13px; }
 .microi-code-actions a.microi-code-store-link { min-height: 36px; gap: 6px; padding: 0 9px; border: 0; background: transparent; font-size: 12px; color: var(--vp-c-brand-1); }
 .microi-code-store-link small { padding: 2px 6px; border-radius: 5px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-2); font-weight: 400; }
 .microi-code-store-note { margin: 10px 0 0; color: var(--vp-c-text-2); font-size: 12px; line-height: 1.7; }

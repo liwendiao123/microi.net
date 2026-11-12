@@ -48,15 +48,25 @@ function historicalInstallerRedirectForUrl(original) {
     // END GENERATED HISTORICAL INSTALLER ROUTER
 
     (async () => {
-      const mac = new URLSearchParams(location.search).get('platform') === 'mac'
-      const channel = mac ? 'latest-mac.yml' : 'latest.yml'
+      const params = new URLSearchParams(location.search)
+      const mac = params.get('platform') === 'mac'
+      const architecture = mac ? (params.get('arch') || '') : ''
+      // 保留既有 Windows 与无 arch 的 Mac 入口；Intel 只能读取独立频道，不依赖 UA 猜测芯片。
+      const channel = mac ? (architecture === 'x64' ? 'x64/latest-mac.yml' : 'latest-mac.yml') : 'latest.yml'
       const message = document.getElementById('message')
       try {
+        if (mac && (params.getAll('arch').length > 1 || !['', 'x64'].includes(architecture))) throw new Error('不支持的 macOS 下载架构')
         const response = await fetch('https://api.microi.net/microi-code/updates/latest/' + channel, { cache: 'no-store' })
         if (!response.ok) throw new Error('HTTP ' + response.status)
         const yaml = await response.text()
+        const versions = Array.from(yaml.matchAll(/^version:[ \t]*([^\r\n]+?)[ \t]*\r?$/gm), match => match[1])
+        const version = versions.length === 1 ? versions[0] : ''
+        if (mac && (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version) || !version.split('.').map(Number).every(Number.isSafeInteger))) throw new Error('更新清单中没有可信安装包')
+        const macSuffix = architecture === 'x64' ? 'x64' : '(?:universal|arm64)'
+        const macInstaller = mac ? new RegExp('^Microi-Agent-' + version.replaceAll('.', '\\.') + '-mac-' + macSuffix + '\\.dmg$') : null
         const urls = Array.from(yaml.matchAll(/^\s*-\s*url:\s*(https:\/\/\S+)\s*$/gm), match => match[1])
-        const rawTarget = urls.find(url => url.endsWith(mac ? '.dmg' : '.exe'))
+        // 单架构包与声明版本必须同时匹配；generic 继续只接 Universal/ARM，不能静默指向新 Intel 包。
+        const rawTarget = urls.find(url => url.endsWith(mac ? '.dmg' : '.exe') && (!mac || macInstaller.test(new URL(url).pathname.split('/').at(-1))))
         if (!rawTarget) throw new Error('更新清单中没有可信安装包')
         const target = new URL(rawTarget)
         if (target.protocol !== 'https:' || target.port || target.username || target.password || target.search || target.hash) throw new Error('更新清单中没有可信安装包')
