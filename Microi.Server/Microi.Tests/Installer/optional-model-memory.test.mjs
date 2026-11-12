@@ -35,7 +35,7 @@ test('4 GiB hosts block model startup before any image or key initialization', (
   }
 });
 
-for (const [total, available, blocked] of [[7679, 5000, 1], [7680, 2048, 0], [8192, 2047, 1],
+for (const [total, available, blocked] of [[7679, 5000, 1], [7680, 2048, 1], [7680, 3072, 0], [8192, 2047, 1],
   [32768, 0, 1], [32768, 20000, 0]]) {
   test(`memory admission total=${total}, available=${available} => blocked=${blocked}`, () => {
     const r = run([body('evaluate_optional_model_memory'), 'evaluate_optional_model_memory',
@@ -99,14 +99,16 @@ test('low memory exits both real deployment functions before pulling images or i
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /MODEL_START_SKIPPED/);
   assert.doesNotMatch(r.stderr, /DOCKER:(?:pull|run|start|restart|compose)/);
 });
-test('the actual small-host MySQL generator caps buffer pool at 384 MiB', () => {
+test('the actual small-host MySQL generator fits pool within its own leaf budget', () => {
   const result = spawnSync(bash, [resolve(root, '数据库、案例、文档、资料/install-microi.sh').replaceAll('\\', '/')],
   {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000, env: {...process.env,
     MICROI_INSTALL_MYSQL_CONFIG_ONLY: '1', MICROI_DATABASE_CHOICE: '2',
     MICROI_HOST_MEMORY_MB_OVERRIDE: '3622', MICROI_HOST_LOGICAL_CPUS_OVERRIDE: '2',
     MICROI_HOST_PHYSICAL_CORES_OVERRIDE: '2', MICROI_HOST_DISK_TYPE_OVERRIDE: 'ssd'}});
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^innodb_buffer_pool_size = 384M$/m);
+  const pool = Number(result.stdout.match(/^innodb_buffer_pool_size = (\d+)M$/m)?.[1]);
+  const budget = Number(result.stdout.match(/TotalMemoryBudgetMiB=(\d+)/)?.[1]);
+  assert(pool >= 128 && pool <= 384 && pool < budget / 2);
 });
 
 for (const choice of [1, 2, 3, 5, 6]) {
@@ -161,9 +163,12 @@ test('core readiness remains required after disabled tenant configuration refres
 });
 test('per-model limits and worker limits are independent of the API environment', () => {
   const ocr = body('deploy_optional_ocr'), translate = body('deploy_optional_libretranslate');
-  assert.match(ocr, /mem_limit: 1024m/); assert.match(ocr, /memswap_limit: 1536m/);
-  assert.match(translate, /mem_limit: 768m/); assert.match(translate, /memswap_limit: 1280m/);
-  for (const block of [ocr, translate]) { assert.match(block, /cpus: "0\.75"/); assert.match(block, /OMP_NUM_THREADS=1/); }
+  assert.match(ocr, /mem_limit: 2048m/); assert.match(ocr, /memswap_limit: 2048m/);
+  assert.match(translate, /mem_limit: 1024m/); assert.match(translate, /memswap_limit: 1024m/);
+  for (const block of [ocr, translate]) {
+    assert.match(block, /cpus: 0\.75/); assert.match(block, /OMP_NUM_THREADS=1/);
+    assert.match(block, /cgroup_parent: "\$\{MICROI_DOCKER_CGROUP_PARENT\}"/);
+  }
   assert.match(translate, /LT_THREADS=1/);
 });
 test('Swap cannot overwrite existing files and only proceeds after backup and disk/filesystem checks', () => {

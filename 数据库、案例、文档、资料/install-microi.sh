@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-10-30 14:40:24
+# 版本：v2026-11-12 22:03:19
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1341,7 +1341,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-10-30 14:40:24"
+SCRIPT_VERSION="v2026-11-12 22:03:19"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -2842,6 +2842,8 @@ record_optional_component_failure() {
 # 7680MiB 兼容标称 8GiB 主机的内核保留内存，启动前另留 2GiB 可用量。
 # 一旦本次安装降级就保持关闭，不能因 stop 释放了内存而自动重新启动模型。
 evaluate_optional_model_memory() {
+  local required_available_mb="${MICROI_MODEL_MEMORY_TOTAL_MB:-3072}"
+  [ "${required_available_mb}" -lt 2048 ] && required_available_mb=2048
   OPTIONAL_MODELS_HOST_MB="${MICROI_HOST_MEMORY_MB_OVERRIDE:-}"
   OPTIONAL_MODELS_AVAILABLE_MB="${MICROI_HOST_AVAILABLE_MEMORY_MB_OVERRIDE:-}"
   if [[ ! "${OPTIONAL_MODELS_HOST_MB}" =~ ^[1-9][0-9]*$ ]]; then
@@ -2854,9 +2856,9 @@ evaluate_optional_model_memory() {
       [[ ! "${OPTIONAL_MODELS_AVAILABLE_MB}" =~ ^[0-9]+$ ]]; then
     OPTIONAL_MODELS_MEMORY_BLOCKED=1
     OPTIONAL_MODELS_MEMORY_REASON='无法可靠读取物理/可用内存'
-  elif [ "${OPTIONAL_MODELS_HOST_MB}" -lt 7680 ] || [ "${OPTIONAL_MODELS_AVAILABLE_MB}" -lt 2048 ]; then
+  elif [ "${OPTIONAL_MODELS_HOST_MB}" -lt 7680 ] || [ "${OPTIONAL_MODELS_AVAILABLE_MB}" -lt "${required_available_mb}" ]; then
     OPTIONAL_MODELS_MEMORY_BLOCKED=1
-    OPTIONAL_MODELS_MEMORY_REASON="物理 ${OPTIONAL_MODELS_HOST_MB}MiB、可用 ${OPTIONAL_MODELS_AVAILABLE_MB}MiB；要求至少 7680/2048MiB"
+    OPTIONAL_MODELS_MEMORY_REASON="物理 ${OPTIONAL_MODELS_HOST_MB}MiB、可用 ${OPTIONAL_MODELS_AVAILABLE_MB}MiB；要求至少 7680/${required_available_mb}MiB，且完整模型预算可容纳"
   fi
 }
 
@@ -3041,14 +3043,14 @@ print_generated_install_configuration() {
     echo '------------------------------------------------------------------'
     echo "宿主机:      ${HOST_LOGICAL_CPUS} 逻辑 CPU / ${HOST_MEMORY_MB}MB 内存"
     echo "系统保留:    CPU 5% / 内存 ${HOST_MEMORY_RESERVE_MB}MB（系统、SSH、宝塔）"
-    echo "API+主数据库共享硬上限: CPU 合计 ${MICROI_DOCKER_CPU_QUOTA_PERCENT}% / 内存合计 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MB"
+    echo "全部新建常驻服务父池硬上限: CPU 合计 ${MICROI_DOCKER_CPU_QUOTA_PERCENT}% / 内存合计 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MB"
     echo "共享父级:    ${MICROI_DOCKER_CGROUP_PARENT:-尚未配置}"
     if [ "${DATABASE_SERVICE_MODE:-managed}" = 'external' ]; then
-      echo '当前复用外部 MySQL：仅吾码 API 进入共享池；外部数据库不受本机 cgroup 管理'
+      echo '当前复用外部 MySQL：外部数据库不受本机 cgroup 管理，须另行预算'
     else
-      echo '吾码 API 与主数据库不固定切分额度；任一方可使用共享池中的全部空闲资源'
+      echo "核心服务单项硬帽合计 ${MICROI_CORE_MEMORY_TOTAL_MB}MiB，主数据库 ${MICROI_DATABASE_MEMORY_LIMIT_MB}MiB"
     fi
-    echo 'Redis、MongoDB、Web、MinIO、OCR 等其它服务不加入该资源池，也不新增 Docker 硬限制'
+    echo 'API、主数据库、Redis、MongoDB、Web、MinIO 与已获准模型均有单项硬帽并进入父池；Panel 独立'
     echo 'cgroup v2 同时禁止共享池使用 swap；cgroup v1 在内核支持 swap accounting 时同样限制'
     echo ''
   fi
@@ -4099,16 +4101,67 @@ format_cpu_milli() {
   printf '%d.%03d' "$((milli_cpus / 1000))" "$((milli_cpus % 1000))"
 }
 
-# 仅吾码 API 与本脚本创建的主数据库进入同一个父 cgroup。只限制二者合计，
-# 不按固定权重切分；任一方都能在另一方空闲时使用整个共享池。
+# 所有新建的常驻服务共用父级总预算，并各自有内存硬帽。缓存/pool 不是总 RSS 上限。
+# 这些变量只属于安装器，不增加生产 API 配置，也不修改既有客户 Compose。
 calculate_microi_resource_plan() {
   HOST_MEMORY_MB=$(detect_host_memory_mb) || return 1
   HOST_LOGICAL_CPUS=$(detect_host_logical_cpus) || return 1
-  MICROI_DOCKER_MEMORY_BUDGET_MB=$((HOST_MEMORY_MB * 95 / 100))
+  local reserve_min_mb=1024 remaining_mb db_min_mb=512
+  [ "${HOST_MEMORY_MB}" -ge 8192 ] && reserve_min_mb=2048
+  HOST_MEMORY_RESERVE_MB=$((HOST_MEMORY_MB / 8))
+  [ "${HOST_MEMORY_RESERVE_MB}" -lt "${reserve_min_mb}" ] && HOST_MEMORY_RESERVE_MB="${reserve_min_mb}"
+  local calculated_budget_mb=$((HOST_MEMORY_MB - HOST_MEMORY_RESERVE_MB))
+  # 维护人员显式传入的更小预算优先，不能被宿主检测放大。
+  if [[ "${MICROI_DOCKER_MEMORY_BUDGET_MB:-}" =~ ^[1-9][0-9]*$ ]] &&
+      [ "${MICROI_DOCKER_MEMORY_BUDGET_MB}" -lt "${calculated_budget_mb}" ]; then
+    calculated_budget_mb="${MICROI_DOCKER_MEMORY_BUDGET_MB}"
+  fi
+  MICROI_DOCKER_MEMORY_BUDGET_MB="${calculated_budget_mb}"
   HOST_MEMORY_RESERVE_MB=$((HOST_MEMORY_MB - MICROI_DOCKER_MEMORY_BUDGET_MB))
-  if [ "${MICROI_DOCKER_MEMORY_BUDGET_MB}" -lt 1024 ]; then
-    echo "Microi：错误：宿主机 95% 内存仅 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MB，不足以安全启动吾码 API 与主数据库。" >&2
+  MICROI_API_MEMORY_LIMIT_MB=$((calculated_budget_mb * 28 / 100))
+  [ "${MICROI_API_MEMORY_LIMIT_MB}" -lt 1024 ] && MICROI_API_MEMORY_LIMIT_MB=1024
+  MICROI_REDIS_MEMORY_LIMIT_MB=$((calculated_budget_mb * 5 / 100))
+  [ "${MICROI_REDIS_MEMORY_LIMIT_MB}" -lt 128 ] && MICROI_REDIS_MEMORY_LIMIT_MB=128
+  MICROI_REDIS_MAXMEMORY_MB=$((MICROI_REDIS_MEMORY_LIMIT_MB / 2))
+  MICROI_MONGO_MEMORY_LIMIT_MB=$((calculated_budget_mb * 6 / 100))
+  [ "${MICROI_MONGO_MEMORY_LIMIT_MB}" -lt 512 ] && MICROI_MONGO_MEMORY_LIMIT_MB=512
+  MICROI_MONGO_CACHE_MB=$((MICROI_MONGO_MEMORY_LIMIT_MB / 4))
+  [ "${MICROI_MONGO_CACHE_MB}" -lt 256 ] && MICROI_MONGO_CACHE_MB=256
+  MICROI_MONGO_CACHE_GB=$(awk -v mb="${MICROI_MONGO_CACHE_MB}" 'BEGIN {printf "%.3f", mb/1024}')
+  MICROI_MINIO_MEMORY_LIMIT_MB=$((calculated_budget_mb * 5 / 100))
+  [ "${MICROI_MINIO_MEMORY_LIMIT_MB}" -lt 256 ] && MICROI_MINIO_MEMORY_LIMIT_MB=256
+  [ "${MINIO_SERVICE_MODE:-managed}" = 'external' ] && MICROI_MINIO_MEMORY_LIMIT_MB=0
+  MICROI_WEB_MEMORY_LIMIT_MB=$((calculated_budget_mb / 100))
+  [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -lt 64 ] && MICROI_WEB_MEMORY_LIMIT_MB=64
+  [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -gt 256 ] && MICROI_WEB_MEMORY_LIMIT_MB=256
+  MICROI_CORE_MEMORY_TOTAL_MB=$((MICROI_API_MEMORY_LIMIT_MB + MICROI_REDIS_MEMORY_LIMIT_MB + MICROI_MONGO_MEMORY_LIMIT_MB + MICROI_MINIO_MEMORY_LIMIT_MB + MICROI_WEB_MEMORY_LIMIT_MB))
+  remaining_mb=$((calculated_budget_mb - MICROI_CORE_MEMORY_TOTAL_MB))
+  MICROI_DATABASE_MEMORY_LIMIT_MB=0
+  if [ "${DATABASE_SERVICE_MODE:-managed}" != 'external' ]; then
+    case "${DATABASE_CHOICE:-2}" in 3|4|5) db_min_mb=2048 ;; esac
+    MICROI_DATABASE_MEMORY_LIMIT_MB=$((calculated_budget_mb * 37 / 100 / 128 * 128))
+    [ "${MICROI_DATABASE_MEMORY_LIMIT_MB}" -lt "${db_min_mb}" ] && MICROI_DATABASE_MEMORY_LIMIT_MB="${db_min_mb}"
+    if [ "${MICROI_DATABASE_MEMORY_LIMIT_MB}" -gt "${remaining_mb}" ]; then
+      MICROI_DATABASE_MEMORY_LIMIT_MB=$((remaining_mb / 128 * 128))
+    fi
+    if [ "${MICROI_DATABASE_MEMORY_LIMIT_MB}" -lt "${db_min_mb}" ]; then
+      echo "Microi：错误：宿主预留 ${HOST_MEMORY_RESERVE_MB}MiB 后，核心服务与主数据库最小预算不足；请扩容或复用外部数据库/文件服务。" >&2
+      return 1
+    fi
+  fi
+  MICROI_CORE_MEMORY_TOTAL_MB=$((MICROI_CORE_MEMORY_TOTAL_MB + MICROI_DATABASE_MEMORY_LIMIT_MB))
+  if [ "${MICROI_CORE_MEMORY_TOTAL_MB}" -gt "${calculated_budget_mb}" ]; then
+    echo 'Microi：错误：完整核心服务预算超过父级硬上限，已停止安装。' >&2
     return 1
+  fi
+  MICROI_MODEL_MEMORY_TOTAL_MB=0
+  [ "${OCR_INSTALL_SUPPORTED:-1}" = '1' ] && MICROI_MODEL_MEMORY_TOTAL_MB=$((MICROI_MODEL_MEMORY_TOTAL_MB + 2048))
+  [ "${INSTALL_LIBRETRANSLATE:-1}" = '1' ] && MICROI_MODEL_MEMORY_TOTAL_MB=$((MICROI_MODEL_MEMORY_TOTAL_MB + 1024))
+  OPTIONAL_MODELS_BUDGET_ALLOWED=1
+  if [ $((MICROI_CORE_MEMORY_TOTAL_MB + MICROI_MODEL_MEMORY_TOTAL_MB)) -gt "${calculated_budget_mb}" ]; then
+    OPTIONAL_MODELS_BUDGET_ALLOWED=0
+    OPTIONAL_MODELS_MEMORY_BLOCKED=1
+    OPTIONAL_MODELS_MEMORY_REASON="完整核心 ${MICROI_CORE_MEMORY_TOTAL_MB}MiB + 模型 ${MICROI_MODEL_MEMORY_TOTAL_MB}MiB 超过父池 ${calculated_budget_mb}MiB"
   fi
   MICROI_DOCKER_CPU_BUDGET_MILLI=$((HOST_LOGICAL_CPUS * 950))
   MICROI_DOCKER_CPU_QUOTA_PERCENT=$((HOST_LOGICAL_CPUS * 95))
@@ -4116,16 +4169,14 @@ calculate_microi_resource_plan() {
 }
 
 print_microi_resource_plan() {
-  echo 'Microi：API + 主数据库 Docker 共享资源池保护方案：'
+  echo 'Microi：完整 Docker 资源预算与宿主保护方案：'
   echo "Microi：  宿主机 ${HOST_LOGICAL_CPUS} 逻辑 CPU / ${HOST_MEMORY_MB}MB 内存；保留 CPU 5% 和内存 ${HOST_MEMORY_RESERVE_MB}MB 给系统、SSH 与宝塔。"
   if [ "${DATABASE_SERVICE_MODE:-managed}" = 'external' ]; then
-    echo "Microi：  当前复用外部 MySQL，仅吾码 API 进入本机父级硬上限：CPU ${MICROI_DOCKER_CPU_QUOTA_PERCENT}%（$(format_cpu_milli "${MICROI_DOCKER_CPU_BUDGET_MILLI}") 核），内存 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MB。"
     echo 'Microi：  外部 MySQL 不受本机 cgroup 管理，必须在它自己的宿主机或服务平台单独保护。'
-  else
-    echo "Microi：  吾码 API 与本脚本创建的主数据库共享同一父级硬上限：CPU ${MICROI_DOCKER_CPU_QUOTA_PERCENT}%（$(format_cpu_milli "${MICROI_DOCKER_CPU_BUDGET_MILLI}") 核），内存 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MB。"
-    echo 'Microi：  API 与主数据库不固定切分额度；任一方可使用共享池中的全部空闲资源。'
   fi
-  echo 'Microi：  Redis、MongoDB、Web、MinIO、OCR 等其它服务不加入该资源池，也不新增 Docker 硬限制。'
+  echo "Microi：  所有本次新建常驻服务共用父池 CPU ${MICROI_DOCKER_CPU_QUOTA_PERCENT}% / 内存 ${MICROI_DOCKER_MEMORY_BUDGET_MB}MiB。"
+  echo "Microi：  单项内存硬帽 MiB：API=${MICROI_API_MEMORY_LIMIT_MB} DB=${MICROI_DATABASE_MEMORY_LIMIT_MB} Redis=${MICROI_REDIS_MEMORY_LIMIT_MB} Mongo=${MICROI_MONGO_MEMORY_LIMIT_MB} MinIO=${MICROI_MINIO_MEMORY_LIMIT_MB} Web=${MICROI_WEB_MEMORY_LIMIT_MB}；核心合计=${MICROI_CORE_MEMORY_TOTAL_MB}。"
+  echo "Microi：  可选模型合计=${MICROI_MODEL_MEMORY_TOTAL_MB}MiB，预算门禁=${OPTIONAL_MODELS_BUDGET_ALLOWED}；还需通过物理/可用内存门禁。Panel 与其它客户服务不在父池，必须另行盘点。"
   echo "Microi：  Docker cgroup 驱动 ${MICROI_DOCKER_CGROUP_DRIVER} / cgroup v${MICROI_CGROUP_VERSION}，Compose 父级 ${MICROI_DOCKER_CGROUP_PARENT}。"
   if [ "${HOST_LOGICAL_CPUS}" -lt 4 ] || [ "${HOST_MEMORY_MB}" -lt 16384 ]; then
     echo 'Microi：警告：当前服务器资源较小；共享硬限制会优先保护宿主机，但 API 或主数据库在合计高负载下仍可能被限流或 OOM 重启。'
@@ -4152,8 +4203,9 @@ render_microi_slice_unit() {
   local cgroup_version="$1"
   cat <<EOF
 # Managed by Microi install-microi.sh - API and primary database resource pool
+# Includes all newly installed persistent core/model services with individual caps.
 [Unit]
-Description=Microi API and primary database shared resource pool
+Description=Microi managed services resource budget
 
 [Slice]
 CPUAccounting=yes
@@ -4387,18 +4439,52 @@ verify_microi_shared_resource_pool() {
 
 verify_container_shared_resource_pool() {
   local container_name="$1"
-  local actual_parent
+  local actual_parent actual_memory actual_swap expected_mb details
+  case "${container_name}" in
+    "${DATABASE_CONTAINER_NAME:-__unset__}") expected_mb="${MICROI_DATABASE_MEMORY_LIMIT_MB}" ;;
+    microi-install-api) expected_mb="${MICROI_API_MEMORY_LIMIT_MB}" ;;
+    microi-install-client) expected_mb="${MICROI_WEB_MEMORY_LIMIT_MB}" ;;
+    microi-install-redis) expected_mb="${MICROI_REDIS_MEMORY_LIMIT_MB}" ;;
+    microi-install-mongodb) expected_mb="${MICROI_MONGO_MEMORY_LIMIT_MB}" ;;
+    microi-install-minio) expected_mb="${MICROI_MINIO_MEMORY_LIMIT_MB}" ;;
+    microi-install-ocr) expected_mb=2048 ;;
+    microi-install-libretranslate) expected_mb=1024 ;;
+    *) echo "Microi：错误：${container_name} 没有已声明的资源预算。"; return 1 ;;
+  esac
 
-  if ! actual_parent=$(docker inspect "${container_name}" \
-    --format '{{.HostConfig.CgroupParent}}' 2>/dev/null); then
-    echo "Microi：错误：无法回读 ${container_name} 的共享 cgroup 父级。"
+  if ! details=$(docker inspect "${container_name}" \
+    --format '{{.HostConfig.CgroupParent}}|{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}' 2>/dev/null); then
+    echo "Microi：错误：无法回读 ${container_name} 的资源上限。"
     return 1
   fi
+  IFS='|' read -r actual_parent actual_memory actual_swap <<< "${details}"
   if [ "${actual_parent}" != "${MICROI_DOCKER_CGROUP_PARENT}" ]; then
     echo "Microi：错误：${container_name} 未进入共享资源池；期望 ${MICROI_DOCKER_CGROUP_PARENT}，实际 ${actual_parent:-空}。"
     return 1
   fi
-  echo "Microi：${container_name} 已进入共享资源池 ${actual_parent} ✓"
+  if [ "${actual_memory}" != "$((expected_mb * 1048576))" ] || [ "${actual_swap}" != "${actual_memory}" ]; then
+    echo "Microi：错误：${container_name} 内存/含 Swap 总上限回读不一致；期望 ${expected_mb}MiB，实际 ${actual_memory}/${actual_swap} bytes。"
+    return 1
+  fi
+  echo "Microi：${container_name} 父级 ${actual_parent} / 单项硬帽 ${expected_mb}MiB 回读通过 ✓"
+}
+
+# 新装单 API 的业务池与 Quartz 池按最坏两个独立池规划；不改已有客户连接串。
+calculate_mysql_client_pool_plan() {
+  local server_max="${1:-}"
+  if [[ ! "${server_max}" =~ ^[1-9][0-9]*$ ]]; then
+    echo 'Microi：错误：缺少已规划的 MySQL max_connections，不能安全生成新装连接池。' >&2
+    return 1
+  fi
+  MICROI_MYSQL_CLIENT_POOL_COUNT=2
+  MICROI_MYSQL_CONNECTION_RESERVE=$(((server_max + 4) / 5))
+  [ "${MICROI_MYSQL_CONNECTION_RESERVE}" -lt 4 ] && MICROI_MYSQL_CONNECTION_RESERVE=4
+  MICROI_MYSQL_CLIENT_POOL_MAX=$(((server_max - MICROI_MYSQL_CONNECTION_RESERVE) / MICROI_MYSQL_CLIENT_POOL_COUNT))
+  [ "${MICROI_MYSQL_CLIENT_POOL_MAX}" -gt 100 ] && MICROI_MYSQL_CLIENT_POOL_MAX=100
+  if [ "${MICROI_MYSQL_CLIENT_POOL_MAX}" -lt 1 ]; then
+    echo 'Microi：错误：MySQL 管理余量与两个客户端池的最小连接预算不足。' >&2
+    return 1
+  fi
 }
 
 # MySQL 与整套 Microi 服务共机部署，缓冲池保留 Redis/Mongo/API/系统空间；
@@ -4427,7 +4513,9 @@ generate_mysql_config() {
   local max_connections
   local memory_connection_cap
   local resource_memory_mb
-  local service_reserve_mb
+  local fixed_reserve_mb
+  local query_reserve_mb
+  local key_buffer_mb
   local connection_memory_budget_mb
   local log_buffer_mb
   local thread_cache_size
@@ -4451,19 +4539,12 @@ generate_mysql_config() {
   physical_cores=$(detect_physical_cpu_cores)
   disk_type=$(detect_storage_type "${DATABASE_DATA_DIR:-/}")
 
-  # 与真实安装使用的共享父级预算一致；只读生成入口也按宿主 95% 规划。
-  # 已有更小的共享预算必须优先，不能把宿主全部 RAM 当作 MySQL 可用内存。
-  resource_memory_mb=$((total_mem_mb * 95 / 100))
-  if [[ "${MICROI_DOCKER_MEMORY_BUDGET_MB:-}" =~ ^[1-9][0-9]*$ ]] &&
-      [ "${MICROI_DOCKER_MEMORY_BUDGET_MB}" -lt "${resource_memory_mb}" ]; then
-    resource_memory_mb="${MICROI_DOCKER_MEMORY_BUDGET_MB}"
+  # MySQL pool、连接、临时表与原生内存共同使用自己的容器硬帽，不能从整机/父池重复借预算。
+  if [[ ! "${MICROI_DATABASE_MEMORY_LIMIT_MB:-}" =~ ^[1-9][0-9]*$ ]]; then
+    calculate_microi_resource_plan || return 1
   fi
-  if [ "${resource_memory_mb}" -le 2048 ]; then buffer_pool_percent=20
-  elif [ "${resource_memory_mb}" -le 4096 ]; then buffer_pool_percent=25
-  elif [ "${resource_memory_mb}" -le 8192 ]; then buffer_pool_percent=30
-  elif [ "${resource_memory_mb}" -le 16384 ]; then buffer_pool_percent=35
-  else buffer_pool_percent=45
-  fi
+  resource_memory_mb="${MICROI_DATABASE_MEMORY_LIMIT_MB}"
+  buffer_pool_percent=40
   buffer_pool_mb=$((resource_memory_mb * buffer_pool_percent / 100))
   [ "${buffer_pool_mb}" -lt 128 ] && buffer_pool_mb=128
   # 小规格共机优先给 API、MongoDB、MinIO 与宿主留工作集；不影响已有外置 MySQL。
@@ -4497,25 +4578,29 @@ generate_mysql_config() {
   innodb_log_file_mb=$((buffer_pool_mb / 16))
   [ "${innodb_log_file_mb}" -lt 128 ] && innodb_log_file_mb=128
   [ "${innodb_log_file_mb}" -gt 4096 ] && innodb_log_file_mb=4096
-  if [ "${resource_memory_mb}" -le 4096 ]; then log_buffer_mb=32; tmp_table_size='32M'
-  elif [ "${resource_memory_mb}" -le 16384 ]; then log_buffer_mb=64; tmp_table_size='64M'
-  else log_buffer_mb=256; tmp_table_size='128M'
+  if [ "${resource_memory_mb}" -le 1024 ]; then log_buffer_mb=16; tmp_table_size='8M'
+  elif [ "${resource_memory_mb}" -le 4096 ]; then log_buffer_mb=32; tmp_table_size='16M'
+  else log_buffer_mb=64; tmp_table_size='32M'
   fi
   innodb_log_buffer_size="${log_buffer_mb}M"
-  # 至少 30% 留给 API/同机服务，再扣已对齐的 Buffer Pool、日志缓冲、64M key
-  # 缓冲和 256M 固定开销。8M/连接是容量规划估计，临时表/复杂查询仍需实测，
-  # 不能把允许 500 条连接宣称为 500 条重 SQL 同时执行的内存保证。
-  service_reserve_mb=$((resource_memory_mb * 30 / 100))
-  connection_memory_budget_mb=$((resource_memory_mb - service_reserve_mb - buffer_pool_mb - log_buffer_mb - 64 - 256))
+  fixed_reserve_mb=256; key_buffer_mb=32
+  [ "${resource_memory_mb}" -le 1024 ] && { fixed_reserve_mb=128; key_buffer_mb=16; }
+  query_reserve_mb=$((resource_memory_mb / 4))
+  [ "${query_reserve_mb}" -lt 64 ] && query_reserve_mb=64
+  # 留出 25% 给临时表/复杂查询，再扣 pool、日志、key 和原生固定开销。
+  # 8M/连接仅是容量估计；硬帽才约束总 RSS，重 SQL 仍需优化和并发准入。
+  connection_memory_budget_mb=$((resource_memory_mb - query_reserve_mb - buffer_pool_mb - log_buffer_mb - key_buffer_mb - fixed_reserve_mb))
   memory_connection_cap=$((connection_memory_budget_mb / 8))
   if [ "${memory_connection_cap}" -lt 10 ]; then
-    echo "Microi：错误：MySQL 可用连接内存预算 ${connection_memory_budget_mb}MB 不足，请增加共享资源预算或使用已有数据库。" >&2
+    echo "Microi：错误：MySQL 自身内存硬帽下的连接预算 ${connection_memory_budget_mb}MB 不足，请扩容或使用已有数据库。" >&2
     return 1
   fi
   [ "${max_connections}" -gt "${memory_connection_cap}" ] && max_connections="${memory_connection_cap}"
   if [ "${max_connections}" -lt 500 ]; then
     echo "Microi：提示：MySQL 内存预算仅允许 ${max_connections} 条连接，低于推荐的 500；请按全部 API 节点、读写池、Quartz 和其它客户端合计设置池上限。" >&2
   fi
+  MICROI_MYSQL_SERVER_MAX_CONNECTIONS="${max_connections}"
+  calculate_mysql_client_pool_plan "${max_connections}" || return 1
 
   case "${disk_type}" in
     ssd)
@@ -4542,10 +4627,12 @@ generate_mysql_config() {
     sync_binlog=100
   fi
 
-  echo "Microi：MySQL 自适应配置：内存 ${total_mem_mb}MB，共享预算 ${resource_memory_mb}MB，物理核 ${physical_cores}，逻辑核 ${logical_cpus}，磁盘 ${disk_type}，Buffer Pool ${buffer_pool_mb}MB，连接预算 ${connection_memory_budget_mb}MB，最大连接 ${max_connections}" >&2
+  echo "Microi：MySQL 自适应配置：宿主 ${total_mem_mb}MiB，自身硬帽 ${resource_memory_mb}MiB，物理核 ${physical_cores}，逻辑核 ${logical_cpus}，磁盘 ${disk_type}，Buffer Pool ${buffer_pool_mb}MiB，查询保留 ${query_reserve_mb}MiB，连接预算 ${connection_memory_budget_mb}MiB，最大连接 ${max_connections}" >&2
   cat <<MYSQLCNF
 [mysqld]
 # Microi 自适应配置：RAM=${total_mem_mb}MB, physical=${physical_cores}, logical=${logical_cpus}, disk=${disk_type}
+# TotalMemoryBudgetMiB=${resource_memory_mb}; QueryReserveMiB=${query_reserve_mb}; FixedReserveMiB=${fixed_reserve_mb}; ConnectionBudgetMiB=${connection_memory_budget_mb}
+# ClientPoolMax=${MICROI_MYSQL_CLIENT_POOL_MAX}; ClientPoolCount=${MICROI_MYSQL_CLIENT_POOL_COUNT}; ServerConnectionReserve=${MICROI_MYSQL_CONNECTION_RESERVE}
 lower_case_table_names = 1
 character_set_server = utf8mb4
 collation_server = utf8mb4_unicode_ci
@@ -4562,7 +4649,7 @@ table_open_cache = ${table_open_cache}
 # 全局内存；每连接缓冲保持保守值，避免高并发 OOM
 innodb_buffer_pool_size = ${buffer_pool_mb}M
 innodb_log_buffer_size = ${innodb_log_buffer_size}
-key_buffer_size = 64M
+key_buffer_size = ${key_buffer_mb}M
 tmp_table_size = ${tmp_table_size}
 max_heap_table_size = ${tmp_table_size}
 sort_buffer_size = 512K
@@ -4603,7 +4690,29 @@ MYSQL8ONLY
   fi
 }
 
-# 自动化验收入口：只计算 API + 主数据库资源预算，不读取交互、不访问网络或 Docker。
+# 只读升级盘点：只输出资源白名单，不读取 Env/密码，不改 Compose/重启策略或宿主限制。
+audit_existing_resource_limits() {
+  local names cname details memory parent
+  names=$(docker ps -a --format '{{.Names}}') || return 1
+  echo 'Microi：旧安装资源审计（只读；Memory=0 表示没有容器内存硬帽）：'
+  while IFS= read -r cname; do
+    case "${cname}" in microi-install-*|microi-translate) ;; *) continue ;; esac
+    details=$(docker inspect "${cname}" --format '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CgroupParent}}|{{.State.OOMKilled}}') || return 1
+    IFS='|' read -r memory _ parent _ <<< "${details}"
+    printf '  %s MemoryBytes|MemorySwapBytes|CgroupParent|OOMKilled=%s\n' "${cname}" "${details}"
+    if [ "${memory}" = '0' ] || [ -z "${parent}" ]; then
+      echo '  警告：旧容器缺少单项内存硬帽或完整父级预算；备份后按实际负载规划维护窗口，不会自动修改客户配置。'
+    fi
+  done <<< "${names}"
+  echo 'Microi：还须盘点 Panel、外部数据库与非吾码进程；父池上限不能替代查询优化、内存监控和总容量评估。'
+}
+
+if [ "${1:-}" = '--resource-audit' ]; then
+  audit_existing_resource_limits
+  exit $?
+fi
+
+# 自动化验收入口：完整资源预算；不读取交互、不访问网络或 Docker。
 if [ "${MICROI_INSTALL_RESOURCE_PLAN_ONLY:-0}" = "1" ]; then
   calculate_microi_resource_plan
   echo "HOST_MEMORY_MB=${HOST_MEMORY_MB}"
@@ -4613,10 +4722,13 @@ if [ "${MICROI_INSTALL_RESOURCE_PLAN_ONLY:-0}" = "1" ]; then
   echo "MICROI_DOCKER_MEMORY_LIMIT_BYTES=${MICROI_DOCKER_MEMORY_LIMIT_BYTES}"
   echo "MICROI_DOCKER_CPU_BUDGET_MILLI=${MICROI_DOCKER_CPU_BUDGET_MILLI}"
   echo "MICROI_DOCKER_CPU_QUOTA_PERCENT=${MICROI_DOCKER_CPU_QUOTA_PERCENT}"
-  echo 'API_RESOURCE_POLICY=shared'
-  echo 'DATABASE_RESOURCE_POLICY=shared'
+  for resource_key in MICROI_API_MEMORY_LIMIT_MB MICROI_DATABASE_MEMORY_LIMIT_MB MICROI_REDIS_MEMORY_LIMIT_MB MICROI_REDIS_MAXMEMORY_MB MICROI_MONGO_MEMORY_LIMIT_MB MICROI_MONGO_CACHE_MB MICROI_MINIO_MEMORY_LIMIT_MB MICROI_WEB_MEMORY_LIMIT_MB MICROI_CORE_MEMORY_TOTAL_MB MICROI_MODEL_MEMORY_TOTAL_MB OPTIONAL_MODELS_BUDGET_ALLOWED; do
+    printf '%s=%s\n' "${resource_key}" "${!resource_key}"
+  done
+  echo 'API_RESOURCE_POLICY=bounded'
+  echo 'DATABASE_RESOURCE_POLICY=bounded'
   echo 'EXTERNAL_DATABASE_RESOURCE_POLICY=outside'
-  echo 'OTHER_RESOURCE_POLICY=unrestricted'
+  echo 'OTHER_RESOURCE_POLICY=bounded'
   exit 0
 fi
 
@@ -5275,8 +5387,6 @@ fi
 ensure_docker_daemon
 
 # 尽早处理遗留模型，且在模型拉取/密钥初始化前再次检查可用内存。
-enforce_optional_model_memory_guard
-prepare_low_memory_swap
 
 # === 检查并安装 Docker Compose V2 ===
 if microi_compose version > /dev/null 2>&1; then
@@ -5405,6 +5515,7 @@ if [ -n "${EXISTING_MICROI_CONTAINERS}" ]; then
   echo 'Microi：错误：检测到已有 microi-install 相关容器。为避免重复导入数据库，脚本已安全停止。'
   echo 'Microi：已检测到以下容器：'
   echo "${EXISTING_MICROI_CONTAINERS}"
+  audit_existing_resource_limits || true
   echo 'Microi：如果这是刚刚中断、尚未投入使用的新安装，请先备份 /microi/compose 下现有编排文件并记录其中的数据目录。'
   echo 'Microi：然后只在对应 microi-install-* 编排目录执行 docker compose down（禁止使用 -v），再重新下载最新版脚本安装。'
   echo 'Microi：不要删除数据库、MinIO、MongoDB、Redis 数据目录；新安装验收通过前保留原目录作为恢复点。'
@@ -5413,6 +5524,8 @@ fi
 
 INSTALL_CURRENT_STAGE="步骤2/11 建立 Docker 共享资源池与网络"
 calculate_microi_resource_plan
+enforce_optional_model_memory_guard
+prepare_low_memory_swap
 verify_docker_resource_limit_capabilities
 detect_microi_cgroup_runtime
 install_microi_shared_resource_pool
@@ -5945,6 +6058,10 @@ compose_up_optional() {
     return 1
   fi
   if (cd "${project_dir}" && microi_compose up -d); then
+    while IFS= read -r cname; do
+      [ -n "${cname}" ] || continue
+      verify_container_shared_resource_pool "${cname}" || return 1
+    done < <(cd "${project_dir}" && microi_compose ps -a --format '{{.Name}}')
     echo "Microi：附加编排 [${project_name}] 已启动 ✓"
     return 0
   fi
@@ -6039,8 +6156,13 @@ configure_mysql_admin_connection() {
     MYSQL_ADMIN_SSL_MODE='DISABLED'
   fi
   local connection_ssl='None'
+  local pool_options='Max Pool Size=500;'
   [ "${MYSQL_ADMIN_SSL_MODE}" != 'PREFERRED' ] || connection_ssl='Preferred'
-  OS_CLIENT_DB_CONN="Data Source=${MYSQL_ADMIN_HOST};Database=${DATABASE_NAME};User Id=root;Password=${encoded_password};Port=${MYSQL_ADMIN_PORT};Convert Zero Datetime=True;Allow Zero Datetime=True;Charset=utf8mb4;Max Pool Size=500;SslMode=${connection_ssl};"
+  if [ "${DATABASE_SERVICE_MODE}" = 'managed' ]; then
+    calculate_mysql_client_pool_plan "${MICROI_MYSQL_SERVER_MAX_CONNECTIONS:-}" || return 1
+    pool_options="Max Pool Size=${MICROI_MYSQL_CLIENT_POOL_MAX};Min Pool Size=0;"
+  fi
+  OS_CLIENT_DB_CONN="Data Source=${MYSQL_ADMIN_HOST};Database=${DATABASE_NAME};User Id=root;Password=${encoded_password};Port=${MYSQL_ADMIN_PORT};Convert Zero Datetime=True;Allow Zero Datetime=True;Charset=utf8mb4;${pool_options}SslMode=${connection_ssl};"
 }
 
 prepare_external_mysql_client_config() {
@@ -6247,6 +6369,8 @@ services:
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     privileged: true
@@ -6279,6 +6403,8 @@ services:
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
     ports:
       - "${DATABASE_PORT}:${DATABASE_INTERNAL_PORT}"
     environment:
@@ -6308,6 +6434,8 @@ ${COMPOSE_SERVICE_NETWORK}
     restart: always
     privileged: true
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
     shm_size: 1g
     ports:
       - "${DATABASE_PORT}:${DATABASE_INTERNAL_PORT}"
@@ -6344,6 +6472,8 @@ services:
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_DATABASE_MEMORY_LIMIT_MB}m
     ports:
       - "${DATABASE_PORT}:${DATABASE_INTERNAL_PORT}"
     environment:
@@ -7062,23 +7192,8 @@ INSTALL_CURRENT_STAGE="步骤7/11 部署 Redis"
 
 REDIS_DIR="${COMPOSE_BASE_DIR}/microi-install-redis"
 
-# 根据服务器内存动态设置Redis maxmemory（约占总内存的25%，最小128mb，最大8gb）
-TOTAL_MEM_KB=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
-if [ -z "${TOTAL_MEM_KB}" ]; then TOTAL_MEM_KB=2097152; fi
-TOTAL_MEM_MB=$((TOTAL_MEM_KB / 1024))
-if [ ${TOTAL_MEM_MB} -le 1024 ]; then
-  REDIS_MAXMEMORY="128mb"
-elif [ ${TOTAL_MEM_MB} -le 2048 ]; then
-  REDIS_MAXMEMORY="256mb"
-elif [ ${TOTAL_MEM_MB} -le 4096 ]; then
-  REDIS_MAXMEMORY="512mb"
-elif [ ${TOTAL_MEM_MB} -le 8192 ]; then
-  REDIS_MAXMEMORY="1gb"
-elif [ ${TOTAL_MEM_MB} -le 16384 ]; then
-  REDIS_MAXMEMORY="2gb"
-else
-  REDIS_MAXMEMORY="4gb"
-fi
+# Redis 本体、碎片与 RDB/AOF fork 共用容器硬帽；数据上限至多占一半。
+REDIS_MAXMEMORY="${MICROI_REDIS_MAXMEMORY_MB}mb"
 
 echo "Microi：Redis 端口: ${REDIS_PORT}, 密码: ${REDIS_PASSWORD}, maxmemory: ${REDIS_MAXMEMORY}"
 
@@ -7090,6 +7205,9 @@ services:
     container_name: microi-install-redis
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_REDIS_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_REDIS_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     privileged: true
@@ -7140,6 +7258,7 @@ EOF
 echo "Microi：Redis 编排文件已生成 ✓"
 
 compose_up "${REDIS_DIR}"
+verify_container_shared_resource_pool microi-install-redis
 
 echo ''
 echo '[步骤7/11] Redis 部署完成 ✓'
@@ -7165,6 +7284,9 @@ services:
     container_name: microi-install-mongodb
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_MONGO_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_MONGO_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     privileged: true
@@ -7173,6 +7295,7 @@ ${COMPOSE_SERVICE_NETWORK}
     environment:
       - MONGO_INITDB_ROOT_USERNAME=root
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
+    command: ["mongod", "--wiredTigerCacheSizeGB", "${MICROI_MONGO_CACHE_GB}"]
     volumes:
       - ${MONGO_DATA_DIR}:/data/db
       - /etc/localtime:/etc/localtime
@@ -7186,6 +7309,7 @@ EOF
 echo "Microi：MongoDB 编排文件已生成 ✓"
 
 compose_up "${MONGO_DIR}"
+verify_container_shared_resource_pool microi-install-mongodb
 
 echo ''
 echo '[步骤8/11] MongoDB 部署完成 ✓'
@@ -7247,6 +7371,9 @@ services:
     container_name: microi-install-minio
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_MINIO_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_MINIO_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     privileged: true
@@ -7271,6 +7398,7 @@ EOF
   echo "Microi：MinIO 编排文件已生成 ✓"
 
   compose_up "${MINIO_DIR}"
+  verify_container_shared_resource_pool microi-install-minio
 
   echo 'Microi：等待 MinIO API 就绪...'
   MINIO_READY=false
@@ -7492,9 +7620,10 @@ services:
     container_name: ${OCR_CONTAINER_NAME}
 ${OCR_COMPOSE_SERVICE_NETWORK}
     init: true
-    mem_limit: 1024m
-    memswap_limit: 1536m
-    cpus: "0.75"
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: 2048m
+    memswap_limit: 2048m
+    cpus: 0.75
     # 原生数学库默认线程可能高于小规格宿主可承受并发；只限制模型线程，不改 API 配置。
     environment:
       - OMP_NUM_THREADS=1
@@ -7742,9 +7871,10 @@ services:
     image: ${LIBRETRANSLATE_IMAGE}
     container_name: ${LIBRETRANSLATE_CONTAINER_NAME}
 ${OCR_COMPOSE_SERVICE_NETWORK}
-    mem_limit: 768m
-    memswap_limit: 1280m
-    cpus: "0.75"
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    cpus: 0.75
     user: "0:0"
     security_opt:
       - apparmor=unconfined
@@ -7789,6 +7919,7 @@ EOF
   # 数据库并写入随机 Key，正式容器启动后可直接复用；模型由容器后台初始化。
   echo 'Microi：初始化 LibreTranslate 随机 API Key...'
   if ! printf '%s' "${LIBRETRANSLATE_API_KEY}" | docker run --rm -i \
+    --cgroup-parent "${MICROI_DOCKER_CGROUP_PARENT}" --memory 1024m --memory-swap 1024m --cpus 0.75 \
     --user '0:0' \
     -v /microi/libretranslate/api-keys:/app/db \
     --entrypoint ./venv/bin/python \
@@ -7891,6 +8022,8 @@ ${APP_API_SERVICE_NETWORK}
 ${APP_API_EXTRA_HOSTS}
     restart: always
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_API_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_API_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     privileged: true
@@ -7924,6 +8057,9 @@ ${APP_API_EXTRA_HOSTS}
     container_name: microi-install-client
 ${COMPOSE_SERVICE_NETWORK}
     restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_WEB_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_WEB_MEMORY_LIMIT_MB}m
     tty: true
     stdin_open: true
     ports:
@@ -7947,6 +8083,7 @@ echo "Microi：平台应用编排文件已生成 ✓"
 INSTALL_CURRENT_STAGE="步骤10/11 启动平台应用（API + Web）"
 compose_up "${APP_DIR}"
 verify_container_shared_resource_pool microi-install-api
+verify_container_shared_resource_pool microi-install-client
 INSTALL_CURRENT_STAGE="步骤10/11 验收实际 API 容器依赖名称解析"
 ensure_api_dependency_resolution "${APP_DIR}/docker-compose.yml" || exit 1
 
