@@ -284,6 +284,8 @@ Dos.ORM.Section.OnSlowSql = (cmd, elapsed, op) => {
 后续调用 → 直接执行委托（接近手写代码性能）
 ```
 
+读取器在首行迭代前准备类型映射，零行查询也会进入此流程。继承属性需要用与首次枚举一致的实例、公开与非公开标志回读声明类型，保留基类 private setter、`Field` 别名及只读属性语义。不要通过公开内部保护标记来修复反射空引用；数据库结果映射不改变外部 JSON 绑定权限或 FormEngine 鉴权。回归应包含真实 `WFWork` / `WFFlow` 的零行、单行读取以及保护标记的 JSON 拒绝绑定。
+
 ### 9.2 支持的列类型
 
 `int16/int32/int64/uint*` `bool` `string` `datetime` `decimal` `double` `float` `guid` `byte[]` `char` `enum`（含字符串值）`Linq.Binary` 及其 `Nullable<>` 包装。
