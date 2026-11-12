@@ -145,6 +145,27 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 {"action":"microi_query_system_observability","params":{"action":"MemoryIncident","incidentId":"0123456789abcdef0123456789abcdef"}}
 ```
 
+### 节点回压不等于 API 内存泄漏
+
+Linux 后端同时观察宿主余量和最多16层真实可见的cgroup边界。叶容器上限为无限时，
+仍会使用可见父组的有限预算；每层current与该层limit配对，不把API RSS当共享池总用量。
+私有cgroup namespace可能隐藏父slice，输出会明确标记可见性，不能推测隐藏预算。
+
+| 检查位置 | 用途与边界 |
+|---|---|
+| `Memory.Current.MemoryEnvironment` | 宿主MemAvailable、memory PSI、有效可见容量及Cgroups各层current/max/high、anon/file、OOM计数 |
+| `HierarchyVisibility/HiddenAncestorsPossible/HierarchyTruncated` | 挂载根视图、可能隐藏祖先及层数截断；未知字段不按零解释 |
+| `Memory.Current.HostProcesses` | 复用五秒后台采样的当前RSS前十，随检查点和关键事故保存；核Fresh、Scope、HostProcessesVisible与Pid/Start |
+| HTTP503的`LimitType=NodeMemory` | 宿主或共享池压力持续两次后的暂时回压，PressureReason说明来源；不证明API泄漏 |
+| `LimitType=ProcessMemory` | API自身RSS软/硬保护；PrivateAddressSpace和累计分配不作为RSS使用 |
+
+节点回压持续两次才生效，恢复有迟滞；固定GET存活检查继续响应，不杀数据库或取消在途事务。
+仅cgroup文件缓存较高不会自动拒绝，需同层PSI或高工作集佐证。API自身RSS达到容量95%时拒新
+请求，98%连续三次才按既有宽限期退出；其它进程占满宿主不能成为API硬退出样本。
+
+这些字段由后端升级提供，不增加业务环境变量或商城表/字段。现有Memory/Snapshot工具参数
+保持不变。无只读host proc挂载时，进程排行只代表当前PID命名空间；镜像更新不自动增加挂载。
+
 ### 先检查证据是否完整
 
 `Memory` 是当前节点视角；`MemoryIncidents` 合并当前租户的共享历史与本机记录。先核对 `NodeId`、`BootId`、`BuildVersion` 和 UTC 时间，再解释排行。接口返回 `Code=1` 只表示查询成功，不代表采集器或存储健康。
@@ -168,7 +189,8 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 | 事故 Trigger | 触发条件 |
 |---|---|
 | `HostMemoryPressure` | 宿主可用内存低于 2 GiB 与总内存 10% 两者中的较小值 |
-| `ContainerMemoryPressure` | 可读取的 cgroup 内存使用达到有效上限的 80% |
+| `ContainerMemoryPressure` | 可读取叶组的current达到同组有限上限80% |
+| `SharedCgroupMemoryPressure` | 可见祖先组的current达到同组有限上限80%；只触发留证，不判定API为内存所有者 |
 | `RapidRssGrowth` | 相较约 10 秒前，API RSS 增长至少 256 MiB |
 | `HighAllocationRate` | 托管分配率达到 128 MiB/s |
 | `SustainedThreadPoolBacklog` | 间隔约 10 秒的两次采样均有至少 64 个排队工作项，且线程池线程数达到 CPU 数两倍与 16 中的较大值；仅表示持续积压，不单独证明线程池饥饿 |

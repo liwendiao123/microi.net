@@ -44,6 +44,15 @@ description: Microi 系统日志/监控查询、诊断与治理规范。用于�
 
 ## 请求等待分层归因
 
+### 节点内存回压与 API 退出分别判断
+
+- Linux `Memory.Current.MemoryEnvironment` 保留宿主余量/PSI及最多16层真实可见cgroup；同层current/limit配对，容量取可见有限上限与宿主较小值。
+- `HierarchyVisibility/HiddenAncestorsPossible/HierarchyTruncated`明确namespace隐藏与层数缺口，未知不补零；不能拿API RSS代替共享池用量。
+- 连续两次宿主低余量，或同组高用量伴PSI/高工作集，仅暂拒新请求。HTTP503的`NodeMemory/PressureReason`区分宿主、叶组和共享池；恢复有迟滞，不取消事务或据此停止API。
+- API自身RSS95%回压、98%连续三次有界退出仍独立执行，外部压力不累计硬退出样本。PrivateAddressSpace和累计分配不能替代RSS。
+- `Memory.Current.HostProcesses`复用五秒后台RSS前十，随有界事故保存；核Fresh、Scope、HostProcessesVisible及Pid/Start，无host proc挂载不代表宿主全进程。
+- 详见[内存事故排查手册](references/memory-incident-triage.md)。需后端升级，无新增业务环境变量/SaaS字段/商城资源，现有Memory/Snapshot参数不变。
+
 - 用唯一 TraceId 对齐浏览器计时与 `RecentRequests[].Latency`，分别解释发出前排队、首字节等待、响应接收和服务端顺序阶段；不能将总耗时减 TTFB 当作下载时间。
 - `Latency.Parts` 是含子调用、可能并行的累计墙钟时间，不可相加或等同 CPU。连接打开/连接池等待与 SQL 命令分开；Reader 后续读行不计入 DatabaseCommand。
 - `RuntimeIntervals` 是当前节点最近 30 个约 1 秒同窗样本。分别核对 CPU 执行、I/O wait、steal、GC 暂停、线程池积压、采样唤醒延迟和 cgroup 节流；缺值按不可用处理。旧 Linux CPU 百分比包含 I/O wait，不能直接判定计算饱和。
