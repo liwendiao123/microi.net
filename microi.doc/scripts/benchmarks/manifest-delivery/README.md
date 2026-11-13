@@ -12,7 +12,7 @@
 cd microi.mcp
 npm ci --ignore-scripts --no-audit --no-fund
 cd ..
-node microi.benchmarks/manifest-delivery/verify.mjs --out /已有目录/新的结果.json
+node microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs --out /已有目录/新的结果.json
 ```
 
 输出文件拒绝覆盖，省略 `--out` 则只输出 JSON。报告绑定测试清单、平台/Node/架构、
@@ -28,7 +28,7 @@ node microi.benchmarks/manifest-delivery/verify.mjs --out /已有目录/新的�
 ```sh
 # 安装依赖同上；OpenSSL 须位于当前进程 PATH 中。
 openssl version
-node microi.benchmarks/manifest-delivery/verify.mjs --suite full --out /已有目录/新的完整结果.json
+node microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs --suite full --out /已有目录/新的完整结果.json
 ```
 
 完整模式至少要求 355 项成功且没有失败、跳过、取消或待办；实际测试文件和计数写入结果，
@@ -112,8 +112,8 @@ JS
 合法的局部更新、相同大小写别名和不同表的同名字段保持兼容。
 该门禁不代替服务端权限、跨资源事务或写后回读；网络错误及实际执行中失败仍须核对远端状态。
 
-责任源码为 [`manifest-preflight.ts`](../../microi.mcp/src/manifest-preflight.ts)
-与正式 [`advanced-tools.ts`](../../microi.mcp/src/advanced-tools.ts)，回归在相邻 `*.test.ts`。
+责任源码为 [`manifest-preflight.ts`](../../../../microi.mcp/src/manifest-preflight.ts)
+与正式 [`advanced-tools.ts`](../../../../microi.mcp/src/advanced-tools.ts)，回归在相邻 `*.test.ts`。
 工具发现可读取 `microi_get_manifest_schema.declarationPreflight.version=1`。
 源码、打包工具、已加载 MCP、平台后端和客户安装是不同阶段，不能因源码存在声称旧进程已升级。
 

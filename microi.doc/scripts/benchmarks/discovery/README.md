@@ -1,6 +1,6 @@
 # 公开页面发现与通知
 
-这里保存 Microi 官网主动 URL 通知的脱敏回执，供外部读者核对实际提交范围。通知工具位于 [`microi.doc/scripts/indexnow.mjs`](../../microi.doc/scripts/indexnow.mjs)，七项离线测试覆盖配置权限、URL 范围、线上校验和回执语义；公共 CI 不发通知。
+这里保存 Microi 官网主动 URL 通知的脱敏回执，供外部读者核对实际提交范围。通知工具位于 [`microi.doc/scripts/indexnow.mjs`](../../indexnow.mjs)，七项离线测试覆盖配置权限、URL 范围、线上校验和回执语义；公共 CI 不发通知。
 
 ## 2026-10-26 首次通知
 

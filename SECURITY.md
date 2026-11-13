@@ -12,6 +12,6 @@
 未约定固定响应时限或奖励；通过联系页提交不等于问题已确认、修复或目标系统已升级。
 公开公告应在必要修复与协调后披露，并保留影响范围和升级方法。
 
-公开测试方法和范围见[适配与安全证据](microi.benchmarks/compatibility/README.md)
+公开测试方法和范围见[适配与安全证据](microi.doc/scripts/benchmarks/compatibility/README.md)
 与[官网安全说明](https://microi.net/doc/more/security.html)。源码扫描、离线回归和公共 CI
 不能替代独立渗透测试、第三方认证或特定部署验收；请以实际版本与运行记录判断。

@@ -13,7 +13,7 @@ test('跳过、待办、取消和失败均拒绝', () => { for (const key of ['f
 test('零测试、数量不符与不足责任用例数均拒绝', () => { assert.equal(tapResult(full.replaceAll('60', '0'), 0).passed, false); assert.equal(tapResult(full.replace('# pass 60', '# pass 59'), 0).passed, false); assert.equal(tapResult(full.replaceAll('60', '54'), 0).passed, false); });
 
 const execute = promisify(execFile);
-const workspace = fileURLToPath(new URL('../../', import.meta.url));
+const workspace = fileURLToPath(new URL('../../../../', import.meta.url));
 const manifestTests = ['manifest-preflight.test.ts', 'manifest-context.test.ts', 'manifest-field-relations.test.ts', 'manifest-microservice-module.test.ts', 'advanced-tools-validation-envelope.test.ts'];
 
 // 合成测试只执行 Node 断言并改变指定输入；验证公开运行器证据绑定，不冒充 MCP 业务。
@@ -25,10 +25,10 @@ async function fixture(t) {
     assert.equal(path.dirname(directory), base);
     await rm(directory, { recursive: true });
   });
-  await mkdir(path.join(directory, 'microi.benchmarks/manifest-delivery'), { recursive: true });
+  await mkdir(path.join(directory, 'microi.doc/scripts/benchmarks/manifest-delivery'), { recursive: true });
   await mkdir(path.join(directory, 'microi.mcp/src'), { recursive: true });
   await mkdir(path.join(directory, 'microi.mcp/node_modules/tsx'), { recursive: true });
-  const runner = path.join(directory, 'microi.benchmarks/manifest-delivery/verify.mjs');
+  const runner = path.join(directory, 'microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs');
   await writeFile(runner, await readFile(new URL('./verify.mjs', import.meta.url)));
   for (const name of ['advanced-tools.ts', 'manifest-preflight.ts', 'manifest-context.ts', 'manifest-context-fixtures.ts', 'design-engine.ts', 'file-upload-config.ts', 'job-runtime-tools.test.ts', ...manifestTests])
     await writeFile(path.join(directory, 'microi.mcp/src', name), 'export {};\n');

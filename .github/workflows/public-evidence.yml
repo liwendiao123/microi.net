@@ -3,7 +3,7 @@ on:
   push:
     branches: [master]
     paths:
-      - 'microi.benchmarks/**'
+      - 'microi.doc/scripts/benchmarks/**'
       - 'microi.mcp/**'
       - '.github/workflows/public-evidence.yml'
       - 'microi.doc/scripts/indexnow.mjs'
@@ -13,11 +13,11 @@ on:
   pull_request:
     paths:
       - 'microi.mcp/**'
-      - 'microi.benchmarks/manifest-delivery/**'
-      - 'microi.benchmarks/ecosystem/**'
-      - 'microi.benchmarks/compatibility/**'
-      - 'microi.benchmarks/case-evidence/**'
-      - 'microi.benchmarks/ai-quality/**'
+      - 'microi.doc/scripts/benchmarks/manifest-delivery/**'
+      - 'microi.doc/scripts/benchmarks/ecosystem/**'
+      - 'microi.doc/scripts/benchmarks/compatibility/**'
+      - 'microi.doc/scripts/benchmarks/case-evidence/**'
+      - 'microi.doc/scripts/benchmarks/ai-quality/**'
       - '.github/workflows/public-evidence.yml'
       - 'microi.doc/scripts/indexnow.mjs'
       - 'microi.doc/tests/indexnow.test.mjs'
@@ -37,7 +37,7 @@ jobs:
           node-version: '20'
           package-manager-cache: false
       - name: 合成数据与源码盘点测试（不连接数据库或模型）
-        run: node --max-old-space-size=256 --test --test-concurrency=1 microi.benchmarks/ecosystem/collect.test.mjs microi.benchmarks/compatibility/inspect.test.mjs microi.benchmarks/case-evidence/summarize-saas-registry.test.mjs microi.benchmarks/ai-quality/run.test.mjs microi.benchmarks/manifest-delivery/verify.test.mjs microi.doc/tests/indexnow.test.mjs
+        run: node --max-old-space-size=256 --test --test-concurrency=1 microi.doc/scripts/benchmarks/ecosystem/collect.test.mjs microi.doc/scripts/benchmarks/compatibility/inspect.test.mjs microi.doc/scripts/benchmarks/case-evidence/summarize-saas-registry.test.mjs microi.doc/scripts/benchmarks/ai-quality/run.test.mjs microi.doc/scripts/benchmarks/manifest-delivery/verify.test.mjs microi.doc/tests/indexnow.test.mjs
   manifest:
     name: MCP 合约 ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
@@ -68,7 +68,7 @@ jobs:
           CONTRACT_REPORT_PATH: ${{ runner.temp }}/microi-manifest-evidence/manifest-contract.json
         # 输出仅含计数、环境与摘要；独立临时目录避免把工作区和原始日志上传。
         run: >-
-          node -e "const fs=require('node:fs'); const path=require('node:path'); const {spawnSync}=require('node:child_process'); const report=process.env.CONTRACT_REPORT_PATH; fs.mkdirSync(path.dirname(report),{recursive:true}); const result=spawnSync(process.execPath,['microi.benchmarks/manifest-delivery/verify.mjs','--out',report],{stdio:'inherit'}); process.exit(result.status ?? 1);"
+          node -e "const fs=require('node:fs'); const path=require('node:path'); const {spawnSync}=require('node:child_process'); const report=process.env.CONTRACT_REPORT_PATH; fs.mkdirSync(path.dirname(report),{recursive:true}); const result=spawnSync(process.execPath,['microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs','--out',report],{stdio:'inherit'}); process.exit(result.status ?? 1);"
       - name: 依赖升级后的输入边界与真实 MCP 发现
         working-directory: microi.mcp
         run: node --import tsx --test --test-reporter=tap src/dependency-security.test.ts
@@ -109,7 +109,7 @@ jobs:
           FULL_REPORT_PATH: ${{ runner.temp }}/microi-full-evidence/full-mcp.json
         # 仅上传输入清单、哈希、环境与计数；运行器不输出原始测试、业务或模型日志。
         run: >-
-          node -e "const fs=require('node:fs'); const path=require('node:path'); const {spawnSync}=require('node:child_process'); const report=process.env.FULL_REPORT_PATH; fs.mkdirSync(path.dirname(report),{recursive:true}); const result=spawnSync(process.execPath,['microi.benchmarks/manifest-delivery/verify.mjs','--suite','full','--out',report],{stdio:'inherit'}); process.exit(result.status ?? 1);"
+          node -e "const fs=require('node:fs'); const path=require('node:path'); const {spawnSync}=require('node:child_process'); const report=process.env.FULL_REPORT_PATH; fs.mkdirSync(path.dirname(report),{recursive:true}); const result=spawnSync(process.execPath,['microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs','--suite','full','--out',report],{stdio:'inherit'}); process.exit(result.status ?? 1);"
       - name: 保存完整回归的脱敏结果（失败也保留）
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 / Node 24
