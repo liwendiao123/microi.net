@@ -16,7 +16,13 @@ function fieldName(value) {
 
 // 这是标准详情的局部展示配置，与自定义表单开关独立；未配置时不产生任何字段替换。
 export function readDetailPhoneBindings(viewSchema) {
-  const source = object(object(viewSchema).MobileDetail).PhoneBindings
+  return readPhoneBindings(viewSchema, 'MobileDetail')
+}
+
+// 场景显式分开，详情配置不会隐式改变列表，旧调用保留原语义。
+export function readPhoneBindings(viewSchema, scene) {
+  if (!['MobileDetail', 'MobileCard'].includes(scene)) return []
+  const source = object(object(viewSchema)[scene]).PhoneBindings
   if (!Array.isArray(source)) return []
   const bindings = source.slice(0, 50).filter(item => item && flag(item.Enabled)).map(item => ({
     PersonField: fieldName(item.PersonField), PhoneField: fieldName(item.PhoneField),

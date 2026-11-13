@@ -1,5 +1,5 @@
 <template>
-  <view v-if="contact.value" class="mci-detail-contact-phone">
+  <view v-if="contact.value" class="mci-detail-contact-phone" :class="{ 'mci-detail-contact-phone--compact': compact }">
     <text v-if="contact.showNumber" class="mci-detail-contact-phone__number">{{ contact.value }}</text>
     <button v-if="contact.dialNumber" class="mci-detail-contact-phone__call"
       :aria-label="`拨打${contact.label || '联系电话'}`" hover-class="mci-detail-contact-phone__call--pressed"
@@ -12,7 +12,7 @@
 <script>
 export default {
   name: 'MciDetailContactPhone',
-  props: { contact: { type: Object, required: true } },
+  props: { contact: { type: Object, required: true }, compact: { type: Boolean, default: false } },
   emits: ['dial']
 }
 </script>
@@ -24,4 +24,7 @@ export default {
 .mci-detail-contact-phone__call::after { border: 0; }
 .mci-detail-contact-phone__icon { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; background: var(--mci-bg-soft, #edf7fc); font-size: 19px; }
 .mci-detail-contact-phone__call--pressed { opacity: .65; }
+/* 列表行高由卡片决定，紧凑按钮不能沿用详情的 44px 高度撑开整行。 */
+.mci-detail-contact-phone--compact .mci-detail-contact-phone__call { width: 40rpx; min-width: 40rpx; height: 36rpx; min-height: 0; }
+.mci-detail-contact-phone--compact .mci-detail-contact-phone__icon { width: 36rpx; height: 36rpx; border-radius: 6rpx; font-size: 28rpx; }
 </style>

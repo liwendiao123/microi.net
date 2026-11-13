@@ -1,0 +1,21 @@
+{
+  "profile": "microi_xjy",
+  "osClient": "xjy",
+  "fields": [
+    {
+      "tableName": "Diy_ShouhouDD",
+      "tableId": "455f886c-9467-463e-8987-f6c3227bb37e",
+      "name": "KaipiaoSJ",
+      "label": "开票时间",
+      "type": "varchar(25)",
+      "component": "DateTime",
+      "sort": 6450,
+      "visible": 0,
+      "appVisible": 0,
+      "placeholder": "请选择开票时间",
+      "config": {
+        "DateTimeType": "date"
+      }
+    }
+  ]
+}

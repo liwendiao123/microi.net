@@ -90,6 +90,7 @@
           <mci-task-card
             :item="taskCardItem(item)" :index="index"
             contact-label="安装联系人" phone-label="安装联系人电话"
+            :phone-composition="taskPhoneComposition(item)"
             :actions="taskRowActions(item)" :state-class="taskStateClass(item.state)"
             :state-label="taskStateLabel(item.state)"
             @open="openTask" @phone="callPhone" @action="triggerTaskRowAction"
@@ -172,6 +173,7 @@ import { buildListFilterWhere, hasListFilterValue, validateListFilters } from '@
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import MciTaskCard from '@/components/mci-task-card/mci-task-card.vue'
 import { getTaskCardActions } from '@/tenants/xjy/task-card-actions.mjs'
+import { readCardPhoneBindings, cardPhoneRequiredFields, composeCardPhoneLines } from '@/platform/card-contact-phone.mjs'
 import { executeViewAction } from '@/platform/view-actions.js'
 import {
   TASK_DATE_FIELDS,
@@ -239,6 +241,7 @@ export default {
       taskListSessionKey: '',
       currentUser: {},
       taskMenu: null,
+      taskPhoneFields: [],
       actionSubmitting: false,
       taskMenuId: '',
       taskPermissionReady: false,
@@ -346,12 +349,14 @@ export default {
         this.cityFilterField = config.cityFilterField || this.cityFilterField
         this.taskMenuId = config.menuId || this.taskMenuId
         this.taskMenu = config.menu || this.taskMenu
+        this.taskPhoneFields = config.fields || []
         this.taskModuleEngineKey = config.moduleEngineKey || 'Diy_ShouhouDD'
         const availableKeys = new Set(this.taskFilterFields.map((field) => field.key))
         this.filterValues = Object.fromEntries(Object.entries(this.filterValues || {}).filter(([key]) => availableKeys.has(key)))
       } catch (error) {
         // 菜单元数据暂时不可用时保留城市区域筛选，任务列表本身仍按既有权限加载。
         this.taskFilterFields = []
+        this.taskPhoneFields = []
       }
     },
     async loadTaskCreatePermission(refresh = false) {
@@ -434,6 +439,7 @@ export default {
         orderBy: this.dateField,
         orderType: this.orderType,
         customerId: this.customerId || '',
+        cardPhoneFields: this.taskPhoneFields?.length ? cardPhoneRequiredFields(readCardPhoneBindings(this.taskMenu?.ViewSchema), this.taskPhoneFields) : [],
         ...overrides
       }
     },
@@ -564,6 +570,17 @@ export default {
         phone: item.installationPhone || '',
         planTimeText: this.formatTime(item.planTime)
       }
+    },
+    taskPhoneComposition(item) {
+      const bindings = readCardPhoneBindings(this.taskMenu?.ViewSchema)
+      if (!bindings.length || !this.taskPhoneFields.length) return null
+      // 专用卡片的业务字段映射留在业务页，共用组件只接收展示结果。
+      const contact = composeCardPhoneLines([
+        { field: 'AnzhuangLXR', label: '安装联系人' },
+        { field: 'AnzhuangLXRDH', label: '安装联系人电话' }
+      ], bindings, item, this.taskPhoneFields)
+      const service = composeCardPhoneLines([{ field: 'ShouhouRY', label: '服务人员' }], bindings, item, this.taskPhoneFields)
+      return { contact: contact[0]?.contactPhone, hidePhoneRow: contact.length === 1, service: service[0]?.contactPhone }
     },
     taskRowActions(item) {
       return getTaskCardActions(item, this.taskMenu || {}, this.currentUser)

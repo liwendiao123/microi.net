@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.1.3
+ * Version: v1.1.5
  * Function:
- * - 保留售后初始化、人员权限、回访汇总和收款日期显隐；不通过意见在详情只读展示，退回弹窗必填本次问题和返工要求。
+ * - 保留售后初始化、人员权限、回访汇总；收款日期独立显隐，隐藏流程上门/完成字段；收款过程与移动端共用结果字段；不通过意见只读展示。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -37,7 +37,11 @@ window.VisibleFunc = function(){
   var isShouKuan = V8.Form.Leixing == '收款';
   // 新增、编辑、详情共用入口，类型切换沿用 VisibleFunc；隐藏时保留历史日期。
   V8.FieldSet('YujiSKSJ', 'Visible', isShouKuan);
+  V8.FieldSet('KaipiaoSJ', 'Visible', isShouKuan);
   V8.FieldSet('ShoukuanDZSJ', 'Visible', isShouKuan);
+  // 上门/完成时间属于流程，不再冒充开票/收款日期；保留底层数据和普通服务展示。
+  V8.FieldSet('ShangmenSJ', 'Visible', !isShouKuan);
+  V8.FieldSet('FinishTime', 'Visible', !isShouKuan);
   var isHuiFang = V8.Form.Leixing == '回访';
   var isFormAdd = V8.FormMode == "Add";
   // 回访服务信息选填，普通跟进表单自己的必填配置保持独立。
@@ -68,10 +72,8 @@ window.VisibleFunc = function(){
   V8.FieldSet('ShebiLBTable', 'Visible', !isShouKuan && !isHuiFang);
 
   $('.field_YuyueSJ label span').text(isShouKuan ? '联系时间' : '预约时间');
-  $('.field_ShangmenSJ label span').text(isShouKuan ? '开票时间' : '上门时间');
-  $('.field_FinishTime label span').text(isShouKuan ? '收款时间' : '完成时间');
   $('.field_JieguoTP label span').text(isShouKuan ? '发票图片' : '结果图片');
-  $('.field_Jieguo label span').text(isShouKuan ? '收款联系记录' : isHuiFang ? '服务汇总' : '结果');
+  $('.field_Jieguo label span').text(isShouKuan ? '收款过程' : isHuiFang ? '服务汇总' : '结果');
   V8.FieldSet('KehuYSZT', 'Visible', !isShouKuan);//客户验收状态
   V8.FieldSet('KehuYSSJ', 'Visible', !isShouKuan);
   V8.FieldSet('KehuYSYJ', 'Visible', !isShouKuan);

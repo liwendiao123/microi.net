@@ -243,6 +243,8 @@ Iframe 不把长期 Token、密码或连接串放 URL。第三方单点登录使
 
 ## 跨端 ViewSchema
 
+移动卡片人员电话组合使用独立的 `ViewSchema.MobileCard.PhoneBindings[]`，在【移动卡片】页签配置；复用详情绑定的字段和开关，不自动继承 `MobileDetail`。人员须已在卡片正文显示，电话须通过当前菜单字段权限且由当前查询实际返回；客户端按授权元数据补齐查询字段，组合成功才隐藏独立电话行。缺列、隐藏、损坏或冲突绑定回退原展示；格式化/脱敏号码优先，空值和非法号码不得拨号。通用模块列表、业务列表和售后任务专用卡片共用组合器，专用卡片只映射已有人员行。更新时保留原 ViewSchema、递增 ViewConfigVersion，PC/UniApp 源码与中文文档同步；现有 MCP 增量更新能力足够，无需新增后端接口或数据库物理列。
+
 移动端业务详情的人员电话组合使用 `ViewSchema.MobileDetail.PhoneBindings[]`，在模块展示设计器【移动端详情】中配置 `PersonField/PhoneField/Enabled/ShowNumber/EnableDial/HidePhoneRow`。这是标准详情的显式局部展示扩展，不依赖或修改 `EnableViewSchema`，不改变已有 Detail/Edit/List/Card。通过 `microi_update_module` 合并原 JSON、递增 `ViewConfigVersion` 并回读；不得覆盖其它视图或写入废弃 DiyConfig。只有同一可见分组的两个字段都存在、电话字段在当前查询中确实返回时才合并，缺失/隐藏/重复/交叉绑定回退原行；空值和脱敏值不得拨号，也不得另取电话原文。此功能需同时更新 PC 设计器和 UniApp `pages/business/detail`，保存菜单不等于客户端已更新。
 
 顶层 PC 数据列表默认使用紧凑的新模块标题样式；即使未启用自定义表单视图，也不能退回无标题的旧外观。无指标头部固定 `44px`、含指标头部固定 `62px`，连同间距总纵向占用约 `50px / 68px`。子表、关联表、嵌入表不重复显示，移动端由固定导航栏承载标题。`Scene=List/Card` 的个性化标题、指标、复合列和卡片配置存在时必须直接生效；`EnableViewSchema` 只控制 Detail/Edit 自定义表单视图。

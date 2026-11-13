@@ -290,6 +290,7 @@ import { appendStandardDeleteAction } from '@/platform/module-delete.js'
 import { fieldDisplayValue, parseJson } from '@/platform/native-form.js'
 import { loadApiModuleDefinition, loadModuleDefinition } from '@/platform/module-registry.js'
 import { cardFieldKey, filterVisibleCardLines } from '@/platform/card-field-policy.mjs'
+import { composeCardPhoneLines, cardPhoneRequiredFields } from '@/platform/card-contact-phone.mjs'
 import { requiresAuthorizedMenuContext } from '@/platform/menu-resolution.mjs'
 import { readListEntryPeriod } from '@/platform/list-entry-period.mjs'
 import { resolveStatusOptions, reconcileStatusSelection } from '@/platform/status-filter-options.mjs'
@@ -805,6 +806,7 @@ export default {
           return
         }
         this.viewManifest = manifest
+        merged.phoneBindings = dynamic.phoneBindings || []
         if (manifest.Module && manifest.Module.Id) this.menuId = manifest.Module.Id
         merged.menuId = this.menuId
         if (!merged.hasConfiguredMobileFields && dynamic.lines?.length) merged.lines = dynamic.lines
@@ -1236,7 +1238,8 @@ export default {
         ...(this.config.lines || []).map((line) => line.field),
         ...(this.config.bottomFields || []).map((item) => typeof item === 'string' ? item : item?.field),
         ...(this.config.tagFields || []).map((item) => typeof item === 'string' ? item : item?.field),
-        this.config.statusField
+        this.config.statusField,
+        ...cardPhoneRequiredFields(this.config.phoneBindings || [], this.config.definition?.fields || [])
       ].filter(Boolean)
       return this.rows.every((row) => fields.every((field) => Object.prototype.hasOwnProperty.call(row, field)))
     },
@@ -1248,12 +1251,13 @@ export default {
       // zhy：后台菜单会清空 config.summaryField 以保留字段标签，长文本识别必须回退到租户基础配置。
       const multilineField = cardFieldKey(this.baseConfig.summaryField || this.config.summaryField)
       const multilineLines = Number(this.baseConfig.summaryLines || this.config.summaryLines) || 3
-      return this.visibleLines(row).map((line) => ({
+      const lines = this.visibleLines(row).map((line) => ({
         ...line,
         value: this.displayValue(row, line),
         rawValue: row[line.field],
         maxLines: cardFieldKey(line.field) === multilineField ? multilineLines : (Number(line.maxLines) || 1)
       })).concat(buildCustomerContractCardLines(this.config.table || this.baseConfig.table, row))
+      return composeCardPhoneLines(lines, this.config.phoneBindings || [], row, this.config.definition?.fields || [])
     },
     periodCount(item) {
       if (Object.prototype.hasOwnProperty.call(this.periodCounts, item.value)) return this.periodCounts[item.value]

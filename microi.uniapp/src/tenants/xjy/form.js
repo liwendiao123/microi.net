@@ -2395,7 +2395,9 @@ export function getFieldPresentation(context, field) {
     const name = String(field?.Name || '').toLowerCase()
     const adding = context.mode === 'Add' && !context.rowId
     // 以当前选择文字优先，避免改类型时尚未更新的 LeixingZ 让日期继续显示。
-    if (['yujisksj', 'shoukuandzsj'].includes(name)) return { visible: context.form.Leixing ? context.form.Leixing === '收款' : Number(context.form.LeixingZ) === 10 }
+    const paymentTask = context.form.Leixing ? context.form.Leixing === '收款' : Number(context.form.LeixingZ) === 10
+    if (['yujisksj', 'kaipiaosj', 'shoukuandzsj'].includes(name)) return { visible: paymentTask }
+    if (['shangmensj', 'finishtime'].includes(name) && paymentTask) return { visible: false }
     if (['genjinsj', 'xiacigjrq'].includes(name)) {
       return { visible: !adding && (context.form.Leixing === '回访' || Number(context.form.LeixingZ) === 7) }
     }

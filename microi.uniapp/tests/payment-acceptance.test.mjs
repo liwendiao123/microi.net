@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
 import workspacePaths from '../scripts/lib/workspace-paths.js'
 import { composeDetailPhoneRows, readDetailPhoneBindings } from '../src/platform/detail-contact-phone.mjs'
+import * as fieldVisibility from '../src/platform/native-field-visibility.mjs'
+import * as treeOptions from '../src/platform/native-tree-options.mjs'
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url))
 const engine = key => new Function('V8', fs.readFileSync(workspacePaths.findSyncedXjyEngine(appRoot, key), 'utf8'))
@@ -15,6 +17,27 @@ const pcButton = new Function('V8', fs.readFileSync(new URL('../../Microi-V8-Eng
 const detailSource = fs.readFileSync(new URL('../src/pages/task/detail.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(detailSource)
 const stripImports = source => source.replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
+// 使用真实元数据归一化和分组链路；预先拼好的 groups 无法复现 AppVisible=0 被提前过滤的问题。
+const nativeFormSource = stripImports(fs.readFileSync(new URL('../src/platform/native-form.js', import.meta.url), 'utf8'))
+  .replace(/export default/, 'const exported =').replace(/export (?=(?:async )?function|const)/g, '')
+const { createNativeFormDefinition } = vm.runInNewContext(nativeFormSource + ';({createNativeFormDefinition})', {
+  ...fieldVisibility, ...treeOptions, getUser: () => ({}),
+  nativeControls: JSON.parse(fs.readFileSync(new URL('../src/config/mci-native-controls.json', import.meta.url), 'utf8'))
+})
+const paymentDates = ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ']
+function paymentDefinition({ resultGroupFirst = false, dateRole = '', groupRole = '' } = {}) {
+  const group = (Name, Label, BindRole = '') => ({ Name, Label, Component: 'CollapseGroup', Visible: 1, AppVisible: 1, BindRole, Config: '{"CollapseGroup":{"ScopeMode":"UntilNextGroup","ShowFieldCount":false}}' })
+  const dates = paymentDates.map((Name, index) => ({ Name, Label: ['预计收款时间', '开票时间', '收款到账时间'][index], Component: 'DateTime', Visible: 0, AppVisible: 0, BindRole: dateRole, Config: '{"DateTimeType":"date"}' }))
+  return createNativeFormDefinition({}, [
+    group('Service', '服务信息', groupRole),
+    { Name: 'TenantName', Label: '所属商家', Component: 'Text', Visible: 1, AppVisible: 1 },
+    ...(resultGroupFirst ? [group('Result', '处理结果')] : []),
+    ...dates,
+    { Name: 'InternalMemo', Label: '内部字段', Component: 'Text', Visible: 0, AppVisible: 0 },
+    ...(!resultGroupFirst ? [group('Result', '处理结果')] : []),
+    { Name: 'Jieguo', Label: '收款过程', Component: 'Textarea', Visible: 1, AppVisible: 1 }
+  ])
+}
 
 // 内存业务行模拟事务回读；权限仍交给统一授权入口，覆盖拒绝及重复点击时的无写入边界。
 function server({ type = 1, date, taskPatch = {}, denied = false, failWrite = false } = {}) {
@@ -140,7 +163,7 @@ test('PC 收款按钮只弹出日期字段，取消无请求，日期无效或�
 function pageFixture({ payment = true, fail = false, submit } = {}) {
   const calls = { submits: [], reloads: [], modals: [], toasts: [], navigation: [] }
   const component = vm.runInNewContext(stripImports(descriptor.script.content).replace('export default', 'const component =') + ';component', {
-    themeMixin: {}, getUser: () => ({}), taskStateClass: () => '', formatDateTime: value => value, composeDetailPhoneRows, readDetailPhoneBindings,
+    themeMixin: {}, getUser: () => ({}), taskStateClass: () => '', formatDateTime: value => value, composeDetailPhoneRows, readDetailPhoneBindings, createNativeFormDefinition,
     runTaskAction: async (...args) => { calls.submits.push(args); if (fail) throw Error('保存失败'); if (submit) await submit() },
     uni: { showToast: value => calls.toasts.push(value), showLoading() {}, hideLoading() {}, navigateTo: value => calls.navigation.push(value), showModal(value) { calls.modals.push(value); value.success({ confirm: true }) } },
     setTimeout, clearTimeout
@@ -151,6 +174,41 @@ function pageFixture({ payment = true, fail = false, submit } = {}) {
   page.loadAll = async (...args) => calls.reloads.push(args)
   return { page, calls }
 }
+
+test('任务详情从完整元数据恢复收款日期，按平台服务信息分组和顺序显示，空日期也保留', () => {
+  const { page } = pageFixture()
+  page.metadataDefinition = paymentDefinition()
+  const before = JSON.stringify(page.metadataDefinition)
+  assert.equal(page.metadataDefinition.fields.some(field => paymentDates.includes(field.Name)), false)
+  const service = page.metadataGroups.find(group => group.name === '服务信息')
+  assert.deepEqual(Array.from(service.fields, field => field.Name), ['TenantName', ...paymentDates])
+  assert.equal(service.showFieldCount, false)
+  assert.equal(service.fields[2].config.DateTimeType, 'date')
+  assert.equal(JSON.stringify(page.metadataDefinition), before, '不能将按记录显隐的结果写回共享元数据缓存')
+  page.metadataDefinition = paymentDefinition({ resultGroupFirst: true })
+  assert.deepEqual(Array.from(page.metadataGroups.find(group => group.name === '处理结果').fields, field => field.Name), [...paymentDates, 'Jieguo'])
+})
+
+test('详情日期仅收款可见，类型文字优先，字段和分组角色限制不能被显隐覆盖', () => {
+  const { page } = pageFixture()
+  const visibleDates = () => Array.from(page.metadataGroups.flatMap(group => group.fields), field => field.Name).filter(name => paymentDates.includes(name))
+  page.metadataDefinition = paymentDefinition()
+  for (const task of [{ Leixing: '维修', LeixingZ: 10 }, { type: '回访', LeixingZ: 10 }, { LeixingZ: 4 }, {}]) {
+    page.task = task
+    assert.deepEqual(visibleDates(), [])
+  }
+  for (const task of [{ Leixing: '收款' }, { type: '收款' }, { LeixingZ: 10 }]) {
+    page.task = task
+    assert.deepEqual(visibleDates(), paymentDates)
+  }
+  for (const restrictions of [{ dateRole: 'finance' }, { groupRole: 'finance' }]) {
+    page.metadataDefinition = paymentDefinition(restrictions)
+    page.currentUser = { RoleIds: ['service'] }
+    assert.deepEqual(visibleDates(), [])
+    page.currentUser = { RoleIds: ['finance'] }
+    assert.deepEqual(visibleDates(), paymentDates)
+  }
+})
 
 test('收款点击验收只打开日期框，取消不提交；其它类型沿用原确认流程', async () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'task-detail.vue', id: 'payment-acceptance' }).errors, [])
@@ -211,24 +269,29 @@ test('服务提交事件只刷新原任务，返回详情仍强制读取服务�
 })
 
 // 执行真实客户端 DTO、失效缓存、loadTask 和详情分组，防止只验证字段在源码中出现。
-test('服务表单预计日期保存后重新查询，在处理结果显示新值及清空值；验收 DTO 仅携带到账日期', async () => {
+test('完成页三个日期保存后回读，验收弹框预填到账日期，清空同步；验收DTO仅携带到账日期', async () => {
   const db = { Id: 'task', Leixing: '收款', LeixingZ: 10, YujiSKSJ: 'old', ShoukuanDZSJ: '' }
   const requests = [], invalidated = [], reads = []
   const source = stripImports(fs.readFileSync(new URL('../src/utils/xjy-task.js', import.meta.url), 'utf8')).replace(/export default/, 'const exported =').replace(/export (?=(?:async )?function|const)/g, '')
   const client = vm.runInNewContext(source + ';({runTaskAction,loadTask})', {
     PERIOD_OPTIONS: [], getUser: () => ({ Id: 'user' }), findMenu: async () => ({ Id: 'menu' }),
-    callApiEngine: async (key, values) => { requests.push({ key, values }); if (key === 'shouhoudd_finish') db.YujiSKSJ = values.YujiSKSJ; return { Code: 1 } },
+    callApiEngine: async (key, values) => { requests.push({ key, values }); if (key === 'shouhoudd_finish') for (const name of ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ', 'Jieguo']) db[name] = values[name]; return { Code: 1 } },
     V8: { FormEngine: { GetFormData: async (table, query) => { reads.push(query); return { Code: 1, Data: { ...db } } } } },
     cachedRequest: async (key, request, options) => { assert.equal(options.refresh, true); return { data: await request() } },
     removeCachePrefix: key => invalidated.push(key), uni: { $emit() {} }, formatFieldValue: value => value || '', formatRegion: () => ''
   })
   const { page } = pageFixture()
-  page.metadataDefinition = { groups: [{ name: '处理结果', fields: [{ Name: 'YujiSKSJ', Label: '预计收款时间' }, { Name: 'ShoukuanDZSJ', Label: '收款到账时间' }] }] }
+  page.metadataDefinition = paymentDefinition()
   for (const value of ['2026-11-25', '']) {
-    await client.runTaskAction('finish', db, { YujiSKSJ: value })
+    await client.runTaskAction('finish', db, { YujiSKSJ: value, KaipiaoSJ: value, ShoukuanDZSJ: value, Jieguo: '已联系收款' })
     page.task = (await client.loadTask('task', true)).task
-    const group = page.metadataGroups.find(group => group.name === '处理结果')
+    const group = page.metadataGroups.find(group => group.name === '服务信息')
     assert.equal(page.task[group.fields.find(field => field.Name === 'YujiSKSJ').Name], value)
+    assert.equal(page.task.KaipiaoSJ, value)
+    await page.runBottomAction('merchantPass')
+    assert.equal(page.paymentAcceptanceDate, value)
+    assert.equal(page.task.Jieguo, '已联系收款')
+    page.closePaymentAcceptance()
     assert.equal(reads.at(-1)._SelectFields, undefined)
     assert.ok(invalidated.includes('task:'))
   }
