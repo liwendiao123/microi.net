@@ -56,8 +56,10 @@
             <text v-for="tag in tagValues(row)" :key="tag">{{ tag }}</text>
           </view>
           <view class="field-list">
-            <view v-for="line in visibleLines(row)" :key="line.field" class="field-row">
-              <text>{{ line.label }}</text><text>{{ displayLine(row, line) }}</text>
+            <view v-for="line in cardLines(row)" :key="line.field" class="field-row">
+              <text>{{ line.label }}</text>
+              <view v-if="line.contactPhone" class="mci-card-contact"><text>{{ line.value }}</text><mci-detail-contact-phone :contact="line.contactPhone" compact @dial="callPhone" /></view>
+              <text v-else>{{ line.value }}</text>
             </view>
           </view>
           <view class="data-card__foot">
@@ -98,6 +100,8 @@ import {
   statisticsFieldValue
 } from '@/platform/business-runtime.js'
 import { fieldDisplayValue } from '@/platform/native-form.js'
+import { composeCardPhoneLines } from '@/platform/card-contact-phone.mjs'
+import MciDetailContactPhone from '@/components/mci-detail-contact-phone/mci-detail-contact-phone.vue'
 import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileListConfig, loadModuleViewManifest } from '@/platform/view-manifest.js'
 import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
@@ -107,6 +111,7 @@ import { listReturnMixin } from '@/platform/list-return.js'
 import { collectModuleActions } from '@/platform/view-schema-core.mjs'
 
 export default {
+  components: { MciDetailContactPhone },
   onShareAppMessage() { return buildFriendShare(this, 'pages/module/list') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/module/list') },
   mixins: [themeMixin, listReturnMixin],
@@ -189,6 +194,7 @@ export default {
       if (!dynamic) return
       this.viewManifest = manifest
       const merged = { ...this.baseConfig }
+      merged.phoneBindings = dynamic.phoneBindings || []
       if (!merged.hasConfiguredMobileFields && dynamic.lines?.length) merged.lines = dynamic.lines
       if (!merged.hasConfiguredMobileFields && dynamic.bottomFields?.length) merged.bottomFields = dynamic.bottomFields
       if (dynamic.tagsFromViewSchema) merged.tagFields = dynamic.tagFields || []
@@ -315,6 +321,11 @@ export default {
       const field = this.field(line.field)
       return field ? fieldDisplayValue(field, row[line.field]) : String(row[line.field] ?? '-')
     },
+    cardLines(row) {
+      const lines = this.visibleLines(row).map(line => ({ ...line, value: this.displayLine(row, line) }))
+      return composeCardPhoneLines(lines, this.config.phoneBindings || [], row, this.config.definition?.fields || [])
+    },
+    callPhone(phone) { uni.makePhoneCall({ phoneNumber: phone }) },
     cardBottomText(row) {
       const values = (this.config.bottomFields || []).map((item) => {
         const descriptor = typeof item === 'string' ? { field: item } : item
@@ -434,8 +445,10 @@ export default {
 .tag-row text { padding: 5rpx 11rpx; border-radius: 5px; color: #647880; background: #f3f6f7; font-size: 20rpx; }
 .field-list { margin: 0 24rpx; padding: 16rpx 0; border-top: 1px solid #edf2f4; }
 .field-row { display: grid; grid-template-columns: 150rpx minmax(0, 1fr); gap: 18rpx; padding: 8rpx 0; font-size: 24rpx; line-height: 1.55; }
-.field-row text:first-child { color: #85979e; }
-.field-row text:last-child { color: #334f59; overflow-wrap: anywhere; }
+.field-row > text:first-child { color: #85979e; }
+.field-row > text:last-child { color: #334f59; overflow-wrap: anywhere; }
+.mci-card-contact { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; min-width: 0; color: #334f59; }
+.mci-card-contact > text { overflow-wrap: anywhere; }
 .data-card__foot, .data-card__links, .data-card__more, .more-icon { display: flex; align-items: center; }
 .data-card__foot { justify-content: space-between; gap: 16rpx; min-height: 64rpx; padding: 8rpx 16rpx 8rpx 24rpx; border-top: 1px solid #edf2f4; color: #98a7ac; font-size: 21rpx; }
 .data-card__links { flex: 0 0 auto; gap: 8rpx; }

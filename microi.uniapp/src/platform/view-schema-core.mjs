@@ -1,4 +1,5 @@
 import { readDetailPhoneBindings } from './detail-contact-phone.mjs'
+import { readCardPhoneBindings, cardPhoneRequiredFields } from './card-contact-phone.mjs'
 
 const SCENES = ['Detail', 'Edit', 'List', 'Card']
 const DEVICES = ['PC', 'Mobile', 'All']
@@ -572,10 +573,14 @@ export function collectModuleActions(menu, scene, viewActions = []) {
 export function buildRenderManifest(menu, options = {}) {
   if (!menu || typeof menu !== 'object') return null
   const schema = extractViewSchema(menu)
-  const view = selectViewDefinition(menu, options)
+  const mobileCard = ['Card', 'List'].includes(canonical(options.scene, SCENES)) && canonical(options.device, DEVICES) === 'Mobile'
+  // 独立卡片扩展不能挡住原先 Card -> List 的视图回退。
+  const view = selectViewDefinition(menu, options) || (mobileCard && canonical(options.scene, SCENES) === 'Card'
+    ? selectViewDefinition(menu, { ...options, scene: 'List' }) : null)
   const mobileDetail = canonical(options.scene, SCENES) === 'Detail' && canonical(options.device, DEVICES) === 'Mobile'
   const phoneBindings = mobileDetail ? readDetailPhoneBindings(menu.ViewSchema) : []
-  if (!view && !phoneBindings.length) return null
+  const cardBindings = mobileCard ? readCardPhoneBindings(menu.ViewSchema) : []
+  if (!view && !phoneBindings.length && !cardBindings.length) return null
   const manifest = {
     SchemaVersion: schema.SchemaVersion,
     ConfigVersion: schema.ConfigVersion,
@@ -588,7 +593,7 @@ export function buildRenderManifest(menu, options = {}) {
       UpdateTime: cleanString(menu.UpdateTime, 50)
     },
     Context: {
-      Scene: view ? view.Scene : 'Detail',
+      Scene: view ? view.Scene : canonical(options.scene, SCENES, 'Detail'),
       Device: canonical(options.device, DEVICES, 'All')
     },
     View: view,
@@ -605,6 +610,7 @@ export function buildRenderManifest(menu, options = {}) {
   }
   // 手机详情字段组合独立于自定义表单视图；不改变视图选择、PC、编辑或列表的既有路径。
   if (phoneBindings.length) manifest.MobileDetail = { PhoneBindings: phoneBindings }
+  if (cardBindings.length) manifest.MobileCard = { PhoneBindings: cardBindings }
   manifest.ManifestVersion = `${schema.ConfigVersion}-${hashText(JSON.stringify(stableObject(manifest)))}`
   return manifest
 }
@@ -734,7 +740,9 @@ function uniqueCardFields(fields = []) {
 
 export function compileListConfig(manifest, fieldDefinitions = []) {
   const layout = manifest && manifest.View && manifest.View.Layout
-  if (!layout) return null
+  const phoneBindings = manifest?.MobileCard?.PhoneBindings || []
+  const phoneRequiredFields = cardPhoneRequiredFields(phoneBindings, fieldDefinitions)
+  if (!layout) return phoneBindings.length ? { phoneBindings, requiredFields: phoneRequiredFields } : null
   const card = layout.Card || {}
   const statusFields = card.StatusFields || []
   const statusField = statusFields[0] || null
@@ -774,7 +782,8 @@ export function compileListConfig(manifest, fieldDefinitions = []) {
     tagsFromViewSchema: true,
     lines: lineFields.map((field) => compileCardField(field, fieldDefinitions)).filter(Boolean),
     bottomFields: bottomFields.map((field) => compileCardField(field, fieldDefinitions)).filter(Boolean),
-    requiredFields,
+    phoneBindings,
+    requiredFields: [...new Set([...requiredFields, ...phoneRequiredFields])],
     summaryField: card.SummaryField,
     imageField: card.ImageField,
     periodField: layout.Search.PeriodField || card.PeriodField,

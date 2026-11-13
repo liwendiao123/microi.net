@@ -122,7 +122,7 @@ import { getUser } from '@/utils/request.js'
 import { canEditMenuRecord } from '@/platform/menu-permission.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
-import { loadNativeFormDefinition } from '@/platform/native-form.js'
+import { createNativeFormDefinition, loadNativeFormDefinition } from '@/platform/native-form.js'
 import { composeDetailPhoneRows, detailDialNumber, readDetailPhoneBindings } from '@/platform/detail-contact-phone.mjs'
 import { buildTaskTimeline, formatTaskLoadError, taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
 import {
@@ -179,7 +179,17 @@ export default {
     completedDeviceCount() { return this.devices.filter((item) => item.status === '已完成').length },
     incompleteDeviceCount() { return Math.max(0, this.devices.length - this.completedDeviceCount) },
     metadataGroups() {
-      const groups = this.metadataDefinition && this.metadataDefinition.groups || []
+      const definition = this.metadataDefinition
+      const paymentTask = this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10
+      const paymentDates = new Set(['yujisksj', 'kaipiaosj', 'shoukuandzsj'])
+      // groups 已过滤 AppVisible=0 的日期；必须先在完整定义副本应用收款条件，再按后台配置分组。
+      // 重新归一化仍校验字段/分组 BindRole，不修改共享缓存，也不把普通隐藏字段一起放开。
+      const groups = definition?.layoutFields
+        ? createNativeFormDefinition(definition.table, definition.layoutFields.map((field) => ({
+          ...field,
+          ...(paymentDates.has(String(field.Name || '').toLowerCase()) ? { AppVisible: paymentTask ? 1 : 0 } : {})
+        })), { user: this.currentUser }).groups
+        : definition?.groups || []
       // 复用授权菜单中的移动详情配置；与自定义表单开关独立，且只组合本分组原本可见的字段。
       const bindings = readDetailPhoneBindings(this.taskMenu && this.taskMenu.ViewSchema)
       return groups.map((group) => ({
@@ -188,8 +198,7 @@ export default {
         fields: composeDetailPhoneRows(
           (group.fields || []).filter((field) => !CUSTOM_DETAIL_FIELDS.has(field.Name))
             // 定制详情与新增/编辑采用相同收款条件，后台新增字段不能在其它任务中泄漏展示。
-            .filter((field) => !['yujisksj', 'shoukuandzsj'].includes(String(field.Name || '').toLowerCase()) ||
-              (this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10))
+            .filter((field) => !paymentDates.has(String(field.Name || '').toLowerCase()) || paymentTask)
             .map((field) => ({ name: field.Name, label: field.Label || field.Name, nativeField: field })),
           bindings, this.task
         ).map((row) => row.contactPhone ? { ...row.nativeField, contactPhone: row.contactPhone } : row.nativeField)
@@ -426,7 +435,7 @@ export default {
       if (key === 'evaluate') { this.evaluateVisible = true; return }
       if (key === 'followUp') { uni.navigateTo({ url: `/pages/native/task-follow-up?id=${encodeURIComponent(this.id)}` }); return }
       if (key === 'merchantPass' && this.isPaymentTask) {
-        // 到账日期由验收人员确认；取消弹框不写字段，也不推进任务。
+        // 服务完成页可先登记到账日期；从刷新后的同一表单字段回填，验收人员确认后才推进任务。
         this.paymentAcceptanceDate = String(this.task.ShoukuanDZSJ || '').slice(0, 10)
         this.paymentAcceptanceTaskId = this.id
         this.paymentAcceptanceVisible = true
@@ -541,7 +550,7 @@ export default {
     openFeedback() {
       const query = [`taskId=${encodeURIComponent(this.id)}`, `taskNo=${encodeURIComponent(this.task.no || '')}`, `customer=${encodeURIComponent(this.task.customer || '')}`, `taskType=${encodeURIComponent(this.task.type || '')}`].join('&')
       uni.navigateTo({ url: `/pages/native/task-feedback?${query}`, events: {
-        // 完成页明确保存成功后强制回读，预计收款时间与处理结果一同刷新。
+        // 完成页明确保存成功后强制回读，三个收款日期与过程一同刷新并供验收回填。
         taskFinished: (event) => { if (event && String(event.taskId) === String(this.id)) this.loadAll(true, false) }
       } })
     },
@@ -629,9 +638,9 @@ export default {
 .metadata-field:last-child { border-bottom: 0; }
 .metadata-field__label { color: #82949b; font-size: 23rpx; line-height: 1.55; }
 .metadata-field__value { min-width: 0; color: #294750; font-size: 24rpx; line-height: 1.55; overflow-wrap: anywhere; }
-.metadata-field--contact { grid-template-columns: 152rpx minmax(0, 1fr); align-items: center; min-height: 52px; padding: 4px 0; }
-/* 与合同详情保持一致：姓名按内容收缩，与号码及图标紧凑靠右，避免姓名区拉伸出大片空白。 */
-.metadata-field__value--contact { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 6px; }
+.metadata-field--contact { align-items: center; min-height: 52px; padding: 4px 0; }
+/*grid-template-columns: 152rpx minmax(0, 1fr); justify-content: flex-end;与合同详情保持一致：姓名按内容收缩，与号码及图标紧凑靠右，避免姓名区拉伸出大片空白。 */
+.metadata-field__value--contact { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
 .metadata-field__content { min-width: 0; }
 .metadata-field__value--contact .metadata-field__content { width: auto; max-width: 100%; flex: 0 1 auto; text-align: right; }
 .metadata-field__value--contact :deep(.native-control__value) { text-align: right; }

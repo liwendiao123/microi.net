@@ -17,9 +17,13 @@
         :class="{ 'field-row--multiline': Number(line.maxLines) > 1 }">
         <text class="field-label">{{ line.label }}</text>
         <!-- zhy：后台把摘要字段作为普通卡片行下发时，同样执行多行截断。 -->
-        <text class="field-value" :class="{ 'field-value--multiline': Number(line.maxLines) > 1 }"
+        <view v-if="line.contactPhone" class="mci-card-contact">
+          <text class="mci-card-contact__name">{{ line.value }}</text>
+          <mci-detail-contact-phone :contact="line.contactPhone" compact @dial="$emit('phone', $event)" />
+        </view>
+        <text v-else class="field-value" :class="{ 'field-value--multiline': Number(line.maxLines) > 1 }"
           :style="lineClampStyle(line)">{{ line.value }}</text>
-        <view v-if="line.format === 'phone' && line.rawValue" class="phone-action"
+        <view v-if="!line.contactPhone && line.format === 'phone' && line.rawValue" class="phone-action"
           @tap.stop="$emit('phone', line.rawValue)">
           <image src="/static/xjy/UI-call.png" mode="aspectFit" />
         </view>
@@ -45,9 +49,11 @@
 
 <script>
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
+import MciDetailContactPhone from '@/components/mci-detail-contact-phone/mci-detail-contact-phone.vue'
 
 export default {
   name: 'MciBusinessCard',
+  components: { MciDetailContactPhone },
   props: {
     row: { type: Object, required: true },
     index: { type: Number, default: 0 },
@@ -85,6 +91,8 @@ export default {
 </script>
 
 <style scoped>
+.mci-card-contact { display: flex; flex: 1; min-width: 0; align-items: center; flex-wrap: wrap; gap: 0 8rpx; }
+.mci-card-contact__name { min-width: 0; overflow-wrap: anywhere; color: var(--mci-text-primary, #365663); font-size: 24rpx; }
 .data-card { margin-bottom: 18rpx; padding: 22rpx 24rpx 18rpx; border: 1rpx solid #e3edf1; border-radius: 16rpx; background: #fff; box-shadow: 0 6rpx 18rpx rgba(25, 78, 101, .05); transition: transform 150ms ease, box-shadow 150ms ease; }
 .data-card--pressed { transform: scale(.985); box-shadow: 0 2rpx 8rpx rgba(25, 78, 101, .04); }
 .card-top, .card-title-wrap, .field-row, .card-bottom, .card-bottom__links, .more-link, .more-icon { display: flex; align-items: center; }

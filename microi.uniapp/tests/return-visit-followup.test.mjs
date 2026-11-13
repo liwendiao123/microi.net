@@ -97,14 +97,22 @@ test('仅真实收款任务可保存预计收款日期，省略保留原值，�
   assert.equal(Object.hasOwn(other.writes.find(x => x.table === 'Diy_ShouhouDD').row, 'YujiSKSJ'), false)
 })
 
-test('服务完成忽略旧客户端所有到账日期值，预计日期仍独立保存', () => {
-  for (const value of ['2026-11-21', '', undefined, null, '2026-02-30', 'abc']) {
-    const r = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10, ShoukuanDZSJ: '2026-11-20' }, params: { ShoukuanDZSJ: value, YujiSKSJ: '2026-11-19' } })
+for (const field of ['KaipiaoSJ', 'ShoukuanDZSJ']) test(`服务完成独立保存${field}，省略不覆盖且非收款忽略`, () => {
+  for (const value of ['2026-11-21', '', undefined, null]) {
+    const r = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10, [field]: '2026-11-20' }, params: { [field]: value, YujiSKSJ: '2026-11-19' } })
     assert.equal(r.result.Code, 1)
     const row = r.writes.find(x => x.table === 'Diy_ShouhouDD').row
-    assert.equal(Object.hasOwn(row, 'ShoukuanDZSJ'), false)
+    if (value == null) assert.equal(Object.hasOwn(row, field), false)
+    else assert.equal(row[field], value)
     assert.equal(row.YujiSKSJ, '2026-11-19')
     assert.equal(r.writes.find(x => x.table === 'Diy_ShouhouDD').transaction, r.V8.DbTrans)
+  }
+  const other = execute({ params: { [field]: '2026-11-20' } })
+  assert.equal(Object.hasOwn(other.writes.at(-1).row, field), false)
+  for (const value of ['2026-02-30', 'abc', '2026-11-20 12:00:00']) {
+    const invalid = execute({ taskPatch: { Leixing: '收款', LeixingZ: 10 }, params: { [field]: value } })
+    assert.equal(invalid.result.Code, 0)
+    assert.equal(invalid.writes.length, 0)
   }
 })
 
@@ -125,10 +133,16 @@ test('PC新增、编辑、查看和动态切换均按收款类型显示日期，
     vm.runInNewContext(source.slice(start, end) + ';window.VisibleFunc();', sandbox)
     assert.equal(values.get('YujiSKSJ.Visible'), true)
     assert.equal(values.get('ShoukuanDZSJ.Visible'), true)
+    assert.equal(values.get('KaipiaoSJ.Visible'), true)
+    assert.equal(values.get('ShangmenSJ.Visible'), false)
+    assert.equal(values.get('FinishTime.Visible'), false)
     V8.Form.Leixing = '维修'
     sandbox.window.VisibleFunc()
     assert.equal(values.get('YujiSKSJ.Visible'), false)
     assert.equal(values.get('ShoukuanDZSJ.Visible'), false)
+    assert.equal(values.get('KaipiaoSJ.Visible'), false)
+    assert.equal(values.get('ShangmenSJ.Visible'), true)
+    assert.equal(values.get('FinishTime.Visible'), true)
     assert.equal(V8.Form.YujiSKSJ, '2026-11-20')
     assert.equal(V8.Form.ShoukuanDZSJ, '2026-11-21')
   }

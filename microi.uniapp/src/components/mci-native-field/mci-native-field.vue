@@ -1044,11 +1044,12 @@ export default {
 <style scoped>
 .native-control { position: relative; }
 .native-control--select-open { z-index: 90; }
-.native-control__input { box-sizing: border-box; width: 100%; height: 82rpx; padding: 0 22rpx; border: 1px solid #dce7eb; border-radius: 8px; color: #18343e; background: #f9fbfc; font-size: 27rpx; }
+/* 尺寸变量可跨小程序组件样式隔离继承，局部紧凑表单无需穿透或改变其它表单默认尺寸。 */
+.native-control__input { box-sizing: border-box; width: 100%; height: var(--mci-native-field-height, 82rpx); padding: 0 22rpx; border: 1px solid #dce7eb; border-radius: 8px; color: #18343e; background: #f9fbfc; font-size: var(--mci-native-field-font-size, 27rpx); }
 .native-control__textarea { min-height: 190rpx; padding-top: 18rpx; padding-bottom: 18rpx; line-height: 1.6; }
 .native-control__textarea--code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 23rpx; }
 .native-control__editor { box-sizing: border-box; min-height: 260rpx; padding: 18rpx; border: 1px solid #dce7eb; border-radius: 8px; background: #f9fbfc; }
-.native-control__picker { display: flex; align-items: center; justify-content: space-between; line-height: 82rpx; }
+.native-control__picker { display: flex; align-items: center; justify-content: space-between; line-height: var(--mci-native-field-height, 82rpx); }
 .native-control__picker > text:last-child { color: #7d929a; font-size: 38rpx; }
 .placeholder { color: #9aa9af; }
 .native-select { position: relative; }

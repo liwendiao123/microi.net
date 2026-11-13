@@ -579,7 +579,20 @@ function visualFields(tableKey) {
     Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}',
     ...(normalized === 'diy_kehu' ? { Tab: 'customer-basic' } : {})
   }));
-  if (normalized === 'diy_shouhoudd') fields.push(visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100));
+  if (normalized === 'diy_shouhoudd') fields.push(
+    visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100),
+    ...['JieguoTP', 'ShipinSC'].map(Name => ({ Id: `visual-task-${Name}`, Name, Component: Name === 'JieguoTP' ? 'ImgUpload' : 'FileUpload', Visible: 1, AppVisible: 1, Config: '{}' }))
+  );
+  if (normalized === 'diy_shouhoudd') {
+    // 复现平台的真实配置：收款日期默认隐藏，位于服务信息，由任务类型在客户端恢复。
+    fields.push({ Id: 'visual-task-service-group', Name: 'TaskServiceGroup', Label: '服务信息', Component: 'CollapseGroup',
+      Visible: 1, AppVisible: 1, Sort: 5000, Config: '{"CollapseGroup":{"ScopeMode":"UntilNextGroup","ShowFieldCount":false}}' });
+    [['YujiSKSJ', '预计收款时间'], ['KaipiaoSJ', '开票时间'], ['ShoukuanDZSJ', '收款到账时间']].forEach(([Name, Label], index) => {
+      const field = fields.find(item => item.Name === Name) || { Id: `visual-task-${Name}`, Name };
+      Object.assign(field, { Label, Component: 'DateTime', Visible: 0, AppVisible: 0, Sort: 6400 + index * 50, Config: '{"DateTimeType":"date"}' });
+      if (!fields.includes(field)) fields.push(field);
+    });
+  }
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-periodic-button', Name: 'ShengchengZQRW', Label: '生成周期任务', Component: 'Button', Visible: 1, AppVisible: 1, Sort: 99, Tab: 'customer-basic', Config: '{}' });
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
     TableChildTableId: 'visual-table-diy_dingdan', TableChildSysMenuId: 'visual-menu-diy_dingdan', TableChildSysMenuName: '合同订单', TableChildFkFieldName: 'KehuID', TableChild: { PrimaryTableFieldName: 'Id' }
@@ -847,6 +860,13 @@ const targets = [
     required: ['.hero-band', '.info-band', '.bottom-actions']
   },
   {
+    name: 'task-detail-payment', route: '/#/pages/task/detail?id=task-payment', selector: '.detail-page .metadata-section', selectorAfterClick: '.detail-page',
+    clickSelector: '.metadata-section + .metadata-section .metadata-section__heading', afterSelector: '.metadata-field',
+    scrollSelector: '.metadata-section + .metadata-section',
+    required: ['.metadata-section__body', '.metadata-field__value'],
+    expectedText: ['服务信息', '预计收款时间', '开票时间', '收款到账时间', '2026-11-20', '2026-11-19', '2026-11-21']
+  },
+  {
     name: 'task-list', route: '/#/pages/task/list', selector: '.task-page',
     required: ['.mci-page-shell__title', '.state-card', '.period-chip', '.task-card', '.task-card__phone .icon-action', '.task-card__actions'],
     expectedText: ['售后任务', '去年', '安装联系人', '安装联系人电话', '陈师傅', '13900006688', '设备数量', '2 台', '更多'],
@@ -1066,7 +1086,7 @@ const targets = [
   },
   {
     name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.amount-row', '.bottom-bar'], expectedText: ['收款', '服务费用'],
+    required: ['.summary-band', '.amount-row', '.payment-dates .native-control__datetime', '.payment-process-label', '.bottom-bar'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
     forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
   },
   {
@@ -1583,7 +1603,8 @@ function buildMockResponse(request) {
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
     if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
-      ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50
+      ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50,
+      YujiSKSJ: '2026-11-20', KaipiaoSJ: '2026-11-19', ShoukuanDZSJ: '2026-11-21'
     } };
     return { Code: 1, Data: taskDetail };
   }
