@@ -130,6 +130,76 @@ test('actual refresh rejects invalid schema/minimum/runtime seed and duplicate S
  for(const change of[p=>p.PackageInfo.ServerMinVersion='9.0.5',p=>p.DiyFields.find(x=>x.Name==='FrameworkStatusWidgets').Type='int',p=>p.PhysicalColumns.find(x=>x.COLUMN_NAME==='FrameworkStatusWidgets').COLUMN_DEFAULT='',p=>p.DataSets.push({TableName:'sys_config',Rows:[{FrameworkStatusWidgets:null}]})]){const p=base();change(p);count(p);assert.throws(()=>run(owner,p));}
  const p=load('complete-packages-r2',saas);p.SysApiEngines.push(engine(base()));count(p);assert.throws(()=>run(saas,p));
 });
+// 9eb28d013 的在线发布回执是独立受审增量。只按以下五段逐字逆转；
+// 旧版可全部缺席，新版必须每段唯一命中，不能吞掉未知改动或放宽原历史 SHA。
+const publicationReceiptReverse=[
+ [
+  [
+   '  return data;',
+   '}',
+   '',
+   '// 只在十四项在线正文和独立 live 投影均通过后落盘；原子新建避免离线退出复用旧回执。',
+   'async function writePublicationReceipt(file, resources, projection) {',
+   '  if (!file) return;',
+   "  const candidateFile = resolve(process.env.MICROI_RELEASE_CANDIDATE || '');",
+   "  if (!process.env.MICROI_RELEASE_CANDIDATE) throw new Error('发布回执缺少原冻结候选');",
+   "  const candidateBytes = await readFile(candidateFile), candidate = JSON.parse(candidateBytes.toString('utf8'));",
+   "  const hash = value => createHash('sha256').update(value).digest('hex');",
+   '  const rows = [];',
+   '  for (const name of resourceNames) {',
+   '    const sourceSha256 = hash(await readFile(resolve(outputDirectory, name)));',
+   '    const remote = resources.get(name), verifiedSha256 = hash(remote.content);',
+   "    if (candidate.files?.['Microi.Server/OfficialApplications/Resource/' + name] !== sourceSha256",
+   "      || sourceSha256 !== verifiedSha256) throw new Error('发布回执与原冻结资源不一致：' + name);",
+   '    rows.push({name, sourceSha256, verifiedSha256, remoteSha256: remote.sha256});',
+   '  }',
+   "  await writeFile(resolve(file), JSON.stringify({schema:'microi.release.official-resources-published.v1',",
+   '    candidate:{file:candidateFile,sha256:hash(candidateBytes)},completedAt:new Date().toISOString(),',
+   '    resources:rows,projection:{PackageCount:projection.PackageCount,ManagedCount:projection.ManagedCount,',
+   '      CreateIfMissingCount:projection.CreateIfMissingCount,VerifiedApiEngineCount:projection.VerifiedApiEngineCount,',
+   '      ApiEngineKeys:projection.ApiEngineKeys,PackageHashes:projection.PackageHashes,',
+   "      ProjectionSha256:projection.ProjectionSha256}}, null, 2) + '\\n', {flag:'wx',mode:0o600});",
+   '}',
+   '',
+   'function printResource(name, content, direction) {',
+  ].join('\n'),
+  '}\n\nfunction printResource(name, content, direction) {',
+ ],
+ [
+  [
+   "const publicationReceipt = process.argv.find(arg => arg.startsWith('--publication-receipt='))?.slice('--publication-receipt='.length);",
+   "if (publicationReceipt !== undefined && (!publicationReceipt || !process.argv.includes('--publish')",
+   "  || !process.argv.includes('--require-unchanged-candidate') || !process.env.MICROI_RELEASE_CANDIDATE",
+   "  || process.argv.some(arg => ['--prepare-candidate','--validate-only','--synchronize-local','--initialize-base',",
+   "    '--repair-base-from-remote','--restore-published-control-common-base','--bootstrap-missing'].includes(arg))",
+   "  || process.argv.some(arg => arg.startsWith('--repair-converged-replica-base=')))) {",
+   "  throw new Error('--publication-receipt 仅允许绑定原候选的在线发布及强回读');",
+   '}',
+  ].join('\n')+'\n',
+  '',
+ ],
+ ['  let publishedProjection;\n',''],
+ ['    publishedProjection = await reconcilePublishedApiEngines(verifiedRemote);\n','    await reconcilePublishedApiEngines(verifiedRemote);\n'],
+ ['  if (publish) await writePublicationReceipt(publicationReceipt, verifiedRemote, publishedProjection);\n',''],
+];
+function reverseReviewedPublicationReceipt(value){
+ const counts=publicationReceiptReverse.map(([reviewed])=>value.split(reviewed).length-1);
+ assert.ok(counts.every(count=>count===0)||counts.every(count=>count===1),'publication receipt is either absent or all five exact reviewed blocks occur once');
+ for(const [reviewed,previous] of publicationReceiptReverse)value=value.replace(reviewed,previous);
+ return value;
+}
+test('publication receipt reverse refuses missing, duplicated and unreviewed blocks',()=>{
+ assert.equal(publicationReceiptReverse.length,5);
+ for(const [reviewed] of publicationReceiptReverse){
+  assert.equal(source.split(reviewed).length-1,1,'current receipt block must match the reviewed literal once');
+  assert.throws(()=>reverseReviewedPublicationReceipt(source.replace(reviewed,'')));
+  assert.throws(()=>reverseReviewedPublicationReceipt(source+'\n'+reviewed));
+  const index=reviewed.search(/\S/),drift=reviewed.slice(0,index)+'X'+reviewed.slice(index+1);
+  assert.throws(()=>reverseReviewedPublicationReceipt(source.replace(reviewed,drift)));
+ }
+ const previous=reverseReviewedPublicationReceipt(source);
+ assert.equal(reverseReviewedPublicationReceipt(previous),previous,'pre-receipt source remains byte-for-byte unchanged');
+});
 test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  const control=fs.readFileSync(new URL('./official-resource-api.js',import.meta.url),'utf8'),take=(a,b)=>{const i=control.indexOf('function '+a+'('),j=control.indexOf('\nfunction '+b+'(',i);assert.ok(i>=0&&j>i);return control.slice(i,j)+'\n';};
  const pure=take('text','sha256')+take('compareVersions','asArray')+take('asArray','exactPackageSelections')+take('rowName','countRows')+"function sha256(value) { return createHash('sha256').update(text(value),'utf8').digest('hex'); }\n";
@@ -191,5 +261,6 @@ test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  const repairChunks=[repairImport,repairCli,repairBody],repairCounts=repairChunks.map(reviewed=>after.split(reviewed).length-1);
  assert.ok(repairCounts.every(count=>count===0)||repairCounts.every(count=>count===1),'replica repair is either absent or all three exact reviewed blocks');
  for(const reviewed of repairChunks)after=after.replace(reviewed,'');
+  after=reverseReviewedPublicationReceipt(after);
  assert.equal(sha(after),'c0f38d28744f906b443dc992550d0066b87dc4feb9bc28877acd6be8d963c5fd');
 });

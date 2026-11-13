@@ -34,3 +34,6 @@ Microi.Server/tools/vision-deployment/*.py -text whitespace=blank-at-eol,blank-a
 Microi.Server/OfficialApplications/Resource/app.microi.*.json text eol=lf
 # 标准母版导出的原生媒体结构按原始字节SHA校验，Windows检出也须保持LF。
 Microi.Server/OfficialApplications/Resource/ai-local-media-native-schema.source.json text eol=lf
+# Historical fixtures are SHA-pinned raw inputs; checkouts must preserve their Git blob bytes.
+Microi.Server/OfficialApplications/Resource/fixtures/ai-timeline-input-7.8.2.json -text !eol
+Microi.Server/OfficialApplications/Resource/fixtures/ai-timeline-saas-input-8.8.23.json -text !eol
