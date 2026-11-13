@@ -13,9 +13,16 @@ export function createPublicTrialApi({apiBase,tenant,fetcher=globalThis.fetch}){
   const timeout=setTimeout(()=>controller.abort(),15000);
   try{
    const response=await fetcher(url,{method:'POST',credentials:'omit',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json',osclient:tenant,apiengine:'1'},body:JSON.stringify({Action:action,...payload})});
-   const result=await response.json();
+   let result;
+   try{result=await response.json();}
+   catch{
+    // 代理5xx可能返回HTML；保留状态供有界恢复区分网络故障，不回显上游正文。
+    const error=Error('公开试用服务返回了无效响应，请稍后重试');error.status=response.status;
+    error.code=response.status===429?'TrialRateLimited':'TrialResponseInvalid';
+    error.retryAfterSeconds=Number(response.headers?.get?.('Retry-After'))||0;throw error;
+   }
    if(!response.ok||result?.Code!==1||!result.Data||typeof result.Data!=='object'){
-    const error=Error(result?.Msg||'公开试用请求未完成');error.code=result?.DataAppend?.TrialError||'TrialRequestFailed';error.retryAfterSeconds=Number(result?.DataAppend?.RetryAfterSeconds)||0;throw error;
+    const error=Error(result?.Msg||'公开试用请求未完成');error.code=result?.DataAppend?.TrialError||'TrialRequestFailed';error.status=response.status;error.retryAfterSeconds=Number(result?.DataAppend?.RetryAfterSeconds)||0;throw error;
    }
    return result.Data;
   }finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);}

@@ -24,18 +24,24 @@ function generate(memory, cpus, sharedBudget) {
   const number = key => Number(run.stdout.match(new RegExp(`^${key}\\s*=\\s*(\\d+)`, 'm'))?.[1]);
   return {run, connections: number('max_connections'), buffer: number('innodb_buffer_pool_size')};
 }
-test('16 GiB / 8 logical cores reserves the recommended 500 server connections', () => {
+test('16 GiB / 8 cores lowers connection capacity to fit the database leaf budget', () => {
   const result = generate(16384, 8);
-  assert.equal(result.connections, 500);
+  assert(result.connections >= 10 && result.connections < 500);
+  const budget = Number(result.run.stdout.match(/TotalMemoryBudgetMiB=(\d+)/)?.[1]);
+  const reserved = Number(result.run.stdout.match(/QueryReserveMiB=(\d+)/)?.[1]);
+  const fixed = Number(result.run.stdout.match(/FixedReserveMiB=(\d+)/)?.[1]);
+  const number = key => Number(result.run.stdout.match(new RegExp(`^${key} = (\\d+)`, 'm'))?.[1]);
+  assert(result.buffer + reserved + fixed + number('innodb_log_buffer_size') + number('key_buffer_size') + result.connections * 8 <= budget);
+  assert(budget < 16384 / 2, 'MySQL must not budget against all host or parent RAM');
 });
 test('connection capacity does not become a low-core CPU concurrency limit', () => {
-  assert.equal(generate(16384, 2).connections, 500);
+  assert.equal(generate(16384, 2).connections, generate(16384, 8).connections);
 });
 test('high-memory hosts retain the bounded 800 connection ceiling', () => {
   assert.equal(generate(65536, 64).connections, 800);
 });
-test('2/4/8 GiB hosts explicitly lower capacity within their memory plan', () => {
-  const limits = [2048, 4096, 8192].map(memory => {
+test('4/8/16 GiB hosts explicitly lower capacity within their memory plan', () => {
+  const limits = [4096, 8192, 16384].map(memory => {
     const result = generate(memory, 64);
     assert(result.connections >= 10 && result.connections < 500);
     assert.match(result.run.stderr, /内存预算.*低于推荐.*500/);
@@ -47,6 +53,47 @@ test('a tighter shared resource pool takes priority over physical host RAM', () 
   const result = generate(65536, 64, 4096);
   assert(result.buffer < 4096);
   assert(result.connections < 500);
+});
+
+test('new managed MySQL assigns two client pools and management headroom within the server maximum', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const functions = ['repair_encode_connection_value', 'calculate_mysql_client_pool_plan', 'configure_mysql_admin_connection']
+    .map(name => source.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0]);
+  assert(functions.every(Boolean));
+  for (const memory of [3622, 4096, 8192, 15322, 16384, 65536]) {
+    const generated = generate(memory, 8);
+    const max = Number(generated.run.stdout.match(/ClientPoolMax=(\d+)/)?.[1]);
+    const pools = Number(generated.run.stdout.match(/ClientPoolCount=(\d+)/)?.[1]);
+    const reserve = Number(generated.run.stdout.match(/ServerConnectionReserve=(\d+)/)?.[1]);
+    assert.equal(pools, 2); assert(max >= 1 && max <= 100);
+    assert(reserve >= 4 && reserve >= Math.ceil(generated.connections / 5));
+    assert(max * pools + reserve <= generated.connections);
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      input: [...functions, `DATABASE_TYPE=MySql DATABASE_SERVICE_MODE=managed DATABASE_USER=root`,
+        `DATABASE_PASSWORD=fixture DATABASE_NAME=fixture DATABASE_CONTAINER_NAME=mysql DATABASE_INTERNAL_PORT=3306`,
+        `MICROI_MYSQL_SERVER_MAX_CONNECTIONS=${generated.connections}`, 'configure_mysql_admin_connection',
+        'printf "%s\\n" "$OS_CLIENT_DB_CONN"'].join('\n')});
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, new RegExp(`Max Pool Size=${max};Min Pool Size=0;`));
+  }
+});
+
+test('managed connection generation rejects missing capacity, while external and repair policies stay unchanged', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const functions = ['repair_encode_connection_value', 'calculate_mysql_client_pool_plan', 'configure_mysql_admin_connection']
+    .map(name => source.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0]);
+  for (const mode of ['managed', 'external']) {
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      input: ['set -e', ...functions, `DATABASE_TYPE=MySql DATABASE_SERVICE_MODE=${mode} DATABASE_USER=root`,
+        `DATABASE_PASSWORD=fixture DATABASE_NAME=fixture DATABASE_CONTAINER_NAME=mysql DATABASE_INTERNAL_PORT=3306`,
+        'MICROI_MYSQL_SERVER_MAX_CONNECTIONS=', 'MYSQL_EXTERNAL_CONNECTION_HOST=external DATABASE_PORT=3306',
+        'configure_mysql_admin_connection', 'printf "%s\\n" "$OS_CLIENT_DB_CONN"'].join('\n')});
+    if (mode === 'managed') { assert.notEqual(run.status, 0); assert.match(run.stderr, /缺少已规划/); }
+    else { assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /Max Pool Size=500;/); }
+  }
+  const repair = source.match(/^repair_build_installer_db_connection\(\) \{[\s\S]*?^\}/m)?.[0];
+  assert.match(repair, /Max Pool Size=500/);
+  assert.doesNotMatch(repair, /calculate_mysql_client_pool_plan/);
 });
 test('safe durability and installer version contract remain intact', () => {
   const result = generate(16384, 8);

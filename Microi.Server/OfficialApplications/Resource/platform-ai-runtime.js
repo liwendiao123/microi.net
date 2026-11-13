@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-ai-runtime
- * Version: v1.1.5
+ * Version: v1.1.6
  * Function:
  * - AI助手非流式受管入口：绑定当前用户和租户，提供对话、媒体目录、精确图像处理与持久任务；本机媒体仅传已提交业务/任务编号，禁止客户端工作流、地址或身份覆盖。
  */
@@ -48,6 +48,11 @@ var supportedActions = {
   GetLocalMediaModels: true,
   QueueLocalMedia: true,
   GetLocalMediaTask: true,
+  GetTimelineExportCapabilities: true,
+  InspectTimelineSource: true,
+  InspectPrivateAudioAsset: true,
+  QueueTimelineExport: true,
+  GetTimelineExportTask: true,
   GenerateMiniMaxImage: true,
   GetMiniMaxImageTask: true,
   RecoverMiniMaxImageTask: true,
@@ -140,6 +145,61 @@ if (action === 'ListModels') {
   });
 }
 if (action === 'GetMediaModels') return await V8.AI.GetMediaModels();
+// AI_CPU_TIMELINE_MANAGED_V1：原生任务引用白名单，客户端不得指定网络、文件路径或身份。
+if (action === 'GetTimelineExportCapabilities' || action === 'InspectTimelineSource' || action === 'InspectPrivateAudioAsset' || action === 'QueueTimelineExport' || action === 'GetTimelineExportTask') {
+  if (!V8.AI || typeof V8.AI[action] !== 'function') return { Code: 0, Data: { ReasonCode: 'TIMELINE_RUNTIME_UPGRADE_REQUIRED' }, Msg: 'CPU时间线导出需要匹配的9.0.3 Core、AI、API及正式AI/SaaS应用。' };
+  if (action === 'GetTimelineExportCapabilities') return await V8.AI.GetTimelineExportCapabilities();
+  if (action === 'GetTimelineExportTask') return await V8.AI.GetTimelineExportTask(text(param.TaskId));
+  if (!/^[A-Za-z0-9_.:-]{1,120}$/.test(text(param.RequestId))) return { Code: 0, Msg: '请保留非空、稳定的原RequestId。' };
+  if (action === 'InspectTimelineSource') return await V8.AI.InspectTimelineSource({ RequestId: text(param.RequestId), Source: copyTimelineReference(param.Source) });
+  if (action === 'InspectPrivateAudioAsset') {
+    var fieldSource = param.Source || {}, privateSource = {};
+    var fieldKeys = ['FormEngineKey','FormDataId','FieldId','SysMenuId','AttachmentId'];
+    for (var fieldIndex = 0; fieldIndex < fieldKeys.length; fieldIndex++) {
+      var fieldKey = fieldKeys[fieldIndex]; privateSource[fieldKey] = text(fieldSource[fieldKey]);
+      if (!/^[A-Za-z0-9_.-]{1,100}$/.test(privateSource[fieldKey])) return { Code: 0, Msg: '请选择已保存的本人私有附件。' };
+    }
+    privateSource.UploadProof = text(fieldSource.UploadProof);
+    if (privateSource.UploadProof.length > 2048 || !/^[a-f0-9]{64}$/.test(text(param.ExpectedSha256))) return { Code: 0, Msg: '原上传证明或SHA无效。' };
+    return await V8.AI.InspectPrivateAudioAsset({ RequestId: text(param.RequestId), Source: privateSource, ExpectedSha256: text(param.ExpectedSha256) });
+  }
+  if (param.AudioReferences != null && (typeof param.AudioReferences === 'string' || typeof param.AudioReferences.length !== 'number' || Number(param.AudioReferences.length) > 1200)) return { Code: 0, Msg: '音轨列表无效；每镜最多一条本人原生音频。' };
+  var timelineAudio = [], audioIndexes = {};
+  for (var audioIndex = 0; audioIndex < Number(param.AudioReferences && param.AudioReferences.length || 0); audioIndex++) {
+    var inputAudio = param.AudioReferences[audioIndex] || {}, outputAudio = copyTimelineReference(inputAudio);
+    outputAudio.ClipIndex = Number(inputAudio.ClipIndex); outputAudio.InMs = Number(inputAudio.InMs); outputAudio.OutMs = Number(inputAudio.OutMs);
+    outputAudio.GainDb = inputAudio.GainDb == null ? 0 : Number(inputAudio.GainDb); outputAudio.Mode = text(inputAudio.Mode || 'mix');
+    if (!/^[a-f0-9]{32}$/.test(outputAudio.NativeTaskId) || !/^[a-f0-9]{64}$/.test(outputAudio.ExpectedSha256)
+      || !isFinite(outputAudio.ClipIndex) || Math.floor(outputAudio.ClipIndex) !== outputAudio.ClipIndex || outputAudio.ClipIndex < 0 || audioIndexes[outputAudio.ClipIndex]
+      || !isFinite(outputAudio.InMs) || !isFinite(outputAudio.OutMs) || Math.floor(outputAudio.InMs) !== outputAudio.InMs || Math.floor(outputAudio.OutMs) !== outputAudio.OutMs
+      || outputAudio.InMs < 0 || outputAudio.OutMs <= outputAudio.InMs || outputAudio.OutMs - outputAudio.InMs > 5000
+      || !isFinite(outputAudio.GainDb) || outputAudio.GainDb < -24 || outputAudio.GainDb > 12 || (outputAudio.Mode !== 'mix' && outputAudio.Mode !== 'replace')) return { Code: 0, Msg: '音轨引用、数值入出点或混音预设无效。' };
+    audioIndexes[outputAudio.ClipIndex] = true; timelineAudio.push(outputAudio);
+  }
+  if (!param.Clips || typeof param.Clips === 'string' || Number(param.Clips.length || 0) < 1 || Number(param.Clips.length) > 1200) return { Code: 0, Msg: '请选择1至1200个本人镜头。' };
+  var timelineClips = [];
+  for (var clipIndex = 0; clipIndex < param.Clips.length; clipIndex++) {
+    var timelineClip = copyTimelineReference(param.Clips[clipIndex]);
+    timelineClip.InMs = Number(param.Clips[clipIndex].InMs); timelineClip.OutMs = Number(param.Clips[clipIndex].OutMs);
+    timelineClips.push(timelineClip);
+  }
+  if (param.AssetAudioTracks != null && (typeof param.AssetAudioTracks === 'string' || typeof param.AssetAudioTracks.length !== 'number' || Number(param.AssetAudioTracks.length) > 16)) return { Code: 0, Msg: '私有配乐最多16条受控音轨。' };
+  var assetTracks = [];
+  for (var assetIndex = 0; assetIndex < Number(param.AssetAudioTracks && param.AssetAudioTracks.length || 0); assetIndex++) {
+    var inputAsset = param.AssetAudioTracks[assetIndex] || {}, outputAsset = { AssetReceiptTaskId: text(inputAsset.AssetReceiptTaskId), ExpectedSha256: text(inputAsset.ExpectedSha256), StartMs: Number(inputAsset.StartMs), InMs: Number(inputAsset.InMs), OutMs: Number(inputAsset.OutMs), GainDb: inputAsset.GainDb == null ? -18 : Number(inputAsset.GainDb) };
+    if (!/^[a-f0-9]{32}$/.test(outputAsset.AssetReceiptTaskId) || !/^[a-f0-9]{64}$/.test(outputAsset.ExpectedSha256)
+      || !isFinite(outputAsset.StartMs) || Math.floor(outputAsset.StartMs) !== outputAsset.StartMs || outputAsset.StartMs < 0
+      || !isFinite(outputAsset.InMs) || Math.floor(outputAsset.InMs) !== outputAsset.InMs || outputAsset.InMs < 0
+      || !isFinite(outputAsset.OutMs) || Math.floor(outputAsset.OutMs) !== outputAsset.OutMs || outputAsset.OutMs <= outputAsset.InMs || outputAsset.OutMs > 6000000
+      || !isFinite(outputAsset.GainDb) || outputAsset.GainDb < -36 || outputAsset.GainDb > 6) return { Code: 0, Msg: '私有配乐收据或数值位置无效。' };
+    assetTracks.push(outputAsset);
+  }
+  return await V8.AI.QueueTimelineExport({ RequestId: text(param.RequestId), Preset: text(param.Preset || 'landscape720'), Clips: timelineClips, AudioReferences: timelineAudio.length ? timelineAudio : null, AssetAudioTracks: assetTracks.length ? assetTracks : null });
+}
+function copyTimelineReference(source) {
+  source = source || {};
+  return { NativeTaskId: text(source.NativeTaskId), OutputIndex: Number(source.OutputIndex || 0), ExpectedSha256: text(source.ExpectedSha256) };
+}
 // AI_LOCAL_MEDIA_MANAGED_V1：只传已提交业务编号/本人的任务编号，不接受图、地址或身份覆盖。
 // 原生运行时负责重新读取业务准入、持久共享GPU槽和私有HDFS；旧节点明确拒绝，不回退直连ComfyUI。
 if (action === 'GetLocalMediaModels' || action === 'QueueLocalMedia' || action === 'GetLocalMediaTask') {

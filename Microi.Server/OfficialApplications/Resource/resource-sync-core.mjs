@@ -964,6 +964,16 @@ export function mergeJsonResource(name, baseContent, localContent, remoteContent
   const base = JSON.parse(canonicalizeResource(name, baseContent));
   const local = JSON.parse(canonicalizeResource(name, localContent));
   const remote = JSON.parse(canonicalizeResource(name, remoteContent));
+  // 平台最低版本是单调兼容门槛，两端各自提高时保留最高要求；其它配置及非法版本仍按原三方冲突处理。
+  for (const field of ['ServerMinVersion','ClientMinVersion']) {
+    const values=[base,local,remote].map(model=>model.PackageInfo?.[field]);
+    if(values.every(value=>typeof value==='string'&&/^v?\d+\.\d+\.\d+$/.test(value))
+        && values[1]!==values[0]&&values[2]!==values[0]&&values[1]!==values[2]) {
+      const compare=(a,b)=>{const aa=a.replace(/^v/,'').split('.').map(Number),bb=b.replace(/^v/,'').split('.').map(Number);for(let i=0;i<3;i++)if(aa[i]!==bb[i])return aa[i]-bb[i];return 0;};
+      const highest=values.slice().sort(compare).at(-1);
+      for(const model of [base,local,remote])model.PackageInfo[field]=highest;
+    }
+  }
   // 计数是合并后数组的投影，不是可竞争编辑的业务配置；真实资源内容仍逐项执行三方冲突保护。
   const derivedCounts = {FieldCount:'DiyFields',PhysicalColumnCount:'PhysicalColumns'};
   for (const [count, collection] of Object.entries(derivedCounts)) {

@@ -118,6 +118,10 @@ export function validateFieldQuality(field, fields, depth = 0) {
     if (component === 'Text' && /日期|时间|生日|年月|时分|(?:Date|Time)$/.test(String(val(field, 'label') || '') + ' ' + String(val(field, 'name') || '')))
         warnings.push('字段可能具有日期语义，请核对 DateTime/DateTimeType；时长、日期说明及自由表达才使用文本');
     const identifierName = String(val(field, 'name') || '');
+    if (identifierName.length > 64)
+        errors.push('字段名称不能超过 64 个字符；不能通过静态预检绕过目标数据库标识符限制');
+    else if (identifierName.length > 30)
+        warnings.push('31–64 字符的字段名称需要后端 9.0.3 及真实目标库核验：仅已解析的 mysql/mysql5.7/mysql8 放宽到 64，外接库和 OceanBase 等其它 provider 仍限 30；预检通过不保证实际建列成功');
     const identifierLabel = String(val(field, 'label') || '');
     const businessNumber = !/^(?:Id|.*Ids?)$/i.test(identifierName)
         && !/external|legacy|upstream|sourcecode|外部|历史|来源编码/i.test(identifierName + ' ' + identifierLabel)

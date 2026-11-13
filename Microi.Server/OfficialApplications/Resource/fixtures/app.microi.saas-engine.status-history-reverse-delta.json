@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.saas-engine.json",
+  "sourceVersion": "v8.8.31",
+  "sourceSize": 4724958,
+  "sourceSha256": "c350897e6eb5bef8926fa9f093b43872824661d5d31125c0d318c0d8ff36f21a",
+  "targetVersion": "v8.8.30",
+  "targetSize": 4724609,
+  "targetSha256": "6f5bc6b5d3a7cf60e000cf33ae29725d1b19d3dbf25fb1507e22e0cfe5f3b822",
+  "operations": [
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "0"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ClientMinVersion"
+      ],
+      "start": 4,
+      "remove": 1,
+      "insert": "5"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 0,
+      "remove": 98,
+      "insert": ""
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "0"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Title"
+      ],
+      "start": 0,
+      "remove": 12,
+      "insert": "视频创作可信桥SaaS配置入口"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ChangeType"
+      ],
+      "start": 1,
+      "remove": 2,
+      "insert": "eature"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Content"
+      ],
+      "start": 0,
+      "remove": 77,
+      "insert": "SaaS视频创作引擎六项固定配置通过正式MCP管理员协议Inspect/Save维护：行锁版本CAS、共享密钥只写不读、脱敏回读与提交后刷新；普通表单保护服务地址和秘密。保留JWT状态列只读锁定和全部最新平台资源；默认关闭，不复制或覆盖租户配置值。最低后端9.0.8"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ReleaseTime"
+      ],
+      "start": 9,
+      "remove": 10,
+      "insert": "3 22:09:50"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DiyFields",
+        842,
+        "Description"
+      ],
+      "start": 5,
+      "remove": 44,
+      "insert": "右上角对应入口"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DiyFields",
+        842,
+        "Data"
+      ],
+      "start": 294,
+      "remove": 100,
+      "insert": ""
+    }
+  ]
+}

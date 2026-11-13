@@ -1,0 +1,63 @@
+using System;
+using Dos.Common;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.net
+{
+    public partial class V8Method
+    {
+        /// <summary>Fixed server-form event atom. No password, owner, tenant or policy arguments are accepted.</summary>
+        public DosResult PrepareSysUserFormPassword()
+        {
+            try
+            {
+                var context = PasswordFormSubmissionScope.Current;
+                if (context == null || context.DbTrans.IsCommitOrRollback)
+                    return new DosResult(0, null, "密码准备只能由系统账号的正式服务器提交前事件调用。");
+                var form = context.Form;
+                var tenant = context.OsClient;
+                var pwd = form["Pwd"];
+                if (pwd == null || pwd.Type == JTokenType.Null || (pwd.Type == JTokenType.String && pwd.ToString() == ""))
+                { form.Remove("Pwd"); return new DosResult(1); }
+                if (pwd.Type != JTokenType.String || pwd.ToString().Length > 200)
+                    return new DosResult(0, null, "密码格式不支持或超过200位。");
+                // 只接受原生注册范围的一次性证明；HTTP 的摘要/标志或 V8 对象均不能生成此证明。
+                if (context.FormSubmitAction == "Insert" && PasswordPreparedCredentialScope.Consume(tenant, form))
+                {
+                    PasswordCredentialMutation.PrepareInitialForm(tenant, form);
+                    form["PwdEncode"] = PasswordHashSecurity.EncodingName;
+                    return new DosResult(1);
+                }
+                JObject old = null;
+                var id = form["Id"]?.ToString();
+                if (context.FormSubmitAction == "Update")
+                {
+                    if (string.IsNullOrWhiteSpace(id)) return new DosResult(0, null, "修改账号缺少真实记录身份。");
+                    var raw = context.DbTrans.FromSql("SELECT * FROM sys_user WHERE Id=@Id").AddInParameter("Id", id).First<dynamic>();
+                    old = raw == null ? null : JObject.FromObject((object)raw);
+                    if (old == null) return new DosResult(0, null, "当前账号不存在。");
+                    // A form may send the unchanged value previously loaded by an administrator. It is not a new password.
+                    if (OpaqueTokenSecurity.FixedEquals(old["Pwd"]?.ToString(), pwd.ToString()))
+                    { form.Remove("Pwd"); return new DosResult(1); }
+                    var actor = context.CurrentUser == null ? null : JObject.FromObject((object)context.CurrentUser);
+                    if (actor?["Id"]?.ToString() == id)
+                        return new DosResult(0, null, "修改本人密码请使用个人中心的验证旧密码/强身份改密入口。");
+                }
+                if (PasswordHashSecurity.IsRecognizedHash(pwd.ToString()))
+                    return new DosResult(0, null, "不能把已有密码摘要作为新密码提交。");
+                var error = TenantPasswordPolicyRuntime.Validate(tenant, pwd.ToString());
+                if (!string.IsNullOrEmpty(error)) return new DosResult(0, null, error);
+                var hash = PasswordHashSecurity.HashPassword(pwd.ToString());
+                if (old == null) PasswordCredentialMutation.PrepareInitialForm(tenant, form);
+                else
+                {
+                    PasswordCredentialMutation.RevokeAroundCommit(context.DbTrans, tenant, id);
+                    PasswordCredentialMutation.Record(context.DbTrans, tenant, id, old["Pwd"]?.ToString(), PasswordMutationKind.AdministratorReset);
+                }
+                form["Pwd"] = hash; form["PwdEncode"] = PasswordHashSecurity.EncodingName;
+                return new DosResult(1);
+            }
+            catch { return new DosResult(0, null, "密码策略或凭据状态暂不可用，本次保存未确认，请由管理员复核原记录。"); }
+        }
+    }
+}

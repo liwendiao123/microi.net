@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { registerPaymentChannelTools } from './payment-channel-tools.js';
 export function registerServerPrivateSettingsTools(server, client) {
+    registerPaymentChannelTools(server, client);
     server.tool('microi_manage_server_private_secret', 'Discover/store third-party App Secret, ClientSecret and API keys (including Changjet/T+ ERP) in 系统设置 → 安全与服务接入. Use this EXISTING facility before proposing new server code/configuration. List returns metadata only. Save encrypts through the trusted settings endpoint and reads back HasSecret. Backend V8 uses V8.SysConfig.ServerPrivateSettings[ConfigKey]; frontend V8 and V8.OsClientModel cannot read it. Requires an interactive tenant administrator session; access-key sessions are rejected. No reveal or delete is exposed.', {
         action: z.enum(['List', 'Save']),
         configKey: z.string().min(1).max(200).optional().describe('Stable key, e.g. Integration.Changjet.AppSecret.'),
@@ -10,6 +12,8 @@ export function registerServerPrivateSettingsTools(server, client) {
         const failure = (text) => ({ content: [{ type: 'text', text }], isError: true });
         if (action === 'Save' && (!configKey || !value || confirmExecution !== `SAVE:${configKey}`))
             return failure('保存需要 ConfigKey、Value 和 confirmExecution=SAVE:<ConfigKey>。');
+        if (action === 'Save' && /^PaymentGateway\./i.test(configKey || ''))
+            return failure('支付通道历史配置由专用加密入口维护；不能通过通用 Secret 工具覆盖。');
         try {
             if (action === 'Save') {
                 const saved = await client.saveServerPrivateSecret({ configKey: configKey, value: value, category, description });

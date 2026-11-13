@@ -51,7 +51,7 @@ export function configurePaymentMetadataPackage(input,source){
  model.SysApiEngines=engines;model.ResourcePolicies||={};model.ResourcePolicies.ApiEngines||={};
  model.ResourcePolicies.ApiEngines[c.key]={Ownership:'Platform',UpgradePolicy:'Managed'};
  model.PackageInfo.ApiEngineCount=engines.length;
- model.PackageInfo.ServerMinVersion=c.minimumBackend;
+ if (semantic(model.PackageInfo.ServerMinVersion)<semantic(c.minimumBackend)) model.PackageInfo.ServerMinVersion=c.minimumBackend;
  model.PackageInfo.RequiredPlatformCapabilities=[...new Set([...(model.PackageInfo.RequiredPlatformCapabilities||[]),...c.capabilities])];
  return model;
 }

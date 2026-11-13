@@ -212,3 +212,23 @@ return { Code: 1, Data: user };
 ```
 
 <!-- /microi-progressive:chunk -->
+
+## 网页影视可信协议
+
+平台管理动作使用无参数 `V8.Method.IsCurrentPlatformAdministrator()`：可信宿主从活动DiyToken和当前租户主库复核账号状态、token与主库等级及有效管理员角色；匿名/访问密钥/失效角色拒绝，账号名admin不能单独提权。函数缺失失败关闭；此检查不替代菜单、表、行、状态和幂等。个人创作固定Owner，即使管理员也仅本人；跨Owner管理必须使用独立受控引擎，不能通过浏览器Scope/OwnerId/isAdmin切换个人入口。
+
+网页影视桥只允许固定Managed Key调用 `V8.AI.VideoFlow/VideoFlowStream/ValidateVideoFlowUpload`。会话、JWT Did、已配置Origin、HMAC及地址只在可信后端解析；会话/密钥不得写日志、磁盘、业务表或前端。媒体仅HDFS原生multipart/Range，注册先校验本人原生上传proof再流式读回SHA/大小；V8可信FormEngine写入会跳过外部附件proof，不能把调用成功当来源证据。当前项目用户AGENTS明确的 `sys_osclients` 单一事实源优先于本Skill中通用配置迁移建议。
+
+影视桥SaaS配置仅正式 `microi_manage_saas_videoflow` Inspect/Save：当前主租户真实交互管理员、固定六字段、行锁CAS、密钥只写/HasSharedSecret、提交后配置刷新。正文不能覆盖租户或记录Id，普通FormEngine不能读取密钥/改写服务目标；密钥不得借通用表工具、SQL、临时维护引擎或双事实源绕过。保存未知先Inspect；Persisted=true但运行回读待完成不得自动重投，实际后端9.0.8和工具渠道可用性须分别验收。
+
+管理文件镜像仅固定 `nz-videoflow-admin-file→V8.AI.VideoFlowMirror`：真实管理员及来源项目主库归属都要复核；目标归当前管理员本人，来源Owner只做溯源。0–100MiB有界流、精确SHA/长度、固定内网端点和永久唯一回执共同约束，未知状态不可自动重新下载；回执不存Token、秘密或短URL。公开Prepare/Register/Resolve分请求提交，已提交后签发原名/MIME且强制attachment的原生HDFS短链，不经V8 Base64。内部模型/文件回执表禁止通用Client CRUD，即使管理员也不能绕过去重。
+
+## 动态密码与首次改密（9.0.5 配套能力）
+
+可见配置位于系统设置启用配置的【密码强度】Tab，【首次登录强制修改密码】对应可空 int/Switch `PwdForceFirstChange`，默认关闭。缺少入口时先更新系统设置应用（v8.6.17+）与基础 SaaS 包（v8.8.26+），独立系统账号应用与前后端同样须配套；不能仅有可信原子或文档就宣称入口已交付。使用现有字段/Schema/应用发布 MCP 读取、补齐和回读，不另增专用工具，不为验收开启整个生产租户策略或改真实管理员密码。
+
+密码写入从当前租户主库唯一活动 sys_config 读取 PwdShortestLength/PwdContainNumber/PwdContainUpperLower/PwdContainSpecial/PwdForceFirstChange；大小写需同时满足，不 trim 或信客户端编码哈希。账号原 SubmitBeforeServerV8 仅通过受保护 PrepareSysUserFormPassword()，保留原事务与业务事件。PwdRevision/PwdChangeRequired 是服务端状态，通用 Client 不得设置。
+
+初始密码认证返回1008而非JWT/会话；固定 Managed platform-first-password-change 只支持POST Complete/Inspect，五分钟一次性短票据、稳定RequestId、Redis原子消费、原库CAS与唯一收据。Unknown只核原请求，不重发；票据/密码/请求原文不记日志。内部 mci_password_change_receipt 普通管理员Client也不得CRUD。旧账号无字段或双NULL保留未标记，半配置拒绝；先后端/PC及责任商城资源再开启策略。SQLite/端口测试不能代替真实提供商、Redis、多节点和HTTP验收。
+
+`PwdRevision/PwdChangeRequired` 禁止用单字段 MCP 先后新增；半配置会让现有 DiyToken 在主库凭据检查时失败。先更新应用商城 v8.9.15 / 导入器 v3.1.8，再通过责任包成对原子 DDL 安装并回读，重复安装零新增；仅缺一列的事故恢复须使用已授权可信维护入口，保留失败关闭和原账号数据。系统账号/SaaS 包还须携带内部回执表、永久单列唯一 RequestId 索引和可信提交前事件，不能只发布开关或Managed接口。

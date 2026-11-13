@@ -50,6 +50,8 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 
 所有读写必须使用同一 MCP、ApiBase 和 OsClient。写操作先 dry-run，再按用户授权确认。
 
+头像、私有附件等字段的保存值与显示地址分开：上传回执同时返回 `Path/FilePathName` 与 `Url/PreviewUrl` 时，保存持久对象路径，临时签名 URL 只供预览。通用显示解析器的 URL 优先语义不能直接用于私有字段保存；缺少对象路径时应明确失败并保留旧值，不剥掉 URL 的域名或签名来猜对象标识。头像回归覆盖私有/公开、复合回执、URL-only、文件类型与大小拒绝、保存后重新读取及授权预览。
+
 ## 源码与产物分离
 
 - `sys_microistore`：应用主数据。
@@ -140,6 +142,7 @@ AppKey 稳定且只含安全字符。`microi.routes.json` 是页面事实源，�
 - 创建/更新元数据：`microi_create_microservice`。
 - 同步私有源码：`microi_sync_microservice_source`；本地工程必须优先传 `directory`，不构造 Base64 文件数组。
 - 真实编译目录优先 `microi_publish_application_directory_stream` 流式发布。
+- 已提交版本的只读回读使用同冻结请求的 `verificationOnly=true`，前提是已保存原 finalize 的 Committed 回执、fresh 应用双指针精确匹配，且保留原 CAS 不追认当前状态。已存在版本分支只取 Native 行版本，不重新上传或 finalize；此选项本身仍可能首次创建 stage，不能当作任意应用的通用只读开关。严格区分 phase 的 `Pending=false` 与 `ProjectionPending/RepairRequired`，并报告本地修复工具与 npm 已发布版本的区别，详见[已提交版本状态回读](references/v3-committed-status-read.md)。
 - 发布前读取 `microi_get_status`，分开报告服务器在线和 `ApplicationAssetStreamGateReady`。`Actual=0` 表示当前读取没有有效门禁行，不证明用户无权限或主控登记缺失。保持用户指定子租户，不索要主租户账号/SSH，不调用补登记接口，不复制业务库 `sys_osclients`，不降级绕过门禁；提交平台排查后端取数来源和版本。
 - 发布门禁由后端从启动主租户的主控库读取当前子租户 `OsClient + Type + Network` 的唯一有效 `sys_osclients` 行，文件、应用和版本仍在当前子租户。门禁转换审计在同一主控库事务中写入。缺少门禁列/审计结构属于平台侧 SaaS/应用商城责任包问题；缺少子租户的 `sys_microistore/mci_ai_app_version/mci_ai_app_file` 则通过该租户应用商城升级。不能因主控结构故障擅自更换业务连接。不执行已退役 Upgrade25，不手动 reset 锁、fence、Storage 或 active/committed 指针；缺少结构与真正 CAS 漂移分别诊断。
 - `changeSummary` 是最多 2000 字符的版本说明文本，不能传对象；v3 在首次 stage 创建版本时存入 `mci_ai_app_version.ChangeSummary`，后续同请求重放和恢复保留原说明。历史节点若发布完成但摘要仍为空，应报告后端版本缺口，不得把编译文件验证成功等同于日志验收通过。

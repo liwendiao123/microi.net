@@ -7,6 +7,8 @@ import { StringDecoder } from 'node:string_decoder';
 import { validateOfficialPackageChangeLog } from './resource-sync-core.mjs';
 
 const officialApiBaseUrl = 'https://api.microi.net';
+// 两个固定官方HTTPS别名；显式选择既有MCP连接时保留原加密凭据，不接受任意主机或跳过TLS。
+const officialApiBaseUrls = new Set([officialApiBaseUrl, 'https://api.itdos.com']);
 const officialOsClient = 'itdos';
 const officialEngineKey = 'get-microi-upgrade-resource';
 const officialApplicationResourceNames = Object.freeze([
@@ -45,11 +47,18 @@ function isCompatibleItDosMcpName(value) {
   return /^microi_itdos(?:_[a-z0-9_]+)?$/i.test(String(value || '').trim());
 }
 
-function selectConfiguredItDosMcpServer(servers, source) {
+function selectConfiguredItDosMcpServer(servers, source, explicitName = '') {
   if (!servers || typeof servers !== 'object') return null;
   const namedCandidates = Object.entries(servers)
     .filter(([name]) => isCompatibleItDosMcpName(name));
   if (!namedCandidates.length) return null;
+
+  if (explicitName) {
+    const selected = namedCandidates.find(([name]) => name === explicitName);
+    if (!selected) throw new Error(`${source} 不存在显式指定的官方MCP ${explicitName}`);
+    validateItDosMcpServer(selected[1], `${source} 的 ${explicitName}`);
+    return { name: selected[0], server: selected[1] };
+  }
 
   const officialCandidates = namedCandidates.filter(([, server]) => {
     const env = server?.env && typeof server.env === 'object' ? server.env : {};
@@ -93,7 +102,7 @@ export function validateItDosMcpServer(server, source = 'MCP 配置') {
     throw new Error(`${source} 的 microi_itdos 缺少 command 或 args`);
   }
   const env = server.env && typeof server.env === 'object' ? server.env : {};
-  if (normalizeApiBaseUrl(env.MICROI_API_URL) !== officialApiBaseUrl) {
+  if (!officialApiBaseUrls.has(normalizeApiBaseUrl(env.MICROI_API_URL))) {
     throw new Error(`${source} 的 microi_itdos 未绑定吾码官方 API，拒绝发布`);
   }
   if (String(env.MICROI_OS_CLIENT || '').trim().toLowerCase() !== officialOsClient) {
@@ -260,7 +269,7 @@ export async function resolveItDosMcpLaunch(server, configPath) {
   };
 }
 
-export async function findItDosMcpServer(startDirectory, explicitConfigPath = '') {
+export async function findItDosMcpServer(startDirectory, explicitConfigPath = '', explicitServerName = '') {
   const explicit = String(explicitConfigPath || '').trim();
   const candidates = [];
   if (explicit) {
@@ -286,7 +295,7 @@ export async function findItDosMcpServer(startDirectory, explicitConfigPath = ''
     if (!config) continue;
     foundConfig = true;
     const servers = config.mcpServers || config.servers;
-    const selected = selectConfiguredItDosMcpServer(servers, path);
+    const selected = selectConfiguredItDosMcpServer(servers, path, String(explicitServerName || '').trim());
     if (!selected) {
       if (explicit) throw new Error(`${path} 中缺少 microi_itdos 或兼容的 microi_itdos_<host>`);
       continue;
@@ -866,6 +875,7 @@ async function withConfiguredItDosMcp(options, callback) {
   const { path, server } = await findItDosMcpServer(
     options.startDirectory || process.cwd(),
     options.configPath || process.env.MICROI_UPGRADE_RESOURCE_MCP_CONFIG,
+    options.mcpName || process.env.MICROI_UPGRADE_RESOURCE_MCP_NAME,
   );
   const client = createLineJsonRpcClient(server, path);
   try {

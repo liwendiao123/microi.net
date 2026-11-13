@@ -69,6 +69,7 @@ import LeftView from "@/views/form-engine/left-right/LeftView.vue";
 import RightView from "@/views/form-engine/left-right/RightView.vue";
 import MciResizablePane from "@/components/MciResizablePane/index.vue";
 import PanelLayoutMixin from "@/utils/panel-layout.mixin.js";
+import { loadLeftTreeScope, nodeScopeWhere } from "./left-tree-scope.mjs";
 
 // 🔥 改为异步导入，避免循环依赖和初始化顺序问题
 const DiyTableRowlist = defineAsyncComponent(() => import("@/views/form-engine/diy-table.vue"));
@@ -225,23 +226,41 @@ export default {
             }
             var self = this;
             var nodeResultWhere;
+            var treeScope;
+            try {
+                treeScope = await loadLeftTreeScope(self.LeftTreeData, data, self.MenuId,
+                    (url, body) => self.DiyCommon.PostAsync(url, body));
+                if (clickVersion !== self.NodeClickVersion) return;
+                // 保留既有隐藏标识字段；范围成功不能强制显示本来需隐藏的节点。
+                if (treeScope && !self.LeftTreeData.YincangBSF) self.ShowRightClick(true);
+            } catch (error) {
+                if (clickVersion !== self.NodeClickVersion) return;
+                // 后代范围读取不确定时隐藏旧右表，不能把失败当作“全部”而扩大界面筛选。
+                self.ShowRightClick(false); self.LastClickNode = {};
+                self.DiyCommon.Tips(error.message || "读取子级范围失败，请刷新后重试。", false);
+                return;
+            }
             if (self.LeftTreeData.ShujieDDJSJ) {
                 var V8 = {
                     Origin: self.clickData && self.clickData.Origin ? self.clickData.Origin : "LeftTreeJoinRightForm",
                     Form: data,
+                    TreeScope: treeScope,
                     CurrentUser: self.GetCurrentUser
                 };
                 await self.DiyCommon.InitV8Code(V8, self.$router);
                 try {
                     await eval("(async () => {\n " + self.LeftTreeData.ShujieDDJSJ + " \n})()");
                     var result = await V8.Result;
+                    if (treeScope) nodeResultWhere = nodeScopeWhere(treeScope, result);
                     // 可信模块节点V8可返回主部门/兼职部门等结构化OR条件。
                     // 这里只接受条件数组，不接收SQL字符串；旧模块继续使用原关联过滤。
-                    if (result && typeof result === "object" && !Array.isArray(result) && Array.isArray(result.PropsWhere)) {
+                    if (!treeScope && result && typeof result === "object" && !Array.isArray(result) && Array.isArray(result.PropsWhere)) {
                         nodeResultWhere = JSON.parse(JSON.stringify(result.PropsWhere));
                     }
                 } catch (error) {
+                    if (clickVersion !== self.NodeClickVersion) return;
                     self.DiyCommon.Tips("树节点点击事件V8引擎代码出现错误：" + error.message, false);
+                    if (treeScope) { self.ShowRightClick(false); self.LastClickNode = {}; return; }
                 } finally {
                     
                 }
@@ -281,7 +300,7 @@ export default {
                     ? ""
                     : String(data[this.tableChildRelation.ParentFieldName || this.LeftTreeData.FubiaoGLZD || "Id"]);
 
-                this.whereList = nodeResultWhere ?? [
+                this.whereList = nodeResultWhere ?? treeScope?.where ?? [
                     {
                         Name: this.LeftTreeData.ZibiaoGLZD,
                         Value: `${data[this.LeftTreeData.FubiaoGLZD]}`,

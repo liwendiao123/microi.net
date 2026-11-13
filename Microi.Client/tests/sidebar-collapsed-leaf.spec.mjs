@@ -12,7 +12,7 @@ const sourceFile = process.env.MICROI_SIDEBAR_SOURCE || new URL('../src/layout/c
 const source = fs.readFileSync(sourceFile, 'utf8');
 const descriptor = parse(source).descriptor;
 const sandbox = {
-    module: { exports: {} }, Logo: {}, SidebarItem: {}, MenuItem: {}, MenuBottom: {}, ArrowRight: {},
+    module: { exports: {} }, FrameworkStatusWidgets: {}, Logo: {}, SidebarItem: {}, MenuItem: {}, MenuBottom: {}, ArrowRight: {},
     path, generateTitle: title => title, isExternal: value => /^(https?:|mailto:|tel:)/i.test(value),
     window: { setTimeout: () => 1, clearTimeout() {}, open() {} }
 };
@@ -115,6 +115,19 @@ test('the original panel click preserves safe external links and internal routin
     assert.deepEqual(navigated, ['/users']); // The root SidebarItem already resolves its route query before projection.
 });
 
+
+// Imported child is isolated just like Logo/MenuBottom; its real source and host binding remain checked.
+test('framework status child keeps its real import, registration and collapsed sidebar binding', () => {
+    assert.match(descriptor.script.content, /^import FrameworkStatusWidgets from ['"]@\/components\/FrameworkStatusWidgets\.vue['"];?$/m);
+    const child = parse(fs.readFileSync(new URL('../src/components/FrameworkStatusWidgets.vue', import.meta.url), 'utf8')).descriptor;
+    assert.ok(child.template && (child.script || child.scriptSetup), 'real status SFC must exist and parse');
+    assert.equal(sidebar.components.FrameworkStatusWidgets, sandbox.FrameworkStatusWidgets);
+    const hostBindings = [...descriptor.template.content.matchAll(/<FrameworkStatusWidgets\b([^>]+)\/>/g)];
+    assert.equal(hostBindings.length, 1);
+    assert.match(hostBindings[0][1], /placement="sidebar"/);
+    assert.match(hostBindings[0][1], /:collapsed="isCollapse"/);
+});
+
 const render = new Function('Vue', compile(descriptor.template.content, { mode: 'function', prefixIdentifiers: true }).code)(Vue);
 function vnodeTree(node, all = []) {
     if (!node || typeof node !== 'object') return all;
@@ -182,4 +195,19 @@ test('compiled leaf styles allow complete long names without changing the existi
     const item = compiled.code.match(/\.mci-sidebar-compact-flyout\.mci-sidebar-compact-flyout--leaf \.mci-sidebar-flyout-item\s*\{([^}]+)\}/)?.[1];
     assert.match(item, /height:\s*auto/);
     assert.match(item, /min-height:\s*40px/);
+});
+
+test('水波实际贝塞尔振幅清晰可见，周期首尾切线连续且不产生斜线接缝',()=>{
+    const css=descriptor.styles[0].content,svg=decodeURIComponent(css.match(/mask-image:url\("data:image\/svg\+xml,([^\"]+)"\)/)[1]);
+    assert.match(svg,/preserveAspectRatio='none'/);
+    const d=svg.match(/<path d='([^']+)'/)[1],start=d.match(/^M(-?\d+) (-?\d+)/).slice(1).map(Number),segments=[...d.matchAll(/C(-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)/g)].map(m=>m.slice(1).map(Number));
+    let previous=start,previousSlope=null,firstSlope=null;const ys=[];
+    for(const [x1,y1,x2,y2,x3,y3]of segments){
+        const slope=(y1-previous[1])/(x1-previous[0]);if(firstSlope===null)firstSlope=slope;if(previousSlope!==null)assert.equal(slope,previousSlope);
+        for(let i=0;i<=100;i++){const t=i/100,u=1-t;ys.push(u*u*u*previous[1]+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y3);}
+        previousSlope=(y3-y2)/(x3-x2);assert.equal(x3-previous[0],240);previous=[x3,y3];
+    }
+    assert.equal(segments.length,3);assert.equal(previous[1],start[1]);assert.equal(previousSlope,firstSlope);
+    const amplitude=Math.max(...ys)-Math.min(...ys);assert(amplitude>=26&&amplitude<=30,`实绘峰谷差必须明显可见，实际${amplitude}`);assert(Math.min(...ys)>=0&&Math.max(...ys)<=48);
+    assert.match(css,/border-radius:0 0 var\(--mci-shape-panel/);assert.match(css,/animation-play-state:paused/);assert.match(css,/prefers-reduced-motion/);
 });

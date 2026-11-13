@@ -44,6 +44,15 @@ description: Microi 系统日志/监控查询、诊断与治理规范。用于�
 
 ## 请求等待分层归因
 
+### 节点内存回压与 API 退出分别判断
+
+- Linux `Memory.Current.MemoryEnvironment` 保留宿主余量/PSI及最多16层真实可见cgroup；同层current/limit配对，容量取可见有限上限与宿主较小值。
+- `HierarchyVisibility/HiddenAncestorsPossible/HierarchyTruncated`明确namespace隐藏与层数缺口，未知不补零；不能拿API RSS代替共享池用量。
+- 连续两次宿主低余量，或同组高用量伴PSI/高工作集，仅暂拒新请求。HTTP503的`NodeMemory/PressureReason`区分宿主、叶组和共享池；恢复有迟滞，不取消事务或据此停止API。
+- API自身RSS95%回压、98%连续三次有界退出仍独立执行，外部压力不累计硬退出样本。PrivateAddressSpace和累计分配不能替代RSS。
+- `Memory.Current.HostProcesses`复用五秒后台RSS前十，随有界事故保存；核Fresh、Scope、HostProcessesVisible及Pid/Start，无host proc挂载不代表宿主全进程。
+- 详见[内存事故排查手册](references/memory-incident-triage.md)。需后端升级，无新增业务环境变量/SaaS字段/商城资源，现有Memory/Snapshot参数不变。
+
 - 用唯一 TraceId 对齐浏览器计时与 `RecentRequests[].Latency`，分别解释发出前排队、首字节等待、响应接收和服务端顺序阶段；不能将总耗时减 TTFB 当作下载时间。
 - `Latency.Parts` 是含子调用、可能并行的累计墙钟时间，不可相加或等同 CPU。连接打开/连接池等待与 SQL 命令分开；Reader 后续读行不计入 DatabaseCommand。
 - `RuntimeIntervals` 是当前节点最近 30 个约 1 秒同窗样本。分别核对 CPU 执行、I/O wait、steal、GC 暂停、线程池积压、采样唤醒延迟和 cgroup 节流；缺值按不可用处理。旧 Linux CPU 百分比包含 I/O wait，不能直接判定计算饱和。
@@ -285,3 +294,18 @@ OSS/CDN 高费用、文件下载榜单和 NAS 分流还须读取
 - 内存专项至少覆盖：V8 限制关闭的复杂执行、真实 Kestrel TraceId、500 个活动请求、异步嵌套归属、独立采集栈、Mongo 故障、执行中强杀、改名重启、跨节点补传、旧快照重放和租户隔离。
 
 - 原生签名状态必须先对原始 UTF-8 JSON 字节验 HMAC，再以保留小数精度及字符串日期的设置解析；禁止先解析重序列化后验签，否则 SaaS decimal 阈值 1.000000 变为 1.0 会使后台泵停摆。修复读取器时保留既有回执，不手工改写状态或 Ready。
+
+## 框架常驻运行状态
+
+实现/配置顶部和侧栏状态部件时读取[状态部件参考](references/framework-status-widgets.md)。区分WS定时快照、源scope和物理GPU；布局使用公开实体字段、版本哈希CAS，保留租户显式空值与CreateIfMissing扩展。源码、镜像、应用、宿主与浏览器验收分层记录。
+
+9.0.7 已发行的顶部、侧栏与基础快照继续保留。本轮后台 Mongo 遥测、128 项目录、GPU/多盘默认布局及新版展示依赖新版运行时，API/PC 发行目标为 9.0.9，当前尚未发布该版镜像；源码、应用包或本地验收不能证明镜像已发布或部署。系统设置 v8.6.21 的 ServerMinVersion/ClientMinVersion 均为 9.0.9；SaaS v8.8.31 为 ServerMinVersion=9.0.8、ClientMinVersion=9.0.9，不能用 SaaS 的结构门槛代替遥测运行时要求。
+
+使用这些新增能力前，逐项核对采样服务注册、存储实现、已安装的 Managed 动作及网页实测结果。
+
+- 本轮资源历史由API节点后台统一采样写Mongo：CPU/RAM 5秒，GPU/固定盘/可读温度30秒；最新值覆盖，30秒历史桶保留30天。前端通过既有`ManageFrameworkStatus`与Managed引擎读取存储样本，不随浏览器数重复现采。Mongo故障保留未知/存储错误，不能回退现场采样假成功。
+- 实时消息在 `V8.Param.Message`，连接元数据在 `V8.Param.Socket`；必须用真实同级信封回归。WS 非成功结果也要走同一只读 HTTP 降级，保持鉴权和快照验证。
+- 顶部24px圆形漩涡每6秒轮播最多8个可用指标；默认含GPU/显存及多盘，按占用五档变色。资源详情采用圆仪表，磁盘统一为已用；缺总量不从可用字节推算。温度不可读保留null/unavailable。侧栏仅图标、名称与数值同排，不另列WS/时间或增加矩形填充卡片；页脚柔和CSS水波持续动画，页面隐藏及减少动态效果时暂停。
+- 系统设置既有`HideFrameworkFunctions`追加`FrameworkStatusTop`、`FrameworkStatusSidebar`，两项独立，均隐藏时0状态请求；不抹版权/自定义内容或租户布局。通过`microi_get_field_list`、`microi_update_field`合并选项并回读，系统设置与SaaS包同时交付元数据，不携带运行选择值。
+- 最新值/资源历史复用`platform-framework-status Action:Latest/History`到`ManageFrameworkStatus`的固定`TelemetryLatest/TelemetryHistory`原子，只读Mongo，不随请求现场采集；FromUtc/ToUtc/Take最多30天/720条，主租户主库管理员、当前节点、无客户端Tenant/Node/SQL/URL。后端必须再校验，截断明确标记；数据接口不冒充全部监控曲线已接入。
+- 本轮指标目录最多128项，为内置多设备与已有租户扩展并存留容量，单次快照仍最多48项；两者不能混用。大目录须配套后端原子；租户硬件与业务provider分别登记，复用已核验固定来源，不能因另一页面已有数值就声称框架已经安装。

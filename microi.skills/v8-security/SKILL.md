@@ -7,6 +7,8 @@ description: Microi V8 安全指南。用于审查 DiyToken 与权限、可逆�
 
 # Microi V8 安全最佳实践
 
+影视桥、平台管理资格与受控文件流必须读取[网页影视可信协议](references/progressive-01-2-权限校验.md#网页影视可信协议)，当前项目的SaaS单一配置事实源以用户AGENTS为准。
+
 支付接入先读[原生支付与业务事务边界](references/payment-gateway.md)：9.0.2专用原始协议、元数据MCP与秘密入口分离，不向V8传商户材料。
 
 你正在开发 Microi 吾码平台的 V8 引擎代码，必须遵守以下安全规范。
@@ -274,6 +276,6 @@ V8.FormEngine.AddFormData('Comment', {
 
 仅在当前任务涉及对应主题时读取；下列文件合计保留了原 SKILL.md 的全部详细知识。
 
-- [references/progressive-01-2-权限校验.md](references/progressive-01-2-权限校验.md)：2. 权限校验；5. 防重复提交；6. 敏感数据
+- [references/progressive-01-2-权限校验.md](references/progressive-01-2-权限校验.md)：2. 权限校验；5. 防重复提交；6. 敏感数据；网页影视可信协议；9.0.5动态密码/首次改密入口、成对状态列及事故恢复
 - [references/progressive-02-7-日志记录.md](references/progressive-02-7-日志记录.md)：7. 日志记录；8. 错误处理；9. Token、终端会话与租户隔离；10. Jint 运行时升级边界；安全检查清单；浏览器访问密钥
 <!-- microi-progressive:end -->

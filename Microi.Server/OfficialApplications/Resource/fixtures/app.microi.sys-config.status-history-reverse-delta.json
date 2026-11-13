@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.sys-config.json",
+  "sourceVersion": "v8.6.21",
+  "sourceSize": 516204,
+  "sourceSha256": "bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5",
+  "targetVersion": "v8.6.20",
+  "targetSize": 514944,
+  "targetSha256": "3781662cd74888d793bf9fc0920b6244063e2b774a17d8cac5898d9eec9d05e1",
+  "operations": [
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "0"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 9,
+      "remove": 128,
+      "insert": ""
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PackageInfo",
+        "RequiredPlatformCapabilities"
+      ],
+      "index": 26
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PackageInfo",
+        "RequiredPlatformCapabilities"
+      ],
+      "index": 25
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PackageInfo",
+        "RequiredPlatformCapabilities"
+      ],
+      "index": 24
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "RequiredPlatformCapabilities",
+        21
+      ],
+      "start": 41,
+      "remove": 1,
+      "insert": "2"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "0"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Title"
+      ],
+      "start": 0,
+      "remove": 13,
+      "insert": "框架状态真实消息与扩展指标目录"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ChangeType"
+      ],
+      "start": 1,
+      "remove": 6,
+      "insert": "ix"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Content"
+      ],
+      "start": 0,
+      "remove": 107,
+      "insert": "修复实时状态消息信封；指标目录扩展至96项，便于并存CPU、内存、系统盘、资料盘、GPU/显存及租户业务指标。单快照48项、字节预算、当前身份和租户Hook保持。Windows真实资源与顶部轮播须配套本轮前后端更新"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ReleaseTime"
+      ],
+      "start": 9,
+      "remove": 10,
+      "insert": "3 23:40:22"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ServerMinVersion"
+      ],
+      "start": 4,
+      "remove": 1,
+      "insert": "6"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ClientMinVersion"
+      ],
+      "start": 4,
+      "remove": 1,
+      "insert": "5"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DiyFields",
+        155,
+        "Description"
+      ],
+      "start": 5,
+      "remove": 44,
+      "insert": "右上角对应入口"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DiyFields",
+        155,
+        "Data"
+      ],
+      "start": 294,
+      "remove": 100,
+      "insert": ""
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "UpdateTime"
+      ],
+      "start": 9,
+      "remove": 10,
+      "insert": "3 23:38:25"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "Version"
+      ],
+      "start": 5,
+      "remove": 1,
+      "insert": "2"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 169,
+      "remove": 19,
+      "insert": " * Version: v1.0.2\n"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 201,
+      "remove": 81,
+      "insert": " * - 可信本人状态快照、受限provider编排和布局CAS；目录最多96项，输出快照最多48项且保持字节与身份边界。\n"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 499,
+      "remove": 132,
+      "insert": "if(['Bootstrap','Snapshot','Catalog','GetConfig','SaveConfig'].indexOf(action)<0)return {Code:0,Msg:'状态动作不受支持'};\n"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 644,
+      "remove": 194,
+      "insert": "if(p.OwnerId!==undefined||p.Tenant!==undefined||p.ProviderApiEngine!==undefined||p.Sql!==undefined||p.Url!==undefined)return {Code:0,Msg:'状态参数不受支持'};\n"
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 945,
+      "remove": 337,
+      "insert": ""
+    },
+    {
+      "op": "text",
+      "path": [
+        "SysApiEngines",
+        7,
+        "ApiV8Code"
+      ],
+      "start": 3068,
+      "remove": 70,
+      "insert": "if(metricIds.length>96)return fail('StatusProviderRegistryInvalid');\n"
+    }
+  ]
+}

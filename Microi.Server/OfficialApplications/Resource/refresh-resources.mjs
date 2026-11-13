@@ -7,6 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { validatePaymentMetadataContract } from './configure-payment-channel-metadata-resource.mjs';
+import { validateOfficialLeftTreeOptionsPackage } from './configure-official-left-tree-resource.mjs';
+import { planConvergedReplicaBaseRepair, planPublishedControlCommonBaseRepair } from './resource-replica-base-repair.mjs';
 import {
   advanceOfficialPackageVersion,
   canonicalizeResource,
@@ -222,6 +224,168 @@ function validateReleaseCandidate(name, content) {
     }
     const packageEngines = Array.isArray(packageModel.SysApiEngines) ? packageModel.SysApiEngines : [];
     const packageEngineMap = new Map(packageEngines.map(engine => [String(engine.ApiEngineKey || ''), engine]));
+function validatePlatform905ManagedPackageContract(name, packageModel, digest) {
+  // PLATFORM905_MANAGED_PACKAGE_CONTRACT_V1: exact approved source-contract identities, never arbitrary extra engines.
+  var contracts = {
+  "app.microi.sys_user.json": {
+    "key": "platform-first-password-change",
+    "packageMin": "v8.7.17",
+    "id": "d8237f5e-08be-59cc-8ca6-953253ddc6f9",
+    "sha": "d40c727fc8bddc652ae30646810bacf3a41711d991a558dfec401c35e15b45cd",
+    "anonymous": 1,
+    "capability": "V8.Method.ManageFirstPasswordChange",
+    "name": "首次登录可信改密"
+  },
+  "app.microi.module-engine.json": {
+    "key": "platform-left-tree-scope",
+    "packageMin": "v8.4.12",
+    "id": "64da8e72-f402-508a-b5a4-72641d1c1896",
+    "sha": "54b336f899f401c2df61cbe44c4ea769fbd3436af37792452d8189b14634dcad",
+    "anonymous": 0,
+    "capability": "V8.Method.ResolveLeftTreeScope",
+    "name": "当前菜单授权树范围"
+  }
+};
+  var contract = contracts[name];
+  if (!contract) return '';
+  var info = packageModel.PackageInfo || {};
+  var engines = Array.isArray(packageModel.SysApiEngines) ? packageModel.SysApiEngines : [];
+  var capabilities = Array.isArray(info.RequiredPlatformCapabilities) ? info.RequiredPlatformCapabilities : [];
+  function versionAtLeast(left, right) {
+    if (typeof left !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(left)) return false;
+    var a=left.replace(/^v/,'').split('.').map(Number),b=right.replace(/^v/,'').split('.').map(Number);
+    for(var n=0;n<3;n++)if(a[n]!==b[n])return a[n]>b[n];
+    return true;
+  }
+  var matches=engines.filter(function(e){return String(e.ApiEngineKey||'').toLowerCase()===contract.key;});
+  var engineCapability='ApiEngine:'+contract.key+'@v1.0.0';
+  if(!versionAtLeast(info.Version,contract.packageMin)) {
+    if(matches.length || capabilities.indexOf(engineCapability)>=0 || capabilities.indexOf(contract.capability)>=0)
+      throw new Error('Platform905ManagedPackageContract: premature owner/version declaration '+name);
+    return '';
+  }
+  var engine=matches[0],policy=packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[contract.key];
+  if(matches.length!==1 || !versionAtLeast(info.ServerMinVersion,'9.0.5') || !engine
+      || engine.Id!==contract.id || engine.ApiEngineKey!==contract.key || engine.Version!=='v1.0.0'
+      || engine.ApiName!==contract.name || engine.ApiAddress!=='/apiengine/'+contract.key || engine.ApiRoutes!==null
+      || engine.IsEnable!==1 || engine.IsDeleted!==0 || engine.AllowAnonymous!==contract.anonymous
+      || engine.EnableLog!==0 || engine.StopHttp!==0 || engine.ApiRole!=='[]'
+      || engine.Timeout!==30 || engine.LimitMemory!==128 || engine.LimitRecursion!==5000 || engine.MaxStatements!==100000
+      || engine.Lock!==0 || engine.ResponseFile!==0 || engine.V8Unlimited!==0
+      || engine.LogParam!=null && engine.LogParam!==0 || engine.LogResult!=null && engine.LogResult!==0
+      || !policy || policy.Ownership!=='Platform' || policy.UpgradePolicy!=='Managed'
+      || typeof engine.ApiV8Code!=='string' || digest(engine.ApiV8Code)!==contract.sha
+      || capabilities.indexOf(engineCapability)<0 || capabilities.indexOf(contract.capability)<0)
+    throw new Error('Platform905ManagedPackageContract: exact source/identity/policy/minimum mismatch '+name);
+  if(name==='app.microi.module-engine.json') {
+    var actual=engines.map(function(e){return e.ApiEngineKey;}).sort();
+    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))
+      throw new Error('Platform905ManagedPackageContract: module exact owner closure mismatch');
+  }
+  return contract.key;
+}
+function validateFrameworkStatusPackageContract(name, packageModel) {
+function text(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return value.toString();
+}
+
+function compareVersions(left, right) {
+  var leftParts = text(left).replace(/^v/i, "").split(".");
+  var rightParts = text(right).replace(/^v/i, "").split(".");
+  for (var index = 0; index < 3; index++) {
+    var leftValue = Number(leftParts[index] || 0);
+    var rightValue = Number(rightParts[index] || 0);
+    if (leftValue !== rightValue) return leftValue > rightValue ? 1 : -1;
+  }
+  return 0;
+}
+
+function asArray(value) {
+  return value && typeof value.length === "number" ? value : [];
+}
+
+function rowName(row, fieldName) {
+  return text(row && row[fieldName]).toLowerCase();
+}
+
+function sha256(value) { return createHash('sha256').update(text(value),'utf8').digest('hex'); }
+  // WIDGETS_EXACT_OFFICIAL_PACKAGE_CONTRACT_V1：仅这次真实导出的固定字段/三接口；旧闭包和其它Hook不放宽。
+  var owner = name === 'app.microi.sys-config.json';
+  if (!owner && name !== 'app.microi.saas-engine.json') return [];
+  var info = packageModel.PackageInfo || {}, engines = asArray(packageModel.SysApiEngines);
+  var capabilities = asArray(info.RequiredPlatformCapabilities), fieldName = 'FrameworkStatusWidgets';
+  var tableId = 'c8570fa6-c10f-4014-8cb4-4b046e7ba69c', fieldId = '01M79GW09MXP91ZHQFPRNZ4PS8';
+  var definitions = [
+    {Key:'platform-framework-status',Id:'01M79H8MV3T5GSB1QXQZ63KW6W',Sha:'11be6035bece16664efcada98bb47e597b3c41e49a869188e95339373a4c3e7e',Name:'框架运行状态',Stop:0,Response:'JSON'},
+    {Key:'platform-framework-status-live',Id:'01M79HQ6K5R9H475R2HYMPZBHC',Sha:'4d16128b0e2901db595cb83c4ef1b6f870e548ac786fc68632134ce53a1092d5',Name:'框架状态实时通道',Stop:0,Response:'SignalR'},
+    {Key:'platform-framework-status-custom-hook',Id:'01M79JBG86K4K2R93F846VMMJR',Sha:'46f4a3bd6df305435fd0a6837d54163c00a55d8d71601f8f2ea582a9c7722f6d',Name:'框架状态租户扩展',Stop:1,Response:'JSON'}
+  ];
+  // 新包只接纳本轮真实MCP导出并已验证的修复正文；旧版不可变包仍按原摘要校验，不放宽为任意源码。
+  if (owner && compareVersions(info.Version, 'v8.6.19') >= 0) {
+    definitions[1].Version = 'v1.0.2';
+    definitions[1].Sha = '8861a212d6e4588427d4c4aef54a72f64d6f505b766e986f24afcc5c4170ab71';
+  }
+  if (owner && compareVersions(info.Version, 'v8.6.20') >= 0) {
+    definitions[0].Version = 'v1.0.2';
+    definitions[0].Sha = 'bbf1c38c9aa8d0a0e67edd339506e03cc38923db32a10e8ab006e7bd3916642a';
+  }
+  // 多设备目录与Mongo读入口只接受本次标准MCP完整导出的正文；旧版本保持原不可变摘要。
+  if (owner && compareVersions(info.Version, 'v8.6.21') >= 0) {
+    definitions[0].Version = 'v1.0.3';
+    definitions[0].Sha = 'bc7de02b767453dfc4479c83461a7567710dbbed85cfa3addae3e2e03d9ce33c';
+  }
+  var fields = asArray(packageModel.DiyFields).filter(function(f) {return rowName(f,'Name') === fieldName.toLowerCase();});
+  var columns = asArray(packageModel.PhysicalColumns).filter(function(c) {return rowName(c,'TABLE_NAME') === 'sys_config' && rowName(c,'COLUMN_NAME') === fieldName.toLowerCase();});
+  var selected = engines.filter(function(e) {return definitions.some(function(d) {return rowName(e,'ApiEngineKey') === d.Key;});});
+  var minimum = owner ? 'v8.6.18' : 'v8.8.28';
+  var declared = compareVersions(info.Version,minimum) >= 0 || fields.length || columns.length || selected.length
+    || capabilities.some(function(c) {return /FrameworkStatus|platform-framework-status/.test(text(c));});
+  if (!declared) return [];
+  if (compareVersions(info.Version,minimum) < 0 || text(info.AppId) !== name.replace(/\.json$/,''))
+    throw new Error('FrameworkStatusPackageContract: premature version or wrong owner');
+  var tables = asArray(packageModel.DiyTables).filter(function(t) {return rowName(t,'Name') === 'sys_config' || text(t.Id) === tableId;});
+  if (tables.length !== 1 || tables[0].Id !== tableId || rowName(tables[0],'Name') !== 'sys_config'
+      || fields.length !== 1 || fields[0].Id !== fieldId || fields[0].TableId !== tableId
+      || fields[0].Name !== fieldName || fields[0].Type !== 'longtext'
+      || fields[0].Readonly !== 1 || fields[0].Visible !== 0 || fields[0].AppVisible !== 0
+      || fields[0].DefaultValue != null && fields[0].DefaultValue !== ''
+      || columns.length !== 1 || columns[0].COLUMN_NAME !== fieldName || columns[0].DATA_TYPE !== 'longtext'
+      || columns[0].COLUMN_TYPE !== 'longtext' || columns[0].IS_NULLABLE !== 'YES' || columns[0].COLUMN_DEFAULT !== null
+      || !/^v?\d+\.\d+\.\d+(?:\.\d+)?$/.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion,'9.0.6') < 0)
+    throw new Error('FrameworkStatusPackageContract: exact hidden field, physical column or native minimum mismatch');
+  var required = ['ServerField:sys_config.FrameworkStatusWidgets'];
+  if (owner) required = required.concat(['V8.Method.ManageFrameworkStatus'].concat(definitions.map(function(d) {return 'ApiEngine:'+d.Key+'@'+(d.Version||'v1.0.1');})));
+  required.forEach(function(c) {if (capabilities.indexOf(c) < 0 || capabilities.indexOf(c) !== capabilities.lastIndexOf(c)) throw new Error('FrameworkStatusPackageContract: missing or duplicate capability');});
+  asArray(packageModel.DataSets).forEach(function(s) {
+    if (rowName(s,'TableName') !== 'sys_config') return;
+    asArray(s.Rows).forEach(function(r) {if (Object.keys(r || {}).some(function(k) {return k.toLowerCase() === fieldName.toLowerCase();})) throw new Error('FrameworkStatusPackageContract: tenant runtime value is not distributable');});
+  });
+  if (!owner) {if (selected.length) throw new Error('FrameworkStatusPackageContract: duplicate managed owner in SaaS');return [];}
+  if (selected.length !== 3) throw new Error('FrameworkStatusPackageContract: incomplete or duplicate interface closure');
+  return definitions.map(function(d) {
+    var rows = selected.filter(function(e) {return rowName(e,'ApiEngineKey') === d.Key;}), e = rows[0];
+    var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[d.Key];
+    if (rows.length !== 1 || e.ApiEngineKey !== d.Key || e.Id !== d.Id || e.Version !== (d.Version||'v1.0.1') || e.ApiName !== d.Name
+        || typeof e.ApiV8Code !== 'string' || sha256(e.ApiV8Code) !== d.Sha || e.ApiAddress !== '/apiengine/'+d.Key
+        || e.ApiRoutes != null && e.ApiRoutes !== '' || e.IsEnable !== 1 || e.IsDeleted !== 0
+        || e.AllowAnonymous !== 0 || e.EnableLog !== 0 || e.StopHttp !== d.Stop || e.ResponseType !== d.Response
+        || e.ApiRole !== '["$authenticated"]' || e.V8Limit !== 1 || e.V8Unlimited !== 0 || e.Lock !== 0
+        || e.Timeout !== 600 || e.MaxStatements !== 50000000 || e.LimitMemory !== 2048 || e.LimitRecursion !== 2000
+        || e.LockKey != null && e.LockKey !== '' || e.ResponseFile != null && e.ResponseFile !== 0
+        || e.LogParam != null && e.LogParam !== 0 || e.LogResult != null && e.LogResult !== 0
+        || e.DataSourceType != null && e.DataSourceType !== ''
+        || !policy || policy.Ownership !== (d.Stop ? 'Tenant' : 'Platform') || policy.UpgradePolicy !== (d.Stop ? 'CreateIfMissing' : 'Managed'))
+      throw new Error('FrameworkStatusPackageContract: exact source, identity, execution metadata or ownership mismatch');
+    return d.Key;
+  });
+}
+
+    const frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);
+    const managed905Key=validatePlatform905ManagedPackageContract(name,packageModel,value=>createHash('sha256').update(value,'utf8').digest('hex'));
+    const treeOptionKeys = name === 'app.microi.sys_user.json' ? validateOfficialLeftTreeOptionsPackage(packageModel) : [];
     if (packageEngineMap.size !== packageEngines.length) {
       throw new Error(`${name} 存在重复 ApiEngineKey。`);
     }
@@ -232,13 +396,13 @@ function validateReleaseCandidate(name, content) {
     const packageContracts = {
       'app.microi.sys_user.json': {
         minimumVersion: 7_006_005,
-        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations', ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013 ? ['platform-directory-batch-delete'] : [])],
-        tenantHooks: ['platform-user-custom-hook'],
+        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations', ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013 ? ['platform-directory-batch-delete'] : []), ...(managed905Key ? [managed905Key] : []), ...treeOptionKeys],
+        tenantHooks: ['platform-user-custom-hook', ...treeOptionKeys.filter(key => key.endsWith('-hook'))],
       },
       'app.microi.sys-config.json': {
         minimumVersion: 6_004_005,
-        exactKeys: ['platform-tenant-system-settings', 'platform-system-settings-custom-hook', 'platform-hdfs-upload', 'platform-hdfs-upload-hook', ...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : [])],
-        tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook'],
+        exactKeys: ['platform-tenant-system-settings', 'platform-system-settings-custom-hook', 'platform-hdfs-upload', 'platform-hdfs-upload-hook', ...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : []), ...frameworkStatusKeys],
+        tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook', ...frameworkStatusKeys.filter(key => key === 'platform-framework-status-custom-hook')],
       },
       'app.microi.message-notification.json': {
         minimumVersion: 1_000_011,
@@ -310,14 +474,6 @@ function validateReleaseCandidate(name, content) {
           throw new Error(`${name} 缺少安全最小化 AI 个性化 Hook 契约。`);
         }
         const capabilities = packageModel?.PackageInfo?.RequiredPlatformCapabilities || [];
-        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013) {
-          const batch = String(packageEngineMap.get('platform-directory-batch-delete')?.ApiV8Code || '');
-          if (!batch.includes('AuthorizeMcpRoleManagement') || !batch.includes('input.Ids.length > 50')
-            || !batch.includes('platform-sys-user-admin') || !batch.includes('FailedCount')
-            || !batch.includes('V8.CurrentUser.Id') || !batch.includes('Number(row.Level) >= 9999')) {
-            throw new Error(`${name} 缺少系统目录批量删除的可信身份、边界或逐项回执。`);
-          }
-        }
         for (const capability of [
           'ApiEngine:platform-ai-account@v1.1.0',
           'V8.Method.RequireManagedProtocolContext',
@@ -343,6 +499,14 @@ function validateReleaseCandidate(name, content) {
         const adminCode = String(adminEngine?.ApiV8Code || '');
         const overviewCode = String(packageEngineMap.get('platform-home-overview')?.ApiV8Code || '');
         const capabilities = packageModel?.PackageInfo?.RequiredPlatformCapabilities || [];
+        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013) {
+          const batch = String(packageEngineMap.get('platform-directory-batch-delete')?.ApiV8Code || '');
+          if (!batch.includes('AuthorizeMcpRoleManagement') || !batch.includes('input.Ids.length > 50')
+            || !batch.includes('platform-sys-user-admin') || !batch.includes('FailedCount')
+            || !batch.includes('V8.CurrentUser.Id') || !batch.includes('Number(row.Level) >= 9999')) {
+            throw new Error(`${name} 缺少系统目录批量删除的可信身份、边界或逐项回执。`);
+          }
+        }
         if (semanticNumber(adminEngine?.Version) < 1_000_002
           || !adminCode.includes('V8.Method.ManageSysUserAdmin')
           || !adminCode.includes('platform-user-custom-hook')
@@ -1210,6 +1374,14 @@ async function readCurrentReleaseVersion() {
 }
 
 const prepareCandidate = process.argv.includes('--prepare-candidate');
+const repairConvergedReplica = process.argv.find(arg=>arg.startsWith('--repair-converged-replica-base='))?.split('=').slice(1).join('=');
+const restorePublishedControlBase = process.argv.includes('--restore-published-control-common-base');
+if (restorePublishedControlBase && (repairConvergedReplica || process.argv.some(arg=>['--publish','--prepare-candidate','--validate-only','--synchronize-local','--initialize-base','--repair-base-from-remote','--bootstrap-missing','--require-unchanged-candidate','--allow-verified-offline'].includes(arg)))) {
+  throw new Error('--restore-published-control-common-base 只允许固定控制面、在线强回读的单项共同点修复');
+}
+if (repairConvergedReplica && process.argv.some(arg=>['--publish','--prepare-candidate','--validate-only','--synchronize-local','--initialize-base','--repair-base-from-remote','--bootstrap-missing','--require-unchanged-candidate','--allow-verified-offline'].includes(arg))) {
+  throw new Error('--repair-converged-replica-base 仅允许显式单资源、在线强回读的独立基线修复');
+}
 if (prepareCandidate && process.argv.some(arg => [
   '--publish', '--validate-only', '--synchronize-local', '--initialize-base',
   '--repair-base-from-remote', '--bootstrap-missing', '--require-unchanged-candidate',
@@ -1320,6 +1492,37 @@ if (process.argv.includes('--validate-only')) {
     for (const name of resourceNames) {
       printResource(name, localResources.get(name), '已验证离线基线（未实时同步官网）');
     }
+    process.exit(0);
+  }
+
+  if (restorePublishedControlBase) {
+    const name='official-resource-api.js',file=resolve(baseDirectory,name),before=await readFile(file,'utf8');
+    if (!baseResources.has(applicationStorePackageName)||!remoteResources.has(applicationStorePackageName))throw new Error('固定控制面共同点缺少完整发布包回执');
+    const planned=planPublishedControlCommonBaseRepair({basePackage:baseResources.get(applicationStorePackageName),
+      remotePackage:remoteResources.get(applicationStorePackageName).content,previousBase:before,
+      local:localResources.get(name),remote:remoteResources.get(name).content});
+    if(await readFile(file,'utf8')!==before
+      ||canonicalizeResource(name,await readFile(resolve(outputDirectory,name),'utf8'))!==localResources.get(name)
+      ||canonicalizeResource(applicationStorePackageName,await readFile(resolve(baseDirectory,applicationStorePackageName),'utf8'))!==baseResources.get(applicationStorePackageName))
+      throw new Error('固定控制面共同点在官网回读后发生并发变化');
+    if(planned.changed)await writeFile(file,planned.content,'utf8');
+    if(await readFile(file,'utf8')!==planned.content)throw new Error('固定控制面共同点归位后强回读不一致');
+    process.stdout.write(JSON.stringify({Changed:planned.changed,...planned.proof})+'\n');process.exit(0);
+  }
+
+  if (repairConvergedReplica) {
+    if (!baseResources.has(applicationStorePackageName) || !baseResources.has(repairConvergedReplica)
+        || !localResources.has(repairConvergedReplica) || !remoteResources.has(repairConvergedReplica))
+      throw new Error('指定副本没有完整的旧基线、本地候选和官网强回读，不能修复');
+    const file = resolve(baseDirectory, repairConvergedReplica);
+    const before = await readFile(file, 'utf8');
+    const planned = planConvergedReplicaBaseRepair({name:repairConvergedReplica,
+      basePackage:baseResources.get(applicationStorePackageName),remotePackage:remoteResources.get(applicationStorePackageName).content,
+      previousBase:before,local:localResources.get(repairConvergedReplica),remote:remoteResources.get(repairConvergedReplica).content});
+    if (await readFile(file, 'utf8') !== before) throw new Error('指定副本基线在强回读后发生并发变化');
+    if (planned.changed) await writeFile(file, planned.content, 'utf8');
+    if (await readFile(file, 'utf8') !== planned.content) throw new Error('指定副本基线修复后强回读不一致');
+    process.stdout.write(JSON.stringify({Mode:'ConvergedSingleReplicaBaseRepair',Changed:planned.changed,...planned.proof})+'\n');
     process.exit(0);
   }
 

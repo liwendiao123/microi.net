@@ -16,7 +16,7 @@ function exported(){
     SysApiEngines:ai.SysApiEngines.filter(x=>x.ApiEngineKey==='platform-ai-runtime')}};
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.0.2');assert.equal(saas.PackageInfo.ServerMinVersion,'9.0.2');
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.0.8');assert.equal(saas.PackageInfo.ServerMinVersion,'9.0.8');
   for(const name of names){
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);
     assert.ok(ai.DiyFields.filter(x=>x.TableId===t[0].Id).every(x=>x.Readonly===1));
@@ -27,6 +27,7 @@ test('official local media package candidates have exact structure, owners and n
   assert.equal(ai.ResourcePolicies.ApiEngines['platform-ai-runtime'].UpgradePolicy,'Managed');
   assert.equal(ai.ResourcePolicies.ApiEngines['platform-ai-custom-hook'].UpgradePolicy,'CreateIfMissing');
   assert.equal(ai.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime').ApiV8Code,readFileSync(new URL('./platform-ai-runtime.js',import.meta.url),'utf8'));
+  assert.equal(ai.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime').Version,'v1.1.6');
   assert.equal(saas.DiyFields.filter(x=>x.Name==='AiLocalMediaRuntime').length,1);
   assert.ok(!saas.DataSets.some(x=>x.TableName==='sys_osclients'&&x.Rows?.length));
 });
@@ -38,4 +39,6 @@ test('same official exports are idempotent and incomplete or writable native exp
   assert.throws(()=>configureLocalMediaPackages(ai,saas,writable.native,writable.config),/readonly/);
   const rows=structuredClone(e);rows.native.DataSets=[{TableName:'mci_ai_gpu_slot',Rows:[{ResourceId:'private-gpu'}]}];
   assert.throws(()=>configureLocalMediaPackages(ai,saas,rows.native,rows.config),/structure-only/);
+  const oldRuntime=structuredClone(e);oldRuntime.config.SysApiEngines[0].Version='v1.1.5';
+  assert.throws(()=>configureLocalMediaPackages(ai,saas,oldRuntime.native,oldRuntime.config),/Managed engine is not verified/);
 });

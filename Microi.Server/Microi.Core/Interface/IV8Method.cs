@@ -171,6 +171,14 @@ namespace Microi.net
         /// <summary>固定官网入口通过短信证明重置单向密码哈希。</summary>
         DosResult ResetPlatformSmsPassword(dynamic dynamicParam);
 
+        /// <summary>固定Managed首次改密：只接受真实认证短票据与稳定请求编号，不签发业务JWT。</summary>
+        DosResult ManageFirstPasswordChange(dynamic dynamicParam);
+        /// <summary>当前授权左右布局的只读后代范围，不接受 owner/tenant/SQL。</summary>
+        DosResult ResolveLeftTreeScope(dynamic dynamicParam);
+
+        /// <summary>系统账号正式提交前事件：主机上下文绑定的密码策略、摘要和凭据状态原子。</summary>
+        DosResult PrepareSysUserFormPassword();
+
         /// <summary>固定管理入口有界诊断/修复旧重置造成的密码编码不一致。</summary>
         DosResult RepairPlatformPasswordEncoding(dynamic dynamicParam);
 
@@ -352,6 +360,9 @@ namespace Microi.net
         /// </summary>
         DosResult GetSystemObservability(dynamic dynamicParam);
 
+        /// <summary>固定状态接口的受控节点采样与声明校验；旧自定义实现明确降级。</summary>
+        DosResult ManageFrameworkStatus(dynamic parameters) => new DosResult(0, null, "FrameworkStatusUnsupported");
+
         /// <summary>
         /// 平台管理员执行受限的 IP 封禁/解封；租户、操作者和审计字段均由可信后端决定。
         /// </summary>
@@ -490,5 +501,7 @@ namespace Microi.net
         DosResult GetPublicResourceBackupUrls(dynamic dynamicParam);
         /// <summary>只读解析公开应用的精确已提交历史安装包，不接收 URL、摘要或复制状态。</summary>
         DosResult GetHistoricalApplicationAssetUrl(dynamic dynamicParam);
+        /// <summary>只从活动登录会话与当前租户主库重算平台管理资格，不接受客户端身份。</summary>
+        bool IsCurrentPlatformAdministrator() => false;
     }
 }

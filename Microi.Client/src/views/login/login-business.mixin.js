@@ -1,5 +1,6 @@
 // Element Plus 的 el-dialog 自带 draggable 属性，不需要自定义指令
 import { computed } from "vue";
+import { openFirstPasswordChange } from "./open-first-password-change.js";
 import { useRouter, useRoute } from "vue-router";
 // 使用 Pinia 替代 Vuex
 import { useDiyStore, useSettingsStore, useUserStore, usePermissionStore } from "@/pinia";
@@ -298,6 +299,7 @@ export default {
             ThemeTransitionTimer: 0,
             LoginVisualReady: false,
             LoginComponentUnmounted: false,
+            FirstPasswordChangeClose: null,
             tipId: "",
             redirect: undefined,
             otherQuery: {},
@@ -332,6 +334,8 @@ export default {
     beforeUnmount() {
         var self = this;
         self.LoginComponentUnmounted = true;
+        self.FirstPasswordChangeClose?.();
+        self.FirstPasswordChangeClose = null;
         // 离开登录页后恢复真实当前用户外观；匿名预览不能带入下一张业务页面。
         self.diyStore.loginAppearanceActive = false;
         self.diyStore.loginAppearancePreview = {};
@@ -506,7 +510,34 @@ export default {
             }
             return true;
         },
+        HandleFirstPasswordChange(result) {
+            if (result?.Code !== 1008) return false;
+            // No success/token/navigation path may run before the native password-state gate.
+            this.LoginWaiting = false;
+            this.IdentityLoginWaiting = "";
+            this.LoginStage = "idle";
+            this.Pwd = "";
+            if (this.FirstPasswordChangeClose) return true;
+            try {
+                this.FirstPasswordChangeClose = openFirstPasswordChange(result, {
+                    post: (url, data) => this.DiyCommon.PostAsync({ url, data, dataType: "json",
+                        skipAuthorization: true, suppressAuthFailure: true, suppressErrorNotification: true }),
+                    completed: () => {
+                        removeRememberedLoginAccount({ ...this.GetCredentialStorageOptions(), account: this.Account });
+                        this.FirstPasswordChangeClose = null;
+                        this.LoadRememberedAccounts();
+                        this.DiyCommon.Tips("密码已更新，请使用新密码重新登录。");
+                        if (this.EnableCaptcha) { this.GetCaptcha(); this.CaptchaValue = ""; }
+                    },
+                    closed: () => { this.FirstPasswordChangeClose = null; }
+                });
+            } catch (error) {
+                this.DiyCommon.Tips(error?.message || "首次改密验证已过期，请重新登录。", false);
+            }
+            return true;
+        },
         CompleteIdentityLogin(result) {
+            if (this.HandleFirstPasswordChange(result)) return false;
             if (!result || result.Code !== 1) throw new Error(result?.Msg || "身份验证登录失败。");
             this.LoginResult = result;
             this.PersistRememberedLogin(result.Data || {});
@@ -1067,6 +1098,7 @@ export default {
                     loginParam._CaptchaValue = self.CaptchaValue;
                 }
                 const result = await self.DiyCommon.PostAsync(self.DiyApi.Login(), loginParam);
+                if (self.HandleFirstPasswordChange(result)) return;
                 if (!self.DiyCommon.Result(result)) {
                     if (self.EnableCaptcha) {
                         self.GetCaptcha();
@@ -1174,6 +1206,7 @@ export default {
                     skipAuthorization: true,
                     suppressAuthFailure: true
                 });
+                if (self.HandleFirstPasswordChange(result)) { self.RegModel.Pwd = ""; self.RegModel.Pwd2 = ""; return; }
                 if (!self.DiyCommon.Result(result)) return;
 
                 // HTTP 响应头是首选；兼容未暴露 authorization 响应头的跨域部署，
@@ -1271,6 +1304,14 @@ export default {
                         }
                         throw error;
                     }
+                    if (ssoResult.Code === 1008) {
+                        if (usesDiyToken) {
+                            if (previousToken) self.DiyCommon.setToken(previousToken);
+                            else self.DiyCommon.removeToken();
+                        }
+                        self.HandleFirstPasswordChange(ssoResult);
+                        return;
+                    }
                     if (ssoResult.Code == 1) {
                         self.LoginResult = ssoResult;
                         self.diyStore.setState("SystemStyle", "Classic");
@@ -1345,6 +1386,7 @@ export default {
                 //     self.GetCaptcha();
                 //     self.CaptchaValue = '';
                 // }
+                if (self.HandleFirstPasswordChange(result)) return;
                 if (self.DiyCommon.Result(result)) {
                     self.LoginResult = result;
                     self.PersistRememberedLogin(result.Data || {});

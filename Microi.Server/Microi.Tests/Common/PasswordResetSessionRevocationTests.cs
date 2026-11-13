@@ -153,6 +153,8 @@ public sealed class PasswordResetSessionRevocationTests
             memory.Values[key] = JsonConvert.SerializeObject(latest);
         };
 
+        // 本测试仍执行真实主库凭据检查；只补活动旧账号，不绕过 revision/待改密限制。
+        using var primary = new LegacySessionCredentialFixture(scope.Tenant, scope.UserId);
         var authenticated = await DiyToken.GetCurrentToken(sourceToken, scope.Tenant);
 
         Assert.NotNull(authenticated?.CurrentUser);

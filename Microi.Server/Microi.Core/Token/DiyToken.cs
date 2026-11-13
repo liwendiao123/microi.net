@@ -758,24 +758,6 @@ namespace Microi.net
                     #endregion
                     var tokenExpires = DateTime.Now.Add(ResolveClientTokenLifetime(clientModel, clientType));
 
-                    var handler = new JwtSecurityTokenHandler();
-
-                    var jwtKey = ResolveJwtSigningKey(clientModel);
-
-                    var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-                    var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
-
-                    var token = new JwtSecurityToken(
-                        issuer: "microi",
-                        audience: "microi",
-                        claims: claims,
-                        expires: tokenExpires,
-                        signingCredentials: credentials
-                    );
-                    var jwtTokenHandler = new JwtSecurityTokenHandler();
-                    access_token = jwtTokenHandler.WriteToken(token);
-
-
                     //不能用.Result，否则 redis 会超时 timeout 5000
                     var DiyCacheBase = MicroiEngine.CacheTenant.Cache(osClient);
                     var userTokenCacheKey = LoginSessionCacheKeys.User(osClient, userId);
@@ -783,6 +765,7 @@ namespace Microi.net
                     CurrentToken tokenModel = null;
                     var rotateFromToken = NormalizeBearerToken(param.RotateFromToken);
                     var rotationFailureMessage = "";
+                    DosResult<CurrentToken> firstPasswordChange = null;
                     var lockResult = await MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam
                     {
                         Key = $"{userTokenCacheKey}:Rotate",
@@ -792,20 +775,14 @@ namespace Microi.net
                         UseExponentialBackoff = true
                     }, async () =>
                     {
-                        if (param.PasswordAuthentication != null)
+                        // 所有正常、短信、SSO、访问密钥、刷新和开发终端签发共用主库状态门禁。
+                        // CurrentUser内伪造PwdChangeRequired=0/PwdRevision无效。
+                        var primaryUser = PasswordCredentialStateRuntime.ReadPrimary(osClient, userId);
+                        if (param.PasswordAuthentication != null && !param.PasswordAuthentication.Matches(osClient, primaryUser))
                         {
-                            // 与撤销使用同一 Rotate 锁，并从主库重验已验证的密码材料。
-                            // 旧密码在重置前验证、重置后才进入签发的请求不能创建新会话。
-                            var latestCredential = clientModel.Db.FromSql(
-                                "SELECT Id,State,IsDeleted,Pwd,PwdEncode FROM sys_user WHERE Id=@Id")
-                                .AddInParameter("Id", userId).First<dynamic>();
-                            var primaryUser = latestCredential == null ? null : JObject.FromObject((object)latestCredential);
-                            if (!param.PasswordAuthentication.Matches(osClient, primaryUser))
-                            {
-                                rotationFailureMessage = DiyMessage.GetLang(osClient, "AccountOrPwdError", param.PasswordAuthentication.Language);
-                                tokenModel = null;
-                                return;
-                            }
+                            rotationFailureMessage = DiyMessage.GetLang(osClient, "AccountOrPwdError", param.PasswordAuthentication.Language);
+                            tokenModel = null;
+                            return;
                         }
                         try
                         {
@@ -833,6 +810,40 @@ namespace Microi.net
                             tokenModel = null;
                             return;
                         }
+
+                        var credentialState = PasswordCredentialState.Read(primaryUser);
+                        var passwordPolicy = TenantPasswordPolicyRuntime.Load(osClient);
+                        if (passwordPolicy.ForceFirstPasswordChange && !credentialState.Installed)
+                        {
+                            rotationFailureMessage = "请先安装完整905系统账号应用及密码状态字段，再启用首次改密策略。";
+                            tokenModel = null;
+                            return;
+                        }
+                        if (credentialState.ChangeRequired)
+                        {
+                            firstPasswordChange = FirstPasswordChangeService.Issue(osClient, primaryUser, passwordPolicy);
+                            tokenModel = null;
+                            return;
+                        }
+                        if (credentialState.Installed)
+                            claims.Add(new Claim(PasswordCredentialState.RevisionClaim,
+                                credentialState.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                        var handler = new JwtSecurityTokenHandler();
+
+                        var jwtKey = ResolveJwtSigningKey(clientModel);
+
+                        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+                        var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
+
+                        var token = new JwtSecurityToken(
+                            issuer: "microi",
+                            audience: "microi",
+                            claims: claims,
+                            expires: tokenExpires,
+                            signingCredentials: credentials
+                        );
+                        var jwtTokenHandler = new JwtSecurityTokenHandler();
+                        access_token = jwtTokenHandler.WriteToken(token);
 
                         if (tokenModel == null)
                         {
@@ -886,6 +897,7 @@ namespace Microi.net
 
                         await DiyCacheBase.SetAsync(userTokenCacheKey, tokenModel);
                     });
+                    if (lockResult.Code == 1 && firstPasswordChange != null) return firstPasswordChange;
                     if (lockResult.Code != 1 || tokenModel == null)
                     {
                         return new DosResult<CurrentToken>(
@@ -1063,6 +1075,8 @@ namespace Microi.net
                         Token = token
                     };
                 }
+                if (!PasswordCredentialStateRuntime.AllowsSession(osClient, userId, claims))
+                    return new CurrentToken { OsClient = osClient, Token = token };
                 // 读取只清洗本次投影；旧请求快照不得覆盖并发签发或吊销后的会话。
                 // 持久投影由签发与 RefreshLoginUser 在同一轮换锁内维护。
                 SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser);
@@ -1143,6 +1157,7 @@ namespace Microi.net
                         var tokenModel = await DiyCacheBase.GetAsync<CurrentToken>(userTokenCacheKey);
                         if (tokenModel != null && tokenModel.CurrentUser != null && IsActiveCachedToken(tokenModel, token))
                         {
+                            if (!PasswordCredentialStateRuntime.AllowsSession(thisOsClient, userId, claims)) return null;
                             SysUserLogic.SanitizeLoginProjection(tokenModel.CurrentUser);
                             var scopedUserResult = await UserAccessKeyService.ApplySessionScopeAsync(
                                     tokenModel.CurrentUser,

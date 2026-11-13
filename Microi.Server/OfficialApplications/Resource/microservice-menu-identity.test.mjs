@@ -16,12 +16,12 @@ const identitySource=source.slice(preStart,preEnd);
 const selectSource=source.slice(selectStart,selectEnd);
 const binding={ServiceId:'platform-service-id',ServiceKey:'microi-platform-service',PageId:'reminder-page-id',RoutePath:'/platform-reminders',RetireLegacyMenus:true,LegacyMenuUrls:['/xiaoxitongzhisz']};
 const migrated={Id:'original-menu-id',Name:'消息通知',Url:'/xiaoxitongzhisz',ParentId:'original-parent',Sort:210,OpenType:'MicroService',ComponentPath:'/micro-app/host',MicroServiceId:binding.ServiceId,MicroServicePageId:binding.PageId,MicroServiceRoutePath:binding.RoutePath,IsMicroiService:1,IsDeleted:0};
-function fixture(rows,declaredMenus=[]){
+function fixture(rows,declaredMenus=[],options={}){
   const writes=[],deletions=[],cache=[],permissions=[{Id:'original-role-link',FkId:'original-menu-id',Permission:'Read'}];
   const stats={MicroServiceMenusRetired:0,MicroServiceMenusPreserved:0,MicroServiceMenus:0};
   const matches=(row,conditions)=>conditions.every(c=>{const normalized=c[0]==='AND'?c.slice(1):c;const[field,op,value]=normalized;return op==='In'?value.includes(row[field]):row[field]===value});
   const context={sysMenus:declaredMenus,stats,debugLog:{},firstTextParam:values=>values.find(x=>String(x??'').trim())||'',runWriteWithRetry:fn=>fn(),V8:{OsClient:'nz',Cache:{Remove:key=>cache.push(key)},FormEngine:{
-    GetTableData(table,q){assert.equal(table,'sys_menu');return {Code:1,Data:rows.filter(r=>r.IsDeleted!==1&&matches(r,q._Where))}},
+    GetTableData(table,q){assert.equal(table,'sys_menu');if(options.failAliasRead&&q._Where[0][0]==='Url')return {Code:0,Msg:'read failed'};const data=rows.filter(r=>r.IsDeleted!==1&&matches(r,q._Where));return {Code:1,Data:data,DataCount:options.incompleteAliasRead&&q._Where[0][0]==='Url'?1001:data.length}},
     UptFormData(table,patch){assert.equal(table,'sys_menu');const row=rows.find(r=>r.Id===patch.Id);assert.ok(row);if(rows.some(r=>r.IsDeleted!==1&&r.Id!==patch.Id&&r.Url===patch.Url))return {Code:0,Msg:'[Url]已存在唯一值：'+patch.Url};Object.assign(row,patch);writes.push(structuredClone(patch));return {Code:1}},
     DelFormData(table,query){assert.equal(table,'sys_menu');const row=rows.find(r=>r.Id===query.Id);assert.ok(row);row.IsDeleted=1;deletions.push(query.Id);return {Code:1}}
   }}};
@@ -53,9 +53,34 @@ test('case compatible runtime IDs are preserved, but missing or wrong host bindi
 });
 
 const incoming=()=>({Id:'official-source-id',Url:'/micro-app/microi-platform-service/platform-reminders',MicroServiceKey:binding.ServiceKey,MicroServiceRoutePath:binding.RoutePath});
-test('old insert-then-migrate ordering reproduces the actual duplicate legacy URL failure',()=>{
+test('existing stable and restored legacy identities keep both URLs and permissions during post-schema migration',()=>{
  const f=fixture([structuredClone(migrated),{...migrated,...incoming(),Id:'newly-inserted'}],[{...incoming(),Id:'newly-inserted'}]);
- f.run();assert.match(f.context.debugLog.migrate_microservice_menu_error_newly_inserted||f.context.debugLog['migrate_microservice_menu_error_newly-inserted'],/\[Url\]已存在唯一值/);
+ f.permissions.push({Id:'stable-role-link',FkId:'newly-inserted',Permission:'Read'});
+ const before=structuredClone(f.permissions);f.run();
+ assert.equal(f.rows.find(r=>r.Id==='original-menu-id').Url,migrated.Url);
+ assert.equal(f.rows.find(r=>r.Id==='newly-inserted').Url,incoming().Url);
+ assert.equal(Object.keys(f.context.debugLog).filter(k=>k.includes('_error_')).length,0);
+ assert.deepEqual(f.deletions,[]);assert.deepEqual(f.permissions,before);
+});
+test('unclaimed old URL is restored while soft-deleted owners do not reserve the URL',()=>{
+ for(const deletedOwner of [[],[{...migrated,IsDeleted:1}]]){
+  const f=fixture([...deletedOwner,{...migrated,Id:'stable',Url:incoming().Url}]);f.run();
+  assert.equal(f.rows.find(r=>r.Id==='stable').Url,migrated.Url);assert.deepEqual(f.deletions,[]);
+ }
+});
+test('same owner is legal but ambiguous active URL ownership refuses before any mutation',()=>{
+ const same=fixture([{...migrated,Url:incoming().Url}]);same.run(binding,'Url',[incoming().Url]);
+ assert.equal(same.rows[0].Url,incoming().Url);assert.deepEqual(same.deletions,[]);
+ const ambiguous=fixture([structuredClone(migrated),{...migrated,Id:'second-owner'},{...migrated,Id:'stable',Url:incoming().Url}]);
+ assert.throws(()=>ambiguous.run(),/旧菜单路由.*多个活动/);
+ assert.equal(ambiguous.writes.length,0);assert.equal(ambiguous.deletions.length,0);
+});
+test('failed or incomplete alias ownership reads cannot be treated as an unclaimed URL',()=>{
+ for(const options of [{failAliasRead:true},{incompleteAliasRead:true}]){
+  const f=fixture([{...migrated,Id:'stable',Url:incoming().Url}],[],options);
+  assert.throws(()=>f.run(),/旧菜单路由所有权读取不完整/);
+  assert.equal(f.writes.length,0);assert.equal(f.deletions.length,0);
+ }
 });
 function selectFixture(rows,patch={}){
  const f=fixture(rows);let restores=0;const maps=[];
@@ -71,6 +96,16 @@ test('actual preimport selector reuses original identity before any new menu is 
 });
 test('unrelated page or URL does not merge identity, ambiguous active identity refuses before writes',()=>{
  for(const patch of [{MicroServicePageId:'other'},{Url:'/deliberately-separate'}]){const f=selectFixture([{...migrated,...patch}]);assert.equal(f.exists,false);assert.equal(f.selected.Id,'official-source-id');assert.deepEqual(f.maps,[]);}
- assert.throws(()=>selectFixture([structuredClone(migrated),{...migrated,Id:'duplicate',Url:incoming().Url}]),/多个活动菜单身份/);
+ const f=selectFixture([structuredClone(migrated),{...migrated,Id:'stable',Url:incoming().Url}]);
+ assert.equal(f.selected.Id,migrated.Id);assert.equal(f.selected.Url,migrated.Url);assert.equal(f.deletions.length,0);
+ assert.throws(()=>selectFixture([structuredClone(migrated),{...migrated,Id:'duplicate'}]),/多个活动菜单身份/);
+});
+test('a unique legacy owner wins over stable aliases across repeated full selector and migration execution',()=>{
+ const rows=[structuredClone(migrated),{...migrated,Id:'stable',Url:incoming().Url}];
+ for(let i=0;i<3;i++){
+  const f=selectFixture(rows);assert.equal(f.selected.Id,migrated.Id);f.run();
+  assert.equal(rows.length,2);assert.equal(rows[0].Url,migrated.Url);assert.equal(rows[1].Url,incoming().Url);
+  assert.equal(f.deletions.length,0);assert.equal(Object.keys(f.context.debugLog).filter(k=>k.includes('_error_')).length,0);
+ }
 });
 

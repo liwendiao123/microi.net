@@ -7,6 +7,7 @@ import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensurePlatformServiceRuntimeFields } from './platform-service-runtime-fields.mjs';
 import { buildPlatformServiceRouteSnapshots } from './platform-service-route-snapshot.mjs';
+import { isPlatformServiceSourceControlFile } from './platform-service-source-control.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '../../../');
@@ -182,7 +183,7 @@ function refreshPackageCounts(packageModel) {
   info.IncludeSource = false;
 }
 
-async function collectFiles(root, excludedDirectories = new Set()) {
+async function collectFiles(root, excludedDirectories = new Set(), excludeLocalPublishState = false) {
   const output = [];
   async function visit(directory) {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -195,6 +196,7 @@ async function collectFiles(root, excludedDirectories = new Set()) {
     ));
     for (const entry of entries) {
       if (entry.isDirectory() && excludedDirectories.has(entry.name)) continue;
+      if (entry.isFile() && excludeLocalPublishState && isPlatformServiceSourceControlFile(entry.name)) continue;
       const fullPath = resolve(directory, entry.name);
       if (entry.isDirectory()) await visit(fullPath);
       else if (entry.isFile()) output.push(fullPath);
@@ -276,7 +278,7 @@ if (buildAssets.length > maxAssetCount) throw new Error(`微服务构建文件�
 const totalSize = buildAssets.reduce((sum, asset) => sum + asset.Size, 0);
 if (totalSize > maxTotalBytes) throw new Error(`微服务构建大小 ${totalSize} 超过 ${maxTotalBytes} 字节`);
 
-const sourceFiles = await collectFiles(applicationRoot, new Set(['dist', 'node_modules']));
+const sourceFiles = await collectFiles(applicationRoot, new Set(['dist', 'node_modules']), true);
 const sourceFingerprint = [];
 for (const fullPath of sourceFiles) {
   const bytes = await readFile(fullPath);

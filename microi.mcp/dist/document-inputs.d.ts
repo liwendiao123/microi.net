@@ -15,6 +15,8 @@ export declare function prepareMcpOcrInput(input: {
     useTextlineOrientation?: boolean;
     textRecScoreThresh?: number;
     returnWordBox?: boolean;
+    rasterizePdf?: boolean;
+    pdfRotation?: 0 | 90 | 180 | 270;
 }): PreparedMcpOcrInput;
 export declare function buildMcpOcrResult(value: OcrRecognizeResult | null | undefined, options?: {
     includePages?: boolean;

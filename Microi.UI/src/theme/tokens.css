@@ -97,9 +97,9 @@ page {
   --mci-elevation-3: var(--mci-shadow-lg);
   --mci-elevation-4: var(--mci-shadow-xl);
 
-  --mci-gradient-primary: linear-gradient(135deg, #B51220 0%, #F04438 100%);
+  --mci-gradient-primary: linear-gradient(135deg, #B51220 0%, #D11A2A 100%);
   --mci-gradient-gold: linear-gradient(135deg, #F7C65D 0%, #D9A23A 100%);
-  --mci-gradient-cool: linear-gradient(135deg, #2563EB 0%, #0891B2 100%);
+  --mci-gradient-cool: linear-gradient(135deg, #2563EB 0%, #0E7490 100%);
   --mci-gradient-surface: linear-gradient(180deg, rgba(255,255,255,.96) 0%, rgba(255,255,255,.82) 100%);
   --mci-gradient-page: linear-gradient(135deg, rgba(181,18,32,.06), transparent 32%), linear-gradient(180deg, var(--mci-bg-base), var(--mci-bg-page));
   --mci-gradient-mobile-page: radial-gradient(circle at 18% 0%, rgba(181,18,32,.12), transparent 32%), radial-gradient(circle at 92% 9%, rgba(8,145,178,.13), transparent 28%), linear-gradient(180deg, #FFFFFF 0%, var(--mci-bg-mobile-wash) 42%, var(--mci-bg-page) 100%);
@@ -198,6 +198,7 @@ page[data-theme="dark"] {
   --mci-border-strong: rgba(255, 255, 255, .18);
   --mci-border-glow: rgba(248, 113, 113, .22);
   --mci-text-primary: #F8FAFC;
+  --mci-text-link: #FDA4AF;
   --mci-text-secondary: #CBD5E1;
   --mci-text-tertiary: #94A3B8;
   --mci-skeleton-a: rgba(255, 255, 255, .08);

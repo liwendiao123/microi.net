@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,7 +19,7 @@ namespace Microi.net
     /// 通用 OCR 网关。当前内置 PaddleX/PaddleOCR 3.x 基础服务与高稳定性 KServe
     /// 协议适配；模型运行在独立服务中，API 节点只负责租户隔离、安全校验和结果归一化。
     /// </summary>
-    public sealed class MicroiOcr : IMicroiOcr
+    public sealed partial class MicroiOcr : IMicroiOcr
     {
         public const string HttpClientName = "Microi.OCR";
         public const int DefaultTimeoutSeconds = 60;
@@ -42,10 +43,14 @@ namespace Microi.net
         };
 
         private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IOcrPdfRasterizer _pdfRasterizer;
 
-        public MicroiOcr(IHttpClientFactory httpClientFactory)
+        public MicroiOcr(IHttpClientFactory httpClientFactory) : this(httpClientFactory, new OcrPopplerRasterizer()) { }
+
+        public MicroiOcr(IHttpClientFactory httpClientFactory, IOcrPdfRasterizer pdfRasterizer)
         {
             _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+            _pdfRasterizer = pdfRasterizer ?? throw new ArgumentNullException(nameof(pdfRasterizer));
         }
 
         public async Task<DosResult<MicroiOcrRecognizeResult>> RecognizeAsync(
@@ -88,6 +93,12 @@ namespace Microi.net
                     return Failure(optionError);
                 }
 
+                if (param.RasterizePdf == true)
+                {
+                    if (fileType != 0) return Failure("RasterizePdf 仅适用于 PDF。", traceId);
+                    return await RecognizePdfTilesAsync(param, normalizedBase64, settings, protocol, endpoint, stopwatch, traceId, cancellationToken).ConfigureAwait(false);
+                }
+
                 var providerPayload = BuildPaddlePayload(param, normalizedBase64, fileType, settings.MinimumConfidence);
                 var requestPayload = protocol == OcrProviderProtocol.PaddleXHighStability
                     ? BuildHighStabilityPayload(providerPayload)
@@ -118,9 +129,10 @@ namespace Microi.net
                                 .ConfigureAwait(false);
                             if (!response.IsSuccessStatusCode)
                             {
+                                var diagnostic = ProviderErrorDiagnostic(raw);
                                 LogFailure(osClient, settings, traceId,
-                                    "ProviderHttpError", $"Status={(int)response.StatusCode}");
-                                return Failure($"OCR 服务返回 HTTP {(int)response.StatusCode}。", traceId);
+                                    "ProviderHttpError", $"Status={(int)response.StatusCode}; {diagnostic}", stopwatch.ElapsedMilliseconds);
+                                return Failure($"OCR 服务返回 HTTP {(int)response.StatusCode}。 {diagnostic}", traceId);
                             }
 
                             var effectiveThreshold = Math.Max(
@@ -134,7 +146,8 @@ namespace Microi.net
                                 effectiveThreshold);
                             if (parsed.Code != 1)
                             {
-                                LogFailure(osClient, settings, traceId, "ProviderResponseInvalid", parsed.Msg);
+                                LogFailure(osClient, settings, traceId, "ProviderResponseInvalid",
+                                    parsed.Msg + "; " + ProviderErrorDiagnostic(raw), stopwatch.ElapsedMilliseconds);
                                 return parsed;
                             }
                             parsed.Data.FileName = NormalizeFileName(param.FileName);
@@ -147,16 +160,17 @@ namespace Microi.net
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                LogFailure(param.OsClient, settings, traceId, "ProviderTimeout", "OCR provider request timed out.");
-                return Failure("OCR 服务调用超时。");
+                LogFailure(param.OsClient, settings, traceId, "ProviderTimeout", "OCR provider request timed out.", stopwatch.ElapsedMilliseconds);
+                return Failure("OCR 服务调用超时。", traceId);
             }
             catch (OperationCanceledException)
             {
-                return Failure("OCR 请求已取消。");
+                LogFailure(param.OsClient, settings, traceId, "RequestCancelled", "OCR request cancelled by caller.", stopwatch.ElapsedMilliseconds);
+                return Failure("OCR 请求已取消。", traceId);
             }
             catch (Exception ex)
             {
-                LogFailure(param.OsClient, settings, traceId, "RecognizeFailed", ex.GetType().Name);
+                LogFailure(param.OsClient, settings, traceId, "RecognizeFailed", ex.GetType().Name, stopwatch.ElapsedMilliseconds);
                 return Failure("OCR 识别失败，请检查租户配置和 OCR 服务状态。", traceId);
             }
         }
@@ -172,23 +186,24 @@ namespace Microi.net
             string fallbackTraceId = null,
             decimal minimumConfidence = 0)
         {
+            // 失败统一使用本地关联号，不能把供应商控制的 logId 或 errorMsg 拼进错误。
+            var failureTraceId = SafeTraceId(fallbackTraceId) ?? Guid.NewGuid().ToString("N");
             if (string.IsNullOrWhiteSpace(raw))
             {
-                return Failure("OCR 服务返回空响应。", fallbackTraceId);
+                return Failure("OCR 服务返回空响应。", failureTraceId);
             }
 
             try
             {
                 var root = JToken.Parse(raw);
                 root = UnwrapHighStabilityResponse(root);
-                var traceId = ReadScalar(root, "logId", "LogId", "traceId", "TraceId");
-                if (string.IsNullOrWhiteSpace(traceId)) traceId = fallbackTraceId;
+                var traceId = SafeTraceId(ReadScalar(root, "logId", "LogId", "traceId", "TraceId"))
+                              ?? SafeTraceId(fallbackTraceId) ?? failureTraceId;
 
                 var errorCode = ReadInteger(root, "errorCode", "ErrorCode");
                 if (errorCode.HasValue && errorCode.Value != 0)
                 {
-                    var errorMessage = ReadScalar(root, "errorMsg", "ErrorMsg", "message", "Message");
-                    return Failure("OCR 服务处理失败：" + SafeProviderMessage(errorMessage), traceId);
+                    return Failure("OCR 服务处理失败。 " + ProviderErrorDiagnostic(root), failureTraceId);
                 }
 
                 var ocrResults = root.SelectToken("result.ocrResults") as JArray
@@ -199,7 +214,7 @@ namespace Microi.net
                     var directText = ReadScalar(root, "text", "Text");
                     if (string.IsNullOrWhiteSpace(directText))
                     {
-                        return Failure("OCR 服务响应结构不受支持。", traceId);
+                        return Failure("OCR 服务响应结构不受支持。", failureTraceId);
                     }
                     var directPage = new MicroiOcrPage { PageIndex = 0, Text = directText.Trim() };
                     var directResult = new DosResult<MicroiOcrRecognizeResult>(1, new MicroiOcrRecognizeResult
@@ -217,7 +232,7 @@ namespace Microi.net
                 var boundedMaximumPages = Math.Max(1, Math.Min(AbsoluteMaximumPages, maximumPages));
                 if (ocrResults.Count > boundedMaximumPages)
                 {
-                    return Failure($"OCR 服务返回 {ocrResults.Count} 页，超过租户上限 {boundedMaximumPages} 页。", traceId);
+                    return Failure($"OCR 服务返回 {ocrResults.Count} 页，超过租户上限 {boundedMaximumPages} 页。", failureTraceId);
                 }
 
                 var pages = new List<MicroiOcrPage>();
@@ -249,11 +264,11 @@ namespace Microi.net
             }
             catch (JsonException)
             {
-                return Failure("OCR 服务返回的不是有效 JSON。", fallbackTraceId);
+                return Failure("OCR 服务返回的不是有效 JSON。", failureTraceId);
             }
             catch (Exception)
             {
-                return Failure("OCR 服务响应解析失败。", fallbackTraceId);
+                return Failure("OCR 服务响应解析失败。", failureTraceId);
             }
         }
 
@@ -586,6 +601,9 @@ namespace Microi.net
             if (param.TextRecScoreThresh.HasValue
                 && (param.TextRecScoreThresh.Value < 0 || param.TextRecScoreThresh.Value > 1))
                 return "TextRecScoreThresh 必须在 0 到 1 之间。";
+            if (param.PdfRotation.HasValue && (param.RasterizePdf != true
+                || (param.PdfRotation != 0 && param.PdfRotation != 90 && param.PdfRotation != 180 && param.PdfRotation != 270)))
+                return "PdfRotation 仅用于 RasterizePdf，且只能为 0/90/180/270。";
             if ((param.FileName?.Length ?? 0) > 255) return "FileName 不能超过 255 个字符。";
             return null;
         }
@@ -637,11 +655,46 @@ namespace Microi.net
             }
         }
 
-        private static string SafeProviderMessage(string value)
+        private static string SafeTraceId(string value)
         {
-            if (string.IsNullOrWhiteSpace(value)) return "未提供错误详情。";
-            var normalized = value.Replace("\r", " ").Replace("\n", " ").Trim();
-            return normalized.Length <= 500 ? normalized : normalized.Substring(0, 500);
+            if (string.IsNullOrEmpty(value) || value.Length > 128) return null;
+            foreach (var character in value)
+                if (!(character >= 'a' && character <= 'z') && !(character >= 'A' && character <= 'Z')
+                    && !(character >= '0' && character <= '9') && character != '-'
+                    && character != '_' && character != '.' && character != ':') return null;
+            return value;
+        }
+
+        private static string ProviderErrorDiagnostic(string raw)
+        {
+            try { return ProviderErrorDiagnostic(UnwrapHighStabilityResponse(JToken.Parse(raw))); }
+            catch (Exception) { return "ProviderErrorBody=Unstructured"; }
+        }
+
+        private static string ProviderErrorDiagnostic(JToken root)
+        {
+            if (!(root is JObject)) return "ProviderErrorBody=Unstructured";
+            var parts = new List<string>();
+            var code = ReadInteger(root, "errorCode", "ErrorCode");
+            if (code.HasValue) parts.Add("ProviderErrorCode=" + code.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // 仅提取固定异常类别，绝不回显任意 errorMsg、堆栈、识别原文或鉴权信息。
+            var message = ReadScalar(root, "errorMsg", "ErrorMsg", "message", "Message");
+            var knownTypes = new[] { "RuntimeError", "NotImplementedError", "ValueError", "TypeError", "MemoryError", "TimeoutError" };
+            if (!string.IsNullOrEmpty(message))
+                foreach (var line in (message.Length > 2048 ? message.Substring(0, 2048) : message)
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var errorType = knownTypes.FirstOrDefault(type => line.TrimStart().StartsWith(type + ":", StringComparison.Ordinal));
+                    if (errorType == null) continue;
+                    parts.Add("ProviderErrorType=" + errorType);
+                    break;
+                }
+            var providerTrace = ReadScalar(root, "logId", "LogId", "traceId", "TraceId");
+            // 上游请求号可能携带文档内容或凭据；只保留有界摘要供供应商侧比对。
+            if (!string.IsNullOrEmpty(providerTrace) && providerTrace.Length <= 1024)
+                using (var sha = SHA256.Create())
+                    parts.Add("ProviderTraceSha256=" + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(providerTrace))).Replace("-", "").ToLowerInvariant());
+            return parts.Count == 0 ? "ProviderErrorBody=Structured" : string.Join("; ", parts);
         }
 
         private static string ReadScalar(JToken token, params string[] names)
@@ -686,20 +739,21 @@ namespace Microi.net
             OcrTenantSettings settings,
             string traceId,
             string action,
-            string detail)
+            string detail,
+            long elapsedMilliseconds)
         {
             try
             {
                 var host = settings?.EndpointUri?.Host ?? string.Empty;
-                MicroiEngine.QueueSystemLog(
-                    osClient,
-                    "OCR",
-                    action,
-                    "OCR识别失败",
-                    $"Provider={settings?.Provider}; Host={host}; TraceId={traceId}; Detail={detail}",
-                    2,
-                    false,
-                    traceId);
+                MicroiEngine.QueueSysLog(new SysLogParam
+                {
+                    OsClient = string.IsNullOrWhiteSpace(osClient) ? OsClientDefault.OsClient : osClient,
+                    Category = "System", Type = "OCR", Source = "OCR", TargetType = "OCR",
+                    Action = action, Title = "OCR识别失败", Level = 2, Success = false,
+                    OccurredAt = DateTime.Now, TargetId = traceId, TraceId = traceId,
+                    DurationMs = elapsedMilliseconds,
+                    Content = $"Provider={settings?.Provider}; Host={host}; TraceId={traceId}; ElapsedMilliseconds={elapsedMilliseconds}; Detail={detail}"
+                });
             }
             catch
             {

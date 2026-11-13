@@ -109,6 +109,11 @@ namespace Microi.net
             "Microi.net.IoTDownlinkPolicy",
             "Microi.net.V8TenantContext",
             "Microi.net.V8TrustedExecutionContext",
+            "Microi.net.PasswordFormSubmissionScope",
+            "Microi.net.PasswordPreparedCredentialScope",
+            "Microi.net.PasswordCredentialMutation",
+            "Microi.net.PasswordCredentialStateRuntime",
+            "Microi.net.FirstPasswordChangeService",
             // 固定文件任务只能由鉴权控制面入队；不能用 CLR 直调伪造 owner 或认领上下文。
             "Microi.net.PrivateUploadBackgroundTaskService",
             "Microi.net.IPrivateUploadTaskRuntime",
@@ -719,6 +724,7 @@ namespace Microi.net
             var parentMemoryExclusion = MicroiV8ExecutionScope.PauseCurrentExclusiveMemory();
             // V8 租户隔离：进入 V8 执行上下文，非主库租户的 V8 代码将被禁止跨租户访问
             IDisposable tenantScope = null;
+            IDisposable passwordFormScope = null;
             try
             {
                 var isNestedExecution = MicroiV8ExecutionScope.IsActive;
@@ -773,6 +779,7 @@ namespace Microi.net
                     param.EventName,
                     param.DbTrans,
                     aiApplicationUserId);
+                passwordFormScope = PasswordFormSubmissionScope.Enter(param);
                 V8EngineParamInit(param);
 
                 // ========== 判断Engine来源 ==========
@@ -967,6 +974,7 @@ namespace Microi.net
             {
                 // 退出 V8 租户隔离上下文（恢复上一层上下文）
                 executionScope?.Dispose();
+                passwordFormScope?.Dispose();
                 tenantScope?.Dispose();
                 executionLease?.Dispose();
                 hostEnvironment?.Dispose();

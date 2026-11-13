@@ -17,6 +17,7 @@ namespace Microi.net
         private static readonly object Gate = new object();
         private static readonly Queue<object> History = new Queue<object>();
         private static object _snapshot;
+        private static object _memoryEvidence;
         private static DateTime _sampledAt;
         private static bool _available;
         private static int _started;
@@ -43,6 +44,20 @@ namespace Microi.net
                     Boundary = "CPU 为同一 PID 和启动标识的区间值，100% 表示一个核心；每个进程的 CPU/IO 使用各自实际读取时间窗，顶层 WindowSeconds 仅表示扫描周期。RSS 包含共享页，不能相加当作独占内存。首次采样/进程重建/无权读取/读取被长暂停打断为 null。容器 PID 命名空间不等于 NAS 全部进程。"
                 });
             }
+        }
+
+        /// <summary>事故只保留当前 RSS 前十及可见性，不为每个检查点复制十二帧完整排行历史。</summary>
+        public static JObject GetMemoryEvidenceSnapshot()
+        {
+            Start();
+            lock (Gate)
+                return JObject.FromObject(new
+                {
+                    Protocol = "process-memory-evidence/v1",
+                    Status = _memoryEvidence == null ? "Unavailable" : "Available",
+                    Fresh = _memoryEvidence != null && (DateTime.UtcNow - _sampledAt).TotalSeconds <= 15,
+                    Current = _memoryEvidence
+                });
         }
 
         private static void Run()
@@ -128,13 +143,21 @@ namespace Microi.net
                         TopMemory = projected.OrderByDescending(row => row.RssBytes ?? -1).Take(10).ToArray(),
                         TopIo = projected.OrderByDescending(row => (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0)).Take(10).ToArray()
                     };
-                    lock (Gate) { _snapshot = result; _available = true; _sampledAt = DateTime.UtcNow; History.Enqueue(result); while (History.Count > 12) History.Dequeue(); }
+                    var memoryEvidence = new
+                    {
+                        result.SampledAtUtc, result.Scope, result.HostProcessesVisible,
+                        result.ObservedCount, result.UnreadableOrExitedCount, result.Truncated,
+                        StartIdentityKind = linux ? "KernelStartTicks" : "StartTimeUtcTicks",
+                        TopMemory = rows.OrderByDescending(row => row.RssBytes ?? -1).Take(10)
+                            .Select(row => new { row.Pid, row.Name, row.Start, row.RssBytes }).ToArray()
+                    };
+                    lock (Gate) { _snapshot = result; _memoryEvidence = memoryEvidence; _available = true; _sampledAt = DateTime.UtcNow; History.Enqueue(result); while (History.Count > 12) History.Dequeue(); }
                     previous = rows.GroupBy(row => row.Pid).ToDictionary(group => group.Key, group => group.Last());
                     previousAt = at;
                 }
                 catch (Exception ex)
                 {
-                    lock (Gate) { _snapshot = new { Status = "Unavailable", Error = ex.GetType().Name, SampledAtUtc = DateTime.UtcNow }; _available = false; _sampledAt = DateTime.MinValue; }
+                    lock (Gate) { _snapshot = new { Status = "Unavailable", Error = ex.GetType().Name, SampledAtUtc = DateTime.UtcNow }; _memoryEvidence = null; _available = false; _sampledAt = DateTime.MinValue; }
                     previous.Clear(); previousAt = 0;
                 }
                 Thread.Sleep(5000);

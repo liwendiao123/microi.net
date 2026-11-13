@@ -399,6 +399,42 @@
       "Version": "v1.0.1",
       "Sha256": "5f04b5a43baed3e521b886b95c4eb56ad043ae50fd91468541ce9675b6f5c543",
       "Package": "app.microi.saas-engine.json"
+    },
+    {
+      "Key": "platform-first-password-change",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-first-password-change.js",
+      "Version": "v1.0.0",
+      "Sha256": "d40c727fc8bddc652ae30646810bacf3a41711d991a558dfec401c35e15b45cd",
+      "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-left-tree-scope",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-left-tree-scope.js",
+      "Version": "v1.0.0",
+      "Sha256": "54b336f899f401c2df61cbe44c4ea769fbd3436af37792452d8189b14634dcad",
+      "Package": "app.microi.module-engine.json"
+    },
+    {
+      "Key": "platform-account-directory-tree-options",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-account-directory-tree-options.js",
+      "Version": "v1.0.2",
+      "Sha256": "9d3282ba4b21635f35fc6ead9f9c045f767f208d63b8e5cd20b5e43611ff5fe6",
+      "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-account-directory-tree-hook",
+      "Kind": "ApiEngine",
+      "SourceRole": "SafeTenantHookTemplate",
+      "File": "platform-account-directory-tree-hook.js",
+      "Version": "v1.0.2",
+      "Sha256": "687be3b0958a94cc08c0be1db51b041fb0573e419be5f75074df1562069865f6",
+      "Package": "app.microi.sys_user.json"
     }
   ]
 }

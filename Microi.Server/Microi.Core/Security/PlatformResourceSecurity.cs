@@ -107,6 +107,10 @@ namespace Microi.net
             "mci_background_task",
             "mci_ai_gpu_slot",
             "mci_ai_local_media_receipt",
+            "mci_ai_timeline_receipt",
+            // 网页导演请求永久幂等/计量回执仅可信模型运行时维护，禁止通用CRUD伪造或清空。
+            "mci_ai_videoflow_model_receipt",
+            "mci_ai_videoflow_file_receipt",
             "mci_file_remote_connection",
             "mci_redis_connection",
             "mci_license_server",
@@ -220,6 +224,13 @@ namespace Microi.net
         public static bool DeniesAnonymousAccess(string tableName)
         {
             return IsPlatformTable(tableName);
+        }
+
+        /// <summary>原生模型的永久去重/费用回执不能经通用浏览器CRUD删除、伪造或读取。</summary>
+        public static bool DeniesGenericClientAccess(string tableName)
+        {
+            return string.Equals(tableName?.Trim(), "mci_ai_videoflow_model_receipt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tableName?.Trim(), "mci_ai_videoflow_file_receipt", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

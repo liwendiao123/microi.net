@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { MicroiClient, OcrRecognizeRequest } from './microi-client.js';
+import { MicroiClient, type OcrRecognizeRequest } from './microi-client.js';
 import { createMcpServer, prepareMcpOcrInput } from './server.js';
 
 const ONE_PIXEL_PNG_BASE64 =
@@ -159,4 +159,71 @@ test('prepareMcpOcrInput rejects ambiguous, relative and unsupported inputs befo
     }),
     /仅支持 PDF/u,
   );
+});
+
+const pdf=Buffer.from('%PDF-1.7\n%%EOF\n').toString('base64');
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const text=(r:CallToolResult)=>r.content.filter(x=>x.type==='text').map(x=>x.type==='text'?x.text:'').join('\n');
+async function fixture(run:(c:any,requests:any[],audits:any[])=>Promise<void>){
+ const requests:any[]=[];const audits:any[]=[];
+ const fake={writeAuditLog:async(...a:any[])=>{audits.push(a);return{Code:1};},recognizeOcr:async(p:any)=>{requests.push(p);return{Code:1,Data:{Provider:'PaddleX',FileName:'scan.pdf',FileType:'PDF',Text:'fixture',Pages:[],PageCount:1},Msg:''};}};
+ const server=createMcpServer(fake as any,{osClient:'tenant-a',apiBaseUrl:'https://fixture.invalid',label:'fixture',codexMode:true});
+ const client=new Client({name:'ocr-raster-test',version:'1'});const [ct,st]=InMemoryTransport.createLinkedPair();
+ await Promise.all([server.connect(st),client.connect(ct)]);
+ try{await run(client,requests,audits);}finally{await client.close();await server.close();}
+}
+const call=(c:any,params:any)=>c.callTool({name:'microi_codex',arguments:{action:'microi_ocr_recognize',params}});
+
+test('actual describe_tool advertises only the bounded opt-in raster and four rotations',async()=>fixture(async(c)=>{
+ const result=await c.callTool({name:'microi_codex',arguments:{action:'describe_tool',params:{name:'microi_ocr_recognize'}}});
+ const d=JSON.parse(text(result));assert.equal(d.params.rasterizePdf.type,'boolean');assert.equal(d.params.rasterizePdf.required,false);
+ assert.ok(d.params.pdfRotation);assert.match(JSON.stringify(d.params.pdfRotation),/270/);assert.match(d.params.rasterizePdf.description,/opt-in/);
+ assert.equal(d.params.Endpoint,undefined);assert.equal(d.params.OsClient,undefined);
+}));
+
+test('actual MCP registration forwards every legal rotation through the real preparation function',async()=>fixture(async(c,requests,audits)=>{
+ for(const rotation of [0,90,180,270]){
+  const r=await call(c,{fileByteBase64:pdf,fileName:'scan.pdf',rasterizePdf:true,pdfRotation:rotation,useDocOrientationClassify:false,useDocUnwarping:false,confirmExecution:'OCR',Endpoint:'https://forged.invalid',OsClient:'forged'});
+  assert.notEqual(r.isError,true);const p=requests.at(-1);assert.equal(p.RasterizePdf,true);assert.equal(p.PdfRotation,rotation);
+  assert.equal(p.UseDocOrientationClassify,false);assert.equal(p.UseDocUnwarping,false);assert.equal(p.Endpoint,undefined);assert.equal(p.OsClient,undefined);
+ }
+ assert.equal(requests.length,4);assert.equal(audits.length,4);
+ for(const a of audits){const safe=JSON.parse(a[2]);assert.equal(safe.rasterizePdf,true);assert.ok([0,90,180,270].includes(safe.pdfRotation));assert.doesNotMatch(a[2],/%PDF|JVBER|forged|fixture/u);}
+}));
+
+test('omission keeps old request keys and explicit false stays false without adding a rotation',async()=>fixture(async(c,requests)=>{
+ for(const options of [{},{rasterizePdf:false}])assert.notEqual((await call(c,{fileByteBase64:png,fileName:'scan.png',confirmExecution:'OCR',...options})).isError,true);
+ assert.equal(Object.hasOwn(requests[0],'RasterizePdf'),false);assert.equal(Object.hasOwn(requests[0],'PdfRotation'),false);
+ assert.equal(requests[1].RasterizePdf,false);assert.equal(Object.hasOwn(requests[1],'PdfRotation'),false);
+}));
+
+test('actual Zod tool rejects non-enum and non-boolean values without audit or dispatch',async()=>fixture(async(c,requests,audits)=>{
+ for(const bad of [45,-90,360,'90',null])assert.equal((await call(c,{fileByteBase64:pdf,fileName:'scan.pdf',rasterizePdf:true,pdfRotation:bad,confirmExecution:'OCR'})).isError,true);
+ for(const bad of ['true',1,null])assert.equal((await call(c,{fileByteBase64:pdf,fileName:'scan.pdf',rasterizePdf:bad,confirmExecution:'OCR'})).isError,true);
+ assert.equal(requests.length,0);assert.equal(audits.length,0);
+}));
+
+test('mutually exclusive modes and disguised non-PDF fail before audit and provider dispatch',async()=>fixture(async(c,requests,audits)=>{
+ for(const bad of [{pdfRotation:90},{rasterizePdf:false,pdfRotation:0},{rasterizePdf:true,useDocOrientationClassify:true},{rasterizePdf:true,useDocUnwarping:true},{rasterizePdf:true,fileByteBase64:png}]){
+  const r=await call(c,{fileByteBase64:pdf,fileName:'scan.pdf',confirmExecution:'OCR',...bad});assert.equal(r.isError,true);
+ }
+ assert.equal(requests.length,0);assert.equal(audits.length,0);
+}));
+
+test('new options never bypass explicit document-transmission consent',async()=>fixture(async(c,requests,audits)=>{
+ const r=await call(c,{fileByteBase64:pdf,fileName:'scan.pdf',rasterizePdf:true,pdfRotation:270});
+ assert.equal(r.isError,true);assert.match(text(r),/confirmExecution="OCR"/);assert.equal(requests.length,0);assert.equal(audits.length,0);
+}));
+
+test('direct preparation also rejects invalid options while retaining false and zero',()=>{
+ const base={fileByteBase64:pdf,fileName:'scan.pdf'};
+ for(const bad of [{pdfRotation:90},{rasterizePdf:true,pdfRotation:45},{rasterizePdf:'true'},{rasterizePdf:true,useDocUnwarping:true}])assert.throws(()=>prepareMcpOcrInput({...base,...bad} as any));
+ assert.equal(prepareMcpOcrInput({...base,rasterizePdf:true,pdfRotation:0}).request.PdfRotation,0);
+ assert.equal(prepareMcpOcrInput({...base,rasterizePdf:false}).request.RasterizePdf,false);
+});
+
+test('actual MicroiClient method preserves the typed body and original authenticated OCR endpoint/timeout',async()=>{
+ let captured:any;const body={FileByteBase64:pdf,FileName:'scan.pdf',RasterizePdf:true,PdfRotation:270};
+ const result=await MicroiClient.prototype.recognizeOcr.call({post:async(...args:any[])=>{captured=args;return{Code:1};}} as any,body as any);
+ assert.equal(result.Code,1);assert.match(captured[0],/platform-ocr-recognize$/);assert.strictEqual(captured[1],body);assert.ok(captured[2].timeoutMs>0);assert.equal(captured[2].operationName,'OCR recognize scan.pdf');
 });

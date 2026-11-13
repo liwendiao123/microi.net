@@ -1,0 +1,28 @@
+# 仅候选示例，不自动合并客户compose。镜像digest/探针设备/目录权限须由部署方真实核验。
+services:
+  microi-host-status:
+    image: ${MICROI_HOST_STATUS_IMAGE:?Provide_reviewed_immutable_digest}
+    user: "10001:10001"
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 16
+    mem_limit: 64m
+    cpus: 0.1
+    restart: unless-stopped
+    volumes:
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/sys/kernel/random/boot_id:/host/boot_id:ro
+      # 两个宿主空目录必须分别创建在系统盘和/data；不暴露整个/或/data内容。
+      - /var/lib/microi-status/probes/system:/probe/system:ro
+      - /data/.microi-status-probes/data:/probe/data:ro
+      - /data/microi/status-telemetry:/run/microi-status:rw
+  # 原API只追加下面这个受审只读mount；其余image/env/command/networks/volumes必须保留。
+  # microi-install-api:
+  #   volumes:
+  #     - /data/microi/status-telemetry:/app/App_Data/framework-status:ro
+
+# GPU是可选受审overlay：gpus: all + NVIDIA_DRIVER_CAPABILITIES=utility；不开放compute或host端口。
+# CPU-only基础示例没有gpus要求，未安装NVIDIA运行时的普通部署仍可启动。

@@ -199,3 +199,9 @@ Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 ## 媒体比例与手机交付门禁（强制）
 
 含图片、图集、视频海报或鼠标跟随的页面，必须读取 [媒体比例、响应式与指针效果门禁](../ui-design/references/media-geometry-and-pointer.md)。图片只能等比缩放；图集的 `300% 100%` 不能充当任意宽高窗口的裁切方案。逐媒体检查人物/圆形主体与实际绘制比例，覆盖手机、平板和桌面；无横向溢出或构建通过不能替代视觉验收。鼠标跟随仅对精细指针按需运行，减少动效、隐藏、静止与卸载必须停止调度。
+
+按钮文字、主题/图标/持续动效或作品播放器有声交互涉及重设计时，另读取 [交互控件、动效与有声媒体](../ui-design/references/controls-and-motion-research.md)。悬停静音预览与用户点击后的有声播放分别实现；按钮可读性不能依赖悬停或动画。
+
+## MciButton 内容与状态（9.0.5）
+
+Web内容层inline-flex双向居中、gap8/min-width0，default slot保持，装饰图标可用独立icon槽位继承前景且aria-hidden。loading原生禁用、aria-busy=true、spinner aria-hidden，不用新图标包或持续动画修可读性。默认/九色/明暗/五变体应检查default、hover、focus-visible、active的最差渐变文字≥4.5；disabled按inactive语义独立检查，不冒称全状态均达4.5。SSR/CSS计算与浏览器computed/1440+390截图分别记录，源修改不代表客户部署。

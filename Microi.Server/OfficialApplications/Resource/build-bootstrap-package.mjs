@@ -35,8 +35,8 @@ export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
 // columns and CREATE TABLE definitions below: compiled entities still select
 // those columns even when the optional form-design UI is not installed.
 export const bootstrapApplicationOnlyFields = {
-  sys_config: ['FileServerBakSizeMiB', 'ThemeMaterial'],
-  sys_user: ['LoginWallpaper', 'ThemeMaterial'],
+  sys_config: ['FileServerBakSizeMiB', 'ThemeMaterial', 'PwdForceFirstChange', 'FrameworkStatusWidgets'],
+  sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision'],
   sys_role: ['RoleTablePermissionSection', 'RoleMcpPermissionSection'],
   diy_field: ['TableAlign'],
   diy_table: [

@@ -30,12 +30,22 @@ for(const [name,content] of Object.entries(releases)) {
     // 元数据与物理定义来自已回读的官方母版；仅更新精确字段，保持其它资源和租户种子。
     const field=projectNavigationFieldDefinition({...original,TableId:table.Id,TableName:table.Name});
     const fieldIndex=model.DiyFields.findIndex(f=>f.TableId===table.Id&&f.Name===field.Name);
-    if(fieldIndex<0)model.DiyFields.push(field);else model.DiyFields[fieldIndex]=field;
+    if(fieldIndex<0)model.DiyFields.push(field);
+    else {
+      const current=model.DiyFields[fieldIndex];
+      if(current.Id!==field.Id||current.Component!==field.Component||current.Type!==field.Type)throw Error(`现有字段身份或类型与责任母版冲突 ${original.TableName}.${field.Name}`);
+      // 历史快照只负责缺项初始化；现有布局、Config、权限及身份来自已审当前母版。
+      model.DiyFields[fieldIndex]=projectNavigationFieldDefinition(current);
+    }
     const physical=source.columns.find(c=>c.TABLE_NAME.toLowerCase()===original.TableName&&c.COLUMN_NAME===field.Name);
     if(!physical)throw Error(`母版缺少物理列 ${original.TableName}.${field.Name}`);
     const column={...physical,TABLE_NAME:table.Name};
     const columnIndex=model.PhysicalColumns.findIndex(c=>c.TABLE_NAME.toLowerCase()===original.TableName&&c.COLUMN_NAME===field.Name);
-    if(columnIndex<0)model.PhysicalColumns.push(column);else model.PhysicalColumns[columnIndex]=column;
+    if(columnIndex<0)model.PhysicalColumns.push(column);
+    else {
+      const current=model.PhysicalColumns[columnIndex];
+      if(current.COLUMN_TYPE!==column.COLUMN_TYPE||current.IS_NULLABLE!==column.IS_NULLABLE)throw Error(`现有物理列与责任母版冲突 ${original.TableName}.${field.Name}`);
+    }
     const ddl=model.DDLStatements.find(d=>d.TableName.toLowerCase()===original.TableName&&/^CREATE TABLE/i.test(d.DDL));
     if(!ddl)throw Error(`责任包缺少建表DDL ${original.TableName}`);
     const definition=source.columnDdl[original.TableName+'.'+field.Name];

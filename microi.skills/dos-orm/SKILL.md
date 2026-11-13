@@ -93,6 +93,8 @@ Dispose 幂等，未 Commit 时自动回滚。事务内异步操作串行执行�
 
 ## 验收
 
+- 强类型读取器在首行迭代前准备映射，零行结果也必须能创建反序列化器。继承非公开属性的解析须使用与首次枚举一致的实例/公开/非公开标志，并保留基类 private setter 的重绑定、Field 别名和只读属性语义；不能把内部保护标记改为 public 来消除空引用。覆盖实际 WFWork/WFFlow 的空/单行 Reader 读取及两种 JSON 绑定器拒绝外部设置原生保护标记。ORM 映射能力不改变 FormEngine 鉴权或外部 JSON 绑定权限。
+
 - Oracle 原生 `TO_CHAR(value, format[, nlsparam])` 必须保留参数顺序；Provider 不得用
   字符串扫描交换参数。单参数、嵌套函数、格式串中的逗号、注释与字面量也要原样保留。
 - `ToArray/ToList` 是查询执行与读取边界，堆栈停在这里不能证明对象转换出错。

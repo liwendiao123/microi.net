@@ -59,3 +59,5 @@ test("menu footer renders for an initialized empty SysConfig", () => {
     assert.doesNotMatch(componentSource, /v-if="SysConfig && SysConfig\.MenuBottomContent"/);
     assert.match(componentSource, /resolveMenuBottomContent/);
 });
+
+test('footer preserves tenant HTML while removing decorative wave and fixed 90px card geometry',()=>{assert.doesNotMatch(componentSource,/class="menu-bottom-wave"/);assert.doesNotMatch(componentSource,/height:\s*90px|padding-top:\s*30px/);assert.match(componentSource,/v-safe-html="MenuBottomContent"/);assert.match(componentSource,/flex:\s*0 0 auto/);});

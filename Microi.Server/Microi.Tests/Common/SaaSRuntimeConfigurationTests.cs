@@ -373,6 +373,15 @@ public class SaaSRuntimeConfigurationTests
         var source = File.ReadAllText(Path.Combine(
             root, "数据库、案例、文档、资料", "install-microi.sh"));
 
+        int RequiredMarker(string marker, int startIndex = 0)
+        {
+            Assert.InRange(startIndex, 0, source.Length);
+            var index = source.IndexOf(marker, startIndex, StringComparison.Ordinal);
+            Assert.True(index >= 0,
+                $"安装器缺少验收锚点：{marker.Replace("\n", "\\n", StringComparison.Ordinal)}");
+            return index;
+        }
+
         Assert.Contains("ensure_runtime_main_tenant", source);
         Assert.Contains("MICROI_MAIN_TENANT_MISSING", source);
         Assert.Contains("MICROI_MAIN_TENANT_DUPLICATE:", source);
@@ -402,9 +411,7 @@ public class SaaSRuntimeConfigurationTests
             @"TRANSLATE_CONFIG_SQL=.*OsClientType=.*RUNTIME_OS_CLIENT_TYPE.*OsClientNetwork=.*RUNTIME_OS_CLIENT_NETWORK",
             source);
 
-        var apiLiveness = source.IndexOf(
-            "wait_for_microi_api '/api/Diagnostics/liveness'", StringComparison.Ordinal);
-        Assert.True(apiLiveness >= 0);
+        var apiLiveness = RequiredMarker("wait_for_microi_api '/api/Diagnostics/liveness'");
         Assert.Contains(
             "registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1",
             source);
@@ -471,44 +478,31 @@ public class SaaSRuntimeConfigurationTests
             + "SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF; ${sql}\"",
             source,
             StringComparison.Ordinal);
-        var databaseRestoreComplete = source.IndexOf("数据库还原完成 ✓", StringComparison.Ordinal);
-        var normalizeSqlServerIndexes = source.IndexOf(
-            "\nnormalize_sqlserver_nullable_unique_indexes\n",
-            StringComparison.Ordinal);
-        var databaseRestoreStart = source.IndexOf(
+        var databaseRestoreComplete = RequiredMarker("数据库还原完成 ✓");
+        var normalizeSqlServerIndexes = RequiredMarker(
+            "\nnormalize_sqlserver_nullable_unique_indexes\n");
+        var databaseRestoreStart = RequiredMarker(
             "还原 ${DATABASE_DISPLAY_NAME} 数据库（",
-            normalizeSqlServerIndexes,
-            StringComparison.Ordinal);
-        var normalizePostgreSqlBits = source.IndexOf(
+            normalizeSqlServerIndexes);
+        var normalizePostgreSqlBits = RequiredMarker(
             "\nnormalize_postgresql_bit_storage\n",
-            databaseRestoreComplete,
-            StringComparison.Ordinal);
-        var pauseRestoredSchedules = source.IndexOf(
+            databaseRestoreComplete);
+        var pauseRestoredSchedules = RequiredMarker(
             "暂停恢复库中的定时任务",
-            normalizePostgreSqlBits,
-            StringComparison.Ordinal);
-        Assert.True(databaseRestoreComplete >= 0);
-        Assert.True(normalizeSqlServerIndexes >= 0);
+            normalizePostgreSqlBits);
         Assert.True(databaseRestoreStart > normalizeSqlServerIndexes);
         Assert.True(normalizePostgreSqlBits > databaseRestoreComplete);
         Assert.True(pauseRestoredSchedules > normalizePostgreSqlBits);
         Assert.Contains("MINIMUM_PLATFORM_SERVER_VERSION=\"6.9.8.6\"", source);
         Assert.Contains("version_at_least()", source);
         Assert.Contains("平台完整升级链回读通过", source);
-        var platformUpgradeReadback = source.IndexOf(
-            "等待平台完整升级链推进到 ServerVersion", StringComparison.Ordinal);
-        var coreReadiness = source.IndexOf(
-            "API_READINESS_READY=1", platformUpgradeReadback, StringComparison.Ordinal);
-        var deployOcrCall = source.IndexOf(
-            "\ndeploy_optional_ocr\n", coreReadiness, StringComparison.Ordinal);
-        var deployTranslateCall = source.IndexOf(
-            "\ndeploy_optional_libretranslate\n", deployOcrCall, StringComparison.Ordinal);
-        var configureOcrCall = source.IndexOf(
-            "\nconfigure_optional_ocr\n", deployTranslateCall, StringComparison.Ordinal);
-        var configureTranslateCall = source.IndexOf(
-            "\nconfigure_optional_libretranslate\n", configureOcrCall, StringComparison.Ordinal);
-        var apiConfigurationRestart = source.IndexOf(
-            "重启新安装 API，使已成功回读的附加能力配置立即生效", StringComparison.Ordinal);
+        var platformUpgradeReadback = RequiredMarker("等待平台完整升级链推进到 ServerVersion");
+        var coreReadiness = RequiredMarker("API_READINESS_READY=1", platformUpgradeReadback);
+        var deployOcrCall = RequiredMarker("\ndeploy_optional_ocr\n", coreReadiness);
+        var deployTranslateCall = RequiredMarker("\ndeploy_optional_libretranslate\n", deployOcrCall);
+        var configureOcrCall = RequiredMarker("\nconfigure_optional_ocr\n", deployTranslateCall);
+        var configureTranslateCall = RequiredMarker("\nconfigure_optional_libretranslate\n", configureOcrCall);
+        var apiConfigurationRestart = RequiredMarker("重启新安装 API，使已成功回读的附加能力配置立即生效");
         Assert.True(platformUpgradeReadback > apiLiveness);
         Assert.True(coreReadiness > platformUpgradeReadback);
         Assert.True(deployOcrCall > coreReadiness);

@@ -11,6 +11,8 @@
                 {{ GetCurrentUser.TenantName }}
             </div>
 
+            <FrameworkStatusWidgets placement="top" />
+
             <!-- 聊天图标 -->
             <div v-if="ShowChat && showFrameworkFunction('Chat')" data-framework-function="Chat" class="right-menu-item hover-effect" @click="SwitchDiyChatShow()">
                 <el-tooltip :content="RealtimeStatusText" placement="bottom" popper-class="mci-realtime-tooltip">
@@ -129,6 +131,7 @@
 </template>
 
 <script>
+import FrameworkStatusWidgets from '@/components/FrameworkStatusWidgets.vue';
 import Breadcrumb from "@/components/Breadcrumb";
 import Hamburger from "@/components/Hamburger";
 import LangSelect from "@/components/LangSelect";
@@ -155,6 +158,7 @@ export default {
     },
     emits: ['select-navigation-root'],
     components: {
+        FrameworkStatusWidgets,
         TopNavigation,
         Breadcrumb,
         Hamburger,

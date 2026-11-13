@@ -8,6 +8,27 @@ const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
 
+// 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
+export const localMediaReleaseDefinitions = Object.freeze({
+  "app.microi.ai-engine.json": Object.freeze({
+  "version": "v9.0.4",
+  "serverMinVersion": "9.0.3",
+  "title": "私有音频与CPU时间线永久收据结构",
+  "changeType": "Feature",
+  "content": "增加系统内部CPU音频检查与时间线导出永久收据表及NativeTaskId唯一索引，保留全部原AI模型、向量配置、订阅、两张GPU协调表和Managed v1.1.6五项CPU动作。最低后端9.0.3，CPU普通工具免费，AI推理继续独立准入和计费；默认关闭，不携带客户配置、音频、模型或执行数据。",
+  "releaseTime": "2026-11-12 13:35:43"
+}),
+  "app.microi.saas-engine.json": Object.freeze({
+  "version": "v8.8.25",
+  "serverMinVersion": "9.0.3",
+  "clientMinVersion": "8.5.13",
+  "title": "角色保存的旧MCP授权草稿修复",
+  "changeType": "Fix",
+  "content": "角色读取时清空历史提交草稿，重新读取当前菜单、表直连及MCP授权；避免持久化的旧MCP版本导致反复保存失败。保持真实并发冲突校验、原授权记录和同一窗口的未提交草稿，不清理业务数据。",
+  "releaseTime": "2026-11-12 17:42:00"
+})
+});
+
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
   "version": "v7.8.1",
@@ -19,29 +40,30 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-07 11:22:44"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.11",
-  "title": "菜单恢复的虚拟引用证明与安全诊断",
+  "version": "v8.4.12",
+  "serverMinVersion": "9.0.5",
+  "title": "菜单组织树后代范围的受权Managed入口",
   "changeType": "Feature",
-  "content": "可选后端9.0.2菜单恢复支持对缺少实体的固定个人设置报表证明存储映射，将完整报表定义与当前两个正式接口源码绑定同一摘要；未知虚拟引用拒绝恢复。失败返回安全诊断ID并记录阶段，不泄露SQL、配置或凭据。保留Inspect与ExpectedHash事务恢复原身份流程；普通模块功能不提高全包最低版本，不自动恢复菜单或修改业务数据。",
-  "releaseTime": "2026-11-11 18:52:00"
+  "content": "新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。",
+  "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v8.9.12",
+  "version": "v9.0.8",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "导入前保留微服务菜单身份与最低版本元数据",
-  "changeType": "Fix",
-  "content": "导入器v3.1.6在插入菜单前解析唯一已绑定微服务页面的原Id与URL，避免唯一路由冲突，并保留层级、排序和权限；多个候选或读取不完整时拒绝。官方资源控制接口v1.4.7同步发布包最低服务端与客户端版本，避免商城行显示旧值；保留存量升级与重复安装兼容，不自动恢复软删除菜单。",
-  "releaseTime": "2026-11-11 18:48:29"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.47 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。组织树发布闭包支持受摘要、版本和资源策略约束的 Managed/CreateIfMissing 扩展，不放宽任意接口。",
+  "releaseTime": "2026-11-13 23:34:06"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.23",
-  "serverMinVersion": "9.0.2",
-  "clientMinVersion": "8.5.13",
-  "title": "租户配置局部更新的事务后重载",
+  "version": "v8.8.31",
+  "serverMinVersion": "9.0.8",
+  "clientMinVersion": "9.0.9",
+  "title": "同步独立框架状态隐藏选项",
   "changeType": "Fix",
-  "content": "sys_osclients提交后事件按可信行Id在当前事务回读完整OsClient，支持只提交Id与本机媒体运行字段等合法局部更新；缺行、身份冲突或无事务拒绝重载。最低后端9.0.2，保持事务提交后重载、服务端事件安全与默认空关闭；不携带客户Endpoint、GPU、批准图、凭据或启用状态。",
-  "releaseTime": "2026-11-11 18:52:00"
+  "content": "同步框架顶部/侧栏独立隐藏选项元数据，保留租户显隐选择、状态布局及全部影视服务与既有资源；状态Managed引擎仍只归系统设置。新展示需配套9.0.9前端。",
+  "releaseTime": "2026-11-14 00:59:29"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -51,42 +73,47 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.15",
-  "serverMinVersion": "8.7.4",
-  "title": "系统账号卡片状态右上展示",
-  "changeType": "Improvement",
-  "content": "系统账号卡片的启用、禁用状态使用模块RightFields展示于右上角，避免挤占姓名、登录账号及主体信息；保留角色、部门、岗位与原有批量操作和树表联动配置。",
-  "releaseTime": "2026-11-07 22:42:00"
+  "version": "v8.7.18",
+  "serverMinVersion": "9.0.5",
+  "clientMinVersion": "9.0.5",
+  "title": "组织树后代筛选与首次登录凭据状态",
+  "changeType": "Fix",
+  "content": "账号和角色组织树选中上级后包含授权下级，补齐开关、完整节点事件及脚本大文本物理列；账号导航规则通过Managed入口与CreateIfMissing租户Hook保存，官方重装不会覆盖客户隐藏节点。成对交付首次改密凭据状态、不可逆密码提交原子与幂等回执结构，不标记或修改存量账号密码。",
+  "releaseTime": "2026-11-13 14:45:15"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.16",
-  "serverMinVersion": "9.0.2",
-  "title": "支付通道无秘密元数据与安全协议入口",
+  "version": "v8.6.21",
+  "serverMinVersion": "9.0.9",
+  "clientMinVersion": "9.0.9",
+  "title": "统一资源历史与框架状态显隐",
   "changeType": "Feature",
-  "content": "新增固定身份的Managed支付通道元数据接口，仅当前租户有效平台管理员可读取或按ExpectedVersion更新非秘密配置；拒绝未知字段与商户私钥。商户秘密、原始回调验签及支付幂等由后端9.0.2专用协议承担，应用包不包含商户值或业务数据；保留既有系统设置、外观与上传兼容能力。",
-  "releaseTime": "2026-11-11 20:30:00"
+  "content": "增加顶部/侧栏独立隐藏选项、Mongo最新与历史只读接口及128项多设备/租户扩展目录；保留客户布局、显隐选择和CreateIfMissing Hook。完整采集与圆仪表需配套本轮更新后的后端/前端，最低9.0.9。",
+  "releaseTime": "2026-11-14 00:59:29"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.6",
+  "version": "v8.8.7",
+  "serverMinVersion": "8.7.10",
+  "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
-  "releaseTime": "2026-11-09 19:25:24"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。",
+  "releaseTime": "2026-11-13 14:44:10"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v7.8.2",
-  "serverMinVersion": "9.0.2",
-  "title": "本机媒体准入的可信宿主协议上下文",
-  "changeType": "Fix",
-  "content": "本机媒体任务最低后端9.0.2，后台Runner对固定准入Hook建立精确Managed宿主协议上下文，使StopHttp业务接口可由可信任务进入；继续独立校验任务归属、业务指纹与fence，不接受客户端伪造证明。保留两张协调表、唯一GPU队列、积分预留与原有AI功能；默认关闭，不包含客户配置、模型或执行数据。",
-  "releaseTime": "2026-11-11 18:52:00"
+  "version": "v9.0.5",
+  "serverMinVersion": "9.0.8",
+  "title": "网页导演与管理文件永久回执",
+  "changeType": "Feature",
+  "content": "新增网页导演模型与管理员私有文件镜像两张内部永久回执及RequestKey唯一索引；真实会话和主库资格复核，未知结果不自动重投，文件0至100MiB有界流与原名强制下载。保留既有AI/模型/向量/订阅/持久GPU队列，不包含宁展业务引擎、凭据或执行数据。最低后端9.0.8。",
+  "releaseTime": "2026-11-13 20:39:52"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.6",
+  "version": "v8.8.7",
+  "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.46 的已校验运行产物与个人外观设置。合并最新平台SDK：修复小程序资源路由及请求适配，保持四个内置应用运行时一致。",
-  "releaseTime": "2026-11-09 19:25:24"
+  "content": "同步平台内置微服务 v2.0.47 的已校验运行产物与个人外观设置。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。",
+  "releaseTime": "2026-11-13 14:44:10"
 })
 });
 
@@ -174,6 +201,8 @@ export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNa
           throw new Error('系统日志母版版本高于中央日志定义，禁止回退');
         }
         sourceInfo.Version = definition.version;
+        if (definition.serverMinVersion) sourceInfo.ServerMinVersion = definition.serverMinVersion;
+        if (definition.clientMinVersion) sourceInfo.ClientMinVersion = definition.clientMinVersion;
         sourceInfo.ChangeLog = { ...packageInfo.ChangeLog };
         ensureCurrentHistory(sourceInfo, definition);
         fs.writeFileSync(sourcePath, `${JSON.stringify(sourceModel, null, 2)}\n`, 'utf8');

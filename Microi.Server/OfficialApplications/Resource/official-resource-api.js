@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.4.7
+ * Version: v1.5.4
  * Function:
- * - 官方固定资源发布与投影控制面，最低运行版本随包版本和指针同写并强回读。默认九应用全量投影保持不变；SystemLog只接受固定sys-log包及AppId，沿可信官方鉴权、完整SHA和事务锁复用Managed/CIM投影与缓存失效。
+ * - 官方固定资源发布控制面；系统设置8.6.21仅接纳已审核Mongo资源历史与128项目录的精确主引擎，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
  */
 
 var PARAM = V8.Param || {};
@@ -309,7 +309,9 @@ function validateOfficialApiEnginePolicies(packageModel, packageName) {
       if (Number(engine.StopHttp) !== 1
           || text(policy.Ownership) !== "Tenant"
           || code.indexOf("/* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1") !== 0
-          || stripLeadingBlockComments(code) !== "return { Code : 1 };") {
+          || stripLeadingBlockComments(code) !== "return { Code : 1 };"
+            && !(packageName === "app.microi.sys-config.json" && key === "platform-framework-status-custom-hook"
+              && validateFrameworkStatusPackageContract(packageName, packageModel).indexOf(key) >= 0)) {
         throw new Error("升级资源[" + packageName + "]租户 Hook 默认模板不安全：" + key);
       }
     } else if (text(policy.UpgradePolicy) !== "Managed"
@@ -345,7 +347,164 @@ function validateTableClosure(packageModel, packageName, requiredNames, forbidde
   }
 }
 
+function validatePlatform905ManagedPackageContract(name, packageModel, digest) {
+  // PLATFORM905_MANAGED_PACKAGE_CONTRACT_V1: exact approved source-contract identities, never arbitrary extra engines.
+  var contracts = {
+  "app.microi.sys_user.json": {
+    "key": "platform-first-password-change",
+    "packageMin": "v8.7.17",
+    "id": "d8237f5e-08be-59cc-8ca6-953253ddc6f9",
+    "sha": "d40c727fc8bddc652ae30646810bacf3a41711d991a558dfec401c35e15b45cd",
+    "anonymous": 1,
+    "capability": "V8.Method.ManageFirstPasswordChange",
+    "name": "首次登录可信改密"
+  },
+  "app.microi.module-engine.json": {
+    "key": "platform-left-tree-scope",
+    "packageMin": "v8.4.12",
+    "id": "64da8e72-f402-508a-b5a4-72641d1c1896",
+    "sha": "54b336f899f401c2df61cbe44c4ea769fbd3436af37792452d8189b14634dcad",
+    "anonymous": 0,
+    "capability": "V8.Method.ResolveLeftTreeScope",
+    "name": "当前菜单授权树范围"
+  }
+};
+  var contract = contracts[name];
+  if (!contract) return '';
+  var info = packageModel.PackageInfo || {};
+  var engines = Array.isArray(packageModel.SysApiEngines) ? packageModel.SysApiEngines : [];
+  var capabilities = Array.isArray(info.RequiredPlatformCapabilities) ? info.RequiredPlatformCapabilities : [];
+  function versionAtLeast(left, right) {
+    if (typeof left !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(left)) return false;
+    var a=left.replace(/^v/,'').split('.').map(Number),b=right.replace(/^v/,'').split('.').map(Number);
+    for(var n=0;n<3;n++)if(a[n]!==b[n])return a[n]>b[n];
+    return true;
+  }
+  var matches=engines.filter(function(e){return String(e.ApiEngineKey||'').toLowerCase()===contract.key;});
+  var engineCapability='ApiEngine:'+contract.key+'@v1.0.0';
+  if(!versionAtLeast(info.Version,contract.packageMin)) {
+    if(matches.length || capabilities.indexOf(engineCapability)>=0 || capabilities.indexOf(contract.capability)>=0)
+      throw new Error('Platform905ManagedPackageContract: premature owner/version declaration '+name);
+    return '';
+  }
+  var engine=matches[0],policy=packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[contract.key];
+  if(matches.length!==1 || !versionAtLeast(info.ServerMinVersion,'9.0.5') || !engine
+      || engine.Id!==contract.id || engine.ApiEngineKey!==contract.key || engine.Version!=='v1.0.0'
+      || engine.ApiName!==contract.name || engine.ApiAddress!=='/apiengine/'+contract.key || engine.ApiRoutes!==null
+      || engine.IsEnable!==1 || engine.IsDeleted!==0 || engine.AllowAnonymous!==contract.anonymous
+      || engine.EnableLog!==0 || engine.StopHttp!==0 || engine.ApiRole!=='[]'
+      || engine.Timeout!==30 || engine.LimitMemory!==128 || engine.LimitRecursion!==5000 || engine.MaxStatements!==100000
+      || engine.Lock!==0 || engine.ResponseFile!==0 || engine.V8Unlimited!==0
+      || engine.LogParam!=null && engine.LogParam!==0 || engine.LogResult!=null && engine.LogResult!==0
+      || !policy || policy.Ownership!=='Platform' || policy.UpgradePolicy!=='Managed'
+      || typeof engine.ApiV8Code!=='string' || digest(engine.ApiV8Code)!==contract.sha
+      || capabilities.indexOf(engineCapability)<0 || capabilities.indexOf(contract.capability)<0)
+    throw new Error('Platform905ManagedPackageContract: exact source/identity/policy/minimum mismatch '+name);
+  if(name==='app.microi.module-engine.json') {
+    var actual=engines.map(function(e){return e.ApiEngineKey;}).sort();
+    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))
+      throw new Error('Platform905ManagedPackageContract: module exact owner closure mismatch');
+  }
+  return contract.key;
+}
+
+function validateAccountDirectoryTreeOptions(packageModel) {
+  // ACCOUNT_DIRECTORY_TREE_OPTIONS_CONTRACT_V1：只追加这两个审核过的接口，不能放开任意Key。
+  var definitions = [
+    { Key: 'platform-account-directory-tree-options', Id: '01M79SHBZ5VMK7K162QSF4Z0KS', Sha: '9d3282ba4b21635f35fc6ead9f9c045f767f208d63b8e5cd20b5e43611ff5fe6', Hook: false },
+    { Key: 'platform-account-directory-tree-hook', Id: '01M79SHEHJ5GXQNMQFM16SMQ4W', Sha: '687be3b0958a94cc08c0be1db51b041fb0573e419be5f75074df1562069865f6', Hook: true }
+  ];
+  var present = definitions.filter(function (item) { return !!findEngine(packageModel, item.Key); });
+  if (!present.length) return [];
+  if (present.length !== definitions.length) throw new Error('AccountDirectoryTreeOptionsContract: 接口闭包不完整');
+  return definitions.map(function (item) {
+    var engine = findEngine(packageModel, item.Key);
+    var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[item.Key];
+    if (engine.Id !== item.Id || engine.Version !== 'v1.0.2' || sha256(engine.ApiV8Code) !== item.Sha
+        || engine.ApiAddress !== '/apiengine/' + item.Key || engine.AllowAnonymous !== 0
+        || engine.StopHttp !== (item.Hook ? 1 : 0) || engine.IsEnable !== 1 || engine.IsDeleted !== 0 || engine.EnableLog !== 0
+        || !policy || policy.Ownership !== (item.Hook ? 'Tenant' : 'Platform')
+        || policy.UpgradePolicy !== (item.Hook ? 'CreateIfMissing' : 'Managed'))
+      throw new Error('AccountDirectoryTreeOptionsContract: 源码、身份或所有权策略漂移');
+    return item.Key;
+  });
+}
+
+function validateFrameworkStatusPackageContract(name, packageModel) {
+  // WIDGETS_EXACT_OFFICIAL_PACKAGE_CONTRACT_V1：仅这次真实导出的固定字段/三接口；旧闭包和其它Hook不放宽。
+  var owner = name === 'app.microi.sys-config.json';
+  if (!owner && name !== 'app.microi.saas-engine.json') return [];
+  var info = packageModel.PackageInfo || {}, engines = asArray(packageModel.SysApiEngines);
+  var capabilities = asArray(info.RequiredPlatformCapabilities), fieldName = 'FrameworkStatusWidgets';
+  var tableId = 'c8570fa6-c10f-4014-8cb4-4b046e7ba69c', fieldId = '01M79GW09MXP91ZHQFPRNZ4PS8';
+  var definitions = [
+    {Key:'platform-framework-status',Id:'01M79H8MV3T5GSB1QXQZ63KW6W',Sha:'11be6035bece16664efcada98bb47e597b3c41e49a869188e95339373a4c3e7e',Name:'框架运行状态',Stop:0,Response:'JSON'},
+    {Key:'platform-framework-status-live',Id:'01M79HQ6K5R9H475R2HYMPZBHC',Sha:'4d16128b0e2901db595cb83c4ef1b6f870e548ac786fc68632134ce53a1092d5',Name:'框架状态实时通道',Stop:0,Response:'SignalR'},
+    {Key:'platform-framework-status-custom-hook',Id:'01M79JBG86K4K2R93F846VMMJR',Sha:'46f4a3bd6df305435fd0a6837d54163c00a55d8d71601f8f2ea582a9c7722f6d',Name:'框架状态租户扩展',Stop:1,Response:'JSON'}
+  ];
+  // 新包只接纳本轮真实MCP导出并已验证的修复正文；旧版不可变包仍按原摘要校验，不放宽为任意源码。
+  if (owner && compareVersions(info.Version, 'v8.6.19') >= 0) {
+    definitions[1].Version = 'v1.0.2';
+    definitions[1].Sha = '8861a212d6e4588427d4c4aef54a72f64d6f505b766e986f24afcc5c4170ab71';
+  }
+  if (owner && compareVersions(info.Version, 'v8.6.20') >= 0) {
+    definitions[0].Version = 'v1.0.2';
+    definitions[0].Sha = 'bbf1c38c9aa8d0a0e67edd339506e03cc38923db32a10e8ab006e7bd3916642a';
+  }
+  // 多设备目录与Mongo读入口只接受本次标准MCP完整导出的正文；旧版本保持原不可变摘要。
+  if (owner && compareVersions(info.Version, 'v8.6.21') >= 0) {
+    definitions[0].Version = 'v1.0.3';
+    definitions[0].Sha = 'bc7de02b767453dfc4479c83461a7567710dbbed85cfa3addae3e2e03d9ce33c';
+  }
+  var fields = asArray(packageModel.DiyFields).filter(function(f) {return rowName(f,'Name') === fieldName.toLowerCase();});
+  var columns = asArray(packageModel.PhysicalColumns).filter(function(c) {return rowName(c,'TABLE_NAME') === 'sys_config' && rowName(c,'COLUMN_NAME') === fieldName.toLowerCase();});
+  var selected = engines.filter(function(e) {return definitions.some(function(d) {return rowName(e,'ApiEngineKey') === d.Key;});});
+  var minimum = owner ? 'v8.6.18' : 'v8.8.28';
+  var declared = compareVersions(info.Version,minimum) >= 0 || fields.length || columns.length || selected.length
+    || capabilities.some(function(c) {return /FrameworkStatus|platform-framework-status/.test(text(c));});
+  if (!declared) return [];
+  if (compareVersions(info.Version,minimum) < 0 || text(info.AppId) !== name.replace(/\.json$/,''))
+    throw new Error('FrameworkStatusPackageContract: premature version or wrong owner');
+  var tables = asArray(packageModel.DiyTables).filter(function(t) {return rowName(t,'Name') === 'sys_config' || text(t.Id) === tableId;});
+  if (tables.length !== 1 || tables[0].Id !== tableId || rowName(tables[0],'Name') !== 'sys_config'
+      || fields.length !== 1 || fields[0].Id !== fieldId || fields[0].TableId !== tableId
+      || fields[0].Name !== fieldName || fields[0].Type !== 'longtext'
+      || fields[0].Readonly !== 1 || fields[0].Visible !== 0 || fields[0].AppVisible !== 0
+      || fields[0].DefaultValue != null && fields[0].DefaultValue !== ''
+      || columns.length !== 1 || columns[0].COLUMN_NAME !== fieldName || columns[0].DATA_TYPE !== 'longtext'
+      || columns[0].COLUMN_TYPE !== 'longtext' || columns[0].IS_NULLABLE !== 'YES' || columns[0].COLUMN_DEFAULT !== null
+      || !/^v?\d+\.\d+\.\d+(?:\.\d+)?$/.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion,'9.0.6') < 0)
+    throw new Error('FrameworkStatusPackageContract: exact hidden field, physical column or native minimum mismatch');
+  var required = ['ServerField:sys_config.FrameworkStatusWidgets'];
+  if (owner) required = required.concat(['V8.Method.ManageFrameworkStatus'].concat(definitions.map(function(d) {return 'ApiEngine:'+d.Key+'@'+(d.Version||'v1.0.1');})));
+  required.forEach(function(c) {if (capabilities.indexOf(c) < 0 || capabilities.indexOf(c) !== capabilities.lastIndexOf(c)) throw new Error('FrameworkStatusPackageContract: missing or duplicate capability');});
+  asArray(packageModel.DataSets).forEach(function(s) {
+    if (rowName(s,'TableName') !== 'sys_config') return;
+    asArray(s.Rows).forEach(function(r) {if (Object.keys(r || {}).some(function(k) {return k.toLowerCase() === fieldName.toLowerCase();})) throw new Error('FrameworkStatusPackageContract: tenant runtime value is not distributable');});
+  });
+  if (!owner) {if (selected.length) throw new Error('FrameworkStatusPackageContract: duplicate managed owner in SaaS');return [];}
+  if (selected.length !== 3) throw new Error('FrameworkStatusPackageContract: incomplete or duplicate interface closure');
+  return definitions.map(function(d) {
+    var rows = selected.filter(function(e) {return rowName(e,'ApiEngineKey') === d.Key;}), e = rows[0];
+    var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[d.Key];
+    if (rows.length !== 1 || e.ApiEngineKey !== d.Key || e.Id !== d.Id || e.Version !== (d.Version||'v1.0.1') || e.ApiName !== d.Name
+        || typeof e.ApiV8Code !== 'string' || sha256(e.ApiV8Code) !== d.Sha || e.ApiAddress !== '/apiengine/'+d.Key
+        || e.ApiRoutes != null && e.ApiRoutes !== '' || e.IsEnable !== 1 || e.IsDeleted !== 0
+        || e.AllowAnonymous !== 0 || e.EnableLog !== 0 || e.StopHttp !== d.Stop || e.ResponseType !== d.Response
+        || e.ApiRole !== '["$authenticated"]' || e.V8Limit !== 1 || e.V8Unlimited !== 0 || e.Lock !== 0
+        || e.Timeout !== 600 || e.MaxStatements !== 50000000 || e.LimitMemory !== 2048 || e.LimitRecursion !== 2000
+        || e.LockKey != null && e.LockKey !== '' || e.ResponseFile != null && e.ResponseFile !== 0
+        || e.LogParam != null && e.LogParam !== 0 || e.LogResult != null && e.LogResult !== 0
+        || e.DataSourceType != null && e.DataSourceType !== ''
+        || !policy || policy.Ownership !== (d.Stop ? 'Tenant' : 'Platform') || policy.UpgradePolicy !== (d.Stop ? 'CreateIfMissing' : 'Managed'))
+      throw new Error('FrameworkStatusPackageContract: exact source, identity, execution metadata or ownership mismatch');
+    return d.Key;
+  });
+}
+
 function validateV8FirstPackage(name, packageModel) {
+  var frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);
+  var managed905Key=validatePlatform905ManagedPackageContract(name,packageModel,sha256);
   validateOfficialApiEnginePolicies(packageModel, name);
   var info = packageModel.PackageInfo || {};
   if (Number(info.ApiEngineCount || 0) !== asArray(packageModel.SysApiEngines).length
@@ -371,6 +530,8 @@ function validateV8FirstPackage(name, packageModel) {
         throw new Error('系统目录批量删除缺少可信管理员、选择上限或逐项回执。');
       }
     }
+    if(managed905Key)sysUserEngineKeys.push(managed905Key);
+    sysUserEngineKeys = sysUserEngineKeys.concat(validateAccountDirectoryTreeOptions(packageModel));
     assertExactEngineKeys(packageModel, sysUserEngineKeys, name);
     var sysUserAdmin = findEngine(packageModel, "platform-sys-user-admin");
     var sysUserAdminCode = text(sysUserAdmin && sysUserAdmin.ApiV8Code);
@@ -486,6 +647,7 @@ function validateV8FirstPackage(name, packageModel) {
         if (paymentCapabilities.indexOf(paymentRequired[paymentRequiredIndex]) < 0) throw new Error("升级资源[" + name + "]缺少支付宿主能力声明");
       }
     }
+    settingsKeys = settingsKeys.concat(frameworkStatusKeys);
     assertExactEngineKeys(packageModel, settingsKeys, name);
   }
   if (name === "app.microi.message-notification.json") {
@@ -1315,7 +1477,10 @@ if (action === "publish" || action === "publishbatch") {
         throw new Error(current && current.Msg ? current.Msg : "读取远端资源失败：" + itemName);
       }
       var expectedSha = text(item.ExpectedRemoteSha256).toLowerCase();
-      if (!expectedSha || expectedSha !== text(current.Data.Sha256).toLowerCase()) {
+      var contentUnchanged = sha256(text(item.Content)) === text(current.Data.Sha256).toLowerCase();
+      // 同一冻结正文在首次成功后可安全重放旧CAS；它只回读既有结果，不重复写包、日志或升版。
+      // 正文不同仍必须匹配当前摘要，绝不能用幂等分支覆盖并发发布。
+      if (!/^[a-f0-9]{64}$/.test(expectedSha) || !contentUnchanged && expectedSha !== text(current.Data.Sha256).toLowerCase()) {
         throw new Error(
           "远端资源[" + itemName + "]已变化，拒绝覆盖。Expected="
           + expectedSha + "，Actual=" + current.Data.Sha256
@@ -1330,12 +1495,15 @@ if (action === "publish" || action === "publishbatch") {
           + publishValidation.Version + " 未高于官网 " + text(current.Data.AppVersion)
         );
       }
-      prepared.push({ Item: item, Current: current });
+      prepared.push({ Item: item, Current: current, Unchanged: contentUnchanged });
     }
 
     var published = [];
     for (var a = 0; a < prepared.length; a++) {
-      published.push(applyPublishResource(prepared[a].Item, prepared[a].Current));
+      if (prepared[a].Unchanged) {
+        var unchanged = prepared[a].Current.Data;
+        published.push({ ResourceName: prepared[a].Item.Name || prepared[a].Item.ResourceName, Sha256: unchanged.Sha256, AppVersion: unchanged.AppVersion, Unchanged: true });
+      } else published.push(applyPublishResource(prepared[a].Item, prepared[a].Current));
     }
     return result(1, published, "升级资源发布成功");
   } catch (publishError) {

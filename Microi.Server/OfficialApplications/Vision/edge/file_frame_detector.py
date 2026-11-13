@@ -37,6 +37,8 @@ class FileFrameDetector(PersonDetector):
                 or inputs[0].type != 'tensor(float)' or len(outputs) != 1
                 or outputs[0].shape != [1, 33600, 85] or outputs[0].type != 'tensor(float)'):
             raise ValueError('原生录像检测模型协议不匹配')
+        # 父类预处理读取固定输入尺寸；只在完整1280导出验证通过后初始化。
+        self.input_shape = (1, 3, 1280, 1280)
 
     def locate_native(self, image):
         if (not isinstance(image, np.ndarray) or image.dtype != np.uint8 or image.ndim != 3

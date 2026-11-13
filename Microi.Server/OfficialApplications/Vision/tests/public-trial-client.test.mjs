@@ -17,6 +17,14 @@ test('trial failures keep typed budget code without altering any ordinary sessio
  const api=createPublicTrialApi({apiBase:'https://api.example.invalid',tenant:'iTdos',fetcher:async()=>({ok:true,json:async()=>({Code:429,Msg:'等待',DataAppend:{TrialError:'TrialRateLimited',RetryAfterSeconds:60}})})})
  await assert.rejects(api('Open'),error=>error.code==='TrialRateLimited'&&error.retryAfterSeconds===60)
 })
+test('gateway HTML failures retain only status and do not expose response text',async()=>{
+ const api=createPublicTrialApi({apiBase:'https://api.example.invalid',tenant:'iTdos',fetcher:async()=>({ok:false,status:502,json:async()=>{throw SyntaxError('upstream private content')}})})
+ await assert.rejects(api('Bootstrap'),error=>error.status===502&&error.code==='TrialResponseInvalid'&&!error.message.includes('private'))
+})
+test('rate-limited non-JSON gateway response preserves the retry budget',async()=>{
+ const api=createPublicTrialApi({apiBase:'https://api.example.invalid',tenant:'iTdos',fetcher:async()=>({ok:false,status:429,headers:{get:name=>name==='Retry-After'?'45':null},json:async()=>{throw SyntaxError('rate limit')}})})
+ await assert.rejects(api('Bootstrap'),error=>error.status===429&&error.code==='TrialRateLimited'&&error.retryAfterSeconds===45)
+})
 test('aborted request cannot carry on with an unbound signal',async()=>{
  const abort=new AbortController();abort.abort();let signal;
  const api=createPublicTrialApi({apiBase:'https://api.example.invalid',tenant:'iTdos',fetcher:async(_url,options)=>{signal=options.signal;return {ok:true,json:async()=>({Code:1,Data:{}})}}})

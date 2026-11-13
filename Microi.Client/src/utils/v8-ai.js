@@ -28,6 +28,14 @@ function sanitizeParam(input) {
     Object.keys(param).forEach(function (name) {
         if (forbidden[String(name).toLowerCase()]) delete param[name];
     });
+    // 这个Source是强类型资产引用，不是AI来源/身份覆盖；仅按固定动作重新投影三字段。
+    if (param.Action === "InspectTimelineSource" && input?.Source && typeof input.Source === "object") {
+        param.Source = { NativeTaskId: input.Source.NativeTaskId, OutputIndex: input.Source.OutputIndex, ExpectedSha256: input.Source.ExpectedSha256 };
+    }
+    if (param.Action === "InspectPrivateAudioAsset" && input?.Source && typeof input.Source === "object") {
+        param.Source = {};
+        ["FormEngineKey", "FormDataId", "FieldId", "SysMenuId", "AttachmentId", "UploadProof"].forEach(function (key) { param.Source[key] = input.Source[key]; });
+    }
     return param;
 }
 
@@ -273,7 +281,7 @@ export function createV8AI(options = {}) {
         GenerateMiniMaxSpeech: function (param) { return request("/api/Ai/GenerateMiniMaxSpeech", param); }
     };
     // 复用已安装 AI 应用的 Managed 编排，统一暴露工作台全部图像/目录能力。
-    ["GetMediaModels", "ListModels", "GenerateMiniMaxImage", "GetMiniMaxImageTask", "RecoverMiniMaxImageTask", "ProcessImage", "ListConversationSummaries", "GetConversationRecords", "UpdateConversationTitle"].forEach(function (action) {
+    ["GetMediaModels", "ListModels", "GetLocalMediaModels", "QueueLocalMedia", "GetLocalMediaTask", "GetTimelineExportCapabilities", "InspectTimelineSource", "InspectPrivateAudioAsset", "QueueTimelineExport", "GetTimelineExportTask", "GenerateMiniMaxImage", "GetMiniMaxImageTask", "RecoverMiniMaxImageTask", "ProcessImage", "ListConversationSummaries", "GetConversationRecords", "UpdateConversationTitle"].forEach(function (action) {
         api[action] = function (param) { return requestRuntime(action, param); };
     });
     api.GenerateImage = api.GenerateMiniMaxImage;

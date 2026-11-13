@@ -2,6 +2,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import crypto from 'node:crypto';
 import { ToolPayloadMetrics } from './tool-metrics.js';
+import { summarizeAuditParameters } from './audit-sanitizer.js';
 import { projectAdministrativeReadback } from './administrative-readback.js';
 import { withOperationProgress, notExecuted } from './operation-progress.js';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
 import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
+import { registerSaasVideoFlowTools } from './saas-videoflow-tools.js';
 import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
@@ -920,6 +922,7 @@ export function validateApplicationAssetV3FinalizeEvidence(
     appIdOrKey: string;
     versionNo: string;
     publishMode: 'stage' | 'finalize';
+    verificationOnly?: boolean;
     entryPath: string;
     encodedEntryPath: string;
     assetCount?: number;
@@ -953,8 +956,18 @@ export function validateApplicationAssetV3FinalizeEvidence(
   const state = String(evidence.PublishState || '');
   if (expected.publishMode === 'stage') {
     const verifying = state === 'Verifying';
+    const committedRead = expected.verificationOnly === true
+      && ['PointerCommitted', 'ProjectionPending', 'RepairRequired', 'Completed'].includes(state);
     requireStreamEvidenceString(evidence, 'PhaseState', verifying ? 'Verifying' : 'ReleaseVerified', context);
-    if ((!verifying && state !== 'ReleaseVerified') || String(evidence.PointerState || '') !== 'Uncommitted'
+    if (committedRead) {
+      if (evidence.Idempotent !== true || String(evidence.PointerState || '') !== 'Committed'
+        || evidence.Pending !== false || evidence.Completed !== false
+        || evidence.ProjectionPending !== ['ProjectionPending', 'RepairRequired'].includes(state)) {
+        throw new Error('v3 verificationOnly 已提交版本必须是精确幂等的 Committed phase 回读，禁止重交指针');
+      }
+      const rowVersion = requireApplicationAssetV3DecimalEvidence(evidence, 'RowVersion', context, { positive: true });
+      if (rowVersion !== versionRowVersion) throw new Error('v3 verificationOnly RowVersion/VersionRowVersion 不一致');
+    } else if ((!verifying && state !== 'ReleaseVerified') || String(evidence.PointerState || '') !== 'Uncommitted'
       || evidence.Pending !== verifying || evidence.Completed === true) {
       throw new Error('v3 stage 必须返回 Verifying/Pending=true 或 ReleaseVerified/Pending=false，且不得提交指针');
     }
@@ -969,13 +982,19 @@ export function validateApplicationAssetV3FinalizeEvidence(
       if (expected.assetCount !== undefined) requireStreamEvidenceNumber(evidence, 'TotalCount', expected.assetCount, context);
       if (expected.totalSize !== undefined) requireStreamEvidenceNumber(evidence, 'TotalBytes', expected.totalSize, context);
     }
-    if (publishFence !== expected.expectedPublishFence
+    if (committedRead) {
+      if (BigInt(publishFence) <= BigInt(expected.expectedPublishFence)
+        || BigInt(publishRowVersion) !== BigInt(expected.expectedPublishRowVersion) + 1n) {
+        throw new Error('v3 verificationOnly 已提交版本必须绑定原请求前滚后的 fence/rowversion');
+      }
+    } else if (publishFence !== expected.expectedPublishFence
       || publishRowVersion !== expected.expectedPublishRowVersion) {
       throw new Error('v3 stage 不得前滚 sys_microistore pointer fence/rowversion');
     }
     const fencingToken = requireApplicationAssetV3DecimalEvidence(evidence, 'FencingToken', context, { positive: true });
-    if (BigInt(fencingToken) <= BigInt(expected.expectedPublishFence)) {
-      throw new Error('v3 stage.FencingToken 必须严格大于 ExpectedPublishFence');
+    if (committedRead ? fencingToken !== publishFence : BigInt(fencingToken) <= BigInt(expected.expectedPublishFence)) {
+      throw new Error(committedRead ? 'v3 verificationOnly FencingToken 必须等于已提交 PublishFence'
+        : 'v3 stage.FencingToken 必须严格大于 ExpectedPublishFence');
     }
   } else {
     const appState = String(evidence.AppPublishState || '');
@@ -2647,6 +2666,7 @@ export async function runApplicationDirectoryStreamPublish(
             appIdOrKey: input.appIdOrKey,
             versionNo: input.versionNo,
             publishMode: publishMode as 'stage' | 'finalize',
+            verificationOnly: input.verificationOnly === true,
             entryPath: manifest.entryPath,
             encodedEntryPath: v3EncodedRelativePaths!.get(manifest.entryPath)
               || encodeApplicationAssetStreamV3RelativePath(manifest.entryPath, 'v3 EntryPath'),
@@ -4151,6 +4171,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       useTextlineOrientation: z.boolean().optional().describe('Enable text-line orientation classification when supported by the configured pipeline.'),
       textRecScoreThresh: z.number().min(0).max(1).optional().describe('Per-call recognition threshold, 0..1. It can only raise the tenant minimum.'),
       returnWordBox: z.boolean().optional().describe('Ask the provider for word-level boxes when supported.'),
+      rasterizePdf: z.boolean().optional().describe('Explicit opt-in PDF raster/tiles before the first provider call. Requires a compatible OCR host with fixed renderer tools. No automatic retry or timeout increase; false/omitted keeps legacy behavior.'),
+      pdfRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe('Clockwise PDF rotation: 0, 90, 180 or 270; only valid with rasterizePdf=true. Automatic document orientation and unwarping must be false or omitted.'),
       includePages: z.boolean().optional().describe('Include bounded page texts. Default false to keep MCP output compact.'),
       includeRegions: z.boolean().optional().describe('Include region polygons/confidence and implicitly include pages. Default false.'),
       maxTextChars: z.number().int().min(1000).max(200000).optional().describe('Maximum characters for full text and cumulative page text; default 100000.'),
@@ -4165,6 +4187,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       useTextlineOrientation,
       textRecScoreThresh,
       returnWordBox,
+      rasterizePdf,
+      pdfRotation,
       includePages,
       includeRegions,
       maxTextChars,
@@ -4189,6 +4213,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           useTextlineOrientation,
           textRecScoreThresh,
           returnWordBox,
+          rasterizePdf,
+          pdfRotation,
         });
         await client.writeAuditLog(
           'microi_ocr_recognize',
@@ -4201,6 +4227,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
             useTextlineOrientation,
             textRecScoreThresh,
             returnWordBox,
+            rasterizePdf,
+            pdfRotation,
             includePages: Boolean(includePages || includeRegions),
             includeRegions: Boolean(includeRegions),
           }),
@@ -5510,7 +5538,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (confirmExecution !== apiEngineKey && confirmExecution !== 'EXECUTE') {
           return { content: [{ type: 'text', text: `执行已拦截：microi_run_engine 可能产生写入或外部调用，请重新调用并传 confirmExecution="${apiEngineKey}" 或 "EXECUTE"。` }], isError: true };
         }
-        await client.writeAuditLog('microi_run_engine', apiEngineKey, JSON.stringify(params || {}));
+        // 通用引擎可能处理账号/商户/上传证明：审计只发送参数键名，不复制任何值。
+        await client.writeAuditLog('microi_run_engine', apiEngineKey, summarizeAuditParameters(params));
         const result = await client.executeEngine(apiEngineKey, params);
 
         const lines = [
@@ -8737,6 +8766,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerMessageNotificationTools(server, client, context);
   registerServerPrivateSettingsTools(server, client);
   registerSaasMinioTools(server, client, context.osClient);
+  registerSaasVideoFlowTools(server, client, context.osClient);
   registerModuleRestoreTools(server, client);
   registerSmsCredentialCopyTool(server, client);
   registerAiRuntimeTools(server, client);

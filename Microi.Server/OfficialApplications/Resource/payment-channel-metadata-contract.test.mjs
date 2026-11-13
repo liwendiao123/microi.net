@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 import {configurePaymentMetadataPackage,validatePaymentMetadataContract,paymentMetadataContract as c} from './configure-payment-channel-metadata-resource.mjs';
@@ -6,8 +7,18 @@ import {configurePackageModel,packageDefinitions} from './configure-v8-first-pla
 const source=fs.readFileSync(new URL('./platform-payment-channel-metadata.js',import.meta.url),'utf8');
 const read=()=>JSON.parse(fs.readFileSync(new URL('./app.microi.sys-config.json',import.meta.url),'utf8'));
 const control=fs.readFileSync(new URL('./official-resource-api.js',import.meta.url),'utf8');
-const publish=new Function('V8',control.slice(0,control.indexOf('var action = text(PARAM.Action)'))+'\nreturn validatePublishResource;')({Param:{}});
-function oldPackage(){const m=read();m.SysApiEngines=m.SysApiEngines.filter(e=>e.ApiEngineKey!==c.key);delete m.ResourcePolicies.ApiEngines[c.key];m.PackageInfo.Version='v8.6.15';m.PackageInfo.ServerMinVersion='8.7.12';m.PackageInfo.ApiEngineCount=m.SysApiEngines.length;m.PackageInfo.RequiredPlatformCapabilities=m.PackageInfo.RequiredPlatformCapabilities.filter(x=>!c.capabilities.includes(x));m.PackageInfo.ChangeLog.Version='v8.6.15';return m;}
+const publish=new Function('V8',control.slice(0,control.indexOf('var action = text(PARAM.Action)'))+'\nreturn validatePublishResource;')({Param:{},EncryptHelper:{Sha256Hex:v=>createHash('sha256').update(v).digest('hex')}});
+function oldPackage(){
+ const m=read(),laterStatus=k=>k.startsWith('platform-framework-status');
+ m.SysApiEngines=m.SysApiEngines.filter(e=>e.ApiEngineKey!==c.key&&!laterStatus(e.ApiEngineKey));
+ for(const key of Object.keys(m.ResourcePolicies.ApiEngines))if(key===c.key||laterStatus(key))delete m.ResourcePolicies.ApiEngines[key];
+ m.DiyFields=m.DiyFields.filter(f=>f.Name!=='FrameworkStatusWidgets');
+ m.PhysicalColumns=m.PhysicalColumns.filter(f=>f.COLUMN_NAME!=='FrameworkStatusWidgets');
+ const i=m.PackageInfo;i.Version='v8.6.15';i.ServerMinVersion='8.7.12';i.ApiEngineCount=m.SysApiEngines.length;
+ i.FieldCount=m.DiyFields.length;i.PhysicalColumnCount=m.PhysicalColumns.length;
+ i.RequiredPlatformCapabilities=i.RequiredPlatformCapabilities.filter(x=>!c.capabilities.includes(x)&&!/(?:framework-status|FrameworkStatus)/.test(x));
+ i.ChangeLog.Version=i.Version;return m;
+}
 function candidate(){const m=configurePaymentMetadataPackage(oldPackage(),source);m.PackageInfo.Version=c.minimumPackage;m.PackageInfo.ChangeLog.Version=c.minimumPackage;return m;}
 function check(model){assert.equal(validatePaymentMetadataContract(model),true);publish('app.microi.sys-config.json',JSON.stringify(model));}
 test('old system settings remains accepted and new metadata bridge has one fixed owner and identity',()=>{

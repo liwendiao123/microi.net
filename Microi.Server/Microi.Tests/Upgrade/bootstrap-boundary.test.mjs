@@ -163,6 +163,29 @@ test('高级表单配置元数据归完整应用，启动仍保留新增实体�
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0, '缩小启动界面不能删除已安装Form应用的高级配置');
 });
 
+test('首次改密状态和运行卡片保留空库物理契约，管理界面由责任应用交付', () => {
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  for (const [owner, table, fields] of [
+    ['sys_user', 'sys_user', ['PwdRevision', 'PwdChangeRequired']],
+    ['sys-config', 'sys_config', ['PwdForceFirstChange', 'FrameworkStatusWidgets']],
+  ]) {
+    const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource', 'app.microi.' + owner + '.json')));
+    for (const [pkg, visible] of [[boot, false], [full, true]]) {
+      const {Id} = pkg.DiyTables.find(row => row.Name.toLowerCase() === table);
+      for (const name of fields) {
+        assert.equal(pkg.DiyFields.filter(row => row.TableId === Id && row.Name === name).length, Number(visible), table + '.' + name);
+        const column = pkg.PhysicalColumns.find(row => row.TABLE_NAME.toLowerCase() === table && row.COLUMN_NAME === name);
+        assert.ok(column, table + '.' + name);
+        // FrameworkStatusWidgets is a declared expand-only column; runtime restores it
+        // from PhysicalColumns, rather than a second hand-maintained CREATE TABLE.
+        if (name === 'FrameworkStatusWidgets') assert.equal(column.COLUMN_TYPE, 'longtext');
+        else assert.ok(pkg.DDLStatements.some(row => row.TableName.toLowerCase() === table && /^CREATE TABLE/i.test(row.DDL) &&
+          row.DDL.includes('`' + name + '`')), table + '.' + name);
+      }
+    }
+  }
+});
+
 test('表单属性纯分隔元数据只由完整应用交付，启动过滤不触及实体结构', async () => {
   const {buildBootstrapPackage, isBootstrapApplicationOnlyField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
   const file = path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json');

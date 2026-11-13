@@ -161,3 +161,16 @@ V8.Result = { PropsWhere: [
 - 普通用户不出现仅管理员可用的“页面配置”。
 - 桌面左树每页默认 20 条，可翻页并切换 10/20/50/100；加载时不出现错误的空状态。
 - 手机初始不显示树，抽屉打开/节点选择自动关闭/遮罩关闭均正常；列表与操作区可滚动到底，无横向挤压和固定高度裁切。
+
+## 右侧加载子级（9.0.5 配套能力）
+
+RightLoadDescendants 默认0，缺失/NULL/false保持原单节点且无新范围请求；官方账号/角色可启用，其它配置保留。platform-left-tree-scope 只收 SysMenuId/SelectedId，从真实tenant/user和唯一末级菜单配置派生左菜单/树表，逐页100条走普通Client权限，完整有界≤10000节点。重复/缺页/计数变化/循环/超限拒绝；按Sort+Id稳定遍历，不跨不可读中间节点；右表仍执行原菜单/角色/租户数据权限交集。
+
+自定义节点事件显式消费 V8.TreeScope.Values 并返回 TreeScopeApplied:true、PropsWhere；禁止只加确认标记却仍只筛单节点。官方账号保持主/兼职部门OR，角色保持DeptIds JSON值关系；所有部门左树初始化按Sort ASC。旧事件必须fresh完整合并，不能覆盖客户定制。失败隐藏旧右表，不回退全部；旧请求/事件不覆盖新节点，保留全部/新增关联/手机抽屉。真实角色与桌面/手机仍需上线验收。
+
+### 应用更新与重复配置排查
+
+- 后端存在 `platform-left-tree-scope` 不代表元数据已安装。须同时回读 `RightLoadDescendants` 字段、真实物理列、账号/角色配置的开关及完整节点事件。新租户的 SaaS 包和存量租户的系统账号包都应从官方母版标准导出树表闭包与各自拥有的种子，不能只发布接口。
+- 返回“当前菜单的左右结构配置必须唯一”时，以 `GuanlianCD` 的末级菜单 Id 精确核对全部未删除记录。先保存完整自定义初始化/事件及原 Id，再按已授权范围合并到稳定配置并可逆退役重复项；禁止任取第一条、清空客户定制或让下一次安装重新制造重复。
+- 节点事件是可执行脚本，须核验真实 `ShujieDDJSJ` 物理列为大文本；字段元数据声明 `mediumtext` 不能证明数据库已同步。出现 `Data too long` 时走标准字段/应用升级修复，并把真实物理定义纳入包，不能截断脚本后假报成功。
+- 系统账号呈现规则通过 `platform-account-directory-tree-options`（Managed、登录后HTTP）调用 `platform-account-directory-tree-hook`（CreateIfMissing、StopHttp=1）。Hook阶段固定 `ReadPresentationOptions`，仅返回 `Data.ExcludedNodeIds`（最多100个稳定Id）和 `Data.IncludeInactive`（boolean）；默认无定制。原定制隐藏规则迁入租户Hook，再可逆退役重复配置，并真实执行同版本重装证明Hook与唯一活动配置保留。账号初始化须同时检查 `ChushiHDM` 真实大文本列，保留祖先搜索与服务端分页完整性；导航隐藏不能缩窄或扩大右表授权范围。

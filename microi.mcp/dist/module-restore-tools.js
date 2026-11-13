@@ -2,7 +2,7 @@ import { z } from 'zod';
 /** 回收站是受控原生管理能力，不通过临时脚本或通用 SQL 恢复平台身份。 */
 export function registerModuleRestoreTools(server, client) {
     const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-    server.tool('microi_restore_module', 'Inspect and restore one soft-deleted menu with its ORIGINAL Id, URL, binding and permissions (server >=9.0.1). Interactive current-tenant platform administrator only; access keys and delegated development roles are rejected. Inspect first. Restore requires the exact canonical expectedHash, returned retirePermissionIds and RESTORE_MODULE:<moduleId>:<hash>. An optional explicitly equivalent duplicate menu may be soft-retired together with only its administrator permission links; any children, JSON/preferences/metadata references, non-admin permissions, route conflicts or unknown reference containers fail closed. No arbitrary fields, tables, SQL or identity overrides. On timeout repeat Inspect; never generate a new hash to replay stale intent.', { action: z.enum(['Inspect', 'Restore']), moduleId: id, duplicateModuleId: id.optional(),
+    server.tool('microi_restore_module', 'Inspect and restore one soft-deleted menu with its ORIGINAL Id, URL, binding and permissions (base server >=9.0.1; virtual personal-settings reference proof and safe DiagnosticId require >=9.0.2). Interactive current-tenant platform administrator only; access keys and delegated development roles are rejected. Inspect first. Restore requires the exact canonical expectedHash, returned retirePermissionIds and RESTORE_MODULE:<moduleId>:<hash>. An optional explicitly equivalent duplicate menu may be soft-retired together with only its administrator permission links; any children, JSON/preferences/metadata references, non-admin permissions, route conflicts or unknown reference containers fail closed. Virtual mappings are proven from exact current report/engine definitions, hash-bound and never executed. No arbitrary fields, tables, SQL or identity overrides. On timeout repeat Inspect; never generate a new hash to replay stale intent.', { action: z.enum(['Inspect', 'Restore']), moduleId: id, duplicateModuleId: id.optional(),
         expectedHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), retirePermissionIds: z.array(id).max(100).optional(), confirmExecution: z.string().optional() }, async (input) => {
         const failure = (message) => ({ content: [{ type: 'text', text: message }], isError: true });
         if (input.duplicateModuleId === input.moduleId)
@@ -29,6 +29,13 @@ export function registerModuleRestoreTools(server, client) {
             for (const key of ['RetirePermissionIds', 'ReferenceScope'])
                 if (Array.isArray(data[key]))
                     safe[key] = data[key].filter(x => typeof x === 'string');
+            if (typeof data.DiagnosticId === 'string' && /^[a-f0-9]{32}$/.test(data.DiagnosticId))
+                safe.DiagnosticId = data.DiagnosticId;
+            if (Array.isArray(data.VirtualReferenceMappings))
+                safe.VirtualReferenceMappings = data.VirtualReferenceMappings.filter(x => x && typeof x === 'object').map(x => {
+                    const row = x;
+                    return Object.fromEntries(['VirtualTable', 'PhysicalSource'].filter(key => typeof row[key] === 'string' && /^[a-zA-Z0-9_]{1,80}$/.test(row[key])).map(key => [key, row[key]]));
+                });
             if (Array.isArray(data.DuplicateReferences))
                 safe.DuplicateReferences = data.DuplicateReferences.filter(x => x && typeof x === 'object').map(x => {
                     const row = x;

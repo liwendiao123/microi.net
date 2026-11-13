@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.6
+ * Version: v3.1.8
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -19,6 +19,8 @@
  * - 每片重读商城权限与不可变指针后复用有界已验包缓存，命中仍校验 SHA-256 和字节数，避免整包重复下载。
  * - 写入前按当前节点真实后端版本校验包最低要求；前端最低版本明确待核验，ValidateOnly不执行物理自举或缓存写入。
  * - 菜单插入前按已验证的目标微服务/页面/路由和旧URL别名复用唯一活动原菜单，保留Id/层级/权限；歧义拒绝，不先新增再撞URL。
+ * - 唯一活动旧别名优先于既有稳定路由菜单；旧别名已被另一活动菜单占有时保留稳定路由及双方身份和权限，不重复争用旧URL。
+ * - 首次改密的两个凭据状态列在旧账号表上用一条DDL成对新增并强回读，避免升级中间态使合法会话失效；不改变账号数据或认证规则。
  */
 
 /* EMPTY_SHARED_TABLE_PREREQUISITE_V1
@@ -6442,6 +6444,42 @@ try {
             (match[2] || '') + 'char(' + sourceCapacity + ')');
     };
 
+// BEGIN_ATOMIC_PASSWORD_STATE_SCHEMA
+// ATOMIC_PASSWORD_STATE_COLUMNS_V1：鉴权把半配置视为失败，两个状态列必须一次DDL可见。
+// 该计划只接受责任包已经声明的可空整数列，不改账号行、不启用策略、不放宽鉴权。
+function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote, definition, isSqlServer, isOracle) {
+    if (String(tableName).toLowerCase() !== 'sys_user') return null;
+    var names = ['PwdRevision', 'PwdChangeRequired'];
+    var selected = [];
+    for (var n = 0; n < names.length; n++) {
+        var matches = (columns || []).filter(function (c) { return String(c.COLUMN_NAME || c.ColumnName || c.Name).toLowerCase() === names[n].toLowerCase(); });
+        selected.push(matches);
+    }
+    if (!selected[0].length && !selected[1].length) return null;
+    if (selected[0].length !== 1 || selected[1].length !== 1) throw new Error('FirstPasswordStatePackagePairRequired');
+    var missing = [], definitions = [];
+    for (var i = 0; i < names.length; i++) {
+        var source = selected[i][0];
+        var type = String(source.COLUMN_TYPE || source.ColumnType || source.Type || '').toLowerCase();
+        var defaultValue = source.COLUMN_DEFAULT;
+        if (!/^int(?:\(11\))?$/.test(type) || String(source.IS_NULLABLE).toUpperCase() !== 'YES'
+            || (defaultValue !== null && defaultValue !== undefined && !(i === 1 && String(defaultValue) === '0')))
+            throw new Error('FirstPasswordStatePackageColumnInvalid');
+        if (!targetColumns[names[i].toLowerCase()]) {
+            var text = definition(source, false);
+            if (!text) throw new Error('FirstPasswordStatePackageDefinitionInvalid');
+            missing.push(names[i]); definitions.push(text);
+        }
+    }
+    if (!missing.length) return null;
+    var prefix = 'ALTER TABLE ' + quote(tableName);
+    var sql = isOracle ? prefix + ' ADD (' + definitions.join(', ') + ')'
+        : isSqlServer ? prefix + ' ADD ' + definitions.join(', ')
+        : prefix + ' ADD COLUMN ' + definitions.join(', ADD COLUMN ');
+    return { Sql: sql, Names: missing };
+}
+// END_ATOMIC_PASSWORD_STATE_SCHEMA
+
     var syncPhysicalColumnsFromPackage = function (tableFilterMap) {
         var columns = Package.PhysicalColumns || [];
         var grouped = groupPackagePhysicalColumns(columns, tableFilterMap);
@@ -6462,6 +6500,21 @@ try {
                 debugLog['physical_schema_target_error_' + tableName] = targetError.message;
                 result.Errors++;
                 continue;
+            }
+
+            // 首次改密状态成对一次安装，防止列间的请求把合法会话判为半配置。
+            // 失败不拆列重试；只有独立回读两个物理列完整后才继续普通结构同步。
+            var atomicPasswordPlan = String(tableName).toLowerCase() === 'sys_user'
+                ? planAtomicPasswordStateColumns(tableName, group.Columns,
+                targetColumns, quotePhysicalIdentifier, buildPhysicalColumnDefinition,
+                runtimeIsSqlServer, runtimeIsOracle) : null;
+            if (atomicPasswordPlan) {
+                V8.Db.FromSql(atomicPasswordPlan.Sql).ExecuteNonQuery();
+                targetColumns = getTargetPhysicalColumns(tableName);
+                if (!targetColumns.pwdrevision || !targetColumns.pwdchangerequired)
+                    throw new Error('FirstPasswordStateAtomicDdlReadbackFailed');
+                result.Added += atomicPasswordPlan.Names.length;
+                debugLog.first_password_state_atomic_added = atomicPasswordPlan.Names;
             }
 
             for (var i = 0; i < group.Columns.length; i++) {
@@ -9288,15 +9341,23 @@ try {
         });
         if (!found || found.Code != 1 || !found.Data || Number(found.DataCount || found.Data.length) > 1000)
             throw new Error('微服务菜单原身份读取不完整，已停止安装');
-        var aliases = (target.LegacyMenuUrls || []).concat([incoming.Url]).map(function (url) { return String(url || '').toLowerCase(); });
-        var candidates = [];
+        var aliases = (target.LegacyMenuUrls || []).map(function (url) { return String(url || '').toLowerCase(); });
+        var legacyCandidates = [];
+        var stableCandidates = [];
         // FormEngine 的 Data 可能是 CLR 数组桥接对象，只使用稳定的长度/索引契约。
         for (var candidateIndex = 0; candidateIndex < found.Data.length; candidateIndex++) {
             var row = found.Data[candidateIndex] || {};
             if (Number(row.IsDeleted || 0) != 1 && String(row.OpenType || '').toLowerCase() == 'microservice'
                 && String(row.ComponentPath || '').toLowerCase() == '/micro-app/host'
-                && aliases.indexOf(String(row.Url || '').toLowerCase()) >= 0) candidates.push(row);
+                && (aliases.indexOf(String(row.Url || '').toLowerCase()) >= 0
+                    || String(row.Url || '').toLowerCase() == String(incoming.Url).toLowerCase())) {
+                if (aliases.indexOf(String(row.Url || '').toLowerCase()) >= 0) legacyCandidates.push(row);
+                else stableCandidates.push(row);
+            }
         }
+        // BOUND_MICROSERVICE_LEGACY_URL_OWNER_V1：已恢复旧书签的唯一原身份优先。
+        // 历史失败分片可能另留一个稳定URL菜单，保留其角色引用，不将两者误判为同一别名的歧义。
+        var candidates = legacyCandidates.length ? legacyCandidates : stableCandidates;
         if (candidates.length > 1) throw new Error('微服务页面存在多个活动菜单身份，请先用正式菜单恢复工具处理');
         return candidates.length ? candidates[0] : null;
     };
@@ -9625,12 +9686,26 @@ try {
                 _PageIndex: 1,
                 _PageSize: 1000
             });
-            menus = menuResult && menuResult.Code == 1 && menuResult.Data ? menuResult.Data : [];
+            if (!menuResult || menuResult.Code != 1 || !menuResult.Data
+                || Number(menuResult.DataCount || menuResult.Data.length) > 1000) {
+                throw new Error('旧菜单路由所有权读取不完整，已停止安装');
+            }
+            menus = menuResult.Data;
         }
         var declaredLegacyMenuIds = {};
+        var legacyUrlOwners = {};
         for (var declaredLegacyMenuIndex = 0; declaredLegacyMenuIndex < menus.length; declaredLegacyMenuIndex++) {
             var declaredLegacyMenu = menus[declaredLegacyMenuIndex] || {};
+            if (Number(declaredLegacyMenu.IsDeleted || 0) == 1) continue;
             if (declaredLegacyMenu.Id) declaredLegacyMenuIds[String(declaredLegacyMenu.Id)] = true;
+            if (fieldName == 'Url' && declaredLegacyMenu.Id && declaredLegacyMenu.Url) {
+                var declaredLegacyUrlKey = String(declaredLegacyMenu.Url).toLowerCase();
+                var declaredLegacyOwner = legacyUrlOwners[declaredLegacyUrlKey];
+                if (declaredLegacyOwner && declaredLegacyOwner != String(declaredLegacyMenu.Id)) {
+                    throw new Error('旧菜单路由存在多个活动所有者，已停止安装');
+                }
+                legacyUrlOwners[declaredLegacyUrlKey] = String(declaredLegacyMenu.Id);
+            }
         }
         var packageBoundMenuIds = [];
         for (var packageBoundMenuIndex = 0; packageBoundMenuIndex < sysMenus.length; packageBoundMenuIndex++) {
@@ -9734,8 +9809,14 @@ try {
             var stableMenuUrl = '/micro-app/' + binding.ServiceKey + (stableRoutePath == '/' ? '' : stableRoutePath);
             var currentMenuUrl = firstTextParam([legacyMenu.Url]);
             var preservedLegacyUrl = currentMenuUrl || stableMenuUrl;
-            if (fieldName == 'Url' && currentMenuUrl == stableMenuUrl && values.length) {
-                preservedLegacyUrl = values[Math.min(legacyMenuIndex, values.length - 1)];
+            if (fieldName == 'Url' && currentMenuUrl.toLowerCase() == stableMenuUrl.toLowerCase() && values.length) {
+                var candidateLegacyUrl = values[Math.min(legacyMenuIndex, values.length - 1)];
+                var candidateLegacyOwner = legacyUrlOwners[String(candidateLegacyUrl || '').toLowerCase()];
+                // 原URL已由另一活动菜单拥有时，不覆盖双方URL、身份或权限；
+                // 无所有者或仍为同一菜单时才回填旧书签。成功写入后登记本片新所有者。
+                if (!candidateLegacyOwner || candidateLegacyOwner == String(legacyMenu.Id)) {
+                    preservedLegacyUrl = candidateLegacyUrl;
+                }
             }
             var migrateResult = runWriteWithRetry(function () {
                 return V8.FormEngine.UptFormData('sys_menu', {
@@ -9752,6 +9833,9 @@ try {
                 });
             }, 'migrate_microservice_menu_' + legacyMenu.Id);
             if (migrateResult && migrateResult.Code == 1) {
+                if (fieldName == 'Url' && preservedLegacyUrl) {
+                    legacyUrlOwners[String(preservedLegacyUrl).toLowerCase()] = String(legacyMenu.Id);
+                }
                 migratedMenuIds[legacyMenu.Id] = true;
                 stats.MicroServiceMenus++;
                 V8.Cache.Remove('Microi:' + V8.OsClient + ':FormData:sys_menu:' + String(legacyMenu.Id).toLowerCase());

@@ -31,6 +31,12 @@ namespace Microi.net
             try
             {
                 var clientModel = param.ClientModel;
+                // The URL facade keeps its historical private default. An explicit
+                // Limit=false must sign the same public object used by publishing.
+                var usePrivateBucket = param.Limit != false;
+                var bucketName = usePrivateBucket
+                    ? clientModel.OsClientModel["MinIOPrivateBucketName"].Val<string>()
+                    : clientModel.OsClientModel["MinIOPublicBucketName"].Val<string>();
                 //2023-06-11：
                 //如果MinIOEndPoint填写的是局域网IP+端口，虽然上传走了内网，但返回的地址用域名是不能访问此文件的
                 //所以临时建议MinIOEndPoint填写外网地址：也就是9010映射的file.microios.com
@@ -56,7 +62,7 @@ namespace Microi.net
                     if (param.ReturnFileType == "Byte")
                     {
                         GetObjectArgs getArgs = new GetObjectArgs()
-                                               .WithBucket(clientModel.OsClientModel["MinIOPrivateBucketName"].Val<string>());
+                                               .WithBucket(bucketName);
                         //getArgs.WithFile(param.FilePathName.TrimStart('/'));
                         getArgs.WithObject(param.FileFullPath.TrimStart('/'));
 
@@ -74,7 +80,7 @@ namespace Microi.net
                         }
                     }
                     #region 如果开启了私有文件cdn
-                    else if (!clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>().DosIsNullOrWhiteSpace())
+                    else if (usePrivateBucket && !clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>().DosIsNullOrWhiteSpace())
                     {
                         var fileSuffix = Path.GetExtension(param.FileFullPath).ToLower();
                         var url = CreateCannedPrivateURL(clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>() + param.FileFullPath, "minutes", "30", "temp" + fileSuffix,
@@ -86,7 +92,7 @@ namespace Microi.net
                     else//如果是返回Url
                     {
                         PresignedGetObjectArgs args = new PresignedGetObjectArgs()
-                                                .WithBucket(clientModel.OsClientModel["MinIOPrivateBucketName"].Val<string>())
+                                                .WithBucket(bucketName)
                                                 .WithExpiry(60 * 30);//30分钟
                         args = args.WithObject(param.FileFullPath.TrimStart('/'));
                         var url = await minioClient.PresignedGetObjectAsync(args);
@@ -97,12 +103,12 @@ namespace Microi.net
                 else //如果是多文件
                 {
                     PresignedGetObjectArgs args = new PresignedGetObjectArgs()
-                                                .WithBucket(clientModel.OsClientModel["MinIOPrivateBucketName"].Val<string>())
+                                                .WithBucket(bucketName)
                                                 .WithExpiry(60 * 30);//30分钟
                     var fileList = new List<string>();
                     foreach (var item in param.FileFullPaths)
                     {
-                        if (!clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>().DosIsNullOrWhiteSpace())
+                        if (usePrivateBucket && !clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>().DosIsNullOrWhiteSpace())
                         {
                             var fileSuffix = Path.GetExtension(item).ToLower();
                             var url = CreateCannedPrivateURL(clientModel.OsClientModel["CloudFrontPrivateCDN"].Val<string>() 

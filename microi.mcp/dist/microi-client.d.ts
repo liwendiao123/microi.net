@@ -61,6 +61,8 @@ export interface OcrRecognizeRequest {
     UseTextlineOrientation?: boolean;
     TextRecScoreThresh?: number;
     ReturnWordBox?: boolean;
+    RasterizePdf?: boolean;
+    PdfRotation?: 0 | 90 | 180 | 270;
 }
 export interface OcrRegion {
     Text?: string;
@@ -578,6 +580,12 @@ export declare class MicroiClient {
     getAdministrativeCapabilities(): Promise<ApiResponse>;
     manageSaasMinio(input: {
         action: 'Inspect' | 'Probe' | 'Save';
+        expectedRevision?: string;
+        confirmExecution?: string;
+        configuration?: Record<string, unknown>;
+    }): Promise<ApiResponse>;
+    manageSaasVideoFlow(input: {
+        action: 'Inspect' | 'Save';
         expectedRevision?: string;
         confirmExecution?: string;
         configuration?: Record<string, unknown>;

@@ -102,12 +102,39 @@ public sealed class FormEngineCountBatchIdentityTests
         Assert.All(await Prepare(new FormEngine(), Input(3)), item => Assert.Null(item._CurrentUser));
     }
 
+    [Fact]
+    public async Task CurrentPrimaryRevisionStillRevokesAnOtherwiseCachedBatchIdentity()
+    {
+        using var fixture = new IdentityFixture();
+        Assert.NotNull((await Prepare(new FormEngine(), Input(1)))[0]._CurrentUser);
+        fixture.Primary.Run("UPDATE sys_user SET PwdRevision=1 WHERE Id='u1'");
+        Assert.All(await Prepare(new FormEngine(), Input(3)), row => Assert.Null(row._CurrentUser));
+        Assert.NotNull(fixture.Cache.Model); // 真实主库变更拒绝，而非删除会话夹具伪造拒绝。
+    }
+
+    [Fact]
+    public void PrimaryFixtureNeverOverwritesExistingAliasAndDisposesOnlyItsOwnRegistrations()
+    {
+        var tenant = "credential-fixture-" + Guid.NewGuid().ToString("N");
+        var count = OsClientExtend.ClientList.Count;
+        using (var first = new LegacySessionCredentialFixture(tenant, "owned"))
+        {
+            var client = OsClientExtend.ClientList[tenant];
+            Assert.Throws<InvalidOperationException>(() => new LegacySessionCredentialFixture(tenant, "foreign"));
+            Assert.Same(client, OsClientExtend.ClientList[tenant]);
+            Assert.Equal(count + 2, OsClientExtend.ClientList.Count);
+        }
+        Assert.False(OsClientExtend.ClientList.ContainsKey(tenant));
+        Assert.Equal(count, OsClientExtend.ClientList.Count);
+    }
+
     internal sealed class IdentityFixture : IDisposable
     {
         private readonly FieldInfo accessor = typeof(DiyHttpContext).GetField("_httpContextAccessor", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly FieldInfo provider = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly object? oldAccessor, oldProvider;
         private readonly ServiceProvider services;
+        internal readonly LegacySessionCredentialFixture Primary = new("count-test", "u1");
         public readonly TokenCache Cache;
         public readonly DefaultHttpContext Context = new();
         public IdentityFixture(Action<IServiceCollection>? configure = null)
@@ -125,7 +152,7 @@ public sealed class FormEngineCountBatchIdentityTests
             Context.Request.Headers["OsClient"] = "count-test"; Context.Request.Headers["Authorization"] = "Bearer " + token;
             DiyHttpContext.Configure(new HttpContextAccessor { HttpContext = Context }); provider.SetValue(null, services);
         }
-        public void Dispose() { accessor.SetValue(null, oldAccessor); provider.SetValue(null, oldProvider); services.Dispose(); }
+        public void Dispose() { accessor.SetValue(null, oldAccessor); provider.SetValue(null, oldProvider); services.Dispose(); Primary.Dispose(); }
     }
     private sealed class TenantCache(IMicroiCache cache) : IMicroiCacheTenant
     {

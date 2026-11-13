@@ -12,9 +12,20 @@ namespace Microi.net
     /// </summary>
     public interface IV8AI
     {
+        /// <summary>固定受管工作台接口的有界JSON/流式传输，不接受调用方身份、服务地址或凭据。</summary>
+        Task<DosResult> VideoFlow(AiVideoFlowDispatchParam request);
+        Task<DosResult> VideoFlowStream(AiVideoFlowDispatchParam request);
+        Task<DosResult> ValidateVideoFlowUpload(AiVideoFlowUploadParam request);
+        Task<DosResult> VideoFlowModel(object request);
+        Task<DosResult> VideoFlowMirror(AiVideoFlowMirrorParam request);
         Task<DosResult> GetLocalMediaModels();
         Task<DosResult> QueueLocalMedia(string businessTaskId);
         Task<DosResult> GetLocalMediaTask(string taskId);
+        Task<DosResult> GetTimelineExportCapabilities();
+        Task<DosResult> InspectTimelineSource(AiTimelineSourceInspectParam request);
+        Task<DosResult> InspectPrivateAudioAsset(AiPrivateAudioAssetInspectParam request);
+        Task<DosResult> QueueTimelineExport(AiTimelineExportParam request);
+        Task<DosResult> GetTimelineExportTask(string taskId);
         OnlineAiLicenseState GetLicenseState();
 
         /// <summary>

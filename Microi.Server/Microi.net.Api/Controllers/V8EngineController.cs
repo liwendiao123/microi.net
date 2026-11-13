@@ -406,6 +406,11 @@ namespace Microi.net.Api
             return await Mcp.ManageSaasMinio(param);
         }
 
+        /// <summary>转发固定影视桥配置的正式MCP协议，秘密仅进入可信配置服务。</summary>
+        [HttpPost]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> ManageSaasVideoFlow([FromBody] JObject param) => Mcp.ManageSaasVideoFlow(param);
+
         /// <summary>菜单回收站的正式管理员协议；身份、摘要、引用与事务边界由MCP实现。</summary>
         [HttpPost]
         [V8McpCapability(V8McpScope.Admin)]

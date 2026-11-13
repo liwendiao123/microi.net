@@ -17,7 +17,20 @@ public sealed class PrivateFileAuditLinkService : IPrivateFileAuditLinkService
 
     public PrivateFileAuditLinkService(IHttpContextAccessor httpContextAccessor) => _httpContextAccessor = httpContextAccessor;
 
-    public async Task<DosResult> WrapAsync(DosResult result, DiyUploadParam param)
+    public Task<DosResult> WrapAsync(DosResult result, DiyUploadParam param)
+        => WrapCoreAsync(result, param, null, null);
+
+    public Task<DosResult> WrapDownloadAsync(DosResult result, DiyUploadParam param, string fileName, string contentType)
+    {
+        // 此入口仅供可信原生协议使用；名称不能注入路径或响应头，MIME不能携带参数或控制字符。
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 200 || fileName != Path.GetFileName(fileName)
+            || fileName.Any(ch => char.IsControl(ch) || ch == '\\' || ch == '"' || ch == ':')
+            || string.IsNullOrWhiteSpace(contentType) || !System.Text.RegularExpressions.Regex.IsMatch(contentType, @"^[a-z0-9.+-]+/[a-z0-9.+-]+$"))
+            return Task.FromResult(new DosResult(0, null, "下载元信息无效。"));
+        return WrapCoreAsync(result, param, fileName, contentType);
+    }
+
+    private async Task<DosResult> WrapCoreAsync(DosResult result, DiyUploadParam param, string attachmentName, string contentType)
     {
         if (result?.Code != 1 || result.Data == null || param == null || param.OsClient.DosIsNullOrWhiteSpace()) return result;
         try
@@ -44,6 +57,8 @@ public sealed class PrivateFileAuditLinkService : IPrivateFileAuditLinkService
                     UpstreamUrl = upstream,
                     FilePath = path,
                     FileName = Path.GetFileName(path ?? upstreamUri.AbsolutePath),
+                    AttachmentName = attachmentName,
+                    DownloadContentType = contentType,
                     IssuedAt = DateTime.Now,
                     ExpiresAt = DateTime.Now.Add(TicketLifetime),
                     IssuerUserId = param._CurrentUser?["Id"]?.ToString(),
@@ -136,6 +151,8 @@ public sealed class PrivateFileAuditTicket
     public string UpstreamUrl { get; set; }
     public string FilePath { get; set; }
     public string FileName { get; set; }
+    public string AttachmentName { get; set; }
+    public string DownloadContentType { get; set; }
     public DateTime IssuedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
     public string IssuerUserId { get; set; }

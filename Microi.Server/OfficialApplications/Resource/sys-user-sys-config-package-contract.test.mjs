@@ -150,7 +150,7 @@ test('system-account package exclusively owns admin, preferences, profile and it
   assert.match(packageVersion, /^v\d+\.\d+\.\d+$/)
   assert.ok(comparePackageVersions(packageVersion, 'v8.4.13') >= 0)
   assert.equal(packageModel.PackageInfo?.ChangeLog?.Version, packageVersion)
-  assert.equal(packageModel.PackageInfo?.ServerMinVersion, '8.7.4')
+  assert.equal(packageModel.PackageInfo?.ServerMinVersion, '9.0.5')
   assert.ok(packageModel.PackageInfo?.RequiredPlatformCapabilities
     ?.includes('V8.Method.RepairPlatformPasswordEncoding'))
   assert.ok(packageModel.PackageInfo?.RequiredPlatformCapabilities

@@ -115,3 +115,83 @@ test('wrong realtime response is never presented and cannot become a formal obse
  controller=createRealtimeMonitor({api,capture:async()=>({blob:new Blob(['jpeg']),time:1,width:1280,height:720,imageSha256}),fetcher:async url=>({ok:true,json:async()=>url.endsWith('close')?{closed:true,nativeDrained:true,session}:{...frame(),source:'wrong'}}),present:()=>presented++,onState:s=>{if(s.status==='Recovering'){failed=true;void controller.stop();}}});
  await controller.start({SourceKind:'Example',ExampleId:source});await until(()=>failed);await controller.close();assert.equal(presented,0);
 });
+
+// 虚拟时钟运行真实控制器；模拟服务端原有5分钟/1200帧及每10秒2次授权，
+// 不以放宽预算掩盖最后短租约被截断后反复续租的问题。
+function rolloverFixture({pendingCloses=0,rejectStale=false,neverDrain=false}={}){
+ let stamp=1000000,controller,stopped=false,released=!neverDrain,staleSent=false;
+ const started=stamp,sessions=[],events=[],states=[],shown=[],grantWindows=new Map();
+ const active=()=>sessions.at(-1),entry=(type,value={})=>events.push({type,at:stamp,...value});
+ const api=async(action,payload={})=>{
+  if(action==='Open'){
+   if(active())assert(active().nativeDrained&&active().legacyClosed,'旧会话排空前不得续开');
+   const digit=String(sessions.length+1),row={session:digit.repeat(32),ticket:digit.repeat(64),created:stamp,expires:stamp+300000,grants:[],frames:0,closeCalls:0,nativeDrained:false,legacyClosed:false};
+   sessions.push(row);entry('Open',{session:row.session});
+   return {ticket:row.ticket,session:row.session,source,expiresAtMs:row.expires};
+  }
+  const held=sessions.find(row=>row.ticket===payload.Ticket);assert(held,'只操作自己的票据');
+  if(action==='GrantRealtime'){
+   assert(stamp<held.expires,'不能延长会话5分钟授权');
+   const bucket=held.ticket+':'+Math.floor(stamp/10000),count=(grantWindows.get(bucket)||0)+1;grantWindows.set(bucket,count);
+   entry('GrantRealtime',{session:held.session,remainingMs:held.expires-stamp,count});
+   if(count>2){const error=Error('TrialRateLimited');error.code='TrialRateLimited';throw error;}
+   held.grants.push(stamp);
+   return {session:held.session,source,endpoint:'https://edge.example/vision',grant:JSON.stringify({session:held.session}),signature:'signed',expiresAtMs:Math.min(stamp+30000,held.expires),sessionExpiresAtMs:held.expires};
+  }
+  assert.equal(action,'Close');assert(held.nativeDrained,'原生未排空时不得提前证明关闭');held.legacyClosed=true;entry('LegacyClose',{session:held.session});return {closed:true,nativeDrained:true};
+ };
+ const fetcher=async(url,options)=>{
+  const grant=JSON.parse(options.headers['x-vision-grant']),held=sessions.find(row=>row.session===grant.session);assert(held);
+  if(url.endsWith('/close')){
+   held.closeCalls++;held.nativeDrained=released&&held.closeCalls>pendingCloses;
+   entry('NativeClose',{session:held.session,nativeDrained:held.nativeDrained});
+   return {ok:true,json:async()=>({closed:true,nativeDrained:held.nativeDrained,session:held.session})};
+  }
+  assert.equal(url,'https://edge.example/vision/realtime/frames');
+  const metadata=JSON.parse(options.headers['x-vision-frame']);
+  assert(held.frames++<1200);assert(stamp<held.expires);assert(stamp-(held.lastFrame??-Infinity)>=200);held.lastFrame=stamp;
+  const stale=rejectStale&&sessions.length===2&&!staleSent;staleSent=staleSent||stale;
+  const packet={...frame(metadata.time,metadata.sequence),session:stale?sessions[0].session:held.session,generation:metadata.generation};
+  entry('Frame',{session:held.session,stale});return {ok:true,json:async()=>packet};
+ };
+ controller=createRealtimeMonitor({api,fetcher,minimumIntervalMs:500,now:()=>stamp,
+  sleep:async ms=>{stamp+=ms;assert(stamp-started<700000,'虚拟验收必须有界');},
+  capture:async()=>({blob:new Blob(['jpeg']),time:(stamp-started)/1000,width:1280,height:720,imageSha256}),
+  present:packet=>{shown.push({session:packet.session,generation:packet.generation,at:stamp});if(stamp-started>=305000&&!stopped){stopped=true;void controller.stop();}},
+  onState:value=>{states.push(value);if(value.status==='DrainPending')released=true;},
+ });
+ return {controller,sessions,events,states,shown,grantWindows,started,get stamp(){return stamp;},get stopped(){return stopped;}};
+}
+
+test('five-minute rollover drains before a single new lease and does not storm capped grants or present an old session',async()=>{
+ const f=rolloverFixture({pendingCloses:2,rejectStale:true});
+ try{
+  await f.controller.start({SourceKind:'Example',ExampleId:source});
+  await until(()=>f.stopped||f.states.some(value=>value.status==='Error'));
+  assert.deepEqual(f.states.filter(value=>value.status==='Error'),[]);
+  assert.equal(f.sessions.length,2);assert(f.stamp-f.started>=305000);
+  const [old,next]=f.sessions;assert.equal(old.expires-old.created,300000);assert.equal(next.expires-next.created,300000);
+  assert(old.nativeDrained&&old.legacyClosed);assert.equal(next.grants.length,1);
+  assert([...f.grantWindows.values()].every(count=>count<=2));
+  const reopened=f.events.findIndex(value=>value.type==='Open'&&value.session===next.session);
+  const closes=f.events.slice(0,reopened).filter(value=>value.type==='NativeClose');
+  assert.deepEqual(closes.map(value=>value.nativeDrained),[false,false,true]);
+  assert.equal(f.events[reopened-1].type,'LegacyClose');assert.equal(f.events[reopened+1].type,'GrantRealtime');
+  assert(f.events.some(value=>value.type==='Frame'&&value.stale));
+  assert(f.states.some(value=>value.status==='Recovering'&&value.errorCode==='RealtimeFrameUnavailable'));
+  const newPictures=f.shown.filter(value=>value.at>=next.created);assert(newPictures.length>0);
+  assert(newPictures.every(value=>value.session===next.session));assert(f.shown.at(-1).generation>f.shown[0].generation);
+ }finally{await f.controller.close();}
+});
+
+test('pending native close keeps the old session reserved and never opens a new session',async()=>{
+ const f=rolloverFixture({neverDrain:true});
+ try{
+  await f.controller.start({SourceKind:'Example',ExampleId:source});
+  await until(()=>f.states.some(value=>value.status==='DrainPending'));
+  assert.equal(f.sessions.length,1);assert(!f.sessions[0].nativeDrained);assert(!f.sessions[0].legacyClosed);
+  assert(f.events.filter(value=>value.type==='NativeClose').every(value=>value.nativeDrained===false));
+  assert(!f.events.some(value=>value.type==='LegacyClose'));
+ }finally{await f.controller.close();}
+ assert(f.sessions[0].nativeDrained&&f.sessions[0].legacyClosed);
+});

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-11T14:06:31.380Z",
+  "generatedAt": "2026-11-13T13:36:49.524Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -414,7 +414,7 @@
       "originalLines": 323,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 209,
+      "entryLines": 218,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -1661,7 +1661,7 @@
       "originalLines": 1667,
       "prefixSha256": "d5cdc246fb119fdd479bde9ba1d38b79839b172426ddf85c69cf3d69b24ebf8a",
       "prefixBytes": 1945,
-      "entryLines": 242,
+      "entryLines": 255,
       "chunks": [
         {
           "id": "ui-design-000",
@@ -2856,11 +2856,11 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "8a4cc68d9d4a41d3f6f61f39e35cd4bdcd729e6d011aa098fb8d9ca0b72a0b13",
-      "originalLines": 615,
-      "prefixSha256": "42336f900d5ea727bab2dfe0c3508766e54fad0a03dad33268a10c428ea19184",
-      "prefixBytes": 8727,
-      "entryLines": 280,
+      "originalSha256": "8414fa0958218790ced1f37e6118e463c87df1340143e229c0ea75fac41ffa1f",
+      "originalLines": 635,
+      "prefixSha256": "9ad6926c7970b94fd3e8acad4cbf19c05cb2953a453223b78e81b462b096aa75",
+      "prefixBytes": 8952,
+      "entryLines": 282,
       "chunks": [
         {
           "id": "v8-security-000",
@@ -2930,8 +2930,8 @@
           "id": "v8-security-008",
           "ordinal": 8,
           "destination": "v8-security/references/progressive-02-7-日志记录.md",
-          "sha256": "2ff2de57d90237ef31cf6cccdb940b8ebb2a268a7726216946de4ba672a12248",
-          "lines": 40,
+          "sha256": "eccad5f08ca09c3179d0612f9c4d4cc82ff34f7241bbe2592603ce8646344b31",
+          "lines": 58,
           "heading": "7. 日志记录"
         },
         {

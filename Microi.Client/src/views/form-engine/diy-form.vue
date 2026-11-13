@@ -451,6 +451,7 @@ import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from './form-child-save-batch.js';
 import { createFormBoundSetter } from './form-v8-context.js';
 import { validateChangedField } from './form-field-validation.js';
+import { projectCredentialFormPayload } from './credential-form-payload.mjs';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
 import _ from "underscore";
@@ -2579,7 +2580,7 @@ export default {
                     // 编码仅存在于最后发送的网络副本；前端V8、数据日志、表单状态及
                     // SubmitCallback仍使用明文，后端会在服务端V8事件和入库前解码。
                     var transportParam = Object.assign({}, param, {
-                        _FormData: Object.assign({}, param._FormData)
+                        _FormData: projectCredentialFormPayload(param.FormEngineKey, Object.assign({}, param._FormData))
                     });
                     var codeEditorTransport = self.DiyCommon.PrepareCodeEditorTransport(
                         transportParam._FormData,

@@ -124,18 +124,21 @@ test("四个视觉模板只呈现同一表单 slot，不复制认证、注册或
 test("共享登录保留验证码组合、错误刷新、重复提交保护与隐私阻止", async () => {
     const { loginBusinessMixin: mixin } = loadBusiness();
     for (const enabled of [1, true, "1", "true", false, "0"]) {
-        let sent, refreshed = 0, encrypted = 0;
+        let sent, completion, refreshed = 0, encrypted = 0;
         const model = {
             Account: "account", Pwd: "password", SysConfig: { EnableCaptcha: enabled },
             OsClient: "tenant", CaptchaId: "captcha", CaptchaValue: "4", LoginWaiting: false,
             DiyApi: { Login: () => "/api/SysUser/login" },
-            DiyCommon: { IsNull: value => !value, Result: () => false, Tips: () => {}, Post: (_url, body, callback) => { sent = body; callback({ Code: 0 }); } },
+            DiyCommon: { IsNull: value => !value, Result: () => false, Tips: () => {}, Post: (_url, body, callback) => { sent = body; completion = callback({ Code: 0 }); } },
             diyStore: { IsPhoneView: false },
             encryptPassword: () => { encrypted++; return "rsa-password"; }, GetCaptcha: () => { refreshed++; },
-            isEnabledFlag: mixin.methods.isEnabledFlag
+            isEnabledFlag: mixin.methods.isEnabledFlag,
+            HandleFirstPasswordChange: mixin.methods.HandleFirstPasswordChange
         };
         Object.defineProperty(model, "EnableCaptcha", { get: () => mixin.computed.EnableCaptcha.call(model) });
         await mixin.methods.Login.call(model);
+        // 绑定真实首次改密协作者，并等待实际异步认证回调；不能吞掉缺依赖的异常。
+        await completion;
         assert.equal(sent.Pwd, "rsa-password");
         assert.equal(sent.OsClient, "tenant");
         assert.equal(sent._ClientType, "PC");

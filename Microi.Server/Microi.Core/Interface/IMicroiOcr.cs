@@ -18,6 +18,9 @@ namespace Microi.net
         public bool? UseTextlineOrientation { get; set; }
         public decimal? TextRecScoreThresh { get; set; }
         public bool? ReturnWordBox { get; set; }
+        // Explicit preprocessing before the first provider request; never a timeout retry.
+        public bool? RasterizePdf { get; set; }
+        public int? PdfRotation { get; set; }
     }
 
     public sealed class MicroiOcrRegion

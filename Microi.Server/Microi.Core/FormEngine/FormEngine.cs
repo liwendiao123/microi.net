@@ -961,7 +961,10 @@ namespace Microi.net
                 {
                     return new DosResult(0, null, DiyMessage.GetLang(param["OsClient"].Val<string>(), "ParamError", lang));
                 }
-                var fieldName = DiyCommon.FilterTableFieldName(param["Name"].Val<string>().DosTrim());
+                var requestedFieldName = param["Name"].Val<string>().DosTrim();
+                if (!DiyFieldIdentifierPolicy.IsValidAbsoluteName(requestedFieldName))
+                    return new DosResult(0, null, "字段名必须是字母或下划线开头的ASCII标识符，且不超过64个字符。");
+                var fieldName = DiyCommon.FilterTableFieldName(requestedFieldName);
                 var fieldLabel = param["Label"].Val<string>();
                 var fieldType = param["Type"].Val<string>().DosTrim();
                 var osClient = param["OsClient"].Val<string>().DosTrim();
@@ -986,10 +989,6 @@ namespace Microi.net
                 {
                     return new DosResult(0, null, "系统内置字段名，请更换：" + fieldName);
                 }
-                if (!fieldName.DosIsNullOrWhiteSpace() && fieldName.Length > 30)
-                {
-                    return new DosResult(0, null, "字段名过长：" + fieldName);
-                }
                 if (!fieldLabel.DosIsNullOrWhiteSpace() && fieldLabel.Length > 60)
                 {
                     return new DosResult(0, null, "字段显示名称过长：" + fieldLabel);
@@ -998,7 +997,8 @@ namespace Microi.net
                 var osClientModel = OsClientExtend.GetClient(osClient);
                 DbSession dbSession = osClientModel.Db;
                 DbSession dbRead = osClientModel.DbRead;
-                var dbInfo = DiyCommon.GetDbInfo(osClientModel.OsClientModel["DbType"].Val<string>());
+                var effectiveTargetDatabaseType = osClientModel.OsClientModel["DbType"].Val<string>();
+                var dbInfo = DiyCommon.GetDbInfo(effectiveTargetDatabaseType);
                 //查询TableName
                 //先获取 DiyTable的model
                 var diyTableModelResult = await MicroiEngine.FormEngine.GetFormDataAsync<DiyTable>(new
@@ -1021,7 +1021,8 @@ namespace Microi.net
                 if (!diyTableModel.DataBaseId.DosIsNullOrWhiteSpace())
                 {
                     var dbReadDataBase = OsClientExtend.GetClientDataBase(osClientModel, diyTableModel.DataBaseId);
-                    dbInfo = DiyCommon.GetDbInfo(dbReadDataBase.DbType);
+                    effectiveTargetDatabaseType = dbReadDataBase.DbType;
+                    dbInfo = DiyCommon.GetDbInfo(effectiveTargetDatabaseType);
                 }
                 tableId = (string)diyTableModel.Id;
                 tableName = (string)diyTableModel.Name;
@@ -1030,6 +1031,9 @@ namespace Microi.net
                 // not inherit an absent or conflicting caller-provided parent name.
                 param["TableId"] = tableId;
                 param["TableName"] = tableName;
+                if (!DiyFieldIdentifierPolicy.IsValidForTarget(fieldName, effectiveTargetDatabaseType))
+                    return new DosResult(0, null, "字段名超过实际目标数据库允许的长度（当前上限"
+                        + DiyFieldIdentifierPolicy.MaximumLengthForTarget(effectiveTargetDatabaseType) + "）：" + fieldName);
                 DbTrans trans = _trans == null ? dbSession.BeginTransaction() : _trans;
                 try
                 {

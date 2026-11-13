@@ -36,6 +36,14 @@ Open按每IP每可信登记来源6次/固定10分钟窗、聚合60次；Camera�
 本检查路径租户120帧/10分钟、匿名native单在途，原30帧、TTL与全部V9门不变。
 每票最多1次独立手机证据下的1B复核；帽子仍走专用CPU，缺证据/故障保持Unknown。
 
+公开入口的通用不可用提示先对照Bootstrap的`DataAppend.TrialError`。
+`TrialNodeUnavailable`须检查登记地址及平台到节点`POST /public-trial`的实际响应，
+不能以浏览器GET `/health`成功替代；分别核DNS/TLS/网络、反代和节点拒绝分类。
+不重启健康模型猜原因，不关闭验签、证书校验或扩大匿名范围；票据、签名和密钥不进日志。
+Bootstrap只对明确transport/节点暂不可用/后端5xx做有限退避；initial加最多两次自动重试，
+人工仍受single-flight、冷却与本地6/60秒门限制。权限/策略/签名/目录/禁用/429不自动重试，
+取消使旧代际无效，忽略abort的transport未settle前不发新请求，晚成功不能恢复已关闭页面。
+
 公开入口须复用原监控单画面/工具栏/概览，不因匿名能力另建双播放画面。
 独立公开模式不因缓存Token非空自动进入私有API；只有用户明确进入工作台才权威验证会话，
 宿主身份仍按DiyToken校验，认证失败不能降级开放私有业务。到期/30帧耗尽时先Close确认
@@ -167,6 +175,11 @@ CPU候选镜像必须在Python数值库导入前固定标准 `OPENBLAS_NUM_THREA
 核对session/source/generation/sequence/PTS/实际JPEG摘要和尺寸，只有最新检测参与短期显示，
 外推最多650ms，媒体年龄1000ms/收包墙钟800ms超期清框；Candidate与formalBehaviorCount0不变。
 隐藏只停止送检/清框、保留播放意图；显示恢复不能越过用户暂停、切源或代次，真机后台权限另验。
+
+绘制层可按当前媒体时刻对同一稳定trackId的`displayBox`做120ms短时校正，复用原RAF；
+人体与人脸分域，原检测box/faceBox、签名PTS、人数/身份/考勤不变。首现或ID消失、reset、
+seek/切源/代次变化、过期、时间不连续或大空间跳变立即直达/清除，不延长原有效门。
+暂停和旧逐帧原帧路径不插值，`prefers-reduced-motion`时直达；平滑显示不作精度或跟随覆盖证明。
 
 服务器2已上线node1.11.0、实时算法`/3`、max1920、facePipelinev2与behaviorProviderReady，
 原生回归504项通过。1.11.0公开应用与官方商城包均已发布并分别回读摘要，现有录像的画框

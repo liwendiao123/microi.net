@@ -808,7 +808,7 @@ namespace Dos.ORM
                   {
                       //2016-09-28
                       Name = (p.GetCustomAttribute<FieldAttribute>(false) != null ? p.GetCustomAttribute<FieldAttribute>(false).Field : p.Name),
-                      Setter = p.DeclaringType == type ? p.GetSetMethod(true) : p.DeclaringType.GetProperty(p.Name).GetSetMethod(true),
+                      Setter = p.DeclaringType == type ? p.GetSetMethod(true) : p.DeclaringType.GetProperty(p.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).GetSetMethod(true),
                       Type = p.PropertyType
                   })
                   .Where(info => info.Setter != null)

@@ -359,10 +359,13 @@ AND (IsDeleted=0 OR IsDeleted IS NULL) AND {RuntimeScopePredicate}")
             return FromSql(client, $@"UPDATE {TableName} SET IsDeleted=1,
 IdempotencyKey={ArchivedIdempotencySql(client)},UpdateTime=@p0
 WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Status='Succeeded'
-  AND {RuntimeScopePredicate}")
+  AND {RuntimeScopePredicate}
+  AND {BackgroundTaskArtifactRetention.CanArchiveSql}")
                 .AddInParameter("p0", DbTime(DateTime.Now))
                 .AddInParameter("p1", osClient)
                 .AddInParameter("p2", userKey)
+                .AddInParameter("retainedLocalMediaWorker", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey)
+                .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ExecuteNonQuery();
@@ -375,11 +378,14 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND St
 IdempotencyKey={ArchivedIdempotencySql(client)},UpdateTime=@p0
 WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id=@p3
   AND {RuntimeScopePredicate}
+  AND {BackgroundTaskArtifactRetention.CanArchiveSql}
   AND Status IN ('Succeeded','Failed','Canceled')")
                 .AddInParameter("p0", DbTime(DateTime.Now))
                 .AddInParameter("p1", osClient)
                 .AddInParameter("p2", userKey)
                 .AddInParameter("p3", taskId)
+                .AddInParameter("retainedLocalMediaWorker", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey)
+                .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ExecuteNonQuery();

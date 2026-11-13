@@ -110,7 +110,7 @@ return 1";
                 var password = passwordProvided
                     ? suppliedPassword
                     : "Mi!" + OpaqueTokenSecurity.NewOpaqueValue(16).Substring(0, 10) + "A7#";
-                var passwordError = new SysUserLogic().CheckPwd(password, request["_Lang"]?.ToString()).GetAwaiter().GetResult();
+                var passwordError = new SysUserLogic().CheckPwd(password, request["_Lang"]?.ToString(), osClient).GetAwaiter().GetResult();
                 if (!passwordError.DosIsNullOrWhiteSpace())
                     return new DosResult(0, null, passwordError);
 
@@ -125,7 +125,7 @@ return 1";
                     if(!IsSmsRegistrationRoleAllowed(role))return new DosResult(0,null,"短信注册默认角色未就绪，请联系管理员。");
                     defaultRoles.Add(role.Id);
                 }
-                var add = MicroiEngine.FormEngine.AddFormDataAsync("sys_user", new JObject
+                var initialUser = new JObject
                 {
                     ["Account"] = phone,
                     ["Phone"] = phone,
@@ -137,7 +137,11 @@ return 1";
                     ["IsDeleted"] = 0,
                     ["RoleIds"] = defaultRoles.ToString(Formatting.None),
                     ["OsClient"] = osClient
-                }).GetAwaiter().GetResult();
+                };
+                PasswordCredentialMutation.PrepareInitialForm(osClient, initialUser);
+                DosResult add;
+                using (PasswordPreparedCredentialScope.Enter(osClient, initialUser, password))
+                    add = MicroiEngine.FormEngine.AddFormDataAsync("sys_user", initialUser).GetAwaiter().GetResult();
                 if (add.Code != 1)
                     return new DosResult(0, null, add.Msg ?? "注册失败。");
 
@@ -222,7 +226,7 @@ return 1";
                     Did = SsoAtomText(request["Did"], 200)
                 }).GetAwaiter().GetResult();
                 if (tokenResult.Code != 1 || tokenResult.Data == null)
-                    return new DosResult(tokenResult.Code, null, tokenResult.Msg ?? "登录令牌生成失败。");
+                    return new DosResult(tokenResult.Code, null, tokenResult.Msg ?? "登录令牌生成失败。") { DataAppend = tokenResult.DataAppend };
                 var accessToken = tokenResult.Data.Token ?? string.Empty;
                 user["Authorization"] = accessToken;
 

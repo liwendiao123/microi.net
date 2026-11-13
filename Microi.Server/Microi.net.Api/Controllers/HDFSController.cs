@@ -2518,6 +2518,14 @@ namespace Microi.net.Api
                 CopyHeader(upstream, "Accept-Ranges");
                 CopyHeader(upstream, "Content-Range");
                 CopyHeader(upstream, "Content-Disposition");
+                // 强制下载元信息只能由可信后端从永久文件回执签入票据，不读取URL/浏览器提供的文件名和MIME。
+                if (!string.IsNullOrWhiteSpace(ticket.AttachmentName))
+                {
+                    var disposition = new ContentDispositionHeaderValue("attachment");
+                    disposition.FileNameStar = ticket.AttachmentName;
+                    Response.Headers["Content-Disposition"] = disposition.ToString();
+                    Response.ContentType = ticket.DownloadContentType ?? "application/octet-stream";
+                }
                 Response.Headers["X-Content-Type-Options"] = "nosniff";
                 if (!HttpMethods.IsHead(Request.Method))
                 {

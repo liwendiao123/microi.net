@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isPlatformServiceSourceControlFile } from './platform-service-source-control.mjs';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const normalized = value => value.replaceAll('\\', '/');
@@ -29,13 +30,14 @@ export async function renamePreparedDirectory(source, destination, {
   }
 }
 
-async function filesBelow(root, excluded = new Set()) {
+async function filesBelow(root, excluded = new Set(), excludeLocalPublishState = false) {
   const files = [];
   async function visit(directory) {
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       if (excluded.has(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) continue;
+      if (entry.isFile() && excludeLocalPublishState && isPlatformServiceSourceControlFile(entry.name)) continue;
       const target = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) throw new Error('Platform service input cannot contain links');
       if (entry.isDirectory()) await visit(target);
@@ -46,9 +48,9 @@ async function filesBelow(root, excluded = new Set()) {
   return files;
 }
 
-async function fingerprint(root, excluded) {
+async function fingerprint(root, excluded, excludeLocalPublishState = false) {
   const rows = [];
-  for (const file of await filesBelow(root, excluded)) {
+  for (const file of await filesBelow(root, excluded, excludeLocalPublishState)) {
     const bytes = await readFile(file);
     rows.push(`${normalized(path.relative(root, file))}\t${sha256(bytes)}\t${bytes.length}`);
   }
@@ -71,7 +73,7 @@ export async function preparePlatformServiceDist(repositoryRoot) {
   }
   const sourceRoot = path.resolve(repositoryRoot, sourcePath);
   if (!(await lstat(sourceRoot)).isDirectory()) throw new Error('Canonical source root must be a real directory');
-  const sourceHash = await fingerprint(sourceRoot, new Set(['dist', 'node_modules']));
+  const sourceHash = await fingerprint(sourceRoot, new Set(['dist', 'node_modules']), true);
   const sourcePackage = await readJson(path.join(sourceRoot, 'package.json'));
   let reference;
   for (const target of expectedTargets) {

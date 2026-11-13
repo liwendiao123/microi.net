@@ -111,6 +111,17 @@ public sealed class StartupPhysicalContractTests
     }
 
     [Theory]
+    [InlineData("MySql", "longtext")]
+    [InlineData("SqlServer", "nvarchar(max)")]
+    public void StartupContract_PreservesLargePackagedTextWithProviderNativeType(string provider, string expected)
+    {
+        var normalize = typeof(MicroiUpgrade).GetMethod("NormalizeRuntimePhysicalColumnType",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        var client = new OsClientSecret { OsClientModel = new JObject { ["DbType"] = provider } };
+        Assert.Equal(expected, normalize.Invoke(null, new object[] { client, "longtext" }));
+    }
+
+    [Theory]
     [InlineData("decimal(1,0)")]
     [InlineData("decimal(1,1)")]
     [InlineData("decimal(18,6)")]
@@ -124,6 +135,8 @@ public sealed class StartupPhysicalContractTests
     [InlineData("int(11)")]
     [InlineData("datetime")]
     [InlineData("mediumtext")]
+    [InlineData("longtext")]
+    [InlineData("LONGTEXT")]
     [InlineData("varchar(255)")]
     public void StartupContract_AcceptsPortableDecimalAndExistingTypes(string columnType)
     {
@@ -161,6 +174,9 @@ public sealed class StartupPhysicalContractTests
     [InlineData("decimal(1e1,6)")]
     [InlineData("varchar(255)\n")]
     [InlineData("varchar(255); DROP TABLE sys_config")]
+    [InlineData("longtext; DROP TABLE sys_config")]
+    [InlineData("longtext(1)")]
+    [InlineData("longtext\n")]
     public void StartupContract_RejectsUnsafeOrNonPortableColumnTypes(string columnType)
     {
         Assert.False(IsSafeColumnType(columnType));

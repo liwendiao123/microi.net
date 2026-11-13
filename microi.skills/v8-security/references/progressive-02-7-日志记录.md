@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-security-008 sha256=2ff2de57d90237ef31cf6cccdb940b8ebb2a268a7726216946de4ba672a12248 -->
+<!-- microi-progressive:chunk id=v8-security-008 sha256=eccad5f08ca09c3179d0612f9c4d4cc82ff34f7241bbe2592603ce8646344b31 -->
 ## 7. 日志记录
 
 关键操作必须记录审计日志：
@@ -21,6 +21,24 @@ V8.Method.AddSysLog({
   Level: 2
 });
 ```
+
+### 日志副本的统一脱敏边界
+
+- 业务审计只投影必要的 Action、BusinessId、目标 Id 与计数，不复制完整 `V8.Param`。
+  通用 `microi_run_engine` 的新版工具只审计合法参数键名和数量，不发送参数值；
+  `MicroiClient.writeAuditLog` 仍统一处理其它工具的审计副本，不能只改某一个调用点。
+- 后端9.0.3在 MCP 接收、日志队列 Snapshot（包括普通/紧急 spool）和直接 MongoDB
+  批量持久化边界再次完整脱敏。`Pwd/Token/ApiKey/Secret/MerchantPrivateKeyPem/ApiV3Key/_UploadProof`
+  的嵌套、数组、大小写、下划线/横线变体以及多行 PEM、Bearer/JWT 形式的自由文本均须覆盖。
+- S3/OSS 的签名或凭据查询、固定 `/api/HDFS/OpenPrivateFile` 的 `t` 是短期bearer访问凭据，
+  日志隐藏整条地址；不删除普通HTTPS URL或其它路由的普通 `t`，不改变业务FileUrl。
+- 必须先完整脱敏再限制输出长度。超过16,384字符、畸形或截断 JSON、结构超过32层、
+  JSON字符串编码超过5层或处理超时，只保留安全原因和输入长度，不记录原始前缀。
+  正常非敏感 Action、BusinessId、计数保持，实际业务请求对象不变。
+- 不能用 `EnableLog=0` 证明所有调用链安全，接口慢日志和 MCP 审计有独立入口。
+  新版源码、本地测试、CLI/npm正式分发、当前MCP加载版本、客户后端部署分别验收。
+- 此修复不自动清空、重写旧审计，不读取真实凭据做回归，不新增临时诊断接口。
+  测试使用合成标记，覆盖发送前/队列/spool/直接持久化、畸形和超长边界，并只输出数量与结果。
 
 ### 管理员吊销用户全部登录态
 

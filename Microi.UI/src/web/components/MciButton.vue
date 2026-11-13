@@ -7,10 +7,14 @@
       { 'mci-button--block': block, 'mci-button--sheen': sheen }
     ]"
     :disabled="disabled || loading"
+    :aria-busy="loading ? 'true' : undefined"
     :type="type"
   >
-    <span v-if="loading" class="mci-button__spinner" />
-    <span class="mci-button__content"><slot /></span>
+    <span v-if="loading" class="mci-button__spinner" aria-hidden="true" />
+    <span class="mci-button__content">
+      <span v-if="$slots.icon" class="mci-button__icon" aria-hidden="true"><slot name="icon" /></span>
+      <slot />
+    </span>
   </button>
 </template>
 
@@ -112,6 +116,20 @@ defineProps({
 .mci-button__spinner {
   position: relative;
   z-index: 1;
+}
+
+.mci-button__content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mci-button__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: inherit;
 }
 
 .mci-button__spinner {

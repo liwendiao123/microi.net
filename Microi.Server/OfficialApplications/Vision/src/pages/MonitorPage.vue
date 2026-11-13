@@ -16,7 +16,7 @@
       <div class="run-actions"><button class="primary start-button" @click="running?pause():start()" :disabled="!ready||uploading" :aria-label="running?'暂停识别':'开启识别'"><VisionIcon :name="running?'pause':'play'"/><span class="mci-action-copy">{{running?'暂停识别':'开启识别'}}</span><span class="mci-action-short" aria-hidden="true">{{running?'暂停':'识别'}}</span></button><button class="settings-trigger" @click="settings=!settings" aria-label="服务设置" title="服务连接与巡检设置" :aria-expanded="settings"><VisionIcon name="settings"/>服务设置</button></div>
       <input ref="fileInput" type="file" accept="video/*,.dav,.ps" hidden @change="chooseFile" />
     </div>
-    <div v-if="error||uploading||playbackBlocked" class="notice" :class="{error}" role="status"><VisionIcon name="info"/><span>{{error||message}}</span><button v-if="error" class="icon-button" @click="error=''" aria-label="关闭提示"><VisionIcon name="close"/></button></div>
+    <div v-if="error||uploading||playbackBlocked||(publicMode&&!ready&&serviceChecking)" class="notice" :class="{error}" role="status"><VisionIcon name="info"/><span>{{error||(publicMode&&!ready&&serviceChecking?publicBootstrapHint:message)}}</span><button v-if="publicMode&&serviceError" @click="bootstrapPublic" :disabled="serviceChecking" aria-label="重试公开试用连接">重试连接</button><button v-if="error" class="icon-button" @click="error=''" aria-label="关闭提示"><VisionIcon name="close"/></button></div>
     <div v-if="samplingState==='WaitingForNode'" class="notice" role="status"><VisionIcon name="info"/><span>历史统计等待上一任务，当前无新增有效观测；节点空闲后自动续采。</span></div>
     <section v-if="library" class="media-library" aria-label="录像库" :aria-busy="libraryLoading"><header><strong>我的录像</strong><button @click="closeLibrary" aria-label="关闭录像库">×</button></header><p v-if="libraryError" class="notice error" role="status">{{libraryError}}</p><p v-else-if="libraryLoading" role="status">正在读取我的录像…</p><p v-else-if="!mediaLibrary.length" class="empty-small">暂无我的录像；可通过“示例”查看已授权监控。</p><div v-for="a in mediaLibrary" :key="a.id"><strong>{{a.name}}</strong><span>{{a.status==='Ready'?'可播放':a.status==='Processing'?'正在准备':a.status==='Receiving'?'未完成上传':'准备失败'}} · {{duration(a.duration)}}</span><button @click="openAsset(a.id)" :disabled="a.status!=='Ready'">播放</button><button v-if="a.status==='Receiving'" @click="cancelAsset(a.id)">取消未完成上传</button><button v-else class="quiet" @click="deleteAsset(a.id)" :disabled="a.status==='Processing'">删除</button></div><details @toggle="loadImports" :aria-busy="importsLoading"><summary>本机登记录像（管理员）</summary><p v-if="importError" class="notice error" role="status">{{importError}}</p><p v-else-if="importsLoading" role="status">正在读取登记录像…</p><p v-else-if="importsLoaded&&!importedMedia.length" class="empty-small">暂无登记录像</p><div v-for="a in importedMedia" :key="a.key"><strong>{{a.name}}</strong><button @click="importAsset(a.key)">载入</button></div></details></section>
 
@@ -109,6 +109,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {createPublicTrialApi,safeTrialExample} from '../public-trial-client.js'
+import {createPublicBootstrapRecovery} from '../public-bootstrap-recovery.js'
 import {createPublicMonitorController,createPublicMonitorCapture} from '../public-monitor-controller.js'
 import {createRealtimeMonitor,createRealtimeCapture,createRealtimeProjection,supportsRealtimeMonitor,createPrivateRealtimeApi} from '../realtime-monitor.js'
 import type {MicroiContext} from '../microi'
@@ -141,11 +142,13 @@ const props=defineProps<{context:MicroiContext;accessMode?:'authenticated'|'publ
 const emit=defineEmits<{login:[]}>()
 const publicMode=props.accessMode==='public-trial'
 const publicExamples=ref<any[]>([]),publicFrame=ref<any>(null),publicStatus=ref<any>({status:'Idle'}),publicPicture=ref(false),publicAccurate=ref(false)
-const realtimeFrame=ref<any>(null),realtimeProjection=createRealtimeProjection()
+const overlayMotionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const realtimeFrame=ref<any>(null),realtimeProjection=createRealtimeProjection({reducedMotion:()=>overlayMotionPreference?.matches===true})
 let realtimeController:any=null,realtimeCapture:any=null,realtimeRenderHandle=0
 const realtimeActive=computed(()=>(publicMode?!publicAccurate.value:edge.value!=='platform')&&supportsRealtimeMonitor(capabilities.value))
-let publicApi:any=null,publicController:any=null,publicCapture:any=null,publicExampleId='',publicSeekDepth=0,publicResumeSeek=false,publicBootstrapGeneration=0
-function requestLogin(){emit('login')}
+let publicApi:any=null,publicController:any=null,publicCapture:any=null,publicBootstrapRecovery:any=null,publicExampleId='',publicSeekDepth=0,publicResumeSeek=false,publicBootstrapGeneration=0
+const publicBootstrapHint=ref('正在连接公开试用…')
+function requestLogin(){if(publicMode){publicBootstrapGeneration++;publicBootstrapRecovery?.cancel();serviceChecking.value=false}emit('login')}
 const publicHeading=computed(()=>publicStatus.value.status==='DrainPending'?'旧任务待排空':publicStatus.value.loading?'正在连接试用':realtimeActive.value&&running.value?'连续播放 · 实时定位':publicFrame.value?'原帧候选':running.value?'视频播放 · 异步识别':'画面就绪')
 type Point={x:number;y:number};type Zone={id:string;name:string;kind:string;points:Point[];personId?:string;automatic?:boolean}
 const library=ref(false),mediaLibrary=ref<any[]>([]),importedMedia=ref<any[]>([])
@@ -432,11 +435,13 @@ function publicBehaviorMetric(kind:string){
  return {value:known.length?bad?`${bad}人疑似`:'本原帧未发现':'待判断',detail:stamp+(known.length<people.length?' · 部分未知':''),count:bad}
 }
 async function bootstrapPublic(){
- if(!publicMode||disposed)return
- const generation=++publicBootstrapGeneration
+ if(!publicMode||disposed||!publicBootstrapRecovery)return
+ const generation=++publicBootstrapGeneration,priorServiceError=serviceError.value
  serviceChecking.value=true;serviceError.value=''
- try{const data=await publicApi('Bootstrap');if(disposed||generation!==publicBootstrapGeneration)return;publicExamples.value=(data.examples||[]).map(safeTrialExample).filter(Boolean);exampleVideos.value=publicExamples.value.map(({id,name}:any)=>({id,name}));capabilities.value={...data.capabilities,detectorReady:data.capabilities?.personLocationsReady===true};serverOnline.value=capabilities.value.detectorReady;message.value='选择示例或显式打开摄像头；公开试用不记录正式考勤。'}
- catch(e){if(!disposed&&generation===publicBootstrapGeneration){serviceError.value=e instanceof Error?e.message:'公开试用暂不可用';error.value=serviceError.value}}
+ // 只清除本轮连接提示，不能用重连覆盖正在播放的新消息、媒体错误或重新开始会话。
+ if(error.value===priorServiceError)error.value=''
+ try{const data=await publicBootstrapRecovery.run();if(disposed||generation!==publicBootstrapGeneration)return;publicExamples.value=(data.examples||[]).map(safeTrialExample).filter(Boolean);exampleVideos.value=publicExamples.value.map(({id,name}:any)=>({id,name}));capabilities.value={...data.capabilities,detectorReady:data.capabilities?.personLocationsReady===true};serverOnline.value=capabilities.value.detectorReady;if(!ready.value&&!running.value)message.value='选择示例或显式打开摄像头；公开试用不记录正式考勤。'}
+ catch(e){if(!disposed&&generation===publicBootstrapGeneration&&(e as Error)?.name!=='AbortError'){const retryAfter=Math.max(Number((e as any)?.retryAfterSeconds)||0,publicBootstrapRecovery.getState().retryAfterSeconds||0);serviceError.value=(e instanceof Error?e.message:'公开试用暂不可用')+(retryAfter>0?`，可在约${retryAfter}秒后重试连接。`:'');if(!ready.value&&!running.value)error.value=serviceError.value}}
  finally{if(generation===publicBootstrapGeneration)serviceChecking.value=false}
 }
 async function waitPublicMedia(op:number){
@@ -514,6 +519,7 @@ async function togglePublicAccuracy(){
  const resume=running.value;pause();publicAccurate.value=!publicAccurate.value;clearPublicPicture();if(resume)await startPublic()
 }
 publicApi=publicMode?createPublicTrialApi({apiBase:props.context.apiBase,tenant:props.context.osClient}):null
+publicBootstrapRecovery=publicMode?createPublicBootstrapRecovery({request:(signal:AbortSignal)=>publicApi('Bootstrap',{},signal),onState:(state:any)=>{if(disposed)return;publicBootstrapHint.value=state.status==='Retrying'?`连接暂未恢复，正在等待第${state.attempt+1}次重试（最多3次）。`:`正在连接公开试用${state.attempt>1?`（第${state.attempt}次/3）`:''}…`}}):null
 const realtimeApi=publicMode?publicApi:createPrivateRealtimeApi({request:(path:string,options:any)=>edgeRequest(edge.value,path,options),endpoint:()=>edgeBase(edge.value),identity:()=>enableIdentity.value})
  const realtimeImageEdge=()=>mobileLowHeat?640:capabilities.value?.realtimeFramesMaxLongEdge===1920?1920:1280
  realtimeCapture=createRealtimeCapture({longEdge:realtimeImageEdge})
@@ -909,7 +915,7 @@ watch(settings,async open=>{if(open){if(publicMode)return;void checkService();tr
 watch([enableBehavior,enableIdentity,captureFaces,canCaptureFaces],()=>{if(!session&&!running.value)return;const resume=running.value;closeCurrentSession();pause();resetLocal();if(resume)void start()})
 watch(rules,()=>{closeCurrentSession();pause();session='';result.value=null;resetLocal()},{deep:true})
 onMounted(()=>{if(publicMode)void bootstrapPublic();else void refreshSessions().then(()=>checkService());resize=new ResizeObserver(fit);if(stage.value)resize.observe(stage.value);document.addEventListener('visibilitychange',hidden);window.addEventListener('appstate-change',hostState);window.addEventListener('pagehide',stopMedia)})
-onUnmounted(()=>{disposed=true;cancelAnimationFrame(realtimeRenderHandle);realtimeRenderHandle=0;publicCapture?.close();realtimeCapture?.close();void realtimeController?.close().catch(()=>{});void publicController?.close().catch(()=>{});helmetReviewer.close();nativeFile.close();serverTracker.close();trackingCapture.close();serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
+onUnmounted(()=>{disposed=true;publicBootstrapGeneration++;publicBootstrapRecovery?.close();cancelAnimationFrame(realtimeRenderHandle);realtimeRenderHandle=0;publicCapture?.close();realtimeCapture?.close();void realtimeController?.close().catch(()=>{});void publicController?.close().catch(()=>{});helmetReviewer.close();nativeFile.close();serverTracker.close();trackingCapture.close();serviceProbe.invalidate();stopMedia();frameCapture.close();visualSampler.close();currentVisualSampler.close();resize?.disconnect();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('appstate-change',hostState);window.removeEventListener('pagehide',stopMedia)})
 
 </script>
 <style scoped src="./monitor-workbench.css"></style>

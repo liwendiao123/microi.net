@@ -207,7 +207,7 @@ namespace Microi.net.Api
                     rewriteHtml: currentEntryAlias
                         ? bytes => RewriteCanonicalNestedEntryHtml(bytes, osClient, appKey, path,
                             Request.PathBase.Value, Request.QueryString.Value)
-                        : null);
+                        : null, snapshot: snapshot);
             }
             // 已提交公开版本先查询可信备用副本，不能读完OSS正文后再决定分流。
             var backupUrl = await ResolveApplicationAssetV3BackupUrl(osClient, appKey, snapshot);
@@ -216,11 +216,11 @@ namespace Microi.net.Api
                 Response.Headers["X-Microi-File-Delivery"] = "FileServerBak";
                 return Redirect(backupUrl);
             }
-            return await ProxyApplicationAssetV3(
+            return await ProxyApplicationAssetV3Core(
                 osClient,
                 immutableUrl,
                 path,
-                snapshot.Asset);
+                snapshot.Asset, snapshot: snapshot);
         }
 
         /// <summary>资源分流仍只接受已提交清单项；浏览器不能提交备用来源或 Ready 声明。</summary>
@@ -252,7 +252,8 @@ namespace Microi.net.Api
             string assetPath,
             JObject asset,
             bool canonicalHtml = false,
-            Func<byte[], byte[]> rewriteHtml = null)
+            Func<byte[], byte[]> rewriteHtml = null,
+            V8McpLogic.ApplicationAssetV3ResolverSnapshot snapshot = null)
         {
             if (!await IsTrustedPublicFileUrl(osClient, immutableUrl))
             {
@@ -266,10 +267,15 @@ namespace Microi.net.Api
                     isHead && !canonicalHtml ? HttpMethod.Head : HttpMethod.Get,
                     immutableUrl);
                 upstreamRequest.Headers.UserAgent.ParseAdd("Microi-MicroApp/3.0");
-                using var upstreamResponse = await PublicFileHttpClient.SendAsync(
-                    upstreamRequest,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    HttpContext.RequestAborted);
+                // The immutable object is selected by the committed snapshot. A restricted
+                // public bucket still needs the server's provider signature; the browser's
+                // DiyToken must never be forwarded to object storage or placed in its URL.
+                using var upstreamResponse = (snapshot == null ? null :
+                    await V8McpLogic.OpenApplicationAssetV3StorageResponseAsync(osClient, snapshot,
+                        isHead || IsHtmlAsset(assetPath, null) ? null : Request.Headers["Range"].ToString(),
+                        HttpContext.RequestAborted))
+                    ?? await PublicFileHttpClient.SendAsync(upstreamRequest,
+                        HttpCompletionOption.ResponseHeadersRead, HttpContext.RequestAborted);
 
                 if (!upstreamResponse.IsSuccessStatusCode)
                 {
@@ -288,7 +294,8 @@ namespace Microi.net.Api
                         $"Application v3 immutable asset returned an incompatible content type: {contentType}");
                 }
                 var expectedSize = GetExpectedAssetSize(asset);
-                if (expectedSize > 0
+                var partial = upstreamResponse.StatusCode == System.Net.HttpStatusCode.PartialContent;
+                if (!partial && expectedSize > 0
                     && upstreamResponse.Content.Headers.ContentLength.HasValue
                     && upstreamResponse.Content.Headers.ContentLength.Value != expectedSize)
                 {
@@ -301,6 +308,12 @@ namespace Microi.net.Api
                     Response.Headers["ETag"] = $"\"{sha256}\"";
                 }
                 Response.Headers["X-Content-Type-Options"] = "nosniff";
+                Response.Headers["Accept-Ranges"] = "bytes";
+                if (partial)
+                {
+                    Response.StatusCode = 206;
+                    Response.Headers["Content-Range"] = upstreamResponse.Content.Headers.ContentRange.ToString();
+                }
 
                 if (isHead && !canonicalHtml)
                 {
@@ -344,8 +357,17 @@ namespace Microi.net.Api
                 }
                 await using var upstreamStream = await upstreamResponse.Content.ReadAsStreamAsync(
                     HttpContext.RequestAborted);
-                await upstreamStream.CopyToAsync(Response.Body, HttpContext.RequestAborted);
+                if (snapshot == null)
+                    await upstreamStream.CopyToAsync(Response.Body, HttpContext.RequestAborted);
+                else
+                    await V8McpLogic.CopyApplicationAssetV3StorageBodyAsync(upstreamStream, Response.Body,
+                        asset, partial, upstreamResponse.Content.Headers.ContentLength, HttpContext.RequestAborted);
                 return new EmptyResult();
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                Response.Headers["Content-Range"] = "bytes */" + GetExpectedAssetSize(asset);
+                return StatusCode(416, "Application v3 byte range is not satisfiable.");
             }
             catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
             {
@@ -353,6 +375,11 @@ namespace Microi.net.Api
             }
             catch
             {
+                if (Response.HasStarted) { HttpContext.Abort(); return new EmptyResult(); }
+                Response.ContentLength = null;
+                Response.ContentType = null;
+                Response.Headers.Remove("ETag");
+                Response.Headers.Remove("Content-Range");
                 return StatusCode(502, "Application v3 immutable asset proxy failed.");
             }
         }

@@ -7,6 +7,26 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './server.js';
 import { validateFieldQuality } from './form-generation-quality.js';
 
+test('field identifier preflight keeps provider-dependent lengths as warnings and rejects absolute overflow before writes', async () => {
+  for (const length of [31, 64]) {
+    const field = { name: 'a'.repeat(length), label: '长字段', component: 'Text' };
+    const checked = validateFieldQuality(field);
+    assert.equal(checked.errors.length, 0);
+    assert.ok(checked.warnings.some(message => /9\.0\.3/.test(message) && /真实目标库/.test(message) && /OceanBase/.test(message)));
+    assert.ok(buildPlan(manifest(field)).warnings.some(message => /预检通过不保证/.test(message)));
+  }
+  const overflow = { name: 'a'.repeat(65), label: '超长字段', component: 'Text' };
+  assert.ok(validateFieldQuality(overflow).errors.some(message => /64/.test(message)));
+  assert.ok(buildPlan(manifest(overflow)).errors.some(message => /64/.test(message)));
+  assert.equal(validateFieldQuality({ Id: 'f1', config: {} }).warnings.some(message => /31–64/.test(message)), false);
+  let writes = 0;
+  const client = Object.create(MicroiClient.prototype);
+  client.config = { osClient: 'test' };
+  client.post = async () => { writes++; return { Code: 1 }; };
+  await assert.rejects(() => client.addField({ TableId: 't1', Name: overflow.name, Label: '超长字段', Component: 'Text' }), /64/);
+  assert.equal(writes, 0);
+});
+
 test('business numbering diagnostics distinguish machine defaults from internal ids and historical external codes', () => {
   const uuid = 'ORG-c96f8b88-067c-4fbc-b830-e70000000001';
   const bad = validateFieldQuality({ name: 'Code', label: '组织编号', component: 'Text', defaultValue: uuid });

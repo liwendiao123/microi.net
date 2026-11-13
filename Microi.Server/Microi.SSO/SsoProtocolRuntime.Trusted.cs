@@ -82,8 +82,12 @@ namespace Microi.net
                         return new DosResult(0, null, "SSO JIT 禁止创建平台管理员账号。");
                 }
 
-                var initialPassword = "Mi!" + SsoSecurity.NewOpaqueValue(24).Substring(0, 16) + "A7#";
-                var addResult = MicroiEngine.FormEngine.AddFormDataAsync("sys_user", new JObject
+                var passwordPolicy = TenantPasswordPolicyRuntime.Load(osClient);
+                var passwordLength = Math.Max(20, passwordPolicy.MinimumLength);
+                if (passwordPolicy.MaximumLength.HasValue) passwordLength = Math.Min(passwordLength, passwordPolicy.MaximumLength.Value);
+                if (passwordLength < 4 || passwordLength > 200) throw new InvalidOperationException("JitPasswordPolicyUnavailable");
+                var initialPassword = "Aa7!" + SsoSecurity.NewOpaqueValue(160).Substring(0, passwordLength - 4);
+                var initialUser = new JObject
                 {
                     ["Account"] = account,
                     ["Name"] = name.DosIsNullOrWhiteSpace() ? account : name,
@@ -95,7 +99,12 @@ namespace Microi.net
                     ["State"] = 1,
                     ["IsDeleted"] = 0,
                     ["OsClient"] = osClient
-                }).GetAwaiter().GetResult();
+                };
+                PasswordCredentialMutation.PrepareInitialForm(osClient, initialUser);
+                DosResult addResult;
+                // 保留正常表单业务事件，只给已验证的原生摘要一次性进程内证明。
+                using (PasswordPreparedCredentialScope.Enter(osClient, initialUser, initialPassword))
+                    addResult = MicroiEngine.FormEngine.AddFormDataAsync("sys_user", initialUser).GetAwaiter().GetResult();
                 if (addResult.Code != 1)
                     return new DosResult(addResult.Code, null, addResult.Msg ?? "JIT 用户创建失败。");
 
@@ -192,7 +201,7 @@ namespace Microi.net
                     _ClientType = clientType,
                     Did = AtomText(request["Did"], 200)
                 }).GetAwaiter().GetResult();
-                if (tokenResult.Code != 1) return new DosResult(tokenResult.Code, null, tokenResult.Msg);
+                if (tokenResult.Code != 1) return new DosResult(tokenResult.Code, null, tokenResult.Msg) { DataAppend = tokenResult.DataAppend };
 
                 var sysConfig = MicroiEngine.FormEngine.GetSysConfig(osClient).GetAwaiter().GetResult();
                 dynamic homePage = null;

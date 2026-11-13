@@ -28,12 +28,13 @@ function methodsOf(source) {
 
 const full = methodsOf(fullSource);
 const dialog = methodsOf(dialogSource);
+const workflow = methodsOf(fs.readFileSync(new URL('../src/views/form-engine/mixins/diy-form-full-workflow.mixin.js', import.meta.url), 'utf8'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const clone = value => JSON.parse(JSON.stringify(value));
 function context() {
     const requests = [], tips = [], handled = [];
     const ctx = {
-        ...full, ...dialog, TableId: 'child-table', TableName: 'Child', TableRowId: 'child-row',
+        ...workflow, ...full, ...dialog, TableId: 'child-table', TableName: 'Child', TableRowId: 'child-row',
         SysMenuId: 'child-menu', SysMenuModel: {}, FormMode: 'View', CurrentRowModel: {},
         CurrentDiyTableModel: { Id: 'child-table', EnableDataLog: 1, EnableDataComment: 0, EnableDataVersion: 0 },
         TableChildAuth: { ParentTableId: 'parent-table', ParentSysMenuId: 'parent-menu', ParentRowId: 'parent-row', ParentFieldId: 'child-field', ParentValue: 'parent-row', ParentFormMode: 'View', Parent: null },

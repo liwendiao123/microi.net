@@ -45,7 +45,11 @@
                 </template>
             </el-menu>
         </el-scrollbar>
-        <MenuBottom v-show="!isCollapse"></MenuBottom>
+        <div class="mci-sidebar-footer" :class="{ 'is-collapsed': isCollapse, 'is-motion-paused': !pageVisible }">
+            <div class="mci-sidebar-footer__waves" aria-hidden="true"><span></span><span></span></div>
+            <FrameworkStatusWidgets placement="sidebar" :collapsed="isCollapse" />
+            <MenuBottom v-show="!isCollapse"></MenuBottom>
+        </div>
         <canvas v-if="ShowStar()" id="canv" width="240" style="width: 240px; height: 100%; position: absolute; top: 0; left: 0; z-index: -1"></canvas>
         <teleport to="body">
             <div
@@ -95,6 +99,7 @@
 </template>
 
 <script>
+import FrameworkStatusWidgets from '@/components/FrameworkStatusWidgets.vue';
 import Logo from "./Logo";
 import SidebarItem from "./SidebarItem";
 import MenuItem from "./Item";
@@ -114,7 +119,7 @@ import {
 import { resolveUserMenuChildExpandMode } from "@/utils/user-visual-preferences.js";
 
 export default {
-    components: { SidebarItem, Logo, MenuBottom, MenuItem, ArrowRight },
+    components: { FrameworkStatusWidgets, SidebarItem, Logo, MenuBottom, MenuItem, ArrowRight },
     props: {
         navigationRoutes: { type: Array, default: null },
         showBrand: { type: Boolean, default: true }
@@ -133,15 +138,19 @@ export default {
         const showLogo = computed(() => settingsStore.sidebarLogo);
         const isCollapse = computed(() => !sidebar.value.opened);
         const sidebarRenderKey = ref(0);
+        const pageVisible = ref(globalThis.document?.hidden !== true);
+        const updatePageVisibility = () => { pageVisible.value = globalThis.document?.hidden !== true; };
         const refreshSidebar = () => {
             sidebarRenderKey.value += 1;
         };
 
         onMounted(() => {
             window.addEventListener("microi:lang-routes-reloaded", refreshSidebar);
+            globalThis.document?.addEventListener("visibilitychange", updatePageVisibility);
         });
         onUnmounted(() => {
             window.removeEventListener("microi:lang-routes-reloaded", refreshSidebar);
+            globalThis.document?.removeEventListener("visibilitychange", updatePageVisibility);
         });
 
         return {
@@ -153,6 +162,7 @@ export default {
             showLogo,
             isCollapse,
             sidebarRenderKey,
+            pageVisible,
             variables
         };
     },
@@ -463,6 +473,18 @@ export default {
 };
 </script>
 <style scoped lang="scss">
+// 波纹和文字分层，曲线只平移；状态区与版权仍是一个紧凑页脚，不占用额外菜单滚动层。
+.mci-sidebar-footer { --mci-footer-water:var(--sidebar-footer-wave-bg,#8b5cf6);position:relative;isolation:isolate;flex:0 0 auto; min-width:0; padding:40px 8px 8px; overflow:hidden;border-radius:0 0 var(--mci-shape-panel,8px) var(--mci-shape-panel,8px);background:transparent;color:var(--sidebar-footer-text-color, #f8fafc); }
+.mci-sidebar-footer::before { content:'';position:absolute;z-index:-1;inset:38px 0 0;background:var(--mci-footer-water);pointer-events:none; }
+.mci-sidebar-footer__waves { position:absolute;z-index:-1;inset:0 0 auto;height:48px;overflow:hidden;pointer-events:none; }
+/* 连续三次同一宽波长，首尾切线一致；显式拉满视口避免SVG等比留白形成斜线。 */
+.mci-sidebar-footer__waves>span { position:absolute;inset:0 auto auto 0;width:300%;height:48px;background:color-mix(in srgb,var(--mci-footer-water) 82%,var(--sidebar-bg-color,#6d28d9));mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 48' preserveAspectRatio='none'%3E%3Cpath d='M0 18C60 66 180 -30 240 18C300 66 420 -30 480 18C540 66 660 -30 720 18V48H0Z'/%3E%3C/svg%3E");mask-size:100% 100%;mask-repeat:no-repeat;animation:mci-sidebar-water 14s linear infinite; }
+.mci-sidebar-footer__waves>span+span { top:6px;background:var(--mci-footer-water);animation-duration:21s;animation-direction:reverse; }
+.mci-sidebar-footer.is-collapsed { padding:16px 4px 4px; }
+.mci-sidebar-footer.is-motion-paused .mci-sidebar-footer__waves>span { animation-play-state:paused; }
+@keyframes mci-sidebar-water { to { transform:translateX(-33.333333%); } }
+@media(prefers-reduced-motion:reduce) { .mci-sidebar-footer__waves>span { animation:none; } }
+@media(forced-colors:active) { .mci-sidebar-footer::before { background:Canvas; }.mci-sidebar-footer__waves { display:none; }.mci-sidebar-footer { color:CanvasText; } }
 // 只有单叶名称可多行，完整长名称无需再叠提示框；父级弹出菜单的尺寸保持原样。
 :global(.mci-sidebar-compact-flyout.mci-sidebar-compact-flyout--leaf .mci-sidebar-flyout-item) {
     height: auto;

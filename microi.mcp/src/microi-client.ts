@@ -1,4 +1,5 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
+import { sanitizeAuditContent } from './audit-sanitizer.js';
 import { validateFieldQuality } from './form-generation-quality.js';
 import { fieldDescriptionModeValue, tableAlignValue } from './form-presentation.js';
 import { normalizeTableV8Event } from './table-v8-events.js';
@@ -176,6 +177,8 @@ export interface OcrRecognizeRequest {
   UseTextlineOrientation?: boolean;
   TextRecScoreThresh?: number;
   ReturnWordBox?: boolean;
+  RasterizePdf?: boolean;
+  PdfRotation?: 0 | 90 | 180 | 270;
 }
 
 export interface OcrRegion {
@@ -2052,6 +2055,15 @@ export class MicroiClient {
     }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS MinIO configuration', allowNativeFallback: false, redirect: 'error' });
   }
 
+  async manageSaasVideoFlow(input: { action: 'Inspect' | 'Save'; expectedRevision?: string;
+    confirmExecution?: string; configuration?: Record<string, unknown> }): Promise<ApiResponse> {
+    // 固定可信控制面端点，秘密不跟随重定向、不进入原生兜底，也不自动重放未知保存结果。
+    return this.post('/api/V8Engine/ManageSaasVideoFlow', {
+      Action: input.action, ExpectedRevision: input.expectedRevision,
+      ConfirmExecution: input.confirmExecution, Configuration: input.configuration,
+    }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS VideoFlow configuration', allowNativeFallback: false, redirect: 'error' });
+  }
+
   async restoreModule(input:{action:'Inspect'|'Restore';moduleId:string;duplicateModuleId?:string;
     expectedHash?:string;retirePermissionIds?:string[];confirmExecution?:string}):Promise<ApiResponse>{
     return this.post('/api/V8Engine/RestoreModule',{
@@ -3736,7 +3748,7 @@ export class MicroiClient {
   /** 固定 AI 动作路由；POST 不回退到第二传输，避免超时后重复推理或计费。 */
   async runAiRuntime(action: string, payload: Record<string, unknown>): Promise<ApiResponse> {
     const native = ['CreateMiniMaxVideo','GetMiniMaxVideoTask','GetMiniMaxVideoFile','PersistMiniMaxVideoFile','GenerateMiniMaxSpeech'];
-    const managed = ['ListModels','GetMediaModels','GetLocalMediaModels','QueueLocalMedia','GetLocalMediaTask','RecognizeIntent','Chat','NL2SQL','NL2V8EngineSync',
+    const managed = ['ListModels','GetMediaModels','GetLocalMediaModels','QueueLocalMedia','GetLocalMediaTask','GetTimelineExportCapabilities','InspectTimelineSource','InspectPrivateAudioAsset','QueueTimelineExport','GetTimelineExportTask','RecognizeIntent','Chat','NL2SQL','NL2V8EngineSync',
       'GenerateMiniMaxImage','GetMiniMaxImageTask','RecoverMiniMaxImageTask','ProcessImage','GenerateMiniMaxMusic',
       'GetMiniMaxMusicTask','RecoverMiniMaxMusicTask','ListConversationSummaries','GetConversationRecords','UpdateConversationTitle'];
     if (!native.includes(action) && !managed.includes(action)) throw new Error('Unsupported AI action.');
@@ -4090,9 +4102,10 @@ export class MicroiClient {
   async writeAuditLog(action: string, target: string, content: string): Promise<ApiResponse> {
     return this.post(API.WRITE_MCP_AUDIT_LOG, {
       OsClient: this.config.osClient,
-      Action: action,
-      Target: target,
-      Content: content,
+      // 所有工具共享发送前审计边界，不能依赖客户旧版日志队列的弱正则。
+      Action: sanitizeAuditContent(action, 2048),
+      Target: sanitizeAuditContent(target, 2048),
+      Content: sanitizeAuditContent(content),
     });
   }
 

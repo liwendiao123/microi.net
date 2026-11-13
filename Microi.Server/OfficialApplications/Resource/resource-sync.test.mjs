@@ -1072,6 +1072,11 @@ test('无显式 Token 时只允许复用绑定官方 iTdos 的 MCP', () => {
     env: { MICROI_API_URL: 'https://api.microi.net/', MICROI_OS_CLIENT: 'iTdos' },
   };
   assert.equal(validateItDosMcpServer(valid), valid);
+  const alias = { ...valid, env: { ...valid.env, MICROI_API_URL: 'https://api.itdos.com/' } };
+  assert.equal(validateItDosMcpServer(alias), alias);
+  for (const address of ['http://api.itdos.com', 'https://api.itdos.com.evil.test', 'https://user@api.itdos.com',
+    'https://api.microi.net/path', 'https://api.itdos.com?x=1'])
+    assert.throws(() => validateItDosMcpServer({ ...valid, env: { ...valid.env, MICROI_API_URL: address } }), /未绑定吾码官方 API/);
   assert.throws(
     () => validateItDosMcpServer({ ...valid, env: { ...valid.env, MICROI_API_URL: 'https://example.com' } }),
     /未绑定吾码官方 API/,
@@ -1080,6 +1085,24 @@ test('无显式 Token 时只允许复用绑定官方 iTdos 的 MCP', () => {
     () => validateItDosMcpServer({ ...valid, env: { ...valid.env, MICROI_OS_CLIENT: 'other' } }),
     /未绑定 iTdos 租户/,
   );
+});
+
+test('官方别名仅显式选择既有连接并保留其凭据引用，默认原主域不静默切换', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'microi-official-alias-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entry = join(root, 'plugin', 'scripts', 'microi-cli-mcp.js');
+  await mkdir(dirname(entry), { recursive: true }); await writeFile(entry, '/* fixture */\n');
+  const current = { type: 'stdio', command: 'node', args: [entry], env: {
+    MICROI_API_URL: 'https://api.microi.net', MICROI_OS_CLIENT: 'iTdos', MICROI_TOKEN_FILE: join(root, 'primary-encrypted.json') } };
+  const alias = { ...current, env: { ...current.env, MICROI_API_URL: 'https://api.itdos.com', MICROI_TOKEN_FILE: join(root, 'alias-encrypted.json') } };
+  const customer = { ...current, env: { ...current.env, MICROI_API_URL: 'https://customer.example.test' } };
+  const configPath = join(root, '.mcp.json'); await writeFile(configPath, JSON.stringify({ mcpServers: {
+    microi_itdos_api_microi_net: current, microi_itdos_api_itdos_com: alias, microi_itdos_customer: customer } }));
+  assert.equal((await findItDosMcpServer(root, configPath)).server.env.MICROI_API_URL, current.env.MICROI_API_URL);
+  const selected = await findItDosMcpServer(root, configPath, 'microi_itdos_api_itdos_com');
+  assert.deepEqual(selected.server.env, alias.env);
+  await assert.rejects(findItDosMcpServer(root, configPath, 'microi_itdos_customer'), /未绑定吾码官方 API/);
+  await assert.rejects(findItDosMcpServer(root, configPath, 'microi_itdos_missing'), /不存在显式指定/);
 });
 
 test('官网 MCP 发布器在插件升级后自动改用最新可用入口和当前 Node', async t => {
@@ -1282,7 +1305,8 @@ test('官网 MCP 发布器拒绝不含标准服务入口的启动参数', async 
 });
 
 test('官网发布接口以固定白名单、事务行锁和哈希保护多节点写入', () => {
-  assert.match(officialEngineSource, /Version: v1\.4\.7/);
+  const version=officialEngineSource.match(/Version:\s*v(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+  assert.ok(version&&(version[0]>1||version[0]===1&&(version[1]>4||version[1]===4&&version[2]>=8)), '控制面必须满足最低v1.4.8及下列实际保护能力');
   assert.match(officialEngineSource, /V8\.Method\.AuthorizeOfficialResourcePublish\(\)/);
   assert.doesNotMatch(officialEngineSource, /Number\(currentUser\.Level/);
   assert.match(officialEngineSource, /function lockPublishRows\(\)/);
@@ -1417,9 +1441,13 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
       else assert.fail(`${key} 缺少受支持的资源策略`);
     }
   }
-  assert.equal(seenKeys.size, 180);
+  assert.equal(seenKeys.size, 187);
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount, 168);
+  assert.equal(managedCount, 173);
+  const sourceContract=JSON.parse(await readFile(resolve(testDirectory,'official-api-source-contract.json'),'utf8'));
+  for(const [key,id,anonymous,owner]of [['platform-first-password-change','d8237f5e-08be-59cc-8ca6-953253ddc6f9',1,'app.microi.sys_user.json'],['platform-left-tree-scope','64da8e72-f402-508a-b5a4-72641d1c1896',0,'app.microi.module-engine.json']]){
+    const actual=publishedEngines.get(key),entry=sourceContract.Entries.find(e=>e.Key===key);assert.ok(actual);assert.equal(actual.packageName,owner);assert.equal(entry.Package,owner);assert.equal(actual.engine.Id,id);assert.equal(actual.engine.Version,'v1.0.0');assert.equal(actual.engine.ApiAddress,'/apiengine/'+key);assert.equal(actual.engine.AllowAnonymous,anonymous);assert.equal(actual.engine.StopHttp,0);assert.equal(actual.engine.EnableLog,0);assert.equal(actual.engine.ApiRole,'[]');assert.deepEqual(actual.policy,{Ownership:'Platform',UpgradePolicy:'Managed'});assert.equal(createHash('sha256').update(actual.engine.ApiV8Code).digest('hex'),entry.Sha256);
+  }
   // 新支付桥只增加一个设置包Managed资源；数量变化与固定身份、路由、权限和日志边界一起验证。
   const payment = publishedEngines.get('platform-payment-channel-metadata');
   assert.equal(payment.packageName, 'app.microi.sys-config.json');
@@ -1476,7 +1504,10 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.ok(seenKeys.has('platform-hdfs-upload-hook'));
   for (const key of ['platform-reminder-runtime','platform-reminder-official-feed','platform-reminder-tick','platform-message-notification-config']) assert.ok(seenKeys.has(key));
   assert.ok(seenKeys.has('send-sms-reg'), '注册短信公开派发入口必须纳入官方投影闭包');
-  assert.equal(createIfMissingCount, 12);
+  assert.equal(createIfMissingCount, 14);
+  for(const key of ['platform-account-directory-tree-hook','platform-framework-status-custom-hook']) {
+    const hook=publishedEngines.get(key);assert.ok(hook);assert.deepEqual(hook.policy,{Ownership:'Tenant',UpgradePolicy:'CreateIfMissing'});
+  }
   for (const key of ['platform-saas-promotion', 'platform-saas-public-trial', 'platform-saas-public-trial-worker', 'platform-saas-promotion-hook']) assert.ok(seenKeys.has(key));
 
   assert.match(officialEngineSource, /action === "reconcilepublishedapiengines"/);
@@ -1582,7 +1613,7 @@ test('官网发布接口接受十个官方应用包并拒绝 AI 与首页资源�
   const validatePublishResource = new Function(
     'V8',
     `${executablePrefix}\nreturn validatePublishResource;`,
-  )({ Param: {} });
+  )({ Param: {}, EncryptHelper:{Sha256Hex:value=>createHash('sha256').update(value,'utf8').digest('hex')} });
   const packageNames = [
     'app.microi.form-engine.json', 'app.microi.module-engine.json', 'app.microi.saas-engine.json',
     'app.microi.sso.json', 'app.microi.store.json', 'app.microi.sys_user.json',
@@ -1630,7 +1661,9 @@ test('官网发布接口接受十个官方应用包并拒绝 AI 与首页资源�
   oldSysUser.PackageInfo.Version = 'v6.3.1';
   // Keep this historical fixture's engine closure consistent so the original
   // minimum-admin-version assertion still reaches its intended validation.
-  oldSysUser.SysApiEngines = oldSysUser.SysApiEngines.filter(item => item.ApiEngineKey !== 'platform-directory-batch-delete');
+  oldSysUser.SysApiEngines = oldSysUser.SysApiEngines.filter(item => !['platform-directory-batch-delete','platform-first-password-change'].includes(item.ApiEngineKey));
+  delete oldSysUser.ResourcePolicies.ApiEngines['platform-first-password-change'];
+  oldSysUser.PackageInfo.RequiredPlatformCapabilities=oldSysUser.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-first-password-change@v1.0.0','V8.Method.ManageFirstPasswordChange'].includes(x));
   oldSysUser.PackageInfo.ApiEngineCount = oldSysUser.SysApiEngines.length;
   delete oldSysUser.ResourcePolicies.ApiEngines['platform-directory-batch-delete'];
   assert.throws(

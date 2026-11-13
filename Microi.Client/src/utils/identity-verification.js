@@ -433,7 +433,7 @@ export async function verifyWithFace({
                 Did: did || diyCommon.GetDid?.() || "",
                 _ClientType: clientType
             });
-            if (result?.Code === 1) {
+            if (result?.Code === 1 || result?.Code === 1008) {
                 try { popup.close(); } catch (_) {}
                 return result;
             }

@@ -81,6 +81,36 @@ return {
 - 由服务端限制文件大小、超时、PDF 页数、响应体大小和最低置信度。
 - 禁止接受调用方传入 endpoint、API key、任意请求头、代理地址或本地文件路径，防止 SSRF 和密钥绕过。
 - 日志只记录租户、提供方、状态码、耗时和安全裁剪后的错误，不记录文件 Base64、识别原文、API key 或完整响应。
+- 9.0.8 的供应商 HTTP/处理错误、超时与取消使用本地关联号，错误消息与日志 `TraceId/TargetId` 一致；上游错误仅保留数值错误码、固定异常类别与有界请求号 SHA-256，不回显 `errorMsg` 或任意上游 Trace。合法成功请求号保持兼容，控制字符/分隔注入或超长编号改用安全回退。
+- 用既有 `microi_query_system_observability` 的 `Logs` 按 `type/source=OCR`、实际月份和关联号分页查询；新版可用 32 位关联号查询 `Trace`。旧超时可能没有响应编号，旧日志 Trace 字段可能为空，应按 OCR 类型/时间/正文核对，不新增诊断引擎或读取供应商秘密。
+- 处理选项省略不传，显式布尔值原样保留。小裁图成功、整页失败或约 60 秒超时仅是样本事实，不能直接归因复杂表格、Paddle 版本或盲升超时；先取得实际部署版本、脱敏日志及资源证据。
+
+## 有界扫描 PDF 预处理（需含此实现的新 API 镜像）
+
+复杂扫描 PDF 可以在第一次模型调用前显式选择 `RasterizePdf: true`。网关先以固定 Poppler 工具将每页按150 DPI、最长边2400栅格化，再按2×2、重叠64像素生成4块PNG，串行复用当前租户的同一 OCR 提供方与配置快照。`PdfRotation` 只接受0/90/180/270，表示顺时针旋转；未传为0。此模式须将 `UseDocOrientationClassify`、`UseDocUnwarping` 设为false，避免未知变换使区域坐标失真；文本行方向选项仍可按需要传入。
+
+```javascript
+var result = await V8.OCR.Recognize({
+  FileByteBase64: V8.FilesByteBase64.document,
+  FileName: 'scan.pdf',
+  RasterizePdf: true,
+  PdfRotation: 270,
+  UseDocOrientationClassify: false,
+  UseDocUnwarping: false,
+  UseTextlineOrientation: false
+});
+return result;
+```
+
+这是请求开始前选择的处理路径，不会在整页超时或结果未知后自动重发。原图片和未启用此选项的PDF保持既有路径。每次最多8MiB、4页且不超过租户 `OcrMaxPages`，总栅格不超过24Mi像素，结果最多2000区域/256000字符。栅格、旋转和所有分片HTTP共用原 `OcrTimeoutSeconds` 的一个剩余预算，不给每块重新计时；任何失败/取消都立即停止，不返回部分成功、不自动重试。取消后外部provider是否已经停止仍需运行端独立确认。API节点只允许一个在途预处理文档，忙时立即拒绝；这是本节点内存保护，不是共享任务或跨节点provider租约。
+
+`PageCount` 保留原PDF页数，不能把四块计成四页；同文且几何IoU≥0.6的跨块重叠项保高置信度，实际不同位置的重复字词仍保留。区域坐标映射回旋转前、最长边2400的原页栅格像素，不是PDF point/mm；按旋转后页面顺序合并全文，不承诺重建表格/流程图语义。缺少可信多边形时失败关闭。
+
+Linux API运行镜像通过同一发行APT渠道包含 `poppler-utils` 和 `util-linux`，仅使用固定 `/usr/bin/pdfinfo`、`/usr/bin/pdftoppm`、`/usr/bin/prlimit`；不读客户PATH，不接受请求指定程序/目录/URL。每个原生渲染进程限制512MiB地址空间/60秒CPU/64文件描述符，同时受原请求取消令牌控制。必须在实际不可变镜像核对工具版本、包版权/来源记录、非root临时目录权限和取消退出；Windows需正式部署固定 `tools/ocr` 工具和受ACL保护的服务临时目录，不能借开发机Codex内置工具冒充生产依赖。
+
+HTTP沿原 `platform-ocr-recognize` 传相同typed字段；Managed正文已完整转交 `V8.Param`，无需新增表、改权限或覆盖租户Hook。MCP通用 `microi_run_engine` 可调用同Managed入口并传相同参数，仍需明确文档处理授权；MCP源码已为 `microi_ocr_recognize` 支持 `rasterizePdf` 和 `pdfRotation` 两个选项；使用前必须通过 `describe_tool` 核对当前已安装CLI的实际Schema。源码合入和平台镜像发布不代表CLI/npm已经分发，未发布或未安装时不能声称专用工具可用，也不能传入未知字段后假定生效。批量/长耗时/持久幂等继续使用现有共享任务方案，本模式不伪造可恢复任务。
+
+本地真实PDF栅格和HTTP-handler合同测试不等于真实Paddle全页准确率通过。完成新API正常发行、实际Linux镜像和provider单次受控全页验收前，不宣称原扫描PDF已修复。
 
 ## Docker 与多节点
 

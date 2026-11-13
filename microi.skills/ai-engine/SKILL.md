@@ -7,6 +7,16 @@ description: Microi AI 引擎、MiniMax 图片/音乐/视频生成与预览、�
 
 # Microi AI Engine
 
+### 网页影视工作台桥接（9.0.8）
+
+完整原子入口：`V8.AI.VideoFlow`、`V8.AI.VideoFlowStream`、`V8.AI.ValidateVideoFlowUpload`、`V8.AI.VideoFlowModel`、`V8.AI.VideoFlowMirror`；实际签名与固定Key边界以中文后端V8文档和当前接口为准。
+
+`V8.AI.VideoFlow` 和 `VideoFlowStream` 只向配置的固定内网 `/microi/dispatch` 发送真实租户/本人身份的签名信封；普通JSON、增量SSE/NDJSON、HDFS文件流分别使用现有通道，不用Base64代理媒体。固定creator接口中的管理员仍仅本人，独立admin只读投影通过统一权限原子复核。业务使用Managed引擎，生成/费用仍沿用既有持久GPU队列；不能再建一条争抢相同GPU的Toonflow队列。新增配置按当前项目用户AGENTS固定在 `sys_osclients`，桥配置不从主租户复制或投影到V8。现有MCP的引擎/Manifest/Schema/上传/发布工具覆盖资源交付，不新增任意URL/密钥/Token代理工具；源码或模拟测试不代替真实目标部署、上传和生成验收。
+
+管理员本地文件下载仅固定 `nz-videoflow-admin-file→V8.AI.VideoFlowMirror`。公开动作Prepare/Register/Resolve分请求提交；原子Copy/Resolve重验活动会话、主库管理资格、来源项目归属及当前管理员本人目标字段。来源仅项目相对路径、精确SHA/大小，单文件0–100MiB，内部固定file-copy签名流不可变成任意HTTP代理。HDFS写入及流式读回一致后持久完成；未知永久回执禁止自动重下，不使用Redis过期恢复提交。私有.bin目标只能从可信回执恢复原名/MIME，既有原生审计代理强制attachment和nosniff；所有媒体字节仍走HDFS流/Range。AI助手应用声明模型及文件两张内部永久回执表，通用Client CRUD包括管理员均拒绝。
+
+六项桥配置用正式 MCP `microi_manage_saas_videoflow`（后端9.0.8+）：当前主租户真实平台管理员先Inspect，再以Revision/CAS和`SAVE_VIDEOFLOW:<租户>:<Revision>`确认Save。固定configuration键enabled/serviceUrl/sharedSecret/timeoutSeconds/allowedOrigins/modelId；共享密钥32–256字符只写不读、省略保旧，只回HasSharedSecret，普通FormEngine禁止改这组六字段。服务地址仅HTTP(S)根地址、HTTPS Origin数组精确匹配、超时5–600秒；启用前缺项拒绝。提交后刷新共享/本节点配置；超时或Persisted=true先Inspect，不能用通用表、SQL、临时V8或ServerPrivateSettings旁路/双写，不能把源码工具实现当成已发行CLI或目标运行验收。
+
 涉及 AI 员工、多岗位协作或 OpenClaw 执行节点时，读取
 [AI 员工与执行节点](references/ai-employees.md)。先区分职责、持久任务、真实工具权限与人工验收，不能把聊天提示词或设计蓝图当作已经运行的员工系统。
 
@@ -114,6 +124,14 @@ AI 业务统一实现在 `Microi.Server/Microi.AI`。`Microi.Server/Microi.net.A
 - `Sys_User.AiApiKey` 归官方 `app.microi.sys_user`，由系统账号包同时维护建表 DDL、PhysicalColumns 和隐藏只读 DiyField；AI助手包不得重复声明 `Sys_User`。缺列错误必须提示升级系统账号应用，不能误导用户升级 AI助手。
 
 ## 模型与密钥
+
+### 原生本地配音与声音驱动视频（9.0.3候选）
+
+涉及TTS、S2V或原生私有音频接入时完整读取[本地声音合同](references/local-speech-s2v.md)。同一共享GPU槽并发1、唯一审计Qwen TTS节点、独立venv、固定离线权重与预置VoiceId；不能把节点/下载/源码当目标推理通过，不修改既有客户批准档位。
+
+### 原生CPU时间线剪辑导出（9.0.3候选）
+
+实现、接入或验收剪辑时完整读取[CPU时间线合同](references/cpu-timeline-export.md)。固定24fps、本人私有原生资产引用、独立CPU串行队列及8TB资料盘scratch；逐镜保留原声/受控mix或replace，PCM私有中间件后仅最终一次AAC；字幕尚未接通。四项Managed/V8/SDK/MCP合同、正式AI收据表和SaaS预算字段须随宿主同步，不能把候选源码或本地FFmpeg小样当作客户已部署或100分钟性能通过。
 
 ### 本机图像与视频的统一排队（最低9.0.2）
 

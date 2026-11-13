@@ -82,7 +82,7 @@ async function assertMenuFooter(page, screenshotName) {
     const diagnostics = await page.evaluate(() => {
         const footerElement = document.querySelector(".menu-bottom-bg");
         const contentElement = footerElement?.querySelector(".item");
-        const waveElement = footerElement?.querySelector(".menu-bottom-wave path");
+        const surfaceElement = footerElement?.closest(".mci-sidebar-footer") || footerElement;
         const parseRgb = value => {
             const matches = String(value || "").match(/[\d.]+/g)?.map(Number) || [];
             return matches.length >= 3 ? matches.slice(0, 3) : null;
@@ -97,9 +97,9 @@ async function assertMenuFooter(page, screenshotName) {
             return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
         };
         const textColor = contentElement ? getComputedStyle(contentElement).color : "";
-        const waveColor = waveElement ? getComputedStyle(waveElement).fill : "";
+        const surfaceColor = surfaceElement ? getComputedStyle(surfaceElement).backgroundColor : "";
         const foreground = parseRgb(textColor);
-        const background = parseRgb(waveColor);
+        const background = parseRgb(surfaceColor);
         let contrastRatio = 0;
         if (foreground && background) {
             const lighter = Math.max(luminance(foreground), luminance(background));
@@ -110,7 +110,7 @@ async function assertMenuFooter(page, screenshotName) {
         return {
             runtimeEndpoint: window.__MICROI_RUNTIME_ENDPOINT__,
             textColor,
-            waveColor,
+            surfaceColor,
             contrastRatio,
             width: rect?.width || 0,
             height: rect?.height || 0
@@ -119,7 +119,9 @@ async function assertMenuFooter(page, screenshotName) {
     expect(diagnostics.runtimeEndpoint?.apiBase).toBe(API_BASE);
     expect(diagnostics.runtimeEndpoint?.osClient).toBe(OS_CLIENT);
     expect(diagnostics.width).toBeGreaterThan(200);
-    expect(diagnostics.height).toBeGreaterThanOrEqual(80);
+    expect(diagnostics.height).toBeGreaterThanOrEqual(20);
+    expect(diagnostics.height).toBeLessThanOrEqual(72);
+    await expect(footer.locator(".menu-bottom-wave")).toHaveCount(0);
     expect(diagnostics.contrastRatio).toBeGreaterThanOrEqual(4.5);
 
     await footer.screenshot({ path: path.join(SCREENSHOT_DIR, screenshotName) });

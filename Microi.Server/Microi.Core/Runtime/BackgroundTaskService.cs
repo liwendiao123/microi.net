@@ -151,6 +151,7 @@ namespace Microi.net
                        DatabaseBackupService.WorkerApiEngineKey,
                        StringComparison.OrdinalIgnoreCase)
                    || AiLocalMediaBackgroundTaskService.IsWorker(apiEngineKey)
+                   || AiTimelineExportBackgroundTaskService.IsWorker(apiEngineKey)
                    || AiImageBackgroundTaskService.IsImageWorker(apiEngineKey)
                    || AiMusicBackgroundTaskService.IsMusicWorker(apiEngineKey)
                    || PrivateUploadBackgroundTaskService.IsWorker(apiEngineKey);
@@ -449,6 +450,9 @@ namespace Microi.net
         public static bool Remove(string osClient, string userKey, string taskId)
         {
             if (taskId.DosIsNullOrWhiteSpace() || !BackgroundTaskStore.IsAvailable(osClient)) return false;
+            var candidate = BackgroundTaskStore.GetForUser(osClient, userKey, taskId);
+            if (BackgroundTaskArtifactRetention.IsRetainedWorker(candidate?.ApiEngineKey))
+                throw new InvalidOperationException("创作任务及素材凭据需长期保留，不能从通知中心移除。");
             var removed = BackgroundTaskStore.SoftDelete(osClient, userKey, taskId) == 1;
             if (removed) DeleteProjection(osClient, userKey, taskId);
             return removed;
@@ -726,10 +730,10 @@ namespace Microi.net
                             item = BackgroundTaskStore.TryClaimTenant(
                                 queueHint.OsClient,
                                 NodeId,
-                                AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                     queueHint.OsClient,
                                     running,
-                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null),
+                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null),
                                 queueHint.IsTenantRecovery ? null
                                     : BackgroundTaskSchedulingPolicy.RequiredApiEngineKeyForWakeHint(queueHint.ApiEngineKey),
                                 false,
@@ -768,10 +772,10 @@ namespace Microi.net
                                 tenant =>
                                 {
                                     var excluded = new HashSet<string>(
-                                        AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                        AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                             tenant,
                                             running,
-                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null),
+                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null),
                                         StringComparer.OrdinalIgnoreCase);
                                     if (forceRecoveryScan
                                         && string.Equals(
@@ -1318,6 +1322,14 @@ namespace Microi.net
                     {
                         var runtime = MicroiEngine.TryGetService<IAiMusicTaskRuntime>();
                         if (runtime == null) throw new InvalidOperationException("当前节点缺少 AI 音乐持久任务运行时，请完整更新平台后端。");
+                        rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
+                            trustedUser, param, cancellation.Token).ConfigureAwait(false);
+                    }
+                    else if (AiTimelineExportBackgroundTaskService.IsWorker(item.ApiEngineKey))
+                    {
+                        // CPU剪辑使用独立持久租约；不调用GPU槽、不进入租户可编辑V8。
+                        var runtime = MicroiEngine.TryGetService<IAiTimelineExportRuntime>();
+                        if (runtime == null) throw new InvalidOperationException("CPU导出原生运行时尚未安装。");
                         rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
                             trustedUser, param, cancellation.Token).ConfigureAwait(false);
                     }

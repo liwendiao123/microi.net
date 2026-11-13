@@ -575,77 +575,12 @@ namespace Microi.net
             public int PwdErrorLockTime { get; set; }
             public bool? PwdAllowMultiLogin { get; set; }
         }
-        public async Task<string> CheckPwd(string pwd, string Lang = "")
+        public Task<string> CheckPwd(string pwd, string Lang = "", string osClient = null)
         {
-            if (Lang.DosIsNullOrWhiteSpace())
-            {
-                Lang = DiyMessage.Lang;
-            }
-            #region 密码强度
-            try
-            {
-                var paramPwd = new DiyTableRowParam();
-                paramPwd.TableName = "sys_config";
-                paramPwd._SearchEqual = new Dictionary<string, string>();
-                paramPwd._SearchEqual.Add("IsEnable", "1");
-                var diySysConfigResult = await MicroiEngine.FormEngine.GetFormDataAsync<SysConfigPwd>(paramPwd);
-                if (diySysConfigResult.Code == 1)
-                {
-                    var sysConfig = diySysConfigResult.Data;
-                    if (sysConfig.PwdShortestLength != 0 && sysConfig.PwdShortestLength > 0)
-                    {
-                        if (pwd.Length < sysConfig.PwdShortestLength)
-                        {
-                            return "密码最低长度：" + sysConfig.PwdShortestLength;
-                        }
-                    }
-                    else
-                    {
-                        if (pwd.Length < 6 || pwd.Length > 20)
-                        {
-                            return DiyMessage.GetLang("", "PwdLength", Lang);
-                        }
-                    }
-                    if (sysConfig.PwdContainNumber == true)
-                    {
-                        var tempList = new List<int>() { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-                        if (!tempList.Any(d => pwd.Contains(d.ToString())))
-                        {
-                            return "密码必须包含数字！";
-                        }
-                    }
-                    if (sysConfig.PwdContainSpecial == true)
-                    {
-                        var tempList = new List<string>() { "~", "`", "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "-", "_", "=", "+", "[", "{", "]", "}", "\\",
-                                                            "、", "【", "】", "|", "·", ";", ":", "\"", "'", ",", "<", "《", "。", ".", "》", ">", "/", "?", "？", "、", "￥", "……" };
-                        if (!tempList.Any(d => pwd.Contains(d.ToString())))
-                        {
-                            return "密码必须包含特殊字符！";
-                        }
-                    }
-                }
-                else
-                {
-                    if (pwd.Length < 6 || pwd.Length > 20)
-                    {
-                        return DiyMessage.GetLang("", "PwdLength", Lang);
-                    }
-                }
-
-            }
-            catch (Exception ex)
-            {
-
-
-                if (pwd.Length < 6 || pwd.Length > 20)
-                {
-                    return DiyMessage.GetLang("", "PwdLength", Lang);
-                }
-            }
-
-
-            #endregion
-            return "";
+            // 保留旧签名的调用兼容；平台内所有实际凭据入口显式传入可信租户。
+            // 不读取请求提交的策略，不允许配置读取失败时静默降低到默认强度。
+            var tenant = osClient.DosIsNullOrWhiteSpace() ? DiyToken.GetCurrentOsClient(false) : osClient;
+            return Task.FromResult(TenantPasswordPolicyRuntime.Validate(tenant, pwd));
         }
         /// <summary>
         /// 新增用户。必传：Account、Pwd
@@ -680,7 +615,7 @@ namespace Microi.net
             {
                 errorMsg = DiyMessage.GetLang(param.OsClient, "AccountLength", param._Lang); goto CheckEnd;
             }
-            var checkPwdResult = await CheckPwd(param.Pwd);
+            var checkPwdResult = await CheckPwd(param.Pwd, param._Lang, param.OsClient);
             if (!checkPwdResult.DosIsNullOrWhiteSpace())
             {
                 errorMsg = checkPwdResult; goto CheckEnd;
@@ -839,6 +774,7 @@ namespace Microi.net
                     model.Name = model.Account;
                 }
                 count += trans.Insert(model);
+                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create);
                 trans.Commit();
                 return new DosResult(count > 0 ? 1 : 0, model, count > 0 ? "" : DiyMessage.GetLang(param.OsClient, "Line0", param._Lang));
             }
@@ -877,7 +813,7 @@ namespace Microi.net
             {
                 errorMsg = DiyMessage.GetLang(param.OsClient, "AccountLength", param._Lang); goto CheckEnd;
             }
-            var checkPwdResult = await CheckPwd(param.Pwd);
+            var checkPwdResult = await CheckPwd(param.Pwd, param._Lang, param.OsClient);
             if (!checkPwdResult.DosIsNullOrWhiteSpace())
             {
                 errorMsg = checkPwdResult; goto CheckEnd;
@@ -954,7 +890,7 @@ namespace Microi.net
             }
             else
             {
-                model.Pwd = EncryptHelper.DESEncode(param.Pwd);
+                model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
             }
             model.Account = param.Account.DosTrim();
             model.Sex = param.Sex;
@@ -1040,6 +976,7 @@ namespace Microi.net
                     model.Name = model.Account;
                 }
                 count += trans.Insert(model);
+                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create);
                 trans.Commit();
                 return new DosResult(count > 0 ? 1 : 0, model, count > 0 ? "" : DiyMessage.GetLang(param.OsClient, "Line0", param._Lang));
             }
@@ -2154,6 +2091,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "NoAccount", param._Lang));
             }
             var model = ((JObject)JObject.FromObject(modelDynamic)).ToObject<SysUser>();
+            var expectedPasswordBeforeUpdate = model.Pwd;
+            var verifiedOwnPasswordChange = false;
             var oldRoleIds = model.RoleIds;
             var oldLevel = model.Level;
             var oldState = model.State;
@@ -2207,12 +2146,13 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                     return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "OldPwdError", param._Lang));
                 }
 
-                var checkPwdResult = await CheckPwd(param.NewPwd);
+                var checkPwdResult = await CheckPwd(param.NewPwd, param._Lang, param.OsClient);
                 if (!checkPwdResult.DosIsNullOrWhiteSpace())
                 {
                     return new DosResult(0, null, checkPwdResult);
                 }
 
+                verifiedOwnPasswordChange = param._CurrentUser?["Id"].Val<string>() == model.Id;
                 var newPwd = PasswordHashSecurity.HashPassword(param.NewPwd);
 
                 model.Pwd = newPwd;// EncryptHelper.DESEncode(param.NewPwd);
@@ -2222,7 +2162,7 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
             }
             else if (!param.Pwd.DosIsNullOrWhiteSpace() && param._CurrentUser?["Account"].Val<string>().ToLower() == "admin")
             {
-                var checkPwdResult = await CheckPwd(param.Pwd);
+                var checkPwdResult = await CheckPwd(param.Pwd, param._Lang, param.OsClient);
                 if (!checkPwdResult.DosIsNullOrWhiteSpace())
                 {
                     return new DosResult(0, null, checkPwdResult);
@@ -2237,7 +2177,7 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
             //如果是管理员，直接修改密码
             else if (!param.NewPwd.DosIsNullOrWhiteSpace() && param._CurrentUser?["_IsAdmin"].Val<bool>() == true)
             {
-                var checkPwdResult = await CheckPwd(param.NewPwd);
+                var checkPwdResult = await CheckPwd(param.NewPwd, param._Lang, param.OsClient);
                 if (!checkPwdResult.DosIsNullOrWhiteSpace())
                 {
                     return new DosResult(0, null, checkPwdResult);
@@ -2475,6 +2415,12 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
 
                 #endregion
 
+                if (passwordChanged)
+                {
+                    PasswordCredentialMutation.RevokeAroundCommit(trans, param.OsClient, model.Id);
+                    PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, expectedPasswordBeforeUpdate,
+                        verifiedOwnPasswordChange ? PasswordMutationKind.VerifiedOwnChange : PasswordMutationKind.AdministratorReset);
+                }
                 count = trans.Update(model);
                 try
                 {

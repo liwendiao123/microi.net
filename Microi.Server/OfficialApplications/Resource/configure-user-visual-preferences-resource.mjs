@@ -55,6 +55,7 @@ function configurePackage(packagePath) {
 
   const fields = pkg.DiyFields.filter(item => item.TableId === table.Id);
   const byName = new Map(fields.map(item => [item.Name, item]));
+  let initialized = false;
   const baseConfig = byName.get('Name')?.Config || '{}';
   const radioConfig = keyValueConfig(byName.get('Lang')?.Config || baseConfig);
 
@@ -66,8 +67,8 @@ function configurePackage(packagePath) {
     },
     {
       name: 'ThemeMode', label: '个人显示模式', type: 'varchar(25)', component: 'Radio',
-      data: [{ Key: 'light', Value: '浅色' }, { Key: 'dark', Value: '深色' }],
-      defaultValue: 'light', sort: 1320, config: radioConfig,
+      data: [{ Key: 'System', Value: '跟随系统' }, { Key: 'light', Value: '浅色' }, { Key: 'dark', Value: '深色' }],
+      defaultValue: 'System', sort: 1320, config: radioConfig,
       description: '当前账号的浅色/深色模式，保存后换设备登录仍会恢复。',
     },
     {
@@ -83,7 +84,9 @@ function configurePackage(packagePath) {
   ];
 
   for (const definition of definitions) {
-    const current = byName.get(definition.name) || {};
+    // 已存在的定义可能经过较新官方布局/权限审阅，不能用初始化快照回退。
+    if (byName.has(definition.name)) continue;
+    const current = {};
     Object.assign(current, {
       TableName: 'sys_user', TableId: table.Id, Id: current.Id || IDS[definition.name],
       Name: definition.name, Label: definition.label, Type: definition.type,
@@ -98,6 +101,7 @@ function configurePackage(packagePath) {
     if (!byName.has(definition.name)) {
       pkg.DiyFields.push(current);
       byName.set(definition.name, current);
+      initialized = true;
     }
   }
 
@@ -145,34 +149,33 @@ function configurePackage(packagePath) {
   ];
 
   for (const group of groupDefinitions) {
-    const current = byName.get(group.name) || {};
-    Object.assign(current, {
-      TableName: 'sys_user', TableId: table.Id, Id: current.Id || IDS[group.name],
-      Name: group.name, Label: group.label, Type: '', Component: 'CollapseGroup',
-      Data: '[]', Config: JSON.stringify({ CollapseGroup: {
-        DefaultCollapsed: group.name !== 'UserBasicProfileGroup', ScopeMode: 'UntilNextGroup', Description: group.description,
-        Icon: group.icon, Theme: 'primary', ShowFieldCount: true,
-      } }),
-      Tab: group.tab, Sort: group.sort, Description: group.description,
-      Visible: 1, AppVisible: 1, FormWidth: 24, Readonly: 0, NotEmpty: 0,
-      Unique: 0, InTableEdit: 0, NameConfirm: 1, Encrypt: 0, BindRole: '[]', IsLockField: 1,
-      CreateTime: current.CreateTime || '2026-08-22 00:00:00',
-    });
     if (!byName.has(group.name)) {
+      const current = {};
+      Object.assign(current, {
+        TableName: 'sys_user', TableId: table.Id, Id: IDS[group.name],
+        Name: group.name, Label: group.label, Type: '', Component: 'CollapseGroup',
+        Data: '[]', Config: JSON.stringify({ CollapseGroup: {
+          DefaultCollapsed: ['UserExternalIdentityGroup', 'PersonalDesktopGroup'].includes(group.name), ScopeMode: 'UntilNextGroup', Description: group.description,
+          Icon: group.icon, Theme: 'primary', ShowFieldCount: true,
+        } }),
+        Tab: group.tab, Sort: group.sort, Description: group.description,
+        Visible: 1, AppVisible: 1, FormWidth: 24, Readonly: 0, NotEmpty: 0,
+        Unique: 0, InTableEdit: 0, NameConfirm: 1, Encrypt: 0, BindRole: '[]', IsLockField: 1,
+        CreateTime: '2026-08-22 00:00:00',
+      });
       pkg.DiyFields.push(current);
       byName.set(group.name, current);
+      initialized = true;
     }
-    for (const [fieldName, sort] of group.fields) {
+    for (const [fieldName] of group.fields) {
       const field = byName.get(fieldName);
       if (!field) continue;
-      field.Tab = group.tab;
-      field.Sort = sort;
       if (fieldName === 'Avatar' || fieldName === 'PublicAvatar') {
-        if (fieldName === 'Avatar') field.Label = '内部头像';
-        field.FormWidth = 12;
         const config = JSON.parse(field.Config || '{}');
-        config.ImgUpload = { ...config.ImgUpload, Crop: { ...config.ImgUpload?.Crop, Enabled: true } };
-        field.Config = JSON.stringify(config);
+        if (config.ImgUpload?.Crop?.Enabled !== true) {
+          config.ImgUpload = { ...config.ImgUpload, Crop: { ...config.ImgUpload?.Crop, Enabled: true } };
+          field.Config = JSON.stringify(config);
+        }
       }
     }
   }
@@ -181,10 +184,10 @@ function configurePackage(packagePath) {
   let nextOrdinal = Math.max(0, ...physicalColumns.map(item => Number(item.ORDINAL_POSITION || 0))) + 1;
   for (const definition of definitions) {
     let physical = pkg.PhysicalColumns.find(item => String(item.TABLE_NAME || '').toLowerCase() === 'sys_user' && item.COLUMN_NAME === definition.name);
-    if (!physical) {
-      physical = { TABLE_NAME: 'sys_user', COLUMN_NAME: definition.name, ORDINAL_POSITION: nextOrdinal++ };
-      pkg.PhysicalColumns.push(physical);
-    }
+    if (physical) continue;
+    physical = { TABLE_NAME: 'sys_user', COLUMN_NAME: definition.name, ORDINAL_POSITION: nextOrdinal++ };
+    pkg.PhysicalColumns.push(physical);
+    initialized = true;
     Object.assign(physical, {
       COLUMN_TYPE: definition.type,
       DATA_TYPE: 'varchar',
@@ -208,16 +211,19 @@ function configurePackage(packagePath) {
   }
 
   const info = pkg.PackageInfo || (pkg.PackageInfo = {});
-  info.Version = maxVersion(info.Version, TARGET_VERSION);
-  const historyLine = '2026-08-22 v7.5.18 新增 sys_user 个人主题色、浅色/深色和菜单子级展开偏好，使用八个 CollapseGroup 归类账号、组织、外部身份、AI 记录与个人设置并支持跨设备恢复。';
-  if (!String(info.ChangeHistory || '').includes(historyLine)) {
-    info.ChangeHistory = `${historyLine}\n${info.ChangeHistory || ''}`;
+  if (initialized) {
+    info.Version = maxVersion(info.Version, TARGET_VERSION);
+    const historyLine = '2026-08-22 v7.5.18 新增 sys_user 个人主题色、浅色/深色和菜单子级展开偏好，使用八个 CollapseGroup 归类账号、组织、外部身份、AI 记录与个人设置并支持跨设备恢复。';
+    if (!String(info.ChangeHistory || '').includes(historyLine)) {
+      info.ChangeHistory = `${historyLine}\n${info.ChangeHistory || ''}`;
+    }
+    const capabilities = info.RequiredPlatformCapabilities || [];
+    info.RequiredPlatformCapabilities = [...capabilities];
+    if (!capabilities.some(value => value === 'ApiEngine:platform-user-update-preferences' || String(value).startsWith('ApiEngine:platform-user-update-preferences@')))
+      info.RequiredPlatformCapabilities.push('ApiEngine:platform-user-update-preferences');
+    if (!capabilities.includes('ClientFeature:PerUserVisualPreferences'))
+      info.RequiredPlatformCapabilities.push('ClientFeature:PerUserVisualPreferences');
   }
-  info.RequiredPlatformCapabilities = [...new Set([
-    ...(info.RequiredPlatformCapabilities || []),
-    'ApiEngine:platform-user-update-preferences',
-    'ClientFeature:PerUserVisualPreferences',
-  ])];
   info.FieldCount = pkg.DiyFields.length;
   info.PhysicalColumnCount = pkg.PhysicalColumns.length;
   info.DDLCount = pkg.DDLStatements.length;

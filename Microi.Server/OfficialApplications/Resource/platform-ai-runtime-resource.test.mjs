@@ -115,9 +115,10 @@ test('platform-ai-runtime is a fixed Managed package resource', () => {
   assert.ok(engine);
   assert.equal(packageModel.PackageInfo.Version, officialPackageChangeLogDefinitions['app.microi.ai-engine.json'].version);
   assert.ok(compareSemanticVersions(packageModel.PackageInfo.Version, 'v7.7.8') >= 0);
-  assert.equal(engine.Version, 'v1.1.5');
+  assert.equal(engine.Version, 'v1.1.6');
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-ai-runtime@v1.1.3'));
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-ai-runtime@v1.1.5'));
+  assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-ai-runtime@v1.1.6'));
   assert.equal(engine.ApiAddress, '/apiengine/platform-ai-runtime');
   assert.equal(engine.StopHttp, 0);
   assert.equal(engine.AllowAnonymous, 0);

@@ -6,7 +6,7 @@ import { getLoginAppearanceUser } from './login-appearance.js';
 import { applyThemeMaterial, applyMaterialMenuColors, resolveThemeMaterial } from './theme-material.js';
 
 export const APPEARANCE_SWITCHES = Object.freeze(['DisableGradient', 'DisableShadow', 'DisableButtonIcon']);
-export const FRAMEWORK_FUNCTIONS = Object.freeze(['Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen']);
+export { FRAMEWORK_FUNCTIONS, normalizeHiddenFrameworkFunctions } from './framework-functions.mjs';
 export const APPEARANCE_RESET = Object.freeze({ ThemeMode: '', ThemeMaterial: 'System', ThemeColor: '', MenuTextColor: '', CornerStyle: 'System', NavigationLayout: 'System', MenuChildExpandMode: 'System', UiDensityScale: null, DisableGradient: null, DisableShadow: null, DisableButtonIcon: null, LoginStyle: 'System', LoginWallpaper: '', SidebarWidth: null, RoleTreeWidth: null, SidebarCollapsed: null, RoleTreeCollapsed: null });
 export function getAppearanceWatchValues(store) {
     const user = getLoginAppearanceUser(store), system = store.SysConfig || {};
@@ -74,17 +74,6 @@ export function resolveAppearanceDensity(user = {}, system = {}, local = {}) {
     const device = local.UiDensityScale;
     if (!hasInstalledUserPreference(user, 'UiDensityScale') && device != null && String(device).trim() !== '') return normalizeUiDensityScale(device);
     return normalizeUiDensityScale(system.UiDensityScale);
-}
-
-export function normalizeHiddenFrameworkFunctions(value) {
-    let items = value;
-    if (typeof value === 'string') {
-        try { items = JSON.parse(value); }
-        catch { items = value.split(/[,;，]/); }
-    }
-    if (!Array.isArray(items)) return [];
-    const keys = new Map(FRAMEWORK_FUNCTIONS.map(key => [key.toLowerCase(), key]));
-    return [...new Set(items.map(item => keys.get(String(item?.Key ?? item?.Value ?? item).trim().toLowerCase())).filter(Boolean))];
 }
 
 function storageKey(store, user = store.GetCurrentUser) {

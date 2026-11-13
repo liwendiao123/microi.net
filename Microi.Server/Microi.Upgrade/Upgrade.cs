@@ -1115,7 +1115,7 @@ if (_microiLegacyMenuConfigChanged) {
                           | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
             if (System.Text.RegularExpressions.Regex.IsMatch(
                     columnType,
-                    @"\A(?:bit|int|datetime|mediumtext|varchar)(?:\([0-9]+\))?\z",
+                    @"\A(?:(?:bit|int|datetime|mediumtext|varchar)(?:\([0-9]+\))?|longtext)\z",
                     options)) return true;
 
             var decimalType = System.Text.RegularExpressions.Regex.Match(
@@ -1136,7 +1136,9 @@ if (_microiLegacyMenuConfigChanged) {
                          ?? OsClientDefault.OsClientDbType;
             if (!string.Equals(dbType, "SqlServer", StringComparison.OrdinalIgnoreCase))
                 return columnType;
-            if (string.Equals(columnType, "mediumtext", StringComparison.OrdinalIgnoreCase))
+            // 官方字段已允许大脚本/布局行外存储，SQL Server统一映射原生MAX文本，不拼入DDL片段。
+            if (string.Equals(columnType, "mediumtext", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(columnType, "longtext", StringComparison.OrdinalIgnoreCase))
                 return "nvarchar(max)";
             if (columnType.StartsWith("bit", StringComparison.OrdinalIgnoreCase)) return "bit";
             if (columnType.StartsWith("int", StringComparison.OrdinalIgnoreCase)) return "int";

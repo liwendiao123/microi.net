@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.4.6
+ * Version: v1.5.0
  * Function:
- * - 官方固定资源发布与投影控制面。默认九应用全量投影保持不变；SystemLog作用范围只接受app.microi.sys-log.json及同一PackageInfo.AppId，在可信官方管理员、完整已发布SHA和事务锁下复用现有Managed/CIM投影及缓存失效。
+ * - 官方固定资源发布与投影控制面；账号组织树扩展仅接受已审核的精确源码和Managed/CreateIfMissing边界，其它固定闭包、官方鉴权、SHA乐观锁、事务行锁及强回读保持。
  */
 
 var PARAM = V8.Param || {};
@@ -109,7 +109,7 @@ function readRawResource(name) {
     _SelectFields: ["Id", "AppId", "AppName", "AppVersion", "AppType", "AppDetail", "IsPublic", "AppPakcet",
       "PackageId", "PackageStorageMode", "PackageHdfsPath", "PackageSha256", "PackageSize",
       "PackageContentType", "PackageFormatVersion", "PackageUploadedAt", "SelectTable",
-      "SelectApiEngine", "UpdateTime"]
+      "SelectApiEngine", "ServerMinVersion", "ClientMinVersion", "UpdateTime"]
   });
   if (!storeResult || storeResult.Code !== 1 || !storeResult.Data) {
     return result(0, null, "读取应用商城数据失败：" + (storeResult && storeResult.Msg ? storeResult.Msg : ""));
@@ -144,6 +144,8 @@ function readRawResource(name) {
     AppId: row.AppId || "",
     AppName: row.AppName || "",
     AppVersion: row.AppVersion || "",
+    ServerMinVersion: row.ServerMinVersion || "",
+    ClientMinVersion: row.ClientMinVersion || "",
     SelectTable: row.SelectTable || "[]",
     SelectApiEngine: row.SelectApiEngine || "[]",
     RowId: row.Id,
@@ -307,7 +309,9 @@ function validateOfficialApiEnginePolicies(packageModel, packageName) {
       if (Number(engine.StopHttp) !== 1
           || text(policy.Ownership) !== "Tenant"
           || code.indexOf("/* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1") !== 0
-          || stripLeadingBlockComments(code) !== "return { Code : 1 };") {
+          || stripLeadingBlockComments(code) !== "return { Code : 1 };"
+            && !(packageName === "app.microi.sys-config.json" && key === "platform-framework-status-custom-hook"
+              && validateFrameworkStatusPackageContract(packageName, packageModel).indexOf(key) >= 0)) {
         throw new Error("升级资源[" + packageName + "]租户 Hook 默认模板不安全：" + key);
       }
     } else if (text(policy.UpgradePolicy) !== "Managed"
@@ -343,7 +347,150 @@ function validateTableClosure(packageModel, packageName, requiredNames, forbidde
   }
 }
 
+function validatePlatform905ManagedPackageContract(name, packageModel, digest) {
+  // PLATFORM905_MANAGED_PACKAGE_CONTRACT_V1: exact approved source-contract identities, never arbitrary extra engines.
+  var contracts = {
+  "app.microi.sys_user.json": {
+    "key": "platform-first-password-change",
+    "packageMin": "v8.7.17",
+    "id": "d8237f5e-08be-59cc-8ca6-953253ddc6f9",
+    "sha": "d40c727fc8bddc652ae30646810bacf3a41711d991a558dfec401c35e15b45cd",
+    "anonymous": 1,
+    "capability": "V8.Method.ManageFirstPasswordChange",
+    "name": "首次登录可信改密"
+  },
+  "app.microi.module-engine.json": {
+    "key": "platform-left-tree-scope",
+    "packageMin": "v8.4.12",
+    "id": "64da8e72-f402-508a-b5a4-72641d1c1896",
+    "sha": "54b336f899f401c2df61cbe44c4ea769fbd3436af37792452d8189b14634dcad",
+    "anonymous": 0,
+    "capability": "V8.Method.ResolveLeftTreeScope",
+    "name": "当前菜单授权树范围"
+  }
+};
+  var contract = contracts[name];
+  if (!contract) return '';
+  var info = packageModel.PackageInfo || {};
+  var engines = Array.isArray(packageModel.SysApiEngines) ? packageModel.SysApiEngines : [];
+  var capabilities = Array.isArray(info.RequiredPlatformCapabilities) ? info.RequiredPlatformCapabilities : [];
+  function versionAtLeast(left, right) {
+    if (typeof left !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(left)) return false;
+    var a=left.replace(/^v/,'').split('.').map(Number),b=right.replace(/^v/,'').split('.').map(Number);
+    for(var n=0;n<3;n++)if(a[n]!==b[n])return a[n]>b[n];
+    return true;
+  }
+  var matches=engines.filter(function(e){return String(e.ApiEngineKey||'').toLowerCase()===contract.key;});
+  var engineCapability='ApiEngine:'+contract.key+'@v1.0.0';
+  if(!versionAtLeast(info.Version,contract.packageMin)) {
+    if(matches.length || capabilities.indexOf(engineCapability)>=0 || capabilities.indexOf(contract.capability)>=0)
+      throw new Error('Platform905ManagedPackageContract: premature owner/version declaration '+name);
+    return '';
+  }
+  var engine=matches[0],policy=packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[contract.key];
+  if(matches.length!==1 || !versionAtLeast(info.ServerMinVersion,'9.0.5') || !engine
+      || engine.Id!==contract.id || engine.ApiEngineKey!==contract.key || engine.Version!=='v1.0.0'
+      || engine.ApiName!==contract.name || engine.ApiAddress!=='/apiengine/'+contract.key || engine.ApiRoutes!==null
+      || engine.IsEnable!==1 || engine.IsDeleted!==0 || engine.AllowAnonymous!==contract.anonymous
+      || engine.EnableLog!==0 || engine.StopHttp!==0 || engine.ApiRole!=='[]'
+      || engine.Timeout!==30 || engine.LimitMemory!==128 || engine.LimitRecursion!==5000 || engine.MaxStatements!==100000
+      || engine.Lock!==0 || engine.ResponseFile!==0 || engine.V8Unlimited!==0
+      || engine.LogParam!=null && engine.LogParam!==0 || engine.LogResult!=null && engine.LogResult!==0
+      || !policy || policy.Ownership!=='Platform' || policy.UpgradePolicy!=='Managed'
+      || typeof engine.ApiV8Code!=='string' || digest(engine.ApiV8Code)!==contract.sha
+      || capabilities.indexOf(engineCapability)<0 || capabilities.indexOf(contract.capability)<0)
+    throw new Error('Platform905ManagedPackageContract: exact source/identity/policy/minimum mismatch '+name);
+  if(name==='app.microi.module-engine.json') {
+    var actual=engines.map(function(e){return e.ApiEngineKey;}).sort();
+    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))
+      throw new Error('Platform905ManagedPackageContract: module exact owner closure mismatch');
+  }
+  return contract.key;
+}
+
+function validateAccountDirectoryTreeOptions(packageModel) {
+  // ACCOUNT_DIRECTORY_TREE_OPTIONS_CONTRACT_V1：只追加这两个审核过的接口，不能放开任意Key。
+  var definitions = [
+    { Key: 'platform-account-directory-tree-options', Id: '01M79SHBZ5VMK7K162QSF4Z0KS', Sha: '9d3282ba4b21635f35fc6ead9f9c045f767f208d63b8e5cd20b5e43611ff5fe6', Hook: false },
+    { Key: 'platform-account-directory-tree-hook', Id: '01M79SHEHJ5GXQNMQFM16SMQ4W', Sha: '687be3b0958a94cc08c0be1db51b041fb0573e419be5f75074df1562069865f6', Hook: true }
+  ];
+  var present = definitions.filter(function (item) { return !!findEngine(packageModel, item.Key); });
+  if (!present.length) return [];
+  if (present.length !== definitions.length) throw new Error('AccountDirectoryTreeOptionsContract: 接口闭包不完整');
+  return definitions.map(function (item) {
+    var engine = findEngine(packageModel, item.Key);
+    var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[item.Key];
+    if (engine.Id !== item.Id || engine.Version !== 'v1.0.2' || sha256(engine.ApiV8Code) !== item.Sha
+        || engine.ApiAddress !== '/apiengine/' + item.Key || engine.AllowAnonymous !== 0
+        || engine.StopHttp !== (item.Hook ? 1 : 0) || engine.IsEnable !== 1 || engine.IsDeleted !== 0 || engine.EnableLog !== 0
+        || !policy || policy.Ownership !== (item.Hook ? 'Tenant' : 'Platform')
+        || policy.UpgradePolicy !== (item.Hook ? 'CreateIfMissing' : 'Managed'))
+      throw new Error('AccountDirectoryTreeOptionsContract: 源码、身份或所有权策略漂移');
+    return item.Key;
+  });
+}
+
+function validateFrameworkStatusPackageContract(name, packageModel) {
+  // WIDGETS_EXACT_OFFICIAL_PACKAGE_CONTRACT_V1：仅这次真实导出的固定字段/三接口；旧闭包和其它Hook不放宽。
+  var owner = name === 'app.microi.sys-config.json';
+  if (!owner && name !== 'app.microi.saas-engine.json') return [];
+  var info = packageModel.PackageInfo || {}, engines = asArray(packageModel.SysApiEngines);
+  var capabilities = asArray(info.RequiredPlatformCapabilities), fieldName = 'FrameworkStatusWidgets';
+  var tableId = 'c8570fa6-c10f-4014-8cb4-4b046e7ba69c', fieldId = '01M79GW09MXP91ZHQFPRNZ4PS8';
+  var definitions = [
+    {Key:'platform-framework-status',Id:'01M79H8MV3T5GSB1QXQZ63KW6W',Sha:'11be6035bece16664efcada98bb47e597b3c41e49a869188e95339373a4c3e7e',Name:'框架运行状态',Stop:0,Response:'JSON'},
+    {Key:'platform-framework-status-live',Id:'01M79HQ6K5R9H475R2HYMPZBHC',Sha:'4d16128b0e2901db595cb83c4ef1b6f870e548ac786fc68632134ce53a1092d5',Name:'框架状态实时通道',Stop:0,Response:'SignalR'},
+    {Key:'platform-framework-status-custom-hook',Id:'01M79JBG86K4K2R93F846VMMJR',Sha:'46f4a3bd6df305435fd0a6837d54163c00a55d8d71601f8f2ea582a9c7722f6d',Name:'框架状态租户扩展',Stop:1,Response:'JSON'}
+  ];
+  var fields = asArray(packageModel.DiyFields).filter(function(f) {return rowName(f,'Name') === fieldName.toLowerCase();});
+  var columns = asArray(packageModel.PhysicalColumns).filter(function(c) {return rowName(c,'TABLE_NAME') === 'sys_config' && rowName(c,'COLUMN_NAME') === fieldName.toLowerCase();});
+  var selected = engines.filter(function(e) {return definitions.some(function(d) {return rowName(e,'ApiEngineKey') === d.Key;});});
+  var minimum = owner ? 'v8.6.18' : 'v8.8.28';
+  var declared = compareVersions(info.Version,minimum) >= 0 || fields.length || columns.length || selected.length
+    || capabilities.some(function(c) {return /FrameworkStatus|platform-framework-status/.test(text(c));});
+  if (!declared) return [];
+  if (compareVersions(info.Version,minimum) < 0 || text(info.AppId) !== name.replace(/\.json$/,''))
+    throw new Error('FrameworkStatusPackageContract: premature version or wrong owner');
+  var tables = asArray(packageModel.DiyTables).filter(function(t) {return rowName(t,'Name') === 'sys_config' || text(t.Id) === tableId;});
+  if (tables.length !== 1 || tables[0].Id !== tableId || rowName(tables[0],'Name') !== 'sys_config'
+      || fields.length !== 1 || fields[0].Id !== fieldId || fields[0].TableId !== tableId
+      || fields[0].Name !== fieldName || fields[0].Type !== 'longtext'
+      || fields[0].Readonly !== 1 || fields[0].Visible !== 0 || fields[0].AppVisible !== 0
+      || fields[0].DefaultValue != null && fields[0].DefaultValue !== ''
+      || columns.length !== 1 || columns[0].COLUMN_NAME !== fieldName || columns[0].DATA_TYPE !== 'longtext'
+      || columns[0].COLUMN_TYPE !== 'longtext' || columns[0].IS_NULLABLE !== 'YES' || columns[0].COLUMN_DEFAULT !== null
+      || !/^v?\d+\.\d+\.\d+(?:\.\d+)?$/.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion,'9.0.6') < 0)
+    throw new Error('FrameworkStatusPackageContract: exact hidden field, physical column or native minimum mismatch');
+  var required = ['ServerField:sys_config.FrameworkStatusWidgets'];
+  if (owner) required = required.concat(['V8.Method.ManageFrameworkStatus'].concat(definitions.map(function(d) {return 'ApiEngine:'+d.Key+'@v1.0.1';})));
+  required.forEach(function(c) {if (capabilities.indexOf(c) < 0 || capabilities.indexOf(c) !== capabilities.lastIndexOf(c)) throw new Error('FrameworkStatusPackageContract: missing or duplicate capability');});
+  asArray(packageModel.DataSets).forEach(function(s) {
+    if (rowName(s,'TableName') !== 'sys_config') return;
+    asArray(s.Rows).forEach(function(r) {if (Object.keys(r || {}).some(function(k) {return k.toLowerCase() === fieldName.toLowerCase();})) throw new Error('FrameworkStatusPackageContract: tenant runtime value is not distributable');});
+  });
+  if (!owner) {if (selected.length) throw new Error('FrameworkStatusPackageContract: duplicate managed owner in SaaS');return [];}
+  if (selected.length !== 3) throw new Error('FrameworkStatusPackageContract: incomplete or duplicate interface closure');
+  return definitions.map(function(d) {
+    var rows = selected.filter(function(e) {return rowName(e,'ApiEngineKey') === d.Key;}), e = rows[0];
+    var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[d.Key];
+    if (rows.length !== 1 || e.ApiEngineKey !== d.Key || e.Id !== d.Id || e.Version !== 'v1.0.1' || e.ApiName !== d.Name
+        || typeof e.ApiV8Code !== 'string' || sha256(e.ApiV8Code) !== d.Sha || e.ApiAddress !== '/apiengine/'+d.Key
+        || e.ApiRoutes != null && e.ApiRoutes !== '' || e.IsEnable !== 1 || e.IsDeleted !== 0
+        || e.AllowAnonymous !== 0 || e.EnableLog !== 0 || e.StopHttp !== d.Stop || e.ResponseType !== d.Response
+        || e.ApiRole !== '["$authenticated"]' || e.V8Limit !== 1 || e.V8Unlimited !== 0 || e.Lock !== 0
+        || e.Timeout !== 600 || e.MaxStatements !== 50000000 || e.LimitMemory !== 2048 || e.LimitRecursion !== 2000
+        || e.LockKey != null && e.LockKey !== '' || e.ResponseFile != null && e.ResponseFile !== 0
+        || e.LogParam != null && e.LogParam !== 0 || e.LogResult != null && e.LogResult !== 0
+        || e.DataSourceType != null && e.DataSourceType !== ''
+        || !policy || policy.Ownership !== (d.Stop ? 'Tenant' : 'Platform') || policy.UpgradePolicy !== (d.Stop ? 'CreateIfMissing' : 'Managed'))
+      throw new Error('FrameworkStatusPackageContract: exact source, identity, execution metadata or ownership mismatch');
+    return d.Key;
+  });
+}
+
 function validateV8FirstPackage(name, packageModel) {
+  var frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);
+  var managed905Key=validatePlatform905ManagedPackageContract(name,packageModel,sha256);
   validateOfficialApiEnginePolicies(packageModel, name);
   var info = packageModel.PackageInfo || {};
   if (Number(info.ApiEngineCount || 0) !== asArray(packageModel.SysApiEngines).length
@@ -369,6 +516,8 @@ function validateV8FirstPackage(name, packageModel) {
         throw new Error('系统目录批量删除缺少可信管理员、选择上限或逐项回执。');
       }
     }
+    if(managed905Key)sysUserEngineKeys.push(managed905Key);
+    sysUserEngineKeys = sysUserEngineKeys.concat(validateAccountDirectoryTreeOptions(packageModel));
     assertExactEngineKeys(packageModel, sysUserEngineKeys, name);
     var sysUserAdmin = findEngine(packageModel, "platform-sys-user-admin");
     var sysUserAdminCode = text(sysUserAdmin && sysUserAdmin.ApiV8Code);
@@ -454,6 +603,37 @@ function validateV8FirstPackage(name, packageModel) {
         throw new Error("升级资源[" + name + "]缺少完整旧版上传兼容契约");
       }
     }
+    // 原设置包继续走原闭包；支付元数据是版本化的新能力，任何局部声明都必须成套满足，不能冒充旧包。
+    var paymentMetadataKey = "platform-payment-channel-metadata";
+    var paymentMetadata = findEngine(packageModel, paymentMetadataKey);
+    var paymentCapabilities = asArray(info.RequiredPlatformCapabilities);
+    var declaresPaymentMetadata = compareVersions(info.Version, "v8.6.16") >= 0 || !!paymentMetadata;
+    for (var paymentCapabilityIndex = 0; paymentCapabilityIndex < paymentCapabilities.length; paymentCapabilityIndex++) {
+      if (/PaymentChannelMetadata|NativePaymentGateway/.test(text(paymentCapabilities[paymentCapabilityIndex]))) declaresPaymentMetadata = true;
+    }
+    if (declaresPaymentMetadata) {
+      settingsKeys.push(paymentMetadataKey);
+      var paymentPolicy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[paymentMetadataKey];
+      var paymentCode = text(paymentMetadata && paymentMetadata.ApiV8Code);
+      var paymentRequired = ["ApiEngine:platform-payment-channel-metadata@v1.0.0", "V8.Method.RunPlatformApiRuntime:PaymentChannelMetadata", "V8.Method.RequirePaymentGatewayContext", "ServerFeature:NativePaymentGatewayV1"];
+      if (text(info.AppId) !== "app.microi.sys-config" || compareVersions(info.Version, "v8.6.16") < 0
+          || !/^v?\d+\.\d+\.\d+$/i.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion, "9.0.2") < 0
+          || !paymentMetadata || text(paymentMetadata.Id) !== "019e2df0-9012-7a12-9802-000000000001"
+          || text(paymentMetadata.Version) !== "v1.0.0" || text(paymentMetadata.ApiAddress) !== "/apiengine/" + paymentMetadataKey
+          || text(paymentMetadata.ApiRoutes) !== "" || text(paymentMetadata.RequestType).toUpperCase() !== "POST"
+          || Number(paymentMetadata.IsEnable) !== 1 || Number(paymentMetadata.IsDeleted) !== 0
+          || Number(paymentMetadata.AllowAnonymous) !== 0 || Number(paymentMetadata.StopHttp) !== 0
+          || Number(paymentMetadata.EnableLog) !== 0 || Number(paymentMetadata.LogParam) !== 0 || Number(paymentMetadata.LogResult) !== 0
+          || text(paymentMetadata.ApiRole) !== "[]" || !paymentPolicy || paymentPolicy.Ownership !== "Platform" || paymentPolicy.UpgradePolicy !== "Managed"
+          || paymentCode.indexOf("/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1") !== 0 || paymentCode.indexOf("Version: v1.0.0") < 0
+          || paymentCode.indexOf("MetadataFieldsOnly") < 0 || paymentCode.indexOf("RuntimeKey: 'PaymentChannelMetadata'") < 0) {
+        throw new Error("升级资源[" + name + "]缺少完整版本化支付元数据契约");
+      }
+      for (var paymentRequiredIndex = 0; paymentRequiredIndex < paymentRequired.length; paymentRequiredIndex++) {
+        if (paymentCapabilities.indexOf(paymentRequired[paymentRequiredIndex]) < 0) throw new Error("升级资源[" + name + "]缺少支付宿主能力声明");
+      }
+    }
+    settingsKeys = settingsKeys.concat(frameworkStatusKeys);
     assertExactEngineKeys(packageModel, settingsKeys, name);
   }
   if (name === "app.microi.message-notification.json") {
@@ -501,6 +681,11 @@ function validateV8FirstPackage(name, packageModel) {
     }
   }
   if (name === "app.microi.ai-engine.json") {
+    if (compareVersions(info.Version, "v7.8.2") >= 0
+        && (!/^v?\d+\.\d+\.\d+$/i.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion, "9.0.2") < 0
+          || asArray(info.RequiredPlatformCapabilities).indexOf("ServerFeature:AiLocalMediaAdmissionManagedProtocolV1") < 0)) {
+      throw new Error("升级资源[" + name + "]缺少9.0.2本机媒体可信准入宿主依赖");
+    }
     assertExactEngineKeys(packageModel, [
       "mci_ai_data_assistant", "platform-ai-account", "platform-ai-runtime",
       "platform-ai-custom-hook"
@@ -604,6 +789,27 @@ function validateV8FirstPackage(name, packageModel) {
   }
 }
 
+// OFFICIAL_RESOURCE_RUNTIME_MINIMUMS_V1: 列表元数据必须与同一个已校验包一致，
+// 未声明的最低版本清空旧值；不能把上一版的兼容性承诺带到新包。
+function packageRuntimeMinimums(info) {
+  var output = {};
+  var fields = ["ServerMinVersion", "ClientMinVersion"];
+  for (var index = 0; index < fields.length; index++) {
+    var key = fields[index];
+    var raw = info && info[key];
+    var value = text(raw).trim();
+    if (raw != null && typeof raw !== 'string'
+        || value && (!/^v?\d+\.\d+\.\d+(?:\.\d+)?$/i.test(value) || value.length > 48
+          || value.replace(/^v/i, '').split('.').some(function(part) {
+            return !isFinite(Number(part)) || Number(part) > 2147483647;
+          }))) {
+      throw new Error("官方应用最低版本格式不正确：" + key);
+    }
+    output[key] = value;
+  }
+  return output;
+}
+
 function validatePublishResource(name, content) {
   if (!content || content.length < 20) {
     throw new Error("升级资源[" + name + "]内容为空或过短");
@@ -640,6 +846,7 @@ function validatePublishResource(name, content) {
     throw new Error("升级资源[" + name + "]包名或版本不正确");
   }
   validateV8FirstPackage(name, packageModel);
+  packageRuntimeMinimums(packageModel.PackageInfo);
   validatePackageChangeLog(packageModel);
   return {
     Version: text(packageModel.PackageInfo.Version),
@@ -1086,6 +1293,7 @@ function applyPublishResource(item, current) {
     });
   } else {
     var exactSelections = validated.ExactSelections;
+    var minimums = packageRuntimeMinimums(validated.PackageModel.PackageInfo);
     ensurePackageChangeLog(current.Data.RowId, validated.PackageModel);
     var storageResult = V8.ApiEngine.Run("microi-store-package-storage", {
       Action: "Store",
@@ -1108,6 +1316,8 @@ function applyPublishResource(item, current) {
       Id: current.Data.RowId,
       AppPakcet: "",
       AppVersion: validated.Version,
+      ServerMinVersion: minimums.ServerMinVersion,
+      ClientMinVersion: minimums.ClientMinVersion,
       PackageId: pointer.PackageId,
       PackageStorageMode: pointer.PackageStorageMode,
       PackageHdfsPath: pointer.PackageHdfsPath,
@@ -1144,6 +1354,10 @@ function applyPublishResource(item, current) {
       "发布升级资源[" + name + "]后商城版本 "
       + text(verified.Data.AppVersion) + " 与包内版本 " + validated.Version + " 不一致"
     );
+  }
+  if (!engineKey && (text(verified.Data.ServerMinVersion) !== minimums.ServerMinVersion
+      || text(verified.Data.ClientMinVersion) !== minimums.ClientMinVersion)) {
+    throw new Error("发布升级资源[" + name + "]后最低版本元数据与包内声明不一致");
   }
   if (!engineKey
       && (!storedSelectionEquals(

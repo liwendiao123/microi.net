@@ -13,6 +13,8 @@ namespace Microi.net
                 // 准入状态保存在 MongoDB，所有 API 节点共享维护租约与在途请求计数。
                 services.AddSingleton<IManagedStorageAdmissionStore, MongoManagedStorageAdmissionStore>();
                 services.AddSingleton<IMemoryIncidentRepository>(provider => (V8MongoDB)provider.GetRequiredService<IMongoDB>());
+                // 固定宿主采样仓储与既有 Mongo 连接池共用；不向普通 V8 开放遥测集合。
+                services.AddSingleton<IFrameworkResourceTelemetryRepository>(provider => (V8MongoDB)provider.GetRequiredService<IMongoDB>());
                 Console.WriteLine($"Microi：【✅成功】【{DateTime.Now:yyyy-MM-dd HH:mm:ss}】注入【MongoDB】插件成功！");
                 return services;
             }

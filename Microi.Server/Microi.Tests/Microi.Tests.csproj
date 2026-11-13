@@ -103,6 +103,11 @@
     <Compile Remove="Common\FixedStepOfficialIdentityHostTests.cs" />
     <Compile Remove="Common\PlatformReminderBoundaryTests.cs" />
   </ItemGroup>
+  <ItemGroup Condition="'$(MicroiAIExists)' != 'true'">
+    <!-- 可信影视传输的内部注入回归仅在实际AI源码可用时编译。 -->
+    <Compile Remove="Common\VideoFlowRuntimeTests.cs" />
+    <Compile Remove="Common\VideoFlowMirrorRuntimeTests.cs" />
+  </ItemGroup>
 
   <!-- Copy the actual referenced executable output, including runtime/dependency
        files, into this test build. SDK artifacts output does not use bin/Config/tfm. -->

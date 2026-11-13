@@ -280,6 +280,12 @@ function openPlatformPrint(printId, businessId) {
 
 公有桶的固定根与版本目录继续作为发布投影。数据库完成态的相对 `PreviewUrl/PublicPublishPath` 保留原值，由展示 consumer 转成公开固定入口，不通过批量改表统一 URL。固定入口 HTML 引用的清单内资产仍可独立经 CDN/NAS 分流。
 
+V3 受信快照已经精确绑定 `microi/application-assets/v3/tenants/{tenant}/...` 的完整不可变对象键。
+提供商签名读取必须与原生发布器 `PutApplicationObject` 和验签回读使用同一键；不能再用普通表单文件的
+`NormalizeStoragePath` 追加租户前缀，也不能接收调用方自由路径。公有编译资产仍可匿名经已提交清单交付，
+受限桶的签名仅在后端；源码、未提交、跨租户和清单外路径保持拒绝。回归用真实 MinIO/S3 HTTP 请求区分
+原始键成功与多余租户前缀 404，并独立保留大小/SHA/MIME、HEAD、Range 和取消验证；不靠开桶、移动对象或重发修复。
+
 历史目录必须已有完整清单与原始字节验证；对象缺失或摘要不符时报告未恢复，不能覆盖成当前版本或宣称可回滚。现有 `/{version}/...` 短 API 和 `?version=` 不能作为通用 V3 历史读取协议。用户显式选择的历史地址、签名地址与私有应用保留原访问语义，不规范化成 current，也不为获得公开入口改变权限。
 
 验收分别直接访问当前固定入口、精确历史入口及其 JS/CSS：当前入口 GET/HEAD 不应产生顶层 Location 跳转，实际浏览器最终地址仍为固定入口；历史版本核对其实际版本与文件摘要，不能只验证当前版本或数字版本字段。

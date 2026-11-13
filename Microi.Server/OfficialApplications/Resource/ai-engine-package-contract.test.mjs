@@ -152,9 +152,9 @@ function engine(model, key) {
   return model.SysApiEngines.find(item => item.ApiEngineKey === key);
 }
 
-test('AI assistant v7.8.2 has an exact four-engine closure', () => {
+test('AI assistant v9.0.3 has an exact four-engine closure', () => {
   assert.ok(aiDefinition, 'missing app.microi.ai-engine package definition');
-  assert.equal(aiDefinition.version, 'v7.8.2');
+  assert.equal(aiDefinition.version, 'v9.0.3');
   assert.deepEqual([...aiDefinition.exactEngineKeys].sort(), [...expectedKeys].sort());
   assert.deepEqual([...aiDefinition.removeEngines].sort(), [...legacyStoreEngineKeys].sort());
 
@@ -162,7 +162,7 @@ test('AI assistant v7.8.2 has an exact four-engine closure', () => {
   const actualKeys = model.SysApiEngines.map(item => item.ApiEngineKey);
   assert.deepEqual([...actualKeys].sort(), [...expectedKeys].sort());
   assert.equal(new Set(actualKeys).size, 4);
-  assert.equal(model.PackageInfo.Version, 'v7.8.2');
+  assert.equal(model.PackageInfo.Version, 'v9.0.3');
   assert.equal(model.PackageInfo.ApiEngineCount, 4);
   assert.deepEqual(
     Object.keys(model.ResourcePolicies.ApiEngines).sort(),
@@ -269,10 +269,10 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: aiDefinition,
       file: 'app.microi.ai-engine.json',
       counts: {
-        TableCount: 19,
-        FieldCount: 273,
-        DDLCount: 21, // 19建表 + 2个原生队列去重唯一索引。
-        PhysicalColumnCount: 566, // 保留14个表单实体兼容列并新增20个原生列。
+        TableCount: 22,
+        FieldCount: 306,
+        DDLCount: 29, // Includes both v9.0.5 web creation receipts and their indexes.
+        PhysicalColumnCount: 599,
         ApiEngineCount: 4,
         DataSetCount: 1,
         DataRowCount: 6,
@@ -282,11 +282,11 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: sysUserDefinition,
       file: 'app.microi.sys_user.json',
       counts: {
-        TableCount: 4,
-        FieldCount: 148, // 原109 + 材质偏好1 + 可独立安装的组织树配置38字段。
-        DDLCount: 5, // 保留邀请人索引，新增共享组织树表的建表闭包。
-        PhysicalColumnCount: 426, // 原387 + 材质偏好1 + 共享树表38列；原14列实体兼容仍保留。
-        ApiEngineCount: 10,
+        TableCount: 5,
+        FieldCount: 162,
+        DDLCount: 7,
+        PhysicalColumnCount: 440,
+        ApiEngineCount: 13,
         DataSetCount: 1,
         DataRowCount: 1,
       },
@@ -311,11 +311,11 @@ test('generated AI and system-account package JSON files are idempotent with exa
     for (const column of addedColumns) assert.equal(column.IS_NULLABLE, 'YES');
     if (expectation.file === 'app.microi.sys_user.json') {
       assert.deepEqual(source.DiyTables.map(row => row.Name.toLowerCase()).sort(),
-        ['diy_job', 'diy_leftjoinrightview', 'rpt_user_module_setting', 'sys_user']);
+        ['diy_job', 'diy_leftjoinrightview', 'mci_password_change_receipt', 'rpt_user_module_setting', 'sys_user']);
       const tree = source.DiyTables.find(row => row.Name.toLowerCase() === 'diy_leftjoinrightview');
       assert.equal(tree.Id, 'ffdfee5c-d0e1-46d6-bdad-6d5e321eec37');
-      assert.equal(source.DiyFields.filter(row => row.TableId === tree.Id).length, 38);
-      assert.equal(source.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() === 'diy_leftjoinrightview').length, 38);
+      assert.equal(source.DiyFields.filter(row => row.TableId === tree.Id).length, 39);
+      assert.equal(source.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() === 'diy_leftjoinrightview').length, 39);
       const material = source.DiyFields.filter(row => row.TableName?.toLowerCase() === 'sys_user' && row.Name === 'ThemeMaterial');
       assert.equal(material.length, 1);
       const materialColumns = source.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() === 'sys_user' && row.COLUMN_NAME === 'ThemeMaterial');
@@ -351,6 +351,10 @@ test('AI regeneration retains existing physical column order and appends a missi
 
 test('system-account generation requires the password repair runtime even from an older bootstrap', () => {
   const source = JSON.parse(fs.readFileSync(path.join(resourceRoot, sysUserDefinition.file), 'utf8'));
+  // Historical bootstrap lacks the new905 Managed method; it still supports874.
+  source.SysApiEngines=source.SysApiEngines.filter(row=>row.ApiEngineKey!=='platform-first-password-change');
+  delete source.ResourcePolicies.ApiEngines['platform-first-password-change'];
+  source.PackageInfo.RequiredPlatformCapabilities=source.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-first-password-change@v1.0.0','V8.Method.ManageFirstPasswordChange'].includes(x));
   for (const minimum of [undefined, '8.6.3']) {
     const model = structuredClone(source);
     model.PackageInfo.ServerMinVersion = minimum;
@@ -379,7 +383,7 @@ test('account regeneration preserves equivalent source bytes and replaces change
   assert.doesNotMatch(replaced, /changed managed code/);
 });
 
-test('system-account regeneration retains invitation access and the tenth protected directory engine', () => {
+test('system-account regeneration retains invitation access and the protected directory engine and separately released first-password entry', () => {
   const source = JSON.parse(fs.readFileSync(path.join(resourceRoot, 'app.microi.sys_user.json'), 'utf8'));
   const before = source.SysApiEngines.find(row => row.ApiEngineKey === 'official_account_invitations');
   assert.ok(before, 'current official invitation capability must exist');
@@ -400,9 +404,10 @@ test('system-account regeneration retains invitation access and the tenth protec
   assert.equal(restored.ApiRole, before.ApiRole);
   assert.equal(restored.AllowAnonymous, 0);
   assert.equal(restored.IsEnable, 1);
-  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 10);
+  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 13);
   assert.deepEqual(reconstructed.SysApiEngines.map(row => row.ApiEngineKey).sort(), [
-    'official_account_invitations', 'platform-directory-batch-delete', 'platform-home-overview',
+    'official_account_invitations', 'platform-account-directory-tree-hook', 'platform-account-directory-tree-options',
+    'platform-directory-batch-delete', 'platform-first-password-change', 'platform-home-overview',
     'platform-sys-user-admin', 'platform-user-access-key', 'platform-user-custom-hook',
     'platform-user-update-preferences', 'platform-user-update-profile',
     'sys-user-security-action', 'user-module-table-preference',

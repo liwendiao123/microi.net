@@ -21,11 +21,53 @@ public class TableChildEntryAuthorizationTests
     public static void SetAuthorizedTableChildForeignKey(DiyTableRowParam param, string fieldName)
         => param._AuthorizedTableChildForeignKey = fieldName;
 
+    // 动态探针保留唯一程序集身份，仅把不可见 internal 调用转发至真实友元测试程序集。
+    // 生产拒绝策略原样执行，不为夹具放宽权限或改成公开类型。
+    public static bool DeniesClientCredentialMutation(string table, bool write, JObject row)
+        => PasswordCredentialMutation.DeniesClientOperation(table, write, row);
+
+    // 动态探针沿真实私有实现转发，避免新增依赖被省略；不复制策略或改变生产可见性。
+    public static bool PreservesFrameworkStatusConfiguration(DiyTableRowParam param, object table, string operation)
+    {
+        var method = typeof(FormEngine).GetMethod("PreserveFrameworkStatusConfiguration", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var operationType = method.GetParameters()[2].ParameterType;
+        return (bool)method.Invoke(new FormEngine(), new[] { (object)param, table, Enum.Parse(operationType, operation) })!;
+    }
+
     internal static MethodDeclarationSyntax RewriteMarkerAssignments(MethodDeclarationSyntax method)
         => (MethodDeclarationSyntax)new MarkerAssignmentRewriter().Visit(method)!;
 
     private sealed class MarkerAssignmentRewriter : CSharpSyntaxRewriter
     {
+        public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+        {
+            if (node.Expression is IdentifierNameSyntax statusCall
+                && statusCall.Identifier.Text == "PreserveFrameworkStatusConfiguration"
+                && node.ArgumentList.Arguments.Count == 3)
+            {
+                var arguments = node.ArgumentList.Arguments;
+                var operation = arguments[2].WithExpression(SyntaxFactory.ParseExpression(
+                    "(" + arguments[2].Expression.ToString() + ").ToString()"));
+                return node.WithExpression(SyntaxFactory.ParseExpression(
+                    "global::Microi.Tests.Common.TableChildEntryAuthorizationTests.PreservesFrameworkStatusConfiguration"))
+                    .WithArgumentList(node.ArgumentList.WithArguments(arguments.Replace(arguments[2], operation)))
+                    .WithTriviaFrom(node);
+            }
+            if (node.Expression is MemberAccessExpressionSyntax member
+                && member.Expression is IdentifierNameSyntax owner
+                && owner.Identifier.Text == nameof(PasswordCredentialMutation)
+                && member.Name.Identifier.Text == nameof(PasswordCredentialMutation.DeniesClientOperation)
+                && node.ArgumentList.Arguments.Count == 3)
+            {
+                return node.WithExpression(SyntaxFactory.ParseExpression(
+                    "global::Microi.Tests.Common.TableChildEntryAuthorizationTests.DeniesClientCredentialMutation"))
+                    .WithArgumentList((ArgumentListSyntax)Visit(node.ArgumentList)!)
+                    .WithTriviaFrom(node);
+            }
+            return base.VisitInvocationExpression(node);
+        }
+
         public override SyntaxNode? VisitAssignmentExpression(AssignmentExpressionSyntax node)
         {
             if (node.IsKind(SyntaxKind.SimpleAssignmentExpression)
@@ -176,6 +218,75 @@ public class TableChildEntryAuthorizationTests
         Assert.False(await Run(f, foreign, "Edit"));
     }
 
+    [Theory]
+    [InlineData("PwdEncode")][InlineData("pwdencode")]
+    [InlineData("PwdRevision")][InlineData("PWDREVISION")]
+    [InlineData("PwdChangeRequired")][InlineData("pWdChAnGeReQuIrEd")]
+    public async Task ActualEntryStillRejectsForgedCredentialStateBeforeAdministratorShortcut(string field)
+    {
+        var fixture = Fixture(true);
+        fixture.RenameTable(1, "sys_user");
+        var request = Param(fixture, "Edit"); request._TableChildAuth = null;
+        request._RowModel[field] = 0;
+        Assert.False(await Run(fixture, request, "Edit"));
+        Assert.Null(request._AuthorizedTableChildForeignKey);
+    }
+
+    [Fact]
+    public async Task ActualEntryKeepsOrdinaryAdministratorAccountEditsAllowed()
+    {
+        var fixture = Fixture(true); fixture.RenameTable(1, "sys_user");
+        var request = Param(fixture, "Edit"); request._TableChildAuth = null;
+        Assert.True(await Run(fixture, request, "Edit"));
+    }
+
+    [Fact]
+    public void VisibilityBridgeDoesNotRewriteUnrelatedPolicyLikeCalls()
+    {
+        var method = (MethodDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(
+            "bool Run() => other.DeniesClientOperation(table, true, row);")!;
+        Assert.Equal(method.ToFullString(), RewriteMarkerAssignments(method).ToFullString());
+    }
+
+    [Fact]
+    public async Task ActualEntryKeepsFrameworkStatusGuardBeforeAdministratorShortcut()
+    {
+        var fixture = Fixture(true); fixture.RenameTable(1, "sys_config");
+        var request = Param(fixture, "Add"); request._TableChildAuth = null;
+        request._RowModel["FrameworkStatusWidgets"] = "forged-layout";
+        Assert.False(await Run(fixture, request, "Add"));
+        Assert.Equal("forged-layout", (string)request._RowModel["FrameworkStatusWidgets"]!);
+    }
+
+    [Fact]
+    public async Task ActualEntryStripsFrameworkStatusNullEchoAndKeepsUnrelatedAdministratorChanges()
+    {
+        var fixture = Fixture(true); fixture.RenameTable(1, "sys_config");
+        var request = Param(fixture, "Add"); request._TableChildAuth = null;
+        request._RowModel["FrameworkStatusWidgets"] = JValue.CreateNull();
+        Assert.True(await Run(fixture, request, "Add"));
+        Assert.Null(request._RowModel.Property("FrameworkStatusWidgets"));
+        Assert.Equal("child", (string)request._RowModel["Name"]!);
+    }
+
+    [Fact]
+    public async Task ActualEntryDoesNotApplyFrameworkConfigurationPolicyToBusinessSameNamedColumn()
+    {
+        var fixture = Fixture(true);
+        var request = Param(fixture, "Add"); request._TableChildAuth = null;
+        request._RowModel["FrameworkStatusWidgets"] = "business-value";
+        Assert.True(await Run(fixture, request, "Add"));
+        Assert.Equal("business-value", (string)request._RowModel["FrameworkStatusWidgets"]!);
+    }
+
+    [Fact]
+    public void FrameworkBridgeDoesNotRewriteAnUnrelatedObjectsSameNamedMethod()
+    {
+        var method = (MethodDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(
+            "bool Run() => other.PreserveFrameworkStatusConfiguration(param, table, operation);")!;
+        Assert.Equal(method.ToFullString(), RewriteMarkerAssignments(method).ToFullString());
+    }
+
     private static TableChildDelegationFixture Fixture(bool admin)
     {
         var fixture = new TableChildDelegationFixture(1);
@@ -210,7 +321,8 @@ public class TableChildEntryAuthorizationTests
         var fieldPath = Environment.GetEnvironmentVariable("TEST_TABLECHILD_FIELDS_SOURCE")
             ?? Path.Combine(root, "Microi.Server/Microi.net/FormEngine/FormEngineFieldPermission.cs");
         var fieldMethod = CSharpSyntaxTree.ParseText(File.ReadAllText(fieldPath)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(x => x.Identifier.Text == "AuthorizeClientTableAsync").ToFullString();
+            .Single(x => x.Identifier.Text == "AuthorizeClientTableAsync");
+        var rewrittenFieldMethod = RewriteMarkerAssignments(fieldMethod).ToFullString();
         var source = """
             using System; using System.Linq; using System.Collections.Generic; using System.Threading.Tasks;
             using Dos.Common; using Microi.net; using Newtonsoft.Json.Linq; using Microi.Tests.Common;
@@ -231,7 +343,7 @@ public class TableChildEntryAuthorizationTests
              private Task<bool> TryAuthorizeGrantedMenuSingleRowReadAsync(DiyTableRowParam p,JObject t,FormEngineAuthorizationSnapshot s)=>Task.FromResult(false);
              private FormEngineAuthorizationSnapshot LoadAnonymousFieldPermissionSnapshot(string tenant)=>fixture.Snapshot;
              public Task<bool> Run(DiyTableRowParam p,string operation)=>AuthorizeClientTableAsync(p,fixture.ChildTable,(ClientTableOperation)Enum.Parse(typeof(ClientTableOperation),operation));
-            """ + string.Join("\n", methods) + fieldMethod + "}";
+            """ + string.Join("\n", methods) + rewrittenFieldMethod + "}";
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Concat(new[] { typeof(TableChildDelegationFixture).Assembly.Location, typeof(DiyTableRowParam).Assembly.Location,
                 typeof(DosResult).Assembly.Location, typeof(Dos.ORM.Entity).Assembly.Location, typeof(JObject).Assembly.Location, typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })

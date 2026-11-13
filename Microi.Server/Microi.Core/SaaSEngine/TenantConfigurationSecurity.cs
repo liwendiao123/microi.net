@@ -107,14 +107,17 @@ namespace Microi.net
                 "OAuthReturnUrlOrigins",
                 "ChanjetOAuthState", "ChanjetAesKey", "ChanjetAppKey",
                 "WeChatTemplateAppId", "WeChatTemplateAppSecret", "WeChatTemplateId",
-                "WeChatMiniProgramAppId"
+                "WeChatMiniProgramAppId",
+                // 影视桥配置属于本租户可信协议，不能复制主租户的地址、密钥或Origin。
+                "AiVideoFlowEnabled", "AiVideoFlowServiceUrl", "AiVideoFlowSharedSecret",
+                "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId"
             };
 
         private static readonly HashSet<string> SensitiveProtocolCredentialFieldSet =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "ChanjetOAuthState", "ChanjetAesKey", "ChanjetAppKey",
-                "WeChatTemplateAppSecret"
+                "WeChatTemplateAppSecret", "AiVideoFlowSharedSecret"
             };
 
         private static readonly HashSet<string> V8AlwaysHiddenFieldSet =
@@ -138,6 +141,13 @@ namespace Microi.net
         {
             "AuthSecret",
             "AuthSecretRotateVersion"
+        };
+
+        // 影视服务地址与签名密钥只能由专用管理员配置协议一并校验，普通表单/V8不能更换传输目标。
+        private static readonly string[] VideoFlowControlledConfigurationFields =
+        {
+            "AiVideoFlowEnabled", "AiVideoFlowServiceUrl", "AiVideoFlowSharedSecret",
+            "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId"
         };
 
         private static readonly HashSet<string> V8SafePublicInfrastructureFieldSet =
@@ -233,6 +243,10 @@ namespace Microi.net
             projection["AuthSecret"] = DiyToken.IsWeakJwtSecret(secret, tenant)
                 ? "待自动生成（保存或刷新租户配置后生效）"
                 : "已配置（后端自动管理）";
+            // 所有 SaaS 表单读（详情/列表/树/导出）均不得返回影视桥密钥；状态由专用 Inspect 提供。
+            foreach (var property in projection.Properties().Where(property => string.Equals(
+                         property.Name, "AiVideoFlowSharedSecret", StringComparison.OrdinalIgnoreCase)).ToList())
+                property.Remove();
             return projection;
         }
 
@@ -242,9 +256,13 @@ namespace Microi.net
             if (row == null || !string.Equals((resolvedTableName ?? string.Empty).Trim().Replace('-', '_'),
                     "sys_osclients", StringComparison.OrdinalIgnoreCase)) return row;
             var stored = row as JObject ?? JObject.FromObject(row);
-            if (!stored.Properties().Any(property => StableSigningKeyFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase)))
+            if (!stored.Properties().Any(property => StableSigningKeyFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase)
+                || string.Equals(property.Name, "AiVideoFlowSharedSecret", StringComparison.OrdinalIgnoreCase)))
                 return row;
-            foreach (var field in StableSigningKeyFields)
+            // 读投影只登记实际请求到的影视密钥，保留原JWT两字段的精确兼容合同；六字段禁写由写入口独立执行。
+            foreach (var field in StableSigningKeyFields.Concat(
+                         stored.GetValue("AiVideoFlowSharedSecret", StringComparison.OrdinalIgnoreCase) == null
+                             ? Array.Empty<string>() : new[] { "AiVideoFlowSharedSecret" }))
             {
                 if (!notSaveFields.Contains(field, StringComparer.OrdinalIgnoreCase)) notSaveFields.Add(field);
             }
@@ -278,7 +296,7 @@ namespace Microi.net
             var row = param._RowModel;
             if (row != null)
             {
-                foreach (var field in StableSigningKeyFields)
+                foreach (var field in StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields))
                 {
                     var property = row.Properties().FirstOrDefault(item =>
                         string.Equals(item.Name, field, StringComparison.OrdinalIgnoreCase));
@@ -292,7 +310,7 @@ namespace Microi.net
             {
                 param._NotSaveField = new List<string>();
             }
-            foreach (var field in StableSigningKeyFields)
+            foreach (var field in StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields))
             {
                 if (!param._NotSaveField.Any(item =>
                         string.Equals(item, field, StringComparison.OrdinalIgnoreCase)))
@@ -543,6 +561,7 @@ namespace Microi.net
                     || property.Name.StartsWith("CloudFront", StringComparison.OrdinalIgnoreCase)
                     || property.Name.StartsWith("SearchEngine", StringComparison.OrdinalIgnoreCase)
                     || property.Name.StartsWith("Backend", StringComparison.OrdinalIgnoreCase)
+                    || property.Name.StartsWith("AiVideoFlow", StringComparison.OrdinalIgnoreCase)
                     || property.Name.StartsWith("Ocr", StringComparison.OrdinalIgnoreCase)
                     || property.Name.StartsWith("Translate", StringComparison.OrdinalIgnoreCase)
                     || property.Name.StartsWith("Mqtt", StringComparison.OrdinalIgnoreCase)

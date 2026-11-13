@@ -43,10 +43,10 @@ return 1";
                 if (transaction == null || transaction.IsCommitOrRollback) return Fail("PasswordResetFailed");
                 var phone = request["Phone"].ToString().Trim();
                 var password = request["NewPassword"].ToString();
-                var passwordError = new SysUserLogic().CheckPwd(password, lang).GetAwaiter().GetResult();
+                var passwordError = new SysUserLogic().CheckPwd(password, lang, tenant).GetAwaiter().GetResult();
                 if (!passwordError.DosIsNullOrWhiteSpace()) return new DosResult(0, null, passwordError);
 
-                var users = transaction.FromSql("SELECT Id,Phone,State,IsDeleted,Pwd,PwdEncode FROM sys_user WHERE Phone=@Phone AND (IsDeleted IS NULL OR IsDeleted=0)")
+                var users = transaction.FromSql("SELECT * FROM sys_user WHERE Phone=@Phone AND (IsDeleted IS NULL OR IsDeleted=0)")
                     .AddInParameter("Phone", phone).ToList<dynamic>();
                 if (users.Count != 1) return Fail("PasswordResetUserUnavailable");
                 var user = JObject.FromObject((object)users[0]);
@@ -61,7 +61,7 @@ return 1";
                 var hash = PasswordResetSecurity.HashVerifiedPassword(status, password);
 
                 // 验证码已消费时失败要求重新获取；不能恢复验证码造成并发重放窗口。
-                if (!WritePasswordCredential(transaction, tenant, user, hash)) return Fail("PasswordResetConflict");
+                if (!WritePasswordCredential(transaction, tenant, user, hash, PasswordMutationKind.VerifiedOwnChange)) return Fail("PasswordResetConflict");
                 QueuePasswordResetAudit(tenant, user["Id"].ToString(), "SmsPasswordReset");
                 return new DosResult(1, null, DiyMessage.GetLang(tenant, "PasswordResetSuccess", lang));
             }
@@ -93,7 +93,7 @@ return 1";
                 var results = new JArray();
                 foreach (var id in ids)
                 {
-                    var data = transaction.FromSql("SELECT Id,Phone,State,IsDeleted,Pwd,PwdEncode FROM sys_user WHERE Id=@Id")
+                    var data = transaction.FromSql("SELECT * FROM sys_user WHERE Id=@Id")
                         .AddInParameter("Id", id).First<dynamic>();
                     var user = data == null ? null : JObject.FromObject((object)data);
                     var classification = PasswordResetSecurity.Classify(user);
@@ -101,7 +101,7 @@ return 1";
                     if (!dryRun && repairable)
                     {
                         var hash = PasswordResetSecurity.CreateRepairedHash(user);
-                        if (hash == null || !WritePasswordCredential(transaction, tenant, user, hash))
+                        if (hash == null || !WritePasswordCredential(transaction, tenant, user, hash, PasswordMutationKind.EncodingRepair))
                             return new DosResult(0, null, "用户资料已变化或会话撤销失败，本次修复未提交，请重新预览。");
                         QueuePasswordResetAudit(tenant, id, "RepairPasswordEncoding");
                     }
@@ -117,7 +117,7 @@ return 1";
             }
         }
 
-        private static bool WritePasswordCredential(DbTrans transaction, string tenant, JObject user, string hash)
+        private static bool WritePasswordCredential(DbTrans transaction, string tenant, JObject user, string hash, PasswordMutationKind mutation)
         {
             var id = user["Id"].ToString();
             var revoked = OnlineTerminalService.RevokeUserSessionsFromTrustedHostAsync(tenant, id,
@@ -135,6 +135,7 @@ AND (PwdEncode=@ExpectedEncoding OR (PwdEncode IS NULL AND @ExpectedEncoding IS 
                 .AddInParameter("ExpectedEncoding", user["PwdEncode"]?.Type == JTokenType.Null ? null : user["PwdEncode"]?.ToString())
                 .AddInParameter("State", user["State"].Value<int>()).ExecuteNonQuery();
             if (affected != 1) return false;
+            PasswordCredentialMutation.Record(transaction, tenant, id, hash, mutation);
             // 提交前先撤销以便失败关闭，提交后再撤销消除改密事务期间旧密码登录的会话。
             transaction.RegisterAfterCommit(() =>
             {

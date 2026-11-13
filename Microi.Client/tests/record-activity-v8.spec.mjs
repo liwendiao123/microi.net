@@ -6,6 +6,7 @@ import test from 'node:test';
 import { parse, compileTemplate } from '@vue/compiler-sfc';
 import { recordActivityV8Mixin, createRecordActivityPlan, runRecordActivityBefore, applyRecordActivityDrafts, runRecordActivityAfter } from '../src/views/form-engine/record-activity-v8.js';
 import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from '../src/views/form-engine/form-child-save-batch.js';
+import { projectCredentialFormPayload } from '../src/views/form-engine/credential-form-payload.mjs';
 
 const base = new URL('../src/views/form-engine/', import.meta.url);
 const source = fs.readFileSync(new URL('mixins/diy-form-full-data.mixin.js', base), 'utf8');
@@ -21,8 +22,8 @@ function actualMethod(file, name) {
     let found;
     function walk(node) { if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node.getText(tree); ts.forEachChild(node, walk); }
     walk(tree); assert.ok(found, `actual ${file}:${name}`);
-    return new Function('_', 'createChildSaveBatchPayload', 'resolveChildSaveBatchResult', `return ({${found}})[${JSON.stringify(name)}]`)(
-        { find: (list, predicate) => list.find(predicate) }, createChildSaveBatchPayload, resolveChildSaveBatchResult);
+    return new Function('_', 'createChildSaveBatchPayload', 'resolveChildSaveBatchResult', 'projectCredentialFormPayload', `return ({${found}})[${JSON.stringify(name)}]`)(
+        { find: (list, predicate) => list.find(predicate) }, createChildSaveBatchPayload, resolveChildSaveBatchResult, projectCredentialFormPayload);
 }
 function host() {
     const requests = [], tips = [], executions = [];
@@ -313,4 +314,14 @@ test('activity event OldForm and Param replace inherited main-record state with 
     c.CurrentDiyTableModel.DataLogBeforeClientV8 = "V8.Form.Title='changed'; V8.Activity.ParentRecordId='ignored'; V8.Trace([Object.keys(V8.OldForm),Object.keys(V8.Param).sort(),V8.Param.Activity.ParentRecordId,V8.Param.Form.Title]);";
     assert.equal((await runRecordActivityBefore(c, plan(c))).Code, 1);
     assert.deepEqual(executions, [[[], ['Activity', 'Form'], 'row-1', '']]);
+});
+
+test('真实主表保存使用真实凭据投影协作者，通用账号表单不回传服务器密码状态',async()=>{
+    const {c,requests}=savingHost();c.TableName='sys_user';c.DiyTableModel.Name='sys_user';
+    Object.assign(c.FormDiyTableModel,{PwdEncode:'readonly',PwdRevision:99,PwdChangeRequired:true});
+    for(const Name of ['PwdEncode','PwdRevision','PwdChangeRequired'])c.DiyFieldList.push({Name,Label:Name,Component:'Text'});
+    await c.FormSubmitFuncton({FormMode:'Edit',TableRowId:'row-1',SavedType:'Close'},()=>{});await tick();
+    assert.equal(requests.length,1);assert.equal(requests[0].param._FormData.Name,'new');
+    for(const key of ['PwdEncode','PwdRevision','PwdChangeRequired'])assert.equal(Object.hasOwn(requests[0].param._FormData,key),false);
+    assert.equal(c.FormDiyTableModel.PwdRevision,99,'仅投影最终网络副本，原表单和活动上下文仍保留原值');
 });

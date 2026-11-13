@@ -9,12 +9,13 @@ namespace Microi.net
         // 读取票据或修改 Phase/Active；大小写和分页模式不能绕过同一边界。
         private static void RejectHostStorageCollection(string table, bool prefix = false)
         {
-            const string reserved = "managed_storage_admission";
             var normalized = table?.Trim();
             if (string.IsNullOrEmpty(normalized)) return;
-            if (string.Equals(normalized, reserved, StringComparison.OrdinalIgnoreCase)
-                || prefix && reserved.StartsWith(normalized + "_", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("MongoDB 宿主协议存储不允许通过 V8 直接访问。");
+            // 遥测原始宿主数据也只能走主租户管理员原子，普通 V8/分页前缀不能旁路读取或改写。
+            foreach (var reserved in new[] { "managed_storage_admission", "framework_resource_latest", "framework_resource_history" })
+                if (string.Equals(normalized, reserved, StringComparison.OrdinalIgnoreCase)
+                    || prefix && reserved.StartsWith(normalized + "_", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("MongoDB 宿主协议存储不允许通过 V8 直接访问。");
         }
         private static void RejectHostStoragePage(JObject input)
         {

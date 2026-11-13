@@ -6,6 +6,7 @@ import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import type {MicroiClient} from './microi-client.js';
 import {registerPaymentChannelTools} from './payment-channel-tools.js';
+import {createMcpServer} from './server.js';
 
 test('payment metadata tool rejects secret input and returns a safe explicit projection',async()=>{
   const calls:Array<{key:string;data:Record<string,unknown>}>=[];
@@ -26,3 +27,60 @@ test('payment metadata tool rejects secret input and returns a safe explicit pro
     assert.notEqual(saved.isError,true);assert.equal(calls.length,before+1);assert.doesNotMatch(JSON.stringify(calls.at(-1)),/PrivateKey|ApiV3|Token/);
   }finally{await client.close();await server.close();}
 });
+
+for (const codexMode of [false, true]) {
+  test(`支付工具通过实际创建入口完成注册与安全调用（codexMode=${codexMode}）`, async () => {
+    const calls: Array<{key: string; data: Record<string, unknown>}> = [];
+    let failTransport = false;
+    const backend = {
+      executeEngine: async (key: string, data: Record<string, unknown>) => {
+        calls.push({key, data});
+        if (failTransport) throw new Error('fixture-sensitive-transport');
+        return {Code: 1, Data: {ChannelKey: 'wechat', Configured: false, Version: 0,
+          NewOrdersEnabled: false, MerchantPrivateKeyPem: 'fixture-sensitive-material'}};
+      },
+    } as unknown as MicroiClient;
+    // 使用真实 createMcpServer → 私密设置注册模块 → 支付工具链，避免只测孤立注册函数。
+    const server = createMcpServer(backend, {
+      osClient: 'nz', apiBaseUrl: 'https://payment.example.test', label: '支付注册集成夹具', codexMode,
+    });
+    const client = new Client({name: 'payment-registration-fixture', version: '1'});
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const call = (args: Record<string, unknown>) => client.callTool(codexMode
+      ? {name: 'microi_codex', arguments: {action: 'microi_manage_payment_channel', params: args}}
+      : {name: 'microi_manage_payment_channel', arguments: args}) as Promise<CallToolResult>;
+    try {
+      const tools = (await client.listTools()).tools;
+      if (codexMode) {
+        assert.deepEqual(tools.map(tool => tool.name), ['microi_codex']);
+        const catalog = await client.callTool({name: 'microi_codex', arguments: {
+          action: 'list_tools', params: {keyword: 'payment'},
+        }}) as CallToolResult;
+        const text = catalog.content.find(item => item.type === 'text');
+        assert.ok(text && text.type === 'text');
+        const listed = JSON.parse(text.text);
+        assert.equal(listed.tools.filter((tool: {name: string}) => tool.name === 'microi_manage_payment_channel').length, 1);
+      } else {
+        assert.equal(tools.filter(tool => tool.name === 'microi_manage_payment_channel').length, 1);
+        assert.ok(tools.some(tool => tool.name === 'microi_manage_server_private_secret'));
+      }
+      const inspected = await call({action: 'Inspect', channelKey: 'wechat'});
+      assert.notEqual(inspected.isError, true);
+      assert.deepEqual(calls, [{key: 'platform-payment-channel-metadata',
+        data: {Action: 'Inspect', Metadata: {ChannelKey: 'wechat'}}}]);
+      assert.doesNotMatch(JSON.stringify(inspected), /fixture-sensitive|MerchantPrivateKeyPem/);
+      const blocked = await call({action: 'Inspect', channelKey: 'wechat', expectedVersion: 0});
+      assert.equal(blocked.isError, true);
+      assert.equal(calls.length, 1);
+      failTransport = true;
+      const unavailable = await call({action: 'Inspect', channelKey: 'wechat'});
+      assert.equal(unavailable.isError, true);
+      assert.doesNotMatch(JSON.stringify(unavailable), /fixture-sensitive/);
+      assert.equal(calls.length, 2);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+}

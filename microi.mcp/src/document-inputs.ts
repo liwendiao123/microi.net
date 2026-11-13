@@ -63,6 +63,8 @@ export function prepareMcpOcrInput(input: {
   useTextlineOrientation?: boolean;
   textRecScoreThresh?: number;
   returnWordBox?: boolean;
+  rasterizePdf?: boolean;
+  pdfRotation?: 0 | 90 | 180 | 270;
 }): PreparedMcpOcrInput {
   const hasPath = Boolean(input.filePath?.trim());
   const hasBase64 = Boolean(input.fileByteBase64?.trim());
@@ -88,6 +90,18 @@ export function prepareMcpOcrInput(input: {
     bytes = decodeMcpOcrBase64(String(input.fileByteBase64));
   }
 
+  // 新模式仅显式开启；在审计/发送前拒绝互斥组合，服务端仍独立复核文件与租户预算。
+  if (input.rasterizePdf !== undefined && typeof input.rasterizePdf !== 'boolean') throw new Error('rasterizePdf 必须是布尔值。');
+  if (input.pdfRotation !== undefined && (input.rasterizePdf !== true || ![0, 90, 180, 270].includes(input.pdfRotation))) {
+    throw new Error('pdfRotation 仅用于 rasterizePdf=true，且只能为 0/90/180/270。');
+  }
+  if (input.rasterizePdf === true) {
+    if (bytes.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('rasterizePdf 仅适用于 PDF。');
+    if (input.useDocOrientationClassify === true || input.useDocUnwarping === true) {
+      throw new Error('PDF 分片须关闭自动旋转和展开，请使用 pdfRotation。');
+    }
+  }
+
   return {
     request: {
       FileByteBase64: bytes.toString('base64'),
@@ -97,6 +111,8 @@ export function prepareMcpOcrInput(input: {
       UseTextlineOrientation: input.useTextlineOrientation,
       TextRecScoreThresh: input.textRecScoreThresh,
       ReturnWordBox: input.returnWordBox,
+      ...(input.rasterizePdf !== undefined ? { RasterizePdf: input.rasterizePdf } : {}),
+      ...(input.pdfRotation !== undefined ? { PdfRotation: input.pdfRotation } : {}),
     },
     byteLength: bytes.length,
     sha256: crypto.createHash('sha256').update(bytes).digest('hex'),

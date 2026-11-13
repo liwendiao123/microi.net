@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Newtonsoft.Json.Linq;
 
 namespace Microi.net.Api;
 
@@ -39,6 +40,8 @@ public sealed class MemoryDiagnosticsMetrics
     public string HostMemorySource { get; set; } = "Unavailable";
     public string ContainerMemorySource { get; set; } = "Unavailable";
     public string Error { get; set; } = "";
+    public ProcessMemoryEnvironmentSnapshot? MemoryEnvironment { get; set; }
+    public JObject? HostProcesses { get; set; }
 
     public static MemoryDiagnosticsMetrics Read(string directory, MemoryDiagnosticsMetrics? previous)
     {
@@ -71,30 +74,15 @@ public sealed class MemoryDiagnosticsMetrics
                 / Math.Max(.1, (value.AtUtc - previous.AtUtc).TotalSeconds);
             if (OperatingSystem.IsLinux())
             {
-                var memory = KeyValues("/proc/meminfo", ':', 1024);
-                value.HostTotalBytes = memory.GetValueOrDefault("MemTotal"); value.HostAvailableBytes = memory.GetValueOrDefault("MemAvailable");
-                value.SwapTotalBytes = memory.GetValueOrDefault("SwapTotal"); value.SwapFreeBytes = memory.GetValueOrDefault("SwapFree");
+                var memory = ProcessMemoryEnvironment.Read();
+                value.MemoryEnvironment = memory;
+                value.HostTotalBytes = memory.HostTotalBytes; value.HostAvailableBytes = memory.HostAvailableBytes;
+                value.SwapTotalBytes = memory.SwapTotalBytes; value.SwapFreeBytes = memory.SwapFreeBytes;
                 value.HostMemorySource = "/proc/meminfo";
-                // Containerized cgroup namespaces normally expose the current group at
-                // the mount root. Host processes resolve their own membership as well.
-                var group = File.ReadLines("/proc/self/cgroup").FirstOrDefault(l => l.StartsWith("0::"))?.Substring(3).TrimStart('/');
-                var v2 = "/sys/fs/cgroup";
-                if (!File.Exists(Path.Combine(v2, "memory.current")) && group != null) v2 = Path.Combine(v2, group);
-                if (File.Exists(Path.Combine(v2, "memory.current")))
-                {
-                    value.ContainerMemorySource = "cgroup-v2";
-                    value.ContainerCurrentBytes = Number(Path.Combine(v2, "memory.current")); value.ContainerLimitBytes = Number(Path.Combine(v2, "memory.max"));
-                    var events = KeyValues(Path.Combine(v2, "memory.events"), ' ', 1);
-                    value.ContainerOomKillCount = events.GetValueOrDefault("oom_kill"); value.ContainerOomCount = events.GetValueOrDefault("oom");
-                }
-                else
-                {
-                    var v1 = "/sys/fs/cgroup/memory";
-                    var membership = File.ReadLines("/proc/self/cgroup").FirstOrDefault(l => l.Split(':')[1].Split(',').Contains("memory"))?.Split(':')[2].TrimStart('/');
-                    if (!File.Exists(Path.Combine(v1, "memory.usage_in_bytes")) && membership != null) v1 = Path.Combine(v1, membership);
-                    value.ContainerCurrentBytes = Number(Path.Combine(v1, "memory.usage_in_bytes")); value.ContainerLimitBytes = Number(Path.Combine(v1, "memory.limit_in_bytes"));
-                    if (value.ContainerCurrentBytes != null) value.ContainerMemorySource = "cgroup-v1";
-                }
+                var leaf = memory.Cgroups.FirstOrDefault(group => group.Depth == 0);
+                value.ContainerMemorySource = memory.CgroupSource;
+                value.ContainerCurrentBytes = leaf?.CurrentBytes; value.ContainerLimitBytes = leaf?.LimitBytes;
+                value.ContainerOomKillCount = leaf?.OomKillCount; value.ContainerOomCount = leaf?.OomCount;
             }
             else if (OperatingSystem.IsWindows())
             {
@@ -105,6 +93,9 @@ public sealed class MemoryDiagnosticsMetrics
                     value.HostMemorySource = "GlobalMemoryStatusEx";
                 }
             }
+            // 复用五秒后台采样的白名单前十；不在诊断线程另扫/proc，也不复制完整排行历史。
+            // 放入Current后自然进入有界历史和MySQL关键事故，不依赖额外日志卷字段。
+            value.HostProcesses = ProcessResourceSampler.GetMemoryEvidenceSnapshot();
             var full = Path.GetFullPath(directory);
             value.DiskAvailableBytes = DriveInfo.GetDrives().Where(d => full.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(d => d.Name.Length).FirstOrDefault()?.AvailableFreeSpace;
@@ -119,6 +110,8 @@ public sealed class MemoryDiagnosticsMetrics
         if (current.HostTotalBytes > 0 && current.HostAvailableBytes < Math.Min(2L << 30, current.HostTotalBytes.Value / 10)) result.Add("HostMemoryPressure");
         if (current.ContainerLimitBytes > 0 && current.ContainerLimitBytes < long.MaxValue / 2
             && current.ContainerCurrentBytes >= current.ContainerLimitBytes * .8) result.Add("ContainerMemoryPressure");
+        if (current.MemoryEnvironment?.Cgroups.Any(group => group.Depth > 0 && group.LimitBytes > 0
+            && group.CurrentBytes >= group.LimitBytes * .8) == true) result.Add("SharedCgroupMemoryPressure");
         if (tenSecondsAgo != null && current.RssBytes - tenSecondsAgo.RssBytes >= 256L * 1024 * 1024) result.Add("RapidRssGrowth");
         if (current.AllocationBytesPerSecond >= 128L * 1024 * 1024) result.Add("HighAllocationRate");
         // A sustained queue deserves an incident even when CPU and memory are normal.

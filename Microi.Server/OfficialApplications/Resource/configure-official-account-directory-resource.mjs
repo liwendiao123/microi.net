@@ -55,7 +55,12 @@ export function configureOfficialAccountDirectoryPackage(input, source, name) {
         model.DataSets.push(targetSet);
     }
     // 只更新包拥有的这一行，绝不清空既有角色树、部门树或租户自定义配置。
-    upsert(targetSet.Rows, dataset.Rows[0], row => row.Id);
+    // A newer left-tree projection owns descendant selection and its two V8 handlers.
+    // Replaying this older single-node seed must not overwrite that release.
+    const existingAccountTree = targetSet.Rows.find(row => row.Id === ACCOUNT_TREE_ID);
+    const incomingTree = dataset.Rows[0];
+    if (!existingAccountTree || !Object.hasOwn(existingAccountTree,'RightLoadDescendants') ||
+        Object.hasOwn(incomingTree,'RightLoadDescendants')) upsert(targetSet.Rows, incomingTree, row => row.Id);
     if (!targetSet.RowIds.includes(ACCOUNT_TREE_ID)) targetSet.RowIds.push(ACCOUNT_TREE_ID);
     for (const [count,key] of Object.entries({MenuCount:'SysMenus',TableCount:'DiyTables',FieldCount:'DiyFields',DDLCount:'DDLStatements',PhysicalColumnCount:'PhysicalColumns',DataSetCount:'DataSets'})) model.PackageInfo[count] = model[key].length;
     model.PackageInfo.DataRowCount = model.DataSets.reduce((sum,item) => sum + (item.Rows || []).length,0);

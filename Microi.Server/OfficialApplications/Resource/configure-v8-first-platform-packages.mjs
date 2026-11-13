@@ -7,11 +7,23 @@ import { normalizeOfficialPackageExecutionLimits } from './resource-sync-core.mj
 import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 import { configurePaymentMetadataPackage } from './configure-payment-channel-metadata-resource.mjs';
+import { readOfficialApiSource } from './official-api-source.mjs';
+import { validateOfficialLeftTreeOptionsPackage } from './configure-official-left-tree-resource.mjs';
+import { validateGeneratorStatusKeys } from './framework-status-generator-contract.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const baseRoot = path.join(root, '.resource-sync-base');
 const releaseTime = '2026-08-25 16:00:00';
-const localMediaRelease = officialPackageChangeLogDefinitions['app.microi.ai-engine.json'];
+// Historical two-table migration floor; latest CPU904/min903 is a separate reviewed standard-export release.
+// Never stamp the latest CPU release on an old bootstrap that has not imported its CPU schema.
+export const aiLocalMediaMigrationFloor = Object.freeze({
+  "version": "v9.0.3",
+  "serverMinVersion": "9.0.2",
+  "title": "本机媒体准入的可信宿主协议上下文",
+  "changeType": "Fix",
+  "content": "本机媒体任务最低后端9.0.2，后台Runner对固定准入Hook建立精确Managed宿主协议上下文，使StopHttp业务接口可由可信任务进入；继续独立校验任务归属、业务指纹与fence，不接受客户端伪造证明。保留两张协调表、唯一GPU队列、积分预留与原有AI功能；默认关闭，不包含客户配置、模型或执行数据。",
+  "releaseTime": "2026-11-12 07:26:32"
+});
 const sysConfigRelease = officialPackageChangeLogDefinitions['app.microi.sys-config.json'];
 export const aiLocalMediaTableNames = Object.freeze(['mci_ai_gpu_slot', 'mci_ai_local_media_receipt']);
 
@@ -178,16 +190,16 @@ export const packageDefinitions = Object.freeze([
   Object.freeze({
     file: 'app.microi.ai-engine.json',
     name: 'AI助手',
-    version: localMediaRelease.version,
-    serverMinVersion: localMediaRelease.serverMinVersion,
+    version: aiLocalMediaMigrationFloor.version,
+    serverMinVersion: aiLocalMediaMigrationFloor.serverMinVersion,
     bootstrapUrl: 'https://file.microi.net/itdos/microi-store/packages/01kggwkhpq6hw8axdaz4n94rq2/202608/app_microi_ai-engine-v6_3_4-efb7fcdf70c2f467.json',
     bootstrapSha256: 'efb7fcdf70c2f467ffd99b72581b15bcd8790ad977a3ba1f78b33cfd71069763',
     bootstrapSize: 732784,
-    history: `${localMediaRelease.releaseTime.slice(0, 10)} ${localMediaRelease.version} ${localMediaRelease.content}`,
-    changeLogTitle: localMediaRelease.title,
-    changeType: localMediaRelease.changeType,
-    changeLogContent: localMediaRelease.content,
-    releaseTime: localMediaRelease.releaseTime,
+    history: `${aiLocalMediaMigrationFloor.releaseTime.slice(0, 10)} ${aiLocalMediaMigrationFloor.version} ${aiLocalMediaMigrationFloor.content}`,
+    changeLogTitle: aiLocalMediaMigrationFloor.title,
+    changeType: aiLocalMediaMigrationFloor.changeType,
+    changeLogContent: aiLocalMediaMigrationFloor.content,
+    releaseTime: aiLocalMediaMigrationFloor.releaseTime,
     capabilities: [
       'ApiEngine:mci_ai_data_assistant@v1.1.8',
       'ApiEngine:platform-ai-account@v1.1.0',
@@ -231,6 +243,12 @@ export const packageDefinitions = Object.freeze([
       'Table:mci_background_task',
       'ServerField:sys_osclients.AiLocalMediaRuntime',
       'ApiEngine:platform-ai-runtime@v1.1.5',
+      'ApiEngine:platform-ai-runtime@v1.1.6',
+      'V8.AI.GetTimelineExportCapabilities',
+      'V8.AI.InspectTimelineSource',
+      'V8.AI.InspectPrivateAudioAsset',
+      'V8.AI.QueueTimelineExport',
+      'V8.AI.GetTimelineExportTask',
     ],
     exactEngineKeys: [
       'mci_ai_data_assistant',
@@ -260,7 +278,7 @@ export const packageDefinitions = Object.freeze([
         name: 'AI 非流式兼容运行时',
         source: 'platform-ai-runtime.js',
         id: '019d2a01-9d63-7f91-8c02-00000000000a',
-        version: 'v1.1.5',
+        version: 'v1.1.6',
         enableLog: 1,
         history: '2026-09-04 v1.1.1 意图识别改传受限附件摘要并隔离 JS 集合，同时将其它动作的空附件和空历史数组归一化为 null，避免 Jint 绑定 .NET List 时触发 IConvertible 异常。',
       },
@@ -601,6 +619,10 @@ export function configureAiRuntimeSchemas(packageModel) {
 }
 
 export function configureSysUserAiApiKey(packageModel) {
+  const priorLayoutRows=(packageModel.DiyFields||[]).filter(row=>String(row.TableName||'').toLowerCase()==='sys_user'&&String(row.Name||'').toLowerCase()==='aiapikey');
+  if(priorLayoutRows.length>1)throw new Error('Duplicate reviewed sys_user layout: AiApiKey');
+  const preservedLayout={};
+  for(const key of ['Sort','Tab'])if(priorLayoutRows.length&&Object.hasOwn(priorLayoutRows[0],key))preservedLayout[key]=priorLayoutRows[0][key];
   const table = (packageModel.DiyTables || [])
     .find(row => String(row.Name || '').toLowerCase() === 'sys_user');
   if (!table) throw new Error('app.microi.sys_user.json 缺少 sys_user 低代码表。');
@@ -645,12 +667,17 @@ export function configureSysUserAiApiKey(packageModel) {
     Readonly: 1, Encrypt: 0, Component: 'Text', Visible: 0, IsLockField: 1,
     Data: '[]', Sort: 1190, NotEmpty: 0, Label: 'AI API Key',
     Description: '由 AI助手可信后端签发和轮换；低代码表单只保留字段元数据，不显示或直接编辑。',
+    ...preservedLayout,
     Id: deterministicGuid('app.microi.sys_user:field:sys_user:AiApiKey'),
     CreateTime: releaseTime,
   });
 }
 
 export function configureSysUserHomeUsageStats(packageModel) {
+  const priorLayoutRows=(packageModel.DiyFields||[]).filter(row=>String(row.TableName||'').toLowerCase()==='sys_user'&&String(row.Name||'').toLowerCase()==='homeusagestats');
+  if(priorLayoutRows.length>1)throw new Error('Duplicate reviewed sys_user layout: HomeUsageStats');
+  const preservedLayout={};
+  for(const key of ['Sort','Tab'])if(priorLayoutRows.length&&Object.hasOwn(priorLayoutRows[0],key))preservedLayout[key]=priorLayoutRows[0][key];
   const table = (packageModel.DiyTables || [])
     .find(row => String(row.Name || '').toLowerCase() === 'sys_user');
   if (!table) throw new Error('app.microi.sys_user.json 缺少 sys_user 低代码表。');
@@ -695,6 +722,7 @@ export function configureSysUserHomeUsageStats(packageModel) {
     Readonly: 1, Encrypt: 0, Component: 'Textarea', Visible: 0, IsLockField: 1,
     Data: '[]', Sort: 1560, NotEmpty: 0, Label: '个人首页菜单访问聚合',
     Description: '仅由 platform-home-overview 写入当前账号的菜单 Id、总次数、最近时间及按日次数；不记录 URL 参数和业务数据。',
+    ...preservedLayout,
     Id: deterministicGuid('app.microi.sys_user:field:sys_user:HomeUsageStats'),
     CreateTime: releaseTime,
   });
@@ -931,6 +959,28 @@ export function configurePackageModel(packageModel, definition) {
   if (packageModel?.PackageInfo?.Name !== definition.name) {
     throw new Error(`${definition.file} 包名不正确。`);
   }
+  // 905入口必须先经显式发行/标准母版落地；这里仅保留已存在且逐字匹配官方合同的入口。
+  // 在任何包内容变更前拒绝版本、归属或开放策略漂移，不能静默删掉或用旧生成器重写。
+  const passwordKey = 'platform-first-password-change';
+  const preservedTreeOptionKeys = definition.file === 'app.microi.sys_user.json'
+    ? validateOfficialLeftTreeOptionsPackage(packageModel) : [];
+  const statusKeys = validateGeneratorStatusKeys(definition.file, packageModel);
+  let preserveFirstPasswordChange = false;
+  if (definition.file === 'app.microi.sys_user.json') {
+    const matches = (packageModel.SysApiEngines || []).filter(row =>
+      String(row.ApiEngineKey || '').toLowerCase() === passwordKey);
+    if (matches.length) {
+      const engine = matches[0], policy = packageModel.ResourcePolicies?.ApiEngines?.[passwordKey];
+      if (matches.length !== 1 || engine.ApiEngineKey !== passwordKey
+          || engine.Version !== 'v1.0.0' || engine.ApiV8Code !== readOfficialApiSource(passwordKey)
+          || policy?.Ownership !== 'Platform' || policy?.UpgradePolicy !== 'Managed'
+          || engine.ApiAddress !== '/apiengine/' + passwordKey || engine.AllowAnonymous !== 1
+          || engine.EnableLog !== 0 || engine.StopHttp !== 0 || engine.IsEnable !== 1 || engine.IsDeleted !== 0) {
+        throw new Error('Platform905FirstPasswordResourceDrift: 须审核官方版本/正文/归属和安全策略，禁止自动回退或删除。');
+      }
+      preserveFirstPasswordChange = true;
+    }
+  }
   // Existing published packages may append independent reference-table fields after
   // generated fields. Regeneration must retain that order, not create false content
   // drift by moving every regenerated field to the end. Align by natural identity.
@@ -943,7 +993,8 @@ export function configurePackageModel(packageModel, definition) {
   const columnKey = row => `${String(row.TABLE_NAME || '').toLowerCase()}:${String(row.COLUMN_NAME || '').toLowerCase()}`;
   const columnOrder = new Map((packageModel.PhysicalColumns || []).map((row, index) => [columnKey(row), index]));
   const removals = new Set(definition.removeEngines || []);
-  const exactEngineKeys = new Set(definition.exactEngineKeys || []);
+  const exactEngineKeys = new Set([...(definition.exactEngineKeys || []),
+      ...(preserveFirstPasswordChange ? [passwordKey] : []), ...preservedTreeOptionKeys]);
   packageModel.SysApiEngines = (packageModel.SysApiEngines || [])
     .filter(engine => {
       const key = String(engine.ApiEngineKey || '');
@@ -1009,7 +1060,8 @@ export function configurePackageModel(packageModel, definition) {
   info.ApiEngineCount = packageModel.SysApiEngines.length;
   const capabilityName = value => String(value || '').split('@')[0];
   const replacedCapabilityNames = new Set(definition.capabilities.map(capabilityName));
-  info.RequiredPlatformCapabilities = Array.from(new Set([
+  const previousCapabilities=Array.isArray(info.RequiredPlatformCapabilities)?info.RequiredPlatformCapabilities:[];
+  const configuredCapabilities = Array.from(new Set([
     ...(Array.isArray(info.RequiredPlatformCapabilities)
       ? info.RequiredPlatformCapabilities.filter(
         capability => !replacedCapabilityNames.has(capabilityName(capability)),
@@ -1017,6 +1069,11 @@ export function configurePackageModel(packageModel, definition) {
       : []),
     ...definition.capabilities,
   ]));
+  // The same exact set has identical capability semantics; retain the authenticated mother's stable array order.
+  info.RequiredPlatformCapabilities = previousCapabilities.length===configuredCapabilities.length
+    && new Set(previousCapabilities).size===previousCapabilities.length
+    && previousCapabilities.every(capability=>configuredCapabilities.includes(capability))
+    ? [...previousCapabilities] : configuredCapabilities;
   info.ChangeHistory = prependOnce(info.ChangeHistory, definition.history);
   if (!preserveNewerRelease) info.ChangeLog = {
     Version: definition.version,
@@ -1031,7 +1088,8 @@ export function configurePackageModel(packageModel, definition) {
   // agree after the existing newline/trailing-whitespace normalization.
   for (const engine of packageModel.SysApiEngines || []) {
     const previous = engineSourceBytes.get(engine.ApiEngineKey);
-    if (typeof previous === 'string' && normalizeSource(previous) === normalizeSource(engine.ApiV8Code)) {
+    if (statusKeys.includes(engine.ApiEngineKey) ||
+        typeof previous === 'string' && normalizeSource(previous) === normalizeSource(engine.ApiV8Code)) {
       engine.ApiV8Code = previous;
     }
   }

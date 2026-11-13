@@ -81,6 +81,18 @@ test('changed canonical source rejects recovery before creating dist', async t =
   await assert.rejects(access(path.join(f.source, 'dist')), { code: 'ENOENT' });
 });
 
+test('standard MCP local publish state never changes canonical source or recovered runtime identity', async t => {
+  const f=await fixture(t);
+  const local=path.join(f.source,'.microi-micro-app-sync.json');
+  await writeFile(local,JSON.stringify({lastSyncedAt:'first',currentVersion:1}));
+  const first=await preparePlatformServiceDist(f.root);assert.equal(first.status,'RestoredEmbedded');
+  await writeFile(local,JSON.stringify({lastSyncedAt:'second',currentVersion:99}));
+  const next=await preparePlatformServiceDist(f.root);assert.equal(next.status,'VerifiedExisting');
+  assert.equal(next.sourceHash,first.sourceHash);assert.equal(next.runtimeHash,first.runtimeHash);
+  await writeFile(path.join(f.source,'actual-source.js'),'changed');
+  await assert.rejects(preparePlatformServiceDist(f.root),/source mismatch/);
+});
+
 test('all four packages are checked before any recovery writes', async t => {
   const f = await fixture(t);
   f.bundle.BuildAssets[0].FileByteBase64 = Buffer.from('corrupted').toString('base64');

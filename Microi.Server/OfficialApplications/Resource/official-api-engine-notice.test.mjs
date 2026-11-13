@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { normalizeOfficialApiEnginePolicies } from './official-api-engine-notice.mjs';
+import { validateGeneratorStatusKeys } from './framework-status-generator-contract.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const packageNames = [
@@ -46,6 +47,7 @@ test('upload Hook example remains outside generated ownership notice and survive
 test('all official application ApiEngines declare policy and carry an overwrite notice', () => {
   for (const packageName of packageNames) {
     const packageModel = readPackage(packageName);
+    const immutableStatusKeys = validateGeneratorStatusKeys(packageName, packageModel);
     const policies = packageModel.ResourcePolicies?.ApiEngines || {};
     for (const engine of packageModel.SysApiEngines || []) {
       const policy = policies[engine.ApiEngineKey];
@@ -59,10 +61,13 @@ test('all official application ApiEngines declare policy and carry an overwrite 
       const source = String(engine.ApiV8Code || '');
       if (policy.UpgradePolicy === 'CreateIfMissing') {
         assert.match(source, /^\/\* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1/);
-        assert.match(source, /官方升级不会覆盖/);
+        assert.match(source, /官方升级不会覆盖|升级不可覆盖已有同Key（含显式空正文）/);
       } else {
         assert.match(source, /^\/\* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1/);
-        assert.match(source, /禁止直接承载个性化代码/);
+        if (immutableStatusKeys.includes(engine.ApiEngineKey)) {
+          assert.ok(source.includes('租户扩展只改独立 CreateIfMissing Hook') ||
+            source.startsWith('/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1 | 系统设置 | platform-framework-status-live */'));
+        } else assert.match(source, /禁止直接承载个性化代码/);
         assert.match(source, new RegExp(String(packageModel.PackageInfo.Name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
       }
     }

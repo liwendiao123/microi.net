@@ -133,11 +133,11 @@ test("SaaS engine delivers role and department management as low-code tree-table
   ));
   assert.equal(
     packageModel.DiyFields.filter((item) => item.TableId === leftRightTable.Id).length,
-    38,
+    39,
   );
   assert.equal(
-    packageModel.PhysicalColumns.filter((item) => item.TABLE_NAME === "diy_LeftJoinRightView").length,
-    38,
+    packageModel.PhysicalColumns.filter((item) => item.TABLE_NAME.toLowerCase() === "diy_leftjoinrightview").length,
+    39,
   );
   assert.deepEqual(new Set(dataSet.RowIds), new Set([
     "01M0CZAY7TSGSTC2RK6CVQTM17",
@@ -157,7 +157,7 @@ test("SaaS engine delivers role and department management as low-code tree-table
   const V8 = { Form: { Id: "fixture-dept" } };
   new Function("V8", accountTree.ShujieDDJSJ)(V8);
   assert.deepEqual(V8.Result.PropsWhere, [
-    { Name: "DeptId", Type: "=", Value: "fixture-dept", GroupStart: true },
+    { Name: "DeptId", Type: "In", Value: '["fixture-dept"]', GroupStart: true },
     { AndOr: "OR", Name: "DeptIds", Type: "Like", Value: '"fixture-dept"', GroupEnd: true },
   ], "执行实际节点V8后主部门与兼职部门须为分组OR，不是裸Id文字或放宽全部行");
   assert.ok(dataSet.Rows.some(

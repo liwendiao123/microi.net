@@ -1,0 +1,83 @@
+{
+  "Protocol": "Platform905OfficialLeftTreeIncrementalPlan/1",
+  "Executable": false,
+  "Writes": 0,
+  "WhyNotExecutable": "Official complete metadata/fields and full record fresh-CAS, owner package highest version, compiler installation and role acceptance still required.",
+  "ReadonlyConfigsSha256": "fb342626941f56a521f89a913444fe0ca174d26b4069f9424f69ac89b7330381",
+  "NewField": {
+    "Table": "diy_LeftJoinRightView",
+    "Name": "RightLoadDescendants",
+    "Label": "右侧加载子级数据",
+    "Type": "int",
+    "Component": "Switch",
+    "DefaultValue": "0",
+    "Description": "默认只显示当前节点；开启后包含当前账号在左树菜单中可读的后代，右表仍取原角色/租户数据权限交集。"
+  },
+  "NewManaged": {
+    "Key": "platform-left-tree-scope",
+    "IsAnonymous": false,
+    "StopHttp": false,
+    "EnableLog": false,
+    "Source": "managed/platform-left-tree-scope.js"
+  },
+  "ExactRecordChanges": [
+    {
+      "Id": "01M6Q977R5PJZCCZPN8499P8MN",
+      "ExactRightMenuId": "33441a33-de79-4e8a-ae65-b96175e1d334",
+      "ExpectedValuesFromReadonlyEvidence": {
+        "ChushiHDM": "var f=V8.Form||{},w=[['State','=',1]];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});",
+        "RightLoadDescendants": {
+          "ExpectedMissingOrNull": true,
+          "RequireFreshFullDefinition": true
+        },
+        "ShujieDDJSJ": "var id = String(V8.Form.Id || '');\nV8.Result = { PropsWhere: [\n  { Name: 'DeptId', Type: '=', Value: id, GroupStart: true },\n  { AndOr: 'OR', Name: 'DeptIds', Type: 'Like', Value: '\"' + id + '\"', GroupEnd: true }\n] };"
+      },
+      "Set": {
+        "ChushiHDM": "var f=V8.Form||{},w=[['State','=',1]];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_OrderBy:'Sort',_OrderByType:'ASC',_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});",
+        "RightLoadDescendants": 1,
+        "ShujieDDJSJ": "var scope = V8.TreeScope;\nvar ids = scope ? scope.Values : [String(V8.Form.Id || '')];\nif (!Array.isArray(ids) || !ids.length || ids.some(function (id) { return typeof id !== 'string' || !id; }))\n    throw new Error('组织树范围不完整，请刷新后重试。');\nV8.Result = { TreeScopeApplied: !!scope, PropsWhere: [\n    { Name: 'DeptId', Type: 'In', Value: JSON.stringify(ids), GroupStart: true }\n].concat(ids.map(function (id, index) { return {\n    AndOr: 'OR', Name: 'DeptIds', Type: 'Like', Value: JSON.stringify(id), GroupEnd: index === ids.length - 1\n}; })) };\n"
+      }
+    },
+    {
+      "Id": "01M0CZAYK3JW93QY0ZY3WD860G",
+      "ExactRightMenuId": "03ef7890-35a8-4428-86ba-0622a0f1c0a3",
+      "ExpectedValuesFromReadonlyEvidence": {
+        "ChushiHDM": "var f=V8.Form||{},w=[];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});"
+      },
+      "Set": {
+        "ChushiHDM": "var f=V8.Form||{},w=[];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_OrderBy:'Sort',_OrderByType:'ASC',_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});"
+      }
+    },
+    {
+      "Id": "01M0CZAY7TSGSTC2RK6CVQTM17",
+      "ExactRightMenuId": "03e8ad12-e43f-49d0-81f9-6a4ee118b555",
+      "ExpectedValuesFromReadonlyEvidence": {
+        "ChushiHDM": "var f=V8.Form||{},w=[['State','=',1]];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});",
+        "RightLoadDescendants": {
+          "ExpectedMissingOrNull": true,
+          "RequireFreshFullDefinition": true
+        },
+        "ShujieDDJSJ": ""
+      },
+      "Set": {
+        "ChushiHDM": "var f=V8.Form||{},w=[['State','=',1]];if(f.inputText)w.push(['Name','Like',f.inputText]);V8.Result=await V8.FormEngine.GetTableTree('sys_dept',{_Where:w,_OrderBy:'Sort',_OrderByType:'ASC',_PageIndex:+f._PageIndex||1,_PageSize:+f._PageSize||20});",
+        "RightLoadDescendants": 1,
+        "ShujieDDJSJ": "var scope = V8.TreeScope;\nvar ids = scope ? scope.Values : [String(V8.Form.Id || '')];\nif (!Array.isArray(ids) || !ids.length || ids.some(function (id) { return typeof id !== 'string' || !id; }))\n    throw new Error('组织树范围不完整，请刷新后重试。');\nV8.Result = { TreeScopeApplied: !!scope, PropsWhere: ids.map(function (id, index) { return {\n    Name: 'DeptIds', Type: 'Like', Value: JSON.stringify(id), AndOr: index === 0 ? 'AND' : 'OR',\n    GroupStart: index === 0, GroupEnd: index === ids.length - 1\n}; }) };\n"
+      }
+    }
+  ],
+  "OtherConfigs": "Preserve byte-for-byte; absence/NULL/0 keeps legacy single-node path.",
+  "Forbidden": [
+    "No user/role/data-permission grants",
+    "No department sort-value rewrite",
+    "No custom tenant init/node event overwrite",
+    "No hand-assembled official package JSON"
+  ],
+  "InstallationOrder": [
+    "905 backend + PC first",
+    "Append field/Managed through authoritative owner package and standard export",
+    "CAS only official sys_user/sys_role enabled rows and 3 department Sort init codes",
+    "Refresh official package owners by stable resource keys",
+    "Per-role HTTP and desktop/mobile verification"
+  ]
+}

@@ -18,12 +18,14 @@ test('相同偏好不重复写库或刷新身份',()=>{
 });
 test('系统账号与基础空库均携带官方四字段、真实物理列和DDL，接口仍唯一归系统账号',()=>{
     const names=['SidebarWidth','RoleTreeWidth','SidebarCollapsed','RoleTreeCollapsed'];
+    // 2026-11-12 正式 sys_user 四 Tab/八分组布局；值来自已审官方元数据，不再恢复历史5980序列。
+    const approvedSort={SidebarWidth:7400,RoleTreeWidth:7600,SidebarCollapsed:7500,RoleTreeCollapsed:7700};
     for(const name of ['sys_user','saas-engine']) {
         const pkg=JSON.parse(readFileSync(new URL(`./app.microi.${name}.json`,import.meta.url),'utf8'));
         const table=pkg.DiyTables.find(item=>String(item.Name).toLowerCase()==='sys_user');
         for(const fieldName of names) {
             const fields=pkg.DiyFields.filter(field=>field.TableId===table.Id&&field.Name===fieldName);assert.equal(fields.length,1);
-            assert.equal(fields[0].Sort,5980+names.indexOf(fieldName));assert.equal(fields[0].Tab,'01KGFAYTX109WCP98XJZP395VY');assert.equal(fields[0].FormWidth,null);
+            assert.equal(fields[0].Sort,approvedSort[fieldName]);assert.equal(fields[0].Tab,'01KGFAYTX109WCP98XJZP395VY');assert.equal(fields[0].FormWidth,null);
             const column=pkg.PhysicalColumns.find(column=>column.TABLE_NAME.toLowerCase()==='sys_user'&&column.COLUMN_NAME===fieldName);
             assert.equal(column.IS_NULLABLE,'YES');assert.equal(column.COLUMN_DEFAULT,null);
             assert.ok(pkg.DDLStatements.find(item=>item.TableName.toLowerCase()==='sys_user').DDL.includes('`'+fieldName+'` int(11) NULL'));

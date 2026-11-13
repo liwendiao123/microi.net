@@ -70,7 +70,29 @@ Redis、MongoDB 按 Docker 实时回读的 `microi` IPv4 写 `extra_hosts` 兜�
 
 小规格宿主部署翻译与 OCR 时必须实际执行推理并同时检查 SSH/API 响应、线程数和可用内存。LibreTranslate 1.9.6 的容器入口使用 `LT_THREADS` 作为 Gunicorn worker 数，`LT_WORKERS` 不生效；使用 `LT_THREADS=1`、`ARGOS_INTER_THREADS=1`、`ARGOS_INTRA_THREADS=1` 并约束 OMP/OpenBLAS/MKL/NumExpr 原生线程。OCR 同样约束原生数学库线程。容器 Running、模型列表和健康 GET 不能代替首次真实推理验收；这些是附加服务配置，不进入吾码 API 十项启动环境变量。
 
-一键新安装在 Docker 可用后、每个模型启动前检查真实内存：物理低于 7680MiB 或可用低于 2048MiB 时，本次安装固定停用 OCR/LibreTranslate，精确停止已有同名安装容器并将 restart 设为 no，回读必须为 stopped；不删除模型或数据库。唯一活动主租户在核心升级完成后设置 OcrEnabled=0、TranslateProvider=None，保留 URL/Key，写后回读成功才刷新 API。空 Provider 会根据保留 URL 自动回退，不代表禁用。内存充足时模型分别限制 1024/768MiB RAM、1536/1280MiB RAM+Swap、0.75CPU，并保留单线程。小规格新建 MySQL buffer pool 上限 384MiB；无 Swap 时在文件系统、磁盘及备份前提满足后尝试 2GiB Swap，不能覆盖既存文件，也不能将 Swap 计入模型物理内存准入。内存保护已触发时禁止继续做 OCR/翻译真实推理验收；改为验收停止状态、租户开关与核心登录，待资源调整后单独启用和实测。
+一键新装从实际 MemTotal 规划整套预算：宿主预留 max(12.5%, 低于8GiB为1GiB/其余2GiB)，
+其余为受管父池；API/主数据库/Redis/MongoDB/MinIO/Web 与获准模型均有单项内存硬帽并进入同一父池。
+核心各帽之和超过父池时先失败；父池CPU合计为逻辑核95%，RAM+Swap帽等于RAM帽。
+Redis maxmemory至多自身帽一半，Mongo显式WT cache；MySQL pool约自身帽40%，查询预留约25%，
+其余扣固定开销后估计连接容量。外部数据库/MinIO、Panel和其它客户进程必须另计，不得重复预算。
+
+新建managed MySQL的白名单OsClientDbConn按服务端连接数分配客户端池：先预留max(4,ceil(max_connections/5))，
+其余按业务/Quartz两池均分且每池至多100、Min Pool Size=0。主租户相同参数读写共池，
+Quartz默认寿命120秒、ORM300秒会形成独立池；多个节点/独立读库不在单API默认范围内，须重新合计。
+公式不放大server max_connections，不重写external或repair旧客户连接串，也不证明重SQL并发峰值通过。
+
+OCR默认2048MiB、翻译1024MiB，各0.75CPU/单线程；翻译初始化临时容器同样有帽。
+完整核心与已选模型总帽须放得下，物理≥7680MiB且可用≥max(2048MiB,已选模型预算)才启动。
+默认16GiB全同机通常跳过两个模型，不能通过压低热峰所需帽宣称全套正常。
+启动后回读父级、每容器内存与含Swap帽；配置解析通过不代表运行可用。
+
+已有安装先只读审计并退出，不能为了新默认预算自动停模型、重建容器或覆盖客户自定义。
+`bash install-microi.sh --resource-audit`只读名称、Memory/MemorySwap/CgroupParent/OOMKilled，
+不读取Env/秘密；Memory=0或缺父级明确告警。需备份、观察真实峰值并在维护窗口调整旧编排。
+新装容量降级时唯一活动主租户在完整升级完成后设OcrEnabled=0、TranslateProvider=None，保留URL/Key，
+写后回读成功才刷新API。物理不足时不得进行OCR/翻译推理验收；小规格新建MySQL pool仍至多384MiB。
+应急2GiB Swap仅在既有文件、文件系统、磁盘与备份保护条件满足时准备，不计模型准入，也不扩大父池。
+
 
 执行前：
 

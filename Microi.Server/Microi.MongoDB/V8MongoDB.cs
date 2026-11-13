@@ -487,6 +487,7 @@ namespace Microi.net
                     foreach (var param in group)
                     {
                         var model = MapperHelper.Map<SysLogParam, SysLog>(param);
+                        RedactSysLogForPersistence(model);
                         model.Id = param.EventId;
                         model.EventId = param.EventId;
                         model.CreateTime = param.OccurredAt.GetValueOrDefault();
@@ -520,6 +521,18 @@ namespace Microi.net
             {
                 return new DosResult(0, null, ex.Message);
             }
+        }
+
+        /// <summary>直接批量写/无Web队列也必须脱敏；只修改新映射的日志，不更改执行中的调用者参数。</summary>
+        private static void RedactSysLogForPersistence(SysLog model)
+        {
+            if (model == null) return;
+            model.Api = OperationalLogStorage.SanitizeContent(model.Api, 1024);
+            model.Param = OperationalLogStorage.SanitizeContent(model.Param, 8192);
+            model.Remark = OperationalLogStorage.SanitizeContent(model.Remark, 2048);
+            model.Title = OperationalLogStorage.SanitizeContent(model.Title, 2048);
+            model.Content = OperationalLogStorage.SanitizeContent(model.Content, 16384);
+            model.OtherInfo = OperationalLogStorage.SanitizeContent(model.OtherInfo, 8192);
         }
 
         /// <summary>

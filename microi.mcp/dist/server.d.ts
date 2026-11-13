@@ -201,6 +201,7 @@ export declare function validateApplicationAssetV3FinalizeEvidence(result: ApiRe
     appIdOrKey: string;
     versionNo: string;
     publishMode: 'stage' | 'finalize';
+    verificationOnly?: boolean;
     entryPath: string;
     encodedEntryPath: string;
     assetCount?: number;

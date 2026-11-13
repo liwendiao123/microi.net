@@ -121,6 +121,7 @@ public class FormEngineTenantBoundaryTests
     [InlineData("wx_mp")]
     [InlineData("mci_database_backup")]
     [InlineData("mci_background_task")]
+    [InlineData("mci_ai_timeline_receipt")]
     [InlineData("mci_file_remote_connection")]
     [InlineData("mci_redis_connection")]
     [InlineData("mci_license_server")]
@@ -309,7 +310,7 @@ public class FormEngineTenantBoundaryTests
             "mci_user_access_key", "mci_security_access_log", "mci_security_attack_event", "mci_security_ip_block", "mci_runtime_incident", "mci_runtime_installation", "mci_app_stream_gate_transition", "mci_file_offload_state",
             "mci_spider_account", "mci_spider_profile", "mci_spider_rule",
             "mci_ai_app", "mci_ai_app_file", "mci_ai_app_version", "mci_ai_data_domain", "mci_ai_role_policy",
-            "mci_ai_gpu_slot", "mci_ai_local_media_receipt"
+            "mci_ai_gpu_slot", "mci_ai_local_media_receipt", "mci_ai_timeline_receipt", "mci_ai_videoflow_model_receipt", "mci_ai_videoflow_file_receipt"
         };
         Assert.Equal(expected.OrderBy(name => name, StringComparer.OrdinalIgnoreCase),
             PlatformResourceSecurity.PlatformTableNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
@@ -336,6 +337,32 @@ public class FormEngineTenantBoundaryTests
         foreach (var permission in new[] { "Read", "Add", "Edit", "Del" })
             Assert.False(PlatformResourceSecurity.CanGrantDirectTablePermission(
                 tableName, permission, DiyCommon.MaxRoleLevel - 1));
+    }
+
+    [Theory]
+    [InlineData("Read")]
+    [InlineData("List")]
+    [InlineData("Add")]
+    [InlineData("Edit")]
+    [InlineData("Delete")]
+    public async Task CpuTimelineReceipt_RejectsOrdinaryDirectGrantsAndAnonymousClient(string operation)
+    {
+        const string tableId = "native-timeline-receipt-table";
+        var snapshot = NewActiveAuthorizationSnapshot(new FormEngineAuthorizationMenuSnapshot { Id = "unused-menu", DiyTableId = tableId });
+        snapshot.Menus.Clear();
+        snapshot.RoleLimits = new List<SysRoleLimit> { new() { Type = "Table", FkId = tableId, Permission = "[\"Read\",\"Add\",\"Edit\",\"Del\"]" } };
+        DiyTableRowParam Request(bool anonymous = false) => new()
+        {
+            _InvokeType = "Client", _IsAnonymous = anonymous, _CurrentUser = new JObject { ["Id"] = "user-a", ["Level"] = 0 },
+            _AuthorizationSnapshot = snapshot
+        };
+        var engine = new FormEngine();
+        // Control proves this real active fixture has effective ordinary table grants.
+        Assert.True(await InvokeClientAuthorization(engine, Request(), new JObject { ["Id"] = tableId, ["Name"] = "ordinary_timeline_fixture" }, operation));
+        var receipt = new JObject { ["Id"] = tableId, ["Name"] = "mci_ai_timeline_receipt" };
+        Assert.False(await InvokeClientAuthorization(engine, Request(), receipt, operation));
+        Assert.False(await InvokeClientAuthorization(engine, Request(true), receipt, operation));
+        Assert.False(PlatformResourceSecurity.CanGrantDirectTablePermission("mci_ai_timeline_receipt", operation == "Delete" ? "Del" : operation == "List" ? "Read" : operation, 0));
     }
 
     [Fact]

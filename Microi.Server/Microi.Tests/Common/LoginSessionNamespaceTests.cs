@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;
 using System.Security.Claims;
 using Microi.net;
+using Microi.Tests.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -17,6 +18,7 @@ public sealed class LoginSessionNamespaceTests
         const string tenant = "coexist-test";
         const string userId = "same-user";
         const string legacyKey = "Microi:coexist-test:LoginTokenSysUser:same-user";
+        using var primary = new LegacySessionCredentialFixture(tenant, userId);
         var newKey = SysUserLogic.BuildLoginProjectionCacheKey(tenant, userId);
         Assert.NotEqual(legacyKey, newKey);
         var cache = DispatchProxy.Create<IMicroiCache, MemoryCache>();

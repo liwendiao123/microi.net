@@ -125,6 +125,10 @@ namespace Microi.net
         private const string ManagedPlatformRuntimeNoticeMarker = "/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1";
         private const string TenantPlatformRuntimeNoticeMarker = "/* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1";
         private const string DefaultPlatformRuntimeHookBody = "return { Code : 1 };";
+        private const string DefaultFrameworkStatusHookBody =
+            "if(!V8.CurrentUser||!V8.CurrentUser.Id)return {Code:1001,Msg:'请先登录'};\n"
+            + "if(String(V8.Param&&V8.Param.Stage)==='Catalog')return {Code:1,Data:{Providers:[]}};\n"
+            + "return {Code:0,Msg:'不支持的状态扩展阶段'};";
         private static readonly string[] ManagedPlatformRuntimeEngineKeys =
         {
             "platform-os-client-by-domain",
@@ -758,8 +762,9 @@ namespace Microi.net
                     && string.Equals(policy?["Ownership"]?.ToString(), "Tenant", StringComparison.Ordinal)
                     && code.TrimStart().StartsWith(TenantPlatformRuntimeNoticeMarker, StringComparison.Ordinal)
                     && string.Equals(
-                        StripLeadingBlockComments(code),
-                        DefaultPlatformRuntimeHookBody,
+                        StripLeadingBlockComments(code).Replace("\r\n", "\n"),
+                        string.Equals(key, "platform-framework-status-custom-hook", StringComparison.Ordinal)
+                            ? DefaultFrameworkStatusHookBody : DefaultPlatformRuntimeHookBody,
                         StringComparison.Ordinal);
             }
 
@@ -894,7 +899,7 @@ namespace Microi.net
                 }
 
                 // 新增接口可以超过最低清单，但仍必须逐项声明唯一官方所有权并带
-                // 醒目恢复提示。除固定租户 Hook 外，任何额外 CreateIfMissing 或
+                // 醒目恢复提示。除逐项审核的固定租户 Hook 外，任何额外 CreateIfMissing 或
                 // 未声明策略的接口都会在这里失败关闭，不能借“向前兼容”绕过审计。
                 foreach (var pair in byKey)
                 {
@@ -903,7 +908,10 @@ namespace Microi.net
                         tenantHookKey,
                         StringComparison.Ordinal)
                         || (string.Equals(resourceName, SysConfigPackageResourceName, StringComparison.Ordinal)
-                            && string.Equals(pair.Key, "platform-hdfs-upload-hook", StringComparison.Ordinal));
+                            && (string.Equals(pair.Key, "platform-hdfs-upload-hook", StringComparison.Ordinal)
+                                || string.Equals(pair.Key, "platform-framework-status-custom-hook", StringComparison.Ordinal)))
+                        || (string.Equals(resourceName, SysUserPackageResourceName, StringComparison.Ordinal)
+                            && string.Equals(pair.Key, "platform-account-directory-tree-hook", StringComparison.Ordinal));
                     if (!HasExpectedOfficialEnginePolicy(package, pair.Value, isTenantHook))
                     {
                         return false;
@@ -1001,6 +1009,20 @@ namespace Microi.net
 
             if (string.Equals(resourceName, SysUserPackageResourceName, StringComparison.Ordinal))
             {
+                // 已发行的目录呈现扩展必须成对交付；不能把任意租户Hook视为兼容扩展。
+                const string directoryCoreKey = "platform-account-directory-tree-options";
+                const string directoryHookKey = "platform-account-directory-tree-hook";
+                if (byKey.ContainsKey(directoryCoreKey) || byKey.ContainsKey(directoryHookKey))
+                {
+                    if (!byKey.TryGetValue(directoryCoreKey, out var directoryCore)
+                        || !byKey.TryGetValue(directoryHookKey, out var directoryHook)
+                        || directoryCore.Value<int?>("StopHttp") != 0
+                        || directoryCore.Value<int?>("AllowAnonymous") != 0
+                        || directoryHook.Value<int?>("AllowAnonymous") != 0
+                        || directoryCore.Value<string>("ApiAddress") != "/apiengine/" + directoryCoreKey
+                        || !(directoryCore.Value<string>("ApiV8Code") ?? string.Empty)
+                            .Contains("V8.ApiEngine.Run('platform-account-directory-tree-hook'")) return false;
+                }
                 var adminEngine = byKey["platform-sys-user-admin"];
                 var adminCode = adminEngine.Value<string>("ApiV8Code") ?? string.Empty;
                 var adminVersionText = (adminEngine.Value<string>("Version") ?? string.Empty)
@@ -1049,6 +1071,26 @@ namespace Microi.net
                         Regex.IsMatch(value?.ToString() ?? string.Empty, "PaymentChannelMetadata|NativePaymentGateway"));
                 var allowedKeys = new HashSet<string>(new[] { "platform-tenant-system-settings", "platform-system-settings-custom-hook",
                     "platform-hdfs-upload", "platform-hdfs-upload-hook" }, StringComparer.Ordinal);
+                var frameworkKeys = new[] { "platform-framework-status", "platform-framework-status-live", "platform-framework-status-custom-hook" };
+                if (frameworkKeys.Any(byKey.ContainsKey))
+                {
+                    if (frameworkKeys.Any(key => !byKey.ContainsKey(key))) return false;
+                    foreach (var key in frameworkKeys)
+                    {
+                        allowedKeys.Add(key);
+                        var engine = byKey[key];
+                        if (engine.Value<int?>("AllowAnonymous") != 0
+                            || engine.Value<string>("ApiAddress") != "/apiengine/" + key
+                            || engine.Value<int?>("StopHttp") != (key == "platform-framework-status-custom-hook" ? 1 : 0)) return false;
+                    }
+                    var frameworkCode = byKey["platform-framework-status"].Value<string>("ApiV8Code") ?? string.Empty;
+                    var liveCode = byKey["platform-framework-status-live"].Value<string>("ApiV8Code") ?? string.Empty;
+                    if (byKey["platform-framework-status"].Value<string>("ResponseType") != "JSON"
+                        || byKey["platform-framework-status-live"].Value<string>("ResponseType") != "SignalR"
+                        || !frameworkCode.Contains("V8.Method.ManageFrameworkStatus")
+                        || !frameworkCode.Contains("platform-framework-status-custom-hook")
+                        || !liveCode.Contains("V8.Method.RequireApiEngineSocketContext()")) return false;
+                }
                 if (declaresPayment)
                 {
                     allowedKeys.Add(paymentKey);

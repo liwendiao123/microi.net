@@ -1,3 +1,4 @@
+import {createBoxMotion} from './box-motion.js';
 // 视频与推理解耦。这里不暂停/seek 主视频、不创建第二个播放器，不在浏览器运行模型。
 const abortError=()=>new DOMException('实时识别已撤销','AbortError');
 const hex=(v,n)=>typeof v==='string'&&new RegExp(`^[a-f0-9]{${n}}$`).test(v);
@@ -71,20 +72,24 @@ export function validateRealtimeFrame(packet,binding){
 // 固定内部显示预算不接受请求配置；外推仍最多650ms，不能据此保证长任务停顿或覆盖率。
 const REALTIME_SOURCE_DISPLAY_SECONDS=.95,REALTIME_RECEIVE_DISPLAY_MS=750;
 // 最新检测删除ID即清屏；显示预测不回写人数、身份或考勤。
-export function createRealtimeProjection({now=()=>performance.now()}={}){
+/** @param {{now?:()=>number,reducedMotion?:()=>boolean}} [options] */
+export function createRealtimeProjection({now=()=>performance.now(),reducedMotion=()=>false}={}){
  let previous=null,current=null,receivedAt=0;
+ const motion=createBoxMotion();
  return {
-  clear(){previous=current=null;receivedAt=0;},
-  offer(packet){previous=current?.session===packet.session&&current.generation===packet.generation&&!packet.reset?current:null;current=packet;receivedAt=now();},
+  clear(){previous=current=null;receivedAt=0;motion.clear();},
+  offer(packet){previous=current?.session===packet.session&&current.source===packet.source&&current.generation===packet.generation&&!packet.reset?current:null;current=packet;receivedAt=now();motion.offer(packet);},
   read(time){
-   if(!current||!current.valid||now()-receivedAt>=REALTIME_RECEIVE_DISPLAY_MS||!finite(time,0,1e9)||time-current.sourceTime<-.08||time-current.sourceTime>=REALTIME_SOURCE_DISPLAY_SECONDS)return null;
+   const at=now();
+   if(!current||!current.valid||at-receivedAt>=REALTIME_RECEIVE_DISPLAY_MS||!finite(time,0,1e9)||time-current.sourceTime<-.08||time-current.sourceTime>=REALTIME_SOURCE_DISPLAY_SECONDS){motion.clear();return null;}
    const age=Math.min(.65,Math.max(0,time-current.sourceTime)),dt=previous?current.sourceTime-previous.sourceTime:0;
    const project=kind=>current[kind].map(row=>{
     let box={...row.box};const old=previous?.[kind]?.find(p=>p.id===row.id);
     if(old&&dt>=.1&&dt<=1){const dx=(box.x-old.box.x)/dt*age,dy=(box.y-old.box.y)/dt*age;if(Math.abs(dx)<.12&&Math.abs(dy)<.12){box.x=Math.max(0,Math.min(1-box.w,box.x+dx));box.y=Math.max(0,Math.min(1-box.h,box.y+dy));}}
     return {...row,box,displayBox:box,displayOnly:true,locationOnly:true,trackingOnly:true};
    });
-   return {...current,people:project('people'),faces:project('faces'),projectedTime:time,displayOnly:true};
+   const display=motion.sample({people:project('people'),faces:project('faces')},{time,at,reducedMotion:reducedMotion()});
+   return {...current,...display,projectedTime:time,displayOnly:true};
   }
  };
 }
@@ -140,6 +145,8 @@ export function createRealtimeCapture({longEdge=1280,makeCanvas=()=>document.cre
 
 /** @param {any} options */
 export function createRealtimeMonitor({api,capture,present,clear=()=>{},onState=()=>{},fetcher=globalThis.fetch,minimumIntervalMs=200,sourceKinds=['Camera','Example'],allowIdentity=false,maxLongEdge=()=>1280,now=()=>Date.now(),sleep=delay}={}){
+ // 必须早于短租约的7秒续租窗口排空续开；末次授权被会话期限截短后不能逐帧重复续租。
+ const sessionRolloverLeadMs=10000;
  let epoch=0,generation=1,sequence=0,running=false,visible=true,disposed=false,current=null,lease=null,abort=null,worker=null,transition=Promise.resolve(),total=0;
  const emit=(status,extra={})=>onState({status,running,loading:status==='Opening',totalFrames:total,...extra});
  const live=own=>own===epoch&&running&&!disposed;
@@ -167,7 +174,7 @@ export function createRealtimeMonitor({api,capture,present,clear=()=>{},onState=
   try{
    while(live(own)){
     if(!visible){await sleep(250,signal);continue;}
-    if(!current||now()>=current.expiresAtMs-5000||sequence>=1190){
+    if(!current||now()>=current.expiresAtMs-sessionRolloverLeadMs||sequence>=1190){
      if(current)await drain();if(!live(own))break;
      current=await api('Open',source);if(!hex(current?.ticket,64)||!hex(current?.session,32))throw Error('RealtimeOpenRejected');
      sequence=0;generation++;lastTime=-1;lease=null;if(!live(own))break;
@@ -185,7 +192,7 @@ export function createRealtimeMonitor({api,capture,present,clear=()=>{},onState=
      present(packet);total++;failure=0;emit('Presented',{sourceTime:packet.sourceTime,sequence:packet.sequence,elapsedMs:packet.elapsedMs,people:packet.people.length});
     }catch(error){
      if(!live(own)||signal.aborted)break;clear();failure++;emit('Recovering',{errorCode:error?.code||'RealtimeFrameUnavailable'});
-     if(error?.status===403){lease=null;if(now()>=current.expiresAtMs-5000)continue;}
+     if(error?.status===403){lease=null;if(now()>=current.expiresAtMs-sessionRolloverLeadMs)continue;}
      // 结果未知的 POST 不重放；下一次只采新图。节点锁在实际 native 排空前不会释放。
      await sleep(Math.min(3000,250*2**Math.min(failure,3)),signal);
     }
