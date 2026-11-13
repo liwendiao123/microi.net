@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {snapshotReleaseComposition} from './release-composition.mjs';
 import {snapshotStandardInputs} from './release-standard-inputs.mjs';
 import {snapshotDesktopInputs} from './release-desktop-inputs.mjs';
+import {snapshotMobileTestInputs} from './release-mobile-test-inputs.mjs';
 import {verifyControlProof} from './release-control-proof.mjs';
 
 const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -13,7 +14,8 @@ const repositories=['.','Microi.Server/Microi.net','Microi.Server/Microi.AI','Mi
 // Build products and the synchronization receipt are not executable source candidates.
 const generated=/(^|\/)(?:dist|bin|obj|node_modules|TestResults|\.resource-sync-base|\.git)(?:\/|$)|\.(?:vsix|nupkg|snupkg)$/i;
 // 此门禁用于 PC/API Docker 发布，独立 UniApp 的页面、客户资源和包版本不进入这两个镜像。
-// 但后端内容安全回归直接读取 UniApp SDK，因此仍保留整个 utils 目录作为跨端契约输入。
+// 但后端内容安全回归直接读取 UniApp SDK，因此仍保留整个 utils 目录作为跨端契约输入；
+// 公共登录回归读取的页面、脚本与直接 SFC 依赖另由精确版本化契约补入，不能漏冻测试输入。
 // 不能排除 Microi.Client、后端源码/测试、内置应用资源或闭源子仓来绕过真正的候选漂移。
 const independentMobileSource=name=>/^microi\.uniapp\//i.test(name)
  &&!/^microi\.uniapp\/src\/utils\//i.test(name)
@@ -105,6 +107,7 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
  }
  // 绑定所选范围的完整测试输入；常规平台不引入未执行的 XJY 客户专项，Full 保留原要求。
  Object.assign(files,await snapshotStandardInputs(root,{testPolicy:policy}));
+ Object.assign(files,await snapshotMobileTestInputs(root));
  if(policy==='Full')Object.assign(files,await snapshotDesktopInputs(root));
  Object.assign(files,await snapshotLocalSmokeInputs(root));
  // Implicit composition belongs only to this actual workspace; explicit foreign contracts still fail.

@@ -328,8 +328,15 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
     const script = source.slice(source.indexOf('export default') + 'export default'.length, source.indexOf('</script>'))
     let loggedIn = false
     const currentUser = { Id: 'session-user', TenantId: 'tenant-1' }
+    // This fixture runs page lifecycle hooks without mounting child views. Check each
+    // default SFC import exists before providing its component binding to the VM.
+    const childViews = Object.fromEntries([...source.matchAll(/^import\s+(\w+)\s+from\s+['"]@\/(.+?\.vue)['"]/gm)].map(([, name, relative]) => {
+      const child = readFileSync(new URL(`../src/${relative}`, import.meta.url), 'utf8')
+      assert.match(child, /<template(?:\s|>)/, `Vue child component ${name}: ${relative}`)
+      return [name, { name }]
+    }))
     const page = vm.runInNewContext(`(${script.trim()})`, {
-      themeMixin: {}, initializeAuthenticatedPage, requireLogin: () => loggedIn,
+      ...childViews, themeMixin: {}, initializeAuthenticatedPage, requireLogin: () => loggedIn,
       getUser: () => currentUser, decodeURIComponent
     })
     const state = { authInitialized: false, authInitializing: false, loading: true, canEdit: true }

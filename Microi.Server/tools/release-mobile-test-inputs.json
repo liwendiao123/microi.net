@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "consumer": "Microi.Server/Microi.Tests/V8/uniapp-login-navigation.test.mjs",
+  "files": [
+    "microi.uniapp/scripts/test-login-navigation.mjs",
+    "microi.uniapp/scripts/test-auth-expired-policy.mjs",
+    "microi.uniapp/src/platform/login-navigation.mjs",
+    "microi.uniapp/src/platform/auth-expired-policy.mjs",
+    "microi.uniapp/src/pages/login/index.vue"
+  ],
+  "nativePages": [
+    "microi.uniapp/src/pages/native/casebook.vue",
+    "microi.uniapp/src/pages/native/service-record.vue",
+    "microi.uniapp/src/pages/native/repair.vue",
+    "microi.uniapp/src/pages/native/task-follow-up.vue",
+    "microi.uniapp/src/pages/native/task-feedback.vue",
+    "microi.uniapp/src/pages/native/customer-share.vue",
+    "microi.uniapp/src/pages/native/member-edit.vue"
+  ]
+}
