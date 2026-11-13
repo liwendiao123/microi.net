@@ -177,6 +177,8 @@
 | `platform-user-update-profile` | 保存当前用户昵称、邮箱、语言和经可信原子校验的头像路径 |
 | `platform-user-custom-hook` | 租户自行维护的 CreateIfMissing 个性化扩展 |
 
+个人中心上传头像时，资料字段保存 HDFS 回执中的 `Path`、`FilePathName` 等持久对象路径，不能保存 `Url`、签名地址或预览地址。私有头像另取临时授权 URL 显示；若上传只返回临时地址，页面保留原头像并提示重新选择。该修复由平台内置微服务 v2.0.47 及携带相同运行产物的官方应用包交付，后端仍校验当前租户的头像目录。
+
 前两个接口是 Managed 官方代码，安装、更新或重新安装“系统账号”会恢复官方源码，不能直接追加租户逻辑。个性化逻辑只写入 `platform-user-custom-hook`；它首次安装时默认直接返回 `{ Code: 1 }`，之后官方升级不覆盖。Hook 只接收阶段、当前用户 Id 和变更字段名等安全最小投影，不接收密码、Token、角色、组织或 Secret。
 
 旧 `/api/SysUser/UpdateMyDefaultIndexUrl` 与 `/api/SysUser/UpdateCurrentProfile` 仅作为旧客户端兼容桥，固定转发上述 Managed 接口。密码哈希/重置、DiyToken、管理员查看历史密码、访问密钥和认证因子仍是可信 C# 边界，不能为了“全 V8”把密钥或通用改密能力暴露给接口引擎。

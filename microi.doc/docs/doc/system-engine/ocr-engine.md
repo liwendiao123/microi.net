@@ -173,6 +173,33 @@ return {
 
 完整 V8 方法索引见 [V8 函数－后端](../v8-engine/v8-server.md#v8-ocr)，文件接收与上传方式见 [接口引擎](../v8-engine/api-engine.md#接口配置) 和 [分布式存储](../more/hdfs.md)。
 
+## 有界扫描 PDF 预处理（需含此实现的新 API 镜像）
+
+复杂扫描 PDF 可以在第一次模型调用前显式选择 `RasterizePdf: true`。网关先以固定 Poppler 工具将每页按150 DPI、最长边2400栅格化，再按2×2、重叠64像素生成4块PNG，串行复用当前租户的同一 OCR 提供方与配置快照。`PdfRotation` 只接受0/90/180/270，表示顺时针旋转；未传为0。此模式须将 `UseDocOrientationClassify`、`UseDocUnwarping` 设为false，避免未知变换使区域坐标失真；文本行方向选项仍可按需要传入。
+
+```javascript
+var result = await V8.OCR.Recognize({
+  FileByteBase64: V8.FilesByteBase64.document,
+  FileName: 'scan.pdf',
+  RasterizePdf: true,
+  PdfRotation: 270,
+  UseDocOrientationClassify: false,
+  UseDocUnwarping: false,
+  UseTextlineOrientation: false
+});
+return result;
+```
+
+这是请求开始前选择的处理路径，不会在整页超时或结果未知后自动重发。原图片和未启用此选项的PDF保持既有路径。每次最多8MiB、4页且不超过租户 `OcrMaxPages`，总栅格不超过24Mi像素，结果最多2000区域/256000字符。栅格、旋转和所有分片HTTP共用原 `OcrTimeoutSeconds` 的一个剩余预算，不给每块重新计时；任何失败/取消都立即停止，不返回部分成功、不自动重试。取消后外部provider是否已经停止仍需运行端独立确认。API节点只允许一个在途预处理文档，忙时立即拒绝；这是本节点内存保护，不是共享任务或跨节点provider租约。
+
+`PageCount` 保留原PDF页数，不能把四块计成四页；同文且几何IoU≥0.6的跨块重叠项保高置信度，实际不同位置的重复字词仍保留。区域坐标映射回旋转前、最长边2400的原页栅格像素，不是PDF point/mm；按旋转后页面顺序合并全文，不承诺重建表格/流程图语义。缺少可信多边形时失败关闭。
+
+Linux API运行镜像通过同一发行APT渠道包含 `poppler-utils` 和 `util-linux`，仅使用固定 `/usr/bin/pdfinfo`、`/usr/bin/pdftoppm`、`/usr/bin/prlimit`；不读客户PATH，不接受请求指定程序/目录/URL。每个原生渲染进程限制512MiB地址空间/60秒CPU/64文件描述符，同时受原请求取消令牌控制。必须在实际不可变镜像核对工具版本、包版权/来源记录、非root临时目录权限和取消退出；Windows需正式部署固定 `tools/ocr` 工具和受ACL保护的服务临时目录，不能借开发机Codex内置工具冒充生产依赖。
+
+HTTP沿原 `platform-ocr-recognize` 传相同typed字段；Managed正文已完整转交 `V8.Param`，无需新增表、改权限或覆盖租户Hook。MCP通用 `microi_run_engine` 可调用同Managed入口并传相同参数，仍需明确文档处理授权；MCP源码已为 `microi_ocr_recognize` 支持 `rasterizePdf` 和 `pdfRotation` 两个选项；使用前必须通过 `describe_tool` 核对当前已安装CLI的实际Schema。源码合入和平台镜像发布不代表CLI/npm已经分发，未发布或未安装时不能声称专用工具可用，也不能传入未知字段后假定生效。批量/长耗时/持久幂等继续使用现有共享任务方案，本模式不伪造可恢复任务。
+
+本地真实PDF栅格和HTTP-handler合同测试不等于真实Paddle全页准确率通过。完成新API正常发行、实际Linux镜像和provider单次受控全页验收前，不宣称原扫描PDF已修复。
+
 ## HTTP 调用
 
 已登录客户端调用官方 Managed 接口：
@@ -355,6 +382,12 @@ GPU 环境需要按显卡驱动选择匹配的 CUDA 镜像与 PaddlePaddle wheel
 | 识别文字不准确 | 原图清晰度、方向/展平选项、阈值、模型版本 | 建立标注样本集，以字段准确率和人工复核率评估 |
 
 故障信息对外应保持稳定简短，详细原因通过 `TraceId`、API 日志和 OCR 容器日志关联。不要把上游原始响应、Header 或文件内容直接返回给客户端。
+
+9.0.8 网关在供应商 HTTP 错误、处理错误、超时和调用方取消时返回本地关联号，日志的 `TraceId`、`TargetId` 与错误消息中的编号一致。供应商错误只保留数值 `ProviderErrorCode`、固定异常类别 `ProviderErrorType` 与有界上游请求号的 `ProviderTraceSha256`；这些字段仅说明上游报告的错误，不代表已确认部署版本或根因，不返回错误原文、识别文本或凭据。合法成功响应仍兼容供应商请求号；含控制字符、分隔注入或超过 128 字符的请求号改用安全关联号。
+
+管理员可通过 `microi_query_system_observability` 的 `action="Logs"`、`type="OCR"`、`source="OCR"`、`searchMonth="yyyyMM"` 分页查询，并以 `keyword=<关联号>` 收窄；新版日志也可用 `action="Trace"` 与同一 32 位 `traceId` 查询。旧版本的 OCR 日志只在正文和 `TargetId` 保存关联号，且超时响应可能没有编号，此时按实际月份、OCR 类型和请求时间核对，不能把 Trace 查询为空解释成未发生调用。日志查询沿用当前租户与平台可观测性管理员权限，不新增匿名诊断入口。
+
+方向分类、展平、文本行方向和字级框参数省略时不传给上游；显式 `false`、`true` 保持原值。整页或 PDF 超时应记录实际耗时、选项和服务端安全日志，再核供应商版本及资源；不能仅凭小裁图成功就断言不支持复杂表格，也不能把提高超时当作根因修复。
 
 ## 上线验收清单
 
