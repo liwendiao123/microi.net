@@ -1081,12 +1081,12 @@ const targets = [
   },
   {
     name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-radio', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.follow-type-picker', '.bottom-bar'], expectedText: ['回访信息', '电话'],
+    required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.bottom-bar'], expectedText: ['回访信息', '电话'],
     forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
   },
   {
     name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.amount-row', '.payment-dates .native-control__datetime', '.payment-process-label', '.bottom-bar'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
+    required: ['.summary-band', '.amount-row', '.payment-dates .mci-service-date', '.payment-process-label', '.bottom-bar'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
     forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
   },
   {

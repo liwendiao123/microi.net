@@ -585,7 +585,8 @@ export default {
 .detail-scroll { height: calc(100vh - var(--mci-safe-top) - 92rpx); }
 .detail-scroll--with-actions { height: calc(100vh - var(--mci-safe-top) - 92rpx - 112rpx - var(--mci-safe-bottom)); }
 .offline-tip { padding: 12rpx 22rpx; color: #7c5b1c; background: #fff8e6; font-size: 21rpx; }
-.hero-band { position: relative; overflow: hidden; min-height: 276rpx; padding: 30rpx 26rpx 26rpx; color: #fff; background: #063b5c; box-sizing: border-box; }
+.hero-band { position: relative; overflow: hidden; padding: 30rpx 26rpx 26rpx; color: #fff; background: #063b5c; box-sizing: border-box; }
+/* min-height: 276rpx; */
 .support-owner { display: flex; justify-content: space-between; padding: 16rpx 26rpx; background: #eef7fb; color: #27576e; font-size: 23rpx; }
 .hero-band__water, .hero-band__shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hero-band__water { opacity: .48; }

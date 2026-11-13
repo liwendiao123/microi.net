@@ -75,11 +75,18 @@
     </view>
 
     <view v-else-if="component === 'DateTime'" class="native-control__datetime" :class="{ 'native-control__datetime--single': !dateHasTime }">
-      <picker v-if="dateMode !== 'time'" mode="date" :fields="dateFields" :value="datePart" @change="changeDate">
-        <view class="native-control__input native-control__picker"><text :class="{ placeholder: !datePart }">{{ datePart || field.placeholder }}</text><text>›</text></view>
+      <picker v-if="dateMode !== 'time'" class="native-control__datetime-date" mode="date" :fields="dateFields" :value="datePart" @change="changeDate">
+        <view class="native-control__datetime-value" hover-class="native-control__datetime-pressed"><text :class="{ 'native-control__datetime-placeholder': !datePart }">{{ datePart || field.placeholder }}</text></view>
       </picker>
-      <picker v-if="dateHasTime || dateMode === 'time'" mode="time" :value="timePart" @change="changeTime">
-        <view class="native-control__input native-control__picker"><text :class="{ placeholder: !timePart }">{{ timePart || '选择时间' }}</text><text>›</text></view>
+      <picker v-if="dateHasTime || dateMode === 'time'" class="native-control__datetime-time" mode="time" :value="timePart" @change="changeTime">
+        <view class="native-control__datetime-value" hover-class="native-control__datetime-pressed"><text :class="{ 'native-control__datetime-placeholder': !timePart }">{{ timePart || (dateMode === 'time' && field.placeholder) || '选择时间' }}</text></view>
+      </picker>
+      <!-- 清除与原生 picker 平级，避免清空同时打开选择器；所有表单共用相同的值变更链路。 -->
+      <button v-if="hasModelValue" class="native-control__datetime-clear" :aria-label="`清除${field.Label || field.label || '时间'}`"
+        hover-class="native-control__datetime-pressed" @tap.stop="clearDateValue"><text>×</text></button>
+      <picker class="native-control__datetime-arrow" :mode="dateMode === 'time' ? 'time' : 'date'" :fields="dateFields"
+        :value="dateMode === 'time' ? timePart : datePart" @change="dateMode === 'time' ? changeTime($event) : changeDate($event)">
+        <view class="native-control__datetime-value" hover-class="native-control__datetime-pressed"><text>›</text></view>
       </picker>
     </view>
 
@@ -1010,6 +1017,11 @@ export default {
     chooseLocation() {
       uni.chooseLocation({ success: (location) => this.emitValue(JSON.stringify({ address: location.address || location.name, name: location.name, latitude: location.latitude, longitude: location.longitude })) })
     },
+    clearDateValue() {
+      // 一次清空整个模型（含时分），并通知表单联动；权限变化后的迟到点击不能修改只读值。
+      if (this.readonly) return
+      this.emitValue('')
+    },
     changeDate(event) {
       const value = event.detail.value
       if (this.dateHasTime) this.emitValue(`${value} ${this.timePart || '00:00'}`)
@@ -1105,8 +1117,22 @@ export default {
 .native-select__loading { padding: 8rpx 20rpx; }
 .native-select__loading view { height: 62rpx; margin-bottom: 10rpx; border-radius: 6px; background: linear-gradient(90deg,#edf2f4 25%,#f8fafb 42%,#edf2f4 62%); background-size: 400% 100%; animation: nativeSelectShimmer 1.2s ease infinite; }
 .native-control__switch { transform: scale(.9); transform-origin: left center; }
-.native-control__datetime { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14rpx; }
-.native-control__datetime--single { grid-template-columns: 1fr; }
+.native-control__datetime { display: flex; align-items: center; min-width: 0; min-height: var(--mci-native-field-height,70rpx); box-sizing: border-box; border: 1px solid var(--mci-border-strong,#dce7eb); border-radius: var(--mci-shape-input,8px); color: var(--mci-text-primary,#18343e); background: var(--mci-bg-muted,#f9fbfc); font-size: var(--mci-native-field-font-size,26rpx); }
+.native-control__datetime-date { flex: 1; min-width: 0; }
+.native-control__datetime-date .native-control__datetime-value { padding-left: 22rpx; }
+.native-control__datetime-value { display: flex; align-items: center; min-height: var(--mci-native-field-height,70rpx); box-sizing: border-box; }
+.native-control__datetime-value > text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.native-control__datetime-time { flex: none; width: 160rpx; border-left: 1px solid var(--mci-border,#e6edef); }
+.native-control__datetime-time .native-control__datetime-value { justify-content: center; }
+.native-control__datetime--single .native-control__datetime-time { flex: 1; min-width: 0; width: auto; border-left: 0; }
+.native-control__datetime--single .native-control__datetime-time .native-control__datetime-value { justify-content: flex-start; padding-left: 22rpx; }
+.native-control__datetime-placeholder { color: var(--mci-text-tertiary,#8a9ba2); }
+.native-control__datetime-clear { display: flex; align-items: center; justify-content: center; flex: none; width: 70rpx; height: var(--mci-native-field-height,70rpx); margin: 0; padding: 0; border: 0; border-radius: var(--mci-shape-input,8px); color: var(--mci-text-secondary,#607983); background: transparent; line-height: 1; }
+.native-control__datetime-clear::after { border: 0; }
+.native-control__datetime-clear > text { display: flex; align-items: center; justify-content: center; width: 34rpx; height: 34rpx; border: 1px solid var(--mci-border-strong,#b8c8cf); border-radius: 50%; font-size: 28rpx; line-height: 1; box-sizing: border-box; }
+.native-control__datetime-arrow { flex: none; width: 52rpx; color: var(--mci-text-secondary,#7d929a); font-size: 38rpx; }
+.native-control__datetime-arrow .native-control__datetime-value { justify-content: center; padding-right: 12rpx; }
+.native-control__datetime-pressed { background: var(--mci-bg-hover,#edf4f7); }
 .native-control__map { min-height: 92rpx; display: grid; grid-template-columns: 58rpx minmax(0,1fr) 28rpx; gap: 13rpx; align-items: center; padding: 0 18rpx; border: 1px solid #dce7eb; border-radius: 8px; background: #f8fbfc; transition: transform .16s ease; }
 .native-control__map-mark { width: 50rpx; height: 50rpx; border-radius: 50%; color: #fff; background: #087da8; font-size: 34rpx; line-height: 50rpx; text-align: center; }
 .native-control__map > view:nth-child(2) text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

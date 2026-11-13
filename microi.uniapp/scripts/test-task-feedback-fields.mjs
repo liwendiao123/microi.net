@@ -12,7 +12,7 @@ const options = [{ Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, {
 function fixture({ type = '回访', followType = '', expectedPaymentDate = '', invoiceDate = '', paymentReceivedDate = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
   const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
   const component = vm.runInNewContext(`${script}\ncomponent`, {
-    themeMixin: {}, V8: {},
+    themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {},
     post: async (url, params) => { calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
     loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, YujiSKSJ: expectedPaymentDate, KaipiaoSJ: invoiceDate, ShoukuanDZSJ: paymentReceivedDate, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
     loadTaskDevices: async () => { calls.devices++; return deviceRows },
@@ -94,7 +94,7 @@ test('收款完成页使用收款金额和上传发票文案，日期紧跟金�
   assert.match(source, /<text>收款金额<\/text>/)
   assert.match(source, /isPaymentTask\s*\?\s*'上传发票'\s*:\s*'服务结果照片'/)
   assert.match(source, /v-if="isPaymentTask" class="payment-dates"/)
-  assert.match(source, /<mci-native-field :field="item.field"/)
+  assert.match(source, /<xjy-task-service-date v-model:date="form\[item.model\]"/)
   assert.match(source, /class="payment-process-label">收款过程/)
   assert.ok(source.indexOf('payment-date-row') > source.indexOf('class="amount-row"'))
   assert.ok(source.indexOf('payment-date-row') < source.indexOf('class="result-textarea"'))
