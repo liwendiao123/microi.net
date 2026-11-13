@@ -2,7 +2,7 @@
 
 > 本文说明 Microi 吾码平台在 FormEngine、接口引擎、SaaS、多租户、文件、登录会话和外部 HTTP 访问中的服务端安全边界。安全能力必须在服务端生效；隐藏按钮、前端路由和“用户已经登录”都不能代替授权。
 
-安全说明与测试证据分别维护。可复核入口见[适配与安全证据工具](https://gitee.com/ITdos/microi.net/tree/master/microi.benchmarks/compatibility)（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/compatibility)）：2026-10-26 本轮 `8.7.1` 基础平台回归 5,756 项通过、零失败、零未通过；选取的租户配置、访问密钥、Token 轮换、租户边界与 SSRF 兼容共 287 项通过。快照公开原始 TRX 摘要、源码文件摘要和所选范围，保留旧版记录。它是维护方的可追踪回归证据，不是独立渗透测试或第三方安全认证，也不代替目标部署验收；本轮未执行全数据库实库矩阵、客户专项和扩展浏览器验收。测试源码与运行条件见 [Microi.Tests](https://gitee.com/ITdos/microi.net/blob/master/Microi.Server/Microi.Tests/README.md)（[GitHub](https://github.com/itdos/microi.net/blob/master/Microi.Server/Microi.Tests/README.md)）。
+安全说明与测试证据分别维护。可复核入口见[适配与安全证据工具](https://gitee.com/ITdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)）：2026-10-26 本轮 `8.7.1` 基础平台回归 5,756 项通过、零失败、零未通过；选取的租户配置、访问密钥、Token 轮换、租户边界与 SSRF 兼容共 287 项通过。快照公开原始 TRX 摘要、源码文件摘要和所选范围，保留旧版记录。它是维护方的可追踪回归证据，不是独立渗透测试或第三方安全认证，也不代替目标部署验收；本轮未执行全数据库实库矩阵、客户专项和扩展浏览器验收。测试源码与运行条件见 [Microi.Tests](https://gitee.com/ITdos/microi.net/blob/master/Microi.Server/Microi.Tests/README.md)（[GitHub](https://github.com/itdos/microi.net/blob/master/Microi.Server/Microi.Tests/README.md)）。
 
 上线需逐项核对 HTTPS 与数据库证书、代理信任范围、CORS 来源、是否启用严格 SSRF、角色/租户隔离和敏感日志留存。保留具体平台版本、部署组合、失败与未执行项；没有第三方报告或真实环境回执时，应标注“未核验”。安全问题按[贡献指南的私下报告入口](https://gitee.com/ITdos/microi.net/blob/master/CONTRIBUTING.md#私下报告安全问题)（[GitHub](https://github.com/itdos/microi.net/blob/master/CONTRIBUTING.md#私下报告安全问题)）联系，公开 Issue 不上传凭据或客户数据。
 
@@ -465,10 +465,10 @@ Passkey、设备生物识别、严格人脸、改密步进验证和自定义 V8 
 HTTP/TLS 夹具；报告绑定完整源码成员、依赖锁文件、编译配置与运行器哈希，执行期间
 输入改变、计数缺失或存在失败/跳过均不能通过。实际作业与脱敏结果见
 [公开回归工作流](https://github.com/itdos/microi.net/actions/workflows/public-evidence.yml)，
-复跑入口见[声明交付检查](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/manifest-delivery)。
+复跑入口见[声明交付检查](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/manifest-delivery)。
 原始问题、版本、锁文件摘要、扫描边界和复跑命令见
-[依赖核验记录](https://gitee.com/ITdos/microi.net/tree/master/microi.benchmarks/compatibility)
-（[GitHub 镜像](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/compatibility)）。
+[依赖核验记录](https://gitee.com/ITdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)
+（[GitHub 镜像](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)）。
 
 该结果只描述所绑定 MCP 锁文件在检查时的生产依赖公告，不能推导平台整体零漏洞、
 所有公告在当前部署均可利用或旧版 CLI/已加载 MCP 已升级。部署前仍需核对实际工具版本，

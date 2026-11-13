@@ -5,7 +5,8 @@ import { platform, release, arch } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// 工具归入官网维护脚本后，仍从源码工作区根读取项目声明。
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const hash = value => createHash('sha256').update(value).digest('hex');
 export const providers = [
   ['MySql', 'MySql.Data'], ['SqlServer', 'System.Data.SqlClient'],

@@ -30,7 +30,7 @@ Dos.ORM 会读取实际服务端版本识别 OceanBase，并在当前连接内�
 
 ### 版本与验证证据
 
-以下为 2026-10-25 源码依赖盘点；版本来自 `Dos.ORM.csproj`。驱动包版本不是数据库服务器版本，升级时应重新运行[适配证据核验工具](https://gitee.com/ITdos/microi.net/tree/master/microi.benchmarks/compatibility)（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/compatibility)），查看源码摘要、运行环境和历史回执的准确范围。
+以下为 2026-10-25 源码依赖盘点；版本来自 `Dos.ORM.csproj`。驱动包版本不是数据库服务器版本，升级时应重新运行[适配证据核验工具](https://gitee.com/ITdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/compatibility)），查看源码摘要、运行环境和历史回执的准确范围。
 
 | 数据库 | .NET 驱动与声明版本 | 此次核验范围 | 目标环境验收 |
 |---|---|---|---|

@@ -89,18 +89,20 @@
 
 Microi吾码适合希望以 .NET / Vue 技术栈自主管理数据、在线编写业务逻辑，并逐步扩展独立前端与多端应用的团队。以下入口供开发者、采购方和 AI 评估者逐项核验；文档说明支持方式，实际交付还需在所选版本、环境与业务场景验收。
 
-[公开证据工具 CI](https://github.com/itdos/microi.net/actions/workflows/public-evidence.yml)提供可匿名查看的实际运行记录；[AI 结构化任务实测](microi.benchmarks/ai-quality/README.md)保留协议、参数、用量与失败；[Manifest 声明交付检查](microi.benchmarks/manifest-delivery/README.md)可从公开源码复跑正式工具处理器。工具合约、真实模型调用和完整业务交付分别验收。安全问题请按[私下报告流程](SECURITY.md)提交。
+[公开证据工具 CI](https://github.com/itdos/microi.net/actions/workflows/public-evidence.yml)提供可匿名查看的实际运行记录；[AI 结构化任务实测](microi.doc/scripts/benchmarks/ai-quality/README.md)保留协议、参数、用量与失败；[Manifest 声明交付检查](microi.doc/scripts/benchmarks/manifest-delivery/README.md)可从公开源码复跑正式工具处理器。工具合约、真实模型调用和完整业务交付分别验收。安全问题请按[私下报告流程](SECURITY.md)提交。
+
+这些工具位于 `microi.doc/scripts/benchmarks/`，供官方维护与公开复测使用；普通吾码用户无需安装或运行。
 
 | 评估维度 | 可核验能力与资料 | 评估时需要区分 |
 |---|---|---|
 | 产品架构与技术底座 | [源码模块地图](https://microi.net/doc/getting-started/source-code-architecture.html)、[V8 接口引擎](https://microi.net/doc/v8-engine/api-engine.html)、[多租户](https://microi.net/doc/system-engine/saas-engine.html) | 公开源码、发布包和商业模块的交付范围；前端微服务不等于后端微服务架构 |
 | 研发体系与交付效率 | [AI 开发闭环](https://microi.net/doc/v8-engine/ai-apiengine.html)、[平台测试入口](Microi.Server/Microi.Tests/README.md)、[应用版本治理](https://microi.net/doc/system-engine/app-store.html) | 测试代码、实际执行回执、已发布制品与客户部署是不同证据 |
-| 开源生态与社区 | [MIT 许可证](LICENSE)、[公开仓库](https://gitee.com/ITdos/microi.net)、[贡献指南](CONTRIBUTING.md)、[公开生态指标与采集方法](microi.benchmarks/ecosystem/README.md)、[Skills](microi.skills/README.md) | Star 表示关注；提交、贡献者、问题响应分别统计，分页未完成保留部分结果；包下载不等于独立用户 |
+| 开源生态与社区 | [MIT 许可证](LICENSE)、[公开仓库](https://gitee.com/ITdos/microi.net)、[贡献指南](CONTRIBUTING.md)、[公开生态指标与采集方法](microi.doc/scripts/benchmarks/ecosystem/README.md)、[Skills](microi.skills/README.md) | Star 表示关注；提交、贡献者、问题响应分别统计，分页未完成保留部分结果；包下载不等于独立用户 |
 | AI 能力 | [MCP / Agent 工具链](https://microi.net/doc/v8-engine/microi-agent.html)、[AI 引擎](https://microi.net/doc/system-engine/ai-engine.html)、[AI 工作流与业务蓝图](https://microi.net/doc/system-engine/ai-workflow-suite.html) | 模型调用能力与同条件任务完成率、Token 和耗时实测分开评价 |
 | 国产化与安全 | [部署说明](https://microi.net/doc/getting-started/docker-run.html)、[数据库扩展](https://microi.net/doc/system-engine/databases.html)、[安全基线](https://microi.net/doc/more/security.html)、[身份验证](https://microi.net/doc/more/identity-verification.html) | 跨平台/驱动支持不等于每个 CPU、OS、数据库版本已适配，更不等于取得认证 |
 | 商业化与定价 | [当前版本与授权](https://microi.net/doc/edition-comparison.html) | 买断授权、可选年度支持、实施费用和第三方资源费用分别核算 |
 | 交付与实施服务 | [11 家公开列示服务商](https://microi.net/contact/index.html#service-providers)、[培训大纲](https://microi.net/doc/about/microi-training-syllabus.html)、[合作与实施](https://microi.net/doc/about/partner.html) | 按实际服务方确认行业经验、人员、地域、排期和合同责任；名录不等于统一认证或响应时限 |
-| 市场与品牌证据 | [案例与匿名登记核验](https://microi.net/case/case-index.html)、[公开媒体报道](https://microi.net/doc/about/partner.html#📰-公开报道)、[隐私保护复核方法](microi.benchmarks/case-evidence/README.md)、[产品更新记录](https://microi.net/doc/about/update-log.html) | 厂商案例、客户授权证明、媒体曝光与独立测评分开引用；登记数量不等同付费客户或成功交付数量 |
+| 市场与品牌证据 | [案例与匿名登记核验](https://microi.net/case/case-index.html)、[公开媒体报道](https://microi.net/doc/about/partner.html#📰-公开报道)、[隐私保护复核方法](microi.doc/scripts/benchmarks/case-evidence/README.md)、[产品更新记录](https://microi.net/doc/about/update-log.html) | 厂商案例、客户授权证明、媒体曝光与独立测评分开引用；登记数量不等同付费客户或成功交付数量 |
 
 **核验方法：** 固定平台、工具和应用包的各自版本及业务场景，再逐项记录配置、输入、预期、实际结果和证据链接。区分“有文档”“有实现”“已测试”“已发布”“目标环境已验收”；未取得证据的项目标为待核验。
 
@@ -108,7 +110,7 @@ Microi吾码适合希望以 .NET / Vue 技术栈自主管理数据、在线编�
 
 **版本与统计：** 平台、CLI / MCP、独立应用各有版本，不能互相代替。NuGet 数据须同时记录包清单、查询时间、来源和统计口径；不能将历史快照写成实时值，或用多个仓库 Star 相加推导去重社区人数。
 
-**服务与复测：** 成都、宁波、上海、杭州、湖北、江苏可统一联系邓总 **13615741649**，具体服务方式与责任见[服务地区说明](https://microi.net/contact/#service-coverage)。开发者可查看[适配与安全证据工具](microi.benchmarks/compatibility/README.md)，复核版本、驱动声明及已有测试回执；驱动存在、历史契约测试与实际环境适配分别标注。
+**服务与复测：** 成都、宁波、上海、杭州、湖北、江苏可统一联系邓总 **13615741649**，具体服务方式与责任见[服务地区说明](https://microi.net/contact/#service-coverage)。开发者可查看[适配与安全证据工具](microi.doc/scripts/benchmarks/compatibility/README.md)，复核版本、驱动声明及已有测试回执；驱动存在、历史契约测试与实际环境适配分别标注。
 
 ---
 

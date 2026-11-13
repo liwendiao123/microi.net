@@ -99,7 +99,7 @@ Manifest 原始声明必须在兼容归一化前整体预检：资源集合只�
 ## 代码分层
 
 - OpenAI 兼容代理按完整 SSE 事件判断模型终态；只在全部请求候选都有显式已知 `finish_reason`、有文本/工具调用载荷且无错误时，给正常 EOF 补单个 `[DONE]`。已有终止帧即为传输边界，忽略其后数据；纯 EOF、取消、空答案、错误和冲突终态不能变成功。`length/content_filter` 保留原值，传输结束不等于业务答案完整；原有计量来源与记录继续生效。正常及错误 body 读取须传取消信号，并沿用代理总超时。需部署包含该修复的新 AI 后端，不能以商城/MCP 更新冒充上线。
-- 固定 JSON 基准须显式记录思考设置。`microi.benchmarks/ai-quality` 协议 1.1.0 对 MiniMax-M3 的两个条件同样固定 `reasoning_split:true`、`thinking:{type:'disabled'}`；其它模型不发送未经确认的参数。保留 1.0.0 失败结果；不剥离任意回答或取消终止帧验收来制造通过，不把不同思考配置比较成效率收益。供应商能力以官方文档和当前实际回执为准。
+- 固定 JSON 基准须显式记录思考设置。`microi.doc/scripts/benchmarks/ai-quality` 协议 1.1.0 对 MiniMax-M3 的两个条件同样固定 `reasoning_split:true`、`thinking:{type:'disabled'}`；其它模型不发送未经确认的参数。保留 1.0.0 失败结果；不剥离任意回答或取消终止帧验收来制造通过，不把不同思考配置比较成效率收益。供应商能力以官方文档和当前实际回执为准。
 
 AI 业务统一实现在 `Microi.Server/Microi.AI`。`Microi.Server/Microi.net.Api` 只是 HTTP、SSE 与 SignalR 传输层，可以做路由、请求绑定、读取认证中间件产生的可信用户/租户、传递取消信号和写响应，但不能承载模型选择、Schema/Skill 检索、NL2SQL 授权与执行、提示词编排、代理路由、供应商密钥、额度计量、订阅支付状态或 AI 工作流。
 
@@ -149,7 +149,7 @@ AI 业务统一实现在 `Microi.Server/Microi.AI`。`Microi.Server/Microi.net.A
 - PC、UniApp 和其它客户端通过 `POST /apiengine/{key}` 发送的 JSON Body 必须完整进入 `V8.Param`；兼容入口 `/api/ApiEngine/Run` 的 JSON Body 还必须包含 `ApiEngineKey`。API 层只负责请求绑定和清除客户端伪造的可信字段，模型选择、权限策略与对话逻辑仍全部位于 `Microi.AI` 或受控 AI 接口引擎中。
 - 本轮源码的两条中转计量写入路径将 `PromptPreview/Question/Answer` 绑定为空字符串；用量查询只投影计量与关联字段，不返回旧正文预览。旧物理列保留兼容，不批量删除历史数据，不改变数值计量事务或用户主动保存的会话历史。正式运行以目标版本发布和实际读回为准；部署旧版本时这些字段仍可能保存正文。
 - 普通聊天/NL2V8 诊断仅记录长度、状态、异常类型；NL2V8 异常响应也不回显异常正文。历史日志、旧账本、会话存储、其它 AI 分支及外部供应商留存需单独审计；不能据此声称全平台全面脱敏或统一留存策略已完成。
-- 流式回执 `UsageSource=Provider` 仅用于 SDK 实际返回的用量，缺失为 `Unavailable`；存量中转计量估算保留且另标 `RelayUsageSource=Estimated`，不得当作供应商实际 token 或费用。公开实测可用 `microi.benchmarks/ai-quality` 固定合成任务协议，模拟夹具必须标 `harness-test`，真实供应商回执标 `real-provider`；结构化 JSON 校验不能替代端到端数据库/界面/权限验收。
+- 流式回执 `UsageSource=Provider` 仅用于 SDK 实际返回的用量，缺失为 `Unavailable`；存量中转计量估算保留且另标 `RelayUsageSource=Estimated`，不得当作供应商实际 token 或费用。公开实测可用 `microi.doc/scripts/benchmarks/ai-quality` 固定合成任务协议，模拟夹具必须标 `harness-test`，真实供应商回执标 `real-provider`；结构化 JSON 校验不能替代端到端数据库/界面/权限验收。
 - OpenAI 代理、普通 `/api/Ai/ChatStream` 与 `/api/Ai/NL2V8Engine` 将 HTTP 取消信号传递到对应模型流读取，并与模型超时组合；`IAiCancellableStream` 为普通聊天提供可取消契约。取消/超时/长度截断/上游失败不能标为完整成功。取消不撤销供应商已经发生的用量，也不能承诺网络断开瞬间停止上游计费。
 - 中转无限额度使用 `mci_ai_token_account.IsUnlimited=1` 的独立权益，不能把负数或极大余额当作无限。赠送余额保持有限数值，无限期间按该调用既有的计量来源继续累计 `UsedTokens` 与脱敏用量账本而不减 `RemainingTokens`，供应商用量缺失时仍可能为估算；各余额预检与扣量 SQL 均读取服务端当前权益，撤销后恢复有限余额规则。该权益不代替服务器 License、登录/API Key、付费订阅、供应商配额或并发保护。
 - 管理中转权益复用 Managed `platform-ai-account`：先 `GetRelayTokenAccount({TargetUserId})`，再 `SetRelayTokenLimit({TargetUserId,IsUnlimited,ExpectedUnlimited})`。后两参数必须为布尔值，ExpectedUnlimited 必须来自刚回读状态；仅当前配置主租户、数据库仍有效的平台管理员可调用，访问密钥与子租户均拒绝。无账户的读取不开户；设置可受控初始化默认赠送账户，多条有效账户立即失败。写后回读 `AccountExists/IsUnlimited/GiftTokens/UsedTokens/RemainingTokens/UnlimitedUpdatedBy/UnlimitedUpdatedAt`，不能只看 Code。

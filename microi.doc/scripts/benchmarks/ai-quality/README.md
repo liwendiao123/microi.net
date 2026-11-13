@@ -7,11 +7,11 @@
 Node.js 20.20 或更新版本，无第三方依赖。先检查计划：
 
 ```bash
-node microi.benchmarks/ai-quality/run.mjs plan MODEL_ID
-node --test microi.benchmarks/ai-quality/run.test.mjs
+node microi.doc/scripts/benchmarks/ai-quality/run.mjs plan MODEL_ID
+node --test microi.doc/scripts/benchmarks/ai-quality/run.test.mjs
 ```
 
-真实执行使用 `node microi.benchmarks/ai-quality/run.mjs run MODEL_ID OUTPUT.json`，平台中转 ApiKey 从标准输入读入；不要把密钥放进命令行、文件、聊天、Shell 历史或公开产物。只允许官方 `https://api.microi.net/v1/chat/completions`，不读取供应商密钥，不连接客户租户。执行前确认账户授权与模型支持 `max_tokens`；没有凭据或无法证明上限时停止。
+真实执行使用 `node microi.doc/scripts/benchmarks/ai-quality/run.mjs run MODEL_ID OUTPUT.json`，平台中转 ApiKey 从标准输入读入；不要把密钥放进命令行、文件、聊天、Shell 历史或公开产物。只允许官方 `https://api.microi.net/v1/chat/completions`，不读取供应商密钥，不连接客户租户。执行前确认账户授权与模型支持 `max_tokens`；没有凭据或无法证明上限时停止。
 
 每次运行最多 6 次顺序调用、每次请求 `max_tokens=1024`、120 秒、零重试，两组交替顺序。上限是发送给供应商的参数，实际供应商是否遵守需核对返回用量；取消不能撤销已经产生的费用。HTTP/传输/超时异常停止整轮，不自动切模型重发。仅 `finish_reason=stop`、收到 `[DONE]` 且非空回答可进入成功判定；截断、过滤、断流一律失败。原始响应只在内存校验，不写入公开结果。
 

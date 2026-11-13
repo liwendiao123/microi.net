@@ -169,7 +169,7 @@ AI 生成的 JSON 能解析，不代表能够安全落地。新增的声明预�
 ### 权限引用与验收结果
 
 开发工具 **6.1.7** 的权限预检与独立验收共同防止“计划可解析但实际授权错误”以及“回包不完整却报告通过”。
-具体回归可从[声明交付检查](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/manifest-delivery)复跑；
+具体回归可从[声明交付检查](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/manifest-delivery)复跑；
 安装包与已加载的 MCP 进程必须包含相同变更，源码测试不代表旧进程自动升级。
 
 升级 CLI 时使用官方 npm 渠道；VS Code 用户通过扩展市场更新吾码插件：
@@ -201,8 +201,8 @@ microi doctor
 `microi_get_manifest_schema` 的 `declarationPreflight.version=1` 表示声明预检协议，
 不能单独代替工具发行版本判断。已经运行的旧 MCP 进程不会因官网更新而自动获得能力。
 它不代替服务端权限、跨资源事务或写后回读；执行阶段失败仍须核对实际状态。
-可复现源码与检查入口见[声明交付证据](https://gitee.com/ITdos/microi.net/tree/master/microi.benchmarks/manifest-delivery)
-（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.benchmarks/manifest-delivery)）。
+可复现源码与检查入口见[声明交付证据](https://gitee.com/ITdos/microi.net/tree/master/microi.doc/scripts/benchmarks/manifest-delivery)
+（[GitHub](https://github.com/itdos/microi.net/tree/master/microi.doc/scripts/benchmarks/manifest-delivery)）。
 
 ### 精确读取与完整性
 

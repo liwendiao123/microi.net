@@ -10,8 +10,8 @@
 4. 人工复核后更新快照及官网案例页。本工具不登录、不连接数据库、不写租户，也不自动发布。
 
 ```sh
-node --test microi.benchmarks/case-evidence/summarize-saas-registry.test.mjs
-node microi.benchmarks/case-evidence/summarize-saas-registry.mjs < private-input.json
+node --test microi.doc/scripts/benchmarks/case-evidence/summarize-saas-registry.test.mjs
+node microi.doc/scripts/benchmarks/case-evidence/summarize-saas-registry.mjs < private-input.json
 ```
 
 输入结构为 `{ "verifiedAt": "ISO-8601 时间", "pages": [完整的最小字段查询响应] }`。原始输入仅供授权操作人处理，不提交到 Git、不放到公开目录、不传给无关第三方；推荐通过进程标准输入直接传递。输出不含客户名称、租户标识、逐行哈希或联系方式。不能用替换名称中一个字的方式冒充匿名化。

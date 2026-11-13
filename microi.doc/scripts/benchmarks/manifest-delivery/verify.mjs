@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// 固定以源码工作区为输入边界，不受调用方当前目录影响。
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
 export const testFiles = ['manifest-preflight.test.ts', 'manifest-context.test.ts', 'manifest-field-relations.test.ts', 'manifest-microservice-module.test.ts', 'advanced-tools-validation-envelope.test.ts'];
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
@@ -107,9 +108,9 @@ export async function verify({ suite = 'manifest' } = {}) {
   return {
     protocolVersion: '1.2.1', suite, evidenceKind: suite === 'full' ? 'public-mcp-offline' : 'registered-handler-contract', startedAt, completedAt: new Date().toISOString(),
     environment: { node: process.version, os: os.platform(), osRelease: os.release(), arch: os.arch() },
-    testReporter: 'tap', runner: { file: 'microi.benchmarks/manifest-delivery/verify.mjs', rawSha256: sha256(runnerBefore), lfSha256: sha256(runnerBefore.toString('utf8').replaceAll('\r\n', '\n')) },
+    testReporter: 'tap', runner: { file: 'microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs', rawSha256: sha256(runnerBefore), lfSha256: sha256(runnerBefore.toString('utf8').replaceAll('\r\n', '\n')) },
     testFiles: selectedTests, minimumTests, sourceTree: treeDigest(before), sources: before, dependencyInputs, compilerInputs,
-    inputFiles: ['microi.benchmarks/manifest-delivery/verify.mjs', ...Object.keys(before).map(name => `microi.mcp/src/${name}`), ...Object.keys(dependencyInputs).map(name => `microi.mcp/${name}`), ...Object.keys(compilerInputs).map(name => `microi.mcp/${name}`)].sort(),
+    inputFiles: ['microi.doc/scripts/benchmarks/manifest-delivery/verify.mjs', ...Object.keys(before).map(name => `microi.mcp/src/${name}`), ...Object.keys(dependencyInputs).map(name => `microi.mcp/${name}`), ...Object.keys(compilerInputs).map(name => `microi.mcp/${name}`)].sort(),
     sourceUnchanged, dependencyUnchanged, compilerUnchanged, counters, exitCode: run.code, timedOut: run.timedOut, outputLimitExceeded: run.outputLimitExceeded,
     rawTapSha256: sha256(run.stdout), stderrSha256: sha256(run.stderr),
     failedTestDiagnostics: failureDiagnostics(run.stdout, testSources),
