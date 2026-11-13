@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
@@ -725,6 +725,11 @@ async function recoverReconcileAfterAmbiguousTimeout(client, snapshots, original
         sourceHashes.get(normalizedKey),
       );
       if (mismatch?.kind === 'field') {
+        // The administrative table reader deliberately masks nested credentials.
+        // A mask is never evidence of equality: obtain a fresh fixed-engine proof.
+        if (mismatch.fieldName === 'TestParam' && String(current.TestParam).includes('***REDACTED***')) {
+          return await verifyRedactedProjectionWithOfficialTask(client, snapshots);
+        }
         throw new Error(`官网 Managed 接口超时回读不一致：${projection.key}.${mismatch.fieldName}`, { cause: originalError });
       }
       if (mismatch?.kind === 'source') {
@@ -756,6 +761,65 @@ async function recoverReconcileAfterAmbiguousTimeout(client, snapshots, original
     PackageHashes: Object.fromEntries(snapshots.map(item => [item.name, item.sha256])),
     RecoveredAfterAmbiguousTimeout: true,
   };
+}
+
+// Scope a receipt to this verification attempt, not just the package content:
+// an older job with matching package hashes cannot attest to the current live rows.
+export async function verifyRedactedProjectionWithOfficialTask(client, snapshots, { pause = ms => new Promise(r => setTimeout(r, ms)), polls = 60 } = {}) {
+  const expected = validateReconcileSnapshots(snapshots);
+  const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
+  const projectionDigest = hash(collectExpectedProjectionEngines(snapshots).map(({key,policy,engine}) =>
+    [key, policy, ...(policy === 'Managed'
+      ? [hash(String(engine.ApiV8Code ?? '')), engine.Version, engine.ApiAddress, engine.ApiRoutes, engine.Id]
+      : ['present'])].map(v => String(v ?? '')).join('|')).sort().join('\n'));
+  const resources = snapshots.map(s => ({ Name: s.name, ExpectedSha256: s.sha256 }));
+  const verificationScope = process.env.MICROI_RELEASE_CANDIDATE
+    ? await readFile(process.env.MICROI_RELEASE_CANDIDATE) : randomUUID();
+  const key = 'official-projection-' + createHash('sha256').update(verificationScope).update(JSON.stringify(resources)).digest('hex');
+  const call = async (action, params) => {
+    const { result } = await callCodexTool(client, action, params, '核验官方后台投影');
+    const text = collectText(result).trim();
+    if (result?.isError) {
+      if (/HTTP\s*5(?:02|03|04|20|22|24)|Origin Time-out|timed?\s*out|timeout/i.test(text)) throw new Error('官方 MCP timeout。');
+      throw new Error('官方 MCP 拒绝后台投影核验。');
+    }
+    return JSON.parse(text.match(/```json\s*([\s\S]*?)\s*```\s*$/)?.[1] || text);
+  };
+  const readTask = async () => {
+    const view = await call('microi_admin_table_data', { operation: 'query', tableName: 'mci_background_task',
+      query: { _Where: [['IdempotencyKey', '=', key]], _SelectFields: ['Id', 'ApiEngineKey', 'IdempotencyKey', 'Status', 'ResultJson'], _PageSize: 2 } });
+    const rows = view?.Data?.Data ?? view?.Data;
+    if (!Array.isArray(rows) || rows.length > 1) throw new Error('官方后台任务回读无效或不唯一。');
+    const task = rows[0];
+    if (task && (!task.Id || task.ApiEngineKey !== officialEngineKey || task.IdempotencyKey !== key)) throw new Error('官方后台任务身份不一致。');
+    return task;
+  };
+  let task = await readTask();
+  if (!task) {
+    // One enqueue only. Even on HTTP timeout read the same candidate-scoped key.
+    try {
+      await call('microi_run_engine_background', { apiEngineKey: officialEngineKey, confirmExecution: officialEngineKey,
+        params: { Action: 'ReconcilePublishedApiEngines', Resources: resources }, title: '核验已发布的官方接口配置',
+        idempotencyKey: key, concurrencyKey: 'official-resources-reconcile', maxAttempts: 1, retryOnFailure: false });
+    } catch (error) {
+      if (!/HTTP\s*5(?:02|03|04|20|22|24)|Origin Time-out|timed?\s*out|timeout/i.test(String(error?.message))) throw error;
+    }
+  }
+  for (let index = 0; index < polls; index++) {
+    if (!task || index) task = await readTask();
+    if (task?.Status === 'Succeeded') {
+      const result = typeof task.ResultJson === 'string' ? JSON.parse(task.ResultJson) : task.ResultJson;
+      if (result?.Code !== 1) throw new Error('官方后台任务未返回成功的接口执行结果。');
+      const data = validateReconcileExecution(result, expected);
+      if (data.ProjectionSha256 !== projectionDigest) throw new Error('官方后台投影摘要与本地冻结接口不一致。');
+      if (Object.keys(data.PackageHashes || {}).length !== resources.length ||
+          resources.some(r => data.PackageHashes?.[r.Name] !== r.ExpectedSha256)) throw new Error('官方后台投影的包摘要与本次快照不一致。');
+      return { ...data, RecoveredWithTrustedTask: true, OfficialProjectionTaskId: task.Id };
+    }
+    if (task && !['Pending', 'Queued', 'Running', 'Retrying'].includes(task.Status)) throw new Error('官方后台投影没有成功完成。');
+    if (index + 1 < polls) await pause(3000);
+  }
+  throw new Error(`尚未获得官方后台投影回执，请按幂等键回读：${key}`);
 }
 
 function createLineJsonRpcClient(server, configPath) {
