@@ -241,6 +241,7 @@ import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import QRCode from 'qrcode'
 import { configureV8, dispatch, getContext, subscribeContext } from './microi.js'
 import { getUserRoleNames } from './personal-settings-user.js'
+import { getAvatarUploadPath } from './personal-settings-avatar.js'
 import { externalProviderGlyph } from './external-provider-presentation.js'
 import {
   beginTotpEnrollment,
@@ -455,8 +456,8 @@ async function uploadPrivateAvatar(event) {
       preferFetch: true,
       resolveUrl: false
     })
-    const path = client.extractUploadPath(result?.Data)
-    if (!path) throw new Error('上传成功但未返回头像路径。')
+    const path = getAvatarUploadPath(result?.Data)
+    if (!path) throw new Error('上传未返回可保存的头像文件路径，请重新选择图片。')
     profile.Avatar = path
     privateAvatarFailed.value = false
     heroAvatarFailed.value = false
@@ -501,8 +502,8 @@ async function uploadPublicAvatar(event) {
       preferFetch: true,
       resolveUrl: false
     })
-    const path = client.extractUploadPath(result?.Data)
-    if (!path) throw new Error('上传成功但未返回头像路径。')
+    const path = getAvatarUploadPath(result?.Data)
+    if (!path) throw new Error('上传未返回可保存的头像文件路径，请重新选择图片。')
     profile.PublicAvatar = path
     publicAvatarFailed.value = false
     heroAvatarFailed.value = false
