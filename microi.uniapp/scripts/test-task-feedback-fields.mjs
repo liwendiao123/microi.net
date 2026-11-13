@@ -9,12 +9,12 @@ const { descriptor } = parse(source)
 const script = descriptor.script.content.replace(/^import[^\n]+\n/gm, '').replace('export default', 'const component =')
 const options = [{ Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }]
 
-function fixture({ type = '回访', followType = '', expectedPaymentDate = '', paymentReceivedDate = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
+function fixture({ type = '回访', followType = '', expectedPaymentDate = '', invoiceDate = '', paymentReceivedDate = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
   const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
   const component = vm.runInNewContext(`${script}\ncomponent`, {
-    themeMixin: {}, V8: {},
+    themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {},
     post: async (url, params) => { calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
-    loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, YujiSKSJ: expectedPaymentDate, ShoukuanDZSJ: paymentReceivedDate, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
+    loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, YujiSKSJ: expectedPaymentDate, KaipiaoSJ: invoiceDate, ShoukuanDZSJ: paymentReceivedDate, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
     loadTaskDevices: async () => { calls.devices++; return deviceRows },
     readTaskDraft: () => draft,
     writeTaskDraft: (key, value) => calls.drafts.push(value), removeTaskDraft() {},
@@ -93,7 +93,9 @@ test('收款任务保留金额录入及数值提交', async () => {
 test('收款完成页使用收款金额和上传发票文案，日期紧跟金额且仅收款展示', () => {
   assert.match(source, /<text>收款金额<\/text>/)
   assert.match(source, /isPaymentTask\s*\?\s*'上传发票'\s*:\s*'服务结果照片'/)
-  assert.match(source, /v-if="isPaymentTask" class="form-row payment-date-row"/)
+  assert.match(source, /v-if="isPaymentTask" class="payment-dates"/)
+  assert.match(source, /<xjy-task-service-date v-model:date="form\[item.model\]"/)
+  assert.match(source, /class="payment-process-label">收款过程/)
   assert.ok(source.indexOf('payment-date-row') > source.indexOf('class="amount-row"'))
   assert.ok(source.indexOf('payment-date-row') < source.indexOf('class="result-textarea"'))
 })
@@ -118,17 +120,35 @@ test('预计收款日期回显、修改、清空及省略均可提交，失败�
   assert.equal(Object.hasOwn(other.calls.submitted[0].values, 'YujiSKSJ'), false)
 })
 
-test('完成服务只填写预计日期，历史到账日期草稿不覆盖验收数据', async () => {
-  assert.doesNotMatch(source, /payment-received-date-row/)
+test('三个日期顺序与客户原生日期控件一致，非收款不提交隐藏日期，收款过程同步原字段', async () => {
   for (const type of ['收款', '维修', '回访', '']) {
-    const { page, calls } = fixture({ type, expectedPaymentDate: '2026-11-20', paymentReceivedDate: '2026-11-21', draft: { savedAt: 1, form: { paymentReceivedDate: '2026-11-22' } } })
+    const { page, calls } = fixture({ type, expectedPaymentDate: '2026-11-20', invoiceDate: '2026-11-19 12:00', paymentReceivedDate: '2026-11-21', draft: { savedAt: 1, form: { paymentReceivedDate: '2026-11-22' } } })
     await page.loadData()
+    assert.equal(page.form.invoiceDate, '2026-11-19')
+    assert.deepEqual(Array.from(page.paymentDateFields, item => item.name), ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ'])
+    assert.ok(page.paymentDateFields.every(item => item.field.component === 'DateTime' && item.field.config.DateTimeType === 'date'))
+    page.form.result = '  客户已付款，等待核对  '
     await page.submit()
     const values = calls.submitted[0].values
-    assert.equal(Object.hasOwn(values, 'ShoukuanDZSJ'), false)
-    if (type === '收款') assert.equal(values.YujiSKSJ, '2026-11-20')
-    else assert.equal(Object.hasOwn(values, 'YujiSKSJ'), false)
+    assert.equal(values.Jieguo, '客户已付款，等待核对')
+    if (type === '收款') {
+      assert.equal(values.YujiSKSJ, '2026-11-20')
+      assert.equal(values.KaipiaoSJ, '2026-11-19')
+      assert.equal(values.ShoukuanDZSJ, '2026-11-22')
+    } else for (const name of ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ']) assert.equal(Object.hasOwn(values, name), false)
   }
+})
+
+test('开票与到账日期可清空，提交失败草稿保留三个日期和过程', async () => {
+  const { page, calls } = fixture({ type: '收款', invoiceDate: '2026-11-19', paymentReceivedDate: '2026-11-21', failSubmit: true })
+  await page.loadData()
+  page.form.invoiceDate = ''; page.form.paymentReceivedDate = ''; page.form.result = '已联系财务'
+  await page.submit()
+  assert.equal(calls.submitted[0].values.KaipiaoSJ, '')
+  assert.equal(calls.submitted[0].values.ShoukuanDZSJ, '')
+  assert.equal(calls.drafts[0].form.result, '已联系财务')
+  assert.equal(calls.drafts[0].form.invoiceDate, '')
+  assert.equal(calls.drafts[0].form.paymentReceivedDate, '')
 })
 
 test('平台字典按真实Key和Value加载，未选择时不自动写入首项', async () => {

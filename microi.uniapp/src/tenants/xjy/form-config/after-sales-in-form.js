@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: InFormV8
- * Version: v1.1.1
+ * Version: v1.1.5
  * Function:
- * - 保留售后初始化和人员权限；回访展示选填服务汇总、跟进方式与时间；预计收款时间和收款到账时间仅在收款任务的新增、编辑和详情显示。
+ * - 保留售后初始化、人员权限、回访汇总；收款日期独立显隐，隐藏流程上门/完成字段；收款过程与移动端共用结果字段；不通过意见只读展示。
  */
 
 // 只显示姓名字段，ID 始终隐藏；已有任务只读，负责人变更仍走客服转交。
@@ -37,7 +37,11 @@ window.VisibleFunc = function(){
   var isShouKuan = V8.Form.Leixing == '收款';
   // 新增、编辑、详情共用入口，类型切换沿用 VisibleFunc；隐藏时保留历史日期。
   V8.FieldSet('YujiSKSJ', 'Visible', isShouKuan);
+  V8.FieldSet('KaipiaoSJ', 'Visible', isShouKuan);
   V8.FieldSet('ShoukuanDZSJ', 'Visible', isShouKuan);
+  // 上门/完成时间属于流程，不再冒充开票/收款日期；保留底层数据和普通服务展示。
+  V8.FieldSet('ShangmenSJ', 'Visible', !isShouKuan);
+  V8.FieldSet('FinishTime', 'Visible', !isShouKuan);
   var isHuiFang = V8.Form.Leixing == '回访';
   var isFormAdd = V8.FormMode == "Add";
   // 回访服务信息选填，普通跟进表单自己的必填配置保持独立。
@@ -68,10 +72,8 @@ window.VisibleFunc = function(){
   V8.FieldSet('ShebiLBTable', 'Visible', !isShouKuan && !isHuiFang);
 
   $('.field_YuyueSJ label span').text(isShouKuan ? '联系时间' : '预约时间');
-  $('.field_ShangmenSJ label span').text(isShouKuan ? '开票时间' : '上门时间');
-  $('.field_FinishTime label span').text(isShouKuan ? '收款时间' : '完成时间');
   $('.field_JieguoTP label span').text(isShouKuan ? '发票图片' : '结果图片');
-  $('.field_Jieguo label span').text(isShouKuan ? '收款联系记录' : isHuiFang ? '服务汇总' : '结果');
+  $('.field_Jieguo label span').text(isShouKuan ? '收款过程' : isHuiFang ? '服务汇总' : '结果');
   V8.FieldSet('KehuYSZT', 'Visible', !isShouKuan);//客户验收状态
   V8.FieldSet('KehuYSSJ', 'Visible', !isShouKuan);
   V8.FieldSet('KehuYSYJ', 'Visible', !isShouKuan);
@@ -142,3 +144,20 @@ if(V8.Form.Leixing == '回访') {
 // console.log(V8.Form);
 
 V8.FormSet('TenantName', V8.CurrentUser.TenantName);
+
+// 不通过意见属于流程结果：普通详情只读展示，退回弹窗单独开放本次输入。
+if (V8.LoadMode !== 'Design') {
+  var acceptanceRejectContext = V8.DataAppend && V8.DataAppend.Type === 'AcceptanceReject';
+  var acceptanceRejectField = acceptanceRejectContext ? V8.DataAppend.AcceptanceOpinionField : '';
+  ['ShangjiaYSYJ', 'KehuYSYJ'].forEach(function(fieldName) {
+    var isRejectionInput = acceptanceRejectContext && acceptanceRejectField === fieldName;
+    V8.FieldSet(fieldName, 'Visible', isRejectionInput || (V8.FormMode !== 'Add' && !!String(V8.Form[fieldName] || '').trim()));
+    V8.FieldSet(fieldName, 'Readonly', !isRejectionInput);
+    V8.FieldSet(fieldName, 'Required', !!isRejectionInput);
+    if (isRejectionInput) {
+      V8.FieldSet(fieldName, 'Label', '具体问题和返工要求');
+      V8.FieldSet(fieldName, 'Placeholder', '请填写具体问题和返工要求（最多500字）');
+      V8.FormSet(fieldName, '');
+    }
+  });
+}

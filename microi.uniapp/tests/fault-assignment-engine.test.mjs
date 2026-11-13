@@ -1,16 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import path from 'node:path'
 import vm from 'node:vm'
-import workspacePaths from '../scripts/lib/workspace-paths.js'
-import { fileURLToPath } from 'node:url'
 
-const project = fileURLToPath(new URL('..', import.meta.url))
-const enginePath = workspacePaths.findSyncedXjyEngine(project, 'xjy-iot-fault-action')
-const engine = fs.readFileSync(enginePath, 'utf8')
-const tenant = path.resolve(path.dirname(enginePath), '../..')
-const event = fs.readFileSync(path.join(tenant, '表单引擎/设备故障报警（diy_xjy_iot_fault）/表单V8事件/后端数据处理V8事件（ServerDataV8）.js'), 'utf8')
+const engine = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-iot-fault-action.js', import.meta.url), 'utf8')
+const event = fs.readFileSync(new URL('../src/tenants/xjy/table-events/iot-fault-server-data.js', import.meta.url), 'utf8')
 const roleId = '11111111-1111-1111-1111-111111111111'
 const serviceRole = 'e0d8e90e-de93-4937-9988-176095377d32'
 
@@ -111,4 +105,20 @@ test('没有写事务的列表和详情从主库读取角色授权', () => {
   f.V8.DbTrans = null
   vm.runInNewContext(event, { V8: f.V8 })
   assert.equal(f.row.CanAssign, 1)
+})
+
+test('关联客服可看同商家故障，但不会因此获得接单或指派能力', () => {
+  const f = fixture({ grants: [], row: { SupportUserId: 'operator' } })
+  vm.runInNewContext(event, { V8: f.V8 })
+  assert.equal(f.row.CanAssign, 0); assert.equal(f.row.CanAcknowledge, 0)
+  const foreign = fixture({ grants: [], row: { SupportUserId: 'operator', TenantId: 'another' } })
+  assert.throws(() => vm.runInNewContext(event, { V8: foreign.V8 }), /无权查看/)
+})
+
+test('人工换人仅为新协议活动故障唤醒首次服务号投递', () => {
+  const f = run({ row: { WxNotifyState: '已提交微信', DeviceStatus: '故障中' } })
+  assert.equal(f.writes[0].WxNextCheckAt, '2026-11-03 17:00:00')
+  for (const row of [{}, { WxNotifyState: '已提交微信', DeviceStatus: '已恢复' }]) {
+    const old = run({ row }); assert.equal(old.writes[0].WxNextCheckAt, undefined)
+  }
 })

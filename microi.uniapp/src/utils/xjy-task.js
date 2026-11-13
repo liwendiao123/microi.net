@@ -179,6 +179,10 @@ export async function loadTasks(options = {}) {
   }
   payload._SelectFields = options.countOnly === true ? ['Id']
     : options.includeCoordinates === true ? TASK_MAP_SELECT_FIELDS : TASK_CARD_SELECT_FIELDS
+  if (!options.countOnly && !options.includeCoordinates && options.cardPhoneFields?.length) {
+    // 附加字段来自当前菜单授权元数据；计数/地图请求不扩列，后端继续执行权限校验。
+    payload._SelectFields = [...new Set([...payload._SelectFields, ...options.cardPhoneFields.filter(name => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))])]
+  }
   const menuId = await taskMenuId(options.refresh === true)
   if (menuId) payload._SysMenuId = menuId
   const key = `task:list:${taskIdentity()}:${JSON.stringify(payload)}`
@@ -392,6 +396,7 @@ export async function loadTaskFilterConfig(refresh = false) {
       storage: 'region'
     },
     menuId: String(menu.Id),
+    fields,
     menu,
     moduleEngineKey: menu.ModuleEngineKey || TASK_TABLE
   }

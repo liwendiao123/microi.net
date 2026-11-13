@@ -224,40 +224,11 @@
                         </div>
                     </section>
                 </div>
+                <MobilePhoneBindingsEditor :schema="schema" scene="MobileCard" :field-options="fieldOptions" :readonly="readonly" :ready="!!diyTableId" />
             </el-tab-pane>
 
             <el-tab-pane label="移动端详情" name="mobile-detail" lazy>
-                <section class="designer-card">
-                    <div class="card-head">
-                        <div>
-                            <div class="card-title">人员电话组合</div>
-                            <div class="form-tip">把电话放在对应人员右侧；只调整移动端详情，保留新增、编辑和 PC 的原有展示。</div>
-                        </div>
-                        <el-button size="small" :icon="Plus" :disabled="readonly || !diyTableId" @click="addPhoneBinding">添加组合</el-button>
-                    </div>
-                    <el-empty v-if="!mobileDetailPhoneBindings.length" description="未配置，电话继续独立成行显示" :image-size="52" />
-                    <article v-for="(binding, index) in mobileDetailPhoneBindings" :key="`phone_${index}`" class="config-block">
-                        <div class="phone-binding-fields">
-                            <label class="compact-field"><span>人员字段</span>
-                                <el-select v-model="binding.PersonField" filterable :disabled="readonly" placeholder="选择人员字段">
-                                    <el-option v-for="item in fieldOptions" :key="item.value" :label="item.label" :value="item.value" />
-                                </el-select>
-                            </label>
-                            <label class="compact-field"><span>电话字段</span>
-                                <el-select v-model="binding.PhoneField" filterable :disabled="readonly" placeholder="选择对应电话字段">
-                                    <el-option v-for="item in fieldOptions" :key="item.value" :label="item.label" :value="item.value" />
-                                </el-select>
-                            </label>
-                            <el-button text type="danger" :icon="Delete" :disabled="readonly" aria-label="删除电话组合" @click="removePhoneBinding(binding)" />
-                        </div>
-                        <div class="phone-binding-options">
-                            <label class="descriptor-switch"><span>启用组合</span><el-switch :model-value="phoneBindingOption(binding.Enabled)" :disabled="readonly" @update:model-value="binding.Enabled = $event" /></label>
-                            <label class="descriptor-switch"><span>显示号码</span><el-switch :model-value="phoneBindingOption(binding.ShowNumber)" :disabled="readonly" @update:model-value="binding.ShowNumber = $event" /></label>
-                            <label class="descriptor-switch"><span>拨号图标</span><el-switch :model-value="phoneBindingOption(binding.EnableDial)" :disabled="readonly" @update:model-value="binding.EnableDial = $event" /></label>
-                            <label class="descriptor-switch"><span>隐藏独立电话行</span><el-switch :model-value="phoneBindingOption(binding.HidePhoneRow)" :disabled="readonly" @update:model-value="binding.HidePhoneRow = $event" /></label>
-                        </div>
-                    </article>
-                </section>
+                <MobilePhoneBindingsEditor :schema="schema" scene="MobileDetail" :field-options="fieldOptions" :readonly="readonly" :ready="!!diyTableId" />
             </el-tab-pane>
 
             <el-tab-pane label="高级 JSON" name="json" lazy>
@@ -289,7 +260,8 @@
 import { computed, defineComponent, getCurrentInstance, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { Delete, Plus } from "@element-plus/icons-vue";
 import { ElButton, ElColorPicker, ElInput, ElOption, ElSelect, ElSwitch } from "element-plus";
-import { addMobileDetailPhoneBinding, mobileDetailPhoneBindingErrors } from "./mobile-detail-phone-config.js";
+import MobilePhoneBindingsEditor from "./mobile-phone-bindings-editor.vue";
+import { mobileDetailPhoneBindingErrors } from "./mobile-detail-phone-config.js";
 
 defineOptions({ name: "DiyModulePresentationDesigner", inheritAttrs: false });
 
@@ -400,8 +372,6 @@ const DEFAULT_VIEW_CONFIG_VERSION = 1;
 const viewSchemaVersion = ref(DEFAULT_VIEW_SCHEMA_VERSION);
 const viewConfigVersion = ref(DEFAULT_VIEW_CONFIG_VERSION);
 const schema = ref({ Views: [] });
-const mobileDetailPhoneBindings = computed(() => Array.isArray(schema.value.MobileDetail?.PhoneBindings)
-    ? schema.value.MobileDetail.PhoneBindings.filter(item => item && typeof item === "object" && !Array.isArray(item)) : []);
 const listView = ref(null);
 const cardView = ref(null);
 const fields = shallowRef([]);
@@ -721,7 +691,7 @@ async function syncToForm(requestId = ++syncRequestId) {
     if (readonly.value || hydrating.value) return true;
     clearTimeout(syncTimer);
     try {
-        const phoneErrors = mobileDetailPhoneBindingErrors(schema.value, fields.value);
+        const phoneErrors = [...mobileDetailPhoneBindingErrors(schema.value, fields.value), ...mobileDetailPhoneBindingErrors(schema.value, fields.value, "MobileCard")];
         if (phoneErrors.length) throw new Error(phoneErrors[0]);
         const text = JSON.stringify(schema.value, null, 2);
         if (requestId !== syncRequestId) return false;
@@ -773,14 +743,6 @@ function setFormValue(name, value, callbackField) {
     formModel.value[name] = value;
     emit("ParentFormSet", name, value);
     emit("CallbackFormValueChange", callbackField || { Name: name, Label: name }, value);
-}
-
-function addPhoneBinding() { addMobileDetailPhoneBinding(schema.value); }
-function phoneBindingOption(value) { return ![false, 0, "0", "false"].includes(value); }
-function removePhoneBinding(binding) {
-    const bindings = schema.value.MobileDetail.PhoneBindings;
-    const index = bindings.indexOf(binding);
-    if (index >= 0) bindings.splice(index, 1);
 }
 
 function addMetric() {

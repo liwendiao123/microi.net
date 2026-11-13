@@ -107,6 +107,8 @@
       "name": "native",
       "root": "pages/native",
       "pages": [
+        { "path": "service-notifications", "style": { "navigationBarTitleText": "服务号通知", "navigationStyle": "custom", "navigationBarTextStyle": "black", "backgroundColor": "#f4f8fa" } },
+        { "path": "service-notification-auth", "style": { "navigationBarTitleText": "服务号授权", "navigationStyle": "default", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black", "backgroundColor": "#f4f8fa" } },
         { "path": "checkin", "style": { "navigationBarTitleText": "拜访打卡", "navigationStyle": "custom", "navigationBarTextStyle": "black", "backgroundColor": "#f4f8fa" } },
         { "path": "repair", "style": { "navigationBarTitleText": "设备报修", "navigationStyle": "custom", "navigationBarTextStyle": "black", "backgroundColor": "#f4f8fa" } },
         { "path": "customer-share", "style": { "navigationBarTitleText": "分享客户", "navigationStyle": "custom", "navigationBarTextStyle": "black", "backgroundColor": "#f4f8fa" } },

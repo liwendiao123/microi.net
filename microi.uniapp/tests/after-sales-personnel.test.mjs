@@ -16,6 +16,19 @@ function context(mode = 'Add', form = {}) {
   return ctx
 }
 
+test('售后原生表单仅收款展示独立日期，类型切换不再复用流程时间', () => {
+  for (const mode of ['Add', 'Edit', 'View']) {
+    const ctx = context(mode, { Leixing: '收款', LeixingZ: 10 })
+    for (const name of ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ']) {
+      assert.equal(hooks.getFieldPresentation(ctx, { Name: name }).visible, true)
+      ctx.form.Leixing = '维修'
+      assert.equal(hooks.getFieldPresentation(ctx, { Name: name }).visible, false)
+      ctx.form.Leixing = '收款'
+    }
+    for (const name of ['ShangmenSJ', 'FinishTime']) assert.equal(hooks.getFieldPresentation(ctx, { Name: name }).visible, false)
+  }
+})
+
 for (const mode of ['Add', 'Edit']) {
   for (const shape of ['raw', 'option']) {
     test(`${mode}/${shape}: 售后任务选择、切换、清空人员时同步电话与隐藏 ID`, async () => {

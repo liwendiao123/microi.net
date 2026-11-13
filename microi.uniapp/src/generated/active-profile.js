@@ -22,6 +22,7 @@ export default {
   "appSubTitle": "让每一次服务都有迹可循",
   "workspaceSubTitle": "让每一杯水都可溯源",
   "shareOfficialAccountApiEngineKey": "xjy-share-official-account",
+  "serviceNotificationApiEngineKey": "xjy-service-notification-binding",
   "guestWelcomeText": "欢迎使用集福鲤",
   "promiseTitle": "清水常伴，服务有迹",
   "promiseText": "客户、设备、合同与售后数据由集福鲤智能数据引擎实时驱动",
@@ -67,7 +68,8 @@ export default {
     "messages": true,
     "news": true,
     "scan": true,
-    "serviceTasks": true
+    "serviceTasks": true,
+    "serviceNotifications": true
   },
   "routes": {
     "about": "/pages/about/index",
@@ -80,6 +82,7 @@ export default {
     "complaintPublic": "/pages/complaint/index?tab=public",
     "complaintDetail": "/pages/complaint/detail",
     "reminders": "/pages/native/reminders",
+    "serviceNotifications": "/pages/native/service-notifications",
     "workspace": "/pages/workspace/index"
   },
   "theme": {

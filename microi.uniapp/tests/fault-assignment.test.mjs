@@ -8,14 +8,20 @@ import { collectModuleActions, isActionVisible } from '../src/platform/view-sche
 const source = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
   .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
   .replace(/export default/g, 'const exported =').replace(/export (?=(?:async )?function|const)/g, '')
-const hooks = vm.runInNewContext(`${source}; exported`, { isFaultAssignment, faultAssignmentParams, FAULT_ASSIGNMENT_COMMAND })
+// 加载原表单脚本时移除了import，须显式提供当前会话与表单补丁协议，才能验证真实初始化路径。
+const hooks = vm.runInNewContext(`${source}; exported`, { isFaultAssignment, faultAssignmentParams, FAULT_ASSIGNMENT_COMMAND,
+  getUser: () => ({ Id: 'operator', Name: '派单人员' }) })
 const ctx = () => ({ tableName: 'diy_xjy_iot_fault', rowId: 'fault-1', menuId: 'menu-1',
   defaultValues: { FaultCommand: FAULT_ASSIGNMENT_COMMAND }, state: {},
+  patchForm(values) { Object.assign(this.form, values) },
   form: { CanAssign: 1, AssignUserId: 'person-1', PlannedServiceAt: '2026-11-04 10:30', AssignmentReason: ' 上门维修 ' } })
 
 test('原生表单选人、时间和说明通过指派接口提交，不信任能力和审计字段', async () => {
   const context = ctx()
   await hooks.initialize(context)
+  assert.equal(context.form.AssignedBy, 'operator')
+  assert.equal(context.form.AssignedName, '派单人员')
+  assert.match(context.form.AssignedAt, /^\d{4}-\d{2}-\d{2} /)
   const values = await hooks.beforeSubmit(context)
   values.CanAssign = 1; values.AssignedBy = 'forged'; values.TenantId = 'other'
   const calls = []

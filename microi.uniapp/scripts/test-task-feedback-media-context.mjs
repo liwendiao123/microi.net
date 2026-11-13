@@ -22,7 +22,7 @@ test('完成服务页模板可编译，仍为照片与视频分别传递字段�
 function fixture(definitions, menu = { Id: 'task-menu' }) {
   const calls = []
   const component = vm.runInNewContext(`${script}\ncomponent`, {
-    themeMixin: {},
+    themeMixin: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {},
     buildFriendShare: () => ({}), buildTimelineShare: () => ({}),
     V8: {}, findMenu: async () => menu,
     loadNativeFormDefinition: async (_table, refresh, options) => {

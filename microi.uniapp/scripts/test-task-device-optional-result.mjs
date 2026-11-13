@@ -31,7 +31,8 @@ test('任务设备处理结果允许为空提交', () => {
 })
 
 test('完成任务页服务汇总允许为空提交', () => {
-  assert.match(feedbackSource, /<text>服务汇总<\/text><text class="section-heading__hint">选填<\/text>/)
+  assert.match(feedbackSource, /<text>服务汇总<\/text><\/view>/)
+  assert.doesNotMatch(feedbackSource, /<text>服务汇总<\/text><text class="section-heading__hint">选填/)
   assert.doesNotMatch(feedbackSource, /section-heading__required[^>]*>必填/)
   assert.doesNotMatch(feedbackSource, /请填写处理结果/)
   assert.doesNotMatch(feedbackSource, /!this\.form\.result\.trim\(\)/)

@@ -179,12 +179,16 @@
       </view>
     </scroll-view>
     <mci-ai-launcher />
+    <!-- #ifdef MP-WEIXIN -->
+    <mci-service-notification-prompt :active="homeVisible && isLoggedIn && !homeMenuLoading && !summaryLoading && !refreshing" />
+    <!-- #endif -->
   </view>
 </template>
 
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import appConfig from '@/config.js'
+import MciServiceNotificationPrompt from '@/components/mci-service-notification-prompt/mci-service-notification-prompt.vue'
 import { getToken, getUser, removeToken } from '@/utils/request.js'
 import { getSysConfig, getServerPath } from '@/utils/sysconfig.js'
 import { themeMixin } from '@/utils/theme.js'
@@ -203,6 +207,7 @@ import tenantRuntime from '@/generated/tenant-runtime.js'
 import { callApiEngine } from '@/platform/business-runtime.js'
 
 export default {
+  components: { MciServiceNotificationPrompt },
   onShareAppMessage() { return buildFriendShare(this, 'pages/workspace/index') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/workspace/index') },
   mixins: [themeMixin],
@@ -212,6 +217,7 @@ export default {
       statusBarHeight: 0,
       logoUrl: appConfig.logoUrl,
       isLoggedIn: false,
+      homeVisible: false,
       currentUser: {},
       businessGroups,
       runtimeBusinessGroups: [],
@@ -329,6 +335,7 @@ export default {
     warmPrimaryTabs(80)
   },
   onShow() {
+    this.homeVisible = true
     this.stopWorkspaceNotices()
     const token = getToken()
     const currentUser = getUser() || {}
@@ -374,8 +381,8 @@ export default {
       this.workspaceNoticesTimer = setInterval(() => this.loadWorkspaceNotices(), 30000)
     }
   },
-  onHide() { this.stopWorkspaceNotices() },
-  onUnload() { this.stopWorkspaceNotices() },
+  onHide() { this.homeVisible = false; this.stopWorkspaceNotices() },
+  onUnload() { this.homeVisible = false; this.stopWorkspaceNotices() },
   methods: {
     // 页面隐藏或身份切换后使旧请求失效，避免迟到的待办覆盖当前账号。
     stopWorkspaceNotices() {

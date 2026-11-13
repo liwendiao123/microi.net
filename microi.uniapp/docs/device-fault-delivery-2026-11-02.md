@@ -1,5 +1,32 @@
 # 设备故障页调整交付记录
 
+## 2026-11-12：物联网故障服务号通知
+
+以下为当前规则，替代下文历史记录中“客服作为售后候补”的说明。通过 `microi_xjy / https://api.jifulii.com / xjy.Product.Internal` 的 MCP 接口引擎、表单事件、字段、菜单、通知配置和定时任务工具发布并回读，无需更新 API 容器或重发小程序。
+
+- 新故障创建时同时固定两种职责：售后按设备合同售后 → 客户售后解析；专属客服独立按合同专属客服 → 客户专属客服解析。人工指派后以当前指定售后为准，不等人工指派才通知默认售后；未绑定微信不会让系统偷偷换人。
+- 同一故障、同一接收人最多发送一次服务号通知。同人兼任两职合并，持续相同故障不重复；没有三十分钟提醒或自动转交。保留原故障周期：故障位变化产生新记录，恢复后再次发生也产生新记录。
+- 微信消息使用与报修相同的服务号类目模板，吾码另建 `IoTFaultTZ`，规则为 `xjy_iot_fault_wechat`。五项字段为客户名称 `thing8`、故障名称 `thing12`、设备名称 `thing17`、发生时间 `time10`、设备地址 `thing5`。点击进入 `pages/business/detail?key=deviceFaults&id=$FaultId$`。
+- 接收人必须有效、同商家、具有故障读取权限且绑定正确服务号。未绑定的一方不阻塞另一方；仍然活动且未接单的故障在绑定后可补齐其首次投递。历史故障不回补，已接单、已恢复及已变化的故障不补发。
+- 数据库唯一消息账本先占位再外发。微信明确失败和网络结果未知均保留结果，禁止自动重发；只有微信明确拒绝过期令牌时刷新一次。任务每三十秒检查队列，等待绑定每分钟检查一次，这些检查不等于重复发消息。
+- 为专属客服增加同商家故障读取范围，仍由原权限控制指派，只有当前负责人可接单。新增五个只读字段及 `WxNextCheckAt,Id` 索引；普通表单编辑不能更改客服归属或重开通知。
+
+线上版本：通知引擎 `xjy-iot-fault-wechat v1.0.2`，故障调度 `xjy-iot-fault-runtime v1.0.9`，处理引擎 `xjy-iot-fault-action v1.1.1`，ServerDataV8 `v1.0.7`，SubmitBeforeServerV8 `v1.0.5`。前两者 `StopHttp=1 / AllowAnonymous=0`。兼容现有宿主内部调用缺失 `V8.InvokeType`，内部调用显式传 `_InvokeType:Server`；HTTP 禁止调用仍是必要的安全边界。
+
+源码位于 `src/tenants/xjy/api-engines/xjy-iot-fault-*.js`、`table-events/iot-fault-*.js`；配置快照及列表权限原文位于 `notifications/iot-fault.config.json` 和 `notifications/iot-fault-list-scope.sql`。线上完整源码已核对 SHA-256 并同步到本地 V8 镜像，`.microi-meta.json` 与文件时间一致。恢复时先读目标现状，增量合并字段和角色权限，不能用快照整表覆盖。
+
+真实验收：用户触发设备后，11:00:15 创建“传感器2故障”，11:00:31 微信接受专属客服消息；用户确认收到并能进入对应故障详情。默认售后已自动选中，但该账号未绑定服务号，状态为“部分已发送，待绑定”，未声称该售后已收信。连续检查同一故障仅有一条成功服务号账本。
+
+列表故障修复：本次更新曾将含 `$CurrentUser.Id$` 的 SQL 用字符串替换参数拼接，触发 JavaScript `$'` 后缀展开，导致列表 SQL 语法错误。已从原条件用回调替换恢复完整占位符，11:15:58 保存回读；用户随后确认首页进入故障列表恢复正常。新增真实 SQL 条件内存执行测试，覆盖售后、客服、管理权限、撤权和跨商家边界，避免仅检查文本包含字段名。
+
+验证：103 项专项测试通过，无失败或跳过，覆盖故障周期、首次投递、幂等、权限、未绑定、失败与未知回执、宿主兼容、列表 SQL、字段保护和既有报修回归。SQL 离线测试使用 Node 24 的内存 SQLite 并补齐 MySQL JSON 函数；不把它称为 MySQL 集成测试，线上列表由用户实测确认。
+
+```powershell
+node --max-old-space-size=384 --test --test-concurrency=1 microi.uniapp/tests/iot-fault-runtime.test.mjs microi.uniapp/tests/iot-fault-wechat.test.mjs microi.uniapp/tests/iot-fault-list-scope.test.mjs microi.uniapp/tests/fault-assignment-engine.test.mjs microi.uniapp/tests/repair-wechat-notification.test.mjs microi.uniapp/tests/repair-notification.test.mjs
+```
+
+四项同步：本次是当前租户业务配置，未扩展平台公共能力，无需更新官方应用母版、官方中文文档或 Skills；既有 MCP 工具已完成配置和回读，无需新增工具。项目文档与可版本管理源码已保存。此次真实测试不包含未绑定售后的手机收信验收，完成本人绑定后方可验收该分支。
+
 ## 16:49 后续：通知记录与服务指派
 
 1. `AttemptsJson` 配置为只读时间线：按时间倒序显示通知结果、人员、来源、指派人、计划服务时间及说明；内部用户和事件 ID 不展示。最近三条默认展开，更多记录逐批查看，空值和损坏历史有友好提示。原始数据不迁移、不改写。

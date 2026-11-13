@@ -304,12 +304,17 @@
 				</view>
 				<text>{{ tenantFormPresentation.floatingAction.label }}</text>
 			</view>
-			<view v-if="!loading && !error && mode === 'View' && rowId && (canEditRecord || tenantFormPresentation.viewActions?.length) && !openSelectorField"
+			<view v-if="!loading && !error && mode === 'View' && rowId && (canEditRecord || moduleFormActions.length || tenantFormPresentation.viewActions?.length) && !openSelectorField"
 				class="form-view-actions">
+				<button v-if="moduleFormActions.length" class="form-view-action" :loading="moduleActionRunning"
+					:disabled="moduleActionRunning || tenantFormPresentation.actionsBusy" hover-class="edit-command--pressed"
+					@tap="runModuleFormAction(moduleFormActions[0])"><text class="module-action-icon">{{ moduleFormActions[0].ActionType === 'ApiEngine' ? '✓' : '↗' }}</text><text>{{ moduleFormActions[0].Label }}</text></button>
+				<button v-if="moduleFormActions.length > 1" class="form-view-action" :disabled="moduleActionRunning"
+					@tap="openModuleFormActions"><text>更多</text></button>
 				<button v-for="action in (tenantFormPresentation.viewActions || [])" :key="action.key"
 					class="form-view-action" :loading="action.loading" :disabled="action.disabled"
 					@tap="runTenantPresentationAction(action.key)"><text>{{ action.icon }} {{ action.label }}</text></button>
-				<button v-if="canEditRecord" class="edit-command" :disabled="tenantFormPresentation.actionsBusy"
+				<button v-if="canEditRecord" class="edit-command" :disabled="moduleActionRunning || tenantFormPresentation.actionsBusy"
 					hover-class="edit-command--pressed" @tap="switchToEdit">
 					<view class="edit-command__icon"></view><text>{{ tenantFormPresentation.editLabel || '编辑' }}</text>
 				</button>
@@ -334,6 +339,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		setUser
 	} from '@/utils/request.js'
 	import { canEditMenuRecord } from '@/platform/menu-permission.js'
+	import { nativeFormActions } from '@/platform/native-form-actions.mjs'
+	import { executeViewAction } from '@/platform/view-actions.js'
+	import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 	import { isReadOnlyTable } from '@/platform/configured-read-api.mjs'
 	import { findMenu } from '@/platform/business-runtime.js'
 	import { buildFormSubsections } from '@/platform/form-subsections.mjs'
@@ -459,6 +467,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				readWhere: [],
 				tenantFormState: {},
 				viewManifest: null,
+				actionMenu: null,
+				moduleActionRunning: false,
 				// zhy: 记录当前打开下拉框的字段名。
 				openSelectorField: '',
 				uploadStates: {},
@@ -483,6 +493,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			}
 		},
 		computed: {
+			moduleFormActions() {
+				return nativeFormActions({ menu: this.actionMenu, manifest: this.viewManifest,
+					form: this.form, user: getUser() || {}, mode: this.mode })
+			},
 			recordReadOnly() { return isReadOnlyTable(this.tableName, businessModules) },
 			canEditRecord() {
 				return !this.recordReadOnly && canEditMenuRecord(this.menuId, getUser() || {})
@@ -892,18 +906,24 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					return
 				}
 				this.loading = true
+				this.actionMenu = null
 				this.embeddedRelatedMore = {}
 				this.error = ''
 				this.errorTitle = '表单加载失败'
 				try {
-					if (this.mode === 'Edit' && this.rowId && isFormEngineRecordAdapter(this.recordAdapter) && !this.tableChildAuth) {
+					if (this.rowId && isFormEngineRecordAdapter(this.recordAdapter) && !this.tableChildAuth) {
 						// URL 的 mode/menuId 由客户端传入，普通记录编辑必须回到当前授权菜单重新核对。
 						const authorizedMenu = await findMenu([], this.tableName, refresh, this.menuId).catch(() => null)
 						if (loadId !== this.formLoadId) return
-						this.menuId = authorizedMenu?.Id || ''
-						if (!authorizedMenu || !canEditMenuRecord(this.menuId, getUser() || {})) this.mode = 'View'
+						this.actionMenu = authorizedMenu
+						if (authorizedMenu) this.menuId = authorizedMenu.Id
+						if (this.mode === 'Edit' && (!authorizedMenu || !canEditMenuRecord(this.menuId, getUser() || {}))) {
+							this.menuId = authorizedMenu?.Id || ''
+							this.mode = 'View'
+						}
 					}
 					const manifestPromise = loadModuleViewManifest({
+						menu: this.actionMenu,
 						table: this.tableName,
 						menuId: this.menuId,
 						menuAliases: this.title ? [this.title.replace(/^(新增|编辑|查看)/, '')] : []
@@ -1007,6 +1027,32 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				} finally {
 					if (loadId === this.formLoadId) this.loading = false
 				}
+			},
+			async runModuleFormAction(action) {
+				if (this.moduleActionRunning || this.tenantFormPresentation.actionsBusy) return
+				// 操作前重新匹配当前权限与行状态，拒绝缓存菜单中已经失效的动作。
+				const current = this.moduleFormActions.find((item) => item.Key === action?.Key)
+				if (!current) return
+				this.moduleActionRunning = true
+				try {
+					const result = await executeViewAction(current, {
+						form: this.form, user: getUser() || {}, menu: this.actionMenu,
+						tableName: this.tableName, tableChildAuth: this.tableChildAuth,
+						refresh: () => this.loadForm(true)
+					})
+					if (result && Number(result.Code) === 1 && current.ActionType === 'ApiEngine') {
+						if (this.notifyOpenerSaved) this.notifyOpenerSaved()
+						uni.$emit('microi:data-changed', { table: this.tableName, id: this.rowId, row: this.form })
+					}
+				} finally {
+					this.moduleActionRunning = false
+				}
+			},
+			openModuleFormActions() {
+				if (this.moduleActionRunning) return
+				const actions = this.moduleFormActions.slice(1)
+				if (!actions.length) return
+				showRowActionSheet(actions, (action) => this.runModuleFormAction(action))
 			},
 			isReadonly(field) {
 				return this.mode === 'View' || !field.editable || this.tenantFieldPresentation(field).readonly === true
@@ -1628,6 +1674,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		line-height: 1.2;
 	}
 	.form-view-action::after { border: none; }
+	.module-action-icon { margin-right: 8rpx; font-size: 30rpx; }
 
 	.native-form {
 		padding: 20rpx 22rpx 0;

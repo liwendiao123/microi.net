@@ -1,5 +1,5 @@
 <template>
-  <view class="list-page" :style="mciTokenStyle">
+  <view class="list-page" :class="{ 'list-page--without-summary': hideListSummary, 'list-page--proposal': key === 'proposals' }" :style="mciTokenStyle">
     <view class="page-header mci-safe-top">
       <view class="nav-row mci-safe-nav-row">
         <view class="nav-icon" hover-class="nav-icon--pressed" @tap="goBack"><text>‹</text></view>
@@ -64,22 +64,22 @@
 
       <scroll-view v-if="statusOptions.length" class="status-scroll" scroll-x :show-scrollbar="false">
         <view class="status-tabs">
-          <view class="status-item" :class="{ active: status === '', 'status-item--counted': showContractListSummary }" @tap="changeStatus('')">
-            <text>全部状态</text><text v-if="showContractListSummary" class="status-item__badge">{{ customerStatusCount('All') }}</text>
+          <view class="status-item" :class="{ active: status === '', 'status-item--counted': showStatusCounts }" @tap="changeStatus('')">
+            <text>全部状态</text><text v-if="showStatusCounts" class="status-item__badge">{{ customerStatusCount('All') }}</text>
           </view>
           <view
             v-for="item in statusOptions"
             :key="item"
             class="status-item"
-            :class="{ active: String(status) === String(item), 'status-item--counted': showContractListSummary }"
+            :class="{ active: String(status) === String(item), 'status-item--counted': showStatusCounts }"
             @tap="changeStatus(item)"
-          ><text>{{ statusOptionLabel(item) }}</text><text v-if="showContractListSummary" class="status-item__badge">{{ customerStatusCount(item) }}</text></view>
+          ><text>{{ statusOptionLabel(item) }}</text><text v-if="showStatusCounts" class="status-item__badge">{{ customerStatusCount(item) }}</text></view>
         </view>
       </scroll-view>
     </view>
 
     <view v-if="metadataError" class="metadata-error" @tap="initializeList(false, true)">{{ metadataError }}，点击重试</view>
-    <view v-else class="summary-strip">
+    <view v-else-if="!hideListSummary" class="summary-strip">
       <image class="summary-icon" :src="entry.icon" mode="aspectFit" />
       <view
         class="summary-metrics"
@@ -290,6 +290,7 @@ import { appendStandardDeleteAction } from '@/platform/module-delete.js'
 import { fieldDisplayValue, parseJson } from '@/platform/native-form.js'
 import { loadApiModuleDefinition, loadModuleDefinition } from '@/platform/module-registry.js'
 import { cardFieldKey, filterVisibleCardLines } from '@/platform/card-field-policy.mjs'
+import { composeCardPhoneLines, cardPhoneRequiredFields } from '@/platform/card-contact-phone.mjs'
 import { requiresAuthorizedMenuContext } from '@/platform/menu-resolution.mjs'
 import { readListEntryPeriod } from '@/platform/list-entry-period.mjs'
 import { resolveStatusOptions, reconcileStatusSelection } from '@/platform/status-filter-options.mjs'
@@ -304,6 +305,7 @@ import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filt
 import MciRestrictedRecordCard from '@/components/mci-restricted-record-card/mci-restricted-record-card.vue'
 import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, customerContractTotalsSupported, customerContractTotalsVisible, hydrateCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
 import { loadCustomerListSummary } from '@/tenants/xjy/customer-list-summary.mjs'
+import { statusOnlyListSupported, listSummaryHidden, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
 import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from '@/tenants/xjy/order-list-summary.mjs'
 import {
   formatDateTime,
@@ -432,6 +434,15 @@ export default {
     },
     showContractListSummary() {
       return this.showCustomerContractTotals || this.showOrderContractSummary
+    },
+    showStatusOnlySummary() {
+      return statusOnlyListSupported(this.config.table || this.baseConfig.table)
+    },
+    hideListSummary() {
+      return listSummaryHidden(this.config.table || this.baseConfig.table)
+    },
+    showStatusCounts() {
+      return this.showContractListSummary || this.showStatusOnlySummary
     },
     canAddRecord() {
       return canAddMenuRecord(this.menuId, this.currentUser)
@@ -564,6 +575,7 @@ export default {
   onUnload() {
     clearTimeout(this.searchTimer)
     this.clearRestrictedLookup()
+    this.customerStatisticsRequestId += 1
   },
   methods: {
     hasFilterValue(value) {
@@ -794,6 +806,7 @@ export default {
           return
         }
         this.viewManifest = manifest
+        merged.phoneBindings = dynamic.phoneBindings || []
         if (manifest.Module && manifest.Module.Id) this.menuId = manifest.Module.Id
         merged.menuId = this.menuId
         if (!merged.hasConfiguredMobileFields && dynamic.lines?.length) merged.lines = dynamic.lines
@@ -864,6 +877,21 @@ export default {
       }
     },
     async loadPlatformStatistics(options, requestId) {
+      if (this.showStatusOnlySummary) {
+        const summaryRequestId = ++this.customerStatisticsRequestId
+        // 统计仅随筛选刷新失效，普通翻页不改变口径；卸载和新筛选均拒绝旧结果回写。
+        const isCurrent = () => summaryRequestId === this.customerStatisticsRequestId
+        this.customerStatusCounts = {}
+        this.customerStatisticsError = ''
+        const result = await loadStatusListCounts(this.config, options, loadModuleRows, isCurrent)
+        if (isCurrent()) {
+          this.customerStatusCounts = result.counts
+          this.customerStatisticsError = result.warning
+        }
+        return
+      }
+      // 需求方案保留日期筛选计数，隐藏的指标不再额外请求。
+      if (this.hideListSummary) return
       const metrics = this.config.statisticsMetrics || []
       const summaryEngine = this.showOrderContractSummary ? ORDER_CONTRACT_TOTALS_ENGINE : CUSTOMER_CONTRACT_TOTALS_ENGINE
       if ((this.showCustomerContractTotals || this.showOrderContractSummary) && metrics.some(metric => metric.apiEngineKey === summaryEngine)) {
@@ -1210,7 +1238,8 @@ export default {
         ...(this.config.lines || []).map((line) => line.field),
         ...(this.config.bottomFields || []).map((item) => typeof item === 'string' ? item : item?.field),
         ...(this.config.tagFields || []).map((item) => typeof item === 'string' ? item : item?.field),
-        this.config.statusField
+        this.config.statusField,
+        ...cardPhoneRequiredFields(this.config.phoneBindings || [], this.config.definition?.fields || [])
       ].filter(Boolean)
       return this.rows.every((row) => fields.every((field) => Object.prototype.hasOwnProperty.call(row, field)))
     },
@@ -1222,12 +1251,13 @@ export default {
       // zhy：后台菜单会清空 config.summaryField 以保留字段标签，长文本识别必须回退到租户基础配置。
       const multilineField = cardFieldKey(this.baseConfig.summaryField || this.config.summaryField)
       const multilineLines = Number(this.baseConfig.summaryLines || this.config.summaryLines) || 3
-      return this.visibleLines(row).map((line) => ({
+      const lines = this.visibleLines(row).map((line) => ({
         ...line,
         value: this.displayValue(row, line),
         rawValue: row[line.field],
         maxLines: cardFieldKey(line.field) === multilineField ? multilineLines : (Number(line.maxLines) || 1)
       })).concat(buildCustomerContractCardLines(this.config.table || this.baseConfig.table, row))
+      return composeCardPhoneLines(lines, this.config.phoneBindings || [], row, this.config.definition?.fields || [])
     },
     periodCount(item) {
       if (Object.prototype.hasOwnProperty.call(this.periodCounts, item.value)) return this.periodCounts[item.value]
@@ -1929,12 +1959,28 @@ export default {
   height: calc(100vh - 438rpx - var(--mci-safe-top));
 }
 
-.data-scroll--proposal { height: calc(100vh - 534rpx - var(--mci-safe-top)); }
+// 方案顶部没有统计块且筛选高度可变，按实际剩余高度分配滚动区，避免旧固定扣减留下空白。
+.list-page--proposal {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-bottom: var(--mci-safe-bottom);
+}
+.list-page--proposal .page-header,
+.list-page--proposal .proposal-compare-tools { flex-shrink: 0; }
+.data-scroll--proposal { flex: 1; height: 0; min-height: 0; }
+
+// 移除统计块后补回与卡片之间相同的 18rpx 留白；方案比价栏仍保留独立操作区域。
+.list-page--without-summary .data-scroll { margin-top: 18rpx; }
+.list-page--without-summary .proposal-compare-tools { margin-top: 18rpx; margin-bottom: 0; }
 
 .data-list,
 .skeleton-list {
   padding: 0 24rpx calc(140rpx + var(--mci-safe-bottom));
 }
+
+// 方案安全区由外层统一留出，内容尾部只保留悬浮新增按钮所需间距。
+.list-page--proposal .data-list { padding-bottom: 140rpx; }
 
 .restricted-results {
   margin-bottom: 22rpx;

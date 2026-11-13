@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.1.8
+ * Version: v1.2.0
  * Function:
- * - 完成售后服务并推进原验收流程；收款任务可选填预计收款日期，收款到账日期由商家验收人员填写；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
+ * - 完成售后服务并推进原验收流程；收款任务独立保存预计收款、开票、到账日期及收款过程，到账日期供商家验收确认；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
  */
 
 function getTypePolicy(task) {
@@ -313,7 +313,7 @@ for(var fieldIndex = 0; fieldIndex < allowedUpdateFields.length; fieldIndex++){
 }
 // 仅以数据库任务类型接收日期，省略参数保留原值；空串表示用户主动清空。
 if (shouhouDDModel.Leixing === '收款') {
-  var paymentDateFields = [['YujiSKSJ', '预计收款日期']];
+  var paymentDateFields = [['YujiSKSJ', '预计收款日期'], ['KaipiaoSJ', '开票日期'], ['ShoukuanDZSJ', '收款到账日期']];
   for (var paymentDateIndex = 0; paymentDateIndex < paymentDateFields.length; paymentDateIndex++) {
     var paymentDateField = paymentDateFields[paymentDateIndex];
     var paymentDateValue = V8.Param[paymentDateField[0]];

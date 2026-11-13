@@ -1,0 +1,61 @@
+// 此模块只处理标准绑定协议，发送服务号与业务规则由租户后端决定。
+export function isServiceNotificationAuthorizeUrl(value, apiBase, osClient) {
+  const url = String(value || '')
+  if (!/^https:\/\/open\.weixin\.qq\.com\/connect\/oauth2\/authorize\?[^#]+#wechat_redirect$/.test(url)) return false
+  const values = {}
+  try {
+    for (const part of url.split('?')[1].split('#')[0].split('&')) {
+      const [name, ...rest] = part.split('=')
+      const key = decodeURIComponent(name)
+      if (Object.prototype.hasOwnProperty.call(values, key)) return false
+      values[key] = decodeURIComponent(rest.join('='))
+    }
+  } catch { return false }
+  return values.redirect_uri === `${String(apiBase).replace(/\/$/, '')}/WeChat/UserInfoCallback?OsClient=${encodeURIComponent(osClient)}`
+    && values.response_type === 'code' && values.scope === 'snsapi_userinfo'
+    && /^[a-f0-9]{32}$/i.test(values.state || '') && Boolean(values.appid)
+}
+
+export function describeServiceNotificationState(status) {
+  if (status?.BindingStatus === 'conflict') return { title: '已有服务号绑定需要核对', note: '为保护原绑定，请联系管理员核对后再开启。', action: 'blocked' }
+  if (status?.BindingStatus === 'authorization_required') return { title: '还差一次服务号授权', note: '暂未匹配到当前账号的通知身份，完成一次授权即可建立绑定。', action: 'authorize' }
+  if (status?.BindingStatus !== 'bound') return { title: '绑定状态暂不可用', note: '请重新核验后再开启。', action: 'retry' }
+  if (status.FollowStatus === 'not_followed') return { title: '请关注通知服务号', note: '账号已绑定，关注服务号后返回此页核验。', action: 'follow' }
+  if (status.FollowStatus !== 'followed') return { title: '关注状态待核验', note: '账号已绑定，暂时无法确认关注状态，请稍后重新核验。', action: 'retry' }
+  return { title: '通知绑定已就绪', note: status.NotificationEnabled
+    ? '将按账号已有权限接收服务提醒，实际送达以通知结果为准。'
+    : '绑定和关注均已确认；当前业务通知暂未启用，请等待管理员开启。', action: 'ready' }
+}
+
+export function createServiceNotificationClient({ request, getIdentity, apiEngineKey, apiBase, osClient }) {
+  let generation = 0, authorizing = null
+  const check = (identity, revision) => {
+    if (!identity || getIdentity() !== identity || generation !== revision) throw new Error('账号或页面已变化，请重新进入后操作。')
+  }
+  async function call(action, identity, revision) {
+    check(identity, revision)
+    if (!/^[a-z0-9-]{3,100}$/.test(apiEngineKey || '')) throw new Error('当前应用尚未配置服务号通知。')
+    const result = await request(`/apiengine/${apiEngineKey}`, { Action: action })
+    check(identity, revision)
+    if (Number(result?.Code) !== 1) throw new Error(result?.Msg || '服务号绑定请求失败，请稍后重试。')
+    return result.Data || {}
+  }
+  return {
+    status() { return call('Status', getIdentity(), generation) },
+    authorize() {
+      if (authorizing) return authorizing
+      const identity = getIdentity(), revision = generation
+      // Prepare独立提交后再取OAuth地址；页面离开或换账号时不能继续发起下一步。
+      const pending = (async () => {
+        await call('Prepare', identity, revision)
+        const result = await call('Authorize', identity, revision)
+        if (!isServiceNotificationAuthorizeUrl(result.AuthorizeUrl, apiBase, osClient)) throw new Error('授权地址校验失败，请联系管理员。')
+        return result.AuthorizeUrl
+      })()
+      authorizing = pending
+      pending.finally(() => { if (authorizing === pending) authorizing = null }).catch(() => {})
+      return pending
+    },
+    cancel() { generation++; authorizing = null }
+  }
+}

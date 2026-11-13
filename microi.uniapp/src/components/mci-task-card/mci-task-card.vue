@@ -15,8 +15,8 @@
 
     <view class="task-card__content">
       <text v-if="item.content" class="task-card__summary">{{ item.content }}</text>
-      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">{{ contactLabel }}</text><text class="line-value">{{ item.contact || '未填写' }}</text></view>
-      <view class="task-card__line">
+      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">{{ contactLabel }}</text><view v-if="phoneComposition && phoneComposition.contact" class="mci-task-contact"><text class="line-value">{{ item.contact || '未填写' }}</text><mci-detail-contact-phone :contact="phoneComposition.contact" compact @dial="$emit('phone', $event)" /></view><text v-else class="line-value">{{ item.contact || '未填写' }}</text></view>
+      <view v-if="!phoneComposition || !phoneComposition.hidePhoneRow" class="task-card__line">
         <text class="line-icon">☎</text><text class="line-label">{{ phoneLabel }}</text>
         <view class="task-card__phone">
           <text class="line-value">{{ item.phone || '未填写' }}</text>
@@ -25,7 +25,7 @@
       </view>
       <view class="task-card__line"><text class="line-icon">◷</text><text class="line-label">计划服务</text><text class="line-value">{{ item.planTimeText || '暂未安排' }}</text></view>
       <view class="task-card__line"><text class="line-icon">⌖</text><text class="line-label">服务地址</text><text class="line-value">{{ item.address || '暂无地址' }}</text></view>
-      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">服务人员</text><text class="line-value">{{ item.serviceUser || '待领取/指派' }}</text></view>
+      <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">服务人员</text><view v-if="phoneComposition && phoneComposition.service" class="mci-task-contact"><text class="line-value">{{ item.serviceUser || '待领取/指派' }}</text><mci-detail-contact-phone :contact="phoneComposition.service" compact @dial="$emit('phone', $event)" /></view><text v-else class="line-value">{{ item.serviceUser || '待领取/指派' }}</text></view>
       <view class="task-card__line"><text class="line-icon">▦</text><text class="line-label">设备数量</text><text class="line-value">{{ deviceCountText }}</text></view>
     </view>
 
@@ -40,11 +40,14 @@
 
 <script>
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
+import MciDetailContactPhone from '@/components/mci-detail-contact-phone/mci-detail-contact-phone.vue'
 
 export default {
   name: 'MciTaskCard',
+  components: { MciDetailContactPhone },
   props: {
     item: { type: Object, required: true },
+    phoneComposition: { type: Object, default: null },
     index: { type: Number, default: 0 },
     stateClass: { type: String, default: '' },
     stateLabel: { type: String, default: '' },
@@ -71,6 +74,8 @@ export default {
 </script>
 
 <style scoped>
+.mci-task-contact { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 0 8rpx; }
+.mci-task-contact > .line-value { white-space: normal; overflow-wrap: anywhere; }
 .task-card { margin-bottom: 16rpx; border: 1px solid #e2eaed; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 5rpx 16rpx rgba(20,65,84,.055); transition: transform .16s ease; }
 .task-card--pressed { transform: scale(.988); }
 .task-card__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; padding: 22rpx 22rpx 16rpx; }

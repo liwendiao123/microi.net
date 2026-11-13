@@ -1,14 +1,15 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-repair-notify-runtime
- * Version: v1.1.3
+ * Version: v1.1.7
  * Function:
- * - 仅服务端报修通知运行时：按数据库当前角色和任务菜单核验提醒范围，客户端携真实会话通过原任务模块读取计数与编号；后台按轮次幂等通知，保持 StopHttp=1、AllowAnonymous=0。
+ * - 仅服务端报修通知运行时：按数据库当前角色、商家和任务菜单核验接收人，分别投递站内及服务号通知；微信按任务轮次和接收人去重，支持无副作用预览及指定任务补投。定时仅处理微信规则启用后创建的报修，保持 StopHttp=1、AllowAnonymous=0。
  */
 
 var TASK_MENU = 'aab7df97-4009-4d9f-89f7-ed30e5eba3fb';
 var POLICY_KEY = 'xjy_repair_submitted';
 var DELIVERY_KEY = 'xjy_repair_delivery';
+var WECHAT_KEY = 'xjy_repair_wechat';
 var action = String(V8.Param.Action || 'Tick');
 var now = DateNow('yyyy-MM-dd HH:mm:ss');
 if (V8.InvokeType === 'Client') return {Code:0,Msg:'该报修运行时仅允许服务端调用'};
@@ -106,7 +107,7 @@ function metrics() {
 function recipients(task,customer,rule) {
   var direct=ids(rule.Receivers), selectedRoles=ids(rule.ReceiversRoles);
   if(direct.length>100 || selectedRoles.length>50)throw new Error('报修额外接收配置超过人数或角色上限');
-  var q=rows('SELECT Id,Name,Account,Phone,TenantId,State,IsDeleted,Level,RoleIds FROM sys_user WHERE TenantId=@tenant AND State=1 AND IFNULL(IsDeleted,0)=0 ORDER BY Id LIMIT 1001',{'@tenant':task.TenantId});
+  var q=rows('SELECT Id,Name,Account,Phone,TenantId,State,IsDeleted,Level,RoleIds,WxMpId,WxOpenId FROM sys_user WHERE TenantId=@tenant AND State=1 AND IFNULL(IsDeleted,0)=0 ORDER BY Id LIMIT 1001',{'@tenant':task.TenantId});
   if(q.length>1000)throw new Error('商家人员超过当前批量核查上限，请缩小通知配置范围');
   var grants=permissions(q),byId={};q.forEach(function(u){byId[String(u.Id)]=u;});
   var service=byId[String(task.ShouhouRYID||'')],serviceP=service && grants[String(service.Id)];
@@ -167,6 +168,85 @@ function processOne() {
   return {Code:1,Data:{State:patch.State,TaskId:task.Id},Msg:patch.LastError||'报修通知已处理'};
 }
 
+/** 微信使用独立策略；固定接收配置必须为空，避免通用通知再次扩大业务已核验的人员范围。 */
+function wechatRule() {
+  var r=V8.FormEngine.GetFormData('mic_msgset',{_Where:[['Key','=',WECHAT_KEY]]});
+  if(r && Number(r.Code)===2)return null;
+  var rule=plain(checked(r,'微信通知配置读取失败').Data);
+  if(!rule || Number(rule.IsEnable)!==1)return null;
+  if(JSON.stringify(list(rule.Type))!==JSON.stringify(['微信公众号模板消息']) || ids(rule.Receivers).length || ids(rule.ReceiversRoles).length || !rule.WxTplMsgId)throw new Error('报修微信规则仅允许服务号通道，固定接收人和角色必须为空，并关联微信模板');
+  return rule;
+}
+
+/** 微信 thing 参数限制为二十个 Unicode 字符；长描述保留在点击后的任务详情，不伪造故障原因。 */
+function wechatText(value,fallback) {
+  var text=String(value || fallback || '').replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+  return Array.from(text).slice(0,20).join('');
+}
+
+/** 从已提交报修及当前权限生成发送上下文；客户端参数不能代替任务、接收人、轮次或模板数据。 */
+function wechatContext() {
+  var id=String(V8.Param.Id||'');if(!id || id.length>64)throw new Error('报修任务编号无效');
+  var task=get('Diy_ShouhouDD',id),outbox=get('diy_xjy_repair_notice',id);
+  if(!task || !outbox || task.TaskSource!=='CustomerRepair' || !task.TenantId || String(outbox.TaskId)!==String(task.Id) || String(task.TenantId)!==String(outbox.TenantId) || [1,2,10].indexOf(Number(task.ZhuangtaiZ))<0)throw new Error('任务不是有效的待处理客户报修');
+  var signature=String(task.ShouhouRYID||'')+'|'+String(task.HouxuFZRID||'');
+  if(outbox.State!=='Done' || String(outbox.Signature)!==signature || Number(outbox.Revision)<1)throw new Error('本轮站内通知尚未完成，微信等待责任轮次确定');
+  var rule=wechatRule();if(!rule)throw new Error('请先启用客户报修微信通知');
+  var tpl=get('wx_tpl_msg',rule.WxTplMsgId);
+  if(!tpl || !tpl.WxMpId || !tpl.TemplateId || !tpl.MiniProgramAppId || tpl.MiniProgramPagePath!=='pages/task/detail?id=$TaskId$')throw new Error('报修微信模板、发送服务号或任务详情跳转配置不完整');
+  var receiving=policy();if(!receiving || Number(receiving.IsEnable)!==1)throw new Error('请先启用客户报修接收配置');
+  var customer=task.KehuID?get('Diy_Kehu',task.KehuID):null;
+  var selected=recipients(task,customer,receiving).Users;
+  var requested=String(V8.Param.ReceiverUserId||'');
+  if(requested) {
+    selected=selected.filter(function(u){return String(u.Id)===requested;});
+    if(!selected.length)throw new Error('补投对象不在该报修当前授权接收范围内');
+  }
+  var bound=selected.filter(function(u){return String(u.WxMpId||'')===String(tpl.WxMpId) && !!String(u.WxOpenId||'').trim();});
+  var types=list(task.BaoxiuLX).map(function(v){return String(v && (v.Value || v.Label || v.Name) || v || '');}).filter(Boolean);
+  var faultAt=String(task.CreateTime||'').replace('T',' ').slice(0,19);
+  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(faultAt))throw new Error('报修创建时间无效，不能生成微信故障时间');
+  // 字段来自服务号 get_all_private_template 的真实定义，不能使用旧备注里的编号。
+  var data={thing8:{value:wechatText(task.KehuMC,'报修客户')},thing12:{value:wechatText(types.join('、') || task.Neirong,'客户报修')},
+    thing17:{value:wechatText(task.ShangpinMC,'报修设备')},time10:{value:faultAt},thing5:{value:wechatText(task.AnzhuangWZ || task.Dizhi,'位置待确认')}};
+  return {Task:task,Outbox:outbox,Rule:rule,Template:tpl,Users:selected,Bound:bound,TemplateData:data,
+    EventId:'repairwx-'+String(task.Id)+'-a'+Number(outbox.Revision),PagePath:'pages/task/detail?id='+encodeURIComponent(task.Id)};
+}
+
+/** 账本只读取当前任务轮次和当前接收人；已有失败/未知回执同样保留，禁止换号或删日志盲目重发。 */
+function wechatLogs(context) {
+  if(!context.Bound.length)return [];
+  return plain(checked(V8.FormEngine.GetTableData('mic_msg_event_log',{_Where:[['EventId','=',context.EventId],['ChannelType','=','微信公众号模板消息'],['ReceiverUserId','In',context.Bound.map(function(u){return String(u.Id);})]],
+    _SelectFields:['Id','ReceiverUserId','IsSuccess','MsgResult'],_PageSize:100}),'微信投递记录读取失败').Data) || [];
+}
+
+/** 预览不发送，返回真实字段与绑定状态；OpenID 和渠道凭据永远不进入预览响应。 */
+function previewWechat() {
+  var context=wechatContext();
+  return {Code:1,Data:{TaskId:context.Task.Id,TaskNo:context.Task.ShouhouFWBH,EventId:context.EventId,TemplateData:context.TemplateData,PagePath:context.PagePath,
+    Recipients:context.Users.map(function(u){return {Id:u.Id,Name:u.Name,Bound:context.Bound.some(function(b){return String(b.Id)===String(u.Id);})};})}};
+}
+
+/** 不持有业务行锁调用微信；专用接口引擎重新核验当前权限并领取持久账本。 */
+function processWechat() {
+  return V8.ApiEngine.Run('xjy-repair-wechat-direct',{Action:'Dispatch',Id:String(V8.Param.Id||''),ReceiverUserId:String(V8.Param.ReceiverUserId||'')});
+}
+
+/** 只扫描规则创建后新增、站内轮次已提交且绑定接收人尚无微信账本的任务；不自动补发历史报修。 */
+function tickWechat() {
+  var rule=wechatRule();if(!rule)return {Selected:0,Processed:0,Failed:0};
+  var enabledAt=String(rule.CreateTime||'').replace('T',' ').slice(0,19),tpl=get('wx_tpl_msg',rule.WxTplMsgId);
+  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(enabledAt) || !tpl || !tpl.WxMpId)throw new Error('微信规则创建时间或模板无效');
+  var candidates=rows("SELECT n.Id FROM diy_xjy_repair_notice n INNER JOIN Diy_ShouhouDD t ON t.Id=n.TaskId AND t.TenantId=n.TenantId WHERE IFNULL(n.IsDeleted,0)=0 AND IFNULL(t.IsDeleted,0)=0 AND t.TaskSource='CustomerRepair' AND t.ZhuangtaiZ IN (1,2,10) AND t.CreateTime>=@enabledAt AND n.State='Done' AND n.Signature=CONCAT(IFNULL(t.ShouhouRYID,''),'|',IFNULL(t.HouxuFZRID,'')) AND EXISTS (SELECT 1 FROM sys_user u WHERE u.TenantId=t.TenantId AND u.State=1 AND IFNULL(u.IsDeleted,0)=0 AND u.WxMpId=@mp AND IFNULL(u.WxOpenId,'')<>'' AND n.NotifiedUserIds LIKE CONCAT('%\"',u.Id,'\"%') AND NOT EXISTS (SELECT 1 FROM mic_msg_event_log l WHERE l.EventId=CONCAT('repairwx-',t.Id,'-a',n.Revision) AND l.ChannelType=@channel AND l.ReceiverUserId=u.Id AND IFNULL(l.IsDeleted,0)=0)) ORDER BY n.CreateTime,n.Id LIMIT 10",{'@enabledAt':enabledAt,'@mp':tpl.WxMpId,'@channel':'微信公众号模板消息'});
+  var processed=0,failed=0;
+  // 每条报修独立调用才能提交领取账本并隔离错误；每轮最多十条，复用已有三十秒调度，不在用户提交事务发送。
+  candidates.forEach(function(row){try{var r=V8.ApiEngine.Run('xjy-repair-notify-runtime',{Action:'WechatProcess',Id:row.Id});if(r && Number(r.Code)===1 && r.Data && !r.Data.Failed && !r.Data.Unknown)processed++;else failed++;}catch(e){failed++;}});
+  return {Selected:candidates.length,Processed:processed,Failed:failed};
+}
+
+if(action==='WechatPreview' || action==='WechatProcess') {
+  try{return action==='WechatPreview'?previewWechat():processWechat();}catch(error){return {Code:0,Msg:String(error.message||'报修微信通知检查失败').slice(0,500)};}
+}
 if(action==='Resolve')return resolveOwners();
 if(action==='Metrics')return metrics();
 if(action==='Process')return processOne();
@@ -175,4 +255,6 @@ if(action!=='Tick')return {Code:0,Msg:'不支持的报修通知操作'};
 var due=rows("SELECT n.Id FROM diy_xjy_repair_notice n INNER JOIN Diy_ShouhouDD t ON t.Id=n.TaskId AND t.TenantId=n.TenantId WHERE IFNULL(n.IsDeleted,0)=0 AND IFNULL(t.IsDeleted,0)=0 AND t.TaskSource='CustomerRepair' AND t.ZhuangtaiZ IN (1,2,10) AND n.NextAttemptAt<=@now AND (IFNULL(n.State,'')<>'Done' OR IFNULL(n.Signature,'')<>CONCAT(IFNULL(t.ShouhouRYID,''),'|',IFNULL(t.HouxuFZRID,''))) ORDER BY n.NextAttemptAt,n.Id LIMIT 50",{'@now':now});
 var processed=0,failed=0;
 due.forEach(function(row){try{var r=V8.ApiEngine.Run('xjy-repair-notify-runtime',{Action:'Process',Id:row.Id});if(r && Number(r.Code)===1)processed++;else failed++;}catch(e){failed++;}});
-return {Code:1,Data:{Selected:due.length,Processed:processed,Failed:failed}};
+var wechat;
+try{wechat=tickWechat();}catch(error){wechat={Selected:0,Processed:0,Failed:1,Error:String(error.message||'微信投递检查失败').slice(0,500)};}
+return {Code:1,Data:{Selected:due.length,Processed:processed,Failed:failed,WeChat:wechat}};
