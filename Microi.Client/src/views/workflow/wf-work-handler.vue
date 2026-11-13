@@ -118,6 +118,7 @@
 
 <script>
 import "./css/index.css";
+import { parseWorkflowFieldPermissions } from "@/utils/workflow-field-permissions.js";
 import { computed } from "vue";
 import { useDiyStore } from "@/pinia";
 import _ from "underscore";
@@ -176,6 +177,8 @@ export default {
             OpenFormMode: "",
             CurrentTableId: "",
             CurrentTableRowId: "",
+            FieldPermissionsInitToken: 0,
+            CurrentFieldsConfigEnabled: false,
             CurrentHideFields: [],
             CurrentDefaultValues: {},
             CurrentShowFields: [],
@@ -670,11 +673,40 @@ export default {
             self.CurrentSelectUsers = [];
             self.CurrentAddUsers = [];
         },
-        /**
-         * 初始化发起流程
-         */
+        // 两种工作流入口共用解析与回调合同，避免各入口独立解释空白名单。
+        SetNodeFieldPermissions(raw) {
+            try {
+                var permissions = parseWorkflowFieldPermissions(raw);
+                this.CurrentFieldsConfigEnabled = permissions.enabled;
+                this.CurrentShowFields = permissions.showFields;
+                this.CurrentReadonlyFields = permissions.readonlyFields;
+                this.CurrentHideFields = permissions.hideFields;
+            } catch (error) {
+                // 坏配置不能降级为可编辑表单；保留空白名单并提示修正节点配置。
+                this.CurrentFieldsConfigEnabled = true;
+                this.CurrentShowFields = [];
+                this.CurrentReadonlyFields = [];
+                this.CurrentHideFields = [];
+                this.DiyCommon.Tips("工作流节点字段配置无效，请检查流程设计", false);
+            }
+        },
+        GetNodeFieldPermissions() {
+            return {
+                CurrentFieldsConfigEnabled: this.CurrentFieldsConfigEnabled,
+                CurrentShowFields: this.CurrentShowFields,
+                CurrentReadonlyFields: this.CurrentReadonlyFields,
+                CurrentHideFields: this.CurrentHideFields
+            };
+        },
         InitStartWork(param, callback) {
             var self = this;
+            // 节点请求按打开代次隔离；失败或未完成时不保留上一节点的权限和模型。
+            var initToken = ++self.FieldPermissionsInitToken;
+            self.CurrentNodeModel = {};
+            self.CurrentFieldsConfigEnabled = true;
+            self.CurrentShowFields = [];
+            self.CurrentReadonlyFields = [];
+            self.CurrentHideFields = [];
 
             self.CurrentStartType = "StartWork";
             self.IsNextNodeConfirmUsers = false;
@@ -700,6 +732,7 @@ export default {
 
             self.CurrentHideFields = [];
             self.DiyCommon.Post("/api/FormEngine/NewGuid", {}, function (result) {
+                if (initToken !== self.FieldPermissionsInitToken) return;
                 if (self.DiyCommon.Result(result)) {
                     self.CurrentTableRowId = result.Data;
                     //获取字段设置
@@ -709,37 +742,13 @@ export default {
                             FlowDesignId: self.CurrentFlowDesignId
                         },
                         async function (result) {
+                            if (initToken !== self.FieldPermissionsInitToken) return;
                             if (self.DiyCommon.Result(result)) {
                                 // self.CurrentStartNodeModel = result.Data;
                                 self.CurrentNodeModel = result.Data;
                                 self.CurrentNodeId = result.Data.Id;
 
-                                var fieldsConfig = [];
-                                // if (!self.DiyCommon.IsNull(self.CurrentStartNodeModel.FieldsConfig)) {
-                                //     fieldsConfig = JSON.parse(self.CurrentStartNodeModel.FieldsConfig);
-                                // }
-                                if (!self.DiyCommon.IsNull(self.CurrentNodeModel.FieldsConfig)) {
-                                    fieldsConfig = JSON.parse(self.CurrentNodeModel.FieldsConfig);
-                                }
-                                //哪些字段要隐藏（不显示的就要隐藏）,或者说哪些字段要显示? 一般是要隐藏的比较少，指定比较少的
-                                //哪些字段可编辑，也就是哪些要只读，一般是可编辑的少，
-                                var currentHideFields = [];
-                                var currentShowFields = [];
-                                var currentReadonlyFields = [];
-                                fieldsConfig.forEach((config) => {
-                                    // if (config.Display == false) {
-                                    //     currentHideFields.push(config.Name);
-                                    // }
-                                    if (config.Display) {
-                                        currentShowFields.push(config.Name);
-                                    }
-                                    if (config.Edit == false) {
-                                        currentReadonlyFields.push(config.Name);
-                                    }
-                                });
-                                self.CurrentShowFields = currentShowFields;
-                                // self.CurrentHideFields = currentHideFields;
-                                self.CurrentReadonlyFields = currentReadonlyFields;
+                                self.SetNodeFieldPermissions(result.Data.FieldsConfig);
 
                                 // self.ShowStartFlowForm = true;//回调执行
                                 self.$emit("CallbackInitStartWork");
@@ -747,11 +756,8 @@ export default {
                                 self.$nextTick(function () {
                                     if (callback) {
                                         // self.$refs.diyFormWfWork.Init();//这句放到callback里面执行
-                                        callback({
-                                            CurrentTableRowId: self.CurrentTableRowId,
-                                            CurrentShowFields: self.CurrentShowFields,
-                                            CurrentReadonlyFields: self.CurrentReadonlyFields
-                                        });
+                                        if (initToken !== self.FieldPermissionsInitToken) return;
+                                        callback({ CurrentTableRowId: self.CurrentTableRowId, ...self.GetNodeFieldPermissions() });
                                     }
                                 });
                             }
@@ -763,6 +769,14 @@ export default {
         },
         InitSendWork(param, callback) {
             var self = this;
+            // 节点请求按打开代次隔离；失败或未完成时不保留上一节点的权限和模型。
+            var initToken = ++self.FieldPermissionsInitToken;
+            self.CurrentNodeModel = {};
+            self.CurrentFieldsConfigEnabled = true;
+            self.CurrentShowFields = [];
+            self.CurrentReadonlyFields = [];
+            self.CurrentHideFields = [];
+
 
             self.CurrentFlowDesign = param.CurrentFlowDesign;
             self.CurrentFlowDesignId = param.CurrentFlowDesign ? param.CurrentFlowDesign.Id : param.CurrentFlowDesignId;
@@ -795,6 +809,7 @@ export default {
             self.CurrentApprovalIdea = "";
 
             self.DiyCommon.Post("/api/WorkFlow/getWFNodeModel", { NodeId: self.CurrentNodeId }, function (result) {
+                if (initToken !== self.FieldPermissionsInitToken) return;
                 if (self.DiyCommon.Result(result)) {
                     self.CurrentNodeModel = result.Data;
 
@@ -814,41 +829,12 @@ export default {
                     }
                     self.CurrentBackNodes = currentBackNodes;
 
-                    var fieldsConfig = [];
-                    if (!self.DiyCommon.IsNull(self.CurrentNodeModel.FieldsConfig)) {
-                        fieldsConfig = JSON.parse(self.CurrentNodeModel.FieldsConfig);
-                    }
-
-                    //哪些字段要隐藏（不显示的就要隐藏）,或者说哪些字段要显示? 一般是要隐藏的比较少，指定比较少的
-                    //哪些字段可编辑，也就是哪些要只读，一般是可编辑的少，
-                    var currentHideFields = [];
-                    var currentShowFields = [];
-                    var currentReadonlyFields = [];
-                    fieldsConfig.forEach((config) => {
-                        // if (config.Display == false) {
-                        //     currentHideFields.push(config.Name);
-                        // }
-                        if (config.Display) {
-                            currentShowFields.push(config.Name);
-                        }
-                        if (config.Edit == false) {
-                            currentReadonlyFields.push(config.Name);
-                        }
-                    });
-                    self.CurrentShowFields = currentShowFields; //上级回调函数执行
-                    // self.CurrentHideFields = currentHideFields;
-                    self.CurrentReadonlyFields = currentReadonlyFields; //上级回调函数执行
-                    // self.ShowFieldFormDrawer = true;//上级回调函数执行
-                    self.$emit("CallbackInit", {
-                        CurrentShowFields: currentShowFields,
-                        CurrentReadonlyFields: currentReadonlyFields
-                    });
+                    self.SetNodeFieldPermissions(result.Data.FieldsConfig);
+                    self.$emit("CallbackInit", self.GetNodeFieldPermissions());
                     self.$nextTick(function () {
                         if (callback) {
-                            callback({
-                                CurrentShowFields: self.CurrentShowFields,
-                                CurrentReadonlyFields: self.CurrentReadonlyFields
-                            });
+                            if (initToken !== self.FieldPermissionsInitToken) return;
+                            callback(self.GetNodeFieldPermissions());
                             //self.$refs.diyFormWfWork.Init(true);//上级回调函数执行  //放到了callback去执行
                         }
                     });

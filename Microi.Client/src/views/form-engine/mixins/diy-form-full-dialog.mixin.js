@@ -32,6 +32,7 @@ export default {
         // ========== 打开详情（核心方法，以diy-table.vue为准） ==========
         OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
+            self.ResetWorkflowFieldPermissions(isOpenWorkFlowForm === true && ["StartWork", "DoWork"].includes(wfParam?.WorkType));
             self.ResetFormRelatedData?.();
             formMode = normalizeFormOpenMode(formMode, tableRowModel?.Id);
             formTrace("diy-form-full:open-detail", {
@@ -406,6 +407,7 @@ export default {
         onDrawerClosed() {
             var self = this;
             self._cancelFieldFormOpen();
+            self.ResetWorkflowFieldPermissions();
             self.showMobileFabMenu = false;
             self.CurrentRowModel = {};
             self.CloseFormNeedConfirm = false;
@@ -420,6 +422,7 @@ export default {
         onDialogClosed() {
             var self = this;
             self._cancelFieldFormOpen();
+            self.ResetWorkflowFieldPermissions();
             self.WebosFormMaximized = false;
             self.WebosFormMinimized = false;
             self.showMobileFabMenu = false;
@@ -647,6 +650,8 @@ export default {
             var self = this;
             self.TrackDetailClose(tableRowId);
             self._cancelFieldFormOpen();
+            // 退出 V8 可能异步等待；关闭完成前保留当前限制，只作废旧节点回调。
+            self.WorkflowInitToken = (self.WorkflowInitToken || 0) + 1;
             // 移动端关闭Drawer时：如果是通过代码关闭（非popstate触发），需要回退pushState推入的历史记录
                         // if (dialogId === 'ShowFieldFormDrawer' && self._drawerPopstateHandler) {
                         //     // 先移除监听，避免history.back()触发的popstate再次执行关闭

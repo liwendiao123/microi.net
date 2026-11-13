@@ -1,6 +1,18 @@
 
 export default {
     methods: {
+        ResetWorkflowFieldPermissions(pending = false) {
+            // 同一容器可打开不同节点或普通记录；旧节点响应不能改变新表单。
+            this.WorkflowInitToken = (this.WorkflowInitToken || 0) + 1;
+            this.WorkflowShowFields = [];
+            this.WorkflowReadonlyFields = [];
+            this.WorkflowFieldsRestricted = pending;
+        },
+        ApplyWorkflowFieldPermissions(payload) {
+            this.WorkflowShowFields = payload.CurrentShowFields || [];
+            this.WorkflowReadonlyFields = payload.CurrentReadonlyFields || [];
+            this.WorkflowFieldsRestricted = payload.CurrentFieldsConfigEnabled === true;
+        },
         // ========== 获取当前激活的右侧面板（PC=formRightPanel；移动端抽屉=formRightPanelMobile） ==========
         GetActiveRightPanel() {
             // 移动端时，若抽屉已渲染，优先使用移动端面板；否则回退至 PC 面板（PC 面板可能仍存在）
@@ -196,6 +208,12 @@ export default {
         },
         InitWorkFlow(wfParam) {
             var self = this;
+            self.ResetWorkflowFieldPermissions(wfParam.WorkType === "DoWork" || wfParam.WorkType === "StartWork");
+            var workflowToken = self.WorkflowInitToken;
+            var isCurrent = () => !self._isDestroyed && workflowToken === self.WorkflowInitToken;
+            var applyPermissions = payload => {
+                if (isCurrent()) self.ApplyWorkflowFieldPermissions(payload);
+            };
             self.OpenDiyFormWorkFlowType = wfParam;
             self.FormWF = self.GetFormWF();
             // ========== DoWork：从【去处理】按钮进入，初始化处理工作面板 ==========
@@ -219,9 +237,10 @@ export default {
                 var retryCountDo = 0;
                 var maxRetriesDo = 40;
                 var tryInitSendWork = function () {
+                    if (!isCurrent()) return;
                     var handler = self.GetActiveWfWorkHandler();
                     if (handler && typeof handler.InitSendWork === 'function') {
-                        handler.InitSendWork(doWorkParam, function () { });
+                        handler.InitSendWork(doWorkParam, applyPermissions);
                     } else if (retryCountDo < maxRetriesDo) {
                         retryCountDo++;
                         setTimeout(tryInitSendWork, 50);
@@ -243,6 +262,7 @@ export default {
                             }
                         },
                         function (result) {
+                            if (!isCurrent()) return;
                             if (result.Code == 1 && !self.DiyCommon.IsNull(result.Data)) {
                                 self.OpenDiyFormWorkFlow = true;
                                 self.FormRightType = "WorkFlow";
@@ -255,6 +275,7 @@ export default {
                                 var retryCount = 0;
                                 var maxRetries = 40;
                                 var tryInitHistory = function () {
+                                    if (!isCurrent()) return;
                                     var hist = self.GetActiveWfHistory();
                                     if (hist) {
                                         hist.Init(historyParam);
@@ -290,10 +311,10 @@ export default {
                 var retryCount = 0;
                 var maxRetries = 40;
                 var tryInitStartWork = function () {
+                    if (!isCurrent()) return;
                     var handler = self.GetActiveWfWorkHandler();
                     if (handler) {
-                        handler.InitStartWork(param, function (callbackObj) {
-                        });
+                        handler.InitStartWork(param, applyPermissions);
                     } else if (retryCount < maxRetries) {
                         retryCount++;
                         setTimeout(tryInitStartWork, 50);

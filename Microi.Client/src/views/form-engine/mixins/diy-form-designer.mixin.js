@@ -100,9 +100,9 @@ getActiveTabFieldsForSort() {
             return (self.DiyFieldList || [])
                 .filter((field) => {
                     if (!field) return false;
-                    var shouldShow = self.ShowHideField === true ||
+                    var shouldShow = (!self.ShowFieldsEnabled || self.ShowFields.includes(field.Name)) && (self.ShowHideField === true ||
                         ((self.ShowFields.length === 0 || self.ShowFields.indexOf(field.Name) > -1) &&
-                         self.HideFields.indexOf(field.Name) === -1);
+                         self.HideFields.indexOf(field.Name) === -1));
                     if (!shouldShow) return false;
                     var fieldTab = field.Tab || '';
                     if (activeTab) {

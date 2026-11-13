@@ -13,6 +13,7 @@
                     :DefaultValues="CurrentDefaultValues"
                     :HideFields="CurrentHideFields"
                     :ShowFields="CurrentShowFields"
+                    :ShowFieldsEnabled="CurrentFieldsConfigEnabled"
                     :FormWF="FormWF"
                     :ReadonlyFields="CurrentReadonlyFields"
                     @CallbackGetDiyField="CallbackGetDiyField"
@@ -63,6 +64,7 @@ export default {
             CurrentDefaultValues: {},
             //暂时未用到
             CurrentHideFields: [],
+            CurrentFieldsConfigEnabled: true,
             CurrentShowFields: [],
             CurrentReadonlyFields: [],
             //是否已经提交过发起流程了，提交过后，表单需要置为修改模式，而不是新增模式。
@@ -438,6 +440,11 @@ export default {
          */
         InitStartWork(param) {
             var self = this;
+            // 专用表单与新版抽屉共用空白名单语义，加载期间不显示上一节点字段。
+            self.CurrentFieldsConfigEnabled = true;
+            self.CurrentShowFields = [];
+            self.CurrentReadonlyFields = [];
+
             self.FormWF = {
                 IsWF: true,
                 WorkType: "StartWork"
@@ -449,6 +456,7 @@ export default {
             self.$nextTick(function () {
                 self.$refs.refWfWorkHandler.InitStartWork(param, function (callbackObj) {
                     self.CurrentTableRowId = callbackObj.CurrentTableRowId;
+                    self.CurrentFieldsConfigEnabled = callbackObj.CurrentFieldsConfigEnabled === true;
                     self.CurrentShowFields = callbackObj.CurrentShowFields;
                     self.CurrentReadonlyFields = callbackObj.CurrentReadonlyFields;
 
@@ -461,6 +469,11 @@ export default {
          */
         InitSendWork(param) {
             var self = this;
+            // 专用表单与新版抽屉共用空白名单语义，加载期间不显示上一节点字段。
+            self.CurrentFieldsConfigEnabled = true;
+            self.CurrentShowFields = [];
+            self.CurrentReadonlyFields = [];
+
             self.FormWF = {
                 IsWF: true,
                 WorkType: "SendWork"
@@ -470,6 +483,7 @@ export default {
             self.CurrentTableRowId = param.CurrentTableRowId;
             self.$nextTick(function () {
                 self.$refs.refWfWorkHandler.InitSendWork(param, function (callbackObj) {
+                    self.CurrentFieldsConfigEnabled = callbackObj.CurrentFieldsConfigEnabled === true;
                     self.CurrentShowFields = callbackObj.CurrentShowFields;
                     self.CurrentReadonlyFields = callbackObj.CurrentReadonlyFields;
 

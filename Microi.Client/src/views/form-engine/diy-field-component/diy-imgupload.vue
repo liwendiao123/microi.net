@@ -3,7 +3,7 @@
         <!-- 上传组件 - 编辑/新增模式 -->
         <!-- 相册选择保留系统默认行为，拍摄入口通过独立的原生 input 明确请求摄像头。 -->
         <el-upload
-            v-if="FormMode != 'View' && field.Visible"
+            v-if="isImageEditable"
             ref="uploadRef"
             class="mci-compact-upload"
             drag
@@ -51,7 +51,7 @@
         <!-- capture 必须落到原生文件 input；不能只写在 el-upload 的外层组件上。
              拍摄一次返回一张照片，多图字段可以连续拍摄；相册 input 仍保留 multiple。 -->
         <input
-            v-if="FormMode != 'View' && field.Visible"
+            v-if="isImageEditable"
             ref="cameraInputRef"
             type="file"
             accept="image/*"
@@ -63,7 +63,7 @@
         />
 
         <!-- 单图片显示 - 编辑/新增模式 -->
-        <div v-if="FormMode != 'View' && field.Visible && !getMultipleFlag && isValidSingleImgValue(modelValue)"
+        <div v-if="isImageEditable && !getMultipleFlag && isValidSingleImgValue(modelValue)"
             class="single-img-display">
             <div
                 v-if="isImagePathLoading(getImageDisplayPath())"
@@ -104,7 +104,7 @@
         </div>
 
         <!-- 查看模式 - 单图片 -->
-        <div v-if="FormMode == 'View' && !getMultipleFlag && isValidSingleImgValue(modelValue)"
+        <div v-if="isImageReadonly && !getMultipleFlag && isValidSingleImgValue(modelValue)"
             class="single-img-display view-mode">
             <div
                 v-if="isImagePathLoading(getImageDisplayPath())"
@@ -141,7 +141,7 @@
                 :data-id="img.Id"
                 :body-style="{ padding: '0px' }"
             >
-                <el-icon class="drag-handle"><Rank /></el-icon>
+                <el-icon v-if="isImageEditable" class="drag-handle"><Rank /></el-icon>
                 <!-- zhy取消浏览器图片预览@click="openImagePreview(img)" ，开通遮罩层取消图片预览:hide-on-click-modal='true'  ，:initial-index="index"该属性主要是支持多图预览可以点击预览对应图片而不是默认第一张---->
                 <div
                     v-if="isImagePathLoading(FormDiyTableModel[field.Name + '_' + img.Id + '_RealPath'])"
@@ -166,7 +166,7 @@
                     <div class="img-detail">
                         <div class="img-name" :title="img.Name">
                             <el-input
-                                v-if="FormMode == 'Edit' || FormMode == 'Add'"
+                                v-if="isImageEditable && (FormMode == 'Edit' || FormMode == 'Add')"
                                 v-model="img.Name"
                                 size="small"
                             />
@@ -195,7 +195,7 @@
                         <el-tag v-else type="danger" size="small">失败</el-tag>
                     </div>
                     <el-button
-                        v-if="FormMode != 'View'"
+                        v-if="isImageEditable"
                         type="danger"
                         size="small"
                         :icon="Delete"
@@ -411,6 +411,8 @@ const props = defineProps({
         type: String,
         default: ''
     },
+    FieldReadonly: { type: Boolean, default: false },
+    ReadonlyFields: { type: Array, default: () => [] },
     SysConfig: {
         type: Object,
         default: () => ({})
@@ -447,6 +449,13 @@ const SysConfig = computed(() => ({
     ...(props.SysConfig || {})
 }));
 
+// 节点、模块与字段自身的只读限制取并集；隐藏入口之外，异步恢复和直接事件也须复核。
+const readonlyFlag = value => [true, 1, '1', 'true'].includes(value);
+const isImageReadonly = computed(() => props.FormMode === 'View'
+    || readonlyFlag(props.FieldReadonly) || readonlyFlag(props.field.Readonly)
+    || props.ReadonlyFields.includes(props.field.Name));
+const isImageEditable = computed(() => !isImageReadonly.value && !!props.field.Visible);
+
 // 响应式数据
 const uploadRef = ref(null);
 const cameraInputRef = ref(null);
@@ -456,7 +465,7 @@ const showCameraCapture = computed(() => (
 
 // 只查找当前字段自己的上传 input，避免同一表单多个图片字段互相串图。
 const getGalleryInput = () => uploadRef.value?.$el?.querySelector('input.el-upload__input');
-const canSelectImage = () => props.FormMode !== 'View' && !!props.field.Visible;
+const canSelectImage = () => isImageEditable.value;
 const openImagePicker = (source) => {
     if (!canSelectImage()) return;
     const input = source === 'camera' ? cameraInputRef.value : getGalleryInput();
@@ -736,24 +745,21 @@ const isImagePathLoading = (path) => DiyCommon.IsNull(path) || path === './stati
 
 // 初始化拖动排序
 const initSortable = () => {
-    // 确保容器存在且FormMode不是View
-    if (!sortableContainer.value || props.FormMode === 'View') {
-        return;
-    }
-
     // 如果已经初始化过，先销毁
     if (sortableInstance) {
         sortableInstance.destroy();
         sortableInstance = null;
     }
+    if (!sortableContainer.value || !isImageEditable.value) return;
 
     // 使用nextTick确保DOM完全渲染
     nextTick(() => {
-        if (sortableContainer.value) {
+        if (sortableContainer.value && isImageEditable.value) {
             sortableInstance = Sortable.create(sortableContainer.value, {
                 animation: 150,
                 handle: '.drag-handle',
                 onEnd: (evt) => {
+                    if (!isImageEditable.value) return;
                     const { oldIndex, newIndex } = evt;
                     if (oldIndex === newIndex) return;
 
@@ -802,6 +808,7 @@ const handleCropCancel = () => finishCropDialog(null);
 
 const enqueueImageCrop = (file, config) => {
     const task = cropQueue.then(() => new Promise((resolve) => {
+        if (!isImageEditable.value) { resolve(null); return; }
         cropDialogResolver = resolve;
         cropDialogFile.value = file;
         cropDialogConfig.value = normalizeImageCropConfig(config);
@@ -828,6 +835,11 @@ const runBeforeUploadV8 = (file) => {
 // 自定义上传保证裁剪图与未修改原图在同一 multipart 请求中送达。
 // 后端先把 MicroiOriginalFile 写入私有桶，成功后才会保存裁剪展示图。
 const performImageUpload = (options) => {
+    // 上传前 V8/裁剪可跨多个异步阶段，网络真正发起前仍以当前只读状态为准。
+    if (!isImageEditable.value) {
+        pendingCropUploads.delete(getUploadUid(options.file));
+        return { abort() {} };
+    }
     const rawFile = options.file;
     const uid = getUploadUid(rawFile);
     const cropPayload = pendingCropUploads.get(uid);
@@ -903,6 +915,7 @@ const onExceed = () => {
 
 // 上传前的准备逻辑（提取为独立函数，供V8事件回调使用）
 const setupBeforeImgUpload = (file) => {
+    if (!isImageEditable.value) return;
     if (!getMultipleFlag.value) {
         // 单图片模式：设置上传中状态
         props.FormDiyTableModel[props.field.Name] = '正在上传中...';
@@ -924,6 +937,7 @@ const setupBeforeImgUpload = (file) => {
 
 // 上传前的钩子
 const BeforeImgUpload = async (file) => {
+    if (!isImageEditable.value) return false;
     // 验证文件类型
     const isImage = file.type.startsWith('image/');
     if (!isImage) {
@@ -939,7 +953,7 @@ const BeforeImgUpload = async (file) => {
     }
 
     const v8Allowed = await runBeforeUploadV8(file);
-    if (!v8Allowed) return false;
+    if (!v8Allowed || !isImageEditable.value) return false;
 
     const cropConfig = activeCropConfig.value;
     if (cropConfig.Enabled) {
@@ -948,7 +962,7 @@ const BeforeImgUpload = async (file) => {
             return false;
         }
         const cropResult = await enqueueImageCrop(file, cropConfig);
-        if (!cropResult) return false;
+        if (!cropResult || !isImageEditable.value) return false;
         if (!cropResult.bypass) pendingCropUploads.set(getUploadUid(file), cropResult);
     }
 
@@ -958,6 +972,7 @@ const BeforeImgUpload = async (file) => {
 
 // 图片上传移除
 const ImgUploadRemove = (file, fileList) => {
+    if (!isImageEditable.value) return;
     if (!getMultipleFlag.value) {
         props.FormDiyTableModel[props.field.Name] = '';
         emit('update:modelValue', '');
@@ -1169,6 +1184,7 @@ const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', exp
 
 // 确认删除图片
 const ConfirmDelUploadImgs = (img) => {
+    if (!isImageEditable.value) return;
     ElMessageBox.confirm(
         `确定要删除图片 "${img.Name}" 吗？`,
         '删除确认',
@@ -1184,6 +1200,7 @@ const ConfirmDelUploadImgs = (img) => {
 
 // 删除多图片
 const DelUploadImgs = (img) => {
+    if (!isImageEditable.value) return;
     const images = props.FormDiyTableModel[props.field.Name].filter(i => i.Id !== img.Id);
     props.FormDiyTableModel[props.field.Name] = images;
     emit('update:modelValue', images);
@@ -1191,6 +1208,7 @@ const DelUploadImgs = (img) => {
 
 // 确认删除单图片
 const ConfirmDelSingleUpload = () => {
+    if (!isImageEditable.value) return;
     const imgName = GetFileName(props.modelValue);
     ElMessageBox.confirm(
         `确定要删除图片 "${imgName}" 吗？`,
@@ -1207,6 +1225,7 @@ const ConfirmDelSingleUpload = () => {
 
 // 删除单图片
 const DelSingleUpload = () => {
+    if (!isImageEditable.value) return;
     delete props.FormDiyTableModel[props.field.Name];
     delete props.FormDiyTableModel[props.field.Name + '_' + props.field.Name + '_RealPath'];
     delete props.FormDiyTableModel[props.field.Name + '_FileSize'];
@@ -1226,6 +1245,7 @@ const DelSingleUpload = () => {
 
 // 更新单图文件名
 const updateSingleImageName = () => {
+    if (!isImageEditable.value) return;
     const normalized = normalizeValue(props.modelValue);
     if (typeof normalized === 'object' && normalized !== null) {
         // 更新对象中的Name字段
@@ -1406,6 +1426,17 @@ watch(
 );
 
 // 监听图片列表变化，重新初始化sortable
+watch(isImageEditable, (editable) => {
+    if (!editable) {
+        // 已打开的裁剪及等待中的排序不能在权限收紧后继续写值。
+        if (cropDialogResolver) finishCropDialog(null);
+        pendingCropUploads.clear();
+        if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
+    } else if (showMultipleImgList.value) {
+        nextTick(initSortable);
+    }
+});
+
 watch(
     () => showMultipleImgList.value,
     async (newVal) => {

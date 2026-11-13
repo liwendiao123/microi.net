@@ -305,7 +305,7 @@ export default {
                             (self.DiyCommon.IsNull(self.FormDiyTableModel[field.Name]) ||
                                 (typeof self.FormDiyTableModel[field.Name] == "object" &&
                                     (JSON.stringify(self.FormDiyTableModel[field.Name]) == "{}" || JSON.stringify(self.FormDiyTableModel[field.Name]) == "[]"))) &&
-                            (self.ShowFields.length == 0 || (self.ShowFields.length > 0 && self.ShowFields.indexOf(field.Name) > -1)) && // _.where(self.ShowFields, { Id: field.Id}).length > 0
+                            ((!self.ShowFieldsEnabled && self.ShowFields.length == 0) || self.ShowFields.indexOf(field.Name) > -1) &&
                             self.HideFields.indexOf(field.Name) == -1 &&
                             field.Component !== "DevComponent" &&
                             field.Component !== "TableChild" &&

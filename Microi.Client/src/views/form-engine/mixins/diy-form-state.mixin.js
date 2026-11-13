@@ -28,6 +28,9 @@ export default {
         ShowFieldsSignature() {
             this.ScheduleRefreshDiyFieldRuntimeState();
         },
+        ShowFieldsEnabled() {
+            this.ScheduleRefreshDiyFieldRuntimeState();
+        },
         HideFieldsSignature() {
             this.ScheduleRefreshDiyFieldRuntimeState();
         },
@@ -155,9 +158,9 @@ export default {
                 }
 
                 // 判断字段是否应该显示（在 ShowFields/HideFields 中）
-                var shouldShow = self.CanShowHiddenFields() ||
+                var shouldShow = (!self.ShowFieldsEnabled || self.ShowFields.includes(field.Name)) && (self.CanShowHiddenFields() ||
                     ((self.ShowFields.length === 0 || self.ShowFields.indexOf(field.Name) > -1) &&
-                     self.HideFields.indexOf(field.Name) === -1);
+                     self.HideFields.indexOf(field.Name) === -1));
 
                 if (!shouldShow) return;
 
@@ -573,6 +576,9 @@ export default {
             var self = this;
             if (field && !self.GetModuleFieldAccess(field).visible) return false;
             if (!field) return false;
+
+            // 在运行态基线中应用节点白名单，字段搜索及管理员显示隐藏字段也不能恢复它。
+            if (self.ShowFieldsEnabled && (!self.ShowFields.includes(field.Name) || self.HideFields.includes(field.Name))) return false;
 
             if (self.CanShowHiddenFields()) {
                 return true;

@@ -628,6 +628,11 @@ export default {
             type: Array,
             default: () => []
         },
+        // 工作流显式空白名单表示全部隐藏；旧调用方的空 ShowFields 仍表示不限制。
+        ShowFieldsEnabled: {
+            type: Boolean,
+            default: false
+        },
         //这里是指Form表单要隐藏的哪些字段
         //['fieldName','fieldName']
         HideFields: {

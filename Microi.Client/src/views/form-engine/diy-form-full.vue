@@ -262,6 +262,9 @@
                             :SelectFields="FieldFormSelectFields"
                             :FixedTabs="FieldFormFixedTabs"
                             :HideFields="FieldFormHideFields"
+                            :ShowFields="WorkflowShowFields"
+                            :ShowFieldsEnabled="WorkflowFieldsRestricted"
+                            :ReadonlyFields="WorkflowReadonlyFields"
                             :ParentForm="FatherFormModel"
                             :ApiReplace="ApiReplace"
                             :EventReplace="EventReplace"
@@ -661,6 +664,9 @@
                         :SelectFields="FieldFormSelectFields"
                         :FixedTabs="FieldFormFixedTabs"
                         :HideFields="FieldFormHideFields"
+                        :ShowFields="WorkflowShowFields"
+                        :ShowFieldsEnabled="WorkflowFieldsRestricted"
+                        :ReadonlyFields="WorkflowReadonlyFields"
                         :ParentForm="FatherFormModel"
                         :ApiReplace="ApiReplace"
                         :EventReplace="EventReplace"
@@ -1083,6 +1089,9 @@
                         :SelectFields="FieldFormSelectFields"
                         :FixedTabs="FieldFormFixedTabs"
                         :HideFields="FieldFormHideFields"
+                        :ShowFields="WorkflowShowFields"
+                        :ShowFieldsEnabled="WorkflowFieldsRestricted"
+                        :ReadonlyFields="WorkflowReadonlyFields"
                         :ParentForm="FatherFormModel"
                         :ApiReplace="ApiReplace"
                         :EventReplace="EventReplace"
@@ -1320,6 +1329,9 @@
                 :SelectFields="FieldFormSelectFields"
                 :FixedTabs="FieldFormFixedTabs"
                 :HideFields="FieldFormHideFields"
+                :ShowFields="WorkflowShowFields"
+                :ShowFieldsEnabled="WorkflowFieldsRestricted"
+                :ReadonlyFields="WorkflowReadonlyFields"
                 :ParentForm="FatherFormModel"
                 :ApiReplace="ApiReplace"
                 :EventReplace="EventReplace"
@@ -1981,6 +1993,7 @@ export default {
             param = { ...param, FormMode: normalizeFormOpenMode(param.FormMode, param.Id || param.TableRowId) };
             self._formFullInitRequestToken = (self._formFullInitRequestToken || 0) + 1;
             var initRequestToken = self._formFullInitRequestToken;
+            self.ResetWorkflowFieldPermissions(param.IsOpenWorkFlowForm === true && ["StartWork", "DoWork"].includes(param.WFParam?.WorkType));
 
             // 每次打开一条新记录都从完整字段视图开始，避免沿用上一条记录的筛选状态。
             self.FormFieldSearchKeyword = "";
