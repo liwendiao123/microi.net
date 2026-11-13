@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {existsSync, readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {dirname, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const installer = resolve(root, '数据库、案例、文档、资料/install-microi.sh');
+const bash = process.platform === 'win32'
+  ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync) : 'bash';
+assert(bash);
+function plan(memory, extra = {}) {
+  const run = spawnSync(bash, [installer.replaceAll('\\', '/')], {cwd: root, encoding: 'utf8',
+    windowsHide: true, timeout: 10000, env: {...process.env,
+      MICROI_INSTALL_RESOURCE_PLAN_ONLY: '1', MICROI_HOST_MEMORY_MB_OVERRIDE: String(memory),
+      MICROI_HOST_LOGICAL_CPUS_OVERRIDE: '4', ...extra}});
+  const values = Object.fromEntries(run.stdout.trim().split(/\r?\n/).map(line => line.split('=')));
+  return {run, values, number: key => Number(values[key])};
+}
+
+test('all managed service caps fit the parent and reserve host memory at every supported size', () => {
+  for (const memory of [3622, 4096, 7680, 8192, 15322, 16384, 32768, 131072]) {
+    const p = plan(memory);
+    assert.equal(p.run.status, 0, p.run.stderr);
+    const budget = p.number('MICROI_DOCKER_MEMORY_BUDGET_MB');
+    const reserve = p.number('HOST_MEMORY_RESERVE_MB');
+    assert(reserve >= Math.floor(memory / 8) && reserve >= 1024);
+    assert.equal(budget + reserve, memory);
+    assert(p.number('MICROI_CORE_MEMORY_TOTAL_MB') <= budget);
+    if (p.values.OPTIONAL_MODELS_BUDGET_ALLOWED === '1') {
+      assert(p.number('MICROI_CORE_MEMORY_TOTAL_MB') + p.number('MICROI_MODEL_MEMORY_TOTAL_MB') <= budget);
+    }
+    assert(p.number('MICROI_API_MEMORY_LIMIT_MB') >= 1024);
+    assert(p.number('MICROI_DATABASE_MEMORY_LIMIT_MB') >= 512);
+    assert(p.number('MICROI_REDIS_MAXMEMORY_MB') * 2 <= p.number('MICROI_REDIS_MEMORY_LIMIT_MB'));
+    assert.equal(p.values.OTHER_RESOURCE_POLICY, 'bounded');
+  }
+});
+
+test('insufficient hosts fail before creating resources; optional models cannot overbook core budgets', () => {
+  assert.notEqual(plan(2048).run.status, 0);
+  assert.equal(plan(4096).values.OPTIONAL_MODELS_BUDGET_ALLOWED, '0');
+  assert.equal(plan(8192).values.OPTIONAL_MODELS_BUDGET_ALLOWED, '0');
+  assert.equal(plan(16384).values.OPTIONAL_MODELS_BUDGET_ALLOWED, '0');
+  assert.equal(plan(32768).values.OPTIONAL_MODELS_BUDGET_ALLOWED, '1');
+});
+
+test('external database and MinIO do not consume local managed allocations', () => {
+  const full = plan(16384);
+  const external = plan(16384, {DATABASE_SERVICE_MODE: 'external', MINIO_SERVICE_MODE: 'external'});
+  assert.equal(external.run.status, 0, external.run.stderr);
+  assert.equal(external.number('MICROI_DATABASE_MEMORY_LIMIT_MB'), 0);
+  assert.equal(external.number('MICROI_MINIO_MEMORY_LIMIT_MB'), 0);
+  assert(external.number('MICROI_CORE_MEMORY_TOTAL_MB') < full.number('MICROI_CORE_MEMORY_TOTAL_MB'));
+});
+
+test('resource audit only reads names and whitelisted limits, never secrets or mutations', () => {
+  const source = readFileSync(installer, 'utf8');
+  const audit = source.match(/audit_existing_resource_limits\(\) \{([\s\S]*?)\n\}/)?.[1];
+  assert(audit, 'readonly upgrade audit must exist');
+  assert.match(audit, /HostConfig.Memory/);
+  assert.match(audit, /Memory=0/);
+  assert.doesNotMatch(audit, /docker (?:stop|update|restart|rm|compose)|\.Config\.Env|systemctl (?:set-property|restart)/);
+  assert.match(source, /\[ "\$\{1:-\}" = '--resource-audit' \]/);
+});
+
+test('real Compose templates expand every core and model leaf cap and contain no missing parent', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const templates = [...source.matchAll(/cat > "[^\n]*\/docker-compose\.yml" <<EOF\n([\s\S]*?)\nEOF/g)]
+    .map(match => match[1]).filter(value => /mem_limit:/.test(value));
+  assert.equal(templates.length, 10, 'four databases, Redis, MongoDB, MinIO, OCR, translate and combined API/Web');
+  const p = plan(16384);
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    env: {...process.env, ...p.values, MICROI_DOCKER_CGROUP_PARENT: 'microi.slice'},
+    input: templates.map(value => `cat <<EOF\n${value}\nEOF`).join('\n')});
+  assert.equal(run.status, 0, run.stderr);
+  const caps = [...run.stdout.matchAll(/mem_limit: (\d+)m\n\s+memswap_limit: (\d+)m/g)];
+  assert.equal(caps.length, 11, 'combined app has two independently bounded services');
+  for (const cap of caps) { assert(Number(cap[1]) > 0); assert.equal(cap[1], cap[2]); }
+  assert.equal((run.stdout.match(/cgroup_parent: "microi.slice"/g) || []).length, caps.length);
+  assert.match(run.stdout, /--wiredTigerCacheSizeGB/);
+});
+
+test('actual verification rejects unlimited/mismatched leaves and accepts the declared cap', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const verify = source.match(/^verify_container_shared_resource_pool\(\) \{[\s\S]*?^\}/m)?.[0];
+  assert(verify);
+  for (const [memory, swap, success] of [[0, 0, false], [1073741824, 2147483648, false], [1073741824, 1073741824, true]]) {
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      input: [`MICROI_API_MEMORY_LIMIT_MB=1024`, `MICROI_DOCKER_CGROUP_PARENT=microi.slice`,
+        `docker() { echo 'microi.slice|${memory}|${swap}'; }`, verify,
+        'verify_container_shared_resource_pool microi-install-api'].join('\n')});
+    assert.equal(run.status === 0, success, run.stdout + run.stderr);
+  }
+});
+
+test('legacy install detection exits before model shutdown, swap preparation and parent replacement', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const main = source.slice(source.indexOf('\nensure_docker_daemon\n'));
+  const guard = main.indexOf('\n# === 检查已有容器/编排 ===');
+  assert(guard > 0);
+  assert.doesNotMatch(main.slice(0, guard), /^enforce_optional_model_memory_guard$|^prepare_low_memory_swap$/m);
+  assert.match(main.slice(guard), /audit_existing_resource_limits \|\| true[\s\S]*?\n  exit 1\nfi\n[\s\S]*?calculate_microi_resource_plan\nenforce_optional_model_memory_guard/);
+});

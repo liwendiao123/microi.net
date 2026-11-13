@@ -12,7 +12,7 @@ load_function() {
   eval "${body}"
 }
 for fn in configure_database_profile configure_mysql_service_mode external_service_host_is_safe \
-  repair_encode_connection_value configure_mysql_admin_connection prepare_external_mysql_client_config \
+  repair_encode_connection_value calculate_mysql_client_pool_plan configure_mysql_admin_connection prepare_external_mysql_client_config \
   run_mysql_api_client run_mysql_client verify_mysql_admin_permissions compose_yaml_double_quote; do
   load_function "${fn}"
 done
@@ -32,6 +32,7 @@ reset_case() {
   MYSQL_CLIENT_IMAGE=fixture/mysql MYSQL_CLIENT_CONFIG_FILE="${TEST_DIR}/client.cnf"
   READBACK=$'MICROI_MYSQL_ADMIN_PRIVILEGES_OK\nMICROI_MYSQL_WRITABLE_OK\nGRANT ALL PRIVILEGES ON *.* TO root@% WITH GRANT OPTION'
   QUERY_STATUS=0
+  MICROI_MYSQL_SERVER_MAX_CONNECTIONS=200
   unset MICROI_MYSQL_SERVICE_MODE MICROI_EXTERNAL_MYSQL_HOST MICROI_EXTERNAL_MYSQL_PORT \
     MICROI_EXTERNAL_MYSQL_USER MICROI_EXTERNAL_MYSQL_PASSWORD
 }

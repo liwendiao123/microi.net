@@ -329,97 +329,85 @@ bash install-microi.sh --repair-network
 ### 🛡️ 宿主机 CPU / 内存保护
 
 <details class="mci-docker-detail">
-<summary>CPU / 内存保护：共享池、低内存降级与旧安装补配</summary>
+<summary>完整资源预算、可选模型门禁与旧安装只读审计</summary>
 
-Docker 的 `cpus`、`mem_limit` 是**单容器**上限。如果给 API 和数据库各写“整机 95%”，两个容器并发时仍可能把宿主机耗尽；如果按固定比例拆分，又会出现 16 GiB 服务器上的 API 只能使用 2 GiB 之类的不合理限制。
+新安装先为宿主机预留内存，再计算**全部新建常驻服务**的总预算。
+API、主数据库、Redis、MongoDB、MinIO、Web 与获准安装的 OCR/翻译共同进入
+`microi.slice`，同时各有容器内存硬上限。数据库 buffer pool 和缓存容量只是内部工作集，
+不能代替进程总内存限制。
 
-当前一键安装使用 **共享父 cgroup**，但只把 **吾码 API + 本脚本创建的主数据库** 放入同一个 `microi.slice`。CPU、内存只限制这两者的合计，不给 API 和数据库固定拆分份额：数据库空闲时 API 可以使用整个共享池，API 空闲时数据库也可以使用整个共享池；两者同时繁忙时，合计仍不能突破父级硬上限。
+| 层级 | 默认规则 |
+| --- | --- |
+| 宿主预留 | 实际 `/proc/meminfo` 总内存的 12.5%，且低于 8 GiB 至少保留 1 GiB，其余至少 2 GiB |
+| 父级内存 | 实际总内存减宿主预留；完整核心服务帽之和不得超过父池 |
+| 父级 CPU | 实际逻辑 CPU 数 × 95%；所有受管服务合计受限 |
+| 单项内存 | API、数据库、缓存、存储、Web 与模型分别设置 `mem_limit`，`memswap_limit` 与其相等 |
+| 内部缓存 | Redis `maxmemory` 至多占自身硬帽一半，预留碎片及持久化 fork；MongoDB 显式设置 WiredTiger cache |
+| MySQL | buffer pool 约占数据库自身硬帽 40%，另留约 25% 给查询，再扣固定开销计算连接容量 |
 
-- CPU 总预算：`宿主机逻辑 CPU 数 × 95%`，留出 5% 给宿主机和宝塔等进程。
-- 内存总预算：`向下取整(宿主机总内存 MiB × 95%)`，剩余部分留给宿主机。计算后的 API + 主数据库共享预算不足 1 GiB 时，安装器会停止。
-- 安装器创建持久化的 `/etc/systemd/system/microi.slice`。Docker 使用 `systemd` cgroup 驱动时，Compose 写入 `cgroup_parent: microi.slice`；使用 `cgroupfs` 时写入 `cgroup_parent: /microi.slice`。
-- 当前一键安装只支持由宿主机 systemd 管理的 rootful Docker；检测到 rootless Docker 或不具备 CPU/内存 cgroup 控制器时，会在写入 Slice 和启动新容器前停止。
-- cgroup v2 会设置父级 `MemoryMax`、`CPUQuota` 和 `MemorySwapMax=0`；cgroup v1 会设置 `MemoryLimit`、`CPUQuota`，内核启用 swap accounting 时再把父级内存与 Swap 合计限制为同一数值。
-- Redis、MongoDB、Web、MinIO、Ollama、Qdrant 以及临时工具容器不加入这个共享池，也不由本方案新增 Docker CPU/内存硬限制；OCR 和 LibreTranslate 使用下述独立模型限制。
-- Microi.Panel（兼容原 Microi.Ops）使用独立编排和独立资源限制（默认 512 MiB / 1 CPU），不加入 API/主数据库共享池，避免平台升级或该池耗尽时连带中断运维入口。
-- OCR 和 LibreTranslate 使用独立内存保护：实际物理内存低于 **7680 MiB**（兼容标称 8 GiB 主机的内核保留量），或模型启动前可用内存低于 **2048 MiB** 时，安装器直接跳过模型拉取、初始化和启动；已有同名安装容器会停止并关闭自动重启。当前安装一旦降级，即使停止模型后空闲内存增加也不会重新启动。
-- 低内存时，唯一活动主租户回读后设置 `OcrEnabled=0`、`TranslateProvider=None`，保留端点、密钥、模型和数据。禁用配置写后回读成功才刷新 API；禁用失败会明确警告，不能把“容器已停止”当成“租户配置已关闭”。`None` 是显式关闭，空 Provider 会按已保存的 URL 自动回退，不能代替它。
-- 内存充足时，OCR 默认限制 **1024 MiB RAM / 1536 MiB RAM+Swap / 0.75 CPU**，翻译限制 **768 MiB RAM / 1280 MiB RAM+Swap / 0.75 CPU**，并各自保持单模型线程。实际内存低于 7680 MiB 时，新建 MySQL 的 InnoDB buffer pool 至多 **384 MiB**；已有外置数据库保持原配置。
-- 低内存且完全没有 Swap 时，仅在 ext4/XFS 根分区剩余至少 4 GiB、目标文件不存在且 `fstab` 备份成功后，尝试创建权限 `600` 的 **2 GiB `/swapfile.microi`** 并登记开机启用；不会覆盖已有文件或扩大核心共享池的 Swap 上限。Swap 创建失败不取消模型停用，不能用 Swap 替代物理内存门槛。
-- 复用已有 MySQL 时，外部数据库不在安装器管理的本机父 cgroup 内，因此本机共享池实际只约束吾码 API；外部数据库必须在它自己的宿主机或服务平台单独保护。
-- 安装器在启动容器前回读父级 CPU、内存和 Swap 控制文件，启动每个编排前执行 `docker compose config`，启动后再用 `docker inspect` 确认 API 与本脚本创建的主数据库已进入同一 `CgroupParent`。
+新建 MySQL 的启动连接串还会明确设置客户端池上限：从实际 `max_connections` 中保留
+`max(4, 向上取整(max_connections / 5))` 给管理与备份等，剩余按单 API 的业务池、
+Quartz 池两个独立池均分，每池至多 100，`Min Pool Size=0`。主租户相同参数的读写
+连接共用业务池；Quartz 与业务连接的缺省生命周期不同，因此保守分别计入。
+例如 server 上限 172 时，每池 68，两个池合计 136，另预留 35，合计不超过 172。
+新增 API 节点、独立读库或不同参数的连接池必须重新合计；这不是多节点自动容量分配。
+已有外部 MySQL 与修复旧安装的连接串不按新装公式自动重写。
 
-例如按 4 核、16384 MiB 计算，API + 主数据库共享池硬上限为 **3.8 CPU / 15564 MiB**，给宿主机留下 **0.2 CPU / 820 MiB**（整数 MiB 向下取整后的结果）：
+默认比例只用于**新安装起始规划**。安装器输出各项 MiB、总和及跳过原因；
+核心最小预算放不下会在建立父池与启动业务前停止。外部 MySQL/MinIO 不计入本机新建服务，
+必须在它们实际所在主机单独规划。Microi.Panel 独立保留默认 512 MiB / 1 CPU，
+位于父池外；宿主预留还要覆盖 Panel、SSH、宝塔和内核。
 
-- API 单独繁忙、数据库空闲时，可使用最多约 **3.8 CPU / 15564 MiB**，不再被固定到 2 GiB 左右。
-- 数据库单独繁忙时同样可以使用共享池的全部空闲额度。
-- API 与主数据库同时繁忙时，它们的**合计**最多为 3.8 CPU / 15564 MiB；其它容器不计入这个合计。
+例如实际总内存为 16384 MiB、4 逻辑核时，父池为 **14336 MiB / 3.8 CPU**，
+宿主预留 2048 MiB；新建核心服务的单项帽合计为 11697 MiB。
+默认 OCR 与翻译共需 3072 MiB，完整总和放不下，因此跳过这两个可选模型，
+不会通过降低到不够正常启动的模型硬帽来宣称“全套可用”。云标称 16 GiB 的实际
+`MemTotal` 通常较小，安装器会按实际值重新计算，不能照抄此示例数字。
 
-:::: warning 资源限制的真实边界
-共享限制能把吾码 API 与主数据库的合计失控影响收敛在 `microi.slice` 内，但不能证明历史故障一定由吾码引起，也不能保证宝塔绝不会受影响：Redis、MongoDB、Web、MinIO、OCR 等其它容器、宿主机 nginx、宝塔和非 Docker 进程都不受这个父级约束，仍可能竞争剩余资源。共享池达到内存硬上限时，API 或数据库进程可能被 OOM Kill；达到 CPU 上限时两者会被整体节流。生产环境仍需结合 `docker stats`、容器日志和宿主机监控定位真实原因。
+#### 可选模型准入
+
+- OCR 默认预算 **2048 MiB / 0.75 CPU**，LibreTranslate **1024 MiB / 0.75 CPU**，
+  均保持单 worker 与原生计算线程限制。翻译初始化临时容器也使用对应限制。
+- 完整核心与已选模型的帽之和必须不超过父池；模型启动前还需物理内存至少
+  7680 MiB，且可用内存至少为 `max(2048 MiB, 已选模型预算合计)`。
+- 任一条件不满足，本次固定跳过模型拉取、初始化与启动；核心平台继续安装。
+  完整升级链与 readiness 通过后，仅对唯一活动主租户设置 `OcrEnabled=0`、
+  `TranslateProvider=None`，保留 URL/Key；写后回读成功才刷新 API。
+- 小规格新建 MySQL buffer pool 至多 384 MiB，同时仍服从自身总预算。
+  Swap 不计入模型准入，也不扩大父池；低内存且没有 Swap 时，安装器只在文件系统、
+  磁盘和备份前提满足后尝试创建 2 GiB 应急 Swap，保留已有文件。
+
+#### 已有安装先只读盘点
+
+更新脚本不会自动重写客户旧 Compose、收紧正在运行的数据库、停止已有模型或重建容器。
+新装入口发现已有 `microi-install-*` 时先输出审计并停止，不执行模型停用与 Swap 准备。
+已安装服务器可单独执行：
+
+```bash
+bash install-microi.sh --resource-audit
+```
+
+该命令只读取容器名、内存/Swap 上限、`CgroupParent` 与 OOM 状态，不读取密码或环境变量。
+`Memory=0` 表示没有单容器硬帽；只有 API/数据库处于旧 95% 父池，也不代表其它容器已受保护。
+应先检查实际峰值、重 SQL、全部同机服务和备份，再在维护窗口调整原编排、数据库内部配置与父池。
+保留客户自定义限额；不要直接重跑新装、删除卷或把整套服务一次性停掉。
+
+新安装会按 Docker 驱动选择 `microi.slice` 或 `/microi.slice`。只支持具备 CPU/内存
+控制器的 rootful Docker/systemd 主机；cgroup v2 的父级设 `MemorySwapMax=0`，
+cgroup v1 在内核支持时限制内存与 Swap 合计。启动前回读父级控制文件并执行
+`docker compose config`，启动后逐项核对容器父级、内存和含 Swap 总帽。
+
+:::: warning 预算与真实容量分别验收
+资源硬帽用于收敛故障影响，达到帽时相关进程仍可能 OOM 或被限流。复杂查询、多个同时
+构建临时表的请求、数据量和模型热身峰值必须另行验证；不能用连接数、容器 Running 或
+帽之和未超标代替业务容量验收。其它客户容器和非 Docker 进程仍需单独盘点与监控，
+有额外常驻工作负载时应扩大宿主余量或缩小受管预算。
 ::::
 
-#### 已有安装或手工 Compose 如何补上限制
-
-此次修改不会自动重写已经生成的旧 Compose。已有环境应先备份数据库和编排文件，再创建共享 Slice，并且只把**吾码 API 与主数据库容器**加入同一个父级；其它服务如曾配置该父级，应从 Compose 中移除。下面以 4 核、16 GiB、cgroup v2 为例：
-
-```ini
-# /etc/systemd/system/microi.slice
-[Unit]
-Description=Microi API and primary database shared resource pool
-
-[Slice]
-CPUAccounting=yes
-MemoryAccounting=yes
-CPUQuota=380%
-MemoryMax=15564M
-MemorySwapMax=0
-
-[Install]
-WantedBy=multi-user.target
-```
-
-cgroup v1 主机把 `MemoryMax`、`MemorySwapMax` 替换为 `MemoryLimit=15564M`；旧内核还需按实际是否启用 swap accounting 设置父级 `memory.memsw.limit_in_bytes`。不要为了补这个配置直接重跑已有安装；应先备份，再按本节手工升级并重建原编排。然后确认 Docker 驱动，并只在 API 与主数据库的 Compose 中持久化对应的父级名称：
-
-```bash
-docker info --format 'CgroupDriver={{.CgroupDriver}} CgroupVersion={{.CgroupVersion}}'
-
-# Docker CgroupDriver=systemd：API 与主数据库写 cgroup_parent: microi.slice
-# Docker CgroupDriver=cgroupfs：API 与主数据库写 cgroup_parent: /microi.slice
-```
-
-```yaml
-services:
-  microi-api:
-    image: registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest
-    cgroup_parent: microi.slice # cgroupfs 驱动必须改为 /microi.slice
-
-  microi-database:
-    image: mysql:8.0
-    cgroup_parent: microi.slice # 与 API 完全相同
-```
-
-API 和主数据库必须使用完全相同的 `cgroup_parent`，也不要再分别写固定 `cpus` / `mem_limit`。Redis、MongoDB、MinIO、OCR、LibreTranslate、Web、Microi.Panel 以及可选 Ollama/Qdrant 不写这个属性。修改后按顺序验收：
-
-```bash
-# 1. 装载并启动共享父级
-sudo systemctl daemon-reload
-sudo systemctl enable --now microi.slice
-
-# 2. 只解析、规范化并校验 Compose，不启动容器
-docker compose config --quiet
-
-# 3. 确认数据库已备份后重建当前编排；不要附加 -v
-docker compose up -d --force-recreate
-
-# 4. 回读 API、主数据库父级和 Slice 的合计硬限制，并观察一次资源占用
-docker inspect microi-api --format 'CgroupParent={{.HostConfig.CgroupParent}} OOMKilled={{.State.OOMKilled}}'
-docker inspect microi-database --format 'CgroupParent={{.HostConfig.CgroupParent}} OOMKilled={{.State.OOMKilled}}'
-systemctl show microi.slice -p ControlGroup -p CPUQuotaPerSecUSec -p MemoryMax -p MemoryLimit -p MemorySwapMax
-docker stats --no-stream
-```
-
-Docker Compose 官方文档说明 `cgroup_parent` 用于指定容器父 cgroup；Docker 对 `systemd` 与 `cgroupfs` 驱动的父级命名规则不同。Linux cgroup 的资源限制按层级向所有后代生效，子组不能逃逸父级约束。参见 [Compose 服务属性](https://docs.docker.com/reference/compose-file/services/#cgroup_parent)、[Docker 默认 cgroup 父级](https://docs.docker.com/reference/cli/dockerd/#default-cgroup-parent) 和 [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)。
+Docker 和 Linux 对父级及内存限制的语义见
+[Compose 服务属性](https://docs.docker.com/reference/compose-file/services/#cgroup_parent)、
+[Docker 内存限制](https://docs.docker.com/engine/containers/resource_constraints/#memory) 和
+[Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)。
 
 平台默认 AI 的旧向量依赖与视觉行为服务是不同链路，详见本页“默认 AI 能力与旧向量方案”。
 
@@ -3060,8 +3048,8 @@ SHOW STATUS LIKE 'Max_used_connections';
 活跃事务和连接来源，再确定是容量、慢 SQL、长事务还是连接未归还。
 
 新安装器在内存允许时推荐 500，最高 800，不再把低核数直接当连接容量限制。
-它先服从宿主 95% 或更小的共享内存预算，留出 30% 给 API/同机服务，再扣除全局
-缓冲和固定开销，以 8 MiB/连接作容量估计；低内存会降低并显示实际值。
+它先服从数据库自身的容器内存硬帽，以约 40% 规划 buffer pool，另保留约 25% 给查询，
+扣除日志、key buffer 与固定开销，再以 8 MiB/连接作容量估计；内存不足会降低并显示实际值。
 该估计不保证所有连接同时执行大临时表等重查询，需要结合真实负载验证。
 
 升级框架后，未显式设置的 MySQL 业务池默认上限为 100，最小池为驱动默认的 0；
