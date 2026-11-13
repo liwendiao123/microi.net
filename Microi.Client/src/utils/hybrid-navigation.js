@@ -23,6 +23,20 @@ export function firstNavigationLeaf(route, basePath = '') {
     return child ? firstNavigationLeaf(child, target.split('?')[0]) : target;
 }
 
+function sidebarChoiceCount(routes) {
+    let count = 0;
+    const visit = entries => {
+        for (const route of visibleNavigationRoutes(entries)) {
+            // 一个目录可以包含多个可达页面；过滤后空目录不制造额外入口。
+            if (Array.isArray(route.children) && route.children.length) visit(route.children);
+            else count += 1;
+            if (count >= 2) return;
+        }
+    };
+    visit(routes);
+    return Math.min(count, 2);
+}
+
 function containsPath(route, currentPath, basePath = '') {
     const target = navigationTarget(route, basePath).split(/[?#]/)[0];
     return target === currentPath || visibleNavigationRoutes(route?.children).some(child => containsPath(child, currentPath, target));
@@ -33,5 +47,6 @@ export function resolveHybridNavigation(routes, currentPath = '', selectedRoot =
     const root = roots.find(item => navigationTarget(item) === selectedRoot)
         || roots.find(item => containsPath(item, String(currentPath).split(/[?#]/)[0]))
         || roots[0];
-    return { roots, root, activeRoot: root ? navigationTarget(root) : '', sidebarRoutes: root ? projectChildren(root) : [] };
+    const sidebarRoutes = root ? projectChildren(root) : [];
+    return { roots, root, activeRoot: root ? navigationTarget(root) : '', sidebarRoutes, sidebarChoiceCount: sidebarChoiceCount(sidebarRoutes) };
 }

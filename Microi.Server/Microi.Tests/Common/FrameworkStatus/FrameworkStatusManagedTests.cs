@@ -19,8 +19,20 @@ public sealed class FrameworkStatusManagedTests
     {
         using var f = new Fixture(); var r = f.Run(new JObject { ["Action"] = "Snapshot" }); Assert.True((int)r["Code"]==1,r+" Native: "+f.LastNativeError);
         var s = (JObject)r["Data"]["Snapshot"]; FrameworkStatusProtocol.ValidateSnapshot(s);
-        // 受限 service/container DTO 没有宿主盘占用；新默认不再把“可用率”冒充已用。
-        Assert.Equal(new[] { "cpu.usedPercent", "memory.usedPercent" }, ((JArray)s["metrics"]).Select(metric => metric.Value<string>("id")).ToArray());
+        // 默认声明内存字节量供圆环显示已用/总量；受限DTO仍不得返回宿主盘或GPU。
+        Assert.Equal(new[] { "cpu.usedPercent", "memory.usedPercent", "memory.usedBytes" }, ((JArray)s["metrics"]).Select(metric => metric.Value<string>("id")).ToArray());
+        var memoryBytes = ((JArray)s["metrics"]).Single(metric => metric.Value<string>("id") == "memory.usedBytes");
+        if (memoryBytes["value"].Type == JTokenType.Null)
+        {
+            Assert.Equal("unavailable", memoryBytes.Value<string>("status"));
+            Assert.Equal(JTokenType.Null, memoryBytes["observedAtUtc"].Type);
+        }
+        else
+        {
+            Assert.Equal("ok", memoryBytes.Value<string>("status"));
+            Assert.True(memoryBytes.Value<double>("value") >= 0);
+        }
+        Assert.Contains(memoryBytes.Value<string>("sourceScope"), new[] { "service", "container" });
         Assert.Equal(0, f.Writes);
     }
     [Fact] public void SaveWritesOnlyOneOwnedFieldAndSecondExpectedVersionCannotReplay()

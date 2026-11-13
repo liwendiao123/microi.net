@@ -126,7 +126,7 @@ export default {
         },
         showSidebar() {
             return !this.hideShellForAnonymous && !this.diyStore.IsPhoneView && this.ShowClassicLeft != 0
-                && !this.isTopNavigation && (!this.isHybridNavigation || this.hybridNavigation.sidebarRoutes.length > 0);
+                && !this.isTopNavigation && (!this.isHybridNavigation || this.hybridNavigation.sidebarChoiceCount > 1);
         },
         isCollapse() {
             return !this.sidebar.opened;
