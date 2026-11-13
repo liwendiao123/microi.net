@@ -1343,6 +1343,30 @@ async function reconcilePublishedApiEngines(resources) {
     + `总数=${data.VerifiedApiEngineCount}，sha256=${data.ProjectionSha256}`
     + `${data.RecoveredAfterAmbiguousTimeout ? '（524 后经 MCP 逐项回读确认事务已提交）' : ''}\n`,
   );
+  return data;
+}
+
+// 只在十四项在线正文和独立 live 投影均通过后落盘；原子新建避免离线退出复用旧回执。
+async function writePublicationReceipt(file, resources, projection) {
+  if (!file) return;
+  const candidateFile = resolve(process.env.MICROI_RELEASE_CANDIDATE || '');
+  if (!process.env.MICROI_RELEASE_CANDIDATE) throw new Error('发布回执缺少原冻结候选');
+  const candidateBytes = await readFile(candidateFile), candidate = JSON.parse(candidateBytes.toString('utf8'));
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const rows = [];
+  for (const name of resourceNames) {
+    const sourceSha256 = hash(await readFile(resolve(outputDirectory, name)));
+    const remote = resources.get(name), verifiedSha256 = hash(remote.content);
+    if (candidate.files?.['Microi.Server/OfficialApplications/Resource/' + name] !== sourceSha256
+      || sourceSha256 !== verifiedSha256) throw new Error('发布回执与原冻结资源不一致：' + name);
+    rows.push({name, sourceSha256, verifiedSha256, remoteSha256: remote.sha256});
+  }
+  await writeFile(resolve(file), JSON.stringify({schema:'microi.release.official-resources-published.v1',
+    candidate:{file:candidateFile,sha256:hash(candidateBytes)},completedAt:new Date().toISOString(),
+    resources:rows,projection:{PackageCount:projection.PackageCount,ManagedCount:projection.ManagedCount,
+      CreateIfMissingCount:projection.CreateIfMissingCount,VerifiedApiEngineCount:projection.VerifiedApiEngineCount,
+      ApiEngineKeys:projection.ApiEngineKeys,PackageHashes:projection.PackageHashes,
+      ProjectionSha256:projection.ProjectionSha256}}, null, 2) + '\n', {flag:'wx',mode:0o600});
 }
 
 function printResource(name, content, direction) {
@@ -1374,6 +1398,14 @@ async function readCurrentReleaseVersion() {
 }
 
 const prepareCandidate = process.argv.includes('--prepare-candidate');
+const publicationReceipt = process.argv.find(arg => arg.startsWith('--publication-receipt='))?.slice('--publication-receipt='.length);
+if (publicationReceipt !== undefined && (!publicationReceipt || !process.argv.includes('--publish')
+  || !process.argv.includes('--require-unchanged-candidate') || !process.env.MICROI_RELEASE_CANDIDATE
+  || process.argv.some(arg => ['--prepare-candidate','--validate-only','--synchronize-local','--initialize-base',
+    '--repair-base-from-remote','--restore-published-control-common-base','--bootstrap-missing'].includes(arg))
+  || process.argv.some(arg => arg.startsWith('--repair-converged-replica-base=')))) {
+  throw new Error('--publication-receipt 仅允许绑定原候选的在线发布及强回读');
+}
 const repairConvergedReplica = process.argv.find(arg=>arg.startsWith('--repair-converged-replica-base='))?.split('=').slice(1).join('=');
 const restorePublishedControlBase = process.argv.includes('--restore-published-control-common-base');
 if (restorePublishedControlBase && (repairConvergedReplica || process.argv.some(arg=>['--publish','--prepare-candidate','--validate-only','--synchronize-local','--initialize-base','--repair-base-from-remote','--bootstrap-missing','--require-unchanged-candidate','--allow-verified-offline'].includes(arg)))) {
@@ -1753,6 +1785,7 @@ if (process.argv.includes('--validate-only')) {
     process.exit(0);
   }
 
+  let publishedProjection;
   if (publish) {
     const changedPlatformServicePackages = [
       'app.microi.saas-engine.json',
@@ -1793,7 +1826,7 @@ if (process.argv.includes('--validate-only')) {
   if (publish) {
     // 即使本次 remoteChanges=0 也必须执行：新版控制面首次发布时，
     // 正在运行的旧脚本只能写入新源码，只有资源回读后的第二次调用才会运行投影逻辑。
-    await reconcilePublishedApiEngines(verifiedRemote);
+    publishedProjection = await reconcilePublishedApiEngines(verifiedRemote);
   }
   await mkdir(baseDirectory, { recursive: true });
   for (const name of resourceNames) {
@@ -1815,4 +1848,5 @@ if (process.argv.includes('--validate-only')) {
   for (const [name, resolvedSource] of resolvedEmbeddedStandaloneContents) {
     printResource(name, resolvedSource, '本地独立文件与官网商城包内嵌副本一致');
   }
+  if (publish) await writePublicationReceipt(publicationReceipt, verifiedRemote, publishedProjection);
 }

@@ -1599,33 +1599,46 @@ fi
 # 只在这个有幂等回读语义的动作上恢复一次，不能给所有发布命令加盲目重试。
 publish_resources_with_readback() {
     local log="$MICROI_RELEASE_SCRATCH/resources-publish.log"
-    if run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish --allow-verified-offline --require-unchanged-candidate 2>&1 | tee "$log"; then return 0; fi
-    if grep -Eq 'HTTP[^0-9]{0,8}524|status[^0-9]{0,8}524' "$log"; then
+    [ -n "$MICROI_RELEASE_CANDIDATE" ] || return 1
+    run_release_command node Microi.Server/tools/release-candidate.mjs verify "$MICROI_RELEASE_CANDIDATE" || return 1
+    MICROI_RELEASE_RESOURCES_RECEIPT="${MICROI_RELEASE_GATE_DIR:-$MICROI_RELEASE_SCRATCH}/resources-published-$$-$RANDOM-$RANDOM.json"
+    local receipt_args=("--publication-receipt=$MICROI_RELEASE_RESOURCES_RECEIPT")
+    if run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish --allow-verified-offline --require-unchanged-candidate "${receipt_args[@]}" 2>&1 | tee "$log"; then
+        :
+    elif grep -Eq 'HTTP[^0-9]{0,8}524|status[^0-9]{0,8}524' "$log"; then
         print_warning "官方资源返回 524；先回读实际状态，仅恢复差异，不重做测试或本地候选准备。"
-        run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish --allow-verified-offline --require-unchanged-candidate
+        run_release_command node Microi.Server/tools/release-candidate.mjs verify "$MICROI_RELEASE_CANDIDATE" || return 1
+        run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish --allow-verified-offline --require-unchanged-candidate "${receipt_args[@]}" || return 1
     else
         return 1
     fi
+    # 离线基线允许编译但不会生成在线回执；无会话的局部发布同样不能将其报告为写回完成。
+    [ -f "$MICROI_RELEASE_RESOURCES_RECEIPT" ] || return 1
+    run_release_command node Microi.Server/tools/release-candidate.mjs verify "$MICROI_RELEASE_CANDIDATE"
 }
 
 # 后端发布产物会把 Resource 下的基础应用打入程序集，因此必须在编译前校验资源。
 # 常规流程会同步并写回 iTdos；正式发布可显式延后官方应用写回，先完成平台渠道。
 # 延后模式要求发布前已完成只读三方预合并，渠道成功后再按远端哈希并发保护写回。
+MICROI_RELEASE_RESOURCES_PENDING=false
 if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && release_stage_needed resources; then
     print_phase "同步 iTdos 官网与后端内置升级资源"
     if ! command -v node >/dev/null 2>&1; then
         print_fail "未找到 Node.js，无法执行升级资源三方同步"
     fi
-    if [ "$MICROI_DEFER_OFFICIAL_RESOURCE_PUBLISH" = "1" ]; then
+    if [ "$MICROI_DEFER_OFFICIAL_RESOURCE_PUBLISH" = "1" ] || [ -n "$MICROI_RELEASE_RESUME" ]; then
         if ! run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --validate-only; then
             print_fail "内置升级资源校验失败；已阻止后端发布"
         fi
         print_info "官方应用写回已安排在平台渠道与插件成功后执行；本阶段仅校验本地候选。"
-    elif ! publish_resources_with_readback; then
-        print_fail "升级资源同步失败；已阻止后端发布，避免官网与内置应用商城互相覆盖"
+        MICROI_RELEASE_RESOURCES_PENDING=true
+    else
+        if ! publish_resources_with_readback; then
+            print_fail "升级资源同步失败；已阻止后端发布，避免官网与内置应用商城互相覆盖"
+        fi
+        release_stage_seal resources "$MICROI_RELEASE_RESOURCES_RECEIPT"
+        print_success "官方升级资源与 live 接口投影已在线回读并封存"
     fi
-    print_success "升级资源安全检查已完成（实时同步或已验证离线基线，详见上方明细）"
-    release_stage_seal resources
 fi
 
 # 前端优先于 .NET 全量编译执行，避免后端编译产生的文件缓存和短期内存占用
@@ -2571,6 +2584,16 @@ if [ "$PUBLISH_DOC" = true ]; then
     done
 
     print_success "官方网站文档发布成功"
+fi
+
+# 延后的官方资源必须在所有选定渠道完成后写回；失败保留候选与已接受渠道，不报告全部完成。
+if [ "$MICROI_RELEASE_RESOURCES_PENDING" = true ] && release_stage_needed resources; then
+    print_phase "完成延后的 iTdos 官方应用写回与 live 接口投影"
+    if ! publish_resources_with_readback; then
+        print_fail "官方应用后段写回失败；已保留原候选和已接受渠道，请沿原会话恢复。"
+    fi
+    release_stage_seal resources "$MICROI_RELEASE_RESOURCES_RECEIPT"
+    print_success "官方升级资源与 live 接口投影已在线回读并封存"
 fi
 
 # ─── 本地产物路径提示 ─────────────────────────────────────

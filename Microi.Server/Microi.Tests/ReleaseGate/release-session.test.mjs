@@ -4,6 +4,7 @@ import path from 'node:path';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import vm from 'node:vm';
 import {ReleaseSession,replaceSessionFile} from '../../tools/release-session.mjs';
 import {createReleaseScratch, cleanupReleaseScratch} from '../../tools/release-scratch.mjs';
 import {credentialControlPaths,credentialControlTests,sha256,fileProof,originalSessionBinding,verifyControlProof,recoveryCounters} from '../../tools/release-control-proof.mjs';
@@ -20,12 +21,12 @@ function bashRun(body) {
   const result = spawnSync(bashPath, ['--noprofile', '--norc', '-s'], {cwd: root, encoding: 'utf8', timeout: 15000, input: 'set -e\nset -o pipefail\n' + body});
   assert.ifError(result.error); return result;
 }
-function fixture(t, adapters = {}) {
+function fixture(t, adapters = {}, candidateFiles = {a: 'a'}) {
   const directory = createReleaseScratch(area);
   t.after(() => cleanupReleaseScratch(directory));
   const gate = path.join(directory, 'gate'); fs.mkdirSync(gate);
   const candidate = path.join(gate, 'candidate.json');
-  fs.writeFileSync(candidate, JSON.stringify({scope: 'PlatformRelease', files: {a: 'a'}, sourceHead: 'a'.repeat(40)}));
+  fs.writeFileSync(candidate, JSON.stringify({scope: 'PlatformRelease', files: candidateFiles, sourceHead: 'a'.repeat(40)}));
   const session = new ReleaseSession(path.join(gate, 'session.json'), {root: directory, ...adapters});
   session.init(directory, '8.7.3', 1792959990, path.join(gate, 'timing.jsonl'), gate, 'all-channels');
   session.bind(candidate, '8.7.3');
@@ -307,9 +308,10 @@ for (const status of [524, 403]) test(`resource recovery reads back once only fo
   const end = entrySource.indexOf('\n# 后端发布产物', begin);
   const result = bashRun([
     'MICROI_RELEASE_SCRATCH=' + JSON.stringify(directory.replaceAll('\\', '/')),
+    'MICROI_RELEASE_CANDIDATE=/candidate.json',
     'counter=' + JSON.stringify(counter),
     'print_warning(){ :; }',
-    `run_release_command(){ echo call >> "$counter"; if [ "$(wc -l < "$counter")" -eq 1 ]; then echo 'HTTP ${status}'; return 1; fi; echo recovered; }`,
+    `run_release_command(){ if [ "$2" = Microi.Server/tools/release-candidate.mjs ]; then return 0; fi; echo call >> "$counter"; if [ "$(wc -l < "$counter")" -eq 1 ]; then echo 'HTTP ${status}'; return 1; fi; echo recovered; echo true > "$MICROI_RELEASE_RESOURCES_RECEIPT"; }`,
     entrySource.slice(begin, end),
     'publish_resources_with_readback',
   ].join('\n'));
@@ -399,4 +401,201 @@ test('NuGet publisher checks rotated config bytes before parsing, networking or 
  fs.writeFileSync(config,raw);const cli=path.join(root,'Microi.Server/tools/secure-nuget-push.mjs');
  const accepted=spawnSync(process.execPath,[cli,'probe',config,'',sha256(raw)],{encoding:'utf8'});assert.equal(accepted.status,0,accepted.stderr);
  const rejected=spawnSync(process.execPath,[cli,'push',path.join(directory,'never-upload.nupkg'),config,'a'.repeat(64)],{encoding:'utf8'});assert.equal(rejected.status,1);assert.match(rejected.stderr,/rotated-config-changed/);assert.doesNotMatch(rejected.stdout+rejected.stderr,/fictional-cas-secret/);
+});
+
+const resourceSource = fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/refresh-resources.mjs'), 'utf8');
+const resourceNames = [...resourceSource.match(/const resourceNames = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(row => row[1]);
+const officialControlSource = fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/official-resource-api.js'), 'utf8');
+const projectionReadbackStart = officialControlSource.indexOf('  var projectionRows = [];', officialControlSource.indexOf('function reconcilePublishedApiEngines()'));
+const projectionReadbackEnd = officialControlSource.indexOf('  return stats;', projectionReadbackStart) + '  return stats;'.length;
+assert.ok(projectionReadbackStart >= 0 && projectionReadbackEnd > projectionReadbackStart);
+function serverProjectionFixture(contents) {
+  const projections = [], hashes = {}, stats = {PackageCount:9,ManagedCount:0,CreateIfMissingCount:0};
+  for (const name of resourceNames.filter(name=>name.endsWith('.json')&&name!=='app.microi.sys-log.json')) {
+    const content=contents.get(name), model=JSON.parse(content);hashes[name]=sha256(content);
+    for (const engine of model.SysApiEngines) {
+      const policy=model.ResourcePolicies.ApiEngines[engine.ApiEngineKey.trim()].UpgradePolicy;
+      projections.push({Engine:engine,Policy:policy});stats[policy==='Managed'?'ManagedCount':'CreateIfMissingCount']++;
+    }
+  }
+  // 直接运行现有线上控制面的投影摘要代码；这里仅替代数据库读，不重写摘要算法。
+  const actual=vm.runInNewContext('(function(){'+officialControlSource.slice(projectionReadbackStart,projectionReadbackEnd)+'})()',{
+    prepared:{Projections:projections,PackageHashes:hashes},stats,sha256,text:value=>String(value??''),
+    readLiveApiEngineRows:key=>[projections.find(row=>row.Engine.ApiEngineKey===key).Engine],
+    liveManagedEngineEquals:()=>true,buildLiveApiEngineModel:engine=>engine,
+  });
+  return JSON.parse(JSON.stringify(actual));
+}
+function resourceFixture(t, actualPackages = new Map()) {
+  const files = {}, contents = new Map();
+  for (const name of resourceNames) {
+    const content = actualPackages.get(name) ?? (name.endsWith('.json') ? JSON.stringify({SysApiEngines: [{Id:'stable-'+name,ApiEngineKey:name, Name:name,ApiV8Code:'// Version: v1.2.3\nreturn 1;',Version:'v1.2.3',ApiAddress:'/fixture/'+name,ApiRoutes:'[]'}], ResourcePolicies:{ApiEngines:{[name]:{UpgradePolicy:'Managed'}}}},null,2)+'\n' : '// '+name+'\n');
+    contents.set(name, content); files['Microi.Server/OfficialApplications/Resource/'+name] = sha256(content);
+  }
+  const f = fixture(t, {}, files);
+  for (const [name, content] of contents) { const file=path.join(f.directory,'Microi.Server/OfficialApplications/Resource',name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,content); }
+  const receipt = {schema:'microi.release.official-resources-published.v1',candidate:f.session.load().candidate,completedAt:new Date().toISOString(),
+    resources:resourceNames.map(name=>({name,sourceSha256:files['Microi.Server/OfficialApplications/Resource/'+name],verifiedSha256:files['Microi.Server/OfficialApplications/Resource/'+name],remoteSha256:sha256(contents.get(name))})),
+    projection:serverProjectionFixture(contents)};
+  return {...f,receipt,contents,proof:path.join(f.gate,'published-resources.json')};
+}
+test('legacy empty resource checkpoint requires real writeback and preserves all accepted channels', async t=>{
+  const {session}=resourceFixture(t), state=session.load();
+  state.stages.resources={completedAt:'2026-11-13T20:34:00.000Z',files:[]};
+  state.stages['nuget:Example.8.7.3.nupkg']={completedAt:'2026-11-13T20:47:00.000Z',files:[]};session.save(state);
+  const bytes=fs.readFileSync(session.file);
+  assert.equal(await session.decision('resources'),'run');
+  assert.equal(await session.decision('nuget:Example.8.7.3.nupkg'),'reuse');
+  assert.deepEqual(fs.readFileSync(session.file),bytes,'inspection must not rewrite historical evidence');
+  await assert.rejects(session.seal('resources'),/publication receipt/i);
+});
+test('resources seal binds all fourteen readbacks and the second live projection to the original candidate',async t=>{
+  const f=resourceFixture(t);fs.writeFileSync(f.proof,JSON.stringify(f.receipt));
+  await f.session.seal('resources',[f.proof]);assert.equal(await f.session.decision('resources'),'reuse');
+  const sealed=f.session.load();fs.appendFileSync(f.proof,' ');
+  await assert.rejects(f.session.decision('resources'),/evidence changed/);assert.deepEqual(f.session.load(),sealed);
+});
+for(const change of ['missing','duplicate','candidate','source','verified','remote','projection','keys','policy','packageHash','packageMissing','packageExtra','aggregateHex']) test('resources reject incomplete or mismatched online proof: '+change,async t=>{
+  const f=resourceFixture(t), r=structuredClone(f.receipt);
+  if(change==='missing')r.resources.pop();
+  if(change==='duplicate')r.resources[13]=r.resources[0];
+  if(change==='candidate')r.candidate.sha256='e'.repeat(64);
+  if(change==='source')r.resources[0].sourceSha256='e'.repeat(64);
+  if(change==='verified')r.resources[0].verifiedSha256='e'.repeat(64);
+  if(change==='remote')r.resources[0].remoteSha256='not-a-hash';
+  if(change==='projection')r.projection.ManagedCount=8;
+  if(change==='keys')r.projection.ApiEngineKeys[0]='wrong';
+  if(change==='policy')r.projection.ProjectionSha256='';
+  if(change==='packageHash')r.projection.PackageHashes['app.microi.form-engine.json']='e'.repeat(64);
+  if(change==='packageMissing')delete r.projection.PackageHashes['app.microi.form-engine.json'];
+  if(change==='packageExtra')r.projection.PackageHashes['app.microi.sys-log.json']='e'.repeat(64);
+  if(change==='aggregateHex')r.projection.ProjectionSha256='d'.repeat(64);
+  fs.writeFileSync(f.proof,JSON.stringify(r));const before=fs.readFileSync(f.session.file);
+  await assert.rejects(f.session.seal('resources',[f.proof]),/resource|projection|candidate/i);
+  assert.deepEqual(fs.readFileSync(f.session.file),before);
+});
+test('resources bind the actual nine package sources to the existing server projection digest',async t=>{
+  const actual=new Map(resourceNames.filter(name=>name.endsWith('.json')&&name!=='app.microi.sys-log.json')
+    .map(name=>[name,fs.readFileSync(path.join(root,'Microi.Server/OfficialApplications/Resource',name),'utf8')]));
+  const f=resourceFixture(t,actual);fs.writeFileSync(f.proof,JSON.stringify(f.receipt));
+  await f.session.seal('resources',[f.proof]);assert.equal(await f.session.decision('resources'),'reuse');
+  assert.equal(Object.keys(f.receipt.projection.PackageHashes).length,9);
+  t.diagnostic('Actual nine-package server VM: engines='+f.receipt.projection.VerifiedApiEngineCount+' ProjectionSha256='+f.receipt.projection.ProjectionSha256);
+});
+for(const scenario of [
+ {name:'fresh deferred',defer:'1'}, {name:'legacy resume without flag',resume:'/original/session.json'},
+ {name:'normal immediate'}, {name:'selected channel failure',defer:'1',channelFailure:true},
+ {name:'publication failure',defer:'1',publishFailure:true}, {name:'offline success without receipt',defer:'1',noProof:true},
+])test('actual resources caller orders and seals only proven publication: '+scenario.name,t=>{
+  const {directory}=fixture(t), begin=entrySource.indexOf('# 后端发布产物会把 Resource'), end=entrySource.indexOf('# 前端优先于',begin);
+  const deferredBegin=entrySource.indexOf('# 延后的官方资源必须在所有选定渠道完成后'), deferredEnd=entrySource.indexOf('# ─── 本地产物路径提示',deferredBegin);
+  assert.ok(deferredBegin>=0&&deferredEnd>deferredBegin,'actual after-channel writeback is missing');
+  const result=bashRun([
+    'PUBLISH_BACKEND=true; MICROI_DOCKER_ONLY_HOTFIX=false',
+    'MICROI_DEFER_OFFICIAL_RESOURCE_PUBLISH='+JSON.stringify(scenario.defer||''),
+    'MICROI_RELEASE_RESUME='+JSON.stringify(scenario.resume||''),
+    'MICROI_RELEASE_RESOURCES_RECEIPT='+JSON.stringify(path.join(directory,'proof.json').replaceAll('\\','/')),
+    'print_phase(){ :; }; print_info(){ :; }; print_success(){ :; }',
+    'print_fail(){ echo "REFUSED:$*" >&2; exit 7; }',
+    'release_stage_needed(){ return 0; }',
+    'run_release_command(){ echo VALIDATE; }',
+    `publish_resources_with_readback(){ echo PUBLISH; ${scenario.noProof?'':`echo true > "$MICROI_RELEASE_RESOURCES_RECEIPT";`} return ${scenario.publishFailure?1:0}; }`,
+    'release_stage_seal(){ [ -f "$2" ] || print_fail missing-online-receipt; echo SEALED; }',
+    entrySource.slice(begin,end),
+    'echo CHANNELS',scenario.channelFailure?'exit 9':'true',
+    entrySource.slice(deferredBegin,deferredEnd), 'echo ALL_SUCCESS',
+  ].join('\n'));
+  assert.equal(result.status,scenario.channelFailure?9:scenario.publishFailure||scenario.noProof?7:0,result.stdout+result.stderr);
+  if(scenario.channelFailure){assert.doesNotMatch(result.stdout,/PUBLISH|SEALED|ALL_SUCCESS/);return;}
+  if(scenario.publishFailure||scenario.noProof){assert.doesNotMatch(result.stdout,/SEALED|ALL_SUCCESS/);return;}
+  assert.equal(result.stdout.match(/PUBLISH/g)?.length,1);assert.equal(result.stdout.match(/SEALED/g)?.length,1);
+  if(scenario.defer||scenario.resume){assert.ok(result.stdout.indexOf('CHANNELS')<result.stdout.indexOf('PUBLISH'));assert.ok(result.stdout.indexOf('VALIDATE')<result.stdout.indexOf('CHANNELS'));}
+  else assert.ok(result.stdout.indexOf('PUBLISH')<result.stdout.indexOf('CHANNELS'));
+});
+test('actual online receipt writer is absent from offline, validate and prepare exits and refuses stale output',async t=>{
+  const f=resourceFixture(t), start=resourceSource.indexOf('async function writePublicationReceipt('), end=resourceSource.indexOf('\nfunction printResource',start);
+  assert.ok(start>=0&&end>start,'actual online-only receipt writer is missing');
+  const context=vm.createContext({resourceNames,outputDirectory:path.join(f.directory,'Microi.Server/OfficialApplications/Resource'),resolve:path.resolve,readFile:fs.promises.readFile,writeFile:fs.promises.writeFile,createHash:(await import('node:crypto')).createHash,process:{env:{MICROI_RELEASE_CANDIDATE:f.candidate}}});
+  vm.runInContext(resourceSource.slice(start,end),context);
+  const remote=new Map([...f.contents].map(([name,content])=>[name,{content,sha256:sha256(content)}]));
+  await context.writePublicationReceipt(f.proof,remote,f.receipt.projection);
+  const r=JSON.parse(fs.readFileSync(f.proof,'utf8'));assert.equal(r.resources.length,14);
+  await f.session.seal('resources',[f.proof]);
+  const before=fs.readFileSync(f.proof);await assert.rejects(context.writePublicationReceipt(f.proof,remote,f.receipt.projection),/EEXIST/);assert.deepEqual(fs.readFileSync(f.proof),before);
+  const tail=resourceSource.slice(resourceSource.lastIndexOf("const verifiedRemote = await downloadAllWithRetry('发布后回读')"));
+  assert.ok(tail.indexOf('reconcilePublishedApiEngines(verifiedRemote)')<tail.indexOf('writePublicationReceipt('));
+  assert.equal(resourceSource.match(/await writePublicationReceipt\(/g)?.length,1,'only the fully online publish tail can emit proof');
+});
+
+for(const recovery of ['controlRecovery','nugetResumeRecovery'])test('legacy resources cannot mutate existing fixed recovery binding: '+recovery,async t=>{
+  const f=resourceFixture(t),state=f.session.load();state[recovery]={file:'original proof'};state.stages.resources={files:[]};f.session.save(state);
+  const before=fs.readFileSync(f.session.file);await assert.rejects(f.session.decision('resources'),/control recovery binding/);
+  fs.writeFileSync(f.proof,JSON.stringify(f.receipt));await assert.rejects(f.session.seal('resources',[f.proof]),/control recovery binding/);
+  assert.deepEqual(fs.readFileSync(f.session.file),before);
+});
+for(const scenario of [
+ {name:'session with spaces'}, {name:'no session with spaces',noSession:true},
+ {name:'offline exit zero without session',noSession:true,offline:true}, {name:'offline exit zero with session',offline:true},
+ {name:'source gate fails before remote',beforeFail:true}, {name:'source gate fails after remote',afterFail:true},
+ {name:'definite remote failure',status:403}, {name:'ambiguous 524 recovered',status:524}, {name:'repeated 524',status:524,repeatFailure:true},
+])test('actual publication helper and real stage sealer require fresh online proof: '+scenario.name,t=>{
+  const f=resourceFixture(t),scratch=path.join(f.directory,'scratch with spaces');fs.mkdirSync(scratch);
+  const input=path.join(f.gate,'input receipt.json'),emitter=path.join(f.directory,'write receipt.cjs');fs.writeFileSync(input,JSON.stringify(f.receipt));
+  fs.writeFileSync(emitter,`const fs=require('node:fs');const args=process.argv.slice(2);if(args.length!==4||args[0]!=='--publish'||args[1]!=='--allow-verified-offline'||args[2]!=='--require-unchanged-candidate'||!args[3].startsWith('--publication-receipt='))throw Error('actual publish argv changed');fs.writeFileSync(args[3].slice('--publication-receipt='.length),fs.readFileSync(${JSON.stringify(input)}),{flag:'wx'});`);
+  const quote=value=>"'"+value.replaceAll('\\','/').replaceAll("'","'\\''")+"'";
+  const begin=entrySource.indexOf('publish_resources_with_readback() {'),end=entrySource.indexOf('\n# 后端发布产物',begin);
+  const sealBegin=entrySource.indexOf('release_stage_seal() {'),sealEnd=entrySource.indexOf('\n}',sealBegin)+2;
+  const result=bashRun([
+   'cd '+quote(f.directory),
+   'MICROI_RELEASE_CANDIDATE='+quote(f.candidate), 'MICROI_RELEASE_GATE_DIR='+quote(f.gate), 'MICROI_RELEASE_SCRATCH='+quote(scratch),
+   'MICROI_RELEASE_SESSION='+quote(scenario.noSession?'':f.session.file), 'MICROI_RELEASE_SESSION_TOOL='+quote(path.join(root,'Microi.Server/tools/release-session.mjs')),
+   'print_warning(){ :; }; print_fail(){ echo "REFUSED:$*" >&2; exit 7; }',
+   `run_release_command(){
+     if [ "$2" = Microi.Server/tools/release-candidate.mjs ]; then
+       echo VERIFY >> verify-count; echo SOURCE_VERIFY;
+       ${scenario.beforeFail?'return 23;':''}
+       ${scenario.afterFail?'[ "$(wc -l < verify-count)" -lt 2 ] || return 23;':''}
+       return 0;
+     fi
+     echo REFRESH >> refresh-count; echo REMOTE_CALL;
+     ${scenario.status?`if [ "$(wc -l < refresh-count)" -eq 1 ] || [ ${scenario.repeatFailure?'true':'false'} = true ]; then echo 'HTTP ${scenario.status}'; return 1; fi;`:''}
+     ${scenario.offline?'return 0;':`command node ${quote(emitter)} "\${@:3}";`}
+   }`,
+   entrySource.slice(begin,end), entrySource.slice(sealBegin,sealEnd),
+   'if ! publish_resources_with_readback; then print_fail missing-online-publication; fi',
+   'release_stage_seal resources "$MICROI_RELEASE_RESOURCES_RECEIPT"', 'echo ALL_SUCCESS',
+  ].join('\n'));
+  const fail=scenario.offline||scenario.beforeFail||scenario.afterFail||scenario.status===403||scenario.repeatFailure;
+  assert.equal(result.status,fail?7:0,result.stdout+result.stderr);
+  assert.equal(result.stdout.includes('ALL_SUCCESS'),!fail);
+  const calls=fs.existsSync(path.join(f.directory,'refresh-count'))?fs.readFileSync(path.join(f.directory,'refresh-count'),'utf8').trim().split('\n').length:0;
+  assert.equal(calls,scenario.beforeFail?0:scenario.status===524?2:1);
+  if(!scenario.noSession)assert.equal(Boolean(f.session.load().stages.resources),!fail);
+});
+
+test('actual Windows candidate normalization and resume environment reach the receipt writer and session CLI',t=>{
+  const f=resourceFixture(t), candidate=path.join(f.gate,'candidate with spaces.json'), sessionFile=path.join(f.gate,'session with spaces.json');
+  fs.copyFileSync(f.candidate,candidate);
+  const session=new ReleaseSession(sessionFile,{root:f.directory});
+  session.init(f.directory,'8.7.3',1792959990,path.join(f.gate,'timing.jsonl'),f.gate,'all-channels');session.bind(candidate,'8.7.3');
+  const input=path.join(f.directory,'online proof input.json'),writer=path.join(f.directory,'actual writer with spaces.mjs');
+  fs.writeFileSync(input,JSON.stringify({resources:[...f.contents].map(([name,content])=>[name,{content,sha256:sha256(content)}]),projection:f.receipt.projection}));
+  const start=resourceSource.indexOf('async function writePublicationReceipt('),end=resourceSource.indexOf('\nfunction printResource',start);
+  fs.writeFileSync(writer,`import {readFile,writeFile} from 'node:fs/promises';import {resolve} from 'node:path';import {createHash} from 'node:crypto';const resourceNames=${JSON.stringify(resourceNames)}, outputDirectory=${JSON.stringify(path.join(f.directory,'Microi.Server/OfficialApplications/Resource'))};\n`+resourceSource.slice(start,end)+`\nconst input=JSON.parse(await readFile(process.argv[3],'utf8'));await writePublicationReceipt(process.argv[2],new Map(input.resources),input.projection);`);
+  const quote=value=>"'"+value.replaceAll('\\','/').replaceAll("'","'\\''")+"'";
+  const normalize=entrySource.split(/\r?\n/).find(line=>line.includes('if is_windows_shell; then MICROI_RELEASE_CANDIDATE=$(cygpath -m'));
+  assert.ok(normalize,'actual Windows candidate normalization branch is missing');
+  for(const mode of ['fresh-posix','resume-native']) {
+    const proof=path.join(f.gate,'online receipt '+mode+'.json');
+    const result=bashRun([
+      'cd '+quote(f.directory),'is_windows_shell(){ return '+(process.platform==='win32'?0:1)+'; }',
+      mode==='resume-native'?'MICROI_RELEASE_CANDIDATE=$(command node '+quote(path.join(root,'Microi.Server/tools/release-session.mjs'))+' get '+quote(sessionFile)+' candidate)':
+        process.platform==='win32'?'MICROI_RELEASE_CANDIDATE=$(cygpath -u '+quote(candidate)+')':'MICROI_RELEASE_CANDIDATE='+quote(candidate),
+      normalize,'export MICROI_RELEASE_CANDIDATE',
+      'command node '+quote(writer)+' '+quote(proof)+' '+quote(input),
+      'command node '+quote(path.join(root,'Microi.Server/tools/release-session.mjs'))+' seal '+quote(sessionFile)+' resources '+quote(proof),
+    ].join('\n'));
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(proof,'utf8')).candidate.file,session.load().candidate.file,'Node native candidate path must equal original session fingerprint');
+  }
 });

@@ -25,6 +25,56 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+// 资源阶段必须证明实际在线写回及第二次接口投影；离线校验或历史空 files 都不是发布证据。
+function verifyResourcePublication(state, files) {
+  if (files.length !== 1) throw Error('Official resource publication receipt is required');
+  const proof = readJson(files[0]), candidate = readJson(state.candidate.file);
+  if (fingerprint(state.candidate.file).sha256 !== state.candidate.sha256
+    || proof.schema !== 'microi.release.official-resources-published.v1'
+    || proof.candidate?.file !== state.candidate.file || proof.candidate?.sha256 !== state.candidate.sha256
+    || !Number.isFinite(Date.parse(proof.completedAt))) throw Error('Official resource publication candidate mismatch');
+  const names = ['export-package.js','import-package.js','ai-app-publish-store.js','official-resource-api.js',
+    'app.microi.form-engine.json','app.microi.module-engine.json','app.microi.saas-engine.json','app.microi.sso.json',
+    'app.microi.store.json','app.microi.sys_user.json','app.microi.sys-config.json','app.microi.message-notification.json',
+    'app.microi.ai-engine.json','app.microi.sys-log.json'];
+  if (!Array.isArray(proof.resources) || proof.resources.length !== names.length) throw Error('Official resource readback is incomplete');
+  const keys = [], projectionRows = [], policies = {Managed: 0, CreateIfMissing: 0};
+  for (const name of names) {
+    const key = 'Microi.Server/OfficialApplications/Resource/' + name, expected = candidate.files?.[key];
+    const rows = proof.resources.filter(row => row?.name === name);
+    if (rows.length !== 1 || !/^[a-f0-9]{64}$/.test(expected || '')
+      || rows[0].sourceSha256 !== expected || rows[0].verifiedSha256 !== expected
+      || !/^[a-f0-9]{64}$/.test(rows[0].remoteSha256 || '')
+      || fingerprint(path.join(state.root, key)).sha256 !== expected) throw Error('Official resource readback mismatch: ' + name);
+    if (name.endsWith('.json') && name !== 'app.microi.sys-log.json') {
+      const model = readJson(path.join(state.root, key));
+      if (!Array.isArray(model.SysApiEngines)) throw Error('Official resource projection input is invalid');
+      for (const engine of model.SysApiEngines) {
+        const key = String(engine?.ApiEngineKey || '').trim(), policy = model.ResourcePolicies?.ApiEngines?.[key]?.UpgradePolicy;
+        if (!key || !Object.hasOwn(policies, policy)) throw Error('Official resource projection policy is invalid');
+        keys.push(key.toLowerCase()); policies[policy]++;
+        // 与线上控制面同一协议：Managed 绑定源码/版本/路由/稳定 Id，租户 Hook 只证明存在。
+        projectionRows.push([String(engine.ApiEngineKey ?? ''), policy, ...(policy === 'Managed'
+          ? [digest(String(engine.ApiV8Code ?? '')), engine.Version, engine.ApiAddress, engine.ApiRoutes, engine.Id]
+          : ['present'])].map(value => String(value ?? '')).join('|'));
+      }
+    }
+  }
+  const projection = proof.projection;
+  const packageNames = names.filter(name => name.endsWith('.json') && name !== 'app.microi.sys-log.json');
+  if (!projection?.PackageHashes || typeof projection.PackageHashes !== 'object' || Array.isArray(projection.PackageHashes)
+    || Object.keys(projection.PackageHashes).length !== packageNames.length
+    || packageNames.some(name => projection.PackageHashes[name] !== proof.resources.find(row => row.name === name).remoteSha256)) {
+    throw Error('Official resource projection package hashes mismatch');
+  }
+  if (!projection || projection.PackageCount !== 9 || projection.ManagedCount !== policies.Managed
+    || projection.CreateIfMissingCount !== policies.CreateIfMissing || projection.VerifiedApiEngineCount !== keys.length
+    || new Set(keys).size !== keys.length || !Array.isArray(projection.ApiEngineKeys)
+    || JSON.stringify(projection.ApiEngineKeys.map(key => String(key).toLowerCase()).sort()) !== JSON.stringify(keys.sort())
+    || !/^[a-f0-9]{64}$/i.test(projection.ProjectionSha256 || '')
+    || projection.ProjectionSha256.toLowerCase() !== digest(projectionRows.sort().join('\n'))) throw Error('Official resource live projection is incomplete');
+}
+
 // Windows 扫描器可能短暂占用刚读回的会话文件；仍用原子替换，不删除目标、不降级逐字节覆盖。
 export function replaceSessionFile(source, target, {platform = process.platform, rename = fs.renameSync,
   wait = milliseconds => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)} = {}) {
@@ -218,10 +268,14 @@ export class ReleaseSession {
   }
   async decision(key) {
     const state = this.load(), stage = Object.hasOwn(state.stages, key) ? state.stages[key] : null;
+    if (key === 'resources' && (!stage || Array.isArray(stage.files) && stage.files.length === 0)
+      && (state.controlRecovery || state.nugetResumeRecovery)) throw Error('Resource writeback would change the original control recovery binding; refusing recovery');
     if (!stage) return 'run';
+    if (key === 'resources' && Array.isArray(stage.files) && stage.files.length === 0) return 'run';
     for (const proof of stage.files) if (this.checked(state, proof.file).sha256 !== proof.sha256) throw Error('Completed release evidence changed: ' + key);
     if (stage.tree && JSON.stringify(snapshotTree(stage.tree.directory)) !== JSON.stringify(stage.tree.files)) throw Error('Completed release artifact changed: ' + key);
     if (key === 'tests') await this.adapters.verifyTests(state.testReceipt, state.candidate.file);
+    if (key === 'resources') verifyResourcePublication(state, stage.files.map(proof => proof.file));
     if (stage.image && this.adapters.inspectImage(stage.image) !== stage.image) throw Error('Completed release image is missing or changed');
     if (stage.tag) {
       const current = this.adapters.inspectRemote(stage.tag.tag);
@@ -232,8 +286,10 @@ export class ReleaseSession {
   async seal(key, files = [], {tree, image, tagReceipt} = {}) {
     const state = this.load();
     if (!/^(?:tests|resources|client|backend|docs|image:[a-z0-9_-]+|nuget:[A-Za-z0-9_.-]+|docker:[A-Za-z0-9.:/_-]+)$/.test(key)) throw Error('Invalid release stage');
+    if (key === 'resources' && (state.controlRecovery || state.nugetResumeRecovery)) throw Error('Resource writeback cannot reseal an existing control recovery binding');
     if (!state.candidate || this.checked(state, state.candidate.file).sha256 !== state.candidate.sha256) throw Error('Frozen candidate receipt changed');
     const stage = {completedAt: new Date().toISOString(), files: files.map(file => this.checked(state, file))};
+    if (key === 'resources') verifyResourcePublication(state, files);
     if (key === 'tests') {
       if (files.length !== 1) throw Error('Original test evidence is required');
       await this.adapters.verifyTests(path.resolve(files[0]), state.candidate.file);
