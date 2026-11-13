@@ -358,7 +358,7 @@ MinIO 备用存储。`ProbeSucceeded` 只证明签名桶访问，不能代替实
 
 SaaS 的“视频创作引擎”Tab 展示当前租户独立的开关、内网根地址、调用超时、可信HTTPS来源和网页导演模型Id。签名密钥隐藏且只写不读；六项配置不从主租户复制，普通表单不写回，默认关闭，不影响既有用户会话。
 
-配套 **9.0.8+** 后端通过正式 `microi_manage_saas_videoflow` 维护：当前主租户真实平台管理员先 Inspect 取得 Revision，再 Save 提交 configuration（enabled、serviceUrl、sharedSecret、timeoutSeconds、allowedOrigins、modelId）与 `expectedRevision`、`confirmExecution="SAVE_VIDEOFLOW:<当前租户>:<Revision>"`。省略密钥保留原值；回执只返回 HasSharedSecret。地址必须HTTP(S)根地址，超时5–600秒，allowedOrigins是精确HTTPS Origin数组；启用前地址、32–4096字符密钥及至少一个可信来源必须齐全。子租户、访问密钥和普通开发角色拒绝，不能改用通用表工具、SQL或一次性V8维护秘密。
+配套 **9.0.8+** 后端通过正式 `microi_manage_saas_videoflow` 维护：当前主租户真实平台管理员先 Inspect 取得 Revision，再 Save 提交 configuration（enabled、serviceUrl、sharedSecret、timeoutSeconds、allowedOrigins、modelId）与 `expectedRevision`、`confirmExecution="SAVE_VIDEOFLOW:<当前租户>:<Revision>"`。省略密钥保留原值；回执只返回 HasSharedSecret。地址必须HTTP(S)根地址，超时5–600秒，allowedOrigins是精确HTTPS Origin数组；启用前地址、32–256字符密钥及至少一个可信来源必须齐全。子租户、访问密钥和普通开发角色拒绝，不能改用通用表工具、SQL或一次性V8维护秘密。
 
 后端在行锁事务中重验管理员与Revision，保存后刷新共享缓存及本节点运行配置。超时先Inspect；Persisted=true、RuntimeVerified=false表示数据已提交而本节点验证待完成，不重复Save。运行入口和MCP工具的渠道发行、实际租户调用应分别验证，源码与模拟测试不能代替已部署结果。
 
