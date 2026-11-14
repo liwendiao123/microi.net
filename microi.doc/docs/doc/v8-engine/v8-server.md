@@ -3232,6 +3232,25 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 
 JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`；只保留ETag等安全CAS头。SSE/NDJSON通过现有 `V8.Stream` 输出 `upstream` 帧的 `{Chunk}`，取消可中断挂起读取；上游EOF不代替平台最终 `done + Committed`。模型/费用沿用已有业务引擎与持久原生GPU队列，不直连ComfyUI。
 
+**导演模型结果未知的诊断（后续版本候选，须升级后端）**：
+`V8.AI.VideoFlowModel` 继续使用原 RequestId 和永久回执，失败不自动重发。
+回执 `ResultJson.DataAppend.VideoFlowModelDiagnostics` 使用
+`videoflow-model-diagnostic/v1`，记录固定阶段、异常类型、白名单原因码、HTTP 状态及响应摘要；
+不保存异常正文、提示词、响应原文、地址或凭据。
+
+| 诊断字段 | 解释 |
+| --- | --- |
+| `Stage` | 发送、读取、JSON 解析、协议校验、供应商回执保存、计量或最终保存所处的边界 |
+| `HttpStatus / DeclaredResponseBytes` | 真实响应头的值；尚未取得响应时为 null |
+| `ResponseBytes / ResponseSha256` | 实际已读字节及 SHA-256；未读时为 null |
+| `ResponseComplete` | 只有读到 EOF 才为 true；false 时摘要仅覆盖已读前缀 |
+
+发送前的持久 `SendingRequest` 检查点不证明供应商已经收到请求；进程硬中断可能仅留下此检查点。
+诊断落库失败时保留原 `Submitted/ProviderCompleted`，不能据错误响应宣称诊断已持久化。
+已有真实 Completion 保留，旧 Unknown、已完成和已拒绝记录不被回填或改写。
+管理员按既有授权的标准 MCP 只读查询原回执；通用客户端 CRUD 权限不放宽。
+本地无计量记录不能证明供应商未扣费，仍须核对供应商原记录，不能删除回执或换编号重发。
+
 `V8.AI.ValidateVideoFlowUpload({FieldId,FormDataId,Path,UploadProof})` 仅供 `nz-videoflow-file` 验证既有HDFS本人上传凭据。私有 `MediaSource` 附件走 `CreateUpload→原生multipart→Register→独立Resolve`；注册流式读回实际SHA/大小并保存不可变原片版本，短链只在提交后换取。媒体字节仅走原生HDFS/Range，不能经V8或JSON搬Base64。候选源码、离线测试和包安装均不能代替目标租户的真实上传/下载与网页创作验收。
 
 `V8.AI.VideoFlowMirror({Action,OwnerId,ProjectId,Path,ExpectedSha256,ExpectedSize,RequestId,AssetId,FieldId})` 仅供固定 `nz-videoflow-admin-file` 使用；Action为 `Copy/Resolve`。公开Managed层编排 `Prepare→Register→独立Resolve`，目标素材始终归真实当前管理员本人。原子再次检查活动DiyToken、主库管理员角色、固定项目接口的真实归属和本人目标字段，拒绝虚拟历史项目、绝对路径、URL及超出 **0–100MiB** 的单文件。固定内部 `/microi/file-copy` 签名绑定来源Owner/Project/Path/SHA/大小及真实管理员；源数据流式写入租户私有HDFS并独立流式读回摘要后，永久文件回执才可标记完成。未知回执不自动重复源下载；业务附件关联需提交后再Resolve。`.bin`对象由可信永久回执恢复安全原名及MIME，既有HDFS审计代理强制 `Content-Disposition: attachment`、保留Range和nosniff，不执行网页内容。`mci_ai_videoflow_model_receipt` 与 `mci_ai_videoflow_file_receipt` 由AI助手应用声明，普通FormEngine CRUD即使管理员也不能读取、删除或伪造这些原生永久回执。

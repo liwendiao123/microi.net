@@ -11,6 +11,8 @@ description: Microi AI 引擎、MiniMax 图片/音乐/视频生成与预览、�
 
 完整原子入口：`V8.AI.VideoFlow`、`V8.AI.VideoFlowStream`、`V8.AI.ValidateVideoFlowUpload`、`V8.AI.VideoFlowModel`、`V8.AI.VideoFlowMirror`；实际签名与固定Key边界以中文后端V8文档和当前接口为准。
 
+导演模型出现 Unknown 时先按原 RequestId 只读回读永久回执，不能换编号重试。后续后端候选提供 `ResultJson.DataAppend.VideoFlowModelDiagnostics`（`videoflow-model-diagnostic/v1`）：固定 Stage、CLR 异常类型、白名单原因码、HTTP 状态、声明长度、实际已读字节/SHA-256 和 ResponseComplete；没有正文、凭据、地址或异常消息。发送前 SendingRequest 只证明进入发送边界，不证明供应商收件；ResponseComplete=false 时摘要仅是已读前缀。诊断写入失败仍保留 Submitted/ProviderCompleted，必须真实读回后才可说已持久化。保留真实 Completion，不回填旧 Unknown/终态；本地账本为空不能证明上游未扣费。现有授权管理员 MCP 只读表查询可读取，无需新增工具、商城字段或放宽客户端 CRUD；源码与离线回归不代表运行节点已升级。
+
 `V8.AI.VideoFlow` 和 `VideoFlowStream` 只向配置的固定内网 `/microi/dispatch` 发送真实租户/本人身份的签名信封；普通JSON、增量SSE/NDJSON、HDFS文件流分别使用现有通道，不用Base64代理媒体。固定creator接口中的管理员仍仅本人，独立admin只读投影通过统一权限原子复核。业务使用Managed引擎，生成/费用仍沿用既有持久GPU队列；不能再建一条争抢相同GPU的Toonflow队列。新增配置按当前项目用户AGENTS固定在 `sys_osclients`，桥配置不从主租户复制或投影到V8。现有MCP的引擎/Manifest/Schema/上传/发布工具覆盖资源交付，不新增任意URL/密钥/Token代理工具；源码或模拟测试不代替真实目标部署、上传和生成验收。
 
 管理员本地文件下载仅固定 `nz-videoflow-admin-file→V8.AI.VideoFlowMirror`。公开动作Prepare/Register/Resolve分请求提交；原子Copy/Resolve重验活动会话、主库管理资格、来源项目归属及当前管理员本人目标字段。来源仅项目相对路径、精确SHA/大小，单文件0–100MiB，内部固定file-copy签名流不可变成任意HTTP代理。HDFS写入及流式读回一致后持久完成；未知永久回执禁止自动重下，不使用Redis过期恢复提交。私有.bin目标只能从可信回执恢复原名/MIME，既有原生审计代理强制attachment和nosniff；所有媒体字节仍走HDFS流/Range。AI助手应用声明模型及文件两张内部永久回执表，通用Client CRUD包括管理员均拒绝。

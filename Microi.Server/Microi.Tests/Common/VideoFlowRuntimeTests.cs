@@ -199,6 +199,189 @@ public class VideoFlowRuntimeTests
         Assert.Equal(0,result.Code);Assert.Contains("VideoFlowRequestInterrupted",JsonConvert.SerializeObject(result));
     }
 
+    private const string ModelResponse = "{\"id\":\"test-completion\",\"created\":1,\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"safe answer\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}";
+
+    // 执行真实生产提交管线，HTTP/账务/回执只替换边界，不请求供应商或写客户数据。
+    private sealed class ModelHarness : IDisposable
+    {
+        internal int Sends, Debits;
+        internal string? State;
+        internal JObject? Receipt;
+        internal string? FailSave;
+        internal bool FailDebit, FailDiagnostic;
+        private readonly ModelHandler handler;
+        private readonly HttpClient client;
+        internal ModelHarness(Func<HttpResponseMessage> response)
+        { handler = new ModelHandler(response); client = new HttpClient(handler); }
+        internal async Task<Dos.Common.DosResult> Run(CancellationToken token = default)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://invalid.test/chat/completions");
+            request.Headers.Authorization = new("Bearer", "never-persist-this-secret");
+            var result = await VideoFlowModelExecution.ExecuteAsync(client, request, "test-request", (state, result) =>
+            {
+                if (FailSave == state) throw new InvalidOperationException("VideoFlowModelReceiptReadbackFailed");
+                State = state; Receipt = JObject.FromObject(result);
+            }, _ =>
+            {
+                Debits++;
+                if (FailDebit) throw new InvalidOperationException("private-sql-with-secret");
+                return new { RelayTokens = 5 };
+            }, diagnostic =>
+            {
+                if (FailDiagnostic) throw new IOException("private-database-password");
+                var next = AiVideoFlowModelReceiptStore.UnknownResult(State ?? "Submitted", "hash", "hash", Receipt, diagnostic);
+                if (next != null) { State = "Unknown"; Receipt = next; }
+            }, token);
+            Sends = handler.Calls;
+            return result;
+        }
+        public void Dispose() => client.Dispose();
+    }
+    private sealed class ModelHandler(Func<HttpResponseMessage> response) : HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        { Calls++; return Task.FromResult(response()); }
+    }
+    private static JObject Diagnostic(Dos.Common.DosResult result) => (JObject)JObject.FromObject(result.DataAppend)["VideoFlowModelDiagnostics"]!;
+
+    [Fact]
+    public async Task Model_success_preserves_usage_and_complete_response_digest_without_replaying()
+    {
+        using var harness = new ModelHarness(() => Json(ModelResponse));
+        var result = await harness.Run();
+        Assert.Equal(1, result.Code); Assert.Equal("Completed", harness.State);
+        Assert.Equal(1, harness.Sends); Assert.Equal(1, harness.Debits);
+        var diagnostic = Diagnostic(result);
+        Assert.Equal("SavingCompletionReceipt", diagnostic.Value<string>("Stage"));
+        Assert.Equal(200, diagnostic.Value<int>("HttpStatus"));
+        Assert.True(diagnostic.Value<bool>("ResponseComplete"));
+        Assert.Equal(Encoding.UTF8.GetByteCount(ModelResponse), diagnostic.Value<int>("ResponseBytes"));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ModelResponse))), diagnostic.Value<string>("ResponseSha256"));
+        Assert.Equal(5, JObject.FromObject(result.DataAppend).Value<int>("RelayTokens"));
+        Assert.Null(diagnostic.Value<string>("ExceptionType"));
+        Assert.DoesNotContain("safe answer", diagnostic.ToString());
+    }
+
+    [Theory]
+    [InlineData("{\"secret\":\"never-persist-this-secret\",", "ParsingResponse", "VideoFlowModelResponseJsonInvalid")]
+    [InlineData("{}", "ValidatingCompletion", "VideoFlowModelCompletionMissing")]
+    public async Task Model_invalid_provider_response_records_actual_boundary_and_never_debits(string body, string stage, string reason)
+    {
+        using var harness = new ModelHarness(() => Json(body));
+        var result = await harness.Run();
+        Assert.Equal(0, result.Code); Assert.Equal("Unknown", harness.State);
+        Assert.Equal(1, harness.Sends); Assert.Equal(0, harness.Debits);
+        var diagnostic = Diagnostic(result);
+        Assert.Equal(stage, diagnostic.Value<string>("Stage")); Assert.Equal(reason, diagnostic.Value<string>("ReasonCode"));
+        Assert.True(diagnostic.Value<bool>("ResponseComplete"));
+        Assert.DoesNotContain("never-persist-this-secret", harness.Receipt!.ToString());
+        Assert.Null(diagnostic["Message"]); Assert.Null(diagnostic["StackTrace"]);
+    }
+
+    [Theory]
+    [InlineData("ProviderCompleted", false, "SavingProviderReceipt", false)]
+    [InlineData(null, true, "AccountingUsage", true)]
+    [InlineData("Completed", false, "SavingCompletionReceipt", true)]
+    public async Task Model_local_finalization_failure_keeps_real_provider_receipt_when_available(string? failSave, bool failDebit, string stage, bool preservesCompletion)
+    {
+        using var harness = new ModelHarness(() => Json(ModelResponse)) { FailSave = failSave, FailDebit = failDebit };
+        var result = await harness.Run();
+        Assert.Equal(0, result.Code); Assert.Equal("Unknown", harness.State); Assert.Equal(1, harness.Sends);
+        Assert.Equal(stage, Diagnostic(result).Value<string>("Stage"));
+        Assert.Equal(preservesCompletion, harness.Receipt!["Data"]?["Completion"] != null);
+        Assert.DoesNotContain("private-sql-with-secret", harness.Receipt.ToString());
+        Assert.False(JObject.FromObject(result.Data).Value<bool>("CanRetry"));
+        var replay = MicroiAI.ReadVideoFlowModelReceipt(new JObject { ["Hash"] = "hash", ["State"] = "Unknown", ["Result"] = harness.Receipt }, "hash");
+        Assert.Equal(0, replay.Code); Assert.Contains("AlreadySubmitted", JsonConvert.SerializeObject(replay));
+    }
+
+    [Fact]
+    public async Task Model_transport_failure_and_diagnostic_store_failure_never_retry()
+    {
+        using var harness = new ModelHarness(() => throw new HttpRequestException("never-persist-this-secret")) { FailDiagnostic = true };
+        var result = await harness.Run();
+        Assert.Equal(0, result.Code); Assert.Equal("Submitted", harness.State); Assert.Equal(1, harness.Sends);
+        var diagnostic = Diagnostic(result);
+        Assert.Equal("SendingRequest", diagnostic.Value<string>("Stage"));
+        Assert.Equal("VideoFlowModelTransportFailed", diagnostic.Value<string>("ReasonCode"));
+        Assert.Null(diagnostic.Value<int?>("HttpStatus")); Assert.Null(diagnostic.Value<long?>("ResponseBytes"));
+        Assert.DoesNotContain("never-persist-this-secret", JsonConvert.SerializeObject(result));
+    }
+
+    [Fact]
+    public async Task Model_submission_checkpoint_failure_does_not_send_or_debit()
+    {
+        using var harness = new ModelHarness(() => Json(ModelResponse)) { FailSave = "Submitted" };
+        var result = await harness.Run();
+        Assert.Equal(0, result.Code); Assert.Equal(0, harness.Sends); Assert.Equal(0, harness.Debits);
+        Assert.Equal("SavingSubmissionReceipt", Diagnostic(result).Value<string>("Stage"));
+    }
+
+    [Fact]
+    public async Task Model_declared_oversized_response_is_not_read_or_claimed_as_hashed()
+    {
+        using var harness = new ModelHarness(() =>
+        {
+            var response = Json("private-body"); response.Content.Headers.ContentLength = VideoFlowModelProtocol.MaximumBytes + 1;
+            return response;
+        });
+        var result = await harness.Run(); var diagnostic = Diagnostic(result);
+        Assert.Equal("Unknown", harness.State); Assert.Equal(0, harness.Debits);
+        Assert.Equal("VideoFlowModelResponseTooLarge", diagnostic.Value<string>("ReasonCode"));
+        Assert.Null(diagnostic.Value<long?>("ResponseBytes")); Assert.Null(diagnostic.Value<string>("ResponseSha256"));
+        Assert.False(diagnostic.Value<bool>("ResponseComplete"));
+    }
+
+    [Fact]
+    public async Task Model_rejection_is_durable_even_when_error_body_is_invalid_utf8()
+    {
+        using var harness = new ModelHarness(() => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new ByteArrayContent([0xff]) });
+        var result = await harness.Run();
+        Assert.Equal("Rejected", harness.State); Assert.Equal(0, harness.Debits); Assert.Equal(1, harness.Sends);
+        Assert.Equal(429, Diagnostic(result).Value<int>("HttpStatus"));
+        Assert.True(Diagnostic(result).Value<bool>("ResponseComplete"));
+        Assert.Equal("VideoFlowModelResponseEncodingInvalid", Diagnostic(result).Value<string>("ReasonCode"));
+        Assert.Equal("VideoFlowModelUpstreamRejected", JObject.FromObject(result.Data).Value<string>("ReasonCode"));
+    }
+
+    [Fact]
+    public async Task Model_partial_response_digest_is_explicitly_a_prefix_and_cancelled_read_stays_unknown()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var harness = new ModelHarness(() => new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StreamContent(new ModelInterruptedStream(cancellation)) });
+        var result = await harness.Run(cancellation.Token);
+        var diagnostic = Diagnostic(result);
+        Assert.Equal("Unknown", harness.State); Assert.Equal(0, harness.Debits); Assert.Equal(1, harness.Sends);
+        Assert.Equal("ReadingResponse", diagnostic.Value<string>("Stage"));
+        Assert.False(diagnostic.Value<bool>("ResponseComplete")); Assert.Equal(1, diagnostic.Value<int>("ResponseBytes"));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData([123])), diagnostic.Value<string>("ResponseSha256"));
+        Assert.Equal("VideoFlowModelRequestInterrupted", diagnostic.Value<string>("ReasonCode"));
+    }
+    private sealed class ModelInterruptedStream(CancellationTokenSource source) : MemoryStream
+    {
+        private bool first = true;
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token)
+        {
+            if (first) { first = false; buffer[offset] = 123; return Task.FromResult(1); }
+            source.Cancel(); token.ThrowIfCancellationRequested(); return Task.FromResult(0);
+        }
+    }
+
+    [Theory]
+    [InlineData("Unknown", "hash")]
+    [InlineData("Completed", "hash")]
+    [InlineData("Rejected", "hash")]
+    [InlineData("Submitted", "other-hash")]
+    public void Model_late_diagnostic_does_not_change_terminal_history_or_other_input(string state, string hash)
+    {
+        var previous = JObject.FromObject(new Dos.Common.DosResult(1, new { Completion = "unchanged" }));
+        var original = previous.ToString();
+        Assert.Null(AiVideoFlowModelReceiptStore.UnknownResult(state, hash, "hash", previous, new JObject()));
+        Assert.Equal(original, previous.ToString());
+    }
+
     private static HttpResponseMessage Json(string value)=>new(HttpStatusCode.OK) {Content=new StringContent(value,Encoding.UTF8,"application/json")};
     private static HttpResponseMessage StreamResponse(byte[] bytes,bool hang=false)
     { var result=new HttpResponseMessage(HttpStatusCode.OK) {Content=new StreamContent(new PieceStream(bytes,hang))};result.Content.Headers.ContentType=new("text/event-stream");return result; }
