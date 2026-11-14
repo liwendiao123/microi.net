@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.5.0
+ * Version: v1.5.4
  * Function:
- * - 官方固定资源发布与投影控制面；账号组织树扩展仅接受已审核的精确源码和Managed/CreateIfMissing边界，其它固定闭包、官方鉴权、SHA乐观锁、事务行锁及强回读保持。
+ * - 官方固定资源发布控制面；系统设置8.6.21仅接纳已审核Mongo资源历史与128项目录的精确主引擎，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
  */
 
 var PARAM = V8.Param || {};
@@ -442,6 +442,20 @@ function validateFrameworkStatusPackageContract(name, packageModel) {
     {Key:'platform-framework-status-live',Id:'01M79HQ6K5R9H475R2HYMPZBHC',Sha:'4d16128b0e2901db595cb83c4ef1b6f870e548ac786fc68632134ce53a1092d5',Name:'框架状态实时通道',Stop:0,Response:'SignalR'},
     {Key:'platform-framework-status-custom-hook',Id:'01M79JBG86K4K2R93F846VMMJR',Sha:'46f4a3bd6df305435fd0a6837d54163c00a55d8d71601f8f2ea582a9c7722f6d',Name:'框架状态租户扩展',Stop:1,Response:'JSON'}
   ];
+  // 新包只接纳本轮真实MCP导出并已验证的修复正文；旧版不可变包仍按原摘要校验，不放宽为任意源码。
+  if (owner && compareVersions(info.Version, 'v8.6.19') >= 0) {
+    definitions[1].Version = 'v1.0.2';
+    definitions[1].Sha = '8861a212d6e4588427d4c4aef54a72f64d6f505b766e986f24afcc5c4170ab71';
+  }
+  if (owner && compareVersions(info.Version, 'v8.6.20') >= 0) {
+    definitions[0].Version = 'v1.0.2';
+    definitions[0].Sha = 'bbf1c38c9aa8d0a0e67edd339506e03cc38923db32a10e8ab006e7bd3916642a';
+  }
+  // 多设备目录与Mongo读入口只接受本次标准MCP完整导出的正文；旧版本保持原不可变摘要。
+  if (owner && compareVersions(info.Version, 'v8.6.21') >= 0) {
+    definitions[0].Version = 'v1.0.3';
+    definitions[0].Sha = 'bc7de02b767453dfc4479c83461a7567710dbbed85cfa3addae3e2e03d9ce33c';
+  }
   var fields = asArray(packageModel.DiyFields).filter(function(f) {return rowName(f,'Name') === fieldName.toLowerCase();});
   var columns = asArray(packageModel.PhysicalColumns).filter(function(c) {return rowName(c,'TABLE_NAME') === 'sys_config' && rowName(c,'COLUMN_NAME') === fieldName.toLowerCase();});
   var selected = engines.filter(function(e) {return definitions.some(function(d) {return rowName(e,'ApiEngineKey') === d.Key;});});
@@ -462,7 +476,7 @@ function validateFrameworkStatusPackageContract(name, packageModel) {
       || !/^v?\d+\.\d+\.\d+(?:\.\d+)?$/.test(text(info.ServerMinVersion)) || compareVersions(info.ServerMinVersion,'9.0.6') < 0)
     throw new Error('FrameworkStatusPackageContract: exact hidden field, physical column or native minimum mismatch');
   var required = ['ServerField:sys_config.FrameworkStatusWidgets'];
-  if (owner) required = required.concat(['V8.Method.ManageFrameworkStatus'].concat(definitions.map(function(d) {return 'ApiEngine:'+d.Key+'@v1.0.1';})));
+  if (owner) required = required.concat(['V8.Method.ManageFrameworkStatus'].concat(definitions.map(function(d) {return 'ApiEngine:'+d.Key+'@'+(d.Version||'v1.0.1');})));
   required.forEach(function(c) {if (capabilities.indexOf(c) < 0 || capabilities.indexOf(c) !== capabilities.lastIndexOf(c)) throw new Error('FrameworkStatusPackageContract: missing or duplicate capability');});
   asArray(packageModel.DataSets).forEach(function(s) {
     if (rowName(s,'TableName') !== 'sys_config') return;
@@ -473,7 +487,7 @@ function validateFrameworkStatusPackageContract(name, packageModel) {
   return definitions.map(function(d) {
     var rows = selected.filter(function(e) {return rowName(e,'ApiEngineKey') === d.Key;}), e = rows[0];
     var policy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines && packageModel.ResourcePolicies.ApiEngines[d.Key];
-    if (rows.length !== 1 || e.ApiEngineKey !== d.Key || e.Id !== d.Id || e.Version !== 'v1.0.1' || e.ApiName !== d.Name
+    if (rows.length !== 1 || e.ApiEngineKey !== d.Key || e.Id !== d.Id || e.Version !== (d.Version||'v1.0.1') || e.ApiName !== d.Name
         || typeof e.ApiV8Code !== 'string' || sha256(e.ApiV8Code) !== d.Sha || e.ApiAddress !== '/apiengine/'+d.Key
         || e.ApiRoutes != null && e.ApiRoutes !== '' || e.IsEnable !== 1 || e.IsDeleted !== 0
         || e.AllowAnonymous !== 0 || e.EnableLog !== 0 || e.StopHttp !== d.Stop || e.ResponseType !== d.Response
@@ -1463,7 +1477,10 @@ if (action === "publish" || action === "publishbatch") {
         throw new Error(current && current.Msg ? current.Msg : "读取远端资源失败：" + itemName);
       }
       var expectedSha = text(item.ExpectedRemoteSha256).toLowerCase();
-      if (!expectedSha || expectedSha !== text(current.Data.Sha256).toLowerCase()) {
+      var contentUnchanged = sha256(text(item.Content)) === text(current.Data.Sha256).toLowerCase();
+      // 同一冻结正文在首次成功后可安全重放旧CAS；它只回读既有结果，不重复写包、日志或升版。
+      // 正文不同仍必须匹配当前摘要，绝不能用幂等分支覆盖并发发布。
+      if (!/^[a-f0-9]{64}$/.test(expectedSha) || !contentUnchanged && expectedSha !== text(current.Data.Sha256).toLowerCase()) {
         throw new Error(
           "远端资源[" + itemName + "]已变化，拒绝覆盖。Expected="
           + expectedSha + "，Actual=" + current.Data.Sha256
@@ -1478,12 +1495,15 @@ if (action === "publish" || action === "publishbatch") {
           + publishValidation.Version + " 未高于官网 " + text(current.Data.AppVersion)
         );
       }
-      prepared.push({ Item: item, Current: current });
+      prepared.push({ Item: item, Current: current, Unchanged: contentUnchanged });
     }
 
     var published = [];
     for (var a = 0; a < prepared.length; a++) {
-      published.push(applyPublishResource(prepared[a].Item, prepared[a].Current));
+      if (prepared[a].Unchanged) {
+        var unchanged = prepared[a].Current.Data;
+        published.push({ ResourceName: prepared[a].Item.Name || prepared[a].Item.ResourceName, Sha256: unchanged.Sha256, AppVersion: unchanged.AppVersion, Unchanged: true });
+      } else published.push(applyPublishResource(prepared[a].Item, prepared[a].Current));
     }
     return result(1, published, "升级资源发布成功");
   } catch (publishError) {
