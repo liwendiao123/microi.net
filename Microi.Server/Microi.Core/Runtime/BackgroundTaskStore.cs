@@ -366,6 +366,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND St
                 .AddInParameter("p2", userKey)
                 .AddInParameter("retainedLocalMediaWorker", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
+                .AddInParameter("retainedPublicationWorker", OwnedWorkPublicationBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ExecuteNonQuery();
@@ -386,6 +387,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
                 .AddInParameter("p3", taskId)
                 .AddInParameter("retainedLocalMediaWorker", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
+                .AddInParameter("retainedPublicationWorker", OwnedWorkPublicationBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ExecuteNonQuery();

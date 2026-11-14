@@ -15,6 +15,7 @@ public sealed class BackgroundTaskArtifactRetentionTests
     [InlineData("__microi_native_ai_local_media__", true)]
     [InlineData("__MICROI_NATIVE_AI_LOCAL_MEDIA__", true)]
     [InlineData("__microi_native_ai_timeline_export__", true)]
+    [InlineData("__microi_native_owned_work_publication__", true)]
     [InlineData("__MICROI_NATIVE_AI_TIMELINE_EXPORT__", true)]
     [InlineData("__microi_native_ai_local_media__suffix", false)]
     [InlineData("prefix__microi_native_ai_timeline_export__", false)]
@@ -31,6 +32,7 @@ public sealed class BackgroundTaskArtifactRetentionTests
         using var fixture = new Fixture();
         fixture.Seed("gpu", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey);
         fixture.Seed("cpu", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey.ToUpperInvariant());
+        fixture.Seed("publication", "__microi_native_owned_work_publication__");
         fixture.Seed("ordinary", "ordinary-install");
         fixture.Seed("legacy-null", null);
         fixture.Seed("different-worker", "__microi_native_ai_music__");
@@ -38,7 +40,7 @@ public sealed class BackgroundTaskArtifactRetentionTests
         fixture.Seed("failed", "ordinary-install", status: "Failed");
         Assert.Equal(4, BackgroundTaskStore.ClearSucceeded(fixture.Tenant, "owner"));
         Assert.Equal(0, BackgroundTaskStore.ClearSucceeded(fixture.Tenant, "owner"));
-        foreach (var id in new[] { "gpu", "cpu" })
+        foreach (var id in new[] { "gpu", "cpu", "publication" })
         {
             var result = BackgroundTaskStore.GetForUser(fixture.Tenant, "owner", id);
             Assert.NotNull(result);
@@ -60,9 +62,11 @@ public sealed class BackgroundTaskArtifactRetentionTests
         using var fixture = new Fixture();
         fixture.Seed("gpu", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey, status: status);
         fixture.Seed("cpu", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey, status: status);
+        fixture.Seed("publication", "__microi_native_owned_work_publication__", status: status);
         fixture.Seed("ordinary", "ordinary", status: status);
         Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "gpu"));
         Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "cpu"));
+        Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "publication"));
         Assert.Equal(1, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "ordinary"));
         Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "ordinary"));
         Assert.Equal("original-gpu", fixture.Value("gpu", "IdempotencyKey"));
@@ -99,9 +103,10 @@ public sealed class BackgroundTaskArtifactRetentionTests
         using var fixture = new Fixture();
         fixture.Seed("gpu", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey, status: "Running");
         fixture.Seed("cpu", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey, status: "Running");
+        fixture.Seed("publication", "__microi_native_owned_work_publication__", status: "Running");
         fixture.Seed("ordinary", "ordinary");
         using var start = new ManualResetEventSlim();
-        var jobs = new[] { "gpu", "cpu" }.Select(id => Task.Run(() => {
+        var jobs = new[] { "gpu", "cpu", "publication" }.Select(id => Task.Run(() => {
             start.Wait();
             var item = BackgroundTaskStore.GetForUser(fixture.Tenant, "owner", id);
             Assert.True(BackgroundTaskStore.Complete(item!, "Succeeded", "已完成",
@@ -111,10 +116,11 @@ public sealed class BackgroundTaskArtifactRetentionTests
         jobs.Add(Task.Run(() => { start.Wait(); for (var i = 0; i < 20; i++) {
             Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "gpu"));
             Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "cpu"));
+        Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "publication"));
         } }));
         start.Set(); await Task.WhenAll(jobs);
         BackgroundTaskStore.ClearSucceeded(fixture.Tenant, "owner");
-        foreach (var id in new[] { "gpu", "cpu" })
+        foreach (var id in new[] { "gpu", "cpu", "publication" })
         {
             var persisted = BackgroundTaskStore.GetForUser(fixture.Tenant, "owner", id);
             Assert.NotNull(persisted);
@@ -162,9 +168,10 @@ public sealed class BackgroundTaskArtifactRetentionTests
         using var fixture = new Fixture();
         fixture.Seed("gpu", AiLocalMediaBackgroundTaskService.WorkerApiEngineKey);
         fixture.Seed("cpu", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey);
+        fixture.Seed("publication", "__microi_native_owned_work_publication__");
         using var tenant = V8TenantContext.Enter(fixture.Tenant, "platform-background-task");
         using var user = V8TrustedExecutionContext.Enter(new JObject { ["Id"] = "owner", ["Level"] = 1 });
-        foreach (var id in new[] { "gpu", "cpu" })
+        foreach (var id in new[] { "gpu", "cpu", "publication" })
         {
             var result = new V8Method().ManageBackgroundTask(new JObject { ["Action"] = "Remove", ["Id"] = id,
                 ["PreserveArtifact"] = false, ["ApiEngineKey"] = "ordinary", ["UserId"] = "other" });

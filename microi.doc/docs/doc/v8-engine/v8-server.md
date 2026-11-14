@@ -3311,6 +3311,26 @@ if (!captcha || captcha.Code !== 1 || !captcha.Data || captcha.Data.Valid !== tr
 错误、重复和过期均不能继续，错误尝试也须刷新验证码；依赖不可用时失败关闭。
 它不代替公开接口的限流、内容校验、唯一约束或业务事务。
 
+## 本人作品公开副本
+
+固定受管接口引擎 `nz-showcase-command` 使用以下异步原子。普通 V8、访问密钥和浏览器不能通过传入 OwnerId、URL、桶或路径借用文件权限。业务仍由接口引擎管理：首次明确确认只提交隐藏 Prepared 记录，收到确定回执后，第二次同号调用才入可靠后台任务。
+
+```js
+// 当前人、租户、菜单/行/私有字段权限和作品归属由可信后端重新核验。
+var context = await V8.Method.InspectOwnedWorkPublication({ Source:'Candidate', RecordId:'已有本人候选Id', FileIndex:0 });
+var queued = await V8.Method.PublishOwnedWorkFile({ PublicationId:'已提交的本人发布Id' });
+var status = await V8.Method.InspectOwnedWorkPublication({ PublicationId:'同一个本人发布Id' });
+// 撤下的第一次业务事务必须先隐藏目录，再用第二次调用撤回冻结的公有副本。
+var withdrawn = await V8.Method.WithdrawOwnedWorkPublication({ PublicationId:'同一个本人发布Id' });
+```
+
+- 来源限本人成功 `Candidate` / `Export`，且关联项目仍有效并属本人。`FileIndex` 为 0–99；源私件须已有权威 SHA-256，单件不超过 100 MiB。首版支持 MinIO、PNG/JPEG/WebP 静态图片与 H.264 MP4；CPU 探针沿用平台固定 FFprobe 和已挂载媒体工作盘，不调用模型。
+- 原子返回 `Data.State`：`Prepared/Publishing/Published/Withdrawing/Withdrawn/Failed/Unknown`。`Code=1` 表示读取到确定状态，仍须查看 State；`Code=2` 表示处理中或未知。权限/请求拒绝为 `Code=0`，登录失效沿原身份协议。三方法均须 `await`。
+- 后台完整读取私件、验证字节大小与 SHA、探测真实媒体，再复制到该发布Id派生的唯一公有路径。写前持久 CopyIntent、ACK 后记 CopyAcknowledged、完整读回后记 Verified；未知时只能查询原单，不能换请求号、覆盖目标或自动再次上传。ACK 后可通过原对象全量只读核验恢复。
+- 只有复制验签已完成且业务仍为 Prepared/Publishing 时，Managed 事务才能 CAS 置为公开；Withdrawing/Withdrawn 不能被迟到发布回执复活。任务回执长期保留，通知中心清理不删除它。
+- 撤下先隐藏业务目录与详情，再等待原发布结算并只删除该冻结公有副本。私件失权/删除不能成为先隐藏的前置阻断。存储复制结果仍未知时保持撤下处理中，不能凭一次未找到就宣称已撤回；私有原件和其它对象始终不动。
+- `OriginRemoved=true` 只表示源站副本确认移除；已经下载或由外部缓存保存的副本无法追回。此能力须配套对应平台运行时、Managed 引擎与声明式字段/事件升级；只有源码或测试通过不能当作已部署。
+
 ## console
 >* Microi.net.dll从v3.5.1开始支持console往服务器端输出日志
 ```js

@@ -15,6 +15,10 @@ namespace Microi.net
     /// </summary>
     public interface IV8Method
     {
+        /// <summary>固定Managed入口的本人作品公映文件任务。</summary>
+        Task<DosResult> PublishOwnedWorkFile(dynamic parameters);
+        Task<DosResult> InspectOwnedWorkPublication(dynamic parameters);
+        Task<DosResult> WithdrawOwnedWorkPublication(dynamic parameters);
         DosResult RequireLocalMediaDispatchContext(dynamic parameters);
         /// <summary>验证并一次性消费当前可信租户的图形验证码，不返回服务端答案。</summary>
         DosResult ValidateAndConsumeCaptcha(dynamic parameters);

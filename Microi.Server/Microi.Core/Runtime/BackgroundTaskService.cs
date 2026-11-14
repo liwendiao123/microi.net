@@ -154,7 +154,8 @@ namespace Microi.net
                    || AiTimelineExportBackgroundTaskService.IsWorker(apiEngineKey)
                    || AiImageBackgroundTaskService.IsImageWorker(apiEngineKey)
                    || AiMusicBackgroundTaskService.IsMusicWorker(apiEngineKey)
-                   || PrivateUploadBackgroundTaskService.IsWorker(apiEngineKey);
+                   || PrivateUploadBackgroundTaskService.IsWorker(apiEngineKey)
+                   || OwnedWorkPublicationBackgroundTaskService.IsWorker(apiEngineKey);
         }
 
         public static BackgroundTaskItem StartApiEngine(
@@ -463,7 +464,7 @@ namespace Microi.net
             if (taskId.DosIsNullOrWhiteSpace() || !BackgroundTaskStore.IsAvailable(osClient)) return false;
             // GPU 外部执行不能由取消本地等待证明已停止。业务取消必须先完成原生调度仲裁。
             var candidate = BackgroundTaskStore.GetForUser(osClient, userKey, taskId);
-            if (candidate != null && AiLocalMediaBackgroundTaskService.IsWorker(candidate.ApiEngineKey)) return false;
+            if (candidate != null && (AiLocalMediaBackgroundTaskService.IsWorker(candidate.ApiEngineKey) || OwnedWorkPublicationBackgroundTaskService.IsWorker(candidate.ApiEngineKey))) return false;
             var updated = BackgroundTaskStore.RequestCancel(osClient, userKey, taskId) == 1;
             if (!updated) return false;
             if (ActiveExecutions.TryGetValue(taskId, out var active))
@@ -730,10 +731,10 @@ namespace Microi.net
                             item = BackgroundTaskStore.TryClaimTenant(
                                 queueHint.OsClient,
                                 NodeId,
-                                AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                OwnedWorkPublicationBackgroundTaskService.ExcludeUnsupportedWorkers(AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                     queueHint.OsClient,
                                     running,
-                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null),
+                                    parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null), MicroiEngine.TryGetService<IOwnedWorkPublicationRuntime>() != null),
                                 queueHint.IsTenantRecovery ? null
                                     : BackgroundTaskSchedulingPolicy.RequiredApiEngineKeyForWakeHint(queueHint.ApiEngineKey),
                                 false,
@@ -772,10 +773,10 @@ namespace Microi.net
                                 tenant =>
                                 {
                                     var excluded = new HashSet<string>(
-                                        AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
+                                        OwnedWorkPublicationBackgroundTaskService.ExcludeUnsupportedWorkers(AiTimelineExportBackgroundTaskService.ExcludeUnsupportedWorkers(AiLocalMediaBackgroundTaskService.ExcludeUnsupportedWorkers(PrivateUploadBackgroundTaskService.ExcludeUnsupportedWorkers(AiMusicBackgroundTaskService.ExcludeUnsupportedWorkers(AiImageBackgroundTaskService.ExcludeUnsupportedWorkers(BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys(
                                             tenant,
                                             running,
-                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null),
+                                            parallelism), MicroiEngine.TryGetService<IAiImageTaskRuntime>() != null), MicroiEngine.TryGetService<IAiMusicTaskRuntime>() != null), MicroiEngine.TryGetService<IPrivateUploadTaskRuntime>() != null), MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>() != null), MicroiEngine.TryGetService<IAiTimelineExportRuntime>() != null), MicroiEngine.TryGetService<IOwnedWorkPublicationRuntime>() != null),
                                         StringComparer.OrdinalIgnoreCase);
                                     if (forceRecoveryScan
                                         && string.Equals(
@@ -1310,6 +1311,14 @@ namespace Microi.net
                             param["TriggerType"]?.ToString() ?? "Manual",
                             ParseInt(param["RetainCount"], 7),
                             selectedTenants);
+                    }
+                    else if (OwnedWorkPublicationBackgroundTaskService.IsWorker(item.ApiEngineKey))
+                    {
+                        // 仅可信原生文件运行时处理公开副本；不运行可编辑同名 V8，不另建后台队列。
+                        var runtime = MicroiEngine.TryGetService<IOwnedWorkPublicationRuntime>();
+                        if (runtime == null) throw new InvalidOperationException("OwnedPublicationRuntimeUnavailable");
+                        rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
+                            trustedUser, param, cancellation.Token).ConfigureAwait(false);
                     }
                     else if (PrivateUploadBackgroundTaskService.IsWorker(item.ApiEngineKey))
                     {
