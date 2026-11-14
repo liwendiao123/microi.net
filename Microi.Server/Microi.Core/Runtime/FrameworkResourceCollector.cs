@@ -16,13 +16,13 @@ namespace Microi.net
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
         private readonly FrameworkStatusWindowsCollector windows = new FrameworkStatusWindowsCollector();
         private readonly FrameworkResourceNvml nvml = new FrameworkResourceNvml();
+        private readonly FrameworkResourceLinuxReader linux = new FrameworkResourceLinuxReader();
         private readonly bool container = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && (File.Exists("/.dockerenv") || File.Exists("/run/.containerenv"));
         private Task<JObject> fastRead;
         private Task<JObject> slowRead;
         private JObject previousSlow;
         private DateTime nextSlow;
         private decimal? previousCpuTotal, previousCpuIdle;
-        private long previousCpuTimestamp;
         private readonly Func<JObject> fastFactory;
         private readonly Func<JObject> slowFactory;
         private readonly int operationBudgetMs;
@@ -98,16 +98,8 @@ namespace Microi.net
             {
                 if (container)
                 {
-                    used = Counter("/sys/fs/cgroup/memory.current"); total = Counter("/sys/fs/cgroup/memory.max");
-                    if (total <= 0) total = null;
-                    var cpuStat = Read("/sys/fs/cgroup/cpu.stat", 2048)?.Split('\n').FirstOrDefault(x => x.StartsWith("usage_usec ", StringComparison.Ordinal));
-                    var usage = Number(cpuStat?.Substring(11));
-                    var quota = Read("/sys/fs/cgroup/cpu.max", 128)?.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                    var cores = quota?.Length == 2 && Number(quota[0]) > 0 && Number(quota[1]) > 0 ? Number(quota[0]) / Number(quota[1]) : null;
-                    var ticks = Stopwatch.GetTimestamp();
-                    if (usage.HasValue && previousCpuTotal.HasValue && usage >= previousCpuTotal && cores > 0 && ticks > previousCpuTimestamp)
-                        cpu = Math.Round(Math.Min(100m, (usage.Value - previousCpuTotal.Value) * Stopwatch.Frequency / (ticks - previousCpuTimestamp) / 10000m / cores.Value), 2);
-                    previousCpuTotal = usage; previousCpuTimestamp = ticks;
+                    var value = linux.ReadContainer();
+                    cpu = value.CpuUsedPercent; used = value.MemoryUsedBytes; total = value.MemoryTotalBytes;
                 }
                 else
                 {
@@ -140,7 +132,7 @@ namespace Microi.net
             var now = UtcNow(); var disks = new JArray(); var truncated = false;
             try
             {
-                var drives = DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Fixed).OrderBy(x => x.Name, StringComparer.Ordinal).Take(FrameworkResourceTelemetry.MaximumDisks + 1).ToArray();
+                var drives = DriveInfo.GetDrives().Where(IsDirectoryVolume).OrderBy(x => x.Name, StringComparer.Ordinal).Take(FrameworkResourceTelemetry.MaximumDisks + 1).ToArray();
                 truncated = drives.Length > FrameworkResourceTelemetry.MaximumDisks;
                 var system = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? Path.GetPathRoot(Environment.SystemDirectory) : "/";
                 foreach (var drive in drives.Take(FrameworkResourceTelemetry.MaximumDisks))
@@ -190,7 +182,15 @@ namespace Microi.net
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
             return result;
         }
-        private static decimal? Counter(string path) => Number(Read(path, 128));
+        private static bool IsDirectoryVolume(DriveInfo drive)
+        {
+            try
+            {
+                return !RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? drive.DriveType == DriveType.Fixed
+                    : FrameworkResourceLinuxReader.IsDirectoryVolume(drive.DriveType, drive.DriveFormat, Directory.Exists(drive.Name));
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException) { return false; }
+        }
         private static string ReadProcCpuLine()
         {
             try

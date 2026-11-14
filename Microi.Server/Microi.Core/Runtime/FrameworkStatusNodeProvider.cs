@@ -73,12 +73,11 @@ namespace Microi.net
             var container = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && (File.Exists("/.dockerenv") || File.Exists("/run/.containerenv"));
             var scope = container ? "container" : "service";
             decimal? current = null, limit = null;
-            // 有界固定cgroup v2路径；未知namespace、无限limit或旧内核不能猜成整机RAM。
+            // 与后台遥测共用当前 cgroup v1/v2 的内存事实；无限limit仍保持未知，不猜成整机RAM。
             if (container)
             {
-                current = ParseCounter(ReadBounded("/sys/fs/cgroup/memory.current", 128));
-                limit = ParseCounter(ReadBounded("/sys/fs/cgroup/memory.max", 128));
-                if (limit <= 0 || limit > 9007199254740991m) limit = null;
+                var memory = FrameworkResourceLinuxReader.ReadContainerMemory();
+                current = memory.MemoryUsedBytes; limit = memory.MemoryTotalBytes;
             }
             decimal? available = null, diskTotal = null;
             // 这里只声明该API容器可写盘，不把overlay当系统SSD；普通裸进程不泄漏宿主磁盘。

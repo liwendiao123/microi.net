@@ -17,7 +17,7 @@
       <section v-if="opened" ref="panel" :id="panelId" class="mci-framework-status-panel" role="dialog" tabindex="-1" :aria-labelledby="panelId+'-title'" @mouseenter="cancelClose" @mouseleave="scheduleClose" @focusin="cancelClose" @focusout="onFocusOut" @keydown.esc.stop.prevent="closePanel(true)">
         <header><div><h2 :id="panelId+'-title'">资源概览</h2><p><span class="mci-framework-status-panel__scope">{{state.snapshot?scopeLabel(state.snapshot.resource.sourceScope):'运行状态'}}</span><span>{{state.snapshot?.resource.label||connectionLabel}}</span></p></div><button type="button" class="mci-framework-status-panel__close" aria-label="关闭运行状态" @click="closePanel(true)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
         <div v-if="state.phase==='checking'&&!state.snapshot" class="mci-framework-status-panel__checking" role="status" aria-busy="true"><span></span><span></span><p>正在读取运行状态…</p></div>
-        <div v-else-if="!state.snapshot" class="mci-framework-status-panel__empty" role="status"><strong>{{state.reason||'运行状态暂未连接'}}</strong><p>暂无可确认的数据。{{state.reasonCode==='not-installed'?'安装配套组件后，可手动重新读取。':'可稍后手动重新读取。'}}</p></div>
+        <div v-else-if="!state.snapshot" class="mci-framework-status-panel__empty" role="status"><strong>{{state.reason||'尚未取得运行状态'}}</strong><p>暂无可确认的数据。{{emptyHelp}}</p></div>
         <div v-else class="mci-framework-status-panel__sections">
           <section v-for="section in sections" :key="section.id" class="mci-framework-status-panel__section"><h3>{{section.label}}</h3><div class="mci-framework-status-panel__grid"><article v-for="metric in section.metrics" :key="metric.id" class="mci-framework-status-panel__metric" :class="['is-'+metric.visual.state,'is-level-'+metric.visual.level]">
             <div class="mci-framework-status-panel__gauge" :role="metric.visual.percent!==null?'meter':undefined" :aria-label="metric.visual.label" :aria-valuemin="metric.visual.percent!==null?0:undefined" :aria-valuemax="metric.visual.percent!==null?100:undefined" :aria-valuenow="metric.visual.percent??undefined" :aria-valuetext="metric.visual.value+(metric.visual.detail?'，'+metric.visual.detail:'')">
@@ -38,6 +38,7 @@
 import{computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch}from'vue';
 import{useDiyStore}from'@/pinia';import{DiyCommon}from'@/utils/diy.common.js';
 import{getFrameworkStatusRuntime}from'@/utils/framework-status-runtime.mjs';
+import{statusConnectionLabel}from'@/utils/framework-status-client.mjs';
 import{metricVisual,metricIcon,metricShortLabel,sectionGauges,ROTATION_INTERVAL_MS}from'@/utils/framework-status-presentation.mjs';
 import{isFrameworkStatusHidden}from'@/utils/framework-functions.mjs';
 const props=defineProps({placement:{type:String,default:'top',validator:v=>['top','sidebar'].includes(v)},collapsed:{type:Boolean,default:false}});
@@ -55,7 +56,8 @@ const orbLabel=computed(()=>[activeVisual.value.label,activeVisual.value.value,a
 const sidebarLabel=computed(()=>'运行状态，'+sidebarMetrics.value.map(metric=>{const value=metricVisual(metric,state.value.observedNow,state.value.snapshot?.staleAfterMs);return value.label+' '+value.value;}).join('，'));
 const shortLabel=metricShortLabel,iconPath=metricIcon;
 const sections=computed(()=>(state.value.snapshot?.sections||[]).map(s=>({...s,metrics:sectionGauges(s.metricIds.map(find).filter(Boolean),state.value.observedNow,state.value.snapshot?.staleAfterMs)})).filter(s=>s.metrics.length));
-const connectionLabel=computed(()=>({checking:'正在连接',disabled:'已关闭',unavailable:'未连接',stale:'数据已过期'})[state.value.phase]||(state.value.transport==='ws'?'WS 已连接':'HTTP 轮询'));
+const connectionLabel=computed(()=>statusConnectionLabel(state.value));
+const emptyHelp=computed(()=>({'not-installed':'安装配套组件后可重新读取，也会定期检查安装状态。','auth-required':'请重新登录后再读取。','permission-denied':'请使用具有相应权限的账号。','upgrade-required':'升级配套后端后可重新读取。'})[state.value.reasonCode]||'可稍后手动重新读取。');
 const visual=m=>metricVisual(m,state.value.observedNow,state.value.snapshot?.staleAfterMs);
 const scopeLabel=v=>({host:'宿主机',container:'容器',service:'服务'})[v]||'来源未确认';
 const timeLabel=v=>{const t=Date.parse(v);return Number.isFinite(t)?new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(t):'时间未确认';};

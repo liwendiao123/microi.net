@@ -42,6 +42,14 @@ async function mount(props,run){
   finally{app.unmount();await flush();assert.equal(f.subscribers.size,0);assert.equal(intervals.size,0);assert.equal(docListeners.size,0);globalThis.document=before.doc;globalThis.window=before.window;globalThis.setInterval=before.setInterval;globalThis.clearInterval=before.clearInterval;delete globalThis.__statusWidget;}
 }
 const orb=container=>all(container,n=>has(n,'mci-framework-status__orb'))[0];
+test('已连接的空采样与有值磁盘同屏展示，不能把空指标写成未连接',()=>mount({placement:'top'},async({container,f})=>{
+ const state=snapshot();state.snapshot.metrics[0].value=null;state.snapshot.metrics[0].status='unavailable';state.snapshot.metrics[1].value=null;state.snapshot.metrics[1].status='unavailable';state.snapshot.metrics[2].value=1.88;f.change(state);await flush();assert.equal(orb(container).props['data-metric-id'],'disk.availablePercent');assert(text(orb(container)).includes('98%'));orb(container).props.onClick({currentTarget:orb(container)});await flush();const panel=all(container,n=>n.props.role==='dialog')[0];assert(text(panel).includes('暂无采样'));assert(text(panel).includes('WS 已连接'));assert(!text(panel).includes('未连接'));assert(text(panel).includes('98%'));
+}));
+test('资源弹层区分未安装、未登录、无权限、需要升级和连接失败',()=>mount({placement:'top'},async({container,f})=>{
+ for(const[reasonCode,label]of[['not-installed','组件未安装'],['auth-required','需要登录'],['permission-denied','无权读取'],['upgrade-required','需要升级'],['sample-missing','暂无采样'],['data-unavailable','采样不可用'],['network-error','连接失败']]){
+  f.change({...snapshot(),phase:'unavailable',snapshot:null,config:null,reasonCode,reason:'本次状态读取尚未完成'});await flush();const b=orb(container);b.props.onClick({currentTarget:b});await flush();const panel=all(container,n=>n.props.role==='dialog')[0];assert(text(panel).includes(label),reasonCode);assert(!text(panel).includes('未连接'));panel.props.onKeydown({key:'Escape',stopPropagation(){},preventDefault(){}});await flush();
+ }
+}));
 function stylesAt(selector,width){
  const declarations={};postcss.parse(css).walkRules(rule=>{
   if(!rule.selectors.includes(selector))return;
@@ -79,7 +87,7 @@ test('侧栏折叠入口保留44px命中与正常状态名称',()=>mount({placem
 }));
 test('未知和过期不涂健康色，旧值真实保留且可显式重新读取',()=>mount({placement:'top'},async({container,f,tick})=>{
   const s=snapshot();s.phase='stale';s.observedNow=now+40000;s.snapshot.metrics[1]=metric('cpu.usedPercent','CPU占用',null);f.change(s);await flush();assert(has(orb(container),'is-level-0'));await tick();assert.equal(orb(container).props['data-metric-id'],'disk.availablePercent');assert(has(orb(container),'is-level-0'));
-  const b=orb(container);b.props.onClick({currentTarget:b});await flush();const p=all(container,n=>n.props.role==='dialog')[0];assert(text(p).includes('数据已过期'));assert(text(p).includes('未连接'));assert.equal(all(p,n=>n.props.role==='meter').length,2);all(p,n=>n.tag==='button').find(n=>text(n)==='重新读取').props.onClick();assert.equal(f.retries,1);
+  const b=orb(container);b.props.onClick({currentTarget:b});await flush();const p=all(container,n=>n.props.role==='dialog')[0];assert(text(p).includes('数据已过期'));assert(text(p).includes('暂无采样'));assert.equal(all(p,n=>n.props.role==='meter').length,2);all(p,n=>n.tag==='button').find(n=>text(n)==='重新读取').props.onClick();assert.equal(f.retries,1);
 }));
 test('轮播跳过不可用GPU，所有指标不可用时只显示未知而不造0%',()=>mount({placement:'top'},async({container,f,intervals})=>{
  const s=snapshot();s.snapshot.metrics[1]=metric('cpu.usedPercent','CPU占用',null);s.snapshot.metrics[2]=metric('disk.availablePercent','磁盘可用',null);f.change(s);await flush();assert(text(orb(container)).includes('0%'));assert.equal(intervals.size,0);

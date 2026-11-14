@@ -1,6 +1,6 @@
 # 框架常驻状态部件
 
-9.0.7 已发行的顶部、侧栏与基础快照继续保留。本轮新增的后台 Mongo 遥测、Latest/History、128 项目录、GPU/多盘默认布局及新版展示由新版运行时代码提供，API/PC 发行目标为 9.0.9，当前尚未发布该版镜像；源码或本地验收不代表镜像已发布、部署。
+9.0.11已发行，包含后台Mongo遥测、Latest/History、128项目录、GPU/多盘默认布局及新版展示；9.0.7基础部件继续保留。HTTP首读、有界WS/404恢复和Linux cgroup兼容是后续源码修复，尚无新发行/客户部署回执；不能用已有9.0.11版本号代替本次制品与实际运行核验。
 
 系统设置 v8.6.21 的 ServerMinVersion/ClientMinVersion 均为 9.0.9；SaaS v8.8.31 的 ServerMinVersion=9.0.8、ClientMinVersion=9.0.9。SaaS 的结构最低版本不能证明旧 API 具有新遥测原子；按实际目标回读 Bootstrap、存储样本、历史查询与页面状态，再登记验收结果。
 
@@ -9,6 +9,8 @@
 - 主入口`platform-framework-status`：Bootstrap、Snapshot、Latest、History、GetConfig、Catalog、SaveConfig。通过已有`microi_run_engine`调用；没有新增旁路HTTP工具。Latest为受限原始Mongo样本，Snapshot为布局投影，History为时间窗。
 - `V8.Method.ManageFrameworkStatus`仅允许固定官方引擎；从可信上下文取tenant/user，再查当前租户主库有效账号/等级。访问密钥会话拒绝；配置和Comfy宿主观察限定当前管理员。
 - 实时引擎`platform-framework-status-live`要求`V8.Method.RequireApiEngineSocketContext()`。复用`/api-engine-socket`的Invoke/EngineMessage，只接Snapshot。WS每15秒快照，不是服务端主动push。
+- 首屏先HTTP Bootstrap→HTTP Snapshot并呈现，再后台连接WS，不并发两次Snapshot。单次HTTP期限10秒；start/Invoke各5秒独立期限，某轮重连+调用最多先后两段。每轮完成后15秒刷新；失败15/30/60秒±20%抖动且封顶60秒，仅有效WS快照重置失败计数，首屏异步start不推迟HTTP刷新。
+- 隐藏、身份切换及最后卸载清除期限并停止旧连接，迟到结果丢弃。404按API/tenant/user/token缓存5分钟，到期再Bootstrap；显隐/重挂不热轮询，手动retry/身份改变立即探测。匿名或缺可信用户/token保持disabled、0请求。
 - 真实Runner信封的消息是`V8.Param.Message`，`V8.Param.Socket`只含连接/事件信息。测试必须使用真实同级信封，不能在夹具伪造`Socket.Message`掩盖协议差异。WS非成功业务回包也须停止该连接并尝试同一只读HTTP Snapshot，不能把truthy的Code=0当成功或永远重用坏通道。
 - `microi_save_engine_code(responseType=SignalR)`是既有真实工具合同；不存在`microi_set_engine_response_type`。
 
@@ -37,12 +39,22 @@ NULL继承内置默认；空字符串/坏JSON为错误；widgets空数组显式�
 每卷和GPU保留自己的真实时间戳、挂载点及容量；可用GPU的显存百分比基于已用/总量，缺分母不推算。CPU/盘温度受实际驱动/硬件可见性限制，不可读保持null/unavailable，不填零、不以ACPI虚拟值或任务数量替代。注册目录≤128、最终快照≤48仍独立受限；过多设备须明确省略/截断边界。
 
 - Snapshot根与每指标带sourceScope、resourceId、mountPoint、observedAtUtc；未知value为null/unavailable，真实0必须来自成功采样。过期保原时戳，不伪造新鲜。
-- API无宿主挂载时只称容器/服务。cgroup有限limit不是整机RAM，overlay不是系统SSD；缺驱动/无限limit/零容量不补零。
+- API无宿主挂载时只称容器/服务。Linux按self/cgroup与mountinfo定位当前v1/v2组；CPU max/-1仍用可见运行时CPU数并受cpuset/有限小数配额约束，首次/重置/身份改变为null。RAM仅同组usage配有限limit；无限/缺limit保留已用字节但total/percent=null，不借host MemTotal补齐。
+- 磁盘排序/截断前排文件bind及伪文件系统，保留真实目录bind/overlay根但scope仍container；不是宿主所有物理盘。普通身份CPU仍按API进程/service口径，不能据它推导host数据。
 - Windows后台使用固定OS API/DriveInfo采集，不接收客户端盘符；API所在盘不等于资料盘。可信主租户管理员经既有原子读Mongo样本，普通身份保持service/container范围，缓存与宿主隔离；首次CPU无有效时间窗不补0。Linux继续遵守既有容器与宿主可见性边界。
 - 兼容provider的每API/resource15秒single-flight仍保留，不替代新的独立硬件后台泵。调用者取消只停止自己的等待，挂起采集未排空不并发重试。业务缓存必须含tenant和本人/管理员scope，权限每请求重新核验，不能缓存授权结论。
 - 固定原生统计按tenant、owner或DB管理员、runtime type/network及两个真实native worker过滤，不读任务参数/输出/日志。native Pending/Running只是调度状态。
 - 可选AI插件只读现有受信服务器配置的固定GET /queue；拒重定向、超限与坏JSON，只返回Comfy running/pending数量，不返prompt/Endpoint。跨API的分布式单采仍待实测，不能宣称已验。
 - 宿主可选采集器无公网端口/业务凭据/Docker socket；固定proc文件、经设备核验的两个空目录探针、NVML、独占卷原子快照。API只读挂载。新增安装须独立审镜像digest/UID/GID/路径/设备；镜像更新不自动加权限。
+
+## 连接与采样排错
+
+先核同一API/OsClient/正常会话的Bootstrap及Snapshot，分别保留Code、白名单Reason、来源scope与时间戳。Bootstrap Code1不证明Snapshot成功，Snapshot Code1也不保证每个metric有值；同版租户不能武断归为同一根因。
+
+- 404先核固定引擎安装/路由；401/403核当前真实会话/权限；均不自动扩权或写入资源。
+- Snapshot的StatusCollectorUnavailable映射安全提示“采样数据暂不可用，请检查后台采样及存储”，不回显自由Msg/栈。核API采样注册、固定主租户Mongo连通/认证/权限，不能误查子租户业务库；Memory.MongoDB的ServerStatus/DBStats及Evidence.SharedStorage错误是线索，不是单凭UI断言Mongo根因。
+- null/unavailable为单项暂无采样；HTTP/WS通道、Mongo存储及宿主可见性分别验，未知不补0。仅明确Supported=false/白名单Unsupported提示需升级，其它坏协议仍为响应异常。Mongo故障不能回退现场采样假成功。
+- 新修复的浏览器/容器回归、原已发行11、目标实际部署分别记证；通用MCP查询、私有源码同步或文档嵌入不等于运行时升级。
 
 ## 宁展示例与验收
 

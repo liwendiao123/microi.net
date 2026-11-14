@@ -299,11 +299,15 @@ OSS/CDN 高费用、文件下载榜单和 NAS 分流还须读取
 
 实现/配置顶部和侧栏状态部件时读取[状态部件参考](references/framework-status-widgets.md)。区分WS定时快照、源scope和物理GPU；布局使用公开实体字段、版本哈希CAS，保留租户显式空值与CreateIfMissing扩展。源码、镜像、应用、宿主与浏览器验收分层记录。
 
-9.0.7 已发行的顶部、侧栏与基础快照继续保留。本轮后台 Mongo 遥测、128 项目录、GPU/多盘默认布局及新版展示依赖新版运行时，API/PC 发行目标为 9.0.9，当前尚未发布该版镜像；源码、应用包或本地验收不能证明镜像已发布或部署。系统设置 v8.6.21 的 ServerMinVersion/ClientMinVersion 均为 9.0.9；SaaS v8.8.31 为 ServerMinVersion=9.0.8、ClientMinVersion=9.0.9，不能用 SaaS 的结构门槛代替遥测运行时要求。
+9.0.11已发行并包含后台Mongo遥测、128项目录、GPU/多盘默认布局及新版展示；9.0.7基础部件继续保留。本次HTTP首读、有界WS/404恢复及Linux cgroup兼容属于后续源码修复，尚无新发行或客户部署回执，不能仅凭已有9.0.11判断已生效。系统设置 v8.6.21 的 ServerMinVersion/ClientMinVersion 均为 9.0.9；SaaS v8.8.31 为 ServerMinVersion=9.0.8、ClientMinVersion=9.0.9，不能用 SaaS 的结构门槛代替遥测运行时要求。
 
 使用这些新增能力前，逐项核对采样服务注册、存储实现、已安装的 Managed 动作及网页实测结果。
 
 - 本轮资源历史由API节点后台统一采样写Mongo：CPU/RAM 5秒，GPU/固定盘/可读温度30秒；最新值覆盖，30秒历史桶保留30天。前端通过既有`ManageFrameworkStatus`与Managed引擎读取存储样本，不随浏览器数重复现采。Mongo故障保留未知/存储错误，不能回退现场采样假成功。
+- 状态首屏HTTP Bootstrap→Snapshot成功即呈现，再后台连接WS；部件单次HTTP10秒，WS start/Invoke各5秒独立期限，正常每轮完成后15秒刷新。失败15/30/60秒±20%抖动且封顶60秒，仅有效WS快照重置失败计数；隐藏/身份切换/最后卸载取消等待、停旧连接并丢弃迟到结果。
+- 404按API/tenant/user/token内存缓存5分钟，到期自动探测，显隐/重挂不热轮询；手动retry/身份变化立即重读。单项null为暂无采样，通道成功不等于指标齐全；需要登录、无权、需升级、采样不可用及网络失败分别呈现，禁用/匿名保持0请求。
+- Bootstrap成功而Snapshot StatusCollectorUnavailable时，核后台采样注册及API固定主租户Mongo；ServerStatus/DBStats/SharedStorage超时不能靠重连WS或查询子租户业务库解决，不现场采样伪成功，不回显自由Msg/异常栈。仅明确Supported=false/白名单Unsupported原因提示需升级，坏协议仍为响应异常。
+- Linux按self/cgroup+mountinfo解析当前v1/v2组；CPU无限配额用可见运行时CPU并受cpuset/有限小数配额约束，首次/重置为未知；RAM同组usage/有限limit配对，无限时仅已用可知、total/percent=null。盘先过滤文件bind/伪文件系统再排序截断，overlay/目录bind仍属container，不声称宿主全部盘。
 - 实时消息在 `V8.Param.Message`，连接元数据在 `V8.Param.Socket`；必须用真实同级信封回归。WS 非成功结果也要走同一只读 HTTP 降级，保持鉴权和快照验证。
 - 顶部24px圆形漩涡每6秒轮播最多8个可用指标；默认含GPU/显存及多盘，按占用五档变色。资源详情采用圆仪表，磁盘统一为已用；缺总量不从可用字节推算。温度不可读保留null/unavailable。侧栏仅图标、名称与数值同排，不另列WS/时间或增加矩形填充卡片；页脚柔和CSS水波持续动画，页面隐藏及减少动态效果时暂停。
 - 系统设置既有`HideFrameworkFunctions`追加`FrameworkStatusTop`、`FrameworkStatusSidebar`，两项独立，均隐藏时0状态请求；不抹版权/自定义内容或租户布局。通过`microi_get_field_list`、`microi_update_field`合并选项并回读，系统设置与SaaS包同时交付元数据，不携带运行选择值。

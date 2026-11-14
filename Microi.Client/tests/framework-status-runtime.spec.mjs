@@ -36,10 +36,10 @@ test('真实WS共享连接隐藏一个仍保留，最后可见入口隐藏立即
  const f=platform(),wire=signal(),reply=await f.deps.DiyCommon.PostAsync('',{Action:'Snapshot'});f.calls.length=0;
  wire.connection.invoke=async()=>reply;f.deps.loadSignalR=async()=>wire.lib;f.store.SysConfig={HideFrameworkFunctions:[]};
  const a=getFrameworkStatusRuntime(f.store,f.deps),stopTop=a.acquire(()=>{},{placement:'top'}),stopSide=a.acquire(()=>{},{placement:'sidebar'});t.after(()=>{stopTop();stopSide();});
- await flush();assert.equal(a.read().transport,'ws');assert.deepEqual(f.calls.map(c=>c[1].Action),['Bootstrap']);assert.equal(wire.events.filter(e=>e==='start').length,1);
+ await flush();assert.equal(a.read().transport,'http');a.retry();await flush();assert.equal(a.read().transport,'ws');assert.deepEqual(f.calls.map(c=>c[1].Action),['Bootstrap','Snapshot']);assert.equal(wire.events.filter(e=>e==='start').length,1);
  f.store.SysConfig.HideFrameworkFunctions=['FrameworkStatusTop'];f.change();await flush();assert.equal(wire.events.filter(e=>e==='stop').length,0);
  f.store.SysConfig.HideFrameworkFunctions=['FrameworkStatusTop','FrameworkStatusSidebar'];f.change();await flush();assert.equal(wire.events.filter(e=>e==='stop').length,1);assert.equal(a.read().snapshot,null);
- f.store.SysConfig.HideFrameworkFunctions=['FrameworkStatusSidebar'];f.change();await flush();assert.equal(wire.events.filter(e=>e==='start').length,2);assert.equal(a.read().transport,'ws');
+ f.store.SysConfig.HideFrameworkFunctions=['FrameworkStatusSidebar'];f.change();await flush();assert.equal(wire.events.filter(e=>e==='start').length,2);assert.equal(a.read().transport,'http');a.retry();await flush();assert.equal(a.read().transport,'ws');
  stopTop();await flush();assert.equal(wire.events.filter(e=>e==='stop').length,2);stopSide();
 });
 
