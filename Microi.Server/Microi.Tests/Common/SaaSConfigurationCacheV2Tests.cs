@@ -7,6 +7,43 @@ namespace Dos.Common.Tests;
 public class SaaSConfigurationCacheV2Tests
 {
     [Fact]
+    public void TenantCacheRefresh_PreservesCurrentSessionAndItsInFlightRotation()
+    {
+        var tenant = "cache-session-fixture";
+        var session = LoginSessionCacheKeys.User(tenant, "user-fixture");
+        Assert.True(PreservesTenantCacheKey(session));
+        Assert.True(PreservesTenantCacheKey(session.ToUpperInvariant()));
+        Assert.True(PreservesTenantCacheKey($"Microi:{tenant}:DiyLock:{session}:Rotate"));
+    }
+
+    [Theory]
+    [InlineData("Microi:fixture:LoginTokenSysUser:owner")]
+    [InlineData("Microi:fixture:login-token:owner")]
+    [InlineData("Microi:fixture:loginuser:owner")]
+    [InlineData("Microi:fixture:currenttoken:owner")]
+    [InlineData("Microi:fixture:refresh-token:owner")]
+    public void TenantCacheRefresh_StillPreservesLegacyLoginState(string key)
+        => Assert.True(PreservesTenantCacheKey(key));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Microi:fixture:SysConfig")]
+    [InlineData("Microi:fixture:DiyTable:nz_asset")]
+    [InlineData("Microi:fixture:Product:42")]
+    [InlineData("Microi:fixture:LoginSessions:V2:Other:owner")]
+    [InlineData("Microi:fixture:LoginSessions:V20:SysUser:owner")]
+    public void TenantCacheRefresh_DoesNotPreserveUnrelatedOrLookalikeCache(string? key)
+        => Assert.False(PreservesTenantCacheKey(key));
+
+    private static bool PreservesTenantCacheKey(string? key)
+    {
+        var method = typeof(V8Method).GetMethod("ShouldPreserveTenantCacheKey", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method);
+        return Assert.IsType<bool>(method.Invoke(null, new object?[] { key }));
+    }
+
+    [Fact]
     public void LoadedClientLookup_ResolvesOneCaseVariantWithoutCreatingDuplicateSnapshot()
     {
         var canonicalTenant = "Case-Lookup-" + Guid.NewGuid().ToString("N");

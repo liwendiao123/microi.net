@@ -137,6 +137,8 @@ Redis 写入是权威结果；广播短暂失败时其它节点的旧 L1 最迟�
 
 > ⚠️ 直接修改数据库未走平台保存流程时，可能绕过缓存失效。优先调用受支持的保存/刷新接口并回读验证；不要把重启容器或清空整个 Redis 当作日常缓存刷新方案。
 
+官方 `clear-saas-engine-cache` / `V8.Method.ClearTenantCache` 用于可再生缓存清理，必须保留旧登录状态和当前 `LoginSessions:V2:SysUser` 命名空间（含续签锁），不能只识别历史 `LoginTokenSysUser` 等前缀。回归应从实际 `LoginSessionCacheKeys` 构造会话键，同时验证普通配置/业务缓存仍可清理。清缓存与有授权的密码重置、禁用账号、撤销会话是不同动作，保留规则不得削弱后者。
+
 ### FormEngine 授权缓存（Redis epoch + 用户级快照）
 
 FormEngine 授权是平台内部安全缓存，不能由业务 V8 直接读写。它既要兼容历史前端 V8 的无 `_SysMenuId` 调用，也要避免每个请求重复查询 `sys_user`、`sys_role`、`sys_rolelimit` 和 `sys_menu`：

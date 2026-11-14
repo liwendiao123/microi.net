@@ -855,6 +855,7 @@ namespace Microi.net
             }
             var text = key.ToLowerInvariant();
             return text.Contains(":logintokensysuser:")
+                || text.Contains(":loginsessions:v2:sysuser:")
                 || text.Contains(":login-token:")
                 || text.Contains(":loginuser:")
                 || text.Contains(":currenttoken:")
