@@ -72,6 +72,8 @@ await V8.AI.InspectPrivateAudioAsset({
 
 服务端按真实菜单/表/行/字段/附件权限重新读取，严格要求记录`UserId`为当前本人；路径只能来自已保存的当前租户私有附件，原上传证明还须绑定同一用户、字段、记录和路径。首次24小时证明过期需重新正常上传；原请求回放和已成功收据可在权限仍有效时继续使用，不要求重新生成证明。任务信封不含证明。实际下载检查字节数、SHA、容器、音频codec/采样率/声道/时长；允许FLAC、PCM WAV、MP3、Ogg（Opus/Vorbis），每对象最多256MiB、最长100分钟。撤权、换附件或字节变化均拒绝。
 
+9.1.2候选另支持网页从原片提取的M4A（`audio/mp4`）：须由实际探针确认纯音频、单条AAC音轨、MP4/MOV容器、8..96kHz及1..2声道。重命名视频、其它codec或多音轨不会通过。首次上传必须使用本音频字段的证明，不能复用普通素材字段的证明。成功收据保持 `UploadedPrivateAudioInspection`、`UsesGpu:false`，可供时间线或受控口型 `AudioAssetReference`使用，不冒充TTS或GPU生成任务。目标后端和业务引擎未同步升级时不要开放该新入口。
+
 `QueueTimelineExport.AssetAudioTracks`最多16条，引用检查成功的`AssetReceiptTaskId + ExpectedSha256`，增加整条时间线的`StartMs`、源文件`InMs/OutMs`、`GainDb`（-36..6dB，默认-18）。不接受路径、URL、所有者、循环或表达式。每条必须完全落在成片范围，服务端按48kHz采样位置与每镜帧数裁剪/延迟并混音。可同时使用三个逐镜原生旁白引用和一条15秒上传背景音乐；相同素材每个执行fence只下载一次，累计输入预算跨恢复去重。源音轨默认保留，只有逐镜`Mode=replace`明确替换。
 
 检查收据为`ReceiptKind=UploadedPrivateAudioInspection`、`UsesGpu=false`，不是`NativeTaskId`模型结果。导出在排队、执行、最终上传及本人查询时再次复核原字段引用与权限；不能复制他人路径或伪造收据。人工制作或依法获得的音乐按真实上传素材标记，不宣传为AI音乐模型输出。

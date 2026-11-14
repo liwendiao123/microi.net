@@ -43,6 +43,8 @@ Wan2.2的S2V需要专用视频权重和wav2vec2音频编码器。服务上有节
 
 驱动视频也可来自本人已成功的CPU裁剪任务：`DrivingVideoReference`保存该任务号、`OutputIndex: 0`和最终输出SHA，保留原GPU镜头。对H3的124帧原片，使用`landscape768`（1344×768）选取前5000ms，得到120帧/24fps的受控输入。平台只接受固定Timeline Export worker的最终私有永久视频，核验当前租户/本人、原片SHA链、上传会话、大小与真实探针；普通文件、URL和Inspect收据无效。5秒限制不放宽，配音句尾及口型效果仍须真实试听、逐帧验收。
 
+9.1.2原声桥候选允许使用本人已检查的私有上传音轨，业务冻结参数为 `AudioAssetReference:{AssetReceiptTaskId,ExpectedSha256,InMs,OutMs}`，与原有TTS `AudioReference`二选一。任务号来自固定CPU `InspectPrivateAudio`成功收据，不能填写视频任务号或把普通文件伪装成TTS。入出点必须由网页明确选择并提交整数毫秒，0是合法起点；片段不超过5000ms和当前档位限制，并须位于真实源音频时长内。原子重新核验当前附件权限、原收据及文件SHA，再在既有GPU任务槽内将选段适配为32kHz PCM；不变速、不补静音、不克隆声音。原文件保留，结果的 `OriginalAudioProvenance`记录源检查号、明确选段及派生WAV摘要。原片与提取音轨若有起始偏移，应在项目内显式记录，不能自动推断。源码和CPU测试不等于客户网页、目标模型或严格口型已验收。
+
 ## 交付验收与真实状态
 
 正式交付需要分别取得以下证据；客户业务入口保持未配置，直至这些条件满足。

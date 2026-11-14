@@ -29,6 +29,7 @@ namespace Microi.net
                 ".webm" => "video/webm",
                 ".mkv" => "video/x-matroska",
                 ".mp3" => "audio/mpeg",
+                ".m4a" => "audio/mp4",
                 ".wav" => "audio/wav",
                 ".flac" => "audio/flac",
                 ".ogg" => "audio/ogg",

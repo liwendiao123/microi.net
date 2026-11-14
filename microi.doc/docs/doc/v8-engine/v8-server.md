@@ -3295,6 +3295,8 @@ JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`�
 包中只交付两张原生状态表及唯一索引，不含客户配置、GPU种子、执行数据或业务准入实现。
 目录 Ready 与接口成功不等于画面质量、口型、长片一致性或所有硬件都已验收。
 
+9.1.2原声桥候选在可信业务冻结的 `LocalMediaRequest`增加 `AudioAssetReference:{AssetReceiptTaskId,ExpectedSha256,InMs,OutMs}`，与原生 `AudioReference`互斥。它只接受本人固定CPU `InspectPrivateAudio`成功检查及当前受保护附件，显式整数毫秒选段不超过5秒；执行前核当前权限、字节与探针。派生32kHz PCM仅适配模型输入，不生成或克隆声音，结果保留 `OriginalAudioProvenance`。仍通过现有 `QueueLocalMedia(BusinessId)`入队，不能直接把此结构作为外部生成命令。见[本地配音与S2V](../system-engine/ai-local-speech-s2v.md)与[CPU时间线](../system-engine/ai-cpu-timeline.md)；源码候选不等于目标租户已升级。
+
 ### 匿名业务的一次性图形验证码（9.0.0）
 
 ```javascript

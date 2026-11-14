@@ -141,6 +141,19 @@ public class VideoFlowRuntimeTests
     }
 
     [Fact]
+    public async Task Original_audio_fixed_engine_still_rejects_forged_upload_and_other_field_or_tenant()
+    {
+        using var handler = new Handler(_ => throw new Exception("NoNetworkExpected")); var runtime = Create(handler);
+        var user = new JObject { ["Id"] = "actor" };
+        var result = await runtime.ValidateUploadAsync("nz", user, "nz-audio-command",
+            new AiVideoFlowUploadParam { FieldId = "AudioSource", FormDataId = "asset", Path = "nz/file/original.m4a", UploadProof = "forged" });
+        Assert.Equal(1002, result.Code); Assert.Equal("VideoFlowUploadProofRejected", JObject.FromObject(result.Data).Value<string>("Reason"));
+        result = await runtime.ValidateUploadAsync("nz", user, "any-audio-command",
+            new AiVideoFlowUploadParam { FieldId = "AudioSource", FormDataId = "asset", Path = "nz/file/original.m4a", UploadProof = "forged" });
+        Assert.Equal(1002, result.Code); Assert.Equal("VideoFlowFileEngineRequired", JObject.FromObject(result.Data).Value<string>("Reason"));
+    }
+
+    [Fact]
     public async Task Real_actor_resolver_rejects_forged_user_without_a_host_session()
     {
         var runtime=new AiVideoFlowRuntime();
