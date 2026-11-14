@@ -66,6 +66,19 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 
 新版 CLI 支持 `microi auth import --session-stdin`，从标准输入读取连接 JSON 并向服务器验证，再用系统加密存储保存。Token 不应进入命令参数、项目源码或日志。接着运行 `microi ai init` 和 `microi doctor`，验证 MCP 的初始化、工具清单与当前租户状态。模型服务的登录与计费独立于平台 Token，保留 AI 工具既有模型配置；未配置时由用户通过 AI 工具自身的授权流程完成登录。Windows 导入连接的 Token 和 MCP 共享 Token 均由当前系统用户的 DPAPI 加密保护，使用支持该格式的新版 CLI/MCP 读取，不能复制保险库到另一台机器直接使用。
 
+WorkBuddy中使用开发工具6.3.3起的显式宿主流程；通用初始化只生成项目配置，不能证明原生连接器已注册：
+
+```powershell
+microi ai init --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+microi doctor --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+```
+
+已核对5.9.3原生提供者按 `WORKBUDDY_CONFIG_DIR`、应用 `runtimeContext.configDir`、`~/.workbuddy` 选择配置根，读取其中的 `mcp.json`。CLI看不到应用内部上下文时，`doctor`路径只是终端解析的候选，以应用UI/日志实际路径为准。显式命令只注册所选Profile，保留其它条目和已有禁用状态，不修改宿主信任审批。
+
+`doctor --host workbuddy` 只检查本机配置、启动文件及已有信任/禁用状态，不代表远端握手或当前对话工具注入已通过；继续按下方四项状态分别验收。
+
+编码拒绝不会授权覆盖既有配置。仅整个文件只含本次精确归属的单一连接、没有其它服务或未知根属性时，可在同一条显式初始化命令追加 `--repair-workbuddy-encoding`；混合或未知配置保持原样，审批仍由宿主管理。
+
 需要新版平台、SaaS 引擎应用和包含该导入命令的 CLI 配合使用。
 
 ### 开发会话续签与 TokenReplaced 排查
@@ -282,7 +295,16 @@ microi doctor
 
 ### 配置成功但当前对话没有工具
 
-先使用宿主工具发现/刷新能力，同时检查原始 `microi_*`、`microi_codex` 单入口及资源模板。配置文件存在、握手成功和当前对话已注册工具是三个独立结果，不能互相替代。
+先使用宿主工具发现/刷新能力，同时检查原始 `microi_*`、`microi_codex` 单入口及资源模板。WorkBuddy原生列表未出现吾码时先执行上述显式宿主初始化和诊断，不只检查项目文件。
+
+| 状态 | 独立验收 |
+|---|---|
+| 配置已生成 | 所选连接与宿主实际读取的服务定义 |
+| 官方CLI已连通 | 标准stdio握手、真实工具目录及租户状态 |
+| 宿主原生可用 | 列表已发现、未禁用、宿主信任已完成 |
+| 当前对话已注入 | 当前入口实际发现及只读调用 |
+
+`mcp-tool-list.json`只是工具名称和说明缓存，不能证明注册或注入。5.9.3的stdio信任摘要覆盖command、args、env键名和可选cwd，env值变化不参与；启动参数改变可能需要重新信任。只有真实状态提示未信任时才由用户在WorkBuddy页面批准，不能靠修改审批文件或重复口头确认解决。
 
 原生入口仍不可见、宿主允许终端执行时，使用官方 CLI **6.3.2 起**提供的命令继续当前任务；旧版先通过官方更新流程升级：
 

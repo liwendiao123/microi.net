@@ -243,6 +243,19 @@ Microi吾码提供同一套 AI 开发能力的两个入口：VS Code 插件负�
 
 首次生成 MCP 配置后，先发现原始工具与 `microi_codex` 单入口。当前对话尚未注册时，具备终端权限的 AI 可使用 [官方 CLI MCP 通道](/doc/v8-engine/mcp-server#配置成功但当前对话没有工具) 继续当前任务；不必先结束对话，也不需要 AI 手写 stdio 桥接。
 
+WorkBuddy的原生注册从开发工具6.3.3起显式指定宿主和连接：
+
+```powershell
+microi ai init --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+microi doctor --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+```
+
+通用项目配置生成与原生服务注册分别验收。已核对5.9.3原生提供者依次使用 `WORKBUDDY_CONFIG_DIR`、应用 `runtimeContext.configDir`、`~/.workbuddy` 选择配置根，读取其中的 `mcp.json`。CLI看不到应用内部上下文时，诊断路径只是候选，应用UI/日志的实际路径优先。
+
+只检查项目文件或 `mcp-tool-list.json` 工具缓存不足以证明成功。继续核对CLI握手、原生列表及信任/禁用状态、当前对话只读调用；CLI不改宿主审批，也不要求无依据地反复重启。编码拒绝保持原文件，仅符合[单一精确归属连接条件](/doc/v8-engine/mcp-server#从已登录平台复制连接说明)时可显式使用 `--repair-workbuddy-encoding`。
+
+`doctor --host workbuddy` 是本机配置与信任检查；真实远端连接和当前对话注入仍需实际调用，不能据此直接宣布原生恢复完成。
+
 ### 初始化、拉取与知识注入
 
 插件用户执行 **`Microi: 初始化AI配置`**，需要本地源码时再点击服务器节点的“拉取此服务器代码”。CLI 用户执行：

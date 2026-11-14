@@ -444,7 +444,7 @@ Manifest 全系统规划 + dry-run 预演
 
 ## 支持的 AI 客户端
 
-执行插件命令 **`Microi: 初始化AI配置`** 或 CLI 命令 **`microi ai init`** 后，工具会针对不同 AI 客户端生成各自能够自动识别的指令与 MCP 配置。
+执行插件命令 **`Microi: 初始化AI配置`** 或 CLI 命令 **`microi ai init`** 后，工具会生成各客户端的项目指令与 MCP 配置。原生服务注册还要按实际宿主验收；WorkBuddy 使用下文的显式宿主初始化。
 
 | AI 客户端 | 项目知识与规则 | MCP 配置 | 模型配置 |
 |---|---|---|---|
@@ -454,7 +454,7 @@ Manifest 全系统规划 + dry-run 预演
 | Claude Code | `CLAUDE.md`、Skills | 工作区根 `.mcp.json` | 支持检测/安装 Claude Code，并同步模型库 |
 | Codex | `AGENTS.md`、Skills | `~/.codex/config.toml` | 支持同步 Provider、模型目录与环境配置 |
 | DeepSeek Harness | `AGENTS.md`、工作区 Skills | `@microi.net/cli` profile bundle | `microi dsh install` 默认安装到 `web` 与 `headless` profile |
-| WorkBuddy | `AGENTS.md`；npm 包内含 WorkBuddy Plugin 与全套 Skills | 项目级 `.workbuddy/mcp.json`；用户级 `~/.workbuddy/mcp.json` | 在 MCP 页面核对连接状态并发现工具 |
+| WorkBuddy | `AGENTS.md`；npm 包内含 WorkBuddy Plugin 与全套 Skills | 通用项目文件 `.workbuddy/mcp.json`；原生用户目录的 `mcp.json` | 开发工具6.3.3起使用 `--host workbuddy` 注册和诊断 |
 | CodeBuddy | `.codebuddy/skills/microi/SKILL.md`、`.codebuddy/rules/microi.md` | 工作区根 `.mcp.json` | 也可安装包内 `microi@microi-net` 原生插件 |
 | Qoder | `.qoder/skills/microi/SKILL.md`、`AGENTS.md` | 工作区根 `.mcp.json` | 当前会话可用 `/skills reload` 刷新 |
 | 百度 Comate | `.agents/skills/microi/SKILL.md`、`.comate/skills/microi/SKILL.md` | `.comate/mcp.json` | 自动发现项目 Skills |
@@ -476,7 +476,7 @@ VS Code 插件和 CLI 都支持本地 stdio MCP；远程 SSE 与可视化生命�
 
 > 配置生成、MCP 握手与当前对话注册工具分别验收。先发现原始工具及 `microi_codex` 单入口；当前对话仍没有入口时，可用下文的官方 CLI MCP 通道继续已授权工作，不必先结束对话。
 >
-> WorkBuddy 官方项目 MCP 路径是 `.workbuddy/mcp.json`；CodeBuddy 与 Qoder 使用根 `.mcp.json`；Comate 使用 `.comate/mcp.json`。CLI 和 VS Code 插件会一次性幂等生成这些文件，但不能绕过各宿主的工作区信任、插件授权或重载机制。
+> 通用初始化会生成 WorkBuddy 项目 `.workbuddy/mcp.json`；已核对的WorkBuddy5.9.3原生提供者读取用户配置目录中的 `mcp.json`，项目文件存在不能证明原生列表已注册。CodeBuddy 与 Qoder 使用根 `.mcp.json`，Comate 使用 `.comate/mcp.json`。原生信任和禁用状态继续由各宿主管理。
 >
 > DeepSeek Harness 不读取上述 `.mcp.json`。它使用 `$DSH_HOME/profiles/<profile>/package.json` 中的 bundle 层；安装完成后工具名为 `mcp__microi__microi_codex`，再由同源路由器发现和调用完整 Microi MCP 工具集。
 
@@ -644,7 +644,33 @@ npx --yes @microi.net/cli@latest dsh install
 
 ### 方案 E：WorkBuddy / CodeBuddy 原生 Plugin（可选）
 
-`@microi.net/cli` 包根包含 `.workbuddy-plugin/plugin.json`、`.codebuddy-plugin/plugin.json`、两个 marketplace 清单、根 `.mcp.json` 和全套 `skills/`。先运行 `microi plugin path --json` 获取真实 `packageRoot`。CodeBuddy CLI 可把该目录添加为本地 marketplace 并安装 `microi@microi-net`；WorkBuddy 可在插件页添加可信 marketplace，或导入本地 Skill。宿主级插件用于跨项目自动发现；单个项目只执行 `microi init` 也能获得原生 MCP、规则和项目 Skills。
+`@microi.net/cli` 包根包含 `.workbuddy-plugin/plugin.json`、`.codebuddy-plugin/plugin.json`、两个 marketplace 清单、根 `.mcp.json` 和全套 `skills/`。先运行 `microi plugin path --json` 获取真实 `packageRoot`。CodeBuddy CLI 可把该目录添加为本地 marketplace 并安装 `microi@microi-net`；WorkBuddy 可在插件页添加可信 marketplace，或导入本地 Skill。项目规则与 Skills 可以单独初始化；WorkBuddy 原生 MCP 继续执行下节流程，不能把包内清单存在当成宿主已启用。
+
+### WorkBuddy 原生 MCP 注册与验收
+
+开发工具 **6.3.3 起**，明确选择 WorkBuddy 和当前连接：
+
+```powershell
+microi ai init --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+microi doctor --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
+```
+
+已核对 WorkBuddy 5.9.3 原生提供者依次使用 `WORKBUDDY_CONFIG_DIR`、应用 `runtimeContext.configDir`、`~/.workbuddy` 确定配置根，读取其中的 `mcp.json`。CLI无法读取应用内部上下文时，`doctor`只给出终端解析的候选路径；应用UI/日志的实际路径优先，两者不同时先校准配置根。
+
+上述显式命令只注册所选连接，保留其它服务、未知配置和已有 `disabled` 状态，不写宿主审批或连接器凭据。通用初始化的项目文件与原生用户配置分别检查，后续宿主版本以实际路径和界面为准。
+
+`doctor --host workbuddy` 只核对本机配置、启动文件及已有信任/禁用状态；远端握手和当前对话注入仍需实际调用，不能用本机检查成功代替。
+
+既有配置遇到编码拒绝时保持原文件。仅当整个文件只含本次精确归属的单一连接且无其它服务或未知根属性时，才可为同一条初始化命令显式追加 `--repair-workbuddy-encoding`；混合或未知配置不覆盖，也不借编码修复授予信任。
+
+| 验收状态 | 完成依据 |
+|---|---|
+| 配置已生成 | 所选连接与原生配置路径、服务定义正确 |
+| 官方CLI已连通 | 同源stdio完成初始化、工具目录与租户状态读取 |
+| 原生服务可用 | WorkBuddy列表实际出现，未禁用且已由宿主信任 |
+| 当前对话已注入 | 当前对话发现入口，并成功调用只读工具 |
+
+`mcp-tool-list.json` 是工具名称和说明缓存，不能代替注册证据。原生确报未信任时，用户在连接器/MCP页面完成信任；明确禁用保持不变，CLI不会伪造批准。5.9.3的信任摘要包含command、args、env键名及可选cwd，环境变量值不参与；版本化启动参数改变可能触发重新信任，不能把每次变量值更新都说成重新授权。未取得真实状态前，不要求重复确认或反复重启。
 
 ### 开始自然语言开发
 
@@ -1031,7 +1057,7 @@ npm run publish:cli:resume
 
 先执行 **`Microi MCP: 诊断 MCP 可调用性`**。它会验证配置、进程启动、`initialize`、`tools/list` 和只读状态调用，而不只是检查 JSON 文件是否存在。
 
-先让 AI 发现原始 `microi_*` 工具及 `microi_codex` 单入口；单入口通过 `profiles`、`list_tools` 和 `describe_tool` 发现、调用完整工具集。没有展开全部工具名称，不代表吾码不可调用。
+先让 AI 发现原始 `microi_*` 工具及 `microi_codex` 单入口；单入口通过 `profiles`、`list_tools` 和 `describe_tool` 发现、调用完整工具集。没有展开全部工具名称，不代表吾码不可调用。WorkBuddy原生列表中没有吾码时，先执行上面的 `ai init --host workbuddy --profile ...` 和同参数 `doctor`，不要把CLI备用通道的成功当成原生恢复。
 
 若当前对话确实没有原生入口，具备终端权限的 AI 可使用 `@microi.net/cli` **6.3.2 起**提供的命令；旧版先通过官方更新流程升级：
 
@@ -1045,7 +1071,7 @@ microi mcp tools --profile <mcpName> --workspace "<工作区>" --json
 
 CLI 调用成功不表示宿主已注册原生工具。明确禁用 MCP 或权限/策略拒绝时，不能用 CLI 绕过。仅当宿主信任/启用需要用户处理、终端不可用或官方通道确实失败时，才按实际错误给出恢复动作。
 
-[WorkBuddy 官方说明](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 提供项目级、用户级配置及 MCP 页面连接状态。它没有说明所有版本均“不支持热加载”；不要仅凭模型一句话判定此限制，也不要把 WorkBuddy 与千问工作助理混为同一个宿主。工具数以运行时发现为准，不把某次的“169 个工具”当成固定标准。
+[WorkBuddy 官方说明](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 列出了项目和用户配置；本页原生路径结论同时绑定已核对的5.9.3运行实现。[官方5.6.0更新日志](https://www.codebuddy.cn/docs/workbuddy/Changelog) 说明完整mcp.json编辑可即时生效，不能一律断言“不支持热加载”。也不要把WorkBuddy与千问工作助理混为同一个宿主。工具数以运行时发现为准，不把某次的“169个工具”当成固定标准。
 
 ### 保存文件后为什么远端没有变化
 

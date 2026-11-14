@@ -23,3 +23,12 @@ test('连接凭据仅在标准输入 JSON 中出现一次，后续调用绑定�
     assert.match(prompt, /ApiBase.*OsClient/);
     assert.doesNotMatch(prompt, /--token|--password/);
 });
+
+test('WorkBuddy 原生接入使用明确宿主和连接，CLI 成功不冒充原生注册', () => {
+    const prompt = buildAiConnectionPrompt({ ApiBase: 'https://test.invalid', OsClient: 'fixture', Token: 'session-fixture' });
+    assert.match(prompt, /microi ai init --host workbuddy --profile <mcpName>/);
+    assert.match(prompt, /microi doctor --host workbuddy --profile <mcpName>/);
+    assert.match(prompt, /原生.*尚未确认/);
+    assert.match(prompt, /mcp-tool-list\.json.*缓存/);
+    assert.match(prompt, /不存在.*信任|信任.*不存在/);
+});
