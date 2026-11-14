@@ -267,3 +267,11 @@ return { Code: 1, Data: savedPaths };
 ```
 
 <!-- /microi-progressive:chunk -->
+
+## 本人作品公开副本的调用边界
+
+- 本人作品公映使用固定 Managed `nz-showcase-command` 的 `await V8.Method.PublishOwnedWorkFile / InspectOwnedWorkPublication / WithdrawOwnedWorkPublication`；不能借用管理员 BackupPublic 上传、传 URL/路径/桶/OwnerId 或将临时私有链接当公有副本。
+- 先提交隐藏 Prepared 再同号排队；撤下先独立事务隐藏，再同号删除冻结公有副本。Get 永不重新入队。源只允许真实本人项目的成功 Candidate/Export 私有字段，必须通过当前菜单/行/字段授权、已有 SHA、完整流式字节校验与 CPU 媒体探针。首版 MinIO、单件 100 MiB、FileIndex 0–99、静态 PNG/JPEG/WebP 与 H.264 MP4。
+- Code=1 是确定读取回执，必须继续判断 State；Code=2 的 Publishing/Withdrawing/Unknown 保留原请求，只查询。CopyIntent 无写 ACK 不能再 PUT；有 ACK 才允许原对象只读全 hash 恢复。公有桶内部可读不等于匿名可读；还须固定 FileServer 派生 URL 的匿名 HTTPS 完整 SHA/字节/类型通过，禁止凭据、重定向和环境代理，失败保留 Unknown。撤下与迟到发布必须用原业务状态 CAS，不能复活已隐藏记录。
+- 公有副本不是原私件，撤下不删除原件。OriginRemoved 不表示外部缓存或别人下载的副本被追回。原生发布回执长期保留。缺平台/应用升级、真实双用户授权、公有原件回读或撤下验收，必须标未完成，不能把候选代码当已上线。
+
