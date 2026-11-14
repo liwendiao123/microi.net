@@ -9,9 +9,14 @@ export const AI_DEVELOPMENT_PROMPT = [
 ].join('\n');
 
 export function buildAiConnectionPrompt(connection) {
-    return '连接当前工作区的 MCP：\n1. npm install -g @microi.net/cli@latest\n2. 将以下 JSON 通过标准输入交给 microi auth import --session-stdin：\n'
+    // 初始化配置与当前对话工具注入是两件事；未注入时使用同源 CLI，避免 AI 自建桥接或中断任务。
+    return '连接当前工作区的 MCP：\n1. npm install -g @microi.net/cli@latest --registry=https://registry.npmjs.org/\n2. 将以下 JSON 通过标准输入交给 microi auth import --session-stdin --workspace "<工作区绝对路径>" --json：\n'
         + JSON.stringify(connection)
-        + '\n3. 执行 microi ai init、microi doctor，再调用 MCP microi_get_status 验证。\n保留已有连接与模型配置；Token 仅存 CLI 加密存储，不写入命令参数、源码或日志，无需账号密码。';
+        + '\n3. 在同一工作区执行 microi ai init、microi doctor（均传 --workspace "<工作区绝对路径>" --json），完整读取 microi.skills/microi-codex-installer/SKILL.md。执行 microi profile list --workspace "<工作区绝对路径>" --json，以本次导入的 ApiBase + OsClient 唯一匹配 mcpName，后续固定使用该连接。'
+        + '\n4. 优先调用宿主已有 microi_codex 统一入口（先 profiles，再按 profile 调用 microi_get_status），或该连接的原始 microi_* 工具；不能只搜索 microi_* 前缀就认定不可用。'
+        + '\n5. 仅当当前对话未注入可用工具入口，且宿主允许执行终端时，在当前对话继续使用官方命令：\nmicroi mcp tools --profile <mcpName> --workspace "<工作区绝对路径>" --json\nmicroi mcp call microi_get_status --params-stdin --profile <mcpName> --workspace "<工作区绝对路径>" --json\n将 {} 作为调用参数通过标准输入传入；后续按 tools 返回的实际工具 Schema 调用同一命令。此入口复用原 MCP 的登录、权限、确认与回读，不手写 stdio 桥接，不改走 HTTP/SQL，不硬编码工具数量。'
+        + '\n权限拒绝、登录失败或宿主明确禁止执行时，按原始错误处理，不通过换入口绕过。配置写入和 CLI 调用成功均不代表宿主已热加载；不要把立即新开会话作为继续工作的前置条件，也不要把 WorkBuddy 误称为千问工作助理。'
+        + '\n保留已有连接与模型配置；Token 仅存 CLI 加密存储，不写入命令参数、源码或日志，无需账号密码。';
 }
 
 export async function copyConnectionText(text) {

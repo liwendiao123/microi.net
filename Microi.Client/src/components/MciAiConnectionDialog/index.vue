@@ -118,6 +118,7 @@ async function copyDevelopmentPrompt() {
 </style>
 <style>
 .el-dialog.ai-connection-dialog { border-radius:var(--mci-radius-lg,16px); padding:calc(16px * var(--mci-ui-scale,1)); }
+.el-dialog.ai-connection-dialog .el-dialog__body { max-height:60vh; overflow-y:auto; }
 .el-dialog.ai-connection-dialog .el-dialog__footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
 .el-dialog.ai-connection-dialog .el-dialog__footer .el-button { margin-left:0; max-width:100%; height:auto; min-height:var(--el-component-size,32px); white-space:normal; }
 </style>

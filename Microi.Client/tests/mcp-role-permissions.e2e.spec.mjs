@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue';
 import {fileURLToPath} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {buildUiDensityVariables} from '../src/utils/ui-density.js';
-import {AI_DEVELOPMENT_PROMPT} from '../src/utils/ai-connection.js';
+import {AI_DEVELOPMENT_PROMPT,buildAiConnectionPrompt} from '../src/utils/ai-connection.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const stub={
  '@/utils/diy.common':`export const DiyCommon={GetApiBase:()=> 'https://fixture.invalid',GetOsClient:()=> 'fixture',Http:{Post:async p=>window.fixtureApi(p)}};`,
@@ -28,6 +28,7 @@ async function setup(page){
    // 与真实接口一致：默认 form 中的复合值是文本，不能当成原生角色数组被模拟端接受。
    if(data.Action==='SaveMcpRolePermissions'&&p.ParamType!=='json')return{Code:0,Msg:'请提交 1 至 100 个角色的变更。'};
    if(data.Action==='GetConnectionInfo')return{Code:1,Data:{ProductType:'Enterprise'}};
+   if(data.Action==='CreateCliSession')return{Code:1,Data:{Token:'component-session-fixture',Did:'component-fixture'}};
    if(data.Action==='GetMcpRolePermissions'){if(window.failReadback)return{Code:0,Msg:'回读失败'};return{Code:1,Data:structuredClone(window.roleRows.filter(r=>(!data.RoleId||r.Id===data.RoleId)&&(!data.Keyword||r.Name.includes(data.Keyword)))),DataCount:2};}
    if(data.Action==='SaveMcpRolePermissions'){for(const row of data.Roles){const found=window.roleRows.find(r=>r.Id===row.Id);if(found.Version!==row.Version)return{Code:0,Msg:'已被修改，请刷新'};found.Policy=structuredClone(row.Policy);found.Version='v2';}return{Code:1};}
    return{Code:0,Msg:'unexpected fixture action'};
@@ -55,6 +56,25 @@ test('版本入口按等级限制，角色表可保存并独立回读，超级�
  await page.screenshot({path:info.outputPath('mcp-role-dialog-compact-4k.png')});
  await page.evaluate(()=>window.fixtureStore.GetCurrentUser.Level=100);await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+test('连接提示词可复制当前对话 CLI 入口，长正文在手机上不遮挡复制按钮',async({page})=>{
+ await setup(page);await page.evaluate(()=>window.fixtureStore.GetCurrentUser.Level=9999);
+ await page.getByTestId('runtime-version').click();
+ await expect(page.locator('.ai-connection-prompt:visible')).toContainText('microi mcp call microi_get_status --params-stdin');
+ await page.evaluate(()=>{
+  window.copiedPrompt='';
+  document.execCommand=command=>{if(command!=='copy')return false;window.copiedPrompt=document.querySelector('textarea[readonly]').value;return true;};
+ });
+ await page.setViewportSize({width:320,height:844});
+ const copy=page.getByRole('button',{name:'一键复制MCP连接提示词给AI',exact:true});
+ await expect(copy).toBeInViewport();await copy.click();
+ await expect(page.getByText('已复制，可粘贴给 AI。此开发工具会话可单独撤销。')).toBeVisible();
+ expect(await page.evaluate(()=>window.copiedPrompt)).toBe(buildAiConnectionPrompt({ApiBase:'https://fixture.invalid',OsClient:'fixture',Token:'component-session-fixture',Did:'component-fixture'}));
+ expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.Action==='CreateCliSession').length)).toBe(1);
+ await expect(page.locator('textarea[readonly]')).toHaveCount(0);
+ const geometry=await page.locator('.ai-connection-dialog .el-dialog__body').evaluate(el=>({client:el.clientHeight,scroll:el.scrollHeight,width:el.clientWidth,scrollWidth:el.scrollWidth}));
+ expect(geometry.scroll).toBeGreaterThan(geometry.client);expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width+1);
+});
+
 test('角色表单改名保留未保存的授权，初始化不标记表单已修改',async({page})=>{
  await setup(page);await page.evaluate(()=>window.view.mode='role');
  await expect(page.getByRole('switch',{name:'编辑角色允许 MCP 连接'}).locator('..')).toBeVisible();

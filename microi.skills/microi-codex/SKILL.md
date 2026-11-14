@@ -99,6 +99,8 @@ Codex Router 启动后会异步调用 bundled CLI 的 `microi update --backgroun
 
 ## 先确认工作区连接
 
+原始 `microi_*` 未展开时先查找 `microi_codex` 单入口。当前对话确实未注册入口时，按 [安装与诊断的官方 CLI 通道](../microi-codex-installer/SKILL.md#当前对话没有吾码工具时继续工作) 使用 `microi mcp tools` / `microi mcp call <microi_tool> --params-stdin`，不手写 stdio 桥接或先要求新开对话；CLI 调用成功与宿主原生工具注册分别验收。
+
 1. 调用 `microi_codex`，传 `{ "action": "profiles" }`。
 2. 只有一个已登录连接时，后续可以省略 `profile`；存在多个连接时，始终传 `profiles` 返回的稳定 `name`。
 3. 尚未初始化时，插件根目录是本文件向上两级；使用其中的 `scripts/microi-cli.js`：

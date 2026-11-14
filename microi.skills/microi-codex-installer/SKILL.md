@@ -181,9 +181,25 @@ microi init --workspace <工作区> --pull
 
 安装/升级后若 `microi doctor` 返回“Token 签名验证失败”，先区分验签密钥变化与 20 天到期。新版 MCP 会从 Windows 工作区 DPAPI 保险库、macOS Keychain 或 Linux Secret Service 重载精确 Profile 的帐号密码并自动续登、更新 Token/MCP；不得删除全部 Profile、清空 Token 文件或要求用户反复手工输入。同一 `OsClient` 的多条 SaaS 运行记录必须由后端在 JWT 初始化前收敛到同一个 `AuthSecret`，否则更新后仍会反复失效。
 
+### 当前对话没有吾码工具时继续工作
+
+“配置已写入”“MCP 能握手”“当前对话已注册工具”是三个独立状态。先使用宿主真实的工具发现/刷新能力，同时查找原始 `microi_*` 和 `microi_codex` 单入口；发现单入口后通过 `profiles`、`list_tools`、`describe_tool` 调用，不能因没有展开全部原始工具就判断吾码不可用。工具数量以本次发现结果为准。
+
+原生入口仍未出现且宿主允许执行终端时，使用官方 CLI **6.3.2 起**提供的同源 MCP 通道继续当前任务；旧版缺少命令时先按上方官方更新流程升级：
+
+```powershell
+microi profile list --workspace "<工作区绝对路径>" --json
+microi mcp tools --profile <mcpName> --workspace "<工作区绝对路径>" --json
+'{}' | microi mcp call microi_get_status --params-stdin --profile <mcpName> --workspace "<工作区绝对路径>" --json
+```
+
+`mcp tools` 读取真实工具目录和参数 Schema；`mcp call <microi_tool> --params-stdin` 从标准输入读取严格 JSON 对象，无参数也传 `{}`。按返回的当前租户状态完成只读基线后，再调用业务工具；写入仍传原工具要求的 `confirmExecution`、版本/哈希及其它参数，保留授权、审计、回读与结果未知先核对规则。这个入口复用包内同源标准 stdio MCP，不要求 AI 手写桥接、复制 Token、直连 HTTP 或 SQL，也不改变连接四段身份。
+
+CLI 成功只证明官方调用通道可用，不能报告当前宿主已注册工具。明确禁用 MCP、权限/策略拒绝或终端不可用时，不用 CLI 绕过；仅报告实际失败层级及最小恢复动作。不能根据一句“没有工具”就断言 WorkBuddy 不支持热加载，更不能把 WorkBuddy 与千问工作助理混称；核对实际宿主、版本、配置和状态。只有宿主明确要求的信任/启用操作，或官方通道确实无法完成的步骤，才需要用户处理，不能把新开对话作为默认前置条件。
+
 原生配置对应关系：
 
-- WorkBuddy：`.workbuddy/mcp.json`；保存并重载后可直接用自然语言调用 MCP。
+- WorkBuddy：项目级 `.workbuddy/mcp.json`，用户级 `~/.workbuddy/mcp.json`；在宿主 MCP 页面核对真实连接状态，再发现工具。
 - CodeBuddy：`.codebuddy/skills/microi/SKILL.md`、`.codebuddy/rules/microi.md` 与根 `.mcp.json`。
 - Qoder：`.qoder/skills/microi/SKILL.md`、`AGENTS.md` 与根 `.mcp.json`。
 - 百度 Comate：`.agents/skills/microi/SKILL.md`、`.comate/skills/microi/SKILL.md` 与 `.comate/mcp.json`。
@@ -197,7 +213,7 @@ microi init --workspace <工作区> --pull
 microi doctor --workspace <工作区> --json
 ```
 
-当前宿主不会热加载新 Skills/MCP 时，不要求用户立即重载；当前工作继续，用户自然新建任务、重载 Skills/MCP 或重启宿主后再验收新版能力。
+当前宿主尚未加载新 Skills/MCP 时，按上面的官方 CLI 通道继续已授权工作；用户自然新建任务、刷新 Skills/MCP 或重启宿主后，再独立验收原生工具是否可用。
 
 ## 按服务器连接拉取全部 V8
 

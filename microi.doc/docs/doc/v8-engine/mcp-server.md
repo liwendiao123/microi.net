@@ -96,7 +96,7 @@ microi init --pull
 microi doctor
 ```
 
-CLI 与插件共用连接、Token、MCP、Skills、V8 工作区和同步基线。需要自动续登时，帐号密码与 Token 通过当前系统用户的安全存储保存；项目配置仅保存引用。Windows 使用 DPAPI，macOS 使用 Keychain；支持 Linux 的新版 CLI/MCP 使用 Secret Service，需要 `/usr/bin/secret-tool`、当前用户的 D-Bus 会话和已解锁的钥匙环。无可用钥匙环时，CLI 写入和会话引用恢复会给出 `MICROI_SECURE_STORAGE_UNAVAILABLE`；MCP 凭据读取也可能报告凭据不可用，均不会回退到明文文件。首次生成 Codex MCP 配置后，已打开的会话通常不会热加载新工具，新进程再验收。
+CLI 与插件共用连接、Token、MCP、Skills、V8 工作区和同步基线。需要自动续登时，帐号密码与 Token 通过当前系统用户的安全存储保存；项目配置仅保存引用。Windows 使用 DPAPI，macOS 使用 Keychain；支持 Linux 的新版 CLI/MCP 使用 Secret Service，需要 `/usr/bin/secret-tool`、当前用户的 D-Bus 会话和已解锁的钥匙环。无可用钥匙环时，CLI 写入和会话引用恢复会给出 `MICROI_SECURE_STORAGE_UNAVAILABLE`；MCP 凭据读取也可能报告凭据不可用，均不会回退到明文文件。首次生成配置不能证明当前对话已注册工具；未注册时先按下方官方 CLI 通道验证并继续。
 
 无交互终端中，宿主可通过标准输入向 `microi auth login --credentials-stdin` 提交原始 JSON，字段为 `Username`、`Password`，连接仍由所选 Profile 决定；已有独立开发工具会话则使用 `auth import --session-stdin`。密码输入保留原始空格，不能先 trim。秘密不得进入命令行参数、源码、日志或公开输出；非 TTY 不再回退到会回显的普通密码输入。
 
@@ -282,7 +282,19 @@ microi doctor
 
 ### 配置成功但当前对话没有工具
 
-先运行 MCP 诊断；诊断通过后新开 AI 对话或重载客户端。Codex 可先检查 `microi_codex` 单入口与资源模板。
+先使用宿主工具发现/刷新能力，同时检查原始 `microi_*`、`microi_codex` 单入口及资源模板。配置文件存在、握手成功和当前对话已注册工具是三个独立结果，不能互相替代。
+
+原生入口仍不可见、宿主允许终端执行时，使用官方 CLI **6.3.2 起**提供的命令继续当前任务；旧版先通过官方更新流程升级：
+
+```powershell
+microi profile list --workspace "<工作区>" --json
+microi mcp tools --profile <mcpName> --workspace "<工作区>" --json
+'{}' | microi mcp call microi_get_status --params-stdin --profile <mcpName> --workspace "<工作区>" --json
+```
+
+前两步选择精确连接并读取真实工具与 Schema；`mcp call <microi_tool> --params-stdin` 接收严格 JSON 对象参数，无参数也传 `{}`。它复用包内同源标准 stdio MCP，继续使用同一 API、OsClient、Type、Network 与身份；写入仍保留原确认、权限、审计、版本校验和结果未知先回读规则。无需临时编写桥接或改用 HTTP/SQL。
+
+成功调用 CLI 不等于宿主已注册原生工具。明确禁用、权限或策略拒绝不能通过此入口绕过；确需用户启用/信任或通道失败时，依据实际宿主状态和原始错误给出最小恢复动作，不笼统断言 WorkBuddy“不支持热加载”或一律要求新开对话。
 
 ### 能否只安装 CLI，不装 VS Code
 

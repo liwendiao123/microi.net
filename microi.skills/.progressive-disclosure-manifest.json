@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-13T18:15:46.496Z",
+  "generatedAt": "2026-11-14T02:58:42.693Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3266,7 +3266,7 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "d1ac872c07475b7eccc1f9549523a726ccaf6d288b72f373ef2b06e620be8236",
+      "originalSha256": "761a6348bc1c650cd54ace224b55b2ab740d794389a2fe51d16c7c917acdebdb",
       "originalLines": 762,
       "prefixSha256": "0904cb050a08222c24f04be8847bba4fc2fde86cf4bc777238afa5c9e9bf117b",
       "prefixBytes": 23322,
@@ -3524,7 +3524,7 @@
           "id": "workspace-conventions-031",
           "ordinal": 31,
           "destination": "workspace-conventions/references/progressive-02-microi-net-api-本地启动约定.md",
-          "sha256": "cea2d1c912ffc31136a859fd10f282c488b5b8d1bf3f2ced7c39084b23e5ccf5",
+          "sha256": "d88cab04e7e2d1cc243fe1786b1d18728069813cf30e2c9da18975fc8c32de07",
           "lines": 15,
           "heading": "MCP 可用性排查约定"
         },
@@ -3564,7 +3564,7 @@
           "id": "workspace-conventions-036",
           "ordinal": 36,
           "destination": "workspace-conventions/references/progressive-02-microi-net-api-本地启动约定.md",
-          "sha256": "b91c431950e4c5d268d40c6372e5780b2c7e8b4ca4339871085cda91b7d932bc",
+          "sha256": "c891cd4e25e36eb46befe0a2305d59170c0dcd76ad8bc7d8448cb07453ba3776",
           "lines": 13,
           "heading": "MCP 可调用性诊断补充"
         },

@@ -454,7 +454,7 @@ Manifest 全系统规划 + dry-run 预演
 | Claude Code | `CLAUDE.md`、Skills | 工作区根 `.mcp.json` | 支持检测/安装 Claude Code，并同步模型库 |
 | Codex | `AGENTS.md`、Skills | `~/.codex/config.toml` | 支持同步 Provider、模型目录与环境配置 |
 | DeepSeek Harness | `AGENTS.md`、工作区 Skills | `@microi.net/cli` profile bundle | `microi dsh install` 默认安装到 `web` 与 `headless` profile |
-| WorkBuddy | `AGENTS.md`；npm 包内含 WorkBuddy Plugin 与全套 Skills | `.workbuddy/mcp.json` | 保存/重载后可用自然语言自动调用 MCP |
+| WorkBuddy | `AGENTS.md`；npm 包内含 WorkBuddy Plugin 与全套 Skills | 项目级 `.workbuddy/mcp.json`；用户级 `~/.workbuddy/mcp.json` | 在 MCP 页面核对连接状态并发现工具 |
 | CodeBuddy | `.codebuddy/skills/microi/SKILL.md`、`.codebuddy/rules/microi.md` | 工作区根 `.mcp.json` | 也可安装包内 `microi@microi-net` 原生插件 |
 | Qoder | `.qoder/skills/microi/SKILL.md`、`AGENTS.md` | 工作区根 `.mcp.json` | 当前会话可用 `/skills reload` 刷新 |
 | 百度 Comate | `.agents/skills/microi/SKILL.md`、`.comate/skills/microi/SKILL.md` | `.comate/mcp.json` | 自动发现项目 Skills |
@@ -474,7 +474,7 @@ VS Code 插件和 CLI 都支持本地 stdio MCP；远程 SSE 与可视化生命�
 - **一键诊断**：真实执行 `initialize`、`tools/list` 和 `microi_get_status`，区分“配置已存在”与“当前真的可调用”。
 - **生命周期管理**：在 Microi 侧栏启动、停止、重启、查看输出、查看配置、启用/禁用或移除 MCP Server。
 
-> Codex 已打开的会话通常不会热加载新增 MCP。首次生成配置后，请新开 Codex 对话或重载 Codex；其他客户端也可能要求首次批准新 MCP Server。
+> 配置生成、MCP 握手与当前对话注册工具分别验收。先发现原始工具及 `microi_codex` 单入口；当前对话仍没有入口时，可用下文的官方 CLI MCP 通道继续已授权工作，不必先结束对话。
 >
 > WorkBuddy 官方项目 MCP 路径是 `.workbuddy/mcp.json`；CodeBuddy 与 Qoder 使用根 `.mcp.json`；Comate 使用 `.comate/mcp.json`。CLI 和 VS Code 插件会一次性幂等生成这些文件，但不能绕过各宿主的工作区信任、插件授权或重载机制。
 >
@@ -560,7 +560,7 @@ microi init --pull
 microi init
 ```
 
-首次写入 Codex MCP 后，已经打开的对话继续使用已加载工具且不被强制结束；新增工具在下一次自然新建对话或宿主重启时生效。
+首次写入 MCP 后，已经打开的对话继续使用已加载工具且不被强制结束；新增原生工具何时加载以宿主实际状态为准。尚未注册时可通过官方 CLI MCP 通道继续，再在自然刷新或重启后核对原生入口。
 
 在一个完全空白的工作区，可以直接对 DeepSeek Harness、WorkBuddy、CodeBuddy、Qoder、Comate、Trae、Cursor、Claude Code 或 Codex 说：
 
@@ -1031,7 +1031,21 @@ npm run publish:cli:resume
 
 先执行 **`Microi MCP: 诊断 MCP 可调用性`**。它会验证配置、进程启动、`initialize`、`tools/list` 和只读状态调用，而不只是检查 JSON 文件是否存在。
 
-如果诊断成功但 Codex 当前对话仍没有工具，请新开对话或重载 Codex；当前会话通常不会热加载新 MCP。还可以使用 `microi_codex` 单入口或 MCP 资源兼容通道。
+先让 AI 发现原始 `microi_*` 工具及 `microi_codex` 单入口；单入口通过 `profiles`、`list_tools` 和 `describe_tool` 发现、调用完整工具集。没有展开全部工具名称，不代表吾码不可调用。
+
+若当前对话确实没有原生入口，具备终端权限的 AI 可使用 `@microi.net/cli` **6.3.2 起**提供的命令；旧版先通过官方更新流程升级：
+
+```powershell
+microi profile list --workspace "<工作区>" --json
+microi mcp tools --profile <mcpName> --workspace "<工作区>" --json
+'{}' | microi mcp call microi_get_status --params-stdin --profile <mcpName> --workspace "<工作区>" --json
+```
+
+`mcp tools` 返回当前真实目录和参数 Schema；`mcp call <microi_tool> --params-stdin` 读取 JSON 对象参数，并通过包内同源标准 stdio MCP 调用。先回读服务器、租户和身份，再继续业务操作；写入沿用原工具的授权、确认、版本/哈希、审计与回读。无需 AI 手写“本地桥接”，也无需把 Token 放到命令行。
+
+CLI 调用成功不表示宿主已注册原生工具。明确禁用 MCP 或权限/策略拒绝时，不能用 CLI 绕过。仅当宿主信任/启用需要用户处理、终端不可用或官方通道确实失败时，才按实际错误给出恢复动作。
+
+[WorkBuddy 官方说明](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 提供项目级、用户级配置及 MCP 页面连接状态。它没有说明所有版本均“不支持热加载”；不要仅凭模型一句话判定此限制，也不要把 WorkBuddy 与千问工作助理混为同一个宿主。工具数以运行时发现为准，不把某次的“169 个工具”当成固定标准。
 
 ### 保存文件后为什么远端没有变化
 

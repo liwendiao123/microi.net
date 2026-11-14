@@ -241,7 +241,7 @@ Microi吾码提供同一套 AI 开发能力的两个入口：VS Code 插件负�
 - **VS Code**：在扩展市场搜索 **Microi吾码**，适合可视化编辑、Diff 与调试。
 - **纯命令行**：执行 `npm install -g @microi.net/cli`，再进入工作区运行 `microi init --pull`。
 
-首次生成 MCP 配置后应新开 AI 对话，已打开的 Codex/Claude/Trae 会话通常不会热加载新工具。
+首次生成 MCP 配置后，先发现原始工具与 `microi_codex` 单入口。当前对话尚未注册时，具备终端权限的 AI 可使用 [官方 CLI MCP 通道](/doc/v8-engine/mcp-server#配置成功但当前对话没有工具) 继续当前任务；不必先结束对话，也不需要 AI 手写 stdio 桥接。
 
 ### 初始化、拉取与知识注入
 
@@ -539,7 +539,7 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Trae、Claude Code 等�
 - 注入 `AGENTS.md`、`CLAUDE.md`、Copilot/Cursor 指令、V8 typings 和完整 Skills；
 - 提供真实诊断或 `microi doctor`，区分“配置存在”与“MCP 当前可调用”。
 
-**流程：** 安装一种入口 → 添加服务器并登录 → 初始化 AI/MCP → 新开 AI 对话 → 按需拉取代码。
+**流程：** 安装一种入口 → 添加服务器并登录 → 初始化 AI/MCP → 发现工具或使用官方 CLI MCP 通道 → 按需拉取代码。
 
 > 以下手工配置只适用于 MCP 源码开发者或需要自建远程 SSE 的团队；普通 CLI 用户不需要执行。
 
@@ -753,8 +753,8 @@ Codex 的帐号、订阅、安装和网络要求应以其当前官方说明为�
    ```
 
 2. 运行 `microi doctor`，确认 Profile、Token、Skills、工作区指令与 Codex MCP 配置均正常。
-3. 关闭当前 Codex 对话并新开一个对话；已打开的会话通常不会热加载新增 MCP。
+3. 使用工具发现/刷新能力，检查原始工具及 `microi_codex` 单入口；尚未注册时使用官方 `microi mcp tools` 和 `microi mcp call <microi_tool> --params-stdin` 通道继续当前任务，不把新开对话作为前置条件。
 4. 先让 Codex 调用 `microi_get_status` 核对 API Server、OsClient 和登录身份，再使用本页推荐提示词。
 5. 代理地址属于用户本机环境，不要把固定端口、地区规则、帐号、密码或 Token 写进项目文档和仓库。
 
-如果 Codex 能看到 MCP 配置却不能调用工具，先运行 `microi doctor`；仍失败时，在 VS Code 插件中执行 **`Microi MCP: 诊断 MCP 可调用性`**，区分配置错误、Node 启动失败、Token 失效和服务器不可达。
+如果 Codex 能看到 MCP 配置却不能调用工具，先运行 `microi doctor` 与上述官方 MCP 通道；也可在 VS Code 插件中执行 **`Microi MCP: 诊断 MCP 可调用性`**，区分配置、进程、握手、Token、服务器及当前对话注册状态。明确禁用或策略拒绝不能通过替代入口绕过。
