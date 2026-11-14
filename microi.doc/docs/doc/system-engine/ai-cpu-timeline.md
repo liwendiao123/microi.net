@@ -47,6 +47,10 @@ await V8.AI.QueueTimelineExport({
 
 每镜最多5秒，最多1200镜，选择总时长不超过100分钟，输出不超过144000帧。首阶段固定24fps，提供横屏1280×720、竖屏720×1280和方形720×720；等比缩放并留边。源视频即使16fps，输出仍会转换为24fps，收据保留来源探针与转换记录；3个5秒镜头应输出15秒、360帧。剪辑不能修复生成模型已经发生的人物或场景漂移，也不构成100分钟质量或性能承诺。
 
+新增受控画幅`landscape768`固定1344×768，保留上述三个旧预设。使用前读取目标节点`Capabilities.Presets`确认已支持；H3的1344×768原片可在保持尺寸的情况下选择0至5000ms，输出120帧/24fps。原124帧文件保留，裁剪后的新SHA和来源收据分开保存。
+
+不超过5秒的本人CPU导出可以作为后续口型处理的`DrivingVideoReference`。引用仍为`NativeTaskId + OutputIndex: 0 + ExpectedSha256`，其中任务号和SHA来自CPU导出的真实成功结果。可信后端只接受固定Export worker的唯一最终私有永久HDFS视频，核对冻结选段、原片SHA链、私有上传会话、文件名、大小与实际探针；拒绝Inspect、普通任务、任意URL和文件路径。输入上限仍为256MiB、120帧、5000ms，且要求严格24/1、受控画幅、H264及AAC48kHz；执行前重新读取字节与ffprobe。该兼容不表示目标口型模型或声音同步质量已验收。
+
 候选合同`SupportsAudio=true`、`SupportsSubtitles=false`。`AudioReferences`每镜最多一条本人已成功原生任务的FLAC/WAV音频，使用同样的`NativeTaskId + OutputIndex + ExpectedSha256`，增加数值`ClipIndex/InMs/OutMs/GainDb`与`Mode`（`mix`或`replace`）。增益限-24至12dB、每段最多5秒；来源、SHA、真实MIME/探针、时长或所有权不符一律失败，不忽略音轨。空列表保留原声；没有原声的镜头加入定长零采样，收据`HasAudio=false`，不把静音流宣传为配音。
 
 归一化中间件为H264+48kHz双声道PCM的私有MKV；24fps每帧恰好2000采样，最终MP4仅编码一次AAC，避免每镜AAC priming累积。混音使用服务器构造的固定音轨组合与等权归一化，各轨可先调增益；用户只能选择有界数值与受控枚举，不能传滤镜表达式。新配音TTS节点属于同一共享GPU队列，CPU导出不负责推理；本地测试不代表客户声音/口型已经开通。详见[本地配音与声音驱动视频](./ai-local-speech-s2v.md)。
