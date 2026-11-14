@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import test from 'node:test';
-import {inspectNugetPackage,inspectNugetSet,captureDockerPlan,recheckDockerPlan,inspectDockerRemote,confirmDockerPublication,writeDockerPublicationReceipt} from '../../tools/release-remote-collision.mjs';
+import {inspectNugetPackage,inspectNugetSet,captureDockerPlan,recheckDockerPlan,inspectDockerRemote,confirmDockerPublication,writeDockerPublicationReceipt,compareNugetRepositoryPayload,verifyNugetRepositorySignature} from '../../tools/release-remote-collision.mjs';
 import {ReleaseSession} from '../../tools/release-session.mjs';
 
 const source='https://packages.example.test/v3/index.json';
@@ -54,6 +54,79 @@ for(const state of ['absent','same','different','unauthorized','forbidden','serv
 test('409 readback cannot accept a CDN 404 as confirmation',()=>fixture(async root=>{
  const file=path.join(root,'Example.8.6.4.nupkg');zip(file);
  await assert.rejects(()=>inspectNugetPackage(file,source,{requirePresent:true,fetchImpl:async url=>String(url)===source?index():new Response(null,{status:404})}),/duplicate-unconfirmed/);
+}));
+
+function storedNuget(entries){
+ const locals=[],centrals=[];let offset=0;
+ for(const [name,value,attributes=0]of entries){
+  const filename=Buffer.from(name),data=Buffer.from(value);let crc=0xffffffff;for(const byte of data){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}crc=(crc^0xffffffff)>>>0;
+  const local=Buffer.alloc(30),central=Buffer.alloc(46);local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt32LE(crc,14);local.writeUInt32LE(data.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(filename.length,26);
+  central.writeUInt32LE(0x02014b50);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt32LE(crc,16);central.writeUInt32LE(data.length,20);central.writeUInt32LE(data.length,24);central.writeUInt16LE(filename.length,28);central.writeUInt32LE(attributes,38);central.writeUInt32LE(offset,42);
+  locals.push(local,filename,data);centrals.push(central,filename);offset+=local.length+filename.length+data.length;
+ }
+ const end=Buffer.alloc(22),directory=Buffer.concat(centrals);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...locals,directory,end]);
+}
+const signedSource='https://api.nuget.org/v3/index.json',fingerprint='1'.repeat(64);
+const originalEntries=[['Example.nuspec','<package><metadata><id>Example</id><version>8.6.4</version></metadata></package>'],['lib/net10.0/Example.dll','original final encrypted bytes'],['logo.png','original logo']];
+const repositoryOutput=`Signature type: Repository\nService index: ${signedSource}\nVerifying the repository primary signature with certificate:\n  SHA256 hash: ${fingerprint}\n`;
+test('repository-signing equality compares every original entry, retains exact metadata and only permits one additional signature',()=>{
+ const proof=compareNugetRepositoryPayload(storedNuget(originalEntries),storedNuget([...originalEntries,['.signature.p7s','signature']]));
+ assert.equal(proof.entryCount,3);assert.match(proof.payloadManifestSha256,/^[a-f0-9]{64}$/);
+});
+for(const change of ['dll','nuspec','logo','missing','extra','unsigned','empty-signature','duplicate','case-duplicate','traversal','backslash','absolute','drive','symlink','crc','local-name','trailing','prefix'])test(`repository comparison rejects ${change}`,()=>{
+ let entries=originalEntries.map(row=>[...row]);entries.push(['.signature.p7s','signature']);
+ if(['dll','nuspec','logo'].includes(change))entries[{dll:1,nuspec:0,logo:2}[change]][1]+=' changed';
+ if(change==='missing')entries.splice(1,1);
+ if(change==='extra')entries.push(['extra.txt','unapproved']);
+ if(change==='unsigned')entries.pop();
+ if(change==='empty-signature')entries.at(-1)[1]='';
+ if(change==='duplicate')entries.push([...entries[1]]);
+ if(change==='case-duplicate')entries.push([entries[1][0].toUpperCase(),entries[1][1]]);
+ if(['traversal','backslash','absolute','drive'].includes(change))entries[1][0]={traversal:'../Example.dll',backslash:'lib\\Example.dll',absolute:'/Example.dll',drive:'C:/Example.dll'}[change];
+ if(change==='symlink')entries[1][2]=0xa0000000;
+ let remote=storedNuget(entries);
+ if(change==='crc')remote[30+Buffer.byteLength(entries[0][0])] ^= 1;
+ if(change==='local-name')remote[30] ^= 1;
+ if(change==='trailing')remote=Buffer.concat([remote,Buffer.from('trailing')]);
+ if(change==='prefix')remote=Buffer.concat([Buffer.from('prefix'),remote]);
+ assert.throws(()=>compareNugetRepositoryPayload(storedNuget(originalEntries),remote),/nuget-package-collision|nuget-zip-invalid/);
+});
+for(const change of ['failed','unknown','wrong-cert','author','other-repository','warning','no-type'])test(`official verifier rejects ${change}`,()=>{
+ let stdout=repositoryOutput,status=0,error;
+ if(change==='failed')status=1;
+ if(change==='unknown')error=Error('timeout');
+ if(change==='wrong-cert')stdout=stdout.replace(fingerprint,'2'.repeat(64));
+ if(change==='author')stdout=stdout.replace('Signature type: Repository','Signature type: Author');
+ if(change==='other-repository')stdout=stdout.replace(signedSource,'https://elsewhere.test/v3/index.json');
+ if(change==='warning')stdout+='\nwarning NU3018: untrusted root';
+ if(change==='no-type')stdout=stdout.replace('Signature type: Repository','');
+ assert.throws(()=>verifyNugetRepositorySignature('/read-only/package.nupkg',[fingerprint],{run:()=>({status,stdout,error})}),/signature-invalid/);
+});
+test('actual dotnet verifier rejects a structurally valid package with invalid CMS instead of trusting a signature filename',()=>fixture(root=>{
+ const file=path.join(root,'invalid.nupkg');fs.writeFileSync(file,storedNuget([...originalEntries,['.signature.p7s','not a CMS signature']]));
+ assert.throws(()=>verifyNugetRepositorySignature(file,[fingerprint]),/signature-invalid/);
+}));
+for(const scenario of ['signed','regional-404','wrong-signature','local-drift','global-404','foreign-redirect','cert-index-failed'])test(`official readback and bounded recovery: ${scenario}`,()=>fixture(async root=>{
+ const file=path.join(root,'Example.8.6.4.nupkg'),local=storedNuget(originalEntries),remote=storedNuget([...originalEntries,['.signature.p7s','signature']]);fs.writeFileSync(file,local);const calls=[];let temporary;
+ const fetchImpl=async(url,options)=>{
+  url=String(url);calls.push(url);assert.equal(options.method,'GET');assert.equal(options.headers['X-NuGet-ApiKey'],undefined);
+  if(url===signedSource)return index();
+  if(url.includes('/repository-signatures/'))return scenario==='cert-index-failed'?new Response(null,{status:503}):new Response(JSON.stringify({allRepositorySigned:true,signingCertificates:[{fingerprints:{'2.16.840.1.101.3.4.2.1':fingerprint}}]}));
+  if(url.startsWith('https://flat.')&&['regional-404','global-404','foreign-redirect'].includes(scenario))return new Response(null,{status:404});
+  if(url.startsWith('https://www.nuget.org/')&&scenario==='global-404')return new Response(null,{status:404});
+  if(url.startsWith('https://www.nuget.org/'))return new Response(null,{status:302,headers:{location:scenario==='foreign-redirect'?'https://elsewhere.test/package.nupkg':'https://globalcdn.nuget.org/packages/example.8.6.4.nupkg?packageVersion=8.6.4'}});
+  return new Response(remote);
+ };
+ const signatureRun=(binary,args,options)=>{assert.equal(binary,'dotnet');assert.deepEqual(args.slice(0,2),['nuget','verify']);assert.ok(args.includes('--all'));assert.deepEqual(args.slice(-2),['--certificate-fingerprint',fingerprint]);assert.equal(options.env.DOTNET_CLI_UI_LANGUAGE,'en-US');temporary=args[2];assert.deepEqual(fs.readFileSync(temporary),remote);if(scenario==='local-drift')fs.appendFileSync(file,'changed');return {status:scenario==='wrong-signature'?1:0,stdout:repositoryOutput};};
+ if(['signed','regional-404'].includes(scenario)){
+  const proof=await inspectNugetPackage(file,signedSource,{fetchImpl,signatureRun,requirePresent:true});assert.equal(proof.state,'same');assert.equal(proof.localSha256,sha256(local));assert.equal(proof.remoteSha256,sha256(remote));assert.equal(proof.repositorySignature.entryCount,3);
+  if(scenario==='regional-404')assert.equal(proof.readback,'official-global-fallback');
+ }else await assert.rejects(()=>inspectNugetPackage(file,signedSource,{fetchImpl,signatureRun,requirePresent:true}),/nuget-repository-signature-invalid|nuget-local-package-changed|nuget-duplicate-unconfirmed|nuget-official-redirect-rejected|nuget-repository-certificates-unknown/);
+ if(temporary)assert.equal(fs.existsSync(temporary),false,'native scratch cleanup runs on accepted and rejected verification');
+}));
+test('nonofficial feeds cannot opt into repository-signature equivalence or global fallback',()=>fixture(async root=>{
+ const file=path.join(root,'Example.8.6.4.nupkg');fs.writeFileSync(file,storedNuget(originalEntries));let verified=false;
+ await assert.rejects(()=>inspectNugetPackage(file,source,{fetchImpl:async url=>String(url)===source?index():new Response(storedNuget([...originalEntries,['.signature.p7s','signature']])),signatureRun:()=>{verified=true;return {status:0,stdout:repositoryOutput};}}),/collision/);assert.equal(verified,false);
 }));
 test('keyless package reads follow bounded HTTPS mirrors without sending secrets and reject unsafe redirects',()=>fixture(async root=>{
  const file=path.join(root,'Example.8.6.4.nupkg'),bytes=zip(file);
@@ -256,13 +329,15 @@ import {nugetResumeControlPaths,nugetResumeControlTests,sha256,fileProof,origina
 import {nugetResumeChanges,requirePartialNugetCheckpoint} from '../../tools/release-nuget-resume-recovery.mjs';
 import {changedReleaseCandidate} from '../../tools/release-candidate.mjs';
 
-function nugetControlFixture(t,{externalSmoke=false}={}){
+function nugetControlFixture(t,{externalSmoke=false,deferredResources=false}={}){
  const area=fs.mkdtempSync(path.join(os.tmpdir(),'microi-nuget-control-')),root=path.join(area,'candidate'),gate=path.join(area,'gate');
  fs.mkdirSync(root);fs.mkdirSync(gate);t.after(()=>fs.rmSync(area,{recursive:true}));
  const files={};
  for(const name of new Set([...nugetResumeControlPaths,...nugetResumeControlTests,'Microi.Client/src/product.js'])){
   const file=path.join(root,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'original:'+name);files[name]=sha256(fs.readFileSync(file));
  }
+ const resourceNames=['export-package.js','import-package.js','ai-app-publish-store.js','official-resource-api.js','app.microi.form-engine.json','app.microi.module-engine.json','app.microi.saas-engine.json','app.microi.sso.json','app.microi.store.json','app.microi.sys_user.json','app.microi.sys-config.json','app.microi.message-notification.json','app.microi.ai-engine.json','app.microi.sys-log.json'];
+ if(deferredResources)for(const name of resourceNames){const key='Microi.Server/OfficialApplications/Resource/'+name,file=path.join(root,key),value=name.endsWith('.json')?JSON.stringify({SysApiEngines:[],ResourcePolicies:{ApiEngines:{}}}):'// fixture '+name;fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,value);files[key]=sha256(value);}
  const smoke=path.join(area,'authorized-profile-settings.json');
  if(externalSmoke){fs.writeFileSync(smoke,'previously-authorized smoke settings');files['@smoke-config']=sha256(fs.readFileSync(smoke));}
  const original={scope:'PlatformRelease',sourceHead:'a'.repeat(40),documentationIncluded:true,files},candidate=path.join(gate,'candidate.json');
@@ -273,6 +348,7 @@ function nugetControlFixture(t,{externalSmoke=false}={}){
  const client=path.join(root,'dist');fs.mkdirSync(client);const index=path.join(client,'index.html');fs.writeFileSync(index,'sealed frontend');
  const state={schema:'microi.release.session.v1',root,version:'8.9.3',started:1793870430,timingFile:path.join(gate,'timing.jsonl'),gateDir:gate,planHash:'b'.repeat(64),candidate:fileProof(candidate),clientVersion:'8.9.3',testReceipt,
   stages:{tests:{files:[fileProof(testReceipt)]},resources:{files:[]},client:{files:[],tree:{directory:client,files:[fileProof(index)]}},backend:{files:[fileProof(accepted)]},'nuget:accepted.nupkg':{files:[fileProof(accepted)]},'nuget:second.nupkg':{files:[fileProof(accepted)]}}};
+ if(deferredResources)delete state.stages.resources;
  const session=path.join(gate,'session.json'),writeState=()=>fs.writeFileSync(session,JSON.stringify(state));writeState();
  const changed='Microi.Server/tools/release-remote-collision.mjs';fs.appendFileSync(path.join(root,changed),' reviewed transport fix');
  const current={...original,files:{...files,[changed]:sha256(fs.readFileSync(path.join(root,changed)))}};
@@ -281,7 +357,8 @@ function nugetControlFixture(t,{externalSmoke=false}={}){
  const proof={schema:'microi.release.nuget-resume-control.v1',sessionFile:session,originalSession:originalSessionBinding(state),acceptedNuget:Object.fromEntries(Object.entries(state.stages).filter(([key])=>key.startsWith('nuget:'))),retainedEvidence:nugetResumeRetainedEvidence(state),
   review:{file:fileProof(review),reviewedBy:['independent-reviewer'],reason:'partial NuGet transport only'},changes,...(externalSmoke?{smokeConfig:nugetResumeSmokeConfig(smoke,files['@smoke-config'])}:{}),supplementalTests:{files:[...nugetResumeControlTests],fileHashes:Object.fromEntries(nugetResumeControlTests.map(key=>[key,sha256(fs.readFileSync(path.join(root,key)))])),exitCode:0,counters:{tests:1,pass:1,fail:0,cancelled:0,skipped:0,todo:0},tap:fileProof(tap)}};
  const proofFile=path.join(gate,'control.json'),writeProof=()=>fs.writeFileSync(proofFile,JSON.stringify(proof));writeProof();
- return {root,gate,state,original,current,proof,proofFile,writeProof,writeState,accepted,index,rawTrx,rawTap,tap,smoke};
+ const resourceReceipt={schema:'microi.release.official-resources-published.v1',candidate:state.candidate,completedAt:new Date().toISOString(),resources:resourceNames.map(name=>({name,sourceSha256:files['Microi.Server/OfficialApplications/Resource/'+name],verifiedSha256:files['Microi.Server/OfficialApplications/Resource/'+name],remoteSha256:files['Microi.Server/OfficialApplications/Resource/'+name]})),projection:{PackageCount:9,ManagedCount:0,CreateIfMissingCount:0,VerifiedApiEngineCount:0,ApiEngineKeys:[],ProjectionSha256:sha256(''),PackageHashes:Object.fromEntries(resourceNames.filter(name=>name.endsWith('.json')&&name!=='app.microi.sys-log.json').map(name=>[name,files['Microi.Server/OfficialApplications/Resource/'+name]]))}};
+ return {root,gate,state,original,current,proof,proofFile,writeProof,writeState,accepted,index,rawTrx,rawTap,tap,smoke,resourceReceipt};
 }
 test('NuGet control supports the original sibling-gate layout and preserves immutable product/source/test binding',t=>{
  const f=nugetControlFixture(t),before=fs.readFileSync(f.state.candidate.file),trx=fs.readFileSync(f.rawTrx);
@@ -330,6 +407,22 @@ test('registered control allows additional genuinely accepted channels without r
  assert.equal(verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}).approved.size,1);
  f.state.stages['nuget:accepted.nupkg']={files:[]};f.writeState();assert.throws(()=>verifyControlProof(f.proofFile,{root:f.root}),/accepted NuGet/);
 });
+test('deferred resource first seal requires a full real-shaped projection receipt and keeps every original control binding',async t=>{
+ const f=nugetControlFixture(t,{deferredResources:true});f.state.nugetResumeRecovery=fileProof(f.proofFile);f.writeState();
+ const session=new ReleaseSession(f.proof.sessionFile,{root:f.root}),before=fs.readFileSync(session.file),candidate=fs.readFileSync(f.state.candidate.file);
+ assert.equal(await session.decision('resources'),'run');await assert.rejects(session.seal('resources'),/publication receipt/);assert.deepEqual(fs.readFileSync(session.file),before);
+ const file=path.join(f.gate,'real-shaped-resources.json'),invalid=structuredClone(f.resourceReceipt);invalid.resources.pop();fs.writeFileSync(file,JSON.stringify(invalid));await assert.rejects(session.seal('resources',[file]),/incomplete/);assert.deepEqual(fs.readFileSync(session.file),before);
+ fs.writeFileSync(file,JSON.stringify(f.resourceReceipt));await session.seal('resources',[file]);assert.equal(await session.decision('resources'),'reuse');
+ assert.equal(verifyControlProof(f.proofFile,{root:f.root,before:f.original,after:f.current}).approved.size,1);
+ const after=session.load();assert.deepEqual(after.stages['nuget:accepted.nupkg'],f.state.stages['nuget:accepted.nupkg']);assert.deepEqual(fs.readFileSync(f.state.candidate.file),candidate);
+ await assert.rejects(session.seal('resources',[file]),/cannot reseal/);
+ fs.appendFileSync(file,' ');await assert.rejects(session.decision('resources'),/evidence changed/);
+});
+test('resource deferral cannot delete or replace an originally accepted resource stage',async t=>{
+ const f=nugetControlFixture(t);f.state.nugetResumeRecovery=fileProof(f.proofFile);f.writeState();
+ const session=new ReleaseSession(f.proof.sessionFile,{root:f.root});await assert.rejects(session.decision('resources'),/control recovery binding/);
+ delete f.state.stages.resources;f.writeState();await assert.rejects(session.decision('resources'),/Original release session evidence changed/);
+});
 for(const invalid of ['no-nuget','no-tests','no-backend','docker','image','docs','credential'])test(`native repair checkpoint rejects ${invalid}`,t=>{
  const f=nugetControlFixture(t),state=structuredClone(f.state);
  if(invalid==='no-nuget')for(const key of Object.keys(state.stages))if(key.startsWith('nuget:'))delete state.stages[key];
@@ -350,6 +443,15 @@ test('native entry keeps complete closure/CAS and binds remote reads to its veri
  assert.match(source,/release-nuget-closure\.mjs Microi\.Server "\$VERSION" "\$_nupkg_list_file"/);
  assert.match(source,/release-encryption\.mjs packages-cas/);
  assert.ok(source.indexOf('release-nuget-resume-recovery.mjs recover')<source.indexOf('预检官方网站候选'));
+});
+test('native recovery preserves deferred resource publication and requires all original product stages',t=>{
+ const f=nugetControlFixture(t);delete f.state.stages.resources;requirePartialNugetCheckpoint(f.state);
+ const source=fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../Microi一键编译发布.sh'),'utf8');
+ assert.match(source,/MICROI_DEFER_OFFICIAL_RESOURCE_PUBLISH[^\n]+MICROI_RELEASE_RESUME/);
+ assert.match(source,/MICROI_RELEASE_RESOURCES_PENDING=true/);
+ assert.match(source,/MICROI_RELEASE_RESOURCES_PENDING[^\n]+release_stage_needed resources/);
+ assert.match(source,/release_stage_seal resources "\$MICROI_RELEASE_RESOURCES_RECEIPT"/);
+ delete f.state.stages.client;assert.throws(()=>requirePartialNugetCheckpoint(f.state),/Required original stage missing: client/);
 });
 test('native NuGet recovery explicitly fixes the actual Node child reporter to strict TAP',()=>fixture(async root=>{
  const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..');

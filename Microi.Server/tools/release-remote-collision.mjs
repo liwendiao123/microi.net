@@ -3,6 +3,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {inflateRawSync} from 'node:zlib';
+import os from 'node:os';
 import {packageMetadata,verifyNugetClosure} from './release-nuget-closure.mjs';
 import {readPendingPackageList} from './release-encryption.mjs';
 
@@ -26,6 +28,72 @@ async function keylessGet(value,fetchImpl,timeout=30000){
   if(!location||n===3)fail('remote-redirect-unknown');url=https(new URL(location,url));
  }
 }
+const officialNuget='https://api.nuget.org/v3/index.json';
+// 仅官方源可使用官方全球下载回读，解决区域 CDN 404；不把超时或 5xx 解释成不存在。
+async function officialGet(value,fetchImpl){
+ let url=new URL(value);
+ for(let n=0;n<=3;n++){
+  if(url.protocol!=='https:'||url.username||url.password||url.hash||!['www.nuget.org','api.nuget.org','globalcdn.nuget.org','nuget.azure.cn'].includes(url.hostname)||[...url.searchParams.keys()].some(key=>key!=='packageVersion'))fail('nuget-official-redirect-rejected');
+  let response;try{response=await fetchImpl(url,{method:'GET',redirect:'manual',headers:{Accept:'application/octet-stream, application/json'},signal:AbortSignal.timeout(120000)});}catch{fail('remote-read-unknown');}
+  if(![301,302,303,307,308].includes(response.status))return response;
+  const next=response.headers.get('location');await response.body?.cancel?.().catch(()=>{});
+  if(!next||n===3)fail('remote-redirect-unknown');url=new URL(next,url);
+ }
+}
+async function boundedBody(response,max){
+ const parts=[];let length=0;
+ if(!response.body)fail('nuget-package-empty');
+ try{for await(const chunk of response.body){length+=chunk.length;if(length>max)fail('nuget-package-collision');parts.push(chunk);}}catch(error){if(error instanceof RemoteCollisionError)throw error;fail('nuget-package-read-unknown');}
+ return Buffer.concat(parts);
+}
+function zipEntries(bytes){
+ // 不解压落盘；只接受有界、普通、非 ZIP64 的 NuGet 文件。所有原始条目均比较，绝不只检查 DLL。
+ const bad=()=>fail('nuget-zip-invalid');
+ try{
+  const end=bytes.length-22;if(end<0||bytes.readUInt32LE(end)!==0x06054b50||bytes.readUInt16LE(end+4)||bytes.readUInt16LE(end+6)||bytes.readUInt16LE(end+20))bad();
+  const count=bytes.readUInt16LE(end+10),start=bytes.readUInt32LE(end+16),size=bytes.readUInt32LE(end+12);
+  if(!count||count>10000||count!==bytes.readUInt16LE(end+8)||start+size!==end)bad();
+  const entries=new Map(),seen=new Set(),ranges=[];let pos=start,total=0;
+  for(let i=0;i<count;i++){
+   if(pos+46>end||bytes.readUInt32LE(pos)!==0x02014b50)bad();
+   const flags=bytes.readUInt16LE(pos+8),method=bytes.readUInt16LE(pos+10),crc=bytes.readUInt32LE(pos+16),compressed=bytes.readUInt32LE(pos+20),length=bytes.readUInt32LE(pos+24),nameLength=bytes.readUInt16LE(pos+28),extra=bytes.readUInt16LE(pos+30),comment=bytes.readUInt16LE(pos+32),offset=bytes.readUInt32LE(pos+42);
+   if(flags&~0x800||![0,8].includes(method)||length>256*1024*1024||(total+=length)>1024*1024*1024||bytes.readUInt16LE(pos+34)||pos+46+nameLength+extra+comment>end||((bytes.readUInt32LE(pos+38)>>>16)&0xf000)===0xa000)bad();
+   const nameBytes=bytes.subarray(pos+46,pos+46+nameLength),name=new TextDecoder('utf-8',{fatal:true}).decode(nameBytes);
+   if(!name||name.includes('\\')||/[:\x00-\x1f\x7f]/.test(name)||name.split('/').some(part=>!part||part==='.'||part==='..')||name.normalize('NFC')!==name||seen.has(name.toLowerCase()))bad();seen.add(name.toLowerCase());
+   if(offset+30>start||bytes.readUInt32LE(offset)!==0x04034b50||bytes.readUInt16LE(offset+6)!==flags||bytes.readUInt16LE(offset+8)!==method||bytes.readUInt32LE(offset+14)!==crc||bytes.readUInt32LE(offset+18)!==compressed||bytes.readUInt32LE(offset+22)!==length||bytes.readUInt16LE(offset+26)!==nameLength)bad();
+   const body=offset+30+nameLength+bytes.readUInt16LE(offset+28),last=body+compressed;
+   if(last>start||!bytes.subarray(offset+30,offset+30+nameLength).equals(nameBytes))bad();
+   const data=method===0?bytes.subarray(body,last):inflateRawSync(bytes.subarray(body,last),{maxOutputLength:Math.max(1,length)});
+   if(data.length!==length)bad();let actualCrc=0xffffffff;for(const byte of data){actualCrc^=byte;for(let bit=0;bit<8;bit++)actualCrc=(actualCrc>>>1)^((actualCrc&1)?0xedb88320:0);}if(((actualCrc^0xffffffff)>>>0)!==crc)bad();
+   entries.set(name,{bytes:length,sha256:sha(data)});ranges.push([offset,last]);pos+=46+nameLength+extra+comment;
+  }
+  ranges.sort((a,b)=>a[0]-b[0]);if(pos!==end||ranges[0][0]!==0||ranges.at(-1)[1]!==start||ranges.some((range,i)=>i&&range[0]!==ranges[i-1][1]))bad();
+  return entries;
+ }catch(error){if(error instanceof RemoteCollisionError)throw error;bad();}
+}
+export function compareNugetRepositoryPayload(local,remote){
+ const before=zipEntries(local),after=zipEntries(remote),signature=after.get('.signature.p7s');
+ if(before.has('.signature.p7s')||!signature||signature.bytes<1||signature.bytes>1024*1024||after.size!==before.size+1)fail('nuget-package-collision');
+ for(const [name,entry]of before)if(JSON.stringify(entry)!==JSON.stringify(after.get(name)))fail('nuget-package-collision');
+ return {entryCount:before.size,payloadManifestSha256:sha(JSON.stringify([...before].sort(([a],[b])=>a.localeCompare(b)))),signatureSha256:signature.sha256};
+}
+export function verifyNugetRepositorySignature(file,fingerprints,{run=spawnSync}={}){
+ if(!Array.isArray(fingerprints)||!fingerprints.length||fingerprints.length>20||fingerprints.some(value=>!/^[a-f0-9]{64}$/.test(value)))fail('nuget-repository-certificates-invalid');
+ const args=['nuget','verify',file,'--all','--verbosity','detailed',...fingerprints.flatMap(value=>['--certificate-fingerprint',value])];
+ const result=run('dotnet',args,{encoding:'utf8',windowsHide:true,timeout:120000,maxBuffer:2*1024*1024,env:{...process.env,DOTNET_CLI_UI_LANGUAGE:'en-US'}}),text=String(result.stdout||'')+'\n'+String(result.stderr||'');
+ const signer=/Verifying the repository primary signature with certificate:\s*[\s\S]*?SHA256 hash:\s*([A-Fa-f0-9]{64})/.exec(text)?.[1]?.toLowerCase();
+ if(result.error||result.status!==0||/\b(?:warning|error)\s+NU\d+/i.test(text)||!/^Signature type: Repository\s*$/m.test(text)||!/^Service index: https:\/\/api[.]nuget[.]org\/v3\/index[.]json\s*$/m.test(text)||!fingerprints.includes(signer))fail('nuget-repository-signature-invalid');
+ return {signerSha256:signer,verifier:'dotnet nuget verify --all --certificate-fingerprint',exitCode:0};
+}
+async function signedRepositoryProof(local,remote,fetchImpl,signatureRun){
+ const content=compareNugetRepositoryPayload(local,remote),response=await officialGet('https://api.nuget.org/v3-index/repository-signatures/5.0.0/index.json',fetchImpl);
+ if(response.status!==200)fail('nuget-repository-certificates-unknown');
+ const bytes=await boundedBody(response,1024*1024);let certificates;try{const index=JSON.parse(bytes.toString());if(index.allRepositorySigned!==true)throw Error();certificates=index.signingCertificates.map(cert=>cert.fingerprints['2.16.840.1.101.3.4.2.1']);}catch{fail('nuget-repository-certificates-invalid');}
+ // 验签必须读取刚下载的同一字节，独占临时目录按原生归属守卫回收；无 API Key、无凭据配置。
+ const {createReleaseScratch,cleanupReleaseScratch}=await import('./release-scratch.mjs');
+ const scratch=createReleaseScratch(os.tmpdir());
+ try{const file=path.join(scratch,'repository-package.nupkg');fs.writeFileSync(file,remote,{flag:'wx'});const signature=verifyNugetRepositorySignature(file,certificates,{run:signatureRun});if(sha(fs.readFileSync(file))!==sha(remote))fail('nuget-package-changed');return {...content,...signature,certificateIndexSha256:sha(bytes)};}finally{cleanupReleaseScratch(scratch);}
+}
 export async function nugetFlatBase(source,fetchImpl=fetch){
  const response=await keylessGet(source,fetchImpl);
  if(response.status!==200)fail('nuget-index-unknown');
@@ -42,20 +110,18 @@ function identityOf(file){
  const normalized=version.replace(/^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?/,(_,a,b,c,d)=>[a,b,c,...(d&&Number(d)!==0?[d]:[])].map(v=>String(Number(v))).join('.')).toLowerCase();
  return {id:id.toLowerCase(),version:normalized};
 }
-export async function inspectNugetPackage(file,source,{fetchImpl=fetch,flatBase,requirePresent=false}={}){
+export async function inspectNugetPackage(file,source,{fetchImpl=fetch,flatBase,requirePresent=false,signatureRun}={}){
  const identity=identityOf(file),bytes=fs.readFileSync(file),localSha256=sha(bytes);
  const base=flatBase||await nugetFlatBase(source,fetchImpl);
- const response=await keylessGet(`${base}${identity.id}/${identity.version}/${identity.id}.${identity.version}.nupkg`,fetchImpl,120000);
+ let response=await keylessGet(`${base}${identity.id}/${identity.version}/${identity.id}.${identity.version}.nupkg`,fetchImpl,120000);
  const proof={...identity,localSha256,bytes:bytes.length,checkedAt:new Date().toISOString()};
+ if(response.status===404&&source===officialNuget){await response.body?.cancel?.().catch(()=>{});response=await officialGet(`https://www.nuget.org/api/v2/package/${identity.id}/${identity.version}`,fetchImpl);proof.readback='official-global-fallback';}
  if(response.status===404){await response.body?.cancel?.().catch(()=>{});if(requirePresent)fail('nuget-duplicate-unconfirmed');return {...proof,state:'absent'};}
  if(response.status!==200){await response.body?.cancel?.().catch(()=>{});fail('nuget-package-unknown');}
- if(!response.body)fail('nuget-package-empty');
- const hash=createHash('sha256');let count=0;
- try{for await(const chunk of response.body){count+=chunk.length;if(count>bytes.length)fail('nuget-package-collision');hash.update(chunk);}}catch(error){if(error instanceof RemoteCollisionError)throw error;fail('nuget-package-read-unknown');}
- const remoteSha256=hash.digest('hex');
- if(count!==bytes.length||remoteSha256!==localSha256)fail('nuget-package-collision');
+ const remote=await boundedBody(response,bytes.length+(source===officialNuget?1024*1024:0)),remoteSha256=sha(remote);let repositorySignature;
+ if(remoteSha256!==localSha256){if(source!==officialNuget)fail('nuget-package-collision');repositorySignature=await signedRepositoryProof(bytes,remote,fetchImpl,signatureRun);}
  if(sha(fs.readFileSync(file))!==localSha256)fail('nuget-local-package-changed');
- return {...proof,state:'same',remoteSha256};
+ return {...proof,state:'same',remoteSha256,remoteBytes:remote.length,...(repositorySignature?{repositorySignature}: {})};
 }
 export async function inspectNugetSet(server,version,list,source,{fetchImpl=fetch,sessionFile,pendingList}={}){
  const closure=verifyNugetClosure(server,version,list),complete=readPendingPackageList(list,server,version);

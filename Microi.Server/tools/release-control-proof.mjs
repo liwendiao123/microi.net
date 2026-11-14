@@ -119,7 +119,11 @@ export function verifyControlProof(filename,{root,before,after}={}){
  const controlPaths=nugetResume?nugetResumeControlPaths:credentialControlPaths;
  const controlTests=nugetResume?nugetResumeControlTests:credentialControlTests;
  regularRecoveryFile(proof.sessionFile,state.gateDir);
- if(JSON.stringify(originalSessionBinding(state))!==JSON.stringify(proof.originalSession))throw Error('Original release session evidence changed');
+ const currentBinding=originalSessionBinding(state);
+ // NuGet 原生恢复可能先发渠道、后首次同步官方资源；只允许新增这个此前不存在的阶段。
+ // 已有阶段仍按原字节绑定，新的资源回执由 ReleaseSession 的完整线上投影校验负责封存/回读。
+ if(nugetResume&&state.nugetResumeRecovery&&!Object.hasOwn(proof.originalSession.stages,'resources'))delete currentBinding.stages.resources;
+ if(JSON.stringify(currentBinding)!==JSON.stringify(proof.originalSession))throw Error('Original release session evidence changed');
  if(sha256(fs.readFileSync(regularRecoveryFile(state.candidate.file,state.gateDir)))!==state.candidate.sha256||state.candidate.sha256!==proof.originalSession.candidate.sha256)throw Error('Original frozen candidate changed');
  const original=recoveryJson(state.candidate.file,state.gateDir);
  if(!proof.review||!Array.isArray(proof.review.reviewedBy)||!proof.review.reviewedBy.length||!proof.review.reason)throw Error('Explicit control source review is missing');

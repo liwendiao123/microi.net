@@ -18,7 +18,9 @@ export function requirePartialNugetCheckpoint(state){
  if(state.credentialRotations?.length||state.controlRecovery)throw Error('Credential recovery cannot be combined with NuGet resume repair');
  if(Object.keys(state.stages).some(key=>key==='docs'||key.startsWith('image:')||key.startsWith('docker:')))throw Error('NuGet resume repair requires the pre-Docker checkpoint');
  if(!Object.keys(state.stages).some(key=>key.startsWith('nuget:')))throw Error('No accepted NuGet packages to preserve');
- for(const key of ['tests','resources','client','backend'])if(!state.stages[key])throw Error('Required original stage missing: '+key);
+ // 原生 --resume 明确把 resources 在线写回延后到全部渠道之后。这里仍保留存在的资源回执，
+ // 不捏造尚未写回的阶段；资源源码继续受冻结候选保护，正式尾段仍必须完成原生同步。
+ for(const key of ['tests','client','backend'])if(!state.stages[key])throw Error('Required original stage missing: '+key);
 }
 function sessionInputs(file,root){
  const session=new ReleaseSession(file,{root}),state=session.load(),original=recoveryJson(state.candidate.file,state.gateDir);

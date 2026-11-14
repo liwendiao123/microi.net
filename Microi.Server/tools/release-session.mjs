@@ -194,7 +194,7 @@ export class ReleaseSession {
     }
     if(Object.keys(state.stages).some(key=>key==='docs'||key.startsWith('image:')||key.startsWith('docker:')))throw Error('NuGet resume repair is limited to the pre-Docker checkpoint');
     if(!Object.keys(state.stages).some(key=>key.startsWith('nuget:')))throw Error('NuGet resume repair requires accepted packages');
-    for(const key of ['tests','resources','client','backend'])if(!state.stages[key])throw Error('Required accepted release stage missing: '+key);
+    for(const key of ['tests','client','backend'])if(!state.stages[key])throw Error('Required accepted release stage missing: '+key);
     const previous=process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY;
     process.env.MICROI_RELEASE_NUGET_RESUME_RECOVERY=path.resolve(controlProof);
     try{
@@ -269,7 +269,7 @@ export class ReleaseSession {
   async decision(key) {
     const state = this.load(), stage = Object.hasOwn(state.stages, key) ? state.stages[key] : null;
     if (key === 'resources' && (!stage || Array.isArray(stage.files) && stage.files.length === 0)
-      && (state.controlRecovery || state.nugetResumeRecovery)) throw Error('Resource writeback would change the original control recovery binding; refusing recovery');
+      && (state.controlRecovery || state.nugetResumeRecovery) && !this.deferredResourcesAllowed(state)) throw Error('Resource writeback would change the original control recovery binding; refusing recovery');
     if (!stage) return 'run';
     if (key === 'resources' && Array.isArray(stage.files) && stage.files.length === 0) return 'run';
     for (const proof of stage.files) if (this.checked(state, proof.file).sha256 !== proof.sha256) throw Error('Completed release evidence changed: ' + key);
@@ -283,10 +283,16 @@ export class ReleaseSession {
     }
     return 'reuse';
   }
+  deferredResourcesAllowed(state) {
+    // 只接续原生流程尚未首次发布的资源。旧空占位、已有成功回执、凭据恢复仍不可改签。
+    if(state.controlRecovery||!state.nugetResumeRecovery||Object.hasOwn(state.stages,'resources'))return false;
+    const {proof}=verifyControlProof(state.nugetResumeRecovery.file,{root:state.root});
+    return !Object.hasOwn(proof.originalSession.stages,'resources');
+  }
   async seal(key, files = [], {tree, image, tagReceipt} = {}) {
     const state = this.load();
     if (!/^(?:tests|resources|client|backend|docs|image:[a-z0-9_-]+|nuget:[A-Za-z0-9_.-]+|docker:[A-Za-z0-9.:/_-]+)$/.test(key)) throw Error('Invalid release stage');
-    if (key === 'resources' && (state.controlRecovery || state.nugetResumeRecovery)) throw Error('Resource writeback cannot reseal an existing control recovery binding');
+    if (key === 'resources' && (state.controlRecovery || state.nugetResumeRecovery) && !this.deferredResourcesAllowed(state)) throw Error('Resource writeback cannot reseal an existing control recovery binding');
     if (!state.candidate || this.checked(state, state.candidate.file).sha256 !== state.candidate.sha256) throw Error('Frozen candidate receipt changed');
     const stage = {completedAt: new Date().toISOString(), files: files.map(file => this.checked(state, file))};
     if (key === 'resources') verifyResourcePublication(state, files);
