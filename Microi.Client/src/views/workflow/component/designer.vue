@@ -3,9 +3,9 @@
         <el-form inline @submit.prevent class="keyword-search">
             <el-form-item>
                 <!-- <span style="margin-right:20px;font-weight: bold;color: #666;}">设计 - {{ FlowDesignModel.FlowName }}</span> -->
-                <el-button :loading="BtnLoading" type="primary" :icon="Document" @click="SaveWF()">保存流程</el-button>
+                <el-button :loading="BtnLoading" :disabled="DeleteLoading || DeletionNeedsReload" type="primary" :icon="Document" @click="SaveWF()">保存流程</el-button>
                 <template v-if="CurrentNodeOrLine.Type">
-                    <el-button type="danger" :icon="Delete" @click="DelCurrentNodeOrLine">
+                    <el-button type="danger" :loading="DeleteLoading" :disabled="DeletionNeedsReload" :icon="Delete" @click="DelCurrentNodeOrLine">
                         {{ "删除当前" + (CurrentNodeOrLine.Type == "Node" ? "节点" : "条件") }}
                     </el-button>
                 </template>
@@ -13,6 +13,9 @@
                 <el-button :icon="ZoomOut" @click="zoomSub"></el-button>
             </el-form-item>
         </el-form>
+        <el-alert v-if="DeletionNeedsReload" type="warning" :closable="false" show-icon title="删除结果需要刷新确认，请刷新流程后再保存或继续删除。">
+            <el-button link type="primary" @click="$router.go(0)">刷新流程</el-button>
+        </el-alert>
         <div style="display: flex; height: calc(100% - 47px)">
             <div class="itdos-wf-design-node">
                 <node-menu @addNode="addNode" ref="nodeMenu"></node-menu>
@@ -164,6 +167,8 @@ export default {
         return {
             divForm_diy_node_designer: true,
             BtnLoading: false,
+            DeleteLoading: false,
+            DeletionNeedsReload: false,
             NodeOrLineType: "",
             ShowDiyFlowForm: false,
             DiyTableRowId_Flow: "",
@@ -540,6 +545,8 @@ export default {
 
                 // 连线
                 self.jsPlumb.bind("beforeDrop", (evt, param2) => {
+                    // 删除已确定的关联线清单期间不接受新连线，避免新条件指向即将删除的节点。
+                    if (self.DeleteLoading || self.DeletionNeedsReload) return false;
                     let from = evt.sourceId;
                     let to = evt.targetId;
                     if (from === to) {
@@ -654,88 +661,89 @@ export default {
             });
         },
         // 删除激活的元素
-        DelCurrentNodeOrLine() {
-            var self = this;
-            if (self.CurrentNodeOrLine.Type === "Node") {
-                self.$confirm("确定删除当前节点？与当前节点关联的条件线也会一并删除！", "提示", {
-                    confirmButtonText: "确定",
-                    cancelButtonText: "取消",
-                    type: "warning"
-                })
-                    .then(() => {
-                        self.DiyCommon.Post(
-                            self.DiyApi.DelDiyTableRow,
-                            {
-                                TableName: "WF_Node",
-                                Id: self.CurrentNodeOrLine.NodeId
-                            },
-                            function (result) {
-                                if (self.DiyCommon.Result(result)) {
-                                    //删除到达这个节点的线，以及这个节点出去的线
-                                    var delLineIds = [];
-                                    self.WF_Line_List.forEach((line) => {
-                                        if (line.ToNodeId == self.CurrentNodeOrLine.NodeId || line.FromNodeId == self.CurrentNodeOrLine.NodeId) {
-                                            delLineIds.push(line.Id);
-                                        }
-                                    });
-                                    if (delLineIds.length > 0) {
-                                        self.DiyCommon.Post(
-                                            self.DiyApi.DelDiyTableRow,
-                                            {
-                                                TableName: "WF_Line",
-                                                Ids: delLineIds
-                                            },
-                                            function (result) {
-                                                if (self.DiyCommon.Result(result)) {
-                                                    // self.deleteNode(self.CurrentNodeOrLine.NodeId)
-                                                    /**
-                                                     * 这里需要进行业务判断，是否可以删除
-                                                     */
-                                                    self.WF_Node_List = self.WF_Node_List.filter(function (node) {
-                                                        if (node.Id === self.CurrentNodeOrLine.NodeId) {
-                                                            // 伪删除，将节点隐藏，否则会导致位置错位
-                                                            // node.show = false
-                                                            return false;
-                                                        }
-                                                        return true;
-                                                    });
-                                                    self.$nextTick(function () {
-                                                        self.jsPlumb.removeAllEndpoints(self.CurrentNodeOrLine.NodeId);
-                                                    });
-                                                }
-                                            }
-                                        );
-                                    }
-                                }
-                            }
-                        );
-                    })
-                    .catch(() => {});
-            } else if (self.CurrentNodeOrLine.Type === "Line") {
-                self.$confirm("确定删除当前条件?", "提示", {
-                    confirmButtonText: "确定",
-                    cancelButtonText: "取消",
-                    type: "warning"
-                })
-                    .then(() => {
-                        self.DiyCommon.Post(
-                            self.DiyApi.DelDiyTableRow,
-                            {
-                                TableName: "WF_Line",
-                                Id: self.CurrentNodeOrLine.LineId
-                            },
-                            function (result) {
-                                if (self.DiyCommon.Result(result)) {
-                                    var conn = self.jsPlumb.getConnections({
-                                        source: self.CurrentNodeOrLine.sourceId,
-                                        target: self.CurrentNodeOrLine.targetId
-                                    })[0];
-                                    self.jsPlumb.deleteConnection(conn);
-                                }
-                            }
-                        );
-                    })
-                    .catch(() => {});
+        async DelCurrentNodeOrLine() {
+            const self = this;
+            if (self.DeleteLoading || self.DeletionNeedsReload) return false;
+            // 确认框及请求期间可切选，删除始终绑定点击时的目标，不能再次读取活动节点。
+            const target = { ...self.CurrentNodeOrLine };
+            if (target.Type !== "Node" && target.Type !== "Line") return false;
+            const targetId = target.Type === "Node" ? target.NodeId : target.LineId;
+            if (!targetId) return false;
+            const flowId = self.DiyTableRowId_Flow;
+            const apiBase = self.DiyCommon.GetApiBase();
+            const osClient = self.DiyCommon.GetOsClient();
+            const sameContext = () => self.DiyTableRowId_Flow === flowId && self.DiyCommon.GetApiBase() === apiBase && self.DiyCommon.GetOsClient() === osClient;
+            let confirmed = false;
+            let requestStarted = false;
+            let nodeDeleted = false;
+            self.DeleteLoading = true;
+            try {
+                await self.$confirm(target.Type === "Node" ? "确定删除当前节点？与当前节点关联的条件线也会一并删除！" : "确定删除当前条件？", "提示", {
+                    confirmButtonText: "确定", cancelButtonText: "取消", type: "warning"
+                });
+                confirmed = true;
+                if (!sameContext()) return false;
+                const relatedLineIds = target.Type === "Node"
+                    ? self.WF_Line_List.filter(line => line.ToNodeId === targetId || line.FromNodeId === targetId).map(line => line.Id)
+                    : [];
+                const selectedLine = self.WF_Line_List.find(line => line.Id === target.LineId);
+                target.sourceId = target.sourceId || selectedLine?.FromNodeId;
+                target.targetId = target.targetId || selectedLine?.ToNodeId;
+                requestStarted = true;
+                const result = await self.DiyCommon.PostAsync(self.DiyApi.DelDiyTableRow, {
+                    TableName: target.Type === "Node" ? "WF_Node" : "WF_Line", Id: targetId
+                });
+                if (!sameContext() || !self.DiyCommon.Result(result)) return false;
+                nodeDeleted = target.Type === "Node";
+                // 无关联线也必须移除节点；服务端已删除后立即清理画布及待保存数组，避免二次删除/带回旧数据。
+                self.ApplyDeletedWorkflowElement(target, relatedLineIds);
+                if (nodeDeleted && relatedLineIds.length > 0) {
+                    const lineResult = await self.DiyCommon.PostAsync(self.DiyApi.DelDiyTableRow, { TableName: "WF_Line", Ids: relatedLineIds });
+                    if (!sameContext()) return false;
+                    if (!self.DiyCommon.Result(lineResult)) {
+                        // 两次旧 CRUD 请求不是事务；已删节点不能假装回滚，更不能让下一次点击盲重删节点。
+                        self.DeletionNeedsReload = true;
+                        self.DiyCommon.Tips("节点已删除，但关联条件清理失败。请刷新流程后检查并重试。", false);
+                        return false;
+                    }
+                }
+                self.DiyCommon.Tips(target.Type === "Node" ? "节点删除成功！" : "条件删除成功！");
+                return true;
+            } catch (error) {
+                if (!sameContext()) return false;
+                if (!confirmed && (error === "cancel" || error === "close")) return false;
+                if (requestStarted) {
+                    // 网络异常只说明结果未知，先刷新读回，不能提示用户直接重发删除。
+                    self.DeletionNeedsReload = true;
+                    self.DiyCommon.Tips(nodeDeleted ? "节点已删除，但关联条件清理结果未确认。请刷新流程后检查。" : "删除结果未确认，请刷新流程后检查。", false);
+                } else {
+                    self.DiyCommon.Tips("删除确认失败，请重试。", false);
+                }
+                return false;
+            } finally {
+                self.DeleteLoading = false;
+            }
+        },
+        ApplyDeletedWorkflowElement(target, relatedLineIds) {
+            if (target.Type === "Node") {
+                this.WF_Node_List = this.WF_Node_List.filter(node => node.Id !== target.NodeId);
+                this.WF_Line_List = this.WF_Line_List.filter(line => line.FromNodeId !== target.NodeId && line.ToNodeId !== target.NodeId);
+                this.$nextTick(() => this.jsPlumb.removeAllEndpoints(target.NodeId));
+            } else {
+                this.WF_Line_List = this.WF_Line_List.filter(line => line.Id !== target.LineId);
+                const connection = this.jsPlumb.getConnections({ source: target.sourceId, target: target.targetId })[0];
+                if (connection) this.jsPlumb.deleteConnection(connection);
+            }
+            const current = this.CurrentNodeOrLine;
+            const currentWasDeleted = current.Type === "Node" && target.Type === "Node" && current.NodeId === target.NodeId
+                || current.Type === "Line" && (current.LineId === target.LineId || relatedLineIds.includes(current.LineId));
+            if (currentWasDeleted) {
+                this.CurrentNodeOrLine = { Type: undefined, NodeId: undefined, LineId: undefined, sourceId: undefined, targetId: undefined };
+                this.DefaultValues_Node = {};
+                this.DefaultValues_Line = {};
+                this.DiyTableRowId_Node = "";
+                this.DiyTableRowId_Line = "";
+                this.NodeOrLineType = "Flow";
             }
         },
         // 删除线
@@ -784,6 +792,7 @@ export default {
          */
         addNode(evt, nodeMenu, mousePosition) {
             var self = this;
+            if (self.DeleteLoading || self.DeletionNeedsReload) return false;
             var screenX = evt.originalEvent.clientX,
                 screenY = evt.originalEvent.clientY;
             let itdos_flowchart = this.$refs.itdos_flowchart;
@@ -916,6 +925,10 @@ export default {
         },
         SaveWF() {
             var self = this;
+            if (self.DeleteLoading || self.DeletionNeedsReload) {
+                self.DiyCommon.Tips("请先等待删除完成或刷新流程后再保存。", false);
+                return;
+            }
             self.BtnLoading = true;
 
             //先保存WF_FlowDesign

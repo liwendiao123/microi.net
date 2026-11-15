@@ -83,8 +83,6 @@
 </template>
 
 <script>
-import qs from "qs";
-import { DiyCommon } from "@/utils/diy.common";
 export default {
     name: "node_col_config",
     data() {
@@ -113,23 +111,16 @@ export default {
     methods: {
         getFieldList() {
             var self = this;
-            this.$axios
-                .post(
-                    this.https + "/api/FormEngine/GetDiyField",
-                    qs.stringify({
-                        TableId: this.DataAppend.TableId
-                    }),
-                    {
-                        headers: {
-                            authorization: "Bearer " + DiyCommon.getToken(),
-                            "content-type": "application/x-www-form-urlencoded",
-                            did: this.newGuid()
-                        }
-                    }
-                )
-                .then(function (response) {
-                    if (response.data.Code == 1) {
-                        self.tableData = response.data.Data.map((item) => {
+            const tableId = this.DataAppend?.TableId;
+            const apiBase = this.DiyCommon?.GetApiBase?.();
+            const osClient = this.DiyCommon?.GetOsClient?.();
+            // DataAppend watcher 可早于 mounted；统一 SDK 已绑定运行端点、租户与续签，不能向前端 origin 猜发请求。
+            if (!tableId || !apiBase || !osClient) return Promise.resolve();
+            return this.DiyCommon.PostAsync(this.DiyApi.GetDiyField, { TableId: tableId })
+                .then(function (result) {
+                    if (self.DataAppend?.TableId !== tableId || self.DiyCommon.GetApiBase() !== apiBase || self.DiyCommon.GetOsClient() !== osClient) return;
+                    if (self.DiyCommon.Result(result)) {
+                        self.tableData = result.Data.map((item) => {
                             return {
                                 Id: item.Id,
                                 Name: item.Name,
@@ -169,8 +160,8 @@ export default {
                         }
                     }
                 })
-                .catch(function (error) {
-                    console.log(error);
+                .catch(function () {
+                    self.DiyCommon.Tips("节点字段配置读取失败，请重试。", false);
                 });
         },
         newGuid() {
@@ -305,13 +296,7 @@ export default {
         },
         // 获取系统地址
         getDiyApiBase() {
-            if (localStorage.getItem("Microi.ApiBase")) {
-                this.https = localStorage.getItem("Microi.ApiBase");
-            } else if (this.DiyCommon && this.DiyCommon.GetApiBase) {
-                this.https = this.DiyCommon.GetApiBase();
-            } else {
-                this.https = window.location.origin || "";
-            }
+            this.https = this.DiyCommon?.GetApiBase?.() || "";
         }
     },
     mounted() {
