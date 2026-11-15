@@ -14,6 +14,10 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 - 管理页复用现有 `platform-search-engine` 的 `Status`，后端要求当前租户 `Level >= 9999` 管理身份，只输出脱敏 `StorageProvider/ConsoleUrls.MinIO`。其中 `Configured/Reachable` 表示搜索服务探测，不证明 MinIO 连通性、桶策略或文件完整性；存储验收仍需实际授权对象的写入、公私权限、原始字节与哈希回读。
 - 未配置地址、OSS/S3 提供商或无权限要如实显示。控制台自行登录，不传吾码 Token、AccessKey/SecretKey，不添加代理或安装新面板。支持新窗口与按需 iframe，嵌入被 CSP/X-Frame-Options/跨站会话阻止时使用独立窗口，不放宽安全响应头。
 
+## 普通上传的唯一对象名
+
+普通上传的对象名由后端每次分配强唯一 ULID。`FileNameGuid=1` 使用纯 ULID 基名；其它值保留清洗后的原名前缀并追加 ULID。扩展名、当前租户/月目录、私有桶和裁剪原图 `_origin` 关系不变。调用方必须使用上传回执的 `Path`，不得按原文件名或时间戳自行拼接路径；展示名称可另存业务字段。唯一对象名防止同秒或并发上传互相覆盖，不等同于跨请求幂等或存储原子条件写。结果未知仍先按原业务请求回读，禁止盲重传。此修改不自动修复或覆盖历史对象。
+
 ## OSS / CDN 费用与 NAS 分流入口
 
 用户要求降低 OSS/CDN 流量费用、把高下载模型/JS/图片/视频转到 NAS，或询问

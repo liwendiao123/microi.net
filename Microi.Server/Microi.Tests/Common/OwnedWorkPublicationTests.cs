@@ -61,6 +61,54 @@ public class OwnedWorkPublicationTests
         request["PublicationId"] = "publication-123456"; Assert.Throws<InvalidOperationException>(() => OwnedWorkPublicationBackgroundTaskService.ValidateRequest("Inspect", request));
         request = Reference(); request["FileIndex"] = "0"; Assert.Throws<InvalidOperationException>(() => OwnedWorkPublicationBackgroundTaskService.ValidateRequest("Inspect", request));
     }
+    [Theory]
+    [InlineData("0", true)][InlineData("1", true)][InlineData("99", true)][InlineData("-0", true)]
+    [InlineData("-1", false)][InlineData("100", false)][InlineData("0.5", false)][InlineData("'0'", false)]
+    [InlineData("null", false)][InlineData("true", false)][InlineData("NaN", false)][InlineData("Infinity", false)]
+    [InlineData("-Infinity", false)][InlineData("1e100", false)][InlineData("[]", false)][InlineData("{}", false)]
+    [InlineData("undefined", false)][InlineData("9007199254740992", false)][InlineData("Number.MIN_VALUE", false)]
+    public void ActualJintNumericContextUsesOnlyBoundedWholeFileIndex(string expression, bool expected)
+    {
+        using var engine = new Jint.Engine();
+        JObject captured = null;
+        engine.SetValue("inspect", new Func<object, bool>(value =>
+        {
+            captured = JObject.FromObject(value);
+            try { OwnedWorkPublicationBackgroundTaskService.ValidateRequest("Inspect", captured); return true; }
+            catch (InvalidOperationException) { return false; }
+        }));
+        Assert.Equal(expected, (bool)engine.Evaluate("inspect({Source:'Export',RecordId:'record-123456',FileIndex:" + expression + "})").ToObject());
+        if (expected) Assert.Equal(JTokenType.Integer, captured["FileIndex"].Type);
+    }
+    [Theory][InlineData("Inspect")][InlineData("Publish")][InlineData("Withdraw")]
+    public void ContextNumberNormalizationCannotAddRevisionOrOtherFields(string action)
+    {
+        var request = action == "Inspect" ? Reference() : new JObject { ["PublicationId"] = "publication-123456" };
+        request["ExpectedRevision"] = 1.0;
+        Assert.Throws<InvalidOperationException>(() => OwnedWorkPublicationBackgroundTaskService.ValidateRequest(action, request));
+        request.Remove("ExpectedRevision"); request["OwnerId"] = "foreign-owner";
+        Assert.Throws<InvalidOperationException>(() => OwnedWorkPublicationBackgroundTaskService.ValidateRequest(action, request));
+    }
+    [Fact] public void DecimalFractionsCannotRoundIntoAllowedDoubleIndices()
+    {
+        foreach (var value in new[] { 99.000000000000000000001m, 0.000000000000000000001m, 1.000000000000000000001m, 1.0m })
+        {
+            var request = Reference(); request["FileIndex"] = value;
+            Assert.Throws<InvalidOperationException>(() => OwnedWorkPublicationBackgroundTaskService.ValidateRequest("Inspect", request));
+        }
+    }
+    [Fact] public void ExistingIntegerContextAndPublicationOnlyRequestsStayUnchanged()
+    {
+        var reference = Reference(); var original = reference.DeepClone();
+        OwnedWorkPublicationBackgroundTaskService.ValidateRequest("Inspect", reference);
+        Assert.True(JToken.DeepEquals(original, reference));
+        foreach (var action in new[] { "Inspect", "Publish", "Withdraw" })
+        {
+            var request = new JObject { ["PublicationId"] = "publication-123456" }; var before = request.DeepClone();
+            OwnedWorkPublicationBackgroundTaskService.ValidateRequest(action, request);
+            Assert.True(JToken.DeepEquals(before, request));
+        }
+    }
     [Fact] public void StableIdentitySeparatesTenantOwnerRevisionAndOperation()
     {
         string Key(string tenant, string owner, long revision, string operation) => OwnedWorkPublicationBackgroundTaskService.Key(tenant, owner, "publication-123456", revision, operation);

@@ -256,42 +256,10 @@ namespace Microi.net
             foreach (var file in files)
             {
                 #region 完整路径处理，包括压缩前后的路径，且判断是否已存在此文件名称
-                //这里不转小写是为了保持上传后的文件名不变。 Guid.NewGuid().ToString().ToLower();
-                var realFileName = ReplaceDbCode(Path.GetFileNameWithoutExtension(file.Key));
-                if (clientModel.OsClientModel["FileNameGuid"].Val<int>() == 1)
-                {
-                    realFileName = Ulid.NewUlid().ToString();
-                }
+                // 每次新上传在存储层分配独立对象名；HEAD 后按原名/秒时间戳 PUT 不能防同秒和多节点覆盖。
+                // 原名模式仍保留清洗后的原名前缀；Guid 模式仅保留唯一标识。租户目录、扩展名和私有策略不变。
+                var realFileName = CreateUploadObjectName(file.Key, clientModel.OsClientModel["FileNameGuid"].Val<int>() == 1);
                 var fileSuffix = Path.GetExtension(file.Key).ToLower();
-                //判断文件是否存在。注意，当Limit为false时，也要判断为true时是否存在，因为原图要在私有oss存1次，原图不存公有。
-                var objectExist = false;
-                var objectExistResult = await _iMicroiHDFS.ObjectExist(new HDFSParam()
-                {
-                    ClientModel = clientModel,
-                    NetworkIsInternet = uploadNetworkPreference,
-                    Limit = param.Limit,
-                    FileFullPath = (fielPah + "/" + realFileName + fileSuffix).DosTrimStart('/')
-                });
-                if (objectExistResult.Code != 1)
-                {
-                    // OBJECT_EXISTENCE_PROBE_WRITE_FALLBACK_V1：这里的 ObjectExist
-                    // 只用于避免同名覆盖，不是上传前的业务权限证明。部分最小权限
-                    // OSS/MinIO 凭证允许 PutObject、但不允许 HEAD/GetObject。探测失败
-                    // 时改用不可预测 ULID 文件名继续真实 PUT；若写权限或配置也有问题，
-                    // PutObject 会返回带桶、对象范围和解决方案的最终错误。
-                    realFileName += "-" + Ulid.NewUlid().ToString();
-                    objectExist = false;
-                }
-                else
-                {
-                    objectExist = objectExistResult.Data;
-                }
-
-                //加一个时间戳，访问同样文件名被覆盖 +"_" + new DateTimeOffset(DateTime.UtcNow).ToUnixTimeSeconds()
-                if (objectExist)
-                {
-                    realFileName += "-" + new DateTimeOffset(DateTime.UtcNow).ToUnixTimeSeconds();
-                }
                 //定义压缩后或不压缩的图片路径
                 var resultPath = fielPah + "/" + realFileName + fileSuffix;
 
@@ -1119,6 +1087,16 @@ namespace Microi.net
                 FileFullPath = param.FilePathName,
                 DestPath = param.Path
             });
+        }
+
+        /// <summary>
+        /// 为普通上传分配强唯一对象基名，原图与派生文件共享本次基名。
+        /// 不以存在性探测建立覆盖许可；未知 PUT 不在本方法内重传。
+        /// </summary>
+        internal static string CreateUploadObjectName(string fileName, bool guidName)
+        {
+            var unique = Ulid.NewUlid().ToString();
+            return guidName ? unique : ReplaceDbCode(Path.GetFileNameWithoutExtension(fileName)) + "-" + unique;
         }
 
         private static string ReplaceDbCode(string fileName)

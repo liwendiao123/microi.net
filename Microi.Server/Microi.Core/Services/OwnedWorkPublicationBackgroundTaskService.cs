@@ -25,6 +25,13 @@ namespace Microi.net
         public static void ValidateRequest(string action, JObject request)
         {
             var context = action == "Inspect" && request?["PublicationId"] == null;
+            // Jint 的普通 JS 数字经 CLR 对象进入 JObject 时是 Float；仅规范化本协议允许的有限整数索引。
+            // 字符串、小数、非有限数及越界值仍留给原严格校验拒绝，不扩展其它动作或可信字段。
+            if (context && request?["FileIndex"] is JValue indexValue && indexValue.Type == JTokenType.Float && indexValue.Value is double index)
+            {
+                if (!double.IsNaN(index) && !double.IsInfinity(index) && index >= 0 && index <= 99 && Math.Truncate(index) == index)
+                    request["FileIndex"] = (long)index;
+            }
             var keys = context ? new[] { "Source", "RecordId", "FileIndex" } : new[] { "PublicationId" };
             if (!new[] { "Inspect", "Publish", "Withdraw" }.Contains(action) || request == null
                 || request.Properties().Count() != keys.Length || request.Properties().Any(p => !keys.Contains(p.Name))
