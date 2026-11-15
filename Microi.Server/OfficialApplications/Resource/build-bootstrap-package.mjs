@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {platformPackageDirectories} from './platform-package-directories.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 // 发行包保留完整功能；仅此显式清单可进入启动恢复面，不能随平台包新增功能自动膨胀。
@@ -110,9 +111,16 @@ export function projectBootstrapField(field) {
   return result;
 }
 
-export function buildBootstrapPackage() {
+export function buildBootstrapPackage(resourceDirectory = directory) {
   const names = ['form-engine', 'module-engine', 'sys_user', 'sys-config', 'saas-engine', 'store'];
-  const packages = names.map(name => JSON.parse(fs.readFileSync(path.join(directory, `app.microi.${name}.json`))));
+  // 隔离候选只覆写本轮已核验的 SaaS/商城包；其它登录必需责任包仍读取原事实源。
+  const packages = names.map(name => {
+    const candidate = path.join(resourceDirectory, `app.microi.${name}.json`);
+    const requiredCandidate = ['saas-engine', 'store'].includes(name);
+    const filename = resourceDirectory === directory || requiredCandidate || fs.existsSync(candidate)
+      ? candidate : path.join(directory, `app.microi.${name}.json`);
+    return JSON.parse(fs.readFileSync(filename));
+  });
   const store = packages.at(-1);
   const tables = new Map(), engines = new Map(), fields = new Map(), columns = new Map(), ddl = new Map(), tableDdlCandidates = new Map();
   const policies = {};
@@ -209,15 +217,20 @@ export function buildBootstrapPackage() {
   return pkg;
 }
 
-export function bootstrapOutputs() {
+export function bootstrapOutputs(resourceDirectory = directory) {
   return new Map([
-    ['app.microi.bootstrap.json', `${JSON.stringify(buildBootstrapPackage(), null, 2)}\n`],
+    ['app.microi.bootstrap.json', `${JSON.stringify(buildBootstrapPackage(resourceDirectory), null, 2)}\n`],
     ['import-package.js', fs.readFileSync(path.join(directory, 'import-package.js'), 'utf8')]
   ]);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const target = path.resolve(directory, '../../Microi.Upgrade/Resource');
-  for (const [name, content] of bootstrapOutputs()) {
+  const args = process.argv.slice(2);
+  const directories = platformPackageDirectories(directory, args);
+  const input = directories.inputDirectory;
+  const target = args.some(value => value.startsWith('--output-dir='))
+    ? directories.outputDirectory : directories.bootstrapOutputDirectory;
+  if (!process.argv.includes('--check')) fs.mkdirSync(target, {recursive:true});
+  for (const [name, content] of bootstrapOutputs(input)) {
     const filename = path.join(target, name);
     if (process.argv.includes('--check')) {
       if (!fs.existsSync(filename) || fs.readFileSync(filename, 'utf8') !== content) throw Error(`启动资源漂移，请先重新生成：${name}`);

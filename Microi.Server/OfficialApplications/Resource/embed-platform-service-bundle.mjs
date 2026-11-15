@@ -2,20 +2,24 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensurePlatformServiceRuntimeFields } from './platform-service-runtime-fields.mjs';
 import { buildPlatformServiceRouteSnapshots } from './platform-service-route-snapshot.mjs';
 import { isPlatformServiceSourceControlFile } from './platform-service-source-control.mjs';
+import { platformPackageDirectories } from './platform-package-directories.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
+const packageDirectories = platformPackageDirectories(scriptDirectory, process.argv.slice(2));
 const repositoryRoot = resolve(scriptDirectory, '../../../');
-const packagePath = resolve(scriptDirectory, 'app.microi.saas-engine.json');
-const storePackagePath = resolve(scriptDirectory, 'app.microi.store.json');
-const messagePackagePath = resolve(scriptDirectory, 'app.microi.message-notification.json');
-const observabilityPackagePath = resolve(scriptDirectory, 'app.microi.sys-log.json');
+const packagePath = resolve(packageDirectories.readDirectory, 'app.microi.saas-engine.json');
+const storePackagePath = resolve(packageDirectories.readDirectory, 'app.microi.store.json');
+const messagePackagePath = resolve(packageDirectories.readDirectory, 'app.microi.message-notification.json');
+const observabilityPackagePath = resolve(packageDirectories.readDirectory, 'app.microi.sys-log.json');
 const observabilitySourcePath = resolve(scriptDirectory, 'system-observability-package-source.json');
+const outputPackagePath = name => resolve(packageDirectories.outputDirectory, name);
+const projectionArguments = [`--input-dir=${packageDirectories.outputDirectory}`, `--output-dir=${packageDirectories.outputDirectory}`];
 const releaseContractPath = resolve(scriptDirectory, 'platform-service-release.json');
 const releaseContract = JSON.parse(await readFile(releaseContractPath, 'utf8'));
 if (releaseContract?.SchemaVersion !== 1 || releaseContract?.AppKey !== 'microi-platform-service') {
@@ -450,7 +454,7 @@ function validateEmbeddedBundle(candidate, label) {
 
 function validateReleaseTargets() {
   const configuredTargets = (releaseContract.PackageTargets || []).map(normalizePath);
-  const actualTargets = [packagePath, storePackagePath, messagePackagePath, observabilityPackagePath].map(path => normalizePath(relative(repositoryRoot, path)));
+  const actualTargets = ['app.microi.saas-engine.json', 'app.microi.store.json', 'app.microi.message-notification.json', 'app.microi.sys-log.json'].map(name => normalizePath(relative(repositoryRoot, resolve(scriptDirectory, name))));
   assertRelease(JSON.stringify(configuredTargets) === JSON.stringify(actualTargets), '发布契约的数据包目标与脚本不一致');
 
   validateEmbeddedBundle(bundle, 'SaaS 引擎包');
@@ -478,8 +482,8 @@ if (verifyOnly) {
   const observabilityBundles = (observabilityPackage.ApplicationBundles || []).filter(item => item?.Application?.AppKey === releaseContract.AppKey);
   assertRelease(observabilityBundles.length === 1, '系统日志/监控必须携带唯一共享运行包');
   validateEmbeddedBundle(observabilityBundles[0], '系统日志/监控');
-  execFileSync(process.execPath, [resolve(scriptDirectory, 'configure-system-observability-package.mjs'), '--verify-only'], { windowsHide: true, stdio: 'pipe' });
-  execFileSync(process.execPath, [resolve(scriptDirectory, 'build-bootstrap-package.mjs'), '--check'], { windowsHide: true, stdio: 'pipe' });
+  execFileSync(process.execPath, [resolve(scriptDirectory, 'configure-system-observability-package.mjs'), '--verify-only', ...projectionArguments], { windowsHide: true, stdio: 'pipe' });
+  execFileSync(process.execPath, [resolve(scriptDirectory, 'build-bootstrap-package.mjs'), '--check', `--input-dir=${packageDirectories.outputDirectory}`, `--output-dir=${packageDirectories.bootstrapOutputDirectory}`], { windowsHide: true, stdio: 'pipe' });
   process.stdout.write(JSON.stringify({
     verified: true,
     releaseContractPath,
@@ -690,9 +694,10 @@ if (previousObservabilityBundle?.VersionNo !== version || previousObservabilityB
   observabilityPackageModel.PackageInfo.ChangeHistory = `${localTime.slice(0,10)} ${nextVersion} ${content}\n${observabilityPackageModel.PackageInfo.ChangeHistory || ''}`;
 }
 validateReleaseTargets();
-await writeFile(packagePath, `${JSON.stringify(packageModel, null, 2)}\n`, 'utf8');
-await writeFile(storePackagePath, `${JSON.stringify(storePackageModel, null, 2)}\n`, 'utf8');
-await writeFile(messagePackagePath, `${JSON.stringify(messagePackageModel, null, 2)}\n`, 'utf8');
+await mkdir(packageDirectories.outputDirectory, { recursive: true });
+await writeFile(outputPackagePath('app.microi.saas-engine.json'), `${JSON.stringify(packageModel, null, 2)}\n`, 'utf8');
+await writeFile(outputPackagePath('app.microi.store.json'), `${JSON.stringify(storePackageModel, null, 2)}\n`, 'utf8');
+await writeFile(outputPackagePath('app.microi.message-notification.json'), `${JSON.stringify(messagePackageModel, null, 2)}\n`, 'utf8');
 // 日志包的表、字段由官方母版事实源生成，只推进发布元数据；共享运行时由生成器读取刚写入的 SaaS 包。
 const observabilitySource = JSON.parse(await readFile(observabilitySourcePath, 'utf8'));
 for (const key of ['Version', 'ChangeLog', 'ChangeHistory', 'ChangeLogs']) {
@@ -700,9 +705,9 @@ for (const key of ['Version', 'ChangeLog', 'ChangeHistory', 'ChangeLogs']) {
     observabilitySource.PackageInfo[key] = deepClone(observabilityPackageModel.PackageInfo[key]);
   }
 }
-await writeFile(observabilitySourcePath, `${JSON.stringify(observabilitySource, null, 2)}\n`, 'utf8');
-execFileSync(process.execPath, [resolve(scriptDirectory, 'configure-system-observability-package.mjs'), '--refresh-candidate'], { windowsHide: true, stdio: 'pipe' });
-execFileSync(process.execPath, [resolve(scriptDirectory, 'build-bootstrap-package.mjs')], { windowsHide: true, stdio: 'pipe' });
+await writeFile(outputPackagePath('system-observability-package-source.json'), `${JSON.stringify(observabilitySource, null, 2)}\n`, 'utf8');
+execFileSync(process.execPath, [resolve(scriptDirectory, 'configure-system-observability-package.mjs'), '--refresh-candidate', ...projectionArguments], { windowsHide: true, stdio: 'pipe' });
+execFileSync(process.execPath, [resolve(scriptDirectory, 'build-bootstrap-package.mjs'), `--input-dir=${packageDirectories.outputDirectory}`, `--output-dir=${packageDirectories.bootstrapOutputDirectory}`], { windowsHide: true, stdio: 'pipe' });
 process.stdout.write(JSON.stringify({
   releaseContractPath,
   applicationRoot,

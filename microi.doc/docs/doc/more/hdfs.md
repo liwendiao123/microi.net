@@ -16,6 +16,16 @@
 
 ---
 
+## 系统引擎对象存储管理
+
+「系统引擎 → 对象存储管理」（`/mic-object-storage`）显示当前租户的存储提供商，并提供文件柜与可选的 MinIO Console 入口。业务文件仍通过吾码文件柜及既有 HDFS 权限管理；MinIO Console 面向存储管理员管理桶和存储服务，使用控制台自己的登录与权限，不自动共享吾码登录。
+
+在「SaaS 引擎 → 后端运行配置」填写 `MinIOConsoleUrl`（MinIO控制台地址）。只填写浏览器可访问的控制台 HTTPS 地址，本机回环可用 HTTP；地址不得包含用户名、密码、查询参数或片段。该地址与后端 MinIO Endpoint、文件/CDN 地址独立，不自动拼接 `9001`，不创建或切换存储提供商，不向浏览器下发 AccessKey/SecretKey。
+
+管理页仅向当前租户的平台管理员（`Level >= 9999`）开放，底层复用接口引擎 `platform-search-engine` 的只读 `Status` 动作返回脱敏的 `StorageProvider` 和 `ConsoleUrls.MinIO`。此动作的 `Configured/Reachable` 指搜索服务探测，不能作为 MinIO 健康或桶权限证明；对象存储是否可用仍按真实文件上传、私有权限及字节回读验收。未配置控制台、当前采用 OSS/S3 或无权限时，保留真实状态，不显示伪造的连接成功。
+
+入口支持独立窗口与按需嵌入。控制台禁止 iframe、跨站会话受限或未登录时使用独立窗口，不修改安全响应头或把凭据附在地址上。菜单及配置字段由 SaaS 引擎应用交付，页面来自内置 `microi-platform-service`；已有 MCP 管理工具继续适用，无需新增控制台代理接口。
+
 ## MCP 本机大文件与备用存储
 
 支持 `PrivateFileUpload/1` 的后端提供普通文件分片入口。先用 MCP

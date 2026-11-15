@@ -60,6 +60,11 @@ var result = await search.GetSearchResponse(new MicroiSearchEngineParam
 
 ## MCP/交付流程
 
+- 系统引擎的集中管理入口为 `/mic-search-engine`，微服务路由为 `/search-engine-management`，归属内置 `microi-platform-service`；菜单与控制台地址字段归属 SaaS 引擎包。保留表单引擎的单表同步入口，后端搜索管理 DLL、官方应用与运行产物必须配套交付。
+- 通过现有 `platform-search-engine` 接口引擎调用 `Action: "Status"`、`Action: "DescribeIndex", TableId: "当前租户真实表Id"`。MCP 使用已有 `microi_run_engine`，不新增原生 HTTP/SQL 管理旁路。管理动作要求当前租户平台管理员（`Level >= 9999`），后端重新验证身份；不能依赖前端显隐，也不能传入连接、凭据、任意索引或原始 DSL。
+- `Status` 必须返回 `MicroiSearchManagement/1` 协议及真实 `Configured/Reachable/Reason`。`DescribeIndex` 的 `Exists/DocumentCount` 在失败时保持未知；索引不存在为 `Exists=false, DocumentCount=0`，不能把不可达伪装为空索引。只读探测有超时上限和零重试，不能每次刷新触发全量扫描。
+- `AsyncIndex`、`AsyncTableDataToIndex` 为明确确认后的写动作。超时不代表取消后端操作，先只读检查索引再决定是否重试，不自动重发结果未知的同步。
+- 原生控制台由 SaaS 引擎「后端运行配置」的 `SearchEngineConsoleUrl` 显式配置；允许已部署 Kibana/其它控制台，不将 ES API 当 Web 管理面板，也不自动安装容器或猜内部地址。浏览器入口只允许 HTTPS（本机回环可用 HTTP），拒绝凭据、Query、Fragment；不传吾码 Token，不代理控制台秘密。iframe 受安全策略阻挡时使用新窗口，不能关闭 CSP/X-Frame-Options。
 - 先用 `microi_get_db_schema` 和菜单元数据确认字段与权限。
 - 搜索配置写入后回读实际索引名、字段映射和租户连接。
 - 用管理员、普通有权限用户、无权限用户和另一个租户验收。
@@ -73,3 +78,4 @@ var result = await search.GetSearchResponse(new MicroiSearchEngineParam
 - [ ] 数据库与索引可对账、可重建
 - [ ] outbox 重试幂等，无永久漏同步
 - [ ] 密钥和敏感字段不进入前端/日志/索引
+- [ ] 管理菜单、未配置/不可达/索引不存在及普通用户拒绝均真实展示，原生控制台独立鉴权

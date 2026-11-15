@@ -7,6 +7,13 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 
 # Microi V8 文件上传下载
 
+## 对象存储管理菜单与原生控制台
+
+- 系统引擎入口 `/mic-object-storage` 使用内置 `microi-platform-service` 的 `/object-storage-management` 页面，展示当前租户存储提供商并连接文件柜。业务文件管理和存储服务管理分别使用各自已有权限，不把 MinIO Console 登录当成吾码文件授权。
+- 可选控制台地址来自 SaaS 引擎「后端运行配置」的 `MinIOConsoleUrl`；字段与菜单随 SaaS 应用交付。只允许浏览器可访问的 HTTPS（本机回环可用 HTTP），禁止凭据、查询参数和片段，不从 MinIO Endpoint、文件域名或固定 `9001` 端口猜测，不写租户默认地址、不改变 HDFS Provider。
+- 管理页复用现有 `platform-search-engine` 的 `Status`，后端要求当前租户 `Level >= 9999` 管理身份，只输出脱敏 `StorageProvider/ConsoleUrls.MinIO`。其中 `Configured/Reachable` 表示搜索服务探测，不证明 MinIO 连通性、桶策略或文件完整性；存储验收仍需实际授权对象的写入、公私权限、原始字节与哈希回读。
+- 未配置地址、OSS/S3 提供商或无权限要如实显示。控制台自行登录，不传吾码 Token、AccessKey/SecretKey，不添加代理或安装新面板。支持新窗口与按需 iframe，嵌入被 CSP/X-Frame-Options/跨站会话阻止时使用独立窗口，不放宽安全响应头。
+
 ## OSS / CDN 费用与 NAS 分流入口
 
 用户要求降低 OSS/CDN 流量费用、把高下载模型/JS/图片/视频转到 NAS，或询问

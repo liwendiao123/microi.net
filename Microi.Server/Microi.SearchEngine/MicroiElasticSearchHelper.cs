@@ -12,13 +12,18 @@ using System.Threading.Tasks;
 
 namespace Microi.net
 {
-    public class MicroiElasticSearchHelper : IMicroiSearchEngineHelper, IMicroiSearchManagementRuntime
+    public partial class MicroiElasticSearchHelper : IMicroiSearchEngineHelper, IMicroiSearchManagementRuntime
     {
         public async Task<DosResult> ExecuteAsync(string osClient, string action, Newtonsoft.Json.Linq.JObject request)
         {
             MicroiSearchEngineResult result;
             switch ((action ?? string.Empty).Trim().ToLowerInvariant())
             {
+                // 管理页只读探测复用既有受管原子；调用方不能指定连接、凭据或索引。
+                case "status":
+                    return await GetManagementStatusAsync(osClient).ConfigureAwait(false);
+                case "describeindex":
+                    return await DescribeManagementIndexAsync(osClient, request?["TableId"]?.ToString()).ConfigureAwait(false);
                 case "asyncindex":
                     result = await AsyncIndex(request?["TableId"]?.ToString(), osClient).ConfigureAwait(false);
                     break;
@@ -132,7 +137,7 @@ namespace Microi.net
             return TenantConfigurationSecurity.NormalizeSearchIndex(tableName, client);
         }
 
-        private ElasticClient GetEsClient(string osClient = null)
+        private ElasticClient GetEsClient(string osClient = null, TimeSpan? managementTimeout = null)
         {
             var osClientName = GetOsClient(osClient);
             var clientModel = OsClient.GetClient(osClientName);
@@ -165,6 +170,9 @@ namespace Microi.net
             //var pool = new SniffingConnectionPool(uris);
             var pool = new StaticConnectionPool(uris);
             var settings = new ConnectionSettings(pool);
+            // 管理探测连客户端首次产品握手也必须有界；业务索引/搜索保持原有连接设置。
+            if (managementTimeout.HasValue)
+                settings.RequestTimeout(managementTimeout.Value).MaximumRetries(0);
 
             var apiKey = ReadConfig(clientModel.OsClientModel, "SearchEngineApiKey");
             var userName = ReadConfig(clientModel.OsClientModel, "SearchEngineUserName", "SearchEngineUsername");

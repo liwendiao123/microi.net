@@ -23,6 +23,10 @@ Windows 中若旧源码编译 `Microi.MongoDB.Driver` 时出现 `MSB3936`，且�
 按原始字节展开为 `obj/mongo-src/00000.cs` 等短路径，保留归档 SHA-256 校验；无需修改
 MongoDB 版本或启用系统长路径。旧 `obj/upstream` 不再参与编译。
 
+Gitee ZIP 下载与 Git 克隆在同一提交下都包含该修复；这类错误的区别通常来自下载版本和
+解压目录的长度，而不是缺少 `.git`。仍在使用旧版（如 8.9.5）ZIP 时，请重新下载最新
+`master` 源码并重新生成；仅重新解压同一个旧 ZIP 不会取得修复。
+
 ---
 
 ### 🛠️ 使用 VS Code 打开解决方案（Mac 推荐）

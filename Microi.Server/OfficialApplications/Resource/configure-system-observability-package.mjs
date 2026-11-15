@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-const dir=import.meta.dirname;
+import {platformPackageDirectories} from './platform-package-directories.mjs';
+const directories=platformPackageDirectories(import.meta.dirname,process.argv.slice(2));
+const dir=directories.inputDirectory;
 // 官方母版元数据与共享运行时分别维护；禁止在监控包中冻结一份旧微服务源码或 dist。
 const model=JSON.parse(await fs.readFile(path.join(dir,'system-observability-package-source.json'),'utf8'));
 const saas=JSON.parse(await fs.readFile(path.join(dir,'app.microi.saas-engine.json'),'utf8'));
@@ -20,7 +22,7 @@ for (const key of ['mci-system-observability-query', 'mci-system-observability-a
 Object.assign(model.PackageInfo,{MenuCount:model.SysMenus.length,TableCount:model.DiyTables.length,
  FieldCount:model.DiyFields.length,DDLCount:model.DDLStatements.length,PhysicalColumnCount:model.PhysicalColumns.length,
  ApiEngineCount:model.SysApiEngines.length,AiApplicationCount:1,DataSetCount:(model.DataSets||[]).length,DataRowCount:0});
-const out=path.join(dir,'app.microi.sys-log.json'),content=JSON.stringify(model,null,2)+'\n';
+const out=path.join(directories.outputDirectory,'app.microi.sys-log.json'),content=JSON.stringify(model,null,2)+'\n';
 if(process.argv.includes('--verify-only'))assert.equal(await fs.readFile(out,'utf8'),content,'系统日志包与官方母版事实源/共享运行时不同，请重新生成并升应用包版本');
 else {
   let previous;try{previous=JSON.parse(await fs.readFile(out,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
