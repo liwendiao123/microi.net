@@ -13,6 +13,7 @@ import PlatformOps from './PlatformOps.vue'
 import PlatformReminders from './PlatformReminders.vue'
 import SaasPromotion from './SaasPromotion.vue'
 import SaasPublicTrial from './SaasPublicTrial.vue'
+import SearchStorageManagement from './SearchStorageManagement.vue'
 import { dispatch, applyHostMaterial, getContext, releaseHostMaterial } from './microi.js'
 import './style.css'
 
@@ -25,7 +26,8 @@ const readRoute = (data = readHostData()) => String(
   data.microRoute || data.MicroRoute || data.routePath || data.RoutePath || data.route ||
   `${window.location.pathname || ''}${window.location.hash || ''}`
 )
-const resolveRootComponent = route => route.includes('saas-trial') ? SaasPublicTrial
+const resolveRootComponent = route => ['search-engine-management', 'object-storage-management'].some(path => route.includes(path)) ? SearchStorageManagement
+  : route.includes('saas-trial') ? SaasPublicTrial
   : route.includes('saas-promotion') ? SaasPromotion
   : route.includes('tenant-database-upgrade')
   ? TenantDatabaseUpgrade

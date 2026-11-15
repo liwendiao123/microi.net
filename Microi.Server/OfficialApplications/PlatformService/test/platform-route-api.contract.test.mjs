@@ -33,6 +33,8 @@ test('platform routes select all source components and preserve their API contra
     '/platform-ops',
     '/platform-reminders',
     '/saas-promotion',
+    '/search-engine-management',
+    '/object-storage-management',
     '/saas-trial'
   ]);
   const observabilityRoute = routes.find(route => route.path === '/system-observability');
@@ -52,7 +54,8 @@ test('platform routes select all source components and preserve their API contra
     'PlatformOps',
     'PlatformReminders',
     'SaasPromotion',
-    'SaasPublicTrial'
+    'SaasPublicTrial',
+    'SearchStorageManagement'
   ]) assert.match(main, new RegExp(`import ${component} from`));
   const publicTrial = routes.find(route => route.path === '/saas-trial');
   assert.equal(publicTrial.RouteMetaJson.Anonymous, true);

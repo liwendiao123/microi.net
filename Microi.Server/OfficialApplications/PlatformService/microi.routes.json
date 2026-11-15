@@ -102,6 +102,22 @@
     "SourceFile": "src/SaasPromotion.vue"
   },
   {
+    "path": "/search-engine-management",
+    "name": "search-engine-management",
+    "title": "搜索引擎管理",
+    "sort": 130,
+    "isHome": false,
+    "SourceFile": "src/SearchStorageManagement.vue"
+  },
+  {
+    "path": "/object-storage-management",
+    "name": "object-storage-management",
+    "title": "对象存储管理",
+    "sort": 140,
+    "isHome": false,
+    "SourceFile": "src/SearchStorageManagement.vue"
+  },
+  {
     "path": "/saas-trial",
     "name": "saas-trial",
     "title": "开通试用",
