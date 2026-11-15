@@ -19,13 +19,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 13:35:43"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.32",
-  "serverMinVersion": "9.0.8",
-  "clientMinVersion": "9.0.9",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "version": "v8.8.25",
+  "serverMinVersion": "9.0.3",
+  "clientMinVersion": "8.5.13",
+  "title": "角色保存的旧MCP授权草稿修复",
+  "changeType": "Fix",
+  "content": "角色读取时清空历史提交草稿，重新读取当前菜单、表直连及MCP授权；避免持久化的旧MCP版本导致反复保存失败。保持真实并发冲突校验、原授权记录和同一窗口的未提交草稿，不清理业务数据。",
+  "releaseTime": "2026-11-12 17:42:00"
 })
 });
 
@@ -57,13 +57,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.31",
+  "version": "v8.8.32",
   "serverMinVersion": "9.0.8",
   "clientMinVersion": "9.0.9",
-  "title": "同步独立框架状态隐藏选项",
-  "changeType": "Fix",
-  "content": "同步框架顶部/侧栏独立隐藏选项元数据，保留租户显隐选择、状态布局及全部影视服务与既有资源；状态Managed引擎仍只归系统设置。新展示需配套9.0.9前端。",
-  "releaseTime": "2026-11-14 00:59:29"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
+  "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

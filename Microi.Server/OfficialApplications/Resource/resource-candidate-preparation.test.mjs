@@ -112,6 +112,13 @@ async function probe(sourcePath, resourceDirectory, scenario) {
     const nativeModule = new SourceTextModule(nativeSource, { context: nativeContext,
       identifier: pathToFileURL(args[0]).href, initializeImportMeta(meta) { meta.url = pathToFileURL(args[0]).href; } });
     const nativeFs = {
+      // 真实生成器只可建立固定恢复目录；内存夹具不创建宿主目录。
+      mkdirSync: (name, options) => {
+        assert.equal(resolve(String(name)), dirname(bootstrapPath), 'Unexpected native bootstrap directory');
+        assert.equal(options?.recursive, true);
+        assert.deepEqual(Object.keys(options), ['recursive']);
+        calls.mkdir.push(resolve(String(name)));
+      },
       existsSync: name => files.has(resolve(String(name))),
       readFileSync: name => {
         const key = resolve(String(name));

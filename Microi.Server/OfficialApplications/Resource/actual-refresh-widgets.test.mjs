@@ -1,4 +1,5 @@
 // 与中央原owner-boundary相同接缝：完整真实函数+真实依赖，无网络/主入口/假成功校验器。
+import {brotliDecompressSync} from 'node:zlib';
 import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';import test from 'node:test';import assert from 'node:assert/strict';
 import {validateOfficialPackageChangeLog,validateOfficialPackageInstallContracts,validateOfficialResourceEngineCandidate,validateReadableOfficialResource,getMessageNotificationContractKeys} from './resource-sync-core.mjs';
 import {validatePaymentMetadataContract} from './configure-payment-channel-metadata-resource.mjs';
@@ -54,6 +55,21 @@ const historical={
 };
 const owner='app.microi.sys-config.json',saas='app.microi.saas-engine.json';
 const serialized=value=>JSON.stringify(value,null,2)+'\n',sha=value=>createHash('sha256').update(value).digest('hex');
+// SaaS v8.8.32 已替换完整平台运行资产。历史回归使用显式固定压缩原件，
+// 不依赖 Git 历史/网络；原始及压缩字节双 SHA，不能从新包删除未知内容伪造旧版。
+function decodeHistoricalSaas(raw){
+ assert(Buffer.isBuffer(raw),'historical fixture compressed bytes required');
+ assert.equal(raw.length,719587,'historical fixture compressed size');
+ assert.equal(sha(raw),'c4637f41c67066aebcb1ca5962c78d2fd7319eb283c2e4f0a14cfbed4da568c7','historical fixture compressed SHA-256');
+ const bytes=brotliDecompressSync(raw,{maxOutputLength:5*1024*1024}),fixture=readStatusHistoryDelta(saas);
+ assert.equal(bytes.length,fixture.sourceSize,'immutable historical input byte size');
+ assert.equal(sha(bytes),fixture.sourceSha256,'immutable historical input full SHA-256');
+ return bytes;
+}
+function historicalInput(name){
+ if(name!==saas)return fs.readFileSync(path.join(here,name));
+ return decodeHistoricalSaas(fs.readFileSync(path.join(here,'fixtures','app.microi.saas-engine.v8.8.31.history.json.br')));
+}
 function historicalPackage(name,current,raw=serialized(current)){
  const fixture=JSON.parse(fs.readFileSync(path.join(here,'fixtures',name.replace('.json','.historical-reverse-delta.json')),'utf8'));
  assert.equal(fixture.schemaVersion,1);assert.equal(fixture.name,name);assert.equal(fixture.targetSha256,historical[name].BeforeSha256);
@@ -93,7 +109,7 @@ function historicalPackage(name,current,raw=serialized(current)){
  }
  assert.equal(sha(serialized(result)),historical[name].BeforeSha256,'exact historical whole-package fixture');return result;
 }
-const load=(d,n)=>{const raw=fs.readFileSync(path.join(here,n),'utf8'),p=JSON.parse(raw);return d==='actual-immutable-bases-20261113-r1'?historicalPackage(n,p,raw):p;},run=(name,p)=>validate(name,JSON.stringify(p)),base=()=>load('complete-packages-r2',owner),engine=p=>p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status'),count=p=>{p.PackageInfo.ApiEngineCount=p.SysApiEngines.length;p.PackageInfo.FieldCount=p.DiyFields.length;p.PackageInfo.PhysicalColumnCount=p.PhysicalColumns.length;};
+const load=(d,n)=>{const old=d==='actual-immutable-bases-20261113-r1',raw=old?historicalInput(n):fs.readFileSync(path.join(here,n),'utf8'),p=JSON.parse(raw);return old?historicalPackage(n,p,raw):p;},run=(name,p)=>validate(name,JSON.stringify(p)),base=()=>load('complete-packages-r2',owner),engine=p=>p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status'),count=p=>{p.PackageInfo.ApiEngineCount=p.SysApiEngines.length;p.PackageInfo.FieldCount=p.DiyFields.length;p.PackageInfo.PhysicalColumnCount=p.PhysicalColumns.length;};
 for(const[dir,name,title]of[['actual-immutable-bases-20261113-r1',owner,'original8617'],['actual-immutable-bases-20261113-r1',saas,'original8827'],['complete-packages-r2',owner,'current owner'],['complete-packages-r2',saas,'current SaaS']])test('actual refresh accepts '+title,()=>assert.doesNotThrow(()=>run(name,load(dir,name))));
 test('historical reverse deltas stay bounded and preserve exact old hashes across reviewed status revisions',()=>{
  for(const name of [owner,saas]){
@@ -116,11 +132,26 @@ test('historical reverse deltas stay bounded and preserve exact old hashes acros
 });
 test('new small reverse layer binds both complete raw byte hashes and cannot normalize unreviewed input',()=>{
  for(const name of [owner,saas]){
-  const raw=fs.readFileSync(path.join(here,name)),fixture=readStatusHistoryDelta(name),previous=reverseStatusHistoryPackage(name,raw);
+  const raw=historicalInput(name),fixture=readStatusHistoryDelta(name),previous=reverseStatusHistoryPackage(name,raw);
   assert.equal(sha(serialized(previous)),fixture.targetSha256);assert.equal(sha(serialized(historicalPackage(name,JSON.parse(raw),raw))),historical[name].BeforeSha256);
   assert.throws(()=>reverseStatusHistoryPackage(name,Buffer.concat([raw,Buffer.from(' ')])),'raw whitespace drift remains a source hash failure');
   const unknown=JSON.parse(raw);unknown.DiyFields[0].Label+=' unreviewed';assert.throws(()=>reverseStatusHistoryPackage(name,serialized(unknown)));
  }
+});
+test('compressed historical fixture rejects truncation and changed bytes before bounded decompression',()=>{
+ const raw=fs.readFileSync(path.join(here,'fixtures','app.microi.saas-engine.v8.8.31.history.json.br'));
+ assert.equal(decodeHistoricalSaas(raw).length,4724958);
+ assert.throws(()=>decodeHistoricalSaas(raw.subarray(0,-1)),/compressed size/);
+ const changed=Buffer.from(raw);changed[100]^=1;
+ assert.throws(()=>decodeHistoricalSaas(changed),/compressed SHA-256/);
+});
+test('new SaaS runtime remains current and cannot be normalized into the fixed historical input',()=>{
+ const raw=fs.readFileSync(path.join(here,saas)),current=JSON.parse(raw),old=historicalInput(saas);
+ assert.equal(current.PackageInfo.Version,'v8.8.32');
+ assert.notEqual(sha(raw),sha(old));
+ assert.doesNotThrow(()=>run(saas,current));
+ assert.throws(()=>reverseStatusHistoryPackage(saas,raw),'new runtime cannot masquerade as reviewed historical bytes');
+ assert.equal(sha(old),'c350897e6eb5bef8926fa9f093b43872824661d5d31125c0d318c0d8ff36f21a');
 });
 test('actual refresh rejects exact source, metadata, ownership and unknown/duplicate/missing keys',()=>{
  for(const change of[x=>x.ApiV8Code+=' ',x=>x.Id='other',x=>x.AllowAnonymous=1,x=>x.EnableLog=1,x=>x.StopHttp=1,x=>x.ApiRole='[]',x=>x.Version='v999.0.0',x=>x.ApiAddress='/other']){const p=base();change(engine(p));assert.throws(()=>run(owner,p));}

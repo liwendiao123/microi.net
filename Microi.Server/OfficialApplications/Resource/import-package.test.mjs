@@ -2927,14 +2927,22 @@ test("database runtime mode embeds compiled files while retaining the HDFS manif
   assert.match(source, /if \(inlineRuntimeBuild\) runtimeStorageMode = 'db'/);
 });
 
-test("object storage existence probes no longer block a collision-safe PUT attempt", () => {
-  assert.match(hdfsUploadSource, /OBJECT_EXISTENCE_PROBE_WRITE_FALLBACK_V1/);
-  const probeFailure = hdfsUploadSource.match(
-    /if \(objectExistResult\.Code != 1\)[\s\S]*?else[\s\S]*?objectExist = objectExistResult\.Data;/
+test("object storage allocates a strong unique name without a racy existence probe", () => {
+  assert.match(hdfsUploadSource, /var realFileName = CreateUploadObjectName\(file\.Key, clientModel\.OsClientModel\["FileNameGuid"\]/);
+  const uniqueName = hdfsUploadSource.match(
+    /internal static string CreateUploadObjectName\(string fileName, bool guidName\)[\s\S]*?\n        \}/
   );
-  assert.ok(probeFailure, "object-existence fallback should be extractable");
-  assert.match(probeFailure[0], /realFileName \+= "-" \+ Ulid\.NewUlid\(\)\.ToString\(\)/);
-  assert.doesNotMatch(probeFailure[0], /return new DosResult/);
+  assert.ok(uniqueName, "strong unique name helper should be extractable");
+  assert.match(uniqueName[0], /var unique = Ulid\.NewUlid\(\)\.ToString\(\)/);
+  assert.match(uniqueName[0], /return guidName \? unique : ReplaceDbCode\(Path\.GetFileNameWithoutExtension\(fileName\)\) \+ "-" \+ unique/);
+  const uploadNames = hdfsUploadSource.slice(
+    hdfsUploadSource.indexOf("foreach (var file in files)"),
+    hdfsUploadSource.indexOf("var originalFileStream = file.Value;")
+  );
+  assert.ok(uploadNames.length > 0, "ordinary upload naming block should be extractable");
+  assert.doesNotMatch(uploadNames, /ObjectExist|objectExist|DateTime\.Now|return new DosResult/);
+  assert.match(hdfsUploadSource, /var resultPath = fielPah \+ "\/" \+ realFileName \+ fileSuffix/);
+  assert.match(hdfsUploadSource, /var pathOrigin = fielPah \+ "\/" \+ realFileName \+ "_origin" \+ fileSuffix/);
   assert.match(aliyunHdfsSource, /ErrorType=\{errorType\}/);
   assert.match(aliyunHdfsSource, /oss:GetObject/);
   assert.match(aliyunHdfsSource, /oss:PutObject/);
