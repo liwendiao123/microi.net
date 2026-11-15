@@ -44,6 +44,10 @@ MCP 写入前会回读当前租户的用户、角色、部门和岗位 Id；回�
 
 ## 后端类库与接口边界
 
+流程设计器删除使用当前租户既有 FormEngine 权限边界，不为修复画布状态新增工作流 Controller。节点成功删除后，无论是否有关联条件，都须更新节点/条件数组、jsPlumb 画布与已删目标的属性选择；删除目标须在确认前快照，异步切选不能改变目标。重复点击及删除期间保存须阻止。
+
+节点删除与关联条件清理的旧调用是两次独立请求，不能宣称事务原子性。节点已删而条件清理失败，或网络异常导致删除结果未知时，应保留已知成功事实，显示刷新确认提示并停止继续保存/盲重删；刷新后再按真实服务端图处理。只更新 MCP、接口引擎或后端不会修复仍运行旧 PC 设计器的租户，源码测试、前端部署及浏览器验收须分别报告。
+
 - 工作流运行时固定属于独立 `Microi.WorkFlow` 类库；`Microi.net.Api` 只注册 `AddMicroiWorkFlow()`，不得恢复 `WorkFlowController` 或把流程业务写回 `Program.cs`。
 - 对外与旧移动端路由统一由官方 Managed `platform-workflow` 接口引擎承载，历史 `/api/WorkFlow/*` 地址写入同一记录的 `ApiRoutes`。租户个性化逻辑写在 CreateIfMissing `platform-workflow-custom-hook`，默认只返回 `{ Code: 1 }`。
 - `Microi.Core` 只保留避免循环引用所需的 `IWFEngine`、模型和最小运行时合同；发起、审批、撤回、移交、退回及审批人计算实现在 `Microi.WorkFlow`，并按职责拆分 partial 文件。
