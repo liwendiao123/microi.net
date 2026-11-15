@@ -11,6 +11,8 @@ function fixture(){
 
 test('SaaS package takes mother identities and runtime page bindings without tenant config rows',()=>{
   const {pkg,metadata}=fixture(),seeds=structuredClone(pkg.DataSets);
+  metadata.menus[0].IconClass='Search';
+  metadata.menus[1].IconClass='FolderOpened';
   const result=ensureSystemEngineManagementResources(pkg,metadata);
   assert.equal(result.changed,true);
   assert.equal(pkg.PackageInfo.Version,'v8.8.32');
@@ -21,6 +23,8 @@ test('SaaS package takes mother identities and runtime page bindings without ten
   assert.equal(pkg.PhysicalColumns.length,2);
   assert.equal(pkg.PhysicalColumns[0].COLUMN_DEFAULT,null);
   assert.equal(pkg.SysMenus[2].Id,'mother-menu-0');
+  assert.equal(pkg.SysMenus[2].IconClass,'Search');
+  assert.equal(pkg.SysMenus[3].IconClass,'FolderOpened');
   assert.equal(pkg.SysMenus[2].MicroServicePageId,'actual-runtime-page-search');
   assert.equal(pkg.SysMenus[3].MicroServicePageId,'actual-runtime-page-storage');
   assert.equal(pkg.SysMenus[2].MicroServiceId,'runtime-service');

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: ai_app_download_build_zip
- * Version: v1.3.9
+ * Version: v1.3.10
  * Function:
  * - 下载当前已提交完整运行清单的构建ZIP。ApplicationType优先确定运行类型；资产实际raw字节身份、完整运行摘要与版本元数据必须一致，V3权威已提交版本前后守卫，HTTP严格成功且不跟随重定向。
  */
@@ -69,7 +69,9 @@ function completedBuildProof(app) {
     throw new Error('编译ZIP需要当前应用完整的Completed提交指针');
   }
   var r = V8.FormEngine.GetTableData('mci_ai_app_version', {
-    _Where: [['Id', '=', app.CommittedPublishVersionId], ['AND', 'AppId', '=', app.Id]],
+    _IsContainDeleted: true,
+    _Where: [['Id', '=', app.CommittedPublishVersionId], ['AND', 'AppId', '=', app.Id],
+      ['AND', '(', 'IsDeleted', '=', 0], ['OR', 'IsDeleted', '=', null, ')']],
     _PageIndex: 1, _PageSize: 2
   });
   var rows = r && r.Code === 1 ? toArray(r.Data) : [];
@@ -113,13 +115,13 @@ function getFiles(appId) {
   });
 }
 function latestVersion(appId, versionNo) {
-  var where = [['AppId', '=', appId]];
+  var where = [['AppId', '=', appId], ['AND', '(', 'IsDeleted', '=', 0], ['OR', 'IsDeleted', '=', null, ')']];
   if (!isBlank(versionNo)) {
     var vn = text(versionNo); if (vn.charAt(0).toLowerCase() !== 'v') vn = 'v' + vn;
     where.push(['VersionNo', '=', vn]);
   }
   return V8.FormEngine.GetTableData('mci_ai_app_version', {
-    _Where: where,
+    _IsContainDeleted: true, _Where: where,
     _OrderBy: 'CreateTime', _OrderByType: 'DESC', _PageSize: 1
   });
 }

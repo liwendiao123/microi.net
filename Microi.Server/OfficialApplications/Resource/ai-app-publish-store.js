@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: ai_app_publish_store
- * Version: v2.1.3
+ * Version: v2.1.4
  * Function:
  * - 应用源码、运行与正式安装包发布。已提交V3运行资产按当前租户、应用、版本与请求指纹验证对象身份，私有HDFS不足时使用固定平台稳定地址，并校验实际字节大小和SHA256。
  * - 组合运行应用从源权威记录携带严格IsPublic/IsApprove标记，拒绝请求覆盖与无效类型；保留历史公开兼容和源码独立授权。
@@ -357,15 +357,19 @@ function currentSourceFiles(rows, activePrefix) {
 }
 function getLatestVersion(appId) {
   return V8.FormEngine.GetTableData('mci_ai_app_version', {
-    _Where: [['AppId', '=', appId]],
+    _IsContainDeleted: true,
+    _Where: [['AppId', '=', appId], ['AND', '(', 'IsDeleted', '=', 0], ['OR', 'IsDeleted', '=', null, ')']],
     _OrderBy: 'CreateTime',
     _OrderByType: 'DESC',
     _PageSize: 1
   });
 }
 function getCommittedVersion(appId, versionId) {
+  // Older V3 physical rows can have NULL here. Apply the same live-row rule as the stream publisher.
   var result = V8.FormEngine.GetTableData('mci_ai_app_version', {
-    _Where: [['Id', '=', versionId], ['AND', 'AppId', '=', appId]],
+    _IsContainDeleted: true,
+    _Where: [['Id', '=', versionId], ['AND', 'AppId', '=', appId],
+      ['AND', '(', 'IsDeleted', '=', 0], ['OR', 'IsDeleted', '=', null, ')']],
     _PageIndex: 1,
     _PageSize: 2
   });

@@ -98,7 +98,9 @@ test('committed CRM compatibility CDN projection resolves verified bytes through
   for (const item of result) assert.deepEqual(Buffer.from(item.FileByteBase64, 'base64'), h.bodies.get(item.Path));
   assert.equal(h.queries.length, 1);
   assert.deepEqual(h.queries[0].query._Where,
-    [['Id', '=', h.app.CommittedPublishVersionId], ['AND', 'AppId', '=', h.app.Id]]);
+    [['Id', '=', h.app.CommittedPublishVersionId], ['AND', 'AppId', '=', h.app.Id],
+      ['AND', '(', 'IsDeleted', '=', 0], ['OR', 'IsDeleted', '=', null, ')']]);
+  assert.equal(h.queries[0].query._IsContainDeleted, true);
   assert.equal(h.queries[0].query._PageSize, 2);
   assert.equal(h.reads[0].Url, 'https://api.example.test/micro-app/v3/tenants/itdos/kinds/runtime/apps/mci-crm/assets/assets/index-BoqBRocP.css');
   assert.equal(h.reads[0].RequireSsrfProtection, true);

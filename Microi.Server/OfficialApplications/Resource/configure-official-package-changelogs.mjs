@@ -19,13 +19,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 13:35:43"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.25",
-  "serverMinVersion": "9.0.3",
-  "clientMinVersion": "8.5.13",
-  "title": "角色保存的旧MCP授权草稿修复",
-  "changeType": "Fix",
-  "content": "角色读取时清空历史提交草稿，重新读取当前菜单、表直连及MCP授权；避免持久化的旧MCP版本导致反复保存失败。保持真实并发冲突校验、原授权记录和同一窗口的未提交草稿，不清理业务数据。",
-  "releaseTime": "2026-11-12 17:42:00"
+  "version": "v8.8.32",
+  "serverMinVersion": "9.0.8",
+  "clientMinVersion": "9.0.9",
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
+  "releaseTime": "2026-11-15 15:25:00"
 })
 });
 
@@ -48,13 +48,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.0.8",
+  "version": "v9.1.2",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.47 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。组织树发布闭包支持受摘要、版本和资源策略约束的 Managed/CreateIfMissing 扩展，不放宽任意接口。",
-  "releaseTime": "2026-11-13 23:34:06"
+  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
+  "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.31",
@@ -91,13 +91,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-14 00:59:29"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.7",
+  "version": "v8.8.8",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。",
-  "releaseTime": "2026-11-13 14:44:10"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
+  "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.0.5",
@@ -108,12 +108,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-13 20:39:52"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.7",
+  "version": "v8.8.8",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.47 的已校验运行产物与个人外观设置。修复个人中心头像上传持久路径与预览地址混用；保留已提交的公有资源降级及全部平台功能。",
-  "releaseTime": "2026-11-13 14:44:10"
+  "content": "同步平台内置微服务 v2.0.48 的已校验运行产物与个人外观设置。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
+  "releaseTime": "2026-11-15 15:25:00"
 })
 });
 

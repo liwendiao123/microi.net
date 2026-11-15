@@ -9,7 +9,7 @@ const definitions=[
   {name:'MinIOConsoleUrl',label:'MinIO控制台地址',route:'/object-storage-management',url:'/mic-object-storage'},
 ];
 const fieldKeys=['Id','TableId','Name','Label','Component','Type','Sort','Visible','AppVisible','Readonly','FormWidth','TableWidth','TableAlign','Data','Config','V8Code','KeyupV8Code','V8TmpEngineTable','V8TmpEngineForm'];
-const menuKeys=['Id','Name','ParentId','Url','Sort','Icon','Display','AppDisplay','HasChild','IsDeleted','Description'];
+const menuKeys=['Id','Name','ParentId','Url','Sort','Icon','IconClass','Display','AppDisplay','HasChild','IsDeleted','Description'];
 const choose=(row,keys)=>Object.fromEntries(keys.filter(key=>Object.hasOwn(row,key)).map(key=>[key,structuredClone(row[key])]));
 const unique=(rows,predicate,label)=>{const matches=rows.filter(predicate);assert.equal(matches.length,1,`${label} 必须唯一`);return matches[0];};
 
