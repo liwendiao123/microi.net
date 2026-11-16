@@ -3256,6 +3256,22 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 请求号、所选实际模型与规范化请求共同参与永久回执指纹；
 同号改模型拒绝，Unknown 只读核对原请求，不删除回执或自动重新推理。
 
+**MiniMax 官方直连导演（后端 9.1.6+）**：在已授权模型目录绑定启用的
+`mic_ai` 记录 `Name=MiniMaxDirect`、`AiModel=MiniMax-M3.1-Flash`，
+Endpoint 固定为 `https://api.minimax.cn/v1`。它与本地导演、吾码中转站分别配置，
+不会改变默认模型或自动回退。固定 `nz-videoflow-chat` 才能延迟读取当前租户
+`VideoFlow.MiniMaxDirect.ApiKey` 的已启用 Secret；普通 Chat 不获得此凭据。
+只能通过现有 `microi_manage_server_private_secret` 专用 MCP 维护秘密，
+使用 `action:'List', configKey:'VideoFlow.MiniMaxDirect.ApiKey'` 仅核对
+`HasSecret/IsEnabled`，不通过普通表、SQL、V8 或前端传密钥。
+模型、域名、端口或路径不匹配，以及 Secret 缺失、停用时均明确拒绝。
+
+M3.1 Flash 的工具轮次使用受管 `reasoning_effort:low`，保留有界的 assistant
+`reasoning_content` 作为服务端 SDK 的多轮协议状态。工作室 SSE 适配器必须同步保留
+该字段并由服务端传回下一轮，不能拼入用户正文、发送为界面推理展示或写入公开诊断。
+其它模型仍沿用原来的隐藏思考行为。官方直连需要平台后端和工作室适配器同时升级，
+只修改模型名称或保存 Secret 不等于已经接通。
+
 JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`；只保留ETag等安全CAS头。SSE/NDJSON通过现有 `V8.Stream` 输出 `upstream` 帧的 `{Chunk}`，取消可中断挂起读取；上游EOF不代替平台最终 `done + Committed`。模型/费用沿用已有业务引擎与持久原生GPU队列，不直连ComfyUI。
 
 #### 导演工具类型与中断恢复（工作室 1.1.5）
@@ -3301,6 +3317,11 @@ JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`�
 | `HttpStatus / DeclaredResponseBytes` | 真实响应头的值；尚未取得响应时为 null |
 | `ResponseBytes / ResponseSha256` | 实际已读字节及 SHA-256；未读时为 null |
 | `ResponseComplete` | 只有读到 EOF 才为 true；false 时摘要仅覆盖已读前缀 |
+
+后端 9.1.6+ 将 HTTP 408、5xx、重定向和不完整的错误响应保留为 Unknown；
+这些响应不能证明供应商没有执行，不能据此自动重试。完整的明确 4xx 拒绝仍记录为
+Rejected。`ResponseComplete:true` 只说明响应已读完，不证明本地 GPU 推理结束；
+只有真实供应商完成或明确拒绝才能进入 GPU 释放检查。
 
 发送前的持久 `SendingRequest` 检查点不证明供应商已经收到请求；进程硬中断可能仅留下此检查点。
 诊断落库失败时保留原 `Submitted/ProviderCompleted`，不能据错误响应宣称诊断已持久化。
