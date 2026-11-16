@@ -3245,9 +3245,13 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 | `Models[].Label` | 可显示的模型名称 |
 | `Models[].ContextWindow` | 实际配置的正整数上下文容量 |
 | `Models[].MaxOutputTokens` | 正整数输出上限，不能大于上下文容量 |
+| `Models[].AliasOf` | 可选的可信别名关系；值为 `director` 时，该命名项与默认项指向同一真实模型 |
 | `DefaultAlias` | 固定为 `director`，兼容旧画布 |
 
 目录不包含真实模型 Id、Endpoint、ApiKey 或私密配置。
+配套后端仅在真实记录一致时返回 `AliasOf`，工作室选择器可折叠该项；
+完整命名别名仍用于恢复旧对话、校验实际执行模型和永久请求指纹，不能直接删除配置或改写旧请求。
+同名但不同记录不合并，不按名称、上下文预算或客户端输入猜测别名关系。
 前后端都按精确别名校验，执行前重新核验当前用户的实际模型授权；
 显式选择不可用时失败关闭，不自动换模型或回退为跨用户目录。
 本地直连路由不会因另一条官方中转凭据已配置而被改为中转，
@@ -3255,6 +3259,11 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 固定接口，不通过普通管理员表写入伪造密钥来绕过门禁。
 请求号、所选实际模型与规范化请求共同参与永久回执指纹；
 同号改模型拒绝，Unknown 只读核对原请求，不删除回执或自动重新推理。
+
+本机 GPU 忙碌与上游结果未知分别处理。只有可信原子精确返回
+`ReasonCode:VideoFlowModelGpuBusy`、`CanRetry:true`，且未要求人工核对时，
+固定接口才可投影 `can_retry:true` 和 `not_submitted:true`，允许工作室保持原请求号等待。
+其它 409、上游超时/5xx、缺少该证明和 Unknown 均不自动重发，也不据此重新提交已受理媒体。
 
 **MiniMax 官方直连导演（后端 9.1.6+）**：在已授权模型目录绑定启用的
 `mic_ai` 记录 `Name=MiniMaxDirect`、`AiModel=MiniMax-M3.1-Flash`，
