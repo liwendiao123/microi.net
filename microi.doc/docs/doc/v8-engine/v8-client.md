@@ -1271,6 +1271,15 @@ await V8.ApiEngine.RunBackground(
 
 `RunBackground` 返回 `Code=1` 表示任务已持久化入队，`Data` 只包含 `Id`、状态、进度、时间、消息及 `HasLog/HasResult` 等摘要。完整日志和结果应通过通知中心详情，或 `/apiengine/platform-background-task` 的 `Detail` 动作按任务 Id 读取；不要依赖提交响应中的任务参数、身份上下文、检查点或完整结果。重复提交同一逻辑操作应复用 `IdempotencyKey`，并等待任务达到 `Succeeded/100%` 后再确认业务完成。
 
+独立 Vue/UniApp 项目使用 `microi.v8.js` SDK 时，支持
+`V8.ApiEngine.Run(key, data, {timeout:180000, checkCode:false})`；
+选项与旧回调可组合使用，对象重载的选项另传，不混入业务参数。
+旧版内嵌 SDK 可能把第三参当回调丢弃，导致仍在默认 30 秒取消；更新模板后，
+已有微服务还须合并实际 SDK 并重新发布。fetch 超时返回
+`TimeoutError / MICROI_HTTP_TIMEOUT`，不会自动重发。
+CDN/反向代理等待窗口独立于前端 timeout，OCR 等长耗时请求优先使用
+[持久 OCR 任务](../system-engine/ocr-engine.md#长耗时识别与超时诊断)。
+
 ## V8.DataSourceEngine
 >* 历史数据源引擎兼容入口。`Run` 返回 Promise，并兼容回调；旧 `GetData` 已弃用
 >* 新版本将数据源迁移为带 `DataSourceType` 的接口引擎，推荐新代码直接使用 `V8.ApiEngine.Run`。本入口和旧 Controller 地址仍会解析旧 `DataSourceKey`，并执行迁移后的接口引擎

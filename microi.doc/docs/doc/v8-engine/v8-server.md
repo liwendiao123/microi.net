@@ -2344,7 +2344,7 @@ var health = V8.TranslateEngine.Health();
 
 ## V8.OCR
 
-`V8.OCR` 是图片/PDF 文字识别的统一租户网关。Microi API 负责鉴权、租户隔离、文件校验、大小/超时/页数限制和统一结果；OCR 模型由独立的 PaddleX 服务承载，避免在每个 .NET API 节点重复加载模型。
+`V8.OCR` 是图片、PDF 和有界视频采样文字识别的统一租户网关。Microi API 负责鉴权、租户隔离、文件校验、大小/超时/页数限制和统一结果；OCR 模型由独立的 PaddleX 服务承载，避免在每个 .NET API 节点重复加载模型。
 
 本节保留后端 V8 方法签名和返回协议；方案选型、部署、SaaS 配置、HTTP/MCP 调用、生产模式与故障排查见 [OCR 识别引擎](../system-engine/ocr-engine.md)。
 
@@ -2393,6 +2393,8 @@ return {
 | `OcrMaxFileMB` | 单文件上限，平台硬上限 100 MB | `20` |
 | `OcrMaxPages` | PDF 页数上限，平台硬上限 100 页 | `10` |
 | `OcrMinConfidence` | 统一结果最低置信度，范围 0-1 | `0` |
+| `OcrVideoMaxFileMB` | 私有视频附件上限，硬上限 1024 MB | `512` |
+| `OcrVideoSourcesJson` | 管理员维护可信流 Key、URL 与角色；不投影到普通脚本 | `[]` |
 
 `OcrEndpoint`、`OcrApiKey`、`OcrHeadersJson` 等 OCR 配置不会进入 `V8.OsClientModel`，业务脚本只能使用绑定当前租户的 `V8.OCR`。密码控件用于减少界面误显，但不等同于数据库静态加密；生产环境仍应限制 SaaS 配置表权限、数据库备份权限和审计日志内容。
 
@@ -2413,7 +2415,35 @@ docker compose -f compose.cpu.yml ps
 
 Compose 的 CPU/内存限制是安全基线，应按真实图片尺寸、页数和并发压测后调整。GPU 环境必须按显卡驱动选择官方 CUDA 11.8/12.6 镜像与对应 PaddlePaddle wheel，不应直接复用 CPU Dockerfile 或使用浮动 `latest`。
 
-当前入口是请求内同步识别。批量、超大文件或长耗时 OCR 必须建立共享数据库/MQ/outbox 任务，以全局任务 Id、唯一约束和状态机保证幂等恢复；进程内队列、`static` 字典或本地文件不能作为任务完成事实源。
+`V8.OCR.Recognize` 在当前执行中等待结果。官方 Managed 接口 v1.0.4 提供
+`Microi.OCR/2`：`Describe` 发现能力，`Submit + RequestId` 持久入队，
+`Status/Result + TaskId` 只读本人任务；`Code=2` 表示仍在处理。
+它使用已有共享后台任务、输入摘要幂等和一次执行，不自动重试。
+异步内联文件最多 2 MiB，输入与结果会保存到本人任务存储。
+
+### 有界视频采样
+
+```javascript
+return await V8.OCR.Recognize({
+  FileName: 'clip.mp4',
+  FileByteBase64: V8.FilesByteBase64.video,
+  Video: { FrameIndices: [0, 30], MaxFrames: 2 },
+  UseDocOrientationClassify: false,
+  UseDocUnwarping: false
+});
+```
+
+`VideoProtocolVersion=1` 才表示已安装视频合同；依赖、模型和配置仍需独立验收。
+也可传 `TimesSeconds:[0,1.5]`，或
+`StartSeconds/EndSeconds/IntervalSeconds`；三种采样方式互斥。
+默认前 25 秒 6 帧，最多 12 帧、区间最多 60 秒，不逐帧扫描整部视频。
+大视频通过 `Video.File` 引用已授权私有附件，流通过管理员登记的 `Video.SourceKey`
+调用；Base64、File、SourceKey 三选一，不接受任意 URL、程序或本机路径。
+
+下载、解码及串行帧 OCR 共用一个租户超时预算。结果增加 `Frames`、
+`SampledFrameCount/RecognizedFrameCount`；请求寻址时刻不冒充精确 PTS。
+完整参数、流权限、固定 FFmpeg 依赖、PDF 路径及超时排错见
+[OCR 识别引擎](../system-engine/ocr-engine.md)。
 
 ## V8.Vision
 
@@ -3373,7 +3403,7 @@ Rejected。`ResponseComplete:true` 只说明响应已读完，不证明本地 GP
 ### 本机图像与视频：统一 GPU 队列（最低9.0.1）
 
 本机模型通过现有 AI助手受管入口使用，运行逻辑位于 `Microi.AI`，由 API 宿主执行。
-图像、视频与全部用户共用一个持久 GPU 槽，重推理并发为 1。
+V1 中图像、视频与全部用户共用一个持久 GPU 槽，重推理并发为 1。
 
 | 后端 V8 原子 | Managed `platform-ai-runtime` 参数 | 用途 |
 | --- | --- | --- |
@@ -3390,6 +3420,30 @@ Rejected。`ResponseComplete:true` 只说明响应已读完，不证明本地 GP
 物理 GPU、业务准入接口和已实测档位；未配置或 `Enabled=false` 保持关闭。批准图只读
 挂载到 `/app/App_Data/local-media/workflows`，绑定 SHA-256、版本、宽高、帧数和显存阈值。
 当前仅配置主租户可用，不新增环境变量或 appsettings 作为第二配置源。
+
+多工作节点媒体池是待发行的源码候选：V8 调用参数和本人任务边界保持不变；资源策略由
+管理员配置，2 图加 2 视频是上限，受批准组合、显存、宿主内存及 CPU 服务后续增长的
+实测预留共同约束。迁移、故障恢复和验收要求见 [AI 引擎本机统一队列](../system-engine/ai-engine.md#本机图像与视频的统一队列)。
+候选不表示任一租户已启用。
+
+主租户后台的并发编辑使用配套后端9.1.10、AI助手v9.0.8的 Managed
+`platform-local-media-limits`，不向浏览器提供完整运行配置：
+
+```javascript
+// 使用当前真实管理员登录态；先读取，再用本次 Revision 预演。
+var current = V8.ApiEngine.Run('platform-local-media-limits', { Action: 'Inspect' });
+var plan = V8.ApiEngine.Run('platform-local-media-limits', {
+  Action: 'Plan', ExpectedRevision: current.Data.Revision,
+  ImageConcurrency: 1, VideoConcurrency: 1
+});
+// 用户核对预演结果后再发独立 Save 请求，不能在 Inspect/Plan 中自动保存。
+```
+
+`Save` 另传 `ConfirmExecution:'SAVE_LOCAL_MEDIA:'+Tenant+':'+Revision`，两个上限必须是0–2整数。
+固定接口在内部调用 `V8.Method.RunPlatformApiRuntime` 的 `LocalMediaLimits` 适配器，
+只信任宿主实际 DiyToken；接口 Key 和 RuntimeKey 均不能由业务 Hook 任意选择。
+未配置V2、过期Revision或权限不符时拒绝，不能用普通FormEngine写配置绕过。
+未知保存只回读；`Persisted`、`RuntimeVerified`及当前节点覆盖范围须分别核验。
 
 准入接口处理 `Load/Claim/Complete/Fail/Unknown` 前先检查
 `V8.Method.RequireLocalMediaDispatchContext(V8.Param).Code === 1`；可信宿主把来源绑定到
