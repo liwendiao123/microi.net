@@ -662,7 +662,7 @@ export default {
 
 @media (min-width: 980px) {
     .diy-standard-form-banner.has-metrics .diy-standard-form-banner__content {
-        grid-template-columns: minmax(280px, 1.05fr) minmax(340px, .95fr);
+        grid-template-columns: max-content minmax(0, 1fr);
         align-items: center;
     }
 }

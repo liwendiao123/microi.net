@@ -756,11 +756,13 @@ export default {
                 }
             }
 
-            //zhy此处添加移动和PC合并搜索的参数传接
-            if (recParam && recParam._Where && recParam._Where.length > 0 && (type == 1 || type == 2)){
-                param._Where = self.cloneWhereList(hbYdParams);
-            } else if (recParam && recParam._Where && recParam._Where.length > 0 && (type == 3 || type == 4)){
-                param._Where = self.cloneWhereList(hbPcParams);
+            // 带来源的搜索清空时，只清掉该来源后仍要发送重组出的另一来源条件，不能把空 _Where 当成整页清空。
+            if (type == 1 || type == 2 || type == 3 || type == 4) {
+                if (self.SearchWhere.length > 0) {
+                    param._Where = self.cloneWhereList(self.SearchWhere);
+                } else {
+                    delete param._Where;
+                }
             } else if (recParam && recParam._Where && recParam._Where.length > 0) {
                 param._Where = self.cloneWhereList(recParam._Where);
                 self.SearchWhere = self.cloneWhereList(recParam._Where);
