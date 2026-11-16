@@ -12,6 +12,26 @@
 - 服务器端 V8 代码在服务器端执行
 - 主要用于表单属性的服务器端 V8 事件、接口引擎、数据源引擎等
 
+## 企业统一目录的受控接口
+
+配套后端与前端 `9.1.10`、系统账号应用 `v8.7.19` 起，固定 Managed 接口
+`platform-enterprise-directory` 编排预检、身份核对、接入、成员与岗位授权、同步恢复、
+角色退役及退出。仅当前部署主租户的有效管理员可管理；普通子租户不能借参数访问其它租户。
+
+```javascript
+// 当前主租户管理员读取目录能力；不向接口传Token、数据库连接或伪造用户。
+return V8.ApiEngine.Run('platform-enterprise-directory', { Action: 'Bootstrap' });
+```
+
+`V8.Method.EnterpriseDirectoryAtom` 只允许上述固定管理接口及内部
+`platform-enterprise-directory-worker` 调用，并逐次复核实际身份、目标分区、策略版本和任务租约。
+`V8.Method.EnterpriseDirectorySessionAtom` 只允许 `platform-enterprise-session` 调用，
+从本人有效 DiyToken 派生源身份并核对目标成员资格。普通业务脚本应调用受控接口，
+不能直接复用这些原子或通过原始 SQL 改写受管目录。
+
+七张 `mci_enterprise_directory_*` 表只保存协议状态和回执，属于管理员控制面；
+安装包只交付空结构，不携带真实人员、成员、凭据或纳管实例。
+
 ## 接口引擎 V8.ApiEngine
 
 > [接口引擎详细介绍](https://microi.net/doc/v8-engine/api-engine)
