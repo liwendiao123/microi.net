@@ -3230,6 +3230,32 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 
 配套后端 **9.0.8+** 的正式 MCP `microi_manage_saas_videoflow` 维护当前主租户六项配置（另含 `AiVideoFlowModelId`）。先 `action:Inspect` 取得 `Revision`，再 `Save` 传 `expectedRevision`、`confirmExecution:"SAVE_VIDEOFLOW:<租户>:<Revision>"` 与 `configuration:{enabled?,serviceUrl?,sharedSecret?,timeoutSeconds?,allowedOrigins?,modelId?}`；超时先 Inspect，不盲重放。密钥32–256字符只写不读，省略保留原值；回执只含 `HasSharedSecret`，普通表单/V8不能读取密钥或更换这组六项配置。服务地址必须HTTP(S)根地址，超时5–600秒，可信来源为精确HTTPS Origin数组；启用前须配置有效地址、密钥和来源。后端行锁内复核权威平台管理员与Revision，保存后刷新共享缓存和本节点运行配置；`Persisted:true/RuntimeVerified:false` 表示保存已提交、运行回读待完成，不能当作失败重新写入。子租户、访问密钥及正文覆盖租户均拒绝，不使用通用表工具、SQL或临时引擎维护秘密。
 
+**受管导演模型目录（后续配套候选）**：`sys_osclients.AiVideoFlowModels` 是可空
+`mediumtext` 配置，只能通过扩展后的上述专用 MCP 按 Revision/CAS 维护，
+普通表单显示只读说明。目录与字段进入 SaaS 责任应用的完整元数据和物理 DDL 闭包，
+不携带发布者的目录值。旧后端 9.0.8 的六项配置合同不代表已经支持该字段；
+具体保存参数与最低运行版本以实际工具定义和已验证发行包为准。
+
+工作室以本人可信会话调用固定 `nz-videoflow-chat` 的 `Action:'ListModels'`，
+只接收以下公开投影：
+
+| 目录成员 | 含义 |
+| --- | --- |
+| `Models[].Alias` | `director` 或 `director:<受管别名>` |
+| `Models[].Label` | 可显示的模型名称 |
+| `Models[].ContextWindow` | 实际配置的正整数上下文容量 |
+| `Models[].MaxOutputTokens` | 正整数输出上限，不能大于上下文容量 |
+| `DefaultAlias` | 固定为 `director`，兼容旧画布 |
+
+目录不包含真实模型 Id、Endpoint、ApiKey 或私密配置。
+前后端都按精确别名校验，执行前重新核验当前用户的实际模型授权；
+显式选择不可用时失败关闭，不自动换模型或回退为跨用户目录。
+本地直连路由不会因另一条官方中转凭据已配置而被改为中转，
+只有实际中转分支才读取固定中转 Secret。无认证本地服务仍须经过受管模型配置和
+固定接口，不通过普通管理员表写入伪造密钥来绕过门禁。
+请求号、所选实际模型与规范化请求共同参与永久回执指纹；
+同号改模型拒绝，Unknown 只读核对原请求，不删除回执或自动重新推理。
+
 JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`；只保留ETag等安全CAS头。SSE/NDJSON通过现有 `V8.Stream` 输出 `upstream` 帧的 `{Chunk}`，取消可中断挂起读取；上游EOF不代替平台最终 `done + Committed`。模型/费用沿用已有业务引擎与持久原生GPU队列，不直连ComfyUI。
 
 #### 导演工具类型与中断恢复（工作室 1.1.5）
@@ -3326,7 +3352,7 @@ JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`�
 包中只交付两张原生状态表及唯一索引，不含客户配置、GPU种子、执行数据或业务准入实现。
 目录 Ready 与接口成功不等于画面质量、口型、长片一致性或所有硬件都已验收。
 
-9.1.2原声桥候选在可信业务冻结的 `LocalMediaRequest`增加 `AudioAssetReference:{AssetReceiptTaskId,ExpectedSha256,InMs,OutMs}`，与原生 `AudioReference`互斥。它只接受本人固定CPU `InspectPrivateAudio`成功检查及当前受保护附件，显式整数毫秒选段不超过5秒；执行前核当前权限、字节与探针。派生32kHz PCM仅适配模型输入，不生成或克隆声音，结果保留 `OriginalAudioProvenance`。仍通过现有 `QueueLocalMedia(BusinessId)`入队，不能直接把此结构作为外部生成命令。见[本地配音与S2V](../system-engine/ai-local-speech-s2v.md)与[CPU时间线](../system-engine/ai-cpu-timeline.md)；源码候选不等于目标租户已升级。
+平台9.1.4已包含原声桥：可信业务冻结的 `LocalMediaRequest` 可携带 `AudioAssetReference:{AssetReceiptTaskId,ExpectedSha256,InMs,OutMs}`，与原生 `AudioReference`互斥。它只接受本人固定CPU `InspectPrivateAudio`成功检查及当前受保护附件，显式整数毫秒选段不超过5秒；执行前核当前权限、字节与探针。派生32kHz PCM仅适配模型输入，不生成或克隆声音，结果保留 `OriginalAudioProvenance`。仍通过现有 `QueueLocalMedia(BusinessId)`入队，不能直接把此结构作为外部生成命令。业务层须在报价与确认准备时重查本人资产、许可和冻结来源；H3可使用批准图完成原生音画与对白嘴型，Muse等属于可选修复，并非必经前置。最终AAC与重采样不等于逐样本无损；未知结果仍查原单不重投。见[本地配音与S2V](../system-engine/ai-local-speech-s2v.md)与[CPU时间线](../system-engine/ai-cpu-timeline.md)；平台原子存在不代表每个租户已安装定制业务入口、启用图或通过音画验收。
 
 ### 匿名业务的一次性图形验证码（9.0.0）
 
