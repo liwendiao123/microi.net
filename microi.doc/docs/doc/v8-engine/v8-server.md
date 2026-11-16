@@ -3260,10 +3260,12 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 请求号、所选实际模型与规范化请求共同参与永久回执指纹；
 同号改模型拒绝，Unknown 只读核对原请求，不删除回执或自动重新推理。
 
-本机 GPU 忙碌与上游结果未知分别处理。只有可信原子精确返回
-`ReasonCode:VideoFlowModelGpuBusy`、`CanRetry:true`，且未要求人工核对时，
+本机资源忙碌与上游结果未知分别处理。只有可信原子精确返回
+`ReasonCode:VideoFlowModelGpuBusy` 或 `VideoFlowModelCpuBusy`，
+同时带 `CanRetry:true`，且未要求人工核对时，
 固定接口才可投影 `can_retry:true` 和 `not_submitted:true`，允许工作室保持原请求号等待。
 其它 409、上游超时/5xx、缺少该证明和 Unknown 均不自动重发，也不据此重新提交已受理媒体。
+等待状态区分 CPU 导演与媒体 GPU；等待期间原始载荷、运行号、请求号和资源类型均保持不变。
 
 **MiniMax 官方直连导演（后端 9.1.6+）**：在已授权模型目录绑定启用的
 `mic_ai` 记录 `Name=MiniMaxDirect`、`AiModel=MiniMax-M3.1-Flash`，
@@ -3284,6 +3286,28 @@ M3.1 Flash 的工具轮次使用受管 `reasoning_effort:low`，保留有界的 
 本地 Ollama 完整响应中可带工具调用序号 `index`。后端 9.1.6+ 只在响应边界接受与数组位置
 一致的整数序号，校验后移除；调用编号和参数原样保留。请求历史仍拒绝此字段以及其它未知字段，
 不能为兼容供应商而放宽调用方协议。旧请求已成为 Unknown 时只读核对原回执，不重新提交。
+
+**CPU 专用导演（后续配套候选）**：在现有受管目录绑定一条启用的 `mic_ai`：
+`Name=OllamaCpu`、`AiModel` 使用真实本地型号、Endpoint 使用独立 CPU 服务的
+私网 HTTP(S) `/v1` 地址，ApiKey 留空。复用现有字段及 SaaS 模型目录，无需新增环境变量
+或模型 JSON 成员。该供应商类型仅由固定导演原子解析；网页仍只能选择受管别名，
+普通 Chat 或用户提交设备参数不会启用 CPU 模式。
+
+该路径沿用 OpenAI 兼容 API。硬件隔离必须由独立服务的部署实现：
+容器无 NVIDIA/等价 GPU 设备、推理并发 1、明确 CPU 和内存限制，并实际回读设备和推理。
+模型名称、页面显示或兼容 API 中的 `num_gpu` 参数不能代替这些证据。
+原 `Name=Ollama` 的 GPU 导演继续共享媒体 GPU 槽；CPU 分支不访问该槽。
+
+CPU 服务按规范化 Endpoint 在配置主租户 Redis 中竞争独立原子租约：
+`Microi:<配置主租户>:VideoFlow:CpuDirector:<规范端点SHA256>`。
+它不设 TTL，发送前复核 owner，未发送或供应商明确结束才按 owner 比较释放。
+`VideoFlowModelCpuBusy / CanRetry:true` 表示本轮尚未受理；只有配套 Managed 网关与
+工作室均识别该证明时才支持保留请求号等待。CPU 推理超时、取消、断流或 5xx 后仍可能运行，
+保留原请求回执和租约，不能换号重发或按时间自动放行。
+管理员须先核对该请求永久回执、CPU 服务原任务及实际结束，再通过已有管理员 Redis
+能力处理精确租约键；不得清空租约前缀或修改媒体 GPU 槽。
+切换执行设备也不能重复提交既有 Unknown 请求。须部署配套后端并完成真实工具与网页验收，
+只保存配置不等于已接通。
 
 JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`；只保留ETag等安全CAS头。SSE/NDJSON通过现有 `V8.Stream` 输出 `upstream` 帧的 `{Chunk}`，取消可中断挂起读取；上游EOF不代替平台最终 `done + Committed`。模型/费用沿用已有业务引擎与持久原生GPU队列，不直连ComfyUI。
 
