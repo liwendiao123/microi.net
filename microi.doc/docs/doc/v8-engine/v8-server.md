@@ -3256,6 +3256,14 @@ MCP 使用 `microi_ai` 的 `Capabilities` 发现完整动作，选择实时媒�
 
 `V8.AI.VideoFlow({Method,Path,Query,Body,RequestId})` 只允许固定 Managed `nz-videoflow/nz-videoflow-admin` 使用；`V8.AI.VideoFlowStream(...)` 只允许 `nz-videoflow-events` 的 Stream 宿主。路由按同一 `routePolicy.json` 精确匹配，不能提交服务地址、Header、租户、用户、Scope或Token。creator接口中的管理员也始终本人；跨Owner只读投影必须通过独立admin接口，后端用 `PlatformAdministratorSecurity` 重验当前主库管理员角色。
 
+后端 **9.1.10+** 与配套工作室新增两个精确管理员插件路径：
+`GET /api/microi/admin/plugins` 读取固定制品与安装回执，
+`POST /api/microi/admin/plugins/install` 仅接收
+`Body:{artifactId,expectedSha256}`。安装源必须是工作室已审查的固定制品，不能提交
+URL、路径、Base64、身份或强制覆盖参数。普通 creator 与 Stream 都无此权限；
+后端内嵌策略须与工作室逐字节一致，构建门禁拒绝不同步。安装成功仍返回
+`ready:false`，真实配置、运行及网页功能须另行验收；Unknown 只核对原制品回执。
+
 当前项目明确以 `sys_osclients` 为唯一配置源：`AiVideoFlowEnabled/ServiceUrl/SharedSecret/TimeoutSeconds/AllowedOrigins`（完整列名前缀均为 `AiVideoFlow`）。这些配置不从主租户复制，不进入V8和普通前端；共享密钥由可信后端签名。内网固定 `POST /microi/dispatch` 使用 `{Payload:string,Signature:lowerhex HMACSHA256}`，Payload绑定实际DiyToken、原JWT的Did、已配置的HTTPS Origin、真实租户/用户、动作、请求号和60秒期限；内网服务不得记录、持久化或回传会话凭据。Origin仅为已校验回调上下文，不代替权限或H3准入。
 
 配套后端 **9.0.8+** 的正式 MCP `microi_manage_saas_videoflow` 维护当前主租户六项配置（另含 `AiVideoFlowModelId`）。先 `action:Inspect` 取得 `Revision`，再 `Save` 传 `expectedRevision`、`confirmExecution:"SAVE_VIDEOFLOW:<租户>:<Revision>"` 与 `configuration:{enabled?,serviceUrl?,sharedSecret?,timeoutSeconds?,allowedOrigins?,modelId?}`；超时先 Inspect，不盲重放。密钥32–256字符只写不读，省略保留原值；回执只含 `HasSharedSecret`，普通表单/V8不能读取密钥或更换这组六项配置。服务地址必须HTTP(S)根地址，超时5–600秒，可信来源为精确HTTPS Origin数组；启用前须配置有效地址、密钥和来源。后端行锁内复核权威平台管理员与Revision，保存后刷新共享缓存和本节点运行配置；`Persisted:true/RuntimeVerified:false` 表示保存已提交、运行回读待完成，不能当作失败重新写入。子租户、访问密钥及正文覆盖租户均拒绝，不使用通用表工具、SQL或临时引擎维护秘密。
