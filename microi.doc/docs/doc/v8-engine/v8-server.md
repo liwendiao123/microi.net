@@ -3272,6 +3272,10 @@ M3.1 Flash 的工具轮次使用受管 `reasoning_effort:low`，保留有界的 
 其它模型仍沿用原来的隐藏思考行为。官方直连需要平台后端和工作室适配器同时升级，
 只修改模型名称或保存 Secret 不等于已经接通。
 
+本地 Ollama 完整响应中可带工具调用序号 `index`。后端 9.1.6+ 只在响应边界接受与数组位置
+一致的整数序号，校验后移除；调用编号和参数原样保留。请求历史仍拒绝此字段以及其它未知字段，
+不能为兼容供应商而放宽调用方协议。旧请求已成为 Unknown 时只读核对原回执，不重新提交。
+
 JSON响应为 `DosResult.Data={StatusCode,ContentType,Body,Headers,RequestId}`；只保留ETag等安全CAS头。SSE/NDJSON通过现有 `V8.Stream` 输出 `upstream` 帧的 `{Chunk}`，取消可中断挂起读取；上游EOF不代替平台最终 `done + Committed`。模型/费用沿用已有业务引擎与持久原生GPU队列，不直连ComfyUI。
 
 #### 导演工具类型与中断恢复（工作室 1.1.5）
