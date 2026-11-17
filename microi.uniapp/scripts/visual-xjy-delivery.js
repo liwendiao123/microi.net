@@ -2818,6 +2818,31 @@ function waitForProcessExit(child, timeoutMs = 2500) {
   });
 }
 
+async function testPaymentTaskDraft(cdp, viewport) {
+  const input = `document.querySelector('.feedback-page .result-textarea textarea') || document.querySelector('.feedback-page textarea')`;
+  const original = (await cdp.send('Runtime.evaluate', { expression: `(${input}).value`, returnByValue: true })).result.value;
+  const text = '本次已拜访客户，等待下次收款';
+  await cdp.send('Runtime.evaluate', { expression: `(() => { const input = ${input}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()` });
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .draft-action').click()` });
+  await waitForExpression(cdp, `document.querySelector('.draft-tip')?.innerText.includes('已保存未提交草稿')`);
+  const screenshot = async state => {
+    const file = path.join(outputRoot, `task-draft-${state}-${viewport.name}.png`);
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    return file;
+  };
+  const savedScreenshot = await screenshot('saved');
+  await cdp.send('Page.reload');
+  await waitForExpression(cdp, `document.querySelector('.draft-tip')?.innerText.includes('已恢复未提交草稿') && (${input})?.value === ${JSON.stringify(text)}`);
+  const restoredScreenshot = await screenshot('restored');
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.draft-tip > :last-child').click()` });
+  await waitForExpression(cdp, `!document.querySelector('.draft-tip') && (${input})?.value === ${JSON.stringify(original)}`);
+  await cdp.send('Page.reload');
+  await waitForSelector(cdp, '.feedback-page .amount-row');
+  await waitForExpression(cdp, `!document.querySelector('.draft-tip') && (${input})?.value === ${JSON.stringify(original)}`);
+  return { source: 'local isolated API fixture', saved: true, restoredAfterReload: true, discardedAfterReload: true, savedScreenshot, restoredScreenshot };
+}
+
 async function main() {
   if (!fs.existsSync(path.join(h5Root, 'index.html'))) fail('H5 build is missing. Run npm run build:h5 first.');
   const browserPath = findBrowser();
@@ -2856,7 +2881,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     cdp.on('Runtime.exceptionThrown', (event) => {
       const detail = event.exceptionDetails || {};
-      browserErrors.push({ context: currentContext, type: 'exception', text: detail.text || 'Uncaught exception' });
+      browserErrors.push({ context: currentContext, type: 'exception', text: detail.exception?.description || detail.text || 'Uncaught exception' });
     });
     cdp.on('Runtime.consoleAPICalled', (event) => {
       if (!['error', 'assert'].includes(event.type)) return;
@@ -2926,6 +2951,8 @@ async function main() {
           const state = await cdp.send('Runtime.evaluate', { expression: `({ scope: document.querySelector('.scope-chip.active')?.innerText, types: [...document.querySelectorAll('.type-chip')].map(item => item.innerText.replace(/\\s/g,'')) })`, returnByValue: true });
           if (state.result.value?.scope !== '全部有权' || !['安装8','维修2','保养37','换芯+保养96'].every(value => state.result.value.types.includes(value))) fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
         }
+        const taskDraft = target.name === 'task-feedback-payment' ? await testPaymentTaskDraft(cdp, viewport) : null;
+        if (taskDraft) crossPageChecks.push(`task-draft-${viewport.name}`);
         if (target.feedbackVisit) {
           const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
             const radio = document.querySelector('.follow-type-radio');
@@ -3153,7 +3180,7 @@ async function main() {
         const unexpectedBrowserErrors = routeErrors.filter((item) => !allowedPatterns.some((pattern) => item.text.includes(pattern)));
         const result = {
           target: target.name, viewport: viewport.name, screenshotPath, fileSize, layout,
-          waterMotion, customerContractTotals, deviceIoTActions, deviceIoTControls, renewalFlow, browserErrors: unexpectedBrowserErrors, expectedBrowserErrors
+          waterMotion, customerContractTotals, deviceIoTActions, deviceIoTControls, renewalFlow, taskDraft, browserErrors: unexpectedBrowserErrors, expectedBrowserErrors
         };
         report.push(result);
         if (!layout || !layout.ok) fail(`Layout check failed for ${target.name} at ${viewport.name}: ${JSON.stringify(layout)}`);
@@ -3220,7 +3247,7 @@ async function main() {
   } finally {
     // 额外历史目标失败时同样保留此前已完成图像与断言，不能把部分成功记录冒称全链通过。
     const reportName = process.env.XJY_VISUAL_NAVIGATION_ONLY === '1' ? 'navigation-report.json' : 'report.json';
-    fs.writeFileSync(path.join(outputRoot, reportName), JSON.stringify({ generatedAt: new Date().toISOString(), completed, context: currentContext, targets: activeTargets.map(target => target.name), crossPageChecks, navigationViewport, report }, null, 2));
+    fs.writeFileSync(path.join(outputRoot, reportName), JSON.stringify({ generatedAt: new Date().toISOString(), completed, context: currentContext, targets: activeTargets.map(target => target.name), crossPageChecks, navigationViewport, browserErrors, report }, null, 2));
     if (cdp) cdp.close();
     if (browser && !browser.killed) browser.kill();
     await waitForProcessExit(browser);

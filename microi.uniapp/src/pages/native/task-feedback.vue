@@ -3,7 +3,7 @@
     <template #right><view class="draft-action" hover-class="draft-action--pressed" @tap="saveDraft"><text>存草稿</text></view></template>
     <mci-skeleton v-if="loading" type="form" :rows="7" />
     <scroll-view v-else class="feedback-scroll" scroll-y>
-      <view v-if="draftRestored" class="draft-tip"><view><text>已恢复未提交草稿</text><text>{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃</text></view></view>
+      <view v-if="draftRestored" class="draft-tip"><view><text>{{ draftNotice }}</text><text>{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃</text></view></view>
       <view v-if="fileContextError" class="private-media-notice"><text>{{ fileContextError }}</text></view>
       <view class="summary-band"><image src="/static/xjy/repair/renwu.png" mode="aspectFit" /><view><text>{{ customer || '客户现场服务' }}</text><text>{{ taskNo || '售后任务' }}</text></view><text>{{ taskType || '服务' }}</text></view>
 
@@ -81,8 +81,9 @@ export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/task-feedback') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/task-feedback') },
   mixins:[themeMixin],
-  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
+  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,draftSource:'',serverForm:null,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:''}},
   computed:{
+    draftNotice(){return this.draftSource==='restored'?'已恢复未提交草稿':'已保存未提交草稿'},
     // 与后台售后表单 VisibleFunc 一致；未知类型保留设备流程，不能因无设备就误判任务类型。
     requiresDeviceTasks(){return !['回访','收款'].includes(this.taskType)},
     isPaymentTask(){return this.taskType==='收款'},
@@ -111,7 +112,7 @@ export default {
     initializeAfterLogin(){return initializeAuthenticatedPage(this,requireLogin,this.loadData)},
     async loadData(){
       if(!this.taskId){uni.showToast({title:'缺少任务编号',icon:'none'});this.loading=false;return}
-      this.loading=true
+      this.loading=true;this.serverForm=null
       try{
         const taskResult=await loadTask(this.taskId,true)
         this.task=taskResult.task
@@ -134,8 +135,10 @@ export default {
         const saved=this.task.GenjinSJ||`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
         this.form.followDate=saved.slice(0,10);this.form.followTime=saved.slice(11,16)
         this.form.nextDate=String(this.task.XiaciGJRQ||'').slice(0,10);this.form.nextTime=String(this.task.XiaciGJRQ||'').slice(11,16)
+        this.serverForm={...this.form}
+        this.draftRestored=false;this.draftSavedAt=0;this.draftSource=''
         const draft=readTaskDraft(`finish:${this.taskId}`)
-        if(draft&&draft.savedAt){this.form={...this.form,...(draft.form||{})};this.draftRestored=true;this.draftSavedAt=draft.savedAt}
+        if(draft&&draft.savedAt){this.form={...this.form,...(draft.form||{})};this.draftRestored=true;this.draftSavedAt=draft.savedAt;this.draftSource='restored'}
       }catch(error){uni.showToast({title:error.message||'任务加载失败',icon:'none'})}finally{this.loading=false}
     },
     async loadFollowTypeOptions(){
@@ -184,7 +187,7 @@ export default {
     openPaymentOrder({orderId,menuId}={}){
       if(this.openingOrder||this.submitting||!this.isPaymentTask||!menuId||!orderId||String(orderId)!==String(this.task.DingdanID||''))return
       // 查阅订单前保留收款草稿；返回继续使用当前表单实例，不重载覆盖正在填写的内容。
-      this.saveDraft(false)
+      if(this.saveDraft(false)===false){uni.showToast({title:'草稿保存失败，请重试后查看订单',icon:'none'});return}
       this.openingOrder=true
       uni.navigateTo({url:`/pages/business/detail?key=orders&id=${encodeURIComponent(orderId)}&menuId=${encodeURIComponent(menuId)}`,fail:()=>{this.openingOrder=false;uni.showToast({title:'订单详情打开失败，请重试',icon:'none'})}})
     },
@@ -192,8 +195,23 @@ export default {
     openFullForm(){openForm({table:'Diy_ShouhouDD',rowId:this.taskId,mode:'View',title:'完整售后任务',menuAliases:['售后任务','售后订单']})},
     parseUpload(value){if(!value)return[];if(Array.isArray(value))return value;try{const rows=JSON.parse(value);return Array.isArray(rows)?rows:[rows]}catch(error){return[]}},
     openWatermarkCamera(){const query=`customer=${encodeURIComponent(this.customer)}&address=${encodeURIComponent(this.task.address||'服务现场')}`;uni.navigateTo({url:`/pages/native/watermark-camera?${query}`,success:(result)=>{if(!result.eventChannel)return;result.eventChannel.on('watermarkCaptured',async(data)=>{if(!data||!data.path)return;try{const upload=await V8.uploadFile(data.path,{path:`xjy/task-result/${this.taskId}/watermark`,preview:true});const rows=this.parseUpload(this.form.photos);rows.push(upload.Data);this.form.photos=JSON.stringify(rows)}catch(error){uni.showToast({title:error.message||'水印照片上传失败',icon:'none'})}})}})},
-    saveDraft(showToast=true){writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form}});this.draftRestored=true;this.draftSavedAt=Date.now();if(showToast)uni.showToast({title:'草稿已保存',icon:'success'})},
-    discardDraft(){removeTaskDraft(`finish:${this.taskId}`);this.draftRestored=false;this.draftSavedAt=0;this.loadData()},
+    saveDraft(showToast=true){
+      if(!this.taskId||this.loading||!this.serverForm||(this.submitting&&showToast!==false))return false
+      try{
+        const draft=writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form}})
+        this.draftRestored=true;this.draftSavedAt=draft&&draft.savedAt||Date.now();this.draftSource='saved'
+        if(showToast)uni.showToast({title:'草稿已保存',icon:'success'})
+        return true
+      }catch(error){if(showToast)uni.showToast({title:'草稿保存失败，请勿退出后重试',icon:'none'});return false}
+    },
+    discardDraft(){
+      if(this.loading||this.submitting||!this.taskId||!this.serverForm)return
+      try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){uni.showToast({title:'草稿删除失败，请重试',icon:'none'});return}
+      this.form={...this.serverForm}
+      if(this.automaticNextFollowup){this.form.nextDate=String(this.followupPlan.NextTime||'').slice(0,10);this.form.nextTime=String(this.followupPlan.NextTime||'').slice(11,16)}
+      this.draftRestored=false;this.draftSavedAt=0;this.draftSource=''
+      uni.showToast({title:'已放弃草稿',icon:'none'})
+    },
     async submit(){
       if(this.submitting)return
       if(this.requiresDeviceTasks){await this.loadDevices(true);if(!this.devicesCompleted){uni.showModal({title:'设备任务未完成',content:`还有 ${this.devices.length-this.completedDeviceCount} 台设备未完成，请先逐台处理。`,showCancel:false});return}}
@@ -211,7 +229,17 @@ export default {
       }
       if(this.isFollowUpTask){values.GenjinFS=this.selectedFollowType?this.selectedFollowType.Value:'';values.GenjinFSZ=this.selectedFollowType?this.selectedFollowType.Key:null;values.GenjinSJ=this.form.followDate?`${this.form.followDate} ${this.form.followTime}:00`:'';values.XiaciGJRQ=this.form.nextDate?`${this.form.nextDate} ${this.form.nextTime}:00`:''}
       this.submitting=true;uni.showLoading({title:'正在提交',mask:true})
-      try{await runTaskAction('finish',this.task,values);removeTaskDraft(`finish:${this.taskId}`);const channel=this.getOpenerEventChannel&&this.getOpenerEventChannel();if(channel&&channel.emit)channel.emit('taskFinished',{taskId:this.taskId});uni.showToast({title:'服务已提交验收',icon:'success'});setTimeout(()=>this.goBack(),700)}catch(error){this.saveDraft(false);uni.showToast({title:error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
+      try{
+        await runTaskAction('finish',this.task,values)
+        // 服务已提交后，本地清理失败不能再走“提交失败并存草稿”的分支。
+        let cleared=true
+        try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){cleared=false}
+        this.draftRestored=false;this.draftSavedAt=0;this.draftSource=''
+        const channel=this.getOpenerEventChannel&&this.getOpenerEventChannel()
+        if(channel&&channel.emit)channel.emit('taskFinished',{taskId:this.taskId})
+        uni.showToast({title:cleared?'服务已提交验收':'已提交，草稿清理失败',icon:cleared?'success':'none'})
+        setTimeout(()=>this.goBack(),700)
+      }catch(error){const saved=this.saveDraft(false);uni.showToast({title:saved===false?'提交失败，草稿未保存，请勿退出':error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
     },
     goBack(){uni.navigateBack()}
   }
