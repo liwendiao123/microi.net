@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.6.0
+ * Version: v1.6.1
  * Function:
- * - 官方固定资源发布控制面；AI9.0.8增加并发上限窄接口的精确契约，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
+ * - 官方固定资源发布控制面；AI9.1.0增加首次容量测量窄接口的精确契约，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
  */
 
 var PARAM = V8.Param || {};
@@ -537,7 +537,6 @@ function validateEnterpriseDirectoryContract(name, model, digest) {
   });
 }
 
-
 // OFFICIAL_AI_TRIAL_PACKAGE_CONTRACT_V1：仅接受已声明的新赠额协议；历史包闭包保持原样。
 function validateOfficialAiTrialPackage(model) {
   var info = model.PackageInfo || {}, key = 'platform-ai-trial-apply';
@@ -788,13 +787,20 @@ function validateV8FirstPackage(name, packageModel) {
       var mediaLimitsPolicy = packageModel.ResourcePolicies && packageModel.ResourcePolicies.ApiEngines
         && packageModel.ResourcePolicies.ApiEngines["platform-local-media-limits"];
       var mediaLimitsCapabilities = asArray(info.RequiredPlatformCapabilities);
-      // 历史9.0.8仍固定旧正文；9.0.9起只接受已审的传输兼容修复，不宽放任意新版本或源码。
+      // 每个已发布能力边界绑定独立正文；新测量能力不得改写9.0.8/9.0.9历史合同。
       var mediaLimitsCompat = compareVersions(info.Version, "v9.0.9") >= 0;
-      var mediaLimitsVersion = mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
-      var mediaLimitsSha = mediaLimitsCompat
+      var mediaLimitsMeasurement = compareVersions(info.Version, "v9.1.0") >= 0;
+      var mediaLimitsVersion = mediaLimitsMeasurement ? "v1.1.0" : mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
+      var mediaLimitsSha = mediaLimitsMeasurement
+        ? "1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c"
+        : mediaLimitsCompat
         ? "d184f26a827232bb3f434a2cafe1742ff9753a4c9ede109673f078199322ef96"
         : "5852feec09175bc7a919e7a9e45b6dd220d2df58712d9e47ce3a8f4b5f010c39";
-      if (compareVersions(info.ServerMinVersion, "9.1.10") < 0
+      if (compareVersions(info.ServerMinVersion, mediaLimitsMeasurement ? "9.1.11" : "9.1.10") < 0
+          || mediaLimitsMeasurement && ["ServerFeature:AiLocalMediaMeasurementV1",
+            "AiLocalMediaMeasurement/1", "LocalMediaMeasurementControl/1"].some(function(capability) {
+              return mediaLimitsCapabilities.indexOf(capability) < 0;
+            })
           || !mediaLimits || text(mediaLimits.Version) !== mediaLimitsVersion
           || text(mediaLimits.Id) !== "01M7HV60AZ5W2YG8P3Q2BM5PX0"
           || text(mediaLimits.ApiName) !== "本地媒体并发上限配置"
@@ -1166,7 +1172,6 @@ function invalidateLiveApiEngineCache(previous, latest) {
   }
 }
 
-
 // OFFICIAL_SELECTED_PROJECTION_V1：显式选择已发布资源及其接口，避免覆盖并行开发的其它母版接口。
 function readSelectedProjectionKeys() {
   if (text(PARAM.ProjectionScope).trim() !== 'Selected') return [];
@@ -1183,7 +1188,7 @@ function readSelectedProjectionKeys() {
 function requiredProjectionResources(scope) {
   if (scope === 'SystemLog') return ['app.microi.sys-log.json'];
   if (!scope) return officialApplicationResourceNames;
-  if (scope !== 'Selected') throw new Error('UnsupportedProjectionScope');
+  if (scope !== 'Selected') throw new Error('升级资源接口投影作用范围无效：UnsupportedProjectionScope');
   var input = asArray(PARAM.Resources), names = [];
   if (!input.length || input.length > officialApplicationResourceNames.length)
     throw new Error('SelectedProjectionResourcesRequired');
