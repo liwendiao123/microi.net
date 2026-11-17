@@ -36,6 +36,7 @@ import "./styles/update-log.scss";
 import "./styles/training-syllabus-deck.scss";
 import "./styles/ai-capability-docs.scss";
 import "./styles/ai-cad-landing.scss";
+import "./styles/identity-login-guide.scss";
 
 const APPEARANCE_KEY = 'vitepress-theme-appearance'
 

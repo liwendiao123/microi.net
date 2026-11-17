@@ -746,6 +746,11 @@ v9.0.9 修复宿主 HTTP 元数据和历史调试占位造成的“不支持的�
 
 新增测量协议需要后端及含六个测量动作的新版 Managed 资源一起交付；旧的并发编辑接口不等于已支持测量。管理员仍从同一后台页面调用 `platform-local-media-limits`，不手填显存峰值、工作节点地址或批准对象。测量只允许在生产关闭的 V2 拓扑中执行，与生产复用同一资源门和原任务持久队列。
 
+首次登记拓扑时，MCP `microi_manage_saas_local_media` 的 `configuration`
+必须显式传入 `enabled:false` 和 `schemaVersion:2`，才允许 `pool.Approvals:[]`。
+启用、缺少任一显式状态或旧版配置仍要求有效批准；关闭态也保留工作节点、预算和身份校验。
+工具只按本次权威回包的关闭态安全显示该拓扑，不凭调用参数降低回读校验。
+
 | 动作 | 参数 |
 | --- | --- |
 | `InspectMeasurement` | 无，读取安全目录、Revision 和活动计划 |

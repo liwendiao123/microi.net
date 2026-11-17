@@ -84,6 +84,11 @@
           <div v-if="licenseTotal > 20" class="portal-pagination"><button :disabled="licenseLoading || licensePage <= 1" @click="loadLicenses(licensePage - 1)">上一页</button><span>{{ licensePage }} / {{ Math.ceil(licenseTotal / 20) }}</span><button :disabled="licenseLoading || licensePage * 20 >= licenseTotal" @click="loadLicenses(licensePage + 1)">下一页</button></div>
         </section>
 
+        <section v-if="activeMenu === 'license-files'">
+          <ProfileLicenseFiles v-if="licenseFileAccess.CanGenerate" :key="String(currentUser.Id) + ':' + licenseFileAccess.Account" :capabilities="licenseFileAccess" :request="portalRequest" :public-request="publicLicenseRequest" @refresh-access="refreshLicenseFileAccess" />
+          <div v-else class="state-panel" role="status"><h2>{{ licenseFileAccessLoading ? '正在核验授权权益…' : '暂无文件签发权限' }}</h2><p>{{ licenseFileAccessError || '此功能仅对拥有有效个人版或企业版权益的账号开放。' }}</p><button type="button" class="ghost-action" :disabled="licenseFileAccessLoading" @click="refreshLicenseFileAccess">重新核验</button></div>
+        </section>
+
         <section v-if="activeMenu === 'invitations'" class="invitation-page">
           <article class="content-panel invitation-share"><div><span class="welcome-label">GROW TOGETHER</span><h2>邀请朋友，一起创造</h2><p>朋友通过链接完成注册后，会自动出现在你的邀请关系中。</p></div><div class="invitation-link"><input :value="invitationLink" readonly aria-label="我的邀请链接" /><button class="primary-action" @click="copyInvitationLink">复制链接</button></div></article>
           <article class="content-panel"><div class="panel-head"><div><h2>我的邀请关系</h2><p>展开节点查看下级邀请，注册时间与最后登录官网时间独立展示。</p></div></div><div class="invitation-root"><img v-if="profileAvatarUrl" :src="profileAvatarUrl" alt="" /><span v-else class="root-avatar">{{ profileInitial }}</span><div><strong>{{ profileName }}</strong><small>{{ currentUser.Account }} · 我</small></div></div><InvitationTree :key="invitationRefreshKey" :parent-id="String(currentUser.Id)" :load-children="loadInvitationChildren" /></article>
@@ -326,6 +331,7 @@ import ProfileAiSummary from './ProfileAiSummary.vue'
 import { normalizeRelayQuota } from '../profile-relay-quota.mjs'
 import InvitationTree from './InvitationTree.vue'
 import ProfileStarGiftRecords from './ProfileStarGiftRecords.vue'
+import ProfileLicenseFiles from './ProfileLicenseFiles.vue'
 import { buildSiteSessionHeaders, getOrCreateSiteDid } from '../utils/site-session.js'
 import { getInitialProfileLocale, normalizeProfileLocale, translateProfile } from '../profile-i18n'
 import { createOpenClawAuthBridge, isOpenClawBridgeMode } from '../openclaw-auth-bridge'
@@ -343,6 +349,10 @@ const tenantCenter = ref({})
 const starGiftCanView = ref(false)
 const starGiftAccessLoading = ref(false)
 const starGiftAccessError = ref('')
+const licenseFileAccess = ref({ CanGenerate: false })
+const licenseFileAccessLoading = ref(false)
+const licenseFileAccessError = ref('')
+let licenseFileAccessGeneration = 0
 const tenants = ref([])
 const tenantAdminCredentials = ref({})
 const isLoading = ref(false)
@@ -410,13 +420,14 @@ const menus = computed(() => [
   { key: 'systems', name: '我的系统', icon: '▦' },
   { key: 'create', name: t('createTenant'), icon: '+' },
   { key: 'licenses', name: '系统授权', icon: '✓' },
+  ...(licenseFileAccess.value.CanGenerate ? [{ key: 'license-files', name: 'License 文件授权', icon: '↓' }] : []),
   { key: 'invitations', name: '邀请关系', icon: '♧' },
   ...(starGiftCanView.value ? [{ key: 'star-gift-registration', name: 'Star活动登记', icon: '☆' }] : []),
   { key: 'ai', name: t('aiRelay'), icon: 'AI' },
   { key: 'account', name: t('account'), icon: '◉' }
 ])
 
-const menuKeys = ['overview', 'systems', 'create', 'licenses', 'invitations', 'star-gift-registration', 'ai', 'account']
+const menuKeys = ['overview', 'systems', 'create', 'licenses', 'license-files', 'invitations', 'star-gift-registration', 'ai', 'account']
 const routeAliases = { tenants: 'systems', billing: 'licenses' }
 
 const tenantStepMessages = {
@@ -480,6 +491,7 @@ const pageTitle = computed(() => {
     overview: '账户概览',
     systems: '我的系统',
     licenses: '系统授权',
+    'license-files': 'License 文件授权',
     invitations: '邀请关系',
     'star-gift-registration': 'Star活动登记',
     create: t('createTenant'),
@@ -492,6 +504,7 @@ const pageDesc = computed(() => {
   if (!isAuthed.value) return t('loginPageDesc')
   if (activeMenu.value === 'create') return t('createPageDesc')
   if (activeMenu.value === 'star-gift-registration') return '活动登记资料与核验进度，仅授权角色可见。'
+  if (activeMenu.value === 'license-files') return '为客户服务器生成授权文件，下载后上传部署，并随时查看本人授权历史。'
   const descriptions = { overview: '你的系统、授权与邀请，一个清晰的工作空间。', systems: '管理你已创建的云端系统。', licenses: '查看这个帐号的全部系统授权和申请进度。', invitations: '分享吾码，查看你的多级邀请关系。', ai: '专注对话和创作，按需查看使用记录。', account: '管理公开资料与账户设置。' }
   return descriptions[activeMenu.value] || t('pageDesc', { name: profileName.value })
 })
@@ -1130,7 +1143,7 @@ async function acknowledgeTenantBootstrapCredential(traceId, deliveryId) {
 
 async function refreshCenter() {
   if (!isAuthed.value) return
-  await refreshStarGiftAccess()
+  await Promise.all([refreshStarGiftAccess(), refreshLicenseFileAccess()])
   isLoading.value = true
   profileError.value = ''
   try {
@@ -1166,6 +1179,37 @@ async function refreshCenter() {
 
 const licenses = ref([]), licenseTotal = ref(0), licensePage = ref(1), licenseLoading = ref(false), licenseError = ref('')
 const invitationRefreshKey = ref(0)
+async function refreshLicenseFileAccess() {
+  const generation = ++licenseFileAccessGeneration
+  const owner = String(currentUser.value?.Id || '')
+  if (!isAuthed.value) { licenseFileAccess.value = { CanGenerate: false }; return }
+  licenseFileAccessLoading.value = true
+  licenseFileAccessError.value = ''
+  try {
+    const data = await portalRequest('official_account_licenses', { Action: 'Capabilities' })
+    if (generation === licenseFileAccessGeneration && owner === String(currentUser.value?.Id || '')) {
+      licenseFileAccess.value = { ...data, CanGenerate: data.CanGenerate === true }
+    }
+  } catch (error) {
+    if (generation === licenseFileAccessGeneration) { licenseFileAccess.value = { CanGenerate: false }; licenseFileAccessError.value = error.message }
+  } finally {
+    if (generation === licenseFileAccessGeneration) licenseFileAccessLoading.value = false
+  }
+}
+async function publicLicenseRequest(action, input) {
+  if (!['GetCaptcha', 'Apply'].includes(action)) throw new Error('不支持的授权操作。')
+  const response = await fetch(`${API_BASE}/api/License/${action}`, {
+    method: action === 'GetCaptcha' ? 'GET' : 'POST', cache: 'no-store', credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' }, ...(input ? { body: JSON.stringify(input) } : {})
+  })
+  const result = await response.json()
+  if (!response.ok || Number(result.Code) !== 1) throw new Error(result.Msg || '授权服务暂不可用。')
+  return result.Data || {}
+}
+watch(() => String(currentUser.value?.Id || ''), () => {
+  licenseFileAccessGeneration++
+  licenseFileAccess.value = { CanGenerate: false }
+})
 // 能力来自服务端主库复核，浏览器缓存里的 RoleIds 不决定入口是否可见。
 async function refreshStarGiftAccess() {
   starGiftCanView.value = false

@@ -52,7 +52,8 @@ flowchart LR
 4. 为导入的企业人员设置统一密码。后台再次检查目标结构、凭据和映射条件，
    条件未完成时不会启用；大批量准备使用可恢复后台任务。
 5. 启用后自动核对同步。新增成员从企业目录选择，并明确授予本系统角色或岗位授权；
-   同步完成后，成员使用统一身份进入系统，也可从顶栏【切换系统】切换已授权系统。
+   同步完成后，成员使用统一身份进入系统，也可从右上角用户名下拉菜单中的
+   【切换系统】切换已授权系统，该项位于【个人中心】下方。
 
 同一部署、同一 API 的系统切换复用现有 DiyToken，为目标系统重新签发自己的会话，
 不把 Token 放入 URL。独立部署或需要跳转不同域名入口的身份联邦，按
@@ -74,6 +75,39 @@ flowchart LR
 纳管只作用于当前节点的 `OsClientType + OsClientNetwork` 分区。物理库身份无法核对、
 目标与主租户指向同一库，或目标库已经被另一纳管系统标识使用时，接入检查会拒绝。
 实际客户接入前仍需对其定制字段、业务引用和登录入口完成验收。
+
+### AI / MCP 管理与验收
+
+使用已绑定主租户的 MCP，先核对 `microi_get_status` 的 API、OsClient、Type 和 Network，
+通过 `microi_get_db_schema` 检查目录结构，再调用现有 `microi_run_engine`；
+无需另建维护引擎或开放子租户跨库读取。
+
+| 接口引擎 | 只读动作 | 用途 |
+| --- | --- | --- |
+| `platform-enterprise-directory` | `Bootstrap` | 当前操作者、可发现系统及纳管策略 |
+| 同上 | `Read`，带 `Kind=User/Department/Job/Role`、`Target`、`Page` | 回读主目录或目标系统的记录、原 Id 与角色目录 |
+| 同上 | `Plans/Links/Members/Changes/JobGrants`，带 `Target` | 核对预检计划、映射、成员、同步回执及岗位授权 |
+| `platform-enterprise-session` | `Systems` | 当前用户已经获得访问资格且同步完成的系统 |
+
+例如，让 AI 查询某系统的纳管成员时，调用：
+
+```json
+{
+  "apiEngineKey": "platform-enterprise-directory",
+  "params": { "Action": "Members", "Target": "已核实的目标OsClient" },
+  "confirmExecution": "platform-enterprise-directory"
+}
+```
+
+`confirmExecution` 是通用 MCP 执行工具的确认参数，不会使只读动作变成写入，
+也不授予当前用户额外权限。接入、映射、启用、授权、退出等写动作必须按前述流程，
+保留稳定 `RequestId`，未知结果先回读原计划或任务。
+
+自动化验收分层记录：离线规则与真实事务测试覆盖七选十、原 Id、同名不合并、角色/岗位撤权、
+到期、凭据、漂移、租约及恢复；真实 HTTP 和浏览器验收覆盖实际登录与原菜单入口。
+这些不能替代客户十个真实数据库、两个实际节点及定制业务引用的联调。
+客户接入前应逐系统记录同步完成、用户登录、业务引用、权限回收与退出后的独立登录结果，
+不能仅凭单元测试数量声明已完成全部客户验收。
 
 ## 官方应用职责边界
 

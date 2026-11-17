@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-export const portalRoutes = ['overview', 'systems', 'create', 'licenses', 'invitations', 'star-gift-registration', 'ai', 'account'];
+export const portalRoutes = ['overview', 'systems', 'create', 'licenses', 'license-files', 'invitations', 'star-gift-registration', 'ai', 'account'];
 const sourceFiles = [
   'docs/.vitepress/theme/components/ProfilePage.vue',
   'docs/.vitepress/theme/components/InvitationTree.vue',
@@ -13,6 +13,8 @@ const sourceFiles = [
   'docs/.vitepress/theme/profile-i18n.ts',
   'docs/.vitepress/theme/styles/mainstream.scss',
   'docs/.vitepress/theme/components/ProfileStarGiftRecords.vue',
+  'docs/.vitepress/theme/components/ProfileLicenseFiles.vue',
+  'docs/.vitepress/theme/utils/license-files.js',
   'server/api-engines/official-star-gift-records.js'
 ];
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');

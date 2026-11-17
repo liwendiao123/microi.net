@@ -35,7 +35,7 @@
 		"test:offline-download": "node --test tests/offline-download.test.mjs",
 		"test:dns-upstream": "node --test server/tests/dns-ip-upstream.test.mjs",
 		"test:star-gift": "node --test server/tests/star-gift-records.test.mjs",
-		"test:microservice-docs": "node --test tests/microservice-docs.test.mjs",
+		"test:microservice-docs": "node --test tests/microservice-docs.test.mjs tests/identity-login-guide.test.mjs",
 		"test:image-lightbox": "node --test tests/doc-image-lightbox.test.mjs",
 		"test:ai-media": "node --test tests/ai-media-docs.test.mjs",
 		"test:ai-capability-docs": "node --test tests/ai-capability-docs.test.mjs",

@@ -33,6 +33,12 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 | 访问密钥 | `microi_list_my_access_keys`、`microi_create_my_access_key`、`microi_revoke_my_access_key` | 管理当前用户自己的限期访问密钥 |
 | E2E | `microi_get_playwright_context`、`microi_plan_playwright_e2e` | 生成租户绑定的测试上下文和计划 |
 
+企业统一用户、组织、岗位和应用角色复用 `microi_run_engine`，
+由 `platform-enterprise-directory` 的 `Bootstrap/Read/Plans/Links/Members/Changes/JobGrants`
+发现并回读，个人可切换系统由 `platform-enterprise-session` 的 `Systems` 查询。
+先核对主租户及运行分区，接入与授权仍由可信后端检查；不直接写协议表、不授予子租户跨库能力。
+完整参数、接入流程及真实十库验收边界见 [SaaS企业统一目录](../system-engine/saas-engine.md#ai-mcp-管理与验收)。
+
 审批工作流包需包含 `FlowDesign/Nodes/Lines`。MCP 保存前检查人工节点的人员策略、
 节点类型、坐标重叠与拓扑可达性，并回读当前租户的用户、角色、部门和岗位 Id；
 缺省坐标会按拓扑补成像素值。模块 `openType=WorkFlow` 可在同一 Manifest 中通过
