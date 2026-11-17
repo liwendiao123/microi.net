@@ -56,6 +56,116 @@ test('VideoFlow control plane requires CAS, rejects arbitrary columns and strips
         await server.close();
     }
 });
+test('VideoFlow director catalog accepts configured rows and preserves legacy partial configuration', async () => {
+    const calls = [];
+    const backend = { manageSaasVideoFlow: async (input) => {
+            calls.push(input);
+            return { Code: 1, Data: {} };
+        } };
+    const server = createMcpServer(backend, { label: 'test', osClient: 'itdos',
+        apiBaseUrl: 'https://test.invalid', codexMode: true });
+    const client = new Client({ name: 'saas-videoflow-catalog-test', version: '1' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const save = (configuration) => client.callTool({ name: 'microi_codex',
+        arguments: { action: 'microi_manage_saas_videoflow', params: { action: 'Save', expectedRevision: 'a'.repeat(64),
+                confirmExecution: 'SAVE_VIDEOFLOW:itdos:' + 'a'.repeat(64), configuration } } });
+    const row = { Alias: 'director:local-qwen', ModelId: 'local-model', Label: '本地千问',
+        ContextWindow: 16384, MaxOutputTokens: 2048 };
+    try {
+        assert.notEqual((await save({ models: [row] })).isError, true);
+        assert.deepEqual(calls[0].configuration, { models: [row] });
+        const models = Array.from({ length: 16 }, (_, index) => ({ ...row, Alias: `director:model-${index}`,
+            ModelId: `model-${index}` }));
+        assert.notEqual((await save({ models })).isError, true);
+        assert.deepEqual(calls[1].configuration.models, models);
+        for (const configuration of [{ modelId: 'legacy-model' }, { timeoutSeconds: 180 }, { enabled: false }]) {
+            assert.notEqual((await save(configuration)).isError, true);
+            assert.deepEqual(calls.at(-1).configuration, configuration);
+            assert.equal(Object.hasOwn(calls.at(-1).configuration, 'models'), false);
+        }
+        assert.equal(calls.length, 5);
+        assert.notEqual((await save({ models: [] })).isError, true);
+        assert.deepEqual(calls.at(-1).configuration, { models: [] });
+        const boundaries = [
+            { ...row, Alias: 'director:0_model', ContextWindow: 2048, MaxOutputTokens: 128 },
+            { ...row, Alias: 'director:' + 'a'.repeat(48), ModelId: 'M'.repeat(50), Label: '文'.repeat(80),
+                ContextWindow: 262144, MaxOutputTokens: 32768 },
+        ];
+        assert.notEqual((await save({ models: boundaries })).isError, true);
+        assert.deepEqual(calls.at(-1).configuration.models, boundaries);
+        const accepted = calls.length;
+        const { Label: _label, ...missingLabel } = row;
+        const invalidModels = [
+            null, {}, '[]', [null], [missingLabel],
+            [...models, { ...row, Alias: 'director:model-16', ModelId: 'model-16' }],
+            [row, { ...row, ModelId: 'other-model' }],
+            [row, { ...row, Alias: 'director:other' }],
+            [row, { ...row, Alias: 'director:other', ModelId: 'LOCAL-MODEL' }],
+            ...['director', 'director:', 'director:Qwen', 'director:-qwen', 'director:a.b', 'director:qwen\n',
+                'director:' + 'a'.repeat(49), 'arbitrary-model'].map(Alias => [{ ...row, Alias }]),
+            ...['', ' ', ' bad-id', 'bad-id ', 'bad.id', 'bad/id', 'bad-id\n', 'a'.repeat(51)]
+                .map(ModelId => [{ ...row, ModelId }]),
+            ...['', ' ', ' padded', 'padded ', '\u3000label', 'label\u202f', 'bad\nlabel', 'bad\u0085label', 'a'.repeat(81)]
+                .map(Label => [{ ...row, Label }]),
+            ...[2047, 262145, 16384.5, '16384', null].map(ContextWindow => [{ ...row, ContextWindow }]),
+            ...[127, 32769, 2048.5, '2048', null, 16384].map(MaxOutputTokens => [{ ...row, MaxOutputTokens }]),
+            [{ ...row, ContextWindow: 2048, MaxOutputTokens: 2049 }],
+            [{ ...row, Endpoint: 'https://arbitrary.invalid' }],
+            [{ ...row, ApiKey: 'untrusted-key' }],
+            [{ alias: row.Alias, ModelId: row.ModelId, Label: row.Label,
+                    ContextWindow: row.ContextWindow, MaxOutputTokens: row.MaxOutputTokens }],
+        ];
+        for (const invalid of invalidModels) {
+            assert.equal((await save({ models: invalid })).isError, true, JSON.stringify(invalid));
+            assert.equal(calls.length, accepted, 'invalid catalog must fail before backend invocation');
+        }
+    }
+    finally {
+        await client.close();
+        await server.close();
+    }
+});
+test('VideoFlow catalog response projects only audited row fields and drops nested credentials', async () => {
+    const row = { Alias: 'director:local-qwen', ModelId: 'local-model', Label: '本地千问',
+        ContextWindow: 16384, MaxOutputTokens: 2048 };
+    const secret = 'catalog-private-credential-must-not-return';
+    let responseModels = [{ ...row, ApiKey: secret, Endpoint: 'https://private.invalid/' + secret,
+            Configuration: { sharedSecret: secret } }];
+    const backend = { manageSaasVideoFlow: async () => ({ Code: 1, Msg: secret,
+            Data: { Models: responseModels, SharedSecret: secret, SecretValuesReturned: false } }) };
+    const server = createMcpServer(backend, { label: 'test', osClient: 'itdos',
+        apiBaseUrl: 'https://test.invalid', codexMode: true });
+    const client = new Client({ name: 'saas-videoflow-projection-test', version: '1' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const inspect = () => client.callTool({ name: 'microi_codex',
+        arguments: { action: 'microi_manage_saas_videoflow', params: { action: 'Inspect' } } });
+    const data = (result) => {
+        const content = result.content;
+        return JSON.parse(content.find(item => item.type === 'text').text).Data;
+    };
+    try {
+        const result = await inspect();
+        assert.notEqual(result.isError, true);
+        assert.deepEqual(data(result).Models, [row]);
+        assert.doesNotMatch(JSON.stringify(result), /catalog-private|ApiKey|Endpoint|Configuration|SharedSecret/);
+        responseModels = [];
+        assert.deepEqual(data(await inspect()).Models, []);
+        for (const invalid of [{ secret }, [null], [{ ...row, ModelId: { secret } }],
+            [{ ...row, Label: { secret } }], [{ ...row, MaxOutputTokens: row.ContextWindow }],
+            [row, row], Array.from({ length: 17 }, () => row)]) {
+            responseModels = invalid;
+            const rejected = await inspect();
+            assert.equal(data(rejected).Models, undefined);
+            assert.doesNotMatch(JSON.stringify(rejected), /catalog-private|ApiKey|Endpoint|Configuration|SharedSecret/);
+        }
+    }
+    finally {
+        await client.close();
+        await server.close();
+    }
+});
 test('credential request stays on the fixed endpoint and never redirects or replays an uncertain save', async () => {
     let requests = 0;
     let observed;

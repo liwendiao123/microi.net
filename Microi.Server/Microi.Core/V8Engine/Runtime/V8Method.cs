@@ -874,6 +874,17 @@ namespace Microi.net
         {
             return Dos.Common.IPHelper.GetClientIP(DiyHttpContext.Current);
         }
+
+        /// <summary>
+        /// 防刷与额度领取只采用宿主确认的连接地址；代理配置仍由 SaaS 引擎维护。
+        /// </summary>
+        public DosResult<string> GetTrustedClientIP()
+        {
+            var address = SecurityGuardRuntimePolicy.GetConnectionIp(DiyHttpContext.Current);
+            return string.IsNullOrWhiteSpace(address)
+                ? new DosResult<string>(0, null, "当前请求没有可信客户端地址。")
+                : new DosResult<string>(1, address);
+        }
         public JObject SetSysUserRoleInfo(dynamic userModel, string osClient)
         {
             return new DiyToken().SetSysUserRoleInfo(userModel, osClient);

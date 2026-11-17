@@ -18,10 +18,10 @@ namespace Microi.net
             return Cache.ReadAsync("native:"+scope,ct=>Task.Run(()=>
             {
                 ct.ThrowIfCancellationRequested();
-                var rows=OsClientExtend.GetClient(tenant).Db.FromSql(FrameworkStatusTaskQuery.Sql)
+                var rows=AiLocalMediaBackgroundTaskService.BindPoolWorkerParameters(OsClientExtend.GetClient(tenant).Db.FromSql(FrameworkStatusTaskQuery.Sql)
                     .AddInParameter("tenant",tenant).AddInParameter("owner",owner).AddInParameter("administrator",administrator?1:0)
                     .AddInParameter("localWorker",AiLocalMediaBackgroundTaskService.WorkerApiEngineKey).AddInParameter("timelineWorker",AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
-                    .AddInParameter("runtimeType",type).AddInParameter("runtimeNetwork",network).SetCommandTimeout(2).ToList<dynamic>();
+                    .AddInParameter("runtimeType",type).AddInParameter("runtimeNetwork",network)).SetCommandTimeout(2).ToList<dynamic>();
                 if(rows==null||rows.Count!=1)throw new InvalidOperationException("NativeStatusQueryUnavailable");
                 return FrameworkStatusTaskQuery.Snapshot("scheduler-"+FrameworkStatusProtocol.Hash(tenant+"\n"+type+"\n"+network).Substring(0,16),JObject.FromObject((object)rows[0]),administrator,DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ",CultureInfo.InvariantCulture));
             },ct),cancellation);

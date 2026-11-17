@@ -11,8 +11,15 @@
         }"
         data-testid="unified-ai-assistant"
     >
-        <aside v-if="showHistorySidebar" class="ai-engine-sidebar" data-testid="unified-ai-history">
+        <button v-if="showHistorySidebar" type="button" class="history-backdrop" aria-label="关闭对话历史" @click="historyPanelVisible = false"></button>
+        <aside v-if="showHistorySidebar" id="ai-conversation-history" class="ai-engine-sidebar" data-testid="unified-ai-history" aria-label="对话历史" @keydown.esc="historyPanelVisible = false">
             <template v-if="activeWorkspace === 'chat'">
+                <div class="history-sidebar-heading">
+                    <strong>对话历史</strong>
+                    <button type="button" class="history-icon-button" aria-label="收起对话历史" aria-controls="ai-conversation-history" :aria-expanded="showHistorySidebar" data-testid="unified-ai-history-collapse" @click="historyPanelVisible = false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16m7-12-4 4 4 4" /></svg>
+                    </button>
+                </div>
                 <div class="sidebar-actions">
                     <el-button
                         class="new-chat-btn"
@@ -27,6 +34,9 @@
                         placeholder="搜索历史"
                         size="small"
                     />
+                    <el-button v-if="isAiAdmin" size="small" :disabled="historyLoading" @click="toggleTeamHistory">
+                        {{ teamHistoryMode ? '返回我的对话' : '团队客户端对话' }}
+                    </el-button>
                 </div>
 
                 <div class="history-tabs" aria-label="对话状态">
@@ -61,9 +71,9 @@
                                 {{ item.title }}
                                 <em v-if="item.source === SECURE_DATA_SOURCE">安全数据</em>
                             </span>
-                            <small>{{ item.lastTime || "-" }}</small>
+                            <small>{{ [item.ownerName, item.clientType, item.clientLabel, item.lastTime || "-"].filter(Boolean).join(" · ") }}</small>
                         </button>
-                        <el-tooltip content="修改标题" placement="top">
+                        <el-tooltip v-if="!item.teamReadOnly" content="修改标题" placement="top">
                             <button
                                 type="button"
                                 class="conversation-action"
@@ -74,7 +84,7 @@
                                 <el-icon><EditPen /></el-icon>
                             </button>
                         </el-tooltip>
-                        <el-tooltip :content="item.archived ? '还原对话' : '归档任务'" placement="right">
+                        <el-tooltip v-if="!item.teamReadOnly" :content="item.archived ? '还原对话' : '归档任务'" placement="right">
                             <button
                                 type="button"
                                 class="conversation-action"
@@ -130,6 +140,9 @@
         <main class="ai-engine-main" :class="{ 'is-apps': activeWorkspace === 'apps' }">
             <header class="ai-engine-header">
                 <div class="header-left">
+                    <button v-if="!embedded && activeWorkspace === 'chat' && !showHistorySidebar" type="button" class="history-icon-button history-expand-button" aria-label="展开对话历史" aria-controls="ai-conversation-history" :aria-expanded="showHistorySidebar" data-testid="unified-ai-history-toggle" @click="historyPanelVisible = true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16m4-12 4 4-4 4" /></svg>
+                    </button>
                     <div v-if="activeWorkspace === 'apps'" class="header-workspace-switch">
                         <button type="button" @click="activeWorkspace = 'chat'">AI对话</button>
                         <button type="button" class="active" @click="activeWorkspace = 'apps'">AI应用</button>
@@ -154,14 +167,6 @@
                     <el-button v-if="activeWorkspace !== 'chat'" plain :icon="ArrowLeft" @click="openChatWorkspace('chat')">
                         返回能力首页
                     </el-button>
-                    <el-button
-                        v-if="!embedded && activeWorkspace === 'chat'"
-                        plain
-                        :class="{ active: historyPanelVisible }"
-                        :icon="Box"
-                        data-testid="unified-ai-history-toggle"
-                        @click="historyPanelVisible = !historyPanelVisible"
-                    >历史创作</el-button>
                     <el-button v-if="embedded" class="full-assistant-btn" plain :icon="ArrowRight" @click="goFullAiAssistant">
                         完整AI助手
                     </el-button>
@@ -441,7 +446,11 @@
                 </div>
             </section>
 
-            <footer class="composer">
+            <footer v-if="teamConversationReadOnly" class="composer">
+                <span>团队客户端会话仅供查阅</span>
+                <el-button :icon="EditPen" @click="newConversation">新建我的对话</el-button>
+            </footer>
+            <footer v-else class="composer">
                 <div class="composer-box">
                     <el-input
                         v-model="inputText"
@@ -788,7 +797,7 @@
 </template>
 
 <script setup>
-import { readAiHistoryPage, readAiConversation } from "@/utils/ai-conversation-history";
+import { readAiHistoryPage, readAiConversation, readMcpHistoryPage, readMcpConversation } from "@/utils/ai-conversation-history";
 import { computed, defineAsyncComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useDiyStore } from "@/pinia";
@@ -897,6 +906,9 @@ const historyView = ref("active");
 const historyActionLoading = ref("");
 const conversations = ref([]);
 const historyNextPage = ref(null);
+const teamHistoryMode = ref(false);
+const teamConversationReadOnly = ref(false);
+const teamConversationOwnerName = ref("");
 let historyLoaded = false;
 const messages = ref([]);
 const currentConversationId = ref(makeId("chat"));
@@ -914,7 +926,7 @@ const aiModelTableId = ref("");
 const aiModelSysMenuId = ref("");
 const modelDrawerVisible = ref(false);
 const activeWorkspace = ref("chat");
-const historyPanelVisible = ref(false);
+const historyPanelVisible = ref(!diyStore.IsPhoneView);
 const isLanding = computed(() => activeWorkspace.value === "chat" && messages.value.length === 0);
 const showHistorySidebar = computed(() => !embedded.value && activeWorkspace.value === "chat" && historyPanelVisible.value);
 const imageStudioRef = ref(null);
@@ -1105,6 +1117,7 @@ const workspaceTitle = computed(() => ({
     apps: "AI应用"
 }[activeWorkspace.value] || "AI助手"));
 const currentUserName = computed(() => {
+    if (teamConversationReadOnly.value) return teamConversationOwnerName.value || "团队成员";
     const user = currentUser.value || {};
     return user.Name || user.Account || "你";
 });
@@ -1147,9 +1160,17 @@ onMounted(async () => {
     const tasks = [loadAiModels(), loadAiEngineMeta(), loadSecureAssistantBootstrap()];
     if (isAiAdmin.value) tasks.push(loadPlatformStats());
     await Promise.all(tasks);
-    // 首页嵌入态不预取历史；用户打开历史面板后再读取摘要。
+    // 完整助手首屏展示历史摘要；嵌入首页仍按需读取，避免额外私有数据请求。
+    if (showHistorySidebar.value) await loadHistory();
 });
 watch(showHistorySidebar, visible => { if (visible && !historyLoaded) void loadHistory(); });
+watch([osClient, () => currentUser.value.Id], () => {
+    teamHistoryMode.value = false;
+    conversations.value = [];
+    historyNextPage.value = null;
+    historyLoaded = false;
+    newConversation();
+});
 
 onBeforeUnmount(() => stopVideoPolling());
 
@@ -1515,18 +1536,33 @@ async function loadHistory(append = false) {
     historyLoading.value = true;
     try {
         const unified = append ? [...conversations.value] : [];
-        const data = await readAiHistoryPage(DiyCommon, SOURCE, append ? historyNextPage.value : 1);
+        const requestOwner = String(currentUser.value.Id || "");
+        const requestTeam = teamHistoryMode.value;
+        const data = requestTeam
+            ? await readMcpHistoryPage(DiyCommon, { Scope: "team", ...(append ? { AfterId: historyNextPage.value } : {}) })
+            : await readAiHistoryPage(DiyCommon, SOURCE, append ? historyNextPage.value : 1);
+        if (requestOwner !== String(currentUser.value.Id || "") || requestTeam !== teamHistoryMode.value) return;
         historyNextPage.value = data.HasMore ? data.NextPage : null;
         for (const item of data.Conversations || []) {
             const key = `${SOURCE}:${item.Id}`;
             const existing = unified.find(row => row.key === key);
-            if (existing) { existing.archived = existing.archived || item.Archived; continue; }
+            if (existing) {
+                existing.archived = existing.archived || item.Archived;
+                if (toTimestamp(item.LastTime) > existing.lastTimestamp) {
+                    existing.lastTimestamp = toTimestamp(item.LastTime);
+                    existing.lastTime = formatHistoryTime(item.LastTime);
+                }
+                continue;
+            }
             unified.push({ id: item.Id, key, source: SOURCE, title: item.Title || '新对话',
                 lastTime: formatHistoryTime(item.LastTime), lastTimestamp: toTimestamp(item.LastTime),
-                archived: Boolean(item.Archived), records: null });
+                archived: Boolean(item.Archived), records: null, ownerId: item.UserId,
+                ownerName: item.UserName || "", clientType: item.ClientType || "",
+                clientLabel: item.ClientLabel || String(item.ClientId || "").slice(0, 8),
+                teamReadOnly: requestTeam });
         }
 
-        if (!append && secureAssistantAvailable.value) {
+        if (!append && !requestTeam && secureAssistantAvailable.value) {
             try {
                 const data = await listMobileAiConversations(DiyCommon);
                 const secureItems = (Array.isArray(data.Conversations) ? data.Conversations : []).map((item) => ({
@@ -1579,9 +1615,19 @@ function newConversation() {
     currentConversationSource.value = SOURCE;
     currentConversationId.value = makeId("chat");
     messages.value = [];
+    teamConversationReadOnly.value = false;
+    teamConversationOwnerName.value = "";
     inputText.value = "";
     selectedFiles.value = [];
-    historyPanelVisible.value = false;
+    if (diyStore.IsPhoneView) historyPanelVisible.value = false;
+}
+
+async function toggleTeamHistory() {
+    if (!isAiAdmin.value || historyLoading.value) return;
+    teamHistoryMode.value = !teamHistoryMode.value;
+    historyNextPage.value = null;
+    newConversation();
+    await loadHistory();
 }
 
 function isCurrentConversation(item) {
@@ -1590,6 +1636,7 @@ function isCurrentConversation(item) {
 }
 
 async function setConversationArchived(item, archived) {
+    if (item?.teamReadOnly) return;
     if (!item?.id || historyActionLoading.value) return;
     if (item.source === SECURE_DATA_SOURCE) {
         historyActionLoading.value = item.id;
@@ -1633,6 +1680,7 @@ async function setConversationArchived(item, archived) {
 }
 
 async function editConversationTitle(item) {
+    if (item?.teamReadOnly) return;
     if (!item?.id || historyActionLoading.value) return;
 
     try {
@@ -1674,9 +1722,12 @@ async function editConversationTitle(item) {
 }
 
 async function selectConversation(item) {
+    if (diyStore.IsPhoneView) historyPanelVisible.value = false;
     cancelRequest();
     currentConversationId.value = item.id;
     currentConversationSource.value = item.source || SOURCE;
+    teamConversationReadOnly.value = Boolean(item.teamReadOnly);
+    teamConversationOwnerName.value = item.UserName || item.ownerName || "";
     selectedFiles.value = [];
     if (item.source === SECURE_DATA_SOURCE) {
         semanticMode.value = "secure-data";
@@ -1715,7 +1766,9 @@ async function selectConversation(item) {
     historyLoading.value = true;
     messages.value = [];
     let records;
-    try { records = await readAiConversation(DiyCommon, SOURCE, item.id); }
+    try { records = item.teamReadOnly
+        ? await readMcpConversation(DiyCommon, item.id, item.ownerId)
+        : await readAiConversation(DiyCommon, SOURCE, item.id); }
     catch (error) { if (isCurrentConversation(item)) ElMessage.error(error?.message || "会话读取失败"); return; }
     finally { if (isCurrentConversation(item)) historyLoading.value = false; }
     if (!isCurrentConversation(item)) return;
@@ -2243,6 +2296,7 @@ function applyRequestedWorkspace() {
 }
 
 async function sendMessage() {
+    if (teamConversationReadOnly.value) return;
     const text = inputText.value.trim();
     if (sendDisabled.value) return;
     if (!selectedAiModel.value?.Id || !selectedRuntimeModelId.value) {
@@ -3239,6 +3293,7 @@ async function copyText(text) {
 
 <style scoped>
 .ai-engine-page {
+    position: relative;
     height: calc(100vh - 104px);
     min-height: 0;
     display: grid;
@@ -6037,6 +6092,23 @@ body.dark .ai-engine-page,
 
 .ai-engine-page:not(.is-history-open) {
     grid-template-columns: minmax(0, 1fr);
+}
+
+.history-backdrop { display: none; }
+.history-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 58px; padding: 0 12px 0 16px; color: var(--ai-text); }
+.history-sidebar-heading strong { font-size: 14px; font-weight: 650; }
+.history-icon-button { display: inline-flex; flex: 0 0 36px; width: 36px; height: 36px; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: var(--mci-shape-button, 6px); background: transparent; color: var(--ai-text-secondary); cursor: pointer; }
+.history-icon-button svg { width: 21px; height: 21px; }
+.history-icon-button:hover { background: var(--ai-surface); color: var(--ai-text); }
+.history-icon-button:focus-visible { outline: 2px solid var(--ai-primary); outline-offset: 2px; }
+.ai-engine-sidebar { min-height: 0; overflow: hidden; }
+.ai-engine-sidebar .sidebar-actions { flex: 0 0 auto; padding: 0 12px 12px; gap: 8px; }
+.ai-engine-sidebar .conversation-list { min-height: 0; flex: 1 1 auto; overflow-y: auto; }
+
+@media (max-width: 760px) {
+    .history-backdrop { display: block; position: fixed; inset: 0; z-index: 2001; border: 0; background: var(--el-overlay-color-lighter, rgba(0, 0, 0, .32)); }
+    .ai-engine-page .ai-engine-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2002; width: min(300px, calc(100% - 48px)); height: 100dvh; max-height: none; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; background: var(--ai-panel); box-shadow: var(--ai-shadow); }
+    .history-icon-button { width: 44px; height: 44px; flex-basis: 44px; }
 }
 
 .header-tools .active {

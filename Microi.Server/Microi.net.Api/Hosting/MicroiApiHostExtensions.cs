@@ -229,6 +229,12 @@ public static class MicroiApiHostExtensions
             "IdentityVerification",
             () => DiyHttpContext.Current?.RequestServices
                 ?.GetRequiredService<IdentityVerificationRuntime>());
+        // 并发配置只能由固定受管接口调用；宿主适配真实 DiyToken，持久锁与 CAS 复用平台原子。
+        services.AddTransient<LocalMediaLimitsRuntime>();
+        PlatformApiRuntimeRegistry.RegisterFactory(
+            "LocalMediaLimits",
+            () => DiyHttpContext.Current?.RequestServices
+                ?.GetRequiredService<LocalMediaLimitsRuntime>());
         services.AddUEditorService("ueditor.json", true, Path.Combine(AppContext.BaseDirectory, "wwwroot"));
         services.AddControllersWithViews(options =>
             {

@@ -98,6 +98,17 @@ test('启动包保留 SaaS 物理兼容但不安装可选功能的配置界面',
   assert.equal(pkg.DiyFieldRetirements?.length || 0, 0, '缩小恢复范围不能卸载既有应用的字段');
 });
 
+test('启动包仅排除企业目录可选界面元数据，保留身份状态物理列', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const user = pkg.DiyTables.find(row => row.Name.toLowerCase() === 'sys_user');
+  assert.ok(user);
+  assert.equal(pkg.DiyFields.some(field => field.TableId === user.Id && field.Name === 'EnterpriseDirectoryOnly'), false);
+  assert.equal(pkg.PhysicalColumns.filter(column =>
+    column.TABLE_NAME.toLowerCase() === 'sys_user' && column.COLUMN_NAME === 'EnterpriseDirectoryOnly').length, 1);
+  assert.ok(pkg.DDLStatements.some(row =>
+    row.TableName.toLowerCase() === 'sys_user' && row.DDL.includes('`EnterpriseDirectoryOnly`')));
+});
+
 test('启动字段压缩保留当前控件、共享设置、未知扩展与显式空值', async () => {
   const {projectBootstrapField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
   const original = {Name:'Caption', Component:'Text', Config:JSON.stringify({

@@ -4,10 +4,13 @@ import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';i
 import {validateOfficialPackageChangeLog,validateOfficialPackageInstallContracts,validateOfficialResourceEngineCandidate,validateReadableOfficialResource,getMessageNotificationContractKeys} from './resource-sync-core.mjs';
 import {validatePaymentMetadataContract} from './configure-payment-channel-metadata-resource.mjs';
 import {validateOfficialLeftTreeOptionsPackage} from './configure-official-left-tree-resource.mjs';
+import {validateGeneratorAiTrialPackage} from './ai-trial-generator-contract.mjs';
 import {getEmbeddedEngineSource} from './application-store-replica-sync.mjs';
-import {readStatusHistoryDelta,reverseStatusHistoryPackage} from './fixtures/framework-status-package-history.mjs';
+import {readStatusHistoryDelta,reverseStatusHistoryPackage,isReviewedStatusHistorySource} from './fixtures/framework-status-package-history.mjs';
+import {officialPackageChangeLogDefinitions} from './configure-official-package-changelogs.mjs';
+import {validateEnterpriseDirectoryContract} from './enterprise-directory-package-contract.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.dirname(here),file=process.env.WIDGETS_REFRESH_SOURCE||path.join(here,'refresh-resources.mjs'),source=fs.readFileSync(file,'utf8'),start=source.indexOf('function validateReleaseCandidate(name, content) {'),end=source.indexOf('\nfunction normalizeDownloadedResource(',start);assert.ok(start>=0&&end>start);
-const validate=new vm.Script(source.slice(start,end)+'\nvalidateReleaseCandidate;',{filename:file}).runInNewContext({createHash,validateOfficialPackageChangeLog,validateOfficialPackageInstallContracts,validateOfficialResourceEngineCandidate,validateReadableOfficialResource,getMessageNotificationContractKeys,validatePaymentMetadataContract,validateOfficialLeftTreeOptionsPackage,getEmbeddedEngineSource});
+const validate=new vm.Script(source.slice(start,end)+'\nvalidateReleaseCandidate;',{filename:file}).runInNewContext({createHash,validateOfficialPackageChangeLog,validateOfficialPackageInstallContracts,validateOfficialResourceEngineCandidate,validateReadableOfficialResource,getMessageNotificationContractKeys,validatePaymentMetadataContract,validateOfficialLeftTreeOptionsPackage,validateGeneratorAiTrialPackage,getEmbeddedEngineSource});
 const historical={
   "app.microi.sys-config.json": {
     "BeforeSha256": "1d79121f5c0cd308f57a4d1dc0b7912fe5c6efde8561ff577842c52b2f35dfba",
@@ -74,7 +77,7 @@ function historicalPackage(name,current,raw=serialized(current)){
  const fixture=JSON.parse(fs.readFileSync(path.join(here,'fixtures',name.replace('.json','.historical-reverse-delta.json')),'utf8'));
  assert.equal(fixture.schemaVersion,1);assert.equal(fixture.name,name);assert.equal(fixture.targetSha256,historical[name].BeforeSha256);
  const reviewed=readStatusHistoryDelta(name);
- let result=current.PackageInfo.Version===reviewed.sourceVersion?reverseStatusHistoryPackage(name,raw):structuredClone(current);
+ let result=isReviewedStatusHistorySource(name,raw)?reverseStatusHistoryPackage(name,raw):structuredClone(current);
  if(name===saas){
   // 后续影视服务变更有独立已核验反向delta；不再假定“当前包删一个字段”就是旧整包。
   assert.equal(result.PackageInfo.Version,fixture.sourceVersion,'reviewed SaaS reverse-delta source version');
@@ -147,7 +150,9 @@ test('compressed historical fixture rejects truncation and changed bytes before 
 });
 test('new SaaS runtime remains current and cannot be normalized into the fixed historical input',()=>{
  const raw=fs.readFileSync(path.join(here,saas)),current=JSON.parse(raw),old=historicalInput(saas);
- assert.equal(current.PackageInfo.Version,'v8.8.32');
+  // 当前包随中央受审发布定义推进；固定历史原件及反向桥的整包SHA不能随之放宽。
+  assert.equal(current.PackageInfo.Version,officialPackageChangeLogDefinitions[saas].version);
+  assert.notEqual(current.PackageInfo.Version,JSON.parse(old).PackageInfo.Version);
  assert.notEqual(sha(raw),sha(old));
  assert.doesNotThrow(()=>run(saas,current));
  assert.throws(()=>reverseStatusHistoryPackage(saas,raw),'new runtime cannot masquerade as reviewed historical bytes');
@@ -231,11 +236,118 @@ test('publication receipt reverse refuses missing, duplicated and unreviewed blo
  const previous=reverseReviewedPublicationReceipt(source);
  assert.equal(reverseReviewedPublicationReceipt(previous),previous,'pre-receipt source remains byte-for-byte unchanged');
 });
+// 9.1.10媒体上限增加固定第六接口及完整身份校验。只逐字逆转这两段；
+// 原有归档逆变和最初源码整包SHA继续证明下载、发布、CAS与历史兼容未被改写。
+// 试用扩展只增加这三处固定接线；独立逐字撤销后继续锁定原媒体合同及最初整体 SHA。
+const trialExtensionReverse=[
+ ["import { validateGeneratorAiTrialPackage } from './ai-trial-generator-contract.mjs';\n",''],
+ ["    const trialKeys = name === 'app.microi.ai-engine.json' ? validateGeneratorAiTrialPackage(packageModel) : [];\n",''],
+ ["...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008 ? ['platform-local-media-limits'] : []), ...trialKeys],",
+  "...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008 ? ['platform-local-media-limits'] : [])],"],
+];
+function reverseReviewedTrialExtension(value){
+ const counts=trialExtensionReverse.map(([reviewed])=>value.split(reviewed).length-1);
+ assert.ok(counts.every(count=>count===0)||counts.every(count=>count===1),'trial extension is either absent or all three exact reviewed blocks occur once');
+ for(const [reviewed,previous] of trialExtensionReverse)value=value.replace(reviewed,previous);
+ return value;
+}
+test('trial contract reverse refuses missing, duplicated and unreviewed blocks',()=>{
+ for(const [reviewed] of trialExtensionReverse){
+  assert.equal(source.split(reviewed).length-1,1);
+  assert.throws(()=>reverseReviewedTrialExtension(source.replace(reviewed,'')));
+  assert.throws(()=>reverseReviewedTrialExtension(source+'\n'+reviewed));
+  assert.throws(()=>reverseReviewedTrialExtension(source.replace(reviewed,reviewed.replace(/\S/,'X'))));
+ }
+ const previous=reverseReviewedTrialExtension(source);
+ assert.equal(reverseReviewedTrialExtension(previous),previous);
+});
+const localMediaLimitsReverse=[
+ [
+  "          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_006 ? ['platform-mcp-conversation'] : []),\n"
+   +"          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008 ? ['platform-local-media-limits'] : [])],",
+  "          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_006 ? ['platform-mcp-conversation'] : [])],",
+ ],
+ [
+  [
+   "        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008) {",
+   "          const mediaLimits = packageEngineMap.get('platform-local-media-limits');",
+   "          const policy = packageModel?.ResourcePolicies?.ApiEngines?.['platform-local-media-limits'];",
+   "          const capabilities = packageModel?.PackageInfo?.RequiredPlatformCapabilities || [];",
+   "          const mediaLimitsCompat = semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_009;",
+   "          const mediaLimitsMeasurement = semanticNumber(packageModel?.PackageInfo?.Version) >= 9_001_000;",
+   "          const mediaLimitsVersion = mediaLimitsMeasurement ? 'v1.1.0' : mediaLimitsCompat ? 'v1.0.1' : 'v1.0.0';",
+   "          const mediaLimitsSha = mediaLimitsMeasurement",
+   "            ? '1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c'",
+   "            : mediaLimitsCompat",
+   "            ? 'd184f26a827232bb3f434a2cafe1742ff9753a4c9ede109673f078199322ef96'",
+   "            : '5852feec09175bc7a919e7a9e45b6dd220d2df58712d9e47ce3a8f4b5f010c39';",
+   "          if (semanticNumber(packageModel?.PackageInfo?.ServerMinVersion) < (mediaLimitsMeasurement ? 9_001_011 : 9_001_010)",
+   "            || mediaLimitsMeasurement && ['ServerFeature:AiLocalMediaMeasurementV1',",
+   "              'AiLocalMediaMeasurement/1', 'LocalMediaMeasurementControl/1'].some(capability => !capabilities.includes(capability))",
+   "            || mediaLimits?.Version !== mediaLimitsVersion",
+   "            || mediaLimits?.Id !== '01M7HV60AZ5W2YG8P3Q2BM5PX0'",
+   "            || mediaLimits?.ApiName !== '本地媒体并发上限配置'",
+   "            || mediaLimits?.IsEnable !== 1 || mediaLimits?.IsDeleted !== 0",
+   "            || mediaLimits?.ApiAddress !== '/apiengine/platform-local-media-limits'",
+   "            || mediaLimits?.AllowAnonymous !== 0 || mediaLimits?.StopHttp !== 0",
+   "            || mediaLimits?.ApiRole !== '[{\"Id\":\"$authenticated\",\"Name\":\"已登录用户\"}]'",
+   "            || policy?.Ownership !== 'Platform' || policy?.UpgradePolicy !== 'Managed'",
+   "            || !capabilities.includes('ApiEngine:platform-local-media-limits@' + mediaLimitsVersion)",
+   "            || !capabilities.includes('V8.Method.RunPlatformApiRuntime:LocalMediaLimits')",
+   "            || createHash('sha256').update(String(mediaLimits?.ApiV8Code || ''), 'utf8').digest('hex')",
+   "              !== mediaLimitsSha) {",
+   "            throw new Error(`${name} 缺少9.1.10媒体并发窄接口身份、权限或宿主依赖。`);",
+   "          }",
+   "        }",
+  ].join('\n')+'\n',
+  '',
+ ],
+];
+function reverseReviewedLocalMediaLimits(value){
+ const counts=localMediaLimitsReverse.map(([reviewed])=>value.split(reviewed).length-1);
+ assert.ok(counts.every(count=>count===0)||counts.every(count=>count===1),'media limits is either absent or both exact reviewed blocks occur once');
+ for(const [reviewed,previous] of localMediaLimitsReverse)value=value.replace(reviewed,previous);
+ return value;
+}
+test('media limits reverse refuses missing, duplicated and unreviewed blocks',()=>{
+ const mediaSource=reverseReviewedTrialExtension(source);
+ assert.equal(localMediaLimitsReverse.length,2);
+ for(const [reviewed] of localMediaLimitsReverse){
+  assert.equal(mediaSource.split(reviewed).length-1,1,'current media limits block must match the reviewed literal once');
+  assert.throws(()=>reverseReviewedLocalMediaLimits(mediaSource.replace(reviewed,'')));
+  assert.throws(()=>reverseReviewedLocalMediaLimits(mediaSource+'\n'+reviewed));
+  const index=reviewed.search(/\S/),drift=reviewed.slice(0,index)+'X'+reviewed.slice(index+1);
+  assert.throws(()=>reverseReviewedLocalMediaLimits(mediaSource.replace(reviewed,drift)));
+ }
+ const previous=reverseReviewedLocalMediaLimits(mediaSource);
+ assert.equal(reverseReviewedLocalMediaLimits(previous),previous,'pre-media-limits source remains byte-for-byte unchanged');
+});
+const enterpriseDirectoryReverse=[
+ ['  // 本地与官方控制面使用同一受审接口闭包。\n'+validateEnterpriseDirectoryContract.toString().split('\n').map(line=>'  '+line).join('\n')+'\n\n',''],
+ ["    const enterpriseKeys = validateEnterpriseDirectoryContract(name, packageModel, value => createHash('sha256').update(value, 'utf8').digest('hex'));\n",''],
+ ['...treeOptionKeys, ...enterpriseKeys],','...treeOptionKeys],'],
+];
+function reverseReviewedEnterpriseDirectory(value){
+ const counts=enterpriseDirectoryReverse.map(([reviewed])=>value.split(reviewed).length-1);
+ assert.ok(counts.every(count=>count===0)||counts.every(count=>count===1),'enterprise contract is either absent or all exact reviewed blocks occur once');
+ for(const [reviewed,previous]of enterpriseDirectoryReverse)value=value.replace(reviewed,previous);
+ return value;
+}
+test('enterprise contract reverse refuses missing, duplicated and unreviewed blocks',()=>{
+ for(const [reviewed]of enterpriseDirectoryReverse){
+  assert.equal(source.split(reviewed).length-1,1);
+  assert.throws(()=>reverseReviewedEnterpriseDirectory(source.replace(reviewed,'')));
+  assert.throws(()=>reverseReviewedEnterpriseDirectory(source+'\n'+reviewed));
+  assert.throws(()=>reverseReviewedEnterpriseDirectory(source.replace(reviewed,reviewed.replace(/\S/,'X'))));
+ }
+ const previous=reverseReviewedEnterpriseDirectory(source);
+ assert.equal(reverseReviewedEnterpriseDirectory(previous),previous);
+});
 test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  const control=fs.readFileSync(new URL('./official-resource-api.js',import.meta.url),'utf8'),take=(a,b)=>{const i=control.indexOf('function '+a+'('),j=control.indexOf('\nfunction '+b+'(',i);assert.ok(i>=0&&j>i);return control.slice(i,j)+'\n';};
  const pure=take('text','sha256')+take('compareVersions','asArray')+take('asArray','exactPackageSelections')+take('rowName','countRows')+"function sha256(value) { return createHash('sha256').update(text(value),'utf8').digest('hex'); }\n";
- const fragment=take('validateFrameworkStatusPackageContract','validateV8FirstPackage').replace('function validateFrameworkStatusPackageContract(name, packageModel) {\n','function validateFrameworkStatusPackageContract(name, packageModel) {\n'+pure);
- let after=source;
+ const fragment=take('validateFrameworkStatusPackageContract','validateEnterpriseDirectoryContract').replace('function validateFrameworkStatusPackageContract(name, packageModel) {\n','function validateFrameworkStatusPackageContract(name, packageModel) {\n'+pure);
+ let after=reverseReviewedEnterpriseDirectory(reverseReviewedTrialExtension(source));
  for(const[a,b]of[[fragment,''],['    const frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);\n',''],["...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : []), ...frameworkStatusKeys],","...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : [])],"],["tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook', ...frameworkStatusKeys.filter(key => key === 'platform-framework-status-custom-hook')],","tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook'],"]]){assert.equal(after.split(a).length,2);after=after.replace(a,b);}
  // 副本基线修复是已单独审阅的并发功能；只移除以下精确三段，任何段内漂移仍使本测试失败。
  const repairImport="import { planConvergedReplicaBaseRepair } from './resource-replica-base-repair.mjs';\n";
@@ -293,5 +405,15 @@ test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  assert.ok(repairCounts.every(count=>count===0)||repairCounts.every(count=>count===1),'replica repair is either absent or all three exact reviewed blocks');
  for(const reviewed of repairChunks)after=after.replace(reviewed,'');
   after=reverseReviewedPublicationReceipt(after);
+  after=reverseReviewedLocalMediaLimits(after);
+ // 只还原本次已审阅的AI9.0.6归档闭包，继续以原始SHA锁定其它下载、CAS及历史行为。
+ const archiveContract=[
+  '        // 会话归档从9.0.6才归AI包所有；旧包仍保留四接口闭包，不能接受任意额外Key。',
+  "        exactKeys: ['mci_ai_data_assistant', 'platform-ai-account', 'platform-ai-runtime', 'platform-ai-custom-hook',",
+  "          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_006 ? ['platform-mcp-conversation'] : [])],",
+ ].join('\n');
+ assert.equal(after.split(archiveContract).length,2,'reviewed AI archive contract must occur exactly once');
+ after=after.replace(archiveContract,
+  "        exactKeys: ['mci_ai_data_assistant', 'platform-ai-account', 'platform-ai-runtime', 'platform-ai-custom-hook'],");
  assert.equal(sha(after),'c0f38d28744f906b443dc992550d0066b87dc4feb9bc28877acd6be8d963c5fd');
 });

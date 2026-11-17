@@ -1310,6 +1310,12 @@ export class MicroiClient {
             ConfirmExecution: input.confirmExecution, Configuration: input.configuration,
         }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS VideoFlow configuration', allowNativeFallback: false, redirect: 'error' });
     }
+    async manageSaasLocalMedia(input) {
+        return this.post('/api/V8Engine/ManageSaasLocalMedia', {
+            Action: input.action, ExpectedRevision: input.expectedRevision,
+            ConfirmExecution: input.confirmExecution, Configuration: input.configuration,
+        }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS local media configuration', allowNativeFallback: false, redirect: 'error' });
+    }
     async restoreModule(input) {
         return this.post('/api/V8Engine/RestoreModule', {
             Action: input.action, ModuleId: input.moduleId, DuplicateModuleId: input.duplicateModuleId,
@@ -1345,6 +1351,9 @@ export class MicroiClient {
     }
     async listServerPrivateSettings() {
         return this.post('/apiengine/platform-tenant-system-settings', { Action: 'List' });
+    }
+    async readLoginCapabilities() {
+        return this.post('/apiengine/platform-identity-verification', { Action: 'GetCapabilities' });
     }
     async saveServerPrivateSecret(input) {
         return this.post('/api/TenantSystemSettings/Save', {
@@ -1624,6 +1633,14 @@ export class MicroiClient {
             Param: params || {},
         });
     }
+    /** 固定受管归档路由直接返回业务回执，避免通用远程调试包装及执行正文审计。 */
+    async runConversationRuntime(params) {
+        return this.post('/apiengine/platform-mcp-conversation', params, {
+            timeoutMs: 15_000,
+            operationName: 'conversation archive',
+            allowNativeFallback: false,
+        });
+    }
     async chat(input) {
         return this.post(API.AI_CHAT, {
             UserChatMsg: input.question,
@@ -1645,9 +1662,42 @@ export class MicroiClient {
      * OsClient 均不属于本方法参数，避免 MCP 把后端网关变成任意 HTTP 代理。
      */
     async recognizeOcr(input) {
+        if (input.Video) {
+            const status = await this.getStatus();
+            if (status.Code !== 1 || Number(status.Data?.OcrVideoProtocolVersion) !== 1) {
+                throw new Error('当前 API 未声明 OCR 视频协议 v1，请先升级兼容后端；视频未发送。');
+            }
+        }
         return this.post(API.OCR_RECOGNIZE, input, {
             timeoutMs: OCR_REQUEST_TIMEOUT_MS,
             operationName: `OCR recognize ${input.FileName || 'unnamed file'}`,
+        });
+    }
+    async startOcrTask(input, requestId) {
+        if (!/^[A-Za-z0-9_-]{8,100}$/u.test(requestId))
+            throw new Error('异步 OCR 需要稳定且有效的 requestId。');
+        const capability = await this.post(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
+            timeoutMs: 15_000, operationName: 'OCR background capability', allowNativeFallback: false,
+        });
+        if (capability.Code !== 1 || capability.Data?.Protocol !== 'Microi.OCR/2'
+            || capability.Data?.SupportsBackgroundTasks !== true) {
+            throw new Error('当前 API 未安装 OCR 持久任务协议，文件未提交；请先更新 SaaS 引擎应用。');
+        }
+        if (input.Video) {
+            const status = await this.getStatus();
+            if (status.Code !== 1 || Number(status.Data?.OcrVideoProtocolVersion) !== 1) {
+                throw new Error('当前 API 未声明 OCR 视频协议 v1，视频未提交。');
+            }
+        }
+        return this.post(API.OCR_RECOGNIZE, { ...input, Action: 'Submit', RequestId: requestId }, {
+            timeoutMs: 15_000, operationName: 'Submit persistent OCR task', allowNativeFallback: false,
+        });
+    }
+    async getOcrTask(taskId) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/u.test(taskId))
+            throw new Error('OCR taskId 无效。');
+        return this.post(API.OCR_RECOGNIZE, { Action: 'Result', TaskId: taskId }, {
+            timeoutMs: 15_000, operationName: 'Read owned OCR task result', allowNativeFallback: false,
         });
     }
     /** Calls the current authenticated tenant's server-side translation gateway. */

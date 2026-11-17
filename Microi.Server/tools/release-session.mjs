@@ -3,9 +3,10 @@ import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {verifyPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
+import {verifyPlatformReleaseEvidence,inspectArchivedPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
 import {inspectDockerRemote} from './release-remote-collision.mjs';
 import {verifyControlProof,regularRecoveryFile} from './release-control-proof.mjs';
+import {archiveUnpublishedCandidate,verifyUnpublishedRepairHistory} from './release-unpublished-repair.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const inside = (root, file) => { const relative = path.relative(root, file); return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)); };
@@ -113,14 +114,16 @@ function snapshotTree(directory) {
 // 日志只保存公开版本、路径与指纹，不保存发布密码、Token 或进程环境。
 // 断点只决定是否执行某一步；原候选、TRX/TAP、加密、冒烟与远端门禁仍须独立验证。
 export class ReleaseSession {
-  constructor(file, {root = process.cwd(), verifyTests = verifyPlatformReleaseEvidence, inspectRemote = inspectDockerRemote, inspectImage = imageId} = {}) {
-    this.file = path.resolve(file); this.root = root; this.adapters = {verifyTests, inspectRemote, inspectImage};
+  constructor(file, {root = process.cwd(), verifyTests = verifyPlatformReleaseEvidence, inspectRemote = inspectDockerRemote, inspectImage = imageId,
+    verifyArchivedTests = inspectArchivedPlatformReleaseEvidence, archiveCopyFile = fs.copyFileSync} = {}) {
+    this.file = path.resolve(file); this.root = root; this.adapters = {verifyTests, inspectRemote, inspectImage,verifyArchivedTests,archiveCopyFile};
   }
   load(root = this.root) {
     const state = readJson(this.file);
     if (state.schema !== 'microi.release.session.v1' || state.root !== fs.realpathSync(root)
       || !/^\d+\.\d+\.\d+$/.test(state.version) || !Number.isSafeInteger(state.started)
       || state.started <= 0 || !inside(state.gateDir, this.file) || !state.stages || Array.isArray(state.stages)) throw Error('Release session identity does not match this workspace');
+    verifyUnpublishedRepairHistory(state,this.file);
     return state;
   }
   save(state, fresh = false) {
@@ -255,6 +258,10 @@ export class ReleaseSession {
     delete state.candidate; delete state.clientVersion;
     this.save(state);
   }
+  async repairUnpublishedCandidate(currentPlan) {
+    return archiveUnpublishedCandidate(this,this.load(),currentPlan,{
+      verifyArchivedTests:this.adapters.verifyArchivedTests,copyFile:this.adapters.archiveCopyFile});
+  }
   bind(candidateFile, clientVersion) {
     const state = this.load(), candidate = readJson(candidateFile);
     if (candidate.scope !== 'PlatformRelease' || clientVersion !== state.version) throw Error('Frozen release version or scope mismatch');
@@ -326,6 +333,7 @@ async function main() {
   else if (mode === 'decision') process.stdout.write(await session.decision(args[0]));
   else if (mode === 'bind') session.bind(args[0], args[1]);
   else if (mode === 'invalidate-unaccepted-candidate') session.invalidateUnacceptedCandidate();
+  else if (mode === 'repair-unpublished-candidate') await session.repairUnpublishedCandidate(args[0]);
   else if (mode === 'retarget-unaccepted-version') session.retargetUnacceptedVersion(args[0], args[1], args[2]);
   else if (mode === 'seal') await session.seal(args[0], args.slice(1));
   else if (mode === 'seal-tree') await session.seal(args[0], [], {tree: args[1], ...(args[2] ? {image: args[2]} : {})});

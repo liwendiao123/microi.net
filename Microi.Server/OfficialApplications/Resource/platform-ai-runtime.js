@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-ai-runtime
- * Version: v1.1.6
+ * Version: v1.1.8
  * Function:
  * - AI助手非流式受管入口：绑定当前用户和租户，提供对话、媒体目录、精确图像处理与持久任务；本机媒体仅传已提交业务/任务编号，禁止客户端工作流、地址或身份覆盖。
  */
@@ -108,6 +108,15 @@ function readConversationHistory(input, details) {
       var time = String(record.CreatedAt || row.CreateTime || '');
       if (!groups[id]) {
         groups[id] = { Id: id, Source: source, Title: text(record.Title || record.Content || '新对话').split(/\r?\n/)[0].slice(0,60), LastTime: time, Archived: false };
+        if (record.Origin === 'mcp-client') {
+          groups[id].Origin = record.Origin;
+          groups[id].ClientType = text(record.ClientType);
+          groups[id].ClientLabel = text(record.ClientLabel);
+          groups[id].ClientId = text(record.ClientId);
+          groups[id].SessionId = text(record.SessionId);
+          groups[id].UserId = String(currentUser.Id);
+          groups[id].UserName = text(currentUser.Name);
+        }
         summaries.push(groups[id]);
       }
       groups[id].Archived = groups[id].Archived || record.Archived === true || Number(record.Archived || 0) === 1;

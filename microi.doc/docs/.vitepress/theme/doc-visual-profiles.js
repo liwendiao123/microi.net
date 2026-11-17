@@ -36,7 +36,7 @@ export const DOC_VISUAL_PROFILES = Object.freeze({
   'more/dos-orm': 'reference',
   'more/dos-result': 'reference',
   'more/hdfs': 'guide',
-  'more/identity-verification': 'policy',
+  'more/identity-verification': 'guide',
   'more/office': 'guide',
   'more/password-policy': 'policy',
   'more/security': 'policy',

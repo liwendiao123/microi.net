@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { validateGeneratorAiTrialPackage } from './ai-trial-generator-contract.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   canonicalizeResource,
+  normalizeText,
   hasExactResourceContentDrift,
   hasPlatformServiceBundleChanged,
   isTemporaryOfficialResourceFailure,
@@ -35,6 +37,7 @@ import {
   resolveItDosMcpLaunch,
   validateItDosMcpServer,
 } from './mcp-resource-publisher.mjs';
+import { packageDefinitions } from './configure-v8-first-platform-packages.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const refreshSource = await readFile(resolve(testDirectory, 'refresh-resources.mjs'), 'utf8');
@@ -899,6 +902,23 @@ test('资源规范化统一换行和 JSON 缩进', () => {
   assert.equal(canonicalizeResource('package.json', '{"a":1}'), '{\n  "a": 1\n}\n');
 });
 
+test('大包重复规范化保留全部原字节语义并按完整输入隔离', () => {
+  for (const value of ['', null, 'a ', 'a \r\n\r\n', 'a\n\n', '甲\u2028乙\r丙\n']) {
+    const previous=String(value??'').replace(/\r\n?/g,'\n').replace(/\n*$/g,'')+'\n';
+    assert.equal(normalizeText(value),previous);
+  }
+  const first='{"text":"甲\\n乙","number":1e400,"zero":-0}';
+  const expected=JSON.stringify(JSON.parse(normalizeText(first)),null,2)+'\n';
+  assert.equal(canonicalizeResource('large.json',first),expected);
+  assert.equal(canonicalizeResource('large.json',first),expected);
+  assert.equal(canonicalizeResource('large.js',first),normalizeText(first));
+  assert.equal(canonicalizeResource('large.json','{"text":"different"}'),'{\n  "text": "different"\n}\n');
+  assert.throws(()=>canonicalizeResource('large.json','invalid JSON'));
+  assert.throws(()=>canonicalizeResource('large.json','invalid JSON'));
+  let serial=0;const dynamic={toString(){return '{"value":'+(++serial)+'}';}};
+  assert.notEqual(canonicalizeResource('dynamic.json',dynamic),canonicalizeResource('dynamic.json',dynamic));
+});
+
 test('已发布独立控制面即使只漂移尾部换行也会触发精确字节修复', () => {
   const canonical = 'return { Code: 1 };\n';
   const exactSha = createHash('sha256').update(canonical, 'utf8').digest('hex');
@@ -1441,10 +1461,65 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
       else assert.fail(`${key} 缺少受支持的资源策略`);
     }
   }
-  assert.equal(seenKeys.size, 187);
+  const trialModel=JSON.parse(await readFile(resolve(testDirectory,'app.microi.ai-engine.json'),'utf8'));
+  assert.deepEqual(validateGeneratorAiTrialPackage(trialModel),['platform-ai-trial-apply']);
+  const trial=publishedEngines.get('platform-ai-trial-apply');
+  assert.equal(trial.packageName,'app.microi.ai-engine.json');
+  assert.deepEqual(trial.policy,{Ownership:'Platform',UpgradePolicy:'Managed'});
+  assert.equal(trial.engine.AllowAnonymous,1);
+  assert.equal(trial.engine.EnableLog,0);
+  assert.equal(trial.engine.ApiV8Code,await readFile(resolve(testDirectory,'platform-ai-trial-apply.js'),'utf8'));
+  assert.equal(seenKeys.size-1, 192,'原192项与独立完整试用增量分别锁定');
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount, 173);
+  assert.equal(managedCount-1, 178);
+  // 媒体并发入口进入官方投影时，同时锁定固定身份、授权和源码。
+  const mediaLimits = publishedEngines.get('platform-local-media-limits');
+  assert.ok(mediaLimits);
+  assert.equal(mediaLimits.packageName, 'app.microi.ai-engine.json');
+  assert.deepEqual(mediaLimits.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(mediaLimits.engine.Id, '01M7HV60AZ5W2YG8P3Q2BM5PX0');
+  assert.equal(mediaLimits.engine.Version, 'v1.1.0');
+  assert.equal(mediaLimits.engine.ApiAddress, '/apiengine/platform-local-media-limits');
+  assert.equal(mediaLimits.engine.ApiRole, '[{"Id":"$authenticated","Name":"已登录用户"}]');
+  assert.equal(mediaLimits.engine.AllowAnonymous, 0);
+  assert.equal(mediaLimits.engine.StopHttp, 0);
+  assert.equal(mediaLimits.engine.EnableLog, 1);
+  assert.equal(mediaLimits.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-local-media-limits.js'), 'utf8'));
+  // 9.0.6 新增的归档入口必须精确归属 AI 包并保留本人会话鉴权，不能只放宽投影数量。
+  const archive = publishedEngines.get('platform-mcp-conversation');
+  assert.ok(archive);
+  assert.equal(archive.packageName, 'app.microi.ai-engine.json');
+  assert.deepEqual(archive.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(archive.engine.Id, '01M7HDFAG9SH0DZHXGM5Z1N7Q7');
+  const archiveDefinition = packageDefinitions.find(item => item.file === archive.packageName)
+    .engines.find(item => item.key === 'platform-mcp-conversation');
+  assert.equal(archive.engine.Version, archiveDefinition.version);
+  assert.equal(archive.engine.ApiAddress, '/apiengine/platform-mcp-conversation');
+  assert.equal(archive.engine.ApiRole, '[{"Id":"$authenticated","Name":"已登录用户"}]');
+  for (const field of ['AllowAnonymous', 'EnableLog', 'StopHttp']) assert.equal(archive.engine[field], 0);
+  assert.equal(archive.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-mcp-conversation.js'), 'utf8'));
   const sourceContract=JSON.parse(await readFile(resolve(testDirectory,'official-api-source-contract.json'),'utf8'));
+  // 企业目录三入口是完整账号包的受审增量；数量、唯一所有者、运行边界和完整源码同时锁定。
+  for (const [key,id,version,stop] of [
+    ['platform-enterprise-directory','01M7JZVY16T2TBWWNB27VVR1XB','v1.0.4',0],
+    ['platform-enterprise-directory-worker','01M7JZWPQ5Y53TWECTA3DAQZKS','v1.0.3',1],
+    ['platform-enterprise-session','01M7JZWAEKBZAA4EPMQKKDHC12','v1.0.3',0],
+  ]) {
+    const actual=publishedEngines.get(key),entry=sourceContract.Entries.find(e=>e.Key===key);
+    assert.ok(actual); assert.ok(entry);
+    assert.equal(actual.packageName,'app.microi.sys_user.json');
+    assert.equal(entry.Package,actual.packageName);
+    assert.equal(actual.engine.Id,id);
+    assert.equal(actual.engine.Version,version);
+    assert.equal(actual.engine.ApiAddress,'/apiengine/'+key);
+    assert.equal(actual.engine.ApiRole,'[{"Id":"$authenticated","Name":"已登录用户"}]');
+    assert.equal(actual.engine.AllowAnonymous,0);
+    assert.equal(actual.engine.EnableLog,0);
+    assert.equal(actual.engine.StopHttp,stop);
+    assert.deepEqual(actual.policy,{Ownership:'Platform',UpgradePolicy:'Managed'});
+    assert.equal(actual.engine.ApiV8Code,await readFile(resolve(testDirectory,key+'.js'),'utf8'));
+    assert.equal(createHash('sha256').update(actual.engine.ApiV8Code).digest('hex'),entry.Sha256);
+  }
   for(const [key,id,anonymous,owner]of [['platform-first-password-change','d8237f5e-08be-59cc-8ca6-953253ddc6f9',1,'app.microi.sys_user.json'],['platform-left-tree-scope','64da8e72-f402-508a-b5a4-72641d1c1896',0,'app.microi.module-engine.json']]){
     const actual=publishedEngines.get(key),entry=sourceContract.Entries.find(e=>e.Key===key);assert.ok(actual);assert.equal(actual.packageName,owner);assert.equal(entry.Package,owner);assert.equal(actual.engine.Id,id);assert.equal(actual.engine.Version,'v1.0.0');assert.equal(actual.engine.ApiAddress,'/apiengine/'+key);assert.equal(actual.engine.AllowAnonymous,anonymous);assert.equal(actual.engine.StopHttp,0);assert.equal(actual.engine.EnableLog,0);assert.equal(actual.engine.ApiRole,'[]');assert.deepEqual(actual.policy,{Ownership:'Platform',UpgradePolicy:'Managed'});assert.equal(createHash('sha256').update(actual.engine.ApiV8Code).digest('hex'),entry.Sha256);
   }
@@ -1664,6 +1739,10 @@ test('官网发布接口接受十个官方应用包并拒绝 AI 与首页资源�
   oldSysUser.SysApiEngines = oldSysUser.SysApiEngines.filter(item => !['platform-directory-batch-delete','platform-first-password-change'].includes(item.ApiEngineKey));
   delete oldSysUser.ResourcePolicies.ApiEngines['platform-first-password-change'];
   oldSysUser.PackageInfo.RequiredPlatformCapabilities=oldSysUser.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-first-password-change@v1.0.0','V8.Method.ManageFirstPasswordChange'].includes(x));
+  const futureEnterpriseKeys=['platform-enterprise-directory','platform-enterprise-directory-worker','platform-enterprise-session'];
+  oldSysUser.SysApiEngines=oldSysUser.SysApiEngines.filter(item=>!futureEnterpriseKeys.includes(item.ApiEngineKey));
+  for(const key of futureEnterpriseKeys)delete oldSysUser.ResourcePolicies.ApiEngines[key];
+  oldSysUser.PackageInfo.RequiredPlatformCapabilities=oldSysUser.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].includes(x));
   oldSysUser.PackageInfo.ApiEngineCount = oldSysUser.SysApiEngines.length;
   delete oldSysUser.ResourcePolicies.ApiEngines['platform-directory-batch-delete'];
   assert.throws(

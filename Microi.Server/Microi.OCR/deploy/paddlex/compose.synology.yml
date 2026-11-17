@@ -1,0 +1,38 @@
+version: '3.8'
+services:
+  microi-ocr:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/paddlex-ocr:3.6.1-paddle3.2.2-cpu
+    container_name: microi-ocr
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1808:8080"
+    cpuset: "0"
+    cpu_shares: 256
+    mem_limit: 4g
+    shm_size: 1g
+    stop_grace_period: 90s
+    environment:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - microi_ocr_models:/home/microi/.paddlex
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 10m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "10"
+volumes:
+  microi_ocr_models:
+    name: microi-ocr-models

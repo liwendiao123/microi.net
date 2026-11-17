@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   OcrRecognizeRequest,
   OcrRecognizeResult,
+  OcrVideoOptions,
   TranslateFileRequest,
   TranslateFileResult,
 } from './microi-client.js';
@@ -12,6 +13,7 @@ const OCR_MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const OCR_MAX_BASE64_CHARACTERS = Math.ceil(OCR_MAX_FILE_BYTES / 3) * 4 + 512;
 const OCR_ALLOWED_EXTENSIONS = new Set([
   '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff', '.webp',
+  '.mp4', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ts',
 ]);
 
 export interface PreparedMcpOcrInput {
@@ -65,10 +67,15 @@ export function prepareMcpOcrInput(input: {
   returnWordBox?: boolean;
   rasterizePdf?: boolean;
   pdfRotation?: 0 | 90 | 180 | 270;
+  video?: OcrVideoOptions;
 }): PreparedMcpOcrInput {
   const hasPath = Boolean(input.filePath?.trim());
   const hasBase64 = Boolean(input.fileByteBase64?.trim());
-  if (hasPath === hasBase64) throw new Error('filePath 与 fileByteBase64 必须且只能提供一个。');
+  const hasStoredFile = Boolean(input.video?.File);
+  const hasStream = Boolean(input.video?.SourceKey?.trim());
+  if ([hasPath, hasBase64, hasStoredFile, hasStream].filter(Boolean).length !== 1) {
+    throw new Error('filePath、fileByteBase64、video.File 与 video.SourceKey 必须且只能提供一个。');
+  }
 
   let bytes: Buffer;
   let fileName = normalizeOcrFileName(input.fileName);
@@ -86,8 +93,18 @@ export function prepareMcpOcrInput(input: {
     fileName = fileName || localFileName;
     bytes = fs.readFileSync(requestedPath);
     if (bytes.length !== stat.size) throw new Error('OCR 文件在读取期间发生变化，请重试。');
-  } else {
+  } else if (hasBase64) {
     bytes = decodeMcpOcrBase64(String(input.fileByteBase64));
+  } else {
+    bytes = Buffer.alloc(0);
+  }
+  const videoExtensions = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ts']);
+  if (fileName && videoExtensions.has(path.extname(fileName).toLowerCase()) && !input.video) {
+    throw new Error('视频文件必须显式提供 video 采样选项。');
+  }
+  const video = input.video ? normalizeMcpOcrVideo(input.video) : undefined;
+  if (video && (input.rasterizePdf === true || input.pdfRotation !== undefined)) {
+    throw new Error('视频不能使用 PDF 栅格化或旋转选项。');
   }
 
   // 新模式仅显式开启；在审计/发送前拒绝互斥组合，服务端仍独立复核文件与租户预算。
@@ -104,7 +121,7 @@ export function prepareMcpOcrInput(input: {
 
   return {
     request: {
-      FileByteBase64: bytes.toString('base64'),
+      ...(hasPath || hasBase64 ? { FileByteBase64: bytes.toString('base64') } : {}),
       FileName: fileName,
       UseDocOrientationClassify: input.useDocOrientationClassify,
       UseDocUnwarping: input.useDocUnwarping,
@@ -113,10 +130,61 @@ export function prepareMcpOcrInput(input: {
       ReturnWordBox: input.returnWordBox,
       ...(input.rasterizePdf !== undefined ? { RasterizePdf: input.rasterizePdf } : {}),
       ...(input.pdfRotation !== undefined ? { PdfRotation: input.pdfRotation } : {}),
+      ...(video ? { Video: video } : {}),
     },
     byteLength: bytes.length,
     sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
     auditFileName: fileName || '(unnamed OCR input)',
+  };
+}
+
+function normalizeMcpOcrVideo(video: OcrVideoOptions): OcrVideoOptions {
+  const maximum = video.MaxFrames ?? 6;
+  const interval = video.IntervalSeconds ?? 5;
+  const start = video.StartSeconds ?? 0;
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 12
+      || !Number.isFinite(interval) || interval < 1 || interval > 60
+      || !Number.isFinite(start) || start < 0 || start > 86400) {
+    throw new Error('视频最多 12 帧，间隔为 1 到 60 秒，起点必须有效。');
+  }
+  const times = video.TimesSeconds;
+  const frames = video.FrameIndices;
+  if (times?.length && frames?.length) throw new Error('视频时间点与帧号不能混用。');
+  if (times?.length && (times.length > maximum || times.some(value => !Number.isFinite(value) || value < 0 || value > 86400)
+      || new Set(times).size !== times.length)) throw new Error('视频时间点必须唯一且不超过 MaxFrames。');
+  if (frames?.length && (frames.length > maximum || frames.some(value => !Number.isInteger(value) || value < 0 || value > 18000)
+      || new Set(frames).size !== frames.length)) throw new Error('视频帧号必须唯一、零基且在 0 到 18000 之间。');
+  if ((times?.length || frames?.length) && (start !== 0 || video.EndSeconds !== undefined)) {
+    throw new Error('显式时间/帧列表不能与起止区间混用。');
+  }
+  if (video.SourceKey && (times?.length || frames?.length || start !== 0)) {
+    throw new Error('实时流不支持历史时间点或帧号。');
+  }
+  if (!times?.length && !frames?.length) {
+    const end = video.EndSeconds ?? start + (maximum - 1) * interval;
+    if (!Number.isFinite(end) || end < start || end - start > 60 || Math.floor((end - start) / interval) + 1 > maximum) {
+      throw new Error('视频区间不能超过 60 秒，采样数量不能超过 MaxFrames。');
+    }
+  }
+  // 逐字段构造白名单，直接调用准备函数也不能夹带来源地址、身份或服务配置。
+  return {
+    ...(times ? { TimesSeconds: [...times] } : {}),
+    ...(frames ? { FrameIndices: [...frames] } : {}),
+    ...(video.StartSeconds !== undefined ? { StartSeconds: start } : {}),
+    ...(video.EndSeconds !== undefined ? { EndSeconds: video.EndSeconds } : {}),
+    ...(video.IntervalSeconds !== undefined ? { IntervalSeconds: interval } : {}),
+    MaxFrames: maximum,
+    ...(video.SourceKey ? { SourceKey: video.SourceKey } : {}),
+    ...(video.File ? { File: {
+      FilePathName: video.File.FilePathName,
+      ResourceKind: video.File.ResourceKind,
+      ResourceId: video.File.ResourceId,
+      FormEngineKey: video.File.FormEngineKey,
+      FormDataId: video.File.FormDataId,
+      FieldId: video.File.FieldId,
+      SysMenuId: video.File.SysMenuId,
+    } } : {}),
+    ...(video.SkipDuplicateFrames !== undefined ? { SkipDuplicateFrames: video.SkipDuplicateFrames } : {}),
   };
 }
 
@@ -125,6 +193,10 @@ export function buildMcpOcrResult(
   options: { includePages?: boolean; includeRegions?: boolean; maxTextChars?: number } = {},
 ): OcrRecognizeResult | null {
   if (!value) return null;
+  if (value.TaskId && value.Status && !value.Provider) {
+    return { TaskId: value.TaskId, Status: value.Status, RequestId: value.RequestId,
+      Persisted: value.Persisted, Completed: value.Completed };
+  }
   const maxTextChars = Math.max(1_000, Math.min(200_000, options.maxTextChars || 100_000));
   const sourceText = String(value.Text || '');
   const result: OcrRecognizeResult = {
@@ -137,7 +209,29 @@ export function buildMcpOcrResult(
     PageCount: value.PageCount,
     ElapsedMilliseconds: value.ElapsedMilliseconds,
     TextTruncated: sourceText.length > maxTextChars,
+    ...(value.Frames ? {
+      SampledFrameCount: value.SampledFrameCount,
+      RecognizedFrameCount: value.RecognizedFrameCount,
+      VideoDurationSeconds: value.VideoDurationSeconds,
+    } : {}),
   };
+  if (value.Frames) {
+    let remainingFrameCharacters = maxTextChars;
+    result.Frames = value.Frames.slice(0, 12).map(frame => {
+      const text = String(frame.Text || '');
+      const visible = text.slice(0, remainingFrameCharacters);
+      remainingFrameCharacters -= visible.length;
+      if (visible.length < text.length) result.TextTruncated = true;
+      return {
+        SampleIndex: frame.SampleIndex, FrameIndex: frame.FrameIndex,
+        RequestedTimeSeconds: frame.RequestedTimeSeconds, TimestampSeconds: frame.TimestampSeconds,
+        TimestampKind: frame.TimestampKind, SkippedDuplicate: frame.SkippedDuplicate,
+        Width: frame.Width, Height: frame.Height,
+        DuplicateOfSampleIndex: frame.DuplicateOfSampleIndex, Text: visible,
+        ...(options.includeRegions ? { Regions: frame.Regions || [] } : {}),
+      };
+    });
+  }
   if (!options.includePages) return result;
 
   let remainingPageCharacters = maxTextChars;

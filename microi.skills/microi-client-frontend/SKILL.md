@@ -20,7 +20,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 `SysConfig.HideSystemLicenseVersion` 缺省关闭，标签可点击跳转 `/license`，不能因一次请求失败永久消失。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=9c67c14e9db73bac1aa0147322ac82f8fd66034a7695d16b9bbc621338e389bb -->
+<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=210ff0ccd6a4df08967f1a9b26f6bc10b59aecc90b4c86b4848cb49b9ed9aafd -->
 ## 单行文本插槽按钮约定
 
 - `diy-input.vue` 的插槽按钮行为存储在 `diy_field.Config.SlotButtonV8Code`。
@@ -29,6 +29,22 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 历史键 `ReadOnlyButton` 继续兼容，设计器显示为【禁用插槽按钮】。
 
 > 适用于修改 `Microi.Client/` 前台源码。新 AI 对话在动 `Microi.Client/src/views/form-engine` 前，应先阅读本 Skill，避免把分散在 SFC、mixins、utils、路由和低代码配置里的逻辑误判成不存在。
+
+### 手机列表、全屏表单与 AI 历史验收
+
+- 手机列表使用单行搜索和紧凑指标摘要，触控按钮至少 44px；不要恢复大型装饰渐变 Banner 或搜索栏的多层边框。高级筛选、重置、紧凑卡片及原业务按钮继续可用。
+- 手机原生 Dialog/Drawer 表单占满可视区域；Dialog 开启 fullscreen、关闭拖动并忽略桌面固定高度，内容独立滚动，底部主操作预留安全区。普通字段按内容增高，不能把桌面 `height:100%` 继承为每个字段的大空白；代码、富文本、地图、上传、子表保持各自布局。
+- 手机列表的收口样式位于 `styles/diy-mobile-list.scss`，手机表单位于 `styles/diy-mobile-form.scss`；均由责任SFC的末尾独立scoped样式加载，限制在768px以下，避免桌面或设计器回归。列表外层透明、记录单层表面，摘要不展示IsDeleted等技术标记；时间保留一个优先项，行操作仍为44px。
+- 内部手机后台保留独立卡片的主题表面、细边框和小圆角，记录间距4px，列表与搜索左右边距8px。标题与次级时间对齐，真实顶部字段默认带标签，显式`ShowLabel=false`及模板展示保持原配置，多标签不能被静默隐藏或重复显示。选择、更多、详情保留独立44px命中区；长名称和业务字段按内容增高，不缩放整页换密度。
+- 列表页面级操作默认停靠摘要旁，菜单不遮挡正常浏览；原页面按钮、权限判断、批量逻辑和已保存的悬浮位置继续有效，拖动后仍可保存位置。验收点击新增/更多、无摘要、窄屏、已有位置及拖动；默认态不能出现盖住记录的蓝色悬浮块。
+- 手机列表在摘要旁直接显示主新增／发起申请，继续复用原新增权限、父记录写模式、显隐和工作流管线；不能把唯一新增入口藏在操作菜单里。搜索右侧使用【更多】与【收缩／展开】文字说明，前者打开高级筛选，后者仅改变卡片次级字段展示。搜索框可用36px可见表面配合44px命中范围，不能为了紧凑裁掉输入、焦点或按钮。手机PageTabs使用小字号、独立选中表面和可滚动完整标签，保留角标、键盘和真实筛选；收缩必须连字段标签、值及生成分隔符一起隐藏，并保留原编辑状态。
+- 手机表单同时清除`.field-form`继承的300px最小高度，短分组自然收缩；同一分组使用一层主题表面与轻分隔，不给每个字段套卡片。只改外层`min-height:0`不能解决内部空白，必须量测实际Tab、表单与末字段的几何。输入和说明保留44px，长控件独占整行。
+- 手机表单分组横向单行可滚动，查看态由`diy-form--view-mode`区分，短字段按名称和值同行，长字段保持展开；普通字段说明通过可聚焦、可点击的提示按钮读取，布局组件自身说明保留。全屏须量测遮罩内层padding，而不能只断言Dialog的width=100%。
+- 全屏表单的容器和标题栏都使用直角，包括Dialog及Drawer，不能只清外壳圆角后残留标题栏的圆角或顶部装饰边。表单【更多】是任务入口，可按用户要求保留主题色圆形、轻阴影、入场／菜单动效，与列表停靠操作分别设计；减少动态时停用动画。底部AI入口只显示机器人图标，仍保留“打开AI助手”的可访问名称及原路由、开关和安全区。
+- 完整 AI 助手在桌面默认显示历史摘要，标题右侧收起、主区域左上角展开，新建对话保留桌面侧栏；手机默认收起，打开时历史单独滚动，首页嵌入态继续按需加载。显示侧栏不能预取所有历史正文，既有本人、团队只读及租户授权边界保持不变。
+- 修改后运行 `Microi.Client/tests/mobile-framework-layout.spec.mjs`、表单工具栏及密度回归，真实量测 390px 手机的搜索/按钮、全屏边界、字段高度和底栏遮挡，并回归桌面历史收起展开、明暗及租户主题。编译与静态测试不能代替真实截图。
+- 目录、手机列表与表单共同改动时，还运行`mobile-workspace-polish.spec.mjs`，在原菜单检查筛选、选中/取消、查看/编辑切换、字段说明、分组与长内容；无写入意图的界面验收不保存真实业务记录。
+- 同部署【切换系统】放在用户名下拉、【个人中心】之后，`EnterpriseSystemSwitcher`只负责弹层，不能把触发器放在下拉内部导致弹层随菜单关闭卸载。每次打开重新读取Systems并清空旧列表，失败保持原会话；运行`enterprise-system-switcher.spec.mjs`并真实点击菜单验收。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=microi-client-frontend-001 sha256=14f5f54111ea6a59bbce9997288c2d40135b0f4c62827387c83688ad6e6eb7c9 -->

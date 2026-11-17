@@ -1,0 +1,246 @@
+html:lang(zh) body:has(.mci-login-guide-marker) {
+  .vp-doc .mci-login-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(210px, 1fr);
+    gap: 24px;
+    align-items: center;
+    margin: 26px 0 20px;
+    padding: clamp(22px, 3vw, 38px);
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 22px;
+    background:
+      radial-gradient(ellipse at 95% 0, var(--mci-doc-accent-soft), transparent 65%),
+      var(--mci-doc-surface);
+    color: var(--mci-doc-text);
+  }
+
+  .vp-doc .mci-login-eyebrow {
+    color: var(--mci-doc-accent);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .1em;
+  }
+
+  .vp-doc .mci-login-hero h2 {
+    scroll-margin-top: 96px;
+    margin: 14px 0;
+    padding: 0;
+    border: 0;
+    color: var(--mci-doc-text);
+    font-size: clamp(25px, 3vw, 36px);
+    letter-spacing: -.035em;
+    line-height: 1.3;
+  }
+
+  .vp-doc .mci-login-hero p {
+    margin: 10px 0;
+    color: var(--mci-doc-muted);
+    font-size: 14px;
+    line-height: 1.8;
+  }
+
+  .mci-login-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+  }
+
+  .vp-doc .mci-login-jumps a {
+    display: inline-flex;
+    min-height: 38px;
+    align-items: center;
+    padding: 7px 11px;
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 9px;
+    background: var(--mci-doc-surface-raised);
+    color: var(--mci-doc-accent);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .mci-login-identity-map {
+    padding: 24px 16px;
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 16px;
+    background: var(--mci-doc-surface-raised);
+    text-align: center;
+  }
+
+  .mci-login-origins {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+  }
+
+  .mci-login-origins > span {
+    display: grid;
+    width: 52px;
+    min-height: 64px;
+    place-items: center;
+    gap: 5px;
+    border-radius: 12px;
+    background: var(--mci-doc-accent-soft);
+    color: var(--mci-doc-accent);
+    font-size: 22px;
+    font-weight: 800;
+  }
+
+  .mci-login-origins small {
+    color: var(--mci-doc-muted);
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .mci-login-map-line {
+    width: 1px;
+    height: 26px;
+    margin: 7px auto;
+    background: var(--mci-doc-accent-border);
+  }
+
+  .mci-login-identity-map > strong {
+    display: block;
+    padding: 12px 10px;
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 10px;
+    color: var(--mci-doc-accent);
+    font-size: 15px;
+  }
+
+  .vp-doc .mci-login-identity-map > p {
+    margin-bottom: 0;
+    font-size: 11px;
+  }
+
+  .vp-doc .mci-login-choices h3 {
+    margin: 12px 0 8px;
+    font-size: 17px;
+    line-height: 1.6;
+  }
+
+  .vp-doc .mci-login-choices p {
+    color: var(--mci-doc-muted);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  .vp-doc .mci-login-choices a {
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .vp-doc .mci-login-steps {
+    display: grid;
+    gap: 0;
+    margin: 24px 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vp-doc .mci-login-steps > li {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 16px;
+    margin: 0;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--mci-doc-accent-border);
+  }
+
+  .mci-login-steps > li > span {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--mci-doc-accent-soft);
+    color: var(--mci-doc-accent);
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .vp-doc .mci-login-steps p {
+    margin: 5px 0 0;
+    color: var(--mci-doc-muted);
+    font-size: 13px;
+  }
+
+  .vp-doc .mci-login-details {
+    margin: 22px 0;
+    padding: 16px 18px;
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 12px;
+    background: var(--mci-doc-surface-soft);
+  }
+
+  .mci-login-details summary {
+    cursor: pointer;
+    color: var(--mci-doc-accent);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .mci-login-parameter-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 22px 0;
+  }
+
+  .mci-login-parameter-grid article {
+    padding: 18px;
+    border: 1px solid var(--mci-doc-accent-border);
+    border-radius: 12px;
+    background: var(--mci-doc-surface-raised);
+  }
+
+  .mci-login-parameter-grid span,
+  .mci-login-parameter-grid strong {
+    display: block;
+  }
+
+  .mci-login-parameter-grid span {
+    margin-bottom: 7px;
+    color: var(--mci-doc-accent);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .vp-doc .mci-login-parameter-grid p {
+    margin: 8px 0 0;
+    color: var(--mci-doc-muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  @media (max-width: 720px) {
+    .vp-doc .mci-login-hero {
+      grid-template-columns: 1fr;
+      gap: 20px;
+      padding: 22px 18px;
+    }
+
+    .mci-login-identity-map {
+      padding: 18px;
+    }
+
+    .vp-doc .mci-login-jumps a {
+      min-height: 44px;
+    }
+
+    .mci-login-parameter-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .vp-doc .mci-login-steps > li {
+      gap: 11px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mci-login-jumps a {
+      transition: none;
+    }
+  }
+}

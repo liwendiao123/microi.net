@@ -178,8 +178,8 @@ const engines = [
   },
   {
     key: 'platform-ocr-recognize', name: '平台 OCR 识别运行时', file: 'platform-ocr-recognize.js',
-    id: '019d2a01-9d63-7f91-8c01-000000000019', enableLog: 1,
-    history: '2026-08-26 v1.0.0 OCR REST 业务入口迁入 Managed 接口，供应商密钥继续只存在于租户绑定网关。'
+    id: '019d2a01-9d63-7f91-8c01-000000000019', version: 'v1.0.4', enableLog: 0,
+    history: '2026-11-17 v1.0.4 OCR 增加本人持久任务提交与结果查询、输入摘要幂等及无自动重试；视频必须通过原生协议发现，文件和识别原文不写运行日志。'
   },
   {
     key: 'platform-office-export-word-by-template', name: '平台 Word 模板导出', file: 'platform-office-export-word-by-template.js',

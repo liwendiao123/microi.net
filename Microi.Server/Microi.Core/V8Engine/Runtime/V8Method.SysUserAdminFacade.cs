@@ -235,6 +235,8 @@ namespace Microi.net
             param.ContentSecurityLoginCode = null;
             if (contentResult?.Code != 1) return contentResult ?? new DosResult(0);
 
+            var unifiedPassword = EnterpriseDirectoryRuntime.ChangeOwnPassword(osClient, currentUser, param);
+            if (unifiedPassword != null) return unifiedPassword;
             return new SysUserLogic().UptSysUser(param).GetAwaiter().GetResult();
         }
 

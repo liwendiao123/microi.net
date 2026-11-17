@@ -395,6 +395,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysRole(SysRoleParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_role", null, null);
             #region  通用新增
 
             var model = MapperHelper.Map<object, SysRole>(param);
@@ -485,6 +486,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> UptSysRole(SysRoleParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_role", param.Id, null);
             #region Check
 
             if (param.Id.DosIsNullOrWhiteSpace() || param._CurrentUser == null)
@@ -685,6 +687,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> DelSysRole(SysRoleParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_role", param.Id, null);
             if (param.Id.DosIsNullOrWhiteSpace())//|| param._CurrentSysUser == null
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "ParamError", param._Lang));

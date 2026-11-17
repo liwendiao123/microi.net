@@ -117,10 +117,18 @@ public class FormEngineTenantBoundaryTests
     [InlineData("sys_log")]
     [InlineData("sys_servernode")]
     [InlineData("mic_ai")]
+    [InlineData("mci_ai_trial_application")]
     [InlineData("mic_email_server")]
     [InlineData("wx_mp")]
     [InlineData("mci_database_backup")]
     [InlineData("mci_background_task")]
+    [InlineData("mci_enterprise_directory_tenant")]
+    [InlineData("mci_enterprise_directory_plan")]
+    [InlineData("mci_enterprise_directory_link")]
+    [InlineData("mci_enterprise_directory_membership")]
+    [InlineData("mci_enterprise_directory_change")]
+    [InlineData("mci_enterprise_directory_job_grant")]
+    [InlineData("mci_enterprise_directory_audit")]
     [InlineData("mci_ai_timeline_receipt")]
     [InlineData("mci_file_remote_connection")]
     [InlineData("mci_redis_connection")]
@@ -304,13 +312,17 @@ public class FormEngineTenantBoundaryTests
             "sys_osclients", "sys_config", "mci_global_function", "sys_apiengine", "diy_table", "diy_field",
             "sys_menu", "sys_role", "sys_rolelimit", "sys_userfk", "sys_onlineuser", "sys_datasource",
             "diy_schedule_job", "diy_schedule_job_log", "sys_mq", "sys_mqtt", "microi_database", "diy_sso",
-            "sys_log", "sys_servernode", "mic_ai", "mci_ai_token_account", "mci_ai_token_log", "mic_email_server", "wx_mp", "mci_database_backup",
+            "sys_log", "sys_servernode", "mic_ai", "mci_ai_token_account", "mci_ai_token_log", "mci_ai_trial_application", "mic_email_server", "wx_mp", "mci_database_backup",
             "mci_background_task", "mci_file_remote_connection", "mci_redis_connection", "mci_license_server",
+            "mci_enterprise_directory_tenant", "mci_enterprise_directory_plan",
+            "mci_enterprise_directory_link", "mci_enterprise_directory_membership",
+            "mci_enterprise_directory_change", "mci_enterprise_directory_job_grant",
+            "mci_enterprise_directory_audit",
             "mci_platform_reminder", "mci_platform_reminder_batch", "mci_platform_reminder_target", "mci_platform_reminder_receipt",
             "mci_user_access_key", "mci_security_access_log", "mci_security_attack_event", "mci_security_ip_block", "mci_runtime_incident", "mci_runtime_installation", "mci_app_stream_gate_transition", "mci_file_offload_state",
             "mci_spider_account", "mci_spider_profile", "mci_spider_rule",
             "mci_ai_app", "mci_ai_app_file", "mci_ai_app_version", "mci_ai_data_domain", "mci_ai_role_policy",
-            "mci_ai_gpu_slot", "mci_ai_local_media_receipt", "mci_ai_timeline_receipt", "mci_ai_videoflow_model_receipt", "mci_ai_videoflow_file_receipt"
+            "mci_ai_gpu_slot", "mci_ai_gpu_claim", "mci_ai_local_media_receipt", "mci_ai_timeline_receipt", "mci_ai_videoflow_model_receipt", "mci_ai_videoflow_file_receipt"
         };
         Assert.Equal(expected.OrderBy(name => name, StringComparer.OrdinalIgnoreCase),
             PlatformResourceSecurity.PlatformTableNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
@@ -319,6 +331,22 @@ public class FormEngineTenantBoundaryTests
             PlatformResourceSecurity.PlatformTableNames
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count());
+    }
+
+    [Fact]
+    public void ClientFormEngine_AiTrialApplicationsRequireAdministratorAndRejectOrdinaryDirectGrants()
+    {
+        // 试用申请包含审批与计费授权资料；同步精确清单时同时锁住访问语义，不能只补名称放过普通角色。
+        const string tableName = "mci_ai_trial_application";
+        Assert.True(PlatformResourceSecurity.IsProtectedTable(tableName));
+        Assert.True(PlatformResourceSecurity.DeniesAnonymousAccess(tableName));
+        foreach (var operation in new[] { "Read", "List", "Add", "Edit", "Delete", "Import", "Export" })
+            Assert.True(PlatformResourceSecurity.RequiresPlatformAdministrator(tableName, operation));
+        foreach (var permission in new[] { "Read", "Add", "Edit", "Del", "Import", "Export" })
+            Assert.False(PlatformResourceSecurity.CanGrantDirectTablePermission(
+                tableName, permission, DiyCommon.MaxRoleLevel - 1));
+        Assert.True(PlatformResourceSecurity.CanGrantDirectTablePermission(
+            tableName, "Read", DiyCommon.MaxRoleLevel));
     }
 
     [Theory]

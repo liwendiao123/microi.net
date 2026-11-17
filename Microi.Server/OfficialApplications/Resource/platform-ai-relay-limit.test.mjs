@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { configurePackageModel, packageDefinitions } from './configure-v8-first-platform-packages.mjs';
+import { configurePackageModel, packageDefinitions, aiLocalMediaMigrationFloor } from './configure-v8-first-platform-packages.mjs';
 import { officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 import { compareSemanticVersions } from './application-store-replica-sync.mjs';
 
@@ -161,13 +162,14 @@ test('account and usage tables remain in the administrator-only resource catalog
   assert.match(catalog, /"mci_ai_token_log"/);
 });
 
-test('current web receipt905 release requires908 while the historical two-table floor remains903/min902', () => {
+test('current measurement release requires9111 while the historical two-table floor remains903/min902', () => {
   const model = loadPackage();
   assert.equal(definition.version, 'v9.0.3');
-  assert.equal(definition.serverMinVersion, '9.0.2');
+  assert.equal(definition.serverMinVersion, '9.1.11');
+  assert.equal(aiLocalMediaMigrationFloor.serverMinVersion, '9.0.2');
   assert.equal(model.PackageInfo.Version, release.version);
   assert.ok(compareSemanticVersions(model.PackageInfo.Version, definition.version) >= 0);
-  assert.equal(model.PackageInfo.ServerMinVersion, '9.0.8');
+  assert.equal(model.PackageInfo.ServerMinVersion, '9.1.11');
   assert.equal(model.PackageInfo.ChangeLog.Version, release.version);
   assert.ok(model.PackageInfo.ChangeHistory.startsWith(`${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}`));
   assert.match(model.PackageInfo.ChangeHistory, /(?:^|\n)2026-10-25 v7\.7\.8 /);
@@ -181,7 +183,7 @@ test('current web receipt905 release requires908 while the historical two-table 
   assert.match(engine.ApiV8Code, /RELAY_TOKEN_LIMIT_ADMIN_V1/);
 });
 
-test('the actual importer rejects pre-9.0.8 Core for current905 or an unavailable runtime version', () => {
+test('the actual importer rejects pre-9.1.11 Core for current measurement or an unavailable runtime version', () => {
   const importer = fs.readFileSync(new URL('./import-package.js', import.meta.url), 'utf8');
   const start = importer.indexOf('function readPackageRuntimeVersion(');
   const end = importer.indexOf('var Package = V8.Param.Package', start);
@@ -197,6 +199,9 @@ test('the actual importer rejects pre-9.0.8 Core for current905 or an unavailabl
     ['v9.0.2', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v9.0.3', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v9.0.7', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.0.8', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.1.9', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.1.10', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['', 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
     [undefined, 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
   ]) {
@@ -205,7 +210,7 @@ test('the actual importer rejects pre-9.0.8 Core for current905 or an unavailabl
     assert.equal(result.Code, 0);
     assert.equal(result.Data.ErrorType, error);
   }
-  const allowed = check({ Method: { GetBackendVersion: () => 'v9.0.8' } }, info);
+  const allowed = check({ Method: { GetBackendVersion: () => 'v9.1.11' } }, info);
   assert.equal(allowed.Code, 1);
   assert.equal(allowed.Data.ServerStatus, 'Compatible');
 });
@@ -214,7 +219,9 @@ test('the new AI package satisfies the existing official publication gate withou
   const control = fs.readFileSync(new URL('./official-resource-api.js', import.meta.url), 'utf8');
   const end = control.indexOf('var action = text(PARAM.Action)');
   assert.ok(end > 0);
-  const validate = new Function('V8', control.slice(0, end) + '\nreturn validatePublishResource;')({ Param: {} });
+  const validate = new Function('V8', control.slice(0, end) + '\nreturn validatePublishResource;')({
+    Param: {}, EncryptHelper: { Sha256Hex: value => createHash('sha256').update(value, 'utf8').digest('hex') },
+  });
   const model = loadPackage();
   const result = validate('app.microi.ai-engine.json', JSON.stringify(model));
   assert.equal(result.Version, release.version);
@@ -222,4 +229,27 @@ test('the new AI package satisfies the existing official publication gate withou
   model.PackageInfo.RequiredPlatformCapabilities = model.PackageInfo.RequiredPlatformCapabilities
     .filter(value => value !== 'ApiEngine:platform-ai-account@v1.1.0');
   assert.throws(() => validate('app.microi.ai-engine.json', JSON.stringify(model)), /缺少能力/);
+});
+
+test('the actual publication gate rejects incomplete or permission widened media limits packages', () => {
+  const control = fs.readFileSync(new URL('./official-resource-api.js', import.meta.url), 'utf8');
+  const end = control.indexOf('var action = text(PARAM.Action)');
+  const validate = new Function('V8', control.slice(0, end) + '\nreturn validatePublishResource;')({
+    Param: {}, EncryptHelper: { Sha256Hex: value => createHash('sha256').update(value, 'utf8').digest('hex') },
+  });
+  const mutations = [
+    model => { model.PackageInfo.ServerMinVersion = '9.1.9'; },
+    model => { model.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').AllowAnonymous = 1; },
+    model => { model.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').ApiRole = ''; },
+    model => { model.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').ApiV8Code = 'return {Code:1};'; },
+    model => { model.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').ApiV8Code += '\n// extra'; },
+    model => { model.ResourcePolicies.ApiEngines['platform-local-media-limits'].UpgradePolicy = 'CreateIfMissing'; },
+    model => { model.PackageInfo.RequiredPlatformCapabilities = model.PackageInfo.RequiredPlatformCapabilities
+      .filter(value => value !== 'V8.Method.RunPlatformApiRuntime:LocalMediaLimits'); },
+  ];
+  for (const mutate of mutations) {
+    const model = loadPackage();
+    mutate(model);
+    assert.throws(() => validate('app.microi.ai-engine.json', JSON.stringify(model)));
+  }
 });

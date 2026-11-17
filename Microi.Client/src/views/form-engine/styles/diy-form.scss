@@ -658,8 +658,31 @@
         .diy-form-section-head__tags :deep(.el-tag) { height: calc(22px * var(--mci-ui-scale, 1)); padding: 0 calc(6px * var(--mci-ui-scale, 1)); font-size: calc(10px * var(--mci-ui-scale, 1)); }
         :deep(.field-form) { padding: 1px; }
         :deep(.diy-presentation-field-card) { padding-top: 4px; padding-bottom: 4px; }
-        :deep(.diy-presentation-field-card > .container-form-item) { min-height: 72px; padding: 9px; }
+        :deep(.diy-presentation-field-card > .container-form-item) { height: auto; min-height: 0; padding: 6px 4px; }
         :deep(.field-form-tabs > .el-tabs__header) { overflow-x: auto; }
+    }
+}
+
+@media (max-width: 768px) {
+    .itdos-diy-form:not(.diy-form--design-mode) {
+        // 用同一密度变量覆盖桌面小档，避免全局 important 规则把手机控件再次压回 25px。
+        --mci-ui-control-height: 44px;
+        --mci-ui-label-height: 22px;
+        --mci-ui-base-font: 14px;
+        height: auto;
+        min-height: 0;
+
+        :deep(.diy-modern-field-card > .container-form-item),
+        :deep(.diy-presentation-field-card > .container-form-item) { height: auto; }
+        .diy-form-section-head__eyebrow { display: none; }
+        .diy-form-section-head h3 { font-size: 16px; line-height: 24px; }
+        :deep(.el-form-item__label) { font-size: 14px; line-height: 22px; }
+        :deep(.el-input__inner),
+        :deep(.el-select__selected-item),
+        :deep(.el-textarea__inner) { --mci-ui-base-font: 16px; font-size: 16px; }
+        :deep(.el-input__wrapper),
+        :deep(.el-select__wrapper) { min-height: 44px; }
+        :deep(.diy-modern-field-card:not(.diy-modern-field-card--tall) .el-input__inner) { height: 42px; }
     }
 }
 

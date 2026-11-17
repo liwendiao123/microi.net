@@ -10,6 +10,8 @@ import { configurePaymentMetadataPackage } from './configure-payment-channel-met
 import { readOfficialApiSource } from './official-api-source.mjs';
 import { validateOfficialLeftTreeOptionsPackage } from './configure-official-left-tree-resource.mjs';
 import { validateGeneratorStatusKeys } from './framework-status-generator-contract.mjs';
+import { validateEnterpriseDirectoryContract } from './enterprise-directory-package-contract.mjs';
+import { validateGeneratorAiTrialPackage } from './ai-trial-generator-contract.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const baseRoot = path.join(root, '.resource-sync-base');
@@ -191,7 +193,8 @@ export const packageDefinitions = Object.freeze([
     file: 'app.microi.ai-engine.json',
     name: 'AI助手',
     version: aiLocalMediaMigrationFloor.version,
-    serverMinVersion: aiLocalMediaMigrationFloor.serverMinVersion,
+    // 当前生成器还交付容量测量的可信原子；旧宿主缺少持久观察/审批，必须独立提高最低版本。
+    serverMinVersion: '9.1.11',
     bootstrapUrl: 'https://file.microi.net/itdos/microi-store/packages/01kggwkhpq6hw8axdaz4n94rq2/202608/app_microi_ai-engine-v6_3_4-efb7fcdf70c2f467.json',
     bootstrapSha256: 'efb7fcdf70c2f467ffd99b72581b15bcd8790ad977a3ba1f78b33cfd71069763',
     bootstrapSize: 732784,
@@ -249,12 +252,21 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.InspectPrivateAudioAsset',
       'V8.AI.QueueTimelineExport',
       'V8.AI.GetTimelineExportTask',
+      'ApiEngine:platform-mcp-conversation@v1.0.8',
+      'ApiEngine:platform-ai-runtime@v1.1.8',
+      'ApiEngine:platform-local-media-limits@v1.1.0',
+      'V8.Method.RunPlatformApiRuntime:LocalMediaLimits',
+      'ServerFeature:AiLocalMediaMeasurementV1',
+      'AiLocalMediaMeasurement/1',
+      'LocalMediaMeasurementControl/1',
     ],
     exactEngineKeys: [
       'mci_ai_data_assistant',
       'platform-ai-account',
       'platform-ai-runtime',
       'platform-ai-custom-hook',
+      'platform-mcp-conversation',
+      'platform-local-media-limits',
     ],
     removeEngines: [
       'ai_app_list',
@@ -278,11 +290,15 @@ export const packageDefinitions = Object.freeze([
         name: 'AI 非流式兼容运行时',
         source: 'platform-ai-runtime.js',
         id: '019d2a01-9d63-7f91-8c02-00000000000a',
-        version: 'v1.1.6',
+        version: 'v1.1.8',
         enableLog: 1,
         history: '2026-09-04 v1.1.1 意图识别改传受限附件摘要并隔离 JS 集合，同时将其它动作的空附件和空历史数组归一化为 null，避免 Jint 绑定 .NET List 时触发 IConvertible 异常。',
       },
       { key: 'platform-ai-custom-hook', name: 'AI助手个性化扩展', source: 'platform-ai-custom-hook.js', id: '019d2a01-9d63-7f91-8c02-000000000008', version: 'v1.0.0', enableLog: 1, stopHttp: 1, ownership: 'Tenant', upgradePolicy: 'CreateIfMissing' },
+      { key: 'platform-mcp-conversation', name: '开发客户端会话归档与恢复', source: 'platform-mcp-conversation.js',
+        id: '01M7HDFAG9SH0DZHXGM5Z1N7Q7', version: 'v1.0.8', enableLog: 0, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
+      { key: 'platform-local-media-limits', name: '本地媒体并发上限配置', source: 'platform-local-media-limits.js',
+        id: '01M7HV60AZ5W2YG8P3Q2BM5PX0', version: 'v1.1.0', enableLog: 1, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
     ],
   }),
 ]);
@@ -821,6 +837,7 @@ function configureEngine(packageModel, definition) {
     ApiAddress: `/apiengine/${definition.key}`,
     ...(definition.apiRoutes ? { ApiRoutes: definition.apiRoutes } : {}),
     ...(definition.apiRole !== undefined ? { ApiRole: definition.apiRole } : {}),
+    ...(definition.responseType !== undefined ? { ResponseType: definition.responseType } : {}),
     ApiV8Code: normalizeSource(fs.readFileSync(path.join(root, definition.source), 'utf8')),
     IsDeleted: 0,
     IsEnable: 1,
@@ -965,6 +982,10 @@ export function configurePackageModel(packageModel, definition) {
   const preservedTreeOptionKeys = definition.file === 'app.microi.sys_user.json'
     ? validateOfficialLeftTreeOptionsPackage(packageModel) : [];
   const statusKeys = validateGeneratorStatusKeys(definition.file, packageModel);
+  const enterpriseKeys = validateEnterpriseDirectoryContract(definition.file, packageModel, value => createHash('sha256').update(value, 'utf8').digest('hex'));
+  // 新发放入口须与其正式表/索引/菜单/能力整套保留；旧六接口包不自动获得匿名发放权限。
+  const trialKeys = definition.file === 'app.microi.ai-engine.json'
+    ? validateGeneratorAiTrialPackage(packageModel) : [];
   let preserveFirstPasswordChange = false;
   if (definition.file === 'app.microi.sys_user.json') {
     const matches = (packageModel.SysApiEngines || []).filter(row =>
@@ -994,7 +1015,7 @@ export function configurePackageModel(packageModel, definition) {
   const columnOrder = new Map((packageModel.PhysicalColumns || []).map((row, index) => [columnKey(row), index]));
   const removals = new Set(definition.removeEngines || []);
   const exactEngineKeys = new Set([...(definition.exactEngineKeys || []),
-      ...(preserveFirstPasswordChange ? [passwordKey] : []), ...preservedTreeOptionKeys]);
+      ...(preserveFirstPasswordChange ? [passwordKey] : []), ...preservedTreeOptionKeys, ...enterpriseKeys, ...trialKeys]);
   packageModel.SysApiEngines = (packageModel.SysApiEngines || [])
     .filter(engine => {
       const key = String(engine.ApiEngineKey || '');
@@ -1088,7 +1109,8 @@ export function configurePackageModel(packageModel, definition) {
   // agree after the existing newline/trailing-whitespace normalization.
   for (const engine of packageModel.SysApiEngines || []) {
     const previous = engineSourceBytes.get(engine.ApiEngineKey);
-    if (statusKeys.includes(engine.ApiEngineKey) ||
+    // 独立审定试用源码已有绑定摘要的 Managed 提示；不能仅改提示模板就让正式正文漂移。
+    if (statusKeys.includes(engine.ApiEngineKey) || trialKeys.includes(engine.ApiEngineKey) ||
         typeof previous === 'string' && normalizeSource(previous) === normalizeSource(engine.ApiV8Code)) {
       engine.ApiV8Code = previous;
     }

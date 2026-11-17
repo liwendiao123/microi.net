@@ -78,6 +78,10 @@ LoadFabPosition() {
 
         var applyDom = function() {
           rafId = null;
+          if (containerEl.classList.contains('is-docked')) {
+            containerEl.classList.remove('is-docked');
+            containerEl.style.position = 'fixed';
+          }
           containerEl.style.right = lastRight + 'px';
           containerEl.style.bottom = lastBottom + 'px';
         };

@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.2",
+  "version": "v9.1.13",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "title": "合并容量测量与已发布试用控制面",
+  "changeType": "Fix",
+  "content": "在已发布9.1.12的官方试用申请与按选集投影控制面之上，合并AI助手9.1.0容量测量入口v1.1.0的完整源码、协议及最低后端9.1.11合同。保留旧六接口历史包、完整试用七接口闭包、官方授权、CAS、同输入幂等及客户数据；以新版本同步唯一内嵌控制面，不覆盖已发布同版本正文。",
+  "releaseTime": "2026-11-17 13:35:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.32",
-  "serverMinVersion": "9.0.8",
-  "clientMinVersion": "9.0.9",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "version": "v8.8.39",
+  "serverMinVersion": "9.1.10",
+  "clientMinVersion": "9.1.10",
+  "title": "合并空库存储兼容与完整提醒结构",
+  "changeType": "Fix",
+  "content": "保留已发布8.8.38空库物理存储选项和官方试用初始化兼容，合入提醒四张建表声明与缺失两条索引；按真实建表/索引身份保留完整六条提醒索引。保留企业统一目录、稳定身份、既有资源、历史、配置和业务数据，通知责任包不变；以新版本交付，不覆盖已发布8.8.38正文。",
+  "releaseTime": "2026-11-17 13:35:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,13 +73,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.18",
-  "serverMinVersion": "9.0.5",
-  "clientMinVersion": "9.0.5",
-  "title": "组织树后代筛选与首次登录凭据状态",
-  "changeType": "Fix",
-  "content": "账号和角色组织树选中上级后包含授权下级，补齐开关、完整节点事件及脚本大文本物理列；账号导航规则通过Managed入口与CreateIfMissing租户Hook保存，官方重装不会覆盖客户隐藏节点。成对交付首次改密凭据状态、不可逆密码提交原子与幂等回执结构，不标记或修改存量账号密码。",
-  "releaseTime": "2026-11-13 14:45:15"
+  "version": "v8.7.19",
+  "serverMinVersion": "9.1.10",
+  "clientMinVersion": "9.1.10",
+  "title": "企业统一目录与存量系统选择性纳管",
+  "changeType": "Feature",
+  "content": "复用账号、组织、岗位、角色和SaaS入口，提供存量身份核对、原Id映射、成员与岗位授权、可靠同步、角色退役、统一密码和已授权系统切换、离职撤权及安全退出。七张协议表仅交付空结构，不携带人员、纳管实例、密码、连接或任务；独立系统保持独立。需配套9.1.10及以上后端和前端。",
+  "releaseTime": "2026-11-17 04:42:23"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.21",
@@ -100,12 +100,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.0.5",
-  "serverMinVersion": "9.0.8",
-  "title": "网页导演与管理文件永久回执",
+  "version": "v9.1.0",
+  "serverMinVersion": "9.1.11",
+  "title": "本机媒体首次容量测量与独立审批",
   "changeType": "Feature",
-  "content": "新增网页导演模型与管理员私有文件镜像两张内部永久回执及RequestKey唯一索引；真实会话和主库资格复核，未知结果不自动重投，文件0至100MiB有界流与原名强制下载。保留既有AI/模型/向量/订阅/持久GPU队列，不包含宁展业务引擎、凭据或执行数据。最低后端9.0.8。",
-  "releaseTime": "2026-11-13 20:39:52"
+  "content": "增加当前主租户管理员首次容量测量的六项窄动作，冻结真实未投递原单和工作节点，持续保存签名样本并独立复读后以CAS登记批准。测量与生产共用持久资源门、claim和fence，未知原单不重投；保留原并发配置、权限和租户数据，不自动启用媒体池或提高并发。最低后端9.1.11，真实GPU组合仍须实测。",
+  "releaseTime": "2026-11-17 10:12:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.8",

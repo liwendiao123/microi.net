@@ -63,6 +63,16 @@ microi update --background --workspace "<工作区绝对路径>" --json
 
 ## 自然语言入口规则
 
+### 版本号弹窗的简短连接入口
+
+前端“连接 AI 工具”只保留 npm 官方安装命令、标准输入会话导入 JSON、通用 `ai init` 和本 Skill 引用。安装前本地 Skills 可能不存在，因此这三个引导步骤不能只替换为文件引用；初始化后由本 Skill 承接原提示词中的完整连接流程：
+
+- 用 `microi profile list --workspace "<工作区绝对路径>" --json`，按导入 JSON 的 `ApiBase + OsClient + OsClientType + OsClientNetwork` 完整匹配稳定 `mcpName`；后续固定该 Profile，保留已有连接和模型配置。Token 仅进 CLI 加密存储，不写命令参数、源码或日志，不需要账号密码。
+- WorkBuddy 按下方“原生注册与验收”执行明确的 `--host workbuddy --profile <mcpName>` 初始化和诊断，核对实际配置路径、编码、原生条目、禁用与信任状态；其它宿主沿各自入口。不要为不存在的连接索要信任，也不改宿主审批记录。
+- 优先使用现有 `microi_codex`（先 `profiles`，再按 Profile 调用 `microi_get_status`）或同源原始工具，不能仅搜索 `microi_*` 前缀就认定无工具。仅当当前对话未注入可用入口且宿主允许终端时，按下方“当前对话没有吾码工具时继续工作”的官方 CLI 通道继续；不手写 stdio 桥接，不改走 HTTP/SQL，不硬编码工具数量。
+- 分别报告原生配置、信任/启用、原生工具调用和 CLI 调用结果；仅 CLI 成功时原生接入仍未确认。`mcp-tool-list.json` 只是工具缓存，不能证明当前对话已注册或热加载；不把立即新开会话当作继续工作的前置条件。
+- 权限拒绝、登录失败或宿主明确禁止执行时保留原始错误，不通过换入口绕过。连接成功后按 `microi-system-delivery` 及其必读规范开发；交付清单、菜单预览、报表和验收细节继续在总控中唯一维护，不重新堆进弹窗提示词。
+
 - 任一 AI 宿主开始处理 Microi吾码低代码、V8、MCP、表单/模块/流程、微应用或平台源码任务时，先判断当前任务是否已经提供 `microi` 的 Skills/MCP/CLI 能力。
 - 能力不明确时可立即做只读检测或后台投递 `microi update`，但不得等待检测/更新完成才开始用户工作。
 - 用户明确说“安装 `@microi.net/cli`”“初始化 Microi吾码插件”“添加服务器/MCP”或“拉取某连接全部 V8”时，直接执行确定性命令，不再询问“是否允许升级”。连接地址、帐号、密码以及远端业务写入仍遵守各自原有确认边界。

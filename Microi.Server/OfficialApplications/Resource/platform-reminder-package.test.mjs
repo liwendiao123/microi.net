@@ -7,6 +7,10 @@ const message=read('app.microi.message-notification.json'),saas=read('app.microi
 const reminderTables=['mci_platform_reminder','mci_platform_reminder_batch','mci_platform_reminder_target','mci_platform_reminder_receipt'];
 test('notification package delivers reminder schema, managed engines and one recoverable schedule',()=>{
  for(const name of reminderTables){assert.equal(message.DiyTables.filter(t=>t.Name===name).length,1);assert.ok(message.DDLStatements.some(d=>d.TableName===name));}
+ // 同表多条历史索引不能覆盖建表声明；单有索引并不构成可首装的提醒结构。
+ for(const p of [message,saas])for(const name of reminderTables)
+  assert.equal(p.DDLStatements.filter(d=>d.TableName===name&&/^\s*CREATE\s+TABLE\b/i.test(d.DDL)).length,1,
+   name+' must retain its table declaration as well as every index');
  for(const key of ['platform-reminder-runtime','platform-reminder-official-feed','platform-reminder-tick','platform-message-notification-config']){
   assert.equal(message.SysApiEngines.filter(e=>e.ApiEngineKey===key).length,1);
   assert.equal(message.ResourcePolicies.ApiEngines[key].UpgradePolicy,'Managed');

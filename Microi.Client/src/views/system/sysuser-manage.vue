@@ -1,5 +1,6 @@
 <template>
     <div id="diy-table" class="pluginPage" style="margin-top: 10px;padding:10px;background-color: var(--el-bg-color, #fff);">
+        <EnterpriseDirectoryPanel table-name="sys_user" />
         <el-row :gutter="20">
             <el-col :span="5" :xs="24">
                 <el-card class="box-card">
@@ -418,10 +419,12 @@ import { computed } from "vue";
 import { ElMessageBox } from "element-plus";
 import { useDiyStore } from "@/pinia";
 import UserAccessKeyDialog from "./components/user-access-key-dialog.vue";
+import EnterpriseDirectoryPanel from "./components/enterprise-directory-panel.vue";
 
 export default {
     name: "sys_user",
     components: {
+        EnterpriseDirectoryPanel,
         Menu,
         UserAccessKeyDialog
     },

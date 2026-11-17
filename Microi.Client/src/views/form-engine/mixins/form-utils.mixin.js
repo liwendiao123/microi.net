@@ -60,13 +60,13 @@ export default {
             return Boolean(String(field?.Description ?? "").trim())
                 && field.Component !== "Button"
                 && this.shouldShowLabel(field)
-                && this.GetFieldDescriptionMode() === "tooltip";
+                && (this.diyStore?.IsPhoneView || this.GetFieldDescriptionMode() === "tooltip");
         },
         ShouldShowInlineFieldDescription(field) {
             if (!String(field?.Description ?? "").trim()) return false;
             // 布局/说明卡片自己的描述不受普通字段模式影响，保留原来的显示契约。
             return !this.shouldShowLabel(field) || field.Component === "Button"
-                || this.GetFieldDescriptionMode() !== "tooltip";
+                || (!this.diyStore?.IsPhoneView && this.GetFieldDescriptionMode() !== "tooltip");
         },
         
         /**

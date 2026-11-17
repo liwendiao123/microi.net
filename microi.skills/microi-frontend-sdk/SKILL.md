@@ -56,10 +56,11 @@ export function createApp() {
 页面和业务接口模块应从项目请求模块导入已配置实例或薄封装函数，不要直接从标准 skill 文件导入。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-frontend-sdk-001 sha256=f1c2ab1fadc01dbe8ea4b9de98f7c02192c3f2cfed8b792fe62f8ef516b67d83 -->
+<!-- microi-progressive:chunk id=microi-frontend-sdk-001 sha256=10266c4d4ddc3e732f131b87137ada7cf5fde043a0dff1dae0db9b7ef4d5336f -->
 ## 必须委托 SDK 的能力
 
 - `ApiEngine.Run`：直接调用 `/apiengine/{key}` 时使用 `V8.ApiEngine.Run(key, data)`。
+- 独立 SDK 的 `ApiEngine.Run(key,data,options,callback)` 支持第三参选项、旧回调及两者组合；对象重载另传 options，不能把 timeout 混入业务 data。超时单位毫秒，fetch 超时归一为 `TimeoutError/MICROI_HTTP_TIMEOUT`，不自动重试。旧内嵌 SDK 曾丢弃第三参，修改模板不代表已有微服务已更新；必须拉取完整私有源码、三方合并、CAS 同步并重新发布实际内嵌副本。CDN 524 仍有独立等待窗口，OCR 优先使用稳定 RequestId 的持久任务。
 - 旧版 `/api/ApiEngine/Run` 只有在老系统仍然需要时才使用 `V8.ApiEngine.RunLegacy(key, data)`。
 - FormEngine CRUD 使用 `V8.FormEngine.*`，或使用 `formEngineGet` 这类项目薄封装。
 - 上传使用 `V8.uploadFile`。

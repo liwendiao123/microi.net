@@ -21,6 +21,38 @@ namespace Microi.net
         // Explicit preprocessing before the first provider request; never a timeout retry.
         public bool? RasterizePdf { get; set; }
         public int? PdfRotation { get; set; }
+        /// <summary>指定 Video 时按有界视频采样处理，省略时保持原图片/PDF协议。</summary>
+        public MicroiOcrVideoOptions Video { get; set; }
+    }
+
+    /// <summary>视频文件、受信流及采样选项；不接受可执行程序、任意网络地址或服务端路径。</summary>
+    public sealed class MicroiOcrVideoOptions
+    {
+        public List<double> TimesSeconds { get; set; }
+        public List<int> FrameIndices { get; set; }
+        public double StartSeconds { get; set; }
+        public double? EndSeconds { get; set; }
+        public double IntervalSeconds { get; set; } = 5;
+        public int MaxFrames { get; set; } = 6;
+        public string SourceKey { get; set; }
+        public DiyUploadParam File { get; set; }
+        public bool SkipDuplicateFrames { get; set; } = true;
+    }
+
+    /// <summary>一帧识别结果，零基帧号只在明确指定帧号时返回。</summary>
+    public sealed class MicroiOcrVideoFrame
+    {
+        public int SampleIndex { get; set; }
+        public int? FrameIndex { get; set; }
+        public double? RequestedTimeSeconds { get; set; }
+        public double? TimestampSeconds { get; set; }
+        public string TimestampKind { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public bool SkippedDuplicate { get; set; }
+        public int? DuplicateOfSampleIndex { get; set; }
+        public string Text { get; set; }
+        public List<MicroiOcrRegion> Regions { get; set; } = new List<MicroiOcrRegion>();
     }
 
     public sealed class MicroiOcrRegion
@@ -49,6 +81,10 @@ namespace Microi.net
         public int PageCount { get; set; }
         public long ElapsedMilliseconds { get; set; }
         public List<MicroiOcrPage> Pages { get; set; } = new List<MicroiOcrPage>();
+        public List<MicroiOcrVideoFrame> Frames { get; set; }
+        public int? SampledFrameCount { get; set; }
+        public int? RecognizedFrameCount { get; set; }
+        public double? VideoDurationSeconds { get; set; }
     }
 
     /// <summary>
@@ -62,11 +98,39 @@ namespace Microi.net
             CancellationToken cancellationToken = default(CancellationToken));
     }
 
+    /// <summary>宿主能力发现仅表示视频合同已安装，不代表模型、解码工具或租户配置已就绪。</summary>
+    public interface IMicroiOcrVideoCapabilities
+    {
+        int VideoProtocolVersion { get; }
+    }
+
     /// <summary>
     /// V8.OCR 的租户绑定能力面。实现不得允许脚本覆盖 OsClient、Endpoint 或认证信息。
     /// </summary>
     public interface IV8Ocr
     {
         Task<DosResult<MicroiOcrRecognizeResult>> Recognize(MicroiOcrRecognizeParam param);
+
+        /// <summary>保留旧实现的二进制合同，同时让 V8 上下文的接口类型接受嵌套 JSON 数组。</summary>
+        Task<DosResult<MicroiOcrRecognizeResult>> Recognize(object param)
+        {
+            try
+            {
+                var typed = param as MicroiOcrRecognizeParam
+                    ?? (param as Newtonsoft.Json.Linq.JObject
+                        ?? (param == null ? new Newtonsoft.Json.Linq.JObject()
+                            : Newtonsoft.Json.Linq.JObject.FromObject(param)))
+                        .ToObject<MicroiOcrRecognizeParam>();
+                return Recognize(typed);
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+                return Task.FromResult(new DosResult<MicroiOcrRecognizeResult>(0, null, "OCR 参数结构无效。"));
+            }
+            catch (System.ArgumentException)
+            {
+                return Task.FromResult(new DosResult<MicroiOcrRecognizeResult>(0, null, "OCR 参数结构无效。"));
+            }
+        }
     }
 }

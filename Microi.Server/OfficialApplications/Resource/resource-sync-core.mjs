@@ -53,13 +53,23 @@ const platformServicePackageNames = new Set([
 ]);
 
 export function normalizeText(content) {
-  return `${String(content ?? '').replace(/\r\n?/g, '\n').replace(/\n*$/g, '')}\n`;
+  const text=String(content ?? '').replace(/\r\n?/g, '\n');
+  let end=text.length;
+  // 大型包中不使用可匹配空串的尾部正则反复扫描；只移除末尾 LF，保留空格等原语义。
+  while(end>0&&text.charCodeAt(end-1)===10)end--;
+  return text.slice(0,end)+'\n';
 }
 
+// 副本合并会反复规范化同一个数 MB 包。只保留最近一次成功结果，且双字符串合计不超过24MiB。
+// 缓存按完整原文相等命中，不用名字或摘要替代正文校验；错误输入仍每次真实解析失败。
+let lastCanonicalResource=null;
 export function canonicalizeResource(name, content) {
-  const normalized = normalizeText(content);
-  if (!name.endsWith('.json')) return normalized;
-  return `${JSON.stringify(JSON.parse(normalized), null, 2)}\n`;
+  const source=String(content ?? '');
+  if(lastCanonicalResource?.name===name&&lastCanonicalResource.source===source)return lastCanonicalResource.canonical;
+  const normalized=normalizeText(source);
+  const canonical=name.endsWith('.json')?`${JSON.stringify(JSON.parse(normalized), null, 2)}\n`:normalized;
+  lastCanonicalResource=(source.length+canonical.length)*2<=24*1024*1024?{name,source,canonical}:null;
+  return canonical;
 }
 
 export function hasExactResourceContentDrift(content, reportedSha256) {

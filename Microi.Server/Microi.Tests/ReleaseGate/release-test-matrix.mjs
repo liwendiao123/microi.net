@@ -212,6 +212,69 @@ export async function verifyPlatformReleaseEvidence(resultFile,candidateFile){
  for(const [key,value] of Object.entries(actual))check(JSON.stringify(value)===JSON.stringify(result[key]),'PlatformRelease 验收回执与原始证据不一致：'+key);
  return {scope:'PlatformRelease',file:resultFile,sha256:hash(bytes)};
 }
+// 这里只核验待归档的旧证据，绝不返回可用于新候选复用的验收回执。
+// 源码已经修复时不能重新解释旧发现清单；其范围与原始 TRX/TAP 由已封存结果的哈希绑定。
+export function inspectArchivedPlatformReleaseEvidence(resultFile,candidateFile,{root:workspace,gateDir}={}){
+ const within=(directory,file)=>{const relative=path.relative(directory,file);return relative===''||(!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep));};
+ const files=new Map();
+ const safe=file=>{
+  check(typeof file==='string'&&path.isAbsolute(file)&&workspace&&gateDir,'Archived test evidence boundary is required');
+  file=path.resolve(file);
+  check(within(workspace,file)||within(gateDir,file),'Archived test evidence is outside the release boundary');
+  for(let current=file;;current=path.dirname(current)){
+   check(!fs.lstatSync(current).isSymbolicLink(),'Archived test evidence cannot use links');
+   if(path.dirname(current)===current)break;
+  }
+  check(fs.statSync(file).isFile(),'Archived test evidence must be a regular file');
+  return file;
+ };
+ const bytes=file=>{file=safe(file);const content=readFile(file);files.set(file,{file,sha256:hash(content)});return content;};
+ const reference=proof=>{
+  check(proof&&/^[a-f0-9]{64}$/.test(proof.sha256||''),'Archived test evidence fingerprint is invalid');
+  const content=bytes(proof.file);
+  check(hash(content)===proof.sha256,'Archived test evidence changed');
+  return content;
+ };
+ const result=JSON.parse(bytes(resultFile)),candidateBytes=bytes(candidateFile),candidate=JSON.parse(candidateBytes);
+ check(result.schemaVersion===1&&result.scope==='PlatformRelease'&&result.accepted===true,'Archived PlatformRelease result is invalid');
+ check(path.resolve(result.candidateManifest?.file||'')===path.resolve(candidateFile)
+  &&hash(candidateBytes)===result.candidateManifest.sha256,'Archived PlatformRelease candidate mismatch');
+ const plan=JSON.parse(reference(result.planReceipt)),receipt=JSON.parse(reference(result.testReceipt));
+ check(plan.schemaVersion===1&&plan.scope==='PlatformRelease'&&plan.sourceHead===result.sourceHead
+  &&candidate.scope==='PlatformRelease'&&candidate.sourceHead===plan.sourceHead
+  &&path.resolve(plan.candidateManifest?.file||'')===path.resolve(candidateFile)
+  &&plan.candidateManifest.sha256===hash(candidateBytes),'Archived PlatformRelease plan mismatch');
+ const directory=path.dirname(path.resolve(result.testReceipt.file)),trxFile=path.join(directory,'microi-platform.trx');
+ check(path.resolve(result.dotnet?.file||'')===trxFile&&path.resolve(receipt.dotnet?.trxFile||'')===trxFile
+  &&receipt.dotnet.trxSha256===result.dotnet.sha256,'Archived TRX identity mismatch');
+ reference(result.dotnet);
+ const reportFile=path.join(directory,'node-regressions.json');
+ check(path.resolve(result.node?.file||'')===reportFile&&path.resolve(receipt.node?.reportFile||'')===reportFile
+  &&receipt.node.reportSha256===result.node.sha256,'Archived Node report identity mismatch');
+ const groups=JSON.parse(reference(result.node)),summary=validatePlatformReleaseSummary(receipt,readAuthoritativeTrx(trxFile),groups);
+ for(const [key,value]of Object.entries(summary))check(JSON.stringify(result[key])===JSON.stringify(value),'Archived test summary changed: '+key);
+ check(result.filter===plan.filter&&result.allPlatformTests===Boolean(plan.allPlatformTests)
+  &&result.platformFrontendTests===Boolean(plan.platformFrontendTests)
+  &&JSON.stringify(result.nodeRuntimeScope??null)===JSON.stringify(plan.nodeRuntimeScope??null),'Archived test scope mismatch');
+ check(Array.isArray(result.node.tapReceipts)&&result.node.tapReceipts.length===groups.length,'Archived TAP inventory is incomplete');
+ for(const [index,row]of groups.entries()){
+  const proof=result.node.tapReceipts[index],tapFile=regressionLogFile(directory,row.root);
+  check(path.resolve(proof.file)===tapFile&&proof.scope===row.scope
+   &&JSON.stringify(proof.notApplicable)===JSON.stringify(row.notApplicable),'Archived TAP scope mismatch');
+  const names=row.files?.map(name=>name.replaceAll('\\','/'));
+  check(Array.isArray(names)&&names.length>0&&new Set(names).size===names.length
+   &&names.every(name=>Object.hasOwn(candidate.files||{},name)),'Archived test files are not bound to the original candidate');
+  const counts=assertTestSummary(reference(proof).toString('utf8'));
+  check(Object.entries(counts).every(([key,value])=>row[key]===value),'Archived TAP counters changed');
+ }
+ if(result.allPlatformTests||result.platformFrontendTests){
+  const proof={file:result.browser?.file,sha256:result.browser?.sha256},report=JSON.parse(reference(proof));
+  check(path.resolve(receipt.browser?.reportFile||'')===path.resolve(proof.file)&&receipt.browser.reportSha256===proof.sha256
+   &&report.stats?.expected>0&&['unexpected','skipped','flaky'].every(key=>report.stats[key]===0),'Archived browser evidence is invalid');
+  if(result.browser.list)reference(result.browser.list);
+ }
+ return {files:[...files.values()].sort((left,right)=>left.file.localeCompare(right.file))};
+}
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [mode,file,receipt,...extra]=process.argv.slice(2);
  if(mode==='freeze-platform'){

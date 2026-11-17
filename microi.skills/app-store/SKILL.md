@@ -15,6 +15,21 @@ description: Microi 应用商城开发、打包、安装和升级规范。用于
 
 应用包是声明式资源的权威交付边界：当前包标记为 `Managed` 的表单元数据、菜单、字段、接口引擎等资源按包覆盖；当前包标记为 `CreateIfMissing` 或 `InsertIfMissing` 的租户扩展/配置只补缺。覆盖安装不等于整表清空，仍禁止把发布方租户业务数据、密钥或连接配置原样复制到目标租户。
 
+增量生成器合并 `DDLStatements` 时，建表行与同表的每个索引必须使用不同语义身份；
+历史索引可能没有 `IndexName`，须核对实际 `CREATE [UNIQUE] INDEX` 名称，
+不能把缺少该元数据的所有行归为同一个“table”键。保留未参与本次变更的原始 DDL，
+未知语句或重复身份应保原或明确拒绝，禁止在 Map 初始化时静默丢弃。
+修复已发布包的这类缺失必须发行新版本，保留旧快照及同包并行新增字段；
+原始建表、全部索引、重复生成幂等与旧行字节保留都应有回归。
+
+独立能力并行发布时，历史基础闭包与新增扩展分别校验。生成器不能仅把新接口加入旧包，
+也不能为了保持旧数量删掉已经发布的新能力。以官方试用申请为例，必须同时保留
+固定受管接口、完整申请表、17 个字段和物理列、建表与三个唯一索引、管理员菜单及能力声明；
+缺项、源码或权限漂移、混入申请/凭据数据都应在包变更前拒绝。未声明此扩展的历史
+六接口 AI 包继续保持原字节；完整试用包才进入精确七接口闭包。
+新候选须以官方 MCP 最新完整正文为共同基线，合并后单调升版；同版本已发布且正文不同，
+不得覆盖。控制面、Store 内嵌副本及责任包分别回读，旧 CAS 计划在基线变化后必须作废。
+
 ## 最低运行版本与只读预检
 
 首次改密状态安装要求先更新应用商城 v8.9.15（导入器 v3.1.8）。`ATOMIC_PASSWORD_STATE_COLUMNS_V1` 对 `sys_user.PwdRevision/PwdChangeRequired` 的缺列使用一条 DDL 成对新增并强回读，失败不拆列重试，重装零新增，账号行和鉴权规则保持不变。禁止用逐字段 MCP 建立这两个互相依赖的状态列；半配置会按既有鉴权规则拒绝会话。旧导入器不会识别新增的任意“最低安装器”字段，不能只在包中写一个自创依赖属性就宣称门禁已生效；目标端先回读真实导入器版本/能力，再安装状态责任包。
@@ -331,6 +346,16 @@ staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本�
 - `ScheduleJobs` 是一等包资源，必须在 `PostSchema` 之后独立安装、持久化 checkpoint 并回读运行状态；任务失败时不得写入成功版本。
 
 ## MCP 工作流
+
+并行开发存在未发布的其它母版接口差异时，使用已发布控制面的受限投影：
+`microi_run_engine` 调用 `get-microi-upgrade-resource`，
+传 `Action=ReconcilePublishedApiEngines / ProjectionScope=Selected`。
+`Resources` 仅含固定官方包名及刚回读的 `ExpectedSha256`；
+`ApiEngineKeys` 明确列出最多 32 项本次接口，不接受源码、地址或其它租户。
+服务端仍校验包摘要、唯一所有者、Managed/CreateIfMissing、控制面副本、事务和执行后强回读；
+未知 Key、重复 Key、包漂移或缺少选集均在写入前拒绝。默认九包和独立系统日志范围不变。
+先读取当前控制面确认此协议已经部署；不能把“其它接口未同步”当作覆盖其并行修改的授权。
+现有通用引擎工具已支持这些动态参数，无需新增任意源码或 SQL 执行工具。
 
 1. 安装/更新现成商城应用时，先调用 `microi_install_store_application` / `microi_update_store_application` 且不传 `confirmExecution`，核对目标租户、商城源、StoreId 和幂等请求 Id 的预检结果。恢复被商城升版打断的旧任务时，额外传入已回读且仍含完整包正文的 `storeVersionId`；不同快照必须使用新的 `requestId`。
 2. 用户明确确认后，把 `confirmExecution` 精确设为 `StoreId`，提交真实持久化后台任务；只传 StoreId、可选不可变 StoreVersionId、版本和商城源定位信息，不通过 MCP/HTTP 传完整 `AppPakcet`。

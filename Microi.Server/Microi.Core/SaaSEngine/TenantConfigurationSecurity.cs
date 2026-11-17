@@ -110,7 +110,9 @@ namespace Microi.net
                 "WeChatMiniProgramAppId",
                 // 影视桥配置属于本租户可信协议，不能复制主租户的地址、密钥或Origin。
                 "AiVideoFlowEnabled", "AiVideoFlowServiceUrl", "AiVideoFlowSharedSecret",
-                "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId"
+                "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId", "AiVideoFlowModels",
+                "AiVideoFlowCpuConcurrency"
+                , "AiLocalMediaRuntime"
             };
 
         private static readonly HashSet<string> SensitiveProtocolCredentialFieldSet =
@@ -135,6 +137,7 @@ namespace Microi.net
                 "WeChatTemplateAppSecret",
                 // TCP 入站监听端口与路由是主租户控制面策略，不进入可编辑 V8。
                 "TcpIngressEnable", "TcpIngressPort", "TcpIngressRulesJson"
+                , "AiLocalMediaRuntime"
             };
 
         private static readonly string[] StableSigningKeyFields =
@@ -147,7 +150,9 @@ namespace Microi.net
         private static readonly string[] VideoFlowControlledConfigurationFields =
         {
             "AiVideoFlowEnabled", "AiVideoFlowServiceUrl", "AiVideoFlowSharedSecret",
-            "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId"
+            "AiVideoFlowTimeoutSeconds", "AiVideoFlowAllowedOrigins", "AiVideoFlowModelId", "AiVideoFlowModels",
+            "AiVideoFlowCpuConcurrency",
+            "AiLocalMediaRuntime"
         };
 
         private static readonly HashSet<string> V8SafePublicInfrastructureFieldSet =
@@ -205,12 +210,16 @@ namespace Microi.net
                 "FaceVerificationEnabled",
                 "GiteeLoginEnabled",
                 "WeChatLoginEnabled",
+                "WeComLoginEnabled",
+                "WeComCorpId",
+                "WeComAgentId",
                 "GitHubLoginEnabled",
                 "MicroiLoginEnabled",
                 "DisableLoginPasskey",
                 "DisableLoginAuthenticator",
                 "DisableLoginGitee",
                 "DisableLoginWeChat",
+                "DisableLoginWeCom",
                 "DisableLoginGitHub",
                 "DisableLoginMicroi"
             };

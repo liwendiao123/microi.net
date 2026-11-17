@@ -1,6 +1,6 @@
 ---
 name: v8-saas-multi-tenant
-description: Microi V8 SaaS 多租户指南。用于处理租户隔离、主租户推广中心、按用户开通推广分享链接、匿名试用空库及 OsClient 三参数配置。
+description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/岗位与应用角色、七选十纳管、MCP目录查询、系统切换、租户隔离、推广中心、匿名试用空库及OsClient三参数配置。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -8,6 +8,71 @@ description: Microi V8 SaaS 多租户指南。用于处理租户隔离、主租�
 # Microi V8 SaaS 多租户引擎
 
 你正在为 Microi 吾码平台编写多租户（SaaS）相关代码。每个租户使用独立数据库账号；Redis、对象存储、RabbitMQ、MQTT 和搜索集群可以共享基础设施，但必须使用租户命名空间与独立服务凭据，**所有 V8 代码都在租户上下文中运行**。
+
+## 企业统一目录与选择性纳管
+
+- 人员、组织、岗位在主租户原菜单维护，选择性同步到子系统本地副本；保留旧用户、
+  组织、岗位和角色 Id。角色及菜单/按钮/组织/表/MCP权限仍属于目标系统。
+- 使用系统账号应用的 `platform-enterprise-directory`：先 `Bootstrap/Plan`，人工核对
+  `Bind/Import/KeepLocal`，再 `Prepare/Activate`。同名和同账号只作为候选，不能自动合并。
+  `RequestId` 保持稳定，未知结果先回读，不自动选择或接管真实客户租户。
+- 复用原账号、组织、岗位、角色、SaaS入口；不新增重复管理菜单。目录专用人员的
+  `sys_user.EnterpriseDirectoryOnly=1` 不授予主租户后台会话。受管共享字段由主租户维护；
+  子系统业务扩展字段和明确本地例外按原权限维护。
+- 主租户与目标系统需要匹配的后端/前端和系统账号应用。目标安装会话接口、成对密码状态
+  后才可启用。`V8.Method.EnterpriseDirectoryAtom` 及
+  `V8.Method.EnterpriseDirectorySessionAtom` 是固定Key专用原子，普通V8不得调用。
+- 验收包括原Id与引用、七选十边界、源停用/删除、成员到期、岗位撤权、角色退役、
+  首次改密/本人改密、旧Token拒绝、组织副本未同步时禁止旧权限登录、冲突/租约/恢复、
+  退出前新的独立口令及旧任务拒绝。只通过离线用例不能声称真实客户已纳管。
+- 同部署切换用 `platform-enterprise-session`，从本人会话派生身份并签发目标DiyToken；
+  独立部署或不同域名的协议联邦按 `microi-sso` 配置。两者均不得把Token放URL。
+  PC入口在右上角用户名下拉菜单、【个人中心】下方，不额外占用顶栏。
+- 系统账号应用交付七张协议空表，基础SaaS快照同步空结构；三个Managed接口只由系统账号
+  应用唯一交付。不打包真实映射、成员、计划、任务或审计。
+  复用 `microi_get_db_schema`、`microi_run_engine`、`microi_create_engine`、
+  `microi_save_engine_code` 和标准应用导出/发布/安装工具，配置/写入后独立回读。
+
+### 通过现有 MCP 发现、查询和核验
+
+先 `profiles` 固定主租户连接，`microi_get_status` 核对三参数，`microi_get_db_schema`
+确认责任应用结构。`microi_run_engine` 参数为
+`{apiEngineKey,params,confirmExecution:apiEngineKey}`；confirmExecution不扩大后端权限。
+
+| 固定Key | params | 结果用途 |
+| --- | --- | --- |
+| `platform-enterprise-directory` | `{Action:"Bootstrap"}` | Actor、可发现Tenants、Policies |
+| 同上 | `{Action:"Read",Kind:"User",Target:"已核实系统",Page:1}` | 真实记录；Kind也可为Department/Job/Role，按页回读 |
+| 同上 | `{Action:"Plans/Links/Members/Changes/JobGrants",Target:"已核实系统"}` | 每次Action只选一个，分别核对计划、映射、成员、同步和岗位授权 |
+| `platform-enterprise-session` | `{Action:"Systems"}` | 本人已授权系统，空数组不是接口失败 |
+
+这些动作为只读；Plan、Prepare、Activate、ResumeWorker、授权和退出属于写动作，
+不得在“查看现状”时顺手执行。写入后分别回读计划状态、原Id映射、成员、任务终态及目标业务记录；
+结果未知先复用原RequestId核对，不新增维护引擎或直接写协议表。
+离线七选十、SQLite事务、模拟Worker竞争、真实单库HTTP、真实十库和双节点必须分别记证据；
+前三种通过不能称为后两种已实测。真实客户未接入时不得为测试自动纳管其系统。
+
+## 官网自助生成 License 文件
+
+官网个人中心 `/profile.html#/license-files` 的独立菜单只依据
+`official_account_licenses` 的 `Action:"Capabilities"` 返回 `CanGenerate:true` 显示。
+服务端从当前租户主库核验本人活动账号和有效的 `Personal/Enterprise` 权益，
+不接受客户端指定账号 Id、授权等级或缓存中的权益。签发复用官方
+`/api/License/Apply` 的账号密码和实时验证码协议，输入 HID、公司、联系人、电话、
+授权版本、两个到期时间及备注；个人版不能签发企业版，日期不能超出账号权益。
+密码仅用于本次签发，完成或离开页面清除，不进入本地存储、代码和日志。
+
+默认 `List` 保留本人 `ApplyUserId` 的分页摘要，每页20条，不返回签名正文。
+`Action:"Download", RecordId` 从主库再次核验本人账号权益、记录归属、已签发、
+未撤销及未过期，再按需返回 `microi.net.lic`。同一HID重新签发更新原记录和当前文件，
+不承诺保存每一份旧签名文件；结果未知先刷新历史，不自动重复签发。
+
+客户 `/#/license` 的上传入口在已授权和未授权状态都可用，文件不超过1MiB。
+真正的官方签名、HID、期限和主租户管理员权限继续由
+`/api/License/WriteLicenseFile` 验证；子租户只读，不用普通HDFS上传替代部署。
+本机写入成功但恢复节点登记失败必须报告部分成功并刷新状态。SaaS引擎v8.8.40交付
+接口，官网和PC需分别更新；商城发布不等于客户前端部署。既有读取/保存/执行引擎与
+商城MCP工具已覆盖维护，无需新增通用签名器或专用MCP写通道。
 
 ## 核心概念
 
@@ -310,6 +375,13 @@ SELECT * FROM Contact WHERE OwnerId = $CurrentUser.Id$ AND Spouse = $CurrentUser
 
 ## Microi.AI 中转站租户凭据
 
+- 标准空库开通在可信初始化边界调用固定官方 `platform-ai-trial-apply` 领取新凭据，
+  后端 9.1.11 或后续兼容版本返回安全 `AiTrial` 配置状态。每个可信服务器出口 IP
+  按上海自然日最多一次、每次 100000 Token；受限不能宣称已发放，也不能把同一密钥
+  复制给不同客户。自定义业务库与已有非空中转配置保持原值。
+- 请求号绑定稳定安装身份和目标租户，超时只恢复原号。HTTP 与异步边界均不得输出
+  凭据；新库 `mic_ai` 写入及真实官方鉴权通过后才可报告可用。赠额不是产品 License，
+  旧节点缺少可信 IP/试用密钥协议时失败关闭，不能信任传入 IP 或申请参数中的额度。
 - `mic_ai` 的 `Microi.AI中转站.ApiKey` 是租户调用吾码官方中转站的用户凭据。运行时不得因为该字段为空而静默创建、回退到当前用户字段或绕过校验，否则管理员无法判断真实配置来源。
 - 老租户由用户在吾码官网个人中心复制 ApiKey 后填写到本租户的 `mic_ai` 中转站记录；空值应返回明确配置错误。
 - 官网创建新 SaaS 租户时，必须先取得当前官网账号的 ApiKey，再由租户初始化服务写入新库 `mic_ai` 的 `Microi.AI中转站` 记录。该自动写入只发生在受控开库流程，不得散落到普通 AI 对话请求中。

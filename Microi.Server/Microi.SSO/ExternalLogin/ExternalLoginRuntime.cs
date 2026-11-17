@@ -17,7 +17,7 @@ using StackExchange.Redis;
 namespace Microi.net
 {
     /// <summary>
-    /// Microi 官方帐号、Gitee、微信开放平台扫码和 GitHub 登录的最小协议网关。
+    /// Microi 官方帐号、Gitee、微信、企业微信和 GitHub 登录的最小协议网关。
     /// 外部身份只负责证明已绑定主体，最终平台会话始终由 DiyToken 签发。
     /// </summary>
     public sealed class ExternalLoginRuntime : IPlatformApiRuntime
@@ -90,6 +90,7 @@ namespace Microi.net
             public string CreatedAt { get; set; }
             public string ExpiresAt { get; set; }
             public string ClientId { get; set; }
+            public string AgentId { get; set; }
             public string CodeVerifier { get; set; }
             public string Nonce { get; set; }
         }
@@ -117,7 +118,9 @@ namespace Microi.net
             if (!provider.Configured)
                 return Json(new DosResult(0, null, provider.Key == "Microi"
                     ? "请先登记本系统的 Microi 登录应用并配置 ClientId。"
-                    : "该登录方式尚未完成 ClientId/Secret 配置。"));
+                    : provider.Key == "WeCom"
+                        ? "请先配置企业微信 CorpId、AgentId 和应用 Secret。"
+                        : "该登录方式尚未完成 ClientId/Secret 配置。"));
 
             var mode = string.Equals(request?.Mode, "Bind", StringComparison.OrdinalIgnoreCase) ? "Bind" : "Login";
             string userId = null;
@@ -149,6 +152,7 @@ namespace Microi.net
                 CreatedAt = now.ToString("O"),
                 ExpiresAt = now.Add(StateLifetime).ToString("O"),
                 ClientId = provider.ClientId,
+                AgentId = provider.AgentId,
                 // PKCE 私有材料只放租户共享 Redis；不能进入浏览器、V8 参数或日志。
                 CodeVerifier = provider.Key == "Microi" ? SsoSecurity.CreatePkceVerifier() : null,
                 Nonce = provider.Key == "Microi" ? SsoSecurity.NewOpaqueValue() : null
@@ -195,6 +199,8 @@ namespace Microi.net
 
             var provider = ExternalLoginProviderCatalog.ResolveOne(OsClient, Provider);
             if (provider == null || !provider.Configured
+                || (provider.Key == "WeCom" && (!FixedEquals(provider.ClientId, stateModel.ClientId)
+                    || !FixedEquals(provider.AgentId, stateModel.AgentId)))
                 || (provider.Key == "Microi" && (!FixedEquals(provider.ClientId, stateModel.ClientId)
                     || string.IsNullOrWhiteSpace(stateModel.CodeVerifier))))
                 return PopupResult(stateModel.ReturnOrigin, Provider, false, "登录方式已停用或配置已变更。", null);
@@ -284,6 +290,7 @@ namespace Microi.net
                     ["UserId"] = userId,
                     ["Provider"] = provider.Key,
                     ["ClientId"] = provider.ClientId,
+                    ["AgentId"] = provider.AgentId,
                     ["ExpiresAt"] = DateTimeOffset.UtcNow.Add(LoginTicketLifetime).ToString("O")
                 };
                 var saved = await MicroiEngine.CacheTenant.Cache(OsClient).GetIDatabase()
@@ -394,6 +401,8 @@ namespace Microi.net
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Microi-External-Login/1.0");
             string accessToken;
             string openId = null;
+            if (provider.Key == "WeCom")
+                return await ExchangeWeComProfileAsync(client, provider, code).ConfigureAwait(false);
             if (provider.Key == "WeChat")
             {
                 var tokenUrl = provider.TokenEndpoint
@@ -477,6 +486,41 @@ namespace Microi.net
             };
         }
 
+        private static async Task<ExternalProfile> ExchangeWeComProfileAsync(
+            HttpClient client, ExternalLoginProviderOptions provider, string code)
+        {
+            if (!provider.Configured || string.IsNullOrWhiteSpace(code) || Encoding.UTF8.GetByteCount(code) > 512)
+                throw new InvalidOperationException("WeComApplicationInvalid");
+
+            // 企业自建应用先用 CorpId/Secret 获取应用令牌，再用一次性 code 查询成员；
+            // 固定官方端点，不能把 Secret 或令牌交给浏览器、可编辑 V8 或任意配置主机。
+            var tokenUrl = "https://qyapi.weixin.qq.com/cgi-bin/gettoken"
+                + "?corpid=" + Uri.EscapeDataString(provider.ClientId)
+                + "&corpsecret=" + Uri.EscapeDataString(provider.ClientSecret);
+            var token = await ReadJsonAsync(client, new HttpRequestMessage(HttpMethod.Get, tokenUrl)).ConfigureAwait(false);
+            var accessToken = token["access_token"]?.Type == JTokenType.String ? token["access_token"].ToString() : null;
+            if (token["errcode"]?.Type != JTokenType.Integer || token["errcode"].Value<int>() != 0
+                || string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("WeComTokenExchangeFailed");
+
+            var identityUrl = "https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo"
+                + "?access_token=" + Uri.EscapeDataString(accessToken)
+                + "&code=" + Uri.EscapeDataString(code);
+            var identity = await ReadJsonAsync(client, new HttpRequestMessage(HttpMethod.Get, identityUrl)).ConfigureAwait(false);
+            var userId = identity["userid"]?.Type == JTokenType.String ? identity["userid"].ToString() : null;
+            // 非企业成员可能只有 openid/open_userid；禁止按昵称、手机号或外部主体猜本地账号。
+            // CorpId 进入稳定主体，防止更换企业后相同 userid 继承旧绑定。
+            if (identity["errcode"]?.Type != JTokenType.Integer || identity["errcode"].Value<int>() != 0
+                || string.IsNullOrWhiteSpace(userId) || userId.Length > 200 || userId.Any(char.IsControl))
+                throw new InvalidOperationException("WeComMemberIdentityInvalid");
+            return new ExternalProfile
+            {
+                Subject = provider.ClientId + ":" + userId,
+                AccountName = userId,
+                DisplayName = userId
+            };
+        }
+
         private static async Task<JObject> ReadJsonAsync(HttpClient client, HttpRequestMessage request)
         {
             using (request)
@@ -518,6 +562,16 @@ namespace Microi.net
 
         private static string BuildAuthorizeUrl(ExternalLoginProviderOptions provider, string redirectUri, string state)
         {
+            if (provider.Key == "WeCom")
+            {
+                if (!ExternalLoginProviderOptions.IsWeComApplicationValid(provider.ClientId, provider.AgentId))
+                    throw new InvalidOperationException("WeComApplicationInvalid");
+                return "https://open.work.weixin.qq.com/wwopen/sso/qrConnect"
+                    + "?appid=" + Uri.EscapeDataString(provider.ClientId)
+                    + "&agentid=" + Uri.EscapeDataString(provider.AgentId)
+                    + "&redirect_uri=" + Uri.EscapeDataString(redirectUri)
+                    + "&state=" + Uri.EscapeDataString(state);
+            }
             // 微信网站应用要求 appid；其它固定 OAuth 供应商仍使用 client_id。
             // 只改变公开应用标识的参数名，Secret 继续仅由服务端交换 code 时使用。
             var clientIdParameter = provider.Key == "WeChat" ? "appid" : "client_id";
@@ -542,6 +596,8 @@ namespace Microi.net
         private static bool IsProviderTicketValid(ExternalLoginProviderOptions provider, JObject payload)
         {
             return provider?.Configured == true && payload != null
+                   && (provider.Key != "WeCom" || (FixedEquals(provider.ClientId, payload["ClientId"]?.ToString())
+                       && FixedEquals(provider.AgentId, payload["AgentId"]?.ToString())))
                    && (provider.Key != "Microi" || FixedEquals(provider.ClientId, payload["ClientId"]?.ToString()));
         }
 

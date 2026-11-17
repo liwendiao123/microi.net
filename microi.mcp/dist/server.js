@@ -12,11 +12,14 @@ import { FORM_PRESENTATION_METADATA } from './form-presentation.js';
 import { BUSINESS_SQL_SECURITY } from './business-sql-policy.js';
 import { ACTIVITY_EVENT_CONTRACT, TABLE_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, tableV8Snapshot } from './table-v8-events.js';
 import { registerServerPrivateSettingsTools } from './server-private-settings-tools.js';
+import { registerLoginConfigurationTools } from './login-configuration-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerSaasVideoFlowTools } from './saas-videoflow-tools.js';
+import { registerSaasLocalMediaTools } from './saas-local-media-tools.js';
 import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
 import { registerAiRuntimeTools } from './ai-runtime-tools.js';
+import { registerConversationTools } from './conversation-tools.js';
 import { resolveMenuIconClass } from './menu-icons.js';
 import { applicationSummary, buildSchemaRead, buildSourceRead, createContextReadScope, createReadIdentityGuard, decodeApplicationTextContent, exactNames, isTextSourceFile, readPage, record, sortedRecords, sourceFileMetadata, } from './context-reading.js';
 import { buildMcpOcrResult, decodeMcpTranslatedFile, OCR_MAX_BASE64_CHARACTERS, prepareMcpOcrInput, prepareMcpTranslateFileInput, saveMcpTranslatedFile, TRANSLATE_INLINE_RESULT_BYTES, TRANSLATE_MAX_BASE64_CHARACTERS, } from './document-inputs.js';
@@ -2364,6 +2367,7 @@ function buildRuntimeServerName(context) {
 const CORE_TOOL_REGISTRATION_ORDER = [
     'microi_codex',
     'microi_get_status',
+    'microi_get_login_configuration',
     'microi_get_administrative_capabilities',
     'microi_copy_main_sms_credentials',
     'microi_chat',
@@ -2827,6 +2831,7 @@ function buildLegacyInstructions(ctx) {
 已有 CLI 时必须投递 microi update --background --workspace "<工作区绝对路径>" --json，自动升级 @microi.net/cli 并同步 Skills、AI 规则和 MCP。更新失败延后重试并准确报告，不阻断当前工作、不强制重载、不终止正在运行的 MCP；用户明确关闭或宿主无执行权限时报告限制，签名桌面安装目录通过桌面官方渠道更新。完整执行及验收规则以基础入口为准。
 
 IMPORTANT: This server ONLY manages OsClient tenant "${ctx.osClient}". "${ctx.label || ctx.osClient}" is only a display name. When the user specifies a different tenant name, do NOT use this server.
+LOGIN CONFIGURATION: First use microi_get_login_configuration for login setup. It covers password/SMS, Passkey, TOTP, Microi/Gitee/WeChat/WeCom/GitHub, enterprise SSO, strict face and access keys. Reuse existing authorized configuration/Secret tools; fixed callbacks derive from active sys_config.ApiBase. Never replace global ApiBase to match an arbitrary callback. Saved credentials or Configured=true do not prove provider-console setup, personal enrollment/binding or a real login.
 THIRD-PARTY SECRETS: For App Secret, client_secret, API keys or credentials such as Chanjet, FIRST inspect microi_manage_server_private_secret (List) and reuse System Settings > Security and Service Access. Save through that tool only when authorized, then read back HasSecret/IsSecret/IsEnabled. Backend V8 uses the existing protected settings capability. Do not invent environment variables, hardcode secrets, or block integration merely because the existing protected setting has not yet been populated. Never return plaintext or ciphertext values.
 PAGE DESIGN: Dashboards default to themeMode=system, density=compact and wrapper heightMode=content. Use native summary/detail statistic appearances and platform colour variables. Match reference panel proportions and verify light/dark screenshots; do not turn one-line metrics into large fixed-height colour blocks.
 BOUNDARY RULES:
@@ -3131,6 +3136,7 @@ function buildInstructions(ctx) {
 规则缺失时按安装规范恢复 microi ai init --workspace "<工作区绝对路径>"；未读到正文或宿主无文件能力时不能声称已自动加载。连接可用不等于规则已读取。
 首次说明以“Microi吾码开发工具版本”报告实际 CLI 版本、npm 官方 latest（附查询时间）、自动更新与 Skills/MCP 同步状态；用 microi version --json 与 npm 官方 registry 回读，未知项明确检测中。
 已有 CLI 必须投递 microi update --background --workspace "<工作区绝对路径>" --json；失败延后重试，不阻断当前工作、不终止 MCP 或强制重载。遵守用户关闭更新和宿主权限。进度播报按基础入口执行，估算不能冒充账单计量。
+连接后每轮执行基础规范的“当前MCP会话静默增量归档”，读取 microi.skills/microi-codex/references/conversation-archive.md。每条用户主动消息和每次实际最终回答单独追加，优先静默CLI加密队列或microi_conversation；不输出归档状态、不采集思考/工作过程/其它聊天、不向所有连接广播。连接说明载明管理员可见性；规则驱动不等于宿主原生自动采集已验收。
 
 ## 质量优先的任务范围与读取
 按 microi.skills/microi-system-delivery/references/context-quality.md 执行质量优先的上下文策略；省 token 不得降低准确性或交付覆盖。
@@ -3146,6 +3152,7 @@ function buildInstructions(ctx) {
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
 OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
+企业统一用户、组织、岗位及目标系统角色：读取 v8-saas-multi-tenant。固定主租户三参数，用 microi_run_engine 的 platform-enterprise-directory 查询 Bootstrap/Read/Plans/Links/Members/Changes/JobGrants；platform-enterprise-session 的 Systems 查询本人已授权系统。接入与授权使用稳定RequestId和明确映射，未知结果先回读；离线七选十和模拟Worker竞争不能冒充真实十库、双节点验收。
 业务模型/字段→business-blueprint、microi-db-schema、microi-form-engine、microi-form-layout；菜单/按钮→module-engine、v8-menu-buttons；接口/事件/SQL→v8-crud-api、v8-table-event、v8-sql-query；统计/页面→page-engine、report-engine、datasource-engine；独立前端→microi-ai-application 及对应前端 Skill；验收→playwright-e2e；平台资源升级→app-store。
 优先低代码 CRUD/事件，其次接口引擎；仅缺底层原子时扩展 V8，协议/可信鉴权/密钥隔离/运行时内核才进入 C#。第三方秘密先发现 microi_manage_server_private_secret，授权保存并回读 HasSecret/IsSecret/IsEnabled，绝不返回秘密明文/密文或增加业务环境变量。
 完成时按用户条目报告实现、测试、截图与未覆盖项，区分本地源码、远端资源、制品发布和客户部署；没有真实验收不得报完成。`;
@@ -3208,6 +3215,8 @@ export function createMcpServer(client, context) {
                 }
                 return { content: [{ type: 'text', text: JSON.stringify(detail, null, 2) }] };
             }
+            if (action === 'microi_conversation' || action === 'conversation')
+                return await toolRegistry.invoke(action, params);
             return await withOperationProgress(() => toolRegistry.invoke(action, params), async (message, progress) => {
                 const progressToken = extra._meta?.progressToken;
                 if (progressToken !== undefined)
@@ -3539,7 +3548,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 当前租户 OCR 识别
     // ========================
-    server.tool('microi_ocr_recognize', `Recognize text in one image or PDF through the authenticated Microi OCR gateway for OsClient "${osClient}". Provide exactly one of filePath (absolute local regular file, symlinks rejected) or fileByteBase64. This transmits document bytes to the OCR provider configured by the tenant administrator, so confirmExecution="OCR" is mandatory. Endpoint, Provider, ApiKey, headers, Authorization and OsClient overrides are never accepted. Audit logs contain only safe filename, byte count, SHA-256 and option flags—not the local path, file bytes, recognized text or credentials.`, {
+    server.tool('microi_ocr_recognize', `Recognize text in an image, PDF or bounded video sample through the authenticated Microi OCR gateway for OsClient "${osClient}". Videos require explicit video options (default 6 frames, maximum 12, at most a 60-second interval window). Provide exactly one local filePath, fileByteBase64, video.File authorized private attachment or administrator-configured video.SourceKey. Large videos should use private upload plus video.File, never inline multi-hundred-MB Base64. confirmExecution="OCR" is mandatory. Endpoint, Provider, URL, credentials, headers and identity overrides are never accepted. Video support requires a compatible API with fixed FFmpeg/FFprobe tools; older APIs must be upgraded before sending video options.`, {
         filePath: z.string().max(32767).optional().describe('Absolute local path to one PDF/image. Mutually exclusive with fileByteBase64; symlinks and non-regular files are rejected.'),
         fileByteBase64: z.string().max(OCR_MAX_BASE64_CHARACTERS).optional().describe('PDF/image Base64 or data URI. Mutually exclusive with filePath; backend validates file magic and tenant limits again.'),
         fileName: z.string().max(255).optional().describe('Optional safe filename. For filePath, the basename is used when omitted.'),
@@ -3550,13 +3559,38 @@ export function createMcpServer(client, context) {
         returnWordBox: z.boolean().optional().describe('Ask the provider for word-level boxes when supported.'),
         rasterizePdf: z.boolean().optional().describe('Explicit opt-in PDF raster/tiles before the first provider call. Requires a compatible OCR host with fixed renderer tools. No automatic retry or timeout increase; false/omitted keeps legacy behavior.'),
         pdfRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe('Clockwise PDF rotation: 0, 90, 180 or 270; only valid with rasterizePdf=true. Automatic document orientation and unwarping must be false or omitted.'),
+        video: z.object({
+            TimesSeconds: z.array(z.number().min(0).max(86400)).max(12).optional(),
+            FrameIndices: z.array(z.number().int().min(0).max(18000)).max(12).optional(),
+            StartSeconds: z.number().min(0).max(86400).optional(),
+            EndSeconds: z.number().min(0).max(86460).optional(),
+            IntervalSeconds: z.number().min(1).max(60).optional(),
+            MaxFrames: z.number().int().min(1).max(12).optional(),
+            SourceKey: z.string().min(1).max(100).optional(),
+            File: z.object({
+                FilePathName: z.string().min(1).max(2048),
+                ResourceKind: z.string().max(64).optional(),
+                ResourceId: z.string().max(2048).optional(),
+                FormEngineKey: z.string().max(100).optional(),
+                FormDataId: z.string().max(100).optional(),
+                FieldId: z.string().max(100).optional(),
+                SysMenuId: z.string().max(100).optional(),
+            }).strict().optional(),
+            SkipDuplicateFrames: z.boolean().optional(),
+        }).strict().optional().describe('Explicit bounded video mode. Exact zero-based frames or timestamp seeks, or a short interval. SourceKey is configured by the administrator; arbitrary stream URLs are rejected. Frame coordinates refer to the resized sample image.'),
+        background: z.boolean().optional().describe('Opt in to an owner-scoped persistent OCR task, useful behind short proxy deadlines. Requires requestId and a compatible SaaS application. Inline inputs are limited to 2 MiB; large video uses video.File. Task storage retains input and result under the platform task retention policy. No automatic retries.'),
+        requestId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/u).optional().describe('Stable idempotency key for one explicitly requested background OCR operation. Never replace it after an unknown submit result.'),
+        taskId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u).optional().describe('Read-only result lookup for a previously returned taskId. Provide no input/background/requestId. Code=2 means pending; query the same task again. Does not start OCR and does not require consent again.'),
         includePages: z.boolean().optional().describe('Include bounded page texts. Default false to keep MCP output compact.'),
         includeRegions: z.boolean().optional().describe('Include region polygons/confidence and implicitly include pages. Default false.'),
         maxTextChars: z.number().int().min(1000).max(200000).optional().describe('Maximum characters for full text and cumulative page text; default 100000.'),
         confirmExecution: z.string().optional().describe('Required because document bytes leave MCP for the tenant-configured OCR provider. Use exactly OCR.'),
-    }, async ({ filePath, fileByteBase64, fileName, useDocOrientationClassify, useDocUnwarping, useTextlineOrientation, textRecScoreThresh, returnWordBox, rasterizePdf, pdfRotation, includePages, includeRegions, maxTextChars, confirmExecution, }) => {
+    }, async ({ filePath, fileByteBase64, fileName, useDocOrientationClassify, useDocUnwarping, useTextlineOrientation, textRecScoreThresh, returnWordBox, rasterizePdf, pdfRotation, video, background, requestId, taskId, includePages, includeRegions, maxTextChars, confirmExecution, }) => {
         try {
-            if (confirmExecution !== 'OCR') {
+            if (taskId && (filePath || fileByteBase64 || video || background || requestId)) {
+                throw new Error('taskId 查询不能同时提供识别输入或提交选项。');
+            }
+            if (!taskId && confirmExecution !== 'OCR') {
                 return {
                     content: [{
                             type: 'text',
@@ -3565,6 +3599,18 @@ export function createMcpServer(client, context) {
                     isError: true,
                 };
             }
+            if (taskId) {
+                const result = await client.getOcrTask(taskId);
+                const response = { Code: result.Code, Msg: result.Msg || '',
+                    Data: buildMcpOcrResult(result.Data, { includePages: Boolean(includePages || includeRegions),
+                        includeRegions: Boolean(includeRegions), maxTextChars }) };
+                return { content: [{ type: 'text', text: JSON.stringify(response, null, 2) }],
+                    structuredContent: response, isError: result.Code !== 1 && result.Code !== 2 };
+            }
+            if (background && !requestId)
+                throw new Error('background=true 必须传入稳定的 requestId。');
+            if (!background && requestId)
+                throw new Error('requestId 仅用于 background=true。');
             const prepared = prepareMcpOcrInput({
                 filePath,
                 fileByteBase64,
@@ -3576,7 +3622,11 @@ export function createMcpServer(client, context) {
                 returnWordBox,
                 rasterizePdf,
                 pdfRotation,
+                video,
             });
+            if (background && prepared.byteLength > 2 * 1024 * 1024) {
+                throw new Error('异步 OCR 内联文件最多 2MiB；大视频请先私有上传并使用 video.File。');
+            }
             await client.writeAuditLog('microi_ocr_recognize', prepared.auditFileName, JSON.stringify({
                 byteLength: prepared.byteLength,
                 sha256: prepared.sha256,
@@ -3587,10 +3637,20 @@ export function createMcpServer(client, context) {
                 returnWordBox,
                 rasterizePdf,
                 pdfRotation,
+                video: video ? {
+                    maxFrames: video.MaxFrames ?? 6,
+                    timeCount: video.TimesSeconds?.length ?? 0,
+                    frameCount: video.FrameIndices?.length ?? 0,
+                    storedFile: Boolean(video.File),
+                    liveSource: Boolean(video.SourceKey),
+                } : undefined,
+                background: Boolean(background),
                 includePages: Boolean(includePages || includeRegions),
                 includeRegions: Boolean(includeRegions),
             }));
-            const result = await client.recognizeOcr(prepared.request);
+            const result = background
+                ? await client.startOcrTask(prepared.request, requestId)
+                : await client.recognizeOcr(prepared.request);
             const publicData = buildMcpOcrResult(result.Data, {
                 includePages: Boolean(includePages || includeRegions),
                 includeRegions: Boolean(includeRegions),
@@ -3604,7 +3664,7 @@ export function createMcpServer(client, context) {
             return {
                 content: [{ type: 'text', text: JSON.stringify(response, null, 2) }],
                 structuredContent: response,
-                isError: result.Code !== 1,
+                isError: result.Code !== 1 && result.Code !== 2,
             };
         }
         catch (e) {
@@ -4701,7 +4761,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 执行接口引擎
     // ========================
-    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
+    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session，读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
         apiEngineKey: z.string().describe('The unique key of the API engine to execute'),
         params: z
             .record(z.string(), z.unknown())
@@ -7713,11 +7773,15 @@ export function createMcpServer(client, context) {
     // 统一通知工具只通过当前租户固定接口维护配置，保存与实际发布分别授权并回读。
     registerMessageNotificationTools(server, client, context);
     registerServerPrivateSettingsTools(server, client);
+    // 登录配置发现仅做安全投影；配置写入仍复用当前租户既有授权与专用 Secret 边界。
+    registerLoginConfigurationTools(server, client, context);
     registerSaasMinioTools(server, client, context.osClient);
     registerSaasVideoFlowTools(server, client, context.osClient);
+    registerSaasLocalMediaTools(server, client, context.osClient);
     registerModuleRestoreTools(server, client);
     registerSmsCredentialCopyTool(server, client);
     registerAiRuntimeTools(server, client);
+    registerConversationTools(server, client);
     toolRegistry.flush(context.codexMode ? ['microi_codex'] : undefined);
     return server;
 }

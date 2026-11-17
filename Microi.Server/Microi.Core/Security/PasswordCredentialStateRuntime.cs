@@ -21,7 +21,12 @@ namespace Microi.net
 
         internal static bool AllowsSession(string tenant, string userId, IEnumerable<Claim> claims)
         {
-            try { return PasswordCredentialState.Read(ReadPrimary(tenant, userId)).AllowsSession(claims); }
+            try
+            {
+                var primary = ReadPrimary(tenant, userId);
+                return EnterpriseDirectoryRuntime.AllowsLocalCredentialState(tenant, primary, claims)
+                    && EnterpriseDirectoryRuntime.AllowsSession(tenant, userId, primary, claims);
+            }
             catch { return false; } // 主库失败不能复活旧JWT或待改密会话。
         }
 

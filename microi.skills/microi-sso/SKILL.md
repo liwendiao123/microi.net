@@ -16,7 +16,8 @@ description: 设计、实现、配置、迁移、发布和验收 Microi 吾码�
 - 修改 `diy_sso`、SSO 登录页、OIDC/SAML/CAS 接口引擎端点、Claim/角色映射或旧 Token SSO。
 - 发布、安装、升级或验收官方商城应用 `app.microi.sso`。
 
-固定 Microi、Gitee、微信、GitHub 登录与 Passkey/TOTP 仍以 `v8-security` 为主；当需求是可配置企业身份联邦时转到本 Skill。
+固定 Microi、Gitee、微信、企业微信 WeCom、GitHub 登录与 Passkey/TOTP 仍以 `v8-security` 为主；当需求是可配置企业身份联邦时转到本 Skill。
+用户要求 AI 配置登录时，先用 `microi_get_login_configuration`，并读取[统一登录配置](../v8-security/references/login-configuration.md)；配置保存、身份源后台登记、本人绑定及真实登录分别验收。
 Microi 登录调用官方 OIDC 身份服务：官方端按每个部署登记独立公共客户端、`ClientAuthMethod=none`、
 精确回调、PKCE S256 与 nonce；客户端侧不创建普通 `diy_sso` 连接或共享 ClientSecret。
 官方客户端实例与用户绑定不是平台应用包种子，登记和真实授权验收须独立记录。
@@ -34,6 +35,11 @@ Microi 登录调用官方 OIDC 身份服务：官方端按每个部署登记独�
 源码修改前同时完整读取 `workspace-conventions/SKILL.md`；认证、DiyToken、秘密或权限任务再读 `v8-security/SKILL.md`；商城任务再读 `app-store/SKILL.md`。
 
 ## 不可破坏的事实
+
+同部署的企业目录系统切换使用系统账号应用 `platform-enterprise-session`：
+由本人有效DiyToken派生源人员，复核当前分区、目标纳管状态、成员资格与本地权限投影，
+再签发目标DiyToken；不能用客户端SourceUserId、旧部门快照或URL Token换取身份。
+人员同步和身份联邦是独立验收项；不同域名/独立部署继续使用下述OIDC/SAML2/CAS。
 
 1. DiyToken 是进入吾码后的唯一平台会话入口。SSO 认证成功后签发 DiyToken，不创建第二套用户/权限 Token。
 2. 吾码向外提供的 OIDC/SAML/CAS 协议票据独立、短期、可撤销，绝不把 DiyToken 给第三方。

@@ -21,7 +21,10 @@ public sealed class FrameworkStatusTaskAndComfyTests
         JObject Count(string owner,bool admin,string tenant="nz")
         {
             using var cmd=db.CreateCommand();cmd.CommandText=FrameworkStatusTaskQuery.Sql;
-            foreach(var p in new Dictionary<string,object>{{"tenant",tenant},{"owner",owner},{"administrator",admin?1:0},{"localWorker","local"},{"timelineWorker","timeline"},{"runtimeType","Product"},{"runtimeNetwork","Internal"}})cmd.Parameters.AddWithValue(p.Key,p.Value);
+            foreach(var p in new Dictionary<string,object>{{"tenant",tenant},{"owner",owner},{"administrator",admin?1:0},{"localWorker","local"},{"timelineWorker","timeline"},
+                {"runtimeType","Product"},{"runtimeNetwork","Internal"}})cmd.Parameters.AddWithValue(p.Key,p.Value);
+            for(var index=0;index<AiLocalMediaBackgroundTaskService.PoolWorkerApiEngineKeys.Count;index++)
+                cmd.Parameters.AddWithValue("localMediaPool"+index,AiLocalMediaBackgroundTaskService.PoolWorkerApiEngineKeys[index]);
             using var reader=cmd.ExecuteReader();Assert.True(reader.Read());return new JObject{["Pending"]=reader.GetInt64(0),["Running"]=reader.GetInt64(1)};
         }
         var own=Count("me",false);Assert.Equal(1,(int)own["Pending"]);Assert.Equal(0,(int)own["Running"]);
@@ -29,6 +32,16 @@ public sealed class FrameworkStatusTaskAndComfyTests
         Assert.Equal(0,(int)Count("me' OR 1=1 --",false)["Pending"]);Assert.Equal(0,(int)Count("me",true,"absent")["Pending"]);
         var snapshot=FrameworkStatusTaskQuery.Snapshot("scheduler-test",own,false,"2026-11-12T15:00:00.000Z");
         Assert.Equal("本人原生调度待执行",(string)snapshot["metrics"][0]["label"]);Assert.DoesNotContain("GPU空闲",snapshot.ToString());
+        using(var additional=db.CreateCommand())
+        {
+            additional.CommandText="INSERT INTO mci_background_task VALUES(0,'nz','me','__microi_native_ai_local_image_10__','Product','Internal','Pending'),"+
+                "(0,'nz','other','__microi_native_ai_local_image_9__','Product','Internal','Running'),"+
+                "(0,'nz','me','__microi_native_ai_local_image_11__','Product','Internal','Pending');";
+            additional.ExecuteNonQuery();
+        }
+        Assert.Equal(2,(int)Count("me",false)["Pending"]);
+        Assert.Equal(0,(int)Count("me",false)["Running"]);
+        Assert.Equal(2,(int)Count("me",true)["Running"]);
     }
     [Fact] public async Task ManyComfyReadersUseOneFixedGetAndNeverExposePromptOrEndpoint()
     {

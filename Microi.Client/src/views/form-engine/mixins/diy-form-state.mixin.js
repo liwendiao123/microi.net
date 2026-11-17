@@ -66,6 +66,7 @@ export default {
                 classes.push('diy-form--' + String(self.EffectivePresentationMode).replace(/[^A-Za-z0-9_-]/g, '').toLowerCase());
             }
             if (self.PrintAllSections) classes.push('diy-form--print-all-sections');
+            if (self.FormMode === 'View') classes.push('diy-form--view-mode');
             var presentation = String(self.EffectivePresentationMode || '').trim().toLowerCase();
             classes.push(presentation === 'classic' || presentation === 'legacy' ? 'diy-form--classic' : 'diy-form--modern');
             if (self.LoadMode === 'Design') classes.push('diy-form--design-mode');

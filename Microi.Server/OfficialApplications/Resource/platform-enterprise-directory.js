@@ -1,0 +1,827 @@
+/* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
+ * 【极重要：这是官方应用托管接口，禁止直接承载个性化代码】
+ * 所属官方应用：系统账号
+ * ApiEngineKey：platform-enterprise-directory
+ * 从可信吾码官方应用源安装、更新或重新安装“系统账号”，都会以官方源码恢复此 Managed 接口。
+ * 强烈建议仅修改该应用声明的 CreateIfMissing 个性化 Hook；若当前阶段没有 Hook，
+ * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
+ */
+
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-enterprise-directory
+ * Version: v1.0.4
+ * Function:
+ * - 企业统一目录、选择性纳管、可靠同步及本人系统切换。官方系统账号应用Managed核心，升级恢复官方代码；个性化使用独立租户接口。
+ */
+
+var input = JSON.parse(JSON.stringify(V8.Param || {}));
+var mutationFence = null;
+var preparationBudget = false, preparationWrites = 0;
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+function fail(message) { throw new Error(message); }
+function atom(parameters) {
+    if (mutationFence && (parameters.Action === 'ApplyRow' || parameters.Action === 'ApplyMembership')) {
+        parameters.ChangeId = mutationFence.ChangeId;
+        parameters.LeaseOwner = mutationFence.LeaseOwner;
+        parameters.LeaseRevision = mutationFence.LeaseRevision;
+    }
+    var result = plain(V8.Method.EnterpriseDirectoryAtom(JSON.stringify(parameters)));
+    if (!result || result.Code !== 1) fail(result && result.Msg || '企业目录操作未完成。');
+    if (preparationBudget && actor && actor.BackgroundTaskId
+        && ['ApplyRow','CasStore'].indexOf(parameters.Action) >= 0 && ++preparationWrites >= 100) {
+        var continuation = new Error('接入准备继续');
+        continuation.DirectoryContinuation = true;
+        throw continuation;
+    }
+    return result.Data;
+}
+function hash(value) { return atom({ Action: 'Hash', Value: value }); }
+function identity(value) { return hash([actor.RuntimeType, actor.RuntimeNetwork, value]).slice(0, 32); }
+function read(kind, id) { return atom({ Action: 'ReadStore', Kind: kind, Id: id }); }
+function save(kind, id, revision, values) {
+    if (preparationBudget) {
+        var current = read(kind, id);
+        if (current && Object.keys(values).every(function (field) { return JSON.stringify(current[field]) === JSON.stringify(values[field]); }))
+            return current;
+    }
+    return atom({ Action: 'CasStore', Kind: kind, Id: id, ExpectedRevision: revision || 0, Values: values, Admission: mutationFence });
+}
+function list(kind, filters) {
+    var rows = [];
+    for (var page = 1; page <= 200; page++) {
+        var batch = atom({ Action: 'ListStore', Kind: kind, Filters: filters || {}, Page: page, Take: 100 });
+        rows = rows.concat(batch);
+        if (batch.length < 100) return rows;
+    }
+    return fail('目录记录超过本次处理上限，请按系统分片处理。');
+}
+function text(value) { return value === null || value === undefined ? '' : String(value); }
+function parse(value, fallback) {
+    if (!value) return fallback;
+    try { return typeof value === 'string' ? JSON.parse(value) : plain(value); }
+    catch (error) { return fail('目录持久记录格式损坏，已停止处理。'); }
+}
+function ids(value) {
+    var values = parse(value, []);
+    if (!Array.isArray(values)) fail('目录关联列表格式无效。');
+    return values.map(function (item) {
+        if (typeof item === 'string') return item;
+        if (item && typeof item.Id === 'string') return item.Id;
+        return fail('关联记录缺少稳定Id，不能按名称猜测。');
+    });
+}
+function index(rows, key) {
+    var result = {};
+    for (var position = 0; position < rows.length; position++) result[text(rows[position][key || 'Id'])] = rows[position];
+    return result;
+}
+function protectedUser(row) { return text(row.Account).toLowerCase() === 'admin' || Number(row.Level || 0) >= 9999; }
+function label(kind, row) { return text(kind === 'Job' ? row.JobName : kind === 'User' ? row.Name || row.Account : row.Name); }
+function row(target, kind, id) { return atom({ Action: 'ReadRow', Target: target, Kind: kind, Id: id }); }
+function snapshot(target, includeRoles) {
+    var result = {};
+    var kinds = includeRoles === false ? ['Department', 'Job', 'User'] : ['Department', 'Job', 'User', 'Role'];
+    for (var kindIndex = 0; kindIndex < kinds.length; kindIndex++) {
+        var kind = kinds[kindIndex], records = [];
+        for (var page = 1; page <= 200; page++) {
+            var batch = atom({ Action: 'ReadRows', Target: target, Kind: kind, Page: page, Take: 100 });
+            records = records.concat(batch);
+            if (batch.length < 100) break;
+            if (page === 200) return fail('目标目录超过单计划安全上限，请使用分片接入。');
+        }
+        result[kind] = records;
+    }
+    result.Role = result.Role || [];
+    if (includeRoles !== false) result.RoleCatalog = atom({ Action: 'RoleCatalog', Target: target });
+    return result;
+}
+function policyId(target) { return identity([actor.Owner, actor.RuntimeType, actor.RuntimeNetwork, target]); }
+function audit(action, target, subject, result, requestId) {
+    var id = identity([action, target, subject, requestId]);
+    if (!read('audit', id)) save('audit', id, 0, {
+        TargetOsClient: target, DomainKey: input.DomainKey || actor.Owner, Action: action,
+        ActorId: actor.ActorId, SubjectId: subject || '', ResultJson: JSON.stringify(result),
+        RequestId: requestId
+    });
+}
+function requestId() {
+    var value = text(input.RequestId);
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{7,99}$/.test(value)) fail('请提供稳定的RequestId，重试时保持不变。');
+    return value;
+}
+function assertTarget(target) {
+    if (!target || target.toLowerCase() === actor.Owner.toLowerCase()) fail('不能把主租户接入为自己的子系统。');
+    var targets = atom({ Action: 'Tenants' });
+    if (!targets.some(function (item) { return item.OsClient === target; })) fail('目标系统不在当前分区。');
+}
+function makePatch(kind, record) {
+    var names = {
+        User: ['Account', 'Name', 'Email', 'Phone', 'Avatar', 'HeadImgUrl', 'State', 'DeptId', 'DeptName', 'DeptIds', 'Jobs'],
+        Department: ['Name', 'ParentId', 'Code', 'Sort', 'State'],
+        Job: ['JobName', 'JobLevel', 'Depts'],
+        Role: ['Name', 'Remark', 'BaseLimit']
+    }[kind];
+    if (!names) fail('目录类型无效。');
+    var result = {};
+    names.forEach(function (name) { if (Object.prototype.hasOwnProperty.call(record, name)) result[name] = record[name]; });
+    return result;
+}
+function translate(value, mapping, allowEmpty) {
+    if (value === null || value === undefined || value === '') return value;
+    var parsed = value;
+    var serialized = typeof value === 'string' && /^[\[{]/.test(value);
+    if (serialized) parsed = parse(value, []);
+    function visit(item) {
+        if (item === null || item === '' || item === '00000000-0000-0000-0000-000000000000') return item;
+        if (Array.isArray(item)) return item.map(visit);
+        if (item && typeof item === 'object' && typeof item.Id === 'string') return visit(item.Id);
+        if (typeof item !== 'string') fail('关联字段包含未知结构，不能猜测身份映射。');
+        if (Object.prototype.hasOwnProperty.call(mapping, item)) return mapping[item];
+        if (allowEmpty) return '';
+        return fail('关联记录尚未建立映射：' + item);
+    }
+    var output = visit(parsed);
+    return serialized ? JSON.stringify(output) : output;
+}
+function prepare(plan, resolutions, key) {
+    if (['Planned','Preparing'].indexOf(plan.Status) < 0) fail('此计划已经处理，请刷新接入状态。');
+    if (plan.Status === 'Preparing' && plan.ResolutionHash !== hash(resolutions)) fail('处置清单与已冻结任务不一致。');
+    if (Date.parse(plan.ExpiresTime) <= Date.now()) fail('接入计划已过期，请重新预检。');
+    var savedSnapshot = parse(plan.SnapshotJson, {});
+    var live = snapshot(plan.TargetOsClient);
+    if (hash(live) !== plan.PlanHash) fail('子系统目录或权限已变化，请重新预检。');
+    var root = snapshot(actor.Owner), sourceMaps = {}, resolutionMap = {};
+    resolutions.forEach(function (resolution) {
+        var identity = resolution.Kind + ':' + resolution.TargetId;
+        if (resolutionMap[identity]) fail('同一目标记录不能重复处置。');
+        resolutionMap[identity] = resolution;
+    });
+    var mapping = [], keepLocal = { User: [], Department: [], Job: [] };
+    ['Department', 'Job', 'User'].forEach(function (kind) {
+        sourceMaps[kind] = index(root[kind]);
+        savedSnapshot[kind].forEach(function (record) {
+            var resolution = resolutionMap[kind + ':' + record.Id];
+            if (kind === 'User' && protectedUser(record)) {
+                keepLocal.User.push(record.Id);
+                return;
+            }
+            if (!resolution || ['Bind', 'Import', 'KeepLocal'].indexOf(resolution.Disposition) < 0)
+                fail('还有未处理的' + ({ User: '人员', Department: '组织', Job: '岗位' }[kind]) + '：' + label(kind, record));
+            if (resolution.Disposition === 'KeepLocal') { keepLocal[kind].push(record.Id); return; }
+            var sourceId = resolution.Disposition === 'Bind' ? text(resolution.SourceId)
+                : hash(['import', plan.Id, kind, record.Id]).slice(0, 32);
+            if (resolution.Disposition === 'Bind' && !sourceMaps[kind][sourceId]) fail('选择的主租户记录已不存在。');
+            if (kind === 'User' && sourceMaps.User[sourceId] && protectedUser(sourceMaps.User[sourceId]))
+                fail('不能将普通子系统人员绑定到主租户管理员。');
+            mapping.push({ Kind: kind, SourceId: sourceId, TargetId: record.Id,
+                Disposition: resolution.Disposition, SourceHash: sourceMaps[kind][sourceId] ? hash(sourceMaps[kind][sourceId]) : '',
+                TargetHash: hash(record), Row: record, NewAccount: text(resolution.NewAccount) });
+        });
+    });
+    var localToSource = { Department: {}, Job: {}, User: {} };
+    var seenPeople = {};
+    mapping.filter(function (item) { return item.Kind === 'User'; }).forEach(function (item) {
+        if (seenPeople[item.SourceId]) fail('同一人在目标系统存在多个旧账号，请先确定主账号，其余明确保留本地。');
+        seenPeople[item.SourceId] = true;
+    });
+    mapping.forEach(function (item) { localToSource[item.Kind][item.TargetId] = item.SourceId; });
+    var imports = mapping.filter(function (item) { return item.Disposition === 'Import'; });
+    imports.sort(function (left, right) {
+        return ['Department', 'Job', 'User'].indexOf(left.Kind) - ['Department', 'Job', 'User'].indexOf(right.Kind);
+    });
+    var pending = imports.slice(), completed = {};
+    preparationBudget = true;
+    for (var round = 0; pending.length && round < 100; round++) {
+        var next = [], progressed = false;
+        pending.forEach(function (item) {
+            var patch = makePatch(item.Kind, item.Row);
+            if (item.Kind === 'Department' && patch.ParentId && localToSource.Department[patch.ParentId]
+                && !completed['Department:' + patch.ParentId]
+                && imports.some(function (candidate) { return candidate.Kind === 'Department' && candidate.TargetId === patch.ParentId; })) {
+                next.push(item); return;
+            }
+            if (item.Kind === 'Department') patch.ParentId = translate(patch.ParentId, localToSource.Department, true);
+            if (item.Kind === 'Job') patch.Depts = translate(patch.Depts, localToSource.Department, false);
+            if (item.Kind === 'User') {
+                if (item.NewAccount) patch.Account = item.NewAccount;
+                patch.DeptId = translate(patch.DeptId, localToSource.Department, false);
+                patch.DeptIds = translate(patch.DeptIds, localToSource.Department, false);
+                patch.Jobs = translate(patch.Jobs, localToSource.Job, false);
+            }
+            var priorImport = sourceMaps[item.Kind][item.SourceId], imported;
+            if (priorImport) {
+                if (!Object.keys(patch).every(function (field) { return JSON.stringify(patch[field]) === JSON.stringify(priorImport[field]); }))
+                    fail('此前导入的记录已变化，请核对后恢复接入。');
+                imported = { Row: priorImport, Hash: hash(priorImport) };
+            } else imported = atom({ Action: 'ApplyRow', Target: actor.Owner, Kind: item.Kind,
+                Id: item.SourceId, ExpectedHash: '', Patch: patch, RequestId: key });
+            sourceMaps[item.Kind][item.SourceId] = imported.Row;
+            item.SourceHash = imported.Hash;
+            completed[item.Kind + ':' + item.TargetId] = true;
+            progressed = true;
+        });
+        if (!progressed && next.length) fail('组织结构存在循环或父级未处理。');
+        pending = next;
+    }
+    if (pending.length) fail('组织层级超过安全上限。');
+    preparationBudget = false;
+    var currentPolicy = read('tenant', policyId(plan.TargetOsClient));
+    if (currentPolicy && ['Independent', 'Observed', 'Prepared'].indexOf(currentPolicy.Mode) < 0)
+        fail('目标已经纳管或正在退出，不能重复接入。');
+    var policy = currentPolicy && currentPolicy.Mode === 'Prepared' && parse(currentPolicy.PolicyJson, {}).PlanId === plan.Id ? currentPolicy
+        : save('tenant', policyId(plan.TargetOsClient), currentPolicy ? currentPolicy.Revision : 0, {
+        TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, Mode: 'Prepared',
+        PolicyEpoch: Number(currentPolicy && currentPolicy.PolicyEpoch || 0) + 1,
+        PolicyJson: JSON.stringify({ LocalObjects: keepLocal, PlanId: plan.Id }),
+        MappingJson: JSON.stringify(mapping.map(function (item) {
+            return { Kind: item.Kind, SourceId: item.SourceId, TargetId: item.TargetId };
+        })), LastError: '', RuntimeType: actor.RuntimeType, RuntimeNetwork: actor.RuntimeNetwork
+    });
+    preparationBudget = true;
+    mapping.forEach(function (item) {
+        var id = identity([actor.Owner, plan.TargetOsClient, item.Kind, item.TargetId]);
+        var existing = read('link', id);
+        save('link', id, existing ? existing.Revision : 0, {
+            TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, Kind: item.Kind,
+            SourceId: item.SourceId, TargetId: item.TargetId, State: 'Prepared',
+            SourceHash: item.SourceHash, TargetHash: item.TargetHash,
+            ManagedFieldsJson: JSON.stringify(Object.keys(makePatch(item.Kind, item.Row)))
+        });
+        if (item.Kind === 'User') {
+            var memberId = identity([actor.Owner, plan.TargetOsClient, item.TargetId]);
+            var member = read('membership', memberId);
+            save('membership', memberId, member ? member.Revision : 0, {
+                TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, SourceUserId: item.SourceId,
+                TargetUserId: item.TargetId, Enabled: Number(item.Row.State) === 1 ? 1 : 0,
+                RoleIdsJson: JSON.stringify(ids(item.Row.RoleIds)),
+                JobIdsJson: JSON.stringify(ids(item.Row.Jobs)),
+                DepartmentIdsJson: JSON.stringify(parse(item.Row.DeptIds, [])),
+                AuthorizationSource: 'AdoptedExisting', ExpiresTime: null,
+                AdoptedCredentialRevision: Number(item.Row.PwdRevision || 0), IndependentCredentialRevision: 0
+            });
+        }
+    });
+    preparationBudget = false;
+    var prepared = save('plan', plan.Id, plan.Revision, {
+        Status: 'Prepared', ResolutionJson: JSON.stringify(mapping.map(function (item) {
+            return { Kind: item.Kind, SourceId: item.SourceId, TargetId: item.TargetId, Disposition: item.Disposition,
+                SourceProfileHash: hash(makePatch(item.Kind, sourceMaps[item.Kind][item.SourceId])) };
+        }))
+    });
+    audit('Prepare', plan.TargetOsClient, plan.Id, { PolicyId: policy.Id, MappingCount: mapping.length }, key);
+    return prepared;
+}
+function activate(plan, key) {
+    if (plan.Status !== 'Prepared') fail('请先完成预检和身份对应。');
+    var policy = read('tenant', policyId(plan.TargetOsClient));
+    if (policy && policy.Mode === 'Managed' && parse(policy.PolicyJson, {}).PlanId === plan.Id) {
+        save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
+        queueChanges(plan.TargetOsClient, key);
+        atom({ Action: 'EnsureWorker' });
+        return { Ready: true, Policy: policy, Recovered: true };
+    }
+    if (hash(snapshot(plan.TargetOsClient)) !== plan.PlanHash) fail('准备期间目标数据已变化，请重新预检。');
+    var mappings = parse(plan.ResolutionJson, []), root = snapshot(actor.Owner), rootUsers = index(root.User);
+    var rootIndexes = { User: rootUsers, Department: index(root.Department), Job: index(root.Job) };
+    mappings.forEach(function (mapping) {
+        var source = rootIndexes[mapping.Kind][mapping.SourceId];
+        if (!source || mapping.SourceProfileHash && hash(makePatch(mapping.Kind, source)) !== mapping.SourceProfileHash)
+            fail('企业目录的受管资料在核对后已变化，请重新预检并核实身份对应。');
+    });
+    var readiness = atom({ Action: 'AdoptionReadiness', Target: plan.TargetOsClient });
+    if (!readiness.Ready) return { Ready: false, PendingCredentials: readiness.Pending,
+        Message: '服务端检查发现未完成的登录条件，请为导入人员设置统一密码并处理提示后再启用。' };
+    if (!policy || policy.Mode !== 'Prepared') fail('纳管配置已变化。');
+    var links = list('link', { TargetOsClient: plan.TargetOsClient });
+    links.forEach(function (item) { if (item.State === 'Prepared') save('link', item.Id, item.Revision, { State: 'Active' }); });
+    policy = save('tenant', policy.Id, policy.Revision, { Mode: 'Managed', PolicyEpoch: Number(policy.PolicyEpoch) + 1, LastError: '' });
+    save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
+    audit('Activate', plan.TargetOsClient, plan.Id, { PolicyRevision: policy.Revision, PreviousPermissionsPreserved: true }, key);
+    queueChanges(plan.TargetOsClient, key);
+    atom({ Action: 'EnsureWorker' });
+    return { Ready: true, Policy: policy };
+}
+function syncSourceHash(kind, source, member, grants) {
+    if (kind !== 'User') return hash(source);
+    var jobs = ids(source.Jobs), derived = [];
+    (grants || []).forEach(function (grant) {
+        if (Number(grant.Enabled) === 1 && jobs.indexOf(grant.SourceJobId) >= 0)
+            derived = derived.concat(ids(grant.RoleIdsJson));
+    });
+    return hash({ Source: source, MemberRevision: member && member.Revision || 0,
+        Expired: !!(member && member.ExpiresTime && Date.parse(member.ExpiresTime) <= Date.now()),
+        DerivedRoles: derived.sort() });
+}
+function queueChanges(target, key, changedOnly, rootSnapshot, selectedSource) {
+    var policy = read('tenant', policyId(target));
+    if (!policy || policy.Mode !== 'Managed') fail('目标系统尚未纳管。');
+    var links = list('link', { TargetOsClient: target, State: 'Active' });
+    if (selectedSource) links = links.filter(function (link) { return link.Kind === selectedSource.Kind && link.SourceId === selectedSource.SourceId; });
+    var outstanding = [];
+    ['Pending', 'Running', 'Failed', 'Conflict'].forEach(function (status) {
+        outstanding = outstanding.concat(list('change', { TargetOsClient: target, Status: status }));
+    });
+    var activeLinks = {};
+    outstanding.forEach(function (change) {
+        if (Number(change.PolicyRevision) === Number(policy.PolicyEpoch)) activeLinks[parse(change.PayloadJson, {}).LinkId] = true;
+    });
+    var sourceIndexes = {};
+    var memberships = changedOnly ? index(list('membership', { TargetOsClient: target }), 'TargetUserId') : {};
+    var jobGrants = changedOnly ? list('job_grant', { TargetOsClient: target, Enabled: 1 }) : [];
+    if (changedOnly) {
+        var root = rootSnapshot || snapshot(actor.Owner, false);
+        ['Department', 'Job', 'User'].forEach(function (kind) { sourceIndexes[kind] = index(root[kind]); });
+    }
+    links.forEach(function (link) {
+        if (activeLinks[link.Id]) return;
+        var currentSource = changedOnly && sourceIndexes[link.Kind][link.SourceId];
+        if (changedOnly && !currentSource && link.Kind === 'User') currentSource = { Id: link.SourceId, State: 2, IsDeleted: 1 };
+        var sourceHash = changedOnly && currentSource ? syncSourceHash(link.Kind, currentSource, memberships[link.TargetId], jobGrants) : '';
+        if (changedOnly && sourceHash === link.SourceHash) return;
+        var id = identity([changedOnly ? sourceHash : key, link.Id, policy.PolicyEpoch]);
+        if (!read('change', id)) save('change', id, 0, {
+            TargetOsClient: target, DomainKey: policy.DomainKey, Status: 'Pending', Kind: link.Kind,
+            SourceId: link.SourceId, TargetId: link.TargetId, PayloadJson: JSON.stringify({ LinkId: link.Id }),
+            PolicyRevision: policy.PolicyEpoch, AttemptCount: 0, LeaseOwner: '', LeaseUntil: null,
+            LastError: '', RequestId: key, ActorId: actor.ActorId, ExpectedTargetHash: link.TargetHash
+        });
+    });
+    return { Queued: links.length };
+}
+function executeChanges(target, key) {
+    var policy = read('tenant', policyId(target));
+    if (!policy || policy.Mode !== 'Managed') fail('目标系统尚未纳管。');
+    var links = list('link', { TargetOsClient: target, State: 'Active' });
+    var root = snapshot(actor.Owner, false), local = snapshot(target, false), maps = { Department: {}, Job: {}, User: {} };
+    var roots = {}, locals = {};
+    ['Department', 'Job', 'User', 'Role'].forEach(function (kind) { roots[kind] = index(root[kind]); locals[kind] = index(local[kind]); });
+    links.forEach(function (link) { if (maps[link.Kind]) maps[link.Kind][link.SourceId] = link.TargetId; });
+    var members = list('membership', { TargetOsClient: target }), memberMap = index(members, 'TargetUserId');
+    var grants = list('job_grant', { TargetOsClient: target, Enabled: 1 });
+    var references = addMember(target, null, null, key, true, { policy: policy, root: root, roots: roots, links: links, maps: maps });
+    var activeChanges = [];
+    ['Pending', 'Failed', 'Running'].forEach(function (status) {
+        activeChanges = activeChanges.concat(list('change', { TargetOsClient: target, Status: status }));
+    });
+    var changes = activeChanges.filter(function (change) {
+        return change.Status === 'Pending' || change.Status === 'Failed' ||
+            (change.Status === 'Running' && Date.parse(change.LeaseUntil) <= Date.now());
+    }).slice(0, 100);
+    var succeeded = 0, failed = 0, conflicts = 0;
+    changes.forEach(function (change) {
+        var owner = V8.Method.NewGuid(), running;
+        try {
+            if (Number(change.PolicyRevision) !== Number(policy.PolicyEpoch)) {
+                save('change', change.Id, change.Revision, { Status: 'Superseded', LastError: '纳管版本已更新，旧任务不再执行。', LeaseOwner: '', LeaseUntil: null });
+                return;
+            }
+            running = save('change', change.Id, change.Revision, {
+                Status: 'Running', LeaseOwner: owner, LeaseUntil: new Date(Date.now() + 30000).toISOString(),
+                AttemptCount: Number(change.AttemptCount || 0) + 1
+            });
+            mutationFence = { PolicyId: policy.Id, PolicyEpoch: policy.PolicyEpoch,
+                ChangeId: change.Id, LeaseOwner: owner, LeaseRevision: running.Revision };
+            if (Number(change.PolicyRevision) !== Number(policy.PolicyEpoch)) fail('纳管版本已变化，旧任务已经失效。');
+            var source = roots[change.Kind][change.SourceId], targetRow = locals[change.Kind][change.TargetId];
+            if (!source && change.Kind === 'User') {
+                var retiredSource = row(actor.Owner, 'User', change.SourceId);
+                source = { Id: change.SourceId, State: 2, IsDeleted: retiredSource ? Number(retiredSource.IsDeleted || 0) : 1 };
+            }
+            if (!source) fail('源记录缺失，请处理目录冲突。');
+            var latestLink = read('link', parse(change.PayloadJson, {}).LinkId);
+            if (!targetRow) fail('目标记录缺失，请处理目录冲突。');
+            var targetDrift = hash(targetRow) !== change.ExpectedTargetHash && hash(targetRow) !== latestLink.TargetHash;
+            var patch = makePatch(change.Kind, source);
+            function ensureReference(value, kind) {
+                if (value === null || value === undefined || value === '') return;
+                var parsed = typeof value === 'string' && /^[\[{]/.test(value) ? parse(value, []) : value;
+                function visit(item) {
+                    if (Array.isArray(item)) { item.forEach(visit); return; }
+                    if (item && typeof item === 'object' && item.Id) { visit(item.Id); return; }
+                    if (item) references.ensure(kind, item);
+                }
+                visit(parsed);
+            }
+            if (change.Kind === 'Department') ensureReference(patch.ParentId, 'Department');
+            if (change.Kind === 'Job') ensureReference(patch.Depts, 'Department');
+            if (change.Kind === 'User') {
+                ensureReference(patch.DeptId, 'Department');
+                ensureReference(patch.DeptIds, 'Department');
+                ensureReference(patch.Jobs, 'Job');
+            }
+            if (change.Kind === 'Department') patch.ParentId = translate(patch.ParentId, maps.Department, true);
+            if (change.Kind === 'Job') patch.Depts = translate(patch.Depts, maps.Department, false);
+            if (change.Kind === 'User') {
+                patch.DeptId = translate(patch.DeptId, maps.Department, false);
+                patch.DeptIds = translate(patch.DeptIds, maps.Department, false);
+                patch.Jobs = translate(patch.Jobs, maps.Job, false);
+            }
+            var command = {
+                Action: 'ApplyRow', Target: target, Kind: change.Kind, Id: change.TargetId,
+                Patch: patch, ExpectedHash: hash(targetRow), PolicyId: policy.Id,
+                PolicyRevision: policy.PolicyEpoch, ChangeId: change.Id, LeaseOwner: owner,
+                LeaseRevision: running.Revision, RequestId: change.RequestId
+            };
+            if (change.Kind === 'User') {
+                var member = memberMap[change.TargetId];
+                if (!member) fail('系统成员关系不存在。');
+                var roleIds = ids(member.RoleIdsJson), userJobs = ids(source.Jobs);
+                grants.forEach(function (grant) {
+                    if (userJobs.indexOf(grant.SourceJobId) >= 0) roleIds = roleIds.concat(parse(grant.RoleIdsJson, []));
+                });
+                var seen = {};
+                command.RoleIds = roleIds.filter(function (id) { if (seen[id]) return false; seen[id] = true; return true; });
+                command.Action = 'ApplyMembership';
+                if (Number(member.Enabled) !== 1 || source.IsDeleted === 1
+                    || member.ExpiresTime && Date.parse(member.ExpiresTime) <= Date.now()) patch.State = 2;
+            }
+            var unchanged = Object.keys(patch).every(function (field) {
+                return JSON.stringify(patch[field]) === JSON.stringify(targetRow[field]);
+            }) && (command.Action !== 'ApplyMembership'
+                || JSON.stringify(command.RoleIds.slice().sort()) === JSON.stringify(ids(targetRow.RoleIds).slice().sort()));
+            if (targetDrift && !(unchanged && Number(change.AttemptCount || 0) > 0))
+                fail('目标记录出现本地变化，请处理目录冲突。');
+            if (unchanged) {
+                if (targetDrift) { command.ConfirmOnly = true; atom(command); }
+                var unchangedLink = read('link', parse(change.PayloadJson, {}).LinkId);
+                save('link', unchangedLink.Id, unchangedLink.Revision, {
+                    SourceHash: syncSourceHash(change.Kind, source, memberMap[change.TargetId], grants),
+                    TargetHash: hash(targetRow), LastSyncTime: new Date().toISOString()
+                });
+                save('change', change.Id, running.Revision, { Status: 'Succeeded', LastError: '', LeaseOwner: '', LeaseUntil: null });
+                succeeded++;
+                return;
+            }
+            var applied = atom(command);
+            var link = read('link', parse(change.PayloadJson, {}).LinkId);
+            save('link', link.Id, link.Revision, { SourceHash: syncSourceHash(change.Kind, source, memberMap[change.TargetId], grants),
+                TargetHash: applied.Hash, LastSyncTime: new Date().toISOString() });
+            locals[change.Kind][change.TargetId] = applied.Row;
+            save('change', change.Id, running.Revision, { Status: 'Succeeded', LastError: '', LeaseOwner: '', LeaseUntil: null });
+            succeeded++;
+        } catch (error) {
+            failed++;
+            if (/变化|冲突|失效/.test(error.message)) conflicts++;
+            if (running) {
+                try { save('change', change.Id, running.Revision, {
+                    Status: /变化|冲突|失效/.test(error.message) || Number(running.AttemptCount) >= 5 ? 'Conflict' : 'Failed',
+                    LastError: text(error.message).slice(0, 1000), LeaseOwner: '', LeaseUntil: null
+                }); }
+                catch (ignored) {}
+            }
+        } finally {
+            mutationFence = null;
+        }
+    });
+    save('tenant', policy.Id, policy.Revision, {
+        LastSyncTime: new Date().toISOString(), LastError: failed ? failed + '条记录待处理' : ''
+    });
+    var result = { Succeeded: succeeded, Failed: failed, Conflicts: conflicts, HasMore: changes.length === 100 };
+    audit('Sync', target, '', result, key);
+    return result;
+}
+function addMember(target, sourceUserId, roleIds, key, referencesOnly, context) {
+    var policy = context && context.policy || read('tenant', policyId(target));
+    if (!policy || policy.Mode !== 'Managed') fail('请选择已经纳管的系统。');
+    var members = referencesOnly ? [] : list('membership', { TargetOsClient: target });
+    var prior = members.filter(function (member) { return member.SourceUserId === sourceUserId; });
+    if (prior.length > 1) fail('企业人员存在重复系统成员关系，请先处理冲突。');
+    if (prior.length) return { Existing: true, Member: prior[0] };
+    var root = context && context.root || snapshot(actor.Owner, false), roots = context && context.roots || {};
+    if (!context) ['Department', 'Job', 'User'].forEach(function (kind) { roots[kind] = index(root[kind]); });
+    var person = roots.User[sourceUserId];
+    if (!referencesOnly) {
+        if (!person || protectedUser(person)) fail('企业人员不存在或属于受保护管理员。');
+        if (Number(person.State) !== 1) fail('企业人员已停用。');
+        if (Number(person.EnterpriseDirectoryOnly) === 1 && Number(person.PwdRevision || 0) < 1)
+            fail('请先为企业人员设置统一登录口令。');
+    }
+    var links = context && context.links || list('link', { TargetOsClient: target });
+    var maps = context && context.maps || { Department: {}, Job: {}, User: {} }, visiting = {};
+    if (!context) links.forEach(function (link) { if (maps[link.Kind]) maps[link.Kind][link.SourceId] = link.TargetId; });
+    function ensure(kind, sourceId) {
+        if (!sourceId || sourceId === '00000000-0000-0000-0000-000000000000') return sourceId || '';
+        if (maps[kind][sourceId]) return maps[kind][sourceId];
+        var identityKey = kind + ':' + sourceId;
+        if (visiting[identityKey]) fail('组织关联存在循环，不能创建系统成员。');
+        visiting[identityKey] = true;
+        var source = roots[kind][sourceId];
+        if (!source) fail('企业关联目录不存在：' + sourceId);
+        var patch = makePatch(kind, source);
+        function mapReference(value) {
+            if (value === null || value === undefined || value === '') return value;
+            var serialized = typeof value === 'string' && /^[\[{]/.test(value);
+            var parsed = serialized ? parse(value, []) : value;
+            function visit(item) {
+                if (Array.isArray(item)) return item.map(visit);
+                if (item && typeof item === 'object' && item.Id) return visit(item.Id);
+                return ensure('Department', item);
+            }
+            var mapped = visit(parsed);
+            return serialized ? JSON.stringify(mapped) : mapped;
+        }
+        if (kind === 'Department') patch.ParentId = ensure('Department', patch.ParentId);
+        if (kind === 'Job') patch.Depts = mapReference(patch.Depts);
+        if (kind === 'User') {
+            patch.DeptId = ensure('Department', patch.DeptId);
+            patch.DeptIds = mapReference(patch.DeptIds);
+            var jobs = ids(source.Jobs).map(function (id) { return ensure('Job', id); });
+            patch.Jobs = JSON.stringify(jobs);
+        }
+        var targetId = identity(['member-object', target, kind, sourceId]);
+        var existing = row(target, kind, targetId);
+        if (existing && !Object.keys(patch).every(function (field) {
+            return JSON.stringify(patch[field]) === JSON.stringify(existing[field]);
+        })) fail('此前创建的系统目录已变化，请先核对。');
+        var applied = existing ? { Row: existing, Hash: hash(existing) }
+            : atom({ Action: 'ApplyRow', Target: target, Kind: kind, Id: targetId, Patch: patch,
+                ExpectedHash: '', PolicyId: policy.Id, PolicyRevision: policy.PolicyEpoch, RequestId: key });
+        var linkId = identity([actor.Owner, target, kind, targetId]), link = read('link', linkId);
+        save('link', linkId, link ? link.Revision : 0, {
+            TargetOsClient: target, DomainKey: policy.DomainKey, Kind: kind, SourceId: sourceId, TargetId: targetId,
+            State: 'Active', SourceHash: hash(source), TargetHash: applied.Hash, ManagedFieldsJson: JSON.stringify(Object.keys(patch))
+        });
+        maps[kind][sourceId] = targetId;
+        delete visiting[identityKey];
+        return targetId;
+    }
+    if (referencesOnly) return { ensure: ensure };
+    var targetUserId = ensure('User', sourceUserId);
+    var membershipId = identity([actor.Owner, target, targetUserId]);
+    var member = save('membership', membershipId, 0, {
+        TargetOsClient: target, DomainKey: policy.DomainKey, SourceUserId: sourceUserId, TargetUserId: targetUserId,
+        Enabled: 1, RoleIdsJson: JSON.stringify(roleIds), JobIdsJson: JSON.stringify(ids(person.Jobs)),
+        DepartmentIdsJson: JSON.stringify(parse(person.DeptIds, [])), AuthorizationSource: 'ExplicitAssignment',
+        ExpiresTime: null, AdoptedCredentialRevision: 0, IndependentCredentialRevision: 0
+    });
+    queueChanges(target, key, false, null, { Kind: 'User', SourceId: sourceUserId });
+    audit('AddMember', target, sourceUserId, { TargetUserId: targetUserId, RoleIds: roleIds }, key);
+    return { Existing: false, Member: member };
+}
+try {
+    var actor = atom({ Action: 'Actor' });
+    if (input.Action === 'Bootstrap') {
+        if (!actor.IsMaster || !actor.Administrator) return { Code: 1, Data: { Actor: actor, Tenants: [], Policies: [] } };
+        return { Code: 1, Data: { Actor: actor, Tenants: atom({ Action: 'Tenants' }),
+            Policies: actor.Installed ? list('tenant', {}) : [] } };
+    }
+    if (!actor.IsMaster || !actor.Administrator) fail('请由主租户已授权管理员办理。');
+    if (!actor.Installed) fail('请先安装企业目录责任应用资源。');
+    var action = text(input.Action);
+    if (action === 'Read') {
+        var target = input.Target || actor.Owner;
+        return { Code: 1, Data: { Rows: atom({ Action: 'ReadRows', Target: target, Kind: input.Kind, Page: input.Page || 1, Take: 100 }),
+            RoleCatalog: input.Kind === 'Role' ? atom({ Action: 'RoleCatalog', Target: target }) : null } };
+    }
+    if (action === 'Plans') return { Code: 1, Data: list('plan', input.Target ? { TargetOsClient: input.Target } : {}) };
+    if (action === 'Links') return { Code: 1, Data: list('link', { TargetOsClient: input.Target }) };
+    if (action === 'Members') return { Code: 1, Data: list('membership', { TargetOsClient: input.Target }) };
+    if (action === 'Changes') return { Code: 1, Data: list('change', input.Target ? { TargetOsClient: input.Target } : {}) };
+    if (action === 'JobGrants') return { Code: 1, Data: list('job_grant', input.Target ? { TargetOsClient: input.Target } : {}) };
+    if (action === 'ReadOne') return { Code: 1, Data: row(input.Target || actor.Owner, input.Kind, input.Id) };
+    if (action === 'ResumeWorker') return { Code: 1, Data: atom({ Action: 'EnsureWorker' }) };
+    if (action === 'ConflictPreview') {
+        var change = read('change', input.Id);
+        if (!change || ['Failed','Conflict'].indexOf(change.Status) < 0) fail('同步任务已变化。');
+        var policy = read('tenant', policyId(change.TargetOsClient));
+        if (!policy || policy.Mode !== 'Managed' || Number(policy.PolicyEpoch) !== Number(change.PolicyRevision))
+            fail('旧纳管版本的任务不能重试，请重新核对目录。');
+        var targetRow = row(change.TargetOsClient, change.Kind, change.TargetId);
+        var sourceRow = row(actor.Owner, change.Kind, change.SourceId);
+        return { Code: 1, Data: {
+            Hash: hash({ Revision: change.Revision, Target: targetRow, Source: sourceRow, PolicyEpoch: policy.PolicyEpoch }),
+            Message: '已重新读取目标“' + label(change.Kind, targetRow || {}) + '”和企业目录中的最新资料。'
+        } };
+    }
+    var stableRequestId = requestId();
+    if (action === 'Sweep') {
+        if (!actor.BackgroundTaskId) fail('自动扫描只能在真实持久后台上下文中执行。');
+        var policies = list('tenant', { Mode: 'Managed' });
+        if (!policies.length) return { Code: 1, Data: { BackgroundTask: { HasMore: false, Msg: '当前没有需要同步的纳管系统。' } } };
+        var checkpoint = input.Checkpoint || {}, nextTarget = Number(checkpoint.NextTarget || 0) % policies.length;
+        var sourceSnapshot = snapshot(actor.Owner, false), summaries = [];
+        for (var step = 0; step < Math.min(2, policies.length); step++) {
+            var selected = policies[(nextTarget + step) % policies.length];
+            var sweepRequestId = identity([actor.BackgroundTaskId, Number(checkpoint.Cycle || 0), selected.Id]);
+            try {
+                queueChanges(selected.TargetOsClient, sweepRequestId, true, sourceSnapshot);
+                summaries.push({ Target: selected.TargetOsClient, Result: executeChanges(selected.TargetOsClient, sweepRequestId) });
+            } catch (error) {
+                var currentPolicy = read('tenant', selected.Id);
+                save('tenant', selected.Id, currentPolicy.Revision, { LastError: text(error.message).slice(0, 1000) });
+                summaries.push({ Target: selected.TargetOsClient, Result: { Failed: 1, Message: text(error.message) } });
+            }
+        }
+        return { Code: 1, Data: {
+            Results: summaries, BackgroundTask: { HasMore: true, NextDelaySeconds: 10,
+                Msg: '企业目录自动核对与恢复',
+                Checkpoint: { NextTarget: (nextTarget + Math.min(2, policies.length)) % policies.length,
+                    Cycle: Number(checkpoint.Cycle || 0) + 1 } }
+        } };
+    }
+    if (action === 'Plan') {
+        assertTarget(input.Target);
+        var planId = identity(['plan', input.Target, stableRequestId]), existing = read('plan', planId);
+        if (existing) return { Code: 1, Data: existing };
+        var captured = snapshot(input.Target), rootSnapshot = snapshot(actor.Owner);
+        var candidates = [], candidateIndexes = {};
+        ['Department','Job','User'].forEach(function (kind) {
+            var lookup = {};
+            rootSnapshot[kind].forEach(function (source) {
+                var candidateKey = kind === 'User' ? text(source.Account) : label(kind, source);
+                if (!lookup[candidateKey]) lookup[candidateKey] = [];
+                lookup[candidateKey].push({ Id: source.Id, Label: label(kind, source) });
+            });
+            candidateIndexes[kind] = lookup;
+        });
+        ['Department', 'Job', 'User'].forEach(function (kind) {
+            captured[kind].forEach(function (record) {
+                candidates.push({ Kind: kind, TargetId: record.Id, Label: label(kind, record),
+                    Protected: kind === 'User' && protectedUser(record),
+                    CandidateSourceIds: candidateIndexes[kind][kind === 'User' ? text(record.Account) : label(kind, record)] || [] });
+            });
+        });
+        var planned = save('plan', planId, 0, {
+            TargetOsClient: input.Target, DomainKey: input.DomainKey || actor.Owner, Status: 'Planned',
+            PlanHash: hash(captured), SnapshotJson: JSON.stringify(captured), ResolutionJson: '[]',
+            SummaryJson: JSON.stringify({ Candidates: candidates, Counts: {
+                User: captured.User.length, Department: captured.Department.length, Job: captured.Job.length, Role: captured.Role.length
+            }}), ActorId: actor.ActorId, ExpiresTime: new Date(Date.now() + 86400000).toISOString()
+        });
+        return { Code: 1, Data: planned };
+    }
+    if (action === 'RetryConflict') {
+        var change = read('change', input.Id);
+        if (!change || change.Revision !== input.ExpectedRevision || ['Failed','Conflict'].indexOf(change.Status) < 0) fail('同步任务已变化。');
+        var policy = read('tenant', policyId(change.TargetOsClient));
+        if (!policy || policy.Mode !== 'Managed' || Number(policy.PolicyEpoch) !== Number(change.PolicyRevision))
+            fail('旧版本任务不能重试。');
+        var targetRow = row(change.TargetOsClient, change.Kind, change.TargetId);
+        var sourceRow = row(actor.Owner, change.Kind, change.SourceId);
+        if (hash({ Revision: change.Revision, Target: targetRow, Source: sourceRow, PolicyEpoch: policy.PolicyEpoch }) !== input.ExpectedHash)
+            fail('冲突预览已经变化，请重新核对。');
+        var retried = save('change', change.Id, change.Revision, {
+            Status: 'Pending', ExpectedTargetHash: hash(targetRow), AttemptCount: 0, LastError: '', LeaseOwner: '', LeaseUntil: null
+        });
+        audit('RetryConflict', change.TargetOsClient, change.TargetId,
+            { PreviousAttempts: change.AttemptCount, PreviousError: change.LastError }, stableRequestId);
+        atom({ Action: 'EnsureWorker' });
+        return { Code: 1, Data: retried };
+    }
+    if (action === 'Prepare') {
+        var plan = read('plan', input.PlanId);
+        if (!plan) fail('接入计划不存在。');
+        if (!actor.BackgroundTaskId && (input.Resolutions || []).length > 200)
+            return { Code: 1, Data: atom({ Action: 'QueuePreparation', PlanId: plan.Id, Resolutions: input.Resolutions, RequestId: stableRequestId }) };
+        return { Code: 1, Data: prepare(plan, input.Resolutions || [], stableRequestId) };
+    }
+    if (action === 'Activate') {
+        var plan = read('plan', input.PlanId);
+        if (!plan) fail('接入计划不存在。');
+        return { Code: 1, Data: activate(plan, stableRequestId) };
+    }
+    if (action === 'QueueSync') return { Code: 1, Data: queueChanges(input.Target, stableRequestId) };
+    if (action === 'RunSync') return { Code: 1, Data: executeChanges(input.Target, stableRequestId) };
+    if (action === 'SaveSource') {
+        if (!input.Id) input.Id = identity(['source-create', input.Kind, stableRequestId]);
+        var updated = atom({ Action: 'ApplyRow', Target: actor.Owner, Kind: input.Kind,
+            Id: input.Id, Patch: input.Patch, ExpectedHash: input.ExpectedHash, RequestId: stableRequestId });
+        var affected = list('link', { Kind: input.Kind, SourceId: input.Id, State: 'Active' }), targets = {};
+        affected.forEach(function (link) { targets[link.TargetOsClient] = true; });
+        Object.keys(targets).forEach(function (target) {
+            queueChanges(target, stableRequestId, false, null,
+                input.Kind === 'Department' ? null : { Kind: input.Kind, SourceId: input.Id });
+        });
+        audit('SaveSource', actor.Owner, input.Id, { Kind: input.Kind, Hash: updated.Hash }, stableRequestId);
+        return { Code: 1, Data: updated };
+    }
+    if (action === 'AddMember') {
+        var roleCatalog = atom({ Action: 'RoleCatalog', Target: input.Target }), roles = index(roleCatalog.Roles);
+        if (!Array.isArray(input.RoleIds)) fail('请选择目标系统角色。');
+        input.RoleIds.forEach(function (id) { if (!roles[id] || Number(roles[id].Level) >= 9999) fail('应用角色无效或包含管理员权限。'); });
+        return { Code: 1, Data: addMember(input.Target, input.SourceUserId, input.RoleIds, stableRequestId) };
+    }
+    if (action === 'SaveRole') {
+        var policy = read('tenant', policyId(input.Target));
+        if (!policy || policy.Mode !== 'Managed') fail('请选择已经纳管的系统。');
+        if (Object.prototype.hasOwnProperty.call(input.Patch || {}, 'IsDeleted')) fail('请通过角色退役操作处理授权回收。');
+        if (!input.Id) input.Id = identity(['role-create', input.Target, stableRequestId]);
+        var updated = atom({ Action: 'ApplyRow', Target: input.Target, Kind: 'Role', Id: input.Id,
+            Patch: input.Patch, ExpectedHash: input.ExpectedHash, PolicyId: policy.Id, PolicyRevision: policy.PolicyEpoch,
+            RoleDetails: input.RoleDetails || null, ExpectedPermissionHash: input.ExpectedPermissionHash || '', RequestId: stableRequestId });
+        audit('SaveRole', input.Target, input.Id, { Hash: updated.Hash, PermissionBranches: Object.keys(input.RoleDetails || {}) }, stableRequestId);
+        return { Code: 1, Data: updated };
+    }
+    if (action === 'RetireRole') {
+        var rolePolicy = read('tenant', policyId(input.Target));
+        if (!rolePolicy || rolePolicy.Mode !== 'Managed') fail('请选择已经纳管的系统。');
+        var retiringRole = row(input.Target, 'Role', input.Id);
+        if (!retiringRole || Number(retiringRole.Level) >= 9999 || hash(retiringRole) !== input.ExpectedHash)
+            fail('角色已变化或受系统保护，请刷新后重试。');
+        // 先收回企业授权来源。中断时旧会话已由成员版本/实时角色集合门禁拒绝，可重新执行收敛。
+        list('membership', { TargetOsClient: input.Target }).forEach(function (member) {
+            var explicitRoles = ids(member.RoleIdsJson);
+            if (explicitRoles.indexOf(input.Id) >= 0) save('membership', member.Id, member.Revision, {
+                RoleIdsJson: JSON.stringify(explicitRoles.filter(function (id) { return id !== input.Id; }))
+            });
+        });
+        list('job_grant', { TargetOsClient: input.Target }).forEach(function (grant) {
+            var roleIds = ids(grant.RoleIdsJson);
+            if (roleIds.indexOf(input.Id) >= 0) save('job_grant', grant.Id, grant.Revision, {
+                RoleIdsJson: JSON.stringify(roleIds.filter(function (id) { return id !== input.Id; }))
+            });
+        });
+        var retired = atom({ Action: 'ApplyRow', Target: input.Target, Kind: 'Role', Id: input.Id,
+            Patch: { IsDeleted: 1 }, ExpectedHash: input.ExpectedHash, PolicyId: rolePolicy.Id,
+            PolicyRevision: rolePolicy.PolicyEpoch, RequestId: stableRequestId });
+        queueChanges(input.Target, stableRequestId);
+        audit('RetireRole', input.Target, input.Id, { HistoricalRoleIdPreserved: true }, stableRequestId);
+        return { Code: 1, Data: retired };
+    }
+    if (action === 'SaveMember') {
+        var member = read('membership', input.Id);
+        if (!member || member.TargetOsClient !== input.Target) fail('系统成员关系不存在。');
+        if (!Array.isArray(input.RoleIds)) fail('请选择本系统角色。');
+        var roleCatalog = atom({ Action: 'RoleCatalog', Target: input.Target });
+        var roles = index(roleCatalog.Roles);
+        input.RoleIds.forEach(function (id) { if (!roles[id] || Number(roles[id].Level) >= 9999) fail('角色无效或包含平台管理权限。'); });
+        var savedMember = save('membership', member.Id, input.ExpectedRevision, {
+            Enabled: input.Enabled ? 1 : 0, RoleIdsJson: JSON.stringify(input.RoleIds),
+            AuthorizationSource: 'ExplicitAssignment', ExpiresTime: input.ExpiresTime || null
+        });
+        queueChanges(input.Target, stableRequestId, false, null, { Kind: 'User', SourceId: member.SourceUserId });
+        audit('SaveMember', input.Target, member.SourceUserId, { Enabled: !!input.Enabled, Roles: input.RoleIds }, stableRequestId);
+        return { Code: 1, Data: savedMember };
+    }
+    if (action === 'SaveJobGrant') {
+        assertTarget(input.Target);
+        var managedPolicy = read('tenant', policyId(input.Target));
+        if (!managedPolicy || managedPolicy.Mode !== 'Managed') fail('请选择已经纳管的系统。');
+        if (!row(actor.Owner, 'Job', input.SourceJobId)) fail('岗位不存在。');
+        var availableRoles = index(atom({ Action: 'RoleCatalog', Target: input.Target }).Roles);
+        if (!Array.isArray(input.RoleIds)) fail('请选择本系统角色。');
+        input.RoleIds.forEach(function (id) { if (!availableRoles[id] || Number(availableRoles[id].Level) >= 9999)
+            fail('岗位角色无效或包含管理员权限。'); });
+        var grantId = identity([input.Target, input.SourceJobId]), oldGrant = read('job_grant', grantId);
+        var savedGrant = save('job_grant', grantId, oldGrant ? input.ExpectedRevision : 0, {
+            TargetOsClient: input.Target, DomainKey: input.DomainKey || actor.Owner,
+            SourceJobId: input.SourceJobId, RoleIdsJson: JSON.stringify(input.RoleIds || []), Enabled: input.Enabled ? 1 : 0
+        });
+        queueChanges(input.Target, stableRequestId);
+        audit('SaveJobGrant', input.Target, input.SourceJobId, { Enabled: !!input.Enabled }, stableRequestId);
+        return { Code: 1, Data: savedGrant };
+    }
+    if (action === 'StageIndependentCredential') {
+        var staged = atom({ Action: 'StageIndependentCredential', Target: input.Target, MemberId: input.Id,
+            ExpectedRevision: input.ExpectedRevision, ExpectedHash: input.ExpectedHash, Password: input.Password });
+        audit('StageIndependentCredential', input.Target, input.Id, { IndependentCredentialReady: true }, stableRequestId);
+        return { Code: 1, Data: staged };
+    }
+    if (action === 'DetachPlan') {
+        var policy = read('tenant', policyId(input.Target));
+        if (!policy || ['Managed', 'Detaching'].indexOf(policy.Mode) < 0) fail('系统尚未纳管。');
+        var savedSnapshot = snapshot(input.Target), members = list('membership', { TargetOsClient: input.Target });
+        var readiness = atom({ Action: 'ExitReadiness', Target: input.Target });
+        return { Code: 1, Data: { PolicyId: policy.Id, Revision: policy.Revision,
+            ExitHash: policy.Mode === 'Detaching' ? policy.ExitPlanHash : hash({ Policy: policy, Snapshot: savedSnapshot, Members: members }),
+            Members: members, Readiness: readiness, RequiresIndependentLoginVerification: true } };
+    }
+    if (action === 'Detach') {
+        var policy = read('tenant', policyId(input.Target));
+        if (!policy || ['Managed', 'Detaching'].indexOf(policy.Mode) < 0 || policy.Revision !== input.ExpectedRevision) fail('纳管配置已变化。');
+        var exitHash = policy.Mode === 'Detaching' ? policy.ExitPlanHash : hash({ Policy: policy, Snapshot: snapshot(input.Target),
+            Members: list('membership', { TargetOsClient: input.Target }) });
+        if (exitHash !== input.ExpectedHash || input.IndependentLoginVerified !== true)
+            fail('退出预检已变化，或尚未验证独立登录方式。');
+        var readiness = atom({ Action: 'ExitReadiness', Target: input.Target });
+        if (!readiness.Ready) fail('仍有成员尚未完成独立登录准备，请先处理后再退出。');
+        var detaching = policy.Mode === 'Detaching' ? policy : save('tenant', policy.Id, policy.Revision, {
+            Mode: 'Detaching', PolicyEpoch: Number(policy.PolicyEpoch) + 1, ExitPlanHash: exitHash,
+            ExitRequestId: stableRequestId, ExitStartedTime: new Date().toISOString()
+        });
+        atom({ Action: 'RevokeManagedSessions', Target: input.Target });
+        var detached = save('tenant', policy.Id, detaching.Revision, { Mode: 'Independent',
+            PolicyEpoch: Number(detaching.PolicyEpoch) + 1, LastError: '', ExitPlanHash: '', ExitRequestId: '' });
+        audit('Detach', input.Target, policy.Id, { BusinessRowsPreserved: true, OldWorkersFenced: true }, stableRequestId);
+        return { Code: 1, Data: detached };
+    }
+    if (action === 'AbortDetach') {
+        var policy = read('tenant', policyId(input.Target));
+        if (!policy || policy.Mode !== 'Detaching' || policy.Revision !== input.ExpectedRevision) fail('退出状态已变化。');
+        var restored = save('tenant', policy.Id, policy.Revision, {
+            Mode: 'Managed', PolicyEpoch: Number(policy.PolicyEpoch) + 1, ExitPlanHash: '', ExitRequestId: '', LastError: ''
+        });
+        queueChanges(input.Target, stableRequestId);
+        atom({ Action: 'EnsureWorker' });
+        audit('AbortDetach', input.Target, policy.Id, { OldWorkersFenced: true }, stableRequestId);
+        return { Code: 1, Data: restored };
+    }
+    return { Code: 0, Msg: '不支持的企业目录动作。' };
+} catch (error) {
+    if (error.DirectoryContinuation) return { Code: 1, Data: { BackgroundTask: {
+        HasMore: true, NextDelaySeconds: 0, Msg: '接入准备已保存检查点，继续处理剩余记录。',
+        Checkpoint: { PersistedWrites: Number(input._BackgroundTaskCheckpoint && input._BackgroundTaskCheckpoint.PersistedWrites || 0) + preparationWrites }
+    } } };
+    return { Code: 0, Msg: text(error.message || '企业目录操作未完成。') };
+}

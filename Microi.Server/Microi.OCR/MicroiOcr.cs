@@ -19,8 +19,9 @@ namespace Microi.net
     /// 通用 OCR 网关。当前内置 PaddleX/PaddleOCR 3.x 基础服务与高稳定性 KServe
     /// 协议适配；模型运行在独立服务中，API 节点只负责租户隔离、安全校验和结果归一化。
     /// </summary>
-    public sealed partial class MicroiOcr : IMicroiOcr
+    public sealed partial class MicroiOcr : IMicroiOcr, IMicroiOcrVideoCapabilities
     {
+        public int VideoProtocolVersion => 1;
         public const string HttpClientName = "Microi.OCR";
         public const int DefaultTimeoutSeconds = 60;
         public const int MaximumTimeoutSeconds = 300;
@@ -44,13 +45,18 @@ namespace Microi.net
 
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IOcrPdfRasterizer _pdfRasterizer;
+        private readonly IOcrVideoExtractor _videoExtractor;
 
         public MicroiOcr(IHttpClientFactory httpClientFactory) : this(httpClientFactory, new OcrPopplerRasterizer()) { }
 
         public MicroiOcr(IHttpClientFactory httpClientFactory, IOcrPdfRasterizer pdfRasterizer)
+            : this(httpClientFactory, pdfRasterizer, new OcrFfmpegVideoExtractor()) { }
+
+        public MicroiOcr(IHttpClientFactory httpClientFactory, IOcrPdfRasterizer pdfRasterizer, IOcrVideoExtractor videoExtractor)
         {
             _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
             _pdfRasterizer = pdfRasterizer ?? throw new ArgumentNullException(nameof(pdfRasterizer));
+            _videoExtractor = videoExtractor ?? throw new ArgumentNullException(nameof(videoExtractor));
         }
 
         public async Task<DosResult<MicroiOcrRecognizeResult>> RecognizeAsync(
@@ -82,6 +88,9 @@ namespace Microi.net
                 {
                     return Failure(endpointError);
                 }
+                if (param.Video != null)
+                    return await RecognizeVideoAsync(param, settings, protocol, endpoint, stopwatch, traceId, cancellationToken)
+                        .ConfigureAwait(false);
                 if (!TryNormalizeFile(param.FileByteBase64, param.FileName, settings.MaximumFileBytes,
                         out var normalizedBase64, out var fileType, out var detectedFormat, out var fileError))
                 {
@@ -167,6 +176,11 @@ namespace Microi.net
             {
                 LogFailure(param.OsClient, settings, traceId, "RequestCancelled", "OCR request cancelled by caller.", stopwatch.ElapsedMilliseconds);
                 return Failure("OCR 请求已取消。", traceId);
+            }
+            catch (ArgumentException ex)
+            {
+                // 仅本地固定校验消息可以反馈；网络和原生程序的异常正文不进入响应。
+                return Failure(ex is OcrVideoInputException ? ex.Message : "OCR 输入参数无效。", traceId);
             }
             catch (Exception ex)
             {
@@ -779,6 +793,8 @@ namespace Microi.net
             public int MaximumFileBytes { get; private set; }
             public int MaximumPages { get; private set; }
             public decimal MinimumConfidence { get; private set; }
+            public long MaximumVideoBytes { get; private set; }
+            public string VideoSourcesJson { get; private set; }
 
             public static OcrTenantSettings Resolve(string osClient)
             {
@@ -787,7 +803,7 @@ namespace Microi.net
                             ?? throw new InvalidOperationException("当前租户运行配置不存在。");
                 var endpoint = ReadString(model, "OcrEndpoint");
                 Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri);
-                var maximumFileMegabytes = Clamp(ReadInt(model, "OcrMaxFileMB", DefaultMaximumFileMegabytes),
+                var maximumFileMegabytes = Clamp(ReadPositiveInt(model, "OcrMaxFileMB", DefaultMaximumFileMegabytes),
                     1, AbsoluteMaximumFileMegabytes);
                 return new OcrTenantSettings
                 {
@@ -797,12 +813,14 @@ namespace Microi.net
                     EndpointUri = endpointUri,
                     ApiKey = ReadString(model, "OcrApiKey"),
                     HeadersJson = ReadString(model, "OcrHeadersJson"),
-                    TimeoutSeconds = Clamp(ReadInt(model, "OcrTimeoutSeconds", DefaultTimeoutSeconds),
+                    TimeoutSeconds = Clamp(ReadPositiveInt(model, "OcrTimeoutSeconds", DefaultTimeoutSeconds),
                         1, MaximumTimeoutSeconds),
                     MaximumFileBytes = maximumFileMegabytes * 1024 * 1024,
-                    MaximumPages = Clamp(ReadInt(model, "OcrMaxPages", DefaultMaximumPages),
+                    MaximumPages = Clamp(ReadPositiveInt(model, "OcrMaxPages", DefaultMaximumPages),
                         1, AbsoluteMaximumPages),
-                    MinimumConfidence = Clamp(ReadDecimal(model, "OcrMinConfidence", 0), 0, 1)
+                    MinimumConfidence = Clamp(ReadDecimal(model, "OcrMinConfidence", 0), 0, 1),
+                    MaximumVideoBytes = Clamp(ReadPositiveInt(model, "OcrVideoMaxFileMB", 512), 1, 1024) * 1024L * 1024L,
+                    VideoSourcesJson = ReadString(model, "OcrVideoSourcesJson", "[]")
                 };
             }
 
@@ -835,6 +853,13 @@ namespace Microi.net
             private static int ReadInt(JObject model, string name, int fallback)
             {
                 return int.TryParse(model?[name]?.ToString(), out var result) ? result : fallback;
+            }
+
+            private static int ReadPositiveInt(JObject model, string name, int fallback)
+            {
+                // 历史 SaaS 整数字段以 0 表示未配置，不能意外缩成 1 秒、1MB 或 1 页。
+                var value = ReadInt(model, name, fallback);
+                return value > 0 ? value : fallback;
             }
 
             private static decimal ReadDecimal(JObject model, string name, decimal fallback)

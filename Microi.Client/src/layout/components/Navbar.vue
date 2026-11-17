@@ -101,6 +101,9 @@
                                 {{ "个人中心" }}</span
                             >
                         </el-dropdown-item>
+                        <el-dropdown-item @click="$refs.enterpriseSystemSwitcher.open()">
+                            <span><el-icon><Switch /></el-icon> 切换系统</span>
+                        </el-dropdown-item>
                         <el-dropdown-item @click="OpenChangePassword">
                             <span><el-icon><Lock /></el-icon> 修改密码</span>
                         </el-dropdown-item>
@@ -120,6 +123,7 @@
                 </template>
             </el-dropdown>
         </div>
+        <EnterpriseSystemSwitcher ref="enterpriseSystemSwitcher" />
         <!-- 遮罩层 -->
         <div v-show="DiyChatShow" @click="SwitchDiyChatShow" class="chat_overlay"></div>
         <div class="diy-chat" v-show="DiyChatShow">
@@ -132,6 +136,7 @@
 
 <script>
 import FrameworkStatusWidgets from '@/components/FrameworkStatusWidgets.vue';
+import EnterpriseSystemSwitcher from './EnterpriseSystemSwitcher.vue';
 import Breadcrumb from "@/components/Breadcrumb";
 import Hamburger from "@/components/Hamburger";
 import LangSelect from "@/components/LangSelect";
@@ -158,6 +163,7 @@ export default {
     },
     emits: ['select-navigation-root'],
     components: {
+        EnterpriseSystemSwitcher,
         FrameworkStatusWidgets,
         TopNavigation,
         Breadcrumb,

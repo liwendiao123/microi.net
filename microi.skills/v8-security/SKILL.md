@@ -1,17 +1,17 @@
 ---
 name: v8-security
-description: Microi V8 安全指南。用于审查 DiyToken 与权限、可逆业务秘密、Passkey/TOTP/人脸步进验证、接口引擎安全、密钥管理、SQL 注入、匿名端点、文件上传和租户隔离。
+description: Microi 登录配置与 V8 安全指南。用于 AI/MCP 配置账号密码、短信、Passkey、Authenticator、Microi/Gitee/微信/企业微信/GitHub 登录，审查 DiyToken、步进验证、业务秘密、接口权限、SQL、文件与租户隔离；企业 OIDC/SAML2/CAS 转 microi-sso。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
 
 # Microi V8 安全最佳实践
 
-影视桥、平台管理资格与受控文件流必须读取[网页影视可信协议](references/progressive-01-2-权限校验.md#网页影视可信协议)，当前项目的SaaS单一配置事实源以用户AGENTS为准。
+影视桥、受管导演模型目录、平台管理资格与受控文件流必须读取[网页影视可信协议](references/progressive-01-2-权限校验.md#网页影视可信协议)，当前项目的SaaS单一配置事实源以用户AGENTS为准。模型目录为配套候选时须明确发行与运行验收边界。
 
 支付接入先读[原生支付与业务事务边界](references/payment-gateway.md)：9.0.2专用原始协议、元数据MCP与秘密入口分离，不向V8传商户材料。
 
-你正在开发 Microi 吾码平台的 V8 引擎代码，必须遵守以下安全规范。
+配置任何登录方式先读[统一登录配置](references/login-configuration.md)，用 `microi_get_login_configuration` 盘点；V8 继续遵守以下安全规范。
 
 登录与安全开关只能读取已启用且未删除的 `sys_config`；开关写入后须回读匿名能力和实际登录界面，避免历史停用/软删除行造成数据库与运行状态不一致。
 
@@ -51,6 +51,9 @@ Preview 和确认均重验当前客户端、回调及 Scope；账号变化通过
 匹配成管理员、伪造绑定或自动注册高权限账号。本地前端可指向公网 API 联调，
 本地后端生成的 `localhost` 回调不能替代登记的公网域名。其它租户只接收能力和空配置模板，
 不能发布源租户 AppID/AppSecret 或用户绑定。自动化协议测试通过与真实微信扫码成功应分开报告。
+
+企业微信固定 Provider `WeCom` 必须读取[企业微信 OAuth](references/wecom-oauth.md)。
+CorpId/AgentId 在 `sys_config`，仅 `Login.WeCom.ClientSecret` 走密钥 MCP；不能与 `WeChat` 混用。
 
 官方升级资源属于独立控制面。`get-microi-upgrade-resource` 可以匿名读取固定白名单，但 `Publish/PublishBatch` 必须调用仅绑定该 Managed ApiEngineKey 的 `V8.Method.AuthorizeOfficialResourcePublish()`：固定 `iTdos` 官方租户、拒绝访问密钥会话，并从主库复核当前用户、状态和平台管理员角色。禁止只相信 `V8.CurrentUser.Level`，也禁止把这个可信原子复用于普通接口、租户 Hook 或表单事件；资源校验、SHA 乐观锁、事务行锁、写入及回读仍由 Managed V8 编排。
 
