@@ -24,6 +24,7 @@ namespace Microi.Cache
         Task<RedisManagerKeyPage> GetKeysAsync(string tenantOsClient, RedisManagerKeyListRequest request);
         Task<RedisManagerKeyDetail> GetKeyAsync(string tenantOsClient, RedisManagerKeyRequest request);
         Task<long> DeleteKeysAsync(string tenantOsClient, RedisManagerDeleteRequest request);
+        Task<RedisManagerCompareDeleteResult> CompareDeleteStringAsync(string tenantOsClient, RedisManagerDeleteRequest request);
         Task ReplaceValueAsync(string tenantOsClient, RedisManagerReplaceRequest request);
         Task RenameKeyAsync(string tenantOsClient, RedisManagerRenameRequest request);
         Task SetTtlAsync(string tenantOsClient, RedisManagerTtlRequest request);
@@ -115,6 +116,14 @@ namespace Microi.Cache
                                 request.ToObject<RedisManagerDeleteRequest>() ?? new RedisManagerDeleteRequest())
                             .ConfigureAwait(false)
                     };
+                case "comparedeletestring":
+                    // 严格检查JSON类型，不能把null、数字或对象转成字符串后误当原持有者。
+                    var expectedFields = request.Properties().Where(property =>
+                        property.Name.Equals("ExpectedValue", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (expectedFields.Length != 1 || expectedFields[0].Value.Type != JTokenType.String)
+                        throw new ArgumentException("CompareDeleteString 必须提供字符串 ExpectedValue。");
+                    return await CompareDeleteStringAsync(tenantOsClient,
+                        request.ToObject<RedisManagerDeleteRequest>() ?? new RedisManagerDeleteRequest()).ConfigureAwait(false);
                 case "replacevalue":
                     await ReplaceValueAsync(
                             tenantOsClient,
@@ -535,6 +544,8 @@ namespace Microi.Cache
 
         public async Task<long> DeleteKeysAsync(string tenantOsClient, RedisManagerDeleteRequest request)
         {
+            if (request?.ExpectedValue != null)
+                throw new ArgumentException("带 ExpectedValue 的删除必须使用 CompareDeleteString，不能降级普通删除。");
             if (request?.Keys == null || request.Keys.Count == 0) throw new ArgumentException("请选择要删除的 Redis Key。");
             if (request.Keys.Count > 500) throw new ArgumentException("单次最多删除 500 个 Redis Key。");
             var scope = RedisTenantScope.Current(tenantOsClient);
@@ -546,6 +557,55 @@ namespace Microi.Cache
             var resolved = await ResolveConnectionAsync(tenantOsClient, request).ConfigureAwait(false);
             var database = resolved.Multiplexer.GetDatabase(resolved.Database);
             return await database.KeyDeleteAsync(keys.Select(key => (RedisKey)key).ToArray()).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 复用受控连接与租户边界，只在原值仍一致时原子删除一个String Key。
+        /// 普通V8不能把Get与Remove拼成该语义，因此仅在可信缓存插件提供固定协议原子。
+        /// </summary>
+        public async Task<RedisManagerCompareDeleteResult> CompareDeleteStringAsync(string tenantOsClient, RedisManagerDeleteRequest request)
+        {
+            if (request?.Keys == null || request.Keys.Count != 1)
+                throw new ArgumentException("CompareDeleteString 只允许一个精确 Redis Key。");
+            EnsureKey(request.Keys[0]);
+            RedisTenantScope.Current(tenantOsClient).RequireKey(request.Keys[0]);
+            ValidateComparisonValue(request.ExpectedValue);
+            var resolved = await ResolveConnectionAsync(tenantOsClient, request).ConfigureAwait(false);
+            return await CompareDeleteStringOnDatabaseAsync(
+                resolved.Multiplexer.GetDatabase(resolved.Database), request.Keys[0], request.ExpectedValue).ConfigureAwait(false);
+        }
+
+        // 脚本为固定常量，Key与原值仅通过Redis参数传递，不接受任意Lua/命令、连接或路径。
+        // TYPE/GET/DEL在同一原子内，避免旧owner读完后误删新owner；不匹配不触碰值或TTL。
+        private const string CompareDeleteStringScript =
+            "local t=redis.call('TYPE',KEYS[1]).ok; " +
+            "if t=='none' then return 0 end; if t~='string' then return -2 end; " +
+            "if redis.call('GET',KEYS[1])~=ARGV[1] then return -1 end; " +
+            "return redis.call('DEL',KEYS[1]);";
+
+        internal static async Task<RedisManagerCompareDeleteResult> CompareDeleteStringOnDatabaseAsync(
+            IDatabase database, string key, string expectedValue)
+        {
+            EnsureKey(key);
+            ValidateComparisonValue(expectedValue);
+            if (database == null) throw new ArgumentNullException(nameof(database));
+            var result = (long)await database.ScriptEvaluateAsync(CompareDeleteStringScript,
+                new RedisKey[] { key }, new RedisValue[] { expectedValue }).ConfigureAwait(false);
+            return new RedisManagerCompareDeleteResult
+            {
+                Key = key,
+                Deleted = result == 1 ? 1 : 0,
+                Outcome = result == 1 ? "Deleted" : result == 0 ? "Missing"
+                    : result == -1 ? "ValueMismatch" : result == -2 ? "NotString"
+                    : throw new InvalidOperationException("Redis 比较删除返回了未知结果，请回读原 Key，勿重试普通删除。")
+            };
+        }
+
+        private static void ValidateComparisonValue(string value)
+        {
+            if (value == null) throw new ArgumentException("CompareDeleteString 必须提供字符串 ExpectedValue。");
+            if (Encoding.UTF8.GetByteCount(value) > 5 * 1024 * 1024)
+                throw new ArgumentException("ExpectedValue 不能超过5MiB。");
         }
 
         public async Task ReplaceValueAsync(string tenantOsClient, RedisManagerReplaceRequest request)

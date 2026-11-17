@@ -48,6 +48,17 @@ namespace Microi.Cache
     public class RedisManagerDeleteRequest : RedisManagerContextRequest
     {
         public List<string> Keys { get; set; } = new List<string>();
+        /// <summary>仅供独立 CompareDeleteString 动作使用；普通删除不得忽略此保护条件。</summary>
+        public string ExpectedValue { get; set; }
+    }
+
+    /// <summary>不回传实际值或比较值；Deleted=0 表示原 Key 未被本次动作删除。</summary>
+    public class RedisManagerCompareDeleteResult
+    {
+        public string Protocol { get; set; } = "RedisCompareDeleteString/1";
+        public string Key { get; set; }
+        public long Deleted { get; set; }
+        public string Outcome { get; set; }
     }
 
     public class RedisManagerReplaceRequest : RedisManagerContextRequest

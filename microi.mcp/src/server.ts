@@ -4859,19 +4859,23 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
 
   server.tool(
     'microi_redis_delete_keys',
-    `Delete up to 500 Redis keys for OsClient "${osClient}". This is irreversible and requires confirmExecution="DELETE".`,
+    `Delete up to 500 Redis keys for OsClient "${osClient}". Requires confirmExecution="DELETE". Optional expectedValue enables atomic compare-delete for exactly ONE String key; a changed owner, missing key or other data type is preserved. Requires a compatible backend; never downgrade to ordinary delete. The value is not echoed in dry-run or results. No arbitrary Redis commands or Lua are accepted.`,
     {
       keys: z.array(z.string()).min(1).max(500).describe('Exact Redis keys to delete.'),
+      expectedValue: z.string().max(5 * 1024 * 1024).optional().describe('Optional exact String value/owner to compare atomically. Requires exactly one key, including no duplicates. Empty string is valid. Omit for legacy unconditional deletion.'),
       database: z.number().int().min(0).max(1023).optional().describe('Redis database index. Omit to use the connection configured database. Child tenants cannot select another database.'),
       connectionId: z.string().optional().describe('Optional saved connection Id. Omit for current tenant Redis.'),
       confirmExecution: z.string().optional().describe('Required. Pass DELETE after reviewing the key list.'),
     },
-    async ({ keys, database, connectionId, confirmExecution }) => {
+    async ({ keys, expectedValue, database, connectionId, confirmExecution }) => {
+      if (expectedValue !== undefined && keys.length !== 1) {
+        return { content: [{ type: 'text', text: 'Error: expectedValue requires exactly one Redis key.' }], isError: true };
+      }
       if (confirmExecution !== 'DELETE') {
-        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action: 'delete', database: database ?? 'configured', connectionId: connectionId || null, keys }, null, 2) }] };
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, action: expectedValue === undefined ? 'delete' : 'compareDeleteString', database: database ?? 'configured', connectionId: connectionId || null, keys, ...(expectedValue === undefined ? {} : { ComparisonValueSupplied: true }) }, null, 2) }] };
       }
       try {
-        const result = await client.deleteRedisKeys(keys, database, connectionId);
+        const result = await client.deleteRedisKeys(keys, database, connectionId, expectedValue);
         if (result.Code !== 1) return { content: [{ type: 'text', text: `Error: ${result.Msg}` }], isError: true };
         return { content: [{ type: 'text', text: JSON.stringify(result.Data || { ok: true }, null, 2) }] };
       } catch (e: unknown) {

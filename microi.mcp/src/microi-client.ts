@@ -4287,14 +4287,25 @@ export class MicroiClient {
     });
   }
 
-  async deleteRedisKeys(keys: string[], database?: number, connectionId?: string): Promise<ApiResponse> {
-    return this.post(API.REDIS_DELETE_KEYS, {
-      Action: 'DeleteKeys',
+  async deleteRedisKeys(keys: string[], database?: number, connectionId?: string, expectedValue?: string): Promise<ApiResponse> {
+    const protectedDelete = expectedValue !== undefined;
+    if (protectedDelete && (typeof expectedValue !== 'string' || keys.length !== 1)) {
+      throw new Error('expectedValue requires exactly one Redis key and a string comparison value.');
+    }
+    // 独立动作使旧Managed/后端明确拒绝，不把未知保护字段交给旧DeleteKeys而静默无条件删除。
+    // 禁止回退旧HTTP删除地址，因为旧路由会强制把Action改写为DeleteKeys。
+    const result = await this.post(API.REDIS_DELETE_KEYS, {
+      Action: protectedDelete ? 'CompareDeleteString' : 'DeleteKeys',
       Mode: connectionId ? 'saved' : 'tenant',
       ConnectionId: connectionId || '',
       ...(database === undefined ? {} : { Database: database }),
       Keys: keys,
-    });
+      ...(protectedDelete ? { ExpectedValue: expectedValue } : {}),
+    }, protectedDelete ? { allowNativeFallback: false } : undefined);
+    if (protectedDelete && result.Code === 1 && (result.Data as { Protocol?: unknown } | undefined)?.Protocol !== 'RedisCompareDeleteString/1') {
+      throw new Error('Server did not confirm atomic compare-delete support. Do not retry as an unconditional delete.');
+    }
+    return result;
   }
 
   async replaceRedisValue(key: string, dataType: string, value: string, database?: number, ttlSeconds?: number, connectionId?: string): Promise<ApiResponse> {
