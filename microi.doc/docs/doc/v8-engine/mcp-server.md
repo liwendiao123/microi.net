@@ -29,8 +29,10 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 | 文件迁移 | `microi_import_external_attachment`、`microi_upload_file_base64` | 从 URL、本机/UNC 或 Base64 写入 HDFS |
 | Redis / MongoDB 日志 | `microi_redis_*`、`microi_query_mongodb_logs`、`microi_write_mongodb_log` | 诊断和显式确认后的维护 |
 | AI、翻译、OCR | `microi_chat`、`microi_translate*`、`microi_ocr_recognize` | 调用当前租户可信配置的服务 |
+| 本地媒体与导演配置 | `microi_manage_saas_local_media`、`microi_manage_saas_videoflow` | 当前主租户管理员按Revision维护独立媒体队列和受管导演目录 |
 | 数据库备份 | `microi_list_database_backup_tenants`、`microi_run_database_backup` | 提交带幂等键的持久化备份任务 |
 | 访问密钥 | `microi_list_my_access_keys`、`microi_create_my_access_key`、`microi_revoke_my_access_key` | 管理当前用户自己的限期访问密钥 |
+| 登录配置盘点 | `microi_get_login_configuration` | 只读查询账号密码/短信、Passkey、TOTP、五种固定外部 Provider、SSO、严格人脸与访问密钥的配置责任，核对固定回调及 Secret 元信息 |
 | E2E | `microi_get_playwright_context`、`microi_plan_playwright_e2e` | 生成租户绑定的测试上下文和计划 |
 
 企业统一用户、组织、岗位和应用角色复用 `microi_run_engine`，
@@ -38,6 +40,12 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 发现并回读，个人可切换系统由 `platform-enterprise-session` 的 `Systems` 查询。
 先核对主租户及运行分区，接入与授权仍由可信后端检查；不直接写协议表、不授予子租户跨库能力。
 完整参数、接入流程及真实十库验收边界见 [SaaS企业统一目录](../system-engine/saas-engine.md#ai-mcp-管理与验收)。
+
+配置登录时先使用只读盘点；公开设置、兼容私密参数和 Secret 分别复用现有管理员数据、
+接口引擎与专用 Secret 工具。用户已提供参数并授权时，AI 可以完成系统内保存、启用和回读。
+供应商后台登记、本人设备验证/外部账号绑定及真实登录分别验收，
+不能把 `Configured=true` 当作实际授权通过。完整步骤与可复制提示词见
+[登录与身份验证](../more/identity-verification.md#ai-login-setup)。
 
 审批工作流包需包含 `FlowDesign/Nodes/Lines`。MCP 保存前检查人工节点的人员策略、
 节点类型、坐标重叠与拓扑可达性，并回读当前租户的用户、角色、部门和岗位 Id；
