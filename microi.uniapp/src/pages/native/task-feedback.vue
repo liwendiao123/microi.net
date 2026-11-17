@@ -1,8 +1,8 @@
 <template>
   <mci-page-shell class="feedback-page" :style="mciTokenStyle" title="完成服务" :subtitle="taskNo" @back="goBack">
-    <template #right><view class="draft-action" hover-class="draft-action--pressed" @tap="savePageProgress"><text>{{ isPaymentTask ? (savingPayment ? '保存中…' : '临时保存') : '存草稿' }}</text></view></template>
+    <template #right><view v-if="!isPaymentTask" class="draft-action" hover-class="draft-action--pressed" @tap="savePageProgress"><text>存草稿</text></view></template>
     <mci-skeleton v-if="loading" type="form" :rows="7" />
-    <scroll-view v-else class="feedback-scroll" scroll-y>
+    <scroll-view v-else class="feedback-scroll" :class="{'feedback-scroll--payment':isPaymentTask}" scroll-y>
       <view v-if="!isPaymentTask&&draftRestored" class="draft-tip"><view><text>{{ draftNotice }}</text><text>{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃</text></view></view>
       <view v-if="isPaymentTask" class="payment-progress-note">
         <text>{{ paymentError || (paymentReady&&!paymentEditable ? '任务已流转，当前收款内容只读' : paymentSavedAt ? `已临时保存至服务器 · ${paymentSavedAt}` : '临时保存至服务器后可下次继续填写，任务尚未完成') }}</text>
@@ -66,7 +66,11 @@
       <view class="quality-note"><view></view><text>{{ requiresDeviceTasks ? '提交前系统会再次检查所有设备任务。' : '' }}提交成功后进入商家验收，失败时当前内容会自动保留为草稿。</text></view>
       <view class="safe-space"></view>
     </scroll-view>
-    <view class="bottom-bar"><view class="bottom-button bottom-button--plain" hover-class="bottom-button--pressed" @tap="openFullForm"><text>完整信息</text></view><view class="bottom-button bottom-button--primary" :class="{disabled:submitting||loading||savingPayment||(isPaymentTask&&(!paymentReady||!paymentEditable||!!paymentError))}" hover-class="bottom-button--pressed" @tap="submit"><text>{{ submitting?'正在提交':'完成并提交' }}</text></view></view>
+    <view class="bottom-bar" :class="{'bottom-bar--payment':isPaymentTask}">
+      <view class="bottom-button bottom-button--plain" hover-class="bottom-button--pressed" @tap="openFullForm"><text>完整信息</text></view>
+      <view v-if="isPaymentTask" class="bottom-button bottom-button--save" :class="{disabled:submitting||loading||savingPayment||!paymentReady||!paymentEditable||!!paymentError}" hover-class="bottom-button--pressed" @tap="savePaymentProgress"><text>{{ savingPayment?'保存中…':'临时保存' }}</text></view>
+      <view class="bottom-button bottom-button--primary" :class="{disabled:submitting||loading||savingPayment||(isPaymentTask&&(!paymentReady||!paymentEditable||!!paymentError))}" hover-class="bottom-button--pressed" @tap="submit"><text>{{ submitting?'正在提交':'完成并提交' }}</text></view>
+    </view>
   </mci-page-shell>
 </template>
 
@@ -347,6 +351,11 @@ export default {
 </script>
 
 <style scoped>
+/* 收款页增加暂存操作后保持单行，并为固定底栏预留同等高度，避免窄屏末尾内容被遮挡。 */
+.bottom-bar.bottom-bar--payment{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr)}
+.bottom-bar--payment .bottom-button{display:flex;align-items:center;justify-content:center;min-width:0;height:44px;padding:0 8rpx;box-sizing:border-box;font-size:24rpx;line-height:1;white-space:nowrap}
+.bottom-button--save{border:1px solid var(--mci-border-strong,#c7dfe8);color:var(--mci-text-link,#087da8);background:var(--mci-bg-muted,#eaf5f8)}
+.feedback-scroll.feedback-scroll--payment{height:calc(100vh - var(--mci-safe-top) - 92rpx - 44px - 30rpx - var(--mci-safe-bottom))}
 .payment-progress-note{padding:20rpx 24rpx;background:var(--mci-bg-elevated,#f3f8fa);color:var(--mci-text-secondary,#607983);font-size:22rpx;line-height:1.7}.payment-progress-actions{display:flex;flex-wrap:wrap;gap:24rpx;margin-top:10rpx}.payment-progress-actions text{color:var(--mci-text-link,#087da8);padding:8rpx 0}.payment-history-row{padding:20rpx 0;border-bottom:1px solid var(--mci-border,#edf2f4)}.payment-history-row text{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:23rpx;line-height:1.7;color:var(--mci-text-primary,#294b57)}.payment-history-row text:first-child{font-size:20rpx;color:var(--mci-text-secondary,#70858d);margin-bottom:8rpx}
 .payment-date-row{padding:16rpx 0;border-bottom:1px solid var(--mci-border,#edf2f4)}.payment-date-label{margin-bottom:12rpx;color:var(--mci-text-primary,#294b57);font-size:24rpx;font-weight:600}.payment-process-label{display:block;padding-top:22rpx;color:var(--mci-color-danger,#e8294a);font-size:30rpx;font-weight:700}
 .follow-type-row{padding:20rpx 0}.follow-type-label{display:block;margin-bottom:14rpx;color:#607983;font-size:23rpx}.follow-type-empty{color:#8a9ba2;font-size:22rpx}.follow-type-error{padding:0 0 18rpx;color:#b66a25;font-size:21rpx;line-height:1.5}

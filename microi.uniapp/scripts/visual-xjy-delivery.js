@@ -1077,17 +1077,17 @@ const targets = [
   },
   {
     name: 'task-feedback', route: '/#/pages/native/task-feedback?taskId=task-001&taskNo=SH202607160018&customer=滨江区实验学校&taskType=保养', selector: '.feedback-page',
-    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
+    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section', '.bottom-button--save']
   },
   {
     name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-radio', selectorAfterClick: '.feedback-page',
     required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.bottom-bar'], expectedText: ['回访信息', '电话'],
-    forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
+    forbiddenSelectors: ['.device-tasks-section', '.amount-row', '.bottom-button--save'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
   },
   {
     name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.amount-row', '.payment-dates .mci-service-date', '.payment-process-label', '.bottom-bar'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
-    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
+    required: ['.summary-band', '.amount-row', '.payment-dates .mci-service-date', '.payment-process-label', '.bottom-bar--payment .bottom-button--save'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
+    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section', '.draft-action'], forbiddenText: ['设备任务', '回访信息']
   },
   {
     name: 'mall', route: '/#/pages/mall/index', selector: '.mall-container',
@@ -2833,7 +2833,12 @@ async function testPaymentTaskDraft(cdp, viewport) {
   const original = (await cdp.send('Runtime.evaluate', { expression: `(${input}).value`, returnByValue: true })).result.value;
   const text = `本次已拜访客户，等待下次收款 ${viewport.name}`;
   await cdp.send('Runtime.evaluate', { expression: `(() => { const input = ${input}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()` });
-  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .draft-action').click()` });
+  const actionLayout = (await cdp.send('Runtime.evaluate', { expression: `(() => {
+    const buttons = [...document.querySelectorAll('.feedback-page .bottom-bar > .bottom-button')];
+    return buttons.map(node => {const rect=node.getBoundingClientRect();return {text:node.innerText,x:rect.x,y:rect.y,width:rect.width,height:rect.height,overflow:node.scrollWidth>node.clientWidth+1}});
+  })()`, returnByValue:true })).result.value;
+  if (actionLayout.length!==3 || actionLayout.some(button=>button.overflow||button.height<44||Math.abs(button.y-actionLayout[0].y)>1) || actionLayout[1].text!=='临时保存') fail(`收款底部三个操作未完整同行展示：${JSON.stringify(actionLayout)}`);
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .bottom-button--save').click()` });
   await waitForExpression(cdp, `document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存至服务器') && !document.querySelector('.payment-unsaved')`);
   const screenshot = async state => {
     const file = path.join(outputRoot, `task-draft-${state}-${viewport.name}.png`);
@@ -2855,7 +2860,7 @@ async function testPaymentTaskDraft(cdp, viewport) {
   await cdp.send('Page.reload');
   await waitForSelector(cdp, '.feedback-page .amount-row');
   await waitForExpression(cdp, `window.__paymentDraftReload !== true && (${input})?.value === ${JSON.stringify(text)}`);
-  return { source: 'local isolated API fixture', savedToServer: true, restoredAfterReload: true, discardedUnsavedChanges: true, retainedAfterLocalCacheClear: true, savedScreenshot, restoredScreenshot };
+  return { source: 'local isolated API fixture', actionLayout, savedToServer: true, restoredAfterReload: true, discardedUnsavedChanges: true, retainedAfterLocalCacheClear: true, savedScreenshot, restoredScreenshot };
 }
 
 async function main() {
