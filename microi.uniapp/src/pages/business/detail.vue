@@ -192,6 +192,13 @@
 								</view>
 								<text>{{ deviceActionKey === 'product' ? '正在打开...' : '预览商品详情' }}</text>
 							</view>
+							<view role="button" class="device-section-action device-section-action--order"
+								:class="{ 'device-section-action--loading': deviceActionKey === 'order' }"
+								:aria-disabled="Boolean(deviceActionKey)" hover-class="device-section-action--pressed"
+								@tap.stop="openDeviceOrder">
+								<view class="device-section-action__icon device-section-action__icon--order" aria-hidden="true"></view>
+								<text>{{ deviceActionKey === 'order' ? '正在打开...' : '查看订单详情' }}</text>
+							</view>
 							<view v-if="canGenerateDeviceQrCodeAction" role="button"
 								class="device-section-action device-section-action--qrcode"
 								:class="{ 'device-section-action--loading': deviceActionKey === 'qrcode' }"
@@ -2671,6 +2678,30 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					if (this.deviceActionKey === 'product') this.deviceActionKey = ''
 				}
 			},
+			async openDeviceOrder() {
+				if (this.deviceActionKey) return
+				const orderId = String(this.detail.DingdanID || '').trim()
+				if (!orderId) {
+					uni.showToast({ title: '当前设备未关联订单', icon: 'none' })
+					return
+				}
+				this.deviceActionKey = 'order'
+				try {
+					// 设备仅保存订单编号；打开只读详情前先解析当前账号可访问的订单菜单。
+					const orderModule = getBusinessModule('orders') || {}
+					const menu = await findMenu(orderModule.menuAliases || ['合同订单'], orderModule.table || 'Diy_Dingdan')
+					if (!menu || !menu.Id) throw new Error('当前账号没有订单查看权限')
+					await new Promise((resolve, reject) => uni.navigateTo({
+						url: `/pages/business/detail?key=orders&id=${encodeURIComponent(orderId)}&menuId=${encodeURIComponent(menu.Id)}`,
+						success: resolve,
+						fail: () => reject(new Error('订单详情页面打开失败，请重试'))
+					}))
+				} catch (error) {
+					uni.showToast({ title: error.message || '订单详情打开失败', icon: 'none', duration: 2600 })
+				} finally {
+					if (this.deviceActionKey === 'order') this.deviceActionKey = ''
+				}
+			},
 			async generateDeviceQrCode() {
 				if (this.deviceActionKey) return
 				if (!this.canGenerateDeviceQrCodeAction) {
@@ -3727,6 +3758,13 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		box-shadow: none;
 	}
 
+	.device-section-action--order {
+		border: 1rpx solid var(--mci-border, #dce7eb);
+		background: var(--mci-bg-muted, #f4f8fa);
+		color: var(--mci-color-primary, #0b86d4);
+		box-shadow: none;
+	}
+
 	.device-section-action--qrcode {
 		border: 1rpx solid #f0d4cc;
 		background: #fff6f2;
@@ -3750,6 +3788,25 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		border: 2rpx solid currentColor;
 		border-radius: 4rpx;
 	}
+
+	.device-section-action__icon--order {
+		border: 2rpx solid currentColor;
+		border-radius: 4rpx;
+	}
+
+	.device-section-action__icon--order::before,
+	.device-section-action__icon--order::after {
+		position: absolute;
+		left: 5rpx;
+		width: 12rpx;
+		height: 3rpx;
+		border-radius: 2rpx;
+		background: currentColor;
+		content: '';
+	}
+
+	.device-section-action__icon--order::before { top: 8rpx; }
+	.device-section-action__icon--order::after { top: 15rpx; }
 
 	.device-section-action__icon--product::before {
 		position: absolute;
