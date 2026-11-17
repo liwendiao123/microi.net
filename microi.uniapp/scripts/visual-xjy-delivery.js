@@ -1081,7 +1081,7 @@ const targets = [
   },
   {
     name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-radio', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.bottom-bar'], expectedText: ['回访信息', '电话'],
+    required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.next-followup-value', '.bottom-bar'], expectedText: ['回访信息', '电话', '2027-11-30 23:59:00', 'SH-NEXT'],
     forbiddenSelectors: ['.device-tasks-section', '.amount-row', '.bottom-button--save'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
   },
   {
@@ -1437,6 +1437,9 @@ function buildMockResponse(request) {
     }
     return {Code:1,Data:{Version:`payment-${fixture.revision}`,CanEdit:true,Values:fixture.values,History:fixture.history.slice(0,5),SavedAt:fixture.history[0]?.SavedAt||''}};
   }
+  if (apiEngineKey === 'shouhoudd_next_return_visit') return { Code: 1, Data: {
+    Mode: 'auto', NextTime: '2027-11-30 23:59:00', NextTaskId: 'task-visit-next', NextTaskNo: 'SH-NEXT', Reason: '', PlanToken: 'visual-next-plan'
+  } };
   if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
     { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
   ] };
@@ -2839,7 +2842,7 @@ async function testPaymentTaskDraft(cdp, viewport) {
   })()`, returnByValue:true })).result.value;
   if (actionLayout.length!==3 || actionLayout.some(button=>button.overflow||button.height<44||Math.abs(button.y-actionLayout[0].y)>1) || actionLayout[1].text!=='临时保存') fail(`收款底部三个操作未完整同行展示：${JSON.stringify(actionLayout)}`);
   await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .bottom-button--save').click()` });
-  await waitForExpression(cdp, `document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存至服务器') && !document.querySelector('.payment-unsaved')`);
+  await waitForExpression(cdp, `document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存') && !document.querySelector('.payment-unsaved')`);
   const screenshot = async state => {
     const file = path.join(outputRoot, `task-draft-${state}-${viewport.name}.png`);
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -2849,11 +2852,11 @@ async function testPaymentTaskDraft(cdp, viewport) {
   const savedScreenshot = await screenshot('saved');
   await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
   await cdp.send('Page.reload');
-  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存至服务器') && (${input})?.value === ${JSON.stringify(text)}`);
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存') && (${input})?.value === ${JSON.stringify(text)}`);
   const restoredScreenshot = await screenshot('restored');
   await cdp.send('Runtime.evaluate', { expression: `(() => {const input=${input};input.value='未保存的本次修改';input.dispatchEvent(new Event('input',{bubbles:true}));})()` });
   await waitForExpression(cdp, `Boolean(document.querySelector('.payment-unsaved'))`);
-  await cdp.send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.payment-progress-actions text,.payment-progress-actions uni-text')].find(node=>node.innerText==='放弃本次修改').click()` });
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.payment-progress-discard').click()` });
   await waitForExpression(cdp, `!document.querySelector('.payment-unsaved') && (${input})?.value === ${JSON.stringify(text)}`);
   await cdp.send('Runtime.evaluate', { expression: `Object.keys(localStorage).filter(key=>key.startsWith('microi_uniapp_cache_v3:page:task-draft:')).forEach(key=>localStorage.removeItem(key))` });
   await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });

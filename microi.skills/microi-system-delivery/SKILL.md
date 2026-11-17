@@ -45,6 +45,7 @@ description: 已初始化吾码工作区的默认 AI 开发总控入口，用户
 | 前端微服务、个人中心、菜单应用、定制组件或复杂弹窗 | [微服务](../microi-microservice/SKILL.md)、[宿主前端](../microi-client-frontend/SKILL.md)，结合上方两份 UI Skill 核对宿主主题色、明暗、密度和样式隔离 |
 | 移动端页面（UniApp、移动 H5、App、微信小程序） | [UniApp 前端](../microi-uniapp-frontend/SKILL.md)、[移动端质量](../microi-mobile-app-quality/SKILL.md)，结合上方两份 UI Skill 核对导航、触控、动效和目标端验收 |
 | MCP 连接入口、角色 AI 开发授权 | `microi-codex`、`v8-security`；服务端逐请求复核范围与操作开关，普通表单路由不能作为绕过通道 |
+| 配置登录方式、OAuth、企业微信、Passkey 或 Authenticator | `v8-security` 与其 `references/login-configuration.md`；先用 `microi_get_login_configuration` 盘点，复用原配置/密钥工具，区分系统配置、供应商后台、本人绑定与真实登录 |
 | 业务统计、老板经营、领导管理看板及明细报表 | `page-engine`、`report-engine`、`datasource-engine` |
 | 真实业务、截图、账号和跨端验收 | `playwright-e2e`；有独立前端时再读相应前端 Skill |
 

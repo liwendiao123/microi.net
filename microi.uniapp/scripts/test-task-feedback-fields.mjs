@@ -14,8 +14,12 @@ function fixture({ type = '回访', followType = '', expectedPaymentDate = '', i
   const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
   const component = vm.runInNewContext(`${script}\ncomponent`, {
     themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {}, paymentValues, paymentForm, paymentRequestId, getUser:()=>({Id:'owner'}), invalidateTask(){},
-    post: async (url, params) => { if(url==='/apiengine/shouhoudd_payment_save')return {Code:1,Data:{Version:'payment-version',CanEdit:true,History:[],Values:{ShouhouFY:'128',Jieguo:'已处理',YujiSKSJ:expectedPaymentDate,KaipiaoSJ:invoiceDate.slice(0,10),ShoukuanDZSJ:paymentReceivedDate.slice(0,10),JieguoTP:'[]',ShipinSC:'[]'}}}
-      calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
+    post: async (url, params) => {
+      if(url==='/apiengine/shouhoudd_payment_save')return {Code:1,Data:{Version:'payment-version',CanEdit:true,History:[],Values:{ShouhouFY:'128',Jieguo:'已处理',YujiSKSJ:expectedPaymentDate,KaipiaoSJ:invoiceDate.slice(0,10),ShoukuanDZSJ:paymentReceivedDate.slice(0,10),JieguoTP:'[]',ShipinSC:'[]'}}}
+      calls.posted.push({ url, params })
+      if(url==='/apiengine/shouhoudd_next_return_visit')return { Code: 1, Data: { Mode: 'manual', PlanToken: 'manual', Reason: '非周期回访' } }
+      return responses?.shift() || { Code: 1, Data: options }
+    },
     loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, YujiSKSJ: expectedPaymentDate, KaipiaoSJ: invoiceDate, ShoukuanDZSJ: paymentReceivedDate, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
     loadTaskDevices: async () => { calls.devices++; return deviceRows },
     readTaskDraft: () => draft&&({...draft,paymentOwner:'owner:',paymentVersion:'payment-version'}),

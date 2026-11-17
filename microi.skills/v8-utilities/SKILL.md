@@ -54,6 +54,9 @@ var id = V8.Method.NewUlid();
 var now = DateNow('yyyy-MM-dd HH:mm:ss');
 var timestamp = V8.Method.GetTimestamp();
 
+// 配额与防刷使用可信代理中间件归一化的连接 IP；无地址时失败关闭。
+var clientAddress = V8.Method.GetTrustedClientIP();
+
 // 后端 Base64
 var encoded = V8.Base64.StringToBase64('吾码');
 var decoded = V8.Base64.Base64ToString(encoded);
