@@ -1,7 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import { sanitizeAuditContent } from './audit-sanitizer.js';
 import { validateFieldQuality } from './form-generation-quality.js';
-import { fieldDescriptionModeValue, tableAlignValue, validateFormNavigationVisibility } from './form-presentation.js';
+import { fieldDescriptionModeValue, tableAlignValue, normalizeFormNavigationVisibility, mergeFormNavigationVisibility } from './form-presentation.js';
 import { normalizeTableV8Event } from './table-v8-events.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
@@ -3642,10 +3642,32 @@ export class MicroiClient {
 
   async updateTable(patch: Record<string, unknown>): Promise<ApiResponse> {
     fieldDescriptionModeValue(patch);
-    validateFormNavigationVisibility(patch);
+    const visibility = normalizeFormNavigationVisibility(patch.FormNavigationVisibility);
+    const payload = { ...patch };
+    delete payload.FormNavigationVisibility;
+    if (visibility && Object.keys(visibility).length) {
+      if (!patch.Id && !patch.Name) throw new Error('设置分组导航开关需要表 Id 或表名');
+      const where = [];
+      if (patch.Id) where.push(['Id', '=', patch.Id]);
+      if (patch.Name) where.push(['Name', '=', patch.Name]);
+      // 系统表读取沿用 MCP 当前租户及后台权限；读失败或目标不唯一时不执行写入。
+      const current = await this.getTableData('diy_table', {
+        _Where: where, _SelectFields: ['Id', 'Name', 'FormPresentation'], _PageSize: 2,
+      });
+      if (current.Code !== 1) return current;
+      if (!Array.isArray(current.Data) || current.Data.length !== 1 || !current.Data[0].Id
+        || (current.DataCount != null && current.DataCount !== 1)) return { Code: 0, Msg: '表单配置不存在或目标不唯一，未修改导航开关' };
+      if ((patch.Id && String(current.Data[0].Id).toLowerCase() !== String(patch.Id).toLowerCase())
+        || (patch.Name && String(current.Data[0].Name).toLowerCase() !== String(patch.Name).toLowerCase())) {
+        return { Code: 0, Msg: '回读的表单与指定目标不一致，未修改导航开关' };
+      }
+      payload.Id = current.Data[0].Id;
+      payload.FormPresentation = mergeFormNavigationVisibility(
+        Object.hasOwn(payload, 'FormPresentation') ? payload.FormPresentation : current.Data[0].FormPresentation, visibility);
+    }
     return this.post(API.UPDATE_TABLE, {
       OsClient: this.config.osClient,
-      ...patch,
+      ...payload,
     });
   }
 

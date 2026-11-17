@@ -211,6 +211,26 @@
                                         height: 100%;
                                     "
                                 >
+                                    <section class="diy-form-navigation-settings" aria-label="分组导航显示">
+                                        <strong>分组导航显示</strong>
+                                        <label>
+                                            <span>隐藏分组项数说明</span>
+                                            <el-switch
+                                                aria-label="隐藏分组项数说明"
+                                                :model-value="FormNavigationVisibility.HideCount"
+                                                @update:model-value="SetFormNavigationVisibility('HideCount', $event)"
+                                            />
+                                        </label>
+                                        <label>
+                                            <span>隐藏分组数字角标</span>
+                                            <el-switch
+                                                aria-label="隐藏分组数字角标"
+                                                :model-value="FormNavigationVisibility.HideBadge"
+                                                @update:model-value="SetFormNavigationVisibility('HideBadge', $event)"
+                                            />
+                                        </label>
+                                        <small>默认显示。开启后隐藏对应内容，保存后对当前表单的所有分组生效。</small>
+                                    </section>
                                     <DiyForm
                                         ref="diyform_diy_table"
                                         :LoadMode="''"
@@ -359,6 +379,8 @@ import {
 } from "../../utils/diy-field-v8.js";
 import { generateFormVue } from "../../utils/form-codegen.js";
 import { saveGeneratedFormSource } from "../../utils/form-codegen-publish.js";
+import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
+import { setFormNavigationVisibility } from "./form-navigation-settings.js";
 
 // 异步加载完整表单组件用于预览（与 diy-table 保持一致的复用方式）
 const DiyFormDialog = defineAsyncComponent(() => import("@/views/form-engine/diy-form-full.vue"));
@@ -379,6 +401,9 @@ export default {
         return { diyStore, SysConfig };
     },
     computed: {
+        FormNavigationVisibility() {
+            return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}).Navigation;
+        },
         DiyComponentListListen: {
             get() {
                 // 返回副本避免拖拽时修改原数组
@@ -759,6 +784,16 @@ export default {
         CallbackForm_Table(){
             var self = this;
             console.log("CallbackForm_Table");
+        },
+        SetFormNavigationVisibility(key, value) {
+            try {
+                // 与设计画布共用表模型；保存仍走原有表单设计权限和更新接口。
+                const config = setFormNavigationVisibility(this.CurrentDiyTableModel, key, value);
+                const properties = this.$refs.diyform_diy_table;
+                if (properties && properties.FormDiyTableModel) properties.FormDiyTableModel.FormPresentation = config;
+            } catch (error) {
+                this.DiyCommon.Tips(error.message, false);
+            }
         },
         CallbackFormValueChange_DiyTable(field, value) {
             var self = this;
@@ -1971,7 +2006,7 @@ export default {
             }
 
             // v7.5.0 曾短暂使用 FormPresentation JSON；新配置已迁移到语义化
-            // 物理字段，这里只保证旧值保存时不被破坏，不再主动生成默认 JSON。
+            // 物理字段；导航显隐复用已有 JSON。旧值保存时不被破坏，不再主动生成默认 JSON。
             if (!self.DiyCommon.IsNull(data.FormPresentation) && typeof data.FormPresentation === "object") {
                 data.FormPresentation = JSON.stringify(data.FormPresentation);
             }
@@ -2190,6 +2225,17 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.diy-form-navigation-settings {
+    margin-bottom: 16px;
+    padding: 14px;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 10px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-primary);
+
+    label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+    small { display: block; margin-top: 8px; line-height: 1.6; color: var(--el-text-color-secondary); }
+}
 :deep(.el-tabs__item){
     span{
         display: flex;

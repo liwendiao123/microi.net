@@ -63,12 +63,11 @@ test('MCP wire schemas carry presentation patches and reject unsupported modes',
     assert.equal(writes.at(-1).FieldDescriptionMode, 'tooltip');
     for (const [count, badge] of [[true, false], [false, true], [true, true], [false, false], [null, null]]) {
       assert.notEqual((await call('microi_update_table', { id: 't1', formHideNavigationCount: count, formHideNavigationBadge: badge })).isError, true);
-      assert.equal(writes.at(-1).FormHideNavigationCount, count === null ? null : Number(count));
-      assert.equal(writes.at(-1).FormHideNavigationBadge, badge === null ? null : Number(badge));
+      assert.equal(writes.at(-1).FormNavigationVisibility.HideCount, count);
+      assert.equal(writes.at(-1).FormNavigationVisibility.HideBadge, badge);
     }
     await call('microi_update_table', { id: 't1', description: '保持导航配置' });
-    assert.equal(Object.hasOwn(writes.at(-1), 'FormHideNavigationCount'), false);
-    assert.equal(Object.hasOwn(writes.at(-1), 'FormHideNavigationBadge'), false);
+    assert.equal(Object.hasOwn(writes.at(-1), 'FormNavigationVisibility'), false);
     for (const value of ['75%', 600, null, '']) {
       assert.notEqual((await call('microi_update_table', { id: 't1', formOpenHeight: value })).isError, true);
       assert.equal(writes.at(-1).FormOpenHeight, value === null ? null : String(value));

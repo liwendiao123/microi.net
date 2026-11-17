@@ -125,11 +125,6 @@ function normalizeTablePresentation(table) {
         WorkbenchDescription: source.FormWorkbenchDescription
     };
     const recordSelector = {};
-    // 两个负向开关独立控制导航展示；旧表 NULL 保持原样，显式 0 可覆盖旧 JSON。
-    const navigation = {};
-    if (source.FormHideNavigationCount != null) navigation.HideCount = normalizeBoolean(source.FormHideNavigationCount);
-    if (source.FormHideNavigationBadge != null) navigation.HideBadge = normalizeBoolean(source.FormHideNavigationBadge);
-    if (Object.keys(navigation).length) flattened.Navigation = navigation;
     if (source.FormRecordSelectorPlaceholder !== undefined && source.FormRecordSelectorPlaceholder !== null) {
         recordSelector.Placeholder = source.FormRecordSelectorPlaceholder;
     }
@@ -156,7 +151,7 @@ function normalizeTablePresentation(table) {
     if (Object.keys(banner).length) flattened.Banner = banner;
 
     // FormPresentation 是 v7.5.0 的兼容迁移源；语义清晰的 diy_table
-    // 物理字段是新事实源，只有对应物理字段为空时才回退旧 JSON。
+    // 物理字段是新事实源；没有专用列的导航显隐保留在现有 JSON 中。
     return mergeRecords(configured, flattened);
 }
 

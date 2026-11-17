@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as Vue from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
+import { setFormNavigationVisibility } from '../src/views/form-engine/form-navigation-settings.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
@@ -28,8 +29,8 @@ async function renderNavigation(table) {
 }
 
 test('navigation switches independently hide subtitle and badge in the real form template', async () => {
-    for (const hideCount of [0, 1]) for (const hideBadge of [0, 1]) {
-        const html = await renderNavigation({ FormHideNavigationCount: hideCount, FormHideNavigationBadge: hideBadge });
+    for (const hideCount of [false, true]) for (const hideBadge of [false, true]) {
+        const html = await renderNavigation({ FormPresentation: JSON.stringify({ Navigation: { HideCount: hideCount, HideBadge: hideBadge } }) });
         assert.equal(/<small>1 项<\/small>/.test(html), !hideCount);
         assert.equal(html.includes('diy-form-section-nav__count'), !hideBadge);
         assert.ok(html.includes('联系人'));
@@ -39,19 +40,19 @@ test('navigation switches independently hide subtitle and badge in the real form
 
 test('missing, null and disabled flags preserve legacy navigation; switch strings are normalized', () => {
     for (const value of [undefined, null, '', 0, '0', false, 'false', 'invalid']) {
-        const config = resolveFormPresentationConfig({ FormHideNavigationCount: value, FormHideNavigationBadge: value }, {});
+        const config = resolveFormPresentationConfig({ FormPresentation: { Navigation: { HideCount: value, HideBadge: value } } }, {});
         assert.equal(config.Navigation.HideCount, false);
         assert.equal(config.Navigation.HideBadge, false);
     }
     for (const value of [1, '1', true, 'true']) {
-        const config = resolveFormPresentationConfig({ FormHideNavigationCount: value, FormHideNavigationBadge: value }, {});
+        const config = resolveFormPresentationConfig({ FormPresentation: { Navigation: { HideCount: value, HideBadge: value } } }, {});
         assert.equal(config.Navigation.HideCount, true);
         assert.equal(config.Navigation.HideBadge, true);
     }
 });
 
-test('physical table flags win over legacy config without hiding content header statistics', () => {
-    const table = { FormHideNavigationCount: 0, FormHideNavigationBadge: 1 };
+test('stored table navigation wins over module config without hiding content header statistics', () => {
+    const table = { FormPresentation: { Navigation: { HideCount: false, HideBadge: true } } };
     const config = resolveFormPresentationConfig(table, { Navigation: { HideCount: true, HideBadge: false } });
     assert.equal(config.Navigation.HideCount, false);
     assert.equal(config.Navigation.HideBadge, true);
@@ -59,4 +60,80 @@ test('physical table flags win over legacy config without hiding content header 
         groupedFields: { base: [{ Name: 'Name', Component: 'Text', NotEmpty: 1 }] } });
     assert.equal(section.CountLabel, '1 项');
     assert.equal(section.RequiredCount, 1);
+});
+
+test('designer saves a partial switch into existing JSON and preserves other configuration', async () => {
+    const table = { Id: 'table-1', FormPresentation: JSON.stringify({ Banner: { Icon: 'fa-user' },
+        Navigation: { Title: '客户档案', HideBadge: true }, Sections: [{ Id: 'base', Title: '基础' }] }) };
+    setFormNavigationVisibility(table, 'HideCount', true);
+    const persisted = JSON.parse(table.FormPresentation);
+    assert.deepEqual(persisted.Navigation, { Title: '客户档案', HideBadge: true, HideCount: true });
+    assert.equal(persisted.Banner.Icon, 'fa-user');
+    assert.equal(persisted.Sections[0].Title, '基础');
+    assert.deepEqual(Object.keys(table).sort(), ['FormPresentation', 'Id']);
+    assert.equal((await renderNavigation(JSON.parse(JSON.stringify(table)))).includes('diy-form-section-nav__count'), false);
+    setFormNavigationVisibility(table, 'HideBadge', false);
+    assert.equal(JSON.parse(table.FormPresentation).Navigation.HideCount, true);
+    assert.equal(JSON.parse(table.FormPresentation).Navigation.HideBadge, false);
+    for (const invalid of ['{bad json', '[]', 'true', '{"Navigation":[]}']) {
+        const broken = { FormPresentation: invalid };
+        assert.throws(() => setFormNavigationVisibility(broken, 'HideCount', true), /配置/);
+        assert.equal(broken.FormPresentation, invalid);
+    }
+    assert.throws(() => setFormNavigationVisibility(table, 'Title', true), /开关/);
+    assert.throws(() => setFormNavigationVisibility(table, 'HideCount', 'false'), /布尔/);
+});
+
+test('designer renders both switches without database field metadata and changes the current form', async () => {
+    const designer = fs.readFileSync(new URL('../src/views/form-engine/diy-design.vue', import.meta.url), 'utf8');
+    const start = designer.indexOf('<section class="diy-form-navigation-settings"');
+    assert.ok(start > 0, 'the designer must expose controls even before a metadata upgrade');
+    const template = designer.slice(start, designer.indexOf('</section>', start) + '</section>'.length);
+    const table = { FormPresentation: null };
+    const events = [];
+    const app = Vue.createSSRApp({ render: Vue.compile(template), data: () => ({ CurrentDiyTableModel: table }),
+        computed: { FormNavigationVisibility() { return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}).Navigation; } },
+        methods: { SetFormNavigationVisibility(key, value) { setFormNavigationVisibility(this.CurrentDiyTableModel, key, value); } } });
+    app.component('el-switch', { props: ['modelValue'], emits: ['update:modelValue'], render() {
+        events.push(() => this.$emit('update:modelValue', !this.modelValue));
+        return Vue.h('button', { role: 'switch', 'aria-checked': String(this.modelValue) });
+    } });
+    const html = await renderToString(app);
+    assert.ok(html.includes('隐藏分组项数说明'));
+    assert.ok(html.includes('隐藏分组数字角标'));
+    assert.equal(events.length, 2);
+    events[0](); events[1]();
+    assert.deepEqual(JSON.parse(table.FormPresentation).Navigation, { HideCount: true, HideBadge: true });
+});
+
+test('actual designer handler and save path send only the existing presentation column', () => {
+    const designer = fs.readFileSync(new URL('../src/views/form-engine/diy-design.vue', import.meta.url), 'utf8');
+    const method = (start, end) => designer.slice(designer.indexOf(`        ${start}(`), designer.indexOf(`        ${end}(`)).trim().replace(/,$/, '');
+    const methods = new Function('setFormNavigationVisibility', 'lodash', `return ({
+        ${method('SetFormNavigationVisibility', 'CallbackFormValueChange_DiyTable')},
+        ${method('UptDiyTable', 'SaveAllDiyField')},
+        ${method('DiyTableJsonToStr', 'DiyFieldJsonToStr')}
+    });`)(setFormNavigationVisibility, { cloneDeep: structuredClone });
+    const table = { Id: 't1', OsClient: 'old-tenant', FormPresentation: '{"Navigation":{"Title":"档案"}}' };
+    const propertyModel = { ...table };
+    const writes = [];
+    const tips = [];
+    const host = { ...methods, CurrentDiyTableModel: table, $refs: { diyform_diy_table: { FormDiyTableModel: propertyModel } },
+        DiyApi: { FormEngine: { UptFormData: '/existing-form-update' } }, DiyCommon: {
+            IsNull: value => value == null || value === '', Base64EncodeDiyTable() {}, GetOsClient: () => 'current-tenant',
+            Post: (url, payload) => writes.push({ url, payload }), Tips: (...args) => tips.push(args)
+        } };
+    host.SetFormNavigationVisibility('HideCount', true);
+    host.SetFormNavigationVisibility('HideBadge', true);
+    assert.equal(table.FormPresentation, propertyModel.FormPresentation);
+    host.UptDiyTable();
+    assert.equal(writes[0].url, '/existing-form-update');
+    assert.equal(writes[0].payload.OsClient, 'current-tenant');
+    assert.equal(writes[0].payload.FormEngineKey, 'Diy_Table');
+    assert.deepEqual(JSON.parse(writes[0].payload.FormPresentation).Navigation, { Title: '档案', HideCount: true, HideBadge: true });
+    assert.equal(Object.hasOwn(writes[0].payload, 'FormHideNavigationCount'), false);
+    const saved = table.FormPresentation;
+    host.SetFormNavigationVisibility('HideCount', 'false');
+    assert.equal(table.FormPresentation, saved);
+    assert.equal(tips.length, 1);
 });
