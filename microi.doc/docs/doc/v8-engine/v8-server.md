@@ -3284,6 +3284,16 @@ URL、路径、Base64、身份或强制覆盖参数。普通 creator 与 Stream 
 后端内嵌策略须与工作室逐字节一致，构建门禁拒绝不同步。安装成功仍返回
 `ready:false`，真实配置、运行及网页功能须另行验收；Unknown 只核对原制品回执。
 
+**正式 MCP 的无浏览器来源调用**：包含本修复的后端允许已通过 MCP 过滤器的真实
+平台管理员，从活动 `MCP/VSCode` 会话调用上述两条插件路径。复用
+`microi_run_engine`，`apiEngineKey` 和 `confirmExecution` 均为
+`nz-videoflow-admin`，`params` 仍为原有 `Method/Path/Query/Body/RequestId`。
+授权只在本次真实调用内有效，并绑定原令牌、租户、本人和固定引擎；无需补造
+`Origin`，签名信封保留实际空来源。请求已携带来源时仍须精确命中 SaaS 白名单。
+普通浏览器、访问密钥、非管理员、其它管理路由、creator 和 Stream 不享有此例外，
+Header、JSON、旧动作标记和普通 V8 均不能建立 MCP 来源证明。
+此通道须随配套后端发行、部署后再验证，不能把本地回归当成目标租户已经可用。
+
 当前项目明确以 `sys_osclients` 为唯一配置源：`AiVideoFlowEnabled/ServiceUrl/SharedSecret/TimeoutSeconds/AllowedOrigins`（完整列名前缀均为 `AiVideoFlow`）。这些配置不从主租户复制，不进入V8和普通前端；共享密钥由可信后端签名。内网固定 `POST /microi/dispatch` 使用 `{Payload:string,Signature:lowerhex HMACSHA256}`，Payload绑定实际DiyToken、原JWT的Did、已配置的HTTPS Origin、真实租户/用户、动作、请求号和60秒期限；内网服务不得记录、持久化或回传会话凭据。Origin仅为已校验回调上下文，不代替权限或H3准入。
 
 配套后端 **9.0.8+** 的正式 MCP `microi_manage_saas_videoflow` 维护当前主租户六项配置（另含 `AiVideoFlowModelId`）。先 `action:Inspect` 取得 `Revision`，再 `Save` 传 `expectedRevision`、`confirmExecution:"SAVE_VIDEOFLOW:<租户>:<Revision>"` 与 `configuration:{enabled?,serviceUrl?,sharedSecret?,timeoutSeconds?,allowedOrigins?,modelId?}`；超时先 Inspect，不盲重放。密钥32–256字符只写不读，省略保留原值；回执只含 `HasSharedSecret`，普通表单/V8不能读取密钥或更换这组六项配置。服务地址必须HTTP(S)根地址，超时5–600秒，可信来源为精确HTTPS Origin数组；启用前须配置有效地址、密钥和来源。后端行锁内复核权威平台管理员与Revision，保存后刷新共享缓存和本节点运行配置；`Persisted:true/RuntimeVerified:false` 表示保存已提交、运行回读待完成，不能当作失败重新写入。子租户、访问密钥及正文覆盖租户均拒绝，不使用通用表工具、SQL或临时引擎维护秘密。
@@ -3472,6 +3482,13 @@ var plan = V8.ApiEngine.Run('platform-local-media-limits', {
 只信任宿主实际 DiyToken；接口 Key 和 RuntimeKey 均不能由业务 Hook 任意选择。
 未配置V2、过期Revision或权限不符时拒绝，不能用普通FormEngine写配置绕过。
 未知保存只回读；`Persisted`、`RuntimeVerified`及当前节点覆盖范围须分别核验。
+
+容量测量配套候选沿用同一入口，增加 `InspectMeasurement/PlanMeasurement/StartMeasurement/GetMeasurement/CancelMeasurement/ApproveMeasurement`。
+只允许本人真实已预留且未投递的 `BusinessId` 和固定 `WorkerId`，不接收样本、峰值或 Approval。
+Start 保留原 RequestId、Revision、Items 和预演 SHA；未知响应只用原 PlanId 查询。
+取消只停止未发出的原单，Submitted/Unknown 按原 PromptId 核查；完整样本复读和独立 CAS 审批后仍保持生产关闭。
+各字段和确认串见 [AI 引擎容量测量](../system-engine/ai-engine.md#首次容量测量与独立批准配套候选)。
+内部 `PrepareMeasurementApproval` 只供可信控制面传递候选，不是公开 V8 动作。
 
 准入接口处理 `Load/Claim/Complete/Fail/Unknown` 前先检查
 `V8.Method.RequireLocalMediaDispatchContext(V8.Param).Code === 1`；可信宿主把来源绑定到
