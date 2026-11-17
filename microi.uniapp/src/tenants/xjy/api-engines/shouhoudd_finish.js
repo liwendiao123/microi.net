@@ -1,7 +1,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.2.0
+ * Version: v1.2.4
  * Function:
  * - 完成售后服务并推进原验收流程；收款任务独立保存预计收款、开票、到账日期及收款过程，到账日期供商家验收确认；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
  */
@@ -156,6 +156,14 @@ if(shouhouDDModel.ZhuangtaiZ != 2){
   return;
 }
 var returnValues = isReturnVisit ? returnVisitValues(shouhouDDModel) : { Code: 1 };
+// 新版收款页在同一任务行锁和事务内校验版本，避免最终提交覆盖较新的暂存。
+// 历史 PC/旧客户端未传版本时保留原入口兼容；摘要不承担授权。
+if ((shouhouDDModel.Leixing ? shouhouDDModel.Leixing === '收款' : Number(shouhouDDModel.LeixingZ) === 10) && V8.Param.PaymentProgressVersion) {
+  var paymentVersionResult = V8.ApiEngine.Run('shouhoudd_payment_save', {
+    Id: shouhouDDModel.Id, Action: 'Check', ExpectedVersion: String(V8.Param.PaymentProgressVersion)
+  }, V8.DbTrans);
+  if (!paymentVersionResult || Number(paymentVersionResult.Code) !== 1) return paymentVersionResult || { Code: 0, Msg: '收款进度版本校验失败，请刷新。' };
+}
 if (Number(returnValues.Code) !== 1) return returnValues;
 var typePolicyResult = getTypePolicy(shouhouDDModel);
 if(typePolicyResult.Code != 1){

@@ -33,12 +33,12 @@ function pageFixture(kind = 'feedback', { failSubmit = false } = {}) {
   const submit = async () => { calls.submitted++; if (failSubmit) throw new Error('network failed') }
   const component = vm.runInNewContext(`${script}\ncomponent`, {
     ...drafts, uni, themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {}, TASK_PHOTO_FIELDS: [],
-    loadTask: async () => { calls.loads++; return { task: { Id: 'task', type: '收款', ShouhouFY: 7465, result: '服务器记录', YujiSKSJ: '2026-11-20' } } },
+    loadTask: async () => { calls.loads++; return { task: { Id: 'task', type: '维修', ShouhouFY: 7465, result: '服务器记录', YujiSKSJ: '2026-11-20' } } },
     loadTaskDevices: async () => [], runTaskAction: submit, saveTaskDevice: submit,
     loadTaskDeviceDetail: async () => { calls.loads++; return { Id: 'device', FuwuZTZ: '0', ChuliJG: '服务器记录', Beizhu: '原备注', AnzhuangWZ: '原位置' } },
     setTimeout() {}
   })
-  const page = { ...component.data(), taskId: 'task', taskType: kind === 'feedback' ? '收款' : '安装', id: 'device' }
+  const page = { ...component.data(), taskId: 'task', taskType: kind === 'feedback' ? '维修' : '安装', id: 'device' }
   Object.entries(component.methods).forEach(([name, method]) => { page[name] = method.bind(page) })
   Object.entries(component.computed).forEach(([name, getter]) => Object.defineProperty(page, name, { get: () => getter.call(page) }))
   page.prepareTaskFileContexts = async () => {}

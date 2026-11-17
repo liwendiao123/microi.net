@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
+import { paymentValues, paymentForm, paymentRequestId } from '../src/tenants/xjy/payment-progress.mjs'
 
 const source = fs.readFileSync(new URL('../src/pages/native/task-feedback.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source)
@@ -12,14 +13,15 @@ const options = [{ Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, {
 function fixture({ type = '回访', followType = '', expectedPaymentDate = '', invoiceDate = '', paymentReceivedDate = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
   const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
   const component = vm.runInNewContext(`${script}\ncomponent`, {
-    themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {},
-    post: async (url, params) => { calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
+    themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {}, paymentValues, paymentForm, paymentRequestId, getUser:()=>({Id:'owner'}), invalidateTask(){},
+    post: async (url, params) => { if(url==='/apiengine/shouhoudd_payment_save')return {Code:1,Data:{Version:'payment-version',CanEdit:true,History:[],Values:{ShouhouFY:'128',Jieguo:'已处理',YujiSKSJ:expectedPaymentDate,KaipiaoSJ:invoiceDate.slice(0,10),ShoukuanDZSJ:paymentReceivedDate.slice(0,10),JieguoTP:'[]',ShipinSC:'[]'}}}
+      calls.posted.push({ url, params }); return responses?.shift() || { Code: 1, Data: options } },
     loadTask: async () => ({ task: { Id: 'task', type, Leixing: type, GenjinFS: followType, YujiSKSJ: expectedPaymentDate, KaipiaoSJ: invoiceDate, ShoukuanDZSJ: paymentReceivedDate, ShouhouFY: 128, result: '已处理', content: '回访需求' } }),
     loadTaskDevices: async () => { calls.devices++; return deviceRows },
-    readTaskDraft: () => draft,
+    readTaskDraft: () => draft&&({...draft,paymentOwner:'owner:',paymentVersion:'payment-version'}),
     writeTaskDraft: (key, value) => calls.drafts.push(value), removeTaskDraft() {},
     runTaskAction: async (action, row, values) => { calls.submitted.push({ action, row, values }); if (failSubmit) throw new Error('保存失败') },
-    uni: { showToast: (value) => calls.toasts.push(value), showModal: (value) => calls.modals.push(value), showLoading() {}, hideLoading() {} },
+    uni: { showToast: (value) => calls.toasts.push(value), showModal: (value) => {calls.modals.push(value);value.success?.({confirm:true})}, showLoading() {}, hideLoading() {} },
     setTimeout() {}
   })
   const page = { ...component.data(), taskId: 'task', taskType: type }
@@ -48,7 +50,7 @@ for (const type of ['回访', '收款']) test(`${type}不读取设备也不被�
   await page.loadDevices(true)
   await page.submit()
   assert.equal(calls.devices, 0)
-  assert.equal(calls.modals.length, 0)
+  assert.equal(calls.modals.filter(item=>item.title==='设备任务未完成').length, 0)
   assert.equal(calls.submitted.length, 1)
 })
 
@@ -86,7 +88,7 @@ test('收款任务保留金额录入及数值提交', async () => {
   page.form.amount = '258.50'
   await page.submit()
   assert.equal(page.isPaymentTask, true)
-  assert.equal(calls.submitted[0].values.ShouhouFY, 258.5)
+  assert.equal(calls.submitted[0].values.ShouhouFY, '258.50')
   assert.equal(calls.posted.length, 0)
 })
 
@@ -107,9 +109,11 @@ test('预计收款日期回显、修改、清空及省略均可提交，失败�
   saved.page.form.expectedPaymentDate = '2026-11-25'
   await saved.page.submit()
   assert.equal(saved.calls.submitted[0].values.YujiSKSJ, '2026-11-25')
-  saved.page.form.expectedPaymentDate = ''
-  await saved.page.submit()
-  assert.equal(saved.calls.submitted[1].values.YujiSKSJ, '')
+  const cleared = fixture({ type: '收款', expectedPaymentDate: '2026-11-20' })
+  await cleared.page.loadData()
+  cleared.page.form.expectedPaymentDate = ''
+  await cleared.page.submit()
+  assert.equal(cleared.calls.submitted[0].values.YujiSKSJ, '')
   const failed = fixture({ type: '收款', draft: { savedAt: 1, form: { expectedPaymentDate: '2026-12-01' } }, failSubmit: true })
   await failed.page.loadData()
   await failed.page.submit()

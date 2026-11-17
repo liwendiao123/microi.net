@@ -1408,6 +1408,7 @@ function parsePostData(value) {
   try { return Object.fromEntries(new URLSearchParams(value)); } catch (error) { return {}; }
 }
 
+const paymentProgressFixture = { revision: 0, values: { ShouhouFY:'258.50',YujiSKSJ:'2026-11-20',KaipiaoSJ:'2026-11-19',ShoukuanDZSJ:'',Jieguo:'',JieguoTP:'[]',ShipinSC:'[]' }, history: [] };
 function buildMockResponse(request) {
   const url = String(request.url || '');
   const lowerUrl = url.toLowerCase();
@@ -1427,6 +1428,15 @@ function buildMockResponse(request) {
   }
 
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
+  if (apiEngineKey === 'shouhoudd_payment_save') {
+    const fixture=paymentProgressFixture;
+    if(body.Action==='Save') {
+      if(body.ExpectedVersion!==`payment-${fixture.revision}`)return {Code:0,Msg:'收款进度已被修改，请刷新',Data:{Reason:'Conflict'}};
+      fixture.values={...fixture.values,...body.Values};fixture.revision++;
+      fixture.history.unshift({Id:`save-${fixture.revision}`,SavedAt:'2026-11-17 16:40:00',OperatorName:'服务工程师',Values:{...fixture.values}});
+    }
+    return {Code:1,Data:{Version:`payment-${fixture.revision}`,CanEdit:true,Values:fixture.values,History:fixture.history.slice(0,5),SavedAt:fixture.history[0]?.SavedAt||''}};
+  }
   if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
     { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
   ] };
@@ -2821,10 +2831,10 @@ function waitForProcessExit(child, timeoutMs = 2500) {
 async function testPaymentTaskDraft(cdp, viewport) {
   const input = `document.querySelector('.feedback-page .result-textarea textarea') || document.querySelector('.feedback-page textarea')`;
   const original = (await cdp.send('Runtime.evaluate', { expression: `(${input}).value`, returnByValue: true })).result.value;
-  const text = '本次已拜访客户，等待下次收款';
+  const text = `本次已拜访客户，等待下次收款 ${viewport.name}`;
   await cdp.send('Runtime.evaluate', { expression: `(() => { const input = ${input}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()` });
   await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .draft-action').click()` });
-  await waitForExpression(cdp, `document.querySelector('.draft-tip')?.innerText.includes('已保存未提交草稿')`);
+  await waitForExpression(cdp, `document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存至服务器') && !document.querySelector('.payment-unsaved')`);
   const screenshot = async state => {
     const file = path.join(outputRoot, `task-draft-${state}-${viewport.name}.png`);
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -2832,15 +2842,20 @@ async function testPaymentTaskDraft(cdp, viewport) {
     return file;
   };
   const savedScreenshot = await screenshot('saved');
+  await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
   await cdp.send('Page.reload');
-  await waitForExpression(cdp, `document.querySelector('.draft-tip')?.innerText.includes('已恢复未提交草稿') && (${input})?.value === ${JSON.stringify(text)}`);
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-progress-note')?.innerText.includes('已临时保存至服务器') && (${input})?.value === ${JSON.stringify(text)}`);
   const restoredScreenshot = await screenshot('restored');
-  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.draft-tip > :last-child').click()` });
-  await waitForExpression(cdp, `!document.querySelector('.draft-tip') && (${input})?.value === ${JSON.stringify(original)}`);
+  await cdp.send('Runtime.evaluate', { expression: `(() => {const input=${input};input.value='未保存的本次修改';input.dispatchEvent(new Event('input',{bubbles:true}));})()` });
+  await waitForExpression(cdp, `Boolean(document.querySelector('.payment-unsaved'))`);
+  await cdp.send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.payment-progress-actions text,.payment-progress-actions uni-text')].find(node=>node.innerText==='放弃本次修改').click()` });
+  await waitForExpression(cdp, `!document.querySelector('.payment-unsaved') && (${input})?.value === ${JSON.stringify(text)}`);
+  await cdp.send('Runtime.evaluate', { expression: `Object.keys(localStorage).filter(key=>key.startsWith('microi_uniapp_cache_v3:page:task-draft:')).forEach(key=>localStorage.removeItem(key))` });
+  await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
   await cdp.send('Page.reload');
   await waitForSelector(cdp, '.feedback-page .amount-row');
-  await waitForExpression(cdp, `!document.querySelector('.draft-tip') && (${input})?.value === ${JSON.stringify(original)}`);
-  return { source: 'local isolated API fixture', saved: true, restoredAfterReload: true, discardedAfterReload: true, savedScreenshot, restoredScreenshot };
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && (${input})?.value === ${JSON.stringify(text)}`);
+  return { source: 'local isolated API fixture', savedToServer: true, restoredAfterReload: true, discardedUnsavedChanges: true, retainedAfterLocalCacheClear: true, savedScreenshot, restoredScreenshot };
 }
 
 async function main() {
