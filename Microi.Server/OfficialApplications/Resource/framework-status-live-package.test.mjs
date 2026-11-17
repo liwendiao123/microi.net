@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewedStatusLivePackage,reverseStatusHistoryPackage,serializeStatusPackage} from './fixtures/framework-status-package-history.mjs';
+import {reviewedStatusLivePackage,reviewedFrameworkStatus21,reverseStatusHistoryPackage,serializeStatusPackage} from './fixtures/framework-status-package-history.mjs';
 
 
 const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
