@@ -736,6 +736,10 @@ var legacyRefresh = V8.Method.RefreshLoginUser(
 var id = V8.Method.NewUlid();
 var timestamp = V8.Method.GetTimestamp();
 
+// 防刷/额度身份使用可信连接地址；不直接解析客户端提交的转发头。
+// Code=0 表示没有可信地址，调用方必须拒绝领取，不能回退到参数 IP。
+var clientAddress = V8.Method.GetTrustedClientIP();
+
 // 当前运行中的 Microi.Core 文件版本，格式为 vX.Y.Z
 var backendVersion = V8.Method.GetBackendVersion();
 
