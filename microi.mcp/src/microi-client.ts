@@ -1,7 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import { sanitizeAuditContent } from './audit-sanitizer.js';
 import { validateFieldQuality } from './form-generation-quality.js';
-import { fieldDescriptionModeValue, tableAlignValue } from './form-presentation.js';
+import { fieldDescriptionModeValue, tableAlignValue, validateFormNavigationVisibility } from './form-presentation.js';
 import { normalizeTableV8Event } from './table-v8-events.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
@@ -3642,6 +3642,7 @@ export class MicroiClient {
 
   async updateTable(patch: Record<string, unknown>): Promise<ApiResponse> {
     fieldDescriptionModeValue(patch);
+    validateFormNavigationVisibility(patch);
     return this.post(API.UPDATE_TABLE, {
       OsClient: this.config.osClient,
       ...patch,

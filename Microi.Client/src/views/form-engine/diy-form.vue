@@ -39,9 +39,9 @@
                         </span>
                         <span class="diy-form-section-nav__copy">
                             <b>{{ section.Title }}</b>
-                            <small v-safe-html="section.NavigationSubtitleHtml"></small>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount" v-safe-html="section.NavigationSubtitleHtml"></small>
                         </span>
-                        <span class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
+                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge" class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
                     </button>
                 </div>
                 <div v-if="PresentationNavigationFooter.Visible" class="diy-form-section-nav__footer">

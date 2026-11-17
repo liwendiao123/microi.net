@@ -125,6 +125,11 @@ function normalizeTablePresentation(table) {
         WorkbenchDescription: source.FormWorkbenchDescription
     };
     const recordSelector = {};
+    // 两个负向开关独立控制导航展示；旧表 NULL 保持原样，显式 0 可覆盖旧 JSON。
+    const navigation = {};
+    if (source.FormHideNavigationCount != null) navigation.HideCount = normalizeBoolean(source.FormHideNavigationCount);
+    if (source.FormHideNavigationBadge != null) navigation.HideBadge = normalizeBoolean(source.FormHideNavigationBadge);
+    if (Object.keys(navigation).length) flattened.Navigation = navigation;
     if (source.FormRecordSelectorPlaceholder !== undefined && source.FormRecordSelectorPlaceholder !== null) {
         recordSelector.Placeholder = source.FormRecordSelectorPlaceholder;
     }
@@ -289,6 +294,8 @@ export function resolveFormPresentationConfig(table, legacyConfig, presentationM
     const merged = mergeRecords(legacy, tableConfig);
     merged.Sections = mergeSectionLists(legacy.Sections, tableConfig.Sections);
     merged.Navigation = mergeRecords(normalizeNavigation(legacy), normalizeNavigation(tableConfig));
+    merged.Navigation.HideCount = normalizeBoolean(merged.Navigation.HideCount);
+    merged.Navigation.HideBadge = normalizeBoolean(merged.Navigation.HideBadge);
 
     const explicitMode = String(presentationMode || "").trim();
     const isClassicEscape = ["classic", "legacy"].includes(explicitMode.toLowerCase());

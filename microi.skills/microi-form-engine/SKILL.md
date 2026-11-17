@@ -90,6 +90,26 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 - 先配套升级前后端与表单引擎官方应用，再回读真实配置、刷新缓存，验证列表/分组表头/行内编辑
   及 Add/Edit/View、多列 Label、键盘与移动端。MCP 成功或配置回读不等于旧客户端已支持。
 
+## 表单分组导航数量显隐
+
+用户需要隐藏分组名称下方“几项”或右侧圆形数字时，在【表单设计 → 表单属性 → 工作台与分组】
+分别开启【隐藏分组项数说明】、【隐藏分组数字角标】。按 `diy_table` 保存并作用于该表单全部分组，
+共用该表单的模块同步生效；不要当成关联记录数量、模块菜单角标或折叠控件的 ShowFieldCount。
+
+- 项数说明开关隐藏名称下方整行副标题，包含自定义副标题；数字角标独立控制。
+- 物理字段为 `FormHideNavigationCount`、`FormHideNavigationBadge`，可空 `int`，`1` 隐藏、`0/NULL` 显示。
+  默认关闭，字段缺失的旧表也保留显示，不自动批量覆盖存量表。
+- 新版 `microi_update_table` 参数为 `formHideNavigationCount`、`formHideNavigationBadge`：
+  `true` 隐藏、`false/null` 恢复显示、省略保留。例：
+  `microi_update_table({name:'Biz_Customer',formHideNavigationCount:true,formHideNavigationBadge:true})`。
+  先回读当前租户目标表，再按用户范围更新并回读字段、刷新/重新打开表单验收。
+- 仅影响现代表单分组导航的四向布局；保留内容区顶部项数/必填项、分组总数、折叠组内部计数、
+  关联业务数据和权限。数字默认为参与统计的字段/控件数，配置接口统计时可显示业务指标。
+- 先配套升级 PC/后端与表单引擎应用 v7.8.2+；AI 配置还要新版 MCP。字段不存在时先报版本依赖，
+  不直接 SQL 补列、不写 DiyConfig/旧 FormPresentation JSON、不新建临时接口引擎。
+- 回归覆盖两个开关四种组合、0/NULL/缺失兼容、按表隔离、保存回读、内容区统计不变与实际界面。
+  源码、应用包生成、渠道发布和目标安装分别记录，不能把本地包当作用户已升级。
+
 ## 上传字段配置（AI 生成时强制）
 
 - `Config.FileUpload.MediaType` 明确指定 `file/image/video`，缺省为 `file`。设计器【媒体类型】

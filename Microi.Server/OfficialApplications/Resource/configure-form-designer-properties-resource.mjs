@@ -92,6 +92,8 @@ const definitions = [
   ['FormBannerTagFields', 'Banner 右侧标签字段', 'mediumtext', 'Textarea', '[]', undefined, BANNER_TAB_ID, 1650, textareaConfig, 24],
   ['FormBannerMetrics', 'Banner 统计项（JSON）', 'mediumtext', 'Textarea', '[]', undefined, BANNER_TAB_ID, 1660, textareaConfig, 24],
   ['V8Limit', 'V8运行限制', 'int', 'Switch', '[]', '0', EVENT_TAB_ID, 2490, switchConfig, undefined],
+  ['FormHideNavigationCount', '隐藏分组项数说明', 'int', 'Switch', '[]', '0', WORKBENCH_TAB_ID, 1492, switchConfig, undefined],
+  ['FormHideNavigationBadge', '隐藏分组数字角标', 'int', 'Switch', '[]', '0', WORKBENCH_TAB_ID, 1494, switchConfig, undefined],
 ];
 
 const ids = [
@@ -106,6 +108,7 @@ const ids = [
   'a1b2c3d4-2111-4a11-8111-000000000017', 'a1b2c3d4-2111-4a11-8111-000000000018',
   'a1b2c3d4-2111-4a11-8111-000000000019', 'a1b2c3d4-2111-4a11-8111-000000000020',
   'a1b2c3d4-2111-4a11-8111-000000000021', 'a1b2c3d4-2111-4a11-8111-000000000022',
+  'a1b2c3d4-2111-4a11-8111-000000000023', 'a1b2c3d4-2111-4a11-8111-000000000024',
 ];
 
 const assignedIds = new Set();
@@ -146,6 +149,8 @@ definitions.forEach((definition, index) => {
     next.Description = '默认关闭，后端表单 V8 事件不设置 Jint 单次执行超时、最大语句数、函数递归和累计分配预算；只有打开后才启用这些限制。进程/容器常驻内存保护、取消、并发、嵌套深度、权限沙箱和数据库保护始终生效。';
   }
   const bannerDescriptions = {
+    FormHideNavigationCount: '默认关闭。开启后隐藏分组名称下方的“几项”整行副标题（含自定义副标题）；右侧数字角标和内容区统计独立保留。该数字默认为字段/控件数量，不是关联记录数。',
+    FormHideNavigationBadge: '默认关闭。开启后隐藏分组导航右侧的数字角标；名称下方项数说明和内容区统计独立保留。只影响当前表单，不影响权限或业务数据。',
     FormBannerEnabled: '默认显示。旧表该字段为空时同样显示，并按字段类型智能推断标题、图片、标签和数值指标；显式关闭后才隐藏。',
     FormBannerTitleField: '填写当前业务表字段名，如 OrderNo、Name。为空时优先从名称、标题、编号、单号类字段智能推断。',
     FormBannerSubtitleField: '填写当前业务表字段名，如 CustomerName、ProjectName。为空时从客户、项目、公司、分类、日期等可读字段智能推断。',
@@ -199,6 +204,8 @@ legacyUnlimited.IsLockField = 1;
 legacyUnlimited.Description = '旧版反向开关，仅在 V8Limit 字段不存在时用于运行时兼容；新版设计器、MCP 与 Manifest 不再写入。';
 
 const physicalDefinitions = [
+  ['FormHideNavigationCount', 'int(11)', 'int', '隐藏分组项数说明'],
+  ['FormHideNavigationBadge', 'int(11)', 'int', '隐藏分组数字角标'],
   ['V8Limit', 'int(11)', 'int', 'V8运行限制'],
   ['FormPresentationMode', 'varchar(50)', 'varchar', '表单呈现模式'],
   ['FormPresentationDensity', 'varchar(50)', 'varchar', '表单信息密度'],
@@ -276,7 +283,11 @@ for (const [name, columnType, , comment] of physicalDefinitions) {
   ddl.DDL = `${before},\n  \`${name}\` ${ddlType} NULL COMMENT '${comment.replaceAll("'", "''")}'${after}`;
 }
 
-pkg.PackageInfo.Version = maxVersion(pkg.PackageInfo.Version, 'v7.6.7');
+pkg.PackageInfo.Version = maxVersion(pkg.PackageInfo.Version, 'v7.8.2');
+const navigationHistoryLine = '2026-11-17 v7.8.2 新增按表独立配置的隐藏分组项数说明、隐藏分组数字角标开关；默认关闭保留旧行为，配套新版前后端后生效。';
+if (!String(pkg.PackageInfo.ChangeHistory || '').includes(navigationHistoryLine)) {
+  pkg.PackageInfo.ChangeHistory = `${navigationHistoryLine}\n${pkg.PackageInfo.ChangeHistory || ''}`.trim();
+}
 pkg.PackageInfo.Description = '表单引擎基础资源。工作台、分组与紧凑主题化 Banner 均使用 diy_table 物理属性；Banner 支持字段图片、动态标签、接口引擎统计及旧表智能默认。';
 const historyLine = '2026-08-21 v7.5.1 将表单工作台配置迁移为 diy_table 物理属性并新增两个属性 Tab；TabsPosition 默认 top；新增正向 V8Limit，隐藏旧 FormPresentation/V8Unlimited 兼容字段。';
 if (!String(pkg.PackageInfo.ChangeHistory || '').includes(historyLine)) {
@@ -299,6 +310,8 @@ pkg.PackageInfo.RequiredPlatformCapabilities = [...new Set([
   'ServerField:DiyTable.V8Limit',
   'ServerFeature:DiyTablePresentationPhysicalFields',
   'ServerFeature:DiyTableFormBanner',
+  'ServerField:DiyTable.FormHideNavigationCount',
+  'ServerField:DiyTable.FormHideNavigationBadge',
   'DatabaseColumn:diy_field.TableName@varchar(255)',
 ])];
 pkg.PackageInfo.FieldCount = pkg.DiyFields.length;

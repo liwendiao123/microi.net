@@ -41,6 +41,8 @@ namespace Microi.net
 		private string _FormPresentationDensity;
 		private string _FormNavigationTitle;
 		private string _FormNavigationCountText;
+		private int? _FormHideNavigationCount;
+		private int? _FormHideNavigationBadge;
 		private string _FormSectionNavigation;
 		private string _FormSectionEyebrow;
 		private string _FormRequiredCountText;
@@ -830,8 +832,22 @@ namespace Microi.net
 			set { this.OnPropertyValueChange("FormNavigationCountText"); this._FormNavigationCountText = value; }
 		}
 		/// <summary>
-		/// 表单分组导航方式
+		/// 隐藏分组项数整行副标题；NULL/0 保留存量表单展示。
 		/// </summary>
+		[Field("FormHideNavigationCount")]
+		public int? FormHideNavigationCount
+		{
+			get{ return _FormHideNavigationCount; }
+			set { this.OnPropertyValueChange("FormHideNavigationCount"); this._FormHideNavigationCount = value; }
+		}
+		/// <summary>隐藏分组导航数字角标；NULL/0 保留存量表单展示。</summary>
+		[Field("FormHideNavigationBadge")]
+		public int? FormHideNavigationBadge
+		{
+			get{ return _FormHideNavigationBadge; }
+			set { this.OnPropertyValueChange("FormHideNavigationBadge"); this._FormHideNavigationBadge = value; }
+		}
+		/// <summary>表单分组导航方式。</summary>
 		[Field("FormSectionNavigation")]
 		public string FormSectionNavigation
 		{
@@ -1032,6 +1048,8 @@ namespace Microi.net
 				_.FormPresentationDensity,
 				_.FormNavigationTitle,
 				_.FormNavigationCountText,
+				_.FormHideNavigationCount,
+				_.FormHideNavigationBadge,
 				_.FormSectionNavigation,
 				_.FormSectionEyebrow,
 				_.FormRequiredCountText,
@@ -1122,6 +1140,8 @@ namespace Microi.net
 				this._FormPresentationDensity,
 				this._FormNavigationTitle,
 				this._FormNavigationCountText,
+				this._FormHideNavigationCount,
+				this._FormHideNavigationBadge,
 				this._FormSectionNavigation,
 				this._FormSectionEyebrow,
 				this._FormRequiredCountText,
@@ -1274,6 +1294,8 @@ namespace Microi.net
             public readonly static Field FormPresentationDensity = new Field("FormPresentationDensity", "diy_table", "表单信息密度");
             public readonly static Field FormNavigationTitle = new Field("FormNavigationTitle", "diy_table", "分组导航标题");
             public readonly static Field FormNavigationCountText = new Field("FormNavigationCountText", "diy_table", "分组数量文案");
+            public readonly static Field FormHideNavigationCount = new Field("FormHideNavigationCount", "diy_table", "隐藏分组项数说明");
+            public readonly static Field FormHideNavigationBadge = new Field("FormHideNavigationBadge", "diy_table", "隐藏分组数字角标");
             public readonly static Field FormSectionNavigation = new Field("FormSectionNavigation", "diy_table", "分组导航方式");
             public readonly static Field FormSectionEyebrow = new Field("FormSectionEyebrow", "diy_table", "分组眉题");
             public readonly static Field FormRequiredCountText = new Field("FormRequiredCountText", "diy_table", "必填数量文案");

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import * as Vue from 'vue';
+import { renderToString } from '@vue/server-renderer';
+import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
+
+const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
+const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
+const render = Vue.compile(navigationTemplate);
+
+async function renderNavigation(table) {
+    const config = resolveFormPresentationConfig(table, {});
+    const sections = buildFormPresentationSections({
+        table, config, tabs: [{ Id: 'base', Name: '基本信息' }, { Id: 'contacts', Name: '联系人' }],
+        groupedFields: { base: [{ Name: 'Name', Component: 'Text' }], contacts: [{ Name: 'Contacts', Component: 'TableChild' }] }
+    });
+    const app = Vue.createSSRApp({
+        render,
+        data: () => ({ ShowPresentationSectionNavigation: true, PresentationNavigationTitle: '表单分组',
+            PresentationNavigationCountText: '2 项', PresentationSections: sections, FieldActiveTab: 'base',
+            PresentationNavigationFooter: { Visible: false }, EffectivePresentationConfig: config }),
+        methods: { ActivatePresentationSection() {} }
+    });
+    app.component('fa-icon', { render: () => Vue.h('i') });
+    app.directive('safe-html', { getSSRProps: ({ value }) => ({ innerHTML: value }) });
+    return renderToString(app);
+}
+
+test('navigation switches independently hide subtitle and badge in the real form template', async () => {
+    for (const hideCount of [0, 1]) for (const hideBadge of [0, 1]) {
+        const html = await renderNavigation({ FormHideNavigationCount: hideCount, FormHideNavigationBadge: hideBadge });
+        assert.equal(/<small>1 项<\/small>/.test(html), !hideCount);
+        assert.equal(html.includes('diy-form-section-nav__count'), !hideBadge);
+        assert.ok(html.includes('联系人'));
+        assert.ok(html.includes('2 项'), '分组总数不受这两个开关影响');
+    }
+});
+
+test('missing, null and disabled flags preserve legacy navigation; switch strings are normalized', () => {
+    for (const value of [undefined, null, '', 0, '0', false, 'false', 'invalid']) {
+        const config = resolveFormPresentationConfig({ FormHideNavigationCount: value, FormHideNavigationBadge: value }, {});
+        assert.equal(config.Navigation.HideCount, false);
+        assert.equal(config.Navigation.HideBadge, false);
+    }
+    for (const value of [1, '1', true, 'true']) {
+        const config = resolveFormPresentationConfig({ FormHideNavigationCount: value, FormHideNavigationBadge: value }, {});
+        assert.equal(config.Navigation.HideCount, true);
+        assert.equal(config.Navigation.HideBadge, true);
+    }
+});
+
+test('physical table flags win over legacy config without hiding content header statistics', () => {
+    const table = { FormHideNavigationCount: 0, FormHideNavigationBadge: 1 };
+    const config = resolveFormPresentationConfig(table, { Navigation: { HideCount: true, HideBadge: false } });
+    assert.equal(config.Navigation.HideCount, false);
+    assert.equal(config.Navigation.HideBadge, true);
+    const [section] = buildFormPresentationSections({ table, config, tabs: [{ Id: 'base', Name: '基础' }],
+        groupedFields: { base: [{ Name: 'Name', Component: 'Text', NotEmpty: 1 }] } });
+    assert.equal(section.CountLabel, '1 项');
+    assert.equal(section.RequiredCount, 1);
+});

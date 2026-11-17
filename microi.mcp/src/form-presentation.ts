@@ -20,3 +20,11 @@ export function presentationValue(record: Record<string, unknown>, lower: string
 
 export const tableAlignValue = (record: Record<string, unknown>) => presentationValue(record, 'tableAlign', 'TableAlign', FORM_PRESENTATION_METADATA.field.TableAlign.values);
 export const fieldDescriptionModeValue = (record: Record<string, unknown>) => presentationValue(record, 'fieldDescriptionMode', 'FieldDescriptionMode', FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.values);
+
+/** 导航开关只接受物理列的 0/1/null；省略不改，不能把非法值静默转换成关闭。 */
+export function validateFormNavigationVisibility(record: Record<string, unknown>): void {
+  for (const key of ['FormHideNavigationCount', 'FormHideNavigationBadge']) {
+    const value = record[key];
+    if (value !== undefined && value !== null && value !== 0 && value !== 1) throw new Error(`${key} 只允许 0、1 或 null`);
+  }
+}

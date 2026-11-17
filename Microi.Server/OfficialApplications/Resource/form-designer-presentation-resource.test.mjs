@@ -13,6 +13,8 @@ const expectedFieldsByTab = {
         "FormPresentationDensity",
         "FormNavigationTitle",
         "FormNavigationCountText",
+        "FormHideNavigationCount",
+        "FormHideNavigationBadge",
         "FormSectionNavigation",
         "FormSectionEyebrow",
         "FormRequiredCountText"
@@ -65,6 +67,13 @@ function assertPresentationResource(resource, moduleResource) {
     }
 
     const legacy = fieldsByName.get("FormPresentation");
+    for (const name of ["FormHideNavigationCount", "FormHideNavigationBadge"]) {
+        assert.equal(fieldsByName.get(name).Component, "Switch");
+        assert.equal(Number(fieldsByName.get(name).DefaultValue), 0);
+        const physical = resource.PhysicalColumns.find(item => item.TABLE_NAME === 'diy_table' && item.COLUMN_NAME === name);
+        assert.equal(physical.IS_NULLABLE, 'YES');
+        assert.equal(physical.COLUMN_DEFAULT, null);
+    }
     assert.ok(legacy, "legacy FormPresentation must remain for old data compatibility");
     assert.equal(Number(legacy.Visible), 0);
     assert.equal(Number(legacy.AppVisible), 0);
@@ -105,7 +114,7 @@ test("DiyTable model projects every semantic presentation field", () => {
     const model = fs.readFileSync(modelUrl, "utf8");
     for (const names of Object.values(expectedFieldsByTab)) {
         for (const name of names.filter((item) => item !== "TabsPosition")) {
-            const type = name === "FormBannerEnabled" ? "int\\?" : "string";
+            const type = ["FormBannerEnabled", "FormHideNavigationCount", "FormHideNavigationBadge"].includes(name) ? "int\\?" : "string";
             assert.match(model, new RegExp(`\\[Field\\("${name}"\\)\\][\\s\\S]{0,160}public ${type} ${name}\\b`));
         }
     }
