@@ -2,6 +2,37 @@
 
 AI 引擎把对话、数据分析和内容创作接入吾码的用户权限与业务数据。先配置可用模型，再从 AI 助手选择任务；本页说明部署、会话与后端集成方式。
 
+## 免费中转凭据
+
+官方接口引擎接受匿名 `POST` 申请，每个可信公网 IP 按上海自然日最多领取一次，
+每次提供 100000 Token。需要官方节点部署后端 9.1.11 或后续兼容版本；
+只创建接口或安装应用包不能代替后端协议升级。
+
+```bash
+request_id=$(openssl rand -hex 32)
+curl --fail --silent --show-error \
+  -H 'Content-Type: application/json' -H 'apiengine: 1' \
+  --data "{\"RequestId\":\"$request_id\",\"Source\":\"manual\",\"TargetOsClient\":\"example\"}" \
+  'https://api.microi.net/apiengine/platform-ai-trial-apply?OsClient=iTdos'
+```
+
+这是凭据响应，请在安全终端执行，不要把结果贴到公共日志、截图或聊天中。
+`RequestId` 是需要保密的 32 字节随机值，重试必须使用原值和相同申请信息。
+成功返回 `Code=1`，`Data` 包含 `ApiKey`、固定官方 `Endpoint`、
+`GiftTokens=100000` 和申请记录标识。相同请求恢复原凭据，不重复发放。
+同一 IP 当日再次申请返回 `ReasonCode=IP_DAILY_LIMIT`；
+旧节点缺少可信 IP 协议时返回 `RUNTIME_UNAVAILABLE`，不会退回信任客户端 IP 参数。
+
+安装器和 SaaS 标准空库流程会自动申请并配置到 `mic_ai`；
+官方管理员可在“系统引擎 → AI 免费申请记录”查看日期、来源、目标租户、凭据尾号和额度，
+列表不显示密钥原文。申请记录、唯一索引和受管接口由 AI 助手应用交付。
+发行空库不携带实际申请、凭据或余额记录。
+
+赠送额度与产品 License 分开。开源部署只可使用已配置试用凭据的官方 HTTPS 中转普通对话，
+不因此获得个人版、企业版、任意第三方模型、建模或媒体权益。
+同一服务器出口 IP 当天开多个 SaaS 空库时，后续库可能受每日额度限制；
+开库返回的 `AiTrial` 会说明是否已配置及原因，不能向不同客户复制同一试用密钥。
+
 原生剪辑接入见[CPU时间线剪辑导出（9.0.3候选）](./ai-cpu-timeline)：本人私有镜头探针、固定24fps有声N镜导出、独立CPU队列与资料盘预算。候选文档不代表已在目标节点开放，TTS与S2V见[本地配音与声音驱动视频](./ai-local-speech-s2v)，目标配音/字幕/口型仍须分别验收。
 
 ## 会话历史按需加载
