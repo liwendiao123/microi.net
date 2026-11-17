@@ -1,0 +1,84 @@
+// 手机只保留一层内容表面；查看态紧凑排列，编辑态沿用44px控件与原校验管线。
+@media (max-width: 768px) {
+    .itdos-diy-form:not(.diy-form--design-mode) {
+        .diy-form-presentation-layout { gap: 4px; }
+        .diy-form-section-nav {
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+        .diy-form-section-nav__items {
+            display: flex;
+            flex: 1 1 auto;
+            flex-flow: row nowrap;
+            gap: 4px;
+            width: 100%;
+            min-width: 0;
+            overflow-x: auto;
+            overscroll-behavior-inline: contain;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
+        }
+        .diy-form-section-nav .diy-form-section-nav__item {
+            flex: 0 0 auto;
+            width: auto;
+            min-width: 0;
+            min-height: 44px;
+            padding: 4px 8px;
+            gap: 6px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+        }
+        .diy-form-section-nav .diy-form-section-nav__item.active { background: var(--el-color-primary-light-9); }
+        .diy-form-section-nav__icon { display: none; }
+        .diy-form-section-nav__copy b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+        .diy-form-section-nav__head,
+        .diy-form-section-nav__count,
+        .diy-form-section-nav__copy small { display: none; }
+        .diy-form-presentation-main { min-height: 0; padding: 0 10px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--mci-radius-sm, 6px); background: var(--el-bg-color); box-shadow: none; }
+        .diy-form-section-head { align-items: center; gap: 6px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
+        .diy-form-section-head__icon { display: none; }
+        .diy-form-section-head h3 { margin: 0; font-size: 14px; line-height: 22px; }
+        .diy-form-section-head__tags { gap: 4px; }
+        .diy-form-section-head__tags :deep(.el-tag) { height: 20px; padding-inline: 5px; font-size: 11px; }
+        .diy-form-section-head__tags :deep(.el-tag.el-tag--primary) { border-color: transparent; background: var(--el-fill-color-light); color: var(--el-text-color-regular); }
+        :deep(.field-form) { min-height: 0 !important; padding: 0 !important; border: 0; border-radius: 0; background: transparent; }
+        :deep(.field-form-tabs > .el-tabs__content > .el-tab-pane) { min-height: 0; }
+        :deep(.diy-presentation-field-card > .container-form-item),
+        :deep(.diy-modern-field-card > .container-form-item) { height: auto; min-height: 0; padding: 4px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+        :deep(.el-form-item__label) { font-weight: 500; color: var(--el-text-color-regular); }
+        .diy-field-label { gap: 3px; }
+        :deep(.diy-field-description-hint) { width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-block: -8px; }
+        :deep(.diy-field-description-hint svg) { width: 15px; height: 15px; }
+
+        &.diy-form--view-mode {
+            :deep(.diy-modern-field-card > .container-form-item) { padding: 6px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
+            :deep(.diy-modern-field-card:last-child > .container-form-item) { border-bottom: 0; }
+            :deep(.diy-modern-field-card:not(.diy-modern-field-card--tall) .el-form-item:not(.hide-label):not(.is-field-container)) {
+                display: grid;
+                grid-template-columns: minmax(100px, 36%) minmax(0, 1fr);
+                align-items: start;
+                column-gap: 10px;
+            }
+            :deep(.diy-modern-field-card .el-form-item__label) {
+                width: auto !important;
+                min-height: 22px;
+                height: auto;
+                margin: 0;
+                padding: 0;
+                line-height: 22px;
+                white-space: normal;
+                text-align: left;
+                justify-content: flex-start;
+            }
+            .diy-field-label__text { white-space: normal !important; }
+            :deep(.diy-modern-field-card .el-form-item__content) { min-height: 22px; margin-left: 0 !important; line-height: 22px; }
+            :deep(.diy-readonly-value) { min-height: 22px; padding: 0; font-size: 14px; font-weight: 500; line-height: 22px; }
+            :deep(.diy-modern-field-card--tall .el-form-item__content) { margin-top: 4px; }
+            .diy-form-section-head__tags :deep(.el-tag.el-tag--danger) { display: none; }
+        }
+    }
+}

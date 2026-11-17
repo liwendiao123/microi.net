@@ -2090,6 +2090,7 @@ export default {
 .login-method-bubble.is-microi { --bubble-accent: #2376f3; }
 .login-method-bubble.is-gitee { --bubble-accent: #c71d23; }
 .login-method-bubble.is-wechat { --bubble-accent: #07c160; }
+.login-method-bubble.is-wecom { --bubble-accent: #1677d2; }
 .login-method-bubble.is-github { --bubble-accent: #59636e; }
 
 .login-method-bubble:disabled {

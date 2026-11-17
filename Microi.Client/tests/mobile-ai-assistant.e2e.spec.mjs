@@ -164,13 +164,27 @@ test("真实登录后展示独立 AI 槽并打开同协议移动助手", async (
         timeout: 15_000
     });
 
-    const [navBox, aiBox] = await Promise.all([nav.boundingBox(), aiEntry.boundingBox()]);
+    const [shellBox, navBox, aiBox] = await Promise.all([
+        shell.boundingBox(), nav.boundingBox(), aiEntry.boundingBox()
+    ]);
+    expect(shellBox).not.toBeNull();
     expect(navBox).not.toBeNull();
     expect(aiBox).not.toBeNull();
-    expect(aiBox.width).toBeGreaterThanOrEqual(54);
-    expect(aiBox.height).toBeGreaterThanOrEqual(54);
-    expect(aiBox.x - (navBox.x + navBox.width)).toBeGreaterThanOrEqual(6);
+    expect(aiBox.width).toBeGreaterThanOrEqual(44);
+    expect(aiBox.height).toBeGreaterThanOrEqual(44);
+    // 一体化底栏保持独立按钮与不重叠；测实际矩形而不要求旧悬浮样式的间距。
+    expect(aiBox.x + 1).toBeGreaterThanOrEqual(navBox.x + navBox.width);
+    expect(aiBox.x - (navBox.x + navBox.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(navBox.y + navBox.height - (aiBox.y + aiBox.height))).toBeLessThanOrEqual(4);
+    expect(Math.abs(shellBox.y + shellBox.height - 844)).toBeLessThanOrEqual(1);
+    const tabItems = nav.locator(".tabbar-item");
+    await expect(tabItems).toHaveCount(4);
+    for (const item of await tabItems.all()) {
+        const box = await item.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+    }
 
     await page.screenshot({
         path: path.join(SCREENSHOT_DIR, "mobile-ai-bottom-dock-390x844.png"),

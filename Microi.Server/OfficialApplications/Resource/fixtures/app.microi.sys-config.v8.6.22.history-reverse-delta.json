@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.sys-config.json",
+  "sourceVersion": "v8.6.22",
+  "sourceSize": 521386,
+  "sourceSha256": "bbc815d5b84ac6b7961fe4a70bd2c28822fffa80ea19e893f4bae5ada3afcd6c",
+  "targetVersion": "v8.6.21",
+  "targetSize": 516204,
+  "targetSha256": "bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5",
+  "operations": [
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "1"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "FieldCount"
+      ],
+      "value": 168
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "PhysicalColumnCount"
+      ],
+      "value": 455
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 9,
+      "remove": 185,
+      "insert": ""
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Version"
+      ],
+      "start": 6,
+      "remove": 1,
+      "insert": "1"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Title"
+      ],
+      "start": 0,
+      "remove": 10,
+      "insert": "统一资源历史与框架状态显隐"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Content"
+      ],
+      "start": 0,
+      "remove": 164,
+      "insert": "增加顶部/侧栏独立隐藏选项、Mongo最新与历史只读接口及128项多设备/租户扩展目录；保留客户布局、显隐选择和CreateIfMissing Hook。完整采集与圆仪表需配套本轮更新后的后端/前端，最低9.0.9"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ReleaseTime"
+      ],
+      "start": 9,
+      "remove": 10,
+      "insert": "4 00:59:29"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ServerMinVersion"
+      ],
+      "start": 2,
+      "remove": 4,
+      "insert": "0.9"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ClientMinVersion"
+      ],
+      "start": 2,
+      "remove": 4,
+      "insert": "0.9"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DDLStatements",
+        0,
+        "DDL"
+      ],
+      "start": 8220,
+      "remove": 219,
+      "insert": ""
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 455
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 455
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 455
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 455
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 168
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 168
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 168
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 168
+    }
+  ]
+}

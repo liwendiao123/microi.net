@@ -18,7 +18,7 @@
         <el-tab-pane label="AI开发推荐提示词" name="development">
             <p class="ai-connection-intro">完成 MCP 连接后，复制下面的提示词，将【连接名】、【需求描述】和【路径，可选】替换为实际内容，再发送给 AI。</p>
             <pre class="ai-connection-prompt ai-development-prompt" tabindex="0" aria-label="AI开发推荐提示词正文">{{ AI_DEVELOPMENT_PROMPT }}</pre>
-            <p class="ai-connection-note">提示词已包含 Skills 默认交付要求 1–10。只读分析和局部修改按实际范围执行，生产数据和客户部署需明确授权。</p>
+            <p class="ai-connection-note">完整交付要求由吾码 Skills 维护。只读分析和局部修改按实际范围执行。</p>
         </el-tab-pane>
         <el-tab-pane label="角色 AI 开发权限" name="roles" lazy><MciMcpRolePermissions/></el-tab-pane>
         </el-tabs>

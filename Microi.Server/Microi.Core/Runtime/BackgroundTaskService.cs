@@ -1344,10 +1344,22 @@ namespace Microi.net
                     }
                     else if (AiLocalMediaBackgroundTaskService.IsWorker(item.ApiEngineKey))
                     {
-                        var runtime = MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>();
-                        if (runtime == null) throw new InvalidOperationException("本机媒体原生运行时尚未安装。");
-                        rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
-                            trustedUser, param, cancellation.Token).ConfigureAwait(false);
+                        if (item.ApiEngineKey == AiLocalMediaBackgroundTaskService.MeasurementWorker)
+                        {
+                            // 观察者与媒体使用不同的原生 lane；整个运行期持续采样，不能让普通
+                            // 可编辑 V8 冒名替换，也不能把三秒一次的媒体恢复当作资源峰值采样。
+                            var measurement = MicroiEngine.TryGetService<IAiLocalMediaMeasurementRuntime>();
+                            if (measurement == null) throw new InvalidOperationException("本机媒体容量测量运行时尚未安装。");
+                            rawResult = await measurement.RunMeasurementAsync(item.Id, item.FencingToken, item.OsClient,
+                                trustedUser, param, cancellation.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            var runtime = MicroiEngine.TryGetService<IAiLocalMediaTaskRuntime>();
+                            if (runtime == null) throw new InvalidOperationException("本机媒体原生运行时尚未安装。");
+                            rawResult = await runtime.RunAsync(item.Id, item.FencingToken, item.OsClient,
+                                trustedUser, param, cancellation.Token).ConfigureAwait(false);
+                        }
                     }
                     else if (AiImageBackgroundTaskService.IsImageWorker(item.ApiEngineKey))
                     {

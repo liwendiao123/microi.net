@@ -8,6 +8,8 @@ import {configureLocalMediaPackages} from './configure-ai-local-media-resource.m
 import {configureOfficialPackageChangeLogs,localMediaReleaseDefinitions as releases} from './configure-official-package-changelogs.mjs';
 import {configurePackageModel,packageDefinitions,aiLocalMediaMigrationFloor} from './configure-v8-first-platform-packages.mjs';
 import {compareSemanticVersions} from './application-store-replica-sync.mjs';
+import {withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
+import {validateGeneratorAiTrialPackage} from './ai-trial-generator-contract.mjs';
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const load=name=>JSON.parse(fs.readFileSync(path.join(directory,name),'utf8'));
 const ai=load('app.microi.ai-engine.json'),saas=load('app.microi.saas-engine.json');
@@ -46,7 +48,7 @@ test('default regeneration preserves both packages exact canonical bytes three t
 test('explicit releaseTime still applies to both current reviewed package logs',()=>{
   // Exercise the release-time override at the CPU projection's own revision.
   // The same override must not rewrite the subsequent full package's log.
-  const previous=(input,filename)=>{const copy=structuredClone(input);copy.PackageInfo.Version=releases[filename].version;return copy;};
+  const previous=(input,filename)=>{const copy=filename==='app.microi.ai-engine.json'?withoutReviewedTrial(input):structuredClone(input);copy.PackageInfo.Version=releases[filename].version;return copy;};
   const result=run(previous(ai,'app.microi.ai-engine.json'),previous(saas,'app.microi.saas-engine.json'),{releaseTime:'2026-11-13 08:09:10'});
   for(const x of Object.values(result))assert.equal(x.PackageInfo.ChangeLog.ReleaseTime,'2026-11-13 08:09:10');
   assert.equal(result.ai.PackageInfo.Version,'v9.0.4');assert.equal(result.saas.PackageInfo.Version,'v8.8.25');
@@ -59,14 +61,14 @@ for(const target of ['ai','saas'])test('higher '+target+' package retains whole 
   assert.equal(JSON.stringify(input),before,'caller input is immutable');
 });
 test('higher ServerMinVersion is preserved for both packages and older minima advance to the independently reviewed903 requirement',()=>{
-  const a=structuredClone(ai),s=structuredClone(saas);a.PackageInfo.ServerMinVersion='10.0.0';s.PackageInfo.ServerMinVersion='9.4.0';
+  const a=withoutReviewedTrial(ai),s=structuredClone(saas);a.PackageInfo.ServerMinVersion='10.0.0';s.PackageInfo.ServerMinVersion='9.4.0';
   let result=run(a,s);assert.equal(result.ai.PackageInfo.ServerMinVersion,'10.0.0');assert.equal(result.saas.PackageInfo.ServerMinVersion,'9.4.0');
   a.PackageInfo.ServerMinVersion='8.0.0';delete s.PackageInfo.ServerMinVersion;
   result=run(a,s);assert.equal(result.ai.PackageInfo.ServerMinVersion,'9.0.3');assert.equal(result.saas.PackageInfo.ServerMinVersion,'9.0.3');
 });
-test('a higher Managed runtime117 rejects reviewed116 export before body downgrade and caller inputs stay exact',()=>{
+test('a higher Managed runtime rejects the reviewed export export before body downgrade and caller inputs stay exact',()=>{
   const a=structuredClone(ai),e=exportsFor(),engine=a.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime');
-  engine.Version='v1.1.7';engine.ApiV8Code='future protected runtime body';
+  engine.Version='v99.0.0';engine.ApiV8Code='future protected runtime body';
   const snapshots=[JSON.stringify(a),JSON.stringify(saas),JSON.stringify(e)];
   assert.throws(()=>configureLocalMediaPackages(a,saas,e.native,e.config),/newer than reviewed export/);
   assert.deepEqual([JSON.stringify(a),JSON.stringify(saas),JSON.stringify(e)],snapshots);
@@ -85,13 +87,13 @@ test('global current-package regeneration remains byte-idempotent and its future
   const future=higher(ai),result=configurePackageModel(structuredClone(future),definition);
   assert.equal(result.PackageInfo.Version,future.PackageInfo.Version);assert.deepEqual(result.PackageInfo.ChangeLog,future.PackageInfo.ChangeLog);
 });
-test('old634 fixture advances to reviewed903 while retaining782 migration floor,902 host and exact4engine closure',()=>{
+test('old634 fixture advances to reviewed903 while current narrow runtime requires9110 and exact6engine closure',()=>{
   const source=fs.readFileSync(path.join(directory,'ai-engine-package-contract.test.mjs'),'utf8');
   const start=source.indexOf('function fixtureEngine('),end=source.indexOf('function configuredFixture(',start);assert.ok(start>=0&&end>start);
   const input=new Function('legacyStoreEngineKeys','aiRemovedDuplicateTableNames',source.slice(start,end)+'\nreturn createV634Fixture();')(definition.removeEngines,definition.removeTables);
   assert.equal(input.PackageInfo.Version,'v6.3.4');
   const result=configurePackageModel(input,definition);assert.equal(result.PackageInfo.Version,'v9.0.3');
-  assert.ok(compareSemanticVersions(result.PackageInfo.Version,'v7.8.2')>=0);assert.equal(result.PackageInfo.ServerMinVersion,'9.0.2');assert.equal(result.SysApiEngines.length,4);
+  assert.ok(compareSemanticVersions(result.PackageInfo.Version,'v7.8.2')>=0);assert.equal(result.PackageInfo.ServerMinVersion,'9.1.11');assert.equal(result.SysApiEngines.length,6);
   assert.ok(!result.DiyTables.some(x=>x.Name==='mci_ai_timeline_receipt'));
 });
 test('metadata repair preserves the genuinely published CPU receipt without creating configuration,records or altering policies and schemas',()=>{
@@ -100,7 +102,8 @@ test('metadata repair preserves the genuinely published CPU receipt without crea
     for(const key of Object.keys(before).filter(k=>k!=='PackageInfo'))assert.deepEqual(result[name][key],before[key],name+'.'+key);
     assert.deepEqual(result[name].PackageInfo.RequiredPlatformCapabilities,before.PackageInfo.RequiredPlatformCapabilities);
   }
-  assert.equal(ai.DiyTables.filter(x=>x.Name==='mci_ai_timeline_receipt').length,1);assert.equal(ai.SysApiEngines.length,4);
+  assert.equal(ai.DiyTables.filter(x=>x.Name==='mci_ai_timeline_receipt').length,1);assert.equal(withoutReviewedTrial(ai).SysApiEngines.length,6);
+  assert.deepEqual(validateGeneratorAiTrialPackage(ai),['platform-ai-trial-apply']);
 });
 
 test('historical migration floor is named separately from the CPU904 current release',()=>{assert.equal(aiLocalMediaMigrationFloor.version,'v9.0.3');assert.equal(aiLocalMediaMigrationFloor.serverMinVersion,'9.0.2');assert.equal(releases['app.microi.ai-engine.json'].version,'v9.0.4');assert.equal(releases['app.microi.ai-engine.json'].serverMinVersion,'9.0.3');});

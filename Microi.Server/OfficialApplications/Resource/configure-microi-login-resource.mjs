@@ -104,13 +104,13 @@ function configureBinding(pkg, source) {
   const engine = pkg.SysApiEngines.find(item => item.ApiEngineKey === key);
   if (!engine || pkg.ResourcePolicies.ApiEngines[key]?.UpgradePolicy !== 'Managed') throw new Error('Microi 登录缺少官方托管绑定接口');
   engine.ApiV8Code = source;
-  engine.Version = 'v1.1.1';
+  engine.Version = 'v1.2.0';
   const history = '2026-10-14 v1.1.1 本人列表与解绑通过一次性可信宿主调用进入内部引擎，并在租户 Hook 前消费授权；保持 StopHttp、当前用户及绑定归属校验。';
   if (!String(engine.ChangeHistory || '').includes(history)) engine.ChangeHistory = `${history}\n${engine.ChangeHistory || ''}`;
   const capabilities = pkg.PackageInfo.RequiredPlatformCapabilities || [];
   pkg.PackageInfo.RequiredPlatformCapabilities = [...new Set([
     ...capabilities.filter(item => !String(item).startsWith(`ApiEngine:${key}@`)),
-    `ApiEngine:${key}@v1.1.1`,
+    `ApiEngine:${key}@v1.2.0`,
   ])];
 }
 

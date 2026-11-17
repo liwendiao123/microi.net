@@ -219,7 +219,24 @@ return { Code: 1, Data: user };
 
 网页影视桥只允许固定Managed Key调用 `V8.AI.VideoFlow/VideoFlowStream/ValidateVideoFlowUpload`。会话、JWT Did、已配置Origin、HMAC及地址只在可信后端解析；会话/密钥不得写日志、磁盘、业务表或前端。媒体仅HDFS原生multipart/Range，注册先校验本人原生上传proof再流式读回SHA/大小；V8可信FormEngine写入会跳过外部附件proof，不能把调用成功当来源证据。当前项目用户AGENTS明确的 `sys_osclients` 单一事实源优先于本Skill中通用配置迁移建议。
 
+正式 MCP 的无 Origin 例外仅用于管理员插件控制：真实过滤器放行的活动 `MCP/VSCode`
+会话、当前平台管理员主库复核、固定 `nz-videoflow-admin`、非 Stream，且仅
+`GET /api/microi/admin/plugins` 或 `POST /api/microi/admin/plugins/install`。
+复用 `microi_run_engine` 的原参数/确认合同；安装只提交已审查的
+`artifactId + expectedSha256`，Unknown 先回读。来源证明是宿主私有写入的请求内
+AsyncLocal，绑定租户、本人、原令牌与 HTTP 请求，结束/异常后连捕获的异步上下文也撤销；
+普通 Header、Body、旧 Items 动作字符串和 V8 CLR 均不可建立或转授。
+签名保留实际空 `SessionOrigin`，不能伪造浏览器地址；非空来源仍按原白名单验证。
+其它 admin/creator/文件/模型/媒体/Stream 不放开。需核对实际后端已包含并部署该修复，
+源码与回归通过不能冒充正式 MCP 已能安装，也不能把 `ready:false` 当插件功能验收完成。
+
 影视桥SaaS配置仅正式 `microi_manage_saas_videoflow` Inspect/Save：当前主租户真实交互管理员、固定六字段、行锁CAS、密钥只写/HasSharedSecret、提交后配置刷新。正文不能覆盖租户或记录Id，普通FormEngine不能读取密钥/改写服务目标；密钥不得借通用表工具、SQL、临时维护引擎或双事实源绕过。保存未知先Inspect；Persisted=true但运行回读待完成不得自动重投，实际后端9.0.8和工具渠道可用性须分别验收。
+
+多模型配套候选增加 `sys_osclients.AiVideoFlowModels` 可空mediumtext只读目录，同一专用MCP按Revision/CAS维护；官方母版字段、物理列和DDL先回读，再由SaaS应用发布，不种入租户目录值。旧六项配置协议不能冒充新目录支持；保存参数和最低版本以实际发行能力为准，不写平行配置源。
+
+固定本人 `nz-videoflow-chat` 的 `Action:ListModels` 仅返回 `Models[{Alias,Label,ContextWindow,MaxOutputTokens}] + DefaultAlias=director`，Alias仅director或director:<受管别名>，无真实模型Id、地址或凭据。列表和执行都复核当前租户、DiyToken本人及模型授权，不缓存跨账号目录；显式选择失效须拒绝，不能静默切云模型。只有实际中转路由读取中转Secret，本地模型不因历史Secret存在改变路由，保留既有云配置。无认证本地模型仍走正式受管入口，通用管理员表工具写ApiKey占位同样不得绕过密钥限制。
+
+原RequestId、实际模型和规范化请求共同绑定永久回执；同号换模型或请求内容拒绝，Unknown保留并只核原请求，不自动重投或删除回执。能力目录是安全投影，不是授权票据，不能由前端别名、显示名或上下文容量跳过真实授权和原有请求预算。
 
 管理文件镜像仅固定 `nz-videoflow-admin-file→V8.AI.VideoFlowMirror`：真实管理员及来源项目主库归属都要复核；目标归当前管理员本人，来源Owner只做溯源。0–100MiB有界流、精确SHA/长度、固定内网端点和永久唯一回执共同约束，未知状态不可自动重新下载；回执不存Token、秘密或短URL。公开Prepare/Register/Resolve分请求提交，已提交后签发原名/MIME且强制attachment的原生HDFS短链，不经V8 Base64。内部模型/文件回执表禁止通用Client CRUD，即使管理员也不能绕过去重。
 

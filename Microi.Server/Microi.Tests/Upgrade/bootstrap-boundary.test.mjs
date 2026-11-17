@@ -98,6 +98,17 @@ test('启动包保留 SaaS 物理兼容但不安装可选功能的配置界面',
   assert.equal(pkg.DiyFieldRetirements?.length || 0, 0, '缩小恢复范围不能卸载既有应用的字段');
 });
 
+test('启动包仅排除企业目录可选界面元数据，保留身份状态物理列', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const user = pkg.DiyTables.find(row => row.Name.toLowerCase() === 'sys_user');
+  assert.ok(user);
+  assert.equal(pkg.DiyFields.some(field => field.TableId === user.Id && field.Name === 'EnterpriseDirectoryOnly'), false);
+  assert.equal(pkg.PhysicalColumns.filter(column =>
+    column.TABLE_NAME.toLowerCase() === 'sys_user' && column.COLUMN_NAME === 'EnterpriseDirectoryOnly').length, 1);
+  assert.ok(pkg.DDLStatements.some(row =>
+    row.TableName.toLowerCase() === 'sys_user' && row.DDL.includes('`EnterpriseDirectoryOnly`')));
+});
+
 test('启动字段压缩保留当前控件、共享设置、未知扩展与显式空值', async () => {
   const {projectBootstrapField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
   const original = {Name:'Caption', Component:'Text', Config:JSON.stringify({
@@ -131,6 +142,21 @@ test('默认恢复资源有明确容量预算，可选应用增长不能自动�
   for (const ddl of pkg.DDLStatements.filter(row => /^CREATE\s+(?:UNIQUE\s+)?INDEX/i.test(row.DDL))) {
     assert.equal(ddl.TableName.toLowerCase(), 'sys_microistore_package', '启动不得创建推广、邀请等可选功能索引');
   }
+});
+
+test('企业微信配置界面由系统设置应用交付，启动保留实体列且不退役存量字段', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const fullTable = full.DiyTables.find(table => table.Name.toLowerCase() === 'sys_config');
+  const bootTable = boot.DiyTables.find(table => table.Name.toLowerCase() === 'sys_config');
+  for (const name of ['WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom']) {
+    assert.equal(full.DiyFields.filter(field => field.TableId === fullTable.Id && field.Name === name).length, 1);
+    assert.equal(boot.DiyFields.some(field => field.TableId === bootTable.Id && field.Name === name), false);
+    assert.ok(boot.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'sys_config' && column.COLUMN_NAME === name));
+    assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_config'
+      && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')));
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
 });
 
 test('高级表单配置元数据归完整应用，启动仍保留新增实体列兼容', () => {
@@ -304,4 +330,20 @@ test('材质与弹窗高度归完整应用设计界面，启动仅保留实体�
     }
   }
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+});
+
+test('企业微信配置留在完整设置应用，启动省去四个UI字段而保留实体和现有租户元数据', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const table = full.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  const projected = boot.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  for (const name of ['WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom']) {
+    assert.equal(full.DiyFields.filter(row => row.TableId === table.Id && row.Name === name).length, 1);
+    assert.equal(boot.DiyFields.some(row => row.TableId === projected.Id && row.Name === name), false);
+    assert.ok(boot.PhysicalColumns.some(row => row.TABLE_NAME.toLowerCase() === 'sys_config' && row.COLUMN_NAME === name));
+    assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_config'
+      && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')));
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+  assert.ok(boot.DiyFields.length <= 800);
 });

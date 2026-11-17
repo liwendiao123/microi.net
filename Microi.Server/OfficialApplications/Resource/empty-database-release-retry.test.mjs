@@ -12,6 +12,11 @@ function run(prepareResult, checkpoint = {}, extra = {}, parameters = {}) {
     DateNow: () => '2026-09-07 03:38:00', console: { error() {} },
     V8: { OsClient: 'iTdos', CurrentUser: { Id: 'admin', Level: 9999 },
       Param: { _BackgroundTaskId: 'task', _BackgroundTaskCheckpoint: checkpoint, ...parameters },
+      // 新存储兼容先读取固定 information_schema；无行格式差异的旧租约场景不增加 ALTER 或改变回执。
+      Db: { FromSql(sql) {
+        assert.match(sql, /^SELECT TABLE_NAME FROM information_schema\.tables/);
+        return { ToArray: () => [] };
+      } },
       ApiEngine: { Run: () => ({ Code: 1, Data: { Sql: 'DELETE FROM some_optional_table;' } }) },
       Method: {
         UpdateBackgroundTask() {}, AddSysLog() { audit++; },

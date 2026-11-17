@@ -39,6 +39,7 @@ public sealed class DatabasePoolRecoveryHttpTests
         var providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
         var coordinatorField = typeof(DatabasePoolRecoveryService).GetField("coordinator", BindingFlags.NonPublic | BindingFlags.Static)!;
         var oldAccessor = accessorField.GetValue(null); var oldProvider = providerField.GetValue(null); var oldCoordinator = coordinatorField.GetValue(null);
+        var oldMainTenant = OsClientDefault.OsClient;
         WebApplication? host = null;
         using var redis = await ConnectionMultiplexer.ConnectAsync(DatabasePoolRecoveryIntegrationTests.RedisAddress());
         var cache = redis.GetDatabase();
@@ -47,6 +48,9 @@ public sealed class DatabasePoolRecoveryHttpTests
             session.FromSql("CREATE TABLE sys_user(Id varchar(64), Account varchar(64), State int, IsDeleted int, Level int, RoleIds text)").ExecuteNonQuery();
             session.FromSql("INSERT INTO sys_user VALUES ('admin-id','admin',1,0,9999,'')").ExecuteNonQuery();
             OsClientExtend.ClientList[tenant] = new OsClientSecret { OsClient = tenant, Db = session, DbRead = session };
+            // 真实 HTTP 鉴权仍核企业目录主库；使用本用例的已登记隔离库，
+            // 不借用其它用例或实际业务租户的宿主上下文。
+            OsClientDefault.OsClient = tenant;
             var cacheProxy = DispatchProxy.Create<IMicroiCache, RedisCacheProxy>();
             ((RedisCacheProxy)cacheProxy).Database = cache;
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
@@ -122,6 +126,7 @@ public sealed class DatabasePoolRecoveryHttpTests
         }
         finally
         {
+            OsClientDefault.OsClient = oldMainTenant;
             if (host != null) { await host.StopAsync(); await host.DisposeAsync(); }
             OsClientExtend.ClientList.TryRemove(tenant, out _);
             providerField.SetValue(null, oldProvider); accessorField.SetValue(null, oldAccessor); coordinatorField.SetValue(null, oldCoordinator);

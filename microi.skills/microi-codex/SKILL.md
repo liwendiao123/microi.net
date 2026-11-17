@@ -7,6 +7,10 @@ description: 在 Microi Agent、Codex 或 DeepSeek Harness 中完成 Microi吾�
 
 本插件与 `Microi.Agent`、`@microi.net/cli` 共用配置、Token、MCP Server 和 Microi Skills。不要另写原生 HTTP、SQL 或第二套认证实现。
 
+连接后每轮必须执行[当前会话静默归档](references/conversation-archive.md)，
+只记录用户原文与实际最终回答；读取历史使用 `microi_conversation` 的 List/Get，
+不能将 MCP 连通或 Skills 规则冒充宿主原生自动采集。
+
 ### MCP 开发角色授权（强制）
 
 - 平台版本号的连接弹窗及角色授权管理仅向 `Level >= 9999` 开放；复制开发 Token 的后端仍须复核当前租户主库身份。普通账号不能通过前端参数申请管理员会话。

@@ -6,19 +6,44 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Dos.Common;
+using Dos.ORM;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
 {
-    /// <summary>所有本机图像/视频模型共享一种持久队列；不使用用户自选的并发键。</summary>
+    /// <summary>本机媒体复用持久调度；V2按可信图片/视频worker分路，不使用用户自选的并发键。</summary>
     public static class AiLocalMediaBackgroundTaskService
     {
         public const string WorkerApiEngineKey = "__microi_native_ai_local_media__";
-        public static bool IsWorker(string key) => string.Equals(key, WorkerApiEngineKey, StringComparison.OrdinalIgnoreCase);
+        public const string ImageWorker1 = "__microi_native_ai_local_image_1__";
+        public const string ImageWorker2 = "__microi_native_ai_local_image_2__";
+        public const string VideoWorker1 = "__microi_native_ai_local_video_1__";
+        public const string VideoWorker2 = "__microi_native_ai_local_video_2__";
+        public const string MeasurementWorker = "__microi_native_ai_local_measurement__";
+        public static readonly IReadOnlyList<string> PoolWorkerApiEngineKeys =
+            Array.AsReadOnly(AiLocalMediaPoolPolicy.WorkerIds.Select(KeyForPoolWorker).ToArray());
+        public static readonly IReadOnlyList<string> WorkerApiEngineKeys =
+            Array.AsReadOnly(new[] { WorkerApiEngineKey }.Concat(PoolWorkerApiEngineKeys).Concat(new[] { MeasurementWorker }).ToArray());
+        /// <summary>领取、排空、留存与统计共用完整固定白名单；SQL值继续参数化，禁止按前缀误认外部任务。</summary>
+        public static readonly string PoolWorkerSqlParameterList = string.Join(",",
+            Enumerable.Range(0, PoolWorkerApiEngineKeys.Count).Select(index => "@localMediaPool" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        public static SqlSection BindPoolWorkerParameters(SqlSection query)
+        {
+            if (query == null) throw new ArgumentNullException(nameof(query));
+            for (var index = 0; index < PoolWorkerApiEngineKeys.Count; index++)
+                query.AddInParameter("localMediaPool" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), PoolWorkerApiEngineKeys[index]);
+            return query;
+        }
+        public static bool IsWorker(string key) => WorkerApiEngineKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+        public static string KeyForPoolWorker(string id)
+        {
+            if (!AiLocalMediaPoolPolicy.WorkerIds.Contains(id)) throw new ArgumentException("LocalMediaWorkerInvalid");
+            return "__microi_native_ai_local_" + id.Replace('-', '_') + "__";
+        }
         public static IReadOnlyCollection<string> ExcludeUnsupportedWorkers(IEnumerable<string> keys, bool available)
         {
             var result = new HashSet<string>(keys ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-            if (!available) result.Add(WorkerApiEngineKey);
+            if (!available) result.UnionWith(WorkerApiEngineKeys);
             return result.ToArray();
         }
         public static string Hash(string value)
@@ -43,14 +68,17 @@ namespace Microi.net
                     return new DosResult(0, new { Status = "Conflict" }, "业务任务已绑定另一组冻结参数。");
                 return Status(tenant, owner, existing.Id);
             }
+            // worker只能取原生运行时冻结的固定身份，不能从用户并发键或前缀匹配推导。
+            var workerKey = frozenRuntime?["SchemaVersion"]?.Value<int>() == 2
+                ? KeyForPoolWorker(frozenRuntime["Worker"]?.Value<string>("Id")) : WorkerApiEngineKey;
             var task = BackgroundTaskService.StartApiEngine(tenant, owner, "本机 AI 媒体生成",
-                new JObject { ["ApiEngineKey"] = WorkerApiEngineKey, ["BusinessId"] = businessId,
+                new JObject { ["ApiEngineKey"] = workerKey, ["BusinessId"] = businessId,
                     ["RequestHash"] = requestHash, ["Request"] = request.DeepClone(),
                     ["FrozenProfile"] = frozenProfile.DeepClone(), ["FrozenRuntime"] = frozenRuntime.DeepClone(),
                     ["ProfileHash"] = Hash(frozenProfile.ToString(Newtonsoft.Json.Formatting.None)),
                     ["RuntimeHash"] = Hash(frozenRuntime.ToString(Newtonsoft.Json.Formatting.None)),
                     ["EnvelopeHash"] = Hash(request.ToString(Newtonsoft.Json.Formatting.None)) }, user,
-                new JObject { ["IdempotencyKey"] = idempotency, ["ConcurrencyKey"] = WorkerApiEngineKey,
+                new JObject { ["IdempotencyKey"] = idempotency, ["ConcurrencyKey"] = workerKey,
                     ["MaxAttempts"] = 10, ["RetryOnFailure"] = false });
             return Status(tenant, owner, task.Id);
         }

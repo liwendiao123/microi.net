@@ -27,8 +27,8 @@ public sealed class McpLibraryMigrationTests
     {
         var actions = typeof(V8EngineController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any()).ToArray();
-        // 文件流、可信短信复制和影视配置必须完整转发到MCP类库，不能在Controller漏审实现。
-        Assert.Equal(122, actions.Length);
+        // 文件流、影视及本地媒体配置必须完整转发到MCP类库，不能在Controller漏审实现。
+        Assert.Equal(123, actions.Length);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PrivateFileUploadControl));
@@ -36,6 +36,9 @@ public sealed class McpLibraryMigrationTests
         var videoFlow = Assert.Single(actions, action => action.Name == nameof(V8EngineController.ManageSaasVideoFlow));
         Assert.Equal(typeof(Task<IActionResult>), videoFlow.ReturnType);
         Assert.Equal(typeof(Newtonsoft.Json.Linq.JObject), Assert.Single(videoFlow.GetParameters()).ParameterType);
+        var localMedia = Assert.Single(actions, action => action.Name == nameof(V8EngineController.ManageSaasLocalMedia));
+        Assert.Equal(typeof(Task<IActionResult>), localMedia.ReturnType);
+        Assert.Equal(typeof(Newtonsoft.Json.Linq.JObject), Assert.Single(localMedia.GetParameters()).ParameterType);
         foreach (var action in actions)
         {
             var implementation = typeof(V8McpEndpointService).GetMethod(action.Name);

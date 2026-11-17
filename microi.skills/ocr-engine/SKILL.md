@@ -1,6 +1,6 @@
 ---
 name: ocr-engine
-description: 为 Microi 吾码集成、配置、调用和验收通用 OCR 能力。处理 V8.OCR、/apiengine/platform-ocr-recognize、PaddleX/PaddleOCR 服务、SaaS 租户 OCR 配置、图片或 PDF 文字识别、OCR 安全边界、Docker 部署和多节点交付时使用。
+description: 为 Microi 吾码集成、配置、调用和验收 OCR。处理 V8.OCR、持久任务、PaddleX/PaddleOCR、SaaS、图片/发票PDF、有界视频与可信流采样、安全、Docker和多节点交付时使用。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -36,6 +36,8 @@ Microi 后端只实现统一 OCR 网关、租户隔离、协议适配和安全�
 | `OcrMaxFileMB` | 单文件大小上限 | `20` |
 | `OcrMaxPages` | PDF 页数上限 | `10` |
 | `OcrMinConfidence` | 返回文本最低置信度 | `0` |
+| `OcrVideoMaxFileMB` | 私有视频附件上限，硬上限1024MB | `512` |
+| `OcrVideoSourcesJson` | 管理员配置可信流Key、Url、Enabled、AllowedRoleIds | `[]` |
 
 这些配置不得投影到 `V8.OsClientModel`，不得由前端请求覆盖，不得写入普通日志。没有启用、没有 endpoint 或配置无效时必须失败关闭。
 
@@ -130,7 +132,23 @@ HTTP沿原 `platform-ocr-recognize` 传相同typed字段；Managed正文已完�
 - GPU 推理采用独立 Worker/服务池，避免 OCR 模型抢占 Microi API 内存。
 - 滚动升级时保持旧新 OCR 响应协议兼容；协议变更先扩展解析器，再升级服务。
 
-## 验收门禁
+## 持久 OCR、视频与超时排错
+
+- Managed v1.0.4 的 `Action:Describe` 返回 `Microi.OCR/2`、后台支持及 `VideoProtocolVersion`。视频需原生协议1；接口源码更新不能代替后端部署。
+- 长耗时使用 `Action:Submit,RequestId:<稳定值>`；返回 `Code=2/Data.TaskId`，按原Id调用 `Status/Result`。未完成Result为Code2，结束返回原OCR结果。输入摘要幂等、本人范围、最多尝试1次，无自动重试。查询不重新识别。
+- 任务内联文件最多2MiB；输入和结果保存在本人任务存储，须遵守权限与保留策略；普通审计日志仍不记原文。不把任务持久化误述成从未保存文件。
+- 专用MCP `microi_ocr_recognize` 新Schema包含 `background/requestId/taskId/video`；以当前 `describe_tool` 为准。旧已安装工具使用通用 `microi_run_engine` 调Managed协议，不能传未知字段假定生效。
+- 浏览器约30秒取消先检查实际Network时间及内嵌SDK `ApiEngine.Run` 第三参选项是否到达请求层；通用SDK已修复旧回调兼容和选项转发。fetch超时为 `TimeoutError/MICROI_HTTP_TIMEOUT`。CDN524是独立窗口，长任务不能只加timeout。未知结果先查原任务，不盲重发。
+- 图片/PDF仍用 `FileByteBase64/FileName`；原生、扫描、多页发票PDF均需真实模型验证。OCR不是发票验真或金额自动入账。加密、损坏和超限应失败关闭。
+- `Video`启用视频模式：`TimesSeconds`、零基 `FrameIndices`、起止区间三种互斥。默认0/5/10/15/20/25秒6帧，最多12帧、区间最多60秒、间隔至少1秒、帧号最多18000、文件寻址最多24h；不得默认全帧分析。
+- 大视频先上传私有存储，传 `Video.File` 的真实FilePathName及表/记录/字段/菜单授权上下文；与Base64、SourceKey三选一。流仅管理员受信SourceKey，不能传任意URL。未配角色默认平台管理员，普通用户须匹配服务端角色。
+- 流只采当前开始的短窗口，不支持历史帧定位或无限推理。示例：`Video:{SourceKey:'camera',EndSeconds:10,IntervalSeconds:5,MaxFrames:3}`。
+- 下载、探测、解码、串行帧OCR共享一个租户超时；本节点一个视频请求、忙时拒绝，逐像素哈希精确去重，失败不返回部分成功。输入至约4K、输出长边1280且不放大小图。节点限流不能当跨节点模型池租约。
+- 结果 `Frames` 含SampleIndex、FrameIndex或RequestedTimeSeconds、TimestampKind、Width/Height、Text/Regions及重复来源；不伪造精确PTS，PageCount不是帧数。
+- Linux固定 `/usr/bin/ffmpeg`、`ffprobe`、`prlimit`；Windows固定API输出 `tools/ocr/ffmpeg.exe/ffprobe.exe`。不用PATH或生产环境变量配置；核对可信版本、ACL、子进程取消与退出后临时目录清理。
+- Synology旧内核可能不支持NanoCPUs/CFS：按真实创建错误使用 `cpuset`+`cpu_shares`，模型卷使用named volume；NAS公网入口必须正确证书、来源ACL和反代超时。编辑器显示正文不等于compose文件已保存，核对磁盘字节数及容器配置。
+
+## 验收记录
 
 交付时分别报告：
 

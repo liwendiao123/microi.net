@@ -133,6 +133,7 @@ public sealed class FormEngineCountBatchIdentityTests
         private readonly FieldInfo accessor = typeof(DiyHttpContext).GetField("_httpContextAccessor", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly FieldInfo provider = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly object? oldAccessor, oldProvider;
+        private readonly string oldMainTenant;
         private readonly ServiceProvider services;
         internal readonly LegacySessionCredentialFixture Primary = new("count-test", "u1");
         public readonly TokenCache Cache;
@@ -140,6 +141,7 @@ public sealed class FormEngineCountBatchIdentityTests
         public IdentityFixture(Action<IServiceCollection>? configure = null)
         {
             oldAccessor = accessor.GetValue(null); oldProvider = provider.GetValue(null);
+            oldMainTenant = OsClientDefault.OsClient;
             var proxy = DispatchProxy.Create<IMicroiCache, TokenCache>(); Cache = (TokenCache)proxy;
             var registrations = new ServiceCollection().AddSingleton<IMicroiCacheTenant>(new TenantCache(proxy));
             configure?.Invoke(registrations);
@@ -150,9 +152,12 @@ public sealed class FormEngineCountBatchIdentityTests
             Cache.Model = new CurrentToken { OsClient = "count-test", Token = token, AuthVersion = DiyToken.CurrentAuthVersion,
                 CurrentUser = new JObject { ["Id"] = "u1", ["Level"] = 9, ["RoleIds"] = new JArray("role-a") } };
             Context.Request.Headers["OsClient"] = "count-test"; Context.Request.Headers["Authorization"] = "Bearer " + token;
+            // HTTP 请求头不能替代可信宿主主库；显式绑定本夹具，避免依赖前一用例
+            // 留下的主租户或空默认值的请求上下文回退。
+            OsClientDefault.OsClient = "count-test";
             DiyHttpContext.Configure(new HttpContextAccessor { HttpContext = Context }); provider.SetValue(null, services);
         }
-        public void Dispose() { accessor.SetValue(null, oldAccessor); provider.SetValue(null, oldProvider); services.Dispose(); Primary.Dispose(); }
+        public void Dispose() { OsClientDefault.OsClient = oldMainTenant; accessor.SetValue(null, oldAccessor); provider.SetValue(null, oldProvider); services.Dispose(); Primary.Dispose(); }
     }
     private sealed class TenantCache(IMicroiCache cache) : IMicroiCacheTenant
     {

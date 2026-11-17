@@ -163,8 +163,8 @@ onUnmounted(() => { alive = false; historyGeneration++; captchaGeneration++; pas
 .mci-license-form input, .mci-license-form select, .mci-license-form textarea { width: 100%; min-width: 0; box-sizing: border-box; min-height: 42px; padding: 10px 12px; border: 1px solid var(--portal-line, var(--vp-c-divider)); border-radius: var(--mci-radius-md, 6px); background: var(--portal-bg, var(--vp-c-bg-alt)); color: var(--portal-text, var(--vp-c-text-1)); font: inherit; }
 .mci-license-form input:focus-visible, .mci-license-form select:focus-visible, .mci-license-form textarea:focus-visible, .mci-license-files button:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .mci-license-primary, .mci-license-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 16px; border: 1px solid var(--portal-line, var(--vp-c-divider)); border-radius: var(--mci-radius-md, 6px); color: var(--portal-text, var(--vp-c-text-1)); background: var(--portal-bg, var(--vp-c-bg-alt)); font: inherit; font-size: 13px; cursor: pointer; line-height: 1.2; }
-.mci-license-primary { background: var(--vp-c-brand-1); color: var(--vp-c-white, #fff); border-color: var(--vp-c-brand-1); }
-.mci-license-primary:hover { background: var(--vp-c-brand-2); border-color: var(--vp-c-brand-2); color: var(--vp-c-white, #fff); }
+.mci-license-primary { background: var(--vp-button-brand-bg, var(--vp-c-brand-3)); color: var(--vp-button-brand-text, #fff); border-color: var(--vp-button-brand-bg, var(--vp-c-brand-3)); }
+.mci-license-primary:hover { background: var(--vp-button-brand-hover-bg, var(--vp-c-brand-3)); border-color: var(--vp-button-brand-hover-bg, var(--vp-c-brand-3)); color: var(--vp-button-brand-hover-text, var(--vp-button-brand-text, #fff)); }
 .mci-license-secondary:hover { background: var(--vp-c-default-soft); color: var(--portal-text, var(--vp-c-text-1)); }
 .mci-license-files button:disabled { opacity: .55; cursor: not-allowed; }
 .mci-license-actions { justify-content: flex-start; }
@@ -189,3 +189,4 @@ onUnmounted(() => { alive = false; historyGeneration++; captchaGeneration++; pas
   .mci-license-captcha img { width: 100px; }
 }
 </style>
+

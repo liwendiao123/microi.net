@@ -91,7 +91,8 @@ namespace Microi.net
                             if (!string.IsNullOrWhiteSpace(ioOut))
                             {
                                 // 格式: KB/t  tps  MB/s—取最后一条有效数值行
-                                foreach (var line in ioOut.Split('\n').Reverse())
+                                // 显式选择 LINQ 迭代器，避免新版运行时的数组原地 Reverse 扩展返回 void。
+                                foreach (var line in Enumerable.Reverse(ioOut.Split('\n')))
                                 {
                                     var parts = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                                     if (parts.Length >= 3 && double.TryParse(parts[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var kbt))

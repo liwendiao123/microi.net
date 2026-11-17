@@ -26,13 +26,15 @@ public sealed class V8McpAuthorizationTests
             .Where(method => method.GetCustomAttributes<HttpMethodAttribute>(true).Any())
             .ToArray();
 
-        // 可信短信复制、菜单恢复及六字段影视配置均纳入逐项权限审计，新增动作不能隐式获得权限。
-        Assert.Equal(122, actions.Length);
+        // 本地媒体配置属于管理员控制面；新增动作仍须纳入逐项权限审计，不能隐式获得权限。
+        Assert.Equal(123, actions.Length);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.ManageSaasVideoFlow)
+            && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.ManageSaasLocalMedia)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Equal(actions.Length, Microi.net.McpRoleActionCatalog.Scopes.Count);
         foreach (var action in actions)

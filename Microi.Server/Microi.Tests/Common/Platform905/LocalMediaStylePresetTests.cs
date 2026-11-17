@@ -8,6 +8,11 @@ namespace Microi.AI.Tests;
 
 public sealed class LocalMediaStylePresetTests
 {
+    private sealed class UnexpectedNetworkHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("Approved speech graph must not request loader metadata");
+    }
     private static LocalMediaProfile Profile(bool style = true) => new()
     {
         Key = "qwen-tts-customvoice", Kind = "audio", Enabled = true, Version = style ? "2" : "1",
@@ -106,10 +111,13 @@ public sealed class LocalMediaStylePresetTests
         var profile = Profile(style); profile.GraphFile = "graph.json";
         var file = Path.Combine(root, profile.GraphFile); var bytes = Encoding.UTF8.GetBytes(Graph(style).ToString(Formatting.None));
         File.WriteAllBytes(file, bytes); profile.GraphSha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var config = new AiLocalMediaConfiguration { WorkflowRoot = root, Profiles = [profile] };
+        // 真实 V1 配置始终带固定 Endpoint；V2 按该身份分组缓存，不能用缺地址的夹具误报目录不可用。
+        // 当前语音图没有模型加载节点，应完全离线；禁止测试无意请求本机或远端服务。
+        var config = new AiLocalMediaConfiguration { Endpoint = "http://comfy.test", WorkflowRoot = root, Profiles = [profile] };
         try
         {
-            var runtime = new AiLocalMediaTaskRuntime(new HttpClient(), (_, _) => config, _ => throw new Exception("NoGpuStoreExpected"), (_, _) => false);
+            using var http = new HttpClient(new UnexpectedNetworkHandler());
+            var runtime = new AiLocalMediaTaskRuntime(http, (_, _) => config, _ => throw new Exception("NoGpuStoreExpected"), (_, _) => false);
             var result = await runtime.GetModelsAsync("nz", new JObject { ["Id"] = "owner" });
             Assert.Equal(1, result.Code); var actual = JObject.FromObject(result.Data)["Profiles"]![0]!;
             Assert.Equal(style ? new[] { "", "SciFiRestrained" } : new[] { "" }, actual["StylePresets"]!.ToObject<string[]>());

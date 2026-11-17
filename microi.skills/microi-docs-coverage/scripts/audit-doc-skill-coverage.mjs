@@ -121,6 +121,7 @@ const dynamicBases = new Set([
   "V8.CurrentRow",
   "V8.CurrentUser",
   "V8.Field",
+  "V8.FilesByteBase64",
   "V8.Form",
   "V8.Header",
   "V8.OldForm",

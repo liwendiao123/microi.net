@@ -1,5 +1,6 @@
 <template>
     <div class="forklift-management left-right-page">
+        <EnterpriseDirectoryPanel :table-name="$route.meta?.DiyTableName || ($route.path === '/system/role' ? 'sys_role' : $route.path === '/system/dept' ? 'sys_dept' : $route.path === '/mic-sys-user' ? 'sys_user' : '')" />
         <el-row :gutter="isRoleTreeLayout ? 0 : 10" class="main-container left-right-layout" :class="{ 'role-tree-layout': isRoleTreeLayout }" v-if="ShowRowView">
             <component :is="isRoleTreeLayout ? 'MciResizablePane' : 'el-col'" v-if="!diyStore.IsPhoneView" v-bind="leftPanelProps" class="left-right-col left-tree-col" @commit="isRoleTreeLayout && savePanelLayout({ RoleTreeWidth: $event })" @update:collapsed="isRoleTreeLayout && savePanelLayout({ RoleTreeCollapsed: $event ? 1 : 0 })">
                 <el-card class="box-card left-tree-card">
@@ -9,7 +10,7 @@
             <el-col :span="diyStore.IsPhoneView || isRoleTreeLayout ? 24 : colData.Right" class="left-right-col right-table-col">
                 <el-card class="products-card right-content-card">
                     <div class="mobile-tree-toolbar" v-if="diyStore.IsPhoneView">
-                        <el-button circle type="primary" @click="MobileTreeDrawer = true" title="打开项目目录" aria-label="打开项目目录">
+                        <el-button circle @click="MobileTreeDrawer = true" title="打开项目目录" aria-label="打开项目目录">
                             <el-icon><Operation /></el-icon>
                         </el-button>
                     </div>
@@ -76,6 +77,7 @@ const DiyTableRowlist = defineAsyncComponent(() => import("@/views/form-engine/d
 
 export default {
     components: {
+        EnterpriseDirectoryPanel: defineAsyncComponent(() => import("@/views/system/components/enterprise-directory-panel.vue")),
         LeftView,
         RightView,
         DiyTableRowlist,
@@ -582,7 +584,7 @@ export default {
     .forklift-management {
         height: auto;
         min-height: 0;
-        padding: 6px;
+        padding: 0;
         overflow: visible;
     }
 
@@ -625,15 +627,17 @@ export default {
     }
 
     .right-content-card :deep(.el-card__body) {
-        padding: 6px;
+        padding: 0;
         overflow: visible;
     }
+
+    .right-content-card { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 
     .mobile-tree-toolbar {
         display: flex;
         align-items: center;
         position: fixed;
-        top: max(7px, env(safe-area-inset-top));
+        top: calc(4px + env(safe-area-inset-top, 0px));
         right: 12px;
         z-index: 1200;
         margin: 0;
@@ -645,6 +649,11 @@ export default {
         height: var(--mci-touch-target, 44px);
         padding: 0;
         margin: 0;
+        border-radius: 6px;
+        border-color: transparent;
+        background: transparent;
+        color: var(--el-text-color-regular);
+        box-shadow: none;
         pointer-events: auto;
     }
 }

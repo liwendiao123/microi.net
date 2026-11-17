@@ -59,6 +59,7 @@ AND (PwdChangeRequired=@OldRequired OR (PwdChangeRequired IS NULL AND @OldRequir
             if (!write || !string.Equals(table?.Trim(), "sys_user", StringComparison.OrdinalIgnoreCase) || row == null) return false;
             return row.Properties().Any(p => p.Name.Equals("PwdRevision", StringComparison.OrdinalIgnoreCase)
                 || p.Name.Equals("PwdChangeRequired", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("EnterpriseDirectoryOnly", StringComparison.OrdinalIgnoreCase)
                 || p.Name.Equals("PwdEncode", StringComparison.OrdinalIgnoreCase));
         }
 

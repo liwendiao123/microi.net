@@ -75,6 +75,7 @@ namespace Microi.net
             var error = ValidateRequest(request); if (error != null) return new DosResult(0, null, error);
             try
             {
+                tenant = EnterpriseDirectoryRuntime.FirstPasswordCompletionTenant(tenant, request.Value<string>("Challenge"));
                 EnsureReceiptReady(tenant);
                 var db = OsClientExtend.GetClient(tenant).Db;
                 var challenge = request["Challenge"].ToString(); var requestId = request["RequestId"].ToString();
@@ -163,6 +164,7 @@ VALUES (@Id,@RequestId,@UserId,@ChallengeHash,@RequestDigest,@CompletedAt,@NewRe
                 || !Regex.IsMatch(request["RequestId"].ToString(), "^[A-Za-z0-9-]{16,64}$")) return InvalidChallenge();
             try
             {
+                tenant = EnterpriseDirectoryRuntime.FirstPasswordCompletionTenant(tenant, request.Value<string>("Challenge"));
                 var row = OsClientExtend.GetClient(tenant).Db.FromSql("SELECT Id,ChallengeHash,CompletedAt FROM mci_password_change_receipt WHERE RequestId=@RequestId")
                     .AddInParameter("RequestId", request["RequestId"].ToString()).First<dynamic>();
                 if (row != null)

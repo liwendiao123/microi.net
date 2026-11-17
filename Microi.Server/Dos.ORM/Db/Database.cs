@@ -538,6 +538,7 @@ namespace Dos.ORM
         }
         private object DoExecuteScalar(DbCommand command)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
 
             WriteLog(command);
@@ -548,6 +549,7 @@ namespace Dos.ORM
 
         private int DoExecuteNonQuery(DbCommand command)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             if (IsBatchConnection)
             {
@@ -563,6 +565,7 @@ namespace Dos.ORM
         }
         private IDataReader DoExecuteReader(DbCommand command, CommandBehavior cmdBehavior)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
 
             WriteLog(command);
@@ -573,6 +576,7 @@ namespace Dos.ORM
 
         private async Task<object> DoExecuteScalarAsync(DbCommand command)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             WriteLog(command);
             return await command.ExecuteScalarAsync().ConfigureAwait(false);
@@ -580,6 +584,7 @@ namespace Dos.ORM
 
         private async Task<int> DoExecuteNonQueryAsync(DbCommand command)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             if (IsBatchConnection)
             {
@@ -592,6 +597,7 @@ namespace Dos.ORM
 
         private async Task<DbDataReader> DoExecuteReaderAsync(DbCommand command, CommandBehavior cmdBehavior)
         {
+            CommandExecutionPolicy.Validate(command);
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             WriteLog(command);
             return await command.ExecuteReaderAsync(cmdBehavior).ConfigureAwait(false);

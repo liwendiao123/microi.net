@@ -37,7 +37,6 @@
                 alt=""
                 aria-hidden="true"
             />
-            <span class="mobile-ai-entry__label">AI</span>
         </button>
     </div>
 </template>
@@ -143,27 +142,29 @@ const openAiAssistant = () => {
     right: 0;
     display: flex;
     align-items: flex-end;
-    gap: 9px;
+    gap: 0;
     box-sizing: border-box;
-    padding: 4px max(10px, var(--mci-safe-right, env(safe-area-inset-right, 0px)))
-        calc(4px + var(--mci-safe-bottom, env(safe-area-inset-bottom, 0px)))
-        max(10px, var(--mci-safe-left, env(safe-area-inset-left, 0px)));
+    padding: 0 var(--mci-safe-right, env(safe-area-inset-right, 0px))
+        var(--mci-safe-bottom, env(safe-area-inset-bottom, 0px))
+        var(--mci-safe-left, env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--el-border-color-lighter);
+    background: var(--mci-bg-elevated, var(--el-bg-color));
     z-index: 999;
     pointer-events: none;
 }
 
 .mobile-tabbar {
     min-width: 0;
-    height: 52px;
+    height: 48px;
     flex: 1;
     display: flex;
     justify-content: space-around;
     align-items: center;
     overflow: hidden;
-    border: 1px solid var(--mci-border-color, var(--el-border-color-lighter, #e4e7ed));
-    border-radius: 28px;
-    background: var(--mci-bg-elevated, var(--el-bg-color, #fff));
-    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06), 0 5px 18px rgba(15, 23, 42, 0.08);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     pointer-events: auto;
 
     .tabbar-item {
@@ -215,9 +216,9 @@ const openAiAssistant = () => {
     position: relative;
     flex: 0 0 54px;
     width: 54px;
-    height: 54px;
-    min-width: 54px;
-    min-height: 54px;
+    height: 48px;
+    min-width: 44px;
+    min-height: 44px;
     display: inline-flex;
     flex-direction: column;
     align-items: center;
@@ -226,17 +227,18 @@ const openAiAssistant = () => {
     box-sizing: border-box;
     appearance: none;
     padding: 0;
-    border: 1px solid var(--mci-border-color, var(--el-border-color-lighter, #e4e7ed));
-    border-radius: 50%;
-    background: var(--mci-bg-elevated, var(--el-bg-color, #fff));
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     color: var(--mci-color-primary, var(--color-primary, #409eff));
-    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06), 0 5px 18px rgba(15, 23, 42, 0.12);
+    box-shadow: none;
     cursor: pointer;
     pointer-events: auto;
     transition: transform 0.18s ease, border-color 0.18s ease;
 }
 
 .mobile-ai-entry__ring {
+    display: none;
     position: absolute;
     inset: 3px;
     border: 1px solid rgba(24, 166, 184, 0.22);
@@ -250,22 +252,8 @@ const openAiAssistant = () => {
     z-index: 1;
     width: 37px;
     height: 37px;
-    margin-top: -4px;
+    margin: 0;
     object-fit: contain;
-    pointer-events: none;
-}
-
-.mobile-ai-entry__label {
-    position: absolute;
-    z-index: 2;
-    right: 0;
-    bottom: 2px;
-    left: 0;
-    color: var(--mci-color-primary, var(--color-primary, #409eff));
-    font-size: 9px;
-    line-height: 11px;
-    font-weight: 800;
-    text-align: center;
     pointer-events: none;
 }
 

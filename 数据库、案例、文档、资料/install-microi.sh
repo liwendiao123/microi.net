@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-11-12 22:03:19
+# 版本：v2026-11-17 14:56:19
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1341,13 +1341,50 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-11-12 22:03:19"
+SCRIPT_VERSION="v2026-11-17 14:56:19"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
 MINIMUM_PLATFORM_SERVER_VERSION="6.9.8.6"
 API_IMAGE="${MICROI_INSTALL_API_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}"
 CLIENT_IMAGE="${MICROI_INSTALL_CLIENT_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev:latest}"
+DEV_API_IMAGE="${MICROI_INSTALL_DEV_API_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev:latest}"
+DEV_CLIENT_IMAGE="${MICROI_INSTALL_DEV_CLIENT_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev:latest}"
+INSTALL_DUAL_ENVIRONMENT=0
+
+configure_install_environments() {
+  local choice="${1:-1}"
+  case "${choice}" in
+    1) INSTALL_DUAL_ENVIRONMENT=0 ;;
+    2)
+      [ "${#OS_CLIENT}" -le 46 ] || {
+        echo 'Microi：双环境的 OsClient 最长 46 字符，需为 _dev 后缀预留长度。' >&2
+        return 1
+      }
+      INSTALL_DUAL_ENVIRONMENT=1
+      DEV_OS_CLIENT="${OS_CLIENT}_dev"
+      # 正式和开发各自使用发行仓库；覆盖镜像只影响被明确覆盖的环境。
+      CLIENT_IMAGE="${MICROI_INSTALL_CLIENT_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}"
+      ;;
+    *) echo 'Microi：双环境选项只能输入 1（否）或 2（是）。' >&2; return 1 ;;
+  esac
+}
+
+validate_dual_environment_preflight() {
+  [ "${INSTALL_DUAL_ENVIRONMENT:-0}" = 1 ] || return 0
+  case "${DATABASE_CHOICE}" in
+    1|2|3|6) ;;
+    *) echo 'Microi：当前双环境支持 MySQL、SQL Server 和 PostgreSQL；此数据库尚未提供独立开发库还原。' >&2; return 1 ;;
+  esac
+  [ "${SQL_SOURCE_MODE}" = official ] || {
+    echo 'Microi：双环境首次安装需要标准空库；自定义业务库请先单环境恢复，再按备份流程建立开发库。' >&2
+    return 1
+  }
+  [ -z "${MICROI_OFFLINE_ROOT:-}" ] || {
+    echo 'Microi：当前冻结离线包只包含一套 API/Web 镜像；双环境请使用在线安装器。' >&2
+    return 1
+  }
+}
 
 # 已部署平台可单独启用维护，不进入数据库初始化或重装流程。
 if [ "${1:-}" = --disk-guard-install ]; then
@@ -4134,7 +4171,12 @@ calculate_microi_resource_plan() {
   MICROI_WEB_MEMORY_LIMIT_MB=$((calculated_budget_mb / 100))
   [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -lt 64 ] && MICROI_WEB_MEMORY_LIMIT_MB=64
   [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -gt 256 ] && MICROI_WEB_MEMORY_LIMIT_MB=256
-  MICROI_CORE_MEMORY_TOTAL_MB=$((MICROI_API_MEMORY_LIMIT_MB + MICROI_REDIS_MEMORY_LIMIT_MB + MICROI_MONGO_MEMORY_LIMIT_MB + MICROI_MINIO_MEMORY_LIMIT_MB + MICROI_WEB_MEMORY_LIMIT_MB))
+  if [ "${INSTALL_DUAL_ENVIRONMENT:-0}" = 1 ]; then
+    MICROI_API_MEMORY_LIMIT_MB=$((MICROI_API_MEMORY_LIMIT_MB / 2))
+    [ "${MICROI_API_MEMORY_LIMIT_MB}" -ge 1024 ] || MICROI_API_MEMORY_LIMIT_MB=1024
+  fi
+  local application_instances=$((1 + ${INSTALL_DUAL_ENVIRONMENT:-0}))
+  MICROI_CORE_MEMORY_TOTAL_MB=$((application_instances * (MICROI_API_MEMORY_LIMIT_MB + MICROI_WEB_MEMORY_LIMIT_MB) + MICROI_REDIS_MEMORY_LIMIT_MB + MICROI_MONGO_MEMORY_LIMIT_MB + MICROI_MINIO_MEMORY_LIMIT_MB))
   remaining_mb=$((calculated_budget_mb - MICROI_CORE_MEMORY_TOTAL_MB))
   MICROI_DATABASE_MEMORY_LIMIT_MB=0
   if [ "${DATABASE_SERVICE_MODE:-managed}" != 'external' ]; then
@@ -4442,8 +4484,8 @@ verify_container_shared_resource_pool() {
   local actual_parent actual_memory actual_swap expected_mb details
   case "${container_name}" in
     "${DATABASE_CONTAINER_NAME:-__unset__}") expected_mb="${MICROI_DATABASE_MEMORY_LIMIT_MB}" ;;
-    microi-install-api) expected_mb="${MICROI_API_MEMORY_LIMIT_MB}" ;;
-    microi-install-client) expected_mb="${MICROI_WEB_MEMORY_LIMIT_MB}" ;;
+    microi-install-api|microi-install-api-dev) expected_mb="${MICROI_API_MEMORY_LIMIT_MB}" ;;
+    microi-install-client|microi-install-client-dev) expected_mb="${MICROI_WEB_MEMORY_LIMIT_MB}" ;;
     microi-install-redis) expected_mb="${MICROI_REDIS_MEMORY_LIMIT_MB}" ;;
     microi-install-mongodb) expected_mb="${MICROI_MONGO_MEMORY_LIMIT_MB}" ;;
     microi-install-minio) expected_mb="${MICROI_MINIO_MEMORY_LIMIT_MB}" ;;
@@ -4994,6 +5036,18 @@ if [[ ! "${OS_CLIENT}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$ ]]; then
 fi
 echo "Microi：主租户 OsClient/ClientName 将设置为 ${OS_CLIENT} ✓"
 
+echo ''
+echo 'Microi：是否安装双环境（开发环境+正式环境）？'
+echo '  1. 否（默认）'
+echo '  2. 是（开发环境 OsClient 自动添加 _dev 后缀）'
+echo 'Microi：请输入 1 或 2，直接按 Enter 默认选择 1：'
+if [ -n "${MICROI_INSTALL_DUAL_ENVIRONMENT:-}" ]; then
+  dual_environment_input="${MICROI_INSTALL_DUAL_ENVIRONMENT}"
+else
+  read -r dual_environment_input
+fi
+configure_install_environments "${dual_environment_input:-1}" || exit 1
+
 # === 主数据库选择 ===
 echo ''
 echo 'Microi：请选择主数据库类型（强烈推荐 MySQL 5.7 / MySQL 8.0）：'
@@ -5078,6 +5132,8 @@ else
 fi
 
 configure_minio_service_mode
+
+validate_dual_environment_preflight || exit 1
 
 # === Microi Docker 共享内网（可选固定网段）===
 echo ''
@@ -5675,6 +5731,9 @@ if [ "${INSTALL_ONLINE_AI}" == "1" ]; then
   PORT_LABELS+=("Ollama" "Qdrant-HTTP" "Qdrant-gRPC")
 fi
 PORT_LABELS+=("MQTT(microi-install-api)" "TCP(microi-install-api)")
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  PORT_LABELS+=("Web开发(microi-install-client-dev)" "API开发(microi-install-api-dev)" "MQTT开发" "TCP开发")
+fi
 PORT_COUNT=${#PORT_LABELS[@]}
 
 check_port_in_use() {
@@ -5822,6 +5881,13 @@ MQTT_PORT=$((PORT_BASE + NEXT_PORT_OFFSET))
 NEXT_PORT_OFFSET=$((NEXT_PORT_OFFSET + 1))
 TCP_INGRESS_PORT=$((PORT_BASE + NEXT_PORT_OFFSET))
 NEXT_PORT_OFFSET=$((NEXT_PORT_OFFSET + 1))
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  DEV_VUE_PORT=$((PORT_BASE + NEXT_PORT_OFFSET))
+  DEV_API_PORT=$((DEV_VUE_PORT + 1))
+  DEV_MQTT_PORT=$((DEV_VUE_PORT + 2))
+  DEV_TCP_INGRESS_PORT=$((DEV_VUE_PORT + 3))
+  NEXT_PORT_OFFSET=$((NEXT_PORT_OFFSET + 4))
+fi
 
 echo ''
 echo 'Microi：端口分配方案：'
@@ -5857,6 +5923,10 @@ echo '------------------------------------------------------------------'
 
 ALL_PORTS="${VUE_PORT} ${API_PORT} ${MQTT_PORT} ${TCP_INGRESS_PORT}"
 FIREWALL_PORTS="${VUE_PORT} ${API_PORT} ${MQTT_PORT} ${TCP_INGRESS_PORT}"
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  ALL_PORTS="${ALL_PORTS} ${DEV_VUE_PORT} ${DEV_API_PORT} ${DEV_MQTT_PORT} ${DEV_TCP_INGRESS_PORT}"
+  FIREWALL_PORTS="${FIREWALL_PORTS} ${DEV_VUE_PORT} ${DEV_API_PORT} ${DEV_MQTT_PORT} ${DEV_TCP_INGRESS_PORT}"
+fi
 if [ "${DATABASE_SERVICE_MODE}" = 'managed' ]; then
   ALL_PORTS="${ALL_PORTS} ${DATABASE_PORT}"
   FIREWALL_PORTS="${FIREWALL_PORTS} ${DATABASE_PORT}"
@@ -6556,6 +6626,15 @@ echo "Microi：${DATABASE_DISPLAY_NAME} 已启动就绪 ✓"
 fi
 
 # 后续安装阶段统一通过此函数执行数据库配置，不在业务服务层散落数据库方言。
+database_exec_sql_stdin() {
+  case "${DATABASE_CHOICE}" in
+    1|2) run_mysql_client 1 ;;
+    3) docker exec -i "${DATABASE_CONTAINER_NAME}" "${SQLCMD_PATH}" -S localhost -U sa -P "${DATABASE_PASSWORD}" -C -b -d "${DATABASE_NAME}" ;;
+    5) docker exec -e LD_LIBRARY_PATH=/opt/dmdbms/bin -i "${DATABASE_CONTAINER_NAME}" /opt/dmdbms/bin/disql "${DATABASE_USER}/${DATABASE_PASSWORD}@127.0.0.1:${DATABASE_INTERNAL_PORT}" ;;
+    6) docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -U "${DATABASE_USER}" -d "${DATABASE_NAME}" ;;
+  esac
+}
+
 database_exec_sql() {
   local sql="$1"
   case "${DATABASE_CHOICE}" in
@@ -7034,6 +7113,7 @@ normalize_sqlserver_nullable_unique_indexes
 
 echo "Microi：还原 ${DATABASE_DISPLAY_NAME} 数据库（${SQL_ARCHIVE_ENTRY}，可能需要几分钟）..."
 INSTALL_CURRENT_STAGE="步骤6/11 还原 ${DATABASE_DISPLAY_NAME} 数据库"
+restore_database_sql() {
 case "${DATABASE_CHOICE}" in
   1|2)
     if [ "${DATABASE_SERVICE_MODE}" = 'managed' ] \
@@ -7130,6 +7210,8 @@ case "${DATABASE_CHOICE}" in
     docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -U "${DATABASE_USER}" -d "${DATABASE_NAME}" < "${SQL_FILE}"
     ;;
 esac
+}
+restore_database_sql
 echo 'Microi：数据库还原完成 ✓'
 
 normalize_postgresql_bit_storage
@@ -7174,6 +7256,53 @@ echo "Microi：核对并初始化 SaaS 主租户 ${OS_CLIENT}/${RUNTIME_OS_CLIEN
 INSTALL_CURRENT_STAGE="步骤6/11 核对并初始化 SaaS 主租户"
 ensure_runtime_main_tenant
 enable_mqtt_for_official_install
+
+initialize_development_database() (
+  [ "${INSTALL_DUAL_ENVIRONMENT:-0}" = 1 ] || return 0
+  local production_os_client="${OS_CLIENT}" production_database="${DATABASE_NAME}"
+  OS_CLIENT="${DEV_OS_CLIENT}"
+  DATABASE_NAME="${production_database}_dev"
+  DEV_DATABASE_NAME="${DATABASE_NAME}"
+  AUTH_SECRET=$(generate_random_auth_secret) || return 1
+  local existence_sql='' empty_marker=''
+  case "${DATABASE_CHOICE}" in
+    1|2)
+      existence_sql="SELECT 'MICROI_DEV_DATABASE_ABSENT' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name='${DATABASE_NAME}');"
+      empty_marker=$(run_mysql_client 0 -N -B -e "${existence_sql}") || return 1
+      ;;
+    3)
+      existence_sql="IF DB_ID(N'${DATABASE_NAME}') IS NULL SELECT 'MICROI_DEV_DATABASE_ABSENT';"
+      empty_marker=$(DATABASE_NAME="${production_database}" database_exec_sql "${existence_sql}") || return 1
+      ;;
+    6)
+      empty_marker=$(docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -At -U "${DATABASE_USER}" -d postgres -c "SELECT 'MICROI_DEV_DATABASE_ABSENT' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='${DATABASE_NAME}');") || return 1
+      ;;
+  esac
+  if ! printf '%s\n' "${empty_marker}" | grep -Eq '^[[:space:]]*MICROI_DEV_DATABASE_ABSENT[[:space:]]*$'; then
+    echo 'Microi：开发数据库已存在或无法核实，保留原库并停止，禁止重复导入覆盖。' >&2
+    return 1
+  fi
+  # 严格创建仍是最后一道并发保护：检查后目标被另一安装占用时，不能进入还原。
+  case "${DATABASE_CHOICE}" in
+    1|2) run_mysql_client 0 -e "CREATE DATABASE \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1 ;;
+    3) DATABASE_NAME="${production_database}" database_exec_sql "CREATE DATABASE [${DEV_DATABASE_NAME}] COLLATE Chinese_PRC_CI_AS;" || return 1 ;;
+    6) docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -U "${DATABASE_USER}" -d postgres -c "CREATE DATABASE \"${DATABASE_NAME}\";" || return 1 ;;
+  esac
+  # 两次还原使用同一份已验签标准 SQL；不复制生产运行数据，不创建第二个数据库服务。
+  restore_database_sql || return 1
+  normalize_postgresql_bit_storage || return 1
+  database_exec_sql "${PAUSE_SCHEDULE_SQL}" || return 1
+  local paused
+  paused=$(database_exec_sql "${PAUSE_SCHEDULE_VERIFY_SQL}") || return 1
+  printf '%s\n' "${paused}" | grep -Eq '^[[:space:]]*MICROI_SCHEDULES_PAUSED[[:space:]]*$' || return 1
+  ensure_runtime_main_tenant || return 1
+  enable_mqtt_for_official_install || return 1
+  echo "Microi：开发空库 ${DATABASE_NAME}、租户 ${OS_CLIENT} 已独立初始化，共用数据库实例 ✓"
+)
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  DEV_DATABASE_NAME="${DATABASE_NAME}_dev"
+  initialize_development_database || exit 1
+fi
 
 cleanup_database_import_temp
 echo 'Microi：数据库导入临时文件已清理；外部服务受限凭据将在整次安装退出时清理 ✓'
@@ -8092,15 +8221,16 @@ wait_for_microi_api() {
   local probe_name="$2"
   local max_attempts="$3"
   local probe_url="http://127.0.0.1:${API_PORT}${probe_path}"
+  local api_container="${4:-microi-install-api}"
   local _api_wait
   for _api_wait in $(seq 1 "${max_attempts}"); do
     if curl --fail --silent --show-error --max-time 5 "${probe_url}" > /dev/null 2>&1; then
       echo "Microi：API ${probe_name}检查通过：${probe_url} ✓"
       return 0
     fi
-    if [ "$(docker inspect microi-install-api --format '{{.State.Running}}' 2>/dev/null || true)" = "false" ]; then
+    if [ "$(docker inspect "${api_container}" --format '{{.State.Running}}' 2>/dev/null || true)" = "false" ]; then
       echo "Microi：错误：API 容器在等待 ${probe_name}期间退出。"
-      docker logs microi-install-api 2>&1 | tail -100 || true
+      docker logs "${api_container}" 2>&1 | tail -100 || true
       return 1
     fi
     if [ $((_api_wait % 15)) -eq 0 ]; then
@@ -8109,7 +8239,7 @@ wait_for_microi_api() {
     sleep 2
   done
   echo "Microi：错误：API ${probe_name}在 $((max_attempts * 2)) 秒内未通过。"
-  docker logs microi-install-api 2>&1 | tail -100 || true
+  docker logs "${api_container}" 2>&1 | tail -100 || true
   return 1
 }
 
@@ -8370,6 +8500,230 @@ echo ''
 microi_disk_enroll_existing
 echo '[步骤10/11] 平台应用与附加能力处理完成 ✓'
 
+development_runtime_config_sql() {
+  local quote_open='"' quote_close='"'
+  case "${DATABASE_CHOICE}" in
+    1|2) quote_open='`'; quote_close='`' ;;
+    3) quote_open='['; quote_close=']' ;;
+  esac
+  local settings=(HDFS MinIOAccessKey MinIOSecretKey MinIOEndPoint MinIOEndPointInternet
+    MinIOEndPointSSL MinIOPrivateEndPointSSL MinIOPrivateBucketName MinIOPublicBucketName MinIORegion)
+  local values=(MinIO "${MINIO_ACCESS_KEY_SQL}" "${MINIO_SECRET_KEY_SQL}" "${MINIO_INTERNAL_ENDPOINT_SQL}" "${MINIO_INTERNET_ENDPOINT_SQL}"
+    "${MINIO_PUBLIC_SSL_FLAG}" "${MINIO_PRIVATE_SSL_FLAG}" "${MINIO_PRIVATE_BUCKET_SQL}" "${MINIO_PUBLIC_BUCKET_SQL}" "${MINIO_REGION_SQL}")
+  if [ "${OCR_SAAS_CONFIG_READY:-0}" = 1 ]; then
+    settings+=(OcrEnabled OcrProvider OcrEndpoint OcrApiKey OcrHeadersJson OcrTimeoutSeconds OcrMaxFileMB OcrMaxPages OcrMinConfidence)
+    values+=(1 PaddleX "${OCR_SERVICE_ENDPOINT}" '' '{}' 120 20 10 0)
+  fi
+  if [ "${TRANSLATE_SAAS_CONFIG_READY:-0}" = 1 ]; then
+    settings+=(TranslateProvider TranslateUrl TranslateApiKey TranslateTimeout)
+    values+=(LibreTranslate "${TRANSLATE_SERVICE_URL}" "$(sql_escape_runtime_literal "${LIBRETRANSLATE_API_KEY}")" 120)
+  fi
+  local field_index
+  printf 'UPDATE %ssys_osclients%s SET ' "${quote_open}" "${quote_close}"
+  for ((field_index=0; field_index<${#settings[@]}; field_index++)); do
+    [ "${field_index}" = 0 ] || printf ','
+    printf "%s%s%s='%s'" "${quote_open}" "${settings[field_index]}" "${quote_close}" "${values[field_index]}"
+  done
+  printf " WHERE %sOsClient%s='%s' AND %sOsClientType%s='%s' AND %sOsClientNetwork%s='%s';\n" \
+    "${quote_open}" "${quote_close}" "${DEV_OS_CLIENT}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_TYPE}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_NETWORK}"
+  printf "UPDATE %ssys_config%s SET %sApiBase%s='http://%s:%s',%sFileServer%s='%s' WHERE COALESCE(%sIsDeleted%s,0)=0;\n" \
+    "${quote_open}" "${quote_close}" "${quote_open}" "${quote_close}" "${ACCESS_IP}" "${DEV_API_PORT}" \
+    "${quote_open}" "${quote_close}" "${SYS_CONFIG_FILE_SERVER}" "${quote_open}" "${quote_close}"
+}
+
+emit_development_app_compose() {
+  local api_pull=always client_pull=always
+  [ -z "${MICROI_INSTALL_DEV_API_IMAGE_OVERRIDE:-}" ] || api_pull=never
+  [ -z "${MICROI_INSTALL_DEV_CLIENT_IMAGE_OVERRIDE:-}" ] || client_pull=never
+  cat <<EOF
+services:
+  microi-install-api-dev:
+    image: ${DEV_API_IMAGE}
+    pull_policy: ${api_pull}
+    container_name: microi-install-api-dev
+${APP_API_SERVICE_NETWORK}
+${APP_API_EXTRA_HOSTS}
+    restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_API_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_API_MEMORY_LIMIT_MB}m
+    ports:
+      - "${DEV_API_PORT}:80"
+      - "${DEV_MQTT_PORT}:1883/tcp"
+      - "${DEV_TCP_INGRESS_PORT}:1885/tcp"
+    environment:
+      - OsClient=${DEV_OS_CLIENT}
+      - OsClientType=${RUNTIME_OS_CLIENT_TYPE}
+      - OsClientNetwork=${RUNTIME_OS_CLIENT_NETWORK}
+      - OsClientDbType=${DATABASE_TYPE}
+      - ${DEV_DB_CONN_ENV_ENTRY}
+      - OsClientRedisHost=microi-install-redis
+      - OsClientRedisPort=6379
+      - OsClientRedisPwd=${REDIS_PASSWORD}
+      - OsClientRedisDataBase=5
+      - OsClientDbMongoConn=mongodb://root:${MONGO_ROOT_PASSWORD}@microi-install-mongodb:27017/?authSource=admin
+    volumes:
+      - /etc/localtime:/etc/localtime
+      - /usr/share/fonts:/usr/share/fonts
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "10"}
+  microi-install-client-dev:
+    image: ${DEV_CLIENT_IMAGE}
+    pull_policy: ${client_pull}
+    container_name: microi-install-client-dev
+${COMPOSE_SERVICE_NETWORK}
+    restart: always
+    cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
+    mem_limit: ${MICROI_WEB_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_WEB_MEMORY_LIMIT_MB}m
+    ports:
+      - "${DEV_VUE_PORT}:80"
+    environment:
+      - OsClient=${DEV_OS_CLIENT}
+      - ApiBase=http://${ACCESS_IP}:${DEV_API_PORT}
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "10"}
+${APP_COMPOSE_EXTERNAL_NETWORKS}
+EOF
+}
+
+verify_development_api_dependencies() {
+  local database_host="${DATABASE_CONTAINER_NAME}" database_port="${DATABASE_INTERNAL_PORT}"
+  if [ "${DATABASE_SERVICE_MODE}" = external ]; then
+    database_host="${MYSQL_ADMIN_HOST}"
+    database_port="${MYSQL_ADMIN_PORT}"
+  fi
+  # 从实际开发 API 容器验证租户、逻辑库和连接；宿主能连数据库不能代替该证据。
+  docker exec -i microi-install-api-dev node - "${DEV_OS_CLIENT}" "${DEV_DATABASE_NAME}" "${database_host}" "${database_port}" <<'MICROI_DEV_DEPENDENCY_PROBE'
+const net = require('node:net');
+const [tenant, database, host, port] = process.argv.slice(2);
+if (process.env.OsClient !== tenant) process.exit(2);
+const match = String(process.env.OsClientDbConn || '').match(/(?:^|;)\s*(?:Database|Initial Catalog)\s*=\s*([^;]+)/i);
+if (!match || match[1] !== database) process.exit(3);
+const targets = [[host, Number(port)], ['microi-install-redis', 6379], ['microi-install-mongodb', 27017]];
+Promise.all(targets.map(([hostname, targetPort]) => new Promise((resolve, reject) => {
+  const connection = net.createConnection({ host: hostname, port: targetPort });
+  connection.setTimeout(5000);
+  connection.once('connect', () => { connection.destroy(); resolve(); });
+  connection.once('timeout', () => { connection.destroy(); reject(new Error('TIMEOUT')); });
+  connection.once('error', reject);
+}))).then(() => console.log('Microi：开发 API 租户、逻辑库与三项共享依赖连接核验通过 ✓'),
+  error => { console.error('Microi：开发 API 依赖连接失败：' + String(error.code || error.message)); process.exit(4); });
+MICROI_DEV_DEPENDENCY_PROBE
+}
+
+deploy_development_environment() (
+  set -o pipefail
+  [ "${INSTALL_DUAL_ENVIRONMENT:-0}" = 1 ] || return 0
+  DATABASE_NAME="${DEV_DATABASE_NAME}"
+  OS_CLIENT="${DEV_OS_CLIENT}"
+  case "${DATABASE_CHOICE}" in
+    1|2) configure_mysql_admin_connection || return 1 ;;
+    3) OS_CLIENT_DB_CONN="Data Source=${DATABASE_CONTAINER_NAME},${DATABASE_INTERNAL_PORT};Initial Catalog=${DATABASE_NAME};User ID=sa;Password=${DATABASE_PASSWORD};Encrypt=False;TrustServerCertificate=True;Max Pool Size=500;" ;;
+    6) OS_CLIENT_DB_CONN="Host=${DATABASE_CONTAINER_NAME};Port=${DATABASE_INTERNAL_PORT};Database=${DATABASE_NAME};Username=postgres;Password=${DATABASE_PASSWORD};Pooling=true;Maximum Pool Size=500;" ;;
+  esac
+  local config_sql
+  config_sql=$(development_runtime_config_sql) || return 1
+  printf '%s\n' "${config_sql}" | database_exec_sql_stdin >/dev/null || return 1
+  DEV_DB_CONN_ENV_ENTRY=$(compose_yaml_double_quote "OsClientDbConn=${OS_CLIENT_DB_CONN}") || return 1
+  local dev_app_dir="${COMPOSE_BASE_DIR}/microi-install-app-dev"
+  mkdir -p "${dev_app_dir}" || return 1
+  (umask 077; emit_development_app_compose > "${dev_app_dir}/docker-compose.yml") || return 1
+  compose_up "${dev_app_dir}" || return 1
+  verify_container_shared_resource_pool microi-install-api-dev || return 1
+  verify_container_shared_resource_pool microi-install-client-dev || return 1
+  verify_development_api_dependencies || return 1
+  local version_readback='' development_version='' version_attempt ready=0
+  for version_attempt in $(seq 1 120); do
+    version_readback=$(database_exec_sql "${PLATFORM_VERSION_READ_SQL}") || return 1
+    development_version=$(printf '%s\n' "${version_readback}" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)
+    if version_at_least "${development_version}" "${MINIMUM_PLATFORM_SERVER_VERSION}"; then ready=1; break; fi
+    sleep 5
+  done
+  [ "${ready}" = 1 ] || { echo 'Microi：开发库升级门禁未通过，不能标记双环境完成。' >&2; return 1; }
+  API_PORT="${DEV_API_PORT}"
+  wait_for_microi_api '/api/Diagnostics/liveness' '开发环境存活' 180 microi-install-api-dev || return 1
+  wait_for_microi_api '/api/Diagnostics/health' '开发环境就绪' 180 microi-install-api-dev || return 1
+  echo "Microi：开发环境已就绪：http://${ACCESS_IP}:${DEV_VUE_PORT}，OsClient=${DEV_OS_CLIENT} ✓"
+)
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  INSTALL_CURRENT_STAGE='步骤10/11 部署开发环境'
+  deploy_development_environment || exit 1
+fi
+
+emit_ai_trial_config_sql() {
+  local key="$1" quote_open='"' quote_close='"' literal='' dual=''
+  [[ "${key}" =~ ^sk-microi-trial-[0-9a-f]{64}$ ]] || return 1
+  case "${DATABASE_CHOICE}" in
+    1|2) quote_open='`'; quote_close='`'; dual=' FROM DUAL' ;;
+    3) quote_open='['; quote_close=']'; literal=N ;;
+    5) dual=' FROM DUAL' ;;
+  esac
+  local table="${quote_open}mic_ai${quote_close}"
+  local name="${quote_open}Name${quote_close}" model="${quote_open}AiModel${quote_close}"
+  local secret="${quote_open}ApiKey${quote_close}" endpoint="${quote_open}Endpoint${quote_close}"
+  local enabled="${quote_open}IsEnable${quote_close}" deleted="${quote_open}IsDeleted${quote_close}"
+  local predicate="(${name}=${literal}'Microi.AI中转站' OR ${name}=${literal}'Microi吾码AI中转站' OR ${model}=${literal}'Microi.AI中转站') AND COALESCE(${deleted},0)=0"
+  printf "UPDATE %s SET %s='%s',%s='https://api.microi.net/v1',%s=1 WHERE %s;\n" \
+    "${table}" "${secret}" "${key}" "${endpoint}" "${enabled}" "${predicate}"
+  printf "INSERT INTO %s (%sId%s,%s,%s,%s,%s,%s,%s) SELECT '%s',%s'Microi.AI中转站',%s'Microi.AI中转站','%s','https://api.microi.net/v1',1,0%s WHERE NOT EXISTS (SELECT 1 FROM %s WHERE %s);\n" \
+    "${table}" "${quote_open}" "${quote_close}" "${name}" "${model}" "${secret}" "${endpoint}" "${enabled}" "${deleted}" \
+    "$(generate_uuid)" "${literal}" "${literal}" "${key}" "${dual}" "${table}" "${predicate}"
+  printf "SELECT 'MICROI_AI_TRIAL_CONFIGURED'%s WHERE EXISTS (SELECT 1 FROM %s WHERE %s='%s' AND %s='https://api.microi.net/v1' AND %s=1 AND COALESCE(%s,0)=0);\n" \
+    "${dual}" "${table}" "${secret}" "${key}" "${endpoint}" "${enabled}" "${deleted}"
+}
+
+install_official_ai_trial() (
+  set -o pipefail
+  [ "${SQL_SOURCE_MODE}" = official ] || {
+    echo 'Microi：自定义数据库保留原 AI 配置，不自动覆盖中转凭据。'
+    return 0
+  }
+  local request_file="${APP_DIR}/ai-trial-request.json" trial_temp='' key='' receipt=''
+  if [ ! -f "${request_file}" ]; then
+    (umask 077; set -o noclobber
+      printf '{"RequestId":"%s","Source":"installer","TargetOsClient":"%s"}\n' \
+        "$(openssl rand -hex 32)" "${OS_CLIENT}" > "${request_file}") || return 1
+  fi
+  [ ! -L "${request_file}" ] || return 1
+  chmod 600 "${request_file}" || return 1
+  trial_temp=$(mktemp -d "${APP_DIR}/.ai-trial.XXXXXXXX") || return 1
+  trap '[ -z "${trial_temp}" ] || { [ ! -L "${trial_temp}" ] && rm -r -- "${trial_temp}"; }' EXIT
+  chmod 700 "${trial_temp}"
+  if ! curl --fail --silent --show-error --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 25 \
+    -H 'Content-Type: application/json' -H 'apiengine: 1' \
+    --data-binary "@${request_file}" \
+    'https://api.microi.net/apiengine/platform-ai-trial-apply?OsClient=iTdos' \
+    -o "${trial_temp}/response.json"; then
+    echo 'Microi：免费 AI 领取结果未知；已保留原请求文件，恢复时请复用原请求，不影响核心安装。'
+    return 1
+  fi
+  if ! key=$(docker exec -i microi-install-api node -e '
+    let input="";process.stdin.on("data",chunk=>{input+=chunk;if(input.length>65536)process.exit(2)});
+    process.stdin.on("end",()=>{try{const result=JSON.parse(input),data=result.Data;
+      if(result.Code!==1||!data||data.GiftTokens!==100000||data.Endpoint!=="https://api.microi.net/v1"||
+         !/^sk-microi-trial-[0-9a-f]{64}$/.test(data.ApiKey||""))process.exit(3);
+      process.stdout.write(data.ApiKey)}catch{process.exit(2)}});
+  ' < "${trial_temp}/response.json"); then
+    echo 'Microi：此 IP 今日额度已使用、官方暂不可用或响应未通过校验；本次未配置新的免费凭据。'
+    return 1
+  fi
+  receipt=$(emit_ai_trial_config_sql "${key}" | database_exec_sql_stdin) || return 1
+  printf '%s\n' "${receipt}" | grep -Eq '^[[:space:]]*MICROI_AI_TRIAL_CONFIGURED[[:space:]]*$' || return 1
+  if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+    DATABASE_NAME="${DEV_DATABASE_NAME}"
+    receipt=$(emit_ai_trial_config_sql "${key}" | database_exec_sql_stdin) || return 1
+    printf '%s\n' "${receipt}" | grep -Eq '^[[:space:]]*MICROI_AI_TRIAL_CONFIGURED[[:space:]]*$' || return 1
+  fi
+  unset key receipt
+  echo 'Microi：100000 Token 免费凭据已写入并回读验证；双环境共用本次领取额度，终端不显示密钥 ✓'
+)
+if ! install_official_ai_trial; then
+  record_optional_component_failure '免费 AI 试用' '未完成领取或配置；原请求文件保留在正式应用编排目录，核心安装继续。'
+fi
+
 
 # ============================================================
 # 步骤11：部署独立 Microi.Ops 平台运维中心
@@ -8404,6 +8758,12 @@ fi
 echo '=================================================================='
 echo ''
 print_generated_install_configuration "success"
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  echo "开发环境:    http://${ACCESS_IP}:${DEV_VUE_PORT}，API http://${ACCESS_IP}:${DEV_API_PORT}"
+  echo "开发标识:    ${DEV_OS_CLIENT}，独立数据库 ${DEV_DATABASE_NAME}"
+  echo "开发编排:    ${COMPOSE_BASE_DIR}/microi-install-app-dev/docker-compose.yml"
+  echo '共享实例:    数据库、Redis、MongoDB、MinIO；开发与正式分别使用自己的逻辑数据库和租户命名空间。'
+fi
 if [ "${OPTIONAL_MODELS_MEMORY_BLOCKED}" = 1 ]; then
   echo "内存保护:    OCR 与 LibreTranslate 已停用（${OPTIONAL_MODELS_MEMORY_REASON}）；保留已有模型与数据。"
 fi

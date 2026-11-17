@@ -589,6 +589,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysUser(SysUserParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {
@@ -787,6 +788,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysUserDynamic(SysUserParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {
@@ -997,6 +999,9 @@ namespace Microi.net
         /// <exception cref="Exception"></exception>
         public async Task<EncodePwdResult> GetEncodePwd(dynamic sysUser, string osClient, string needEncodePwd, string dbEncodedPwd, string encodedPwd, string needEncodeAccount)
         {
+            var enterprisePassword = EnterpriseDirectoryRuntime.VerifyManagedPassword(
+                osClient, JObject.FromObject((object)sysUser), needEncodePwd, encodedPwd, dbEncodedPwd);
+            if (enterprisePassword != null) return enterprisePassword;
             DbSession dbSession = OsClientExtend.GetClient(osClient).Db;
             DbSession dbRead = OsClientExtend.GetClient(osClient).DbRead;
             var sysConfig = await MicroiEngine.FormEngine.GetSysConfig(osClient);
@@ -2063,6 +2068,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
         /// <returns></returns>
         public async Task<DosResult> UptSysUser(SysUserParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", param.Id,
+                EnterpriseDirectoryRuntime.MutationFields(param));
             #region Check
             if (param.Id.DosIsNullOrWhiteSpace() || param._CurrentUser == null
                 //|| param.OsClient.DosIsNullOrWhiteSpace()
@@ -2514,6 +2521,7 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
         /// <returns></returns>
         public async Task<DosResult> DelSysUser(SysUserParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", param.Id, null);
             if (param.Id.DosIsNullOrWhiteSpace())
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "ParamError", param._Lang));

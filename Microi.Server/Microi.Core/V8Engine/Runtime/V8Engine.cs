@@ -25,6 +25,7 @@ using Jint;
 using Jint.Native;
 using Jint.Runtime.Interop;
 using Microsoft.Extensions.ObjectPool;
+using Newtonsoft.Json.Linq;
 
 namespace Microi.net
 {
@@ -35,6 +36,7 @@ namespace Microi.net
     /// </summary>
     public class V8Engine : IV8Engine
     {
+        private static readonly bool EnterpriseDirectorySqlPolicyRegistered = EnterpriseDirectorySqlGuard.Register();
         #region 静态字段
 
         /// <summary>
@@ -121,6 +123,9 @@ namespace Microi.net
             "Microi.net.BackgroundTaskService",
             "Microi.net.BackgroundTaskStore",
             "Microi.net.V8McpLogic",
+            // MCP 来源证明与其宿主写入口均不属于普通 V8 CLR 能力，不能通过手动调用过滤器伪造。
+            "Microi.net.McpAdministrativeInvocation",
+            "Microi.net.Api.V8McpAuthorizationFilter",
             "Microi.net.CompletedPublicUploadProofProvider",
             "Microi.net.ICompletedPublicUploadProofProvider",
             "Microi.net.ManagedStorageAdmissionRuntime",
@@ -140,6 +145,10 @@ namespace Microi.net
             "Microi.net.MongoManagedStorageAdmissionStore",
             "Microi.net.ManagedStorageTicket",
             "Microi.net.ManagedStorageGate",
+            "Dos.ORM.CommandExecutionPolicy",
+            "Microi.net.EnterpriseDirectoryRuntime",
+            "Microi.net.EnterpriseDirectoryStore",
+            "Microi.net.EnterpriseDirectorySqlGuard",
         };
 
         /// <summary>
@@ -282,16 +291,17 @@ namespace Microi.net
             MemberFilter = m => !IsBlockedMember(m)
         };
 
-        // Jint can expose IDisposable.Dispose through an interface fallback, whose
-        // DeclaringType is not the blocked facade. Reject these two exact objects
-        // before wrapper creation; ordinary CLR objects keep their normal conversion.
+        // Jint 会通过接口回退暴露宿主方法，DeclaringType 可能不是上方被禁的具体类型。
+        // 包装前拒绝精确宿主对象，既防诊断作用域 Dispose，也防 MCP 授权过滤器被脚本重入。
+        // MCP 属于上层程序集，此处只识别固定类型名，不反向引用或开放任意类型规则。
         private sealed class DdlDiagnosticsObjectConverter : IObjectConverter
         {
             public bool TryConvert(Engine engine, object value, out JsValue result)
             {
                 result = JsValue.Undefined;
                 return value is Dos.ORM.DdlExecutionDiagnostics
-                    || value is Dos.ORM.DdlExecutionDiagnostics.EventSnapshot;
+                    || value is Dos.ORM.DdlExecutionDiagnostics.EventSnapshot
+                    || value?.GetType().FullName == "Microi.net.Api.V8McpAuthorizationFilter";
             }
         }
 
@@ -443,11 +453,8 @@ namespace Microi.net
                 v8EngineParam.OsClient,
                 MicroiEngine.CacheTenant.Cache(v8EngineParam.OsClient));
             v8EngineParam.Spider = MicroiEngine.Spider;
-            v8EngineParam.OCR = new V8TenantOcr(v8EngineParam.OsClient);
+            InitializeTenantIdentityFacades(v8EngineParam, MicroiEngine.GetService<IV8TenantAiFactory>());
             v8EngineParam.Vision = new V8TenantVision(v8EngineParam.OsClient);
-            v8EngineParam.AI = MicroiEngine
-                .GetService<IV8TenantAiFactory>()
-                .Create(v8EngineParam.OsClient, v8EngineParam.CurrentUser);
             v8EngineParam.Office = MicroiEngine.Office;
             v8EngineParam.MongoDb = MicroiEngine.MongoDB;
             v8EngineParam.MQ = MicroiEngine.MQ;
@@ -462,6 +469,21 @@ namespace Microi.net
                 v8EngineParam.SysConfig,
                 v8EngineParam.OsClient);
             v8EngineParam.HttpContext = DiyHttpContext.Current;
+        }
+
+        /// <summary>
+        /// 从可信执行身份创建 OCR 和 AI 代理；匿名系统配置也必须能完成这一步初始化。
+        /// </summary>
+        internal static void InitializeTenantIdentityFacades(V8EngineParam parameter, IV8TenantAiFactory aiFactory)
+        {
+            // CurrentUser 只取可信执行上下文；先消除 dynamic 绑定，再规范成对象。
+            // 匿名仍为空对象，不补授权字段；保留原 JObject 的数值/嵌套类型，非法标量或数组直接拒绝。
+            object currentUserValue = parameter.CurrentUser;
+            JObject currentUser = currentUserValue as JObject
+                ?? (currentUserValue == null ? new JObject() : JObject.FromObject(currentUserValue));
+            parameter.OCR = new V8TenantOcr(parameter.OsClient, currentUser,
+                parameter.ExternalCancellationToken);
+            parameter.AI = aiFactory.Create(parameter.OsClient, currentUser);
         }
 
         #endregion

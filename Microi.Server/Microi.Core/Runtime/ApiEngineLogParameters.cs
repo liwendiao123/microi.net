@@ -14,6 +14,9 @@ namespace Microi.net
             if (parameters == null) return null;
             try
             {
+                var engineKey = V8TenantContext.Current?.ApiEngineKey ?? parameters.Value<string>("ApiEngineKey");
+                if (engineKey == EnterpriseDirectoryPolicy.EngineKey || engineKey == EnterpriseDirectoryPolicy.SessionKey)
+                    return "{\"EnterpriseIdentityParametersSuppressed\":true}";
                 // Native payment proofs travel in a one-use kernel scope, never in loggable Param.
                 // The metadata-only config engine accepts no secrets; omit unexpected input even in slow/error logs.
                 if (Payments.TrustedPaymentScope.HasActiveScope

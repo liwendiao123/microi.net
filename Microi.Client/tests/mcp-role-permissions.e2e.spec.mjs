@@ -56,10 +56,10 @@ test('版本入口按等级限制，角色表可保存并独立回读，超级�
  await page.screenshot({path:info.outputPath('mcp-role-dialog-compact-4k.png')});
  await page.evaluate(()=>window.fixtureStore.GetCurrentUser.Level=100);await expect(page.getByRole('dialog')).toHaveCount(0);
 });
-test('连接提示词可复制当前对话 CLI 入口，长正文在手机上不遮挡复制按钮',async({page})=>{
+test('简短连接提示词可复制安装 Skill 引用，手机上不遮挡复制按钮',async({page})=>{
  await setup(page);await page.evaluate(()=>window.fixtureStore.GetCurrentUser.Level=9999);
  await page.getByTestId('runtime-version').click();
- await expect(page.locator('.ai-connection-prompt:visible')).toContainText('microi mcp call microi_get_status --params-stdin');
+ await expect(page.locator('.ai-connection-prompt:visible')).toContainText('microi.skills/microi-codex-installer/SKILL.md');
  await page.evaluate(()=>{
   window.copiedPrompt='';
   document.execCommand=command=>{if(command!=='copy')return false;window.copiedPrompt=document.querySelector('textarea[readonly]').value;return true;};

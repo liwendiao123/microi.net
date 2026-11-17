@@ -22,6 +22,7 @@ html:lang(zh) body:has(.mci-login-guide-marker) {
   }
 
   .vp-doc .mci-login-hero h2 {
+    scroll-margin-top: 96px;
     margin: 14px 0;
     padding: 0;
     border: 0;
@@ -243,3 +244,4 @@ html:lang(zh) body:has(.mci-login-guide-marker) {
     }
   }
 }
+

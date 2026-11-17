@@ -4,6 +4,7 @@ import test from 'node:test';
 import {configurePlatform905ManagedPackage,platform905ManagedDefinitions} from './configure-platform905-managed-resource.mjs';
 import {readOfficialApiSource} from './official-api-source.mjs';
 import {configurePackageModel,packageDefinitions} from './configure-v8-first-platform-packages.mjs';
+import {compareSemanticVersions} from './application-store-replica-sync.mjs';
 const read=file=>JSON.parse(fs.readFileSync(new URL(file,import.meta.url),'utf8'));
 const next=v=>{const p=v.slice(1).split('.').map(Number);p[2]++;return 'v'+p.join('.');};
 const release=(file,pkg)=>({file,previous:pkg.PackageInfo.Version,version:next(pkg.PackageInfo.Version),
@@ -15,7 +16,10 @@ for(const [file,def]of Object.entries(platform905ManagedDefinitions)) {
     assert.equal(JSON.stringify(model),before);assert.equal(engine.ApiV8Code,readOfficialApiSource(def.key));
     assert.equal(engine.AllowAnonymous,def.anonymous);assert.equal(engine.EnableLog,0);assert.equal(engine.StopHttp,0);
     assert.deepEqual(result.ResourcePolicies.ApiEngines[def.key],{Ownership:'Platform',UpgradePolicy:'Managed'});
-    assert.equal(result.PackageInfo.ServerMinVersion,'9.0.5');assert.equal(result.PackageInfo.Version,r.version);
+    assert.equal(result.PackageInfo.ServerMinVersion,
+      compareSemanticVersions(model.PackageInfo.ServerMinVersion || '0.0.0','9.0.5')>0
+        ? model.PackageInfo.ServerMinVersion : '9.0.5');
+    assert.equal(result.PackageInfo.Version,r.version);
     assert.equal(result.PackageInfo.ChangeLog.Version,r.version);
     assert.equal(JSON.stringify(configurePlatform905ManagedPackage(result,r)),JSON.stringify(result));
     for(const key of Object.keys(model).filter(k=>!['SysApiEngines','ResourcePolicies','PackageInfo'].includes(k)))assert.deepEqual(result[key],model[key]);
@@ -30,8 +34,8 @@ for(const [file,def]of Object.entries(platform905ManagedDefinitions)) {
   });
   test(`${file}: keep stable existing id and higher server floor, reject foreign ownership or duplicate`,()=>{
     const pkg=read(file),r=release(file,pkg);let out=configurePlatform905ManagedPackage(pkg,r);
-    out.PackageInfo.ServerMinVersion='9.1.0';out.SysApiEngines.find(e=>e.ApiEngineKey===def.key).Id='stable-existing-id';
-    const again=configurePlatform905ManagedPackage(out,r);assert.equal(again.PackageInfo.ServerMinVersion,'9.1.0');
+    out.PackageInfo.ServerMinVersion='9.2.0';out.SysApiEngines.find(e=>e.ApiEngineKey===def.key).Id='stable-existing-id';
+    const again=configurePlatform905ManagedPackage(out,r);assert.equal(again.PackageInfo.ServerMinVersion,'9.2.0');
     assert.equal(again.SysApiEngines.find(e=>e.ApiEngineKey===def.key).Id,'stable-existing-id');
     out.ResourcePolicies.ApiEngines[def.key]={Ownership:'Tenant',UpgradePolicy:'CreateIfMissing'};
     assert.throws(()=>configurePlatform905ManagedPackage(out,r),/OwnershipMismatch/);
@@ -49,11 +53,11 @@ test('standard sys_user regeneration preserves approved905 resource identity/bod
   const approved=configurePlatform905ManagedPackage(pkg,r),key='platform-first-password-change';
   const engine=structuredClone(approved.SysApiEngines.find(e=>e.ApiEngineKey===key));
   const policy=structuredClone(approved.ResourcePolicies.ApiEngines[key]);
-  approved.PackageInfo.ServerMinVersion='9.1.0';
+  approved.PackageInfo.ServerMinVersion='9.2.0';
   const regenerated=configurePackageModel(structuredClone(approved),def);
   assert.deepEqual(regenerated.SysApiEngines.find(e=>e.ApiEngineKey===key),engine);
   assert.deepEqual(regenerated.ResourcePolicies.ApiEngines[key],policy);
-  assert.equal(regenerated.PackageInfo.Version,r.version);assert.equal(regenerated.PackageInfo.ServerMinVersion,'9.1.0');
+  assert.equal(regenerated.PackageInfo.Version,r.version);assert.equal(regenerated.PackageInfo.ServerMinVersion,'9.2.0');
   assert.equal(JSON.stringify(configurePackageModel(structuredClone(regenerated),def)),JSON.stringify(regenerated));
 });
 test('standard regeneration rejects905 body/version/ownership/admission drift and duplicates before any mutation',()=>{
@@ -75,6 +79,11 @@ test('standard legacy sys_user generation cannot invent905 resources or select t
   pkg.SysApiEngines=pkg.SysApiEngines.filter(x=>x.ApiEngineKey!=='platform-first-password-change');
   delete pkg.ResourcePolicies.ApiEngines['platform-first-password-change'];
   pkg.PackageInfo.RequiredPlatformCapabilities=pkg.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-first-password-change@v1.0.0','V8.Method.ManageFirstPasswordChange'].includes(x));
+  const laterKeys=['platform-enterprise-directory','platform-enterprise-directory-worker','platform-enterprise-session'];
+  pkg.SysApiEngines=pkg.SysApiEngines.filter(x=>!laterKeys.includes(x.ApiEngineKey));
+  for(const key of laterKeys) delete pkg.ResourcePolicies.ApiEngines[key];
+  pkg.PackageInfo.RequiredPlatformCapabilities=pkg.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].includes(x));
+  pkg.PackageInfo.ApiEngineCount=pkg.SysApiEngines.length;
   pkg.PackageInfo.Version='v8.7.16';delete pkg.PackageInfo.ChangeLog;
   assert.equal(pkg.SysApiEngines.some(x=>x.ApiEngineKey==='platform-first-password-change'),false);
   const result=configurePackageModel(structuredClone(pkg),def);

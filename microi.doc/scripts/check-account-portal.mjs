@@ -105,7 +105,7 @@ function main() {
   if (!process.argv.includes('--dist')) {
     fs.mkdirSync(path.dirname(snapshot), { recursive: true });
     fs.writeFileSync(snapshot, JSON.stringify(hashes, null, 2));
-    console.log('个人中心源码检查通过：8 个页面、邀请注册、邀请树、系统授权与角色限定活动登记。');
+    console.log(`个人中心源码检查通过：${portalRoutes.length} 个页面、邀请注册、邀请树、系统授权、License 文件授权与角色限定活动登记。`);
     return;
   }
   assertSourceUnchanged(JSON.parse(fs.readFileSync(snapshot, 'utf8')), hashes);

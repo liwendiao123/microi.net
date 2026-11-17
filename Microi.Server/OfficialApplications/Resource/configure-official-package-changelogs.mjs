@@ -48,22 +48,23 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.2",
+  "version": "v9.1.13",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "title": "合并容量测量与已发布试用控制面",
+  "changeType": "Fix",
+  "content": "在已发布9.1.12的官方试用申请与按选集投影控制面之上，合并AI助手9.1.0容量测量入口v1.1.0的完整源码、协议及最低后端9.1.11合同。保留旧六接口历史包、完整试用七接口闭包、官方授权、CAS、同输入幂等及客户数据；以新版本同步唯一内嵌控制面，不覆盖已发布同版本正文。",
+  "releaseTime": "2026-11-17 13:35:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.32",
-  "serverMinVersion": "9.0.8",
-  "clientMinVersion": "9.0.9",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.48 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "version": "v8.8.42",
+  "serverMinVersion": "9.1.14",
+  "clientMinVersion": "9.1.12",
+  "title": "CPU导演并发与Redis原值比较删除",
+  "changeType": "Fix",
+  "content": "SaaS视频创作引擎新增受保护的网页导演模型目录AiVideoFlowModels，mediumtext可空列、只读字段与完整物理DDL一并交付；固定配置通过正式MCP管理员协议Inspect/Save维护：行锁版本CAS、共享密钥只写不读、脱敏回读与提交后刷新。包含CPU导演1至4有界并发配置，缺省1，未知占用保留且与媒体GPU隔离；Ollama真实并行须独立验收。保留JWT状态列只读锁定和全部最新平台资源；默认关闭，不复制或覆盖租户配置值。最低后端9.1.14。 新增受管缓存CompareDeleteString固定动作：单个String Key按ExpectedValue原子比较删除，保留租户/数据库与管理员边界；比较值不回显和不入明文审计，旧节点拒绝且不降级普通删除。保留原多路由、全部65项DDL及其它平台资源。",
+  "releaseTime": "2026-11-17 19:55:02"
+
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,22 +74,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.18",
-  "serverMinVersion": "9.0.5",
-  "clientMinVersion": "9.0.5",
-  "title": "组织树后代筛选与首次登录凭据状态",
-  "changeType": "Fix",
-  "content": "账号和角色组织树选中上级后包含授权下级，补齐开关、完整节点事件及脚本大文本物理列；账号导航规则通过Managed入口与CreateIfMissing租户Hook保存，官方重装不会覆盖客户隐藏节点。成对交付首次改密凭据状态、不可逆密码提交原子与幂等回执结构，不标记或修改存量账号密码。",
-  "releaseTime": "2026-11-13 14:45:15"
+  "version": "v8.7.19",
+  "serverMinVersion": "9.1.10",
+  "clientMinVersion": "9.1.10",
+  "title": "企业统一目录与存量系统选择性纳管",
+  "changeType": "Feature",
+  "content": "复用账号、组织、岗位、角色和SaaS入口，提供存量身份核对、原Id映射、成员与岗位授权、可靠同步、角色退役、统一密码和已授权系统切换、离职撤权及安全退出。七张协议表仅交付空结构，不携带人员、纳管实例、密码、连接或任务；独立系统保持独立。需配套9.1.10及以上后端和前端。",
+  "releaseTime": "2026-11-17 04:42:23"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.21",
-  "serverMinVersion": "9.0.9",
-  "clientMinVersion": "9.0.9",
-  "title": "统一资源历史与框架状态显隐",
+  "version": "v8.6.22",
+  "serverMinVersion": "9.1.12",
+  "clientMinVersion": "9.1.12",
+  "title": "新增企业微信扫码登录",
   "changeType": "Feature",
-  "content": "增加顶部/侧栏独立隐藏选项、Mongo最新与历史只读接口及128项多设备/租户扩展目录；保留客户布局、显隐选择和CreateIfMissing Hook。完整采集与圆仪表需配套本轮更新后的后端/前端，最低9.0.9。",
-  "releaseTime": "2026-11-14 00:59:29"
+  "content": "新增企业微信 WeCom OAuth Provider：企业自建应用扫码、本人外部账号绑定与登录；新增独立能力与入口开关、公开 CorpId/AgentId 和禁用的空 Secret 模板；主体按企业和成员隔离，授权期间变更企业或应用即拒绝。需配套前后端 9.1.12 或更高版本并配置本企业凭据和回调域名，不分发绑定或真实密钥。",
+  "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.8",
@@ -100,12 +101,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-15 15:25:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.0.5",
-  "serverMinVersion": "9.0.8",
-  "title": "网页导演与管理文件永久回执",
+  "version": "v9.1.0",
+  "serverMinVersion": "9.1.11",
+  "title": "本机媒体首次容量测量与独立审批",
   "changeType": "Feature",
-  "content": "新增网页导演模型与管理员私有文件镜像两张内部永久回执及RequestKey唯一索引；真实会话和主库资格复核，未知结果不自动重投，文件0至100MiB有界流与原名强制下载。保留既有AI/模型/向量/订阅/持久GPU队列，不包含宁展业务引擎、凭据或执行数据。最低后端9.0.8。",
-  "releaseTime": "2026-11-13 20:39:52"
+  "content": "增加当前主租户管理员首次容量测量的六项窄动作，冻结真实未投递原单和工作节点，持续保存签名样本并独立复读后以CAS登记批准。测量与生产共用持久资源门、claim和fence，未知原单不重投；保留原并发配置、权限和租户数据，不自动启用媒体池或提高并发。最低后端9.1.11，真实GPU组合仍须实测。",
+  "releaseTime": "2026-11-17 10:12:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.8",

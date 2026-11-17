@@ -2738,3 +2738,4 @@ export default {
 };
 </script>
 <style lang="scss" scoped src="./styles/diy-form.scss"></style>
+<style lang="scss" scoped src="./styles/diy-mobile-form.scss"></style>

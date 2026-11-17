@@ -192,6 +192,19 @@ namespace Dos.ORM.SeedConversion
                     lexer.ExpectSymbol("=");
                     table.Comment = lexer.ReadString();
                 }
+                else if (lexer.TryReadKeyword("ROW_FORMAT"))
+                {
+                    lexer.ExpectSymbol("=");
+                    var rowFormat = lexer.ReadIdentifier();
+                    // 行格式是 InnoDB 的物理存储选择，不属于跨数据库的逻辑表结构。
+                    // 仅接受已知枚举，未知选项继续失败，避免静默丢弃结构或存储语义。
+                    if (!string.Equals(rowFormat, "DEFAULT", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(rowFormat, "DYNAMIC", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(rowFormat, "COMPACT", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(rowFormat, "REDUNDANT", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(rowFormat, "COMPRESSED", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Unsupported ROW_FORMAT '" + rowFormat + "'.");
+                }
                 else
                 {
                     throw new InvalidDataException(

@@ -14,6 +14,15 @@ public sealed class BackgroundTaskArtifactRetentionTests
     [Theory]
     [InlineData("__microi_native_ai_local_media__", true)]
     [InlineData("__MICROI_NATIVE_AI_LOCAL_MEDIA__", true)]
+    [InlineData("__microi_native_ai_local_image_1__", true)]
+    [InlineData("__microi_native_ai_local_image_2__", true)]
+    [InlineData("__microi_native_ai_local_image_3__", true)]
+    [InlineData("__microi_native_ai_local_image_10__", true)]
+    [InlineData("__MICROI_NATIVE_AI_LOCAL_IMAGE_10__", true)]
+    [InlineData("__microi_native_ai_local_image_11__", false)]
+    [InlineData("__microi_native_ai_local_image_01__", false)]
+    [InlineData("__microi_native_ai_local_video_1__", true)]
+    [InlineData("__microi_native_ai_local_video_2__", true)]
     [InlineData("__microi_native_ai_timeline_export__", true)]
     [InlineData("__microi_native_owned_work_publication__", true)]
     [InlineData("__MICROI_NATIVE_AI_TIMELINE_EXPORT__", true)]
@@ -25,6 +34,32 @@ public sealed class BackgroundTaskArtifactRetentionTests
     [InlineData(null, false)]
     public void RetentionIsLimitedToFixedNativeWorkers(string? key, bool expected) =>
         Assert.Equal(expected, BackgroundTaskArtifactRetention.IsRetainedWorker(key!));
+
+    [Fact]
+    public void ExpandedLanesUseRealOrmCountsAndKeepTheirPermanentOriginalResults()
+    {
+        using var fixture = new Fixture();
+        fixture.Seed("image-running", "__microi_native_ai_local_image_10__", status: "Running");
+        fixture.Seed("image-pending", "__microi_native_ai_local_image_3__", status: "Pending");
+        fixture.Seed("video-pending", AiLocalMediaBackgroundTaskService.VideoWorker2, status: "Pending");
+        fixture.Seed("other-runtime", "__microi_native_ai_local_image_10__", status: "Pending", runtimeType: "other");
+        fixture.Seed("different-tenant", "__microi_native_ai_local_image_10__", status: "Pending", tenant: "other");
+        fixture.Seed("image-finished", "__microi_native_ai_local_image_10__");
+        fixture.Seed("image-uppercase", "__MICROI_NATIVE_AI_LOCAL_IMAGE_3__");
+        fixture.Seed("ordinary", "ordinary-install");
+        var loads = BackgroundTaskStore.LocalMediaPoolLaneLoads(fixture.Tenant);
+        Assert.Equal(1, loads["__microi_native_ai_local_image_10__"]);
+        Assert.Equal(1, loads["__microi_native_ai_local_image_3__"]);
+        Assert.Equal(1, loads[AiLocalMediaBackgroundTaskService.VideoWorker2]);
+        Assert.Equal(1, BackgroundTaskStore.ClearSucceeded(fixture.Tenant, "owner"));
+        Assert.Equal(0, BackgroundTaskStore.SoftDelete(fixture.Tenant, "owner", "image-finished"));
+        foreach (var id in new[] { "image-finished", "image-uppercase" })
+        {
+            Assert.Equal("0", fixture.Value(id, "IsDeleted"));
+            Assert.Equal("original-" + id, fixture.Value(id, "IdempotencyKey"));
+            Assert.NotNull(BackgroundTaskStore.GetForUser(fixture.Tenant, "owner", id));
+        }
+    }
 
     [Fact]
     public void ClearCompletedExecutesRealOrmSqlAndRetainsReusableResultsWithOriginalIdempotency()

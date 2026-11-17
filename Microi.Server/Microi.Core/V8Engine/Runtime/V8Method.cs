@@ -874,6 +874,17 @@ namespace Microi.net
         {
             return Dos.Common.IPHelper.GetClientIP(DiyHttpContext.Current);
         }
+
+        /// <summary>
+        /// 防刷与额度领取只采用宿主确认的连接地址；代理配置仍由 SaaS 引擎维护。
+        /// </summary>
+        public DosResult<string> GetTrustedClientIP()
+        {
+            var address = SecurityGuardRuntimePolicy.GetConnectionIp(DiyHttpContext.Current);
+            return string.IsNullOrWhiteSpace(address)
+                ? new DosResult<string>(0, null, "当前请求没有可信客户端地址。")
+                : new DosResult<string>(1, address);
+        }
         public JObject SetSysUserRoleInfo(dynamic userModel, string osClient)
         {
             return new DiyToken().SetSysUserRoleInfo(userModel, osClient);
@@ -2093,10 +2104,14 @@ namespace Microi.net
                     "Statistics", "Invalidate", "InvalidatePattern", "Connections",
                     "SaveConnection", "DeleteConnection", "TestConnection",
                     "RedisStatistics", "Keys", "Key", "DeleteKeys", "ReplaceValue",
-                    "RenameKey", "SetTtl"
+                    "RenameKey", "SetTtl", "CompareDeleteString"
                 };
                 if (!allowed.Contains(action))
                     return new DosResult(0, null, "不支持的缓存管理动作。");
+                // 旧地址会固定Action，保护字段绝不能被普通DeleteKeys/TTL动作静默忽略。
+                if (request.Properties().Any(property => property.Name.Equals("ExpectedValue", StringComparison.OrdinalIgnoreCase))
+                    && !action.Equals("CompareDeleteString", StringComparison.OrdinalIgnoreCase))
+                    return new DosResult(0, null, "带 ExpectedValue 的请求必须使用 CompareDeleteString，不能降级普通删除。");
 
                 var mode = (request["Mode"]?.ToString() ?? "tenant").Trim().ToLowerInvariant();
                 if (mode == "temporary")
@@ -2151,6 +2166,9 @@ namespace Microi.net
             audit.Remove("Password");
             if (audit["Connection"] is JObject connection) connection.Remove("Password");
             if (audit["Value"] != null) audit["Value"] = "[REDACTED]";
+            foreach (var field in audit.Properties().Where(property =>
+                         property.Name.Equals("ExpectedValue", StringComparison.OrdinalIgnoreCase)).ToArray())
+                field.Value = "[REDACTED]";
             if (audit["Keys"] is JArray keys && keys.Count > 50)
                 audit["Keys"] = new JArray(keys.Take(50));
             return audit;
@@ -2180,6 +2198,7 @@ namespace Microi.net
                 case "saveconnection": return "Redis 连接已保存。";
                 case "deleteconnection": return "Redis 连接已删除。";
                 case "deletekeys": return "Redis Key 已删除。";
+                case "comparedeletestring": return "Redis 原值比较已完成，请按 Deleted/Outcome 判断是否删除。";
                 case "replacevalue": return "Redis 内容已保存。";
                 case "renamekey": return "Redis Key 已重命名。";
                 case "setttl": return "Redis TTL 已更新。";

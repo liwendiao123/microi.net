@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -18,6 +20,7 @@ namespace Microi.net
         public string Icon { get; set; }
         public bool Enabled { get; set; }
         public string ClientId { get; set; }
+        public string AgentId { get; set; }
         public string ClientSecret { get; set; }
         public string Scope { get; set; }
         public string AuthorizationEndpoint { get; set; }
@@ -27,7 +30,13 @@ namespace Microi.net
         // Microi 使用每个部署独立登记的公开客户端与 PKCE，不下发全平台共用 Secret。
         public bool Configured => Enabled
                                   && !string.IsNullOrWhiteSpace(ClientId)
-                                  && (Key == "Microi" || !string.IsNullOrWhiteSpace(ClientSecret));
+                                  && (Key == "Microi" || !string.IsNullOrWhiteSpace(ClientSecret))
+                                  && (Key != "WeCom" || IsWeComApplicationValid(ClientId, AgentId));
+
+        public static bool IsWeComApplicationValid(string corpId, string agentId) =>
+            Regex.IsMatch(corpId ?? string.Empty, @"^[A-Za-z0-9_-]{1,128}$", RegexOptions.CultureInvariant)
+            && long.TryParse(agentId, NumberStyles.None, CultureInfo.InvariantCulture, out var numericAgentId)
+            && numericAgentId > 0;
     }
 
     public static class ExternalLoginProviderCatalog
@@ -52,6 +61,9 @@ namespace Microi.net
                 Create(sysConfig, settings, model, "WeChat", "微信扫码登录", "使用微信开放平台扫码并登录已绑定账号", "qr", "wechat", 40,
                     "https://open.weixin.qq.com/connect/qrconnect", "https://api.weixin.qq.com/sns/oauth2/access_token",
                     "https://api.weixin.qq.com/sns/userinfo", "snsapi_login", "WeChatAppId", "WeChatAppSecret"),
+                Create(sysConfig, settings, model, "WeCom", "企业微信登录", "使用企业微信扫码登录已绑定的本系统账号", "qr", "wecom", 45,
+                    "https://open.work.weixin.qq.com/wwopen/sso/qrConnect", "https://qyapi.weixin.qq.com/cgi-bin/gettoken",
+                    "https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo", "", null, null),
                 Create(sysConfig, settings, model, "GitHub", "GitHub 登录", "使用已绑定的 GitHub 身份安全登录", "oauth", "github", 50,
                     "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token",
                     "https://api.github.com/user", "read:user user:email", null, null)
@@ -83,21 +95,27 @@ namespace Microi.net
         {
             var prefix = "Login." + key + ".";
             var enabled = TenantSystemSettingsSecurity.GetPublicBehaviorBool(
-                sysConfig, key + "LoginEnabled", settings, prefix + "Enabled", false);
-            var clientId = ReadText(settings, prefix + "ClientId", legacyClientId == null ? "" : legacy[legacyClientId]?.ToString());
+                sysConfig, key + "LoginEnabled", key == "WeCom" ? null : settings, prefix + "Enabled", false);
+            // 新增企业应用的公开标识只从本租户 sys_config 读取，Secret 仍在服务端私密设置中。
+            var clientId = key == "WeCom"
+                ? sysConfig.GetValue("WeComCorpId", StringComparison.OrdinalIgnoreCase)?.ToString().Trim()
+                : ReadText(settings, prefix + "ClientId", legacyClientId == null ? "" : legacy[legacyClientId]?.ToString());
             var clientSecret = ReadSecret(settings, prefix + "ClientSecret",
                 legacyClientSecret == null ? "" : legacy[legacyClientSecret]?.ToString());
             return new ExternalLoginProviderOptions
             {
                 Key = key,
-                Name = ReadText(settings, prefix + "Name", defaultName),
-                Description = ReadText(settings, prefix + "Description", defaultDescription),
+                Name = key == "WeCom" ? defaultName : ReadText(settings, prefix + "Name", defaultName),
+                Description = key == "WeCom" ? defaultDescription : ReadText(settings, prefix + "Description", defaultDescription),
                 Kind = kind,
                 Icon = icon,
                 Enabled = enabled,
                 ClientId = clientId,
+                AgentId = key == "WeCom"
+                    ? sysConfig.GetValue("WeComAgentId", StringComparison.OrdinalIgnoreCase)?.ToString().Trim()
+                    : null,
                 ClientSecret = clientSecret,
-                Scope = ReadText(settings, prefix + "Scope", defaultScope),
+                Scope = key == "WeCom" ? "" : ReadText(settings, prefix + "Scope", defaultScope),
                 AuthorizationEndpoint = authorizationEndpoint,
                 TokenEndpoint = tokenEndpoint,
                 UserInfoEndpoint = userInfoEndpoint,

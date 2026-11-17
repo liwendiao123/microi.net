@@ -91,6 +91,11 @@ namespace Microi.net
         DosResult<string> GetClientIP();
 
         /// <summary>
+        /// 读取由宿主可信代理中间件归一化后的连接 IP，不直接信任请求头。
+        /// </summary>
+        DosResult<string> GetTrustedClientIP();
+
+        /// <summary>
         /// 设置系统用户角色信息
         /// </summary>
         JObject SetSysUserRoleInfo(dynamic userModel, string osClient);

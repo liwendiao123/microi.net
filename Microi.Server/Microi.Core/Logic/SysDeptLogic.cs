@@ -180,6 +180,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysDept(SysDeptParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_dept", null, null);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {
@@ -364,6 +365,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> UptSysDept(SysDeptParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_dept", param.Id, null);
             #region Check
             if (param.Id.DosIsNullOrWhiteSpace())
             {
@@ -609,6 +611,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> DelSysDept(SysDeptParam param)
         {
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_dept", param.Id, null);
             if (param.Id.DosIsNullOrWhiteSpace())
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "ParamError", param._Lang));

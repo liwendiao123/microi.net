@@ -20,6 +20,262 @@ public sealed class OcrGatewayDiagnosticsTests
 {
     private const string SyntheticSecret = "synthetic-do-not-disclose-908";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void V8_video_arrays_cross_the_real_Jint_bridge_from_both_JSON_and_literal_objects(bool wrappedJson)
+    {
+        using var fixture = GatewayFixture.Response(200, VideoProviderResponse, new FakeVideoExtractor());
+        fixture.Settings["OcrTimeoutSeconds"] = 10;
+        using var engine = new V8Engine().CreateEngine();
+        engine.SetValue("ocr", new V8TenantOcr(fixture.Tenant, new JObject { ["Id"] = "trusted" }));
+        var input = JObject.FromObject(VideoRequest(fixture.Tenant));
+        input["Video"] = new JObject { ["FrameIndices"] = new JArray(0, 3), ["MaxFrames"] = 2 };
+        engine.SetValue("request", wrappedJson ? input : null);
+        var expression = wrappedJson ? "ocr.Recognize(request)" : "ocr.Recognize(" + input + ")";
+        engine.Evaluate(expression);
+        Assert.Equal(1, fixture.ProviderCalls);
+    }
+
+    [Fact]
+    public void Managed_engine_uses_the_declared_OCR_interface_on_the_real_V8_context()
+    {
+        using var fixture = GatewayFixture.Response(200, VideoProviderResponse, new FakeVideoExtractor());
+        fixture.Settings["OcrTimeoutSeconds"] = 10;
+        using var engine = new V8Engine().CreateEngine();
+        var input = new JObject { ["Action"] = "Recognize", ["FileName"] = "clip.mp4",
+            ["FileByteBase64"] = VideoRequest(fixture.Tenant).FileByteBase64,
+            ["UseDocOrientationClassify"] = false, ["UseDocUnwarping"] = false,
+            ["UseTextlineOrientation"] = false,
+            ["Video"] = new JObject { ["FrameIndices"] = new JArray(0, 3), ["MaxFrames"] = 2 } };
+        engine.SetValue("V8", new V8EngineParam { Param = input,
+            OCR = new V8TenantOcr(fixture.Tenant, new JObject { ["Id"] = "trusted" }) });
+        engine.Evaluate("V8.OCR.Recognize(V8.Param)");
+        Assert.Equal(1, fixture.ProviderCalls);
+    }
+
+    [Fact]
+    public async Task V8_facade_uses_a_cloned_trusted_identity_and_external_cancellation()
+    {
+        using var fixture = new GatewayFixture(async (_, token) => {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("Cancellation must stop the handler");
+        });
+        fixture.Settings["OcrTimeoutSeconds"] = 10;
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var trusted = new JObject { ["Id"] = "trusted" };
+        var facade = new V8TenantOcr(fixture.Tenant, trusted, cancellation.Token);
+        trusted["Id"] = "mutated";
+        var input = fixture.Request();
+        input._CurrentUser = new JObject { ["Id"] = "forged" };
+        var result = await facade.Recognize(input);
+        Assert.Equal(0, result.Code);
+        Assert.Equal("trusted", input._CurrentUser.Value<string>("Id"));
+        Assert.Equal(1, fixture.ProviderCalls);
+        Assert.Equal(1, facade.VideoProtocolVersion);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unrelated")]
+    public async Task Stream_roles_fail_closed_before_native_decode_or_provider_access(string? role)
+    {
+        var extractor = new FakeVideoExtractor();
+        using var fixture = GatewayFixture.Response(200, VideoProviderResponse, extractor);
+        fixture.Settings["OcrVideoSourcesJson"] = """[{"Key":"camera","Enabled":true,"Url":"http://127.0.0.1:18000/fixture","AllowedRoleIds":["operator"]}]""";
+        var request = new MicroiOcrRecognizeParam { OsClient = fixture.Tenant,
+            Video = new MicroiOcrVideoOptions { SourceKey = "camera" },
+            _CurrentUser = new JObject { ["Id"] = "ordinary", ["Level"] = 1, ["RoleIds"] = new JArray(role) } };
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(0, result.Code);
+        Assert.Contains("无权", result.Msg);
+        Assert.Null(extractor.Directory);
+        Assert.Equal(0, fixture.ProviderCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Private_video_reference_preserves_the_real_authorization_contract_and_streams_only_an_existing_object(bool exists)
+    {
+        using var fixture = GatewayFixture.Response(200, VideoProviderResponse, new FakeVideoExtractor());
+        fixture.Settings["OcrTimeoutSeconds"] = 10;
+        fixture.Settings["HDFS"] = "Aliyun";
+        var copies = 0;
+        var form = DispatchProxy.Create<IFormEngine, OcrDependencyProxy>();
+        ((OcrDependencyProxy)(object)form).Handler = (method, arguments) =>
+            method.Name == nameof(IFormEngine.GetSysMenuModel)
+                ? Task.FromResult(new DosResult<dynamic>(1, new JObject {
+                    ["Id"] = "file-menu", ["ComponentPath"] = "/file-manage/index.vue", ["IsDeleted"] = 0 }))
+                : throw new InvalidOperationException("Unexpected form operation: " + method.Name);
+        var storage = DispatchProxy.Create<IMicroiHDFS, OcrDependencyProxy>();
+        ((OcrDependencyProxy)(object)storage).Handler = (method, arguments) =>
+        {
+            var request = Assert.IsType<HDFSParam>(arguments![0]);
+            Assert.True(request.Limit);
+            if (method.Name == nameof(IMicroiHDFS.ObjectExist))
+                return Task.FromResult(new DosResult<bool>(1, exists));
+            if (method.Name == nameof(IMicroiHDFS.CopyObjectToStream))
+            {
+                copies++;
+                Assert.True(request.CancellationToken.CanBeCanceled);
+                request.FileStream.Write(Convert.FromBase64String(VideoRequest(fixture.Tenant).FileByteBase64));
+                return Task.FromResult(new DosResult(1));
+            }
+            throw new InvalidOperationException("Unexpected storage operation: " + method.Name);
+        };
+        fixture.UseStorage(form, new VideoStorageFactory(storage));
+        var filePath = "/" + fixture.Tenant + "/test/clip.mp4";
+        var result = await fixture.Gateway.RecognizeAsync(new MicroiOcrRecognizeParam {
+            OsClient = fixture.Tenant, FileName = "clip.mp4",
+            _CurrentUser = new JObject { ["Id"] = "admin", ["Level"] = 9999 },
+            Video = new MicroiOcrVideoOptions { MaxFrames = 1, FrameIndices = [0],
+                File = new DiyUploadParam { FilePathName = filePath, ResourceKind = "FileManagerObject",
+                    ResourceId = filePath, SysMenuId = "file-menu" } } });
+        Assert.Equal(exists ? 1 : 0, result.Code);
+        Assert.Equal(exists ? 1 : 0, copies);
+        Assert.Equal(exists ? 1 : 0, fixture.ProviderCalls);
+    }
+
+    public class OcrDependencyProxy : DispatchProxy
+    {
+        public Func<MethodInfo, object?[]?, object?> Handler { get; set; } = null!;
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? arguments) => Handler(targetMethod!, arguments);
+    }
+
+    private sealed class VideoStorageFactory(IMicroiHDFS storage) : IHDFSFactory
+    {
+        public IMicroiHDFS Create(HDFSType type)
+        {
+            Assert.Equal(HDFSType.Aliyun, type);
+            return storage;
+        }
+    }
+
+    [Fact]
+    public async Task Video_options_cannot_be_silently_ignored_by_the_image_gateway()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"incorrect image fallback\"}");
+        var request = fixture.Request();
+        request.Video = new MicroiOcrVideoOptions { MaxFrames = 999 };
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(0, result.Code);
+        Assert.Null(fixture.Payload);
+    }
+
+    [Fact]
+    public async Task Video_file_and_stream_source_cannot_be_mixed()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"incorrect image fallback\"}");
+        var request = fixture.Request();
+        request.Video = new MicroiOcrVideoOptions { SourceKey = "camera" };
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(0, result.Code);
+        Assert.Null(fixture.Payload);
+    }
+
+    [Fact]
+    public async Task Unconfigured_zero_limits_use_defaults_instead_of_one_second_one_megabyte_one_page()
+    {
+        using var fixture = new GatewayFixture(async (_, token) => {
+            await Task.Delay(1100, token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"default limits\"}") };
+        });
+        fixture.Settings["OcrTimeoutSeconds"] = 0;
+        fixture.Settings["OcrMaxFileMB"] = 0;
+        fixture.Settings["OcrMaxPages"] = 0;
+        fixture.Settings["OcrMinConfidence"] = 0;
+        var request = fixture.Request();
+        var bytes = new byte[2 * 1024 * 1024];
+        Encoding.ASCII.GetBytes("%PDF-1.4\n").CopyTo(bytes, 0);
+        request.FileByteBase64 = Convert.ToBase64String(bytes);
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("default limits", result.Data.Text);
+    }
+
+    [Fact]
+    public async Task Video_gateway_deduplicates_sample_pixels_and_cleans_its_private_workspace()
+    {
+        var extractor = new FakeVideoExtractor();
+        using var fixture = GatewayFixture.Response(200, VideoProviderResponse, extractor);
+        fixture.Settings["OcrTimeoutSeconds"] = 10;
+        var request = VideoRequest(fixture.Tenant);
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(1, result.Code);
+        Assert.Equal(6, result.Data.SampledFrameCount);
+        Assert.Equal(1, result.Data.RecognizedFrameCount);
+        Assert.Equal(1, fixture.ProviderCalls);
+        Assert.Equal(5, result.Data.Frames.Count(frame => frame.SkippedDuplicate));
+        Assert.All(result.Data.Frames, frame => { Assert.Equal(1, frame.Width); Assert.Equal(1, frame.Height); });
+        Assert.Equal("吾码视频", result.Data.Text);
+        Assert.False(Directory.Exists(extractor.Directory));
+        Assert.Equal(false, fixture.Payload!["useDocOrientationClassify"]!.Value<bool>());
+        Assert.Null(fixture.Payload["Video"]);
+    }
+
+    [Fact]
+    public async Task Video_provider_failure_stops_after_the_first_frame_and_never_returns_partial_success()
+    {
+        var extractor = new FakeVideoExtractor();
+        using var fixture = GatewayFixture.Response(503, "sensitive provider body", extractor);
+        var result = await fixture.Gateway.RecognizeAsync(VideoRequest(fixture.Tenant));
+        Assert.Equal(0, result.Code);
+        Assert.Null(result.Data);
+        Assert.Equal(1, fixture.ProviderCalls);
+        Assert.Contains("HTTP 503", result.Msg);
+        Assert.DoesNotContain("sensitive", result.Msg);
+        Assert.False(Directory.Exists(extractor.Directory));
+    }
+
+    [Fact]
+    public async Task All_video_frames_share_one_tenant_timeout_instead_of_resetting_it_per_frame()
+    {
+        var extractor = new FakeVideoExtractor();
+        using var fixture = new GatewayFixture(async (_, token) => {
+            await Task.Delay(600, token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(VideoProviderResponse) };
+        }, extractor);
+        var request = VideoRequest(fixture.Tenant);
+        request.Video.SkipDuplicateFrames = false;
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(0, result.Code);
+        Assert.Contains("OCR 服务调用超时", result.Msg);
+        Assert.InRange(fixture.ProviderCalls, 1, 2);
+        Assert.False(Directory.Exists(extractor.Directory));
+    }
+
+    private const string VideoProviderResponse =
+        "{\"result\":{\"ocrResults\":[{\"prunedResult\":{\"rec_texts\":[\"吾码视频\"],\"rec_scores\":[0.99],\"rec_polys\":[[[0,0],[1,0],[1,1],[0,1]]]}}]}}";
+
+    private static MicroiOcrRecognizeParam VideoRequest(string tenant) => new()
+    {
+        OsClient = tenant, FileName = "clip.mp4",
+        FileByteBase64 = Convert.ToBase64String(new byte[] { 0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0 }),
+        Video = new MicroiOcrVideoOptions()
+    };
+
+    private sealed class FakeVideoExtractor : IOcrVideoExtractor
+    {
+        public string? Directory { get; private set; }
+        public Task<OcrExtractedVideo> ExtractAsync(string input, bool live, MicroiOcrVideoOptions options,
+            OcrVideoWorkspace workspace, CancellationToken token)
+        {
+            Directory = workspace.DirectoryPath;
+            var result = new OcrExtractedVideo { DurationSeconds = 30 };
+            var plan = OcrVideoSampling.Plan(options, 30);
+            for (var index = 0; index < plan.Count; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                var path = workspace.FilePath("frame-" + index + ".png");
+                File.WriteAllBytes(path, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+                result.Frames.Add(new OcrExtractedFrame { Path = path,
+                    RequestedTimeSeconds = plan[index].TimeSeconds, TimestampKind = "RequestedAccurateSeek" });
+            }
+            return Task.FromResult(result);
+        }
+    }
+
     [Fact]
     public async Task Timeout_returns_the_same_local_trace_as_the_structured_log()
     {
@@ -196,8 +452,11 @@ public sealed class OcrGatewayDiagnosticsTests
         public string Tenant { get; } = "ocr-fixture-" + Guid.NewGuid().ToString("N");
         public CapturingLogs Logs { get; } = new();
         public JObject? Payload { get; private set; }
+        public int ProviderCalls { get; private set; }
         public MicroiOcr Gateway { get; }
-        public GatewayFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)
+        public JObject Settings => tenant.OsClientModel;
+        public GatewayFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response,
+            IOcrVideoExtractor? videoExtractor = null)
         {
             database = new Database(new Dos.ORM.SqlServer.SqlServerProvider("Database=ocr-no-io", new NeverOpenDatabase()));
             var session = new DbSession(database);
@@ -207,12 +466,18 @@ public sealed class OcrGatewayDiagnosticsTests
             Assert.True(OsClientExtend.ClientList.TryAdd(Tenant, tenant));
             ServiceProviderField.SetValue(null, new LogProvider(Logs));
             client = new HttpClient(new Handler(async (request, token) => {
+                ProviderCalls++;
                 Payload = JObject.Parse(await request.Content!.ReadAsStringAsync(token));
                 return await response(request, token);
             }));
-            Gateway = new MicroiOcr(new Factory(client));
+            Gateway = videoExtractor == null ? new MicroiOcr(new Factory(client))
+                : new MicroiOcr(new Factory(client), new OcrPopplerRasterizer(), videoExtractor);
+            ServiceProviderField.SetValue(null, new LogProvider(Logs, Gateway));
         }
-        public static GatewayFixture Response(int status, string body) => new((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) }));
+        public static GatewayFixture Response(int status, string body, IOcrVideoExtractor? videoExtractor = null) =>
+            new((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) }), videoExtractor);
+        public void UseStorage(IFormEngine form, IHDFSFactory storage) =>
+            ServiceProviderField.SetValue(null, new LogProvider(Logs, Gateway, form, storage));
         public MicroiOcrRecognizeParam Request() => new() { OsClient = Tenant, FileName = "test.pdf", FileByteBase64 = Convert.ToBase64String(Encoding.ASCII.GetBytes("%PDF-1.4\nsynthetic fixture")) };
         public void Dispose()
         {
@@ -229,9 +494,13 @@ public sealed class OcrGatewayDiagnosticsTests
     {
         public HttpClient CreateClient(string name) { Assert.Equal(MicroiOcr.HttpClientName, name); return client; }
     }
-    private sealed class LogProvider(CapturingLogs logs) : IServiceProvider
+    private sealed class LogProvider(CapturingLogs logs, IMicroiOcr? gateway = null,
+        IFormEngine? form = null, IHDFSFactory? storage = null) : IServiceProvider
     {
-        public object? GetService(Type type) => type == typeof(ISysLogQueue) ? logs : null;
+        public object? GetService(Type type) => type == typeof(ISysLogQueue) ? logs
+            : type == typeof(IMicroiOcr) ? gateway
+            : type == typeof(IFormEngine) ? form
+            : type == typeof(IHDFSFactory) ? storage : null;
     }
     private sealed class NeverOpenDatabase : DbProviderFactory
     {

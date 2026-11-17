@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-15T07:29:28.775Z",
+  "generatedAt": "2026-11-17T10:19:22.658Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,18 +169,18 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "72175ffcf1e674e28b92bd70decd3aa1909299378e3d48bd005f696a4d3a129a",
-      "originalLines": 775,
+      "originalSha256": "33dac4b3c7eeccf1acc3cc19c831509d8f91f4b3274a8975be7fee7a4a1f6c42",
+      "originalLines": 791,
       "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
       "prefixBytes": 2231,
-      "entryLines": 249,
+      "entryLines": 265,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "9c67c14e9db73bac1aa0147322ac82f8fd66034a7695d16b9bbc621338e389bb",
-          "lines": 10,
+          "sha256": "210ff0ccd6a4df08967f1a9b26f6bc10b59aecc90b4c86b4848cb49b9ed9aafd",
+          "lines": 26,
           "heading": "单行文本插槽按钮约定"
         },
         {
@@ -410,11 +410,11 @@
       ]
     },
     "microi-frontend-sdk": {
-      "originalSha256": "185fcfaf257cba12cafd17b530734028b66203a3459cc1cc46d3651d5966aee4",
-      "originalLines": 323,
+      "originalSha256": "9a9c964521cec2dc588c7447a4dd4fd4399356a866dd7dea31d1b53a8aea13df",
+      "originalLines": 324,
       "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
       "prefixBytes": 936,
-      "entryLines": 218,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -428,8 +428,8 @@
           "id": "microi-frontend-sdk-001",
           "ordinal": 1,
           "destination": "microi-frontend-sdk/SKILL.md",
-          "sha256": "f1c2ab1fadc01dbe8ea4b9de98f7c02192c3f2cfed8b792fe62f8ef516b67d83",
-          "lines": 14,
+          "sha256": "10266c4d4ddc3e732f131b87137ada7cf5fde043a0dff1dae0db9b7ef4d5336f",
+          "lines": 15,
           "heading": "必须委托 SDK 的能力"
         },
         {
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "2930b8a85199ce15527a7ebeee374c76551ef4d52a0aa03494ff5e4505298398",
-      "originalLines": 736,
-      "prefixSha256": "1a6be01a6e0383bd3eb5ac6402bb8d4f98d570122a49d4dfc00aae3c5a61e795",
-      "prefixBytes": 9086,
-      "entryLines": 133,
+      "originalSha256": "c88c067d650780f018f0bbf3cff0262630e6dc2b7523b18c78fae5b284ba7a51",
+      "originalLines": 737,
+      "prefixSha256": "e228c1c34bede12ff7fe28af374d1a6744386f26e4d9dc2a623d30982edb7a00",
+      "prefixBytes": 9403,
+      "entryLines": 134,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -880,11 +880,11 @@
       ]
     },
     "microi-ui": {
-      "originalSha256": "df924f40e553905ea65a7f9bc362635eaf6aaace12987dd0cae790e11c3d1948",
-      "originalLines": 348,
+      "originalSha256": "a62be532715901e684f2020c3be3e6e23872cb8a23e43bf6e9df383e21d0a0a8",
+      "originalLines": 351,
       "prefixSha256": "3ead290dee4a8e42582aa01a9d5de7ce81612222fbed81674bf9f783c907ed84",
       "prefixBytes": 1538,
-      "entryLines": 202,
+      "entryLines": 211,
       "chunks": [
         {
           "id": "microi-ui-000",
@@ -922,16 +922,16 @@
           "id": "microi-ui-004",
           "ordinal": 4,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "9a12f14587d90978ca676034d65422b7d63dd804c0120164a8e23be957937d64",
-          "lines": 33,
+          "sha256": "92500b7710eb613a684278b64b78aed40bca612e1308668ef3b7dac14d7da83a",
+          "lines": 35,
           "heading": "组件选择"
         },
         {
           "id": "microi-ui-005",
           "ordinal": 5,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "3d000f626ee1b0a3560577033f95b948845236fb117d47f4adfa1a93c076cfd3",
-          "lines": 64,
+          "sha256": "c1deb31ae6e9e5d71b61f0273290df452c1195f0e7c7432a42a8c7597b843e6e",
+          "lines": 65,
           "heading": "高品质移动端视觉标准"
         },
         {
@@ -2857,11 +2857,11 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "8414fa0958218790ced1f37e6118e463c87df1340143e229c0ea75fac41ffa1f",
-      "originalLines": 635,
-      "prefixSha256": "9ad6926c7970b94fd3e8acad4cbf19c05cb2953a453223b78e81b462b096aa75",
-      "prefixBytes": 8952,
-      "entryLines": 282,
+      "originalSha256": "d4f21654eb29c78e2d4dcf06302136ae3261f2f476c03c1ba3af0784501b22c8",
+      "originalLines": 638,
+      "prefixSha256": "eb63e188910a9315a8b7ad602e618d4b1258e8b67ade1f16e7cfb96308df1c19",
+      "prefixBytes": 9422,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "v8-security-000",
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "a54e422425013b096454647ac82ab225de2aafafec982fceba3c85d16c127ae9",
-      "originalLines": 763,
-      "prefixSha256": "0904cb050a08222c24f04be8847bba4fc2fde86cf4bc777238afa5c9e9bf117b",
-      "prefixBytes": 23322,
-      "entryLines": 202,
+      "originalSha256": "dc48eca528b025bcbb63580f86012acc35de2cd5b3396f283d0ab7f342667636",
+      "originalLines": 776,
+      "prefixSha256": "9985ab9579b266c843c317864618ab439282c5579b0c9bd673b510379a0c04db",
+      "prefixBytes": 24706,
+      "entryLines": 215,
       "chunks": [
         {
           "id": "workspace-conventions-000",

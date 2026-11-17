@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const code = readFileSync(new URL('./platform-enterprise-directory.js', import.meta.url), 'utf8');
+const execute = new Function('V8', code);
+const clone = value => value == null ? value : structuredClone(value);
+const canonical = value => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+    return value;
+};
+const hash = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+
+function fixture() {
+    const stores = new Map();
+    const directories = new Map();
+    const changes = [];
+    const actor = { Owner: 'main', ActorId: 'admin-id', IsMaster: true, Administrator: true, Installed: true,
+        RuntimeType: 'Product', RuntimeNetwork: 'Internet' };
+    const makeDirectory = target => ({
+        Department: [{ Id: `department-${target}`, Name: '采购部', ParentId: '', Code: 'PURCHASE', Sort: 10, State: 1, IsDeleted: 0 }],
+        Job: [{ Id: `job-${target}`, JobName: '采购主管', JobLevel: 5, Depts: JSON.stringify([`department-${target}`]), IsDeleted: 0 }],
+        User: [{ Id: 'same-local-user-id', Account: 'employee', Name: '张三', Email: 'employee@example.test', Phone: '',
+            State: 1, DeptId: `department-${target}`, DeptName: '采购部', DeptIds: JSON.stringify([`department-${target}`]),
+            Jobs: JSON.stringify([`job-${target}`]), RoleIds: JSON.stringify([`role-${target}`]), Level: 1, IsDeleted: 0 }],
+        Role: [{ Id: `role-${target}`, Name: '采购管理', Level: 1, DeptIds: '[]', IsDeleted: 0 }]
+    });
+    const main = makeDirectory('main');
+    main.User[0].Id = 'person-main';
+    directories.set('main', main);
+    for (const target of 'ABCDEFGHIJ') directories.set(target, makeDirectory(target));
+    const api = {
+        stores, directories, changes, actor,
+        failure: null,
+        call(parameters) {
+            if (api.failure?.(parameters)) throw new Error('InjectedFailure');
+            const table = kind => {
+                if (!stores.has(kind)) stores.set(kind, new Map());
+                return stores.get(kind);
+            };
+            const action = parameters.Action;
+            let data;
+            if (action === 'Actor') data = actor;
+            else if (action === 'Hash') data = hash(parameters.Value);
+            else if (action === 'EnsureWorker') data = { TaskId: 'fixture-worker', Existing: true };
+            else if (action === 'ExitReadiness') data = { Ready: true, Pending: [] };
+            else if (action === 'AdoptionReadiness') data = { Ready: true, Pending: [] };
+            else if (action === 'RevokeManagedSessions') data = {};
+            else if (action === 'Tenants') data = [...directories.keys()].filter(target => target !== 'main').map(OsClient => ({ OsClient }));
+            else if (action === 'ReadStore') data = table(parameters.Kind).get(parameters.Id) || null;
+            else if (action === 'ListStore') {
+                data = [...table(parameters.Kind).values()].filter(row =>
+                    Object.entries(parameters.Filters || {}).every(([key, value]) => row[key] === value));
+                data.sort((left, right) => left.Id.localeCompare(right.Id));
+                data = data.slice(((parameters.Page || 1) - 1) * 100, (parameters.Page || 1) * 100);
+            } else if (action === 'CasStore') {
+                const current = table(parameters.Kind).get(parameters.Id);
+                if ((current?.Revision || 0) !== parameters.ExpectedRevision) throw new Error('CAS conflict');
+                data = { ...current, ...clone(parameters.Values), Id: parameters.Id, Revision: parameters.ExpectedRevision + 1 };
+                table(parameters.Kind).set(data.Id, data);
+            } else if (action === 'ReadRows') {
+                const rows = directories.get(parameters.Target)[parameters.Kind];
+                data = rows.slice((parameters.Page - 1) * parameters.Take, parameters.Page * parameters.Take);
+            } else if (action === 'ReadRow') {
+                data = directories.get(parameters.Target)[parameters.Kind].find(row => row.Id === parameters.Id) || null;
+            } else if (action === 'RoleCatalog') {
+                data = { Menus: [{ Id: `menu-${parameters.Target}`, Name: '采购', ParentId: '' }],
+                    Roles: directories.get(parameters.Target).Role, Limits: [] };
+            } else if (action === 'ApplyRow' || action === 'ApplyMembership') {
+                const rows = directories.get(parameters.Target)[parameters.Kind];
+                const position = rows.findIndex(row => row.Id === parameters.Id);
+                const current = rows[position];
+                if ((current ? hash(current) : '') !== parameters.ExpectedHash) throw new Error('目标数据已变化');
+                if (parameters.Target !== 'main') {
+                    const policy = table('tenant').get(parameters.PolicyId);
+                    if (policy.Mode !== 'Managed' || policy.PolicyEpoch !== parameters.PolicyRevision) throw new Error('旧任务失效');
+                }
+                const next = { ...current, ...clone(parameters.Patch), Id: parameters.Id };
+                if (!current && parameters.Kind === 'User') { next.EnterpriseDirectoryOnly = 1; next.PwdRevision = 0; next.Level = 1; next.RoleIds = '[]'; }
+                if (action === 'ApplyMembership') next.RoleIds = JSON.stringify(parameters.RoleIds);
+                if (position < 0) rows.push(next);
+                else rows[position] = next;
+                changes.push({ Target: parameters.Target, Kind: parameters.Kind, Id: parameters.Id });
+                data = { Id: next.Id, Row: next, Hash: hash(next) };
+            } else throw new Error(`Unknown native action ${action}`);
+            return { Code: 1, Data: clone(data) };
+        },
+        run(input) {
+            return execute({ Param: clone(input), Method: {
+                EnterpriseDirectoryAtom: parameters => api.call(JSON.parse(parameters)),
+                NewGuid: () => randomUUID()
+            } });
+        },
+        request(Action, parameters = {}) {
+            return api.run({ Action, RequestId: randomUUID(), ...parameters });
+        }
+    };
+    return api;
+}
+
+function resolutions(api, plan, disposition = 'Bind') {
+    const candidates = JSON.parse(plan.SummaryJson).Candidates;
+    return candidates.filter(candidate => !candidate.Protected).map(candidate => ({
+        Kind: candidate.Kind, TargetId: candidate.TargetId, Disposition: disposition,
+        SourceId: candidate.CandidateSourceIds[0]?.Id
+    }));
+}
+
+function adopt(api, target) {
+    const plan = api.request('Plan', { Target: target });
+    assert.equal(plan.Code, 1, plan.Msg);
+    const prepared = api.request('Prepare', { PlanId: plan.Data.Id, Resolutions: resolutions(api, plan.Data) });
+    assert.equal(prepared.Code, 1, prepared.Msg);
+    const activated = api.request('Activate', { PlanId: plan.Data.Id, LoginVerified: true });
+    assert.equal(activated.Code, 1, activated.Msg);
+    assert.equal(activated.Data.Ready, true);
+    return activated.Data.Policy;
+}
+
+test('seven existing systems adopt without changing local IDs, existing roles, or three independent systems', () => {
+    const api = fixture();
+    const independent = hash([...api.directories].filter(([name]) => 'HIJ'.includes(name)));
+    for (const target of 'ABCDEFG') adopt(api, target);
+    assert.equal(api.stores.get('tenant').size, 7);
+    assert.equal(api.stores.get('membership').size, 7);
+    for (const target of 'ABCDEFG') {
+        const member = [...api.stores.get('membership').values()].find(item => item.TargetOsClient === target);
+        assert.equal(member.SourceUserId, 'person-main');
+        assert.equal(member.TargetUserId, 'same-local-user-id');
+        assert.deepEqual(JSON.parse(member.RoleIdsJson), [`role-${target}`]);
+    }
+    assert.equal(hash([...api.directories].filter(([name]) => 'HIJ'.includes(name))), independent);
+    assert.deepEqual(api.changes, []);
+});
+
+test('matching names and accounts only produce suggestions and never implicitly merge identities', () => {
+    const api = fixture();
+    const plan = api.request('Plan', { Target: 'A' });
+    assert.equal(plan.Code, 1);
+    assert.equal(api.stores.get('link')?.size || 0, 0);
+    const rejected = api.request('Prepare', { PlanId: plan.Data.Id, Resolutions: [] });
+    assert.equal(rejected.Code, 0);
+    assert.match(rejected.Msg, /未处理/);
+    assert.deepEqual(api.changes, []);
+});
+
+test('membership expiry is detected by reconciliation even when the source profile is unchanged', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    api.request('RunSync', { Target: 'A' });
+    const member = [...api.stores.get('membership').values()][0];
+    member.ExpiresTime = new Date(Date.now() - 1000).toISOString();
+    api.actor.BackgroundTaskId = 'expiry-worker';
+    assert.equal(api.request('Sweep', { Checkpoint: {} }).Code, 1);
+    assert.equal(api.directories.get('A').User[0].State, 2);
+    const writes = api.changes.length;
+    api.request('Sweep', { Checkpoint: { Cycle: 1 } });
+    assert.equal(api.changes.length, writes);
+});
+
+test('deleted source user is disabled locally while retaining original IDs and business references', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    api.request('RunSync', { Target: 'A' });
+    api.directories.get('main').User.length = 0;
+    api.actor.BackgroundTaskId = 'retirement-worker';
+    const reply = api.request('Sweep', { Checkpoint: {} });
+    assert.equal(reply.Code, 1, reply.Msg);
+    assert.equal(api.directories.get('A').User[0].State, 2);
+    assert.equal(api.directories.get('A').User[0].Id, 'same-local-user-id');
+});
+
+test('application role retirement removes explicit and position-derived grants and retains role history', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    const job = api.directories.get('main').Job[0];
+    assert.equal(api.request('SaveJobGrant', { Target: 'A', SourceJobId: job.Id, RoleIds: ['role-A'], Enabled: true }).Code, 1);
+    const role = api.directories.get('A').Role[0];
+    const reply = api.request('RetireRole', { Target: 'A', Id: role.Id, ExpectedHash: hash(role) });
+    assert.equal(reply.Code, 1, reply.Msg);
+    assert.equal(api.directories.get('A').Role[0].Id, 'role-A');
+    assert.equal(api.directories.get('A').Role[0].IsDeleted, 1);
+    assert.deepEqual(JSON.parse([...api.stores.get('membership').values()][0].RoleIdsJson), []);
+    assert.deepEqual(JSON.parse([...api.stores.get('job_grant').values()][0].RoleIdsJson), []);
+});
+
+test('large preparation resumes from actual persistent writes without duplicating imported identities', () => {
+    const api = fixture();
+    const template = api.directories.get('A').User[0];
+    api.directories.get('A').User = Array.from({ length: 220 }, (_, position) => ({
+        ...clone(template), Id: `legacy-person-${position}`, Account: `staff-${position}`
+    }));
+    const plan = api.request('Plan', { Target: 'A' }).Data;
+    const mapping = resolutions(api, plan, 'Import');
+    api.actor.BackgroundTaskId = 'preparation-worker';
+    let result;
+    for (let step = 0; step < 20; step++) {
+        result = api.request('Prepare', { PlanId: plan.Id, Resolutions: mapping });
+        assert.equal(result.Code, 1, result.Msg);
+        if (result.Data.Status === 'Prepared') break;
+        assert.equal(result.Data.BackgroundTask.HasMore, true);
+    }
+    assert.equal(result.Data.Status, 'Prepared');
+    assert.equal(api.stores.get('membership').size, 220);
+    assert.equal(new Set([...api.stores.get('membership').values()].map(member => member.SourceUserId)).size, 220);
+    assert.equal(api.directories.get('main').User.length, 221);
+    assert.equal(api.directories.get('A').User.length, 220);
+});
+
+test('target mutation during review invalidates the complete adoption snapshot before any import', () => {
+    const api = fixture();
+    const plan = api.request('Plan', { Target: 'A' }).Data;
+    api.directories.get('A').Role[0].Name = '本地修改';
+    const rejected = api.request('Prepare', { PlanId: plan.Id, Resolutions: resolutions(api, plan) });
+    assert.equal(rejected.Code, 0);
+    assert.match(rejected.Msg, /变化/);
+    assert.equal(api.stores.get('link')?.size || 0, 0);
+});
+
+test('same request ID replays the immutable discovery plan', () => {
+    const api = fixture();
+    const RequestId = randomUUID();
+    const first = api.run({ Action: 'Plan', Target: 'A', RequestId });
+    api.directories.get('A').User[0].Name = '稍后修改';
+    const second = api.run({ Action: 'Plan', Target: 'A', RequestId });
+    assert.deepEqual(first, second);
+    assert.equal(api.stores.get('plan').size, 1);
+});
+
+test('source profile changes after identity review require a fresh plan while credential revision changes remain allowed', () => {
+    const api = fixture();
+    const plan = api.request('Plan', { Target: 'A' }).Data;
+    assert.equal(api.request('Prepare', { PlanId: plan.Id, Resolutions: resolutions(api, plan) }).Code, 1);
+    api.directories.get('main').User[0].Name = '核对后变化';
+    assert.equal(api.request('Activate', { PlanId: plan.Id }).Code, 0);
+    api.directories.get('main').User[0].Name = '张三';
+    api.directories.get('main').User[0].PwdRevision = 12;
+    const activated = api.request('Activate', { PlanId: plan.Id });
+    assert.equal(activated.Code, 1, activated.Msg);
+    assert.equal(activated.Data.Ready, true);
+});
+
+test('activation interrupted after the policy commit resumes the same prepared plan', () => {
+    const api = fixture();
+    const plan = api.request('Plan', { Target: 'A' }).Data;
+    assert.equal(api.request('Prepare', { PlanId: plan.Id, Resolutions: resolutions(api, plan) }).Code, 1);
+    let once = true;
+    api.failure = parameters => parameters.Action === 'CasStore' && parameters.Kind === 'plan'
+        && parameters.Values.Status === 'Activated' && once && (once = false, true);
+    assert.equal(api.request('Activate', { PlanId: plan.Id }).Code, 0);
+    const recovered = api.request('Activate', { PlanId: plan.Id });
+    assert.equal(recovered.Code, 1, recovered.Msg);
+    assert.equal(recovered.Data.Recovered, true);
+    assert.equal(api.stores.get('tenant').size, 1);
+});
+
+test('explicit source update propagates to the seven authorized systems and keeps their original IDs', () => {
+    const api = fixture();
+    for (const target of 'ABCDEFG') adopt(api, target);
+    const original = api.directories.get('main').User[0];
+    const saved = api.request('SaveSource', { Kind: 'User', Id: original.Id,
+        ExpectedHash: hash(original), Patch: { Name: '张三新姓名', Phone: '' } });
+    assert.equal(saved.Code, 1, saved.Msg);
+    for (const target of 'ABCDEFG') {
+        const synced = api.request('RunSync', { Target: target });
+        assert.equal(synced.Code, 1, synced.Msg);
+        assert.equal(synced.Data.Failed, 0);
+        assert.equal(api.directories.get(target).User[0].Name, '张三新姓名');
+        assert.equal(api.directories.get(target).User[0].Id, 'same-local-user-id');
+    }
+    for (const target of 'HIJ') assert.equal(api.directories.get(target).User[0].Name, '张三');
+});
+
+test('unchanged synchronization does not write rows or repeatedly revoke sessions', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    assert.equal(api.request('QueueSync', { Target: 'A' }).Code, 1);
+    const result = api.request('RunSync', { Target: 'A' });
+    assert.equal(result.Data.Failed, 0);
+    assert.deepEqual(api.changes, []);
+});
+
+test('two queued source revisions converge to the latest source without treating our own receipt as local drift', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    for (const name of ['第一项变更', '最后一项变更']) {
+        const current = api.directories.get('main').User[0];
+        assert.equal(api.request('SaveSource', { Kind: 'User', Id: current.Id,
+            ExpectedHash: hash(current), Patch: { Name: name } }).Code, 1);
+    }
+    const result = api.request('RunSync', { Target: 'A' });
+    assert.equal(result.Data.Failed, 0);
+    assert.equal(api.directories.get('A').User[0].Name, '最后一项变更');
+});
+
+test('target drift fails visibly and preserves both the local row and recoverable task', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    api.request('QueueSync', { Target: 'A' });
+    api.directories.get('A').User[0].Name = '未经同步的本地修改';
+    const result = api.request('RunSync', { Target: 'A' });
+    assert.equal(result.Code, 1);
+    assert.equal(result.Data.Failed, 1);
+    assert.equal(result.Data.Conflicts, 1);
+    assert.equal(api.directories.get('A').User[0].Name, '未经同步的本地修改');
+    assert.ok([...api.stores.get('change').values()].some(change => change.Status === 'Conflict'));
+});
+
+test('unexpired running tasks are not stolen by another worker', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    api.request('QueueSync', { Target: 'A' });
+    for (const change of api.stores.get('change').values()) {
+        change.Status = 'Running';
+        change.LeaseUntil = new Date(Date.now() + 30000).toISOString();
+    }
+    const result = api.request('RunSync', { Target: 'A' });
+    assert.equal(result.Data.Succeeded, 0);
+    assert.equal(result.Data.Failed, 0);
+});
+
+test('failed tasks survive invocation boundaries and resume after a transient target failure', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    const source = api.directories.get('main').User[0];
+    api.request('SaveSource', { Kind: 'User', Id: source.Id, ExpectedHash: hash(source), Patch: { Name: '恢复成功' } });
+    api.failure = request => request.Action === 'ApplyMembership';
+    assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 1);
+    api.failure = null;
+    assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 0);
+    assert.equal(api.directories.get('A').User[0].Name, '恢复成功');
+});
+
+test('detach requires a fresh complete snapshot and verified independent authentication', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    const preview = api.request('DetachPlan', { Target: 'A' }).Data;
+    const denied = api.request('Detach', { Target: 'A', ExpectedRevision: preview.Revision, ExpectedHash: preview.ExitHash });
+    assert.equal(denied.Code, 0);
+    const before = hash(api.directories.get('A'));
+    const detached = api.request('Detach', { Target: 'A', ExpectedRevision: preview.Revision,
+        ExpectedHash: preview.ExitHash, IndependentLoginVerified: true });
+    assert.equal(detached.Code, 1);
+    assert.equal(detached.Data.Mode, 'Independent');
+    assert.equal(hash(api.directories.get('A')), before);
+    assert.equal(api.request('RunSync', { Target: 'A' }).Code, 0);
+});
+
+test('child tenant and access without administrator authority cannot invoke management actions', () => {
+    const api = fixture();
+    api.actor.IsMaster = false;
+    assert.equal(api.request('Plan', { Target: 'A' }).Code, 0);
+    api.actor.IsMaster = true;
+    api.actor.Administrator = false;
+    assert.equal(api.request('Plan', { Target: 'A' }).Code, 0);
+});
+
+test('master tenant cannot be enrolled as its own child', () => {
+    const api = fixture();
+    assert.equal(api.request('Plan', { Target: 'main' }).Code, 0);
+});
+
+test('legacy role objects retain their effective local role IDs during adoption and synchronization', () => {
+    const api = fixture();
+    for (const [target, directory] of api.directories) {
+        if (target === 'main') continue;
+        directory.User[0].RoleIds = JSON.stringify([{ Id: `role-${target}`, Name: '采购管理', Level: 1 }]);
+    }
+    adopt(api, 'A');
+    const member = [...api.stores.get('membership').values()][0];
+    assert.deepEqual(JSON.parse(member.RoleIdsJson), ['role-A']);
+    api.request('QueueSync', { Target: 'A' });
+    assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 0);
+    assert.deepEqual(api.changes, []);
+});
