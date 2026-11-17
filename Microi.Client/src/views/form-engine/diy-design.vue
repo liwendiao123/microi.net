@@ -211,26 +211,6 @@
                                         height: 100%;
                                     "
                                 >
-                                    <section class="diy-form-navigation-settings" aria-label="分组导航显示">
-                                        <strong>分组导航显示</strong>
-                                        <label>
-                                            <span>隐藏分组项数说明</span>
-                                            <el-switch
-                                                aria-label="隐藏分组项数说明"
-                                                :model-value="FormNavigationVisibility.HideCount"
-                                                @update:model-value="SetFormNavigationVisibility('HideCount', $event)"
-                                            />
-                                        </label>
-                                        <label>
-                                            <span>隐藏分组数字角标</span>
-                                            <el-switch
-                                                aria-label="隐藏分组数字角标"
-                                                :model-value="FormNavigationVisibility.HideBadge"
-                                                @update:model-value="SetFormNavigationVisibility('HideBadge', $event)"
-                                            />
-                                        </label>
-                                        <small>默认显示。开启后隐藏对应内容，保存后对当前表单的所有分组生效。</small>
-                                    </section>
                                     <DiyForm
                                         ref="diyform_diy_table"
                                         :LoadMode="''"
@@ -246,7 +226,31 @@
                                         :FormData="CurrentDiyTableModel"
                                         @CallbackForm="CallbackForm_Table"
                                         @CallbackFormValueChange="CallbackFormValueChange_DiyTable"
-                                    ></DiyForm>
+                                    >
+                                        <template #tab-header="{ tab, fields }">
+                                            <section class="diy-form-navigation-settings" aria-label="分组导航显示"
+                                                v-if="IsWorkbenchPropertyTab(tab, fields)">
+                                                <strong>分组导航显示</strong>
+                                                <label>
+                                                    <span>隐藏分组项数说明</span>
+                                                    <el-switch
+                                                        aria-label="隐藏分组项数说明"
+                                                        :model-value="FormNavigationVisibility.HideCount"
+                                                        @update:model-value="SetFormNavigationVisibility('HideCount', $event)"
+                                                    />
+                                                </label>
+                                                <label>
+                                                    <span>隐藏分组数字角标</span>
+                                                    <el-switch
+                                                        aria-label="隐藏分组数字角标"
+                                                        :model-value="FormNavigationVisibility.HideBadge"
+                                                        @update:model-value="SetFormNavigationVisibility('HideBadge', $event)"
+                                                    />
+                                                </label>
+                                                <small>默认显示。开启后隐藏对应内容，保存后对当前表单的所有分组生效。</small>
+                                            </section>
+                                        </template>
+                                    </DiyForm>
                                 </div>
                             </el-tab-pane>
                         </el-tabs>
@@ -380,7 +384,7 @@ import {
 import { generateFormVue } from "../../utils/form-codegen.js";
 import { saveGeneratedFormSource } from "../../utils/form-codegen-publish.js";
 import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
-import { setFormNavigationVisibility } from "./form-navigation-settings.js";
+import { isWorkbenchPropertyTab, setFormNavigationVisibility } from "./form-navigation-settings.js";
 
 // 异步加载完整表单组件用于预览（与 diy-table 保持一致的复用方式）
 const DiyFormDialog = defineAsyncComponent(() => import("@/views/form-engine/diy-form-full.vue"));
@@ -643,6 +647,7 @@ export default {
         }
     },
     methods: {
+        IsWorkbenchPropertyTab: isWorkbenchPropertyTab,
         OpenGeneratedFormCode() {
             this.GeneratedFormCodeResult = null;
             this.GeneratedFormCodeError = "";

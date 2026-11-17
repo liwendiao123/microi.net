@@ -1,5 +1,13 @@
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** 定位表单属性的工作台分组，兼容旧 Id、分组改名及多语言标题。 */
+export function isWorkbenchPropertyTab(tab, fields = []) {
+    return String(tab?.Id || '').toLowerCase() === 'a1b2c3d4-1111-4a11-8111-000000000001'
+        || tab?.Name === '工作台与分组'
+        || (Array.isArray(fields) && fields.some(field => ['formpresentationmode', 'formsectionnavigation', 'formnavigationcounttext']
+            .includes(String(field?.Name || '').toLowerCase())));
+}
+
 /** 复用已有展示配置保存两个导航开关；只合并目标键，避免覆盖旧配置或新增物理列。 */
 export function setFormNavigationVisibility(table, key, value) {
     if (!['HideCount', 'HideBadge'].includes(key)) throw new Error('未知的分组导航开关');

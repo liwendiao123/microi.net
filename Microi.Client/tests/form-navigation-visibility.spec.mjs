@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as Vue from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
-import { setFormNavigationVisibility } from '../src/views/form-engine/form-navigation-settings.js';
+import { isWorkbenchPropertyTab, setFormNavigationVisibility } from '../src/views/form-engine/form-navigation-settings.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
@@ -84,16 +84,22 @@ test('designer saves a partial switch into existing JSON and preserves other con
     assert.throws(() => setFormNavigationVisibility(table, 'HideCount', 'false'), /布尔/);
 });
 
-test('designer renders both switches without database field metadata and changes the current form', async () => {
+test('designer renders both switches only inside workbench properties and changes the current form', async () => {
     const designer = fs.readFileSync(new URL('../src/views/form-engine/diy-design.vue', import.meta.url), 'utf8');
-    const start = designer.indexOf('<section class="diy-form-navigation-settings"');
-    assert.ok(start > 0, 'the designer must expose controls even before a metadata upgrade');
-    const template = designer.slice(start, designer.indexOf('</section>', start) + '</section>'.length);
-    const table = { FormPresentation: null };
+    const slot = designer.indexOf('#tab-header');
+    const start = designer.lastIndexOf('<DiyForm', slot);
+    assert.ok(start > 0, 'the settings must belong to the property form, rather than its outer header');
+    const template = designer.slice(start, designer.indexOf('</DiyForm>', slot) + '</DiyForm>'.length);
+    const table = { Id: 'table-1', FormPresentation: null };
     const events = [];
-    const app = Vue.createSSRApp({ render: Vue.compile(template), data: () => ({ CurrentDiyTableModel: table }),
+    const tabs = ['表单信息', '工作台与分组', '事件', '标题、说明与记录切换', '表单 Banner'];
+    const app = Vue.createSSRApp({ render: Vue.compile(template), data: () => ({ CurrentDiyTableModel: table, TableId: 'table-1' }),
         computed: { FormNavigationVisibility() { return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}).Navigation; } },
-        methods: { SetFormNavigationVisibility(key, value) { setFormNavigationVisibility(this.CurrentDiyTableModel, key, value); } } });
+        methods: { CallbackForm_Table() {}, CallbackFormValueChange_DiyTable() {}, IsWorkbenchPropertyTab: isWorkbenchPropertyTab,
+            SetFormNavigationVisibility(key, value) { setFormNavigationVisibility(this.CurrentDiyTableModel, key, value); } } });
+    app.component('DiyForm', { render() {
+        return Vue.h('div', tabs.map(Name => Vue.h('article', { 'data-tab': Name }, this.$slots['tab-header']?.({ tab: { Name }, fields: [] }))));
+    } });
     app.component('el-switch', { props: ['modelValue'], emits: ['update:modelValue'], render() {
         events.push(() => this.$emit('update:modelValue', !this.modelValue));
         return Vue.h('button', { role: 'switch', 'aria-checked': String(this.modelValue) });
@@ -101,6 +107,14 @@ test('designer renders both switches without database field metadata and changes
     const html = await renderToString(app);
     assert.ok(html.includes('隐藏分组项数说明'));
     assert.ok(html.includes('隐藏分组数字角标'));
+    for (const tab of tabs) {
+        const content = html.match(new RegExp(`<article data-tab="${tab}">([^]*?)</article>`))[1];
+        assert.equal(content.includes('diy-form-navigation-settings'), tab === '工作台与分组');
+    }
+    assert.ok(source.includes('<slot name="tab-header" :tab="tab" :fields="DiyFieldListGrouped[tab.Id || tab.Name] || []" />'));
+    assert.equal(isWorkbenchPropertyTab({ Id: 'A1B2C3D4-1111-4A11-8111-000000000001', Name: 'Workbench' }), true);
+    assert.equal(isWorkbenchPropertyTab({ Id: 'tenant-tab', Name: '重命名的分组' }, [{ Name: 'FormPresentationMode' }]), true);
+    assert.equal(isWorkbenchPropertyTab({ Name: '表单信息' }, [{ Name: 'Name' }]), false);
     assert.equal(events.length, 2);
     events[0](); events[1]();
     assert.deepEqual(JSON.parse(table.FormPresentation).Navigation, { HideCount: true, HideBadge: true });

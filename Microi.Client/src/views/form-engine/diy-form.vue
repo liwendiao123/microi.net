@@ -114,6 +114,8 @@
                                 </small>
                             </div>
                         </header>
+                        <!-- 宿主可在指定分组内补充设置，未提供插槽的业务表单保持原布局。 -->
+                        <slot name="tab-header" :tab="tab" :fields="DiyFieldListGrouped[tab.Id || tab.Name] || []" />
                         <el-form
                             :rules="FormRules"
                             :class="DiyTableModel.Name"
