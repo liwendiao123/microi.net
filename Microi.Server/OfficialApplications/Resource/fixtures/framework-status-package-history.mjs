@@ -20,6 +20,13 @@ const laterSysConfig=()=>{
  return fixture;
 };
 const matches=(raw,fixture)=>Buffer.byteLength(raw)===fixture.sourceSize&&sha(raw)===fixture.sourceSha256;
+export function reviewedStatusLivePackage(name,raw){
+ // 历史Live回归只从精确签收的22原件还原21；当前运行包保持22，未知字节仍拒绝。
+ if(name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig()))
+  return reverseExactStatusDelta(raw,laterSysConfig());
+ assert(matches(raw,readStatusHistoryDelta(name)),'unreviewed live fixture source');
+ return JSON.parse(raw);
+}
 export function isReviewedStatusHistorySource(name,raw){
  return matches(raw,readStatusHistoryDelta(name))
   ||name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig());

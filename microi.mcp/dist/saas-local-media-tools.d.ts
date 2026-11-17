@@ -117,10 +117,7 @@ export declare const localMediaPoolSchema: z.ZodObject<{
     MaximumObservationAgeMs: z.ZodNumber;
     Workers: z.ZodArray<z.ZodObject<{
         Id: z.ZodEnum<{
-            "image-1": "image-1";
-            "image-2": "image-2";
-            "video-1": "video-1";
-            "video-2": "video-2";
+            [x: string]: string;
         }>;
         Kind: z.ZodEnum<{
             image: "image";

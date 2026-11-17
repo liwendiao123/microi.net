@@ -144,6 +144,21 @@ test('默认恢复资源有明确容量预算，可选应用增长不能自动�
   }
 });
 
+test('企业微信配置界面由系统设置应用交付，启动保留实体列且不退役存量字段', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const fullTable = full.DiyTables.find(table => table.Name.toLowerCase() === 'sys_config');
+  const bootTable = boot.DiyTables.find(table => table.Name.toLowerCase() === 'sys_config');
+  for (const name of ['WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom']) {
+    assert.equal(full.DiyFields.filter(field => field.TableId === fullTable.Id && field.Name === name).length, 1);
+    assert.equal(boot.DiyFields.some(field => field.TableId === bootTable.Id && field.Name === name), false);
+    assert.ok(boot.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'sys_config' && column.COLUMN_NAME === name));
+    assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_config'
+      && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')));
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+});
+
 test('高级表单配置元数据归完整应用，启动仍保留新增实体列兼容', () => {
   const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json')));
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));

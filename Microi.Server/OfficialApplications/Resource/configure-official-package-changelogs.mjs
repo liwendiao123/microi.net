@@ -57,13 +57,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 13:35:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.39",
-  "serverMinVersion": "9.1.10",
-  "clientMinVersion": "9.1.10",
-  "title": "合并空库存储兼容与完整提醒结构",
+  "version": "v8.8.41",
+  "serverMinVersion": "9.1.12",
+  "clientMinVersion": "9.1.12",
+  "title": "保留已发企业登录与授权资源并恢复完整提醒DDL",
   "changeType": "Fix",
-  "content": "保留已发布8.8.38空库物理存储选项和官方试用初始化兼容，合入提醒四张建表声明与缺失两条索引；按真实建表/索引身份保留完整六条提醒索引。保留企业统一目录、稳定身份、既有资源、历史、配置和业务数据，通知责任包不变；以新版本交付，不覆盖已发布8.8.38正文。",
-  "releaseTime": "2026-11-17 13:35:00"
+  "content": "完整保留已发布8.8.40的License文件授权、企业微信绑定1.2.0、四项系统设置和既有空库存储兼容，在原59条DDL之后恢复提醒四张建表和两条缺失索引。按真实建表及索引身份保留原字节、顺序和全部六条提醒索引，不覆盖已发布同版本、不携带或修改租户数据与凭据；最低前后端继续保持正式8.8.40的9.1.12。",
+  "releaseTime": "2026-11-17 15:48:42"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -82,13 +82,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 04:42:23"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.21",
-  "serverMinVersion": "9.0.9",
-  "clientMinVersion": "9.0.9",
-  "title": "统一资源历史与框架状态显隐",
+  "version": "v8.6.22",
+  "serverMinVersion": "9.1.12",
+  "clientMinVersion": "9.1.12",
+  "title": "新增企业微信扫码登录",
   "changeType": "Feature",
-  "content": "增加顶部/侧栏独立隐藏选项、Mongo最新与历史只读接口及128项多设备/租户扩展目录；保留客户布局、显隐选择和CreateIfMissing Hook。完整采集与圆仪表需配套本轮更新后的后端/前端，最低9.0.9。",
-  "releaseTime": "2026-11-14 00:59:29"
+  "content": "新增企业微信 WeCom OAuth Provider：企业自建应用扫码、本人外部账号绑定与登录；新增独立能力与入口开关、公开 CorpId/AgentId 和禁用的空 Secret 模板；主体按企业和成员隔离，授权期间变更企业或应用即拒绝。需配套前后端 9.1.12 或更高版本并配置本企业凭据和回调域名，不分发绑定或真实密钥。",
+  "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.8",

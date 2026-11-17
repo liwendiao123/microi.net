@@ -66,6 +66,51 @@ test('media pool schema fixes categories and validates measured resources, endpo
 function stagedPool() {
     return { ...pool(), Approvals: [] };
 }
+function expandedPool() {
+    const candidate = pool();
+    candidate.ImageConcurrency = 10;
+    candidate.Workers = [...Array.from({ length: 10 }, (_, i) => `image-${i + 1}`), 'video-1', 'video-2']
+        .map((Id, index) => ({ Id, Kind: Id.split('-')[0], Enabled: true,
+        InstanceId: index.toString(16).repeat(64), Endpoint: `http://microi-${Id}:8188/`, RuntimeFingerprint: 'b'.repeat(64) }));
+    candidate.Approvals.forEach(a => a.MeasuredImageConcurrency = 10);
+    return candidate;
+}
+test('expanded image 10 video 2 schema preserves measured limits and exact worker identities', () => {
+    assert.equal(localMediaPoolSchema.safeParse(expandedPool()).success, true);
+    for (const change of [
+        (p) => p.ImageConcurrency = 11, (p) => p.VideoConcurrency = 3,
+        (p) => p.Workers[9].Id = 'image-11', (p) => p.Workers[9].Id = 'image-01',
+        (p) => p.Workers[9].Id = 'image-0', (p) => p.Workers[9].Enabled = false,
+        (p) => p.Approvals[0].MeasuredImageConcurrency = 11,
+        (p) => p.Approvals[0].MeasuredVideoConcurrency = 3,
+        (p) => p.ImageConcurrency = '10', (p) => p.ImageConcurrency = 10.5,
+    ]) {
+        const candidate = expandedPool();
+        change(candidate);
+        assert.equal(localMediaPoolSchema.safeParse(candidate).success, false, String(change));
+    }
+    const oldApproval = expandedPool();
+    oldApproval.Approvals.forEach(a => a.MeasuredImageConcurrency = 2);
+    assert.equal(localMediaPoolSchema.safeParse(oldApproval).success, true, 'configuration ceiling does not rewrite the original measured approval');
+});
+test('expanded pool crosses actual MCP transport and returns all twelve identities without automatic retries', async () => {
+    const candidate = expandedPool(), revision = 'a'.repeat(64);
+    let calls = 0;
+    await withLocalMediaTool(async () => {
+        calls++;
+        return { Code: 1, Data: { Protocol: 'SaasLocalMediaConfiguration/2', Revision: revision,
+                Enabled: false, SchemaVersion: 2, Pool: candidate } };
+    }, async (call) => {
+        const result = await call({ action: 'Plan', expectedRevision: revision,
+            configuration: { enabled: false, schemaVersion: 2, pool: candidate } });
+        assert.notEqual(result.isError, true);
+        assert.equal(calls, 1);
+        const data = JSON.parse(result.content[0].text).Data;
+        assert.equal(data.Pool.Workers.length, 12);
+        assert.equal(data.Pool.ImageConcurrency, 10);
+        assert.equal(data.Pool.VideoConcurrency, 2);
+    });
+});
 // 经过真实 MCP 传输和输入 Schema，避免直接调用 handler 而漏掉首次登记的协议门禁。
 async function withLocalMediaTool(backend, run) {
     const server = new McpServer({ name: 'local-media-stage-fixture', version: '1' });

@@ -5,6 +5,44 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { MicroiClient as HttpMicroiClient } from './microi-client.js';
 import { createMcpServer } from './server.js';
 import http from 'node:http';
+test('CPU director concurrency uses the existing audited SaaS CAS and accepts only the bounded integer field', async () => {
+    const calls = [];
+    const backend = { manageSaasVideoFlow: async (input) => {
+            calls.push(input);
+            return { Code: 1, Data: { CpuConcurrency: input.configuration?.cpuConcurrency ?? 1 } };
+        } };
+    const server = createMcpServer(backend, { label: 'test', osClient: 'itdos',
+        apiBaseUrl: 'https://test.invalid', codexMode: true });
+    const client = new Client({ name: 'cpu-director-concurrency', version: '1' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const save = (configuration) => client.callTool({ name: 'microi_codex', arguments: {
+            action: 'microi_manage_saas_videoflow', params: { action: 'Save', expectedRevision: 'a'.repeat(64),
+                confirmExecution: 'SAVE_VIDEOFLOW:itdos:' + 'a'.repeat(64), configuration },
+        } });
+    try {
+        for (const cpuConcurrency of [1, 2, 4]) {
+            const result = await save({ cpuConcurrency });
+            assert.notEqual(result.isError, true);
+            assert.deepEqual(calls.at(-1).configuration, { cpuConcurrency });
+            const content = result.content;
+            assert.equal(JSON.parse(content.find(row => row.type === 'text').text).Data.CpuConcurrency, cpuConcurrency);
+        }
+        const accepted = calls.length;
+        for (const cpuConcurrency of [0, -1, 5, 1000, 1.5, '2', true, null]) {
+            assert.equal((await save({ cpuConcurrency })).isError, true);
+            assert.equal(calls.length, accepted);
+        }
+        assert.equal((await save({ cpuConcurrency: 2, cpuEndpoint: 'http://caller/v1' })).isError, true);
+        assert.equal(calls.length, accepted);
+        assert.notEqual((await save({ timeoutSeconds: 180 })).isError, true);
+        assert.equal(Object.hasOwn(calls.at(-1).configuration, 'cpuConcurrency'), false);
+    }
+    finally {
+        await client.close();
+        await server.close();
+    }
+});
 test('VideoFlow control plane requires CAS, rejects arbitrary columns and strips all secret echoes', async () => {
     const secret = 'fixture-secret-must-never-return-123456789';
     const calls = [];

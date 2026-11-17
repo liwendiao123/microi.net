@@ -133,7 +133,7 @@ test('AI and SaaS central release logs regenerate exact current package bytes an
       for(const name of names) {
         assert.equal(fs.readFileSync(path.join(directory,name),'utf8'),fs.readFileSync(new URL(name,import.meta.url),'utf8'));
         assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,
-          name==='app.microi.ai-engine.json'?'9.1.11':'9.1.10');
+          name==='app.microi.ai-engine.json'?'9.1.11':'9.1.12');
       }
     }
   } finally {fs.rmSync(directory,{recursive:true});}

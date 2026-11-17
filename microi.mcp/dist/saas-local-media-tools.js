@@ -71,8 +71,13 @@ const profilePatches = z.array(localMediaProfilePatchSchema).min(1).max(32).supe
     if (new Set(profiles.map(p => p.Key)).size !== profiles.length)
         context.addIssue({ code: z.ZodIssueCode.custom, message: 'Profile keys must be unique within the patch' });
 });
+// 与可信 Core 的固定身份及配置边界一致；提高逻辑上限不会生成测量批准或授予物理资源。
+const maximumImageWorkers = 10, maximumVideoWorkers = 2;
+const maximumPoolWorkers = maximumImageWorkers + maximumVideoWorkers;
+const poolWorkerIds = [...Array.from({ length: maximumImageWorkers }, (_, index) => `image-${index + 1}`),
+    ...Array.from({ length: maximumVideoWorkers }, (_, index) => `video-${index + 1}`)];
 const worker = z.object({
-    Id: z.enum(['image-1', 'image-2', 'video-1', 'video-2']),
+    Id: z.enum(poolWorkerIds),
     Kind: z.enum(['image', 'video']), Enabled: z.boolean(),
     InstanceId: hash, Endpoint: z.string().min(1).max(500), RuntimeFingerprint: hash,
 }).strict();
@@ -81,19 +86,20 @@ const approval = z.object({
     Kind: z.enum(['image', 'video']), GraphSha256: hash, RuntimeFingerprint: hash, MeasurementSha256: hash,
     ReservedVramMiB: z.number().int().min(1).max(1024 * 1024),
     ReservedRamBytes: z.number().int().min(1024 * 1024).max(2 ** 50),
-    MeasuredImageConcurrency: z.number().int().min(0).max(2),
-    MeasuredVideoConcurrency: z.number().int().min(0).max(2),
+    MeasuredImageConcurrency: z.number().int().min(0).max(maximumImageWorkers),
+    MeasuredVideoConcurrency: z.number().int().min(0).max(maximumVideoWorkers),
 }).strict();
 export const localMediaPoolSchema = z.object({
     Protocol: z.literal('AiLocalMediaPool/2'), PolicyRevision: hash.optional(), ResourceFingerprint: hash,
-    ImageConcurrency: z.number().int().min(0).max(2), VideoConcurrency: z.number().int().min(0).max(2),
+    ImageConcurrency: z.number().int().min(0).max(maximumImageWorkers),
+    VideoConcurrency: z.number().int().min(0).max(maximumVideoWorkers),
     MaximumReservedVramMiB: z.number().int().min(1).max(1024 * 1024),
     MaximumReservedRamBytes: z.number().int().min(1024 * 1024).max(2 ** 50),
     MinimumUnreservedVramMiB: z.number().int().min(0).max(1024 * 1024),
     MinimumUnreservedRamBytes: z.number().int().min(0).max(2 ** 50),
     HostGrowthReserveBytes: z.number().int().min(0).max(2 ** 50), HostGrowthMeasurementSha256: hash,
     MaximumObservationAgeMs: z.number().int().min(100).max(5000),
-    Workers: z.array(worker).min(1).max(4), Approvals: z.array(approval).min(1).max(32),
+    Workers: z.array(worker).min(1).max(maximumPoolWorkers), Approvals: z.array(approval).min(1).max(32),
 }).strict().superRefine((pool, context) => {
     const ids = new Set(), endpoints = new Set(), profiles = new Set();
     for (const [index, row] of pool.Workers.entries()) {
@@ -133,7 +139,7 @@ const localMediaConfigurationSchema = z.union([
         pool: stagedLocalMediaPoolSchema.nullable().optional(), profiles: profilePatches.optional() }).strict(),
 ]);
 export function registerSaasLocalMediaTools(server, client, tenant) {
-    server.tool('microi_manage_saas_local_media', 'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles patch; no arbitrary database fields, secrets, SQL or graph body. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. V2 enabled profiles also require measured pool approval and established workers. Pool supports at most two image and two video workers, subject to measured combination/RAM/VRAM admission. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.', { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
+    server.tool('microi_manage_saas_local_media', 'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles patch; no arbitrary database fields, secrets, SQL or graph body. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. V2 enabled profiles also require measured pool approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.', { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
         configuration: localMediaConfigurationSchema.optional() }, async (input) => {
         const failure = (message) => ({ content: [{ type: 'text', text: message }], isError: true });
         if (input.action === 'Inspect' && (input.configuration || input.expectedRevision || input.confirmExecution))
@@ -154,6 +160,7 @@ export function registerSaasLocalMediaTools(server, client, tenant) {
                 return failure('当前后端未确认媒体档位受控合并合同；请 Inspect 回读，不重放保存。');
             const safe = {};
             for (const key of ['Protocol', 'Tenant', 'Revision', 'SchemaVersion', 'Enabled', 'SecretValuesReturned', 'CapacityMeaning',
+                'MaximumImageConcurrency', 'MaximumVideoConcurrency',
                 'ApiNodeCoverage', 'RequiresCompleteApiRolloutBeforeEnable', 'ReadOnly', 'ProviderRequestsMade', 'PlanOnly',
                 'ProfilesContract', 'ProfileMergeSemantics', 'ProfileCount', 'ProfileEnableValidationPending',
                 'Persisted', 'Idempotent', 'RuntimeReloaded', 'RuntimeVerified', 'RuntimeCurrentNodeOnly', 'ReasonCode']) {
