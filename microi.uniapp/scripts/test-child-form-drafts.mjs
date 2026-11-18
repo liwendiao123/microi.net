@@ -39,10 +39,12 @@ test('actual add/edit/copy/delete/refresh handlers keep unsaved points local and
   const unexpected = () => { throw new Error('A draft must not call the backend') }
   const ctx = { proposalDraftGroup: group, rows: [], canAdd: true, proposalPointSavingId: '',
     isProposalInstallationQuickMode: true, config: { table: points.PROPOSAL_INSTALLATION_TABLE },
+    relatedOrder: { _OrderByType: 'DESC' },
     proposalInstallationFieldNames: points.PROPOSAL_INSTALLATION_FIELDS,
     callbackDefaults: () => ({ AnzhuangdianweiId: 'local-only' }),
     emitDataCount() {}, proposalPointCanEdit: () => true, confirmAction: async () => true }
-  for (const name of ['openAdd', 'syncProposalDraftRows', 'updateProposalPointValue', 'saveProposalPoint', 'copyProposalPoint', 'deleteProposalPoint', 'loadData']) {
+  for (const name of ['openAdd', 'syncProposalDraftRows', 'updateProposalPointValue', 'saveProposalPoint',
+    'copyProposalPoint', 'createProposalPoint', 'deleteProposalPoint', 'loadData']) {
     ctx[name] = listMethod(name, { V8: { FormEngine: new Proxy({}, { get: () => unexpected }) }, uni: { showToast: unexpected, showLoading: unexpected } }).bind(ctx)
   }
   await ctx.openAdd()
@@ -53,6 +55,7 @@ test('actual add/edit/copy/delete/refresh handlers keep unsaved points local and
   await ctx.copyProposalPoint(original)
   await ctx.openAdd()
   assert.equal(group.rows.length, 3)
+  assert.deepEqual(Array.from(group.rows, row => row.Paixu), [3, 2, 1])
   assert.notEqual(group.rows[1].Id, original.Id)
   const edited = drafts.writeChildDraft(group.key, group.tableName, original.Id, { Renshu: 30, ShebeiDJ: 2500 })
   assert.equal(edited.ShebeiDJ, 2500)
@@ -63,6 +66,73 @@ test('actual add/edit/copy/delete/refresh handlers keep unsaved points local and
   drafts.disposeChildDraftSession('local-only')
   assert.equal(drafts.findChildDraftGroup(group.key), null)
   assert.throws(() => drafts.readChildDraft(group.key, group.tableName, original.Id), /已失效/)
+})
+
+test('saved point add and copy use the unfiltered maximum of the current plan', async () => {
+  const requests = [], reads = [], writes = [], toasts = []
+  let queryOverride
+  const tableChildAuth = { ParentRowId: 'plan-1', ParentFieldId: 'points' }
+  const globals = {
+    V8: { FormEngine: {
+      async GetTableData(table, params) {
+        requests.push({ table, params })
+        if (queryOverride) return queryOverride
+        if (!params._SelectFields.includes('Id') || params._OrderBys?.Paixu !== 'DESC') {
+          return { Code: 1, DataCount: 7, Data: [{}] }
+        }
+        return { Code: 1, DataCount: 7, Data: [{ Id: 'highest' }] }
+      },
+      async GetFormData(table, params) {
+        reads.push({ table, params })
+        return { Code: 1, Data: { Id: 'highest', Paixu: 1999 + writes.length, AnzhuangdianweiId: 'plan-1' } }
+      },
+      async AddFormData(data) { writes.push(data); return { Code: 1 } }
+    } },
+    uni: { showToast: value => toasts.push(value.title), showLoading() {}, hideLoading() {} }
+  }
+  const ctx = {
+    canAdd: true, config: { table: points.PROPOSAL_INSTALLATION_TABLE }, menuId: 'child-menu',
+    relationValue: 'plan-1', childFkField: 'AnzhuangdianweiId', tableChildAuth, count: 7, rows: [{ Paixu: 2 }],
+    proposalInstallationFieldNames: points.PROPOSAL_INSTALLATION_FIELDS,
+    definition: { fields: [{ Name: 'AnzhuangCS' }, { Name: 'Paixu' }] },
+    callbackDefaults: () => ({ AnzhuangdianweiId: 'plan-1' }), loadData() {}, loadRelatedMetrics() {}
+  }
+  for (const name of ['createProposalPoint', 'copyProposalPoint', 'proposalPointWriteEnvelope', 'proposalPointCopyValues']) {
+    ctx[name] = listMethod(name, globals).bind(ctx)
+  }
+  await ctx.createProposalPoint(points.proposalInstallationDraft('new'))
+  await ctx.copyProposalPoint({ Id: 'old', AnzhuangCS: '一楼', Paixu: 2 })
+  assert.deepEqual(toasts, ['新增成功', '复制成功'])
+  assert.deepEqual(writes.map(write => write._RowModel.Paixu), [2000, 2001])
+  assert.equal(writes[1]._RowModel.AnzhuangCS, '一楼')
+  assert.notEqual(writes[1].Id, 'old')
+  for (const request of requests) {
+    assert.equal(request.params._TableChildAuth, tableChildAuth)
+    assert.equal(request.params._PageSize, 1)
+    assert.equal(request.params._OrderBy, 'Paixu')
+    assert.equal(request.params._OrderByType, 'DESC')
+    assert.equal(request.params._OrderBys.Paixu, 'DESC')
+    assert.equal(request.params._Where[0].Value, 'plan-1')
+  }
+  assert.equal(reads.length, 2)
+  assert.equal(reads[0].params.Id, 'highest')
+  assert.equal(reads[0].params._TableChildAuth, tableChildAuth)
+
+  queryOverride = { Code: 1, DataCount: 7, Data: [] }
+  await ctx.createProposalPoint(points.proposalInstallationDraft('incomplete-query'))
+  assert.equal(writes.length, 2)
+  assert.match(toasts.at(-1), /请刷新后重试/)
+
+  queryOverride = { Code: 1, DataCount: 7, Data: [{ Id: 'unexpected', Paixu: null }] }
+  await ctx.createProposalPoint(points.proposalInstallationDraft('wrong-top-row'))
+  assert.equal(writes.length, 2)
+  assert.match(toasts.at(-1), /请刷新后重试/)
+
+  queryOverride = { Code: 1, DataCount: 0, Data: [] }
+  ctx.rows = []
+  ctx.count = 0
+  await ctx.createProposalPoint(points.proposalInstallationDraft('first'))
+  assert.equal(writes.at(-1)._RowModel.Paixu, 1)
 })
 
 test('opening an unsaved installation point detail keeps the draft relation instead of querying a missing row', async () => {

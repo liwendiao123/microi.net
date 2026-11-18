@@ -101,8 +101,8 @@ function applyCostForm(values) {
 }
 `
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.0',
-  '按父方案统一年数计算本点位当前、租赁、买断费用；校验输入并锁定父方案，防止跨方案移动及并发汇总丢失。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.1',
+  '锁定父方案并校验归属和输入，按父方案统一年数计算点位费用；小程序快速新增和复制在锁内按最大点位排序加一。', server + `
 var form = mergedCostForm();
 var oldParent = V8.OldForm && V8.OldForm.AnzhuangdianweiId;
 if (oldParent && oldParent != form.AnzhuangdianweiId) return { Code: 0, Msg: '安装点位不能直接转移到另一需求方案，请复制到目标方案' };
@@ -110,26 +110,33 @@ var parent = lockCostPlan(form.AnzhuangdianweiId);
 if (costIsDelete) return { Code: 1 };
 var error = validateProposalCostInputs(form, true);
 if (error) return { Code: 0, Msg: error };
+if (costIsAdd && V8.Param && Number(V8.Param._ProposalAppendPoint) === 1) {
+  // 与点位汇总共用父方案行锁，防止两个终端同时从同一个最大值分配排序。
+  var highest = V8.DbTrans.FromSql('SELECT Paixu FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 AND Paixu IS NOT NULL ORDER BY Paixu DESC LIMIT 1 FOR UPDATE')
+    .AddInParameter('@p0', parent.Id).First();
+  V8.Form.Paixu = costNumber(highest && highest.Paixu) + 1;
+}
 if (!costPresent(form.ShebeiSL)) V8.Form.ShebeiSL = form.ShebeiSL = 1;
 if (!costPresent(form.DangqianYSSBSL) && (costIsAdd || costPresent(form.DangqianYSFS))) V8.Form.DangqianYSSBSL = form.DangqianYSSBSL = 1;
 applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent)));
 return { Code: 1 };
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.0.0',
-  '点位新增、修改、复制或删除后，在同一事务按全部点位汇总当前及合作后费用，主表当前总额只相加电费、水费和服务费。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.1.7',
+  '点位新增、修改、复制或删除后，在同一事务按全部点位汇总设备总数、当前及合作后费用。当前单台水电费分别乘各点位当前设备数量后汇总，服务费直接累加。', server + `
 var form = mergedCostForm();
 var parent = lockCostPlan(form.AnzhuangdianweiId);
 var points = readCostPoints(parent.Id);
 var update = aggregateInstallationPointCosts(points, proposalCostYears(parent));
+update.ShebeiZS = String(update.HezuoHYSSBSL);
 update.Id = parent.Id;
 var saved = V8.FormEngine.UptFormData('diy_kehufaxx', update, V8.DbTrans);
 if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '需求方案成本汇总失败' };
 return { Code: 1 };
 `)
 
-event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.0',
-  '统一试算年数并批量更新点位计算，主表当前及合作后字段由全部点位合计，拒绝客户端伪造汇总。', server + `
+event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.1.7',
+  '统一试算年数并批量更新点位计算，主表设备总数及当前、合作后字段由全部点位合计。当前单台水电费分别乘各点位当前设备数量后汇总，服务费直接累加。', server + `
 if (costIsDelete) return { Code: 1 };
 var form = mergedCostForm();
 var error = validateProposalCostInputs(form, false);
@@ -150,7 +157,9 @@ if (updates.length) {
   if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '点位试算年数同步失败' };
 }
 V8.Form.HesuanNS = form.HesuanNS = years;
-applyCostForm(aggregateInstallationPointCosts(points, years));
+var summary = aggregateInstallationPointCosts(points, years);
+summary.ShebeiZS = String(summary.HezuoHYSSBSL);
+applyCostForm(summary);
 return { Code: 1 };
 `)
 

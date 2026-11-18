@@ -530,6 +530,7 @@ import { buildTableChildDefaultValues } from '@/platform/table-child-defaults.js
 import { deleteTenantRelatedRecord, loadTenantRelatedRows, getTenantRelatedCardNotice, resolveRelatedFormNavigation } from '@/platform/native-table.js'
 import { resolveListReadApi, queryMonthValue } from '@/platform/configured-read-api.mjs'
 import { tableChildRequiresModuleQuery } from '@/platform/table-child-query-target.mjs'
+import { relatedListOrder } from '@/platform/related-list-order.mjs'
 import { childDraftGroup } from '@/platform/child-form-drafts.mjs'
 import { loadRelatedListSummary, formatRelatedSummaryMoney } from '@/platform/related-list-summary.mjs'
 import { V8, getUser, post } from '@/utils/request.js'
@@ -542,15 +543,18 @@ import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filt
 import {
   PROPOSAL_INSTALLATION_FIELDS,
   PROPOSAL_INSTALLATION_BATCH_ENGINE,
+  PROPOSAL_INSTALLATION_ORDER_FIELD,
   createProposalInstallationId,
   isProposalInstallationQuickContext,
+  nextProposalInstallationOrder,
   proposalInstallationBatchFields,
   proposalInstallationBatchPatch,
   proposalInstallationCopyValues,
   proposalInstallationDeviceBatchValues,
   proposalInstallationDeviceValues,
   proposalInstallationDraft,
-  proposalInstallationWriteValues
+  proposalInstallationWriteValues,
+  sortProposalInstallationDrafts
 } from '@/tenants/xjy/proposal-installation-points.mjs'
 import { calculateInstallationPointCosts, proposalCostYears } from '@/tenants/xjy/proposal-cost-model.mjs'
 import {
@@ -777,6 +781,11 @@ export default {
     },
     isProposalInstallationContext() {
       return isProposalInstallationQuickContext(this.parentTableName, this.config.table || this.table?.Name)
+    },
+    relatedOrder() {
+      return relatedListOrder(this.config.menu, this.definition?.fields, this.isProposalInstallationContext
+        ? { defaultOrderBy: PROPOSAL_INSTALLATION_ORDER_FIELD }
+        : this.config)
     },
     proposalDraftGroup() {
       if (!this.isProposalInstallationContext || String(this.parentMode).toLowerCase() !== 'add') return null
@@ -1456,7 +1465,11 @@ export default {
         ...(this.menuId ? { _SysMenuId: this.menuId } : {}),
         ...(this.tableChildAuth ? { _TableChildAuth: this.tableChildAuth } : {}),
         _InvokeType: 'Client',
-        _RowModel: { ...values, ...defaults, Id: id }
+        _ProposalAppendPoint: 1,
+        _RowModel: {
+          ...values, ...defaults, Id: id,
+          [PROPOSAL_INSTALLATION_ORDER_FIELD]: row[PROPOSAL_INSTALLATION_ORDER_FIELD]
+        }
       }
     },
     async saveProposalPoint(row) {
@@ -1486,24 +1499,71 @@ export default {
       }
     },
     async copyProposalPoint(row) {
-      if (!row?.Id || this.proposalPointSavingId) return
-      const id = createProposalInstallationId()
+      if (!row?.Id) return
+      await this.createProposalPoint(row, true)
+    },
+    async createProposalPoint(row, copyAllFields = false) {
+      if (this.proposalPointSavingId || !this.canAdd) return
+      const id = copyAllFields ? createProposalInstallationId() : row.Id
+      const orderField = PROPOSAL_INSTALLATION_ORDER_FIELD
       if (this.proposalDraftGroup) {
-        this.rows = [{ ...JSON.parse(JSON.stringify(row)), Id: id }, ...this.rows]
+        const order = nextProposalInstallationOrder(this.proposalDraftGroup.rows)
+        this.rows = [{
+          ...JSON.parse(JSON.stringify(row)), ...this.callbackDefaults(), Id: id, [orderField]: order
+        }, ...this.proposalDraftGroup.rows]
         this.syncProposalDraftRows()
         return
       }
       this.proposalPointSavingId = id
-      uni.showLoading({ title: '正在复制', mask: true })
+      const action = copyAllFields ? '复制' : '新增'
+      const relationValue = this.relationValue
+      const table = this.config.table
+      const isCurrent = () => !this.componentDisposed && this.relationValue === relationValue && this.config.table === table
+      uni.showLoading({ title: `正在${action}`, mask: true })
       try {
-        const result = await V8.FormEngine.AddFormData(this.proposalPointWriteEnvelope(row, id, true))
-        if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '安装点位复制失败')
+        const authorization = this.tableChildAuth
+          ? { _TableChildAuth: this.tableChildAuth }
+          : { _SysMenuId: this.menuId }
+        // 复用点位列表的排序契约，保留行 Id 以便列表裁剪排序字段时回读详情。
+        const top = await V8.FormEngine.GetTableData(table, {
+          ...authorization,
+          _Where: [{ Name: this.childFkField, Type: '=', Value: relationValue }],
+          _SelectFields: ['Id', this.childFkField, orderField],
+          _OrderBy: orderField,
+          _OrderByType: 'DESC',
+          _OrderBys: { [orderField]: 'DESC', Id: 'DESC' },
+          _PageIndex: 1,
+          _PageSize: 1
+        })
+        if (!isCurrent()) return
+        if (Number(top?.Code) !== 1 || !Array.isArray(top.Data)) throw new Error(top?.Msg || '读取点位排序失败')
+        let highest = top.Data[0]
+        if (!highest && (Number(top.DataCount) > 0 || this.count > 0)) {
+          throw new Error('未能读取当前方案的点位排序，请刷新后重试')
+        }
+        if (highest && !Object.prototype.hasOwnProperty.call(highest, orderField)) {
+          if (!highest.Id) throw new Error('未能读取最高排序点位，请刷新后重试')
+          const detail = await V8.FormEngine.GetFormData(table, { ...authorization, Id: highest.Id })
+          if (!isCurrent()) return
+          if (Number(detail?.Code) !== 1 || !detail.Data || !Object.prototype.hasOwnProperty.call(detail.Data, orderField)) {
+            throw new Error(detail?.Msg || '读取最高排序点位失败')
+          }
+          highest = detail.Data
+        }
+        const order = nextProposalInstallationOrder(highest ? [highest] : [])
+        const visibleOrders = this.rows.filter(item => item[orderField] != null && item[orderField] !== '')
+        if (visibleOrders.length && order < nextProposalInstallationOrder(visibleOrders)) {
+          throw new Error('点位排序已变化，请刷新后重试')
+        }
+        const result = await V8.FormEngine.AddFormData(
+          this.proposalPointWriteEnvelope({ ...row, [orderField]: order }, id, copyAllFields)
+        )
+        if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || `安装点位${action}失败`)
+        if (!isCurrent()) return
         await Promise.all([this.loadData(true, true, true), this.loadRelatedMetrics(true)])
-        const copied = this.rows.find((item) => String(item.Id) === id) || { ...row, Id: id }
-        this.rows = [copied, ...this.rows.filter((item) => String(item.Id) !== id)]
-        uni.showToast({ title: '复制成功', icon: 'success' })
+        if (isCurrent()) uni.showToast({ title: `${action}成功`, icon: 'success' })
       } catch (error) {
-        uni.showToast({ title: error.message || error.Msg || '安装点位复制失败', icon: 'none' })
+        if (isCurrent()) uni.showToast({ title: error.message || error.Msg || `安装点位${action}失败`, icon: 'none' })
       } finally {
         uni.hideLoading()
         this.proposalPointSavingId = ''
@@ -1609,7 +1669,9 @@ export default {
           this.childMenuId,
           this.table.Id
         )
-        if (!menu && this.tableChildAuth) menu = await this.loadChildPresentationMenu()
+        if (this.tableChildAuth && (!menu || menu.DefaultOrderBy === undefined)) {
+          menu = await this.loadChildPresentationMenu() || menu
+        }
         if (!isCurrent()) return
         this.menu = menu || null
         this.menuId = menu?.Id || this.childMenuId || ''
@@ -1949,7 +2011,7 @@ export default {
     async loadData(reset = false, refresh = false, notifyCount = false, refreshSummary = notifyCount) {
       if (this.componentDisposed) return
       if (this.proposalDraftGroup) {
-        this.rows = [...this.proposalDraftGroup.rows]
+        this.rows = sortProposalInstallationDrafts(this.proposalDraftGroup.rows, this.relatedOrder._OrderByType)
         this.count = this.rows.length
         this.loading = false
         this.finished = true
@@ -2002,6 +2064,8 @@ export default {
             refresh,
             cacheAge: 0,
             extraWhere,
+            orderBy: this.relatedOrder._OrderBy,
+            orderType: this.relatedOrder._OrderByType,
             tableChildAuth: this.tableChildAuth,
             tableChildModuleQuery: true
           })
@@ -2013,8 +2077,7 @@ export default {
             _PageIndex: this.pageIndex,
             _PageSize: pageSize,
             _Keyword: keywordWhere.length ? '' : this.keyword.trim(),
-            _OrderBy: this.config.defaultOrderBy || 'CreateTime',
-            _OrderByType: this.config.defaultOrderType || 'DESC',
+            ...this.relatedOrder,
             _Where: extraWhere,
             _SelectFields: this.relatedSelectFields(),
             _TableChildAuth: this.tableChildAuth
@@ -2962,26 +3025,7 @@ export default {
         if (names.deviceModelId) {
           draft[names.deviceModelId] = source[PROPOSAL_INSTALLATION_FIELDS.deviceModelId]
         }
-        if (this.proposalDraftGroup) {
-          this.rows = [{ ...draft, ...this.callbackDefaults() }, ...this.rows]
-          this.syncProposalDraftRows()
-          return
-        }
-        this.proposalPointSavingId = id
-        uni.showLoading({ title: '正在新增', mask: true })
-        try {
-          const result = await V8.FormEngine.AddFormData(this.proposalPointWriteEnvelope(draft, id))
-          if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '安装点位新增失败')
-          await Promise.all([this.loadData(true, true, true), this.loadRelatedMetrics(true)])
-          const created = this.rows.find((item) => String(item.Id) === id) || draft
-          this.rows = [created, ...this.rows.filter((item) => String(item.Id) !== id)]
-          uni.showToast({ title: '新增成功，可直接填写', icon: 'success' })
-        } catch (error) {
-          uni.showToast({ title: error.message || error.Msg || '安装点位新增失败', icon: 'none' })
-        } finally {
-          uni.hideLoading()
-          this.proposalPointSavingId = ''
-        }
+        await this.createProposalPoint(draft)
         return
       }
       if (this.moduleKey === 'members') {
@@ -3100,6 +3144,7 @@ export default {
     syncProposalDraftRows() {
       const group = this.proposalDraftGroup
       if (!group) return
+      this.rows = sortProposalInstallationDrafts(this.rows, this.relatedOrder._OrderByType)
       group.rows = this.rows
       this.count = this.rows.length
       this.loading = false
