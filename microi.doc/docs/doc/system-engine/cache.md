@@ -293,6 +293,18 @@ Sentinel 的节点、服务名、密码和数据库。租户基础连接统一�
 
 当前使用 Managed 接口引擎 `platform-cache-manager`，由 `V8.Method.ManageCache` 验证当前身份并交给 `Microi.Cache`；下表为兼容历史地址。前端、MCP 与直接 HTTP 请求共享同一后端边界。
 
+后续配套候选支持**单个 String Key 的原值比较删除**：在
+`microi_redis_delete_keys` 中提供 `expectedValue` 时，使用固定
+`CompareDeleteString` 动作，在 Redis 内一次完成比较与删除。
+比较值可为空字符串，最多5 MiB UTF-8；不传时保持既有批量删除。
+该动作继续验证管理员身份、租户前缀、连接和数据库，不提供任意 Redis 命令或脚本。
+
+回包包含 `RedisCompareDeleteString/1` 协议和结果：`Deleted` 表示删除，
+`Missing`、`ValueMismatch`、`NotString` 均不修改原值或TTL。
+实际值和比较值不写入审计回包。旧后端或协议不完整时失败关闭，不回退普通删除；
+结果未知先回读原Key。此操作不能证明历史推理或外部任务已结束，
+恢复占用前仍须核对原任务与执行器状态。
+
 | 接口 | 作用 | 边界 |
 | --- | --- | --- |
 | `GET /api/cache/statistics` | 当前 API 进程的 L1/L2 命中统计 | 仅主租户；不是集群或单租户汇总 |

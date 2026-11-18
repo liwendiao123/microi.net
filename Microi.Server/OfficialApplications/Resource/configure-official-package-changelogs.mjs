@@ -48,22 +48,23 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.13",
+  "version": "v9.1.15",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "合并容量测量与已发布试用控制面",
+  "title": "修复已提交运行资产的压缩传输校验",
   "changeType": "Fix",
-  "content": "在已发布9.1.12的官方试用申请与按选集投影控制面之上，合并AI助手9.1.0容量测量入口v1.1.0的完整源码、协议及最低后端9.1.11合同。保留旧六接口历史包、完整试用七接口闭包、官方授权、CAS、同输入幂等及客户数据；以新版本同步唯一内嵌控制面，不覆盖已发布同版本正文。",
-  "releaseTime": "2026-11-17 13:35:00"
+  "content": "制作当前应用安装包时，固定可信运行资产请求以identity并显式设置gzip/deflate/br的q=0，防止HTTP自动解压处理器补入压缩编码后将正确SHA对应的强ETag弱化。继续严格校验已提交租户、应用、版本、请求指纹、200状态、无重定向、原始字节大小和SHA；保留全部既有接口、结构、平台微服务与更新历史。",
+  "releaseTime": "2026-11-18 11:21:03"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.41",
-  "serverMinVersion": "9.1.12",
+  "version": "v8.8.42",
+  "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.12",
-  "title": "保留已发企业登录与授权资源并恢复完整提醒DDL",
+  "title": "CPU导演并发与Redis原值比较删除",
   "changeType": "Fix",
-  "content": "完整保留已发布8.8.40的License文件授权、企业微信绑定1.2.0、四项系统设置和既有空库存储兼容，在原59条DDL之后恢复提醒四张建表和两条缺失索引。按真实建表及索引身份保留原字节、顺序和全部六条提醒索引，不覆盖已发布同版本、不携带或修改租户数据与凭据；最低前后端继续保持正式8.8.40的9.1.12。",
-  "releaseTime": "2026-11-17 15:48:42"
+  "content": "SaaS视频创作引擎新增受保护的网页导演模型目录AiVideoFlowModels，mediumtext可空列、只读字段与完整物理DDL一并交付；固定配置通过正式MCP管理员协议Inspect/Save维护：行锁版本CAS、共享密钥只写不读、脱敏回读与提交后刷新。包含CPU导演1至4有界并发配置，缺省1，未知占用保留且与媒体GPU隔离；Ollama真实并行须独立验收。保留JWT状态列只读锁定和全部最新平台资源；默认关闭，不复制或覆盖租户配置值。最低后端9.1.14。 新增受管缓存CompareDeleteString固定动作：单个String Key按ExpectedValue原子比较删除，保留租户/数据库与管理员边界；比较值不回显和不入明文审计，旧节点拒绝且不降级普通删除。保留原多路由、全部65项DDL及其它平台资源。",
+  "releaseTime": "2026-11-17 19:55:02"
+
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

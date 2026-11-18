@@ -342,11 +342,18 @@ SaaS 应用和工作室，不能把旧桥可用当成目录已经上线。
 | `AiVideoFlowAllowedOrigins` | 精确的可信 HTTPS 来源 | 专用 MCP |
 | `AiVideoFlowModelId` | 旧画布使用的默认导演模型 | 专用 MCP |
 | `AiVideoFlowModels` | 可选导演模型与安全能力目录 | 可空 `mediumtext`，表单只读 |
+| `AiVideoFlowCpuConcurrency` | CPU导演每端点并行槽数，9.1.13配套候选 | 可空整数，缺省按1，表单只读 |
 
 目录继续由 `microi_manage_saas_videoflow` 的 Inspect/Save 维护。
 先检查当前工具的参数定义和后端能力，再按 Revision/CAS 保存并核对运行回读；
 旧版工具不支持目录时先升级，不能借通用表工具、SQL 或临时接口绕过。
 目录字段没有租户配置种子，应用更新不替用户选择模型，也不复制发布者的目录值。
+
+CPU并行数使用同一工具的 `configuration.cpuConcurrency`，只接受1–4整数，
+省略保留；旧库缺字段时先更新SaaS责任包。模型服务也必须配置对应并行能力和内存预算，
+后台值保存不代表Ollama已经同时推理。独立CPU导演不等待图片或视频GPU队列，
+但有限推理槽仍有容量边界；先验证两名用户的完整工具会话，再提高上限。
+旧未知请求继续占自己的槽，缩容不取消已受理请求，不按TTL自动释放。
 
 默认公开别名为 `director`；可选项采用 `director:<受管别名>`。
 浏览器不能提交真实模型记录 Id、Endpoint 或 ApiKey。

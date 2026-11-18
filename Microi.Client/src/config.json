@@ -1,3 +1,4 @@
 {
-  "ApiBaseDev": "https://api.itdos.com"
+  "ApiBaseDev": "https://localhost:61501",
+  "LoginRsaPublicKey": ""
 }
