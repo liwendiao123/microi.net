@@ -53,6 +53,7 @@ function fixture(params={},change){
     assert.equal(p._SysMenuId,MENU);assert.equal(p.FormEngineKey,'Diy_Dingdan');
     let selected=rows.filter(r=>matches(r,p._Where));
     if(p._Keyword)selected=selected.filter(r=>(r.KehuMC||'').includes(p._Keyword));
+    for(const [field,range] of Object.entries(p._SearchDateTime||{}))selected=selected.filter(r=>r[field]>=range[0]&&r[field]<=range[1]);
     const sums=selected.reduce((n,r)=>n+(r.DingdanJE||0),0);
     selected.sort((a,b)=>{for(const [field,dir]of Object.entries(p._OrderBys)){if(a[field]!==b[field])return(a[field]>b[field]?1:-1)*(dir==='desc'?-1:1);}return 0;});
     const result={Code:1,Data:selected.slice((p._PageIndex-1)*p._PageSize,p._PageIndex*p._PageSize).map(r=>({...r})),DataCount:selected.length,DataAppend:{StatisticsFields:{DingdanJE:sums},ServerRunSql:'private'}};
@@ -90,6 +91,31 @@ test('普通订单保留用户组内排序，空结果成功',()=>{
   const {result:r}=fixture({_PageSize:100,_OrderBys:{DingdanJE:'asc'},_Keyword:'普通'});
   assert.equal(r.Code,1,r.Msg);assert.deepEqual(r.Data.map(x=>x.DingdanJE),Array.from({length:60},(_,i)=>i));
   const empty=fixture({_Keyword:'不存在'}).result;assert.equal(empty.Code,1,empty.Msg);assert.equal(empty.DataCount,0);
+});
+
+test('真实小程序列表参数可直接调用，搜索、状态、时间与翻页保持同一范围',async()=>{
+  const {buildListApiEnginePayload}=await import('../src/platform/list-api-engine.mjs');
+  const config={menuId:MENU,table:'Diy_Dingdan',statusField:'DingdanZTZ',periodField:'CreateTime',defaultOrderBy:'CreateTime',defaultOrderType:'DESC'};
+  const mobile=(options={},range=null)=>({...buildListApiEnginePayload(config,options,range),FormEngineKey:config.table,_ClientType:'MiniProgram'});
+  const first=fixture(mobile()).result;assert.equal(first.Code,1,first.Msg);assert.equal(first.DataCount,95);
+  const query=mobile({keyword:' 临期 ',status:2,pageSize:10});
+  const {result:r,calls}=fixture(query);assert.equal(r.Code,1,r.Msg);assert.equal(r.DataCount,11);
+  assert.ok(r.Data.every(row=>row.DingdanZTZ===2&&row.ContractExpiryAlert));
+  assert.ok(calls.every(p=>p._Keyword==='临期'&&!('Keyword' in p)));
+  const second=fixture({...query,_PageIndex:2}).result;assert.equal(second.Code,1,second.Msg);assert.equal(second.Data.length,1);
+  assert.equal(new Set([...r.Data,...second.Data].map(x=>x.Id)).size,11);
+  assert.equal(fixture(mobile({keyword:'不存在'})).result.DataCount,0);
+  const recent=fixture(mobile({},['2026-11-01','2026-11-30 23:59:59'])).result;
+  assert.equal(recent.Code,1,recent.Msg);assert.equal(recent.DataAppend.ContractExpiry.UrgentCount,0);assert.equal(recent.DataCount,72);
+});
+
+test('两端关键词别名兼容，非法结构与冲突值继续拒绝',()=>{
+  for(const p of [{Keyword:''},{Keyword:' 临期 '},{Keyword:'临期',_Keyword:'临期'},{Keyword:'临期',_Keyword:''}]){
+    const r=fixture(p).result;assert.equal(r.Code,1,r.Msg);
+  }
+  for(const p of [{Keyword:{}},{Keyword:[]},{Keyword:1},{Keyword:'x'.repeat(201)},{_Keyword:{}},{Keyword:'临期',_Keyword:'普通'}]){
+    const {result:r,calls}=fixture(p);assert.equal(r.Code,0,JSON.stringify(p));assert.equal(calls.length,0);
+  }
 });
 test('非法参数、伪造身份、SQL及不平衡条件均失败关闭',()=>{
   for(const p of [{_PageSize:101},{_PageIndex:0},{_SysMenuId:'other'},{ModuleEngineKey:'Sys_User'},{sql:'select 1'},{_CurrentUser:{}},{_OrderBy:'Id desc;drop table x'},{_Where:[{Name:'Id',Type:'=',Value:'x',GroupStart:true}]}]){

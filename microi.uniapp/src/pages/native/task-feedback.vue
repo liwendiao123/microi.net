@@ -4,15 +4,6 @@
     <mci-skeleton v-if="loading" type="form" :rows="7" />
     <scroll-view v-else class="feedback-scroll" :class="{'feedback-scroll--payment':isPaymentTask}" scroll-y>
       <view v-if="!isPaymentTask&&draftRestored" class="draft-tip"><view><text>{{ draftNotice }}</text><text>{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃</text></view></view>
-      <view v-if="isPaymentTask" class="payment-progress-note">
-        <view class="payment-progress-row">
-          <text class="payment-progress-status">{{ paymentError || (paymentReady&&!paymentEditable ? '任务已流转，当前收款内容只读' : paymentSavedAt ? `已临时保存 · ${paymentSavedAt}` : '临时保存至服务器后可下次继续填写，任务尚未完成') }}</text>
-          <text v-if="paymentReady&&paymentEditable" class="payment-progress-discard" @tap="discardDraft">放弃修改</text>
-        </view>
-        <text v-if="paymentHasChanges" class="payment-unsaved">本次修改尚未保存至服务器</text>
-        <view v-if="paymentError" class="payment-progress-actions"><text @tap="reloadPaymentProgress">刷新服务器内容</text></view>
-        <view v-if="paymentLocalDraft" class="payment-progress-actions"><text>发现未同步的本机草稿，未覆盖服务器内容</text><text @tap="restorePaymentLocalDraft">查看并恢复</text></view>
-      </view>
       <view v-if="fileContextError" class="private-media-notice"><text>{{ fileContextError }}</text></view>
       <view class="summary-band"><image src="/static/xjy/repair/renwu.png" mode="aspectFit" /><view><text>{{ customer || '客户现场服务' }}</text><text>{{ taskNo || '售后任务' }}</text></view><text>{{ taskType || '服务' }}</text></view>
 
@@ -31,8 +22,33 @@
             <xjy-task-service-date v-model:date="form[item.model]" :label="item.label" :placeholder="item.field.placeholder" :disabled="savingPayment||submitting||!paymentEditable" />
           </view>
         </view>
-        <text v-if="isPaymentTask" class="payment-process-label">收款过程</text>
-        <textarea v-model="form.result" class="result-textarea" :class="{'result-textarea--payment':isPaymentTask}" :disabled="isPaymentTask&&(savingPayment||submitting||!paymentEditable)" maxlength="1500" :placeholder="isPaymentTask ? '请填写收款过程及后续安排' : isFollowUpTask ? '请填写服务内容：客户基本情况、设备使用情况等' : '请填写现场处理过程、结果及后续建议'" /><view class="word-count"><text>{{ form.result.length }}/1500</text></view>
+        <template v-if="isPaymentTask">
+          <text class="payment-process-label">收款过程</text>
+          <view v-if="paymentError" class="payment-process-error"><text>{{ paymentError }}</text><text class="payment-process-action" @tap="reloadPaymentProgress">刷新并核对</text></view>
+          <view v-if="paymentLocalDraft" class="payment-process-recovery"><text>发现未同步的本机填写内容</text><text class="payment-process-action" @tap="restorePaymentLocalDraft">查看并恢复</text></view>
+          <view class="payment-timeline">
+            <view v-for="item in paymentEntries" :key="item.Id" class="payment-timeline-item">
+              <view class="payment-timeline-meta"><text>{{ item.SavedAt }} · {{ item.OperatorName || '操作人未记录' }}</text><text v-if="paymentEditable&&!paymentError" class="payment-process-action" @tap="startPaymentCorrection(item)">更正</text></view>
+              <text v-if="item.Entry.CorrectsId" class="payment-timeline-kind">更正 {{ item.Entry.OriginalSavedAt }} 的记录</text>
+              <text v-else-if="item.Entry.Legacy" class="payment-timeline-kind">历史保存内容</text>
+              <text class="payment-timeline-content">{{ item.Entry.Text }}</text>
+              <view v-if="item.Entry.CorrectsId" class="payment-timeline-original"><text>原文：{{ item.Entry.OriginalText }}</text></view>
+            </view>
+            <view v-if="paymentOriginalContent" class="payment-timeline-item payment-timeline-item--legacy"><text class="payment-timeline-kind">已有收款说明 · 时间未记录</text><text class="payment-timeline-content">{{ paymentOriginalContent }}</text></view>
+            <text v-if="paymentReady&&!paymentEntries.length&&!paymentOriginalContent" class="payment-process-hint">暂无收款跟进记录</text>
+          </view>
+          <view v-if="paymentHistoryCanExpand||paymentHistoryExpanded" class="payment-history-actions">
+            <view v-if="paymentHistoryCanExpand" class="payment-history-more" role="button" :aria-expanded="paymentHistoryExpanded" hover-class="payment-history-more--pressed" @tap="loadMorePaymentHistory"><text>{{ paymentHistoryLoading?'正在读取…':paymentHistoryError?'读取失败，点击重试':'查看更多记录' }}</text></view>
+            <view v-if="paymentHistoryExpanded" class="payment-history-more payment-history-collapse" role="button" aria-expanded="true" hover-class="payment-history-more--pressed" @tap="collapsePaymentHistory"><text>{{ paymentHistoryLoading?'正在展开…（点击收起）':'收起记录' }}</text></view>
+          </view>
+          <template v-if="paymentEditable">
+            <view class="payment-entry-heading"><text>{{ paymentCorrectionId?'更正跟进记录':'本次收款跟进' }}</text><text v-if="paymentCorrectionId" class="payment-process-action" @tap="cancelPaymentCorrection">取消更正</text></view>
+            <textarea v-model="paymentFollowupText" class="result-textarea result-textarea--payment" :disabled="savingPayment||submitting||!!paymentError" maxlength="1500" placeholder="填写本次联系情况及后续安排，临时保存后加入上方记录" />
+            <view class="word-count"><text>{{ paymentFollowupText.length }}/1500</text></view>
+          </template>
+          <text v-else-if="paymentReady" class="payment-process-hint">任务已流转，收款过程只读</text>
+        </template>
+        <template v-else><textarea v-model="form.result" class="result-textarea" maxlength="1500" :placeholder="isFollowUpTask ? '请填写服务内容：客户基本情况、设备使用情况等' : '请填写现场处理过程、结果及后续建议'" /><view class="word-count"><text>{{ form.result.length }}/1500</text></view></template>
       </view>
 
       <view class="section-band">
@@ -47,10 +63,6 @@
       </view>
 
       <xjy-task-payment-order v-if="isPaymentTask" :task="task" @view-order="openPaymentOrder" />
-      <view v-if="isPaymentTask&&paymentHistory.length" class="section-band">
-        <view class="section-heading" @tap="paymentHistoryOpen=!paymentHistoryOpen"><view></view><text>最近暂存记录</text><text class="section-heading__hint">{{ paymentHistoryOpen?'收起':'展开' }}</text></view>
-        <view v-for="item in paymentHistoryOpen?paymentHistory:[]" :key="item.Id" class="payment-history-row"><text>{{ item.SavedAt }} · {{ item.OperatorName }}</text><text>{{ item.Values.Jieguo || '已更新收款日期、金额或附件' }}</text></view>
-      </view>
 
       <view v-if="isFollowUpTask" class="section-band follow-up-section">
         <view class="section-heading"><view></view><text>回访信息</text></view>
@@ -109,9 +121,11 @@ export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/task-feedback') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/task-feedback') },
   mixins:[themeMixin],
-  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,draftSource:'',serverForm:null,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:'',followupPlan:{},followupPlanReady:false,followupPlanLoading:false,followupPlanError:'',followupPlanRequest:0,followupPlanDisposed:false,paymentReady:false,paymentEditable:false,paymentVersion:'',paymentSavedAt:'',paymentHistory:[],paymentHistoryOpen:false,paymentError:'',paymentLocalDraft:null,paymentPending:null,savingPayment:false,paymentReadSequence:0,paymentDisposed:false,paymentUploadStates:{}}},
+  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,draftSource:'',serverForm:null,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:'',followupPlan:{},followupPlanReady:false,followupPlanLoading:false,followupPlanError:'',followupPlanRequest:0,followupPlanDisposed:false,paymentReady:false,paymentEditable:false,paymentVersion:'',paymentSavedAt:'',paymentHistory:[],paymentHistoryInitialCount:0,paymentHistoryExpanded:false,paymentOriginalContent:'',paymentHistoryPage:1,paymentHistoryMore:false,paymentHistoryLoading:false,paymentHistoryError:'',paymentFollowupText:'',paymentCorrectionId:'',paymentError:'',paymentLocalDraft:null,paymentPending:null,savingPayment:false,paymentReadSequence:0,paymentDisposed:false,paymentUploadStates:{}}},
   computed:{
-    paymentHasChanges(){return this.isPaymentTask&&this.paymentReady&&this.serverForm&&JSON.stringify(paymentValues(this.form))!==JSON.stringify(paymentValues(this.serverForm))},
+    paymentHasChanges(){return this.isPaymentTask&&this.paymentReady&&this.serverForm&&(!!this.paymentFollowupText.trim()||!!this.paymentCorrectionId||JSON.stringify(paymentValues(this.form))!==JSON.stringify(paymentValues(this.serverForm)))},
+    paymentHistoryCanExpand(){return !this.paymentHistoryExpanded&&(this.paymentHistoryMore||this.paymentHistory.length>this.paymentHistoryInitialCount)},
+    paymentEntries(){return (this.paymentHistoryExpanded?this.paymentHistory:this.paymentHistory.slice(0,this.paymentHistoryInitialCount)).filter(item=>item.Entry&&item.Entry.Text).slice().sort((a,b)=>{if(a.Entry.Sequence&&b.Entry.Sequence)return b.Entry.Sequence-a.Entry.Sequence;return String(b.SavedAt).localeCompare(String(a.SavedAt))||String(b.Id).localeCompare(String(a.Id))})},
     draftNotice(){return this.draftSource==='restored'?'已恢复未提交草稿':'已保存未提交草稿'},
     // 与后台售后表单 VisibleFunc 一致；未知类型保留设备流程，不能因无设备就误判任务类型。
     requiresDeviceTasks(){return !['回访','收款'].includes(this.taskType)},
@@ -139,7 +153,7 @@ export default {
   },
   onLoad(options){this.taskId=decodeURIComponent(options.taskId||'');this.taskNo=decodeURIComponent(options.taskNo||'');this.customer=decodeURIComponent(options.customer||'');this.taskType=decodeURIComponent(options.taskType||'');return this.initializeAfterLogin()},
   onShow(){this.openingOrder=false;if(!this.authInitialized)return this.initializeAfterLogin();if(!this.loading&&this.taskId){this.loadDevices(true);if(this.isFollowUpTask)this.loadFollowupPlan()}},
-  onHide(){if(this.isPaymentTask&&this.paymentReady&&this.paymentEditable&&!this.savingPayment&&!this.submitting&&JSON.stringify(paymentValues(this.form))!==JSON.stringify(paymentValues(this.serverForm||{})))this.saveDraft(false)},
+  onHide(){if(this.isPaymentTask&&this.paymentEditable&&!this.openingOrder&&!this.savingPayment&&!this.submitting&&(this.paymentHasChanges||this.paymentPending))this.saveDraft(false)},
   onUnload(){this.followupPlanDisposed=true;this.followupPlanRequest++;this.paymentDisposed=true;this.paymentReadSequence++},
   methods:{
     savePageProgress(){return this.isPaymentTask?this.savePaymentProgress():this.saveDraft()},
@@ -148,17 +162,62 @@ export default {
       const result=await post('/apiengine/shouhoudd_payment_save',{Id:this.taskId,...payload},true)
       if(!result||Number(result.Code)!==1){const error=new Error(result&&result.Msg||'收款进度请求失败');error.reason=result&&result.Data&&result.Data.Reason;throw error}
       if(!result.Data||!result.Data.Version||!result.Data.Values)throw new Error('收款进度返回不完整，请重试')
+      if(Number(result.Data.ProtocolVersion)<2||!result.Data.ProtocolVersion)throw new Error('收款跟进接口尚未更新，请稍后重试')
       return result.Data
     },
     applyPaymentProgress(data,replaceForm=true){
       this.paymentVersion=data.Version;this.paymentSavedAt=data.SavedAt||'';this.paymentHistory=data.History||[]
+      this.paymentOriginalContent=data.OriginalContent||'';this.paymentHistoryPage=1;this.paymentHistoryMore=data.HistoryHasMore===true;this.paymentHistoryError=''
+      this.paymentHistoryInitialCount=this.paymentHistory.length;this.paymentHistoryExpanded=false
       this.paymentEditable=data.CanEdit===true;this.paymentReady=true;this.paymentError=''
       this.serverForm=paymentForm(this.serverForm||this.form,data.Values)
       if(replaceForm)this.form=paymentForm(this.form,data.Values)
     },
+    async loadMorePaymentHistory(){
+      if(this.savingPayment||this.submitting||this.paymentHistoryLoading)return
+      this.paymentHistoryExpanded=true;this.paymentHistoryError=''
+      // 一次点击自动读完剩余页；收起保留缓存并停止后续读取，再展开接续未读页。
+      if(!this.paymentHistoryMore)return
+      const version=this.paymentVersion,sequence=this.paymentReadSequence
+      this.paymentHistoryLoading=true;this.paymentHistoryError=''
+      try{
+        while(this.paymentHistoryMore&&this.paymentHistoryExpanded){
+          const page=this.paymentHistoryPage+1
+          const data=await this.paymentCall({Action:'History',HistoryPage:page,ExpectedVersion:version})
+          if(this.paymentDisposed||sequence!==this.paymentReadSequence||version!==this.paymentVersion)return
+          if(data.Version!==version)throw new Error('收款进度已更新，请刷新核对')
+          const ids=new Set(this.paymentHistory.map(item=>item.Id))
+          if(data.HistoryPage!==page||!Array.isArray(data.History)||typeof data.HistoryHasMore!=='boolean')throw new Error('历史记录返回不完整，请重试')
+          const additions=data.History.filter(item=>!ids.has(item.Id))
+          if(data.HistoryHasMore&&!additions.length)throw new Error('历史记录读取未完成，请重试')
+          this.paymentHistory.push(...additions);this.paymentHistoryPage=page;this.paymentHistoryMore=data.HistoryHasMore
+        }
+      }catch(error){this.paymentHistoryExpanded=false;this.paymentHistoryError=error.message;uni.showToast({title:error.message||'历史读取失败，请重试',icon:'none'})}
+      finally{this.paymentHistoryLoading=false}
+    },
+    collapsePaymentHistory(){this.paymentHistoryExpanded=false},
+    async startPaymentCorrection(item){
+      if(!this.paymentEditable||this.savingPayment||this.submitting||this.paymentPending)return
+      if(this.paymentFollowupText.trim()){
+        const answer=await new Promise(resolve=>uni.showModal({title:'切换到更正记录',content:'当前输入尚未保存，切换后将替换为所选记录。',confirmText:'切换',success:resolve,fail:()=>resolve({confirm:false})}))
+        if(!answer.confirm||this.paymentDisposed)return
+      }
+      this.paymentCorrectionId=item.Id;this.paymentFollowupText=item.Entry.Text
+    },
+    async cancelPaymentCorrection(){
+      if(this.savingPayment||this.submitting||this.paymentPending)return
+      const answer=await new Promise(resolve=>uni.showModal({title:'取消更正',content:'放弃本次尚未保存的更正？原记录保持不变。',confirmText:'取消更正',success:resolve,fail:()=>resolve({confirm:false})}))
+      if(answer.confirm&&!this.paymentDisposed){this.paymentCorrectionId='';this.paymentFollowupText=''}
+    },
+    restorePaymentEntry(draft){
+      this.paymentFollowupText=typeof draft.paymentFollowupText==='string'?draft.paymentFollowupText:(draft.form&&draft.form.result!==this.serverForm.result?String(draft.form.result||''):'')
+      this.paymentCorrectionId=draft.paymentCorrectionId||''
+      // 本机存量整段草稿转入本次输入，不能覆盖当前服务器的汇总或历史。
+      this.form.result=this.serverForm.result
+    },
     async loadPaymentProgress(draft){
       const sequence=++this.paymentReadSequence,taskId=this.taskId
-      this.paymentReady=false;this.paymentLocalDraft=null;this.paymentPending=null;this.paymentError=''
+      this.paymentReady=false;this.paymentLocalDraft=null;this.paymentPending=null;this.paymentError='';this.paymentFollowupText='';this.paymentCorrectionId=''
       try{
         const data=await this.paymentCall({Action:'Read'})
         if(this.paymentDisposed||sequence!==this.paymentReadSequence||taskId!==this.taskId)return
@@ -166,7 +225,7 @@ export default {
         // 只有相同账号、相同服务器版本的本机草稿才自动恢复；旧草稿先交由用户核对。
         if(draft&&draft.savedAt&&draft.form&&this.paymentEditable){
           const sameOwner=draft.paymentOwner===this.paymentDraftOwner()
-          if(sameOwner&&draft.paymentVersion===data.Version){this.form=paymentForm(this.form,paymentValues({...this.form,...draft.form}));this.paymentPending=draft.paymentPending||null}
+          if(sameOwner&&draft.paymentVersion===data.Version){this.form=paymentForm(this.form,paymentValues({...this.form,...draft.form}));this.restorePaymentEntry(draft);this.paymentPending=draft.paymentPending||null}
           else if(sameOwner||(!draft.paymentOwner&&String((getUser()||{}).Id||'')===String(this.task.ShouhouRYID||'')))this.paymentLocalDraft=draft
         }
       }catch(error){if(sequence===this.paymentReadSequence&&!this.paymentDisposed)this.paymentError=error.message||'服务器进度读取失败'}
@@ -175,7 +234,7 @@ export default {
       if(!this.paymentLocalDraft||!this.paymentReady||this.savingPayment||this.submitting)return
       const answer=await new Promise(resolve=>uni.showModal({title:'恢复本机填写内容',content:'该草稿可能早于服务器最新进度。恢复后请核对内容，再决定是否临时保存。',confirmText:'恢复并核对',success:resolve,fail:()=>resolve({confirm:false})}))
       if(!answer.confirm||this.paymentDisposed)return
-      this.form=paymentForm(this.form,paymentValues({...this.form,...this.paymentLocalDraft.form}));this.paymentPending=this.paymentLocalDraft.paymentPending||null;this.paymentLocalDraft=null
+      this.form=paymentForm(this.form,paymentValues({...this.form,...this.paymentLocalDraft.form}));this.restorePaymentEntry(this.paymentLocalDraft);this.paymentPending=this.paymentLocalDraft.paymentPending||null;this.paymentLocalDraft=null
     },
     async reloadPaymentProgress(){
       if(this.savingPayment||this.submitting||this.loading)return
@@ -188,20 +247,26 @@ export default {
       if(this.loading||this.submitting||this.savingPayment||!this.taskId)return false
       if(!this.paymentReady||!this.paymentEditable||this.paymentError){uni.showToast({title:this.paymentError||'当前任务不能临时保存，请刷新',icon:'none'});return false}
       if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return false}
+      if(this.paymentCorrectionId&&!this.paymentFollowupText.trim()){uni.showToast({title:'请填写更正内容',icon:'none'});return false}
       this.savingPayment=true;uni.showLoading({title:'正在临时保存',mask:true})
-      const editing=paymentValues(this.form),taskId=this.taskId
+      const editing=paymentValues(this.form),entry={Text:this.paymentFollowupText.trim(),CorrectsId:this.paymentCorrectionId},taskId=this.taskId
+      delete editing.Jieguo
       try{
         // 请求超时后保留原编号；先核实上一请求，再允许用新编号保存新的修改。
         if(this.paymentPending){
+          const pendingEntry=this.paymentPending.Followup
           const previous=await this.paymentCall(this.paymentPending)
           if(this.paymentDisposed||taskId!==this.taskId)return false
           this.applyPaymentProgress(previous,false);this.paymentPending=null
+          const sameEntry=pendingEntry&&JSON.stringify(entry)===JSON.stringify(pendingEntry)
+          if(sameEntry){entry.Text='';entry.CorrectsId='';this.paymentFollowupText='';this.paymentCorrectionId=''}
         }
-        this.paymentPending={Action:'Save',ExpectedVersion:this.paymentVersion,RequestId:paymentRequestId(),Values:editing}
+        this.paymentPending={Action:'Save',ExpectedVersion:this.paymentVersion,RequestId:paymentRequestId(),Values:editing,Followup:entry}
         const data=await this.paymentCall(this.paymentPending)
         if(this.paymentDisposed||taskId!==this.taskId)return false
         this.paymentPending=null
-        this.applyPaymentProgress(data,JSON.stringify(paymentValues(this.form))===JSON.stringify(editing))
+        this.applyPaymentProgress(data)
+        this.paymentFollowupText='';this.paymentCorrectionId=''
         let cleared=true;try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){cleared=false}
         this.paymentLocalDraft=null;this.draftRestored=false;this.draftSavedAt=0;invalidateTask(this.taskId)
         uni.showToast({title:cleared?'已临时保存至服务器':'已保存，本机草稿清理失败',icon:cleared?'success':'none'})
@@ -306,9 +371,13 @@ export default {
     async loadDevices(refresh=false){if(!this.requiresDeviceTasks){this.devices=[];return}try{this.devices=await loadTaskDevices(this.taskId,refresh)}catch(error){this.devices=[]}},
     openDevice(device){uni.navigateTo({url:`/pages/task/device?id=${encodeURIComponent(device.Id)}&taskId=${encodeURIComponent(this.taskId)}&taskType=${encodeURIComponent(this.taskType)}`})},
     openPaymentOrder({orderId,menuId}={}){
-      if(this.openingOrder||this.submitting||!this.isPaymentTask||!menuId||!orderId||String(orderId)!==String(this.task.DingdanID||''))return
-      // 查阅订单前保留收款草稿；返回继续使用当前表单实例，不重载覆盖正在填写的内容。
-      if(this.saveDraft(false)===false){uni.showToast({title:'草稿保存失败，请重试后查看订单',icon:'none'});return}
+      if(this.openingOrder||this.loading||this.savingPayment||this.submitting||!this.isPaymentTask||!menuId||!orderId||String(orderId)!==String(this.task.DingdanID||''))return
+      // navigateTo 保留本页实例，查看订单不是离页提交；缓存不可用不能阻断已授权的只读入口。
+      // 仅有待保存内容时尽力持久化，失败如实提示；不自动新增一条服务器跟进冒充用户临时保存。
+      if(this.paymentHasChanges||this.paymentPending){
+        let saved=false;try{saved=this.saveDraft(false)!==false}catch(error){}
+        if(!saved)uni.showToast({title:'本机暂存失败，返回后请及时保存',icon:'none',duration:2500})
+      }
       this.openingOrder=true
       uni.navigateTo({url:`/pages/business/detail?key=orders&id=${encodeURIComponent(orderId)}&menuId=${encodeURIComponent(menuId)}`,fail:()=>{this.openingOrder=false;uni.showToast({title:'订单详情打开失败，请重试',icon:'none'})}})
     },
@@ -319,7 +388,7 @@ export default {
     saveDraft(showToast=true){
       if(!this.taskId||this.loading||!this.serverForm||(this.submitting&&showToast!==false))return false
       try{
-        const draft=writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form},...(this.isPaymentTask?{paymentVersion:this.paymentVersion,paymentOwner:this.paymentDraftOwner(),paymentPending:this.paymentPending}: {})})
+        const draft=writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form},...(this.isPaymentTask?{paymentVersion:this.paymentVersion,paymentOwner:this.paymentDraftOwner(),paymentPending:this.paymentPending,paymentFollowupText:this.paymentFollowupText,paymentCorrectionId:this.paymentCorrectionId}: {})})
         this.draftRestored=true;this.draftSavedAt=draft&&draft.savedAt||Date.now();this.draftSource='saved'
         if(showToast)uni.showToast({title:'草稿已保存',icon:'success'})
         return true
@@ -341,11 +410,15 @@ export default {
       if(this.isPaymentTask){
         if(!this.paymentReady||!this.paymentEditable||this.paymentError){uni.showToast({title:this.paymentError||'请先读取服务器最新收款进度',icon:'none'});return}
         if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return}
-        if(this.paymentPending&&!(await this.savePaymentProgress()))return
         this.submitting=true
         let answer
-        try{answer=await new Promise(resolve=>uni.showModal({title:'完成收款任务',content:'确认结束本次收款任务并提交验收吗？后续将按现有验收流程处理。',confirmText:'完成并提交',success:resolve,fail:()=>resolve({confirm:false})}))}finally{this.submitting=false}
+        // 小程序原生确认按钮最多四个字符；弹窗调用失败必须反馈，不能等同于用户取消。
+        try{answer=await new Promise((resolve,reject)=>uni.showModal({title:'完成收款任务',content:'确认结束本次收款任务并提交验收吗？后续将按现有验收流程处理。',confirmText:'确认提交',success:resolve,fail:reject}))}
+        catch(error){if(!this.paymentDisposed)uni.showToast({title:'提交确认未打开，请重试',icon:'none'});return}
+        finally{this.submitting=false}
         if(!answer.confirm||this.paymentDisposed)return
+        // 完成前先将本次跟进按相同幂等协议保存，避免未点临时保存就提交时丢失最后一条记录。
+        if((this.paymentHasChanges||this.paymentPending)&&!(await this.savePaymentProgress()))return
       }
       if(this.isFollowUpTask&&(!this.followupPlanReady||this.followupPlanLoading)){uni.showToast({title:this.followupPlanError?'请重试读取下期回访计划':'正在读取下期回访计划',icon:'none'});return}
       if(this.requiresDeviceTasks){await this.loadDevices(true);if(!this.devicesCompleted){uni.showModal({title:'设备任务未完成',content:`还有 ${this.devices.length-this.completedDeviceCount} 台设备未完成，请先逐台处理。`,showCancel:false});return}}
@@ -382,17 +455,17 @@ export default {
 </script>
 
 <style scoped>
-.payment-progress-row{display:flex;align-items:center;justify-content:space-between;gap:16rpx}.payment-progress-status{flex:1;min-width:0}.payment-progress-discard{flex-shrink:0;padding:8rpx 0;white-space:nowrap;color:var(--mci-text-link,#087da8)}
 /* 收款页增加暂存操作后保持单行，并为固定底栏预留同等高度，避免窄屏末尾内容被遮挡。 */
 .bottom-bar.bottom-bar--payment{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr)}
 .bottom-bar--payment .bottom-button{display:flex;align-items:center;justify-content:center;min-width:0;height:44px;padding:0 8rpx;box-sizing:border-box;font-size:24rpx;line-height:1;white-space:nowrap}
 .bottom-button--save{border:1px solid var(--mci-border-strong,#c7dfe8);color:var(--mci-text-link,#087da8);background:var(--mci-bg-muted,#eaf5f8)}
 .feedback-scroll.feedback-scroll--payment{height:calc(100vh - var(--mci-safe-top) - 92rpx - 44px - 30rpx - var(--mci-safe-bottom))}
-.payment-progress-note{padding:20rpx 24rpx;background:var(--mci-bg-elevated,#f3f8fa);color:var(--mci-text-secondary,#607983);font-size:22rpx;line-height:1.7}.payment-progress-actions{display:flex;flex-wrap:wrap;gap:24rpx;margin-top:10rpx}.payment-progress-actions text{color:var(--mci-text-link,#087da8);padding:8rpx 0}.payment-history-row{padding:20rpx 0;border-bottom:1px solid var(--mci-border,#edf2f4)}.payment-history-row text{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:23rpx;line-height:1.7;color:var(--mci-text-primary,#294b57)}.payment-history-row text:first-child{font-size:20rpx;color:var(--mci-text-secondary,#70858d);margin-bottom:8rpx}
+.payment-timeline{padding-top:12rpx}.payment-timeline-item{position:relative;margin-left:7rpx;padding:10rpx 0 24rpx 24rpx;border-left:1px solid var(--mci-border-strong,#dce5e9)}.payment-timeline-item:before{content:'';position:absolute;left:-5rpx;top:24rpx;width:8rpx;height:8rpx;border-radius:50%;background:var(--mci-text-link,#087da8)}.payment-timeline-meta{display:flex;align-items:center;justify-content:space-between;gap:8rpx;color:var(--mci-text-secondary,#607983);font-size:21rpx;line-height:1.6}.payment-timeline-content{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--mci-text-primary,#294b57);font-size:24rpx;line-height:1.7}.payment-timeline-kind,.payment-process-hint{display:block;color:var(--mci-text-secondary,#607983);font-size:21rpx;line-height:1.65;padding:6rpx 0}.payment-timeline-original{margin-top:10rpx;padding:12rpx;background:var(--mci-bg-muted,#f8fafb);color:var(--mci-text-secondary,#607983);font-size:21rpx;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.payment-process-action{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-height:44px;padding:0 10rpx;color:var(--mci-text-link,#087da8);font-size:22rpx}.payment-entry-heading{display:flex;align-items:center;justify-content:space-between;min-height:70rpx;color:var(--mci-text-primary,#294b57);font-size:24rpx;font-weight:600}.payment-history-more{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--mci-text-link,#087da8);font-size:23rpx}.payment-process-error,.payment-process-recovery{display:flex;align-items:center;justify-content:space-between;gap:12rpx;color:var(--mci-color-danger,#c43a32);font-size:22rpx;line-height:1.6}.payment-process-recovery{color:var(--mci-text-secondary,#607983)}
 .next-followup-value{min-height:72rpx;display:flex;align-items:center;padding:10rpx 20rpx;border:1px solid var(--mci-border,#e2ebef);border-radius:12rpx;background:#f8fbfc;color:var(--mci-text-primary,#294b57);font-size:25rpx;box-sizing:border-box}.next-followup-note{display:block;padding:12rpx 0 0;color:var(--mci-text-secondary,#70858d);font-size:21rpx;line-height:1.6}
 .payment-date-row{padding:16rpx 0;border-bottom:1px solid var(--mci-border,#edf2f4)}.payment-date-label{margin-bottom:12rpx;color:var(--mci-text-primary,#294b57);font-size:24rpx;font-weight:600}.payment-process-label{display:block;padding-top:22rpx;color:var(--mci-color-danger,#e8294a);font-size:30rpx;font-weight:700}
 .follow-type-row{padding:20rpx 0}.follow-type-label{display:block;margin-bottom:14rpx;color:#607983;font-size:23rpx}.follow-type-empty{color:#8a9ba2;font-size:22rpx}.follow-type-error{padding:0 0 18rpx;color:#b66a25;font-size:21rpx;line-height:1.5}
 .feedback-page{height:100vh;overflow:hidden}.draft-action{min-width:74rpx;height:58rpx;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#087da8;font-size:21rpx;font-weight:650;transition:background .16s ease}.draft-action--pressed{background:#edf7fa}.feedback-scroll{height:calc(100vh - var(--mci-safe-top) - 92rpx - 112rpx - var(--mci-safe-bottom))}.draft-tip{min-height:72rpx;display:flex;align-items:center;justify-content:space-between;padding:9rpx 23rpx;color:#76591d;background:#fff8e7;box-sizing:border-box}.draft-tip>view:first-child text{display:block}.draft-tip>view:first-child text:first-child{font-size:22rpx;font-weight:650}.draft-tip>view:first-child text:last-child{margin-top:3rpx;font-size:18rpx;opacity:.72}.draft-tip>view:last-child{padding:12rpx;color:#a25920;font-size:20rpx}.summary-band{display:grid;grid-template-columns:68rpx minmax(0,1fr) auto;gap:15rpx;align-items:center;padding:25rpx 24rpx;color:#fff;background:#063b5c}.summary-band image{width:58rpx;height:58rpx;padding:7rpx;border-radius:8px;background:#fff;box-sizing:border-box}.summary-band>view{min-width:0}.summary-band>view text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.summary-band>view text:first-child{font-size:29rpx;font-weight:750}.summary-band>view text:last-child{margin-top:5rpx;color:rgba(255,255,255,.66);font-size:20rpx}.summary-band>text{padding:7rpx 11rpx;border-radius:6px;background:rgba(255,255,255,.15);font-size:20rpx}.section-band{margin-top:14rpx;padding:0 24rpx;background:#fff}.section-heading{min-height:82rpx;display:flex;align-items:center;border-bottom:1px solid #edf2f4;color:#244954;font-size:27rpx;font-weight:700}.section-heading>view{width:7rpx;height:28rpx;margin-right:13rpx;border-radius:3rpx;background:#e54625}.section-heading__hint{flex:1;color:#86989f;font-size:19rpx;font-weight:400;text-align:right}.section-heading__required{margin-left:8rpx;color:#d2463f;font-size:19rpx;font-weight:500}.device-row{min-height:96rpx;display:grid;grid-template-columns:48rpx minmax(0,1fr) auto 24rpx;gap:12rpx;align-items:center;border-bottom:1px solid #edf2f4;transition:background .16s ease}.device-row--pressed{background:#f0f7f9}.device-row image{width:42rpx;height:42rpx}.device-row>view{min-width:0}.device-row>view text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-row>view text:first-child{color:#294b57;font-size:23rpx;font-weight:650}.device-row>view text:last-child{margin-top:5rpx;color:#899ba2;font-size:19rpx}.device-row>text:nth-child(3){padding:6rpx 9rpx;border-radius:5px;color:#b16a18;background:#fff1df;font-size:18rpx}.device-row>text:nth-child(3).complete{color:#147351;background:#e9f7f1}.device-row>text:last-child{color:#9babb1;font-size:30rpx}.device-empty{padding:25rpx 0;color:#81949c;font-size:22rpx;line-height:1.55}.amount-row{min-height:82rpx;display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;border-bottom:1px solid #edf2f4}.amount-row>text{color:#607983;font-size:23rpx}.amount-row>view{display:flex;align-items:center;justify-content:flex-end}.amount-row>view>text{color:#e54625;font-size:25rpx}.amount-row input{width:230rpx;height:70rpx;font-size:25rpx;text-align:right}.result-textarea{width:100%;height:220rpx;padding:19rpx 2rpx 4rpx;box-sizing:border-box;color:#294b57;font-size:24rpx;line-height:1.65}.word-count{padding-bottom:15rpx;color:#9aa9af;font-size:19rpx;text-align:right}.upload-block{padding:20rpx 0}.watermark-command{min-height:75rpx;display:grid;grid-template-columns:42rpx minmax(0,1fr) 24rpx;gap:12rpx;align-items:center;border-top:1px solid #edf2f4;color:#466570;font-size:22rpx;transition:background .16s ease}.watermark-command image{width:37rpx;height:37rpx}.watermark-command>text:last-child{color:#9babb1;font-size:30rpx}.watermark-command--pressed{background:#f1f7f9}.form-row{min-height:82rpx;display:grid;grid-template-columns:160rpx minmax(0,1fr);align-items:center}.form-row>text{color:#607983;font-size:23rpx}.form-row input{height:70rpx;color:#294b57;font-size:23rpx;text-align:right}.quality-note{display:flex;gap:12rpx;margin:18rpx 24rpx 0;padding:18rpx;color:#59747e;background:#eaf5f8;font-size:21rpx;line-height:1.6}.quality-note>view{flex:none;width:6rpx;border-radius:3rpx;background:#087da8}.safe-space{height:34rpx}.bottom-bar{position:fixed;right:0;bottom:0;left:0;z-index:30;display:grid;grid-template-columns:.8fr 1.2fr;gap:13rpx;padding:15rpx 21rpx calc(15rpx + var(--mci-safe-bottom));border-top:1px solid #e3ebee;background:rgba(255,255,255,.97)}.bottom-button{height:82rpx;border-radius:7px;font-size:25rpx;font-weight:700;line-height:82rpx;text-align:center;transition:transform .16s ease}.bottom-button--plain{color:#496671;background:#edf3f5}.bottom-button--primary{color:#fff;background:#e54625}.bottom-button.disabled{opacity:.58}.bottom-button--pressed{transform:scale(.98)}@media(prefers-reduced-motion:reduce){.device-row,.bottom-button,.watermark-command{transition:none}}
 .private-media-notice{margin:14rpx 24rpx 0;padding:16rpx 18rpx;border:1rpx solid #f0d9b5;border-radius:6px;color:#8b6428;background:#fff9ec;font-size:20rpx;line-height:1.55}
 .result-textarea--payment{margin-top:12rpx;padding:16rpx;border:1px solid var(--mci-border-strong,#dce5e9);border-radius:var(--mci-shape-input,6px);color:var(--mci-text-primary,#294b57);background:var(--mci-bg-muted,#f8fafb)}
+.payment-history-actions{display:flex;gap:12rpx}.payment-history-actions .payment-history-more{flex:1;background:transparent;border:1px solid transparent}.payment-history-actions .payment-history-more--pressed{background:var(--mci-bg-muted,#f8fafb)}.payment-history-more:focus-visible{outline:2px solid var(--mci-text-link,#087da8);outline-offset:-2px}
 </style>

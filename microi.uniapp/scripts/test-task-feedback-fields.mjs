@@ -12,10 +12,14 @@ const options = [{ Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, {
 
 function fixture({ type = '回访', followType = '', expectedPaymentDate = '', invoiceDate = '', paymentReceivedDate = '', draft = null, responses, deviceRows = [], failSubmit = false } = {}) {
   const calls = { devices: 0, posted: [], submitted: [], toasts: [], modals: [], drafts: [] }
+  let paymentState={ShouhouFY:'128',Jieguo:'已处理',YujiSKSJ:expectedPaymentDate,KaipiaoSJ:invoiceDate.slice(0,10),ShoukuanDZSJ:paymentReceivedDate.slice(0,10),JieguoTP:'[]',ShipinSC:'[]'}
   const component = vm.runInNewContext(`${script}\ncomponent`, {
     themeMixin: {}, V8: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {}, paymentValues, paymentForm, paymentRequestId, getUser:()=>({Id:'owner'}), invalidateTask(){},
     post: async (url, params) => {
-      if(url==='/apiengine/shouhoudd_payment_save')return {Code:1,Data:{Version:'payment-version',CanEdit:true,History:[],Values:{ShouhouFY:'128',Jieguo:'已处理',YujiSKSJ:expectedPaymentDate,KaipiaoSJ:invoiceDate.slice(0,10),ShoukuanDZSJ:paymentReceivedDate.slice(0,10),JieguoTP:'[]',ShipinSC:'[]'}}}
+      if(url==='/apiengine/shouhoudd_payment_save'){
+        if(params.Action==='Save')paymentState={...paymentState,...params.Values,...(params.Followup?.Text?{Jieguo:params.Followup.Text}:{})}
+        return {Code:1,Data:{ProtocolVersion:2,Version:'payment-version',CanEdit:true,History:[],Values:paymentState}}
+      }
       calls.posted.push({ url, params })
       if(url==='/apiengine/shouhoudd_next_return_visit')return { Code: 1, Data: { Mode: 'manual', PlanToken: 'manual', Reason: '非周期回访' } }
       return responses?.shift() || { Code: 1, Data: options }
@@ -135,7 +139,8 @@ test('三个日期顺序与客户原生日期控件一致，非收款不提交�
     assert.equal(page.form.invoiceDate, '2026-11-19')
     assert.deepEqual(Array.from(page.paymentDateFields, item => item.name), ['YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ'])
     assert.ok(page.paymentDateFields.every(item => item.field.component === 'DateTime' && item.field.config.DateTimeType === 'date'))
-    page.form.result = '  客户已付款，等待核对  '
+    if(type==='收款')page.paymentFollowupText='  客户已付款，等待核对  '
+    else page.form.result = '  客户已付款，等待核对  '
     await page.submit()
     const values = calls.submitted[0].values
     assert.equal(values.Jieguo, '客户已付款，等待核对')
@@ -150,7 +155,7 @@ test('三个日期顺序与客户原生日期控件一致，非收款不提交�
 test('开票与到账日期可清空，提交失败草稿保留三个日期和过程', async () => {
   const { page, calls } = fixture({ type: '收款', invoiceDate: '2026-11-19', paymentReceivedDate: '2026-11-21', failSubmit: true })
   await page.loadData()
-  page.form.invoiceDate = ''; page.form.paymentReceivedDate = ''; page.form.result = '已联系财务'
+  page.form.invoiceDate = ''; page.form.paymentReceivedDate = ''; page.paymentFollowupText = '已联系财务'
   await page.submit()
   assert.equal(calls.submitted[0].values.KaipiaoSJ, '')
   assert.equal(calls.submitted[0].values.ShoukuanDZSJ, '')

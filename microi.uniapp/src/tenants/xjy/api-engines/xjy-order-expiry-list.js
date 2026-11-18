@@ -1,11 +1,11 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-order-expiry-list
- * Version: v1.0.4
+ * Version: v1.1.1
  * Function:
- * - 在原合同菜单权限和完整筛选内分页展示订单，今天及未来三天到期且未完成续签的进行中合同优先。
- * - 只读；原始总数、金额汇总和字段权限由普通客户端查询入口计算，不修改订单或授权配置。
+ * - 按原合同菜单及完整筛选分页展示订单，关联 Tab 沿用个人数据范围，临期优先；客户顶部完整统计使用独立查询。
  */
+
 var MENU = 'fc56123e-cfa1-4690-a6a4-929f202a817b';
 var API = 'https://api.jifulii.com/api/FormEngine/GetTableData';
 var FIELDS = ['KehuMC','DingdanBH','XinLDD','DingdanHZFS','DingdanZT','IsDingdanHT','HetongZT','DingdanSFXQ','YewuY','YewuYDH','DingdanJE','YujiSKSJ','LianxiR','LianxiDH','Chengshi','XiangxiDZ','TenantName','FuwuKSSJ','FuwuJSSJ','HuanxinJE','HetongJSSJ','DingdanZTZ','Id','CreateTime','UpdateTime'];
@@ -14,7 +14,7 @@ var SORTS = ['CreateTime','UpdateTime','KehuMC','DingdanBH','DingdanJE','HetongJ
 // 仅接受正常列表协议；身份、SQL、表/菜单选择和服务器地址均不能由请求替换。
 function input() {
   var p = JSON.parse(JSON.stringify(V8.Param || {}));
-  var allowed = ['ModuleEngineKey','FormEngineKey','_SysMenuId','_PageIndex','_PageSize','_Where','_Keyword','_Search','_SearchEqual','_SearchDateTime','_SearchNumber','_OrderBy','_OrderByType','_OrderBys','_SelectFields','_IsTree','IsDeleted','_TableChildAuth','OsClient','_Lang','TestParam1'];
+  var allowed = ['ModuleEngineKey','FormEngineKey','_SysMenuId','_PageIndex','_PageSize','_Where','Keyword','_Keyword','_Search','_SearchEqual','_SearchDateTime','_SearchNumber','_OrderBy','_OrderByType','_OrderBys','_SelectFields','_IsTree','IsDeleted','_TableChildAuth','OsClient','_Lang','TestParam1'];
   // HTTP 宿主在解析正文后自动注入这些元数据；内部 MCP 执行并不经过这段 HTTP 管线。
   // 明确丢弃完整宿主字段集，只转发下面白名单的列表参数，不解析原始正文或从路由取身份。
   var transport = ['ApiEngineKey','ApiAddress','_ClientType','_DeviceId','_InvokeType','_ClientIP',
@@ -24,6 +24,16 @@ function input() {
     if (transport.indexOf(k) >= 0) { delete p[k]; return; }
     if (allowed.indexOf(k) < 0) throw new Error('不支持的列表参数：' + k);
   });
+  // 小程序自定义列表使用 Keyword，PC 使用 _Keyword；统一后再进入原授权查询。
+  // 空别名不覆盖有效搜索，冲突或非法结构拒绝，避免搜索被静默忽略而返回全列表。
+  var keywords = ['_Keyword','Keyword'].map(function(k) {
+    if (p[k] === undefined || p[k] === null) return '';
+    if (typeof p[k] !== 'string' || p[k].length > 200) throw new Error('搜索关键词不正确');
+    return p[k].trim();
+  });
+  if (keywords[0] && keywords[1] && keywords[0] !== keywords[1]) throw new Error('搜索关键词冲突');
+  if (p.Keyword !== undefined || p._Keyword !== undefined) p._Keyword = keywords[0] || keywords[1];
+  delete p.Keyword;
   if (p.OsClient && String(p.OsClient).toLowerCase() !== 'xjy') throw new Error('合同订单租户不匹配');
   // 标准 PC 请求自动附加语言标识，保留本地化协议但不把它作为身份或查询范围。
   if (p._Lang !== undefined && (typeof p._Lang !== 'string' || !/^[A-Za-z0-9_-]{0,35}$/.test(p._Lang))) throw new Error('语言参数不正确');
@@ -47,6 +57,25 @@ function headers() {
 }
 
 // 查询日固定为上海自然日；同一次请求的计数、分页和标签使用同一日期。
+// 关联 Tab 沿用合同菜单的个人范围，目标表单 Read/字段权限仍由普通客户端入口重新核验。
+// Id 为 NULL 的空查询只验证能力，不借用“我的订单”结果范围或读取任何客户业务行。
+function requireRelatedOrderRead(headers, requireAmount) {
+  var response = V8.Http.PostResponse({
+    Url: 'https://api.jifulii.com/api/FormEngine/GetTableData', Headers: headers, ParamType: 'json',
+    PostParamString: JSON.stringify({ FormEngineKey: 'Diy_Dingdan', _SysMenuId: 'fc56123e-cfa1-4690-a6a4-929f202a817b',
+      _Where: [['Id', '=', null]], _SelectFields: ['Id'], _PageIndex: 1, _PageSize: 1, _IsTree: false }), Timeout: 10
+  });
+  if (!response || Number(response.StatusCode) !== 200 || response.ErrorMessage) throw new Error('合同读取权限校验失败');
+  var result = JSON.parse(String(response.Content || '{}'));
+  if (Number(result.Code) !== 1) throw new Error(result.Msg || '当前账号没有合同表单读取权限');
+  var access = result.DataAppend && result.DataAppend.FieldAccess;
+  var amountKey = access && access.Fields && Object.keys(access.Fields).filter(function(key) { return key.toLowerCase() === 'dingdanje'; })[0];
+  var amount = amountKey ? access.Fields[amountKey] : null;
+  if (requireAmount && (amount ? amount.Visible === false : access && access.DefaultVisible === false)) {
+    throw new Error('当前账号没有合同金额字段查看权限');
+  }
+}
+
 function todayShanghai() { return new Date(Date.now() + 8*3600000).toISOString().slice(0,10); }
 function plusDays(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n*86400000).toISOString().slice(0,10); }
 function term(name,type,value) { return {Name:name,Type:type,Value:value,AndOr:'AND'}; }
@@ -121,15 +150,25 @@ function ordering(p,urgent) {
 
 try {
   var p = input(), auth = headers(), day = todayShanghai();
+  if (p._TableChildAuth) requireRelatedOrderRead(auth, false);
   var page = p._PageIndex === undefined ? 1 : Number(p._PageIndex), size = p._PageSize === undefined ? 15 : Number(p._PageSize);
   if (!Number.isInteger(page) || page < 1 || page > 100000 || !Number.isInteger(size) || size < 1 || size > 100) throw new Error('分页参数超出范围');
   var filters = userWhere(p._Where), base = {FormEngineKey:'Diy_Dingdan',_SysMenuId:MENU,_SelectFields:FIELDS,_IsTree:false};
   ['_Keyword','_Search','_SearchEqual','_SearchDateTime','_SearchNumber','_TableChildAuth','_Lang'].forEach(function(k) { if (p[k] !== undefined) base[k] = p[k]; });
+  // Tab 恢复原合同菜单的个人范围；顶部客户统计另走父客户表单查询，不调用本列表。
+  // 保留原始父子授权链与外键，身份、菜单及字段权限仍由普通客户端入口验证。
+  var queryApi = API;
+  if (p._TableChildAuth) {
+    delete base._SysMenuId;
+    base.ModuleEngineKey = MENU;
+    base.Action = 'GetTableData';
+    queryApi = 'https://api.jifulii.com/apiengine/platform-module-data';
+  }
 
   // 每次至多五次有界查询，与合同总数量无关；同一入口始终重新校验字段、角色和行权限。
   function read(extra,index,count,sort,expected) {
     var payload = Object.assign({},base,{_Where:combine(filters,extra),_PageIndex:index,_PageSize:count,_OrderBys:sort});
-    var response = V8.Http.PostResponse({Url:API,Headers:auth,ParamType:'json',PostParamString:JSON.stringify(payload),Timeout:15});
+    var response = V8.Http.PostResponse({Url:queryApi,Headers:auth,ParamType:'json',PostParamString:JSON.stringify(payload),Timeout:15});
     if (!response || Number(response.StatusCode) !== 200 || response.ErrorMessage) throw new Error('合同订单授权查询失败');
     var r = JSON.parse(String(response.Content || '{}'));
     if (Number(r.Code) !== 1 || !Array.isArray(r.Data)) throw new Error(r.Msg || '没有合同订单查看权限');

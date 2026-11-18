@@ -275,6 +275,7 @@
             :status-class="getStatusClass(row)" :tags="getTags(row)" :lines="cardLines(row)"
             :summary="config.summaryField ? summaryValue(row) : ''"
             :summary-lines="config.summaryLines || 3" :actions="rowActions(row)"
+            :notice="cardNotice(row)"
             :time="cardBottomText(row)"
             @open="openDetail" @phone="callPhone" @action="triggerRowAction" />
         </view>
@@ -526,7 +527,7 @@ import { appendSystemAuditFields, cardFieldKey, filterVisibleCardLines, modulePr
 import { buildListFilterWhere, compileModuleFilterFields, hasListFilterValue, mergeModuleFilterFields, validateListFilters } from '@/platform/list-filter-fields.mjs'
 import { dateFilterSpec } from '@/platform/list-filter-date.mjs'
 import { buildTableChildDefaultValues } from '@/platform/table-child-defaults.js'
-import { deleteTenantRelatedRecord, loadTenantRelatedRows, resolveRelatedFormNavigation } from '@/platform/native-table.js'
+import { deleteTenantRelatedRecord, loadTenantRelatedRows, getTenantRelatedCardNotice, resolveRelatedFormNavigation } from '@/platform/native-table.js'
 import { resolveListReadApi, queryMonthValue } from '@/platform/configured-read-api.mjs'
 import { tableChildRequiresModuleQuery } from '@/platform/table-child-query-target.mjs'
 import { childDraftGroup } from '@/platform/child-form-drafts.mjs'
@@ -2401,6 +2402,9 @@ export default {
       return field
         ? fieldDisplayValue(field, value)
         : formatFieldValue(value, format, { empty: '' })
+    },
+    cardNotice(row) {
+      return getTenantRelatedCardNotice({ tableName: this.config.table, row })
     },
     cardLines(row) {
       return this.visibleLines(row).map((line) => ({

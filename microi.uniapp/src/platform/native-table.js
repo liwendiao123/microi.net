@@ -47,6 +47,12 @@ export async function loadTenantRelatedRows(context = {}) {
   return typeof handler === 'function' ? await handler(context) : null
 }
 
+// 关联卡片的业务提醒由租户解释；共享组件只接收纯文本，不推断业务字段或执行 HTML。
+export function getTenantRelatedCardNotice(context = {}) {
+  const handler = tenantNativeTable?.getRelatedCardNotice
+  return typeof handler === 'function' ? String(handler(context) || '') : ''
+}
+
 export async function loadTenantFormRecord(context = {}) {
   const handler = tenantNativeTable?.loadFormRecord
   return typeof handler === 'function' ? await handler(context) : null
@@ -94,6 +100,7 @@ export default {
   validateOpenTableContext,
   resolveRelatedFormNavigation,
   loadTenantRelatedRows,
+  getTenantRelatedCardNotice,
   loadTenantFormRecord,
   saveTenantFormRecord,
   deleteTenantRelatedRecord,
