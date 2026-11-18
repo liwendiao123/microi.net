@@ -29,7 +29,8 @@
           <view class="payment-timeline">
             <view v-for="item in paymentEntries" :key="item.Id" class="payment-timeline-item">
               <view class="payment-timeline-meta"><text>{{ item.SavedAt }} · {{ item.OperatorName || '操作人未记录' }}</text><text v-if="paymentEditable&&!paymentError" class="payment-process-action" @tap="startPaymentCorrection(item)">更正</text></view>
-              <text v-if="item.Entry.CorrectsId" class="payment-timeline-kind">更正 {{ item.Entry.OriginalSavedAt }} 的记录</text>
+              <text v-if="item.Entry.Corrected" class="payment-timeline-kind">已更正</text>
+              <text v-else-if="item.Entry.CorrectsId" class="payment-timeline-kind">更正 {{ item.Entry.OriginalSavedAt }} 的记录</text>
               <text v-else-if="item.Entry.Legacy" class="payment-timeline-kind">历史保存内容</text>
               <text class="payment-timeline-content">{{ item.Entry.Text }}</text>
               <view v-if="item.Entry.CorrectsId" class="payment-timeline-original"><text>原文：{{ item.Entry.OriginalText }}</text></view>
@@ -43,7 +44,7 @@
           </view>
           <template v-if="paymentEditable">
             <view class="payment-entry-heading"><text>{{ paymentCorrectionId?'更正跟进记录':'本次收款跟进' }}</text><text v-if="paymentCorrectionId" class="payment-process-action" @tap="cancelPaymentCorrection">取消更正</text></view>
-            <textarea v-model="paymentFollowupText" class="result-textarea result-textarea--payment" :disabled="savingPayment||submitting||!!paymentError" maxlength="1500" placeholder="填写本次联系情况及后续安排，临时保存后加入上方记录" />
+            <textarea v-model="paymentFollowupText" class="result-textarea result-textarea--payment" :disabled="savingPayment||submitting||!!paymentError" maxlength="1500" :placeholder="paymentCorrectionId?'修改所选跟进的内容，点击临时保存生效':'填写本次联系情况及后续安排，临时保存后加入上方记录'" />
             <view class="word-count"><text>{{ paymentFollowupText.length }}/1500</text></view>
           </template>
           <text v-else-if="paymentReady" class="payment-process-hint">任务已流转，收款过程只读</text>
@@ -53,13 +54,13 @@
 
       <view class="section-band">
         <view class="section-heading"><view></view><text>{{ isPaymentTask ? '上传发票' : '服务结果照片' }}</text><text class="section-heading__hint">最多 9 张</text></view>
-        <view class="upload-block"><mci-media-uploader v-model="form.photos" :max-count="9" :upload-path="`xjy/task-result/${taskId}/photos`" :file-context="taskFileContext('JieguoTP')" :readonly="isPaymentTask&&(savingPayment||submitting||!paymentEditable)" @upload-state="paymentUploadStates.photos=$event" /></view>
-        <view v-if="!isPaymentTask||paymentEditable" class="watermark-command" hover-class="watermark-command--pressed" @tap="openWatermarkCamera"><image src="/static/xjy/watermarkCamera/camera.png" mode="aspectFit" /><text>使用现场水印相机拍摄</text><text>›</text></view>
+        <view class="upload-block"><mci-media-uploader ref="photoUploader" v-model="form.photos" :max-count="9" :upload-path="`xjy/task-result/${taskId}/photos`" :file-context="taskFileContext('JieguoTP')" :readonly="mediaReadonly" @upload-state="paymentUploadStates.photos=$event" /></view>
+        <view v-if="!mediaReadonly" class="watermark-command" hover-class="watermark-command--pressed" @tap="openWatermarkCamera"><image src="/static/xjy/watermarkCamera/camera.png" mode="aspectFit" /><text>使用现场水印相机拍摄</text><text>›</text></view>
       </view>
 
       <view class="section-band">
         <view class="section-heading"><view></view><text>服务视频</text><text class="section-heading__hint">最多 3 个</text></view>
-        <view class="upload-block"><mci-media-uploader v-model="form.videos" media-type="video" :max-count="3" :upload-path="`xjy/task-result/${taskId}/videos`" :file-context="taskFileContext('ShipinSC')" :readonly="isPaymentTask&&(savingPayment||submitting||!paymentEditable)" @upload-state="paymentUploadStates.videos=$event" /></view>
+        <view class="upload-block"><mci-media-uploader ref="videoUploader" v-model="form.videos" media-type="video" :max-count="3" :upload-path="`xjy/task-result/${taskId}/videos`" :file-context="taskFileContext('ShipinSC')" :readonly="mediaReadonly" @upload-state="paymentUploadStates.videos=$event" /></view>
       </view>
 
       <xjy-task-payment-order v-if="isPaymentTask" :task="task" @view-order="openPaymentOrder" />
@@ -109,6 +110,7 @@ import { loadTask, loadTaskDevices, readTaskDraft, removeTaskDraft, runTaskActio
 import XjyTaskPaymentOrder from '@/tenants/xjy/components/task-payment-order.vue'
 import XjyTaskServiceDate from '@/tenants/xjy/components/task-service-date.vue'
 import { paymentValues, paymentForm, paymentRequestId } from '@/tenants/xjy/payment-progress.mjs'
+import { taskDraftMediaStore } from '@/tenants/xjy/task-draft-media.mjs'
 import { getUser } from '@/utils/request.js'
 import { invalidateTask } from '@/utils/xjy-task.js'
 
@@ -121,12 +123,13 @@ export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/task-feedback') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/task-feedback') },
   mixins:[themeMixin],
-  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,draftSource:'',serverForm:null,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:'',followupPlan:{},followupPlanReady:false,followupPlanLoading:false,followupPlanError:'',followupPlanRequest:0,followupPlanDisposed:false,paymentReady:false,paymentEditable:false,paymentVersion:'',paymentSavedAt:'',paymentHistory:[],paymentHistoryInitialCount:0,paymentHistoryExpanded:false,paymentOriginalContent:'',paymentHistoryPage:1,paymentHistoryMore:false,paymentHistoryLoading:false,paymentHistoryError:'',paymentFollowupText:'',paymentCorrectionId:'',paymentError:'',paymentLocalDraft:null,paymentPending:null,savingPayment:false,paymentReadSequence:0,paymentDisposed:false,paymentUploadStates:{}}},
+  data(){return{taskId:'',taskNo:'',customer:'',taskType:'',task:{},devices:[],form:{amount:'',expectedPaymentDate:'',invoiceDate:'',paymentReceivedDate:'',result:'',photos:'[]',videos:'[]',followType:'',followDate:'',followTime:'',nextDate:'',nextTime:''},loading:true,authInitialized:false,authInitializing:false,submitting:false,openingOrder:false,draftRestored:false,draftSavedAt:0,draftSource:'',savingDraft:false,draftMediaUrls:{},serverForm:null,fileContexts:{},fileContextError:'',followTypeOptions:[],followTypeLoading:false,followTypeError:'',followupPlan:{},followupPlanReady:false,followupPlanLoading:false,followupPlanError:'',followupPlanRequest:0,followupPlanDisposed:false,paymentReady:false,paymentEditable:false,paymentVersion:'',paymentSavedAt:'',paymentHistory:[],paymentHistoryInitialCount:0,paymentHistoryExpanded:false,paymentOriginalContent:'',paymentHistoryPage:1,paymentHistoryMore:false,paymentHistoryLoading:false,paymentHistoryError:'',paymentFollowupText:'',paymentCorrectionId:'',paymentError:'',paymentLocalDraft:null,paymentPending:null,savingPayment:false,paymentReadSequence:0,paymentDisposed:false,paymentUploadStates:{}}},
   computed:{
     paymentHasChanges(){return this.isPaymentTask&&this.paymentReady&&this.serverForm&&(!!this.paymentFollowupText.trim()||!!this.paymentCorrectionId||JSON.stringify(paymentValues(this.form))!==JSON.stringify(paymentValues(this.serverForm)))},
     paymentHistoryCanExpand(){return !this.paymentHistoryExpanded&&(this.paymentHistoryMore||this.paymentHistory.length>this.paymentHistoryInitialCount)},
     paymentEntries(){return (this.paymentHistoryExpanded?this.paymentHistory:this.paymentHistory.slice(0,this.paymentHistoryInitialCount)).filter(item=>item.Entry&&item.Entry.Text).slice().sort((a,b)=>{if(a.Entry.Sequence&&b.Entry.Sequence)return b.Entry.Sequence-a.Entry.Sequence;return String(b.SavedAt).localeCompare(String(a.SavedAt))||String(b.Id).localeCompare(String(a.Id))})},
     draftNotice(){return this.draftSource==='restored'?'已恢复未提交草稿':'已保存未提交草稿'},
+    mediaReadonly(){return this.savingDraft||this.submitting||(this.isPaymentTask&&(this.savingPayment||!this.paymentEditable))},
     // 与后台售后表单 VisibleFunc 一致；未知类型保留设备流程，不能因无设备就误判任务类型。
     requiresDeviceTasks(){return !['回访','收款'].includes(this.taskType)},
     isPaymentTask(){return this.taskType==='收款'},
@@ -156,7 +159,7 @@ export default {
   onHide(){if(this.isPaymentTask&&this.paymentEditable&&!this.openingOrder&&!this.savingPayment&&!this.submitting&&(this.paymentHasChanges||this.paymentPending))this.saveDraft(false)},
   onUnload(){this.followupPlanDisposed=true;this.followupPlanRequest++;this.paymentDisposed=true;this.paymentReadSequence++},
   methods:{
-    savePageProgress(){return this.isPaymentTask?this.savePaymentProgress():this.saveDraft()},
+    savePageProgress(){return this.isPaymentTask?this.savePaymentProgress():this.saveMediaDraft()},
     paymentDraftOwner(){return `${String((getUser()||{}).Id||'')}:${String(this.task.TenantId||'')}`},
     async paymentCall(payload){
       const result=await post('/apiengine/shouhoudd_payment_save',{Id:this.taskId,...payload},true)
@@ -250,6 +253,7 @@ export default {
       if(this.paymentCorrectionId&&!this.paymentFollowupText.trim()){uni.showToast({title:'请填写更正内容',icon:'none'});return false}
       this.savingPayment=true;uni.showLoading({title:'正在临时保存',mask:true})
       const editing=paymentValues(this.form),entry={Text:this.paymentFollowupText.trim(),CorrectsId:this.paymentCorrectionId},taskId=this.taskId
+      let feedback
       delete editing.Jieguo
       try{
         // 请求超时后保留原编号；先核实上一请求，再允许用新编号保存新的修改。
@@ -269,14 +273,19 @@ export default {
         this.paymentFollowupText='';this.paymentCorrectionId=''
         let cleared=true;try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){cleared=false}
         this.paymentLocalDraft=null;this.draftRestored=false;this.draftSavedAt=0;invalidateTask(this.taskId)
-        uni.showToast({title:cleared?'已临时保存至服务器':'已保存，本机草稿清理失败',icon:cleared?'success':'none'})
+        feedback={title:cleared?'临时保存成功':'已保存，本机草稿清理失败',icon:cleared?'success':'none'}
         return true
       }catch(error){
+        if(this.paymentDisposed||taskId!==this.taskId)return false
         if(error.reason){this.paymentPending=null;if(['Conflict','StateChanged','Unauthorized'].includes(error.reason))this.paymentError=error.message}
         const local=this.saveDraft(false)
-        uni.showToast({title:local===false?'服务器保存失败，本机草稿也未保存，请勿退出':error.message||'服务器保存失败，已保留本机草稿',icon:'none'})
+        feedback={title:local===false?'服务器保存失败，本机草稿也未保存，请勿退出':error.message||'服务器保存失败，已保留本机草稿',icon:'none'}
         return false
-      }finally{uni.hideLoading();this.savingPayment=false}
+      }finally{
+        uni.hideLoading()
+        this.savingPayment=false
+        if(feedback&&!this.paymentDisposed&&taskId===this.taskId)uni.showToast(feedback)
+      }
     },
     initializeAfterLogin(){return initializeAuthenticatedPage(this,requireLogin,this.loadData)},
     async loadData(){
@@ -305,10 +314,17 @@ export default {
         this.form.followDate=saved.slice(0,10);this.form.followTime=saved.slice(11,16)
         this.form.nextDate=String(this.task.XiaciGJRQ||'').slice(0,10);this.form.nextTime=String(this.task.XiaciGJRQ||'').slice(11,16)
         this.serverForm={...this.form}
-        this.draftRestored=false;this.draftSavedAt=0;this.draftSource=''
+        this.draftRestored=false;this.draftSavedAt=0;this.draftSource='';this.draftMediaUrls={}
         const draft=readTaskDraft(`finish:${this.taskId}`)
         if(this.isPaymentTask){await this.loadPaymentProgress(draft)}
-        else if(draft&&draft.savedAt){this.form={...this.form,...(draft.form||{})};this.draftRestored=true;this.draftSavedAt=draft.savedAt;this.draftSource='restored'}
+        else if(draft&&draft.savedAt){
+          const store=draft.mediaPreviews&&this.draftMediaStore()
+          if(!draft.mediaPreviews||store&&draft.mediaPreviews.owner===store.owner){
+            this.form={...this.form,...(draft.form||{})}
+            if(store)this.draftMediaUrls=await store.urls(draft.mediaPreviews)
+            this.draftRestored=true;this.draftSavedAt=draft.savedAt;this.draftSource='restored'
+          }
+        }
         // 先恢复草稿，再以服务器的订单计划覆盖自动字段；其余服务内容照常保留。
         if(this.isFollowUpTask)await this.loadFollowupPlan()
       }catch(error){uni.showToast({title:error.message||'任务加载失败',icon:'none'})}finally{this.loading=false}
@@ -367,7 +383,12 @@ export default {
         this.fileContextError=(error&&error.message)||'私有服务附件授权上下文不可用，已隐藏历史附件'
       }
     },
-    taskFileContext(fieldName){return this.fileContexts[fieldName]||EMPTY_PRIVATE_FILE_CONTEXT},
+    taskFileContext(fieldName){
+      const context=this.fileContexts[fieldName]
+      if(!context)return EMPTY_PRIVATE_FILE_CONTEXT
+      const runtimeUrls=this.draftMediaUrls[fieldName==='JieguoTP'?'photos':'videos']
+      return runtimeUrls?{...context,runtimeUrls}:context
+    },
     async loadDevices(refresh=false){if(!this.requiresDeviceTasks){this.devices=[];return}try{this.devices=await loadTaskDevices(this.taskId,refresh)}catch(error){this.devices=[]}},
     openDevice(device){uni.navigateTo({url:`/pages/task/device?id=${encodeURIComponent(device.Id)}&taskId=${encodeURIComponent(this.taskId)}&taskType=${encodeURIComponent(this.taskType)}`})},
     openPaymentOrder({orderId,menuId}={}){
@@ -383,22 +404,89 @@ export default {
     },
     // 服务填写页的“完整信息”只是查阅入口；编辑须由表单页独立核对后台 Edit 权限。
     openFullForm(){openForm({table:'Diy_ShouhouDD',rowId:this.taskId,mode:'View',title:'完整售后任务',menuAliases:['售后任务','售后订单']})},
-    parseUpload(value){if(!value)return[];if(Array.isArray(value))return value;try{const rows=JSON.parse(value);return Array.isArray(rows)?rows:[rows]}catch(error){return[]}},
-    openWatermarkCamera(){const query=`customer=${encodeURIComponent(this.customer)}&address=${encodeURIComponent(this.task.address||'服务现场')}`;uni.navigateTo({url:`/pages/native/watermark-camera?${query}`,success:(result)=>{if(!result.eventChannel)return;result.eventChannel.on('watermarkCaptured',async(data)=>{if(!data||!data.path)return;try{const upload=await V8.uploadFile(data.path,{path:`xjy/task-result/${this.taskId}/watermark`,preview:true});const rows=this.parseUpload(this.form.photos);rows.push(upload.Data);this.form.photos=JSON.stringify(rows)}catch(error){uni.showToast({title:error.message||'水印照片上传失败',icon:'none'})}})}})},
-    saveDraft(showToast=true){
+    openWatermarkCamera(){
+      if(this.mediaReadonly)return
+      if(!this.fileContexts.JieguoTP){uni.showToast({title:'照片附件授权暂不可用',icon:'none'});return}
+      if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return}
+      if(Number(this.paymentUploadStates.photos?.totalCount)>=9){uni.showToast({title:'最多添加 9 张照片',icon:'none'});return}
+      const query=`customer=${encodeURIComponent(this.customer)}&address=${encodeURIComponent(this.task.address||'服务现场')}`
+      uni.navigateTo({
+        url:`/pages/native/watermark-camera?${query}`,
+        success:({eventChannel})=>eventChannel?.on('watermarkCaptured',({path}={})=>{
+          if(!path||this.paymentDisposed||this.mediaReadonly)return
+          const uploader=this.$refs?.photoUploader
+          if(uploader?.uploadFiles)return uploader.uploadFiles([{tempFilePath:path}])
+          else uni.showToast({title:'照片上传组件暂不可用，请重试',icon:'none'})
+        })
+      })
+    },
+    draftMediaStore(){
+      if(typeof wx==='undefined')return null
+      const userId=getUser()?.Id
+      const { apiBase, osClient }=V8.config||{}
+      if(!userId||!apiBase||!osClient)return null
+      const owner=JSON.stringify([apiBase,osClient,this.task.TenantId||'',String(userId)])
+      return taskDraftMediaStore(owner,this.taskId)
+    },
+    async saveMediaDraft(showToast=true){
+      if(this.loading||!this.taskId||!this.serverForm||this.savingDraft||(this.submitting&&showToast))return false
+      if(this.paymentMediaBusy()){
+        if(showToast)uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'})
+        return false
+      }
+      this.savingDraft=true
+      if(showToast)uni.showLoading({title:'正在保存草稿',mask:true})
+      const taskId=this.taskId
+      let staged
+      let errorMessage=''
+      try{
+        const store=this.draftMediaStore()
+        if(store){
+          const previous=readTaskDraft(`finish:${taskId}`)?.mediaPreviews
+          const attachmentPaths={
+            photos:V8.normalizeUploadValue(this.form.photos),
+            videos:V8.normalizeUploadValue(this.form.videos)
+          }
+          staged=await store.stage(previous,attachmentPaths,{
+            photos:this.$refs?.photoUploader?.draftPreviewSources?.()||[],
+            videos:this.$refs?.videoUploader?.draftPreviewSources?.()||[]
+          })
+          if(this.paymentDisposed||taskId!==this.taskId||store.owner!==this.draftMediaStore()?.owner){staged.rollback();return false}
+        }
+        if(!this.saveDraft(false,staged?.manifest))throw new Error('草稿保存失败，请重试后再退出')
+        staged?.commit()
+      }catch(error){
+        staged?.rollback()
+        errorMessage=error.message||'草稿保存失败，请重试后再退出'
+      }finally{
+        this.savingDraft=false
+        if(showToast&&!this.paymentDisposed)uni.hideLoading()
+      }
+      if(showToast&&!this.paymentDisposed){
+        uni.showToast(errorMessage?{title:errorMessage,icon:'none'}:{title:'草稿已保存',icon:'success'})
+      }
+      return !errorMessage
+    },
+    saveDraft(showToast=true,mediaPreviews){
       if(!this.taskId||this.loading||!this.serverForm||(this.submitting&&showToast!==false))return false
       try{
-        const draft=writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form},...(this.isPaymentTask?{paymentVersion:this.paymentVersion,paymentOwner:this.paymentDraftOwner(),paymentPending:this.paymentPending,paymentFollowupText:this.paymentFollowupText,paymentCorrectionId:this.paymentCorrectionId}: {})})
+        const draft=writeTaskDraft(`finish:${this.taskId}`,{form:{...this.form},...(mediaPreviews?{mediaPreviews}:{}),...(this.isPaymentTask?{paymentVersion:this.paymentVersion,paymentOwner:this.paymentDraftOwner(),paymentPending:this.paymentPending,paymentFollowupText:this.paymentFollowupText,paymentCorrectionId:this.paymentCorrectionId}: {})})
         this.draftRestored=true;this.draftSavedAt=draft&&draft.savedAt||Date.now();this.draftSource='saved'
         if(showToast)uni.showToast({title:'草稿已保存',icon:'success'})
         return true
       }catch(error){if(showToast)uni.showToast({title:'草稿保存失败，请勿退出后重试',icon:'none'});return false}
     },
+    removeDraftWithMedia(){
+      const manifest=readTaskDraft(`finish:${this.taskId}`)?.mediaPreviews
+      removeTaskDraft(`finish:${this.taskId}`)
+      if(manifest)this.draftMediaStore()?.discard(manifest)
+      this.draftMediaUrls={}
+    },
     discardDraft(){
-      if(this.loading||this.submitting||this.savingPayment||!this.taskId||!this.serverForm)return
+      if(this.loading||this.submitting||this.savingPayment||this.savingDraft||!this.taskId||!this.serverForm)return
       if(this.isPaymentTask&&(!this.paymentReady||this.paymentError))return
       if(this.isPaymentTask&&this.paymentPending){uni.showToast({title:'上次保存结果未确认，请重试或刷新',icon:'none'});return}
-      try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){uni.showToast({title:'草稿删除失败，请重试',icon:'none'});return}
+      try{this.removeDraftWithMedia()}catch(error){uni.showToast({title:'草稿删除失败，请重试',icon:'none'});return}
       this.form={...this.serverForm}
       if(this.isPaymentTask){this.paymentLocalDraft=null;this.paymentPending=null}
       if(this.automaticNextFollowup){this.form.nextDate=String(this.followupPlan.NextTime||'').slice(0,10);this.form.nextTime=String(this.followupPlan.NextTime||'').slice(11,16)}
@@ -406,10 +494,10 @@ export default {
       uni.showToast({title:'已放弃草稿',icon:'none'})
     },
     async submit(){
-      if(this.submitting||this.loading||this.savingPayment)return
+      if(this.submitting||this.loading||this.savingPayment||this.savingDraft)return
+      if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return}
       if(this.isPaymentTask){
         if(!this.paymentReady||!this.paymentEditable||this.paymentError){uni.showToast({title:this.paymentError||'请先读取服务器最新收款进度',icon:'none'});return}
-        if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return}
         this.submitting=true
         let answer
         // 小程序原生确认按钮最多四个字符；弹窗调用失败必须反馈，不能等同于用户取消。
@@ -421,7 +509,12 @@ export default {
         if((this.paymentHasChanges||this.paymentPending)&&!(await this.savePaymentProgress()))return
       }
       if(this.isFollowUpTask&&(!this.followupPlanReady||this.followupPlanLoading)){uni.showToast({title:this.followupPlanError?'请重试读取下期回访计划':'正在读取下期回访计划',icon:'none'});return}
-      if(this.requiresDeviceTasks){await this.loadDevices(true);if(!this.devicesCompleted){uni.showModal({title:'设备任务未完成',content:`还有 ${this.devices.length-this.completedDeviceCount} 台设备未完成，请先逐台处理。`,showCancel:false});return}}
+      if(this.requiresDeviceTasks){
+        await this.loadDevices(true)
+        if(this.submitting||this.savingDraft)return
+        if(this.paymentMediaBusy()){uni.showToast({title:'请等待附件处理完成并重试失败项',icon:'none'});return}
+        if(!this.devicesCompleted){uni.showModal({title:'设备任务未完成',content:`还有 ${this.devices.length-this.completedDeviceCount} 台设备未完成，请先逐台处理。`,showCancel:false});return}
+      }
       if(this.isFollowUpTask&&this.form.followType&&!this.selectedFollowType){uni.showToast({title:'请重新选择有效的跟进方式',icon:'none'});return}
       if(this.isFollowUpTask){
         const message=(this.form.followDate||this.form.followTime)&&(!this.form.followDate||!this.form.followTime)?'请完整填写跟进时间':(this.form.nextDate||this.form.nextTime)&&(!this.form.nextDate||!this.form.nextTime)?'请完整填写下次跟进时间':''
@@ -441,15 +534,15 @@ export default {
         if(this.isPaymentTask)this.paymentEditable=false
         // 服务已提交后，本地清理失败不能再走“提交失败并存草稿”的分支。
         let cleared=true
-        try{removeTaskDraft(`finish:${this.taskId}`)}catch(error){cleared=false}
+        try{this.removeDraftWithMedia()}catch(error){cleared=false}
         this.draftRestored=false;this.draftSavedAt=0;this.draftSource=''
         const channel=this.getOpenerEventChannel&&this.getOpenerEventChannel()
         if(channel&&channel.emit)channel.emit('taskFinished',{taskId:this.taskId})
         uni.showToast({title:cleared?'服务已提交验收':'已提交，草稿清理失败',icon:cleared?'success':'none'})
         setTimeout(()=>this.goBack(),700)
-      }catch(error){if(this.isPaymentTask&&/收款进度.*修改|版本校验/.test(error.message||''))this.paymentError=error.message;const saved=this.saveDraft(false);if(this.isFollowUpTask)await this.loadFollowupPlan();uni.showToast({title:saved===false?'提交失败，草稿未保存，请勿退出':error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
+      }catch(error){if(this.isPaymentTask&&/收款进度.*修改|版本校验/.test(error.message||''))this.paymentError=error.message;const saved=this.isPaymentTask?this.saveDraft(false):await this.saveMediaDraft(false);if(this.isFollowUpTask)await this.loadFollowupPlan();uni.showToast({title:saved===false?'提交失败，草稿未保存，请勿退出':error.message||error.Msg||'提交失败，草稿已保留',icon:'none'})}finally{uni.hideLoading();this.submitting=false}
     },
-    goBack(){uni.navigateBack()}
+    goBack(){if(!this.savingDraft)uni.navigateBack()}
   }
 }
 </script>

@@ -6,6 +6,8 @@ import test from 'node:test'
 
 const require = createRequire(import.meta.url)
 const { parse, compileTemplate } = require('@vue/compiler-sfc')
+const { compile } = require('@dcloudio/uni-mp-compiler')
+const { transformRef } = require('@dcloudio/uni-cli-shared')
 const source = readFileSync(new URL('../src/pages/native/task-feedback.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source)
 const script = descriptor.script.content
@@ -17,6 +19,20 @@ test('完成服务页模板可编译，仍为照片与视频分别传递字段�
   assert.deepEqual(compiled.errors, [])
   assert.match(descriptor.template.content, /taskFileContext\('JieguoTP'\)/)
   assert.match(descriptor.template.content, /taskFileContext\('ShipinSC'\)/)
+})
+
+test('微信小程序编译保留水印上传和草稿保存所需的组件引用', () => {
+  let wxml = ''
+  const { code } = compile(descriptor.template.content, {
+    filename: 'task-feedback.vue',
+    nodeTransforms: [transformRef],
+    miniProgram: {
+      class: { array: false }, directive: 'wx:', event: {}, slot: {}, component: {},
+      emitFile: ({ source }) => { wxml = source }
+    }
+  })
+  assert.ok(wxml)
+  for (const name of ['photoUploader', 'videoUploader']) assert.ok((code + wxml).includes(name))
 })
 
 function fixture(definitions, menu = { Id: 'task-menu' }) {

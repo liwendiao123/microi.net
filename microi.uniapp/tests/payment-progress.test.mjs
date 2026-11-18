@@ -45,7 +45,7 @@ function fixture() {
   const readProgress=()=>run({Id:'task',Action:'Read'}).Data
   function save(values,version=readProgress().Version,id=paymentRequestId(),user=owner){return run({Id:'task',Action:'Save',ExpectedVersion:version,RequestId:id,Values:values},user)}
   function page(draft=null) {
-    const calls={toasts:[],submitted:0,drafts:[],requests:[],modals:[],finishes:[]}
+    const calls={toasts:[],submitted:0,drafts:[],requests:[],modals:[],finishes:[],feedback:[]}
     let local=draft
     const descriptor=parse(pageSource).descriptor
     const script=descriptor.script.content.replace(/^import[^\n]+\n/gm,'').replace('export default','const component =')
@@ -56,13 +56,13 @@ function fixture() {
       readTaskDraft:()=>local,writeTaskDraft:(key,value)=>{local={...value,savedAt:Date.now()};calls.drafts.push(local);return local},removeTaskDraft:()=>{local=null},
       runTaskAction:async(action,task,values)=>{calls.finishes.push(clone(values));if(controls.failFinish)throw new Error('验收提交失败');const result=run({Id:'task',...values},owner,true);if(result.Code!==1)throw new Error(result.Msg);calls.submitted++;db.task.ZhuangtaiZ=11},
       // 按小程序原生约束校验按钮字数，不能用 H5 无条件确认掩盖平台参数错误。
-      uni:{showToast:value=>calls.toasts.push(value),showModal:args=>{
+      uni:{showToast(value){calls.toasts.push(value);calls.feedback.push(value.title)},showModal:args=>{
         calls.modals.push(args)
         if(String(args.confirmText||'确定').length>4){args.fail?.({errMsg:'showModal:fail confirmText length should not be larger than 4'});return}
         if(controls.modalMode==='throw')throw new Error('原生弹窗异常')
         if(controls.modalMode==='fail'){args.fail?.({errMsg:'showModal:fail unavailable'});return}
         if(controls.modalMode!=='pending')args.success({confirm:controls.modalMode!=='cancel'})
-      },showLoading(){},hideLoading(){}},setTimeout(){}
+      },showLoading(){calls.feedback.push('loading')},hideLoading(){calls.feedback.push('hideLoading')}},setTimeout(){}
     })
     const instance={...component.data(),taskId:'task',taskType:'收款'}
     Object.entries(component.methods).forEach(([key,method])=>{instance[key]=method.bind(instance)})
@@ -93,7 +93,9 @@ test('结果汇总超过五条和1500字后仍可保存日期、追加、更正�
   assert.ok(f.db.task.Jieguo.length>1500);assert.equal(f.db.task.Jieguo.split('\n').length,8)
   p.page.form.invoiceDate='2026-11-19';assert.equal(await p.page.savePaymentProgress(),true)
   const original=p.page.paymentEntries[0];await p.page.startPaymentCorrection(original);p.page.paymentFollowupText='财务确认下周付款'
-  assert.equal(await p.page.savePaymentProgress(),true);assert.match(f.db.task.Jieguo,/已由第9条更正/);assert.match(f.db.task.Jieguo,/9\. .*财务确认下周付款/)
+  assert.equal(await p.page.savePaymentProgress(),true)
+  assert.equal(f.db.task.Jieguo.split('\n').length,8)
+  assert.match(f.db.task.Jieguo,/8\. .*财务确认下周付款/)
   await p.page.submit();assert.equal(p.calls.submitted,1)
 })
 
@@ -122,16 +124,59 @@ test('独立跟进保存带时间和人员，同秒同文仍有独立版本，�
   assert.equal(second.Code,1);assert.notEqual(first.Data.Version,second.Data.Version);assert.equal(f.db.logs.length,2)
 })
 
-test('更正保留原文，拒绝跨任务及无内容的更正',()=>{
+test('重复更正更新原收款过程，保留原位置、操作人和审计日志',()=>{
   const f=fixture()
   const first=f.run({Id:'task',Action:'Save',ExpectedVersion:f.readProgress().Version,RequestId:paymentRequestId(),Values:{},Followup:{Text:'周五付款'}})
   assert.equal(first.Code,1)
   const original=first.Data.History[0],before=clone(f.db.logs[0])
   const correct=text=>f.run({Id:'task',Action:'Save',ExpectedVersion:f.readProgress().Version,RequestId:paymentRequestId(),Values:{},Followup:{Text:text,CorrectsId:original.Id}})
   assert.equal(correct('改为下周一付款').Code,1);assert.deepEqual(f.db.logs[0],before)
-  assert.equal(f.readProgress().History[0].Entry.OriginalText,'周五付款')
+  assert.equal(correct('周二付款').Code,1)
+  const history=f.readProgress().History
+  assert.equal(history.length,1)
+  assert.equal(history[0].Id,original.Id)
+  assert.equal(history[0].SavedAt,original.SavedAt)
+  assert.equal(history[0].OperatorName,original.OperatorName)
+  assert.equal(history[0].Entry.Text,'周二付款')
+  assert.equal(f.db.task.Jieguo,`1. [${original.SavedAt}] 周二付款`)
+  assert.equal(f.db.logs.length,3)
   assert.equal(correct(' ').Code,0)
   f.db.logs[0].TaskId='another-task';assert.equal(correct('不应越权').Code,0)
+})
+
+test('临时保存先关闭加载提示，再显示成功或失败结果',async()=>{
+  const f=fixture(),p=f.page()
+  await p.page.loadData()
+  p.page.paymentFollowupText='首次跟进'
+  assert.equal(await p.page.savePaymentProgress(),true)
+  assert.deepEqual(p.calls.feedback.slice(-2),['hideLoading','临时保存成功'])
+  p.page.paymentFollowupText='未同步跟进'
+  f.controls.failTransport=true
+  assert.equal(await p.page.savePaymentProgress(),false)
+  assert.deepEqual(p.calls.feedback.slice(-2),['hideLoading','网络失败'])
+})
+
+test('旧更正链在读取时合并，临时保存重建存量汇总且保留已有审计',()=>{
+  const f=fixture()
+  const times=['2026-11-18 16:38:02','2026-11-18 16:38:36','2026-11-18 16:39:30']
+  f.db.task.Jieguo=`1. [${times[0]}] 原文（已由第2条更正）\n2. [${times[1]}] 更正[${times[0]}]记录：第一次更正（已由第3条更正）\n3. [${times[2]}] 更正[${times[1]}]记录：最终更正`
+  f.db.logs=times.map((time,index)=>({
+    Id:`audit-${index}`,TaskId:'task',ActionKey:'paymentProgressSaved',CreateTime:time,
+    ContextJson:JSON.stringify({
+      SchemaVersion:2,Values:{Jieguo:f.db.task.Jieguo},
+      Followup:{Text:['原文','第一次更正','最终更正'][index],Sequence:index+1,CorrectsId:index?`audit-${index-1}`:''}
+    })
+  }))
+  const before=clone(f.db.logs)
+  const data=f.readProgress()
+  assert.deepEqual(data.History.map(row=>[row.Id,row.Entry.Text]),[['audit-0','最终更正']])
+  const request={Id:'task',Action:'Save',ExpectedVersion:data.Version,RequestId:paymentRequestId(),Values:{},Followup:{Text:'再次更正',CorrectsId:'audit-2'}}
+  const result=f.run(request)
+  assert.equal(result.Code,1)
+  assert.equal(f.db.task.Jieguo,`1. [${times[0]}] 再次更正`)
+  assert.deepEqual(f.db.logs.slice(0,3),before)
+  assert.equal(f.run(request).Code,1)
+  assert.equal(f.db.logs.length,4)
 })
 
 test('分页取回超过五条跟进，日期保存不造跟进，已有文字保留且不编造时间',()=>{
@@ -165,7 +210,12 @@ test('页面可更正、分页和恢复未保存输入，保存失败不清空�
   assert.equal(p.calls.requests.filter(request=>request.Action==='History').length,historyReads)
   p.page.paymentFollowupText=''
   const original=p.page.paymentEntries[6];await p.page.startPaymentCorrection(original);assert.equal(p.page.paymentFollowupText,'跟进0')
-  p.page.paymentFollowupText='更正首次沟通';assert.equal(await p.page.savePaymentProgress(),true);assert.equal(p.page.paymentEntries[0].Entry.OriginalText,'跟进0')
+  p.page.paymentFollowupText='更正首次沟通';assert.equal(await p.page.savePaymentProgress(),true)
+  assert.equal(p.page.paymentEntries.some(item=>item.Id===original.Id),false)
+  await p.page.loadMorePaymentHistory()
+  assert.equal(p.page.paymentEntries.length,7)
+  assert.equal(p.page.paymentEntries[6].Id,original.Id)
+  assert.equal(p.page.paymentEntries[6].Entry.Text,'更正首次沟通')
   p.page.paymentFollowupText='未同步的最新联系';f.controls.failTransport=true
   assert.equal(await p.page.savePaymentProgress(),false);assert.equal(p.page.paymentFollowupText,'未同步的最新联系')
   f.controls.failTransport=false;const recovered=f.page(p.local());await recovered.page.loadData();assert.equal(recovered.page.paymentFollowupText,'未同步的最新联系')

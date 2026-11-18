@@ -26,11 +26,12 @@
       <view class="task-card__line"><text class="line-icon">◷</text><text class="line-label">计划服务</text><text class="line-value">{{ item.planTimeText || '暂未安排' }}</text></view>
       <view class="task-card__line"><text class="line-icon">⌖</text><text class="line-label">服务地址</text><text class="line-value">{{ item.address || '暂无地址' }}</text></view>
       <view class="task-card__line"><text class="line-icon">人</text><text class="line-label">服务人员</text><view v-if="phoneComposition && phoneComposition.service" class="mci-task-contact"><text class="line-value">{{ item.serviceUser || '待领取/指派' }}</text><mci-detail-contact-phone :contact="phoneComposition.service" compact @dial="$emit('phone', $event)" /></view><text v-else class="line-value">{{ item.serviceUser || '待领取/指派' }}</text></view>
-      <view class="task-card__line"><text class="line-icon">▦</text><text class="line-label">设备数量</text><text class="line-value">{{ deviceCountText }}</text></view>
+      <view v-if="showDeviceCount" class="task-card__line"><text class="line-icon">▦</text><text class="line-label">设备数量</text><text class="line-value">{{ deviceCountText }}</text></view>
     </view>
 
     <view class="task-card__bottom">
-      <text class="task-card__tag">{{ item.type }}</text>
+      <text v-if="bottomText !== null" class="task-card__time">{{ bottomText }}</text>
+      <text v-else class="task-card__tag">{{ item.type }}</text>
       <view v-if="actions.length" class="task-card__actions" hover-class="task-card__actions--pressed" @tap.stop="showActionMenu">
         <view class="more-icon" aria-hidden="true"><view></view><view></view><view></view></view><text>更多</text>
       </view>
@@ -53,6 +54,8 @@ export default {
     stateLabel: { type: String, default: '' },
     contactLabel: { type: String, default: '客户联系人' },
     phoneLabel: { type: String, default: '客户电话' },
+    showDeviceCount: { type: Boolean, default: true },
+    bottomText: { type: String, default: null },
     actions: { type: Array, default: () => [] }
   },
   emits: ['open', 'phone', 'action'],
@@ -99,6 +102,7 @@ export default {
 .line-value { overflow: hidden; color: #385660; font-size: 22rpx; text-overflow: ellipsis; white-space: nowrap; }
 .task-card__bottom { min-height: 70rpx; display: flex; align-items: center; justify-content: space-between; padding: 0 20rpx 0 22rpx; border-top: 1px solid #edf2f4; background: #fbfcfd; }
 .task-card__tag { padding: 5rpx 11rpx; border-radius: 5px; color: #765322; background: #fff5e6; font-size: 19rpx; }
+.task-card__time { color: #82969e; font-size: 22rpx; }
 .task-card__phone { display: flex; align-items: center; min-width: 0; gap: 12rpx; }
 .icon-action { flex: none; width: 56rpx; height: 56rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #0d839b; background: #e9f8fa; font-size: 27rpx; }
 .icon-action--pressed { opacity: .65; }

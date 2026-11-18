@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_payment_save
- * Version: v1.0.8
+ * Version: v1.0.9
  * Function:
- * - 收款进度读取、分页历史、独立跟进及更正；临时保存时按完整历史生成按时间编号的结果汇总，兼容旧快照去重，字段与日志同事务，支持权限、幂等及版本校验，不推进任务状态。
+ * - 收款进度读取、分页历史和临时保存；更正覆盖对应跟进的展示与结果汇总，审计留痕与任务字段同事务，兼容历史更正链、旧快照、权限、幂等及版本校验。
  */
 
 var fields = ['ShouhouFY', 'YujiSKSJ', 'KaipiaoSJ', 'ShoukuanDZSJ', 'Jieguo', 'JieguoTP', 'ShipinSC'];
@@ -57,23 +57,54 @@ function readHistory(page, ascending) {
   if (!result || Number(result.Code) !== 1) throw new Error('暂存历史读取失败，请重试。');
   var rows = (result.Data || []).map(function (row) {
     var snapshot = {}; try { snapshot = JSON.parse(text(row.ContextJson)); } catch (error) {}
-    var entry = snapshot.Followup || null;
-    // 旧数据只能作为整段历史说明展示，不能按行拆出不存在的联系时间。
-    if (snapshot.SchemaVersion !== 2 && snapshot.Values && text(snapshot.Values.Jieguo).trim()) entry = { Text: text(snapshot.Values.Jieguo), CorrectsId: '', Legacy: true };
-    return { Id: row.Id, SavedAt: text(row.CreateTime), OperatorName: text(row.OperatorName), Values: snapshot.Values || {}, Entry: entry, OriginalContent: snapshot.OriginalContent || '' };
+    return historyRow({ Id: row.Id, Time: text(row.CreateTime), OperatorName: row.OperatorName, Snapshot: snapshot || {} });
   });
   return { Rows: rows, TotalCount: Number(result.DataCount || 0) };
 }
+function historyRow(record) {
+  var snapshot = record.Snapshot;
+  var entry = snapshot.Followup || null;
+  if (snapshot.SchemaVersion !== 2 && snapshot.Values && text(snapshot.Values.Jieguo).trim()) entry = { Text: text(snapshot.Values.Jieguo), CorrectsId: '', Legacy: true };
+  return { Id: record.Id, SavedAt: record.Time, OperatorName: text(record.OperatorName), Values: snapshot.Values || {}, Entry: entry, OriginalContent: snapshot.OriginalContent || '' };
+}
+function currentHistory(records) {
+  var rows = [], references = {};
+  records.forEach(function (record) {
+    var row = historyRow(record);
+    var target = row.Entry && references['$' + text(row.Entry.CorrectsId)];
+    if (target && target.Entry) {
+      target.Entry = { Text: row.Entry.Text, Corrected: true, Sequence: target.Entry.Sequence };
+      references['$' + row.Id] = target;
+    } else {
+      references['$' + row.Id] = row;
+      rows.push(row);
+    }
+  });
+  return rows.reverse();
+}
 function response(task) {
   var page = action === 'History' ? input.HistoryPage : 1;
-  var history = readHistory(page), oldest = readHistory(1, true);
+  var history, oldest, visibleCount, savedAt;
+  try {
+    var records = completeHistory();
+    var rows = currentHistory(records);
+    history = { Rows: rows.slice((page - 1) * 5, page * 5), TotalCount: records.length };
+    oldest = records.length ? historyRow(records[0]) : null;
+    visibleCount = rows.length;
+    savedAt = records.length ? records[records.length - 1].Time : '';
+  } catch (error) {
+    history = readHistory(page);
+    oldest = readHistory(1, true).Rows[0];
+    visibleCount = history.TotalCount;
+    savedAt = history.Rows.length ? history.Rows[0].SavedAt : '';
+  }
   if (action === 'History' && input.ExpectedVersion && input.ExpectedVersion !== versionOf(task, history.TotalCount)) return fail('收款进度已更新，请刷新后查看历史。', 'Conflict');
   return { Code: 1, Data: { ProtocolVersion: 2, Values: valuesOf(task), Version: versionOf(task, history.TotalCount), CanEdit: Number(task.ZhuangtaiZ) === 2,
-    OriginalContent: oldest.Rows.length ? oldest.Rows[0].OriginalContent : text(task.Jieguo),
-    SavedAt: history.Rows.length ? history.Rows[0].SavedAt : '', History: history.Rows,
-    HistoryPage: page, HistoryHasMore: page * 5 < history.TotalCount }, Msg: '已读取收款进度。' };
+    OriginalContent: oldest ? oldest.OriginalContent : text(task.Jieguo),
+    SavedAt: savedAt, History: history.Rows,
+    HistoryPage: page, HistoryHasMore: page * 5 < visibleCount }, Msg: '已读取收款进度。' };
 }
-// 更正只追加记录，不更新原日志；目标必须属于当前任务且确有可更正的正文。
+// 只追加审计回执；收款过程按原记录位置显示，目标必须属于当前任务。
 function followupOf(value, task, sequence) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(function (key) { return ['Text', 'CorrectsId'].indexOf(key) < 0; }) || typeof value.Text !== 'string') throw new Error('本次跟进格式错误。');
   var body = value.Text.trim(), id = own(value, 'CorrectsId') ? value.CorrectsId : '';
@@ -92,10 +123,10 @@ function followupOf(value, task, sequence) {
 }
 // 结果供任务详情、PC 和验收共同读取，必须由完整日志重建，不能依赖手机只加载的五条记录。
 // 一次有界读取完成聚合；达到边界或日志损坏时明确失败，绝不截断历史再覆盖原汇总。
-function paymentSummary(task, pending, pendingId, savedAt) {
+function completeHistory() {
   var history = V8.FormEngine.GetTableData('Diy_ShouhouFlowLog', {
     _Where: [['TaskId', '=', input.Id], ['ActionKey', '=', 'paymentProgressSaved']],
-    _SelectFields: ['Id', 'CreateTime', 'ContextJson'],
+    _SelectFields: ['Id', 'CreateTime', 'OperatorName', 'ContextJson'],
     _OrderBys: { CreateTime: 'ASC', Id: 'ASC' }, _OrderBy: 'CreateTime', _OrderByType: 'ASC', _PageSize: 1000, _PageIndex: 1
   }, V8.DbTrans);
   if (!history || Number(history.Code) !== 1) throw new Error('完整收款历史读取失败，请重试。');
@@ -105,14 +136,18 @@ function paymentSummary(task, pending, pendingId, savedAt) {
     var snapshot;
     try { snapshot = JSON.parse(text(row.ContextJson)); } catch (error) { throw new Error('存在无法读取的收款历史，原结果未覆盖，请联系管理员。'); }
     if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) throw new Error('收款历史结构无效，原结果未覆盖，请联系管理员。');
-    return { Id: text(row.Id), Time: text(row.CreateTime), Snapshot: snapshot };
+    return { Id: text(row.Id), Time: text(row.CreateTime), OperatorName: row.OperatorName, Snapshot: snapshot };
   });
   records.sort(function (a, b) {
     if (a.Time !== b.Time) return a.Time < b.Time ? -1 : 1;
-    var seqA = a.Snapshot.Followup && a.Snapshot.Followup.Sequence, seqB = b.Snapshot.Followup && b.Snapshot.Followup.Sequence;
-    if (seqA && seqB && seqA !== seqB) return seqA - seqB;
+    var seqA = Number(a.Snapshot.Followup && a.Snapshot.Followup.Sequence) || 0;
+    var seqB = Number(b.Snapshot.Followup && b.Snapshot.Followup.Sequence) || 0;
+    if (seqA !== seqB) return seqA - seqB;
     return a.Id < b.Id ? -1 : a.Id === b.Id ? 0 : 1;
   });
+  return records;
+}
+function paymentSummary(task, records, pending, pendingId, savedAt) {
   var items = [], legacySeen = {}, snapshotsSeen = {}, references = {};
   // 只移除明确的短序号，保留正文开头的日期、小数及金额原文。
   function cleanOrdinal(value) { return text(value).trim().replace(/^\d{1,3}[.、．](?!\d)\s*/, ''); }
@@ -129,10 +164,16 @@ function paymentSummary(task, pending, pendingId, savedAt) {
     });
   }
   function addEntry(entry, id, time) {
-    var index = items.length;
-    items.push({ Text: cleanOrdinal(entry.Text), Time: time, CorrectsId: entry.CorrectsId, OriginalTime: entry.OriginalSavedAt });
-    (references['$' + text(entry.CorrectsId)] || []).forEach(function (originalIndex) { items[originalIndex].CorrectedBy = index + 1; });
-    references['$' + id] = [index];
+    var targets = references['$' + text(entry.CorrectsId)] || [];
+    if (targets.length) {
+      var first = targets[0];
+      items[first].Text = cleanOrdinal(entry.Text);
+      targets.forEach(function (index) { if (index !== first) items[index].Hidden = true; });
+      references['$' + id] = [first];
+    } else {
+      references['$' + id] = [items.length];
+      items.push({ Text: cleanOrdinal(entry.Text), Time: time });
+    }
   }
   var original = records.length ? text(records[0].Snapshot.OriginalContent) : text(task.Jieguo);
   addLegacy(original, '');
@@ -151,10 +192,8 @@ function paymentSummary(task, pending, pendingId, savedAt) {
   // PC 曾直接修改但尚未进入暂存日志的文字也要保留，不把新的权威字段静默覆盖掉。
   if (text(task.Jieguo).trim() && !own(snapshotsSeen, '$' + text(task.Jieguo).trim())) addLegacy(task.Jieguo, '');
   if (pending) addEntry(pending, pendingId, savedAt);
-  var summary = items.map(function (item, index) {
-    return (index + 1) + '. [' + (item.Time || '时间未记录') + '] ' +
-      (item.CorrectsId ? '更正' + (item.OriginalTime ? '[' + item.OriginalTime + ']' : '原') + '记录：' : '') + item.Text +
-      (item.CorrectedBy ? '（已由第' + item.CorrectedBy + '条更正）' : '');
+  var summary = items.filter(function (item) { return !item.Hidden; }).map(function (item, index) {
+    return (index + 1) + '. [' + (item.Time || '时间未记录') + '] ' + item.Text;
   }).join('\n');
   if (summary.length > 200000) throw new Error('收款汇总内容过长，原结果未覆盖，请联系管理员。');
   return summary;
@@ -244,7 +283,7 @@ if (Number(receipt.Code) === 1) {
 if (!input.ExpectedVersion || input.ExpectedVersion !== currentVersion) return fail('收款进度已被修改，请刷新后重新保存。', 'Conflict');
 var savedAt = DateNow('yyyy-MM-dd HH:mm:ss');
 if (entryMode) {
-  try { values.Jieguo = paymentSummary(task, followup, receiptId, savedAt); } catch (error) { return fail(error.message); }
+  try { values.Jieguo = paymentSummary(task, completeHistory(), followup, receiptId, savedAt); } catch (error) { return fail(error.message); }
 }
 if (!followup && JSON.stringify(values) === JSON.stringify(valuesOf(task))) return response(task);
 // 每条新快照携带同一份存量说明，确保同秒排序或分页也不会丢失升级前的正文。
@@ -257,7 +296,7 @@ var updated = readTask();
 if (!updated || Number(updated.Code) !== 1) return fail('保存后读取失败。');
 // 内容快照和任务更新共用事务；日志失败则本次保存整体回滚。
 var log = V8.FormEngine.AddFormData('Diy_ShouhouFlowLog', {
-  Id: receiptId, CreateTime: savedAt, TaskId: task.Id, TaskNo: task.ShouhouFWBH || '', ActionKey: 'paymentProgressSaved', ActionName: '临时保存收款进度',
+  Id: receiptId, CreateTime: savedAt, TaskId: task.Id, TaskNo: task.ShouhouFWBH || '', ActionKey: 'paymentProgressSaved', ActionName: followup && followup.CorrectsId ? '更正收款跟进' : '临时保存收款进度',
   FromState: task.Zhuangtai || '待服务', ToState: task.Zhuangtai || '待服务', OperatorName: user.Name || user.Account || '', TenantName: task.TenantName || '',
   ContextJson: JSON.stringify({ SchemaVersion: entryMode ? 2 : 1, OriginalContent: originalContent, Followup: followup, RequestId: input.RequestId, RequestHash: requestHash, OperatorId: text(user.Id), VersionBefore: currentVersion, VersionAfter: versionOf(updated.Data, historyCount + 1), Values: values })
 }, V8.DbTrans);

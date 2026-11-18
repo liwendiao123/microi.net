@@ -90,6 +90,7 @@
           <mci-task-card
             :item="taskCardItem(item)" :index="index"
             contact-label="安装联系人" phone-label="安装联系人电话"
+            :show-device-count="false" :bottom-text="formatTime(item.CreateTime) || '未填写'"
             :phone-composition="taskPhoneComposition(item)"
             :actions="taskRowActions(item)" :state-class="taskStateClass(item.state)"
             :state-label="taskStateLabel(item.state)"

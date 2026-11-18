@@ -1441,14 +1441,17 @@ function buildMockResponse(request) {
     if(body.Action==='Save') {
       if(body.ExpectedVersion!==`payment-${fixture.revision}`)return {Code:0,Msg:'收款进度已被修改，请刷新',Data:{Reason:'Conflict'}};
       const entry=body.Followup?.Text?.trim()?{...body.Followup,Sequence:fixture.revision+1}:null;
-      if(entry?.CorrectsId){const original=fixture.history.find(row=>row.Id===entry.CorrectsId);if(!original?.Entry)return{Code:0,Msg:'原记录不存在'};entry.OriginalText=original.Entry.Text;entry.OriginalSavedAt=original.SavedAt;}
+      const original=entry?.CorrectsId?fixture.history.find(row=>row.Id===entry.CorrectsId):null;
+      if(entry?.CorrectsId&&!original?.Entry)return{Code:0,Msg:'原记录不存在'};
       const savedAt=`2026-11-18 09:${String(fixture.revision+1).padStart(2,'0')}:00`;
-      const summaryEntries=fixture.history.slice().reverse().filter(row=>row.Entry).map(row=>({time:row.SavedAt,text:row.Entry.Text}));
-      if(entry)summaryEntries.push({time:savedAt,text:entry.Text});
+      const summaryEntries=fixture.history.slice().reverse().filter(row=>row.Entry)
+        .map(row=>({time:row.SavedAt,text:row===original?entry.Text:row.Entry.Text}));
+      if(entry&&!original)summaryEntries.push({time:savedAt,text:entry.Text});
       const next={...fixture.values,...body.Values,Jieguo:summaryEntries.map((row,index)=>`${index+1}. [${row.time}] ${row.text}`).join('\n')};
       if(entry||JSON.stringify(next)!==JSON.stringify(fixture.values)){
         fixture.values=next;fixture.revision++;
-        fixture.history.unshift({Id:`save-${fixture.revision}`,SavedAt:`2026-11-18 09:${String(fixture.revision).padStart(2,'0')}:00`,OperatorName:'服务工程师',Values:{...fixture.values},Entry:entry});
+        if(original)original.Entry={Text:entry.Text,Sequence:original.Entry.Sequence,Corrected:true};
+        else fixture.history.unshift({Id:`save-${fixture.revision}`,SavedAt:savedAt,OperatorName:'服务工程师',Values:{...fixture.values},Entry:entry});
       }
     }
     const page=body.Action==='History'?body.HistoryPage:1;
@@ -2898,13 +2901,17 @@ async function testPaymentTaskDraft(cdp, viewport) {
   await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-timeline-meta .payment-process-action').click()`});
   await waitForExpression(cdp, `(${input})?.value === ${JSON.stringify(second)}`);
   const correction=`客户更正为下周一付款 ${viewport.name}`;
+  const beforeCorrection=paymentProgressFixture.history.find(row=>row.Entry?.Text===second);
+  const historyCountBeforeCorrection=paymentProgressFixture.history.length;
   await cdp.send('Runtime.evaluate',{expression:`(()=>{const input=${input};input.value=${JSON.stringify(correction)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.feedback-page .bottom-button--save').click();})()`});
-  await waitForExpression(cdp, `document.querySelector('.payment-timeline-original')?.innerText.includes(${JSON.stringify(second)}) && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(correction)}) && (${input})?.value === ''`);
+  await waitForExpression(cdp, `document.querySelector('.payment-timeline-item')?.innerText.includes('已更正') && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(correction)}) && !document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(second)}) && (${input})?.value === ''`);
+  if(paymentProgressFixture.history.length!==historyCountBeforeCorrection||beforeCorrection?.Entry.Text!==correction||
+    paymentProgressFixture.values.Jieguo.includes(second))fail('更正应更新原跟进，且结果汇总仅显示更正后的内容');
   await cdp.send('Runtime.evaluate', { expression: `Object.keys(localStorage).filter(key=>key.startsWith('microi_uniapp_cache_v3:page:task-draft:')).forEach(key=>localStorage.removeItem(key))` });
   await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
   await cdp.send('Page.reload');
   await waitForSelector(cdp, '.feedback-page .amount-row');
-  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(second)}) && (${input})?.value === ''`);
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(correction)}) && (${input})?.value === ''`);
   if((await cdp.send('Runtime.evaluate',{expression:`Boolean(document.querySelector('.payment-progress-note,.payment-progress-discard'))`,returnByValue:true})).result.value)fail('顶部保存及放弃栏仍存在');
   await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-order__heading').click()`});
   await waitForSelector(cdp,'.payment-order__detail');
@@ -2946,7 +2953,7 @@ async function testPaymentTaskDraft(cdp, viewport) {
   await cdp.send('Page.navigate',{url:navigationBase+'#/pages/task/detail?id=task-payment'});
   await waitForSelector(cdp,'.detail-page .metadata-section__heading');
   await cdp.send('Runtime.evaluate',{expression:`[...document.querySelectorAll('.metadata-section__heading')].find(node=>node.innerText.includes('处理结果'))?.click()`});
-  await waitForExpression(cdp,`[...document.querySelectorAll('.metadata-field')].some(node=>node.innerText.includes('结果')&&node.innerText.includes(${JSON.stringify(text)})&&node.innerText.includes(${JSON.stringify(second)})&&node.innerText.includes(${JSON.stringify(correction)}))`);
+  await waitForExpression(cdp,`[...document.querySelectorAll('.metadata-field')].some(node=>node.innerText.includes('结果')&&node.innerText.includes(${JSON.stringify(text)})&&node.innerText.includes(${JSON.stringify(correction)})&&!node.innerText.includes(${JSON.stringify(second)}))`);
   await waitForExpression(cdp,`!document.body.innerText.includes('本机暂存失败')`);
   await evaluate(`[...document.querySelectorAll('.metadata-field')].find(node=>node.innerText.includes(${JSON.stringify(correction)}))?.scrollIntoView({block:'center'})`);
   const summaryScreenshot=await screenshot('summary');

@@ -59,7 +59,7 @@ const TASK_MAP_SELECT_FIELDS = [
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
 const TASK_CARD_SELECT_FIELDS = [...TASK_MAP_SELECT_FIELDS,
-  'AnzhuangLXR', 'AnzhuangLXRDH',
+  'AnzhuangLXR', 'AnzhuangLXRDH', 'CreateTime',
   'ZhuangtaiZ', 'ShebeiSL', 'JiedanSJ', 'ShangmenSJ', 'FinishTime', 'Neirong',
   'HouxuFZR', 'HouxuFZRID', 'TenantId', 'Pingjia', 'ZhuipingNR'
 ]
