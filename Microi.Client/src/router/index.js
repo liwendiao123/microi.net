@@ -44,6 +44,13 @@ export const constantRoutes = [
         meta: { title: "单点登录授权", anonymous: true, keepAlive: false }
     },
     {
+        path: "/enterprise-switch",
+        name: "enterprise_switch",
+        component: () => import("@/views/login/enterprise-switch.vue"),
+        hidden: true,
+        meta: { title: "切换业务系统", anonymous: true, keepAlive: false }
+    },
+    {
         path: "/mci-redis-manager",
         component: Layout,
         hidden: true,

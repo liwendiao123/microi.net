@@ -1,14 +1,20 @@
 <template>
-    <div v-if="kind" class="enterprise-directory-entry" data-mci-ui-root="enterprise-directory">
-        <el-button size="small" plain :aria-label="kind === 'Tenant' ? '统一目录纳管' : '企业统一管理'" :title="kind === 'Tenant' ? '统一目录纳管' : '企业统一管理'" @click="open">
-            <el-icon><Connection /></el-icon><span>{{ kind === 'Tenant' ? '统一目录纳管' : '企业统一管理' }}</span>
-        </el-button>
-        <el-dialog v-model="visible" :title="`${kindTitles[kind]} · 企业统一管理`" width="94%"
-            :fullscreen="phone" append-to-body destroy-on-close class="enterprise-directory-dialog">
-            <section class="enterprise-directory-workspace" v-mci-loading:form="busy">
+    <div v-if="kind" data-mci-ui-root="enterprise-directory">
+        <el-dialog v-model="visible" title="企业统一管理" width="min(1180px, 94vw)" :fullscreen="phone"
+            :draggable="!phone" align-center append-to-body destroy-on-close class="mci-directory-dialog"
+            modal-class="mci-directory-overlay">
+            <template #header="{ titleId }">
+                <div class="mci-directory-title">
+                    <span class="mci-directory-mark"><el-icon><Connection /></el-icon></span>
+                    <div><h2 :id="titleId">企业统一管理</h2>
+                        <p>{{ kindTitles[kind] }}<template v-if="bootstrap?.Actor?.IsMaster"> · {{ managedSystems.length }} 套已纳管系统</template></p>
+                    </div>
+                </div>
+            </template>
+            <section class="enterprise-directory-workspace" :aria-busy="initializing || sectionLoading">
                 <el-skeleton v-if="initializing" :rows="6" animated />
                 <el-result v-else-if="!bootstrap" icon="error" title="目录加载未完成" :sub-title="error || '请检查服务连接后重试。'">
-                    <template #extra><el-button type="primary" @click="open">重新加载</el-button></template>
+                    <template #extra><el-button type="primary" @click="open()">重新加载</el-button></template>
                 </el-result>
                 <el-result v-else-if="!bootstrap?.Actor?.IsMaster" icon="info" title="当前为子系统"
                     sub-title="受管人员、组织和岗位由主租户维护。本系统原有业务数据和访问权限继续按本系统规则执行。" />
@@ -17,31 +23,38 @@
                 <template v-else-if="bootstrap">
                     <el-alert v-if="!bootstrap.Actor.Installed" type="warning" :closable="false" show-icon
                         title="企业目录资源尚未安装，请先更新系统账号与 SaaS 引擎责任应用。" />
-                    <template v-else>
-                        <div class="enterprise-directory-toolbar">
-                            <el-radio-group v-model="section" @change="loadSection">
-                                <el-radio-button label="directory">统一目录</el-radio-button>
-                                <el-radio-button label="adoption">系统纳管</el-radio-button>
-                                <el-radio-button label="members">系统成员</el-radio-button>
-                                <el-radio-button label="jobs">岗位授权</el-radio-button>
-                                <el-radio-button label="changes">同步与恢复</el-radio-button>
-                            </el-radio-group>
-                            <el-button :disabled="busy" @click="refresh"><el-icon><Refresh /></el-icon>刷新</el-button>
-                        </div>
+                    <div v-else class="mci-directory-layout">
+                        <nav class="mci-directory-nav" aria-label="企业统一管理">
+                            <button v-for="item in sections" :key="item.key" type="button"
+                                :aria-current="section === item.key ? 'page' : undefined"
+                                @click="switchSection(item.key)">
+                                <el-icon><component :is="item.icon" /></el-icon>{{ item.label }}
+                            </button>
+                        </nav>
+                        <main class="mci-directory-content">
+                        <header class="mci-directory-section-head">
+                            <h3>{{ sections.find(item => item.key === section)?.label }}</h3>
+                            <el-button size="small" :disabled="busy || sectionLoading" @click="refresh"><el-icon><Refresh /></el-icon>刷新</el-button>
+                        </header>
                         <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="enterprise-directory-message" />
                         <div v-if="section !== 'adoption'" class="enterprise-directory-filters">
-                            <el-form inline>
+                            <el-form inline size="small" @submit.prevent>
                                 <el-form-item label="所属系统">
-                                    <el-select v-model="target" aria-label="所属系统" filterable @change="loadSection">
+                                    <el-select v-model="target" aria-label="所属系统" filterable @change="reloadScope">
                                         <el-option v-if="section === 'directory' && selectedKind !== 'Role'" :value="owner" label="企业统一目录" />
                                         <el-option v-for="system in managedSystems" :key="system.OsClient"
-                                            :label="system.OsClient" :value="system.OsClient" />
+                                            :label="systemLabel(system.OsClient)" :value="system.OsClient" />
                                     </el-select>
                                 </el-form-item>
                                 <el-form-item v-if="section === 'directory'" label="目录类型">
                                     <el-select v-model="selectedKind" aria-label="目录类型" @change="kindChanged">
                                         <el-option v-for="(title, objectKind) in objectTitles" :key="objectKind" :value="objectKind" :label="title" />
                                     </el-select>
+                                </el-form-item>
+                                <el-form-item v-if="section === 'directory'">
+                                    <el-input v-model="directorySearch" clearable maxlength="100" placeholder="搜索当前目录"
+                                        aria-label="搜索当前目录" @keyup.enter="applyDirectorySearch" @clear="applyDirectorySearch" />
+                                    <el-button @click="applyDirectorySearch">搜索</el-button>
                                 </el-form-item>
                             </el-form>
                             <el-button v-if="section === 'changes' && target" type="primary" :disabled="busy"
@@ -50,12 +63,13 @@
                                 <el-icon><VideoPlay /></el-icon>恢复自动同步
                             </el-button>
                         </div>
-                        <template v-if="section === 'directory'">
+                        <el-skeleton v-if="sectionLoading && section !== 'adoption'" :rows="7" animated class="mci-directory-skeleton" />
+                        <template v-else-if="section === 'directory'">
                             <div class="enterprise-directory-footer">
                                 <span>{{ !target ? '请选择已经纳管的系统。主租户角色继续在原角色菜单维护。' : target === owner ? '统一维护企业资料，按系统成员关系分发。' : '正在管理所选系统的目录与权限。' }}</span>
                                 <el-button v-if="target === owner || selectedKind === 'Role'" type="primary" :disabled="!target" @click="createSource">新增{{ objectTitles[selectedKind] }}</el-button>
                             </div>
-                            <el-table :data="rows" row-key="Id" height="440" empty-text="当前范围暂无目录记录">
+                            <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前范围暂无目录记录">
                                 <el-table-column prop="Name" label="名称" min-width="170">
                                     <template #default="{ row }">
                                         <strong>{{ row.Name || row.JobName || row.Account }}</strong>
@@ -89,9 +103,13 @@
                         <template v-else-if="section === 'adoption'">
                             <el-alert type="info" :closable="false" show-icon
                                 title="只接入明确选择的系统。预检与身份核对完成前，不修改子系统人员、组织或权限。" />
-                            <el-table :data="systems" row-key="OsClient" height="390" @selection-change="selection = $event">
+                            <div class="mci-directory-adoption-filters">
+                                <el-input v-model="adoptionSearch" clearable placeholder="搜索系统" aria-label="搜索系统" />
+                                <el-checkbox v-model="managedOnly">只看已纳管</el-checkbox>
+                            </div>
+                            <el-table :data="filteredSystems" row-key="OsClient" :max-height="tableMaxHeight" size="small" @selection-change="selection = $event">
                                 <el-table-column type="selection" width="46" :selectable="system => !['Managed', 'Detaching'].includes(policy(system.OsClient)?.Mode)" />
-                                <el-table-column prop="OsClient" label="系统" min-width="170" />
+                                <el-table-column label="系统" min-width="170"><template #default="{ row }">{{ systemLabel(row.OsClient) }}</template></el-table-column>
                                 <el-table-column label="管理方式" width="150">
                                     <template #default="{ row }"><el-tag :type="policy(row.OsClient)?.Mode === 'Managed' ? 'success' : 'info'">{{ modeLabels[policy(row.OsClient)?.Mode || 'Independent'] }}</el-tag></template>
                                 </el-table-column>
@@ -113,8 +131,9 @@
                             </div>
                         </template>
                         <template v-else-if="section === 'members'">
-                            <div class="enterprise-directory-footer"><span>从企业人员中添加成员，不重复录入人员资料。</span><el-button type="primary" :disabled="!target" @click="addMember">添加企业成员</el-button></div>
-                            <el-table :data="rows" row-key="Id" height="440" empty-text="请选择已经纳管的系统">
+                            <div class="enterprise-directory-footer"><span>从统一目录选人，可同时授权多套系统。</span>
+                                <el-button type="primary" :disabled="!managedSystems.length || busy" @click="addMember"><el-icon><Plus /></el-icon>添加企业成员</el-button></div>
+                            <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前系统暂无企业成员">
                                 <el-table-column label="企业人员" min-width="170">
                                     <template #default="{ row }">{{ personName(row.SourceUserId) }}</template>
                                 </el-table-column>
@@ -132,14 +151,14 @@
                                 <span>岗位授权与明确授予的角色分别保留，调岗时自动回收由岗位产生的授权。</span>
                                 <el-button type="primary" :disabled="!target" @click="editJobGrant()">配置岗位授权</el-button>
                             </div>
-                            <el-table :data="rows" row-key="Id" height="390" empty-text="尚未配置岗位授权">
+                            <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="尚未配置岗位授权">
                                 <el-table-column label="岗位" min-width="170"><template #default="{ row }">{{ jobName(row.SourceJobId) }}</template></el-table-column>
                                 <el-table-column label="启用" width="100"><template #default="{ row }">{{ Number(row.Enabled) === 1 ? '是' : '否' }}</template></el-table-column>
                                 <el-table-column label="操作" width="140"><template #default="{ row }"><el-button link type="primary" @click="editJobGrant(row)">修改授权</el-button></template></el-table-column>
                             </el-table>
                         </template>
                         <template v-else-if="section === 'changes'">
-                            <el-table :data="rows" row-key="Id" height="440" empty-text="暂无同步任务">
+                            <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="暂无同步任务">
                                 <el-table-column prop="TargetOsClient" label="系统" width="130" />
                                 <el-table-column label="目录" width="110"><template #default="{ row }">{{ objectTitles[row.Kind] || row.Kind }}</template></el-table-column>
                                 <el-table-column label="状态" width="120"><template #default="{ row }"><el-tag :type="row.Status === 'Succeeded' ? 'success' : ['Failed','Conflict'].includes(row.Status) ? 'danger' : 'warning'">{{ changeLabels[row.Status] || row.Status }}</el-tag></template></el-table-column>
@@ -148,11 +167,12 @@
                                 <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="['Failed','Conflict'].includes(row.Status)" link type="primary" @click="resolveConflict(row)">核对后重试</el-button></template></el-table-column>
                             </el-table>
                         </template>
-                    </template>
+                        </main>
+                    </div>
                 </template>
             </section>
         </el-dialog>
-        <el-dialog v-model="reviewVisible" title="核对存量身份与组织" width="92%" append-to-body destroy-on-close>
+        <el-dialog v-model="reviewVisible" title="核对存量身份与组织" width="92%" :fullscreen="phone" align-center :draggable="!phone" append-to-body destroy-on-close>
             <el-alert type="warning" :closable="false" show-icon title="同名只作为候选提示。请核实每条对应关系，或明确导入、保留本地；受保护管理员保持本地。" />
             <el-table :data="resolutionRows" height="430" row-key="TargetId">
                 <el-table-column label="类型" width="95"><template #default="{ row }">{{ objectTitles[row.Kind] }}</template></el-table-column>
@@ -182,8 +202,17 @@
                 <el-button type="primary" :loading="busy" @click="prepare">保存核对并准备接入</el-button>
             </template>
         </el-dialog>
-        <el-dialog v-model="editVisible" :title="editTitle" :width="selectedKind === 'Role' && editType === 'source' ? '90%' : '640px'" :fullscreen="phone" append-to-body destroy-on-close @closed="password = ''">
-            <el-form label-position="top" :model="form">
+        <el-dialog v-model="editVisible" :title="editTitle" :width="selectedKind === 'Role' && editType === 'source' ? '90%' : 'min(660px, 94vw)'"
+            :fullscreen="phone" :draggable="!phone" align-center append-to-body destroy-on-close class="mci-directory-editor"
+            modal-class="mci-directory-overlay" :close-on-click-modal="!busy" :close-on-press-escape="!busy" :show-close="!busy" @closed="password = ''">
+            <template #header="{ titleId }">
+                <div class="mci-directory-title">
+                    <span class="mci-directory-mark"><el-icon><User /></el-icon></span>
+                    <h2 :id="titleId">{{ editTitle }}</h2>
+                </div>
+            </template>
+            <el-form label-position="top" :model="form" size="small" class="mci-directory-editor-form"
+                :disabled="busy || (editType === 'new-member' && assignmentFinished)">
                 <template v-if="editType === 'source'">
                     <el-form-item label="名称"><el-input v-model="form.Name" /></el-form-item>
                     <el-form-item v-if="selectedKind === 'User' && !editing?.Id" label="企业账号"><el-input v-model="form.Account" autocomplete="off" /></el-form-item>
@@ -239,10 +268,48 @@
                     <el-alert type="info" :closable="false" title="使用现有系统帐号的可信改密接口。密码仅本次提交，不写入同步任务或日志。" />
                     <el-form-item :label="editType === 'independent' ? '退出后使用的新密码' : '统一登录新密码'"><el-input v-model="password" type="password" autocomplete="new-password" show-password /></el-form-item>
                 </template>
-                <template v-else-if="editType === 'member' || editType === 'grant' || editType === 'new-member'">
-                    <el-form-item v-if="editType === 'new-member'" label="企业人员">
-                        <el-select v-model="form.SourceUserId" filterable><el-option v-for="item in roots.User.filter(value => !protectedRecord(value))" :key="item.Id" :value="item.Id" :label="`${item.Name || item.Account} · ${item.Account}`" /></el-select>
-                    </el-form-item>
+                <template v-else-if="editType === 'new-member'">
+                    <el-alert v-if="assignmentError" :title="assignmentError" type="error" :closable="false" show-icon />
+                    <div class="mci-directory-assignment">
+                        <el-form-item label="企业人员">
+                            <el-select v-model="form.SourceUserIds" filterable multiple collapse-tags collapse-tags-tooltip
+                                :loading="Boolean(rootRequests.User)" placeholder="选择人员" aria-label="企业人员">
+                                <el-option v-for="item in assignablePeople" :key="item.Id" :value="item.Id" :label="`${item.Name || item.Account} · ${item.Account}`" />
+                            </el-select>
+                        </el-form-item>
+                        <section class="mci-directory-targets" aria-label="选择所属系统">
+                            <div class="mci-directory-targets-head">
+                                <strong>所属系统</strong>
+                                <el-checkbox :model-value="allTargetsSelected" :indeterminate="partlySelectedTargets"
+                                    :disabled="!managedSystems.length" @change="selectAllTargets">选择所有系统</el-checkbox>
+                            </div>
+                            <el-checkbox-group v-model="form.Targets" @change="loadAssignmentRoles">
+                                <div v-for="system in managedSystems" :key="system.OsClient" class="mci-directory-target"
+                                    :class="{ 'is-selected': form.Targets.includes(system.OsClient) }">
+                                    <el-checkbox :value="system.OsClient">{{ systemLabel(system.OsClient) }}</el-checkbox>
+                                    <el-select v-if="form.Targets.includes(system.OsClient)" v-model="form.RolesBySystem[system.OsClient]"
+                                        multiple filterable collapse-tags collapse-tags-tooltip
+                                        :disabled="Boolean(assignmentRoleErrors[system.OsClient])" :loading="Boolean(assignmentRoleRequests[system.OsClient])"
+                                        :aria-label="`${systemLabel(system.OsClient)}角色`" placeholder="选择角色，或沿用岗位授权">
+                                        <el-option v-for="role in assignmentRoles[system.OsClient] || []" :key="role.Id" :value="role.Id" :label="role.Name" />
+                                    </el-select>
+                                    <el-button v-if="form.Targets.includes(system.OsClient) && assignmentRoleErrors[system.OsClient]" link type="danger"
+                                        @click="loadAssignmentRoles">角色加载失败 · 重试</el-button>
+                                </div>
+                            </el-checkbox-group>
+                            <p v-if="!managedSystems.length" class="enterprise-directory-secondary">请先在“系统纳管”接入目标系统。</p>
+                        </section>
+                        <div v-if="assignmentResults.length" class="mci-directory-assignment-results" aria-live="polite">
+                            <strong>{{ assignmentSummary }}</strong>
+                            <template v-for="result in assignmentResults" :key="`${result.target}:${result.sourceUserId}`">
+                                <p v-if="['failed', 'unknown', 'disabled'].includes(result.status)">
+                                    {{ systemLabel(result.target) }} · {{ personName(result.sourceUserId) }}：{{ result.message || '已有停用成员，请在系统成员中核对。' }}
+                                </p>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+                <template v-else-if="editType === 'member' || editType === 'grant'">
                     <el-form-item v-if="editType === 'grant'" label="企业岗位">
                         <el-select v-model="form.SourceJobId" filterable><el-option v-for="item in roots.Job" :key="item.Id" :value="item.Id" :label="item.JobName" /></el-select>
                     </el-form-item>
@@ -255,40 +322,64 @@
                     <el-form-item v-if="editType === 'member'" label="有效期"><el-date-picker v-model="form.ExpiresTime" type="datetime" clearable placeholder="留空为长期有效" /></el-form-item>
                 </template>
             </el-form>
-            <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="busy" @click="saveEdit">保存</el-button></template>
+            <template #footer>
+                <div class="mci-directory-editor-footer">
+                    <span v-if="editType === 'new-member'" aria-live="polite">已选 {{ form.SourceUserIds.length }} 人 · {{ form.Targets.length }} 套系统</span>
+                    <el-button :disabled="busy" @click="editVisible = false">{{ assignmentResults.length && editType === 'new-member' ? '关闭' : '取消' }}</el-button>
+                    <el-button v-if="editType !== 'new-member' || !assignmentFinished" type="primary" :loading="busy"
+                        :disabled="editType === 'new-member' && !canSubmitAssignment" @click="saveEdit">
+                        {{ editType === 'new-member' ? '添加成员' : '保存' }}
+                    </el-button>
+                </div>
+            </template>
         </el-dialog>
     </div>
 </template>
 
 <script>
-import { computed } from 'vue';
-import { Connection, Refresh, VideoPlay } from '@element-plus/icons-vue';
+import { computed, markRaw } from 'vue';
+import { Connection, Refresh, VideoPlay, Plus, User, OfficeBuilding, Postcard, Switch, Files } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
 import { useDiyStore } from '@/pinia';
 import { directoryKind, directoryHash, directoryIds, directoryResolutionRows,
-    validateDirectoryResolutions, directoryModeLabels, directoryRoleTree, directoryMenuGrants } from '@/utils/enterprise-directory.js';
+    validateDirectoryResolutions, directoryModeLabels, directoryRoleTree, directoryMenuGrants,
+    directoryIsProtected, directoryAssignments, directoryConcurrent, directoryAddMembers } from '@/utils/enterprise-directory.js';
 import SysroleMenuPermissionRow from './sysrole-menu-permission-row.vue';
 import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../utils/sysrole-menu-permission.js';
 
 export default {
     name: 'EnterpriseDirectoryPanel',
-    components: { Connection, Refresh, VideoPlay, SysroleMenuPermissionRow },
-    props: { tableName: { type: String, default: '' } },
+    components: { Connection, Refresh, VideoPlay, Plus, User, SysroleMenuPermissionRow },
+    props: {
+        tableName: { type: String, default: '' },
+        openRequest: { type: Object, default: null }
+    },
     setup() {
         const store = useDiyStore();
         return { phone: computed(() => store.IsPhoneView) };
     },
     data() {
         return {
-            visible: false, initializing: false, busy: false, error: '', bootstrap: null,
+            visible: false, initializing: false, busy: false, sectionLoading: false, error: '', bootstrap: null,
             section: 'directory', target: '', selectedKind: 'User', page: 1, rows: [], plans: [], selection: [],
+            directorySearch: '', appliedDirectorySearch: '', adoptionSearch: '', managedOnly: false,
             roots: { User: [], Department: [], Job: [] }, roleCatalog: { Roles: [], Menus: [], Limits: [] },
+            rootRequests: {}, loadedRoots: {}, openGeneration: 0,
+            assignmentRoles: {}, assignmentRoleRequests: {}, assignmentRoleErrors: {},
+            assignmentPeople: [], assignmentError: '', assignmentResults: [], assignmentRequestIds: new Map(),
             currentPlan: null, resolutionRows: [], reviewVisible: false, editVisible: false, editTitle: '',
             editType: '', editing: null, form: {}, password: '', generation: 0, formRequestId: '',
             roleTab: 'menu', roleTree: [], roleParents: {}, roleTables: [], rolePermissionHash: '',
             roleMcp: { Enabled: false, Scope: 'Role', CanWrite: false, CanDelete: false },
             permissionLabels: { Read: '查看', Add: '新增', Edit: '修改', Del: '删除', Export: '导出', Import: '导入' },
             modeLabels: directoryModeLabels,
+            sections: [
+                { key: 'directory', label: '统一目录', icon: markRaw(Files) },
+                { key: 'adoption', label: '系统纳管', icon: markRaw(OfficeBuilding) },
+                { key: 'members', label: '系统成员', icon: markRaw(User) },
+                { key: 'jobs', label: '岗位授权', icon: markRaw(Postcard) },
+                { key: 'changes', label: '同步与恢复', icon: markRaw(Switch) }
+            ],
             kindTitles: { User: '系统帐号', Department: '组织机构', Job: '岗位管理', Role: '角色管理', Tenant: 'SaaS 引擎' },
             objectTitles: { User: '人员', Department: '组织', Job: '岗位', Role: '角色' },
             changeLabels: { Pending: '待同步', Running: '同步中', Succeeded: '已完成', Failed: '待恢复', Conflict: '待核对', Superseded: '已被新版本替代' }
@@ -299,12 +390,52 @@ export default {
         owner() { return this.bootstrap?.Actor?.Owner || ''; },
         systems() { return this.bootstrap?.Tenants || []; },
         managedSystems() { return this.systems.filter(system => this.policy(system.OsClient)?.Mode === 'Managed'); },
+        filteredSystems() {
+            const keyword = this.adoptionSearch.trim().toLowerCase();
+            return this.systems.filter(system => (!this.managedOnly || this.policy(system.OsClient)?.Mode === 'Managed')
+                && (!keyword || this.systemLabel(system.OsClient).toLowerCase().includes(keyword)));
+        },
+        tableMaxHeight() { return this.phone ? '56dvh' : 'min(57dvh, 540px)'; },
+        peopleById() { return new Map([...this.assignmentPeople, ...this.roots.User].map(person => [person.Id, person])); },
+        jobsById() { return new Map(this.roots.Job.map(job => [job.Id, job])); },
+        assignablePeople() {
+            return [...this.peopleById.values()].filter(person => person.Id && !directoryIsProtected(person) && Number(person.State ?? 1) === 1);
+        },
+        allTargetsSelected() { return this.managedSystems.length > 0 && this.form.Targets?.length === this.managedSystems.length; },
+        partlySelectedTargets() { return Boolean(this.form.Targets?.length) && !this.allTargetsSelected; },
+        canSubmitAssignment() {
+            return Boolean(this.form.SourceUserIds?.length && this.form.Targets?.length
+                && this.form.Targets.every(target => this.assignmentRoles[target] && !this.assignmentRoleErrors[target]));
+        },
+        assignmentSummary() {
+            const count = status => this.assignmentResults.filter(result => result.status === status).length;
+            return `新添加 ${count('added')} 条 · 已有 ${count('existing')} 条 · 待处理 ${count('failed') + count('unknown') + count('disabled')} 条`;
+        },
+        assignmentFinished() {
+            return this.assignmentResults.length > 0 && this.assignmentResults.every(result => ['added', 'existing'].includes(result.status));
+        },
         roleTableOptions() { return (this.roleCatalog.Tables || []).filter(table => table.CanRead !== false).map(table =>
             ({ value: table.Id, label: `${table.Description || table.Name} · ${table.Name}` })); }
     },
-    beforeUnmount() { this.generation++; this.password = ''; },
+    beforeUnmount() { this.generation++; this.openGeneration++; this.password = ''; },
+    deactivated() {
+        this.visible = false;
+        this.editVisible = false;
+        this.reviewVisible = false;
+    },
     watch: {
-        visible(value) { if (!value) { this.generation++; this.password = ''; } },
+        openRequest: {
+            immediate: true,
+            handler(request) { if (request) this.open(request.rows); }
+        },
+        visible(value) {
+            if (!value) {
+                this.generation++;
+                this.openGeneration++;
+                this.initializing = false;
+                this.password = '';
+            }
+        },
         editVisible(value) { if (!value) { this.formRequestId = ''; this.password = ''; } }
     },
     methods: {
@@ -327,52 +458,138 @@ export default {
             catch (error) { this.error = error.message || '操作未完成，请刷新核对。'; this.DiyCommon.Tips(this.error, false); }
             finally { this.busy = false; }
         },
-        async open() {
+        async open(selectedRows = []) {
+            if (this.busy || this.initializing || this.editVisible) return;
+            const generation = ++this.openGeneration;
+            this.generation++;
             this.visible = true;
             this.initializing = true;
+            this.error = '';
             this.bootstrap = null;
-            await this.guarded(async () => {
-                this.bootstrap = await this.call('Bootstrap');
+            this.rows = [];
+            this.plans = [];
+            this.selection = [];
+            this.directorySearch = '';
+            this.appliedDirectorySearch = '';
+            this.adoptionSearch = '';
+            this.managedOnly = false;
+            this.page = 1;
+            this.clearLookups();
+            this.assignmentPeople = [];
+            const batch = Array.isArray(selectedRows) && selectedRows.length && this.kind === 'User';
+            const bootstrapRequest = this.call('Bootstrap');
+            let initialRead;
+            if (!batch && ['User', 'Department', 'Job'].includes(this.kind)) {
+                initialRead = this.call('Read', { Kind: this.kind, Page: 1 }).then(
+                    data => ({ data }), error => ({ error })
+                );
+            }
+            try {
+                const bootstrap = await bootstrapRequest;
+                if (generation !== this.openGeneration || !this.visible) return;
+                this.bootstrap = bootstrap;
                 this.selectedKind = this.kind === 'Tenant' ? 'User' : this.kind;
-                this.section = this.kind === 'Tenant' ? 'adoption' : 'directory';
+                this.section = batch ? 'members' : this.kind === 'Tenant' ? 'adoption' : 'directory';
                 this.target = this.selectedKind === 'Role' ? this.managedSystems[0]?.OsClient || '' : this.owner;
-                if (this.bootstrap.Actor.IsMaster && this.bootstrap.Actor.Administrator && this.bootstrap.Actor.Installed) {
-                    await this.loadRoots();
-                    await this.loadSection();
-                }
-            });
-            this.initializing = false;
-        },
-        policy(target) { return this.bootstrap?.Policies?.find(item => item.TargetOsClient === target); },
-        latestPlan(target) { return this.plans.filter(plan => plan.TargetOsClient === target && ['Planned', 'Preparing', 'Prepared'].includes(plan.Status))
-            .sort((left, right) => Date.parse(left.CreateTime || left.ExpiresTime) - Date.parse(right.CreateTime || right.ExpiresTime)).at(-1); },
-        async loadRoots() {
-            for (const kind of ['User', 'Department', 'Job']) {
-                const records = [];
-                for (let page = 1; page <= 100; page++) {
-                    const response = await this.call('Read', { Target: this.owner, Kind: kind, Page: page });
-                    records.push(...response.Rows);
-                    if (response.Rows.length < 100) break;
-                    if (page === 100) throw new Error('目录选项超过单次安全范围，请分片核对。');
-                }
-                this.roots[kind] = records;
+                this.initializing = false;
+                if (!bootstrap.Actor.IsMaster || !bootstrap.Actor.Administrator || !bootstrap.Actor.Installed) return;
+                const section = this.loadSection({ loadLabels: !batch, initialRead });
+                if (batch) await this.addMember(selectedRows, false);
+                await section;
+            } catch (error) {
+                if (generation === this.openGeneration) this.error = error.message;
+            } finally {
+                if (generation === this.openGeneration) this.initializing = false;
             }
         },
-        async refresh() {
-            await this.guarded(async () => { this.bootstrap = await this.call('Bootstrap'); await this.loadRoots(); await this.loadSection(); });
+        clearLookups() {
+            this.roots = { User: [], Department: [], Job: [] };
+            this.loadedRoots = {};
+            this.rootRequests = {};
+            this.assignmentRoles = {};
+            this.assignmentRoleRequests = {};
+            this.assignmentRoleErrors = {};
         },
-        async loadSection() {
+        policy(target) { return this.bootstrap?.Policies?.find(item => item.TargetOsClient === target); },
+        systemLabel(target) {
+            const system = this.systems.find(item => item.OsClient === target);
+            const name = system?.SysTitle || system?.SysName || system?.Name || system?.Title;
+            return name && name !== target ? `${name} · ${target}` : target;
+        },
+        latestPlan(target) { return this.plans.filter(plan => plan.TargetOsClient === target && ['Planned', 'Preparing', 'Prepared'].includes(plan.Status))
+            .sort((left, right) => Date.parse(left.CreateTime || left.ExpiresTime) - Date.parse(right.CreateTime || right.ExpiresTime)).at(-1); },
+        loadRoot(kind) {
+            if (this.loadedRoots[kind]) return Promise.resolve(this.roots[kind]);
+            if (this.rootRequests[kind]) return this.rootRequests[kind];
+            const requests = this.rootRequests;
+            const owner = this.owner;
+            const request = (async () => {
+                const records = [];
+                for (let page = 1; page <= 100; page++) {
+                    const response = await this.call('Read', { Target: owner, Kind: kind, Page: page });
+                    records.push(...response.Rows);
+                    if (requests !== this.rootRequests || !this.visible) return [];
+                    this.roots[kind] = records.slice();
+                    if (response.Rows.length < 100) {
+                        this.loadedRoots[kind] = true;
+                        return records;
+                    }
+                }
+                throw new Error('目录选项超过单次安全范围，请分片核对。');
+            })().finally(() => { delete requests[kind]; });
+            requests[kind] = request;
+            return request;
+        },
+        loadRoots(kinds = ['User', 'Department', 'Job']) {
+            return Promise.all(kinds.map(kind => this.loadRoot(kind)));
+        },
+        invalidateRoot(kind) {
+            delete this.loadedRoots[kind];
+            this.rootRequests = {};
+        },
+        async refresh() {
+            await this.guarded(async () => {
+                this.bootstrap = await this.call('Bootstrap');
+                this.clearLookups();
+                await this.loadSection();
+            });
+        },
+        switchSection(section) {
+            if (section === this.section || this.busy) return;
+            this.section = section;
+            this.reloadScope();
+        },
+        reloadScope() { this.page = 1; return this.loadSection(); },
+        applyDirectorySearch() {
+            this.appliedDirectorySearch = this.directorySearch.trim();
+            return this.reloadScope();
+        },
+        async loadSection({ loadLabels = true, initialRead } = {}) {
             const generation = ++this.generation;
             this.error = '';
+            this.rows = [];
+            this.sectionLoading = true;
             try {
                 let response;
-                if (this.section === 'adoption') { this.plans = await this.call('Plans'); return; }
+                if (this.section === 'adoption') {
+                    const plans = await this.call('Plans');
+                    if (generation === this.generation) this.plans = plans;
+                    return;
+                }
                 if (this.section === 'directory') {
                     if (this.selectedKind === 'Role' && (!this.target || this.target === this.owner)) {
                         this.target = this.managedSystems[0]?.OsClient || '';
                         if (!this.target) { this.rows = []; this.roleCatalog = { Roles: [], Menus: [], Limits: [] }; return; }
                     }
-                    response = await this.call('Read', { Target: this.target || this.owner, Kind: this.selectedKind, Page: this.page });
+                    if (initialRead) {
+                        const result = await initialRead;
+                        if (result.error) throw result.error;
+                        response = result.data;
+                    } else {
+                        const parameters = { Target: this.target || this.owner, Kind: this.selectedKind, Page: this.page };
+                        if (this.appliedDirectorySearch) parameters.Search = this.appliedDirectorySearch;
+                        response = await this.call('Read', parameters);
+                    }
                     if (generation !== this.generation) return;
                     this.rows = response.Rows;
                     if (response.RoleCatalog) this.roleCatalog = response.RoleCatalog;
@@ -380,10 +597,17 @@ export default {
                 }
                 if (!this.target || this.target === this.owner) this.target = this.managedSystems[0]?.OsClient || '';
                 if (!this.target) { this.rows = []; return; }
-                response = await this.call({ members: 'Members', jobs: 'JobGrants', changes: 'Changes' }[this.section], { Target: this.target });
+                const section = this.section;
+                const listings = this.call({ members: 'Members', jobs: 'JobGrants', changes: 'Changes' }[section], { Target: this.target });
+                const kind = section === 'members' ? 'User' : section === 'jobs' ? 'Job' : '';
+                if (kind && loadLabels) this.loadRoot(kind).catch(error => {
+                    if (generation === this.generation) this.error = error.message;
+                });
+                response = await listings;
                 if (generation !== this.generation) return;
                 this.rows = response;
             } catch (error) { if (generation === this.generation) this.error = error.message; }
+            finally { if (generation === this.generation) this.sectionLoading = false; }
         },
         kindChanged() {
             this.page = 1;
@@ -391,9 +615,12 @@ export default {
             this.loadSection();
         },
         changePage(delta) { this.page += delta; this.loadSection(); },
-        protectedRecord(record) { return Number(record.Level || 0) >= 9999 || String(record.Account || '').toLowerCase() === 'admin'; },
-        personName(id) { const person = this.roots.User.find(item => item.Id === id); return person ? `${person.Name || person.Account} · ${person.Account}` : '人员已不在当前目录'; },
-        jobName(id) { return this.roots.Job.find(item => item.Id === id)?.JobName || '岗位已不在当前目录'; },
+        protectedRecord: directoryIsProtected,
+        personName(id) {
+            const person = this.peopleById.get(id);
+            return person ? `${person.Name || person.Account} · ${person.Account}` : this.loadedRoots.User ? '人员已不在当前目录' : id;
+        },
+        jobName(id) { return this.jobsById.get(id)?.JobName || (this.loadedRoots.Job ? '岗位已不在当前目录' : id); },
         sourceOptions(kind, candidates = []) {
             const options = new Map(candidates.map(item => [item.Id, item]));
             for (const item of this.roots[kind] || []) options.set(item.Id, { Id: item.Id,
@@ -404,7 +631,7 @@ export default {
             await this.guarded(async () => {
                 const plan = await this.call('Plan', { Target: target });
                 this.plans.push(plan);
-                this.review(plan);
+                await this.review(plan);
             });
         },
         async inspectSelected() {
@@ -413,7 +640,7 @@ export default {
                     const plan = await this.call('Plan', { Target: system.OsClient });
                     this.plans.push(plan);
                 }
-                if (this.selection.length) this.review(this.latestPlan(this.selection[0].OsClient));
+                if (this.selection.length) await this.review(this.latestPlan(this.selection[0].OsClient));
             });
         },
         async review(plan) {
@@ -422,6 +649,8 @@ export default {
                 return;
             }
             if (plan.Status === 'Prepared') return this.guarded(() => this.activate(plan));
+            try { await this.loadRoots(); }
+            catch (error) { this.error = error.message; return; }
             this.currentPlan = plan;
             this.resolutionRows = directoryResolutionRows(plan);
             this.reviewVisible = true;
@@ -436,7 +665,7 @@ export default {
                     this.plans = await this.call('Plans');
                     return;
                 }
-                await this.loadRoots();
+                this.clearLookups();
                 await this.activate(prepared);
             });
         },
@@ -447,8 +676,7 @@ export default {
                 this.error = result.Message;
                 this.DiyCommon.Tips(result.Message, false);
             } else this.DiyCommon.Tips('系统已纳入统一管理，原 Id 与既有权限保留。');
-            this.bootstrap = await this.call('Bootstrap');
-            this.plans = await this.call('Plans');
+            [this.bootstrap, this.plans] = await Promise.all([this.call('Bootstrap'), this.call('Plans')]);
         },
         async reconcile() {
             await this.guarded(async () => {
@@ -490,6 +718,10 @@ export default {
                 this.roleTab = 'menu';
             }
             this.editVisible = true;
+            if (this.selectedKind === 'User' || this.selectedKind === 'Department') {
+                const kinds = this.selectedKind === 'User' ? ['Department', 'Job'] : ['Department'];
+                this.loadRoots(kinds).catch(error => this.DiyCommon.Tips(error.message, false));
+            }
         },
         async createSource() {
             await this.edit({ Name: '', JobName: '', Account: '', State: 1, Jobs: '[]', DeptId: '', ParentId: '', Id: '' });
@@ -520,13 +752,73 @@ export default {
                 this.editVisible = true;
             });
         },
-        async addMember() {
-            await this.guarded(async () => {
-                await this.readRoleCatalog();
-                this.editType = 'new-member'; this.editing = null; this.editTitle = '添加企业成员';
-                this.form = { SourceUserId: '', RoleIds: [], Enabled: true };
-                this.editVisible = true;
+        async addMember(selectedRows = [], useCurrentTarget = true) {
+            const selected = Array.isArray(selectedRows) ? selectedRows : [];
+            this.assignmentPeople = selected;
+            const sourceIds = this.assignablePeople.filter(person => selected.some(item => item.Id === person.Id)).map(person => person.Id);
+            if (selected.length && !sourceIds.length) {
+                this.DiyCommon.Tips('请选择启用中的普通企业人员。', false);
+                return;
+            }
+            const targets = useCurrentTarget && this.managedSystems.some(system => system.OsClient === this.target) ? [this.target] : [];
+            this.editType = 'new-member';
+            this.editing = null;
+            this.editTitle = '添加企业成员';
+            this.assignmentError = sourceIds.length < selected.length ? '受保护管理员或停用账号未加入所选人员。' : '';
+            this.assignmentResults = [];
+            this.assignmentRequestIds = new Map();
+            this.form = { SourceUserIds: sourceIds, Targets: targets, RolesBySystem: {} };
+            this.editVisible = true;
+            const form = this.form;
+            this.loadRoot('User').catch(error => {
+                if (this.form === form && this.editVisible) this.assignmentError = error.message;
             });
+            await this.loadAssignmentRoles();
+        },
+        selectAllTargets(checked) {
+            this.form.Targets = checked ? this.managedSystems.map(system => system.OsClient) : [];
+            return this.loadAssignmentRoles();
+        },
+        async loadAssignmentRoles() {
+            const requests = this.assignmentRoleRequests;
+            const targets = this.form.Targets.filter(target => !this.assignmentRoles[target] && !requests[target]);
+            for (const target of targets) requests[target] = true;
+            await directoryConcurrent(targets, async target => {
+                delete this.assignmentRoleErrors[target];
+                try {
+                    const roles = [];
+                    for (let page = 1; page <= 100; page++) {
+                        if (requests !== this.assignmentRoleRequests || !this.editVisible) return;
+                        const response = await this.call('Read', { Kind: 'Role', Target: target, Page: page });
+                        if (requests !== this.assignmentRoleRequests || !this.editVisible) return;
+                        if (response.RoleCatalog?.Roles) {
+                            roles.push(...response.RoleCatalog.Roles);
+                            break;
+                        }
+                        roles.push(...response.Rows);
+                        if (response.Rows.length < 100) break;
+                        if (page === 100) throw new Error('角色超过单次处理上限。');
+                    }
+                    this.assignmentRoles[target] = roles.filter(role => !directoryIsProtected(role));
+                } catch (error) {
+                    if (requests === this.assignmentRoleRequests) this.assignmentRoleErrors[target] = error.message;
+                } finally { delete requests[target]; }
+            });
+        },
+        async saveAssignment() {
+            if (!this.canSubmitAssignment) return;
+            const assignments = directoryAssignments(this.form.SourceUserIds, this.form.Targets, this.form.RolesBySystem, this.managedSystems);
+            if (!await this.confirm(`将 ${this.form.SourceUserIds.length} 人添加到 ${assignments.length} 套系统：${assignments.map(item => this.systemLabel(item.target)).join('、')}。已有成员保留当前授权。`, '确认成员授权')) return;
+            this.assignmentResults = await directoryAddMembers(assignments, {
+                call: this.call.bind(this),
+                requestIdFor: (target, person) => {
+                    const key = `${target}:${person}`;
+                    if (!this.assignmentRequestIds.has(key)) this.assignmentRequestIds.set(key, crypto.randomUUID());
+                    return this.assignmentRequestIds.get(key);
+                }
+            });
+            this.DiyCommon.Tips(this.assignmentSummary, this.assignmentResults.every(result => ['added', 'existing'].includes(result.status)));
+            if (this.section === 'members') await this.loadSection();
         },
         async prepareIndependentCredential(member) {
             await this.guarded(async () => {
@@ -539,14 +831,16 @@ export default {
         },
         async editJobGrant(record = null) {
             await this.guarded(async () => {
-                await this.readRoleCatalog();
+                await Promise.all([this.readRoleCatalog(), this.loadRoot('Job')]);
                 this.editType = 'grant'; this.editing = record; this.editTitle = '岗位应用角色';
                 this.form = { SourceJobId: record?.SourceJobId || '', RoleIds: directoryIds(record?.RoleIdsJson), Enabled: record ? Number(record.Enabled) === 1 : true };
                 this.editVisible = true;
             });
         },
         async saveEdit() {
+            if (this.busy) return;
             await this.guarded(async () => {
+                if (this.editType === 'new-member') return this.saveAssignment();
                 this.formRequestId ||= crypto.randomUUID();
                 if (this.editType === 'password') {
                     if (!this.password) throw new Error('请输入新密码。');
@@ -561,9 +855,6 @@ export default {
                             ExpectedRevision: this.editing.Revision, ExpectedHash: this.editing.ExpectedTargetHash,
                             Password: this.password });
                     } finally { this.password = ''; }
-                } else if (this.editType === 'new-member') {
-                    if (!this.form.SourceUserId) throw new Error('请选择已经核实的企业人员。');
-                    await this.call('AddMember', { Target: this.target, SourceUserId: this.form.SourceUserId, RoleIds: this.form.RoleIds });
                 } else if (this.editType === 'member') {
                     await this.call('SaveMember', { Target: this.target, Id: this.editing.Id,
                         ExpectedRevision: this.editing.Revision, RoleIds: this.form.RoleIds, Enabled: this.form.Enabled,
@@ -596,6 +887,7 @@ export default {
                         ExpectedHash: this.editing.Id ? await directoryHash(this.editing) : '', RoleDetails: roleDetails,
                         ExpectedPermissionHash: this.rolePermissionHash
                     });
+                    this.invalidateRoot(this.selectedKind);
                     if (this.selectedKind === 'User' && !this.editing.Id) {
                         this.editing = saved.Row;
                         this.editType = 'password';
@@ -603,7 +895,6 @@ export default {
                         this.formRequestId = '';
                         this.editTitle = `设置统一密码 · ${saved.Row.Name || saved.Row.Account}`;
                         this.DiyCommon.Tips('人员已创建，请设置统一密码，再添加需要访问的系统。');
-                        await this.loadRoots();
                         await this.loadSection();
                         return;
                     }
@@ -611,7 +902,6 @@ export default {
                 this.editVisible = false;
                 this.formRequestId = '';
                 this.DiyCommon.Tips('已保存，相关同步结果可在“同步与恢复”中查看。');
-                await this.loadRoots();
                 await this.loadSection();
             });
         },
@@ -646,34 +936,159 @@ export default {
 </script>
 
 <style scoped>
-.enterprise-directory-entry { display: flex; align-items: center; padding: 4px 12px; gap: 8px; }
-.enterprise-directory-entry .el-icon { margin-right: 6px; }
-.enterprise-directory-workspace { min-height: 480px; color: var(--el-text-color-primary); }
-.enterprise-directory-toolbar,.enterprise-directory-filters,.enterprise-directory-footer,.enterprise-directory-pagination {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+:global(.mci-directory-dialog.el-dialog), :global(.mci-directory-editor.el-dialog) {
+    --el-dialog-padding-primary: 16px;
+    max-height: 94dvh;
+    overflow-y: auto;
 }
-.enterprise-directory-toolbar { padding-bottom: 12px; border-bottom: 1px solid var(--el-border-color-light); }
-.enterprise-directory-filters { padding: 14px 0 0; }
-.enterprise-directory-filters :deep(.el-form-item__content) { width: 210px; flex: 0 1 210px; min-width: 0; }
+.mci-directory-title .mci-directory-mark > .el-icon { margin: 0; }
+.mci-directory-title, .mci-directory-section-head, .mci-directory-targets-head, .mci-directory-editor-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.mci-directory-title h2, .mci-directory-section-head h3 { color: var(--mci-text-primary, var(--el-text-color-primary)); margin: 0; }
+.mci-directory-title h2 { font-size: 19px; font-weight: 650; }
+.mci-directory-title p { margin: 3px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+.mci-directory-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+    border-radius: var(--mci-radius-sm, 8px);
+    color: var(--mci-text-link, var(--el-color-primary));
+    background: var(--el-color-primary-light-9);
+}
+.enterprise-directory-workspace {
+    container-type: inline-size;
+    color: var(--mci-text-primary, var(--el-text-color-primary));
+    min-height: min(410px, 57dvh);
+}
+.mci-directory-layout {
+    display: grid;
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 12px;
+}
+.mci-directory-nav {
+    display: flex;
+    flex-direction: column;
+    align-self: start;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--mci-radius-sm, 8px);
+    background: var(--mci-surface-muted, var(--el-fill-color-light));
+}
+.mci-directory-nav button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--mci-radius-xs, 6px);
+    color: var(--el-text-color-regular);
+    background: transparent;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.mci-directory-nav button:hover { background: var(--el-fill-color); }
+.mci-directory-nav button[aria-current="page"] {
+    font-weight: 600;
+    color: var(--mci-text-link, var(--el-color-primary));
+    border-color: var(--el-color-primary-light-7);
+    background: var(--el-color-primary-light-9);
+}
+.mci-directory-nav button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.mci-directory-content { min-width: 0; }
+.mci-directory-section-head { justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
+.mci-directory-section-head h3 { font-size: 15px; font-weight: 650; }
+.mci-directory-content :deep(.el-table) { border: 1px solid var(--el-border-color-light); border-radius: var(--mci-radius-sm, 8px); }
+.mci-directory-content :deep(.el-table th.el-table__cell) { background: var(--el-fill-color-light); }
+.mci-directory-skeleton { padding: 8px 4px; }
+.enterprise-directory-filters,.enterprise-directory-footer,.enterprise-directory-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.enterprise-directory-filters { margin: 5px 0; }
+.enterprise-directory-filters :deep(.el-form-item) { margin-bottom: 5px; margin-right: 12px; }
+.enterprise-directory-filters :deep(.el-form-item__content) { width: 190px; min-width: 0; }
 .enterprise-directory-filters .el-select { width: 100%; }
-.enterprise-directory-footer,.enterprise-directory-pagination { padding-top: 14px; }
+.enterprise-directory-filters :deep(.el-input) { flex: 1; min-width: 90px; }
+.mci-directory-adoption-filters { display: flex; align-items: center; gap: 12px; margin-block: 8px; }
+.mci-directory-adoption-filters .el-input { max-width: 240px; }
+.enterprise-directory-footer,.enterprise-directory-pagination { margin: 8px 0; }
+.enterprise-directory-footer > span { font-size: 12px; color: var(--el-text-color-secondary); }
 .enterprise-directory-pagination { justify-content: flex-end; }
 .enterprise-directory-pagination > span { margin-right: auto; }
-.enterprise-directory-secondary { font-size: 12px; color: var(--el-text-color-secondary); padding-top: 3px; }
-.enterprise-directory-message { margin-top: 12px; }
+.enterprise-directory-secondary { font-size: 12px; color: var(--el-text-color-secondary); }
+.enterprise-directory-message { margin-bottom: 8px; }
 .enterprise-directory-role-tree { max-height: 380px; overflow: auto; }
 .enterprise-directory-table-grant { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--el-border-color-light); }
+.mci-directory-editor-form :deep(.el-form-item) { margin-bottom: 10px; }
+.mci-directory-targets {
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--mci-radius-sm, 8px);
+    padding: 0 8px;
+}
+.mci-directory-targets-head { justify-content: space-between; padding: 3px 4px; }
+.mci-directory-target {
+    display: grid;
+    grid-template-columns: minmax(155px, 1fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 38px;
+    padding: 4px 6px;
+    border-top: 1px solid var(--el-border-color-lighter);
+}
+.mci-directory-target.is-selected { background: var(--el-color-primary-light-9); }
+.mci-directory-target :deep(.el-checkbox) { min-width: 0; margin-right: 0; }
+.mci-directory-target :deep(.el-checkbox__label) { white-space: normal; overflow-wrap: anywhere; }
+.mci-directory-assignment-results {
+    margin-top: 10px;
+    padding: 9px 10px;
+    background: var(--el-fill-color-light);
+    border-radius: var(--mci-radius-sm, 8px);
+}
+.mci-directory-assignment-results p { margin: 6px 0 0; color: var(--el-text-color-regular); overflow-wrap: anywhere; }
+.mci-directory-editor-footer { justify-content: end; flex-wrap: wrap; }
+.mci-directory-editor-footer > span { margin-inline-end: auto; font-size: 12px; color: var(--el-text-color-secondary); }
+.mci-directory-title .el-icon, .enterprise-directory-footer .el-icon, .mci-directory-section-head .el-icon { margin-inline-end: 4px; }
 :deep(.el-form-item .el-select) { width: 100%; }
-@media (max-width: 767px) {
-    .enterprise-directory-entry { position: fixed; top: 4px; right: 60px; z-index: 1100; padding: 0; }
-    .enterprise-directory-entry > .el-button { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
-    .enterprise-directory-entry .el-icon { margin: 0; }
-    .enterprise-directory-entry > .el-button :deep(span > span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .enterprise-directory-toolbar { align-items: stretch; }
-    .enterprise-directory-toolbar :deep(.el-radio-group) { display: flex; overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
-    .enterprise-directory-workspace { min-height: 70dvh; }
+@container (max-width: 680px) {
+    .mci-directory-layout { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .mci-directory-nav { flex-direction: row; overflow-x: auto; padding: 3px; }
+    .mci-directory-nav button { min-height: 44px; padding-inline: 8px; flex: none; }
     .enterprise-directory-filters .el-form { width: 100%; }
-    .enterprise-directory-filters :deep(.el-form-item) { display: flex; width: 100%; margin-right: 0; }
-    .enterprise-directory-filters :deep(.el-form-item__content) { flex: 1; }
+    .enterprise-directory-filters :deep(.el-form-item) { display: flex; margin-right: 0; }
+    .enterprise-directory-filters :deep(.el-form-item__content) { flex: 1; width: auto; }
+}
+@media (max-width: 767px) {
+    :global(.el-overlay.mci-directory-overlay > .el-overlay-dialog) { padding: 0; }
+    :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen) {
+        --el-dialog-padding-primary: 8px;
+        width: 100% !important;
+        max-width: 100%;
+        max-height: 100dvh;
+        height: 100dvh;
+        border-radius: 0 !important;
+        overflow-y: auto;
+    }
+    :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen > .el-dialog__header) {
+        min-height: 54px;
+        padding: 6px 58px 6px 8px;
+        cursor: default;
+    }
+    :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen > .el-dialog__body) { padding: 8px; }
+    .mci-directory-target { grid-template-columns: minmax(0, 1fr); padding-bottom: 5px; }
+    .mci-directory-target :deep(.el-checkbox), .mci-directory-targets-head :deep(.el-checkbox) { min-height: 44px; }
+    .mci-directory-editor-form :deep(.el-select__wrapper) { min-height: 44px; }
+    .mci-directory-editor-footer :deep(.el-button) { height: auto; min-height: 44px !important; }
+    .mci-directory-editor-footer { padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 </style>

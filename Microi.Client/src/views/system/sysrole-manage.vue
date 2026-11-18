@@ -1,6 +1,5 @@
 <template>
     <div id="diy-table" class="pluginPage" style="margin-top: 10px;">
-        <EnterpriseDirectoryPanel table-name="sys_role" />
         <div class="mci-role-split">
             <MciResizablePane :width="roleTreeWidthPreference" :collapsed="roleTreeCollapsedPreference" :label="$t('Msg.Org')" @commit="savePanelLayout({ RoleTreeWidth: $event })" @update:collapsed="savePanelLayout({ RoleTreeCollapsed: $event ? 1 : 0 })">
                 <el-card class="box-card">
@@ -262,7 +261,6 @@ import _ from "underscore";
 import { computed } from "vue";
 import { useDiyStore } from "@/pinia";
 import SysroleMenuPermissionRow from "./components/sysrole-menu-permission-row.vue";
-import EnterpriseDirectoryPanel from "./components/enterprise-directory-panel.vue";
 import SysroleTablePermission from "./components/sysrole-table-permission.vue";
 import { setRoleMenuChecked } from "./utils/sysrole-menu-permission";
 import MciResizablePane from '@/components/MciResizablePane/index.vue';
@@ -271,7 +269,6 @@ export default {
     name: "sys_role",
     mixins: [PanelLayoutMixin],
     components: {
-        EnterpriseDirectoryPanel,
         SysroleMenuPermissionRow,
         MciResizablePane,
         SysroleTablePermission

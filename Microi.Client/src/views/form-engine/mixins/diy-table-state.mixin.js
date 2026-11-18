@@ -557,6 +557,7 @@ export default {
             TableSelectedRow: {},
             TableSelectedRowLast: {},
             TableEnableBatch: false,
+            enterpriseDirectoryRequest: null,
             //卡片模式批量选择
             cardSelection: [],
             // 私有卡片图片必须先换取短期访问地址，不能直接拼接 FileServer。

@@ -6,6 +6,35 @@ namespace Microi.Tests.Common;
 public class EnterpriseDirectoryPolicyTests
 {
     [Theory]
+    [InlineData("xinghai-oa.microi.net", "https://xinghai-oa.microi.net/")]
+    [InlineData("https://xinghai-biz.microi.net:443/", "https://xinghai-biz.microi.net/")]
+    public void Domain_switch_resolves_canonical_https_addresses(string address, string expected)
+    {
+        Assert.Equal(expected, V8Method.ParseEnterpriseSwitchAddress(address).AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("http://xinghai-biz.microi.net/")]
+    [InlineData("https://admin@xinghai-biz.microi.net/")]
+    [InlineData("https://xinghai-biz.microi.net/?OsClient=wrong")]
+    [InlineData("https://xinghai-biz.microi.net/#/login")]
+    [InlineData("https://127.0.0.1/")]
+    public void Domain_switch_requires_clean_authoritative_https_addresses(string address)
+    {
+        Assert.Throws<InvalidOperationException>(() => V8Method.ParseEnterpriseSwitchAddress(address));
+    }
+
+    [Fact]
+    public void Domain_switch_uses_pkce_s256_and_rejects_other_verifiers()
+    {
+        const string verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        const string challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+        Assert.True(V8Method.MatchesEnterpriseSwitchChallenge(verifier, challenge));
+        Assert.False(V8Method.MatchesEnterpriseSwitchChallenge(verifier + "A", challenge));
+        Assert.False(V8Method.MatchesEnterpriseSwitchChallenge(verifier, "A" + challenge.Substring(1)));
+    }
+
+    [Theory]
     [InlineData("2026-11-17T00:01:00Z", true)]
     [InlineData("2026-11-17T08:01:00+08:00", true)]
     [InlineData("2026-11-16T19:01:00-05:00", true)]

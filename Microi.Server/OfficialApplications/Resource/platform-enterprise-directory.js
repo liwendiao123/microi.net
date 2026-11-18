@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-enterprise-directory
- * Version: v1.0.4
+ * Version: v1.0.5
  * Function:
  * - 企业统一目录、选择性纳管、可靠同步及本人系统切换。官方系统账号应用Managed核心，升级恢复官方代码；个性化使用独立租户接口。
  */
@@ -571,7 +571,7 @@ try {
     var action = text(input.Action);
     if (action === 'Read') {
         var target = input.Target || actor.Owner;
-        return { Code: 1, Data: { Rows: atom({ Action: 'ReadRows', Target: target, Kind: input.Kind, Page: input.Page || 1, Take: 100 }),
+        return { Code: 1, Data: { Rows: atom({ Action: 'ReadRows', Target: target, Kind: input.Kind, Page: input.Page || 1, Take: 100, Search: text(input.Search) }),
             RoleCatalog: input.Kind === 'Role' ? atom({ Action: 'RoleCatalog', Target: target }) : null } };
     }
     if (action === 'Plans') return { Code: 1, Data: list('plan', input.Target ? { TargetOsClient: input.Target } : {}) };

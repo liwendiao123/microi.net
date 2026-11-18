@@ -7,8 +7,10 @@
             paddingTop : (_IsTableChild || diyStore.IsPhoneView) ? '0px' : '0px' }"
     >
         <EnterpriseDirectoryPanel
-            v-if="!_IsTableChild && ContainerClass !== 'left-right-diy-table' && ['sys_user','sys_dept','sys_role','diy_job','sys_osclients'].includes(String(CurrentDiyTableModel?.Name || '').toLowerCase())"
+            v-if="enterpriseDirectoryRequest && EnterpriseDirectoryKind"
             :table-name="CurrentDiyTableModel?.Name || ''"
+            :key="CurrentDiyTableModel?.Name"
+            :open-request="enterpriseDirectoryRequest"
         />
         <MicroiMqttExecutionLogs
             v-if="!_IsTableChild && CurrentDiyTableModel?.Name === 'mci_mqtt_log'"
@@ -2176,6 +2178,7 @@ import MciRenderSourceBadge from "@/components/MciRenderSourceBadge/index.vue";
 import { getFieldConfig, isSpecialTableField } from "@/views/form-engine/utils/table-special-field";
 import { scheduleTableInit, scheduleTableFilterReload } from "@/views/form-engine/utils/diy-table-init.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
+import { directoryKind } from "@/utils/enterprise-directory.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
 import {
     buildPageTabQuery,
@@ -2347,6 +2350,10 @@ export default {
         window.addEventListener("microi:lang-change", self._handleLangChange);
     },
     computed: {
+        EnterpriseDirectoryKind() {
+            if (!this.IsTopLevelModuleContext || this.IsTrashMode) return '';
+            return directoryKind(this.CurrentDiyTableModel?.Name);
+        },
         TablePageSizes() {
             return this.GetConfiguredPageSizes();
         },
@@ -2385,6 +2392,15 @@ export default {
         }
     },
     methods: {
+        OpenEnterpriseDirectory(selectedRows) {
+            if (!this.EnterpriseDirectoryKind || (selectedRows != null && this.EnterpriseDirectoryKind !== 'User')) return;
+            const rows = Array.isArray(selectedRows) ? this.GetUniqueSelectedRows(selectedRows) : [];
+            if (selectedRows != null && !rows.length) {
+                this.DiyCommon.Tips('请先勾选需要添加的账号。', false);
+                return;
+            }
+            this.enterpriseDirectoryRequest = { rows };
+        },
         ScheduleInit(...args) {
             return scheduleTableInit(this, args);
         },
@@ -2981,6 +2997,7 @@ export default {
             V8.OpenAnyTable = self.OpenAnyTable;
             V8.OpenDialog = self.OpenDialog;
             V8.OpenAppDialog = self.OpenAppDialog;
+            V8.OpenEnterpriseDirectory = self.OpenEnterpriseDirectory;
             V8.OpenWorkflowRecord = self.OpenWorkflowRecord;
             V8.BatchApproveWorkflowRecords = self.BatchApproveWorkflowRecords;
             // 页面按钮只负责声明模板映射与接口引擎 Key。文件读取、后台任务提交、

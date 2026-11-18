@@ -26,7 +26,7 @@ test('enterprise package retains all seven tables and separate unique/index DDL 
     for (const key of Object.keys(enterpriseEngineIds)) {
         const engine = model.SysApiEngines.find(engine => engine.ApiEngineKey === key);
         assert.equal(engine.ApiV8Code, sources[key]);
-        assert.equal(engine.AllowAnonymous, 0);
+        assert.equal(engine.AllowAnonymous, key === 'platform-enterprise-session' ? 1 : 0);
         assert.equal(engine.EnableLog, 0);
         assert.equal(engine.StopHttp, key.endsWith('-worker') ? 1 : 0);
         assert.equal(model.ResourcePolicies.ApiEngines[key].UpgradePolicy, 'Managed');
