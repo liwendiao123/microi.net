@@ -168,6 +168,15 @@ export function registerSaasLocalMediaTools(server, client, tenant) {
                 if (value === null || ['string', 'boolean', 'number'].includes(typeof value))
                     safe[key] = value;
             }
+            if (result.Code !== 1) {
+                // 失败只保留后端归一化的两项诊断，再次拒绝控制字符/复合值；不能透传完整 Data 或异常秘密。
+                const parsedKey = profileKey.safeParse(data.ProfileKey);
+                if (parsedKey.success)
+                    safe.ProfileKey = parsedKey.data;
+                if (Array.isArray(data.UnsupportedLoaderTypes))
+                    safe.UnsupportedLoaderTypes = [...new Set(data.UnsupportedLoaderTypes.filter((value) => typeof value === 'string' && controlFree(value)
+                            && /^[A-Za-z][A-Za-z0-9_]{0,95}$/.test(value)))].slice(0, 16);
+            }
             if (data.Pool === null)
                 safe.Pool = null;
             else {

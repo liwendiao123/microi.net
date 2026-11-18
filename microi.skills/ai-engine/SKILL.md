@@ -275,6 +275,17 @@ Plan纯静态并回 `ProfileEnableValidationPending`；Save持相同Revision及
 自定义加载器其它依赖需运维单独核验。探测不加载权重、不推理，不证明全部模型、模型字节、质量或网页验收。未知保存只Inspect，
 不用普通表、SQL或V8旁路。无新增元数据时不空升商城包，宿主/MCP发行与目标部署分别验收。
 
+### 自定义配音节点与失败诊断（9.1.15）
+
+`MicroiQwenTTS` 的只读就绪检查严格验证真实 `text/voice_id/language/seed` 四字段协议，
+声线和语言必须命中真实枚举；兼容原四字段节点及已有可选 `style_preset` 闭合枚举，
+未知字段、自由文本风格及其它自定义加载器仍拒绝。文件存在、模型目录 Ready、
+实际推理与网页效果分别验收，不因本次兼容而自动启用被停用的档位。
+
+现有 SaaS 配置失败响应可附安全 `ProfileKey` 和最多 16 个去重的
+`UnsupportedLoaderTypes`。配套工作区 MCP 只在失败时投影这两项，继续丢弃任意
+Data、图、地址和密钥；旧已加载工具不保证自动热更新，须核对真实运行版本。
+
 ### 媒体目录与图片任务的 Managed 调用
 
 - 后端新增 `V8.AI.GetMediaModels()`、`V8.AI.GenerateMiniMaxImage(param)`、`V8.AI.GetMiniMaxImageTask(taskId)`、`V8.AI.RecoverMiniMaxImageTask(taskId)` 四个原子。前端及 Microi Agent 调用 `/apiengine/platform-ai-runtime` 的同名 `Action`，后端 V8 可直接调用原子，不自请求本机 HTTP，不新增第二套媒体编排入口。

@@ -225,8 +225,11 @@ SQL Server 安装 MySQL 可空唯一键时，必须先同步本包物理列，�
 `VersionNo / RuntimeManifestHash / RequestFingerprint`、微服务清单和每个文件的不可变完整路径、
 大小及 SHA-256，再由当前 `V8.SysConfig.ApiBase` 的可信 origin 与当前租户、应用 Key、文件
 相对路径构造 `/micro-app/v3/tenants/.../kinds/runtime/apps/.../assets/...` 读取地址。不能从较新的
-staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本和域名。HTTP 使用既有
-严格 SSRF 原子禁用自动重定向，只接受 200；提供的 ETag 必须等于文件 SHA-256。文本可使用
+staged 行、请求参数、`StableFilePathName` 或外部 CDN URL 推断版本和域名。发布器 v2.1.8/
+商城 v9.1.15 对该固定读取显式发送 `Accept-Encoding: identity, gzip;q=0, deflate;q=0, br;q=0`。
+仅 identity 会被 HTTP 自动解压处理器补入压缩编码，必须显式禁用各编码才能避免强 ETag 被弱化。
+HTTP 使用既有严格 SSRF 原子禁用自动重定向，只接受 200；
+提供的 ETag 必须等于文件 SHA-256。文本可使用
 解压后的 Content，二进制使用 RawBytes，两者仍须分别通过实际字节大小和 SHA-256 校验。
 清单、提交身份、HTTP 或字节不一致时停止制包；旧无 v3 提交字段的微服务保留原校验路径。
 

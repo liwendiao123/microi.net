@@ -220,11 +220,19 @@ test('binary committed resolver disables transport compression to preserve stron
   h.assets.splice(0, h.assets.length, { Path:'assets/favicon.png',
     FilePathName:prefix+'assets/favicon.png', Size:bytes.length, Sha256:sha(bytes) });
   h.manifest.Assets=structuredClone(h.assets);
-  h.response(params => ({ StatusCode:200, Content:'', RawBytes:bytes,
-    Headers:[{Name:'ETag',Value:(params.Headers?.['Accept-Encoding']==='identity'?'':'W/')+'"'+sha(bytes)+'"'}] }));
+  h.response(params => {
+    // RestSharp 的自动解压处理器会补入缺少的 gzip/deflate/br；
+    // identity 本身不能禁用压缩，必须为每种自动编码显式声明 q=0。
+    const accepted = new Map(String(params.Headers?.['Accept-Encoding'] ?? '').split(',')
+      .map(value => value.trim().split(';').map(part => part.trim()))
+      .map(([name, quality]) => [name, quality === 'q=0' ? 0 : 1]));
+    const compressionAllowed = ['gzip', 'deflate', 'br'].some(name => (accepted.get(name) ?? 1) > 0);
+    return { StatusCode:200, Content:'', RawBytes:bytes,
+      Headers:[{Name:'ETag',Value:(compressionAllowed?'W/':'')+'"'+sha(bytes)+'"'}] };
+  });
   const result=h.run();
   assert.deepEqual(Buffer.from(result[0].FileByteBase64,'base64'),bytes);
-  assert.equal(h.reads[0].Headers['Accept-Encoding'],'identity');
+  assert.equal(h.reads[0].Headers['Accept-Encoding'],'identity, gzip;q=0, deflate;q=0, br;q=0');
   assert.equal(h.reads[0].RequireSsrfProtection,true);
 });
 test('identity encoding retains rejection of weak ETags and same-size altered binary bytes', () => {
