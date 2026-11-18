@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { loadProfile } = require('./lib/profile-manager.cjs')
+const { localizeRelatedList } = require('./lib/wechat-local-components.cjs')
 
 const profileId = process.argv[2] || 'xjy'
 loadProfile(profileId)
@@ -49,6 +50,19 @@ for (const relative of appOnlyPaths) {
   const reference = runtimeFiles.find((file) => fs.readFileSync(file, 'utf8').includes(relative))
   if (reference) throw new Error(`App-only resource is referenced by mini-program runtime: ${path.relative(output, reference)} -> ${relative}`)
   if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true })
+}
+
+if (profileId === 'xjy') {
+  const app = readJson(path.join(output, 'app.json'))
+  const files = new Map(runtimeFiles.filter(file => fs.existsSync(file)).map(file =>
+    [path.relative(output, file).replace(/\\/g, '/'), fs.readFileSync(file, 'utf8')]))
+  const { writes, removes } = localizeRelatedList(files, app.subPackages || app.subpackages || [])
+  for (const [relative, source] of writes) {
+    const target = path.join(output, relative)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, source)
+  }
+  for (const relative of removes) fs.unlinkSync(path.join(output, relative))
 }
 
 // 标准 Profile 会将跨租户 helper 摇树为空模块；只删除无逻辑且无运行时引用的输出。

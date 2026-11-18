@@ -210,7 +210,9 @@ npm run build:mp-weixin
 dist/build/mp-weixin
 ```
 
-微信生产构建现在会自动执行 `check:mp-quality`：主包达到 **1.5 MiB**、跨分包同步引用或出现孤立 JS 时，构建返回失败。开发目录包含调试代码，不能用 `dist/dev/mp-weixin` 的大小代表生产上传包。
+在微信开发者工具中将 `dist/build/mp-weixin` 作为正式项目重新导入，再上传代码。HBuilderX 运行到小程序时打开的 `dist/dev/mp-weixin` 用于调试，包含调试代码及 App 专用资源。
+
+微信生产构建自动执行 `check:mp-quality`，主包达到 **1.5 MiB**、出现跨分包同步引用或发现孤立 JS 时，构建返回失败。集福鲤的正式构建会把仅由分包使用的关联列表组件放到各调用分包内，减少主包体积。
 
 微信端的省市区依赖由 `scripts/lib/compact-region-data.cjs` 在 Vite 构建时无损压缩：保留全部行政区代码与名称，运行时还原重复的省、市、区代码字段，不改变地区选择器接口、不增加网络请求。数据仍来自锁定版本的 `@province-city-china/*`，H5/App 保持原依赖。依赖新增字段或编码规则不再可逆时会直接阻断构建；`npm run check:region-location` 会逐条比对全部记录，并用真实 Vite 编译结果遍历全国地区联动、默认值、取消及回填行为。
 
