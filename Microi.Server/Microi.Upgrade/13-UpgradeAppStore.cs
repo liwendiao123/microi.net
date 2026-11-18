@@ -1281,9 +1281,18 @@ AND COLUMN_NAME IN ('Id','TableId','UserId','DataBaseId','ParentId')")
                 var bytes = new byte[asset.Value<int>("Size")];
                 using var input = new MemoryStream(Convert.FromBase64String(compressed), writable: false);
                 using var gzip = new GZipStream(input, CompressionMode.Decompress);
-                gzip.ReadExactly(bytes);
-                if (gzip.ReadByte() != -1 || !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),
-                    asset.Value<string>("Sha256"), StringComparison.OrdinalIgnoreCase))
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var read = gzip.Read(bytes, offset, bytes.Length - offset);
+                    if (read == 0)
+                        throw new InvalidDataException("启动恢复运行文件提前结束。");
+                    offset += read;
+                }
+                using var sha256 = SHA256.Create();
+                var digest = BitConverter.ToString(sha256.ComputeHash(bytes)).Replace("-", "");
+                if (gzip.ReadByte() != -1 || !string.Equals(digest, asset.Value<string>("Sha256"),
+                    StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("启动恢复运行文件的长度或哈希不匹配。");
                 asset["FileByteBase64"] = Convert.ToBase64String(bytes);
                 asset.Remove("GzipFileByteBase64");
