@@ -148,6 +148,10 @@ router.beforeEach(async (to, from, next) => {
         next(false);
         return;
     }
+    if (to.path === "/enterprise-switch") {
+        next();
+        return;
+    }
     // 旧登录页曾把 iframe URL 解码后回跳。先恢复单段编码，再匹配同一条授权菜单，
     // 避免落入没有菜单标题的通用 iframe 路由；鉴权仍由后续标准守卫完成。
     if (to.fullPath.startsWith("/iframe/")) {

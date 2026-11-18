@@ -1,6 +1,5 @@
 <template>
     <div class="forklift-management left-right-page">
-        <EnterpriseDirectoryPanel :table-name="$route.meta?.DiyTableName || ($route.path === '/system/role' ? 'sys_role' : $route.path === '/system/dept' ? 'sys_dept' : $route.path === '/mic-sys-user' ? 'sys_user' : '')" />
         <el-row :gutter="isRoleTreeLayout ? 0 : 10" class="main-container left-right-layout" :class="{ 'role-tree-layout': isRoleTreeLayout }" v-if="ShowRowView">
             <component :is="isRoleTreeLayout ? 'MciResizablePane' : 'el-col'" v-if="!diyStore.IsPhoneView" v-bind="leftPanelProps" class="left-right-col left-tree-col" @commit="isRoleTreeLayout && savePanelLayout({ RoleTreeWidth: $event })" @update:collapsed="isRoleTreeLayout && savePanelLayout({ RoleTreeCollapsed: $event ? 1 : 0 })">
                 <el-card class="box-card left-tree-card">
@@ -77,7 +76,6 @@ const DiyTableRowlist = defineAsyncComponent(() => import("@/views/form-engine/d
 
 export default {
     components: {
-        EnterpriseDirectoryPanel: defineAsyncComponent(() => import("@/views/system/components/enterprise-directory-panel.vue")),
         LeftView,
         RightView,
         DiyTableRowlist,

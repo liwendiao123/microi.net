@@ -12,7 +12,7 @@
 </template>
 
 <script>
-import { useUserStore } from '@/pinia/modules/user';
+import { enterpriseSwitchUrl } from '@/utils/enterprise-switch.js';
 
 export default {
     name: 'EnterpriseSystemSwitcher',
@@ -35,16 +35,8 @@ export default {
             this.error = '';
             try {
                 const reply = await this.DiyCommon.ApiEngine.Run('platform-enterprise-session', { Action: 'Switch', Target: target });
-                if (reply?.Code !== 1 || !reply.Data?.Token || reply.Data.OsClient !== target)
-                    throw new Error(reply?.Msg || '切换未完成，请重新登录目标系统。');
-                // 清空上一系统的路由、人员和微服务缓存，再保存目标DiyToken；完整重载建立新租户上下文。
-                await useUserStore().resetToken();
-                this.DiyCommon.SetOsClient(target);
-                this.DiyCommon.ApplyAuthorizationToken(reply.Data.Token, '');
-                const address = new URL(location.href);
-                address.searchParams.set('OsClient', target);
-                address.hash = '/';
-                location.replace(address.href);
+                if (reply?.Code !== 1) throw new Error(reply?.Msg || '无法开始切换系统。');
+                location.replace(enterpriseSwitchUrl(reply.Data, 'begin'));
             } catch (error) { this.error = error.message; this.loading = false; }
         }
     }

@@ -37,9 +37,10 @@ Microi 登录调用官方 OIDC 身份服务：官方端按每个部署登记独�
 ## 不可破坏的事实
 
 同部署的企业目录系统切换使用系统账号应用 `platform-enterprise-session`：
-由本人有效DiyToken派生源人员，复核当前分区、目标纳管状态、成员资格与本地权限投影，
-再签发目标DiyToken；不能用客户端SourceUserId、旧部门快照或URL Token换取身份。
-人员同步和身份联邦是独立验收项；不同域名/独立部署继续使用下述OIDC/SAML2/CAS。
+由本人有效 DiyToken 派生源人员。`Switch → Begin → Authorize → Redeem` 依次使用 SaaS 精确 HTTPS 地址、
+目标侧生成的 PKCE S256、Redis 60 秒一次性授权码以及目标 DiyToken。匿名访问范围为 Begin/Redeem，
+绑定当前租户、实际 HTTP Origin 和当前阶段，兑换再核对源身份、目标成员资格和目录投影。
+独立部署继续使用下述 OIDC/SAML2/CAS。交付验收逐项检查域名回跳、原子兑换、重放和撤权边界。
 
 1. DiyToken 是进入吾码后的唯一平台会话入口。SSO 认证成功后签发 DiyToken，不创建第二套用户/权限 Token。
 2. 吾码向外提供的 OIDC/SAML/CAS 协议票据独立、短期、可撤销，绝不把 DiyToken 给第三方。

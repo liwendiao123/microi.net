@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { parse } from '@vue/compiler-sfc';
+import { compileTemplate, parse } from '@vue/compiler-sfc';
 import { directoryCanonical, directoryHash, directoryIds, directoryResolutionRows,
-    validateDirectoryResolutions, directoryRoleTree, directoryMenuGrants } from '../src/utils/enterprise-directory.js';
+    validateDirectoryResolutions, directoryRoleTree, directoryMenuGrants, directoryIsProtected, directoryAssignments,
+    directoryAddMembers } from '../src/utils/enterprise-directory.js';
 import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../src/views/system/utils/sysrole-menu-permission.js';
 
 test('browser optimistic hashes match canonical UTF-8 snapshots for Chinese and explicit empty values', async () => {
@@ -58,21 +59,127 @@ test('role tree rejects cycles without silently dropping the inaccessible portio
     ], Limits: [] }, 'role-1'), /循环/);
 });
 
-test('existing menu hosts embed the directory panel without introducing a separate route', () => {
-    for (const file of ['../src/views/form-engine/diy-table.vue', '../src/views/form-engine/left-right/LeftTreeJoinRightForm.vue']) {
-        const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-        assert.match(source, /EnterpriseDirectoryPanel/);
+test('existing tables open the directory through page and batch V8 actions without a separate route', () => {
+    const table = readFileSync(new URL('../src/views/form-engine/diy-table.vue', import.meta.url), 'utf8');
+    const split = readFileSync(new URL('../src/views/form-engine/left-right/LeftTreeJoinRightForm.vue', import.meta.url), 'utf8');
+    assert.match(split, /DiyTableRowlist/);
+    assert.doesNotMatch(split, /EnterpriseDirectoryPanel/);
+    assert.match(table, /V8\.OpenEnterpriseDirectory = self\.OpenEnterpriseDirectory/);
+    assert.doesNotMatch(table, /EnterpriseDirectoryPageAction|EffectiveBatchSelectMoreBtns/);
+    const resources = '../../Microi.Server/OfficialApplications/Resource/';
+    const accountPackage = JSON.parse(readFileSync(new URL(`${resources}app.microi.sys_user.json`, import.meta.url)));
+    const saasPackage = JSON.parse(readFileSync(new URL(`${resources}app.microi.saas-engine.json`, import.meta.url)));
+    for (const route of ['/mic-sys-user', '/mic-job', '/system/dept', '/system/role', '/osclients']) {
+        const menu = [...accountPackage.SysMenus, ...saasPackage.SysMenus].find(item => item.Url === route);
+        assert.ok(JSON.parse(menu.PageBtns).some(button => button.V8Code === 'await V8.OpenEnterpriseDirectory();'));
     }
+    const users = accountPackage.SysMenus.find(menu => menu.Url === '/mic-sys-user');
+    assert.ok(JSON.parse(users.BatchSelectMoreBtns).some(button => button.V8Code.includes('V8.TableRowSelected')));
     const source = readFileSync(new URL('../src/views/system/components/enterprise-directory-panel.vue', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /router\.push|window\.location\s*=/);
     assert.match(source, /platform-enterprise-directory/);
+    const { descriptor, errors } = parse(source);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'enterprise-directory-panel.vue', id: 'enterprise-directory' }).errors, []);
 });
 
 function directoryPanel() {
     const source = readFileSync(new URL('../src/views/system/components/enterprise-directory-panel.vue', import.meta.url), 'utf8');
     const script = parse(source).descriptor.script.content.replace(/^import\s[\s\S]*?;\s*/gm, '').replace('export default', 'return');
-    return new Function('Connection', 'Refresh', 'VideoPlay', 'SysroleMenuPermissionRow', script)({}, {}, {}, {});
+    const icons = ['ArrowDown', 'Connection', 'Refresh', 'VideoPlay', 'Plus', 'User', 'OfficeBuilding', 'Postcard', 'Switch', 'Files', 'SysroleMenuPermissionRow'];
+    return new Function(...icons, 'markRaw', 'directoryModeLabels', 'directoryIsProtected', script)(
+        ...icons.map(() => ({})), value => value, {}, directoryIsProtected);
 }
+
+function panelContext(overrides = {}) {
+    const component = directoryPanel();
+    const context = { ...component.data(), kind: 'User', ...overrides };
+    for (const [name, method] of Object.entries(component.methods)) context[name] ??= method.bind(context);
+    for (const [name, getter] of Object.entries(component.computed)) {
+        if (!(name in context)) Object.defineProperty(context, name, { get: getter.bind(context) });
+    }
+    return context;
+}
+
+test('opening the user directory requests only bootstrap and the visible page', async () => {
+    const calls = [];
+    let resolveBootstrap;
+    const bootstrap = new Promise(resolve => { resolveBootstrap = resolve; });
+    const context = panelContext({
+        call: async (action, parameters) => {
+            calls.push([action, parameters]);
+            if (action === 'Bootstrap') return bootstrap;
+            return { Rows: Array.from({ length: 100 }, (_, index) => ({ Id: `person-${index}` })) };
+        }
+    });
+    const opening = context.open();
+    assert.deepEqual(calls, [['Bootstrap', undefined], ['Read', { Kind: 'User', Page: 1 }]]);
+    resolveBootstrap({ Actor: { Owner: 'main', IsMaster: true, Administrator: true, Installed: true }, Tenants: [] });
+    await opening;
+    assert.equal(context.rows.length, 100);
+    assert.equal(context.initializing, false);
+});
+
+test('members list renders independently of its directory label lookup', async () => {
+    const calls = [];
+    let resolveLookup;
+    const lookup = new Promise(resolve => { resolveLookup = resolve; });
+    const context = panelContext({ visible: true, target: 'child', owner: 'main', section: 'members',
+        call: async action => {
+            calls.push(action);
+            return action === 'Read' ? lookup : [{ Id: 'member' }];
+        }
+    });
+    await context.loadSection();
+    assert.deepEqual(calls, ['Members', 'Read']);
+    assert.deepEqual(context.rows, [{ Id: 'member' }]);
+    assert.equal(context.sectionLoading, false);
+    resolveLookup({ Rows: [] });
+    await context.loadRoot('User');
+});
+
+test('directory search starts on page one and keeps terms with subsequent pages', async () => {
+    const queries = [];
+    const context = panelContext({ target: 'main', owner: 'main', page: 7, directorySearch: '  星海  ',
+        call: async (_, parameters) => { queries.push(parameters); return { Rows: [] }; } });
+    await context.applyDirectorySearch();
+    await context.loadSection();
+    assert.deepEqual(queries.map(({ Page, Search }) => ({ Page, Search })), [
+        { Page: 1, Search: '星海' }, { Page: 1, Search: '星海' }
+    ]);
+});
+
+test('adoption search combines text and managed-only status', () => {
+    const context = panelContext({ managedOnly: true, adoptionSearch: 'XINGHAI',
+        bootstrap: { Tenants: [{ OsClient: 'xinghai-oa' }, { OsClient: 'xinghai-biz' }, { OsClient: 'other' }],
+            Policies: [{ TargetOsClient: 'xinghai-oa', Mode: 'Managed' }, { TargetOsClient: 'other', Mode: 'Managed' }] } });
+    assert.deepEqual(context.filteredSystems.map(system => system.OsClient), ['xinghai-oa']);
+});
+
+test('selecting multiple managed systems keeps each system role distinct and deduplicates people', () => {
+    const systems = [{ OsClient: 'oa' }, { OsClient: 'biz' }];
+    assert.deepEqual(directoryAssignments(['employee', 'employee'], ['oa', 'biz'], { oa: ['viewer'], biz: ['operator'] }, systems),
+        [{ target: 'oa', people: ['employee'], roleIds: ['viewer'] }, { target: 'biz', people: ['employee'], roleIds: ['operator'] }]);
+    assert.throws(() => directoryAssignments(['employee'], ['independent'], {}, systems), /纳管状态/);
+});
+
+test('batch assignment preserves existing authorization and reads back uncertain writes before reporting', async () => {
+    const systems = [{ OsClient: 'oa' }, { OsClient: 'biz' }];
+    const calls = [];
+    const assignments = directoryAssignments(['one', 'two'], ['oa', 'biz'], { oa: ['viewer'] }, systems);
+    const results = await directoryAddMembers(assignments, {
+        requestIdFor: (target, person) => `${target}:${person}`,
+        call: async (action, input) => {
+            calls.push([action, input]);
+            if (action === 'Members') return [{ SourceUserId: 'two', Enabled: 1 }];
+            if (input.Target === 'biz' && input.SourceUserId === 'two') throw new Error('timeout');
+            return { Existing: input.SourceUserId === 'two', Member: { Enabled: 1 } };
+        }
+    });
+    assert.deepEqual(results.map(({ status }) => status), ['added', 'existing', 'added', 'existing']);
+    assert.equal(calls.filter(([action]) => action === 'AddMember').length, 4);
+    assert.deepEqual(calls.find(([action]) => action === 'Members'), ['Members', { Target: 'biz' }]);
+});
 
 test('role scope without a managed system never loads editable master roles', async () => {
     const component = directoryPanel();

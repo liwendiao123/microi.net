@@ -114,7 +114,7 @@ namespace Microi.net
                 ValidateEnterpriseDirectoryTarget(owner, target);
                 if (action == "ReadRows")
                     return new DosResult(1, ReadEnterpriseDirectoryRows(target, request.Value<string>("Kind"),
-                        request.Value<int?>("Page") ?? 1, request.Value<int?>("Take") ?? 100));
+                        request.Value<int?>("Page") ?? 1, request.Value<int?>("Take") ?? 100, request.Value<string>("Search")));
                 if (action == "ReadRow")
                     return new DosResult(1, ReadEnterpriseDirectoryRow(target, request.Value<string>("Kind"), request.Value<string>("Id")));
                 if (action == "ApplyRow" || action == "ApplyMembership")
@@ -215,7 +215,7 @@ namespace Microi.net
             return fields;
         }
 
-        private static JArray ReadEnterpriseDirectoryRows(string target, string kind, int page, int take)
+        private static JArray ReadEnterpriseDirectoryRows(string target, string kind, int page, int take, string search)
         {
             var database = OsClientExtend.GetClient(target).Db;
             var table = EnterpriseDirectoryPolicy.Table(kind);
@@ -223,10 +223,19 @@ namespace Microi.net
             if (fields.Length == 0) throw new InvalidOperationException("目标目录结构尚未安装。");
             page = Math.Max(1, page);
             take = Math.Min(100, Math.Max(1, take));
-            var rows = database.FromSql("SELECT " + string.Join(",", fields) + " FROM " + table
-                + " WHERE (IsDeleted=0 OR IsDeleted IS NULL) ORDER BY Id"
-                + EnterpriseDirectoryStore.Pagination(database, page, take)).ToList<dynamic>();
-            return JArray.FromObject(rows);
+            var searchFields = fields.Intersect(new[] { "Name", "Account", "JobName", "DeptName", "Code", "Phone", "Email" }).ToArray();
+            var keyword = (search ?? "").Trim();
+            if (keyword.Length > 100) throw new ArgumentException("搜索词不能超过 100 个字符。");
+            var searching = keyword.Length != 0 && searchFields.Length > 0;
+            var filter = searching
+                ? " AND (" + string.Join(" OR ", searchFields.Select(field => "LOWER(" + field + ") LIKE @search ESCAPE '!'")) + ")"
+                : "";
+            var command = database.FromSql("SELECT " + string.Join(",", fields) + " FROM " + table
+                + " WHERE (IsDeleted=0 OR IsDeleted IS NULL)" + filter + " ORDER BY Id"
+                + EnterpriseDirectoryStore.Pagination(database, page, take));
+            if (searching)
+                command.AddInParameter("search", "%" + keyword.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%");
+            return JArray.FromObject(command.ToList<dynamic>());
         }
 
         private static JObject ReadEnterpriseDirectoryRow(string target, string kind, string id)

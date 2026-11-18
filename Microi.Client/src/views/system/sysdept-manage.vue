@@ -1,6 +1,5 @@
 <template>
     <div id="divSysDeptManage" class="pluginPage" style="margin-top: 10px;padding:10px;background-color: var(--el-bg-color, #fff);">
-        <EnterpriseDirectoryPanel table-name="sys_dept" />
         <el-row>
             <el-col :span="24">
                 <el-card class="box-card no-padding-body">
@@ -218,7 +217,6 @@
 <script>
 import { Operation, RefreshLeft } from "@element-plus/icons-vue";
 import { computed } from "vue";
-import EnterpriseDirectoryPanel from "./components/enterprise-directory-panel.vue";
 import { useDiyStore } from "@/pinia";
 import Sortable from "sortablejs";
 import _ from "underscore";
@@ -226,7 +224,6 @@ import _ from "underscore";
 
 export default {
     components: {
-        EnterpriseDirectoryPanel,
         // C_V8Explain
         Operation,
         RefreshLeft
