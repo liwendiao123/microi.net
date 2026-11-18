@@ -9200,7 +9200,7 @@
       "SchemaVersion": 2,
       "ApplicationType": "MicroService",
       "IncludeSource": false,
-      "VersionNo": "v2.0.49",
+      "VersionNo": "v2.0.50",
       "EntryPath": "index.html",
       "Application": {
         "Id": "01KX83R13GPCHWW8JZ0B7RS0DP",
@@ -9215,8 +9215,8 @@
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
         "CurrentVersion": 108,
         "EntryPath": "index.html",
-        "BuildVersion": "v2.0.49",
-        "AppVersion": "v2.0.49",
+        "BuildVersion": "v2.0.50",
+        "AppVersion": "v2.0.50",
         "UpdateTime": "2026-10-29 17:13:25"
       },
       "PackageAssets": {
@@ -9226,7 +9226,7 @@
         "AppName": "吾码平台内置微服务",
         "ApplicationType": "MicroService",
         "IncludeSource": false,
-        "PackageVersion": "v2.0.49",
+        "PackageVersion": "v2.0.50",
         "PreparedTime": "2026-11-18 18:05:00"
       },
       "MicroService": {
@@ -9245,10 +9245,10 @@
         "IsEnable": 1,
         "StorageMode": "db",
         "Runtime": "micro-app",
-        "BuildVersion": "v2.0.49",
+        "BuildVersion": "v2.0.50",
         "EntryPath": "index.html",
-        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.49\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"c43b5255f1f39ecf93f51799871c8d0d6bf5d5deb23ef78a38abe0bb9ae20177\",\"DeliveryBatchId\":\"database-c43b5255f1f39ecf93f51799\",\"SourceManifestHash\":\"b9741336bce963b0262817d4f6c3df70368c520134fd12a286b00bd2ee1673cc\",\"RuntimeManifestHash\":\"c43b5255f1f39ecf93f51799871c8d0d6bf5d5deb23ef78a38abe0bb9ae20177\",\"VerifiedAt\":\"2026-11-18T10:05:00.000Z\",\"PublishedAt\":\"2026-11-18T10:05:00.000Z\",\"Assets\":[{\"Path\":\"assets/EnterpriseDirectory-Bn6grqQ0.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"Sha256\":\"e55dafa6dacceebfd33cce33cd23d4194c4a73a260df8de6029e876dfd2e2f1a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-CiI1z0fD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/EnterpriseDirectory-CiI1z0fD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-CiI1z0fD.js\",\"Sha256\":\"d116cedb733f9455af66543451f756424769b834876e676916f3fe5902aacf24\",\"Size\":534067,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BTzpSOC9.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/index-BTzpSOC9.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BTzpSOC9.css\",\"Sha256\":\"ee4cc52333ed331649efa75322a15d1aaddfb47eedde61dc6ab6df9872561f81\",\"Size\":265658,\"IsEntry\":false},{\"Path\":\"assets/index-pk8CVQTE.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/index-pk8CVQTE.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-pk8CVQTE.js\",\"Sha256\":\"3010cb473229b1e0707e91fa25f2ef57044b67e614186a20907cc26c258acfb1\",\"Size\":826011,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"2d400e22bdb60df0f308b73cfbea61770e221dda559f1a8b4ffccb7eaf0f23ec\",\"Size\":383,\"IsEntry\":true}]}",
-        "AssetsJson": "[{\"Path\":\"assets/EnterpriseDirectory-Bn6grqQ0.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"Sha256\":\"e55dafa6dacceebfd33cce33cd23d4194c4a73a260df8de6029e876dfd2e2f1a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-CiI1z0fD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/EnterpriseDirectory-CiI1z0fD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-CiI1z0fD.js\",\"Sha256\":\"d116cedb733f9455af66543451f756424769b834876e676916f3fe5902aacf24\",\"Size\":534067,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BTzpSOC9.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/index-BTzpSOC9.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BTzpSOC9.css\",\"Sha256\":\"ee4cc52333ed331649efa75322a15d1aaddfb47eedde61dc6ab6df9872561f81\",\"Size\":265658,\"IsEntry\":false},{\"Path\":\"assets/index-pk8CVQTE.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/assets/index-pk8CVQTE.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-pk8CVQTE.js\",\"Sha256\":\"3010cb473229b1e0707e91fa25f2ef57044b67e614186a20907cc26c258acfb1\",\"Size\":826011,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.49/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"2d400e22bdb60df0f308b73cfbea61770e221dda559f1a8b4ffccb7eaf0f23ec\",\"Size\":383,\"IsEntry\":true}]",
+        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.50\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"c43b5255f1f39ecf93f51799871c8d0d6bf5d5deb23ef78a38abe0bb9ae20177\",\"DeliveryBatchId\":\"database-c43b5255f1f39ecf93f51799\",\"SourceManifestHash\":\"d5639a68239aad7fb47dbb20268a8f4dbd983c3c27d09ce67cc49db696525820\",\"RuntimeManifestHash\":\"c43b5255f1f39ecf93f51799871c8d0d6bf5d5deb23ef78a38abe0bb9ae20177\",\"VerifiedAt\":\"2026-11-18T10:05:00.000Z\",\"PublishedAt\":\"2026-11-18T10:05:00.000Z\",\"Assets\":[{\"Path\":\"assets/EnterpriseDirectory-Bn6grqQ0.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"Sha256\":\"e55dafa6dacceebfd33cce33cd23d4194c4a73a260df8de6029e876dfd2e2f1a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-CiI1z0fD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/EnterpriseDirectory-CiI1z0fD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-CiI1z0fD.js\",\"Sha256\":\"d116cedb733f9455af66543451f756424769b834876e676916f3fe5902aacf24\",\"Size\":534067,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BTzpSOC9.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/index-BTzpSOC9.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BTzpSOC9.css\",\"Sha256\":\"ee4cc52333ed331649efa75322a15d1aaddfb47eedde61dc6ab6df9872561f81\",\"Size\":265658,\"IsEntry\":false},{\"Path\":\"assets/index-pk8CVQTE.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/index-pk8CVQTE.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-pk8CVQTE.js\",\"Sha256\":\"3010cb473229b1e0707e91fa25f2ef57044b67e614186a20907cc26c258acfb1\",\"Size\":826011,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"2d400e22bdb60df0f308b73cfbea61770e221dda559f1a8b4ffccb7eaf0f23ec\",\"Size\":383,\"IsEntry\":true}]}",
+        "AssetsJson": "[{\"Path\":\"assets/EnterpriseDirectory-Bn6grqQ0.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-Bn6grqQ0.css\",\"Sha256\":\"e55dafa6dacceebfd33cce33cd23d4194c4a73a260df8de6029e876dfd2e2f1a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-CiI1z0fD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/EnterpriseDirectory-CiI1z0fD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-CiI1z0fD.js\",\"Sha256\":\"d116cedb733f9455af66543451f756424769b834876e676916f3fe5902aacf24\",\"Size\":534067,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BTzpSOC9.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/index-BTzpSOC9.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BTzpSOC9.css\",\"Sha256\":\"ee4cc52333ed331649efa75322a15d1aaddfb47eedde61dc6ab6df9872561f81\",\"Size\":265658,\"IsEntry\":false},{\"Path\":\"assets/index-pk8CVQTE.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/assets/index-pk8CVQTE.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-pk8CVQTE.js\",\"Sha256\":\"3010cb473229b1e0707e91fa25f2ef57044b67e614186a20907cc26c258acfb1\",\"Size\":826011,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.50/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"2d400e22bdb60df0f308b73cfbea61770e221dda559f1a8b4ffccb7eaf0f23ec\",\"Size\":383,\"IsEntry\":true}]",
         "DistHash": "c43b5255f1f39ecf93f51799871c8d0d6bf5d5deb23ef78a38abe0bb9ae20177",
         "AssetCount": 6,
         "TotalSize": "2007791",
@@ -9285,7 +9285,7 @@
           "Sort": 105,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9307,7 +9307,7 @@
           "Sort": 0,
           "IsHome": 1,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9329,7 +9329,7 @@
           "Sort": 5,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9351,7 +9351,7 @@
           "Sort": 10,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9373,7 +9373,7 @@
           "Sort": 20,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9395,7 +9395,7 @@
           "Sort": 30,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9417,7 +9417,7 @@
           "Sort": 40,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9439,7 +9439,7 @@
           "Sort": 50,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9461,7 +9461,7 @@
           "Sort": 60,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9483,7 +9483,7 @@
           "Sort": 70,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/syslog\",\"/mic-system-monitor\"],\"RetireLegacyMenus\":true}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9510,7 +9510,7 @@
           "Sort": 80,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/microi-store\"]}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9535,7 +9535,7 @@
           "Sort": 90,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9557,7 +9557,7 @@
           "Sort": 100,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"LegacyMenuUrls\":[\"/xiaoxitongzhisz\"],\"RetireLegacyMenus\":true,\"SourceFile\":\"src/PlatformReminders.vue\"}",
           "SourceDirName": "microi-platform-service",
           "LegacyMenuUrls": [
@@ -9583,7 +9583,7 @@
           "Sort": 110,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"SourceFile\":\"src/SaasPromotion.vue\"}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9605,7 +9605,7 @@
           "Sort": 130,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"SourceFile\":\"src/SearchStorageManagement.vue\"}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9627,7 +9627,7 @@
           "Sort": 140,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"SourceFile\":\"src/SearchStorageManagement.vue\"}",
           "SourceDirName": "microi-platform-service"
         },
@@ -9649,7 +9649,7 @@
           "Sort": 120,
           "IsHome": 0,
           "IsEnable": 1,
-          "BuildVersion": "v2.0.49",
+          "BuildVersion": "v2.0.50",
           "RouteMetaJson": "{\"Anonymous\":true,\"SourceFile\":\"src/SaasPublicTrial.vue\"}",
           "SourceDirName": "microi-platform-service"
         }

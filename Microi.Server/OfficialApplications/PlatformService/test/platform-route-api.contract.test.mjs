@@ -20,6 +20,7 @@ test('platform routes select all source components and preserve their API contra
   const marketplace = read('src/Marketplace.vue');
 
   assert.deepEqual(routes.map(route => route.path), [
+    '/enterprise-directory',
     '/create-empty-tenant',
     '/tenant-database-upgrade',
     '/app-store-data-selector',
@@ -61,7 +62,11 @@ test('platform routes select all source components and preserve their API contra
   assert.equal(publicTrial.RouteMetaJson.Anonymous, true);
   assert.equal(publicTrial.SourceFile, 'src/SaasPublicTrial.vue');
   assert.equal(routes.find(route => route.path === '/saas-promotion').RouteMetaJson?.Anonymous, undefined);
-  assert.match(main, /createApp,\s*h,\s*nextTick,\s*shallowRef/);
+  assert.equal(routes.find(route => route.path === '/enterprise-directory').RouteMetaJson?.Anonymous, undefined);
+  assert.match(main, /defineAsyncComponent\(\(\) => import\('\.\/EnterpriseDirectory\.vue'\)\)/);
+  assert.match(main, /route\.includes\('\/enterprise-directory'\) \? EnterpriseDirectory/);
+  assert.match(read('src/EnterpriseDirectory.vue'), /ApiEngine\.Run\('platform-enterprise-directory'/);
+  assert.match(main, /createApp,\s*defineAsyncComponent,\s*h,\s*nextTick,\s*shallowRef/);
   assert.match(main, /const activeRoute = shallowRef\(readRoute\(hostData\)\)/);
   assert.match(main, /h\(resolveRootComponent\(activeRoute\.value\),\s*\{ key: activeRoute\.value, initialSection:/);
   assert.match(main, /initialSection: activeRoute\.value\.includes\('xiaoxitongzhisz'\) \? 'Business'/);

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Dos.Common;
 using Dos.ORM;
@@ -31,6 +33,7 @@ namespace Microi.net
         private const string TenantPlatformRuntimeNoticeMarker = "/* OFFICIAL_CREATE_IF_MISSING_API_ENGINE_NOTICE_V1";
         private const string DefaultPlatformRuntimeHookBody = "return { Code : 1 };";
         private const int ImporterLimitMemoryMb = 8192;
+        private const int MaxBootstrapRuntimeBytes = 5 * 1024 * 1024;
         private static int PrivilegedEngineLimitRecursion => Math.Min(5000, CreateV8EngineParam.MaxLimitRecursion);
         private static readonly string[] RequiredResourceNames = { ImportPackageResourceName, BootstrapPackageResourceName };
         private static readonly string[] RuntimeDependencyPackageResourceNames = { BootstrapPackageResourceName };
@@ -107,9 +110,7 @@ namespace Microi.net
                     }
                     using (var reader = new StreamReader(stream))
                     {
-                        var content = reader.ReadToEnd();
-                        ValidateResourceContent(resourceName, content);
-                        resources[resourceName] = content;
+                        resources[resourceName] = ValidateResourceContent(resourceName, reader.ReadToEnd());
                     }
                 }
             }
@@ -1243,19 +1244,51 @@ AND COLUMN_NAME IN ('Id','TableId','UserId','DataBaseId','ParentId')")
 
         private static Task<Dictionary<string, string>> LoadUpgradeResourcesAsync() => Task.FromResult(LoadBundledResources());
 
-        private static void ValidateResourceContent(string name, string content)
+        private static string ValidateResourceContent(string name, string content)
         {
             if (string.IsNullOrWhiteSpace(content)) throw new InvalidOperationException("启动资源为空：" + name);
             if (name == ImportPackageResourceName)
             {
                 if (!content.Contains("PACKAGE_MANAGED_OVERWRITE_V2") || !content.Contains("app.microi.bootstrap.json"))
                     throw new InvalidOperationException("启动导入器缺少覆盖安装及恢复包可信边界。");
-                return;
+                return content;
             }
             var package = JObject.Parse(content);
-            if (name != BootstrapPackageResourceName || package["PackageInfo"]?["AppId"]?.ToString() != "app.microi.bootstrap"
-                || !HasPackagedMarketplaceRuntime(package))
+            if (name != BootstrapPackageResourceName || package["PackageInfo"]?["AppId"]?.ToString() != "app.microi.bootstrap")
                 throw new InvalidOperationException("启动恢复包身份或商城运行资产无效。");
+            var expanded = ExpandBootstrapRuntimeAssets(package);
+            if (!HasPackagedMarketplaceRuntime(package))
+                throw new InvalidOperationException("启动恢复包身份或商城运行资产无效。");
+            return expanded ? package.ToString(Formatting.None) : content;
+        }
+
+        internal static bool ExpandBootstrapRuntimeAssets(JObject package)
+        {
+            var assets = package["ApplicationBundles"]?.Children<JObject>()
+                .SelectMany(bundle => bundle["BuildAssets"]?.Children<JObject>() ?? Enumerable.Empty<JObject>())
+                .ToArray() ?? Array.Empty<JObject>();
+            if (!assets.Any(asset => asset["GzipFileByteBase64"] != null))
+                return false;
+            if (assets.Length > 256 || assets.Any(asset => asset.Value<int?>("Size") is not (> 0 and <= MaxBootstrapRuntimeBytes))
+                || assets.Sum(asset => (long)asset.Value<int>("Size")) > MaxBootstrapRuntimeBytes)
+                throw new InvalidDataException("启动恢复运行文件超出容量限制。");
+            foreach (var asset in assets.Where(asset => asset["GzipFileByteBase64"] != null))
+            {
+                var compressed = asset.Value<string>("GzipFileByteBase64");
+                if (asset["FileByteBase64"] != null || asset["ContentBase64"] != null
+                    || string.IsNullOrEmpty(compressed) || compressed.Length > MaxBootstrapRuntimeBytes)
+                    throw new InvalidDataException("启动恢复运行文件的压缩内容无效。");
+                var bytes = new byte[asset.Value<int>("Size")];
+                using var input = new MemoryStream(Convert.FromBase64String(compressed), writable: false);
+                using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                gzip.ReadExactly(bytes);
+                if (gzip.ReadByte() != -1 || !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),
+                    asset.Value<string>("Sha256"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("启动恢复运行文件的长度或哈希不匹配。");
+                asset["FileByteBase64"] = Convert.ToBase64String(bytes);
+                asset.Remove("GzipFileByteBase64");
+            }
+            return true;
         }
 
         public static Task<bool> NeedRefreshAsync(string osClient)

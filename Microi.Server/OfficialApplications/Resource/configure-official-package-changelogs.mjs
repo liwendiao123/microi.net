@@ -53,7 +53,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "clientMinVersion": "8.5.10",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.49 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "content": "重新嵌入平台内置微服务 v2.0.50 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
   "releaseTime": "2026-11-18 18:05:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
@@ -62,7 +62,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "clientMinVersion": "9.1.18",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.49 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "content": "重新嵌入平台内置微服务 v2.0.50 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
   "releaseTime": "2026-11-18 18:05:00"
 
 }),
@@ -113,7 +113,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.49 的已校验运行产物与个人外观设置。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "content": "同步平台内置微服务 v2.0.50 的已校验运行产物与个人外观设置。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
   "releaseTime": "2026-11-18 18:05:00"
 })
 });
