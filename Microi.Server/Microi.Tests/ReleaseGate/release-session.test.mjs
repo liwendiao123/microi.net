@@ -278,6 +278,49 @@ release_stage_needed(){ case "$1" in image:*|docker:*:latest) return 1;; *) retu
   assert.match(result.stdout, /CALL:docker push registry\.example\/platform\/web:v8\.7\.3/);
   assert.match(result.stdout, /release-artifact\.mjs verify client/);
 });
+test('actual PC publication entry blocks stale image before sealing, tagging or pushing', () => {
+  const result = bashRun(shellFakes + String.raw`
+run_release_command(){
+  printf 'CALL:%s\n' "$*"
+  [[ "$*" != *release-client-image-verification.mjs* ]]
+}
+release_stage_needed(){ case "$1" in image:*) return 1;; *) return 0;; esac; }
+` + dockerFunction + '\ndocker_push_plan "PC|client|microi-web|web:{latest},web:{version}" 8.7.3\n');
+  assert.equal(result.status, 7);
+  assert.match(result.stdout, /release-client-image-verification\.mjs/);
+  assert.doesNotMatch(result.stdout, /CALL:docker (?:tag|push)/);
+});
+test('actual native Docker entry refuses all three successful commands without an IID, including cached fallback', () => {
+  const begin = entrySource.indexOf('RELEASE_LOADED_TAGS=()');
+  const imageHelper = entrySource.slice(begin, entrySource.indexOf('docker_push_plan() {', begin));
+  const result = bashRun(shellFakes + String.raw`
+set -e
+MICROI_RELEASE_WORKSPACE="$PWD"
+MICROI_RELEASE_SCRATCH=$(mktemp -d)
+trap 'rmdir "$MICROI_RELEASE_SCRATCH"/docker-image.* "$MICROI_RELEASE_SCRATCH"' EXIT
+START_TIME=1794979819
+sleep(){ :; }
+docker(){
+  if [ "$1" = image ] && [ "$2" = inspect ]; then return 1; fi
+  printf 'DOCKER:%s\n' "$*"
+}
+release_stage_needed(){ return 0; }
+node(){
+  if [[ "$1" = *release-built-image-identity.mjs ]]; then
+    test -f "$2"; return
+  elif [[ "$1" = session-tool ]]; then
+    printf 'SEAL:%s\n' "$*"
+  else command node "$@"
+  fi
+}
+` + imageHelper + '\n' + dockerFunction + '\ndocker_push_plan "PC|client|microi-web|web:{latest},web:{version}" 8.7.3\n');
+  assert.equal(result.status, 7, result.stderr);
+  const builds = result.stdout.split('\n').filter(value => value.startsWith('CALL:docker build --load --iidfile '));
+  assert.equal(builds.length, 3);
+  assert.equal(new Set(builds.map(value => value.match(/--iidfile (.*?) --provenance/)[1])).size, 3);
+  assert.match(builds[2], /--pull=false/);
+  assert.doesNotMatch(result.stdout, /SEAL:|CALL:docker (?:tag|push)/);
+});
 test('empty frontend version fails before Docker build or upload', () => {
   const result = bashRun(shellFakes + '\nrelease_stage_needed(){ return 0; }\n' + dockerFunction + '\ndocker_push_plan "PC|client|microi-web|web:{latest},web:{version}" ""\n');
   assert.equal(result.status, 7);

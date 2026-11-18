@@ -418,6 +418,12 @@ finish_windows_session() {
         release_workspace_lock
         exit "$_exit_code"
     fi
+    if [ "$_exit_code" -eq 0 ] && declare -F cleanup_loaded_release_tags >/dev/null; then
+        if ! cleanup_loaded_release_tags; then
+            echo "本轮构建临时镜像标签未能全部清理，已保留实际名称。" >&2
+            _exit_code=1
+        fi
+    fi
     if ! cleanup_release_scratch; then
         echo "临时文件清理未完成，已保留路径及错误回执：$MICROI_RELEASE_SCRATCH" >&2
         [ "$_exit_code" -ne 0 ] || _exit_code=1
@@ -2298,7 +2304,46 @@ docker_registry_login() {
     fi
 }
 
+RELEASE_LOADED_TAGS=()
+RELEASE_LOADED_IDS=()
+
+cleanup_loaded_release_tags() {
+    local index tag live_id failed=0
+    for index in "${!RELEASE_LOADED_TAGS[@]}"; do
+        tag="${RELEASE_LOADED_TAGS[$index]}"
+        live_id=$(docker image inspect "$tag" --format '{{.Id}}') || { failed=1; continue; }
+        if [ "$live_id" != "${RELEASE_LOADED_IDS[$index]}" ]; then
+            print_warning "临时标签已变化，保留 $tag"
+            failed=1
+            continue
+        fi
+        # 只解除本次临时标签，发布标签和镜像父层保持可用。
+        docker image rm --no-prune "$tag" >/dev/null || failed=1
+    done
+    return "$failed"
+}
+
 # Docker 推送函数（内联执行，不依赖外部脚本）
+build_loaded_release_image() {
+    local directory="$1" repository="$2"
+    shift 2
+    local attempt_dir
+    attempt_dir=$(mktemp -d "$MICROI_RELEASE_SCRATCH/docker-image.XXXXXXXX") || return 1
+    RELEASE_IMAGE_STAGE_TAG="${repository}:build-${START_TIME}-$$-${attempt_dir##*.}"
+    local iid_file="$attempt_dir/image.iid"
+    local identity_tool="$MICROI_RELEASE_WORKSPACE/Microi.Server/tools/release-built-image-identity.mjs"
+    # 待构建标签和 IID 文件都仅供这一次尝试使用。回退和重试重新申请路径与标签。
+    if docker image inspect "$RELEASE_IMAGE_STAGE_TAG" &>/dev/null; then
+        print_warning "本次独立镜像标签已被占用，停止构建。"
+        return 1
+    fi
+    (cd "$directory" && run_release_command docker build --load --iidfile "$iid_file" --provenance=false --sbom=false "$@" -t "$RELEASE_IMAGE_STAGE_TAG" .) || return 1
+    RELEASE_IMAGE_BUILT_ID=$(node "$identity_tool" "$iid_file" "$RELEASE_IMAGE_STAGE_TAG") || return 1
+    [[ "$RELEASE_IMAGE_BUILT_ID" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+    RELEASE_LOADED_TAGS+=("$RELEASE_IMAGE_STAGE_TAG")
+    RELEASE_LOADED_IDS+=("$RELEASE_IMAGE_BUILT_ID")
+}
+
 docker_push_plan() {
     local plan="$1"
     local version="$2"
@@ -2346,9 +2391,14 @@ docker_push_plan() {
     print_step "构建镜像: $local_image"
     local _docker_build_ok=false
     local _docker_build_attempt=1
+    local -a _base_images=(
+        --build-arg "MICROI_ASPNET_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/dotnet-aspnet:10.0.13"
+        --build-arg "MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9"
+        --build-arg "MICROI_NGINX_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/nginx:acs-sample-20260909"
+    )
     while [ "$_docker_build_attempt" -le 2 ]; do
         if [ "$plan_type" = api ]; then validate_publish_artifacts "$PUBLISH_DIR"; fi
-        if (cd "$build_dir" && run_release_command docker build --provenance=false --sbom=false --pull --build-arg "MICROI_ASPNET_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/dotnet-aspnet:10.0.13" --build-arg "MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9" --build-arg "MICROI_NGINX_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/nginx:acs-sample-20260909" -t "$local_image" .); then
+        if build_loaded_release_image "$build_dir" "$local_image" --pull "${_base_images[@]}"; then
             _docker_build_ok=true
             break
         fi
@@ -2361,16 +2411,23 @@ docker_push_plan() {
     if [ "$_docker_build_ok" != true ]; then
         print_warning "远端基础镜像连续拉取失败，尝试使用 Docker 本地缓存完成本次构建..."
         if [ "$plan_type" = api ]; then validate_publish_artifacts "$PUBLISH_DIR"; fi
-        if (cd "$build_dir" && run_release_command docker build --provenance=false --sbom=false --pull=false --build-arg "MICROI_ASPNET_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/dotnet-aspnet:10.0.13" --build-arg "MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9" --build-arg "MICROI_NGINX_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/nginx:acs-sample-20260909" -t "$local_image" .); then
+        if build_loaded_release_image "$build_dir" "$local_image" --pull=false "${_base_images[@]}"; then
             print_warning "已使用本地缓存的基础镜像完成构建；发布后请关注远端 Registry 连通性。"
         else
             print_fail "Docker 镜像构建失败，远端拉取和本地缓存均不可用: $local_image"
         fi
     fi
-    if [ -n "$MICROI_RELEASE_SESSION" ]; then
+    local_image="$RELEASE_IMAGE_BUILT_ID"
+    fi
+    if [ "$plan_type" = "client" ]; then
+        # docker-container 驱动默认可成功退出但只产出缓存。先解析真实本地 ID，
+        # 再逐文件核对镜像，避免给残留的同名镜像写断点或打远端标签。
+        [[ "$local_image" =~ ^sha256:[a-f0-9]{64}$ ]] || print_fail "PC 镜像 ID 格式错误。"
+        run_release_command node Microi.Server/tools/release-client-image-verification.mjs "$local_image" "$receipt" "$MICROI_RELEASE_CANDIDATE" || print_fail "PC 镜像文件与本次冻结编译产物不符；禁止上传。"
+    fi
+    if [ "$image_reused" != true ] && [ -n "$MICROI_RELEASE_SESSION" ]; then
         node "$MICROI_RELEASE_SESSION_TOOL" seal-image "$MICROI_RELEASE_SESSION" "$image_key" "$local_image" || print_fail "不能记录实际 Docker ImageID。"
         local_image=$(node "$MICROI_RELEASE_SESSION_TOOL" image "$MICROI_RELEASE_SESSION" "$image_key") || print_fail "新镜像实际身份不可读。"
-    fi
     fi
 
     # 固定版本标签在任何 latest 推送之前先全量核对；不能覆盖另一候选。
@@ -2536,8 +2593,8 @@ if [ "$PUBLISH_DOC" = true ]; then
     print_step "构建 Docker 镜像: microi.doc"
     # 当前阿里云镜像仓库不接受 BuildKit 附带的 OCI attestation manifest。
     # 本次独立标签避免并行文档构建覆盖共享 latest；后续晋级始终使用该标签。
-    DOC_IMAGE_TAG="microi.doc:docs-$(git rev-parse --short=12 HEAD)-$(date +%s)-$$"
-    (cd microi.doc/docs/.vitepress && run_release_command docker build --provenance=false --sbom=false -t "$DOC_IMAGE_TAG" .)
+    build_loaded_release_image microi.doc/docs/.vitepress microi.doc || print_fail "本次官网构建没有产生可验证的本地镜像。"
+    DOC_IMAGE_TAG="$RELEASE_IMAGE_BUILT_ID"
     print_success "Docker 镜像构建完成"
     if [ -n "$MICROI_RELEASE_SESSION" ]; then
         node "$MICROI_RELEASE_SESSION_TOOL" seal-tree "$MICROI_RELEASE_SESSION" docs "$PWD/microi.doc/docs/.vitepress/dist" "$DOC_IMAGE_TAG" || print_fail "官网构建断点保存失败。"

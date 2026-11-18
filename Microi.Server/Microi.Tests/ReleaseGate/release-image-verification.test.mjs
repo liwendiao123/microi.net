@@ -6,6 +6,8 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {projects,capturePlain,verifyEncrypted} from '../../tools/release-encryption.mjs';
 import {verifyApiImage} from '../../tools/release-image-verification.mjs';
+import {verifyClientImage} from '../../tools/release-client-image-verification.mjs';
+import {verifyLoadedBuild} from '../../tools/release-built-image-identity.mjs';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const hash=(b,algorithm='sha256')=>createHash(algorithm).update(b).digest('hex');
 const names=projects.map(p=>p+'.dll');
@@ -18,6 +20,49 @@ function tar(entries){
  }
  return Buffer.concat([...parts,Buffer.alloc(1024)]);
 }
+test('bound build IID refuses empty or stale output but accepts the matching loaded manifest and config IDs',()=>{
+ const f=fixture();try{
+  const iidFile=path.join(f.dir,'image.iid');
+  const inspect=()=>JSON.parse(f.runDocker(['image','inspect']));
+  assert.throws(()=>verifyLoadedBuild(iidFile,'fixture-build',inspect),/ENOENT/);
+  fs.writeFileSync(iidFile,'sha256:'+'e'.repeat(64));
+  assert.throws(()=>verifyLoadedBuild(iidFile,'fixture-build',inspect),/does not match this build IID/);
+  for(const iid of [f.configId,f.manifestId]){
+   fs.writeFileSync(iidFile,iid+'\n');
+   assert.equal(verifyLoadedBuild(iidFile,'fixture-build',inspect).imageId,f.manifestId);
+  }
+  assert.throws(()=>verifyLoadedBuild(iidFile,'fixture-build',ref=>
+    ref==='fixture-build'?inspect():{Id:'sha256:'+'f'.repeat(64)}),/different content/);
+ }finally{f.dispose();}
+});
+test('actual archived PC files and Nginx config must all match the frozen Web candidate',()=>{
+ const f=fixture();try{
+  const receipt=path.join(f.dir,'client-artifact.json');
+  const fixed=[
+   ['etc/nginx/conf.d/default.conf','server {}'],
+   ['usr/share/nginx/html/index.html','entry'],
+   ['usr/share/nginx/html/assets/site.js','const next = 1;'],
+  ];
+  const expected={'default.conf':hash(fixed[0][1]),'dist/index.html':hash(fixed[1][1]),'dist/assets/site.js':hash(fixed[2][1])};
+  fs.writeFileSync(receipt,JSON.stringify({schema:1,candidate:JSON.parse(fs.readFileSync(f.candidate)),files:expected}));
+  function image(entries){
+   const layer=tar(entries);
+   const config=Buffer.from(JSON.stringify({rootfs:{type:'layers',diff_ids:['sha256:'+hash(layer)]}}));
+   f.configId='sha256:'+hash(config);
+   f.archive=tar([['manifest.json',JSON.stringify([{Config:'config.json',Layers:['layer.tar']}])],['config.json',config],['layer.tar',layer]]);
+  }
+  const check=()=>verifyClientImage(f.manifestId,receipt,f.candidate,{runDocker:f.runDocker});
+  image(fixed);
+  assert.equal(check().filesVerified,3);
+  image([...fixed.slice(0,-1),[fixed[2][0],'const old = 1;']]);
+  assert.throws(check,/PC image differs from frozen artifact.*1 changed/s);
+  image([...fixed,['usr/share/nginx/html/assets/old.js','leftover']]);
+  assert.throws(check,/PC image differs from frozen artifact.*1 extra/s);
+  image(fixed);
+  fs.writeFileSync(f.candidate,JSON.stringify({fixture:'another release'}));
+  assert.throws(check,/another frozen source candidate/);
+ }finally{f.dispose();}
+});
 function fixture(){
  const parent=path.join(root,'.tmp');fs.mkdirSync(parent,{recursive:true});
  const dir=fs.mkdtempSync(path.join(parent,'release-image-cache-')),publish=path.join(dir,'publish');fs.mkdirSync(publish);
