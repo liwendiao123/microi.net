@@ -134,12 +134,14 @@ const stagedLocalMediaPoolSchema = localMediaPoolSchema.safeExtend({
 });
 const localMediaConfigurationSchema = z.union([
     z.object({ enabled: z.boolean().optional(), schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+        routingPolicy: z.literal('MeasuredPoolWithLegacyExclusive/1').nullable().optional(),
         pool: localMediaPoolSchema.nullable().optional(), profiles: profilePatches.optional() }).strict(),
     z.object({ enabled: z.literal(false), schemaVersion: z.literal(2),
+        routingPolicy: z.literal('MeasuredPoolWithLegacyExclusive/1').nullable().optional(),
         pool: stagedLocalMediaPoolSchema.nullable().optional(), profiles: profilePatches.optional() }).strict(),
 ]);
 export function registerSaasLocalMediaTools(server, client, tenant) {
-    server.tool('microi_manage_saas_local_media', 'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles patch; no arbitrary database fields, secrets, SQL or graph body. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. V2 enabled profiles also require measured pool approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.', { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
+    server.tool('microi_manage_saas_local_media', 'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles/routingPolicy patch; no arbitrary database fields, secrets, SQL or graph body. The optional fixed routingPolicy MeasuredPoolWithLegacyExclusive/1 requires matching backend on every API node: exact measured image/video profiles stay in the pool; other enabled legacy profiles and audio run exclusively under the SAME physical resource gate, never inventing parallel approval. Omit it for strict V2; changing routes requires all old tasks to drain. Business callers cannot choose execution mode, endpoint or resource. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. Strict V2 pool profiles require measured approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Pending exclusive intent cannot be erased by configuration Save; finish or explicitly cancel the original. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.', { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
         configuration: localMediaConfigurationSchema.optional() }, async (input) => {
         const failure = (message) => ({ content: [{ type: 'text', text: message }], isError: true });
         if (input.action === 'Inspect' && (input.configuration || input.expectedRevision || input.confirmExecution))
@@ -168,6 +170,8 @@ export function registerSaasLocalMediaTools(server, client, tenant) {
                 if (value === null || ['string', 'boolean', 'number'].includes(typeof value))
                     safe[key] = value;
             }
+            if (data.RoutingPolicy === null || data.RoutingPolicy === 'MeasuredPoolWithLegacyExclusive/1')
+                safe.RoutingPolicy = data.RoutingPolicy;
             if (result.Code !== 1) {
                 // 失败只保留后端归一化的两项诊断，再次拒绝控制字符/复合值；不能透传完整 Data 或异常秘密。
                 const parsedKey = profileKey.safeParse(data.ProfileKey);
@@ -196,7 +200,7 @@ export function registerSaasLocalMediaTools(server, client, tenant) {
             }
             if (data.Activity && typeof data.Activity === 'object' && !Array.isArray(data.Activity)) {
                 const activity = data.Activity;
-                safe.Activity = Object.fromEntries(['LegacyPendingOrRunning', 'PoolPendingOrRunning', 'ActiveClaims']
+                safe.Activity = Object.fromEntries(['LegacyPendingOrRunning', 'PoolPendingOrRunning', 'ActiveClaims', 'ExclusiveIntent']
                     .filter(key => typeof activity[key] === 'number' && Number.isSafeInteger(activity[key]) && Number(activity[key]) >= 0)
                     .map(key => [key, activity[key]]));
                 if (typeof activity.ClaimSchemaReady === 'boolean')

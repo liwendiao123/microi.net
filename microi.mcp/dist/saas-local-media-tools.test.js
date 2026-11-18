@@ -334,4 +334,39 @@ test('profile validation diagnostic rejects unsafe values and caps unique loader
         assert.deepEqual(JSON.parse((await call({ action: 'Inspect' })).content[0].text).Data, { ReasonCode: 'LocalMediaProfileValidationFailed', Persisted: false });
     });
 });
+test('explicit hybrid routing crosses the existing MCP tool and preserves only its fixed policy literal', async () => {
+    const revision = 'a'.repeat(64);
+    const received = [];
+    await withLocalMediaTool(async (input) => {
+        received.push(input);
+        return { Code: 1, Data: { Protocol: 'SaasLocalMediaConfiguration/2',
+                RoutingPolicy: 'MeasuredPoolWithLegacyExclusive/1', SecretValuesReturned: false,
+                Activity: { ExclusiveIntent: 1, ActiveClaims: 0, Secret: 'secret-intent' } } };
+    }, async (call) => {
+        const result = await call({ action: 'Plan', expectedRevision: revision,
+            configuration: { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1' } });
+        assert.notEqual(result.isError, true);
+        assert.equal(received.length, 1);
+        const parsed = JSON.parse(result.content[0].text).Data;
+        assert.equal(parsed.RoutingPolicy, 'MeasuredPoolWithLegacyExclusive/1');
+        assert.deepEqual(parsed.Activity, { ActiveClaims: 0, ExclusiveIntent: 1 });
+        assert.equal(parsed.SecretValuesReturned, false);
+        assert.doesNotMatch(JSON.stringify(result), /secret-intent/);
+    });
+});
+test('hybrid policy rejects alternate modes endpoints and control characters without invoking the backend', async () => {
+    let calls = 0;
+    await withLocalMediaTool(async () => { calls++; return { Code: 1 }; }, async (call) => {
+        for (const configuration of [
+            { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1\n' },
+            { routingPolicy: 'MeasuredPoolWithLegacyExclusive/2' },
+            { routingPolicy: 'LegacyExclusive' },
+            { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', ExecutionMode: 'LegacyExclusive' },
+            { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', Endpoint: 'http://caller.invalid/' },
+            { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', ResourceId: 'other-gpu' },
+        ])
+            assert.equal((await call({ action: 'Plan', configuration })).isError, true);
+        assert.equal(calls, 0);
+    });
+});
 //# sourceMappingURL=saas-local-media-tools.test.js.map

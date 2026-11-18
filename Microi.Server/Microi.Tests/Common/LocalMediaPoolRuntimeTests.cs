@@ -11,6 +11,63 @@ namespace Microi.Tests.Common;
 public sealed class LocalMediaPoolRuntimeTests
 {
     [Fact]
+    public async Task ExclusiveLostResponseOnlyQueriesOriginalAndPreservesCpuDirectorSeparation()
+    {
+        using var f = new Fixture(exclusive: true) { LoseResponse = true };
+        var parameters = f.Parameters();
+        Assert.Equal(2, (await f.Run(parameters, 1)).Code);
+        Assert.Equal("Unknown", f.Store.Current!.State);
+        f.CurrentConfigurationUnavailable = true;
+        Assert.Equal(1, (await f.Run(parameters, 2)).Code);
+        Assert.Equal(1, (await f.Run(parameters, 3)).Code);
+        Assert.Equal(1, f.PromptPosts);
+        Assert.Equal(1, f.FileWrites);
+        Assert.Equal("Released", f.Store.Current!.State);
+        Assert.All(f.RequestHosts, host => Assert.Contains(host, new[] { "image-1.test", "legacy.test" }));
+        Assert.Equal(2, f.ExclusivePhysicalMemoryChecks);
+    }
+
+    [Fact]
+    public async Task ExclusiveWaitingDoesNotUnloadOrPostBeforeTheCommonGateGrantsTheDevice()
+    {
+        using var f = new Fixture(exclusive: true);
+        f.Store.ExclusiveGateBusy = true;
+        Assert.Equal(2, (await f.Run(f.Parameters(), 1)).Code);
+        Assert.Equal(0, f.PromptPosts);
+        Assert.Equal(0, f.Unloads);
+        Assert.Empty(f.Hooks);
+        Assert.Empty(f.RequestHosts);
+    }
+
+    [Fact]
+    public async Task ExclusiveRechecksTheGateAfterBusinessClaimBeforeItsOnlyMediaPost()
+    {
+        using var f = new Fixture(exclusive: true);
+        f.Store.ExclusivePreparingAllowed = false;
+        Assert.Equal(2, (await f.Run(f.Parameters(), 1)).Code);
+        Assert.Equal(1, f.Hooks.Count(action => action == "Claim"));
+        Assert.Equal(0, f.PromptPosts);
+        Assert.Equal("Preparing", f.Store.Current!.State);
+    }
+
+    [Theory]
+    [InlineData("resource")]
+    [InlineData("endpoint")]
+    [InlineData("routing")]
+    public async Task ExclusiveNewSubmissionRejectsCurrentAuthorityDrift(string change)
+    {
+        using var f = new Fixture(exclusive: true);
+        var parameters = f.Parameters();
+        if (change == "resource") f.Configuration.ResourceId = "different-physical-gpu";
+        if (change == "endpoint") f.Configuration.Endpoint = "http://caller.test/";
+        if (change == "routing") f.Configuration.RoutingPolicy = null;
+        Assert.Equal(2, (await f.Run(parameters, 1)).Code);
+        Assert.Equal(0, f.PromptPosts);
+        Assert.Empty(f.Hooks);
+        Assert.Empty(f.RequestHosts);
+    }
+
+    [Fact]
     public async Task FreshObservationAfterBusinessClaimCanStopTheOnlyMediaPost()
     {
         using var f = new Fixture { ExhaustRamAtClaim = true };
@@ -187,11 +244,11 @@ public sealed class LocalMediaPoolRuntimeTests
         internal readonly List<string> Events = new(), Hooks = new(), RequestHosts = new(), HistoryPromptIds = new();
         internal AiLocalMediaConfiguration Configuration { get; }
         internal bool ExhaustRamAtClaim, LoseResponse, CurrentConfigurationUnavailable, ReplacedInstance;
-        internal int PromptPosts, FileWrites, ObservationCalls;
+        internal int PromptPosts, FileWrites, ObservationCalls, Unloads, ExclusivePhysicalMemoryChecks;
         internal int CompleteFailuresRemaining;
         internal bool MeasurementAdministrator = true;
         private bool _claimed;
-        internal Fixture(bool measurement = false)
+        internal Fixture(bool measurement = false, bool exclusive = false)
         {
             Directory.CreateDirectory(_root);
             var graph = JObject.Parse("""{"6":{"class_type":"CLIPTextEncode","inputs":{"text":"original"}},"7":{"class_type":"SaveImage","inputs":{}}}""");
@@ -218,6 +275,15 @@ public sealed class LocalMediaPoolRuntimeTests
                 Configuration.Measurement = new()
                 { PlanId = Guid.NewGuid().ToString("N"), PlanSha256 = new string('d', 64), BusinessId = "business" };
             }
+            if (exclusive)
+            {
+                Configuration.RoutingPolicy = AiLocalMediaRouting.HybridPolicy;
+                Configuration.ExecutionMode = AiLocalMediaRouting.ExclusiveMode;
+                Configuration.Worker = null;
+                Configuration.Approval = null;
+                Configuration.Endpoint = "http://legacy.test/";
+                profile.Key = "legacy-fixture";
+            }
             _http = new(this, false);
             _runtime = new(_http, (_, _) => CurrentConfigurationUnavailable ? throw new InvalidOperationException("disabled") : Configuration,
                 c => { Store.Configuration = c; return Store; }, (_, _) => true,
@@ -241,7 +307,7 @@ public sealed class LocalMediaPoolRuntimeTests
         };
         internal JObject Parameters()
         {
-            var request = JObject.FromObject(new LocalMediaRequest { WorkflowKey = "image-fixture", Prompt = "isolated", Width = 1024, Height = 1024, Frames = 1, Seed = 7 });
+            var request = JObject.FromObject(new LocalMediaRequest { WorkflowKey = Configuration.Profiles[0].Key, Prompt = "isolated", Width = 1024, Height = 1024, Frames = 1, Seed = 7 });
             var profile = JObject.FromObject(Configuration.Profiles[0]); var runtime = AiLocalMediaTaskRuntime.FreezeRuntime(Configuration);
             return new() { ["BusinessId"] = "business", ["RequestHash"] = new string('a', 64), ["Request"] = request,
                 ["FrozenProfile"] = profile, ["FrozenRuntime"] = runtime,
@@ -259,14 +325,20 @@ public sealed class LocalMediaPoolRuntimeTests
             {
                 ObservationCalls++; Events.Add("Observe");
                 return Reply(new JObject { ["Protocol"] = "MicroiMediaWorkerStatus/1", ["WorkerId"] = "image-1",
-                    ["InstanceId"] = ReplacedInstance ? new string('0', 64) : Configuration.Worker.InstanceId,
-                    ["RuntimeFingerprint"] = Configuration.Worker.RuntimeFingerprint, ["ResourceFingerprint"] = Configuration.Pool.ResourceFingerprint,
+                    ["InstanceId"] = ReplacedInstance ? new string('0', 64) : Configuration.Pool.Workers[0].InstanceId,
+                    ["RuntimeFingerprint"] = Configuration.Pool.Workers[0].RuntimeFingerprint, ["ResourceFingerprint"] = Configuration.Pool.ResourceFingerprint,
                     ["GpuUsageSource"] = "TorchCurrentReserved", ["RamUsageSource"] = "ProcessRssAnon", ["ObservedAtUtc"] = DateTime.UtcNow,
                     ["TotalVramMiB"] = 73415, ["FreeVramMiB"] = 73415, ["UsedVramMiB"] = 0, ["UsedRamBytes"] = 0,
                     ["HostAvailableRamBytes"] = ExhaustRamAtClaim && _claimed ? 1 : 128L << 30 });
             }
             if (path == "/queue") return Reply(JObject.Parse("""{"queue_running":[],"queue_pending":[]}"""));
-            if (path == "/free") return Reply(new());
+            if (path == "/free") { Unloads++; return Reply(new()); }
+            if (path == "/system_stats")
+            {
+                ExclusivePhysicalMemoryChecks++;
+                return Reply(new() { ["devices"] = new JArray(new JObject
+                { ["type"] = "cuda", ["vram_free"] = 72L << 30, ["torch_vram_free"] = 0 }) });
+            }
             if (path == "/prompt")
             {
                 PromptPosts++; Events.Add("Post");
@@ -298,13 +370,16 @@ public sealed class LocalMediaPoolRuntimeTests
             base.Dispose(disposing);
         }
     }
-    private sealed class FakePoolStore : ILocalMediaMeasurementStore
+    private sealed class FakePoolStore : ILocalMediaMeasurementStore, ILocalMediaExclusivePoolStore
     {
         internal AiLocalMediaConfiguration Configuration = null!;
         internal AiLocalMediaGpuStore.Row? Current;
         private string? _receipt;
         internal bool Stopped;
         internal int SaveReceiptFailuresRemaining;
+        internal bool ExclusiveGateBusy;
+        internal bool ExclusivePreparingAllowed = true;
+        internal int ExclusivePreparingChecks;
         public bool SubmissionStopped() => Stopped;
         public string? WaitReason { get; private set; }
         public IReadOnlyList<AiLocalMediaPoolClaim> ReadClaims() => Array.Empty<AiLocalMediaPoolClaim>();
@@ -319,6 +394,7 @@ public sealed class LocalMediaPoolRuntimeTests
         }
         public AiLocalMediaGpuStore.Row? Acquire(string task, string prompt, long fence)
         {
+            if (ExclusiveGateBusy) { WaitReason = "DrainingMediaPool"; return null; }
             Current ??= new() { ResourceId = Configuration.ResourceId, TaskKey = task, PromptId = prompt, Fence = fence, State = "Preparing" };
             if (Current.TaskKey != task || Current.Fence > fence) return null;
             Current.Fence = fence; return Current;
@@ -327,6 +403,8 @@ public sealed class LocalMediaPoolRuntimeTests
             => Configuration.Measurement != null ? Stopped ? "LocalMediaMeasurementNewSubmissionPaused" : null
             : AiLocalMediaPoolAdmission.Evaluate(Configuration.Pool, Configuration.Approval, Configuration.Worker,
                 Array.Empty<AiLocalMediaPoolClaim>(), observed, DateTime.UtcNow);
+        public bool ValidatePreparing(string task, long fence)
+            => ++ExclusivePreparingChecks == 1 || ExclusivePreparingAllowed;
         public bool Transition(string task, long fence, string before, string after, string? result = null)
         {
             if (Current?.TaskKey != task || Current.Fence != fence || Current.State != before) return false;
