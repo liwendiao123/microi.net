@@ -12,7 +12,10 @@ const { resolvePublicApplicationPreview: route, findInstalledPreviewApplication:
 const app = {Id:'app-row',AppKey:'taoyuan',ApplicationType:'Web',IsPublic:1,PreviewUrl:'https://file.microi.net/itdos/micro-app/taoyuan/index.html'};
 const runtime = {apiBase:'https://api.itdos.com',osClient:'iTdos',fileServer:'https://file.microi.net'};
 const source = app.PreviewUrl, target='https://api.itdos.com/micro-app/iTdos/taoyuan/index.html';
-test('两独立发行工程使用相同纯入口决策实现',()=>assert.equal(helperText,fs.readFileSync(new URL('Microi.Server/OfficialApplications/PlatformService/src/application-preview-entry.js',root),'utf8')));
+test('两独立发行工程使用相同纯入口决策实现',()=>{
+ const platformHelper = fs.readFileSync(new URL('Microi.Server/OfficialApplications/PlatformService/src/application-preview-entry.js',root),'utf8');
+ assert.equal(helperText.replaceAll('\r\n','\n'),platformHelper.replaceAll('\r\n','\n'));
+});
 for (const type of ['Web','UniApp','MicroService']) test(`${type} 当前公开入口交给原生 resolver`,()=>assert.equal(route(source,{...app,ApplicationType:type},runtime),target));
 test('旧官方 CDN 别名只在可信官方文件源中接受',()=>{
  assert.equal(route(source.replace('file.microi.net','static.itdos.com'),app,runtime),target);

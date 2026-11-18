@@ -1500,10 +1500,10 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(archive.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-mcp-conversation.js'), 'utf8'));
   const sourceContract=JSON.parse(await readFile(resolve(testDirectory,'official-api-source-contract.json'),'utf8'));
   // 企业目录三入口是完整账号包的受审增量；数量、唯一所有者、运行边界和完整源码同时锁定。
-  for (const [key,id,version,stop] of [
-    ['platform-enterprise-directory','01M7JZVY16T2TBWWNB27VVR1XB','v1.0.4',0],
-    ['platform-enterprise-directory-worker','01M7JZWPQ5Y53TWECTA3DAQZKS','v1.0.3',1],
-    ['platform-enterprise-session','01M7JZWAEKBZAA4EPMQKKDHC12','v1.0.3',0],
+  for (const [key,id,version,stop,anonymous] of [
+    ['platform-enterprise-directory','01M7JZVY16T2TBWWNB27VVR1XB','v1.0.5',0,0],
+    ['platform-enterprise-directory-worker','01M7JZWPQ5Y53TWECTA3DAQZKS','v1.0.3',1,0],
+    ['platform-enterprise-session','01M7JZWAEKBZAA4EPMQKKDHC12','v1.0.4',0,1],
   ]) {
     const actual=publishedEngines.get(key),entry=sourceContract.Entries.find(e=>e.Key===key);
     assert.ok(actual); assert.ok(entry);
@@ -1512,8 +1512,8 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
     assert.equal(actual.engine.Id,id);
     assert.equal(actual.engine.Version,version);
     assert.equal(actual.engine.ApiAddress,'/apiengine/'+key);
-    assert.equal(actual.engine.ApiRole,'[{"Id":"$authenticated","Name":"已登录用户"}]');
-    assert.equal(actual.engine.AllowAnonymous,0);
+    assert.equal(actual.engine.ApiRole,anonymous?'[]':'[{"Id":"$authenticated","Name":"已登录用户"}]');
+    assert.equal(actual.engine.AllowAnonymous,anonymous);
     assert.equal(actual.engine.EnableLog,0);
     assert.equal(actual.engine.StopHttp,stop);
     assert.deepEqual(actual.policy,{Ownership:'Platform',UpgradePolicy:'Managed'});

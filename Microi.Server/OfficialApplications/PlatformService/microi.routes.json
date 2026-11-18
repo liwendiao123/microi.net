@@ -1,5 +1,12 @@
 [
   {
+    "path": "/enterprise-directory",
+    "name": "enterprise-directory",
+    "title": "企业统一管理",
+    "sort": 105,
+    "isHome": false
+  },
+  {
     "path": "/create-empty-tenant",
     "name": "create-empty-tenant",
     "title": "创建SaaS租户",

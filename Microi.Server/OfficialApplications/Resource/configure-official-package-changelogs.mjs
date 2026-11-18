@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.15",
+  "version": "v9.1.19",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "修复已提交运行资产的压缩传输校验",
-  "changeType": "Fix",
-  "content": "制作当前应用安装包时，固定可信运行资产请求以identity并显式设置gzip/deflate/br的q=0，防止HTTP自动解压处理器补入压缩编码后将正确SHA对应的强ETag弱化。继续严格校验已提交租户、应用、版本、请求指纹、200状态、无重定向、原始字节大小和SHA；保留全部既有接口、结构、平台微服务与更新历史。",
-  "releaseTime": "2026-11-18 11:21:03"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.49 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.42",
+  "version": "v8.8.45",
   "serverMinVersion": "9.1.14",
-  "clientMinVersion": "9.1.12",
-  "title": "CPU导演并发与Redis原值比较删除",
-  "changeType": "Fix",
-  "content": "SaaS视频创作引擎新增受保护的网页导演模型目录AiVideoFlowModels，mediumtext可空列、只读字段与完整物理DDL一并交付；固定配置通过正式MCP管理员协议Inspect/Save维护：行锁版本CAS、共享密钥只写不读、脱敏回读与提交后刷新。包含CPU导演1至4有界并发配置，缺省1，未知占用保留且与媒体GPU隔离；Ollama真实并行须独立验收。保留JWT状态列只读锁定和全部最新平台资源；默认关闭，不复制或覆盖租户配置值。最低后端9.1.14。 新增受管缓存CompareDeleteString固定动作：单个String Key按ExpectedValue原子比较删除，保留租户/数据库与管理员边界；比较值不回显和不入明文审计，旧节点拒绝且不降级普通删除。保留原多路由、全部65项DDL及其它平台资源。",
-  "releaseTime": "2026-11-17 19:55:02"
+  "clientMinVersion": "9.1.18",
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.49 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 
 }),
   "app.microi.sso.json": Object.freeze({
@@ -74,13 +74,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.19",
-  "serverMinVersion": "9.1.10",
-  "clientMinVersion": "9.1.10",
-  "title": "企业统一目录与存量系统选择性纳管",
+  "version": "v8.7.21",
+  "serverMinVersion": "9.1.18",
+  "clientMinVersion": "9.1.18",
+  "title": "企业目录搜索与跨域单点登录",
   "changeType": "Feature",
-  "content": "复用账号、组织、岗位、角色和SaaS入口，提供存量身份核对、原Id映射、成员与岗位授权、可靠同步、角色退役、统一密码和已授权系统切换、离职撤权及安全退出。七张协议表仅交付空结构，不携带人员、纳管实例、密码、连接或任务；独立系统保持独立。需配套9.1.10及以上后端和前端。",
-  "releaseTime": "2026-11-17 04:42:23"
+  "content": "企业统一管理由模块页面 V8 按钮打开。系统帐号支持批量授权，目录支持搜索。切换使用 SaaS 登记域名和一次性授权码，在目标系统完成单点登录。",
+  "releaseTime": "2026-11-18 18:03:49"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",
@@ -92,13 +92,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.8",
+  "version": "v8.8.9",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.0",
@@ -109,12 +109,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 10:12:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.8",
+  "version": "v8.8.9",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.48 的已校验运行产物与个人外观设置。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "content": "同步平台内置微服务 v2.0.49 的已校验运行产物与个人外观设置。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 })
 });
 

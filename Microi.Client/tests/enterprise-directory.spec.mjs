@@ -5,7 +5,7 @@ import test from 'node:test';
 import { compileTemplate, parse } from '@vue/compiler-sfc';
 import { directoryCanonical, directoryHash, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryRoleTree, directoryMenuGrants, directoryIsProtected, directoryAssignments,
-    directoryAddMembers } from '../src/utils/enterprise-directory.js';
+    directoryAddMembers } from '../../Microi.Server/OfficialApplications/PlatformService/src/enterprise-directory.js';
 import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../src/views/system/utils/sysrole-menu-permission.js';
 
 test('browser optimistic hashes match canonical UTF-8 snapshots for Chinese and explicit empty values', async () => {
@@ -59,36 +59,57 @@ test('role tree rejects cycles without silently dropping the inaccessible portio
     ], Limits: [] }, 'role-1'), /循环/);
 });
 
-test('existing tables open the directory through page and batch V8 actions without a separate route', () => {
+test('existing tables open the built-in directory microservice through page and batch V8 actions', () => {
     const table = readFileSync(new URL('../src/views/form-engine/diy-table.vue', import.meta.url), 'utf8');
     const split = readFileSync(new URL('../src/views/form-engine/left-right/LeftTreeJoinRightForm.vue', import.meta.url), 'utf8');
     assert.match(split, /DiyTableRowlist/);
     assert.doesNotMatch(split, /EnterpriseDirectoryPanel/);
-    assert.match(table, /V8\.OpenEnterpriseDirectory = self\.OpenEnterpriseDirectory/);
+    assert.doesNotMatch(table, /EnterpriseDirectoryPanel|OpenEnterpriseDirectory/);
     assert.doesNotMatch(table, /EnterpriseDirectoryPageAction|EffectiveBatchSelectMoreBtns/);
     const resources = '../../Microi.Server/OfficialApplications/Resource/';
     const accountPackage = JSON.parse(readFileSync(new URL(`${resources}app.microi.sys_user.json`, import.meta.url)));
     const saasPackage = JSON.parse(readFileSync(new URL(`${resources}app.microi.saas-engine.json`, import.meta.url)));
-    for (const route of ['/mic-sys-user', '/mic-job', '/system/dept', '/system/role', '/osclients']) {
+    const tables = {
+        '/mic-sys-user': 'sys_user', '/mic-job': 'diy_job', '/system/dept': 'sys_dept',
+        '/system/role': 'sys_role', '/osclients': 'sys_osclients'
+    };
+    const dialogs = [];
+    const V8 = { OpenAppDialog: options => dialogs.push(options) };
+    for (const [route, tableName] of Object.entries(tables)) {
         const menu = [...accountPackage.SysMenus, ...saasPackage.SysMenus].find(item => item.Url === route);
-        assert.ok(JSON.parse(menu.PageBtns).some(button => button.V8Code === 'await V8.OpenEnterpriseDirectory();'));
+        const button = JSON.parse(menu.PageBtns).find(item => item.Id.startsWith('mci-enterprise-directory-'));
+        assert.ok(button);
+        new Function('V8', button.V8Code)(V8);
+        const dialog = dialogs.at(-1);
+        assert.equal(dialog.AppKey, 'microi-platform-service');
+        assert.equal(dialog.RoutePath, '/enterprise-directory');
+        assert.equal(dialog.Data.TableName, tableName);
     }
     const users = accountPackage.SysMenus.find(menu => menu.Url === '/mic-sys-user');
-    assert.ok(JSON.parse(users.BatchSelectMoreBtns).some(button => button.V8Code.includes('V8.TableRowSelected')));
-    const source = readFileSync(new URL('../src/views/system/components/enterprise-directory-panel.vue', import.meta.url), 'utf8');
+    V8.TableRowSelected = [{ Id: 'user-1', Name: '成员', Account: 'member', State: 1, Level: 1, Password: 'private' }];
+    const batch = JSON.parse(users.BatchSelectMoreBtns).find(button => button.Id === 'mci-enterprise-directory-assign');
+    new Function('V8', batch.V8Code)(V8);
+    assert.deepEqual(dialogs.at(-1).Data.SelectedRows, [{ Id: 'user-1', Name: '成员', Account: 'member', State: 1, Level: 1 }]);
+    const bundle = saasPackage.ApplicationBundles.find(item => item.Application.AppKey === 'microi-platform-service');
+    assert.ok(bundle.Routes.some(route => route.RoutePath === '/enterprise-directory'));
+    const source = readFileSync(new URL('../../Microi.Server/OfficialApplications/PlatformService/src/EnterpriseDirectory.vue', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /router\.push|window\.location\s*=/);
     assert.match(source, /platform-enterprise-directory/);
     const { descriptor, errors } = parse(source);
     assert.deepEqual(errors, []);
-    assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'enterprise-directory-panel.vue', id: 'enterprise-directory' }).errors, []);
+    assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'EnterpriseDirectory.vue', id: 'enterprise-directory' }).errors, []);
 });
 
 function directoryPanel() {
-    const source = readFileSync(new URL('../src/views/system/components/enterprise-directory-panel.vue', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../../Microi.Server/OfficialApplications/PlatformService/src/EnterpriseDirectory.vue', import.meta.url), 'utf8');
     const script = parse(source).descriptor.script.content.replace(/^import\s[\s\S]*?;\s*/gm, '').replace('export default', 'return');
     const icons = ['ArrowDown', 'Connection', 'Refresh', 'VideoPlay', 'Plus', 'User', 'OfficeBuilding', 'Postcard', 'Switch', 'Files', 'SysroleMenuPermissionRow'];
-    return new Function(...icons, 'markRaw', 'directoryModeLabels', 'directoryIsProtected', script)(
-        ...icons.map(() => ({})), value => value, {}, directoryIsProtected);
+    const elements = ['ElAlert', 'ElButton', 'ElCheckbox', 'ElCheckboxGroup', 'ElDatePicker', 'ElDialog', 'ElForm', 'ElFormItem',
+        'ElIcon', 'ElInput', 'ElOption', 'ElResult', 'ElSelect', 'ElSelectV2', 'ElSkeleton', 'ElSwitch', 'ElTabPane', 'ElTable',
+        'ElTableColumn', 'ElTabs', 'ElTag'];
+    const bindings = [...icons, ...elements];
+    return new Function(...bindings, 'markRaw', 'directoryModeLabels', 'directoryIsProtected', script)(
+        ...bindings.map(() => ({})), value => value, {}, directoryIsProtected);
 }
 
 function panelContext(overrides = {}) {

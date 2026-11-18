@@ -459,8 +459,8 @@
       "Kind": "ApiEngine",
       "SourceRole": "CanonicalReleaseSource",
       "File": "platform-enterprise-directory.js",
-      "Version": "v1.0.4",
-      "Sha256": "a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324",
+      "Version": "v1.0.5",
+      "Sha256": "74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f",
       "Package": "app.microi.sys_user.json"
     },
     {
@@ -477,8 +477,8 @@
       "Kind": "ApiEngine",
       "SourceRole": "CanonicalReleaseSource",
       "File": "platform-enterprise-session.js",
-      "Version": "v1.0.3",
-      "Sha256": "e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13",
+      "Version": "v1.0.4",
+      "Sha256": "554d06871bff9aa8fa515ce273ae3767eb4e1561253e9c82437624caf6b69d21",
       "Package": "app.microi.sys_user.json"
     }
   ]

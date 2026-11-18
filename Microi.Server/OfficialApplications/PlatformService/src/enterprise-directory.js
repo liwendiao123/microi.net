@@ -153,3 +153,23 @@ export function directoryMenuGrants(rows) {
     visit(rows);
     return result;
 }
+
+const standardRolePermissions = ['Read', 'Add', 'Edit', 'Del', 'Export', 'Import'];
+export const directoryRoleButtonGroups = ['MoreBtns', 'ExportMoreBtns', 'BatchSelectMoreBtns', 'PageBtns', 'PageTabs', 'FormBtns'];
+
+export function setRoleMenuChecked(row, checked) {
+    row._Check = Boolean(checked);
+    row.Permission = checked ? [...new Set([
+        ...standardRolePermissions,
+        ...directoryRoleButtonGroups.flatMap(group => (row[group] || []).map(button => button.Id).filter(Boolean))
+    ])] : [];
+    for (const child of row._Child || []) setRoleMenuChecked(child, checked);
+}
+
+export function ensureRoleMenuPathReadable(row, parentById) {
+    for (let node = row; node; node = parentById[node.Id]) {
+        node._Check = true;
+        const permissions = node.Permission || [];
+        node.Permission = [...new Set(['Read', ...permissions])];
+    }
+}
