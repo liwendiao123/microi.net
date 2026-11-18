@@ -116,6 +116,8 @@ def inspect_image(filename, image_id, dll_names, configuration=False, client_fil
         if config_id != image_id:
             # Buildx 直载时若无 config.digest 标注，从同一不可变 OCI 清单回读绑定。
             manifest_path = "blobs/sha256/" + image_id.split(":", 1)[1]
+            if manifest_path not in entries:
+                raise ValueError("Docker config digest differs from immutable image ID and no matching OCI manifest exists")
             oci_manifest_bytes = small_entry(manifest_path, 1024 * 1024)
             if "sha256:" + hashlib.sha256(oci_manifest_bytes).hexdigest() != image_id:
                 raise ValueError("Docker OCI manifest digest differs from immutable image ID")
