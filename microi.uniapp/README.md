@@ -210,7 +210,7 @@ npm run build:mp-weixin
 dist/build/mp-weixin
 ```
 
-在微信开发者工具中将 `dist/build/mp-weixin` 作为正式项目重新导入，再上传代码。HBuilderX 运行到小程序时打开的 `dist/dev/mp-weixin` 用于调试，包含调试代码及 App 专用资源。
+HBuilderX「运行到微信开发者工具」生成的 `dist/dev/mp-weixin` 会自动压缩 JS。App 专用资源放在 `src/static/app/`，微信开发和正式构建均自动跳过该目录。运行 `npm run check:mp-quality:dev` 可检查实际开发包是否至少预留 300 KiB。发行时导入 `dist/build/mp-weixin`。
 
 微信生产构建自动执行 `check:mp-quality`，主包达到 **1.5 MiB**、出现跨分包同步引用或发现孤立 JS 时，构建返回失败。集福鲤的正式构建会把仅由分包使用的关联列表组件放到各调用分包内，减少主包体积。
 

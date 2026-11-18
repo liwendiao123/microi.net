@@ -45,16 +45,16 @@
       },
       "icons": {
         "ios": {
-          "appstore": "src/static/app-icons/ios/appstore.png",
+          "appstore": "src/static/app/app-icons/ios/appstore.png",
           "iphone": {
-            "app@2x": "src/static/app-icons/ios/iphone-app-2x.png",
-            "app@3x": "src/static/app-icons/ios/iphone-app-3x.png",
-            "notification@2x": "src/static/app-icons/ios/notification-2x.png",
-            "notification@3x": "src/static/app-icons/ios/notification-3x.png",
-            "settings@2x": "src/static/app-icons/ios/settings-2x.png",
-            "settings@3x": "src/static/app-icons/ios/settings-3x.png",
-            "spotlight@2x": "src/static/app-icons/ios/spotlight-2x.png",
-            "spotlight@3x": "src/static/app-icons/ios/spotlight-3x.png"
+            "app@2x": "src/static/app/app-icons/ios/iphone-app-2x.png",
+            "app@3x": "src/static/app/app-icons/ios/iphone-app-3x.png",
+            "notification@2x": "src/static/app/app-icons/ios/notification-2x.png",
+            "notification@3x": "src/static/app/app-icons/ios/notification-3x.png",
+            "settings@2x": "src/static/app/app-icons/ios/settings-2x.png",
+            "settings@3x": "src/static/app/app-icons/ios/settings-3x.png",
+            "spotlight@2x": "src/static/app/app-icons/ios/spotlight-2x.png",
+            "spotlight@3x": "src/static/app/app-icons/ios/spotlight-3x.png"
           }
         }
       }
