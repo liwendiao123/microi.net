@@ -723,7 +723,6 @@ export default {
             } finally {
                 self.deploying = false;
             }
-
         },
 
         // 下载License文件

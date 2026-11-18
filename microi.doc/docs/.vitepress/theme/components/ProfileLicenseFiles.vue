@@ -189,4 +189,3 @@ onUnmounted(() => { alive = false; historyGeneration++; captchaGeneration++; pas
   .mci-license-captcha img { width: 100px; }
 }
 </style>
-

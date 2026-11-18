@@ -91,4 +91,3 @@ test("file selection clears the native input after handling and rejects unsigned
     assert.equal(fixture.requests.length, 0);
     assert.equal(fixture.messages[0][0], "error");
 });
-

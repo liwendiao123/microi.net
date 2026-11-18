@@ -89,4 +89,3 @@ test('package projection preserves all unrelated resources and is idempotent', (
   assert.equal(JSON.stringify([model.SysApiEngines[1], model.DDLStatements, model.DataSets]), unrelated);
   assert.equal(configureLicenseFilesPackage(model), false);
 });
-

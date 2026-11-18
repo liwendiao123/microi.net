@@ -377,7 +377,6 @@
                             <button type="button" class="mobile-icon-btn" :class="{ 'is-active': cardCompactMode }" :aria-label="cardCompactMode ? '展开卡片字段' : '收缩卡片字段'" :aria-pressed="cardCompactMode" @click="cardCompactMode = !cardCompactMode">
                                 {{ cardCompactMode ? '展开' : '收缩' }}
                             </button>
-
                         </div>
                     </div>
                     <!-- <template v-if="IsPermission('NoSearch')">
@@ -502,7 +501,6 @@
                 >
                     {{ SysMenuModel.AddBtnText || (IsWorkFlowMenu() ? $t('Msg.StartWorkflow') : $t('Msg.Add')) }}
                 </el-button>
-
 
                 <!--DIY移动端浮动操作按钮（FAB）-->
                 <div class="mobile-fab-container" v-if="!PropsEmbedded && ShowAddByRoute && !IsTrashMode && cardSelection.length === 0" :class="{ 'is-docked': !fabPosition }" :style="GetFabContainerStyle()">

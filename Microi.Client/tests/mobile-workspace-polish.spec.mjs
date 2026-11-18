@@ -103,4 +103,3 @@ test('mobile directory navigation uses the neutral header style without losing i
     assert.doesNotMatch(trigger, /type="primary"/);
     assert.match(source, /\.mobile-tree-toolbar \.el-button\s*\{[^}]*width:\s*var\(--mci-touch-target,\s*44px\)/);
 });
-

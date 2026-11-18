@@ -90,7 +90,7 @@ AI 在本地启动后端、跑 Playwright、做登录态页面截图或调用需
 本地和远端 E2E 统一传真实 `Account` / `Pwd`。需要跳过图形验证码时，只能在目标租户 `sys_config.AutoTestSkipCaptcha=true` 后传 `_AutomationTestLogin=true`；它只跳过验证码，绝不能绕过密码校验。禁止恢复 `DevLoginBypass`、`X-Microi-Dev-Key`、`_DEV_BYPASS_` 或让脚本自动改写后端 `appsettings`。测试完成后不持久化账号密码。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=workspace-conventions-028 sha256=6ff58ce80aab2bd47c5af022382159e98e4c4ca5eb955281e61918079d4175a5 -->
+<!-- microi-progressive:chunk id=workspace-conventions-028 sha256=fa71a93fe55294ca62a752d3bb81fc5c5594f3939edb2615e06a6dca062ff1a7 -->
 ## V8 远端/本地同步收尾约定
 
 AI 通过 MCP、接口引擎、数据库脚本或平台 API 修改任何远端 V8 代码后，任务结束前必须把远端当前生效代码同步回本地 `Microi-V8-Engine/<server>/<osClient>/` 目录，并做一次同步状态复核。
@@ -113,6 +113,8 @@ AI 通过 MCP、接口引擎、数据库脚本或平台 API 修改任何远端 V
 - 当远端代码与本地代码完全一致但插件仍提示“本地未推送”时，优先校准 `.microi-meta.json` 的 `updateTime/filePath` 与本地文件 `mtime`，并再次执行插件口径同步检查；不要让时间戳误差遗留给用户。
 - AI 通过 MCP/API 直接写远端 V8 后，必须立即回读远端当前生效代码到本地并校准 `.microi-meta.json` 与文件 `mtime`。这不是可选清理动作，而是交付完成条件；否则 VS Code 插件会按时间戳继续提示“本地未推送”。
 - 若同步状态非 0，必须先列出具体文件并分类处理：正文一致仅校准 meta/mtime，远端较新则拉回，本地较新则推送，双方都改过则人工合并。生产资金/资产系统不能为清状态盲目覆盖远端。
+- 同一服务器目录的 CLI/IDE `pull`、`sync status` 与推送预检必须串行：状态检查也可能校准并写入 `.microi-meta.json`，不能视为纯只读。采用整份元数据原子替换的客户端中，不同 scope 并行仍可能以旧快照覆盖新接口或按钮索引；原子改名不等于跨进程合并。优先单进程 `sync status --scope all`，不为提速并行同目录的分类检查与拉取，也不终止其他任务的同步进程。
+- 拉取返回成功但新增资源仍显示“服务器新增待拉取”时，分别核对实际文件、元数据 Key、路径及更新时间；待同目录操作结束后通过官方入口串行补拉并复测。只有完整正文一致时才按既有规则校准时间，禁止手工伪造索引、忽略差异或覆盖远端以消除提示。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=workspace-conventions-029 sha256=e90e532f9448b67f98f28a68fd4ea45b79868cf25fc14c5283b9074e91559f27 -->

@@ -212,3 +212,30 @@ test('legacy MicroService without v3 committed fields retains its immutable tena
   assert.equal(h.run().length, 3);
   assert.equal(h.queries.length, 0); assert.equal(h.reads.length, 0);
 });
+
+test('binary committed resolver disables transport compression to preserve strong manifest ETag', () => {
+  const h = harness();
+  const bytes = Buffer.from([137,80,78,71,13,10,26,10,0,255,128,42]);
+  h.bodies.clear(); h.bodies.set('assets/favicon.png', bytes);
+  h.assets.splice(0, h.assets.length, { Path:'assets/favicon.png',
+    FilePathName:prefix+'assets/favicon.png', Size:bytes.length, Sha256:sha(bytes) });
+  h.manifest.Assets=structuredClone(h.assets);
+  h.response(params => ({ StatusCode:200, Content:'', RawBytes:bytes,
+    Headers:[{Name:'ETag',Value:(params.Headers?.['Accept-Encoding']==='identity'?'':'W/')+'"'+sha(bytes)+'"'}] }));
+  const result=h.run();
+  assert.deepEqual(Buffer.from(result[0].FileByteBase64,'base64'),bytes);
+  assert.equal(h.reads[0].Headers['Accept-Encoding'],'identity');
+  assert.equal(h.reads[0].RequireSsrfProtection,true);
+});
+test('identity encoding retains rejection of weak ETags and same-size altered binary bytes', () => {
+  for(const kind of ['weak','wrong','corrupt','redirect']){
+    const h=harness(),bytes=Buffer.from([137,80,78,71,0,255]);
+    h.bodies.clear();h.bodies.set('assets/favicon.png',bytes);
+    h.assets.splice(0,h.assets.length,{Path:'assets/favicon.png',FilePathName:prefix+'assets/favicon.png',Size:bytes.length,Sha256:sha(bytes)});
+    h.manifest.Assets=structuredClone(h.assets);
+    h.response(()=>({StatusCode:kind==='redirect'?302:200,Content:'',
+      RawBytes:kind==='corrupt'?Buffer.alloc(bytes.length,17):bytes,
+      Headers:[{Name:'ETag',Value:kind==='weak'?'W/"'+sha(bytes)+'"':kind==='wrong'?'"'+'b'.repeat(64)+'"':'"'+sha(bytes)+'"'}]}));
+    assert.throws(()=>h.run());
+  }
+});

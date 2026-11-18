@@ -47,7 +47,6 @@ export function mergeVideoFlowMother(model,exported,{kind,version,releaseTime,se
    expected.push(cpuName);
    field.Description='CPU网页导演共享端点并发上限1至4，缺省1；仅正式MCP microi_manage_saas_videoflow以Revision/CAS维护。缩容不取消已受理/未知任务，不占媒体GPU槽；实际Ollama并行和容量需独立运维验收。';
   }
-
   for(const name of expected)if(fields.filter(row=>row.Name===name).length!==1||columns.filter(row=>row.COLUMN_NAME===name).length!==1)throw Error('VideoFlowSaaSFieldClosureInvalid:'+name);
   const catalog=fields.find(row=>row.Name==='AiVideoFlowModels'),catalogColumn=columns.find(row=>row.COLUMN_NAME==='AiVideoFlowModels');
   if(catalog.Type!=='mediumtext'||catalogColumn.COLUMN_TYPE!=='mediumtext'||catalogColumn.DATA_TYPE!=='mediumtext'||catalogColumn.IS_NULLABLE!=='YES'||catalogColumn.COLUMN_DEFAULT!==null)throw Error('VideoFlowSaaSModelsPhysicalContractInvalid');

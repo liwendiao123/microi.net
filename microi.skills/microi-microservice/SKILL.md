@@ -202,6 +202,11 @@ Tab，不能借当前路由、激活当前页或重挂业务页来读取。异�
 
 菜单 `OpenType=MicroService` 时一次绑定 `MicroServiceId`、
 `MicroServicePageId`、`MicroServiceRoutePath`、`MicroServiceKey`。
+上述四项是业务绑定核对项，不代表所有历史租户都存在四个同名物理列。更新已有菜单前先查当前
+Schema：若仅有前三列，使用正式更新工具保存三项真实关联，并从关联的 `sys_microiservice.MsKey`
+独立核对稳定 Key；不要向普通增量更新传入不存在的 `MicroServiceKey` 列。Manifest/创建工具中的
+`microServiceKey` 仍是可移植语义引用，不能删除。工具提示“接口返回成功但远端回读不一致”时，
+先核对已生效字段、原菜单身份及真实服务/页面关系，再处理未完成部分，不盲目重放全部绑定。
 完整系统 Manifest 不得固化不同租户会变化的两个 Id；模块声明 `openType=MicroService`、`microServiceKey` 和 `microServiceRoutePath` 即可，由 `microi_generate_system` 在任何写入前回读 `sys_microiservice/sys_microiservice_page`，解析并校验当前租户的 `MicroServiceId/MicroServicePageId`。微服务或页面不存在时必须在首个写操作前失败，不能留下半套系统。
 复杂弹窗用 `V8.OpenAppDialog`，业务参数放 `Data`，回调放顶层。
 

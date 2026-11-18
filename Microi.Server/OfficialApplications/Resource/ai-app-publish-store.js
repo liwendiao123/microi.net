@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: ai_app_publish_store
- * Version: v2.1.4
+ * Version: v2.1.6
  * Function:
  * - 应用源码、运行与正式安装包发布。已提交V3运行资产按当前租户、应用、版本与请求指纹验证对象身份，私有HDFS不足时使用固定平台稳定地址，并校验实际字节大小和SHA256。
  * - 组合运行应用从源权威记录携带严格IsPublic/IsApprove标记，拒绝请求覆盖与无效类型；保留历史公开兼容和源码独立授权。
@@ -617,7 +617,9 @@ function readRuntimeAssetBase64(runtimeAsset, path) {
     try {
       var stableRequest = {
         Url: apiOrigin + normalizedStablePath,
-        Timeout: 120
+        Timeout: 120,
+        // 固定清单校验原始字节；禁用传输压缩，避免正确SHA的强ETag被宿主弱化后误拒绝。
+        Headers: { 'Accept-Encoding': 'identity' }
       };
       // The existing strict HTTP primitive disables automatic redirects and
       // applies the SaaS-managed platform SSRF policy to this trusted origin.
