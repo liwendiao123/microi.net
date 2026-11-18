@@ -92,7 +92,7 @@ public class VideoFlowRuntimeTests
     [Fact]
     public void VideoFlow_configuration_is_not_projected_or_inherited_by_other_tenants()
     {
-        var fields=new[]{"AiVideoFlowEnabled","AiVideoFlowServiceUrl","AiVideoFlowSharedSecret","AiVideoFlowTimeoutSeconds","AiVideoFlowAllowedOrigins","AiVideoFlowModelId"};
+        var fields=new[]{"AiVideoFlowEnabled","AiVideoFlowServiceUrl","AiVideoFlowSharedSecret","AiVideoFlowTimeoutSeconds","AiVideoFlowAllowedOrigins","AiVideoFlowModelId","AiVideoFlowModels",VideoFlowDirectorCpuPolicy.Field};
         var values=new JObject();foreach(var field in fields)values[field]="private";
         var projection=TenantConfigurationSecurity.CreateV8Projection(values);
         foreach(var field in fields){Assert.Null(projection[field]);Assert.False(TenantConfigurationSecurity.ShouldCopyFromMain(field));}
@@ -222,6 +222,7 @@ public class VideoFlowRuntimeTests
         internal JObject? Receipt;
         internal string? FailSave;
         internal bool FailDebit, FailDiagnostic;
+        internal bool PreserveAssistantReasoning;
         private readonly ModelHandler handler;
         private readonly HttpClient client;
         internal ModelHarness(Func<HttpResponseMessage> response)
@@ -244,7 +245,7 @@ public class VideoFlowRuntimeTests
                 if (FailDiagnostic) throw new IOException("private-database-password");
                 var next = AiVideoFlowModelReceiptStore.UnknownResult(State ?? "Submitted", "hash", "hash", Receipt, diagnostic);
                 if (next != null) { State = "Unknown"; Receipt = next; }
-            }, token);
+            }, token, PreserveAssistantReasoning);
             Sends = handler.Calls;
             return result;
         }
@@ -356,6 +357,53 @@ public class VideoFlowRuntimeTests
         Assert.True(Diagnostic(result).Value<bool>("ResponseComplete"));
         Assert.Equal("VideoFlowModelResponseEncodingInvalid", Diagnostic(result).Value<string>("ReasonCode"));
         Assert.Equal("VideoFlowModelUpstreamRejected", JObject.FromObject(result.Data).Value<string>("ReasonCode"));
+    }
+
+    [Theory]
+    [InlineData(408)]
+    [InlineData(500)]
+    [InlineData(502)]
+    [InlineData(503)]
+    [InlineData(504)]
+    [InlineData(524)]
+    public async Task Model_gateway_or_provider_failure_stays_unknown_and_never_retries(int status)
+    {
+        using var harness = new ModelHarness(() => new HttpResponseMessage((HttpStatusCode)status)
+        { Content = new StringContent("private-gateway-body-never-persist") });
+        var result = await harness.Run();
+        Assert.Equal("Unknown", harness.State); Assert.Equal(0, result.Code);
+        Assert.Equal(1, harness.Sends); Assert.Equal(0, harness.Debits);
+        Assert.True(JObject.FromObject(result.Data).Value<bool>("RequiresManualReview"));
+        Assert.False(JObject.FromObject(result.Data).Value<bool>("CanRetry"));
+        Assert.Equal(status, Diagnostic(result).Value<int>("HttpStatus"));
+        Assert.DoesNotContain("private-gateway-body", harness.Receipt!.ToString());
+    }
+
+    [Fact]
+    public async Task Model_partial_error_response_is_not_treated_as_definitive_rejection()
+    {
+        using var harness = new ModelHarness(() =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("prefix") };
+            response.Content.Headers.ContentLength = 30;
+            return response;
+        });
+        var result = await harness.Run();
+        Assert.Equal("Unknown", harness.State); Assert.Equal(1, harness.Sends); Assert.Equal(0, harness.Debits);
+        Assert.False(Diagnostic(result).Value<bool>("ResponseComplete"));
+        Assert.False(JObject.FromObject(result.Data).Value<bool>("CanRetry"));
+    }
+
+    [Fact]
+    public async Task Model_trusted_reasoning_survives_durable_completion_without_entering_diagnostics()
+    {
+        var response = JObject.Parse(ModelResponse);
+        response["choices"]![0]!["message"]!["reasoning_content"] = "private-protocol-state";
+        using var harness = new ModelHarness(() => Json(response.ToString())) { PreserveAssistantReasoning = true };
+        var result = await harness.Run();
+        Assert.Equal("Completed", harness.State); Assert.Equal(1, harness.Sends);
+        Assert.Equal("private-protocol-state", harness.Receipt!["Data"]!["Completion"]!["choices"]![0]!["message"]!.Value<string>("reasoning_content"));
+        Assert.DoesNotContain("private-protocol-state", Diagnostic(result).ToString());
     }
 
     [Fact]

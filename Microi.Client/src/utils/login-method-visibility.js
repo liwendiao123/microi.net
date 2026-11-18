@@ -4,6 +4,7 @@ export const LOGIN_METHOD_DISABLED_SETTINGS = Object.freeze({
     Microi: "DisableLoginMicroi",
     Gitee: "DisableLoginGitee",
     WeChat: "DisableLoginWeChat",
+    WeCom: "DisableLoginWeCom",
     GitHub: "DisableLoginGitHub"
 });
 

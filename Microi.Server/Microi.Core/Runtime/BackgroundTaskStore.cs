@@ -356,7 +356,7 @@ AND (IsDeleted=0 OR IsDeleted IS NULL) AND {RuntimeScopePredicate}")
         public static int ClearSucceeded(string osClient, string userKey)
         {
             var client = GetRequiredClient(osClient);
-            return FromSql(client, $@"UPDATE {TableName} SET IsDeleted=1,
+            return AiLocalMediaBackgroundTaskService.BindPoolWorkerParameters(FromSql(client, $@"UPDATE {TableName} SET IsDeleted=1,
 IdempotencyKey={ArchivedIdempotencySql(client)},UpdateTime=@p0
 WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Status='Succeeded'
   AND {RuntimeScopePredicate}
@@ -368,14 +368,30 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND St
                 .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("retainedPublicationWorker", OwnedWorkPublicationBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
-                .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
+                .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork()))
                 .ExecuteNonQuery();
+        }
+
+        internal static IReadOnlyDictionary<string, long> LocalMediaPoolLaneLoads(string osClient)
+        {
+            var result = AiLocalMediaBackgroundTaskService.WorkerApiEngineKeys.ToDictionary(key => key, _ => 0L, StringComparer.OrdinalIgnoreCase);
+            var rows = AiLocalMediaBackgroundTaskService.BindPoolWorkerParameters(FromSql(GetRequiredClient(osClient), $@"SELECT ApiEngineKey,COUNT(*) AS PendingCount FROM {TableName}
+WHERE OsClient=@tenant AND (IsDeleted=0 OR IsDeleted IS NULL) AND Status IN ('Pending','Running')
+AND ApiEngineKey IN ({AiLocalMediaBackgroundTaskService.PoolWorkerSqlParameterList}) AND {RuntimeScopePredicate} GROUP BY ApiEngineKey")
+                .AddInParameter("tenant", osClient).AddInParameter("runtimeType", CurrentRuntimeOsClientType())
+                .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())).ToList<dynamic>();
+            foreach (var row in rows)
+            {
+                var item = JObject.FromObject((object)row); var key = item.Value<string>("ApiEngineKey");
+                if (key != null && result.ContainsKey(key)) result[key] = item.Value<long>("PendingCount");
+            }
+            return result;
         }
 
         public static int SoftDelete(string osClient, string userKey, string taskId)
         {
             var client = GetRequiredClient(osClient);
-            return FromSql(client, $@"UPDATE {TableName} SET IsDeleted=1,
+            return AiLocalMediaBackgroundTaskService.BindPoolWorkerParameters(FromSql(client, $@"UPDATE {TableName} SET IsDeleted=1,
 IdempotencyKey={ArchivedIdempotencySql(client)},UpdateTime=@p0
 WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id=@p3
   AND {RuntimeScopePredicate}
@@ -389,7 +405,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
                 .AddInParameter("retainedTimelineWorker", AiTimelineExportBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("retainedPublicationWorker", OwnedWorkPublicationBackgroundTaskService.WorkerApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
-                .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
+                .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork()))
                 .ExecuteNonQuery();
         }
 

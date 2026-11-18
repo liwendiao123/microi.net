@@ -32,7 +32,8 @@ test("SaaS engine declares every changed legacy managed-engine baseline", () => 
       ],
     },
     admin_build_sanitized_empty_database: {
-      current: "e5ed8afbcfc01e73435197a61086d56b0c5a44b5b49479190f0c0dacf4971397",
+      // 正式 v1.1.3 存储兼容正文；发布共同基线继续保留，不用新正文改写 BaseHash。
+      current: "245e102346a45806a6efb64a4796654e1864364b58586fac6fa500e5a7f39d8e",
       base: "85b761933d95ab62267a5dbd3bdd480c47b841897214dfae2f5c2ded70260508",
       compatible: [],
     },

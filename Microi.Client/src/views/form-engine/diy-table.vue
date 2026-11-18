@@ -6,6 +6,10 @@
             padding: _IsTableChild ? '0px' : '0px',
             paddingTop : (_IsTableChild || diyStore.IsPhoneView) ? '0px' : '0px' }"
     >
+        <EnterpriseDirectoryPanel
+            v-if="!_IsTableChild && ContainerClass !== 'left-right-diy-table' && ['sys_user','sys_dept','sys_role','diy_job','sys_osclients'].includes(String(CurrentDiyTableModel?.Name || '').toLowerCase())"
+            :table-name="CurrentDiyTableModel?.Name || ''"
+        />
         <MicroiMqttExecutionLogs
             v-if="!_IsTableChild && CurrentDiyTableModel?.Name === 'mci_mqtt_log'"
             :AllClients="true"
@@ -362,17 +366,17 @@
                             && SysMenuModel
                             && SysMenuModel.GeneralSeaarch !== 1"
                         style="display: flex;align-items: center;gap: 10px;justify-content: center;">
-                        <el-input class="keyword-input" v-model="Keyword" @input="InputGetDiyTableRow({ _PageIndex: 1 })" :placeholder="$t('Msg.Search')">
-                            <template #prepend><el-button :icon="RefreshLeft" @click="InitSearch();GetDiyTableRow({ _PageIndex: 1 });"></el-button></template>
-                            <template #append><el-button :icon="Search" @click="GetDiyTableRow({ _PageIndex: 1 })"></el-button></template>
+                        <el-input class="keyword-input" v-model="Keyword" @input="InputGetDiyTableRow({ _PageIndex: 1 })" @keyup.enter="GetDiyTableRow({ _PageIndex: 1 })" :placeholder="$t('Msg.Search')" aria-label="搜索当前列表">
+                            <template v-if="!diyStore.IsPhoneView || Keyword" #prepend><el-button :icon="RefreshLeft" aria-label="重置搜索" @click="InitSearch();GetDiyTableRow({ _PageIndex: 1 });"></el-button></template>
+                            <template #append><el-button :icon="Search" aria-label="执行搜索" @click="GetDiyTableRow({ _PageIndex: 1 })"></el-button></template>
                         </el-input>
                         <div v-if="diyStore.IsPhoneView" class="mobile-search-actions">
-                            <div v-if="ShowAddByRoute" class="mobile-icon-btn" @click="showMobileSearch=true">
-                                <el-icon :size="20"><Operation /></el-icon>
-                            </div>
-                            <div class="mobile-icon-btn" :class="{ 'is-active': cardCompactMode }" @click="cardCompactMode = !cardCompactMode">
-                                <el-icon :size="20"><Fold v-if="!cardCompactMode" /><Expand v-else /></el-icon>
-                            </div>
+                            <button v-if="ShowAddByRoute" type="button" class="mobile-icon-btn" aria-label="更多筛选" title="更多筛选条件" :aria-expanded="showMobileSearch" @click="showMobileSearch=true">
+                                更多
+                            </button>
+                            <button type="button" class="mobile-icon-btn" :class="{ 'is-active': cardCompactMode }" :aria-label="cardCompactMode ? '展开卡片字段' : '收缩卡片字段'" :aria-pressed="cardCompactMode" @click="cardCompactMode = !cardCompactMode">
+                                {{ cardCompactMode ? '展开' : '收缩' }}
+                            </button>
                         </div>
                     </div>
                     <!-- <template v-if="IsPermission('NoSearch')">
@@ -469,8 +473,9 @@
                 </div>
                 </el-config-provider>
 
+                <div v-if="diyStore.IsPhoneView" class="mobile-workbench-meta">
                 <!-- 移动端把总数与首要业务指标合并成 UniApp 式摘要条，避免多个统计面板挤占首屏。 -->
-                <section v-if="diyStore.IsPhoneView && MobileSummaryItems.length" class="mobile-list-summary" aria-label="列表摘要">
+                <section v-if="MobileSummaryItems.length" class="mobile-list-summary" aria-label="列表摘要">
                     <div
                         v-for="(item, summaryIndex) in MobileSummaryItems"
                         :key="'mobile_summary_' + (item.Id || item.Key || summaryIndex)"
@@ -487,26 +492,18 @@
                     </div>
                 </section>
 
-                <!-- 旧 TableReport/StatisticsFields 兼容区；桌面端继续完整展示，移动端已折叠到摘要条。 -->
-                <div v-if="!diyStore.IsPhoneView && secondaryTableReportItems.length > 0" class="table-report-panel" :style="{ 'grid-template-columns': tableReportGridCols }">
-                    <div
-                        v-for="item in secondaryTableReportItems"
-                        :key="item.Id || item.Label"
-                        :class="['table-report-card', item.Source === 'StatisticsFields' ? 'table-report-card--statistics' : '']"
-                        :style="{ '--report-color': item.Color || '#409eff' }"
-                    >
-                        <div class="table-report-icon">
-                            <fa-icon :icon="item.Icon || 'fas fa-chart-bar'" />
-                        </div>
-                        <div class="table-report-body">
-                            <div class="table-report-value" :title="String(item.Value ?? '')">{{ FormatTableReportValue(item.Value) }}</div>
-                            <div class="table-report-label" :title="item.Label">{{ item.Label }}</div>
-                        </div>
-                    </div>
-                </div>
+                <el-button
+                    v-if="ShowMobileAdd"
+                    type="primary"
+                    class="mobile-list-add"
+                    :loading="BtnLoading"
+                    @click="IsWorkFlowMenu() ? StartWorkFlow() : OpenDetail(null, 'Add')"
+                >
+                    {{ SysMenuModel.AddBtnText || (IsWorkFlowMenu() ? $t('Msg.StartWorkflow') : $t('Msg.Add')) }}
+                </el-button>
 
                 <!--DIY移动端浮动操作按钮（FAB）-->
-                <div class="mobile-fab-container" v-if="diyStore.IsPhoneView && !PropsEmbedded && ShowAddByRoute && !IsTrashMode && cardSelection.length === 0" :style="GetFabContainerStyle()">
+                <div class="mobile-fab-container" v-if="!PropsEmbedded && ShowAddByRoute && !IsTrashMode && cardSelection.length === 0" :class="{ 'is-docked': !fabPosition }" :style="GetFabContainerStyle()">
                     <!--遮罩层-->
                     <transition name="fab-overlay">
                         <div class="mobile-fab-overlay" v-if="showMobileFabMenu" @click="showMobileFabMenu = false"></div>
@@ -547,9 +544,29 @@
                         </div>
                     </transition>
                     <!--FAB主按钮-->
-                    <div class="mobile-fab-btn" :class="{ 'is-open': showMobileFabMenu }"
+                    <button type="button" class="mobile-fab-btn" aria-label="列表操作" :aria-expanded="showMobileFabMenu" :class="{ 'is-open': showMobileFabMenu }"
                         @mousedown="OnFabPointerDown" @touchstart="OnFabPointerDown" @click="OnFabClick">
                         <el-icon class="mobile-fab-icon"><CloseBold v-if="showMobileFabMenu" /><MoreFilled v-else /></el-icon>
+                        <span v-if="!showMobileFabMenu" class="mobile-fab-btn-label">操作</span>
+                    </button>
+                </div>
+                </div>
+
+                <!-- 旧 TableReport/StatisticsFields 兼容区；桌面端继续完整展示，移动端已折叠到摘要条。 -->
+                <div v-if="!diyStore.IsPhoneView && secondaryTableReportItems.length > 0" class="table-report-panel" :style="{ 'grid-template-columns': tableReportGridCols }">
+                    <div
+                        v-for="item in secondaryTableReportItems"
+                        :key="item.Id || item.Label"
+                        :class="['table-report-card', item.Source === 'StatisticsFields' ? 'table-report-card--statistics' : '']"
+                        :style="{ '--report-color': item.Color || '#409eff' }"
+                    >
+                        <div class="table-report-icon">
+                            <fa-icon :icon="item.Icon || 'fas fa-chart-bar'" />
+                        </div>
+                        <div class="table-report-body">
+                            <div class="table-report-value" :title="String(item.Value ?? '')">{{ FormatTableReportValue(item.Value) }}</div>
+                            <div class="table-report-label">{{ item.Label }}</div>
+                        </div>
                     </div>
                 </div>
 
@@ -1174,8 +1191,9 @@
                                                                 @open-table-child="OpenTableChildCell"
                                                                 @open-detail="OpenSpecialCellDetail"
                                                             />
-                                                            <span v-else class="card-title-tag" :class="'is-' + GetPresentationTone(tagField, item)" :style="GetPresentationFieldStyle(tagField)">
+                                                            <span v-else class="card-title-tag" :class="'is-' + GetPresentationTone(tagField, item)" :style="GetPresentationFieldStyle(tagField)" :title="GetMobileCardTagLabel(tagField) ? GetMobileCardTagLabel(tagField) + '：' + GetPresentationFieldValue(item, tagField) : GetPresentationFieldValue(item, tagField)">
                                                                 <fa-icon v-if="tagField.Icon" :icon="tagField.Icon" />
+                                                                <span v-if="GetMobileCardTagLabel(tagField)" class="card-title-tag-label">{{ GetMobileCardTagLabel(tagField) }}：</span>
                                                                 {{ GetPresentationFieldValue(item, tagField) }}
                                                             </span>
                                                         </template>
@@ -1274,6 +1292,7 @@
                                             v-show="!cardCompactMode || fieldIndex === 0"
                                             :key="field.Id"
                                             class="card-field-row"
+                                            :class="{ 'card-field-row--collapsed': cardCompactMode && fieldIndex !== 0 }"
                                         >
                                             <!--如果是表内编辑（卡片模式）-->
                                             <template v-if="SysMenuModel.InTableEdit && IsInTableEditField(field.Id) && field.Component !== 'DevComponent' && !IsSpecialTableField(field)">
@@ -1354,7 +1373,6 @@
                                             v-if="HasAnyPresentationFieldValue(item, CardBottomFieldList)
                                                 || (CardBottomFieldList.length === 0 && item.UpdateTime && (!PresentationCardConfig || PresentationCardConfig.ShowUpdateTime))
                                                 || (item.CreateTime && (!PresentationCardConfig || PresentationCardConfig.ShowCreateTime))
-                                                || (diyStore.IsPhoneView && HasAnyPresentationFieldValue(item, CardTopFieldList.slice(1)))
                                                 || (diyStore.IsPhoneView && (ShouldShowRowDetailAction(item) || ShouldShowMobileCardMoreAction(item)))"
                                             class="card-bottom-row"
                                             @click.stop
@@ -1379,26 +1397,6 @@
                                                                 <fa-icon v-if="tagField.Icon" :icon="tagField.Icon" />
                                                                 <span v-if="tagField.ShowLabel">{{ tagField.Label }} </span>{{ GetPresentationFieldValue(item, tagField) }}
                                                             </span>
-                                                        </template>
-                                                    </template>
-                                                </template>
-                                                <template v-else-if="diyStore.IsPhoneView && HasAnyPresentationFieldValue(item, CardTopFieldList.slice(1))">
-                                                    <template v-for="tagField in CardTopFieldList.slice(1)" :key="'mobile-footer-meta-' + tagField.Id">
-                                                        <template v-if="HasPresentationFieldValue(item, tagField)">
-                                                            <span v-if="isMuban(tagField, { row: item })" v-safe-html:template="item[tagField.Name + '_TmpEngineResult']" class="card-mobile-footer-meta__item mci-template-output"></span>
-                                                            <DiyTableSpecialCell
-                                                                v-else-if="IsSpecialTableField(tagField)"
-                                                                class="card-mobile-footer-meta__item"
-                                                                compact
-                                                                :field="tagField"
-                                                                :row="item"
-                                                                :display-value="GetPresentationFieldValue(item, tagField)"
-                                                                :table-name="(CurrentDiyTableModel && CurrentDiyTableModel.Name) || TableName"
-                                                                :sys-menu-id="SysMenuId"
-                                                                @open-table-child="OpenTableChildCell"
-                                                                @open-detail="OpenSpecialCellDetail"
-                                                            />
-                                                            <span v-else class="card-mobile-footer-meta__item" :style="GetPresentationFieldStyle(tagField)">{{ GetPresentationFieldValue(item, tagField) }}</span>
                                                         </template>
                                                     </template>
                                                 </template>
@@ -2205,6 +2203,7 @@ export default {
         diyTableWorkflowRecordMixin
     ],
     components: {
+        EnterpriseDirectoryPanel: defineAsyncComponent(() => import("@/views/system/components/enterprise-directory-panel.vue")),
         DiyCardSelect,
         PanThumb,
         DiyImportDialog,
@@ -3662,3 +3661,4 @@ export default {
 </script>
 
 <style lang="scss" scoped src="./styles/diy-table-rowlist.scss"></style>
+<style lang="scss" scoped src="./styles/diy-mobile-list.scss"></style>

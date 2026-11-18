@@ -17,6 +17,7 @@ namespace Microi.net
                     "platform-external-login", "platform-external-login-callback"
                 },
                 ["IdentityVerification"] = new[] { "platform-identity-verification" },
+                ["LocalMediaLimits"] = new[] { "platform-local-media-limits" },
                 ["TenantSystemSettings"] = new[] { "platform-tenant-system-settings" },
                 ["PaymentChannelMetadata"] = new[] { "platform-payment-channel-metadata" },
                 ["WeChatContentSecurity"] = new[]

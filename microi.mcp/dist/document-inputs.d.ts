@@ -1,4 +1,4 @@
-import type { OcrRecognizeRequest, OcrRecognizeResult, TranslateFileRequest, TranslateFileResult } from './microi-client.js';
+import type { OcrRecognizeRequest, OcrRecognizeResult, OcrVideoOptions, TranslateFileRequest, TranslateFileResult } from './microi-client.js';
 export declare const OCR_MAX_BASE64_CHARACTERS: number;
 export interface PreparedMcpOcrInput {
     request: OcrRecognizeRequest;
@@ -17,6 +17,7 @@ export declare function prepareMcpOcrInput(input: {
     returnWordBox?: boolean;
     rasterizePdf?: boolean;
     pdfRotation?: 0 | 90 | 180 | 270;
+    video?: OcrVideoOptions;
 }): PreparedMcpOcrInput;
 export declare function buildMcpOcrResult(value: OcrRecognizeResult | null | undefined, options?: {
     includePages?: boolean;

@@ -383,10 +383,10 @@
                             </template>
                         </div>
                     </transition>
-                    <div class="mobile-fab-btn" :class="{ 'is-open': showMobileFabMenu }"
+                    <button type="button" class="mobile-fab-btn" aria-label="表单操作" :aria-expanded="showMobileFabMenu" :class="{ 'is-open': showMobileFabMenu }"
                         @mousedown="OnFabPointerDown" @touchstart="OnFabPointerDown" @click="OnFabClick">
                         <el-icon class="mobile-fab-icon"><CloseBold v-if="showMobileFabMenu" /><MoreFilled v-else /></el-icon>
-                    </div>
+                    </button>
                 </div>
             </div>
         </div>
@@ -396,16 +396,17 @@
             v-if="ShowFieldForm"
             class="diy-form-container diy-form-modern-dialog"
             :class="{
+                'diy-form-mobile-fullscreen': diyStore.IsPhoneView,
                 'diy-form-fixed-height': !!ResolvedDialogHeight || !!Height,
                 'diy-form-print-target': IsPrinting,
                 'is-webos-form-maximized': IsWebosWindowMaximized(),
                 'is-webos-form-minimized': WebosFormMinimized
             }"
-            :draggable="!IsWebosWindowMaximized()"
-            :fullscreen="IsWebosWindowMaximized()"
+            :draggable="!diyStore.IsPhoneView && !IsWebosWindowMaximized()"
+            :fullscreen="diyStore.IsPhoneView || IsWebosWindowMaximized()"
             align-center
             :width="GetOpenFormWidth()"
-            :style="IsWebosWindowMaximized() ? {} : GetOpenFormStyle()"
+            :style="diyStore.IsPhoneView || IsWebosWindowMaximized() ? {} : GetOpenFormStyle()"
             :modal="true"
             :modal-class="GetModernOverlayClass((ResolvedDialogHeight || Height) ? 'diy-form-fixed-height-overlay' : '')"
             :modal-append-to-body="true"
@@ -615,7 +616,7 @@
                 </div>
                 <!--移动端仅显示关闭按钮-->
                 <div v-if="diyStore.IsPhoneView" class="diy-form-dialog-actions is-mobile">
-                    <el-button :icon="Close" @click="CloseFieldForm('ShowFieldForm', 'Close', TableRowId)" />
+                    <el-button :icon="Close" aria-label="关闭表单" @click="CloseFieldForm('ShowFieldForm', 'Close', TableRowId)" />
                 </div>
             </template>
             <el-row class="clear diy-form-dialog-scroll-content" :gutter="20">
@@ -739,6 +740,10 @@
                 || (FormMode != 'View' && ShowSaveBtn && !IsWorkflowSubmitMode)
                 || (FormMode == 'View' && LimitEdit() && ShowUpdateBtn && !IsWorkflowSubmitMode)
             )">
+                <el-button v-if="FormMode != 'View'" :icon="Close" class="mobile-form-bottom-cancel"
+                    :disabled="BtnLoading || WfSubmitting" @click="CloseFieldForm('ShowFieldForm', 'Close', TableRowId)">
+                    {{ $t('Msg.Cancel') }}
+                </el-button>
                 <el-button v-if="ShowWfTopSubmitBtn"
                     :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" class="mobile-form-bottom-btn"
                     @click="TriggerWfSubmit()">
@@ -805,10 +810,10 @@
                         </div>
                     </div>
                 </transition>
-                <div class="mobile-fab-btn" :class="{ 'is-open': showMobileFabMenu }"
+                <button type="button" class="mobile-fab-btn" aria-label="表单操作" :aria-expanded="showMobileFabMenu" :class="{ 'is-open': showMobileFabMenu }"
                     @mousedown="OnFabPointerDown" @touchstart="OnFabPointerDown" @click="OnFabClick">
                     <el-icon class="mobile-fab-icon"><CloseBold v-if="showMobileFabMenu" /><MoreFilled v-else /></el-icon>
-                </div>
+                </button>
             </div>
         </el-dialog>
 
@@ -830,7 +835,7 @@
         <el-drawer
             v-if="ShowFieldFormDrawer"
             class="diy-form-container diy-form-modern-drawer"
-            :class="{ 'diy-form-print-target': IsPrinting }"
+            :class="{ 'diy-form-print-target': IsPrinting, 'diy-form-mobile-fullscreen': diyStore.IsPhoneView }"
             :modal-class="GetModernOverlayClass()"
             :modal="true"
             :size="GetOpenFormWidth()"
@@ -1039,7 +1044,7 @@
                 </div>
                 <!--移动端仅显示关闭按钮-->
                 <div v-if="diyStore.IsPhoneView" class="diy-form-dialog-actions is-mobile">
-                    <el-button type="primary" :icon="Close" @click="CloseFieldForm('ShowFieldFormDrawer', 'Close', TableRowId)" />
+                    <el-button :icon="Close" aria-label="关闭表单" @click="CloseFieldForm('ShowFieldFormDrawer', 'Close', TableRowId)" />
                 </div>
             </template>
 
@@ -1164,6 +1169,10 @@
                 || (FormMode != 'View' && ShowSaveBtn && !IsWorkflowSubmitMode)
                 || (FormMode == 'View' && LimitEdit() && ShowUpdateBtn && !IsWorkflowSubmitMode)
             )">
+                <el-button v-if="FormMode != 'View'" :icon="Close" class="mobile-form-bottom-cancel"
+                    :disabled="BtnLoading || WfSubmitting" @click="CloseFieldForm('ShowFieldFormDrawer', 'Close', TableRowId)">
+                    {{ $t('Msg.Cancel') }}
+                </el-button>
                 <el-button v-if="ShowWfTopSubmitBtn"
                     :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" class="mobile-form-bottom-btn"
                     @click="TriggerWfSubmit()">
@@ -1230,10 +1239,10 @@
                         </div>
                     </div>
                 </transition>
-                <div class="mobile-fab-btn" :class="{ 'is-open': showMobileFabMenu }"
+                <button type="button" class="mobile-fab-btn" aria-label="表单操作" :aria-expanded="showMobileFabMenu" :class="{ 'is-open': showMobileFabMenu }"
                     @mousedown="OnFabPointerDown" @touchstart="OnFabPointerDown" @click="OnFabClick">
                     <el-icon class="mobile-fab-icon"><CloseBold v-if="showMobileFabMenu" /><MoreFilled v-else /></el-icon>
-                </div>
+                </button>
             </div>
         </el-drawer>
 

@@ -25,9 +25,13 @@ public sealed class LoginSessionNamespaceTests
         var memory = (MemoryCache)cache;
         var providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
         var oldProvider = providerField.GetValue(null);
+        var oldMainTenant = OsClientDefault.OsClient;
         using var provider = new ServiceCollection().AddSingleton<IMicroiCacheTenant>(new CacheTenant(cache)).BuildServiceProvider();
         try
         {
+            // 会话仍执行真实主库凭据与企业目录检查；只将可信宿主指向本用例的原生
+            // SQLite，不把主库缺失误当成“未安装目录”，也不放宽生产的 fail-closed。
+            OsClientDefault.OsClient = tenant;
             providerField.SetValue(null, provider);
             var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(claims: new[] {
                 new Claim("UserId", userId), new Claim("OsClient", tenant),
@@ -52,7 +56,56 @@ public sealed class LoginSessionNamespaceTests
             memory.Values[legacyKey] = JsonConvert.SerializeObject(current);
             Assert.Null(await DiyToken.GetCurrentToken(token, tenant));
         }
-        finally { providerField.SetValue(null, oldProvider); }
+        finally
+        {
+            OsClientDefault.OsClient = oldMainTenant;
+            providerField.SetValue(null, oldProvider);
+        }
+    }
+
+    [Fact]
+    public async Task CachedSession_WithUnavailableDirectoryHost_RemainsRejectedAndUnmodified()
+    {
+        const string tenant = "coexist-test";
+        const string userId = "same-user";
+        const string legacyKey = "Microi:coexist-test:LoginTokenSysUser:same-user";
+        using var primary = new LegacySessionCredentialFixture(tenant, userId);
+        var newKey = SysUserLogic.BuildLoginProjectionCacheKey(tenant, userId);
+        var cache = DispatchProxy.Create<IMicroiCache, MemoryCache>();
+        var memory = (MemoryCache)cache;
+        var providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var oldProvider = providerField.GetValue(null);
+        var oldMainTenant = OsClientDefault.OsClient;
+        using var provider = new ServiceCollection().AddSingleton<IMicroiCacheTenant>(new CacheTenant(cache)).BuildServiceProvider();
+        try
+        {
+            // 有活动本地账号及两代缓存也不能绕过可信主库不可用；随机未登记宿主
+            // 避免借用其它用例的目录安装缓存，退出时恢复全局上下文。
+            var unavailableHost = "unavailable-directory-" + Guid.NewGuid().ToString("N");
+            Assert.False(OsClientExtend.ClientList.ContainsKey(unavailableHost));
+            OsClientDefault.OsClient = unavailableHost;
+            providerField.SetValue(null, provider);
+            var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(claims: new[] {
+                new Claim("UserId", userId), new Claim("OsClient", tenant),
+                new Claim(DiyToken.AuthVersionClaimType, DiyToken.CurrentAuthVersion)
+            }, expires: DateTime.UtcNow.AddMinutes(5)));
+            var snapshot = JsonConvert.SerializeObject(new CurrentToken
+            {
+                Token = token, OsClient = tenant, AuthVersion = DiyToken.CurrentAuthVersion,
+                CurrentUser = new JObject { ["Id"] = userId, ["Name"] = "cached-session-user" }
+            });
+            memory.Values[newKey] = snapshot;
+            memory.Values[legacyKey] = snapshot;
+
+            Assert.Null(await DiyToken.GetCurrentToken(token, tenant));
+            Assert.Equal(snapshot, memory.Values[newKey]);
+            Assert.Equal(snapshot, memory.Values[legacyKey]);
+        }
+        finally
+        {
+            OsClientDefault.OsClient = oldMainTenant;
+            providerField.SetValue(null, oldProvider);
+        }
     }
 
     private sealed class CacheTenant(IMicroiCache cache) : IMicroiCacheTenant

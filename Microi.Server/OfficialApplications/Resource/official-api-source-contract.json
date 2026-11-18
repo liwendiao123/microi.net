@@ -435,6 +435,51 @@
       "Version": "v1.0.2",
       "Sha256": "687be3b0958a94cc08c0be1db51b041fb0573e419be5f75074df1562069865f6",
       "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-local-media-limits",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-local-media-limits.js",
+      "Version": "v1.1.0",
+      "Sha256": "1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c",
+      "Package": "app.microi.ai-engine.json"
+    },
+    {
+      "Key": "platform-ai-trial-apply",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-ai-trial-apply.js",
+      "Version": "v1.0.2",
+      "Sha256": "49e3d443bb2bf19a16be069cadfd2d1fae5370adec0afbb026b4b1cbb24b6b33",
+      "Package": "app.microi.ai-engine.json"
+    },
+    {
+      "Key": "platform-enterprise-directory",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-enterprise-directory.js",
+      "Version": "v1.0.4",
+      "Sha256": "a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324",
+      "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-enterprise-directory-worker",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-enterprise-directory-worker.js",
+      "Version": "v1.0.3",
+      "Sha256": "486dd331fd9306a15b24b519dffdbff12d67c773a57eaf71637737a16bbe9d94",
+      "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-enterprise-session",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-enterprise-session.js",
+      "Version": "v1.0.3",
+      "Sha256": "e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13",
+      "Package": "app.microi.sys_user.json"
     }
   ]
 }

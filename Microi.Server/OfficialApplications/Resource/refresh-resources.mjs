@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { validatePaymentMetadataContract } from './configure-payment-channel-metadata-resource.mjs';
 import { validateOfficialLeftTreeOptionsPackage } from './configure-official-left-tree-resource.mjs';
+import { validateGeneratorAiTrialPackage } from './ai-trial-generator-contract.mjs';
 import { planConvergedReplicaBaseRepair, planPublishedControlCommonBaseRepair } from './resource-replica-base-repair.mjs';
 import {
   advanceOfficialPackageVersion,
@@ -97,6 +98,42 @@ async function verifyPlatformServiceReleaseSource() {
 }
 
 function validateReleaseCandidate(name, content) {
+  // 本地与官方控制面使用同一受审接口闭包。
+  function validateEnterpriseDirectoryContract(name, model, digest) {
+    if (name !== 'app.microi.sys_user.json') return [];
+    var info = model.PackageInfo || {}, engines = model.SysApiEngines || [], capabilities = info.RequiredPlatformCapabilities || [];
+    var definitions = [
+      {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',version:'v1.0.4',sha:'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
+      {key:'platform-enterprise-directory-worker',id:'01M7JZWPQ5Y53TWECTA3DAQZKS',version:'v1.0.3',sha:'486dd331fd9306a15b24b519dffdbff12d67c773a57eaf71637737a16bbe9d94',name:'企业目录持久同步工作器',stop:1},
+      {key:'platform-enterprise-session',id:'01M7JZWAEKBZAA4EPMQKKDHC12',version:'v1.0.3',sha:'e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13',name:'企业系统会话切换',stop:0}
+    ];
+    function version(value) { var s = String(value || '').replace(/^v/i, '').split('.'); return Number(s[0] || 0)*1000000+Number(s[1] || 0)*1000+Number(s[2] || 0); }
+    var present = engines.filter(function(e) {return definitions.some(function(d) {return String(e.ApiEngineKey || '').toLowerCase()===d.key;});});
+    var declared = version(info.Version)>=8007019;
+    if (!declared && !present.length) return [];
+    if (!declared || present.length!==3 || version(info.ServerMinVersion)<9001010 || version(info.ClientMinVersion)<9001010)
+      throw new Error('EnterpriseDirectoryPackageContract: premature owner, incomplete closure, or minimum version mismatch');
+    ['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].forEach(function(c) {
+      if (capabilities.filter(function(x){return x===c;}).length!==1) throw new Error('EnterpriseDirectoryPackageContract: capability missing or duplicate');
+    });
+    var tableNames=['audit','job_grant','change','membership','link','plan','tenant'].map(function(x){return 'mci_enterprise_directory_'+x;});
+    var tables=(model.DiyTables || []).filter(function(t){return String(t.Name || '').toLowerCase().indexOf('mci_enterprise_directory_')===0;});
+    if (tables.length!==7 || tableNames.some(function(n){return tables.filter(function(t){return t.Name===n;}).length!==1;}))
+      throw new Error('EnterpriseDirectoryPackageContract: incomplete protocol tables');
+    (model.DataSets || []).forEach(function(set){ if(tableNames.indexOf(String(set.TableName || '').toLowerCase())>=0 && (set.Rows || set.Data || []).length) throw new Error('EnterpriseDirectoryPackageContract: tenant data prohibited'); });
+    return definitions.map(function(d){
+      var rows=present.filter(function(e){return e.ApiEngineKey===d.key;}), e=rows[0];
+      var policy=model.ResourcePolicies && model.ResourcePolicies.ApiEngines && model.ResourcePolicies.ApiEngines[d.key];
+      if(rows.length!==1 || e.Id!==d.id || e.Version!==d.version || e.ApiName!==d.name || e.ApiAddress!=='/apiengine/'+d.key || e.ApiRoutes!==''
+        || e.IsEnable!==1 || e.IsDeleted!==0 || e.AllowAnonymous!==0 || e.StopHttp!==d.stop || e.EnableLog!==0
+        || e.ApiRole!=='[{"Id":"$authenticated","Name":"已登录用户"}]' || e.V8Limit!==0 || e.V8Unlimited!==1 || e.ResponseType!=='JSON'
+        || e.ResponseFile!==0 || e.Lock!==0 || e.LimitRecursion!==5000 || e.LimitMemory!==2048 || e.MaxStatements!==100000000 || e.Timeout!==600
+        || !policy || policy.Ownership!=='Platform' || policy.UpgradePolicy!=='Managed' || typeof e.ApiV8Code!=='string' || digest(e.ApiV8Code)!==d.sha)
+        throw new Error('EnterpriseDirectoryPackageContract: exact source/identity/execution/policy mismatch '+d.key);
+      return d.key;
+    });
+  }
+
   if (!content.trim()) throw new Error(`${name} 内容为空`);
   validateOfficialPackageChangeLog(name, content);
   validateOfficialPackageInstallContracts(name, content);
@@ -386,6 +423,8 @@ function sha256(value) { return createHash('sha256').update(text(value),'utf8').
     const frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);
     const managed905Key=validatePlatform905ManagedPackageContract(name,packageModel,value=>createHash('sha256').update(value,'utf8').digest('hex'));
     const treeOptionKeys = name === 'app.microi.sys_user.json' ? validateOfficialLeftTreeOptionsPackage(packageModel) : [];
+    const enterpriseKeys = validateEnterpriseDirectoryContract(name, packageModel, value => createHash('sha256').update(value, 'utf8').digest('hex'));
+    const trialKeys = name === 'app.microi.ai-engine.json' ? validateGeneratorAiTrialPackage(packageModel) : [];
     if (packageEngineMap.size !== packageEngines.length) {
       throw new Error(`${name} 存在重复 ApiEngineKey。`);
     }
@@ -396,7 +435,7 @@ function sha256(value) { return createHash('sha256').update(text(value),'utf8').
     const packageContracts = {
       'app.microi.sys_user.json': {
         minimumVersion: 7_006_005,
-        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations', ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013 ? ['platform-directory-batch-delete'] : []), ...(managed905Key ? [managed905Key] : []), ...treeOptionKeys],
+        exactKeys: ['platform-user-update-preferences', 'user-module-table-preference', 'sys-user-security-action', 'platform-user-update-profile', 'platform-sys-user-admin', 'platform-user-access-key', 'platform-home-overview', 'platform-user-custom-hook', 'official_account_invitations', ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 8_007_013 ? ['platform-directory-batch-delete'] : []), ...(managed905Key ? [managed905Key] : []), ...treeOptionKeys, ...enterpriseKeys],
         tenantHooks: ['platform-user-custom-hook', ...treeOptionKeys.filter(key => key.endsWith('-hook'))],
       },
       'app.microi.sys-config.json': {
@@ -411,7 +450,10 @@ function sha256(value) { return createHash('sha256').update(text(value),'utf8').
       },
       'app.microi.ai-engine.json': {
         minimumVersion: 6_003_006,
-        exactKeys: ['mci_ai_data_assistant', 'platform-ai-account', 'platform-ai-runtime', 'platform-ai-custom-hook'],
+        // 会话归档从9.0.6才归AI包所有；旧包仍保留四接口闭包，不能接受任意额外Key。
+        exactKeys: ['mci_ai_data_assistant', 'platform-ai-account', 'platform-ai-runtime', 'platform-ai-custom-hook',
+          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_006 ? ['platform-mcp-conversation'] : []),
+          ...(semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008 ? ['platform-local-media-limits'] : []), ...trialKeys],
         tenantHooks: ['platform-ai-custom-hook'],
       },
     };
@@ -439,6 +481,36 @@ function sha256(value) { return createHash('sha256').update(text(value),'utf8').
         }
       }
       if (name === 'app.microi.ai-engine.json') {
+        if (semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_008) {
+          const mediaLimits = packageEngineMap.get('platform-local-media-limits');
+          const policy = packageModel?.ResourcePolicies?.ApiEngines?.['platform-local-media-limits'];
+          const capabilities = packageModel?.PackageInfo?.RequiredPlatformCapabilities || [];
+          const mediaLimitsCompat = semanticNumber(packageModel?.PackageInfo?.Version) >= 9_000_009;
+          const mediaLimitsMeasurement = semanticNumber(packageModel?.PackageInfo?.Version) >= 9_001_000;
+          const mediaLimitsVersion = mediaLimitsMeasurement ? 'v1.1.0' : mediaLimitsCompat ? 'v1.0.1' : 'v1.0.0';
+          const mediaLimitsSha = mediaLimitsMeasurement
+            ? '1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c'
+            : mediaLimitsCompat
+            ? 'd184f26a827232bb3f434a2cafe1742ff9753a4c9ede109673f078199322ef96'
+            : '5852feec09175bc7a919e7a9e45b6dd220d2df58712d9e47ce3a8f4b5f010c39';
+          if (semanticNumber(packageModel?.PackageInfo?.ServerMinVersion) < (mediaLimitsMeasurement ? 9_001_011 : 9_001_010)
+            || mediaLimitsMeasurement && ['ServerFeature:AiLocalMediaMeasurementV1',
+              'AiLocalMediaMeasurement/1', 'LocalMediaMeasurementControl/1'].some(capability => !capabilities.includes(capability))
+            || mediaLimits?.Version !== mediaLimitsVersion
+            || mediaLimits?.Id !== '01M7HV60AZ5W2YG8P3Q2BM5PX0'
+            || mediaLimits?.ApiName !== '本地媒体并发上限配置'
+            || mediaLimits?.IsEnable !== 1 || mediaLimits?.IsDeleted !== 0
+            || mediaLimits?.ApiAddress !== '/apiengine/platform-local-media-limits'
+            || mediaLimits?.AllowAnonymous !== 0 || mediaLimits?.StopHttp !== 0
+            || mediaLimits?.ApiRole !== '[{"Id":"$authenticated","Name":"已登录用户"}]'
+            || policy?.Ownership !== 'Platform' || policy?.UpgradePolicy !== 'Managed'
+            || !capabilities.includes('ApiEngine:platform-local-media-limits@' + mediaLimitsVersion)
+            || !capabilities.includes('V8.Method.RunPlatformApiRuntime:LocalMediaLimits')
+            || createHash('sha256').update(String(mediaLimits?.ApiV8Code || ''), 'utf8').digest('hex')
+              !== mediaLimitsSha) {
+            throw new Error(`${name} 缺少9.1.10媒体并发窄接口身份、权限或宿主依赖。`);
+          }
+        }
         if (semanticNumber(packageModel?.PackageInfo?.Version) >= 7_008_002
           && (semanticNumber(packageModel?.PackageInfo?.ServerMinVersion) < 9_000_002
             || !packageModel.PackageInfo.RequiredPlatformCapabilities?.includes('ServerFeature:AiLocalMediaAdmissionManagedProtocolV1'))) {

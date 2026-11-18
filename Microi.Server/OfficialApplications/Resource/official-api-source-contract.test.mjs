@@ -15,10 +15,26 @@ function execute(root,script){return spawnSync(process.execPath,['--max-old-spac
 function readChild(root,key){return spawnSync(process.execPath,['--input-type=module','-e',`import {readOfficialApiSource} from './official-api-source.mjs';readOfficialApiSource(${JSON.stringify(key)});`],{cwd:root,encoding:'utf8',timeout:5000});}
 // 新905资源先走已登记的确定性生产器；旧44项仍逐字节锁定原正式包，不能为新增资源放宽旧合同。
 const new905Keys=new Set(['platform-first-password-change','platform-left-tree-scope']);
-test('精确48项声明中原资源及组织树扩展保持正式包完整正文一致，Hook仅带安全默认模板',async()=>{
-  assert.equal(officialApiSourceEntries.length,48);
-  const existing=officialApiSourceEntries.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,46);
+const independentlyPublishedTrial=new Set(['platform-ai-trial-apply']);
+test('精确52项声明中原资源、企业目录及媒体入口保持正式包完整正文一致，Hook仅带安全默认模板',async()=>{
+  const original=officialApiSourceEntries.filter(e=>!independentlyPublishedTrial.has(e.Key));
+  assert.equal(original.length,52);
+  assert.equal(officialApiSourceEntries.length,53);
+  const existing=original.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,50);
+  const media=officialApiSourceEntries.filter(e=>e.Key==='platform-local-media-limits');
+  assert.equal(media.length,1);assert.equal(media[0].Package,'app.microi.ai-engine.json');
+  assert.equal(media[0].Version,'v1.1.0');assert.equal(media[0].File,'platform-local-media-limits.js');
   for(const e of existing){const pkg=await json(path.join(directory,e.Package)),source=readOfficialApiSource(e.Key),expected=e.Kind==='ApiEngine'?pkg.SysApiEngines.find(x=>x.ApiEngineKey===e.Key)?.ApiV8Code:pkg.DiyTables.find(x=>x.Name==='sys_microistore')?.SubmitBeforeServerV8;assert.equal(source,expected,e.Key);assert.equal(digest(source),e.Sha256);}
+});
+test('独立正式试用声明绑定完整当前包及固定源码，不替代原52项身份合同',async()=>{
+  const entries=officialApiSourceEntries.filter(e=>independentlyPublishedTrial.has(e.Key));
+  assert.equal(entries.length,1);const entry=entries[0];
+  assert.equal(entry.Package,'app.microi.ai-engine.json');assert.equal(entry.Version,'v1.0.2');
+  const model=await json(path.join(directory,entry.Package));
+  const engine=model.SysApiEngines.filter(row=>row.ApiEngineKey===entry.Key);
+  assert.equal(engine.length,1);assert.equal(engine[0].ApiV8Code,readOfficialApiSource(entry.Key));
+  assert.equal(digest(engine[0].ApiV8Code),entry.Sha256);
+  assert.equal(model.DiyTables.filter(row=>row.Name==='mci_ai_trial_application').length,1);
 });
 test('两个905声明绑定固定责任包和受审生产器正文，不冒充已写静态母版',async()=>{
   const added=officialApiSourceEntries.filter(e=>new905Keys.has(e.Key));assert.equal(added.length,2);

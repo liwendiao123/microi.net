@@ -410,6 +410,9 @@ namespace Microi.net.Api
         [HttpPost]
         [V8McpCapability(V8McpScope.Admin)]
         public Task<IActionResult> ManageSaasVideoFlow([FromBody] JObject param) => Mcp.ManageSaasVideoFlow(param);
+        [HttpPost]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> ManageSaasLocalMedia([FromBody] JObject param) => Mcp.ManageSaasLocalMedia(param);
 
         /// <summary>菜单回收站的正式管理员协议；身份、摘要、引用与事务边界由MCP实现。</summary>
         [HttpPost]

@@ -6,6 +6,12 @@ Microi 吾码从 `v7.5.0` 起提供双向 SSO 身份联邦：既可以让企业�
 
 ## 一、能力边界
 
+同一吾码部署下，多套子系统共享人员、组织和岗位时，先使用
+[企业统一目录](../system-engine/saas-engine.md#企业统一目录与存量系统纳管) 建立明确的成员资格和原 Id 映射。
+顶栏【切换系统】在当前有效会话下核对本人身份和目标成员资格，再签发目标 DiyToken；
+不传递 URL Token，也不把目录人员变成主租户后台成员。独立部署或不同域名入口继续
+使用本页的标准身份联邦配置。身份联邦与人员同步分别验收。
+
 | 方向 | 吾码角色 | 典型场景 | 支持能力 |
 |---|---|---|---|
 | 外部系统 → 吾码 | OIDC RP、SAML SP、CAS Client | Entra ID、Keycloak、ADFS、CAS Server 或企业统一身份中心登录吾码 | Discovery/Metadata、授权码、PKCE S256、state/nonce、签名/issuer/audience/有效期校验、账号绑定、受控 JIT、一次性登录票据、DiyToken |

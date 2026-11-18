@@ -5,6 +5,20 @@ namespace Microi.Tests.Common;
 
 public sealed class PasswordNativeIntegrationTests
 {
+    // 企业目录授权与首次改密共用真实主库边界。测试只切换宿主主租户到自己的原生
+    // SQLite，不修改账号或目录种子数据；退出时恢复，避免触碰本机共享租户配置。
+    private sealed class MainTenantScope(string tenant) : IDisposable
+    {
+        private readonly string previous = SetMainTenant(tenant);
+        private static string SetMainTenant(string tenant)
+        {
+            var original = OsClientDefault.OsClient;
+            OsClientDefault.OsClient = tenant;
+            return original;
+        }
+        public void Dispose() => OsClientDefault.OsClient = previous;
+    }
+
     private static void Receipt(PasswordSqliteFixture f,string index="CREATE UNIQUE INDEX ux_request ON mci_password_change_receipt(RequestId)")
     {
         var client=OsClientExtend.ClientList[f.Tenant];client.OsClientModel["Id"]="fixture-persisted";
@@ -26,11 +40,28 @@ public sealed class PasswordNativeIntegrationTests
     public async Task PendingAccountGetsShortChallengeWithoutAnySignedSessionForEveryIssuer(string clientType)
     {
         using var f=new PasswordSqliteFixture();using var memory=new PasswordMemorySessionScope();
+        using var mainTenant=new MainTenantScope(f.Tenant);
         f.Seed(PasswordHashSecurity.HashPassword("Initial78"),required:1,revision:3);Receipt(f);
         var issued=await new DiyToken().GetAccessToken(new DiyTokenParam{OsClient=f.Tenant,_ClientType=clientType,
             CurrentUser=new JObject{["Id"]="user",["PwdChangeRequired"]=0,["PwdRevision"]=999}});
         Assert.Equal(1008,issued.Code);Assert.Null(issued.Data);Assert.NotNull(JObject.FromObject(issued.DataAppend)["Challenge"]);
         Assert.Equal(0,memory.CacheState.Writes);Assert.Empty(memory.CacheState.Values);
+    }
+
+    [Theory]
+    [InlineData("PC")]
+    [InlineData("VSCode")]
+    [InlineData("MCP")]
+    public async Task UnavailableDirectoryHostCannotIssueChallengeOrSignedSession(string clientType)
+    {
+        using var f=new PasswordSqliteFixture();using var memory=new PasswordMemorySessionScope();
+        using var mainTenant=new MainTenantScope("unavailable-"+Guid.NewGuid().ToString("N"));
+        f.Seed(PasswordHashSecurity.HashPassword("Initial78"),required:1,revision:3);Receipt(f);
+        var issued=await new DiyToken().GetAccessToken(new DiyTokenParam{OsClient=f.Tenant,_ClientType=clientType,
+            CurrentUser=new JObject{["Id"]="user",["PwdChangeRequired"]=0,["PwdRevision"]=999}});
+        // 缺少可信主库必须继续关闭授权，不能把探测失败当作“未安装目录”绕过。
+        Assert.Equal(1002,issued.Code);Assert.Null(issued.Data);Assert.Null(issued.DataAppend);
+        Assert.Equal(0,memory.CacheState.Writes);Assert.Empty(memory.CacheState.Values);Assert.Empty(memory.RedisState.Values);
     }
 
     [Fact] public async Task FirstChangeUsesRealAtomicSqlPersistsReceiptAndReplaysOnlyTheSameContent()

@@ -99,13 +99,22 @@ namespace Microi.net
             // 中转余额、无限权益和用量台账属于计费授权；普通角色误授权也不得自授或改账。
             "mci_ai_token_account",
             "mci_ai_token_log",
+            "mci_ai_trial_application",
             "mic_email_server",
             "wx_mp",
 
             // Infrastructure credentials, backup state and security telemetry.
             "mci_database_backup",
             "mci_background_task",
+            "mci_enterprise_directory_tenant",
+            "mci_enterprise_directory_plan",
+            "mci_enterprise_directory_link",
+            "mci_enterprise_directory_membership",
+            "mci_enterprise_directory_change",
+            "mci_enterprise_directory_job_grant",
+            "mci_enterprise_directory_audit",
             "mci_ai_gpu_slot",
+            "mci_ai_gpu_claim",
             "mci_ai_local_media_receipt",
             "mci_ai_timeline_receipt",
             // 网页导演请求永久幂等/计量回执仅可信模型运行时维护，禁止通用CRUD伪造或清空。

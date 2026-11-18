@@ -10,9 +10,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-cache-manager
- * Version: v1.0.2
+ * Version: v1.0.4
  * Function:
- * - 管理员缓存维护入口，固定旧地址对应动作，限制到授权租户。
+ * - 管理员缓存维护入口；固定旧地址对应动作并限制到授权租户。新增单个String Key原值原子比较删除，携保护条件禁止降级普通删除，不开放任意Redis命令或Lua。
  */
 
 /* LEGACY_ROUTE_ACTIONS_V1:BEGIN */
@@ -56,6 +56,7 @@ var allowedActions = {
   Keys: true,
   Key: true,
   DeleteKeys: true,
+  CompareDeleteString: true,
   ReplaceValue: true,
   RenameKey: true,
   SetTtl: true
@@ -63,6 +64,12 @@ var allowedActions = {
 
 if (!allowedActions[action]) {
   return { Code: 0, Msg: '不支持的缓存管理动作。' };
+}
+
+// 固定旧路由可能重写Action；携带原值保护时必须明确拒绝，不能继续普通删除。
+if (Object.keys(V8.Param || {}).some(function (key) { return key.toLowerCase() === 'expectedvalue'; })
+    && action !== 'CompareDeleteString') {
+  return { Code: 0, Msg: '带 ExpectedValue 的请求必须使用 CompareDeleteString，不能降级普通删除。' };
 }
 
 var customization = V8.ApiEngine.Run('platform-runtime-custom-hook', {

@@ -2,7 +2,7 @@
 
 不得把节点存在、模型元数据、源码编译、本地CPU回归或候选包称为GPU推理成功。只有正式镜像/模型/批准图发布、目标原任务Succeeded、私有输出实测探针/SHA、设备槽归Idle后才可开放。
 
-- Worker仍是Microi.AI的AiLocalMediaTaskRuntime；QueueLocalMedia只接已提交BusinessId，由可信准入Hook冻结Request。TTS、S2V、H3、Wan和图像共用一个持久GPU槽、并发1。不得新开独立TTS REST或让用户直接提交Comfy prompt/free。
+- Worker仍是Microi.AI的AiLocalMediaTaskRuntime；QueueLocalMedia只接已提交BusinessId，由可信准入Hook冻结Request。V1 中 TTS、S2V、H3、Wan和图像共用一个持久GPU槽、并发1；V2 多工作节点仍为待发行候选，是否启用取决于运行时、资源升级和容量验收。不得新开独立TTS REST或让用户直接提交Comfy prompt/free。
 - TTS是唯一审计custom_nodes/microi_qwen_tts，在保留--disable-all-custom-nodes同时只加--whitelist-custom-nodes microi_qwen_tts。节点不在导入/启动时加载GPU，执行时固定离线/opt/qwen-tts/bin/python子进程；独立venv覆盖qwen所需transformers4.57.3，主Comfy与原Torch2.11.0+cu130不变。退出/超时/取消必等待子进程退出，释放其GPU占用。
 - 固定CustomVoice模型/models/tts/Qwen3-TTS-12Hz-1.7B-CustomVoice，只允许9个预置VoiceId、10个Language、Prompt≤600、uint32 Seed。音频最长30秒、24kHz单声道、有界codec tokens与180秒超时。无克隆、URL、任意模型/文件路径、反序列化或动态安装参数。
 - audio档位Width/Height/Frames均0，不伪装成图像尺寸；Speech字段仅VoiceId/Language，Prompt作为朗读文本。Stock SaveAudio实际输出FLAC，OutputKey=audio；不得使用不存在的SaveAudioWAV。原生输出按真实FLAC STREAMINFO读取采样/时长，保留探针种类FLAC_STREAMINFO与整体SHA，不宣称完整解码；下游ffprobe及CPU真实解码另验。
@@ -17,6 +17,14 @@
 正式四同步：AI助手Managed应用和SaaS结构候选、官网本文对应说明、此Skill及嵌入副本、MCP/SDK精确类型和测试。903统一发布前必须合并母版最新身份，禁止把本地候选当商城已发布。
 
 - 状态查询保留SchedulingStatus（后台分片间可能Pending）；只有本人任务的冻结runtime/profile/request摘要和受保护槽TaskKey/PromptId/ResourceId/fence匹配时，投影RuntimeStage=Preparing/Submitted/Finalizing。Submitted仅“推理已提交”，不表示已证实物理GPU进度；不返回其它任务或Comfy队列，不伪报百分比。查询使用原冻结配置，后续配置升版不阻断旧任务结果。CLI6.3.0尚无本地新增microi_ai枚举，当前正式可用同源microi_run_engine调用platform-ai-runtime的GetLocalMediaTask；候选SDK/MCP源码测试与npm正式发布分层。
+
+## H3 原生音画与已授权原声（平台9.1.4既有原子）
+
+- H3 支持原生音画与对白嘴型；先查实际批准图、输入绑定和网页入口，不能默认把静音H3加MuseTalk当唯一方案。Muse等是已有镜头的可选修复，是否使用由真实逐镜质量决定；单条试片不证明全片或逐音素完美。
+- `AudioAssetReference` 可复用本人成功的固定CPU检查收据。业务原声须当前仍为 Owned/Licensed 且本人可访问；网页明确选择毫秒入出点，0可用、区间大于0且不超过5000ms/档位限制/原探针时长。Managed在Quote、Prepare及首次Load/Claim重核当前owner、许可、receipt和SHA，冻结四键；不接受客户端路径、URL或自造原生任务。
+- 原子以CPU重采样到32kHz并按样本边界裁片，保留 `OwnedPrivateAudioDerivation/1` 和 `OriginalAudioProvenance`。这不是TTS、声音克隆或变速；最终AAC编码和重采样不能称逐样本无损。分别记录视频帧时长和真实音轨时长，不能把124/24秒与5秒混为一谈；短音频后的嘴部和尾段须真实预览。
+- 定制实验档位仅属于对应租户的Managed/批准图/Studio交付，不是平台9.1.4自动启用的通用菜单。公共Skill不收客户Key、域名或项目资产。普通平台原子、租户包安装、配置Ready、真实网页音画与最终影片分别报告。
+- 继续使用原BusinessId/NativeTaskId；分片Pending、超时或停止等待不证明GPU尚未提交。未知只查询原单，不换号重投、重复复制或自动声称失败退款。现有标准MCP发布/回读已覆盖这些资源，无需临时Controller或新的任意生成工具。
 
 ## 有界语气预设（9.0.5独立候选，未部署）
 

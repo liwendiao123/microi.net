@@ -52,6 +52,28 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 离线七选十、SQLite事务、模拟Worker竞争、真实单库HTTP、真实十库和双节点必须分别记证据；
 前三种通过不能称为后两种已实测。真实客户未接入时不得为测试自动纳管其系统。
 
+## 官网自助生成 License 文件
+
+官网个人中心 `/profile.html#/license-files` 的独立菜单只依据
+`official_account_licenses` 的 `Action:"Capabilities"` 返回 `CanGenerate:true` 显示。
+服务端从当前租户主库核验本人活动账号和有效的 `Personal/Enterprise` 权益，
+不接受客户端指定账号 Id、授权等级或缓存中的权益。签发复用官方
+`/api/License/Apply` 的账号密码和实时验证码协议，输入 HID、公司、联系人、电话、
+授权版本、两个到期时间及备注；个人版不能签发企业版，日期不能超出账号权益。
+密码仅用于本次签发，完成或离开页面清除，不进入本地存储、代码和日志。
+
+默认 `List` 保留本人 `ApplyUserId` 的分页摘要，每页20条，不返回签名正文。
+`Action:"Download", RecordId` 从主库再次核验本人账号权益、记录归属、已签发、
+未撤销及未过期，再按需返回 `microi.net.lic`。同一HID重新签发更新原记录和当前文件，
+不承诺保存每一份旧签名文件；结果未知先刷新历史，不自动重复签发。
+
+客户 `/#/license` 的上传入口在已授权和未授权状态都可用，文件不超过1MiB。
+真正的官方签名、HID、期限和主租户管理员权限继续由
+`/api/License/WriteLicenseFile` 验证；子租户只读，不用普通HDFS上传替代部署。
+本机写入成功但恢复节点登记失败必须报告部分成功并刷新状态。SaaS引擎v8.8.40交付
+接口，官网和PC需分别更新；商城发布不等于客户前端部署。既有读取/保存/执行引擎与
+商城MCP工具已覆盖维护，无需新增通用签名器或专用MCP写通道。
+
 ## 核心概念
 
 Microi 多租户 = **`OsClient` + `OsClientType` + `OsClientNetwork`** 三参数模型：

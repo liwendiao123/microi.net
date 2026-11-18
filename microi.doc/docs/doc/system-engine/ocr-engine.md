@@ -1,9 +1,9 @@
 # 📄 OCR 识别引擎
 
-Microi.OCR 是吾码面向业务图片和 PDF 的统一文字识别引擎。它把文件校验、租户隔离、模型服务访问、超时与容量限制、结果归一化放在可信后端，业务只需通过 V8、HTTP 或 MCP 调用同一份稳定协议。
+Microi.OCR 是吾码面向图片、PDF 和有界视频采样的统一文字识别引擎。它把文件校验、租户隔离、模型服务访问、超时与容量限制、结果归一化放在可信后端，业务通过 V8、HTTP 或 MCP 调用。
 
 :::: tip 先看结论
-单张图片或普通 PDF 使用同步 OCR 即可；合同批量入库、票据归档等长耗时任务应使用数据库、MQ 或 outbox 建立可恢复任务。业务代码不得直接拼接 OCR 服务地址或读取密钥。
+预计能在网关等待窗口内完成的小文件可以同步识别；CPU 模型、PDF、多帧视频优先使用官方接口的 `Submit → Result` 持久任务协议。视频默认只抽取前 25 秒的 6 帧，绝不逐帧扫描整部文件。业务代码不得直接拼接 OCR 服务地址或读取密钥。
 ::::
 
 ## 它解决什么问题
@@ -22,7 +22,7 @@ OCR 引擎负责把图片或 PDF 转成“全文 + 分页 + 文本区域 + 置�
 | 文件防护 | 格式、Base64、文件魔数、大小和页数校验 | 上传权限、附件归属、保留期限 |
 | 多租户 | 按当前登录租户读取服务地址和策略 | 菜单、表、行级权限与业务审批 |
 | 模型服务 | 统一适配 PaddleX 基础与高稳定协议 | 模型精度评测、算力规划和扩缩容 |
-| 运行方式 | 单文件同步识别 | 批量任务、幂等、重试、人工复核 |
+| 运行方式 | 单文件同步、本人持久任务、有界视频采样 | 批量编排、业务幂等、人工复核 |
 
 OCR 只输出识别结果，不自动断言文本真实无误，也不等于票据验真、身份证联网核验或电子签章验证。登录验证码的生成与可选识别由 `Microi.Captcha` 承担，与业务文档 OCR 是两条独立能力链。
 
@@ -92,6 +92,22 @@ API 在宿主机运行时使用 `http://127.0.0.1:18080/ocr`；API 与 OCR 在�
 
 完整的一键安装顺序、ARM64/GPU 边界和网络编排见 [Docker 部署（一键安装）](../getting-started/docker-run.md)。
 
+#### 群晖 NAS 独立部署
+
+仓库的 `Microi.Server/Microi.OCR/deploy/paddlex/compose.synology.yml` 提供
+amd64 群晖示例：绑定回环 1808、4 GB 内存、1 GB 共享内存、单线程数学库和
+10 MB × 10 日志轮转。先核对 NAS 架构、可用内存和已有负载，再创建 Container Manager 项目。
+
+部分旧群晖内核不支持 NanoCPUs/CFS，`cpus` 会令创建失败；示例改用
+`cpuset:"0"` 和 `cpu_shares:256`。这是 CPU 亲和性和竞争权重，不能解释成硬性百分比上限。
+模型使用 named volume；不要用空目录遮住镜像中的预置模型。
+
+外部 API 可通过 DSM「控制面板 → 登录门户 → 高级 → 反向代理服务器」访问：
+选择空闲 HTTPS 入口，目标为 `http://127.0.0.1:1808`，SaaS Endpoint 使用该
+HTTPS 入口的 `/ocr`。配置与域名匹配的证书、API 来源 ACL 和大于租户 OCR 总预算的
+读取超时；禁止公开裸模型端口或关闭 TLS 校验。先验证 `/health`，再通过吾码持久任务识别样本。
+DSM 编辑器显示正文不代表磁盘已保存，还须核对 `compose.yaml` 字节数及实际容器配置。
+
 ### 第二步：配置当前租户
 
 管理员进入 `SaaS引擎 → OCR识别`，配置下列字段：
@@ -107,6 +123,8 @@ API 在宿主机运行时使用 `http://127.0.0.1:18080/ocr`；API 与 OCR 在�
 | `OcrMaxFileMB` | Base64 解码后的单文件上限 | 默认 20 MB，平台硬上限 100 MB |
 | `OcrMaxPages` | 接受的最大返回页数 | 默认 10 页，平台硬上限 100 页 |
 | `OcrMinConfidence` | 租户最低识别置信度 | 0～1，默认 0 |
+| `OcrVideoMaxFileMB` | 私有视频附件流式下载上限 | 默认 512 MB，硬上限 1024 MB |
+| `OcrVideoSourcesJson` | 管理员维护的可信流来源 | 默认 `[]`；不向普通 V8 或前端投影 |
 
 `OcrProvider` 支持：
 
@@ -161,7 +179,7 @@ return {
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `FileByteBase64` | string | 是 | 文件 Base64；也接受标准 `data:*;base64,` 前缀 |
+| `FileByteBase64` | string | 图片/PDF 必填 | 文件 Base64；也接受标准 `data:*;base64,` 前缀；视频还可用授权附件或流来源 |
 | `FileName` | string | 否 | 建议传安全文件名，最长 255 字符；扩展名必须与文件内容一致 |
 | `UseDocOrientationClassify` | boolean | 否 | 启用文档整体方向分类 |
 | `UseDocUnwarping` | boolean | 否 | 启用拍照文档展平/畸变校正 |
@@ -173,7 +191,17 @@ return {
 
 完整 V8 方法索引见 [V8 函数－后端](../v8-engine/v8-server.md#v8-ocr)，文件接收与上传方式见 [接口引擎](../v8-engine/api-engine.md#接口配置) 和 [分布式存储](../more/hdfs.md)。
 
-## 有界扫描 PDF 预处理（需含此实现的新 API 镜像）
+## PDF 与发票
+
+原生文字 PDF、扫描 PDF 和多页 PDF 均可使用 `FileName: 'invoice.pdf'`
+及文件 Base64。普通模式直接交给模型服务，返回原文、分页及区域；它不自动提取税务
+结构化字段，也不执行发票验真。金额、税率、发票号码应在后续业务接口中校验并人工复核。
+
+加密、损坏或页数超限的 PDF 应明确失败。不要因为扩展名是 PDF 就跳过魔数校验，
+也不要把整页超时解释为“不支持 PDF”。PDF 的实际耗时受页数、分辨率和模型算力影响，
+应先用持久任务做一份最小样本，再评估大批量负载。
+
+### 有界扫描 PDF 预处理（需含此实现的新 API 镜像）
 
 复杂扫描 PDF 可以在第一次模型调用前显式选择 `RasterizePdf: true`。网关先以固定 Poppler 工具将每页按150 DPI、最长边2400栅格化，再按2×2、重叠64像素生成4块PNG，串行复用当前租户的同一 OCR 提供方与配置快照。`PdfRotation` 只接受0/90/180/270，表示顺时针旋转；未传为0。此模式须将 `UseDocOrientationClassify`、`UseDocUnwarping` 设为false，避免未知变换使区域坐标失真；文本行方向选项仍可按需要传入。
 
@@ -245,13 +273,138 @@ Content-Type: application/json
 
 MCP 规则：
 
-- `filePath` 与 `fileByteBase64` 必须且只能提供一个；
+- 图片/PDF 的 `filePath` 与 `fileByteBase64` 二选一；视频的这两项与
+  `video.File`、`video.SourceKey` 四选一；仅查询结果时只传 `taskId`；
 - `filePath` 必须是绝对路径、普通文件，符号链接会被拒绝；
 - 文档字节会发送给当前租户管理员配置的 OCR 服务，因此必须显式传 `confirmExecution="OCR"`；
 - `includePages` 默认关闭，`includeRegions` 会同时启用分页；这两个参数只控制 MCP 返回内容，不改变 OCR 识别；
 - `maxTextChars` 范围为 1,000～200,000，默认 100,000，用于避免识别全文挤满 AI 上下文；
 - 工具不接受 OsClient、Endpoint、Provider、API Key、Header 或 Authorization 覆盖；
 - 审计只记录安全文件名、字节数、SHA-256 和选项，不记录本地路径、文件内容、识别文本或凭据。
+
+新版专用工具支持 `background:true`、稳定 `requestId` 和 `taskId` 结果查询；
+视频通过 `video` 传入同名 typed 选项。先检查当前工具 Schema，旧 CLI 可通过
+`microi_run_engine` 调用下列 Managed 协议。专用工具源码更新不等于当前宿主已经加载新版。
+
+## 长耗时识别与超时诊断
+
+官方 Managed 接口 v1.0.4 提供 `Microi.OCR/2` 协议。先调用
+`{Action:'Describe'}` 检查后台任务能力及 `VideoProtocolVersion`。
+视频原子要求协议 `1`；仅升级接口引擎不能代替后端运行时升级。
+
+```javascript
+// 客户端持久保存该逻辑请求的 requestId，网络错误后沿用它查询，不生成新任务。
+var submitted = await V8.ApiEngine.Run('platform-ocr-recognize', {
+  Action: 'Submit',
+  RequestId: requestId,
+  FileName: 'invoice.pdf',
+  FileByteBase64: fileBase64,
+  UseDocOrientationClassify: false,
+  UseDocUnwarping: false
+});
+// Code=2 表示已入队或尚在处理，保存 TaskId；不会自动当作识别成功。
+var result = await V8.ApiEngine.Run('platform-ocr-recognize', {
+  Action: 'Result',
+  TaskId: submitted.Data.TaskId
+});
+```
+
+| 动作 | 语义 |
+|---|---|
+| `Recognize` 或省略 `Action` | 同步兼容；调用方等待识别结果 |
+| `Submit` | 以当前用户与稳定 RequestId 幂等入队，返回 `Code=2/TaskId` |
+| `Status` | 只读本人任务状态，`Code=1` 不代表识别成功 |
+| `Result` | 未完成返回 `Code=2`；结束后返回原 OCR 结果或失败状态 |
+
+结果查询不重新识别；同一 RequestId 不允许换输入。任务使用平台共享持久存储，
+最大尝试次数 1，不自动重试。内联输入最多 2 MiB；大视频使用私有附件引用。
+异步任务会在本人任务存储中保存输入和结果，须纳入任务权限与保留策略；
+“审计日志不记原文”不表示任务从未保存文档。
+
+浏览器约 30 秒出现 `signal is aborted without reason` 时，先核对实际取消时间、
+SDK 版本和第三参是否传到请求层。SDK 的 `ApiEngine.Run(key,data,{timeout:...})`
+已支持选项和旧回调；超时归一为 `TimeoutError / MICROI_HTTP_TIMEOUT`。
+已内嵌旧 SDK 的微服务需要重新拉取、合并并发布。CDN 的 524 与浏览器取消是不同
+等待窗口，单纯调大前端 timeout 不能延长 CDN。超时后服务端可能仍在执行，禁止自动重发。
+
+## 视频文件与视频流
+
+要求部署包含视频协议 v1 的 API 和固定 FFmpeg/FFprobe 依赖。视频模式由
+`Video` 对象显式启用，省略时保留原图片/PDF 行为。
+
+```javascript
+return await V8.OCR.Recognize({
+  FileName: 'inspection.mp4',
+  FileByteBase64: V8.FilesByteBase64.video,
+  Video: { TimesSeconds: [0, 1.5, 3], MaxFrames: 3 },
+  UseDocOrientationClassify: false,
+  UseDocUnwarping: false
+});
+// 精确帧号改为 Video: { FrameIndices: [0, 30, 60], MaxFrames: 3 }。
+// 帧号从 0 开始，不能与 TimesSeconds 或起止区间混用。
+```
+
+| 选项 | 默认与边界 |
+|---|---|
+| `TimesSeconds` | 指定文件寻址时刻，唯一、非负、在视频时长内，最大 24 小时 |
+| `FrameIndices` | 精确零基帧号，唯一、0～18000；晚帧需要解码更长前缀 |
+| `StartSeconds / EndSeconds` | 区间模式，单次窗口最多 60 秒 |
+| `IntervalSeconds` | 默认 5 秒，范围 1～60 秒 |
+| `MaxFrames` | 默认 6，硬上限 12；超预算拒绝，不默默截断 |
+| `SkipDuplicateFrames` | 默认 true；仅对解码后像素完全一致的帧复用结果 |
+| `File` | 已上传私有附件的授权上下文，与 Base64、SourceKey 三选一 |
+| `SourceKey` | 管理员登记的流来源 Key；调用方不能传任意流 URL |
+
+几百 MB 的文件应先上传到当前租户私有存储，再传真实授权上下文：
+
+```javascript
+return await V8.OCR.Recognize({
+  FileName: 'inspection.mp4',
+  Video: {
+    File: {
+      FilePathName: attachmentPath,
+      FormEngineKey: 'inspection_record',
+      FormDataId: recordId,
+      FieldId: videoFieldId,
+      SysMenuId: authorizedMenuId
+    },
+    StartSeconds: 10, EndSeconds: 20, IntervalSeconds: 5, MaxFrames: 3
+  }
+});
+```
+
+字段、菜单、记录与附件路径必须真实匹配；后台重新校验当前用户的私有文件权限。
+大文件流式落本次私有目录，不把整段视频 Base64 放入 SQL 任务。
+下载、探测、解码、各帧 OCR 共用一个 `OcrTimeoutSeconds` 总预算。
+节点只允许一个视频解码请求，忙时拒绝；帧 OCR 串行执行，任一失败即停止，
+不返回部分成功，也不自动重试。输入至约 4K，样本最长边 1280，小图不放大。
+
+平台管理员读取文件柜的私有对象时，可使用
+`File:{ResourceKind:'FileManagerObject',FilePathName:path,ResourceId:path,SysMenuId:fileCabinetMenuId}`。
+必须是真实文件柜菜单与当前租户的同一对象；普通用户仍使用已授权表单附件上下文，
+不能借文件柜模式读取整个私有桶。
+
+管理员维护 `OcrVideoSourcesJson`，例如：
+
+```json
+[{"Key":"line-camera","Enabled":true,"Url":"rtsp://camera.internal/live","AllowedRoleIds":["实际角色Id"]}]
+```
+
+URL 和可能存在的凭据只保留在受保护的 SaaS 配置。未配置角色时仅平台管理员可调用；
+普通用户须匹配服务端角色。流请求使用
+`Video:{SourceKey:'line-camera',EndSeconds:10,IntervalSeconds:5,MaxFrames:3}`，
+只采当前时刻后的有界窗口，不支持回放历史帧。它适合单次文字巡检，不承担持续录像
+或无限实时推理；实际 RTSP/HLS 协议、网络和取消能力须逐部署验收。
+
+视频结果增加 `Frames`、`SampledFrameCount`、`RecognizedFrameCount` 和
+`VideoDurationSeconds`。每帧含文字、区域、样本尺寸、请求时刻或精确帧号、
+`TimestampKind` 与重复帧来源。`RequestedTimeSeconds` 是请求寻址点，
+不冒充解码后的精确 PTS；`PageCount` 不用于计算视频帧数。
+
+Linux 使用固定 `/usr/bin/ffmpeg`、`/usr/bin/ffprobe`、`/usr/bin/prlimit`。
+Windows 使用 API 输出目录下 `tools/ocr/ffmpeg.exe` 与 `ffprobe.exe`，
+须部署可信版本并保护 ACL；不能从请求或生产环境变量指定可执行程序。
+原生进程退出后才清理临时目录。节点限流不等于跨节点模型池并发控制。
 
 ## 返回结果
 
@@ -316,7 +469,7 @@ OCR 结果不能直接替代原始附件。原文件应按业务保留策略存�
 
 ### 批量合同、档案或票据
 
-当前 OCR 入口是请求内同步识别。批量或长耗时场景应使用共享数据库/MQ/outbox：
+当前 Managed 接口提供本人持久 OCR 任务；更大的批量归档仍应在业务层按文件编排：
 
 - 为每个文件生成稳定任务 Id 和幂等键；
 - 状态至少包含待处理、处理中、成功、失败、待人工复核；
@@ -393,7 +546,7 @@ GPU 环境需要按显卡驱动选择匹配的 CUDA 镜像与 PaddlePaddle wheel
 
 - [ ] “系统引擎”侧边栏能够打开本页面，桌面与移动端锚点可用；
 - [ ] OCR 容器健康，API 所在网络能够访问正确 Endpoint；
-- [ ] 当前租户 9 个 OCR 字段存在、保存成功并在另一 API 节点生效；
+- [ ] 当前租户基础 OCR 与视频配置字段存在、保存成功并在另一 API 节点生效；
 - [ ] PNG/JPEG 单页、PDF 多页各至少一份真实样本返回 `Code=1`；
 - [ ] 返回包含 `TraceId`、`Text`、`PageCount`、耗时与预期分页/区域；
 - [ ] 非法 Base64、伪造后缀、超大文件、超页数和低阈值绕过均被拒绝；

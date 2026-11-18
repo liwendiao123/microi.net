@@ -166,12 +166,28 @@ test('appearance regeneration preserves all current package resources and is byt
   assert.equal(generator.writes(), 0, 'unchanged audited packages must not receive empty release versions');
 });
 
-test('visual regeneration preserves the complete 90/88-field layouts, permissions and package data on repeat', async () => {
+test('visual regeneration preserves complete 91/89-field layouts and stable enterprise identity metadata on repeat', async () => {
   const packages = await appearancePackages();
-  for (const [filename, expectedCount] of [['app.microi.sys_user.json', 90], ['app.microi.saas-engine.json', 88]]) {
+  for (const [filename, expectedCount] of [['app.microi.sys_user.json', 91], ['app.microi.saas-engine.json', 89]]) {
     const input = packages.get(filename), target = input.DiyTables.find(t => t.Name.toLowerCase() === 'sys_user');
     const exactOriginalText = await readFile(new URL(filename, import.meta.url), 'utf8');
     assert.equal(input.DiyFields.filter(f => f.TableId === target.Id).length, expectedCount);
+    {
+      const directoryOnly = input.DiyFields.filter(f => f.TableId === target.Id && f.Name === 'EnterpriseDirectoryOnly');
+      assert.equal(directoryOnly.length, 1);
+      assert.equal(directoryOnly[0].Id, '01M7JRRXAMKRAZ6NSGJNDCDPBW');
+      assert.equal(directoryOnly[0].Type, 'int');
+      assert.equal(directoryOnly[0].Visible, 0);
+      assert.equal(directoryOnly[0].Readonly, 1);
+      assert.equal(input.DiyFields.filter(f => f.TableId === target.Id && f.Name !== 'EnterpriseDirectoryOnly').length,
+        filename === 'app.microi.sys_user.json' ? 90 : 88);
+      const column = input.PhysicalColumns.filter(c => String(c.TABLE_NAME).toLowerCase() === 'sys_user'
+        && c.COLUMN_NAME === 'EnterpriseDirectoryOnly');
+      assert.equal(column.length, 1);
+      assert.match(String(column[0].DATA_TYPE || column[0].COLUMN_TYPE), /int/i);
+      assert.ok(input.DDLStatements.some(d => String(d.TableName).toLowerCase() === 'sys_user'
+        && /`EnterpriseDirectoryOnly`\s+int/i.test(d.DDL)));
+    }
     const generator = await memoryGenerator('configure-user-visual-preferences-resource.mjs', new Map([['app.microi.saas-engine.json', input]]));
     for (let pass = 0; pass < 2; pass++) {
       generator.run();

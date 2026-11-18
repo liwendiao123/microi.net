@@ -23,7 +23,9 @@ export function registerAiRuntimeTools(server:McpServer,client:MicroiClient) {
     if(action==='Capabilities')return {content:[{type:'text',text:JSON.stringify({actions:aiRuntimeActions,imageOperations,
       exactOperations:['resize','grayscale','remove-solid-background','crop','rotate','flip','convert','merge'],
       frontendStreams:['V8.AI.ChatStream','V8.AI.ChatSignalR','V8.AI.NL2V8Stream'],backendEvents:'V8.AI.ChatEvents',
-      localMedia:{minimumServerVersion:'9.0.1',catalog:'GetLocalMediaModels',queue:'QueueLocalMedia',query:'GetLocalMediaTask',queueConcurrency:1},
+      localMedia:{minimumServerVersion:'9.0.1',catalog:'GetLocalMediaModels',queue:'QueueLocalMedia',query:'GetLocalMediaTask',
+        queueConcurrency:'ReadFromGetLocalMediaModels',legacyConcurrency:1,poolProtocol:'AiLocalMediaPool/2',
+        configuration:'microi_manage_saas_local_media',capacityMeaning:'ConfiguredUpperBoundSubjectToMeasuredResources'},
       cpuTimeline:{minimumServerVersion:'9.0.3',inspect:'InspectTimelineSource',inspectPrivateAudio:'InspectPrivateAudioAsset',queue:'QueueTimelineExport',query:'GetTimelineExportTask',maxClips:1200,maxClipMs:5000,maxDurationMs:6000000,frameRate:24,audio:true,preserveSourceAudio:true,audioModes:['mix','replace'],maximumAssetAudioTracks:16,privateAudioReference:'AssetReceiptTaskId+ExpectedSha256',gpu:false,assetReference:'NativeTaskId+OutputIndex+ExpectedSha256',storageProtocol:'PrivateFileUpload/1',maximumObjectBytes:34359738368},
       note:'Capabilities describe the contract. Use live model catalog and server/app versions to verify availability; editing operations require a supporting protocol.'})}]};
     // 本机队列只接受已落库业务编号；服务端才读取工作流、模型档位、身份和网络目标。

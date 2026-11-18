@@ -1115,8 +1115,107 @@ body.Dark .diy-form-container.el-drawer.diy-form-modern-drawer {
     }
 }
 
+// 手机表单由弹层自身管理高度和滚动，避免桌面宽高与固定底栏产生双重滚动或遮挡。
+.diy-form-container.el-dialog.diy-form-modern-dialog:is(.is-fullscreen, .diy-form-mobile-fullscreen),
+.diy-form-container.el-drawer.diy-form-modern-drawer.diy-form-mobile-fullscreen {
+    border-radius: 0 !important;
+    > :is(.el-dialog__header, .el-drawer__header) {
+        border-radius: 0 !important;
+        border-top: 0 !important;
+    }
+}
+
+@media (max-width: 768px) {
+    .diy-form-modern-overlay > .el-overlay-dialog { padding: 0 !important; }
+
+    .diy-form-container.el-dialog.diy-form-modern-dialog {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        max-height: none !important;
+        margin: 0 !important;
+        border: 0;
+        border-radius: 0 !important;
+        transform: none !important;
+    }
+
+    .diy-form-container.el-drawer.diy-form-modern-drawer {
+        width: 100% !important;
+        height: 100%;
+        border: 0;
+        border-radius: 0 !important;
+    }
+
+    .diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer) {
+        --mci-ui-control-height: 44px;
+        --mci-ui-base-font: 14px;
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+
+        > :is(.el-dialog__header, .el-drawer__header) {
+            flex: 0 0 auto;
+            min-height: 48px;
+            margin: 0;
+            padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
+            background: var(--diy-dialog-surface);
+            border-top: 0 !important;
+        }
+
+        > :is(.el-dialog__body, .el-drawer__body) {
+            min-height: 0;
+            flex: 1 1 auto;
+            overflow-y: auto;
+            overscroll-behavior-y: contain;
+            padding: 6px 8px calc(60px + env(safe-area-inset-bottom, 0px));
+            background: var(--diy-dialog-surface);
+            background: var(--diy-dialog-soft);
+        }
+
+        .diy-form-dialog-scroll-content { margin-inline: 0 !important; }
+        .diy-form-dialog-scroll-content > .el-col { padding-inline: 0 !important; }
+        .diy-form-dialog-title__heading { font-size: 17px; line-height: 24px; }
+        .diy-form-dialog-title__heading > :is(svg, i, .el-icon) { display: none; }
+        .diy-form-dialog-actions.is-mobile .el-button { width: 44px; min-width: 44px; height: 44px; }
+        .diy-form-field-search-toolbar--mobile .el-autocomplete { width: 100%; min-width: 0; }
+        .diy-form-field-search-toolbar--mobile .el-input { width: 100%; }
+        .mobile-form-bottom-bar { gap: 6px; padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px)); box-shadow: none; }
+        .mobile-form-bottom-btn { min-height: 44px; margin-left: 0; box-shadow: none; }
+        .mobile-form-bottom-cancel { flex: 0 0 88px; min-height: 44px; margin-left: 0; border-radius: var(--mci-shape-button, 8px); }
+    }
+
+    .diy-form-container,
+    .mobile-form-page {
+        .mobile-fab-btn,
+        .mobile-fab-btn.is-open {
+            width: 48px; height: 48px; border-radius: 50% !important;
+            box-sizing: border-box; padding: 0; border: 0;
+            background: var(--el-color-primary); color: var(--mci-text-on-primary, #fff);
+            box-shadow: 0 4px 14px color-mix(in srgb, var(--el-color-primary) 35%, transparent);
+            animation: mciFormFabEnter .24s ease-out;
+            transition: transform .2s ease, box-shadow .2s ease;
+            &:active { transform: scale(.94); }
+        }
+        .mobile-fab-btn .mobile-fab-icon { font-size: 22px; }
+        .mobile-fab-menu { gap: 4px; bottom: 56px; }
+        .mobile-fab-menu-item { min-height: 44px; animation: drawerFabItemSlideUp .2s ease backwards; }
+        .mobile-fab-menu-label { padding: 8px 10px; border-radius: 4px; background: var(--el-bg-color-overlay); color: var(--el-text-color-primary); box-shadow: none; }
+        .mobile-fab-menu-icon { border-radius: 6px; box-shadow: none; }
+    }
+}
+
+@keyframes mciFormFabEnter {
+    from { opacity: 0; transform: translateY(8px) scale(.85); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .diy-form-modern-overlay { transition: none !important; }
+    .diy-form-container .mobile-fab-btn,
+    .diy-form-container .mobile-fab-menu-item,
+    .mobile-form-page .mobile-fab-btn,
+    .mobile-form-page .mobile-fab-menu-item { animation: none; transition: none; }
 }
 
 @media print {

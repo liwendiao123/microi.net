@@ -9,7 +9,7 @@ export function registerServerPrivateSettingsTools(server: McpServer, client: Mi
     'Discover/store third-party App Secret, ClientSecret and API keys (including Changjet/T+ ERP) in 系统设置 → 安全与服务接入. Use this EXISTING facility before proposing new server code/configuration. List returns metadata only. Save encrypts through the trusted settings endpoint and reads back HasSecret. Backend V8 uses V8.SysConfig.ServerPrivateSettings[ConfigKey]; frontend V8 and V8.OsClientModel cannot read it. Requires an interactive tenant administrator session; access-key sessions are rejected. No reveal or delete is exposed.',
     {
       action: z.enum(['List', 'Save']),
-      configKey: z.string().min(1).max(200).optional().describe('Stable key, e.g. Integration.Changjet.AppSecret.'),
+      configKey: z.string().min(1).max(200).optional().describe('Stable secret key, e.g. Integration.Changjet.AppSecret or Login.WeCom.ClientSecret. WeCom CorpId/AgentId and login/hide switches belong to sys_config fields; inspect schema and use normal field/data tools. Never store public WeCom application identifiers as secrets.'),
       value: z.string().min(1).max(1048576).optional().describe('Save only: user-supplied secret. Never include in source/output.'),
       category: z.string().max(100).optional(), description: z.string().max(500).optional(),
       confirmExecution: z.string().optional().describe('Save requires SAVE:<ConfigKey>. Existing explicit user authorization is sufficient.'),

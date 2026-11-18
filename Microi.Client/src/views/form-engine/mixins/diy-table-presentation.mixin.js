@@ -517,6 +517,11 @@ export default {
             const tone = String(field?.Tone || "").toLowerCase();
             return ["primary", "success", "warning", "danger", "info", "neutral"].includes(tone) ? tone : "neutral";
         },
+        GetMobileCardTagLabel(field) {
+            if (!this.diyStore.IsPhoneView || !field || field.ShowLabel === false || field.ShowLabel === 0
+                || ["0", "false"].includes(String(field.ShowLabel).toLowerCase())) return "";
+            return String(field.Label || "").trim();
+        },
         GetPresentationFieldStyle(field) {
             const style = {};
             if (field?.Color) style.color = field.Color;

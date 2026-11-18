@@ -107,7 +107,7 @@
   "security.md" : "平台安全与兼容基线",
   "password-policy.md" : "动态密码策略与首次改密",
   "sso.md" : "SSO身份联邦",
-  "identity-verification.md" : "Passkey与人脸验证",
+  "identity-verification.md" : "登录与身份验证（含企业微信）",
   "office.md" : "Office在线编辑",
   "dos-result.md" : "DosResult说明",
   "db-dictionary.md" : "平台数据库表说明",

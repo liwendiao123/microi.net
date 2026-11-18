@@ -720,7 +720,12 @@ namespace Microi.net
                     }
                     List<Claim> claims = new List<Claim>();
                     var userId = currentUser["Id"].ToString();
+                    if (!EnterpriseDirectoryRuntime.AllowsSession(
+                        osClient, userId, PasswordCredentialStateRuntime.ReadPrimary(osClient, userId)))
+                        return new DosResult<CurrentToken>(1002, null, "企业成员没有当前系统访问资格，或账号已停用。");
                     var clientType = param._ClientType.DosIsNullOrWhiteSpace() ? "Empty" : param._ClientType;
+                    var enterpriseClaim = EnterpriseDirectoryRuntime.SessionClaim(osClient, userId);
+                    if (enterpriseClaim != null) claims.Add(enterpriseClaim);
                     var dateTimeNow = DateTime.Now;
                     claims.Add(new Claim("UserId", userId));
                     // 秒级签发时间不能保证两次真实登录的 Token 不同。
@@ -812,22 +817,41 @@ namespace Microi.net
                         }
 
                         var credentialState = PasswordCredentialState.Read(primaryUser);
-                        var passwordPolicy = TenantPasswordPolicyRuntime.Load(osClient);
-                        if (passwordPolicy.ForceFirstPasswordChange && !credentialState.Installed)
+                        var effectiveCredentialUser = EnterpriseDirectoryRuntime.EffectiveCredentialUser(osClient, primaryUser);
+                        var effectiveCredentialState = PasswordCredentialState.Read(effectiveCredentialUser);
+                        var passwordPolicy = TenantPasswordPolicyRuntime.Load(
+                            ReferenceEquals(effectiveCredentialUser, primaryUser) ? osClient : OsClientDefault.OsClient);
+                        if (passwordPolicy.ForceFirstPasswordChange && !effectiveCredentialState.Installed)
                         {
                             rotationFailureMessage = "请先安装完整905系统账号应用及密码状态字段，再启用首次改密策略。";
                             tokenModel = null;
                             return;
                         }
-                        if (credentialState.ChangeRequired)
+                        if (effectiveCredentialState.ChangeRequired)
                         {
-                            firstPasswordChange = FirstPasswordChangeService.Issue(osClient, primaryUser, passwordPolicy);
+                            firstPasswordChange = EnterpriseDirectoryRuntime.IssueFirstPasswordChange(osClient, primaryUser);
                             tokenModel = null;
                             return;
                         }
                         if (credentialState.Installed)
                             claims.Add(new Claim(PasswordCredentialState.RevisionClaim,
                                 credentialState.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                        if (!EnterpriseDirectoryRuntime.AllowsSession(osClient, userId, primaryUser))
+                        {
+                            rotationFailureMessage = "企业成员资格已变化，请重新登录。";
+                            tokenModel = null;
+                            return;
+                        }
+                        claims.RemoveAll(claim => claim.Type == EnterpriseDirectoryRuntime.CredentialRevisionClaim);
+                        var currentEnterpriseClaim = EnterpriseDirectoryRuntime.SessionClaim(osClient, userId);
+                        if (currentEnterpriseClaim != null) claims.Add(currentEnterpriseClaim);
+                        var authorizationClaim = EnterpriseDirectoryRuntime.AuthorizationSessionClaim(osClient, primaryUser);
+                        if (authorizationClaim != null)
+                        {
+                            claims.Add(authorizationClaim);
+                            foreach (var field in new[] { "RoleIds", "Level", "DeptId", "DeptIds", "DeptName", "Jobs", "State" })
+                                if (primaryUser[field] != null) currentUser[field] = primaryUser[field].DeepClone();
+                        }
                         var handler = new JwtSecurityTokenHandler();
 
                         var jwtKey = ResolveJwtSigningKey(clientModel);

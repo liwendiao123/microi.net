@@ -26,6 +26,8 @@ const expectedKeys = [
   'platform-ai-account',
   'platform-ai-runtime',
   'platform-ai-custom-hook',
+  'platform-mcp-conversation',
+  'platform-local-media-limits',
 ];
 const legacyStoreEngineKeys = [
   'ai_app_list',
@@ -152,7 +154,7 @@ function engine(model, key) {
   return model.SysApiEngines.find(item => item.ApiEngineKey === key);
 }
 
-test('AI assistant v9.0.3 has an exact four-engine closure', () => {
+test('AI assistant baseline keeps an exact six-engine closure including conversation archive and media limits', () => {
   assert.ok(aiDefinition, 'missing app.microi.ai-engine package definition');
   assert.equal(aiDefinition.version, 'v9.0.3');
   assert.deepEqual([...aiDefinition.exactEngineKeys].sort(), [...expectedKeys].sort());
@@ -161,9 +163,9 @@ test('AI assistant v9.0.3 has an exact four-engine closure', () => {
   const model = configuredFixture();
   const actualKeys = model.SysApiEngines.map(item => item.ApiEngineKey);
   assert.deepEqual([...actualKeys].sort(), [...expectedKeys].sort());
-  assert.equal(new Set(actualKeys).size, 4);
+  assert.equal(new Set(actualKeys).size, 6);
   assert.equal(model.PackageInfo.Version, 'v9.0.3');
-  assert.equal(model.PackageInfo.ApiEngineCount, 4);
+  assert.equal(model.PackageInfo.ApiEngineCount, 6);
   assert.deepEqual(
     Object.keys(model.ResourcePolicies.ApiEngines).sort(),
     [...expectedKeys].sort(),
@@ -269,11 +271,12 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: aiDefinition,
       file: 'app.microi.ai-engine.json',
       counts: {
-        TableCount: 22,
-        FieldCount: 306,
-        DDLCount: 29, // Includes both v9.0.5 web creation receipts and their indexes.
-        PhysicalColumnCount: 599,
-        ApiEngineCount: 4,
+        // 当前包在六接口/23表媒体基线之上保留已独立发布的完整试用扩展。
+        TableCount: 24,
+        FieldCount: 347,
+        DDLCount: 37,
+        PhysicalColumnCount: 640,
+        ApiEngineCount: 7,
         DataSetCount: 1,
         DataRowCount: 6,
       },
@@ -282,11 +285,11 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: sysUserDefinition,
       file: 'app.microi.sys_user.json',
       counts: {
-        TableCount: 5,
-        FieldCount: 162,
-        DDLCount: 7,
-        PhysicalColumnCount: 440,
-        ApiEngineCount: 13,
+        TableCount: 12,
+        FieldCount: 297,
+        DDLCount: 26,
+        PhysicalColumnCount: 588,
+        ApiEngineCount: 16,
         DataSetCount: 1,
         DataRowCount: 1,
       },
@@ -311,7 +314,10 @@ test('generated AI and system-account package JSON files are idempotent with exa
     for (const column of addedColumns) assert.equal(column.IS_NULLABLE, 'YES');
     if (expectation.file === 'app.microi.sys_user.json') {
       assert.deepEqual(source.DiyTables.map(row => row.Name.toLowerCase()).sort(),
-        ['diy_job', 'diy_leftjoinrightview', 'mci_password_change_receipt', 'rpt_user_module_setting', 'sys_user']);
+        ['diy_job', 'diy_leftjoinrightview', 'mci_enterprise_directory_audit', 'mci_enterprise_directory_change',
+          'mci_enterprise_directory_job_grant', 'mci_enterprise_directory_link', 'mci_enterprise_directory_membership',
+          'mci_enterprise_directory_plan', 'mci_enterprise_directory_tenant', 'mci_password_change_receipt',
+          'rpt_user_module_setting', 'sys_user']);
       const tree = source.DiyTables.find(row => row.Name.toLowerCase() === 'diy_leftjoinrightview');
       assert.equal(tree.Id, 'ffdfee5c-d0e1-46d6-bdad-6d5e321eec37');
       assert.equal(source.DiyFields.filter(row => row.TableId === tree.Id).length, 39);
@@ -352,8 +358,10 @@ test('AI regeneration retains existing physical column order and appends a missi
 test('system-account generation requires the password repair runtime even from an older bootstrap', () => {
   const source = JSON.parse(fs.readFileSync(path.join(resourceRoot, sysUserDefinition.file), 'utf8'));
   // Historical bootstrap lacks the new905 Managed method; it still supports874.
-  source.SysApiEngines=source.SysApiEngines.filter(row=>row.ApiEngineKey!=='platform-first-password-change');
+  source.SysApiEngines=source.SysApiEngines.filter(row=>row.ApiEngineKey!=='platform-first-password-change' && !row.ApiEngineKey.startsWith('platform-enterprise-'));
   delete source.ResourcePolicies.ApiEngines['platform-first-password-change'];
+  for(const key of Object.keys(source.ResourcePolicies.ApiEngines)) if(key.startsWith('platform-enterprise-')) delete source.ResourcePolicies.ApiEngines[key];
+  source.PackageInfo.Version='v8.7.18';
   source.PackageInfo.RequiredPlatformCapabilities=source.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-first-password-change@v1.0.0','V8.Method.ManageFirstPasswordChange'].includes(x));
   for (const minimum of [undefined, '8.6.3']) {
     const model = structuredClone(source);
@@ -404,10 +412,11 @@ test('system-account regeneration retains invitation access and the protected di
   assert.equal(restored.ApiRole, before.ApiRole);
   assert.equal(restored.AllowAnonymous, 0);
   assert.equal(restored.IsEnable, 1);
-  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 13);
+  assert.equal(reconstructed.PackageInfo.ApiEngineCount, 16);
   assert.deepEqual(reconstructed.SysApiEngines.map(row => row.ApiEngineKey).sort(), [
     'official_account_invitations', 'platform-account-directory-tree-hook', 'platform-account-directory-tree-options',
-    'platform-directory-batch-delete', 'platform-first-password-change', 'platform-home-overview',
+    'platform-directory-batch-delete', 'platform-enterprise-directory', 'platform-enterprise-directory-worker',
+    'platform-enterprise-session', 'platform-first-password-change', 'platform-home-overview',
     'platform-sys-user-admin', 'platform-user-access-key', 'platform-user-custom-hook',
     'platform-user-update-preferences', 'platform-user-update-profile',
     'sys-user-security-action', 'user-module-table-preference',

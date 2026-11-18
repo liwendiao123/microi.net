@@ -72,6 +72,7 @@ public sealed class FirstPasswordLiveDependencyTests
         };
         var serviceField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previous = serviceField.GetValue(null);
+        var previousMainTenant = OsClientDefault.OsClient;
         var httpField = typeof(DiyHttpContext).GetField("_httpContextAccessor", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previousHttp = (IHttpContextAccessor?)httpField.GetValue(null);
         var services = new ServiceCollection().AddSingleton<IMicroiCacheTenant>(new OneCache(cache))
@@ -82,6 +83,9 @@ public sealed class FirstPasswordLiveDependencyTests
             OsClientModel = new JObject { ["Id"] = "fixture-" + suffix, ["DbType"] = "MySql", ["AuthSecret"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") } };
         try
         {
+            // 企业目录检查使用本次原生依赖夹具的可信主库，不依赖宿主此前的
+            // 默认值；数据库、Redis、账号范围及生产 fail-closed 保持原合同。
+            OsClientDefault.OsClient = tenant;
             serviceField.SetValue(null, provider);
             DiyHttpContext.Configure(new HttpContextAccessor { HttpContext = new DefaultHttpContext() });
             PasswordReceiptSchemaRuntime.EnsureReady(tenant);
@@ -127,6 +131,7 @@ public sealed class FirstPasswordLiveDependencyTests
         }
         finally
         {
+            OsClientDefault.OsClient = previousMainTenant;
             // 精确归属清理：只删随机账号及其本次请求回执；不使用表级清空或 Redis 模式删除。
             var cleanupErrors = new List<Exception>();
             try

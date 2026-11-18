@@ -8,8 +8,8 @@ import {
     isLoginMethodDisplayEnabled
 } from "../src/utils/login-method-visibility.js";
 
-test("six canonical login methods remain visible for missing and empty settings", function () {
-    assert.deepEqual(DEFAULT_LOGIN_METHOD_KEYS, ["Passkey", "Totp", "Microi", "Gitee", "WeChat", "GitHub"]);
+test("seven canonical login methods remain visible for missing and empty settings", function () {
+    assert.deepEqual(DEFAULT_LOGIN_METHOD_KEYS, ["Passkey", "Totp", "Microi", "Gitee", "WeChat", "WeCom", "GitHub"]);
     for (const methodKey of DEFAULT_LOGIN_METHOD_KEYS) {
         assert.equal(isLoginMethodDisplayEnabled({}, methodKey), true);
         assert.equal(isLoginMethodDisplayEnabled({ [LOGIN_METHOD_DISABLED_SETTINGS[methodKey]]: "" }, methodKey), true);

@@ -37,3 +37,4 @@ Microi.Server/OfficialApplications/Resource/ai-local-media-native-schema.source.
 # Historical fixtures are SHA-pinned raw inputs; checkouts must preserve their Git blob bytes.
 Microi.Server/OfficialApplications/Resource/fixtures/ai-timeline-input-7.8.2.json -text !eol
 Microi.Server/OfficialApplications/Resource/fixtures/ai-timeline-saas-input-8.8.23.json -text !eol
+Microi.Server/OfficialApplications/Resource/fixtures/ai-conversation-input-9.0.5.json -text !eol

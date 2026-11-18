@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using System.Threading;
 using Dos.Common;
 
 namespace Microi.net
@@ -10,13 +11,45 @@ namespace Microi.net
     public sealed class V8TenantOcr : IV8Ocr
     {
         private readonly string _osClient;
+        private readonly Newtonsoft.Json.Linq.JObject _currentUser;
+        private readonly CancellationToken _executionCancellation;
 
-        public V8TenantOcr(string osClient)
+        public int VideoProtocolVersion =>
+            (MicroiEngine.TryGetService<IMicroiOcr>() as IMicroiOcrVideoCapabilities)?.VideoProtocolVersion ?? 0;
+
+        public V8TenantOcr(string osClient) : this(osClient, null, CancellationToken.None) { }
+
+        public V8TenantOcr(string osClient, Newtonsoft.Json.Linq.JObject currentUser)
+            : this(osClient, currentUser, CancellationToken.None) { }
+
+        public V8TenantOcr(string osClient, Newtonsoft.Json.Linq.JObject currentUser, CancellationToken executionCancellation)
         {
             _osClient = TenantConfigurationSecurity.NormalizeTenantId(osClient);
+            _currentUser = currentUser?.DeepClone() as Newtonsoft.Json.Linq.JObject;
+            _executionCancellation = executionCancellation;
         }
 
-        public Task<DosResult<MicroiOcrRecognizeResult>> Recognize(MicroiOcrRecognizeParam param)
+        /// <summary>JS 对象和 JObject 先经 JSON 合同归一化，避免 Jint 对嵌套数组逐项强制转换。</summary>
+        public Task<DosResult<MicroiOcrRecognizeResult>> Recognize(object param)
+        {
+            if (param is MicroiOcrRecognizeParam typed) return Recognize(typed);
+            try
+            {
+                var json = param as Newtonsoft.Json.Linq.JObject
+                    ?? (param == null ? new Newtonsoft.Json.Linq.JObject() : Newtonsoft.Json.Linq.JObject.FromObject(param));
+                return Recognize(json.ToObject<MicroiOcrRecognizeParam>());
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+                return Task.FromResult(new DosResult<MicroiOcrRecognizeResult>(0, null, "OCR 参数结构无效。"));
+            }
+            catch (System.ArgumentException)
+            {
+                return Task.FromResult(new DosResult<MicroiOcrRecognizeResult>(0, null, "OCR 参数结构无效。"));
+            }
+        }
+
+        public async Task<DosResult<MicroiOcrRecognizeResult>> Recognize(MicroiOcrRecognizeParam param)
         {
             param = param ?? new MicroiOcrRecognizeParam();
             var contextOsClient = V8TenantContext.Current?.OsClient;
@@ -24,11 +57,16 @@ namespace Microi.net
                 && !string.Equals(contextOsClient, _osClient,
                     System.StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(new DosResult<MicroiOcrRecognizeResult>(
-                    0, null, "OCR 租户与当前 V8 执行租户不一致。"));
+                return new DosResult<MicroiOcrRecognizeResult>(
+                    0, null, "OCR 租户与当前 V8 执行租户不一致。");
             }
             param.OsClient = _osClient;
-            return MicroiEngine.OCR.RecognizeAsync(param);
+            // 身份与取消信号只能来自当前可信执行环境，脚本不能伪造文件读取者。
+            param._CurrentUser = _currentUser?.DeepClone() as Newtonsoft.Json.Linq.JObject;
+            using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+                MicroiEngine.TryGetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()?.HttpContext?.RequestAborted
+                    ?? CancellationToken.None, _executionCancellation))
+                return await MicroiEngine.OCR.RecognizeAsync(param, cancellation.Token).ConfigureAwait(false);
         }
     }
 }

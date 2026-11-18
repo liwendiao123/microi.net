@@ -321,7 +321,7 @@ namespace Microi.net
                     return CompensateProvisioningFailure(initResult, osClient, dbName);
                 }
                 lease.ThrowIfLost();
-                UpdateTenantSysConfig(mainClient, newDbConn, OsClientDefault.OsClientDbType,
+                var aiTrial = UpdateTenantSysConfig(mainClient, newDbConn, OsClientDefault.OsClientDbType,
                     osClient, systemName, aiApiKey);
                 UpdateMainUserTenant(mainClient, userId, osClient, systemName);
                 lease.ThrowIfLost();
@@ -359,7 +359,8 @@ namespace Microi.net
                     Url = $"https://{osClient}.microi.net",
                     FreeTenantCreated = true,
                     NextTenantPrice = 9.9M,
-                    Upgrade = upgradeResult.Data
+                    Upgrade = upgradeResult.Data,
+                    AiTrial = aiTrial
                 }, "租户创建成功，数据库升级检查已完成。");
                 success.DataAppend = addTenantResult.DataAppend;
                 return success;
@@ -517,8 +518,8 @@ namespace Microi.net
                 }
 
                 progress.Milestone(88, 7, "admin 账号初始化成功，正在写入系统名称并暂停恢复库定时任务");
-                UpdateTenantSysConfig(mainClient, newDbConn, OsClientDefault.OsClientDbType,
-                    tenantKey, systemName);
+                var aiTrial = UpdateTenantSysConfig(mainClient, newDbConn, OsClientDefault.OsClientDbType,
+                    tenantKey, systemName, claimTrial: databaseZipPath.DosIsNullOrWhiteSpace());
                 if (!databaseZipPath.DosIsNullOrWhiteSpace())
                     PauseRestoredTenantSchedules(newDbConn, OsClientDefault.OsClientDbType);
                 lease.ThrowIfLost();
@@ -564,6 +565,7 @@ namespace Microi.net
                     DatabaseSource = databaseZipPath.DosIsNullOrWhiteSpace() ? "OfficialEmpty" : "CustomZip",
                     DatabaseZipName = databaseZipPath.DosIsNullOrWhiteSpace() ? null : databaseZipName,
                     DatabaseImport = importResult.Data,
+                    AiTrial = aiTrial,
                     Upgrade = upgradeResult.Data
                 }, "SaaS租户创建成功，数据库升级检查已完成。");
                 if (request.RegistrationMetadata != null)
@@ -1815,9 +1817,9 @@ namespace Microi.net
                     return new DosResult(0, null, "主租户OsClient未初始化。");
                 }
 
-                UpdateTenantSysConfig(mainClient, dbConn, OsClientDefault.OsClientDbType,
+                var aiTrial = UpdateTenantSysConfig(mainClient, dbConn, OsClientDefault.OsClientDbType,
                     osClient, systemName, aiApiKey);
-                return new DosResult(1, null, "租户系统设置初始化成功。");
+                return new DosResult(1, new { AiTrial = aiTrial }, "租户系统设置初始化成功。");
             }
             catch (Exception ex)
             {
@@ -1825,13 +1827,28 @@ namespace Microi.net
             }
         }
 
-        private void InitTenantAiRelay(string dbConn, string dbType, string aiApiKey)
+        private JObject InitTenantAiRelay(string dbConn, string dbType, string osClient,
+            string aiApiKey, bool claimTrial)
         {
-            if (aiApiKey.DosIsNullOrWhiteSpace()) return;
             try
             {
                 var db = MicroiORMExtensions.CreateDbSession(dbConn, DiyCommon.GetDbInfo(dbType).DbType);
-                if (!db.TableExists("mic_ai")) return;
+                if (!db.TableExists("mic_ai")) return OfficialAiTrialClient.Warning("AI_ENGINE_NOT_INSTALLED");
+                JObject trial = null;
+                if (aiApiKey.DosIsNullOrWhiteSpace())
+                {
+                    var existingKey = db.FromSql(@"SELECT ApiKey FROM mic_ai WHERE (Name=@name OR AiModel=@name)
+AND (IsDeleted IS NULL OR IsDeleted<>1)")
+                        .AddInParameter("name", "Microi.AI中转站").ToScalar<string>();
+                    if (!existingKey.DosIsNullOrWhiteSpace())
+                        return new JObject { ["Configured"] = true, ["PreservedExisting"] = true };
+                    if (!claimTrial) return OfficialAiTrialClient.Warning("CUSTOM_DATABASE_PRESERVED");
+                    var requestId = OfficialAiTrialClient.CreateRequestId(OsClientDefault.OsClientDbConn, osClient);
+                    trial = OfficialAiTrialClient.ApplyAsync(requestId, osClient).GetAwaiter().GetResult();
+                    aiApiKey = trial.Value<string>("ApiKey");
+                    trial.Remove("ApiKey");
+                    if (aiApiKey.DosIsNullOrWhiteSpace()) return trial;
+                }
                 var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 var affected = db.FromSql(@"UPDATE mic_ai SET Name=@p0,AiModel=@p0,Endpoint=@p1,ApiKey=@p2,
 IsEnable=1,UpdateTime=@p3 WHERE Name IN (@p0,@p4) OR AiModel IN (@p0,@p4)")
@@ -1841,7 +1858,7 @@ IsEnable=1,UpdateTime=@p3 WHERE Name IN (@p0,@p4) OR AiModel IN (@p0,@p4)")
                     .AddInParameter("p3", now)
                     .AddInParameter("p4", "Microi吾码AI中转站")
                     .ExecuteNonQuery();
-                if (affected > 0) return;
+                if (affected > 0) return trial ?? new JObject { ["Configured"] = true };
                 db.FromSql(@"INSERT INTO mic_ai(Id,CreateTime,UpdateTime,Name,AiModel,Endpoint,ApiKey,IsEnable,SystemChatMsg,Remark,IsDeleted)
 VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     .AddInParameter("p0", Guid.NewGuid().ToString())
@@ -1850,12 +1867,14 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     .AddInParameter("p3", "https://api.microi.net/v1")
                     .AddSensitiveInParameter("p4", aiApiKey)
                     .AddInParameter("p5", "你是 Microi.AI 中转站。请根据用户选择的中转模型清晰、准确地回答。")
-                    .AddInParameter("p6", "ApiKey 由吾码官网个人中心生成，SaaS 开通时自动写入。")
+                    .AddInParameter("p6", "开库时取得的中转凭据；赠送额度与产品 License 分开管理。")
                     .ExecuteNonQuery();
+                return trial ?? new JObject { ["Configured"] = true };
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Microi: Init tenant AI relay failed. " + ex.Message);
+                Console.WriteLine("Microi: Init tenant AI relay failed. ExceptionType=" + ex.GetType().Name);
+                return OfficialAiTrialClient.Warning("CONFIGURATION_FAILED");
             }
         }
 
@@ -1995,8 +2014,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             }
         }
 
-        private void UpdateTenantSysConfig(OsClientSecret mainClient, string newDbConn, string dbType,
-            string osClient, string systemName, string aiApiKey = null)
+        private JObject UpdateTenantSysConfig(OsClientSecret mainClient, string newDbConn, string dbType,
+            string osClient, string systemName, string aiApiKey = null, bool claimTrial = true)
         {
             var newDb = MicroiORMExtensions.CreateDbSession(
                 newDbConn, DiyCommon.GetDbInfo(dbType).DbType);
@@ -2012,7 +2031,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             }
             NormalizeSysConfigRows(newDb, osClient, systemName);
             UpdateTenantSysConfigField(newDb, "SysLang", "zh-CN");
-            InitTenantAiRelay(newDbConn, dbType, aiApiKey);
+            var aiTrial = InitTenantAiRelay(newDbConn, dbType, osClient, aiApiKey, claimTrial);
 
             if (GetEnabledSysConfigCount(newDb) == 0)
             {
@@ -2029,6 +2048,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     .ExecuteNonQuery();
             }
             catch { }
+            return aiTrial;
         }
 
         private void CopyMainSysConfigToTenant(OsClientSecret mainClient, DbSession newDb, string osClient)

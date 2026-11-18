@@ -490,8 +490,12 @@ function defaultConfirm(message) {
 function createFetchTimeout(timeout) {
   if (typeof AbortController === 'undefined') return {};
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Number(timeout || 30000));
-  return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Number(timeout || 30000));
+  return { signal: controller.signal, didTimeout: () => timedOut, cleanup: () => clearTimeout(timer) };
 }
 
 function getSafeArea() {
@@ -1305,6 +1309,15 @@ export function createMicroiV8(options = {}) {
             const resultHeaders = {};
             res.headers.forEach((value, key) => { resultHeaders[key] = value; });
             response = { statusCode: res.status, data: resultData, header: resultHeaders, headers: resultHeaders };
+          } catch (error) {
+            if (timer.didTimeout && timer.didTimeout()) {
+              const timeoutError = new Error(`请求在 ${Number(timeout) / 1000} 秒后超时。服务器可能仍在处理，请先查询原任务状态。`);
+              timeoutError.name = 'TimeoutError';
+              timeoutError.code = 'MICROI_HTTP_TIMEOUT';
+              timeoutError.timeout = Number(timeout);
+              throw timeoutError;
+            }
+            throw error;
           } finally {
             if (typeof timer.cleanup === 'function') timer.cleanup();
           }
@@ -2899,16 +2912,21 @@ export function createMicroiV8(options = {}) {
 
   // 新旧两套接口引擎调用方式并存：字符串 key 走新路由，对象参数兼容旧路由。
   Object.assign(client.ApiEngine, {
-    Run(urlOrKey, dataOrCallback, callback) {
+    Run(urlOrKey, dataOrCallback, callbackOrOptions, optionsOrCallback) {
+      // 兼容原回调重载，同时把独立请求选项传到底层；不能把超时选项当作回调后丢弃。
+      const optionArgs = typeof urlOrKey === 'string'
+        ? [callbackOrOptions, optionsOrCallback]
+        : [dataOrCallback, callbackOrOptions, optionsOrCallback];
+      const options = Object.assign({ checkCode: false }, ...optionArgs.filter(
+        value => value && typeof value === 'object' && !Array.isArray(value)));
+      const cb = [dataOrCallback, callbackOrOptions, optionsOrCallback].find(value => typeof value === 'function');
       if (typeof urlOrKey === 'string') {
         const data = dataOrCallback && typeof dataOrCallback === 'object' ? dataOrCallback : {};
-        const cb = typeof dataOrCallback === 'function' ? dataOrCallback : callback;
-        return withCallback(apiEngineRun(urlOrKey, data, { checkCode: false }), cb);
+        return withCallback(apiEngineRun(urlOrKey, data, options), cb);
       }
       const param = urlOrKey || {};
-      const cb = typeof dataOrCallback === 'function' ? dataOrCallback : callback;
       const key = param.ApiEngineKey || param.apiEngineKey;
-      return withCallback(key ? apiEngineRun(key, param, { checkCode: false }) : apiEngineRunLegacy('', param, { checkCode: false }), cb);
+      return withCallback(key ? apiEngineRun(key, param, options) : apiEngineRunLegacy('', param, options), cb);
     },
     RunDirect: apiEngineRun,
     RunLegacy: apiEngineRunLegacy

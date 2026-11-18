@@ -6,6 +6,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {configurePackageModel,packageDefinitions,aiLocalMediaTableNames} from './configure-v8-first-platform-packages.mjs';
 import {configureOfficialPackageChangeLogs} from './configure-official-package-changelogs.mjs';
+import {withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
 const load=name=>JSON.parse(fs.readFileSync(new URL(name,import.meta.url),'utf8'));
 const definition=packageDefinitions.find(row=>row.file==='app.microi.ai-engine.json');
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -15,7 +16,8 @@ const timelineRuntimeActions=['GetTimelineExportCapabilities','InspectTimelineSo
 test('official raw export provenance restores both native tables, immutable fields and unique indexes from an older bootstrap',()=>{
   const raw=fs.readFileSync(new URL('./ai-local-media-native-schema.source.json',import.meta.url));
   assert.equal(sha(raw),'1ef2ed3ce9b246996a046b99ebe61113f8a01ec24893eebf4689c8c826926d41');
-  const mother=JSON.parse(raw),model=load('./app.microi.ai-engine.json');
+  // 真正的旧 bootstrap 不含后来的试用发放扩展；不能只降版本号而保留新匿名能力。
+  const mother=JSON.parse(raw),model=withoutReviewedTrial(load('./app.microi.ai-engine.json'));
   const ids=new Set(model.DiyTables.filter(row=>nativeNames.has(row.Name)).map(row=>row.Id));
   model.DiyTables=model.DiyTables.filter(row=>!nativeNames.has(row.Name));
   model.DiyFields=model.DiyFields.filter(row=>!ids.has(row.TableId));
@@ -32,7 +34,7 @@ test('official raw export provenance restores both native tables, immutable fiel
     const selected=row=>nativeNames.has(row.Name)||ids.has(row.TableId)||nativeNames.has(row.TABLE_NAME)||nativeNames.has(row.TableName);
     assert.deepEqual(rebuilt[name].filter(selected),mother[name].filter(selected),name);
   }
-  assert.equal(rebuilt.PackageInfo.ServerMinVersion,'9.0.2');
+  assert.equal(rebuilt.PackageInfo.ServerMinVersion,'9.1.11');
   assert.equal(rebuilt.PackageInfo.Version,'v9.0.3');
   assert.ok(!rebuilt.DataSets.some(row=>nativeNames.has(row.TableName)));
   assert.ok(!rebuilt.SysMenus.some(row=>ids.has(row.DiyTableId)));
@@ -47,7 +49,7 @@ test('repeated complete regeneration preserves current official package bytes, e
     assert.equal(JSON.stringify(model,null,2)+'\n',raw,'all resource array orders, capabilities and original mother metadata must be stable');
   }
   const runtime=model.SysApiEngines.find(row=>row.ApiEngineKey==='platform-ai-runtime');
-  assert.equal(runtime.Version,'v1.1.6');
+  assert.equal(runtime.Version,'v1.1.8');
   assert.equal(runtime.ApiV8Code,fs.readFileSync(new URL('./platform-ai-runtime.js',import.meta.url),'utf8'));
   assert.deepEqual(runtime.ApiRoutes,before.SysApiEngines.find(row=>row.ApiEngineKey===runtime.ApiEngineKey).ApiRoutes);
   assert.equal(model.SysApiEngines.find(row=>row.ApiEngineKey==='platform-ai-account').Version,'v1.1.1');
@@ -121,7 +123,7 @@ test('newer managed runtime fails closed instead of silently replacing its versi
   assert.equal(runtime.ApiV8Code,'newer runtime');
   assert.equal(runtime.Version,'v9.0.0');
 });
-test('AI and SaaS central release logs regenerate exact current package bytes and retain their actual9.0.8 current requirement',()=>{
+test('AI and SaaS central release logs regenerate exact current package bytes and retain their actual minimum requirements',()=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'microi-local-media-regenerate-'));
   try {
     const names=['app.microi.ai-engine.json','app.microi.saas-engine.json'];
@@ -130,7 +132,8 @@ test('AI and SaaS central release logs regenerate exact current package bytes an
       configureOfficialPackageChangeLogs(directory,{fileNames:names});
       for(const name of names) {
         assert.equal(fs.readFileSync(path.join(directory,name),'utf8'),fs.readFileSync(new URL(name,import.meta.url),'utf8'));
-        assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,'9.0.8');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,
+          name==='app.microi.ai-engine.json'?'9.1.11':'9.1.12');
       }
     }
   } finally {fs.rmSync(directory,{recursive:true});}

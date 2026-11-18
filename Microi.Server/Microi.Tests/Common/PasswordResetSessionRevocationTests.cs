@@ -155,12 +155,23 @@ public sealed class PasswordResetSessionRevocationTests
 
         // 本测试仍执行真实主库凭据检查；只补活动旧账号，不绕过 revision/待改密限制。
         using var primary = new LegacySessionCredentialFixture(scope.Tenant, scope.UserId);
-        var authenticated = await DiyToken.GetCurrentToken(sourceToken, scope.Tenant);
+        var previousMainTenant = OsClientDefault.OsClient;
+        try
+        {
+            // 企业目录授权同样读取可信主库；只为本测试使用已登记的原生 SQLite
+            // 宿主，不把缺少主库时的 fail-closed 放宽为“未安装目录”。
+            OsClientDefault.OsClient = scope.Tenant;
+            var authenticated = await DiyToken.GetCurrentToken(sourceToken, scope.Tenant);
 
-        Assert.NotNull(authenticated?.CurrentUser);
-        Assert.Null(authenticated.CurrentUser["Pwd"]);
-        var committed = await scope.Cache.GetAsync<CurrentToken>(key);
-        Assert.Contains(committed!.Tokens, item => item.Token == "independent-cli-session");
+            Assert.NotNull(authenticated?.CurrentUser);
+            Assert.Null(authenticated.CurrentUser["Pwd"]);
+            var committed = await scope.Cache.GetAsync<CurrentToken>(key);
+            Assert.Contains(committed!.Tokens, item => item.Token == "independent-cli-session");
+        }
+        finally
+        {
+            OsClientDefault.OsClient = previousMainTenant;
+        }
     }
 
     [Theory]

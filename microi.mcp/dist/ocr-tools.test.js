@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { MicroiClient } from './microi-client.js';
 import { createMcpServer, prepareMcpOcrInput } from './server.js';
+import { buildMcpOcrResult } from './document-inputs.js';
 const ONE_PIXEL_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 function toolText(result) {
     return result.content
@@ -222,6 +223,102 @@ test('direct preparation also rejects invalid options while retaining false and 
         assert.throws(() => prepareMcpOcrInput({ ...base, ...bad }));
     assert.equal(prepareMcpOcrInput({ ...base, rasterizePdf: true, pdfRotation: 0 }).request.PdfRotation, 0);
     assert.equal(prepareMcpOcrInput({ ...base, rasterizePdf: false }).request.RasterizePdf, false);
+});
+test('video options use the same consented OCR tool and preserve exact frame indices', async () => fixture(async (client, requests, audits) => {
+    const videoBytes = Buffer.from([0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109]).toString('base64');
+    const result = await call(client, { fileByteBase64: videoBytes, fileName: 'clip.mp4',
+        video: { FrameIndices: [0, 29], MaxFrames: 2 }, confirmExecution: 'OCR' });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(requests[0].Video, { FrameIndices: [0, 29], MaxFrames: 2 });
+    assert.equal(audits.length, 1);
+    assert.doesNotMatch(audits[0][2], /AAAA|ftyp|clip\.mp4/u);
+}));
+test('video schema refuses arbitrary URLs and unsafe budgets before audit or dispatch', async () => fixture(async (client, requests, audits) => {
+    for (const video of [
+        { SourceKey: 'camera', Url: 'http://private.invalid' },
+        { SourceKey: 'camera', MaxFrames: 13 },
+        { SourceKey: 'camera', FrameIndices: [1] },
+        { SourceKey: 'camera', IntervalSeconds: 0.01 },
+        { SourceKey: 'camera', EndSeconds: 61 },
+        { SourceKey: 'camera', File: { FilePathName: '/tenant/private.mp4', _CurrentUser: { Level: 99999 } } },
+    ]) {
+        assert.equal((await call(client, { video, confirmExecution: 'OCR' })).isError, true);
+    }
+    assert.equal(requests.length, 0);
+    assert.equal(audits.length, 0);
+}));
+test('large private attachment and configured stream use references without reading local bytes', () => {
+    const stored = prepareMcpOcrInput({ video: { File: { FilePathName: '/tenant/video.mp4', ResourceKind: 'FormField',
+                FormEngineKey: 'Attachment', FormDataId: 'row', FieldId: 'field', SysMenuId: 'menu' }, TimesSeconds: [5, 10] } });
+    assert.equal(stored.byteLength, 0);
+    assert.equal(stored.request.FileByteBase64, undefined);
+    assert.equal(stored.request.Video?.File?.FormDataId, 'row');
+    const stream = prepareMcpOcrInput({ video: { SourceKey: 'camera', MaxFrames: 3, IntervalSeconds: 2 } });
+    assert.equal(stream.request.Video?.SourceKey, 'camera');
+    assert.equal(stream.request.FileByteBase64, undefined);
+    assert.throws(() => prepareMcpOcrInput({ fileByteBase64: png, video: { SourceKey: 'camera' } }));
+    assert.throws(() => prepareMcpOcrInput({ fileByteBase64: png, fileName: 'clip.mp4' }));
+});
+test('old APIs cannot silently treat video options as image options', async () => {
+    let posts = 0;
+    const input = { Video: { SourceKey: 'camera' } };
+    await assert.rejects(() => MicroiClient.prototype.recognizeOcr.call({
+        getStatus: async () => ({ Code: 1, Data: {} }),
+        post: async () => { posts++; return { Code: 1 }; },
+    }, input), /视频未发送/u);
+    assert.equal(posts, 0);
+    await MicroiClient.prototype.recognizeOcr.call({
+        getStatus: async () => ({ Code: 1, Data: { OcrVideoProtocolVersion: 1 } }),
+        post: async (_url, body) => { assert.deepEqual(body, input); posts++; return { Code: 1 }; },
+    }, input);
+    assert.equal(posts, 1);
+});
+test('video result projection retains time and dimensions while applying the text and region budget', () => {
+    const output = buildMcpOcrResult({ Text: 'video', SampledFrameCount: 2, RecognizedFrameCount: 1,
+        Frames: [{ SampleIndex: 0, RequestedTimeSeconds: 0.5, TimestampKind: 'RequestedAccurateSeek',
+                Width: 640, Height: 480, Text: 'a'.repeat(2000), Regions: [{ Text: 'private region' }] },
+            { SampleIndex: 1, SkippedDuplicate: true, DuplicateOfSampleIndex: 0 }] }, { maxTextChars: 1000 });
+    assert.equal(output?.Frames?.[0].Text?.length, 1000);
+    assert.equal(output?.Frames?.[0].Width, 640);
+    assert.equal(output?.Frames?.[0].RequestedTimeSeconds, 0.5);
+    assert.equal(output?.Frames?.[0].Regions, undefined);
+    assert.equal(output?.Frames?.[1].DuplicateOfSampleIndex, 0);
+    assert.equal(output?.TextTruncated, true);
+});
+test('persistent OCR submission probes the protocol before transmitting bytes and keeps the same requestId', async () => {
+    const calls = [];
+    const fakeClient = {
+        post: async (_url, body, options) => {
+            calls.push({ body, options });
+            if (body.Action === 'Describe')
+                return { Code: 1, Data: { Protocol: 'Microi.OCR/2', SupportsBackgroundTasks: true } };
+            return { Code: 2, Data: { TaskId: 'task', Status: 'Pending', Persisted: true } };
+        },
+    };
+    await MicroiClient.prototype.startOcrTask.call(fakeClient, { FileName: 'sample.png', FileByteBase64: png }, 'stable-request');
+    assert.deepEqual(calls[0].body, { Action: 'Describe' });
+    assert.equal(calls[1].body.Action, 'Submit');
+    assert.equal(calls[1].body.RequestId, 'stable-request');
+    assert.equal(calls[1].options.allowNativeFallback, false);
+    assert.equal(calls[1].options.timeoutMs, 15000);
+    assert.equal(calls.length, 2);
+    let submitted = false;
+    await assert.rejects(() => MicroiClient.prototype.startOcrTask.call({
+        post: async (_url, body) => {
+            if (body.Action !== 'Describe')
+                submitted = true;
+            return { Code: 0, Msg: 'old API' };
+        },
+    }, { FileByteBase64: png }, 'stable-request'), /文件未提交/u);
+    assert.equal(submitted, false);
+});
+test('task result reads do not send an OCR input or enqueue another task', async () => {
+    let request;
+    await MicroiClient.prototype.getOcrTask.call({
+        post: async (_url, body) => { request = body; return { Code: 2, Data: { TaskId: 'task', Status: 'Running' } }; },
+    }, 'task');
+    assert.deepEqual(request, { Action: 'Result', TaskId: 'task' });
+    assert.deepEqual(buildMcpOcrResult({ TaskId: 'task', Status: 'Running' }), { TaskId: 'task', Status: 'Running', RequestId: undefined, Persisted: undefined, Completed: undefined });
 });
 test('actual MicroiClient method preserves the typed body and original authenticated OCR endpoint/timeout', async () => {
     let captured;

@@ -2,6 +2,12 @@ import _u from "underscore";
 
 export default {
         computed: {
+        ShowMobileAdd() {
+            return Boolean(this.diyStore.IsPhoneView && !this.PropsEmbedded && this.ShowAddByRoute
+                && !this.IsTrashMode && this._LimitAdd && this.CanAddInCurrentTableContext
+                && this.PropsIsJoinTable !== true && this.IsVisibleAdd == true
+                && (this.cardSelection || []).length === 0);
+        },
         HideMoreFunctions() {
             // 新模块开关仅在明确开启时隐藏；旧租户未安装字段时保留入口，嵌入页仍可独立隐藏。
             const value = this.SysMenuModel?.HideMoreFunctions;
@@ -98,6 +104,7 @@ export default {
             var used = new Set();
             source.forEach(function (item, index) {
                 if (!item) return;
+                if (/(?:IsDeleted|是否已删除|本页加载|创建人Id|修改人Id)/i.test(String(item.Key || '') + ' ' + String(item.Label || ''))) return;
                 var key = String(item.Id || item.Key || item.Label || index);
                 if (used.has(key)) return;
                 used.add(key);

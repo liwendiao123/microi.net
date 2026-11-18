@@ -8,10 +8,13 @@ namespace Microi.net
     /// </summary>
     internal static class BackgroundTaskArtifactRetention
     {
-        internal const string CanArchiveSql = "(ApiEngineKey IS NULL OR LOWER(ApiEngineKey) NOT IN (@retainedLocalMediaWorker,@retainedTimelineWorker,@retainedPublicationWorker))";
+        // 新图片通道同样保存原任务幂等身份；通知清理不能把其永久素材入口一起归档。
+        internal static readonly string CanArchiveSql = "(ApiEngineKey IS NULL OR LOWER(ApiEngineKey) NOT IN "
+            + "(@retainedLocalMediaWorker,@retainedTimelineWorker,@retainedPublicationWorker,"
+            + AiLocalMediaBackgroundTaskService.PoolWorkerSqlParameterList + "))";
 
         internal static bool IsRetainedWorker(string apiEngineKey) =>
-            string.Equals(apiEngineKey, AiLocalMediaBackgroundTaskService.WorkerApiEngineKey, StringComparison.OrdinalIgnoreCase)
+            AiLocalMediaBackgroundTaskService.IsWorker(apiEngineKey)
             || string.Equals(apiEngineKey, AiTimelineExportBackgroundTaskService.WorkerApiEngineKey, StringComparison.OrdinalIgnoreCase)
             || OwnedWorkPublicationBackgroundTaskService.IsWorker(apiEngineKey);
     }

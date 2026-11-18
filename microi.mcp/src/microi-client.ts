@@ -170,7 +170,7 @@ export interface ApiResponse<T = unknown> {
 }
 
 export interface OcrRecognizeRequest {
-  FileByteBase64: string;
+  FileByteBase64?: string;
   FileName?: string;
   UseDocOrientationClassify?: boolean;
   UseDocUnwarping?: boolean;
@@ -179,6 +179,27 @@ export interface OcrRecognizeRequest {
   ReturnWordBox?: boolean;
   RasterizePdf?: boolean;
   PdfRotation?: 0 | 90 | 180 | 270;
+  Video?: OcrVideoOptions;
+}
+
+export interface OcrVideoOptions {
+  TimesSeconds?: number[];
+  FrameIndices?: number[];
+  StartSeconds?: number;
+  EndSeconds?: number;
+  IntervalSeconds?: number;
+  MaxFrames?: number;
+  SourceKey?: string;
+  File?: {
+    FilePathName: string;
+    ResourceKind?: string;
+    ResourceId?: string;
+    FormEngineKey?: string;
+    FormDataId?: string;
+    FieldId?: string;
+    SysMenuId?: string;
+  };
+  SkipDuplicateFrames?: boolean;
 }
 
 export interface OcrRegion {
@@ -195,6 +216,11 @@ export interface OcrPage {
 }
 
 export interface OcrRecognizeResult {
+  TaskId?: string;
+  Status?: string;
+  RequestId?: string;
+  Persisted?: boolean;
+  Completed?: boolean;
   Provider?: string;
   TraceId?: string;
   FileName?: string;
@@ -205,6 +231,22 @@ export interface OcrRecognizeResult {
   ElapsedMilliseconds?: number;
   Pages?: OcrPage[];
   TextTruncated?: boolean;
+  SampledFrameCount?: number;
+  RecognizedFrameCount?: number;
+  VideoDurationSeconds?: number;
+  Frames?: Array<{
+    SampleIndex?: number;
+    FrameIndex?: number;
+    RequestedTimeSeconds?: number;
+    TimestampSeconds?: number;
+    TimestampKind?: string;
+    Width?: number;
+    Height?: number;
+    SkippedDuplicate?: boolean;
+    DuplicateOfSampleIndex?: number;
+    Text?: string;
+    Regions?: OcrRegion[];
+  }>;
 }
 
 export interface TranslateTextRequest {
@@ -2064,6 +2106,14 @@ export class MicroiClient {
     }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS VideoFlow configuration', allowNativeFallback: false, redirect: 'error' });
   }
 
+  async manageSaasLocalMedia(input: { action: 'Inspect' | 'Plan' | 'Save'; expectedRevision?: string;
+    confirmExecution?: string; configuration?: Record<string, unknown> }): Promise<ApiResponse> {
+    return this.post('/api/V8Engine/ManageSaasLocalMedia', {
+      Action: input.action, ExpectedRevision: input.expectedRevision,
+      ConfirmExecution: input.confirmExecution, Configuration: input.configuration,
+    }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'SaaS local media configuration', allowNativeFallback: false, redirect: 'error' });
+  }
+
   async restoreModule(input:{action:'Inspect'|'Restore';moduleId:string;duplicateModuleId?:string;
     expectedHash?:string;retirePermissionIds?:string[];confirmExecution?:string}):Promise<ApiResponse>{
     return this.post('/api/V8Engine/RestoreModule',{
@@ -2114,6 +2164,10 @@ export class MicroiClient {
 
   async listServerPrivateSettings(): Promise<ApiResponse<Record<string, unknown>[]>> {
     return this.post('/apiengine/platform-tenant-system-settings', { Action: 'List' });
+  }
+
+  async readLoginCapabilities(): Promise<ApiResponse> {
+    return this.post('/apiengine/platform-identity-verification', { Action: 'GetCapabilities' });
   }
 
   async saveServerPrivateSecret(input: { configKey: string; value: string; category?: string; description?: string }): Promise<ApiResponse> {
@@ -2399,6 +2453,15 @@ export class MicroiClient {
     });
   }
 
+  /** 固定受管归档路由直接返回业务回执，避免通用远程调试包装及执行正文审计。 */
+  async runConversationRuntime(params: Record<string, unknown>): Promise<ApiResponse> {
+    return this.post('/apiengine/platform-mcp-conversation', params, {
+      timeoutMs: 15_000,
+      operationName: 'conversation archive',
+      allowNativeFallback: false,
+    });
+  }
+
   async chat(input: {
     question: string;
     systemPrompt?: string;
@@ -2430,9 +2493,42 @@ export class MicroiClient {
    * OsClient 均不属于本方法参数，避免 MCP 把后端网关变成任意 HTTP 代理。
    */
   async recognizeOcr(input: OcrRecognizeRequest): Promise<ApiResponse<OcrRecognizeResult>> {
+    if (input.Video) {
+      const status = await this.getStatus();
+      if (status.Code !== 1 || Number((status.Data as Record<string, unknown> | undefined)?.OcrVideoProtocolVersion) !== 1) {
+        throw new Error('当前 API 未声明 OCR 视频协议 v1，请先升级兼容后端；视频未发送。');
+      }
+    }
     return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, input, {
       timeoutMs: OCR_REQUEST_TIMEOUT_MS,
       operationName: `OCR recognize ${input.FileName || 'unnamed file'}`,
+    });
+  }
+
+  async startOcrTask(input: OcrRecognizeRequest, requestId: string): Promise<ApiResponse<OcrRecognizeResult>> {
+    if (!/^[A-Za-z0-9_-]{8,100}$/u.test(requestId)) throw new Error('异步 OCR 需要稳定且有效的 requestId。');
+    const capability = await this.post<Record<string, unknown>>(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
+      timeoutMs: 15_000, operationName: 'OCR background capability', allowNativeFallback: false,
+    });
+    if (capability.Code !== 1 || capability.Data?.Protocol !== 'Microi.OCR/2'
+        || capability.Data?.SupportsBackgroundTasks !== true) {
+      throw new Error('当前 API 未安装 OCR 持久任务协议，文件未提交；请先更新 SaaS 引擎应用。');
+    }
+    if (input.Video) {
+      const status = await this.getStatus();
+      if (status.Code !== 1 || Number((status.Data as Record<string, unknown> | undefined)?.OcrVideoProtocolVersion) !== 1) {
+        throw new Error('当前 API 未声明 OCR 视频协议 v1，视频未提交。');
+      }
+    }
+    return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, { ...input, Action: 'Submit', RequestId: requestId }, {
+      timeoutMs: 15_000, operationName: 'Submit persistent OCR task', allowNativeFallback: false,
+    });
+  }
+
+  async getOcrTask(taskId: string): Promise<ApiResponse<OcrRecognizeResult>> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/u.test(taskId)) throw new Error('OCR taskId 无效。');
+    return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, { Action: 'Result', TaskId: taskId }, {
+      timeoutMs: 15_000, operationName: 'Read owned OCR task result', allowNativeFallback: false,
     });
   }
 
@@ -4214,14 +4310,25 @@ export class MicroiClient {
     });
   }
 
-  async deleteRedisKeys(keys: string[], database?: number, connectionId?: string): Promise<ApiResponse> {
-    return this.post(API.REDIS_DELETE_KEYS, {
-      Action: 'DeleteKeys',
+  async deleteRedisKeys(keys: string[], database?: number, connectionId?: string, expectedValue?: string): Promise<ApiResponse> {
+    const protectedDelete = expectedValue !== undefined;
+    if (protectedDelete && (typeof expectedValue !== 'string' || keys.length !== 1)) {
+      throw new Error('expectedValue requires exactly one Redis key and a string comparison value.');
+    }
+    // 独立动作使旧Managed/后端明确拒绝，不把未知保护字段交给旧DeleteKeys而静默无条件删除。
+    // 禁止回退旧HTTP删除地址，因为旧路由会强制把Action改写为DeleteKeys。
+    const result = await this.post(API.REDIS_DELETE_KEYS, {
+      Action: protectedDelete ? 'CompareDeleteString' : 'DeleteKeys',
       Mode: connectionId ? 'saved' : 'tenant',
       ConnectionId: connectionId || '',
       ...(database === undefined ? {} : { Database: database }),
       Keys: keys,
-    });
+      ...(protectedDelete ? { ExpectedValue: expectedValue } : {}),
+    }, protectedDelete ? { allowNativeFallback: false } : undefined);
+    if (protectedDelete && result.Code === 1 && (result.Data as { Protocol?: unknown } | undefined)?.Protocol !== 'RedisCompareDeleteString/1') {
+      throw new Error('Server did not confirm atomic compare-delete support. Do not retry as an unconditional delete.');
+    }
+    return result;
   }
 
   async replaceRedisValue(key: string, dataType: string, value: string, database?: number, ttlSeconds?: number, connectionId?: string): Promise<ApiResponse> {

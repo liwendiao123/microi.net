@@ -7,10 +7,10 @@ namespace Microi.net
     public static class FrameworkStatusTaskQuery
     {
         public static readonly string[] Metrics={"native.pending","native.running"};
-        public const string Sql=@"SELECT COALESCE(SUM(CASE WHEN Status='Pending' THEN 1 ELSE 0 END),0) AS Pending,
+        public static readonly string Sql=@"SELECT COALESCE(SUM(CASE WHEN Status='Pending' THEN 1 ELSE 0 END),0) AS Pending,
 COALESCE(SUM(CASE WHEN Status='Running' THEN 1 ELSE 0 END),0) AS Running
 FROM mci_background_task WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@tenant
-AND ApiEngineKey IN (@localWorker,@timelineWorker)
+AND ApiEngineKey IN (@localWorker,@timelineWorker," + AiLocalMediaBackgroundTaskService.PoolWorkerSqlParameterList + @")
 AND (RuntimeOsClientType IS NULL OR RuntimeOsClientType='' OR RuntimeOsClientType=@runtimeType)
 AND (RuntimeOsClientNetwork IS NULL OR RuntimeOsClientNetwork='' OR RuntimeOsClientNetwork=@runtimeNetwork)
 AND (@administrator=1 OR UserKey=@owner)";

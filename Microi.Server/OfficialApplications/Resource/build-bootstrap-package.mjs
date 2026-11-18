@@ -36,8 +36,12 @@ export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
 // columns and CREATE TABLE definitions below: compiled entities still select
 // those columns even when the optional form-design UI is not installed.
 export const bootstrapApplicationOnlyFields = {
-  sys_config: ['FileServerBakSizeMiB', 'ThemeMaterial', 'PwdForceFirstChange', 'FrameworkStatusWidgets'],
-  sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision'],
+  sys_config: [
+    'FileServerBakSizeMiB', 'ThemeMaterial', 'PwdForceFirstChange', 'FrameworkStatusWidgets',
+    'WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom'
+  ],
+  // 企业目录身份是可选应用的内部状态；启动恢复仍保留其物理列和运行时校验。
+  sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision', 'EnterpriseDirectoryOnly'],
   sys_role: ['RoleTablePermissionSection', 'RoleMcpPermissionSection'],
   diy_field: ['TableAlign'],
   diy_table: [
@@ -169,7 +173,17 @@ export function buildBootstrapPackage(resourceDirectory = directory) {
     const compatible = candidates.filter(row => [...row.DDL.matchAll(/(?:^|[,\n(])\s*`([A-Za-z_][A-Za-z0-9_]*)`\s+[A-Za-z]/g)].every(([, name]) => physical.has(name.toLowerCase())));
     if (!compatible.length) throw Error(`恢复表没有与物理列一致的建表契约：${table}`);
     // 历史 UI 分组和按钮不属于物理表；只消费列闭合的现行基础定义。
-    ddl.set(`${table}/table`, compatible.at(-1));
+    let selected = structuredClone(compatible.at(-1));
+    // 企业目录身份状态属于 sys_user 物理兼容结构；旧 SaaS 建表快照不含该列。
+    // 只投影经完整账号包声明的固定列，避免把表单分组等非物理字段带入启动 DDL。
+    if (table === 'sys_user' && physical.has('enterprisedirectoryonly')
+        && !/`EnterpriseDirectoryOnly`/i.test(selected.DDL)) {
+      const marker = '  `PwdChangeRequired` int NULL DEFAULT 0\n)';
+      if (!selected.DDL.includes(marker)) throw Error('账号启动建表基础契约已变化，不能推测身份列位置');
+      selected.DDL = selected.DDL.replace(marker,
+        "  `PwdChangeRequired` int NULL DEFAULT 0,\n  `EnterpriseDirectoryOnly` int(11) NULL COMMENT '企业目录专用身份'\n)");
+    }
+    ddl.set(`${table}/table`, selected);
   }
   for (const key of bootstrapEngines) if (!engines.has(key)) throw Error(`恢复接口缺失：${key}`);
   for (const name of bootstrapTables) if (!tables.has(name)) throw Error(`恢复表缺失：${name}`);

@@ -13,7 +13,9 @@ import {
 } from './resource-sync-core.mjs';
 import { validatePaymentMetadataContract } from './configure-payment-channel-metadata-resource.mjs';
 import { validateOfficialLeftTreeOptionsPackage } from './configure-official-left-tree-resource.mjs';
+import { validateGeneratorAiTrialPackage } from './ai-trial-generator-contract.mjs';
 import { choosePublishablePackageVersion, getEmbeddedEngineSource } from './application-store-replica-sync.mjs';
+import { withoutReviewedTrial } from './fixtures/ai-trial-models.mjs';
 
 const source = fs.readFileSync(new URL('./refresh-resources.mjs', import.meta.url), 'utf8');
 const start = source.indexOf('function validateReleaseCandidate(name, content) {');
@@ -30,6 +32,7 @@ const actualValidator = new vm.Script(source.slice(start, end) + '\nvalidateRele
   getMessageNotificationContractKeys,
   validatePaymentMetadataContract,
   validateOfficialLeftTreeOptionsPackage,
+  validateGeneratorAiTrialPackage,
   getEmbeddedEngineSource,
 }, { timeout: 1000 });
 const load = name => JSON.parse(fs.readFileSync(new URL('./' + name, import.meta.url), 'utf8'));
@@ -38,8 +41,16 @@ const aiName = 'app.microi.ai-engine.json';
 const userName = 'app.microi.sys_user.json';
 const key = 'platform-directory-batch-delete';
 const versioned = (name, version) => {
-  const model = load(name);
+  const model = name === aiName ? withoutReviewedTrial(load(name)) : load(name);
   advanceOfficialPackageVersion(model.PackageInfo, version, '2026-11-12 08:00:00');
+  // 历史包不能携带 8.7.19 才引入的企业目录接口；新包仍须完整校验。
+  if(name===userName && Number(version.replace(/^v/,'').split('.').map((x,i)=>Number(x)*[1000000,1000,1][i]).reduce((a,b)=>a+b,0))<8007019){
+    const laterKeys=['platform-enterprise-directory','platform-enterprise-directory-worker','platform-enterprise-session'];
+    model.SysApiEngines=model.SysApiEngines.filter(e=>!laterKeys.includes(e.ApiEngineKey));
+    for(const laterKey of laterKeys)delete model.ResourcePolicies.ApiEngines[laterKey];
+    model.PackageInfo.RequiredPlatformCapabilities=model.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].includes(x));
+    model.PackageInfo.ApiEngineCount=model.SysApiEngines.length;
+  }
   // Historical pre8717 fixtures must not retain the subsequently added905 engine/capabilities.
   if(name===userName && Number(version.replace(/^v/,'').split('.').map((x,i)=>Number(x)*[1000000,1000,1][i]).reduce((a,b)=>a+b,0))<8007017){
     model.SysApiEngines=model.SysApiEngines.filter(e=>e.ApiEngineKey!=='platform-first-password-change');delete model.ResourcePolicies.ApiEngines['platform-first-password-change'];
@@ -50,6 +61,18 @@ const versioned = (name, version) => {
     model.SysApiEngines=model.SysApiEngines.filter(e=>!laterKeys.includes(e.ApiEngineKey));
     for(const laterKey of laterKeys)delete model.ResourcePolicies.ApiEngines[laterKey];
     model.PackageInfo.RequiredPlatformCapabilities=model.PackageInfo.RequiredPlatformCapabilities.filter(x=>!laterKeys.some(k=>x.startsWith('ApiEngine:'+k+'@')));
+    model.PackageInfo.ApiEngineCount=model.SysApiEngines.length;
+  }
+  // 历史版本夹具不能携带后续9.0.6新增归档接口，保留旧四接口发布合同的负向验证。
+  if(name===aiName && Number(version.replace(/^v/,'').split('.').map((x,i)=>Number(x)*[1000000,1000,1][i]).reduce((a,b)=>a+b,0))<9000006){
+    model.SysApiEngines=model.SysApiEngines.filter(e=>e.ApiEngineKey!=='platform-mcp-conversation');
+    delete model.ResourcePolicies.ApiEngines['platform-mcp-conversation'];
+    model.PackageInfo.ApiEngineCount=model.SysApiEngines.length;
+  }
+  if(name===aiName && Number(version.replace(/^v/,'').split('.').map((x,i)=>Number(x)*[1000000,1000,1][i]).reduce((a,b)=>a+b,0))<9000008){
+    model.SysApiEngines=model.SysApiEngines.filter(e=>e.ApiEngineKey!=='platform-local-media-limits');
+    delete model.ResourcePolicies.ApiEngines['platform-local-media-limits'];
+    model.PackageInfo.RequiredPlatformCapabilities=model.PackageInfo.RequiredPlatformCapabilities.filter(x=>!['ApiEngine:platform-local-media-limits@v1.0.0','V8.Method.RunPlatformApiRuntime:LocalMediaLimits'].includes(x));
     model.PackageInfo.ApiEngineCount=model.SysApiEngines.length;
   }
   return model;
@@ -78,6 +101,23 @@ test('actual AI release validator still rejects foreign directory engine even wi
   model.ResourcePolicies.ApiEngines[key] = { Ownership: 'Platform', UpgradePolicy: 'Managed' };
   model.PackageInfo.ApiEngineCount = model.SysApiEngines.length;
   assert.throws(() => validate(aiName, model), /接口引擎唯一归属清单不正确/);
+});
+
+test('actual AI release validator accepts only the protected v9.0.8 media limits contract', () => {
+  const model = load(aiName);
+  assert.doesNotThrow(() => validate(aiName, model));
+  for (const mutate of [
+    value => { value.PackageInfo.ServerMinVersion = '9.1.9'; },
+    value => { value.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').AllowAnonymous = 1; },
+    value => { value.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').ApiRole = ''; },
+    value => { value.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits').ApiV8Code += '\n// extra'; },
+    value => { value.ResourcePolicies.ApiEngines['platform-local-media-limits'].Ownership = 'Tenant'; },
+    value => { value.PackageInfo.RequiredPlatformCapabilities = []; },
+  ]) {
+    const invalid = structuredClone(model);
+    mutate(invalid);
+    assert.throws(() => validate(aiName, invalid));
+  }
 });
 
 for (const version of ['v8.7.13', 'v9.0.3']) {

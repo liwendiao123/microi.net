@@ -36,6 +36,21 @@
                 <!-- ========== 已授权状态 ========== -->
                 <LicenseSummary v-if="isLicensed" :info="licenseInfo" :current-os-client="currentOsClient" :main-os-client="mainOsClient" :is-main-tenant="isMainTenant" :verifying="verifying" @refresh="refreshLicense" @apply="showApply = true; activeTab = 'apply'; loadCaptcha()" />
 
+                <el-card v-if="isMainTenant" class="info-card license-upload-card" shadow="hover">
+                    <template #header>
+                        <div class="card-title"><el-icon><Upload /></el-icon> 上传 License 文件授权</div>
+                    </template>
+                    <p>从吾码官网个人中心生成并下载 microi.net.lic，上传后部署到当前服务器。服务器会验证官方签名、授权期限和硬件指纹 HID。</p>
+                    <p v-if="hid" class="upload-hid">当前服务器 HID：<code>{{ hid }}</code></p>
+                    <div class="license-upload-actions">
+                        <input ref="licenseFileInput" type="file" accept=".lic,.json" :disabled="deploying" aria-label="选择 License 授权文件" @change="uploadLicenseFile" />
+                        <el-button :loading="deploying" :disabled="deploying" @click="$refs.licenseFileInput.click()">
+                            <el-icon><Upload /></el-icon> 选择文件并部署
+                        </el-button>
+                        <el-link href="https://microi.net/profile.html#/license-files" target="_blank" rel="noopener noreferrer">前往官网生成 License</el-link>
+                    </div>
+                </el-card>
+
                 <!-- ========== 未授权状态 ========== -->
                 <template v-if="!isLicensed || showApply">
                     <!-- 状态提示 -->
@@ -69,7 +84,7 @@
                             <el-descriptions-item label="公司名称">{{ existingApp.Company }}</el-descriptions-item>
                             <el-descriptions-item label="联系人">{{ existingApp.Name }}</el-descriptions-item>
                             <el-descriptions-item label="联系电话">{{ existingApp.Phone }}</el-descriptions-item>
-                            <el-descriptions-item label="产品版本">{{ existingApp.ProductType === 'Enterprise' ? '企业版' : '个人版' }}</el-descriptions-item>
+                            <el-descriptions-item label="产品版本">{{ formatProductType(existingApp.ProductType) }}</el-descriptions-item>
                         </el-descriptions>
                         <el-alert v-if="existingApp.Status === 'Rejected' && existingApp.RejectReason" type="error" :closable="false" style="margin-top: 12px">
                             <template #title>驳回原因：{{ existingApp.RejectReason }}</template>
@@ -214,7 +229,7 @@
                                                 <template #title><strong>License已签发，可以部署！</strong></template>
                                                 <span>
                                                     授权公司: <strong>{{ checkResult.Company }}</strong>
-                                                    &ensp;|&ensp;产品版本: <strong>{{ checkResult.ProductType === 'Enterprise' ? '企业版' : '个人版' }}</strong>
+                                                    &ensp;|&ensp;产品版本: <strong>{{ formatProductType(checkResult.ProductType) }}</strong>
                                                     &ensp;|&ensp;到期时间: <strong>{{ checkResult.ExpirationDate }}</strong>
                                                 </span>
                                             </el-alert>
@@ -274,6 +289,8 @@
 import { Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import LicenseSummary from "./components/license-summary.vue";
+import { hasPaidLicense, licenseEditionLabel } from "@/utils/license-edition";
+import { readLicenseFile } from "@/utils/license-file";
 
 const LICENSE_API_BASE = "https://api.microi.net";
 
@@ -367,7 +384,7 @@ export default {
                 self.verifying = false;
                 if (result && result.Code === 1 && result.Data) {
                     const d = result.Data;
-                    self.isLicensed = d.IsLicensed === true;
+                    self.isLicensed = hasPaidLicense(d);
                     self.isMainTenant = d.IsMainTenant === true;
                     self.currentOsClient = d.CurrentOsClient || "";
                     self.mainOsClient = d.MainOsClient || "";
@@ -659,31 +676,53 @@ export default {
                 return;
             }
 
-            ElMessageBox.confirm(
-                "即将将License文件写入当前服务器并自动验证。确定继续？",
+            self.writeLicenseContent(self.checkResult.LicenseContent, "已签发的 License");
+        },
+
+        async uploadLicenseFile(event) {
+            const input = event.target;
+            const file = input.files && input.files[0];
+            if (!file || this.deploying || !this.ensureMainTenant()) return;
+            try {
+                const content = await readLicenseFile(file);
+                await this.writeLicenseContent(content, file.name);
+            } catch (error) {
+                ElMessage.error(error.message || "读取 License 文件失败");
+            } finally {
+                input.value = "";
+            }
+        },
+
+        async writeLicenseContent(content, fileName) {
+            const self = this;
+            if (self.deploying || !self.ensureMainTenant()) return;
+            try {
+                await ElMessageBox.confirm(
+                `即将把「${fileName}」部署到当前服务器（HID：${self.hid}），替换现有授权并自动验证。确定继续？`,
                 "部署确认",
                 { type: "info", confirmButtonText: "确定部署", cancelButtonText: "取消" }
-            ).then(() => {
+                );
+                if (!self.ensureMainTenant()) return;
                 self.deploying = true;
-                self.DiyCommon.Post("/api/License/WriteLicenseFile", {
-                    LicenseContent: self.checkResult.LicenseContent,
-                }, function (result) {
-                    self.deploying = false;
-                    if (result && result.Code === 1) {
-                        ElMessage.success(result.Msg || "License已成功部署！");
-                        // 刷新验证状态
-                        self.checkResult = null;
-                        self.loadVerify(() => {
-                            self.loadLicenseServers();
-                        });
-                    } else {
-                        ElMessage.error((result && result.Msg) || "部署失败");
-                    }
-                }, function () {
-                    self.deploying = false;
-                    ElMessage.error("部署请求失败");
+                const result = await new Promise((resolve, reject) => {
+                    self.DiyCommon.Post("/api/License/WriteLicenseFile", { LicenseContent: content },
+                        resolve, () => reject(new Error("部署请求结果未知，请先刷新授权状态后再决定是否重试")));
                 });
-            }).catch(() => {});
+                if (result && result.Code === 1) {
+                    ElMessage.success(result.Msg || "License已成功部署！");
+                    self.checkResult = null;
+                } else {
+                    ElMessage.error((result && result.Msg) || "部署失败");
+                }
+                self.loadVerify(() => self.loadLicenseServers());
+            } catch (error) {
+                if (error !== "cancel" && error !== "close") {
+                    ElMessage.error(error.message || "部署失败，请刷新授权状态核对结果");
+                    self.loadVerify();
+                }
+            } finally {
+                self.deploying = false;
+            }
         },
 
         // 下载License文件
@@ -714,9 +753,7 @@ export default {
         },
 
         formatProductType(productType) {
-            if (productType === "Enterprise") return "企业版 Enterprise";
-            if (productType === "Personal") return "个人版 Personal";
-            return "开源版 OpenSource";
+            return licenseEditionLabel(productType);
         },
 
         // 复制文本
@@ -962,4 +999,14 @@ export default {
 .header-text p span { margin-left:12px; letter-spacing:0; }
 .license-server-card { border-radius:var(--mci-shape-card,18px); }
 @media(max-width:680px) { .header-content{padding:0 16px;gap:12px;} .license-header{padding-top:20px;} .license-body{padding:18px 12px;} .header-text h1{font-size:23px;} .header-text p span{display:none;} .apply-form{padding:8px 0;} }
+</style>
+
+<style scoped>
+.license-upload-card p { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.7; }
+.license-upload-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.license-upload-actions input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.upload-hid code { overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+    .license-upload-actions :deep(.el-button), .license-upload-actions :deep(.el-link) { min-height: 44px; }
+}
 </style>

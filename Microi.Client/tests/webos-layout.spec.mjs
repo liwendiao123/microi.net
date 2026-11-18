@@ -238,7 +238,8 @@ test('macOS and Windows force table forms into managed dialogs with table-define
     assert.match(table, /Width:\s*self\.CurrentDiyTableModel\.FormOpenWidth \|\| "80%"/);
     assert.match(form, /:append-to-body="true"/);
     assert.match(form, /:modal-append-to-body="true"/);
-    assert.match(form, /:fullscreen="IsWebosWindowMaximized\(\)"/);
+    assert.match(form, /:fullscreen="diyStore\.IsPhoneView \|\| IsWebosWindowMaximized\(\)"/);
+    assert.match(form, /:draggable="!diyStore\.IsPhoneView && !IsWebosWindowMaximized\(\)"/);
     assert.match(form, /class="diy-form-webos-restore"/);
     assert.match(form, /class="diy-form-webos-window-controls"/);
     assert.match(dialogMixin, /WebosMinimizeFormWindow\(\)[\s\S]*?this\.WebosFormMinimized = true/);
