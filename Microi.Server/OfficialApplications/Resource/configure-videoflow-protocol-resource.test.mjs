@@ -1,7 +1,25 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {mergeVideoFlowMother} from './configure-videoflow-protocol-resource.mjs';
 const directory=new URL('./',import.meta.url),read=name=>JSON.parse(fs.readFileSync(new URL(name,directory),'utf8'));
-const ai=read('app.microi.ai-engine.json'),saas=read('app.microi.saas-engine.json');
+const ai=read('app.microi.ai-engine.json'),currentSaas=read('app.microi.saas-engine.json');
+// 历史七字段目录测试只剥离本次明确新增的CPU闭包；不让“当前包已升级”变成旧模型目录测试的隐式前提。
+// 当前CPU实包另有独立断言，不能通过删除新能力或抬高所有历史最低版本掩盖夹具漂移。
+function historicalSevenFieldFixture(model){
+ const copy=structuredClone(model),name='AiVideoFlowCpuConcurrency';
+ const fields=copy.DiyFields.filter(row=>row.Name===name);
+ if(!fields.length)return copy;
+ assert.equal(fields.length,1);assert.equal(fields[0].Type,'int');assert.equal(fields[0].DefaultValue,'1');
+ const columns=copy.PhysicalColumns.filter(row=>row.TABLE_NAME==='sys_osclients'&&row.COLUMN_NAME===name);
+ assert.equal(columns.length,1);assert.equal(columns[0].IS_NULLABLE,'YES');
+ copy.DiyFields=copy.DiyFields.filter(row=>row.Name!==name);
+ copy.PhysicalColumns=copy.PhysicalColumns.filter(row=>row.TABLE_NAME!=='sys_osclients'||row.COLUMN_NAME!==name);
+ for(const row of copy.DDLStatements.filter(row=>row.TableName==='sys_osclients'))
+  row.DDL=row.DDL.split('\n').filter(line=>!line.includes('`'+name+'`')).join('\n');
+ copy.PackageInfo.FieldCount=copy.DiyFields.length;
+ copy.PackageInfo.PhysicalColumnCount=copy.PhysicalColumns.length;
+ return copy;
+}
+const saas=historicalSevenFieldFixture(currentSaas);
 function selected(model,names){const tables=model.DiyTables.filter(x=>names.includes(x.Name)),ids=tables.map(x=>x.Id);return structuredClone({DiyTables:tables,DiyFields:model.DiyFields.filter(x=>ids.includes(x.TableId)),PhysicalColumns:model.PhysicalColumns.filter(x=>names.includes(x.TABLE_NAME)),DDLStatements:model.DDLStatements.filter(x=>names.includes(x.TableName)),DataSets:[]});}
 // 仅测试夹具：正式包须先从已创建并回读的官方母版导出，不改写已发行包冒充母版。
 function catalogMother(){
@@ -17,6 +35,19 @@ function catalogMother(){
  return mother;
 }
 const saasOptions={kind:'saas',version:'v8.8.33',releaseTime:'2026-11-16 10:00:00',serverMinVersion:'9.1.5'};
+test('current official CPU package keeps its real field physical null default and full SaaS closure',()=>{
+ const name='AiVideoFlowCpuConcurrency',mother=selected(currentSaas,['sys_osclients']);
+ assert.equal(mother.DiyFields.filter(row=>row.Name===name).length,1);
+ assert.equal(mother.PhysicalColumns.find(row=>row.COLUMN_NAME===name).COLUMN_DEFAULT,null);
+ const next=mergeVideoFlowMother(currentSaas,mother,{kind:'saas',version:currentSaas.PackageInfo.Version,
+  releaseTime:currentSaas.PackageInfo.ChangeLog.ReleaseTime,serverMinVersion:'9.1.14'});
+ assert.equal(next.DiyFields.length,currentSaas.DiyFields.length);
+ assert.equal(next.PhysicalColumns.length,currentSaas.PhysicalColumns.length);
+ assert.deepEqual(next.DDLStatements.filter(row=>row.TableName!=='sys_osclients'),
+  currentSaas.DDLStatements.filter(row=>row.TableName!=='sys_osclients'));
+ assert.equal(next.DiyFields.find(row=>row.Name===name).Readonly,1);
+ assert.deepEqual(next.SysApiEngines,currentSaas.SysApiEngines);
+});
 function cpuMother(){
  const mother=catalogMother(),name='AiVideoFlowCpuConcurrency',table=mother.DiyTables[0];
  // 测试专用完整母版夹具；实际发行必须使用正式MCP创建并回读的字段，不凭夹具写应用包。
@@ -48,6 +79,17 @@ test('CPU bounded concurrency requires official metadata physical default and DD
  for(const serverMinVersion of ['9.1.12','9.0.99','8.99.99',undefined])
   assert.throws(()=>mergeVideoFlowMother(saas,cpuMother(),{...options,serverMinVersion}),/CpuConcurrency/);
 });
+test('CPU field accepts the real standard AddField nullable physical default while keeping UI and runtime default one',()=>{
+ const mother=cpuMother(),name='AiVideoFlowCpuConcurrency';
+ mother.PhysicalColumns.find(row=>row.COLUMN_NAME===name).COLUMN_DEFAULT=null;
+ for(const row of mother.DDLStatements)row.DDL=row.DDL.replace('`'+name+'` int NULL DEFAULT 1','`'+name+'` int NULL');
+ const next=mergeVideoFlowMother(saas,mother,{...saasOptions,version:'v8.8.42',serverMinVersion:'9.1.13'});
+ assert.equal(next.DiyFields.find(row=>row.Name===name).DefaultValue,'1');
+ assert.equal(next.PhysicalColumns.find(row=>row.COLUMN_NAME===name).COLUMN_DEFAULT,null);
+ assert.ok(next.DDLStatements.some(row=>row.DDL.includes('`'+name+'` int NULL COMMENT')));
+ assert.deepEqual(mergeVideoFlowMother(next,mother,{...saasOptions,version:'v8.8.42',serverMinVersion:'9.1.13'}),next);
+});
+
 test('permanent receipt metadata merge preserves existing engines and business seeds',()=>{
  const mother=selected(ai,['mci_ai_videoflow_model_receipt','mci_ai_videoflow_file_receipt']);
  const next=mergeVideoFlowMother(ai,mother,{kind:'receipts',version:'v9.0.6',releaseTime:'2026-11-13 21:00:00'});

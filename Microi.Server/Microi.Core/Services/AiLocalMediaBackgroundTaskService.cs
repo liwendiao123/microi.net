@@ -20,6 +20,8 @@ namespace Microi.net
         public const string VideoWorker1 = "__microi_native_ai_local_video_1__";
         public const string VideoWorker2 = "__microi_native_ai_local_video_2__";
         public const string MeasurementWorker = "__microi_native_ai_local_measurement__";
+        public const string HybridRoutingPolicy = "MeasuredPoolWithLegacyExclusive/1";
+        public const string LegacyExclusiveExecutionMode = "LegacyExclusive";
         public static readonly IReadOnlyList<string> PoolWorkerApiEngineKeys =
             Array.AsReadOnly(AiLocalMediaPoolPolicy.WorkerIds.Select(KeyForPoolWorker).ToArray());
         public static readonly IReadOnlyList<string> WorkerApiEngineKeys =
@@ -52,14 +54,14 @@ namespace Microi.net
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value ?? ""))).Replace("-", "").ToLowerInvariant();
         }
         internal static DosResult Queue(string tenant, JObject user, string businessId, string requestHash, JObject request,
-            JObject frozenProfile, JObject frozenRuntime)
+            JObject frozenProfile, JObject frozenRuntime, DbTrans transaction = null)
         {
             var owner = user?["Id"]?.ToString();
             if (string.IsNullOrWhiteSpace(tenant) || string.IsNullOrWhiteSpace(owner)) return new DosResult(1001, null, "请先登录。");
             if (string.IsNullOrWhiteSpace(businessId) || businessId.Length > 64 || requestHash?.Length != 64 || request == null)
                 return new DosResult(0, null, "业务任务信封无效。");
             var idempotency = "ai-local:" + Hash(tenant + "\n" + owner + "\n" + businessId);
-            var existing = BackgroundTaskStore.FindByIdempotency(tenant, idempotency);
+            var existing = BackgroundTaskStore.FindByIdempotency(tenant, idempotency, transaction);
             if (existing != null)
             {
                 var stored = JObject.Parse(existing.ParamJson ?? "{}");
@@ -69,18 +71,40 @@ namespace Microi.net
                 return Status(tenant, owner, existing.Id);
             }
             // worker只能取原生运行时冻结的固定身份，不能从用户并发键或前缀匹配推导。
-            var workerKey = frozenRuntime?["SchemaVersion"]?.Value<int>() == 2
-                ? KeyForPoolWorker(frozenRuntime["Worker"]?.Value<string>("Id")) : WorkerApiEngineKey;
-            var task = BackgroundTaskService.StartApiEngine(tenant, owner, "本机 AI 媒体生成",
-                new JObject { ["ApiEngineKey"] = workerKey, ["BusinessId"] = businessId,
+            var workerKey = WorkerForFrozenRuntime(frozenRuntime);
+            var parameters = new JObject { ["ApiEngineKey"] = workerKey, ["BusinessId"] = businessId,
                     ["RequestHash"] = requestHash, ["Request"] = request.DeepClone(),
                     ["FrozenProfile"] = frozenProfile.DeepClone(), ["FrozenRuntime"] = frozenRuntime.DeepClone(),
                     ["ProfileHash"] = Hash(frozenProfile.ToString(Newtonsoft.Json.Formatting.None)),
                     ["RuntimeHash"] = Hash(frozenRuntime.ToString(Newtonsoft.Json.Formatting.None)),
-                    ["EnvelopeHash"] = Hash(request.ToString(Newtonsoft.Json.Formatting.None)) }, user,
-                new JObject { ["IdempotencyKey"] = idempotency, ["ConcurrencyKey"] = workerKey,
-                    ["MaxAttempts"] = 10, ["RetryOnFailure"] = false });
+                    ["EnvelopeHash"] = Hash(request.ToString(Newtonsoft.Json.Formatting.None)) };
+            var options = new JObject { ["IdempotencyKey"] = idempotency, ["ConcurrencyKey"] = workerKey,
+                    ["MaxAttempts"] = 10, ["RetryOnFailure"] = false };
+            var task = transaction == null
+                ? BackgroundTaskService.StartApiEngine(tenant, owner, "本机 AI 媒体生成", parameters, user, options)
+                : BackgroundTaskService.StartNativeMediaInTransaction(tenant, owner, "本机 AI 媒体生成", parameters, user, options, transaction);
+            // 新行尚在同库事务内，不用另一个连接读取不可见行，也不提前发 Redis/通知。
+            if (transaction != null) return new DosResult(2,
+                new { TaskId = task.Id, Status = task.Status, PollAfterMs = 3000 }, "任务已进入所有用户共享的本机媒体队列。");
             return Status(tenant, owner, task.Id);
+        }
+        /// <summary>只由原生队列的冻结合同选择固定 lane；普通业务请求不能传 mode 或并发 Key。</summary>
+        internal static string WorkerForFrozenRuntime(JObject frozen)
+        {
+            if (frozen == null) throw new ArgumentException("LocalMediaFrozenRuntimeRequired");
+            if (frozen.Value<int?>("SchemaVersion") != 2 && frozen["ExecutionMode"] != null)
+                throw new ArgumentException("LocalMediaExecutionModeInvalid");
+            if (frozen.Value<string>("ExecutionMode") == LegacyExclusiveExecutionMode)
+            {
+                if (frozen.Value<int?>("SchemaVersion") != 2 || frozen.Value<string>("RoutingPolicy") != HybridRoutingPolicy
+                    || frozen["Worker"] != null || frozen["Approval"] != null || frozen["Measurement"] != null)
+                    throw new ArgumentException("LocalMediaExclusiveFrozenContractInvalid");
+                return WorkerApiEngineKey;
+            }
+            if (frozen["ExecutionMode"] != null && frozen.Value<string>("ExecutionMode") != "MeasuredPool")
+                throw new ArgumentException("LocalMediaExecutionModeInvalid");
+            return frozen.Value<int?>("SchemaVersion") == 2
+                ? KeyForPoolWorker(frozen["Worker"]?.Value<string>("Id")) : WorkerApiEngineKey;
         }
         public static DosResult Status(string tenant, string owner, string taskId)
         {

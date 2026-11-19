@@ -3,17 +3,26 @@ import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewedStatusLivePackage,reverseStatusHistoryPackage} from './fixtures/framework-status-package-history.mjs';
+import {reviewedStatusLivePackage,reviewedFrameworkStatus21,reverseStatusHistoryPackage,serializeStatusPackage} from './fixtures/framework-status-package-history.mjs';
+
 
 const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
 const packageSource=read('app.microi.sys-config.json');
 const packageFile=reviewedStatusLivePackage('app.microi.sys-config.json',packageSource);
+
 const live=read('platform-framework-status-live.js');
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const version=value=>String(value).replace(/^v/,'').split('.').map(Number);
 function compareVersions(a,b){const x=version(a),y=version(b);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
 function validator(file){const source=read(file),a=source.indexOf('function validateFrameworkStatusPackageContract('),b=source.indexOf(file==='refresh-resources.mjs'?'\n    const frameworkStatusKeys =':'\nfunction validateV8FirstPackage(',a+10);assert(a>=0&&b>a);return new vm.Script(source.slice(a,b)+'\nvalidateFrameworkStatusPackageContract;').runInNewContext({createHash,asArray:x=>Array.isArray(x)?x:[],text:x=>String(x??''),rowName:(r,n)=>String(r[n]??'').toLowerCase(),compareVersions,sha256:sha});}
 function candidate(){const p=structuredClone(packageFile);assert.equal(p.PackageInfo.Version,'v8.6.21');const main=p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status');assert.equal(main.Version,'v1.0.3');assert.equal(main.ApiV8Code,read('platform-framework-status.js'));assert.equal(sha(main.ApiV8Code),'bc7de02b767453dfc4479c83461a7567710dbbed85cfa3addae3e2e03d9ce33c');assert.equal(p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status-live').ApiV8Code,live);return p;}
+
+test('历史21夹具从正式22完整SHA逆变且拒绝畸形或未知原文',()=>{
+ assert.equal(sha(serializeStatusPackage(packageFile)),'bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5');
+ const raw=read('app.microi.sys-config.json');
+ assert.throws(()=>reviewedFrameworkStatus21(raw+' '),/raw byte|SHA/);
+ assert.throws(()=>reviewedFrameworkStatus21(raw.replace('"v8.6.22"','"v8.6.23"')),/raw byte|SHA/);
+});
 
 for(const file of ['official-resource-api.js','refresh-resources.mjs']){
  const validate=validator(file);

@@ -284,3 +284,96 @@ test('Inspect Plan Save enforce CAS, sanitize response and never retry uncertain
     assert.doesNotMatch(JSON.stringify(result), /secret-upstream/);
   } finally { await client.close(); await server.close(); }
 });
+
+test('profile validation diagnostic failure preserves only the two bounded fields over actual MCP transport', async () => {
+  const revision = 'a'.repeat(64);
+  let calls = 0;
+  await withLocalMediaTool(async () => {
+    calls++;
+    return { Code: 0, Msg: 'secret-message', Data: {
+      ReasonCode: 'LocalMediaProfileModelProbeUnsupported', Persisted: false, ProfileKey: 'speech-custom',
+      UnsupportedLoaderTypes: ['MicroiQwenTTS', 'UnknownModelLoader'],
+      Endpoint: 'http://private.invalid/', ApiKey: 'secret-key', RawBody: { private: 'secret-body' },
+    } };
+  }, async call => {
+    const result = await call({ action: 'Save', expectedRevision: revision,
+      confirmExecution: `SAVE_LOCAL_MEDIA:fixture:${revision}`,
+      configuration: { profiles: [{ Key: 'speech-custom', Enabled: true }] } });
+    assert.equal(calls, 1, 'a validation failure must never repeat Save');
+    assert.equal(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text), { Code: 0, Data: {
+      ReasonCode: 'LocalMediaProfileModelProbeUnsupported', Persisted: false, ProfileKey: 'speech-custom',
+      UnsupportedLoaderTypes: ['MicroiQwenTTS', 'UnknownModelLoader'],
+    } });
+    assert.doesNotMatch(JSON.stringify(result), /secret-|private\.invalid/);
+  });
+});
+
+test('profile validation diagnostic rejects unsafe values and caps unique loader types over actual MCP transport', async () => {
+  const invalidKeys = ['speech-custom\n', 'speech-custom\u2028', 'http://private.invalid/',
+    'p'.repeat(97), 7, null, { private: 'secret-key' }];
+  const badTypes = ['Loader0', 'Loader0', 'BadLoader\n', 'BadLoader\u2029', 'http://private.invalid/',
+    'Invalid-Type', '1Invalid', 'A'.repeat(97), 7, null, true, { private: 'secret-key' }, ['NestedLoader']];
+  const validTypes = Array.from({ length: 20 }, (_, index) => `Loader${index + 1}`);
+  const responses = invalidKeys.map(ProfileKey => ({ Code: 0, Data: {
+    ReasonCode: 'LocalMediaProfileModelProbeUnsupported', Persisted: false, ProfileKey,
+    UnsupportedLoaderTypes: [...badTypes, ...validTypes], Endpoint: 'http://private.invalid/',
+    ApiKey: 'secret-key', RawBody: 'secret-body',
+  } }));
+  let index = 0;
+  await withLocalMediaTool(async () => responses[index++], async call => {
+    for (const ignored of invalidKeys) {
+      const result = await call({ action: 'Inspect' });
+      assert.equal(result.isError, true);
+      assert.deepEqual(JSON.parse(result.content[0].text).Data, {
+        ReasonCode: 'LocalMediaProfileModelProbeUnsupported', Persisted: false,
+        UnsupportedLoaderTypes: Array.from({ length: 16 }, (_, typeIndex) => `Loader${typeIndex}`),
+      });
+      assert.doesNotMatch(JSON.stringify(result), /secret-|private\.invalid/);
+    }
+    assert.equal(index, invalidKeys.length);
+  });
+  await withLocalMediaTool(async () => ({ Code: 0, Data: {
+    ReasonCode: 'LocalMediaProfileValidationFailed', Persisted: false,
+    ProfileKey: ['NestedProfile'], UnsupportedLoaderTypes: 'MicroiQwenTTS',
+  } }), async call => {
+    assert.deepEqual(JSON.parse((await call({ action: 'Inspect' })).content[0].text).Data,
+      { ReasonCode: 'LocalMediaProfileValidationFailed', Persisted: false });
+  });
+});
+
+test('explicit hybrid routing crosses the existing MCP tool and preserves only its fixed policy literal', async () => {
+  const revision = 'a'.repeat(64);
+  const received: unknown[] = [];
+  await withLocalMediaTool(async input => {
+    received.push(input);
+    return { Code: 1, Data: { Protocol: 'SaasLocalMediaConfiguration/2',
+      RoutingPolicy: 'MeasuredPoolWithLegacyExclusive/1', SecretValuesReturned: false,
+      Activity: { ExclusiveIntent: 1, ActiveClaims: 0, Secret: 'secret-intent' } } };
+  }, async call => {
+    const result = await call({ action: 'Plan', expectedRevision: revision,
+      configuration: { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1' } });
+    assert.notEqual(result.isError, true);
+    assert.equal(received.length, 1);
+    const parsed = JSON.parse(result.content[0].text).Data;
+    assert.equal(parsed.RoutingPolicy, 'MeasuredPoolWithLegacyExclusive/1');
+    assert.deepEqual(parsed.Activity, { ActiveClaims: 0, ExclusiveIntent: 1 });
+    assert.equal(parsed.SecretValuesReturned, false);
+    assert.doesNotMatch(JSON.stringify(result), /secret-intent/);
+  });
+});
+
+test('hybrid policy rejects alternate modes endpoints and control characters without invoking the backend', async () => {
+  let calls = 0;
+  await withLocalMediaTool(async () => { calls++; return { Code: 1 }; }, async call => {
+    for (const configuration of [
+      { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1\n' },
+      { routingPolicy: 'MeasuredPoolWithLegacyExclusive/2' },
+      { routingPolicy: 'LegacyExclusive' },
+      { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', ExecutionMode: 'LegacyExclusive' },
+      { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', Endpoint: 'http://caller.invalid/' },
+      { routingPolicy: 'MeasuredPoolWithLegacyExclusive/1', ResourceId: 'other-gpu' },
+    ]) assert.equal((await call({ action: 'Plan', configuration })).isError, true);
+    assert.equal(calls, 0);
+  });
+});

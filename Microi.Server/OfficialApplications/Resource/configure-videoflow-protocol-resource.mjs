@@ -32,10 +32,12 @@ export function mergeVideoFlowMother(model,exported,{kind,version,releaseTime,se
    const field=cpuFields[0],column=cpuColumns[0];
    if(field.Type!=='int'||field.Component!=='NumberText'||String(field.DefaultValue)!=='1'
     ||column.DATA_TYPE!=='int'||!/^int(?:\([0-9]+\))?$/.test(column.COLUMN_TYPE||'')
-    ||column.IS_NULLABLE!=='YES'||String(column.COLUMN_DEFAULT)!=='1')
+    ||column.IS_NULLABLE!=='YES'||column.COLUMN_DEFAULT!==null&&String(column.COLUMN_DEFAULT)!=='1')
     throw Error('VideoFlowCpuConcurrencyPhysicalContractInvalid');
+   // 标准 AddField 的 DefaultValue 是表单默认；官方新列物理可空且默认NULL，运行时NULL按1。
+   // 同时兼容已明确声明DEFAULT1的旧母版，拒绝其它默认值，不伪造母版DDL或改真实配置行。
    if(!ddls.some(row=>row.TableName==='sys_osclients'&&/CREATE\s+TABLE/i.test(row.DDL||'')
-    &&/^\s*`AiVideoFlowCpuConcurrency`\s+int(?:\([0-9]+\))?\s+NULL\s+DEFAULT\s+(?:'1'|1)(?:\s+COMMENT\s+'[^']*')?,?\s*$/mi.test(row.DDL||'')))
+    &&/^\s*`AiVideoFlowCpuConcurrency`\s+int(?:\([0-9]+\))?\s+NULL(?:\s+DEFAULT\s+(?:NULL|'1'|1))?(?:\s+COMMENT\s+'[^']*')?,?\s*$/mi.test(row.DDL||'')))
     throw Error('VideoFlowCpuConcurrencyDDLClosureInvalid');
    const parts=String(serverMinVersion||'').split('.').map(Number),required=[9,1,13];
    if(!/^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$/.test(serverMinVersion||'')

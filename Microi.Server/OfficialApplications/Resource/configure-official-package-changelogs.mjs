@@ -48,22 +48,23 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.13",
+  "version": "v9.1.19",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "合并容量测量与已发布试用控制面",
-  "changeType": "Fix",
-  "content": "在已发布9.1.12的官方试用申请与按选集投影控制面之上，合并AI助手9.1.0容量测量入口v1.1.0的完整源码、协议及最低后端9.1.11合同。保留旧六接口历史包、完整试用七接口闭包、官方授权、CAS、同输入幂等及客户数据；以新版本同步唯一内嵌控制面，不覆盖已发布同版本正文。",
-  "releaseTime": "2026-11-17 13:35:00"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.50 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.41",
-  "serverMinVersion": "9.1.12",
-  "clientMinVersion": "9.1.12",
-  "title": "保留已发企业登录与授权资源并恢复完整提醒DDL",
-  "changeType": "Fix",
-  "content": "完整保留已发布8.8.40的License文件授权、企业微信绑定1.2.0、四项系统设置和既有空库存储兼容，在原59条DDL之后恢复提醒四张建表和两条缺失索引。按真实建表及索引身份保留原字节、顺序和全部六条提醒索引，不覆盖已发布同版本、不携带或修改租户数据与凭据；最低前后端继续保持正式8.8.40的9.1.12。",
-  "releaseTime": "2026-11-17 15:48:42"
+  "version": "v8.8.45",
+  "serverMinVersion": "9.1.14",
+  "clientMinVersion": "9.1.18",
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.50 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
+
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,13 +74,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.19",
-  "serverMinVersion": "9.1.10",
-  "clientMinVersion": "9.1.10",
-  "title": "企业统一目录与存量系统选择性纳管",
+  "version": "v8.7.21",
+  "serverMinVersion": "9.1.18",
+  "clientMinVersion": "9.1.18",
+  "title": "企业目录搜索与跨域单点登录",
   "changeType": "Feature",
-  "content": "复用账号、组织、岗位、角色和SaaS入口，提供存量身份核对、原Id映射、成员与岗位授权、可靠同步、角色退役、统一密码和已授权系统切换、离职撤权及安全退出。七张协议表仅交付空结构，不携带人员、纳管实例、密码、连接或任务；独立系统保持独立。需配套9.1.10及以上后端和前端。",
-  "releaseTime": "2026-11-17 04:42:23"
+  "content": "企业统一管理由模块页面 V8 按钮打开。系统帐号支持批量授权，目录支持搜索。切换使用 SaaS 登记域名和一次性授权码，在目标系统完成单点登录。",
+  "releaseTime": "2026-11-18 18:03:49"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",
@@ -91,13 +92,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.8",
+  "version": "v8.8.9",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.0",
@@ -108,12 +109,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 10:12:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.8",
+  "version": "v8.8.9",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.48 的已校验运行产物与个人外观设置。新增搜索引擎与对象存储管理页面、独立原生控制台入口及管理员租户隔离的索引状态查询",
-  "releaseTime": "2026-11-15 15:25:00"
+  "content": "同步平台内置微服务 v2.0.50 的已校验运行产物与个人外观设置。企业统一管理迁入平台内置微服务，现有模块通过页面更多及批量 V8 按钮打开。",
+  "releaseTime": "2026-11-18 18:05:00"
 })
 });
 

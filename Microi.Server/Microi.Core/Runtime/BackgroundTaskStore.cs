@@ -111,6 +111,8 @@ CASE WHEN ResultJson IS NULL OR ResultJson='' THEN 0 ELSE 1 END AS HasResult";
         }
 
         public static BackgroundTaskRecord FindByIdempotency(string osClient, string idempotencyKey)
+            => FindByIdempotency(osClient, idempotencyKey, null);
+        internal static BackgroundTaskRecord FindByIdempotency(string osClient, string idempotencyKey, DbTrans transaction)
         {
             if (idempotencyKey.DosIsNullOrWhiteSpace()) return null;
             var client = GetRequiredClient(osClient);
@@ -118,7 +120,8 @@ CASE WHEN ResultJson IS NULL OR ResultJson='' THEN 0 ELSE 1 END AS HasResult";
 WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p0 AND IdempotencyKey=@p1
   AND {RuntimeScopePredicate}
 ORDER BY CreateTime DESC");
-            return Hydrate(FromSql(client, sql)
+            if (transaction != null) sql += " FOR UPDATE";
+            return Hydrate((transaction == null ? FromSql(client, sql) : transaction.FromSql(QuoteSqlIdentifiers(client, sql)))
                 .AddInParameter("p0", osClient)
                 .AddInParameter("p1", idempotencyKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
@@ -150,6 +153,9 @@ ORDER BY CreateTime ASC");
         }
 
         public static void Insert(BackgroundTaskRecord item, string userId, string userName)
+            => Insert(item, userId, userName, null);
+        /// <summary>可信本机媒体事务复用同库连接；调用方已按 SaaS行→资源门顺序取得边界，提交后再通知。</summary>
+        internal static void Insert(BackgroundTaskRecord item, string userId, string userName, DbTrans transaction)
         {
             var client = GetRequiredClient(item.OsClient);
             var sql = $@"INSERT INTO {TableName}
@@ -163,7 +169,7 @@ VALUES
  0,'Indeterminate',0,0,'','',0,'',@paramJson,@trustedUserJson,@idempotencyKey,@concurrencyKey,0,0,@maxAttempts,0,
  @retryOnFailure,0,0,@businessTable,@businessId,@businessStatusField,@businessTaskIdField,
  @businessProgressField,@businessEtaField,@runtimeType,@runtimeNetwork)";
-            var command = FromSql(client, sql)
+            var command = (transaction == null ? FromSql(client, sql) : transaction.FromSql(QuoteSqlIdentifiers(client, sql)))
                 // 状态文案必须参数化：SQL Server 的普通字符串字面量会先按库代码页
                 // 编码，即使目标列是 nvarchar，非中文排序规则下也会永久变成问号。
                 .AddInParameter("queuedText", "排队中")

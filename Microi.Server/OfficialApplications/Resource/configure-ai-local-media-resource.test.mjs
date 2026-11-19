@@ -18,9 +18,10 @@ function exported(){
     SysApiEngines:ai.SysApiEngines.filter(x=>x.ApiEngineKey==='platform-ai-runtime')}};
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
-  // AI测量与SaaS分别保留责任版本；已发布企业登录和授权包的9.1.12不能被旧媒体定义回退。
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.1.11');assert.equal(saas.PackageInfo.ServerMinVersion,'9.1.12');
+  // 两包最低版本独立：测量保持9.1.11；现行SaaS8.8.42因CPU并发和缓存原子要求9.1.14，不能回退。
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.1.11');assert.equal(saas.PackageInfo.ServerMinVersion,'9.1.14');
   for(const name of [...names,'mci_ai_gpu_claim']){
+
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);
     assert.ok(ai.DiyFields.filter(x=>x.TableId===t[0].Id).every(x=>x.Readonly===1));
     assert.ok(!ai.SysMenus.some(x=>x.DiyTableId===t[0].Id));assert.ok(!ai.DataSets.some(x=>x.TableName===name));

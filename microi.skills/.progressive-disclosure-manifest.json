@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-17T10:04:58.198Z",
+  "generatedAt": "2026-11-17T23:47:30.307Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2857,8 +2857,8 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "d4f21654eb29c78e2d4dcf06302136ae3261f2f476c03c1ba3af0784501b22c8",
-      "originalLines": 638,
+      "originalSha256": "f5b0f4d3bb63d442bcbd052a35984f5eab268a8efa1255074457a9704f7daf1b",
+      "originalLines": 648,
       "prefixSha256": "eb63e188910a9315a8b7ad602e618d4b1258e8b67ade1f16e7cfb96308df1c19",
       "prefixBytes": 9422,
       "entryLines": 285,
@@ -2875,7 +2875,7 @@
           "id": "v8-security-001",
           "ordinal": 1,
           "destination": "v8-security/SKILL.md",
-          "sha256": "516232642128c348947bdd7fcaa359d69e75757eba9a03aa991a49815e48cede",
+          "sha256": "9b65fd735ea804a756dc57e371e164b30899db9546a9a6d6b707993c5bccd9cc",
           "lines": 24,
           "heading": "0.5 接口引擎配置安全"
         },
@@ -2907,8 +2907,8 @@
           "id": "v8-security-005",
           "ordinal": 3,
           "destination": "v8-security/references/progressive-01-2-权限校验.md",
-          "sha256": "e0f600f6c4d6b654e358f6da229ad60d6814f198f1566c8009948072b1e6e9c2",
-          "lines": 115,
+          "sha256": "2742e53581c0b5052e3b2a191fd62eb47c58abfb377b2bdf6bdbf31c2d7a4eef",
+          "lines": 125,
           "heading": "2. 权限校验"
         },
         {
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "758679c409bea377a80bdd37e48214de4ae1bff575fcd6441b9159445bb4b5d1",
-      "originalLines": 775,
-      "prefixSha256": "f0424b10357f68b2135f065fd44cca2db812c782512b6e88c055c6b7648d96d9",
-      "prefixBytes": 24306,
-      "entryLines": 214,
+      "originalSha256": "69a64912732a64d6f5d5bc107668774b98454c88e0ba3f09a9e3588e19ab9ca1",
+      "originalLines": 778,
+      "prefixSha256": "9985ab9579b266c843c317864618ab439282c5579b0c9bd673b510379a0c04db",
+      "prefixBytes": 24706,
+      "entryLines": 215,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3501,8 +3501,8 @@
           "id": "workspace-conventions-028",
           "ordinal": 28,
           "destination": "workspace-conventions/references/progressive-02-microi-net-api-本地启动约定.md",
-          "sha256": "6ff58ce80aab2bd47c5af022382159e98e4c4ca5eb955281e61918079d4175a5",
-          "lines": 24,
+          "sha256": "fa71a93fe55294ca62a752d3bb81fc5c5594f3939edb2615e06a6dca062ff1a7",
+          "lines": 26,
           "heading": "V8 远端/本地同步收尾约定"
         },
         {

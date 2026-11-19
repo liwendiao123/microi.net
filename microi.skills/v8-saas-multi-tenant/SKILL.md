@@ -13,6 +13,7 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 
 - 人员、组织、岗位在主租户原菜单维护，选择性同步到子系统本地副本；保留旧用户、
   组织、岗位和角色 Id。角色及菜单/按钮/组织/表/MCP权限仍属于目标系统。
+- 企业统一管理由 `microi-platform-service` 的 `/enterprise-directory` 路由承载。用模块 `PageBtns` 和账号 `BatchSelectMoreBtns` 调用 `V8.OpenAppDialog`，通过 `Data.TableName` 和批量 `Data.SelectedRows` 传入上下文。应用页面更新走官方 MCP 与平台内置微服务应用发布。
 - 使用系统账号应用的 `platform-enterprise-directory`：先 `Bootstrap/Plan`，人工核对
   `Bind/Import/KeepLocal`，再 `Prepare/Activate`。同名和同账号只作为候选，不能自动合并。
   `RequestId` 保持稳定，未知结果先回读，不自动选择或接管真实客户租户。

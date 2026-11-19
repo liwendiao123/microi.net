@@ -289,6 +289,8 @@ node(){
 docker(){
  if [ "$1" = push ]; then printf 'PUSH=%s\\n' "$2"; ${scenario==='push-failed'?'return 42':':'}; fi
 }
+# 这里针对构建后的发布回读，真实加载及缺少 IID 由发布入口的独立用例覆盖。
+build_loaded_release_image(){ RELEASE_IMAGE_BUILT_ID=${shellQuote(imageId)}; }
 ${artifactGuard}
 ${loop}
 docker_push_plan 'fixture|api|local|api:{latest},api:{version}' 8.6.4

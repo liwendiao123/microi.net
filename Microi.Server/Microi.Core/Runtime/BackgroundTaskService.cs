@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dos.Common;
+using Dos.ORM;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using StackExchange.Redis;
@@ -212,6 +213,15 @@ namespace Microi.net
                 targetOsClient);
         }
 
+        /// <summary>只为可信本机媒体入队复用已核同库事务，保留公开 StartApiEngine 的既有自动提交路径。</summary>
+        internal static BackgroundTaskItem StartNativeMediaInTransaction(string osClient, string userKey, string title,
+            JObject apiParam, JObject trustedCurrentUser, JObject options, DbTrans transaction)
+        {
+            if (transaction == null || !AiLocalMediaBackgroundTaskService.IsWorker(apiParam?.Value<string>("ApiEngineKey")))
+                throw new InvalidOperationException("NativeMediaTransactionRequired");
+            return StartApiEngineCore(osClient, userKey, title, apiParam, trustedCurrentUser, options, null, transaction);
+        }
+
         private static BackgroundTaskItem StartApiEngineCore(
             string osClient,
             string userKey,
@@ -219,7 +229,8 @@ namespace Microi.net
             JObject apiParam,
             JObject trustedCurrentUser,
             JObject options,
-            string targetOsClient)
+            string targetOsClient,
+            DbTrans transaction = null)
         {
             osClient = osClient ?? "";
             userKey = userKey ?? "";
@@ -255,11 +266,11 @@ namespace Microi.net
             var requestedIdempotencyKey = Limit(options["IdempotencyKey"]?.ToString(), 200);
             if (!requestedIdempotencyKey.DosIsNullOrWhiteSpace())
             {
-                var existing = BackgroundTaskStore.FindByIdempotency(osClient, requestedIdempotencyKey);
+                var existing = BackgroundTaskStore.FindByIdempotency(osClient, requestedIdempotencyKey, transaction);
                 if (existing != null)
                 {
-                    CacheProjection(existing);
-                    SignalWorkerIfPending(existing);
+                    void AnnounceExisting() { CacheProjection(existing); SignalWorkerIfPending(existing); }
+                    if (transaction == null) AnnounceExisting(); else transaction.RegisterAfterCommit(AnnounceExisting);
                     return ApplyRuntimeFields(existing);
                 }
             }
@@ -318,24 +329,25 @@ namespace Microi.net
                 BackgroundTaskStore.Insert(
                     item,
                     trustedUser["Id"]?.ToString() ?? userKey,
-                    trustedUser["Name"]?.ToString() ?? trustedUser["Account"]?.ToString() ?? userKey);
+                    trustedUser["Name"]?.ToString() ?? trustedUser["Account"]?.ToString() ?? userKey,
+                    transaction);
             }
             catch when (!requestedIdempotencyKey.DosIsNullOrWhiteSpace())
             {
                 // A concurrent node can win the tenant-scoped unique key between
                 // read and insert. Readback makes the submission itself idempotent.
-                var concurrent = BackgroundTaskStore.FindByIdempotency(osClient, requestedIdempotencyKey);
+                var concurrent = BackgroundTaskStore.FindByIdempotency(osClient, requestedIdempotencyKey, transaction);
                 if (concurrent != null)
                 {
-                    CacheProjection(concurrent);
-                    SignalWorkerIfPending(concurrent);
+                    void AnnounceConcurrent() { CacheProjection(concurrent); SignalWorkerIfPending(concurrent); }
+                    if (transaction == null) AnnounceConcurrent(); else transaction.RegisterAfterCommit(AnnounceConcurrent);
                     return ApplyRuntimeFields(concurrent);
                 }
                 throw;
             }
-            CacheProjection(item);
-            QueueNotification(item);
-            SignalWorker(item.OsClient, item.ApiEngineKey);
+            void AnnounceInserted()
+            { CacheProjection(item); QueueNotification(item); SignalWorker(item.OsClient, item.ApiEngineKey); }
+            if (transaction == null) AnnounceInserted(); else transaction.RegisterAfterCommit(AnnounceInserted);
             return ApplyRuntimeFields(item);
         }
 

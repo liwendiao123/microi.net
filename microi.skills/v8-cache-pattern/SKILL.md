@@ -75,10 +75,23 @@ MCP 默认操作当前 MCP `OsClient` 的租户 Redis；额外连接只传管理
 | `microi_redis_statistics` | 主租户服务器统计 / 子租户命名空间 Key 样本统计 | 只读 |
 | `microi_redis_list_keys` | SCAN 分页检索 Key、类型、TTL、内存估算 | 只读 |
 | `microi_redis_get_key` | 分页查看单个 Key 内容 | 只读 |
-| `microi_redis_delete_keys` | 单个或批量删除，最多 500 个 | `confirmExecution="DELETE"` |
+| `microi_redis_delete_keys` | 单个或批量删除最多500个；配套候选可对一个String Key按原值原子比较删除 | `confirmExecution="DELETE"` |
 | `microi_redis_replace_value` | 新建或覆盖 String/Hash/List/Set/Sorted Set | `confirmExecution` 等于完整 Key 或 `EXECUTE` |
 | `microi_redis_rename_key` | 不覆盖目标的 Key 重命名 | `confirmExecution` 等于新 Key 或 `EXECUTE` |
 | `microi_redis_set_ttl` | `-1` 永久、`0` 删除、正数为秒 | `confirmExecution` 等于完整 Key 或 `EXECUTE` |
+
+**单 Key 原值比较删除（后续配套候选）**：传 `keys:[exactKey]` 与
+`expectedValue` 时，固定调用 Managed `platform-cache-manager` 的
+`CompareDeleteString`，由可信缓存插件在 Redis 内原子比较并删除。
+只允许一个 String Key，空字符串是有效原值，UTF-8 最多5 MiB；
+权限、租户前缀、受控连接及数据库限制与普通管理动作相同。
+不传 `expectedValue` 保持既有批量删除；普通 `DeleteKeys` 携带该字段必须拒绝。
+
+成功回包须有 `Protocol:RedisCompareDeleteString/1`。仅 `Deleted=1` 且
+`Outcome=Deleted` 表示本次删除；`Missing/ValueMismatch/NotString` 均不改值或TTL。
+比较值与实际值不回传、不进入审计；旧后端或无协议回执失败关闭，不回退普通删除。
+超时先回读原Key，不能盲重试。恢复未知任务的占用前，仍须独立核实原任务和实际执行器状态，
+原子比较仅保护不误删已变更的owner，不证明历史外部任务已完成。
 
 **过期时间格式：** 支持两种写法
 - 整数（秒）：`V8.Cache.Set(key, value, 3600)` = 1 小时

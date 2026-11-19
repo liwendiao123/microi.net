@@ -32,6 +32,7 @@ export function isReviewedStatusHistorySource(name,raw){
   ||name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig());
 }
 /** Test-only exact raw-byte bridge: known22→authenticated21→20, or known31→30. */
+
 export function reverseStatusHistoryPackage(name,raw){
  let input=raw;
  // 只认独立原21共同基线的完整SHA。此历史测试桥不表示22的新能力已批准发布。
@@ -59,4 +60,11 @@ function reverseExactStatusDelta(raw,fixture){
   else assert.fail('unreviewed reverse delta operation');
  }
  const restored=Buffer.from(serializeStatusPackage(result));assert.equal(result.PackageInfo.Version,fixture.targetVersion);assert.equal(restored.length,fixture.targetSize,'exact prior raw byte size');assert.equal(sha(restored),fixture.targetSha256,'exact independently downloaded prior package SHA-256');return result;
+}
+
+/** 现行正式22只按已审完整字节逆变为历史21，供旧版本行为夹具使用；不接受任意新版或重写版本号。 */
+export function reviewedFrameworkStatus21(raw){
+ const prior=readStatusHistoryDelta('app.microi.sys-config.json');
+ if(matches(raw,prior))return JSON.parse(raw);
+ return reverseExactStatusDelta(raw,laterSysConfig());
 }
