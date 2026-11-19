@@ -90,6 +90,33 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 - 先配套升级前后端与表单引擎官方应用，再回读真实配置、刷新缓存，验证列表/分组表头/行内编辑
   及 Add/Edit/View、多列 Label、键盘与移动端。MCP 成功或配置回读不等于旧客户端已支持。
 
+## 表单分组导航数量显隐
+
+用户需要隐藏分组名称下方“几项”或右侧圆形数字时，在【表单设计 → 表单属性 → 工作台与分组】内【分组导航显示】
+分别开启【隐藏分组项数说明】、【隐藏分组数字角标】。按 `diy_table` 保存并作用于该表单全部分组，
+共用该表单的模块同步生效；不要当成关联记录数量、模块菜单角标或折叠控件的 ShowFieldCount。
+
+- 项数说明开关隐藏名称下方整行副标题，包含自定义副标题；数字角标独立控制。
+- 复用现有 `diy_table.FormPresentation` JSON 的 `Navigation.HideCount/HideBadge` 两个 boolean。
+  默认 false/缺省显示，不新增物理列、不修改 C# 模型、不为此升级表单引擎元数据或创建虚拟字段。
+  只对这两个扩展开关使用现有 JSON；其它已有语义化物理属性的优先级保持原样，不写废弃 DiyConfig。
+- 新版 `microi_update_table` 参数为 `formHideNavigationCount`、`formHideNavigationBadge`：
+  `true` 隐藏、`false/null` 恢复显示、省略保留。例：
+  `microi_update_table({name:'Biz_Customer',formHideNavigationCount:true,formHideNavigationBadge:true})`。
+  工具先按当前租户回读目标表，再合并到已有 JSON；无权限、目标不唯一或旧 JSON 损坏时停止写入。
+  按用户范围更新并回读 FormPresentation，刷新/重新打开表单验收；不能用整个新 JSON 覆盖其它配置。
+- 仅影响现代表单分组导航的四向布局；保留内容区顶部项数/必填项、分组总数、折叠组内部计数、
+  关联业务数据和权限。数字默认为参与统计的字段/控件数，配置接口统计时可显示业务指标。
+- 仅需支持该配置的新版 PC；AI 参数还需对应 MCP，后端已有 FormPresentation 字段即可。
+  开关由设计器原生面板提供；旧设计器看不到时更新 PC，不把缺少 diy_field 元数据误判为需新增后端列。
+- 进入表单 V8 可合并 `V8.TableModel.FormPresentation.Navigation`，最后赋回当前 TableModel，临时控制本次打开；
+  字符串先 JSON.parse，不写 V8.Form 业务数据、不改全局 DOM/CSS。持久化优先设计器或 MCP。
+  管理员专用接口引擎也可按固定目标表，通过 V8.FormEngine.GetFormData/UptFormData 合并现有字段，
+  禁止匿名并限制管理员角色；保留其它 JSON，写后刷新元数据缓存、回读与页面验收。示例维护在
+  `microi.doc/docs/doc/form-engine/form-engine-info.md`，不创建 SQL 维护引擎或新增 C# 接口。
+- 回归覆盖两个开关四种组合、0/NULL/缺失兼容、按表隔离、保存回读、内容区统计不变与实际界面。
+  源码、PC/MCP 分发与目标运行验收分别记录，不能把本地源码测试当作用户页面已生效。
+
 ## 上传字段配置（AI 生成时强制）
 
 - `Config.FileUpload.MediaType` 明确指定 `file/image/video`，缺省为 `file`。设计器【媒体类型】

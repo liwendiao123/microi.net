@@ -4,6 +4,7 @@ import { parseJson } from '@/platform/native-form.js'
 import { addTaskDevices } from '@/utils/xjy-task.js'
 import { casePhotoField } from './case-form.mjs'
 import { saveFaultAssignment } from './fault-assignment.mjs'
+import { contractExpiryLabel } from './contract-expiry.mjs'
 
 const AFTER_SALES_PHOTO_MENU_ID = 'd9ed1fb9-1770-46e8-9662-31399aeece67'
 const AFTER_SALES_PHOTO_FIELDS = {
@@ -46,6 +47,10 @@ export async function resolveRelatedFormNavigation(context = {}) {
   if (!rowId) throw new Error('续签订单关联已失效，请刷新后重试')
   return { ...target, rowId, mode: action === 'Edit' ? 'Edit' : 'View',
     title: action === 'Edit' ? '编辑续签订单' : '续签订单详情' }
+}
+
+export function getRelatedCardNotice({ tableName, row } = {}) {
+  return contractExpiryLabel(tableName, row)
 }
 
 export async function loadRelatedRows(context = {}) {
@@ -276,6 +281,7 @@ export async function submitTenantOpenTableSelection({ tableName, parentId, fiel
 export default {
   resolveRelatedFormNavigation,
   loadRelatedRows,
+  getRelatedCardNotice,
   loadFormRecord,
   saveFormRecord,
   deleteRelatedRecord,

@@ -8,7 +8,8 @@
       <text v-if="status" class="status-chip" :class="statusClass">{{ status }}</text>
     </view>
 
-    <view v-if="tags.length" class="tag-row">
+    <view v-if="notice || tags.length" class="tag-row">
+      <text v-if="notice" class="data-tag data-tag--notice">{{ notice }}</text>
       <text v-for="tag in tags" :key="tag" class="data-tag">{{ tag }}</text>
     </view>
 
@@ -61,6 +62,7 @@ export default {
     status: { type: String, default: '' },
     statusClass: { type: String, default: 'is-info' },
     tags: { type: Array, default: () => [] },
+    notice: { type: String, default: '' },
     lines: { type: Array, default: () => [] },
     summary: { type: String, default: '' },
     summaryLines: { type: Number, default: 3 },
@@ -91,6 +93,7 @@ export default {
 </script>
 
 <style scoped>
+.data-tag.data-tag--notice { color: var(--mci-color-danger-bright, #ff2d2d); background: var(--mci-color-danger-soft, rgba(255, 45, 45, .08)); font-weight: 700; }
 .mci-card-contact { display: flex; flex: 1; min-width: 0; align-items: center; flex-wrap: wrap; gap: 0 8rpx; }
 .mci-card-contact__name { min-width: 0; overflow-wrap: anywhere; color: var(--mci-text-primary, #365663); font-size: 24rpx; }
 .data-card { margin-bottom: 18rpx; padding: 22rpx 24rpx 18rpx; border: 1rpx solid #e3edf1; border-radius: 16rpx; background: #fff; box-shadow: 0 6rpx 18rpx rgba(25, 78, 101, .05); transition: transform 150ms ease, box-shadow 150ms ease; }

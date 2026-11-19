@@ -1,6 +1,7 @@
 export const PROPOSAL_TABLE = 'diy_kehufaxx'
 export const PROPOSAL_INSTALLATION_TABLE = 'diy_anzhuang_dw'
 export const PROPOSAL_INSTALLATION_BATCH_ENGINE = 'xjy_batch_update_proposal_installation_points'
+export const PROPOSAL_INSTALLATION_ORDER_FIELD = 'Paixu'
 
 export const PROPOSAL_INSTALLATION_FIELDS = {
   place: 'AnzhuangCS',
@@ -38,6 +39,30 @@ const BATCH_MANAGED_READONLY_FIELDS = new Set([
 export function isProposalInstallationQuickContext(parentTableName, childTableName) {
   return String(parentTableName || '').toLowerCase() === PROPOSAL_TABLE &&
     String(childTableName || '').toLowerCase() === PROPOSAL_INSTALLATION_TABLE
+}
+
+function pointOrderValue(row) {
+  const value = row?.[PROPOSAL_INSTALLATION_ORDER_FIELD]
+  if (value == null || String(value).trim() === '') return null
+  const number = Number(value)
+  return Number.isSafeInteger(number) ? number : null
+}
+
+export function nextProposalInstallationOrder(rows) {
+  let maximum = null
+  for (const row of rows) {
+    if (Number(row?.IsDeleted) === 1) continue
+    const order = pointOrderValue(row)
+    if (order !== null && (maximum === null || order > maximum)) maximum = order
+  }
+  return (maximum ?? 0) + 1
+}
+
+export function sortProposalInstallationDrafts(rows, type) {
+  const direction = type === 'ASC' ? 1 : -1
+  return [...rows].sort((left, right) =>
+    direction * ((pointOrderValue(left) ?? -Infinity) - (pointOrderValue(right) ?? -Infinity))
+  )
 }
 
 export function createProposalInstallationId(now = Date.now, random = Math.random) {
@@ -153,7 +178,8 @@ export function proposalInstallationCopyValues(row = {}, fields = []) {
   return fields.reduce((values, field) => {
     const name = String(field && field.Name || '')
     const component = String(field && (field.component || field.Component) || '')
-    if (!name || COPY_EXCLUDED_FIELDS.has(name.toLowerCase()) || COPY_EXCLUDED_COMPONENTS.has(component)) {
+    if (!name || name.toLowerCase() === PROPOSAL_INSTALLATION_ORDER_FIELD.toLowerCase() ||
+        COPY_EXCLUDED_FIELDS.has(name.toLowerCase()) || COPY_EXCLUDED_COMPONENTS.has(component)) {
       return values
     }
     const sourceKey = rowKeys.find((key) => key.toLowerCase() === name.toLowerCase())

@@ -71,7 +71,7 @@
             <text class="metadata-field__label">{{ field.Label || field.Name }}</text>
             <view class="metadata-field__value" :class="{ 'metadata-field__value--contact': !!field.contactPhone }">
               <view class="metadata-field__content">
-                <mci-native-field :model-value="task[field.Name]" :field="field" readonly
+                <mci-native-field :model-value="detailFieldValue(field)" :field="field" readonly
                   table-name="Diy_ShouhouDD" :form-data="task" :form-data-id="id" :menu-id="taskMenuId" />
               </view>
               <mci-detail-contact-phone v-if="field.contactPhone" :contact="field.contactPhone" @dial="callPhone" />
@@ -121,6 +121,7 @@ import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
 import { canEditMenuRecord } from '@/platform/menu-permission.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
+import { paymentResultForDisplay } from '@/tenants/xjy/payment-progress.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
 import { createNativeFormDefinition, loadNativeFormDefinition } from '@/platform/native-form.js'
 import { composeDetailPhoneRows, detailDialNumber, readDetailPhoneBindings } from '@/platform/detail-contact-phone.mjs'
@@ -178,9 +179,12 @@ export default {
     },
     completedDeviceCount() { return this.devices.filter((item) => item.status === '已完成').length },
     incompleteDeviceCount() { return Math.max(0, this.devices.length - this.completedDeviceCount) },
+    isPaymentTask() {
+      return this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10
+    },
     metadataGroups() {
       const definition = this.metadataDefinition
-      const paymentTask = this.task.Leixing ? this.task.Leixing === '收款' : this.task.type ? this.task.type === '收款' : Number(this.task.LeixingZ) === 10
+      const paymentTask = this.isPaymentTask
       const paymentDates = new Set(['yujisksj', 'kaipiaosj', 'shoukuandzsj'])
       // groups 已过滤 AppVisible=0 的日期；必须先在完整定义副本应用收款条件，再按后台配置分组。
       // 重新归一化仍校验字段/分组 BindRole，不修改共享缓存，也不把普通隐藏字段一起放开。
@@ -348,6 +352,10 @@ export default {
       }
     },
     async refresh() { this.refreshing = true; try { await this.loadAll(true, false) } finally { this.refreshing = false } },
+    detailFieldValue(field) {
+      const value = this.task[field.Name]
+      return this.isPaymentTask && field.Name.toLowerCase() === 'jieguo' ? paymentResultForDisplay(value) : value
+    },
     formatTime: formatDateTime,
     callPhone(value) {
       const phoneNumber = detailDialNumber(value)

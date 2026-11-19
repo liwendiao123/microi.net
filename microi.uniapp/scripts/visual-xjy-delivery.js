@@ -592,6 +592,8 @@ function visualFields(tableKey) {
       Object.assign(field, { Label, Component: 'DateTime', Visible: 0, AppVisible: 0, Sort: 6400 + index * 50, Config: '{"DateTimeType":"date"}' });
       if (!fields.includes(field)) fields.push(field);
     });
+    fields.push({Id:'visual-task-result-group',Name:'TaskResultGroup',Label:'处理结果',Component:'CollapseGroup',Visible:1,AppVisible:1,Sort:6500,Config:'{"CollapseGroup":{"ScopeMode":"UntilNextGroup","ShowFieldCount":false}}'},
+      {Id:'visual-task-result',Name:'Jieguo',Label:'结果',Component:'Textarea',Visible:1,AppVisible:1,Sort:6550,Config:'{}'});
   }
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-periodic-button', Name: 'ShengchengZQRW', Label: '生成周期任务', Component: 'Button', Visible: 1, AppVisible: 1, Sort: 99, Tab: 'customer-basic', Config: '{}' });
   if (normalized === 'diy_kehu') fields.push({ Id: 'visual-customer-orders', Name: 'Orders', Label: '订单列表', Component: 'TableChild', Visible: 1, AppVisible: 1, Sort: 100, Tab: 'customer-orders', Config: JSON.stringify({
@@ -1077,17 +1079,17 @@ const targets = [
   },
   {
     name: 'task-feedback', route: '/#/pages/native/task-feedback?taskId=task-001&taskNo=SH202607160018&customer=滨江区实验学校&taskType=保养', selector: '.feedback-page',
-    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section']
+    required: ['.summary-band', '.device-row', '.bottom-bar'], forbiddenSelectors: ['.amount-row', '.follow-up-section', '.bottom-button--save']
   },
   {
     name: 'task-feedback-visit', route: '/#/pages/native/task-feedback?taskId=task-visit&taskType=回访', selector: '.feedback-page .follow-type-radio', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.bottom-bar'], expectedText: ['回访信息', '电话'],
-    forbiddenSelectors: ['.device-tasks-section', '.amount-row'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
+    required: ['.summary-band', '.follow-type-radio', '.follow-up-section .mci-service-date', '.next-followup-value', '.bottom-bar'], expectedText: ['回访信息', '电话', '2027-11-30 23:59:00', 'SH-NEXT'],
+    forbiddenSelectors: ['.device-tasks-section', '.amount-row', '.bottom-button--save'], forbiddenText: ['设备任务', '服务费用'], feedbackVisit: true
   },
   {
     name: 'task-feedback-payment', route: '/#/pages/native/task-feedback?taskId=task-payment&taskType=收款', selector: '.feedback-page .amount-row', selectorAfterClick: '.feedback-page',
-    required: ['.summary-band', '.amount-row', '.payment-dates .mci-service-date', '.payment-process-label', '.bottom-bar'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
-    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section'], forbiddenText: ['设备任务', '回访信息']
+    required: ['.summary-band', '.amount-row', '.payment-dates .mci-service-date', '.payment-process-label', '.bottom-bar--payment .bottom-button--save'], expectedText: ['收款金额', '预计收款时间', '开票时间', '收款到账时间', '收款过程'],
+    forbiddenSelectors: ['.device-tasks-section', '.follow-up-section', '.draft-action'], forbiddenText: ['设备任务', '回访信息']
   },
   {
     name: 'mall', route: '/#/pages/mall/index', selector: '.mall-container',
@@ -1408,6 +1410,8 @@ function parsePostData(value) {
   try { return Object.fromEntries(new URLSearchParams(value)); } catch (error) { return {}; }
 }
 
+// 超过一页的独立历史，确保每个手机视口都验证展开、收起及已读完的边界。
+const paymentProgressFixture = { revision: 7, values: { ShouhouFY:'258.50',YujiSKSJ:'2026-11-20',KaipiaoSJ:'2026-11-19',ShoukuanDZSJ:'',Jieguo:'',JieguoTP:'[]',ShipinSC:'[]' }, history: Array.from({length:7},(_,i)=>({Id:`history-${7-i}`,SavedAt:`2026-11-17 09:0${7-i}:00`,OperatorName:'服务工程师',Entry:{Text:`历史联系 ${7-i}`,Sequence:7-i}})) };
 function buildMockResponse(request) {
   const url = String(request.url || '');
   const lowerUrl = url.toLowerCase();
@@ -1427,6 +1431,35 @@ function buildMockResponse(request) {
   }
 
   if (request.method === 'OPTIONS') return { status: 204, body: '' };
+  if(apiEngineKey==='shouhoudd_finish'&&body.Id==='task-payment'){
+    // 前端完成链路必须先保存最后一条记录，再使用保存回执的新版本提交。
+    if(body.PaymentProgressVersion!==`payment-${paymentProgressFixture.revision}`||body.Jieguo!==paymentProgressFixture.values.Jieguo)return {Code:0,Msg:'收款进度版本校验失败'};
+    return {Code:1,Data:{Id:body.Id}};
+  }
+  if (apiEngineKey === 'shouhoudd_payment_save') {
+    const fixture=paymentProgressFixture;
+    if(body.Action==='Save') {
+      if(body.ExpectedVersion!==`payment-${fixture.revision}`)return {Code:0,Msg:'收款进度已被修改，请刷新',Data:{Reason:'Conflict'}};
+      const entry=body.Followup?.Text?.trim()?{...body.Followup,Sequence:fixture.revision+1}:null;
+      const original=entry?.CorrectsId?fixture.history.find(row=>row.Id===entry.CorrectsId):null;
+      if(entry?.CorrectsId&&!original?.Entry)return{Code:0,Msg:'原记录不存在'};
+      const savedAt=`2026-11-18 09:${String(fixture.revision+1).padStart(2,'0')}:00`;
+      const summaryEntries=fixture.history.slice().reverse().filter(row=>row.Entry)
+        .map(row=>({time:row.SavedAt,text:row===original?entry.Text:row.Entry.Text}));
+      if(entry&&!original)summaryEntries.push({time:savedAt,text:entry.Text});
+      const next={...fixture.values,...body.Values,Jieguo:summaryEntries.map((row,index)=>`${index+1}. [${row.time}] ${row.text}`).join('\n')};
+      if(entry||JSON.stringify(next)!==JSON.stringify(fixture.values)){
+        fixture.values=next;fixture.revision++;
+        if(original)original.Entry={Text:entry.Text,Sequence:original.Entry.Sequence,Corrected:true};
+        else fixture.history.unshift({Id:`save-${fixture.revision}`,SavedAt:savedAt,OperatorName:'服务工程师',Values:{...fixture.values},Entry:entry});
+      }
+    }
+    const page=body.Action==='History'?body.HistoryPage:1;
+    return {Code:1,Data:{ProtocolVersion:2,Version:`payment-${fixture.revision}`,CanEdit:true,Values:fixture.values,History:fixture.history.slice((page-1)*5,page*5),HistoryPage:page,HistoryHasMore:page*5<fixture.history.length,SavedAt:fixture.history[0]?.SavedAt||''}};
+  }
+  if (apiEngineKey === 'shouhoudd_next_return_visit') return { Code: 1, Data: {
+    Mode: 'auto', NextTime: '2027-11-30 23:59:00', NextTaskId: 'task-visit-next', NextTaskNo: 'SH-NEXT', Reason: '', PlanToken: 'visual-next-plan'
+  } };
   if (apiEngineKey === 'platform-sys-base-data' && body.ParentKey === 'GenjinFS') return { Code: 1, Data: [
     { Key: '3', Value: '线下' }, { Key: '1', Value: '电话' }, { Key: '2', Value: '微信' }, { Key: '4', Value: '其它' }
   ] };
@@ -1604,7 +1637,8 @@ function buildMockResponse(request) {
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
     if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
       ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50,
-      YujiSKSJ: '2026-11-20', KaipiaoSJ: '2026-11-19', ShoukuanDZSJ: '2026-11-21'
+      YujiSKSJ: '2026-11-20', KaipiaoSJ: '2026-11-19', ShoukuanDZSJ: '2026-11-21',
+      ...(body.Id==='task-payment'?{Jieguo:paymentProgressFixture.values.Jieguo}:{})
     } };
     return { Code: 1, Data: taskDetail };
   }
@@ -2818,6 +2852,122 @@ function waitForProcessExit(child, timeoutMs = 2500) {
   });
 }
 
+async function testPaymentTaskDraft(cdp, viewport) {
+  const input = `document.querySelector('.feedback-page .result-textarea textarea') || document.querySelector('.feedback-page textarea')`;
+  const original = (await cdp.send('Runtime.evaluate', { expression: `(${input}).value`, returnByValue: true })).result.value;
+  const historyState=async()=>{const result=await cdp.send('Runtime.evaluate',{expression:`({count:document.querySelectorAll('.payment-timeline-item:not(.payment-timeline-item--legacy)').length,actions:document.querySelectorAll('.payment-history-more').length,collapse:!!document.querySelector('.payment-history-collapse'),more:[...document.querySelectorAll('.payment-history-more')].some(node=>node.innerText.includes('查看更多记录'))})`,returnByValue:true});return result.result.value};
+  const collapsedHistory=await historyState(),historyReadStart=mockRequestLog.filter(item=>item.body.Action==='History').length,expectedHistoryCount=paymentProgressFixture.history.length;
+  if(collapsedHistory.count!==5||collapsedHistory.collapse||!collapsedHistory.more)fail('收款历史默认首批或展开入口异常');
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-history-more').click()`});
+  await waitForExpression(cdp,`document.querySelectorAll('.payment-timeline-item').length===${expectedHistoryCount} && document.querySelector('.payment-history-collapse')?.innerText==='收起记录'`);
+  const expandedHistory=await historyState();
+  if(expandedHistory.more||expandedHistory.actions!==1)fail('一次展开全部后未只保留收起入口');
+  const historyReadComplete=mockRequestLog.filter(item=>item.body.Action==='History').length;
+  if(historyReadComplete!==historyReadStart+Math.ceil((expectedHistoryCount-5)/5))fail('一次点击没有连续读完全部历史页');
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-history-collapse').click()`});
+  await waitForExpression(cdp,`document.querySelectorAll('.payment-timeline-item').length===5 && !document.querySelector('.payment-history-collapse')`);
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-history-more').click()`});
+  await waitForExpression(cdp,`document.querySelectorAll('.payment-timeline-item').length===${expandedHistory.count} && !!document.querySelector('.payment-history-collapse')`);
+  if(mockRequestLog.filter(item=>item.body.Action==='History').length!==historyReadComplete)fail('收款记录再次展开重复请求已加载页');
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-history-collapse').scrollIntoView({block:'center'})`});
+  const historyScreenshot=path.join(outputRoot,`task-history-expanded-${viewport.name}.png`);
+  fs.writeFileSync(historyScreenshot,Buffer.from((await cdp.send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-history-collapse').click()`});
+  await waitForExpression(cdp,`document.querySelectorAll('.payment-timeline-item').length===5 && !document.querySelector('.payment-history-collapse')`);
+  if((await historyState()).actions!==1)fail('收起后未只保留查看更多入口');
+  const text = `本次已拜访客户，等待下次收款 ${viewport.name}`;
+  await cdp.send('Runtime.evaluate', { expression: `(() => { const input = ${input}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()` });
+  const actionLayout = (await cdp.send('Runtime.evaluate', { expression: `(() => {
+    const buttons = [...document.querySelectorAll('.feedback-page .bottom-bar > .bottom-button')];
+    return buttons.map(node => {const rect=node.getBoundingClientRect();return {text:node.innerText,x:rect.x,y:rect.y,width:rect.width,height:rect.height,overflow:node.scrollWidth>node.clientWidth+1}});
+  })()`, returnByValue:true })).result.value;
+  if (actionLayout.length!==3 || actionLayout.some(button=>button.overflow||button.height<44||Math.abs(button.y-actionLayout[0].y)>1) || actionLayout[1].text!=='临时保存') fail(`收款底部三个操作未完整同行展示：${JSON.stringify(actionLayout)}`);
+  await cdp.send('Runtime.evaluate', { expression: `document.querySelector('.feedback-page .bottom-button--save').click()` });
+  await waitForExpression(cdp, `document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(text)}) && (${input})?.value === '' && !document.querySelector('.payment-progress-note')`);
+  const screenshot = async state => {
+    const file = path.join(outputRoot, `task-draft-${state}-${viewport.name}.png`);
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    return file;
+  };
+  const savedScreenshot = await screenshot('saved');
+  await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
+  await cdp.send('Page.reload');
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(text)}) && (${input})?.value === ''`);
+  const restoredScreenshot = await screenshot('restored');
+  const second=`再次联系，客户确认周五付款 ${viewport.name}`;
+  await cdp.send('Runtime.evaluate', { expression: `(() => {const input=${input};input.value=${JSON.stringify(second)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.feedback-page .bottom-button--save').click();})()` });
+  await waitForExpression(cdp, `document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(second)}) && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(text)}) && (${input})?.value === ''`);
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-timeline-meta .payment-process-action').click()`});
+  await waitForExpression(cdp, `(${input})?.value === ${JSON.stringify(second)}`);
+  const correction=`客户更正为下周一付款 ${viewport.name}`;
+  const beforeCorrection=paymentProgressFixture.history.find(row=>row.Entry?.Text===second);
+  const historyCountBeforeCorrection=paymentProgressFixture.history.length;
+  await cdp.send('Runtime.evaluate',{expression:`(()=>{const input=${input};input.value=${JSON.stringify(correction)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.feedback-page .bottom-button--save').click();})()`});
+  await waitForExpression(cdp, `document.querySelector('.payment-timeline-item')?.innerText.includes('已更正') && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(correction)}) && !document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(second)}) && (${input})?.value === ''`);
+  if(paymentProgressFixture.history.length!==historyCountBeforeCorrection||beforeCorrection?.Entry.Text!==correction||
+    paymentProgressFixture.values.Jieguo.includes(second))fail('更正应更新原跟进，且结果汇总仅显示更正后的内容');
+  await cdp.send('Runtime.evaluate', { expression: `Object.keys(localStorage).filter(key=>key.startsWith('microi_uniapp_cache_v3:page:task-draft:')).forEach(key=>localStorage.removeItem(key))` });
+  await cdp.send('Runtime.evaluate', { expression: 'window.__paymentDraftReload = true' });
+  await cdp.send('Page.reload');
+  await waitForSelector(cdp, '.feedback-page .amount-row');
+  await waitForExpression(cdp, `window.__paymentDraftReload !== true && document.querySelector('.payment-timeline')?.innerText.includes(${JSON.stringify(correction)}) && (${input})?.value === ''`);
+  if((await cdp.send('Runtime.evaluate',{expression:`Boolean(document.querySelector('.payment-progress-note,.payment-progress-discard'))`,returnByValue:true})).result.value)fail('顶部保存及放弃栏仍存在');
+  await cdp.send('Runtime.evaluate',{expression:`document.querySelector('.payment-order__heading').click()`});
+  await waitForSelector(cdp,'.payment-order__detail');
+  const evaluate=async expression=>{const value=await cdp.send('Runtime.evaluate',{expression,returnByValue:true});if(value.exceptionDetails)throw new Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value};
+  // 注入草稿持久化失败，走真实订单按钮和返回按钮；缓存异常本身由 task-drafts 行为测试覆盖。
+  await evaluate(`(()=>{let component=document.querySelector('.feedback-page').__vueParentComponent;while(component&&!component.proxy?.openPaymentOrder)component=component.parent;if(!component)throw new Error('收款页实例不存在');window.__paymentPage=component.proxy;window.__paymentSaveDraft=component.proxy.saveDraft;window.__paymentDraftWriteFailures=0;component.proxy.saveDraft=()=>{window.__paymentDraftWriteFailures++;return false};document.querySelector('.payment-order__detail').click()})()`);
+  await waitForExpression(cdp,`location.hash.includes('/pages/business/detail') && location.hash.includes('key=orders') && Boolean(document.querySelector('.detail-page'))`);
+  await evaluate(`document.querySelector('.detail-page .nav-button').click()`);
+  try{await waitForExpression(cdp,`location.hash.includes('/pages/native/task-feedback') && (${input}) !== null`)}catch(error){const state=(await cdp.send('Runtime.evaluate',{expression:`({hash:location.hash,text:document.body.innerText.slice(-1800),pages:typeof getCurrentPages==='function'?getCurrentPages().map(p=>p.route):[]})`,returnByValue:true})).result.value;throw new Error('订单返回失败：'+JSON.stringify(state))}
+  if((await cdp.send('Runtime.evaluate',{expression:`window.__paymentDraftWriteFailures`,returnByValue:true})).result.value!==0)fail('无修改查看订单仍尝试写草稿');
+  const unsaved=`查看订单前尚未保存的跟进 ${viewport.name}`;
+  await cdp.send('Runtime.evaluate',{expression:`(()=>{const input=${input};input.value=${JSON.stringify(unsaved)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.payment-order__detail').click()})()`});
+  await waitForExpression(cdp,`location.hash.includes('/pages/business/detail') && location.hash.includes('key=orders') && Boolean(document.querySelector('.detail-page'))`);
+  await evaluate(`document.querySelector('.detail-page .nav-button').click()`);
+  await waitForExpression(cdp,`location.hash.includes('/pages/native/task-feedback') && (${input})?.value===${JSON.stringify(unsaved)}`);
+  const failures=(await cdp.send('Runtime.evaluate',{expression:`window.__paymentDraftWriteFailures`,returnByValue:true})).result.value;
+  if(failures<1)fail('未实际覆盖草稿存储故障');
+  await evaluate(`(()=>{window.__paymentPage.saveDraft=window.__paymentSaveDraft;delete window.__paymentSaveDraft;const input=${input};input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await waitForExpression(cdp,`!document.body.innerText.includes('本机暂存失败')`);
+  const finalNote=`最后一次联系，款项已到账 ${viewport.name}`,submitStart=mockRequestLog.length,historyCountBeforeSubmit=paymentProgressFixture.history.length;
+  await evaluate(`(()=>{window.__paymentSubmitGoBack=window.__paymentPage.goBack;window.__paymentSubmitBack=0;window.__paymentPage.goBack=()=>window.__paymentSubmitBack++;const input=${input};input.value=${JSON.stringify(finalNote)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.bottom-button--primary').click()})()`);
+  await waitForExpression(cdp,`document.querySelector('.uni-modal__title')?.innerText==='完成收款任务' && getComputedStyle(document.querySelector('uni-modal')).display!=='none'`);
+  const confirmText=await evaluate(`document.querySelector('.uni-modal__btn_primary').innerText`);
+  if(confirmText!=='确认提交'||confirmText.length>4)fail('提交确认按钮不满足小程序四字符限制');
+  await waitForExpression(cdp,`!document.querySelector('uni-modal').classList.contains('uni-fade-enter-active') && getComputedStyle(document.querySelector('uni-modal')).opacity==='1'`);
+  const confirmationScreenshot=await screenshot('submit-confirm');
+  await evaluate(`document.querySelector('.uni-modal__btn_default').click()`);
+  await waitForExpression(cdp,`(!document.querySelector('uni-modal')||getComputedStyle(document.querySelector('uni-modal')).display==='none') && (${input})?.value===${JSON.stringify(finalNote)}`);
+  if(mockRequestLog.slice(submitStart).some(item=>item.body.Action==='Save'||/shouhoudd_finish/.test(item.url)||item.body.ApiEngineKey==='shouhoudd_finish'))fail('取消完成确认仍保存或提交了任务');
+  await evaluate(`document.querySelector('.bottom-button--primary').click()`);
+  await waitForExpression(cdp,`getComputedStyle(document.querySelector('uni-modal')).display!=='none'`);
+  await evaluate(`document.querySelector('.uni-modal__btn_primary').click()`);
+  await waitForExpression(cdp,`[...document.querySelectorAll('.payment-process-hint')].some(node=>node.innerText.includes('任务已流转')) && window.__paymentSubmitBack===1`);
+  const finishCalls=mockRequestLog.slice(submitStart).filter(item=>item.body.Id==='task-payment'&&(/shouhoudd_finish/.test(item.url)||item.body.ApiEngineKey==='shouhoudd_finish'));
+  const saveCalls=mockRequestLog.slice(submitStart).filter(item=>item.body.Action==='Save');
+  if(finishCalls.length!==1||saveCalls.length!==1||paymentProgressFixture.history.length!==historyCountBeforeSubmit+1||!finishCalls[0].body.Jieguo.includes(finalNote)||finishCalls[0].body.PaymentProgressVersion!==`payment-${paymentProgressFixture.revision}`)fail('最后一条跟进保存及完成请求链路异常：'+JSON.stringify({finishes:finishCalls.length,saves:saveCalls.length,historyDelta:paymentProgressFixture.history.length-historyCountBeforeSubmit,hasFinal:finishCalls[0]?.body.Jieguo?.includes(finalNote),version:finishCalls[0]?.body.PaymentProgressVersion,expectedVersion:`payment-${paymentProgressFixture.revision}`}));
+  await evaluate(`window.__paymentPage.goBack=window.__paymentSubmitGoBack;delete window.__paymentSubmitGoBack`);
+  const navigationBase=await evaluate('location.origin+location.pathname+location.search');
+  await cdp.send('Page.navigate',{url:navigationBase+'#/pages/task/detail?id=task-payment'});
+  await waitForSelector(cdp,'.detail-page .metadata-section__heading');
+  await cdp.send('Runtime.evaluate',{expression:`[...document.querySelectorAll('.metadata-section__heading')].find(node=>node.innerText.includes('处理结果'))?.click()`});
+  await waitForExpression(cdp,`[...document.querySelectorAll('.metadata-field')].some(node=>node.innerText.includes('结果')&&node.innerText.includes(${JSON.stringify(text)})&&node.innerText.includes(${JSON.stringify(correction)})&&!node.innerText.includes(${JSON.stringify(second)}))`);
+  await waitForExpression(cdp,`!document.body.innerText.includes('本机暂存失败')`);
+  await evaluate(`[...document.querySelectorAll('.metadata-field')].find(node=>node.innerText.includes(${JSON.stringify(correction)}))?.scrollIntoView({block:'center'})`);
+  const summaryScreenshot=await screenshot('summary');
+  // 前一条故障用例验证过输入保留，此处只清理夹具草稿，再从新的深链打开验证服务器记录。
+  await evaluate(`Object.keys(localStorage).filter(key=>key.startsWith('microi_uniapp_cache_v3:page:task-draft:')).forEach(key=>localStorage.removeItem(key))`);
+  // 更换文档查询参数以创建新夹具实例，避免同文档 hash 跳转或重载竞态恢复旧详情路由。
+  const freshFixtureUrl=new URL(navigationBase);
+  freshFixtureUrl.searchParams.set('paymentScenario',`after-finish-${viewport.name}-${Date.now()}`);
+  freshFixtureUrl.hash='/pages/native/task-feedback?taskId=task-payment&taskType='+encodeURIComponent('收款');
+  await cdp.send('Page.navigate',{url:freshFixtureUrl.href});
+  try{await waitForExpression(cdp,`location.hash.includes('/pages/native/task-feedback') && (${input})?.value===''`)}catch(error){const state=await evaluate(`(()=>{let component=document.querySelector('.feedback-page')?.__vueParentComponent;while(component&&!component.proxy?.savePaymentProgress)component=component.parent;const page=component?.proxy;return {hash:location.hash,input:(${input})?.value,ready:page?.paymentReady,editable:page?.paymentEditable,error:page?.paymentError,followup:page?.paymentFollowupText,taskType:page?.taskType,text:document.body.innerText.slice(-700)}})()`);fail('提交后的夹具重建失败：'+JSON.stringify(state))}
+  return { source: 'local isolated API fixture', actionLayout, historyExpandCollapse: true, historyReopenUsesCache: true, historyCollapseAfterLastPage: true, historyScreenshot, paymentFinishVerified: true, cancelPreservesInput: true, finalFollowupSavedBeforeFinish: true, confirmationScreenshot, savedToServer: true, restoredAfterReload: true, multipleEntriesRetained: true, correctionRetainsOriginal: true, resultSummaryVerified: true, orderNavigationWithStorageFailure: true, unsavedInputRetained: true, retainedAfterLocalCacheClear: true, savedScreenshot, restoredScreenshot, summaryScreenshot };
+}
+
 async function main() {
   if (!fs.existsSync(path.join(h5Root, 'index.html'))) fail('H5 build is missing. Run npm run build:h5 first.');
   const browserPath = findBrowser();
@@ -2856,7 +3006,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     cdp.on('Runtime.exceptionThrown', (event) => {
       const detail = event.exceptionDetails || {};
-      browserErrors.push({ context: currentContext, type: 'exception', text: detail.text || 'Uncaught exception' });
+      browserErrors.push({ context: currentContext, type: 'exception', text: detail.exception?.description || detail.text || 'Uncaught exception' });
     });
     cdp.on('Runtime.consoleAPICalled', (event) => {
       if (!['error', 'assert'].includes(event.type)) return;
@@ -2926,6 +3076,8 @@ async function main() {
           const state = await cdp.send('Runtime.evaluate', { expression: `({ scope: document.querySelector('.scope-chip.active')?.innerText, types: [...document.querySelectorAll('.type-chip')].map(item => item.innerText.replace(/\\s/g,'')) })`, returnByValue: true });
           if (state.result.value?.scope !== '全部有权' || !['安装8','维修2','保养37','换芯+保养96'].every(value => state.result.value.types.includes(value))) fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
         }
+        const taskDraft = target.name === 'task-feedback-payment' ? await testPaymentTaskDraft(cdp, viewport) : null;
+        if (taskDraft) crossPageChecks.push(`task-draft-${viewport.name}`);
         if (target.feedbackVisit) {
           const state = await cdp.send('Runtime.evaluate', { expression: `(() => {
             const radio = document.querySelector('.follow-type-radio');
@@ -3153,7 +3305,7 @@ async function main() {
         const unexpectedBrowserErrors = routeErrors.filter((item) => !allowedPatterns.some((pattern) => item.text.includes(pattern)));
         const result = {
           target: target.name, viewport: viewport.name, screenshotPath, fileSize, layout,
-          waterMotion, customerContractTotals, deviceIoTActions, deviceIoTControls, renewalFlow, browserErrors: unexpectedBrowserErrors, expectedBrowserErrors
+          waterMotion, customerContractTotals, deviceIoTActions, deviceIoTControls, renewalFlow, taskDraft, browserErrors: unexpectedBrowserErrors, expectedBrowserErrors
         };
         report.push(result);
         if (!layout || !layout.ok) fail(`Layout check failed for ${target.name} at ${viewport.name}: ${JSON.stringify(layout)}`);
@@ -3220,7 +3372,7 @@ async function main() {
   } finally {
     // 额外历史目标失败时同样保留此前已完成图像与断言，不能把部分成功记录冒称全链通过。
     const reportName = process.env.XJY_VISUAL_NAVIGATION_ONLY === '1' ? 'navigation-report.json' : 'report.json';
-    fs.writeFileSync(path.join(outputRoot, reportName), JSON.stringify({ generatedAt: new Date().toISOString(), completed, context: currentContext, targets: activeTargets.map(target => target.name), crossPageChecks, navigationViewport, report }, null, 2));
+    fs.writeFileSync(path.join(outputRoot, reportName), JSON.stringify({ generatedAt: new Date().toISOString(), completed, context: currentContext, targets: activeTargets.map(target => target.name), crossPageChecks, navigationViewport, browserErrors, report }, null, 2));
     if (cdp) cdp.close();
     if (browser && !browser.killed) browser.kill();
     await waitForProcessExit(browser);

@@ -172,6 +172,7 @@
           :title="getTitle(row)"
           :status="getStatus(row)"
           :status-class="getStatusClass(row)"
+          :notice="contractExpiryLabel(config.table || baseConfig.table, row)"
           :tags="getTags(row)"
           :lines="cardLines(row)"
           :summary="config.summaryField ? summaryValue(row) : ''"
@@ -307,6 +308,7 @@ import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, custom
 import { loadCustomerListSummary } from '@/tenants/xjy/customer-list-summary.mjs'
 import { statusOnlyListSupported, listSummaryHidden, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
 import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from '@/tenants/xjy/order-list-summary.mjs'
+import { contractExpiryLabel } from '@/tenants/xjy/contract-expiry.mjs'
 import {
   formatDateTime,
   formatFieldValue,
@@ -1210,6 +1212,7 @@ export default {
         ? fieldDisplayValue(field, row[name])
         : formatFieldValue(row[name], format)
     },
+    contractExpiryLabel,
     getTags(row) {
       const usedFields = new Set([
         cardFieldKey(this.config.titleField),

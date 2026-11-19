@@ -158,6 +158,7 @@ function useActualListQuery(fixture) {
   const { context, component } = fixture
   Object.assign(context, {
     loadData: component.methods.loadData,
+    relatedOrder: { _OrderBy: 'CreateTime', _OrderByType: 'DESC' },
     childFkField: 'ParentOrderId',
     tableChildAuth: { ParentSysMenuId: 'orders-menu', ParentRowId: 'original-order', ParentFieldId: 'related-orders-field' },
     buildKeywordFilterWhere: () => [], buildFilterWhere: () => [],

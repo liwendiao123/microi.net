@@ -390,6 +390,52 @@ function transaction(plan = { Id: 'plan', HesuanNS: 5 }, rows = points) {
   return { FromSql(sql) { return { AddInParameter() { return this }, First() { return plan }, ToArray() { return rows } } } }
 }
 
+test('设备总数和比价使用相同口径，空方案和删除点位正确处理', () => {
+  const source = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件')
+  const parent = { Id: 'plan', HesuanNS: 5 }
+  const rows = [{ ShebeiSL: '3' }, {}, { ShebeiSL: 20, IsDeleted: 1 }, { ShebeiSL: 0 }]
+  for (const [points, expected] of [[rows, 4], [[], 0]]) {
+    let summary
+    const result = runEvent(source, {
+      Form: { AnzhuangdianweiId: parent.Id }, DbTrans: transaction(parent, points), FormSubmitAction: 'Delete',
+      FormEngine: { UptFormData(table, values) { summary = values; return { Code: 1 } } }
+    })
+    assert.equal(result.Code, 1)
+    assert.equal(summary.ShebeiZS, String(expected))
+    assert.equal(summary.HezuoHYSSBSL, expected)
+    assert.equal(summary.HezuoHYSSBSLMD, expected)
+  }
+})
+
+test('小程序新增在父方案锁内取最大排序，普通新增和编辑保留用户值', () => {
+  const source = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件')
+  const queries = []
+  const db = {
+    FromSql(sql) {
+      const isPoint = sql.startsWith('SELECT Paixu')
+      return {
+        AddInParameter(key, value) {
+          queries.push({ sql, key, value })
+          return this
+        },
+        First() { return isPoint ? { Paixu: '24' } : { Id: 'plan', HesuanNS: 5 } }
+      }
+    }
+  }
+  const run = (action, param) => {
+    const v8 = { Form: { AnzhuangdianweiId: 'plan', Paixu: 4 }, Param: param, DbTrans: db, FormSubmitAction: action }
+    assert.equal(runEvent(source, v8).Code, 1)
+    return v8.Form.Paixu
+  }
+  assert.equal(run('Insert', { _ProposalAppendPoint: 1 }), 25)
+  assert.equal(run('Add', {}), 4)
+  assert.equal(run('Upt', { _ProposalAppendPoint: 1 }), 4)
+  assert.match(queries[0].sql, /diy_kehufaxx.*FOR UPDATE/)
+  assert.match(queries[1].sql, /IsDeleted=0.*ORDER BY Paixu DESC LIMIT 1 FOR UPDATE/)
+  assert.equal(queries[1].value, 'plan')
+  assert.equal(queries.filter(entry => entry.sql.startsWith('SELECT Paixu')).length, 1)
+})
+
 test('点位后端忽略伪造汇总和年数，部分更新合并旧型号价格', () => {
   const v8 = { Form: { Id: 'a', AnzhuangCS: '更名', ShisuanNS: 99, HezuoHYSZCBAll: 1 }, OldForm: points[0], DbTrans: transaction(), FormSubmitAction: 'Upt' }
   const result = runEvent(eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件'), v8)
@@ -417,7 +463,7 @@ test('点位删除后更新父方案当前和合作后汇总，并共享原事�
 test('主表改年数批量重算子表且拒绝伪造总费用', () => {
   let updates
   const tx = transaction()
-  const v8 = { Form: { Id: 'plan', HesuanNS: 7, DuonianLJCBMD: 1, YujihezuoJEZL: 1, YujihezuoJEMD: 1 }, OldForm: { Id: 'plan', Renshu: 100, DangqianYSFS: '直饮机', DangqianYSSBSL: 1 }, DbTrans: tx, FormSubmitAction: 'Upt', FormEngine: {
+  const v8 = { Form: { Id: 'plan', HesuanNS: 7, ShebeiZS: '999', DuonianLJCBMD: 1, YujihezuoJEZL: 1, YujihezuoJEMD: 1 }, OldForm: { Id: 'plan', Renshu: 100, DangqianYSFS: '直饮机', DangqianYSSBSL: 1 }, DbTrans: tx, FormSubmitAction: 'Upt', FormEngine: {
     UptTableData(rows, db) { assert.ok(rows.every(row => row.FormEngineKey === 'diy_anzhuang_dw')); assert.equal(db, tx); updates = rows; return { Code: 1 } }
   } }
   const result = runEvent(eventSource('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件'), v8)
@@ -427,6 +473,7 @@ test('主表改年数批量重算子表且拒绝伪造总费用', () => {
   assert.equal(v8.Form.DuonianLJCBMD, 71688)
   assert.equal(v8.Form.YujihezuoJEZL, 35700)
   assert.equal(v8.Form.YujihezuoJEMD, 35400)
+  assert.equal(v8.Form.ShebeiZS, String(v8.Form.HezuoHYSSBSL))
   assert.ok(updates.every(row => !('YujihezuoJEZL' in row) && !('YujihezuoJEMD' in row)))
 })
 
@@ -435,6 +482,7 @@ test('服务器 Insert 动作首次保存无需锁尚未存在的父记录，Del
   const v8 = { Form: { HesuanNS: 5, Renshu: 100, DangqianYSFS: '直饮机' }, FormSubmitAction: 'Insert' }
   assert.equal(runEvent(source, v8).Code, 1)
   assert.equal(v8.Form.HezuoHYSZCBAll, 0)
+  assert.equal(v8.Form.ShebeiZS, '0')
   assert.equal(v8.Form.ShisuanNS, 5)
   assert.equal(runEvent(source, { Form: { Id: 'deleted-plan' }, FormSubmitAction: 'Delete' }).Code, 1)
 })

@@ -12,8 +12,8 @@ function storageGet(key) {
   }
 }
 
-function storageSet(key, value) {
-  try { uni.setStorageSync(PREFIX + key, JSON.stringify(value)) } catch (error) {}
+function storageSet(key, value, strict = false) {
+  try { uni.setStorageSync(PREFIX + key, JSON.stringify(value)) } catch (error) { if (strict) throw error }
 }
 
 export function readCache(key, maxAge = 5 * 60 * 1000) {
@@ -27,16 +27,17 @@ export function readCache(key, maxAge = 5 * 60 * 1000) {
   }
 }
 
-export function writeCache(key, data) {
+export function writeCache(key, data, options = {}) {
   const item = { time: Date.now(), data }
+  // 草稿等用户输入必须先持久化成功，才能更新内存并向用户确认保存。
+  storageSet(key, item, options.strict === true)
   memory.set(key, item)
-  storageSet(key, item)
   return data
 }
 
-export function removeCache(key) {
+export function removeCache(key, options = {}) {
+  try { uni.removeStorageSync(PREFIX + key) } catch (error) { if (options.strict) throw error }
   memory.delete(key)
-  try { uni.removeStorageSync(PREFIX + key) } catch (error) {}
 }
 
 export function removeCachePrefix(prefix) {
@@ -93,8 +94,8 @@ export function readPageState(key, fallback = {}) {
   return cached ? cached.data : fallback
 }
 
-export function writePageState(key, value) {
-  return writeCache(`page:${key}`, value)
+export function writePageState(key, value, options = {}) {
+  return writeCache(`page:${key}`, value, options)
 }
 
 export default {

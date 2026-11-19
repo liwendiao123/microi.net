@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-customer-contract-totals
- * Version: v1.1.5
+ * Version: v1.1.8
  * Function:
- * - - 只读汇总客户合同金额；PC和小程序按当前菜单权限及完整搜索条件累加已有金额，租赁和换芯支持有效期切换，买断始终累计；缺失金额附待核对项数，不清空合计、不回写业务数据。
+ * - 按客户菜单或单客户子表授权只读汇总合同商品金额；保留有效期、历史累计和缺失金额提示口径。
  */
 
 var API_BASE = 'https://api.jifulii.com';
@@ -11,6 +11,25 @@ var PAGE_SIZE = 1000;
 var MAX_ORDERS = 5000;
 
 // 数组来自参数代理，不能用 Array.isArray 判断；只接受有界字符串Id集合。
+// 子表只改变数据范围，目标合同表单的 Read/字段权限仍由普通客户端入口重新核验。
+// Id 为 NULL 的空查询只验证能力，不借用“我的订单”结果范围或读取任何客户业务行。
+function requireRelatedOrderRead(headers, requireAmount) {
+  var response = V8.Http.PostResponse({
+    Url: 'https://api.jifulii.com/api/FormEngine/GetTableData', Headers: headers, ParamType: 'json',
+    PostParamString: JSON.stringify({ FormEngineKey: 'Diy_Dingdan', _SysMenuId: 'fc56123e-cfa1-4690-a6a4-929f202a817b',
+      _Where: [['Id', '=', null]], _SelectFields: ['Id'], _PageIndex: 1, _PageSize: 1, _IsTree: false }), Timeout: 10
+  });
+  if (!response || Number(response.StatusCode) !== 200 || response.ErrorMessage) throw new Error('合同读取权限校验失败');
+  var result = JSON.parse(String(response.Content || '{}'));
+  if (Number(result.Code) !== 1) throw new Error(result.Msg || '当前账号没有合同表单读取权限');
+  var access = result.DataAppend && result.DataAppend.FieldAccess;
+  var amountKey = access && access.Fields && Object.keys(access.Fields).filter(function(key) { return key.toLowerCase() === 'dingdanje'; })[0];
+  var amount = amountKey ? access.Fields[amountKey] : null;
+  if (requireAmount && (amount ? amount.Visible === false : access && access.DefaultVisible === false)) {
+    throw new Error('当前账号没有合同金额字段查看权限');
+  }
+}
+
 function readCustomerIds(input) {
   if (!input || typeof input === 'string' || !Number.isInteger(Number(input.length)) || input.length < 1 || input.length > 50) throw new Error('客户编号必须为1至50项的数组');
   var ids = [];
@@ -35,7 +54,7 @@ function readTrustedHeaders() {
 }
 
 // 独立HTTP请求经过可信Controller的普通Client授权；V8内部FormEngine不承担该边界。
-function readAuthorizedPage(table, menuId, where, page, headers, filters) {
+function readAuthorizedPage(table, menuId, where, page, headers, filters, tableChildAuth) {
   var payload = {
     FormEngineKey: table, _Where: where, _SelectFields: ['Id'],
     _PageIndex: page, _PageSize: PAGE_SIZE, _OrderBy: 'Id', _OrderByType: 'asc', _IsTree: false
@@ -50,6 +69,9 @@ function readAuthorizedPage(table, menuId, where, page, headers, filters) {
     payload._SelectFields = ['Id', 'Zhuangtai'];
   }
   if (menuId) payload._SysMenuId = menuId;
+  // 详情合同金额与订单 Tab 使用相同父客户委托；普通客户列表仍沿用原有菜单范围。
+  // 只将原始链传回普通客户端授权入口，绝不直接凭请求中的客户编号扩大 SQL 范围。
+  if (tableChildAuth) payload._TableChildAuth = tableChildAuth;
   var response = V8.Http.PostResponse({
     Url: API_BASE + '/api/FormEngine/GetTableData', Headers: headers,
     ParamType: 'json', PostParamString: JSON.stringify(payload), Timeout: 10
@@ -64,12 +86,12 @@ function readAuthorizedPage(table, menuId, where, page, headers, filters) {
 }
 
 // 分页针对整批订单而非逐客户查询；最多5页，任何截断或变化均失败关闭。
-function readAuthorizedIds(table, menuId, where, maximum, headers) {
+function readAuthorizedIds(table, menuId, where, maximum, headers, tableChildAuth) {
   var ids = [];
   var seen = Object.create(null);
   var total = -1;
   for (var page = 1; page <= Math.ceil(maximum / PAGE_SIZE) + 1; page++) {
-    var result = readAuthorizedPage(table, menuId, where, page, headers);
+    var result = readAuthorizedPage(table, menuId, where, page, headers, null, tableChildAuth);
     if (result.count > maximum) throw new Error('合同数量超过安全查询上限，请缩小客户范围');
     if (total !== -1 && total !== result.count) throw new Error('合同授权范围发生变化，请重试');
     total = result.count;
@@ -165,7 +187,10 @@ try {
   var invalidMetrics = { rental: 0, buyout: 0, annualFilter: 0 };
   var customerMenuId = String(V8.Param.CustomerSysMenuId || (summaryMode ? V8.Param.SysMenuId || V8.Param._SysMenuId : '') || '').trim();
   if (!customerMenuId || customerMenuId.length > 128) throw new Error('缺少有效客户菜单授权上下文');
+  var tableChildAuth = V8.Param._TableChildAuth;
+  if (tableChildAuth && summaryMode) throw new Error('客户子表授权仅用于单个客户详情');
   var headers = readTrustedHeaders();
+  if (tableChildAuth) requireRelatedOrderRead(headers, true);
   var customerIds, authorizedCustomers, statusCounts = Object.create(null);
   if (summaryMode) {
     var filters = V8.Param.Filters || {};
@@ -185,6 +210,10 @@ try {
     authorizedCustomers = customerIds;
   } else {
     customerIds = readCustomerIds(V8.Param.CustomerIds);
+    if (tableChildAuth && (customerIds.length !== 1 || String(tableChildAuth.ParentRowId) !== customerIds[0] ||
+      String(tableChildAuth.ParentValue) !== customerIds[0] || String(tableChildAuth.ParentSysMenuId) !== customerMenuId)) {
+      throw new Error('客户合同统计授权上下文不匹配');
+    }
     authorizedCustomers = readAuthorizedIds('Diy_Kehu', customerMenuId, [['Id', 'In', customerIds]], 50, headers);
   }
   var requested = Object.create(null);
@@ -196,7 +225,7 @@ try {
   var orderIds = customerIds.length ? readAuthorizedIds('Diy_Dingdan', '', [
     ['KehuID', 'In', customerIds],
     ['AND', '(', 'DingdanZT', '=', '进行中'], ['OR', 'DingdanZT', '=', '已到期', ')']
-  ], summaryMode ? 20000 : MAX_ORDERS, headers) : [];
+  ], summaryMode ? 20000 : MAX_ORDERS, headers, tableChildAuth) : [];
   var today = contractDay(DateNow('yyyy-MM-dd'));
   if (!today) throw new Error('服务端合同日期不可用');
   var customers = Object.create(null);

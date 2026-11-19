@@ -45,7 +45,7 @@ test('普通模块查询继续携带真实菜单上下文', () => {
   assert.equal(payload._TableChildAuth, undefined)
 })
 
-test('platform-module-data 的 TableChild 请求只使用授权链，不叠加子菜单数据范围', async () => {
+test('模块关联请求保留授权链及展示 Key，最终范围由服务端核验', async () => {
   const source = readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')
     .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
     .replace(/export default[\s\S]*$/, '')

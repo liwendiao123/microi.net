@@ -518,6 +518,12 @@ function isProposalAdd(context) {
   return isProposalForm(context) && context.mode === 'Add' && !context.rowId
 }
 
+function proposalSummaryValues(costFields, deviceCount) {
+  // 租赁和买断是同一批设备的两种报价，设备总数只取其中一份。
+  const total = deviceCount ?? costFields.HezuoHYSSBSL ?? costFields.HezuoHYSSBSLMD
+  return total == null ? costFields : { ...costFields, ShebeiZS: String(total) }
+}
+
 function isProposalInstallationChild(field = {}) {
   const config = field.config || {}
   const title = [
@@ -2195,7 +2201,7 @@ export async function initialize(context) {
       ...inherited,
       ...defaults,
       ...calculateProposalCosts(initialForm),
-      ...aggregateInstallationPointCosts([], proposalCostYears(initialForm))
+      ...proposalSummaryValues(aggregateInstallationPointCosts([], proposalCostYears(initialForm)))
     })
   }
   if (isProposalForm(context) && !isProposalAdd(context)) {
@@ -3439,7 +3445,14 @@ export async function beforeSubmit(context) {
       const pointError = validateProposalCostInputs(row, true)
       if (pointError) throw new Error(`点位${index + 1}：${pointError}`)
     })
-    return { ...calculateProposalCosts(context.form), HesuanNS: proposalCostYears(context.form) }
+    const years = proposalCostYears(context.form)
+    const total = isProposalAdd(context)
+      ? proposalSummaryValues(aggregateInstallationPointCosts(drafts, years)).ShebeiZS
+      : context.form.ShebeiZS
+    return {
+      ...calculateProposalCosts(context.form), HesuanNS: years,
+      ...(total != null && total !== '' ? { ShebeiZS: total } : {})
+    }
   }
   if (isProposalInstallationPointForm(context)) {
     const error = validateProposalCostInputs(context.form, true)
@@ -3463,13 +3476,8 @@ export async function refreshDerivedValues(context) {
   if (isProposalForm(context)) {
     const years = proposalCostYears(context.form)
     const drafts = childDraftRows(context.form.Id || context.defaultValues?.Id, 'diy_anzhuang_dw')
-    if (drafts !== null) {
-      const values = aggregateInstallationPointCosts(drafts, years)
-      context.patchForm(values)
-      return values
-    }
-    if (isProposalAdd(context)) {
-      const values = aggregateInstallationPointCosts([], years)
+    if (drafts !== null || isProposalAdd(context)) {
+      const values = proposalSummaryValues(aggregateInstallationPointCosts(drafts || [], years))
       context.patchForm(values)
       return values
     }
@@ -3482,7 +3490,8 @@ export async function refreshDerivedValues(context) {
     if (!result || Number(result.Code) !== 1 || !result.Data?.[0]?.CostFields) {
       throw new Error(result?.Msg || '方案成本汇总读取失败')
     }
-    const values = result.Data[0].CostFields
+    const { CostFields, DeviceCount } = result.Data[0]
+    const values = proposalSummaryValues(CostFields, DeviceCount)
     context.patchForm(values)
     return values
   }

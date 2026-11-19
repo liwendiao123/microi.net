@@ -8,6 +8,7 @@ import workspacePaths from '../scripts/lib/workspace-paths.js'
 import { composeDetailPhoneRows, readDetailPhoneBindings } from '../src/platform/detail-contact-phone.mjs'
 import * as fieldVisibility from '../src/platform/native-field-visibility.mjs'
 import * as treeOptions from '../src/platform/native-tree-options.mjs'
+import { paymentResultForDisplay } from '../src/tenants/xjy/payment-progress.mjs'
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url))
 const engine = key => new Function('V8', fs.readFileSync(workspacePaths.findSyncedXjyEngine(appRoot, key), 'utf8'))
@@ -163,7 +164,7 @@ test('PC 收款按钮只弹出日期字段，取消无请求，日期无效或�
 function pageFixture({ payment = true, fail = false, submit } = {}) {
   const calls = { submits: [], reloads: [], modals: [], toasts: [], navigation: [] }
   const component = vm.runInNewContext(stripImports(descriptor.script.content).replace('export default', 'const component =') + ';component', {
-    themeMixin: {}, getUser: () => ({}), taskStateClass: () => '', formatDateTime: value => value, composeDetailPhoneRows, readDetailPhoneBindings, createNativeFormDefinition,
+    themeMixin: {}, getUser: () => ({}), taskStateClass: () => '', formatDateTime: value => value, composeDetailPhoneRows, readDetailPhoneBindings, createNativeFormDefinition, paymentResultForDisplay,
     runTaskAction: async (...args) => { calls.submits.push(args); if (fail) throw Error('保存失败'); if (submit) await submit() },
     uni: { showToast: value => calls.toasts.push(value), showLoading() {}, hideLoading() {}, navigateTo: value => calls.navigation.push(value), showModal(value) { calls.modals.push(value); value.success({ confirm: true }) } },
     setTimeout, clearTimeout
@@ -174,6 +175,24 @@ function pageFixture({ payment = true, fail = false, submit } = {}) {
   page.loadAll = async (...args) => calls.reloads.push(args)
   return { page, calls }
 }
+
+test('详情只显示旧更正链的最终内容，保留原时间、多行正文和其它跟进', () => {
+  const { page } = pageFixture()
+  const oldResult = [
+    '1. [2026-11-18 16:38:02] 第一次联系（已由第3条更正）',
+    '2. [2026-11-18 16:38:12] 第二次联系',
+    '3. [2026-11-18 16:38:36] 更正[2026-11-18 16:38:02]记录：初次更新（已由第4条更正）',
+    '4. [2026-11-18 16:39:30] 更正[2026-11-18 16:38:36]记录：更正后的内容\n保留第二行'
+  ].join('\n')
+  page.task.Jieguo = oldResult
+  const field = { Name: 'Jieguo' }
+  assert.equal(page.detailFieldValue(field), '1. [2026-11-18 16:38:02] 更正后的内容\n保留第二行\n2. [2026-11-18 16:38:12] 第二次联系')
+  assert.equal(page.task.Jieguo, oldResult)
+  const invalid = oldResult.replace('由第3条', '由第8条')
+  assert.equal(paymentResultForDisplay(invalid), invalid)
+  page.task.Leixing = '维修'
+  assert.equal(page.detailFieldValue(field), oldResult)
+})
 
 test('任务详情从完整元数据恢复收款日期，按平台服务信息分组和顺序显示，空日期也保留', () => {
   const { page } = pageFixture()

@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-order-contract-totals
- * Version: v1.0.6
+ * Version: v1.1.2
  * Function:
- * - - 按合同订单菜单或父记录子表授权和完整筛选只读汇总状态、合同商品与订单金额；有效期口径沿用客户管理。
+ * - 按合同菜单及完整筛选只读汇总状态和金额，关联 Tab 与列表保持个人数据范围；客户顶部统计独立。
  */
 
 var API_BASE = 'https://api.jifulii.com';
@@ -12,6 +12,25 @@ var PAGE_SIZE = 1000;
 var MAX_ORDERS = 20000;
 
 // 不接收客户端身份或Token；只将当前租户活动会话交回普通Client授权入口。
+// 关联 Tab 沿用合同菜单的个人范围，目标表单 Read/字段权限仍由普通客户端入口重新核验。
+// Id 为 NULL 的空查询只验证能力，不借用“我的订单”结果范围或读取任何客户业务行。
+function requireRelatedOrderRead(headers, requireAmount) {
+  var response = V8.Http.PostResponse({
+    Url: 'https://api.jifulii.com/api/FormEngine/GetTableData', Headers: headers, ParamType: 'json',
+    PostParamString: JSON.stringify({ FormEngineKey: 'Diy_Dingdan', _SysMenuId: 'fc56123e-cfa1-4690-a6a4-929f202a817b',
+      _Where: [['Id', '=', null]], _SelectFields: ['Id'], _PageIndex: 1, _PageSize: 1, _IsTree: false }), Timeout: 10
+  });
+  if (!response || Number(response.StatusCode) !== 200 || response.ErrorMessage) throw new Error('合同读取权限校验失败');
+  var result = JSON.parse(String(response.Content || '{}'));
+  if (Number(result.Code) !== 1) throw new Error(result.Msg || '当前账号没有合同表单读取权限');
+  var access = result.DataAppend && result.DataAppend.FieldAccess;
+  var amountKey = access && access.Fields && Object.keys(access.Fields).filter(function(key) { return key.toLowerCase() === 'dingdanje'; })[0];
+  var amount = amountKey ? access.Fields[amountKey] : null;
+  if (requireAmount && (amount ? amount.Visible === false : access && access.DefaultVisible === false)) {
+    throw new Error('当前账号没有合同金额字段查看权限');
+  }
+}
+
 function trustedHeaders() {
   if (String(V8.OsClient || '').toLowerCase() !== 'xjy' || !V8.CurrentUser || !V8.CurrentUser.Id) throw new Error('当前租户或登录身份不正确');
   var session = V8.Method.GetCurrentToken();
@@ -29,7 +48,7 @@ function authorizedOrders(menuId, filters, headers, tableChildAuth) {
       _Where: filters._Where || [], _Keyword: String(filters._Keyword || ''),
       _SelectFields: ['Id', 'DingdanZT'], _PageIndex: page, _PageSize: PAGE_SIZE,
       _OrderBy: 'Id', _OrderByType: 'asc', _IsTree: false };
-    // 与关联列表使用同一子表模块入口：服务端核验父记录和外键，不能叠加独立菜单范围。
+    // Tab 的角标、金额与列表沿用同一合同菜单个人范围；不影响客户顶部完整统计。
     // 原始授权链仅交给普通 Client 入口验证，绝不能直接凭客户端父记录 Id 查询数据库。
     if (tableChildAuth) {
       delete payload._SysMenuId;
@@ -101,7 +120,9 @@ try {
   var filters = V8.Param.Filters || {};
   var validity = filters.ValidOnly === undefined || filters.ValidOnly === null ? V8.Param.ValidOnly : filters.ValidOnly;
   var validOnly = !(validity === false || String(validity) === 'false' || String(validity) === '0');
-  var rows = authorizedOrders(menuId, filters.BadgeFilters || filters, trustedHeaders(), tableChildAuth);
+  var sessionHeaders = trustedHeaders();
+  if (tableChildAuth) requireRelatedOrderRead(sessionHeaders, true);
+  var rows = authorizedOrders(menuId, filters.BadgeFilters || filters, sessionHeaders, tableChildAuth);
   var statusCounts = Object.create(null), selectedIds = [], selected = Object.create(null);
   statusCounts.All = rows.length;
   var selectedStatus = String(filters.SelectedStatus || '');

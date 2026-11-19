@@ -66,14 +66,15 @@ function unavailable(message) {
 }
 
 // 一页客户只调用一次聚合接口，真实客户菜单交给后端校验；不逐客户读取订单或商品。
-export async function loadCustomerContractTotals({ customerIds = [], customerMenuId = '', run } = {}) {
+export async function loadCustomerContractTotals({ customerIds = [], customerMenuId = '', tableChildAuth = null, run } = {}) {
   const ids = normalizedCustomerIds(customerIds)
   if (!ids.length) return {}
   if (!String(customerMenuId || '').trim()) throw new Error('缺少客户菜单授权上下文')
   if (typeof run !== 'function') throw new Error('合同金额查询不可用')
   const result = await run(CUSTOMER_CONTRACT_TOTALS_ENGINE, {
     CustomerIds: ids,
-    CustomerSysMenuId: String(customerMenuId).trim()
+    CustomerSysMenuId: String(customerMenuId).trim(),
+    ...(tableChildAuth ? { _TableChildAuth: tableChildAuth } : {})
   })
   if (!result || Number(result.Code) !== 1) throw new Error(result?.Msg || '合同金额加载失败')
   const customers = result.Data?.Customers

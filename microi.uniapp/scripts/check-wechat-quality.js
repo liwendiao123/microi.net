@@ -5,13 +5,15 @@ const { findCrossPackageRequires } = require('./lib/wechat-package-boundaries.cj
 
 const root = path.resolve(__dirname, '..')
 const profileId = process.argv[2] || 'xjy'
+const mode = process.argv[3] === 'dev' ? 'dev' : 'build'
 const profile = loadProfile(profileId)
 const output = profileId === 'xjy'
-  ? path.join(root, 'dist/build/mp-weixin')
-  : path.join(root, 'dist/build', `${profileId}-mp-weixin`)
+  ? path.join(root, 'dist', mode, 'mp-weixin')
+  : path.join(root, 'dist', mode, `${profileId}-mp-weixin`)
 const expectedPages = JSON.parse(fs.readFileSync(path.join(root, 'profiles', profileId, 'pages.json'), 'utf8'))
 const expectedManifest = JSON.parse(fs.readFileSync(path.join(root, 'profiles', profileId, 'manifest.json'), 'utf8'))
-const maxMainBytes = Math.floor(1.5 * 1024 * 1024)
+const maxMainKiB = mode === 'build' ? 1536 : 2048 - 300
+const maxMainBytes = maxMainKiB * 1024
 const maxMediaBytes = 200000
 const mediaExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.bmp', '.ico', '.mp3', '.wav', '.aac', '.m4a', '.flac', '.ogg', '.opus', '.amr'])
 const failures = []
@@ -111,7 +113,7 @@ function buildReachableFiles(appConfig, files) {
 }
 
 if (!fs.existsSync(path.join(output, 'app.json'))) {
-  console.error('WeChat quality check failed: run npm run build:mp-weixin first.')
+  console.error(`WeChat quality check failed: compile ${path.relative(root, output)} first.`)
   process.exit(1)
 }
 
@@ -123,7 +125,7 @@ const subRoots = subPackages.map((item) => String(item.root || '').replace(/^\/+
 const allFiles = walk(output)
 const scriptSources = new Map(allFiles.filter(file => file.endsWith('.js')).map(file => [relative(file), fs.readFileSync(file, 'utf8')]))
 findCrossPackageRequires(scriptSources, subRoots).forEach(edge => failures.push(`synchronous cross-package dependency: ${edge}`))
-for (const relative of ['static/app-icons', 'static/privacy.html', 'static/service.html']) {
+for (const relative of ['static/app', 'static/app-icons', 'static/privacy.html', 'static/service.html']) {
   if (fs.existsSync(path.join(output, relative))) failures.push(`App-only resource must not be included in mini-program output: ${relative}`)
 }
 const mainFiles = allFiles.filter((file) => {
@@ -138,7 +140,7 @@ if (app.lazyCodeLoading !== 'requiredComponents') {
 if (project.setting?.ignoreDevUnusedFiles !== false || project.setting?.compileHotReLoad !== false) {
   failures.push('project.config.json must use full module compilation for production output')
 }
-if (fs.existsSync(privateProjectFile)) failures.push('project.private.config.json is a local IDE file and must not be included in the production output')
+if (mode === 'build' && fs.existsSync(privateProjectFile)) failures.push('project.private.config.json is a local IDE file and must not be included in the production output')
 if (project.projectname !== expectedManifest.name) {
   failures.push(`project.config.json must use the ${expectedManifest.name} project name`)
 }
@@ -146,7 +148,7 @@ if (subRoots.length !== (expectedPages.subPackages || []).length) {
   failures.push(`expected ${(expectedPages.subPackages || []).length} subpackages, found ${subRoots.length}`)
 }
 if (mainBytes >= maxMainBytes) {
-  failures.push(`main package ${(mainBytes / 1024).toFixed(1)}KB exceeds 1.5MB`)
+  failures.push(`main package ${(mainBytes / 1024).toFixed(1)} KiB reaches the ${maxMainKiB} KiB ${mode} budget`)
 }
 
 const mediaFiles = allFiles.filter((file) => mediaExtensions.has(path.extname(file).toLowerCase()))
@@ -174,4 +176,4 @@ const packageSizes = subRoots.map((rootPath) => {
   const bytes = allFiles.filter((file) => relative(file).startsWith(`${rootPath}/`)).reduce((sum, file) => sum + fs.statSync(file).size, 0)
   return `${rootPath}=${(bytes / 1024).toFixed(1)}KB`
 })
-console.log(`WeChat quality check passed (${profileId}): main=${(mainBytes / 1024).toFixed(1)}KB; ${packageSizes.join('; ')}; media=${(mediaBytes / 1000).toFixed(1)}KB; reachable=${reachableFiles.size}/${allFiles.length}.`)
+console.log(`WeChat quality check passed (${profileId}/${mode}): main=${(mainBytes / 1024).toFixed(1)} KiB; ${packageSizes.join('; ')}; media=${(mediaBytes / 1000).toFixed(1)}KB; reachable=${reachableFiles.size}/${allFiles.length}.`)

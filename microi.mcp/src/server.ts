@@ -7254,6 +7254,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       readPrimary: z.union([z.literal(0), z.literal(1)]).nullable().optional().describe('Set trusted diy_table.ReadPrimary: 1=target database writer, 0/null=default read source. Omit preserves it. Requires upgraded backend and official form-engine metadata; explicit DbTrans is preserved.'),
       fieldDescriptionMode: z.enum(['', 'inline', 'tooltip']).nullable().optional().describe(FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description),
       tabs: z.string().optional(),
+      formHideNavigationCount: z.boolean().nullable().optional().describe('按表隐藏分组名称下方的几项整行副标题（含自定义副标题）。true隐藏，false/null显示；省略保留。合并保存到现有FormPresentation.Navigation，无需新增后端字段；需支持该显示配置的PC前端。'),
+      formHideNavigationBadge: z.boolean().nullable().optional().describe('按表隐藏分组导航右侧数字角标。true隐藏，false/null显示；省略保留。与副标题独立，不影响内容区统计、权限或数据。'),
       formOpenType: z.string().optional(),
       formOpenWidth: z.string().optional(),
       formOpenHeight: z.union([z.string(), z.number()]).nullable().optional().describe('Dialog height: unitless pixels or px/percent/vh/dvh/rem and other safe CSS length units. Empty/null/invalid auto-sizes from the largest effective-field Tab and stays stable across Tab changes. Omit preserves.'),
@@ -7284,6 +7286,12 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (args.readPrimary !== undefined) patch.ReadPrimary = args.readPrimary;
         if (args.fieldDescriptionMode !== undefined) patch.FieldDescriptionMode = args.fieldDescriptionMode;
         if (args.tabs !== undefined) patch.Tabs = args.tabs;
+        if (args.formHideNavigationCount !== undefined || args.formHideNavigationBadge !== undefined) {
+          patch.FormNavigationVisibility = {
+            ...(args.formHideNavigationCount !== undefined ? { HideCount: args.formHideNavigationCount } : {}),
+            ...(args.formHideNavigationBadge !== undefined ? { HideBadge: args.formHideNavigationBadge } : {}),
+          };
+        }
         if (args.formOpenType !== undefined) patch.FormOpenType = args.formOpenType;
         if (args.formOpenWidth !== undefined) patch.FormOpenWidth = args.formOpenWidth;
         if (args.formOpenHeight !== undefined) patch.FormOpenHeight = args.formOpenHeight === null ? null : String(args.formOpenHeight);

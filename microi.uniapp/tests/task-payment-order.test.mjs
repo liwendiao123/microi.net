@@ -137,7 +137,7 @@ test('跳转前保存草稿并保留表单内容，复用真实订单详情路�
   const component = vm.runInNewContext(`${script}\ncomponent`, { themeMixin: {}, XjyTaskPaymentOrder: {}, XjyTaskServiceDate: {},
     uni: { navigateTo: value => calls.push(['navigate', value]), showToast() {} } })
   const form = { amount: '888', result: '等待回款', photos: '[]' }
-  const page = { task, isPaymentTask: true, form, saveDraft: showToast => calls.push(['draft', showToast]) }
+  const page = { task, isPaymentTask: true, paymentHasChanges: true, form, saveDraft: showToast => calls.push(['draft', showToast]) }
   component.methods.openPaymentOrder.call(page, { orderId: 'other', menuId: 'order-menu' })
   assert.equal(calls.length, 0)
   component.methods.openPaymentOrder.call(page, { orderId: 'order-1', menuId: 'order-menu' })
@@ -148,4 +148,18 @@ test('跳转前保存草稿并保留表单内容，复用真实订单详情路�
   assert.equal(calls.length, 2, '连续点击不重复入栈')
   calls[1][1].fail()
   assert.equal(page.openingOrder, false, '打开失败允许重试')
+})
+
+test('没有未保存修改时查看订单不依赖本机草稿，有修改且存储失败仍可查看并保留原实例',()=>{
+  const source=fs.readFileSync(new URL('../src/pages/native/task-feedback.vue',import.meta.url),'utf8')
+  const script=parse(source).descriptor.script.content.replace(/^import[^\n]+\n/gm,'').replace('export default','const component =')
+  const calls={draft:0,navigate:[],toast:[]}
+  const component=vm.runInNewContext(`${script}\ncomponent`,{themeMixin:{},XjyTaskPaymentOrder:{},XjyTaskServiceDate:{},uni:{navigateTo:v=>calls.navigate.push(v),showToast:v=>calls.toast.push(v)}})
+  const form={amount:'7465',result:'汇总',photos:'[]'},page={task,isPaymentTask:true,paymentHasChanges:false,form,paymentFollowupText:'',saveDraft(){calls.draft++;return false}}
+  component.methods.openPaymentOrder.call(page,{orderId:'order-1',menuId:'order-menu'})
+  assert.equal(calls.draft,0);assert.equal(calls.navigate.length,1);assert.equal(calls.toast.length,0)
+  page.openingOrder=false;page.paymentHasChanges=true;page.paymentFollowupText='尚未保存的联系情况'
+  component.methods.openPaymentOrder.call(page,{orderId:'order-1',menuId:'order-menu'})
+  assert.equal(calls.draft,1);assert.equal(calls.navigate.length,2);assert.equal(page.form,form);assert.equal(page.paymentFollowupText,'尚未保存的联系情况')
+  assert.match(calls.toast[0].title,/返回后请及时保存/)
 })

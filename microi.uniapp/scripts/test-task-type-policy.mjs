@@ -36,7 +36,14 @@ function runFinish(policy, taskPatch = {}) {
     Param: { Id: task.Id, Jieguo: '回访确认运行正常', GenjinFS: '电话', GenjinSJ: '2026-09-23 11:00:00' },
     CurrentUser: { Id: 'owner', TenantId: 'tenant-1', Level: 1 },
     DbTrans: { FromSql: () => ({ AddInParameter() { return this }, First: () => ({ Id: task.Id }) }) },
-    ApiEngine: { Run: () => ({ Code: 1, Data: {} }) },
+    ApiEngine: { Run: (key, params, transaction) => {
+      if (key === 'shouhoudd_next_return_visit') {
+        assert.equal(params.Id, task.Id)
+        assert.equal(transaction, v8.DbTrans)
+        return { Code: 1, Data: { Mode: 'manual', PlanToken: 'policy-fixture' } }
+      }
+      return { Code: 1, Data: {} }
+    } },
     Action: { GetDateTimeNow: () => '2026-09-23 12:00:00' },
     Db: { FromSql: () => ({ AddInParameter() { return this }, First: () => null }) },
     FormEngine: {

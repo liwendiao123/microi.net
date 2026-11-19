@@ -4,7 +4,11 @@ import { mpCompactRegionData } from './scripts/lib/compact-region-data.cjs'
 import { encryptlongRuntimeCompat } from './scripts/lib/encryptlong-compat.cjs'
 import { hbuilderEasycomCompat } from './scripts/lib/hbuilder-easycom-compat.cjs'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // HBuilderX 的“运行到微信开发者工具”也可能用于上传，开发构建需要压缩 JS 才能预留包体余量。
+  build: mode === 'development' && process.env.UNI_PLATFORM === 'mp-weixin'
+    ? { minify: 'terser' }
+    : undefined,
   css: {
     preprocessorOptions: {
       scss: {
@@ -20,4 +24,4 @@ export default defineConfig({
     mpCompactRegionData(),
     encryptlongRuntimeCompat()
   ]
-})
+}))

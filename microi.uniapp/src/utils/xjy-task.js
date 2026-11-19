@@ -1,6 +1,6 @@
 import { V8, getUser, post } from '@/utils/request.js'
 import { PERIOD_OPTIONS, buildPeriodRange, callApiEngine, findMenu, formatFieldValue, formatRegion } from '@/platform/business-runtime.js'
-import { cachedRequest, readPageState, removeCachePrefix, writePageState } from '@/platform/cache.js'
+import { cachedRequest, readPageState, removeCache, removeCachePrefix, writePageState } from '@/platform/cache.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import { compileModuleFilterFields } from '@/platform/list-filter-fields.mjs'
 import { normalizeTaskFlowCapabilities } from '@/tenants/xjy/task-flow-capability.mjs'
@@ -59,7 +59,7 @@ const TASK_MAP_SELECT_FIELDS = [
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
 const TASK_CARD_SELECT_FIELDS = [...TASK_MAP_SELECT_FIELDS,
-  'AnzhuangLXR', 'AnzhuangLXRDH',
+  'AnzhuangLXR', 'AnzhuangLXRDH', 'CreateTime',
   'ZhuangtaiZ', 'ShebeiSL', 'JiedanSJ', 'ShangmenSJ', 'FinishTime', 'Neirong',
   'HouxuFZR', 'HouxuFZRID', 'TenantId', 'Pingjia', 'ZhuipingNR'
 ]
@@ -769,10 +769,12 @@ export function readTaskDraft(id) {
 }
 
 export function writeTaskDraft(id, value) {
-  return writePageState(`task-draft:${id}`, { ...value, savedAt: Date.now() })
+  return writePageState(`task-draft:${id}`, { ...value, savedAt: Date.now() }, { strict: true })
 }
 
 export function removeTaskDraft(id) {
+  // 统一通过缓存层删除当前版本的内存和持久副本，再兼容清理历史键。
+  removeCache(`page:task-draft:${id}`, { strict: true })
   try { uni.removeStorageSync(`xjy_native_cache_v2:page:task-draft:${id}`) } catch (error) {}
 }
 

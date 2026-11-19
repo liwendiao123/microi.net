@@ -1,19 +1,19 @@
 <template>
   <view class="mci-service-date">
-    <picker class="mci-service-date__date" mode="date" :value="date" @change="$emit('update:date', $event.detail.value)">
+    <picker class="mci-service-date__date" mode="date" :value="date" :disabled="disabled" @change="$emit('update:date', $event.detail.value)">
       <view class="mci-service-date__value" hover-class="mci-service-date__pressed">
         <text :class="{ 'mci-service-date__placeholder': !date }">{{ date || placeholder }}</text>
       </view>
     </picker>
-    <picker v-if="showTime" class="mci-service-date__time" mode="time" :value="time" @change="$emit('update:time', $event.detail.value)">
+    <picker v-if="showTime" class="mci-service-date__time" mode="time" :value="time" :disabled="disabled" @change="$emit('update:time', $event.detail.value)">
       <view class="mci-service-date__value" hover-class="mci-service-date__pressed">
         <text :class="{ 'mci-service-date__placeholder': !time }">{{ time || '选择时间' }}</text>
       </view>
     </picker>
     <!-- 清除按钮与 picker 平级，避免清空时同时弹出原生选择器。 -->
-    <button v-if="date || time" class="mci-service-date__clear" :aria-label="`清除${label}`"
+    <button v-if="date || time" class="mci-service-date__clear" :disabled="disabled" :aria-label="`清除${label}`"
       hover-class="mci-service-date__clear--pressed" @tap.stop="clear"><text>×</text></button>
-    <picker class="mci-service-date__arrow" mode="date" :value="date" @change="$emit('update:date', $event.detail.value)">
+    <picker class="mci-service-date__arrow" mode="date" :value="date" :disabled="disabled" @change="$emit('update:date', $event.detail.value)">
       <view class="mci-service-date__value" hover-class="mci-service-date__pressed"><text>›</text></view>
     </picker>
   </view>
@@ -22,6 +22,7 @@
 <script>
 export default {
   props: {
+    disabled: { type: Boolean, default: false },
     date: { type: String, default: '' },
     time: { type: String, default: '' },
     showTime: { type: Boolean, default: false },
@@ -31,6 +32,7 @@ export default {
   emits: ['update:date', 'update:time'],
   methods: {
     clear() {
+      if (this.disabled) return
       // 保留原有草稿的日期/时分分存契约；一次清除两个值，避免留下不可提交的半个时间。
       this.$emit('update:date', '')
       if (this.showTime) this.$emit('update:time', '')

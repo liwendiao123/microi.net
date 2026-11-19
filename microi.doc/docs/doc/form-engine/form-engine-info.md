@@ -82,6 +82,104 @@
 后三类分别以“数据日志写入事件”“数据评论写入事件”“数据版本写入事件”分隔显示；
 分隔项属于布局元数据，不对应业务数据列，十二个脚本仍保存到原有顶层 `diy_table` 属性。
 
+## 分组导航的项数说明与数字角标
+
+在【表单设计 → 表单属性 → 工作台与分组】内的【分组导航显示】可以按表单分别配置两个开关。
+开关由 PC 设计器直接提供，不依赖 `diy_field` 中新增配置字段：
+
+| 开关 | 开启后的效果 | 默认值 |
+| --- | --- | --- |
+| 隐藏分组项数说明 | 隐藏分组名称下方的“64项”“1项”等整行副标题，包含该分组的自定义副标题。 | 关闭，继续显示 |
+| 隐藏分组数字角标 | 隐藏分组导航右侧的圆形数字角标。 | 关闭，继续显示 |
+
+两个开关互相独立。需要左侧仅保留图标和分组名称时，同时开启两个开关，保存设计后重新打开业务表单。
+它们作用于当前表单的全部分组；共用该表单的模块同步使用该配置，其他表单保持原样。
+它们只控制现代表单分组导航，支持导航在左、右、上、下方的布局；不改变内容区顶部的项数、必填项、
+分组总数、折叠控件内部计数、关联记录、权限或业务数据。
+
+“几项”和角标默认统计分组中的字段/控件数量，排除纯布局控件；一个关联列表组件通常计为一项，
+并不表示只有一条关联数据。配置了接口统计时数字可来自该统计，隐藏开关同样生效。
+
+### 通过 AI 或 MCP 配置
+
+先读取目标表单，确认其表名或表 Id，再使用新版 `microi_update_table`：
+
+```json
+{
+  "name": "Biz_Customer",
+  "formHideNavigationCount": true,
+  "formHideNavigationBadge": true
+}
+```
+
+参数 `true` 表示隐藏，`false` 或 `null` 恢复显示；省略参数保留原值。MCP 先按当前租户回读目标表，
+再将两个键合并到已有 `diy_table.FormPresentation` JSON 的 `Navigation.HideCount/HideBadge`，
+保留其它配置。无权限、目标不存在或不唯一、旧 JSON 损坏时停止写入。保存后回读该 JSON 并重新打开表单验收。
+
+```json
+{"Navigation":{"HideCount":true,"HideBadge":true}}
+```
+
+此功能只需更新支持该配置的 **PC 前端**；使用 AI 参数时同时更新 MCP。
+后端已有 `FormPresentation` 字段即可，无需新增数据库列、修改 `DiyTable.cs` 或安装新的表单引擎应用包。
+现有 JSON 未设置这两个键时继续显示。不要覆盖整个 JSON，不写已废弃的 `DiyConfig`。
+其它表单展示项仍优先使用其现有物理属性；复用此 JSON 不代表将所有属性迁回旧配置。
+
+### 使用前端 V8 临时控制
+
+在当前表单的【进入表单 V8】中设置同一展示配置，只影响本次打开，不写数据库，也不会保存为业务字段：
+
+```javascript
+if (V8.LoadMode === 'Design') return;
+var presentation = V8.TableModel.FormPresentation;
+if (typeof presentation === 'string') presentation = JSON.parse(presentation || '{}');
+presentation = presentation || {};
+if (Array.isArray(presentation) || typeof presentation !== 'object' ||
+    (presentation.Navigation != null && (typeof presentation.Navigation !== 'object' || Array.isArray(presentation.Navigation)))) {
+  throw new Error('现有表单展示配置结构不正确');
+}
+presentation.Navigation = Object.assign({}, presentation.Navigation || {}, {
+  HideCount: true,
+  HideBadge: true
+});
+V8.TableModel.FormPresentation = presentation;
+```
+
+可把布尔值换成业务条件，或设置 `false` 恢复显示。只操作当前 `V8.TableModel`，不要通过 DOM/CSS
+全局隐藏其它表单，也不要用 `V8.FormSet` 写入不存在的业务字段。旧 JSON 损坏时先修复，不能捕获后直接清空配置。
+
+### 使用接口引擎持久保存
+
+管理员专用接口引擎可以复用 `V8.FormEngine.GetFormData/UptFormData` 读取并更新同一个现有字段。
+以下示例固定目标表，两个开关都设为隐藏；部署时将示例表名替换为已核验的目标表。
+接口必须禁止匿名、限制管理员角色，不能向普通业务用户开放修改任意表配置的通道：
+
+```javascript
+if (!V8.CurrentUser || !(Number(V8.CurrentUser.Level) >= 9999)) {
+  return { Code: 0, Msg: '需要表单设计管理员权限' };
+}
+var current = V8.FormEngine.GetFormData('diy_table', {
+  _Where: [['Name', '=', 'Biz_Customer']],
+  _SelectFields: ['Id', 'Name', 'FormPresentation']
+}, V8.DbTrans);
+if (current.Code !== 1 || !current.Data) return { Code: 0, Msg: '目标表不存在或不可读取' };
+var config = current.Data.FormPresentation;
+if (typeof config === 'string') config = JSON.parse(config || '{}');
+config = config || {};
+if (Array.isArray(config) || typeof config !== 'object' ||
+    (config.Navigation != null && (typeof config.Navigation !== 'object' || Array.isArray(config.Navigation)))) {
+  return { Code: 0, Msg: '现有表单展示配置结构不正确' };
+}
+config.Navigation = Object.assign({}, config.Navigation || {}, { HideCount: true, HideBadge: true });
+return V8.FormEngine.UptFormData('diy_table', {
+  Id: current.Data.Id,
+  FormPresentation: JSON.stringify(config)
+}, V8.DbTrans);
+```
+
+保存后按平台现有方式刷新表结构缓存（AI 可用 `microi_refresh_schema_cache`），再回读配置并重新打开表单。
+接口返回成功不代表旧页面已刷新；实际租户的保存、缓存和页面效果须单独验收。
+
 ## 弹窗高度与稳定布局
 
 表单属性的【弹窗高度】对应 `diy_table.FormOpenHeight`，只影响 Dialog。可填写 `600`（默认px）、

@@ -14,13 +14,18 @@ const render = vm.runInNewContext(`(function(){${code}})()`, { Vue })
 
 function fixture(props = {}) {
   const events = []
-  const context = { date: '', time: '', showTime: false, label: '时间', placeholder: '选择日期', ...props,
+  const context = { date: '', time: '', showTime: false, disabled: false, label: '时间', placeholder: '选择日期', ...props,
     $emit: (...args) => events.push(args) }
   context.clear = component.methods.clear.bind(context)
   return { events, context, tree: render(context, []) }
 }
 
 const children = tree => tree.children.filter(child => typeof child === 'object')
+
+test('只读日期禁用 picker 和清除操作', () => {
+  const { context, events } = fixture({ date: '2026-11-17', disabled: true })
+  context.clear(); assert.equal(events.length, 0)
+})
 
 test('日期和时分由原生 picker 分别选择，保留旧草稿分存格式', () => {
   const { events, tree } = fixture({ date: '2026-11-13', time: '14:47', showTime: true })
