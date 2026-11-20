@@ -32,6 +32,12 @@ export const TASK_STATES = [
 
 export const TASK_PERIODS = PERIOD_OPTIONS
 
+export const TASK_TIMELINESS = [
+  { value: '', label: '全部时效' },
+  { value: 'overdue', label: '超时' },
+  { value: 'onTime', label: '未超时' }
+]
+
 export const TASK_DATE_FIELDS = [
   { value: 'YujiSHSJ', label: '计划服务时间' },
   { value: 'YuyueSJ', label: '预约时间' },
@@ -185,8 +191,13 @@ export async function loadTasks(options = {}) {
   }
   const menuId = await taskMenuId(options.refresh === true)
   if (menuId) payload._SysMenuId = menuId
+  if (options.timeliness) {
+    payload.Timeliness = options.timeliness
+    payload.CountOnly = options.countOnly === true
+  }
+  const endpoint = options.timeliness ? '/apiengine/xjy-after-sales-timeliness' : '/apiengine/platform-module-data'
   const key = `task:list:${taskIdentity()}:${JSON.stringify(payload)}`
-  const cached = await cachedRequest(key, () => post('/apiengine/platform-module-data', {
+  const cached = await cachedRequest(key, () => post(endpoint, {
     ...payload,
     Action: 'GetTableData'
   }, true), {
@@ -274,7 +285,8 @@ export async function loadTaskSummaryCounts(filters = {}) {
     await Promise.all(Array.from({ length: Math.min(3, types.length) }, worker))
     return {
       typeCounts,
-      periodCounts: (result.DataAppend && result.DataAppend.PeriodCounts) || {}
+      // 旧周期聚合不知道时效；交给同一授权列表计算时间选项各自的数量。
+      periodCounts: filters.timeliness ? {} : (result.DataAppend && result.DataAppend.PeriodCounts) || {}
     }
   } catch (error) {
     return { typeCounts: {}, periodCounts: {} }
@@ -317,6 +329,7 @@ export async function loadTaskPeriodCounts(filters = {}) {
         ...filters,
         pageIndex: 1,
         pageSize: 1,
+        countOnly: true,
         period: item.value,
         customRange: item.value === 'custom' ? filters.customRange : null
       })

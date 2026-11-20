@@ -725,6 +725,29 @@ V8.Result = { PropsWhere: [
 
 >* **查询列**：select哪些字段
 
+### 计算条件筛选
+
+PC 普通列表可在模块 `ViewSchema` 顶层配置 `ListQueryOption`，把数据库计算结果作为「更多搜索」的一项单选条件。它使用独立查询接口，适合由现有字段实时推导的分类。
+
+```json
+{
+  "ListQueryOption": {
+    "Label": "处理时效",
+    "Placeholder": "全部时效",
+    "ApiEngineKey": "task-timeliness-query",
+    "ExportApiEngineKey": "task-timeliness-query",
+    "Options": [
+      { "Value": "overdue", "Label": "超时" },
+      { "Value": "onTime", "Label": "未超时" }
+    ]
+  }
+}
+```
+
+合并配置时保留既有 `Views`。浏览器选中选项后向当前租户的接口发送 `ListQueryOption`、`_SysMenuId` 和已有筛选、排序、分页参数。接口按白名单解析选项，在当前登录用户的菜单和数据范围内先筛选再分页，返回 `Code`、`Data` 和 `DataCount`。清除选项后使用模块原查询。
+
+可选的 `ExportApiEngineKey` 指定计算条件生效时的 Excel 导出接口，允许与查询接口共用。标准导出按钮同时发送 `ListQueryDownload: true`、当前选项及全部已生效筛选条件。导出接口须校验该菜单的导出权限，复用列表的条件和行级范围，返回所有命中记录的工作簿。未配置导出接口时，先清除计算条件再使用原模块的导出入口。
+
 >* **多级表头**：`sys_menu.TableHeaders` 填写 JSON 数组；每组 `Label` 为合并表头标题，`Fields` 为当前可见且连续的查询列字段名。例如：
 
 ```json

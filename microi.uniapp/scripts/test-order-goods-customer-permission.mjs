@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { requiresAuthorizedMenuContext } from '../src/platform/menu-resolution.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const appRoot = path.resolve(scriptDir, '..')
@@ -19,7 +20,8 @@ const orderGoodsMatch = businessSource.match(/orderGoods:\s*native\(\{([\s\S]*?)
 assert.ok(orderGoodsMatch, '必须保留订单商品业务模块配置')
 assert.match(orderGoodsMatch[1], /requireAuthorizedMenu:\s*true/,
   '订单商品入口必须要求当前账号拥有真实菜单授权')
-assert.match(runtimeSource, /moduleConfig\.requireAuthorizedMenu === true && !menuId/,
+assert.equal(requiresAuthorizedMenuContext({ requireAuthorizedMenu: true }), true)
+assert.match(runtimeSource, /!delegatedTableChildModuleQuery && requiresAuthorizedMenuContext\(moduleConfig\) && !menuId/,
   '通用列表运行时必须在缺少授权菜单时失败关闭')
 
 assert.match(sqlJoin, /INNER JOIN Diy_Dingdan C ON A\.DingdanID=C\.Id/,
@@ -29,7 +31,9 @@ assert.match(sqlJoin, /INNER JOIN Diy_Kehu E ON C\.KehuID=E\.Id/,
 assert.match(sqlWhere, /C\.KehuZHID='\$CurrentUser\.Id\$'/,
   '客户账号必须能按订单上的精确绑定用户 Id 查看商品')
 assert.match(sqlWhere, /E\.KehuZHID='\$CurrentUser\.Id\$'/,
-  '客户账号只能按客户主档绑定的精确用户 Id 查看订单商品')
+  '客户主账号必须能按客户档案绑定的精确用户 Id 查看订单商品')
+assert.match(sqlWhere, /LinkedAccount\.Id = '\$CurrentUser\.Id\$'[\s\S]*?FIND_IN_SET\(\s*LinkedAccount\.Account,[\s\S]*?COALESCE\(E\.KehuGLZH, ''\)/,
+  '客户关联账号必须按当前登录身份和订单对应客户档案中的完整账号匹配')
 assert.doesNotMatch(sqlWhere, /KehuGLZH\s+LIKE/,
   '客户账号权限不得使用账号文本模糊匹配')
 

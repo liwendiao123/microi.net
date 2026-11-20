@@ -24,7 +24,7 @@ import { getToken, getUser, V8 } from '@/utils/request.js'
 import { themeMixin } from '@/utils/theme.js'
 import { hasFeature } from '@/platform/profile/index.js'
 import MciSymbol from '@/components/mci-symbol/mci-symbol.vue'
-import { createServiceNotificationClient } from '@/platform/service-notifications.mjs'
+import { createServiceAccountFollowClient } from '@/platform/service-account-follow-client.mjs'
 import { createServiceNotificationPrompt } from '@/platform/service-notification-prompt.mjs'
 import { getMiniProgramUpdateState, subscribeMiniProgramUpdate } from '@/platform/mini-program-update.js'
 
@@ -38,10 +38,10 @@ export default {
   watch: { active() { this.scheduleCheck() }, preview() { this.cancel(); this.scheduleCheck() } },
   mounted() {
     // #ifdef MP-WEIXIN
-    if (!hasFeature('serviceNotifications') || !appConfig.serviceNotificationApiEngineKey) return
-    this._client = createServiceNotificationClient({ apiEngineKey: appConfig.serviceNotificationApiEngineKey,
-      apiBase: appConfig.apiBase, osClient: appConfig.osClient, getIdentity: this.identity,
-      request: (url, data) => V8.request({ url, data, method: 'POST', checkCode: false, silentError: true, timeout: 10000 }) })
+    if (!hasFeature('serviceNotifications') || !appConfig.serviceAccountFollowApiEngineKey) return
+    this._client = createServiceAccountFollowClient({ apiEngineKey: appConfig.serviceAccountFollowApiEngineKey,
+      apiBase: appConfig.apiBase, osClient: appConfig.osClient, getIdentity: this.identity, getToken,
+      getDid: () => V8.getDid(), login: options => wx.login(options), request: options => uni.request(options) })
     this._promptController = createServiceNotificationPrompt({ getIdentity: this.identity, status: () => this._client.status(),
       getPreview: () => this.preview === true,
       readStorage: key => uni.getStorageSync(key), writeStorage: (key, value) => uni.setStorageSync(key, value),
@@ -51,7 +51,7 @@ export default {
     this._modalInterceptor = { invoke: () => { this._modalCount++; this.cancel() },
       complete: () => { this._modalCount = Math.max(0, this._modalCount - 1); this.scheduleCheck() } }
     if (typeof uni.addInterceptor === 'function') uni.addInterceptor('showModal', this._modalInterceptor)
-    this._authChanged = () => { this.cancel(); this.scheduleCheck() }
+    this._authChanged = () => { this._recheckAfterOpen = ''; this.cancel(); this.scheduleCheck() }
     uni.$on('mci:auth-changed', this._authChanged)
     this._unsubscribeUpdate = subscribeMiniProgramUpdate(() => this.scheduleCheck())
     this.scheduleCheck()
@@ -66,6 +66,7 @@ export default {
   methods: {
     identity() {
       const user = getUser()
+      // 沿用原免提醒的设备、账号及服务号隔离，升级前关闭过的用户不会提前重弹。
       return getToken() && user?.Id ? JSON.stringify([appConfig.apiBase, appConfig.osClient, user.Id, appConfig.serviceNotificationApiEngineKey]) : ''
     },
     blocked() {
@@ -79,19 +80,25 @@ export default {
       if (!this._promptController) return
       if (this.blocked()) { this.cancel(); return }
       // 首页首屏就绪后留出短暂阅读时间，切 Tab 不立即抢焦点；一分钟内最多检查一次。
-      this._checkTimer = setTimeout(() => this._promptController.check(), 1200)
+      this._checkTimer = setTimeout(() => {
+        // 从服务号回到首页时可提前核验一次，7 天免提醒仍控制弹窗。
+        const refresh = Boolean(this._recheckAfterOpen && this.identity() === this._recheckAfterOpen)
+        this._recheckAfterOpen = ''
+        return this._promptController.check({ refresh })
+      }, 1200)
     },
     dismiss() { this._promptController?.dismiss() },
     openServiceAccount() {
       const account = this.prompt, identity = this.identity()
       if (!account || this.blocked() || !identity || identity !== this._promptIdentity) return
       this.dismiss()
-      // 首页仅对已绑定且明确未关注者显示。直接沿用设置页的原生 API，并在点击栈内同步调用，保留用户手势。
+      // 在点击栈内同步调用微信原生 API，保留用户手势。
       // 微信自行显示“即将打开公众号”的确认；不跳中间页，不自动授权，也不把打开成功当成已关注。
       // #ifdef MP-WEIXIN
       const attempt = this._followAttempt = {}
       const showFailure = (error) => {
         if (attempt !== this._followAttempt || this.blocked() || identity !== this.identity()) return
+        this._recheckAfterOpen = ''
         const message = String(error?.errMsg || error?.message || '')
         if (/cancel|deny|denied|取消|拒绝/i.test(message)) return
         uni.showModal({ title: '暂时无法打开服务号',
@@ -104,6 +111,7 @@ export default {
         return
       }
       try {
+        this._recheckAfterOpen = identity
         wx.openOfficialAccountProfile({ username: account.Username, fail: showFailure,
           complete: () => { if (this._followAttempt === attempt) this._followAttempt = null } })
       } catch (error) { showFailure(error); this._followAttempt = null }

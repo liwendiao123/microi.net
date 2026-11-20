@@ -402,9 +402,23 @@
                         </el-button>
                     </div> -->
 
-                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && _HasSearchFields && IsPermission('NoSearch')">
+                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && (_HasSearchFields || ListQueryOption) && IsPermission('NoSearch')">
                         <!-- 更多搜索 弹出层  【内部】搜索-->
-                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in" v-if="_HasSearchFieldsIn">
+                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in" v-if="_HasSearchFieldsIn || ListQueryOption">
+                            <div v-if="ListQueryOption" style="display: flex; align-items: center; gap: 10px; margin: 6px 0;">
+                                <el-tag type="info"><el-icon><Search /></el-icon> {{ ListQueryOption.Label }}</el-tag>
+                                <el-select
+                                    v-model="ListQueryOptionValue"
+                                    :aria-label="ListQueryOption.Label"
+                                    :placeholder="ListQueryOption.Placeholder"
+                                    style="width: 210px"
+                                    clearable
+                                    @change="GetDiyTableRow({ _PageIndex: 1 })"
+                                >
+                                    <el-option v-for="option in ListQueryOption.Options" :key="option.Value"
+                                        :label="option.Label" :value="option.Value" />
+                                </el-select>
+                            </div>
                             <DiySearch
                                 v-if="SearchFieldIds.length > 0 && DiyFieldList.length > 0"
                                 :ref="'refDiySearch2'"
@@ -419,7 +433,7 @@
                                 @CallbackSetDiyTableMaxHeight="SetDiyTableMaxHeight"
                             ></DiySearch>
                             <template #reference
-                                ><el-button :icon="ArrowDown">
+                                ><el-button :icon="ArrowDown" :type="ActiveListQueryOption ? 'primary' : 'default'">
                                     {{ $t("Msg.MoreSearch") }}
                                 </el-button></template
                             >
@@ -2166,6 +2180,7 @@ import DiyIndexManager from "@/views/form-engine/diy-components/DiyIndexManager.
 import DiyTableSpecialCell from "@/views/form-engine/diy-components/DiyTableSpecialCell.vue";
 import GroupedTableColumns from "@/views/form-engine/diy-components/GroupedTableColumns.vue";
 import { isModuleBannerHidden } from "@/views/form-engine/utils/module-banner-visibility.js";
+import { readListQueryOption } from "./utils/table-presentation-query.js";
 import DiySearch from "@/views/form-engine/diy-search.vue";
 import DiyModleSearch from "@/views/form-engine/diy-mobile-search.vue";
 import MciRenderSourceBadge from "@/components/MciRenderSourceBadge/index.vue";
@@ -2342,6 +2357,15 @@ export default {
         window.addEventListener("microi:lang-change", self._handleLangChange);
     },
     computed: {
+        ListQueryOption() {
+            if (this.IsTrashMode || this._IsTableChild || this.diyStore.IsPhoneView ||
+                this.CurrentDiyTableModel?.IsTree || this.CurrentDiyTableModel?.ReportId) return null;
+            return readListQueryOption(this.SysMenuModel?.ViewSchema);
+        },
+        ActiveListQueryOption() {
+            return this.ListQueryOption?.Options.some((item) => item.Value === this.ListQueryOptionValue)
+                ? this.ListQueryOption : null;
+        },
         TablePageSizes() {
             return this.GetConfiguredPageSizes();
         },

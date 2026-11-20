@@ -18,16 +18,28 @@ export function isServiceNotificationAuthorizeUrl(value, apiBase, osClient) {
 
 export function describeServiceNotificationState(status) {
   if (status?.BindingStatus === 'conflict') return { title: '已有服务号绑定需要核对', note: '为保护原绑定，请联系管理员核对后再开启。', action: 'blocked' }
-  if (status?.BindingStatus === 'authorization_required') return { title: '还差一次服务号授权', note: '暂未匹配到当前账号的通知身份，完成一次授权即可建立绑定。', action: 'authorize' }
+  if (status?.BindingStatus === 'authorization_required') {
+    const verified = status.FollowStatusVerified === true
+    if (verified && status.FollowStatus === 'followed') {
+      return { title: '已关注服务号', note: '如需接收当前业务账号的服务提醒，可授权绑定通知。', action: 'authorize' }
+    }
+    if (verified && status.FollowStatus === 'not_followed') {
+      return { title: '待开启服务号通知', note: '当前微信尚未关注服务号，业务账号也待授权绑定。',
+        action: 'authorize', followLabel: '关注通知服务号' }
+    }
+    return { title: '待绑定服务号通知', note: '业务账号尚未关联通知身份，当前微信的关注状态暂未核验。',
+      action: 'authorize', followLabel: '打开通知服务号' }
+  }
   if (status?.BindingStatus !== 'bound') return { title: '绑定状态暂不可用', note: '请重新核验后再开启。', action: 'retry' }
-  if (status.FollowStatus === 'not_followed') return { title: '请关注通知服务号', note: '账号已绑定，关注服务号后返回此页核验。', action: 'follow' }
+  if (status.FollowStatus === 'not_followed') return { title: '请关注通知服务号', note: '账号已绑定，关注服务号后返回此页核验。',
+    action: 'follow', followLabel: '关注通知服务号' }
   if (status.FollowStatus !== 'followed') return { title: '关注状态待核验', note: '账号已绑定，暂时无法确认关注状态，请稍后重新核验。', action: 'retry' }
   return { title: '通知绑定已就绪', note: status.NotificationEnabled
     ? '将按账号已有权限接收服务提醒，实际送达以通知结果为准。'
     : '绑定和关注均已确认；当前业务通知暂未启用，请等待管理员开启。', action: 'ready' }
 }
 
-export function createServiceNotificationClient({ request, getIdentity, apiEngineKey, apiBase, osClient }) {
+export function createServiceNotificationClient({ request, getIdentity, apiEngineKey, apiBase, osClient, verifyFollow }) {
   let generation = 0, authorizing = null
   const check = (identity, revision) => {
     if (!identity || getIdentity() !== identity || generation !== revision) throw new Error('账号或页面已变化，请重新进入后操作。')
@@ -41,7 +53,19 @@ export function createServiceNotificationClient({ request, getIdentity, apiEngin
     return result.Data || {}
   }
   return {
-    status() { return call('Status', getIdentity(), generation) },
+    async status() {
+      const identity = getIdentity(), revision = generation
+      const binding = await call('Status', identity, revision)
+      if (binding.BindingStatus !== 'authorization_required' || typeof verifyFollow !== 'function'
+          || !/^gh_[a-zA-Z0-9]{6,40}$/.test(binding.Username || '')) return binding
+      // 首页的微信关注核验只补充关注事实，账号绑定和通知就绪仍以原接口为准。
+      let follow
+      try { follow = await verifyFollow() } catch { /* 微信核验暂不可用，保留业务账号的绑定状态。 */ }
+      check(identity, revision)
+      if (follow?.Username !== binding.Username || follow?.FollowStatusVerified !== true
+          || !['followed', 'not_followed'].includes(follow.FollowStatus)) return binding
+      return { ...binding, FollowStatus: follow.FollowStatus, FollowStatusVerified: true }
+    },
     authorize() {
       if (authorizing) return authorizing
       const identity = getIdentity(), revision = generation

@@ -902,6 +902,13 @@ export default {
             if (self.PropsSelectApi) {
                 url = self.DiyCommon.RepalceUrlKey(self.PropsSelectApi);
             }
+            // 计算型分类仅在选中时切换到配置的同源接口，原有搜索和当前模块权限上下文继续传递。
+            if (self.ActiveListQueryOption) {
+                url = "/apiengine/" + self.ActiveListQueryOption.ApiEngineKey;
+                param._SysMenuId = self.SysMenuId;
+                param.ListQueryOption = self.ListQueryOptionValue;
+                paramType = "json";
+            }
             //2024-04-24：如果是报表引擎，通过数据源引擎获取数据
             if (self.CurrentDiyTableModel.ReportId && self.CurrentDiyTableModel.DataSourceId) {
                 url = "/apiengine/platform-data-source-run";

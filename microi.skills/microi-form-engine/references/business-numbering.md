@@ -38,11 +38,55 @@
 ```
 
 这只是字段片段，省略的主键由平台创建。不能把示例直接应用到未授权生产库；分组流水
-须按实际范围调整唯一约束。时间前缀、分组和重置须核对当前原生规则，不编造占位符或承诺
-未实现的年度清零。预估值不占号，保存结果为准；并发分配不承诺连续无缺口。
+须按实际范围调整唯一约束。预估值不占号，保存结果为准；并发分配不承诺连续无缺口。
 
 禁止用前端 max+1、行号、当前页索引、随机 Guid/ULID 或截短 Id 代替所需流水；
 截短随机串不能证明唯一。重要编号不得仅在前端生成或只加只读样式。
+
+## 原生自动编号配置
+
+在表单设计器双击 `AutoNumber` 控件设置下表五项。保存位置为 `diy_field.Config`。
+
+| 配置键 | 值与行为 |
+|---|---|
+| `AutoNumberFixed` | 字符串，空串表示无前缀。服务端用本机时间替换首尾 `$` 之间的一段日期模板，支持 `yyyy`、`MM`、`dd`、`HH`、`mm`、`ss`、`fff` 和字面分隔符，例如 `ORD-$yyyyMMdd$-`。月份用 `MM`，分钟用 `mm`。 |
+| `AutoNumberLength` | 流水最少位数，设计器可选整数 `1–20`。4 位时 `7` 变成 `0007`，`10000` 保留为 `10000`。建议显式配置位数。 |
+| `AutoNumberFields` | 同表字段的数组。设计器保存真实字段 Id，服务端也接受字段名。空数组表示不按关联列分组。多个字段以 `AND` 同时匹配各自的实际保存值，`null` 按 `IS NULL` 匹配。 |
+| `AutoNumber.DataRule` | `""` 计入所有匹配数据。`"NoDeleted"` 排除 `IsDeleted=1`，仍计入 `IsDeleted` 为空的记录。 |
+| `AutoNumber.CreateRule` | `""` 从匹配记录数 + 1 起算，避开已占用的编号。`"MaxValueAdd1"` 取匹配记录中最大数字流水 + 1。两种规则都会避让未完成事务的预留。 |
+
+后端按展开后的前缀和关联列筛选匹配记录。例中的日期前缀每天变化，在该日、该组合
+没有匹配记录或在途预留时，流水从 1 开始。后端为兼容历史数据仍计入符合其它条件的
+纯数字旧编号。纯数字日期前缀或混有旧编号的表应先验证跨日、跨月或跨年行为，
+需要按期间区分的前缀可保留 `ORD-` 或 `-` 等非数字字符。
+
+假设同表已有 `WarehouseId`、`DocumentType`，以下 Manifest 字段在
+2026 年 11 月 20 日可生成 `ORD-20261120-0001`。两个关联值只参与分组，
+编号正文由日期前缀和流水组成。不同仓库或单据类型可能得到相同的完整编号，
+此时按实际业务范围使用组合唯一约束。若业务要求整表单号唯一，则用整表流水，
+或另行设计在完整编号中体现分组。
+
+```json
+{
+  "name": "OrderNo",
+  "label": "单据编号",
+  "type": "varchar(50)",
+  "component": "AutoNumber",
+  "config": {
+    "AutoNumberFixed": "ORD-$yyyyMMdd$-",
+    "AutoNumberLength": 4,
+    "AutoNumberFields": ["WarehouseId", "DocumentType"],
+    "AutoNumber": { "DataRule": "NoDeleted", "CreateRule": "MaxValueAdd1" }
+  }
+}
+```
+
+`configSource` 的 AutoNumber 快捷参数 `prefix` / `length` 只生成前缀和位数。
+使用分组或规则时，在 Manifest 传上述 `config`，或把完整对象传给
+`microi_build_field_config` 的 `options.config`，同时指定 `sourceType:"AutoNumber"`。
+修改已有字段先用 `microi_get_field_list` 回读并合并原 Config，保存后再回读验证。
+有前缀或补零需求时使用容量足够的 `varchar`，为超过最少位数的流水留空间。
+验收覆盖同组递增、改变任意一个关联值切换分组、日期边界、软删规则及并发保存。
 
 ## 展示与可点击追溯
 

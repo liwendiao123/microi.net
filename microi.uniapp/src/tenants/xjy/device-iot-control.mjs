@@ -65,8 +65,10 @@ export function newDeviceCommandId() {
 }
 
 export function createDeviceControlSession({ parentId, menuId, call, canOperate, changed = () => {},
-  refreshSnapshot = () => {}, newId = newDeviceCommandId, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 12 }) {
+  refreshSnapshot = () => {}, onSuccess = () => {}, onIssue = () => {}, newId = newDeviceCommandId,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 12 }) {
   const state = { descriptor: null, command: null, busy: false, loading: false, error: '', message: '', uncertainId: '', active: true }
+  let submittedCommandId = ''
   const update = patch => { if (state.active) { Object.assign(state, patch); changed({ ...state }) } }
   const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
   const request = async params => {
@@ -76,8 +78,17 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
   }
   function showCommand(command) {
     update({ command, message: command.Message || '正在等待设备确认。', uncertainId: command.Terminal ? '' : command.CommandId })
+    notifyResult(command)
     // 只有设备回执或后续耗材复核才刷新快照；提交成功不能冒充设备执行成功。
     if (state.active && (command.Success === true || command.ReceiptConfirmed === true)) refreshSnapshot()
+  }
+  function notifyResult(command) {
+    // 只提示本会话发起的指令终态，避免初次加载或反复查询时重播历史回执。
+    if (!state.active || !submittedCommandId || !command?.Terminal || !sameId(command.CommandId, submittedCommandId)) return
+    submittedCommandId = ''
+    const message = typeof command.Message === 'string' ? command.Message.trim() : ''
+    if (command.Success === true) onSuccess(message || '操作成功')
+    if (command.Success === false) onIssue({ title: '操作失败', message: message || '设备未能完成本次操作。' })
   }
   async function inspect() {
     update({ loading: true, error: '' })
@@ -90,6 +101,7 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
         if (current) update({ command: current, uncertainId: current.Terminal ? '' : current.CommandId,
           message: current.Message || '' })
       }
+      notifyResult(current)
       return descriptor
     } catch (error) {
       update({ descriptor: null, error: error.message || '控制状态读取失败' })
@@ -118,9 +130,14 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
     if (!state.active || state.busy || state.loading || state.uncertainId) return
     update({ busy: true, error: '', message: '' })
     let id = ''
+    let pendingMessage = ''
     try {
       const descriptor = await inspect()
-      if (!state.active || !descriptor) return
+      if (!state.active) return
+      if (!descriptor) {
+        onIssue({ title: '操作失败', message: state.error })
+        return
+      }
       if (!canOperate(operation) || !descriptor.Capabilities?.Operations?.includes(operation)) throw new Error('当前设备或账号未获此操作授权')
       if (!descriptor.Ready) throw new Error(descriptor.Message || '设备当前不可控制')
       let reset = null
@@ -134,6 +151,7 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
       // 确认期间字段权限可能变化，提交前再检查；权威授权、能力和在线状态仍由后端逐请求重算。
       if (!canOperate(operation)) throw new Error('操作权限已变化，请刷新后重试')
       id = newId()
+      submittedCommandId = id
       update({ uncertainId: id, command: null, message: '正在保存控制指令…' })
       const prepared = await request({ Action: 'Prepare', Operation: operation, CommandId: id,
         ...(reset ? { FilterLevel: reset.Level, ResetBasis: reset.Basis } : {}) })
@@ -142,6 +160,7 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
       showCommand(prepared)
       if (prepared.Terminal) return
       // 准备事务提交后才发独立 Dispatch。任何超时/未知结果均只查原编号，绝不自动重发。
+      let dispatchError = ''
       try {
         const dispatched = await request({ Action: 'Dispatch', CommandId: id })
         if (!state.active) return
@@ -149,7 +168,10 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
           showCommand(dispatched)
           if (dispatched.Terminal) return
         }
-      } catch { /* 下发响应丢失不代表设备未执行，继续查询同一编号。 */ }
+      } catch (error) {
+        // 保留下发错误供最后提示，设备是否执行仍由原编号回执确认。
+        dispatchError = error?.message || ''
+      }
       for (let index = 0; index < attempts && state.active; index++) {
         try {
           const data = await request({ Action: 'Status', CommandId: id })
@@ -161,15 +183,22 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
         } catch { /* 有界状态查询允许暂时网络失败，但不能再次 Dispatch。 */ }
         if (index < attempts - 1 && state.active) await wait(1000)
       }
-      update({ message: '暂未收到设备确认，请查询原指令状态，勿重复下发。' })
+      pendingMessage = [dispatchError, '暂未收到设备确认，请查询原指令状态，勿重复下发。'].filter(Boolean).join('\n')
     } catch (error) {
-      update({ error: `${error.message || '控制请求失败'}${id ? '；请保留原指令编号查询，勿重复下发。' : ''}` })
+      const message = `${error?.message || '控制请求失败'}${id ? '；请保留原指令编号查询，勿重复下发。' : ''}`
+      update({ error: message })
+      if (state.active) onIssue({ title: '操作失败', message })
     } finally {
       // 后台刷新能力不能擦掉本次失败/结果未知的原因；保留原编号供人工查询。
       if (state.active && id) {
         const operationError = state.error
         await inspect()
         if (operationError) update({ error: operationError })
+        // 最后一次检查也没有终态时再提示待确认，避免和刚到的成功或失败回执同时弹出。
+        if (state.active && pendingMessage && sameId(submittedCommandId, id)) {
+          update({ message: pendingMessage })
+          onIssue({ title: '结果待确认', message: pendingMessage })
+        }
       }
       update({ busy: false })
     }

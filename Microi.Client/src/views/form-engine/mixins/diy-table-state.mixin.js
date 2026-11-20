@@ -657,6 +657,7 @@ export default {
             _OrderByType: "",
             _OrderBys: {},
             SearchFieldIds: [], // SearchFieldIds
+            ListQueryOptionValue: "",
             SortFieldIds: [],
             NotShowFields: [],
             FixedFields: [],

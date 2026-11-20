@@ -4,7 +4,7 @@ import {
     getWorkflowDesignPath
 } from "@/utils/workflow-menu-binding.js";
 import { getVisiblePageTabs } from "./page-tab-runtime.js";
-import { appendWhereList, buildSearchWhere, hasSearchFilterValue, whereListHasField } from "../utils/diy-table-where.js";
+import { appendWhereList, buildSearchWhere, hasSearchFilterValue, normalizeMixedWhereList, whereListHasField } from "../utils/diy-table-where.js";
 
 export default {
     methods: {
@@ -72,6 +72,7 @@ export default {
         },
         InitSearch() {
             var self = this;
+            self.ListQueryOptionValue = "";
             let search_where = window.location.pathname + window.location.search + window.location.hash + "search_where";
 
             sessionStorage.removeItem(search_where); //移除搜索session 李赛赛 2025-06-25
@@ -348,6 +349,13 @@ export default {
         // 导出数据
         async ExportDiyTableRow(btn) {
             var self = this;
+            if (self.BtnExportLoading) return;
+            const activeOption = self.ActiveListQueryOption;
+            const optionExportKey = btn ? null : activeOption?.ExportApiEngineKey;
+            if (activeOption && !optionExportKey) {
+                self.DiyCommon.Tips(`请先清除${self.ActiveListQueryOption.Label}筛选再导出`, false);
+                return;
+            }
             var url = self.DiyCommon.GetApiBase() + "/api/FormEngine/ExportDiyTableRow";
             var paramType = "json";
             if (!self.DiyCommon.IsNull(self.SysMenuModel.ExportApi)) {
@@ -357,6 +365,11 @@ export default {
 
             if (!self.DiyCommon.IsNull(btn) && !self.DiyCommon.IsNull(btn.Url)) {
                 url = btn.Url;
+            }
+            if (optionExportKey) {
+                // 计算条件由受信接口执行，不能误走忽略此条件的普通导出路径。
+                url = self.DiyCommon.GetApiBase().replace(/\/+$/, "") + "/apiengine/" + optionExportKey;
+                paramType = "json";
             }
             var param = {
                 TableId: self.TableId,
@@ -443,6 +456,12 @@ export default {
             var exactSearchWhere = buildSearchWhere(self.SearchEqual, self.SearchCheckbox);
             if (exactSearchWhere.length > 0) {
                 param._Where = appendWhereList(param._Where, exactSearchWhere);
+            }
+            if (optionExportKey) {
+                param._SysMenuId = self.SysMenuId;
+                param.ListQueryOption = self.ListQueryOptionValue;
+                param.ListQueryDownload = true;
+                if (Array.isArray(param._Where)) param._Where = normalizeMixedWhereList(param._Where);
             }
 
             self.BtnExportLoading = true;
