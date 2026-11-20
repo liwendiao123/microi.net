@@ -9,16 +9,18 @@ const descriptor = () => ({ Ready: true, Capabilities: { Operations: DEVICE_CONT
 const commandId = '12345678-1234-4123-8123-123456789abc'
 const command = patch => ({ CommandId: commandId, Terminal: false, Success: null, Message: '等待设备确认', ...patch })
 function fixture(handler = () => null, options = {}) {
-  const calls = [], refreshed = []
+  const calls = [], refreshed = [], successMessages = [], notices = []
   const session = createDeviceControlSession({ parentId: 'parent-id', menuId: 'menu-id', newId: () => commandId,
     canOperate: () => true, wait: async () => {}, attempts: 2,
     refreshSnapshot: () => refreshed.push(true),
+    onSuccess: message => successMessages.push(message),
+    onIssue: notice => notices.push(notice),
     call: async (key, params) => {
       calls.push(params)
       const result = await handler(params)
       return result || { Code: 1, Data: params.Action === 'Inspect' ? descriptor() : params.Action === 'Status' ? { Command: command({ Terminal: true, Success: true }) } : command() }
     }, ...options })
-  return { session, calls, refreshed }
+  return { session, calls, refreshed, successMessages, notices }
 }
 const confirm = async () => true
 
@@ -71,7 +73,9 @@ test('每周定时入口由后台字段决定，不被即时控制能力列表�
 })
 
 test('确认后先准备再下发，只展示同一编号的设备确认；双击只提交一次', async () => {
-  const { session, calls, refreshed } = fixture()
+  const message = '设备开机成功（设备已确认）。'
+  const { session, calls, refreshed, successMessages } = fixture(({ Action }) => Action === 'Status'
+    ? { Code: 1, Data: { Command: command({ Terminal: true, Success: true, Message: message }) } } : null)
   await Promise.all([session.execute('power-on', { confirm }), session.execute('power-on', { confirm })])
   assert.deepEqual(calls.map(item => item.Action), ['Inspect', 'Prepare', 'Dispatch', 'Status', 'Inspect'])
   assert.ok(calls.every(item => item.ParentId === 'parent-id' && item._SysMenuId === 'menu-id'))
@@ -79,12 +83,38 @@ test('确认后先准备再下发，只展示同一编号的设备确认；双�
   assert.equal(session.state.command.Success, true)
   assert.equal(session.state.busy, false)
   assert.equal(refreshed.length, 1)
+  assert.deepEqual(successMessages, [message])
+  await session.status()
+  assert.deepEqual(successMessages, [message])
+})
+
+test('超时后查询原指令才提示成功，空文案兜底且历史回执不弹提示', async () => {
+  let completed = false
+  const receipt = command({ Terminal: true, Success: true, Message: ' ' })
+  const previous = { ...receipt, CommandId: 'previous-command' }
+  const { session, successMessages } = fixture(({ Action, CommandId }) => {
+    if (Action === 'Inspect') return { Code: 1, Data: { ...descriptor(), LatestCommand: previous } }
+    if (Action === 'Status') {
+      const result = CommandId === previous.CommandId ? previous : completed ? receipt : command()
+      return { Code: 1, Data: { Command: result } }
+    }
+    return null
+  })
+  await session.inspect()
+  await session.status()
+  assert.deepEqual(successMessages, [])
+  await session.execute('power-on', { confirm })
+  assert.deepEqual(successMessages, [])
+  completed = true
+  await session.status()
+  assert.deepEqual(successMessages, ['操作成功'])
 })
 
 test('取消、离线、能力不支持或确认期间撤权均不会 Prepare/Dispatch', async () => {
   const cancelled = fixture()
   await cancelled.session.execute('power-on', { confirm: async () => false })
   assert.deepEqual(cancelled.calls.map(item => item.Action), ['Inspect'])
+  assert.deepEqual(cancelled.notices, [])
   for (const value of [{ ...descriptor(), Ready: false, Message: '设备离线' }, { ...descriptor(), Capabilities: { Operations: [] } }]) {
     const { session, calls } = fixture(() => ({ Code: 1, Data: value }))
     await session.execute('power-on', { confirm })
@@ -97,21 +127,45 @@ test('取消、离线、能力不支持或确认期间撤权均不会 Prepare/Di
   assert.equal(revoked.calls.some(item => item.Action === 'Prepare'), false)
 })
 
+test('设备拒绝时提示接口原因，重复查询同一失败回执不再弹窗', async () => {
+  const message = '设备关机失败，设备返回处理失败。'
+  const { session, notices, successMessages, refreshed } = fixture(({ Action }) => Action === 'Status'
+    ? { Code: 1, Data: { Command: command({ Terminal: true, Success: false, Message: message }) } } : null)
+  await session.execute('power-off', { confirm })
+  await session.status()
+  assert.deepEqual(notices, [{ title: '操作失败', message }])
+  assert.deepEqual(successMessages, [])
+  assert.deepEqual(refreshed, [])
+})
+
+test('操作期间能力读取失败或准备被拒绝，主动展示接口返回原因', async () => {
+  const message = '当前角色无权操作该设备。'
+  for (const rejectedAction of ['Inspect', 'Prepare']) {
+    const { session, calls, notices } = fixture(({ Action }) => Action === rejectedAction ? { Code: 0, Msg: message } : null)
+    await session.execute('power-on', { confirm })
+    assert.equal(calls.some(item => item.Action === 'Dispatch'), false)
+    assert.equal(notices.length, 1)
+    assert.equal(notices[0].title, '操作失败')
+    assert.ok(notices[0].message.startsWith(message))
+  }
+})
+
 test('滤芯需手动选级别并确认，只传后端给的 Basis；回执待复核不显示成功', async () => {
-  const { session, calls, refreshed } = fixture(params => params.Action === 'Status'
+  const { session, calls, refreshed, successMessages } = fixture(params => params.Action === 'Status'
     ? { Code: 1, Data: { Command: command({ Terminal: true, ReceiptConfirmed: true, Success: null, Verification: { Verified: false } }) } } : null)
   await session.execute('filter-reset', { selectFilter: async rows => rows[0], confirm: async row => row.Level === 2 })
   const prepared = calls.find(item => item.Action === 'Prepare')
   assert.deepEqual(prepared, { ParentId: 'parent-id', _SysMenuId: 'menu-id', Action: 'Prepare', Operation: 'filter-reset', CommandId: commandId, FilterLevel: 2, ResetBasis: 'server-basis' })
   assert.equal(session.state.command.Success, null)
   assert.equal(refreshed.length, 1)
+  assert.deepEqual(successMessages, [])
   const cancelled = fixture()
   await cancelled.session.execute('filter-reset', { selectFilter: async () => null, confirm })
   assert.equal(cancelled.calls.some(item => item.Action === 'Prepare'), false)
 })
 
 test('下发超时只查询原编号，未知状态阻止新指令；手动查询不补发', async () => {
-  const { session, calls } = fixture(params => {
+  const { session, calls, notices } = fixture(params => {
     if (params.Action === 'Dispatch') throw new Error('连接超时')
     if (params.Action === 'Status') return { Code: 1, Data: { Command: command() } }
     return null
@@ -126,6 +180,9 @@ test('下发超时只查询原编号，未知状态阻止新指令；手动查�
   assert.equal(calls.filter(item => item.Action === 'Prepare').length, 1)
   assert.ok(calls.filter(item => item.Action === 'Status').every(item => item.CommandId === commandId))
   assert.match(session.state.message, /等待设备确认/)
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].title, '结果待确认')
+  assert.match(notices[0].message, /连接超时[\s\S]+勿重复下发/)
 })
 
 test('准备响应丢失或编号不匹配，不继续下发也不换号重试', async () => {
