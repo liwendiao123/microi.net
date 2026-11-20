@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServiceNotificationClient } from '../src/platform/service-notifications.mjs'
+import { createServiceAccountFollowClient } from '../src/platform/service-account-follow-client.mjs'
 import { canPromptServiceAccountFollow, createServiceNotificationPrompt,
   FOLLOW_PROMPT_COOLDOWN_MS, FOLLOW_STATUS_INTERVAL_MS } from '../src/platform/service-notification-prompt.mjs'
 
-const unfollowed = { BindingStatus: 'bound', FollowStatus: 'not_followed', NotificationEnabled: true,
+const unfollowed = { FollowStatusVerified: true, FollowStatus: 'not_followed', NotificationEnabled: true,
   Username: 'gh_account123', AccountName: '通知服务号' }
 function fixture(options = {}) {
   let identity = options.identity ?? 'api|tenant|user|binding', clock = 1000000, blocked = false
@@ -25,17 +25,18 @@ function fixture(options = {}) {
     value(next) { value = next } }
 }
 
-test('仅绑定且明确未关注的启用通知账号可提示', () => {
+test('只提示微信已核验的未关注状态，首页不要求业务账号已绑定', () => {
   assert.equal(canPromptServiceAccountFollow(unfollowed), true)
-  for (const value of [null, {}, { ...unfollowed, BindingStatus: 'authorization_required' },
-    { ...unfollowed, BindingStatus: 'conflict' }, { ...unfollowed, FollowStatus: 'followed' },
+  assert.equal(canPromptServiceAccountFollow({ ...unfollowed, BindingStatus: 'authorization_required' }), true)
+  for (const value of [null, {}, { ...unfollowed, FollowStatusVerified: undefined },
+    { ...unfollowed, FollowStatusVerified: false }, { ...unfollowed, FollowStatus: 'followed' },
     { ...unfollowed, FollowStatus: 'unknown' }, { ...unfollowed, NotificationEnabled: false },
     { ...unfollowed, Username: '' }]) assert.equal(canPromptServiceAccountFollow(value), false)
 })
-test('已关注、未知、未绑定不弹；不能用 Ready=false 推导未关注', async () => {
+test('已关注、未知或未核验不弹；不能用 Ready=false 推导未关注', async () => {
   for (const value of [{ ...unfollowed, FollowStatus: 'followed', Ready: true },
     { ...unfollowed, FollowStatus: 'unknown', Ready: false },
-    { ...unfollowed, BindingStatus: 'authorization_required', Ready: false }]) {
+    { ...unfollowed, FollowStatusVerified: false, Ready: false }]) {
     const f = fixture({ value }); assert.equal(await f.controller.check(), false); assert.equal(f.shown, null)
   }
 })
@@ -107,26 +108,29 @@ test('未登录和其它弹窗占用时不查询，响应期间被占用也不�
 
 const componentUrl = new URL('../src/components/mci-service-notification-prompt/mci-service-notification-prompt.vue', import.meta.url)
 const source = fs.readFileSync(componentUrl, 'utf8')
-function componentFixture({ enabled = true, state = unfollowed, unsupported = false, openError = null, preview = false } = {}) {
+function componentFixture({ enabled = true, state = unfollowed, unsupported = false, openError = null, preview = false,
+  respond, loginWith = options => options.success({ code: 'fresh-login-code' }) } = {}) {
   let identity = 'me', nextTimer = 0, update = { status: 'current' }
   const timers = new Map(), events = new Map(), interceptors = new Map(), storage = new Map(), requests = [], navigations = []
   const officialAccountCalls = [], modals = []
-  const wx = unsupported ? undefined : { openOfficialAccountProfile(options) {
+  const wx = { login: loginWith, openOfficialAccountProfile: unsupported ? undefined : (options) => {
     officialAccountCalls.push(options)
     if (openError) throw openError
   } }
   const uni = { getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value),
+    request(options) { requests.push(options); if (respond) respond(options); else options.success({ statusCode: 200, data: { Code: 1, Data: state } }) },
     $on: (key, cb) => events.set(key, cb), $off: key => events.delete(key),
     addInterceptor: (key, hooks) => interceptors.set(key, hooks), removeInterceptor: key => interceptors.delete(key),
     navigateTo: options => navigations.push(options), showToast() {}, showModal: options => modals.push(options) }
-  const config = { apiBase: 'https://example.test', osClient: 'tenant', serviceNotificationApiEngineKey: 'binding-api' }
+  const config = { apiBase: 'https://example.test', osClient: 'tenant', serviceNotificationApiEngineKey: 'binding-api',
+    serviceAccountFollowApiEngineKey: 'follow-api' }
   const script = source.split('<script>')[1].split('</script>')[0].replace(/^import .*\n/gm, '').replace('export default', 'return')
   const options = new Function('appConfig', 'getToken', 'getUser', 'V8', 'themeMixin', 'hasFeature', 'getProfileRoute',
-    'MciSymbol', 'createServiceNotificationClient', 'createServiceNotificationPrompt', 'getMiniProgramUpdateState',
+    'MciSymbol', 'createServiceAccountFollowClient', 'createServiceNotificationPrompt', 'getMiniProgramUpdateState',
     'subscribeMiniProgramUpdate', 'uni', 'setTimeout', 'clearTimeout', 'wx', script)(
     config, () => identity ? 'token' : '', () => ({ Id: identity }),
-    { request: async p => { requests.push(p); return { Code: 1, Data: state } } }, {}, () => enabled,
-    (_name, fallback) => fallback, {}, createServiceNotificationClient, createServiceNotificationPrompt,
+    { getDid: () => 'test-device', request: () => assert.fail('首页核验不能经过会话中间件') }, {}, () => enabled,
+    (_name, fallback) => fallback, {}, createServiceAccountFollowClient, createServiceNotificationPrompt,
     () => update, cb => { cb(update); return () => events.delete('update') }, uni,
     cb => { timers.set(++nextTimer, cb); return nextTimer }, id => timers.delete(id), wx)
   const component = { ...options.data(), active: true, preview }
@@ -140,13 +144,14 @@ function componentFixture({ enabled = true, state = unfollowed, unsupported = fa
 test('点击去关注同步打开微信原生确认，不跳设置页、不发授权或绑定', async () => {
   const f = componentFixture(); assert.equal(f.requests.length, 0)
   await f.tick(); assert.ok(f.component.prompt)
-  assert.deepEqual(f.requests.map(p => p.data), [{ Action: 'Status' }])
-  assert.equal(f.requests[0].silentError, true)
+  assert.deepEqual(f.requests.map(p => p.data), [{ LoginCode: 'fresh-login-code' }])
+  assert.equal(f.requests[0].url, 'https://example.test/apiengine/follow-api')
+  assert.equal(f.requests[0].header.Authorization, 'Bearer token')
   f.component.openServiceAccount(); assert.equal(f.component.prompt, null)
   assert.equal(f.officialAccountCalls.length, 1)
   assert.equal(f.officialAccountCalls[0].username, unfollowed.Username)
   assert.equal(f.navigations.length, 0)
-  assert.deepEqual(f.requests.map(p => p.data), [{ Action: 'Status' }])
+  assert.equal(f.requests.length, 1)
   assert.equal(f.storage.size, 1)
   f.component.openServiceAccount(); assert.equal(f.officialAccountCalls.length, 1)
   f.options.beforeUnmount.call(f.component)
@@ -161,6 +166,43 @@ test('首页临时预览支持未知状态反复展示，真实公众号可打�
   await f.tick(); assert.ok(f.component.prompt)
   f.component.preview = false; f.options.watch.preview.call(f.component)
   await f.tick(); assert.equal(f.component.prompt, null)
+  f.options.beforeUnmount.call(f.component)
+})
+test('首页核验接口缺失、401、微信登录失败或网络超时均静默降级', async () => {
+  for (const options of [
+    { respond: request => request.success({ statusCode: 401, data: { Code: 1001 }, header: { Authorization: 'old-token' } }) },
+    { respond: request => request.success({ statusCode: 404, header: { Authorization: 'old-token' } }) },
+    { respond: request => request.fail({ errMsg: 'timeout' }) },
+    { loginWith: request => request.fail({ errMsg: 'wx.login failed' }) }
+  ]) {
+    const f = componentFixture(options); await f.tick()
+    assert.equal(f.component.prompt, null)
+    assert.ok(f.component.identity())
+    assert.equal(f.navigations.length + f.modals.length + f.storage.size, 0)
+    f.options.beforeUnmount.call(f.component)
+  }
+})
+test('换号后的迟到微信码不会拿去查询，下一个账号仍可核验', async () => {
+  let finishLogin
+  const f = componentFixture({ loginWith: options => { finishLogin = options.success } })
+  const pending = f.tick(); f.switchUser()
+  finishLogin({ code: 'old-login-code' }); await pending
+  assert.equal(f.requests.length, 0)
+  f.events.get('mci:auth-changed')()
+  const next = f.tick(); finishLogin({ code: 'new-login-code' }); await next
+  assert.deepEqual(f.requests.map(p => p.data), [{ LoginCode: 'new-login-code' }])
+  assert.ok(f.component.prompt)
+  f.options.beforeUnmount.call(f.component)
+})
+test('从服务号返回可以提前重新核验，免提醒期内不重复弹窗', async () => {
+  const f = componentFixture()
+  await f.tick(); f.component.openServiceAccount()
+  f.component.active = false; f.options.watch.active.call(f.component)
+  f.component.active = true; f.options.watch.active.call(f.component)
+  await f.tick()
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.component.prompt, null)
+  assert.equal(f.storage.size, 1)
   f.options.beforeUnmount.call(f.component)
 })
 test('微信原生确认取消静默退出，打开失败给出手动搜索提示', async () => {

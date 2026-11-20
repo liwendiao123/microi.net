@@ -23,6 +23,7 @@ export default {
   "workspaceSubTitle": "让每一杯水都可溯源",
   "shareOfficialAccountApiEngineKey": "xjy-share-official-account",
   "serviceNotificationApiEngineKey": "xjy-service-notification-binding",
+  "serviceAccountFollowApiEngineKey": "xjy-service-account-follow-status",
   "guestWelcomeText": "欢迎使用集福鲤",
   "promiseTitle": "清水常伴，服务有迹",
   "promiseText": "客户、设备、合同与售后数据由集福鲤智能数据引擎实时驱动",

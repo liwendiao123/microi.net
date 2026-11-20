@@ -43,7 +43,7 @@
     "check:auth-session": "node scripts/check-auth-session-race.mjs && node --test scripts/test-login-session-persistence.mjs scripts/test-login-navigation.mjs scripts/test-auth-expired-policy.mjs scripts/test-current-user-profile-session.mjs scripts/test-auth-storage-cleanup.mjs && npm run check:app-runtime",
     "check:update": "node --test scripts/test-mini-program-update.mjs && node scripts/check-mini-program-update.mjs",
     "check:share": "node scripts/check-share-policy.js",
-    "check:service-notifications": "node --test tests/service-notification-binding.test.mjs tests/service-notifications-client.test.mjs tests/service-notification-prompt.test.mjs",
+    "check:service-notifications": "node --test tests/service-notification-binding.test.mjs tests/service-notifications-client.test.mjs tests/service-notification-prompt.test.mjs tests/service-account-follow.test.mjs",
     "check:share:build": "node scripts/check-built-share-hooks.cjs",
     "check:view-schema": "node scripts/check-view-schema.mjs && node --test tests/module-actions.test.mjs",
     "check:field-roles": "node scripts/check-native-field-role-visibility.mjs && node --test scripts/test-home-and-form-actions.mjs tests/workspace-notices.test.mjs tests/dynamic-module-request.test.mjs",

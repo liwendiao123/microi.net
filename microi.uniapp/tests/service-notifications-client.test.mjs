@@ -4,11 +4,11 @@ import fs from 'node:fs'
 import { createServiceNotificationClient, describeServiceNotificationState, isServiceNotificationAuthorizeUrl } from '../src/platform/service-notifications.mjs'
 const callback = 'https://api.jifulii.com/WeChat/UserInfoCallback?OsClient=xjy'
 const url = `https://open.weixin.qq.com/connect/oauth2/authorize?appid=app&redirect_uri=${encodeURIComponent(callback)}&response_type=code&scope=snsapi_userinfo&state=${'a'.repeat(32)}#wechat_redirect`
-function fixture(request) {
+function fixture(request, verifyFollow) {
   let identity = 'me'
   const calls = []
   const client = createServiceNotificationClient({ apiEngineKey: 'binding-api', apiBase: 'https://api.jifulii.com', osClient: 'xjy',
-    getIdentity: () => identity, request: async (path, p) => { calls.push({ path, ...p }); return request(p.Action) } })
+    getIdentity: () => identity, verifyFollow, request: async (path, p) => { calls.push({ path, ...p }); return request(p.Action) } })
   return { client, calls, identity(next) { identity = next } }
 }
 test('授权双击合并，先提交Prepare再Authorize；结果不含凭据和用户参数', async () => {
@@ -57,6 +57,46 @@ test('界面区分需要授权、未关注、未知、绑定就绪与业务规�
   const ready = describeServiceNotificationState({ BindingStatus: 'bound', FollowStatus: 'followed', NotificationEnabled: false })
   assert.equal(ready.action, 'ready'); assert.match(ready.note, /暂未启用/)
 })
+const unboundStatus = { BindingStatus: 'authorization_required', FollowStatus: 'unknown', Username: 'gh_12345678', Ready: false }
+const verifiedFollow = { Username: unboundStatus.Username, FollowStatus: 'followed', FollowStatusVerified: true }
+test('未绑定账号在设置页核验到已关注时隐藏关注按钮，保留主动授权', async () => {
+  const f = fixture(async () => ({ Code: 1, Data: unboundStatus }), async () => verifiedFollow)
+  const status = await f.client.status()
+  const presentation = describeServiceNotificationState(status)
+  assert.match(presentation.title, /已关注/)
+  assert.equal(presentation.followLabel, undefined)
+  assert.equal(presentation.action, 'authorize')
+  assert.equal(status.Ready, false)
+  assert.deepEqual(f.calls.map(x => x.Action), ['Status'])
+})
+test('只有同一个服务号的已核验结果才能补充绑定页状态，查询异常保留未知', async () => {
+  for (const verify of [async () => { throw Error('微信接口超时') },
+    async () => ({ ...verifiedFollow, Username: 'gh_99999999' }), async () => ({ ...verifiedFollow, FollowStatusVerified: false })]) {
+    const f = fixture(async () => ({ Code: 1, Data: unboundStatus }), verify)
+    const status = await f.client.status()
+    assert.deepEqual(status, unboundStatus)
+    assert.equal(describeServiceNotificationState(status).followLabel, '打开通知服务号')
+  }
+  const f = fixture(async () => ({ Code: 1, Data: unboundStatus }), async () => ({ ...verifiedFollow, FollowStatus: 'not_followed' }))
+  assert.equal(describeServiceNotificationState(await f.client.status()).followLabel, '关注通知服务号')
+})
+test('已绑定账号沿用原 Status；退出或切换账号时丢弃迟到的关注结果', async () => {
+  let checked = 0
+  const bound = fixture(async () => ({ Code: 1, Data: { BindingStatus: 'bound', FollowStatus: 'followed' } }), () => { checked++ })
+  await bound.client.status()
+  assert.equal(checked, 0)
+  for (const cancel of [true, false]) {
+    let release
+    const f = fixture(async () => ({ Code: 1, Data: unboundStatus }), () => new Promise(resolve => { release = resolve }))
+    const pending = f.client.status()
+    await new Promise(resolve => setImmediate(resolve))
+    if (cancel) f.client.cancel()
+    else f.identity('other')
+    assert.equal(typeof release, 'function')
+    release(verifiedFollow)
+    await assert.rejects(pending, /已变化/)
+  }
+})
 test('小程序路由包含设置和原生返回授权页；分享不携带授权地址', () => {
   const root = new URL('../', import.meta.url)
   const profile = fs.readFileSync(new URL('src/pages/profile/index.vue', root), 'utf8')
@@ -64,6 +104,8 @@ test('小程序路由包含设置和原生返回授权页；分享不携带授�
   const native = pages.subPackages.find(x => x.root === 'pages/native').pages
   assert.match(profile, /开启服务号通知/)
   assert.ok(native.some(x => x.path === 'service-notifications'))
+  const settings = fs.readFileSync(new URL('src/pages/native/service-notifications.vue', root), 'utf8')
+  assert.match(settings, /<button v-if="!loading && !errorMessage && presentation\.followLabel"[^>]+@tap="follow"/)
   assert.equal(native.find(x => x.path === 'service-notification-auth').style.navigationStyle, 'default')
   const auth = fs.readFileSync(new URL('src/pages/native/service-notification-auth.vue', root), 'utf8')
   assert.match(auth, /getOpenerEventChannel/); assert.doesNotMatch(auth, /options\.(url|AuthorizeUrl)/)
@@ -71,21 +113,37 @@ test('小程序路由包含设置和原生返回授权页；分享不携带授�
 })
 
 // 执行页面原脚本，验证生命周期与请求协同，而非仅复述模板中的字符串。
-function pageFixture(post) {
+function pageFixture(post, verifyFollow) {
   const source = fs.readFileSync(new URL('../src/pages/native/service-notifications.vue', import.meta.url), 'utf8')
   const script = source.split('<script>')[1].split('</script>')[0].replace(/^import .*\n/gm, '').replace('export default', 'return')
   const modals = [], navigations = []
   let token = 'session', user = { Id: 'me' }
-  const config = { apiBase: 'https://api.jifulii.com', osClient: 'xjy', serviceNotificationApiEngineKey: 'binding-api' }
+  const config = { apiBase: 'https://api.jifulii.com', osClient: 'xjy', serviceNotificationApiEngineKey: 'binding-api',
+    serviceAccountFollowApiEngineKey: verifyFollow ? 'follow-api' : '' }
   const uni = { showModal(p) { modals.push(p) }, navigateTo(p) { navigations.push(p) } }
   const options = new Function('appConfig', 'getToken', 'getUser', 'post', 'themeMixin', 'getProfileRoute',
-    'createServiceNotificationClient', 'describeServiceNotificationState', 'uni', script)(config, () => token, () => user, post, {},
-    (_name, fallback) => fallback, createServiceNotificationClient, describeServiceNotificationState, uni)
+    'createServiceNotificationClient', 'describeServiceNotificationState', 'uni', 'createServiceAccountFollowClient', script)(config, () => token, () => user, post, {},
+    (_name, fallback) => fallback, createServiceNotificationClient, describeServiceNotificationState, uni,
+    () => ({ status: verifyFollow, cancel() {} }))
   const page = options.data()
   for (const [key, method] of Object.entries(options.methods)) page[key] = method.bind(page)
   options.onLoad.call(page)
   return { page, options, modals, navigations, logout() { token = ''; user = {} } }
 }
+test('已关注后返回设置页时重新核验，并且不自动授权', async () => {
+  let follow = 'not_followed', calls = []
+  const f = pageFixture(async (_path, { Action }) => { calls.push(Action); return { Code: 1, Data: unboundStatus } },
+    async () => ({ ...verifiedFollow, FollowStatus: follow }))
+  await f.page.refresh()
+  assert.equal(describeServiceNotificationState(f.page.status).followLabel, '关注通知服务号')
+  f.options.onHide.call(f.page)
+  follow = 'followed'
+  f.options.onShow.call(f.page)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.page.status.FollowStatus, 'followed')
+  assert.deepEqual(calls, ['Status', 'Status'])
+  assert.equal(f.navigations.length, 0)
+})
 test('从授权页返回再次查询服务端状态，失败时清除先前就绪状态', async () => {
   let ready = false, failed = false
   const f = pageFixture(async () => failed ? { Code: 0, Msg: '暂时不可达' } : { Code: 1, Data: { Ready: ready } })

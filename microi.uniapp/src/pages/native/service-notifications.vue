@@ -15,8 +15,8 @@
         <button v-if="!loading && !errorMessage && presentation.action === 'authorize'" class="mci-service-notifications__button" hover-class="mci-service-notifications__pressed" :disabled="busy" :loading="busy" @tap="authorize">
           <image src="/static/xjy/user/users.png" mode="aspectFit" /><text>{{ busy ? '正在准备授权' : '授权并绑定当前账号' }}</text>
         </button>
-        <button v-if="!loading && !errorMessage && ['authorize', 'follow'].includes(presentation.action)" class="mci-service-notifications__button mci-service-notifications__button--secondary" hover-class="mci-service-notifications__pressed" :disabled="busy" @tap="follow">
-          <image src="/static/xjy/business/tixing.png" mode="aspectFit" /><text>关注通知服务号</text>
+        <button v-if="!loading && !errorMessage && presentation.followLabel" class="mci-service-notifications__button mci-service-notifications__button--secondary" hover-class="mci-service-notifications__pressed" :disabled="busy" @tap="follow">
+          <image src="/static/xjy/business/tixing.png" mode="aspectFit" /><text>{{ presentation.followLabel }}</text>
         </button>
         <!-- #endif -->
         <button class="mci-service-notifications__button mci-service-notifications__button--secondary" hover-class="mci-service-notifications__pressed" :disabled="loading || busy" @tap="refresh">
@@ -24,9 +24,7 @@
         </button>
       </view>
       <view class="mci-service-notifications__help">
-        <text>1. 使用当前账号完成一次服务号授权。</text>
-        <text>2. 关注上方显示的通知服务号。</text>
-        <text>3. 授权页显示绑定成功后，点击左上角返回，本页会重新核验。</text>
+        <text v-if="!loading && !errorMessage && presentation.action === 'authorize'">授权绑定成功后返回此页，系统会重新核验。</text>
         <text>仅接收当前账号有权限的业务提醒；此操作不会补发历史消息。</text>
         <!-- #ifndef MP-WEIXIN -->
         <text>请在微信小程序内完成授权和关注操作。</text>
@@ -38,27 +36,41 @@
 
 <script>
 import appConfig from '@/config.js'
-import { getToken, getUser, post } from '@/utils/request.js'
+import { getToken, getUser, post, V8 } from '@/utils/request.js'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getProfileRoute } from '@/platform/profile/index.js'
 import { createServiceNotificationClient, describeServiceNotificationState } from '@/platform/service-notifications.mjs'
+import { createServiceAccountFollowClient } from '@/platform/service-account-follow-client.mjs'
 
 export default {
   mixins: [themeMixin],
   data() { return { status: {}, loading: true, busy: false, errorMessage: '' } },
   computed: { presentation() { return describeServiceNotificationState(this.status) } },
   onLoad() {
+    // #ifdef MP-WEIXIN
+    if (appConfig.serviceAccountFollowApiEngineKey) {
+      this._followClient = createServiceAccountFollowClient({ apiEngineKey: appConfig.serviceAccountFollowApiEngineKey,
+        apiBase: appConfig.apiBase, osClient: appConfig.osClient, getIdentity: this.identity, getToken,
+        getDid: () => V8.getDid(), login: options => wx.login(options), request: options => uni.request(options) })
+    }
+    // #endif
     this._bindingClient = createServiceNotificationClient({ request: post, getIdentity: this.identity,
-      apiEngineKey: appConfig.serviceNotificationApiEngineKey, apiBase: appConfig.apiBase, osClient: appConfig.osClient })
+      apiEngineKey: appConfig.serviceNotificationApiEngineKey, apiBase: appConfig.apiBase, osClient: appConfig.osClient,
+      verifyFollow: this._followClient ? () => this._followClient.status() : undefined })
   },
   onShow() { this.refresh() },
-  onHide() { this._bindingClient?.cancel(); this._requestRevision = (this._requestRevision || 0) + 1; this.busy = false },
-  onUnload() { this._bindingClient?.cancel() },
+  onHide() { this.cancelRequests(); this.busy = false },
+  onUnload() { this.cancelRequests() },
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/service-notifications') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/service-notifications') },
   methods: {
     identity() { return getToken() ? `${appConfig.apiBase}|${appConfig.osClient}|${getUser()?.Id || ''}` : '' },
+    cancelRequests() {
+      this._requestRevision = (this._requestRevision || 0) + 1
+      this._bindingClient?.cancel()
+      this._followClient?.cancel()
+    },
     async refresh() {
       const revision = this._requestRevision = (this._requestRevision || 0) + 1
       if (!getToken() || !getUser()?.Id) {
@@ -90,10 +102,10 @@ export default {
     follow() {
       // #ifdef MP-WEIXIN
       if (typeof wx === 'undefined' || typeof wx.openOfficialAccountProfile !== 'function') {
-        uni.showModal({ title: '暂不支持打开服务号', content: '请升级微信后重试，或在微信中搜索上方服务号名称并关注。', showCancel: false }); return
+        uni.showModal({ title: '暂不支持打开服务号', content: '请升级微信后重试，或在微信中搜索上方服务号名称查看关注状态。', showCancel: false }); return
       }
       wx.openOfficialAccountProfile({ username: this.status.Username,
-        fail: () => uni.showModal({ title: '未能打开服务号', content: '请在微信中搜索上方服务号名称并关注，再返回核验。', showCancel: false }) })
+        fail: () => uni.showModal({ title: '未能打开服务号', content: '请在微信中搜索上方服务号名称，查看关注状态后返回核验。', showCancel: false }) })
       // #endif
     },
     goBack() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }) }
