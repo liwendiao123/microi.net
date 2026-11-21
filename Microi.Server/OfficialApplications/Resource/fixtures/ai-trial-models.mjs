@@ -27,5 +27,8 @@ export function withoutReviewedTrial(input) {
 export function historicalAiModel() {
   const model = withoutReviewedTrial(load('../app.microi.ai-engine.json'));
   model.PackageInfo = load('./ai-engine-pretrial-v9.1.0.package-info.json');
+  const historicalAssistant = load('./ai-engine-pretrial-v9.1.0.assistant.json');
+  model.SysApiEngines = model.SysApiEngines.map(engine =>
+    engine.ApiEngineKey === historicalAssistant.ApiEngineKey ? historicalAssistant : engine);
   return model;
 }

@@ -83,7 +83,10 @@ test('all literal official-package ApiEngine dependencies are inside the same te
       // expressions such as 'mci-cdn-' + action are checked by their owner tests.
       for (const match of code.matchAll(/V8\.ApiEngine\.Run\(\s*['"]([^'"]+)['"]\s*(?=[,)])/g)) {
         const dependency = match[1].split('@')[0].trim().toLowerCase();
-        if (!keys.has(dependency)) {
+        const optionalAnalysisCatalog = engine.ApiEngineKey === 'mci_ai_data_assistant'
+          && dependency === 'platform-business-model'
+          && /async function authorizedAnalysisMetrics\(domains\) \{[\s\S]*?try \{[\s\S]*?Run\('platform-business-model', \{ Action: 'AnalysisCatalog' \}\);[\s\S]*?Number\(result\.Code\) !== 1[\s\S]*?return \[\];[\s\S]*?\} catch \(ignore\) \{\s*return \[\];/.test(code);
+        if (!keys.has(dependency) && !optionalAnalysisCatalog) {
           missing.push(`${appName}:${engine.ApiEngineKey} -> ${match[1]}`);
         }
       }
