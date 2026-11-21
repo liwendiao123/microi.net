@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-11-17 14:56:19
+# 版本：v2026-11-20 17:50:50
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -14,7 +14,7 @@
 #   microi-install-minio      - MinIO 对象存储（可选择复用已有服务，此时不生成）
 #   microi-install-ocr        - PaddleX/PaddleOCR CPU 文字识别服务（默认安装）
 #   microi-install-app        - 平台应用（API + Web）
-#   microi-ops - 独立平台运维中心（默认仅通知）
+#   microi-panel - 独立服务器运维面板（默认仅通知）
 #   microi-install-libretranslate - LibreTranslate 翻译服务（默认安装基础套餐）
 #   microi-install-ollama     - Ollama Embedding 服务（不推荐，默认不安装）
 #   microi-install-qdrant     - Qdrant 向量数据库（不推荐，默认不安装）
@@ -60,65 +60,67 @@ microi_compose() {
   microi_disk_run docker compose "${effective[@]}"
 }
 
-microi_install_ops() {
-  if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
-    microi_offline_install_panel
-    return $?
+microi_panel_check_readiness() {
+  local panel_ids ops_ids controllers controller_id
+  panel_ids=$(docker ps -aq --filter label=io.microi.panel.controller=true) || return 1
+  ops_ids=$(docker ps -aq --filter label=io.microi.ops.controller=true) || return 1
+  controllers=$(printf '%s\n' "$panel_ids" "$ops_ids" | awk 'NF && !seen[$0]++')
+  if [ -z "$controllers" ]; then
+    # 兼容引导生成的原容器可能未打控制器标签，仍由面板自己的深度探针校验。
+    controllers=$(docker ps -aq --filter 'name=^/microi-ops$') || return 1
   fi
-  local ops_image="${MICROI_INSTALL_OPS_IMAGE_OVERRIDE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2}"
-  local ops_port="${OPS_HTTP_PORT:-61880}"
-  local ops_initial_mode=Notify
-  if [ "${MICROI_OPS_OFFLINE:-0}" = 1 ]; then ops_initial_mode=Manual; fi
+  if ! [[ "$controllers" =~ ^[a-f0-9]{12,64}$ ]]; then
+    return 1
+  fi
+  controller_id="$controllers"
+  docker exec "$controller_id" dotnet Microi.Panel.dll --ready-check >/dev/null 2>&1
+}
+
+microi_install_ops() {
   # 先安装独立面板的主机必须复用既有控制器；停止状态也不能被新初始化覆盖。
-  local existing_panel existing_ops
+  local existing_panel existing_ops legacy_ops
   existing_panel=$(docker ps -aq --filter label=io.microi.panel.controller=true) || return 1
   existing_ops=$(docker ps -aq --filter label=io.microi.ops.controller=true) || return 1
-  if [ -n "$existing_panel$existing_ops" ]; then
+  legacy_ops=$(docker ps -aq --filter 'name=^/microi-ops$') || return 1
+  if [ -n "$existing_panel$existing_ops$legacy_ops" ]; then
     echo 'Microi：检测到既有吾码服务器运维面板；保留原账号、证书、配置和启停状态，不创建第二个控制器。'
     echo 'Microi：需要接入本次 API/Web 更新时，请按服务器面板文档登记原平台部署清单。'
-    return 0
+    microi_panel_check_readiness
+    return $?
   fi
   if [ -f /microi/panel/config/panel.env ]; then
     echo 'Microi：已有独立面板配置；请从 /microi/panel 原编排继续，保留账号和数据。'
-    return 0
+    microi_panel_check_readiness
+    return $?
   fi
   if [ -f /microi/ops/config/ops.env ]; then
     echo 'Microi：已有 Ops 配置；保留账号、原启停状态及更新策略。'
-    return 0
+    microi_panel_check_readiness
+    return $?
   fi
-  if ! docker image inspect "$ops_image" >/dev/null 2>&1; then
-    if [ "${MICROI_OPS_OFFLINE:-0}" = 1 ]; then
-      echo 'Microi：离线包缺少 Ops 镜像，请重新准备离线包；核心平台继续运行。'
-      return 1
-    fi
-    microi_disk_run docker pull "$ops_image" || return 1
+  if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+    microi_offline_install_panel || return 1
+  else
+    microi_install_online_panel || return 1
   fi
-  mkdir -p /microi/ops /microi/logs/ops || return 1
-  docker run --rm --name microi-ops-bootstrap --memory 256m --cpus 1 \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    -v /microi/ops:/microi/ops -v /microi/logs/ops:/microi/logs/ops \
-    -e "OPS_BOOTSTRAP_IMAGE=$ops_image" -e "OPS_HTTP_PORT=$ops_port" \
-    -e "OPS_BOOTSTRAP_INITIAL_MODE=$ops_initial_mode" \
-    -e "OPS_PUBLIC_URL=${OPS_PUBLIC_URL:-http://localhost:$ops_port}" \
-    -e "OPS_PLATFORM_API_URL=${OPS_PLATFORM_API_URL:-}" \
-    -e "OPS_ALLOWED_FRAME_ORIGINS=${OPS_ALLOWED_FRAME_ORIGINS:-}" \
-    "$ops_image" --bootstrap || return 1
-  microi_compose -f /microi/ops/docker-compose.yml config --quiet || return 1
-  microi_compose -f /microi/ops/docker-compose.yml up -d || return 1
-  local attempt
-  for attempt in $(seq 1 30); do
-    if curl --noproxy '*' -fsS "http://127.0.0.1:$ops_port/health" >/dev/null; then
-      echo "Microi：Ops 已就绪，本机入口 http://127.0.0.1:$ops_port；初始更新模式 $ops_initial_mode。"
-      echo 'Microi：独立账号和随机密码保存在 /microi/ops/config/ops.env（仅服务器管理员可读）。'
-      echo 'Microi：请为 Ops 配置独立 HTTPS 反向代理，并同步 OPS_PUBLIC_URL、允许嵌入的域名和 SaaS MicroiOpsUrl。'
-      echo 'Microi：数据 /microi/ops/data，TXT 日志 /microi/logs/ops；旧 Watchtower 仅在明确迁移后暂停。'
-      return 0
-    fi
-    sleep 2
-  done
-  echo 'Microi：Ops 尚未就绪，请查看 docker logs microi-ops；已保留配置，不影响 API/Web。'
-  return 1
+  microi_panel_check_readiness
 }
+
+microi_install_online_panel() (
+  # 以 root 调用独立安装器前，校验已发布脚本的原始字节，避免滚动分支改变安装行为。
+  local panel_revision='d2f92df0dfb37fd01f2c1a4c96e5a3db342ec56a'
+  local panel_sha='d4e675df43f01bdd41bd27510c734d3b60099908d217802b8f32a846d2dd19d5'
+  local panel_path='%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh'
+  local panel_installer
+  panel_installer=$(mktemp /tmp/microi-panel-installer.XXXXXXXX) || return 1
+  trap 'rm -- "$panel_installer"' EXIT
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 180 \
+    "https://gitee.com/ITdos/microi.net/raw/${panel_revision}/${panel_path}" -o "$panel_installer" || return 1
+  printf '%s  %s\n' "$panel_sha" "$panel_installer" | sha256sum -c - || return 1
+  API_IMAGE="$API_IMAGE" CLIENT_IMAGE="$CLIENT_IMAGE" bash "$panel_installer" \
+    --host "$ACCESS_IP" --port "${OPS_HTTP_PORT:-61890}" --yes
+)
 
 
 # MICROI_DISK_GUARD_GENERATED_BEGIN
@@ -1341,7 +1343,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-11-17 14:56:19"
+SCRIPT_VERSION="v2026-11-20 17:50:50"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -4734,19 +4736,22 @@ MYSQL8ONLY
 
 # 只读升级盘点：只输出资源白名单，不读取 Env/密码，不改 Compose/重启策略或宿主限制。
 audit_existing_resource_limits() {
-  local names cname details memory parent
+  local names cname details memory parent host_memory
+  host_memory=$(awk '/^(MemTotal|MemAvailable|SwapTotal):/ { sub(/:$/, "", $1); printf "  %s=%s %s\n", $1, $2, $3 }' /proc/meminfo 2>/dev/null) || host_memory=
   names=$(docker ps -a --format '{{.Names}}') || return 1
-  echo 'Microi：旧安装资源审计（只读；Memory=0 表示没有容器内存硬帽）：'
+  echo 'Microi：宿主和 Docker 资源审计（只读；Memory=0 表示没有容器内存硬帽）：'
+  printf '%s\n' "${host_memory:-  宿主内存与 Swap 指标不可用。}"
+  # 存量编排可自定义容器名，同机服务也占用共享宿主预算，因此不按吾码命名前缀筛选。
   while IFS= read -r cname; do
-    case "${cname}" in microi-install-*|microi-translate) ;; *) continue ;; esac
-    details=$(docker inspect "${cname}" --format '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CgroupParent}}|{{.State.OOMKilled}}') || return 1
+    [ -n "${cname}" ] || continue
+    details=$(docker inspect "${cname}" --format '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CgroupParent}}|{{.State.OOMKilled}}|{{.State.Status}}') || return 1
     IFS='|' read -r memory _ parent _ <<< "${details}"
-    printf '  %s MemoryBytes|MemorySwapBytes|CgroupParent|OOMKilled=%s\n' "${cname}" "${details}"
+    printf '  %s MemoryBytes|MemorySwapBytes|CgroupParent|OOMKilled|Status=%s\n' "${cname}" "${details}"
     if [ "${memory}" = '0' ] || [ -z "${parent}" ]; then
-      echo '  警告：旧容器缺少单项内存硬帽或完整父级预算；备份后按实际负载规划维护窗口，不会自动修改客户配置。'
+      echo '  提示：未配置单容器内存硬帽或显式 CgroupParent，需结合运行状态和宿主实际 cgroup 核对预算。'
     fi
   done <<< "${names}"
-  echo 'Microi：还须盘点 Panel、外部数据库与非吾码进程；父池上限不能替代查询优化、内存监控和总容量评估。'
+  echo 'Microi：请结合非 Docker 进程、外部依赖和历史峰值评估容量。OOMKilled 仅反映当前保留的容器状态。'
 }
 
 if [ "${1:-}" = '--resource-audit' ]; then
@@ -5742,7 +5747,7 @@ check_port_in_use() {
   # 停止的容器仍保留绑定合同，避免恢复时与本次安装竞争。
   if printf '%s\n' "${DOCKER_RESERVED_TCP_PORTS:-}" | grep -qx -- "$port"; then return 0; fi
   # Ops 最后安装，须提前预留其端口，也覆盖 OPS_HTTP_PORT 自定义值。
-  if [ "$port" = "${OPS_HTTP_PORT:-61880}" ]; then return 0; fi
+  if [ "$port" = "${OPS_HTTP_PORT:-61890}" ]; then return 0; fi
   # 使用 ss 检测 TCP 端口是否被监听
   if command -v ss > /dev/null 2>&1; then
     local listeners
@@ -8726,7 +8731,7 @@ fi
 
 
 # ============================================================
-# 步骤11：部署独立 Microi.Ops 平台运维中心
+# 步骤11：部署或复用独立 Microi.Panel 服务器运维面板
 # ============================================================
 echo ''
 echo '[步骤11/11] 部署平台运维中心（默认仅通知更新）'
@@ -8735,7 +8740,7 @@ if microi_install_ops; then
   microi_disk_enroll_existing
   echo '[步骤11/11] 平台运维中心配置完成 ✓'
 else
-  record_optional_component_failure 'Microi.Ops' '安装未完成，请按官网文档查看保留的配置并单独安装。'
+  record_optional_component_failure 'Microi.Panel' '安装或就绪探测未通过，请按官网文档核对现有控制器及保留的配置。'
 fi
 
 # ============================================================
@@ -8826,7 +8831,7 @@ echo "TCP入站:     同一 API 容器，宿主端口 ${TCP_INGRESS_PORT} -> 容
 echo "Client:      容器 microi-install-client,        端口 ${VUE_PORT}"
 echo "             编排目录: ${COMPOSE_BASE_DIR}/microi-install-app/"
 echo ""
-echo "Microi.Ops:  独立运维容器 microi-ops；编排 /microi/ops/docker-compose.yml"
+echo "Microi.Panel:  新装编排 /microi/panel/docker-compose.yml；复用场景沿用原编排"
 echo "             监控: microi-install-api, microi-install-client"
 echo "             编排目录: /microi/ops/；TXT 日志: /microi/logs/ops/"
 echo ''

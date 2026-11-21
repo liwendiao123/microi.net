@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { reconcileStatusSelection } from '../../../microi.uniapp/src/platform/status-filter-options.mjs'
+import { customerRelationQuery } from '../../../microi.uniapp/src/tenants/xjy/customer-relation-query.mjs'
 import '../../../microi.uniapp/resources/xjy/customer-contract-totals/engine.test.mjs'
 import {
   buildCustomerContractGroups,
@@ -171,11 +172,18 @@ test('详情金额的迟到成功和失败均不能覆盖最后一次重试或�
   let calls = 0
   const loadAmounts = pageMethod('detail', 'loadCustomerContractAmounts', 'async loadCustomerRelationMetrics', {
     loadCustomerContractTotals,
+    customerRelationQuery,
     V8: { ApiEngine: { Run: () => gates[calls++].promise } }
   })
   const page = {
     showCustomerContractTotals: true, customerContractTotalsRequestId: 0,
-    detail: { Id: 'a' }, id: 'a', menuId: 'm', customerContractTotals: {}
+    detail: { Id: 'a' }, id: 'a', menuId: 'm', customerContractTotals: {},
+    definition: {
+      table: { Id: 'customer-table' },
+      childFields: [{ Id: 'orders-field', Name: 'DingdanLB', Config: {
+        TableChildTableId: 'orders-table', TableChildFkFieldName: 'KehuID', TableChildSysMenuId: 'orders-menu'
+      } }]
+    }
   }
   const old = loadAmounts.call(page)
   const current = loadAmounts.call(page)

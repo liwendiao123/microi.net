@@ -3752,10 +3752,10 @@ export class MicroiClient {
       });
       if (current.Code !== 1) return current;
       if (!Array.isArray(current.Data) || current.Data.length !== 1 || !current.Data[0].Id
-        || (current.DataCount != null && current.DataCount !== 1)) return { Code: 0, Msg: '表单配置不存在或目标不唯一，未修改导航开关' };
+        || (current.DataCount != null && current.DataCount !== 1)) return { Code: 0, Data: null, Msg: '表单配置不存在或目标不唯一，未修改导航开关' };
       if ((patch.Id && String(current.Data[0].Id).toLowerCase() !== String(patch.Id).toLowerCase())
         || (patch.Name && String(current.Data[0].Name).toLowerCase() !== String(patch.Name).toLowerCase())) {
-        return { Code: 0, Msg: '回读的表单与指定目标不一致，未修改导航开关' };
+        return { Code: 0, Data: null, Msg: '回读的表单与指定目标不一致，未修改导航开关' };
       }
       payload.Id = current.Data[0].Id;
       payload.FormPresentation = mergeFormNavigationVisibility(

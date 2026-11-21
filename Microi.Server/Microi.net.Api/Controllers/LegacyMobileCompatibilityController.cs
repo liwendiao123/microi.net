@@ -70,6 +70,10 @@ public sealed class LegacyMobileCompatibilityController : Controller
 
     internal static bool IsBootstrapRoute(string path) => Routes.ContainsKey(path ?? "");
 
+    internal static bool MatchesEngineKey(string path, string engineKey) =>
+        Routes.TryGetValue(path, out var route)
+        && string.Equals(route.EngineKey, engineKey, StringComparison.OrdinalIgnoreCase);
+
     internal static BootstrapRoute ResolveRoute(string path, string requestedAction)
     {
         if (!Routes.TryGetValue(path ?? "", out var route)) return null;
@@ -160,6 +164,9 @@ public sealed class LegacyMobileCompatibilityController : Controller
                 return Json(new DosResult(0, null, "接口已停用。"));
             if (DynamicHelper.GetDynamicBoolValue(model, "StopHttp"))
                 return Json(new DosResult(0, null, "接口禁止 HTTP 调用。"));
+            if (HttpContext.Features.Get<FormEngineGrpcDispatch>()?.Target != null
+                && !SupportsGrpcJson(model))
+                return StatusCode(StatusCodes.Status415UnsupportedMediaType);
             var engineKey = DynamicHelper.GetDynamicStringValue(model, "ApiEngineKey", "");
             // 升级补齐配置后，执行器的旧/半量模型也必须失效；否则真实匿名登录引擎
             // 仍可能被缓存判为需要 Token。复用核心权威读取，刷新该引擎全部模型别名。
@@ -181,6 +188,8 @@ public sealed class LegacyMobileCompatibilityController : Controller
             return await engineController.Run(request);
         }
 
+        if (HttpContext.Features.Get<FormEngineGrpcDispatch>()?.Target != null && route.Legacy?.Fallback == "LegacyOs")
+            return StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (route.PostOnly && !HttpMethods.IsPost(Request.Method))
             return Json(new DosResult(0, null, "该用户会话动作仅支持 POST 请求。"));
         if (!HttpMethods.IsPost(Request.Method) && !HttpMethods.IsGet(Request.Method))
@@ -213,6 +222,14 @@ public sealed class LegacyMobileCompatibilityController : Controller
             return new ContentResult { StatusCode = response.StatusCode, ContentType = response.ContentType, Content = response.Body };
         }
         return Json(fallback);
+    }
+
+    private static bool SupportsGrpcJson(object model)
+    {
+        var responseType = DynamicHelper.GetDynamicStringValue(model, "ResponseType", "").Trim();
+        return !DynamicHelper.GetDynamicBoolValue(model, "ResponseFile")
+            && (responseType.Length == 0 || responseType == "0"
+                || responseType.Equals("JSON", StringComparison.OrdinalIgnoreCase));
     }
 
     internal static string ResolveTenant(string path, string queryTenant, JObject request,

@@ -104,6 +104,7 @@ namespace Microi.net
         public string OwnerOsClient { get; set; }
         public string ApiEngineKey { get; set; }
         public long FencingToken { get; set; }
+        public DateTime CreateTime { get; set; }
         public JObject TrustedCurrentUser { get; set; }
     }
 
@@ -621,6 +622,7 @@ namespace Microi.net
                 OwnerOsClient = active.Record.OsClient,
                 ApiEngineKey = active.Record.ApiEngineKey,
                 FencingToken = active.Record.FencingToken,
+                CreateTime = active.Record.CreateTime,
                 TrustedCurrentUser = ParseObject(active.Record.TrustedUserJson)
             };
             return true;

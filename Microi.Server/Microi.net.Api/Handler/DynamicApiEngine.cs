@@ -299,6 +299,8 @@ namespace Microi.net.Api
                 // otherwise the controller can only look up by ApiAddress and a
                 // historical duplicate address may execute the wrong policy row.
                 var originalPath = httpContext.Request.Path.Value ?? string.Empty;
+                var grpcDispatch = httpContext.Features.Get<FormEngineGrpcDispatch>();
+                if (grpcDispatch is { Target: null }) return null;
                 // 三个精确上传协议交给原 attribute 端点，先验证文件流再建立可信作用域。
                 // 不能返回 HDFS/Upload 动态值：同一 Action 的三个路由别名会被展开成
                 // 同优先级候选而发生歧义。只撤销当前动态候选，不标记整次请求缺失；
@@ -352,7 +354,7 @@ namespace Microi.net.Api
                 // 当前租户配置的 ApiAddress/ApiRoutes 仍是第一事实源。
 
                 // 提取 OsClient（多来源优先级解析）
-                var osClient = osClientFromPath;
+                var osClient = grpcDispatch?.Tenant ?? osClientFromPath;
                 if (osClient.DosIsNullOrWhiteSpace())
                 {
                     osClient = ResolveUniquePathTenant(apiPath);

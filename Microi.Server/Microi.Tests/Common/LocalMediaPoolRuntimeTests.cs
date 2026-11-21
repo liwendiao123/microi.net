@@ -13,7 +13,8 @@ public sealed class LocalMediaPoolRuntimeTests
     [Fact]
     public async Task ExclusiveLostResponseOnlyQueriesOriginalAndPreservesCpuDirectorSeparation()
     {
-        using var f = new Fixture(exclusive: true) { LoseResponse = true };
+        using var f = new Fixture(exclusive: true) { LoseResponse = true, ExclusivePhysicalFreeMiB = 70575 };
+        f.Configuration.MinimumIdleFreeVramMiB = 71680;
         var parameters = f.Parameters();
         Assert.Equal(2, (await f.Run(parameters, 1)).Code);
         Assert.Equal("Unknown", f.Store.Current!.State);
@@ -24,7 +25,8 @@ public sealed class LocalMediaPoolRuntimeTests
         Assert.Equal(1, f.FileWrites);
         Assert.Equal("Released", f.Store.Current!.State);
         Assert.All(f.RequestHosts, host => Assert.Contains(host, new[] { "image-1.test", "legacy.test" }));
-        Assert.Equal(2, f.ExclusivePhysicalMemoryChecks);
+        // 物理显存仍检查新任务准入。推理已完成且队列为空时，常驻显存不能阻塞原单结算。
+        Assert.Equal(1, f.ExclusivePhysicalMemoryChecks);
     }
 
     [Fact]
@@ -245,6 +247,7 @@ public sealed class LocalMediaPoolRuntimeTests
         internal AiLocalMediaConfiguration Configuration { get; }
         internal bool ExhaustRamAtClaim, LoseResponse, CurrentConfigurationUnavailable, ReplacedInstance;
         internal int PromptPosts, FileWrites, ObservationCalls, Unloads, ExclusivePhysicalMemoryChecks;
+        internal long ExclusivePhysicalFreeMiB = 72 * 1024;
         internal int CompleteFailuresRemaining;
         internal bool MeasurementAdministrator = true;
         private bool _claimed;
@@ -337,7 +340,7 @@ public sealed class LocalMediaPoolRuntimeTests
             {
                 ExclusivePhysicalMemoryChecks++;
                 return Reply(new() { ["devices"] = new JArray(new JObject
-                { ["type"] = "cuda", ["vram_free"] = 72L << 30, ["torch_vram_free"] = 0 }) });
+                { ["type"] = "cuda", ["vram_free"] = ExclusivePhysicalFreeMiB << 20, ["torch_vram_free"] = 0 }) });
             }
             if (path == "/prompt")
             {
