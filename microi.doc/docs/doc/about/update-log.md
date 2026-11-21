@@ -5,7 +5,7 @@
   <div class="mci-release-scope-banner__mark" aria-hidden="true"><span>μ</span><i></i><i></i><i></i></div>
   <div class="mci-release-scope-banner__content">
     <p class="mci-release-scope-banner__eyebrow">MICROI FRAMEWORK RELEASES</p>
-    <h2 id="mci-release-scope-title">先分清两类更新，升级才会真正生效</h2>
+    <p id="mci-release-scope-title">先分清两类更新，升级才会真正生效</p>
     <p class="mci-release-scope-banner__lead">本页只记录 <strong>Microi吾码 AI 开发框架</strong>的升级内容，不包含应用商城中各个应用的更新日志。</p>
     <div class="mci-release-scope-banner__paths">
       <article>
@@ -20,6 +20,23 @@
     <p class="mci-release-scope-banner__note"><b>提示</b>：只升级平台不会自动更新已安装应用；只更新应用也不会替代平台源码或镜像升级。</p>
   </div>
 </section>
+
+## v9.2.0 - (2026-11-21 18:26)
+
+- API 和平台后端类库升级为 .NET 11，API Docker 使用 ASP.NET Core 11 运行镜像。源码编译需要 .NET 11 SDK。
+- `Dos.Common` 和 `Dos.ORM` 的 NuGet 包同时提供 `netstandard2.1` 和 `net11.0` 资产。调整 Redis、MongoDB 驱动接入及现代 .NET 下的 ORM 对象克隆兼容。
+- 补充 Quartz 集群接续及计划时刻去重回归。本地测试复用 `.microi-local` 选定的已有依赖。
+- 提供 gRPC 表单引擎、接口引擎及已映射控制器调用，协议和多语言示例见 `Microi.gRPC`。
+
+## v9.1.21 - (2026-11-20)
+
+- 在线一键安装默认接入吾码服务器运维面板，复用既有面板时回读实际就绪状态。
+- Java 后端微服务试点支持私有源码快照、JAR 发布、运行状态回读、候选切换和按世代回滚。
+
+## v9.1.20 - (2026-11-20)
+
+- 本机视频排队超过 60 分钟且确认未投递时，按原任务结算并解除准备占用。已投递的任务继续查询原推理编号。
+- 修复本机视频已生成却因固定空闲显存门槛而无法结算的问题。新任务继续按实际资源和档位准入。
 
 ## v9.1.18 - (2026-11-18)
 

@@ -9,7 +9,7 @@
   </ItemGroup>
   <PropertyGroup>
     <!-- dotnet build -c Release -->
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>11.0</LangVersion>
     <OutputType>Library</OutputType>
     <Authors>Microi</Authors>

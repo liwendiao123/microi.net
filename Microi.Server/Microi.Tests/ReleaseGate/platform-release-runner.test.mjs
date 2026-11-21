@@ -188,11 +188,13 @@ test('regular platform frontend release runs general browsers and component C# w
  assert.ok(receipt.excludedScopes.includes('RealPaidAI'));
 });
 
-test('platform release rejects inherited Docker fixture selectors before any test or provisioning process',()=>{
- for(const inherited of [{MICROI_GATE_TEST_MYSQL_AUTO:'1'},{MICROI_GATE_TEST_MYSQL_CONTAINER:'old-container'}]){
-  const {result,calls,receipt}=runFixture('success','PlatformRelease',inherited,false,true);
-  assert.notEqual(result.status,0);assert.equal(receipt,null);assert.deepEqual(calls,[]);
-  assert.match(result.stdout+'\n'+result.stderr,/automatic Docker test provisioning is not allowed/);
+test('platform test entry points reject inherited Docker fixture selectors before launching a process',()=>{
+ for(const mode of ['Quick','Full','PlatformRelease']){
+  for(const inherited of [{MICROI_GATE_TEST_MYSQL_AUTO:'1'},{MICROI_GATE_TEST_MYSQL_CONTAINER:'old-container'}]){
+   const {result,calls,receipt}=runFixture('success',mode,inherited);
+   assert.notEqual(result.status,0);assert.equal(receipt,null);assert.deepEqual(calls,[]);
+   assert.match(result.stdout+'\n'+result.stderr,/Automatic Docker test provisioning is not allowed/);
+  }
  }
 });
 

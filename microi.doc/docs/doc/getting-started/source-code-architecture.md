@@ -39,7 +39,7 @@ Microi吾码不是单一的后台管理模板。完整工程由低代码运行�
 
 | 目录 | 技术与职责 | 继续阅读 |
 |---|---|---|
-| `Microi.Server/` | .NET 10 后端解决方案，包含 API、核心引擎、缓存、文件、消息、AI、OCR、任务与多数据库能力 | 本页“后端项目” |
+| `Microi.Server/` | .NET 11 后端解决方案，包含 API、核心引擎、缓存、文件、消息、AI、OCR、任务与多数据库能力 | 本页“后端项目” |
 | `Microi.Client/` | Vue 3 + Vite + Element Plus 管理端；同时承载经典界面、WebOS、移动 Web 页、表单/页面/打印/流程/可视化设计器 | [PC、WebOS 与移动端](/doc/system-engine/multi-end-client) |
 | `Microi.UI/` | 跨 Web、UniApp 的 MCI-UI 设计令牌、组件与交付规范 | [吾码 UI](/doc/system-engine/microi-ui) |
 | `Microi.Unity/` | Unity 2022.3 LTS 的 UPM SDK：V8/DiyToken 客户端、WebGL 宿主桥、可恢复 Editor 工具箱和构建能力；不是 .NET 服务端类库 | [Unity 3D 与 WebGL](/doc/system-engine/unity-integration) |

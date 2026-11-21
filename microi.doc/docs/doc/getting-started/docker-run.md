@@ -2728,7 +2728,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 | 全部吾码容器统一加入 `microi.slice` | 当前共享池仅用于 API 与新建主数据库；面板独立限额，其它服务按各自配置运行。NAS 不默认启用 systemd Slice |
 | MySQL “8 GB 优化”固定 `5G` 缓冲、较大连接/IO参数 | 当前保留完整 16 GiB 示例并按预算调整。旧 `innodb_flush_log_at_trx_commit=2` / `sync_binlog=1000` 代表持久化取舍，SSD 不会使延迟刷盘天然无风险；不能把旧套餐直接覆盖生产配置 |
 | 翻译服务通过额外 API 环境变量配置 | 已改为 SaaS 引擎的翻译 Provider / URL / Key；生产 API 仍只接受本页十项启动配置。独立翻译服务的自身环境变量继续按其 Compose 配置 |
-| Vue 2 / .NET 8、旧 `microi-os` / `microi-client` 镜像名 | 仅用于原版本维护；当前源码的 .NET 10、Vue 3、`microi-web` 和打包目录见下文，不混用旧 Dockerfile |
+| Vue 2 / .NET 8、旧 `microi-os` / `microi-client` 镜像名 | 仅用于原版本维护。当前源码使用 .NET 11、Vue 3、`microi-web` 和下文的打包目录 |
 
 已有项目确需保留 Schema 向量增强时，部署 Ollama、`nomic-embed-text` 与 Qdrant 后，还需由管理员在 **AI 引擎 → 向量数据库（可选）** 配套核对 `EnableVectorDatabase`、`EmbeddingApiUrl`、`QdrantHost`、`QdrantPort`、`QdrantApiKey`。默认关闭或字段为空时不连接、初始化或同步向量服务；安装容器不会自动打开开关，也不会批量改写 `mic_ai`。HTTP 与旧 gRPC 的 collection / 向量维度要与实际模型输出一致，不能沿用早期把 `nomic-embed-text` 一概写成 384 维的描述。详见 [AI 引擎的 Schema 检索与可选向量配置](../system-engine/ai-engine.md)。这条兼容链路与视觉行为模型无关。
 
@@ -2743,7 +2743,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 
 ### 本地打包并上传 Docker 镜像：后端
 
-当前后端为 .NET 10。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。旧文的 .NET 8、`COPY net8.0/` 只对应旧版本，不能用于当前项目。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`；不要把整个源码或普通编译目录作为发布产物复制。
+当前 API 使用 .NET 11，运行镜像包含 ASP.NET Core 11。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`。
 
 下面是当前运行时 Dockerfile。构建机需已有依赖访问权限；Node 运行时也是现有后端运行依赖，不能只留下 .NET 基础镜像。
 

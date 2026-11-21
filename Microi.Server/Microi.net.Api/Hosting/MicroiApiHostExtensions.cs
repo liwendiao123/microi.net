@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Dos.Common;
+using Grpc.AspNetCore.Server;
 using Microi.net;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Cors.Infrastructure;
@@ -201,7 +202,13 @@ public static class MicroiApiHostExtensions
                 });
             };
         });
-        services.AddHttpContextAccessor();
+        FormEngineGrpcHttpContextAccessor.Register(services);
+        services.AddScoped<PlatformGrpcDispatcher>();
+        services.AddGrpc(options =>
+        {
+            options.MaxReceiveMessageSize = PlatformGrpcDispatcher.RequestLimit + 16 * 1024;
+            options.MaxSendMessageSize = PlatformGrpcDispatcher.ResponseLimit + 16;
+        });
         services.AddAuthorization();
         services.AddResponseCompression(options =>
         {
@@ -304,9 +311,11 @@ public static class MicroiApiHostExtensions
             }
             await next();
         });
+        FormEngineGrpcDispatch.Capture(app);
         // 动态路由会访问缓存/数据库；观测必须在路由前进入，否则慢请求会漏算这段时间。
         app.UseSystemObservability();
         app.UseRouting();
+        app.Use(FormEngineGrpcDispatch.RequireMappedController);
         // 路由元数据只在 ASP.NET 宿主解析；旧 netstandard 压力中间件消费可信 Items 标记，
         // 不能仅凭客户端提交的 URL 前缀或 Header 绕过业务请求槽。
         app.Use(async (context, next) =>
@@ -319,10 +328,16 @@ public static class MicroiApiHostExtensions
         app.UseCors("any");
         app.UseResponseCompression();
         app.UseSecurityGuard();
-        app.UseRequestPressureGuard();
+        app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<GrpcMethodMetadata>() == null, branch =>
+        {
+            branch.UseRequestPressureGuard();
+        });
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapMicroiApiRootPage();
+        app.MapGrpcService<FormEngineGrpcService>();
+        app.MapGrpcService<ApiEngineGrpcService>();
+        app.MapGrpcService<ControllerGrpcService>();
         // 负顺序确保先判当前租户接口引擎，不能让同地址的 attribute Controller 抢先。
         app.MapDynamicControllerRoute<DynamicRoute>("apiengine/{*path}", state: null, order: -100);
         app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");

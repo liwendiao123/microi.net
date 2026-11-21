@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- dotnet build -c Release -->
     <!-- 若升级此类库版本号，必须同时升级Microi.net版本号 -->
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFrameworks>netstandard2.1;net11.0</TargetFrameworks>
     <Version>9.1.18</Version>
     <AssemblyVersion>9.1.18</AssemblyVersion>
     <FileVersion>9.1.18</FileVersion>

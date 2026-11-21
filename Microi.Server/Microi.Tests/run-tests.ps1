@@ -35,8 +35,8 @@ if (($AllPlatformTests -or $PlatformFrontendTests) -and $Mode -ne 'PlatformRelea
     throw 'Platform browser switches are only valid with PlatformRelease; they do not select desktop products.'
 }
 if ($AllPlatformTests -and $PlatformFrontendTests) { throw 'Select the regular frontend scope or the explicit all-platform scope, not both.' }
-if ($Mode -eq 'PlatformRelease' -and ($env:MICROI_GATE_TEST_MYSQL_AUTO -eq '1' -or $env:MICROI_GATE_TEST_MYSQL_CONTAINER)) {
-    throw 'PlatformRelease must reuse existing native database fixtures; automatic Docker test provisioning is not allowed.'
+if ($Mode -ne 'Panel' -and ($env:MICROI_GATE_TEST_MYSQL_AUTO -eq '1' -or $env:MICROI_GATE_TEST_MYSQL_CONTAINER)) {
+    throw 'Automatic Docker test provisioning is not allowed. Use .microi-local to locate the existing dependencies and select an authorized native database fixture.'
 }
 # 服务器面板独立于业务 API；真实 Docker、ACME、旧协议和两个 Linux 安装顺序走专项门禁。
 # 不把这种有主机副作用的验收混进 Quick，也不让缺少任一专项的回执变成 Full 成功。

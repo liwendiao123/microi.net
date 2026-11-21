@@ -4,7 +4,7 @@
     <!-- 本地运行编译后的项目：dotnet Microi.net.Api.dll __urls=http://0.0.0.0:8080 【需替换__urls】 -->
     <!-- 本地运行项目：dotnet run __launch-profile Microi.net.Api -->
     <MicroiLocalRunCommand>Push-Location Microi.Server/Microi.net.Api; dotnet run --launch-profile Microi.net.Api; Pop-Location</MicroiLocalRunCommand>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>d0207c65-1d39-4295-b91e-ef94ae32985c</UserSecretsId>
@@ -27,6 +27,13 @@
     <!-- 禁用 Razor SDK 的默认编译 -->
     <UseRazorBuildServer>false</UseRazorBuildServer>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore.Server" Version="2.71.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.71.0" PrivateAssets="all" />
+    <PackageReference Include="Google.Protobuf" Version="3.32.0" />
+    <Protobuf Include="../../Microi.gRPC/proto/microi_form_engine.proto" GrpcServices="Server" />
+  </ItemGroup>
 
   <!-- 确保 Views 文件夹被发布 -->
   <ItemGroup>
@@ -56,7 +63,7 @@
 
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <WarningLevel>4</WarningLevel>
-    <DocumentationFile>bin\Debug\net10.0\Microi.net.Api.xml</DocumentationFile>
+    <DocumentationFile>bin\Debug\$(TargetFramework)\Microi.net.Api.xml</DocumentationFile>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DebugType>none</DebugType>
@@ -78,10 +85,11 @@
   <ItemGroup>
     <!-- DiyToken 保持为平台会话体系；Fido2 只负责标准 WebAuthn/Passkey 验签，不引入 ASP.NET Identity。 -->
     <PackageReference Include="Fido2" Version="4.0.1" />
+    <PackageReference Include="System.Formats.Cbor" Version="9.0.24" />
     <!-- Fido2 传递引用旧版 PKCS；固定同主版本安全补丁，保持既有 Passkey 验签行为。 -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation" Version="11.0.0" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.21.0" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.21.0" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.21.0" />
@@ -89,11 +97,11 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <!-- Senparc.CO2NET.WebApi transitively pins Annotations 6.5.0, which is ABI-incompatible with Swashbuckle 10.x. -->
     <PackageReference Include="Swashbuckle.AspNetCore.Annotations" Version="10.2.3" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.10" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.NewtonsoftJson" Version="10.0.10" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="10.0.13" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.10" />
-    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.NewtonsoftJson" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.0" />
     <!-- Senparc.Weixin.AspNet still declares the removed 0.2.0 baseline; pin the compatible stable packages NuGet already selects. -->
     <PackageReference Include="ModelContextProtocol" Version="1.4.1" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.4.1" />
@@ -195,23 +203,33 @@
     <ProjectReference Include="../Microi.MemoryDiagnostics/Microi.MemoryDiagnostics.csproj" ReferenceOutputAssembly="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishDir;OutputPath;BaseOutputPath" />
   </ItemGroup>
-  <Target Name="CopyMemoryDiagnosticsHelper" AfterTargets="Build">
+  <Target Name="ResolveMemoryDiagnosticsHelperFiles" DependsOnTargets="ResolveProjectReferences">
+    <!-- 配套诊断进程的文件必须由本次构建提供，隔离输出时不能从共享 bin 取旧版本。 -->
+    <MSBuild Projects="../Microi.MemoryDiagnostics/Microi.MemoryDiagnostics.csproj"
+             Targets="GetTargetPath" Properties="Configuration=$(Configuration)"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishDir;OutputPath;BaseOutputPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_MemoryDiagnosticsHelperTarget" />
+    </MSBuild>
+    <Error Condition="'@(_MemoryDiagnosticsHelperTarget)' == '' or !Exists('@(_MemoryDiagnosticsHelperTarget)')"
+           Text="本次构建的内存诊断工具缺失。" />
+    <PropertyGroup>
+      <_MemoryDiagnosticsHelperDirectory>@(_MemoryDiagnosticsHelperTarget->'%(RootDir)%(Directory)')</_MemoryDiagnosticsHelperDirectory>
+    </PropertyGroup>
     <ItemGroup>
-      <MemoryDiagnosticsFiles Include="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/net10.0/**/*"
-                              Exclude="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/net10.0/**/*.pdb" />
+      <MemoryDiagnosticsFiles Include="$(_MemoryDiagnosticsHelperDirectory)**/*"
+                              Exclude="$(_MemoryDiagnosticsHelperDirectory)**/*.pdb" />
     </ItemGroup>
+  </Target>
+  <Target Name="CopyMemoryDiagnosticsHelper" AfterTargets="Build" DependsOnTargets="ResolveMemoryDiagnosticsHelperFiles">
     <Copy SourceFiles="@(MemoryDiagnosticsFiles)"
           DestinationFiles="@(MemoryDiagnosticsFiles->'$(TargetDir)diagnostics/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="PublishMemoryDiagnosticsHelper" BeforeTargets="ComputeFilesToPublish">
+  <Target Name="PublishMemoryDiagnosticsHelper" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="ResolveMemoryDiagnosticsHelperFiles">
     <ItemGroup>
-      <MemoryDiagnosticsPublishFiles Include="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/net10.0/**/*"
-                             Exclude="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/net10.0/**/*.pdb" />
-      <MemoryDiagnosticsPublishFiles Update="@(MemoryDiagnosticsPublishFiles)">
-        <DiagnosticRelativePath>diagnostics/%(MemoryDiagnosticsPublishFiles.RecursiveDir)%(MemoryDiagnosticsPublishFiles.Filename)%(MemoryDiagnosticsPublishFiles.Extension)</DiagnosticRelativePath>
-      </MemoryDiagnosticsPublishFiles>
-      <ResolvedFileToPublish Include="@(MemoryDiagnosticsPublishFiles)">
-        <RelativePath>%(MemoryDiagnosticsPublishFiles.DiagnosticRelativePath)</RelativePath>
+      <MemoryDiagnosticsPublishFiles Include="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/$(TargetFramework)/**/*"
+                              Exclude="$(MSBuildProjectDirectory)/../Microi.MemoryDiagnostics/bin/$(Configuration)/$(TargetFramework)/**/*.pdb" />
+      <ResolvedFileToPublish Include="@(MemoryDiagnosticsFiles)">
+        <RelativePath>diagnostics/%(MemoryDiagnosticsFiles.RecursiveDir)%(MemoryDiagnosticsFiles.Filename)%(MemoryDiagnosticsFiles.Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>

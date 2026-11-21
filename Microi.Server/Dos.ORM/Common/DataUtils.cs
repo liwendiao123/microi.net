@@ -23,7 +23,11 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+#if NETCOREAPP
+using System.Runtime.Serialization;
+#else
 using System.Runtime.Serialization.Formatters.Binary;
+#endif
 using System.Security.Cryptography;
 using System.Threading;
 using Dos;
@@ -157,6 +161,18 @@ namespace Dos.ORM
         /// <returns></returns>
         public static object Clone(object obj)
         {
+#if NETCOREAPP
+            ArgumentNullException.ThrowIfNull(obj);
+            // 现代运行时不再实现 BinaryFormatter，克隆仅处理进程内对象并保留共享引用。
+            var serializer = new DataContractSerializer(obj.GetType(), new DataContractSerializerSettings
+            {
+                PreserveObjectReferences = true
+            });
+            using var stream = new MemoryStream();
+            serializer.WriteObject(stream, obj);
+            stream.Position = 0L;
+            return serializer.ReadObject(stream);
+#else
             using (MemoryStream stream = new MemoryStream())
             {
                 BinaryFormatter formatter = new BinaryFormatter();
@@ -164,6 +180,7 @@ namespace Dos.ORM
                 stream.Position = 0L;
                 return formatter.Deserialize(stream);
             }
+#endif
         }
 
         /// <summary>

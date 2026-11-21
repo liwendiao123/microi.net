@@ -2253,7 +2253,7 @@ ensure_docker_running() {
 }
 
 # 为现有 Dockerfile 生成最小上下文白名单。Docker 构建目录仍保持兼容，
-# 但后端只能读取 publish，前端只能读取 dist/default.conf，net10.0 永不发送。
+# 但后端只能读取 publish，前端只能读取 dist/default.conf，框架编译目录永不发送。
 prepare_docker_context() {
     local plan_type="$1"
     local build_dir=""
@@ -2277,7 +2277,7 @@ publish/appsettings.json.*
 publish/.microi-local
 publish/smoke-config.json
 EOF
-        print_info "后端 Docker 上下文已限制为 publish/（net10.0 已排除）"
+        print_info "后端 Docker 上下文已限制为 publish/（框架编译目录已排除）"
     elif [ "$plan_type" = "client" ]; then
         build_dir="Microi.Client/bin/Release"
         if [ ! -f "$build_dir/dist/index.html" ]; then
@@ -2392,7 +2392,7 @@ docker_push_plan() {
     local _docker_build_ok=false
     local _docker_build_attempt=1
     local -a _base_images=(
-        --build-arg "MICROI_ASPNET_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/dotnet-aspnet:10.0.13"
+        --build-arg "MICROI_ASPNET_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/dotnet-aspnet:11.0.0"
         --build-arg "MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9"
         --build-arg "MICROI_NGINX_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/nginx:acs-sample-20260909"
     )

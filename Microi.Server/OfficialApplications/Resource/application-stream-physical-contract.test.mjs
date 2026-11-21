@@ -3,10 +3,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import { auditTable, auditColumns, gateIndexes, applyApplicationStreamPhysicalContract } from './application-stream-physical-contract.mjs';
 import { validateOfficialPackageInstallContracts } from './resource-sync-core.mjs';
 import { mysqlRuntimeCaseSelected } from '../../Microi.Tests/ReleaseGate/runtime-case-selection.mjs';
@@ -143,8 +142,6 @@ function physicalFile(value, label) {
   return value;
 }
 function nativeTransport() {
-  assert.equal(requestedContainer, undefined, 'native MySQL cannot use a container');
-  assert.equal(autoMysql, false, 'native MySQL cannot enable automatic Docker');
   const config = physicalFile(nativeConfig, 'native MySQL configuration');
   const python = physicalFile(nativePython, 'native MySQL Python');
   assert.match(path.basename(python), /^python(?:\d+(?:\.\d+)?)?(?:\.exe)?$/i);
@@ -182,57 +179,13 @@ function nativeTransport() {
 }
 // Only the test runner's ordinary PC-only scope can leave this optional runtime
 // unselected. Explicit runtime inputs and Full retain the original test and guards.
-if (mysqlRuntimeCaseSelected(process.env, true)) test('isolated MySQL: empty install, old missing ledger, reinstallation and index/data conflicts', { skip: !nativeRequested && !requestedContainer && !autoMysql }, async t => {
-  let container = requestedContainer;
-  const native = nativeRequested ? nativeTransport() : null;
-  const owner = autoMysql ? 'microservice-gate-contract-' + randomUUID() : 'microservice-gate-contract-20261013';
-  if (autoMysql) {
-    assert.equal(requestedContainer, undefined, '自动模式不能复用调用方的现有容器');
-    container = 'microi-gate-contract-' + randomUUID().slice(0, 12);
-    const image = process.env.MICROI_GATE_TEST_MYSQL_IMAGE;
-    assert.ok(image && /^[A-Za-z0-9./:@_-]+$/.test(image), '自动验收必须显式提供已核验的 MICROI_GATE_TEST_MYSQL_IMAGE');
-    const started = spawnSync('docker', ['run', '--name', container, '--label', 'codex.task=' + owner,
-      '--network', 'none', '--memory', '512m', '--cpus', '1', '-e', 'MYSQL_ALLOW_EMPTY_PASSWORD=yes', '-d', image,
-      '--innodb-buffer-pool-size=64M', '--performance-schema=OFF', '--max-connections=20'], { encoding: 'utf8' });
-    assert.equal(started.status, 0, started.stderr);
-    t.after(() => {
-      const owned = spawnSync('docker', ['inspect', '--format', '{{index .Config.Labels "codex.task"}}', container], { encoding: 'utf8' });
-      assert.equal(owned.status, 0); assert.equal(owned.stdout.trim(), owner);
-      const removed = spawnSync('docker', ['rm', '-f', '-v', container], { encoding: 'utf8' });
-      assert.equal(removed.status, 0, removed.stderr);
-    });
-    let ready = false;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      // 初始化临时 mysqld 也会回答 ping；必须确认主进程已 exec 为正式服务。
-      const processReady = spawnSync('docker', ['exec', container, 'sh', '-c', 'test "$(cat /proc/1/comm)" = mysqld && mysqladmin ping -uroot'], { encoding: 'utf8' });
-      if (processReady.status === 0) { ready = true; break; }
-      await delay(500);
-    }
-    assert.equal(ready, true, '专属 MySQL 在50秒内未达到正式主进程就绪');
-    t.diagnostic('专属 MySQL 容器 ' + container + '，上限512MiB/1CPU，无宿主端口；结束后按唯一label清理');
-  }
-  let db = 'gate_contract';
-  if (native) {
-    db = native('init').database;
-    t.after(() => native('cleanup'));
-    t.diagnostic('Native MySQL uses a random owner-marked database; no Docker or shared database reset');
-  } else {
-    assert.match(container, /^microi-gate-contract-/);
-    const ownership = spawnSync('docker', ['inspect', '--format', '{{index .Config.Labels "codex.task"}}', container], { encoding: 'utf8' });
-    assert.equal(ownership.status, 0); assert.equal(ownership.stdout.trim(), owner);
-  }
-  function sql(text, withDb = true) {
-    if (native) {
-      assert.equal(withDb, true, 'native SQL cannot execute without its owned database');
-      return native('query', text).rows;
-    }
-    const result = spawnSync('docker', ['exec', '-i', container, 'mysql', '-uroot', '-B', ...(withDb ? [db] : [])], { input: text, encoding: 'utf8' });
-    if (result.status !== 0) throw Error(result.stderr || result.stdout);
-    const lines = result.stdout.trim().split('\n');
-    if (!result.stdout.trim()) return [];
-    const headers = lines.shift().split('\t');
-    return lines.map(line => Object.fromEntries(line.split('\t').map((value, i) => [headers[i], value === 'NULL' ? null : value])));
-  }
+if (mysqlRuntimeCaseSelected(process.env, true)) test('isolated MySQL: empty install, old missing ledger, reinstallation and index/data conflicts', { skip: !nativeRequested && !requestedContainer && !autoMysql }, t => {
+  assert.ok(!requestedContainer && !autoMysql, 'MySQL Docker fixtures are retired. Use the existing authorized native MySQL fixture.');
+  const transport = nativeTransport();
+  transport('init');
+  t.after(() => transport('cleanup'));
+  t.diagnostic('Native MySQL uses a random owner-marked database');
+  const sql = text => transport('query', text).rows;
   const statements = packageModel.DDLStatements.filter(row => [auditTable, 'sys_microistore', 'mci_ai_app_version', 'mci_ai_app_file'].includes(row.TableName));
   const scope = context(statements, (query, args) => sql(query.replace(/@p\d+/g, key => "'" + String(args[key]).replace(/'/g, "''") + "'")));
   const install = () => {
@@ -243,7 +196,6 @@ if (mysqlRuntimeCaseSelected(process.env, true)) test('isolated MySQL: empty ins
       if (info.Kind === 'index') assert.equal(scope.ddlIndexExists(info.TableName, info.IndexName), true);
     }
   };
-  if (!native) sql('DROP DATABASE IF EXISTS `' + db + '`; CREATE DATABASE `' + db + '`;', false);
   install(); install();
   assert.equal(sql('SELECT COUNT(*) AS Count FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND INDEX_NAME=\'ux_asgt_transition_id\'')[0].Count, '1');
   sql('DROP TABLE `' + auditTable + '`; INSERT INTO sys_microistore (Id,Name) VALUES (\'existing-app\',\'保留原业务\');');

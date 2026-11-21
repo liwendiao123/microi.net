@@ -202,7 +202,7 @@ dotnet Microi.net.Auth.dll --urls=http://0.0.0.0:1051
 4. 可将服务制作为 Windows 服务：
 
 ```bash
-sc create microi-api binPath="C:\Microi\Microi.net.Auth\net10.0\Microi.net.Api.exe"
+sc create microi-api binPath="C:\Microi\Microi.net.Auth\net11.0\Microi.net.Api.exe"
 ```
 
 ---

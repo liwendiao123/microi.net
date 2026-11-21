@@ -24,7 +24,7 @@ using System.Text.RegularExpressions;
 using System.Web;
 using Microsoft.AspNetCore.Http;
 
-#if NETSTANDARD
+#if NETSTANDARD || NETCOREAPP
 using Microsoft.Extensions.Primitives;
 #endif
 
