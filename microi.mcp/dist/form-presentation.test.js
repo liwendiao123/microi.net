@@ -63,6 +63,13 @@ test('MCP wire schemas carry presentation patches and reject unsupported modes',
         }
         assert.notEqual((await call('microi_update_table', { id: 't1', fieldDescriptionMode: 'tooltip' })).isError, true);
         assert.equal(writes.at(-1).FieldDescriptionMode, 'tooltip');
+        for (const [count, badge] of [[true, false], [false, true], [true, true], [false, false], [null, null]]) {
+            assert.notEqual((await call('microi_update_table', { id: 't1', formHideNavigationCount: count, formHideNavigationBadge: badge })).isError, true);
+            assert.equal(writes.at(-1).FormNavigationVisibility.HideCount, count);
+            assert.equal(writes.at(-1).FormNavigationVisibility.HideBadge, badge);
+        }
+        await call('microi_update_table', { id: 't1', description: '保持导航配置' });
+        assert.equal(Object.hasOwn(writes.at(-1), 'FormNavigationVisibility'), false);
         for (const value of ['75%', 600, null, '']) {
             assert.notEqual((await call('microi_update_table', { id: 't1', formOpenHeight: value })).isError, true);
             assert.equal(writes.at(-1).FormOpenHeight, value === null ? null : String(value));
@@ -71,6 +78,8 @@ test('MCP wire schemas carry presentation patches and reject unsupported modes',
         assert.equal((await call('microi_update_field', { id: 'f1', tableAlign: 'justify' })).isError, true);
         assert.equal((await call('microi_update_table', { id: 't1', fieldDescriptionMode: 'icon' })).isError, true);
         assert.equal((await call('microi_update_table', { id: 't1', formOpenHeight: {} })).isError, true);
+        assert.equal((await call('microi_update_table', { id: 't1', formHideNavigationCount: 'false' })).isError, true);
+        assert.equal((await call('microi_update_table', { id: 't1', formHideNavigationBadge: 2 })).isError, true);
         assert.equal(writes.length, count);
         const catalog = await call('microi_get_form_component_catalog', { component: 'NumberText' });
         assert.equal(JSON.parse(catalog.content[0].text).metadataProperties.field.TableAlign.default, 'auto');

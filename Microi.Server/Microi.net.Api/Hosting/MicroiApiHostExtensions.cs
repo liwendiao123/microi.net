@@ -184,6 +184,7 @@ public static class MicroiApiHostExtensions
         services.TryAddSingleton(typeof(DiyFilter<>));
         // MCP 插件统一注册资产恢复后台任务；启动后复用原租户隔离、持久检查点与重试节奏。
         services.AddMicroiMcp();
+        services.AddSingleton<IJavaWorkloadRelay, JavaWorkloadRelay>();
         services.AddSingleton<DynamicRoute>();
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, JwtBearerOptionsConfigurator>();
         services.AddSingleton<IConfigureOptions<CorsOptions>, CorsOptionsConfigurator>();

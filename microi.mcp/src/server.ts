@@ -5873,6 +5873,54 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // Tool: 上传平台文件
   // ========================
   server.tool(
+    'microi_control_java_workload',
+    'Read the enrolled Java backend service or roll back its exact environment generation. The current Microi connection authorizes the request. Requires the tenant to be paired with a Microi.Panel workload node.',
+    {
+      action: z.enum(['Status', 'Rollback']).default('Status'),
+      appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+      expectedGeneration: z.number().int().safe().positive().optional(),
+      confirmExecution: z.string().optional(),
+    },
+    async (input) => {
+      if (input.action === 'Rollback' && (!input.expectedGeneration || input.confirmExecution !== `${input.appKey}:${input.expectedGeneration}`)) {
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, expectedGeneration: input.expectedGeneration, confirmExecution: `${input.appKey}:${input.expectedGeneration ?? '<generation>'}` }) }] };
+      }
+      try {
+        const result = await client.controlJavaWorkload(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    },
+  );
+  server.tool(
+    'microi_publish_java_workload',
+    'Publish one locally built Java JAR through this tenant’s Microi API to its pre-enrolled Panel node. First upload a private source snapshot with microi_upload_file_stream (Primary) and supply its verified receipt. Use the same request id after an uncertain result and read active generation before resubmitting.',
+    {
+      appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+      version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
+      sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
+      sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
+      sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      artifactSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      requestId: z.string().uuid(),
+      expectedGeneration: z.number().int().safe().nonnegative(),
+      localJarPath: z.string().min(1),
+      confirmExecution: z.string().optional(),
+    },
+    async (input) => {
+      if (input.confirmExecution !== input.requestId) {
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, version: input.version, expectedGeneration: input.expectedGeneration, confirmExecution: input.requestId }) }] };
+      }
+      try {
+        const result = await client.publishJavaWorkload(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    },
+  );
+  server.tool(
     'microi_upload_file_stream',
     `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its verified final object: requires publishPublic=true and PUBLIC:requestId, and the backend adds only that exact object's anonymous GetObject grant, preserving other bucket statements. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator, PrivateFileUpload/1 and ExplicitPublicObjectRead/1 required for public publication. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`,
     {

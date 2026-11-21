@@ -6,6 +6,9 @@
             padding: _IsTableChild ? '0px' : '0px',
             paddingTop : (_IsTableChild || diyStore.IsPhoneView) ? '0px' : '0px' }"
     >
+        <JavaBackendWorkload
+            v-if="!_IsTableChild && CurrentDiyTableModel?.Name?.toLowerCase() === 'sys_microiservice'"
+        />
         <MicroiMqttExecutionLogs
             v-if="!_IsTableChild && CurrentDiyTableModel?.Name === 'mci_mqtt_log'"
             :AllClients="true"
@@ -2224,6 +2227,7 @@ export default {
         DiySearch,
         DiyModleSearch,
         MciRenderSourceBadge,
+        JavaBackendWorkload: defineAsyncComponent(() => import("@/views/form-engine/diy-components/JavaBackendWorkload.vue")),
         MicroiMqttExecutionLogs: defineAsyncComponent(() => import("@/views/mqtt-engine/ExecutionLogs.vue")),
         ModuleFormWorkbench: defineAsyncComponent(() => import("@/views/form-engine/diy-components/module-form-workbench.vue")),
         // Vue 3: 使用 defineAsyncComponent 包装动态 import

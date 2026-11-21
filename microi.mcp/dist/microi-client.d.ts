@@ -617,6 +617,22 @@ export declare class MicroiClient {
     private recoveredWriteResult;
     private uncertainWriteFailure;
     getStatus(): Promise<ApiResponse>;
+    controlJavaWorkload(input: {
+        action: 'Status' | 'Rollback';
+        appKey: string;
+        expectedGeneration?: number;
+    }): Promise<ApiResponse>;
+    publishJavaWorkload(input: {
+        appKey: string;
+        version: string;
+        sourceSession: string;
+        sourceBindingHash: string;
+        sourceSha256: string;
+        artifactSha256: string;
+        requestId: string;
+        expectedGeneration: number;
+        localJarPath: string;
+    }): Promise<ApiResponse>;
     private checkApplicationPublishGate;
     getAdministrativeCapabilities(): Promise<ApiResponse>;
     manageSaasMinio(input: {
@@ -982,7 +998,7 @@ export declare class MicroiClient {
     getRedisStatistics(database?: number, connectionId?: string): Promise<ApiResponse>;
     getRedisKeys(pattern?: string, database?: number, pageSize?: number, cursor?: string, connectionId?: string): Promise<ApiResponse>;
     getRedisKey(key: string, database?: number, pageIndex?: number, pageSize?: number, connectionId?: string): Promise<ApiResponse>;
-    deleteRedisKeys(keys: string[], database?: number, connectionId?: string): Promise<ApiResponse>;
+    deleteRedisKeys(keys: string[], database?: number, connectionId?: string, expectedValue?: string): Promise<ApiResponse>;
     replaceRedisValue(key: string, dataType: string, value: string, database?: number, ttlSeconds?: number, connectionId?: string): Promise<ApiResponse>;
     renameRedisKey(key: string, newKey: string, database?: number, connectionId?: string): Promise<ApiResponse>;
     setRedisTtl(key: string, ttlSeconds: number, database?: number, connectionId?: string): Promise<ApiResponse>;

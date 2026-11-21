@@ -342,7 +342,7 @@ import {
 } from 'element-plus';
 import 'element-plus/dist/index.css';
 import { configureV8, subscribeContext } from './microi.js';
-import { directoryKind, directoryHash, directoryIds, directoryResolutionRows,
+import { directoryKind, directoryHash, directoryRequestId, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryModeLabels, directoryRoleTree, directoryMenuGrants,
     directoryIsProtected, directoryAssignments, directoryConcurrent, directoryAddMembers,
     setRoleMenuChecked, ensureRoleMenuPathReadable } from './enterprise-directory.js';
@@ -462,7 +462,7 @@ export default {
         },
         async call(Action, params = {}) {
             const result = await configureV8().ApiEngine.Run('platform-enterprise-directory',
-                { Action, RequestId: crypto.randomUUID(), ...params });
+                { Action, ...params, RequestId: params.RequestId || directoryRequestId() });
             if (result?.Code !== 1) throw new Error(result?.Msg || '企业目录操作未完成。');
             return result.Data;
         },
@@ -828,7 +828,7 @@ export default {
                 call: this.call.bind(this),
                 requestIdFor: (target, person) => {
                     const key = `${target}:${person}`;
-                    if (!this.assignmentRequestIds.has(key)) this.assignmentRequestIds.set(key, crypto.randomUUID());
+                    if (!this.assignmentRequestIds.has(key)) this.assignmentRequestIds.set(key, directoryRequestId());
                     return this.assignmentRequestIds.get(key);
                 }
             });
@@ -856,7 +856,7 @@ export default {
             if (this.busy) return;
             await this.guarded(async () => {
                 if (this.editType === 'new-member') return this.saveAssignment();
-                this.formRequestId ||= crypto.randomUUID();
+                this.formRequestId ||= directoryRequestId();
                 if (this.editType === 'password') {
                     if (!this.password) throw new Error('请输入新密码。');
                     const response = await configureV8().ApiEngine.Run('platform-sys-user-admin', {

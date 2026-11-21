@@ -99,7 +99,7 @@ public static class HostDiskMaintenanceEndpoints
         api.MapPost("/panel/disk/run", async (DiskRunRequest request, HostDiskMaintenanceClient client, OpsAudit audit, HttpContext ctx) =>
         {
             var result = await client.Run(request, ctx.RequestAborted);
-            audit.Write("HostDiskCleanupAccepted", ctx.User.Identity!.Name!, "已提交绑定主机预览的镜像安全清理。", taskId: result["id"]?.ToString());
+            audit.Write("HostDiskCleanupAccepted", ctx.User.Identity!.Name!, "已提交绑定主机预览的镜像安全清理。", taskId: result["id"]?.ToString() ?? string.Empty);
             return Results.Accepted(value: result);
         });
     }

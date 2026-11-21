@@ -2074,6 +2074,37 @@ export class MicroiClient {
     return this.get(API.GET_STATUS);
   }
 
+  async controlJavaWorkload(input: { action: 'Status' | 'Rollback'; appKey: string; expectedGeneration?: number }): Promise<ApiResponse> {
+    return this.post('/api/V8Debug/ControlJavaWorkload', {
+      OsClient: this.config.osClient,
+      Action: input.action,
+      AppKey: input.appKey,
+      ExpectedGeneration: input.expectedGeneration,
+    });
+  }
+
+  async publishJavaWorkload(input: {
+    appKey: string; version: string; sourceSession: string; sourceBindingHash: string;
+    sourceSha256: string; artifactSha256: string; requestId: string; expectedGeneration: number;
+    localJarPath: string;
+  }): Promise<ApiResponse> {
+    const artifact = await fs.promises.lstat(input.localJarPath);
+    if (!path.isAbsolute(input.localJarPath) || !input.localJarPath.endsWith('.jar') || !artifact.isFile()
+      || artifact.size < 1 || artifact.size > 64 * 1024 * 1024) {
+      throw new Error('发布需要不超过 64 MiB 的本机 JAR 普通文件');
+    }
+    return this.requestBinaryFileRange('/api/V8Debug/PublishJavaWorkload', {
+      appKey: input.appKey,
+      version: input.version,
+      sourceSession: input.sourceSession,
+      sourceBindingHash: input.sourceBindingHash,
+      sourceSha256: input.sourceSha256,
+      artifactSha256: input.artifactSha256,
+      requestId: input.requestId,
+      expectedGeneration: String(input.expectedGeneration),
+    }, input.localJarPath, 0, artifact.size, 'initial', 240000);
+  }
+
   private async checkApplicationPublishGate(): Promise<ApiResponse | null> {
     const status = await this.getStatus();
     if (status.Code !== 1) return status;

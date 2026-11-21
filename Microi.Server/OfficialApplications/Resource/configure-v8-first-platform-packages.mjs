@@ -856,17 +856,25 @@ function configureEngine(packageModel, definition) {
   };
 }
 
-function configureAiDataAssistant(packageModel) {
+export function configureAiDataAssistant(packageModel) {
   const engine = (packageModel.SysApiEngines || []).find(item => item.ApiEngineKey === 'mci_ai_data_assistant');
   if (!engine) throw new Error('app.microi.ai-engine.json 缺少 mci_ai_data_assistant。');
   engine.ApiV8Code = normalizeSource(fs.readFileSync(path.join(root, 'mci-ai-data-assistant.js'), 'utf8'));
-  engine.Version = 'v1.1.9';
+  engine.Version = 'v1.2.5';
   // OnlyGet 角色也可调用此受管接口；业务读权限仍由引擎按域与模型校验。
   engine.ApiRole = JSON.stringify(['$authenticated']);
   engine.AllowAnonymous = 0;
   engine.ChangeHistory = prependOnce(
     engine.ChangeHistory,
     '2026-09-06 v1.1.8 默认开放常规对话，按数据域与模型独立校验业务数据权限，支持无角色账号和有效对话模型动态发现；纯媒体型号不进入对话清单。',
+  );
+  engine.ChangeHistory = prependOnce(
+    engine.ChangeHistory,
+    '2026-11-21 v1.2.4 支持授权域匹配、歧义澄清、时间追问与对比、完整金额与状态聚合及已发布业务指标。',
+  );
+  engine.ChangeHistory = prependOnce(
+    engine.ChangeHistory,
+    '2026-11-21 v1.2.5 计数、数值合计和状态分布改由表单引擎授权后在数据库聚合，保留精确数值和失败提示。',
   );
   packageModel.ResourcePolicies ||= { SchemaVersion: 1, ApiEngines: {} };
   packageModel.ResourcePolicies.ApiEngines ||= {};

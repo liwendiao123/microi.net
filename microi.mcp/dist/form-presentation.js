@@ -20,4 +20,39 @@ export function presentationValue(record, lower, upper, values) {
 }
 export const tableAlignValue = (record) => presentationValue(record, 'tableAlign', 'TableAlign', FORM_PRESENTATION_METADATA.field.TableAlign.values);
 export const fieldDescriptionModeValue = (record) => presentationValue(record, 'fieldDescriptionMode', 'FieldDescriptionMode', FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.values);
+/** MCP 的暂存属性不进入数据库；null 恢复显示，省略不改其它导航键。 */
+export function normalizeFormNavigationVisibility(value) {
+    if (value === undefined)
+        return undefined;
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new Error('分组导航开关配置必须为对象');
+    const result = {};
+    for (const [key, flag] of Object.entries(value)) {
+        if (!['HideCount', 'HideBadge'].includes(key))
+            throw new Error('未知的分组导航开关');
+        if (flag !== null && typeof flag !== 'boolean')
+            throw new Error('分组导航开关只允许布尔值或 null');
+        result[key] = flag === true;
+    }
+    return result;
+}
+/** 从当前租户回读后仅合并两个键，复用现有 FormPresentation 列，不新增后端字段。 */
+export function mergeFormNavigationVisibility(current, flags) {
+    let config = current == null || current === '' ? {} : current;
+    if (typeof config === 'string') {
+        try {
+            config = JSON.parse(config);
+        }
+        catch {
+            throw new Error('现有表单展示配置不是有效 JSON，请先修复配置');
+        }
+    }
+    if (!config || typeof config !== 'object' || Array.isArray(config))
+        throw new Error('现有表单展示配置结构不正确');
+    const record = config;
+    const navigation = record.Navigation;
+    if (navigation != null && (typeof navigation !== 'object' || Array.isArray(navigation)))
+        throw new Error('现有分组导航配置结构不正确');
+    return JSON.stringify({ ...record, Navigation: { ...navigation, ...flags } });
+}
 //# sourceMappingURL=form-presentation.js.map
