@@ -1,4 +1,9 @@
-const nativeAccountFields = new Set(['pwdencode', 'pwdrevision', 'pwdchangerequired']);
+const nativeAccountFields = new Set([
+  'pwdencode',
+  'pwdrevision',
+  'pwdchangerequired',
+  'enterprisedirectoryonly'
+]);
 
 // A browser form may display server state but never writes it. The server independently rejects forged CRUD.
 // Project the last transport copy so late record-activity drafts cannot accidentally reintroduce these fields.

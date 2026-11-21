@@ -1,6 +1,7 @@
 import _u from "underscore";
 import { hasFieldReference } from "./table-field-data-source.js";
 import { buildIdBackedTreeFilterOptions, isIdBackedTreeFilterField } from "./column-filter-options.js";
+import { projectCredentialFormPayload } from "../credential-form-payload.mjs";
 import {
     USER_TABLE_COLUMN_PREFERENCE_ENGINE,
     USER_TABLE_COLUMN_PREFERENCE_VERSION,
@@ -289,7 +290,10 @@ LoadFabPosition() {
             }
             if (activityPlan && !activityPlan.current()) { pending.delete(saveKey); return false; }
             return await new Promise(resolve => {
-            self.DiyCommon.Post(apiUrl, param, async function (result) {
+            self.DiyCommon.Post(apiUrl, {
+                ...param,
+                _FormData: projectCredentialFormPayload(formEngineKey, param._FormData)
+            }, async function (result) {
                 try {
                 if (activityPlan && !activityPlan.current()) return resolve(false);
                 if (self.DiyCommon.Result(result)) {
@@ -421,6 +425,7 @@ LoadFabPosition() {
                         catch (error) { self._BatchSaveLoading = false; self.DiyCommon.Tips(error.message, false); return; }
                     }
                     if (activityPlan) plans.push(activityPlan);
+                    item._FormData = projectCredentialFormPayload(formEngineKey, item._FormData);
                 }
             }
             if (plans.some(plan => !plan.current())) { self._BatchSaveLoading = false; return; }
