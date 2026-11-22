@@ -1,7 +1,7 @@
 import _u from "underscore";
 import DynamicComponentCache from "@/utils/dynamicComponentCache.js";
 import { getVisiblePageTabs, resolveInitialPageTab } from "./page-tab-runtime.js";
-import { selectTableDataSourceFields } from "./table-field-data-source.js";
+import { mergeTableColumnMetadata, selectTableDataSourceFields } from "./table-field-data-source.js";
 import { tableAuditPreferenceKey, tableFieldPreferenceKey } from "../utils/user-table-column-preference.js";
 import { normalizeNotShowFields } from "../utils/not-show-fields.js";
 import { resolveDevComponentRenderSource } from "@/utils/framework-presentation.js";
@@ -925,9 +925,7 @@ export default {
                             !self.DiyCommon.IsNull(search1.Id)
                         ) {
                             // 不修改共享 diy_field 元数据，保留 SelectFields 中的模块级复合列声明。
-                            search1 = Object.assign({}, search1, (element && typeof element === 'object') ? element : {}, {
-                                AsName: (element && element.AsName) || ""
-                            });
+                            search1 = mergeTableColumnMetadata(search1, element);
                             //这里要根据 SelectFields 赋值别名
                             // if (self.SysMenuModel.SelectFields && Array.isArray(self.SysMenuModel.SelectFields)) {
                             //     var search2 = _u.where(self.SysMenuModel.SelectFields, {

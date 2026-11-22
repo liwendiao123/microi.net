@@ -152,10 +152,10 @@ export function getFormBannerChildRelationFields(fields) {
  * The server response may contain full-row DataCount plus SUM values from the
  * child module. Only semantically meaningful numeric fields are surfaced.
  */
-export function buildFormBannerRelatedMetrics(relationField, childFields, response, maxItems = 3) {
+export function buildFormBannerRelatedMetrics(relationField, childFields, response, maxItems = 3, presentationText = (_key, fallback) => fallback) {
     if (!response || Number(response.Code) !== 1) return [];
     const relationName = fieldName(relationField) || "TableChild";
-    const relationLabel = stringValue(relationField && relationField.Label) || "关联明细";
+    const relationLabel = stringValue(relationField && relationField.Label) || presentationText("relatedDetails", "关联明细");
     const statistics = isRecord(response.DataAppend) && isRecord(response.DataAppend.StatisticsFields)
         ? response.DataAppend.StatisticsFields
         : {};
@@ -173,7 +173,9 @@ export function buildFormBannerRelatedMetrics(relationField, childFields, respon
                 if (value === undefined || value === null || value === "") return null;
                 return {
                     Key: `child:${relationName}:${name}`,
-                    Label: `${stringValue(field.Label) || name}合计`,
+                    Label: presentationText("fieldTotal", `${stringValue(field.Label) || name}合计`, {
+                        label: stringValue(field.Label) || name
+                    }),
                     Value: value,
                     Icon: "fas fa-calculator",
                     Source: "TableChild",
@@ -185,9 +187,9 @@ export function buildFormBannerRelatedMetrics(relationField, childFields, respon
     const countMetric = Number.isFinite(countValue)
         ? [{
             Key: `child:${relationName}:count`,
-            Label: `${relationLabel}数量`,
+            Label: presentationText("relatedCount", `${relationLabel}数量`, { label: relationLabel }),
             Value: countValue,
-            Suffix: "条",
+            Suffix: presentationText("recordUnit", "条"),
             Icon: "fas fa-list-ol",
             Source: "TableChild",
             SourceLabel: relationLabel

@@ -50,6 +50,20 @@ export function hasFieldReference(value, fieldId) {
     });
 }
 
+export function mergeTableColumnMetadata(field, selection) {
+    const selected = selection && typeof selection === "object" ? selection : {};
+    // 旧版模块会保存字段标签的快照。只有不同于原始标签的菜单级标题才是显式覆盖。
+    const label = selected.Label;
+    return {
+        ...field,
+        ...selected,
+        AsName: selected.AsName || "",
+        Label: typeof label === "string" && label.trim() && label !== field._RawLabel
+            ? label
+            : field.Label
+    };
+}
+
 /**
  * 表格页会加载主表与 JoinTable 的完整字段元数据。主表字段仍需全部初始化，
  * 以保证后续打开表单时下拉数据可用；跨表字段只初始化菜单实际引用的字段，
