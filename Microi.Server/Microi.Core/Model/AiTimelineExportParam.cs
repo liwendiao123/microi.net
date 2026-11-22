@@ -45,6 +45,13 @@ namespace Microi.net
         public AiPrivateAudioFieldReference Source { get; set; }
         public string ExpectedSha256 { get; set; }
     }
+    /// <summary>本地媒体工作流使用的本人私有上传视频检查请求。</summary>
+    public sealed class AiPrivateVideoAssetInspectParam
+    {
+        public string RequestId { get; set; }
+        public AiPrivateAudioFieldReference Source { get; set; }
+        public string ExpectedSha256 { get; set; }
+    }
     /// <summary>本人标准上传音频的CPU检查收据，不冒充模型生成的NativeTaskId。</summary>
     public sealed class AiTimelineAssetAudioTrack
     {

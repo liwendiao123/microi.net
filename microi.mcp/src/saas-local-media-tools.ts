@@ -10,7 +10,8 @@ const profileVersion = z.string().regex(/^[1-9][0-9]{0,8}$/).refine(controlFree)
 const profileBinding = z.object({
   Node: profileKey, Input: profileKey,
   Value: z.enum(['Prompt', 'NegativePrompt', 'Width', 'Height', 'Frames', 'Seed', 'Reference0', 'Reference1',
-    'VoiceId', 'Language', 'StylePreset', 'AudioReference', 'DrivingVideoReference', 'ReferenceAudioFromVideo']),
+    'VoiceId', 'Language', 'StylePreset', 'AudioReference', 'DrivingVideoReference', 'ReferenceAudioFromVideo',
+    'SubjectPositivePoints', 'SubjectNegativePoints']),
 }).strict();
 export const localMediaProfileSchema = z.object({
   Key: profileKey, Name: z.string().min(1).max(128).refine(s => s.trim().length > 0 && !/[\u0000-\u001f\u007f-\u009f]/.test(s)),
@@ -22,20 +23,24 @@ export const localMediaProfileSchema = z.object({
   AudioDurationLimitMs: z.number().int().min(0).max(5000).optional(),
   DrivingVideoReferenceCount: z.number().int().min(0).max(1).optional(),
   ReferenceAudioFromVideoCount: z.number().int().min(0).max(1).optional(),
+  SubjectMaskPoints: z.boolean().optional(),
   MinimumFreeVramMiB: z.number().int().min(8192).max(1024 * 1024),
   OutputNode: profileKey, OutputKey: z.enum(['images', 'videos', 'gifs', 'audio']),
   Bindings: z.array(profileBinding).min(1).max(64),
 }).strict().superRefine((p, context) => {
   const audio = p.AudioReferenceCount ?? 0, audioMs = p.AudioDurationLimitMs ?? 0;
   const driving = p.DrivingVideoReferenceCount ?? 0, fromVideo = p.ReferenceAudioFromVideoCount ?? 0;
+  const subjectMask = p.SubjectMaskPoints === true;
   const invalid = p.Kind === 'audio'
     ? p.Width !== 0 || p.Height !== 0 || p.Frames !== 0 || p.ReferenceCount !== 0 || audio !== 0 || audioMs !== 0
       || driving !== 0 || fromVideo !== 0 || p.OutputKey !== 'audio'
     : p.Width < 64 || p.Height < 64 || p.Frames < 1 || p.OutputKey === 'audio'
       || (p.Kind === 'image' && (p.Frames !== 1 || audio !== 0 || audioMs !== 0 || driving !== 0 || fromVideo !== 0 || p.OutputKey !== 'images'))
-      || (p.Kind === 'video' && p.OutputKey !== 'videos' && p.OutputKey !== 'gifs')
       || (audio === 0 && audioMs !== 0) || (audio === 1 && audioMs < 1);
+  // ComfyUI SaveVideo 在部分版本的历史回执中把 MP4 放在 images。实际媒体种类仍由后端按已审核图和产物验证。
   if (invalid) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Profile dimensions, references and output must match its media kind' });
+  if (subjectMask && (p.Kind !== 'video' || driving !== 1 || p.ReferenceCount !== 1 || audio !== 0 || fromVideo !== 0))
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Subject mask requires exactly one owned video and one reference image', path: ['SubjectMaskPoints'] });
   const allowed = new Set(['Prompt', 'Seed']);
   if (p.Kind === 'audio') for (const value of ['VoiceId', 'Language', 'StylePreset']) allowed.add(value);
   else {
@@ -44,6 +49,7 @@ export const localMediaProfileSchema = z.object({
     if (audio) allowed.add('AudioReference');
     if (driving) allowed.add('DrivingVideoReference');
     if (fromVideo) allowed.add('ReferenceAudioFromVideo');
+    if (subjectMask) for (const value of ['SubjectPositivePoints', 'SubjectNegativePoints']) allowed.add(value);
   }
   const targets = new Set<string>(), values = new Set<string>();
   for (const [index, binding] of p.Bindings.entries()) {
@@ -56,6 +62,16 @@ export const localMediaProfileSchema = z.object({
     || (audio === 1 && !values.has('AudioReference')) || (driving === 1 && !values.has('DrivingVideoReference'))
     || (fromVideo === 1 && !values.has('ReferenceAudioFromVideo')))
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Every declared reference and prompt requires a binding', path: ['Bindings'] });
+  if (subjectMask) {
+    // 与服务端清单验证一致，应用运行时仍须核对真实图节点和输入类型。
+    const positive = p.Bindings.filter(binding => binding.Value === 'SubjectPositivePoints');
+    const negative = p.Bindings.filter(binding => binding.Value === 'SubjectNegativePoints');
+    const video = p.Bindings.filter(binding => binding.Value === 'DrivingVideoReference');
+    if (positive.length !== 1 || negative.length !== 1 || video.length !== 1 ||
+      positive[0]?.Node !== negative[0]?.Node || positive[0]?.Input !== 'coordinates' ||
+      negative[0]?.Input !== 'neg_coordinates' || video[0]?.Input !== 'file')
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Subject mask bindings must use the exact scalar point fields and video file', path: ['Bindings'] });
+  }
 });
 // 窄切换只适用于已有 Key；新增完整档位及身份不可变规则由权威后端再次核验。
 export const localMediaProfilePatchSchema = z.union([

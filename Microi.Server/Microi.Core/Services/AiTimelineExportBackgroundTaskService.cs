@@ -40,7 +40,14 @@ namespace Microi.net
                 ["Fingerprint"] = fingerprint, ["Request"] = frozenRequest.DeepClone(), ["Sources"] = frozenSources.DeepClone() };
             if (audioAssets?.Count > 0) envelope["AudioAssets"] = audioAssets.DeepClone();
             envelope["EnvelopeHash"] = AiLocalMediaBackgroundTaskService.Hash(envelope.ToString(Formatting.None));
-            var task = BackgroundTaskService.StartApiEngine(tenant, owner, mode == "Inspect" ? "镜头素材探针" : mode == "InspectPrivateAudio" ? "私有上传音频检查" : "时间线剪辑导出",
+            var taskName = mode switch
+            {
+                "Inspect" => "镜头素材探针",
+                "InspectPrivateAudio" => "私有上传音频检查",
+                "InspectPrivateVideo" => "私有上传视频检查",
+                _ => "时间线剪辑导出",
+            };
+            var task = BackgroundTaskService.StartApiEngine(tenant, owner, taskName,
                 envelope, user, new JObject { ["IdempotencyKey"] = Idempotency(tenant, owner, mode, requestId),
                     ["ConcurrencyKey"] = WorkerApiEngineKey, ["MaxAttempts"] = 3, ["RetryOnFailure"] = false });
             return Replay(tenant, owner, mode, requestId, fingerprint)

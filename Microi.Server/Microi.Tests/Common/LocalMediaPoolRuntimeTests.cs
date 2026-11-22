@@ -188,6 +188,23 @@ public sealed class LocalMediaPoolRuntimeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MeasurementAdministratorRevocationPreservesAlreadySubmittedOutput(bool lostResponse)
+    {
+        using var f = new Fixture(measurement: true) { LoseResponse = lostResponse };
+        var parameters = f.Parameters();
+        Assert.Equal(2, (await f.Run(parameters, 1)).Code);
+        Assert.Equal(lostResponse ? "Unknown" : "Submitted", f.Store.Current!.State);
+        f.MeasurementAdministrator = false;
+        Assert.Equal(1, (await f.Run(parameters, 2)).Code);
+        Assert.Equal(1, f.PromptPosts);
+        Assert.Equal(1, f.FileWrites);
+        Assert.Single(f.HistoryPromptIds);
+        Assert.Equal(f.Claim().PromptId, f.HistoryPromptIds[0]);
+    }
+
+    [Theory]
     [InlineData("ProfileHash")] [InlineData("Kind")] [InlineData("ReservedRamBytes")]
     [InlineData("ReservedVramMiB")] [InlineData("MeasuredImageConcurrency")] [InlineData("MeasuredVideoConcurrency")]
     [InlineData("WorkerInstanceId")] [InlineData("RuntimeFingerprint")] [InlineData("PolicyRevision")]
