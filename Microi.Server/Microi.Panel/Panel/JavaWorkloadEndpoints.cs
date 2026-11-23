@@ -18,21 +18,33 @@ internal static class JavaWorkloadEndpoints
         routes.MapPost("/publish/{version}", async (string tenant, string appKey, string version, HttpContext context, JavaWorkloadRuntime runtime) =>
         {
             var node = runtime.Authorize(context, tenant, appKey, publish: true);
-            if (!context.Request.HasContentType("application/java-archive"))
-                throw new OpsException("此端点接收 application/java-archive。", 415);
+            var archive = context.Request.HasContentType("application/vnd.microi.image-tar");
+            var usesImage = context.Request.HasContentType("application/vnd.microi.image-id");
+            if (!usesImage && !archive && !context.Request.HasContentType("application/java-archive"))
+                throw new OpsException("此端点接收 JAR、已登记的镜像标识或获授权的镜像归档。", 415);
+            string? imageId = null;
+            if (usesImage && (node.ImageVersions == null || !node.ImageVersions.TryGetValue(version, out imageId)
+                || !JavaWorkloadRelease.IsImageId(imageId)))
+                throw new OpsException("此版本的镜像未完成节点登记。", 409);
+            var headers = context.Request.Headers;
+            if (archive)
+            {
+                imageId = headers["X-Microi-Image-Id"].ToString();
+                if (!node.AllowImageArchive || !JavaWorkloadRelease.IsImageId(imageId))
+                    throw new OpsException("节点未启用镜像归档发布，或镜像标识无效。", 409);
+            }
 
             var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
             if (limit is { IsReadOnly: false })
-                limit.MaxRequestBodySize = JavaWorkloadRuntime.MaxArtifactBytes;
+                limit.MaxRequestBodySize = archive ? WorkloadImageArchive.MaxBytes : JavaWorkloadRuntime.MaxArtifactBytes;
 
-            var headers = context.Request.Headers;
             if (!Guid.TryParseExact(headers["X-Microi-Request-Id"], "D", out var requestId)
                 || !long.TryParse(headers["X-Microi-Expected-Generation"], out var expectedGeneration))
                 throw new OpsException("必须提供请求编号和目标环境基线。", 400);
 
             var release = new JavaWorkloadRelease(node.Tenant, appKey, version, headers["X-Microi-Source-Sha256"].ToString(),
                 headers["X-Microi-Artifact-Sha256"].ToString(), requestId, expectedGeneration,
-                headers["X-Microi-Source-Object"].ToString());
+                headers["X-Microi-Source-Object"].ToString(), imageId, imageId != null && node.Grpc, archive);
             return Results.Ok(await runtime.Publish(node, release, context.Request.Body,
                 context.Request.ContentLength ?? -1, context.RequestAborted));
         });

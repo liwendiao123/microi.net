@@ -10,7 +10,10 @@ namespace Microi.Panel.Panel;
 internal sealed record JavaWorkloadNode(
     string Tenant, string AppKey, string PublisherKeySha256, string CallerKeySha256,
     string RuntimeImage, string NetworkId, string HostDataDirectory, string ControllerContainer,
-    Dictionary<string, JavaWorkloadOperation> Operations);
+    Dictionary<string, JavaWorkloadOperation> Operations,
+    Dictionary<string, string>? ImageVersions = null,
+    bool Grpc = false,
+    bool AllowImageArchive = false);
 
 internal sealed record JavaWorkloadOperation(string Method, string Path, string[] QueryKeys);
 
@@ -65,7 +68,7 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
             try
             {
                 var uri = await CandidateUri(node, state.Active, ct);
-                if (await Ready(uri, state.Active.Version, ct)) status = "Running";
+                if (await Ready(uri, state.Active, ct)) status = "Running";
             }
             catch (OpsException) { }
         }
@@ -77,8 +80,11 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         release.Validate();
         if (release.Tenant != node.Tenant || release.AppKey != node.AppKey)
             throw new OpsException("发布任务与节点登记的租户和应用不一致。", 403);
-        if (length is <= 0 or > MaxArtifactBytes)
-            throw new OpsException("Java 制品必须提供有效的 Content-Length。", 413);
+        var maxBytes = release.ImageArchive ? WorkloadImageArchive.MaxBytes : MaxArtifactBytes;
+        if (length <= 0 || length > maxBytes || (release.ImageId != null && !release.ImageArchive && length != 71))
+            throw new OpsException("部署制品必须提供有效的 Content-Length。", 413);
+        if (release.ImageId == null && (node.ImageVersions != null || node.AllowImageArchive))
+            throw new OpsException("此应用登记为镜像部署。", 409);
 
         using var mutation = await docker.HostOperations.Enter(ct);
         var state = Status(node);
@@ -97,10 +103,28 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         await CheckNode(node, ct);
         var versionKey = StateKey(node) + ":version:" + release.Version;
         var registered = store.Get<JavaWorkloadRelease>(versionKey);
-        if (registered != null && (registered.SourceSha256 != release.SourceSha256 || registered.ArtifactSha256 != release.ArtifactSha256))
+        if (registered != null && (registered.SourceSha256 != release.SourceSha256 || registered.ArtifactSha256 != release.ArtifactSha256
+            || registered.ImageId != release.ImageId || registered.Grpc != release.Grpc
+            || registered.ImageArchive != release.ImageArchive))
             throw new OpsException("已登记的版本不能绑定不同源码或制品。", 409);
 
-        await SaveArtifact(release, body, length, ct);
+        if (release.ImageId == null)
+            await SaveArtifact(release, body, length, ct);
+        else if (release.ImageArchive)
+        {
+            RequireRegisteredImage(node, release);
+            var imageId = await WorkloadImageArchive.Import(body, length, release, options.DataDir, docker, ct);
+            store.Set(ArtifactImageKey(node, release), imageId);
+        }
+        else
+        {
+            var imageReference = new byte[71];
+            await body.ReadExactlyAsync(imageReference, ct);
+            if (!imageReference.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(release.ImageId))
+                || Convert.ToHexStringLower(SHA256.HashData(imageReference)) != release.ArtifactSha256)
+                throw new OpsException("镜像标识与发布摘要不匹配。", 409);
+            RequireRegisteredImage(node, release);
+        }
         store.Set(requestKey, release);
         store.Set(versionKey, release);
         var previous = state.Active?.ContainerName() == release.ContainerName() ? state.Previous : state.Active;
@@ -136,13 +160,21 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
     {
         if (!JavaWorkloadRelease.IsKey(operation) || node.Operations == null
             || !node.Operations.TryGetValue(operation, out var declared) || declared == null
-            || declared.Method != request.Method || declared.QueryKeys == null || declared.QueryKeys.Length > 16
-            || !Regex.IsMatch(declared.Path ?? "", @"\A/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z", RegexOptions.CultureInvariant))
+            || declared.Method != request.Method || declared.QueryKeys == null || declared.QueryKeys.Length > 16)
             throw new OpsException("未登记的调用操作。", 404);
+        var release = Status(node).Active ?? throw new OpsException("此应用尚未部署。", 503);
+        if (release.Grpc)
+        {
+            if (!HttpMethods.IsPost(request.Method) || request.Query.Count != 0 || !GrpcWorkload.IsMethodPath(declared.Path))
+                throw new OpsException("gRPC 操作必须登记完整方法路径并使用 POST。", 400);
+            var grpcTarget = new UriBuilder(await CandidateUri(node, release, ct)) { Path = declared.Path }.Uri;
+            return await GrpcWorkload.Invoke(probe, grpcTarget, request, ct);
+        }
+        if (!Regex.IsMatch(declared.Path ?? "", @"\A/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z", RegexOptions.CultureInvariant))
+            throw new OpsException("未登记的 HTTP 操作路径。", 404);
         if (request.Query.Count > declared.QueryKeys.Length || request.Query.Any(item =>
                 !declared.QueryKeys.Contains(item.Key, StringComparer.Ordinal) || item.Value.Count != 1 || item.Value.ToString().Length > 128))
             throw new OpsException("业务请求参数无效。", 400);
-        var release = Status(node).Active ?? throw new OpsException("此应用尚未部署。", 503);
         var readiness = await CandidateUri(node, release, ct);
         var target = new UriBuilder(readiness) { Path = declared.Path, Query = QueryString.Create(
             request.Query.Select(item => new KeyValuePair<string, string?>(item.Key, item.Value.ToString()))).Value };
@@ -224,20 +256,34 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
 
     private async Task EnsureCandidate(JavaWorkloadNode node, JavaWorkloadRelease release, CancellationToken ct)
     {
+        if (release.ImageId != null)
+            RequireRegisteredImage(node, release);
+        var imageId = ResolvedImageId(node, release);
         var name = release.ContainerName();
         var candidate = await docker.Inspect(name, ct);
         if (candidate == null)
         {
-            var artifact = Path.Combine(options.DataDir, ArtifactDirectory, release.ArtifactSha256 + ".jar");
-            if (!File.Exists(artifact) || File.GetAttributes(artifact).HasFlag(FileAttributes.ReparsePoint))
-                throw new OpsException("候选制品缺失。", 409);
-            await using (var stream = File.OpenRead(artifact))
-                await JavaWorkloadRelease.VerifyArtifact(stream, stream.Length, release.ArtifactSha256, ct);
-
-            if (await docker.Image(node.RuntimeImage, ct) == null)
-                await docker.Pull(node.RuntimeImage, _ => { }, ct);
+            if (release.ImageId == null)
+            {
+                var artifact = Path.Combine(options.DataDir, ArtifactDirectory, release.ArtifactSha256 + ".jar");
+                if (!File.Exists(artifact) || File.GetAttributes(artifact).HasFlag(FileAttributes.ReparsePoint))
+                    throw new OpsException("候选制品缺失。", 409);
+                await using (var stream = File.OpenRead(artifact))
+                    await JavaWorkloadRelease.VerifyArtifact(stream, stream.Length, release.ArtifactSha256, ct);
+                if (await docker.Image(node.RuntimeImage, ct) == null)
+                    await docker.Pull(node.RuntimeImage, _ => { }, ct);
+            }
+            else
+            {
+                var image = await docker.Image(imageId!, ct);
+                if (image?["Id"]?.GetValue<string>() != imageId
+                    || image?["Os"]?.GetValue<string>() != "linux"
+                    || image?["Config"]?["Volumes"] is JsonObject { Count: > 0 })
+                    throw new OpsException("候选 Linux 镜像尚未导入，或声明了不受管的卷。", 409);
+            }
             var hostArtifact = node.HostDataDirectory.TrimEnd('/') + "/" + ArtifactDirectory + "/" + release.ArtifactSha256 + ".jar";
-            await docker.Json(HttpMethod.Post, "/containers/create?name=" + name, release.CreateContainer(node.RuntimeImage, node.NetworkId, hostArtifact), ct);
+            await docker.Json(HttpMethod.Post, "/containers/create?name=" + name,
+                release.CreateContainer(node.RuntimeImage, node.NetworkId, hostArtifact, imageId), ct);
             candidate = await docker.Inspect(name, ct);
         }
         AssertOwned(candidate, node, release);
@@ -254,7 +300,7 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
                 var uri = await CandidateUri(node, release, deadline.Token);
                 try
                 {
-                    if (await Ready(uri, release.Version, deadline.Token)) return;
+                    if (await Ready(uri, release, deadline.Token)) return;
                 }
                 catch (Exception error) when (!deadline.IsCancellationRequested && error is HttpRequestException or OperationCanceledException or JsonException)
                 {
@@ -269,16 +315,17 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         }
     }
 
-    private async Task<bool> Ready(Uri uri, string version, CancellationToken ct)
+    private async Task<bool> Ready(Uri uri, JavaWorkloadRelease release, CancellationToken ct)
     {
         try
         {
+            if (release.Grpc) return await GrpcWorkload.Ready(probe, uri, ct);
             using var response = await probe.GetAsync(uri, ct);
             if (response.StatusCode != System.Net.HttpStatusCode.OK) return false;
             var value = JsonNode.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-            return value?["status"]?.GetValue<string>() == "ready" && value["version"]?.GetValue<string>() == version;
+            return value?["status"]?.GetValue<string>() == "ready" && value["version"]?.GetValue<string>() == release.Version;
         }
-        catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+        catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or OpsException)
         {
             return false;
         }
@@ -297,6 +344,8 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
 
     private async Task<Uri> CandidateUri(JavaWorkloadNode node, JavaWorkloadRelease release, CancellationToken ct)
     {
+        if (release.ImageId != null)
+            RequireRegisteredImage(node, release);
         var candidate = await docker.Inspect(release.ContainerName(), ct);
         AssertOwned(candidate, node, release);
         if (candidate?["State"]?["Running"]?.GetValue<bool>() != true)
@@ -304,16 +353,26 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         return JavaWorkloadRelease.ReadinessUri(NetworkAddress(candidate, node.NetworkId) ?? "");
     }
 
-    private static void AssertOwned(JsonNode? candidate, JavaWorkloadNode node, JavaWorkloadRelease release)
+    private void AssertOwned(JsonNode? candidate, JavaWorkloadNode node, JavaWorkloadRelease release)
     {
+        var imageId = ResolvedImageId(node, release);
         var labels = candidate?["Config"]?["Labels"];
         if (labels?["io.microi.panel.java.tenant"]?.GetValue<string>() != node.Tenant
             || labels?["io.microi.panel.java.application"]?.GetValue<string>() != node.AppKey
             || labels?["io.microi.panel.java.artifact"]?.GetValue<string>() != release.ArtifactSha256
             || labels?["io.microi.panel.java.source"]?.GetValue<string>() != release.SourceSha256
             || labels?["io.microi.panel.java.version"]?.GetValue<string>() != release.Version
-            || candidate?["Config"]?["Image"]?.GetValue<string>() != node.RuntimeImage)
+            || candidate?["Config"]?["Image"]?.GetValue<string>() != (imageId ?? node.RuntimeImage)
+            || (imageId != null && candidate?["Image"]?.GetValue<string>() != imageId))
             throw new OpsException("候选容器身份或版本与发布记录不一致。", 409);
+    }
+
+    private static void RequireRegisteredImage(JavaWorkloadNode node, JavaWorkloadRelease release)
+    {
+        var registered = node.ImageVersions?.GetValueOrDefault(release.Version);
+        if (node.Grpc != release.Grpc || (registered != null && registered != release.ImageId)
+            || (release.ImageArchive ? !node.AllowImageArchive : registered == null))
+            throw new OpsException("此版本的镜像和协议未完成节点登记。", 409);
     }
 
     private static string? NetworkAddress(JsonNode? container, string networkId) =>
@@ -321,6 +380,18 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
             value?["NetworkID"]?.GetValue<string>() == networkId)?["IPAddress"]?.GetValue<string>();
 
     private static string StateKey(JavaWorkloadNode node) => $"managed-java:{node.Tenant}:{node.AppKey}";
+
+    private static string ArtifactImageKey(JavaWorkloadNode node, JavaWorkloadRelease release) =>
+        StateKey(node) + ":image:" + release.ContainerName();
+
+    private string? ResolvedImageId(JavaWorkloadNode node, JavaWorkloadRelease release)
+    {
+        if (!release.ImageArchive) return release.ImageId;
+        var imageId = store.Get<string>(ArtifactImageKey(node, release));
+        if (!JavaWorkloadRelease.IsImageId(imageId))
+            throw new OpsException("镜像归档导入回执缺失。", 409);
+        return imageId;
+    }
 
     public void Dispose() => probe.Dispose();
 }

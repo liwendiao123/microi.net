@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { acquireReleaseLock, releaseReleaseLock, assertReleaseAvailable, inspectLocks } from '../../tools/release-lock.mjs';
+import { verifyReleaseCoordination } from '../../tools/release-coordination.mjs';
 
 const tool = fileURLToPath(new URL('../../tools/release-lock.mjs', import.meta.url));
 const manager = fileURLToPath(new URL('../../tools/Microi.LocalProcessManager.ps1', import.meta.url));
@@ -20,6 +22,36 @@ function owner(root, name, text) {
     fs.mkdirSync(lock, {recursive:true}); fs.writeFileSync(path.join(lock, 'owner.env'), text); return lock;
 }
 function withFixture(fn) { const root=fixture(); try { fn(root); } finally { fs.rmSync(root,{recursive:true,force:true}); } }
+
+test('worktrees share channel locks and refuse unpublished task changes before release', () => withFixture(root => {
+    const primary = path.join(root, 'source');
+    const candidate = path.join(root, 'candidate');
+    fs.mkdirSync(primary);
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+    git(primary, 'init', '-q');
+    git(primary, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test', 'commit', '-q', '--allow-empty', '-m', 'base');
+    git(primary, 'worktree', 'add', '-q', '--detach', candidate, 'HEAD');
+    const lock = acquireReleaseLock(primary, 'website', process.pid, token);
+    assert.throws(() => acquireReleaseLock(candidate, 'website', process.pid, token + 'candidate'), /被占用/);
+    releaseReleaseLock(primary, 'website', process.pid, lock.token);
+    const shared = path.join(primary, '.tmp/microi-release-coordination');
+    const proofs = path.join(shared, 'proofs');
+    fs.mkdirSync(proofs, { recursive: true });
+    const filename = 'homepage.json';
+    const bytes = JSON.stringify({ state: 'validated-local', channels: ['docs'] });
+    fs.writeFileSync(path.join(shared, filename), bytes);
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
+    assert.deepEqual(verifyReleaseCoordination(candidate, ['api']), []);
+    git(primary, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test', 'commit', '-q', '--allow-empty', '-m', 'integrate homepage');
+    const commit = git(primary, 'rev-parse', 'HEAD');
+    const recordSha256 = createHash('sha256').update(bytes).digest('hex');
+    fs.writeFileSync(path.join(proofs, 'included.json'), JSON.stringify({ [filename]: { recordSha256, commits: { '.': commit } } }));
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /发布候选未合入/);
+    git(candidate, 'merge', '--ff-only', commit);
+    assert.deepEqual(verifyReleaseCoordination(candidate, ['docs']), [filename]);
+    fs.appendFileSync(path.join(shared, filename), '\n');
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
+}));
 
 test('API, PC, website and Agent own independent live locks concurrently; same scope remains exclusive', () => withFixture(root => {
     const scopes=['api','pc','website','agent'];

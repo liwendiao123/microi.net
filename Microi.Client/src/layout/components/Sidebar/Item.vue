@@ -8,6 +8,7 @@
         </el-icon>
         <!-- 菜单悬停只展开导航，不再叠加标题或角标提示；完整说明保留给读屏。 -->
         <span v-if="title" class="menu-title" :aria-label="title">{{ title }}</span>
+        <slot name="after-title" />
         <span v-if="badgeText !== null"
             class="menu-stat-badge"
             :class="'is-' + badgeConfigModel.Tone"

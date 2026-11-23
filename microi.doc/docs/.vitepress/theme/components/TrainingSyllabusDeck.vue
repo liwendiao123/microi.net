@@ -234,16 +234,16 @@ const engineSlides: EngineSlide[] = [
     href: '/doc/system-engine/saas-engine.html', linkLabel: '打开 SaaS 引擎文档',
   },
   {
-    id: 'microservice-engine', domain: 'experience', nav: '前端微服务', title: '复杂交互继续工程化，又不离开平台能力',
-    summary: '微服务页面可独立运行、菜单直开、弹层打开或嵌入表单。', code: 'MICRO', glyph: '◩', accent: '#48e7a6',
-    promise: '低代码承接通用页面，微服务承接复杂体验。', orbit: ['多页路由', '私有源码', '公共产物', '四种运行'],
+    id: 'microservice-engine', domain: 'experience', nav: '吾码微服务', title: '前端微应用与多语言后端服务',
+    summary: '复杂交互用前端微应用实现，独立计算、协议和语言依赖交给后端微服务。', code: 'MICRO', glyph: '◩', accent: '#48e7a6',
+    promise: '前端页面与后端服务独立交付，通过吾码接口与租户权限协作。', orbit: ['Vue 3', 'Docker', 'HTTP / gRPC', 'DiyToken'],
     highlights: [
-      { title: '在线与本地协作', text: 'AI 工作台和 VS Code 都能创建、同步、调试与发布。' },
-      { title: '平台上下文', text: '复用 API Base、OsClient、DiyToken、主题和路由能力。' },
-      { title: '资产不进上下文', text: '大文件走独立资产链路，AI 只处理需要理解的源码。' },
+      { title: '前端微应用', text: 'Vue 3 + Vite 维护多页路由。可独立打开、绑定后台菜单、通过弹层打开或嵌入表单。' },
+      { title: '后端微服务', text: 'Java、.NET、PHP、Python、Node.js 等可打包为独立容器，按服务选择 HTTP 或 gRPC 及对应语言依赖。' },
+      { title: '联调与上线', text: '通过接口引擎和表单引擎复用租户权限、数据与业务编排。前端同步私有源码、发布运行产物，后端按部署方式验收健康检查与活动版本。' },
     ],
-    demo: ['发现已有应用', '新增页面与路由', '本地预览联调', '发布并嵌入模块'],
-    href: '/doc/system-engine/micro-app.html', linkLabel: '打开前端微服务文档',
+    demo: ['菜单打开月度加班录入', '识别页签中的微服务图标', '联调 HTTP 或 gRPC', '检查版本与业务结果'],
+    href: '/doc/system-engine/micro-app.html', linkLabel: '查看前端微应用与后端微服务',
   },
   {
     id: 'microi-ui', domain: 'experience', nav: 'Microi.UI', title: '用统一设计系统保持全端体验一致',
@@ -569,6 +569,19 @@ const engineSlides: EngineSlide[] = [
     demo: ['安装 UPM SDK', '连接租户与登录', '调用业务接口', '发布 WebGL 场景'],
     href: '/doc/system-engine/unity-integration.html', linkLabel: '打开 Unity 集成文档',
   },
+  {
+    id: 'ai-short-drama', domain: 'intelligence', nav: 'AI短剧', title: '从导演画布到成片与算力运营',
+    summary: '剧本、角色、镜头、声音与作品围绕同一个短剧项目协作。', code: 'DRAMA', glyph: '▶', accent: '#48e7a6',
+    promise: '导演对话生成制作草案，创作者在画布确认镜头和参数，再跟进生成、剪辑和发布。',
+    orbit: ['导演画布', '配音与口型', '剪辑导出', '算力监控'],
+    highlights: [
+      { title: '剧本与镜头', text: '依据剧本和角色、场景参考拆解分镜，确认镜头顺序、提示词与模型参数。' },
+      { title: '媒体与交付', text: '按分镜生成图片和视频，结合配音、口型、字幕与多音轨完成选片和成片导出。' },
+      { title: '作品与运营', text: '作品详情可追溯历史工作流，后台可查看图片、视频与声音的统一队列及算力状态。' },
+    ],
+    demo: ['发起导演对话', '确认分镜草案', '检查片段与音轨', '预览作品并查看队列'],
+    href: '/doc/system-engine/ai-short-drama.html', linkLabel: '打开 AI短剧文档',
+  },
 ]
 
 // 这些是官网左侧导航中的关键交付入口，已有独立培训页或由相邻引擎页承接，
@@ -594,9 +607,9 @@ const introSlides: SlideMeta[] = [
 ]
 
 const outroSlides: SlideMeta[] = [
-  { id: 'multi-end', chapter: '45', kind: 'multi-end', nav: '全端兼容', title: '一套业务能力，进入企业每一个终端', summary: 'PC、WebOS、H5、小程序、Android、iOS、微服务与 Unity 共享平台能力。' },
-  { id: 'success-cases', chapter: '46', kind: 'cases', nav: '成功案例', title: '跨越行业边界，让业务价值落地', summary: '从工厂车间到商业服务，从组织管理到公共运营，Microi吾码已在多类行业的实际业务中落地应用。' },
-  { id: 'closing', chapter: '47', kind: 'closing', nav: '致辞', title: '把 AI 的速度，变成企业可持续交付力', summary: '掌握平台能力，建立可复用、可验证、可演进的 AI 研发方式。' },
+  { id: 'multi-end', chapter: '46', kind: 'multi-end', nav: '全端兼容', title: '一套业务能力，进入企业每一个终端', summary: 'PC、WebOS、H5、小程序、Android、iOS、微服务与 Unity 共享平台能力。' },
+  { id: 'success-cases', chapter: '47', kind: 'cases', nav: '成功案例', title: '跨越行业边界，让业务价值落地', summary: '从工厂车间到商业服务，从组织管理到公共运营，Microi吾码已在多类行业的实际业务中落地应用。' },
+  { id: 'closing', chapter: '48', kind: 'closing', nav: '致辞', title: '把 AI 的速度，变成企业可持续交付力', summary: '掌握平台能力，建立可复用、可验证、可演进的 AI 研发方式。' },
 ]
 
 const technicalSlideMeta: SlideMeta[] = [
@@ -613,7 +626,7 @@ const technicalSlideMeta: SlideMeta[] = [
   ...outroSlides,
 ]
 
-const expectedSlideCount = 47
+const expectedSlideCount = 48
 if (technicalSlideMeta.length !== expectedSlideCount) throw new Error(`培训 PPT 页数异常：${technicalSlideMeta.length}/${expectedSlideCount}`)
 
 // 共用同一套演示交互，正文与下载资产按受众切换，保留技术版原有链接。
@@ -624,7 +637,7 @@ const slideMeta = computed<SlideMeta[]>(() => deckVersion.value === 'technical'
 const atlasGroups: AtlasGroup[] = [
   { code: '01', title: 'AI 开发与低代码', entryIds: ['form-engine', 'module-engine', 'v8-engine', 'api-engine', 'workflow-engine', 'template-engine', 'ai-dev-tools', 'mcp-server'] },
   { code: '02', title: '界面与全端交付', entryIds: ['page-engine', 'report-engine', 'microservice-engine', 'microi-ui', 'email-engine', 'visualization-engine', 'unity-engine', 'multi-end-client'] },
-  { code: '03', title: 'AI 与智能产品', entryIds: ['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-workflow-suite', 'ai-governance', 'vision-engine', 'image-engine'] },
+  { code: '03', title: 'AI 与智能产品', entryIds: ['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-short-drama', 'ai-workflow-suite', 'ai-governance', 'vision-engine', 'image-engine'] },
   { code: '04', title: '数据、文件与检索', entryIds: ['cache-engine', 'search-engine', 'database-engine', 'file-engine', 'file-manage', 'office-engine', 'translate-engine'] },
   { code: '05', title: '自动化、消息与设备', entryIds: ['print-engine', 'bluetooth-print', 'spider-engine', 'job-engine', 'mq-engine', 'mqtt-engine', 'notification-engine', 'ocr-engine'] },
   { code: '06', title: '租户、安全与运维', entryIds: ['saas-engine', 'system-settings', 'security-engine', 'observability-engine', 'server-panel'] },
@@ -826,7 +839,12 @@ function scrollActiveThumbnail(moveFocus = false) {
 function nextSlide() { goTo(activeIndex.value + 1, 'next') }
 function previousSlide() { goTo(activeIndex.value - 1, 'prev') }
 
-function thumbnailPath(index: number) { return trainingPreviewPath(deckVersion.value, index, isDark.value) }
+const revisedSlideIds = new Set(['template-engine', 'microservice-engine', 'ai-short-drama', 'enterprise-case-overview', 'enterprise-mes', 'enterprise-short-drama', 'enterprise-more'])
+function thumbnailPath(index: number) {
+  if (revisedSlideIds.has(slideMeta.value[index]?.id)) return ''
+  const originalIndex = Number(trainingHash(deckVersion.value, index).slice(-2)) - 1
+  return trainingPreviewPath(deckVersion.value, originalIndex, isDark.value)
+}
 
 function indexSlideContent() {
   nextTick(() => {
@@ -1023,8 +1041,8 @@ onBeforeUnmount(() => {
         <button type="button" :aria-label="railCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!railCollapsed" aria-controls="mci-training-navigation" :title="railCollapsed ? '展开搜索与导航' : '收起导航，扩大演示区域'" @click="railCollapsed = !railCollapsed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5 8h2m-2 4h2m-2 4h2"/></svg><span>导航</span></button>
         <button type="button" aria-label="查看操作帮助" aria-keyshortcuts="H" title="操作帮助（H / ?）" @click="openPanel('help')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.2 2.26c-.7.32-1 .76-1 1.49M12 17h.01"/></svg><span>帮助</span></button>
         <button type="button" aria-label="切换全屏" title="也可使用浏览器 F11 全屏" @click="toggleFullscreen"><svg v-if="!isFullscreen" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5"/></svg><span>{{ isFullscreen ? '退出' : '全屏' }}</span></button>
-        <a ref="pdfDownloadRef" class="is-primary is-dark-pdf" :href="pdfDownloadPaths.dark" download aria-label="下载预生成暗色 PDF" target="_blank" rel="noopener noreferrer" aria-keyshortcuts="P" title="下载暗色 PDF（P）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>暗色 PDF</span></a>
-        <a class="is-light-pdf" :href="pdfDownloadPaths.light" download aria-label="下载预生成浅色 PDF" target="_blank" rel="noopener noreferrer" title="下载浅色 PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>浅色 PDF</span></a>
+        <a ref="pdfDownloadRef" class="is-primary is-dark-pdf" :href="pdfDownloadPaths.dark" download aria-label="下载预生成暗色 PDF" target="_blank" rel="noopener noreferrer" aria-keyshortcuts="P" title="下载归档版暗色 PDF（P）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>暗色 PDF</span></a>
+        <a class="is-light-pdf" :href="pdfDownloadPaths.light" download aria-label="下载预生成浅色 PDF" target="_blank" rel="noopener noreferrer" title="下载归档版浅色 PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>浅色 PDF</span></a>
       </div>
     </header>
 
@@ -1067,7 +1085,7 @@ onBeforeUnmount(() => {
 
           <template v-else-if="slide.kind === 'engine' && slide.engine">
             <header class="mci-training-slide__heading mci-engine-slide-heading mci-deck-reveal"><div><p class="mci-deck-eyebrow">{{ slide.chapter }} · {{ slide.engine.code }} ENGINE TRAINING</p><h2 class="mci-engine-slide-title"><span>{{ slide.engine.nav }}</span><small>{{ slide.title }}</small></h2><p>{{ slide.summary }}</p></div><span>{{ padSlide(index) }}</span></header>
-            <div class="mci-engine-layout" :style="{ '--mci-engine-accent': slide.engine.accent }"><section class="mci-engine-gallery mci-deck-reveal" aria-label="引擎功能预览"><figure v-for="asset in trainingEngineAssets[slide.engine.id]" :key="asset.url"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="openPreview({src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async" :loading="index === activeIndex ? 'eager' : 'lazy'"><span>⤢ 点击放大</span></button><figcaption>{{ asset.alt }}</figcaption></figure><div class="mci-engine-gallery-tags"><span v-for="item in slide.engine.orbit" :key="item">{{ item }}</span></div></section><div class="mci-engine-content"><blockquote class="mci-deck-reveal">{{ slide.engine.promise }}</blockquote><div class="mci-engine-highlights"><article v-for="(item, itemIndex) in slide.engine.highlights" :key="item.title" class="mci-deck-reveal" :style="{ '--mci-deck-order': itemIndex }"><span>0{{ itemIndex + 1 }}</span><div><strong>{{ item.title }}</strong><small>{{ item.text }}</small></div></article></div><div class="mci-engine-demo mci-deck-reveal"><span>现场演示</span><ol><li v-for="(step, stepIndex) in slide.engine.demo" :key="step"><i>{{ stepIndex + 1 }}</i>{{ step }}</li></ol></div><a class="mci-engine-doc-link mci-deck-reveal" :href="slide.engine.href" target="_blank" rel="noopener noreferrer">{{ slide.engine.linkLabel }}<span>↗</span></a></div></div>
+            <div class="mci-engine-layout" :style="{ '--mci-engine-accent': slide.engine.accent }"><section class="mci-engine-gallery mci-deck-reveal" :class="{ 'mci-engine-gallery--grid': ['ai-short-drama', 'microservice-engine', 'template-engine'].includes(slide.id) }" aria-label="引擎功能预览"><figure v-for="asset in trainingEngineAssets[slide.engine.id]" :key="asset.url"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="openPreview({src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async" :loading="index === activeIndex ? 'eager' : 'lazy'"><span>⤢ 点击放大</span></button><figcaption>{{ asset.alt }}</figcaption></figure><div class="mci-engine-gallery-tags"><span v-for="item in slide.engine.orbit" :key="item">{{ item }}</span></div></section><div class="mci-engine-content"><blockquote class="mci-deck-reveal">{{ slide.engine.promise }}</blockquote><div class="mci-engine-highlights"><article v-for="(item, itemIndex) in slide.engine.highlights" :key="item.title" class="mci-deck-reveal" :style="{ '--mci-deck-order': itemIndex }"><span>0{{ itemIndex + 1 }}</span><div><strong>{{ item.title }}</strong><small>{{ item.text }}</small></div></article></div><div class="mci-engine-demo mci-deck-reveal"><span>现场演示</span><ol><li v-for="(step, stepIndex) in slide.engine.demo" :key="step"><i>{{ stepIndex + 1 }}</i>{{ step }}</li></ol></div><a class="mci-engine-doc-link mci-deck-reveal" :href="slide.engine.href" target="_blank" rel="noopener noreferrer">{{ slide.engine.linkLabel }}<span>↗</span></a></div></div>
           </template>
 
           <template v-else-if="slide.kind === 'multi-end'">

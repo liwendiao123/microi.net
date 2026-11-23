@@ -84,6 +84,28 @@ public sealed partial class DockerEngine : IDisposable
     }
     public Task<JsonNode?> Inspect(string id, CancellationToken ct = default) => Json(HttpMethod.Get, "/containers/" + Uri.EscapeDataString(id) + "/json", ct: ct, allowMissing: true);
     public Task<JsonNode?> Image(string id, CancellationToken ct = default) => Json(HttpMethod.Get, "/images/" + Uri.EscapeDataString(id) + "/json", ct: ct, allowMissing: true);
+
+    internal async Task<string> LoadWorkloadImage(Stream archive, string target, CancellationToken ct)
+    {
+        await Negotiate(ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        using var content = new StreamContent(archive);
+        content.Headers.ContentType = new("application/x-tar");
+        using var response = await http.PostAsync(prefix + "/images/load?quiet=1", content, limit.Token);
+        if (!response.IsSuccessStatusCode)
+            throw new OpsException("Docker 未接受规范化镜像归档。", 502);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(limit.Token));
+        while (await reader.ReadLineAsync(limit.Token) is { } line)
+        {
+            if (line.Length != 0 && JsonNode.Parse(line)?["error"] != null)
+                throw new OpsException("Docker 未完成镜像导入。", 502);
+        }
+        var imageId = (await Image(target, limit.Token))?["Id"]?.GetValue<string>();
+        if (!JavaWorkloadRelease.IsImageId(imageId))
+            throw new OpsException("导入后未找到预期镜像 ID。", 502);
+        return imageId!;
+    }
     public Task<JsonNode?> Info(CancellationToken ct = default) => Json(HttpMethod.Get, "/info", ct: ct);
     public async Task<string> RemoteDigest(string image, CancellationToken ct)
     {

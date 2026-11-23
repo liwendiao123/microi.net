@@ -60,7 +60,13 @@
     <img src="https://file.microi.net/itdos/official-docs/images/4acf55745d5274f2ec23383150c97356df9d52790ba3b886c0ad3edb0c8cff74/202610/menu-packing-workbench.jpg" alt="成品打包工作台作为吾码平台菜单中的另一个微服务路由打开" data-fancybox="micro-app-cases">
     <figcaption><span>案例 4 · 菜单路由</span><strong>成品打包工作台</strong><small>一个 MicroService 可以维护多个页面，并让不同菜单直达各自 RoutePath。</small></figcaption>
   </figure>
+  <figure class="micro-app-case">
+    <img src="https://file.microi.net/itdos/docs/cases/2026-11-23/202611/monthly-overtime-01M83T6S5YA6T1Y94VTG4YDTRZ.png" alt="月度加班录入微应用，展示加班日历、日期模板、员工查询和录入" width="3494" height="2094" loading="lazy" data-fancybox="micro-app-cases">
+    <figcaption><span>案例 5 · 菜单路由</span><strong>月度加班录入</strong><small>在同一工作台安排月历、套用日期模板、筛选员工并预览加班时段，可拖动分隔线调整工作区域。</small></figcaption>
+  </figure>
 </div>
+
+后台菜单打开前端微应用时，管理员可在页签名称后看到主题色微服务图标。右键该页签，选择带有同一图标的「微服务详情」，即可查看应用、路由、运行版本与源码定位。
 
 ## 四种运行方式
 
@@ -1128,9 +1134,32 @@ AI 应用工作台“发布应用商城”
 
 后端应用可以使用任意能构建为目标平台 Linux 容器的语言。例如 Java、.NET、Go 或 Rust 可运行编译产物，Node.js、Python 或 PHP 可将解释器和依赖一起打包。Docker 镜像可以通过 `docker save` 和 `docker load` 在授权构建机和运行节点之间交付，适合没有私有镜像仓库的环境。
 
-HTTP 服务适合页面、接口引擎和外部系统接入。gRPC 服务通过 `.proto` 声明接口，由服务端和各语言客户端生成代码。在服务间使用 HTTP/2 和 gRPC 健康检查，并向调用方提供目标服务的受信连接。浏览器业务页面可通过吾码业务 HTTP API 调用后端，由服务端选择 HTTP 或 gRPC。
+gRPC 是后端微服务之间使用的远程调用协议。开发者通过 `.proto` 声明方法和消息，并生成各语言的客户端和服务端代码。吾码有两条 gRPC 调用路径。
 
-**当前线上运行 Java JAR 试点。** 新版源码已在本地 Docker 验证 Python HTTP 与 Node.js gRPC 的镜像发布、更新和回滚。启用该流程需要配套升级 API、面板与 MCP。运维为应用首次登记隔离网络、协议、操作和归档发布权限后，开发者可以从本地直接提交镜像归档，无需 SSH、宝塔账号或私有镜像仓库。
+| 使用场景 | 调用方向 | 接入方式 |
+| --- | --- | --- |
+| 后端微服务调用吾码能力 | 业务服务 → 吾码主 API | 连接主 API 的 HTTP/2 TLS 端点，调用表单引擎、接口引擎和兼容的 JSON Controller RPC |
+| 吾码调用已部署的业务服务 | 浏览器 → 吾码 HTTP API → 运维面板 → 业务容器 | 通过已登记的操作名调用容器内的一元 RPC，使用业务服务的 `.proto` 编解码 |
+
+#### 从后端微服务调用吾码主 API
+
+主 API 的 gRPC 服务位于 `microi.formengine.v1`。
+
+| 服务 | 方法 | 适用范围 |
+| --- | --- | --- |
+| `FormEngine` | `AddFormData`、`GetFormData`、`GetTableData`、`GetTableDataCount`、`UptFormData`、`DelFormData` | 沿用表单引擎的 DiyToken、菜单、数据范围和事件 |
+| `ApiEngine` | `Invoke`、`Login`、`RefreshToken`、`Logout` | 运行已有接口引擎及会话操作，沿用原入口的身份、租户和接口配置 |
+| `Controller` | `Invoke` | 调用已有的兼容 JSON Controller 动作，沿用原路由和权限 |
+
+1. 从仓库的 `Microi.gRPC/proto/microi_form_engine.proto` 生成客户端，连接启用 HTTP/2 的主 API TLS 地址。反向代理须保留 gRPC 响应尾部元数据（trailers）。明文 HTTP/2 只用于回环地址上的本地开发。
+2. 调用时传递 `osclient`。受保护操作传 `authorization: Bearer <DiyToken>`，会话 RPC 使用同一个稳定的 `did`。表单请求使用 `FormRequest.json`，例如列表参数 `{"FormEngineKey":"demo_records","_SysMenuId":"<授权菜单Id>","_PageIndex":1,"_PageSize":20}`。`Invoke` 使用 `RouteRequest` 传入接口引擎 Key 或已有路由，以及 `method`、`query` 和 `json`。
+3. 分别检查 gRPC 状态、`FormReply.http_status` 和 `FormReply.json` 中的业务结果。返回 `DosResult` 时检查 `Code`。收到响应元数据中的 `authorization` 时更新调用方会话。请求 JSON 上限为 1 MiB，响应 JSON 上限为 4 MiB。
+
+`Microi.gRPC` 提供 .NET、Node.js、Python、PHP 和 Java 五个示例。Java 手写代码在 `java/Server.java`，启动方式见 `Microi.gRPC/README.md`。本地内存夹具覆盖跨语言 HTTP/2、会话操作、接口引擎、Controller、表单 CRUD 和租户隔离。接入实际环境时，在目标 API、反代和授权测试表上完成业务验收。文件上传下载、第三方原始报文回调和 WebSocket 使用各自的协议入口。
+
+#### 通过吾码调用已部署的 gRPC 服务
+
+已有线上 Java JAR 试点。镜像归档部署需要配套的 API、面板与 MCP 版本。运维先登记隔离网络、协议、操作和归档发布权限，开发者再从本地提交镜像归档。Python HTTP 与 Node.js gRPC 沿用容器就绪检查、已登记方法的业务响应、更新及回滚验收。
 
 1. 在 `AI应用/{appKey}` 开发并测试任意语言的服务。镜像内监听 `0.0.0.0:8080`。HTTP 服务提供 `/readyz`，响应包含 `status: "ready"` 和当前版本。gRPC 服务在隔离网络使用 HTTP/2 并提供标准 `grpc.health.v1.Health/Check`。
 2. 按目标节点架构构建单平台 Linux 镜像。例如使用 `docker build --platform linux/amd64 --provenance=false --load -t order-service:1.0.0 .`，再用 `docker image save -o order-service.tar order-service:1.0.0` 导出。归档大小上限为 256 MiB，制品通过认证通道传至面板。团队可在私有 HDFS 另存归档供后续重建。

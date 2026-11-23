@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-17T23:47:30.307Z",
+  "generatedAt": "2026-11-23T13:54:00.824Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,17 +169,17 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "33dac4b3c7eeccf1acc3cc19c831509d8f91f4b3274a8975be7fee7a4a1f6c42",
-      "originalLines": 791,
-      "prefixSha256": "578d60fc1b769bff36396db2c0c6b2affa61ad02e956d8ad574e8238764b4008",
-      "prefixBytes": 2231,
-      "entryLines": 265,
+      "originalSha256": "4368359ade51523697ec38dfa70c9106129ccef14ce01f2839a252a7973810d7",
+      "originalLines": 793,
+      "prefixSha256": "79c16a9bcc1a24b3ba13115d5654c9fabcd34382b9466bf31ecaa539be6a27d5",
+      "prefixBytes": 2446,
+      "entryLines": 267,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "210ff0ccd6a4df08967f1a9b26f6bc10b59aecc90b4c86b4848cb49b9ed9aafd",
+          "sha256": "1e12d59450cdc3334b5571e2a7fb08d5c56e2b047485feb6e213dc5d996f6b6a",
           "lines": 26,
           "heading": "单行文本插槽按钮约定"
         },
@@ -195,7 +195,7 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "6127b9fd2b04839ea362158a0e51eed44415b6f956ea7109739227bf43f3d693",
+          "sha256": "437022056a243c7a9e427030e43394ef13c94d4e05c6ea270f5b27140bf5a9b2",
           "lines": 151,
           "heading": "2. 表单引擎三层结构"
         },
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "c88c067d650780f018f0bbf3cff0262630e6dc2b7523b18c78fae5b284ba7a51",
-      "originalLines": 737,
-      "prefixSha256": "e228c1c34bede12ff7fe28af374d1a6744386f26e4d9dc2a623d30982edb7a00",
-      "prefixBytes": 9403,
-      "entryLines": 134,
+      "originalSha256": "9e2f0dd67fc2d92b65e4a8facd64fe220b5cd0647de80f82c62eaa437d5427f8",
+      "originalLines": 739,
+      "prefixSha256": "f2ff86013eed92989f205a76480c107177a3e7b9f78bf28eddce9df914d329d3",
+      "prefixBytes": 9775,
+      "entryLines": 136,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "69a64912732a64d6f5d5bc107668774b98454c88e0ba3f09a9e3588e19ab9ca1",
-      "originalLines": 778,
-      "prefixSha256": "9985ab9579b266c843c317864618ab439282c5579b0c9bd673b510379a0c04db",
-      "prefixBytes": 24706,
-      "entryLines": 215,
+      "originalSha256": "dc7af365a6b375331435c02790b3483b1e175b69f831ccd2f67734395ffd4681",
+      "originalLines": 782,
+      "prefixSha256": "f3ef3127bc11de21f1122d77494b11758a645affa36f37d8c7f4fe5ced7941c2",
+      "prefixBytes": 25817,
+      "entryLines": 219,
       "chunks": [
         {
           "id": "workspace-conventions-000",

@@ -10,6 +10,12 @@
 
 <img src="https://file.microi.net/upload/img/csdn/ScreenShot_2026-01-11_120812_139.png" alt="表格与表单模板引擎预览" style="margin: 5px;">
 
+### 真实案例：销售订单状态与出库进度
+
+销售订单列表将「业务关闭」「主单关闭」和出库数量呈现为独立的状态与数量标签。销售和仓储人员可在同一页比对各行进度，并结合分组页签、筛选和联查定位订单。
+
+<img src="https://file.microi.net/itdos/docs/cases/2026-11-23/202611/sales-orders-01M83T755YN5Y3V1KSF0V00ZKX.png" alt="销售订单列表以状态标签和底色突出业务关闭、主单关闭及出库进度" width="2880" height="1600" loading="lazy" data-fancybox="template-engine-cases">
+
 ---
 
 ## 💡 例子

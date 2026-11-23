@@ -43,9 +43,9 @@ test('presentation covers the complete technical learning path', () => {
   const supplementalBlock = /const atlasSupplementalEntries: AtlasEntry\[\] = \[([\s\S]*?)\r?\n\]/u.exec(component)?.[1] || ''
   const supplementalCount = [...supplementalBlock.matchAll(/^\s+\{ id: '[^']+'/gmu)].length
 
-  assert.equal(engineCount, 38)
+  assert.equal(engineCount, 39)
   assert.equal(supplementalCount, 6)
-  assert.match(component, /const expectedSlideCount = 47/)
+  assert.match(component, /const expectedSlideCount = 48/)
   for (const phrase of [
     '开源 AI 开发框架',
     '引擎复用',
@@ -170,6 +170,7 @@ test('page 03 covers every official system-engine topic and every technical engi
   const topics = {
     'system-engine/ai-cad': ['AI CAD / SolidWorks'],
     'system-engine/ai-creative-studio': ['AI 创作中心'],
+    'system-engine/ai-short-drama': ['AI短剧'],
     // 这两页细化创作中心的候选流程，不作为新增独立引擎或已上线专题。
     'system-engine/ai-cpu-timeline': ['AI 创作中心'],
     'system-engine/ai-local-speech-s2v': ['AI 创作中心'],
@@ -191,7 +192,7 @@ test('page 03 covers every official system-engine topic and every technical engi
     'system-engine/job': ['任务调度 / 后台任务'],
     'system-engine/left-tree-descendants': ['模块引擎'],
     'system-engine/message-notification': ['消息通知引擎'],
-    'system-engine/micro-app': ['前端微服务'],
+    'system-engine/micro-app': ['前端微应用 / 后端微服务'],
     'system-engine/microi-ui': ['Microi.UI 组件库'],
     'system-engine/mci-button-states': ['Microi.UI 组件库'],
     'system-engine/module-engine': ['模块引擎'],
@@ -232,7 +233,7 @@ test('page 03 covers every official system-engine topic and every technical engi
   }
   const technical = read('docs/.vitepress/theme/components/TrainingSyllabusDeck.vue').match(/const engineSlides[^=]*=\s*\[([\s\S]*?)\n\]/u)[1]
   const references = [...technical.matchAll(/href: '\/doc\/([^']+)\.html(?:#[^']*)?'/gu)]
-  assert.equal(references.length, 38)
+  assert.equal(references.length, 39)
   for (const [, topic] of references) assert.ok(topics[topic], `unreviewed technical topic: ${topic}`)
   const labels = [...commonContent.trainingEngineGroups.flatMap(group => group.engines), ...commonContent.trainingAdditionalEngines].join('\n')
   for (const [topic, terms] of Object.entries(topics)) {
@@ -265,7 +266,7 @@ test('presentation supports mouse, keyboard, fullscreen, thumbnail navigation, a
     'mci-training-deck__rail',
     'mci-training-deck__thumbnail',
     "const { isDark } = useData()",
-    'trainingPreviewPath(deckVersion.value, index, isDark.value)',
+    'trainingPreviewPath(deckVersion.value, originalIndex, isDark.value)',
     ':src="thumbnailPath(index)"',
     'pdfDownloadPaths',
     'downloadPdf()',
@@ -370,7 +371,6 @@ test('presentation styles provide isolated responsive, motion, and 16:9 print co
     '@media (min-width: 1440px) and (min-height: 800px)',
     'Presentation typography ladder',
     '@media (max-width: 767px)',
-    '@media (prefers-reduced-motion: reduce)',
     '@media (prefers-contrast: more)',
     '@media print',
     '@page',

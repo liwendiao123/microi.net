@@ -118,9 +118,9 @@ export default {
         };
     },
     computed: {
-        // 账号与角色的组织树共用面板宽度/折叠偏好；只按权威表名识别，
+        // 账号、角色和部门的组织树共用面板宽度/折叠偏好；只按权威表名识别，
         // 避免中文标题和路由别名影响其它左右布局模块的配置比例。
-        isRoleTreeLayout() { return ["sys_role", "sys_user"].includes(String(this.$route.meta?.DiyTableName || "").toLowerCase()); },
+        isRoleTreeLayout() { return ["sys_role", "sys_user", "sys_dept"].includes(String(this.$route.meta?.DiyTableName || "").toLowerCase()); },
         leftPanelProps() {
             return this.isRoleTreeLayout
                 ? { width: this.roleTreeWidthPreference, collapsed: this.roleTreeCollapsedPreference, showToggle: this.roleTreeCollapsedPreference, label: this.$t("Msg.Org") }

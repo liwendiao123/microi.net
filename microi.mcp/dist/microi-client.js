@@ -1288,7 +1288,47 @@ export class MicroiClient {
             Action: input.action,
             AppKey: input.appKey,
             ExpectedGeneration: input.expectedGeneration,
+            Operation: input.operation,
+            Method: input.method,
+            Query: input.query,
+            Body: input.body,
         });
+    }
+    async deployBackendImage(input) {
+        if (input.localArchivePath) {
+            if (!path.isAbsolute(input.localArchivePath) || !input.localArchivePath.endsWith('.tar')
+                || !/^[a-f0-9]{64}$/u.test(input.archiveSha256 ?? '')) {
+                throw new Error('发布需要绝对路径的本机镜像 tar 和归档 SHA-256');
+            }
+            const archive = await fs.promises.lstat(input.localArchivePath);
+            if (!archive.isFile() || archive.size < 1 || archive.size > 256 * 1024 * 1024) {
+                throw new Error('镜像归档必须是 256 MiB 以内的本机普通文件');
+            }
+            return this.requestBinaryFileRange('/api/V8Debug/PublishJavaWorkload', {
+                appKey: input.appKey,
+                version: input.version,
+                sourceSession: input.sourceSession,
+                sourceBindingHash: input.sourceBindingHash,
+                sourceSha256: input.sourceSha256,
+                artifactSha256: input.archiveSha256,
+                imageId: input.imageId,
+                requestId: input.requestId,
+                expectedGeneration: String(input.expectedGeneration),
+            }, input.localArchivePath, 0, archive.size, 'initial', 240000);
+        }
+        return this.post('/api/V8Debug/ControlJavaWorkload', {
+            OsClient: this.config.osClient,
+            Action: 'DeployImage',
+            AppKey: input.appKey,
+            Version: input.version,
+            SourceSession: input.sourceSession,
+            SourceBindingHash: input.sourceBindingHash,
+            SourceSha256: input.sourceSha256,
+            ArtifactSha256: crypto.createHash('sha256').update(input.imageId, 'ascii').digest('hex'),
+            ImageId: input.imageId,
+            RequestId: input.requestId,
+            ExpectedGeneration: input.expectedGeneration,
+        }, { timeoutMs: 180000, operationName: 'backend image deployment', allowNativeFallback: false, redirect: 'error' });
     }
     async publishJavaWorkload(input) {
         const artifact = await fs.promises.lstat(input.localJarPath);

@@ -27,7 +27,6 @@
 .mci-training-deck.is-artifact-capture .mci-enterprise-case-heading h2 { font-size:44px!important; }.mci-training-deck.is-artifact-capture .mci-enterprise-case-points p { font-size:15px!important; }.mci-training-deck.is-artifact-capture .mci-enterprise-cases { gap:22px; }.mci-training-deck.is-artifact-capture .mci-enterprise-case-heading p:last-child { font-size:17px; }.mci-training-deck.is-artifact-capture .mci-enterprise-case-layout { grid-template-columns:.8fr 1.2fr;gap:32px; }.mci-training-deck.is-artifact-capture .mci-enterprise-gallery.has-7 { grid-template-columns:repeat(3,minmax(0,1fr)); }
 @media(max-width:1100px) { .mci-enterprise-case-layout{grid-template-columns:1fr;}.mci-enterprise-gallery{grid-template-columns:repeat(3,minmax(0,1fr));}.mci-industry-universe{grid-template-columns:1fr;gap:24px;}.mci-industry-universe-core{max-width:300px;}.mci-industry-portals>button{padding:18px;}.mci-industry-portals h3{font-size:20px!important;} }
 @media(max-width:767px) { .mci-enterprise-cases{gap:22px;}.mci-enterprise-case-heading>span{display:none;}.mci-enterprise-case-heading h2{font-size:29px!important;}.mci-industry-portals{grid-template-columns:1fr;}.mci-industry-portals>button,.mci-industry-portals>button:nth-child(n+4){grid-column:auto;min-height:155px;}.mci-industry-portals h3{margin-top:15px!important;}.mci-enterprise-gallery,.mci-enterprise-gallery.has-7{grid-template-columns:repeat(2,minmax(0,1fr));}.mci-enterprise-case-points p{font-size:14px!important;}.mci-enterprise-case-layout{gap:24px;}.mci-industry-cloud{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.mci-industry-cloud>span{font-size:13px;padding:11px;min-height:50px;}.mci-industry-universe-footer{flex-wrap:wrap;gap:12px;}.mci-industry-universe-footer p{flex-basis:100%;}.mci-industry-universe-core>strong{font-size:90px;}.mci-enterprise-case-takeaway{font-size:13px;} }
-@media(prefers-reduced-motion:reduce) { .mci-industry-universe-core>i,.mci-industry-cloud>span{animation:none!important;}.mci-industry-portals>button{transition:none;} }
 .mci-training-deck.is-paused .mci-industry-universe-core>i,.mci-training-deck.is-paused .mci-industry-cloud>span{animation-play-state:paused;}
 /* 长页必须按内容撑高；否则上层flex与min-height:0会把图库轨道压到0，
    原图虽已下载却被figure裁掉，手机无法点击。桌面/PDF继续保持原构图。 */
@@ -43,7 +42,7 @@
 .mci-enterprise-gallery .mci-case-experience { position:absolute;right:9px;bottom:9px;z-index:2;display:inline-flex;align-items:center;min-height:36px;padding:6px 13px;border:1px solid #7fe8ff;border-radius:9px;background:#075c71;color:#fff!important;font-size:13px;font-weight:750;line-height:1.3;text-decoration:none!important;box-shadow:0 3px 14px #001f3e66; }
 .mci-case-image:has(.mci-case-experience) button>span { right:auto;left:6px; }
 .mci-case-experience:focus-visible { outline:3px solid var(--mci-deck-cyan);outline-offset:3px; }
-.mci-more-case-gallery { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px; }
+.mci-more-case-gallery { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px; }
 .mci-more-case-gallery figure { margin:0!important;min-width:0;border:0!important;padding:0!important; }
 .mci-more-case-gallery button { position:relative;display:block;width:100%;height:120px;overflow:hidden;border:1px solid var(--mci-deck-line-strong);border-radius:12px;background:var(--mci-deck-surface); }
 .mci-more-case-gallery img { display:block;width:100%!important;height:100%!important;max-height:none!important;object-fit:contain!important;margin:0!important; }
@@ -61,3 +60,24 @@
 .mci-industry-universe-footer nav { display:flex;gap:10px;flex-wrap:wrap; }
 @media(min-width:1101px) { .is-enterprise-more .mci-training-slide__frame{padding-block:28px}.is-universe .mci-industry-universe-core{max-width:250px}.mci-industry-universe-footer p small{line-height:1.4}.mci-training-deck.is-artifact-capture .mci-enterprise-cases.is-universe{gap:16px}.mci-training-deck.is-artifact-capture .mci-industry-universe-footer p strong{font-size:36px} }
 @media(max-width:767px) { .mci-more-case-gallery{grid-template-columns:1fr;gap:14px}.mci-more-case-gallery button{height:auto;aspect-ratio:16/9}.mci-enterprise-gallery .mci-case-experience{right:4px;bottom:4px;min-height:36px;font-size:12px;padding:5px 8px}.is-universe .mci-industry-universe{gap:18px}.mci-industry-universe-footer p strong{font-size:28px} }
+
+.mci-enterprise-case-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.mci-enterprise-cases.is-compact {
+  gap:14px;
+  .mci-enterprise-case-layout { gap:16px; align-items:start; }
+  .mci-enterprise-case-story { gap:10px; }
+  .mci-enterprise-case-metric { padding:8px 10px; flex-wrap:wrap; gap:4px 8px; }
+  .mci-enterprise-case-metric strong { font-size:clamp(24px,2vw,34px); }
+  .mci-enterprise-case-points { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .mci-enterprise-case-points article { padding:7px 8px; gap:6px; }
+  .mci-enterprise-case-points h3 { font-size:14px!important; }
+  .mci-enterprise-case-points p { font-size:13px!important; line-height:1.5; }
+  .mci-enterprise-gallery { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+  .mci-enterprise-gallery figure { padding:0!important; border:0!important; box-shadow:none; background:none; }
+  .mci-enterprise-gallery figcaption { font-size:10px!important; line-height:1.3!important; margin:3px 0 0!important; padding:0!important; }
+}
+
+@media(max-width:767px) {
+  .mci-enterprise-cases.is-compact .mci-enterprise-gallery,
+  .mci-more-case-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+}

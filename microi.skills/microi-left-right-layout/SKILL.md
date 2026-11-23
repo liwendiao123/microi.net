@@ -126,8 +126,9 @@ V8.Result = { PropsWhere: [
 继续原单关联筛选。慢节点事件返回前再次核对节点代次，切节点后的旧结果不能覆盖当前筛选。
 
 配置复用 `microi_get_module`、`microi_get_field_list` 和标准 `microi_admin_table_data`
-读取/更新 `diy_LeftJoinRightView`，不新增通用 SQL 接口。系统账号与角色管理的组织树共同使用
-现有 `RoleTreeWidth/RoleTreeCollapsed` 个人偏好；其它业务树保留各自比例。
+读取/更新 `diy_LeftJoinRightView`，不新增通用 SQL 接口。系统账号、角色管理和部门管理按
+`sys_user`、`sys_role`、`sys_dept` 表名共同使用现有 `RoleTreeWidth/RoleTreeCollapsed` 个人偏好，
+默认宽 240px，支持桌面拖拽；其它业务树保留各自比例。
 
 加载请求期间必须显示明确的“正在加载项目...”状态，不能先渲染“暂无数据”；多次搜索或翻页并发返回时，只应用最后一次请求，防止旧结果覆盖新页。
 

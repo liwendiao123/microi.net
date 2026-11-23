@@ -100,7 +100,7 @@ test("framework hosts own permanent, inspectable source badges and the watermark
     ]);
     assert.match(app, /<MciFrameworkWatermark\s*\/>/u);
     assert.match(appMain, /routeRenderSource === 'custom'[\s\S]*dismissible/u);
-    assert.match(host, /<MciRenderSourceBadge[\s\S]*type="microservice"[\s\S]*dismissible[\s\S]*renderSourceInfo/u);
+    assert.doesNotMatch(host, /MciRenderSourceBadge/u);
     assert.match(dialog, /renderSourceType[\s\S]*isMicroAppDialog \? "microservice" : "custom"/u);
     assert.match(devComponent, /resolveDevComponentRenderSource/u);
     assert.match(table, /field\.Component === 'DevComponent'[\s\S]*GetDevComponentRenderSource/u);
@@ -110,7 +110,7 @@ test("framework hosts own permanent, inspectable source badges and the watermark
     assert.match(badge, /data-render-source-dismiss/u);
     assert.match(badge, /cursor:\s*pointer/u);
     assert.match(badge, /border-radius:\s*24px/u);
-    assert.match(badge, /prefers-reduced-motion/u);
+    assert.doesNotMatch(badge, /prefers-reduced-motion/u);
     assert.match(watermark, /width:\s*100vw/u);
     assert.match(watermark, /height:\s*100vh/u);
     assert.match(watermark, /pointer-events:\s*none/u);

@@ -618,9 +618,25 @@ export declare class MicroiClient {
     private uncertainWriteFailure;
     getStatus(): Promise<ApiResponse>;
     controlJavaWorkload(input: {
-        action: 'Status' | 'Rollback';
+        action: 'Status' | 'Rollback' | 'Invoke';
         appKey: string;
         expectedGeneration?: number;
+        operation?: string;
+        method?: 'GET' | 'POST';
+        query?: Record<string, unknown>;
+        body?: Record<string, unknown>;
+    }): Promise<ApiResponse>;
+    deployBackendImage(input: {
+        appKey: string;
+        version: string;
+        sourceSession: string;
+        sourceBindingHash: string;
+        sourceSha256: string;
+        imageId: string;
+        requestId: string;
+        expectedGeneration: number;
+        localArchivePath?: string;
+        archiveSha256?: string;
     }): Promise<ApiResponse>;
     publishJavaWorkload(input: {
         appKey: string;

@@ -30,12 +30,20 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
 
     public async Task<DosResult<object>> Publish(HttpRequest request, string appKey, string version,
         string sourceSession, string sourceBindingHash, string sourceSha256, string artifactSha256, string requestId,
-        long expectedGeneration)
+        long expectedGeneration, string? imageId = null, bool streamArchive = false)
     {
+        var imageReference = imageId == null ? null : Encoding.ASCII.GetBytes(imageId);
         if (!Key.IsMatch(appKey ?? "") || !Version.IsMatch(version ?? "") || !Digest.IsMatch(sourceSha256 ?? "")
             || !Digest.IsMatch(sourceBindingHash ?? "") || !Digest.IsMatch(artifactSha256 ?? "")
             || !Guid.TryParseExact(requestId, "D", out var operationId) || operationId == Guid.Empty
-            || expectedGeneration < 0 || request.ContentLength is null or <= 0 or > MaxArtifactBytes)
+            || expectedGeneration < 0
+            || (imageId != null && (imageId.Length != 71 || !imageId.StartsWith("sha256:", StringComparison.Ordinal)
+                || !Digest.IsMatch(imageId[7..])))
+            || (streamArchive
+                ? imageId == null || request.ContentLength is null or <= 0 or > 268435456
+                : imageReference == null
+                    ? request.ContentLength is null or <= 0 or > MaxArtifactBytes
+                    : Convert.ToHexStringLower(SHA256.HashData(imageReference)) != artifactSha256))
             return Fail("发布参数、私有源码回执或制品长度无效。");
 
         var auth = await McpRoleRequestAuthorization.GetCurrentAsync();
@@ -58,9 +66,20 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
 
         return await Send(tenant, appKey, HttpMethod.Post, $"publish/{version}", msg =>
         {
-            msg.Content = new StreamContent(request.Body);
-            msg.Content.Headers.ContentLength = request.ContentLength;
-            msg.Content.Headers.ContentType = new MediaTypeHeaderValue("application/java-archive");
+            if (streamArchive)
+            {
+                msg.Content = new StreamContent(request.Body);
+                msg.Content.Headers.ContentLength = request.ContentLength;
+                msg.Content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.microi.image-tar");
+                msg.Headers.Add("X-Microi-Image-Id", imageId!);
+            }
+            else
+            {
+                msg.Content = imageReference == null ? new StreamContent(request.Body) : new ByteArrayContent(imageReference);
+                msg.Content.Headers.ContentLength = imageReference?.Length ?? request.ContentLength;
+                msg.Content.Headers.ContentType = new MediaTypeHeaderValue(imageReference == null
+                    ? "application/java-archive" : "application/vnd.microi.image-id");
+            }
             msg.Headers.Add("X-Microi-Request-Id", operationId.ToString("D"));
             msg.Headers.Add("X-Microi-Expected-Generation", expectedGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture));
             msg.Headers.Add("X-Microi-Source-Sha256", sourceSha256);
@@ -84,6 +103,10 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
             "Status" => await Send(tenant, appKey, HttpMethod.Get, "status", null, context.RequestAborted),
             "Rollback" when generation >= 1 => await Send(tenant, appKey, HttpMethod.Post,
                 $"rollback/{generation}", null, context.RequestAborted),
+            "DeployImage" when generation >= 0 => await Publish(context.Request, appKey, input.Value<string>("Version"),
+                input.Value<string>("SourceSession"), input.Value<string>("SourceBindingHash"),
+                input.Value<string>("SourceSha256"), input.Value<string>("ArtifactSha256"),
+                input.Value<string>("RequestId"), generation.Value, imageId: input.Value<string>("ImageId") ?? ""),
             "Invoke" => await Invoke(tenant, appKey, input, context.RequestAborted),
             _ => Fail("未知的后端服务管理动作或未提供目标环境基线。")
         };

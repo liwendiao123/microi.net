@@ -35,14 +35,25 @@ export function trainingPptxPath(version, isDark) {
   return trainingPptxPaths[edition][isDark ? 'dark' : 'light']
 }
 
+// 分享锚点保留原来对应的案例，和演示顺序独立。企业版旧 OA/ERP 锚点指向合并页。
+const enterpriseAnchorNumbers = [1, 2, 3, 4, 5, 6, 8, 11, 9, 10]
+const technicalFinalAnchorNumbers = [48, 45, 46, 47]
+
 export function trainingHash(version, index) {
-  return `#${version === 'enterprise' ? 'enterprise-' : ''}slide-${String(index + 1).padStart(2, '0')}`
+  const slideNumber = version === 'enterprise'
+    ? enterpriseAnchorNumbers[index]
+    : technicalFinalAnchorNumbers[index - 44] ?? index + 1
+  return `#${version === 'enterprise' ? 'enterprise-' : ''}slide-${String(slideNumber).padStart(2, '0')}`
 }
 
 export function parseTrainingHash(hash, counts) {
   const match = /^#(enterprise-)?slide-(\d{2})$/u.exec(hash)
   if (!match) return null
   const version = match[1] ? 'enterprise' : 'technical'
-  const index = Number(match[2]) - 1
+  const slideNumber = Number(match[2])
+  const index = version === 'enterprise'
+    ? enterpriseAnchorNumbers.indexOf(slideNumber === 7 ? 5 : slideNumber)
+    : slideNumber >= 45 ? 44 + technicalFinalAnchorNumbers.indexOf(slideNumber) : slideNumber - 1
+  if (version === 'technical' && slideNumber >= 45 && !technicalFinalAnchorNumbers.includes(slideNumber)) return null
   return index >= 0 && index < counts[version] ? { version, index } : null
 }
