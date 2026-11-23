@@ -856,7 +856,8 @@ export default {
                 dataType: "json",
                 suppressErrorNotification: true
             });
-            return buildFormBannerRelatedMetrics(field, metadata.Fields, result, 3);
+            return buildFormBannerRelatedMetrics(field, metadata.Fields, result, 3,
+                (key, _fallback, params) => this.$t(`Msg.FormPresentation.${key}`, params || {}));
         },
         async LoadFormBannerRelatedMetrics(relationFields, context = {}) {
             const fields = Array.isArray(relationFields) ? relationFields.slice(0, 3) : [];

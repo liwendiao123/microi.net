@@ -49,7 +49,8 @@ export const DEFAULT_SYS_LOCALES = ["zh-CN", "zh-TW", "en"];
 const messages = {
     "zh-CN": { ...zhLocale, ...elementZhLocale, Msg: { ...(zhLocale.Msg || {}), ...platformUiMessages["zh-CN"].Msg } },
     "zh-TW": { ...zhTwLocale, ...elementZhTwLocale, Msg: { ...(zhTwLocale.Msg || {}), ...platformUiMessages["zh-TW"].Msg } },
-    en: { ...enLocale, ...elementEnLocale, Msg: { ...(enLocale.Msg || {}), ...platformUiMessages.en.Msg } }
+    en: { ...enLocale, ...elementEnLocale, Msg: { ...(enLocale.Msg || {}), ...platformUiMessages.en.Msg } },
+    vi: platformUiMessages.vi
 };
 
 function createFallbackLocaleMessage() {

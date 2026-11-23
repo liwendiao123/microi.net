@@ -129,7 +129,7 @@ export default {
         },
         title() {
             return this.fieldText(this.banner.TitleField)
-                || String(this.banner.Title || this.table?.Description || this.table?.Name || "记录详情");
+                || String(this.banner.Title || this.table?.Description || this.table?.Name || this.$t("Msg.FormPresentation.recordDetails"));
         },
         subtitle() {
             return this.fieldText(this.banner.SubtitleField)

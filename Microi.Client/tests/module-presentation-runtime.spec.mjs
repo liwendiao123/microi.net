@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mergeTableColumnMetadata } from "../src/views/form-engine/mixins/table-field-data-source.js";
+import { platformUiMessages } from "../src/lang/platform-ui.js";
 import fs from "node:fs";
 import test from "node:test";
 import {
@@ -251,4 +253,29 @@ test("presentation designer wide rows declare one grid track per control", () =>
     assert.match(source, /container-type:\s*inline-size/);
     assert.match(source, /@container\s*\(max-width:\s*1200px\)[\s\S]*?\.zone-grid\s*\{\s*grid-template-columns:\s*1fr/);
     assert.match(source, /常规仅 1 项.*紧凑双行/);
+});
+test("legacy selection labels cannot override the current field language", () => {
+    const viField = { Id: "product", Name: "Product", _RawLabel: "产品名称", Label: "Tên sản phẩm" };
+    assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "产品名称" }).Label, "Tên sản phẩm");
+    assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "", AsName: "Item" }).AsName, "Item");
+    assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "专用标题" }).Label, "专用标题");
+    assert.equal(viField.Label, "Tên sản phẩm");
+});
+
+test("Vietnamese list banner composes labels without promoting audit flags", () => {
+    const words = platformUiMessages.vi.Msg.FormPresentation;
+    const header = resolveListPresentationHeader({
+        menu: { Name: "Nhiệm vụ chuẩn bị vật liệu" },
+        fields: [
+            { Name: "PaichanSL", Label: "Số lượng sản xuất", _RawLabel: "排产数量", Component: "NumberText" },
+            { Name: "IsDeleted", Label: "Xóa", _RawLabel: "是否已删除", Type: "int" }
+        ],
+        rows: [{ PaichanSL: 37, IsDeleted: 0 }],
+        presentationText: (key, _fallback, params) => words[key].replace("{label}", params?.label || "")
+    });
+    assert.equal(header.Metrics[0].Label, "Số lượng sản xuất trên trang này");
+    assert.equal(header.Metrics[0].DefaultValue, 37);
+    assert.equal(header.Metrics.find(item => item.Key === "AutoDataCount").Label, "Kết quả lọc");
+    assert.equal(header.Metrics.some(item => item.RuntimeField === "IsDeleted"), false);
+    assert.match(header.Description, /^Dữ liệu/);
 });
