@@ -25,6 +25,13 @@ namespace Microi.net
             new ConcurrentDictionary<string, Dictionary<string, JObject>>(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, string> SourceTextLangCache = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static readonly object MessageWriteLock = new object();
+        private static readonly ConcurrentDictionary<string, byte> LoadedTenantMessages =
+            new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool HasLoadedTenantMessages(string osClient)
+        {
+            return LoadedTenantMessages.ContainsKey(osClient) && Msg.ContainsKey(osClient);
+        }
 
         private static readonly Dictionary<string, JObject> BuiltInMsg = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase)
         {
@@ -255,6 +262,7 @@ namespace Microi.net
             {
                 Msg[osClient] = snapshot;
                 ClearSourceTextCache(osClient);
+                LoadedTenantMessages[osClient] = 0;
             }
         }
 

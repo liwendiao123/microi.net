@@ -37,8 +37,7 @@
                             {{ state.reason || "当前出口 IP 的请求频率触发了平台安全阈值。" }}
                         </template>
                         <template v-else>
-                            前端界面已正常启动，但当前无法与后端服务建立连接。请检查 API 服务、
-                            反向代理、HTTPS 证书或跨域配置是否正常。
+                            {{ state.reason || "暂时无法连接后端服务，请稍后重试。" }}
                         </template>
                     </p>
 

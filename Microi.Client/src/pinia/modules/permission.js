@@ -614,7 +614,7 @@ export const usePermissionStore = defineStore("permission", {
             this.routes = constantRoutes;
         },
 
-        generateRoutes(roles) {
+        generateRoutes(roles, { locale, isCurrent = () => true } = {}) {
             return new Promise((resolve, reject) => {
                 // 从服务器端查询自定义功能模块
                 var osClient = DiyOsClient.GetOsClient();
@@ -626,15 +626,19 @@ export const usePermissionStore = defineStore("permission", {
                         _SelectFields : [ "Id", "Name", "Icon", "IconClass", "Display", "AppDisplay", "MenuBadgeEnabled", "MenuBadgeApiEngineKey", "MenuBadgeTooltip", "IsMicroiService", "OpenType", "FlowDesignId", "ComponentName", "ComponentPath", "PageTemplate", "Url", "UrlApiEngineId", "DiyTableId", "DiyTableName", "ModuleEngineKey", "MicroServiceId", "MicroServiceKey", "MsKey", "MicroServicePageId", "MicroServiceRoutePath", "ParentId", "Sort"],
                         OsClient: osClient,
                         TableName: "Sys_Menu",
+                        _Lang: locale || DiyCommon.GetCurrentLang(),
                         _OrderBy: "Sort",
                         _OrderByType: "ASC",
                         _ChildSystemId: childSystemId
                 };
 
-                const requestSysMenu = (attempt = 0) => DiyCommon.Post(
+                const requestSysMenu = (attempt = 0) => {
+                    if (!isCurrent()) return resolve(null);
+                    DiyCommon.Post(
                     DiyApi.GetSysMenuStep(),
                     menuRequestParam,
                     (result) => {
+                        if (!isCurrent()) return resolve(null);
                         if (isPlatformSysMenuBootstrapPending(result)) {
                             const retryDelay = PLATFORM_SYS_MENU_BOOTSTRAP_RETRY_DELAYS_MS[attempt];
                             if (retryDelay !== undefined) {
@@ -685,6 +689,7 @@ export const usePermissionStore = defineStore("permission", {
                         }
                     },
                     (error) => {
+                        if (!isCurrent()) return resolve(null);
                         if (isPlatformSysMenuBootstrapPending(error)) {
                             const retryDelay = PLATFORM_SYS_MENU_BOOTSTRAP_RETRY_DELAYS_MS[attempt];
                             if (retryDelay !== undefined) {
@@ -701,7 +706,8 @@ export const usePermissionStore = defineStore("permission", {
                         console.error("获取菜单异常:", error);
                         reject(error);
                     }
-                );
+                    );
+                };
                 requestSysMenu();
             });
         }

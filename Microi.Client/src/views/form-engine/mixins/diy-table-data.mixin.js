@@ -389,6 +389,8 @@ export default {
         async GetAllData(param = {}) {
             this.ModuleResolvedFieldAccess = null;
             var self = this;
+            const language = self.DiyCommon.GetCurrentLang();
+            const sameLanguage = () => language === self.DiyCommon.GetCurrentLang();
             var contextVersion = Object.prototype.hasOwnProperty.call(param, "ContextVersion")
                 ? Number(param.ContextVersion || 0)
                 : Number(self._moduleContextVersion || 0);
@@ -426,7 +428,7 @@ export default {
                 // 同时获取 SysMenuModel、DiyTableModel、DiyFieldList。跨模块 PageTabs
                 // 会产生并行上下文请求，只有最新版本允许提交到当前实例。
                 var results = await self.DiyCommon.PostAllAsync(params);
-                if (contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
                     return { Ok: false, Stale: true };
                 }
                 if (self.DiyCommon.Result(results[0]) && self.DiyCommon.Result(results[1])) {
@@ -442,7 +444,7 @@ export default {
                                 && String(self.SysMenuId || "") !== String(self.PageTabHostSysMenuId || "")),
                         PageTabName: param.PageTabName
                     });
-                    if (contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                    if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
                         return { Ok: false, Stale: true };
                     }
                     var selectedTab = menuState && menuState.PageTabModel;
@@ -464,6 +466,9 @@ export default {
 
                     // 补充加载SearchFieldIds引用但DiyFieldList中缺失的表字段
                     await self.EnsureSearchFieldsLoaded();
+                    if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                        return { Ok: false, Stale: true };
+                    }
 
                     // 本地缓存同步应用后立即加载列表；服务端偏好异步回读，避免阻塞主列表首帧。
                     self.LoadUserTableColumnPreference();
@@ -928,12 +933,14 @@ export default {
             if (Array.isArray(param._Where) && param._Where.length > 0) {
                 param._Where = normalizeMixedWhereList(param._Where);
             }
+            const requestLanguage = self.DiyCommon.GetCurrentLang();
             self.DiyCommon.Post(
                 url,
                 param,
                 async function (result) {
                     // ========== 内存优化：检查组件是否已销毁或版本号不匹配 ==========
-                    if (self._isDestroyed || self._paginationVersion !== currentVersion) {
+                    if (self._isDestroyed || self._paginationVersion !== currentVersion
+                        || requestLanguage !== self.DiyCommon.GetCurrentLang()) {
                         return;
                     }
 

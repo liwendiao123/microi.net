@@ -40,6 +40,22 @@ public class SysMenuProjectionTests
     }
 
     [Fact]
+    public void MenuTreeCacheKey_SeparatesVietnameseAndChineseForTheSameUser()
+    {
+        var request = new SysMenuParam
+        {
+            OsClient = "tenant",
+            _CurrentUser = new JObject { ["Id"] = "user-1" },
+            _Lang = "zh-CN"
+        };
+        var chinese = SysMenuLogic.BuildMenuTreeCacheKey(request, "7");
+        request._Lang = "vi";
+        Assert.NotEqual(chinese, SysMenuLogic.BuildMenuTreeCacheKey(request, "7"));
+        request._Lang = "cn";
+        Assert.Equal(chinese, SysMenuLogic.BuildMenuTreeCacheKey(request, "7"));
+    }
+
+    [Fact]
     public void MenuDiscoveryQuery_DoesNotDelegateProjectionToDiyFieldMetadata()
     {
         var currentUser = new JObject

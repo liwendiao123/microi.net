@@ -95,6 +95,16 @@ test("module save flushes pending DevComponent values before taking the form sna
     );
 });
 
+test("saved custom joins remain visible and are omitted from graphical permission writes", function () {
+    const source = fs.readFileSync(filename, "utf8");
+    assert.match(source, /if \(preservesCustomJoin\.value\) return raw\.sqlJoin/);
+    assert.match(source, /const editableJoins = computed\(\(\) => preservesCustomJoin\.value \? \[\] : config\.joins\)/);
+    const syncBody = extractBalancedBlock(source, "async function autoSyncToForm(requestId, regenerateSql)");
+    assert.match(syncBody, /if \(regenerateSql && !preservesCustomJoin\.value\) \{[\s\S]*?writeFormValues/);
+    assert.match(syncBody, /else \{\s*setFormValue\("SqlWhere", sqlWhere\)/);
+    assert.match(source, /<details v-if="raw\.sqlJoin\.trim\(\)" :open="!finalSql">[\s\S]*?\{\{ raw\.sqlJoin \}\}/);
+});
+
 test("data permission reference dictionaries are lazy, remote-paged and non-blocking", function () {
     const source = fs.readFileSync(filename, "utf8");
     const parsed = parse(source, { filename: filename.pathname });

@@ -26,12 +26,16 @@ export function resolveMenuFolderRoutePath(menu, folderPath) {
     return folderPath;
 }
 
-export async function refreshDynamicMenuRoutes({ permissionStore, router, roles = ["admin"], reason = "manual" } = {}) {
+export async function refreshDynamicMenuRoutes({ permissionStore, router, roles = ["admin"], reason = "manual", locale, isCurrent = () => true } = {}) {
     if (!permissionStore || typeof permissionStore.generateRoutes !== "function" || !router) {
         throw new Error("动态菜单刷新缺少权限仓库或路由器");
     }
 
-    const routes = await permissionStore.generateRoutes(Array.isArray(roles) && roles.length ? roles : ["admin"]);
+    const routes = await permissionStore.generateRoutes(
+        Array.isArray(roles) && roles.length ? roles : ["admin"],
+        { locale, isCurrent }
+    );
+    if (!isCurrent()) return null;
     if (!Array.isArray(routes)) throw new Error("动态菜单刷新没有返回有效路由");
 
     router.getRoutes().forEach((route) => {
@@ -49,6 +53,7 @@ export async function refreshDynamicMenuRoutes({ permissionStore, router, roles 
 
     const current = router.currentRoute?.value;
     if (current?.fullPath) await router.replace(current.fullPath).catch(() => {});
+    if (!isCurrent()) return null;
     try {
         window.dispatchEvent(new CustomEvent("microi:menu-routes-reloaded", {
             detail: { reason, routeCount: routes.length }

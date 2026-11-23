@@ -300,7 +300,7 @@ export default {
         document.addEventListener('keydown', this._keyHandler);
         this._langRoutesHandler = () => {
             this.$nextTick(() => {
-                this.refreshCurrentTagTitle();
+                this.refreshLocalizedTagTitles();
             });
         };
         window.addEventListener("microi:lang-routes-reloaded", this._langRoutesHandler);
@@ -427,19 +427,15 @@ export default {
             }
             return false;
         },
-        refreshCurrentTagTitle() {
+        refreshLocalizedTagTitles() {
             try {
-                var resolved = this.$router.resolve(this.$route.fullPath);
-                var matched = resolved && resolved.matched && resolved.matched.length
-                    ? resolved.matched[resolved.matched.length - 1]
-                    : null;
-                var routeMeta = Object.assign({}, this.$route.meta || {}, matched && matched.meta || {});
-                var currentView = this.visitedViews.find(view => view.fullPath === this.$route.fullPath);
-                var meta = preserveMicroAppTabTitleMeta(routeMeta, currentView);
-                this.tagsViewStore.updateVisitedView(Object.assign({}, this.$route, {
-                    meta: meta,
-                    title: meta.title || this.$route.name || ""
-                }));
+                for (const view of this.visitedViews) {
+                    if (!view.fullPath) continue;
+                    const resolved = this.$router.resolve(view.fullPath);
+                    if (!resolved.matched.length || !resolved.meta.title || resolved.name !== view.name) continue;
+                    const meta = preserveMicroAppTabTitleMeta(resolved.meta, view);
+                    this.tagsViewStore.updateVisitedView({ fullPath: view.fullPath, meta, title: meta.title });
+                }
                 this.activeTab = this.$route.fullPath;
             } catch (error) {
                 console.warn("[TagsView] refresh tag title failed:", error);
