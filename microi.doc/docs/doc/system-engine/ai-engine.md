@@ -743,6 +743,13 @@ V2 将图片和视频分为独立队列，分别计数和领取。9.1.13 配套�
 `OutputNode/OutputKey/Bindings`；音频和驱动视频引用按需提供对应计数字段。
 完整字段和边界以当前工具 Schema 为准，不接收图正文、Endpoint、ApiKey 或任意路径。
 
+支持多图参考的版本可为 H3 Ref2VA 纯图参考视频分别审批 3 至 9 张图。每个档位声明精确数量，
+例如三图档绑定 `Reference0`、`Reference1`、`Reference2` 到三个独立的 `LoadImage.image`，
+按相同顺序连到最终成片使用的 `MiniMaxH3ReferenceToVideo`。三图以上的 Data URL 合计最多
+20 MiB，每一张仍须使用符合画布规格的静态 PNG。图片档继续最多两张，既有首帧、双图及音视频
+组合档位使用原合同。启用前需确认 MCP 与所有 API 节点均已升级，并用该图和实际数量生成验证。
+最终可选数量以当前租户已启用的目录为准。
+
 例如对已有批准档位启用的预演参数：
 
 ```json
