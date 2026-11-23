@@ -133,10 +133,12 @@ test('MicroService cases share Fancybox and use equal half-width desktop columns
   const microApp = read('docs/doc/system-engine/micro-app.md')
   const styles = read('docs/.vitepress/theme/styles/micro-app.scss')
 
-  assert.equal((microApp.match(/data-fancybox="micro-app-cases"/g) || []).length, 4)
+  assert.equal((microApp.match(/data-fancybox="micro-app-cases"/g) || []).length, 5)
   assert.match(microApp, /microservice-crm-customer-map\.png/)
+  assert.match(microApp, /open-app-dialog\.png/)
   assert.match(microApp, /menu-production-counter\.jpg/)
   assert.match(microApp, /menu-packing-workbench\.jpg/)
+  assert.match(microApp, /monthly-overtime-[^"]+\.png/)
   assert.doesNotMatch(microApp, /micro-app-case is-wide/)
   const intro = microApp.indexOf('吾码官网 [AI 应用广场]')
   const cases = microApp.indexOf('## 真实案例：同一能力融入不同业务位置')

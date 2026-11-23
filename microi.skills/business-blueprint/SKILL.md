@@ -179,7 +179,24 @@ description: Microi 业务架构蓝图（System Blueprint）— 设计期系统�
 | 客服 | 客户中心、维保运营、客户报修、报告中心、资讯 | 查看客户与报修、调度工单、查看报告 | 公司内部客户服务数据 |
 | 客户账号 | 默认无后台菜单 | 查看绑定客户的计划、记录、报告，提交报修 | 仅绑定客户 |
 
-## 不要做的事
+## 业务本体工程
+
+- 保留蓝图作为设计期引用。通过业务本体工作台导入蓝图草稿，复核对象主键、关系基数与字段映射后保存。
+- `platform-business-model` 管理草稿和不可变发布记录。`SaveDraft`、`Publish`、`Rollback` 读取当前 `HeadToken`
+  并传入 `ExpectedHeadToken`。回退保留历史记录，依赖失效时先修复映射。
+- `microi_query_business_model` 提供只读发现。`MetricCatalog` 返回授权目录，`ResolveMetric` 解析已发布的指标绑定，
+  `Lineage` 与 `Impact` 供管理员查看静态证据。可按接口键定位，也可按数据源、表单、字段或流程节点的类型和 ID 定位。
+  `LineageOverview` 按 `SourceType` 和服务端返回的 `Cursor` 分批读取，展示已扫描和已加载统计。
+  邻域沿已加载的有向边展开，证据来自静态源码与配置，候选关系用虚线表示。
+  `AnalysisCatalog` 返回当前角色可见、已发布且配置结构化分析口径的指标。
+- 业务问数指标可在 `metrics[].analysis` 配置 `domainKey`、`operation`（`count`、`sum` 或 `status`）、可选 `statusValues`。
+  `domainKey` 对应已启用的 `mci_ai_data_domain`，其表须与业务对象一致，并映射日期及所需数值、状态字段。
+  只经「业务数据分析」执行的指标可省略 `engineKey`。使用 `SaveDraft` 与 `Publish` 固化口径，保留 `ExpectedHeadToken` 并发校验。
+  调用失败先核对责任包和当前租户身份。
+- 指标接口使用平台身份、参数化查询及业务数据范围。动作接口继续负责审批条件、状态校验、幂等和审计。
+  AI 匹配只选择获授权目录中的指标，执行仍使用独立业务接口。候选血缘仅用于人工核查。
+
+## 设计与执行边界
 
 - ❌ 不要把蓝图当成运行时执行器（它不会自动跑接口、不会调度任务）
 - ❌ 不要在审批工作流（jsPlumb / wf_flowdesign）里用蓝图替代 — 两者并存，蓝图是设计图，工作流是执行图

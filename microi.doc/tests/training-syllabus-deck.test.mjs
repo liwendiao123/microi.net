@@ -181,6 +181,7 @@ test('page 03 covers every official system-engine topic and every technical engi
     'system-engine/ai-workflow-suite': ['AI 工作流', '业务蓝图 / 状态机', '流程挖掘'],
     'system-engine/app-store': ['应用商城'],
     'system-engine/bluetooth-printer': ['蓝牙 / 网络打印'],
+    'system-engine/business-model': ['业务本体工程', 'AI 数据分析'],
     'system-engine/cache': ['L1 / L2 缓存引擎'],
     'system-engine/databases': ['多数据库 / Dos.ORM', '数据库迁移与备份'],
     'system-engine/datasource-engine': ['接口引擎 / 类型化数据'],

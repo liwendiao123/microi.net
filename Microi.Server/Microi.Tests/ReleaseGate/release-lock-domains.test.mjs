@@ -7,7 +7,7 @@ import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { acquireReleaseLock, releaseReleaseLock, assertReleaseAvailable, inspectLocks } from '../../tools/release-lock.mjs';
-import { verifyReleaseCoordination } from '../../tools/release-coordination.mjs';
+import { verifyReleaseCoordination, verifyReleaseUpstreams } from '../../tools/release-coordination.mjs';
 
 const tool = fileURLToPath(new URL('../../tools/release-lock.mjs', import.meta.url));
 const manager = fileURLToPath(new URL('../../tools/Microi.LocalProcessManager.ps1', import.meta.url));
@@ -49,9 +49,39 @@ test('worktrees share channel locks and refuse unpublished task changes before r
     assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /发布候选未合入/);
     git(candidate, 'merge', '--ff-only', commit);
     assert.deepEqual(verifyReleaseCoordination(candidate, ['docs']), [filename]);
+    const activeBytes = JSON.stringify({ state: 'testing', channels: ['docs'] });
+    fs.writeFileSync(path.join(shared, filename), activeBytes);
+    fs.writeFileSync(path.join(proofs, 'included.json'), JSON.stringify({
+        [filename]: { recordSha256: createHash('sha256').update(activeBytes).digest('hex'), commits: { '.': commit } },
+    }));
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚未完成验收/);
+    fs.writeFileSync(path.join(shared, filename), bytes);
     fs.appendFileSync(path.join(shared, filename), '\n');
     assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
 }));
+
+test('release reads the configured live upstream even when the tracking ref has not been refreshed', async t => {
+    const root = fixture();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const remote = path.join(root, 'remote');
+    const primary = path.join(root, 'source');
+    const candidate = path.join(root, 'candidate');
+    fs.mkdirSync(remote);
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+    const commit = (cwd, message) => git(cwd, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test',
+        'commit', '-q', '--allow-empty', '-m', message);
+    git(remote, 'init', '-q', '-b', 'master');
+    commit(remote, 'published baseline');
+    git(root, 'clone', '-q', remote, primary);
+    git(primary, 'worktree', 'add', '-q', '--detach', candidate, 'HEAD');
+    await verifyReleaseUpstreams(candidate, ['docs']);
+    commit(remote, 'next official change');
+    assert.equal(git(primary, 'rev-parse', 'origin/master'), git(candidate, 'rev-parse', 'HEAD'));
+    await assert.rejects(verifyReleaseUpstreams(candidate, ['docs']), /发布候选未合入/);
+    git(primary, 'fetch', '-q', 'origin');
+    git(candidate, 'merge', '--ff-only', 'origin/master');
+    await verifyReleaseUpstreams(candidate, ['docs']);
+});
 
 test('API, PC, website and Agent own independent live locks concurrently; same scope remains exclusive', () => withFixture(root => {
     const scopes=['api','pc','website','agent'];

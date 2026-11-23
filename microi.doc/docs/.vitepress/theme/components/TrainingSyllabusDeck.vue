@@ -298,7 +298,7 @@ const engineSlides: EngineSlide[] = [
     summary: '权限感知 Schema、NL2SQL、实时查询、指标解读和连续追问形成一条安全分析链。', code: 'DATA', glyph: '▥', accent: '#42d6d0',
     promise: '业务人员不写 SQL，也能在权限范围内追问客户、合同、跟进、售后与设备数据。', orbit: ['自然语言', '权限 Schema', 'NL2SQL', '经营洞察'],
     highlights: [
-      { title: '当前数据', text: '业务事实在请求发生时从当前租户数据库查询，不把明细预复制到向量库。' },
+      { title: '当前数据与发布口径', text: '系统从当前租户实时查询数据，按业务本体已发布的指标口径执行权限聚合。' },
       { title: '权限先行', text: '候选表、SQL 校验和执行结果都受当前用户、角色和租户边界约束。' },
       { title: '结论可追问', text: '先给核心结论，再围绕口径、异常、人员与改进动作持续下钻。' },
     ],
