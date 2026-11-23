@@ -12,7 +12,8 @@ import {
     hasConfiguredPageTabs
 } from "@/utils/page-tab-route-runtime.js";
 import { resolveMenuRenderSource } from "@/utils/framework-presentation.js";
-import { resolveMenuFolderRoutePath } from "@/utils/dynamic-menu-routes.js";
+import { getLocalizedMenuProjection, resolveMenuFolderRoutePath } from "@/utils/dynamic-menu-routes.js";
+import { normalizeLocale, SUPPORTED_LOCALES } from "@/lang";
 import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
 import {
     PLATFORM_SYS_MENU_BOOTSTRAP_RETRY_DELAYS_MS,
@@ -622,14 +623,22 @@ export const usePermissionStore = defineStore("permission", {
                 var r190317 = window.location.search.substr(1).match(reg190317);
                 var childSystemId = r190317 != null ? r190317[2] : null;
 
+                const menuLanguage = normalizeLocale(locale) || DiyCommon.GetCurrentLang();
+                const menuFields = [
+                    "Id", "Name", "Icon", "IconClass", "Display", "AppDisplay", "MenuBadgeEnabled",
+                    "MenuBadgeApiEngineKey", "MenuBadgeTooltip", "IsMicroiService", "OpenType", "FlowDesignId",
+                    "ComponentName", "ComponentPath", "PageTemplate", "Url", "UrlApiEngineId", "DiyTableId",
+                    "DiyTableName", "ModuleEngineKey", "MicroServiceId", "MicroServiceKey", "MsKey",
+                    "MicroServicePageId", "MicroServiceRoutePath", "ParentId", "Sort"
+                ];
                 const menuRequestParam = {
-                        _SelectFields : [ "Id", "Name", "Icon", "IconClass", "Display", "AppDisplay", "MenuBadgeEnabled", "MenuBadgeApiEngineKey", "MenuBadgeTooltip", "IsMicroiService", "OpenType", "FlowDesignId", "ComponentName", "ComponentPath", "PageTemplate", "Url", "UrlApiEngineId", "DiyTableId", "DiyTableName", "ModuleEngineKey", "MicroServiceId", "MicroServiceKey", "MsKey", "MicroServicePageId", "MicroServiceRoutePath", "ParentId", "Sort"],
-                        OsClient: osClient,
-                        TableName: "Sys_Menu",
-                        _Lang: locale || DiyCommon.GetCurrentLang(),
-                        _OrderBy: "Sort",
-                        _OrderByType: "ASC",
-                        _ChildSystemId: childSystemId
+                    _SelectFields: getLocalizedMenuProjection(menuFields, menuLanguage, SUPPORTED_LOCALES),
+                    OsClient: osClient,
+                    TableName: "Sys_Menu",
+                    _Lang: menuLanguage,
+                    _OrderBy: "Sort",
+                    _OrderByType: "ASC",
+                    _ChildSystemId: childSystemId
                 };
 
                 const requestSysMenu = (attempt = 0) => {

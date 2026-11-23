@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { resolvePageSizeConfig } from "../src/utils/page-size-config.js";
 import { formatApiErrorMessage, readApiServiceBusy } from "../src/utils/api-error-message.js";
-import { refreshDynamicMenuRoutes } from "../src/utils/dynamic-menu-routes.js";
+import { getLocalizedMenuProjection, refreshDynamicMenuRoutes } from "../src/utils/dynamic-menu-routes.js";
 import { hasCustomJoinSql } from "../src/utils/data-permission-config.js";
 import { platformUiMessages } from "../src/lang/platform-ui.js";
 
@@ -51,6 +51,82 @@ test("a delayed menu response cannot replace the routes for the last selected la
     pending.get("zh-CN")();
     assert.equal(await old, null);
     assert.deepEqual(installed, ["vi"]);
+});
+
+test("legacy menu requests isolate each locale without changing the selected fields", () => {
+    const fields = ["Id", "Name", "ParentId", "Url", "Sort"];
+    const locales = ["zh-CN", "zh-TW", "en", "ja", "ko", "vi"].map(value => ({ value }));
+    const legacyKeys = new Set();
+    for (const { value } of locales) {
+        const projection = getLocalizedMenuProjection(fields, value, locales);
+        assert.deepEqual([...new Set(projection)], fields);
+        assert.deepEqual(getLocalizedMenuProjection(fields, value, locales), projection);
+        legacyKeys.add(JSON.stringify(projection.sort()));
+    }
+    assert.equal(legacyKeys.size, locales.length);
+    assert.ok(!legacyKeys.has(JSON.stringify([...fields].sort())));
+});
+
+test("language reloads update the list Banner snapshot and preserve the current page", async () => {
+    const source = await readFile(new URL("../src/views/form-engine/mixins/diy-table-data.mixin.js", import.meta.url), "utf8");
+    const start = source.indexOf("        async GetAllData(");
+    const end = source.indexOf("        GetDiyTableMaxHeight(", start);
+    const methods = vm.runInNewContext(`({${source.slice(start, end)}})`);
+    const ok = Data => ({ Code: 1, Data });
+    for (const separateHost of [false, true]) {
+        const hostTab = { Id: "keep", Name: "原名称", IsVisible: false, V8Code: "original" };
+        const context = {
+            ...methods,
+            SysMenuId: separateHost ? "current-menu" : "host-menu",
+            TableId: separateHost ? "current-table" : "host-table",
+            PageTabHostSysMenuId: "host-menu",
+            PageTabHostTableId: "host-table",
+            PageTabHostTableModel: { Description: "中文说明" },
+            PageTabHostMenuModel: { Name: "中文模块" },
+            PageTabHostTabs: [hostTab],
+            DiyTableRowPageIndex: 4,
+            DiyApi: { GetSysMenuModel: "menu", GetDiyTableModel: "table", GetDiyFieldByDiyTables: "fields" },
+            DiyCommon: {
+                GetCurrentLang: () => "vi",
+                Result: response => response.Code === 1,
+                ForConvertSysMenu() {},
+                async PostAllAsync(requests) {
+                    assert.equal(requests.length, separateHost ? 5 : 3);
+                    const results = [
+                        ok({ Name: "Tác vụ" }),
+                        ok({ Description: separateHost ? "Mô tả trang con" : "Mô tả mô-đun" }),
+                        ok([])
+                    ];
+                    if (separateHost) {
+                        assert.equal(requests[3].Param.Id, "host-menu");
+                        assert.equal(requests[4].Param._SysMenuId, "host-menu");
+                        results.push(ok({ Name: "Mô-đun", PageTabs: [{ Id: "keep", Name: "Đã dịch", IsVisible: true }] }),
+                            ok({ Description: "Mô tả mô-đun" }));
+                    }
+                    return results;
+                }
+            },
+            ApplyTableChildAuthContext: param => param,
+            GetSysMenuModelAfter(_result, options) {
+                assert.equal(options.EstablishPageTabHost, !separateHost);
+                assert.equal(options.UsePageTabHost, separateHost);
+            },
+            GetDiyTableModelAfter() {},
+            GetDiyFieldAfter() {},
+            EnsureSearchFieldsLoaded() {},
+            LoadUserTableColumnPreference() {},
+            GetDiyTableRow({ _PageIndex }) { assert.equal(_PageIndex, 4); },
+            $nextTick(callback) { callback(); }
+        };
+        assert.equal((await context.GetAllData({ IsLangChange: true })).Ok, true);
+        assert.equal(context.PageTabHostTableModel.Description, "Mô tả mô-đun");
+        if (separateHost) {
+            assert.equal(context.PageTabHostMenuModel.Name, "Mô-đun");
+            assert.equal(context.PageTabHostTabs[0].Name, "Đã dịch");
+            assert.equal(context.PageTabHostTabs[0].IsVisible, false);
+            assert.equal(context.PageTabHostTabs[0].V8Code, hostTab.V8Code);
+        }
+    }
 });
 
 test("structured memory pressure and proxy failures have distinct readable messages", () => {

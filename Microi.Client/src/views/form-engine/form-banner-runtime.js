@@ -56,7 +56,9 @@ function fieldConfig(field) {
 }
 
 function fieldText(field) {
-    return `${fieldName(field)} ${stringValue(field && field.Label)} ${stringValue(field && field.Description)}`.toLowerCase();
+    // 语义推断使用原标签，让同一字段在不同语言中保留相同的 Banner 位置和指标。
+    const label = stringValue(field?._RawLabel) || stringValue(field?.Label);
+    return `${fieldName(field)} ${label} ${stringValue(field?.Description)}`.toLowerCase();
 }
 
 function isVisibleBusinessField(field) {

@@ -17,6 +17,7 @@ import { platformUiMessages } from "./platform-ui";
 /**
  * 支持的语言列表。label 固定显示中文，避免在系统设置里看不懂目标语言。
  * 非 zh-CN / zh-TW / en 的固定词条由后端 diy_lang 语言包补齐。
+ * 旧版菜单缓存兼容使用下标区分语言，新增语言放在列表末尾。
  */
 export const SUPPORTED_LOCALES = [
     { value: "zh-CN", label: "简体中文", element: elementZhLocale },

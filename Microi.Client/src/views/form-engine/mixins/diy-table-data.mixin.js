@@ -394,6 +394,11 @@ export default {
             var contextVersion = Object.prototype.hasOwnProperty.call(param, "ContextVersion")
                 ? Number(param.ContextVersion || 0)
                 : Number(self._moduleContextVersion || 0);
+            const hasSeparatePageTabHost = Boolean(self.PageTabHostSysMenuId)
+                && String(self.PageTabHostSysMenuId) !== String(self.SysMenuId);
+            const refreshPageTabHost = param.EstablishPageTabHost === true
+                || (param.IsLangChange === true && !hasSeparatePageTabHost);
+            const refreshSeparateHost = param.IsLangChange === true && hasSeparatePageTabHost;
             var params = [
                 {
                     Url: self.DiyApi.GetSysMenuModel,
@@ -424,6 +429,18 @@ export default {
                     })
                 }
             ];
+            if (refreshSeparateHost) {
+                params.push({
+                    Url: self.DiyApi.GetSysMenuModel,
+                    Param: self.ApplyTableChildAuthContext({ Id: self.PageTabHostSysMenuId })
+                }, {
+                    Url: self.DiyApi.GetDiyTableModel,
+                    Param: self.ApplyTableChildAuthContext({
+                        Id: self.PageTabHostTableId,
+                        _SysMenuId: self.PageTabHostSysMenuId
+                    })
+                });
+            }
             try {
                 // 同时获取 SysMenuModel、DiyTableModel、DiyFieldList。跨模块 PageTabs
                 // 会产生并行上下文请求，只有最新版本允许提交到当前实例。
@@ -432,13 +449,17 @@ export default {
                     return { Ok: false, Stale: true };
                 }
                 if (self.DiyCommon.Result(results[0]) && self.DiyCommon.Result(results[1])) {
-                    if (param.EstablishPageTabHost === true) {
+                    // 模块 Banner 优先读入口模块快照，换语言时也要更新这份快照。
+                    if (refreshPageTabHost) {
                         self.PageTabHostTableModel = results[1] && results[1].Data
                             ? Object.assign({}, results[1].Data)
                             : null;
                     }
+                    if (refreshSeparateHost) {
+                        self.RefreshPageTabHostLanguage(results[3], results[4]);
+                    }
                     var menuState = await self.GetSysMenuModelAfter(results[0], {
-                        EstablishPageTabHost: param.EstablishPageTabHost === true,
+                        EstablishPageTabHost: refreshPageTabHost,
                         UsePageTabHost: param.UsePageTabHost === true
                             || (self.PageTabHostTabs.length > 0
                                 && String(self.SysMenuId || "") !== String(self.PageTabHostSysMenuId || "")),
@@ -475,7 +496,7 @@ export default {
 
                     //2022-05-14 新增：全部After处理好了再获取数据
                     var isInit = param && param.IsInit ? true : false;
-                    self.GetDiyTableRow({ _PageIndex: 1, IsInit: isInit });
+                    self.GetDiyTableRow({ _PageIndex: param.IsLangChange ? self.DiyTableRowPageIndex || 1 : 1, IsInit: isInit });
                     self.moduleShellLoading = false;
                     self.pageTabSwitching = false;
                     self.$nextTick(function () {
@@ -494,6 +515,27 @@ export default {
                 console.error("[DiyTableRowlist] 模块上下文加载失败：", error);
                 return { Ok: false, Error: error };
             }
+        },
+        RefreshPageTabHostLanguage(menuResult, tableResult) {
+            if (tableResult?.Code === 1 && tableResult.Data) {
+                this.PageTabHostTableModel = { ...tableResult.Data };
+            }
+            if (menuResult?.Code !== 1 || !menuResult.Data || !this.PageTabHostMenuModel) return;
+            const menu = menuResult.Data;
+            this.DiyCommon.ForConvertSysMenu(menu);
+            const translatedTabs = new Map((Array.isArray(menu.PageTabs) ? menu.PageTabs : [])
+                .map(tab => [String(tab.Id), tab.Name]));
+
+            // 隐藏目标菜单只替换入口 Tab 文案。原入口已经校验过的显隐和 V8 配置继续生效。
+            this.PageTabHostTabs = this.PageTabHostTabs.map(tab => {
+                const name = translatedTabs.get(String(tab.Id));
+                return typeof name === "string" ? { ...tab, Name: name } : tab;
+            });
+            this.PageTabHostMenuModel = {
+                ...this.PageTabHostMenuModel,
+                Name: menu.Name,
+                PageTabs: this.PageTabHostTabs
+            };
         },
         GetDiyTableMaxHeight() {
             var self = this;

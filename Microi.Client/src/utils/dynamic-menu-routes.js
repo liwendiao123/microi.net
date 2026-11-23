@@ -5,6 +5,13 @@ export function isDynamicMenuRoute(route) {
         || name.startsWith("menu_grid_");
 }
 
+export function getLocalizedMenuProjection(fields, locale, supportedLocales) {
+    // 旧版 API 的菜单缓存用原始字段列表区分请求，实际查询和响应都会合并重复字段。
+    // 为每个语言占一个独立的缓存位置，保留相同的菜单字段及服务端授权。
+    const index = supportedLocales.findIndex(item => item.value === locale);
+    return [...fields, ...Array(index + 1).fill("Id")];
+}
+
 export function resolveMenuFolderRoutePath(menu, folderPath) {
     const normalize = value => {
         const path = String(value || "").trim().split(/[?#]/)[0];
