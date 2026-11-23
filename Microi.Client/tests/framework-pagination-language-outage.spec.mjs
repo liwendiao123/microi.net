@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { compileTemplate, parse } from "@vue/compiler-sfc";
+import elementViLocale from "element-plus/dist/locale/vi.mjs";
 import { resolvePageSizeConfig } from "../src/utils/page-size-config.js";
 import { formatApiErrorMessage, readApiServiceBusy } from "../src/utils/api-error-message.js";
 import { getLocalizedMenuProjection, refreshDynamicMenuRoutes } from "../src/utils/dynamic-menu-routes.js";
@@ -186,4 +188,23 @@ test("an empty HTTP language bundle is retried and only valid messages reach sto
 
 test("Vietnamese list numbering has a fallback when an older tenant bundle omits it", () => {
     assert.equal(platformUiMessages.vi.Msg.SerialNo, "STT");
+});
+
+test("date range filters use the selected language for both inputs and the separator", async () => {
+    const filename = "diy-search.vue";
+    const [source, localeSource] = await Promise.all([
+        readFile(new URL(`../src/views/form-engine/${filename}`, import.meta.url), "utf8"),
+        readFile(new URL("../src/lang/index.js", import.meta.url), "utf8")
+    ]);
+    const { descriptor, errors } = parse(source, { filename });
+    assert.deepEqual(errors, []);
+    const template = compileTemplate({ filename, source: descriptor.template.content, id: "search-locale" });
+    assert.deepEqual(template.errors, []);
+    assert.match(template.code, /\$t\(['"]el\.datepicker\.startDate['"]\)/);
+    assert.match(template.code, /\$t\(['"]el\.datepicker\.endDate['"]\)/);
+    assert.match(template.code, /\$t\(['"]Msg\.FormPresentation\.dateRangeSeparator['"]\)/);
+    assert.match(localeSource, /vi:\s*\{\s*\.\.\.elementViLocale,\s*\.\.\.platformUiMessages\.vi\s*\}/);
+    assert.equal(elementViLocale.el.datepicker.startDate, "Ngày bắt đầu");
+    assert.equal(elementViLocale.el.datepicker.endDate, "Ngày kết thúc");
+    assert.equal(platformUiMessages.vi.Msg.FormPresentation.dateRangeSeparator, "đến");
 });
