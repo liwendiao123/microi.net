@@ -28,17 +28,6 @@
                             <el-icon><Search /></el-icon> {{ field.Label }}
                         </el-tag>
                     </div>
-                    <!-- <el-date-picker
-                        v-model="SearchDateTime[field.AsName || field.Name]"
-                        :type="GetDatePickerType(field)"
-                        :value-format="GetDateTimeFormat(field)"
-                        :editable="false"
-                        range-separator="至"
-                        start-placeholder="开始日期"
-                        end-placeholder="结束日期"
-                        :picker-options="pickerOptions"
-                        @change="GetDiyTableRow({ _PageIndex: 1 })"
-                    /> -->
                     <div class="date-timer">
                       <el-date-picker
                           id="input-picker"
@@ -47,19 +36,19 @@
                           :value-format="GetDateTimeFormat(field)"
                           :editable="false"
                           :teleported="false"
-                          placeholder="开始日期"
+                          :placeholder="$t('el.datepicker.startDate')"
                           :picker-options="pickerOptions"
                           @change="(val) => DateTimeChange(val, field,1)"
                           @clear="() => DateTimeChange('', field,2)"
                       />
-                      <span>至</span>
+                      <span>{{ $t('Msg.FormPresentation.dateRangeSeparator') }}</span>
                       <el-date-picker
                           v-model="SearchEndDateTime[field.AsName || field.Name]"
                           type="datetime"
                           :value-format="GetDateTimeFormat(field)"
                           :editable="false"
                           :teleported="false"
-                          placeholder="结束日期"
+                          :placeholder="$t('el.datepicker.endDate')"
                           :picker-options="pickerOptions"
                           @change="(val) => DateTimeChange(val, field,1)"
                           @clear="() => DateTimeChange('', field,2)"
