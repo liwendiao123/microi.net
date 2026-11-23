@@ -625,5 +625,8 @@ export const platformUiMessages = {
     "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn, FormPresentation: presentationZhCn } },
     "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw, FormPresentation: presentationZhTw } },
     en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn } },
-    vi: { Msg: { FormPresentation: presentationVi } }
+    vi: { Msg: {
+        SerialNo: "STT",
+        FormPresentation: presentationVi
+    } }
 };

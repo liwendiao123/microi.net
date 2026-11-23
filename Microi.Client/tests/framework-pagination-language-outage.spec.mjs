@@ -6,6 +6,7 @@ import { resolvePageSizeConfig } from "../src/utils/page-size-config.js";
 import { formatApiErrorMessage, readApiServiceBusy } from "../src/utils/api-error-message.js";
 import { refreshDynamicMenuRoutes } from "../src/utils/dynamic-menu-routes.js";
 import { hasCustomJoinSql } from "../src/utils/data-permission-config.js";
+import { platformUiMessages } from "../src/lang/platform-ui.js";
 
 test("an absent, cleared or invalid pagination configuration starts at fifteen", () => {
     const defaults = { pageSizes: [15, 20, 30, 50, 100], defaultPageSize: 15 };
@@ -105,4 +106,8 @@ test("an empty HTTP language bundle is retried and only valid messages reach sto
     assert.equal(saved.size, 0);
     assert.equal((await methods.LoadLangBundle("vi"))["Msg.Add"], "Thêm");
     assert.equal(saved.size, 1);
+});
+
+test("Vietnamese list numbering has a fallback when an older tenant bundle omits it", () => {
+    assert.equal(platformUiMessages.vi.Msg.SerialNo, "STT");
 });
