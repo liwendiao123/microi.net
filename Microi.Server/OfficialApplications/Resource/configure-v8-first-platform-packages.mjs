@@ -254,7 +254,8 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.GetTimelineExportTask',
       'ApiEngine:platform-mcp-conversation@v1.0.8',
       'ApiEngine:platform-ai-runtime@v1.1.8',
-      'ApiEngine:platform-local-media-limits@v1.1.0',
+      'ApiEngine:platform-local-media-limits@v1.2.0',
+      'AiLocalMediaTimeouts/1',
       'V8.Method.RunPlatformApiRuntime:LocalMediaLimits',
       'ServerFeature:AiLocalMediaMeasurementV1',
       'AiLocalMediaMeasurement/1',
@@ -298,7 +299,7 @@ export const packageDefinitions = Object.freeze([
       { key: 'platform-mcp-conversation', name: '开发客户端会话归档与恢复', source: 'platform-mcp-conversation.js',
         id: '01M7HDFAG9SH0DZHXGM5Z1N7Q7', version: 'v1.0.8', enableLog: 0, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
       { key: 'platform-local-media-limits', name: '本地媒体并发上限配置', source: 'platform-local-media-limits.js',
-        id: '01M7HV60AZ5W2YG8P3Q2BM5PX0', version: 'v1.1.0', enableLog: 1, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
+        id: '01M7HV60AZ5W2YG8P3Q2BM5PX0', version: 'v1.2.0', enableLog: 1, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
     ],
   }),
 ]);

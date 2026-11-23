@@ -48,13 +48,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.20",
+  "version": "v9.1.21",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.51 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。修复通过 HTTP 或 IP 打开企业统一管理时目录加载失败的问题，兼容批量授权、表单提交和角色保存所需的请求编号及 SHA-256 校验。",
-  "releaseTime": "2026-11-21 17:27:00"
+  "title": "本机媒体超时资源版本校验",
+  "changeType": "Fix",
+  "content": "按实际后端能力和固定摘要接收 AI助手 v9.1.3 的本机媒体超时管理入口，保持既往发行包正文和权限。",
+  "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.46",
@@ -101,12 +101,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-21 17:27:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.2",
-  "serverMinVersion": "9.1.11",
-  "title": "授权数据库聚合",
-  "changeType": "Improvement",
-  "content": "安全业务问数在支持的 API 上由数据库完成授权后的计数、定点数值合计与状态分布，明细继续分页。旧版 API 在滚动升级期间沿用原汇总限制。只变更日期的追问保留原统计方式。",
-  "releaseTime": "2026-11-21 17:40:00"
+  "version": "v9.1.3",
+  "serverMinVersion": "9.2.2",
+  "title": "本机媒体任务超时保护",
+  "changeType": "Fix",
+  "content": "为图片和视频分别增加可配置的等待与执行时限。超时仅取消已核验的原单，继续保留未确认回执及先完成的成果。",
+  "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.10",

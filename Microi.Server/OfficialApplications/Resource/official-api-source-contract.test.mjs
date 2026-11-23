@@ -23,7 +23,7 @@ test('精确52项声明中原资源、企业目录及媒体入口保持正式包
   const existing=original.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,50);
   const media=officialApiSourceEntries.filter(e=>e.Key==='platform-local-media-limits');
   assert.equal(media.length,1);assert.equal(media[0].Package,'app.microi.ai-engine.json');
-  assert.equal(media[0].Version,'v1.1.0');assert.equal(media[0].File,'platform-local-media-limits.js');
+  assert.equal(media[0].Version,'v1.2.0');assert.equal(media[0].File,'platform-local-media-limits.js');
   for(const e of existing){const pkg=await json(path.join(directory,e.Package)),source=readOfficialApiSource(e.Key),expected=e.Kind==='ApiEngine'?pkg.SysApiEngines.find(x=>x.ApiEngineKey===e.Key)?.ApiV8Code:pkg.DiyTables.find(x=>x.Name==='sys_microistore')?.SubmitBeforeServerV8;assert.equal(source,expected,e.Key);assert.equal(digest(source),e.Sha256);}
 });
 test('独立正式试用声明绑定完整当前包及固定源码，不替代原52项身份合同',async()=>{

@@ -140,6 +140,17 @@ export const localMediaPoolSchema = z.object({
 const stagedLocalMediaPoolSchema = localMediaPoolSchema.safeExtend({
   Approvals: z.array(approval).max(32),
 });
+const localMediaTimeouts = z.object({
+  ImageBaselineSeconds: z.number().int().min(10).max(600),
+  VideoBaselineSeconds: z.number().int().min(30).max(600),
+  ImageQueueTimeoutSeconds: z.number().int().min(60).max(86400),
+  VideoQueueTimeoutSeconds: z.number().int().min(60).max(86400),
+}).strict();
+const localMediaTimeoutProjection = localMediaTimeouts.extend({
+  ImageExecutionTimeoutSeconds: z.number().int().min(20).max(1200),
+  VideoExecutionTimeoutSeconds: z.number().int().min(60).max(1200),
+}).strip().refine(value => value.ImageExecutionTimeoutSeconds === value.ImageBaselineSeconds * 2
+  && value.VideoExecutionTimeoutSeconds === value.VideoBaselineSeconds * 2);
 const localMediaConfigurationSchema = z.union([
   z.object({ enabled: z.boolean().optional(), schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
     routingPolicy: z.literal('MeasuredPoolWithLegacyExclusive/1').nullable().optional(),
@@ -147,11 +158,12 @@ const localMediaConfigurationSchema = z.union([
   z.object({ enabled: z.literal(false), schemaVersion: z.literal(2),
     routingPolicy: z.literal('MeasuredPoolWithLegacyExclusive/1').nullable().optional(),
     pool: stagedLocalMediaPoolSchema.nullable().optional(), profiles: profilePatches.optional() }).strict(),
+  z.object({ timeouts: localMediaTimeouts.nullable() }).strict(),
 ]);
 
 export function registerSaasLocalMediaTools(server: McpServer, client: MicroiClient, tenant: string): void {
   server.tool('microi_manage_saas_local_media',
-    'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles/routingPolicy patch; no arbitrary database fields, secrets, SQL or graph body. The optional fixed routingPolicy MeasuredPoolWithLegacyExclusive/1 requires matching backend on every API node: exact measured image/video profiles stay in the pool; other enabled legacy profiles and audio run exclusively under the SAME physical resource gate, never inventing parallel approval. Omit it for strict V2; changing routes requires all old tasks to drain. Business callers cannot choose execution mode, endpoint or resource. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. Strict V2 pool profiles require measured approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Pending exclusive intent cannot be erased by configuration Save; finish or explicitly cancel the original. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.',
+    'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles/routingPolicy patch or a separate timeouts patch; timeouts requires compatible API on every node. Four integer timeouts fields adjust separate image/video wait limits and two baseline values. Runtime calculates 2× execution thresholds. To prepare rollback to an older API, save timeouts:null and verify CustomTimeoutsConfigured=false; no arbitrary database fields, secrets, SQL or graph body. The optional fixed routingPolicy MeasuredPoolWithLegacyExclusive/1 requires matching backend on every API node: exact measured image/video profiles stay in the pool; other enabled legacy profiles and audio run exclusively under the SAME physical resource gate, never inventing parallel approval. Omit it for strict V2; changing routes requires all old tasks to drain. Business callers cannot choose execution mode, endpoint or resource. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. Strict V2 pool profiles require measured approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Pending exclusive intent cannot be erased by configuration Save; finish or explicitly cancel the original. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.',
     { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
       configuration: localMediaConfigurationSchema.optional() },
     async input => {
@@ -169,19 +181,30 @@ export function registerSaasLocalMediaTools(server: McpServer, client: MicroiCli
         const data = result.Data && typeof result.Data === 'object' ? result.Data as Record<string, unknown> : {};
         if (result.Code === 1 && data.Protocol !== 'SaasLocalMediaConfiguration/2')
           return failure('当前后端尚未提供媒体池 V2 可信配置合同。');
-        if (result.Code === 1 && input.configuration?.profiles && data.ProfilesContract !== 'SaasLocalMediaProfiles/1')
+        const configuration = input.configuration;
+        const timeouts = localMediaTimeoutProjection.safeParse(data.Timeouts);
+        if (result.Code === 1 && configuration && 'timeouts' in configuration) {
+          const desired = configuration.timeouts;
+          const confirmed = timeouts.success && (desired == null
+            ? data.CustomTimeoutsConfigured === false
+            : data.CustomTimeoutsConfigured === true
+              && (Object.keys(desired) as (keyof typeof desired)[]).every(key => timeouts.data[key] === desired[key]));
+          if (!confirmed) return failure('当前后端未确认图片或视频的期限配置。请 Inspect 回读原配置。');
+        }
+        if (result.Code === 1 && configuration && 'profiles' in configuration && configuration.profiles && data.ProfilesContract !== 'SaasLocalMediaProfiles/1')
           return failure('当前后端未确认媒体档位受控合并合同；请 Inspect 回读，不重放保存。');
         const safe: Record<string, unknown> = {};
         for (const key of ['Protocol', 'Tenant', 'Revision', 'SchemaVersion', 'Enabled', 'SecretValuesReturned', 'CapacityMeaning',
           'MaximumImageConcurrency', 'MaximumVideoConcurrency',
           'ApiNodeCoverage', 'RequiresCompleteApiRolloutBeforeEnable', 'ReadOnly', 'ProviderRequestsMade', 'PlanOnly',
           'ProfilesContract', 'ProfileMergeSemantics', 'ProfileCount', 'ProfileEnableValidationPending',
-          'Persisted', 'Idempotent', 'RuntimeReloaded', 'RuntimeVerified', 'RuntimeCurrentNodeOnly', 'ReasonCode']) {
+          'Persisted', 'Idempotent', 'RuntimeReloaded', 'RuntimeVerified', 'RuntimeCurrentNodeOnly', 'ReasonCode', 'CustomTimeoutsConfigured']) {
           const value = data[key];
           if (value === null || ['string', 'boolean', 'number'].includes(typeof value)) safe[key] = value;
         }
         if (data.RoutingPolicy === null || data.RoutingPolicy === 'MeasuredPoolWithLegacyExclusive/1')
           safe.RoutingPolicy = data.RoutingPolicy;
+        if (timeouts.success) safe.Timeouts = timeouts.data;
         if (result.Code !== 1) {
           // 失败只保留后端归一化的两项诊断，再次拒绝控制字符/复合值；不能透传完整 Data 或异常秘密。
           const parsedKey = profileKey.safeParse(data.ProfileKey);
