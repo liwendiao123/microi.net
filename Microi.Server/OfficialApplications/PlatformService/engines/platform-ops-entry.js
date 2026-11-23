@@ -7,11 +7,27 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-ops-entry
- * Version: v1.0.0
+ * Version: v1.0.1
  * Function:
- * - 从当前租户 SaaS 配置读取独立运维入口；不返回运维账号、凭据或容器控制权限。
+ * - 通过可信运行时管理宿主更新；旧版部署保留原独立面板入口。
  */
 
 if (!V8.CurrentUser || Number(V8.CurrentUser.Level || 0) < 9999) return { Code: 0, Msg: '只有平台管理员可以查看运维入口。' };
 var model = V8.OsClientModel || {};
-return { Code: 1, Data: { Url: String(model.MicroiOpsUrl || ''), OsClient: V8.OsClient } };
+var param = V8.Param || {};
+var action = String(param.Action || 'Inspect');
+if (action !== 'Inspect' && action !== 'CheckNow' && action !== 'SetPolicy')
+    return { Code: 0, Msg: '未知的宿主更新操作。' };
+var result = V8.Method.RunPlatformApiRuntime({
+    RuntimeKey: 'ServerOperations',
+    Action: action,
+    Param: action === 'SetPolicy' ? { Mode: param.Mode, ExpectedRevision: param.ExpectedRevision } : {}
+});
+if (action !== 'Inspect') return result;
+return {
+    Code: 1,
+    Data: {
+        Url: String(model.MicroiOpsUrl || ''), OsClient: V8.OsClient,
+        Update: Number(result?.Code) === 1 && result.Data?.Configured === true ? result.Data : null
+    }
+};
