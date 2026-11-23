@@ -558,15 +558,3 @@
     min-height: 44px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .mci-nuget-stats__card,
-  .mci-nuget-stats__card::after,
-  .mci-nuget-stats__eyebrow i,
-  .mci-nuget-stats__icon::after,
-  .mci-nuget-stats__status::before,
-  .mci-nuget-stats__status-orbit {
-    animation: none !important;
-    transition: none !important;
-  }
-}

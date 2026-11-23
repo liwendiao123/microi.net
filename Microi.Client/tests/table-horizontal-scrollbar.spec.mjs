@@ -18,5 +18,5 @@ test("horizontal scrollbar colors and motion follow Microi semantic tokens", fun
     assert.match(styles, /background-color:\s*var\(--mci-bg-surface,/);
     assert.match(styles, /background-color:\s*var\(--mci-text-tertiary,/);
     assert.match(styles, /background-color:\s*var\(--mci-color-primary,/);
-    assert.match(styles, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?transition:\s*none;/);
+    assert.doesNotMatch(styles, /prefers-reduced-motion/);
 });

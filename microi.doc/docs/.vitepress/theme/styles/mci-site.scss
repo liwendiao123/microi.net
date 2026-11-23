@@ -536,13 +536,3 @@ body:has(.VPHome) .product-showcase .price-item {
     min-height: 42px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  body:not(:has(.ai-login-page)) .VPDoc .content-container,
-  body:has(.VPHome) .VPHero .actions .VPButton,
-  body:has(.VPHome) .VPFeature,
-  body:has(.VPHome) .product-card {
-    animation: none !important;
-    transition-duration: .01ms !important;
-  }
-}

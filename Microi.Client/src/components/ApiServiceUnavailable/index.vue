@@ -634,10 +634,4 @@ async function copyDiagnostic() {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .api-service-unavailable__orbit,
-    .api-service-unavailable__node {
-        animation: none;
-    }
-}
 </style>

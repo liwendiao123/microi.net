@@ -141,6 +141,3 @@
   .ai-cad-landing .ai-cad-gallery-grid figcaption { flex-wrap: wrap; }
   .ai-cad-landing .ai-cad-gallery-grid figcaption small { margin-left: 0; width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ai-cad-landing .ai-cad-actions a, .ai-cad-landing .ai-cad-gallery-grid img { transition: none; }
-}

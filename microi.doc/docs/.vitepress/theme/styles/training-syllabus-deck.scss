@@ -1602,17 +1602,6 @@ html[data-mci-site-style="mainstream"] body:has(.mci-training-deck) .mci-trainin
   .mci-training-deck__atmosphere { opacity: .35; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mci-training-deck,
-  .mci-training-deck *,
-  .mci-training-deck *::before,
-  .mci-training-deck *::after {
-    scroll-behavior: auto !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
-}
 
 @page {
   size: 13.333in 7.5in;

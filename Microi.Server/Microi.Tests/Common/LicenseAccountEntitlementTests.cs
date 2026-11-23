@@ -49,4 +49,25 @@ public class LicenseAccountEntitlementTests
         Assert.NotNull(LicenseAccountEntitlement.Resolve(User("Personal", expiry!), "Enterprise", Now.AddYears(1), null, Now,
             out _, out _, out _));
     }
+
+    [Theory]
+    [InlineData("Personal")]
+    [InlineData("Enterprise")]
+    public void ExplicitPermanentRuntimeRequiresAnUnlimitedAccountAndKeepsOneYearOfUpdates(string edition)
+    {
+        var permanent = new DateTime(9999, 12, 31, 23, 59, 59, DateTimeKind.Utc);
+        Assert.Null(LicenseAccountEntitlement.Resolve(User(edition, null!), edition, permanent, null, Now,
+            out var product, out var end, out var update));
+        Assert.Equal(edition, product);
+        Assert.Equal(permanent, end);
+        Assert.Equal(Now.AddYears(1), update);
+        Assert.NotNull(LicenseAccountEntitlement.Resolve(User(edition, "9999-12-31 23:59:59"), edition,
+            permanent, null, Now, out _, out _, out _));
+        Assert.NotNull(LicenseAccountEntitlement.Resolve(User(edition), edition,
+            permanent, null, Now, out _, out _, out _));
+        var missingProjection = User(edition);
+        missingProjection.Remove("LicenseExpirationDate");
+        Assert.NotNull(LicenseAccountEntitlement.Resolve(missingProjection, edition,
+            permanent, null, Now, out _, out _, out _));
+    }
 }

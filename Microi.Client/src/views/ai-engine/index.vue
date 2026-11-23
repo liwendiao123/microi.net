@@ -5108,20 +5108,6 @@ body.dark .ai-engine-page,
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .ai-engine-main:not(.is-apps)::before,
-    .ai-engine-main:not(.is-apps)::after,
-    .composer-box::before,
-    .quick-prompt:hover::before {
-        animation: none;
-    }
-
-    .conversation-item,
-    .platform-stat,
-    .quick-prompt {
-        transition: none;
-    }
-}
 
 @container ai-engine-widget (max-width: 900px) {
     .ai-engine-page.is-embedded.is-compact .ai-engine-header {

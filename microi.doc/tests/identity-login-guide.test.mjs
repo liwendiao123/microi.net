@@ -47,6 +47,6 @@ test('长技术示例保留在可展开内容，页面样式只影响该指南�
   assert.ok(css.includes('grid-template-columns: 1fr'));
   assert.ok(css.includes('var(--mci-doc-text)'));
   assert.ok(css.includes('var(--mci-doc-surface-raised)'));
-  assert.ok(css.includes('prefers-reduced-motion: reduce'));
+  assert.doesNotMatch(css, /prefers-reduced-motion/);
   assert.doesNotMatch(styleSource, /animation:\s*[^;]*infinite/);
 });

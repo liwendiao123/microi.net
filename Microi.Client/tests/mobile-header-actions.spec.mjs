@@ -130,8 +130,7 @@ test('phone fullscreen surfaces explicitly clear header corners and restore the 
     assert.equal(fab['border-radius'], '50%');
     assert.match(fab.background, /var\(--el-color-primary\)/);
     assert.notEqual(fab['box-shadow'], 'none');
-    assert.ok(style.some(rule => rule.media.includes('prefers-reduced-motion')
-        && rule.selector.includes('.mobile-fab') && rule.declarations.animation === 'none'));
+    assert.ok(!style.some(rule => rule.media.includes('prefers-reduced-motion')));
 });
 
 test('the robot entry retains an accessible action with no visible AI caption', () => {

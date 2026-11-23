@@ -32,14 +32,8 @@ const isMobile = () => {
   return window.innerWidth < 768
 }
 
-const prefersReducedMotion = () => {
-  if (typeof window === 'undefined' || !window.matchMedia) return false
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 async function initScene() {
   if (!canvasRef.value || typeof window === 'undefined') return
-  if (prefersReducedMotion()) return
 
   const THREE = await import('three')
 

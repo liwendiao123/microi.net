@@ -293,9 +293,6 @@
 .mci-training-deck.is-artifact-capture .mci-common-core__ring,
 .mci-training-deck.is-artifact-capture .mci-common-closing__signal i { animation: none !important; }
 
-@media (prefers-reduced-motion: reduce) {
-  .mci-common-training *, .mci-common-training *::before, .mci-common-training *::after { animation: none !important; transition: none !important; }
-}
 @media print {
   .mci-common-training *, .mci-common-training *::before, .mci-common-training *::after { animation: none !important; transition: none !important; }
   .mci-common-training { break-inside: avoid; }

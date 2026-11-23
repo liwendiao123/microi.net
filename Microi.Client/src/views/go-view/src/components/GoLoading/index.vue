@@ -26,9 +26,4 @@
   to { background-position: -110% 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  @include go('loading-skeleton') {
-    span { animation: none; }
-  }
-}
 </style>

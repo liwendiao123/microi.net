@@ -563,15 +563,6 @@ html:lang(zh) {
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    body:not(:has(.ai-login-page)) .VPDoc .content-container,
-    body:not(:has(.ai-login-page)) .VPDoc .vp-doc * {
-      scroll-behavior: auto !important;
-      animation-duration: .01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: .01ms !important;
-    }
-  }
 }
 
 .mci-doc-home-actions {

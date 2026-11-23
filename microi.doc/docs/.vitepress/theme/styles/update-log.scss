@@ -202,10 +202,3 @@
   .mci-release-era-banner .mci-release-scope-banner__mark span { font-size: 21px; }
   .mci-release-scope-banner__paths { grid-template-columns: 1fr; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .mci-release-scope-banner,
-  .mci-release-scope-banner * {
-    scroll-behavior: auto;
-  }
-}

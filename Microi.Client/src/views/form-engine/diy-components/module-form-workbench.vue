@@ -427,5 +427,4 @@ async function initializeEmbeddedForm() {
     .module-form-workbench { padding: 4px; border-radius: 0; }
     .form-workspace { padding: 6px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>

@@ -624,12 +624,3 @@ html[data-theme="dark"] .sidebar-container-microi .el-menu-item.is-active {
 .diy-field-description-tooltip.el-popper[data-popper-placement^="right"] > .el-popper__arrow::before {
     clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .app-wrapper-microi,
-    .main-container-microi,
-    .app-main-microi,
-    .fixed-header-microi {
-        transition: none;
-    }
-}

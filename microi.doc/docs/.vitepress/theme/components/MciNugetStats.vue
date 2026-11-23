@@ -183,12 +183,6 @@ const sourceText = computed(() => {
   return copy.value.fallbackSource
 })
 
-function prefersReducedMotion() {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 function cancelNumberAnimation() {
   if (animationFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(animationFrame)
   animationFrame = 0
@@ -202,7 +196,7 @@ function animateDownloads(nextValue, duration = 720) {
   cancelNumberAnimation()
 
   const startValue = Number(displayDownloads.value) || 0
-  if (startValue === target || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+  if (startValue === target || typeof requestAnimationFrame !== 'function') {
     displayDownloads.value = Math.floor(target)
     return Promise.resolve()
   }

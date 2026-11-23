@@ -664,10 +664,4 @@ html:lang(zh) {
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .unity-doc-actions a,
-    .unity-doc-links a {
-      transition: none;
-    }
-  }
 }

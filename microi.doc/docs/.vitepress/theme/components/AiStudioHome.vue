@@ -226,8 +226,7 @@ function usePrompt(value) {
 }
 
 function scrollToApps() {
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  document.querySelector('#ai-apps')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  document.querySelector('#ai-apps')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function sendMessage() {
@@ -253,7 +252,7 @@ function handleAuthChange() {
 }
 
 function trackPointer(event) {
-  if (event.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (event.pointerType === 'touch') return
   const root = event.currentTarget
   const rect = root.getBoundingClientRect()
   root.style.setProperty('--mci-home-pointer-x', `${event.clientX - rect.left}px`)

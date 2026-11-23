@@ -53,9 +53,9 @@ test("实际 SFC 可编译，标题以文本插值显示且无业务写入或伪
     assert.match(source, /window\.location\.reload\(\)/);
 });
 
-test("动效可暂停并随隐藏与卸载停止，无障碍偏好和移动布局有降级", () => {
+test("动效随隐藏与卸载停止，移动布局保持自适应", () => {
     const source = fs.readFileSync(pageUrl, "utf8");
-    assert.match(source, /prefers-reduced-motion:\s*reduce/);
+    assert.doesNotMatch(source, /prefers-reduced-motion/);
     assert.match(source, /animation-play-state:\s*paused/);
     assert.match(source, /visibilitychange/);
     assert.match(source, /removeEventListener\("visibilitychange"/);

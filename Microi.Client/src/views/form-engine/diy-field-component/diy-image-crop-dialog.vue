@@ -544,7 +544,4 @@ onBeforeUnmount(destroyCropper);
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mci-image-crop-dialog * { transition: none !important; animation: none !important; }
-}
 </style>

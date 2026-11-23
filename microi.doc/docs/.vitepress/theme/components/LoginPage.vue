@@ -979,8 +979,6 @@ function initParticles() {
   if (animFrame || siteStyle.value !== 'classic') return
   const canvas = particleCanvas.value
   if (!canvas) return
-  const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  if (prefersReducedMotion) return
   const ctx = canvas.getContext('2d')
   const particles = []
   const count = window.innerWidth < 768 ? 18 : 34

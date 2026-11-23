@@ -149,7 +149,7 @@ test('documentation theme has global and MicroService-specific readable layouts'
   assert.match(themeEntry, /styles\/micro-app\.scss/);
   assert.match(themeEntry, /getDocVisualProfile/);
   assert.match(visualProfiles, /'system-engine\/micro-app': 'showcase'/);
-  for (const token of ['--mci-doc-reading-width', '.mci-doc-profile--reference', '&.dark', '.vp-doc details', '.mci-doc-grid', 'prefers-reduced-motion']) {
+  for (const token of ['--mci-doc-reading-width', '.mci-doc-profile--reference', '&.dark', '.vp-doc details', '.mci-doc-grid']) {
     assert.ok(globalTheme.includes(token));
   }
   for (const token of ['--micro-app-hero-surface', '--micro-app-hero-ink', '.micro-app-hero', '.micro-app-mode-grid', '.micro-app-case-grid', '.micro-app-auth-flow', '.micro-app-component-flow', '@media (max-width: 680px)', '&.dark .micro-app-hero']) {

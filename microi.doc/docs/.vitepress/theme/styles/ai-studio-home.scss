@@ -1243,20 +1243,6 @@ html:not(.dark) .ai-studio-brand {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mci-home-map::after,
-  .ai-studio-message.thinking i {
-    animation: none;
-  }
-
-  .mci-home-action,
-  .mci-home-proof-link,
-  .ai-studio-prompts button,
-  .ai-studio-send {
-    transition: none;
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   html.microi-ai-studio-page .VPNavBar,
   html.microi-ai-studio-page .VPNavScreen { background: #202020 !important; backdrop-filter: none; }
@@ -1555,11 +1541,4 @@ html.dark .ai-studio-summary {
 @media (max-width: 359px) {
   .ai-studio-summary__actions > a,
   .ai-studio-summary__actions .is-nuget { padding: 0 8px; gap: 6px; font-size: 13px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-studio-summary__actions a,
-  .ai-studio-summary__actions a::before,
-  .mci-home-flow-particles i,
-  .ai-studio-summary__path::before { animation: none !important; transition: none !important; }
 }
