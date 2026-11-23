@@ -225,7 +225,7 @@ test('page 03 covers every official system-engine topic and every technical engi
     'more/sso': ['安全 / SSO / 强身份'],
     'more/identity-verification': ['Passkey / TOTP / 第三方登录 / 人脸验证'],
     'more/sys-config': ['系统设置 / 全局主题 / 水印'],
-    'server-panel/overview': ['服务器运维面板'],
+    'getting-started/docker-run': ['服务器运维面板'],
   }
   for (const file of fs.readdirSync(path.join(projectRoot, 'docs/doc/system-engine')).filter(name => name.endsWith('.md'))) {
     assert.ok(topics[`system-engine/${file.slice(0, -3)}`], `unreviewed official capability: ${file}`)

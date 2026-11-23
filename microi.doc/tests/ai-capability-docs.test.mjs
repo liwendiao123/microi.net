@@ -122,7 +122,7 @@ test('the 47-slide syllabus retains both AI training pages and the server panel 
   assert.match(component, /id: 'ai-data-analysis'[\s\S]*?href: '\/doc\/system-engine\/ai-data-analysis\.html'/u)
   assert.match(component, /id: 'ai-creative-studio'[\s\S]*?href: '\/doc\/system-engine\/ai-creative-studio\.html'/u)
   assert.match(component, /entryIds: \['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-workflow-suite'/u)
-  assert.match(component, /id: 'server-panel'[\s\S]*?href: '\/doc\/server-panel\/overview\.html'/u)
+  assert.match(component, /id: 'server-panel'[\s\S]*?href: '\/doc\/getting-started\/docker-run\.html#吾码服务器运维面板'/u)
   assert.match(component, /const expectedSlideCount = 47/u)
   assert.match(source, /47\s*页完整培训/u)
   assert.match(source, /38\s*个功能专题/u)

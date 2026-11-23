@@ -23,6 +23,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4m0-13v6m0 0 2.7-2.7M12 13l-2.7-2.7"/></svg>
             <span>{{ copy.secondaryAction }}</span>
           </a>
+          <MciNugetStats variant="action" :locale="locale" />
         </div>
       </div>
     </section>

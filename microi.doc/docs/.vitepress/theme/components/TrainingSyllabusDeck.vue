@@ -543,7 +543,7 @@ const engineSlides: EngineSlide[] = [
       { title: '共存与权限', text: '与已有面板使用不同端口；主机管理员独立登录，业务 DiyToken 不授予 Docker 权限。' },
     ],
     demo: ['一键安装独立面板', '选择插件和版本', '配置网站与证书', '演练备份和任务恢复'],
-    href: '/doc/server-panel/overview.html', linkLabel: '打开服务器运维面板文档',
+    href: '/doc/getting-started/docker-run.html#吾码服务器运维面板', linkLabel: '打开服务器运维面板文档',
   },
   {
     id: 'visualization-engine', domain: 'experience', nav: '3D / CAD / 大屏', title: '从经营驾驶舱到工程可视化',

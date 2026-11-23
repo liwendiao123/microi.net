@@ -1,14 +1,15 @@
-# 微服务（前端微应用）
+# 吾码微服务（前端微应用与后端微服务）
 
 <div class="mci-micro-app-page" aria-hidden="true"></div>
 
 <section class="micro-app-hero">
   <div class="micro-app-hero__copy">
     <p class="micro-app-eyebrow">MICROI · VUE 3 · AI DELIVERY</p>
-    <h2>一个工程，四种运行方式</h2>
-    <p>吾码 MicroService 是面向定制业务界面的前端微应用体系。同一份发布物既能独立运行，也能作为后台菜单完整页面、表单引擎定制组件，或由 <code>V8.OpenAppDialog</code> 打开指定路由。</p>
+    <h2>前端微应用 + 后端微服务</h2>
+    <p>前端微服务用 Vue 3 + Vite 发布业务界面，支持独立运行、后台菜单、表单嵌入和弹层。后端微服务通过容器独立运行，按应用选择语言、依赖和通信协议。吾码接口引擎负责租户权限、数据操作与业务编排。</p>
     <div class="micro-app-hero__actions">
       <a href="#四种运行方式">查看运行方式</a>
+      <a class="is-secondary" href="#后端微服务">查看后端微服务</a>
       <a class="is-secondary" href="https://microi.net/apps.html" target="_blank" rel="noreferrer">浏览 AI 应用案例 ↗</a>
     </div>
   </div>
@@ -20,9 +21,17 @@
   </div>
 </section>
 
-::: tip 先理解这里的“微服务”
-本文的 `MicroService` 是可独立构建和发布的前端微应用，不等同于 .NET、Java 后端微服务。页面和交互放在 MicroService；事务、权限校验与可信数据写入继续放在接口引擎或后端原子能力中。
-:::
+## 吾码微服务体系
+
+一个吾码模块可以只包含前端微应用，也可以由前端微应用、吾码接口引擎和独立后端服务共同交付。三者各自承担以下工作。
+
+| 能力 | 负责什么 | 发布后如何运行 |
+|---|---|---|
+| **前端微应用 `MicroService`** | 页面、交互和路由。一个 Vue 3 + Vite 工程可以有多个页面，对应多个菜单、弹层或表单组件。 | 吾码发布静态构建产物，由用户浏览器加载。 |
+| **吾码接口引擎** | 校验租户与用户权限，处理表单数据、事务和业务编排。普通 CRUD、表单事件和流程规则可直接使用吾码引擎。 | 由吾码 API 在当前租户上下文中执行。 |
+| **后端微服务** | 承载需要独立运行时、语言依赖或资源隔离的服务。可用容器承载 Java、.NET、Node.js、Python、PHP、Go、Rust 等语言。 | Docker 运行对应镜像。吾码 `9.1.21` 的已发布 MCP 试点使用 Java JAR 和面板活动版本切换。跨语言服务按各自容器协议验证。 |
+
+做工作台、地图或复杂弹层，先选[前端微应用](#四种运行方式)。需要复用 Java 库实现计算、格式转换或协议适配时，按[后端微服务](#后端微服务)接入。开发与发布可以独立进行，联调时共同约定 HTTP 请求、响应、错误码和兼容范围。
 
 吾码官网 [AI 应用广场](https://microi.net/apps.html) 中的大部分 AI 应用均采用 MicroService 实现。这样既能独立展示和访问，也能无缝嵌入吾码菜单、表单与业务弹层，而不必把每个定制页面都打进 `Microi.Client` 主包。
 
@@ -409,10 +418,10 @@ http://localhost:61500/?OsClient={编码后的租户}&ApiBase={编码后的API�
 ```text
 1. microi_list_applications：先盘点现有应用和文件清单
 2. microi_get_application_context：先读元数据与必要的小文件
-3. 已有本地工程时直接修改文件，不把整个目录塞进 AI 上下文
+3. 修改已有应用前拉取完整私有源码，校验文件哈希并合并本地与线上改动
 4. 优先在合适的现有微服务中增加页面
 5. 没有合适应用时才创建新的微服务
-6. microi_sync_microservice_source 只传本地 directory，先 dry-run 清单
+6. microi_sync_microservice_source 使用本地 directory 和编辑前的 expectedSourceManifestHash
 7. 构建产物使用目录流式发布，发布后检查运行时、路由和真实页面
 ```
 
@@ -1112,6 +1121,81 @@ AI 应用工作台“发布应用商城”
   → 目标租户应用商城安装
   → 下载官方应用包并重传到目标 HDFS
 ```
+
+## 后端微服务
+
+### 多语言运行与 gRPC
+
+后端应用可以使用任意能构建为目标平台 Linux 容器的语言。例如 Java、.NET、Go 或 Rust 可运行编译产物，Node.js、Python 或 PHP 可将解释器和依赖一起打包。Docker 镜像可以通过 `docker save` 和 `docker load` 在授权构建机和运行节点之间交付，适合没有私有镜像仓库的环境。
+
+HTTP 服务适合页面、接口引擎和外部系统接入。gRPC 服务通过 `.proto` 声明接口，由服务端和各语言客户端生成代码。在服务间使用 HTTP/2 和 gRPC 健康检查，并向调用方提供目标服务的受信连接。浏览器业务页面可通过吾码业务 HTTP API 调用后端，由服务端选择 HTTP 或 gRPC。
+
+**当前线上运行 Java JAR 试点。** 新版源码已在本地 Docker 验证 Python HTTP 与 Node.js gRPC 的镜像发布、更新和回滚。启用该流程需要配套升级 API、面板与 MCP。运维为应用首次登记隔离网络、协议、操作和归档发布权限后，开发者可以从本地直接提交镜像归档，无需 SSH、宝塔账号或私有镜像仓库。
+
+1. 在 `AI应用/{appKey}` 开发并测试任意语言的服务。镜像内监听 `0.0.0.0:8080`。HTTP 服务提供 `/readyz`，响应包含 `status: "ready"` 和当前版本。gRPC 服务在隔离网络使用 HTTP/2 并提供标准 `grpc.health.v1.Health/Check`。
+2. 按目标节点架构构建单平台 Linux 镜像。例如使用 `docker build --platform linux/amd64 --provenance=false --load -t order-service:1.0.0 .`，再用 `docker image save -o order-service.tar order-service:1.0.0` 导出。归档大小上限为 256 MiB，制品通过认证通道传至面板。团队可在私有 HDFS 另存归档供后续重建。
+3. 将源码 ZIP 上传私有 HDFS。回读当前环境世代后，调用 `microi_deploy_backend_image` 提交源码回执、版本、`imageId`、`localArchivePath`、`archiveSha256` 和 `expectedGeneration`。`imageId` 从 `docker image inspect` 读取。面板校验归档和镜像身份，并在候选就绪后启用新版本。已由运维导入的镜像也可按登记的镜像 ID 激活。
+4. 回读活动版本、运行状态和业务结果。gRPC 面板调用覆盖已登记的一元方法，吾码鉴权的 HTTP API 使用 `messageBase64` 收发 `.proto` 编解码后的消息。需要回滚时带上当前世代调用 `microi_control_java_workload`。
+
+### Java JAR 试点
+
+后端微服务的交付单位是运行在 Docker 容器里的服务。下面的流程适用于吾码 `9.1.21` 与面板 `v2.0.3` 的 **Java 试点组合**。面板由运维首次安装并登记租户、应用、私有网络、运行镜像和证书。登记完成后，获授权的租户管理员通过吾码 MCP 发布和回滚，使用同一套租户身份。面板安装及绑定步骤见 [Docker 部署与面板配置](/doc/getting-started/docker-run.html#独立安装吾码服务器运维面板)。
+
+```text
+开发机器                                  吾码与运维节点
+前端源码 ──私有同步──→ 私有 HDFS
+Vite dist ──构建发布──→ 版本运行资产 ──→ 吾码宿主 / 浏览器
+
+Java 源码 ZIP ──私有上传及校验──→ 私有 HDFS
+Java JAR ──MCP──→ 吾码 API ──→ Microi.Panel ──→ Docker 候选容器
+                                     │
+                        /readyz 校验通过后切换活动版本
+```
+
+### 制品与权限
+
+| 对象 | 保存与访问方式 |
+|---|---|
+| 前端源码和 Java 源码 | 当前租户的私有 HDFS。协作者按权限拉取对应版本的源码。 |
+| 前端运行产物 | 按应用发布策略保存。普通应用的公有静态资产供浏览器加载，兼容受限应用及平台启动包的运行规则。 |
+| Java JAR | MCP 从本地读取 JAR 原始字节，吾码 API 验证源码回执后转交面板。面板按摘要保存制品并只读挂载到容器。 |
+| Java 运行镜像 | 运维预先登记固定摘要的运行镜像。开发者可用该镜像承载自己的 JAR，每个业务版本对应独立的版本记录。 |
+| 节点凭据 | 由可信吾码 API 读取租户密文绑定，面板区分发布与调用凭据。开发者使用自己的吾码管理员会话。 |
+
+### 用 Java 发布一个服务
+
+1. 在当前租户的 `AI应用/{appKey}` 下维护 Java 工程。本地生成可执行 JAR，启动后验证 HTTP 契约和 `/readyz` 返回的版本。一个最小示例可提供 `GET /ping`、`GET /echo?text=hello` 和 `GET /sum?a=7&b=5`。
+2. 使用 `microi_control_java_workload` 的 `Status` 回读活动版本、运行世代和上一版本。更新已有服务时，从活动版本关联的 `sourceObject` 拉取私有源码，核对 `sourceSha256`，再将线上、基线和本地改动三方合并。
+3. 将源码 ZIP 上传至 `microi_upload_file_stream` 的 `Primary` 私有目标，并用 `microi_manage_file_stream_upload` 的 `Verify` 回读。记录上传会话、存储绑定哈希、源码 SHA-256 与本次 JAR SHA-256。
+4. 用 `microi_publish_java_workload` 提交 `appKey`、`version`、`localJarPath`、`sourceSession`、`sourceBindingHash`、`sourceSha256`、`artifactSha256`、`expectedGeneration` 和稳定的 `requestId`。先检查预检，确认执行时将 `confirmExecution` 设为该 `requestId`。
+5. 面板启动候选容器并验证 `/readyz` 返回预期版本，然后切换活动路由。发布后从吾码后台 `/#/micori-service` 或 `Status` 回读活动版本、上一版本和健康状态，再通过业务入口验证实际响应。
+
+后端管理动作需要交互式租户管理员会话。**连接后先检查 MCP 工具目录**。Java 发布和回滚使用实际提供 `microi_publish_java_workload`、`microi_control_java_workload` 的 MCP 客户端。公开 CLI `6.3.8` 的目录尚未提供这两个动作，真实租户试点使用包含这两个工具的候选客户端进行端到端验收。
+
+### 多人协作、热更新与回滚
+
+| 阶段 | 前端微应用 | Java 后端微服务 |
+|---|---|---|
+| 开始编辑 | 先拉取完整源码，对照 `SourceManifestHash` 和上次同步基线。 | 回读活动版本的源码对象、摘要和运行世代，再比较本地改动。 |
+| 提交更新 | 传 `expectedSourceManifestHash` 同步源码。使用 v3 目录发布时核对 `expectedCurrentVersion`、`expectedAppVersion` 和清单哈希。 | 传 `expectedGeneration`、私有源码回执和 JAR 摘要。同一版本绑定固定的源码与制品摘要。 |
+| 切换与回读 | 构建产物校验后提交新版本，检查稳定入口、路由、静态资源及真实交互。 | 新容器就绪后切换，失败时保持旧活动版本。网络中断或结果未知时先回读并使用原 `requestId`。 |
+| 恢复历史版本 | 先验证可用的历史版本与文件清单，再按当前环境支持的发布流程恢复。核对固定入口实际指向的版本。 | 使用 `Rollback` 和当前 `expectedGeneration`，确认值为 `{appKey}:{expectedGeneration}`。切换后再核对运行版本及业务响应。 |
+
+例如，两位开发者都从世代 `4` 开发，第一位发布后活动世代变为 `5`，第二位的旧世代请求被拒绝。第二位应重新拉取世代 `5` 对应的源码、合并并测试，再提交新的版本。回滚针对运行版本，数据结构变更和业务写入按应用的迁移方案处理。
+
+### 前端如何调用后端服务
+
+以前端生产工作台为例，菜单打开 MicroService 的业务路由，微应用通过前端 SDK 调用吾码接口引擎。接口引擎校验当前租户、角色和数据权限并查询表单数据。若需调用 Java 计算能力，由项目在服务端接入受信业务 API，再通过吾码接口引擎将结果返回页面。受权限控制的数据写入由服务端负责。
+
+为前端提供稳定的业务 API，并在连接层明确配置允许的服务路径、超时和错误响应。面板的部署、回滚和试点验证接口仅供授权管理使用。面向普通业务用户开放时，由吾码接口引擎或受信后端提供业务 API 并校验权限。相关用法见 [接口引擎](/doc/v8-engine/api-engine.html)。
+
+前后端分别升版时，先让后端兼容旧页面的请求，再发布使用新字段的页面。验收同时检查真实菜单交互、租户权限及两端实际运行版本。
+
+### 自动化验收范围
+
+`9.1.21` 的 PlatformRelease 发布门禁通过了 **8,603 项 .NET 测试与 6,409 项 Node 测试**，选中用例零失败、零跳过，并完成 API 启动、租户配置与 MCP 会话冒烟。面板 `v2.0.3` 另通过 25 项运维回归。Java 专项覆盖本地构建与 HTTP 契约、容器首次部署、摘要校验、旧世代拒绝、重复请求、连续请求期间切换、回滚及重启后的版本回读。
+
+真实租户还验证了私有源码上传及回读、MCP 发布、活动版本切换与回滚、三个业务接口和吾码后台页面。上述结果对应单节点 Java 试点及当次发布范围。全平台扩展测试、其他后端语言和多节点高可用需要各自的验收记录。
 
 ## 上线验收清单
 

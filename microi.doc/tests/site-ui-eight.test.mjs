@@ -9,7 +9,7 @@ function elements(node, predicate) {
   return [...(node.type === 1 && predicate(node) ? [node] : []), ...(node.children || []).flatMap(child => elements(child, predicate))];
 }
 
-test('homepage text companion remains source-commented and NuGet stays in the 3D stage', () => {
+test('homepage shows the existing NuGet snapshot in the fourth action', () => {
   const home = source('AiStudioHome');
   const parsed = parse(home);
   assert.deepEqual(parsed.errors, []);
@@ -20,9 +20,11 @@ test('homepage text companion remains source-commented and NuGet stays in the 3D
   const stage = parse(source('AiDeliveryFactoryStage'));
   assert.deepEqual(stage.errors, []);
   const evidence = elements(stage.descriptor.template.ast, node => node.tag === 'details' && node.props.some(prop => prop.value?.content === 'delivery-factory-evidence'));
-  assert.equal(evidence.length, 1);
-  assert.equal(elements(evidence[0], node => node.tag === 'MciNugetStats').length, 1, 'reuse the real snapshot component inside the stage');
-  assert.match(source('AiDeliveryFactoryStage'), /NuGet 官方包下载统计/);
+  assert.equal(evidence.length, 0);
+  const [actions] = elements(parsed.descriptor.template.ast, node => node.props.some(prop => prop.value?.content === 'ai-studio-summary__actions'));
+  assert.deepEqual(actions.children.filter(node => node.type === 1).map(node => node.tag), ['a', 'a', 'a', 'MciNugetStats']);
+  assert.match(home, /<MciNugetStats variant="action"/);
+  assert.match(source('MciNugetStats'), /NuGet \{\{ compactDownloads \}\}/);
 });
 
 test('account and chat appearance use paired semantic text rather than forced homepage white', () => {

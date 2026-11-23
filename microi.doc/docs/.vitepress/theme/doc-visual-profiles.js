@@ -42,7 +42,6 @@ export const DOC_VISUAL_PROFILES = Object.freeze({
   'more/security': 'policy',
   'more/sso': 'policy',
   'more/sys-config': 'reference',
-  'server-panel/overview': 'overview',
   'system-engine/ai-engine': 'overview',
   'system-engine/ai-cpu-timeline': 'guide',
   'system-engine/ai-local-speech-s2v': 'guide',

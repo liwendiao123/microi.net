@@ -57,6 +57,7 @@ function getList(params, path1, pathname, ifSort, collapsed, sortOrder) {
 					});
 			}
 			let items = getList(files, dir, `${pathname}/${file}`, ifSort, collapsed, sortOrder);
+			if (!items.length) continue;
 			if (ifSort) items = items.sort(sortItemsByText);
 			// else items = items.reverse();
 			res.push({

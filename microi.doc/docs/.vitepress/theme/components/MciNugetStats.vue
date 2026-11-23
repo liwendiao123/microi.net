@@ -5,7 +5,24 @@
     :aria-label="copy.ariaLabel"
     :aria-busy="state === 'snapshot-loading'"
     :data-state="state"
+    :data-dismissed="dismissed"
+    @pointerenter="dismissed = false"
+    @focusin="dismissed = false"
+    @keydown.esc="dismissed = true"
   >
+    <a
+      v-if="variant === 'action'"
+      class="is-nuget"
+      :href="stats.profileUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      :aria-label="`NuGet ${compactDownloads} · ${copy.linkTitle}`"
+      aria-describedby="mci-home-nuget-details"
+    >
+      <span class="mci-home-flow-particles" aria-hidden="true"><i v-for="particle in 12" :key="particle"></i></span>
+      <span>NuGet {{ compactDownloads }}</span>
+    </a>
+    <div class="mci-nuget-stats__details" :id="variant === 'action' ? 'mci-home-nuget-details' : undefined">
     <a
       class="mci-nuget-stats__card"
       :href="stats.profileUrl"
@@ -54,6 +71,7 @@
       <span aria-hidden="true">·</span>
       <span>{{ copy.methodNote }}</span>
     </p>
+    </div>
   </section>
 </template>
 
@@ -73,7 +91,7 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'feature',
-    validator: value => ['feature', 'home', 'sidebar'].includes(value)
+    validator: value => ['feature', 'home', 'sidebar', 'action'].includes(value)
   },
   locale: {
     type: String,
@@ -85,6 +103,7 @@ const route = useRoute()
 const stats = ref({ ...NUGET_FALLBACK_STATS })
 const displayDownloads = ref(NUGET_FALLBACK_STATS.totalDownloads)
 const state = ref(NUGET_FALLBACK_STATS.stage === 'build' ? 'build' : 'fallback')
+const dismissed = ref(false)
 let mounted = false
 let animationFrame = 0
 let animationResolve
