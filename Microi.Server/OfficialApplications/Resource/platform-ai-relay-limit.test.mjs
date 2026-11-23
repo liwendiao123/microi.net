@@ -162,14 +162,14 @@ test('account and usage tables remain in the administrator-only resource catalog
   assert.match(catalog, /"mci_ai_token_log"/);
 });
 
-test('current measurement release requires9111 while the historical two-table floor remains903/min902', () => {
+test('current timeout release requires9.2.2 while the historical two-table floor remains903/min902', () => {
   const model = loadPackage();
   assert.equal(definition.version, 'v9.0.3');
   assert.equal(definition.serverMinVersion, '9.1.11');
   assert.equal(aiLocalMediaMigrationFloor.serverMinVersion, '9.0.2');
   assert.equal(model.PackageInfo.Version, release.version);
   assert.ok(compareSemanticVersions(model.PackageInfo.Version, definition.version) >= 0);
-  assert.equal(model.PackageInfo.ServerMinVersion, '9.1.11');
+  assert.equal(model.PackageInfo.ServerMinVersion, '9.2.2');
   assert.equal(model.PackageInfo.ChangeLog.Version, release.version);
   assert.ok(model.PackageInfo.ChangeHistory.startsWith(`${release.releaseTime.slice(0, 10)} ${release.version} ${release.content}`));
   assert.match(model.PackageInfo.ChangeHistory, /(?:^|\n)2026-10-25 v7\.7\.8 /);
@@ -183,7 +183,7 @@ test('current measurement release requires9111 while the historical two-table fl
   assert.match(engine.ApiV8Code, /RELAY_TOKEN_LIMIT_ADMIN_V1/);
 });
 
-test('the actual importer rejects pre-9.1.11 Core for current measurement or an unavailable runtime version', () => {
+test('the actual importer rejects pre-9.2.2 Core for current timeouts or an unavailable runtime version', () => {
   const importer = fs.readFileSync(new URL('./import-package.js', import.meta.url), 'utf8');
   const start = importer.indexOf('function readPackageRuntimeVersion(');
   const end = importer.indexOf('var Package = V8.Param.Package', start);
@@ -202,6 +202,8 @@ test('the actual importer rejects pre-9.1.11 Core for current measurement or an 
     ['v9.0.8', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v9.1.9', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['v9.1.10', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.1.11', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
+    ['v9.2.1', 'PACKAGE_RUNTIME_VERSION_TOO_LOW'],
     ['', 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
     [undefined, 'PACKAGE_RUNTIME_VERSION_UNAVAILABLE'],
   ]) {
@@ -210,7 +212,7 @@ test('the actual importer rejects pre-9.1.11 Core for current measurement or an 
     assert.equal(result.Code, 0);
     assert.equal(result.Data.ErrorType, error);
   }
-  const allowed = check({ Method: { GetBackendVersion: () => 'v9.1.11' } }, info);
+  const allowed = check({ Method: { GetBackendVersion: () => 'v9.2.2' } }, info);
   assert.equal(allowed.Code, 1);
   assert.equal(allowed.Data.ServerStatus, 'Compatible');
 });

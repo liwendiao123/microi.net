@@ -986,6 +986,15 @@ export function configurePackageModel(packageModel, definition) {
   if (packageModel?.PackageInfo?.Name !== definition.name) {
     throw new Error(`${definition.file} 包名不正确。`);
   }
+  if (definition.file === 'app.microi.ai-engine.json' && compareSemanticVersions(packageModel.PackageInfo.Version, 'v9.1.3') < 0) {
+    // 旧包保持既有媒体验证能力和源字节。只允许在新包版本生成超时入口。
+    definition = { ...definition,
+      capabilities: definition.capabilities.filter(value => value !== 'AiLocalMediaTimeouts/1')
+        .map(value => value === 'ApiEngine:platform-local-media-limits@v1.2.0' ? 'ApiEngine:platform-local-media-limits@v1.1.0' : value),
+      engines: definition.engines.map(engine => engine.key === 'platform-local-media-limits'
+        ? { ...engine, version: 'v1.1.0', source: 'fixtures/local-media-limits-v1.1.0.js' } : engine),
+    };
+  }
   // 905入口必须先经显式发行/标准母版落地；这里仅保留已存在且逐字匹配官方合同的入口。
   // 在任何包内容变更前拒绝版本、归属或开放策略漂移，不能静默删掉或用旧生成器重写。
   const passwordKey = 'platform-first-password-change';

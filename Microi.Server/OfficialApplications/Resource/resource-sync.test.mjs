@@ -1478,7 +1478,7 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(mediaLimits.packageName, 'app.microi.ai-engine.json');
   assert.deepEqual(mediaLimits.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
   assert.equal(mediaLimits.engine.Id, '01M7HV60AZ5W2YG8P3Q2BM5PX0');
-  assert.equal(mediaLimits.engine.Version, 'v1.1.0');
+  assert.equal(mediaLimits.engine.Version, 'v1.2.0');
   assert.equal(mediaLimits.engine.ApiAddress, '/apiengine/platform-local-media-limits');
   assert.equal(mediaLimits.engine.ApiRole, '[{"Id":"$authenticated","Name":"已登录用户"}]');
   assert.equal(mediaLimits.engine.AllowAnonymous, 0);
