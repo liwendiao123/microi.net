@@ -7,9 +7,11 @@ const controlFree = (value: string) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029
 const hash = z.string().length(64).regex(/^[a-f0-9]{64}$/).refine(controlFree);
 const profileKey = z.string().regex(/^[A-Za-z0-9_-]{1,96}$/).refine(controlFree);
 const profileVersion = z.string().regex(/^[1-9][0-9]{0,8}$/).refine(controlFree);
+const imageReferenceBindings = ['Reference0', 'Reference1', 'Reference2', 'Reference3', 'Reference4',
+  'Reference5', 'Reference6', 'Reference7', 'Reference8'] as const;
 const profileBinding = z.object({
   Node: profileKey, Input: profileKey,
-  Value: z.enum(['Prompt', 'NegativePrompt', 'Width', 'Height', 'Frames', 'Seed', 'Reference0', 'Reference1',
+  Value: z.enum(['Prompt', 'NegativePrompt', 'Width', 'Height', 'Frames', 'Seed', ...imageReferenceBindings,
     'VoiceId', 'Language', 'StylePreset', 'AudioReference', 'DrivingVideoReference', 'ReferenceAudioFromVideo',
     'SubjectPositivePoints', 'SubjectNegativePoints']),
 }).strict();
@@ -18,7 +20,7 @@ export const localMediaProfileSchema = z.object({
   Kind: z.enum(['image', 'video', 'audio']), Version: profileVersion, Enabled: z.boolean(),
   GraphFile: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,159}\.json$/).refine(controlFree), GraphSha256: hash,
   Width: z.number().int().min(0).max(2048), Height: z.number().int().min(0).max(2048),
-  Frames: z.number().int().min(0).max(400), ReferenceCount: z.number().int().min(0).max(2),
+  Frames: z.number().int().min(0).max(400), ReferenceCount: z.number().int().min(0).max(imageReferenceBindings.length),
   AudioReferenceCount: z.number().int().min(0).max(1).optional(),
   AudioDurationLimitMs: z.number().int().min(0).max(5000).optional(),
   DrivingVideoReferenceCount: z.number().int().min(0).max(1).optional(),
@@ -31,11 +33,14 @@ export const localMediaProfileSchema = z.object({
   const audio = p.AudioReferenceCount ?? 0, audioMs = p.AudioDurationLimitMs ?? 0;
   const driving = p.DrivingVideoReferenceCount ?? 0, fromVideo = p.ReferenceAudioFromVideoCount ?? 0;
   const subjectMask = p.SubjectMaskPoints === true;
+  // 三至九图只用于已审核的纯图片视频档；图像、音频和既有混合参考档沿用原合同。
+  const multiImageVideo = p.ReferenceCount > 2;
   const invalid = p.Kind === 'audio'
     ? p.Width !== 0 || p.Height !== 0 || p.Frames !== 0 || p.ReferenceCount !== 0 || audio !== 0 || audioMs !== 0
       || driving !== 0 || fromVideo !== 0 || p.OutputKey !== 'audio'
     : p.Width < 64 || p.Height < 64 || p.Frames < 1 || p.OutputKey === 'audio'
       || (p.Kind === 'image' && (p.Frames !== 1 || audio !== 0 || audioMs !== 0 || driving !== 0 || fromVideo !== 0 || p.OutputKey !== 'images'))
+      || (multiImageVideo && (p.Kind !== 'video' || audio !== 0 || driving !== 0 || fromVideo !== 0))
       || (audio === 0 && audioMs !== 0) || (audio === 1 && audioMs < 1);
   // ComfyUI SaveVideo 在部分版本的历史回执中把 MP4 放在 images。实际媒体种类仍由后端按已审核图和产物验证。
   if (invalid) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Profile dimensions, references and output must match its media kind' });
@@ -62,6 +67,14 @@ export const localMediaProfileSchema = z.object({
     || (audio === 1 && !values.has('AudioReference')) || (driving === 1 && !values.has('DrivingVideoReference'))
     || (fromVideo === 1 && !values.has('ReferenceAudioFromVideo')))
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Every declared reference and prompt requires a binding', path: ['Bindings'] });
+  if (multiImageVideo) {
+    const referenceValues = new Set<string>(imageReferenceBindings.slice(0, p.ReferenceCount));
+    const images = p.Bindings.filter(binding => referenceValues.has(binding.Value));
+    if (images.length !== p.ReferenceCount || new Set(images.map(binding => binding.Node)).size !== p.ReferenceCount
+      || images.some(binding => binding.Input !== 'image'))
+      context.addIssue({ code: z.ZodIssueCode.custom,
+        message: 'Each multi-image video reference requires a distinct scalar image loader binding', path: ['Bindings'] });
+  }
   if (subjectMask) {
     // 与服务端清单验证一致，应用运行时仍须核对真实图节点和输入类型。
     const positive = p.Bindings.filter(binding => binding.Value === 'SubjectPositivePoints');
@@ -163,7 +176,7 @@ const localMediaConfigurationSchema = z.union([
 
 export function registerSaasLocalMediaTools(server: McpServer, client: MicroiClient, tenant: string): void {
   server.tool('microi_manage_saas_local_media',
-    'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles/routingPolicy patch or a separate timeouts patch; timeouts requires compatible API on every node. Four integer timeouts fields adjust separate image/video wait limits and two baseline values. Runtime calculates 2× execution thresholds. To prepare rollback to an older API, save timeouts:null and verify CustomTimeoutsConfigured=false; no arbitrary database fields, secrets, SQL or graph body. The optional fixed routingPolicy MeasuredPoolWithLegacyExclusive/1 requires matching backend on every API node: exact measured image/video profiles stay in the pool; other enabled legacy profiles and audio run exclusively under the SAME physical resource gate, never inventing parallel approval. Omit it for strict V2; changing routes requires all old tasks to drain. Business callers cannot choose execution mode, endpoint or resource. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. Strict V2 pool profiles require measured approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Pending exclusive intent cannot be erased by configuration Save; finish or explicitly cancel the original. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.',
+    'Inspect, Plan or Save CURRENT main-tenant native media configuration in sys_osclients.AiLocalMediaRuntime. Interactive platform administrator only; child tenants/access keys rejected. Fixed enabled/schemaVersion/pool/profiles/routingPolicy patch or a separate timeouts patch; timeouts requires compatible API on every node. Four integer timeouts fields adjust separate image/video wait limits and two baseline values. Runtime calculates 2× execution thresholds. To prepare rollback to an older API, save timeouts:null and verify CustomTimeoutsConfigured=false; no arbitrary database fields, secrets, SQL or graph body. The optional fixed routingPolicy MeasuredPoolWithLegacyExclusive/1 requires matching backend on every API node: exact measured image/video profiles stay in the pool; other enabled legacy profiles and audio run exclusively under the SAME physical resource gate, never inventing parallel approval. Omit it for strict V2; changing routes requires all old tasks to drain. Business callers cannot choose execution mode, endpoint or resource. Profiles merge by Key, preserve omitted profiles and immutable existing identity; use {Key,Enabled} for existing enable toggles and a new Key for graph/spec changes. At most 32 profiles. Compatible H3 Ref2VA video profiles can declare three through nine ordered image references with distinct LoadImage.image bindings; no audio or driving input for this profile family. Other media keep existing reference limits. Disabled candidates remain structurally validated; an empty Approvals array is accepted only with explicit enabled:false and schemaVersion:2 for first capacity measurement. Enabling checks the fixed approved graph hash, scalar bindings and installed loader options without inference. Strict V2 pool profiles require measured approval and established workers. Pool supports at most ten image and two video workers, subject to measured combination/RAM/VRAM admission; an existing two-image approval remains limited to its measured combination. Inspect first; Plan is read-only and never calls provider URLs or loads models; it reports pending enable checks. Save requires expectedRevision and SAVE_LOCAL_MEDIA:<tenant>:<revision>; backend probes before row locks, then rechecks CAS, audits and reads runtime back. Pending exclusive intent cannot be erased by configuration Save; finish or explicitly cancel the original. Legacy pending/running/unknown tasks must drain before enabling V2. Complete API rollout is required before activation; current-node readback does not prove every node. Unknown writes require Inspect, never replay Save blindly.',
     { action: z.enum(['Inspect', 'Plan', 'Save']), expectedRevision: hash.optional(), confirmExecution: z.string().optional(),
       configuration: localMediaConfigurationSchema.optional() },
     async input => {

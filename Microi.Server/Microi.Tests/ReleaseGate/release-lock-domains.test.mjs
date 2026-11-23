@@ -82,6 +82,57 @@ test('worktrees share channel locks and refuse unpublished task changes before r
     assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
 }));
 
+test('one reviewed task started after freezing is deferred for this session only', () => withFixture(root => {
+    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+    git('init', '-q');
+    const gateDir = path.join(root, '.tmp', 'microi-release-gate');
+    const shared = path.join(root, '.tmp', 'microi-release-coordination');
+    fs.mkdirSync(gateDir, { recursive: true });
+    fs.mkdirSync(path.join(shared, 'proofs'), { recursive: true });
+    const file = path.join(shared, 'late-form-change.json');
+    const task = { state: 'source-verified-local', releaseAuthorized: false };
+    const digest = data => createHash('sha256').update(data).digest('hex');
+    const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
+    write(file, task);
+    const snapshot = path.join(gateDir, 'candidate.json');
+    const sessionFile = path.join(gateDir, 'session.json');
+    write(snapshot, { capturedAt: '2026-01-01T00:01:00Z' });
+    const session = {
+        schema: 'microi.release.session.v1', root: fs.realpathSync(root), gateDir,
+        version: '1.2.3', started: 1767225600, planHash: digest('plan'),
+        candidate: { file: snapshot, sha256: digest(fs.readFileSync(snapshot)) },
+    };
+    write(sessionFile, session);
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    const review = {
+        schema: 'microi.release.next-batch-review.v1', session: path.basename(sessionFile),
+        version: session.version, started: session.started, planHash: session.planHash,
+        originalCandidateSha256: session.candidate.sha256,
+        tasks: [{
+            record: path.basename(file), recordSha256: digest(fs.readFileSync(file)),
+            startedAt: '2026-01-01T00:02:00Z', evidence: 'Independently reviewed late task',
+        }],
+    };
+    const reviewFile = `${sessionFile}.next-batch.json`;
+    write(reviewFile, review);
+    assert.deepEqual(verifyReleaseCoordination(root, ['api'], sessionFile), []);
+    assert.throws(() => verifyReleaseCoordination(root, ['api']), /尚未完成验收/);
+    const another = path.join(shared, 'same-batch.json');
+    write(another, { state: 'development' });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /same-batch\.json/);
+    fs.unlinkSync(another);
+    write(file, { ...task, releaseAuthorized: true });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    write(file, task);
+    write(path.join(shared, 'proofs', 'included.json'), { [path.basename(file)]: {} });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    fs.unlinkSync(path.join(shared, 'proofs', 'included.json'));
+    write(reviewFile, { ...review, version: '1.2.4' });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /不属于当前发布会话/);
+    write(reviewFile, { ...review, tasks: [{ ...review.tasks[0], startedAt: '2026-01-01T00:00:59Z' }] });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /冻结后启动证据/);
+}));
+
 test('release reads the configured live upstream even when the tracking ref has not been refreshed', async t => {
     const root = fixture();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

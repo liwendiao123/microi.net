@@ -60,16 +60,55 @@ export async function verifyReleaseUpstreams(workspace, channels) {
     if (failures.length) throw new Error(failures.join('\n'));
 }
 
-export function verifyReleaseCoordination(workspace, channels) {
+function nextBatchReview(workspace, sessionFile) {
+    if (!sessionFile) return null;
+    const resolved = path.resolve(sessionFile);
+    const reviewFile = `${resolved}.next-batch.json`;
+    if (!fs.existsSync(reviewFile)) return null;
+    const { content: session } = readJson(resolved);
+    const { content: review } = readJson(reviewFile);
+    const original = [session.candidate, ...(session.unpublishedRepairs || []).map(entry => entry.candidate)]
+        .find(entry => entry?.sha256 === review.originalCandidateSha256);
+    if (session.schema !== 'microi.release.session.v1' || session.root !== fs.realpathSync(workspace)
+        || path.dirname(resolved) !== path.resolve(session.gateDir) || fs.realpathSync(resolved) !== resolved
+        || review.schema !== 'microi.release.next-batch-review.v1' || review.session !== path.basename(resolved)
+        || review.version !== session.version || review.started !== session.started || review.planHash !== session.planHash
+        || !original || path.dirname(original.file) !== path.dirname(resolved)
+        || !Array.isArray(review.tasks) || !review.tasks.length || review.tasks.length > 32) {
+        throw new Error('下一批任务审核回执不属于当前发布会话。');
+    }
+    const snapshot = readJson(original.file);
+    const frozenAt = Date.parse(snapshot.content.capturedAt);
+    if (snapshot.sha256 !== original.sha256 || !Number.isFinite(frozenAt)) {
+        throw new Error('无法校验下一批任务所对应的原冻结候选。');
+    }
+    const tasks = new Map();
+    for (const task of review.tasks) {
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.json$/.test(task.record)
+            || !/^[a-f0-9]{64}$/.test(task.recordSha256) || !task.evidence?.trim()
+            || !(Date.parse(task.startedAt) > frozenAt) || !(Date.parse(task.startedAt) <= Date.now())
+            || tasks.has(task.record)) throw new Error('下一批任务必须有独立的冻结后启动证据。');
+        tasks.set(task.record, task);
+    }
+    return tasks;
+}
+
+export function verifyReleaseCoordination(workspace, channels, sessionFile) {
     const shared = path.join(releaseWorktrees(workspace)[0], '.tmp', 'microi-release-coordination');
     if (!fs.existsSync(shared)) return [];
     const proofFile = path.join(shared, 'proofs', 'included.json');
     const proofs = fs.existsSync(proofFile) ? readJson(proofFile).content : {};
+    const deferred = nextBatchReview(workspace, sessionFile);
     const verified = [];
     for (const filename of fs.readdirSync(shared).filter(name => name.endsWith('.json')).sort()) {
         const record = readJson(path.join(shared, filename));
         if (record.content.channels?.length && !record.content.channels.some(channel => channels.includes(channel))) continue;
         if (['cancelled', 'published'].includes(record.content.state)) continue;
+        // 只将用户已明确留给下一批、在原候选封存后启动且尚未获发布授权的指定任务移出本批。
+        // 任何记录更新、已验收提交或合入证明都使旧回执失效，随后按现有门禁重新审查。
+        const reviewed = deferred?.get(filename);
+        if (reviewed && record.sha256 === reviewed.recordSha256 && record.content.releaseAuthorized === false
+            && record.content.state === 'source-verified-local' && !record.content.commit && !proofs[filename]) continue;
         if (!['ready', 'validated-local', 'audit-verified'].includes(record.content.state)) {
             throw new Error(`同批任务尚未完成验收：${filename}。`);
         }
@@ -87,8 +126,9 @@ export function verifyReleaseCoordination(workspace, channels) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
         const [workspace, ...options] = process.argv.slice(2);
-        const channels = options.filter(option => option !== '--upstreams');
-        verifyReleaseCoordination(workspace, channels);
+        const session = options.find(option => option.startsWith('--session='));
+        const channels = options.filter(option => option !== '--upstreams' && !option.startsWith('--session='));
+        verifyReleaseCoordination(workspace, channels, session?.slice('--session='.length));
         if (options.includes('--upstreams')) await verifyReleaseUpstreams(workspace, channels);
     } catch (error) {
         console.error(error.message);

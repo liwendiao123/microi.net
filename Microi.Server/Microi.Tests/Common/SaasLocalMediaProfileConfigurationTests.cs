@@ -84,6 +84,39 @@ public sealed class SaasLocalMediaProfileConfigurationTests
             new JObject { ["profiles"] = new JArray(profile) }, "main"));
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void VideoProfileRequiresEveryDeclaredImageBindingWithinTheNineImageLimit(int count)
+    {
+        var profile = Profile("h3-ref2va-fixture");
+        profile["Kind"] = "video";
+        profile["Frames"] = 124;
+        profile["ReferenceCount"] = count;
+        var bindings = (JArray)profile["Bindings"]!;
+        for (var index = 0; index < count; index++)
+            bindings.Add(new JObject { ["Node"] = (20 + index).ToString(), ["Input"] = "image", ["Value"] = "Reference" + index });
+        if (count > 9)
+        {
+            Assert.Throws<ArgumentException>(() => V8McpLogic.ValidateLocalMediaProfile(profile));
+            return;
+        }
+        V8McpLogic.ValidateLocalMediaProfile(profile);
+
+        var reuse = (JObject)profile.DeepClone();
+        ((JArray)reuse["Bindings"]!).Add(new JObject { ["Node"] = "40", ["Input"] = "image", ["Value"] = "Reference2" });
+        Assert.Throws<ArgumentException>(() => V8McpLogic.ValidateLocalMediaProfile(reuse));
+        var mixed = (JObject)profile.DeepClone();
+        mixed["AudioReferenceCount"] = 1;
+        mixed["AudioDurationLimitMs"] = 5000;
+        ((JArray)mixed["Bindings"]!).Add(new JObject { ["Node"] = "40", ["Input"] = "audio", ["Value"] = "AudioReference" });
+        Assert.Throws<ArgumentException>(() => V8McpLogic.ValidateLocalMediaProfile(mixed));
+
+        bindings.RemoveAt(bindings.Count - 1);
+        Assert.Throws<ArgumentException>(() => V8McpLogic.ValidateLocalMediaProfile(profile));
+    }
+
     [Fact]
     public void ProfileMergeRejectsCoercionDuplicatesMissingBindingsAndOverflow()
     {

@@ -248,7 +248,11 @@ check_release_budget() {
 }
 verify_release_coordination() {
     [ -z "${RELEASE_COORDINATION_CHANNELS[0]:-}" ] && return 0
-    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" "$@"
+    local _coordination_args=("$@")
+    if [ -n "$MICROI_RELEASE_SESSION" ]; then
+        _coordination_args+=("--session=$MICROI_RELEASE_SESSION")
+    fi
+    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" "${_coordination_args[@]}"
 }
 run_release_command() {
     case "${1:-}:${2:-}:${3:-}" in
