@@ -23,6 +23,28 @@ function owner(root, name, text) {
 }
 function withFixture(fn) { const root=fixture(); try { fn(root); } finally { fs.rmSync(root,{recursive:true,force:true}); } }
 
+test('the real release command wrapper rejects uploads when the shared batch gate fails', () => {
+    const source = fs.readFileSync(new URL('../../../Microi一键编译发布.sh', import.meta.url), 'utf8');
+    const wrapper = source.match(/^run_release_command\(\) \{\r?\n[\s\S]*?^}/m)?.[0];
+    assert.ok(wrapper);
+    const result = spawnSync(bash, ['-c', [
+        'MICROI_RELEASE_DEADLINE=""',
+        'verify_release_coordination(){ printf "guard=%s\\n" "$*"; return 1; }',
+        'docker(){ printf "docker=%s\\n" "$*"; }',
+        'node(){ printf "node=%s\\n" "$*"; }',
+        wrapper,
+        'run_release_command docker inspect sample',
+        'run_release_command docker push sample || echo refused-docker',
+        'run_release_command node Microi.Server/tools/secure-nuget-push.mjs push sample || echo refused-nuget',
+        'run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish || echo refused-resources',
+    ].join('\n')], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+        'docker=inspect sample', 'guard=--upstreams', 'refused-docker', 'guard=', 'refused-nuget',
+        'guard=--upstreams', 'refused-resources',
+    ]);
+});
+
 test('worktrees share channel locks and refuse unpublished task changes before release', () => withFixture(root => {
     const primary = path.join(root, 'source');
     const candidate = path.join(root, 'candidate');

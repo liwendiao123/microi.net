@@ -445,16 +445,29 @@ export default {
             }
             return false;
         },
+        refreshCurrentTagTitle() {
+            try {
+                const route = this.$route;
+                const matches = this.$router.resolve(route.fullPath)?.matched;
+                const matched = matches?.[matches.length - 1];
+                const currentView = this.visitedViews.find(view => view.fullPath === route.fullPath);
+                const meta = preserveMicroAppTabTitleMeta({ ...route.meta, ...matched?.meta }, currentView);
+                this.tagsViewStore.updateVisitedView({ ...route, meta, title: meta.title || route.name || "" });
+                this.activeTab = route.fullPath;
+            } catch (error) {
+                console.warn("[TagsView] refresh active tag title failed:", error);
+            }
+        },
         refreshLocalizedTagTitles() {
+            this.refreshCurrentTagTitle();
             try {
                 for (const view of this.visitedViews) {
-                    if (!view.fullPath) continue;
+                    if (!view.fullPath || view.fullPath === this.$route.fullPath) continue;
                     const resolved = this.$router.resolve(view.fullPath);
                     if (!resolved.matched.length || !resolved.meta.title || resolved.name !== view.name) continue;
                     const meta = preserveMicroAppTabTitleMeta(resolved.meta, view);
                     this.tagsViewStore.updateVisitedView({ fullPath: view.fullPath, meta, title: meta.title });
                 }
-                this.activeTab = this.$route.fullPath;
             } catch (error) {
                 console.warn("[TagsView] refresh tag title failed:", error);
             }

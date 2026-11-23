@@ -246,7 +246,19 @@ check_release_budget() {
     fi
     return 0
 }
+verify_release_coordination() {
+    [ -z "${RELEASE_COORDINATION_CHANNELS[0]:-}" ] && return 0
+    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" "$@"
+}
 run_release_command() {
+    case "${1:-}:${2:-}:${3:-}" in
+        docker:push:*|node:Microi.Server/tools/release-remote-collision.mjs:nuget-preflight|node:Microi.Server/OfficialApplications/Resource/refresh-resources.mjs:--publish)
+            verify_release_coordination --upstreams || return 1
+            ;;
+        node:Microi.Server/tools/secure-nuget-push.mjs:push)
+            verify_release_coordination || return 1
+            ;;
+    esac
     if [ -n "$MICROI_RELEASE_DEADLINE" ]; then
         check_release_budget
         node "$MICROI_RELEASE_BUDGET_TOOL" run-target "$MICROI_RELEASE_DEADLINE" "$@"
@@ -1362,10 +1374,6 @@ RELEASE_COORDINATION_CHANNELS=()
 if [ "$PUSH_NUGET" = true ] || [ ${#SELECTED_API_PLANS[@]} -gt 0 ]; then RELEASE_COORDINATION_CHANNELS+=(api); fi
 if [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]; then RELEASE_COORDINATION_CHANNELS+=(pc); fi
 if [ "$PUBLISH_DOC" = true ]; then RELEASE_COORDINATION_CHANNELS+=(docs); fi
-verify_release_coordination() {
-    [ ${#RELEASE_COORDINATION_CHANNELS[@]} -eq 0 ] && return 0
-    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" "$@"
-}
 PLATFORM_DOCKER_SELECTED=false
 if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]; then
     PLATFORM_DOCKER_SELECTED=true
@@ -1628,7 +1636,6 @@ fi
 publish_resources_with_readback() {
     local log="$MICROI_RELEASE_SCRATCH/resources-publish.log"
     [ -n "$MICROI_RELEASE_CANDIDATE" ] || return 1
-    verify_release_coordination --upstreams || return 1
     run_release_command node Microi.Server/tools/release-candidate.mjs verify "$MICROI_RELEASE_CANDIDATE" || return 1
     MICROI_RELEASE_RESOURCES_RECEIPT="${MICROI_RELEASE_GATE_DIR:-$MICROI_RELEASE_SCRATCH}/resources-published-$$-$RANDOM-$RANDOM.json"
     local receipt_args=("--publication-receipt=$MICROI_RELEASE_RESOURCES_RECEIPT")
@@ -2166,7 +2173,6 @@ if [ "$PUSH_NUGET" = true ]; then
             node "$MICROI_RELEASE_SESSION_TOOL" pending-packages "$MICROI_RELEASE_SESSION" "$_nupkg_list_file" "$_nupkg_pending_file" || print_fail "不能确定哪些包已经接受。"
         fi
         if [ -s "$_nupkg_pending_file" ]; then
-            verify_release_coordination --upstreams || print_fail "原分支或同批任务发生变化，停止 NuGet 上传。"
             _nuget_resume_args=()
             if [ -n "$MICROI_RELEASE_SESSION" ]; then _nuget_resume_args=("$MICROI_RELEASE_SESSION" "$_nupkg_pending_file"); fi
             run_release_command node Microi.Server/tools/release-remote-collision.mjs nuget-preflight Microi.Server "$VERSION" "$_nupkg_list_file" "$CONFIG_FILE" "$_nuget_remote_receipt" "${_nuget_resume_args[@]}" || print_fail "远端 NuGet 同版本包不同或无法确认；禁止上传本轮包。"
@@ -2187,7 +2193,6 @@ if [ "$PUSH_NUGET" = true ]; then
             if [ -n "$MICROI_RELEASE_SESSION" ]; then
                 _nuget_credential_config_sha=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" credentialConfigSha256) || print_fail "本轮凭据配置摘要无效。"
             fi
-            verify_release_coordination || print_fail "发布批次发生变化，停止 NuGet 上传。"
             if ! run_release_command node Microi.Server/tools/secure-nuget-push.mjs push "$_nupkg" "$CONFIG_FILE" "$_nuget_credential_config_sha"; then
                 print_fail "NuGet 推送失败: $(basename "$_nupkg")"
             fi
@@ -2489,7 +2494,6 @@ docker_push_plan() {
         print_step "推送: $full_tag"
         # Registry 没有跨仓库 CAS；每次 push 前缩短检查窗口，但不宣称原子发布。
         run_release_command node Microi.Server/tools/release-remote-collision.mjs docker-recheck "$collision_receipt" "$full_tag" || print_fail "远端 Docker 标签在验收后变化，已停止发布。"
-        verify_release_coordination --upstreams || print_fail "原分支或同批任务发生变化，停止 Docker 上传。"
         run_release_command docker push "$full_tag"
         # 新推送与断点复用都须读回实际标签；本地 RepoDigest 与远端相同才落成功回执。
         # 发布后校验计入同一耗时目标；超过 30 分钟仍执行校验，真实失败不能报告成功。
@@ -2660,7 +2664,6 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_step "推送官方网站镜像: $_doc_target"
         run_release_command docker tag "$DOC_IMAGE_TAG" "$_doc_target"
         run_release_command node Microi.Server/tools/release-remote-collision.mjs docker-recheck "$_doc_receipt" "$_doc_target" || print_fail "官网远端标签在验收后变化，禁止继续。"
-        verify_release_coordination --upstreams || print_fail "原分支或同批任务发生变化，停止官网上传。"
         run_release_command docker push "$_doc_target"
         run_release_command node Microi.Server/tools/release-remote-collision.mjs docker-confirm "$_doc_receipt" "$_doc_target" "${_doc_receipt%.json}-published.json" || print_fail "官网镜像已推送，但摘要回读未通过，不能报告官网发布完成。"
         if [ -n "$MICROI_RELEASE_SESSION" ]; then node "$MICROI_RELEASE_SESSION_TOOL" seal-tag "$MICROI_RELEASE_SESSION" "$_doc_target" "${_doc_receipt%.json}-published.json" || print_fail "官网渠道断点保存失败。"; fi
