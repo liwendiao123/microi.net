@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import mixin from '../src/views/form-engine/mixins/diy-table-selection.mixin.js';
-import { tableSelectionDisabled } from '../src/utils/table-selection-policy.mjs';
+import { tableSelectionDisabled, tableSelectionFieldNames } from '../src/utils/table-selection-policy.mjs';
 import { appendPresentationSelectFields } from '../src/views/form-engine/utils/table-presentation-query.js';
 
 const available = { Id: 'available', OwnerId: null }, bound = { Id: 'bound', OwnerId: 'parent' };
@@ -36,11 +36,22 @@ test('单选、当前行事件、卡片、多选与全选均排除占用行', ()
 test('占用字段即使不是展示列也加入显式投影，旧全字段查询保持不缩窄', () => {
     const source = fs.readFileSync(new URL('../src/views/form-engine/mixins/diy-table-presentation.mixin.js', import.meta.url), 'utf8');
     const body = source.match(/PresentationRequiredFieldNames\(\) \{([\s\S]*?)\n        \}/)[1];
-    const required = new Function('uniqueFields', 'getModuleViewFieldNames', body)
-        .call({ PropsTableType: 'OpenTable', SelectionDisabledField: 'OwnerId' }, fields => fields, () => []);
-    assert.deepEqual(required, ['OwnerId']);
+    const required = new Function('uniqueFields', 'getModuleViewFieldNames', 'tableSelectionFieldNames', body)
+        .call({ PropsTableType: 'OpenTable', SelectionDisabledField: ['OwnerId', 'PositionId'] },
+            fields => fields, () => [], tableSelectionFieldNames);
+    assert.deepEqual(required, ['OwnerId', 'PositionId']);
     const params = appendPresentationSelectFields({}, { SelectFields: ['Name'] }, required);
     assert.ok(params._SelectFields.includes('Name'));
     assert.ok(params._SelectFields.includes('OwnerId'));
+    assert.ok(params._SelectFields.includes('PositionId'));
     assert.deepEqual(appendPresentationSelectFields({}, {}, required), {});
+});
+
+test('任一占用字段有值即禁止选择，响应列名大小写不影响判断', () => {
+    const fields = ['OwnerId', 'ProductId', 'PositionId'];
+    assert.equal(tableSelectionDisabled({ ownerID: null, ProductId: null, PositionId: '' }, fields), false);
+    for (const field of fields) {
+        assert.equal(tableSelectionDisabled({ OwnerId: null, ProductId: null, PositionId: null, [field]: 'related' }, fields), true);
+    }
+    assert.equal(tableSelectionDisabled({ OwnerId: null, ProductId: null }, fields), true);
 });

@@ -395,8 +395,9 @@ MCP 建模只使用：
 用于展示关联集合，不能用前端拼接代替数据权限。
 
 一对一关联需要保留已占用候选以便区分时，使用 `Config.OpenTable.SelectionDisabledField`
-指定目标记录的占用字段，`SelectionDisabledText` 提供小程序提示。非空且非 `0/false` 的值
-置灰禁选，字段未返回也失败关闭；空值可选，未配置兼容旧行为。先更新 PC 与小程序客户端，
+指定单个占用字段，或用 `SelectionDisabledFields` 配置多个字段。任一字段为非空且非 `0/false`
+时置灰禁选，小程序显示 `SelectionDisabledText`。所有字段都显式返回空值时可选。投影缺列时禁选并提示关联状态不可用；
+读取有权限的占用字段，即使它们无需展示。新配置兼容单字段客户端时保留 `SelectionDisabledField`。先更新 PC 与小程序客户端，
 再通过 `microi_get_field_list` / `microi_update_field` 合并 Config 并回读；不把禁选条件改成
 查询过滤而隐藏记录。覆盖单选、行点击、卡片、全选、刷新后占用及缺字段；服务端仍必须在
 事务中保证一对一、权限和并发占用，前端禁选不能代替后端约束。

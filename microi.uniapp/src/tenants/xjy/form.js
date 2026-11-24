@@ -13,6 +13,9 @@ import {
 } from '@/platform/native-form.js'
 import { findMenu, formatRegion, openForm } from '@/platform/business-runtime.js'
 import { canAddMenuRecord } from '@/platform/menu-permission.js'
+import { IOT_DEVICE_TABLE, IOT_SELECTOR_FIELDS, deviceIoTField, deviceIoTMenuId,
+  deviceIoTSelectorField, deviceIoTWhere, installationIoTSelectionValues, newIoTDeviceDefaults } from './device-iot-actions.mjs'
+import { loadFormRecord } from './native-table.js'
 import {
   TERMINATION_TABLE, terminationFromOrder,
   terminationOrderValues, bindTerminationOrder
@@ -430,6 +433,50 @@ function isInstallationPositionAdd(context) {
 
 function isInstallationPositionEditable(context) {
   return isInstallationPositionForm(context) && ['Add', 'Edit'].includes(context.mode)
+}
+
+function installationIoTActionField(context, action) {
+  const field = deviceIoTField(context.definition, action)
+  const readonly = String(field?.Readonly ?? field?.ReadOnly ?? '').toLowerCase()
+  return isInstallationPositionEditable(context) && !isReusedInstallationPosition(context.form)
+    && field?.visible && !['1', 'true'].includes(readonly) ? field : null
+}
+
+async function installationIoTDefaults(context) {
+  const form = context.form
+  const productId = String(form.DingdanSPID || context.defaultValues?.DingdanSPID || '').trim()
+  if (!productId) throw new Error('请先保存所属订单商品')
+  const draft = await loadFormRecord({ tableName: ORDER_PRODUCT_TABLE, rowId: productId })
+  const auth = context.tableChildAuth
+  const access = auth?.ParentRowId === productId ? {
+    ...(auth.ParentSysMenuId ? { _SysMenuId: auth.ParentSysMenuId } : {}),
+    ...(auth.Parent ? { _TableChildAuth: auth.Parent } : {})
+  } : {}
+  const productResult = draft || await V8.FormEngine.GetFormData(ORDER_PRODUCT_TABLE, { Id: productId, ...access })
+  if (Number(productResult?.Code) !== 1 || !productResult.Data) throw new Error(productResult?.Msg || '所属订单商品读取失败')
+  const product = productResult.Data
+  let merchant = product
+  // 草稿通过现有订单接口确定归属，已保存合同以合同本身的商家为准。
+  if (!draft && product.DingdanID) {
+    const orderAccess = auth?.Parent?.ParentRowId === product.DingdanID && auth.Parent.ParentSysMenuId
+      ? { _SysMenuId: auth.Parent.ParentSysMenuId } : {}
+    const order = await V8.FormEngine.GetFormData(ORDER_TABLE, {
+      Id: product.DingdanID, _SelectFields: ['Id', 'TenantId', 'TenantName'], ...orderAccess
+    })
+    if (Number(order?.Code) !== 1 || !order.Data) throw new Error(order?.Msg || '所属合同订单读取失败')
+    merchant = order.Data
+  }
+  if (!String(merchant.TenantId || '').trim()) throw new Error('所属合同订单缺少商家信息')
+  return newIoTDeviceDefaults({
+    ShangpinMC: product.ShangpinMC, ShangpinXH: form.ShangpinXH || product.ShangpinXH,
+    AnzhuangWZ: form.AnzhuangWZ, TenantId: merchant.TenantId, TenantName: merchant.TenantName
+  })
+}
+
+function stageInstallationIoT(context, values) {
+  // 只在保存点位时提交关联 Id，名称由后端使用当前设备资料重算。
+  context.state.installationIoTValues = { IoTDeviceId: values.IoTDeviceId }
+  context.patchForm(values)
 }
 
 function installationPositionCodeField(context) {
@@ -2033,6 +2080,7 @@ export function createState() {
 }
 
 export async function initialize(context) {
+  if (isInstallationPositionForm(context)) context.state.installationIoTValues = null
   if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
     if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
     // 指派页每次打开使用本次操作者与当前时间，不能沿用上一轮指派的审计值。
@@ -2486,8 +2534,21 @@ export function getRelatedPresentation(context, field) {
   // 两个新增入口保持相同分组；客户和草稿前置条件只阻止挂载关联控件，避免空客户请求。
   if (isOrderAdd(context) && !context.form.KehuID) return { blockedReason: '请先在客户信息中选择客户' }
   if (isOrderAdd(context) && context.state.orderDraftReady !== true) return { blockedReason: '订单信息正在准备，请稍候；若失败请重新打开表单' }
-  if (isInstallationPositionForm(context) && isReusedInstallationPosition(context.form) &&
-    ['XuanzeIoT', 'XinzengIoT', 'JiechuIoT'].includes(field.Name)) return { visible: false }
+  if (isInstallationPositionForm(context) && field.Name === 'XuanzeIoT') {
+    if (!installationIoTActionField(context, 'link')) return { visible: false }
+    return {
+      afterField: 'IoTDeviceNames',
+      actionLabel: '关联IoT设备',
+      selectorField: deviceIoTSelectorField(field),
+      selectFields: IOT_SELECTOR_FIELDS,
+      loadWhere: async () => deviceIoTWhere(await installationIoTDefaults(context)),
+      submitSelection: ({ rows }) => {
+        if (!installationIoTActionField(context, 'link')) throw new Error('当前安装位置不可修改 IoT 关联')
+        stageInstallationIoT(context, installationIoTSelectionValues(rows[0]))
+        return { handled: true, changedField: 'IoTDeviceId' }
+      }
+    }
+  }
   if (isOrderProductForm(context) && field.Name === 'XuanzeFA') {
     return { visible: context.state?.installationSelectorVisible === true }
   }
@@ -2585,6 +2646,20 @@ export function getFieldActions(context, field) {
   if (!field) return []
   const name = String(field.Name || '').toLowerCase()
   const label = String(field.Label || '').trim()
+  if (isInstallationPositionEditable(context) && name === 'iotdevicenames') {
+    const actions = []
+    const user = getUser() || {}
+    const targetMenuId = deviceIoTMenuId(context.definition)
+    if (installationIoTActionField(context, 'create') && targetMenuId && canAddMenuRecord(targetMenuId, user)) {
+      actions.push({ key: 'xjy-installation-iot-create', label: '新增IoT设备', icon: '＋', compact: true,
+        disabled: Boolean(context.state.installationIoTCreating) })
+    }
+    if (installationIoTActionField(context, 'unlink')) {
+      actions.push({ key: 'xjy-installation-iot-unlink', label: '解除IoT关联', compact: true,
+        disabled: !context.form.IoTDeviceId })
+    }
+    return actions
+  }
   // 客户名称只是快照，跳转只使用当前表单保存的关联 Id，避免同名客户串单。
   const customerField = isContactForm(context)
     ? fieldName(context, CONTACT_FIELDS.customerName, '所属客户')
@@ -2673,6 +2748,30 @@ export function getFieldActions(context, field) {
 }
 
 export async function runFieldAction(context, field, action) {
+  if (action?.key === 'xjy-installation-iot-create') {
+    const menuId = deviceIoTMenuId(context.definition)
+    if (context.state.installationIoTCreating) return
+    if (!installationIoTActionField(context, 'create') || !menuId || !canAddMenuRecord(menuId, getUser() || {})) {
+      throw new Error('当前账号没有新增 IoT 设备的权限')
+    }
+    context.state.installationIoTCreating = true
+    try {
+      const menu = await findMenu(['IoT物联网设备'], IOT_DEVICE_TABLE, true, menuId)
+      if (menu?.Id !== menuId) throw new Error('当前账号没有新增 IoT 设备的权限')
+      const defaultValues = await installationIoTDefaults(context)
+      await openForm({ table: IOT_DEVICE_TABLE, mode: 'Add', title: '新增IoT物联网设备',
+        menuId, menuAliases: ['IoT物联网设备'], defaultValues })
+    } finally {
+      context.state.installationIoTCreating = false
+    }
+    return
+  }
+  if (action?.key === 'xjy-installation-iot-unlink') {
+    if (!installationIoTActionField(context, 'unlink') || !context.form.IoTDeviceId) return
+    stageInstallationIoT(context, { IoTDeviceId: null, IoTDeviceNames: '' })
+    uni.showToast({ title: '保存后解除IoT关联', icon: 'none' })
+    return
+  }
   if (action?.key === 'xjy-related-customer-detail') {
     const customerId = String(context.form.KehuID || '').trim()
     if (!customerId || (isPrimaryFollowupForm(context) && context.form.BaifangDXLX && context.form.BaifangDXLX !== '客户')) {
@@ -3266,7 +3365,8 @@ export async function beforeSubmit(context) {
   }
   if (isInstallationPositionForm(context)) {
     if (context.state.locating) throw new Error('正在获取安装位置，请稍候')
-    const values = { ...(context.state.installationLocationValues || {}), ...renewalPositionSubmitValues(context.form) }
+    const values = { ...context.state.installationLocationValues, ...renewalPositionSubmitValues(context.form),
+      ...(!isReusedInstallationPosition(context.form) ? context.state.installationIoTValues : null) }
     if (isInstallationPositionAdd(context)) {
       const codeField = context.state.installationCodeField ||
         installationPositionCodeField(context)

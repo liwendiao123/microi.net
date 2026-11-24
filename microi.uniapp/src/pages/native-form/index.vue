@@ -112,8 +112,10 @@
 					<view v-if="isEditableMode && embeddedOpenTableRelatedForGroup(group).length"
 						class="form-section__selector-grid">
 						<mci-table-selector v-for="relatedTab in embeddedOpenTableRelatedForGroup(group)"
-							:key="relatedTab.key" :field="relatedTab.field" :parent-table="tableName"
+							:key="relatedTab.key" :field="relatedPresentation(relatedTab.field).selectorField || relatedTab.field" :parent-table="tableName"
 							:parent-id="relationParentId" :parent-form="form" :parent-menu-id="menuId"
+							:presentation="relatedPresentation(relatedTab.field)"
+							:submit-selection="relatedPresentation(relatedTab.field).submitSelection"
 							:readonly="mode === 'View' || isConfiguredReadonly(relatedTab.field)" compact
 							@change="handleRelatedChange" />
 					</view>
@@ -211,7 +213,22 @@
 								@tap="clearTenantField(field)"><text>×</text></view>
 						</view>
 
-						<view v-if="tenantBottomFieldActions(field).length" class="tenant-field-actions">
+						<view v-if="tenantBottomFieldActions(field).length || openTableRelatedAfterField(field).length"
+							class="tenant-field-actions" :class="{ 'tenant-field-actions--inline-selector': openTableRelatedAfterField(field).length }">
+							<mci-table-selector v-for="relatedTab in openTableRelatedAfterField(field)" :key="relatedTab.key"
+								:field="relatedPresentation(relatedTab.field).selectorField || relatedTab.field"
+								:presentation="relatedPresentation(relatedTab.field)" :parent-table="tableName"
+								:parent-id="relationParentId" :parent-form="form" :parent-menu-id="menuId"
+								:readonly="isConfiguredReadonly(relatedTab.field)"
+								:submit-selection="relatedPresentation(relatedTab.field).submitSelection" compact @change="handleRelatedChange">
+								<template #trigger="{ open, disabled }">
+									<view class="tenant-field-action tenant-field-action--compact"
+										:class="{ 'tenant-field-action--disabled': disabled }"
+										hover-class="tenant-field-action--pressed" @tap.stop="!disabled && open()">
+										<text>{{ relatedPresentation(relatedTab.field).actionLabel || relatedTab.label }}</text>
+									</view>
+								</template>
+							</mci-table-selector>
 							<view v-for="action in tenantBottomFieldActions(field)" :key="action.key"
 								class="tenant-field-action"
 								:class="[
@@ -271,10 +288,11 @@
 					@data-count="handleRelatedCount" />
 				<mci-join-form v-else-if="relatedTab.type === 'join'" :field="relatedTab.field"
 					:parent-form="form" :parent-mode="mode" :readonly="mode === 'View'" />
-				<mci-table-selector v-else-if="relatedTab.type === 'openTable' && isEditableMode" :field="relatedTab.field"
+				<mci-table-selector v-else-if="relatedTab.type === 'openTable' && isEditableMode"
+					:field="relatedPresentation(relatedTab.field).selectorField || relatedTab.field"
 					:parent-table="tableName" :parent-id="relationParentId" :parent-form="form" :parent-menu-id="menuId"
 					:readonly="mode === 'View' || isConfiguredReadonly(relatedTab.field)"
-					@change="handleRelatedChange" />
+					:submit-selection="relatedPresentation(relatedTab.field).submitSelection" @change="handleRelatedChange" />
 				<mci-related-table v-else-if="relatedTab.type === 'joinTable'" :field="relatedTab.field"
 					:parent-form="form" :parent-menu-id="menuId" />
 			</view>
@@ -863,7 +881,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			isInlineOpenTableRelated(item) {
 				if (item?.type !== 'openTable') return false
-				const target = this.relatedPresentation(item.field).beforeField
+				const presentation = this.relatedPresentation(item.field)
+				const target = presentation.beforeField || presentation.afterField
 				if (!target) return false
 				// 目标字段被角色或视图隐藏时保留原入口，避免布局定制意外吞掉操作。
 				return (this.definition?.groups || []).some((group) => group.fields.some((field) =>
@@ -875,6 +894,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				if (!this.isEditableMode) return []
 				return this.activeRelatedTabs.filter((item) => this.isInlineOpenTableRelated(item) &&
 					this.relatedPresentation(item.field).beforeField === field.Name)
+			},
+			openTableRelatedAfterField(field) {
+				if (!this.isEditableMode) return []
+				return this.activeRelatedTabs.filter((item) => this.isInlineOpenTableRelated(item) &&
+					this.relatedPresentation(item.field).afterField === field.Name)
 			},
 			isEmbeddedRelated(item) {
 				return this.isEmbeddedChildRelated(item) || this.isEmbeddedOpenTableRelated(item)
@@ -2199,6 +2223,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		font-size: 22rpx;
 		font-weight: 600;
 	}
+
+	.tenant-field-actions--inline-selector .tenant-field-action { min-height: 88rpx; }
 
 	.tenant-field-action--compact .tenant-field-action__icon {
 		font-size: 24rpx;

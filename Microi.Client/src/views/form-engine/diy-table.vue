@@ -2012,7 +2012,7 @@
                             :PropsTableId="OpenAnyTableParam.TableId"
                             :PropTableMultipleSelection="OpenAnyTableParam.TableIndexDataList || []"
                             :EnableMultipleSelect="OpenAnyTableParam.MultipleSelect"
-                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledField || ''"
+                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledFields || OpenAnyTableParam.SelectionDisabledField || ''"
                             :PropsWhere="OpenAnyTableParam.PropsWhere"
                             :FormDefaultValues="OpenAnyTableParam.FormDefaultValues || OpenAnyTableParam.DefaultValues || {}"
                             :TableChildFkFieldName="OpenAnyTableParam.TableChildFkFieldName || ''"
@@ -2074,7 +2074,7 @@
                             :PropsTableId="OpenAnyTableParam.TableId"
                             :PropTableMultipleSelection="OpenAnyTableParam.TableIndexDataList || []"
                             :EnableMultipleSelect="OpenAnyTableParam.MultipleSelect"
-                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledField || ''"
+                            :SelectionDisabledField="OpenAnyTableParam.SelectionDisabledFields || OpenAnyTableParam.SelectionDisabledField || ''"
                             :PropsWhere="OpenAnyTableParam.PropsWhere"
                             :FormDefaultValues="OpenAnyTableParam.FormDefaultValues || OpenAnyTableParam.DefaultValues || {}"
                             :TableChildFkFieldName="OpenAnyTableParam.TableChildFkFieldName || ''"
@@ -2257,7 +2257,7 @@ export default {
         TypeFieldName: { type: String, default: "" },
         // OpenTable、JoinTable、TableChild
         PropsTableType: { type: String, default: "" }, // 追加全能搜索条件：[{FieldName:'xxx',Value:'xx',Type:'='}]   Type可以的值：Equal、Like、In
-        SelectionDisabledField: { type: String, default: '' },
+        SelectionDisabledField: { type: [String, Array], default: '' },
         PropTableMultipleSelection: {
             type: Array,
             default() {

@@ -47,7 +47,8 @@ test('选择器按设备所属商家及启用状态过滤，当前零状态不�
 })
 test('关联只提交 Id/关联字段，携带真实菜单并触发表单服务端事务事件', async () => {
   let payload
-  await saveDeviceIoTBinding('link', context, { Id: 'iot-1', TenantId: 'forged', DeviceName: 'forged' },
+  await saveDeviceIoTBinding('link', context, { Id: 'iot-1', KehuSBID: null, DingdanSPID: null, ShebeiWZID: null,
+    TenantId: 'forged', DeviceName: 'forged' },
     async (table, row) => { payload = { table, row }; return { Code: 1 } })
   assert.deepEqual(payload, { table: 'Diy_KehuSB', row: { Id: 'device-1', IoTDeviceId: 'iot-1',
     _SysMenuId: 'device-menu', _InvokeType: 'Client' } })
@@ -62,7 +63,7 @@ test('解除使用 null 清空而非删除物联网设备，取消/无权不会�
   assert.equal(calls, 1)
 })
 test('服务端拒绝与网络失败原样保留，失败不会返回成功', async () => {
-  await assert.rejects(() => saveDeviceIoTBinding('link', context, { Id: 'iot' }, async () =>
+  await assert.rejects(() => saveDeviceIoTBinding('link', context, { Id: 'iot', KehuSBID: null, DingdanSPID: null, ShebeiWZID: null }, async () =>
     ({ Code: 0, Msg: 'IoT设备已关联其他客户设备' })), /已关联其他/)
   await assert.rejects(() => saveDeviceIoTBinding('unlink', context, null, async () => { throw new Error('网络超时') }), /网络超时/)
 })

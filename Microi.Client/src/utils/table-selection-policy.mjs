@@ -1,8 +1,17 @@
-// 禁选只影响交互，提交时仍由服务端复核占用和权限；缺少占用字段时不能误当作空闲。
-export function tableSelectionDisabled(row, field = '') {
-    if (!field) return false;
-    if (!row || !Object.hasOwn(row, field)) return true;
-    const value = row[field];
-    return value !== null && value !== undefined && value !== false && value !== 0
-        && String(value).trim() !== '' && String(value).trim() !== '0';
+export function tableSelectionFieldNames(fields) {
+    return (Array.isArray(fields) ? fields : [fields])
+        .filter(field => typeof field === 'string' && field.trim())
+        .map(field => field.trim());
+}
+
+// 字段缺失时无法确认空闲，提交时仍由服务端复核占用和权限。
+export function tableSelectionDisabled(row, fields = '') {
+    const keys = Object.keys(row || {});
+    return tableSelectionFieldNames(fields).some(field => {
+        const key = keys.includes(field) ? field : keys.find(name => name.toLowerCase() === field.toLowerCase());
+        if (!key) return true;
+        const value = row[key];
+        const text = String(value ?? '').trim();
+        return value !== false && text !== '' && text !== '0';
+    });
 }
