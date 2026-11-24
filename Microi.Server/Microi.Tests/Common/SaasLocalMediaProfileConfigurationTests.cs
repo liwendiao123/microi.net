@@ -43,6 +43,33 @@ public sealed class SaasLocalMediaProfileConfigurationTests
         Assert.True(JToken.DeepEquals(oldRuntime, runtime));
     }
 
+    [Theory]
+    [InlineData(32, true)]
+    [InlineData(63, true)]
+    [InlineData(64, false)]
+    public void CatalogCanGrowBeyondLegacyLimitWithoutReplacingExistingProfiles(int count, bool accepts)
+    {
+        var row = Row();
+        var runtime = JObject.Parse(row.Value<string>("AiLocalMediaRuntime")!);
+        var profiles = new JArray(Enumerable.Range(1, count).Select(index => Profile("old-" + index)));
+        runtime["Profiles"] = profiles;
+        row["AiLocalMediaRuntime"] = runtime.ToString(Formatting.None);
+        var patch = new JObject { ["profiles"] = new JArray(Profile()) };
+
+        if (!accepts)
+        {
+            Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(row, patch, "main"));
+            return;
+        }
+
+        var updated = V8McpLogic.ApplyLocalMediaPatch(row, patch, "main");
+        var json = updated.Value<string>("AiLocalMediaRuntime")!;
+        var saved = (JArray)JObject.Parse(json)["Profiles"]!;
+        Assert.Equal(count + 1, saved.Count);
+        Assert.True(JToken.DeepEquals(profiles, new JArray(saved.Take(count))));
+        Assert.Equal(count + 1, AiLocalMediaConfiguration.ParseConfiguration(json, "main", true).Profiles.Count);
+    }
+
     [Fact]
     public void ExistingProfileAcceptsOnlyEnableToggleAndRejectsSilentIdentityReplacement()
     {
@@ -141,6 +168,6 @@ public sealed class SaasLocalMediaProfileConfigurationTests
             Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(),
                 new JObject { ["profiles"] = patch }, "main"));
         Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(),
-            new JObject { ["profiles"] = new JArray(Enumerable.Range(1, 15).Select(i => Profile("new-" + i))) }, "main"));
+            new JObject { ["profiles"] = new JArray(Enumerable.Range(1, 33).Select(i => Profile("new-" + i))) }, "main"));
     }
 }

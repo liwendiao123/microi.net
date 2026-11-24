@@ -499,6 +499,7 @@ DOCKER_PASSWORD="your-password"              # 密码
 #
 # 示例（开源用户只需修改上面的 Docker 凭据，方案保持默认即可）:
 DOCKER_PLANS=(
+    "宁展 API 目录扩容专用|api|microi-api-nz-catalog|microi-api:nz-catalog-20261124"
     "后端镜像-仅测试|api|microi-api-dev|microi-api-dev:{latest}"
     "后端镜像-正式和测试|api|microi-api|microi-api:{latest},microi-api:{version},microi-api-dev:{latest}"
     "前端镜像-测试|client|microi-web-dev|microi-web-dev:{latest},microi-web-dev:{version},microi-client-dev:{latest},microi-client-dev:{version}"
