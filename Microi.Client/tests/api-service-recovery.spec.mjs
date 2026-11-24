@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { readSecurityBlockedResult, SECURITY_GUARD_DOCUMENTATION_URL } from '../src/utils/security-blocked.js';
+import { readApiServiceBusy } from '../src/utils/api-error-message.js';
 
 const source = await fs.readFile(new URL('../src/utils/api-service-status.js', import.meta.url), 'utf8');
 const health = () => ({ status: 200, json: async () => ({ Code: 1, Data: { Status: 'Healthy', BackendVersion: 'v8.3.1' } }) });
@@ -23,7 +24,7 @@ function harness({ ready = false } = {}) {
         fetch(url, options) { calls.push({ url, options, at: now }); return respond(url, options); }
     };
     const sandbox = {
-        window, reactive: value => value, readSecurityBlockedResult, SECURITY_GUARD_DOCUMENTATION_URL,
+        window, reactive: value => value, readSecurityBlockedResult, SECURITY_GUARD_DOCUMENTATION_URL, readApiServiceBusy,
         URL, AbortController, Date: class extends Date { static now() { return now; } }
     };
     const api = vm.runInNewContext(source.replace(/^import .*;\s*/gm, '').replace(/^export /gm, '')

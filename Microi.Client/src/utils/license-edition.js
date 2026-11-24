@@ -9,3 +9,11 @@ export function licenseEditionLabel(productType) {
     if (!productType || productType === "OpenSource") return "开源版 OpenSource";
     return "未知授权类型";
 }
+
+export const permanentLicenseExpiration = "9999-12-31T23:59:59Z";
+
+export function formatLicenseExpiration(value, fallback = "未登记") {
+    return /^9999-12-31[ T]23:59:59(?:\.\d{1,7})?Z?$/.test(value)
+        ? "永久有效"
+        : value || fallback;
+}

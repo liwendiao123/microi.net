@@ -378,6 +378,8 @@ namespace Microi.net
         /// </summary>
         DosResultList<dynamic> GetTableDataCountBatch(dynamic dynamicParam, DbTrans _trans = null);
 
+        DosResultList<dynamic> GetTableDataAggregate(string formEngineKey, string operation, string field, object conditions);
+
         #endregion
 
         #region 树形数据

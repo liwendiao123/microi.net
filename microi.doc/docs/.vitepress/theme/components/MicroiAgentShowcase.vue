@@ -324,7 +324,6 @@ const visibleReleases = computed(() => releases.slice((historyPage.value - 1) * 
 .microi-code-credit { margin: 50px 30px 0; padding: 26px 0 8px; }
 @media(max-width:1280px){.microi-code-showcase{width:calc(100% - 32px);margin-inline:auto;transform:none}.microi-code-hero{grid-template-columns:1fr}.microi-code-hero__visual{transform:none}.microi-code-gallery a:first-child{grid-row:auto}.microi-code-gallery a:first-child img{height:auto;aspect-ratio:1.72}.microi-code-gallery a:nth-child(4){grid-column:auto}.microi-code-gallery a:nth-child(4) img{aspect-ratio:1.72}}
 @media(max-width:760px){.microi-code-showcase{width:calc(100% - 20px);padding:10px;border-radius:20px}.microi-code-hero{padding:32px 10px 36px}.microi-code-hero h2{font-size:38px!important}.microi-code-platforms,.microi-code-gallery{grid-template-columns:1fr;margin-inline:10px}.microi-code-section-head,.microi-code-flow,.microi-code-credit{margin-inline:10px}.microi-code-history{padding-inline:10px}.microi-code-facts{grid-template-columns:1fr;gap:12px}.microi-code-facts li{padding:0;border-left:0}.release-list article{grid-template-columns:1fr;gap:7px}}
-@media(prefers-reduced-motion:reduce){.microi-code-hero__visual,.microi-code-gallery img{transition:none}.microi-code-showcase::before{display:none}}
 @container (max-width: 900px) {
   .microi-code-hero { grid-template-columns: minmax(0, 1fr); padding-inline: 10px; }
   .microi-code-hero__visual { transform: none; }

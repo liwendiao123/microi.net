@@ -27,12 +27,7 @@
                 @click="openDetails"
             >
                 <span class="mci-render-source-badge__icon" aria-hidden="true">
-                    <svg v-if="sourceType === 'microservice'" viewBox="0 0 18 18" fill="none">
-                        <rect x="2.2" y="2.2" width="5.2" height="5.2" rx="1.3" />
-                        <rect x="10.6" y="2.2" width="5.2" height="5.2" rx="1.3" />
-                        <rect x="6.4" y="10.6" width="5.2" height="5.2" rx="1.3" />
-                        <path d="M4.8 7.4v1.2h8.4V7.4M9 8.6v2" />
-                    </svg>
+                    <MicroserviceSourceIcon v-if="sourceType === 'microservice'" />
                     <svg v-else viewBox="0 0 18 18" fill="none">
                         <path d="M6.8 4.2 2.8 9l4 4.8M11.2 4.2l4 4.8-4 4.8M10.4 2.8 7.6 15.2" />
                     </svg>
@@ -141,6 +136,7 @@ import { useDiyStore } from "@/pinia";
 import { isExplicitlyEnabled, normalizeRenderSourceType } from "@/utils/framework-presentation.js";
 import { createRenderSourceDrag } from "@/utils/render-source-drag.js";
 import { canInspectMicroserviceSource } from "@/utils/microservice-source-details.js";
+import MicroserviceSourceIcon from "./MicroserviceSourceIcon.vue";
 
 const props = defineProps({
     type: { type: String, default: "" },
@@ -453,12 +449,6 @@ watch(() => [visible.value, props.draggable], () => nextTick(setupDrag));
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mci-render-source-badge,
-    .mci-render-source-badge * {
-        transition: none !important;
-    }
-}
 </style>
 
 <style lang="scss">
@@ -717,11 +707,4 @@ watch(() => [visible.value, props.draggable], () => nextTick(setupDrag));
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mci-render-source-dialog *,
-    .mci-render-source-dialog-overlay {
-        transition: none !important;
-        animation: none !important;
-    }
-}
 </style>

@@ -68,6 +68,37 @@ public sealed class SaasLocalMediaConfigurationTests
     [InlineData("""{"enabled":1}""")] [InlineData("""{"schemaVersion":3}""")] [InlineData("""{"pool":{}}""")]
     public void ControlPatchRejectsUnknownFieldsAndCoercion(string patch)
         => Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(), JObject.Parse(patch), "main"));
+    [Fact]
+    public void TimeoutPatchPreservesMediaPoolAndCanRemoveTheNewFieldForRollback()
+    {
+        var before = Row();
+        var pool = JObject.FromObject(LocalMediaPoolPolicyTests.Policy());
+        pool.Remove("PolicyRevision");
+        before = V8McpLogic.ApplyLocalMediaPatch(before, new JObject { ["pool"] = pool }, "main");
+        var originalRuntime = JObject.Parse(before.Value<string>("AiLocalMediaRuntime")!);
+        var validTimeouts = JObject.Parse("""
+            {"ImageBaselineSeconds":330,"VideoBaselineSeconds":600,"ImageQueueTimeoutSeconds":900,"VideoQueueTimeoutSeconds":3600}
+            """);
+        var after = V8McpLogic.ApplyLocalMediaPatch(before, new JObject { ["timeouts"] = validTimeouts }, "main");
+        var runtime = JObject.Parse(after.Value<string>("AiLocalMediaRuntime")!);
+        Assert.True(JToken.DeepEquals(validTimeouts, runtime["Timeouts"]));
+        Assert.Equal(660, AiLocalMediaTimeoutPolicy.Parse(runtime["Timeouts"]).ExecutionSeconds("image"));
+        Assert.Equal(1200, AiLocalMediaTimeoutPolicy.Parse(runtime["Timeouts"]).ExecutionSeconds("video"));
+        runtime.Remove("Timeouts");
+        Assert.True(JToken.DeepEquals(originalRuntime, runtime));
+
+        var rollback = V8McpLogic.ApplyLocalMediaPatch(after, new JObject { ["timeouts"] = JValue.CreateNull() }, "main");
+        Assert.Equal(before.Value<string>("AiLocalMediaRuntime"), rollback.Value<string>("AiLocalMediaRuntime"));
+    }
+
+    [Theory]
+    [InlineData("""{"timeouts":{"VideoBaselineSeconds":601}}""")]
+    [InlineData("""{"timeouts":{"VideoBaselineSeconds":"600"}}""")]
+    [InlineData("""{"timeouts":{"Endpoint":"http://caller"}}""")]
+    [InlineData("""{"timeouts":{"ImageBaselineSeconds":330},"enabled":false}""")]
+    public void TimeoutPatchRejectsUnsupportedValuesAndMixedConfiguration(string patch)
+        => Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(), JObject.Parse(patch), "main"));
+
     [Theory]
     [InlineData("claims", "LocalMediaPoolClaimsRequireDrain")]
     [InlineData("pending", "LocalMediaPoolTasksRequireDrain")]

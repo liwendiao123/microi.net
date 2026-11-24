@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { configureV8, getContext, subscribeContext } from './microi.js'
 import { normalizeOpsUrl } from './ops-url.js'
 const context = ref(getContext()), loading = ref(true), error = ref(''), notice = ref(''), url = ref(''), override = ref(''), frameLoaded = ref(false)
+const update = ref(null), changing = ref(false)
 const unsub = subscribeContext(data => { context.value = data })
 const style = computed(() => ({ '--ops-primary': context.value.themePrimaryText || context.value.themeColor || '#337ecc', '--ops-action': context.value.themeColor || '#409eff', '--ops-on-primary': context.value.themeOnPrimary || '#ffffff', '--ops-text': context.value.themeTokens?.textPrimary || (context.value.themeMode === 'dark' ? '#edf1f7' : '#172133'), '--ops-surface': context.value.themeTokens?.surface || (context.value.themeMode === 'dark' ? '#19202b' : '#ffffff'), '--ops-border': context.value.themeTokens?.border || (context.value.themeMode === 'dark' ? '#354052' : '#e2e8f0'), '--ops-muted': context.value.themeTokens?.textSecondary || (context.value.themeMode === 'dark' ? '#aebace' : '#64748b') }))
 async function load() {
@@ -12,8 +13,24 @@ async function load() {
     const result = await V8.ApiEngine.Run({ ApiEngineKey: 'platform-ops-entry' })
     if (Number(result?.Code) !== 1) throw new Error(result?.Msg || '无法读取运维入口配置。')
     url.value = normalizeOpsUrl(result.Data?.Url || '')
+    update.value = result.Data?.Update?.Configured ? result.Data.Update : null
   } catch (e) { error.value = e.message }
   finally { loading.value = false }
+}
+const phaseText = {
+  Idle: '等待检查', Checking: '检查中', Deferred: '等待维护条件', Updating: '更新中',
+  Succeeded: '已完成', Failed: '执行失败'
+}
+async function changeUpdate(action, mode) {
+  if (changing.value || !update.value) return
+  changing.value = true; error.value = ''; notice.value = ''
+  try {
+    const param = action === 'SetPolicy' ? { Action: action, Mode: mode, ExpectedRevision: update.value.Revision } : { Action: action }
+    const result = await configureV8().ApiEngine.Run({ ApiEngineKey: 'platform-ops-entry', ...param })
+    if (Number(result?.Code) !== 1 || !result.Data?.Configured) throw new Error(result?.Msg || '未取得最新状态，请刷新。')
+    update.value = result.Data
+  } catch (e) { error.value = e.message }
+  finally { changing.value = false }
 }
 function openTemporary() {
   try { url.value = normalizeOpsUrl(override.value); frameLoaded.value = false; error.value = '' }
@@ -28,9 +45,26 @@ onUnmounted(unsub)
 </script>
 <template>
   <main class="ops-entry" :style="style" data-mci-ui-root="microi-platform-service" :data-theme="context.themeMode || 'light'" :data-mci-palette="context.themePalette || 'custom'">
-    <header><div><small>MICROI.PANEL</small><h1>吾码服务器运维面板</h1><p>管理 Docker 插件、Nginx 网站、证书、文件与备份，以及吾码 API / Web 升级任务。</p></div><button :disabled="loading" @click="load">刷新入口</button></header>
+    <header><div><small>MICROI.PANEL</small><h1>吾码服务器运维面板</h1><p>管理 Docker 插件、Nginx 网站、证书、文件与备份，以及吾码 API / Web 升级任务。</p></div><button :disabled="loading || changing" @click="load">刷新入口</button></header>
     <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p>
     <section v-if="loading" class="entry-skeleton" aria-busy="true" aria-label="正在读取服务器面板入口"><span></span><span></span><span></span></section>
+    <section v-else-if="update" class="update-status">
+      <h2>服务器更新</h2>
+      <p role="status">{{ phaseText[update.Phase] }} · {{ update.Mode === 'Automatic' ? '自动更新' : '仅检查' }}</p>
+      <p v-if="update.LastCheckedAt">最近检查 {{ new Date(update.LastCheckedAt).toLocaleString() }}</p>
+      <dl v-if="update.Products?.length">
+        <template v-for="product in update.Products" :key="product.Key">
+          <dt>{{ product.Key === 'official-platform' ? '吾码 API 与 Web' : '创作工作台与门户' }}</dt>
+          <dd>运行版本 {{ product.CurrentVersion || '待核对' }}<span v-if="product.CandidateVersion"> · 候选 {{ product.CandidateVersion }}</span></dd>
+        </template>
+      </dl>
+      <div class="actions">
+        <button :disabled="changing || ['Checking', 'Updating'].includes(update.Phase)" @click="changeUpdate('CheckNow')">立即检查</button>
+        <button v-if="update.Mode !== 'Automatic'" :disabled="changing || !update.AutomaticAvailable" @click="changeUpdate('SetPolicy', 'Automatic')">开启自动更新</button>
+        <button v-else :disabled="changing" @click="changeUpdate('SetPolicy', 'Notify')">改为仅检查</button>
+      </div>
+      <p v-if="!update.AutomaticAvailable" class="hint">宿主更新与恢复尚未就绪。</p>
+    </section>
     <section v-else-if="!url" class="empty"><h2>配置独立面板地址</h2><p>部署 Microi.Panel 后，在 SaaS 引擎 → 当前租户 → 后端运行配置中填写“服务器运维面板地址”（旧版本名为“平台运维中心地址”）。面板使用部署时设置的独立账号登录。</p><p><a href="https://microi.net/doc/server-panel/overview.html" target="_blank" rel="noopener noreferrer">查看一键安装与使用文档 ↗</a></p><p>也可以临时打开一个已部署的服务器面板：</p><form @submit.prevent="openTemporary"><label>独立面板地址<input v-model="override" placeholder="https://panel.example.com:61890" type="url" required></label><button type="submit">打开服务器面板</button></form></section>
     <template v-else>
       <section class="entry-link"><div><strong>独立访问 URL</strong><a :href="url" target="_blank" rel="noopener noreferrer">{{ url }}</a></div><div class="actions"><button @click="copy">复制地址</button><a class="open" :href="url" target="_blank" rel="noopener noreferrer">在新窗口打开 ↗</a></div></section>

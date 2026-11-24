@@ -5,7 +5,11 @@
                 <!-- 🔥 使用 fullPath 作为唯一标识，确保每个标签都能正确保存完整的路由信息（包括查询参数） -->
                 <el-tab-pane v-for="(tab, index) in visitedViews" :key="tab.fullPath" :name="tab.fullPath">
                     <template #label>
-                        <item v-if="tab.meta" :icon="ResolveTabIcon(tab.meta && tab.meta.icon, index)" :title="generateTitle(tab.meta.title === undefined || tab.meta.title === '' ? tab.title : tab.meta.title)" @contextmenu.prevent="openMenu(tab, $event)" @dblclick="toggleFullScreenCurrentTab()" />
+                        <item v-if="tab.meta" :icon="ResolveTabIcon(tab.meta && tab.meta.icon, index)" :title="generateTitle(tab.meta.title === undefined || tab.meta.title === '' ? tab.title : tab.meta.title)" @contextmenu.prevent="openMenu(tab, $event)" @dblclick="toggleFullScreenCurrentTab()">
+                            <template #after-title>
+                                <MicroserviceSourceIcon v-if="canShowMicroserviceDetails(tab)" class="microservice-source-icon" />
+                            </template>
+                        </item>
                     </template>
                 </el-tab-pane>
             </el-tabs>
@@ -66,7 +70,7 @@
                 <el-icon><EditPen /></el-icon> 界面设计
             </li>
             <li v-if="canShowMicroserviceDetails(selectedTag)" data-microservice-details-menu @click="openMicroserviceDetails(selectedTag)">
-                <el-icon><Connection /></el-icon> {{ $t('Msg.MicroServiceDetails') }}
+                <MicroserviceSourceIcon class="microservice-source-icon" /> {{ $t('Msg.MicroServiceDetails') }}
             </li>
             <!-- <li @click="closeAllTags(selectedTag)"><el-icon><CircleCloseFilled /></el-icon> {{ $t('tagsView.closeAll') }}</li> -->
         </ul>
@@ -79,6 +83,13 @@
 <style lang="scss" scoped>
 // TagsView 现代化样式
 #tags-view-container-microi {
+    .microservice-source-icon {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        color: var(--color-primary, var(--el-color-primary));
+    }
+
     :deep(.parent-tabs.mci-tabs) {
         .el-tabs__header { margin: 0; }
         .el-tabs__nav { gap: 0; }
@@ -156,6 +167,11 @@
                 margin-right: 8px;
                 font-size: 16px;
             }
+            .microservice-source-icon {
+                width: 16px;
+                height: 16px;
+                margin-right: 8px;
+            }
         }
     }
 }
@@ -177,6 +193,7 @@ import { apiServiceState } from "@/utils/api-service-status.js";
 import { buildRuntimeVersionText } from "@/utils/runtime-version-text.js";
 import MciAiConnectionDialog from '@/components/MciAiConnectionDialog/index.vue';
 import MciRenderSourceBadge from '@/components/MciRenderSourceBadge/index.vue';
+import MicroserviceSourceIcon from '@/components/MciRenderSourceBadge/MicroserviceSourceIcon.vue';
 import { canInspectMicroserviceSource, getMicroserviceSourceTarget, loadMicroserviceSourceDetails } from '@/utils/microservice-source-details.js';
 import { getMicroAppRuntimeCacheSnapshot } from '@/utils/microAppRuntimeCache.js';
 import {
@@ -196,6 +213,7 @@ export default {
         ScrollPane,
         MciAiConnectionDialog,
         MciRenderSourceBadge,
+        MicroserviceSourceIcon,
         Item,
         AppMain,
         DiyFormFull: defineAsyncComponent(() => import("@/views/form-engine/diy-form-full.vue"))
@@ -300,7 +318,7 @@ export default {
         document.addEventListener('keydown', this._keyHandler);
         this._langRoutesHandler = () => {
             this.$nextTick(() => {
-                this.refreshCurrentTagTitle();
+                this.refreshLocalizedTagTitles();
             });
         };
         window.addEventListener("microi:lang-routes-reloaded", this._langRoutesHandler);
@@ -429,18 +447,27 @@ export default {
         },
         refreshCurrentTagTitle() {
             try {
-                var resolved = this.$router.resolve(this.$route.fullPath);
-                var matched = resolved && resolved.matched && resolved.matched.length
-                    ? resolved.matched[resolved.matched.length - 1]
-                    : null;
-                var routeMeta = Object.assign({}, this.$route.meta || {}, matched && matched.meta || {});
-                var currentView = this.visitedViews.find(view => view.fullPath === this.$route.fullPath);
-                var meta = preserveMicroAppTabTitleMeta(routeMeta, currentView);
-                this.tagsViewStore.updateVisitedView(Object.assign({}, this.$route, {
-                    meta: meta,
-                    title: meta.title || this.$route.name || ""
-                }));
-                this.activeTab = this.$route.fullPath;
+                const route = this.$route;
+                const matches = this.$router.resolve(route.fullPath)?.matched;
+                const matched = matches?.[matches.length - 1];
+                const currentView = this.visitedViews.find(view => view.fullPath === route.fullPath);
+                const meta = preserveMicroAppTabTitleMeta({ ...route.meta, ...matched?.meta }, currentView);
+                this.tagsViewStore.updateVisitedView({ ...route, meta, title: meta.title || route.name || "" });
+                this.activeTab = route.fullPath;
+            } catch (error) {
+                console.warn("[TagsView] refresh active tag title failed:", error);
+            }
+        },
+        refreshLocalizedTagTitles() {
+            this.refreshCurrentTagTitle();
+            try {
+                for (const view of this.visitedViews) {
+                    if (!view.fullPath || view.fullPath === this.$route.fullPath) continue;
+                    const resolved = this.$router.resolve(view.fullPath);
+                    if (!resolved.matched.length || !resolved.meta.title || resolved.name !== view.name) continue;
+                    const meta = preserveMicroAppTabTitleMeta(resolved.meta, view);
+                    this.tagsViewStore.updateVisitedView({ fullPath: view.fullPath, meta, title: meta.title });
+                }
             } catch (error) {
                 console.warn("[TagsView] refresh tag title failed:", error);
             }

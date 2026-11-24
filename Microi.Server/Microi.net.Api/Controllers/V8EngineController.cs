@@ -26,13 +26,14 @@ namespace Microi.net.Api
         /// <summary>原始 JAR 字节旁路可编辑 V8。可信宿主验证租户、私有源码快照并发到预登记面板。</summary>
         [HttpPost]
         [Consumes("application/octet-stream")]
-        [RequestSizeLimit(67108864)]
+        [RequestSizeLimit(268435456)]
         [V8McpCapability(V8McpScope.Admin)]
         public Task<IActionResult> PublishJavaWorkload([FromQuery] string appKey, [FromQuery] string version,
             [FromQuery] string sourceSession, [FromQuery] string sourceBindingHash, [FromQuery] string sourceSha256,
-            [FromQuery] string artifactSha256, [FromQuery] string requestId, [FromQuery] long expectedGeneration)
+            [FromQuery] string artifactSha256, [FromQuery] string requestId, [FromQuery] long expectedGeneration,
+            [FromQuery] string imageId = null)
             => Mcp.PublishJavaWorkload(appKey, version, sourceSession, sourceBindingHash, sourceSha256,
-                artifactSha256, requestId, expectedGeneration);
+                artifactSha256, requestId, expectedGeneration, imageId);
 
         /// <summary>普通私有文件的固定存储目标与持久分片控制面，不接受 Endpoint/凭据/服务端文件路径。</summary>
         [HttpPost]

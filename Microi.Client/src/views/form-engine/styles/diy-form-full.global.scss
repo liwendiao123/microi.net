@@ -965,7 +965,6 @@ html[data-mci-ui-density] .diy-form-toolbar :is(.el-button, .el-input__wrapper, 
     from { background-color: color-mix(in srgb, var(--mci-color-primary, var(--el-color-primary)) 17%, transparent); }
     to { background-color: transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .mci-form-field-located { animation-duration: .01ms; } }
 
 // 小密度额外压缩留白与呈现层；100/105/110保持原布局，不固定重型控件内容高度。
 html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
@@ -1210,13 +1209,6 @@ body.Dark .diy-form-container.el-drawer.diy-form-modern-drawer {
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .diy-form-modern-overlay { transition: none !important; }
-    .diy-form-container .mobile-fab-btn,
-    .diy-form-container .mobile-fab-menu-item,
-    .mobile-form-page .mobile-fab-btn,
-    .mobile-form-page .mobile-fab-menu-item { animation: none; transition: none; }
-}
 
 @media print {
     @page {

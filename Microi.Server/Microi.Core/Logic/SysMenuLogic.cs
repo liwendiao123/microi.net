@@ -182,6 +182,9 @@ namespace Microi.net
             {
                 return new DosResultList<dynamic>(0, null, DiyMessage.GetLang(param.OsClient, "NoAuth", param._Lang));
             }
+            // 词条尚未就绪时仍可返回有权限的菜单，但不要缓存原文作为目标语言。
+            var languageReady = DiyMessage.IsDefaultLang(param._Lang)
+                || await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(param.OsClient).ConfigureAwait(false);
             // The menu tree is part of the authenticated platform bootstrap and cannot
             // be delegated to a tenant ApiEngine. Reuse the same cross-node
             // authorization version that is incremented by every menu/role/user write;
@@ -190,7 +193,7 @@ namespace Microi.net
             var authorizationVersion = await FormEngineAuthorizationCache
                 .GetCurrentVersionAsync(param.OsClient)
                 .ConfigureAwait(false);
-            var menuTreeCacheKey = BuildMenuTreeCacheKey(param, authorizationVersion);
+            var menuTreeCacheKey = languageReady ? BuildMenuTreeCacheKey(param, authorizationVersion) : null;
             if (!menuTreeCacheKey.DosIsNullOrWhiteSpace())
             {
                 try
@@ -449,13 +452,15 @@ namespace Microi.net
                 param._PageIndex,
                 param._PageSize,
                 param._Top,
+                // 菜单树包含已翻译的名称，缓存须按翻译字段隔离。
+                Language = DiyMessage.NormalizeLangField(param._Lang),
                 SelectFields = (param._SelectFields ?? new List<string>())
                     .Where(value => !value.DosIsNullOrWhiteSpace())
                     .Select(value => value.Trim())
                     .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
                     .ToArray()
             });
-            return $"Microi:{param.OsClient}:SysMenuStep:v2:{authorizationVersion}:{DiyCommon.SHA256Encode(signature)}";
+            return $"Microi:{param.OsClient}:SysMenuStep:v3:{authorizationVersion}:{DiyCommon.SHA256Encode(signature)}";
         }
 
         internal static DiyTableRowParam CreateMenuDiscoveryQuery(

@@ -303,6 +303,7 @@
 
 <script>
 import _ from "underscore";
+import { matchesSearchFieldArea } from "./utils/search-field-area.mjs";
 import { debounce } from "lodash";
 import { DiyCommon } from "@/utils/diy.common";
 import { DiyApi } from "@/utils/api.itdos";
@@ -385,15 +386,10 @@ export default {
 
                 const result = [];
                 self.SearchFieldIds.forEach((id) => {
+                    if (!matchesSearchFieldArea(id, InOrOut)) return;
                     // 处理自定义字段列表
                     self.DiyFieldList.forEach((field) => {
-                        if (typeof id !== "string" && !self.DiyCommon.IsNull(InOrOut)) {
-                            if (id.DisplayType !== InOrOut) {
-                                return;
-                            }
-                        }
-
-                        if ((field.Id === id || field.Id === id.Id) && id.Hide !== true) {
+                        if (field.Id === id || field.Id === id.Id) {
                             // 初始化数字范围搜索
                             if (
                                 field.Type &&
@@ -448,7 +444,7 @@ export default {
 
                     // 处理系统默认字段
                     const defaultField = _.find(self.DiyCommon.SysDefaultField, (item) => item.Id === id || item.Id === id.Id);
-                    if (defaultField && id.DisplayType === InOrOut) {
+                    if (defaultField && type !== "Checkbox") {
                         result.push(defaultField);
                     }
                 });

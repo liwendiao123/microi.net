@@ -5,9 +5,21 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const domains = new Set(['api', 'pc', 'website', 'agent']);
+export function releaseWorktrees(workspace) {
+    const current = fs.realpathSync(workspace);
+    const git = args => spawnSync('git', ['-C', current, ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+    const top = git(['rev-parse', '--show-toplevel']);
+    if (top.status !== 0 || normalized(top.stdout.trim()) !== normalized(current)) return [current];
+    const listed = git(['worktree', 'list', '--porcelain', '-z']);
+    if (listed.status !== 0) throw new Error('无法核对共享 Git 工作树的发布锁。');
+    const worktrees = listed.stdout.split('\0').filter(entry => entry.startsWith('worktree ')).map(entry => path.resolve(entry.slice(9)));
+    if (!worktrees.length) throw new Error('未找到 Git 主工作树。');
+    return worktrees;
+}
+const stateDirectory = workspace => path.join(workspace, '.tmp', 'microi-process-state');
 function directory(workspace, domain) {
     if (!domains.has(domain)) throw new Error('发布锁范围必须为 api、pc、website 或 agent。');
-    return path.join(path.resolve(workspace), '.tmp', 'microi-process-state', `${domain}-release.lock`);
+    return path.join(stateDirectory(releaseWorktrees(workspace)[0]), `${domain}-release.lock`);
 }
 function readOwner(lock) {
     try {
@@ -97,18 +109,18 @@ function verifiedLegacyApi(owner, workspace) {
     } catch { return false; }
 }
 export function inspectLocks(workspace) {
-    const state = path.join(path.resolve(workspace), '.tmp', 'microi-process-state');
-    return [...domains, 'platform', 'legacy'].map(domain => {
+    return releaseWorktrees(workspace).flatMap(worktree => [...domains, 'platform', 'legacy'].map(domain => {
+        const state = stateDirectory(worktree);
         const lock = path.join(state, domain === 'legacy' ? 'release.lock' : `${domain}-release.lock`);
         if (!fs.existsSync(lock)) return { domain, path: lock, exists: false };
         const owner = readOwner(lock); const running = alive(owner.pid);
         let effectiveDomains = domains.has(domain) ? [domain] : domain === 'platform' ? ['api', 'pc', 'website'] : [...domains];
         if (running === true && !domains.has(domain)) {
-            if (verifiedLegacyAgent(owner, workspace)) effectiveDomains = ['agent'];
-            else if (verifiedLegacyApi(owner, workspace)) effectiveDomains = ['api'];
+            if (verifiedLegacyAgent(owner, worktree)) effectiveDomains = ['agent'];
+            else if (verifiedLegacyApi(owner, worktree)) effectiveDomains = ['api'];
         }
         return { domain, effectiveDomains, path: lock, exists: true, pid: owner.pid || null, running };
-    });
+    }));
 }
 export function assertReleaseAvailable(workspace, domain, ownerToken = '') {
     directory(workspace, domain);

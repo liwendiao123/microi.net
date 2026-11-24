@@ -1,4 +1,5 @@
 import _u from "underscore";
+import { matchesSearchFieldArea } from "../utils/search-field-area.mjs";
 
 export default {
         computed: {
@@ -310,7 +311,7 @@ export default {
             return self._SearchFieldListAll
                 .filter(({ field, id }) => {
                     if (!field || !id) return false;
-                    if (id.DisplayType && id.DisplayType !== "In") return false;
+                    if (!matchesSearchFieldArea(id, "In")) return false;
                     return field.Data && Array.isArray(field.Data) && field.Data.length > 0 && field.Config && field.Config.DataSourceSqlRemote !== true;
                 })
                 .map(({ field }) => {
@@ -326,7 +327,7 @@ export default {
             return self._SearchFieldListAll
                 .filter(({ field, id }) => {
                     if (!field || !id) return false;
-                    if (id.DisplayType && id.DisplayType !== "In") return false;
+                    if (!matchesSearchFieldArea(id, "In")) return false;
                     return !field.Data || !Array.isArray(field.Data) || field.Data.length === 0 || (field.Config && field.Config.DataSourceSqlRemote === true);
                 })
                 .map(({ field }) => field);
@@ -370,13 +371,9 @@ export default {
                 var result = [];
                 //注意：SearchFieldIds有可能是List<Guid>，也可能是List<{Id,Name,Label,AsName,TableId,TableName,TableDescription,DisplayType:'In/Out'}>
                 self.SearchFieldIds.forEach((id) => {
+                    if (!matchesSearchFieldArea(id, InOrOut)) return;
                     self.DiyFieldList.forEach((field) => {
-                        if (typeof id != "string" && !self.DiyCommon.IsNull(InOrOut)) {
-                            if (id.DisplayType != InOrOut) {
-                                return;
-                            }
-                        }
-                        if ((field.Id == id || field.Id == id.Id) && id.Hide !== true) {
+                        if (field.Id == id || field.Id == id.Id) {
                             //初始化SearchNumber
                             if (field.Type && field.Type && (field.Type == "int" || field.Type.indexOf("decimal") > -1) && self.DiyCommon.IsNull(self.SearchNumber[field.Name])) {
                                 self.SearchNumber[field.Name] = { Min: "", Max: "" };
@@ -557,7 +554,6 @@ export default {
             TableSelectedRow: {},
             TableSelectedRowLast: {},
             TableEnableBatch: false,
-            enterpriseDirectoryRequest: null,
             //卡片模式批量选择
             cardSelection: [],
             // 私有卡片图片必须先换取短期访问地址，不能直接拼接 FileServer。
@@ -657,7 +653,6 @@ export default {
             _OrderByType: "",
             _OrderBys: {},
             SearchFieldIds: [], // SearchFieldIds
-            ListQueryOptionValue: "",
             SortFieldIds: [],
             NotShowFields: [],
             FixedFields: [],

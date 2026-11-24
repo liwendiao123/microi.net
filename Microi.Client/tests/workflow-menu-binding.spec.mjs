@@ -32,7 +32,8 @@ test("workflow design entries share the menu binding and authenticated route met
     ]);
 
     assert.match(permissionSource, /FlowDesignId:\s*item\.FlowDesignId/);
-    assert.match(permissionSource, /_SelectFields\s*:\s*\[[^\]]*"OpenType"[^\]]*"FlowDesignId"/s);
+    assert.match(permissionSource, /const menuFields\s*=\s*\[[^\]]*"OpenType"[^\]]*"FlowDesignId"/s);
+    assert.match(permissionSource, /_SelectFields\s*:\s*getLocalizedMenuProjection\(menuFields,\s*menuLanguage,\s*SUPPORTED_LOCALES\)/);
     assert.match(tagsSource, /canShowWorkflowDesign\(selectedTag\)/);
     assert.match(tagsSource, /Number\(this\.canShowWorkflowDesign\(tag\)\)/);
     assert.match(tagsSource, /getWorkflowDesignPath\(\(tag && tag\.meta\) \|\| \{\}\)/);

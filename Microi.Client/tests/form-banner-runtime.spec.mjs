@@ -90,6 +90,26 @@ test("default metrics reject technical integers instead of fabricating statistic
     assert.equal(isMeaningfulFormBannerMetricField(technicalFields[4]), true);
 });
 
+test("inferred Banner fields stay stable while metric and tag captions use the selected locale", () => {
+    const original = [
+        { Name: "cp", Label: "产品名称", Component: "Text" },
+        { Name: "sl", Label: "排产数量", Component: "NumberText" },
+        { Name: "zt", Label: "备料状态", Component: "Select" }
+    ];
+    const translated = original.map((field, index) => ({
+        ...field,
+        _RawLabel: field.Label,
+        Label: ["Tên sản phẩm", "Số lượng sản xuất theo kế hoạch", "Trạng thái chuẩn bị vật tư"][index]
+    }));
+    const chinese = normalizeFormBannerConfig(null, original);
+    const vietnamese = normalizeFormBannerConfig(null, translated);
+    assert.equal(vietnamese.TitleField, chinese.TitleField);
+    assert.equal(vietnamese.Metrics[0].Field, chinese.Metrics[0].Field);
+    assert.equal(vietnamese.Metrics[0].Label, translated[1].Label);
+    assert.equal(vietnamese.Tags[0].Field, chinese.Tags[0].Field);
+    assert.equal(vietnamese.Tags[0].Label, translated[2].Label);
+});
+
 test("legacy module Hero keeps visuals but drops list-wide metrics from record Banner", () => {
     const migrated = migrateLegacyModuleHeroBanner({
         TitleField: "ApiName",

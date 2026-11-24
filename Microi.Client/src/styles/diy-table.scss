@@ -451,11 +451,6 @@
         }
     }
 
-    @media (prefers-reduced-motion: reduce) {
-        :deep(.el-table .el-scrollbar__bar.is-horizontal .el-scrollbar__thumb) {
-            transition: none;
-        }
-    }
 
     // 现代化表格样式
     :deep(.el-table) {
@@ -2166,13 +2161,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .box-card.card-data-animate,
-    .card-action-btn,
-    .card-checkbox-wrapper {
-        transition-duration: 0.01ms !important;
-    }
-}
 
 /* 卡片选中态不依赖位移，避免批量选择时整个网格跳动。 */
 .box-card.card-selected {
@@ -2627,11 +2615,6 @@
 }
 :global(.open-any-table-body > .el-col > .el-card > .el-card__body) { padding: calc(8px * var(--mci-ui-scale, 1)); }
 
-@media (prefers-reduced-motion: reduce) {
-    :global(.diy-open-table-overlay) {
-        transition: none !important;
-    }
-}
 
 .module-presentation-header.has-metrics .module-presentation-copy {
     padding-inline-end: calc(14px * var(--mci-ui-scale, 1));
@@ -2887,29 +2870,6 @@
     to { opacity: 1; transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .module-presentation-header,
-    .module-presentation-header::before,
-    .module-presentation-header::after,
-    .module-presentation-header .module-metric-item,
-    .module-presentation-dot,
-    .module-metric-loading,
-    .module-shell-skeleton__eyebrow,
-    .module-shell-skeleton__title,
-    .module-shell-skeleton__description,
-    .module-shell-skeleton__metric-icon,
-    .module-shell-skeleton__metric-label,
-    .module-shell-skeleton__metric-value,
-    .module-page-tabs-skeleton__tab,
-    .module-page-tabs-skeleton__toolbar > span,
-    .module-page-tabs-skeleton__toolbar > i,
-    .module-page-tabs-skeleton__table-head,
-    .module-page-tabs-skeleton__row > span {
-        animation: none !important;
-        transition: none !important;
-        transform: none !important;
-    }
-}
 
 /* PC table cells can now show a primary value, multiple lines and trailing chips. */
 .module-composite-cell {
@@ -3658,12 +3618,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .diy-table .table-data .el-table__body tr > td.el-table__cell,
-    .diy-table .table-card-el-row .card-wrapper-desktop > .box-card {
-        transition-duration: 0.01ms !important;
-    }
-}
 
 @media screen and (max-width: 768px) {
     .box-card-table-row-list.mobile-box-card {
@@ -4388,18 +4342,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .module-metric-loading {
-        animation: none;
-    }
-
-    .box-card.card-data-animate,
-    .card-action-btn,
-    .card-checkbox-wrapper,
-    .card-radio-wrapper {
-        transition-duration: 0.01ms !important;
-    }
-}
 
 /* 数据卡片：独立表面、稳定身份区与可读指标，亮暗主题共用语义变量。 */
 .diy-table .table-card-el-row {

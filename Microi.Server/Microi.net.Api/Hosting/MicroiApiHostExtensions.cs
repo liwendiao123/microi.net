@@ -243,6 +243,11 @@ public static class MicroiApiHostExtensions
             "LocalMediaLimits",
             () => DiyHttpContext.Current?.RequestServices
                 ?.GetRequiredService<LocalMediaLimitsRuntime>());
+        services.AddSingleton<ServerOperationsRuntime>();
+        PlatformApiRuntimeRegistry.RegisterFactory(
+            "ServerOperations",
+            () => DiyHttpContext.Current?.RequestServices
+                ?.GetRequiredService<ServerOperationsRuntime>());
         services.AddUEditorService("ueditor.json", true, Path.Combine(AppContext.BaseDirectory, "wwwroot"));
         services.AddControllersWithViews(options =>
             {

@@ -261,8 +261,11 @@ const microAppTheme = fs.readFileSync(path.join(projectRoot, 'docs', '.vitepress
 for (const token of ['doc-visual-profiles.js', 'getDocVisualProfile', 'styles/doc-readable.scss']) {
   if (!themeEntry.includes(token)) failures.push(`主题入口未加载逐页视觉契约：${token}`);
 }
-for (const token of ['--mci-doc-reading-width', '&.dark', '.mci-doc-profile--reference', '.vp-doc details', '.mci-doc-grid', 'prefers-reduced-motion']) {
+for (const token of ['--mci-doc-reading-width', '&.dark', '.mci-doc-profile--reference', '.vp-doc details', '.mci-doc-grid']) {
   if (!readableTheme.includes(token)) failures.push(`doc-readable.scss 缺少整站阅读契约：${token}`);
+}
+if (readableTheme.includes('prefers-reduced-motion')) {
+  failures.push('官网阅读主题需要沿用页面动效，不读取操作系统的减少动态效果偏好。');
 }
 for (const token of ['--micro-app-hero-surface', '--micro-app-hero-ink', '&.dark body:has(.mci-micro-app-page)', '&.dark .micro-app-hero']) {
   if (!microAppTheme.includes(token)) failures.push(`micro-app.scss 缺少亮暗主题配对：${token}`);

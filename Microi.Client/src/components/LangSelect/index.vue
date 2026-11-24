@@ -9,7 +9,6 @@
                 <el-dropdown-item
                     v-for="item in supportedLocales"
                     :key="item.value"
-                    :disabled="currentLocale === item.value"
                     :command="item.value"
                 >
                     {{ item.label }}
@@ -81,25 +80,35 @@ export default {
     methods: {
         async handleSetLanguage(lang) {
             const n = resolveSysLocale(this.diyStore.SysConfig, lang);
+            const revision = (this._languageSelectionRevision || 0) + 1;
+            this._languageSelectionRevision = revision;
+            const isCurrent = () => revision === this._languageSelectionRevision
+                && this.currentLocale === n
+                && (!this.DiyCommon || this.DiyCommon.GetCurrentLang() === n);
             try {
                 if (this.DiyCommon && typeof this.DiyCommon.ChangeLang === "function") {
-                    await this.DiyCommon.ChangeLang(n, true);
+                    if (await this.DiyCommon.ChangeLang(n, true) !== n) return;
                 } else {
                     setI18nLocale(n);
                     this.appStore.setLanguage(n);
                     this.diyStore.setLang(n);
                 }
-            } catch {}
-            await this.reloadMenuRoutesForLang(n);
+            } catch {
+                return;
+            }
+            if (isCurrent()) await this.reloadMenuRoutesForLang(n, isCurrent);
         },
-        async reloadMenuRoutesForLang(locale) {
+        async reloadMenuRoutesForLang(locale, isCurrent) {
             try {
-                await refreshDynamicMenuRoutes({
+                const routes = await refreshDynamicMenuRoutes({
                     permissionStore: this.permissionStore,
                     router: this.$router,
                     roles: ["admin"],
-                    reason: "language-change"
+                    reason: "language-change",
+                    locale,
+                    isCurrent
                 });
+                if (!routes || !isCurrent()) return;
                 try {
                     window.dispatchEvent(new CustomEvent("microi:lang-routes-reloaded", { detail: { locale } }));
                 } catch {}

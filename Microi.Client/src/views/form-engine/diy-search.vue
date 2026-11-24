@@ -28,17 +28,6 @@
                             <el-icon><Search /></el-icon> {{ field.Label }}
                         </el-tag>
                     </div>
-                    <!-- <el-date-picker
-                        v-model="SearchDateTime[field.AsName || field.Name]"
-                        :type="GetDatePickerType(field)"
-                        :value-format="GetDateTimeFormat(field)"
-                        :editable="false"
-                        range-separator="至"
-                        start-placeholder="开始日期"
-                        end-placeholder="结束日期"
-                        :picker-options="pickerOptions"
-                        @change="GetDiyTableRow({ _PageIndex: 1 })"
-                    /> -->
                     <div class="date-timer">
                       <el-date-picker
                           id="input-picker"
@@ -47,19 +36,19 @@
                           :value-format="GetDateTimeFormat(field)"
                           :editable="false"
                           :teleported="false"
-                          placeholder="开始日期"
+                          :placeholder="$t('el.datepicker.startDate')"
                           :picker-options="pickerOptions"
                           @change="(val) => DateTimeChange(val, field,1)"
                           @clear="() => DateTimeChange('', field,2)"
                       />
-                      <span>至</span>
+                      <span>{{ $t('Msg.FormPresentation.dateRangeSeparator') }}</span>
                       <el-date-picker
                           v-model="SearchEndDateTime[field.AsName || field.Name]"
                           type="datetime"
                           :value-format="GetDateTimeFormat(field)"
                           :editable="false"
                           :teleported="false"
-                          placeholder="结束日期"
+                          :placeholder="$t('el.datepicker.endDate')"
                           :picker-options="pickerOptions"
                           @change="(val) => DateTimeChange(val, field,1)"
                           @clear="() => DateTimeChange('', field,2)"
@@ -540,6 +529,7 @@ import _ from "underscore";
 import { debounce } from "lodash";
 import { DiyCommon } from "@/utils/diy.common";
 import { DiyApi } from "@/utils/api.itdos";
+import { matchesSearchFieldArea } from "./utils/search-field-area.mjs";
 import {
     createRelativeDaysFilter,
     getRelativeDaysSearchLimit,
@@ -595,15 +585,10 @@ export default {
 
                 const result = [];
                 self.SearchFieldIds.forEach((id) => {
+                    if (!matchesSearchFieldArea(id, InOrOut)) return;
                     // 处理自定义字段列表
                     self.DiyFieldList.forEach((field) => {
-                        if (typeof id !== "string" && !self.DiyCommon.IsNull(InOrOut)) {
-                            if (id.DisplayType !== InOrOut) {
-                                return;
-                            }
-                        }
-
-                        if ((field.Id === id || field.Id === id.Id) && id.Hide !== true) {
+                        if (field.Id === id || field.Id === id.Id) {
                             // 初始化数字范围搜索
                             if (
                                 field.Type &&
@@ -657,7 +642,7 @@ export default {
 
                     // 处理系统默认字段
                     const defaultField = _.find(self.DiyCommon.SysDefaultField, (item) => item.Id === id || item.Id === id.Id);
-                    if (defaultField && id.DisplayType === InOrOut) {
+                    if (defaultField && type !== "Checkbox") {
                         result.push(defaultField);
                     }
                 });

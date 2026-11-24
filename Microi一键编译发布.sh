@@ -246,7 +246,23 @@ check_release_budget() {
     fi
     return 0
 }
+verify_release_coordination() {
+    [ -z "${RELEASE_COORDINATION_CHANNELS[0]:-}" ] && return 0
+    local _coordination_args=("$@")
+    if [ -n "$MICROI_RELEASE_SESSION" ]; then
+        _coordination_args+=("--session=$MICROI_RELEASE_SESSION")
+    fi
+    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" "${_coordination_args[@]}"
+}
 run_release_command() {
+    case "${1:-}:${2:-}:${3:-}" in
+        docker:push:*|node:Microi.Server/tools/release-remote-collision.mjs:nuget-preflight|node:Microi.Server/OfficialApplications/Resource/refresh-resources.mjs:--publish)
+            verify_release_coordination --upstreams || return 1
+            ;;
+        node:Microi.Server/tools/secure-nuget-push.mjs:push)
+            verify_release_coordination || return 1
+            ;;
+    esac
     if [ -n "$MICROI_RELEASE_DEADLINE" ]; then
         check_release_budget
         node "$MICROI_RELEASE_BUDGET_TOOL" run-target "$MICROI_RELEASE_DEADLINE" "$@"
@@ -1358,6 +1374,10 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
 fi
 
 # 按所选产品取得锁；Full 构建使用本次结果目录隔离，服务保持运行供业务回归。
+RELEASE_COORDINATION_CHANNELS=()
+if [ "$PUSH_NUGET" = true ] || [ ${#SELECTED_API_PLANS[@]} -gt 0 ]; then RELEASE_COORDINATION_CHANNELS+=(api); fi
+if [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]; then RELEASE_COORDINATION_CHANNELS+=(pc); fi
+if [ "$PUBLISH_DOC" = true ]; then RELEASE_COORDINATION_CHANNELS+=(docs); fi
 PLATFORM_DOCKER_SELECTED=false
 if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]; then
     PLATFORM_DOCKER_SELECTED=true
@@ -1366,6 +1386,7 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$BUILD_BACKEND" = true ] || [ "$BUILD_CL
     print_phase "取得所选范围发布独占权"
     if [ "$MICROI_RELEASE_LOCK_HELD" != true ]; then acquire_workspace_lock; fi
 fi
+verify_release_coordination --upstreams || print_fail "本批源码或原分支已交付成果尚未完整合入，停止冻结和上传。"
 
 # 合并发布先验证官网已有门禁，避免平台渠道已上传才发现官网源码尚未成为可发布候选。
 if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ] \

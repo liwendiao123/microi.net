@@ -102,9 +102,6 @@ watch(aiAssistantEnabled, (enabled) => {
     font-size: 20px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .desktop-ai-entry { transition: none; }
-}
 </style>
 
 <style lang="scss">

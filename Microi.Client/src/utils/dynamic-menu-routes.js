@@ -5,6 +5,13 @@ export function isDynamicMenuRoute(route) {
         || name.startsWith("menu_grid_");
 }
 
+export function getLocalizedMenuProjection(fields, locale, supportedLocales) {
+    // 旧版 API 的菜单缓存用原始字段列表区分请求，实际查询和响应都会合并重复字段。
+    // 为每个语言占一个独立的缓存位置，保留相同的菜单字段及服务端授权。
+    const index = supportedLocales.findIndex(item => item.value === locale);
+    return [...fields, ...Array(index + 1).fill("Id")];
+}
+
 export function resolveMenuFolderRoutePath(menu, folderPath) {
     const normalize = value => {
         const path = String(value || "").trim().split(/[?#]/)[0];
@@ -26,12 +33,16 @@ export function resolveMenuFolderRoutePath(menu, folderPath) {
     return folderPath;
 }
 
-export async function refreshDynamicMenuRoutes({ permissionStore, router, roles = ["admin"], reason = "manual" } = {}) {
+export async function refreshDynamicMenuRoutes({ permissionStore, router, roles = ["admin"], reason = "manual", locale, isCurrent = () => true } = {}) {
     if (!permissionStore || typeof permissionStore.generateRoutes !== "function" || !router) {
         throw new Error("动态菜单刷新缺少权限仓库或路由器");
     }
 
-    const routes = await permissionStore.generateRoutes(Array.isArray(roles) && roles.length ? roles : ["admin"]);
+    const routes = await permissionStore.generateRoutes(
+        Array.isArray(roles) && roles.length ? roles : ["admin"],
+        { locale, isCurrent }
+    );
+    if (!isCurrent()) return null;
     if (!Array.isArray(routes)) throw new Error("动态菜单刷新没有返回有效路由");
 
     router.getRoutes().forEach((route) => {
@@ -49,6 +60,7 @@ export async function refreshDynamicMenuRoutes({ permissionStore, router, roles 
 
     const current = router.currentRoute?.value;
     if (current?.fullPath) await router.replace(current.fullPath).catch(() => {});
+    if (!isCurrent()) return null;
     try {
         window.dispatchEvent(new CustomEvent("microi:menu-routes-reloaded", {
             detail: { reason, routeCount: routes.length }

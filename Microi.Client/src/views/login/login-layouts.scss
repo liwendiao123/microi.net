@@ -113,6 +113,3 @@
     }
     #divLogin[data-login-style]:not([data-login-style="Original"])[data-login-style="Console"] .divLoginCenter { padding: 26px 18px; }
 }
-@media(prefers-reduced-motion: reduce) {
-    #divLogin[data-login-style]:not([data-login-style="Original"]) .divLoginCenter { animation: none; }
-}

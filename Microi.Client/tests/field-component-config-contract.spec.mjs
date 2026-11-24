@@ -187,5 +187,5 @@ test("image crop uploads preserve the untouched original through the protected m
     assert.match(cropDialog, /MICROI IMAGE STUDIO/);
     assert.match(cropDialog, /getCroppedCanvas/);
     assert.match(cropDialog, /IMAGE_CROP_RATIOS/);
-    assert.match(cropDialog, /prefers-reduced-motion/);
+    assert.doesNotMatch(cropDialog, /prefers-reduced-motion/);
 });

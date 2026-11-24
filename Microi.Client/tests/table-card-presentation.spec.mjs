@@ -200,5 +200,5 @@ test("card template and styles keep visible surfaces and no longer index rows by
     assert.match(styles, /\.card-field-value\s*\{[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/);
     assert.doesNotMatch(styles, /\.card-actions\s*\{[\s\S]{0,240}?min-height:\s*52px;[\s\S]{0,120}?height:\s*52px;/);
     assert.match(styles, /\.box-card\.card-redesign\s*\{[\s\S]*?&:focus-visible/);
-    assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.box-card\.card-data-animate/);
+    assert.match(styles, /\.box-card\.card-data-animate\s*\{[^}]*transition:/);
 });

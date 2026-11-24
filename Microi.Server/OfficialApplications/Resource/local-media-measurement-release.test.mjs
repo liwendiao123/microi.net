@@ -29,13 +29,13 @@ function measurement(){
     .concat(['ApiEngine:platform-local-media-limits@v1.1.0','ServerFeature:AiLocalMediaMeasurementV1',
       'AiLocalMediaMeasurement/1','LocalMediaMeasurementControl/1']))];
   const engine=model.SysApiEngines.find(value=>value.ApiEngineKey==='platform-local-media-limits');
-  engine.Version='v1.1.0';engine.ApiV8Code=read('./platform-local-media-limits.js');
+  engine.Version='v1.1.0';engine.ApiV8Code=read('./fixtures/local-media-limits-v1.1.0.js');
   return model;
 }
 const validate=(runner,model)=>runner('app.microi.ai-engine.json',JSON.stringify(model));
 for(const [name,runner] of [['official',control],['local',local]]){
   test(name+' accepts reviewed measurement source only in its new package and backend boundary',()=>{
-    assert.equal(sha(read('./platform-local-media-limits.js')),'1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c');
+    assert.equal(sha(read('./fixtures/local-media-limits-v1.1.0.js')),'1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c');
     assert.doesNotThrow(()=>validate(runner,measurement()));
   });
   test(name+' rejects source, minimum backend, capability, public identity and ownership drift',()=>{
@@ -53,5 +53,18 @@ for(const [name,runner] of [['official',control],['local',local]]){
     const model=measurement();model.PackageInfo.Version='v9.0.9';
     model.PackageInfo.ChangeLog.Version='v9.0.9';
     assert.throws(()=>validate(runner,model));
+  });
+}
+
+for (const [name, runner] of [['official',control],['local',local]]) {
+  test(name+' keeps previously released v9.1.2 bytes and separately gates new timeout version',()=>{
+    const old=measurement();old.PackageInfo.Version='v9.1.2';old.PackageInfo.ChangeLog.Version='v9.1.2';
+    assert.doesNotThrow(()=>validate(runner,old));
+    const model=JSON.parse(read('./app.microi.ai-engine.json'));
+    assert.doesNotThrow(()=>validate(runner,model));
+    const lower=structuredClone(model);lower.PackageInfo.ServerMinVersion='9.2.1';
+    assert.throws(()=>validate(runner,lower), /媒体并发窄接口/);
+    const drift=structuredClone(model);drift.SysApiEngines.find(row=>row.ApiEngineKey==='platform-local-media-limits').ApiV8Code+='\n';
+    assert.throws(()=>validate(runner,drift), /媒体并发窄接口/);
   });
 }

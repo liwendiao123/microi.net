@@ -59,13 +59,13 @@ test('真实培训 SSR 的可展开讲义包含全部课程，AI 正文保留每
   const lessons = elements(transcript, node => attribute(node, 'data-training-lesson') !== undefined)
   const technical = lessons.filter(node => attribute(node, 'data-training-course') === 'technical')
   const enterprise = lessons.filter(node => attribute(node, 'data-training-course') === 'enterprise')
-  assert.equal(technical.length, 47)
+  assert.equal(technical.length, 48)
   assert.equal(enterprise.length, 10)
   assert.equal(new Set(lessons.map(node => attribute(node, 'id'))).size, lessons.length, '章节锚点不能重复')
   const readable = readableDocument(`<div class="vp-doc">${html}</div>`, 'https://microi.net/doc/about/microi-training-syllabus.html')
   assert.ok(readable.includes(trainingWhyNote), '技术预览和适用范围限定必须与引擎能力一起被读取')
   assert.ok(readable.includes(trainingBenefitNote), '实际收益边界必须与核心优势一起被读取')
-  t.diagnostic(`SSR 可读正文 ${Buffer.byteLength(readable)} bytes；技术架构 47 页、企业 10 页`)
+  t.diagnostic(`SSR 可读正文 ${Buffer.byteLength(readable)} bytes；技术架构 48 页、企业 10 页`)
   for (const lesson of lessons) {
     const title = elements(lesson, node => node.tag === 'h3')[0]
     const paragraphs = elements(lesson, node => node.tag === 'p')
@@ -74,9 +74,9 @@ test('真实培训 SSR 的可展开讲义包含全部课程，AI 正文保留每
     assert.ok(readable.includes(textOf(title).trim()), `AI 正文漏掉标题 ${textOf(title)}`)
     for (const paragraph of paragraphs) assert.ok(readable.includes(textOf(paragraph).trim()), `AI 正文漏掉课程段落 ${attribute(lesson, 'id')}`)
   }
-  // 演示页是验收基线；讲义必须逐项保留 38 个引擎的标题、摘要、要点与步骤，不能只补一个目录。
+  // 演示页是验收基线；讲义必须逐项保留 39 个专题的标题、摘要、要点与步骤。
   const slides = elements(root, node => (attribute(node, 'class') || '').split(' ').includes('mci-training-slide'))
-  assert.equal(slides.length, 47)
+  assert.equal(slides.length, 48)
   for (const slide of slides) {
     const id = attribute(slide, 'id').replace('mci-training-', '')
     const lesson = technical.find(node => attribute(node, 'data-training-lesson') === id)

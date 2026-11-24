@@ -8,8 +8,7 @@ let chart, observer
 const draw = () => {
   if (!chart) return
   // JSON 只提供 ECharts 声明；提示以画布富文本呈现，避免把业务值解释为 HTML。
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  chart.setOption({ ...props.option, animation: props.design || reduced ? false : props.option?.animation !== false, tooltip: { ...props.option?.tooltip, renderMode: 'richText', confine: true } }, true)
+  chart.setOption({ ...props.option, animation: !props.design && props.option?.animation !== false, tooltip: { ...props.option?.tooltip, renderMode: 'richText', confine: true } }, true)
 }
 watch(() => [props.option, props.dark], draw, { deep: true })
 onMounted(() => {

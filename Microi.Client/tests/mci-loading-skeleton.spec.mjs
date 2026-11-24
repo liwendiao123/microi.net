@@ -64,7 +64,7 @@ test("skeleton variants preserve table, card, form, detail, page and compact geo
     assert.match(directive, /aria-live/);
     assert.match(directive, /SERVICE_BUSY_STATE/);
     assert.match(directive, /el\.setAttribute\("aria-busy", "true"\)/);
-    assert.match(loadingStyles, /prefers-reduced-motion:\s*reduce/);
+    assert.doesNotMatch(loadingStyles, /prefers-reduced-motion/);
     assert.match(loadingStyles, /animation:\s*mci-skeleton-shimmer\s+1\.18s/);
 });
 

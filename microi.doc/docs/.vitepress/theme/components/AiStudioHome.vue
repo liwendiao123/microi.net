@@ -23,6 +23,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4m0-13v6m0 0 2.7-2.7M12 13l-2.7-2.7"/></svg>
             <span>{{ copy.secondaryAction }}</span>
           </a>
+          <MciNugetStats variant="action" :locale="locale" />
         </div>
       </div>
     </section>
@@ -225,8 +226,7 @@ function usePrompt(value) {
 }
 
 function scrollToApps() {
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  document.querySelector('#ai-apps')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  document.querySelector('#ai-apps')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function sendMessage() {
@@ -252,7 +252,7 @@ function handleAuthChange() {
 }
 
 function trackPointer(event) {
-  if (event.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (event.pointerType === 'touch') return
   const root = event.currentTarget
   const rect = root.getBoundingClientRect()
   root.style.setProperty('--mci-home-pointer-x', `${event.clientX - rect.left}px`)

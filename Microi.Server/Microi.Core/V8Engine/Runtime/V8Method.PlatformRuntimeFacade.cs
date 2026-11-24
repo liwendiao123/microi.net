@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dos.Common;
 using Dos.ORM;
 using Newtonsoft.Json.Linq;
@@ -190,16 +191,18 @@ namespace Microi.net
         {
             var denied = RequireTrustedApiEngine(PlatformLangBundleEngineKey);
             if (denied != null) return denied;
-            return GetLangBundleCore(V8TenantContext.Current.OsClient, lang, prefix);
+            return GetLangBundleCoreAsync(V8TenantContext.Current.OsClient, lang, prefix).GetAwaiter().GetResult();
         }
 
-        internal static DosResult GetLangBundleCore(string osClient, string lang, string prefix)
+        internal static async Task<DosResult> GetLangBundleCoreAsync(string osClient, string lang, string prefix)
         {
             try
             {
                 var normalizedPrefix = prefix ?? "Msg.";
                 if (normalizedPrefix.Length > 100)
                     return new DosResult(0, null, "Prefix长度不能超过100。");
+                if (!await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(osClient).ConfigureAwait(false))
+                    return new DosResult(0, null, "语言词条正在加载，请稍后重试。");
                 return new DosResult(1, DiyMessage.GetLangBundle(osClient, lang, normalizedPrefix));
             }
             catch (Exception)

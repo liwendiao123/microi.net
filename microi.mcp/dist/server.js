@@ -5004,17 +5004,52 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 上传平台文件
     // ========================
-    server.tool('microi_control_java_workload', 'Read the enrolled Java backend service or roll back its exact environment generation. The current Microi connection authorizes the request. Requires the tenant to be paired with a Microi.Panel workload node.', {
-        action: z.enum(['Status', 'Rollback']).default('Status'),
+    server.tool('microi_control_java_workload', 'Read or roll back an enrolled backend workload, or call a registered test operation. For an enrolled unary gRPC method use POST and body.messageBase64 with the encoded protobuf message. This tool also supports existing Java deployments.', {
+        action: z.enum(['Status', 'Rollback', 'Invoke']).default('Status'),
         appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
         expectedGeneration: z.number().int().safe().positive().optional(),
         confirmExecution: z.string().optional(),
+        operation: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u).optional(),
+        method: z.enum(['GET', 'POST']).optional(),
+        query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+        body: z.record(z.string(), z.unknown()).optional(),
     }, async (input) => {
         if (input.action === 'Rollback' && (!input.expectedGeneration || input.confirmExecution !== `${input.appKey}:${input.expectedGeneration}`)) {
             return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, expectedGeneration: input.expectedGeneration, confirmExecution: `${input.appKey}:${input.expectedGeneration ?? '<generation>'}` }) }] };
         }
+        if (input.action === 'Invoke' && (!input.operation || !input.method)) {
+            return { content: [{ type: 'text', text: 'Invoke requires a registered operation and HTTP method.' }], isError: true };
+        }
         try {
             const result = await client.controlJavaWorkload(input);
+            return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+        }
+        catch (error) {
+            return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+        }
+    });
+    server.tool('microi_deploy_backend_image', 'Publish a Linux container without a registry using a single-platform Docker image archive (256 MiB maximum), or activate an already enrolled image ID. Archive deployments require an application enrolled for archive import on Microi.Panel. Upload the private source snapshot first. Read generation with microi_control_java_workload.', {
+        appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+        version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
+        sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
+        sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
+        sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+        imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+        localArchivePath: z.string().min(1).optional(),
+        archiveSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+        requestId: z.string().uuid(),
+        expectedGeneration: z.number().int().safe().nonnegative(),
+        confirmExecution: z.string().optional(),
+    }, async (input) => {
+        if (Boolean(input.localArchivePath) !== Boolean(input.archiveSha256)) {
+            return { content: [{ type: 'text', text: 'Provide both localArchivePath and archiveSha256 for an archive release.' }], isError: true };
+        }
+        if (input.confirmExecution !== input.requestId) {
+            const { appKey, version, imageId, expectedGeneration, requestId } = input;
+            return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey, version, imageId, expectedGeneration, confirmExecution: requestId }) }] };
+        }
+        try {
+            const result = await client.deployBackendImage(input);
             return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
         }
         catch (error) {

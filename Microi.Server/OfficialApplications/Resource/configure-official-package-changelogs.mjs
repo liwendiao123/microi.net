@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.20",
+  "version": "v9.1.22",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.51 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。修复通过 HTTP 或 IP 打开企业统一管理时目录加载失败的问题，兼容批量授权、表单提交和角色保存所需的请求编号及 SHA-256 校验。",
-  "releaseTime": "2026-11-21 17:27:00"
+  "content": "重新嵌入平台内置微服务 v2.0.52 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。服务器运维入口显示宿主镜像检查状态。",
+  "releaseTime": "2026-11-24 01:42:14"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.46",
+  "version": "v8.8.47",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.51 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。修复通过 HTTP 或 IP 打开企业统一管理时目录加载失败的问题，兼容批量授权、表单提交和角色保存所需的请求编号及 SHA-256 校验。",
-  "releaseTime": "2026-11-21 17:27:00"
+  "content": "重新嵌入平台内置微服务 v2.0.52 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。服务器运维入口显示宿主镜像检查状态。",
+  "releaseTime": "2026-11-24 01:42:14"
 
 }),
   "app.microi.sso.json": Object.freeze({
@@ -92,29 +92,29 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.10",
+  "version": "v8.8.11",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。修复通过 HTTP 或 IP 打开企业统一管理时目录加载失败的问题，兼容批量授权、表单提交和角色保存所需的请求编号及 SHA-256 校验。",
-  "releaseTime": "2026-11-21 17:27:00"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。服务器运维入口显示宿主镜像检查状态。",
+  "releaseTime": "2026-11-24 01:42:14"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.2",
-  "serverMinVersion": "9.1.11",
-  "title": "授权数据库聚合",
-  "changeType": "Improvement",
-  "content": "安全业务问数在支持的 API 上由数据库完成授权后的计数、定点数值合计与状态分布，明细继续分页。旧版 API 在滚动升级期间沿用原汇总限制。只变更日期的追问保留原统计方式。",
-  "releaseTime": "2026-11-21 17:40:00"
+  "version": "v9.1.3",
+  "serverMinVersion": "9.2.2",
+  "title": "本机媒体任务超时保护",
+  "changeType": "Fix",
+  "content": "为图片和视频分别增加可配置的等待与执行时限。超时仅取消已核验的原单，继续保留未确认回执及先完成的成果。",
+  "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.10",
+  "version": "v8.8.11",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.51 的已校验运行产物与个人外观设置。修复通过 HTTP 或 IP 打开企业统一管理时目录加载失败的问题，兼容批量授权、表单提交和角色保存所需的请求编号及 SHA-256 校验。",
-  "releaseTime": "2026-11-21 17:27:00"
+  "content": "同步平台内置微服务 v2.0.52 的已校验运行产物与个人外观设置。服务器运维入口显示宿主镜像检查状态。",
+  "releaseTime": "2026-11-24 01:42:14"
 })
 });
 

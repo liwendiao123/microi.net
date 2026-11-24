@@ -33,6 +33,65 @@ test('profile patch supports strict new profiles and narrow existing enable togg
   }
 });
 
+function referenceVideoProfile(count: number) {
+  return {
+    ...profile(), Key: `ref2va-${count}`, Name: '视频多图参考', Kind: 'video', Frames: 124,
+    OutputNode: '14', ReferenceCount: count,
+    Bindings: [
+      { Node: '5', Input: 'prompt', Value: 'Prompt' },
+      ...Array.from({ length: count }, (_, index) =>
+        ({ Node: String(20 + index), Input: 'image', Value: `Reference${index}` })),
+    ],
+  };
+}
+
+test('Ref2VA manifest accepts three through nine independently bound image conditions', () => {
+  for (let count = 3; count <= 9; count++)
+    assert.equal(localMediaProfilePatchSchema.safeParse(referenceVideoProfile(count)).success, true, `count ${count}`);
+  assert.equal(localMediaProfilePatchSchema.safeParse(referenceVideoProfile(10)).success, false);
+  const stillImage = { ...referenceVideoProfile(3), Kind: 'image', Frames: 1 };
+  assert.equal(localMediaProfilePatchSchema.safeParse(stillImage).success, false);
+  assert.equal(localMediaProfilePatchSchema.safeParse({
+    ...profile(), ReferenceCount: 2,
+    Bindings: [...profile().Bindings, ...referenceVideoProfile(2).Bindings.slice(1)],
+  }).success, true);
+  for (const change of [
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings.pop(),
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings[3].Value = 'Reference1',
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings[3].Value = 'Reference3',
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings[3].Input = 'text',
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings.push({ Node: '40', Input: 'image', Value: 'Reference2' }),
+    (p: ReturnType<typeof referenceVideoProfile>) => p.Bindings[3].Node = p.Bindings[2].Node,
+  ]) {
+    const candidate = referenceVideoProfile(3);
+    change(candidate);
+    assert.equal(localMediaProfilePatchSchema.safeParse(candidate).success, false, String(change));
+  }
+  assert.equal(localMediaProfilePatchSchema.safeParse({
+    ...referenceVideoProfile(3), AudioReferenceCount: 1, AudioDurationLimitMs: 5000,
+    Bindings: [...referenceVideoProfile(3).Bindings, { Node: '40', Input: 'audio', Value: 'AudioReference' }],
+  }).success, false);
+});
+
+test('real MCP transport forwards a nine-image Plan and blocks an invalid Plan before calling upstream', async () => {
+  const calls: any[] = [];
+  await withLocalMediaTool(async input => {
+    calls.push(input);
+    return { Code: 1, Data: { Protocol: 'SaasLocalMediaConfiguration/2', ProfilesContract: 'SaasLocalMediaProfiles/1',
+      PlanOnly: true, ProviderRequestsMade: false } };
+  }, async call => {
+    const args = (profile: ReturnType<typeof referenceVideoProfile>) => ({
+      action: 'Plan', expectedRevision: 'a'.repeat(64), configuration: { profiles: [profile] },
+    });
+    const candidate = referenceVideoProfile(9);
+    assert.notEqual((await call(args(candidate))).isError, true);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].configuration.profiles[0], candidate);
+    assert.equal((await call(args(referenceVideoProfile(10)))).isError, true);
+    assert.equal(calls.length, 1);
+  });
+});
+
 function pool() {
   return { Protocol: 'AiLocalMediaPool/2', ResourceFingerprint: 'a'.repeat(64),
     ImageConcurrency: 2, VideoConcurrency: 2, MaximumReservedVramMiB: 64000, MaximumReservedRamBytes: 112 * 2 ** 30,

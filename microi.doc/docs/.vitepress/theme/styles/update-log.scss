@@ -83,8 +83,8 @@
   letter-spacing: .15em;
 }
 
-.mci-release-scope-banner h2#mci-release-scope-title,
-.mci-release-scope-banner h2#mci-release-era-title {
+.mci-release-scope-banner #mci-release-scope-title,
+.mci-release-scope-banner #mci-release-era-title {
   margin: 0;
   border: 0;
   font-size: clamp(21px, 3vw, 29px);
@@ -92,8 +92,8 @@
   letter-spacing: -.025em;
 }
 
-.mci-release-scope-banner h2#mci-release-scope-title::before,
-.mci-release-scope-banner h2#mci-release-era-title::before {
+.mci-release-scope-banner #mci-release-scope-title::before,
+.mci-release-scope-banner #mci-release-era-title::before {
   display: none;
 }
 
@@ -201,11 +201,4 @@
   .mci-release-scope-banner__mark span { font-size: 27px; }
   .mci-release-era-banner .mci-release-scope-banner__mark span { font-size: 21px; }
   .mci-release-scope-banner__paths { grid-template-columns: 1fr; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mci-release-scope-banner,
-  .mci-release-scope-banner * {
-    scroll-behavior: auto;
-  }
 }

@@ -2790,46 +2790,6 @@ export default {
     animation: fadeInUp 0.6s ease-out;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .divLoginCenter,
-    .divLoginCenter::before,
-    .login-system-logo-ring,
-    .login-button,
-    .login-methods-orbit,
-    .login-method-bubble,
-    .login-button-energy::after,
-    .login-button-energy-beam,
-    .totp-security-orb i,
-    .totp-submit-shine,
-    .is-loading {
-        animation: none !important;
-    }
-
-    .remember-password-checkbox,
-    .login-wallpaper-layer--current {
-        transition: none !important;
-    }
-
-    #divLogin.is-theme-transitioning::after {
-        animation: none !important;
-        opacity: 0 !important;
-    }
-
-    .login-button:hover:not(:disabled),
-    .login-button:focus-visible:not(:disabled),
-    .login-method-bubble:hover:not(:disabled),
-    .login-method-bubble:focus-visible:not(:disabled),
-    .remember-password-checkbox:hover {
-        transform: none;
-    }
-
-    .login-methods-modal-enter-active,
-    .login-methods-modal-leave-active,
-    .login-methods-modal-enter-active .login-methods-panel,
-    .login-methods-modal-leave-active .login-methods-panel {
-        transition-duration: 1ms !important;
-    }
-}
 
 .login-wallpaper-stage {
     position: absolute;

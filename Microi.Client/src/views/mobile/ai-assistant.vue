@@ -1121,13 +1121,4 @@ button { font: inherit; }
     .mobile-ai-field--reasoning { grid-column: auto; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mobile-ai-skeleton__card span,
-    .mobile-ai-thinking-live i,
-    .mobile-ai-spin { animation: none; }
-    .mobile-ai-drawer-enter-active,
-    .mobile-ai-drawer-leave-active,
-    .mobile-ai-drawer-enter-active .mobile-ai-history-panel,
-    .mobile-ai-drawer-leave-active .mobile-ai-history-panel { transition: none; }
-}
 </style>

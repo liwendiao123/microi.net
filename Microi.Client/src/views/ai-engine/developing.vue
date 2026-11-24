@@ -175,7 +175,4 @@ export default {
     .mci-ai-developing__actions { justify-content: center; gap: 10px; margin-top: 22px; }
     .mci-ai-developing__footer { justify-content: center; gap: 8px; padding-top: 18px; text-align: center; }
 }
-@media (prefers-reduced-motion: reduce) {
-    .mci-ai-developing *, .mci-ai-developing *::before, .mci-ai-developing *::after { animation: none !important; transition: none !important; }
-}
 </style>

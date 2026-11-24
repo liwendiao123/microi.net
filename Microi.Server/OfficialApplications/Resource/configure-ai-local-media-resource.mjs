@@ -18,7 +18,8 @@ const claimFields=['ResourceId','WorkerId','WorkerInstanceId','TaskKey','Backgro
   'Id','CreateTime','UpdateTime','UserId','UserName','IsDeleted'];
 // 当前完整包版本只有一份审核定义，防止标准刷新链路把已发布的 V2 责任包降回旧版。
 const poolRelease={
-  ai:officialPackageChangeLogDefinitions['app.microi.ai-engine.json'],
+  // 该旧结构生成器只交付已审 V2 媒体池，后续超时控制面由版本化发行母版单独生成。
+  ai:Object.freeze({"version":"v9.1.2","serverMinVersion":"9.1.11","title":"授权数据库聚合","changeType":"Improvement","content":"安全业务问数在支持的 API 上由数据库完成授权后的计数、定点数值合计与状态分布，明细继续分页。旧版 API 在滚动升级期间沿用原汇总限制。只变更日期的追问保留原统计方式。","releaseTime":"2026-11-21 17:40:00"}),
   saas:officialPackageChangeLogDefinitions['app.microi.saas-engine.json']
 };
 export const sha256=x=>createHash('sha256').update(x).digest('hex');

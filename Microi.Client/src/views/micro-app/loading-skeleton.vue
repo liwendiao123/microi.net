@@ -36,5 +36,4 @@ export default {
 .micro-app-skeleton--compact .micro-app-skeleton__body { gap: 10px; padding: 12px; }
 @keyframes micro-app-skeleton-shimmer { to { background-position: -150% 0; } }
 @media (max-width: 640px) { .micro-app-skeleton { padding: 12px; } .micro-app-skeleton__body { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .micro-app-skeleton * { animation-duration: .01ms !important; } }
 </style>

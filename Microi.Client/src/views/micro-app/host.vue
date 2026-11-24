@@ -20,16 +20,6 @@
                 />
             </div>
         </teleport>
-        <div v-if="appKey" class="micro-app-host__source-badge-layer">
-            <MciRenderSourceBadge
-                type="microservice"
-                placement="inline"
-                :instance-key="ownedRouteFullPath + ':' + appKey"
-                dismissible
-                draggable
-                :source-info="renderSourceInfo"
-            />
-        </div>
         <micro-app-runtime-error
             v-if="error"
             :message="error"
@@ -91,7 +81,6 @@ import { resolveMicroAppHostViewport } from "@/utils/microAppViewport.js";
 import { isFormMaskBlurEnabled } from "@/utils/form-mask-blur.js";
 import MicroAppLoadingSkeleton from "./loading-skeleton.vue";
 import MicroAppRuntimeError from "./runtime-error.vue";
-import MciRenderSourceBadge from "@/components/MciRenderSourceBadge/index.vue";
 import { hasRenderableMicroAppContent, shouldAutoRecoverMicroApp } from "./render-health.js";
 import { resolveSaasPublicTrialHostConfig } from "./saas-public-trial-route.js";
 import { parseMicroAppPath as parseMicroAppRoute, assertMicroAppTenant } from "@/router/micro-app-route.js";
@@ -174,17 +163,6 @@ function joinUrl(baseUrl, path) {
     return String(baseUrl || "").replace(/\/+$/, "") + "/" + String(path || "").replace(/^\/+/, "");
 }
 
-function parseJsonObject(value) {
-    if (!value) return {};
-    if (typeof value === "object" && !Array.isArray(value)) return value;
-    try {
-        const parsed = JSON.parse(String(value));
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-    } catch (error) {
-        return {};
-    }
-}
-
 let diyFormFullModulePromise = null;
 function loadDiyFormFullModule() {
     if (!diyFormFullModulePromise) {
@@ -201,7 +179,6 @@ export default {
     components: {
         MicroAppLoadingSkeleton,
         MicroAppRuntimeError,
-        MciRenderSourceBadge,
         DiyFormFull: defineAsyncComponent(loadDiyFormFullModule),
         DiyCustomDialog: defineAsyncComponent(() => import("@/views/form-engine/diy-custom-dialog.vue"))
     },
@@ -218,8 +195,6 @@ export default {
             appVersion: "",
             microRoutePath: "",
             pageKey: "",
-            sourceFile: "",
-            privateSourcePath: "",
             publishStatus: "",
             assetSource: "",
             httpStatus: "",
@@ -361,24 +336,6 @@ export default {
                 cacheInstance: this.microAppName,
                 childReadyRendered: this.childReadyRendered,
                 reasonCode: this.reasonCode
-            };
-        },
-        renderSourceInfo() {
-            return {
-                appName: this.ownedRouteMeta?.title || this.appKey,
-                appKey: this.appKey,
-                pageKey: this.pageKey,
-                routePath: this.microRoutePath,
-                frameworkRoute: this.ownedRouteFullPath,
-                sourceFile: this.sourceFile,
-                privateSourcePath: this.privateSourcePath,
-                version: this.appVersion,
-                entryUrl: this.entryUrl,
-                publishStatus: this.publishStatus,
-                assetSource: this.assetSource,
-                mountState: this.mountState,
-                osClient: DiyCommon.GetOsClient(),
-                apiBase: DiyCommon.GetApiBase()
             };
         },
         globalOverlaySegments() {
@@ -1051,7 +1008,6 @@ export default {
                     this.publishStatus = "CompatibilityFallback";
                     this.assetSource = bundledPageFallback ? "bundled-page-stable-entry" : "managed-stable-entry";
                     this.pageKey = bundledPageFallback?.pageKey || "";
-                    this.sourceFile = bundledPageFallback?.sourceFile || "";
                     return buildMicroAppEntryUrl({
                         apiBase: DiyCommon.GetApiBase(),
                         osClient: DiyCommon.GetOsClient(),
@@ -1080,20 +1036,13 @@ export default {
                         metadataRuntime = metadataResult.Data;
                     }
                 } catch (_) {
-                    // 来源详情属于辅助信息，不能让元数据服务异常阻断微服务本身。
+                    // 页面元数据用于更新页签标题，读取失败时仍保留运行入口。
                 }
             }
             const page = metadataRuntime.Page || runtime.Page;
             if (generation !== undefined && generation !== this.resolveGeneration) return "";
-            const routeMeta = parseJsonObject(page?.RouteMetaJson || page?.RouteMeta);
             this.appVersion = String(runtime.Version || config.version || "");
             this.pageKey = String(page?.PageKey || "");
-            this.sourceFile = String(page?.SourceFile || routeMeta.SourceFile || routeMeta.sourceFile || "");
-            this.privateSourcePath = String(metadataRuntime.PrivateSourcePath
-                || metadataRuntime.Application?.PrivateSourcePath
-                || runtime.PrivateSourcePath
-                || runtime.Application?.PrivateSourcePath
-                || "");
             this.publishStatus = String(runtime.PublishStatus || "");
             this.assetSource = String(runtime.AssetSource || runtime.StorageMode || "");
             if (generation !== undefined) this.applyResolvedHostTabTitle(page, generation);
@@ -1352,8 +1301,6 @@ export default {
             this.loading = true;
             this.error = "";
             this.entryUrl = "";
-            this.sourceFile = "";
-            this.privateSourcePath = "";
             this.runtimeInstanceName = "";
             this.cacheState = "cold";
             this.httpStatus = "";
@@ -1470,24 +1417,6 @@ export default {
     overflow: visible;
     contain: none;
     isolation: auto;
-}
-
-.micro-app-host__source-badge-layer {
-    position: absolute;
-    top: 14px;
-    right: 16px;
-    z-index: 36;
-    display: flex;
-    width: max-content;
-    max-width: calc(100% - 32px);
-    height: max-content;
-    justify-content: flex-end;
-    pointer-events: none;
-}
-
-.micro-app-host__source-badge-layer :deep(.mci-render-source-badge) {
-    max-width: 100%;
-    pointer-events: auto;
 }
 
 .micro-app-host__global-overlay {

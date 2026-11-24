@@ -1243,20 +1243,6 @@ html:not(.dark) .ai-studio-brand {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mci-home-map::after,
-  .ai-studio-message.thinking i {
-    animation: none;
-  }
-
-  .mci-home-action,
-  .mci-home-proof-link,
-  .ai-studio-prompts button,
-  .ai-studio-send {
-    transition: none;
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   html.microi-ai-studio-page .VPNavBar,
   html.microi-ai-studio-page .VPNavScreen { background: #202020 !important; backdrop-filter: none; }
@@ -1296,13 +1282,15 @@ html.dark .ai-studio-summary {
 
 .ai-studio-summary__actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: relative;
   gap: 12px;
   width: min(780px, 100%);
   margin: 0 auto 18px;
 }
 
-.ai-studio-summary__actions a {
+.ai-studio-summary__actions > a,
+.ai-studio-summary__actions .is-nuget {
   --mci-home-action-start: var(--mci-home-training-start);
   --mci-home-action-end: var(--mci-home-training-end);
   --mci-home-flow-bright: #ffb45a;
@@ -1349,8 +1337,56 @@ html.dark .ai-studio-summary {
   animation-delay: -2s;
 }
 
+.ai-studio-summary__actions .mci-nuget-stats--action {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+
+.ai-studio-summary__actions .is-nuget {
+  --mci-home-action-start: #075c7a;
+  --mci-home-action-end: #153a91;
+  --mci-home-flow-bright: #73deff;
+  --mci-home-flow-mid: #328ce4;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.ai-studio-summary__actions .mci-nuget-stats--action .mci-nuget-stats__details {
+  display: none;
+  position: absolute;
+  inset: 100% 0 auto auto;
+  z-index: 8;
+  width: min(410px, 100%);
+  padding: 12px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-elv);
+  box-shadow: var(--vp-shadow-3);
+}
+
+.ai-studio-summary__actions .mci-nuget-stats--action[data-dismissed="false"]:is(:hover, :focus-within) .mci-nuget-stats__details {
+  display: block;
+}
+
+.ai-studio-summary__actions .mci-nuget-stats--action .mci-nuget-stats__card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 12px;
+  gap: 10px;
+  min-height: 0;
+}
+
+.ai-studio-summary__actions .mci-nuget-stats--action :is(.mci-nuget-stats__icon, .mci-nuget-stats__arrow) {
+  display: none;
+}
+
+.ai-studio-summary__actions .mci-nuget-stats--action .mci-nuget-stats__metric strong {
+  font-size: clamp(18px, 5vw, 26px);
+}
+
 /* 整个按钮内部共用低亮度渐变，不再用中心遮罩把光线挤成上下两条亮边。 */
-.ai-studio-summary__actions a::before {
+.ai-studio-summary__actions > a::before,
+.ai-studio-summary__actions .is-nuget::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -1397,13 +1433,14 @@ html.dark .ai-studio-summary {
 .mci-home-flow-particles i:nth-child(11) { --mci-particle-x: 86%; --mci-particle-y: 29%; --mci-particle-duration: 7.5s; --mci-particle-delay: -6.8s; }
 .mci-home-flow-particles i:nth-child(12) { --mci-particle-x: 92%; --mci-particle-y: 59%; --mci-particle-duration: 9.7s; --mci-particle-delay: -4.2s; }
 .ai-studio-summary__actions .is-agent .mci-home-flow-particles { transform: rotate(180deg); }
-.ai-studio-summary__actions a:hover,
-.ai-studio-summary__actions a:focus-visible {
+.ai-studio-summary__actions > a:is(:hover, :focus-visible),
+.ai-studio-summary__actions .is-nuget:is(:hover, :focus-visible) {
   color: var(--mci-home-action-text) !important;
   transform: translateY(-2px);
 }
 .ai-studio-summary__actions a:focus-visible { outline: 3px solid var(--mci-home-path-blue); outline-offset: 4px; }
-.ai-studio-summary__actions a:active { color: var(--mci-home-action-text) !important; transform: scale(.98); }
+.ai-studio-summary__actions > a:active,
+.ai-studio-summary__actions .is-nuget:active { color: var(--mci-home-action-text) !important; transform: scale(.98); }
 
 .ai-studio-summary__path {
   position: relative;
@@ -1487,10 +1524,9 @@ html.dark .ai-studio-summary {
 @media (max-width: 767px) {
   .ai-studio-stage { width: min(100% - 28px, 620px); padding-bottom: 16px; }
   .ai-studio-summary { margin-top: 18px; }
-  /* 手机保留三项入口的阅读与触摸宽度，主行动先独占一行。 */
   .ai-studio-summary__actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .ai-studio-summary__actions a.is-start { grid-column: 1 / -1; }
-  .ai-studio-summary__actions a { min-height: 44px; padding: 0 12px; gap: 8px; font-size: 15px; }
+  .ai-studio-summary__actions > a,
+  .ai-studio-summary__actions .is-nuget { min-height: 44px; padding: 0 12px; gap: 8px; font-size: 15px; }
   .ai-studio-summary__actions svg { width: 18px; height: 18px; }
   .ai-studio-summary__path { padding: 14px; }
   .ai-studio-summary__path > header { display: block; }
@@ -1503,12 +1539,6 @@ html.dark .ai-studio-summary {
 }
 
 @media (max-width: 359px) {
-  .ai-studio-summary__actions a { padding: 0 8px; gap: 6px; font-size: 13px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-studio-summary__actions a,
-  .ai-studio-summary__actions a::before,
-  .mci-home-flow-particles i,
-  .ai-studio-summary__path::before { animation: none !important; transition: none !important; }
+  .ai-studio-summary__actions > a,
+  .ai-studio-summary__actions .is-nuget { padding: 0 8px; gap: 6px; font-size: 13px; }
 }

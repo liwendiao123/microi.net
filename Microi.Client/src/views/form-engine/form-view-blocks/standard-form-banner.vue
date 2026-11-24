@@ -209,6 +209,8 @@ export default {
         metricSignature() {
             return JSON.stringify({
                 id: this.form?.Id || this.tableRowId,
+                // 关联统计包含子表翻译后的字段名，已打开表单也需要按新语言重新读取。
+                relatedLanguage: this.autoRelatedFields.length ? this.$i18n.locale : undefined,
                 metrics: (this.banner.Metrics || []).map((metric) => ({
                     Key: metric.Key,
                     Field: metric.Field,

@@ -70,5 +70,4 @@ const text = computed(() => en.value ? {
   .mci-not-found-suggestions > div { grid-template-columns: 1fr; gap: 12px; }
   .mci-not-found-actions a { flex: 1 1 100%; }
 }
-@media (prefers-reduced-motion: reduce) { .mci-not-found a, .mci-not-found button { transition: none; } .mci-not-found a:hover { transform: none; } }
 </style>

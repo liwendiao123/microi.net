@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { readSecurityBlockedResult, SECURITY_GUARD_DOCUMENTATION_URL } from "./security-blocked.js";
+import { readApiServiceBusy } from "./api-error-message.js";
 
 const NETWORK_STATUS_CODES = [502, 503, 504];
 const HEALTH_CHECK_PATH = "/apiengine/platform-service-health";
@@ -144,6 +145,8 @@ function isCanceledRequest(error) {
 }
 
 function resolveReason(error) {
+    const busy = readApiServiceBusy(error?.response);
+    if (busy) return busy.reason;
     const status = Number(error?.response?.status || 0);
     const code = String(error?.code || "");
     const message = String(error?.message || "");
@@ -239,6 +242,7 @@ function updateDiagnostic(error, context, apiBase, requestUrl, statusCode) {
     apiServiceState.osClient = String(context.osClient || "").trim() || "未识别";
     updateRequestContext(Object.assign({}, context, { requestUrl }), apiServiceState.apiBase);
     apiServiceState.reason = resolveReason(error);
+    apiServiceState.retryAfterSeconds = readApiServiceBusy(error?.response)?.retryAfterSeconds || 0;
     apiServiceState.errorCode = String(error?.code || "");
     apiServiceState.statusCode = statusCode;
     apiServiceState.occurredAt = new Date().toLocaleString();
@@ -321,6 +325,7 @@ async function probeApiService(apiBase, osClient) {
             return {
                 reachable: false,
                 securityInfo: null,
+                busy: readApiServiceBusy({ status: fixedStatus, data: fixed.responseData }),
                 healthCheckUrl: displayHealthUrl,
                 healthCheckMode: "fixed"
             };
@@ -388,6 +393,10 @@ async function runHealthCheck(version) {
         return true;
     }
 
+    if (probeResult.busy) {
+        apiServiceState.reason = probeResult.busy.reason;
+        apiServiceState.retryAfterSeconds = probeResult.busy.retryAfterSeconds;
+    }
     healthFailureCount += 1;
     const outageDuration = Date.now() - firstFailureAt;
     if (
@@ -397,11 +406,11 @@ async function runHealthCheck(version) {
         apiServiceState.active = true;
         apiServiceState.checking = false;
         // 故障确认后继续串行检查，每轮结束五秒后再请求；慢响应不会堆积并发探测。
-        scheduleHealthCheck(OUTAGE_RECOVERY_CHECK_DELAY);
+        scheduleHealthCheck(Math.max(OUTAGE_RECOVERY_CHECK_DELAY, apiServiceState.retryAfterSeconds * 1000));
         return false;
     }
 
-    scheduleHealthCheck(HEALTH_CHECK_RETRY_DELAY);
+    scheduleHealthCheck(Math.max(HEALTH_CHECK_RETRY_DELAY, apiServiceState.retryAfterSeconds * 1000));
     return false;
 }
 
@@ -442,7 +451,7 @@ export function reportApiServiceFailure(error, context = {}) {
     pendingFailure = { error, context };
     updateDiagnostic(error, context, resolvedApiBase, requestUrl, statusCode);
     apiServiceState.healthCheckUrl = buildHealthUrl(resolvedApiBase, HEALTH_CHECK_PATH, apiServiceState.osClient, false);
-    scheduleHealthCheck();
+    scheduleHealthCheck(Math.max(HEALTH_CHECK_DELAY, apiServiceState.retryAfterSeconds * 1000));
     return true;
 }
 

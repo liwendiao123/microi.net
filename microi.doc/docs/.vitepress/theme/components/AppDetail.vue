@@ -1934,21 +1934,4 @@ onBeforeUnmount(() => {
   .app-detail-changelog-toggle { width: 100%; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .app-detail-shell,
-  .app-detail-changelog-item,
-  .app-detail-skeleton-block {
-    animation: none !important;
-    opacity: 1;
-    transform: none;
-  }
-
-  .app-detail-back,
-  .app-detail-actions button,
-  .app-detail-actions a,
-  .app-detail-changelog-card,
-  .app-detail-changelog button {
-    transition: none !important;
-  }
-}
 </style>

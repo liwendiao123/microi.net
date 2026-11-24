@@ -83,6 +83,6 @@ test("diy-table keeps one shell while loading a target module context", async ()
     assert.match(schemaSource, /PageTabHostTabs/);
     assert.match(schemaSource, /hasOwnProperty\.call\(options, "PageTabName"\)/);
     assert.match(styleSource, /mciModuleSkeletonShift/);
-    assert.match(styleSource, /prefers-reduced-motion/);
+    assert.doesNotMatch(styleSource, /prefers-reduced-motion/);
     assert.match(tagsStoreSource, /shouldReusePageTabRoute/);
 });

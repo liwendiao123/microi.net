@@ -2141,6 +2141,7 @@
 </template>
 
 <script>
+import { normalizePageSizes, resolvePageSizeConfig } from "@/utils/page-size-config.js";
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import treeDragSortMixin from "./mixins/tree-drag-sort.mixin.js";
 import { computed } from "vue";
@@ -2478,30 +2479,12 @@ export default {
             return menuDefault > 0 ? menuDefault : 0;
         },
         GetConfiguredPageSizes(options = {}) {
-            var self = this;
-            var pageSizes = [];
-            if (self.SysConfig && self.SysConfig.PageSizes) {
-                try {
-                    var configPageSizes = typeof self.SysConfig.PageSizes === "string" ? JSON.parse(self.SysConfig.PageSizes) : self.SysConfig.PageSizes;
-                    if (Array.isArray(configPageSizes)) {
-                        pageSizes = configPageSizes.slice();
-                    }
-                } catch (error) {
-                    pageSizes = [];
-                }
-            }
-            if ((!pageSizes || pageSizes.length == 0) && self.DiyCommon && Array.isArray(self.DiyCommon.PageSizes)) {
-                pageSizes = self.DiyCommon.PageSizes.slice();
-            }
-            if (Array.isArray(self.PageSizeList) && self.PageSizeList.length > 0) {
-                pageSizes = pageSizes.concat(self.PageSizeList);
-            }
-            pageSizes = pageSizes.map(Number).filter((size) => size > 0);
-            var menuDefault = self.GetMenuDefaultPageSize(options);
-            if (menuDefault > 0 && !pageSizes.includes(menuDefault)) {
-                pageSizes.push(menuDefault);
-            }
-            return Array.from(new Set(pageSizes)).sort((a, b) => a - b);
+            const { pageSizes } = resolvePageSizeConfig(this.SysConfig);
+            return normalizePageSizes([
+                ...pageSizes,
+                ...(Array.isArray(this.PageSizeList) ? this.PageSizeList : []),
+                this.GetMenuDefaultPageSize(options)
+            ]);
         },
         IsOpenAnyTableDrawer() {
             var param = this.OpenAnyTableParam || {};
@@ -2579,7 +2562,11 @@ export default {
             if (menuDefault > 0) {
                 return menuDefault;
             }
-            return pageSizes.length > 0 ? pageSizes[0] : 15;
+            // 内嵌表格已有显式选项时继续使用其合并后的首项。
+            if (Array.isArray(self.PageSizeList) && self.PageSizeList.length > 0) {
+                return pageSizes[0];
+            }
+            return resolvePageSizeConfig(self.SysConfig).defaultPageSize;
         },
         NormalizeTablePageSize(size, options = {}) {
             var self = this;

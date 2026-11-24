@@ -133,6 +133,7 @@ test('实际CSS断点将桌面四列降为600px两列/320px一列，圆仪表100
 test('320窄屏24px视觉与44px触控独立，主题前景/弹层边界和forced/reduced可用',()=>mount({placement:'top'},({container})=>{
   window.innerWidth=320;assert.equal(all(container,n=>has(n,'mci-framework-status__orb')).length,1);assert.match(css,/width:44px;height:44px/);assert.match(css,/max-width:calc\(100vw - 24px\)/);
   assert.match(css,/mci-framework-status__vortex\{[^}]*inset:10px/);assert.doesNotMatch(css,/#071322|text-shadow/);assert.match(css,/--mci-status-orb-text:var\(--sidebar-text-color/);
-  for(const name of ['--mci-status-orb-text','--mci-status-orb-surface',':focus-visible','prefers-reduced-motion','forced-colors','safe-area-inset-bottom'])assert(css.includes(name));
+  for(const name of ['--mci-status-orb-text','--mci-status-orb-surface',':focus-visible','forced-colors','safe-area-inset-bottom'])assert(css.includes(name));
+  assert.doesNotMatch(css, /prefers-reduced-motion/);
   assert.doesNotMatch(css,/backdrop-filter|requestAnimationFrame/);assert.match(css,/@keyframes mci-status-orbit/);assert.match(css,/animation-play-state:paused/);
 }));

@@ -59,7 +59,7 @@ test('低代码账号/角色组织树仅按权威表名使用面板偏好，其�
     const {descriptor}=parse(source);
     const script=descriptor.script.content.replace(/^import .*?;\r?\n/gm,'').replace('export default','return');
     const options=new Function('computed','defineAsyncComponent','useDiyStore','LeftView','RightView','MciResizablePane','PanelLayoutMixin',script)(()=>{},()=>({}),()=>({}),{},{},{},{});
-    for(const value of ['sys_role','Sys_Role','SYS_ROLE','sys_user','SYS_USER'])assert.equal(options.computed.isRoleTreeLayout.call({$route:{meta:{DiyTableName:value}}}),true);
+    for(const value of ['sys_role','Sys_Role','SYS_ROLE','sys_user','SYS_USER','sys_dept','Sys_Dept'])assert.equal(options.computed.isRoleTreeLayout.call({$route:{meta:{DiyTableName:value}}}),true);
     for(const meta of [{title:'角色管理'},{DiyTableName:'Diy_Org'},{ModuleEngineKey:'sys_role'}])assert.equal(options.computed.isRoleTreeLayout.call({$route:{meta}}),false);
     const vm={isRoleTreeLayout:true,roleTreeWidthPreference:336,roleTreeCollapsedPreference:true,colData:{Left:6},$t:()=> '组织'};
     assert.deepEqual(options.computed.leftPanelProps.call(vm),{width:336,collapsed:true,showToggle:true,label:'组织'});

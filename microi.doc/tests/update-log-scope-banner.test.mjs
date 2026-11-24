@@ -27,6 +27,15 @@ test('更新日志说明 Banner 具备亮暗主题与移动端布局', () => {
   assert.match(styles, /grid-template-columns:\s*repeat\(2,/)
 })
 
+test('更新日志大纲仅收录版本标题并保留历史日期精度', () => {
+  assert.match(updateLog, /^---\r?\noutline: 2\r?\n---/u)
+  const outlineEntries = [...updateLog.matchAll(/^## (.+)$/gmu)].map(match => match[1].trim())
+  assert.ok(outlineEntries.length > 500)
+  const versionHeading = /^v\d+\.\d+\.\d+(?:（(?:前端|后端)）)?(?: - \(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?\)(?: \{#[^\s}]+\})?| \/ \d{4}-\d{2}-\d{2})$/u
+  assert.deepEqual(outlineEntries.filter(entry => !versionHeading.test(entry)), [])
+  assert.doesNotMatch(updateLog, /^#{3,6} |<h2\b/mu)
+})
+
 test('更新日志按发布时间倒序排列，并在页面底部保留最早历史', () => {
   const headings = [...updateLog.matchAll(/^## v(\d+)\.(\d+)\.(\d+)(?:（(前端|后端)）)? - \(([^)\r\n]+)\)$/gm)]
     .map(match => ({

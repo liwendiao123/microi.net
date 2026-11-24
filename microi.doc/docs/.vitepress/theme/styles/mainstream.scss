@@ -1193,14 +1193,6 @@ html[data-mci-site-style="mainstream"] .profile-page .profile-main {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html[data-mci-site-style="mainstream"] .VPFeature,
-  html[data-mci-site-style="mainstream"] .product-card,
-  html[data-mci-site-style="mainstream"] .VPButton {
-    transition-duration: .01ms !important;
-    animation: none !important;
-  }
-}
 
 /* 登录页、普通内容页和首页共用同一套可读导航色，避免相关链接、语言菜单在浅色背景上失去对比度。 */
 html[data-mci-site-style="mainstream"] .VPNav,

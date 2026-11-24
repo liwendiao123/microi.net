@@ -768,7 +768,9 @@ export default {
         async GetFormBannerChildMetadata(childTableId, childSysMenuId, authorizationContext) {
             const userId = this.GetCurrentUser && this.GetCurrentUser.Id || "anonymous";
             const cacheKey = [
+                this.DiyCommon.GetApiBase(),
                 this.DiyCommon.GetOsClient(),
+                this.DiyCommon.GetCurrentLang(),
                 userId,
                 childTableId,
                 childSysMenuId,

@@ -50,7 +50,7 @@ namespace Microi.net
                 case "GetOsClientByDomain":
                     return V8Method.ResolveOsClientByDomainCore(request["Domain"]?.ToString());
                 case "GetLangBundle":
-                    return V8Method.GetLangBundleCore(osClient, lang, request["Prefix"]?.ToString());
+                    return await V8Method.GetLangBundleCoreAsync(osClient, lang, request["Prefix"]?.ToString()).ConfigureAwait(false);
                 case "GetLoginWallpapers":
                     return V8Method.GetLoginWallpapersCore(osClient);
                 case "GetDateTimeNow":

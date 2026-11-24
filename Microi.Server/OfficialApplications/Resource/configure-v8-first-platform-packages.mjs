@@ -254,7 +254,8 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.GetTimelineExportTask',
       'ApiEngine:platform-mcp-conversation@v1.0.8',
       'ApiEngine:platform-ai-runtime@v1.1.8',
-      'ApiEngine:platform-local-media-limits@v1.1.0',
+      'ApiEngine:platform-local-media-limits@v1.2.0',
+      'AiLocalMediaTimeouts/1',
       'V8.Method.RunPlatformApiRuntime:LocalMediaLimits',
       'ServerFeature:AiLocalMediaMeasurementV1',
       'AiLocalMediaMeasurement/1',
@@ -298,7 +299,7 @@ export const packageDefinitions = Object.freeze([
       { key: 'platform-mcp-conversation', name: '开发客户端会话归档与恢复', source: 'platform-mcp-conversation.js',
         id: '01M7HDFAG9SH0DZHXGM5Z1N7Q7', version: 'v1.0.8', enableLog: 0, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
       { key: 'platform-local-media-limits', name: '本地媒体并发上限配置', source: 'platform-local-media-limits.js',
-        id: '01M7HV60AZ5W2YG8P3Q2BM5PX0', version: 'v1.1.0', enableLog: 1, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
+        id: '01M7HV60AZ5W2YG8P3Q2BM5PX0', version: 'v1.2.0', enableLog: 1, apiRole: '[{"Id":"$authenticated","Name":"已登录用户"}]' },
     ],
   }),
 ]);
@@ -984,6 +985,15 @@ function configureAiMediaModelFields(model) {
 export function configurePackageModel(packageModel, definition) {
   if (packageModel?.PackageInfo?.Name !== definition.name) {
     throw new Error(`${definition.file} 包名不正确。`);
+  }
+  if (definition.file === 'app.microi.ai-engine.json' && compareSemanticVersions(packageModel.PackageInfo.Version, 'v9.1.3') < 0) {
+    // 旧包保持既有媒体验证能力和源字节。只允许在新包版本生成超时入口。
+    definition = { ...definition,
+      capabilities: definition.capabilities.filter(value => value !== 'AiLocalMediaTimeouts/1')
+        .map(value => value === 'ApiEngine:platform-local-media-limits@v1.2.0' ? 'ApiEngine:platform-local-media-limits@v1.1.0' : value),
+      engines: definition.engines.map(engine => engine.key === 'platform-local-media-limits'
+        ? { ...engine, version: 'v1.1.0', source: 'fixtures/local-media-limits-v1.1.0.js' } : engine),
+    };
   }
   // 905入口必须先经显式发行/标准母版落地；这里仅保留已存在且逐字匹配官方合同的入口。
   // 在任何包内容变更前拒绝版本、归属或开放策略漂移，不能静默删掉或用旧生成器重写。

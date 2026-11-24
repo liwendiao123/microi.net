@@ -269,9 +269,4 @@ const processingLabel = computed(() => {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mci-compact-upload .el-upload-dragger {
-        transition: none;
-    }
-}
 </style>

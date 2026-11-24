@@ -88,7 +88,7 @@ function tagsMethods() {
     const source = readFileSync(new URL('../src/layout/components/TagsView/index.vue', import.meta.url), 'utf8');
     const { descriptor } = parse(source);
     const script = descriptor.script.content.replace(/^import[\s\S]*?from\s+["'][^"']+["'];?\r?\n/gm, '').replace('export default', 'globalThis.component =');
-    const context = vm.createContext({ ScrollPane: {}, MciAiConnectionDialog: {}, MciRenderSourceBadge: {}, Item: {}, AppMain: {}, defineAsyncComponent() {}, generateTitle: value => value, canInspectMicroserviceSource, getMicroserviceSourceTarget, loadMicroserviceSourceDetails, getMicroAppRuntimeCacheSnapshot: () => [] });
+    const context = vm.createContext({ ScrollPane: {}, MciAiConnectionDialog: {}, MciRenderSourceBadge: {}, MicroserviceSourceIcon: {}, Item: {}, AppMain: {}, defineAsyncComponent() {}, generateTitle: value => value, canInspectMicroserviceSource, getMicroserviceSourceTarget, loadMicroserviceSourceDetails, getMicroAppRuntimeCacheSnapshot: () => [] });
     vm.runInContext(script, context);
     return { methods: context.component.methods, descriptor };
 }

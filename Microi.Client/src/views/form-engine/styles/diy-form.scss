@@ -686,10 +686,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .diy-form--settingscenter *,
-    .diy-form--controlcenter * { transition: none !important; }
-}
 
 /* 校验失败时在当前控件内展示错误，不占行高，也不遮挡下一行字段。 */
 .itdos-diy-form {

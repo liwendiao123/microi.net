@@ -1149,9 +1149,6 @@ export default {
             }
             return fallback;
         },
-        prefersReducedMotion() {
-            return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-        },
         cancelAITypewriter(options = {}) {
             const activeMessage = this.currentStreamMessage;
             if (this.aiTypewriterTimer) {
@@ -1175,21 +1172,18 @@ export default {
         },
         scheduleAITypewriter() {
             if (this.aiTypewriterTimer || !this.currentStreamMessage) return;
-            const reducedMotion = this.prefersReducedMotion();
             this.aiTypewriterTimer = window.setTimeout(() => {
                 this.aiTypewriterTimer = null;
                 if (!this.currentStreamMessage) return;
 
                 const remaining = this.aiTypewriterQueue.length;
-                const batchSize = reducedMotion
-                    ? Math.max(remaining, 1)
-                    : remaining > 600
-                        ? 12
-                        : remaining > 240
-                            ? 6
-                            : remaining > 100
-                                ? 3
-                                : 1;
+                const batchSize = remaining > 600
+                    ? 12
+                    : remaining > 240
+                        ? 6
+                        : remaining > 100
+                            ? 3
+                            : 1;
                 const nextText = this.aiTypewriterQueue.splice(0, batchSize).join("");
                 if (nextText) this.currentStreamMessage.Content += nextText;
                 this.$nextTick(() => this.wchat_ToBottom());
@@ -1199,7 +1193,7 @@ export default {
                 } else if (this.aiTypewriterCompletePending) {
                     this.finishAITypewriter();
                 }
-            }, reducedMotion ? 0 : AI_TYPEWRITER_INTERVAL);
+            }, AI_TYPEWRITER_INTERVAL);
         },
         completeAITypewriter() {
             this.aiTypewriterCompletePending = true;
@@ -2551,12 +2545,6 @@ export default {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .typing-cursor,
-    .thinking-dots span {
-        animation: none !important;
-    }
-}
 
 .thinking-indicator {
     display: inline-flex;
