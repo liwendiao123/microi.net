@@ -47,6 +47,12 @@ description: Microi V8 安全 SQL 查询指南。用于选择 V8.FormEngine _Whe
 
 ## 首选：V8.FormEngine + _Where（自动防注入）
 
+支持数据库聚合的运行时提供 `V8.FormEngine.GetTableDataAggregate(table, operation, field, conditions)`。
+`operation` 仅接受 `count`、`sum`、`status`，计数传空字段名。`conditions` 使用结构化 `_Where` 数组或其 JSON 字符串。
+结果的 `DataAppend` 提供 `Total`、`Sum` 和 `Groups`，总数与合计在原子返回中使用字符串。
+调用沿用当前登录用户的表单、行和字段权限，按主记录去重。查询后 V8 事件、分组超限和不支持的数值类型须提示失败。
+使用固定业务配置映射表、操作和字段，将普通用户筛选值绑定到条件中。
+
 `_Where` 是参数化查询语法，自动防 SQL 注入，**永远优先使用**。
 
 ```javascript
