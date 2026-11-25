@@ -130,6 +130,10 @@ URL 中的表名小写最稳，平台不区分大小写。匿名版本目前**�
   "Id":"01ABC...", "Quantity": 2, "Selected": 1 }
 ```
 
+## 从后端微服务通过 gRPC 调用
+
+`Microi.net.Api` 的 `microi.formengine.v1.FormEngine` 支持 `GetFormData`、`GetTableData`、`GetTableDataCount`、`AddFormData`、`UptFormData` 和 `DelFormData`。客户端使用 `authorization`、`osclient`、`did` 元数据，动态参数放在 `FormRequest.json`，从 `FormReply.json` 读取原有 `DosResult`。表级权限、菜单、数据范围和表单事件沿用现有 HTTP Action。接收续签 `authorization` 元数据后更新本次会话。应用服务的 HTTP/2 TLS 配置、共享 `.proto` 和五种语言示例见源码仓库的 `Microi.gRPC/README.md`。
+
 ## 响应 DosResult 标准格式
 
 ```jsonc

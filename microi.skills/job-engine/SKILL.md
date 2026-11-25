@@ -117,6 +117,12 @@ return { Code: 1, Data: { IdempotencyKey: idempotencyKey } };
 
 ## 后台按钮
 
+### 后台调度并行数热调
+
+- 主租户 `sys_osclients.BackgroundTaskMaxParallel` 控制每个 API 节点的后台执行槽，合法运行范围 4–16，缺失或非正数默认 4。包含热调修复的后端每轮读取已生效 SaaS 配置；正常保存并刷新租户配置后无需重启。
+- 升容允许后续轮次领取更多任务；缩容不取消或重发已领取任务，运行数自然低于新上限后再领取。配置读取必须覆盖 SaaS 初始化后真正注册的读取器，不能只验证启动早期映射。
+- 用 `platform-background-task` 的 `Action=WorkerStatus` 回读 `Readiness.MaxParallelTaskCount/RunningSlotCount`。后台短分片的槽数不等于 GPU 长推理数，不能据 4 个槽推断最多只能运行 4 个媒体任务；媒体池、工作器和已测资源批准分别验收。
+
 ### 创作任务与长期素材引用
 
 - 后端9.0.3起，原生本机媒体 `__microi_native_ai_local_media__` 和 CPU 时间线/私有音频检查 `__microi_native_ai_timeline_export__` 的任务身份与结果作为长期素材引用保留。通知中心 `ClearCompleted` 只清除可归档的普通成功任务；固定两类任务不计入清除数，`Remove` 返回明确拒绝。服务端固定 Worker 身份决定策略，客户端不能传保留/删除开关。

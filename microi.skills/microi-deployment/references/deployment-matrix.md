@@ -87,8 +87,11 @@ OCR默认2048MiB、翻译1024MiB，各0.75CPU/单线程；翻译初始化临时�
 启动后回读父级、每容器内存与含Swap帽；配置解析通过不代表运行可用。
 
 已有安装先只读审计并退出，不能为了新默认预算自动停模型、重建容器或覆盖客户自定义。
-`bash install-microi.sh --resource-audit`只读名称、Memory/MemorySwap/CgroupParent/OOMKilled，
-不读取Env/秘密；Memory=0或缺父级明确告警。需备份、观察真实峰值并在维护窗口调整旧编排。
+`bash install-microi.sh --resource-audit`读取本机物理内存、可用内存和 Swap 总量，
+以及当前 Docker Engine 所有容器的名称、运行状态、Memory/MemorySwap/CgroupParent/OOMKilled，
+覆盖自定义命名、停止容器和同机服务。该命令不会读取环境变量或秘密。
+Memory=0 表示没有容器内存硬帽。CgroupParent 为空时应回读实际 cgroup。
+OOMKilled 只代表当前保留的容器状态。需备份、观察真实峰值并在维护窗口调整旧编排。
 新装容量降级时唯一活动主租户在完整升级完成后设OcrEnabled=0、TranslateProvider=None，保留URL/Key，
 写后回读成功才刷新API。物理不足时不得进行OCR/翻译推理验收；小规格新建MySQL pool仍至多384MiB。
 应急2GiB Swap仅在既有文件、文件系统、磁盘与备份保护条件满足时准备，不计模型准入，也不扩大父池。

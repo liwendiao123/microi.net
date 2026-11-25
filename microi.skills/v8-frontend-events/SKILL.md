@@ -26,7 +26,7 @@ description: Microi 前端 V8 事件与客户端能力指南。用于编写浏�
 - 登录后的敏感操作使用 `V8.Identity.Verify` 完成 Passkey/严格人脸交互；前端只取得一次性 Ticket，后端接口引擎必须重算 `ActionHash` 并原子消费，不能把前端成功当作授权。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-frontend-events-001 sha256=bf7d6288bece731f78dbfa29b0e04ff56631d3693979bb91d759fe26ef92d0ec -->
+<!-- microi-progressive:chunk id=v8-frontend-events-001 sha256=f70cdd7bee1e0a918c4eaa6a28c3b42cd2dc6974f07511ecc7beb569142e7e33 -->
 ## 字段事件（在【字段属性】中配置）
 
 ### FieldValueChange — 值变更事件（最常用）
@@ -35,6 +35,14 @@ description: Microi 前端 V8 事件与客户端能力指南。用于编写浏�
 不是固定行对象：保存格式为 Text 时可能是原始键，Department 可能是路径，多选是数组。
 先按来源保存键解析，再逐字段回填；处理清空、改选、失败和异步代次，不从名称猜来源列。
 只有已确认选择是行对象且保存键确为 Id 时才能读取 `V8.ThisValue.Id`，不能用于原始键或部门路径。
+
+`Autocomplete` 选择候选项时，选择回调收到完整记录一次；选择后同显示文本的
+`change/blur` 不重放选择脚本。自由输入、清空仍是原始值，关联回填代码先区分对象与文本。
+显式 `Config.V8CodeBlur` 是独立失焦入口，不把普通值变更代码当失焦校验。
+普通表单外部赋值只刷新控件回显与比较基线，不额外触发组件 V8；`V8.FormSet`
+原有主动事件语义不变。KeyValue 保存 Key、显示 Value，`Key=0` 不能按空值处理。
+修改该控件时回归真实父级 `v-model`、外部回填/切记录、清空、同标签重选与行内编辑，
+不能只传 `FormDiyTableModel` 绕过 watcher。
 
 ```javascript
 // V8.EventName === 'FieldValueChange'

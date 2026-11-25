@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: diy_xjy_iot_fault
  * EventType: ServerDataV8
- * Version: v1.0.7
+ * Version: v1.1.0
  * Function:
- * - 按当前数据库帐号保护报警数据并输出操作能力及关联售后任务入口。
+ * - 按设备关联订单客服、订单未配置时的客户专属客服及有效角色保护报警详情和操作入口。
  */
 
 // 当前账号、有效角色和菜单按钮授权均来自主库；不使用客户端角色或固定派单角色名单。
@@ -25,7 +25,7 @@ function faultRoleIds(value) {
 function faultMenuPermission(user) {
   // 列表/详情数据处理事件可能没有写事务，仍从主库读取当前授权事实。
   var permissionDb = V8.DbTrans || V8.Db;
-  var ids = faultRoleIds(user.RoleIds), result = { Admin: false, CanAssign: false };
+  var ids = faultRoleIds(user.RoleIds), result = { Admin: false, CanAssign: false, SupportSupervisor: false };
   if (!ids.length || Number(user.State) !== 1 || Number(user.IsDeleted) === 1) return result;
   var cache = V8.CacheData, key = 'FaultAssign:' + String(user.Id);
   if (cache && cache[key]) return cache[key];
@@ -36,6 +36,7 @@ function faultMenuPermission(user) {
   for (var n = 0; n < roles.length; n++) {
     active.push(String(roles[n].Id));
     if (Number(user.Level) >= 9999 && Number(roles[n].Level) >= 9999) result.Admin = true;
+    if (String(roles[n].Id) === '1c4283aa-68c4-4680-a066-f931f593435e') result.SupportSupervisor = true;
   }
   if (result.Admin) result.CanAssign = true;
   if (!result.Admin && active.length) {
@@ -57,13 +58,20 @@ function faultMenuPermission(user) {
 }
 
 var faultActor=V8.CurrentUser||{},faultRow=V8.Form||{};
-var faultFound=V8.FormEngine.GetFormData('Sys_User',{Id:faultActor.Id,_SelectFields:['Id','TenantId','Level','State','RoleIds']},V8.DbTrans);
+if(!faultActor.Id)throw new Error('帐号不可用');
+var faultFound=V8.FormEngine.GetFormData('Sys_User',{Id:faultActor.Id,_SelectFields:['Id','TenantId','Level','State','IsDeleted','RoleIds']},V8.DbTrans);
 var faultUser=faultFound&&Number(faultFound.Code)===1?faultFound.Data:null;
-if(!faultUser||Number(faultUser.State)!==1)throw new Error('帐号不可用');
+if(!faultUser||Number(faultUser.State)!==1||Number(faultUser.IsDeleted)===1)throw new Error('帐号不可用');
 var faultAuthorization=faultMenuPermission(faultUser);
-var faultAdmin=faultAuthorization.Admin;
-var faultManager=faultAuthorization.CanAssign||Number(faultUser.Level)>=9998||/b88f4300-839a-49ef-bbfc-97edf8366579|1c4283aa-68c4-4680-a066-f931f593435e|e757d4f5-e204-4039-9624-960bc3c60cbf|db047458-c721-40f7-8191-bf46ee090d6e|18b082ac-b146-4175-a64c-3ada653bcbea|01KKXHE2XYV2AP8DH2VNYV7B01/.test(String(faultUser.RoleIds||''));
-if(!faultAdmin&&!(faultUser.TenantId&&String(faultUser.TenantId)===String(faultRow.TenantId)&&(faultManager||String(faultRow.RecipientId)===String(faultUser.Id)||String(faultRow.SupportUserId)===String(faultUser.Id))))throw new Error('无权查看此报警记录');
+if(!faultAuthorization.Admin){
+  if(!faultUser.TenantId||String(faultUser.TenantId)!==String(faultRow.TenantId))throw new Error('无权查看此报警记录');
+  if(!faultAuthorization.SupportSupervisor&&String(faultRow.RecipientId)!==String(faultUser.Id)){
+    // 详情可从通知链接直接打开，也需要按当前订单鉴权。以报警 Id 回查，兼容部分字段投影。
+    var owned=(V8.DbTrans||V8.Db).FromSql("SELECT orders.Id FROM diy_xjy_iot_fault fault INNER JOIN Diy_KehuSB device ON device.Id=fault.ParentId AND device.TenantId=fault.TenantId AND IFNULL(device.IsDeleted,0)=0 INNER JOIN Diy_Dingdan orders ON orders.Id=device.DingdanID AND orders.TenantId=device.TenantId AND orders.KehuID=device.KehuID AND IFNULL(orders.IsDeleted,0)=0 LEFT JOIN Diy_Kehu customer ON customer.Id=orders.KehuID AND customer.TenantId=orders.TenantId AND IFNULL(customer.IsDeleted,0)=0 WHERE fault.Id=@fault AND fault.TenantId=@tenant AND IFNULL(fault.IsDeleted,0)=0 AND COALESCE(NULLIF(TRIM(orders.ZhaunshuKFID),''),NULLIF(TRIM(customer.ZhuanshuKFID),''))=@user")
+      .AddInParameter('@fault',faultRow.Id).AddInParameter('@tenant',faultUser.TenantId).AddInParameter('@user',faultUser.Id).First();
+    if(!owned)throw new Error('无权查看此报警记录');
+  }
+}
 // 能力字段只用于界面显隐，所有写操作在处理接口重新鉴权，不能伪造字段扩权。
 faultRow.CanAssign=!faultRow.TaskId&&faultAuthorization.CanAssign&&['待接单','待人工分派'].indexOf(faultRow.Status)>=0?1:0;
 faultRow.CanAcknowledge=!faultRow.TaskId&&String(faultRow.RecipientId)===String(faultUser.Id)&&['待接单','处理中'].indexOf(faultRow.Status)>=0?1:0;

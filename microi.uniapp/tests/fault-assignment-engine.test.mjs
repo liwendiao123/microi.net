@@ -14,6 +14,7 @@ function fixture(options = {}) {
   const recipient = { Id: 'service', State: 1, TenantId: 'merchant', Name: '服务人员', Phone: 'phone', RoleIds: JSON.stringify([serviceRole]), ...options.recipient }
   const writes = []
   const grants = options.grants ?? ['iotfault-assign']
+  const effectiveSupport = options.orderSupport === undefined ? user.Id : options.orderSupport?.trim() || options.customerSupport
   const V8 = {
     CurrentUser: { Id: user.Id, RoleIds: JSON.stringify(['forged']), Level: 9999 },
     Param: { Action: 'Assign', Id: row.Id, AssignUserId: recipient.Id, PlannedServiceAt: '2026-11-04 10:30', ...options.param },
@@ -29,10 +30,14 @@ function fixture(options = {}) {
           return []
         },
         First() {
+          if (sql.startsWith('SELECT orders.Id')) {
+            return parameters['@fault'] === row.Id && parameters['@tenant'] === row.TenantId &&
+              parameters['@user'] === effectiveSupport ? { Id: 'order' } : null
+          }
           if (sql.includes('FROM diy_xjy_iot_fault')) {
             if (parameters['@id'] !== row.Id) return null
             if (!parameters['@admin'] && (parameters['@tenant'] !== row.TenantId ||
-              !parameters['@tenant'] || (!parameters['@manager'] && row.RecipientId !== user.Id))) return null
+              !parameters['@tenant'] || (!parameters['@supervisor'] && row.RecipientId !== user.Id && effectiveSupport !== user.Id))) return null
             return { ...row }
           }
           return null
@@ -113,6 +118,19 @@ test('关联客服可看同商家故障，但不会因此获得接单或指派�
   assert.equal(f.row.CanAssign, 0); assert.equal(f.row.CanAcknowledge, 0)
   const foreign = fixture({ grants: [], row: { SupportUserId: 'operator', TenantId: 'another' } })
   assert.throws(() => vm.runInNewContext(event, { V8: foreign.V8 }), /无权查看/)
+})
+
+test('旧客服虽有指派按钮权限，也无法打开或操作已转交到其他客服的故障', () => {
+  const options = { orderSupport: 'new-support', row: { SupportUserId: 'operator' } }
+  const f = fixture(options)
+  assert.throws(() => vm.runInNewContext(event, { V8: f.V8 }), /无权查看/)
+  assert.equal(run(options).result.Code, 0)
+})
+
+test('订单未配客服时，客户专属客服可打开故障详情', () => {
+  const f = fixture({ grants: [], orderSupport: '', customerSupport: 'operator' })
+  assert.doesNotThrow(() => vm.runInNewContext(event, { V8: f.V8 }))
+  assert.equal(f.row.CanAssign, 0)
 })
 
 test('人工换人仅为新协议活动故障唤醒首次服务号投递', () => {

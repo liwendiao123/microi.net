@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-23T13:54:00.824Z",
+  "generatedAt": "2026-11-25T08:11:05.367Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,10 +766,10 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "9e2f0dd67fc2d92b65e4a8facd64fe220b5cd0647de80f82c62eaa437d5427f8",
+      "originalSha256": "3355afcf1807b961d2a4e730ca571647b93ac6f005da5d87173b354e43f1a769",
       "originalLines": 739,
-      "prefixSha256": "f2ff86013eed92989f205a76480c107177a3e7b9f78bf28eddce9df914d329d3",
-      "prefixBytes": 9775,
+      "prefixSha256": "f935b5074ef9b8a2a312023c6e1e3d335c5e0ba781b26a8a4fa357f47b7e827b",
+      "prefixBytes": 9953,
       "entryLines": 136,
       "chunks": [
         {
@@ -880,18 +880,18 @@
       ]
     },
     "microi-ui": {
-      "originalSha256": "a62be532715901e684f2020c3be3e6e23872cb8a23e43bf6e9df383e21d0a0a8",
-      "originalLines": 351,
+      "originalSha256": "c08c15ceb83d1bcc39bec28c7a90fbd86bc0a426197df257f1fa3c1831ddd4a5",
+      "originalLines": 352,
       "prefixSha256": "3ead290dee4a8e42582aa01a9d5de7ce81612222fbed81674bf9f783c907ed84",
       "prefixBytes": 1538,
-      "entryLines": 211,
+      "entryLines": 212,
       "chunks": [
         {
           "id": "microi-ui-000",
           "ordinal": 0,
           "destination": "microi-ui/SKILL.md",
-          "sha256": "1229187f57bb1623782c22a9086a8e93dc03362397e7a137c7c9a6d68df3ddc3",
-          "lines": 15,
+          "sha256": "153aacbe19b327fc4b6ee1f10ba8ad5f1da9b215db5b215a8569e32e63c5535d",
+          "lines": 16,
           "heading": "核心承诺"
         },
         {
@@ -1243,11 +1243,11 @@
       ]
     },
     "page-engine": {
-      "originalSha256": "70a5ff3b1731fb37377ecd3de472c496791ab9342a2f4afd9d9526ddb4dd7228",
-      "originalLines": 504,
-      "prefixSha256": "275d241756ef499f32137058e70c4ab73123d9491c1341a27b733583592ae0fb",
-      "prefixBytes": 7505,
-      "entryLines": 256,
+      "originalSha256": "817d369b13797ffd37c26dc6c2667e0aa5d45fa4b2e2b9056d4c43ec7a441f2d",
+      "originalLines": 506,
+      "prefixSha256": "b881b99f98ec15bdc9b292119d66d14e2eae3c11cf9c47c201a2c1cc4be22be5",
+      "prefixBytes": 7897,
+      "entryLines": 258,
       "chunks": [
         {
           "id": "page-engine-000",
@@ -1657,18 +1657,18 @@
       ]
     },
     "ui-design": {
-      "originalSha256": "2ddf85bd3e0dd94179faf8076704425b5f693aeb180bc864b3a4a270a9225503",
-      "originalLines": 1667,
+      "originalSha256": "1a4270f1e571bfa6c862911408d4ce0aebd01e3492f9afce3185e387cff7d17d",
+      "originalLines": 1668,
       "prefixSha256": "d5cdc246fb119fdd479bde9ba1d38b79839b172426ddf85c69cf3d69b24ebf8a",
       "prefixBytes": 1945,
-      "entryLines": 255,
+      "entryLines": 256,
       "chunks": [
         {
           "id": "ui-design-000",
           "ordinal": 0,
           "destination": "ui-design/SKILL.md",
-          "sha256": "59e6f7670a706097cb998754b392a6b7e94fd940b963c99a7dbd52e1294365d7",
-          "lines": 40,
+          "sha256": "e953457e73975a5ae9c02f0d03ce3c6b689f6121b75508c5f1b0622ffb6f69df",
+          "lines": 41,
           "heading": "整体风格定义"
         },
         {
@@ -2407,11 +2407,11 @@
       ]
     },
     "v8-frontend-events": {
-      "originalSha256": "034f40389b10682fc09cb7c40ca4ac54421808b7f5db796f0257cd6926a39010",
-      "originalLines": 396,
+      "originalSha256": "c8b46c7d2257a4e2c6d3e0f14cfa16074464c970a98cc635670b8a6b531ef48f",
+      "originalLines": 404,
       "prefixSha256": "2a1ea30769327bb6e98bfe19aad03843e4300a6553505618aaa73300a0776531",
       "prefixBytes": 1300,
-      "entryLines": 190,
+      "entryLines": 198,
       "chunks": [
         {
           "id": "v8-frontend-events-000",
@@ -2425,8 +2425,8 @@
           "id": "v8-frontend-events-001",
           "ordinal": 1,
           "destination": "v8-frontend-events/SKILL.md",
-          "sha256": "bf7d6288bece731f78dbfa29b0e04ff56631d3693979bb91d759fe26ef92d0ec",
-          "lines": 93,
+          "sha256": "f70cdd7bee1e0a918c4eaa6a28c3b42cd2dc6974f07511ecc7beb569142e7e33",
+          "lines": 101,
           "heading": "字段事件（在【字段属性】中配置）"
         },
         {
@@ -2857,10 +2857,10 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "f5b0f4d3bb63d442bcbd052a35984f5eab268a8efa1255074457a9704f7daf1b",
+      "originalSha256": "2c0725e6e97ad3a579cd1d0c77bd91f33723909529c624a0bd65f32822cc1b85",
       "originalLines": 648,
-      "prefixSha256": "eb63e188910a9315a8b7ad602e618d4b1258e8b67ade1f16e7cfb96308df1c19",
-      "prefixBytes": 9422,
+      "prefixSha256": "575935f5ece47ac08b1b353cbba147bad315d4c0bdc27e4b16d50e75a64dc70a",
+      "prefixBytes": 9466,
       "entryLines": 285,
       "chunks": [
         {
@@ -2923,7 +2923,7 @@
           "id": "v8-security-007",
           "ordinal": 7,
           "destination": "v8-security/references/progressive-01-2-权限校验.md",
-          "sha256": "360a677ffa518b108e304f92922f9eaa2a12d44e863a16ce7439d9afe5616766",
+          "sha256": "9aaff1f67fcbd7dac4b98b9d451e936929be9fa56e40276a15a28b6ee95d6a0a",
           "lines": 71,
           "heading": "6. 敏感数据"
         },
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "dc7af365a6b375331435c02790b3483b1e175b69f831ccd2f67734395ffd4681",
-      "originalLines": 782,
-      "prefixSha256": "f3ef3127bc11de21f1122d77494b11758a645affa36f37d8c7f4fe5ced7941c2",
-      "prefixBytes": 25817,
-      "entryLines": 219,
+      "originalSha256": "6ec7c5ce9c5187278372d0e59c8e4290c2628b3539ad5012ffcd6875117d69b0",
+      "originalLines": 784,
+      "prefixSha256": "a5d0fac152d940ff04fbf3a08eb966f5c98539a442499299c384420f8427bac2",
+      "prefixBytes": 27048,
+      "entryLines": 220,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3357,8 +3357,8 @@
           "id": "workspace-conventions-010",
           "ordinal": 10,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "f123b0b70030df276188dbb77617c41f74767ab27ea38d5472634cc3b6beca8b",
-          "lines": 10,
+          "sha256": "6c78c50dbd0cf9a8499a9f4c9a077196ad90d417a75d6e57a3a5edfa9689efa7",
+          "lines": 11,
           "heading": "版本更新日志保护规则（强制）"
         },
         {
@@ -3381,7 +3381,7 @@
           "id": "workspace-conventions-013",
           "ordinal": 13,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "9dbb0a2e7547c1e45970895f5fdc9843a8a1028533729679874acfa18931e335",
+          "sha256": "8cf7c9ab772137f8bc78155091da22f63b3f8e27f7ed070c4fc29451aaafe9a8",
           "lines": 12,
           "heading": "身份、可逆业务秘密与敏感操作统一规范（强制）"
         },
