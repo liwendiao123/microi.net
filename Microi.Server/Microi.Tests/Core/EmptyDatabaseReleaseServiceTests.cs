@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using Microi.net;
 using Microi.Tests.Common;
 using MySql.Data.MySqlClient;
@@ -8,6 +10,30 @@ namespace Microi.Tests.Core;
 
 public sealed class EmptyDatabaseReleaseServiceTests
 {
+    [Fact]
+    public void MarketplaceRuntimeRequiresInlineEntryAndVerifiesEveryAsset()
+    {
+        var bytes = Encoding.UTF8.GetBytes("<!doctype html><title>应用商城</title>");
+        var asset = new JObject
+        {
+            ["Path"] = "index.html",
+            ["ContentBase64"] = Convert.ToBase64String(bytes),
+            ["Size"] = bytes.Length,
+            ["Hash"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()
+        };
+        Assert.True(EmptyDatabaseReleaseService.HasVerifiedMarketplaceAssets(new JArray(asset).ToString()));
+        var external = (JObject)asset.DeepClone();
+        external.Remove("ContentBase64");
+        external["FilePathName"] = "/runtime/index.html";
+        Assert.False(EmptyDatabaseReleaseService.HasVerifiedMarketplaceAssets(new JArray(external).ToString()));
+        var corrupted = (JObject)asset.DeepClone();
+        corrupted["Hash"] = new string('f', 64);
+        Assert.False(EmptyDatabaseReleaseService.HasVerifiedMarketplaceAssets(new JArray(asset, corrupted).ToString()));
+        corrupted["Path"] = "assets/widget.js";
+        Assert.False(EmptyDatabaseReleaseService.HasVerifiedMarketplaceAssets(new JArray(asset, corrupted).ToString()));
+        Assert.False(EmptyDatabaseReleaseService.HasVerifiedMarketplaceAssets("[{}]"));
+    }
+
     [Fact]
     public void PublicReleaseWithdrawal_RejectsForgedUserAndTaskWithoutTrustedExecution()
     {

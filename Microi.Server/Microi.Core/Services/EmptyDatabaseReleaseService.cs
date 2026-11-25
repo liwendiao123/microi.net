@@ -1389,9 +1389,9 @@ WHERE LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-e
             {
                 violations.Add("官方 microi-platform-service 已被误删");
             }
-            if (validation.PlatformServiceRuntimeCount == 0)
+            if (validation.PlatformServiceRuntimeCount != 1 || !HasPortableMarketplaceRuntime(connection))
             {
-                violations.Add("官方 microi-platform-service 运行时已被误删");
+                violations.Add("官方商城缺少可离线启动的数据库内联运行时");
             }
             if (validation.PlatformServiceSourceFileCount == 0)
             {
@@ -1403,6 +1403,58 @@ WHERE LOWER(COALESCE(p.`AppKey`, '')) IN ('microi-platform-service','microi-3d-e
                     "脱敏发布门禁未通过：" + string.Join("；", violations) + "。");
             }
             return validation;
+        }
+
+        private static bool HasPortableMarketplaceRuntime(MySqlConnection connection)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = @"
+SELECT service.AssetsJson
+FROM sys_microiservice service
+JOIN sys_microiservice_page page ON page.MicroServiceId=service.Id AND page.RoutePath='/marketplace'
+JOIN sys_menu menu ON menu.MicroServiceId=service.Id AND menu.MicroServicePageId=page.Id
+    AND menu.ModuleEngineKey='sys_microistore'
+WHERE service.MsKey='microi-platform-service' AND COALESCE(service.IsDeleted,0)=0
+  AND service.IsEnable=1 AND service.Runtime='micro-app' AND service.StorageMode='db' AND service.MsUrl='db'
+  AND service.EntryPath='index.html' AND COALESCE(service.BuildVersion,'')<>''
+  AND page.MicroServiceKey='microi-platform-service' AND page.EntryPath='index.html'
+  AND page.BuildVersion=service.BuildVersion AND COALESCE(page.IsDeleted,0)=0 AND page.IsEnable=1
+  AND menu.OpenType='MicroService' AND menu.IsMicroiService=1 AND menu.ComponentPath='/micro-app/host'
+  AND menu.MicroServiceRoutePath='/marketplace' AND COALESCE(menu.IsDeleted,0)=0;";
+            command.CommandTimeout = DatabaseCleanupCommandTimeoutSeconds;
+            using var reader = command.ExecuteReader();
+            return reader.Read() && !reader.IsDBNull(0) && HasVerifiedMarketplaceAssets(reader.GetString(0)) && !reader.Read();
+        }
+
+        internal static bool HasVerifiedMarketplaceAssets(string assetsJson)
+        {
+            if (string.IsNullOrWhiteSpace(assetsJson) || assetsJson.Length > 8 * 1024 * 1024) return false;
+            try
+            {
+                var assets = JArray.Parse(assetsJson);
+                if (assets.Count == 0 || assets.Count > 256) return false;
+                var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                long totalBytes = 0;
+                foreach (var token in assets)
+                {
+                    if (token is not JObject asset) return false;
+                    var path = asset.Value<string>("Path") ?? "";
+                    if (string.IsNullOrWhiteSpace(path) || path.Contains("..")
+                        || path.StartsWith("/", StringComparison.Ordinal) || path.IndexOfAny(new[] { '\\', ':', '?' }) >= 0
+                        || !paths.Add(path)) return false;
+                    var content = Convert.FromBase64String(asset.Value<string>("ContentBase64") ?? "");
+                    totalBytes += content.Length;
+                    if (content.Length == 0 || content.Length != asset.Value<long?>("Size") || totalBytes > 5 * 1024 * 1024
+                        || !Convert.ToHexString(SHA256.HashData(content)).Equals(
+                            asset.Value<string>("Hash") ?? asset.Value<string>("Sha256"), StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
+                return paths.Contains("index.html");
+            }
+            catch (Exception error) when (error is FormatException or InvalidCastException or OverflowException or Newtonsoft.Json.JsonException)
+            {
+                return false;
+            }
         }
 
         internal static IReadOnlyList<string> PublicReleaseObjectPaths()

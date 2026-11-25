@@ -12,7 +12,7 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 
 function fixture(override = {}, packageOverrides = {}, engineRows = [], physicalTables = {diy_leftjoinrightview:'diy_LeftJoinRightView',mci_ai_data_domain:'mci_ai_data_domain'}) {
   const body = JSON.stringify({ PackageInfo: { Version: 'v8.2.1' }, ...packageOverrides });
-  const store = { Id: 'saas', AppId: 'app.microi.store', AppKey: 'app.microi.store', AppVersion: 'v8.2.1', PackageHdfsPath: '/package', PackageSize: Buffer.byteLength(body), PackageSha256: hash(body), ApplicationType: 'Platform', IsApprove: 1, ...override };
+  const store = { Id: 'saas', AppId: 'app.microi.saas-engine', AppKey: 'app.microi.saas-engine', AppVersion: 'v8.2.1', PackageHdfsPath: '/package', PackageSize: Buffer.byteLength(body), PackageSha256: hash(body), ApplicationType: 'Platform', IsApprove: 1, ...override };
   let reads = 0;
   const context = vm.createContext({
     text: value => String(value ?? '').trim(),
