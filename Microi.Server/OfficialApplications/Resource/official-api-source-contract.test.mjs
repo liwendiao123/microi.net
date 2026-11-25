@@ -16,15 +16,32 @@ function readChild(root,key){return spawnSync(process.execPath,['--input-type=mo
 // 新905资源先走已登记的确定性生产器；旧44项仍逐字节锁定原正式包，不能为新增资源放宽旧合同。
 const new905Keys=new Set(['platform-first-password-change','platform-left-tree-scope']);
 const independentlyPublishedTrial=new Set(['platform-ai-trial-apply']);
+const physicalTableImportKey='platform-physical-tables';
 test('精确52项声明中原资源、企业目录及媒体入口保持正式包完整正文一致，Hook仅带安全默认模板',async()=>{
-  const original=officialApiSourceEntries.filter(e=>!independentlyPublishedTrial.has(e.Key));
+  const original=officialApiSourceEntries.filter(e=>!independentlyPublishedTrial.has(e.Key)&&e.Key!==physicalTableImportKey);
   assert.equal(original.length,52);
-  assert.equal(officialApiSourceEntries.length,53);
+  assert.equal(officialApiSourceEntries.length,54);
   const existing=original.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,50);
   const media=officialApiSourceEntries.filter(e=>e.Key==='platform-local-media-limits');
   assert.equal(media.length,1);assert.equal(media[0].Package,'app.microi.ai-engine.json');
   assert.equal(media[0].Version,'v1.2.0');assert.equal(media[0].File,'platform-local-media-limits.js');
   for(const e of existing){const pkg=await json(path.join(directory,e.Package)),source=readOfficialApiSource(e.Key),expected=e.Kind==='ApiEngine'?pkg.SysApiEngines.find(x=>x.ApiEngineKey===e.Key)?.ApiV8Code:pkg.DiyTables.find(x=>x.Name==='sys_microistore')?.SubmitBeforeServerV8;assert.equal(source,expected,e.Key);assert.equal(digest(source),e.Sha256);}
+});
+test('加载物理表的官方源码、摘要和 Managed 权限同时匹配表单引擎包',async()=>{
+  const entries=officialApiSourceEntries.filter(entry=>entry.Key===physicalTableImportKey);
+  assert.equal(entries.length,1);
+  const [entry]=entries;
+  assert.equal(entry.Package,'app.microi.form-engine.json');
+  assert.equal(entry.File,'platform-physical-tables.js');
+  const model=await json(path.join(directory,entry.Package));
+  const engines=model.SysApiEngines.filter(row=>row.ApiEngineKey===entry.Key);
+  assert.equal(engines.length,1);
+  const [engine]=engines;
+  assert.equal(engine.Version,entry.Version);
+  assert.equal(engine.AllowAnonymous,0);
+  assert.deepEqual(model.ResourcePolicies.ApiEngines[entry.Key],{Ownership:'Platform',UpgradePolicy:'Managed'});
+  assert.equal(engine.ApiV8Code,readOfficialApiSource(entry.Key));
+  assert.equal(digest(engine.ApiV8Code),entry.Sha256);
 });
 test('独立正式试用声明绑定完整当前包及固定源码，不替代原52项身份合同',async()=>{
   const entries=officialApiSourceEntries.filter(e=>independentlyPublishedTrial.has(e.Key));

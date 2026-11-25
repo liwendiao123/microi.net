@@ -10,7 +10,7 @@
       "SourceRole": "CanonicalReleaseSource",
       "File": "platform-physical-tables.js",
       "Version": "v1.0.0",
-      "Sha256": "78c0564a8da248c19d1bc133b40f34a5003969d9c18f83acd08f69452d138357",
+      "Sha256": "f3954d45f4ae4d78841683919d9347c1e1ea5acd54b890f8ed080346cea3bfbd",
       "Package": "app.microi.form-engine.json"
     },
     {

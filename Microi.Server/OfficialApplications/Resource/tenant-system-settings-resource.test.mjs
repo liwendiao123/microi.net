@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readOfficialApiSource } from './official-api-source.mjs'
 
 const read = url => readFile(url, 'utf8')
 const packageModel = JSON.parse(await read(new URL('./app.microi.saas-engine.json', import.meta.url)))
@@ -17,11 +18,10 @@ const controllerSource = await read(new URL('../../Microi.net/SystemSettings/Ten
 const managedTenantSettingsSource = await read(new URL('./platform-tenant-system-settings.js', import.meta.url))
 const identitySource = await read(new URL('../../Microi.Core/Security/IdentityVerificationSecurity.cs', import.meta.url))
 const externalLoginSource = await read(new URL('../../Microi.Core/Security/ExternalLoginProviderOptions.cs', import.meta.url))
-const suiteContract = JSON.parse(await read(pathToFileURL(path.join(workspaceRoot, 'AI-Project/标准产品套件/source-contract.json'))))
-assert.equal(suiteContract.target.apiBase, 'https://api.microi.net')
-assert.equal(String(suiteContract.target.osClient).toLowerCase(), 'itdos')
-const tenantSource = path.dirname(path.resolve(workspaceRoot, suiteContract.sourceParent))
-const smsCanonicalSource = await read(pathToFileURL(path.join(tenantSource, '接口引擎/未分类/[系统]发送阿里云短信(send_sms_reg).js')))
+const sourceContract = JSON.parse(await read(new URL('./official-api-source-contract.json', import.meta.url)))
+assert.equal(sourceContract.OfficialApiBase, 'https://api.microi.net')
+assert.equal(String(sourceContract.OfficialOsClient).toLowerCase(), 'itdos')
+const smsCanonicalSource = readOfficialApiSource('send_sms_reg')
 const smsEngine = packageModel.SysApiEngines.find(item => item.ApiEngineKey === 'send_sms_reg')
 const smsSource = smsEngine?.ApiV8Code || ''
 

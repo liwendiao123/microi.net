@@ -31,13 +31,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.1",
-  "serverMinVersion": "8.9.3",
-  "clientMinVersion": "8.9.3",
-  "title": "表单属性事件分区与窄栏导航",
-  "changeType": "Enhancement",
-  "content": "日志、评论、数据版本共十二个四阶段写入事件归入既有事件Tab，增加三个仅元数据的事件分隔标题；保留原事件代码、字段与物理结构。配套新版前端按属性栏容器宽度紧凑显示分组，保留业务标题和手机触控目标。",
-  "releaseTime": "2026-11-07 11:22:44"
+  "version": "v7.8.2",
+  "serverMinVersion": "v9.2.6",
+  "clientMinVersion": "v9.2.5",
+  "title": "表单引擎平台微服务同步",
+  "changeType": "Update",
+  "content": "同步平台内置微服务 v2.0.54，表单引擎可独立打开物理表加载页面。表单管理支持按数据库预览和加载物理表。",
+  "releaseTime": "2026-11-25 17:00:00"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.12",
@@ -48,23 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.22",
+  "version": "v9.1.23",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.52 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。服务器运维入口显示宿主镜像检查状态。",
-  "releaseTime": "2026-11-24 01:42:14"
+  "content": "重新嵌入平台内置微服务 v2.0.54 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。表单管理支持按数据库预览和加载物理表。",
+  "releaseTime": "2026-11-25 17:00:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.47",
+  "version": "v8.8.49",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.52 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。服务器运维入口显示宿主镜像检查状态。",
-  "releaseTime": "2026-11-24 01:42:14"
-
+  "title": "空库商城离线运行恢复",
+  "changeType": "Fix",
+  "content": "从已校验官方商城包投影内联运行时，保留匹配菜单及页面，清除源租户发布指针。",
+  "releaseTime": "2026-11-25 17:59:30"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -92,13 +91,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.11",
+  "version": "v8.8.12",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。服务器运维入口显示宿主镜像检查状态。",
-  "releaseTime": "2026-11-24 01:42:14"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。表单管理支持按数据库预览和加载物理表。",
+  "releaseTime": "2026-11-25 17:00:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -109,12 +108,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.11",
+  "version": "v8.8.12",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.52 的已校验运行产物与个人外观设置。服务器运维入口显示宿主镜像检查状态。",
-  "releaseTime": "2026-11-24 01:42:14"
+  "content": "同步平台内置微服务 v2.0.54 的已校验运行产物与个人外观设置。表单管理支持按数据库预览和加载物理表。",
+  "releaseTime": "2026-11-25 17:00:00"
 })
 });
 

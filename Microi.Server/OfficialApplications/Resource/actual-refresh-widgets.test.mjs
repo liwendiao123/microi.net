@@ -408,6 +408,16 @@ test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  for(const reviewed of repairChunks)after=after.replace(reviewed,'');
   after=reverseReviewedPublicationReceipt(after);
   after=reverseReviewedLocalMediaLimits(after);
+ const physicalImportChanges=[
+  ['唯一源码与共享运行包一致','唯一源码与两个内置包一致'],
+  ['平台内置微服务唯一源码、dist、路由或共享运行包存在漂移。','平台内置微服务唯一源码、dist、路由或两个内置包存在漂移。'],
+  ["const changedPlatformServicePackages = [\n      'app.microi.form-engine.json',","const changedPlatformServicePackages = ["],
+  ['共享运行包与官网内容一致','两个内置包与官网内容一致'],
+ ];
+ for(const [current,historical] of physicalImportChanges){
+  assert.equal(after.split(current).length,2);
+  after=after.replace(current,historical);
+ }
  // 只还原本次已审阅的AI9.0.6归档闭包，继续以原始SHA锁定其它下载、CAS及历史行为。
  const archiveContract=[
   '        // 会话归档从9.0.6才归AI包所有；旧包仍保留四接口闭包，不能接受任意额外Key。',

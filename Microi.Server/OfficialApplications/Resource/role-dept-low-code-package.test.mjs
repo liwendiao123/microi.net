@@ -19,9 +19,11 @@ function sourceHash(value) {
 test("SaaS engine declares every changed legacy managed-engine baseline", () => {
   const fixtures = {
     admin_get_empty_database_sanitization_sql: {
-      // v1.6.17 正文原样pin；原生包规范化仅移除末尾额外空行，SQL正文与历史38fe0ca相同。
       // current校验当前交付正文，不是共同基线；BaseHash与兼容历史必须保持原值。
-      current: "79b0acf2eda7685ce99235f7b296cc64bd430545baeaa8434cdf4d0ab98be365",
+      current: {
+        "v1.6.17": "79b0acf2eda7685ce99235f7b296cc64bd430545baeaa8434cdf4d0ab98be365",
+        "v1.7.0": "5db8ed77540453b7bd9702d99d361d683aa4db55202acd915daf6bc786372ade",
+      },
       base: "e4a57b281874338cea6cf7f324f4eaac766040f9f42ee56ea998f21d23d9471a",
       compatible: [
         "a9fdf1568db3de5401c7d8341adf241e1ffd10a47790934795f17bef37399d80",
@@ -43,7 +45,8 @@ test("SaaS engine declares every changed legacy managed-engine baseline", () => 
     const engine = packageModel.SysApiEngines.find((item) => item.ApiEngineKey === key);
     const policy = packageModel.ResourcePolicies.ApiEngines[key];
     assert.ok(engine, `${key} engine missing`);
-    assert.equal(sourceHash(engine.ApiV8Code), expected.current);
+    const expectedHash = typeof expected.current === "string" ? expected.current : expected.current[engine.Version];
+    assert.equal(sourceHash(engine.ApiV8Code), expectedHash);
     assert.equal(policy.UpgradePolicy, "Managed");
     assert.equal(policy.BaseHash, expected.base);
     assert.deepEqual(policy.CompatibleBaseHashes || [], expected.compatible);

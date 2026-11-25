@@ -3,6 +3,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
 import { readOfficialEmptyDatabaseSource } from '../ReleaseGate/official-v8-source.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -10,6 +11,51 @@ const repo = path.resolve(here, '../../..')
 // 脱敏接口由 SaaS 官方包单一拥有；远端拉取目录可能保留旧版本，不能成为平台发行回归的事实源。
 const engineSource = readOfficialEmptyDatabaseSource(repo)
 const execute = new Function('V8', 'System', engineSource)
+const sha256 = value => createHash('sha256').update(value).digest('hex')
+const marketplaceRuntimeVersion = 'v2.0.52'
+const marketplaceArchiveVersion = 'v9.1.22'
+const marketplaceEntry = Buffer.from('<!doctype html><title>应用商城</title>')
+const marketplaceEntryHash = sha256(marketplaceEntry)
+const marketplaceRuntimeHash = sha256(`index.html\t${marketplaceEntryHash}\t${marketplaceEntry.length}`)
+const marketplacePackage = JSON.stringify({
+  PackageInfo: { Version: marketplaceArchiveVersion },
+  ApplicationBundles: [{
+    Application: { AppKey: 'microi-platform-service', CurrentVersion: 110 },
+    VersionNo: marketplaceRuntimeVersion,
+    AssetStoragePolicy: { Build: 'DatabaseOnly' },
+    MicroService: {
+      Runtime: 'micro-app',
+      StorageMode: 'db',
+      MsUrl: 'db',
+      EntryPath: 'index.html',
+      BuildVersion: marketplaceRuntimeVersion,
+      DistHash: marketplaceRuntimeHash,
+      AssetManifestJson: JSON.stringify({
+        BuildVersion: marketplaceRuntimeVersion,
+        StorageMode: 'db',
+        SourceManifestHash: sha256('marketplace-fixture-source'),
+        RuntimeManifestHash: marketplaceRuntimeHash
+      })
+    },
+    BuildAssets: [{
+      Path: 'index.html',
+      FileByteBase64: marketplaceEntry.toString('base64'),
+      Sha256: marketplaceEntryHash,
+      Size: marketplaceEntry.length
+    }],
+    Routes: [{ RoutePath: '/marketplace', BuildVersion: marketplaceRuntimeVersion, EntryPath: 'index.html', IsEnable: 1 }]
+  }]
+})
+const marketplaceStore = {
+  Id: 'official-marketplace-fixture',
+  AppKey: 'app.microi.store',
+  ApplicationType: 'Platform',
+  AppVersion: marketplaceArchiveVersion,
+  PackageHdfsPath: '/fixtures/marketplace.json',
+  PackageStorageMode: 'HdfsPrivate',
+  PackageSha256: sha256(marketplacePackage),
+  PackageSize: Buffer.byteLength(marketplacePackage)
+}
 
 test('应用文件与版本清理先建立带主键的保留身份集合，避免 MySQL 5.7 OR 删除关联扫描', () => {
   const { result, queries } = run([{ Id: 'platform-id', AppKey: 'microi-platform-service', AppPakcet: '' }], {
@@ -75,6 +121,7 @@ function projectStoreRows(storeRows) {
 }
 
 function run(storeRows, options = {}) {
+  const stores = options.missingMarketplace ? storeRows : [...storeRows, marketplaceStore]
   const defaultTables = [
     { Id: 'platform-table', Name: 'sys_menu' },
     { Id: 'legacy-table', Name: 'ExtraLegacy' }
@@ -90,13 +137,18 @@ function run(storeRows, options = {}) {
   const result = execute({
     Method: {
       GetCurrentBackendVersion: () => options.backendVersion || "8.7.12",
+      GetPrivateFileText({ FilePathName, Limit }) {
+        assert.equal(FilePathName, marketplaceStore.PackageHdfsPath)
+        assert.equal(Limit, true)
+        return { Code: 1, Data: marketplacePackage }
+      },
       NewGuid() {
         if (options.guidFailure) throw new Error('random identity unavailable')
         return generatedIds[guidIndex++]
       }
     },
     EncryptHelper: {
-      Sha256Hex: value => createHash("sha256").update(value).digest("hex"),
+      Sha256Hex: sha256,
       DESEncode(value) {
         if (options.encryptionFailure) throw new Error('credential encryption unavailable')
         return options.plaintextCipher ? value : `encrypted:${value}`
@@ -105,6 +157,17 @@ function run(storeRows, options = {}) {
     Db: {
       FromSql(sql) {
         queries.push(sql)
+        if (sql === 'SELECT TO_BASE64(COMPRESS(@p0))') {
+          return {
+            AddInParameter(parameter, value) {
+              assert.equal(parameter, '@p0')
+              const bytes = Buffer.from(value)
+              const size = Buffer.alloc(4)
+              size.writeUInt32LE(bytes.length)
+              return { ToScalar: () => Buffer.concat([size, deflateSync(bytes)]).toString('base64') }
+            }
+          }
+        }
         if (/EMPTY_DATABASE_DEPARTMENT_PARENT_NAME_V1/.test(sql)) {
           if (options.departmentColumnFailure) throw new Error('department columns unavailable')
           return { ToArray: () => options.departmentParentNameMissing ? [] : [{ FieldName: 'ParentName' }] }
@@ -138,7 +201,7 @@ function run(storeRows, options = {}) {
           return { ToArray: () => options.installedRows || [] }
         }
         if (/SELECT ApiEngineKey, IsEnable, IsDeleted FROM sys_apiengine/.test(sql)) {
-          return {ToArray:()=>options.sourceEngineRows || storeRows.flatMap(r=>{
+          return {ToArray:()=>options.sourceEngineRows || stores.flatMap(r=>{
             try{return (JSON.parse(r.AppPakcet||'{}').SysApiEngines||[]).map(e=>({...e,IsEnable:e.IsEnable??1,IsDeleted:0}))}catch{return []}
           })}
         }
@@ -200,12 +263,12 @@ function run(storeRows, options = {}) {
           ])]
           return { ToArray: () => physicalTables.map((TableName) => ({ TableName })) }
         }
-        return { ToArray: () => projectStoreRows(storeRows) }
+        return { ToArray: () => projectStoreRows(stores) }
       }
     },
     FormEngine: {
       GetFormData(key,query) {
-        const row=storeRows.find(r=>r.Id===query.Id);
+        const row=stores.find(r=>r.Id===query.Id);
         const model=JSON.parse(row?.AppPakcet||'{}');
         model.PackageInfo ||= {Version:row?.AppVersion||'v1.0.0'};
         return {Code:1,Data:{AppPakcet:JSON.stringify(model)}};
@@ -224,6 +287,17 @@ function run(storeRows, options = {}) {
   }, {Text:{Encoding:{UTF8:{GetByteCount:value=>Buffer.byteLength(value)}}}})
   return { result, queries }
 }
+
+test('empty template requires the verified offline marketplace package', () => {
+  const ready = run([]).result
+  assert.equal(ready.Code, 1, ready.Msg)
+  assert.match(ready.Data.Sql, /StorageMode='db',MsUrl='db',EntryPath='index\.html',BuildVersion='v2\.0\.52'/)
+
+  const missing = run([], { missingMarketplace: true }).result
+  assert.equal(missing.Code, 0)
+  assert.match(missing.Msg, /未找到可验证的官方商城内联运行时/)
+  assert.equal(missing.Data?.Sql, undefined)
+})
 
 test('department template does not write ParentName when the real legacy schema omits it', () => {
   const { result } = run([], { departmentParentNameMissing: true })
@@ -304,7 +378,7 @@ test('non-platform package tables and StoreId menu tables enter the cleanup SQL'
   assert.match(result.Data.Sql, /\('ExtraLegacy'\)/)
   assert.doesNotMatch(result.Data.Sql, /temp_app_owned_tables \(Name\) VALUES[^;]*\('sys_menu'\)/)
   assert.match(result.Data.Sql, /LIKE 'app\.microi\.%'/)
-  assert.equal(result.Data.StoreCount, 2)
+  assert.equal(result.Data.StoreCount, 3)
   assert.equal(result.Data.ApplicationOwnedTableCount, 2)
   assert.deepEqual(result.Data.ApplicationOwnedTables, ['BusinessLegacy', 'ExtraLegacy'])
 })

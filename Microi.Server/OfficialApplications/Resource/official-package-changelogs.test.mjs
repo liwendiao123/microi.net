@@ -75,13 +75,13 @@ test('the three completed mother releases advance their logs once, preserve all 
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 
-test('form event and request-hash metadata declares the real required API and PC framework versions', () => {
+test('the form engine release declares the required API and PC versions for physical table import', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-form-min-version-'));
   try {
     fs.writeFileSync(path.join(root, 'app.microi.form-engine.json'), JSON.stringify({ PackageInfo: { Version: 'v7.7.8' }, DataSets: [] }));
     configureOfficialPackageChangeLogs(root, { fileNames: ['app.microi.form-engine.json'] });
     const info = JSON.parse(fs.readFileSync(path.join(root, 'app.microi.form-engine.json'), 'utf8')).PackageInfo;
-    assert.equal(info.ServerMinVersion, '8.9.3'); assert.equal(info.ClientMinVersion, '8.9.3');
+    assert.equal(info.ServerMinVersion, 'v9.2.6'); assert.equal(info.ClientMinVersion, 'v9.2.5');
     assert.equal(info.ChangeLog.Version, info.Version);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
