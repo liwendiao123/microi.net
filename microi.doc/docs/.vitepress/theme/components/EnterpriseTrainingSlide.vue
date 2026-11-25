@@ -28,6 +28,38 @@ defineEmits<{ jump:[index:number]; preview:[image:{src:string;alt:string}] }>()
         <section class="mci-enterprise-gallery" :class="`has-${slide.gallery.length}`" aria-label="案例原图图库"><figure v-for="(asset,i) in slide.gallery" :key="asset.url"><div class="mci-case-image"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="$emit('preview',{src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async"><span aria-hidden="true">⤢</span></button><!-- 链接与预览按钮是同级元素，避免嵌套交互导致打开体验时同时放大图片。 --><a v-if="asset.experienceUrl" class="mci-case-experience" :href="asset.experienceUrl" target="_blank" rel="noopener noreferrer" @click.stop @pointerdown.stop>{{ asset.experienceLabel || '在线体验' }} ↗</a></div><figcaption><b>{{ String(i+1).padStart(2,'0') }}</b>{{ asset.alt }}</figcaption></figure></section>
       </div>
     </template>
+    <template v-else-if="slide.layout === 'topics'">
+      <div class="mci-case-topics">
+        <section v-for="topic in slide.topics" :key="topic.title" class="mci-case-topic">
+          <h3>{{ topic.title }}</h3>
+          <p>{{ topic.summary }}</p>
+          <p v-if="topic.metric" class="mci-case-topic-metric"><strong>{{ topic.metric }}</strong> {{ topic.metricLabel }}</p>
+          <dl>
+            <div v-for="point in topic.cards" :key="point.title"><dt>{{ point.title }}</dt><dd>{{ point.text }}</dd></div>
+          </dl>
+          <p v-if="topic.takeaway">{{ topic.takeaway }}</p>
+          <div class="mci-topic-gallery" :class="{ 'has-portrait-row': topic.gallery.length === 6 }">
+            <figure v-for="asset in topic.gallery" :key="asset.url">
+              <button type="button" :aria-label="`全屏查看${asset.alt}`" @click="$emit('preview',{src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async"></button>
+              <figcaption><a v-if="asset.experienceUrl" :href="asset.experienceUrl" target="_blank" rel="noopener noreferrer">{{ asset.experienceLabel || '在线体验' }} ↗</a><template v-else>{{ asset.alt }}</template></figcaption>
+            </figure>
+          </div>
+          <nav v-if="topic.sources?.length" class="mci-case-topic-links"><a v-for="source in topic.sources" :key="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">{{ source.label }} ↗</a></nav>
+        </section>
+      </div>
+    </template>
+    <template v-else-if="slide.layout === 'mobile'">
+      <div class="mci-mobile-case-points mci-enterprise-case-points">
+        <article v-for="card in slide.cards" :key="card.title"><div><h3>{{ card.title }}</h3><p>{{ card.text }}</p></div></article>
+      </div>
+      <div class="mci-topic-gallery mci-mobile-case-gallery" aria-label="移动端原图">
+        <figure v-for="asset in slide.gallery" :key="asset.url">
+          <button type="button" :aria-label="`全屏查看${asset.alt}`" @click="$emit('preview',{src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async"></button>
+          <figcaption>{{ asset.alt }}</figcaption>
+        </figure>
+      </div>
+      <nav class="mci-case-topic-links"><a v-for="source in slide.sources" :key="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">{{ source.label }} ↗</a></nav>
+    </template>
     <template v-else-if="slide.layout === 'universe'">
       <div class="mci-industry-universe"><div class="mci-industry-universe-core"><i></i><i></i><i></i><span>MICROI ECOSYSTEM</span><strong>{{ slide.metric }}</strong><p>{{ slide.metricLabel }}</p><small>一个底座 · 无数可能</small></div><div class="mci-industry-cloud"><span v-for="(sector,i) in slide.sectors" :key="sector" :style="{'--sector-order':i}"><i>✦</i>{{ sector }}</span></div></div>
       <section class="mci-more-case-gallery" aria-label="更多行业案例截图"><figure v-for="asset in slide.gallery" :key="asset.url"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="$emit('preview',{src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async"><span>⤢</span></button><figcaption>{{ asset.alt }}</figcaption></figure></section>

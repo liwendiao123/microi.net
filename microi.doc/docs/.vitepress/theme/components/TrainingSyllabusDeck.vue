@@ -724,6 +724,11 @@ function transcriptPoints(slide: SlideMeta): string[] {
   if (slide.kind === 'cases') return caseIndustries.map(item => `${item.title}：${item.scenes}`)
   if (slide.enterprise) return [
     ...slide.enterprise.cards.map(item => `${item.title}：${item.text}`),
+    ...slide.enterprise.topics.flatMap(topic => [
+      `${topic.title}：${topic.summary}`,
+      ...topic.cards.map(item => `${item.title}：${item.text}`),
+      topic.takeaway,
+    ]),
     ...slide.enterprise.sectors, slide.enterprise.takeaway,
   ].filter(Boolean)
   return []
@@ -839,11 +844,8 @@ function scrollActiveThumbnail(moveFocus = false) {
 function nextSlide() { goTo(activeIndex.value + 1, 'next') }
 function previousSlide() { goTo(activeIndex.value - 1, 'prev') }
 
-const revisedSlideIds = new Set(['template-engine', 'microservice-engine', 'ai-short-drama', 'enterprise-case-overview', 'enterprise-mes', 'enterprise-short-drama', 'enterprise-more'])
 function thumbnailPath(index: number) {
-  if (revisedSlideIds.has(slideMeta.value[index]?.id)) return ''
-  const originalIndex = Number(trainingHash(deckVersion.value, index).slice(-2)) - 1
-  return trainingPreviewPath(deckVersion.value, originalIndex, isDark.value)
+  return trainingPreviewPath(deckVersion.value, index, isDark.value)
 }
 
 function indexSlideContent() {
@@ -1041,8 +1043,8 @@ onBeforeUnmount(() => {
         <button type="button" :aria-label="railCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!railCollapsed" aria-controls="mci-training-navigation" :title="railCollapsed ? '展开搜索与导航' : '收起导航，扩大演示区域'" @click="railCollapsed = !railCollapsed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5 8h2m-2 4h2m-2 4h2"/></svg><span>导航</span></button>
         <button type="button" aria-label="查看操作帮助" aria-keyshortcuts="H" title="操作帮助（H / ?）" @click="openPanel('help')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.2 2.26c-.7.32-1 .76-1 1.49M12 17h.01"/></svg><span>帮助</span></button>
         <button type="button" aria-label="切换全屏" title="也可使用浏览器 F11 全屏" @click="toggleFullscreen"><svg v-if="!isFullscreen" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5"/></svg><span>{{ isFullscreen ? '退出' : '全屏' }}</span></button>
-        <a ref="pdfDownloadRef" class="is-primary is-dark-pdf" :href="pdfDownloadPaths.dark" download aria-label="下载预生成暗色 PDF" target="_blank" rel="noopener noreferrer" aria-keyshortcuts="P" title="下载归档版暗色 PDF（P）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>暗色 PDF</span></a>
-        <a class="is-light-pdf" :href="pdfDownloadPaths.light" download aria-label="下载预生成浅色 PDF" target="_blank" rel="noopener noreferrer" title="下载归档版浅色 PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>浅色 PDF</span></a>
+        <a ref="pdfDownloadRef" class="is-primary is-dark-pdf" :href="pdfDownloadPaths.dark" download aria-label="下载预生成暗色 PDF" target="_blank" rel="noopener noreferrer" aria-keyshortcuts="P" title="下载暗色 PDF（P）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>暗色 PDF</span></a>
+        <a class="is-light-pdf" :href="pdfDownloadPaths.light" download aria-label="下载预生成浅色 PDF" target="_blank" rel="noopener noreferrer" title="下载浅色 PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 15h4M12 11v7m0 0-2-2m2 2 2-2"/></svg><span>浅色 PDF</span></a>
       </div>
     </header>
 

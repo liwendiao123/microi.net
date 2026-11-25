@@ -205,7 +205,8 @@ test('current Chinese brand surfaces use one canonical positioning and keep the 
       assert.match(content, /48页技术架构版与10页企业版/)
       assert.match(content, /企业版以成功案例为路线/u)
       assert.match(content, /大型MES\/ERP\/OA：[^<]*11张原始截图/u)
-      assert.match(content, /AI短剧：[^<]*4张制作及运营原图/u)
+      assert.match(content, /游戏\/AI短剧\/智能体：[^<]*合计14张原图/u)
+      assert.match(content, /移动端：[^<]*Flutter[^<]*共8张原图/u)
       assert.match(content, /<TrainingSyllabusDeck\s*\/>/u)
       assert.doesNotMatch(content, /企业应用版|12\s*页企业|AI\s*界面概念图/u)
     }

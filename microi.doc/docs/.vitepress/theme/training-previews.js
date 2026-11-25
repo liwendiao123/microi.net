@@ -1,5 +1,35 @@
-// 技术47页/企业10页、两套主题共114张预览；仅保存经官方MCP上传并独立验签的CDN清单。
-export const trainingPreviewAssets = Object.freeze([
+const preview = (edition, theme, index, filename, bytes, sha256) => ({
+  edition, theme, index, bytes, sha256, mimeType: 'image/webp',
+  legacyPath: `/images/${edition === 'enterprise' ? 'training-deck-enterprise' : 'training-deck'}/${theme === 'dark' ? 'thumbs' : 'thumbs-light'}/slide-${String(index).padStart(2, '0')}.webp`,
+  url: `https://file.microi.net/itdos/official-docs/images/${sha256}/202611/${filename}`,
+})
+
+// 按演示顺序合并新旧缩略图。旧资源继续服务内容和页码均未变化的页面。
+const updatedPreviews = [
+  preview('enterprise', 'dark', 4, 'training-20261125-enterprise-dark-slide-04-01M8908KDMWSM6QW8K7CWQ7VXQ.webp', 5544, '65e0f5691c490be32b56a93c8b0cbd7d0489a8bf860c7f2ced10ceb1f9256306'),
+  preview('enterprise', 'dark', 5, 'training-20261125-enterprise-dark-slide-05-01M8908YJ4073T5BF8BV5KWMVM.webp', 8680, '5b35f3a2e79dfea24739e0a0da47f8639243373ec6a12691fb16a104bdea2f9e'),
+  preview('enterprise', 'dark', 7, 'training-20261125-enterprise-dark-slide-07-01M8909A7PBQC2DTAZFZP9RNT9.webp', 10492, '1502aa0d168b2e3958334636224ff299ede8b04987a11132060b862c2fdff133'),
+  preview('enterprise', 'dark', 8, 'training-20261125-enterprise-dark-slide-08-01M8909MQN40FYE24DDBJGHHKW.webp', 10264, '64cf6f712325b1e4c91928471ce1c9583eb0fec7931af8755f4892d8f29ed697'),
+  preview('enterprise', 'dark', 9, 'training-20261125-enterprise-dark-slide-09-01M8909ZY68W0SD7E0E89TCX01.webp', 8220, 'd7ea2adfc29576f0914be7463ddafb612af5c8db6d44c033584b2311a58fbd80'),
+  preview('enterprise', 'light', 4, 'training-20261125-enterprise-light-slide-04-01M890AR7NRPNY3DJEH1W33EPE.webp', 5594, '6931f6087f16b9b9771502968a75ffb802616b22169e57906eadc7c8b87b8d09'),
+  preview('enterprise', 'light', 5, 'training-20261125-enterprise-light-slide-05-01M890B34SK9Y05NM9CEVP8X97.webp', 8358, '24c9010ce78d1de97111d12ff221458b71367483d26cbf890ed96bb59152ba03'),
+  preview('enterprise', 'light', 7, 'training-20261125-enterprise-light-slide-07-01M890BEW5TV3009PDVM1X1GTM.webp', 10796, 'fa3da9e716632a748bc604889e501ea5e929da7eea70c9dcfd208943071fdf70'),
+  preview('enterprise', 'light', 8, 'training-20261125-enterprise-light-slide-08-01M890BTAFAZ5AERQEMQE4JEQR.webp', 9992, '5a2b2aefe9a8e1026eedcbf376d92fff7efea91e2450b49a850a595e08e4ca88'),
+  preview('enterprise', 'light', 9, 'training-20261125-enterprise-light-slide-09-01M890C4Y1Y658G2RKY7GXXWCS.webp', 8110, '2a274fae6b22716c3c4654546fef34ad21238103233aa5f2a7d72a03388cf4b5'),
+  preview('technical', 'dark', 12, 'training-20261125-technical-dark-slide-12-01M88ZH3GMQC4N2JJ1KSZF4K7K.webp', 5460, 'e33e1849044cf21889b96ab917d042dfddcef3ff45cbdb1669cf2440a091f67f'),
+  preview('technical', 'dark', 17, 'training-20261125-technical-dark-slide-17-01M88ZHVZQ5DFMWHJX4ZGFMR6F.webp', 6950, '5300e720156bda79749c1631afe0783b24be7e77721d7570f0b7055bee608a11'),
+  preview('technical', 'dark', 45, 'training-20261125-technical-dark-slide-45-01M88ZJK3T1QPVH1D207ZV4QJ9.webp', 8012, '75d583201e80fc56f84d10d3f2424eef8004678e24d177bde7188dc915a98721'),
+  preview('technical', 'dark', 46, 'training-20261125-technical-dark-slide-46-01M88ZK8B9KACF19AYQGQBDH9D.webp', 5748, '80b4c62ca523d35d867e4c5d87cb3c2c86f1503cc9a421249e5c582bf0174521'),
+  preview('technical', 'dark', 47, 'training-20261125-technical-dark-slide-47-01M88ZKW118A79A7V98TFEPZYK.webp', 7014, 'd776668ad66ee8b6a4e3186d222e38c023b63b9b8cb84f6be7a18074e6ad9680'),
+  preview('technical', 'dark', 48, 'training-20261125-technical-dark-slide-48-01M88ZMHG5JTSJNHZW722GBT0Q.webp', 5160, '3a871afc93c00e0b591f133dce37d67d6f6b22c0e80e8787fa17fbf89b84d3ea'),
+  preview('technical', 'light', 12, 'training-20261125-technical-light-slide-12-01M88ZSEKPNNK3BCN5F6ZF56D0.webp', 5576, '64a08364646288c5151902241a2de329b4149dc4e16f24ae0cd9c47fe09cde67'),
+  preview('technical', 'light', 17, 'training-20261125-technical-light-slide-17-01M88ZSTAXV06EHFCAEWGVT6N9.webp', 7258, '3d4bf4712c45e7679654ed50574033e119eb513e2a87fbd85422cdb594370e1e'),
+  preview('technical', 'light', 45, 'training-20261125-technical-light-slide-45-01M88ZT6M09CXC8E006H7XHN9Q.webp', 8114, '28dbc33c2113ae154b4c2c4ca6b45c19ce26a47836604fbb8d99b1211a4e6699'),
+  preview('technical', 'light', 46, 'training-20261125-technical-light-slide-46-01M88ZTGZ0HH80EZEBH6RZ19GJ.webp', 6342, '6623f962729363d07aec0eb32038d337e784216a1fb52106678bdf55bfc95c7d'),
+  preview('technical', 'light', 47, 'training-20261125-technical-light-slide-47-01M88ZTXP4CCGJQ3BJ9B5TXRD6.webp', 7036, '5cb8b788b05630964d642333053b1a90fe347e5488daff60307bb41c5728a706'),
+  preview('technical', 'light', 48, 'training-20261125-technical-light-slide-48-01M88ZVA03AN8TGKHVTF5VD2WQ.webp', 5306, '574d2287fb3bf368e6ca1f9f3b5c4777ed171fefe01ed2e67176e221863d4aad'),
+]
+const previousPreviews = [
   {
     "edition": "technical",
     "theme": "dark",
@@ -1140,7 +1170,13 @@ export const trainingPreviewAssets = Object.freeze([
     "sha256": "68e82d058e5efe0bfc462d695a4cd729598fbff03008c9d6abfedebe8614ac94",
     "mimeType": "image/webp"
   }
-].map(asset => Object.freeze(asset)))
+]
+
+const updatedPaths = new Set(updatedPreviews.map(asset => asset.legacyPath))
+export const trainingPreviewAssets = Object.freeze([
+  ...previousPreviews.filter(asset => !updatedPaths.has(asset.legacyPath)),
+  ...updatedPreviews,
+].map(Object.freeze))
 
 const previewBySlide = new Map(trainingPreviewAssets.map(asset => [`${asset.edition}:${asset.theme}:${asset.index}`, asset.url]))
 

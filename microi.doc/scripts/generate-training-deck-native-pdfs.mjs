@@ -168,7 +168,7 @@ async function inspectActiveSlide() {
     await image.decode()
     if (!image.complete || image.naturalWidth < 1 || image.naturalHeight < 1) throw new Error(`图片解码失败：${image.currentSrc || image.src}`)
     const rectangle = image.getBoundingClientRect()
-    if (image.closest('.mci-enterprise-gallery, .mci-more-case-gallery, .mci-engine-gallery')) {
+    if (image.closest('.mci-enterprise-gallery, .mci-more-case-gallery, .mci-engine-gallery, .mci-topic-gallery')) {
       // 图像矩形在画布内仍可能被 figure/button 裁掉；验证每个实际裁切祖先。
       for (let ancestor = image.parentElement; ancestor && ancestor !== active; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor)
@@ -179,7 +179,7 @@ async function inspectActiveSlide() {
     }
     return { src: image.currentSrc || image.src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
       left: rectangle.left, top: rectangle.top, width: rectangle.width, height: rectangle.height,
-      gallery: Boolean(image.closest('.mci-enterprise-gallery, .mci-more-case-gallery, .mci-engine-gallery')), objectFit: getComputedStyle(image).objectFit }
+      gallery: Boolean(image.closest('.mci-enterprise-gallery, .mci-more-case-gallery, .mci-engine-gallery, .mci-topic-gallery')), objectFit: getComputedStyle(image).objectFit }
   }))
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   const bounds = deck.getBoundingClientRect()

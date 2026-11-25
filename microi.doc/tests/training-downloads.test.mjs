@@ -55,7 +55,7 @@ test('九件清单逐件绑定原始字节，18 页旧别名与历史 PPTX 保�
     const file = fs.readFileSync(verifiedTrainingAssetPath(asset.url))
     assert.equal(file.length, asset.bytes)
     assert.equal(createHash('sha256').update(file).digest('hex'), asset.sha256)
-    assert.equal(path.basename(new URL(asset.url).pathname), path.basename(asset.legacyPath))
+    assert.equal(path.basename(new URL(asset.url).pathname).replace(/-[0-9A-HJKMNP-TV-Z]{26}(?=\.pdf$)/u, ''), path.basename(asset.legacyPath))
   }
   const legacy = fs.readFileSync(verifiedTrainingAssetPath('/downloads/microi-ai-development-framework-training-syllabus.pdf'))
   assert.equal(legacy.subarray(0, 5).toString('ascii'), '%PDF-')
@@ -63,12 +63,12 @@ test('九件清单逐件绑定原始字节，18 页旧别名与历史 PPTX 保�
   assert.match(legacy.toString('latin1'), /\/Count\s+18\b/u)
 })
 
-test('当前四份 PDF 页数与47页技术版/10页企业版一致并包含原生字体映射', () => {
+test('当前四份 PDF 页数与48页技术版/10页企业版一致并包含原生字体映射', () => {
   for (const edition of ['technical', 'enterprise']) for (const theme of ['dark', 'light']) {
     const bytes = fs.readFileSync(verifiedTrainingAssetPath(trainingPdfPaths[edition][theme]))
     const content = bytes.toString('latin1')
     assert.equal(bytes.subarray(0, 5).toString('ascii'), '%PDF-')
-    assert.equal([...content.matchAll(/\/Type\s*\/Page(?=[\s/])/gu)].length, edition === 'technical' ? 47 : 10)
+    assert.equal([...content.matchAll(/\/Type\s*\/Page(?=[\s/])/gu)].length, edition === 'technical' ? 48 : 10)
     assert.match(content, /\/ToUnicode\b/u, '当前 PDF 必须保留可选择中文的字体映射，不能只是整页截图')
     assert.match(content, /\/Outlines\b/u, '完整课件应保留逐页 PDF 书签')
   }

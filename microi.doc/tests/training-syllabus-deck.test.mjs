@@ -267,7 +267,7 @@ test('presentation supports mouse, keyboard, fullscreen, thumbnail navigation, a
     'mci-training-deck__rail',
     'mci-training-deck__thumbnail',
     "const { isDark } = useData()",
-    'trainingPreviewPath(deckVersion.value, originalIndex, isDark.value)',
+    'trainingPreviewPath(deckVersion.value, index, isDark.value)',
     ':src="thumbnailPath(index)"',
     'pdfDownloadPaths',
     'downloadPdf()',
@@ -294,18 +294,18 @@ test('pre-generated dark and light PDFs are published as stable high-quality dow
     const pdf = fs.readFileSync(staticPdfPath)
     assert.ok(stat.size > 250_000, 'each PDF should contain the complete high-quality vector deck')
     assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-')
-    assert.match(pdf.toString('latin1'), /\/Count\s+47\b/u, 'each static PDF should contain all 47 slides')
+    assert.match(pdf.toString('latin1'), /\/Count\s+48\b/u, 'each static PDF should contain all 48 slides')
   }
 })
 
 test('the preview rail publishes a complete thumbnail set for each theme', () => {
-  assert.equal(trainingPreviewAssets.length, 114, '47 technical + 10 enterprise pages each have two newly rendered themes')
+  assert.equal(trainingPreviewAssets.length, 116, '48 technical + 10 enterprise pages each have two themes')
   for (const theme of ['dark', 'light']) {
     const thumbnails = trainingPreviewAssets.filter(asset => asset.edition === 'technical' && asset.theme === theme).sort((left, right) => left.index - right.index)
     const files = thumbnails.map(asset => path.posix.basename(asset.legacyPath))
-    assert.equal(files.length, 47, `${theme} theme should contain all 47 thumbnails`)
+    assert.equal(files.length, 48, `${theme} theme should contain all 48 thumbnails`)
     assert.equal(files[0], 'slide-01.webp')
-    assert.equal(files.at(-1), 'slide-47.webp')
+    assert.equal(files.at(-1), 'slide-48.webp')
     for (const asset of thumbnails) {
       assert.equal(trainingPreviewPath('technical', asset.index - 1, theme === 'dark'), asset.url)
       const file = fs.readFileSync(verifiedDocAssetPath(asset.url, trainingPreviewAssets))

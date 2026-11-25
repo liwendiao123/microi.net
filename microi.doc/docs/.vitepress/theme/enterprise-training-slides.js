@@ -1,5 +1,48 @@
 import { trainingCaseAssets } from './training-case-assets.js'
 import { salesOrders, shortDramaOriginals } from './training-case-originals.js'
+import { agentOriginals, mobileOriginals } from './training-case-mobile-agent.js'
+
+const gameCase = {
+  title: '让游戏创意，快速进入可交付产品',
+  summary: '吾码系统架构非常适合游戏服务器端的玩家数据管理与实时通信。',
+  metric: '几天',
+  metricLabel: '范围明确的类CS / 棋牌游戏交付周期',
+  cards: [
+    {title:'玩家数据管理',text:'以成熟系统架构管理玩家账号、业务数据与运营后台。'},
+    {title:'实时通信技术',text:'连接游戏客户端与服务端，支撑实时消息和互动业务。'},
+    {title:'快速商业交付',text:'复用系统架构与现成能力，范围明确的类CS、棋牌游戏可在几天内开发为可商用交付产品。'},
+  ],
+  takeaway: '把时间留给玩法与体验；实际周期随玩法、素材、联机规模和验收范围变化。',
+  gallery: trainingCaseAssets.filter(asset => asset.group === 'games'),
+}
+
+const dramaCase = {
+  title: 'AI短剧，从分镜制作到作品交付',
+  summary: '创作门户、导演画布、媒体执行与算力运营协同工作。',
+  cards: [
+    {title:'创作与分镜',text:'从剧本和角色参考建立镜头草案，在画布核对并确认制作。'},
+    {title:'镜头与成片',text:'按镜头生成图像、视频和声音，挑选片段，处理口型、字幕与多音轨，导出作品。'},
+    {title:'发布与运营',text:'在作品页回看成片和历史工作流，在后台查看统一任务队列及算力状态。'},
+  ],
+  sources: [{label:'了解吾码 AI短剧',href:'/doc/system-engine/ai-short-drama.html'}],
+  gallery: shortDramaOriginals,
+}
+
+const agentCase = {
+  title: '吾码智能体',
+  summary: 'Microi Agent 服务研发交付，AI 助手面向业务人员问数与分析。',
+  cards: [
+    {title:'Microi Agent',text:'在桌面工作台连接工作区、模型、Skills 与 MCP，协助分析需求、修改源码、配置吾码资源并回读验收。'},
+    {title:'本体工程',text:'把业务对象、关系、指标口径与已授权数据源关联起来。通过关系图和数据血缘查看接口、字段及来源证据。'},
+    {title:'AI 数据分析',text:'用自然语言查询客户、订单及跟进等业务，按已发布口径和租户、角色与数据权限取数，给出结论并支持追问。'},
+  ],
+  sources: [
+    {label:'Microi Agent',href:'/doc/v8-engine/microi-agent.html'},
+    {label:'本体工程',href:'/doc/system-engine/business-model.html'},
+    {label:'AI 数据分析',href:'/doc/system-engine/ai-data-analysis.html'},
+  ],
+  gallery: agentOriginals,
+}
 
 // 企业版按真实交付案例组织；前三页和致辞复用技术版组件，避免两份优势文案漂移。
 const definitions = [
@@ -10,8 +53,8 @@ const definitions = [
     cards:[
       {title:'大型MES/ERP/OA',text:'15+ MES交付 · 国企集团OA · 100余家服装工厂',label:'01 / MANUFACTURING & OPERATIONS',target:4,glyph:'MES',accent:'cyan'},
       {title:'数字孪生/IoT物联网',text:'AI建模 · 三维场景 · 实时设备通信',label:'02 / DIGITAL TWIN',target:5,glyph:'3D',accent:'blue'},
-      {title:'游戏',text:'玩家数据管理 · 实时通信 · 商用交付',label:'03 / INTERACTIVE',target:6,glyph:'PLAY',accent:'purple'},
-      {title:'AI短剧',text:'导演画布 · 多媒体生成 · 算力运营',label:'04 / SHORT DRAMA',target:7,glyph:'AI',accent:'green'},
+      {title:'游戏/AI短剧/智能体',text:'游戏服务 · 多媒体制作 · 研发与经营智能体',label:'03 / INTERACTIVE & AI',target:6,glyph:'AI',accent:'purple'},
+      {title:'移动端',text:'响应式 PC · UniApp · Flutter',label:'04 / MOBILE',target:7,glyph:'APP',accent:'green'},
       {title:'更多成功案例',text:'500余套软件 · 跨行业持续应用',label:'05 / BEYOND',target:8,glyph:'500+',accent:'amber'},
     ], takeaway:'点击行业，直接进入对应案例；也可使用底部上一页、下一页逐页介绍。' },
   { id:'enterprise-mes', nav:'大型MES/ERP/OA', layout:'case', compact:true, groups:['mes','oaerp'], title:'大型MES/ERP/OA', summary:'从上千人工厂的生产执行，到国企、集团办公和服装、电器及轻量级ERP，覆盖计划、执行、追溯与经营协同。', eyebrow:'05 / MANUFACTURING & OPERATIONS',
@@ -33,18 +76,15 @@ const definitions = [
       {title:'实时设备通信',text:'后端由系统架构30+引擎驱动；IoT支持Socket、MQTT、TCP透传等多种实时通信方式。'},
       {title:'现场设备与网关',text:'采用主流Zigbee、RS-485等通信方式，支持Modbus等协议，连接物理现场。'},
     ],takeaway:'场景、设备、数据与业务流程，进入同一条实时链路。' },
-  { id:'enterprise-games', nav:'游戏', layout:'case', group:'games', title:'让游戏创意，快速进入可交付产品', summary:'吾码系统架构非常适合游戏服务器端的玩家数据管理与实时通信。', eyebrow:'07 / GAME BACKEND & REALTIME', metric:'几天',metricLabel:'范围明确的类CS / 棋牌游戏交付周期',
+  { id:'enterprise-games', nav:'游戏/AI短剧/智能体', layout:'topics', title:'游戏/AI短剧/智能体',
+    summary:'从实时游戏服务、短剧生产到软件研发和经营分析，展示三类交付实景。', eyebrow:'07 / INTERACTIVE & AI',
+    topics:[gameCase, dramaCase, agentCase] },
+  { id:'enterprise-mobile', nav:'移动端', layout:'mobile', title:'移动端', summary:'业务系统可通过响应式 PC 页面、UniApp 或 Flutter 交付到手机。', eyebrow:'08 / MOBILE',
     cards:[
-      {title:'玩家数据管理',text:'以成熟系统架构管理玩家账号、业务数据与运营后台。'},
-      {title:'实时通信技术',text:'连接游戏客户端与服务端，支撑实时消息和互动业务。'},
-      {title:'快速商业交付',text:'复用系统架构与现成能力，范围明确的类CS、棋牌游戏可在几天内开发为可商用交付产品。'},
-    ],takeaway:'把时间留给玩法与体验；实际周期随玩法、素材、联机规模和验收范围变化。' },
-  { id:'enterprise-short-drama', nav:'AI短剧', layout:'case', originals:shortDramaOriginals, title:'AI短剧，从分镜制作到作品交付', summary:'创作门户、导演画布、媒体执行与算力运营协同工作。', eyebrow:'08 / AI SHORT DRAMA',
-    cards:[
-      {title:'创作与分镜',text:'从剧本和角色参考建立镜头草案，在画布核对并确认制作。'},
-      {title:'镜头与成片',text:'按镜头生成图像、视频和声音，挑选片段，处理口型、字幕与多音轨，导出作品。'},
-      {title:'发布与运营',text:'在作品页回看成片和历史工作流，在后台查看统一任务队列及算力状态。'},
-    ],sources:[{label:'了解吾码 AI短剧',href:'/doc/system-engine/ai-short-drama.html'}] },
+      {title:'PC 页面兼容手机',text:'手机浏览器可直接进入同一个吾码 PC 系统。工作台、查询、卡片列表、表单与业务微应用随屏幕适配，复用账号和租户权限。'},
+      {title:'UniApp 多端交付',text:'同一套 UniApp 工程可按目标平台构建微信、支付宝、抖音小程序、H5，以及 Android / iOS App。现场业务可结合扫码、拍照和蓝牙打印。'},
+      {title:'Flutter App',text:'提供 Flutter 版本用于打包 Android / iOS，复用吾码业务服务。图中展示 Flutter 版吾码 CRM 在 iOS 模拟器中的工作台。'},
+    ], originals:mobileOriginals, sources:[{label:'查看全端客户端文档',href:'/doc/system-engine/multi-end-client.html'}] },
   { id:'enterprise-more', nav:'更多成功案例', layout:'universe', group:'more', title:'跨越行业边界，连接更多可能', summary:'吾码在其它领域共计交付500余套软件，持续把业务想法变成真实系统。', eyebrow:'09 / ONE PLATFORM · MANY WORLDS', metric:'500+',metricLabel:'其它领域软件交付',
     originals:[salesOrders],
     sectors:['CRM客户关系','CMS内容管理','B2C商城','酒店管理','财税服务','考试系统','售后系统','企业服务平台','商会管理','互联网平台','园区与公共服务','物流与供应链','教育教务','农业牧场','资产管理'],
@@ -57,7 +97,8 @@ export const enterpriseSlides = definitions.map((slide,index)=>({
   commonKind:slide.commonKind||'',layout:slide.layout||'common',eyebrow:slide.eyebrow||'',
   lead:'',cards:slide.cards||[],steps:[],metrics:slide.metrics||[],image:null,sources:slide.sources||[],takeaway:slide.takeaway||'',sectors:slide.sectors||[],
   metric:slide.metric||'',metricLabel:slide.metricLabel||'',
-  gallery:[...trainingCaseAssets.filter(asset=>slide.groups?.includes(asset.group) || asset.group===slide.group), ...(slide.originals||[])],
+  topics:slide.topics||[],
+  gallery:[...trainingCaseAssets.filter(asset=>slide.groups?.includes(asset.group) || asset.group===slide.group), ...(slide.originals||[]), ...(slide.topics||[]).flatMap(topic=>topic.gallery)],
 }))
 export const enterpriseSlideCount=10
 export const enterpriseSections=[
