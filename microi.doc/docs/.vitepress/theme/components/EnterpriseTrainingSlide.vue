@@ -38,8 +38,8 @@ defineEmits<{ jump:[index:number]; preview:[image:{src:string;alt:string}] }>()
             <div v-for="point in topic.cards" :key="point.title"><dt>{{ point.title }}</dt><dd>{{ point.text }}</dd></div>
           </dl>
           <p v-if="topic.takeaway">{{ topic.takeaway }}</p>
-          <div class="mci-topic-gallery" :class="{ 'has-portrait-row': topic.gallery.length === 6 }">
-            <figure v-for="asset in topic.gallery" :key="asset.url">
+          <div class="mci-topic-gallery" :class="{ 'has-portrait-row': topic.gallery.length > 4 }">
+            <figure v-for="asset in topic.gallery" :key="asset.url" :class="{ 'is-landscape': asset.width > asset.height }">
               <button type="button" :aria-label="`全屏查看${asset.alt}`" @click="$emit('preview',{src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async"></button>
               <figcaption><a v-if="asset.experienceUrl" :href="asset.experienceUrl" target="_blank" rel="noopener noreferrer">{{ asset.experienceLabel || '在线体验' }} ↗</a><template v-else>{{ asset.alt }}</template></figcaption>
             </figure>

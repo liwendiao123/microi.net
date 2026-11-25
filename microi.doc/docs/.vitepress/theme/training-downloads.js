@@ -2,9 +2,9 @@
 export const trainingDownloads = Object.freeze([
   {
     "legacyPath": "/downloads/microi-ai-development-framework-training-syllabus-dark.pdf",
-    "url": "https://file.microi.net/itdos/official-docs/downloads/4fb3776e2efd3090fb70a0eb0ee3637c473f8fa7da15b334f3259942588c321f/202611/microi-ai-development-framework-training-syllabus-dark-01M88ZG4K9WDW6EM02DQG85TG6.pdf",
-    "bytes": 22537552,
-    "sha256": "4fb3776e2efd3090fb70a0eb0ee3637c473f8fa7da15b334f3259942588c321f",
+    "url": "https://file.microi.net/itdos/official-docs/downloads/b09c6bd53c7b84f693e8e2d935858c1e49cbcf151c16edc0b7231b5c9188a5b2/202611/microi-ai-development-framework-training-syllabus-dark-01M8938JEQSH1DWFRYWAD8FGB8.pdf",
+    "bytes": 23114208,
+    "sha256": "b09c6bd53c7b84f693e8e2d935858c1e49cbcf151c16edc0b7231b5c9188a5b2",
     "mimeType": "application/pdf"
   },
   {
@@ -16,9 +16,9 @@ export const trainingDownloads = Object.freeze([
   },
   {
     "legacyPath": "/downloads/microi-ai-development-framework-training-syllabus-light.pdf",
-    "url": "https://file.microi.net/itdos/official-docs/downloads/c133adde4dd3e3a439c3e542423e09cb752b3f60568670fd827c77b5ede3af76/202611/microi-ai-development-framework-training-syllabus-light-01M88ZRVHKD16S92V7GW9VRE97.pdf",
-    "bytes": 23443611,
-    "sha256": "c133adde4dd3e3a439c3e542423e09cb752b3f60568670fd827c77b5ede3af76",
+    "url": "https://file.microi.net/itdos/official-docs/downloads/efb416d99f68a5e5df69d4b38937a7e06c988fe1c1f37061c8eae27aaa4a4b4f/202611/microi-ai-development-framework-training-syllabus-light-01M8938K0FKWE3D19D9Q2VWX6G.pdf",
+    "bytes": 24047848,
+    "sha256": "efb416d99f68a5e5df69d4b38937a7e06c988fe1c1f37061c8eae27aaa4a4b4f",
     "mimeType": "application/pdf"
   },
   {
@@ -37,9 +37,9 @@ export const trainingDownloads = Object.freeze([
   },
   {
     "legacyPath": "/downloads/microi-enterprise-application-training-syllabus-dark.pdf",
-    "url": "https://file.microi.net/itdos/official-docs/downloads/2a6a5d256753ca563373ddf36f8385317e6e9d93003dee4e832edba707a0bb18/202611/microi-enterprise-application-training-syllabus-dark-01M89085NA9KFQ0M1RGXTYVAVR.pdf",
-    "bytes": 6144699,
-    "sha256": "2a6a5d256753ca563373ddf36f8385317e6e9d93003dee4e832edba707a0bb18",
+    "url": "https://file.microi.net/itdos/official-docs/downloads/eaf16c5b62b66b88c2cd6c6d03b912c240429ff75d6a3a8473a3adfece9f15ee/202611/microi-enterprise-application-training-syllabus-dark-01M89389RR8AT0GC0EYXN2YY7Y.pdf",
+    "bytes": 6161192,
+    "sha256": "eaf16c5b62b66b88c2cd6c6d03b912c240429ff75d6a3a8473a3adfece9f15ee",
     "mimeType": "application/pdf"
   },
   {
@@ -51,9 +51,9 @@ export const trainingDownloads = Object.freeze([
   },
   {
     "legacyPath": "/downloads/microi-enterprise-application-training-syllabus-light.pdf",
-    "url": "https://file.microi.net/itdos/official-docs/downloads/3a1f4dfac7046a5fa14474a3ff44b0142ede6c5a9b4269c555fe690dbbca2e11/202611/microi-enterprise-application-training-syllabus-light-01M890ABTVHBD4AKK6DH3DVVZ5.pdf",
-    "bytes": 6393801,
-    "sha256": "3a1f4dfac7046a5fa14474a3ff44b0142ede6c5a9b4269c555fe690dbbca2e11",
+    "url": "https://file.microi.net/itdos/official-docs/downloads/049b93a75f577f3bc62d756ad8fbd443bb30dbc806599ea3703ace58d12af582/202611/microi-enterprise-application-training-syllabus-light-01M8938RYZZ9MF08GQGY55RN6S.pdf",
+    "bytes": 6411474,
+    "sha256": "049b93a75f577f3bc62d756ad8fbd443bb30dbc806599ea3703ace58d12af582",
     "mimeType": "application/pdf"
   },
   {

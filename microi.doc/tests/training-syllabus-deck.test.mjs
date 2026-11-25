@@ -43,9 +43,9 @@ test('presentation covers the complete technical learning path', () => {
   const supplementalBlock = /const atlasSupplementalEntries: AtlasEntry\[\] = \[([\s\S]*?)\r?\n\]/u.exec(component)?.[1] || ''
   const supplementalCount = [...supplementalBlock.matchAll(/^\s+\{ id: '[^']+'/gmu)].length
 
-  assert.equal(engineCount, 39)
+  assert.equal(engineCount, 40)
   assert.equal(supplementalCount, 6)
-  assert.match(component, /const expectedSlideCount = 48/)
+  assert.match(component, /const expectedSlideCount = 49/)
   for (const phrase of [
     '开源 AI 开发框架',
     '引擎复用',
@@ -234,7 +234,7 @@ test('page 03 covers every official system-engine topic and every technical engi
   }
   const technical = read('docs/.vitepress/theme/components/TrainingSyllabusDeck.vue').match(/const engineSlides[^=]*=\s*\[([\s\S]*?)\n\]/u)[1]
   const references = [...technical.matchAll(/href: '\/doc\/([^']+)\.html(?:#[^']*)?'/gu)]
-  assert.equal(references.length, 39)
+  assert.equal(references.length, 40)
   for (const [, topic] of references) assert.ok(topics[topic], `unreviewed technical topic: ${topic}`)
   const labels = [...commonContent.trainingEngineGroups.flatMap(group => group.engines), ...commonContent.trainingAdditionalEngines].join('\n')
   for (const [topic, terms] of Object.entries(topics)) {
@@ -294,18 +294,18 @@ test('pre-generated dark and light PDFs are published as stable high-quality dow
     const pdf = fs.readFileSync(staticPdfPath)
     assert.ok(stat.size > 250_000, 'each PDF should contain the complete high-quality vector deck')
     assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-')
-    assert.match(pdf.toString('latin1'), /\/Count\s+48\b/u, 'each static PDF should contain all 48 slides')
+    assert.match(pdf.toString('latin1'), /\/Count\s+49\b/u, 'each static PDF should contain all 49 slides')
   }
 })
 
 test('the preview rail publishes a complete thumbnail set for each theme', () => {
-  assert.equal(trainingPreviewAssets.length, 116, '48 technical + 10 enterprise pages each have two themes')
+  assert.equal(trainingPreviewAssets.length, 118, '49 technical + 10 enterprise pages each have two themes')
   for (const theme of ['dark', 'light']) {
     const thumbnails = trainingPreviewAssets.filter(asset => asset.edition === 'technical' && asset.theme === theme).sort((left, right) => left.index - right.index)
     const files = thumbnails.map(asset => path.posix.basename(asset.legacyPath))
-    assert.equal(files.length, 48, `${theme} theme should contain all 48 thumbnails`)
+    assert.equal(files.length, 49, `${theme} theme should contain all 49 thumbnails`)
     assert.equal(files[0], 'slide-01.webp')
-    assert.equal(files.at(-1), 'slide-48.webp')
+    assert.equal(files.at(-1), 'slide-49.webp')
     for (const asset of thumbnails) {
       assert.equal(trainingPreviewPath('technical', asset.index - 1, theme === 'dark'), asset.url)
       const file = fs.readFileSync(verifiedDocAssetPath(asset.url, trainingPreviewAssets))

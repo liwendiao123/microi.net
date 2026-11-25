@@ -10,7 +10,6 @@ import { trainingPreviewPath } from '../training-previews.js'
 import '../styles/training-presentation-controls.scss'
 import { trainingEngineAssets } from '../training-engine-assets.js'
 import '../styles/training-engine-gallery.scss'
-import * as trainingText from '../common-training-content.js'
 
 type DeckPanel = '' | 'help'
 type SlideKind = 'cover' | 'decision' | 'why' | 'start' | 'atlas' | 'mcp' | 'engine' | 'multi-end' | 'cases' | 'closing' | 'enterprise'
@@ -582,6 +581,19 @@ const engineSlides: EngineSlide[] = [
     demo: ['发起导演对话', '确认分镜草案', '检查片段与音轨', '预览作品并查看队列'],
     href: '/doc/system-engine/ai-short-drama.html', linkLabel: '打开 AI短剧文档',
   },
+  {
+    id: 'business-ontology', domain: 'intelligence', nav: '本体工程', title: '把业务对象、指标和数据来源连起来',
+    summary: '定义并发布业务口径，让 AI 按权限查数，并能回查来源。', code: 'ONTOLOGY', glyph: '◇', accent: '#48e7a6',
+    promise: '以工单、客户、订单等业务对象为入口，关联现有表、字段和接口。',
+    orbit: ['业务对象', '关系与指标', '数据血缘', '授权问数'],
+    highlights: [
+      { title: '业务关系', text: '用关系星图梳理菜单、表、接口和流程，从已有系统中找到对象及其关联。' },
+      { title: '来源可追溯', text: '数据血缘展示读取、写入、调用和 SQL 引用。待核实的关系先审阅，再用于正式定义。' },
+      { title: '从设计到问数', text: '业务蓝图映射流程与实现，本体工程发布对象、关系和指标口径。AI 在当前授权范围内查询。' },
+    ],
+    demo: ['梳理业务对象', '核对数据血缘', '发布指标定义', '验证问数及来源'],
+    href: '/doc/system-engine/business-model.html', linkLabel: '打开本体工程文档',
+  },
 ]
 
 // 这些是官网左侧导航中的关键交付入口，已有独立培训页或由相邻引擎页承接，
@@ -607,9 +619,9 @@ const introSlides: SlideMeta[] = [
 ]
 
 const outroSlides: SlideMeta[] = [
-  { id: 'multi-end', chapter: '46', kind: 'multi-end', nav: '全端兼容', title: '一套业务能力，进入企业每一个终端', summary: 'PC、WebOS、H5、小程序、Android、iOS、微服务与 Unity 共享平台能力。' },
-  { id: 'success-cases', chapter: '47', kind: 'cases', nav: '成功案例', title: '跨越行业边界，让业务价值落地', summary: '从工厂车间到商业服务，从组织管理到公共运营，Microi吾码已在多类行业的实际业务中落地应用。' },
-  { id: 'closing', chapter: '48', kind: 'closing', nav: '致辞', title: '把 AI 的速度，变成企业可持续交付力', summary: '掌握平台能力，建立可复用、可验证、可演进的 AI 研发方式。' },
+  { id: 'multi-end', chapter: '47', kind: 'multi-end', nav: '全端兼容', title: '一套业务能力，进入企业每一个终端', summary: 'PC、WebOS、H5、小程序、Android、iOS、微服务与 Unity 共享平台能力。' },
+  { id: 'success-cases', chapter: '48', kind: 'cases', nav: '成功案例', title: '跨越行业边界，让业务价值落地', summary: '从工厂车间到商业服务，从组织管理到公共运营，Microi吾码已在多类行业的实际业务中落地应用。' },
+  { id: 'closing', chapter: '49', kind: 'closing', nav: '致辞', title: '把 AI 的速度，变成企业可持续交付力', summary: '掌握平台能力，建立可复用、可验证、可演进的 AI 研发方式。' },
 ]
 
 const technicalSlideMeta: SlideMeta[] = [
@@ -626,7 +638,7 @@ const technicalSlideMeta: SlideMeta[] = [
   ...outroSlides,
 ]
 
-const expectedSlideCount = 48
+const expectedSlideCount = 49
 if (technicalSlideMeta.length !== expectedSlideCount) throw new Error(`培训 PPT 页数异常：${technicalSlideMeta.length}/${expectedSlideCount}`)
 
 // 共用同一套演示交互，正文与下载资产按受众切换，保留技术版原有链接。
@@ -637,7 +649,7 @@ const slideMeta = computed<SlideMeta[]>(() => deckVersion.value === 'technical'
 const atlasGroups: AtlasGroup[] = [
   { code: '01', title: 'AI 开发与低代码', entryIds: ['form-engine', 'module-engine', 'v8-engine', 'api-engine', 'workflow-engine', 'template-engine', 'ai-dev-tools', 'mcp-server'] },
   { code: '02', title: '界面与全端交付', entryIds: ['page-engine', 'report-engine', 'microservice-engine', 'microi-ui', 'email-engine', 'visualization-engine', 'unity-engine', 'multi-end-client'] },
-  { code: '03', title: 'AI 与智能产品', entryIds: ['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-short-drama', 'ai-workflow-suite', 'ai-governance', 'vision-engine', 'image-engine'] },
+  { code: '03', title: 'AI 与智能产品', entryIds: ['app-store', 'ai-engine', 'ai-data-analysis', 'business-ontology', 'ai-creative-studio', 'ai-short-drama', 'ai-workflow-suite', 'ai-governance', 'vision-engine', 'image-engine'] },
   { code: '04', title: '数据、文件与检索', entryIds: ['cache-engine', 'search-engine', 'database-engine', 'file-engine', 'file-manage', 'office-engine', 'translate-engine'] },
   { code: '05', title: '自动化、消息与设备', entryIds: ['print-engine', 'bluetooth-print', 'spider-engine', 'job-engine', 'mq-engine', 'mqtt-engine', 'notification-engine', 'ocr-engine'] },
   { code: '06', title: '租户、安全与运维', entryIds: ['saas-engine', 'system-settings', 'security-engine', 'observability-engine', 'server-panel'] },
@@ -696,51 +708,6 @@ function commonKind(slide: SlideMeta): 'cover' | 'decision' | 'why' | 'closing' 
   return ['cover', 'decision', 'why', 'closing'].includes(kind) ? kind as 'cover' | 'decision' | 'why' | 'closing' : undefined
 }
 
-// 讲义与演示直接共用课程数据；原生 details 的正文始终由 SSR 输出，读者展开即可阅读。
-// 不从浏览器 DOM 临时抓取，也不另写只提供给爬虫的版本。两套课程都保留，切换演示不会删掉讲义。
-const transcriptCourses: { id: DeckVersion; title: string; slides: SlideMeta[] }[] = [
-  { id: 'technical', title: '技术架构版', slides: technicalSlideMeta },
-  { id: 'enterprise', title: '企业版', slides: enterpriseSlides.map(slide => ({ ...slide, kind: 'enterprise' as const, enterprise: slide })) },
-]
-function transcriptPoints(slide: SlideMeta): string[] {
-  const kind = commonKind(slide)
-  if (kind === 'cover' || kind === 'closing') return [
-    ...trainingText.trainingCoreBenefits.map(item => `${item.title}：${item.text}`),
-    trainingText.trainingTrustSignals.join(' · '), trainingText.trainingDeliveryStages.join(' → '),
-    trainingText.trainingBenefitNote,
-  ]
-  if (kind === 'decision') return [
-    trainingText.trainingFrameworkLayers.map(item => item.label).join(' · '),
-    ...trainingText.trainingFrameworkPaths.map(item => `${item.title}：${item.steps.join(' → ')}。${item.text}${item.outcome}`),
-  ]
-  if (kind === 'why') return [
-    ...trainingText.trainingWhyAdvantages.map(item => `${item.title}：${item.text}`),
-    ...trainingText.trainingEngineGroups.map(group => `${group.title}：${group.engines.join('、')}`),
-    ...trainingText.trainingAdditionalEngines,
-    trainingText.trainingWhyNote,
-  ]
-  if (slide.kind === 'mcp') return mcpSteps.map(item => `${item.title}：${item.text}`)
-  if (slide.kind === 'multi-end') return devices.map(item => `${item.title}：${item.text}`)
-  if (slide.kind === 'cases') return caseIndustries.map(item => `${item.title}：${item.scenes}`)
-  if (slide.enterprise) return [
-    ...slide.enterprise.cards.map(item => `${item.title}：${item.text}`),
-    ...slide.enterprise.topics.flatMap(topic => [
-      `${topic.title}：${topic.summary}`,
-      ...topic.cards.map(item => `${item.title}：${item.text}`),
-      topic.takeaway,
-    ]),
-    ...slide.enterprise.sectors, slide.enterprise.takeaway,
-  ].filter(Boolean)
-  return []
-}
-const transcriptRef = ref<HTMLDetailsElement | null>(null)
-async function openTranscript() {
-  if (document.fullscreenElement) await document.exitFullscreen()
-  if (!transcriptRef.value) return
-  transcriptRef.value.open = true
-  transcriptRef.value.querySelector('summary')?.focus()
-  transcriptRef.value.scrollIntoView({ block: 'start' })
-}
 const previewImage = ref<{ src: string; alt: string } | null>(null)
 const imageZoom = ref(false)
 const previewCloseRef = ref<HTMLButtonElement | null>(null)
@@ -897,9 +864,6 @@ function downloadPdf() {
 function handleKeydown(event: KeyboardEvent) {
   // 浏览器搜索、打印、F11 等组合键及输入法始终保留默认行为。
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
-  // 文字讲义属于正常文档阅读；方向键、空格和 PageDown 不再驱动背后的演示。
-  if (event.target instanceof Element && event.target.closest('.mci-training-transcript')) return
-  if (transcriptRef.value?.open && !(event.target instanceof Element && deckRef.value?.contains(event.target))) return
   const key = event.key
   // 大图弹层独占按键与焦点，避免 Esc/Tab 或方向键误翻动背后的课件。
   if (previewImage.value) {
@@ -1039,7 +1003,6 @@ onBeforeUnmount(() => {
     <header class="mci-training-deck__topbar">
       <div class="mci-training-deck__identity"><button class="mci-training-brand" type="button" aria-label="返回第一张幻灯片" @click="goTo(0, 'prev')"><img src="/icon.png" alt="" aria-hidden="true"><span><strong>Microi吾码</strong><small>AI DEVELOPMENT FRAMEWORK</small></span></button><nav class="mci-training-deck__versions" aria-label="选择培训版本"><button type="button" class="is-technical" :aria-pressed="deckVersion === 'technical'" @click="switchVersion('technical')">技术架构版</button><button type="button" class="is-enterprise" :aria-pressed="deckVersion === 'enterprise'" @click="switchVersion('enterprise')">企业版</button></nav></div>
       <div class="mci-training-deck__top-actions" aria-label="演示工具">
-        <a href="#mci-training-transcript" class="mci-training-transcript-link" @click.prevent="openTranscript">文字讲义</a>
         <button type="button" :aria-label="railCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!railCollapsed" aria-controls="mci-training-navigation" :title="railCollapsed ? '展开搜索与导航' : '收起导航，扩大演示区域'" @click="railCollapsed = !railCollapsed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5 8h2m-2 4h2m-2 4h2"/></svg><span>导航</span></button>
         <button type="button" aria-label="查看操作帮助" aria-keyshortcuts="H" title="操作帮助（H / ?）" @click="openPanel('help')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.2 2.26c-.7.32-1 .76-1 1.49M12 17h.01"/></svg><span>帮助</span></button>
         <button type="button" aria-label="切换全屏" title="也可使用浏览器 F11 全屏" @click="toggleFullscreen"><svg v-if="!isFullscreen" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5"/></svg><span>{{ isFullscreen ? '退出' : '全屏' }}</span></button>
@@ -1087,7 +1050,7 @@ onBeforeUnmount(() => {
 
           <template v-else-if="slide.kind === 'engine' && slide.engine">
             <header class="mci-training-slide__heading mci-engine-slide-heading mci-deck-reveal"><div><p class="mci-deck-eyebrow">{{ slide.chapter }} · {{ slide.engine.code }} ENGINE TRAINING</p><h2 class="mci-engine-slide-title"><span>{{ slide.engine.nav }}</span><small>{{ slide.title }}</small></h2><p>{{ slide.summary }}</p></div><span>{{ padSlide(index) }}</span></header>
-            <div class="mci-engine-layout" :style="{ '--mci-engine-accent': slide.engine.accent }"><section class="mci-engine-gallery mci-deck-reveal" :class="{ 'mci-engine-gallery--grid': ['ai-short-drama', 'microservice-engine', 'template-engine'].includes(slide.id) }" aria-label="引擎功能预览"><figure v-for="asset in trainingEngineAssets[slide.engine.id]" :key="asset.url"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="openPreview({src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async" :loading="index === activeIndex ? 'eager' : 'lazy'"><span>⤢ 点击放大</span></button><figcaption>{{ asset.alt }}</figcaption></figure><div class="mci-engine-gallery-tags"><span v-for="item in slide.engine.orbit" :key="item">{{ item }}</span></div></section><div class="mci-engine-content"><blockquote class="mci-deck-reveal">{{ slide.engine.promise }}</blockquote><div class="mci-engine-highlights"><article v-for="(item, itemIndex) in slide.engine.highlights" :key="item.title" class="mci-deck-reveal" :style="{ '--mci-deck-order': itemIndex }"><span>0{{ itemIndex + 1 }}</span><div><strong>{{ item.title }}</strong><small>{{ item.text }}</small></div></article></div><div class="mci-engine-demo mci-deck-reveal"><span>现场演示</span><ol><li v-for="(step, stepIndex) in slide.engine.demo" :key="step"><i>{{ stepIndex + 1 }}</i>{{ step }}</li></ol></div><a class="mci-engine-doc-link mci-deck-reveal" :href="slide.engine.href" target="_blank" rel="noopener noreferrer">{{ slide.engine.linkLabel }}<span>↗</span></a></div></div>
+            <div class="mci-engine-layout" :style="{ '--mci-engine-accent': slide.engine.accent }"><section class="mci-engine-gallery mci-deck-reveal" :class="{ 'mci-engine-gallery--grid': ['ai-short-drama', 'business-ontology', 'microservice-engine', 'template-engine', 'vision-engine'].includes(slide.id) }" aria-label="引擎功能预览"><figure v-for="asset in trainingEngineAssets[slide.engine.id]" :key="asset.url"><button type="button" :aria-label="`全屏查看${asset.alt}`" @click="openPreview({src:asset.url,alt:asset.alt})"><img :src="asset.url" :alt="asset.alt" decoding="async" :loading="index === activeIndex ? 'eager' : 'lazy'"><span>⤢ 点击放大</span></button><figcaption>{{ asset.alt }}</figcaption></figure><div class="mci-engine-gallery-tags"><span v-for="item in slide.engine.orbit" :key="item">{{ item }}</span></div></section><div class="mci-engine-content"><blockquote class="mci-deck-reveal">{{ slide.engine.promise }}</blockquote><div class="mci-engine-highlights"><article v-for="(item, itemIndex) in slide.engine.highlights" :key="item.title" class="mci-deck-reveal" :style="{ '--mci-deck-order': itemIndex }"><span>0{{ itemIndex + 1 }}</span><div><strong>{{ item.title }}</strong><small>{{ item.text }}</small></div></article></div><div class="mci-engine-demo mci-deck-reveal"><span>现场演示</span><ol><li v-for="(step, stepIndex) in slide.engine.demo" :key="step"><i>{{ stepIndex + 1 }}</i>{{ step }}</li></ol></div><a class="mci-engine-doc-link mci-deck-reveal" :href="slide.engine.href" target="_blank" rel="noopener noreferrer">{{ slide.engine.linkLabel }}<span>↗</span></a></div></div>
           </template>
 
           <template v-else-if="slide.kind === 'multi-end'">
@@ -1146,33 +1109,4 @@ onBeforeUnmount(() => {
     <div v-if="activePanel" class="mci-training-deck__overlay mci-screen-only" role="presentation" @click.self="closePanel"><section class="mci-training-deck__panel" role="dialog" aria-modal="true" aria-labelledby="mci-deck-help-title"><header><div><p>MICROI PRESENTATION</p><h2 id="mci-deck-help-title">演示操作</h2></div><button ref="panelCloseRef" type="button" aria-label="关闭" @click="closePanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="mci-training-deck__help"><article><kbd>←</kbd><kbd>→</kbd><span><strong>上一页 / 下一页</strong><small>也支持 ↑ ↓、PageUp / PageDown</small></span></article><article><kbd>Space</kbd><span><strong>继续演示</strong><small>空格键进入下一页</small></span></article><article><kbd>Home</kbd><kbd>End</kbd><span><strong>首尾跳转</strong><small>快速回到封面或致辞页</small></span></article><article><kbd>O</kbd><span><strong>缩略图导航</strong><small>聚焦左侧当前页预览</small></span></article><article><kbd>F11</kbd><span><strong>浏览器全屏</strong><small>Ctrl+F / ⌘F 保留浏览器搜索；左侧可搜索标题和内容</small></span></article><article><kbd>P</kbd><span><strong>下载暗色 PDF</strong><small>顶栏可直接选择暗色或浅色高质量版</small></span></article><article><span class="mci-training-deck__gesture">↔</span><span><strong>鼠标 / 触控</strong><small>滚轮、两侧按钮或横向拖动切页</small></span></article><article><span class="mci-training-deck__gesture">↗</span><span><strong>现场讲解</strong><small>所有功能入口均在新窗口打开官方文档</small></span></article></div></section></div>
   </div>
 
-  <details id="mci-training-transcript" ref="transcriptRef" class="mci-training-transcript">
-    <summary>完整课程文字讲义 · 技术架构版 {{ technicalSlideMeta.length }} 页 / 企业版 {{ enterpriseSlides.length }} 页</summary>
-    <div class="mci-training-transcript__body">
-      <p>按课程顺序阅读标题、要点和演示步骤；内容与上方幻灯片共用同一份课程数据。可使用浏览器查找，也可沿文档链接继续学习。</p>
-      <section v-for="course in transcriptCourses" :key="course.id" :aria-labelledby="`training-course-${course.id}`">
-        <h2 :id="`training-course-${course.id}`">{{ course.title }} · {{ course.slides.length }} 页</h2>
-        <ol class="mci-training-transcript__lessons">
-          <li v-for="(slide, index) in course.slides" :id="`training-lesson-${course.id}-${slide.id}`" :key="slide.id" :data-training-course="course.id" :data-training-lesson="slide.id">
-            <h3>{{ padSlide(index) }} · {{ slide.nav }} — {{ slide.title }}</h3>
-            <p>{{ slide.summary }}</p>
-            <template v-if="slide.engine">
-              <p>{{ slide.engine.promise }}</p>
-              <p>{{ slide.engine.orbit.join(' · ') }}</p>
-              <ul><li v-for="item in slide.engine.highlights" :key="item.title"><strong>{{ item.title }}：</strong>{{ item.text }}</li></ul>
-              <p><strong>现场演示步骤</strong></p>
-              <ol><li v-for="step in slide.engine.demo" :key="step">{{ step }}</li></ol>
-              <p><a :href="slide.engine.href">{{ slide.engine.linkLabel }}</a></p>
-            </template>
-            <template v-else>
-              <ul v-if="transcriptPoints(slide).length"><li v-for="(point, pointIndex) in transcriptPoints(slide)" :key="pointIndex">{{ point }}</li></ul>
-              <ul v-if="slide.kind === 'start'"><li v-for="item in activationPaths" :key="item.href"><a :href="item.href">{{ item.title }}</a>：{{ item.text }}</li><li v-for="item in activationLinks" :key="item.label"><a :href="item.href">{{ item.label }}</a></li></ul>
-              <ul v-if="slide.kind === 'atlas'"><li v-for="group in atlasGroups" :key="group.code"><strong>{{ group.title }}：</strong><ul><li v-for="entry in entriesInAtlasGroup(group)" :key="entry.id"><a :href="entry.href">{{ entry.nav }}</a></li></ul></li></ul>
-              <p v-for="source in slide.enterprise?.sources || []" :key="source.href"><a :href="source.href">{{ source.label }}</a></p>
-            </template>
-          </li>
-        </ol>
-      </section>
-    </div>
-  </details>
 </template>

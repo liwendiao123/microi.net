@@ -102,6 +102,8 @@
 .mci-topic-gallery.has-portrait-row {
   grid-template-columns:repeat(4,minmax(0,1fr));
   figure:nth-child(-n+2) { grid-column:span 2; }
+  figure.is-landscape:last-child { grid-column:1 / -1; }
+  figure.is-landscape:last-child button { height:96px; }
 }
 
 .mci-mobile-case-gallery {

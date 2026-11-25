@@ -9,6 +9,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { docAssets, getDocAssetUrl } from '../docs/.vitepress/theme/doc-assets.js'
+import { translationProduction, visionInspection } from '../docs/.vitepress/theme/training-engine-originals.js'
 import { verifiedDocAssetPath } from '../scripts/prepare-doc-assets.mjs'
 import { architectureAssetBaseName } from '../scripts/ai-platform-architecture-data.mjs'
 import { fancyboxDevPlugin, readFancyboxAssets, writeFancyboxAssets } from '../scripts/fancybox-assets.mjs'
@@ -189,7 +190,8 @@ test('system engine preview nodes keep the requested screenshot mapping and orde
   const styles = read('docs/.vitepress/theme/styles/doc-readable.scss')
   const pages = [
     ['docs/doc/system-engine/ai-workflow-suite.md', 'ai-workflow-suite-preview', ['ai-workflow-relationship-graph.jpg', 'ai-workflow-designer.jpg']],
-    ['docs/doc/system-engine/vision-engine.md', 'vision-engine-preview', ['vision-engine-workbench.jpg']],
+    ['docs/doc/system-engine/vision-engine.md', 'vision-engine-preview', ['vision-engine-workbench.jpg', visionInspection.url]],
+    ['docs/doc/system-engine/translate-engine.md', 'translate-engine-preview', [translationProduction.url]],
     ['docs/doc/system-engine/ai-platform-governance.md', 'ai-platform-governance-preview', ['ai-platform-governance-observability.jpg', 'ai-platform-governance-health.jpg', 'ai-platform-governance-overview.jpg']],
     ['docs/doc/system-engine/ai-engine.md', 'ai-engine-preview', ['ai-engine-creation-center.jpg']],
     ['docs/doc/system-engine/file-manage.md', 'file-manage-preview', ['file-manage-sync-dialog.jpg']],
@@ -201,14 +203,14 @@ test('system engine preview nodes keep the requested screenshot mapping and orde
   assert.match(styles, /\.mci-doc-screenshot-grid--single\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/)
   for (const [file, group, images] of pages) {
     const content = read(file)
-    const preview = content.indexOf('## 📸 预览图')
+    const preview = content.search(/^## (?:📸 )?预览图$/mu)
     const nextHeading = content.indexOf('\n## ', preview + 4)
     const section = content.slice(preview, nextHeading < 0 ? content.length : nextHeading)
     assert.ok(preview > 0, `${file} preview heading is missing`)
     assert.equal((section.match(new RegExp(`data-fancybox="${group}"`, 'g')) || []).length, images.length)
     let previous = -1
     for (const image of images) {
-      const position = section.indexOf(getDocAssetUrl(`/images/product-screenshots/${image}`))
+      const position = section.indexOf(image.startsWith('https://') ? image : getDocAssetUrl(`/images/product-screenshots/${image}`))
       assert.ok(position > previous, `${file} should keep ${image} in the requested order`)
       previous = position
     }

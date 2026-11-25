@@ -1,8 +1,10 @@
 import { monthlyOvertime, salesOrders, shortDramaOriginals } from './training-case-originals.js'
+import { ontologyOriginals, translationProduction, visionInspection } from './training-engine-originals.js'
 
 // 实景截图、官方文档配图和明确标注的后台流程示意；经官方 MCP 上传并独立验签，源码只保留 CDN 清单。
 export const trainingEngineAssets = {
   "ai-short-drama": shortDramaOriginals,
+  "business-ontology": ontologyOriginals,
   "module-engine": [
     {
       "alt": "module-engine",
@@ -221,6 +223,7 @@ export const trainingEngineAssets = {
     }
   ],
   "vision-engine": [
+    visionInspection,
     {
       "alt": "Microi吾码视觉引擎识别工作台，展示图片与摄像头输入、识别结果和最近识别记录",
       "fileName": "microi-training-vision-engine-doc-1.jpg",
@@ -467,18 +470,7 @@ export const trainingEngineAssets = {
       "verifiedAt": "2026-10-18T12:00:03.592Z"
     }
   ],
-  "translate-engine": [
-    {
-      "alt": "翻译引擎（多语言） · 能力流程示意（非系统截图）",
-      "fileName": "microi-training-translate-engine-flow.jpg",
-      "bytes": 282035,
-      "kind": "diagram",
-      "url": "https://file.microi.net/itdos/official-docs/images/6fc2e11b3f9c754f1dc0b9dc200ba9c90e4b4700ca3ffb2da257093503b10db8/202610/microi-training-translate-engine-flow.jpg",
-      "sha256": "6fc2e11b3f9c754f1dc0b9dc200ba9c90e4b4700ca3ffb2da257093503b10db8",
-      "mimeType": "image/jpeg",
-      "verifiedAt": "2026-10-18T12:00:04.609Z"
-    }
-  ],
+  "translate-engine": [translationProduction],
   "server-panel": [
     {
       "alt": "服务器运维面板 · 能力流程示意（非系统截图）",

@@ -49,6 +49,7 @@ const coverRoute = computed(() => isEnterprise.value
             <div><strong>30+</strong><span>成熟引擎</span></div>
           </div>
           <button class="mci-common-start mci-screen-only" type="button" @click="$emit('start')">{{ isEnterprise ? '开始介绍' : '开始培训' }}<span aria-hidden="true">→</span></button>
+          <p v-if="!isEnterprise" class="mci-common-cover__ontology"><a href="#slide-49">本体工程 ↗</a> · 业务对象、关系、指标与数据血缘</p>
         </header>
         <div class="mci-common-cover__visual" aria-label="成熟平台底座与 AI 交付链路">
           <div class="mci-common-core">

@@ -1,6 +1,7 @@
 import { trainingCaseAssets } from './training-case-assets.js'
 import { salesOrders, shortDramaOriginals } from './training-case-originals.js'
 import { agentOriginals, mobileOriginals } from './training-case-mobile-agent.js'
+import { businessBlueprint } from './training-engine-originals.js'
 
 const gameCase = {
   title: '让游戏创意，快速进入可交付产品',
@@ -41,7 +42,7 @@ const agentCase = {
     {label:'本体工程',href:'/doc/system-engine/business-model.html'},
     {label:'AI 数据分析',href:'/doc/system-engine/ai-data-analysis.html'},
   ],
-  gallery: agentOriginals,
+  gallery: [...agentOriginals, businessBlueprint],
 }
 
 // 企业版按真实交付案例组织；前三页和致辞复用技术版组件，避免两份优势文案漂移。

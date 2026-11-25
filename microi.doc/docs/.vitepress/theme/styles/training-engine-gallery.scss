@@ -19,3 +19,6 @@
   .mci-engine-gallery-tags { grid-column:1 / -1; }
   button { min-height:0; }
 }
+
+.is-business-ontology .mci-engine-gallery figure:last-of-type { grid-column:1 / -1; }
+.mci-training-deck.is-artifact-capture .is-business-ontology .mci-engine-gallery button { height:165px; }

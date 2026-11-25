@@ -4,6 +4,15 @@
 
 核心实现已经拆分为开源类库 `Microi.Server/Microi.Translate`，并随平台版本发布同名 NuGet 包 `Microi.Translate`；闭源 `Microi.net` 仅引用该公共能力，不再维护翻译业务源码副本。
 
+## 预览图
+
+<div class="mci-doc-screenshot-grid mci-doc-screenshot-grid--single">
+  <figure>
+    <img src="https://file.microi.net/itdos/docs/cases/2026-11-25/training-engines/202611/translation-burmese-production-01M892AX3NW917P87AEB8650W2.png" alt="生产管理系统切换缅甸语后的菜单、筛选条件和操作按钮" width="3828" height="1962" loading="lazy" data-fancybox="translate-engine-preview">
+    <figcaption>缅甸语生产管理实景：菜单、筛选和操作按钮可使用本地化词条，表格同时保留源业务记录。</figcaption>
+  </figure>
+</div>
+
 ---
 
 ## V8 API

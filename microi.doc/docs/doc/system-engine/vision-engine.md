@@ -8,10 +8,14 @@
 
 ## 📸 预览图
 
-<div class="mci-doc-screenshot-grid mci-doc-screenshot-grid--single">
+<div class="mci-doc-screenshot-grid">
   <figure>
     <img src="https://file.microi.net/itdos/official-docs/images/6c9157277957b8f66ea9ed3975e331263750d33ab38fb5195469c20783bd742a/202610/vision-engine-workbench.jpg" alt="Microi吾码视觉引擎识别工作台，展示图片与摄像头输入、识别结果和最近识别记录" data-fancybox="vision-engine-preview">
     <figcaption>识别工作台：支持图片上传、摄像头取帧、样本匹配、AI 回退与结果追踪。</figcaption>
+  </figure>
+  <figure>
+    <img src="https://file.microi.net/itdos/docs/cases/2026-11-25/training-engines/202611/vision-video-inspection-01M892AY8C54MQE1C2TJYBARY8.png" alt="视觉引擎车间视频巡检，显示人员检测框和安全帽检测提示" width="3828" height="1962" loading="lazy" data-fancybox="vision-engine-preview">
+    <figcaption>视频巡检：在连续画面上标记检测目标，并提示疑似未戴安全帽的情况，供现场复核。</figcaption>
   </figure>
 </div>
 

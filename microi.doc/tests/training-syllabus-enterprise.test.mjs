@@ -19,13 +19,14 @@ import { trainingCaseAssets } from '../docs/.vitepress/theme/training-case-asset
 import { trainingEngineAssets } from '../docs/.vitepress/theme/training-engine-assets.js'
 import { monthlyOvertime, salesOrders, shortDramaOriginals } from '../docs/.vitepress/theme/training-case-originals.js'
 import { agentOriginals, mobileOriginals } from '../docs/.vitepress/theme/training-case-mobile-agent.js'
+import { businessBlueprint, ontologyOriginals, translationProduction, visionInspection } from '../docs/.vitepress/theme/training-engine-originals.js'
 import { trainingPreviewAssets, trainingPreviewPath } from '../docs/.vitepress/theme/training-previews.js'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const component = fs.readFileSync(path.join(projectRoot, 'docs/.vitepress/theme/components/TrainingSyllabusDeck.vue'), 'utf8')
 const { descriptor, errors } = parseSfc(component)
 assert.deepEqual(errors, [], 'the real presentation component must remain valid Vue source')
-const counts = { technical: 48, enterprise: 10 }
+const counts = { technical: 49, enterprise: 10 }
 
 test('体验链接准确覆盖指定七图，技术引擎配图全部使用已验签的轻量CDN资源', () => {
   const linked = trainingCaseAssets.filter(asset => asset.experienceUrl)
@@ -40,10 +41,10 @@ test('体验链接准确覆盖指定七图，技术引擎配图全部使用已�
     ['microi-enterprise-games-04.png', 'https://file.microi.net/itdos/micro-app/xiangqi-3d-cocos-arena/index.html'],
   ])
   const ids = [...component.matchAll(/id: '([^']+)', domain:/gu)].map(match => match[1])
-  assert.equal(ids.length, 39)
+  assert.equal(ids.length, 40)
   assert.deepEqual(Object.keys(trainingEngineAssets).sort(), ids.sort())
   for (const assets of Object.values(trainingEngineAssets)) for (const asset of assets) {
-    if ([monthlyOvertime, salesOrders, ...shortDramaOriginals].includes(asset)) continue
+    if ([monthlyOvertime, salesOrders, ...shortDramaOriginals, visionInspection, translationProduction, ...ontologyOriginals].includes(asset)) continue
     assert.ok(asset.bytes > 1000 && asset.bytes < 1000000)
     assert.match(asset.url, /^https:\/\/file\.microi\.net\/itdos\/official-docs\/images\//u)
     assert.ok(asset.url.includes(asset.sha256))
@@ -59,8 +60,8 @@ test('六份原图在文档与课件各自入口复用官方 CDN 对象', () => 
   assert.deepEqual(trainingEngineAssets['ai-short-drama'], shortDramaOriginals)
   const merged = enterpriseSlides.find(slide => slide.id === 'enterprise-games')
   assert.deepEqual(merged.topics[1].gallery, shortDramaOriginals)
-  assert.deepEqual(merged.topics[2].gallery, agentOriginals)
-  assert.equal(merged.gallery.length, 14)
+  assert.deepEqual(merged.topics[2].gallery, [...agentOriginals, businessBlueprint])
+  assert.equal(merged.gallery.length, 15)
   const mobile = enterpriseSlides.find(slide => slide.id === 'enterprise-mobile')
   assert.deepEqual(mobile.gallery, mobileOriginals)
   assert.equal(mobile.gallery.length, 8)
@@ -168,10 +169,27 @@ function presentationRuntime() {
   return { ...runtime, browser, document, TestElement, flush: () => Promise.resolve().then(() => Promise.resolve()) }
 }
 
+test('视觉、翻译和本体工程使用指定 CDN 原图，保留视觉工作台并替换翻译示意图', () => {
+  assert.equal(trainingEngineAssets['vision-engine'].length, 2)
+  assert.equal(trainingEngineAssets['vision-engine'][0], visionInspection)
+  assert.deepEqual(trainingEngineAssets['translate-engine'], [translationProduction])
+  assert.deepEqual(trainingEngineAssets['business-ontology'], ontologyOriginals)
+  const originals = [visionInspection, translationProduction, ...ontologyOriginals]
+  assert.equal(new Set(originals.map(asset => asset.sha256)).size, 5)
+  for (const asset of originals) {
+    assert.match(asset.url, /^https:\/\/file\.microi\.net\/itdos\/docs\/cases\/2026-11-25\/training-engines\//u)
+    assert.match(asset.sha256, /^[a-f0-9]{64}$/u)
+    assert.equal(asset.mimeType, 'image/png')
+  }
+  const translation = fs.readFileSync(sourceForUrl('/doc/system-engine/translate-engine.html'), 'utf8')
+  assert.ok(translation.includes(translationProduction.url))
+})
+
 test('技术旧分享锚点保持兼容，企业版每一页拥有独立可恢复的链接', () => {
   assert.equal(trainingHash('technical', 0), '#slide-01')
-  assert.equal(trainingHash('technical', 47), '#slide-47')
+  assert.equal(trainingHash('technical', 48), '#slide-47')
   assert.equal(trainingHash('technical', 44), '#slide-48')
+  assert.equal(trainingHash('technical', 45), '#slide-49')
   assert.equal(trainingHash('enterprise', 0), '#enterprise-slide-01')
   assert.equal(trainingHash('enterprise', 9), '#enterprise-slide-10')
   assert.equal(trainingHash('enterprise', 6), '#enterprise-slide-11')
@@ -190,7 +208,7 @@ test('技术旧分享锚点保持兼容，企业版每一页拥有独立可恢�
 })
 
 test('损坏、越界或其它页面的锚点不会误选课件', () => {
-  for (const hash of ['', '#slide-00', '#slide-49', '#enterprise-slide-00', '#enterprise-slide-13', '#slide-1', '#slide-100', '#enterprise-slide-001', '#slide--1', '#slide-01-extra', '#Slide-01', '#other-slide-01', '#slide-０１', '#enterprise-slide-NaN', '#slide-01?version=enterprise']) {
+  for (const hash of ['', '#slide-00', '#slide-50', '#enterprise-slide-00', '#enterprise-slide-13', '#slide-1', '#slide-100', '#enterprise-slide-001', '#slide--1', '#slide-01-extra', '#Slide-01', '#other-slide-01', '#slide-０１', '#enterprise-slide-NaN', '#slide-01?version=enterprise']) {
     assert.equal(parseTrainingHash(hash, counts), null, hash)
   }
   assert.equal(parseTrainingHash('#enterprise-slide-01', { technical: 47 }), null, 'an unavailable edition cannot be restored')
@@ -223,7 +241,7 @@ test('10 页企业版依用户顺序覆盖平台、系统选型和五类行业�
 
 test('两版前三页和致辞复用真实组件，完整重现用户要求的优势与架构选型', async () => {
   const runtime = presentationRuntime()
-  for (const [index, commonKind] of [[0, 'cover'], [1, 'decision'], [2, 'why'], [47, 'closing']]) assert.equal(runtime.commonKind(runtime.slideMeta.value[index]), commonKind)
+  for (const [index, commonKind] of [[0, 'cover'], [1, 'decision'], [2, 'why'], [48, 'closing']]) assert.equal(runtime.commonKind(runtime.slideMeta.value[index]), commonKind)
   runtime.switchVersion('enterprise')
   for (const [index, commonKind] of [[0, 'cover'], [1, 'decision'], [2, 'why'], [9, 'closing']]) assert.equal(runtime.commonKind(runtime.slideMeta.value[index]), commonKind)
   assert.match(component, /<CommonTrainingSlide v-if="commonKind\(slide\)"/u)
@@ -253,8 +271,8 @@ test('四类案例保留21张原图、移除指定OA图，并补充3张更多行
   assert.equal(trainingCaseAssets.length, 24)
   assert.equal(new Set(trainingCaseAssets.map(asset => asset.url)).size, 24)
   assert.equal(new Set(trainingCaseAssets.map(asset => asset.sha256)).size, 24)
-  assert.deepEqual(new Set(cases.flatMap(slide => slide.gallery)), new Set([...trainingCaseAssets.filter(asset => asset.group !== 'more'), ...shortDramaOriginals, ...agentOriginals, ...mobileOriginals]))
-  assert.deepEqual(cases.map(slide => slide.gallery.length), [11, 6, 14, 8])
+  assert.deepEqual(new Set(cases.flatMap(slide => slide.gallery)), new Set([...trainingCaseAssets.filter(asset => asset.group !== 'more'), ...shortDramaOriginals, ...agentOriginals, businessBlueprint, ...mobileOriginals]))
+  assert.deepEqual(cases.map(slide => slide.gallery.length), [11, 6, 15, 8])
   assert.equal(enterpriseSlides[8].gallery.length, 4)
   assert.ok(!trainingCaseAssets.some(asset => asset.fileName === 'microi-enterprise-oaerp-05.png'))
   for (const asset of trainingCaseAssets) {
@@ -290,7 +308,7 @@ test('品牌右侧两按钮真实驱动版本、下载、缩略图、搜索与�
     assert.equal(directive(button, 'bind', 'aria-pressed'), `deckVersion === '${version}'`)
     assert.ok(directive(button, 'on', 'click'))
   }
-  assert.equal(runtime.slideMeta.value.length, 48)
+  assert.equal(runtime.slideMeta.value.length, 49)
   runtime.goTo(20)
   runtime.searchKeyword.value = '旧搜索条件'
   runtime.activePanel.value = 'help'
@@ -327,10 +345,10 @@ test('品牌右侧两按钮真实驱动版本、下载、缩略图、搜索与�
   runtime.handleHashChange()
   await runtime.flush()
   assert.equal(runtime.deckVersion.value, 'technical')
-  assert.equal(runtime.activeIndex.value, 47)
+  assert.equal(runtime.activeIndex.value, 48)
   assert.equal(runtime.searchKeyword.value, '')
   assert.deepEqual(runtime.pdfDownloadPaths.value, trainingPdfPaths.technical)
-  assert.equal(runtime.thumbnailPath(47), trainingPreviewPath('technical', 47, true))
+  assert.equal(runtime.thumbnailPath(48), trainingPreviewPath('technical', 48, true))
   new Function('switchVersion', directive(technicalButton, 'on', 'click'))(runtime.switchVersion)
   assert.equal(runtime.activeIndex.value, 0)
 
@@ -444,7 +462,7 @@ test('企业目录跳转、手机翻页和原图弹层驱动组件真实状态�
 })
 
 test('企业预览完整提供10页独立暗浅缩略图，顺序和下载页码一致', () => {
-  for (const [edition, index] of [['other', 0], ['enterprise', -1], ['enterprise', 10], ['enterprise', 1.5], ['technical', 48]]) assert.equal(trainingPreviewPath(edition, index, true), '', 'invalid previews must not silently display another page')
+  for (const [edition, index] of [['other', 0], ['enterprise', -1], ['enterprise', 10], ['enterprise', 1.5], ['technical', 49]]) assert.equal(trainingPreviewPath(edition, index, true), '', 'invalid previews must not silently display another page')
   const rendered = {}
   for (const theme of ['dark', 'light']) {
     const assets = trainingPreviewAssets.filter(asset => asset.edition === 'enterprise' && asset.theme === theme).sort((left, right) => left.index - right.index)
