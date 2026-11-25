@@ -2,17 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import vm from 'node:vm'
 
 const sender = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-iot-fault-wechat.js', import.meta.url), 'utf8')
 const runtime = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-iot-fault-runtime.js', import.meta.url), 'utf8')
+const config = JSON.parse(fs.readFileSync(new URL('../src/tenants/xjy/notifications/iot-fault.config.json', import.meta.url), 'utf8'))
 const mp = 'db25b413-c13d-4cbd-85b6-6ff7c45f6a13'
+const legacyPage = 'pages/business/detail?key=deviceFaults&id=$FaultId$'
+const detailPage = 'pages/native-form/index?table=diy_xjy_iot_fault&id=fault-1&mode=View&menuId=01M6D9BGBVYEA0BF6EBJ9W1GTS&title=' + encodeURIComponent('设备故障报警详情')
 function fixture(options = {}) {
   const fault = { Id: 'fault-1', ParentId: 'device', OpenKey: 'device', TenantId: 'merchant', DeviceStatus: '故障中', Status: '待接单',
     RecipientId: 'tech', SupportUserId: 'support', WxNotifyState: '待发送', WxNextCheckAt: '2026-11-12 10:00:00',
     FirstReportedAt: '2026-11-12 09:59:00', CustomerName: '测试客户', DeviceName: '饮水机', Location: '三楼', FaultDescription: '传感器故障', ...options.fault }
   const users = ['tech', 'support', 'new-tech', 'customer-tech'].map(Id => ({ Id, Name: Id, TenantId: 'merchant', State: 1, RoleIds: '["service"]', WxMpId: mp, WxOpenId: `openid-${Id}` }))
   const rule = { Id: 'rule', Key: 'xjy_iot_fault_wechat', Type: '["微信公众号模板消息"]', IsEnable: 1, Receivers: '[]', ReceiversRoles: '[]', WxTplMsgId: 'template', ...options.rule }
-  const template = { WxMpId: mp, TemplateId: 'template-id', MiniProgramAppId: 'mini-app', MiniProgramPagePath: 'pages/business/detail?key=deviceFaults&id=$FaultId$', ...options.template }
+  const template = { WxMpId: mp, TemplateId: 'template-id', MiniProgramAppId: 'mini-app', MiniProgramPagePath: config.template.MiniProgramPagePath, ...options.template }
   const device = { Id: 'device', TenantId: 'merchant', DingdanID: 'order', KehuID: 'customer', ...options.device }
   const order = { TenantId: 'merchant', ShouhouRYID: 'tech', ZhaunshuKFID: 'support', ...options.order }
   const customer = { TenantId: 'merchant', ShouhouRYID: 'customer-tech', ZhuanshuKFID: 'support', ...options.customer }
@@ -107,12 +111,43 @@ test('持续相同故障不新建；恢复后再次发生才新建一次事件',
 test('首次投递分别通知两人，消息字段和链接来自故障详情，预览不写入', () => {
   const f = fixture(), preview = f.run({ Action: 'Preview' })
   assert.equal(preview.Code, 1); assert.equal(f.writes.length, 0)
+  assert.equal(preview.Data.PagePath, detailPage)
   assert.equal(preview.Data.RepeatingReminder, false); assert.doesNotMatch(JSON.stringify(preview), /openid|test-secret/)
   const r = f.run(); assert.equal(r.Data.Succeeded, 2)
   assert.deepEqual(f.sends.map(s => s.touser), ['openid-tech', 'openid-support'])
-  assert.equal(f.sends[0].miniprogram.pagepath, 'pages/business/detail?key=deviceFaults&id=fault-1')
+  assert.equal(f.sends[0].miniprogram.pagepath, detailPage)
+  assert.equal(JSON.parse(f.logs[0].Payload).PagePath, detailPage)
   assert.equal(f.sends[0].data.time10.value, '2026-11-12 09:59:00')
   assert.equal(JSON.parse(f.logs[0].MsgResult).MsgId, '4778070000000000001')
+})
+test('旧模板配置仍可发送，跳转到与新模板相同的原生详情', () => {
+  const f = fixture({ template: { MiniProgramPagePath: legacyPage } })
+  assert.equal(f.run().Data.Succeeded, 2)
+  assert.ok(f.sends.every(send => send.miniprogram.pagepath === detailPage))
+})
+test('已发通知打开旧入口后保留原报警与菜单，直接进入原生详情', async () => {
+  const source = fs.readFileSync(new URL('../src/pages/business/detail.vue', import.meta.url), 'utf8')
+  const method = source.match(/async loadDetail\([^)]*\) \{[\s\S]*?\n\t\t\t},/)[0]
+  const urls = []
+  const { loadDetail } = vm.runInNewContext(`({${method}})`, {
+    uni: { redirectTo({ url }) { urls.push(url) } }
+  })
+  const state = {
+    id: 'fault/1', menuId: 'source-menu',
+    moduleConfig: { table: 'diy_xjy_iot_fault', nativeDetailTitle: '设备故障报警详情' },
+    loadViewManifest() { assert.fail('旧详情不应读取报警记录') }
+  }
+  await loadDetail.call(state)
+  const url = new URL(urls[0], 'https://fixture.invalid')
+  assert.equal(url.pathname, '/pages/native-form/index')
+  assert.equal(url.searchParams.get('id'), state.id)
+  assert.equal(url.searchParams.get('menuId'), state.menuId)
+  assert.equal(url.searchParams.get('mode'), 'View')
+  assert.equal(url.searchParams.get('title'), state.moduleConfig.nativeDetailTitle)
+  state.id = ''
+  await loadDetail.call(state)
+  assert.equal(urls.length, 1)
+  assert.match(state.error, /缺少业务数据编号/)
 })
 test('永久按故障及接收人去重，不依赖时间或指派轮次', () => {
   const f = fixture(); f.run(); f.fault.AssignmentRevision = 3; f.run()

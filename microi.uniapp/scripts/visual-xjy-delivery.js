@@ -321,6 +321,7 @@ const deviceIotTable = {
 let visualIoTControlMode = '';
 let visualIoTControlDeadline = 0;
 let visualScheduleDraft = null;
+let visualScheduleReportUpdated = false;
 let visualTaskTypeCounts = false;
 const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
 const deviceIotFields = [
@@ -1805,7 +1806,9 @@ function buildMockResponse(request) {
           { Name: '长字段完整性', Fields: [
             { Label: '指令编号', Value: '01m5y7xan3c64bdgdtr3f6xxdtx' },
             { Label: '安装位置', Value: '浙江省宁波市鄞州区某某大学教学楼东侧一层饮水区' },
-            { Label: '设备周计划', Value: '周一 08:00–18:00；周二 08:00–18:00；周三 08:00–18:00；周四 08:00–18:00；周五 08:00–18:00；周六 全天关；周日 全天关' }
+            { Label: '设备周计划', Value: visualScheduleReportUpdated && visualScheduleDraft?.PlanVerified
+              ? visualScheduleDraft.Days.map(day => `周${'一二三四五六日'[day.Day - 1]} ${day.Mode === 1 ? `${day.On}–${day.Off}` : day.Mode === 2 ? '全天开' : '全天关'}`).join('；')
+              : '周一 08:00–18:00；周二 08:00–18:00；周三 08:00–18:00；周四 08:00–18:00；周五 08:00–18:00；周六 全天关；周日 全天关' }
           ] },
           { Name: '滤芯寿命', Fields: [
             { Label: '滤芯 1 剩余', Value: '82', Unit: '%', Tone: 'success' },
@@ -2325,8 +2328,12 @@ async function inspectDeviceScheduleEditor(cdp, target, viewport) {
     if (!await evaluate(`document.querySelector('.mci-device-schedule__feedback')?.innerText.includes(${JSON.stringify(title)})`)) fail('Result not retained beside action buttons');
     const actions = mockRequestLog.slice(before).filter(item=>item.body.Action&&item.body.Action!=='Inspect'&&/xjy-device-iot-schedule/.test(item.url+' '+(item.body.ApiEngineKey||''))).map(item=>item.body.Action);
     if (actions.join(',')!=='SaveDraft,Prepare,Dispatch,Status') fail(`Unexpected mock dispatch sequence ${actions}`);
+    if (target.iotControlMode === 'schedule-success') visualScheduleReportUpdated = true;
     await tap('.mci-device-schedule__close');
     await waitForExpression(cdp, `!document.querySelector('.mci-device-schedule-mask')`);
+    if (target.iotControlMode === 'schedule-success') {
+      await waitForExpression(cdp, `[...document.querySelectorAll('.join-form__metric')].some(node => node.innerText.includes('设备周计划') && node.innerText.includes('周一 09:30–17:15'))`);
+    }
     return;
   }
   await evaluate(`Array.from(document.querySelectorAll('.uni-modal__btn')).find(button=>button.innerText==='取消').click()`);
@@ -3061,6 +3068,7 @@ async function main() {
         visualIoTControlMode = target.iotControlMode || '';
         visualIoTControlDeadline = 0;
         visualScheduleDraft = null;
+        visualScheduleReportUpdated = false;
         visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
         if (target.name === 'directory') directoryCardRevision = 1;

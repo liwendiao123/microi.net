@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -8,6 +9,7 @@ import vm from 'node:vm'
 const require = createRequire(import.meta.url)
 const { findSyncedXjyEngine } = require('./lib/workspace-paths.js')
 const root = fileURLToPath(new URL('..', import.meta.url))
+const scheduleKey = 'xjy-device-iot-schedule'
 const deadline = '2026-11-25 10:00:30'
 const recent = '2026-11-25 10:00:29'
 const binding = { Id: 'parent', IoTDeviceId: 'iot', DeviceCode: '000a1234abcd5678' }
@@ -81,4 +83,64 @@ test('两条准备接口只查询当前设备关联和有效期内的未完成�
   assert.doesNotMatch(queries[0].sql, /FOR UPDATE/)
   assert.match(queries[1].sql, /FOR UPDATE$/)
   assert.match(queries[2].sql, /FOR UPDATE$/)
+})
+
+test('平台详情点击定时开关机时，HTTP 宿主参数可以通过校验并打开原弹窗', async () => {
+  const enginePath = findSyncedXjyEngine(root, scheduleKey)
+  const tenantRoot = path.resolve(path.dirname(enginePath), '../..')
+  const eventPath = path.join(tenantRoot, '表单引擎', '客户设备（Diy_KehuSB）', '字段V8事件',
+    '定时开关机（IoTControlSchedule）', '值变更V8事件（V8Code）.js')
+  const runEvent = vm.runInNewContext(`(async function (V8) {\n${fs.readFileSync(eventPath, 'utf8')}\n})`)
+  const runSchedule = vm.runInNewContext(`(async function (V8, DateNow, DateAdd) {\n${fs.readFileSync(enginePath, 'utf8')}\n})`)
+  const device = { ...binding, Id: 'pc-device-fixture-0001', Provider: 'xinjiyuan', Enabled: 1,
+    IoTControlMode: 'override', IoTControlActions: '["week-schedule"]' }
+  const user = { Id: 'test-operator' }
+  const actions = []
+  const database = {
+    FromSql(sql) {
+      assert.match(sql, /^SELECT /)
+      return {
+        AddInParameter() { return this },
+        First() {
+          if (sql.includes('sys_menu')) return { Id: 'device-menu' }
+          if (sql.includes('INNER JOIN diy_iot_device')) return device
+          if (sql.includes('diy_yuelong_device')) return { IsOnline: 1, LastPushTime: recent, Remark: '{"Provider":"xinjiyuan"}' }
+          return null
+        },
+        ToArray() { return [{ Name: 'IoTControlSchedule', Component: 'Button', Visible: 1, BindRole: '["operator"]' }] }
+      }
+    }
+  }
+  const runInspect = (transport = {}, roles = ['operator']) => runSchedule({
+    CurrentUser: user, OsClient: 'xjy', Db: database,
+    Param: { Action: 'Inspect', ParentId: device.Id, ApiEngineKey: scheduleKey, ...transport },
+    FormEngine: {
+      GetUserAuthorizationSnapshotAsync: async () => ({ IsActiveUser: true, UserId: user.Id, EffectiveRoleIds: roles }),
+      DynamicToDiyTableRowParam: async request => request,
+      GetTableData: () => ({ Code: 1, Data: [{ Id: device.Id }] })
+    }
+  }, () => deadline, () => '2026-11-25 09:57:00')
+
+  const host = { _Lang: 'zh-CN', _RequestApiEngineKey: scheduleKey }
+  await runEvent({
+    FormMode: 'View', Form: device,
+    ApiEngine: { Run: async (key, params) => {
+      assert.equal(key, scheduleKey)
+      assert.equal(params.Action, 'Inspect')
+      assert.equal(params.ParentId, device.Id)
+      actions.push('Inspect')
+      return runInspect(host)
+    } },
+    Tips: message => assert.fail(message),
+    OpenAppDialog: dialog => {
+      assert.equal(dialog.AppKey, 'jifulii-crm')
+      assert.equal(dialog.RoutePath, '/device-schedule')
+      assert.equal(dialog.Data.ParentId, device.Id)
+      actions.push('OpenAppDialog')
+    }
+  })
+  assert.deepEqual(actions, ['Inspect', 'OpenAppDialog'])
+  assert.equal((await runInspect()).Code, 1)
+  assert.match((await runInspect({ ...host, unexpected: 'value' })).Msg, /不支持的参数：unexpected/)
+  assert.match((await runInspect(host, [])).Msg, /当前角色不可见/)
 })

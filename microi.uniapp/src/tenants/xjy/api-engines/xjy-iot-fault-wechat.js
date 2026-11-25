@@ -1,13 +1,16 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-iot-fault-wechat
- * Version: v1.0.2
+ * Version: v1.0.3
  * Function:
  * - 仅服务端物联网故障服务号投递：重新核验当前任务权限，以数据库唯一账本抢占发送资格，固定微信端点与加密私密配置，缓存加密令牌，保留成功、失败和未知回执。
  */
 
 var CHANNEL='微信公众号模板消息', RULE_KEY='xjy_iot_fault_wechat';
 var MP_ID='db25b413-c13d-4cbd-85b6-6ff7c45f6a13', APP_ID='wx82a711fd5f35953d';
+var FAULT_MENU_ID='01M6D9BGBVYEA0BF6EBJ9W1GTS';
+var LEGACY_PAGE_PATH='pages/business/detail?key=deviceFaults&id=$FaultId$';
+var DETAIL_PAGE_PATH='pages/native-form/index?table=diy_xjy_iot_fault&id=$FaultId$&mode=View&menuId='+FAULT_MENU_ID+'&title='+encodeURIComponent('设备故障报警详情');
 var SECRET_KEY='Integration.WeChat.Mp.'+APP_ID+'.AppSecret';
 var CACHE_KEY='Microi:'+V8.OsClient+':IoTFaultWechat:StableToken:'+APP_ID;
 var action=String(V8.Param.Action||'');
@@ -32,7 +35,8 @@ function configuration(){
   var rule=get('mic_msgset',{_Where:[['Key','=',RULE_KEY]]});
   if(!rule||JSON.stringify(parse(rule.Type,[]))!==JSON.stringify([CHANNEL])||parse(rule.Receivers,[]).length||parse(rule.ReceiversRoles,[]).length)throw new Error('物联网故障微信规则不完整或接收范围配置异常');
   var tpl=get('wx_tpl_msg',{Id:rule.WxTplMsgId});
-  if(!tpl||String(tpl.WxMpId)!==MP_ID||!tpl.TemplateId||!tpl.MiniProgramAppId||tpl.MiniProgramPagePath!=='pages/business/detail?key=deviceFaults&id=$FaultId$')throw new Error('物联网故障模板或跳转配置不完整');
+  // 兼容尚未更新的模板记录，发送给微信的地址始终使用固定的新详情入口。
+  if(!tpl||String(tpl.WxMpId)!==MP_ID||!tpl.TemplateId||!tpl.MiniProgramAppId||[DETAIL_PAGE_PATH,LEGACY_PAGE_PATH].indexOf(tpl.MiniProgramPagePath)<0)throw new Error('物联网故障模板或跳转配置不完整');
   var mp=get('wx_mp',{Id:MP_ID,_SelectFields:['Id','AppId']});
   if(!mp||mp.AppId!==APP_ID)throw new Error('发送服务号与专用私密配置不匹配');
   return {Rule:rule,Template:tpl};
@@ -84,7 +88,7 @@ function readable(u){
   var ids=parse(u.RoleIds,[]).map(function(r){return String(r&&(r.Id||r.RoleId)||r||'');}).filter(Boolean);
   if(!ids.length)return false;
   var q=V8.Db.FromSql("SELECT g.Permission FROM sys_role r INNER JOIN sys_rolelimit g ON g.RoleId=r.Id INNER JOIN sys_menu m ON m.Id=g.FkId WHERE IFNULL(r.IsDeleted,0)=0 AND IFNULL(g.IsDeleted,0)=0 AND IFNULL(m.IsDeleted,0)=0 AND g.Type='Menu' AND g.FkId=@menu AND m.DiyTableId=@table AND r.Id IN ("+ids.map(function(_,i){return '@r'+i;}).join(',')+")")
-    .AddInParameter('@menu','01M6D9BGBVYEA0BF6EBJ9W1GTS').AddInParameter('@table','01M6D9B88YJPX6T07JR4J29SHV');
+    .AddInParameter('@menu',FAULT_MENU_ID).AddInParameter('@table','01M6D9B88YJPX6T07JR4J29SHV');
   ids.forEach(function(id,i){q.AddInParameter('@r'+i,id);});
   return (plain(q.ToArray())||[]).some(function(g){return parse(g.Permission,[]).indexOf('Read')>=0;});
 }
@@ -108,7 +112,7 @@ function context(lock){
   var at=String(row.FirstReportedAt||'');
   if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(at))throw new Error('故障首次发生时间无效');
   var p={FaultId:row.Id,TenantId:row.TenantId,Eligible:valid&&eligible(row),EventId:'iotfaultwx-'+row.Id,Recipients:recipients,
-    PagePath:'pages/business/detail?key=deviceFaults&id='+encodeURIComponent(row.Id),
+    PagePath:DETAIL_PAGE_PATH.replace('$FaultId$',encodeURIComponent(row.Id)),
     TemplateData:{thing8:thing(row.CustomerName,'客户未填写'),thing12:thing(row.FaultDescription,'设备故障'),thing17:thing(row.DeviceName,row.DeviceCode||'设备'),time10:{value:at},thing5:thing(row.Location,'位置未填写')},
     Writes:false,RepeatingReminder:false};
   return {Config:cfg,Preview:p,Row:row,Bound:recipients.filter(function(u){return u.Bound;})};

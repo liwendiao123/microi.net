@@ -306,6 +306,40 @@ function confirmedFilterResetValues(parentId, iotId, address, snapshot, remark) 
 }
 
 /** 新纪源累计值、计量单位及温度通道按各自协议解释，不能沿用其它厂家同名字段的语义。 */
+function weekPlanText(days) {
+  if (!Array.isArray(days) || days.length !== 7) return '';
+  var weekdays = ['一','二','三','四','五','六','日'], times = /^([01]\d|2[0-3]):[0-5]\d$/;
+  var labels = days.map(function(day, index) {
+    if (!day || day.Day !== index + 1) return '';
+    if (day.Mode === 0 || day.Mode === 2) return '周' + weekdays[index] + (day.Mode === 0 ? ' 全天关' : ' 全天开');
+    if (day.Mode === 1 && times.test(day.On) && times.test(day.Off) && day.On < day.Off)
+      return '周' + weekdays[index] + ' ' + day.On + '–' + day.Off;
+    return '';
+  });
+  return labels.every(Boolean) ? labels.join('；') : '';
+}
+
+function xjyScheduleSection(parent, snapshot, remark) {
+  var name = '设备定时计划', fields = [], report = remark.ScheduleReport || {};
+  var reportedPlan = weekPlanText(report.Days), reportedAt = reportedPlan ? str(report.ReceivedAt) : '';
+  var address = str(snapshot.CommunicationId).toUpperCase();
+  if (/^[0-9A-F]{16}$/.test(address)) {
+    // 成功回执和完整上报分别保留。新确认的下发内容只显示为待核对，绝不写入设备快照。
+    var receipt = first(V8.Db.FromSql("SELECT PlanJson,UpdateTime FROM diy_xjy_iot_command WHERE ParentId=@parent AND IoTDeviceId=@iot AND DeviceAddress=@address AND Operation='week-schedule' AND TransportState='Confirmed' AND DeviceResult=0 AND RequestedAt>@reportedAt AND IFNULL(IsDeleted,0)<>1 ORDER BY RequestedAt DESC,Id DESC LIMIT 1")
+      .AddInParameter('@parent', parent.Id).AddInParameter('@iot', str(parent.IoTDeviceId)).AddInParameter('@address', address).AddInParameter('@reportedAt', reportedAt));
+    var confirmedPlan = receipt && weekPlanText(parseObject(receipt.PlanJson));
+    if (confirmedPlan) {
+      fields.push(field('最近已确认下发计划', confirmedPlan, name));
+      fields.push(field('计划回执时间', receipt.UpdateTime, name));
+      fields.push(field('计划核对状态', '设备已确认，等待设备上报完整周计划。', name, '', 'warning'));
+    }
+  }
+  if (fields.length || reportedPlan) {
+    fields.push(field('最近计划上报', reportedAt, name), field('设备周计划', reportedPlan || '尚未上报', name));
+  }
+  return fields.length ? { Name: name, Fields: fields } : null;
+}
+
 function decorateXjyTelemetry(result,snapshot,remark,parent){
  parent=parent||{};
  var resetValues=confirmedFilterResetValues(parent.Id,parent.IoTDeviceId,snapshot.CommunicationId,snapshot,remark);
@@ -356,7 +390,8 @@ function decorateXjyTelemetry(result,snapshot,remark,parent){
  result.Data.FilterResetValues=resetValues;
  result.Data.MeasurementNote='制水累计、消费计量和饮用量口径不同；刷新仅重新读取快照，不会强制设备重新测量。';
  result.Data.Sections.push({Name:'计量与温度说明',Fields:[field('用水口径',result.Data.MeasurementNote,'计量与温度说明'),field('温度通道',snapshot.IoTTemperatureProfile==='protocol-v2'?'已登记协议探头顺序':'尚未确认探头对应关系；0值不能直接判断为实际0℃。','计量与温度说明'),field('滤芯计量',mode==='volume'?'累计使用量 / 提醒阈值（升）':mode==='days'?'累计使用天数 / 提醒阈值（天）':'计量模式待确认','计量与温度说明')]});
- if(remark.ScheduleReport){var report=remark.ScheduleReport;result.Data.Sections.push({Name:'设备定时计划',Fields:[field('最近计划上报',report.ReceivedAt,'设备定时计划'),field('设备周计划',(report.Days||[]).map(function(d){return '周'+['一','二','三','四','五','六','日'][d.Day-1]+' '+(d.Mode===0?'全天关':d.Mode===2?'全天开':d.On+'–'+d.Off)}).join('；'),'设备定时计划')]});}
+ var schedule = xjyScheduleSection(parent, snapshot, remark);
+ if (schedule) result.Data.Sections.push(schedule);
  return result;
 }
 

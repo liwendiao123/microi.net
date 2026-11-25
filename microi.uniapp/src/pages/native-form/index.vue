@@ -199,11 +199,13 @@
 						<!-- zhy：详情模式下给租户配置的长文本字段传入最大可视行数。 -->
 						<view v-else-if="tenantFieldPresentation(field).type !== 'action'" class="tenant-field-control-wrap"
 							:class="{ 'tenant-field-control-wrap--clearable': tenantFieldPresentation(field).clearable }">
-							<mci-native-field v-model="form[field.Name]" :field="tenantNativeField(field)" :readonly="isReadonly(field)"
+							<mci-native-field
+								:model-value="nativeFieldValue(field)" :field="tenantNativeField(field)" :readonly="isReadonly(field)"
 								:readonly-max-lines="readonlyMaxLines(field)"
 								:table-name="tableName" :form-data="form" :form-data-id="rowId" :menu-id="menuId"
 								:file-access-menu-id="fileMenuId"
 								:module-engine-key="moduleEngineKey" :table-child-auth="tableChildAuth"
+								@update:model-value="form[field.Name] = $event"
 								@change="handleNativeFieldChange(field, $event)"
 								@select="handleNativeFieldSelect"
 								@upload-state="handleUploadState(field, $event)"
@@ -1277,6 +1279,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			tenantFieldPresentation(field) {
 				return getTenantFormFieldPresentation(this.tenantFormContext(), field)
+			},
+			nativeFieldValue(field) {
+				const value = this.form[field.Name]
+				return this.mode === 'View' ? (this.tenantFieldPresentation(field).displayValue ?? value) : value
 			},
 			tenantNativeField(field) {
 				const presentation = this.tenantFieldPresentation(field)

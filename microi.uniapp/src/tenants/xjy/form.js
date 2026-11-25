@@ -2440,7 +2440,31 @@ export async function runPresentationAction(context, action) {
   return { handled: false }
 }
 
+function attemptedFaultUserNames(form) {
+  const ids = [...new Set(String(form.AttemptedUserIds || '').split('|').map(id => id.trim()).filter(Boolean))]
+  if (!ids.length) return ''
+
+  let attempts = form.AttemptsJson
+  if (typeof attempts === 'string') {
+    try { attempts = JSON.parse(attempts) } catch { attempts = [] }
+  }
+  // 按本轮已联系的 ID 匹配投递时的姓名快照，历史指派和未联系候选不会混入。
+  const names = new Map()
+  if (Array.isArray(attempts)) {
+    for (const attempt of attempts) {
+      const name = String(attempt?.Name || '').trim()
+      if (attempt?.UserId && name) names.set(String(attempt.UserId), name)
+    }
+  }
+  const recipientId = String(form.RecipientId || '')
+  const recipientName = String(form.RecipientName || '').trim()
+  return ids.map(id => names.get(id) || (id === recipientId && recipientName) || '姓名未记录').join('、')
+}
+
 export function getFieldPresentation(context, field) {
+  if (isDeviceFaultForm(context) && String(field?.Name || '').toLowerCase() === 'attempteduserids') {
+    return context.mode === 'View' ? { displayValue: attemptedFaultUserNames(context.form) } : {}
+  }
   if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign' &&
     String(field?.Name || '').toLowerCase() === 'assignuserphone') {
     return { readonly: true }

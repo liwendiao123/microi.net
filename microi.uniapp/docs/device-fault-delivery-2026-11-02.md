@@ -76,3 +76,10 @@ node --max-old-space-size=384 --test --test-concurrency=1 microi.uniapp/tests/io
 - 中文文档：原位补充 `microi.doc/docs/doc/system-engine/module-engine.md` 的跨端动作说明。
 - Skills：原位补充 `microi.skills/module-engine/SKILL.md` 的移动端配置和编译边界；未宣称 CLI/插件已分发。
 - MCP：既有菜单、字段和 V8 保存/回读工具已覆盖此次改动，无新增工具。
+
+## 2026-11-25 通知详情入口与人员姓名
+
+- 通知引擎 `xjy-iot-fault-wechat` 的 v1.0.3 源码将 `miniprogram.pagepath` 指向设备故障报警原生表单详情，带上原报警 Id 和故障菜单 Id。引擎兼容旧模板配置，更新模板前须先同步引擎并用 `Preview` 回读新地址，避免旧引擎把新配置判为无效。
+- 已投递通知保留原入口。更新小程序后，旧入口会保留报警 Id 并转到同一原生详情。新旧入口均沿用当前账号的菜单和记录权限。
+- 「已联系人员」按 `AttemptedUserIds` 的顺序在 `AttemptsJson` 中匹配姓名快照。历史快照缺失时仅对匹配的当前负责人使用其姓名，仍无法识别时显示「姓名未记录」。详情回显只改变展示值。
+- 本地 163 项定向回归通过。标准版和集福鲤版均通过微信小程序编译和包体检查，集福鲤版 47/47 页面分享钩子通过。此次线上仅做只读核验，通知引擎与模板同步、微信发布及真机验收待执行。

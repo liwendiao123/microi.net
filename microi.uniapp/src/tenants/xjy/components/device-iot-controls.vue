@@ -78,17 +78,17 @@ export default {
     parentId() { this.start() },
     'form.IoTDeviceId'() { this.start() },
     // 刷新快照时重读设备动作配置；执行中或结果未知时保留原会话和编号，不能被刷新擦除。
-    revision() { if (!this.state.busy && !this.state.loading) { if (this.state.uncertainId) this.session?.status(); else this.start() } },
+    revision() { if (!this.state.busy && !this.state.loading) { if (this.state.uncertainId) this.session?.status(); else this.start({ preserveExpansion: true }) } },
     authorized() { this.start() }
   },
   mounted() { this.start() },
   beforeUnmount() { this.configurationRequest += 1; this.session?.dispose() },
   methods: {
-    async start() {
+    async start({ preserveExpansion = false } = {}) {
       this.session?.dispose()
       const requestId = ++this.configurationRequest
       this.state = {}
-      this.expanded = false
+      if (!preserveExpansion) this.expanded = false
       this.configuration = null
       this.configurationError = ''
       if (!this.parentId || !this.linked || !this.authorized) return

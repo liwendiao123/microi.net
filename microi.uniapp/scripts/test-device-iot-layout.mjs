@@ -13,12 +13,26 @@ const native = vm.runInNewContext(`${nativeSource}\n;({ createNativeFormDefiniti
   nativeControls: JSON.parse(read('../src/config/mci-native-controls.json')), getUser: () => ({}), nativeTreeConfig, ...visibility
 })
 const pageSource = read('../src/pages/business/detail.vue')
+const closeScheduleSource = pageSource.slice(pageSource.indexOf('\t\t\tcloseDeviceScheduleDialog()'), pageSource.indexOf('\t\t\tclearRelatedViewportMeasureTimers() {'))
 const computeSource = pageSource.slice(pageSource.indexOf('\t\t\tvisibleSections()'), pageSource.indexOf('\t\t\tdeviceActionSectionKey()'))
 const page = vm.runInNewContext(`({${computeSource}})`, {
   scopeNativeFormDefinition: native.scopeNativeFormDefinition, deviceControlFields, isDeviceControlField,
   DETAIL_EXCLUDED_FIELDS: new Set(), detailFieldFormat: () => 'text'
 })
 const field = (Name, Component, Sort, extra = {}) => ({ Id: Name, Name, Label: Name, Component, Sort, AppVisible: 1, Config: '{}', Tab: 'iot', ...extra })
+
+test('小程序关闭定时弹窗后更新快照版本，保留当前 IoT 页签及弹窗实例', () => {
+  const { closeDeviceScheduleDialog } = vm.runInNewContext(`({${closeScheduleSource}})`)
+  const detail = { showDeviceScheduleDialog: true, deviceScheduleOpened: true, activeFormTabKey: 'iot', iotSnapshotRevision: 3 }
+  closeDeviceScheduleDialog.call(detail)
+  closeDeviceScheduleDialog.call(detail)
+  assert.equal(detail.showDeviceScheduleDialog, false)
+  assert.equal(detail.deviceScheduleOpened, true)
+  assert.equal(detail.activeFormTabKey, 'iot')
+  assert.equal(detail.iotSnapshotRevision, 4)
+  assert.match(pageSource, /@close="closeDeviceScheduleDialog"/)
+  assert.match(pageSource, /:key="\x60\$\{relatedTab.key\}:\$\{iotSnapshotRevision\}\x60"/)
+})
 const fields = [
   field('controls', 'CollapseGroup', 10, { Config: '{"CollapseGroup":{"DefaultCollapsed":true,"ShowFieldCount":true}}' }),
   field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
@@ -241,16 +255,17 @@ test('未登录和未关联不请求控制；普通角色通过控制接口取�
 
 test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
   const component = controlComponent(() => null)
-  let restarts = 0, queries = 0
-  const context = { state: { busy: true }, start: () => restarts++, session: { status: () => queries++ } }
+  const restarts = []
+  let queries = 0
+  const context = { state: { busy: true }, start: options => restarts.push(options), session: { status: () => queries++ } }
   component.watch.revision.call(context)
   context.state = { uncertainId: 'original-command' }
   component.watch.revision.call(context)
-  assert.equal(restarts, 0)
+  assert.equal(restarts.length, 0)
   assert.equal(queries, 1)
   context.state = { busy: false, uncertainId: '' }
   component.watch.revision.call(context)
-  assert.equal(restarts, 1)
+  assert.deepEqual(restarts, [{ preserveExpansion: true }])
 })
 
 function scheduleComponent() {
