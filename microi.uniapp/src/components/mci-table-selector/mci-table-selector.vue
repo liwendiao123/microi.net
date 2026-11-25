@@ -53,7 +53,7 @@
               <view class="selector-row__check" :class="{ selected: isSelected(row) }"><text>{{ isSelected(row) ? '✓' : '' }}</text></view>
               <view class="selector-row__content">
                 <text class="selector-row__title">{{ rowTitle(row) }}</text>
-                <text v-if="isRowDisabled(row)" class="selector-row__disabled-reason">{{ config.SelectionDisabledText || '不可选择' }}</text>
+                <text v-if="isRowDisabled(row)" class="selector-row__disabled-reason">{{ rowDisabledReason(row) }}</text>
                 <view v-for="column in secondaryColumns" :key="column.Name" class="selector-row__line">
                   <text>{{ column.Label || column.Name }}</text>
                   <text>{{ display(column, row[column.Name]) }}</text>
@@ -140,7 +140,7 @@
 
 <script>
 import { V8, post } from '@/utils/request.js'
-import { tableSelectionDisabled } from '@/platform/table-selection-policy.mjs'
+import { tableSelectionFieldNames, tableSelectionStatus } from '@/platform/table-selection-policy.mjs'
 import { getMciTokenStyle } from '@/utils/theme.js'
 import { fieldDisplayValue, loadNativeFormDefinition, loadNativeTableModel } from '@/platform/native-form.js'
 import { loadGrantedMenuDefinition } from '@/platform/module-registry.js'
@@ -209,13 +209,15 @@ export default {
       submitting: false,
       error: '',
       searchTimer: null,
-      loadRequestId: 0
+      loadRequestId: 0,
+      openWhere: null
     }
   },
   computed: {
     // H5 弹层挂到 body 后重新带入主题与安全区；小程序继续使用 root-portal。
     portalTokenStyle() { return getMciTokenStyle() },
     config() { return (this.field.config && this.field.config.OpenTable) || {} },
+    selectionFields() { return this.config.SelectionDisabledFields || this.config.SelectionDisabledField },
     targetMenuId() { return this.config.SysMenuId || this.config.ModuleId || '' },
     multiple() { return this.config.MultipleSelect !== false },
     buttonTitle() { return this.config.BtnName || this.config.BtnText || this.field.Label || '选择数据' },
@@ -321,6 +323,7 @@ export default {
       this.selectedRows = this.confirmedRows.slice()
       this.selectedIds = this.selectedRows.map((row) => String(row.Id))
       this.rows = []
+      this.openWhere = null
       this.pageIndex = 1
       await Promise.all([this.loadFilterOptions(), this.loadRows(true)])
     },
@@ -448,10 +451,18 @@ export default {
       this.error = ''
       try {
         await this.resolveTable()
+        let openWhere = this.openWhere || []
+        if (this.openWhere === null && this.presentation?.loadWhere) openWhere = await this.presentation.loadWhere()
+        if (requestId !== this.loadRequestId) return
+        this.openWhere = openWhere
+        const selectFields = this.presentation?.selectFields
         const result = await V8.FormEngine.GetTableData(this.table.Name, {
           _Keyword: this.keyword.trim(),
-          _Where: [...getOpenTableWhere(this.field, this.parentForm), ...this.filterWhere],
+          _Where: [...getOpenTableWhere(this.field, this.parentForm), ...openWhere, ...this.filterWhere],
           ...(this.targetMenuId ? { _SysMenuId: this.targetMenuId } : {}),
+          ...(selectFields?.length ? { _SelectFields: [...new Set([
+            'Id', ...this.columns.map(column => column.Name), ...selectFields, ...tableSelectionFieldNames(this.selectionFields)
+          ])] } : {}),
           _OrderBy: 'CreateTime',
           _OrderByType: 'DESC',
           _PageIndex: this.pageIndex,
@@ -477,7 +488,11 @@ export default {
       this.loadRows()
     },
     isSelected(row) { return this.selectedIds.includes(String(row.Id)) },
-    isRowDisabled(row) { return tableSelectionDisabled(row, this.config.SelectionDisabledField) },
+    isRowDisabled(row) { return Boolean(this.selectionFields) && tableSelectionStatus(row, this.selectionFields) !== 'available' },
+    rowDisabledReason(row) {
+      return tableSelectionStatus(row, this.selectionFields) === 'unknown'
+        ? '关联状态暂不可用' : this.config.SelectionDisabledText || '不可选择'
+    },
     toggleRow(row) {
       if (this.isRowDisabled(row)) return
       const id = String(row.Id)

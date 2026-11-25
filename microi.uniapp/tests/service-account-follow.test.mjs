@@ -191,6 +191,19 @@ test('粉丝资料缺少 UnionID 或同一 UnionID 对应不同 OpenID 时不进
   assert.equal(conflict.status().Data.FollowStatus, 'unknown')
 })
 
+test('仅内部绑定核验能取得匹配的服务号身份，必须实时验证 UnionID 和关注', () => {
+  const f = fixture()
+  f.sync()
+  const verify = () => followersEngine({ ...f.V8, Param: { Action: 'VerifyBinding', LoginCode: 'wx-code-123' } })
+  assert.deepEqual(verify(), { Code: 1, Data: { WxMpId: 'target-account', WxOpenId: openId } })
+  assert.equal(f.status({ Action: 'VerifyBinding' }).Data.WxOpenId, undefined)
+  for (const identity of [{ openid: openId, subscribe: 1 }, { openid: openId, unionid: 'wrong-union', subscribe: 1 },
+    { openid: openId, unionid: unionId, subscribe: 0 }]) {
+    f.update.info = identity
+    assert.equal(verify().Data.WxOpenId, undefined)
+  }
+})
+
 test('集福鲤交付包锁定内部引擎和定时入口，首页接口不记录登录码', () => {
   const resource = deployment.buildPackage()
   assert.equal(resource.PackageInfo.OsClient, 'xjy')

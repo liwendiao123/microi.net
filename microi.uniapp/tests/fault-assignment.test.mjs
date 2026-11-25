@@ -61,3 +61,26 @@ test('列表和详情均识别指派入口并遵守服务端 CanAssign，取消�
     assert.equal(isActionVisible(actions[0], { CanAssign: 0 }), false)
   }
 })
+
+test('报警详情按已联系 ID 回显历史姓名，人员重新指派不会串名', () => {
+  const field = { Name: 'AttemptedUserIds' }
+  const context = { ...ctx(), mode: 'View', defaultValues: {}, form: {
+    AttemptedUserIds: '|former|current|former|unknown|',
+    RecipientId: 'current',
+    RecipientName: '当前负责人',
+    AttemptsJson: JSON.stringify([
+      { UserId: 'former', Name: '历史姓名' },
+      { UserId: 'removed', Name: '上轮负责人' },
+      { UserId: 'former', Name: '' }
+    ])
+  } }
+  assert.equal(hooks.getFieldPresentation(context, field).displayValue, '历史姓名、当前负责人、姓名未记录')
+  assert.equal(context.form.AttemptedUserIds, '|former|current|former|unknown|')
+  assert.equal(hooks.getFieldPresentation({ ...context, mode: 'Edit' }, field).displayValue, undefined)
+
+  context.form.AttemptedUserIds = '|current|'
+  context.form.AttemptsJson = 'invalid JSON'
+  assert.equal(hooks.getFieldPresentation(context, field).displayValue, '当前负责人')
+  context.form.AttemptedUserIds = '|'
+  assert.equal(hooks.getFieldPresentation(context, field).displayValue, '')
+})

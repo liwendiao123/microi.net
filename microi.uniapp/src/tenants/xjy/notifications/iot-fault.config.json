@@ -91,7 +91,7 @@
     "Remark": "客户名称:{{thing8.DATA}}\n故障名称:{{thing12.DATA}}\n设备名称:{{thing17.DATA}}\n发生时间:{{time10.DATA}}\n设备地址:{{thing5.DATA}}",
     "MiniProgramId": "e01022d1-80c2-41da-8b58-ebf26a759db1",
     "MiniProgramAppId": "wx0e661a2fc4f52530",
-    "MiniProgramPagePath": "pages/business/detail?key=deviceFaults&id=$FaultId$",
+    "MiniProgramPagePath": "pages/native-form/index?table=diy_xjy_iot_fault&id=$FaultId$&mode=View&menuId=01M6D9BGBVYEA0BF6EBJ9W1GTS&title=%E8%AE%BE%E5%A4%87%E6%95%85%E9%9A%9C%E6%8A%A5%E8%AD%A6%E8%AF%A6%E6%83%85",
     "WxMpId": "db25b413-c13d-4cbd-85b6-6ff7c45f6a13"
   },
   "templatePageColumn": {

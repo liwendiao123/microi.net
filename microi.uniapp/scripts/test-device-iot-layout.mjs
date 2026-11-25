@@ -13,12 +13,26 @@ const native = vm.runInNewContext(`${nativeSource}\n;({ createNativeFormDefiniti
   nativeControls: JSON.parse(read('../src/config/mci-native-controls.json')), getUser: () => ({}), nativeTreeConfig, ...visibility
 })
 const pageSource = read('../src/pages/business/detail.vue')
+const closeScheduleSource = pageSource.slice(pageSource.indexOf('\t\t\tcloseDeviceScheduleDialog()'), pageSource.indexOf('\t\t\tclearRelatedViewportMeasureTimers() {'))
 const computeSource = pageSource.slice(pageSource.indexOf('\t\t\tvisibleSections()'), pageSource.indexOf('\t\t\tdeviceActionSectionKey()'))
 const page = vm.runInNewContext(`({${computeSource}})`, {
   scopeNativeFormDefinition: native.scopeNativeFormDefinition, deviceControlFields, isDeviceControlField,
   DETAIL_EXCLUDED_FIELDS: new Set(), detailFieldFormat: () => 'text'
 })
 const field = (Name, Component, Sort, extra = {}) => ({ Id: Name, Name, Label: Name, Component, Sort, AppVisible: 1, Config: '{}', Tab: 'iot', ...extra })
+
+test('小程序关闭定时弹窗后更新快照版本，保留当前 IoT 页签及弹窗实例', () => {
+  const { closeDeviceScheduleDialog } = vm.runInNewContext(`({${closeScheduleSource}})`)
+  const detail = { showDeviceScheduleDialog: true, deviceScheduleOpened: true, activeFormTabKey: 'iot', iotSnapshotRevision: 3 }
+  closeDeviceScheduleDialog.call(detail)
+  closeDeviceScheduleDialog.call(detail)
+  assert.equal(detail.showDeviceScheduleDialog, false)
+  assert.equal(detail.deviceScheduleOpened, true)
+  assert.equal(detail.activeFormTabKey, 'iot')
+  assert.equal(detail.iotSnapshotRevision, 4)
+  assert.match(pageSource, /@close="closeDeviceScheduleDialog"/)
+  assert.match(pageSource, /:key="\x60\$\{relatedTab.key\}:\$\{iotSnapshotRevision\}\x60"/)
+})
 const fields = [
   field('controls', 'CollapseGroup', 10, { Config: '{"CollapseGroup":{"DefaultCollapsed":true,"ShowFieldCount":true}}' }),
   field('IoTControlPowerOn', 'Button', 20), field('IoTControlPowerOff', 'Button', 30),
@@ -180,6 +194,40 @@ test('只默认展示开关机；滤芯与定时同组并且少量动作也默�
   assert.equal(component.computed.groups.call(context)[0].more, true)
 })
 
+test('设备离线时开关机、滤芯复位和定时入口均禁用，恢复在线后可打开定时弹窗', async () => {
+  const component = controlComponent(() => null)
+  const actions = deviceControlActions([
+    field('IoTControlPowerOn', 'Button', 1), field('IoTControlPowerOff', 'Button', 2),
+    field('IoTControlFilterReset', 'Button', 3), field('IoTControlSchedule', 'Button', 4)
+  ], { Capabilities: { Operations: ['power-on', 'power-off', 'filter-reset'] } })
+  const events = []
+  const context = { authorized: true, linked: true, actions,
+    state: { descriptor: { Online: false, Ready: false, FilterReset: { Ready: true } } },
+    $emit: event => events.push(event) }
+  context.scheduleAllowed = component.computed.scheduleAllowed.call(context)
+  context.disabled = component.methods.disabled.bind(context)
+
+  for (const action of actions) assert.equal(context.disabled(action), true, action.key)
+  const scheduleAction = actions.find(action => action.editor)
+  await component.methods.execute.call(context, scheduleAction)
+  assert.deepEqual(events, [])
+
+  context.state.descriptor.PendingCommand = { CommandId: 'original-command' }
+  assert.equal(context.disabled(scheduleAction), true)
+  assert.equal(component.computed.schedulePreview.call(context), false)
+
+  context.state.descriptor.Online = true
+  assert.equal(context.disabled(actions[0]), true)
+  assert.equal(context.disabled(scheduleAction), false)
+  assert.equal(component.computed.schedulePreview.call(context), true)
+  await component.methods.execute.call(context, scheduleAction)
+  assert.deepEqual(events, ['open-schedule'])
+
+  context.state.descriptor = { Online: true, Ready: true, FilterReset: { Ready: true } }
+  for (const action of actions) assert.equal(context.disabled(action), false, action.key)
+  assert.equal(component.computed.schedulePreview.call(context), false)
+})
+
 test('未登录和未关联不请求控制；普通角色通过控制接口取配置，销毁后拒绝迟到结果', async () => {
   const calls = []
   const component = controlComponent(async (...args) => { calls.push(args); return { Code: 0, Msg: '当前角色无权查看设备配置' } })
@@ -207,25 +255,27 @@ test('未登录和未关联不请求控制；普通角色通过控制接口取�
 
 test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
   const component = controlComponent(() => null)
-  let restarts = 0, queries = 0
-  const context = { state: { busy: true }, start: () => restarts++, session: { status: () => queries++ } }
+  const restarts = []
+  let queries = 0
+  const context = { state: { busy: true }, start: options => restarts.push(options), session: { status: () => queries++ } }
   component.watch.revision.call(context)
   context.state = { uncertainId: 'original-command' }
   component.watch.revision.call(context)
-  assert.equal(restarts, 0)
+  assert.equal(restarts.length, 0)
   assert.equal(queries, 1)
   context.state = { busy: false, uncertainId: '' }
   component.watch.revision.call(context)
-  assert.equal(restarts, 1)
+  assert.deepEqual(restarts, [{ preserveExpansion: true }])
 })
 
 function scheduleComponent() {
   const modals = []
+  const events = []
   const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
   const component = new Function(...Object.keys(schedule), 'uni', script)(...Object.values(schedule), { showModal: options => modals.push(options) })
-  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true }
+  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true, $emit: event => events.push(event) }
   for (const [name, method] of Object.entries(component.methods)) context[name] = method.bind(context)
-  return { context, component, modals }
+  return { context, component, modals, events }
 }
 
 test('已发送但未确认时可编辑时间、填入和重置，但不能再次下发；撤权仍禁止编辑', () => {
@@ -256,11 +306,12 @@ test('时间选择、批量填入与一键重置只改草稿；锁定或无效�
 
 test('结果主动弹出且留在固定区，取消与离页后的迟到结果不弹提示', async () => {
   for (const tone of ['success', 'error', 'pending']) {
-    const { context, modals } = scheduleComponent()
+    const { context, modals, events } = scheduleComponent()
     const result = { tone, title: `结果-${tone}`, message: '完整结果原因' }
     context.session = { state: { active: true }, send: async () => result }
     await context.send()
     assert.deepEqual(context.notice, result); assert.equal(modals[0].content, result.message); assert.equal(modals[0].showCancel, false)
+    assert.deepEqual(events, ['refresh'])
     assert.equal(context.operation, '')
   }
   for (const result of [undefined, { tone: 'success', title: '迟到结果', message: '忽略' }]) {

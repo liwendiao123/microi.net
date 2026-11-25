@@ -4,35 +4,42 @@ import fs from 'node:fs';
 const compile=key=>new Function('V8','DateNow','DateAdd',fs.readFileSync(new URL('../src/tenants/xjy/api-engines/'+key+'.js',import.meta.url),'utf8'));
 const runtime=compile('xjy-iot-fault-runtime'), actions=compile('xjy-iot-fault-action');
 const clone=x=>JSON.parse(JSON.stringify(x));
+const supervisorRole='1c4283aa-68c4-4680-a066-f931f593435e';
+const supportRole='e757d4f5-e204-4039-9624-960bc3c60cbf';
 function fixture(){
   let clock='2026-11-02 10:00:00',seq=0;
   const db={Diy_KehuSB:[{Id:'device',TenantId:'tenant',DingdanID:'order',KehuID:'customer',ShangpinMC:'饮水机',ShebeiBH:'D1',AnzhuangWZ:'三楼'}],Diy_Dingdan:[{Id:'order',TenantId:'tenant',ShouhouRYID:'contract',ZhaunshuKFID:'support'}],Diy_Kehu:[{Id:'customer',TenantId:'tenant',ShouhouRYID:'customer',ZhuanshuKFID:'support'}],Sys_User:['contract','customer','support','outsider','admin'].map(Id=>({Id,Name:Id,State:1,TenantId:Id==='outsider'?'other':'tenant',Level:Id==='admin'?9999:1})),diy_yuelong_device:[{XjySBID:'device',OrgId:'tenant',Remark:'{}'}],diy_xjy_iot_fault:[],mic_msg_event_log:[],mic_msgset:[{Key:'xjy_iot_fault_assigned',IsEnable:1,Type:'["平台内部"]',Receivers:'[]',ReceiversRoles:'[]'}]};
   db.Diy_ShouhouDD=[];db.diy_shouhousp=[];db.Diy_ShouhouFlowLog=[];
   db.Sys_User.forEach(u=>u.RoleIds='["e0d8e90e-de93-4937-9988-176095377d32"]');
-  db.Sys_User.push({Id:'dispatcher',Name:'客服',State:1,TenantId:'tenant',Level:1,RoleIds:'["e757d4f5-e204-4039-9624-960bc3c60cbf"]'});
-  db.sys_role=[{Id:'e0d8e90e-de93-4937-9988-176095377d32',Level:1},{Id:'e757d4f5-e204-4039-9624-960bc3c60cbf',Level:1},{Id:'admin-role-0000000000000000',Level:9999}];
+  db.Sys_User.push({Id:'dispatcher',Name:'客服主管',State:1,TenantId:'tenant',Level:1,RoleIds:JSON.stringify([{Id:supervisorRole}])});
+  db.Sys_User.push({Id:'ordinary',Name:'客服',State:1,TenantId:'tenant',Level:1,RoleIds:JSON.stringify([{Id:supportRole}])});
+  db.Diy_Dingdan[0].KehuID='customer';
+  db.sys_role=[{Id:'e0d8e90e-de93-4937-9988-176095377d32',Level:1},{Id:supportRole,Level:1},{Id:supervisorRole,Level:5},{Id:'admin-role-0000000000000000',Level:9999}];
   db.Sys_User.find(u=>u.Id==='admin').RoleIds='[\"admin-role-0000000000000000\"]';
-  db.sys_rolelimit=[{RoleId:'e757d4f5-e204-4039-9624-960bc3c60cbf',Permission:'[\"iotfault-assign\"]'}];
+  db.sys_rolelimit=[{RoleId:supervisorRole,Permission:'["iotfault-assign"]'},{RoleId:supportRole,Permission:'["iotfault-assign"]'}];
   const sent=[],failUsers=new Set(),failTables=new Set();
   function query(sql){
     const args={};
     const api={AddInParameter(k,v){args[k]=v;return api},First(){return clone(api.ToArray()[0]||null)},ToArray(){
       let table=/FROM\s+(\w+)/i.exec(sql)?.[1];
       let rows=clone(db[table]||[]);
-      if(table==='sys_role') rows=rows.filter(r=>Object.values(args).includes(r.Id));
+      if(table==='sys_role') rows=rows.filter(r=>!r.IsDeleted&&Object.values(args).includes(r.Id));
       else if(table==='sys_rolelimit') rows=rows.filter(r=>Object.values(args).includes(r.RoleId));
       else if(table==='diy_xjy_iot_fault'){
         if(sql.includes('LEFT JOIN Diy_ShouhouDD'))return rows.filter(r=>r.Status==='处理中'&&r.TaskId&&db.Diy_ShouhouDD.some(t=>t.Id===r.TaskId&&(t.Zhuangtai!==r.TaskStatus||(t.ZhuangtaiZ===9&&r.DeviceStatus!=='故障中'))));
         if(sql.includes('OpenKey=@id')) rows=rows.filter(r=>r.OpenKey===args['@id']);
         else if('@id' in args)rows=rows.filter(r=>r.Id===args['@id']);
         if(args['@status']) rows=rows.filter(r=>r.Status===args['@status']&&r.NextActionAt&&r.NextActionAt<=args['@now']);
-        if('@admin' in args)rows=rows.filter(r=>args['@admin']===1||(r.TenantId===args['@tenant']&&args['@tenant']&&(args['@manager']===1||r.RecipientId===args['@user'])));
-        if(sql.includes('GROUP BY Status')){const map={};rows.forEach(r=>map[r.Status]=(map[r.Status]||0)+1);rows=Object.entries(map).map(([Status,Total])=>({Status,Total}));}
+        const supportId=db.Diy_Dingdan[0].ZhaunshuKFID?.trim()||db.Diy_Kehu[0].ZhuanshuKFID?.trim();
+        if('@admin' in args)rows=rows.filter(r=>args['@admin']===1||(r.TenantId===args['@tenant']&&args['@tenant']&&(args['@supervisor']===1||r.RecipientId===args['@user']||supportId===args['@user'])));
+        if(sql.includes('GROUP BY fault.Status')){const map={};rows.forEach(r=>map[r.Status]=(map[r.Status]||0)+1);rows=Object.entries(map).map(([Status,Total])=>({Status,Total}));}
       }else if(table==='Sys_User' && sql.includes('RoleIds LIKE')) {
         const keyword=String(args['@keyword']||'').slice(1,-1);
         const roles=Object.entries(args).filter(([k])=>k.startsWith('@role')).map(([,v])=>v.slice(1,-1));
         rows=rows.filter(r=>r.State===1&&!r.IsDeleted&&r.TenantId===args['@tenant']&&roles.some(role=>r.RoleIds.includes(role))&&(r.Name.includes(keyword)||String(r.Phone||'').includes(keyword))).slice(0,50);
-      }else if(table==='diy_yuelong_device') rows=rows.filter(r=>r.XjySBID===args['@id']);
+      }else if(table==='Diy_Dingdan' && '@order' in args) rows=rows.filter(r=>r.Id===args['@order']&&r.TenantId===args['@tenant']&&r.KehuID===args['@customer']&&!r.IsDeleted)
+        .map(r=>({OrderSupportId:r.ZhaunshuKFID?.trim()||null,CustomerSupportId:db.Diy_Kehu[0].ZhuanshuKFID?.trim()||null}));
+      else if(table==='diy_yuelong_device') rows=rows.filter(r=>r.XjySBID===args['@id']);
       else if(table==='mic_msg_event_log') rows=rows.filter(r=>r.EventId===args['@event']&&r.ReceiverUserId===args['@user']&&r.ChannelType===args['@channel']);
       else if(args['@id']) rows=rows.filter(r=>r.Id===args['@id']);
       return rows;
@@ -59,7 +66,23 @@ test('恢复保留人工状态，再次发生建立新周期',()=>{const f=fixtu
 test('故障位变化 A→B→A 不被去重吞掉',()=>{const f=fixture();for(const b of ['001000','002000','001000'])f.report(b);assert.equal(f.db.diy_xjy_iot_fault.length,3);assert.equal(f.db.diy_xjy_iot_fault.filter(r=>r.OpenKey).length,1);});
 for(const reason of ['missing','disabled','foreign'])test(`合同售后 ${reason} 时由客户售后负责，专属客服独立保留`,()=>{const f=fixture();if(reason==='missing')f.db.Diy_Dingdan[0].ShouhouRYID=null;if(reason==='disabled')f.db.Sys_User[0].State=0;if(reason==='foreign')f.db.Sys_User[0].TenantId='other';f.report('001000');f.tick();assert.deepEqual(f.sent.map(m=>m.ReceiverUserIds[0]),['customer']);assert.equal(f.db.diy_xjy_iot_fault[0].SupportUserId,'support');});
 test('合同两类人员均未配置时才通知客户售后',()=>{const f=fixture();Object.assign(f.db.Diy_Dingdan[0],{ShouhouRYID:null,ZhaunshuKFID:null});f.report('001000');f.tick();assert.deepEqual(f.sent.map(m=>m.ReceiverUserIds[0]),['customer']);});
-test('未配置任何售后时等待人工分派，客户专属客服保留为独立通知人',()=>{const f=fixture();Object.assign(f.db.Diy_Dingdan[0],{ShouhouRYID:null,ZhaunshuKFID:null});f.db.Diy_Kehu[0].ShouhouRYID=null;f.report('001000');f.tick();assert.deepEqual(f.sent,[]);assert.equal(f.db.diy_xjy_iot_fault[0].Status,'待人工分派');assert.equal(f.db.diy_xjy_iot_fault[0].SupportUserId,'support');assert.equal(f.db.diy_xjy_iot_fault[0].SupportSource,'客户专属客服');});
+test('未配置售后仍等待人工分派，订单未配置客服时保存客户专属客服',()=>{const f=fixture();Object.assign(f.db.Diy_Dingdan[0],{ShouhouRYID:null,ZhaunshuKFID:null});f.db.Diy_Kehu[0].ShouhouRYID=null;f.report('001000');f.tick();assert.deepEqual(f.sent,[]);assert.equal(f.db.diy_xjy_iot_fault[0].Status,'待人工分派');assert.equal(f.db.diy_xjy_iot_fault[0].SupportUserId,'support');assert.equal(f.db.diy_xjy_iot_fault[0].SupportSource,'客户专属客服');});
+test('首页统计只计算本人负责的故障，客服主管可看本商家全量',()=>{
+  const f=fixture();
+  f.report('001000');
+  assert.equal(f.act('Metrics','ordinary').Data.Value,0);
+  assert.equal(f.act('Metrics','support').Data.Value,1);
+  assert.equal(f.act('Metrics','dispatcher').Data.Value,1);
+  assert.equal(f.act('Metrics','outsider').Data.Value,0);
+  f.db.Diy_Dingdan[0].ZhaunshuKFID='ordinary';
+  assert.equal(f.act('Metrics','support').Data.Value,0);
+  assert.equal(f.act('Metrics','ordinary').Data.Value,1);
+  f.db.Diy_Dingdan[0].ZhaunshuKFID='';
+  assert.equal(f.act('Metrics','support').Data.Value,1);
+  assert.equal(f.act('Metrics','ordinary').Data.Value,0);
+  f.db.sys_role.find(role=>role.Id===supervisorRole).IsDeleted=1;
+  assert.equal(f.act('Metrics','dispatcher').Data.Value,0);
+});
 test('30分钟乃至次日未接单均不自动转交，旧调度只清空',()=>{const f=fixture();f.report('001000');f.tick();assert.equal(f.db.diy_xjy_iot_fault[0].NextActionAt,null);f.db.diy_xjy_iot_fault[0].NextActionAt='2026-11-02 10:30:00';f.setTime('2026-11-03 10:30:00');f.tick();assert.deepEqual(f.sent.map(m=>m.ReceiverUserIds[0]),['contract']);assert.equal(f.db.diy_xjy_iot_fault[0].NextActionAt,null);assert.equal(f.db.diy_xjy_iot_fault[0].RecipientId,'contract');});
 test('通知接口 Code=1 但渠道失败时保留固定人员并记录异常',()=>{const f=fixture();f.failUsers.add('contract');f.report('001000');f.tick();assert.equal(f.db.diy_xjy_iot_fault[0].RecipientId,'contract');assert.equal(f.db.diy_xjy_iot_fault[0].Status,'待人工分派');assert.deepEqual(f.sent,[]);});
 test('接单创建唯一维修任务与设备明细，阻止超时转交和重复建单',()=>{const f=fixture();f.report('001000');f.tick();for(let i=0;i<4;i++)assert.equal(f.act('Acknowledge').Code,1);f.setTime('2026-11-02 11:00:00');f.tick();assert.equal(f.sent.length,1);assert.equal(f.act('Unavailable').Code,0);assert.equal(f.db.Diy_ShouhouDD.length,1);assert.equal(f.db.diy_shouhousp.length,1);assert.equal(f.db.Diy_ShouhouDD[0].LeixingZ,4);assert.equal(f.db.Diy_ShouhouDD[0].ShouhouRYID,'contract');assert.equal(f.db.diy_shouhousp[0].KehuSBID,'device');});
@@ -87,7 +110,7 @@ test('计划时间进入审计和维修任务，指派身份及时间不可由�
   const f=fixture();f.report('001000');
   assert.equal(f.act('Assign','dispatcher',{AssignUserId:'customer',PlannedServiceAt:'2026-11-03 09:30',AssignedBy:'outsider',AssignedName:'伪造',AssignedAt:'2000-01-01 00:00:00'}).Code,1);
   const alarm=f.db.diy_xjy_iot_fault[0];assert.equal(alarm.PlannedServiceAt,'2026-11-03 09:30:00');
-  assert.equal(alarm.AssignedBy,'dispatcher');assert.equal(alarm.AssignedName,'客服');assert.equal(alarm.AssignedAt,'2026-11-02 10:00:00');
+  assert.equal(alarm.AssignedBy,'dispatcher');assert.equal(alarm.AssignedName,'客服主管');assert.equal(alarm.AssignedAt,'2026-11-02 10:00:00');
   assert.equal(JSON.parse(alarm.AttemptsJson).at(-1).PlannedServiceAt,alarm.PlannedServiceAt);
   f.tick();assert.equal(f.act('Acknowledge','customer').Code,1);
   assert.equal(f.db.Diy_ShouhouDD[0].YujiSHSJ,alarm.PlannedServiceAt);

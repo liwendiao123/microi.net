@@ -1,11 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-iot-fault-runtime
- * Version: v1.0.9
+ * Version: v1.1.2
  * Function:
- * - 保存设备故障周期，售后与专属客服分别按合同、客户取值并固定；后台各发送一次服务号通知。
- * - 仅供已校验设备上报和定时任务内部调用；必须配置 StopHttp=1、AllowAnonymous=0。
- * - 报警与设备快照同事务保存，消息由提交后的独立任务处理，不在设备上报链路发送。
+ * - 保存设备故障周期。客服优先取设备订单专属客服，订单未配置时取客户专属客服。报警与设备快照同事务写入，独立调度通知。
  */
 
 var TABLE = 'diy_xjy_iot_fault';
@@ -23,14 +21,19 @@ function parent(id, lock) {
 }
 /** 读取固定业务关系并强制同商家，拒绝错误关联带来的跨商家派单。 */
 function owners(device, support) {
-  var order = device.DingdanID ? plain(V8.FormEngine.GetFormData('Diy_Dingdan', { Id: device.DingdanID, _SelectFields:['Id','TenantId','ShouhouRYID','ZhaunshuKFID'] }, V8.DbTrans).Data) : null;
-  var customer = device.KehuID ? plain(V8.FormEngine.GetFormData('Diy_Kehu', { Id: device.KehuID, _SelectFields:['Id','TenantId','ShouhouRYID','ZhuanshuKFID'] }, V8.DbTrans).Data) : null;
+  if (support) {
+    var linkedOrder = device.DingdanID ? plain(V8.DbTrans.FromSql("SELECT NULLIF(TRIM(orders.ZhaunshuKFID),'') AS OrderSupportId,NULLIF(TRIM(customer.ZhuanshuKFID),'') AS CustomerSupportId FROM Diy_Dingdan orders LEFT JOIN Diy_Kehu customer ON customer.Id=orders.KehuID AND customer.TenantId=orders.TenantId AND IFNULL(customer.IsDeleted,0)=0 WHERE orders.Id=@order AND orders.TenantId=@tenant AND orders.KehuID=@customer AND IFNULL(orders.IsDeleted,0)=0")
+      .AddInParameter('@order',device.DingdanID).AddInParameter('@tenant',device.TenantId).AddInParameter('@customer',device.KehuID).First()) : null;
+    if(!linkedOrder)return [];
+    return linkedOrder.OrderSupportId
+      ? [{Id:linkedOrder.OrderSupportId,Source:'合同专属客服'}]
+      : [{Id:linkedOrder.CustomerSupportId,Source:'客户专属客服'}];
+  }
+  var order = device.DingdanID ? plain(V8.FormEngine.GetFormData('Diy_Dingdan', { Id: device.DingdanID, _SelectFields:['Id','TenantId','ShouhouRYID'] }, V8.DbTrans).Data) : null;
+  var customer = device.KehuID ? plain(V8.FormEngine.GetFormData('Diy_Kehu', { Id: device.KehuID, _SelectFields:['Id','TenantId','ShouhouRYID'] }, V8.DbTrans).Data) : null;
   if (order && String(order.TenantId) !== String(device.TenantId)) order = null;
   if (customer && String(customer.TenantId) !== String(device.TenantId)) customer = null;
-  return support ? [
-    { Id:order && order.ZhaunshuKFID, Source:'合同专属客服' },
-    { Id:customer && customer.ZhuanshuKFID, Source:'客户专属客服' }
-  ] : [
+  return [
     { Id:order && order.ShouhouRYID, Source:'合同售后' },
     { Id:customer && customer.ShouhouRYID, Source:'客户售后' }
   ];
@@ -44,8 +47,8 @@ function initialOwner(device,support){
 /** 每次投递前回读帐号状态和商家，不以旧缓存或前端指定接收人为准。 */
 function activeUser(id, tenant) {
   if (!id) return null;
-  var user = plain(V8.FormEngine.GetFormData('Sys_User', { Id:id, _SelectFields:['Id','Name','State','TenantId'] }, V8.DbTrans).Data);
-  return user && Number(user.State) === 1 && tenant && String(user.TenantId) === String(tenant) ? user : null;
+  var user = plain(V8.FormEngine.GetFormData('Sys_User', { Id:id, _SelectFields:['Id','Name','State','IsDeleted','TenantId'] }, V8.DbTrans).Data);
+  return user && Number(user.State) === 1 && Number(user.IsDeleted) !== 1 && tenant && String(user.TenantId) === String(tenant) ? user : null;
 }
 /** 保存业务状态时校验实际结果，失败交由上层事务回滚。 */
 function save(row) {

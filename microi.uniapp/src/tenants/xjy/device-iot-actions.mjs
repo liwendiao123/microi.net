@@ -1,9 +1,37 @@
 import { nativeFieldRoleVisibility } from '../../platform/native-field-visibility.mjs'
 import { canAddMenuRecord, canEditMenuRecord } from '../../platform/menu-permission.js'
+import { tableSelectionStatus } from '../../platform/table-selection-policy.mjs'
 
 export const DEVICE_IOT_TABLE = 'Diy_KehuSB'
 export const IOT_DEVICE_TABLE = 'diy_iot_device'
 const ACTION_FIELDS = { link: 'XuanzeIoT', unlink: 'JiechuIoT', create: 'XinzengIoT' }
+export const IOT_OCCUPANCY_FIELDS = ['KehuSBID', 'DingdanSPID', 'ShebeiWZID']
+export const IOT_SELECTOR_FIELDS = ['DeviceCode', 'DeviceName', 'Provider', 'Enabled', 'TenantId']
+
+export function deviceIoTSelectorField(field = {}, where = []) {
+  const config = configOf(field)
+  const openTable = config.OpenTable || {}
+  return { ...field, config: { ...config, OpenTable: {
+    ...openTable,
+    SelectionDisabledFields: openTable.SelectionDisabledFields || IOT_OCCUPANCY_FIELDS,
+    SelectionDisabledText: openTable.SelectionDisabledText || '已关联设备',
+    MultipleSelect: false,
+    PropsWhere: [...(Array.isArray(openTable.PropsWhere) ? openTable.PropsWhere : []), ...where]
+  } } }
+}
+
+export function assertUnoccupiedIoTDevice(row) {
+  if (!row?.Id) throw new Error('请选择一台 IoT 设备')
+  const status = tableSelectionStatus(row, IOT_OCCUPANCY_FIELDS)
+  if (status === 'occupied') throw new Error('该 IoT 设备已关联或被占用，请选择未关联的设备')
+  if (status === 'unknown') throw new Error('无法确认 IoT 设备的关联状态，请重新打开列表')
+}
+
+export function installationIoTSelectionValues(row) {
+  assertUnoccupiedIoTDevice(row)
+  const providers = { yunque: '云雀（世虹）', yuelong: '跃龙（万能板）', xinjiyuan: '新纪源' }
+  return { IoTDeviceId: row.Id, IoTDeviceNames: [providers[row.Provider] || row.Provider, row.DeviceCode, row.DeviceName].filter(Boolean).join(' / ') }
+}
 
 export function isDeviceIoTSelector(table, field) {
   return String(table || '').toLowerCase() === DEVICE_IOT_TABLE.toLowerCase()
@@ -65,8 +93,7 @@ export function deviceIoTWhere(form = {}, user = {}) {
 export async function saveDeviceIoTBinding(action, context, selected, update) {
   assertDeviceIoTAction(action, context)
   if (!['link', 'unlink'].includes(action)) throw new Error('不支持此关联操作')
-  if (action === 'link' && !selected?.Id) throw new Error('请选择一台 IoT 设备')
-  if (action === 'link' && String(selected.KehuSBID || '').trim()) throw new Error('该 IoT 设备已关联设备，请选择未关联的设备')
+  if (action === 'link') assertUnoccupiedIoTDevice(selected)
   // 不提交设备整行或客户端商家值；服务端表单事件在事务中重算标签并核对归属与占用。
   const result = await update(DEVICE_IOT_TABLE, {
     Id: context.form.Id,

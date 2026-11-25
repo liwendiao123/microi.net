@@ -1,10 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-iot-fault-action
- * Version: v1.1.1
+ * Version: v1.1.4
  * Function:
- * - 按数据库有效身份控制查询、人工指派和接单，同一事务创建唯一维修任务及设备明细。
- * - 通知由后台任务投递，服务和验收沿用售后流程，不能绕过任务直接结单。
+ * - 按设备订单专属客服、订单未配置时的客户专属客服、同商家客服主管或已指派售后统计故障，并校验操作权限。
  */
 
 // 当前账号、有效角色和菜单按钮授权均来自主库；不使用客户端角色或固定派单角色名单。
@@ -25,7 +24,7 @@ function faultRoleIds(value) {
 function faultMenuPermission(user) {
   // 列表/详情数据处理事件可能没有写事务，仍从主库读取当前授权事实。
   var permissionDb = V8.DbTrans || V8.Db;
-  var ids = faultRoleIds(user.RoleIds), result = { Admin: false, CanAssign: false };
+  var ids = faultRoleIds(user.RoleIds), result = { Admin: false, CanAssign: false, SupportSupervisor: false };
   if (!ids.length || Number(user.State) !== 1 || Number(user.IsDeleted) === 1) return result;
   var cache = V8.CacheData, key = 'FaultAssign:' + String(user.Id);
   if (cache && cache[key]) return cache[key];
@@ -36,6 +35,7 @@ function faultMenuPermission(user) {
   for (var n = 0; n < roles.length; n++) {
     active.push(String(roles[n].Id));
     if (Number(user.Level) >= 9999 && Number(roles[n].Level) >= 9999) result.Admin = true;
+    if (String(roles[n].Id) === '1c4283aa-68c4-4680-a066-f931f593435e') result.SupportSupervisor = true;
   }
   if (result.Admin) result.CanAssign = true;
   if (!result.Admin && active.length) {
@@ -70,21 +70,20 @@ function recordId(value){
 }
 function get(table,id){var r=V8.FormEngine.GetFormData(table,{Id:id},V8.DbTrans);return r&&Number(r.Code)===1?plain(r.Data):null;}
 function checked(r,message){if(!r||Number(r.Code)!==1)throw new Error(r&&r.Msg||message);return r;}
-var dispatcherRoles=['b88f4300-839a-49ef-bbfc-97edf8366579','1c4283aa-68c4-4680-a066-f931f593435e','e757d4f5-e204-4039-9624-960bc3c60cbf','db047458-c721-40f7-8191-bf46ee090d6e','18b082ac-b146-4175-a64c-3ada653bcbea','01KKXHE2XYV2AP8DH2VNYV7B01'];
 var serviceRoles=['b88f4300-839a-49ef-bbfc-97edf8366579','e0d8e90e-de93-4937-9988-176095377d32','5c5e9de0-1f1f-4c8c-be8b-2c86df093433','79bddd8f-eebb-45c0-9a11-6f4238336774','1d2773cd-7ca7-4a76-992d-2eccc81f15ad'];
 function hasRole(u,ids){var roles=faultRoleIds(u.RoleIds);return ids.some(function(id){return roles.indexOf(id)>=0;});}
 var actor=V8.CurrentUser||{},action=String(V8.Param.Action||(V8.Param._FieldId?'Candidates':'Metrics'));
 if(!actor.Id)return {Code:0,Msg:'请先登录'};
 // 写权限采用数据库当前角色和帐号状态，前端只能提交目标人员编号。
 var user=get('Sys_User',actor.Id);
-if(!user||Number(user.State)!==1)return {Code:0,Msg:'帐号不可用'};
+if(!user||Number(user.State)!==1||Number(user.IsDeleted)===1)return {Code:0,Msg:'帐号不可用'};
 var authorization=faultMenuPermission(user);
-var admin=authorization.Admin,manager=authorization.CanAssign||Number(user.Level)>=9998||hasRole(user,dispatcherRoles);
 if(action==='Capabilities')return {Code:1,Data:authorization};
-var where='IFNULL(IsDeleted,0)=0 AND (@admin=1 OR (TenantId=@tenant AND @tenant<>@empty AND (@manager=1 OR RecipientId=@user OR SupportUserId=@user)))';
-function query(sql){return V8.DbTrans.FromSql(sql).AddInParameter('@admin',admin?1:0).AddInParameter('@tenant',String(user.TenantId||'')).AddInParameter('@empty','').AddInParameter('@manager',manager?1:0).AddInParameter('@user',user.Id);}
+// 订单客服字段为空时实时查同商家客户，避免客户或订单换人后旧客服继续看到报警。
+var where="IFNULL(fault.IsDeleted,0)=0 AND (@admin=1 OR (fault.TenantId=@tenant AND @tenant<>'' AND (@supervisor=1 OR fault.RecipientId=@user OR EXISTS (SELECT 1 FROM Diy_KehuSB device INNER JOIN Diy_Dingdan orders ON orders.Id=device.DingdanID AND orders.TenantId=device.TenantId AND orders.KehuID=device.KehuID AND IFNULL(orders.IsDeleted,0)=0 LEFT JOIN Diy_Kehu customer ON customer.Id=orders.KehuID AND customer.TenantId=orders.TenantId AND IFNULL(customer.IsDeleted,0)=0 WHERE device.Id=fault.ParentId AND device.TenantId=fault.TenantId AND IFNULL(device.IsDeleted,0)=0 AND COALESCE(NULLIF(TRIM(orders.ZhaunshuKFID),''),NULLIF(TRIM(customer.ZhuanshuKFID),''))=@user))))";
+function query(sql){return V8.DbTrans.FromSql(sql).AddInParameter('@admin',authorization.Admin?1:0).AddInParameter('@tenant',String(user.TenantId||'')).AddInParameter('@supervisor',authorization.SupportSupervisor?1:0).AddInParameter('@user',user.Id);}
 if(action==='Metrics'){
-  var rows=plain(query('SELECT Status,COUNT(*) AS Total FROM diy_xjy_iot_fault WHERE '+where+' GROUP BY Status').ToArray())||[];
+  var rows=plain(query('SELECT fault.Status,COUNT(*) AS Total FROM diy_xjy_iot_fault fault WHERE '+where+' GROUP BY fault.Status').ToArray())||[];
   var counts={Value:0,Pending:0,Processing:0,Unassigned:0};
   rows.forEach(function(r){var n=Number(r.Total)||0;if(r.Status==='待接单')counts.Pending+=n;if(r.Status==='处理中')counts.Processing+=n;if(r.Status==='待人工分派')counts.Unassigned+=n;});
   counts.Value=counts.Pending+counts.Unassigned;
@@ -95,7 +94,7 @@ if(action==='Metrics'){
 if(['Candidates','Assign','Acknowledge','Complete'].indexOf(action)<0)return {Code:0,Msg:'不支持的处理动作'};
 var id=recordId(V8.Param.Id)||recordId(V8.Param._FormData);
 if(!id)return {Code:0,Msg:'缺少有效的报警编号'};
-var row=plain(query('SELECT * FROM diy_xjy_iot_fault WHERE '+where+' AND Id=@id'+(action==='Candidates'?'':' FOR UPDATE')).AddInParameter('@id',id).First());
+var row=plain(query('SELECT fault.* FROM diy_xjy_iot_fault fault WHERE '+where+' AND fault.Id=@id'+(action==='Candidates'?'':' FOR UPDATE')).AddInParameter('@id',id).First());
 if(!row)return {Code:0,Msg:'报警不存在或无权处理'};
 if(action==='Candidates'){
   if(!authorization.CanAssign)return {Code:0,Msg:'没有指派接单权限'};

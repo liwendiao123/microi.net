@@ -24,6 +24,37 @@ function fixture(handler = () => null, options = {}) {
 }
 const confirm = async () => true
 
+test('服务端回执等待结束后，及时解除锁并保留超时指令的原编号', async () => {
+  const elapsed = command({ State: 'TimedOut', Terminal: true, Message: '等待设备回执超时，无法确认设备是否执行。' })
+  const { session, calls, notices } = fixture(({ Action }) =>
+    Action === 'Status' ? { Code: 1, Data: { Command: elapsed } } : null)
+  await session.execute('power-on', { confirm })
+  assert.equal(session.state.uncertainId, '')
+  assert.equal(session.state.command.CommandId, commandId)
+  assert.equal(calls.filter(item => item.Action === 'Dispatch').length, 1)
+  assert.deepEqual(notices, [{ title: '操作超时', message: elapsed.Message }])
+})
+
+test('已打开页面在服务端回执期限到达时自动回读并解除原指令锁', async () => {
+  let value = { ...descriptor(), Ready: false, PendingCommand: command({ WaitSeconds: 2 }) }
+  let timer
+  const { session, calls } = fixture(() => ({ Code: 1, Data: value }), {
+    scheduleRefresh(callback, milliseconds) { timer = { callback, milliseconds }; return 1 },
+    cancelRefresh() { timer = null }
+  })
+  await session.inspect()
+  assert.equal(session.state.uncertainId, commandId)
+  assert.ok(timer.milliseconds >= 2000)
+  value = { ...descriptor(), PendingCommand: null, LatestCommand: command({ State: 'TimedOut', Terminal: true }) }
+  await timer.callback()
+  assert.equal(session.state.descriptor.Ready, true)
+  assert.equal(session.state.uncertainId, '')
+  assert.equal(session.state.command.State, 'TimedOut')
+  assert.ok(calls.every(item => item.Action === 'Inspect'))
+  session.dispose()
+  assert.equal(timer, null)
+})
+
 test('刷新接纳同编号终态解除旧锁；空列表及另一条指令不能误解除', async () => {
   let value = { ...descriptor(), PendingCommand: command({ Operation: 'week-schedule' }) }
   const { session } = fixture(() => ({ Code: 1, Data: value }))

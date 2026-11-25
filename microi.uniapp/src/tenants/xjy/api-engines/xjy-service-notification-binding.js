@@ -1,14 +1,14 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-service-notification-binding
- * Version: v1.0.4
+ * Version: v1.0.5
  * Function:
- * - 本人服务号通知绑定状态、空绑定准备及官方 OAuth 授权入口；只读取报修规则指定的发送服务号，保留冲突旧绑定，不发送通知、不返回 OpenId 或密钥。
+ * - 本人服务号通知状态、微信小程序原生确认绑定及旧版 OAuth 兼容；保留既有绑定与权限，保护微信身份和凭据。
  */
 
 // 用户与租户只来自当前会话。小程序身份和公众号身份不能互相替代。
 var action = String(V8.Param.Action || 'Status');
-if (['Status', 'Prepare', 'Authorize'].indexOf(action) < 0) return { Code: 0, Msg: '不支持的绑定动作。' };
+if (['Status', 'Prepare', 'Authorize', 'BindMiniProgram'].indexOf(action) < 0) return { Code: 0, Msg: '不支持的绑定动作。' };
 var userId = String(V8.CurrentUser && V8.CurrentUser.Id || '').trim();
 if (!userId) return { Code: 1001, Msg: '请先登录后开启服务号通知。' };
 
@@ -84,6 +84,49 @@ try {
   }
 
   if (conflict) return { Code: 0, Msg: '当前账号已有其它或归属不明的服务号绑定，请联系管理员核对后再授权。' };
+  if (action === 'BindMiniProgram') {
+    var code = V8.Param.LoginCode;
+    if (clean(V8.OsClient).toLowerCase() !== 'xjy' || typeof code !== 'string' || !/^[A-Za-z0-9_-]{8,512}$/.test(code)) {
+      return { Code: 0, Msg: '未取得有效的微信身份，请从小程序重新确认绑定。' };
+    }
+    var verified = V8.ApiEngine.Run('xjy-service-account-followers', { Action: 'VerifyBinding', LoginCode: code }, V8.DbTrans);
+    if (!verified || Number(verified.Code) !== 1) return { Code: 0, Msg: '微信身份核验暂时失败，请稍后重试。' };
+    var verifiedOpenId = clean(verified.Data && verified.Data.WxOpenId);
+    if (!verified.Data || !same(verified.Data.WxMpId, account.Id) || !/^[A-Za-z0-9_-]{8,128}$/.test(verifiedOpenId)) {
+      return { Code: 0, Msg: '暂未匹配到当前微信的关注记录。请用同一个微信关注服务号，稍后再试。' };
+    }
+    if (bound && clean(user.WxOpenId) !== verifiedOpenId) {
+      return { Code: 0, Msg: '当前账号已有另一微信绑定，请联系管理员核对。' };
+    }
+    // 入口按租户与接口 Key 串行。先检查服务号身份的归属，再条件更新本人，保护已有绑定和并发修改。
+    var duplicate = V8.FormEngine.GetFormData('sys_user', {
+      _Where: [['WxMpId', '=', account.Id], ['WxOpenId', '=', verifiedOpenId], ['State', '=', 1],
+        ['IsDeleted', '=', 0], ['Id', '<>', userId]],
+      _SelectFields: ['Id']
+    }, V8.DbTrans);
+    if (!duplicate || Number(duplicate.Code) !== 2) {
+      return { Code: 0, Msg: duplicate && Number(duplicate.Code) === 1
+        ? '当前微信已绑定其他业务账号。' : '暂时无法核验微信绑定归属，请稍后重试。' };
+    }
+    if (!bound) {
+      var bindingSave = V8.FormEngine.UptFormDataByWhere('sys_user', {
+        _Where: [['Id', '=', userId], ['State', '=', 1], ['IsDeleted', '=', 0],
+          ['WxMpId', '=', user.WxMpId == null ? null : user.WxMpId],
+          ['WxOpenId', '=', user.WxOpenId == null ? null : user.WxOpenId]],
+        WxMpId: account.Id, WxOpenId: verifiedOpenId
+      }, V8.DbTrans);
+      if (!bindingSave || Number(bindingSave.Code) !== 1) return { Code: 0, Msg: '绑定保存失败，请稍后重试。' };
+      var bindingReadback = read('sys_user', {
+        Id: userId, _Where: [['State', '=', 1], ['IsDeleted', '=', 0]], _SelectFields: ['WxMpId', 'WxOpenId']
+      }, '绑定回读失败，请稍后重试。');
+      if (!same(bindingReadback.WxMpId, account.Id) || clean(bindingReadback.WxOpenId) !== verifiedOpenId) {
+        return { Code: 0, Msg: '账号绑定已变化，请重新核验。' };
+      }
+      var bindingRefresh = V8.Method.RefreshLoginUser(userId, V8.OsClient);
+      if (!bindingRefresh || Number(bindingRefresh.Code) !== 1) return { Code: 0, Msg: '绑定身份刷新失败，请稍后重试。' };
+    }
+    return { Code: 1, Data: { BindingStatus: 'bound' } };
+  }
   if (action === 'Prepare') {
     if (!same(user.WxMpId, account.Id)) {
       // 仅在用户主动开启后补空身份的服务号归属，不写入/清空任何OpenId；条件更新保护并发变更。

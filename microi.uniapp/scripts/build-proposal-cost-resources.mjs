@@ -72,18 +72,28 @@ var costAction = String(V8.FormSubmitAction || '').toLowerCase();
 var costIsAdd = costAction === 'insert' || costAction === 'add';
 var costIsDelete = costAction === 'delete' || costAction === 'del';
 // 增删改共享父方案行锁，跨 API 节点串行计算同一方案，事务失败则点位及汇总同时回滚。
-function lockCostPlan(id) {
-  if (!id) throw new Error('请先保存需求方案，再维护安装点位');
+function lockCostPlan(id, allowDraft) {
+  if (!id) throw new Error('缺少所属需求方案');
   if (!V8.DbTrans) throw new Error('成本计算缺少表单事务');
-  var row = V8.DbTrans.FromSql('SELECT Id,HesuanNS,ShisuanNS,ShisuanNSMD FROM diy_kehufaxx WHERE Id=@p0 AND IsDeleted=0 FOR UPDATE')
+  var row = V8.DbTrans.FromSql('SELECT Id,IsDeleted,HesuanNS,ShisuanNS,ShisuanNSMD FROM diy_kehufaxx WHERE Id=@p0 FOR UPDATE')
     .AddInParameter('@p0', id).First();
-  if (!row || !row.Id) throw new Error('所属需求方案不存在或已删除');
-  return row;
+  if (row && row.Id) {
+    if (Number(row.IsDeleted || 0) === 0) return row;
+  } else if (allowDraft && /^(?:[0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(String(id))) {
+    // 原生表单保存会先校验子表权限及外键。旧版后端事件只收到表单数据，因此用预分配 ID 和登录人校验草稿归属。
+    var userId = V8.CurrentUser && V8.CurrentUser.Id;
+    if (userId) {
+      var foreign = V8.DbTrans.FromSql('SELECT Id FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 AND (UserId IS NULL OR UserId<>@p1) LIMIT 1 FOR UPDATE')
+        .AddInParameter('@p0', id).AddInParameter('@p1', userId).First();
+      if (!foreign || !foreign.Id) return null;
+    }
+  }
+  throw new Error('所属需求方案不存在或已删除');
 }
 // 只读当前父记录下的计算输入，不依赖列表分页，不读取照片或视频等重字段。
 function readCostPoints(id) {
   if (!id) return [];
-  return V8.DbTrans.FromSql('SELECT Id,AnzhuangdianweiId,ShebeiSL,Renshu,DangqianYSFS,TongzhuangSDJ,DangqianYSSBSL,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,IsDeleted FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 ORDER BY Id FOR UPDATE')
+  return V8.DbTrans.FromSql('SELECT Id,UserId,AnzhuangdianweiId,ShebeiSL,Renshu,DangqianYSFS,TongzhuangSDJ,DangqianYSSBSL,ShebeiDJZL,ShebeiDJ,GenghuanLXJG,IsDeleted FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 ORDER BY Id FOR UPDATE')
     .AddInParameter('@p0', id).ToArray();
 }
 // 部分更新必须合并权威 OldForm，防止只改场所名称时把价格或人数重置为零。
@@ -101,16 +111,16 @@ function applyCostForm(values) {
 }
 `
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.0.1',
-  '锁定父方案并校验归属和输入，按父方案统一年数计算点位费用；小程序快速新增和复制在锁内按最大点位排序加一。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.1.1',
+  '校验点位归属和输入，已保存方案按其试算年数计算，新增方案允许按预分配关联先保存点位；小程序快速新增和复制在父方案锁内分配排序。', server + `
 var form = mergedCostForm();
 var oldParent = V8.OldForm && V8.OldForm.AnzhuangdianweiId;
 if (oldParent && oldParent != form.AnzhuangdianweiId) return { Code: 0, Msg: '安装点位不能直接转移到另一需求方案，请复制到目标方案' };
-var parent = lockCostPlan(form.AnzhuangdianweiId);
+var parent = lockCostPlan(form.AnzhuangdianweiId, true);
 if (costIsDelete) return { Code: 1 };
-var error = validateProposalCostInputs(form, true);
+var error = validateProposalCostInputs(form, true) || (!parent && validateProposalCostInputs(form, false));
 if (error) return { Code: 0, Msg: error };
-if (costIsAdd && V8.Param && Number(V8.Param._ProposalAppendPoint) === 1) {
+if (parent && costIsAdd && V8.Param && Number(V8.Param._ProposalAppendPoint) === 1) {
   // 与点位汇总共用父方案行锁，防止两个终端同时从同一个最大值分配排序。
   var highest = V8.DbTrans.FromSql('SELECT Paixu FROM diy_anzhuang_dw WHERE AnzhuangdianweiId=@p0 AND IsDeleted=0 AND Paixu IS NOT NULL ORDER BY Paixu DESC LIMIT 1 FOR UPDATE')
     .AddInParameter('@p0', parent.Id).First();
@@ -118,14 +128,15 @@ if (costIsAdd && V8.Param && Number(V8.Param._ProposalAppendPoint) === 1) {
 }
 if (!costPresent(form.ShebeiSL)) V8.Form.ShebeiSL = form.ShebeiSL = 1;
 if (!costPresent(form.DangqianYSSBSL) && (costIsAdd || costPresent(form.DangqianYSFS))) V8.Form.DangqianYSSBSL = form.DangqianYSSBSL = 1;
-applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent)));
+applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent || { HesuanNS: form.HesuanNS })));
 return { Code: 1 };
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.1.7',
-  '点位新增、修改、复制或删除后，在同一事务按全部点位汇总设备总数、当前及合作后费用。当前单台水电费分别乘各点位当前设备数量后汇总，服务费直接累加。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.1.9',
+  '点位新增、修改、复制或删除后，在同一事务刷新已保存方案的设备总数、人数和费用汇总；未保存方案在首次保存时统一汇总。', server + `
 var form = mergedCostForm();
-var parent = lockCostPlan(form.AnzhuangdianweiId);
+var parent = lockCostPlan(form.AnzhuangdianweiId, true);
+if (!parent) return { Code: 1 };
 var points = readCostPoints(parent.Id);
 var update = aggregateInstallationPointCosts(points, proposalCostYears(parent));
 update.ShebeiZS = String(update.HezuoHYSSBSL);
@@ -135,8 +146,8 @@ if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '需
 return { Code: 1 };
 `)
 
-event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.1.7',
-  '统一试算年数并批量更新点位计算，主表设备总数及当前、合作后字段由全部点位合计。当前单台水电费分别乘各点位当前设备数量后汇总，服务费直接累加。', server + `
+event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.2.0',
+  '按方案试算年数批量重算点位，包括方案首次保存前已关联的点位，并累计所有点位的设备数、人数和费用。', server + `
 if (costIsDelete) return { Code: 1 };
 var form = mergedCostForm();
 var error = validateProposalCostInputs(form, false);
@@ -144,6 +155,15 @@ if (error) return { Code: 0, Msg: error };
 var years = proposalCostYears(form);
 if (!costIsAdd) lockCostPlan(form.Id);
 var points = readCostPoints(form.Id);
+if (costIsAdd && points.length) {
+  // 先保存的点位归其创建人所有，首次保存方案时不能认领另一登录人的点位。
+  var userId = V8.CurrentUser && V8.CurrentUser.Id;
+  for (var pointIndex = 0; pointIndex < points.length; pointIndex++) {
+    if (!userId || String(points[pointIndex].UserId || '') !== String(userId)) {
+      return { Code: 0, Msg: '需求方案中包含其他用户录入的未归档点位' };
+    }
+  }
+}
 // 一次批量调用共享原事务；不触发点位事件，避免父子相互递归重算。
 var updates = [];
 for (var i = 0; i < points.length; i++) {
@@ -183,9 +203,11 @@ window.CalcInstallationPointCosts = function () {
 window.CalcInstallationPointCosts();
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'OutFormV8', '前端表单提交后V8事件', 'v1.0.1',
-  '点位关闭后刷新父表当前及合作后汇总，不重复写库。', `
+event('diy_anzhuang_dw', '需求方案安装点位', 'OutFormV8', '前端表单提交后V8事件', 'v1.1.0',
+  '点位成功新增、修改或删除后刷新父方案费用；直接关闭点位表单时立即结束。', `
 if (V8.LoadMode === 'Design') return;
+// 关闭确认也会触发退出事件。此时没有已提交的数据需要刷新，避免阻塞弹窗关闭。
+if (['Insert', 'Update', 'Delete'].indexOf(V8.FormOutAction) < 0) return;
 // 子表详情的 ParentV8 可能是字段级上下文；优先调用主表 InFormV8 暴露的闭包。
 if (typeof window.CalcHezuohou === 'function') {
   await window.CalcHezuohou();
@@ -197,25 +219,24 @@ if (typeof window.CalcHezuohou === 'function') {
 }
 `)
 
-event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.0.0',
-  '当前及合作后费用均刷新全部点位汇总；新增只继承试算年数和顺序，所有点位使用主表年数。', `
+event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.1.7',
+  '新增方案默认试算一年并沿用同客户的排序规则，按主表年数刷新点位费用，并直接回填派生字段以避免触发重复刷新。', `
 if (V8.LoadMode === 'Design') return;
+if (V8.FormMode === 'Add' && !costPresent(V8.Form.HesuanNS)) V8.Form.HesuanNS = 1;
 window.CalcProposalCooperationAmounts = function () {
   var cooperationAmounts = proposalCooperationAmounts(V8.Form);
   for (var amountName in cooperationAmounts) V8.FormSet(amountName, cooperationAmounts[amountName]);
 };
 window.CalcProposalCooperationAmounts();
-// 新增只继承试算周期，不继承上一方案的现状、点位汇总或设备报价。
+// 新方案的试算年数独立设置，仅查询上一份方案的排序。
 if (V8.FormMode === 'Add' && V8.Form.KehuID) {
   var previous = await V8.FormEngine.GetTableData('diy_kehufaxx', {
     _Where: [['KehuID', '=', V8.Form.KehuID]], _OrderBy: 'Paixu', _OrderByType: 'DESC',
     _PageIndex: 1, _PageSize: 1,
-    _SelectFields: ['HesuanNS','Paixu']
+    _SelectFields: ['Paixu']
   });
   if (previous && previous.Code == 1 && previous.Data && previous.Data.length) {
     var source = previous.Data[0];
-    var inherited = ['HesuanNS'];
-    for (var i = 0; i < inherited.length; i++) if (costPresent(source[inherited[i]])) V8.Form[inherited[i]] = source[inherited[i]];
     V8.Form.Paixu = costNumber(source.Paixu) + 1;
   }
 }
@@ -230,16 +251,17 @@ var requestId = 0;
 V8.RefreshProposalPointCosts = async function () {
   var request = ++requestId, years = proposalCostYears(V8.Form);
   V8.Form.ShisuanNS = V8.Form.ShisuanNSMD = years;
+  var values;
   if (V8.FormMode === 'Add') {
-    var empty = aggregateInstallationPointCosts([], years);
-    for (var name in empty) V8.FormSet(name, empty[name]);
-    return;
+    values = aggregateInstallationPointCosts([], years);
+  } else {
+    var result = await V8.ApiEngine.Run('xjy_compare_customer_proposals', { Ids: [V8.Form.Id], Years: years });
+    if (request !== requestId) return;
+    if (!result || result.Code != 1 || !result.Data || !result.Data.length) { V8.Tips(result && result.Msg || '比价汇总读取失败', false); return; }
+    values = result.Data[0].CostFields;
   }
-  var result = await V8.ApiEngine.Run('xjy_compare_customer_proposals', { Ids: [V8.Form.Id], Years: years });
-  if (request !== requestId) return;
-  if (!result || result.Code != 1 || !result.Data || !result.Data.length) { V8.Tips(result && result.Msg || '比价汇总读取失败', false); return; }
-  var values = result.Data[0].CostFields;
-  for (var key in values) V8.FormSet(key, values[key]);
+  // 汇总字段是计算结果，使用 FormSet 会再次触发设备数量的刷新事件。
+  for (var key in values) V8.Form[key] = values[key];
 };
 window.CalcHezuohou = function () { return V8.RefreshProposalPointCosts(); };
 // 表格行内编辑会在字段事件结束后自动保存。轮询当前点位，确认服务端提交及父表汇总
