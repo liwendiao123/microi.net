@@ -1,0 +1,483 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFile, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import * as releaseLocks from './release-lock.mjs';
+
+const upstreamRepositories = {
+    api: ['Microi.Server/Microi.net', 'Microi.Server/Microi.AI', 'Microi.Server/Microi.MCP',
+        'Microi.Server/Microi.WorkFlow', 'Microi.Server/Microi.Vision'],
+    pc: ['Microi.Client/src/views/webos'],
+};
+const gitOptions = { encoding: 'utf8', timeout: 5000, windowsHide: true };
+const runGit = (directory, ...args) => spawnSync('git', ['-C', directory, ...args], gitOptions);
+const execGit = promisify(execFile);
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const samePath = (left, right) => {
+    const normalize = value => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
+    return normalize(left) === normalize(right);
+};
+function releaseWorktrees(workspace) {
+    if (releaseLocks.releaseWorktrees) return releaseLocks.releaseWorktrees(workspace);
+    // 原工作区可能尚未合入新版锁；收尾检查仍从 Git 的真实登记读取主工作树。
+    const current = fs.realpathSync(workspace);
+    const result = runGit(current, 'worktree', 'list', '--porcelain', '-z');
+    if (result.status !== 0) throw new Error('无法核对任务所属的共享 Git 工作树。');
+    const roots = result.stdout.split('\0').filter(value => value.startsWith('worktree ')).map(value => path.resolve(value.slice(9)));
+    if (!roots.length) throw new Error('未找到任务所属的主工作树。');
+    return roots;
+}
+
+function readJson(file) {
+    if (!fs.lstatSync(file).isFile()) throw new Error(`发布记录必须为普通文件：${file}`);
+    const bytes = fs.readFileSync(file);
+    return { content: JSON.parse(bytes.toString()), sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
+function verifySource(workspace, repo, commit) {
+    const relativeName = repo === '.' || /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(repo);
+    if (!relativeName || (repo !== '.' && repo.split('/').some(part => part === '.' || part === '..')) || !/^[0-9a-f]{40}$/.test(commit)) {
+        throw new Error('发布合入证明的仓库路径或提交号无效。');
+    }
+    const result = runGit(path.resolve(workspace, repo), 'merge-base', '--is-ancestor', commit, 'HEAD');
+    if (result.status !== 0) throw new Error(`发布候选未合入 ${repo} 的 ${commit}。`);
+}
+
+function relativeSource(value) {
+    return typeof value === 'string' && value.length > 0 && !path.isAbsolute(value)
+        && !value.includes('\\') && !value.split('/').some(part => !part || part === '.' || part === '..');
+}
+
+function requireRepository(primary, repository) {
+    if (repository !== '.' && !relativeSource(repository)) throw new Error('任务源码仓库路径无效。');
+    const root = path.resolve(primary, repository);
+    const result = runGit(root, 'rev-parse', '--show-toplevel');
+    if (result.status !== 0 || !samePath(result.stdout.trim(), root)) throw new Error(`任务源码不是独立仓库：${repository}。`);
+    return root;
+}
+
+function requireRegularPath(root, relative) {
+    if (!relativeSource(relative)) throw new Error('任务源码文件路径无效。');
+    const resolvedRoot = fs.realpathSync(root);
+    const target = path.join(resolvedRoot, relative);
+    let current = target;
+    while (!samePath(current, resolvedRoot)) {
+        const entry = fs.lstatSync(current);
+        if (entry.isSymbolicLink()) throw new Error('任务源码路径不允许符号链接或目录联接。');
+        current = path.dirname(current);
+    }
+    if (!fs.lstatSync(target).isFile()) throw new Error('任务源码必须是普通文件。');
+    return target;
+}
+
+function sourceGitBlob(root, relative, bytes) {
+    // 按仓库自身的文本换行规则比较源码，避免 Windows checkout 的 CRLF 被误判为丢失修复。
+    // hash-object 不带 -w，只读计算，不向公开仓写入闭源 Git 对象。
+    const result = spawnSync('git', ['-C', root, 'hash-object', `--path=${relative}`, '--stdin'],
+        { ...gitOptions, input: bytes });
+    const blob = result.stdout?.trim();
+    if (result.status !== 0 || !/^[a-f0-9]{40}$/.test(blob || '')) throw new Error('无法计算任务源码的 Git 内容指纹。');
+    return blob;
+}
+
+function taskRecord(workspace, filename) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.json$/.test(filename || '')) throw new Error('任务记录文件名无效。');
+    const primary = releaseWorktrees(workspace)[0];
+    const file = requireRegularPath(primary, `.tmp/microi-release-coordination/${filename}`);
+    return { primary, file, ...readJson(file) };
+}
+
+function withTaskRecordLock(workspace, filename, operation) {
+    const before = taskRecord(workspace, filename);
+    const directory = `${before.file}.lock`;
+    const owner = JSON.stringify({ pid: process.pid, token: randomUUID() });
+    try { fs.mkdirSync(directory); }
+    catch (error) {
+        if (error.code === 'EEXIST') throw new Error('任务协调记录正被其它操作占用；未知或遗留锁不得自动抢占。');
+        throw error;
+    }
+    const ownerFile = path.join(directory, 'owner.json');
+    let ownerCreated = false;
+    let failure;
+    let result;
+    try {
+        fs.writeFileSync(ownerFile, owner, { flag: 'wx', mode: 0o600 });
+        ownerCreated = true;
+        const record = taskRecord(workspace, filename);
+        if (record.sha256 !== before.sha256) throw new Error('取得任务锁时记录已经变化。');
+        const assertOwned = () => {
+            if (!fs.lstatSync(directory).isDirectory() || !fs.lstatSync(ownerFile).isFile()
+                || fs.readFileSync(ownerFile, 'utf8') !== owner) throw new Error('任务协调锁归属发生变化。');
+        };
+        result = operation(record, assertOwned);
+    } catch (error) { failure = error; }
+    try {
+        if (ownerCreated) {
+            if (!fs.lstatSync(ownerFile).isFile() || fs.readFileSync(ownerFile, 'utf8') !== owner
+                || fs.readdirSync(directory).some(name => name !== 'owner.json')) {
+                throw new Error('任务协调锁已变化，保留现场并拒绝自动清除。');
+            }
+            fs.unlinkSync(ownerFile);
+        }
+        fs.rmdirSync(directory);
+    } catch (error) {
+        if (failure) failure = new AggregateError([failure, error], `${failure.message}\n${error.message}`);
+        else failure = error;
+    }
+    if (failure) throw failure;
+    return result;
+}
+
+function writeTaskRecord(record, content, assertOwned) {
+    // 只更新刚刚读取且未发生并行修改的任务记录，不能覆盖另一会话的新进度。
+    if (readJson(record.file).sha256 !== record.sha256) throw new Error('任务记录已被其它会话更新。');
+    assertOwned();
+    const pending = `${record.file}.${process.pid}.${randomUUID()}.next`;
+    let created = false;
+    try {
+        fs.writeFileSync(pending, `${JSON.stringify(content, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+        created = true;
+        if (readJson(record.file).sha256 !== record.sha256) throw new Error('任务记录已被其它会话更新。');
+        assertOwned();
+        fs.renameSync(pending, record.file);
+    } finally {
+        if (created && fs.existsSync(pending)) fs.unlinkSync(pending);
+    }
+}
+
+function temporaryTaskPaths(primary, record, additional = []) {
+    if (!Array.isArray(additional)) throw new Error('任务临时路径必须是数组。');
+    if (record.temporaryPaths !== undefined && !Array.isArray(record.temporaryPaths)) throw new Error('记录中的 temporaryPaths 必须是数组。');
+    const values = [...additional, ...(record.temporaryPaths || [])];
+    for (const automatic of [record.worktree, record.temporaryRoot]) {
+        if (automatic !== undefined && automatic !== null && automatic !== '') values.push(automatic);
+    }
+    const paths = [];
+    for (const value of values) {
+        if (typeof value !== 'string' || !value.trim()) throw new Error('任务临时路径必须是非空字符串。');
+        const target = path.resolve(primary, value);
+        if (samePath(target, primary)) continue;
+        const toPrimary = path.relative(target, primary);
+        const containsPrimary = !toPrimary || toPrimary !== '..' && !toPrimary.startsWith(`..${path.sep}`) && !path.isAbsolute(toPrimary);
+        if (target === path.parse(target).root || containsPrimary
+            || samePath(target, path.join(primary, '.tmp')) || samePath(target, path.join(primary, '.git'))) {
+            throw new Error('不能将共享工作区或共享临时根登记为任务清理目标。');
+        }
+        if (!paths.some(item => samePath(item, target))) paths.push(target);
+    }
+    return paths.sort();
+}
+
+const deliveryManifestHash = delivery => sha256(JSON.stringify({
+    sourceFiles: delivery.sourceFiles, sourceRepositories: delivery.sourceRepositories, temporaryPaths: delivery.temporaryPaths
+}));
+
+function nestedSourceRepositories(root) {
+    const result = [];
+    const pending = [root];
+    const skip = new Set(['.git', '.tmp', 'node_modules', 'bin', 'obj', 'TestResults']);
+    while (pending.length) {
+        const directory = pending.pop();
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            if (!entry.isDirectory() || entry.isSymbolicLink() || skip.has(entry.name)) continue;
+            const child = path.join(directory, entry.name);
+            if (fs.existsSync(path.join(child, '.git'))) result.push(path.relative(root, child).replaceAll('\\', '/'));
+            pending.push(child);
+        }
+    }
+    return result;
+}
+
+/** 保存任务的最小源码指纹；此步骤不删除目录，也不将“本地测试通过”改成“交付完成”。 */
+export function captureTaskDelivery(workspace, filename, { files, temporaryPaths = [] } = {}) {
+    return withTaskRecordLock(workspace, filename, (record, assertOwned) => {
+    if (!Array.isArray(files) || !files.length || files.length > 1000) throw new Error('任务交付必须逐项声明非空源码文件清单。');
+    const originalBranch = record.content.originalBranch || record.content.branch;
+    if (!originalBranch || runGit(record.primary, 'check-ref-format', `refs/heads/${originalBranch}`).status !== 0) {
+        throw new Error('任务必须记录真实原分支。');
+    }
+    const primaryBranch = runGit(record.primary, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
+    if (primaryBranch !== originalBranch) throw new Error('任务原分支与主工作区当前分支不一致。');
+    const sourceRoot = path.resolve(record.primary, record.content.worktree || record.primary);
+    const taskTemporaryPaths = temporaryTaskPaths(record.primary, record.content, temporaryPaths);
+    const seen = new Set();
+    const sourceFiles = files.map(item => {
+        const repository = item.repository || '.';
+        const key = `${repository}/${item.path}`;
+        if (seen.has(key)) throw new Error('任务源码清单不能重复。');
+        seen.add(key);
+        const targetRepository = requireRepository(record.primary, repository);
+        const candidateRepository = requireRepository(sourceRoot, repository);
+        const branch = repository === '.' ? originalBranch : runGit(targetRepository, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
+        if (!branch) throw new Error(`无法确认 ${repository} 的原分支。`);
+        const target = requireRegularPath(candidateRepository, item.path);
+        const bytes = fs.readFileSync(target);
+        return { repository, path: item.path, branch, sha256: sha256(bytes), gitBlob: sourceGitBlob(candidateRepository, item.path, bytes) };
+    }).sort((left, right) => `${left.repository}/${left.path}`.localeCompare(`${right.repository}/${right.path}`));
+    const sourceRepositories = [];
+    const repositories = new Set(['.', ...sourceFiles.map(item => item.repository),
+        ...(!samePath(sourceRoot, record.primary) ? nestedSourceRepositories(sourceRoot) : [])]);
+    for (const repository of repositories) {
+        const target = requireRepository(record.primary, repository);
+        const branch = repository === '.' ? originalBranch
+            : sourceFiles.find(item => item.repository === repository)?.branch
+                || runGit(target, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
+        if (!branch) throw new Error(`无法确认 ${repository} 的原分支。`);
+        const roots = new Set([requireRepository(sourceRoot, repository)]);
+        // 同一任务登记在 temporaryPaths 中的其它工作树也必须证明源码已合入，不能只核验任意未改文件。
+        for (const candidate of releaseWorktrees(target)) {
+            if (taskTemporaryPaths.some(temporary => {
+                const relative = path.relative(temporary, candidate);
+                return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+            })) roots.add(candidate);
+        }
+        for (const candidate of roots) {
+            const candidateCommit = runGit(candidate, 'rev-parse', 'HEAD').stdout.trim();
+            if (!/^[a-f0-9]{40}$/.test(candidateCommit)) throw new Error('无法核对候选源码提交。');
+            if (!samePath(candidate, target)) {
+                const dirty = runGit(candidate, 'diff', '--name-only', '-z', 'HEAD');
+                const untracked = runGit(candidate, 'ls-files', '--others', '--exclude-standard', '-z');
+                if (dirty.status !== 0 || untracked.status !== 0) throw new Error('无法核对候选未提交源码。');
+                for (const relative of `${dirty.stdout}${untracked.stdout}`.split('\0').filter(Boolean)) {
+                    if (!sourceFiles.some(item => item.repository === repository && item.path === relative)) {
+                        throw new Error(`候选尚有未登记改动：${repository}/${relative}。`);
+                    }
+                }
+            }
+            sourceRepositories.push({ repository, branch, candidateCommit, worktree: path.resolve(candidate) });
+        }
+    }
+    const delivery = {
+        schema: 'microi.task.delivery.v1',
+        capturedAt: new Date().toISOString(),
+        sourceFiles,
+        sourceRepositories,
+        temporaryPaths: taskTemporaryPaths
+    };
+    delivery.sourceManifestSha256 = deliveryManifestHash(delivery);
+    writeTaskRecord(record, { ...record.content, delivery, updatedAt: delivery.capturedAt }, assertOwned);
+    return delivery;
+    });
+}
+
+/** 独立回读原分支源码和工作树登记。目录消失或测试通过都不能单独证明任务已收尾。 */
+export function verifyTaskClosure(workspace, filename, { completedSnapshot = false } = {}) {
+    const record = taskRecord(workspace, filename);
+    const delivery = record.content.delivery;
+    if (delivery?.schema !== 'microi.task.delivery.v1' || !Array.isArray(delivery.sourceFiles)
+        || !delivery.sourceFiles.length || !Array.isArray(delivery.temporaryPaths)
+        || !Array.isArray(delivery.sourceRepositories) || !delivery.sourceRepositories.length
+        || delivery.sourceManifestSha256 !== deliveryManifestHash(delivery)) {
+        throw new Error(`任务缺少完整源码交付指纹：${filename}。先执行 --task-capture。`);
+    }
+    const sourceHeads = {};
+    for (const candidate of delivery.sourceRepositories) {
+        const root = requireRepository(record.primary, candidate.repository);
+        const head = runGit(root, 'rev-parse', `refs/heads/${candidate.branch}`).stdout.trim();
+        const deliveredHead = completedSnapshot ? record.content.completion?.sourceHeads?.[candidate.repository] : head;
+        if (!/^[a-f0-9]{40}$/.test(candidate.candidateCommit || '') || !candidate.branch
+            || runGit(root, 'check-ref-format', `refs/heads/${candidate.branch}`).status !== 0
+            || !/^[a-f0-9]{40}$/.test(deliveredHead || '')
+            || runGit(root, 'merge-base', '--is-ancestor', candidate.candidateCommit, deliveredHead).status !== 0
+            || completedSnapshot && runGit(root, 'merge-base', '--is-ancestor', deliveredHead, `refs/heads/${candidate.branch}`).status !== 0) {
+            throw new Error(`候选提交尚未完整合入原分支：${candidate.repository} ${candidate.candidateCommit}。`);
+        }
+        sourceHeads[candidate.repository] = deliveredHead;
+    }
+    for (const item of delivery.sourceFiles) {
+        const root = requireRepository(record.primary, item.repository);
+        if (!relativeSource(item.path) || !/^[a-f0-9]{64}$/.test(item.sha256 || '')
+            || !/^[a-f0-9]{40}$/.test(item.gitBlob || '')
+            || !item.branch || runGit(root, 'check-ref-format', `refs/heads/${item.branch}`).status !== 0) {
+            throw new Error('任务源码交付指纹包含无效路径、分支或哈希。');
+        }
+        const head = runGit(root, 'rev-parse', `refs/heads/${item.branch}`).stdout.trim();
+        // 已收尾的历史任务核验当时已合入的提交。后续合法开发不应被旧文件指纹永久冻结。
+        const deliveredHead = completedSnapshot ? record.content.completion?.sourceHeads?.[item.repository] : head;
+        if (!/^[a-f0-9]{40}$/.test(deliveredHead || '')
+            || completedSnapshot && runGit(root, 'merge-base', '--is-ancestor', deliveredHead, `refs/heads/${item.branch}`).status !== 0) {
+            throw new Error('任务收尾提交不再属于原分支。');
+        }
+        const committed = runGit(root, 'rev-parse', `${deliveredHead}:${item.path}`);
+        if (!/^[a-f0-9]{40}$/.test(head) || committed.status !== 0 || committed.stdout.trim() !== item.gitBlob) {
+            throw new Error(`任务源码尚未完整合入原分支 ${item.repository}:${item.branch}：${item.path}。`);
+        }
+        if (!completedSnapshot) {
+            const current = requireRegularPath(root, item.path);
+            if (sourceGitBlob(root, item.path, fs.readFileSync(current)) !== item.gitBlob) {
+                throw new Error(`原工作区与已验收源码不一致：${item.path}。`);
+            }
+        }
+        sourceHeads[item.repository] = deliveredHead;
+    }
+    const temporaryPaths = temporaryTaskPaths(record.primary, record.content, delivery.temporaryPaths);
+    if (temporaryPaths.length !== delivery.temporaryPaths.length
+        || temporaryPaths.some((item, index) => !samePath(item, delivery.temporaryPaths[index]))) {
+        throw new Error('任务临时路径登记发生变化，必须重新采集交付指纹。');
+    }
+    for (const root of [record.primary, ...Object.keys(sourceHeads).filter(repo => repo !== '.').map(repo => path.join(record.primary, repo))]) {
+        const result = runGit(root, 'worktree', 'list', '--porcelain', '-z');
+        if (result.status !== 0) throw new Error('无法回读临时工作树登记。');
+        const listed = result.stdout.split('\0').filter(value => value.startsWith('worktree ')).map(value => path.resolve(value.slice(9)));
+        for (const target of temporaryPaths) {
+            const contains = item => {
+                const relative = path.relative(target, item);
+                return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+            };
+            if (listed.some(contains)) {
+                throw new Error(`任务临时工作树仍有 Git 登记：${target}。`);
+            }
+        }
+    }
+    for (const target of temporaryPaths) {
+        if (fs.existsSync(target) || (() => { try { fs.lstatSync(target); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } })()) {
+            throw new Error(`任务临时目录仍存在：${target}。按归属安全清理后再收尾。`);
+        }
+    }
+    if (readJson(record.file).sha256 !== record.sha256) throw new Error('核验期间任务记录已被其它会话更新。');
+    return { sourceManifestSha256: delivery.sourceManifestSha256, sourceHeads, temporaryPaths, recordSha256: record.sha256 };
+}
+
+/** 收尾入口只写回任务状态；永远不自动删除工作树或改写用户源码。 */
+export function closeCoordinationTask(workspace, filename) {
+    return withTaskRecordLock(workspace, filename, (initial, assertOwned) => {
+    const checked = verifyTaskClosure(workspace, filename);
+    const record = taskRecord(workspace, filename);
+    if (record.sha256 !== initial.sha256 || record.sha256 !== checked.recordSha256) throw new Error('收尾期间任务记录发生变化。');
+    const completion = { schema: 'microi.task.completion.v1', closedAt: new Date().toISOString(), ...checked };
+    writeTaskRecord(record, { ...record.content, previousState: record.content.state, state: 'closed', completion, updatedAt: completion.closedAt }, assertOwned);
+    return completion;
+    });
+}
+
+export async function verifyReleaseUpstreams(workspace, channels) {
+    const primary = releaseWorktrees(workspace)[0];
+    const repositories = new Set(['.', ...channels.flatMap(channel => upstreamRepositories[channel] ?? [])]);
+    // 只读核对原分支远端。一个较旧的本地 tracking ref 不能证明候选包含远端已交付内容。
+    const results = await Promise.allSettled([...repositories].map(async repo => {
+        const source = path.resolve(primary, repo);
+        const top = runGit(source, 'rev-parse', '--show-toplevel').stdout?.trim();
+        if (!top || path.resolve(top) !== source) return;
+        const branch = runGit(source, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout?.trim();
+        if (!branch) return;
+        const remote = runGit(source, 'config', '--get', `branch.${branch}.remote`).stdout?.trim();
+        const ref = runGit(source, 'config', '--get', `branch.${branch}.merge`).stdout?.trim();
+        if (!remote && !ref) return;
+        if (!remote || !ref?.startsWith('refs/heads/')) throw new Error(`${repo} 原分支上游配置不完整。`);
+        let identity;
+        try {
+            const { stdout } = await execGit('git', ['-C', source, 'ls-remote', '--exit-code', '--refs', '--', remote, ref], {
+                ...gitOptions, timeout: 15000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' },
+            });
+            identity = stdout.trim().split('\t');
+        } catch {
+            throw new Error(`无法回读 ${repo} 原分支 ${ref} 的远端提交。`);
+        }
+        if (identity.length !== 2 || identity[1] !== ref) throw new Error(`${repo} 原分支远端提交回执无效。`);
+        verifySource(workspace, repo, identity[0]);
+    }));
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason.message);
+    if (failures.length) throw new Error(failures.join('\n'));
+}
+
+function nextBatchReview(workspace, sessionFile) {
+    if (!sessionFile) return null;
+    const resolved = path.resolve(sessionFile);
+    const reviewFile = `${resolved}.next-batch.json`;
+    if (!fs.existsSync(reviewFile)) return null;
+    const { content: session } = readJson(resolved);
+    const { content: review } = readJson(reviewFile);
+    const original = [session.candidate, ...(session.unpublishedRepairs || []).map(entry => entry.candidate)]
+        .find(entry => entry?.sha256 === review.originalCandidateSha256);
+    if (session.schema !== 'microi.release.session.v1' || session.root !== fs.realpathSync(workspace)
+        || path.dirname(resolved) !== path.resolve(session.gateDir) || fs.realpathSync(resolved) !== resolved
+        || review.schema !== 'microi.release.next-batch-review.v1' || review.session !== path.basename(resolved)
+        || review.version !== session.version || review.started !== session.started || review.planHash !== session.planHash
+        || !original || path.dirname(original.file) !== path.dirname(resolved)
+        || !Array.isArray(review.tasks) || !review.tasks.length || review.tasks.length > 32) {
+        throw new Error('下一批任务审核回执不属于当前发布会话。');
+    }
+    const snapshot = readJson(original.file);
+    const frozenAt = Date.parse(snapshot.content.capturedAt);
+    if (snapshot.sha256 !== original.sha256 || !Number.isFinite(frozenAt)) {
+        throw new Error('无法校验下一批任务所对应的原冻结候选。');
+    }
+    const tasks = new Map();
+    for (const task of review.tasks) {
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.json$/.test(task.record)
+            || !/^[a-f0-9]{64}$/.test(task.recordSha256) || !task.evidence?.trim()
+            || !(Date.parse(task.startedAt) > frozenAt) || !(Date.parse(task.startedAt) <= Date.now())
+            || tasks.has(task.record)) throw new Error('下一批任务必须有独立的冻结后启动证据。');
+        tasks.set(task.record, task);
+    }
+    return tasks;
+}
+
+export function verifyReleaseCoordination(workspace, channels, sessionFile) {
+    const shared = path.join(releaseWorktrees(workspace)[0], '.tmp', 'microi-release-coordination');
+    if (!fs.existsSync(shared)) return [];
+    const proofFile = path.join(shared, 'proofs', 'included.json');
+    const proofs = fs.existsSync(proofFile) ? readJson(proofFile).content : {};
+    const deferred = nextBatchReview(workspace, sessionFile);
+    const verified = [];
+    for (const filename of fs.readdirSync(shared).filter(name => name.endsWith('.json')).sort()) {
+        const record = readJson(path.join(shared, filename));
+        if (record.content.channels?.length && !record.content.channels.some(channel => channels.includes(channel))) continue;
+        if (typeof record.content.state !== 'string' && Object.hasOwn(record.content, 'status')) {
+            throw new Error(`任务记录未提供标准 state 字段：${filename}（status=${String(record.content.status)}）。请由所属任务核对范围与实际验收状态。`);
+        }
+        if (['closed', 'completed', 'complete'].includes(record.content.state)
+            || record.content.delivery && record.content.state === 'published') {
+            if (record.content.completion?.schema !== 'microi.task.completion.v1'
+                || record.content.completion.sourceManifestSha256 !== record.content.delivery?.sourceManifestSha256) {
+                throw new Error(`任务收尾缺少执行回执：${filename}。`);
+            }
+            verifyTaskClosure(workspace, filename, { completedSnapshot: true });
+            continue;
+        }
+        if (['cancelled', 'published'].includes(record.content.state)) continue;
+        // 只将用户已明确留给下一批、在原候选封存后启动且尚未获发布授权的指定任务移出本批。
+        // 任何记录更新、已验收提交或合入证明都使旧回执失效，随后按现有门禁重新审查。
+        const reviewed = deferred?.get(filename);
+        if (reviewed && record.sha256 === reviewed.recordSha256 && record.content.releaseAuthorized === false
+            && record.content.state === 'source-verified-local' && !record.content.commit && !proofs[filename]) continue;
+        if (!['ready', 'validated-local', 'audit-verified'].includes(record.content.state)) {
+            throw new Error(`同批任务尚未完成验收：${filename}。`);
+        }
+        const proof = proofs[filename];
+        if (!proof || proof.recordSha256 !== record.sha256 || !proof.commits?.['.']) {
+            throw new Error(`同批任务尚无当前记录的合入证明：${filename}。请完成验收和源码合并后再发布。`);
+        }
+        for (const [repo, commit] of Object.entries(proof.commits)) verifySource(workspace, repo, commit);
+        if (record.content.commit) verifySource(workspace, '.', record.content.commit);
+        verified.push(filename);
+    }
+    return verified;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    try {
+        const [workspace, ...options] = process.argv.slice(2);
+        const taskClose = options.find(option => option.startsWith('--task-close='));
+        const taskCapture = options.find(option => option.startsWith('--task-capture='));
+        const taskVerify = options.find(option => option.startsWith('--task-verify='));
+        if ([taskClose, taskCapture, taskVerify].filter(Boolean).length > 1) throw new Error('任务交付操作只能选择一项。');
+        if (taskCapture) {
+            console.log(JSON.stringify(captureTaskDelivery(workspace, taskCapture.slice('--task-capture='.length), JSON.parse(fs.readFileSync(0, 'utf8')))));
+        } else if (taskClose) {
+            console.log(JSON.stringify(closeCoordinationTask(workspace, taskClose.slice('--task-close='.length))));
+        } else if (taskVerify) {
+            console.log(JSON.stringify(verifyTaskClosure(workspace, taskVerify.slice('--task-verify='.length))));
+        } else {
+        const session = options.find(option => option.startsWith('--session='));
+        const channels = options.filter(option => option !== '--upstreams' && !option.startsWith('--session='));
+        verifyReleaseCoordination(workspace, channels, session?.slice('--session='.length));
+        if (options.includes('--upstreams')) await verifyReleaseUpstreams(workspace, channels);
+        }
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
+    }
+}
