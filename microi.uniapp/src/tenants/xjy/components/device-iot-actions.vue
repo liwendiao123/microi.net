@@ -2,7 +2,7 @@
   <view v-if="policy.link || policy.create || policy.unlink" class="device-iot-actions">
     <mci-table-selector v-if="policy.link" :field="selectorField" :parent-table="deviceTable"
       :parent-id="form.Id" :parent-form="form" :parent-menu-id="menuId"
-      :readonly="Boolean(busy)" :submit-selection="linkSelection" compact>
+      :readonly="Boolean(busy)" :presentation="{ selectFields: selectorFields }" :submit-selection="linkSelection" compact>
       <template #trigger="{ open, disabled }">
         <button class="device-iot-action device-iot-action--link" :disabled="disabled"
           hover-class="device-iot-action--pressed" @tap.stop="open">
@@ -31,7 +31,7 @@ import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import MciTableSelector from '@/components/mci-table-selector/mci-table-selector.vue'
 import { DEVICE_IOT_TABLE, IOT_DEVICE_TABLE, deviceIoTField, deviceIoTMenuId,
   deviceIoTPolicy, assertDeviceIoTAction, deviceIoTWhere, saveDeviceIoTBinding,
-  newIoTDeviceDefaults } from '../device-iot-actions.mjs'
+  newIoTDeviceDefaults, deviceIoTSelectorField, IOT_SELECTOR_FIELDS } from '../device-iot-actions.mjs'
 
 export default {
   name: 'XjyDeviceIoTActions',
@@ -43,19 +43,12 @@ export default {
     user: { type: Object, default: () => ({}) }
   },
   emits: ['saved'],
-  data() { return { busy: '', deviceTable: DEVICE_IOT_TABLE } },
+  data() { return { busy: '', deviceTable: DEVICE_IOT_TABLE, selectorFields: IOT_SELECTOR_FIELDS } },
   computed: {
     policy() { return deviceIoTPolicy(this.context()) },
     linked() { return Boolean(this.form.IoTDeviceId) },
     selectorField() {
-      const field = deviceIoTField(this.definition, 'link') || {}
-      const config = field.config || JSON.parse(field.Config || '{}')
-      return { ...field, config: { ...config, OpenTable: { ...config.OpenTable,
-        SelectionDisabledField: 'KehuSBID', SelectionDisabledText: '已关联设备',
-        MultipleSelect: false, PropsWhere: [
-          ...(Array.isArray(config.OpenTable?.PropsWhere) ? config.OpenTable.PropsWhere : []),
-          ...deviceIoTWhere(this.form, this.user)
-        ] } } }
+      return deviceIoTSelectorField(deviceIoTField(this.definition, 'link') || {}, deviceIoTWhere(this.form, this.user))
     }
   },
   methods: {

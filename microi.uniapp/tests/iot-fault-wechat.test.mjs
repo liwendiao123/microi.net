@@ -2,25 +2,39 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import vm from 'node:vm'
 
 const sender = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-iot-fault-wechat.js', import.meta.url), 'utf8')
 const runtime = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-iot-fault-runtime.js', import.meta.url), 'utf8')
+const config = JSON.parse(fs.readFileSync(new URL('../src/tenants/xjy/notifications/iot-fault.config.json', import.meta.url), 'utf8'))
 const mp = 'db25b413-c13d-4cbd-85b6-6ff7c45f6a13'
+const supervisorRole = '1c4283aa-68c4-4680-a066-f931f593435e'
+const legacyPage = 'pages/business/detail?key=deviceFaults&id=$FaultId$'
+const detailPage = 'pages/native-form/index?table=diy_xjy_iot_fault&id=fault-1&mode=View&menuId=01M6D9BGBVYEA0BF6EBJ9W1GTS&title=' + encodeURIComponent('设备故障报警详情')
 function fixture(options = {}) {
   const fault = { Id: 'fault-1', ParentId: 'device', OpenKey: 'device', TenantId: 'merchant', DeviceStatus: '故障中', Status: '待接单',
     RecipientId: 'tech', SupportUserId: 'support', WxNotifyState: '待发送', WxNextCheckAt: '2026-11-12 10:00:00',
     FirstReportedAt: '2026-11-12 09:59:00', CustomerName: '测试客户', DeviceName: '饮水机', Location: '三楼', FaultDescription: '传感器故障', ...options.fault }
   const users = ['tech', 'support', 'new-tech', 'customer-tech'].map(Id => ({ Id, Name: Id, TenantId: 'merchant', State: 1, RoleIds: '["service"]', WxMpId: mp, WxOpenId: `openid-${Id}` }))
   const rule = { Id: 'rule', Key: 'xjy_iot_fault_wechat', Type: '["微信公众号模板消息"]', IsEnable: 1, Receivers: '[]', ReceiversRoles: '[]', WxTplMsgId: 'template', ...options.rule }
-  const template = { WxMpId: mp, TemplateId: 'template-id', MiniProgramAppId: 'mini-app', MiniProgramPagePath: 'pages/business/detail?key=deviceFaults&id=$FaultId$', ...options.template }
+  const template = { WxMpId: mp, TemplateId: 'template-id', MiniProgramAppId: 'mini-app', MiniProgramPagePath: config.template.MiniProgramPagePath, ...options.template }
   const device = { Id: 'device', TenantId: 'merchant', DingdanID: 'order', KehuID: 'customer', ...options.device }
-  const order = { TenantId: 'merchant', ShouhouRYID: 'tech', ZhaunshuKFID: 'support', ...options.order }
+  const order = { Id: 'order', TenantId: 'merchant', KehuID: 'customer', ShouhouRYID: 'tech', ZhaunshuKFID: 'support', ...options.order }
   const customer = { TenantId: 'merchant', ShouhouRYID: 'customer-tech', ZhuanshuKFID: 'support', ...options.customer }
   const logs = [], sends = [], writes = [], cache = new Map(), queries = []
   let serial = 0, bits = '400000', previous = null
   const db = { FromSql(sql) { const p = {}; queries.push({ sql, p }); return {
     AddInParameter(k, v) { p[k] = v; return this },
     First() {
+      if (sql.includes('orders.ZhaunshuKFID')) {
+        if (device.IsDeleted || order.IsDeleted || device.DingdanID !== order.Id ||
+          device.TenantId !== order.TenantId || device.KehuID !== order.KehuID || p['@tenant'] !== order.TenantId) return null
+        const OrderSupportId = order.ZhaunshuKFID?.trim() || null
+        const CustomerSupportId = !customer.IsDeleted && customer.TenantId === order.TenantId
+          ? customer.ZhuanshuKFID?.trim() || null : null
+        return { OrderSupportId, CustomerSupportId, SupportUserId: OrderSupportId ?? CustomerSupportId }
+      }
+      if (sql.includes('FROM sys_role WHERE')) return options.deletedSupervisor ? null : { Id: supervisorRole }
       if (sql.includes('FROM Diy_KehuSB')) return device
       if (sql.includes('FROM diy_yuelong_device')) return { OrgId: device.TenantId, Remark: JSON.stringify({ Provider: 'xinjiyuan', Command: '0004', FaultBits: bits }) }
       if (sql.includes('WHERE OpenKey')) return previous
@@ -29,6 +43,9 @@ function fixture(options = {}) {
     },
     ToArray() {
       if (sql.includes('sys_rolelimit')) return options.noRead ? [] : [{ Permission: '["Read"]' }]
+      if (sql.includes('FROM sys_user WHERE TenantId')) return users.filter(user =>
+        user.TenantId === p['@tenant'] && user.State === 1 && !user.IsDeleted && user.WxMpId === p['@mp'] &&
+        user.WxOpenId && JSON.parse(user.RoleIds).some(role => (role.Id || role) === p['@role']))
       if (sql.includes('WxNextCheckAt')) return options.due || []
       return []
     }
@@ -75,7 +92,7 @@ function fixture(options = {}) {
   return { run, ingest: () => exec(runtime, { Action: 'Ingest', ParentId: device.Id }), setBits: v => { bits = v }, fault, users, logs, sends, writes, queries }
 }
 
-test('默认售后和专属客服在新故障创建时固定，无需人工指派', () => {
+test('新故障保存默认售后和订单专属客服，无需人工指派', () => {
   const f = fixture(); assert.equal(f.ingest().Code, 1)
   const row = f.writes[0].row
   assert.equal(row.RecipientId, 'tech'); assert.equal(row.SupportUserId, 'support')
@@ -98,6 +115,58 @@ test('合同无有效售后时回退客户售后，客服始终作为独立职�
   assert.equal(f.writes[0].row.RecipientId, 'customer-tech'); assert.equal(f.writes[0].row.SupportUserId, 'support')
   const cross = fixture({ order: { TenantId: 'other' } }); cross.ingest(); assert.equal(cross.writes[0].row.RecipientId, 'customer-tech')
 })
+test('按当前订单和同商家有效客服主管投递，旧客服与普通客服不进入账本', () => {
+  const f = fixture({ fault: { SupportUserId: 'customer-tech' } })
+  const supervisor = { ...f.users[0], Id: 'supervisor', WxOpenId: 'openid-supervisor', RoleIds: JSON.stringify([{ Id: supervisorRole }]) }
+  f.users.push(supervisor, { ...supervisor, Id: 'foreign', TenantId: 'other' },
+    { ...supervisor, Id: 'disabled', State: 0 }, { ...supervisor, Id: 'unbound', WxOpenId: '' })
+  f.run()
+  f.run()
+  assert.deepEqual(f.sends.map(send => send.touser), ['openid-tech', 'openid-support', 'openid-supervisor'])
+  assert.deepEqual(f.logs.map(log => log.ReceiverUserId), ['tech', 'support', 'supervisor'])
+})
+test('有效订单未配置客服时只通知客户专属客服，已配置时仅通知订单专属客服', () => {
+  for (const ZhaunshuKFID of [null, '', '   ', 'support']) {
+    const f = fixture({ order: { ZhaunshuKFID }, customer: { ZhuanshuKFID: 'customer-tech' } })
+    const useOrder = Boolean(ZhaunshuKFID?.trim())
+    f.ingest()
+    f.run()
+    const expected = useOrder ? 'support' : 'customer-tech'
+    assert.equal(f.writes[0].row.SupportUserId, expected)
+    assert.equal(f.writes[0].row.SupportSource, useOrder ? '合同专属客服' : '客户专属客服')
+    assert.deepEqual(f.sends.map(send => send.touser), ['openid-tech', `openid-${expected}`])
+  }
+  const unavailable = fixture({ customer: { ZhuanshuKFID: 'customer-tech' } })
+  unavailable.users.find(user => user.Id === 'support').State = 0
+  unavailable.run()
+  assert.deepEqual(unavailable.sends.map(send => send.touser), ['openid-tech'])
+})
+test('无有效关联订单或无同商家的有效客户时不扩大发送范围', () => {
+  for (const order of [{ Id: 'missing' }, { IsDeleted: 1 }, { KehuID: 'another' }, { TenantId: 'another' }]) {
+    const f = fixture({ order })
+    f.ingest()
+    f.run()
+    assert.equal(f.writes[0].row.SupportUserId, null)
+    assert.deepEqual(f.sends.map(send => send.touser), ['openid-tech'])
+  }
+  for (const customer of [{ IsDeleted: 1 }, { TenantId: 'another' }, { ZhuanshuKFID: '' }]) {
+    const f = fixture({ order: { ZhaunshuKFID: '' }, customer })
+    f.ingest()
+    f.run()
+    assert.equal(f.writes[0].row.SupportUserId, null)
+    assert.deepEqual(f.sends.map(send => send.touser), ['openid-tech'])
+  }
+})
+test('客服主管兼任订单客服只收一次，已删除主管角色不扩大范围', () => {
+  const same = fixture()
+  same.users[1].RoleIds = JSON.stringify([supervisorRole])
+  same.run()
+  assert.deepEqual(same.sends.map(send => send.touser), ['openid-tech', 'openid-support'])
+  const removed = fixture({ deletedSupervisor: true })
+  removed.users[2].RoleIds = JSON.stringify([supervisorRole])
+  removed.run()
+  assert.deepEqual(removed.sends.map(send => send.touser), ['openid-tech', 'openid-support'])
+})
 test('持续相同故障不新建；恢复后再次发生才新建一次事件', () => {
   const f = fixture(); f.ingest(); f.ingest()
   assert.equal(f.writes.filter(w => w.table === 'diy_xjy_iot_fault' && w.row.OpenKey === 'device').length, 1)
@@ -107,12 +176,43 @@ test('持续相同故障不新建；恢复后再次发生才新建一次事件',
 test('首次投递分别通知两人，消息字段和链接来自故障详情，预览不写入', () => {
   const f = fixture(), preview = f.run({ Action: 'Preview' })
   assert.equal(preview.Code, 1); assert.equal(f.writes.length, 0)
+  assert.equal(preview.Data.PagePath, detailPage)
   assert.equal(preview.Data.RepeatingReminder, false); assert.doesNotMatch(JSON.stringify(preview), /openid|test-secret/)
   const r = f.run(); assert.equal(r.Data.Succeeded, 2)
   assert.deepEqual(f.sends.map(s => s.touser), ['openid-tech', 'openid-support'])
-  assert.equal(f.sends[0].miniprogram.pagepath, 'pages/business/detail?key=deviceFaults&id=fault-1')
+  assert.equal(f.sends[0].miniprogram.pagepath, detailPage)
+  assert.equal(JSON.parse(f.logs[0].Payload).PagePath, detailPage)
   assert.equal(f.sends[0].data.time10.value, '2026-11-12 09:59:00')
   assert.equal(JSON.parse(f.logs[0].MsgResult).MsgId, '4778070000000000001')
+})
+test('旧模板配置仍可发送，跳转到与新模板相同的原生详情', () => {
+  const f = fixture({ template: { MiniProgramPagePath: legacyPage } })
+  assert.equal(f.run().Data.Succeeded, 2)
+  assert.ok(f.sends.every(send => send.miniprogram.pagepath === detailPage))
+})
+test('已发通知打开旧入口后保留原报警与菜单，直接进入原生详情', async () => {
+  const source = fs.readFileSync(new URL('../src/pages/business/detail.vue', import.meta.url), 'utf8')
+  const method = source.match(/async loadDetail\([^)]*\) \{[\s\S]*?\n\t\t\t},/)[0]
+  const urls = []
+  const { loadDetail } = vm.runInNewContext(`({${method}})`, {
+    uni: { redirectTo({ url }) { urls.push(url) } }
+  })
+  const state = {
+    id: 'fault/1', menuId: 'source-menu',
+    moduleConfig: { table: 'diy_xjy_iot_fault', nativeDetailTitle: '设备故障报警详情' },
+    loadViewManifest() { assert.fail('旧详情不应读取报警记录') }
+  }
+  await loadDetail.call(state)
+  const url = new URL(urls[0], 'https://fixture.invalid')
+  assert.equal(url.pathname, '/pages/native-form/index')
+  assert.equal(url.searchParams.get('id'), state.id)
+  assert.equal(url.searchParams.get('menuId'), state.menuId)
+  assert.equal(url.searchParams.get('mode'), 'View')
+  assert.equal(url.searchParams.get('title'), state.moduleConfig.nativeDetailTitle)
+  state.id = ''
+  await loadDetail.call(state)
+  assert.equal(urls.length, 1)
+  assert.match(state.error, /缺少业务数据编号/)
 })
 test('永久按故障及接收人去重，不依赖时间或指派轮次', () => {
   const f = fixture(); f.run(); f.fault.AssignmentRevision = 3; f.run()
@@ -120,7 +220,7 @@ test('永久按故障及接收人去重，不依赖时间或指派轮次', () =>
   f.fault.ManualRecipientId = 'new-tech'; f.fault.RecipientId = 'new-tech'; f.run()
   assert.equal(f.sends.length, 3); assert.equal(f.sends[2].touser, 'openid-new-tech')
   f.fault.ManualRecipientId = 'tech'; f.fault.RecipientId = 'tech'; f.run(); assert.equal(f.sends.length, 3)
-  const same = fixture({ fault: { SupportUserId: 'tech' } }); same.run(); assert.equal(same.sends.length, 1)
+  const same = fixture({ order: { ZhaunshuKFID: 'tech' } }); same.run(); assert.equal(same.sends.length, 1)
 })
 test('未绑定售后不妨碍客服；有效待接单故障绑定后只补售后首次通知', () => {
   const f = fixture(); f.users[0].WxOpenId = ''

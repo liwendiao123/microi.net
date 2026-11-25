@@ -1,16 +1,16 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-service-account-followers
- * Version: v1.0.2
+ * Version: v1.0.3
  * Function:
- * - 定时同步集福鲤服务号粉丝身份；已绑定目标服务号的账号复用设置页实时核验，其他账号通过小程序微信身份匹配。
+ * - 定时同步集福鲤服务号粉丝身份，为本人关注状态和原生绑定核验小程序与服务号身份。
  */
 
-// 内部引擎 StopHttp=1。Status 只核验当前微信身份；Sync 由受信租户定时任务调用。
+// 内部引擎 StopHttp=1。VerifyBinding 只返回服务端复核后的身份，由绑定接口负责写入。
 var param = V8.Param || {};
 // Quartz 把 JobName 放在顶层；只从固定的内部任务入口启动同步。
 var action = param.JobName === 'xjy-service-account-followers-sync' && V8.InvokeType !== 'Client' ? 'Sync' : param.Action;
-if (String(V8.OsClient).toLowerCase() !== 'xjy' || ['Status', 'Sync'].indexOf(action) < 0) {
+if (String(V8.OsClient).toLowerCase() !== 'xjy' || ['Status', 'Sync', 'VerifyBinding'].indexOf(action) < 0) {
   return { Code: 0, Msg: '不支持的关注核验操作。' };
 }
 if (action === 'Sync' && (param.JobName !== 'xjy-service-account-followers-sync' || V8.InvokeType === 'Client')) {
@@ -47,11 +47,12 @@ function save(key, value, ttl) {
   if (V8.Cache.Set(key, value, ttl) !== true) throw new Error('粉丝同步缓存写入失败');
 }
 
+var verifyingBinding = action === 'VerifyBinding';
 var data = { FollowStatus: 'unknown', FollowStatusVerified: false, NotificationEnabled: false };
 var stage = 'Config';
 try {
   var user = null;
-  if (action === 'Status') {
+  if (action !== 'Sync') {
     var userId = clean(V8.CurrentUser && V8.CurrentUser.Id);
     if (userId) user = read('sys_user', [['Id', '=', userId], ['State', '=', 1]], ['Id', 'WxMpId', 'WxOpenId']);
     if (!user) return { Code: 0, Msg: '关注状态暂不可用。' };
@@ -72,9 +73,9 @@ try {
   data.Username = clean(account.GongzhonghaoID);
   data.NotificationEnabled = rule.IsEnable === true || Number(rule.IsEnable) === 1;
 
-  if (action === 'Status') {
-    if (!data.NotificationEnabled) return { Code: 1, Data: data };
-    if (clean(user.WxMpId).toLowerCase() === clean(account.Id).toLowerCase() && validIdentity(clean(user.WxOpenId))) {
+  if (action !== 'Sync') {
+    if (!verifyingBinding && !data.NotificationEnabled) return { Code: 1, Data: data };
+    if (!verifyingBinding && clean(user.WxMpId).toLowerCase() === clean(account.Id).toLowerCase() && validIdentity(clean(user.WxOpenId))) {
       // 已显式绑定目标服务号的业务账号与设置页共用核验结果，避免依赖开发者工具微信身份或粉丝缓存。
       var binding = V8.ApiEngine.Run('xjy-service-notification-binding', { Action: 'Status' });
       var bindingStatus = binding && Number(binding.Code) === 1 ? binding.Data : null;
@@ -100,6 +101,13 @@ try {
     // 分页名单可能有漏项或尚未同步，缓存未命中只代表当前无法核验。
     if (!validIdentity(openId)) return { Code: 1, Data: data };
     var info = requestWechat('/cgi-bin/user/info', { access_token: getAccessToken(account.Id), openid: openId });
+    if (verifyingBinding) {
+      // 绑定需要微信实时返回同一 UnionID；仅有缓存和关注状态不能授权写入。
+      if (info.openid === openId && info.unionid === unionId && info.subscribe === 1) {
+        return { Code: 1, Data: { WxMpId: clean(account.Id), WxOpenId: openId } };
+      }
+      return { Code: 1, Data: data };
+    }
     if (info.openid === openId && (info.subscribe === 0 || info.subscribe === 1)
         && (!info.unionid || info.unionid === unionId)) {
       data.FollowStatus = info.subscribe === 1 ? 'followed' : 'not_followed';
@@ -129,7 +137,7 @@ try {
         || ids.some(function(id) { return !validIdentity(id); })) throw new Error('粉丝页回包不完整');
     var next = clean(page.next_openid);
     if (ids.length && next && (!validIdentity(next) || next === checkpoint.cursor)) throw new Error('粉丝页游标无效');
-    checkpoint = { cursor: checkpoint.cursor, offset: 0, page: { ids: ids, next: ids.length ? next : '' } };
+    checkpoint = { cursor: checkpoint.cursor, next: '', offset: 0, page: { ids: ids, next: ids.length ? next : '' } };
     save(cursorKey, JSON.stringify(checkpoint), 7 * 86400);
   }
 
@@ -164,13 +172,13 @@ try {
 
   var pageComplete = checkpoint.offset === checkpoint.page.ids.length;
   var cycleComplete = pageComplete && !checkpoint.page.next;
-  // 小号完整同步后留出间隔，积压的分片仍按每分钟推进，降低对微信接口配额的影响。
   stage = 'Checkpoint';
   if (pageComplete) save(cursorKey, JSON.stringify({ cursor: checkpoint.page.next, page: null, offset: 0 }), 7 * 86400);
   if (cycleComplete) save(prefix + 'SyncInterval', '1', 600);
   return { Code: 1, Data: { Mapped: mapped, PageComplete: pageComplete, CycleComplete: cycleComplete } };
 } catch (error) {
   // 上游故障、缓存不可用或格式异常不会变成未关注，也不会让首页触发会话失效。
+  if (verifyingBinding) return { Code: 0, Msg: '微信身份核验暂时失败，请稍后重试。' };
   if (action === 'Status') return { Code: 1, Data: data };
   return { Code: 0, Msg: '服务号粉丝同步失败，将从已保存游标重试。', DataAppend: { Stage: stage } };
 }

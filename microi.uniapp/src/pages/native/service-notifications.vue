@@ -24,7 +24,7 @@
         </button>
       </view>
       <view class="mci-service-notifications__help">
-        <text v-if="!loading && !errorMessage && presentation.action === 'authorize'">授权绑定成功后返回此页，系统会重新核验。</text>
+        <text v-if="!loading && !errorMessage && presentation.action === 'authorize'">请用关注服务号的微信确认绑定。</text>
         <text>仅接收当前账号有权限的业务提醒；此操作不会补发历史消息。</text>
         <!-- #ifndef MP-WEIXIN -->
         <text>请在微信小程序内完成授权和关注操作。</text>
@@ -88,6 +88,25 @@ export default {
       const revision = this._requestRevision, startingIdentity = this.identity()
       this.busy = true
       try {
+        // 已接入身份核验的小程序由业务确认弹窗发起绑定，避免依赖嵌入授权网页。
+        if (this._followClient) {
+          const confirmed = await new Promise(resolve => uni.showModal({
+            title: '绑定服务号通知',
+            content: `将使用当前微信，把${this.status.AccountName || '通知服务号'}绑定到当前业务账号，以接收服务提醒。`,
+            confirmText: '确认绑定',
+            success: ({ confirm }) => resolve(confirm),
+            fail: () => resolve(false)
+          }))
+          if (!confirmed || revision !== this._requestRevision || startingIdentity !== this.identity()) return
+          await this._bindingClient.bindMiniProgram(() => new Promise((resolve, reject) => wx.login({
+            timeout: 5000,
+            success: ({ code }) => resolve(code),
+            fail: () => reject(new Error('微信身份获取失败，请重试。'))
+          })))
+          this.busy = false
+          await this.refresh()
+          return
+        }
         const url = await this._bindingClient.authorize(), identity = this.identity()
         // 一次性授权地址仅经页面事件通道传递，不进入路由、存储、分享或日志。
         uni.navigateTo({ url: '/pages/native/service-notification-auth',

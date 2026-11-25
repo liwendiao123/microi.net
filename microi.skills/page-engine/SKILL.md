@@ -41,6 +41,8 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 
 ## 紧凑报表与平台主题
 
+新建或重设计看板时，先读取 [紧凑看板设计与渐进加载](../ui-design/references/compact-dashboard-design.md)，按问题组织 KPI、主分析和明细。配方给出原生 24 栅格及 `scene` 的映射，按目标版本的真实运行态验证渐进状态；需要独立分区重试、断线快照或复杂恢复交互且原生能力不足时，使用 Vue 微服务。
+
 需要“主指标 + 多行次指标 + 图表 + 排行表 + 资讯”布局时，可读取 [examples/compact-dashboard.json](examples/compact-dashboard.json) 作为原生组件示例。示例数值仅用于视觉排版，交付业务报表前必须替换为当前租户的真实数据源。
 
 默认使用 `formConfig.themeMode="system"`、`density="compact"`，卡片背景使用 `var(--el-bg-color)`、页面背景使用 `var(--el-bg-color-page)`，正文使用平台文字变量。不要因为“驾驶舱/大屏”字样就强制深色。显式指定浅色或深色时才使用 `light/dark`。

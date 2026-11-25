@@ -367,7 +367,7 @@
 
 		<!-- 弹窗挂在页面根部，避免折叠内容的入场 transform 改变 fixed 定位范围。 -->
 		<XjyDeviceIoTSchedule v-if="deviceScheduleOpened && deviceControlsActive" :parent-id="detail.Id || id"
-			:visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="showDeviceScheduleDialog = false" @refresh="iotSnapshotRevision += 1" />
+			:visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="closeDeviceScheduleDialog" @refresh="iotSnapshotRevision += 1" />
 
 		<view v-if="showRejectDialog" class="dialog-mask">
 			<view class="dialog-backdrop" @tap="showRejectDialog = false"></view>
@@ -2095,6 +2095,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.clearRelatedViewportMeasureTimers()
 		},
 		methods: {
+			closeDeviceScheduleDialog() {
+				if (!this.showDeviceScheduleDialog) return
+				this.showDeviceScheduleDialog = false
+				this.iotSnapshotRevision += 1
+			},
 			clearRelatedViewportMeasureTimers() {
 				this.relatedViewportMeasureId += 1
 				this.relatedViewportMeasureTimers.forEach((timer) => clearTimeout(timer))
@@ -2148,6 +2153,21 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				if (!this.id) {
 					this.error = '缺少业务数据编号'
 					this.loading = false
+					return
+				}
+				const { table, nativeDetailTitle } = this.moduleConfig || {}
+				if (table && nativeDetailTitle) {
+					// 已发出的通知会保留旧地址，直接转到原生详情，按当前账号重新校验菜单和记录权限。
+					this.loading = true
+					this.error = ''
+					const menuQuery = this.menuId ? `&menuId=${encodeURIComponent(this.menuId)}` : ''
+					uni.redirectTo({
+						url: `/pages/native-form/index?table=${encodeURIComponent(table)}&id=${encodeURIComponent(this.id)}&mode=View&title=${encodeURIComponent(nativeDetailTitle)}${menuQuery}`,
+						fail: () => {
+							this.error = '无法打开详情，请重试'
+							this.loading = false
+						}
+					})
 					return
 				}
 				if (showLoading) this.loading = true

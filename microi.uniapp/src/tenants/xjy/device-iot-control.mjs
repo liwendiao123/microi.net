@@ -66,9 +66,11 @@ export function newDeviceCommandId() {
 
 export function createDeviceControlSession({ parentId, menuId, call, canOperate, changed = () => {},
   refreshSnapshot = () => {}, onSuccess = () => {}, onIssue = () => {}, newId = newDeviceCommandId,
-  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 12 }) {
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 12,
+  scheduleRefresh = setTimeout, cancelRefresh = clearTimeout }) {
   const state = { descriptor: null, command: null, busy: false, loading: false, error: '', message: '', uncertainId: '', active: true }
   let submittedCommandId = ''
+  let refreshTimer
   const update = patch => { if (state.active) { Object.assign(state, patch); changed({ ...state }) } }
   const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
   const request = async params => {
@@ -89,19 +91,34 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
     const message = typeof command.Message === 'string' ? command.Message.trim() : ''
     if (command.Success === true) onSuccess(message || '操作成功')
     if (command.Success === false) onIssue({ title: '操作失败', message: message || '设备未能完成本次操作。' })
+    if (command.State === 'TimedOut') onIssue({ title: '操作超时', message: message || '未收到设备回执，无法确认设备是否执行。' })
+  }
+  function clearPendingRefresh() {
+    if (refreshTimer !== undefined) cancelRefresh(refreshTimer)
+    refreshTimer = undefined
+  }
+  function refreshAfterDeadline(command) {
+    const seconds = Number(command?.WaitSeconds)
+    if (!state.active || !Number.isFinite(seconds) || seconds <= 0) return
+    refreshTimer = scheduleRefresh(async () => {
+      if (state.active && !state.busy && !state.loading) await inspect()
+    }, Math.min(seconds, 30) * 1000 + 250)
   }
   async function inspect() {
+    clearPendingRefresh()
     update({ loading: true, error: '' })
     try {
       const descriptor = await request({ Action: 'Inspect' })
       update({ descriptor })
       const current = descriptor.PendingCommand || descriptor.LatestCommand || null
-      // 刷新可接纳同编号的新回执，但其它指令或空列表不能抹掉尚未确认的原编号。
-      if (!state.uncertainId || sameId(current?.CommandId, state.uncertainId)) {
+      // 仅当服务端明确确认没有活跃指令时，才清除已失效或未落库的本地等待。
+      if (!state.uncertainId || sameId(current?.CommandId, state.uncertainId) || descriptor.PendingCommand === null) {
         if (current) update({ command: current, uncertainId: current.Terminal ? '' : current.CommandId,
           message: current.Message || '' })
+        else if (descriptor.PendingCommand === null) update({ uncertainId: '' })
       }
       notifyResult(current)
+      refreshAfterDeadline(descriptor.PendingCommand)
       return descriptor
     } catch (error) {
       update({ descriptor: null, error: error.message || '控制状态读取失败' })
@@ -116,14 +133,14 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
       if (id) {
         if (state.command?.Operation === 'week-schedule') {
           // 计划上报核对由原定时接口完成；另一管理员无权查询该计划时仍查即时控制原编号。
-          try { await call('xjy-device-iot-schedule', { Action: 'Status', ParentId: parentId, CommandId: id }) } catch { /* 保留待确认状态，不能推断已完成。 */ }
+          try { await call('xjy-device-iot-schedule', { Action: 'Status', ParentId: parentId, _SysMenuId: menuId, CommandId: id }) } catch { /* 保留待确认状态，不能推断已完成。 */ }
         }
         const data = await request({ Action: 'Status', CommandId: id })
         if (!sameId(data.Command?.CommandId, id)) throw new Error('指令编号不匹配，请保留原编号核对')
         showCommand(data.Command)
       }
-      await inspect()
     } catch (error) { update({ error: error.message }) }
+    try { await inspect() }
     finally { update({ busy: false }) }
   }
   async function execute(operation, { confirm, selectFilter } = {}) {
@@ -181,7 +198,7 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
             if (data.Command.Terminal) return
           }
         } catch { /* 有界状态查询允许暂时网络失败，但不能再次 Dispatch。 */ }
-        if (index < attempts - 1 && state.active) await wait(1000)
+        if (index < attempts - 1 && state.active) await wait(3000)
       }
       pendingMessage = [dispatchError, '暂未收到设备确认，请查询原指令状态，勿重复下发。'].filter(Boolean).join('\n')
     } catch (error) {
@@ -203,5 +220,5 @@ export function createDeviceControlSession({ parentId, menuId, call, canOperate,
       update({ busy: false })
     }
   }
-  return { state, inspect, status, execute, dispose() { state.active = false } }
+  return { state, inspect, status, execute, dispose() { state.active = false; clearPendingRefresh() } }
 }

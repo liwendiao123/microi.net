@@ -479,10 +479,10 @@ if (V8.LoadMode !== 'Design') {
 ## 弹出表格 OpenTable
 >* 弹出数据列表，选择数据提交后触发事件
 
-`Config.OpenTable.SelectionDisabledField` 可指定目标记录的占用/禁选字段。值为非空且非 `0/false` 时，该行保留在列表并置灰禁选；字段未返回也禁止选择。`null`、空白、`0/false` 表示可选。未配置保持旧行为。小程序可通过 `SelectionDisabledText` 设置禁选提示。PC 和小程序均需更新到支持该配置的客户端；后端仍须在保存时校验唯一绑定、权限和并发占用。
+`Config.OpenTable.SelectionDisabledFields` 可配置多个占用字段，`SelectionDisabledField` 继续支持单字段。当任一字段有非空、非 `0/false` 的值时，候选行仍显示并置灰。所有配置字段均已返回且为空时，候选行可选。占用字段应随列表数据返回，即使它们无需作为展示列。小程序用 `SelectionDisabledText` 显示已占用原因，缺列时提示“关联状态暂不可用”。多字段配置需支持该选项的客户端，保存时仍由后端校验权限和并发占用。
 
 ```json
-{"OpenTable":{"SelectionDisabledField":"OwnerId","SelectionDisabledText":"已关联设备","MultipleSelect":false}}
+{"OpenTable":{"SelectionDisabledField":"OwnerId","SelectionDisabledFields":["OwnerId","ReservationId"],"SelectionDisabledText":"已关联设备","MultipleSelect":false}}
 ```
 
 >* 弹出前V8引擎代码

@@ -67,6 +67,11 @@ microi update --background --workspace "<工作区绝对路径>" --json
 
 前端“连接 AI 工具”只保留 npm 官方安装命令、标准输入会话导入 JSON、通用 `ai init` 和本 Skill 引用。安装前本地 Skills 可能不存在，因此这三个引导步骤不能只替换为文件引用；初始化后由本 Skill 承接原提示词中的完整连接流程：
 
+通用 `ai init` 是生成本地 Skills 的引导步骤，不是 WorkBuddy 原生接入的完成条件。
+简短入口继续保留 `--host workbuddy --profile <mcpName>` 提醒；读取本 Skill 后必须执行
+下方原生注册、诊断和四项状态核对，再报告实际完成层级。不能因提示词变短跳过宿主适配，
+也不能仅凭 CLI 可用或某次修复通过，保证其它用户的宿主、信任和工具注入必然成功。
+
 - 用 `microi profile list --workspace "<工作区绝对路径>" --json`，按导入 JSON 的 `ApiBase + OsClient + OsClientType + OsClientNetwork` 完整匹配稳定 `mcpName`；后续固定该 Profile，保留已有连接和模型配置。Token 仅进 CLI 加密存储，不写命令参数、源码或日志，不需要账号密码。
 - WorkBuddy 按下方“原生注册与验收”执行明确的 `--host workbuddy --profile <mcpName>` 初始化和诊断，核对实际配置路径、编码、原生条目、禁用与信任状态；其它宿主沿各自入口。不要为不存在的连接索要信任，也不改宿主审批记录。
 - 优先使用现有 `microi_codex`（先 `profiles`，再按 Profile 调用 `microi_get_status`）或同源原始工具，不能仅搜索 `microi_*` 前缀就认定无工具。仅当当前对话未注入可用入口且宿主允许终端时，按下方“当前对话没有吾码工具时继续工作”的官方 CLI 通道继续；不手写 stdio 桥接，不改走 HTTP/SQL，不硬编码工具数量。

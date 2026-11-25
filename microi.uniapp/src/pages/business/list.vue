@@ -1486,7 +1486,7 @@ export default {
         table: this.config.table,
         rowId: row.Id,
         mode: 'View',
-        title: `${this.config.title}详情`,
+        title: this.config.nativeDetailTitle || `${this.config.title}详情`,
         menuId: this.menuId,
         menuAliases: this.config.menuAliases || [],
         fileMenuAliases: this.config.fileMenuAliases || []

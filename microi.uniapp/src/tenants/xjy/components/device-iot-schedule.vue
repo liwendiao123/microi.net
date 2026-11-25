@@ -41,7 +41,7 @@
     </template>
     </scroll-view>
     <view class="mci-device-schedule__footer">
-    <text v-if="submissionLocked && !state.busy && !state.loading" class="mci-device-schedule__lock-note">上次下发结果待确认。可编辑草稿；请先查询原计划，再下发新计划。</text>
+    <text v-if="submissionLocked && !state.busy && !state.loading" class="mci-device-schedule__lock-note">可继续编辑草稿。等待结束后会刷新原计划状态。</text>
     <view v-if="feedbackText" class="mci-device-schedule__feedback" :class="`mci-device-schedule__feedback--${feedbackTone}`" aria-live="polite"><text>{{ feedbackText }}</text><text v-if="notice && !state.busy" class="mci-device-schedule__feedback-detail" @tap="showNotice(notice)">详情</text></view>
     <view class="mci-device-schedule__actions">
       <button class="mci-device-schedule__query" :disabled="!allowed || state.busy || state.loading" hover-class="mci-device-schedule__button--pressed" @tap="queryStatus"><view class="mci-device-schedule__action-icon" :class="state.commandId ? 'mci-device-schedule__action-icon--query' : 'mci-device-schedule__action-icon--refresh'" aria-hidden="true"></view><text>{{ operation === 'query' ? '查询中…' : state.commandId ? '查询下发结果' : '刷新状态' }}</text></button>
@@ -60,19 +60,28 @@ export default {
   name: 'XjyDeviceIoTSchedule',
   props: { parentId: { type: String, required: true }, allowed: { type: Boolean, default: false }, visible: { type: Boolean, default: true } },
   emits: ['close', 'refresh'],
-  data() { return { state: {}, session: null, days: emptySchedule(), weekdays: scheduleWeekdays, modes: ['全天关机', '定时开关', '全天开机'], showReport: false, workdayOn: '08:00', workdayOff: '18:00', notice: null, operation: '' } },
+  data() { return { state: {}, session: null, days: emptySchedule(), weekdays: scheduleWeekdays, modes: ['全天关机', '定时开关', '全天开机'], showReport: false, workdayOn: '08:00', workdayOff: '18:00', notice: null, operation: '', refreshTimer: null } },
   computed: {
     // 待确认只阻止再次下发，不锁住本地草稿、时间选择和重置。
     editingDisabled() { return Boolean(!this.allowed || this.state.busy || this.state.loading) },
     submissionLocked() { return scheduleLocked(this.state) },
+    pendingSeconds() { return this.allowed && this.visible && this.submissionLocked && !this.editingDisabled ? Number(this.state.current?.WaitSeconds || 0) : 0 },
     canSend() { return !this.editingDisabled && !this.submissionLocked && this.state.info?.Capability?.CanSend && this.state.info?.Connection?.Online },
     availability() { return !this.state.info?.Capability?.CanSend ? this.state.info?.Capability?.Message : !this.state.info?.Connection?.Online ? '设备离线，请恢复在线后下发。' : '下发会覆盖当前整周计划，请核对七天设置。' },
     feedbackText() { return this.state.busy ? (this.operation === 'query' ? '正在查询设备结果…' : '正在下发，请等待设备确认…') : this.state.loading ? '正在读取计划…' : this.notice?.title || this.state.error || '' },
     feedbackTone() { return this.state.busy || this.state.loading ? 'pending' : this.notice?.tone || (this.state.error ? 'error' : 'info') }
   },
-  watch: { parentId() { this.start() }, allowed(value) { if (!value) this.session?.dispose(); else this.start() }, visible(value) { if (value) this.refreshStatus() } },
+  watch: {
+    parentId() { this.start() },
+    allowed(value) { if (!value) this.session?.dispose(); else this.start() },
+    visible(value) { if (value) this.refreshStatus() },
+    pendingSeconds(seconds) {
+      clearTimeout(this.refreshTimer)
+      if (seconds > 0) this.refreshTimer = setTimeout(() => this.refreshStatus(), Math.min(seconds, 30) * 1000 + 250)
+    }
+  },
   mounted() { this.start() },
-  beforeUnmount() { this.session?.dispose() },
+  beforeUnmount() { clearTimeout(this.refreshTimer); this.session?.dispose() },
   methods: {
     async start() {
       this.session?.dispose()
@@ -139,7 +148,11 @@ export default {
         content: days.map(day => `${this.weekdays[day.Day - 1]}：${day.Mode === 1 ? `${day.On}–${day.Off}` : this.modes[day.Mode]}`).join('\n') + '\n将覆盖设备整周计划。',
         confirmText: '确认下发', success: result => resolve(result.confirm), fail: () => resolve(false) })))
       // 取消不报成功，离页/换设备后的迟到结果不能弹到新页面；完整结果弹出并固定留在操作区。
-      if (this.session === session && session.state.active && this.visible && result) { this.notice = result; this.showNotice(result) }
+      if (this.session === session && session.state.active && this.visible && result) {
+        this.notice = result
+        this.showNotice(result)
+        this.$emit('refresh')
+      }
       } finally { if (this.session === session) this.operation = '' }
     }
   }

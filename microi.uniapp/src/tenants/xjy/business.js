@@ -328,6 +328,7 @@ export const businessModules = {
   // 复用故障报警菜单的授权和动态表单，常驻入口不受首页待办数量影响。
   deviceFaults: native({
     title: '设备故障', table: 'diy_xjy_iot_fault', menuAliases: ['设备故障报警'],
+    nativeDetailTitle: '设备故障报警详情',
     titleField: 'DeviceName', defaultOrderBy: 'FirstReportedAt', defaultOrderType: 'DESC'
   }),
   iotCommunicationLogs: native({

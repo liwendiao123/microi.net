@@ -4,7 +4,7 @@ export const SCHEDULE_ENGINE = 'xjy-device-iot-schedule'
 export const scheduleWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 export const emptySchedule = () => scheduleWeekdays.map((_, index) => ({ Day: index + 1, Mode: 0, On: '00:00', Off: '00:00' }))
 const copy = days => days.map(day => ({ ...day }))
-const terminal = plan => ['Confirmed', 'Reported', 'Rejected', 'RejectedBeforeSend'].includes(plan?.State)
+const terminal = plan => plan?.Terminal === true || ['Confirmed', 'Reported', 'Rejected', 'RejectedBeforeSend', 'ExpiredBeforeSend', 'TimedOut'].includes(plan?.State)
 
 export function validateSchedule(days) {
   if (!Array.isArray(days) || days.length !== 7) return '请完整设置周一至周日。'
@@ -36,7 +36,8 @@ export function applyWorkdaySchedule(days, on, off) {
 export function scheduleResult(state, query = false) {
   const plan = state.current
   if (state.error) return { tone: !query && state.needsQuery ? 'pending' : 'error', title: query ? '查询失败' : state.needsQuery ? '下发结果待确认' : '下发失败', message: state.error }
-  if (['Rejected', 'RejectedBeforeSend'].includes(plan?.State)) return { tone: 'error', title: '计划下发失败', message: plan.Message || plan.StateLabel || '设备拒绝了本次计划，请检查设备后重试。' }
+  if (['Rejected', 'RejectedBeforeSend', 'ExpiredBeforeSend'].includes(plan?.State)) return { tone: 'error', title: '计划下发失败', message: plan.Message || plan.StateLabel || '设备拒绝了本次计划，请检查设备后重试。' }
+  if (plan?.State === 'TimedOut') return { tone: 'error', title: '计划回执超时', message: plan.Message || '未收到设备回执，请核对设备计划后再操作。' }
   if (plan?.PlanVerified === true) return { tone: 'success', title: '计划下发成功', message: '设备上报的七天计划已与本次设置核对一致。' }
   if (plan?.ReceiptConfirmed === true) return { tone: 'pending', title: '设备已确认，待回读', message: '设备已确认接收计划，尚待回读核对。请稍后查询下发结果。' }
   return { tone: 'pending', title: '下发结果待确认', message: `${plan?.Message || plan?.StateLabel || '尚未收到设备执行结果。'} 请稍后查询下发结果，勿重复下发。` }
@@ -148,7 +149,7 @@ export function createDeviceScheduleSession({ parentId, call, canOperate, change
         accept(plan, id)
         update({ needsQuery: false })
         if (terminal(plan)) return scheduleResult(state)
-        if (index < attempts - 1) await wait(1500)
+        if (index < attempts - 1) await wait(3000)
       }
       if (state.active) return scheduleResult(state)
     } catch (error) { update({ error: `${error.message}${state.needsQuery ? ' 请保留原编号查询，勿重复下发。' : ''}` }); return state.active ? scheduleResult(state) : undefined }

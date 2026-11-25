@@ -44,15 +44,25 @@ export function createServiceNotificationClient({ request, getIdentity, apiEngin
   const check = (identity, revision) => {
     if (!identity || getIdentity() !== identity || generation !== revision) throw new Error('账号或页面已变化，请重新进入后操作。')
   }
-  async function call(action, identity, revision) {
+  async function call(action, identity, revision, parameters = {}) {
     check(identity, revision)
     if (!/^[a-z0-9-]{3,100}$/.test(apiEngineKey || '')) throw new Error('当前应用尚未配置服务号通知。')
-    const result = await request(`/apiengine/${apiEngineKey}`, { Action: action })
+    const result = await request(`/apiengine/${apiEngineKey}`, { Action: action, ...parameters })
     check(identity, revision)
     if (Number(result?.Code) !== 1) throw new Error(result?.Msg || '服务号绑定请求失败，请稍后重试。')
     return result.Data || {}
   }
   return {
+    async bindMiniProgram(getLoginCode) {
+      const identity = getIdentity(), revision = generation
+      check(identity, revision)
+      const code = await getLoginCode()
+      check(identity, revision)
+      if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{8,512}$/.test(code)) throw new Error('未取得微信身份，请重新确认绑定。')
+      const result = await call('BindMiniProgram', identity, revision, { LoginCode: code })
+      if (result.BindingStatus !== 'bound') throw new Error('服务端暂未确认绑定结果，请重新核验。')
+      return result
+    },
     async status() {
       const identity = getIdentity(), revision = generation
       const binding = await call('Status', identity, revision)

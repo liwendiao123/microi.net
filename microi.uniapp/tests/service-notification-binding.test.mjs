@@ -15,18 +15,29 @@ function fixture(options = {}) {
     FormEngine: {
       GetFormData(table, query) {
         calls.push({ table, query })
+        if (table === 'sys_user' && query._Where?.some(([field, operator]) => field === 'Id' && operator === '<>')) {
+          return options.duplicate ? { Code: 1, Data: { Id: 'other' } } : { Code: 2 }
+        }
         const row = table === 'sys_user' ? (user.State === 1 && !user.IsDeleted ? user : null) :
           table === 'mic_msgset' ? { WxTplMsgId: 'tpl', IsEnable: options.enabled ?? false, ...options.rule } :
             table === 'wx_tpl_msg' ? { WxMpId: 'mp', ...options.template } : table === 'wx_mp' ?
               { Id: 'mp', AppId: 'app', Name: '通知服务号', GongzhonghaoID: 'gh_12345678' } : null
         return options.readFailure ? { Code: 0, Msg: 'read failed' } : row ? { Code: 1, Data: row } : { Code: 2 }
       },
-      UptFormDataByWhere(table, row) { writes.push({ table, row }); if (!options.race) user.WxMpId = row.WxMpId; return { Code: 1 } }
+      UptFormDataByWhere(table, row) {
+        writes.push({ table, row })
+        if (!options.race) {
+          user.WxMpId = row.WxMpId
+          if ('WxOpenId' in row) user.WxOpenId = row.WxOpenId
+        }
+        return { Code: 1 }
+      }
     },
     Method: { RefreshLoginUser(id) { calls.push({ refresh: id }); return { Code: options.refreshFailure ? 0 : 1 } } },
     ApiEngine: { Run(key, param) {
       calls.push({ key, param })
       if (key === 'get_weixin_access_token') return { Code: 1, Data: { access_token: 'private-access-token' } }
+      if (key === 'xjy-service-account-followers') return options.verified || { Code: 1, Data: { WxMpId: 'mp', WxOpenId: 'verified-open-id' } }
       assert.equal(key, 'platform-wechat-oauth')
       return options.oauthFailure ? { Code: 0 } : { Code: 1, DataAppend: { HttpResponse: {
         StatusCode: 302, Headers: { Location: options.oauthUrl || oauthUrl }
@@ -120,5 +131,35 @@ test('规则缺模板或模板缺发送主体时失败，不能用无Id查询选
     const f = fixture(options)
     assert.equal(f.run().Code, 0)
     assert.equal(f.calls.some(x => x.key), false)
+  }
+})
+
+test('原生确认只采用微信服务端核验结果，重复确认不写两次', () => {
+  const f = fixture({ user: { WxMpId: '', WxOpenId: '' } })
+  const args = { LoginCode: 'login-code-123', WxOpenId: 'forged', WxMpId: 'different', UserId: 'other' }
+  assert.deepEqual(f.run('BindMiniProgram', args), { Code: 1, Data: { BindingStatus: 'bound' } })
+  assert.equal(f.user.WxOpenId, 'verified-open-id')
+  assert.equal(f.user.WxMpId, 'mp')
+  assert.deepEqual(f.calls.find(call => call.key === 'xjy-service-account-followers').param,
+    { Action: 'VerifyBinding', LoginCode: args.LoginCode })
+  assert.equal(f.run('BindMiniProgram', { LoginCode: 'login-code-456' }).Code, 1)
+  assert.equal(f.writes.length, 1)
+  assert.ok(!f.calls.some(call => call.key === 'platform-wechat-oauth'))
+})
+
+test('原生绑定拒绝缺少微信码、公众号不匹配、微信占用和已有不同绑定', () => {
+  const unbound = { WxMpId: 'mp', WxOpenId: '' }
+  assert.equal(fixture({ user: unbound }).run('BindMiniProgram').Code, 0)
+  for (const options of [
+    { user: unbound, verified: { Code: 1, Data: { WxMpId: 'other', WxOpenId: 'verified-open-id' } } },
+    { user: unbound, verified: { Code: 1, Data: { FollowStatus: 'unknown' } } },
+    { user: unbound, duplicate: true },
+    { user: unbound, race: true },
+    { user: { WxMpId: 'mp', WxOpenId: 'another-open-id' } }
+  ]) {
+    const f = fixture(options)
+    assert.equal(f.run('BindMiniProgram', { LoginCode: 'login-code-123' }).Code, 0)
+    assert.equal(f.user.WxOpenId, options.user.WxOpenId)
+    assert.equal(f.writes.length, options.race ? 1 : 0)
   }
 })

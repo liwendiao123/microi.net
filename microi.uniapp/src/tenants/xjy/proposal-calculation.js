@@ -3,10 +3,10 @@ import { summarizeCurrentProposalCosts, proposalCooperationAmounts, PROPOSAL_AFT
 // zhy：客户方案默认值与成本计算集中在本模块，供小程序新增/编辑表单复用。
 export const PROPOSAL_DEFAULT_VALUES = Object.freeze({
   ShebeiSL: 1,
-  HesuanNS: 5,
+  HesuanNS: 1,
   HezuoHYSSBSL: 1,
-  ShisuanNS: 5,
-  ShisuanNSMD: 5,
+  ShisuanNS: 1,
+  ShisuanNSMD: 1,
   HezuoHYSSBSLMD: 1,
   ShuizhiYQ: '纳滤',
   DashuiFS: '["4"]',
@@ -59,6 +59,7 @@ export function proposalInheritedValues(source = {}) {
   const excludedFields = new Set([
     ...PROPOSAL_AFTER_COST_FIELDS,
     ...PROPOSAL_CURRENT_COST_FIELDS,
+    'HesuanNS',
     'Renshu', 'DangqianYSFS', 'DangqianYSSBSL', 'TongzhuangSDJ',
     'YujihezuoJEZL',
     'YujihezuoJEMD',

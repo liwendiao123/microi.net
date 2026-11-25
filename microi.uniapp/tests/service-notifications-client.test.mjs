@@ -113,7 +113,7 @@ test('小程序路由包含设置和原生返回授权页；分享不携带授�
 })
 
 // 执行页面原脚本，验证生命周期与请求协同，而非仅复述模板中的字符串。
-function pageFixture(post, verifyFollow) {
+function pageFixture(post, verifyFollow, login) {
   const source = fs.readFileSync(new URL('../src/pages/native/service-notifications.vue', import.meta.url), 'utf8')
   const script = source.split('<script>')[1].split('</script>')[0].replace(/^import .*\n/gm, '').replace('export default', 'return')
   const modals = [], navigations = []
@@ -122,9 +122,9 @@ function pageFixture(post, verifyFollow) {
     serviceAccountFollowApiEngineKey: verifyFollow ? 'follow-api' : '' }
   const uni = { showModal(p) { modals.push(p) }, navigateTo(p) { navigations.push(p) } }
   const options = new Function('appConfig', 'getToken', 'getUser', 'post', 'themeMixin', 'getProfileRoute',
-    'createServiceNotificationClient', 'describeServiceNotificationState', 'uni', 'createServiceAccountFollowClient', script)(config, () => token, () => user, post, {},
+    'createServiceNotificationClient', 'describeServiceNotificationState', 'uni', 'createServiceAccountFollowClient', 'wx', script)(config, () => token, () => user, post, {},
     (_name, fallback) => fallback, createServiceNotificationClient, describeServiceNotificationState, uni,
-    () => ({ status: verifyFollow, cancel() {} }))
+    () => ({ status: verifyFollow, cancel() {} }), { login })
   const page = options.data()
   for (const [key, method] of Object.entries(options.methods)) page[key] = method.bind(page)
   options.onLoad.call(page)
@@ -166,4 +166,121 @@ test('未登录进入设置页保留可读提示并走既有登录路由', async
   f.logout(); await f.page.refresh()
   assert.equal(requests, 0); assert.match(f.page.errorMessage, /先登录/)
   assert.equal(f.navigations[0].url, '/pages/login/index')
+})
+
+test('小程序点击立即弹出绑定确认，取消不取微信码，确认后原页回读', async () => {
+  let logins = 0
+  const actions = []
+  const f = pageFixture(async (_path, input) => {
+    actions.push(input)
+    return { Code: 1, Data: { BindingStatus: 'bound', FollowStatus: 'followed' } }
+  }, async () => null, ({ success }) => { logins++; success({ code: 'wx-login-code' }) })
+  const canceled = f.page.authorize()
+  assert.equal(f.modals[0].confirmText, '确认绑定')
+  f.modals[0].success({ confirm: false })
+  await canceled
+  assert.equal(logins, 0)
+  assert.deepEqual(actions, [])
+
+  const confirmed = f.page.authorize()
+  f.modals[1].success({ confirm: true })
+  await confirmed
+  assert.equal(logins, 1)
+  assert.deepEqual(actions, [{ Action: 'BindMiniProgram', LoginCode: 'wx-login-code' }, { Action: 'Status' }])
+  assert.equal(f.page.status.BindingStatus, 'bound')
+  assert.deepEqual(f.navigations, [])
+})
+
+function authPageFixture(post) {
+  const source = fs.readFileSync(new URL('../src/pages/native/service-notification-auth.vue', import.meta.url), 'utf8')
+  const script = source.split('<script>')[1].split('</script>')[0].replace(/^import .*\n/gm, '').replace('export default', 'return')
+  const appConfig = { apiBase: 'https://api.jifulii.com', osClient: 'xjy', serviceNotificationApiEngineKey: 'binding-api' }
+  const timers = new Set(), calls = []
+  let clock = 1000, userId = 'me', openAuthorize, navigations = 0
+  const options = new Function('appConfig', 'getToken', 'getUser', 'post', 'themeMixin', 'isServiceNotificationAuthorizeUrl',
+    'createServiceNotificationClient', 'uni', 'Date', 'setInterval', 'clearInterval', script)(
+    appConfig, () => 'session', () => ({ Id: userId }), (path, payload) => {
+      calls.push({ path, payload })
+      return post()
+    }, {}, isServiceNotificationAuthorizeUrl, createServiceNotificationClient, { navigateBack() { navigations++ } },
+    { now: () => clock }, callback => { timers.add(callback); return callback }, callback => timers.delete(callback))
+  const page = options.data()
+  for (const [key, method] of Object.entries(options.methods)) page[key] = method.bind(page)
+  page.getOpenerEventChannel = () => ({ once(_event, listener) { openAuthorize = listener } })
+  options.onLoad.call(page)
+  options.onShow?.call(page)
+  return {
+    page, calls, timers, get navigations() { return navigations },
+    open(identity = `${appConfig.apiBase}|${appConfig.osClient}|me`) { openAuthorize({ url, identity }) },
+    hide() { options.onHide?.call(page) },
+    show() { options.onShow?.call(page) },
+    unload() { options.onUnload.call(page) },
+    switchUser() { userId = 'other' },
+    tick(milliseconds = 2500) {
+      clock += milliseconds
+      for (const callback of [...timers]) callback()
+      return new Promise(resolve => setImmediate(resolve))
+    }
+  }
+}
+
+test('授权网页没有成功回执时，以服务端绑定状态自动返回', async () => {
+  let checks = 0
+  const f = authPageFixture(async () => {
+    checks++
+    if (checks === 1) throw new Error('暂时无法核验')
+    return { Code: 1, Data: checks === 2 ? unboundStatus : { BindingStatus: 'bound', Ready: false } }
+  })
+  f.open()
+  await f.tick()
+  await f.tick()
+  assert.equal(f.navigations, 0)
+  await f.tick()
+  assert.equal(f.navigations, 1)
+  assert.equal(f.page.authorizeUrl, '')
+  assert.equal(f.timers.size, 0)
+  assert.deepEqual(f.calls, Array.from({ length: 3 }, () => ({ path: '/apiengine/binding-api', payload: { Action: 'Status' } })))
+})
+
+test('网页加载失败后仍可核实已提交的绑定，核验超时则恢复返回入口', async () => {
+  const completed = authPageFixture(async () => ({ Code: 1, Data: { BindingStatus: 'bound' } }))
+  completed.open()
+  completed.page.handleError()
+  await completed.tick()
+  assert.equal(completed.navigations, 1)
+  const timeout = authPageFixture(() => new Promise(() => {}))
+  timeout.open()
+  await timeout.tick()
+  await timeout.tick()
+  assert.equal(timeout.calls.length, 1)
+  await timeout.tick(90000)
+  assert.equal(timeout.navigations, 0)
+  assert.equal(timeout.page.authorizeUrl, '')
+  assert.match(timeout.page.errorMessage, /暂未确认.*返回/)
+  assert.equal(timeout.timers.size, 0)
+})
+
+test('授权页隐藏暂停核验，换号和卸载均丢弃迟到的绑定结果', async () => {
+  for (const leave of ['hide', 'switchUser', 'unload']) {
+    let release
+    const f = authPageFixture(() => new Promise(resolve => { release = resolve }))
+    f.open('other')
+    assert.equal(f.timers.size, 0)
+    f.open()
+    await f.tick()
+    assert.equal(f.calls.length, 1)
+    f[leave]()
+    release({ Code: 1, Data: { BindingStatus: 'bound' } })
+    await f.tick()
+    assert.equal(f.navigations, 0)
+    assert.equal(f.timers.size, 0)
+    if (leave === 'hide') {
+      f.show()
+      await f.tick()
+      assert.equal(f.calls.length, 2)
+      release({ Code: 1, Data: { BindingStatus: 'bound' } })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(f.navigations, 1)
+    }
+  }
 })

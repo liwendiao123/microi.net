@@ -9,7 +9,7 @@ import {
   calculateCurrentProposalCosts, calculateInstallationPointCosts,
   aggregateInstallationPointCosts, proposalCostYears, validateProposalCostInputs, proposalCooperationAmounts
 } from '../src/tenants/xjy/proposal-cost-model.mjs'
-import { calculateProposalCosts, proposalInheritedValues } from '../src/tenants/xjy/proposal-calculation.js'
+import { calculateProposalCosts, proposalInheritedValues, proposalInitialValues } from '../src/tenants/xjy/proposal-calculation.js'
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // 测试使用隔离生成物，既不依赖未提交的租户同步目录，也不覆盖已回读的线上版本。
@@ -78,6 +78,31 @@ test('小程序初始化和提交前按合作费用覆盖展示金额，新方�
   const inherited = proposalInheritedValues({ YujihezuoJEZL: 47200, YujihezuoJEMD: 33600, Renshu: 10 })
   assert.ok(!('YujihezuoJEZL' in inherited) && !('YujihezuoJEMD' in inherited))
   assert.ok(!('Renshu' in inherited), '新方案人数由自身点位汇总')
+})
+
+test('小程序新方案的三处试算年数初始为一年，不继承上一份方案的年数', () => {
+  const inherited = proposalInheritedValues({ HesuanNS: 7, ShisuanNS: 7, ShisuanNSMD: 7, Paixu: 4 })
+  assert.deepEqual(inherited, { Paixu: 5 })
+  const defaults = proposalInitialValues(inherited)
+  assert.deepEqual([defaults.HesuanNS, defaults.ShisuanNS, defaults.ShisuanNSMD], [1, 1, 1])
+  assert.equal(proposalInitialValues({ HesuanNS: 7 }).HesuanNS, undefined)
+})
+
+test('平台按一年初始化新方案，保留排序和已保存方案的试算年数', async () => {
+  const source = eventSource('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件')
+  for (const [mode, initial, years] of [['Add', {}, 1], ['Add', { KehuID: 'customer' }, 1], ['Edit', { HesuanNS: 7 }, 7]]) {
+    const form = { Id: 'plan', ...initial }
+    const v8 = {
+      LoadMode: 'Run', FormMode: mode, Form: form,
+      FormSet(name, value) { form[name] = value },
+      FieldSet() {},
+      FormEngine: { async GetTableData() { return { Code: 1, Data: [{ HesuanNS: 7, Paixu: 4 }] } } },
+      ApiEngine: { async Run() { return { Code: 1, Data: [{ CostFields: {} }] } } }
+    }
+    await new vm.Script(`(async function(){${source}\n})()`).runInNewContext({ V8: v8, window: {} })
+    assert.deepEqual([form.HesuanNS, form.ShisuanNS, form.ShisuanNSMD], [years, years, years])
+    if (initial.KehuID) assert.equal(form.Paixu, 5)
+  }
 })
 
 test('历史记录只在读取结果补齐预计合作金额，不执行数据库更新，也不覆盖裁剪查询中的有效值', () => {
@@ -184,10 +209,54 @@ test('PC 行内编辑等待点位事务提交后才刷新，详情退出优先�
   let legacyParentRefreshes = 0
   await new vm.Script(`(async function(){${childSource}\n})()`).runInNewContext({
     window: { async CalcHezuohou() { currentParentRefreshes++ } },
-    V8: { LoadMode: 'Run', ParentV8: { Form: {}, async RefreshProposalPointCosts() { legacyParentRefreshes++ } } }
+    V8: { LoadMode: 'Run', FormOutAction: 'Update', ParentV8: { Form: {}, async RefreshProposalPointCosts() { legacyParentRefreshes++ } } }
   })
   assert.equal(currentParentRefreshes, 1)
   assert.equal(legacyParentRefreshes, 0)
+})
+
+test('保存失败后确认关闭点位，不等待任何方案费用刷新', async () => {
+  const source = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'OutFormV8', '前端表单提交后V8事件')
+  let refreshes = 0
+  const refresh = () => { refreshes++ }
+  await new vm.Script(`(async function(){${source}\n})()`).runInNewContext({
+    window: { CalcHezuohou: refresh },
+    V8: { LoadMode: 'Run', FormOutAction: 'Close', FormOutAfterAction: 'Close',
+      ParentV8: { Form: {}, RefreshProposalPointCosts: refresh } }
+  })
+  assert.equal(refreshes, 0)
+})
+
+test('方案费用回填不触发计算结果字段的变更事件，避免刷新反复重入', async () => {
+  const source = eventSource('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件')
+  for (const FormMode of ['Add', 'Edit']) {
+    const form = { Id: 'plan', HesuanNS: 7 }
+    const window = {}
+    const reentries = []
+    let readCount = 0
+    let fieldEvents = 0
+    const v8 = {
+      LoadMode: 'Run', FormMode, Form: form,
+      FieldSet() {}, Tips() {},
+      FormSet(name, value) {
+        form[name] = value
+        if (!['HezuoHYSSBSL', 'HezuoHYSSBSLMD'].includes(name)) return
+        fieldEvents++
+        // 真实数量字段会再次调用费用刷新。仅模拟首轮重入，避免旧脚本让测试卡死。
+        if (fieldEvents === 1) reentries.push(window.CalcHezuohou())
+      },
+      ApiEngine: { async Run() {
+        readCount++
+        return { Code: 1, Data: [{ CostFields: { HezuoHYSSBSL: 4, HezuoHYSSBSLMD: 4, Renshu: 11 } }] }
+      } }
+    }
+    await new vm.Script(`(async function(){${source}\n})()`).runInNewContext({ V8: v8, window })
+    await Promise.all(reentries)
+    assert.equal(fieldEvents, 0)
+    assert.equal(readCount, FormMode === 'Add' ? 0 : 1)
+    assert.equal(form.HezuoHYSSBSL, FormMode === 'Add' ? 0 : 4)
+    assert.equal(form.ShisuanNS, 7)
+  }
 })
 
 test('不同型号、数量按点位计费，人数和租金不重复乘数量', () => {
@@ -386,9 +455,63 @@ function eventSource(table, label, type, chinese) {
 function runEvent(source, v8) {
   return new vm.Script(`(function(){${source}\n})()`).runInNewContext({ V8: v8 })
 }
-function transaction(plan = { Id: 'plan', HesuanNS: 5 }, rows = points) {
-  return { FromSql(sql) { return { AddInParameter() { return this }, First() { return plan }, ToArray() { return rows } } } }
+function transaction(plan = { Id: 'plan', HesuanNS: 5 }, rows = points, foreign = null) {
+  return { FromSql(sql) { return { AddInParameter() { return this },
+    First() { return sql.startsWith('SELECT Id FROM diy_anzhuang_dw') ? foreign : plan }, ToArray() { return rows } } } }
 }
+
+const draftPlanId = '01M85PDWXC5M2A9P2PV89WG2TN'
+const actor = { Id: 'editor' }
+
+test('点位先保存，首次提交方案按预分配 Id 重新计算和汇总', () => {
+  const before = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件')
+  const after = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件')
+  const planBefore = eventSource('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件')
+  const draftPoint = {
+    Form: { ...points[0], AnzhuangdianweiId: draftPlanId, HesuanNS: 3, DuonianLJCBAfter: 1 },
+    CurrentUser: actor, Param: {}, DbTrans: transaction(null), FormSubmitAction: 'Insert'
+  }
+  assert.equal(runEvent(before, draftPoint).Code, 1)
+  assert.equal(draftPoint.Form.DuonianLJCBAfter, calculateInstallationPointCosts(points[0], 3).DuonianLJCBAfter)
+  assert.equal(runEvent(after, draftPoint).Code, 1, '尚无主记录时不尝试回写')
+  const edit = { ...draftPoint, FormSubmitAction: 'Update', OldForm: draftPoint.Form, Form: { Renshu: 11 } }
+  assert.equal(runEvent(before, edit).Code, 1)
+  assert.equal(runEvent(after, edit).Code, 1)
+  assert.equal(runEvent(before, { ...edit, Form: { ShebeiSL: 0 } }).Code, 0)
+  assert.equal(runEvent(before, { ...edit, Form: { AnzhuangdianweiId: 'other-plan' } }).Code, 0)
+
+  const persistedPoint = { ...draftPoint.Form, ...edit.Form, UserId: actor.Id }
+  const tx = transaction(null, [persistedPoint])
+  const plan = { Form: { Id: draftPlanId, HesuanNS: 7 }, CurrentUser: actor, Param: {}, FormSubmitAction: 'Insert', DbTrans: tx, FormEngine: {
+    UptTableData(rows, db) {
+      assert.equal(db, tx)
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].Id, persistedPoint.Id)
+      assert.equal(rows[0].ShisuanNS, 7)
+      return { Code: 1 }
+    }
+  } }
+  assert.equal(runEvent(planBefore, plan).Code, 1)
+  assert.equal(plan.Form.ChangsuoDWSL, 1)
+  assert.equal(plan.Form.ShebeiZS, '2')
+  assert.equal(plan.Form.Renshu, 11)
+  assert.equal(plan.Form.YujihezuoJEZL, 16800)
+})
+
+test('已删除方案、无效草稿主键和他人草稿不能借用预保存点位路径', () => {
+  const before = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件')
+  const draftPoint = { Form: { ...points[0], AnzhuangdianweiId: draftPlanId }, CurrentUser: actor,
+    FormSubmitAction: 'Insert', DbTrans: transaction(null) }
+  for (const override of [{ Form: points[0] }, { CurrentUser: null },
+    { DbTrans: transaction(null, [], { Id: 'foreign-point' }) },
+    { DbTrans: transaction({ Id: draftPlanId, IsDeleted: 1 }) }]) {
+    assert.throws(() => runEvent(before, { ...draftPoint, ...override }), /所属需求方案不存在或已删除/)
+  }
+  const planBefore = eventSource('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件')
+  const result = runEvent(planBefore, { Form: { Id: draftPlanId }, CurrentUser: actor, FormSubmitAction: 'Insert',
+    DbTrans: transaction(null, [{ Id: 'foreign-point', UserId: 'other-editor' }]) })
+  assert.equal(result.Code, 0)
+})
 
 test('设备总数和比价使用相同口径，空方案和删除点位正确处理', () => {
   const source = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件')

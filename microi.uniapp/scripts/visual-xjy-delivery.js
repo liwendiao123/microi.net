@@ -319,7 +319,9 @@ const deviceIotTable = {
 };
 
 let visualIoTControlMode = '';
+let visualIoTControlDeadline = 0;
 let visualScheduleDraft = null;
+let visualScheduleReportUpdated = false;
 let visualTaskTypeCounts = false;
 const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
 const deviceIotFields = [
@@ -980,13 +982,13 @@ const targets = [
     expectedText: ['暂无物联网快照', '该设备尚未收到物联网数据，请稍后再查看。', '重新加载'],
     forbiddenText: ['表单加载失败', 'NoExistData', '表名：', 'WHERE', '<br>']
   },
-  ...['normal', 'expanded', 'offline'].map(mode => ({
+  ...['normal', 'expanded', 'offline', 'deadline'].map(mode => ({
     name: `device-iot-controls-${mode}`, route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
-    ...(mode === 'expanded' ? { secondClickSelector: '.device-controls__more', afterSecondSelector: '.device-control-action--primary' } : {}),
+    expandMaintenance: ['expanded', 'offline'].includes(mode),
     required: ['.device-controls', '.device-controls__feedback', '.join-form__snapshot'],
     forbiddenSelectors: ['.device-iot-actions', '.device-section-actions'],
-    expectedText: ['loT按钮', '设备开机', '设备关机', '更多控制', ...(mode === 'expanded' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
+    expectedText: ['loT按钮', '设备开机', '设备关机', '更多控制', ...(['expanded', 'offline'].includes(mode) ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
     forbiddenText: ['预览商品详情', '生成设备二维码', '关联IoT设备', '解除IoT关联', '按当前设备已确认能力显示'], iotControlMode: mode
   })),
   {
@@ -1736,11 +1738,22 @@ function buildMockResponse(request) {
     if (['schedule-locked', 'schedule-recovered'].includes(visualIoTControlMode)) {
       const terminal = visualIoTControlMode === 'schedule-recovered';
       const command = { CommandId: 'visual-pending-plan', Operation: 'week-schedule', OperationName: '每周定时开关机', State: terminal ? 'Reported' : 'Queued', Terminal: terminal, Success: terminal ? true : null, Message: '原计划结果待确认' };
-      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Ready: terminal, ControlConfiguration, Authorization, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
+      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Online: true, Ready: terminal, ControlConfiguration, Authorization, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
     }
     if (body.Action !== 'Inspect') return { Code: 0, Msg: '视觉验收只允许读取控制能力' };
     if (iotReadFixture && visualIoTControlMode === 'schedule') return iotReadFixture.control;
-    return { Code: 1, Data: { Ready: visualIoTControlMode !== 'offline', ControlConfiguration, Authorization, Message: visualIoTControlMode === 'offline' ? '设备离线，请等待有效心跳' : '',
+    const online = visualIoTControlMode !== 'offline';
+    let command = null;
+    if (visualIoTControlMode === 'deadline') {
+      if (!visualIoTControlDeadline) visualIoTControlDeadline = Date.now() + 3000;
+      const WaitSeconds = Math.max(0, Math.ceil((visualIoTControlDeadline - Date.now()) / 1000));
+      command = { CommandId: 'visual-command-deadline', Operation: 'power-off', OperationName: '设备关机',
+        WaitSeconds, Terminal: WaitSeconds === 0, State: WaitSeconds ? 'Queued' : 'TimedOut',
+        StateLabel: WaitSeconds ? '等待设备确认' : '等待回执超时', Message: WaitSeconds ? '等待设备回执' : '等待设备回执超时，无法确认设备是否执行。' };
+    }
+    const pending = command && !command.Terminal ? command : null;
+    return { Code: 1, Data: { Online: online, Ready: online && !pending, ControlConfiguration, Authorization, Message: online ? '' : '设备离线，请等待有效心跳',
+      PendingCommand: pending, LatestCommand: command,
       Capabilities: { Operations: ['power-on', 'power-off', 'standby', 'cooling-on', 'cooling-off', 'heating-on', 'heating-off', 'filter-reset'], Message: '设备能力已确认' },
       FilterReset: { Ready: true, Filters: [{ Level: 1, Used: 0, Threshold: 360, Basis: 'visual-only' }] } } };
   }
@@ -1793,7 +1806,9 @@ function buildMockResponse(request) {
           { Name: '长字段完整性', Fields: [
             { Label: '指令编号', Value: '01m5y7xan3c64bdgdtr3f6xxdtx' },
             { Label: '安装位置', Value: '浙江省宁波市鄞州区某某大学教学楼东侧一层饮水区' },
-            { Label: '设备周计划', Value: '周一 08:00–18:00；周二 08:00–18:00；周三 08:00–18:00；周四 08:00–18:00；周五 08:00–18:00；周六 全天关；周日 全天关' }
+            { Label: '设备周计划', Value: visualScheduleReportUpdated && visualScheduleDraft?.PlanVerified
+              ? visualScheduleDraft.Days.map(day => `周${'一二三四五六日'[day.Day - 1]} ${day.Mode === 1 ? `${day.On}–${day.Off}` : day.Mode === 2 ? '全天开' : '全天关'}`).join('；')
+              : '周一 08:00–18:00；周二 08:00–18:00；周三 08:00–18:00；周四 08:00–18:00；周五 08:00–18:00；周六 全天关；周日 全天关' }
           ] },
           { Name: '滤芯寿命', Fields: [
             { Label: '滤芯 1 剩余', Value: '82', Unit: '%', Tone: 'success' },
@@ -2187,6 +2202,12 @@ async function inspectExpandedCustomerContractTotals(cdp) {
 
 async function inspectDeviceIoTControls(cdp, target) {
   if (!target.iotControlMode) return null;
+  if (target.iotControlMode === 'deadline') {
+    await waitForExpression(cdp, `document.querySelector('.device-control-action--power-on')?.hasAttribute('disabled')`);
+    await waitForExpression(cdp, `document.querySelector('.device-control-action--power-on:not([disabled])') &&
+      document.querySelector('.device-control-action--power-off:not([disabled])') &&
+      [...document.querySelectorAll('.device-controls__feedback')].some(node => node.innerText.includes('等待回执超时'))`);
+  }
   const headers = (await cdp.send('Runtime.evaluate', { expression: `Array.from(document.querySelectorAll('.section-heading__meta')).map(meta=>{const count=meta.querySelector('.section-count').getBoundingClientRect(),arrow=meta.querySelector('.section-toggle').getBoundingClientRect();return {gap:arrow.left-count.right,width:arrow.width,right:arrow.right};})`, returnByValue:true })).result.value;
   if (headers.some(row=>row.gap<11 || row.width<17)) fail(`Collapse header spacing: ${JSON.stringify(headers)}`);
   if (target.iotControlMode === 'groups') return headers;
@@ -2197,16 +2218,17 @@ async function inspectDeviceIoTControls(cdp, target) {
       const buttons = [...card.querySelectorAll('.device-control-action')].map(button => {
         const rect = button.getBoundingClientRect();
         return { text: button.innerText, width: rect.width, height: rect.height, left: rect.left, right: rect.right,
-          disabled: button.hasAttribute('disabled'), clipped: button.scrollWidth > button.clientWidth + 1 };
+          disabled: button.hasAttribute('disabled'), opacity: Number(getComputedStyle(button).opacity), clipped: button.scrollWidth > button.clientWidth + 1 };
       });
       return { buttons, left: bounds.left, right: bounds.right, width: window.innerWidth };
     })()`, returnByValue: true
   });
-  const state = result.result.value, expanded = target.iotControlMode === 'expanded';
-  const expectedCount = expanded || target.expandMaintenance ? 9 : 2;
+  const state = result.result.value;
+  const expectedCount = target.expandMaintenance ? 9 : 2;
+  const disabled = ['unlinked', 'offline'].includes(target.iotControlMode);
   if (state.buttons.length !== expectedCount || state.left < 0 || state.right > state.width + 1 ||
       state.buttons.some(button => button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
-        button.disabled !== (target.iotControlMode === 'unlinked' || target.iotControlMode === 'offline' && button.text !== '定时开关机'))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
+        button.disabled !== disabled || (disabled && button.opacity !== 0.5))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
   const folding = (await cdp.send('Runtime.evaluate', { expression: `(() => {
     const more=document.querySelector('.device-controls__more'), arrow=more?.querySelector('.device-controls__chevron');
     const buttonRect=more?.getBoundingClientRect(), arrowRect=arrow?.getBoundingClientRect();
@@ -2306,8 +2328,12 @@ async function inspectDeviceScheduleEditor(cdp, target, viewport) {
     if (!await evaluate(`document.querySelector('.mci-device-schedule__feedback')?.innerText.includes(${JSON.stringify(title)})`)) fail('Result not retained beside action buttons');
     const actions = mockRequestLog.slice(before).filter(item=>item.body.Action&&item.body.Action!=='Inspect'&&/xjy-device-iot-schedule/.test(item.url+' '+(item.body.ApiEngineKey||''))).map(item=>item.body.Action);
     if (actions.join(',')!=='SaveDraft,Prepare,Dispatch,Status') fail(`Unexpected mock dispatch sequence ${actions}`);
+    if (target.iotControlMode === 'schedule-success') visualScheduleReportUpdated = true;
     await tap('.mci-device-schedule__close');
     await waitForExpression(cdp, `!document.querySelector('.mci-device-schedule-mask')`);
+    if (target.iotControlMode === 'schedule-success') {
+      await waitForExpression(cdp, `[...document.querySelectorAll('.join-form__metric')].some(node => node.innerText.includes('设备周计划') && node.innerText.includes('周一 09:30–17:15'))`);
+    }
     return;
   }
   await evaluate(`Array.from(document.querySelectorAll('.uni-modal__btn')).find(button=>button.innerText==='取消').click()`);
@@ -3040,7 +3066,9 @@ async function main() {
       for (const target of activeTargets) {
         visualOrderAdd = target.name === 'order-add-empty' || target.name === 'order-add-customer';
         visualIoTControlMode = target.iotControlMode || '';
+        visualIoTControlDeadline = 0;
         visualScheduleDraft = null;
+        visualScheduleReportUpdated = false;
         visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
         if (target.name === 'directory') directoryCardRevision = 1;
