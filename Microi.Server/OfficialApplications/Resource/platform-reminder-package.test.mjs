@@ -103,7 +103,7 @@ test('reminder configuration has one System Engine entry and retires all legacy 
  }
 });
 test('every declared platform-service package independently delivers the current reminder page',()=>{
- const contract=read('platform-service-release.json');assert.equal(contract.PackageTargets.length,4);
+ const contract=read('platform-service-release.json');assert.equal(contract.PackageTargets.length,5);
  const hashes=new Set();
  for(const file of contract.PackageTargets){
   const name=file.split('/').at(-1),p=read(name),text=JSON.stringify(p);

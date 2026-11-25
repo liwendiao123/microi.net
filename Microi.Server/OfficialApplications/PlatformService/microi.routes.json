@@ -1,5 +1,13 @@
 [
   {
+    "path": "/physical-table-import",
+    "name": "physical-table-import",
+    "title": "加载物理表至表单引擎",
+    "sort": 150,
+    "isHome": false,
+    "SourceFile": "src/PhysicalTableImport.vue"
+  },
+  {
     "path": "/enterprise-directory",
     "name": "enterprise-directory",
     "title": "企业统一管理",

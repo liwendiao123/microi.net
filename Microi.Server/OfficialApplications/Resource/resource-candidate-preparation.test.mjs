@@ -50,9 +50,9 @@ async function probe(sourcePath, resourceDirectory, scenario) {
   files.set(resolve(virtualDirectory, '.resource-sync-base', storeName), synchronizedStore);
   remote.set(storeName, { ResourceName: storeName, Content: synchronizedStore,
     Sha256: createHash('sha256').update(synchronizedStore).digest('hex'), AppVersion: JSON.parse(synchronizedStore).PackageInfo.Version });
-  const { bootstrapOutputs } = await import(pathToFileURL(resolve(resourceDirectory, 'build-bootstrap-package.mjs')));
-  for (const [name, content] of bootstrapOutputs()) {
-    files.set(resolve(virtualDirectory, '../../Microi.Upgrade/Resource', name), content);
+  for (const name of ['app.microi.bootstrap.json', 'import-package.js']) {
+    const relativePath = `../../Microi.Upgrade/Resource/${name}`;
+    files.set(resolve(virtualDirectory, relativePath), await readFile(resolve(resourceDirectory, relativePath), 'utf8'));
   }
   if (scenario === 'bootstrap-merge') {
     const store = JSON.parse(files.get(resolve(virtualDirectory, storeName)));

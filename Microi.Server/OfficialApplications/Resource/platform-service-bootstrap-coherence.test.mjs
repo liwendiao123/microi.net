@@ -48,7 +48,7 @@ test('共享运行包生成后自动同步最小恢复资源，原始投影校�
   const value=JSON.parse(fs.readFileSync(f.bootstrap,'utf8'));
   assert.equal(value.PackageInfo.AppId,'app.microi.bootstrap');assert.deepEqual(value.DataSets,[]);assert.deepEqual(value.ScheduleJobs,[]);
   assert.deepEqual(value.ApplicationBundles[0].Routes.map(r=>r.RoutePath),['/marketplace']);
-  const names=['app.microi.saas-engine.json','app.microi.store.json','app.microi.message-notification.json','app.microi.sys-log.json'];
+  const names=JSON.parse(fs.readFileSync(path.join(f.resourcePath,'platform-service-release.json'),'utf8')).PackageTargets.map(file=>path.basename(file));
   const before=names.map(name=>hash(path.join(f.resourcePath,name))).concat(hash(f.bootstrap),hash(path.join(f.upgradePath,'import-package.js')));
   const verified=f.run('embed-platform-service-bundle.mjs',['--verify-only']);assert.equal(verified.status,0,verified.stderr.slice(0,1200));
   assert.deepEqual(names.map(name=>hash(path.join(f.resourcePath,name))).concat(hash(f.bootstrap),hash(path.join(f.upgradePath,'import-package.js'))),before);

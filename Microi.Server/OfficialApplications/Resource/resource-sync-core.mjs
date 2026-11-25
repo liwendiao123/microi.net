@@ -46,6 +46,7 @@ const exactCurrentHistoryPackageNames = new Set([
 ]);
 
 const platformServicePackageNames = new Set([
+  'app.microi.form-engine.json',
   'app.microi.saas-engine.json',
   'app.microi.store.json',
   'app.microi.message-notification.json',
@@ -641,7 +642,7 @@ function stableJsonValue(value) {
   );
 }
 
-function getRequiredPlatformServiceBundle(name, content) {
+function getRequiredPlatformServiceBundle(name, content, allowLegacyFormWithoutBundle = false) {
   if (!platformServicePackageNames.has(name)) {
     throw new Error(`不允许检查非平台内置微服务应用包：${name}`);
   }
@@ -658,6 +659,12 @@ function getRequiredPlatformServiceBundle(name, content) {
     const application = bundle?.Application || {};
     return String(application.AppKey || application.AppId || '').trim() === 'microi-platform-service';
   });
+  if (allowLegacyFormWithoutBundle && name === 'app.microi.form-engine.json' && matches.length === 0) {
+    const declaresPhysicalTableImport = (packageModel.SysApiEngines || [])
+      .some(engine => engine?.ApiEngineKey === 'platform-physical-tables')
+      || (packageModel.PackageInfo?.RequiredPlatformCapabilities || []).includes('V8.Method.ManagePhysicalTables');
+    if (!declaresPhysicalTableImport) return null;
+  }
   if (matches.length !== 1) {
     throw new Error(`${name} 必须且只能包含一个 microi-platform-service 应用包，当前 ${matches.length} 个`);
   }
@@ -665,8 +672,8 @@ function getRequiredPlatformServiceBundle(name, content) {
 }
 
 export function hasPlatformServiceBundleChanged(name, remoteContent, candidateContent) {
-  const remoteBundle = getRequiredPlatformServiceBundle(name, remoteContent);
-  const candidateBundle = getRequiredPlatformServiceBundle(name, candidateContent);
+  const remoteBundle = getRequiredPlatformServiceBundle(name, remoteContent, true);
+  const candidateBundle = getRequiredPlatformServiceBundle(name, candidateContent, !remoteBundle);
   return JSON.stringify(stableJsonValue(remoteBundle)) !== JSON.stringify(stableJsonValue(candidateBundle));
 }
 

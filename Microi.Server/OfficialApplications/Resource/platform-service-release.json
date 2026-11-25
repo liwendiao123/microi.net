@@ -13,6 +13,7 @@
     "Microi.Server/OfficialApplications/Resource/app.microi.saas-engine.json",
     "Microi.Server/OfficialApplications/Resource/app.microi.store.json",
     "Microi.Server/OfficialApplications/Resource/app.microi.message-notification.json",
-    "Microi.Server/OfficialApplications/Resource/app.microi.sys-log.json"
+    "Microi.Server/OfficialApplications/Resource/app.microi.sys-log.json",
+    "Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json"
   ]
 }

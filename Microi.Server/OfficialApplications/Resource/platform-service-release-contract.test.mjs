@@ -69,11 +69,12 @@ test("平台内置微服务只从显式发布契约解析正式源码根", async
   assert.match(script, /--require-clean-source/);
   assert.match(script, /--saas-package-version/);
   assert.match(script, /--store-package-version/);
-  assert.match(script, /刷新未发布候选包时，微服务版本、应用整数版本和两个官方包版本必须全部保持不变/);
+  assert.match(script, /刷新未发布候选包时，微服务版本、应用整数版本和共享运行包版本必须保持不变/);
   assert.doesNotMatch(script, /AI-Project\/microi\/AI应用\/microi-platform-service/);
   assert.doesNotMatch(script, /Microi-V8-Engine\/.*microi-platform-service/);
   assert.match(resourcePublisher, /if \(publish\) \{[\s\S]*changedPlatformServicePackages[\s\S]*await verifyPlatformServiceReleaseSource\(\)/);
-  assert.match(resourcePublisher, /两个内置包与官网内容一致，本次仅发布其它资源/);
+  assert.match(resourcePublisher, /共享运行包与官网内容一致，本次仅发布其它资源/);
+  assert.match(resourcePublisher, /changedPlatformServicePackages = \[[\s\S]*'app\.microi\.form-engine\.json'[\s\S]*hasPlatformServiceBundleChanged/);
   assert.match(resourcePublisher, /\[verifierPath, '--verify-only', '--require-clean-source'\]/);
   assert.ok(
     resourcePublisher.indexOf("verifyPlatformServiceReleaseSource();")
@@ -170,7 +171,7 @@ test("两个官方基线包携带同一份可离线启动的数据库运行产�
   assert.ok(versionWeight(storeBundle.VersionNo) >= versionWeight(platformBundle(storeSyncBase).VersionNo));
 });
 
-test("四个内置包的源码清单必须与唯一源码根的实际字节一致", async () => {
+test("所有共享运行包的源码清单必须与唯一源码根的实际字节一致", async () => {
   const contract = await readJson("platform-service-release.json");
   const sourceRoot = path.resolve(repositoryRoot, contract.SourceRoot);
   const files = (await collectFiles(sourceRoot, new Set(["dist", "node_modules"])))

@@ -18,6 +18,19 @@ import { dispatch, applyHostMaterial, getContext, releaseHostMaterial } from './
 import './style.css'
 
 const EnterpriseDirectory = defineAsyncComponent(() => import('./EnterpriseDirectory.vue'))
+const PhysicalTableImport = defineAsyncComponent({
+  loader: () => import('./PhysicalTableImport.vue'),
+  delay: 0,
+  loadingComponent: {
+    render: () => h('div', {
+      class: 'mci-physical-route-loading', role: 'status', 'aria-label': '正在打开物理表加载',
+      style: { display: 'grid', gridTemplateColumns: 'minmax(0,3fr) minmax(0,5fr)', gap: '12px', padding: '16px', height: 'var(--micro-app-available-height,100vh)' }
+    }, [0, 1].map(panel => h('div', {
+      key: panel,
+      style: { borderRadius: '8px', background: getContext().themeMode === 'dark' ? '#27354a' : '#edf2f8', opacity: '.7' }
+    })))
+  }
+})
 
 // Iframe 内的点击不会冒泡到宿主 document；显式通知宿主收起搜索等全局浮层。
 // EventCenter 会去重相同数据，交互事件必须强制分发，否则第二次及之后的点击无法收起宿主浮层。
@@ -28,7 +41,8 @@ const readRoute = (data = readHostData()) => String(
   data.microRoute || data.MicroRoute || data.routePath || data.RoutePath || data.route ||
   `${window.location.pathname || ''}${window.location.hash || ''}`
 )
-const resolveRootComponent = route => route.includes('/enterprise-directory') ? EnterpriseDirectory
+const resolveRootComponent = route => route.includes('/physical-table-import') ? PhysicalTableImport
+  : route.includes('/enterprise-directory') ? EnterpriseDirectory
   : ['search-engine-management', 'object-storage-management'].some(path => route.includes(path)) ? SearchStorageManagement
   : route.includes('saas-trial') ? SaasPublicTrial
   : route.includes('saas-promotion') ? SaasPromotion

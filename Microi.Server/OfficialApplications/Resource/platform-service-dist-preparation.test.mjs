@@ -57,7 +57,7 @@ async function fixture(t) {
     MicroService: { StorageMode: 'db', DistHash: runtimeHash, AssetManifestJson: JSON.stringify({ SourceManifestHash: sourceHash, RuntimeManifestHash: runtimeHash }) },
     BuildAssets: assets,
   };
-  const targets = ['saas-engine', 'store', 'message-notification', 'sys-log'].map(name => `${resourceRelative}/app.microi.${name}.json`);
+  const targets = ['saas-engine', 'store', 'message-notification', 'sys-log', 'form-engine'].map(name => `${resourceRelative}/app.microi.${name}.json`);
   const contract = {
     SchemaVersion: 1, AppKey: 'microi-platform-service', SourceRoot: sourceRelative,
     SourceRole: 'CanonicalReleaseSource', RuntimeDelivery: { Primary: 'DatabaseOnly', MaxAssetCount: 256, MaxTotalBytes: 5 * 1024 * 1024 }, PackageTargets: targets,
@@ -93,10 +93,10 @@ test('standard MCP local publish state never changes canonical source or recover
   await assert.rejects(preparePlatformServiceDist(f.root),/source mismatch/);
 });
 
-test('all four packages are checked before any recovery writes', async t => {
+test('the form engine package is also checked before any recovery writes', async t => {
   const f = await fixture(t);
   f.bundle.BuildAssets[0].FileByteBase64 = Buffer.from('corrupted').toString('base64');
-  await writeFile(path.join(f.root, f.targets[3]), JSON.stringify({ ApplicationBundles: [f.bundle] }));
+  await writeFile(path.join(f.root, f.targets.at(-1)), JSON.stringify({ ApplicationBundles: [f.bundle] }));
   await assert.rejects(preparePlatformServiceDist(f.root), /hash or size mismatch/);
   await assert.rejects(access(path.join(f.source, 'dist')), { code: 'ENOENT' });
 });

@@ -1034,7 +1034,26 @@ test('仅当平台内置微服务包内容变化时要求验证唯一源码', ()
     /必须且只能包含一个 microi-platform-service 应用包/,
   );
   assert.match(refreshSource, /changedPlatformServicePackages/);
-  assert.match(refreshSource, /两个内置包与官网内容一致/);
+  assert.match(refreshSource, /共享运行包与官网内容一致/);
+});
+
+test('表单引擎可从旧包引入共享运行时，带物理表入口的版本必须保留运行时', () => {
+  const name = 'app.microi.form-engine.json';
+  const legacy = { PackageInfo: { Name: '表单引擎' }, ApplicationBundles: [] };
+  const feature = {
+    ...legacy,
+    SysApiEngines: [{ ApiEngineKey: 'platform-physical-tables' }],
+  };
+  const candidate = {
+    ...feature,
+    ApplicationBundles: [{ Application: { AppKey: 'microi-platform-service' } }],
+  };
+  const json = JSON.stringify;
+  assert.equal(hasPlatformServiceBundleChanged(name, json(legacy), json(legacy)), false);
+  assert.equal(hasPlatformServiceBundleChanged(name, json(legacy), json(candidate)), true);
+  assert.equal(hasPlatformServiceBundleChanged(name, json(candidate), json(candidate)), false);
+  assert.throws(() => hasPlatformServiceBundleChanged(name, json(legacy), json(feature)), /必须且只能/);
+  assert.throws(() => hasPlatformServiceBundleChanged(name, json(candidate), json(legacy)), /必须且只能/);
 });
 
 test('离线发布仅允许全部本地资源与共同基线完全一致', () => {
@@ -1469,9 +1488,17 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(trial.engine.AllowAnonymous,1);
   assert.equal(trial.engine.EnableLog,0);
   assert.equal(trial.engine.ApiV8Code,await readFile(resolve(testDirectory,'platform-ai-trial-apply.js'),'utf8'));
-  assert.equal(seenKeys.size-1, 192,'原192项与独立完整试用增量分别锁定');
+  // 单独锁定物理表入口的包归属和鉴权，同时保留历史投影数量约束。
+  const physicalTables = publishedEngines.get('platform-physical-tables');
+  assert.ok(physicalTables);
+  assert.equal(physicalTables.packageName, 'app.microi.form-engine.json');
+  assert.deepEqual(physicalTables.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(physicalTables.engine.ApiAddress, '/apiengine/platform-physical-tables');
+  assert.equal(physicalTables.engine.AllowAnonymous, 0);
+  assert.equal(physicalTables.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-physical-tables.js'), 'utf8'));
+  assert.equal(seenKeys.size - 2, 192, '单独核对试用与物理表增量后，仍须保留原有192项');
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount-1, 178);
+  assert.equal(managedCount - 2, 178);
   // 媒体并发入口进入官方投影时，同时锁定固定身份、授权和源码。
   const mediaLimits = publishedEngines.get('platform-local-media-limits');
   assert.ok(mediaLimits);

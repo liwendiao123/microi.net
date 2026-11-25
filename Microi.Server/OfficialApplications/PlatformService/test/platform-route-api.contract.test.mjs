@@ -20,6 +20,7 @@ test('platform routes select all source components and preserve their API contra
   const marketplace = read('src/Marketplace.vue');
 
   assert.deepEqual(routes.map(route => route.path), [
+    '/physical-table-import',
     '/enterprise-directory',
     '/create-empty-tenant',
     '/tenant-database-upgrade',
@@ -65,6 +66,9 @@ test('platform routes select all source components and preserve their API contra
   assert.equal(routes.find(route => route.path === '/enterprise-directory').RouteMetaJson?.Anonymous, undefined);
   assert.match(main, /defineAsyncComponent\(\(\) => import\('\.\/EnterpriseDirectory\.vue'\)\)/);
   assert.match(main, /route\.includes\('\/enterprise-directory'\) \? EnterpriseDirectory/);
+  assert.match(main, /route\.includes\('\/physical-table-import'\) \? PhysicalTableImport/);
+  assert.equal(routes.find(route => route.path === '/physical-table-import').SourceFile, 'src/PhysicalTableImport.vue');
+  assert.match(read('src/PhysicalTableImport.vue'), /ApiEngineKey: 'platform-physical-tables'/);
   assert.match(read('src/EnterpriseDirectory.vue'), /ApiEngine\.Run\('platform-enterprise-directory'/);
   assert.match(main, /createApp,\s*defineAsyncComponent,\s*h,\s*nextTick,\s*shallowRef/);
   assert.match(main, /const activeRoute = shallowRef\(readRoute\(hostData\)\)/);

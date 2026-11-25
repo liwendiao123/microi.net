@@ -17,6 +17,7 @@ const packagePath = resolve(packageDirectories.readDirectory, 'app.microi.saas-e
 const storePackagePath = resolve(packageDirectories.readDirectory, 'app.microi.store.json');
 const messagePackagePath = resolve(packageDirectories.readDirectory, 'app.microi.message-notification.json');
 const observabilityPackagePath = resolve(packageDirectories.readDirectory, 'app.microi.sys-log.json');
+const formPackagePath = resolve(packageDirectories.readDirectory, 'app.microi.form-engine.json');
 const observabilitySourcePath = resolve(scriptDirectory, 'system-observability-package-source.json');
 const outputPackagePath = name => resolve(packageDirectories.outputDirectory, name);
 const projectionArguments = [`--input-dir=${packageDirectories.outputDirectory}`, `--output-dir=${packageDirectories.outputDirectory}`];
@@ -60,6 +61,7 @@ const saasPackageVersionArgument = argumentValue('--saas-package-version');
 const storePackageVersionArgument = argumentValue('--store-package-version');
 const messagePackageVersionArgument = argumentValue('--message-package-version');
 const observabilityPackageVersionArgument = argumentValue('--observability-package-version');
+const formPackageVersionArgument = argumentValue('--form-package-version');
 const sourceManifestHashOverride = argumentValue('--source-manifest-hash');
 const runtimeManifestHashOverride = argumentValue('--runtime-manifest-hash');
 const changeSummary = argumentValue('--change-summary').trim();
@@ -72,6 +74,8 @@ for (const [label, value] of [
   ['SaaS 引擎包版本', saasPackageVersionArgument],
   ['应用商城包版本', storePackageVersionArgument],
   ['消息通知包版本', messagePackageVersionArgument],
+  ['系统日志/监控包版本', observabilityPackageVersionArgument],
+  ['表单引擎包版本', formPackageVersionArgument],
 ]) {
   if (value && !/^v\d+\.\d+\.\d+$/.test(value)) throw new Error(`${label}无效：${value}`);
 }
@@ -228,6 +232,7 @@ const packageModel = JSON.parse(await readFile(packagePath, 'utf8'));
 const storePackageModel = JSON.parse(await readFile(storePackagePath, 'utf8'));
 const messagePackageModel = JSON.parse(await readFile(messagePackagePath, 'utf8'));
 const observabilityPackageModel = JSON.parse(await readFile(observabilityPackagePath, 'utf8'));
+const formPackageModel = JSON.parse(await readFile(formPackagePath, 'utf8'));
 let databaseBackupDialogCount = 0;
 for (const menu of packageModel.SysMenus || []) {
   if (!menu.PageBtns) continue;
@@ -309,6 +314,7 @@ const localTime = new Intl.DateTimeFormat('sv-SE', {
 const currentSaasPackageVersion = String(packageModel?.PackageInfo?.Version || '');
 const currentStorePackageVersion = String(storePackageModel?.PackageInfo?.Version || '');
 const currentMessagePackageVersion = String(messagePackageModel?.PackageInfo?.Version || '');
+const currentFormPackageVersion = String(formPackageModel?.PackageInfo?.Version || '');
 const runtimeChanged = (
   version !== embeddedVersion
   || localRuntimeManifestHash !== String(bundle?.MicroService?.DistHash || '')
@@ -326,13 +332,15 @@ if (!verifyOnly && runtimeChanged) {
       + '--saas-package-version、--store-package-version 与 --message-package-version=<递增版本>',
     );
   }
+  if (!formPackageVersionArgument) throw new Error('平台共享运行时变化时必须显式传 --form-package-version=<表单引擎递增版本>');
   if (refreshCandidate) {
     if (version !== embeddedVersion
         || applicationVersion !== embeddedApplicationVersion
         || saasPackageVersionArgument !== currentSaasPackageVersion
         || storePackageVersionArgument !== currentStorePackageVersion
-        || messagePackageVersionArgument !== currentMessagePackageVersion) {
-      throw new Error('刷新未发布候选包时，微服务版本、应用整数版本和两个官方包版本必须全部保持不变');
+        || messagePackageVersionArgument !== currentMessagePackageVersion
+        || formPackageVersionArgument !== currentFormPackageVersion) {
+      throw new Error('刷新未发布候选包时，微服务版本、应用整数版本和共享运行包版本必须保持不变');
     }
   } else {
     if (applicationVersion <= embeddedApplicationVersion) {
@@ -347,9 +355,12 @@ if (!verifyOnly && runtimeChanged) {
     if (compareSemanticVersion(messagePackageVersionArgument, currentMessagePackageVersion) <= 0) {
       throw new Error(`消息通知包版本必须大于 ${currentMessagePackageVersion}`);
     }
+    if (compareSemanticVersion(formPackageVersionArgument, currentFormPackageVersion) <= 0)
+      throw new Error(`表单引擎包版本必须大于 ${currentFormPackageVersion}`);
   }
 }
-if (!verifyOnly && !runtimeChanged && (saasPackageVersionArgument || storePackageVersionArgument || messagePackageVersionArgument)) {
+if (!verifyOnly && !runtimeChanged && (saasPackageVersionArgument || storePackageVersionArgument
+    || messagePackageVersionArgument || observabilityPackageVersionArgument || formPackageVersionArgument)) {
   throw new Error('平台内置微服务运行时未变化，不应通过嵌入脚本递增官方应用包版本');
 }
 const manifestAssets = buildAssets.map(asset => ({
@@ -454,7 +465,7 @@ function validateEmbeddedBundle(candidate, label) {
 
 function validateReleaseTargets() {
   const configuredTargets = (releaseContract.PackageTargets || []).map(normalizePath);
-  const actualTargets = ['app.microi.saas-engine.json', 'app.microi.store.json', 'app.microi.message-notification.json', 'app.microi.sys-log.json'].map(name => normalizePath(relative(repositoryRoot, resolve(scriptDirectory, name))));
+  const actualTargets = ['app.microi.saas-engine.json', 'app.microi.store.json', 'app.microi.message-notification.json', 'app.microi.sys-log.json', 'app.microi.form-engine.json'].map(name => normalizePath(relative(repositoryRoot, resolve(scriptDirectory, name))));
   assertRelease(JSON.stringify(configuredTargets) === JSON.stringify(actualTargets), '发布契约的数据包目标与脚本不一致');
 
   validateEmbeddedBundle(bundle, 'SaaS 引擎包');
@@ -465,6 +476,9 @@ function validateReleaseTargets() {
   const messageBundles = (messagePackageModel.ApplicationBundles || []).filter(item => item?.Application?.AppKey === releaseContract.AppKey);
   assertRelease(messageBundles.length === 1, '消息通知包必须包含一份平台微服务运行时');
   validateEmbeddedBundle(messageBundles[0], '消息通知包');
+  const formBundles = (formPackageModel.ApplicationBundles || []).filter(item => item?.Application?.AppKey === releaseContract.AppKey);
+  assertRelease(formBundles.length === 1, '表单引擎包必须独立携带物理表加载所需的共享运行时');
+  validateEmbeddedBundle(formBundles[0], '表单引擎包');
 
   const marketplaceMenus = (storePackageModel.SysMenus || []).filter(menu => menu?.Url === '/microi-store');
   assertRelease(marketplaceMenus.length === 1, `应用商城主菜单数量异常：${marketplaceMenus.length}`);
@@ -508,6 +522,7 @@ if (runtimeChanged) {
   packageModel.PackageInfo.Version = saasPackageVersionArgument;
   storePackageModel.PackageInfo.Version = storePackageVersionArgument;
   messagePackageModel.PackageInfo.Version = messagePackageVersionArgument;
+  formPackageModel.PackageInfo.Version = formPackageVersionArgument;
   const saasChangeContent = `重新嵌入平台内置微服务 ${version} DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。${changeSummary}`;
   const storeChangeContent = `重新嵌入平台内置微服务 ${version} DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。${changeSummary}`;
   const saasHistoryLine = `${releaseDate} ${saasPackageVersionArgument} ${saasChangeContent}`;
@@ -541,6 +556,16 @@ if (runtimeChanged) {
     Title: '通用平台提醒与 SaaS 系统提醒', ChangeType: 'Feature', Content: messageContent, ReleaseTime: localTime };
 }
 
+if (runtimeChanged) {
+  const content = `同步平台内置微服务 ${version}，表单引擎可独立打开物理表加载页面。${changeSummary}`;
+  const line = `${localTime.slice(0, 10)} ${formPackageVersionArgument} ${content}`;
+  if (!String(formPackageModel.PackageInfo.ChangeHistory || '').includes(line))
+    formPackageModel.PackageInfo.ChangeHistory = `${line}\n${formPackageModel.PackageInfo.ChangeHistory || ''}`;
+  formPackageModel.PackageInfo.ChangeLog = {
+    Version: formPackageVersionArgument, Title: '表单引擎平台微服务同步', ChangeType: 'Update',
+    Content: content, ReleaseTime: localTime
+  };
+}
 bundle.VersionNo = version;
 bundle.EntryPath = 'index.html';
 bundle.IncludeSource = false;
@@ -577,6 +602,8 @@ bundle.MicroService.UpdateTime = localTime;
 bundle.MicroService.MsUrl = 'db';
 bundle.MicroService.StorageMode = 'db';
 bundle.MicroService.BuildVersion = version;
+bundle.MicroService.SourceManifestHash = sourceManifestHash;
+bundle.MicroService.RuntimeManifestHash = runtimeManifestHash;
 bundle.MicroService.AssetManifestJson = JSON.stringify(runtimeManifest);
 bundle.MicroService.AssetsJson = JSON.stringify(manifestAssets);
 bundle.MicroService.DistHash = runtimeManifestHash;
@@ -680,6 +707,11 @@ messagePackageModel.ApplicationBundles = (messagePackageModel.ApplicationBundles
 messagePackageModel.ApplicationBundles.push(deepClone(bundle));
 synchronizeStoreRuntimeSchema(messagePackageModel, packageModel);
 refreshPackageCounts(messagePackageModel);
+// 表单引擎独立安装也必须获得真实页面，不能要求先安装另一个应用的较新运行时。
+formPackageModel.ApplicationBundles = (formPackageModel.ApplicationBundles || []).filter(item => item?.Application?.AppKey !== releaseContract.AppKey);
+formPackageModel.ApplicationBundles.push(deepClone(bundle));
+synchronizeStoreRuntimeSchema(formPackageModel, packageModel);
+refreshPackageCounts(formPackageModel);
 
 // 发布契约中的所有共享运行时持有者必须同时推进，避免独立安装回写旧运行时。
 const previousObservabilityBundle = (observabilityPackageModel.ApplicationBundles || []).find(item => item?.Application?.AppKey === releaseContract.AppKey);
@@ -698,6 +730,7 @@ await mkdir(packageDirectories.outputDirectory, { recursive: true });
 await writeFile(outputPackagePath('app.microi.saas-engine.json'), `${JSON.stringify(packageModel, null, 2)}\n`, 'utf8');
 await writeFile(outputPackagePath('app.microi.store.json'), `${JSON.stringify(storePackageModel, null, 2)}\n`, 'utf8');
 await writeFile(outputPackagePath('app.microi.message-notification.json'), `${JSON.stringify(messagePackageModel, null, 2)}\n`, 'utf8');
+await writeFile(outputPackagePath('app.microi.form-engine.json'), `${JSON.stringify(formPackageModel, null, 2)}\n`, 'utf8');
 // 日志包的表、字段由官方母版事实源生成，只推进发布元数据；共享运行时由生成器读取刚写入的 SaaS 包。
 const observabilitySource = JSON.parse(await readFile(observabilitySourcePath, 'utf8'));
 for (const key of ['Version', 'ChangeLog', 'ChangeHistory', 'ChangeLogs']) {

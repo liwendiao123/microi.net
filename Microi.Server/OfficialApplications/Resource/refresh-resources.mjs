@@ -89,11 +89,11 @@ async function verifyPlatformServiceReleaseSource() {
     );
     const summary = JSON.parse(String(result.stdout || '{}'));
     process.stdout.write(
-      `microi-platform-service\t唯一源码与两个内置包一致\t${summary.version || ''}\t${summary.runtimeManifestHash || ''}\n`,
+      `microi-platform-service\t唯一源码与共享运行包一致\t${summary.version || ''}\t${summary.runtimeManifestHash || ''}\n`,
     );
   } catch (error) {
     const detail = String(error?.stderr || error?.stdout || error?.message || error).trim();
-    throw new Error(`正式发布已阻止：平台内置微服务唯一源码、dist、路由或两个内置包存在漂移。${detail ? `\n${detail}` : ''}`);
+    throw new Error(`正式发布已阻止：平台内置微服务唯一源码、dist、路由或共享运行包存在漂移。${detail ? `\n${detail}` : ''}`);
   }
 }
 
@@ -1865,6 +1865,7 @@ if (process.argv.includes('--validate-only')) {
   let publishedProjection;
   if (publish) {
     const changedPlatformServicePackages = [
+      'app.microi.form-engine.json',
       'app.microi.saas-engine.json',
       'app.microi.store.json',
       'app.microi.message-notification.json',
@@ -1878,7 +1879,7 @@ if (process.argv.includes('--validate-only')) {
       await verifyPlatformServiceReleaseSource();
     } else {
       process.stdout.write(
-        'microi-platform-service\t两个内置包与官网内容一致，本次仅发布其它资源，跳过唯一源码干净度校验\n',
+        'microi-platform-service\t共享运行包与官网内容一致，本次仅发布其它资源，跳过唯一源码干净度校验\n',
       );
     }
   }

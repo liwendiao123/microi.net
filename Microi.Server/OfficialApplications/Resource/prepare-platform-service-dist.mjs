@@ -61,7 +61,8 @@ export async function preparePlatformServiceDist(repositoryRoot) {
   const resourceRoot = path.resolve(repositoryRoot, 'Microi.Server/OfficialApplications/Resource');
   const contract = await readJson(path.join(resourceRoot, 'platform-service-release.json'));
   const sourcePath = 'Microi.Server/OfficialApplications/PlatformService';
-  const expectedTargets = ['saas-engine', 'store', 'message-notification', 'sys-log']
+  // 表单引擎也携带共享运行时，干净候选恢复前必须一起验证。
+  const expectedTargets = ['saas-engine', 'store', 'message-notification', 'sys-log', 'form-engine']
     .map(name => `Microi.Server/OfficialApplications/Resource/app.microi.${name}.json`);
   if (contract.SchemaVersion !== 1 || contract.AppKey !== 'microi-platform-service'
       || contract.SourceRoot !== sourcePath || contract.SourceRole !== 'CanonicalReleaseSource'
