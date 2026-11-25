@@ -82,6 +82,11 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 
 WorkBuddy中使用开发工具6.3.3起的显式宿主流程；通用初始化只生成项目配置，不能证明原生连接器已注册：
 
+简短连接提示词仍保留 WorkBuddy 原生注册提醒，完整流程位于
+`microi.skills/microi-codex-installer/SKILL.md`。先生成 Skills，再读取规范并完成宿主注册；
+只有真实 `microi_get_status` 成功后才报告已连接，配置生成、CLI 连通、原生信任和当前
+对话工具注入仍分开验收。规则已分发不等于任意宿主或模型必然正确执行。
+
 ```powershell
 microi ai init --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
 microi doctor --host workbuddy --profile <mcpName> --workspace "<工作区>" --json
