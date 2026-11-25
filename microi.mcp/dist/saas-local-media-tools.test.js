@@ -30,6 +30,69 @@ test('profile patch supports strict new profiles and narrow existing enable togg
         assert.equal(localMediaProfilePatchSchema.safeParse(candidate).success, false, String(change));
     }
 });
+test('ComfyUI SaveVideo may return MP4 in the images output array', () => {
+    const video = { ...profile(), Key: 'h3-i2v-portrait', Kind: 'video', Width: 720, Height: 1280,
+        Frames: 124, ReferenceCount: 1, OutputNode: '14', OutputKey: 'images',
+        Bindings: [{ Node: '5', Input: 'prompt', Value: 'Prompt' }, { Node: '15', Input: 'image', Value: 'Reference0' }] };
+    assert.equal(localMediaProfilePatchSchema.safeParse(video).success, true);
+    assert.equal(localMediaProfilePatchSchema.safeParse({ ...video, OutputKey: 'audio' }).success, false);
+    assert.equal(localMediaProfilePatchSchema.safeParse({ ...video, Kind: 'image', Frames: 1, OutputKey: 'videos' }).success, false);
+});
+function referenceVideoProfile(count) {
+    return {
+        ...profile(), Key: `ref2va-${count}`, Name: '视频多图参考', Kind: 'video', Frames: 124,
+        OutputNode: '14', ReferenceCount: count,
+        Bindings: [
+            { Node: '5', Input: 'prompt', Value: 'Prompt' },
+            ...Array.from({ length: count }, (_, index) => ({ Node: String(20 + index), Input: 'image', Value: `Reference${index}` })),
+        ],
+    };
+}
+test('Ref2VA manifest accepts three through nine independently bound image conditions', () => {
+    for (let count = 3; count <= 9; count++)
+        assert.equal(localMediaProfilePatchSchema.safeParse(referenceVideoProfile(count)).success, true, `count ${count}`);
+    assert.equal(localMediaProfilePatchSchema.safeParse(referenceVideoProfile(10)).success, false);
+    const stillImage = { ...referenceVideoProfile(3), Kind: 'image', Frames: 1 };
+    assert.equal(localMediaProfilePatchSchema.safeParse(stillImage).success, false);
+    assert.equal(localMediaProfilePatchSchema.safeParse({
+        ...profile(), ReferenceCount: 2,
+        Bindings: [...profile().Bindings, ...referenceVideoProfile(2).Bindings.slice(1)],
+    }).success, true);
+    for (const change of [
+        (p) => p.Bindings.pop(),
+        (p) => p.Bindings[3].Value = 'Reference1',
+        (p) => p.Bindings[3].Value = 'Reference3',
+        (p) => p.Bindings[3].Input = 'text',
+        (p) => p.Bindings.push({ Node: '40', Input: 'image', Value: 'Reference2' }),
+        (p) => p.Bindings[3].Node = p.Bindings[2].Node,
+    ]) {
+        const candidate = referenceVideoProfile(3);
+        change(candidate);
+        assert.equal(localMediaProfilePatchSchema.safeParse(candidate).success, false, String(change));
+    }
+    assert.equal(localMediaProfilePatchSchema.safeParse({
+        ...referenceVideoProfile(3), AudioReferenceCount: 1, AudioDurationLimitMs: 5000,
+        Bindings: [...referenceVideoProfile(3).Bindings, { Node: '40', Input: 'audio', Value: 'AudioReference' }],
+    }).success, false);
+});
+test('real MCP transport forwards a nine-image Plan and blocks an invalid Plan before calling upstream', async () => {
+    const calls = [];
+    await withLocalMediaTool(async (input) => {
+        calls.push(input);
+        return { Code: 1, Data: { Protocol: 'SaasLocalMediaConfiguration/2', ProfilesContract: 'SaasLocalMediaProfiles/1',
+                PlanOnly: true, ProviderRequestsMade: false } };
+    }, async (call) => {
+        const args = (profile) => ({
+            action: 'Plan', expectedRevision: 'a'.repeat(64), configuration: { profiles: [profile] },
+        });
+        const candidate = referenceVideoProfile(9);
+        assert.notEqual((await call(args(candidate))).isError, true);
+        assert.equal(calls.length, 1);
+        assert.deepEqual(calls[0].configuration.profiles[0], candidate);
+        assert.equal((await call(args(referenceVideoProfile(10)))).isError, true);
+        assert.equal(calls.length, 1);
+    });
+});
 function pool() {
     return { Protocol: 'AiLocalMediaPool/2', ResourceFingerprint: 'a'.repeat(64),
         ImageConcurrency: 2, VideoConcurrency: 2, MaximumReservedVramMiB: 64000, MaximumReservedRamBytes: 112 * 2 ** 30,
@@ -234,7 +297,7 @@ test('Inspect Plan Save enforce CAS, sanitize response and never retry uncertain
             if (fail)
                 throw Error('secret-upstream-error');
             return { Code: 1, Msg: 'secret-message', Data: { Protocol: 'SaasLocalMediaConfiguration/2', Revision: 'a'.repeat(64),
-                    Tenant: 'fixture', Pool: pool(), ProfilesContract: 'SaasLocalMediaProfiles/1', ProfileCount: 2,
+                    Tenant: 'fixture', Pool: pool(), ProfilesContract: 'SaasLocalMediaProfiles/1', ProfileCount: 2, MaximumProfileCount: 64,
                     Profiles: [profile(), { ...profile(), ApiKey: 'secret-profile' }],
                     SharedSecret: 'secret-do-not-return', Activity: { ActiveClaims: 1,
                         ClaimSchemaReady: true, Secret: 'secret-do-not-return', LegacyPendingOrRunning: 0, PoolPendingOrRunning: 2 } } };
@@ -253,6 +316,7 @@ test('Inspect Plan Save enforce CAS, sanitize response and never retry uncertain
         const inspectedData = JSON.parse(inspected.content[0].text);
         assert.equal(inspectedData.Data.Profiles.length, 1);
         assert.equal(inspectedData.Data.ProfileCount, 2);
+        assert.equal(inspectedData.Data.MaximumProfileCount, 64);
         for (const args of [
             { action: 'Inspect', configuration: { enabled: false } },
             { action: 'Plan', configuration: { enabled: false }, confirmExecution: 'anything' },
@@ -301,6 +365,26 @@ test('profile validation diagnostic failure preserves only the two bounded field
                 UnsupportedLoaderTypes: ['MicroiQwenTTS', 'UnknownModelLoader'],
             } });
         assert.doesNotMatch(JSON.stringify(result), /secret-|private\.invalid/);
+    });
+});
+test('idle VRAM threshold can be planned alone and requires an exact backend receipt', async () => {
+    const requests = [];
+    let reportedFloor = 69632;
+    await withLocalMediaTool(async (input) => {
+        requests.push(input);
+        return { Code: 1, Data: {
+                Protocol: 'SaasLocalMediaConfiguration/2', MinimumIdleFreeVramMiB: reportedFloor,
+            } };
+    }, async (call) => {
+        const valid = { action: 'Plan', configuration: { minimumIdleFreeVramMiB: 69632 } };
+        const result = await call(valid);
+        assert.equal(JSON.parse(result.content[0].text).Data.MinimumIdleFreeVramMiB, 69632);
+        assert.equal((await call({ ...valid, configuration: { ...valid.configuration, enabled: false } })).isError, true);
+        assert.equal((await call({ ...valid, configuration: { minimumIdleFreeVramMiB: 8191 } })).isError, true);
+        assert.equal(requests.length, 1);
+        reportedFloor = 71680;
+        assert.equal((await call(valid)).isError, true);
+        assert.equal(requests.length, 2);
     });
 });
 test('profile validation diagnostic rejects unsafe values and caps unique loader types over actual MCP transport', async () => {

@@ -36,13 +36,20 @@ export declare const localMediaProfileSchema: z.ZodObject<{
         Value: z.ZodEnum<{
             Height: "Height";
             Language: "Language";
+            Reference0: "Reference0";
+            Reference1: "Reference1";
+            Reference2: "Reference2";
+            Reference3: "Reference3";
+            Reference4: "Reference4";
+            Reference5: "Reference5";
+            Reference6: "Reference6";
+            Reference7: "Reference7";
+            Reference8: "Reference8";
             Prompt: "Prompt";
             NegativePrompt: "NegativePrompt";
             Width: "Width";
             Frames: "Frames";
             Seed: "Seed";
-            Reference0: "Reference0";
-            Reference1: "Reference1";
             VoiceId: "VoiceId";
             StylePreset: "StylePreset";
             AudioReference: "AudioReference";
@@ -91,13 +98,20 @@ export declare const localMediaProfilePatchSchema: z.ZodUnion<readonly [z.ZodObj
         Value: z.ZodEnum<{
             Height: "Height";
             Language: "Language";
+            Reference0: "Reference0";
+            Reference1: "Reference1";
+            Reference2: "Reference2";
+            Reference3: "Reference3";
+            Reference4: "Reference4";
+            Reference5: "Reference5";
+            Reference6: "Reference6";
+            Reference7: "Reference7";
+            Reference8: "Reference8";
             Prompt: "Prompt";
             NegativePrompt: "NegativePrompt";
             Width: "Width";
             Frames: "Frames";
             Seed: "Seed";
-            Reference0: "Reference0";
-            Reference1: "Reference1";
             VoiceId: "VoiceId";
             StylePreset: "StylePreset";
             AudioReference: "AudioReference";

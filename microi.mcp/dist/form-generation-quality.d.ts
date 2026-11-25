@@ -2696,6 +2696,7 @@ export declare function formComponentCatalog(component?: string): {
             DataSourceSqlRemoteLoading: boolean;
             DataSourceId: string;
             V8Code: string;
+            V8CodeBlur: string;
             Button: {
                 Type: string;
                 Loading: boolean;
@@ -2707,7 +2708,6 @@ export declare function formComponentCatalog(component?: string): {
             Sql: string;
             DataSourceApiEngineKey: string;
             TextShowPassword?: undefined;
-            V8CodeBlur?: undefined;
             Textarea?: undefined;
             NumberTextBtnPosition?: undefined;
             NumberTextBtn?: undefined;

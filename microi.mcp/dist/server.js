@@ -4839,7 +4839,7 @@ export function createMcpServer(client, context) {
             return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
         }
     });
-    server.tool('microi_add_form_data', `Add one role-authorized business row through the ordinary FormEngine permission boundary for OsClient "${osClient}". Writes to DB; confirmExecution is required. For protected system tables use microi_admin_table_data after capability verification.`, {
+    server.tool('microi_add_form_data', `Add one role-authorized business row through the ordinary FormEngine permission boundary for OsClient "${osClient}". Writes to DB; confirmExecution is required. For protected system tables use microi_admin_table_data after capability verification. For sys_user account creation use microi_run_engine with platform-sys-user-admin, Action=AddSysUser and Param containing raw Account/Pwd; generic data tools cannot write passwords or PwdEncode. Follow v8-security/references/system-account-passwords.md.`, {
         tableName: z.string().describe('Target diy_table name, e.g. mall_product'),
         row: z.record(z.string(), z.unknown()).describe('Row object. Field names must match diy_field names.'),
         confirmExecution: z.string().optional().describe('Required. Use tableName or "EXECUTE".'),
@@ -4858,7 +4858,7 @@ export function createMcpServer(client, context) {
             return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
         }
     });
-    server.tool('microi_update_form_data', `Update one role-authorized business row through the ordinary FormEngine permission boundary for OsClient "${osClient}". The row must include Id. Writes to DB; confirmExecution is required. For protected system tables use microi_admin_table_data after capability verification.`, {
+    server.tool('microi_update_form_data', `Update one role-authorized business row through the ordinary FormEngine permission boundary for OsClient "${osClient}". The row must include Id. Writes to DB; confirmExecution is required. For protected system tables use microi_admin_table_data after capability verification. For sys_user password changes use the dedicated platform-sys-user-admin action and its existing authorization; never write Pwd/PwdEncode through generic data tools or temporary engines. Diagnose credential failures using v8-security/references/system-account-passwords.md.`, {
         tableName: z.string().describe('Target diy_table name, e.g. mall_product'),
         row: z.record(z.string(), z.unknown()).describe('Patch object. Must include Id.'),
         confirmExecution: z.string().optional().describe('Required. Use tableName or "EXECUTE".'),
