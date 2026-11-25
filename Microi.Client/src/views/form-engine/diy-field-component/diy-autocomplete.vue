@@ -87,6 +87,7 @@ export default {
         return {
             ModelValue: "",
             LastModelValue: "",
+            LastChangedDisplayValue: "",
             // 配置弹窗相关
             configDialogVisible: false,
             configForm: {
@@ -201,6 +202,7 @@ export default {
                 self.ModelValue = fieldValue;
                 self.LastModelValue = fieldValue;
             }
+            self.LastChangedDisplayValue = self.ModelValue;
         },
         GetFieldValue(field, form) {
             var self = this;
@@ -298,17 +300,21 @@ export default {
         },
         handleSelect(item, field) {
             var self = this;
-            
+            const displayField = field.Config.DataSource === "KeyValue" ? "Value" : (field.Config.SelectLabel || "value");
+            const displayValue = item?.[displayField] ?? self.ModelValue;
+            const savedValue = field.Config.DataSource === "KeyValue" && item?.Key !== undefined
+                ? item.Key : displayValue;
+            // 选择回调携带完整记录；先记下显示值，后续相同字符串的 change/blur 不得覆盖关联回填。
+            self.ModelValue = displayValue;
+            self.LastChangedDisplayValue = displayValue;
+            self.$emit("ModelChange", savedValue);
+            self.$emit("update:modelValue", savedValue);
+            self.$emit("CallbackFormValueChange", field, savedValue);
             // KeyValue 模式：保存 Key 值到数据库，但显示 Value
             if (field.Config.DataSource === 'KeyValue' && item && item.Key !== undefined) {
                 // 保存 Key 到表单模型
                 self.FormDiyTableModel[field.Name] = item.Key;
                 self.LastModelValue = item.Key;
-                // 显示 Value
-                self.ModelValue = item.Value || '';
-                // 触发更新事件（使用 Key 值）
-                self.$emit("ModelChange", item.Key);
-                self.$emit("update:modelValue", item.Key);
             }
             
             //执行V8
@@ -360,6 +366,8 @@ export default {
         },
         InputInputEvent(item, field) {
             var self = this;
+            // Element 会在选择后再次发出同文本的输入通知，KeyValue 不能因此从 Key 改存 Label。
+            if (Object.is(item, self.LastChangedDisplayValue)) return;
             self.ModelChangeMethods(item);
             self.CommonV8CodeChange(item, field);
         },
@@ -373,7 +381,12 @@ export default {
         },
         InputOnBlur(item, field) {
             var self = this;
-            self.CommonV8CodeChange(item, field);
+            // 失焦不是一次值变化。只有显式配置失焦代码时才走独立入口。
+            if (!self.TableInEdit && field.Config.V8CodeBlur) {
+                self.$emit("CallbackRunV8Code", {
+                    field, thisValue: self.ModelValue, v8codeKey: "V8CodeBlur", event: item
+                });
+            }
             //如果是表内编辑，失去焦点要自动保存。
             //2021-12-07后来发现：这里不能自动保存，因为选择的时候就已经失去焦点了，但值还没有赋值。
             // if(self.TableInEdit
@@ -396,6 +409,8 @@ export default {
         },
         CommonV8CodeChange(item, field) {
             var self = this;
+            if (Object.is(self.ModelValue, self.LastChangedDisplayValue)) return;
+            self.LastChangedDisplayValue = self.ModelValue;
             if (field.V8Code || field.Config.V8Code) {
                 // self.RunV8Code(field, item)
                 self.$emit("CallbackRunV8Code", { field: field, thisValue: self.ModelValue }); //item
