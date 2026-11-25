@@ -39,6 +39,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `more/sso.md` | microi-sso, v8-security, app-store | 双向 OIDC/SAML2/CAS、账号映射、协议端点、安全基线、商城发布与验收 |
 | `more/sys-config.md` | v8-utilities, microi-deployment, microi-client-frontend, ui-design, v8-security, v8-api-config, dos-orm, microi-frontend-sdk | 系统/租户配置、外观、密度与框架显隐；9.0.2支付原始协议、元数据MCP/秘密分离、固定StopHttp业务适配、永久幂等和独立验收 |
 | `system-engine/ai-engine.md` | ai-engine, v8-http-integration, microi-ai-application | 模型代理、License、V8.AI、MCP 对话、跨端调用和安全 |
+| `system-engine/ai-short-drama.md` | ai-engine, microi-ai-application, page-engine | AI 短剧制作阶段、导演画布、媒体执行、作品与算力运营概览 |
 | `system-engine/ai-cpu-timeline.md` | ai-engine, v8-file-upload, job-engine, v8-security | 本人私有素材探针、原生CPU有声剪辑、受保护上传音频检查收据、独立队列与分层验收 |
 | `system-engine/ai-local-speech-s2v.md` | ai-engine, job-engine, v8-security | 本地预置音色配音、声音驱动视频、共享GPU准入、本人强引用、口型与真实媒体验收边界 |
 | `system-engine/ai-cad.md` | ai-engine, v8-api-config, microi-ai-application, app-store | 吾码接口引擎到 SolidWorks 桌面插件的参数计划、模型回读、BOM 与图纸交付边界 |

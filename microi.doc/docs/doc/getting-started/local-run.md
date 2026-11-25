@@ -290,6 +290,19 @@ System.Drawing.Common 的 .NET 10 支持程序集还引用 System.Formats.Nrbf�
 
 
 Windows Git Bash 的 MSYS PID 与 Windows 原生 PID 不同。一键发布先用真实 `ps` 的 `WINPID` 映射登记 API、PC、官网或 Agent 发布锁，退出时用同一个原生 PID 和令牌释放。映射缺失、重复或进程已退出均停止发布；不借用其它存活进程。旧 API 热修复归属检查以 UTF-8 读取中文入口，并核对实际工作区路径，不仅依赖锁中的标签。
+独立目录只用于解决实际的并发冲突或冻结构建输入。修复验收后，必须把源码、测试和必要文档安全合回开工时的原分支，并核对主工作区包含相同成果；不能以临时目录中的测试或镜像发布代替源码交付。
+
+源码任务使用 `Microi.Server/tools/release-coordination.mjs` 保存和核验收尾证据：
+
+| 阶段 | 入口 | 核对内容 |
+| --- | --- | --- |
+| 清理前采集 | `--task-capture=<任务记录.json>` | 从标准输入读取 `files` 与 `temporaryPaths`，绑定完整任务源码和临时资产 |
+| 只读核验 | `--task-verify=<任务记录.json>` | 核对原分支成果、Git 工作树登记和任务临时路径 |
+| 合回并清理后关单 | `--task-close=<任务记录.json>` | 全部检查通过才写入收尾回执；未通过保持未完成 |
+
+调用格式为 `node Microi.Server/tools/release-coordination.mjs "<主工作区绝对路径>" <入口>`；任务记录位于主工作区 `.tmp/microi-release-coordination/`，独立仓的文件分别登记所属仓库。工具只做核验和记录，不代替归属确认，也不会自动删除目录。
+
+`validated-local`、`published` 和 `closed` 分别表示本地验收、渠道发布与任务收尾。硬中断可能跳过清理，接续时先核对自有资产再补清；唯一源码、共享服务和其他任务文件必须保留。关闭后的证据允许后续正常开发，但原临时路径重新出现时必须重新处理。
 
 进程管理器在 PowerShell 5 和 7 中显式设置 UTF-8 控制台与管道输出，避免 Git Bash
 继承 Windows 旧代码页后出现中文诊断乱码。编码不影响锁校验和停止范围；修复后仍须
