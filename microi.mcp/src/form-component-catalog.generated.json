@@ -9,7 +9,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/AiChatPanel.vue": "5699abfe2e9145be5a5e807940a9fe6f85336e2a3f37e2f28d445e805b31f19f",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-address.vue": "f2650acf01f27b0d8a299048f3edb05003629756e4fd2055662d9e101677b164",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-alert.vue": "b8c82387e243e8066fa65bd296264e081b993df3aff3ddbda2f3e2a428a8ca7b",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-autocomplete.vue": "826426af9057bc3400fe41feaed3902f3847202a0fd6ce40e7906a4c5a26e9b8",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-autocomplete.vue": "cf2ccb581985c4822307f12c0726a7419c286ee3be66b04678173654f00c79fe",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-autonumber.vue": "09d192a4289483e64b6d79972f7568e6818815c4ad4d8004f8765789fcf913d5",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-button.vue": "f5b054437161c918b4794a5c0f096900c872b85e8d0b44b27b4558d41ab7473e",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-cascader-value.js": "0b800cfacfb760389397c4201eebce0d6d75279a1a45161589bd059164dd6305",
@@ -3450,7 +3450,8 @@
         "TextApendPosition",
         "TextIcon",
         "TextIconPosition",
-        "V8Code"
+        "V8Code",
+        "V8CodeBlur"
       ],
       "designerBindings": [
         "DataSource",
@@ -3582,6 +3583,7 @@
         "DataSourceSqlRemoteLoading": false,
         "DataSourceId": "",
         "V8Code": "",
+        "V8CodeBlur": "",
         "Button": {
           "Type": "primary",
           "Loading": false,

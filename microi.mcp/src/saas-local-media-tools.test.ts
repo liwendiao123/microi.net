@@ -33,6 +33,15 @@ test('profile patch supports strict new profiles and narrow existing enable togg
   }
 });
 
+test('ComfyUI SaveVideo may return MP4 in the images output array', () => {
+  const video = { ...profile(), Key: 'h3-i2v-portrait', Kind: 'video', Width: 720, Height: 1280,
+    Frames: 124, ReferenceCount: 1, OutputNode: '14', OutputKey: 'images',
+    Bindings: [{ Node: '5', Input: 'prompt', Value: 'Prompt' }, { Node: '15', Input: 'image', Value: 'Reference0' }] };
+  assert.equal(localMediaProfilePatchSchema.safeParse(video).success, true);
+  assert.equal(localMediaProfilePatchSchema.safeParse({ ...video, OutputKey: 'audio' }).success, false);
+  assert.equal(localMediaProfilePatchSchema.safeParse({ ...video, Kind: 'image', Frames: 1, OutputKey: 'videos' }).success, false);
+});
+
 function referenceVideoProfile(count: number) {
   return {
     ...profile(), Key: `ref2va-${count}`, Name: '视频多图参考', Kind: 'video', Frames: 124,
@@ -303,7 +312,7 @@ test('Inspect Plan Save enforce CAS, sanitize response and never retry uncertain
     calls.push(input);
     if (fail) throw Error('secret-upstream-error');
     return { Code: 1, Msg: 'secret-message', Data: { Protocol: 'SaasLocalMediaConfiguration/2', Revision: 'a'.repeat(64),
-      Tenant: 'fixture', Pool: pool(), ProfilesContract: 'SaasLocalMediaProfiles/1', ProfileCount: 2,
+      Tenant: 'fixture', Pool: pool(), ProfilesContract: 'SaasLocalMediaProfiles/1', ProfileCount: 2, MaximumProfileCount: 64,
       Profiles: [profile(), { ...profile(), ApiKey: 'secret-profile' }],
       SharedSecret: 'secret-do-not-return', Activity: { ActiveClaims: 1,
         ClaimSchemaReady: true, Secret: 'secret-do-not-return', LegacyPendingOrRunning: 0, PoolPendingOrRunning: 2 } } };
@@ -321,6 +330,7 @@ test('Inspect Plan Save enforce CAS, sanitize response and never retry uncertain
     const inspectedData = JSON.parse((inspected.content as { type: 'text'; text: string }[])[0].text);
     assert.equal(inspectedData.Data.Profiles.length, 1);
     assert.equal(inspectedData.Data.ProfileCount, 2);
+    assert.equal(inspectedData.Data.MaximumProfileCount, 64);
     for (const args of [
       { action: 'Inspect', configuration: { enabled: false } },
       { action: 'Plan', configuration: { enabled: false }, confirmExecution: 'anything' },
@@ -365,6 +375,27 @@ test('profile validation diagnostic failure preserves only the two bounded field
       UnsupportedLoaderTypes: ['MicroiQwenTTS', 'UnknownModelLoader'],
     } });
     assert.doesNotMatch(JSON.stringify(result), /secret-|private\.invalid/);
+  });
+});
+
+test('idle VRAM threshold can be planned alone and requires an exact backend receipt', async () => {
+  const requests: unknown[] = [];
+  let reportedFloor = 69632;
+  await withLocalMediaTool(async input => {
+    requests.push(input);
+    return { Code: 1, Data: {
+      Protocol: 'SaasLocalMediaConfiguration/2', MinimumIdleFreeVramMiB: reportedFloor,
+    } };
+  }, async call => {
+    const valid = { action: 'Plan', configuration: { minimumIdleFreeVramMiB: 69632 } };
+    const result = await call(valid);
+    assert.equal(JSON.parse(result.content[0].text).Data.MinimumIdleFreeVramMiB, 69632);
+    assert.equal((await call({ ...valid, configuration: { ...valid.configuration, enabled: false } })).isError, true);
+    assert.equal((await call({ ...valid, configuration: { minimumIdleFreeVramMiB: 8191 } })).isError, true);
+    assert.equal(requests.length, 1);
+    reportedFloor = 71680;
+    assert.equal((await call(valid)).isError, true);
+    assert.equal(requests.length, 2);
   });
 });
 
