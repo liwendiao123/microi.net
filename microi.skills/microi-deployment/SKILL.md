@@ -7,6 +7,19 @@ description: Microi 安装、部署、升级和本地运行指南。用于吾码
 
 # Microi 安装与部署
 
+## 公开源码构建与商城冷启动排错
+
+MongoDB 源码提取任务的 RoslynCodeTaskFactory 已提供 netstandard 引用；不得再按短名
+引用 `System.IO.Compression`、`System.IO.Compression.FileSystem` 程序集，也不混入 Framework 压缩程序集。复现与回归要同时
+执行 Visual Studio MSBuild（具备该宿主时）和 dotnet msbuild 的
+`PrepareVerifiedMongoDriverSource`，并核对提取字节和被篡改归档拒绝。
+
+商城启动恢复的“运行配置不完整”还需核对运行表的自描述：
+`sys_microiservice/sys_microiservice_page` 物理列已有但缺 diy_field 时，FormEngine 会忽略
+相应写入。启动恢复只能在现有版本门和共享租约中按内置包补缺已有物理列的元数据，
+保留租户自定义；不能改 ServerVersion 跳过失败或新增历史业务迁移。真实数据库回归应覆盖
+缺失运行字段、旧字段保留、页面表恢复及重复执行零变化，编译成功不能替代冷启动验收。
+
 ## 标准安装的双环境与免费中转
 
 - 在线标准空库安装可选择 `1=单环境（默认）/2=正式+开发`；
@@ -154,7 +167,7 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ### 吾码服务器运维面板 Microi.Panel
 
-- 项目由 `Microi.Ops` 更名为 `Microi.Panel`；独立 .NET + Vue + Microi.UI 宿主使用自己的管理员账号、SQLite 和 Docker 权限，业务 API/Web 停止时仍可操作。只安装面板时使用 `install-microi-panel.sh`，不要求先安装吾码业务平台、宝塔或 1Panel。具体命令与能力边界见中文官网 `server-panel/overview.md`。
+- 项目由 `Microi.Ops` 更名为 `Microi.Panel`；独立 .NET + Vue + Microi.UI 宿主使用自己的管理员账号、SQLite 和 Docker 权限，业务 API/Web 停止时仍可操作。只安装面板时使用 `install-microi-panel.sh`，不要求先安装吾码业务平台、宝塔或 1Panel。具体命令与能力边界见中文官网 `getting-started/docker-run.md#吾码服务器运维面板`。
 - 先确认主机内存、Docker Engine 身份、活动任务、已有 Ops/Panel 控制器、端口、编排和数据目录。每台 Docker 主机只运行一个吾码控制器。与宝塔/1Panel 共存时使用独立安装目录、容器名、卷、网络和端口；80/443 等监听端口不能被两个入口同时占用，不得重置 Docker 或自动接管第三方面板资源。
 - 安装器选端口同时回读 Docker PortBindings 与主机监听状态，包含未运行容器已声明的 TCP 绑定和本次规划的自定义 Ops 端口；探测失败不能当作空闲。WebSocket `/diy-websocket` 共用 API 端口，TCP/MQTT 使用各自显式映射。Ops 运行时禁止命令行竞争更新是控制器互斥，不能通过抢占或挪走 WebSocket 端口绕过。
 - 宝塔原厂进程检查可能识别 Docker 内的 Nginx，后装时即使端口独立也会提示已有 Web 环境。按已授权范围处理原厂确认：隔离机验收保存确认记录与安装前基线，客户机不自动确认未授权的覆盖或迁移。非交互执行要显式处理已识别的提示并设置超时，不能把挂起、安装器退出或仅出现目录当作安装成功；完成后回读原 Docker 身份、面板凭据/证书哈希及真实网站内容。
@@ -170,6 +183,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 - 网站文件仅管理受管卷；文本编辑使用内容哈希拒绝覆盖并发修改。冷备份须明确服务中断，检查正常退出与归档哈希；恢复写入新卷并保留原卷，重试继续原操作 Id。卸载保留业务卷，重新安装沿用记录的原镜像、凭据和数据卷。
 - 新面板默认独立 HTTPS 端口 61890，管理员密码与 PFX 密码存于服务器权限受限文件；不要把它们复制进业务 SaaS、V8、MCP 参数或日志。旧 Ops 保留原 `OPS_*`、目录、账号、端口、数据保护密钥及 `MicroiOpsUrl`，用原 Compose 替换为 Panel 镜像，不能重新初始化。
 - 业务 MCP 继续通过 `microi_get_administrative_capabilities`、`microi_admin_table_data`、`microi_update_module` 和应用发布工具维护平台入口；DiyToken 不授予主机 Docker 权限，不增加能从租户会话执行任意宿主机命令的工具。主机安装与恢复使用授权的 SSH/终端和独立面板会话。
+- 对需要同批发行的服务，支持分组观察的 Panel 在 `deployment.json` 维护 `releaseObservationGroups`，绑定同一次发布的成员、生产基线和目标摘要。先回读 `/ops-api/snapshot` 的 `releaseObservationOnly: true` 再启用，只开放检查与通知。容器声明使用同仓 `latest` 等标签时，从正在运行的镜像 ID 读取唯一吻合的同仓 `RepoDigest`，可变标签的当前指向不作为运行证据。成员缺失、停止、摘要不符及旧策略或旧任务的写入均应失败关闭。正式切换单独核对应用排空、合适的备份恢复点与实际编排回退。
+- 内置面板「服务器更新」使用 Managed `platform-ops-entry` 和 `ServerOperations` 可信宿主原子。只向专用 Unix socket 发送固定的 Inspect、CheckNow、SetPolicy，主租户交互式管理员才可调用。使用回读的 Revision 更新策略。`AutomaticAvailable=false` 表示只支持检查，宿主须拒绝开启自动切换。确认真实执行、配对验收与数据恢复后才能启用自动策略。
 - 真实验收归入 `Microi.Tests/Panel` 专项，包含全部目录版本、数据库/对象存储写读与冷恢复、SSL/续期、文件、任务重启、独立安装升级回退，以及真实宝塔/1Panel 两种安装顺序。普通外部容器只能证明资源归属保护，不能替代第三方面板共存结论。
 - 上述外部网站管理与续期增强从 `2.0.1` 引入，现纳入含磁盘治理的 `2.0.2` 交付版本。源码安装器默认镜像准备为 `v2.0.2`；版本号不代表已经发布，必须核对同一冻结源码、实际镜像和最终门禁回执。完整门禁通过后先发布并回读镜像，再发布默认安装脚本，不可提前破坏仍使用历史镜像的公开入口。文档、单元测试或本地 CA 协议成功不代表新镜像正式发行、真实宝塔/1Panel VM 验收、公网 Let's Encrypt 签发或客户上线，必须分别保存并说明各层证据。
 - Let's Encrypt IPv4 免费证书的签发与续期均显式选择 `shortlived`，HTTP-01 仍要求公网 80；自定义面板管理端口不能代替验证入口。公网 CA 成功必须回读实际签发、在线证书和自动续期，本地测试 CA 只证明协议、部署和调度链路。共享工作区冻结验收时保留并发安装器改动，编译配置和测试依赖一并固定；原始失败记录不能改写成通过。
@@ -327,8 +342,8 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 资源不足时改做定向测试/构建，不并行启动多个全量任务；其余任务全机占用达到95%时暂停或终止本轮启动的重任务树。
 
 ## Windows 多 AI 本地服务与 Release 文件锁
-Microi.net.Api 和平台项目使用 .NET 11 SDK（`11.0.100` 起），API 运行镜像使用 ASP.NET Core 11。`Dos.Common` 和 `Dos.ORM` 保持 `netstandard2.1;net11.0` 双目标，打包后应检查两个 `lib/` 目录。源码联调切换 API 前先验证构建产物的 `runtimeconfig.json`，并核验共享进程归属和 API/PC 发布锁。
 
+Microi.net.Api 和平台项目使用 .NET 11 SDK（`11.0.100` 起），API 运行镜像使用 ASP.NET Core 11。`Dos.Common` 和 `Dos.ORM` 保持 `netstandard2.1;net11.0` 双目标，打包后应检查两个 `lib/` 目录。源码联调切换 API 前先验证构建产物的 `runtimeconfig.json`，并核验共享进程归属和 API/PC 发布锁。
 
 多个 AI 对话共用同一工作区和固定 `61500/61501` 时，前后端是工作区级单例共享服务，
 不是每个对话各自拥有的后台进程。发布必须使用“同范围互斥 + 精确身份识别 + DLL 锁复核”：

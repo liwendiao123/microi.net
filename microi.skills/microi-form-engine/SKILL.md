@@ -7,6 +7,20 @@ description: Microi 表单引擎设计与控件配置指南。用于创建或修
 
 # Microi 表单引擎设计
 
+## 已有物理表加载
+
+表单管理的 `PageBtns` 通过 `V8.OpenAppDialog` 打开平台微服务
+`microi-platform-service /physical-table-import`，目录和加载统一调用受管接口
+`platform-physical-tables`。`Action=Databases/Tables/Columns/Load`，数据库使用当前租户
+`microi_database.Id`，空字符串代表主库；加载同时传精确 `ConfirmTableName`。
+后端必须已包含 `V8.Method.ManagePhysicalTables`，缺失时明确升级要求，不能伪造空清单。
+
+物理身份按 `DataBaseId + Name` 判断，主库兼容 null/空字符串；不同扩展库的同名表不得
+互相标记为已加载。回读与后续表单操作优先使用表单 Id。目录保留已加载表和字段预览，
+重复加载不覆盖设计。切库、选表和卸载均丢弃旧响应；响应未知先查目录，不盲重试。
+加载复用提供商基础字段补齐能力，保留业务行；不能通过清空数据或改写已有主键解决失败。
+验收分别记录真实数据库、同名表隔离、重复请求、权限拒绝及宿主弹窗，离线测试不冒充线上部署。
+
 ## 表单设计器生成表单代码
 
 保留现有 `Diy` 动态渲染；需要每表独立页面时，在保存设计后使用【生成表单代码】。生成器产生 `src/pages/Form_表名.vue`，源码归当前租户 `microi-generated-forms` 微服务私有项目，AI 应用工作台可继续编辑。Vite 构建并发布运行产物后，模块菜单用 `CodeForm`，同时绑定原 `DiyTableId` 与对应微服务路由。生成页经前端 V8 SDK 传 `_SysMenuId` 调用 FormEngine，权限及后端事件继续由服务端校验。
@@ -437,6 +451,7 @@ MCP 建模只使用：
 - 核心协议迁移也必须遵守普通物理列允许 NULL。流式发布的 SaaS 开关、协议版本、栅栏、门禁代次和审计字段不能在旧迁移补跑时重新设为 NOT NULL；默认值、状态机、身份校验和完整审计由可信程序保证，只有主键 Id 保持数据库非空约束。
 
 - `Id`、`CreateTime`、`UpdateTime`、`UserId`、`UserName`、`IsDeleted` 是 DIY 表的正常固定字段。物理列存在时必须有对应 `diy_field` 元数据，不能长期出现在“异常字段修复”列表；`diy_table.DisplayDefaultField` 只控制设计器默认是否显示这些字段，不等于删除元数据。
+- SQL Server 的 `IsDeleted` 存量物理列支持 `bit` 和 `int`。设计器保存表定义和字段时将布尔值转为 `0` / `1`，FormEngine 请求绑定及表、字段元数据反序列化也接受 `false` / `true`。若旧版报 `Error reading integer`，核对 Web 和 API 是否包含此兼容修复，保留原列类型。
 - 统一通过平台修复接口或 MCP `microi_repair_audit_fields` 补齐/恢复元数据。修复必须按 `OsClient` 使用共享租约锁，可重复执行，只处理已存在的固定物理列，不借机执行 DDL，并在成功后清理字段缓存。
 - 表格里的创建人、创建时间、修改时间等审计列应与普通字段共用列头高级搜索、权限和格式化逻辑。
 - `mci_drafts` 的创建人使用固定审计字段 `UserId`，不能以不存在的 `CreateUser` 查询。草稿箱必须同时限定当前 `SourceTableId`、`Status=Draft` 和当前用户 `UserId`；创建人由后端写入，禁止删除归属条件或由前端冒充。排错先读不含 `Data` 正文的最小元数据，恢复测试仅使用当前用户的草稿，并覆盖 `false`、`0`、空字符串和数组。

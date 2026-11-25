@@ -14,13 +14,14 @@ Microi.UI 是 Microi 产品共享前端设计系统。Vue 3 网站、响应式�
 这是自动规则。不要等用户明确说“遵循 `microi.skills/microi-ui/SKILL.md`”。只要仓库、需求、文件路径或项目上下文属于 Microi 生态，且工作涉及前端界面、网站界面、H5、uni-app、小程序、客户/员工/会员页面、报告、仪表盘或视觉打磨，就默认读取并应用本 skill。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-ui-000 sha256=1229187f57bb1623782c22a9086a8e93dc03362397e7a137c7c9a6d68df3ddc3 -->
+<!-- microi-progressive:chunk id=microi-ui-000 sha256=153aacbe19b327fc4b6ee1f10ba8ad5f1da9b215db5b215a8569e32e63c5535d -->
 ## 核心承诺
 
 Microi.UI 不只是组件集合，它是 AI 构建软件的视觉交付标准：
 
 - 标准后台表单和高频数据区默认紧凑适度；定制微服务、移动产品、门户和内容页先确定自己的构图与视觉性格，不能把后台 token 的示例值当全产品上限。用户明确要求个性化时，主动形成有业务依据的排版、媒体、形状和空间关系；避免重复标题、同权统计卡与无意义装饰，也避免全站只有换色白卡。
 - 清爽不等于大面积空白或固定白底；页面必须在信息密度与可扫读性之间取得平衡，核心任务和主要操作应在首屏内清楚可见。管理/分析/监控页先读取 [数据工作台密度规范](../ui-design/references/data-workspace-density.md)，按宿主可用内容区满宽、容器断点和实际字号/几何验收，不把移动 premium 或营销 Hero 作为后台默认。
+- 新建或重设计数据看板时，按 [紧凑看板设计与渐进加载](../ui-design/references/compact-dashboard-design.md) 组合 `MciMetricCard`、`MciFilterBar`、`MciSkeleton` 与 `MciDataState`，统一卡片外壳和占位几何。已有数据的刷新、局部错误和快照过期需要独立状态，保留同一授权范围内可读的内容。
 - 每个组件和页面都必须消费语义 token，适配任意租户主题色，并同时支持亮色、暗色模式；禁止把某一种主色、白色表面或深色背景写成唯一正确外观。
 - 新增视觉验收至少覆盖一个浅色主题、一个暗色主题和一个非默认租户主题色，并检查文字、边界、状态色及焦点态的可读性。
 - 每个首屏都必须有明确视觉锚点。

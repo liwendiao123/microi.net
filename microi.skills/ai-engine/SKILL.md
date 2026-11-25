@@ -269,7 +269,7 @@ H3 有原生音画与对白嘴型能力；先核当前批准图与实际网页�
 ### 受控批准档位配置（9.1.10配套候选）
 
 `microi_manage_saas_local_media` 支持 `configuration.profiles`；先 Inspect 确认
-`ProfilesContract:SaasLocalMediaProfiles/1`。按Key合并、省略项保留，合计最多32档。
+`ProfilesContract:SaasLocalMediaProfiles/1`。按 Key 合并并保留省略项。新版 `Inspect.MaximumProfileCount` 为 64，缺少该字段的旧节点仍按 32 档处理。一次最多变更 32 档。超过 32 档前须核对全部 API 节点已升级。
 新增传完整严格对象；已有仅用 `{Key,Enabled}` 切换，图、版本、规格或绑定变化必须使用新Key。
 禁用也验证路径、标量类型、引用计数和绑定白名单，不写图正文、Endpoint或秘密。
 
@@ -278,6 +278,12 @@ Plan纯静态并回 `ProfileEnableValidationPending`；Save持相同Revision及
 再锁行复核CAS。V2每个可接单worker还需实测批准及已经保存回读的身份；图中没有受支持模型加载器时拒绝启用。
 自定义加载器其它依赖需运维单独核验。探测不加载权重、不推理，不证明全部模型、模型字节、质量或网页验收。未知保存只Inspect，
 不用普通表、SQL或V8旁路。无新增元数据时不空升商城包，宿主/MCP发行与目标部署分别验收。
+
+当原媒体任务已生成并显示等待显存恢复时，用原单回执区分生成与结束确认。
+配套后端与 MCP 支持单独的 `configuration.minimumIdleFreeVramMiB` 整数（8192–1048576）。
+先用 `Inspect` 读取 `MinimumIdleFreeVramMiB`，实测目标机器常驻所有 worker 后的空闲显存，
+任务和 claim 排空后再 `Plan`、按 Revision 执行 `Save` 并回读。该阈值用于设备空闲确认，
+具体档位的显存准入和并行批准保持独立。已入队原单继续使用冻结阈值，原成果按原号恢复。
 
 ### 自定义配音节点与失败诊断（9.1.15）
 
@@ -347,6 +353,18 @@ Data、图、地址和密钥；旧已加载工具不保证自动热更新，须�
 - 商城包不能携带发布租户的角色 Id、模型 Id 或密钥；应携带业务域定义和接口引擎，由安装后的目标租户动态发现自己的启用模型。发布后回读 `sys_microistore.AppVersion/AppPakcet`，并真实执行 `Bootstrap` 验证超级管理员可用、模型非空、快捷问题存在。
 
 ### 常规对话与业务数据权限分离（强制）
+
+- `mci_ai_data_assistant` 的业务问数优先匹配已发布指标。通过本体 `AnalysisCatalog` 获取角色可见目录，再与
+  所选模型的 `mci_ai_role_policy` 和当前业务域取交集。按发布的映射和状态条件执行 FormEngine 查询。
+  使用 `Analysis.Metric` 返回指标版本和口径。未配置本体指标时仍支持已有授权业务域。
+- 业务域歧义返回 `AnalysisState=needs-clarification`，等待补充，禁止回退为查询全部数据域。模型补充匹配只接收授权词表，
+  输出须匹配目录键。会话追问只继承同账号、同会话和同模型的上一次分析口径，每次重新检查权限。
+- 支持总数、定点数值合计、状态分布和限量明细。新版统计通过 `V8.FormEngine.GetTableDataAggregate` 在数据库执行，
+  使用当前登录者的标准表单权限及业务域筛选。合计保留十进制字符串，状态分组返回 `{Value, Count}` 数组。
+  分组超限、字段不可见、存在查询后数据事件或执行超时均返回错误。旧版逐页统计有 1,500 条上限。
+- 统计结果包含 `Analysis.CalculationSource` 和 `Analysis.IsSampled`。不明确的均值、百分比等问题先澄清口径。
+  只变更时间的追问沿用同一业务域的统计方式并重新验证权限。
+- 对明确指定的两个同类自然周、月或年，可以按同一授权及口径比较总数或金额。`Analysis.Comparison` 返回各期结果和半开时间区间。
 
 - `Bootstrap.Enabled` 表示登录账号可进入助手，`ChatEnabled` 表示存在可用对话模型，`CanQueryData` 独立表示可分析已授权业务数据。无数据权限时返回空 `AllowedDomains` 和“常规对话”；模型列表为空时返回 `MODEL_UNAVAILABLE`，客户端提示检查模型，不得再显示“当前角色未开通 AI助手”。入口的 `DisableAiAssistant`、模型的 `AllowAllRolesChat` 和业务数据策略是三种不同含义，不能互相替代。
 - 多角色权限必须按“数据域 + 当前模型”分别合并。A 域的 `All` 不能提升 B 域的 `Self`，其它模型的白名单不能授权本轮模型读取数据。没有适用授权、范围无法落到固定业务字段、敏感字段未开放时，业务读取失败关闭。

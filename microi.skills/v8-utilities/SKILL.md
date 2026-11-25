@@ -24,6 +24,10 @@ description: Microi V8 全局对象、上下文变量和通用函数索引。用
 
 ## 必读索引
 
+- 已有物理表目录、结构预览及导入：后端可信原子 `V8.Method.ManagePhysicalTables`，
+  业务入口为 `platform-physical-tables`；按 `../microi-form-engine/SKILL.md` 的数据库身份、
+  管理员与幂等规则执行。该原子绑定固定引擎，不是通用 SQL 或连接串入口。
+
 - 前端全部上下文、表单/列表、导航、网络、引擎和工具：
   `references/client-api-index.md`
 - 后端上下文、`V8.Method`、Base64、加密、异步与扩展对象：

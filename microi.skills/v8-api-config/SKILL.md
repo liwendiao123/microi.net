@@ -287,6 +287,8 @@ LogResult = true    # 记录每次返回
 
 ## 8. 保存后 HTTP 复测
 
+启用 gRPC 的 `Microi.net.Api` 可通过 `ApiEngine.Invoke` 调用现有一元 JSON 接口引擎。调用方传 `route`（Key 或已配置路径）、`method`、`json` 和 `query`，并在元数据传 `osclient`、稳定 `did` 及需要的 DiyToken。复用原路由、启用状态、`StopHttp`、匿名、ApiRole 与访问密钥检查。`ApiEngine.Login`、`RefreshToken`、`Logout` 使用官方 `platform-sys-user-session` 兼容路由。验收分别核对 `microi_run_engine` 内部调试、HTTP 外部复测及 gRPC 调用结果。
+
 通过 MCP 维护接口引擎时，先用 `microi_list_engines` 发现现有接口，再用
 `microi_get_engine_code` 读取源码；修改后使用 `microi_save_engine_code`
 保存并回读。只有确认目标不存在时才调用创建工具，避免重复
