@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {configureLocalMediaPackages} from './configure-ai-local-media-resource.mjs';
-import {withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
+import {withoutMediaTimeouts,withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
 import {validateGeneratorAiTrialPackage} from './ai-trial-generator-contract.mjs';
 const read=x=>JSON.parse(readFileSync(new URL(x,import.meta.url),'utf8'));
 const ai=read('./app.microi.ai-engine.json'),saas=read('./app.microi.saas-engine.json');
@@ -18,9 +18,10 @@ function exported(){
     SysApiEngines:ai.SysApiEngines.filter(x=>x.ApiEngineKey==='platform-ai-runtime')}};
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
-  // AI测量与SaaS分别保留责任版本；已发布企业登录和授权包的9.1.12不能被旧媒体定义回退。
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.1.11');assert.equal(saas.PackageInfo.ServerMinVersion,'9.1.12');
+  // 当前 AI 超时管理需要 9.2.2，历史媒体池和现行 SaaS 各自保持其最低要求。
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');assert.equal(saas.PackageInfo.ServerMinVersion,'9.1.14');
   for(const name of [...names,'mci_ai_gpu_claim']){
+
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);
     assert.ok(ai.DiyFields.filter(x=>x.TableId===t[0].Id).every(x=>x.Readonly===1));
     assert.ok(!ai.SysMenus.some(x=>x.DiyTableId===t[0].Id));assert.ok(!ai.DataSets.some(x=>x.TableName===name));
@@ -54,7 +55,7 @@ test('same official exports are idempotent and incomplete or writable native exp
 test('V2 claim structure requires exact fields and indexes and preserves both nonunique indexes',()=>{
   const e=exported();const id='test-claim-table';
   // 从真实当前包剥离V2结构组成历史输入；新旧表Id不同仍不能覆盖已经存在的权威元数据。
-  const prior=withoutReviewedTrial(ai),priorClaim=prior.DiyTables.find(x=>x.Name==='mci_ai_gpu_claim');
+  const prior=withoutMediaTimeouts(withoutReviewedTrial(ai)),priorClaim=prior.DiyTables.find(x=>x.Name==='mci_ai_gpu_claim');
   prior.DiyTables=prior.DiyTables.filter(x=>x.Id!==priorClaim.Id);
   prior.DiyFields=prior.DiyFields.filter(x=>x.TableId!==priorClaim.Id);
   prior.PhysicalColumns=prior.PhysicalColumns.filter(x=>x.TABLE_NAME!=='mci_ai_gpu_claim');

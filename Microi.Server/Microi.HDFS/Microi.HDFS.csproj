@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- dotnet build -c Release -->
     <!-- 若升级此类库版本号，必须同时升级Microi.net版本号 -->
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <OutputType>Library</OutputType>
     <Authors>Microi</Authors>
     <Company>www.microi.net</Company>
@@ -13,9 +13,9 @@
     <PackageIcon>microi-blue-256.png</PackageIcon>
     <PackageTags>低代码,LowCode,AI,V8,V8引擎,JavaScript,WorkFlow,Microi吾码,Microi,Microi.net,iTdos,MicroiOS,Dos,Dos.ORM</PackageTags>
     <PackageReleaseNotes>开源低代码平台 - Microi吾码：分布式存储，目前支持阿里云、MinIO、Amazon S3。此类库开源，官网：https://microi.net</PackageReleaseNotes>
-    <Version>9.1.13</Version>
-    <AssemblyVersion>9.1.13</AssemblyVersion>
-    <FileVersion>9.1.13</FileVersion>
+    <Version>9.2.5</Version>
+    <AssemblyVersion>9.2.5</AssemblyVersion>
+    <FileVersion>9.2.5</FileVersion>
     <RestorePackages>true</RestorePackages>
     <IsPackable>true</IsPackable>
     <Configurations>Release;Debug</Configurations>

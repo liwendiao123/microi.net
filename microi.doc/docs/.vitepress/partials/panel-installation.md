@@ -1,15 +1,10 @@
----
-title: 吾码服务器运维面板 Microi.Panel
-description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站与反向代理、HTTPS 证书、网站文件、冷备份恢复、计划任务和吾码平台升级。
----
-
-# 吾码服务器运维面板
+## 吾码面板安装与使用 {#吾码服务器运维面板}
 
 **Microi.Panel** 是面向客户部署和日常维护的独立服务器面板。它由 Microi.Ops 演进而来，使用 .NET 10、Vue 3、Microi.UI 和本地 SQLite；面板、Nginx、数据库、对象存储及 AI 服务均通过 Docker 运行。安装吾码平台时，可以直接使用它管理所需服务，无需先安装宝塔或 1Panel。
 
 面板使用独立运维账号。吾码 API、Web 或数据库停机时，面板的登录、任务账本与本地日志仍可访问。Docker 或整台主机发生故障时，仍需通过 SSH 或云控制台恢复。
 
-## 功能与适用范围
+### 功能与适用范围
 
 | 页面 | 可完成的工作 |
 | --- | --- |
@@ -27,7 +22,7 @@ description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站�
 
 适合单台 Linux Docker 主机上部署吾码平台、静态站点和已有应用的 HTTP 服务。当前不提供通用 SSH 终端、任意宿主机文件编辑、PHP 运行环境、邮件服务器、数据库在线 SQL 管理器、主机防火墙编辑或 Kubernetes/Swarm 管理；需要这些功能时继续使用专用工具。已有第三方服务先只读发现，写操作只作用于明确登记归属或显式接入管理的对象。
 
-## 密码防暴力破解
+### 密码防暴力破解
 
 ::: tip v2.0.2 稳定版
 已完成冻结版本的 1011 项自动检查，包括真实 Linux、两种安装顺序、原生网站及重启后的自动续期。
@@ -39,7 +34,7 @@ description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站�
 `microi-auth-guard` 主机服务。旧 `v2.0.0` 镜像不因更新网页或安装脚本而自动具有此能力。
 交付时分别核验镜像、主机服务和「安全防护」中的实际回执。
 
-### 默认策略与解封
+#### 默认策略与解封
 
 | 设置 | 默认值 | 含义 |
 | --- | --- | --- |
@@ -57,7 +52,7 @@ description: 独立 Docker 服务器面板，提供插件市场、Nginx 网站�
 共享 NAT 出口使用相同计数；通过代理访问时，必须正确配置可信代理和保留源 IP。
 异步日志采集存在延迟，不能承诺第三个认证报文之后不存在任何并发在途请求。
 
-### 每种服务如何接入
+#### 每种服务如何接入
 
 | 服务 | 认证事件来源 | 生效条件 |
 | --- | --- | --- |
@@ -89,7 +84,7 @@ Redis 的 `ACL LOG` 会合并多个客户端的失败，不能把聚合次数归
 不会仅因本机开关开启就自动获得认证计数。原生 MySQL/MongoDB 可由主机管理员在
 受限配置文件中登记日志源；面板不提供任意日志路径或 Shell 执行入口。
 
-### 状态、运行与恢复边界
+#### 状态、运行与恢复边界
 
 「已开启」表示策略；「保护运行中」还要求该服务的日志/代理、源地址和防火墙回读正常。
 缺少日志、未知格式、权限不足、规则异常或旧实例未迁移时显示待验证或需要处理，
@@ -123,7 +118,7 @@ sudo /opt/microi-auth-guard/run.sh --unban 198.51.100.25
 主机前重新核对 Docker 身份、网络与来源地址。Docker Desktop 隔离容器验收只能证明
 对应协议和网络空间的行为，不能替代真实 Linux 主机的 systemd、重启及第三方面板共存验收。
 
-## 独立一键安装
+### 独立一键安装
 
 稳定版安装器默认使用 `v2.0.2`，同时安装认证防护和磁盘维护宿主服务。首次安装默认累计 3 次认证失败封禁 IP 24 小时，并开启安全镜像回收；升级保留已有策略、账号、证书和业务数据。
 
@@ -131,9 +126,7 @@ sudo /opt/microi-auth-guard/run.sh --unban 198.51.100.25
 
 `v2.0.2` 面板镜像按 `Linux/amd64` 交付；首装、升级回退及宝塔/1Panel 两种安装顺序的实际验收使用 Ubuntu 24.04。插件目录中的 ARM64 标识仅表示对应插件镜像支持该架构，不代表面板及所有 Linux 发行版均已验收。
 
-```bash
-panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh; (if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) && sed -i 's/\r$//' install-microi-panel.sh && bash install-microi-panel.sh
-```
+需要发布 Java 后端微服务时，使用本页的[独立安装命令](#独立安装吾码服务器运维面板)显式选择面板 `v2.0.3`。
 
 安装脚本也提供 [GitHub 备用下载](https://github.com/itdos/microi.net/raw/refs/heads/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh)。
 
@@ -142,7 +135,7 @@ panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA
 自动化部署可指定参数，例如：
 
 ```bash
-bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2 --host panel.example.com --port 61890 --root /microi/panel --yes
+bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.3 --host panel.example.com --port 61890 --root /microi/panel --yes
 ```
 
 将域名替换为实际地址。已有 Docker 时复用现有引擎，不重新安装或改写守护进程配置。云安全组按需放行所选面板端口；数据库和存储端口按实际业务范围开放。
@@ -172,7 +165,7 @@ Docker 新建网络后可能把自身规则插到 FORWARD 首部。防护服务�
 
 面板自身限制为 512 MiB 内存和 1 CPU，各插件另有独立限额。SQL Server、Oracle 和 OCR 初始化需要较多资源，请先检查主机余量；目录中显示的容器限额不能当作整套系统的最低配置。OCR 默认预算 8 GiB，翻译服务默认 2 GiB，数据库和业务 API 还需另计。
 
-## 插件市场与版本
+### 插件市场与版本
 
 目录包含 Nginx、MySQL、SQL Server、PostgreSQL、Oracle Database Free、MinIO、Redis、MongoDB、LibreTranslate 和 PaddleX OCR。安装页面列出实际支持的版本、CPU 架构和许可说明；版本选择决定拉取的镜像，开始任务后锁定镜像摘要，断线重试继续使用同一份镜像。
 
@@ -182,19 +175,31 @@ Docker 新建网络后可能把自身规则插到 FORWARD 首部。防护服务�
 
 Oracle 使用原厂镜像渠道；SQL Server 需按实际用途选择许可版本。MinIO Community 插件基于最后社区安全版本源码构建，镜像包含对应源码和 AGPLv3 许可；上游仓库已归档，维护状态会在安装页提示。新安装 MySQL 优先选择 8.4，8.0 仅用于已有应用兼容迁移。
 
-## Nginx、反向代理与 HTTPS
+### Java 后端微服务试点
+
+Java 试点需要吾码平台 `9.1.21` 和面板 `v2.0.3`。运维先登记节点及应用，再由开发者从吾码 MCP 提交版本。
+
+安装吾码框架时，在线安装器默认调用已校验的独立面板安装器，离线安装使用包内安装器。检测到已有面板时复用原配置，并通过面板的就绪探针回读状态。
+
+Java 应用使用可执行 JAR。应用管理员通过吾码 MCP 上传源码到租户私有 HDFS，然后发起指定版本发布。吾码 API 校验私有源码回执，将 JAR 转交已登记的面板。面板使用固定摘要的 Java 运行镜像和隔离网络创建候选容器，并在 `/readyz` 返回预期版本后切换活动版本。
+
+首次接入由运维登记租户、应用、面板 TLS 证书指纹、允许调用的业务路径及发布与调用凭据。面板从其持久数据目录 `managed-java/<tenant>.<appKey>.json` 读取登记。文件权限设为 `600`，应用使用独立 Docker 内部网络，网络标签 `io.microi.panel.java.scope` 使用 `<tenant>:<appKey>`。吾码租户将同一绑定存入密文设置 `Microi.JavaWorkload.Binding`。运行镜像应事先验证，并使用 `仓库/镜像@sha256:摘要` 登记。
+
+发版时先回读当前运行世代。相同版本对应固定源码与制品摘要，候选检查失败时活动版本继续服务。微服务后台可查看运行状态和上一版本，并在确认时按读取的世代执行回滚。该试点适用于单节点 Java 服务，当前管理操作面向交互式租户管理员。
+
+### Nginx、反向代理与 HTTPS
 
 ::: tip 已有网站管理与续期验收
 稳定版支持已有宝塔 Nginx / 1Panel OpenResty 网站直接管理。两种安装顺序均通过真实原厂网站、配置回滚、并发修改保护、实际证书签发、自动续期及整机重启后续期检查。公网 CA 仍取决于客户域名、DNS、端口和网络条件。
 :::
 
-### 吾码受管 Nginx
+#### 吾码受管 Nginx
 
 先在市场安装 Nginx，再进入「网站」选择该实例。网站支持多个域名；静态模式使用自己的站点目录，代理模式按路径转发到明确的 HTTP/HTTPS 上游。配置先预览，发布时执行 `nginx -t`，成功后原子切换并重新加载；失败保留原站点配置。
 
 从 Nginx 容器访问其它服务时，`127.0.0.1` 指的是 Nginx 容器自身。使用可从该容器网络到达的服务域名或服务器地址；端口映射不会自动把宿主机回环地址变成容器内可访问地址。
 
-### 直接管理已有宝塔 / 1Panel 网站
+#### 直接管理已有宝塔 / 1Panel 网站
 
 在「网站 → 宝塔 / 1Panel 网站」查看本机已发现的宝塔 Nginx 和 1Panel OpenResty。
 发现与查看配置是只读操作；输入实例标识确认「接入管理」后，才开放该实例已识别站点的
@@ -209,7 +214,7 @@ Oracle 使用原厂镜像渠道；SQL Server 需按实际用途选择许可版�
 这是所选站点配置的管理入口，不是任意宿主文件或 Shell 入口。避免在两套面板同时编辑同一
 站点；发生版本冲突后重新读取、比较并确认修改，不要通过反复提交覆盖原面板的新配置。
 
-### 免费证书与 HTTP-01 入口
+#### 免费证书与 HTTP-01 入口
 
 手动 HTTPS：在「证书」导入完整 PEM 证书链和匹配私钥，再在吾码网站中选择证书并发布。
 系统检查有效期、域名 SAN 和私钥匹配，私钥不在列表和操作日志中返回。
@@ -233,7 +238,7 @@ HTTP-01 的公网验证入口仍是 80，不能用管理端口替代。IP 证书
 
 宝塔同时配置 TCP TLS 和 QUIC / HTTP/3 时，HTTP-01 只探测普通 HTTP 监听；UDP 的 QUIC 443 不会被当作 HTTP 端口。旧失败计划按其原配置正文重新识别监听类型，保留原请求号、配置版本和隔离目录。
 
-### 自动续期、暂停与失败恢复
+#### 自动续期、暂停与失败恢复
 
 申请表默认勾选自动续期。账号、证书、检查时间、操作编号和失败次数持久化保存；面板重启后
 从原检查点继续。客户端依据 CA 的 ARI 续期建议和证书有效期判断是否换证，正常检查间隔
@@ -257,7 +262,7 @@ SHA-256 指纹，才登记部署成功。已有宝塔 / 1Panel 网站在平滑�
 
 面板自己的 HTTPS 入口由面板容器直接提供，不依赖它正在管理的 Nginx。需要更换面板证书时，将新的 PFX 和密码分别放入 `config/panel.pfx`、`config/tls-password`，权限保持 `600`，然后通过下方原 Compose 重新创建面板；网站证书管理不会自动替换面板入口证书。
 
-## 与宝塔、1Panel 共存
+### 与宝塔、1Panel 共存
 
 三套面板使用独立安装目录、账号和监听端口。吾码面板安装时不停止已有面板，不自动改写客户 Nginx、MySQL、Docker 的全局配置。只有显式接入并提交操作后，才管理已识别的外部站点配置。无论先安装哪套面板，都要在后安装的产品中选择未占用端口，并关闭其对吾码资源的自动接管或清理。
 
@@ -274,7 +279,7 @@ SHA-256 指纹，才登记部署成功。已有宝塔 / 1Panel 网站在平滑�
 
 宝塔原厂安装器会检查已有 Web 环境，部分版本要求空白系统或再次确认覆盖风险。进程检查也可能识别到 Docker 内的 Nginx，即使监听端口彼此独立，仍会触发提示。共存前应保存原编排、网站配置和数据备份，阅读该版本原厂提示，不在客户主机上直接自动回答覆盖确认。独立测试机上的风险确认与客户现场安装分别记录；安装后回读原 Docker 身份、面板账号与证书、网站文件和真实 HTTP 响应。吾码安装器只能保证自身的操作边界，不能约束其它产品之后执行的全机安装、接管或清理动作。
 
-## 网站文件、备份与恢复
+### 网站文件、备份与恢复
 
 文件管理仅开放所选网站目录。单文件上传上限 20 MiB，UTF-8 在线编辑上限 512 KiB；较大部署产物使用独立交付渠道。修改带内容哈希检查，旧页面不能直接覆盖另一位管理员刚保存的内容。删除进入本站点回收记录，历史恢复同样校验当前内容。
 
@@ -282,12 +287,12 @@ SHA-256 指纹，才登记部署成功。已有宝塔 / 1Panel 网站在平滑�
 
 计划任务支持 1–168 小时间隔的冷备份或重启。启用前确认服务允许中断；任务账本会记录稳定操作编号和下次执行时间。失败后查阅任务记录，不会把失败隐藏成一次成功的定时执行。
 
-## 更新面板与离线安装
+### 更新面板与离线安装
 
 独立面板使用宿主机安装器更新自身。它先拉取候选镜像，保留原编排、账号、证书和数据，健康检查通过才报告成功；失败会在核对当前容器身份后尝试恢复原镜像。
 
 ```bash
-bash install-microi-panel.sh --upgrade --root /microi/panel --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2
+bash install-microi-panel.sh --upgrade --root /microi/panel --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.3
 ```
 
 手工重建时同时加载原编排与镜像覆盖文件，保留精确镜像版本：
@@ -299,7 +304,7 @@ docker compose -f /microi/panel/docker-compose.yml -f /microi/panel/docker-compo
 
 离线环境先准备 Linux Docker Engine、Compose v2 和所需 CPU 架构的镜像，执行 `docker load` 后运行安装器的 `--offline` 模式。市场安装时选择「仅使用本地镜像」；Oracle、翻译模型及其它依赖也需提前准备，不能把面板镜像本身当作包含所有业务服务的离线包。
 
-## 接入已有吾码 API/Web
+### 接入已有吾码 API/Web
 
 独立安装完成后即可管理插件、网站和备份。原平台更新页只接受明确登记的 API/Web，初始 `config/deployment.json` 留空；安装平台时复用现有面板，也不会自动扩大面板的更新权限。
 
@@ -338,7 +343,7 @@ docker inspect --format '{{.Name}} {{.Config.Image}} project={{index .Config.Lab
 
 需要从吾码后台进入时，更新官方「SaaS引擎」至 `8.3.11`、「应用商城」至 `8.3.7` 及平台内置微服务至 `2.0.2` 或后续版本，在 SaaS 的「服务器运维面板地址」填写独立 HTTPS 地址。需嵌入时，在面板 `config/panel.env` 设置 `OPS_ALLOWED_FRAME_ORIGINS=https://web.example.com` 后重建面板；浏览器限制跨站 Cookie 时使用新窗口入口。这个配置只控制入口和允许的页面来源，不授予服务器管理权限。
 
-## 从 Microi.Ops 迁移
+### 从 Microi.Ops 迁移
 
 原 API/Web 运维功能保留在面板中，兼容既有 `OPS_*` 参数、SQLite 账本、数据保护密钥、平台运维日志来源和 `MicroiOpsUrl` 字段。原目录、端口、挂载和账号无需为了改名而移动。
 
@@ -346,7 +351,7 @@ docker inspect --format '{{.Name}} {{.Config.Image}} project={{index .Config.Lab
 
 原平台配置和日志回传详见 [Docker 部署的独立运维入口](/doc/getting-started/docker-run.html#平台运维中心-microi-ops-独立升级入口)。平台菜单只是入口，平台 DiyToken 不授予 Docker 权限。管理身份、主机文件和执行器在独立面板内校验，不向可编辑 V8 暴露任意 Docker 指令。
 
-## 运维数据位置
+### 运维数据位置
 
 2.0.2 磁盘治理必须通过配套安装器更新宿主服务，不能只替换面板容器。新装默认开启，
 每天北京时间 03:00 清理、15 分钟监测；连续闲置满 7 天且无容器引用、无回滚或任务保护的

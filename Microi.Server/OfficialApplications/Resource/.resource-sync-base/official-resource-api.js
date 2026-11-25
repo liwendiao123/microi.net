@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.6.1
+ * Version: v1.6.2
  * Function:
  * - 官方固定资源发布控制面；AI9.1.0增加首次容量测量窄接口的精确契约，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
  */
@@ -505,10 +505,11 @@ function validateFrameworkStatusPackageContract(name, packageModel) {
 function validateEnterpriseDirectoryContract(name, model, digest) {
   if (name !== 'app.microi.sys_user.json') return [];
   var info = model.PackageInfo || {}, engines = model.SysApiEngines || [], capabilities = info.RequiredPlatformCapabilities || [];
+  var domainSwitch = capabilities.indexOf('EnterpriseDirectory/DomainSwitch') >= 0;
   var definitions = [
-    {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',version:'v1.0.4',sha:'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
+    {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',version:domainSwitch?'v1.0.5':'v1.0.4',sha:domainSwitch?'74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f':'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
     {key:'platform-enterprise-directory-worker',id:'01M7JZWPQ5Y53TWECTA3DAQZKS',version:'v1.0.3',sha:'486dd331fd9306a15b24b519dffdbff12d67c773a57eaf71637737a16bbe9d94',name:'企业目录持久同步工作器',stop:1},
-    {key:'platform-enterprise-session',id:'01M7JZWAEKBZAA4EPMQKKDHC12',version:'v1.0.3',sha:'e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13',name:'企业系统会话切换',stop:0}
+    {key:'platform-enterprise-session',id:'01M7JZWAEKBZAA4EPMQKKDHC12',version:domainSwitch?'v1.0.4':'v1.0.3',sha:domainSwitch?'554d06871bff9aa8fa515ce273ae3767eb4e1561253e9c82437624caf6b69d21':'e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13',name:'企业系统会话切换',stop:0,anonymous:domainSwitch?1:0}
   ];
   function version(value) { var s = String(value || '').replace(/^v/i, '').split('.'); return Number(s[0] || 0)*1000000+Number(s[1] || 0)*1000+Number(s[2] || 0); }
   var present = engines.filter(function(e) {return definitions.some(function(d) {return String(e.ApiEngineKey || '').toLowerCase()===d.key;});});
@@ -516,6 +517,8 @@ function validateEnterpriseDirectoryContract(name, model, digest) {
   if (!declared && !present.length) return [];
   if (!declared || present.length!==3 || version(info.ServerMinVersion)<9001010 || version(info.ClientMinVersion)<9001010)
     throw new Error('EnterpriseDirectoryPackageContract: premature owner, incomplete closure, or minimum version mismatch');
+  if (domainSwitch && (version(info.Version)<8007020 || version(info.ServerMinVersion)<9001018 || version(info.ClientMinVersion)<9001018))
+    throw new Error('EnterpriseDirectoryPackageContract: domain switch requires the matching platform version');
   ['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].forEach(function(c) {
     if (capabilities.filter(function(x){return x===c;}).length!==1) throw new Error('EnterpriseDirectoryPackageContract: capability missing or duplicate');
   });
@@ -528,8 +531,8 @@ function validateEnterpriseDirectoryContract(name, model, digest) {
     var rows=present.filter(function(e){return e.ApiEngineKey===d.key;}), e=rows[0];
     var policy=model.ResourcePolicies && model.ResourcePolicies.ApiEngines && model.ResourcePolicies.ApiEngines[d.key];
     if(rows.length!==1 || e.Id!==d.id || e.Version!==d.version || e.ApiName!==d.name || e.ApiAddress!=='/apiengine/'+d.key || e.ApiRoutes!==''
-      || e.IsEnable!==1 || e.IsDeleted!==0 || e.AllowAnonymous!==0 || e.StopHttp!==d.stop || e.EnableLog!==0
-      || e.ApiRole!=='[{"Id":"$authenticated","Name":"已登录用户"}]' || e.V8Limit!==0 || e.V8Unlimited!==1 || e.ResponseType!=='JSON'
+      || e.IsEnable!==1 || e.IsDeleted!==0 || e.AllowAnonymous!==(d.anonymous||0) || e.StopHttp!==d.stop || e.EnableLog!==0
+      || e.ApiRole!==(d.anonymous?'[]':'[{"Id":"$authenticated","Name":"已登录用户"}]') || e.V8Limit!==0 || e.V8Unlimited!==1 || e.ResponseType!=='JSON'
       || e.ResponseFile!==0 || e.Lock!==0 || e.LimitRecursion!==5000 || e.LimitMemory!==2048 || e.MaxStatements!==100000000 || e.Timeout!==600
       || !policy || policy.Ownership!=='Platform' || policy.UpgradePolicy!=='Managed' || typeof e.ApiV8Code!=='string' || digest(e.ApiV8Code)!==d.sha)
       throw new Error('EnterpriseDirectoryPackageContract: exact source/identity/execution/policy mismatch '+d.key);
@@ -790,13 +793,15 @@ function validateV8FirstPackage(name, packageModel) {
       // 每个已发布能力边界绑定独立正文；新测量能力不得改写9.0.8/9.0.9历史合同。
       var mediaLimitsCompat = compareVersions(info.Version, "v9.0.9") >= 0;
       var mediaLimitsMeasurement = compareVersions(info.Version, "v9.1.0") >= 0;
-      var mediaLimitsVersion = mediaLimitsMeasurement ? "v1.1.0" : mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
-      var mediaLimitsSha = mediaLimitsMeasurement
+      var mediaLimitsTimeout = compareVersions(info.Version, "v9.1.3") >= 0;
+      var mediaLimitsVersion = mediaLimitsTimeout ? 'v1.2.0' : mediaLimitsMeasurement ? "v1.1.0" : mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
+      var mediaLimitsSha = mediaLimitsTimeout ? '6cd74c0bc43b9c7de9b153d04401a5908444e9b9ae2e45d070d111aac532dd6a' : mediaLimitsMeasurement
         ? "1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c"
         : mediaLimitsCompat
         ? "d184f26a827232bb3f434a2cafe1742ff9753a4c9ede109673f078199322ef96"
         : "5852feec09175bc7a919e7a9e45b6dd220d2df58712d9e47ce3a8f4b5f010c39";
-      if (compareVersions(info.ServerMinVersion, mediaLimitsMeasurement ? "9.1.11" : "9.1.10") < 0
+      if (mediaLimitsTimeout && (compareVersions(info.ServerMinVersion, "9.2.2") < 0 || mediaLimitsCapabilities.indexOf("AiLocalMediaTimeouts/1") < 0)
+          || compareVersions(info.ServerMinVersion, mediaLimitsMeasurement ? "9.1.11" : "9.1.10") < 0
           || mediaLimitsMeasurement && ["ServerFeature:AiLocalMediaMeasurementV1",
             "AiLocalMediaMeasurement/1", "LocalMediaMeasurementControl/1"].some(function(capability) {
               return mediaLimitsCapabilities.indexOf(capability) < 0;

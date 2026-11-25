@@ -370,11 +370,3 @@
         color: currentColor;
     }
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .mci-sidebar-menu-popper .el-menu-item,
-    .mci-sidebar-menu-popper .el-sub-menu__title,
-    .mci-sidebar-compact-flyout .mci-sidebar-flyout-item {
-        transition: none;
-    }
-}

@@ -6,7 +6,7 @@
     <view v-else-if="error" class="error-state"><text class="error-state__title">设备任务加载失败</text><text class="error-state__text">{{ error }}</text><view class="error-state__button" @tap="loadDevice"><text>重新加载</text></view></view>
 
     <scroll-view v-else class="device-scroll" :class="{ 'device-scroll--readonly': isCompleted }" scroll-y>
-      <view v-if="!isCompleted && draftRestored" class="draft-tip"><view><text class="draft-tip__title">已恢复未提交草稿</text><text class="draft-tip__time">{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃草稿</text></view></view>
+      <view v-if="!isCompleted && draftRestored" class="draft-tip"><view><text class="draft-tip__title">{{ draftNotice }}</text><text class="draft-tip__time">{{ draftTime }}</text></view><view @tap="discardDraft"><text>放弃草稿</text></view></view>
 
       <view class="device-summary">
         <image src="/static/xjy/business/shebei.png" mode="aspectFit" />
@@ -132,12 +132,13 @@ export default {
   data() {
     return {
       id: '', taskId: '', taskType: '', device: {}, form: {}, loading: true, submitting: false, locating: false,
-      error: '', draftRestored: false, draftSavedAt: 0, pendingWatermarkField: '',
+      error: '', draftRestored: false, draftSavedAt: 0, draftSource: '', serverForm: null, pendingWatermarkField: '',
       locationUpdated: false, fileContexts: {}, emptyFileContext: EMPTY_FILE_CONTEXT,
       sectionOpen: { result: true, resultPhotos: true, installPhotos: true, scene: true, equipment: true }
     }
   },
   computed: {
+    draftNotice() { return this.draftSource === 'restored' ? '已恢复未提交草稿' : '已保存未提交草稿' },
     isInstall() { return /安装/.test(this.taskType || this.device.FuwuLX || this.device.Leixing || '') },
     isCompleted() { return isTaskDeviceCompleted(this.device) },
     installPhotoFields() { return TASK_PHOTO_FIELDS.filter((item) => !['JieguoTP', 'XianchangZP'].includes(item.name)) },
@@ -163,8 +164,10 @@ export default {
         if (!this.taskType) this.taskType = device.FuwuLX || device.Leixing || ''
         await this.prepareFileContexts(device)
         const base = {}; FORM_FIELDS.forEach((field) => { base[field] = device[field] || emptyFormValue(field) })
+        this.serverForm = { ...base }
+        this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''; this.locationUpdated = false
         if (isTaskDeviceCompleted(device)) {
-          removeTaskDraft(`device:${this.id}`)
+          try { removeTaskDraft(`device:${this.id}`) } catch (error) { uni.showToast({ title: '已完成，草稿清理失败', icon: 'none' }) }
           this.form = base
           this.locationUpdated = false
           this.draftRestored = false
@@ -177,6 +180,7 @@ export default {
           this.locationUpdated = draft.locationUpdated === true
           this.draftRestored = true
           this.draftSavedAt = draft.savedAt
+          this.draftSource = 'restored'
         } else this.form = base
       } catch (error) { this.error = error.message || '设备任务加载失败' } finally { this.loading = false }
     },
@@ -278,12 +282,21 @@ export default {
       }
     },
     saveDraft(showToast = true) {
-      if (this.isCompleted) return
-      writeTaskDraft(`device:${this.id}`, { form: { ...this.form }, locationUpdated: this.locationUpdated })
-      this.draftRestored = true; this.draftSavedAt = Date.now()
-      if (showToast) uni.showToast({ title: '草稿已保存', icon: 'success' })
+      if (this.isCompleted || this.loading || this.error || !this.id || (this.submitting && showToast !== false)) return false
+      try {
+        const draft = writeTaskDraft(`device:${this.id}`, { form: { ...this.form }, locationUpdated: this.locationUpdated })
+        this.draftRestored = true; this.draftSavedAt = draft && draft.savedAt || Date.now(); this.draftSource = 'saved'
+        if (showToast) uni.showToast({ title: '草稿已保存', icon: 'success' })
+        return true
+      } catch (error) { if (showToast) uni.showToast({ title: '草稿保存失败，请勿退出后重试', icon: 'none' }); return false }
     },
-    discardDraft() { removeTaskDraft(`device:${this.id}`); this.draftRestored = false; this.draftSavedAt = 0; this.loadDevice() },
+    discardDraft() {
+      if (this.isCompleted || this.loading || this.submitting || !this.id || !this.serverForm) return
+      try { removeTaskDraft(`device:${this.id}`) } catch (error) { uni.showToast({ title: '草稿删除失败，请重试', icon: 'none' }); return }
+      this.form = { ...this.serverForm }; this.locationUpdated = false
+      this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''
+      uni.showToast({ title: '已放弃草稿', icon: 'none' })
+    },
     openConsumables() { uni.navigateTo({ url: `/pages/task/consumable?deviceId=${encodeURIComponent(this.id)}&taskId=${encodeURIComponent(this.taskId)}&orderId=${encodeURIComponent(this.device.DingdanID || '')}` }) },
     async submit() {
       if (this.isCompleted || this.submitting || this.locating) return
@@ -298,13 +311,15 @@ export default {
           ...this.form,
           _LocationUpdated: this.locationUpdated
         }, this.device)
-        removeTaskDraft(`device:${this.id}`)
+        let cleared = true
+        try { removeTaskDraft(`device:${this.id}`) } catch (error) { cleared = false }
+        this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''
         uni.$emit('xjy:task-changed', { id: this.taskId })
-        uni.showToast({ title: '设备处理完成', icon: 'success' })
+        uni.showToast({ title: cleared ? '设备处理完成' : '设备已提交，草稿清理失败', icon: cleared ? 'success' : 'none' })
         setTimeout(() => this.goBack(), 650)
       } catch (error) {
-        this.saveDraft(false)
-        uni.showToast({ title: error.message || error.Msg || '提交失败，草稿已保留', icon: 'none' })
+        const saved = this.saveDraft(false)
+        uni.showToast({ title: saved === false ? '提交失败，草稿未保存，请勿退出' : error.message || error.Msg || '提交失败，草稿已保留', icon: 'none' })
       } finally { uni.hideLoading(); this.submitting = false }
     },
     goBack() { uni.navigateBack() }

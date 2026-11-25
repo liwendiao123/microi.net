@@ -23,6 +23,8 @@ import { initV8Print } from "./v8-print.js";
 import { createV8Http } from "./v8-http.js";
 import { createV8AI } from "./v8-ai.js";
 import { reportApiServiceFailure, reportApiServiceRecovered } from "./api-service-status.js";
+import { DEFAULT_PAGE_SIZES } from "./page-size-config.js";
+import { formatApiErrorMessage } from "./api-error-message.js";
 import { applyLegacySysMenuConfigFallback } from "./sys-menu-legacy-compat.js";
 import { prepareCodeEditorTransport } from "./code-editor-transport.js";
 import { decodeLegacyDiyFieldSources, decodeLegacyFieldSource } from "./field-source-codec.js";
@@ -114,7 +116,7 @@ const pathBase = "./";
 const isClientApp = false;
 var DiyCommon = {
     MicroiNetVersion: "v1.9.7.2",
-    PageSizes: [10, 15, 20, 30, 40, 50, 100], //, 200, 300, 500, 1000
+    PageSizes: [...DEFAULT_PAGE_SIZES],
     TokenKey: "Microi.Token",
     TokenExpiresKey: "Microi.Token.Expires",
     // 401 重登录節流标志：避免并发请求 Token 同时失效时弹出 N 个登录框
@@ -1130,16 +1132,16 @@ var DiyCommon = {
         try {
             var n = normalizeLocale(lang) || DiyCommon.GetCurrentLang();
             var osClient = DiyCommon.GetOsClient();
-            var cacheKey = osClient + ":" + n;
-            var storageKey = "Microi.LangBundle:" + cacheKey;
+            var apiBase = DiyCommon.GetApiBase();
+            var cacheKey = apiBase + ":" + osClient + ":" + n;
+            var storageKey = "Microi.LangBundle:v2:" + cacheKey;
             var cachedData = null;
             try {
                 var cachedText = localStorage.getItem(storageKey);
                 if (cachedText) {
                     var cached = JSON.parse(cachedText);
-                    if (cached && cached.Data) {
+                    if (cached && DiyCommon.ApplyLangBundle(n, cached.Data)) {
                         cachedData = cached.Data;
-                        DiyCommon.ApplyLangBundle(n, cachedData);
                         if (!options.force && cached.Time && (Date.now() - cached.Time) < DiyCommon._LangBundleCacheMinutes * 60 * 1000) {
                             DiyCommon._LangBundleStatus[cacheKey] = "loaded";
                             return Promise.resolve(cachedData);
@@ -1147,10 +1149,7 @@ var DiyCommon = {
                     }
                 }
             } catch {}
-            if (!options.force && DiyCommon._LangBundleStatus[cacheKey] === "loaded") {
-                return Promise.resolve(cachedData);
-            }
-            if (!options.force && DiyCommon._LangBundlePromises[cacheKey]) {
+            if (DiyCommon._LangBundlePromises[cacheKey]) {
                 return DiyCommon._LangBundlePromises[cacheKey];
             }
             DiyCommon._LangBundleStatus[cacheKey] = "loading";
@@ -1165,8 +1164,9 @@ var DiyCommon = {
                 suppressAuthFailure: true,
                 suppressErrorNotification: true
             }).then(function (result) {
-                if (result && result.Code == 1 && result.Data) {
-                    DiyCommon.ApplyLangBundle(n, result.Data);
+                // JSON 空对象不能成为成功缓存，后端预热后允许下一次请求重新读取。
+                if (DiyCommon.GetApiBase() === apiBase && DiyCommon.GetOsClient() === osClient
+                    && result?.Code == 1 && DiyCommon.ApplyLangBundle(n, result.Data)) {
                     try {
                         localStorage.setItem(storageKey, JSON.stringify({ Time: Date.now(), Data: result.Data }));
                     } catch {}
@@ -1189,9 +1189,13 @@ var DiyCommon = {
         }
     },
     ChangeLang: async function (lang, notTips) {
+        // 词条请求并发返回时，仅最后一次选择可以更新全局语言。
+        var revision = (DiyCommon._LanguageChangeRevision || 0) + 1;
+        DiyCommon._LanguageChangeRevision = revision;
         try {
             var nextLang = normalizeLocale(lang) || "zh-CN";
             await DiyCommon.LoadLangBundle(nextLang);
+            if (revision !== DiyCommon._LanguageChangeRevision) return null;
             var n = setI18nLocale ? setI18nLocale(nextLang) : nextLang;
             try { LocalStorageManager.set("Lang", n); } catch {}
             try { useDiyStore(pinia).setLang(n); } catch {}
@@ -1204,7 +1208,7 @@ var DiyCommon = {
         } catch (e) {
             console.error("[ChangeLang] failed:", e);
         }
-        return normalizeLocale(lang) || "zh-CN";
+        return null;
     },
     InitLangData: function (options) {
         options = options || {};
@@ -1877,7 +1881,7 @@ var DiyCommon = {
             position: position,
             // duration: t ,
             offset: 40,
-            dangerouslyUseHTMLString: true
+            dangerouslyUseHTMLString: option?.plainText !== true
             // 移除 onClose 回调，避免干扰 Element Plus 组件的正常生命周期
             // 之前的 cleanupHiddenElements 调用会破坏 Vue 组件实例，导致更新错误
         };
@@ -2495,7 +2499,7 @@ var DiyCommon = {
                     if (!suppressErrorNotification
                         && !DiyCommon.IsRedisManagerRoute()
                         && !(error.response.status == 401 && DiyCommon.IsLoginEntryRoute())) {
-                        DiyCommon.Tips(error.response.status + " " + error.message, false);
+                        DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                     }
                 } else {
                     console.log(error);
@@ -2638,13 +2642,13 @@ var DiyCommon = {
                             }
                         }
                         if (!isRedisManagerRoute) {
-                            DiyCommon.Tips(error.response.status + " " + error.message, false);
+                            DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                         }
                     } else {
-                        DiyCommon.Tips(error.response.status + " " + error.message, false);
+                        DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                     }
                 } else {
-                    DiyCommon.Tips(error.message, false);
+                    DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                 }
                 if (!DiyCommon.IsNull(reject)) {
                     reject(error);

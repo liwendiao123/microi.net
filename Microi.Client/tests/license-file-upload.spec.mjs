@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { formatLicenseExpiration, permanentLicenseExpiration } from "../src/utils/license-edition.js";
 
 const helper = new URL("../src/utils/license-file.js", import.meta.url);
 
@@ -38,10 +39,12 @@ async function deploymentFixture({ main = true, confirmation = "confirm", respon
         .replace(/^import .+;$/gm, "").replace("export default", "return");
     const messages = [], requests = [];
     const component = new Function("ElMessage", "ElMessageBox", "LicenseSummary", "readLicenseFile", "hasPaidLicense", "licenseEditionLabel",
+        "formatLicenseExpiration", "permanentLicenseExpiration",
         "Refresh", "Monitor", "CopyDocument", "EditPen", "Promotion", "Search", "Download", "Upload", "Connection", script)(
         { success: value => messages.push(["success", value]), error: value => messages.push(["error", value]), warning: value => messages.push(["warning", value]) },
         { confirm: async () => { if (confirmation !== "confirm") throw confirmation; } }, {},
         (await import(helper)).readLicenseFile, () => true, value => value,
+        formatLicenseExpiration, permanentLicenseExpiration,
         {}, {}, {}, {}, {}, {}, {}, {}, {}
     );
     let refreshes = 0;
@@ -52,6 +55,27 @@ async function deploymentFixture({ main = true, confirmation = "confirm", respon
     };
     return { instance, messages, requests, refreshes: () => refreshes };
 }
+
+test("online application uses the permanent UTC value only when selected", async () => {
+    const { instance, requests } = await deploymentFixture({ response: { Code: 0, Msg: "fixture" } });
+    const finite = "2036-11-21T10:00:00+08:00";
+    instance.captchaPolicyResolved = true;
+    instance.loadCaptcha = () => {};
+    Object.assign(instance.applyForm, {
+        Account: "fixture", Password: "fixture-password", Company: "fixture company", Name: "fixture name", Phone: "fixture phone",
+        ExpirationDate: finite, Permanent: true
+    });
+    instance.submitApply();
+    instance.applyForm.Permanent = false;
+    instance.submitApply();
+    instance.applyForm.ExpirationDate = "";
+    instance.submitApply();
+    assert.deepEqual(requests.map(({ url, body }) => [url, body.ExpirationDate]), [
+        ["/api/License/ApplyCurrentServer", permanentLicenseExpiration],
+        ["/api/License/ApplyCurrentServer", finite],
+        ["/api/License/ApplyCurrentServer", null]
+    ]);
+});
 
 test("confirmed deployment sends the exact signed file through the existing protected endpoint", async () => {
     const fixture = await deploymentFixture();

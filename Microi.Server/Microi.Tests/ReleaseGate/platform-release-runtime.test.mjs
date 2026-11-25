@@ -117,9 +117,20 @@ test('supervisor launch survives the creator Node exit and honors its explicit s
   fs.writeFileSync(parent,"import fs from 'node:fs';import {spawn} from 'node:child_process';const control=process.argv[2],self=process.argv[3],profile={paths:{nodeExecutable:process.execPath},workspace:control};const fd=fs.openSync(control+'/private.log','a');\n"+statement+"\nconsole.log(child.pid);\n");
   const result=spawnSync(process.execPath,[parent,f.directory,stub],{encoding:'utf8',windowsHide:true,timeout:5000});
   assert.equal(result.status,0,result.stderr);pid=Number(result.stdout.trim());assert.ok(Number.isSafeInteger(pid)&&pid>0);
-  const deadline=Date.now()+5000;while(!fs.existsSync(heartbeat)&&Date.now()<deadline)await delay(25);
-  assert.ok(fs.existsSync(heartbeat),'Detached supervisor did not remain alive after creator exited');
-  const before=Number(fs.readFileSync(heartbeat,'utf8'));await delay(100);assert.ok(Number(fs.readFileSync(heartbeat,'utf8'))>before);
+  const readHeartbeat = () => fs.existsSync(heartbeat) ? Number(fs.readFileSync(heartbeat, 'utf8')) : 0;
+  const deadline = Date.now() + 5000;
+  let before = readHeartbeat();
+  while (before <= 0 && Date.now() < deadline) {
+   await delay(25);
+   before = readHeartbeat();
+  }
+  assert.ok(before > 0, 'Detached supervisor did not remain alive after creator exited');
+  let current = before;
+  while (current <= before && Date.now() < deadline) {
+   await delay(25);
+   current = readHeartbeat();
+  }
+  assert.ok(current > before, 'Detached supervisor stopped advancing its heartbeat after creator exited');
   fs.writeFileSync(stop,'{}');while(!fs.existsSync(stopped)&&Date.now()<deadline)await delay(25);
   assert.equal(fs.readFileSync(stopped,'utf8'),'true');
  }finally{

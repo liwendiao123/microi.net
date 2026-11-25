@@ -57,6 +57,14 @@ export function composeDataPermissionSql(snapshot, sqlBody) {
     return `${createDataPermissionMarker(snapshot)}\n${body}`.trim();
 }
 
+export function hasCustomJoinSql(savedSql, generatedSql) {
+    const normalize = value => String(value || "").trim()
+        .replace(/\s+/g, " ")
+        .replace(/\s*=\s*/g, "=")
+        .replace(/\b(left|inner|join|on)\b/gi, keyword => keyword.toUpperCase());
+    return !!String(savedSql || "").trim() && normalize(savedSql) !== normalize(generatedSql);
+}
+
 export function extractDataPermissionConfig(sqlWhere) {
     const source = String(sqlWhere || "");
     const readableMatch = source.match(readableMarkerPattern);

@@ -751,13 +751,8 @@ export default {
             if (generation !== this.WallpaperLoadVersion || selection !== this.WallpaperSelectionVersion || this.LoginComponentUnmounted) return false;
             return this.SetActiveLoginWallpaper(wallpaper);
         },
-        PrefersReducedLoginMotion() {
-            return typeof window !== "undefined"
-                && typeof window.matchMedia === "function"
-                && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        },
         PlayLoginThemeTransition() {
-            if (this.PrefersReducedLoginMotion() || this.LoginComponentUnmounted) return;
+            if (this.LoginComponentUnmounted) return;
             if (this.ThemeTransitionFrame) cancelAnimationFrame(this.ThemeTransitionFrame);
             clearTimeout(this.ThemeTransitionTimer);
             this.ThemeTransitioning = false;
@@ -779,8 +774,7 @@ export default {
             if (!nextUrl) return false;
             const previousUrl = this.LoginBackgroundUrl;
             const shouldAnimate = !!previousUrl
-                && previousUrl !== nextUrl
-                && !this.PrefersReducedLoginMotion();
+                && previousUrl !== nextUrl;
 
             if (this.WallpaperTransitionFrame) cancelAnimationFrame(this.WallpaperTransitionFrame);
             clearTimeout(this.WallpaperTransitionTimer);

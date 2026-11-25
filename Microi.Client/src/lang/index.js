@@ -7,6 +7,7 @@ import { isEmbeddedWebosWindowRuntime } from "../utils/webos-embedded-runtime.js
 import elementEnLocale from "element-plus/dist/locale/en.mjs";
 import elementZhLocale from "element-plus/dist/locale/zh-cn.mjs";
 import elementZhTwLocale from "element-plus/dist/locale/zh-tw.mjs";
+import elementViLocale from "element-plus/dist/locale/vi.mjs";
 
 import enLocale from "./en";
 import zhLocale from "./zh";
@@ -16,6 +17,7 @@ import { platformUiMessages } from "./platform-ui";
 /**
  * 支持的语言列表。label 固定显示中文，避免在系统设置里看不懂目标语言。
  * 非 zh-CN / zh-TW / en 的固定词条由后端 diy_lang 语言包补齐。
+ * 旧版菜单缓存兼容使用下标区分语言，新增语言放在列表末尾。
  */
 export const SUPPORTED_LOCALES = [
     { value: "zh-CN", label: "简体中文", element: elementZhLocale },
@@ -23,7 +25,7 @@ export const SUPPORTED_LOCALES = [
     { value: "en", label: "英语", element: elementEnLocale },
     { value: "ja", label: "日语", element: elementEnLocale },
     { value: "ko", label: "韩语", element: elementEnLocale },
-    { value: "vi", label: "越南语", element: elementEnLocale },
+    { value: "vi", label: "越南语", element: elementViLocale },
     { value: "th", label: "泰语", element: elementEnLocale },
     { value: "id", label: "印尼语", element: elementEnLocale },
     { value: "ms", label: "马来语", element: elementEnLocale },
@@ -49,7 +51,8 @@ export const DEFAULT_SYS_LOCALES = ["zh-CN", "zh-TW", "en"];
 const messages = {
     "zh-CN": { ...zhLocale, ...elementZhLocale, Msg: { ...(zhLocale.Msg || {}), ...platformUiMessages["zh-CN"].Msg } },
     "zh-TW": { ...zhTwLocale, ...elementZhTwLocale, Msg: { ...(zhTwLocale.Msg || {}), ...platformUiMessages["zh-TW"].Msg } },
-    en: { ...enLocale, ...elementEnLocale, Msg: { ...(enLocale.Msg || {}), ...platformUiMessages.en.Msg } }
+    en: { ...enLocale, ...elementEnLocale, Msg: { ...(enLocale.Msg || {}), ...platformUiMessages.en.Msg } },
+    vi: { ...elementViLocale, ...platformUiMessages.vi }
 };
 
 function createFallbackLocaleMessage() {

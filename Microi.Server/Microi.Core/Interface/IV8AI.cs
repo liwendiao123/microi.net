@@ -24,6 +24,7 @@ namespace Microi.net
         Task<DosResult> GetTimelineExportCapabilities();
         Task<DosResult> InspectTimelineSource(AiTimelineSourceInspectParam request);
         Task<DosResult> InspectPrivateAudioAsset(AiPrivateAudioAssetInspectParam request);
+        Task<DosResult> InspectPrivateVideoAsset(AiPrivateVideoAssetInspectParam request);
         Task<DosResult> QueueTimelineExport(AiTimelineExportParam request);
         Task<DosResult> GetTimelineExportTask(string taskId);
         OnlineAiLicenseState GetLicenseState();

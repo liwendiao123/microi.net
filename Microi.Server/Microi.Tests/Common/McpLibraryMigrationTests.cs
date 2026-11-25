@@ -27,8 +27,10 @@ public sealed class McpLibraryMigrationTests
     {
         var actions = typeof(V8EngineController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any()).ToArray();
-        // 文件流、影视及本地媒体配置必须完整转发到MCP类库，不能在Controller漏审实现。
-        Assert.Equal(123, actions.Length);
+        // 文件流、Java 发布、影视及本地媒体配置必须完整转发到 MCP 类库。
+        Assert.Equal(125, actions.Length);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.ControlJavaWorkload));
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PublishJavaWorkload));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PrivateFileUploadControl));

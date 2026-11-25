@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, shallowRef } from 'vue'
+import { createApp, defineAsyncComponent, h, nextTick, shallowRef } from 'vue'
 import CreateSaasTenant from './CreateSaasTenant.vue'
 import TenantDatabaseUpgrade from './TenantDatabaseUpgrade.vue'
 import AppStoreDataSelector from './AppStoreDataSelector.vue'
@@ -17,6 +17,8 @@ import SearchStorageManagement from './SearchStorageManagement.vue'
 import { dispatch, applyHostMaterial, getContext, releaseHostMaterial } from './microi.js'
 import './style.css'
 
+const EnterpriseDirectory = defineAsyncComponent(() => import('./EnterpriseDirectory.vue'))
+
 // Iframe 内的点击不会冒泡到宿主 document；显式通知宿主收起搜索等全局浮层。
 // EventCenter 会去重相同数据，交互事件必须强制分发，否则第二次及之后的点击无法收起宿主浮层。
 document.addEventListener('pointerdown', () => dispatch('micro-app:interaction', {}, { force: true }), true)
@@ -26,7 +28,8 @@ const readRoute = (data = readHostData()) => String(
   data.microRoute || data.MicroRoute || data.routePath || data.RoutePath || data.route ||
   `${window.location.pathname || ''}${window.location.hash || ''}`
 )
-const resolveRootComponent = route => ['search-engine-management', 'object-storage-management'].some(path => route.includes(path)) ? SearchStorageManagement
+const resolveRootComponent = route => route.includes('/enterprise-directory') ? EnterpriseDirectory
+  : ['search-engine-management', 'object-storage-management'].some(path => route.includes(path)) ? SearchStorageManagement
   : route.includes('saas-trial') ? SaasPublicTrial
   : route.includes('saas-promotion') ? SaasPromotion
   : route.includes('tenant-database-upgrade')

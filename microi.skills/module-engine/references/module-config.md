@@ -202,6 +202,8 @@ PC 操作列使用当前页每行已渲染按钮、图标、间距、角标与�
 - 导出：大数据使用后台任务/流式文件，不在请求内无界物化。
 - 所有路径变量只能使用平台明确支持的占位符，不拼接 Token。
 
+PC 普通模块可在 `ViewSchema.ListQueryOption` 配置单选计算条件。[官网配置](../../../microi.doc/docs/doc/system-engine/module-engine.md#计算条件筛选)包含同源接口契约。控件放在「更多搜索」，选中时发送 `ListQueryOption`、当前菜单及现有条件，清除时回到模块原查询。接口必须在原有权限内筛选并返回真实总数。配置 `ExportApiEngineKey` 后，导出按钮发送同一选项、筛选与 `ListQueryDownload:true`。导出接口在服务端校验菜单的导出权限，并用同一查询口径返回完整结果。
+
 ## PageTabs 两种模式
 
 - 无目标菜单：在当前模块执行 V8，通常 `V8.SearchSet(...)`。

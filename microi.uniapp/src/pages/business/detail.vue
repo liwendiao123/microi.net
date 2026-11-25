@@ -482,6 +482,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { deviceControlFields, isDeviceControlField } from '@/tenants/xjy/device-iot-control.mjs'
 	import { isDeviceIoTSelector, isUnboundDeviceIoTTab } from '@/tenants/xjy/device-iot-actions.mjs'
 	import { customerContractTotalsVisible, loadCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
+	import { customerRelationQuery } from '@/tenants/xjy/customer-relation-query.mjs'
+	import { customerRelationPermissions } from '@/tenants/xjy/customer-detail-permissions.mjs'
 	import {
 		canGenerateDeviceQrCode,
 		resolveDeviceProductId,
@@ -1357,6 +1359,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				metricValues: {},
 				customerContractTotals: { status: 'loading' },
 				customerContractTotalsRequestId: 0,
+				customerOrderAmountVisible: true,
 				orderProductOverviewRevision: 0,
 				tenantDerivedState: {},
 				expandedSections: {},
@@ -1377,7 +1380,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		},
 		computed: {
 			showCustomerContractTotals() {
-				return customerContractTotalsVisible(this.moduleConfig.table, this.detail)
+				return customerContractTotalsVisible(this.moduleConfig.table, this.detail) &&
+					customerRelationPermissions(this.definition, 'orders', this.currentUser).read && this.customerOrderAmountVisible
 			},
 			showCustomerContractTotalsOnActiveTab() {
 				if (!this.showCustomerContractTotals) return false
@@ -1498,6 +1502,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 						field: configured('综合评价').field || 'KehuZHPJ',
 						suffix: configured('综合评价').suffix || '分'
 					}]
+					const devices = customerRelationPermissions(this.definition, 'devices', this.currentUser)
+					const orders = customerRelationPermissions(this.definition, 'orders', this.currentUser)
+					metrics = metrics.filter(metric => metric.key === 'customer-device-count' ? devices.read :
+						metric.key === 'customer-order-count' ? orders.read :
+						metric.key === 'customer-order-amount' ? orders.read && this.customerOrderAmountVisible : true)
 				}
 				return metrics.map((metric) => {
 					const key = metric.key || metric.field || metric.apiEngineKey
@@ -2545,6 +2554,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					const totals = await loadCustomerContractTotals({
 						customerIds: [customerId],
 						customerMenuId: this.menuId,
+						tableChildAuth: customerRelationQuery(this.definition, this.menuId, customerId, 'orders').tableChildAuth,
 						run: (key, params) => V8.ApiEngine.Run(key, params, { checkCode: false })
 					})
 					if (requestId !== this.customerContractTotalsRequestId || menuId !== this.menuId || customerId !== String(this.detail.Id || this.id || '')) return
@@ -2554,30 +2564,32 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					this.customerContractTotals = { status: 'unavailable', message: error?.message || '合同金额加载失败', values: {} }
 				}
 			},
-			// 设备数、订单数和订单金额从关联模块实时统计，不依赖客户主表冗余字段。
+			// 仅顶部汇总使用父客户完整范围；各 Tab 继续使用原有个人菜单查询及操作权限。
 			async loadCustomerRelationMetrics() {
 				const customerId = this.detail.Id || this.id
 				const loadSummary = async (moduleKey) => {
 					const config = getBusinessModule(moduleKey)
-					const menu = await findMenu(config.menuAliases || [], config.table)
-					return loadModuleRows({
-						...config,
-						fixedWhere: config.summaryFixedWhere || config.fixedWhere || [],
-						menuId: menu?.Id || '',
-						moduleEngineKey: menu?.ModuleEngineKey || config.moduleEngineKey || config.table
-					}, {
-						pageIndex: 1,
-						pageSize: 1,
-						cacheAge: 0,
-						extraWhere: [{ Name: 'KehuID', Type: '=', Value: customerId }]
+					if (!customerRelationPermissions(this.definition, moduleKey, this.currentUser).read) throw new Error('当前账号没有关联表单读取权限')
+					const relation = customerRelationQuery(this.definition, this.menuId, customerId, moduleKey)
+					// ModuleEngine 即使不传 _SysMenuId，仍按 ModuleEngineKey 加载个人 SqlWhere。
+					// 顶部统计走表单父子授权入口；统计字段权限也由该入口裁剪。
+					const response = await V8.FormEngine.GetTableData(config.table, {
+						_TableChildAuth: relation.tableChildAuth,
+						_Where: [...(config.summaryFixedWhere || config.fixedWhere || []),
+							{ Name: 'KehuID', Type: '=', Value: customerId }],
+						_SelectFields: ['Id'], _PageIndex: 1, _PageSize: 1
 					})
+					if (Number(response?.Code) !== 1) throw new Error(response?.Msg || '客户关联统计读取失败')
+					return { count: response.DataCount, append: response.DataAppend || {} }
 				}
 				const [deviceSummary, orderSummary] = await Promise.allSettled([
 					loadSummary('devices'),
-					loadSummary('orders'),
-					this.loadCustomerContractAmounts()
+					loadSummary('orders')
 				])
 				const values = { ...this.metricValues }
+				const fieldAccess = orderSummary.status === 'fulfilled' ? orderSummary.value.append?.FieldAccess : null
+				const amountKey = Object.keys(fieldAccess?.Fields || {}).find(name => name.toLowerCase() === 'dingdanje')
+				this.customerOrderAmountVisible = fieldAccess?.Fields?.[amountKey]?.Visible ?? fieldAccess?.DefaultVisible ?? true
 				values['customer-device-count'] = deviceSummary.status === 'fulfilled'
 					? Number(deviceSummary.value.count || 0) : '-'
 				values['customer-order-count'] = orderSummary.status === 'fulfilled'
@@ -2585,6 +2597,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				values['customer-order-amount'] = orderSummary.status === 'fulfilled'
 					? Number(statisticsFieldValue(orderSummary.value.append, 'DingdanJE', 0)) || 0 : '-'
 				this.metricValues = values
+				await this.loadCustomerContractAmounts()
 			},
 			// zhy：详情 Tab 直接复用完整关联列表；滚动到底按组件页码继续加载，
 			// 同时保留组件内“加载更多”按钮作为弱网和小程序滚动事件的交互兜底。

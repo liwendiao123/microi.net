@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.6.1
+ * Version: v1.6.2
  * Function:
  * - 官方固定资源发布控制面；AI9.1.0增加首次容量测量窄接口的精确契约，保留旧包摘要、官方鉴权、CAS和相同正文幂等。
  */
@@ -793,13 +793,15 @@ function validateV8FirstPackage(name, packageModel) {
       // 每个已发布能力边界绑定独立正文；新测量能力不得改写9.0.8/9.0.9历史合同。
       var mediaLimitsCompat = compareVersions(info.Version, "v9.0.9") >= 0;
       var mediaLimitsMeasurement = compareVersions(info.Version, "v9.1.0") >= 0;
-      var mediaLimitsVersion = mediaLimitsMeasurement ? "v1.1.0" : mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
-      var mediaLimitsSha = mediaLimitsMeasurement
+      var mediaLimitsTimeout = compareVersions(info.Version, "v9.1.3") >= 0;
+      var mediaLimitsVersion = mediaLimitsTimeout ? 'v1.2.0' : mediaLimitsMeasurement ? "v1.1.0" : mediaLimitsCompat ? "v1.0.1" : "v1.0.0";
+      var mediaLimitsSha = mediaLimitsTimeout ? '6cd74c0bc43b9c7de9b153d04401a5908444e9b9ae2e45d070d111aac532dd6a' : mediaLimitsMeasurement
         ? "1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c"
         : mediaLimitsCompat
         ? "d184f26a827232bb3f434a2cafe1742ff9753a4c9ede109673f078199322ef96"
         : "5852feec09175bc7a919e7a9e45b6dd220d2df58712d9e47ce3a8f4b5f010c39";
-      if (compareVersions(info.ServerMinVersion, mediaLimitsMeasurement ? "9.1.11" : "9.1.10") < 0
+      if (mediaLimitsTimeout && (compareVersions(info.ServerMinVersion, "9.2.2") < 0 || mediaLimitsCapabilities.indexOf("AiLocalMediaTimeouts/1") < 0)
+          || compareVersions(info.ServerMinVersion, mediaLimitsMeasurement ? "9.1.11" : "9.1.10") < 0
           || mediaLimitsMeasurement && ["ServerFeature:AiLocalMediaMeasurementV1",
             "AiLocalMediaMeasurement/1", "LocalMediaMeasurementControl/1"].some(function(capability) {
               return mediaLimitsCapabilities.indexOf(capability) < 0;

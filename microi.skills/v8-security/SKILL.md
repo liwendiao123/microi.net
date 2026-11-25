@@ -132,10 +132,10 @@ Secret 只通过租户管理员专用端点写入租户绑定的认证密文。�
 - 多节点保存连接使用按 `OsClient + DbKey` 隔离的分布式锁，并由数据库唯一索引兜底；同步数据和附件仍必须使用业务幂等键，锁不能替代唯一约束、状态机或 inbox/outbox。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-security-001 sha256=516232642128c348947bdd7fcaa359d69e75757eba9a03aa991a49815e48cede -->
+<!-- microi-progressive:chunk id=v8-security-001 sha256=9b65fd735ea804a756dc57e371e164b30899db9546a9a6d6b707993c5bccd9cc -->
 ## 0.5 接口引擎配置安全
 
-代码以外，接口本身的配置项也是安全防线（详见 `v8-api-config/SKILL.md`）：
+代码以外，接口本身的配置项也是安全防线（详见 `v8-api-config/SKILL.md`）；只读岗位先核对 [OnlyGet 导航与混合接口](references/progressive-01-2-权限校验.md#onlyget-导航与混合接口)：
 
 | 配置 | 何时开启 |
 |------|---------|

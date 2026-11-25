@@ -62,5 +62,4 @@ async function download(event) {
 .mci-offline-download__link svg { flex: 0 0 auto; }
 .mci-offline-download .mci-offline-download__status { margin: 10px 0 0; color: var(--vp-c-text-2); font-size: 13px; line-height: 1.6; }
 @media (max-width: 540px) { .mci-offline-download__actions { flex-direction: column; } .mci-offline-download__link { width: 100%; box-sizing: border-box; } }
-@media (prefers-reduced-motion: reduce) { .mci-offline-download .mci-offline-download__link { transition: none; transform: none; } }
 </style>

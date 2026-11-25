@@ -222,6 +222,7 @@ public class TableChildEntryAuthorizationTests
     [InlineData("PwdEncode")][InlineData("pwdencode")]
     [InlineData("PwdRevision")][InlineData("PWDREVISION")]
     [InlineData("PwdChangeRequired")][InlineData("pWdChAnGeReQuIrEd")]
+    [InlineData("EnterpriseDirectoryOnly")][InlineData("enterprisedirectoryonly")]
     public async Task ActualEntryStillRejectsForgedCredentialStateBeforeAdministratorShortcut(string field)
     {
         var fixture = Fixture(true);
@@ -238,6 +239,32 @@ public class TableChildEntryAuthorizationTests
         var fixture = Fixture(true); fixture.RenameTable(1, "sys_user");
         var request = Param(fixture, "Edit"); request._TableChildAuth = null;
         Assert.True(await Run(fixture, request, "Edit"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SysUserUptFormDataPayloadRemainsSparseThroughAuthorization(bool echoesDirectoryState)
+    {
+        var fixture = Fixture(true);
+        fixture.RenameTable(1, "sys_user");
+        var identity = Param(fixture, "Edit");
+        var formData = new JObject { ["Id"] = identity.Id, ["Name"] = "updated-name" };
+        if (echoesDirectoryState) formData["EnterpriseDirectoryOnly"] = 0;
+        var request = await new FormEngine().DynamicParamToDiyParam(new JObject
+        {
+            ["FormEngineKey"] = "sys_user",
+            ["Id"] = identity.Id,
+            ["OsClient"] = identity.OsClient,
+            ["_InvokeType"] = "Client",
+            ["_CurrentUser"] = identity._CurrentUser.DeepClone(),
+            ["_FormData"] = formData
+        });
+        request._AuthorizationSnapshot = fixture.Snapshot;
+
+        Assert.Equal("updated-name", request._RowModel.Value<string>("Name"));
+        Assert.False(request._RowModel.ContainsKey("Pwd"));
+        Assert.Equal(!echoesDirectoryState, await Run(fixture, request, "Edit"));
     }
 
     [Fact]

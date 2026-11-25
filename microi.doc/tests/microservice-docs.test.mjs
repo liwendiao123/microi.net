@@ -81,6 +81,19 @@ test('MicroService guide explains all four runtime entries with real case images
   }
 });
 
+test('MicroService guide distinguishes browser assets, Java deployment and validation scope', () => {
+  const guide = read('microi.doc/docs/doc/system-engine/micro-app.md');
+  const backend = guide.split(/^## 后端微服务\r?$/mu)[1]?.split('## 上线验收清单')[0];
+  assert.ok(backend);
+  assert.match(guide, /href="#后端微服务"/u);
+  assert.match(backend, /Java JAR ──MCP──→ 吾码 API ──→ Microi\.Panel ──→ Docker 候选容器/u);
+  assert.match(backend, /私有 HDFS[\s\S]*?Java JAR[\s\S]*?只读挂载/u);
+  for (const name of ['microi_publish_java_workload', 'microi_control_java_workload', 'expectedSourceManifestHash', 'expectedGeneration']) {
+    assert.ok(backend.includes(name), `release guide is missing ${name}`);
+  }
+  assert.match(backend, /PlatformRelease[\s\S]*?单节点 Java 试点[\s\S]*?其他后端语言和多节点高可用/u);
+});
+
 test('MicroService platform print bridge is documented for users and future AI delivery', () => {
   const microserviceGuide = read('microi.doc/docs/doc/system-engine/micro-app.md');
   const bluetoothGuide = read('microi.doc/docs/doc/system-engine/bluetooth-printer.md');
@@ -136,7 +149,7 @@ test('documentation theme has global and MicroService-specific readable layouts'
   assert.match(themeEntry, /styles\/micro-app\.scss/);
   assert.match(themeEntry, /getDocVisualProfile/);
   assert.match(visualProfiles, /'system-engine\/micro-app': 'showcase'/);
-  for (const token of ['--mci-doc-reading-width', '.mci-doc-profile--reference', '&.dark', '.vp-doc details', '.mci-doc-grid', 'prefers-reduced-motion']) {
+  for (const token of ['--mci-doc-reading-width', '.mci-doc-profile--reference', '&.dark', '.vp-doc details', '.mci-doc-grid']) {
     assert.ok(globalTheme.includes(token));
   }
   for (const token of ['--micro-app-hero-surface', '--micro-app-hero-ink', '.micro-app-hero', '.micro-app-mode-grid', '.micro-app-case-grid', '.micro-app-auth-flow', '.micro-app-component-flow', '@media (max-width: 680px)', '&.dark .micro-app-hero']) {

@@ -416,7 +416,7 @@ test("Authenticator 免密码登录使用独立安全弹层并兼顾移动端与
     assert.match(login, /aria-busy="IdentityLoginWaiting === 'Totp' \? 'true' : 'false'"/);
     assert.match(login, /this\.\$refs\.totpCodeInput/);
     assert.match(login, /@media \(max-width: 520px\)[\s\S]*?\.totp-login-actions/);
-    assert.match(login, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.totp-security-orb i/);
+    assert.doesNotMatch(login, /prefers-reduced-motion/);
 });
 
 test("登录方式弹层、宿主浮层收起和个人中心公开头像保持完整契约", async () => {

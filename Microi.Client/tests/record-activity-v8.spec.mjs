@@ -232,6 +232,35 @@ test('actual inline batch checks every row before one request and clears committ
     assert.deepEqual(executions, ['batch after']); assert.equal(Object.keys(c._PendingSaveChanges.updates).length, 0); assert.equal(c._BatchSaveLoading, false);
 });
 
+test('system account inline update sends business data to UptFormData without echoing account state', async () => {
+    const { c, requests } = inlineHost();
+    const url = '/api/FormEngine/UptFormData';
+    c.DiyApi.UptDiyTableRow = url;
+    c.CurrentDiyTableModel.Name = 'Sys_User';
+    const row = { Id: 'row-1', Name: 'new', EnterpriseDirectoryOnly: 0, PwdEncode: 'DES', PwdRevision: 4, PwdChangeRequired: 1 };
+    const original = { ...row };
+    const save = c._SaveRowAuto({ row, field: { Name: 'Name' }, oldValue: 'old', newValue: 'new' });
+    await tick();
+    assert.equal(requests[0].url, url);
+    assert.deepEqual(requests[0].param._FormData, { Id: 'row-1', Name: 'new' });
+    assert.deepEqual(row, original);
+    await requests[0].callback({ Code: 1, Data: { Id: 'row-1' } });
+    assert.equal(await save, true);
+});
+
+test('system account inline batch omits account state and preserves each row edit', async () => {
+    const { c, requests } = inlineHost();
+    c.CurrentDiyTableModel.Name = 'sys_user';
+    c._PendingSaveChanges = {
+        adds: [{ Id: 'new-user', Name: 'new', eNtErPrIsEdIrEcToRyOnLy: '0' }],
+        updates: { 'row-1': { __row: { Id: 'row-1', Name: 'changed', PWDREVISION: 4, EnterpriseDirectoryOnly: 1 } } }
+    };
+    await c.SubmitBatchSave();
+    assert.deepEqual(requests[0].param.AddList[0]._FormData, { Id: 'new-user', Name: 'new' });
+    assert.deepEqual(requests[0].param.UptList[0]._FormData, { Id: 'row-1', Name: 'changed' });
+    await requests[0].callback({ Code: 1 });
+});
+
 test('Token rotation within one MicroiSessionId preserves context; a different login session cannot run late events', async () => {
     const { c, executions } = host(); let session = 'session-1', token = 'first';
     c.DiyCommon.getToken = () => token;

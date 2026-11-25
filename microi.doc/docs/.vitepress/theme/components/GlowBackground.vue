@@ -240,9 +240,4 @@ onUnmounted(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .glow-layer {
-    animation: none;
-  }
-}
 </style>

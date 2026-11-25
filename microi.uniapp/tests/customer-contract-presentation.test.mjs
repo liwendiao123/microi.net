@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { buildCustomerContractCardLines, customerContractTotalsVisible } from '../src/tenants/xjy/customer-contract-totals.mjs'
+import { customerRelationPermissions } from '../src/tenants/xjy/customer-detail-permissions.mjs'
 
 const amounts = { status: 'ready', values: {
   Rental: { Current: 0, All: 12500.5 }, Buyout: { All: 300 }, AnnualFilter: { Current: 100, All: 200 }
@@ -65,8 +66,9 @@ test('实际列表把金额追加到同一字段列表，保留后台字段顺�
 test('实际详情随当前客户状态切换显隐', () => {
   const source = fs.readFileSync(new URL('../src/pages/business/detail.vue', import.meta.url), 'utf8')
   const method = source.match(/showCustomerContractTotals\(\)\s*\{[^}]+\}/)[0]
-  const visible = vm.runInNewContext(`({${method}}).showCustomerContractTotals`, { customerContractTotalsVisible })
-  const page = { moduleConfig: { table: 'Diy_Kehu' }, detail: {} }
+  const visible = vm.runInNewContext(`({${method}}).showCustomerContractTotals`, { customerContractTotalsVisible, customerRelationPermissions })
+  const page = { moduleConfig: { table: 'Diy_Kehu' }, detail: {}, currentUser: { Level: 9999 }, customerOrderAmountVisible: true,
+    definition: { childFields: [{ Name: 'DingdanLB', config: { TableChildTableId: 'orders-table', TableChildSysMenuId: 'orders-menu' } }] } }
   assert.equal(visible.call(page), false)
   page.detail = { Zhuangtai: '合作客户' }
   assert.equal(visible.call(page), true)

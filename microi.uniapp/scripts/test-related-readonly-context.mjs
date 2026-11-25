@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import test from 'node:test'
 import { appendSystemAuditFields, moduleProjectionFields, resolveConfiguredFields, resolveConfiguredFieldNames } from '../src/platform/card-field-policy.mjs'
 import { tableChildRequiresModuleQuery } from '../src/platform/table-child-query-target.mjs'
+import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const stripImports = source => source.replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
@@ -22,7 +23,8 @@ test('子表元数据沿用父子授权链，不把未授权子菜单当成独�
 function related(sandbox = {}) {
   const script = read('../src/components/mci-business-related-list/mci-business-related-list.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
   const context = { getUser: () => ({}), MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {},
-    loadTenantRelatedRows: async () => null, resolveRelatedFormNavigation: async () => null, ...sandbox }
+    loadTenantRelatedRows: async () => null, resolveRelatedFormNavigation: async () => null,
+    resolveStatusOptions, reconcileStatusSelection, ...sandbox }
   vm.runInNewContext(stripImports(script).replace('export default', 'globalThis.component ='), context)
   return context.component
 }

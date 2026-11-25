@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <!-- xUnit.net v3 测试项目同时是可独立执行的测试宿主。 -->
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>

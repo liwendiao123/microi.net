@@ -2524,16 +2524,6 @@ html.dark {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mci-unified-overlay {
-        transition: none !important;
-    }
-
-    .mci-tabs .el-tabs__item,
-    .mci-tabs .el-tabs__item::before {
-        transition: none !important;
-    }
-}
 
 /* ============================================================
  * 8. 头像 / 状态点 / 徽章
@@ -2702,17 +2692,6 @@ html.dark {
 /* 兼容旧名：保留空的 .mci-stars / .mci-star 以免业务代码报错 */
 .mci-stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
 .mci-star { display: none; }
-
-/* ============================================================
- * 10. 无障碍
- * ============================================================ */
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-    }
-}
 
 /* ============================================================
  * 11. 深色模式 — 业务模块兜底覆盖

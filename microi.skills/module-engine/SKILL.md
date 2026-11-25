@@ -156,6 +156,8 @@ retirePermissionIds:原返回数组,confirmExecution:RESTORE_MODULE:<原Id>:<摘
 - `CardBottomTagFields`
 - `DefaultOrderBy`
 
+PC 框架读取 `SearchFieldIds` 时，缺失或空白的 `DisplayType` 以及旧式纯字段 Id 默认使用 `In`（更多搜索）。显式 `Out` 保持在外部搜索区，隐藏字段继续隐藏。
+
 普通状态、开关等低基数字段不能机械创建单列索引。只有真实查询、关联、唯一约束
 或扫描需要的索引才进入 Manifest 并通过 MCP 创建、回读。
 

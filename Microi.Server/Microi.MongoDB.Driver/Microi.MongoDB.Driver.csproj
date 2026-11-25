@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>12</LangVersion>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AssemblyName>Microi.MongoDB.Driver</AssemblyName>
@@ -29,11 +29,12 @@
     <PackageReference Include="System.Buffers" Version="4.6.1" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="6.0.1" />
     <Compile Include="WireVersion.Compatibility.cs" />
+    <Compile Include="TargetFramework.Compatibility.cs" />
     <None Include="LICENSE.md" CopyToOutputDirectory="PreserveNewest" TargetPath="licenses/MongoDB.Driver.LICENSE.md" />
     <None Include="provenance.json" CopyToOutputDirectory="PreserveNewest" TargetPath="licenses/MongoDB.Driver.provenance.json" />
   </ItemGroup>
   <!-- 源码随仓库提供，构建不从网络下载可变内容；每次编译校验不可变来源摘要。
-       保留上游 3.11.2 的完整安全修复，只替换有真实旧版本数据库回归覆盖的兼容门槛。 -->
+       保留上游 3.11.2 的完整安全修复，兼容覆盖限于旧服务器版本门槛与连接握手的框架标识。 -->
   <!-- Windows 用户常在较深的目录中解压公开源码。只展开编译所需文件到短文件名，
        避免把上游命名空间目录叠加到工作区路径；源码字节与摘要验证保持不变。 -->
   <UsingTask TaskName="ExtractFlatMongoSources" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
@@ -59,6 +60,7 @@
                 var name = entry.FullName;
                 if (!name.EndsWith(".cs", System.StringComparison.Ordinal) ||
                     name == "MongoDB.Driver/Core/Misc/WireVersion.cs" ||
+                    name == "MongoDB.Driver/TargetFramework.cs" ||
                     !(name.StartsWith("MongoDB.Driver/", System.StringComparison.Ordinal) ||
                       (name.StartsWith("MongoDB.Shared/", System.StringComparison.Ordinal) && name.LastIndexOf('/') == "MongoDB.Shared".Length))) continue;
                 var target = Path.Combine(Destination, sources.Count.ToString("D5") + ".cs");

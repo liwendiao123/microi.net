@@ -1,6 +1,6 @@
 {
   "name": "microi-platform-service",
-  "version": "2.0.48",
+  "version": "2.0.52",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,11 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
     "@vitejs/plugin-vue": "^6.0.3",
     "dompurify": "^3.2.7",
+    "element-plus": "2.13.7",
+    "js-sha256": "0.11.1",
     "qrcode": "^1.5.4",
     "tldts": "7.4.19",
     "vite": "^7.3.1",

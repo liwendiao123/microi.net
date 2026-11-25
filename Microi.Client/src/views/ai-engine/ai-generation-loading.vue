@@ -65,6 +65,5 @@ const title = computed(() => props.exact ? '精细处理每一处像素' : props
 @keyframes mci-image-wave { 0%,100% { transform: scaleY(.25); opacity: .5; } 50% { transform: scaleY(1); opacity: 1; } }
 @keyframes mci-image-pulse { 50% { opacity: .35; } }
 .mci-generation.is-paused *, .mci-generation.is-paused *::after { animation-play-state: paused !important; }
-@media (prefers-reduced-motion: reduce) { .mci-generation *, .mci-generation *::after { animation: none !important; }.mci-generation__scan::after { top: 30%; opacity: .4; } }
 @media (max-width: 600px) { .mci-generation { min-height: 360px; padding: 30px 12px; gap: 18px; }.mci-generation__copy strong { font-size: 18px; } }
 </style>

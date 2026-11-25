@@ -162,7 +162,8 @@
                                         </el-col>
                                     </el-row>
                                     <el-form-item label="系统授权到期">
-                                        <el-date-picker v-model="applyForm.ExpirationDate" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="留空使用账号授权到期时间" />
+                                        <el-date-picker v-if="!applyForm.Permanent" v-model="applyForm.ExpirationDate" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="留空使用账号授权到期时间" />
+                                        <el-checkbox v-model="applyForm.Permanent" title="仅账号授权到期时间为空的个人版或企业版账号可选">永久</el-checkbox>
                                         <span class="inline-info">可选择更短期限；服务端会校验不能超过账号权益到期时间。</span>
                                     </el-form-item>
                                     <el-row v-if="captchaPolicyResolved && captchaRequired" :gutter="20">
@@ -230,7 +231,7 @@
                                                 <span>
                                                     授权公司: <strong>{{ checkResult.Company }}</strong>
                                                     &ensp;|&ensp;产品版本: <strong>{{ formatProductType(checkResult.ProductType) }}</strong>
-                                                    &ensp;|&ensp;到期时间: <strong>{{ checkResult.ExpirationDate }}</strong>
+                                                    &ensp;|&ensp;到期时间: <strong>{{ formatLicenseExpiration(checkResult.ExpirationDate) }}</strong>
                                                 </span>
                                             </el-alert>
                                             <div class="deploy-actions">
@@ -274,7 +275,9 @@
                         <el-table-column prop="ProductType" label="授权类型" width="120" />
                         <el-table-column prop="Company" label="授权主体" min-width="160" show-overflow-tooltip />
                         <el-table-column prop="IpAddress" label="服务器IP" min-width="150" show-overflow-tooltip />
-                        <el-table-column prop="ExpirationDate" label="授权到期" min-width="160" />
+                        <el-table-column prop="ExpirationDate" label="授权到期" min-width="160">
+                            <template #default="{ row }">{{ formatLicenseExpiration(row.ExpirationDate) }}</template>
+                        </el-table-column>
                         <el-table-column prop="LastDeployTime" label="最后部署" min-width="160" />
                         <el-table-column prop="LastRestoreTime" label="最后恢复" min-width="160" />
                         <el-table-column prop="Status" label="状态" width="110" />
@@ -289,7 +292,7 @@
 import { Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import LicenseSummary from "./components/license-summary.vue";
-import { hasPaidLicense, licenseEditionLabel } from "@/utils/license-edition";
+import { formatLicenseExpiration, hasPaidLicense, licenseEditionLabel, permanentLicenseExpiration } from "@/utils/license-edition";
 import { readLicenseFile } from "@/utils/license-file";
 
 const LICENSE_API_BASE = "https://api.microi.net";
@@ -323,6 +326,7 @@ export default {
                 CaptchaValue: "",
                 Remark: "",
                 ExpirationDate: "",
+                Permanent: false,
             },
             // 验证码
             captchaId: "",
@@ -360,6 +364,7 @@ export default {
         },
     },
     methods: {
+        formatLicenseExpiration,
         async init() {
             this.pageLoading = true;
             const self = this;
@@ -599,7 +604,7 @@ export default {
                 Name: self.applyForm.Name.trim(),
                 Phone: self.applyForm.Phone.trim(),
                 Remark: self.applyForm.Remark.trim(),
-                ExpirationDate: self.applyForm.ExpirationDate || null,
+                ExpirationDate: self.applyForm.Permanent ? permanentLicenseExpiration : self.applyForm.ExpirationDate || null,
             };
             if (self.captchaRequired) {
                 param.CaptchaId = self.captchaId;

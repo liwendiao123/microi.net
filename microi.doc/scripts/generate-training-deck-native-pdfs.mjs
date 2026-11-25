@@ -11,6 +11,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { trainingHash } from '../docs/.vitepress/theme/training-deck-versions.js'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workspaceRoot = path.dirname(projectRoot)
@@ -269,7 +270,7 @@ export async function generateNativeTrainingPdfs(options) {
         for (const index of selected) {
           if (os.freemem() < os.totalmem() * 0.05) throw new Error('系统内存占用达到95%，停止本任务 PDF 浏览器')
           if (sourceSha256 !== await nativePdfSourceFingerprint()) throw new Error('课件源码在生成中发生变化，停止当前候选捕获')
-          await page.evaluate(({ edition, index }) => { location.hash = `${edition === 'enterprise' ? 'enterprise-' : ''}slide-${String(index).padStart(2, '0')}` }, { edition, index })
+          await page.evaluate(hash => { location.hash = hash }, trainingHash(edition, index - 1))
           await page.waitForFunction(({ edition, index }) => document.querySelector('.mci-training-deck')?.getAttribute('data-version') === edition &&
             document.querySelector('.mci-training-deck__counter strong')?.textContent === String(index).padStart(2, '0'), { edition, index })
           const slide = await page.evaluate(inspectActiveSlide)

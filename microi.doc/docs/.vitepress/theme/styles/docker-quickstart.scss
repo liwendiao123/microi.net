@@ -1,6 +1,6 @@
 // 部署页首屏只强调安装、更新和移除；所有额外说明由可访问 details 按需展开。
 .mci-docker-guide {
-  .mci-docker-commands { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:22px 0; }
+  .mci-docker-commands { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:22px 0; }
   .mci-docker-command { position:relative; min-width:0; padding:20px 16px 10px; border:1px solid var(--vp-c-divider); border-radius:14px; background:var(--vp-c-bg-soft); box-shadow:0 4px 16px #18223706; }
   .mci-docker-command__number { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:10px; color:var(--vp-c-brand-1); background:var(--vp-c-brand-soft); font-size:12px; font-weight:700; letter-spacing:1px; }
   .mci-docker-command h3 { margin:14px 0 8px; padding:0; border:0; font-size:19px; }

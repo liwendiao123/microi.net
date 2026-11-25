@@ -269,10 +269,4 @@ const openAiAssistant = () => {
     50% { transform: scale(1); opacity: 0.9; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .mobile-ai-entry,
-    .mobile-tabbar .tabbar-item,
-    .mobile-tabbar .tabbar-icon { transition: none; }
-    .mobile-ai-entry__ring { animation: none; }
-}
 </style>

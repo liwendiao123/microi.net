@@ -13,9 +13,10 @@ function fixture(options = {}) {
   const records = options.records ?? [];
   const calls = [];
   const posted = [];
-  const domains = ['orders', 'reports'].map((key) => ({
+  const domains = options.domains ?? ['orders', 'reports'].map((key) => ({
     DomainKey: key, DomainName: key, SourceTable: 'business_' + key,
-    Keywords: key, SelectFields: 'Id,OwnerId,Title', SensitiveFields: 'Secret',
+    Keywords: key, SelectFields: 'Id,OwnerId,Title,Amount,Status', SensitiveFields: 'Secret',
+    MetricField: 'Amount', MetricLabel: '金额', StatusField: 'Status',
     ScopeConfig: JSON.stringify({ selfFields: { generic: 'OwnerId' } }), Enabled: 1
   }));
   let seq = 0;
@@ -26,33 +27,63 @@ function fixture(options = {}) {
     if (op === '=') return row[name] === val;
     if (op === '<>') return row[name] !== val;
     if (op === 'Like') return String(row[name] || '').includes(val);
+    if (op === '>=') return row[name] >= val;
+    if (op === '<') return row[name] < val;
     return true;
   });
   function tableRows(table, params) {
     calls.push({ table, params: structuredClone(params) });
-    const data = ({ mic_ai: models, mci_ai_role_policy: policies, mci_ai_data_domain: domains, mic_ai_record: records })[table];
+    const data = ({ mic_ai: models, mci_ai_role_policy: policies, mci_ai_data_domain: domains, mic_ai_record: records, ...options.metadata })[table];
     if (data) return data.filter(x => matches(x, params));
-    if (table.startsWith('business_')) return [{ Id: 'row', OwnerId: 'u1', Title: 'private business fixture', Secret: 'masked' }];
+    if (table.startsWith('business_')) return (options.business ?? [{ Id: 'row', OwnerId: 'u1', Title: 'private business fixture', Secret: 'masked' }]).filter(x => matches(x, params));
     throw new Error('Unexpected table: ' + table);
   }
   const V8 = {
     CurrentUser: options.user ?? { Id: 'u1', Name: 'Test user', RoleIds: [], Level: 0 },
     OsClient: 'test-tenant', SysConfig: { SysTitle: 'Test platform' }, Param: {},
     FormEngine: {
-      GetTableData(table, params) { return { Code: 1, Data: tableRows(table, params) }; },
+      GetTableData(table, params) {
+        const rows = tableRows(table, params);
+        const offset = ((params._PageIndex || 1) - 1) * (params._PageSize || rows.length);
+        return { Code: 1, Data: rows.slice(offset, offset + (params._PageSize || rows.length)) };
+      },
       GetFormData(table, params) { const rows = tableRows(table, params); return { Code: rows.length ? 1 : 2, Data: rows[0] }; },
       GetTableDataCount(table, params) { return { Code: 1, Data: tableRows(table, params).length }; },
+      GetTableDataAggregate(table, operation, field, conditions) {
+        const scoped = tableRows(table, { _Where: JSON.parse(conditions), operation, field });
+        if (options.aggregateResponse) return options.aggregateResponse;
+        const groups = new Map();
+        for (const row of scoped) {
+          const key = row[field] == null ? null : String(row[field]);
+          groups.set(key, (groups.get(key) ?? 0) + 1);
+        }
+        return { Code: 1, DataAppend: {
+          Total: String(scoped.length),
+          Sum: operation === 'sum' ? String(scoped.reduce((total, row) => total + Number(row[field] || 0), 0)) : null,
+          Groups: [...groups].map(([Value, Count]) => ({ Value, Count: String(Count) }))
+        } };
+      },
       AddFormData(table, row) { assert.equal(table, 'mic_ai_record'); records.push({ ...row }); return { Code: 1, Data: row }; },
       UptFormData(table, row) { assert.equal(table, 'mic_ai_record'); Object.assign(records.find(x => x.Id === row.Id), row); return { Code: 1 }; }
     },
-    ApiEngine: { Run(key, payload) { assert.equal(key, 'platform-ai-custom-hook'); assert.deepEqual(Object.keys(payload).sort(), ['Action', 'SourceApiEngineKey', 'Stage']); return { Code: 1 }; } },
+    ApiEngine: { Run(key, payload) {
+      if (key === 'platform-business-model') {
+        assert.deepEqual(payload, { Action: 'AnalysisCatalog' });
+        if (options.catalogUnavailable) return { Code: 0 };
+        return { Code: 1, Data: { Items: options.metrics ?? [] } };
+      }
+      assert.equal(key, 'platform-ai-custom-hook');
+      assert.deepEqual(Object.keys(payload).sort(), ['Action', 'SourceApiEngineKey', 'Stage']);
+      return { Code: 1 };
+    } },
     Method: { NewUlid: () => 'fixture' + (++seq) },
     EncryptHelper: { MD5Encrypt: text => crypto.createHash('md5').update(text).digest('hex') },
     Http: {
       async Get() { return { Code: 1, Data: [{ id: 'relay-test' }] }; },
-      async Post(params) { posted.push(params); if (options.failModel) throw new Error('secret upstream error'); return { choices: [{ message: { content: '可以，我来帮你整理。' } }] }; }
+      async Post(params) { posted.push(params); if (options.failModel) throw new Error('secret upstream error'); return { choices: [{ message: { content: options.modelAnswer || '可以，我来帮你整理。' } }] }; }
     }
   };
+  if (options.legacyRuntime) delete V8.FormEngine.GetTableDataAggregate;
   return { V8, calls, posted, records, run: async params => { V8.Param = params; return run(V8, () => '2026-09-06 12:00:00'); } };
 }
 const policy = (overrides = {}) => ({ RoleId: roleId, RoleName: 'Staff', Enabled: 1, DataScope: 'Self', AllowedDomains: 'orders', AllowedModels: 'model-current', ...overrides });
@@ -96,7 +127,7 @@ test('stale policy models allow general chat but not business data on an unappro
   const f = fixture({ user: roleUser, policies: [policy({ AllowedModels: 'old-model' })] });
   const boot = await f.run({ Action: 'Bootstrap' }); assert.equal(boot.Data.CanQueryData, false);
   const result = await f.run({ Action: 'Chat', Question: 'orders 有多少条？', Mode: 'data', RequestId: 'q1', Level: 9999, AllowedDomains: ['orders'] });
-  assert.equal(result.Data.Mode, 'chat'); assert.equal(f.calls.some(x => x.table.startsWith('business_')), false);
+  assert.equal(result.Data.AnalysisState, 'needs-clarification'); assert.equal(f.calls.some(x => x.table.startsWith('business_')), false);
   assert.ok(!JSON.stringify(f.posted).includes('private business fixture'));
 });
 test('approved model and ULID role retain Self data scope', async () => {
@@ -108,12 +139,23 @@ test('approved model and ULID role retain Self data scope', async () => {
   assert.ok(reads.length > 0); assert.ok(reads.every(x => x.params._Where.some(p => p.includes('OwnerId') && p.includes('u1'))));
   assert.ok(!JSON.stringify(f.posted).includes('masked'));
 });
+test('unavailable analysis catalog retains authorized business reads', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], catalogUnavailable: true });
+  const result = await f.run({ Action: 'Chat', Question: 'orders 有多少条', RequestId: 'q1' });
+  assert.equal(result.Data.Mode, 'data');
+  const reads = f.calls.filter(call => call.table === 'business_orders');
+  assert.ok(reads.length > 0);
+  assert.ok(reads.every(call => call.params._Where.some(condition => condition.includes('OwnerId') && condition.includes('u1'))));
+});
 test('All for one domain never widens Self for another domain', async () => {
   const role2 = '10e444cb-f4c4-4e53-91d6-1b9c0c020782';
   const f = fixture({ user: { ...roleUser, RoleIds: [roleId, role2] }, policies: [policy({ DataScope: 'All' }), policy({ RoleId: role2, AllowedDomains: 'reports' })] });
-  await f.run({ Action: 'Chat', Question: 'orders reports', RequestId: 'q1' });
-  assert.ok(f.calls.filter(x => x.table === 'business_reports').every(x => x.params._Where.some(p => p.includes('OwnerId'))));
-  assert.ok(f.calls.filter(x => x.table === 'business_orders').every(x => !x.params._Where.some(p => p.includes('OwnerId'))));
+  await f.run({ Action: 'Chat', Question: 'reports 有多少条', RequestId: 'q1' });
+  await f.run({ Action: 'Chat', Question: 'orders 有多少条', RequestId: 'q2' });
+  const reports = f.calls.filter(x => x.table === 'business_reports');
+  const orders = f.calls.filter(x => x.table === 'business_orders');
+  assert.ok(reports.length > 0 && reports.every(x => x.params._Where.some(p => p.includes('OwnerId'))));
+  assert.ok(orders.length > 0 && orders.every(x => !x.params._Where.some(p => p.includes('OwnerId'))));
 });
 test('greetings do not fall back to querying every permitted domain', async () => {
   const f = fixture({ user: roleUser, policies: [policy()] });
@@ -141,6 +183,142 @@ test('forged model cannot route to a disabled or unapproved provider', async () 
 test('media-only models are never selected as default conversation channels', async () => {
   const f = fixture({ models: [{ Id: 'image-channel', IsEnable: 1, AiModel: 'image-only', MediaModels: JSON.stringify([{ Id: 'image-only', Capability: 'image' }]) }] });
   const r = await f.run({ Action: 'Bootstrap' }); assert.equal(r.Data.ChatEnabled, false); assert.deepEqual(r.Data.Models, []);
+});
+
+test('ambiguous questions and malformed model routes avoid all business reads', async () => {
+  const f = fixture({ user: roleUser, policies: [policy({ AllowedDomains: 'orders,reports' })], modelAnswer: '{"domainKey":"outside"}' });
+  const result = await f.run({ Action: 'Chat', Question: '查一下有多少条', Mode: 'data', RequestId: 'q1' });
+  assert.equal(result.Data.AnalysisState, 'needs-clarification');
+  assert.ok(result.Data.Answer.includes('orders'));
+  assert.equal(f.calls.some(call => call.table.startsWith('business_')), false);
+  assert.ok(!JSON.stringify(f.posted).includes('business_orders'));
+});
+
+test('structured model intent selects only an authorized domain', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], modelAnswer: '{"domainKey":"orders"}' });
+  const result = await f.run({ Action: 'Chat', Question: '查一下有多少条交易', Mode: 'data', RequestId: 'q1' });
+  assert.equal(result.Data.Analysis.DomainKey, 'orders');
+  assert.equal(result.Data.Analysis.Total, 1);
+  assert.equal(f.posted.length, 1);
+});
+
+test('uses exact dates for scoped sum and rolls period forward on follow-up', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], business: [
+    { Id: 'r1', OwnerId: 'u1', Amount: 12.25, CreateTime: '2026-11-01 16:00:00' },
+    { Id: 'r2', OwnerId: 'u1', Amount: 2.75, CreateTime: '2026-11-04 09:00:00' },
+    { Id: 'r3', OwnerId: 'u2', Amount: 999, CreateTime: '2026-11-02 09:00:00' },
+    { Id: 'r4', OwnerId: 'u1', Amount: 1000, CreateTime: '2026-11-05 00:00:00' }
+  ] });
+  const result = await f.run({ Action: 'Chat', Question: '汇总 orders 2026-11-01 至 2026-11-04 的金额', ConversationId: 'c1', RequestId: 'q1' });
+  assert.equal(result.Data.Analysis.Aggregate, '15');
+  assert.equal(result.Data.Analysis.Total, 2);
+  assert.equal(result.Data.Analysis.PeriodEndExclusive, '2026-11-05 00:00:00');
+  const followUp = await f.run({ Action: 'Chat', Question: '那 2026-11-05 呢？', ConversationId: 'c1', RequestId: 'q2' });
+  assert.equal(followUp.Data.Analysis.Total, 1);
+  assert.equal(followUp.Data.Analysis.DomainKey, 'orders');
+  assert.equal(followUp.Data.Analysis.Aggregate, '1000');
+});
+
+test('uses a single database request and keeps exact decimals beyond the old row limit', async () => {
+  const business = Array.from({ length: 1602 }, (_, index) => ({
+    Id: `record-${index}`, OwnerId: index === 0 ? 'u2' : 'u1'
+  }));
+  const f = fixture({ user: roleUser, policies: [policy()], business,
+    aggregateResponse: { Code: 1, DataAppend: { Total: '1601', Sum: '9007199254740993.125', Groups: [] } } });
+  const result = await f.run({ Action: 'Chat', Mode: 'data', Question: '汇总 orders 金额', RequestId: 'large-sum' });
+  assert.equal(result.Data.Analysis.Total, 1601);
+  assert.equal(result.Data.Analysis.Aggregate, '9007199254740993.125');
+  assert.equal(result.Data.Analysis.IsSampled, false);
+  assert.equal(result.Data.Analysis.CalculationSource, 'database');
+  const businessReads = f.calls.filter(call => call.table === 'business_orders');
+  assert.equal(businessReads.length, 1);
+  assert.equal(businessReads[0].params.operation, 'sum');
+  assert.deepEqual(businessReads[0].params._Where[1], ['AND', 'OwnerId', '=', 'u1']);
+});
+
+test('preserves null and literal statuses while verifying the group total', async () => {
+  const data = [{ Id: 'a', OwnerId: 'u1', Status: null }, { Id: 'b', OwnerId: 'u1', Status: '未设置' }];
+  const f = fixture({ user: roleUser, policies: [policy()], business: data });
+  const result = await f.run({ Action: 'Chat', Mode: 'data', Question: 'orders 状态分布', RequestId: 'status' });
+  assert.deepEqual(result.Data.Analysis.Aggregate, [{ Value: null, Count: 1 }, { Value: '未设置', Count: 1 }]);
+  const incomplete = fixture({ user: roleUser, policies: [policy()], business: data,
+    aggregateResponse: { Code: 1, DataAppend: { Total: '2', Groups: [{ Value: '进行中', Count: '1' }] } } });
+  const failure = await incomplete.run({ Action: 'Chat', Mode: 'data', Question: 'orders 状态分布', RequestId: 'bad-status' });
+  assert.equal(failure.Code, 0);
+  assert.match(failure.Msg, /分组总数不完整/);
+});
+
+test('does not answer averages with a sum or fabricate a result after a native failure', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], aggregateResponse: { Code: 0, Msg: '数据库超时' } });
+  const average = await f.run({ Action: 'Chat', Mode: 'data', Question: 'orders 平均金额', RequestId: 'average' });
+  assert.equal(average.Data.AnalysisState, 'needs-clarification');
+  assert.equal(f.calls.filter(call => call.table === 'business_orders').length, 0);
+  const sum = await f.run({ Action: 'Chat', Mode: 'data', Question: 'orders 金额', RequestId: 'failed-sum' });
+  assert.equal(sum.Code, 0);
+  assert.match(sum.Msg, /数据库超时/);
+  assert.equal(f.calls.filter(call => call.table === 'business_orders').length, 1);
+});
+
+test('supports an older API during rolling upgrades without presenting truncated totals', async () => {
+  const small = fixture({ user: roleUser, policies: [policy()], legacyRuntime: true,
+    business: [{ Id: 'row-one', OwnerId: 'u1', Amount: 12.34 }] });
+  const sum = await small.run({ Action: 'Chat', Mode: 'data', Question: 'orders 金额', RequestId: 'legacy-sum' });
+  assert.equal(sum.Data.Analysis.Aggregate, '12.34');
+  assert.equal(sum.Data.Analysis.CalculationSource, 'legacy-paged');
+  const large = fixture({ user: roleUser, policies: [policy()], legacyRuntime: true,
+    business: Array.from({ length: 1501 }, (_, index) => ({ Id: `order-${index}`, OwnerId: 'u1', Amount: 10 })) });
+  const rejected = await large.run({ Action: 'Chat', Mode: 'data', Question: 'orders 金额', RequestId: 'legacy-large' });
+  assert.equal(rejected.Code, 0);
+  assert.match(rejected.Msg, /1500/);
+  assert.equal(large.calls.filter(call => call.table === 'business_orders').length, 1);
+});
+
+test('uses a role-scoped published metric with status criteria and reports its version', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], business: [
+    { Id: 'r1', OwnerId: 'u1', Status: 'pending' }, { Id: 'r2', OwnerId: 'u1', Status: 'closed' },
+    { Id: 'r3', OwnerId: 'u2', Status: 'pending' }
+  ], metrics: [{ Key: 'pending', Name: '待入库工单数', Aliases: ['待入库'], TableId: 'table-orders',
+    TableName: 'business_orders', DomainKey: 'orders', Operation: 'count', DateField: 'CreateTime',
+    StatusField: 'Status', StatusValues: ['pending'], VersionId: 'published-receipt', VersionHash: 'hash',
+    Fields: [{ id: 'field-status', name: 'Status', type: 'varchar' }], Description: '只数待入库工单' }],
+  metadata: {
+    diy_table: [{ Id: 'table-orders', Name: 'business_orders' }],
+    diy_field: [{ Id: 'field-status', TableId: 'table-orders', Name: 'Status', Type: 'varchar' }]
+  } });
+  const result = await f.run({ Action: 'Chat', Question: '待入库有多少', Mode: 'data', RequestId: 'q1' });
+  assert.equal(result.Data.Analysis.Metric.VersionId, 'published-receipt');
+  assert.equal(result.Data.Analysis.Total, 1);
+  assert.equal(f.posted.length, 0);
+});
+
+test('新增表单数量 is query wording and a chained mutation still fails', async () => {
+  const domain = { DomainKey:'forms', DomainName:'表单', SourceTable:'business_forms', Keywords:'表单',
+    SelectFields:'Id', Enabled:1, ScopeConfig:'{"selfFields":{"generic":"OwnerId"}}' };
+  const model = fixture({ user: roleUser, domains: [domain], policies: [policy({ AllowedDomains:'forms' })] });
+  const read = await model.run({ Action:'Chat', Question:'本月的新增表单数量是多少？', Mode:'data', RequestId:'proof-read' });
+  assert.equal(read.Code, 1);
+  assert.equal(read.Data.AnalysisState, 'completed');
+  const change = await model.run({ Action:'Chat', Question:'查询新增表单数量并删除表单', Mode:'data', RequestId:'proof-write' });
+  assert.equal(change.Code, 0);
+  assert.equal(change.Data.Blocked, true);
+});
+
+test('compares two explicit periods with the same business domain and row scope', async () => {
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  const previousMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() - 1, 1);
+  const timestamp = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-02 12:00:00`;
+  const model = fixture({ user: roleUser, policies: [policy()], business: [
+    { Id: 'first', OwnerId: 'u1', CreateTime: timestamp(monthStart) },
+    { Id: 'second', OwnerId: 'u1', CreateTime: timestamp(previousMonth) },
+    { Id: 'other-owner', OwnerId: 'other', CreateTime: timestamp(previousMonth) }
+  ] });
+  const result = await model.run({ Action: 'Chat', Question: '本月和上月的 orders 数量各是多少？', Mode: 'data', RequestId: 'compare-months' });
+  assert.equal(result.Code, 1);
+  assert.deepEqual(result.Data.Analysis.Comparison.map(period => [period.PeriodLabel, period.Total]), [['本月', 1], ['上月', 1]]);
+  assert.equal(result.Data.AnalysisContext, undefined);
+  const ambiguous = await model.run({ Action: 'Chat', Question: '本月上月 orders 数量', Mode: 'data', RequestId: 'unclear-period' });
+  assert.equal(ambiguous.Data.AnalysisState, 'needs-clarification');
 });
 test('packaged default switch and canonical engine retain metadata and source closure', () => {
   const p = JSON.parse(fs.readFileSync(new URL('./app.microi.ai-engine.json', import.meta.url), 'utf8'));

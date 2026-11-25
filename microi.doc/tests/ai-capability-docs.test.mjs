@@ -115,15 +115,16 @@ test('the creation training page mirrors all 29 current image tools and media bo
   assert.match(page, /data-fancybox="ai-creative-studio-original"/u)
 })
 
-test('the 47-slide syllabus retains both AI training pages and the server panel course', () => {
+test('the 48-slide syllabus retains the AI courses, short drama and server panel', () => {
   const component = read('docs/.vitepress/theme/components/TrainingSyllabusDeck.vue')
   const source = read('docs/doc/about/microi-training-syllabus.md')
 
   assert.match(component, /id: 'ai-data-analysis'[\s\S]*?href: '\/doc\/system-engine\/ai-data-analysis\.html'/u)
   assert.match(component, /id: 'ai-creative-studio'[\s\S]*?href: '\/doc\/system-engine\/ai-creative-studio\.html'/u)
-  assert.match(component, /entryIds: \['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-workflow-suite'/u)
-  assert.match(component, /id: 'server-panel'[\s\S]*?href: '\/doc\/server-panel\/overview\.html'/u)
-  assert.match(component, /const expectedSlideCount = 47/u)
-  assert.match(source, /47\s*页完整培训/u)
-  assert.match(source, /38\s*个功能专题/u)
+  assert.match(component, /entryIds: \['app-store', 'ai-engine', 'ai-data-analysis', 'ai-creative-studio', 'ai-short-drama', 'ai-workflow-suite'/u)
+  assert.match(component, /id: 'ai-short-drama'[\s\S]*?href: '\/doc\/system-engine\/ai-short-drama\.html'/u)
+  assert.match(component, /id: 'server-panel'[\s\S]*?href: '\/doc\/getting-started\/docker-run\.html#吾码服务器运维面板'/u)
+  assert.match(component, /const expectedSlideCount = 48/u)
+  assert.match(source, /技术架构版共48\s*页/u)
+  assert.match(source, /39\s*个功能专题/u)
 })

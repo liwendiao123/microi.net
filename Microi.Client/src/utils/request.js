@@ -8,6 +8,7 @@ import { useUserStore } from "@/pinia";
 // import { getToken } from '@/utils/auth.js'
 import { DiyCommon, DosCommon } from "@/utils/microi.net.import";
 import { reportApiServiceFailure, reportApiServiceRecovered } from "@/utils/api-service-status.js";
+import { formatApiErrorMessage } from "@/utils/api-error-message.js";
 import { withRequestTenant } from "@/utils/request-tenant-context.js";
 
 // 辅助函数：获取 UserStore
@@ -135,7 +136,7 @@ service.interceptors.response.use(
             && DiyCommon.IsAuthTransitionActive();
         if (!authTransitionActive) {
             Message({
-                message: error.message,
+                message: formatApiErrorMessage(error),
                 type: "error",
                 duration: 5 * 1000
             });

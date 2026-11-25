@@ -116,6 +116,5 @@ onBeforeUnmount(()=>{closePanel(false);stopRotation();release?.();document.remov
 @media(max-width:600px){.mci-framework-status-panel__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.mci-framework-status-panel{padding:14px;max-height:calc(100dvh - 24px);padding-bottom:max(14px,env(safe-area-inset-bottom))}}
 @media(max-width:340px){.mci-framework-status-panel__grid{grid-template-columns:repeat(1,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){.mci-framework-status *,.mci-framework-status *::before,.mci-framework-status *::after,.mci-framework-status-panel *{transition:none!important;animation:none!important}}
 @media(forced-colors:active){.mci-framework-status button,.mci-framework-status-panel{background:Canvas;color:CanvasText;border:1px solid ButtonText}.mci-framework-status-panel__progress{stroke:Highlight}}
 </style>

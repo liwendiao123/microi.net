@@ -63,6 +63,7 @@ builder.Services.AddSingleton<PanelHostMonitor>();
 builder.Services.AddSingleton<PanelBackups>();
 builder.Services.AddSingleton<PanelAcme>();
 builder.Services.AddSingleton<PanelService>();
+builder.Services.AddSingleton<JavaWorkloadRuntime>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PanelService>());
 builder.Services.AddHostedService<PanelScheduler>();
 builder.Services.AddHostedService<PanelAcmeScheduler>();
@@ -101,6 +102,8 @@ builder.Services.AddRateLimiter(rate =>
     rate.RejectionStatusCode = 429;
     // 保护密码哈希计算成本，但单一来源不能耗尽所有管理员的登录配额。
     rate.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(PanelLoginSecurity.NormalizeIp(context.Connection.RemoteIpAddress), _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    rate.AddPolicy("java-workload", context => RateLimitPartition.GetFixedWindowLimiter(
+        PanelLoginSecurity.NormalizeIp(context.Connection.RemoteIpAddress), _ => new() { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpsStore>();
@@ -141,7 +144,8 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseRateLimiter();
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.2" }));
+app.MapJavaWorkloads();
+app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.3" }));
 app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEngine docker, PanelAuthGuardClient guard, HostDiskMaintenanceClient maintenance, CancellationToken ct) =>
 {
     _ = store.Get<string>("panel-owner-id");
@@ -161,7 +165,7 @@ app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEn
 app.MapGet("/ops-api/session", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new
 {
     authenticated = ctx.User.Identity?.IsAuthenticated == true, account = ctx.User.Identity?.Name,
-    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.2"
+    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.3"
 }));
 app.MapPost("/ops-api/login", async (OpsLogin request, HttpContext ctx, OpsAudit audit, PanelLoginSecurity security, PanelAuthGuardClient guard) =>
 {

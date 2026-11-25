@@ -22,6 +22,7 @@ namespace Microi.net
     public static class TenantSystemSettingsSecurity
     {
         public const string TableName = "mci_system_setting";
+        public const string JavaWorkloadBindingKey = "Microi.JavaWorkload.Binding";
         /// <summary>Native payment vault keys are never projected to editable V8 or generic secret reveal/mutation.</summary>
         public static bool IsNativePaymentManagedKey(string key) =>
             (key ?? string.Empty).StartsWith("PaymentGateway.", StringComparison.OrdinalIgnoreCase);
@@ -294,7 +295,7 @@ namespace Microi.net
                 try { key = NormalizeKey(item.Key); }
                 catch { continue; }
 
-                if (IsNativePaymentManagedKey(key)) continue;
+                if (IsNativePaymentManagedKey(key) || string.Equals(key, JavaWorkloadBindingKey, StringComparison.OrdinalIgnoreCase)) continue;
 
                 if (!item.IsSecret)
                 {

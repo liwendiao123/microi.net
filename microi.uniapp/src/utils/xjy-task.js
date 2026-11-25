@@ -1,6 +1,6 @@
 import { V8, getUser, post } from '@/utils/request.js'
 import { PERIOD_OPTIONS, buildPeriodRange, callApiEngine, findMenu, formatFieldValue, formatRegion } from '@/platform/business-runtime.js'
-import { cachedRequest, readPageState, removeCachePrefix, writePageState } from '@/platform/cache.js'
+import { cachedRequest, readPageState, removeCache, removeCachePrefix, writePageState } from '@/platform/cache.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import { compileModuleFilterFields } from '@/platform/list-filter-fields.mjs'
 import { normalizeTaskFlowCapabilities } from '@/tenants/xjy/task-flow-capability.mjs'
@@ -32,6 +32,12 @@ export const TASK_STATES = [
 
 export const TASK_PERIODS = PERIOD_OPTIONS
 
+export const TASK_TIMELINESS = [
+  { value: '', label: '全部时效' },
+  { value: 'overdue', label: '超时' },
+  { value: 'onTime', label: '未超时' }
+]
+
 export const TASK_DATE_FIELDS = [
   { value: 'YujiSHSJ', label: '计划服务时间' },
   { value: 'YuyueSJ', label: '预约时间' },
@@ -59,7 +65,7 @@ const TASK_MAP_SELECT_FIELDS = [
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
 const TASK_CARD_SELECT_FIELDS = [...TASK_MAP_SELECT_FIELDS,
-  'AnzhuangLXR', 'AnzhuangLXRDH',
+  'AnzhuangLXR', 'AnzhuangLXRDH', 'CreateTime',
   'ZhuangtaiZ', 'ShebeiSL', 'JiedanSJ', 'ShangmenSJ', 'FinishTime', 'Neirong',
   'HouxuFZR', 'HouxuFZRID', 'TenantId', 'Pingjia', 'ZhuipingNR'
 ]
@@ -185,8 +191,13 @@ export async function loadTasks(options = {}) {
   }
   const menuId = await taskMenuId(options.refresh === true)
   if (menuId) payload._SysMenuId = menuId
+  if (options.timeliness) {
+    payload.Timeliness = options.timeliness
+    payload.CountOnly = options.countOnly === true
+  }
+  const endpoint = options.timeliness ? '/apiengine/xjy-after-sales-timeliness' : '/apiengine/platform-module-data'
   const key = `task:list:${taskIdentity()}:${JSON.stringify(payload)}`
-  const cached = await cachedRequest(key, () => post('/apiengine/platform-module-data', {
+  const cached = await cachedRequest(key, () => post(endpoint, {
     ...payload,
     Action: 'GetTableData'
   }, true), {
@@ -274,7 +285,8 @@ export async function loadTaskSummaryCounts(filters = {}) {
     await Promise.all(Array.from({ length: Math.min(3, types.length) }, worker))
     return {
       typeCounts,
-      periodCounts: (result.DataAppend && result.DataAppend.PeriodCounts) || {}
+      // 旧周期聚合不知道时效；交给同一授权列表计算时间选项各自的数量。
+      periodCounts: filters.timeliness ? {} : (result.DataAppend && result.DataAppend.PeriodCounts) || {}
     }
   } catch (error) {
     return { typeCounts: {}, periodCounts: {} }
@@ -317,6 +329,7 @@ export async function loadTaskPeriodCounts(filters = {}) {
         ...filters,
         pageIndex: 1,
         pageSize: 1,
+        countOnly: true,
         period: item.value,
         customRange: item.value === 'custom' ? filters.customRange : null
       })
@@ -769,10 +782,12 @@ export function readTaskDraft(id) {
 }
 
 export function writeTaskDraft(id, value) {
-  return writePageState(`task-draft:${id}`, { ...value, savedAt: Date.now() })
+  return writePageState(`task-draft:${id}`, { ...value, savedAt: Date.now() }, { strict: true })
 }
 
 export function removeTaskDraft(id) {
+  // 统一通过缓存层删除当前版本的内存和持久副本，再兼容清理历史键。
+  removeCache(`page:task-draft:${id}`, { strict: true })
   try { uni.removeStorageSync(`xjy_native_cache_v2:page:task-draft:${id}`) } catch (error) {}
 }
 

@@ -5873,6 +5873,93 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // Tool: 上传平台文件
   // ========================
   server.tool(
+    'microi_control_java_workload',
+    'Read or roll back an enrolled backend workload, or call a registered test operation. For an enrolled unary gRPC method use POST and body.messageBase64 with the encoded protobuf message. This tool also supports existing Java deployments.',
+    {
+      action: z.enum(['Status', 'Rollback', 'Invoke']).default('Status'),
+      appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+      expectedGeneration: z.number().int().safe().positive().optional(),
+      confirmExecution: z.string().optional(),
+      operation: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u).optional(),
+      method: z.enum(['GET', 'POST']).optional(),
+      query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      body: z.record(z.string(), z.unknown()).optional(),
+    },
+    async (input) => {
+      if (input.action === 'Rollback' && (!input.expectedGeneration || input.confirmExecution !== `${input.appKey}:${input.expectedGeneration}`)) {
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, expectedGeneration: input.expectedGeneration, confirmExecution: `${input.appKey}:${input.expectedGeneration ?? '<generation>'}` }) }] };
+      }
+      if (input.action === 'Invoke' && (!input.operation || !input.method)) {
+        return { content: [{ type: 'text', text: 'Invoke requires a registered operation and HTTP method.' }], isError: true };
+      }
+      try {
+        const result = await client.controlJavaWorkload(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    },
+  );
+  server.tool(
+    'microi_deploy_backend_image',
+    'Publish a Linux container without a registry using a single-platform Docker image archive (256 MiB maximum), or activate an already enrolled image ID. Archive deployments require an application enrolled for archive import on Microi.Panel. Upload the private source snapshot first. Read generation with microi_control_java_workload.',
+    {
+      appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+      version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
+      sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
+      sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
+      sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+      localArchivePath: z.string().min(1).optional(),
+      archiveSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+      requestId: z.string().uuid(),
+      expectedGeneration: z.number().int().safe().nonnegative(),
+      confirmExecution: z.string().optional(),
+    },
+    async (input) => {
+      if (Boolean(input.localArchivePath) !== Boolean(input.archiveSha256)) {
+        return { content: [{ type: 'text', text: 'Provide both localArchivePath and archiveSha256 for an archive release.' }], isError: true };
+      }
+      if (input.confirmExecution !== input.requestId) {
+        const { appKey, version, imageId, expectedGeneration, requestId } = input;
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey, version, imageId, expectedGeneration, confirmExecution: requestId }) }] };
+      }
+      try {
+        const result = await client.deployBackendImage(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    },
+  );
+  server.tool(
+    'microi_publish_java_workload',
+    'Publish one locally built Java JAR through this tenant’s Microi API to its pre-enrolled Panel node. First upload a private source snapshot with microi_upload_file_stream (Primary) and supply its verified receipt. Use the same request id after an uncertain result and read active generation before resubmitting.',
+    {
+      appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
+      version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
+      sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
+      sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
+      sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      artifactSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      requestId: z.string().uuid(),
+      expectedGeneration: z.number().int().safe().nonnegative(),
+      localJarPath: z.string().min(1),
+      confirmExecution: z.string().optional(),
+    },
+    async (input) => {
+      if (input.confirmExecution !== input.requestId) {
+        return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, version: input.version, expectedGeneration: input.expectedGeneration, confirmExecution: input.requestId }) }] };
+      }
+      try {
+        const result = await client.publishJavaWorkload(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    },
+  );
+  server.tool(
     'microi_upload_file_stream',
     `Upload one ordinary LOCAL file for OsClient "${osClient}" through bounded raw-byte resumable chunks. Primary and BackupPrivate stay private. BackupPublic explicitly publishes only its verified final object: requires publishPublic=true and PUBLIC:requestId, and the backend adds only that exact object's anonymous GetObject grant, preserving other bucket statements. Staging/proofs always private. No endpoint/bucket/credentials or API-server filesystem path accepted. Interactive administrator, PrivateFileUpload/1 and ExplicitPublicObjectRead/1 required for public publication. Preserve requestId after timeout; Completed proves stored byte SHA, public URL appears only after anonymous HEAD/Range proof.`,
     {
@@ -7254,6 +7341,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       readPrimary: z.union([z.literal(0), z.literal(1)]).nullable().optional().describe('Set trusted diy_table.ReadPrimary: 1=target database writer, 0/null=default read source. Omit preserves it. Requires upgraded backend and official form-engine metadata; explicit DbTrans is preserved.'),
       fieldDescriptionMode: z.enum(['', 'inline', 'tooltip']).nullable().optional().describe(FORM_PRESENTATION_METADATA.table.FieldDescriptionMode.description),
       tabs: z.string().optional(),
+      formHideNavigationCount: z.boolean().nullable().optional().describe('按表隐藏分组名称下方的几项整行副标题（含自定义副标题）。true隐藏，false/null显示；省略保留。合并保存到现有FormPresentation.Navigation，无需新增后端字段；需支持该显示配置的PC前端。'),
+      formHideNavigationBadge: z.boolean().nullable().optional().describe('按表隐藏分组导航右侧数字角标。true隐藏，false/null显示；省略保留。与副标题独立，不影响内容区统计、权限或数据。'),
       formOpenType: z.string().optional(),
       formOpenWidth: z.string().optional(),
       formOpenHeight: z.union([z.string(), z.number()]).nullable().optional().describe('Dialog height: unitless pixels or px/percent/vh/dvh/rem and other safe CSS length units. Empty/null/invalid auto-sizes from the largest effective-field Tab and stays stable across Tab changes. Omit preserves.'),
@@ -7284,6 +7373,12 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (args.readPrimary !== undefined) patch.ReadPrimary = args.readPrimary;
         if (args.fieldDescriptionMode !== undefined) patch.FieldDescriptionMode = args.fieldDescriptionMode;
         if (args.tabs !== undefined) patch.Tabs = args.tabs;
+        if (args.formHideNavigationCount !== undefined || args.formHideNavigationBadge !== undefined) {
+          patch.FormNavigationVisibility = {
+            ...(args.formHideNavigationCount !== undefined ? { HideCount: args.formHideNavigationCount } : {}),
+            ...(args.formHideNavigationBadge !== undefined ? { HideBadge: args.formHideNavigationBadge } : {}),
+          };
+        }
         if (args.formOpenType !== undefined) patch.FormOpenType = args.formOpenType;
         if (args.formOpenWidth !== undefined) patch.FormOpenWidth = args.formOpenWidth;
         if (args.formOpenHeight !== undefined) patch.FormOpenHeight = args.formOpenHeight === null ? null : String(args.formOpenHeight);

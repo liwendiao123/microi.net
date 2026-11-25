@@ -54,6 +54,21 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 
 ## 源码与产物分离
 
+### 后端镜像发布
+
+业务服务调用吾码主 API 时，使用 `Microi.gRPC/proto/microi_form_engine.proto` 中的 `FormEngine`、`ApiEngine` 和 `Controller`，沿用原接口权限、DiyToken、`osclient` 和 `did`。吾码通过面板调用业务容器时，使用业务服务的 `.proto`、已登记操作和 `messageBase64`。本地跨语言夹具、面板容器和真实租户各有验收入口，结果分别回读。接入细节维护在官网「微服务 → 后端微服务 → 多语言运行与 gRPC」。
+
+- Vue 前端发布静态产物，后端发布 Linux 容器。后端工程可以使用 Java、.NET、PHP、Node.js、Python、Go 等语言，Docker 镜像须匹配部署节点架构。源码 ZIP 一律同步到私有 HDFS。
+- 核对部署节点及已部署 API/面板/MCP 版本。运维已为应用启用归档导入时，使用 `docker image save` 生成单平台 `.tar`，调用 `microi_deploy_backend_image` 提交本地归档、SHA-256、镜像 ID、私有源码回执和运行世代。前次提交结果未知时先回读，再复用原请求编号。
+- HTTP 服务监听 `8080`，在 `/readyz` 返回当前版本。gRPC 服务使用容器内网 HTTP/2 与标准 `grpc.health.v1.Health/Check`，按已登记的一元方法验证业务数据。记录活动版本、失败候选和回滚回执，详见部署 Skill 及官网微服务指南。
+
+### Java 后端微服务试点
+
+- 用 `microi_control_java_workload` 的 `Status` 回读指定应用的运行世代与上一版本。更新前从活动版本的 `sourceObject` 拉取私有源码，核对 `sourceSha256`，再与本地基线做三方比较。
+- 在 `AI应用/{appKey}` 开发完整 Java 工程，本地编译并独立验证 HTTP 契约和 `/readyz` 的版本。将源码快照通过 `microi_upload_file_stream` 的 `Primary` 目标上传并保留已完成回执。发布用 `microi_publish_java_workload` 提交本机 JAR、源码回执、版本、摘要、期望世代和稳定请求编号。
+- 面板需绑定租户及应用。发布端只使用吾码 MCP 会话，机器凭据由可信 API 读取。首次接入由运维登记运行镜像、证书和专属网络。JAR 通过平台原始字节通道传给面板，应用可复用运维登记的 Java 运行镜像。
+- 成功以面板实际活动版本和业务探测为准。结果未知时先回读活动世代与发布请求编号，复用原编号。回滚用 `microi_control_java_workload` 的 `Rollback` 携带当前世代。首版要求授权的交互式管理员。
+
 - `sys_microistore`：应用主数据。
 - `mci_ai_app_file`：私有源码清单，内容在私有 HDFS。
 - `mci_ai_app_version`：构建版本。
@@ -186,22 +201,20 @@ AppKey 稳定且只含安全字符。`microi.routes.json` 是页面事实源，�
 
 ## 菜单、弹窗与表单嵌入
 
-宿主统一渲染的“微服务”来源入口、关闭标识按钮和源码定位详情只向当前登录用户
-`Level >= 9999` 展示；普通用户、未知/非法等级和受限访问密钥会话保持隐藏。
-子应用不得自画该标签或通过元数据指定用户等级。管理员关闭仅作用当前页面实例，
-切换页面/账号后恢复，等级降低时同步隐藏并关闭详情；正常业务运行、关闭 Tab 和
-弹窗回调不受影响，后端源码读取及 MCP 操作继续单独鉴权。升级 Microi.Client
-前端后生效，无需修改应用包、页面或菜单资源。
+菜单微服务在 Tab 名称和关闭按钮之间展示主题色来源图标，右键【微服务详情】使用同一图标。
+来源标识和详情只向有效 `Level >= 9999` 且非受限访问密钥会话的当前登录用户展示。
+标准弹层的标识在标题区，子应用不得自画或通过元数据指定用户等级。
 
-菜单宿主的来源胶囊支持从图标/文字区拖动，关闭按钮不得启动拖动。超过 4px 阈值后
-按拖动处理并抑制松开点击，限制在内容区与可见视口交集，resize/密度变化重约束，
-取消和卸载释放指针捕获；位置仅留当前实例，不写用户偏好。管理员顶部 Tab 右键
-【微服务详情】复用同一详情组件，即使胶囊已关闭仍可打开；完整坐标必须来自右击的
-Tab，不能借当前路由、激活当前页或重挂业务页来读取。异步结果按目标世代与登录身份
-核验，普通菜单、普通用户和受限访问密钥不展示该入口，源码/MCP 后端鉴权不变。
+详情按右击的 Tab 解析应用和页面坐标，同时核验异步结果的目标世代和登录身份。等级降低时
+隐藏入口并关闭详情。源码读取和 MCP 继续独立鉴权。此行为随 Microi.Client 前端更新生效。
 
 菜单 `OpenType=MicroService` 时一次绑定 `MicroServiceId`、
 `MicroServicePageId`、`MicroServiceRoutePath`、`MicroServiceKey`。
+上述四项是业务绑定核对项，不代表所有历史租户都存在四个同名物理列。更新已有菜单前先查当前
+Schema：若仅有前三列，使用正式更新工具保存三项真实关联，并从关联的 `sys_microiservice.MsKey`
+独立核对稳定 Key；不要向普通增量更新传入不存在的 `MicroServiceKey` 列。Manifest/创建工具中的
+`microServiceKey` 仍是可移植语义引用，不能删除。工具提示“接口返回成功但远端回读不一致”时，
+先核对已生效字段、原菜单身份及真实服务/页面关系，再处理未完成部分，不盲目重放全部绑定。
 完整系统 Manifest 不得固化不同租户会变化的两个 Id；模块声明 `openType=MicroService`、`microServiceKey` 和 `microServiceRoutePath` 即可，由 `microi_generate_system` 在任何写入前回读 `sys_microiservice/sys_microiservice_page`，解析并校验当前租户的 `MicroServiceId/MicroServicePageId`。微服务或页面不存在时必须在首个写操作前失败，不能留下半套系统。
 复杂弹窗用 `V8.OpenAppDialog`，业务参数放 `Data`，回调放顶层。
 

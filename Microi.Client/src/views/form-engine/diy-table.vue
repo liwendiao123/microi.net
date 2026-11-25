@@ -6,11 +6,8 @@
             padding: _IsTableChild ? '0px' : '0px',
             paddingTop : (_IsTableChild || diyStore.IsPhoneView) ? '0px' : '0px' }"
     >
-        <EnterpriseDirectoryPanel
-            v-if="enterpriseDirectoryRequest && EnterpriseDirectoryKind"
-            :table-name="CurrentDiyTableModel?.Name || ''"
-            :key="CurrentDiyTableModel?.Name"
-            :open-request="enterpriseDirectoryRequest"
+        <JavaBackendWorkload
+            v-if="!_IsTableChild && CurrentDiyTableModel?.Name?.toLowerCase() === 'sys_microiservice'"
         />
         <MicroiMqttExecutionLogs
             v-if="!_IsTableChild && CurrentDiyTableModel?.Name === 'mci_mqtt_log'"
@@ -408,9 +405,23 @@
                         </el-button>
                     </div> -->
 
-                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && _HasSearchFields && IsPermission('NoSearch')">
+                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && (_HasSearchFields || ListQueryOption) && IsPermission('NoSearch')">
                         <!-- 更多搜索 弹出层  【内部】搜索-->
-                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in" v-if="_HasSearchFieldsIn">
+                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in" v-if="_HasSearchFieldsIn || ListQueryOption">
+                            <div v-if="ListQueryOption" style="display: flex; align-items: center; gap: 10px; margin: 6px 0;">
+                                <el-tag type="info"><el-icon><Search /></el-icon> {{ ListQueryOption.Label }}</el-tag>
+                                <el-select
+                                    v-model="ListQueryOptionValue"
+                                    :aria-label="ListQueryOption.Label"
+                                    :placeholder="ListQueryOption.Placeholder"
+                                    style="width: 210px"
+                                    clearable
+                                    @change="GetDiyTableRow({ _PageIndex: 1 })"
+                                >
+                                    <el-option v-for="option in ListQueryOption.Options" :key="option.Value"
+                                        :label="option.Label" :value="option.Value" />
+                                </el-select>
+                            </div>
                             <DiySearch
                                 v-if="SearchFieldIds.length > 0 && DiyFieldList.length > 0"
                                 :ref="'refDiySearch2'"
@@ -425,7 +436,7 @@
                                 @CallbackSetDiyTableMaxHeight="SetDiyTableMaxHeight"
                             ></DiySearch>
                             <template #reference
-                                ><el-button :icon="ArrowDown">
+                                ><el-button :icon="ArrowDown" :type="ActiveListQueryOption ? 'primary' : 'default'">
                                     {{ $t("Msg.MoreSearch") }}
                                 </el-button></template
                             >
@@ -2130,6 +2141,7 @@
 </template>
 
 <script>
+import { normalizePageSizes, resolvePageSizeConfig } from "@/utils/page-size-config.js";
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import treeDragSortMixin from "./mixins/tree-drag-sort.mixin.js";
 import { computed } from "vue";
@@ -2172,13 +2184,13 @@ import DiyIndexManager from "@/views/form-engine/diy-components/DiyIndexManager.
 import DiyTableSpecialCell from "@/views/form-engine/diy-components/DiyTableSpecialCell.vue";
 import GroupedTableColumns from "@/views/form-engine/diy-components/GroupedTableColumns.vue";
 import { isModuleBannerHidden } from "@/views/form-engine/utils/module-banner-visibility.js";
+import { readListQueryOption } from "./utils/table-presentation-query.js";
 import DiySearch from "@/views/form-engine/diy-search.vue";
 import DiyModleSearch from "@/views/form-engine/diy-mobile-search.vue";
 import MciRenderSourceBadge from "@/components/MciRenderSourceBadge/index.vue";
 import { getFieldConfig, isSpecialTableField } from "@/views/form-engine/utils/table-special-field";
 import { scheduleTableInit, scheduleTableFilterReload } from "@/views/form-engine/utils/diy-table-init.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
-import { directoryKind } from "@/utils/enterprise-directory.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
 import {
     buildPageTabQuery,
@@ -2206,7 +2218,6 @@ export default {
         diyTableWorkflowRecordMixin
     ],
     components: {
-        EnterpriseDirectoryPanel: defineAsyncComponent(() => import("@/views/system/components/enterprise-directory-panel.vue")),
         DiyCardSelect,
         PanThumb,
         DiyImportDialog,
@@ -2217,6 +2228,7 @@ export default {
         DiySearch,
         DiyModleSearch,
         MciRenderSourceBadge,
+        JavaBackendWorkload: defineAsyncComponent(() => import("@/views/form-engine/diy-components/JavaBackendWorkload.vue")),
         MicroiMqttExecutionLogs: defineAsyncComponent(() => import("@/views/mqtt-engine/ExecutionLogs.vue")),
         ModuleFormWorkbench: defineAsyncComponent(() => import("@/views/form-engine/diy-components/module-form-workbench.vue")),
         // Vue 3: 使用 defineAsyncComponent 包装动态 import
@@ -2350,9 +2362,14 @@ export default {
         window.addEventListener("microi:lang-change", self._handleLangChange);
     },
     computed: {
-        EnterpriseDirectoryKind() {
-            if (!this.IsTopLevelModuleContext || this.IsTrashMode) return '';
-            return directoryKind(this.CurrentDiyTableModel?.Name);
+        ListQueryOption() {
+            if (this.IsTrashMode || this._IsTableChild || this.diyStore.IsPhoneView ||
+                this.CurrentDiyTableModel?.IsTree || this.CurrentDiyTableModel?.ReportId) return null;
+            return readListQueryOption(this.SysMenuModel?.ViewSchema);
+        },
+        ActiveListQueryOption() {
+            return this.ListQueryOption?.Options.some((item) => item.Value === this.ListQueryOptionValue)
+                ? this.ListQueryOption : null;
         },
         TablePageSizes() {
             return this.GetConfiguredPageSizes();
@@ -2392,15 +2409,6 @@ export default {
         }
     },
     methods: {
-        OpenEnterpriseDirectory(selectedRows) {
-            if (!this.EnterpriseDirectoryKind || (selectedRows != null && this.EnterpriseDirectoryKind !== 'User')) return;
-            const rows = Array.isArray(selectedRows) ? this.GetUniqueSelectedRows(selectedRows) : [];
-            if (selectedRows != null && !rows.length) {
-                this.DiyCommon.Tips('请先勾选需要添加的账号。', false);
-                return;
-            }
-            this.enterpriseDirectoryRequest = { rows };
-        },
         ScheduleInit(...args) {
             return scheduleTableInit(this, args);
         },
@@ -2471,30 +2479,12 @@ export default {
             return menuDefault > 0 ? menuDefault : 0;
         },
         GetConfiguredPageSizes(options = {}) {
-            var self = this;
-            var pageSizes = [];
-            if (self.SysConfig && self.SysConfig.PageSizes) {
-                try {
-                    var configPageSizes = typeof self.SysConfig.PageSizes === "string" ? JSON.parse(self.SysConfig.PageSizes) : self.SysConfig.PageSizes;
-                    if (Array.isArray(configPageSizes)) {
-                        pageSizes = configPageSizes.slice();
-                    }
-                } catch (error) {
-                    pageSizes = [];
-                }
-            }
-            if ((!pageSizes || pageSizes.length == 0) && self.DiyCommon && Array.isArray(self.DiyCommon.PageSizes)) {
-                pageSizes = self.DiyCommon.PageSizes.slice();
-            }
-            if (Array.isArray(self.PageSizeList) && self.PageSizeList.length > 0) {
-                pageSizes = pageSizes.concat(self.PageSizeList);
-            }
-            pageSizes = pageSizes.map(Number).filter((size) => size > 0);
-            var menuDefault = self.GetMenuDefaultPageSize(options);
-            if (menuDefault > 0 && !pageSizes.includes(menuDefault)) {
-                pageSizes.push(menuDefault);
-            }
-            return Array.from(new Set(pageSizes)).sort((a, b) => a - b);
+            const { pageSizes } = resolvePageSizeConfig(this.SysConfig);
+            return normalizePageSizes([
+                ...pageSizes,
+                ...(Array.isArray(this.PageSizeList) ? this.PageSizeList : []),
+                this.GetMenuDefaultPageSize(options)
+            ]);
         },
         IsOpenAnyTableDrawer() {
             var param = this.OpenAnyTableParam || {};
@@ -2572,7 +2562,11 @@ export default {
             if (menuDefault > 0) {
                 return menuDefault;
             }
-            return pageSizes.length > 0 ? pageSizes[0] : 15;
+            // 内嵌表格已有显式选项时继续使用其合并后的首项。
+            if (Array.isArray(self.PageSizeList) && self.PageSizeList.length > 0) {
+                return pageSizes[0];
+            }
+            return resolvePageSizeConfig(self.SysConfig).defaultPageSize;
         },
         NormalizeTablePageSize(size, options = {}) {
             var self = this;
@@ -2997,7 +2991,6 @@ export default {
             V8.OpenAnyTable = self.OpenAnyTable;
             V8.OpenDialog = self.OpenDialog;
             V8.OpenAppDialog = self.OpenAppDialog;
-            V8.OpenEnterpriseDirectory = self.OpenEnterpriseDirectory;
             V8.OpenWorkflowRecord = self.OpenWorkflowRecord;
             V8.BatchApproveWorkflowRecords = self.BatchApproveWorkflowRecords;
             // 页面按钮只负责声明模板映射与接口引擎 Key。文件读取、后台任务提交、

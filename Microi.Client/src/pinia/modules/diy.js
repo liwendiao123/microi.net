@@ -4,6 +4,7 @@ import { DiyCommon } from "@/utils/diy.common.js";
 import LocalStorageManager from "@/utils/localStorage-manager.js";
 import { rememberLoginAppearance } from '@/utils/login-appearance.js';
 import { getLanguage, normalizeLocale, LANG_STORAGE_KEY } from "@/lang/index";
+import { resolvePageSizeConfig } from "@/utils/page-size-config.js";
 import {
     mergeCurrentUserWithCachedSnapshot,
     normalizeCurrentUserRoleLimits
@@ -181,33 +182,10 @@ export const useDiyStore = defineStore("diy", {
                 window.MicroiSetStartupLogo(val);
             }
 
-            // 从SysConfig同步PageSizes和DefaultPageSize
-            let hasValidPageSizes = false;
-            if (val?.PageSizes) {
-                try {
-                    const configPageSizes = typeof val.PageSizes === 'string' ? JSON.parse(val.PageSizes) : val.PageSizes;
-                    if (Array.isArray(configPageSizes) && configPageSizes.length > 0) {
-                        const pageSizes = configPageSizes.map(Number).filter(n => n > 0).sort((a, b) => a - b);
-                        if (pageSizes.length > 0) {
-                            DiyCommon.PageSizes = pageSizes;
-                            DiyCommon.DefaultPageSize = pageSizes[0];
-                            hasValidPageSizes = true;
-                        }
-                    }
-                } catch (e) {}
-            }
-            if (val?.DefaultPageSize) {
-                const defaultSize = Number(val.DefaultPageSize);
-                if (defaultSize > 0) {
-                    if (!hasValidPageSizes || DiyCommon.PageSizes.includes(defaultSize)) {
-                        DiyCommon.DefaultPageSize = defaultSize;
-                    }
-                    if (!hasValidPageSizes && !DiyCommon.PageSizes.includes(defaultSize)) {
-                        DiyCommon.PageSizes.push(defaultSize);
-                        DiyCommon.PageSizes.sort((a, b) => a - b);
-                    }
-                }
-            }
+            // 配置清空或切换系统时也要重置全局值，避免继承上一个系统的分页。
+            const pagination = resolvePageSizeConfig(val);
+            DiyCommon.PageSizes = pagination.pageSizes;
+            DiyCommon.DefaultPageSize = pagination.defaultPageSize;
 
             // APK (5+App) 环境：同时写入 plus.storage（原生 App 级全局存储，不受域名隔离）
             // 这样 hbuilder-app 壳页面下次启动时能通过 plus.storage 读到标题和公司名

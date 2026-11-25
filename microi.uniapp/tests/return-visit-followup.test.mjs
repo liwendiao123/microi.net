@@ -2,21 +2,30 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { createHash } from 'node:crypto'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/shouhoudd_finish.js', import.meta.url), 'utf8')
-function execute({ params = {}, taskPatch = {}, userPatch = {}, existing, failFollowup = false } = {}) {
+const planSource = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/shouhoudd_next_return_visit.js', import.meta.url), 'utf8')
+function execute({ params = {}, taskPatch = {}, userPatch = {}, existing, failFollowup = false, nextTask = null } = {}) {
   const task = { Id: 'task-1', Leixing: '回访', LeixingZ: 7, ZhuangtaiZ: 2, KehuID: 'customer', TenantId: 'tenant', ShouhouRYID: 'owner', ShouhouFWBH: 'SH1', ...taskPatch }
   const writes = []
   const V8 = {
     Param: { Id: task.Id, Jieguo: '回访设备运行情况正常', GenjinFS: '电话', GenjinFSZ: 'forged', GenjinSJ: '2026-11-05 17:30:00', ...params },
     CurrentUser: { Id: 'owner', TenantId: 'tenant', Level: 1, ...userPatch },
-    DbTrans: { FromSql: () => ({ AddInParameter() { return this }, First: () => ({ Id: task.Id }) }) },
+    DbTrans: { FromSql: sql => ({ AddInParameter() { return this }, First: () => sql.includes('FOR UPDATE') ? { Id: task.Id } : nextTask }) },
     Db: { FromSql: () => ({ AddInParameter() { return this }, First: () => null }) },
     Action: { GetDateTimeNow: () => '2026-11-05 18:00:00' },
+    EncryptHelper: { SHA256: value => createHash('sha256').update(value).digest('hex') },
+    ApiEngine: { Run(key, params, transaction) {
+      assert.equal(key, 'shouhoudd_next_return_visit')
+      assert.equal(transaction, V8.DbTrans)
+      return vm.runInNewContext(`(function(){${planSource}\n})()`, { V8: { ...V8, Param: params } })
+    } },
     FormEngine: {
       GetFormData(...args) {
         const table = typeof args[0] === 'object' ? args[0].FormEngineKey : args[0]
         if (table === 'Diy_ShouhouDD') return { Code: 1, Data: task }
+        if (table === 'Diy_Dingdan') return { Code: 1, Data: { Id: task.DingdanID, KehuID: task.KehuID, TenantId: task.TenantId } }
         if (table === 'Diy_ShouhouTypePolicy') return { Code: 1, Data: { Enabled: 1, NeedMerchantAcceptance: 0, NeedCustomerAcceptance: 0, NeedEvaluation: 0, AllowTaskOverride: 0 } }
         if (table === 'Sys_BaseData') return V8.Param.GenjinFS === '电话' ? { Code: 1, Data: { Key: '1', Value: '电话' } } : { Code: 2 }
         if (table === 'Diy_Kehu') return { Code: 1, Data: { Id: 'customer', KehuMC: '客户', TenantId: 'tenant', ZuijinGJSJ: '2026-11-04 09:00:00' } }
@@ -46,6 +55,21 @@ test('回访生成真实客户/负责人/来源并重算方式Key，所有写入
   assert.equal(row.ShenpiZT, '待审批'); assert.equal(row.ShifouYHFSC, 1)
   assert.ok(writes.every(x => x.transaction === V8.DbTrans))
   assert.equal(writes.at(-1).table, 'Diy_ShouhouDD')
+})
+test('周期回访以服务端下一期计划覆盖伪造时间，支持旧客户端与逾期补录，并同步三个业务表', () => {
+  const r = execute({ taskPatch: { ShifouZQXSH: 1, DingdanID: 'order', YujiSHSJ: '2025-10-01 16:00' },
+    nextTask: { Id: 'next', ShouhouFWBH: 'SH2', YujiSHSJ: '2026-10-01 16:00:45' }, params: { XiaciGJRQ: '2099-01-01 12:00:00' } })
+  assert.equal(r.result.Code, 1)
+  for (const table of ['Diy_GenjinJL', 'Diy_Kehu', 'Diy_ShouhouDD']) assert.equal(r.writes.find(x => x.table === table).row.XiaciGJRQ, '2026-10-01 16:00:45')
+})
+test('最后一期清空任务及来源记录的旧下次时间，计划变更则拒绝任何写入', () => {
+  const taskPatch = { ShifouZQXSH: 1, DingdanID: 'order', YujiSHSJ: '2026-10-01 16:00' }
+  const last = execute({ taskPatch, params: { XiaciGJRQ: '2099-01-01 12:00' } })
+  assert.equal(last.result.Code, 1)
+  assert.equal(last.writes.find(x => x.table === 'Diy_GenjinJL').row.XiaciGJRQ, '')
+  assert.equal(last.writes.at(-1).row.XiaciGJRQ, '')
+  const stale = execute({ taskPatch, params: { FollowupPlanToken: 'stale' } })
+  assert.equal(stale.result.Code, 0); assert.match(stale.result.Msg, /计划已变更/); assert.equal(stale.writes.length, 0)
 })
 for (const [name, params] of [['伪造方式', { GenjinFS: '未知' }], ['超长汇总', { Jieguo: '字'.repeat(1501) }], ['非法日期', { GenjinSJ: '2026-02-30 12:00:00' }], ['倒序时间', { XiaciGJRQ: '2026-11-04 12:00:00' }]]) {
   test(`${name}阻止完成且无写入`, () => { const r = execute({ params }); assert.equal(r.result.Code, 0); assert.equal(r.writes.length, 0) })

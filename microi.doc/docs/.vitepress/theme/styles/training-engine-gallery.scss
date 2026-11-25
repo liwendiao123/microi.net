@@ -12,3 +12,10 @@
 .mci-training-deck.is-artifact-capture .mci-engine-gallery button { height:300px;aspect-ratio:auto; }
 .mci-training-deck.is-artifact-capture .mci-engine-gallery:has(figure:nth-child(2)) button { height:220px; }
 @media(max-width:767px) { .mci-engine-gallery{gap:16px}.mci-engine-gallery button{min-height:150px}.mci-engine-gallery figcaption{font-size:12px} }
+
+.mci-engine-gallery--grid {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  .mci-engine-gallery-tags { grid-column:1 / -1; }
+  button { min-height:0; }
+}

@@ -21,6 +21,7 @@ export declare const localMediaProfileSchema: z.ZodObject<{
     AudioDurationLimitMs: z.ZodOptional<z.ZodNumber>;
     DrivingVideoReferenceCount: z.ZodOptional<z.ZodNumber>;
     ReferenceAudioFromVideoCount: z.ZodOptional<z.ZodNumber>;
+    SubjectMaskPoints: z.ZodOptional<z.ZodBoolean>;
     MinimumFreeVramMiB: z.ZodNumber;
     OutputNode: z.ZodString;
     OutputKey: z.ZodEnum<{
@@ -47,6 +48,8 @@ export declare const localMediaProfileSchema: z.ZodObject<{
             AudioReference: "AudioReference";
             DrivingVideoReference: "DrivingVideoReference";
             ReferenceAudioFromVideo: "ReferenceAudioFromVideo";
+            SubjectPositivePoints: "SubjectPositivePoints";
+            SubjectNegativePoints: "SubjectNegativePoints";
         }>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
@@ -73,6 +76,7 @@ export declare const localMediaProfilePatchSchema: z.ZodUnion<readonly [z.ZodObj
     AudioDurationLimitMs: z.ZodOptional<z.ZodNumber>;
     DrivingVideoReferenceCount: z.ZodOptional<z.ZodNumber>;
     ReferenceAudioFromVideoCount: z.ZodOptional<z.ZodNumber>;
+    SubjectMaskPoints: z.ZodOptional<z.ZodBoolean>;
     MinimumFreeVramMiB: z.ZodNumber;
     OutputNode: z.ZodString;
     OutputKey: z.ZodEnum<{
@@ -99,6 +103,8 @@ export declare const localMediaProfilePatchSchema: z.ZodUnion<readonly [z.ZodObj
             AudioReference: "AudioReference";
             DrivingVideoReference: "DrivingVideoReference";
             ReferenceAudioFromVideo: "ReferenceAudioFromVideo";
+            SubjectPositivePoints: "SubjectPositivePoints";
+            SubjectNegativePoints: "SubjectNegativePoints";
         }>;
     }, z.core.$strict>>;
 }, z.core.$strict>]>;

@@ -1294,13 +1294,3 @@ html.dark .mci-edition-page {
     padding: 19px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .mci-edition-page .mci-edition-version-card,
-  .mci-edition-page .mci-edition-version-card::after,
-  .mci-edition-page .mci-edition-faq-list details,
-  .mci-edition-page .mci-edition-faq-list summary::after,
-  .mci-edition-page .vp-doc .mci-edition-button {
-    transition-duration: .01ms !important;
-  }
-}

@@ -600,8 +600,33 @@ Object.assign(appearanceEn, {
     wallpaperLoadFailed: 'Could not load wallpaper. The current background is unchanged.'
 });
 
+const presentationZhCn = {
+    pageField: "本页{label}", fieldTotal: "{label}合计", filteredResults: "筛选结果",
+    pageRecords: "本页展示", recordUnit: "条", defaultDescription: "{label}的业务数据、进度与关键指标",
+    recordDetails: "记录详情", relatedDetails: "关联明细", relatedCount: "{label}数量", dateRangeSeparator: "至"
+};
+const presentationZhTw = {
+    pageField: "本頁{label}", fieldTotal: "{label}合計", filteredResults: "篩選結果",
+    pageRecords: "本頁顯示", recordUnit: "筆", defaultDescription: "{label}的業務資料、進度與關鍵指標",
+    recordDetails: "記錄詳情", relatedDetails: "關聯明細", relatedCount: "{label}數量", dateRangeSeparator: "至"
+};
+const presentationEn = {
+    pageField: "{label} on this page", fieldTotal: "Total {label}", filteredResults: "Filtered results",
+    pageRecords: "Records on this page", recordUnit: " records", defaultDescription: "Data, progress and key metrics for {label}",
+    recordDetails: "Record details", relatedDetails: "Related records", relatedCount: "Count of {label}", dateRangeSeparator: "to"
+};
+const presentationVi = {
+    pageField: "{label} trên trang này", fieldTotal: "Tổng {label}", filteredResults: "Kết quả lọc",
+    pageRecords: "Số bản ghi trên trang", recordUnit: " bản ghi", defaultDescription: "Dữ liệu, tiến độ và chỉ số chính của {label}",
+    recordDetails: "Chi tiết bản ghi", relatedDetails: "Bản ghi liên quan", relatedCount: "Số lượng {label}", dateRangeSeparator: "đến"
+};
+
 export const platformUiMessages = {
-    "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn } },
-    "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw } },
-    en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn } }
+    "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn, FormPresentation: presentationZhCn } },
+    "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw, FormPresentation: presentationZhTw } },
+    en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn } },
+    vi: { Msg: {
+        SerialNo: "STT",
+        FormPresentation: presentationVi
+    } }
 };

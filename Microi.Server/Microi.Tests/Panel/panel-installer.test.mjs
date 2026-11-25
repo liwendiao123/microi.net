@@ -10,6 +10,9 @@ const scripts=resolve(root,'数据库、案例、文档、资料');
 const bash=process.platform==='win32'?['D:/Program Files/Git/bin/bash.exe','C:/Program Files/Git/bin/bash.exe'].find(existsSync):'bash';
 assert(bash,'Bash is required to verify the real installer function');
 const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
+const onlineSource=readFileSync(resolve(scripts,'install-microi.sh'),'utf8').replaceAll('\r\n','\n');
+const onlineReadiness=onlineSource.match(/^microi_panel_check_readiness\(\) \{[\s\S]*?^\}/m)?.[0];
+assert(onlineReadiness,'Installer readiness probe was not found');
 for(const name of ['install-microi.sh','install-microi-offline.sh']){
  const source=readFileSync(resolve(scripts,name),'utf8').replaceAll('\r\n','\n');
  let fn=source.match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
@@ -17,15 +20,33 @@ for(const name of ['install-microi.sh','install-microi-offline.sh']){
   // 新离线入口委托经包校验的在线脚本，不再维护第二份函数；同一保护逻辑仍须执行。
   assert.match(source,/^bash "\$ROOT\/install-microi\.sh"$/m,'Offline installer must delegate to the validated shared entry');
   assert.match(source,/python3 -I "\$ROOT\/offline\/verify\.py" "\$ROOT"/);
-  fn=readFileSync(resolve(scripts,'install-microi.sh'),'utf8').replaceAll('\r\n','\n').match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
+  fn=onlineSource.match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
  }
  assert(fn,'Installer entry function was not found');
- for(const label of ['io.microi.panel.controller=true','io.microi.ops.controller=true'])test(`${name}: preserve existing or stopped ${label}`,()=>{
-  // 使用真实函数和拒绝所有写命令的 Docker 桩，证明先装面板时不会拉取、初始化或启动第二个实例。
-  const stub=`docker(){ [ "$1" = ps ] && [ "$2" = -aq ] || { echo UNEXPECTED_MUTATION:"$*" >&2; return 92; }; if [ "$4" = ${quote('label='+label)} ]; then printf '%s\\n' existing-stopped-controller; fi; }`;
-  const run=spawnSync(bash,['-c',stub+'\n'+fn+'\nmicroi_install_ops'],{encoding:'utf8',windowsHide:true});
-  assert.equal(run.status,0,run.stderr);assert.match(run.stdout,/不创建第二个控制器/);assert.doesNotMatch(run.stderr,/UNEXPECTED_MUTATION/);
- });
+ const readiness=source.match(/^microi_panel_check_readiness\(\) \{[\s\S]*?^\}/m)?.[0] || onlineReadiness;
+ for(const label of ['io.microi.panel.controller=true','io.microi.ops.controller=true']){
+  for(const ready of [true,false])test(`${name}: preserve ${ready?'ready':'stopped'} ${label}`,()=>{
+   const controllerId='0123456789ab';
+   const stub=`docker() {
+    if [ "$1" = ps ] && [ "$2" = -aq ]; then
+      if [ "$4" = ${quote('label='+label)} ]; then printf '%s\\n' ${controllerId}; fi
+      return 0
+    fi
+    if [ "$*" = "exec ${controllerId} dotnet Microi.Panel.dll --ready-check" ]; then
+      printf '%s\\n' "READINESS_PROBED" >> "$PROBE_LOG"
+      return ${ready?0:1}
+    fi
+    printf '%s\\n' "UNEXPECTED_MUTATION" >> "$PROBE_LOG"
+    return 92
+   }`;
+   const invocation=`PROBE_LOG=$(mktemp)\ntrap 'rm -f -- "$PROBE_LOG"' EXIT\n${stub}\n${readiness}\n${fn}\nmicroi_install_ops\nresult=$?\ncat "$PROBE_LOG"\nexit "$result"`;
+   const run=spawnSync(bash,['-c',invocation],{encoding:'utf8',windowsHide:true});
+   assert.equal(run.status,ready?0:1,run.stderr);
+   assert.match(run.stdout,/不创建第二个控制器/);
+   assert.match(run.stdout,/READINESS_PROBED/);
+   assert.doesNotMatch(run.stdout+run.stderr,/UNEXPECTED_MUTATION/);
+  });
+ }
  test(`${name}: unavailable Docker inventory fails before initialization`,()=>{
   const run=spawnSync(bash,['-c','docker(){ return 57; }\n'+fn+'\nmicroi_install_ops'],{encoding:'utf8',windowsHide:true});
   assert.notEqual(run.status,0);assert.doesNotMatch(run.stdout,/已就绪|配置完成/);

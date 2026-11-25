@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { acquireReleaseLock, releaseReleaseLock, assertReleaseAvailable, inspectLocks } from '../../tools/release-lock.mjs';
+import { verifyReleaseCoordination, verifyReleaseUpstreams } from '../../tools/release-coordination.mjs';
 
 const tool = fileURLToPath(new URL('../../tools/release-lock.mjs', import.meta.url));
 const manager = fileURLToPath(new URL('../../tools/Microi.LocalProcessManager.ps1', import.meta.url));
@@ -20,6 +22,139 @@ function owner(root, name, text) {
     fs.mkdirSync(lock, {recursive:true}); fs.writeFileSync(path.join(lock, 'owner.env'), text); return lock;
 }
 function withFixture(fn) { const root=fixture(); try { fn(root); } finally { fs.rmSync(root,{recursive:true,force:true}); } }
+
+test('the real release command wrapper rejects uploads when the shared batch gate fails', () => {
+    const source = fs.readFileSync(new URL('../../../Microi一键编译发布.sh', import.meta.url), 'utf8');
+    const wrapper = source.match(/^run_release_command\(\) \{\r?\n[\s\S]*?^}/m)?.[0];
+    assert.ok(wrapper);
+    const result = spawnSync(bash, ['-c', [
+        'MICROI_RELEASE_DEADLINE=""',
+        'verify_release_coordination(){ printf "guard=%s\\n" "$*"; return 1; }',
+        'docker(){ printf "docker=%s\\n" "$*"; }',
+        'node(){ printf "node=%s\\n" "$*"; }',
+        wrapper,
+        'run_release_command docker inspect sample',
+        'run_release_command docker push sample || echo refused-docker',
+        'run_release_command node Microi.Server/tools/secure-nuget-push.mjs push sample || echo refused-nuget',
+        'run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --publish || echo refused-resources',
+    ].join('\n')], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+        'docker=inspect sample', 'guard=--upstreams', 'refused-docker', 'guard=', 'refused-nuget',
+        'guard=--upstreams', 'refused-resources',
+    ]);
+});
+
+test('worktrees share channel locks and refuse unpublished task changes before release', () => withFixture(root => {
+    const primary = path.join(root, 'source');
+    const candidate = path.join(root, 'candidate');
+    fs.mkdirSync(primary);
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+    git(primary, 'init', '-q');
+    git(primary, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test', 'commit', '-q', '--allow-empty', '-m', 'base');
+    git(primary, 'worktree', 'add', '-q', '--detach', candidate, 'HEAD');
+    const lock = acquireReleaseLock(primary, 'website', process.pid, token);
+    assert.throws(() => acquireReleaseLock(candidate, 'website', process.pid, token + 'candidate'), /被占用/);
+    releaseReleaseLock(primary, 'website', process.pid, lock.token);
+    const shared = path.join(primary, '.tmp/microi-release-coordination');
+    const proofs = path.join(shared, 'proofs');
+    fs.mkdirSync(proofs, { recursive: true });
+    const filename = 'homepage.json';
+    const bytes = JSON.stringify({ state: 'validated-local', channels: ['docs'] });
+    fs.writeFileSync(path.join(shared, filename), bytes);
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
+    assert.deepEqual(verifyReleaseCoordination(candidate, ['api']), []);
+    git(primary, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test', 'commit', '-q', '--allow-empty', '-m', 'integrate homepage');
+    const commit = git(primary, 'rev-parse', 'HEAD');
+    const recordSha256 = createHash('sha256').update(bytes).digest('hex');
+    fs.writeFileSync(path.join(proofs, 'included.json'), JSON.stringify({ [filename]: { recordSha256, commits: { '.': commit } } }));
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /发布候选未合入/);
+    git(candidate, 'merge', '--ff-only', commit);
+    assert.deepEqual(verifyReleaseCoordination(candidate, ['docs']), [filename]);
+    const activeBytes = JSON.stringify({ state: 'testing', channels: ['docs'] });
+    fs.writeFileSync(path.join(shared, filename), activeBytes);
+    fs.writeFileSync(path.join(proofs, 'included.json'), JSON.stringify({
+        [filename]: { recordSha256: createHash('sha256').update(activeBytes).digest('hex'), commits: { '.': commit } },
+    }));
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚未完成验收/);
+    fs.writeFileSync(path.join(shared, filename), bytes);
+    fs.appendFileSync(path.join(shared, filename), '\n');
+    assert.throws(() => verifyReleaseCoordination(candidate, ['docs']), /尚无当前记录的合入证明/);
+}));
+
+test('one reviewed task started after freezing is deferred for this session only', () => withFixture(root => {
+    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+    git('init', '-q');
+    const gateDir = path.join(root, '.tmp', 'microi-release-gate');
+    const shared = path.join(root, '.tmp', 'microi-release-coordination');
+    fs.mkdirSync(gateDir, { recursive: true });
+    fs.mkdirSync(path.join(shared, 'proofs'), { recursive: true });
+    const file = path.join(shared, 'late-form-change.json');
+    const task = { state: 'source-verified-local', releaseAuthorized: false };
+    const digest = data => createHash('sha256').update(data).digest('hex');
+    const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
+    write(file, task);
+    const snapshot = path.join(gateDir, 'candidate.json');
+    const sessionFile = path.join(gateDir, 'session.json');
+    write(snapshot, { capturedAt: '2026-01-01T00:01:00Z' });
+    const session = {
+        schema: 'microi.release.session.v1', root: fs.realpathSync(root), gateDir,
+        version: '1.2.3', started: 1767225600, planHash: digest('plan'),
+        candidate: { file: snapshot, sha256: digest(fs.readFileSync(snapshot)) },
+    };
+    write(sessionFile, session);
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    const review = {
+        schema: 'microi.release.next-batch-review.v1', session: path.basename(sessionFile),
+        version: session.version, started: session.started, planHash: session.planHash,
+        originalCandidateSha256: session.candidate.sha256,
+        tasks: [{
+            record: path.basename(file), recordSha256: digest(fs.readFileSync(file)),
+            startedAt: '2026-01-01T00:02:00Z', evidence: 'Independently reviewed late task',
+        }],
+    };
+    const reviewFile = `${sessionFile}.next-batch.json`;
+    write(reviewFile, review);
+    assert.deepEqual(verifyReleaseCoordination(root, ['api'], sessionFile), []);
+    assert.throws(() => verifyReleaseCoordination(root, ['api']), /尚未完成验收/);
+    const another = path.join(shared, 'same-batch.json');
+    write(another, { state: 'development' });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /same-batch\.json/);
+    fs.unlinkSync(another);
+    write(file, { ...task, releaseAuthorized: true });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    write(file, task);
+    write(path.join(shared, 'proofs', 'included.json'), { [path.basename(file)]: {} });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /尚未完成验收/);
+    fs.unlinkSync(path.join(shared, 'proofs', 'included.json'));
+    write(reviewFile, { ...review, version: '1.2.4' });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /不属于当前发布会话/);
+    write(reviewFile, { ...review, tasks: [{ ...review.tasks[0], startedAt: '2026-01-01T00:00:59Z' }] });
+    assert.throws(() => verifyReleaseCoordination(root, ['api'], sessionFile), /冻结后启动证据/);
+}));
+
+test('release reads the configured live upstream even when the tracking ref has not been refreshed', async t => {
+    const root = fixture();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const remote = path.join(root, 'remote');
+    const primary = path.join(root, 'source');
+    const candidate = path.join(root, 'candidate');
+    fs.mkdirSync(remote);
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+    const commit = (cwd, message) => git(cwd, '-c', 'user.name=Release Test', '-c', 'user.email=release@example.test',
+        'commit', '-q', '--allow-empty', '-m', message);
+    git(remote, 'init', '-q', '-b', 'master');
+    commit(remote, 'published baseline');
+    git(root, 'clone', '-q', remote, primary);
+    git(primary, 'worktree', 'add', '-q', '--detach', candidate, 'HEAD');
+    await verifyReleaseUpstreams(candidate, ['docs']);
+    commit(remote, 'next official change');
+    assert.equal(git(primary, 'rev-parse', 'origin/master'), git(candidate, 'rev-parse', 'HEAD'));
+    await assert.rejects(verifyReleaseUpstreams(candidate, ['docs']), /发布候选未合入/);
+    git(primary, 'fetch', '-q', 'origin');
+    git(candidate, 'merge', '--ff-only', 'origin/master');
+    await verifyReleaseUpstreams(candidate, ['docs']);
+});
 
 test('API, PC, website and Agent own independent live locks concurrently; same scope remains exclusive', () => withFixture(root => {
     const scopes=['api','pc','website','agent'];

@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package microi.formengine.v1;
+
+option csharp_namespace = "Microi.Grpc.V1";
+option java_package = "net.microi.grpc.v1";
+option java_multiple_files = true;
+
+service FormEngine {
+  rpc GetFormData (FormRequest) returns (FormReply);
+  rpc GetTableData (FormRequest) returns (FormReply);
+  rpc GetTableDataCount (FormRequest) returns (FormReply);
+  rpc AddFormData (FormRequest) returns (FormReply);
+  rpc UptFormData (FormRequest) returns (FormReply);
+  rpc DelFormData (FormRequest) returns (FormReply);
+}
+
+service ApiEngine {
+  rpc Invoke (RouteRequest) returns (FormReply);
+  rpc Login (FormRequest) returns (FormReply);
+  rpc RefreshToken (FormRequest) returns (FormReply);
+  rpc Logout (FormRequest) returns (FormReply);
+}
+
+service Controller {
+  rpc Invoke (RouteRequest) returns (FormReply);
+}
+
+message RouteRequest {
+  string route = 1;
+  string json = 2;
+  string method = 3;
+  map<string, string> query = 4;
+}
+
+message FormRequest {
+  string json = 1;
+}
+
+message FormReply {
+  string json = 1;
+  int32 http_status = 2;
+}

@@ -364,16 +364,3 @@ body.mci-loading-service-active {
         display: none;
     }
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .mci-loading-skeleton__block,
-    .mci-inline-value-skeleton,
-    .mci-captcha-skeleton,
-    .mci-avatar-skeleton,
-    .mci-media-skeleton,
-    .el-loading-mask::before,
-    .el-skeleton.is-animated .el-skeleton__item {
-        animation: none !important;
-        background-position: 0 0 !important;
-    }
-}

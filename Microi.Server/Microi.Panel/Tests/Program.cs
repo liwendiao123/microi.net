@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microi.Panel;
+using Microi.Panel.Panel;
 
 if (args.Length == 2 && args[0] == "--certificate")
 {
@@ -63,4 +64,26 @@ Check(!Redaction.Clean("Authorization: Bearer private-token").Contains("private-
 var unrelated = System.Text.Json.Nodes.JsonNode.Parse("{\"Config\":{\"Cmd\":[\"--interval\",\"300\",\"other-app\"]}}");
 Check(UpdateCoordinator.ExplicitWatchtowerTargets(unrelated)?.SetEquals(new[] { "other-app" }) == true, "unrelated explicit Watchtower scope is recognized");
 Check(UpdateCoordinator.ExplicitWatchtowerTargets(System.Text.Json.Nodes.JsonNode.Parse("{\"Config\":{\"Cmd\":[\"--scope\",\"unknown\"]}}")) == null, "unknown Watchtower scope never assumed safe");
+
+var javaBytes = "java-workload-fixture"u8.ToArray();
+var javaHash = Convert.ToHexStringLower(SHA256.HashData(javaBytes));
+var javaRelease = new JavaWorkloadRelease("hongdi-dev", "java-demo", "1.0.0", new string('a', 64), javaHash, Guid.NewGuid(), 0);
+await JavaWorkloadRelease.VerifyArtifact(new MemoryStream(javaBytes), javaBytes.Length, javaHash, CancellationToken.None);
+try
+{
+    await JavaWorkloadRelease.VerifyArtifact(new MemoryStream(javaBytes), javaBytes.Length, new string('b', 64), CancellationToken.None);
+    Check(false, "java artifact digest");
+}
+catch (OpsException error) when (error.Status == 409) { Check(true, "Java artifact rejects drifted byte hash"); }
+var javaRuntime = "registry.example.com/verified/java@sha256:" + new string('d', 64);
+var javaContainer = javaRelease.CreateContainer(javaRuntime, new string('e', 64), $"/srv/microi/managed/{javaHash}.jar");
+var hostConfig = javaContainer["HostConfig"]!;
+Check(javaContainer["User"]!.GetValue<string>() == "65532:65532"
+    && hostConfig["ReadonlyRootfs"]!.GetValue<bool>() && !hostConfig["Privileged"]!.GetValue<bool>()
+    && hostConfig["PortBindings"] == null && hostConfig["Mounts"]!.AsArray().Count == 1,
+    "Java container has only a read-only artifact mount and private runtime");
+Check(javaRelease.ContainerName() != (javaRelease with { Tenant = "other-tenant" }).ContainerName(),
+    "Java container names bind tenant identity");
+try { (javaRelease with { AppKey = "../test" }).Validate(); Check(false, "java application path"); }
+catch (OpsException) { Check(true, "Java app key cannot address another workload"); }
 Console.WriteLine($"All {count} Ops regression checks passed. Evidence: {output}");

@@ -467,7 +467,11 @@ public sealed class OcrGatewayDiagnosticsTests
             ServiceProviderField.SetValue(null, new LogProvider(Logs));
             client = new HttpClient(new Handler(async (request, token) => {
                 ProviderCalls++;
-                Payload = JObject.Parse(await request.Content!.ReadAsStringAsync(token));
+                using var reader = new JsonTextReader(new StringReader(await request.Content!.ReadAsStringAsync(token)))
+                {
+                    FloatParseHandling = FloatParseHandling.Decimal
+                };
+                Payload = JObject.Load(reader);
                 return await response(request, token);
             }));
             Gateway = videoExtractor == null ? new MicroiOcr(new Factory(client))

@@ -1,16 +1,12 @@
 <template>
-    <div v-if="kind" data-mci-ui-root="enterprise-directory">
-        <el-dialog v-model="visible" title="企业统一管理" width="min(1180px, 94vw)" :fullscreen="phone"
-            :draggable="!phone" align-center append-to-body destroy-on-close class="mci-directory-dialog"
-            modal-class="mci-directory-overlay">
-            <template #header="{ titleId }">
+    <div v-if="kind" class="mci-enterprise-directory" data-mci-ui-root="enterprise-directory">
+        <template v-if="visible">
                 <div class="mci-directory-title">
                     <span class="mci-directory-mark"><el-icon><Connection /></el-icon></span>
-                    <div><h2 :id="titleId">企业统一管理</h2>
+                    <div><h2>企业统一管理</h2>
                         <p>{{ kindTitles[kind] }}<template v-if="bootstrap?.Actor?.IsMaster"> · {{ managedSystems.length }} 套已纳管系统</template></p>
                     </div>
                 </div>
-            </template>
             <section class="enterprise-directory-workspace" :aria-busy="initializing || sectionLoading">
                 <el-skeleton v-if="initializing" :rows="6" animated />
                 <el-result v-else-if="!bootstrap" icon="error" title="目录加载未完成" :sub-title="error || '请检查服务连接后重试。'">
@@ -171,7 +167,7 @@
                     </div>
                 </template>
             </section>
-        </el-dialog>
+        </template>
         <el-dialog v-model="reviewVisible" title="核对存量身份与组织" width="92%" :fullscreen="phone" align-center :draggable="!phone" append-to-body destroy-on-close>
             <el-alert type="warning" :closable="false" show-icon title="同名只作为候选提示。请核实每条对应关系，或明确导入、保留本地；受保护管理员保持本地。" />
             <el-table :data="resolutionRows" height="430" row-key="TargetId">
@@ -337,29 +333,32 @@
 </template>
 
 <script>
-import { computed, markRaw } from 'vue';
+import { markRaw } from 'vue';
 import { Connection, Refresh, VideoPlay, Plus, User, OfficeBuilding, Postcard, Switch, Files } from '@element-plus/icons-vue';
-import { ElMessageBox } from 'element-plus';
-import { useDiyStore } from '@/pinia';
-import { directoryKind, directoryHash, directoryIds, directoryResolutionRows,
+import {
+    ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDatePicker, ElDialog, ElForm, ElFormItem,
+    ElIcon, ElInput, ElMessage, ElMessageBox, ElOption, ElResult, ElSelect, ElSelectV2,
+    ElSkeleton, ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs, ElTag
+} from 'element-plus';
+import 'element-plus/dist/index.css';
+import { configureV8, subscribeContext } from './microi.js';
+import { directoryKind, directoryHash, directoryRequestId, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryModeLabels, directoryRoleTree, directoryMenuGrants,
-    directoryIsProtected, directoryAssignments, directoryConcurrent, directoryAddMembers } from '@/utils/enterprise-directory.js';
-import SysroleMenuPermissionRow from './sysrole-menu-permission-row.vue';
-import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../utils/sysrole-menu-permission.js';
+    directoryIsProtected, directoryAssignments, directoryConcurrent, directoryAddMembers,
+    setRoleMenuChecked, ensureRoleMenuPathReadable } from './enterprise-directory.js';
+import SysroleMenuPermissionRow from './components/DirectoryRolePermissionRow.vue';
 
 export default {
-    name: 'EnterpriseDirectoryPanel',
-    components: { Connection, Refresh, VideoPlay, Plus, User, SysroleMenuPermissionRow },
-    props: {
-        tableName: { type: String, default: '' },
-        openRequest: { type: Object, default: null }
-    },
-    setup() {
-        const store = useDiyStore();
-        return { phone: computed(() => store.IsPhoneView) };
+    name: 'EnterpriseDirectory',
+    components: {
+        Connection, Refresh, VideoPlay, Plus, User, SysroleMenuPermissionRow,
+        ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDatePicker, ElDialog, ElForm, ElFormItem,
+        ElIcon, ElInput, ElOption, ElResult, ElSelect, ElSelectV2,
+        ElSkeleton, ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs, ElTag
     },
     data() {
         return {
+            tableName: '', hostScope: '', phone: false, unsubscribeContext: null,
             visible: false, initializing: false, busy: false, sectionLoading: false, error: '', bootstrap: null,
             section: 'directory', target: '', selectedKind: 'User', page: 1, rows: [], plans: [], selection: [],
             directorySearch: '', appliedDirectorySearch: '', adoptionSearch: '', managedOnly: false,
@@ -417,17 +416,30 @@ export default {
         roleTableOptions() { return (this.roleCatalog.Tables || []).filter(table => table.CanRead !== false).map(table =>
             ({ value: table.Id, label: `${table.Description || table.Name} · ${table.Name}` })); }
     },
-    beforeUnmount() { this.generation++; this.openGeneration++; this.password = ''; },
+    mounted() {
+        this.unsubscribeContext = subscribeContext(context => {
+            const table = String(context.dialogData?.TableName || 'sys_user');
+            const scope = `${context.osClient}:${context.currentUser?.Id || ''}`;
+            this.phone = (context.hostViewport?.width || window.innerWidth) < 768;
+            if (this.tableName === table && this.hostScope === scope) return;
+            this.hostScope = scope;
+            this.tableName = table;
+            this.openGeneration++;
+            this.generation++;
+            this.initializing = false;
+            this.editVisible = false;
+            this.reviewVisible = false;
+            this.password = '';
+            if (context.osClient && directoryKind(table)) this.open(context.dialogData?.SelectedRows);
+        });
+    },
+    beforeUnmount() { this.unsubscribeContext?.(); this.generation++; this.openGeneration++; this.password = ''; },
     deactivated() {
         this.visible = false;
         this.editVisible = false;
         this.reviewVisible = false;
     },
     watch: {
-        openRequest: {
-            immediate: true,
-            handler(request) { if (request) this.open(request.rows); }
-        },
         visible(value) {
             if (!value) {
                 this.generation++;
@@ -439,6 +451,9 @@ export default {
         editVisible(value) { if (!value) { this.formRequestId = ''; this.password = ''; } }
     },
     methods: {
+        notify(message, success = true) {
+            ElMessage({ message, type: success ? 'success' : 'error' });
+        },
         async confirm(message, title) {
             try {
                 await ElMessageBox.confirm(message, title, { type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消' });
@@ -446,8 +461,8 @@ export default {
             } catch { return false; }
         },
         async call(Action, params = {}) {
-            const result = await this.DiyCommon.ApiEngine.Run('platform-enterprise-directory',
-                { Action, RequestId: crypto.randomUUID(), ...params });
+            const result = await configureV8().ApiEngine.Run('platform-enterprise-directory',
+                { Action, ...params, RequestId: params.RequestId || directoryRequestId() });
             if (result?.Code !== 1) throw new Error(result?.Msg || '企业目录操作未完成。');
             return result.Data;
         },
@@ -455,7 +470,7 @@ export default {
             this.busy = true;
             this.error = '';
             try { return await operation(); }
-            catch (error) { this.error = error.message || '操作未完成，请刷新核对。'; this.DiyCommon.Tips(this.error, false); }
+            catch (error) { this.error = error.message || '操作未完成，请刷新核对。'; this.notify(this.error, false); }
             finally { this.busy = false; }
         },
         async open(selectedRows = []) {
@@ -645,7 +660,7 @@ export default {
         },
         async review(plan) {
             if (plan.Status === 'Preparing') {
-                this.DiyCommon.Tips(`接入准备正在后台执行，请在任务中心查看进度。任务：${plan.PreparationTaskId || '正在登记'}；完成后刷新本页继续。`);
+                this.notify(`接入准备正在后台执行，请在任务中心查看进度。任务：${plan.PreparationTaskId || '正在登记'}；完成后刷新本页继续。`);
                 return;
             }
             if (plan.Status === 'Prepared') return this.guarded(() => this.activate(plan));
@@ -661,7 +676,7 @@ export default {
                 const prepared = await this.call('Prepare', { PlanId: this.currentPlan.Id, Resolutions: resolutions });
                 this.reviewVisible = false;
                 if (prepared.Queued) {
-                    this.DiyCommon.Tips('接入准备任务已创建，可在通知中心查看进度，完成后在本页继续启用。');
+                    this.notify('接入准备任务已创建，可在通知中心查看进度，完成后在本页继续启用。');
                     this.plans = await this.call('Plans');
                     return;
                 }
@@ -674,15 +689,15 @@ export default {
             const result = await this.call('Activate', { PlanId: plan.Id, LoginVerified: true });
             if (!result.Ready) {
                 this.error = result.Message;
-                this.DiyCommon.Tips(result.Message, false);
-            } else this.DiyCommon.Tips('系统已纳入统一管理，原 Id 与既有权限保留。');
+                this.notify(result.Message, false);
+            } else this.notify('系统已纳入统一管理，原 Id 与既有权限保留。');
             [this.bootstrap, this.plans] = await Promise.all([this.call('Bootstrap'), this.call('Plans')]);
         },
         async reconcile() {
             await this.guarded(async () => {
                 await this.call('QueueSync', { Target: this.target });
                 const result = await this.call('RunSync', { Target: this.target });
-                this.DiyCommon.Tips(`本次完成 ${result.Succeeded} 条，${result.Failed} 条待恢复。`, result.Failed === 0);
+                this.notify(`本次完成 ${result.Succeeded} 条，${result.Failed} 条待恢复。`, result.Failed === 0);
                 await this.loadSection();
             });
         },
@@ -691,11 +706,11 @@ export default {
             await this.guarded(async () => {
                 await this.call('RetireRole', { Target: this.target, Id: record.Id, ExpectedHash: await directoryHash(record) });
                 await this.loadSection();
-                this.DiyCommon.Tips('角色已退役，授权回收已进入同步队列。');
+                this.notify('角色已退役，授权回收已进入同步队列。');
             });
         },
         async resumeWorker() {
-            await this.guarded(async () => { await this.call('ResumeWorker'); this.DiyCommon.Tips('自动同步任务已确认。'); });
+            await this.guarded(async () => { await this.call('ResumeWorker'); this.notify('自动同步任务已确认。'); });
         },
         async edit(record) {
             this.editType = 'source';
@@ -720,7 +735,7 @@ export default {
             this.editVisible = true;
             if (this.selectedKind === 'User' || this.selectedKind === 'Department') {
                 const kinds = this.selectedKind === 'User' ? ['Department', 'Job'] : ['Department'];
-                this.loadRoots(kinds).catch(error => this.DiyCommon.Tips(error.message, false));
+                this.loadRoots(kinds).catch(error => this.notify(error.message, false));
             }
         },
         async createSource() {
@@ -757,7 +772,7 @@ export default {
             this.assignmentPeople = selected;
             const sourceIds = this.assignablePeople.filter(person => selected.some(item => item.Id === person.Id)).map(person => person.Id);
             if (selected.length && !sourceIds.length) {
-                this.DiyCommon.Tips('请选择启用中的普通企业人员。', false);
+                this.notify('请选择启用中的普通企业人员。', false);
                 return;
             }
             const targets = useCurrentTarget && this.managedSystems.some(system => system.OsClient === this.target) ? [this.target] : [];
@@ -813,11 +828,11 @@ export default {
                 call: this.call.bind(this),
                 requestIdFor: (target, person) => {
                     const key = `${target}:${person}`;
-                    if (!this.assignmentRequestIds.has(key)) this.assignmentRequestIds.set(key, crypto.randomUUID());
+                    if (!this.assignmentRequestIds.has(key)) this.assignmentRequestIds.set(key, directoryRequestId());
                     return this.assignmentRequestIds.get(key);
                 }
             });
-            this.DiyCommon.Tips(this.assignmentSummary, this.assignmentResults.every(result => ['added', 'existing'].includes(result.status)));
+            this.notify(this.assignmentSummary, this.assignmentResults.every(result => ['added', 'existing'].includes(result.status)));
             if (this.section === 'members') await this.loadSection();
         },
         async prepareIndependentCredential(member) {
@@ -841,10 +856,10 @@ export default {
             if (this.busy) return;
             await this.guarded(async () => {
                 if (this.editType === 'new-member') return this.saveAssignment();
-                this.formRequestId ||= crypto.randomUUID();
+                this.formRequestId ||= directoryRequestId();
                 if (this.editType === 'password') {
                     if (!this.password) throw new Error('请输入新密码。');
-                    const response = await this.DiyCommon.ApiEngine.Run('platform-sys-user-admin', {
+                    const response = await configureV8().ApiEngine.Run('platform-sys-user-admin', {
                         Action: 'UptSysUser', Id: this.editing.Id, Pwd: this.password
                     });
                     this.password = '';
@@ -894,14 +909,14 @@ export default {
                         this.password = '';
                         this.formRequestId = '';
                         this.editTitle = `设置统一密码 · ${saved.Row.Name || saved.Row.Account}`;
-                        this.DiyCommon.Tips('人员已创建，请设置统一密码，再添加需要访问的系统。');
+                        this.notify('人员已创建，请设置统一密码，再添加需要访问的系统。');
                         await this.loadSection();
                         return;
                     }
                 }
                 this.editVisible = false;
                 this.formRequestId = '';
-                this.DiyCommon.Tips('已保存，相关同步结果可在“同步与恢复”中查看。');
+                this.notify('已保存，相关同步结果可在“同步与恢复”中查看。');
                 await this.loadSection();
             });
         },
@@ -936,6 +951,8 @@ export default {
 </script>
 
 <style scoped>
+.mci-enterprise-directory { min-width: 0; padding: 14px; background: var(--mci-bg-card, var(--el-bg-color)); }
+.mci-enterprise-directory > .mci-directory-title { margin-bottom: 12px; }
 :global(.mci-directory-dialog.el-dialog), :global(.mci-directory-editor.el-dialog) {
     --el-dialog-padding-primary: 16px;
     max-height: 94dvh;

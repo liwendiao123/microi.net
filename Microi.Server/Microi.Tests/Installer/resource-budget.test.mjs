@@ -65,6 +65,39 @@ test('resource audit only reads names and whitelisted limits, never secrets or m
   assert.match(source, /\[ "\$\{1:-\}" = '--resource-audit' \]/);
 });
 
+test('resource audit exposes legacy and co-located containers and missing host swap', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const audit = source.match(/^audit_existing_resource_limits\(\) \{[\s\S]*?^\}/m)?.[0];
+  assert(audit);
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    input: [
+      `awk() { command awk "$1" <<'MEMINFO'
+MemTotal:       31922832 kB
+MemAvailable:     646232 kB
+SwapTotal:             0 kB
+MEMINFO
+}`,
+      `docker() {
+  case "$1:$2" in
+    ps:-a) printf '%s\\n' microi-install-api microi-api mysql8.0 reports-worker ;;
+    inspect:microi-install-api) echo '1073741824|1073741824|microi.slice|false|running' ;;
+    inspect:microi-api|inspect:mysql8.0) echo '0|0||false|running' ;;
+    inspect:reports-worker) echo '0|0||true|exited' ;;
+    *) return 99 ;;
+  esac
+}`,
+      audit,
+      'audit_existing_resource_limits'
+    ].join('\n')});
+  assert.equal(run.status, 0, run.stderr);
+  for (const name of ['microi-install-api', 'microi-api', 'mysql8.0', 'reports-worker']) {
+    assert(run.stdout.includes(`  ${name} MemoryBytes`), run.stdout);
+  }
+  assert.match(run.stdout, /reports-worker .*true\|exited/);
+  assert.match(run.stdout, /SwapTotal=\s*0 kB/);
+  assert.match(run.stdout, /MemAvailable=\s*646232 kB/);
+});
+
 test('real Compose templates expand every core and model leaf cap and contain no missing parent', () => {
   const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
   const templates = [...source.matchAll(/cat > "[^\n]*\/docker-compose\.yml" <<EOF\n([\s\S]*?)\nEOF/g)]

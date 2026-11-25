@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using Microi.net;
@@ -83,5 +84,45 @@ public sealed class BootstrapUpgradeBoundaryTests
             assembly.GetManifestResourceNames().Order().ToArray());
         foreach (var number in new[] { 8,14,16,17,18,20,23,24,25,26,28,29,30,31,34,35,36 })
             Assert.Null(assembly.GetType("Microi.net.Upgrade" + number));
+    }
+
+    [Fact]
+    public void EmbeddedBootstrapExpandsCompressedAssetsWithTheirOriginalHashes()
+    {
+        using var stream = typeof(UpgradeAppStore).Assembly
+            .GetManifestResourceStream("Microi.Upgrade.Resource.app.microi.bootstrap.json")!;
+        using var reader = new StreamReader(stream);
+        var package = JObject.Parse(reader.ReadToEnd());
+        Assert.True(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
+        var assets = (JArray)package["ApplicationBundles"]![0]!["BuildAssets"]!;
+        Assert.All(assets, asset =>
+        {
+            var bytes = Convert.FromBase64String(asset.Value<string>("FileByteBase64")!);
+            Assert.Equal(asset.Value<int>("Size"), bytes.Length);
+            Assert.Equal(asset.Value<string>("Sha256"), Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        });
+        Assert.False(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(4 * 1024 * 1024 + 1, true)]
+    public void BootstrapExpansionRejectsOversizedOutputAndIncorrectHashes(int declaredSize, bool exceedTotal)
+    {
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionMode.Compress, leaveOpen: true))
+            gzip.Write(bytes);
+        var asset = new JObject
+        {
+            ["Size"] = declaredSize,
+            ["Sha256"] = new string('0', 64),
+            ["GzipFileByteBase64"] = Convert.ToBase64String(buffer.ToArray())
+        };
+        var assets = new JArray(asset);
+        if (exceedTotal)
+            assets.Add(new JObject { ["Size"] = 1024 * 1024 });
+        var package = new JObject { ["ApplicationBundles"] = new JArray(new JObject { ["BuildAssets"] = assets }) };
+        Assert.Throws<InvalidDataException>(() => UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
     }
 }

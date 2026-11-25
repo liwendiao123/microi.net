@@ -9,6 +9,48 @@ namespace Dos.Common.Tests;
 public class SaaSRuntimeConfigurationTests
 {
     [Fact]
+    public void RegisteredMainTenantReader_PreservesBackgroundWorkerParallelism()
+    {
+        var model = new JObject { ["BackgroundTaskMaxParallel"] = 16 };
+        SaaSRuntimeConfigurationScope.Run(
+            model,
+            () =>
+            {
+                var flags = System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.NonPublic;
+                var reader = typeof(ConfigHelper).GetProperty(
+                    "RuntimeConfigurationReader", flags)!;
+                var previous = (Func<string, string>?)reader.GetValue(null);
+                var parallelism = typeof(BackgroundTaskService).GetField("_workerParallelism", flags)!;
+                var previousParallelism = parallelism.GetValue(null);
+                var previousDefaultTenant = OsClientDefault.OsClient;
+                try
+                {
+                    // 通用夹具只放置配置主租户，生产 SaaS 读取器还要求宿主主租户指向同一坐标。
+                    OsClientDefault.OsClient = OsClientExtend.GetConfigOsClient();
+                    // 使用 SaaS 初始化后真正注册的读取器，防止只测启动早期映射而遗漏覆盖。
+                    typeof(OsClient).GetMethod(
+                        "RegisterRuntimeConfigurationReader", flags)!.Invoke(null, null);
+                    Assert.Equal(16, ConfigHelper.GetRuntimeConfigurationInt(
+                        "BackgroundTasks:MaxParallelTasks", 4));
+                    // 执行生产循环实际调用的读取方法，覆盖升容、缩容和历史配置边界。
+                    foreach (var change in new[] { (16, 16), (4, 4), (12, 12), (3, 4), (32, 16), (0, 4) })
+                    {
+                        model["BackgroundTaskMaxParallel"] = change.Item1;
+                        Assert.Equal(change.Item2, BackgroundTaskService.RefreshWorkerParallelism());
+                        Assert.Equal(change.Item2, parallelism.GetValue(null));
+                    }
+                }
+                finally
+                {
+                    OsClientDefault.OsClient = previousDefaultTenant;
+                    parallelism.SetValue(null, previousParallelism);
+                    ConfigHelper.SetRuntimeConfigurationReader(previous!);
+                }
+            });
+    }
+
+    [Fact]
     public void MainTenantRuntimeSettings_AreReadFromSaaSEngineModel()
     {
         SaaSRuntimeConfigurationScope.Run(
@@ -674,12 +716,16 @@ public class SaaSRuntimeConfigurationTests
         Assert.Contains("mkdir: Permission denied", dockerDocument);
         Assert.DoesNotContain("APP_DIR=/microi/compose/microi-install-app", dockerDocument);
 
-        // 文档可调整层级和装饰；仍要求真实标题存在，并严格保留安装、修复、移除与资源保护的顺序。
-        var quickHeading = Regex.Match(dockerDocument, @"(?m)^#{2,3} (?:⭐ )?最重要的 3 条命令(?:\s|$)");
-        Assert.True(quickHeading.Success, "Docker 文档必须在标题中突出三条关键命令。");
+        // 四个入口按操作风险排列，旧锚点继续供既有链接使用。
+        var quickHeading = Regex.Match(dockerDocument, @"(?m)^#{2,3} (?:⭐ )?最重要的 4 条命令 \{#最重要的-3-条命令\}");
+        Assert.True(quickHeading.Success, "Docker 文档必须突出四条关键命令，并保留历史链接。");
         var quickCommands = quickHeading.Index;
         var installCommand = dockerDocument.IndexOf("bash install-microi.sh", quickCommands, StringComparison.Ordinal);
         var repairCommand = dockerDocument.IndexOf("bash install-microi.sh --repair-app", installCommand, StringComparison.Ordinal);
+        var panelHeading = dockerDocument.IndexOf(
+            "独立安装吾码面板（支持后端微服务）", quickCommands, StringComparison.Ordinal);
+        var panelCommand = dockerDocument.IndexOf(
+            "bash install-microi-panel.sh", quickCommands, StringComparison.Ordinal);
         var removeCommand = dockerDocument.IndexOf(
             "grep \"^microi-install-\" | xargs -r docker rm -f", repairCommand, StringComparison.Ordinal);
         var resourceProtection = dockerDocument.IndexOf(
@@ -687,7 +733,9 @@ public class SaaSRuntimeConfigurationTests
         Assert.True(quickCommands >= 0);
         Assert.True(installCommand > quickCommands);
         Assert.True(repairCommand > installCommand);
-        Assert.True(removeCommand > repairCommand);
+        Assert.True(panelHeading > repairCommand);
+        Assert.True(panelCommand > panelHeading);
+        Assert.True(removeCommand > panelCommand);
         Assert.True(resourceProtection > removeCommand);
     }
 

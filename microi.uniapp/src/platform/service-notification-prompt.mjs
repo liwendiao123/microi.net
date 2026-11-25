@@ -2,8 +2,8 @@ export const FOLLOW_PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
 export const FOLLOW_STATUS_INTERVAL_MS = 60 * 1000
 
 export function canPromptServiceAccountFollow(status) {
-  // 未绑定、查询失败和通知停用均不等于未关注；只消费服务端明确核验的结果。
-  return status?.BindingStatus === 'bound' && status.FollowStatus === 'not_followed'
+  // 首页关注事实来自微信核验，业务账号绑定状态由设置页单独管理。
+  return status?.FollowStatusVerified === true && status.FollowStatus === 'not_followed'
     && status.NotificationEnabled === true && /^gh_[a-zA-Z0-9]{6,40}$/.test(status.Username || '')
 }
 
@@ -15,12 +15,12 @@ export function createServiceNotificationPrompt({ getIdentity, status, readStora
   const current = (identity, version) => identity && identity === getIdentity() && version === revision
   const hide = () => { visible = null; onChange(null) }
   return {
-    async check() {
+    async check({ refresh = false } = {}) {
       const identity = getIdentity(), version = revision
       const preview = getPreview() === true
       if (!identity || isBlocked() || visible) return false
       if (pending?.identity === identity && pending.revision === version) return pending.promise
-      if (!preview && lastAttempt?.identity === identity && now() - lastAttempt.at < FOLLOW_STATUS_INTERVAL_MS) return false
+      if (!refresh && !preview && lastAttempt?.identity === identity && now() - lastAttempt.at < FOLLOW_STATUS_INTERVAL_MS) return false
       if (!preview) lastAttempt = { identity, at: now() }
       const request = { identity, revision: version }
       request.promise = (async () => {

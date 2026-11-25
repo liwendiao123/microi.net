@@ -16,6 +16,30 @@ const orders = [
   { Id: 'o3', KehuID: 'c2', DingdanZT: '进行中', HetongZT: '已断约', HetongKSSJ: '2026-01-01', HetongJSSJ: '2027-01-01' }
 ]
 
+test('客户详情合同金额把同一父记录授权交给普通HTTP，不能跨客户或用于批量汇总', () => {
+  const auth = { ParentRowId: 'c1', ParentValue: 'c1', ParentSysMenuId: 'customer-menu', ParentFieldId: 'order-field' }
+  const params = { CustomerIds: ['c1'], CustomerSysMenuId: 'customer-menu', _TableChildAuth: auth }
+  const { result, requests } = execute(params)
+  assert.equal(result.Code, 1, result.Msg)
+  assert.equal(requests[0]._TableChildAuth, undefined)
+  assert.deepEqual(requests[0]._Where, [['Id', '=', null]])
+  assert.deepEqual(requests.at(-1)._TableChildAuth, auth)
+  assert.equal(requests.at(-1)._SysMenuId, undefined)
+  for (const patch of [{ CustomerIds: ['c2'] }, { CustomerIds: ['c1', 'c2'] }, { Summary: true },
+    { _TableChildAuth: { ...auth, ParentSysMenuId: 'other-menu' } }, { _TableChildAuth: { ...auth, ParentValue: 'c2' } }]) {
+    const invalid = execute({ ...params, ...patch })
+    assert.equal(invalid.result.Code, 0)
+    assert.equal(invalid.sqlCalls.length, 0)
+  }
+  assert.equal(execute(params, { denied: true }).result.Code, 0)
+  for (const options of [{ orderReadDenied: true }, { hideOrderAmount: true }, { hideOrderAmount: true, lowercaseField: true }]) {
+    const blocked = execute(params, options)
+    assert.equal(blocked.result.Code, 0)
+    assert.equal(blocked.sqlCalls.length, 0)
+    assert.equal(blocked.requests.length, 1)
+  }
+})
+
 function execute(params, options = {}) {
   const requests = [], sqlCalls = []
   const visible = options.customers || customers
@@ -24,6 +48,10 @@ function execute(params, options = {}) {
     Http: { PostResponse: request => {
       const body = JSON.parse(request.PostParamString)
       requests.push(body)
+      if (body._Where?.[0]?.[0] === 'Id' && body._Where[0][2] === null) return { StatusCode: 200, Content: JSON.stringify({
+        Code: options.denied || options.orderReadDenied ? 0 : 1, Data: [], DataCount: 0,
+        DataAppend: { FieldAccess: { Fields: { [options.lowercaseField ? 'dingdanje' : 'DingdanJE']: { Visible: !options.hideOrderAmount } } } }
+      }) }
       if (options.denied || body._SysMenuId && body._SysMenuId !== 'customer-menu') return { StatusCode: 200, Content: JSON.stringify({ Code: 0, Msg: '无权限' }) }
       let rows = visible
       if (body.FormEngineKey === 'Diy_Dingdan') {

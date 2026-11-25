@@ -22,22 +22,24 @@ const merge = (existing = [], incoming = [], identity) => {
 
 export function configureEnterpriseDirectoryButtons(model, routes) {
     const definitions = {
-        '/mic-sys-user': 'accounts',
-        '/mic-job': 'jobs',
-        '/system/dept': 'departments',
-        '/system/role': 'roles',
-        '/osclients': 'saas'
+        '/mic-sys-user': ['accounts', 'sys_user'],
+        '/mic-job': ['jobs', 'diy_job'],
+        '/system/dept': ['departments', 'sys_dept'],
+        '/system/role': ['roles', 'sys_role'],
+        '/osclients': ['saas', 'sys_osclients']
     };
     const visibility = 'return !!(V8.CurrentUser && Number(V8.CurrentUser.Level) >= 9999);';
     for (const route of routes) {
         const matches = (model.SysMenus || []).filter(menu => menu.Url === route);
         if (matches.length !== 1 || !definitions[route]) throw new Error(`找不到唯一模块：${route}`);
         const [menu] = matches;
+        const [kind, tableName] = definitions[route];
+        const openDialog = `V8.OpenAppDialog({ AppKey: 'microi-platform-service', RoutePath: '/enterprise-directory', Title: '企业统一管理', Width: '94%', BodyHeight: 'calc(100dvh - 120px)', Data: { TableName: '${tableName}'`;
         const page = JSON.parse(menu.PageBtns || '[]');
         const pageButton = {
-            Id: `mci-enterprise-directory-${definitions[route]}`, Name: route === '/osclients' ? '统一目录纳管' : '企业统一管理',
+            Id: `mci-enterprise-directory-${kind}`, Name: route === '/osclients' ? '统一目录纳管' : '企业统一管理',
             Sort: 90, Icon: 'fas fa-network-wired', BtnStyle: 'default', IsVisible: true,
-            V8CodeShow: visibility, V8Code: 'await V8.OpenEnterpriseDirectory();'
+            V8CodeShow: visibility, V8Code: `${openDialog} } });`
         };
         menu.PageBtns = JSON.stringify(merge(page, [pageButton], button => button.Id));
         if (route === '/mic-sys-user') {
@@ -45,7 +47,9 @@ export function configureEnterpriseDirectoryButtons(model, routes) {
             menu.BatchSelectMoreBtns = JSON.stringify(merge(batch, [{
                 Id: 'mci-enterprise-directory-assign', Name: '添加到系统', Sort: 90,
                 Icon: 'fas fa-user-plus', BtnStyle: 'primary', IsVisible: true, V8CodeShow: visibility,
-                V8Code: 'await V8.OpenEnterpriseDirectory(V8.TableRowSelected);'
+                V8Code: `const selected = (V8.TableRowSelected || []).filter(row => row.Id).map(row => ({ Id: row.Id, Name: row.Name, Account: row.Account, State: row.State, Level: row.Level }));
+if (!selected.length) { V8.Tips('请先勾选需要添加的账号。', false); return; }
+${openDialog}, SelectedRows: selected } });`
             }], button => button.Id));
         }
     }

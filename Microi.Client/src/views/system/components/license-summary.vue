@@ -6,7 +6,7 @@
                 <div class="mci-license-pass__title"><h2>{{ enterprise ? '企业版' : '个人版' }}</h2><span>{{ enterprise ? 'Enterprise' : 'Personal' }}</span><b>{{ enterprise ? '企业专属' : '个人专属' }}</b></div>
                 <p class="mci-license-pass__subtitle">{{ enterprise ? '以可靠授权，承载每一次业务创新。' : '让每一个想法，都拥有自由创造的空间。' }}</p>
                 <dl class="mci-license-metrics">
-                    <div><dt>授权到期</dt><dd>{{ info.ExpirationDate || '未登记' }}</dd></div>
+                    <div><dt>授权到期</dt><dd>{{ formatLicenseExpiration(info.ExpirationDate) }}</dd></div>
                     <div><dt>在线 AI</dt><dd>{{ info.OnlineAiLicensed === true ? '已授权' : '未授权' }}</dd></div>
                     <div><dt>当前租户</dt><dd>{{ currentOsClient || '未登记' }}</dd></div>
                 </dl>
@@ -78,6 +78,7 @@
 <script setup>
 import { computed, useId } from 'vue';
 import { Refresh, Document, Cpu, InfoFilled } from '@element-plus/icons-vue';
+import { formatLicenseExpiration } from '@/utils/license-edition';
 const props = defineProps({ info: { type: Object, required: true }, currentOsClient: String, mainOsClient: String, isMainTenant: Boolean, verifying: Boolean });
 defineEmits(['refresh', 'apply']);
 const artId = `license-${useId().replace(/[^a-z0-9-]/gi, '')}`;
@@ -133,5 +134,4 @@ const aiProductLabel = computed(() => ({ Enterprise: '企业版 Enterprise', Per
 .mci-license-note { display:flex; align-items:center; gap:8px; margin:14px 0 0; padding:10px 12px; border-radius:8px; color:var(--el-color-warning-dark-2); background:var(--el-color-warning-light-9); font-size:12px; line-height:1.6; }
 @media(max-width:1100px) { .mci-license-pass__content{padding:28px;} .mci-license-art{min-width:260px;width:33%;padding-right:12px;} .mci-license-panels{grid-template-columns:1fr;} }
 @media(max-width:680px) { .mci-license-pass{min-height:0;} .mci-license-pass__content{padding:23px 20px;} .mci-license-art{position:absolute;width:155px;min-width:0;right:-24px;top:2px;opacity:.22;} .mci-license-pass__title{position:relative;gap:9px;} .mci-license-pass__title > span{font-size:19px;} .mci-license-pass__title b{display:none;} .mci-license-pass__subtitle{max-width:240px;} .mci-license-metrics{gap:18px 22px;margin:22px 0;} .mci-license-metrics > div{min-width:100px;} .mci-license-metrics dd{font-size:16px;} .mci-license-actions .el-button{padding:0 16px;} .mci-license-panel{padding:18px 16px;} .mci-license-details{grid-template-columns:1fr;} .mci-license-panel h3 > span:not(.el-tag){display:none;} }
-@media(prefers-reduced-motion:reduce) { .mci-license-actions .el-button{transition:none;} }
 </style>

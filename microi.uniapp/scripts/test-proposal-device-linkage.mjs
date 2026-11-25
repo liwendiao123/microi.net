@@ -30,7 +30,8 @@ function runtime({ draft = false, failure = false } = {}) {
     } },
     ApiEngine: { async Run(key, params) {
       summaries.push({ key, params })
-      return { Code: 1, Data: [{ CostFields: costs.aggregateInstallationPointCosts([saved, other], params.Years) }] }
+      const CostFields = costs.aggregateInstallationPointCosts([saved, other], params.Years)
+      return { Code: 1, Data: [{ CostFields, DeviceCount: CostFields.HezuoHYSSBSL }] }
     } }
   }
   const scope = { ...installation, ...costs, ...calculation, ...renewal, proposalCostFieldPresentation, V8, console, setTimeout, clearTimeout,
@@ -45,6 +46,7 @@ function runtime({ draft = false, failure = false } = {}) {
   })
   const pending = []
   const card = { ...component.methods, rows: [point, other], parentForm: parent.form, proposalDraftGroup: group,
+    relatedOrder: { _OrderByType: 'DESC' },
     proposalInstallationFieldNames: installation.PROPOSAL_INSTALLATION_FIELDS,
     proposalPointSavingId: '', config: { table: 'diy_anzhuang_dw' }, menuId: 'point-menu',
     tableChildAuth: { ParentFormDataId: 'plan-1', ParentFieldId: 'points' },
@@ -80,6 +82,13 @@ test('小程序点位桶装水单价显隐、价格联动及主表只读汇总',
   assert.deepEqual(copied, { DangqianYSFS: '直饮机', TongzhuangSDJ: 12, DangqianYSSBSL: 2 })
 })
 
+test('已保存方案从既有比价接口读取全量设备总数', async () => {
+  const { hooks, parent } = runtime()
+  await hooks.refreshDerivedValues(parent)
+  assert.equal(parent.form.ShebeiZS, '3')
+  assert.equal(parent.form.ChangsuoDWSL, 2)
+})
+
 test('小程序父表实际钩子在草稿汇总、直接变更和提交时同步预计合作金额', async () => {
   const { hooks, parent } = runtime({ draft: true })
   await hooks.refreshDerivedValues(parent)
@@ -92,6 +101,8 @@ test('小程序父表实际钩子在草稿汇总、直接变更和提交时同�
   const values = await hooks.beforeSubmit(parent)
   assert.equal(values.YujihezuoJEZL, 700)
   assert.equal(values.YujihezuoJEMD, 1350)
+  assert.equal(values.ShebeiZS, String(parent.form.HezuoHYSSBSL))
+  assert.equal(hooks.getFieldPresentation(parent, { Name: 'ShebeiZS', Component: 'Text' }).readonly, true)
   assert.equal(hooks.getFieldPresentation(parent, { Name: 'YujihezuoJEZL', Component: 'Text' }).readonly, true)
 })
 

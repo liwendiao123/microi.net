@@ -705,6 +705,7 @@ public sealed class ExecutionPlanAndNativeSqlTests
             .Where(type => type.Namespace == "Dos.ORM.SqlCompilation" ||
                            type == typeof(DialectProfile) ||
                            type == typeof(NativeSqlText))
+            .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
             .ToArray();
 
         foreach (var type in modelTypes)
@@ -3930,12 +3931,12 @@ public sealed class ExecutionPlanAndNativeSqlTests
     }
 
     [Fact]
-    public void DosOrm_target_remains_netstandard21_and_task7_has_no_friend_assembly_escape()
+    public void DosOrm_keeps_both_package_targets_and_has_no_friend_assembly_escape()
     {
         var project = ProductionSourcePath("Dos.ORM", "Dos.ORM.csproj");
         var text = File.ReadAllText(project, Encoding.UTF8);
 
-        Assert.Contains("<TargetFramework>netstandard2.1</TargetFramework>",
+        Assert.Contains("<TargetFrameworks>netstandard2.1;net11.0</TargetFrameworks>",
             text, StringComparison.Ordinal);
         Assert.Equal(new[] { "Microi.Tests" },
             typeof(DatabaseExecutionPlan).Assembly

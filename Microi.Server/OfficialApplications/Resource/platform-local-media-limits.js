@@ -10,9 +10,10 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-local-media-limits
- * Version: v1.1.0
+ * Version: v1.2.0
  * Function:
  * - 管理员读取、预演并保存已有媒体池的图片/视频并发上限。
+ * - 图片和视频的执行及等待时限各自配置，使用同一管理员及版本校验。
  * - 固定身份、租户、版本及持久锁交给可信原子处理；不接收完整运行配置。
  */
 
@@ -34,7 +35,7 @@ if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.
 var action = String(input.Action || '').trim();
 var measurements = ['InspectMeasurement', 'PlanMeasurement', 'StartMeasurement',
   'GetMeasurement', 'CancelMeasurement', 'ApproveMeasurement'];
-if (['Inspect', 'Plan', 'Save'].concat(measurements).indexOf(action) < 0) {
+if (['Inspect', 'Plan', 'Save', 'PlanTimeouts', 'SaveTimeouts'].concat(measurements).indexOf(action) < 0) {
   return { Code: 0, Msg: '不支持的媒体并发配置操作。' };
 }
 // 只剥离此 HTTP 入口的固定传输字段；未知业务字段和伪造身份必须拒绝。
@@ -45,6 +46,8 @@ var transport = ['ApiEngineKey', 'ApiAddress', '_ClientType', '_InvokeType', '_L
 var allowed = action === 'Inspect' ? [] : action === 'Plan'
   ? ['ExpectedRevision', 'ImageConcurrency', 'VideoConcurrency']
   : ['ExpectedRevision', 'ConfirmExecution', 'ImageConcurrency', 'VideoConcurrency'];
+if (action === 'PlanTimeouts') allowed = ['ExpectedRevision', 'Timeouts'];
+if (action === 'SaveTimeouts') allowed = ['ExpectedRevision', 'ConfirmExecution', 'Timeouts'];
 // 测量和生产批准使用不同动作；普通 V8 仅转交业务号及固定 worker，
 // 完整原始采样复核、原单恢复、取消边界和审批数字均由可信原子处理。
 if (measurements.indexOf(action) >= 0) {

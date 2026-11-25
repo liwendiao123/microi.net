@@ -39,9 +39,9 @@
                         </span>
                         <span class="diy-form-section-nav__copy">
                             <b>{{ section.Title }}</b>
-                            <small v-safe-html="section.NavigationSubtitleHtml"></small>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount" v-safe-html="section.NavigationSubtitleHtml"></small>
                         </span>
-                        <span class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
+                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge" class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
                     </button>
                 </div>
                 <div v-if="PresentationNavigationFooter.Visible" class="diy-form-section-nav__footer">
@@ -114,6 +114,8 @@
                                 </small>
                             </div>
                         </header>
+                        <!-- 宿主可在指定分组内补充设置，未提供插槽的业务表单保持原布局。 -->
+                        <slot name="tab-header" :tab="tab" :fields="DiyFieldListGrouped[tab.Id || tab.Name] || []" />
                         <el-form
                             :rules="FormRules"
                             :class="DiyTableModel.Name"
@@ -766,7 +768,9 @@ export default {
         async GetFormBannerChildMetadata(childTableId, childSysMenuId, authorizationContext) {
             const userId = this.GetCurrentUser && this.GetCurrentUser.Id || "anonymous";
             const cacheKey = [
+                this.DiyCommon.GetApiBase(),
                 this.DiyCommon.GetOsClient(),
+                this.DiyCommon.GetCurrentLang(),
                 userId,
                 childTableId,
                 childSysMenuId,
@@ -854,7 +858,8 @@ export default {
                 dataType: "json",
                 suppressErrorNotification: true
             });
-            return buildFormBannerRelatedMetrics(field, metadata.Fields, result, 3);
+            return buildFormBannerRelatedMetrics(field, metadata.Fields, result, 3,
+                (key, _fallback, params) => this.$t(`Msg.FormPresentation.${key}`, params || {}));
         },
         async LoadFormBannerRelatedMetrics(relationFields, context = {}) {
             const fields = Array.isArray(relationFields) ? relationFields.slice(0, 3) : [];

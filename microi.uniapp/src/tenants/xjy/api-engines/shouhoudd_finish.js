@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.2.0
+ * Version: v1.2.4
  * Function:
- * - 完成售后服务并推进原验收流程；收款任务独立保存预计收款、开票、到账日期及收款过程，到账日期供商家验收确认；回访服务信息选填，空时间取完成时间，按任务唯一生成客户跟进记录，全程共用事务。
+ * - 完成售后服务并推进原验收流程；收款任务独立保存预计收款、开票、到账日期及收款过程；回访服务信息选填，空时间取完成时间，周期回访按订单重算下一期计划并校验摘要，按任务唯一生成客户跟进记录，全程共用事务。
  */
 
 function getTypePolicy(task) {
@@ -50,6 +50,15 @@ function returnVisitValues(task) {
   var method = String((V8.Param.GenjinFS === undefined ? task.GenjinFS : V8.Param.GenjinFS) || '').trim();
   var time = String((V8.Param.GenjinSJ === undefined ? task.GenjinSJ : V8.Param.GenjinSJ) || '').trim();
   var next = String((V8.Param.XiaciGJRQ === undefined ? task.XiaciGJRQ : V8.Param.XiaciGJRQ) || '').trim();
+  // 共用只读计划解析器并共享事务；旧客户端不传摘要时也以服务端的下一期计划为准。
+  var plan = V8.ApiEngine.Run('shouhoudd_next_return_visit', { Id: String(task.Id) }, V8.DbTrans);
+  if (!plan || Number(plan.Code) !== 1 || !plan.Data) return plan || { Code: 0, Msg: '回访计划读取失败，请重试。' };
+  if (['auto', 'manual'].indexOf(plan.Data.Mode) < 0 || !plan.Data.PlanToken) return { Code: 0, Msg: '回访计划数据无效，请重试。' };
+  if (V8.Param.FollowupPlanToken && String(V8.Param.FollowupPlanToken) !== String(plan.Data.PlanToken)) {
+    return { Code: 0, Msg: '回访计划已变更，请刷新下次跟进时间后重新提交。' };
+  }
+  var automaticNext = plan.Data.Mode === 'auto';
+  if (automaticNext) next = String(plan.Data.NextTime || '');
   if (content.length > 1500) return { Code: 0, Msg: '服务汇总最多1500字。' };
   // 回访服务信息均可选填；时间未填写时用真实服务完成时间，内容和方式不虚构默认值。
   if (!time) time = String(V8.Action.GetDateTimeNow());
@@ -65,7 +74,8 @@ function returnVisitValues(task) {
   if (!validTime(time)) return { Code: 0, Msg: '请填写有效的跟进时间。' };
   var normalizedTime = time.length === 16 ? time + ':00' : time;
   var normalizedNext = next.length === 16 ? next + ':00' : next;
-  if (next && (!validTime(next) || normalizedNext < normalizedTime)) return { Code: 0, Msg: '下次跟进时间不能早于跟进时间。' };
+  // 补录逾期回访时，下一期计划可能早于实际跟进时间；自动计划仍保留订单真实排期。
+  if (next && (!validTime(next) || (!automaticNext && normalizedNext < normalizedTime))) return { Code: 0, Msg: '下次跟进时间不能早于跟进时间。' };
   var dictionaryData = { Value: '', Key: null };
   if (method) {
     var dictionary = V8.FormEngine.GetFormData('Sys_BaseData', {
@@ -156,6 +166,14 @@ if(shouhouDDModel.ZhuangtaiZ != 2){
   return;
 }
 var returnValues = isReturnVisit ? returnVisitValues(shouhouDDModel) : { Code: 1 };
+// 新版收款页在同一任务行锁和事务内校验版本，避免最终提交覆盖较新的暂存。
+// 历史 PC/旧客户端未传版本时保留原入口兼容；摘要不承担授权。
+if ((shouhouDDModel.Leixing ? shouhouDDModel.Leixing === '收款' : Number(shouhouDDModel.LeixingZ) === 10) && V8.Param.PaymentProgressVersion) {
+  var paymentVersionResult = V8.ApiEngine.Run('shouhoudd_payment_save', {
+    Id: shouhouDDModel.Id, Action: 'Check', ExpectedVersion: String(V8.Param.PaymentProgressVersion)
+  }, V8.DbTrans);
+  if (!paymentVersionResult || Number(paymentVersionResult.Code) !== 1) return paymentVersionResult || { Code: 0, Msg: '收款进度版本校验失败，请刷新。' };
+}
 if (Number(returnValues.Code) !== 1) return returnValues;
 var typePolicyResult = getTypePolicy(shouhouDDModel);
 if(typePolicyResult.Code != 1){

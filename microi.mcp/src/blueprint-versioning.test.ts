@@ -13,6 +13,39 @@ function toolText(result: CallToolResult): string {
     .join('\n');
 }
 
+test('business model tool forwards only declared read actions to the tenant engine', async () => {
+  const requests: { engine: string; input: Record<string, unknown> }[] = [];
+  const fake = {
+    executeEngine: async (engine: string, input: Record<string, unknown>) => {
+      requests.push({ engine, input });
+      return { Code: 1, Data: [{ Key: 'pending' }], Msg: '' };
+    },
+  } as unknown as MicroiClient;
+  const server = createMcpServer(fake, { osClient: 'tenant-a', apiBaseUrl: 'https://microi.test', label: '测试租户', codexMode: true });
+  const client = new Client({ name: 'business-model-test', version: '1.0.0' });
+  const [local, remote] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(remote), client.connect(local)]);
+  try {
+    const query = async (params: Record<string, unknown>) => client.callTool({
+      name: 'microi_codex', arguments: { action: 'microi_query_business_model', params },
+    }) as Promise<CallToolResult>;
+    assert.equal((await query({ action: 'Publish', modelKey: 'production' })).isError, true);
+    assert.equal((await query({ action: 'ResolveMetric', modelKey: 'production' })).isError, true);
+    assert.equal(requests.length, 0);
+    assert.match(toolText(await query({ action: 'MetricCatalog', modelKey: 'production' })), /pending/);
+    assert.equal(requests[0].engine, 'platform-business-model');
+    assert.equal(requests[0].input.Action, 'MetricCatalog');
+    assert.equal(requests[0].input.ModelKey, 'production');
+    assert.match(toolText(await query({ action: 'AnalysisCatalog' })), /pending/);
+    assert.equal(requests[1].engine, 'platform-business-model');
+    assert.equal(requests[1].input.Action, 'AnalysisCatalog');
+    assert.equal(requests[1].input.ModelKey, undefined);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test('blueprint version tools expose read-only diff and confirmation-gated rollback', async () => {
   const calls: Array<{ method: string; data?: unknown }> = [];
   const audits: Array<{ action: string; target: string; content: string }> = [];

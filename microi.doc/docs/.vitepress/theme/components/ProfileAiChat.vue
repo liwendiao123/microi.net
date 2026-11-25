@@ -426,7 +426,6 @@ onBeforeUnmount(stopRequest)
 @keyframes caret-blink { 50% { opacity: 0; } }
 @media (max-width: 880px) { .ai-chat-layout { grid-template-columns: 1fr; } .ai-chat-history { display: flex; gap: 7px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--profile-chat-line); } .history-title { flex: 0 0 auto; display: grid; place-content: center; } .ai-chat-history > button { flex: 0 0 160px; margin: 0; } .history-empty { margin: 10px; } }
 @media (max-width: 620px) { .ai-chat-head { align-items: flex-start; flex-direction: column; padding: 20px; } .new-chat { width: 100%; } .ai-chat-toolbar { align-items: flex-start; flex-direction: column; gap: 8px; padding: 10px 14px; } .ai-chat-toolbar label, .ai-chat-toolbar select { width: 100%; } .ai-chat-messages { padding: 18px 14px; } .composer-bottom > span { display: none; } .send-button { margin-left: auto; } }
-@media (prefers-reduced-motion: reduce) { .stream-caret { animation: none; } }
 
 .profile-ai-chat button:focus-visible, .profile-ai-chat select:focus-visible { outline: 2px solid var(--profile-chat-accent); outline-offset: 2px; }
 </style>

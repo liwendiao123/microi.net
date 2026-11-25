@@ -331,3 +331,19 @@ test('材质与弹窗高度归完整应用设计界面，启动仅保留实体�
   }
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
 });
+
+test('企业微信配置留在完整设置应用，启动省去四个UI字段而保留实体和现有租户元数据', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.sys-config.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  const table = full.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  const projected = boot.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  for (const name of ['WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom']) {
+    assert.equal(full.DiyFields.filter(row => row.TableId === table.Id && row.Name === name).length, 1);
+    assert.equal(boot.DiyFields.some(row => row.TableId === projected.Id && row.Name === name), false);
+    assert.ok(boot.PhysicalColumns.some(row => row.TABLE_NAME.toLowerCase() === 'sys_config' && row.COLUMN_NAME === name));
+    assert.ok(boot.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_config'
+      && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')));
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
+  assert.ok(boot.DiyFields.length <= 800);
+});

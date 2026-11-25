@@ -81,6 +81,17 @@ test('Plan and Save keep their exact field contracts and runtime error receipt',
   assert.equal(run({ Param: { Action: 'Save', ExpectedRevision: 'stale' },
     Method: { RunPlatformApiRuntime: () => denied } }), denied);
 });
+test('timeout actions never accept resource or identity overrides', () => {
+  const Timeouts = { ImageBaselineSeconds: 330, VideoBaselineSeconds: 600, ImageQueueTimeoutSeconds: 3600, VideoQueueTimeoutSeconds: 3600 };
+  const ExpectedRevision = 'a'.repeat(64);
+  const plan = invoke({ Action: 'PlanTimeouts', ExpectedRevision, Timeouts });
+  assert.deepEqual(plan.request, { RuntimeKey: 'LocalMediaLimits', Action: 'PlanTimeouts', Param: { ExpectedRevision, Timeouts } });
+  const ConfirmExecution = `SAVE_LOCAL_MEDIA:nz:${ExpectedRevision}`;
+  const save = invoke({ Action: 'SaveTimeouts', ExpectedRevision, Timeouts, ConfirmExecution });
+  assert.deepEqual(save.request, { RuntimeKey: 'LocalMediaLimits', Action: 'SaveTimeouts', Param: { ExpectedRevision, Timeouts, ConfirmExecution } });
+  assert.equal(invoke({ Action: 'SaveTimeouts', ExpectedRevision, Timeouts, ConfirmExecution, ImageConcurrency: 1 }).result.Code, 0);
+  assert.equal(invoke({ Action: 'PlanTimeouts', ExpectedRevision, Timeouts, ConfirmExecution }).result.Code, 0);
+});
 test('measurement actions preserve exact identities and never expose internal approval preparation', () => {
   const fields = {
     InspectMeasurement: {},

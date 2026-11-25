@@ -626,11 +626,4 @@ html:lang(zh) {
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .file-cabinet-window,
-    .file-cabinet-hero__actions a {
-      transition: none !important;
-      transform: none;
-    }
-  }
 }

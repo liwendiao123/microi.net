@@ -147,10 +147,13 @@ export default {
         onMounted(() => {
             window.addEventListener("microi:lang-routes-reloaded", refreshSidebar);
             globalThis.document?.addEventListener("visibilitychange", updatePageVisibility);
+            window.addEventListener("pageshow", updatePageVisibility);
+            updatePageVisibility();
         });
         onUnmounted(() => {
             window.removeEventListener("microi:lang-routes-reloaded", refreshSidebar);
             globalThis.document?.removeEventListener("visibilitychange", updatePageVisibility);
+            window.removeEventListener("pageshow", updatePageVisibility);
         });
 
         return {
@@ -478,13 +481,19 @@ export default {
 .mci-sidebar-footer::before { content:'';position:absolute;z-index:-1;inset:38px 0 0;background:var(--mci-footer-water);pointer-events:none; }
 .mci-sidebar-footer__waves { position:absolute;z-index:-1;inset:0 0 auto;height:48px;overflow:hidden;pointer-events:none; }
 /* 连续三次同一宽波长，首尾切线一致；显式拉满视口避免SVG等比留白形成斜线。 */
-.mci-sidebar-footer__waves>span { position:absolute;inset:0 auto auto 0;width:300%;height:48px;background:color-mix(in srgb,var(--mci-footer-water) 82%,var(--sidebar-bg-color,#6d28d9));mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 48' preserveAspectRatio='none'%3E%3Cpath d='M0 18C60 66 180 -30 240 18C300 66 420 -30 480 18C540 66 660 -30 720 18V48H0Z'/%3E%3C/svg%3E");mask-size:100% 100%;mask-repeat:no-repeat;animation:mci-sidebar-water 14s linear infinite; }
-.mci-sidebar-footer__waves>span+span { top:6px;background:var(--mci-footer-water);animation-duration:21s;animation-direction:reverse; }
+.mci-sidebar-footer__waves>span { --mci-wave-duration:8s;position:absolute;inset:0 auto auto 0;width:300%;height:48px;background:color-mix(in srgb,var(--mci-footer-water) 82%,var(--sidebar-bg-color,#6d28d9));mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 48' preserveAspectRatio='none'%3E%3Cpath d='M0 18C60 66 180 -30 240 18C300 66 420 -30 480 18C540 66 660 -30 720 18V48H0Z'/%3E%3C/svg%3E");mask-size:100% 100%;mask-repeat:no-repeat;animation:mci-sidebar-water var(--mci-wave-duration) linear infinite; }
+.mci-sidebar-footer__waves>span+span { --mci-wave-duration:12s;top:6px;background:var(--mci-footer-water);animation-delay:-3s;animation-direction:reverse; }
 .mci-sidebar-footer.is-collapsed { padding:16px 4px 4px; }
 .mci-sidebar-footer.is-motion-paused .mci-sidebar-footer__waves>span { animation-play-state:paused; }
-@keyframes mci-sidebar-water { to { transform:translateX(-33.333333%); } }
-@media(prefers-reduced-motion:reduce) { .mci-sidebar-footer__waves>span { animation:none; } }
-@media(forced-colors:active) { .mci-sidebar-footer::before { background:Canvas; }.mci-sidebar-footer__waves { display:none; }.mci-sidebar-footer { color:CanvasText; } }
+@keyframes mci-sidebar-water {
+    from { transform: translateX(0); }
+    to { transform: translateX(-33.333333%); }
+}
+@media (forced-colors: active) {
+    .mci-sidebar-footer::before { background: Canvas; }
+    .mci-sidebar-footer__waves { display: none; }
+    .mci-sidebar-footer { color: CanvasText; }
+}
 // 只有单叶名称可多行，完整长名称无需再叠提示框；父级弹出菜单的尺寸保持原样。
 :global(.mci-sidebar-compact-flyout.mci-sidebar-compact-flyout--leaf .mci-sidebar-flyout-item) {
     height: auto;

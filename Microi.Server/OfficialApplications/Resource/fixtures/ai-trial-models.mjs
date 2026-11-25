@@ -24,8 +24,22 @@ export function withoutReviewedTrial(input) {
     model.PackageInfo[count] = model[name].length;
   return model;
 }
+/** 历史验证继续使用明确版本的实际媒体正文。 */
+export function withoutMediaTimeouts(input) {
+  const model = structuredClone(input);
+  const engine = model.SysApiEngines.find(row => row.ApiEngineKey === 'platform-local-media-limits');
+  engine.Version = 'v1.1.0';
+  engine.ApiV8Code = readFileSync(new URL('./local-media-limits-v1.1.0.js', import.meta.url), 'utf8');
+  model.PackageInfo.RequiredPlatformCapabilities = model.PackageInfo.RequiredPlatformCapabilities
+    .filter(value => value !== 'AiLocalMediaTimeouts/1')
+    .map(value => value === 'ApiEngine:platform-local-media-limits@v1.2.0' ? 'ApiEngine:platform-local-media-limits@v1.1.0' : value);
+  return model;
+}
 export function historicalAiModel() {
-  const model = withoutReviewedTrial(load('../app.microi.ai-engine.json'));
+  const model = withoutMediaTimeouts(withoutReviewedTrial(load('../app.microi.ai-engine.json')));
   model.PackageInfo = load('./ai-engine-pretrial-v9.1.0.package-info.json');
+  const historicalAssistant = load('./ai-engine-pretrial-v9.1.0.assistant.json');
+  model.SysApiEngines = model.SysApiEngines.map(engine =>
+    engine.ApiEngineKey === historicalAssistant.ApiEngineKey ? historicalAssistant : engine);
   return model;
 }

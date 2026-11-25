@@ -180,6 +180,7 @@ export default {
                     ...(this.SysMenuModel?.SelectFields || [])
                 ]),
                 statistics: this.StatisticsFields,
+                presentationText: (key, _fallback, params) => this.$t(`Msg.FormPresentation.${key}`, params || {}),
                 rows: this.DiyTableRowList || this._modulePresentationLastRows,
                 rowCount: this.DiyTableRowCount,
                 isPhoneView: this.diyStore.IsPhoneView,

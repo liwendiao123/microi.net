@@ -6,6 +6,8 @@ import * as filters from '../src/platform/list-filter-fields.mjs'
 import { appendSystemAuditFields, moduleProjectionFields } from '../src/platform/card-field-policy.mjs'
 import { tableChildRequiresModuleQuery } from '../src/platform/table-child-query-target.mjs'
 import { resolveListReadApi, queryMonthValue } from '../src/platform/configured-read-api.mjs'
+import { relatedListOrder } from '../src/platform/related-list-order.mjs'
+import { PROPOSAL_INSTALLATION_ORDER_FIELD } from '../src/tenants/xjy/proposal-installation-points.mjs'
 
 const read = (name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
 const source = read('components/mci-business-related-list/mci-business-related-list.vue')
@@ -27,7 +29,7 @@ function related() {
   }
   const definition = component(source, {
     loadTenantRelatedRows: async () => null, resolveRelatedFormNavigation: async () => null,
-    resolveListReadApi, queryMonthValue,
+    resolveListReadApi, queryMonthValue, relatedListOrder, PROPOSAL_INSTALLATION_ORDER_FIELD,
     ...filters, appendSystemAuditFields, moduleProjectionFields, parseJson, tableChildRequiresModuleQuery, getUser: () => ({}), clearTimeout,
     MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {},
     uni: { showToast: (value) => toasts.push(value.title) },
@@ -43,11 +45,34 @@ function related() {
     tableChildAuth: { ParentRowId: 'parent-1', Parent: { ParentRowId: 'ancestor-1' } },
     hydrateProposalInstallationPointRows: async (rows) => rows, hydrateCollectionRows: async (rows) => rows
   }
-  for (const key of ['filterFields', 'filterFormData', 'activeFilterCount', 'relatedMetricDefinitions']) {
+  for (const key of ['filterFields', 'filterFormData', 'activeFilterCount', 'relatedMetricDefinitions', 'relatedOrder']) {
     Object.defineProperty(state, key, { get: () => definition.computed[key].call(state) })
   }
   return { state, requests, moduleRequests, toasts }
 }
+
+test('安装点位预览和全部列表在服务端分页前使用菜单的降序配置', async () => {
+  const { state, requests } = related()
+  state.definition = { fields: [{ Name: 'Paixu', Id: 'point-order' }] }
+  state.config = { ...state.config, table: 'diy_anzhuang_dw', menu: {
+    DefaultOrderBy: '[{"Id":"point-order","Name":"Paixu","Type":"DESC"}]'
+  } }
+  state.isProposalInstallationContext = true
+  state.isPreview = true
+  state.previewLimit = 5
+  await state.loadData(true)
+  assert.equal(state.error, '')
+  state.isPreview = false
+  await state.loadData(true)
+  assert.equal(state.error, '')
+  assert.deepEqual(requests.map(request => request.params._PageSize), [5, 15])
+  for (const { params } of requests) {
+    assert.equal(params._OrderBy, 'Paixu')
+    assert.equal(params._OrderByType, 'DESC')
+    assert.deepEqual(plain(params._OrderBys), { Paixu: 'DESC', Id: 'DESC' })
+    assert.deepEqual(plain(params._TableChildAuth), state.tableChildAuth)
+  }
+})
 const nativeFields = [
   { Id: 'status', Name: 'Status', component: 'Radio', Type: 'varchar(50)', config: { SelectSaveField: 'Value' } },
   { Id: 'contact', Name: 'Contacts', component: 'MultipleSelect', Type: 'mediumtext', optionsRemote: true, config: { SelectSaveField: 'Id' } },

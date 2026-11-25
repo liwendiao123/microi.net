@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { SITE_URL } from '../docs/.vitepress/config/seo-policy.mjs'
+import { trainingHash } from '../docs/.vitepress/theme/training-deck-versions.js'
 import { nativePdfSourceFingerprint } from './generate-training-deck-native-pdfs.mjs'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -274,7 +275,7 @@ async function captureDecks(options) {
         const slides = []
         const initial = new URL(options.url)
         initial.searchParams.set('artifact-capture', '')
-        initial.hash = edition === 'enterprise' ? 'enterprise-slide-01' : 'slide-01'
+        initial.hash = trainingHash(edition, 0)
         await page.goto(initial.href, { waitUntil: 'networkidle' })
         await page.waitForSelector('.mci-training-slide.is-active')
         await page.evaluate(theme => document.documentElement.classList.toggle('dark', theme === 'dark'), theme)
@@ -286,7 +287,7 @@ async function captureDecks(options) {
           .mci-training-deck .mci-enterprise-gallery figcaption { display:none!important; }` })
         for (let index = 0; index < count; index += 1) {
           if (os.freemem() < os.totalmem() * 0.05) throw new Error('系统内存占用达到95%，终止本任务浏览器')
-          await page.evaluate(({ edition, index }) => { location.hash = `${edition === 'enterprise' ? 'enterprise-' : ''}slide-${String(index + 1).padStart(2, '0')}` }, { edition, index })
+          await page.evaluate(hash => { location.hash = hash }, trainingHash(edition, index))
           await page.waitForFunction(({ edition, index }) => document.querySelector('.mci-training-deck')?.getAttribute('data-version') === edition && document.querySelector('.mci-training-deck__counter strong')?.textContent === String(index + 1).padStart(2, '0'), { edition, index })
           await page.evaluate(() => document.querySelectorAll('[data-pptx-text-layer]').forEach(element => element.removeAttribute('data-pptx-text-layer')))
           const images = await page.evaluate(verifySlideImagePaint)

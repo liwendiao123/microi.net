@@ -3,18 +3,23 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-test('explicit native MySQL and automatic Docker fail before either transport starts', () => {
-  const env = { ...process.env, MICROI_GATE_TEST_MYSQL_NATIVE_CONFIG: 'not-opened.json',
-    MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON: 'not-executed-python', MICROI_GATE_TEST_MYSQL_AUTO: '1' };
-  delete env.MICROI_GATE_TEST_MYSQL_CONTAINER;
-  delete env.NODE_TEST_CONTEXT;
+test('direct MySQL tests reject legacy Docker selectors before starting any transport', () => {
   const source = fileURLToPath(new URL('../../../OfficialApplications/Resource/application-stream-physical-contract.test.mjs', import.meta.url));
-  const result = spawnSync(process.execPath, ['--test', '--test-name-pattern=^isolated MySQL:', source], {
-    env, encoding: 'utf8', timeout: 30000, windowsHide: true,
-  });
-  assert.equal(result.error, undefined);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stdout + result.stderr, /native MySQL cannot enable automatic Docker/);
+  const baseEnvironment = { ...process.env };
+  for (const key of ['NODE_TEST_CONTEXT', 'MICROI_GATE_TEST_MYSQL_CONTAINER', 'MICROI_GATE_TEST_MYSQL_AUTO',
+    'MICROI_GATE_TEST_MYSQL_IMAGE', 'MICROI_GATE_TEST_MYSQL_NATIVE_CONFIG', 'MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON']) delete baseEnvironment[key];
+  for (const bindings of [
+    { MICROI_GATE_TEST_MYSQL_AUTO: '1' },
+    { MICROI_GATE_TEST_MYSQL_AUTO: '1', MICROI_GATE_TEST_MYSQL_NATIVE_CONFIG: 'not-opened.json' },
+    { MICROI_GATE_TEST_MYSQL_CONTAINER: 'invalid-container-selector' },
+  ]) {
+    const result = spawnSync(process.execPath, ['--test', '--test-name-pattern=^isolated MySQL:', source], {
+      env: { ...baseEnvironment, ...bindings }, encoding: 'utf8', timeout: 30000, windowsHide: true,
+    });
+    assert.equal(result.error, undefined);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, /MySQL Docker fixtures are retired/);
+  }
 });
 
 // These fake-client tests prove refusal and transport semantics, not live MySQL DDL.

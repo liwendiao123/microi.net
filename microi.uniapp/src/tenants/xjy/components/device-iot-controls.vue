@@ -20,7 +20,7 @@
       <text v-if="group.actions.some(action => action.editor) && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
     </template>
-    <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
+    <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error || state.command?.Success === false, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
       <text class="device-controls__feedback-title">{{ feedbackTitle }}</text>
       <text>{{ feedback }}</text>
       <text v-if="state.command?.CommandId || state.uncertainId" class="device-controls__command">指令编号：{{ state.uncertainId || state.command.CommandId }}</text>
@@ -95,7 +95,9 @@ export default {
         parentId: this.parentId, menuId: this.menuId,
         call: (key, params) => V8.ApiEngine.Run(key, params),
         canOperate: operation => this.authorized && this.actions.some(action => action.key === operation && !action.readonly),
-        changed: state => { this.state = state }, refreshSnapshot: () => this.$emit('refresh')
+        changed: state => { this.state = state }, refreshSnapshot: () => this.$emit('refresh'),
+        onSuccess: title => uni.showToast({ title, icon: 'none', duration: 2500 }),
+        onIssue: ({ title, message }) => uni.showModal({ title, content: message, showCancel: false, confirmText: '知道了' })
       })
       const descriptor = await this.session.inspect()
       if (requestId !== this.configurationRequest) return

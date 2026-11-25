@@ -209,12 +209,16 @@
                         <div class="card-title-row">
                             <div>
                                 <div class="card-title">最终数据权限条件</div>
-                                <div class="form-tip">始终允许手动编辑；修改左侧图形配置时，这里会立即按最新配置重新生成。</div>
+                                <div class="form-tip">此处编辑数据可见范围（SqlWhere）。{{ finalSql ? "修改左侧图形配置后会重新生成。" : "当前未配置附加筛选条件。" }}</div>
                             </div>
                         </div>
                         <div class="permission-summary">
                             <el-tag v-for="item in permissionSummary" :key="item" effect="plain">{{ item }}</el-tag>
                         </div>
+                        <details v-if="raw.sqlJoin.trim()" :open="!finalSql">
+                            <summary>已保存的关联 SQL（SqlJoin）</summary>
+                            <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{ raw.sqlJoin }}</pre>
+                        </details>
                         <div class="designer-code-editor preview-editor">
                             <DiyCodeEditor
                                 :model-value="finalSql"
@@ -240,7 +244,7 @@
                                 <div class="card-title">主表：{{ mainTableName || "未选择" }}（别名 A）</div>
                                 <div class="form-tip">下面的图形关系就是“关联表”配置，同时会自动生成 Join 关联 SQL。</div>
                             </div>
-                            <el-button :icon="Plus" :disabled="readonly || !mainTableId" @click="addJoin">添加关联表</el-button>
+                            <el-button :icon="Plus" :disabled="readonly || preservesCustomJoin || !mainTableId" @click="addJoin">添加关联表</el-button>
                         </div>
 
                         <div class="join-table-flow">
@@ -251,8 +255,8 @@
                             </template>
                         </div>
 
-                        <el-empty v-if="config.joins.length === 0" description="尚未配置关联表" />
-                        <div v-for="(join, index) in config.joins" :key="join.id" class="join-card">
+                        <el-empty v-if="!preservesCustomJoin && config.joins.length === 0" description="尚未配置关联表" />
+                        <div v-for="(join, index) in editableJoins" :key="join.id" class="join-card">
                             <div class="join-card-head">
                                 <span class="join-index">{{ index + 1 }}</span>
                                 <el-select v-model="join.joinType" :disabled="readonly" @change="markDirty">
@@ -295,8 +299,9 @@
                     </div>
 
                     <section class="permission-card join-sql-card side-preview-card">
-                        <div class="card-title">Join 关联 SQL（自动生成）</div>
-                        <div class="form-tip">右侧实时显示图形关联生成的 SQL，只用于核对，无需手写。</div>
+                        <div class="card-title">{{ preservesCustomJoin ? "Join 关联 SQL（已保存）" : "Join 关联 SQL（自动生成）" }}</div>
+                        <div v-if="preservesCustomJoin" class="form-tip">当前关联含自定义 SQL。这里显示已保存的原文，图形编辑和权限保存会保留原关联。</div>
+                        <div v-else class="form-tip">右侧实时显示图形关联生成的 SQL，只用于核对，无需手写。</div>
                         <div class="designer-code-editor">
                             <DiyCodeEditor
                                 :model-value="generatedSqlJoin"
@@ -327,6 +332,7 @@ import { Delete, Plus } from "@element-plus/icons-vue";
 import {
     composeDataPermissionSql,
     extractDataPermissionConfig,
+    hasCustomJoinSql,
     resolveDataPermissionSqlShape,
     shouldClearGeneratedDefaultDenySql,
     stripDataPermissionMarker
@@ -357,6 +363,7 @@ const hydrating = ref(true);
 const dirty = ref(false);
 const syncError = ref("");
 const legacyMode = ref(false);
+const preservesCustomJoin = ref(false);
 const tables = shallowRef([]);
 const roles = shallowRef([]);
 const departments = shallowRef([]);
@@ -414,6 +421,7 @@ const mainTableId = computed(() => normalizeEntityId(readFormField("DiyTableId")
 const mainTable = computed(() => tables.value.find((item) => normalizeEntityId(item.Id) === mainTableId.value) || null);
 const mainTableName = computed(() => mainTable.value?.Name || readFormField("DiyTableName") || moduleContext.DiyTableName || "");
 const mainFields = computed(() => fieldsByTable[mainTableId.value] || []);
+const editableJoins = computed(() => preservesCustomJoin.value ? [] : config.joins);
 const needsOwnerField = computed(() => ["self", "selfAndSubordinates", "departmentAndSubDepartments"].includes(config.scopeMode));
 const needsDepartmentField = computed(() => ["department"].includes(config.scopeMode));
 const needsOwnerJoin = computed(() => ["selfAndSubordinates", "departmentAndSubDepartments"].includes(config.scopeMode));
@@ -432,6 +440,7 @@ const allFieldOptions = computed(() => {
     return result;
 });
 const generatedSqlJoin = computed(() => {
+    if (preservesCustomJoin.value) return raw.sqlJoin;
     const completeJoins = buildSnapshot().joins.filter(isJoinComplete);
     return completeJoins.length > 0 ? buildSqlJoin(completeJoins) : "-- 暂无关联关系";
 });
@@ -829,6 +838,8 @@ function importRawValues(showTip = true) {
 
     const next = markerState ? normalizeConfig(markerState.config) : inferLegacyConfig();
     if (next.joins.length === 0) next.joins = parseLegacyJoins();
+    // 无法无损生成的表达式必须保留原文与关联表元数据。
+    preservesCustomJoin.value = hasCustomJoinSql(raw.sqlJoin, buildSqlJoin(next.joins));
     Object.assign(config, next);
     const clearGeneratedDefaultDeny = shouldClearGeneratedDefaultDenySql(raw.sqlWhere, markerState);
     const storedSqlBody = stripDataPermissionMarker(raw.sqlWhere);
@@ -936,7 +947,7 @@ async function autoSyncToForm(requestId, regenerateSql) {
         if (regenerateSql) finalSql.value = buildAnnotatedSqlWhere(snapshot);
         const sqlWhere = composeDataPermissionSql(snapshot, finalSql.value);
         raw.sqlWhere = sqlWhere;
-        if (regenerateSql) {
+        if (regenerateSql && !preservesCustomJoin.value) {
             const sqlJoin = buildSqlJoin(snapshot.joins);
             const joinTables = buildJoinTables(snapshot.joins);
             raw.sqlJoin = sqlJoin;
@@ -1013,6 +1024,7 @@ function validateConfig() {
     if (!mainTableId.value || !mainTableName.value) throw new Error("请先选择模块绑定的数据表。");
     if (needsOwnerField.value && !safeIdentifier(config.ownerField)) throw new Error("请配置合法的数据负责人字段。");
     if (needsDepartmentField.value && !safeIdentifier(config.departmentField)) throw new Error("请配置合法的数据所属部门字段。");
+    if (preservesCustomJoin.value) return;
     config.joins.forEach((join, index) => {
         const table = tableForJoin(join);
         if (!table || !safeIdentifier(table.Name) || !safeAlias(join.alias) || !safeAlias(join.leftAlias) || !safeIdentifier(join.leftField) || !safeIdentifier(join.rightField)) {
@@ -1025,6 +1037,7 @@ async function ensureSystemUserJoin() {
     if (!needsOwnerJoin.value) return;
     const existing = config.joins.find((join) => String(tableForJoin(join)?.Name || join.tableName || "").toLowerCase() === "sys_user" && join.leftAlias === "A" && join.leftField === config.ownerField);
     if (existing) return;
+    if (preservesCustomJoin.value) throw new Error("当前自定义关联缺少负责人关系，无法自动生成上下级权限。");
     const userTable = tables.value.find((table) => String(table.Name || "").toLowerCase() === "sys_user") || await ensureTableByName("sys_user");
     if (!userTable) throw new Error("未找到 sys_user 表，无法生成本人和下级的层级权限。");
     const join = {

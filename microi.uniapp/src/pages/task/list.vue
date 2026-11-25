@@ -14,7 +14,7 @@
         <input v-model="keyword" confirm-type="search" placeholder="客户、任务编号、类型或服务人员" @input="scheduleSearch" @confirm="search" />
         <view v-if="keyword" class="search-box__clear" @tap="clearKeyword"><text>×</text></view>
       </view>
-      <view class="filter-button" :class="{ active: activeFilterCount }" hover-class="filter-button--pressed" @tap="filterVisible = true">
+      <view class="filter-button" :class="{ active: activeFilterCount }" hover-class="filter-button--pressed" @tap="openFilters">
         <text class="filter-button__icon">≡</text><text>筛选</text><text v-if="activeFilterCount" class="filter-button__badge">{{ activeFilterCount }}</text>
       </view>
     </view>
@@ -63,11 +63,11 @@
       @refresherrefresh="refresh"
       @scrolltolower="loadMore"
     >
-      <view v-if="hasActiveListFilters" class="task-filter-feedback">
-        <text>当前条件找到 {{ count }} 个任务</text>
-        <view class="task-filter-reset" hover-class="task-filter-reset--pressed" @tap="resetFilters">
+      <view v-if="hasActiveListFilters && !error && (!loading || displayRows.length)" class="task-filter-feedback">
+        <text>{{ timelinessLabel ? timelinessLabel + ' · 共' : '当前条件找到' }} {{ count }} 个任务</text>
+        <view class="task-filter-reset" hover-class="task-filter-reset--pressed" @tap="timeliness ? clearTimeliness() : resetFilters()">
           <view class="task-filter-reset__icon" aria-hidden="true"></view>
-          <text>重置筛选</text>
+          <text>{{ timeliness ? '清除时效' : '重置筛选' }}</text>
         </view>
       </view>
 
@@ -90,6 +90,7 @@
           <mci-task-card
             :item="taskCardItem(item)" :index="index"
             contact-label="安装联系人" phone-label="安装联系人电话"
+            :show-device-count="false" :bottom-text="formatTime(item.CreateTime) || '未填写'"
             :phone-composition="taskPhoneComposition(item)"
             :actions="taskRowActions(item)" :state-class="taskStateClass(item.state)"
             :state-label="taskStateLabel(item.state)"
@@ -116,6 +117,18 @@
       <view class="filter-sheet" @tap.stop>
         <view class="sheet-handle"></view>
         <view class="sheet-heading"><view><text class="sheet-title">更多筛选</text><text class="sheet-subtitle">筛选字段与后台配置同步，条件会自动保留</text></view><view class="sheet-close" @tap="filterVisible = false"><text>×</text></view></view>
+
+        <view class="filter-group">
+          <text class="filter-label">任务时效</text>
+          <view class="sort-tabs timeliness-tabs" role="radiogroup" aria-label="任务时效">
+            <view
+              v-for="option in timelinessOptions" :key="option.value"
+              :class="{ active: draftTimeliness === option.value }"
+              role="radio" :aria-checked="draftTimeliness === option.value"
+              @tap="draftTimeliness = option.value"
+            >{{ option.label }}</view>
+          </view>
+        </view>
 
         <view v-if="period === 'custom'" class="filter-group">
           <text class="filter-label">自定义时间范围</text>
@@ -152,7 +165,7 @@
           <view class="sort-tabs"><view :class="{ active: orderType === 'ASC' }" @tap="orderType = 'ASC'">时间升序</view><view :class="{ active: orderType === 'DESC' }" @tap="orderType = 'DESC'">时间降序</view></view>
         </view>
 
-        <view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="resetFilters(false)"><text>重置</text></view><view class="sheet-button sheet-button--primary" @tap="applyFilters"><text>查看结果</text></view></view>
+        <view class="sheet-actions"><view class="sheet-button sheet-button--plain" @tap="resetFilters"><text>重置</text></view><view class="sheet-button sheet-button--primary" @tap="applyFilters"><text>查看结果</text></view></view>
       </view>
     </view>
   </mci-page-shell>
@@ -178,6 +191,7 @@ import { executeViewAction } from '@/platform/view-actions.js'
 import {
   TASK_DATE_FIELDS,
   TASK_PERIODS,
+  TASK_TIMELINESS,
   TASK_STATES,
   loadTaskFilterConfig,
   loadTaskPeriodCounts,
@@ -201,6 +215,7 @@ export default {
     return {
       states: TASK_STATES,
       periods: TASK_PERIODS,
+      timelinessOptions: TASK_TIMELINESS,
       dateFields: TASK_DATE_FIELDS,
       rows: [],
       count: 0,
@@ -215,6 +230,8 @@ export default {
       repairAssignedOnly: false,
       state: '',
       type: '',
+      timeliness: '',
+      draftTimeliness: '',
       period: 'month',
       dateField: 'YujiSHSJ',
       customStart: '',
@@ -254,9 +271,10 @@ export default {
       return this.customStart && this.customEnd ? [`${this.customStart} 00:00:00`, `${this.customEnd} 23:59:59`] : null
     },
     typeOptions() { return Object.keys(this.typeCounts).map((name) => ({ name, count: this.typeCounts[name] })).filter((item) => item.name !== '换芯') },
+    timelinessLabel() { return this.timeliness ? this.timelinessOptions.find((item) => item.value === this.timeliness)?.label : '' },
     activeFilterCount() {
       const configured = this.taskFilterFields.reduce((count, field) => count + Number(hasListFilterValue(this.filterValues[field.key])), 0)
-      return Number(hasListFilterValue(this.city)) + configured + Number(this.orderType !== 'ASC') + Number(this.period === 'custom')
+      return Number(hasListFilterValue(this.city)) + configured + Number(this.orderType !== 'ASC') + Number(this.period === 'custom') + Number(!!this.timeliness)
     },
     hasActiveListFilters() {
       const defaultScope = this.isCustomerAccount ? 'all' : 'todo'
@@ -264,6 +282,7 @@ export default {
         String(this.keyword || '').trim()
         || this.state
         || this.type
+        || this.timeliness
         || this.period !== 'month'
         || this.dateField !== 'YujiSHSJ'
         || hasListFilterValue(this.city)
@@ -280,7 +299,7 @@ export default {
       return this.isCustomerAccount ? '可切换状态、时间或其他筛选条件' : '可切换状态、时间或选择“我参与的”“全部有权”'
     },
     displayRows() {
-      const rows = this.focusedTask ? [this.focusedTask, ...this.rows] : this.rows
+      const rows = this.focusedTask && !this.timeliness ? [this.focusedTask, ...this.rows] : this.rows
       const seen = new Set()
       return rows.filter((item) => {
         const id = String(item && (item.Id || item.id) || '')
@@ -390,6 +409,7 @@ export default {
         customerId: this.customerId,
         state: this.state,
         type: this.type,
+        timeliness: this.timeliness,
         period: this.period,
         dateField: this.dateField,
         customStart: this.customStart,
@@ -409,7 +429,7 @@ export default {
       if (!payload || !Array.isArray(payload.rows)) return null
       const fields = [
         'rows', 'count', 'stateCounts', 'typeCounts', 'periodCounts', 'pageIndex', 'keyword',
-        'customerId', 'state', 'type', 'period', 'dateField', 'customStart', 'customEnd',
+        'customerId', 'state', 'type', 'timeliness', 'period', 'dateField', 'customStart', 'customEnd',
         'city', 'filterValues', 'scope', 'mineOnly', 'orderType', 'finished', 'stale'
       ]
       fields.forEach((field) => {
@@ -429,6 +449,7 @@ export default {
         keyword: this.keyword.trim(),
         state: this.state,
         type: this.type,
+        timeliness: this.timeliness,
         period: this.period,
         customRange: this.customRange,
         dateField: this.dateField,
@@ -462,7 +483,7 @@ export default {
     async refreshRestoredTaskList(snapshot) {
       if (!this.rows.length) return this.loadData(true, true)
       const requestId = ++this.loadRequestId
-      const loadedCount = Math.max(this.pageSize, Math.ceil(this.rows.length / this.pageSize) * this.pageSize)
+      const loadedCount = this.taskRefreshPageSize()
       try {
         const result = await loadTasks(this.taskFilters({ pageIndex: 1, pageSize: loadedCount, refresh: true }))
         if (requestId !== this.loadRequestId) return
@@ -488,7 +509,7 @@ export default {
       if (reset) this.mciRestoreListPosition(0)
       const filters = this.taskFilters({ refresh })
       try {
-        const focusPromise = reset && this.focusTaskId
+        const focusPromise = reset && this.focusTaskId && !this.timeliness
           ? this.loadFocusedTask(refresh).catch(() => null)
           : Promise.resolve(this.focusedTask)
         const [result, focusedTask] = await Promise.all([loadTasks(filters), focusPromise])
@@ -520,6 +541,7 @@ export default {
         keyword: '',
         state: '',
         type: '',
+        timeliness: '',
         period: 'all',
         customRange: null,
         city: '',
@@ -541,8 +563,8 @@ export default {
         this.typeCounts = summary.typeCounts
         this.stateCounts = states
         let periods = summary.periodCounts
-        // 旧周期统计不接收任务来源；报修入口从同一授权列表计数，避免混入物联网和其它维修。
-        if (this.taskSource || !Object.keys(periods).length) periods = await loadTaskPeriodCounts(filters)
+        // 旧周期统计不接收报修来源与时效条件，这两个视图复用列表查询计数。
+        if (this.taskSource || this.timeliness || !Object.keys(periods).length) periods = await loadTaskPeriodCounts(filters)
         if (requestId !== this.loadRequestId) return
         this.periodCounts = periods
       } catch (error) {}
@@ -617,26 +639,47 @@ export default {
     },
     changeState(value) { if (this.state === value) return; this.state = value; this.loadData(true, true) },
     changeType(value) { if (this.type === value) return; this.type = value; this.loadData(true, true) },
-    selectPeriod(value) { this.period = value; if (value === 'custom') this.filterVisible = true; else this.loadData(true, true) },
+    selectPeriod(value) { this.period = value; if (value === 'custom') this.openFilters(); else this.loadData(true, true) },
     selectScope(scope) {
       if (this.isCustomerAccount || this.scope === scope) return
       this.scope = scope
       this.mineOnly = scope !== 'all'
       this.loadData(true, true)
     },
+    openFilters() {
+      this.draftTimeliness = this.timeliness
+      this.filterVisible = true
+    },
+    setTimeliness(value) {
+      if (value === this.timeliness) return
+      this.timeliness = value
+      // 新时效请求返回前，旧条件的卡片和角标不能显示在新结果中。
+      this.rows = []
+      this.count = 0
+      this.stateCounts = {}
+      this.typeCounts = {}
+      this.periodCounts = {}
+      this.stale = false
+    },
+    clearTimeliness() {
+      this.setTimeliness('')
+      return this.loadData(true, true)
+    },
     applyFilters() {
       if (this.period === 'custom' && !this.customRange) { uni.showToast({ title: '请选择完整时间范围', icon: 'none' }); return }
       if (this.customStart && this.customEnd && this.customStart > this.customEnd) { uni.showToast({ title: '开始日期不能晚于结束日期', icon: 'none' }); return }
       const validation = validateListFilters(this.taskFilterFields, this.filterValues)
       if (validation) { uni.showToast({ title: validation, icon: 'none' }); return }
+      this.setTimeliness(this.draftTimeliness)
       this.filterVisible = false
-      this.loadData(true, true)
+      return this.loadData(true, true)
     },
-    resetFilters(load = true) {
+    resetFilters() {
       this.keyword = ''; this.state = ''; this.type = ''; this.period = 'month'; this.dateField = 'YujiSHSJ'
       this.customStart = ''; this.customEnd = ''; this.city = []; this.filterValues = {}; this.scope = this.isCustomerAccount ? 'all' : 'todo'; this.mineOnly = this.scope !== 'all'; this.orderType = 'ASC'
+      this.setTimeliness('')
       this.filterVisible = false
-      if (load) this.loadData(true, true)
+      this.loadData(true, true)
     },
     async refresh() { this.refreshing = true; try { await this.loadFilterConfig(true); await this.loadData(true, true) } finally { this.refreshing = false } },
     loadMore() { this.loadData(false, false) },
@@ -644,7 +687,7 @@ export default {
       if (!this.taskDataChanged || !this.rows.length) return
       this.taskDataChanged = false
       const requestId = ++this.loadRequestId
-      const loadedCount = Math.max(this.pageSize, Math.ceil(this.rows.length / this.pageSize) * this.pageSize)
+      const loadedCount = this.taskRefreshPageSize()
       const anchor = { id: this.mciListAnchorId, offset: this.mciListAnchorOffset }
       try {
         const filters = this.taskFilters({ pageIndex: 1, pageSize: loadedCount, refresh: true })
@@ -662,9 +705,14 @@ export default {
       }
     },
     openTask(item) { this.mciNavigateToDetail(`/pages/task/detail?id=${encodeURIComponent(item.Id)}`) },
+    taskRefreshPageSize() {
+      const pages = Math.max(1, Math.ceil(this.rows.length / this.pageSize))
+      // 保持整页对齐，时效查询的大列表返回后，上拉仍从下一整页继续。
+      return (this.timeliness ? Math.min(pages, Math.floor(500 / this.pageSize)) : pages) * this.pageSize
+    },
     openTaskMap() {
       const filters = {
-        keyword: this.keyword.trim(), state: this.state, type: this.type, period: this.period,
+        keyword: this.keyword.trim(), state: this.state, type: this.type, timeliness: this.timeliness, period: this.period,
         customRange: this.customRange, dateField: this.dateField, city: this.taskCityStatisticValue(),
         extraWhere: this.buildTaskFilterWhere(),
         scope: this.scope,
@@ -791,6 +839,7 @@ export default {
 .filter-input { width: 100%; }
 .date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12rpx; }
 .sort-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #dbe6ea; border-radius: 7px; overflow: hidden; }
+.timeliness-tabs { grid-template-columns: repeat(3, 1fr); }
 .sort-tabs view { height: 70rpx; color: #657d86; background: #f7fafb; font-size: 23rpx; line-height: 70rpx; text-align: center; }
 .sort-tabs view.active { color: #fff; background: #087da8; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 14rpx; margin-top: 30rpx; }

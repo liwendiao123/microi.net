@@ -232,7 +232,4 @@ onBeforeUnmount(() => {
     50% { opacity: 0.45; transform: scale(0.78); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .is-busy .bluetooth-status-dot { animation: none; }
-}
 </style>

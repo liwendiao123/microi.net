@@ -31,5 +31,4 @@ onDeactivated(hideTip)
 .pe-scene-vector-tip { position:fixed;z-index:9999;pointer-events:none;max-width:260px;padding:7px 10px;border-radius:9px;border:1px solid rgba(34,211,238,.42);background:rgba(6,18,40,.96);box-shadow:0 10px 26px rgba(0,0,0,.5);font-size:12px;line-height:1.45;color:#e8f3ff; }
 .pe-scene-vector-tip b { display:block;font-weight:600;color:#eaf7ff;margin-bottom:2px; }
 .pe-scene-vector-tip span { display:block;color:#9fc6e8;font-size:11px; }
-@media(prefers-reduced-motion:reduce){.pe-scene-vector-enter{animation:none!important}.pe-scene-vector-mark{transition:none!important}}
 </style>

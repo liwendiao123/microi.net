@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {gzipSync} from 'node:zlib';
 import {platformPackageDirectories} from './platform-package-directories.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -211,6 +213,15 @@ export function buildBootstrapPackage(resourceDirectory = directory) {
     bundle.MicroService.RouteSnapshotJson = snapshot;
     bundle.MicroService.RouteSnapshotHash = createHash('sha256').update(snapshot).digest('hex');
     bundle.MicroService.RouteCount = bundle.Routes.length;
+    for (const asset of bundle.BuildAssets) {
+      if (asset.Path === bundle.MicroService.EntryPath) continue;
+      const content = Buffer.from(asset.FileByteBase64, 'base64');
+      const compressed = gzipSync(content, { level: 9 }).toString('base64');
+      if (compressed.length < asset.FileByteBase64.length) {
+        asset.GzipFileByteBase64 = compressed;
+        delete asset.FileByteBase64;
+      }
+    }
   }
   // 空库也须拥有商城菜单的最小祖先链，不携带同级的 SSO/AI/备份等菜单。
   const menus = new Map(packages.flatMap(pkg => pkg.SysMenus || []).map(menu => [menu.Id, menu]));
@@ -232,8 +243,12 @@ export function buildBootstrapPackage(resourceDirectory = directory) {
 }
 
 export function bootstrapOutputs(resourceDirectory = directory) {
+  const content = `${JSON.stringify(buildBootstrapPackage(resourceDirectory), null, 2)}\n`;
+  if (Buffer.byteLength(content) >= 4 * 1024 * 1024) {
+    throw new Error('启动恢复包超过 4 MiB 容量上限。');
+  }
   return new Map([
-    ['app.microi.bootstrap.json', `${JSON.stringify(buildBootstrapPackage(resourceDirectory), null, 2)}\n`],
+    ['app.microi.bootstrap.json', content],
     ['import-package.js', fs.readFileSync(path.join(directory, 'import-package.js'), 'utf8')]
   ]);
 }

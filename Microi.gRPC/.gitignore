@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+**/target/
+**/node_modules/
+**/__pycache__/
+**/.venv/
+**/microi_form_engine_pb2*.py

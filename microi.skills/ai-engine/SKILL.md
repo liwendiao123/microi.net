@@ -87,12 +87,12 @@ Ollama完整响应工具调用可附`index`；9.1.6+仅响应边界接受与数�
 并经现有 SaaS 目录授权；无新增模型 JSON 字段、占位 ApiKey 或环境变量。
 此类型只供固定导演原子使用，普通 Chat、前端 `model` 字符串、ApiKey 均不能开启 CPU 特例。
 它沿用 OpenAI 兼容工具协议，不依赖兼容接口可能忽略的 `num_gpu` 参数强制硬件。
-运维必须先部署独立、无 NVIDIA/等价 GPU 设备的 Ollama 服务，设置推理并发 1 与明确 CPU/内存上限，
+运维必须先部署独立、无 NVIDIA/等价 GPU 设备的 Ollama 服务，设置明确的推理并发与 CPU/内存上限，
 回读设备映射和实际推理；不能把已有 GPU 服务改名当作 CPU 隔离。
 
 CPU 导演使用配置主租户 Redis 的独立端点原子租约，
 `Microi:<配置主租户>:VideoFlow:CpuDirector:<规范端点SHA256>`；不占用、释放或检查媒体 GPU 槽。
-租约不设 TTL，跨 API 节点仅一轮可受理，真实发送前复核所有权。
+旧版租约不设 TTL，跨 API 节点仅一轮可受理，真实发送前复核所有权。
 未发送或供应商明确结束才按 owner 比较释放；超时、取消、5xx、断流与未知回执保持占用，
 不能按时间或暂时空闲自动清理。运维须先核对原模型回执及同一 CPU 服务，
 确认旧推理结束后再按既有管理员 Redis 能力处理该精确键，不删整个前缀。
@@ -100,6 +100,16 @@ CPU 导演使用配置主租户 Redis 的独立端点原子租约，
 需要固定 Managed 网关与工作室一起支持同号等待，不能把其它失败当作可重发。
 原 `Ollama` 仍沿用 GPU 仲裁；切换 CPU 不恢复或重新提交已成为 Unknown 的旧轮次。
 候选源码、物理 CPU 部署、真实 tools 回合和网页验收分别回报。
+
+**CPU 多会话候选（9.1.13）**：同一专用 MCP 增加 `configuration.cpuConcurrency`，
+整数 1–4，省略保留；SaaS 责任包交付 `AiVideoFlowCpuConcurrency` 的可空整数列，
+默认 1、表单只读。缺列时拒绝新字段写入，旧配置仍可维护；不能用普通表或环境变量替代。
+共享端点使用有限并行槽，跨用户/API 合计计数，与媒体队列独立。旧 V1 Unknown 计一个槽；
+仅旧键确实为空时原子建立 V2 栅栏，防止旧节点另起未计数请求。
+Unknown 仅占本人槽，不阻塞其它空槽；缩容保留并计入全部已受理请求，
+不自动取消、迁移、按 TTL 释放或重放。实际 Ollama 并行数、上下文和内存需独立匹配；
+先实测两会话重叠推理和完整工具轮，再提高配置。入口多槽不能证明模型真正并行，
+有限机器也不能承诺任意人数都无等待；现有 600 秒边界不变。
 
 CPU 导演的后续传输候选仅在已验证的无 GPU 服务上发送 `keep_alive=300`，
 让连续工具回合短暂复用已加载模型和前缀缓存；GPU 导演继续发送 `keep_alive=0`，
@@ -235,20 +245,25 @@ H3 有原生音画与对白嘴型能力；先核当前批准图与实际网页�
 
 实现、接入或验收剪辑时完整读取[CPU时间线合同](references/cpu-timeline-export.md)。固定24fps、本人私有原生资产引用、独立CPU串行队列及8TB资料盘scratch；逐镜保留原声/受控mix或replace，PCM私有中间件后仅最终一次AAC；字幕尚未接通。四项Managed/V8/SDK/MCP合同、正式AI收据表和SaaS预算字段须随宿主同步，不能把候选源码或本地FFmpeg小样当作客户已部署或100分钟性能通过。
 
-### 本机图像与视频的统一排队（最低9.0.2）
+### 本机图像与视频的持久队列（V1最低9.0.2）
 
 - 后端 `V8.AI.GetLocalMediaModels()`、`V8.AI.QueueLocalMedia(businessId)`、`V8.AI.GetLocalMediaTask(taskId)` 通过 Managed `platform-ai-runtime` 的同名动作暴露；入队参数仅 `BusinessId`，查询仅 `TaskId`。MCP `microi_ai` 的本机入队要求 `confirmExecution=原BusinessId`，目录与任务查询只读。不能提交客户端 Graph、节点、Endpoint、密钥、用户或租户覆盖；旧节点明确提示升级，不回退直连 ComfyUI。
-- 运行时实现在 `Microi.AI`，由现有 API 宿主注册，复用 `mci_background_task` 与固定原生 Worker `__microi_native_ai_local_media__`；全部用户、图像和视频模型共享一个物理 GPU 持久槽，重推理并发为 1。`mci_ai_gpu_slot` 和 `mci_ai_local_media_receipt` 归 AI助手应用，只有结构、只读字段及真实唯一索引，无用户菜单、GPU种子或执行数据。普通角色的通用 CRUD 被可信平台拒绝；管理员仍有既有运维权限。
+- 运行时实现在 `Microi.AI`，由现有 API 宿主注册，复用 `mci_background_task`；V1 固定原生 Worker `__microi_native_ai_local_media__` 让图像和视频共享一个持久 GPU 槽，并发为 1。V2 使用下述独立图片与视频队列。`mci_ai_gpu_slot` 和 `mci_ai_local_media_receipt` 归 AI助手应用，只有结构、只读字段及真实唯一索引，无用户菜单、GPU种子或执行数据。普通角色的通用 CRUD 被可信平台拒绝；管理员仍有既有运维权限。
 - 主租户 SaaS 的 `sys_osclients.AiLocalMediaRuntime` 是唯一配置源，归 SaaS引擎应用；缺失、空值或 `Enabled=false` 不启用。当前能力只接受配置主租户，不能宣称所有子租户可共享此运行时。不要增加环境变量、appsettings 开关、普通模型目录假条目或将客户业务 Hook 放进官方包。
-- V2 多节点媒体池目前是源码候选，必须确认实际运行版本、官方应用包及目标租户资源后才能配置。固定 image-1/image-2/video-1/video-2 的 2+2 仅为上限；按经实测批准的混合组合峰值、可用显存、可用内存与 CPU 导演后续增长预算共同准入。`mem_limit` 不是宿主内存预留；缺测量证据不得启用。V1 先排空、全部 API 和声明表升级完毕，再执行 MCP Inspect→Plan→Save 的 CAS；未知写先 Inspect。已提交或 Unknown 任务固定原工作节点实例及冻结档位查询，不得重复 POST；替换实例先排空。当前 MySQL 行锁、真实 GPU/混合峰值与客户网页链路需要独立验收，不能把候选测试表述为生产验收。
-- 管理页面调整并发需配套后端9.1.10和AI助手v9.0.9的Managed `platform-local-media-limits`：Inspect无业务参数；Plan传本次`ExpectedRevision`和整数`ImageConcurrency/VideoConcurrency`（各0–2）；明确确认后独立Save再传`ConfirmExecution=SAVE_LOCAL_MEDIA:{Tenant}:{Revision}`。固定`V8.Method.RunPlatformApiRuntime`的`LocalMediaLimits`适配器从宿主重新取实际DiyToken并复核当前平台管理员；拒绝普通用户、访问密钥及任意身份/全配置/worker覆盖。只对已配置V2做两字段补丁，0暂停该类新任务，不取消原单、不自动启用V2。未知写只Inspect；`Persisted`、`RuntimeVerified`和当前节点覆盖分别核验。MCP既有`microi_run_engine`可调用同一接口，无需新增任意配置代理。v9.0.9只兼容固定HTTP元数据及有界标量TestParam1并丢弃，不按下划线前缀宽放，不据传输字段授权；真实HTTP与内部调用均须验收。
+- 后端候选支持图片／视频独立等待和执行时限，默认图片基准 330 秒、视频基准 600 秒，执行上限分别 660、1200 秒；等待各 3600 秒。先 `Inspect` 查 `Timeouts` 并核对全部 API 节点版本，再用 `microi_manage_saas_local_media` 的独立 `configuration.timeouts` 变更原 Revision；不要对旧节点写入未知 SaaS 根字段。回退前经同一入口保存 `timeouts:null` 并回读 `CustomTimeoutsConfigured=false`。执行起点仅为首次确认同一原单运行，不能从 create_time、浏览器时钟或历史空转推断。未投递由原单安全结算；若已处于推理服务队列，必须有匹配原单的取消回复和后续队列／历史回读；运行超时必须有同一原单中断历史。成功成果优先，未知保留，禁止调用全局中断或自动重复生成。
+- V2 多节点媒体池必须确认实际运行版本、官方应用包及目标租户资源后才能配置。9.1.13候选扩展为固定 `image-1`…`image-10`、`video-1`…`video-2`，图片0–10、视频0–2，两类独立计数和领取；旧2+2批准不随软件上限放大。按实测混合组合峰值、可用显存、内存及CPU导演增长预算共同准入，图片额度不借用视频额度。`mem_limit` 不是宿主内存预留；缺测量证据不得启用。V1先排空、全部API和声明表升级完毕，再执行MCP Inspect→Plan→Save的CAS；未知写先Inspect。已提交或Unknown任务固定原工作节点实例及冻结档位查询，不得重复POST；替换实例先排空。真实GPU组合与客户网页链路独立验收，候选测试不代表生产容量。
+- 独立后端候选 `RoutingPolicy="MeasuredPoolWithLegacyExclusive/1"` 仅在所有API与工作区MCP升级后显式开启。已测精确image/video档继续现池批准/预算；其余原Enabled旧图和audio沿主Comfy在相同ResourceId门独占，不造Approval、不另建资源锁。省略策略保持原严格V2，普通业务请求不得传mode/endpoint/worker。目录、启用探测和入队使用同一可信逐档决策；已批准类别暂停不能退回独占绕过。独占意图先挡新poolclaim、原Submitted/Unknown可续查结算；独占完成后给池待单一个有界先领轮次，该轮替时间不得释放任何在途claim。存在意图时配置保存返回`LocalMediaExclusiveTasksRequireDrain`，先核原单；策略切换需V1、Pool、独占意图全部排空。现测量仍需关闭态V2；CPU导演不加入媒体门。软件10/2上限、fixture回归与生产实卡容量分别报告。
+- 管理页面复用Managed `platform-local-media-limits`：Inspect无业务参数；Plan传本次`ExpectedRevision`及整数`ImageConcurrency/VideoConcurrency`；后端9.1.10旧范围各0–2，9.1.13候选返回`MaximumImageConcurrency=10/MaximumVideoConcurrency=2`，页面按可信能力显示，字段缺失回退旧2/2。明确确认后独立Save再传`ConfirmExecution=SAVE_LOCAL_MEDIA:{Tenant}:{Revision}`。固定`V8.Method.RunPlatformApiRuntime`的`LocalMediaLimits`适配器重取实际DiyToken并复核管理员；拒绝普通用户、访问密钥及身份/全配置/worker覆盖。只补两个上限，0暂停该类新领取，不取消原单、不自动启用V2。未知写只Inspect；`Persisted`、`RuntimeVerified`和逐节点覆盖分别核验。既有`microi_run_engine`覆盖，不新增任意配置代理。Managed v1.1.0已覆盖测量动作，扩容无需空升该正文；固定HTTP元数据兼容不放宽业务字段或授权。
 - 首次容量测量需额外配套新版Managed资源（候选），复用同一入口六动作 `InspectMeasurement/PlanMeasurement/StartMeasurement/GetMeasurement/CancelMeasurement/ApproveMeasurement`。先Inspect取Revision，Plan仅传RequestId/ExpectedRevision/Items[{BusinessId,WorkerId}]；本人真实预留且未投递原单才可用。Start保留原输入及PlanSha256，确认串`START_LOCAL_MEDIA_MEASUREMENT:{PlanId}:{PlanSha256}`；Cancel确认串`CANCEL_LOCAL_MEDIA_MEASUREMENT:{PlanId}`，Approve另传ExpectedRevision及`APPROVE_LOCAL_MEDIA_MEASUREMENT:{PlanId}:{Revision}`。Get只传PlanId，未知写先查原号，不换号、复制已成功任务或重发媒体。测量在关闭态V2与生产共享资源门，持久原样本/哈希链/签名报告；任何观察者重启、采样缺口、未知或失败原单均拒批，取消仅停未POST原单，Submitted/Unknown续查同一Prompt。独立审批复读所有样本及原生成功信封，按同档最坏worker峰值加10%并逐路累计，预算不足拒绝；只存批准，不自动enabled。先1图→1视频→2图→2视频→2图+2视频真实验证，不能将离线夹具当实卡容量或未知外部GPU负载隔离证明。`PrepareMeasurementApproval`不向V8公开，既有MCP `microi_run_engine`覆盖这些动作。
 - 首次登记未测量拓扑时，`microi_manage_saas_local_media.configuration` 只有显式 `enabled:false` 且 `schemaVersion:2` 才允许 `pool.Approvals:[]`；启用、缺状态或旧版本仍拒绝空批准。其余身份、worker、预算和 CAS 不放宽，生产 pool Schema 保持非空批准。回读只按权威 `Enabled=false/SchemaVersion=2` 选择关闭态安全投影，不信调用参数；完整 API 部署和真实测量批准后才能生产启用。
+- 首次测量停用档位时，`InspectMeasurement` 仅向授权管理员返回安全规格。业务应用应使用自己的受管接口建立管理员本人、已预留且尚未投递的原单；`Load` 回执标记 `MeasurementOnly` 后，普通原生入队拒绝该单。测量继续使用冻结原始档位、图摘要和 worker 的签名计划。管理员撤权会阻止未投递的测量，但已提交或状态未知的原单仍按原号读取结果，不重新投递。
+- 声明 `SubjectMaskPoints` 的受管档位通过 `V8.AI.InspectPrivateVideoAsset` 建立本人私有视频检查任务。提交与绑定时复核原文件归属、当前素材授权、摘要、选段及正负点坐标；继续复用既有私有文件服务、媒体队列及正式容量测量。只验 MIME、前端预览或离线 ComfyUI 成片不足以证明授权和素材链路。
+- 9.1.13候选测量支持1–12张真实原单，类别最多10图/2视频，worker身份不能重复；第13项拒绝。基础1图→1视频→2图→2视频→2图+2视频仍可复用，更高图片组合须按同档位逐级真实测量，不能复制成功原单。固定12路名单同时进入领取、排空、留存和统计，旧Unknown仍计资源；批准维度、软件最大值与当前配置值分别展示。
 - 配置限定物理 GPU、可信私网 ComfyUI、业务准入接口和批准版本化工作流。图按只读目录挂载到 `/app/App_Data/local-media/workflows`，保存精确 SHA-256；只有实测成功的宽高、帧数、参考图数和显存阈值能设为启用。目录的 Ready 是当前配置可选择，不是所有硬件、质量或长片一致性保证。
 - 业务先在同一事务提交任务与积分预占，再由独立请求入队；运行时只读取已提交业务信封。准入接口的 `Load/Claim/Complete/Fail/Unknown` 先调用 `V8.Method.RequireLocalMediaDispatchContext(V8.Param)`，宿主校验不可伪造的原生上下文、精确引擎、动作、租户、负责人、业务编号、摘要、原生任务和栅栏。`StopHttp`、参数标记或当前用户本身都不能代替此证明。
 - `Load`发生在原生任务创建前，没有后台任务Id/fence。9.0.2原生调用同时建立精确引擎/租户的既有Managed协议作用域以通过StopHttp边界，再由独立LocalMedia封套校验业务；其后各回调仍校验原任务fence。不得关闭业务准入接口的StopHttp/匿名限制、伪造后台任务字段或用临时接口绕开。目录Ready、报价成功和Queued业务行均不能代替实际持久任务与GPU生成闭环。
 - 服务端冻结请求、批准 Profile 和运行配置及摘要；提交前持久化 Submitted，丢失响应只查询同一个带连字符 UUID，不再次 POST。ComfyUI 不保证同 UUID 去重，重启会丢失内存历史；查无明确结果保持 Unknown 并人工核对，不能自动重生或自动退费。终态先持久收据，再释放 GPU，恢复不会再次生成。
-- 参考图最多两张，每张不超过 10 MiB，须由画布按批准宽高裁剪或留边后导出静态 PNG；校验完整 PNG 块、CRC 与结尾，拒绝 APNG、多图和尺寸不符，不能拉伸人物。结果保存当前用户私有 HDFS 的永久 `FilePath`；本人查询才签发临时 `FileUrl` 并标记 `UrlIsTemporary=true`，不要把签名 URL 当永久资产。
+- 参考图须由画布按批准宽高裁剪或留边后导出静态 PNG，每张不超过 10 MiB；校验完整 PNG 块、CRC 与结尾，拒绝 APNG、多图和尺寸不符，不能拉伸人物。图片档最多两张。兼容版本的 `MiniMaxH3ReferenceToVideo` 纯图参考档可单独批准三至九张，`Reference0` 至 `Reference8` 必须依实际数量按序使用独立 `LoadImage.image`，全部连到参与输出的 Ref2VA，三图以上的 Data URL 合计不超过 20 MiB。上线前从真实目录核对准确参考图数、固定图摘要及可用状态，在相同规格实测生成；节点的端口数不代表已批准全部组合。旧接口仍可能只接受两图。结果保存当前用户私有 HDFS 的永久 `FilePath`；本人查询才签发临时 `FileUrl` 并标记 `UrlIsTemporary=true`，不要把签名 URL 当永久资产。
 - 先部署匹配的 Core/AI/API 9.0.2 或更新版，再安装声明相同最低运行时的AI助手包、SaaS配置字段及后台任务依赖。9.0.1虽修复客户端禁用写入事件的边界，但首次Load尚缺原生协议准入，不应把目录或模拟测试当作真实生成已通过。任务归属、准入与积分预留的服务端事件必须始终执行；回读表、索引、准入接口、关闭/启用目录和真实生成结果。应用包、MCP源码或模拟测试不代表 GPU 已部署；未知结果、跨用户拒绝、崩溃恢复、单槽并发、计费和实际图像/视频质量分别验收。
 
 ### 受控批准档位配置（9.1.10配套候选）
@@ -263,6 +278,17 @@ Plan纯静态并回 `ProfileEnableValidationPending`；Save持相同Revision及
 再锁行复核CAS。V2每个可接单worker还需实测批准及已经保存回读的身份；图中没有受支持模型加载器时拒绝启用。
 自定义加载器其它依赖需运维单独核验。探测不加载权重、不推理，不证明全部模型、模型字节、质量或网页验收。未知保存只Inspect，
 不用普通表、SQL或V8旁路。无新增元数据时不空升商城包，宿主/MCP发行与目标部署分别验收。
+
+### 自定义配音节点与失败诊断（9.1.15）
+
+`MicroiQwenTTS` 的只读就绪检查严格验证真实 `text/voice_id/language/seed` 四字段协议，
+声线和语言必须命中真实枚举；兼容原四字段节点及已有可选 `style_preset` 闭合枚举，
+未知字段、自由文本风格及其它自定义加载器仍拒绝。文件存在、模型目录 Ready、
+实际推理与网页效果分别验收，不因本次兼容而自动启用被停用的档位。
+
+现有 SaaS 配置失败响应可附安全 `ProfileKey` 和最多 16 个去重的
+`UnsupportedLoaderTypes`。配套工作区 MCP 只在失败时投影这两项，继续丢弃任意
+Data、图、地址和密钥；旧已加载工具不保证自动热更新，须核对真实运行版本。
 
 ### 媒体目录与图片任务的 Managed 调用
 

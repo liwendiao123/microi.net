@@ -12,8 +12,10 @@ import {
   proposalInstallationDeviceBatchValues,
   proposalInstallationDeviceValues,
   proposalInstallationDraft,
+  nextProposalInstallationOrder,
   proposalInstallationWriteValues
 } from '../src/tenants/xjy/proposal-installation-points.mjs'
+import { relatedListOrder } from '../src/platform/related-list-order.mjs'
 
 const relatedListSource = readFileSync(
   new URL('../src/components/mci-business-related-list/mci-business-related-list.vue', import.meta.url),
@@ -42,6 +44,24 @@ test('new and copied installation points receive independent ids', () => {
   assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   assert.notEqual(first, second)
   assert.notEqual(proposalInstallationDraft(first).Id, proposalInstallationDraft(second).Id)
+})
+
+test('TableChild uses the platform menu order before limiting or paging rows', () => {
+  const fields = [{ Id: 'point-order-id', Name: 'Paixu' }]
+  const menu = { DefaultOrderBy: '[{"Id":"point-order-id","Type":"DESC"}]' }
+  assert.deepEqual(relatedListOrder(menu, fields), {
+    _OrderBy: 'Paixu',
+    _OrderByType: 'DESC',
+    _OrderBys: { Paixu: 'DESC', Id: 'DESC' }
+  })
+  assert.equal(relatedListOrder({ DefaultOrderBy: '[bad json' }, fields)._OrderBy, 'CreateTime')
+  assert.match(relatedListSource, /\.\.\.this\.relatedOrder,\s*_Where: extraWhere/)
+})
+
+test('point order is allocated from the highest active sort value, including sparse and legacy data', () => {
+  assert.equal(nextProposalInstallationOrder([]), 1)
+  assert.equal(nextProposalInstallationOrder([{ Paixu: null }, { Paixu: '-4' }]), -3)
+  assert.equal(nextProposalInstallationOrder([{ Paixu: '9' }, { Paixu: 2 }, { Paixu: 20 }, { Paixu: 50, IsDeleted: 1 }]), 21)
 })
 
 test('device selection fills model id and device name', () => {
@@ -84,12 +104,13 @@ test('inline write values are normalized and allow incomplete point drafts', () 
   })
 })
 
-test('proposal preview uses the configured card limit, navigates on edit, and puts copies first', () => {
+test('proposal preview uses the configured card limit and reloads the authoritative order after adding or copying', () => {
   assert.match(relatedListSource, /return this\.isPreview\s*\? this\.rows\.slice/)
   assert.match(relatedListSource, /this\.isProposalInstallationQuickMode\s*\? this\.proposalInstallationHasMore/)
   assert.match(relatedListSource, /openProposalPointEdit\(row\)/)
   assert.match(relatedListSource, /mode: 'Edit'/)
-  assert.match(relatedListSource, /this\.rows = \[copied, \.\.\.this\.rows\.filter/)
+  assert.match(relatedListSource, /await this\.createProposalPoint\(row, true\)/)
+  assert.match(relatedListSource, /await this\.createProposalPoint\(draft\)/)
   assert.doesNotMatch(relatedListSource, /isProposalPointEditing/)
 })
 
@@ -118,7 +139,7 @@ test('copy keeps every business field while excluding id and audit fields', () =
   const row = {
     Id: 'old-id', AnzhuangCS: '测试点位', ShuizhiYQ: 'RO反渗透',
     DashuiFS: '刷卡', JiareFS: '速热式', GaofengQS: 30,
-    CreateTime: '2026-08-16', CreateUserId: 'user-1'
+    Paixu: 9, CreateTime: '2026-08-16', CreateUserId: 'user-1'
   }
   const fields = Object.keys(row).map((Name) => ({ Name, component: 'Text' }))
   fields.push({ Name: 'LayoutOnly', component: 'CollapseGroup' })
@@ -126,7 +147,7 @@ test('copy keeps every business field while excluding id and audit fields', () =
     AnzhuangCS: '测试点位', ShuizhiYQ: 'RO反渗透', DashuiFS: '刷卡',
     JiareFS: '速热式', GaofengQS: 30
   })
-  assert.match(relatedListSource, /proposalPointWriteEnvelope\(row, id, true\)/)
+  assert.match(relatedListSource, /proposalPointWriteEnvelope\(\{ \.\.\.row, \[orderField\]: order \}, id, copyAllFields\)/)
 })
 
 test('all 17 visible installation business fields can participate in one batch patch', () => {

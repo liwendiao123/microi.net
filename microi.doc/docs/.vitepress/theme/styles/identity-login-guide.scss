@@ -238,9 +238,4 @@ html:lang(zh) body:has(.mci-login-guide-marker) {
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .mci-login-jumps a {
-      transition: none;
-    }
-  }
 }

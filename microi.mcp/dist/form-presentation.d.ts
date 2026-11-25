@@ -19,4 +19,8 @@ export declare const FORM_PRESENTATION_METADATA: {
 export declare function presentationValue(record: Record<string, unknown>, lower: string, upper: string, values: readonly string[]): unknown;
 export declare const tableAlignValue: (record: Record<string, unknown>) => unknown;
 export declare const fieldDescriptionModeValue: (record: Record<string, unknown>) => unknown;
+/** MCP 的暂存属性不进入数据库；null 恢复显示，省略不改其它导航键。 */
+export declare function normalizeFormNavigationVisibility(value: unknown): Record<string, boolean> | undefined;
+/** 从当前租户回读后仅合并两个键，复用现有 FormPresentation 列，不新增后端字段。 */
+export declare function mergeFormNavigationVisibility(current: unknown, flags: Record<string, boolean>): string;
 //# sourceMappingURL=form-presentation.d.ts.map

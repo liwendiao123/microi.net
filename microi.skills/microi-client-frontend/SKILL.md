@@ -19,8 +19,10 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 右上角授权类型优先读取公开启动配置 `SysConfig.PlatformEdition`，兼容旧版会话查询；
 `SysConfig.HideSystemLicenseVersion` 缺省关闭，标签可点击跳转 `/license`，不能因一次请求失败永久消失。
 
+吾码前端框架与官网的动效不读取系统「减少动态效果」偏好。侧栏底部水纹在前台自动循环播放，文档隐藏时暂停，恢复可见时继续，不设置独立的播放控件。
+
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=210ff0ccd6a4df08967f1a9b26f6bc10b59aecc90b4c86b4848cb49b9ed9aafd -->
+<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=1e12d59450cdc3334b5571e2a7fb08d5c56e2b047485feb6e213dc5d996f6b6a -->
 ## 单行文本插槽按钮约定
 
 - `diy-input.vue` 的插槽按钮行为存储在 `diy_field.Config.SlotButtonV8Code`。
@@ -40,7 +42,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 手机列表在摘要旁直接显示主新增／发起申请，继续复用原新增权限、父记录写模式、显隐和工作流管线；不能把唯一新增入口藏在操作菜单里。搜索右侧使用【更多】与【收缩／展开】文字说明，前者打开高级筛选，后者仅改变卡片次级字段展示。搜索框可用36px可见表面配合44px命中范围，不能为了紧凑裁掉输入、焦点或按钮。手机PageTabs使用小字号、独立选中表面和可滚动完整标签，保留角标、键盘和真实筛选；收缩必须连字段标签、值及生成分隔符一起隐藏，并保留原编辑状态。
 - 手机表单同时清除`.field-form`继承的300px最小高度，短分组自然收缩；同一分组使用一层主题表面与轻分隔，不给每个字段套卡片。只改外层`min-height:0`不能解决内部空白，必须量测实际Tab、表单与末字段的几何。输入和说明保留44px，长控件独占整行。
 - 手机表单分组横向单行可滚动，查看态由`diy-form--view-mode`区分，短字段按名称和值同行，长字段保持展开；普通字段说明通过可聚焦、可点击的提示按钮读取，布局组件自身说明保留。全屏须量测遮罩内层padding，而不能只断言Dialog的width=100%。
-- 全屏表单的容器和标题栏都使用直角，包括Dialog及Drawer，不能只清外壳圆角后残留标题栏的圆角或顶部装饰边。表单【更多】是任务入口，可按用户要求保留主题色圆形、轻阴影、入场／菜单动效，与列表停靠操作分别设计；减少动态时停用动画。底部AI入口只显示机器人图标，仍保留“打开AI助手”的可访问名称及原路由、开关和安全区。
+- 全屏表单的容器和标题栏都使用直角，包括Dialog及Drawer，不能只清外壳圆角后残留标题栏的圆角或顶部装饰边。表单【更多】是任务入口，可按用户要求保留主题色圆形、轻阴影、入场／菜单动效，与列表停靠操作分别设计。底部AI入口只显示机器人图标，仍保留“打开AI助手”的可访问名称及原路由、开关和安全区。
 - 完整 AI 助手在桌面默认显示历史摘要，标题右侧收起、主区域左上角展开，新建对话保留桌面侧栏；手机默认收起，打开时历史单独滚动，首页嵌入态继续按需加载。显示侧栏不能预取所有历史正文，既有本人、团队只读及租户授权边界保持不变。
 - 修改后运行 `Microi.Client/tests/mobile-framework-layout.spec.mjs`、表单工具栏及密度回归，真实量测 390px 手机的搜索/按钮、全屏边界、字段高度和底栏遮挡，并回归桌面历史收起展开、明暗及租户主题。编译与静态测试不能代替真实截图。
 - 目录、手机列表与表单共同改动时，还运行`mobile-workspace-polish.spec.mjs`，在原菜单检查筛选、选中/取消、查看/编辑切换、字段说明、分组与长内容；无写入意图的界面验收不保存真实业务记录。
@@ -78,7 +80,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=6127b9fd2b04839ea362158a0e51eed44415b6f956ea7109739227bf43f3d693 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=437022056a243c7a9e427030e43394ef13c94d4e05c6ea270f5b27140bf5a9b2 -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -185,9 +187,9 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 ### 框架来源标识与水印（强制）
 
 - 微服务和定制组件的来源标识必须由 Microi.Client 宿主统一渲染，子应用不得各自实现。微服务来源入口只向当前登录用户 `Level >= 9999` 展示，普通用户、未知或非法等级、受限访问密钥会话不显示标签、关闭按钮及源码详情；不从账号名称、`_IsAdmin` 或子应用元数据推断权限。定制组件的原有来源展示保持兼容，不新增 `RenderSourceBadgeMode`、自动收起或全局关闭配置。
-- `V8.OpenAppDialog` / Drawer 等标准弹层的来源标识放在标题文字之后，不提供关闭按钮；菜单/整页微服务由 `micro-app/host.vue` 在内容区右上角直接渲染，管理员可手动关闭当前页面实例的标识，切换实例或账号后恢复。当前用户等级降低后立即隐藏入口并关闭已展开详情；这只控制来源辅助工具，不能改变业务菜单、关闭 Tab、弹层或后端源码/MCP 鉴权。不得依赖外围路由组件猜测菜单微服务。修改时运行 `tests/microservice-source-badge-permission.spec.mjs` 与既有来源及宿主契约回归。
+- `V8.OpenAppDialog` / Drawer 等标准弹层的来源标识放在标题文字之后。菜单/整页微服务在 `TagsView` 的页签标题后显示主题色图标，右键「微服务详情」使用同一图标并按所选页签读取来源。当前用户等级降低后立即隐藏入口并关闭已展开详情；业务菜单、关闭 Tab、弹层和后端源码/MCP 鉴权继续走原契约。修改时运行 `tests/microservice-source-badge-permission.spec.mjs` 与既有来源及宿主契约回归。
 - 来源标识使用可点击的 `button` 语义，普通按钮为 `cursor:pointer`，可拖动菜单胶囊使用 `grab/grabbing`；拖动阈值、边界和 Tab 右键详情遵守 `microi-microservice`。点击后用可拖动、居中、亮/暗色适配的宿主 Element Plus 弹层展示（圆角遵循 ui-design，不强制大圆角） AppKey、PageKey、应用内/框架路由、版本、源码定位、运行入口、发布/挂载状态和租户坐标，并生成可复制的 MCP 修改指令；公开详情不得包含 DiyToken、访问密钥、私有配置或用户敏感字段。
-- 框架水印覆盖 `100vw × 100vh` 且固定 `pointer-events:none`。开启后内容空值默认 `$SysTitle$ - $UserName$`（用户名为空回退账号）、方向默认 `DiagonalUp`、密度默认 `Comfortable`、字号空值/0 默认 14，透明度空值/0 默认 30；亮色、深色、弹层、键盘和减少动态效果模式都要验收。
+- 框架水印覆盖 `100vw × 100vh` 且固定 `pointer-events:none`。开启后内容空值默认 `$SysTitle$ - $UserName$`（用户名为空回退账号）、方向默认 `DiagonalUp`、密度默认 `Comfortable`、字号空值/0 默认 14，透明度空值/0 默认 30。验收亮色、深色、弹层和键盘操作。
 
 ### 用户级界面偏好（强制）
 
@@ -208,7 +210,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 
 - 边角风格先读取当前用户 `CornerStyle`：`round/square` 显式覆盖；空值或 `System` 继承租户 `sys_config.CornerStyle`，租户空值默认为圆角。不得把空个人值提前归一为 `round`，否则会阻断租户直角设置。
 - 桌面经典布局使用 `NavigationLayout=Side/Top/TopSide`，个人空值或 `System` 继承租户，租户空值为 TopSide；`MenuChildExpandMode` 全局空值为 Right。`TopSide` 将一级放顶部，当前一级的二级及更深菜单复用原侧栏；仅此模式按已授权路由递归过滤隐藏项，可访问叶子为0或1时整块隐藏侧栏并释放内容宽度，切换到多于1项时恢复；单目录有多个可达叶子仍保留侧栏，自动显隐不改个人折叠偏好。侧栏仍支持收起及 `MenuChildExpandMode=System/Down/Right`，收起后的叶菜单使用既有向右弹出面板显示真实名称，保留多级分支、键盘焦点与Escape，不重复叠加Tooltip。顶部导航复用当前权限路由、角标与外链，空间不足收纳到更多菜单；移动端仍采用底部导航。当前路由与一级归属由 `hybrid-navigation.js` 统一投影，禁止修改共享权限树。
-- 侧栏与角色管理组织树共用 `MciResizablePane`：右边缘拖拽、可访问分隔条、方向键/Shift/Home/End 和收起按钮必须同样可用。`sys_user.SidebarWidth/RoleTreeWidth` 为 nullable 整数像素（160–600），`SidebarCollapsed/RoleTreeCollapsed` 为 nullable 0/1；使用当前账号的 Managed 偏好白名单保存。拖拽中仅预览，松开提交，取消或卸载释放指针。视口夹紧保留主内容宽度，不能把夹紧值覆盖长期偏好；窄屏禁拖，旧租户仅用账号/租户/API 隔离的设备回退。侧栏空宽度沿用 `sys_config.MenuWidth` 后回退240px，角色树默认240px。
+- 侧栏与账号、角色、部门的组织树共用 `MciResizablePane`：右边缘拖拽、可访问分隔条、方向键/Shift/Home/End 和收起按钮必须同样可用。`sys_user.SidebarWidth/RoleTreeWidth` 为 nullable 整数像素（160–600），`SidebarCollapsed/RoleTreeCollapsed` 为 nullable 0/1；使用当前账号的 Managed 偏好白名单保存。拖拽中仅预览，松开提交，取消或卸载释放指针。视口夹紧保留主内容宽度，不能把夹紧值覆盖长期偏好；窄屏禁拖，旧租户仅用账号/租户/API 隔离的设备回退。侧栏空宽度沿用 `sys_config.MenuWidth` 后回退240px，组织树默认240px。
 - 顶部主导航与工作区 Tabs 是不同层级：`Top/TopSide` 的当前一级使用独立短底线，hover/focus 前景显式跟随可读主题，禁止继承 Element 的低对比品牌色。长弹出菜单使用独立主题表面、无异色顶边和内部滚动，嵌套层仍 Teleport；顶部菜单标题与品牌不显示 title/alt/Tooltip 类提示浮层，保留完整 aria-label 无障碍名称；顶栏整条背景色带须贴合视口或所属壳层左右边界，不能把内部 padding 当成全宽验收，内容区留白独立处理。窄视口“更多”菜单也遵守同一契约。
 - 顶部导航整行（含功能图标和账号姓名）使用主题运行时的 `--sidebar-*` 可读表面与前景；主题面板和业务弹层保留自身语义表面。主题入口为齿轮，界面密度在同一主题面板调整，已安装 `sys_user.UiDensityScale` 时保存当前账号、个人空值继承 `sys_config.UiDensityScale`，旧租户才使用按租户/账号隔离的设备回退；AI 入口使用圆圈内 AI 字母 SVG，不能回退魔法棒或图片。
 - 头像菜单【修改密码】使用标准 `DiyCustomDialog + MicroAppDialog` 打开现有平台服务 `/personal-settings`，仅传 `Data.Action=ChangePassword` 选择密码展示模式；不能用宿主输入决定目标账号/租户，不新建密码旁路。当前密码校验、Passkey/TOTP/严格人脸一次性票据与提交继续复用个人中心，成功或卸载清除密码输入。定向回归使用 `hybrid-navigation.spec.mjs`、`password-dialog.spec.mjs` 和个人偏好资源测试。

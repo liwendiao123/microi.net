@@ -12,7 +12,10 @@
         <label>联系人<input v-model.trim="form.Name" required maxlength="50" autocomplete="name" /></label>
         <label>联系电话<input v-model.trim="form.Phone" required maxlength="50" type="tel" autocomplete="tel" /></label>
         <label>授权版本<select v-model="form.ProductType"><option v-if="capabilities.ProductType === 'Enterprise'" value="Enterprise">企业版 Enterprise</option><option value="Personal">个人版 Personal</option></select></label>
-        <label>系统授权到期（本地时间）<input v-model="form.ExpirationDate" type="datetime-local" /><small>留空使用账号权益到期时间。</small></label>
+        <div class="mci-license-runtime-expiration">
+          <label>系统授权到期（本地时间）<input v-model="form.ExpirationDate" :disabled="canChoosePermanent && permanent" type="datetime-local" /><small>留空使用账号权益到期时间。</small></label>
+          <label v-if="canChoosePermanent" class="mci-license-permanent"><input v-model="permanent" type="checkbox" />永久</label>
+        </div>
         <label>更新服务到期（本地时间）<input v-model="form.UpdateExpirationDate" type="datetime-local" /><small>留空默认一年，且不超过系统授权期限。</small></label>
         <label class="mci-license-wide">当前账号密码<input v-model="password" type="password" required maxlength="512" autocomplete="current-password" placeholder="验证当前授权账号，签发后清除" /></label>
         <div v-if="captchaRequired" class="mci-license-wide mci-license-captcha">
@@ -36,7 +39,7 @@
       <div v-else-if="records.length" class="mci-license-history">
         <article v-for="record in records" :key="record.Id">
           <div class="mci-license-record-title"><strong>{{ record.Company || record.Name }}</strong><span>{{ recordStatus(record) }}</span></div>
-          <dl><div><dt>硬件指纹 HID</dt><dd>{{ record.HID }}</dd></div><div><dt>授权版本</dt><dd>{{ record.ProductType === 'Enterprise' ? '企业版' : record.ProductType === 'Personal' ? '个人版' : record.ProductType }}</dd></div><div><dt>系统授权到期（UTC）</dt><dd>{{ record.ExpirationDate || '—' }}</dd></div><div><dt>更新服务到期（UTC）</dt><dd>{{ record.UpdateExpirationDate || '—' }}</dd></div><div><dt>最近签发 / 更新时间</dt><dd>{{ record.UpdateTime || record.CreateTime || '—' }}</dd></div></dl>
+          <dl><div><dt>硬件指纹 HID</dt><dd>{{ record.HID }}</dd></div><div><dt>授权版本</dt><dd>{{ record.ProductType === 'Enterprise' ? '企业版' : record.ProductType === 'Personal' ? '个人版' : record.ProductType }}</dd></div><div><dt>系统授权到期（UTC）</dt><dd>{{ formatLicenseExpiration(record.ExpirationDate) }}</dd></div><div><dt>更新服务到期（UTC）</dt><dd>{{ record.UpdateExpirationDate || '—' }}</dd></div><div><dt>最近签发 / 更新时间</dt><dd>{{ record.UpdateTime || record.CreateTime || '—' }}</dd></div></dl>
           <button type="button" class="mci-license-secondary" :disabled="recordStatus(record) !== '已授权' || !!downloading || submitting" @click="downloadRecord(record)">{{ downloading === record.Id ? '正在下载…' : '↓ 下载 License 文件' }}</button>
         </article>
       </div>
@@ -47,8 +50,8 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
-import { downloadLicenseContent, licenseRecordStatus, toLicenseUtc } from '../utils/license-files.js'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { canChoosePermanentLicense, downloadLicenseContent, formatLicenseExpiration, licenseRecordStatus, permanentLicenseExpiration, toLicenseUtc } from '../utils/license-files.js'
 
 const props = defineProps({
   capabilities: { type: Object, required: true },
@@ -57,6 +60,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['refresh-access'])
 const form = reactive({ HID: '', Company: '', Name: props.capabilities.Name || '', Phone: props.capabilities.Phone || '', ProductType: props.capabilities.ProductType, ExpirationDate: '', UpdateExpirationDate: '', Remark: '' })
+const permanent = ref(false)
+const canChoosePermanent = computed(() => canChoosePermanentLicense(props.capabilities))
 const password = ref(''), captchaValue = ref(''), captchaId = ref(''), captchaImage = ref('')
 const captchaRequired = ref(false), captchaResolved = ref(false), captchaLoading = ref(false)
 const submitting = ref(false), error = ref(''), success = ref(''), records = ref([])
@@ -108,7 +113,8 @@ async function generate() {
   success.value = ''
   try {
     const input = { ...form, Account: props.capabilities.Account, Password: password.value,
-      ExpirationDate: toLicenseUtc(form.ExpirationDate), UpdateExpirationDate: toLicenseUtc(form.UpdateExpirationDate) }
+      ExpirationDate: canChoosePermanent.value && permanent.value ? permanentLicenseExpiration : toLicenseUtc(form.ExpirationDate),
+      UpdateExpirationDate: toLicenseUtc(form.UpdateExpirationDate) }
     if (captchaRequired.value) Object.assign(input, { CaptchaId: captchaId.value, CaptchaValue: captchaValue.value })
     const data = await props.publicRequest('Apply', input)
     if (!alive) return
@@ -162,6 +168,8 @@ onUnmounted(() => { alive = false; historyGeneration++; captchaGeneration++; pas
 .mci-license-wide { grid-column: 1 / -1; }
 .mci-license-form input, .mci-license-form select, .mci-license-form textarea { width: 100%; min-width: 0; box-sizing: border-box; min-height: 42px; padding: 10px 12px; border: 1px solid var(--portal-line, var(--vp-c-divider)); border-radius: var(--mci-radius-md, 6px); background: var(--portal-bg, var(--vp-c-bg-alt)); color: var(--portal-text, var(--vp-c-text-1)); font: inherit; }
 .mci-license-form input:focus-visible, .mci-license-form select:focus-visible, .mci-license-form textarea:focus-visible, .mci-license-files button:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
+.mci-license-form .mci-license-permanent { display: flex; align-items: center; margin-top: 6px; }
+.mci-license-form .mci-license-permanent input { width: 16px; min-height: 16px; padding: 0; }
 .mci-license-primary, .mci-license-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 16px; border: 1px solid var(--portal-line, var(--vp-c-divider)); border-radius: var(--mci-radius-md, 6px); color: var(--portal-text, var(--vp-c-text-1)); background: var(--portal-bg, var(--vp-c-bg-alt)); font: inherit; font-size: 13px; cursor: pointer; line-height: 1.2; }
 .mci-license-primary { background: var(--vp-button-brand-bg, var(--vp-c-brand-3)); color: var(--vp-button-brand-text, #fff); border-color: var(--vp-button-brand-bg, var(--vp-c-brand-3)); }
 .mci-license-primary:hover { background: var(--vp-button-brand-hover-bg, var(--vp-c-brand-3)); border-color: var(--vp-button-brand-hover-bg, var(--vp-c-brand-3)); color: var(--vp-button-brand-hover-text, var(--vp-button-brand-text, #fff)); }

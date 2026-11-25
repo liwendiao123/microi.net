@@ -29,6 +29,7 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 | 文件迁移 | `microi_import_external_attachment`、`microi_upload_file_base64` | 从 URL、本机/UNC 或 Base64 写入 HDFS |
 | Redis / MongoDB 日志 | `microi_redis_*`、`microi_query_mongodb_logs`、`microi_write_mongodb_log` | 诊断和显式确认后的维护 |
 | AI、翻译、OCR | `microi_chat`、`microi_translate*`、`microi_ocr_recognize` | 调用当前租户可信配置的服务 |
+| 本地媒体与导演配置 | `microi_manage_saas_local_media`、`microi_manage_saas_videoflow` | 当前主租户管理员按Revision维护独立媒体队列和受管导演目录 |
 | 数据库备份 | `microi_list_database_backup_tenants`、`microi_run_database_backup` | 提交带幂等键的持久化备份任务 |
 | 访问密钥 | `microi_list_my_access_keys`、`microi_create_my_access_key`、`microi_revoke_my_access_key` | 管理当前用户自己的限期访问密钥 |
 | 登录配置盘点 | `microi_get_login_configuration` | 只读查询账号密码/短信、Passkey、TOTP、五种固定外部 Provider、SSO、严格人脸与访问密钥的配置责任，核对固定回调及 Secret 元信息 |

@@ -4,7 +4,7 @@ outline: [2, 3]
 
 # Docker 部署
 
-在 Linux 服务器安装 Microi吾码。**新装选 ①，已有环境更新选 ②；③ 是移除容器，请谨慎操作。**
+在 Linux 服务器安装 Microi吾码。**新装选 ①，更新选 ②，独立安装面板选 ③。④ 会移除安装容器，请谨慎操作。**
 
 WebSocket 与 API 共用 HTTP(S) 地址下的 `/diy-websocket`，不是另一个固定端口；默认安装中 API 宿主端口通常为 `61601`，遇到占用会整体顺延。MQTT 与 TCP 分别映射到 API 容器的 `1883/tcp`、`1885/tcp`，以安装器输出和实际编排为准。反向代理需支持 WebSocket Upgrade；HTTPS 前端应连接 HTTPS API，避免混合内容被浏览器阻止。
 
@@ -15,12 +15,13 @@ WebSocket 与 API 共用 HTTP(S) 地址下的 `/diy-websocket`，不是另一个
 | 想部署什么 | 本页入口 |
 | --- | --- |
 | 吾码整套平台 | [一键安装 / 更新](#最重要的-3-条命令) · [离线安装](#离线一键安装吾码) |
+| 吾码面板与后端微服务 | [独立安装](#独立安装吾码服务器运维面板) · [配置与使用](#吾码服务器运维面板) |
 | 视觉引擎第三方服务 | [轻量编排与群晖五步部署](#vision-third-party) |
 | 单独部署数据库、缓存、存储或程序 | [MySQL / Redis / MongoDB / MinIO / API + Web 等独立编排](#docker-手动编排部署) |
 
 各环境标题显示在本页大纲中；编排代码默认收起，点击对应“展开”即可复制完整内容。
 
-## 最重要的 3 条命令 {#最重要的-3-条命令}
+## 最重要的 4 条命令 {#最重要的-3-条命令}
 
 <div class="mci-docker-commands">
 
@@ -52,9 +53,26 @@ url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3
 
 </div>
 
-<div class="mci-docker-command is-remove">
+<div class="mci-docker-command is-panel">
 
 <span class="mci-docker-command__number">03</span>
+
+### 独立安装吾码面板（支持后端微服务） {#独立安装吾码服务器运维面板}
+
+安装支持 Java 后端微服务的 `v2.0.3`，默认入口为 HTTPS `61890`。已有面板请使用[原目录升级](#更新面板与离线安装)。
+
+```bash
+panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh
+(if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) &&
+  sed -i 's/\r$//' install-microi-panel.sh &&
+  bash install-microi-panel.sh --image registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.3
+```
+
+</div>
+
+<div class="mci-docker-command is-remove">
+
+<span class="mci-docker-command__number">04</span>
 
 ### 移除安装容器
 
@@ -83,7 +101,7 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 <details>
 <summary>下载失败？使用 GitHub 镜像</summary>
 
-将新装或更新命令中的下载地址替换为 [GitHub 安装脚本](https://github.com/ITdos/microi.net/blob/master/数据库、案例、文档、资料/install-microi.sh) 的 Raw 地址；其余参数不变。[GitHub 源码](https://github.com/ITdos/microi.net) · [GitHub 安装说明](https://github.com/ITdos/microi.net/tree/master/数据库、案例、文档、资料)
+使用 GitHub 时，可以在对应脚本页面复制 Raw 地址，替换上述命令的下载地址。[整站安装脚本](https://github.com/ITdos/microi.net/blob/master/数据库、案例、文档、资料/install-microi.sh) · [独立面板安装脚本](https://github.com/ITdos/microi.net/blob/master/数据库、案例、文档、资料/install-microi-panel.sh) · [GitHub 源码](https://github.com/ITdos/microi.net) · [GitHub 安装说明](https://github.com/ITdos/microi.net/tree/master/数据库、案例、文档、资料)
 
 </details>
 
@@ -186,23 +204,6 @@ SaaS 标准空库开通也使用同一入口；需要包含可信领取协议的
 
 ## 其它安装方式
 
-### 独立安装吾码服务器运维面板（可选） {#独立安装吾码服务器运维面板}
-
-> **可选项：** 按需独立安装或补装；如已通过一键安装获得运维面板，无需重复安装。
-
-需要先准备服务器环境时，可直接安装 **Microi.Panel / 吾码服务器运维面板**，再在插件市场安装 Nginx、数据库、MinIO、翻译和 OCR 等服务。面板使用独立账号和 HTTPS 入口，可以与宝塔、1Panel 使用不同端口共存。完整说明见 [服务器运维面板](/doc/server-panel/overview.html)。
-
-在 Linux SSH 终端复制下面一行，按提示填写域名或服务器 IPv4。已有 Docker 会直接复用；没有 Docker 时会询问安装。默认入口端口 `61890`、目录 `/microi/panel`，账号 `paneladmin`，随机密码保存于 `/microi/panel/config/admin-password`。
-
-```bash
-panel_url=https://gitee.com/ITdos/microi.net/raw/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh; (if command -v curl >/dev/null 2>&1; then curl -fSL -o install-microi-panel.sh "$panel_url"; else wget -O install-microi-panel.sh "$panel_url"; fi) && sed -i 's/\r$//' install-microi-panel.sh && bash install-microi-panel.sh
-```
-
-安装脚本也提供 [GitHub 备用下载](https://github.com/itdos/microi.net/raw/refs/heads/master/%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh)。
-
-面板与业务服务分别安装。现有 Microi.Ops 使用原 Compose 迁移为 Microi.Panel，保留原账号、目录、端口及任务账本，具体步骤见 [Ops 迁移](/doc/server-panel/overview.html#从-microi-ops-迁移)。同一主机只运行一个吾码 Ops/Panel 控制器。
-
-
 ### 离线一键安装吾码 {#离线一键安装吾码}
 
 <details class="mci-docker-detail">
@@ -284,6 +285,8 @@ bash install-microi.sh --repair-network
 :::
 
 本提示只针对平台 NL2SQL / NL2V8 的旧向量检索链路。视觉引擎使用本页专用编排，默认 `vision + media`；可选 `behavior` 由同名 profile 管理，不依赖旧 Qdrant。
+
+<!--@include: ../../.vitepress/partials/panel-installation.md-->
 
 ## 更新、维护与常见问题
 
@@ -425,8 +428,11 @@ Quartz 池两个独立池均分，每池至多 100，`Min Pool Size=0`。主租�
 bash install-microi.sh --resource-audit
 ```
 
-该命令只读取容器名、内存/Swap 上限、`CgroupParent` 与 OOM 状态，不读取密码或环境变量。
-`Memory=0` 表示没有单容器硬帽；只有 API/数据库处于旧 95% 父池，也不代表其它容器已受保护。
+该命令读取本机的物理内存、当前可用内存和 Swap 总量，以及当前 Docker Engine 中所有容器的
+名称、运行状态、内存/Swap 上限、`CgroupParent` 和 `OOMKilled`。审计覆盖自定义命名、
+停止的容器和同机部署的其它服务，读取字段中不包含密码或环境变量。
+`Memory=0` 表示没有单容器硬帽。空 `CgroupParent` 表示没有显式配置，需要结合宿主实际
+cgroup 核对父级预算。容器重建后事故前的 `OOMKilled` 状态可能丢失，需结合内核日志和历史监控判断。
 应先检查实际峰值、重 SQL、全部同机服务和备份，再在维护窗口调整原编排、数据库内部配置与父池。
 保留客户自定义限额；不要直接重跑新装、删除卷或把整套服务一次性停掉。
 
@@ -2187,6 +2193,8 @@ location / {
 
 在「SaaS 引擎 → 后端运行配置」填写 `MicroiOpsUrl`，更新「SaaS引擎」「系统日志/监控」「应用商城」后，从「系统引擎 → 服务器运维面板」进入；配置项显示为「服务器运维面板地址」，兼容字段仍为 `MicroiOpsUrl`。入口和平台连接信息都不包含运维密码。允许嵌入的 Web Origin 填入 `OPS_ALLOWED_FRAME_ORIGINS`，以分号分隔；推荐平台与 Ops 使用同站点的不同 HTTPS 子域名。浏览器阻止跨站 iframe Cookie 时使用新窗口入口。
 
+内置「服务器更新」支持主租户交互式管理员查看宿主检查回执、手动触发检查和调整启用策略。该入口需要部署支持对应协议的宿主执行器，并使用专用 Unix socket 接入吾码 API。检查成对核对 API/Web 的版本与镜像摘要。执行器只提供观察时，后台会显示「仅检查」，自动更新按钮保持不可用。允许自动切换的执行器须在 API/Web 重启期间继续运行，并负责切换前排空、数据恢复及切换后验证。
+
 独立面板登录成功后，可在「平台连接」再次登录吾码平台。该登录读取当前系统设置、RSA 密码公钥、`EnableCaptcha` 和隐私协议；开启验证码时显示验证码，设置读取失败时不会绕过验证。平台账号只用于必要日志回传，不取代独立运维权限。平台密码不持久保存，DiyToken 在 Ops 本地加密，解除连接后移除。
 
 #### 目录、日志与保留策略
@@ -2711,7 +2719,7 @@ networks:
 
 一键安装器可按实际版本支持 SQL Server、达梦、PostgreSQL，具体镜像、恢复流程和内部端口由安装器生成；本页历史手工编排没有这三类数据库的完整 YAML。RabbitMQ、Elasticsearch、OnlyOffice 也不是本页原有独立编排，不把不存在的历史内容冒充恢复。
 
-更早版本的 API + Web 中曾包含 Watchtower。删除前最后完整版本已由[吾码服务器运维面板](/doc/server-panel/overview.html)替代，因此不重新引入每 10 秒自动更新、更新已停止容器及清理旧镜像的默认配置。已有 Watchtower 的迁移按上面的面板说明处理，升级前仍需保留回滚镜像和数据备份。
+更早版本的 API + Web 中曾包含 Watchtower。当前使用[吾码面板](#吾码服务器运维面板)管理更新。已有 Watchtower 的迁移按上面的面板说明处理，升级前保留回滚镜像和数据备份。
 
 Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网络保留原格式。需要 API 内网访问时，在现有 API Compose 中合并对应 external 网络，不能把容器内 localhost 当作另一容器。视觉引擎使用本页独立轻量编排，默认两服务、行为服务显式选装，不依赖旧 Qdrant，也不要求重复安装本节 Ollama。
 
@@ -2728,7 +2736,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 | 全部吾码容器统一加入 `microi.slice` | 当前共享池仅用于 API 与新建主数据库；面板独立限额，其它服务按各自配置运行。NAS 不默认启用 systemd Slice |
 | MySQL “8 GB 优化”固定 `5G` 缓冲、较大连接/IO参数 | 当前保留完整 16 GiB 示例并按预算调整。旧 `innodb_flush_log_at_trx_commit=2` / `sync_binlog=1000` 代表持久化取舍，SSD 不会使延迟刷盘天然无风险；不能把旧套餐直接覆盖生产配置 |
 | 翻译服务通过额外 API 环境变量配置 | 已改为 SaaS 引擎的翻译 Provider / URL / Key；生产 API 仍只接受本页十项启动配置。独立翻译服务的自身环境变量继续按其 Compose 配置 |
-| Vue 2 / .NET 8、旧 `microi-os` / `microi-client` 镜像名 | 仅用于原版本维护；当前源码的 .NET 10、Vue 3、`microi-web` 和打包目录见下文，不混用旧 Dockerfile |
+| Vue 2 / .NET 8、旧 `microi-os` / `microi-client` 镜像名 | 仅用于原版本维护。当前源码使用 .NET 11、Vue 3、`microi-web` 和下文的打包目录 |
 
 已有项目确需保留 Schema 向量增强时，部署 Ollama、`nomic-embed-text` 与 Qdrant 后，还需由管理员在 **AI 引擎 → 向量数据库（可选）** 配套核对 `EnableVectorDatabase`、`EmbeddingApiUrl`、`QdrantHost`、`QdrantPort`、`QdrantApiKey`。默认关闭或字段为空时不连接、初始化或同步向量服务；安装容器不会自动打开开关，也不会批量改写 `mic_ai`。HTTP 与旧 gRPC 的 collection / 向量维度要与实际模型输出一致，不能沿用早期把 `nomic-embed-text` 一概写成 384 维的描述。详见 [AI 引擎的 Schema 检索与可选向量配置](../system-engine/ai-engine.md)。这条兼容链路与视觉行为模型无关。
 
@@ -2743,7 +2751,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 
 ### 本地打包并上传 Docker 镜像：后端
 
-当前后端为 .NET 10。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。旧文的 .NET 8、`COPY net8.0/` 只对应旧版本，不能用于当前项目。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`；不要把整个源码或普通编译目录作为发布产物复制。
+当前 API 使用 .NET 11，运行镜像包含 ASP.NET Core 11。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`。
 
 下面是当前运行时 Dockerfile。构建机需已有依赖访问权限；Node 运行时也是现有后端运行依赖，不能只留下 .NET 基础镜像。
 
@@ -2752,7 +2760,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 
 ```dockerfile
 ARG MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
-ARG MICROI_ASPNET_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/dotnet-aspnet:10.0.13
+ARG MICROI_ASPNET_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/dotnet-aspnet:11.0.0
 FROM ${MICROI_NODE_IMAGE} AS node-runtime
 FROM ${MICROI_ASPNET_IMAGE} AS base
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
@@ -2992,7 +3000,7 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 
 既有自定义容器名需先由管理员明确登记，不能凭名字包含 microi 扩大删除范围。仅 `api/web` 参与
 对应仓库历史镜像回收；`data` 只监测数据盘。失败与待恢复任务的保护不自动过期，核对并完成原任务后才释放。
-发布状态与安装候选验收以 [服务器面板说明](/doc/server-panel/overview.html) 为准；源码完成不等于所有客户已升级。
+发布状态与安装候选验收见[吾码面板说明](#吾码服务器运维面板)。
 
 
 ## MySQL 注意事项 {#mysql-注意事项}

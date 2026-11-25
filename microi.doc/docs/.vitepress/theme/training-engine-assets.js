@@ -1,5 +1,8 @@
+import { monthlyOvertime, salesOrders, shortDramaOriginals } from './training-case-originals.js'
+
 // 实景截图、官方文档配图和明确标注的后台流程示意；经官方 MCP 上传并独立验签，源码只保留 CDN 清单。
 export const trainingEngineAssets = {
+  "ai-short-drama": shortDramaOriginals,
   "module-engine": [
     {
       "alt": "module-engine",
@@ -51,6 +54,7 @@ export const trainingEngineAssets = {
     }
   ],
   "template-engine": [
+    salesOrders,
     {
       "alt": "表格与表单模板引擎预览",
       "fileName": "microi-training-template-engine-doc-1.jpg",
@@ -112,6 +116,7 @@ export const trainingEngineAssets = {
     }
   ],
   "microservice-engine": [
+    monthlyOvertime,
     {
       "alt": "威讯 CRM 客户地图微服务嵌入吾码后台菜单，展示客户分布、聚合点位与附近客户列表",
       "fileName": "microi-training-microservice-engine-doc-1.jpg",

@@ -411,17 +411,4 @@ html:lang(zh) {
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .mci-ai-capability-actions a,
-    .mci-ai-analysis-gallery img,
-    .mci-ai-creative-overview img {
-      transition: none;
-    }
-
-    .mci-ai-capability-actions a:hover,
-    .mci-ai-analysis-gallery a:hover img,
-    .mci-ai-creative-overview a:hover img {
-      transform: none;
-    }
-  }
 }

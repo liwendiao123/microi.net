@@ -95,6 +95,29 @@ const BLUEPRINT_GUIDE = `# Microi 业务架构蓝图（System Blueprint）协议
 `;
 export function registerBlueprintTools(server, client, context) {
     const osClient = context.osClient;
+    server.tool('microi_query_business_model', `读取 ${osClient} 已发布的业务指标目录或绑定，或由管理员查看接口静态血缘。工具只读，沿用当前租户和用户权限。`, {
+        action: z.enum(['MetricCatalog', 'ResolveMetric', 'AnalysisCatalog', 'Lineage', 'LineageOverview', 'Impact']),
+        modelKey: z.string().trim().max(64).optional(),
+        bindingKey: z.string().trim().max(64).optional(),
+        question: z.string().trim().max(500).optional(),
+        engineKey: z.string().trim().max(128).optional(),
+        sourceType: z.enum(['engine', 'datasource', 'form', 'field', 'workflow']).optional(),
+        resourceId: z.string().trim().max(64).optional(),
+        cursor: z.string().trim().max(64).optional(),
+        target: z.string().trim().max(110).optional(),
+        page: z.number().int().min(1).max(500).optional(),
+    }, async ({ action, modelKey, bindingKey, question, engineKey, sourceType, resourceId, cursor, target, page }) => {
+        if ((['MetricCatalog', 'ResolveMetric'].includes(action) && !modelKey)
+            || (action === 'ResolveMetric' && !bindingKey && !question)
+            || (action === 'Lineage' && (!(sourceType && sourceType !== 'engine') ? !engineKey : !resourceId))
+            || (action === 'Impact' && !target)) {
+            return { ...textResult('请提供当前动作需要的模型、指标、接口或引用目标。'), isError: true };
+        }
+        return apiText('业务本体查询', await client.executeEngine('platform-business-model', {
+            Action: action, ModelKey: modelKey, BindingKey: bindingKey, Question: question,
+            EngineKey: engineKey, SourceType: sourceType, ResourceId: resourceId, Cursor: cursor, Target: target, Page: page,
+        }));
+    });
     server.tool('microi_get_blueprint_schema', 'Return the System Blueprint protocol guide (3-layer model: domain/process/behavior). Read this BEFORE creating or editing any blueprint, especially when AI is generating systems for the first time.', {}, async () => textResult(BLUEPRINT_GUIDE));
     server.tool('microi_list_blueprints', `List business blueprints for OsClient ${osClient}. Lightweight metadata only (no BlueprintData). Use this to discover existing system blueprints before generating new code.`, { keyword: z.string().optional().describe('Search by Name/Code/Description') }, async ({ keyword }) => apiText('Blueprints', await client.listBlueprints(keyword)));
     server.tool('microi_get_blueprint', `Get full blueprint detail (including BlueprintData JSON) by Id or Name. AI MUST call this before generating any system code so generation is grounded on the blueprint, not guessed. OsClient: ${osClient}`, { blueprintId: z.string().describe('Blueprint Id or Name (Name fallback if Id not matched)') }, async ({ blueprintId }) => apiText('Blueprint Detail', await client.getBlueprint(blueprintId)));

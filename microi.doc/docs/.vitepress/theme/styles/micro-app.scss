@@ -426,7 +426,4 @@ body:has(.mci-micro-app-page) .VPDoc .micro-app-case img {
   .micro-app-note-strip { grid-template-columns: 1fr; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .micro-app-hero__actions a { transition: none; }
-}
 }

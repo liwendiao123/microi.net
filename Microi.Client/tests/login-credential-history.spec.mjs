@@ -189,7 +189,7 @@ test("login SFC wires branding, remembered accounts, classic default, and AI mot
     assert.match(component, /@keyframes mciLoginEnergySweep/);
     assert.match(component, /@keyframes mciLoginCurrentTrace/);
     assert.match(component, /@keyframes mciLoginCardBreath/);
-    assert.match(component, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.doesNotMatch(component, /prefers-reduced-motion/);
     assert.match(component, /--mci-login-control-radius:\s*12px/);
     assert.match(component, /class="login-appearance-button login-theme-trigger"/);
     assert.doesNotMatch(component, /class="login-appearance-button login-wallpaper-trigger"/);
@@ -207,7 +207,7 @@ test("login SFC wires branding, remembered accounts, classic default, and AI mot
     assert.match(component, /class="login-wallpaper-layer login-wallpaper-layer--current"/);
     assert.match(component, /SetActiveLoginWallpaper\(wallpaper\)/);
     assert.match(component, /PreviousLoginWallpaperUrl = shouldAnimate \? previousUrl : ""/);
-    assert.match(component, /PrefersReducedLoginMotion\(\)/);
+    assert.doesNotMatch(component, /PrefersReducedLoginMotion/);
     assert.match(component, /#divLogin\.is-wallpaper-transitioning \.login-wallpaper-layer--current/);
     assert.match(component, /mciLoginThemeWash/);
     assert.match(component, /LoginThemeSignature\(\)[\s\S]*?ThemeColor \|\| "#409eff"/);

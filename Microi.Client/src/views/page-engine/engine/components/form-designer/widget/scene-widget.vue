@@ -61,10 +61,10 @@ watch(dataSource, load)
 watch(() => props.widgetObj.widgetParams?.[0]?.typeOptions?.dataJson, () => { if (!dataSource.value) load() }, { deep: true })
 watch(() => pageEngineStore.formData.JsonObj?.formConfig?.lastRefreshTime, load)
 
-// 指针高光只更新当前命中的节点，整张场景共用一条 RAF；触屏/减少动态模式不启用。
+// 指针高光只更新当前命中的节点，整张场景共用一条 RAF；触屏不启用。
 const clearPointer = () => { if (frame) cancelAnimationFrame(frame); frame = null; pointerTarget?.removeAttribute('data-scene-pointing'); pointerTarget = null }
 const movePointer = event => {
-  if (paused.value || isDesign.value || event.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (paused.value || isDesign.value || event.pointerType === 'touch') return
   const target = event.target.closest('[data-scene-pointer]')
   if (!target || !root.value?.contains(target)) return clearPointer()
   if (pointerTarget !== target) clearPointer()
@@ -175,6 +175,5 @@ onBeforeUnmount(() => { disposed = true; request++; observer?.disconnect(); clea
 @keyframes pe-scene-drift { to { background-position: 180px 180px; } }
 @keyframes pe-scene-scan { to { transform: translateY(1000px); } }
 @keyframes pe-scene-marquee { to { transform: translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) { .pe-scene *, .pe-scene *::after { animation: none !important; transition: none !important; } .pe-scene .pe-scene-hover-lift:hover { transform: none; } }
 @supports not (backdrop-filter: blur(1px)) { .pe-scene .pe-scene-surface-glass { background: var(--pe-scene-surface); } }
 </style>

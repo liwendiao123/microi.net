@@ -40,6 +40,10 @@ function execute(params = {}, options = {}) {
     Method: {GetCurrentToken:()=>({CurrentUser:{Id:'user'},OsClient:'xjy',Token:'fixture'})},
     Http:{PostResponse:request=>{
       const body = JSON.parse(request.PostParamString); requests.push(body); urls.push(request.Url)
+      if (body._Where?.[0]?.[0] === 'Id' && body._Where[0][2] === null) return {StatusCode:200,Content:JSON.stringify({
+        Code: options.denied || options.orderReadDenied ? 0 : 1, Data:[], DataCount:0,
+        DataAppend:{FieldAccess:{Fields:{[options.lowercaseField?'dingdanje':'DingdanJE']:{Visible:!options.hideOrderAmount}}}}
+      })}
       if (body._TableChildAuth && options.invalidChildAuth) return {StatusCode:200,Content:JSON.stringify({Code:0,Msg:'父记录无权访问'})}
       if (options.denied) return {StatusCode:200,Content:JSON.stringify({Code:0,Msg:'没有菜单权限'})}
       let visible = (options.orders || orders).filter(row=>row[0] !== 'hidden')
@@ -73,20 +77,27 @@ test('关闭后包括过期、断约、未来合同；买断累计值不变，�
   assert.deepEqual(result.Data.Metrics,{rental:'1200.00',buyout:'400.00',annualFilter:'60.00',sum:'21000.00'})
 })
 
-test('关联订单统计通过完整父子授权查询，仅汇总当前客户，不要求独立子菜单权限',()=>{
+test('关联订单 Tab 统计校验读取权限，并与列表沿用同一模块个人范围',()=>{
   const auth={ParentRowId:'customer-A',ParentFieldId:'order-field',Parent:{ParentRowId:'ancestor'}}
   const params={_TableChildAuth:auth,Filters:{SelectedStatus:'待审批'}}
   const {result,requests,queries,urls}=execute({...params,SysMenuId:''})
   assert.equal(result.Code,1,result.Msg)
   assert.deepEqual(result.Data.StatusCounts,{All:2,进行中:1,待审批:1})
   assert.equal(result.Data.Metrics.sum,'5000.00')
-  assert.deepEqual(requests[0]._TableChildAuth,auth)
-  assert.equal(requests[0]._SysMenuId,undefined)
-  assert.equal(requests[0].ModuleEngineKey,menuId)
-  assert.equal(urls[0],'https://api.jifulii.com/apiengine/platform-module-data')
+  assert.deepEqual(requests[0]._Where,[['Id','=',null]])
+  assert.equal(requests[0]._SysMenuId,menuId)
+  assert.deepEqual(requests[1]._TableChildAuth,auth)
+  assert.equal(requests[1]._SysMenuId,undefined)
+  assert.equal(requests[1].ModuleEngineKey,menuId)
+  assert.equal(urls[1],'https://api.jifulii.com/apiengine/platform-module-data')
   assert.ok(queries.every(q=>!Object.values(q.bindings).includes('hidden')))
   const denied=execute(params,{invalidChildAuth:true})
   assert.equal(denied.result.Code,0);assert.equal(denied.queries.length,0)
+  for(const options of [{orderReadDenied:true},{hideOrderAmount:true},{hideOrderAmount:true,lowercaseField:true}]) {
+    const blocked=execute(params,options)
+    assert.equal(blocked.result.Code,0);assert.equal(blocked.queries.length,0)
+    assert.equal(blocked.requests.length,1)
+  }
 })
 
 test('快捷状态只改变金额；其余状态角标不消失，状态零值可见',()=>{

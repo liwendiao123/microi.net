@@ -54,7 +54,6 @@ onBeforeUnmount(() => { cancel(); observer?.disconnect(); window.removeEventList
 .mci-resizable-pane__handle:hover::after,.mci-resizable-pane__handle:focus-visible::after,.is-resizing .mci-resizable-pane__handle::after { opacity:.9;height:40px; }
 .mci-resizable-pane__handle:focus-visible::after { outline:2px solid var(--mci-text-link,var(--el-color-primary));outline-offset:3px; }
 .sidebar-container-microi .mci-resizable-pane__handle::after { background:var(--sidebar-text-color); }
-@media(prefers-reduced-motion:reduce) { .mci-resizable-pane__handle::after { transition:none; } }
 .mci-resizable-pane__toggle { position:absolute;right:0;top:8px;z-index:7;width:22px;height:26px;padding:2px;border:1px solid var(--mci-border-color,var(--el-border-color));border-radius:var(--mci-radius-sm,6px);background:var(--el-bg-color-overlay);color:var(--el-text-color-primary);cursor:pointer; }
 .mci-resizable-pane__toggle svg { width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8; }
 .mci-resizable-pane__toggle:focus-visible { outline:2px solid var(--mci-text-link,var(--el-color-primary));outline-offset:2px; }

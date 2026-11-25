@@ -16,7 +16,7 @@
 ### 📦 下载源码与 .NET 环境
 
 - 使用 Git 从开源地址拉取最新代码：[GitHub 仓库](https://github.com/itdos/microi.net) / [Gitee 仓库](https://gitee.com/ITdos/microi.net)
-- 下载并安装 .NET 10 SDK：[.NET 下载页](https://dotnet.microsoft.com/zh-cn/download)
+- 下载并安装 .NET 11 SDK（`11.0.100` 或更新的 .NET 11 SDK）。[.NET 下载页](https://dotnet.microsoft.com/zh-cn/download)
 
 Windows 中若旧源码编译 `Microi.MongoDB.Driver` 时出现 `MSB3936`，且错误路径包含
 `obj/upstream/MongoDB.Driver/Linq/...`，请更新源码后重新生成。新版将已验证的上游源码
@@ -68,13 +68,13 @@ Gitee ZIP 下载与 Git 克隆在同一提交下都包含该修复；这类错�
 
 ### 🖥️ 使用 Visual Studio 2026 打开解决方案（Windows 推荐）
 
-1. 安装 [Visual Studio 2026](https://visualstudio.microsoft.com/zh-hans/) 及“ASP.NET 和 Web 开发”工作负载，使用其配套 .NET 10 SDK。
+1. 安装支持 .NET 11 SDK 的 [Visual Studio](https://visualstudio.microsoft.com/zh-hans/) 及“ASP.NET 和 Web 开发”工作负载。
 2. 打开仓库中的 `Microi.Server/Microi.net.sln`，等待全部项目加载，右键解决方案执行“还原 NuGet 程序包”。`Microi.Anderson.sln` 是创建人完整源码入口，不适用于公开源码。
 3. 确认 `Dependencies` 与 `Tests/Fixtures` 内的项目没有被卸载；还原成功后，将 `Microi.net.Api` 设为启动项目并生成。
 4. **必须**配置 `Microi.Server/Microi.net.Api/appsettings.json`，说明同上。
 
-::: warning .NET 10 与 IDE 版本
-.NET 10 SDK 10.0.1xx 至少需要 Visual Studio 2026 18.0；后续 SDK 功能带应搭配对应更新的 IDE。Visual Studio 2022 17.14 不支持以 `net10.0` 为目标，即使另外安装 .NET 10 SDK 仍会出现 `NETSDK1233`。可升级 IDE，或使用 .NET CLI / VS Code。详见 [Microsoft SDK 与 Visual Studio 版本矩阵](https://learn.microsoft.com/zh-cn/dotnet/core/porting/versioning-sdk-msbuild-vs)。
+::: warning .NET 11 与 IDE 版本
+先用 `dotnet --list-sdks` 确认已安装 .NET 11 SDK，再按 SDK 功能带选择兼容 IDE。也可以在 VS Code 或终端运行 .NET CLI。`Dos.Common` 和 `Dos.ORM` 的 NuGet 包同时提供 `netstandard2.1` 和 `net11.0` 资产。[Microsoft SDK 与 Visual Studio 版本矩阵](https://learn.microsoft.com/zh-cn/dotnet/core/porting/versioning-sdk-msbuild-vs)
 :::
 
 #### 拉取源码后出现 NU1105 / NETSDK1004
@@ -111,7 +111,7 @@ dotnet build Microi.Server/Microi.net.sln -c Debug --no-restore
 $env:ASPNETCORE_ENVIRONMENT = 'SqlServerLocal'
 $env:DOTNET_ENVIRONMENT = 'SqlServerLocal'
 dotnet build -c SqlServerLocal -m:1 -p:UseSharedCompilation=false
-& './bin/SqlServerLocal/net10.0/Microi.net.Api.exe' --urls 'https://localhost:61631'
+& './bin/SqlServerLocal/net11.0/Microi.net.Api.exe' --urls 'https://localhost:61631'
 ```
 
 SQL Server 的 `15.0.2000.5` 对应 SQL Server 2019 RTM。还原脚本前应区分 `.bak` 备份与 SQL 导出脚本，并检查后者是否包含 `INSERT` 数据；只有 `CREATE TABLE/ALTER TABLE` 的脚本不能恢复客户账号、配置或业务记录。为这种脚本补入的测试账号和数据必须在验收报告中单独标明。
@@ -145,9 +145,15 @@ SQL Server 验收还应覆盖 Unicode 文本、带单引号的创建人姓名和
 
 ## 🧪 后端自动化测试与发布门禁
 
+本地联调先读取 API 项目的 `.microi-local`，按它选定的 `appsettings.<Environment>.json` 复用 MySQL、Redis、MongoDB，并使用 SaaS 生效的对象存储。`Quick`、`Full` 和 `PlatformRelease` 拒绝历史 MySQL Docker 选择器，MySQL 集成夹具通过已有服务的原生连接运行。需要验证现有 SQL Server 测试租户时，可在 SaaS 引擎回读租户、`DbType` 与网络后连接本地 API。涉及建库、删库和故障切换的 Full 用例需要已授权且具有归属标记的独占测试资源。
+
 测试与发布会自动回收自己新建的临时文件。Full 保留测试报告和 `artifact-cleanup.json`，删除本轮 `.net-artifacts`；一键发布将构建、pack、冒烟日志及 NuGet 替换临时目录统一放入结果目录的唯一 `release-scratch-*`，退出后保留同级 `.cleanup.json` 小回执。已有目录、其它任务工作区和未提交源码不会因本轮使用而取得删除权。
 
 API 发行冒烟临时使用所选本地配置的十个基础设施 `AppSettings` 字段，不复制 `DevLoginBypass`，也不修改源配置。退出时先恢复公共配置原始字节，再回收临时文件；恢复失败会停止发布并保留证据。产物复用、Docker 构建及上传前还会检查公共模板的字节与哈希，拒绝环境配置或冒烟备份进入发行包；镜像配置只按不可变 imageId 静态读取，不启动测试容器。
+
+一键发行通过独立标签加载 API、PC 和官网镜像，并核对本次构建的镜像 ID。
+PC 推送前还会逐文件校验镜像内的网页资源和 Nginx 配置。
+镜像文件与已测试的构建产物不一致时，脚本会停止推送。
 
 Windows 清理采用普通 PowerShell 删除，先检查真实路径、祖先链接、Git 标记、受保护属性和文件占用，不默认使用 `-Force`。清理失败保留归属清单及错误，不升级为强删；发布原失败码保留，原成功但清理失败则返回非零。`blocked by policy` 若发生在 shell 启动前，脚本内检查与收尾均未执行，应先定位当前执行器和拒绝阶段；不要改 ACL、清除属性或换工具绕过。硬杀或掉电后需按归属清单重新核验并补清，不能整体清空共享 `.tmp`。
 

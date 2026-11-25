@@ -9,11 +9,11 @@ const business = fs.readFileSync(path.join(root, 'src/tenants/xjy/business.js'),
 
 assert.match(business, /orders:\s*native\(\{[\s\S]*?table:\s*'Diy_Dingdan'[\s\S]*?statisticsField:\s*'DingdanJE'[\s\S]*?summaryFixedWhere:\s*\[\{ Name: 'DingdanZT', Type: '!=', Value: '已终止' \}\]/,
   '客户详情的订单汇总必须以 DingdanJE 统计并排除已终止订单')
-assert.match(detail, /fixedWhere:\s*config\.summaryFixedWhere \|\| config\.fixedWhere \|\| \[\]/,
+assert.match(detail, /config\.summaryFixedWhere \|\| config\.fixedWhere \|\| \[\]/,
   '客户详情汇总必须优先使用独立条件，不能把排除已终止条件放回主列表')
 assert.match(detail, /label:\s*'订单'[\s\S]{0,260}?key:\s*'customer-order-amount'[\s\S]{0,260}?label:\s*'综合评价'/,
   '金额指标必须位于订单与综合评价之间')
-assert.match(detail, /loadCustomerRelationMetrics\(\)[\s\S]*?extraWhere:\s*\[\{ Name: 'KehuID', Type: '=', Value: customerId \}\]/,
+assert.match(detail, /loadCustomerRelationMetrics\(\)[\s\S]*?_Where:[\s\S]*?\{ Name: 'KehuID', Type: '=', Value: customerId \}/,
   '金额统计必须按当前客户 Id 限定订单范围')
 assert.match(detail, /statisticsFieldValue\(orderSummary\.value\.append, 'DingdanJE', 0\)/,
   '金额统计必须读取后端全量 StatisticsFields，不得累加当前分页')

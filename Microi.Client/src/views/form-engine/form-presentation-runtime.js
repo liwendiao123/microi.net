@@ -151,7 +151,7 @@ function normalizeTablePresentation(table) {
     if (Object.keys(banner).length) flattened.Banner = banner;
 
     // FormPresentation 是 v7.5.0 的兼容迁移源；语义清晰的 diy_table
-    // 物理字段是新事实源，只有对应物理字段为空时才回退旧 JSON。
+    // 物理字段是新事实源；没有专用列的导航显隐保留在现有 JSON 中。
     return mergeRecords(configured, flattened);
 }
 
@@ -289,6 +289,8 @@ export function resolveFormPresentationConfig(table, legacyConfig, presentationM
     const merged = mergeRecords(legacy, tableConfig);
     merged.Sections = mergeSectionLists(legacy.Sections, tableConfig.Sections);
     merged.Navigation = mergeRecords(normalizeNavigation(legacy), normalizeNavigation(tableConfig));
+    merged.Navigation.HideCount = normalizeBoolean(merged.Navigation.HideCount);
+    merged.Navigation.HideBadge = normalizeBoolean(merged.Navigation.HideBadge);
 
     const explicitMode = String(presentationMode || "").trim();
     const isClassicEscape = ["classic", "legacy"].includes(explicitMode.toLowerCase());

@@ -3494,6 +3494,10 @@ Start 保留原 RequestId、Revision、Items 和预演 SHA；未知响应只用�
 各字段和确认串见 [AI 引擎容量测量](../system-engine/ai-engine.md#首次容量测量与独立批准配套候选)。
 内部 `PrepareMeasurementApproval` 只供可信控制面传递候选，不是公开 V8 动作。
 
+停用档位的首次测量仍由管理员从上述受管入口发起。业务派发回执可声明 `MeasurementOnly` 来禁止普通 `QueueLocalMedia` 投递。原生测量计划绑定已提交业务号及停用档位的原始哈希。
+
+`V8.AI.InspectPrivateVideoAsset(request)` 检查当前本人私有文件的实际视频规格。该检查只接受配置允许的业务入口和有效的本人文件引用，按原任务回读结果。需要前景或背景选点的受管档位使用检查结果及原文件摘要绑定驱动视频。对实际字段与限制，以受管档位和接口返回为准。
+
 准入接口处理 `Load/Claim/Complete/Fail/Unknown` 前先检查
 `V8.Method.RequireLocalMediaDispatchContext(V8.Param).Code === 1`；可信宿主把来源绑定到
 精确接口、动作、租户、本人、业务与原生任务、请求摘要和栅栏。普通 HTTP 参数和

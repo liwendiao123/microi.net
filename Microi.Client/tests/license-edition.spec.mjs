@@ -22,3 +22,11 @@ test("empty and open-source application records do not display as personal editi
     assert.equal(licenseEditionLabel(""), "开源版 OpenSource");
     assert.equal(licenseEditionLabel("Unknown"), "未知授权类型");
 });
+test("permanent runtime is distinct from finite, missing and separate update expiry values", async () => {
+    const { formatLicenseExpiration, permanentLicenseExpiration } = await import("../src/utils/license-edition.js");
+    for (const value of [permanentLicenseExpiration, "9999-12-31 23:59:59", "9999-12-31T23:59:59.9999999Z"]) {
+        assert.equal(formatLicenseExpiration(value), "永久有效");
+    }
+    assert.equal(formatLicenseExpiration("2036-09-14 04:58:21"), "2036-09-14 04:58:21");
+    assert.equal(formatLicenseExpiration(null), "未登记");
+});

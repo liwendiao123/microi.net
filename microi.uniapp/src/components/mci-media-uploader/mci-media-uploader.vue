@@ -37,6 +37,12 @@ function parseValue(value) {
   return normalizeUploadItems(value)
 }
 
+function isSavedItem(item) {
+  if (!item || !item.Path || (item.uploadState && item.uploadState !== 'passed')) return false
+  const reviewRequired = item.ContentSecurityRequired === true || String(item.ContentSecurityRequired || '').toLowerCase() === 'true'
+  return reviewRequired || item.ContentSecurityStatus ? item.ContentSecurityStatus === 'Passed' : true
+}
+
 export default {
   name: 'MciMediaUploader',
   props: {
@@ -371,7 +377,8 @@ export default {
       this.emitUploadState()
     },
     preview(index) {
-      uni.previewImage({ current: index, urls: this.items.map((item) => item.url).filter(Boolean) })
+      const current = this.items[index]?.url
+      if (current) uni.previewImage({ current, urls: this.items.map((item) => item.url).filter(Boolean) })
     },
     async handleMediaError(item) {
       if (!item || item.resolving || Number(item.resolveFailures || 0) >= 1) return
@@ -421,14 +428,13 @@ export default {
       this.previewVideoUrl = ''
       uni.showToast({ title: '视频播放失败，请检查文件格式或重新上传', icon: 'none' })
     },
+    draftPreviewSources() {
+      return this.items
+        .filter(item => isSavedItem(item) && item.clientId && item.localPath)
+        .map(item => ({ path: item.Path, localPath: item.localPath }))
+    },
     emitValue() {
-      const savedItems = this.items.filter((item) => {
-        if (!item || !item.Path || (item.uploadState && item.uploadState !== 'passed')) return false
-        const reviewRequired = item.ContentSecurityRequired === true || String(item.ContentSecurityRequired || '').toLowerCase() === 'true'
-        return reviewRequired || item.ContentSecurityStatus
-          ? item.ContentSecurityStatus === 'Passed'
-          : true
-      }).map((item) => {
+      const savedItems = this.items.filter(isSavedItem).map((item) => {
         const {
           url,
           Url,

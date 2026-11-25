@@ -1,3 +1,15 @@
+export const permanentLicenseExpiration = '9999-12-31T23:59:59Z'
+
+export function canChoosePermanentLicense(capabilities) {
+  return capabilities?.CanGenerate === true
+    && ['Personal', 'Enterprise'].includes(capabilities.ProductType)
+    && capabilities.LicenseExpirationDate === ''
+}
+
+export function formatLicenseExpiration(value) {
+  return /^9999-12-31[ T]23:59:59(?:\.\d{1,7})?Z?$/.test(value) ? '永久有效' : value || '—'
+}
+
 export function toLicenseUtc(value) {
   if (!value) return null
   const parsed = new Date(value)

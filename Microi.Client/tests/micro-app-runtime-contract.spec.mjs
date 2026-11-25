@@ -46,13 +46,13 @@ test("friendly micro-app route exists before the catch-all and requires a page f
     assert.match(host, /bundled-page-stable-entry/);
 });
 
-test("the page source badge is an overlay and never reserves a content column", () => {
+test("microservice source entry lives in TagsView and the host uses the full content width", () => {
     const host = read("src/views/micro-app/host.vue");
-    assert.match(host, /class="micro-app-host__source-badge-layer"/);
-    const badgeLayer = host.match(/\.micro-app-host__source-badge-layer\s*\{([\s\S]*?)\n\}/)?.[1] || "";
+    const tabs = read("src/layout/components/TagsView/index.vue");
     const appRule = host.match(/\.micro-app-host__app\s*\{([\s\S]*?)\n\}/)?.[1] || "";
-    assert.match(badgeLayer, /position:\s*absolute/);
-    assert.match(badgeLayer, /pointer-events:\s*none/);
+    assert.doesNotMatch(host, /MciRenderSourceBadge|source-badge-layer/);
+    assert.match(tabs, /#after-title[\s\S]*canShowMicroserviceDetails\(tab\)[\s\S]*<MicroserviceSourceIcon/);
+    assert.match(tabs, /data-microservice-details-menu[\s\S]*<MicroserviceSourceIcon/);
     assert.match(appRule, /width:\s*100%/);
     assert.match(appRule, /max-width:\s*100%/);
 });

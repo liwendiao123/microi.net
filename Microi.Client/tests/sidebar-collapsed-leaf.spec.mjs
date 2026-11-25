@@ -209,5 +209,50 @@ test('水波实际贝塞尔振幅清晰可见，周期首尾切线连续且不�
     }
     assert.equal(segments.length,3);assert.equal(previous[1],start[1]);assert.equal(previousSlope,firstSlope);
     const amplitude=Math.max(...ys)-Math.min(...ys);assert(amplitude>=26&&amplitude<=30,`实绘峰谷差必须明显可见，实际${amplitude}`);assert(Math.min(...ys)>=0&&Math.max(...ys)<=48);
-    assert.match(css,/border-radius:0 0 var\(--mci-shape-panel/);assert.match(css,/animation-play-state:paused/);assert.match(css,/prefers-reduced-motion/);
+    assert.match(css,/border-radius:0 0 var\(--mci-shape-panel/);assert.match(css,/animation-play-state:paused/);
+});
+
+test('the footer waves resume when a visible page is restored', () => {
+    const listeners = new Map();
+    const mountCallbacks = [];
+    const unmountCallbacks = [];
+    const events = {
+        addEventListener(name, callback) { listeners.set(name, callback); },
+        removeEventListener(name, callback) {
+            if (listeners.get(name) === callback) listeners.delete(name);
+        }
+    };
+    Object.assign(sandbox, {
+        window: events,
+        document: { ...events, hidden: true },
+        ref: value => ({ value }),
+        computed: getter => ({ get value() { return getter(); } }),
+        onMounted: callback => mountCallbacks.push(callback),
+        onUnmounted: callback => unmountCallbacks.push(callback),
+        useDiyStore: () => ({}), usePermissionStore: () => ({}),
+        useAppStore: () => ({}), useSettingsStore: () => ({}), variables: {}
+    });
+    const { pageVisible } = sidebar.setup();
+    sandbox.document.hidden = false;
+    mountCallbacks.forEach(callback => callback());
+    assert.equal(pageVisible.value, true);
+    sandbox.document.hidden = true;
+    listeners.get('visibilitychange')();
+    assert.equal(pageVisible.value, false);
+    sandbox.document.hidden = false;
+    listeners.get('pageshow')();
+    assert.equal(pageVisible.value, true);
+    unmountCallbacks.forEach(callback => callback());
+    assert.equal(listeners.size, 0);
+});
+
+test('footer waves run without a playback toggle or a system motion preference', async () => {
+    const style = descriptor.styles[0];
+    const compiled = await compileStyleAsync({ source: style.content, filename: String(sourceFile), id: 'data-v-wave-test', scoped: true, preprocessLang: style.lang });
+    assert.deepEqual(compiled.errors, []);
+    assert.match(compiled.code, /animation:\s*mci-sidebar-water-wave-test var\(--mci-wave-duration\) linear infinite/);
+    assert.doesNotMatch(compiled.code, /prefers-reduced-motion|is-wave-enabled|wave-toggle/);
+    assert.doesNotMatch(descriptor.template.content, /wave-toggle|waveEnabled/);
+    const globalStyles = fs.readFileSync(new URL('../src/styles/mci-design.scss', import.meta.url), 'utf8');
+    assert.doesNotMatch(globalStyles, /prefers-reduced-motion/);
 });

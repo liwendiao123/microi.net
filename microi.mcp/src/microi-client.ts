@@ -1,7 +1,7 @@
 import { withApplicationGateDiagnostic } from './application-gate-diagnostic.js';
 import { sanitizeAuditContent } from './audit-sanitizer.js';
 import { validateFieldQuality } from './form-generation-quality.js';
-import { fieldDescriptionModeValue, tableAlignValue } from './form-presentation.js';
+import { fieldDescriptionModeValue, tableAlignValue, normalizeFormNavigationVisibility, mergeFormNavigationVisibility } from './form-presentation.js';
 import { normalizeTableV8Event } from './table-v8-events.js';
 import crypto from 'node:crypto';
 import { planPrivateFileUpload, validatePrivateUploadReceipt, validatePublicUploadReadback, PRIVATE_UPLOAD_CHUNK_BYTES,
@@ -2074,6 +2074,85 @@ export class MicroiClient {
     return this.get(API.GET_STATUS);
   }
 
+  async controlJavaWorkload(input: {
+    action: 'Status' | 'Rollback' | 'Invoke'; appKey: string; expectedGeneration?: number;
+    operation?: string; method?: 'GET' | 'POST'; query?: Record<string, unknown>; body?: Record<string, unknown>;
+  }): Promise<ApiResponse> {
+    return this.post('/api/V8Debug/ControlJavaWorkload', {
+      OsClient: this.config.osClient,
+      Action: input.action,
+      AppKey: input.appKey,
+      ExpectedGeneration: input.expectedGeneration,
+      Operation: input.operation,
+      Method: input.method,
+      Query: input.query,
+      Body: input.body,
+    });
+  }
+
+  async deployBackendImage(input: {
+    appKey: string; version: string; sourceSession: string; sourceBindingHash: string;
+    sourceSha256: string; imageId: string; requestId: string; expectedGeneration: number;
+    localArchivePath?: string; archiveSha256?: string;
+  }): Promise<ApiResponse> {
+    if (input.localArchivePath) {
+      if (!path.isAbsolute(input.localArchivePath) || !input.localArchivePath.endsWith('.tar')
+        || !/^[a-f0-9]{64}$/u.test(input.archiveSha256 ?? '')) {
+        throw new Error('发布需要绝对路径的本机镜像 tar 和归档 SHA-256');
+      }
+      const archive = await fs.promises.lstat(input.localArchivePath);
+      if (!archive.isFile() || archive.size < 1 || archive.size > 256 * 1024 * 1024) {
+        throw new Error('镜像归档必须是 256 MiB 以内的本机普通文件');
+      }
+      return this.requestBinaryFileRange('/api/V8Debug/PublishJavaWorkload', {
+        appKey: input.appKey,
+        version: input.version,
+        sourceSession: input.sourceSession,
+        sourceBindingHash: input.sourceBindingHash,
+        sourceSha256: input.sourceSha256,
+        artifactSha256: input.archiveSha256!,
+        imageId: input.imageId,
+        requestId: input.requestId,
+        expectedGeneration: String(input.expectedGeneration),
+      }, input.localArchivePath, 0, archive.size, 'initial', 240000);
+    }
+    return this.post('/api/V8Debug/ControlJavaWorkload', {
+      OsClient: this.config.osClient,
+      Action: 'DeployImage',
+      AppKey: input.appKey,
+      Version: input.version,
+      SourceSession: input.sourceSession,
+      SourceBindingHash: input.sourceBindingHash,
+      SourceSha256: input.sourceSha256,
+      ArtifactSha256: crypto.createHash('sha256').update(input.imageId, 'ascii').digest('hex'),
+      ImageId: input.imageId,
+      RequestId: input.requestId,
+      ExpectedGeneration: input.expectedGeneration,
+    }, { timeoutMs: 180000, operationName: 'backend image deployment', allowNativeFallback: false, redirect: 'error' });
+  }
+
+  async publishJavaWorkload(input: {
+    appKey: string; version: string; sourceSession: string; sourceBindingHash: string;
+    sourceSha256: string; artifactSha256: string; requestId: string; expectedGeneration: number;
+    localJarPath: string;
+  }): Promise<ApiResponse> {
+    const artifact = await fs.promises.lstat(input.localJarPath);
+    if (!path.isAbsolute(input.localJarPath) || !input.localJarPath.endsWith('.jar') || !artifact.isFile()
+      || artifact.size < 1 || artifact.size > 64 * 1024 * 1024) {
+      throw new Error('发布需要不超过 64 MiB 的本机 JAR 普通文件');
+    }
+    return this.requestBinaryFileRange('/api/V8Debug/PublishJavaWorkload', {
+      appKey: input.appKey,
+      version: input.version,
+      sourceSession: input.sourceSession,
+      sourceBindingHash: input.sourceBindingHash,
+      sourceSha256: input.sourceSha256,
+      artifactSha256: input.artifactSha256,
+      requestId: input.requestId,
+      expectedGeneration: String(input.expectedGeneration),
+    }, input.localJarPath, 0, artifact.size, 'initial', 240000);
+  }
+
   private async checkApplicationPublishGate(): Promise<ApiResponse | null> {
     const status = await this.getStatus();
     if (status.Code !== 1) return status;
@@ -3738,9 +3817,32 @@ export class MicroiClient {
 
   async updateTable(patch: Record<string, unknown>): Promise<ApiResponse> {
     fieldDescriptionModeValue(patch);
+    const visibility = normalizeFormNavigationVisibility(patch.FormNavigationVisibility);
+    const payload = { ...patch };
+    delete payload.FormNavigationVisibility;
+    if (visibility && Object.keys(visibility).length) {
+      if (!patch.Id && !patch.Name) throw new Error('设置分组导航开关需要表 Id 或表名');
+      const where = [];
+      if (patch.Id) where.push(['Id', '=', patch.Id]);
+      if (patch.Name) where.push(['Name', '=', patch.Name]);
+      // 系统表读取沿用 MCP 当前租户及后台权限；读失败或目标不唯一时不执行写入。
+      const current = await this.getTableData('diy_table', {
+        _Where: where, _SelectFields: ['Id', 'Name', 'FormPresentation'], _PageSize: 2,
+      });
+      if (current.Code !== 1) return current;
+      if (!Array.isArray(current.Data) || current.Data.length !== 1 || !current.Data[0].Id
+        || (current.DataCount != null && current.DataCount !== 1)) return { Code: 0, Data: null, Msg: '表单配置不存在或目标不唯一，未修改导航开关' };
+      if ((patch.Id && String(current.Data[0].Id).toLowerCase() !== String(patch.Id).toLowerCase())
+        || (patch.Name && String(current.Data[0].Name).toLowerCase() !== String(patch.Name).toLowerCase())) {
+        return { Code: 0, Data: null, Msg: '回读的表单与指定目标不一致，未修改导航开关' };
+      }
+      payload.Id = current.Data[0].Id;
+      payload.FormPresentation = mergeFormNavigationVisibility(
+        Object.hasOwn(payload, 'FormPresentation') ? payload.FormPresentation : current.Data[0].FormPresentation, visibility);
+    }
     return this.post(API.UPDATE_TABLE, {
       OsClient: this.config.osClient,
-      ...patch,
+      ...payload,
     });
   }
 

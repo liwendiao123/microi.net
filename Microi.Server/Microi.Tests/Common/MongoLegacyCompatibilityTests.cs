@@ -45,6 +45,7 @@ public class MongoCompatibilitySourceTests
             {
                 var entries = archive.Entries.Where(entry => entry.FullName.EndsWith(".cs", StringComparison.Ordinal)
                     && entry.FullName != "MongoDB.Driver/Core/Misc/WireVersion.cs"
+                    && entry.FullName != "MongoDB.Driver/TargetFramework.cs"
                     && (entry.FullName.StartsWith("MongoDB.Driver/", StringComparison.Ordinal)
                         || (entry.FullName.StartsWith("MongoDB.Shared/", StringComparison.Ordinal) && entry.FullName.LastIndexOf('/') == "MongoDB.Shared".Length)))
                     .OrderBy(entry => entry.FullName, StringComparer.Ordinal).ToArray();
@@ -111,6 +112,8 @@ public class MongoCompatibilitySourceTests
         patched = string.Join("\n", patched.Split('\n').Where(line => !line.TrimStart().StartsWith("// Microi 兼容补丁：")));
         Assert.Equal(original.Replace("minWireVersion: Server44", "minWireVersion: Server36"), patched);
         Assert.Equal("Microi.MongoDB.Driver", typeof(MongoClient).Assembly.GetName().Name);
+        var moniker = typeof(MongoClient).Assembly.GetType("MongoDB.Driver.TargetFramework", throwOnError: true);
+        Assert.Equal("net110", moniker!.GetProperty("Moniker")!.GetValue(null));
         Assert.Equal(new Version(3, 11, 2, 0), typeof(MongoClient).Assembly.GetName().Version);
         Assert.Contains("microi-legacy1", typeof(MongoClient).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion);
         Assert.Equal(3, typeof(BsonDocument).Assembly.GetName().Version!.Major);

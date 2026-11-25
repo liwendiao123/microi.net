@@ -1355,8 +1355,4 @@ function scheduleResize() {
     .map-error-meta { justify-content: center; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .map-view { transition: none; }
-    .map-loader { animation-duration: 1.6s; }
-}
 </style>

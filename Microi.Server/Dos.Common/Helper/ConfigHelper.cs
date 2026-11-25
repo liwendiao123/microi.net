@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-#if NETSTANDARD
+#if NETSTANDARD || NETCOREAPP
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,7 +49,7 @@ namespace Dos.Common
             }
         }
 
-#if NETSTANDARD
+#if NETSTANDARD || NETCOREAPP
         //public static IConfiguration Configuration { get; set; }
         public static IConfigurationRoot Configuration { get; set; }
         static ConfigHelper()
