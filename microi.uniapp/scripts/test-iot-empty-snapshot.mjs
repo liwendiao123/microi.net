@@ -77,6 +77,40 @@ test('零数值、离线状态和滤芯零剩余保持有效，普通用户ICCID
   assert.equal(value(result, 'ICCID'), '1234****3456')
 })
 
+test('新纪源只有水质和心跳时，滤芯默认零不作为实测寿命', () => {
+  const { result } = snapshot({ provider: 'xinjiyuan', telemetry: {
+    Remark: JSON.stringify({ Provider: 'xinjiyuan', Command: '0011', FieldSourceCommand: { RawTDS: '0002' } }),
+    LastPushTime: '2026-10-12 12:00:00', IMEI: 'imei-code', RawTDS: 30, PurityTDS: 3,
+    F1Flux: 0, F1FluxMax: 0, F2Flux: 0, F2FluxMax: 0, F3Flux: 0, F3FluxMax: 0,
+    F4Flux: 0, F4FluxMax: 0, F5Flux: 0, F5FluxMax: 0
+  } })
+  const filters = result.Data.Sections.find(section => section.Name === '滤芯寿命').Fields
+  assert.equal(value(result, '原水TDS'), 30)
+  assert.equal(value(result, '设备故障'), '尚未收到故障状态上报')
+  assert.equal(filters.length, 5)
+  for (const filter of filters) {
+    assert.equal(filter.Value, '待设备上报')
+    assert.equal(filter.TimeStatus, 'not_reported')
+  }
+  assert.deepEqual(result.Data.Filters, [])
+})
+
+test('有效的新纪源耗材报文保留实测累计、零阈值和实际故障位', () => {
+  const { result } = snapshot({ provider: 'xinjiyuan', telemetry: {
+    Remark: JSON.stringify({
+      Provider: 'xinjiyuan', Command: '0011', FilterReportHex: '0000159C0000000001002001680000000000',
+      FaultBits: '020000', FaultUpdatedAt: '2026-10-12 11:58:00'
+    }),
+    LastPushTime: '2026-10-12 12:00:00', IMEI: 'imei-code',
+    F1Flux: 32, F1FluxMax: 360, F2Flux: 0, F2FluxMax: 0, F3Flux: 1, F3FluxMax: 100
+  } })
+  assert.equal(value(result, '一级滤芯'), '累计 32 L；提醒 360 L；剩余约 328 L')
+  assert.equal(value(result, '二级滤芯'), '累计 0 L；提醒未启用或阈值未设置')
+  assert.equal(value(result, '三级滤芯'), '本次上报未包含该级滤芯')
+  assert.equal(value(result, '设备故障'), '一级滤芯报警')
+  assert.equal(result.Data.Filters.length, 2)
+})
+
 test('云雀实测零数据和正常报警保持原义，缺少滤芯时仍展示五级', () => {
   const { result } = snapshot({ provider: 'yunque', yunque: { Id: 'cloud-id', EquipNo: 'vendor-code', LastDataUpdateTime: '2026-10-12 12:00:00', IsOnline: 1, AlarmStatus: 0, Tsd: 0, Flow: 0 } })
   assert.equal(value(result, '在线状态'), '在线')

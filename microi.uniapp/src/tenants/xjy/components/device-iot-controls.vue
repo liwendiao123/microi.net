@@ -11,13 +11,13 @@
       <text class="device-controls__group-title">{{ group.name }}</text>
       <view class="device-controls__grid">
         <button v-for="action in group.actions" :key="action.key" class="device-control-action"
-          :class="[`device-control-action--${action.tone}`, `device-control-action--${action.key}`, { 'device-control-action--wide': group.actions.length === 1, 'device-control-action--preview': action.editor && state.descriptor?.PendingCommand }]"
+          :class="[`device-control-action--${action.tone}`, `device-control-action--${action.key}`, { 'device-control-action--wide': group.actions.length === 1, 'device-control-action--preview': action.editor && schedulePreview }]"
           :disabled="disabled(action)" hover-class="device-control-action--pressed" @tap="execute(action)">
           <view class="control-icon" :class="`control-icon--${action.icon}`"></view><text>{{ action.label }}</text>
         </button>
       </view>
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
-      <text v-if="group.actions.some(action => action.editor) && state.descriptor?.PendingCommand" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
+      <text v-if="group.actions.some(action => action.editor) && schedulePreview" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
     </view>
     </template>
     <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error || state.command?.Success === false, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
@@ -54,6 +54,7 @@ export default {
     hasRefresh() { return this.fields.some(field => String(field.Name).toLowerCase() === 'shuaxiniotkz') },
     refreshLabel() { return this.fields.find(field => String(field.Name).toLowerCase() === 'shuaxiniotkz')?.Label || '刷新快照' },
     scheduleAllowed() { return this.authorized && this.linked && this.actions.some(action => action.editor && !action.readonly) },
+    schedulePreview() { return Boolean(this.state.descriptor?.PendingCommand) && this.actions.some(action => action.editor && !this.disabled(action)) },
     // 只常显开关机；即使设备仅有少量维护动作，也统一放在“更多控制”内。
     extraCount() { return this.actions.filter(action => !action.primary).length },
     groups() {
@@ -67,7 +68,7 @@ export default {
     feedback() {
       if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
       if (!this.authorized) return '请使用已登录的业务账号操作设备。'
-      if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。请刷新状态或打开对应计划查询结果。`
+      if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。${this.schedulePreview ? '请刷新状态或打开对应计划查询结果。' : '请刷新状态核对结果。'}`
       return this.state.error || this.configurationError || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
         || this.state.descriptor?.Capabilities?.Message || '正在读取设备控制能力与最近指令…'
     }
@@ -104,9 +105,11 @@ export default {
       this.configuration = descriptor?.ControlConfiguration || null
     },
     disabled(action) {
-      if (action.editor) return !this.scheduleAllowed || this.state.busy
-      return !this.authorized || action.readonly || this.state.busy || this.state.loading || Boolean(this.state.uncertainId)
-        || !this.state.descriptor?.Ready || (action.key === 'filter-reset' && !this.state.descriptor?.FilterReset?.Ready)
+      const { descriptor, busy, loading, uncertainId } = this.state
+      const online = descriptor?.Online ?? descriptor?.Ready
+      if (!this.authorized || !this.linked || action.readonly || busy || loading || !online) return true
+      if (action.editor) return !this.scheduleAllowed
+      return Boolean(uncertainId) || !descriptor.Ready || (action.key === 'filter-reset' && !descriptor.FilterReset?.Ready)
     },
     async refresh() { if (this.authorized) await this.session?.status(); this.$emit('refresh') },
     async queryStatus() { if (this.authorized) await this.session?.status() },

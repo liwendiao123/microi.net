@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-device-iot-snapshot
- * Version: v1.3.0
+ * Version: v1.3.2
  * Function:
- * - 按当前一对一显式关联授权读取设备快照；未关联只返回空态，水质先于用水与时长，保留厂商协议与回执口径。
+ * - 按当前一对一显式关联授权读取设备快照；区分新纪源滤芯待上报、实测零值与历史读数，保留故障、计量和回执来源。
  */
 
 /**
@@ -337,7 +337,13 @@ function decorateXjyTelemetry(result,snapshot,remark,parent){
     item.Value=value;item.Unit='';item.Tone=enabled&&limit>0&&used>=limit?'warning':'default';
     item.Metrics={Used:used,Threshold:limit,Remaining:remaining,Unit:unit,Mode:mode,Enabled:enabled,UsedPercent:limit>0?Math.min(100,Math.round(used/limit*10000)/100):null};
     filters.push(Object.assign({Level:index+1,ReportedAt:item.ReportedAt,ValueSource:effectiveReset?'reset_receipt':'report',ResetCommandId:effectiveReset?effectiveReset.CommandId:''},item.Metrics));
-   }else{item.Value=complete&&index>=count?'本次上报未包含该级滤芯':'历史累计值/提醒值：'+filterLife(snapshot[key],snapshot[key+'Max'])+'（计量依据待确认）';item.Unit='';item.Tone='muted';}
+   }else{
+    var omitted=complete&&index>=count;
+    var hasHistory=!!item.ReportedAt||!!used||!!limit;
+    item.Value=omitted?'本次上报未包含该级滤芯':hasHistory?'历史累计值/提醒值：'+filterLife(snapshot[key],snapshot[key+'Max'])+'（计量依据待确认）':'待设备上报';
+    item.Unit='';item.Tone='muted';
+    if(omitted||!hasHistory){item.ReportedAt='';item.SourceCommand='';item.TimeStatus='not_reported';}
+   }
   }
   if(temp[item.Label]){
    var original=item.Label,known=snapshot.IoTTemperatureProfile==='protocol-v2';

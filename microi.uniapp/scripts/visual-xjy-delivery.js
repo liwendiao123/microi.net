@@ -983,10 +983,10 @@ const targets = [
   ...['normal', 'expanded', 'offline'].map(mode => ({
     name: `device-iot-controls-${mode}`, route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
     clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action',
-    ...(mode === 'expanded' ? { secondClickSelector: '.device-controls__more', afterSecondSelector: '.device-control-action--primary' } : {}),
+    expandMaintenance: mode !== 'normal',
     required: ['.device-controls', '.device-controls__feedback', '.join-form__snapshot'],
     forbiddenSelectors: ['.device-iot-actions', '.device-section-actions'],
-    expectedText: ['loT按钮', '设备开机', '设备关机', '更多控制', ...(mode === 'expanded' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
+    expectedText: ['loT按钮', '设备开机', '设备关机', '更多控制', ...(mode !== 'normal' ? ['滤芯复位', '定时开关机'] : []), ...(mode === 'offline' ? ['设备离线'] : [])],
     forbiddenText: ['预览商品详情', '生成设备二维码', '关联IoT设备', '解除IoT关联', '按当前设备已确认能力显示'], iotControlMode: mode
   })),
   {
@@ -1736,11 +1736,12 @@ function buildMockResponse(request) {
     if (['schedule-locked', 'schedule-recovered'].includes(visualIoTControlMode)) {
       const terminal = visualIoTControlMode === 'schedule-recovered';
       const command = { CommandId: 'visual-pending-plan', Operation: 'week-schedule', OperationName: '每周定时开关机', State: terminal ? 'Reported' : 'Queued', Terminal: terminal, Success: terminal ? true : null, Message: '原计划结果待确认' };
-      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Ready: terminal, ControlConfiguration, Authorization, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
+      return { Code: 1, Data: body.Action === 'Status' ? { Command: command } : { Online: true, Ready: terminal, ControlConfiguration, Authorization, PendingCommand: terminal ? null : command, LatestCommand: command, Capabilities: { Operations: ['power-on', 'power-off'] } } };
     }
     if (body.Action !== 'Inspect') return { Code: 0, Msg: '视觉验收只允许读取控制能力' };
     if (iotReadFixture && visualIoTControlMode === 'schedule') return iotReadFixture.control;
-    return { Code: 1, Data: { Ready: visualIoTControlMode !== 'offline', ControlConfiguration, Authorization, Message: visualIoTControlMode === 'offline' ? '设备离线，请等待有效心跳' : '',
+    const online = visualIoTControlMode !== 'offline';
+    return { Code: 1, Data: { Online: online, Ready: online, ControlConfiguration, Authorization, Message: online ? '' : '设备离线，请等待有效心跳',
       Capabilities: { Operations: ['power-on', 'power-off', 'standby', 'cooling-on', 'cooling-off', 'heating-on', 'heating-off', 'filter-reset'], Message: '设备能力已确认' },
       FilterReset: { Ready: true, Filters: [{ Level: 1, Used: 0, Threshold: 360, Basis: 'visual-only' }] } } };
   }
@@ -2197,16 +2198,17 @@ async function inspectDeviceIoTControls(cdp, target) {
       const buttons = [...card.querySelectorAll('.device-control-action')].map(button => {
         const rect = button.getBoundingClientRect();
         return { text: button.innerText, width: rect.width, height: rect.height, left: rect.left, right: rect.right,
-          disabled: button.hasAttribute('disabled'), clipped: button.scrollWidth > button.clientWidth + 1 };
+          disabled: button.hasAttribute('disabled'), opacity: Number(getComputedStyle(button).opacity), clipped: button.scrollWidth > button.clientWidth + 1 };
       });
       return { buttons, left: bounds.left, right: bounds.right, width: window.innerWidth };
     })()`, returnByValue: true
   });
-  const state = result.result.value, expanded = target.iotControlMode === 'expanded';
-  const expectedCount = expanded || target.expandMaintenance ? 9 : 2;
+  const state = result.result.value;
+  const expectedCount = target.expandMaintenance ? 9 : 2;
+  const disabled = ['unlinked', 'offline'].includes(target.iotControlMode);
   if (state.buttons.length !== expectedCount || state.left < 0 || state.right > state.width + 1 ||
       state.buttons.some(button => button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
-        button.disabled !== (target.iotControlMode === 'unlinked' || target.iotControlMode === 'offline' && button.text !== '定时开关机'))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
+        button.disabled !== disabled || (disabled && button.opacity !== 0.5))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
   const folding = (await cdp.send('Runtime.evaluate', { expression: `(() => {
     const more=document.querySelector('.device-controls__more'), arrow=more?.querySelector('.device-controls__chevron');
     const buttonRect=more?.getBoundingClientRect(), arrowRect=arrow?.getBoundingClientRect();

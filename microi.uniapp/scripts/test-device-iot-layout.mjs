@@ -180,6 +180,40 @@ test('只默认展示开关机；滤芯与定时同组并且少量动作也默�
   assert.equal(component.computed.groups.call(context)[0].more, true)
 })
 
+test('设备离线时开关机、滤芯复位和定时入口均禁用，恢复在线后可打开定时弹窗', async () => {
+  const component = controlComponent(() => null)
+  const actions = deviceControlActions([
+    field('IoTControlPowerOn', 'Button', 1), field('IoTControlPowerOff', 'Button', 2),
+    field('IoTControlFilterReset', 'Button', 3), field('IoTControlSchedule', 'Button', 4)
+  ], { Capabilities: { Operations: ['power-on', 'power-off', 'filter-reset'] } })
+  const events = []
+  const context = { authorized: true, linked: true, actions,
+    state: { descriptor: { Online: false, Ready: false, FilterReset: { Ready: true } } },
+    $emit: event => events.push(event) }
+  context.scheduleAllowed = component.computed.scheduleAllowed.call(context)
+  context.disabled = component.methods.disabled.bind(context)
+
+  for (const action of actions) assert.equal(context.disabled(action), true, action.key)
+  const scheduleAction = actions.find(action => action.editor)
+  await component.methods.execute.call(context, scheduleAction)
+  assert.deepEqual(events, [])
+
+  context.state.descriptor.PendingCommand = { CommandId: 'original-command' }
+  assert.equal(context.disabled(scheduleAction), true)
+  assert.equal(component.computed.schedulePreview.call(context), false)
+
+  context.state.descriptor.Online = true
+  assert.equal(context.disabled(actions[0]), true)
+  assert.equal(context.disabled(scheduleAction), false)
+  assert.equal(component.computed.schedulePreview.call(context), true)
+  await component.methods.execute.call(context, scheduleAction)
+  assert.deepEqual(events, ['open-schedule'])
+
+  context.state.descriptor = { Online: true, Ready: true, FilterReset: { Ready: true } }
+  for (const action of actions) assert.equal(context.disabled(action), false, action.key)
+  assert.equal(component.computed.schedulePreview.call(context), false)
+})
+
 test('未登录和未关联不请求控制；普通角色通过控制接口取配置，销毁后拒绝迟到结果', async () => {
   const calls = []
   const component = controlComponent(async (...args) => { calls.push(args); return { Code: 0, Msg: '当前角色无权查看设备配置' } })
