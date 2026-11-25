@@ -434,7 +434,13 @@ export function verifyReleaseCoordination(workspace, channels, sessionFile) {
                 || record.content.completion.sourceManifestSha256 !== record.content.delivery?.sourceManifestSha256) {
                 throw new Error(`任务收尾缺少执行回执：${filename}。`);
             }
-            verifyTaskClosure(workspace, filename, { completedSnapshot: true });
+            const closure = verifyTaskClosure(workspace, filename, { completedSnapshot: true });
+            if (closure.recordSha256 !== record.sha256) throw new Error(`发布核验期间任务记录发生变化：${filename}。`);
+            // 历史回执在原工作区核验，发布工作树还必须逐仓包含当时已验收的原分支提交。
+            for (const [repo, deliveredHead] of Object.entries(closure.sourceHeads)) {
+                requireRepository(workspace, repo);
+                verifySource(workspace, repo, deliveredHead);
+            }
             continue;
         }
         if (['cancelled', 'published'].includes(record.content.state)) continue;

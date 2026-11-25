@@ -239,6 +239,52 @@ test('a completed task preserves historical proof without freezing future valid 
     assert.deepEqual(verifyReleaseCoordination(f.root, ['pc']), []);
 });
 
+test('a release worktree must contain the original-branch commit from a closed task', t => {
+    const f = fixture(t);
+    const release = path.join(f.root, '.tmp', 'release');
+    git(f.root, 'worktree', 'add', '--quiet', '--detach', release);
+    try {
+        fs.writeFileSync(path.join(f.root, 'source.js'), 'accepted fix\n');
+        commit(f.root, 'accept fix');
+        captureTaskDelivery(f.root, name, { files });
+        const { sourceHeads } = closeCoordinationTask(f.root, name);
+
+        assert.throws(
+            () => verifyReleaseCoordination(release, ['pc']),
+            new RegExp(`发布候选未合入 .* ${sourceHeads['.']}`)
+        );
+        fs.writeFileSync(path.join(f.root, 'source.js'), 'later development\n');
+        commit(f.root, 'continue development');
+        git(release, 'merge', '--quiet', '--ff-only', git(f.root, 'rev-parse', 'HEAD'));
+        assert.deepEqual(verifyReleaseCoordination(release, ['pc']), []);
+    } finally {
+        git(f.root, 'worktree', 'remove', release);
+    }
+});
+
+test('a release worktree must independently include each repository from a closed task', t => {
+    const f = fixture(t);
+    const nested = path.join(f.root, 'private');
+    initialize(nested);
+    captureTaskDelivery(f.root, name, { files: [{ repository: 'private', path: 'source.js' }] });
+    closeCoordinationTask(f.root, name);
+    const release = path.join(f.root, '.tmp', 'release');
+    const nestedRelease = path.join(release, 'private');
+    git(f.root, 'worktree', 'add', '--quiet', '--detach', release);
+    try {
+        fs.mkdirSync(nestedRelease);
+        assert.throws(() => verifyReleaseCoordination(release, ['pc']), /任务源码不是独立仓库：private/);
+        git(nested, 'worktree', 'add', '--quiet', '--detach', nestedRelease);
+        try {
+            assert.deepEqual(verifyReleaseCoordination(release, ['pc']), []);
+        } finally {
+            git(nested, 'worktree', 'remove', nestedRelease);
+        }
+    } finally {
+        git(f.root, 'worktree', 'remove', release);
+    }
+});
+
 test('a recreated temporary path invalidates the historical cleanup receipt', t => {
     const f = fixture(t);
     const temporary = path.join(f.root, '.tmp/old-artifacts');
