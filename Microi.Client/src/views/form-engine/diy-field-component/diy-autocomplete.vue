@@ -13,7 +13,7 @@
         @focus="SelectField(field)"
         @change="
             (item) => {
-                return CommonV8CodeChange(item, field);
+                return InputChangeEvent(item, field);
             }
         "
         @blur="
@@ -88,6 +88,8 @@ export default {
             ModelValue: "",
             LastModelValue: "",
             LastChangedDisplayValue: "",
+            ModelEchoRevision: 0,
+            PendingModelEcho: null,
             // 配置弹窗相关
             configDialogVisible: false,
             configForm: {
@@ -153,26 +155,14 @@ export default {
 
     watch: {
         modelValue: function (newVal, oldVal) {
-            var self = this;
-            if (newVal != oldVal) {
-                // KeyValue 模式：将 Key 转换为 Value 显示
-                if (self.field.Config.DataSource === 'KeyValue' && newVal && self.field.Data) {
-                    var matchedItem = self.field.Data.find(item => item.Key === newVal);
-                    if (matchedItem) {
-                        self.ModelValue = matchedItem.Value || '';
-                    } else {
-                        self.ModelValue = newVal;
-                    }
-                } else {
-                    self.ModelValue = newVal;
-                }
-            }
+            if (!Object.is(newVal, oldVal)) this.ApplyExternalModelValue(newVal);
         },
         ModelProps: function (newVal, oldVal) {
-            var self = this;
-            if (newVal != oldVal) {
-                self.ModelValue = self.ModelProps;
-            }
+            if (!Object.is(newVal, oldVal)) this.ApplyExternalModelValue(newVal);
+        },
+        FormDiyTableModel: function (newVal, oldVal) {
+            // 表单复用同一控件切记录时，即使字段值相同，也重新建立当前记录的比较基线。
+            if (newVal !== oldVal) this.ApplyExternalModelValue(this.GetFieldValue(this.field, newVal), true);
         }
     },
 
@@ -186,36 +176,47 @@ export default {
 
     methods: {
         Init() {
-            var self = this;
-            var fieldValue = self.GetFieldValue(self.field, self.FormDiyTableModel);
-            
-            // KeyValue 模式：将保存的 Key 值转换为 Value 用于显示
-            if (self.field.Config.DataSource === 'KeyValue' && fieldValue && self.field.Data) {
-                var matchedItem = self.field.Data.find(item => item.Key === fieldValue);
-                if (matchedItem) {
-                    self.ModelValue = matchedItem.Value || '';
-                } else {
-                    self.ModelValue = fieldValue; // 回退：找不到就显示原值
-                }
-                self.LastModelValue = fieldValue; // 保存原始 Key 值用于比较
-            } else {
-                self.ModelValue = fieldValue;
-                self.LastModelValue = fieldValue;
+            this.ApplyExternalModelValue(this.GetFieldValue(this.field, this.FormDiyTableModel), true);
+        },
+        GetModelDisplayValue(value) {
+            // 0 是有效 Key/Label；仅空值跳过选项匹配，初始化与两种绑定方式保持一致。
+            if (this.field.Config.DataSource === "KeyValue" && value !== null && value !== undefined && value !== ""
+                && Array.isArray(this.field.Data)) {
+                const item = this.field.Data.find(item => Object.is(item.Key, value));
+                if (item) return item.Value ?? "";
             }
-            self.LastChangedDisplayValue = self.ModelValue;
+            return value ?? "";
+        },
+        ApplyExternalModelValue(value, force = false) {
+            // 父级 v-model 对刚发出的值回显，不是程序回填，不能把自由输入解析成选项、
+            // 或提前推进行内保存基线。兼容 ModelProps 与 modelValue 同时回显的旧页面。
+            if (!force && this.PendingModelEcho && Object.is(this.PendingModelEcho.Value, value)) return;
+            this.PendingModelEcho = null;
+            this.ModelValue = this.GetModelDisplayValue(value);
+            this.LastChangedDisplayValue = this.ModelValue;
+            this.LastModelValue = value;
+        },
+        EmitModelValue(value) {
+            const revision = ++this.ModelEchoRevision;
+            this.PendingModelEcho = { Value: value, Revision: revision };
+            this.$emit("ModelChange", value);
+            this.$emit("update:modelValue", value);
+            // 只将当前 Vue 更新批次内的同值回传视为 echo，后续真正的外部回填重新归一化。
+            this.$nextTick(() => {
+                if (this.PendingModelEcho?.Revision === revision) this.PendingModelEcho = null;
+            });
         },
         GetFieldValue(field, form) {
             var self = this;
             if (!self.DiyCommon.IsNull(field.AsName)) {
-                return form[field.AsName];
+                return form?.[field.AsName];
             }
-            return form[field.Name];
+            return form?.[field.Name];
         },
         ModelChangeMethods(item) {
             var self = this;
             self.ModelValue = item;
-            self.$emit("ModelChange", self.ModelValue);
-            self.$emit("update:modelValue", self.ModelValue);
+            self.EmitModelValue(self.ModelValue);
         },
         querySearchAsync(queryString, cb, field) {
             var self = this;
@@ -307,8 +308,7 @@ export default {
             // 选择回调携带完整记录；先记下显示值，后续相同字符串的 change/blur 不得覆盖关联回填。
             self.ModelValue = displayValue;
             self.LastChangedDisplayValue = displayValue;
-            self.$emit("ModelChange", savedValue);
-            self.$emit("update:modelValue", savedValue);
+            self.EmitModelValue(savedValue);
             self.$emit("CallbackFormValueChange", field, savedValue);
             // KeyValue 模式：保存 Key 值到数据库，但显示 Value
             if (field.Config.DataSource === 'KeyValue' && item && item.Key !== undefined) {
@@ -369,7 +369,7 @@ export default {
             // Element 会在选择后再次发出同文本的输入通知，KeyValue 不能因此从 Key 改存 Label。
             if (Object.is(item, self.LastChangedDisplayValue)) return;
             self.ModelChangeMethods(item);
-            self.CommonV8CodeChange(item, field);
+            self.InputChangeEvent(item, field);
         },
         FieldOnKeyup(event, field) {
             var self = this;
@@ -407,15 +407,23 @@ export default {
             //     });
             // }
         },
-        CommonV8CodeChange(item, field) {
+        InputChangeEvent(item, field) {
             var self = this;
-            if (Object.is(self.ModelValue, self.LastChangedDisplayValue)) return;
+            // 只在 DOM 入口去重。清除按钮的前置 change 尚未同步内部 v-model，交给后续 input。
+            if (!Object.is(item, self.ModelValue) || Object.is(item, self.LastChangedDisplayValue)) return;
+            self.CommonV8CodeChange(item, field, true);
+        },
+        CommonV8CodeChange(item, field, isInputEvent = false) {
+            var self = this;
+            // FormSet 直接调用此入口，显式同值赋值也保留主动事件语义；它不依赖 watcher 先运行。
+            // DOM 已同步输入文本，不把自由输入误解析为某个 KeyValue 选项的显示值。
+            if (!isInputEvent) self.ModelValue = self.GetModelDisplayValue(item);
             self.LastChangedDisplayValue = self.ModelValue;
             if (field.V8Code || field.Config.V8Code) {
-                // self.RunV8Code(field, item)
-                self.$emit("CallbackRunV8Code", { field: field, thisValue: self.ModelValue }); //item
+                // 赋值回调使用保存值（含 Key=0）；选择对象继续仅由 handleSelect 提供。
+                self.$emit("CallbackRunV8Code", { field: field, thisValue: item });
             }
-            self.$emit("CallbackFormValueChange", self.field, self.ModelValue); //item
+            self.$emit("CallbackFormValueChange", self.field, item);
         },
         GetFieldReadOnly(field) {
             var self = this;
