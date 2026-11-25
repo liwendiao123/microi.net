@@ -68,6 +68,7 @@ public sealed class SaasLocalMediaConfigurationTests
     [InlineData("""{"enabled":1}""")] [InlineData("""{"schemaVersion":3}""")] [InlineData("""{"pool":{}}""")]
     public void ControlPatchRejectsUnknownFieldsAndCoercion(string patch)
         => Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(), JObject.Parse(patch), "main"));
+
     [Fact]
     public void TimeoutPatchPreservesMediaPoolAndCanRemoveTheNewFieldForRollback()
     {
@@ -99,6 +100,47 @@ public sealed class SaasLocalMediaConfigurationTests
     public void TimeoutPatchRejectsUnsupportedValuesAndMixedConfiguration(string patch)
         => Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(), JObject.Parse(patch), "main"));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IdleMemoryFloorChangesOnlyItsOwnField(bool explicitVersion)
+    {
+        var before = Row();
+        var old = JObject.Parse(before.Value<string>("AiLocalMediaRuntime")!);
+        if (explicitVersion)
+        {
+            old["SchemaVersion"] = 1;
+            before["AiLocalMediaRuntime"] = old.ToString(Newtonsoft.Json.Formatting.None);
+        }
+        var after = V8McpLogic.ApplyLocalMediaPatch(before, new JObject { ["minimumIdleFreeVramMiB"] = 69632 }, "main");
+        var actual = JObject.Parse(after.Value<string>("AiLocalMediaRuntime")!);
+        Assert.Equal(69632, actual.Value<long>("MinimumIdleFreeVramMiB"));
+        actual["MinimumIdleFreeVramMiB"] = old["MinimumIdleFreeVramMiB"]!.DeepClone();
+        Assert.True(JToken.DeepEquals(old, actual));
+    }
+
+    [Theory]
+    [InlineData("""{"minimumIdleFreeVramMiB":8191}""")]
+    [InlineData("""{"minimumIdleFreeVramMiB":"69632"}""")]
+    [InlineData("""{"minimumIdleFreeVramMiB":69632,"enabled":false}""")]
+    public void IdleMemoryFloorRejectsInvalidOrMixedPatch(string patch)
+        => Assert.Throws<ArgumentException>(() => V8McpLogic.ApplyLocalMediaPatch(Row(), JObject.Parse(patch), "main"));
+
+    [Theory]
+    [InlineData("LegacyPendingOrRunning")]
+    [InlineData("PoolPendingOrRunning")]
+    [InlineData("ActiveClaims")]
+    public void IdleMemoryFloorCannotChangeUntilFrozenJobsAndClaimsDrain(string counter)
+    {
+        var old = JObject.Parse(Row().Value<string>("AiLocalMediaRuntime")!);
+        var next = (JObject)old.DeepClone();
+        next["MinimumIdleFreeVramMiB"] = 69632;
+        var activity = new JObject { ["LegacyPendingOrRunning"] = 0, ["PoolPendingOrRunning"] = 0, ["ActiveClaims"] = 0 };
+        V8McpLogic.ValidateLocalMediaPoolTransition(old, next, activity);
+        activity[counter] = 1;
+        Assert.Equal("LocalMediaIdleFloorRequiresDrain", Assert.Throws<InvalidOperationException>(
+            () => V8McpLogic.ValidateLocalMediaPoolTransition(old, next, activity)).Message);
+    }
     [Theory]
     [InlineData("claims", "LocalMediaPoolClaimsRequireDrain")]
     [InlineData("pending", "LocalMediaPoolTasksRequireDrain")]
