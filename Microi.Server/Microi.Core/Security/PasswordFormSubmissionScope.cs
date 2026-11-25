@@ -26,6 +26,7 @@ namespace Microi.net
         }
         internal sealed class Submission
         {
+            private int passwordPrepared;
             internal string OsClient { get; }
             internal string FormSubmitAction { get; }
             internal JObject Form { get; }
@@ -33,6 +34,8 @@ namespace Microi.net
             internal JObject CurrentUser { get; }
             internal Submission(string tenant, string action, JObject form, DbTrans tx, JObject actor)
             { OsClient=tenant; FormSubmitAction=action; Form=form; DbTrans=tx; CurrentUser=actor==null?null:(JObject)actor.DeepClone(); }
+            // 同一宿主提交只能认领一次密码准备，避免事件重入重复改写凭据和撤销会话。
+            internal bool TryPreparePassword() => Interlocked.CompareExchange(ref passwordPrepared, 1, 0) == 0;
         }
         private sealed class Scope : IDisposable
         {

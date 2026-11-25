@@ -72,7 +72,8 @@ namespace Microi.net
             }
 
             var encoding = (passwordEncoding ?? "").Trim();
-            if (PasswordHashSecurity.IsSupportedEncoding(encoding))
+            if (PasswordHashSecurity.IsSupportedEncoding(encoding)
+                || PasswordHashSecurity.IsRecognizedHash(encryptedPassword))
             {
                 return new DosResult<string>(0, null, "该帐号使用现代单向密码哈希，原密码不可恢复。");
             }
@@ -687,8 +688,7 @@ namespace Microi.net
             model.State = param.State ?? 1;
             //model.InitCalendar = param.InitCalendar ?? false;
             model.CreateTime = DateTime.Now;
-            // 新建账号只写入带盐、带版本的单向密码哈希。客户端预编码字段不能
-            // 选择密码格式，也不能把可逆 DES 或任意字符串直接写进数据库。
+            // 新密码由可信后端生成带盐摘要，客户端预编码字段不能指定存储格式。
             model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
             param._EncodePwd = null;
             model.Account = param.Account.DosTrim();
@@ -886,14 +886,8 @@ namespace Microi.net
             model.State = param.State ?? 1;
             //model.InitCalendar = param.InitCalendar ?? false;
             model.CreateTime = DateTime.Now;
-            if (!param._EncodePwd.DosIsNullOrWhiteSpace())
-            {
-                model.Pwd = param._EncodePwd;
-            }
-            else
-            {
-                model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
-            }
+            model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
+            param._EncodePwd = null;
             model.Account = param.Account.DosTrim();
             model.Sex = param.Sex;
             //model.RealName = param.Name;

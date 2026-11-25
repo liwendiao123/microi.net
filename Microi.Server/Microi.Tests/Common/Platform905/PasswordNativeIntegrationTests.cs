@@ -150,9 +150,13 @@ public sealed class PasswordNativeIntegrationTests
             DbTrans=tx,TableModel=new DiyTable{Name="sys_user"},Form=form,CurrentUser=new JObject{["Id"]="admin"}}))
         {
             Assert.NotNull(PasswordFormSubmissionScope.Current);
-            Assert.Equal(1,method.PrepareSysUserFormPassword().Code);Assert.True(PasswordHashSecurity.VerifyPassword("Abcdef78",form["Pwd"]!.ToString()));
+            Assert.Equal(1,method.PrepareSysUserFormPassword().Code);
+            Assert.Equal(PasswordHashSecurity.EncodingName,form["PwdEncode"]!.ToString());
+            Assert.True(PasswordHashSecurity.VerifyPassword("Abcdef78",form["Pwd"]!.ToString()));
             Assert.Equal(1,form["PwdChangeRequired"]!.Value<int>());Assert.Equal(1,form["PwdRevision"]!.Value<int>());
+            var preparedPassword=form["Pwd"]!.ToString();
             Assert.Equal(0,method.PrepareSysUserFormPassword().Code);
+            Assert.Equal(preparedPassword,form["Pwd"]!.ToString());
             using(PasswordFormSubmissionScope.Enter(new V8EngineParam{OsClient=f.Tenant})) Assert.Equal(0,method.PrepareSysUserFormPassword().Code);
         }
         Assert.Equal(0,method.PrepareSysUserFormPassword().Code);

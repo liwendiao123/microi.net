@@ -23,7 +23,7 @@ namespace Microi.net
             }
         }
 
-        // This method changes state/encoding, not Pwd. The native caller writes the prepared hash in this same transaction.
+        // 可信写入方在同一事务保存摘要，这里同时维护摘要标记与改密状态。
         internal static void Record(DbTrans tx, string tenant, string id, string expectedPassword, PasswordMutationKind kind)
         {
             if (tx == null || tx.IsCommitOrRollback || string.IsNullOrWhiteSpace(tenant) || string.IsNullOrWhiteSpace(id))
@@ -37,6 +37,14 @@ namespace Microi.net
             if (!state.Installed)
             {
                 if (policy.ForceFirstPasswordChange) throw new InvalidOperationException("PasswordStateApplicationUpgradeRequired");
+                if (user.Property("PwdEncode") != null
+                    && !string.Equals(user.Value<string>("PwdEncode"), PasswordHashSecurity.EncodingName, StringComparison.Ordinal))
+                {
+                    var encoded = tx.FromSql("UPDATE sys_user SET PwdEncode=@Encoding WHERE Id=@Id AND Pwd=@ExpectedPwd")
+                        .AddInParameter("Encoding", PasswordHashSecurity.EncodingName).AddInParameter("Id", id)
+                        .AddInParameter("ExpectedPwd", expectedPassword).ExecuteNonQuery();
+                    if (encoded != 1) throw new InvalidOperationException("PasswordStateConcurrentChange");
+                }
                 return; // Tenant has not installed the new state columns; preserve legacy non-forced behaviour.
             }
             var next = state.NextRevision();
@@ -69,15 +77,26 @@ AND (PwdChangeRequired=@OldRequired OR (PwdChangeRequired IS NULL AND @OldRequir
             // Read physical columns and registered form fields together; a successful INSERT may not silently drop state.
             var db = OsClientExtend.GetClient(tenant).Db;
             var empty = db.FromSql("SELECT * FROM sys_user WHERE 1=0").ToDataTable();
-            var installed = empty.Columns.Contains("PwdChangeRequired") && empty.Columns.Contains("PwdRevision");
+            var hasRequired = empty.Columns.Contains("PwdChangeRequired");
+            var hasRevision = empty.Columns.Contains("PwdRevision");
+            if (hasRequired != hasRevision) throw new InvalidOperationException("PasswordStateApplicationUpgradeRequired");
+            var installed = hasRequired && hasRevision;
             if (!installed)
             {
                 if (policy.ForceFirstPasswordChange) throw new InvalidOperationException("PasswordStateApplicationUpgradeRequired");
                 return;
             }
-            var table = db.From<DiyTable>().Where(x => x.Name == "sys_user" && x.IsDeleted != 1).First();
-            if (table == null || db.From<DiyField>().Where(x => x.TableId == table.Id && x.IsDeleted != 1
-                && (x.Name == "PwdChangeRequired" || x.Name == "PwdRevision")).Count() != 2)
+            // 历史元数据的 IsDeleted 可为 NULL；只取凭据状态所需字段，并逐个核对唯一性，防止重复行凑够数量。
+            var tables = db.From<DiyTable>().Select(DiyTable._.Id)
+                .Where(x => x.Name == "sys_user" && (x.IsDeleted == null || x.IsDeleted != 1)).ToList();
+            if (tables.Count != 1) throw new InvalidOperationException("PasswordStateFormMetadataIncomplete");
+            var tableId = tables[0].Id;
+            var fields = db.From<DiyField>().Select(DiyField._.Name)
+                .Where(x => x.TableId == tableId && (x.IsDeleted == null || x.IsDeleted != 1)
+                    && (x.Name == "PwdChangeRequired" || x.Name == "PwdRevision")).ToList();
+            if (fields.Count != 2
+                || fields.Count(field => string.Equals(field.Name, "PwdChangeRequired", StringComparison.OrdinalIgnoreCase)) != 1
+                || fields.Count(field => string.Equals(field.Name, "PwdRevision", StringComparison.OrdinalIgnoreCase)) != 1)
                 throw new InvalidOperationException("PasswordStateFormMetadataIncomplete");
             row["PwdChangeRequired"] = policy.ForceFirstPasswordChange ? 1 : 0;
             row["PwdRevision"] = 1;

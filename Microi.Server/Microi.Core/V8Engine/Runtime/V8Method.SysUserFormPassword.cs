@@ -14,6 +14,8 @@ namespace Microi.net
                 var context = PasswordFormSubmissionScope.Current;
                 if (context == null || context.DbTrans.IsCommitOrRollback)
                     return new DosResult(0, null, "密码准备只能由系统账号的正式服务器提交前事件调用。");
+                if (!context.TryPreparePassword())
+                    return new DosResult(0, null, "本次账号密码已经由可信提交处理，不能重复编码。");
                 var form = context.Form;
                 var tenant = context.OsClient;
                 var pwd = form["Pwd"];
@@ -47,17 +49,56 @@ namespace Microi.net
                     return new DosResult(0, null, "不能把已有密码摘要作为新密码提交。");
                 var error = TenantPasswordPolicyRuntime.Validate(tenant, pwd.ToString());
                 if (!string.IsNullOrEmpty(error)) return new DosResult(0, null, error);
+                // 新建或重置都保存同一种单向摘要，原生注册携带的已准备摘要在上方单独认领。
                 var hash = PasswordHashSecurity.HashPassword(pwd.ToString());
                 if (old == null) PasswordCredentialMutation.PrepareInitialForm(tenant, form);
                 else
                 {
                     PasswordCredentialMutation.RevokeAroundCommit(context.DbTrans, tenant, id);
-                    PasswordCredentialMutation.Record(context.DbTrans, tenant, id, old["Pwd"]?.ToString(), PasswordMutationKind.AdministratorReset);
+                    PasswordCredentialMutation.Record(context.DbTrans, tenant, id, old["Pwd"]?.ToString(),
+                        PasswordMutationKind.AdministratorReset);
                 }
-                form["Pwd"] = hash; form["PwdEncode"] = PasswordHashSecurity.EncodingName;
+                form["Pwd"] = hash;
+                form["PwdEncode"] = PasswordHashSecurity.EncodingName;
                 return new DosResult(1);
             }
-            catch { return new DosResult(0, null, "密码策略或凭据状态暂不可用，本次保存未确认，请由管理员复核原记录。"); }
+            catch (Exception exception)
+            {
+                var code = "PASSWORD_PREPARATION_UNAVAILABLE";
+                var message = "密码策略或凭据状态暂不可用，本次保存未确认，请由管理员复核原记录。";
+                if (exception is InvalidOperationException)
+                {
+                    switch (exception.Message)
+                    {
+                        case "PasswordStateFormMetadataIncomplete":
+                            code = "PASSWORD_STATE_METADATA_INCOMPLETE";
+                            message = "系统账号应用的密码状态元数据缺失或重复，请更新系统账号应用后重试；不要修改密码脚本或直接写入密码。";
+                            break;
+                        case "PasswordStateApplicationUpgradeRequired":
+                            code = "PASSWORD_STATE_APPLICATION_UPGRADE_REQUIRED";
+                            message = "系统账号应用的密码状态结构尚未完整安装，请通过支持成对安装密码状态列的应用商城更新后重试。";
+                            break;
+                        case "PasswordPolicyActiveConfigurationAmbiguous":
+                            code = "PASSWORD_POLICY_CONFIGURATION_AMBIGUOUS";
+                            message = "当前租户存在多条有效系统设置，请管理员核对启用记录后重试。";
+                            break;
+                        case "PasswordPolicyMinimumLengthInvalid":
+                        case "PasswordPolicyIntegerInvalid":
+                        case "PasswordPolicyFlagInvalid":
+                        case "PasswordPolicyDuplicateField":
+                            code = "PASSWORD_POLICY_CONFIGURATION_INVALID";
+                            message = "当前租户密码策略字段格式无效，请管理员核对有效系统设置后重试。";
+                            break;
+                    }
+                }
+                // 仅记录固定诊断码和异常类型，不打印密码、设置正文、SQL或连接信息。
+                var diagnosticId = Guid.NewGuid().ToString("N");
+                Console.WriteLine($"Microi：[SysUserPasswordPrepare] {code} {exception.GetType().Name} {diagnosticId}");
+                return new DosResult(0, null, message)
+                {
+                    DataAppend = new { CredentialCode = code, DiagnosticId = diagnosticId }
+                };
+            }
         }
     }
 }
