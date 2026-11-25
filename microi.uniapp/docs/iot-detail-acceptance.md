@@ -1,5 +1,15 @@
 # 设备 IoT 详情修复验收
 
+## 2026-11-25 控制指令等待超时
+
+设备控制和每周定时共用同一设备的 30 秒指令有效期。活跃指令保持串行，已明确拒收或过期的指令解除阻塞。等待回执超时显示结果未知，并保留原编号供迟到回执核对。小程序到期自动回读，设备在线且操作有权限时恢复入口。
+
+通过集福鲤 `xjy.Product.Internal` 同步即时控制 `v1.3.4` 和每周定时 `v1.1.2`。反馈设备的原关机指令因 TCP 控制连接断开未发送，更新后回读为 `RejectedBeforeSend`，设备 `Ready=true`、`PendingCommand=null`。周计划在线回读通过。验收没有派发硬件指令。
+
+定向测试入口为 `node --test scripts/test-device-iot-command-deadline.mjs scripts/test-device-iot-control.mjs scripts/test-device-iot-schedule.mjs`。服务端回归从已同步的租户接口源码读取，覆盖到期边界、明确拒收、旧记录、迟到回执和两个入口的互斥查询。
+
+定向测试 34 项通过。H5 和微信小程序本地编译通过，三个手机视口均验证控制按钮从等待禁用变为超时后自动启用。设备详情套件仍有两个原先的 `composeDetailPhoneRows` 测试夹具错误。微信小程序尚未发布。
+
 ## 2026-11-24 新纪源首次绑定前的上报
 
 同一套新纪源协议下，已关联的 FY-2A-A(RO) 能收到 `0007` 滤芯和 `0004` 故障。FY-T2PRO 在

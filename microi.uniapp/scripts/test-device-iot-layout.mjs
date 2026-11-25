@@ -255,11 +255,12 @@ test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
 
 function scheduleComponent() {
   const modals = []
+  const events = []
   const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
   const component = new Function(...Object.keys(schedule), 'uni', script)(...Object.values(schedule), { showModal: options => modals.push(options) })
-  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true }
+  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true, $emit: event => events.push(event) }
   for (const [name, method] of Object.entries(component.methods)) context[name] = method.bind(context)
-  return { context, component, modals }
+  return { context, component, modals, events }
 }
 
 test('已发送但未确认时可编辑时间、填入和重置，但不能再次下发；撤权仍禁止编辑', () => {
@@ -290,11 +291,12 @@ test('时间选择、批量填入与一键重置只改草稿；锁定或无效�
 
 test('结果主动弹出且留在固定区，取消与离页后的迟到结果不弹提示', async () => {
   for (const tone of ['success', 'error', 'pending']) {
-    const { context, modals } = scheduleComponent()
+    const { context, modals, events } = scheduleComponent()
     const result = { tone, title: `结果-${tone}`, message: '完整结果原因' }
     context.session = { state: { active: true }, send: async () => result }
     await context.send()
     assert.deepEqual(context.notice, result); assert.equal(modals[0].content, result.message); assert.equal(modals[0].showCancel, false)
+    assert.deepEqual(events, ['refresh'])
     assert.equal(context.operation, '')
   }
   for (const result of [undefined, { tone: 'success', title: '迟到结果', message: '忽略' }]) {

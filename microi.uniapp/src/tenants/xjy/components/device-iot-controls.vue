@@ -17,7 +17,7 @@
         </button>
       </view>
       <text v-if="group.name === '维护操作' && state.descriptor?.FilterReset?.Ready === false" class="device-controls__subtitle">{{ state.descriptor.FilterReset.Message }}</text>
-      <text v-if="group.actions.some(action => action.editor) && schedulePreview" class="device-controls__subtitle">可查看和编辑草稿；设备仍有待确认指令，暂不能下发。</text>
+      <text v-if="group.actions.some(action => action.editor) && schedulePreview" class="device-controls__subtitle">等待设备回执期间可以编辑草稿，等待结束后可继续下发。</text>
     </view>
     </template>
     <view v-if="hasFeedback" class="device-controls__feedback" :class="{ 'device-controls__feedback--error': state.error || state.command?.Success === false, 'device-controls__feedback--success': state.command?.Success === true }" aria-live="polite">
@@ -68,7 +68,8 @@ export default {
     feedback() {
       if (!this.linked) return '设备尚未关联物联网设备，请先完成关联后再操作。'
       if (!this.authorized) return '请使用已登录的业务账号操作设备。'
-      if (this.state.descriptor?.PendingCommand && !this.state.error) return `“${this.state.descriptor.PendingCommand.OperationName || '上一条控制指令'}”尚未确认，暂不能下发新指令。${this.schedulePreview ? '请刷新状态或打开对应计划查询结果。' : '请刷新状态核对结果。'}`
+      const pending = this.state.descriptor?.PendingCommand
+      if (pending && !this.state.error) return `正在等待“${pending.OperationName || '上一条控制指令'}”的设备回执，等待结束后将刷新控制状态。`
       return this.state.error || this.configurationError || this.state.message || this.state.descriptor?.Message || this.state.command?.Message
         || this.state.descriptor?.Capabilities?.Message || '正在读取设备控制能力与最近指令…'
     }

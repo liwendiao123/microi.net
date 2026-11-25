@@ -87,6 +87,42 @@ function fixture() {
   return state
 }
 
+test('校时应答兼容只支持四位年份的日期函数，并原样返回随机字节', () => {
+  const dateNow = format => format.replace('yyyy', '2026').replace('MM', '11').replace('dd', '25')
+    .replace('HH', '10').replace('mm', '29').replace('ss', '55')
+  class BootDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [2026, 10, 25, 10, 29, 55])) }
+  }
+  const result = uplink({ Param: { frameHex: frame('000F', '5A'), DryRun: true }, CurrentUser: { Level: 9999 } }, dateNow, BootDate)
+  assert.equal(result.Code, 1)
+  assert.equal(result.Data.ResponseFrameHex.slice(28, -8), '000F5A1A0B190A1D3703')
+})
+
+test('校时应答按同一个日历日期计算星期日', () => {
+  class PreviousDay extends Date {
+    constructor(...args) { super(...(args.length ? args : [2026, 10, 28, 23, 59, 59])) }
+  }
+  const result = uplink({ Param: { frameHex: frame('000F', '00'), DryRun: true }, CurrentUser: { Level: 9999 } },
+    format => format.startsWith('yyyy') ? '2026-11-29-00-00-03' : '26-11-29-00-00-03', PreviousDay)
+  assert.equal(result.Code, 1)
+  assert.equal(result.Data.ResponseFrameHex.slice(28, -8), '000F001A0B1D00000307')
+})
+
+test('老设备传感器2故障及恢复仍按0004入库并收到成功应答', () => {
+  const device = fixture()
+  device.bound = true
+  const alarm = device.receive('0004', '400000')
+  assert.equal(alarm.Code, 1)
+  assert.equal(alarm.Data.ResponseFrameHex.slice(28, -8), '000400')
+  assert.equal(device.remark().FaultBits, '400000')
+  assert.equal(device.remark().FaultActive, true)
+  const recovery = device.receive('0004', '000000')
+  assert.equal(recovery.Code, 1)
+  assert.equal(recovery.Data.ResponseFrameHex.slice(28, -8), '000400')
+  assert.deepEqual(device.faults, ['400000', '000000'])
+  assert.equal(device.remark().FaultActive, false)
+})
+
 test('已登记未绑定的 TCP 首报在绑定后第一次心跳补录，保留原时间和故障登记', () => {
   const device = fixture()
   assert.equal(device.receive('0007', filterPayload).Code, 0)

@@ -62,6 +62,23 @@ test('重开刷新查询原编号并保留草稿；真实终态解除锁，查�
   assert.equal(scheduleLocked(failed.session.state), true); assert.equal(failed.session.state.loading, false)
 })
 
+test('周计划回执超时后结束等待，保留原编号和未下发的编辑', async () => {
+  let response = plan('Queued', { WaitSeconds: 2 })
+  const { session, calls } = fixture(request => ({
+    Code: 1, Data: request.Action === 'Inspect' ? { ...info(), Latest: response } : response
+  }))
+  await session.load()
+  session.state.days[0].On = '09:20'
+  assert.equal(scheduleLocked(session.state), true)
+  response = plan('TimedOut', { Terminal: true, Message: '等待设备计划回执超时。' })
+  const result = await session.refresh()
+  assert.equal(result.title, '计划回执超时')
+  assert.equal(scheduleLocked(session.state), false)
+  assert.equal(session.state.commandId, id)
+  assert.equal(session.state.days[0].On, '09:20')
+  assert.deepEqual(calls.map(request => request.Action), ['Inspect', 'Inspect', 'Status'])
+})
+
 test('七天计划校验、全天归零与跨午夜提示兼容后台', () => {
   assert.equal(validateSchedule(days()), '')
   const allDay = days(); allDay[0] = { Day: 1, Mode: 2, On: 'stale', Off: 'stale' }
