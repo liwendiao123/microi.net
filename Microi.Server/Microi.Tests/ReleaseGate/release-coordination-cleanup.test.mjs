@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
     captureTaskDelivery, closeCoordinationTask, verifyReleaseCoordination, verifyTaskClosure
@@ -46,6 +47,7 @@ function fixture(t) {
     return { root, record, write };
 }
 const files = [{ repository: '.', path: 'source.js' }];
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('completion rejects a unique uncommitted source and succeeds only after original-branch integration', t => {
     const f = fixture(t);
@@ -330,6 +332,89 @@ test('task manifest tampering, untracked files and dirty original files are reje
     assert.throws(() => closeCoordinationTask(f.root, name), /缺少完整源码交付指纹/);
 });
 
+test('explicit shared edits bind the accepted commit and preserve both staged and unstaged bytes', t => {
+    const f = fixture(t);
+    const target = path.join(f.root, 'source.js');
+    fs.writeFileSync(target, 'accepted fix\n');
+    commit(f.root, 'accept fix');
+    const acceptedCommit = git(f.root, 'rev-parse', 'HEAD');
+    const acceptedBlob = git(f.root, 'rev-parse', 'HEAD:source.js');
+    fs.writeFileSync(target, 'other task staged\n');
+    git(f.root, 'add', 'source.js');
+    const stagedBlob = git(f.root, 'rev-parse', ':source.js');
+    const sharedBytes = Buffer.from('other task staged\r\nother task unstaged\r\n');
+    fs.writeFileSync(target, sharedBytes);
+    const preserveWorkingCopy = { commit: acceptedCommit, sha256: sha256(sharedBytes) };
+    const { sourceFiles } = captureTaskDelivery(f.root, name, { files: [{ ...files[0], preserveWorkingCopy }] });
+    assert.equal(sourceFiles[0].gitBlob, acceptedBlob);
+    assert.equal(sourceFiles[0].sha256, sha256('accepted fix\n'));
+    assert.deepEqual(sourceFiles[0].preserveWorkingCopy, preserveWorkingCopy);
+
+    fs.writeFileSync(target, 'other task staged\nother task unstaged\n');
+    const beforeClose = fs.readFileSync(f.record);
+    assert.throws(() => verifyTaskClosure(f.root, name), /明确保留的并行修改已改变/);
+    assert.throws(() => closeCoordinationTask(f.root, name), /明确保留的并行修改已改变/);
+    assert.deepEqual(fs.readFileSync(f.record), beforeClose);
+
+    fs.writeFileSync(target, sharedBytes);
+    verifyTaskClosure(f.root, name);
+    assert.equal(closeCoordinationTask(f.root, name).sourceHeads['.'], acceptedCommit);
+    assert.deepEqual(fs.readFileSync(target), sharedBytes);
+    assert.equal(git(f.root, 'rev-parse', ':source.js'), stagedBlob);
+    fs.writeFileSync(target, 'other task continues\n');
+    assert.deepEqual(verifyReleaseCoordination(f.root, ['pc']), []);
+});
+
+test('shared edit proof rejects an abbreviated, noncommit, unrelated or outdated source', t => {
+    const f = fixture(t);
+    const original = git(f.root, 'rev-parse', 'HEAD');
+    const target = path.join(f.root, 'source.js');
+    fs.writeFileSync(target, 'accepted fix\n');
+    commit(f.root, 'accept fix');
+    const current = git(f.root, 'rev-parse', 'HEAD');
+    const blob = git(f.root, 'rev-parse', 'HEAD:source.js');
+    fs.writeFileSync(target, 'shared change\n');
+    const capture = (commit, hash = sha256('shared change\n')) => captureTaskDelivery(f.root, name, {
+        files: [{ ...files[0], preserveWorkingCopy: { commit, sha256: hash } }]
+    });
+    const initial = fs.readFileSync(f.record);
+    assert.throws(() => capture(current.slice(0, 12)), /缺少完整提交号/);
+    assert.throws(() => capture(blob), /提交不属于原分支/);
+    assert.throws(() => capture(original), /与原分支当前提交内容不一致/);
+    assert.throws(() => capture(current, sha256('unrelated\n')), /明确保留的并行修改已改变/);
+    const detached = path.join(f.root, '.tmp', 'detached');
+    git(f.root, 'worktree', 'add', '--quiet', '--detach', detached, original);
+    try {
+        fs.writeFileSync(path.join(detached, 'source.js'), 'accepted fix\n');
+        commit(detached, 'same content on an unrelated commit');
+        assert.throws(() => capture(git(detached, 'rev-parse', 'HEAD')), /提交不属于原分支/);
+    } finally {
+        git(f.root, 'worktree', 'remove', detached);
+    }
+    assert.deepEqual(fs.readFileSync(f.record), initial);
+});
+
+test('shared edit proof still checks actual source bytes in a registered candidate', t => {
+    const f = fixture(t);
+    const candidate = path.join(f.root, '.tmp', 'candidate');
+    git(f.root, 'worktree', 'add', '--quiet', '--detach', candidate);
+    try {
+        const candidateFile = path.join(candidate, 'source.js');
+        fs.writeFileSync(path.join(f.root, 'source.js'), 'shared edit\n');
+        const preserveWorkingCopy = { commit: git(f.root, 'rev-parse', 'HEAD'), sha256: sha256('shared edit\n') };
+        const selection = { files: [{ ...files[0], preserveWorkingCopy }], temporaryPaths: [candidate] };
+        git(candidate, 'update-index', '--skip-worktree', 'source.js');
+        fs.writeFileSync(candidateFile, 'candidate divergence\n');
+        assert.throws(() => captureTaskDelivery(f.root, name, selection), /候选工作树源码与原分支已验收内容不一致/);
+        fs.writeFileSync(candidateFile, 'base\n');
+        git(candidate, 'update-index', '--no-skip-worktree', 'source.js');
+        assert.doesNotThrow(() => captureTaskDelivery(f.root, name, selection));
+    } finally {
+        git(f.root, 'worktree', 'remove', candidate);
+    }
+    assert.doesNotThrow(() => closeCoordinationTask(f.root, name));
+});
+
 test('capture rejects another original branch, traversal paths and shared-root cleanup targets', t => {
     const f = fixture(t);
     f.write({ branch: 'candidate' });
@@ -361,6 +446,19 @@ test('Git text checkout newline conversion does not lose the accepted source ide
     captureTaskDelivery(f.root, name, { files });
     fs.writeFileSync(path.join(f.root, 'source.js'), 'base\r\n');
     assert.doesNotThrow(() => closeCoordinationTask(f.root, name));
+});
+
+test('an exact legacy CRLF blob retains its committed identity under autocrlf', t => {
+    const f = fixture(t);
+    const file = path.join(f.root, 'source.js');
+    fs.writeFileSync(file, 'legacy\r\n');
+    commit(f.root, 'preserve a legacy CRLF blob');
+    const rawBlob = git(f.root, 'rev-parse', 'HEAD:source.js');
+    git(f.root, 'config', 'core.autocrlf', 'true');
+    const { sourceFiles } = captureTaskDelivery(f.root, name, { files });
+    assert.equal(sourceFiles[0].gitBlob, rawBlob);
+    assert.doesNotThrow(() => closeCoordinationTask(f.root, name));
+    assert.deepEqual(fs.readFileSync(file), Buffer.from('legacy\r\n'));
 });
 
 test('an old pending file is not reused or deleted by another capture', t => {

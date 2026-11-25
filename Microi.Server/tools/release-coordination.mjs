@@ -72,7 +72,10 @@ function requireRegularPath(root, relative) {
     return target;
 }
 
-function sourceGitBlob(root, relative, bytes) {
+function sourceGitBlob(root, relative, bytes, committedBlob) {
+    // 旧提交可能直接保存 CRLF。原始字节已与提交一致时，checkout 过滤不应改变交付身份。
+    const rawBlob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (rawBlob === committedBlob) return rawBlob;
     // 按仓库自身的文本换行规则比较源码，避免 Windows checkout 的 CRLF 被误判为丢失修复。
     // hash-object 不带 -w，只读计算，不向公开仓写入闭源 Git 对象。
     const result = spawnSync('git', ['-C', root, 'hash-object', `--path=${relative}`, '--stdin'],
@@ -80,6 +83,44 @@ function sourceGitBlob(root, relative, bytes) {
     const blob = result.stdout?.trim();
     if (result.status !== 0 || !/^[a-f0-9]{40}$/.test(blob || '')) throw new Error('无法计算任务源码的 Git 内容指纹。');
     return blob;
+}
+
+function committedRegularBlob(root, commit, relative) {
+    const result = runGit(root, 'ls-tree', '-z', commit, '--', `:(literal)${relative}`);
+    const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([^\0]+)\0$/.exec(result.stdout || '');
+    if (result.status !== 0 || entry?.[2] !== relative) {
+        throw new Error(`并行修改证明必须绑定已提交的普通文件：${relative}。`);
+    }
+    return entry[1];
+}
+
+function preservedSource(root, relative, proof, branchHead) {
+    if (!proof || typeof proof !== 'object' || Object.keys(proof).length !== 2
+        || typeof proof.commit !== 'string' || !/^[a-f0-9]{40}$/.test(proof.commit)
+        || typeof proof.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(proof.sha256)) {
+        throw new Error(`并行修改证明缺少完整提交号或工作区 SHA-256：${relative}。`);
+    }
+    const type = runGit(root, 'cat-file', '-t', proof.commit);
+    if (type.status !== 0 || type.stdout.trim() !== 'commit'
+        || runGit(root, 'merge-base', '--is-ancestor', proof.commit, branchHead).status !== 0) {
+        throw new Error(`并行修改证明的提交不属于原分支：${relative}。`);
+    }
+    const gitBlob = committedRegularBlob(root, proof.commit, relative);
+    if (committedRegularBlob(root, branchHead, relative) !== gitBlob) {
+        throw new Error(`并行修改证明与原分支当前提交内容不一致：${relative}。`);
+    }
+    const source = spawnSync('git', ['-C', root, 'cat-file', 'blob', gitBlob], {
+        ...gitOptions, encoding: null, maxBuffer: 64 * 1024 * 1024
+    });
+    if (source.status !== 0) throw new Error(`无法读取并行修改证明中的已验收源码：${relative}。`);
+    return { gitBlob, sha256: sha256(source.stdout) };
+}
+
+function verifyPreservedWorkingCopy(root, relative, proof) {
+    const current = requireRegularPath(root, relative);
+    if (sha256(fs.readFileSync(current)) !== proof.sha256) {
+        throw new Error(`原工作区中明确保留的并行修改已改变：${relative}。`);
+    }
 }
 
 function taskRecord(workspace, filename) {
@@ -212,9 +253,20 @@ export function captureTaskDelivery(workspace, filename, { files, temporaryPaths
         const candidateRepository = requireRepository(sourceRoot, repository);
         const branch = repository === '.' ? originalBranch : runGit(targetRepository, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
         if (!branch) throw new Error(`无法确认 ${repository} 的原分支。`);
+        const location = { repository, path: item.path, branch };
+        if (Object.hasOwn(item, 'preserveWorkingCopy')) {
+            if (!relativeSource(item.path)) throw new Error('任务源码文件路径无效。');
+            // 并行编辑按路径独立核验，已验收源码仍由原分支可达提交提供。
+            const preserveWorkingCopy = item.preserveWorkingCopy;
+            const branchHead = runGit(targetRepository, 'rev-parse', `refs/heads/${branch}`).stdout.trim();
+            const source = preservedSource(targetRepository, item.path, preserveWorkingCopy, branchHead);
+            verifyPreservedWorkingCopy(targetRepository, item.path, preserveWorkingCopy);
+            return { ...location, ...source, preserveWorkingCopy };
+        }
         const target = requireRegularPath(candidateRepository, item.path);
         const bytes = fs.readFileSync(target);
-        return { repository, path: item.path, branch, sha256: sha256(bytes), gitBlob: sourceGitBlob(candidateRepository, item.path, bytes) };
+        const committedBlob = runGit(candidateRepository, 'rev-parse', `HEAD:${item.path}`).stdout?.trim();
+        return { ...location, sha256: sha256(bytes), gitBlob: sourceGitBlob(candidateRepository, item.path, bytes, committedBlob) };
     }).sort((left, right) => `${left.repository}/${left.path}`.localeCompare(`${right.repository}/${right.path}`));
     const sourceRepositories = [];
     const repositories = new Set(['.', ...sourceFiles.map(item => item.repository),
@@ -226,6 +278,7 @@ export function captureTaskDelivery(workspace, filename, { files, temporaryPaths
                 || runGit(target, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
         if (!branch) throw new Error(`无法确认 ${repository} 的原分支。`);
         const roots = new Set([requireRepository(sourceRoot, repository)]);
+        const preserved = sourceFiles.filter(item => item.repository === repository && item.preserveWorkingCopy);
         // 同一任务登记在 temporaryPaths 中的其它工作树也必须证明源码已合入，不能只核验任意未改文件。
         for (const candidate of releaseWorktrees(target)) {
             if (taskTemporaryPaths.some(temporary => {
@@ -237,6 +290,12 @@ export function captureTaskDelivery(workspace, filename, { files, temporaryPaths
             const candidateCommit = runGit(candidate, 'rev-parse', 'HEAD').stdout.trim();
             if (!/^[a-f0-9]{40}$/.test(candidateCommit)) throw new Error('无法核对候选源码提交。');
             if (!samePath(candidate, target)) {
+                for (const item of preserved) {
+                    const bytes = fs.readFileSync(requireRegularPath(candidate, item.path));
+                    if (sourceGitBlob(candidate, item.path, bytes, item.gitBlob) !== item.gitBlob) {
+                        throw new Error(`候选工作树源码与原分支已验收内容不一致：${repository}/${item.path}。`);
+                    }
+                }
                 const dirty = runGit(candidate, 'diff', '--name-only', '-z', 'HEAD');
                 const untracked = runGit(candidate, 'ls-files', '--others', '--exclude-standard', '-z');
                 if (dirty.status !== 0 || untracked.status !== 0) throw new Error('无法核对候选未提交源码。');
@@ -304,9 +363,16 @@ export function verifyTaskClosure(workspace, filename, { completedSnapshot = fal
         if (!/^[a-f0-9]{40}$/.test(head) || committed.status !== 0 || committed.stdout.trim() !== item.gitBlob) {
             throw new Error(`任务源码尚未完整合入原分支 ${item.repository}:${item.branch}：${item.path}。`);
         }
-        if (!completedSnapshot) {
+        if (Object.hasOwn(item, 'preserveWorkingCopy')) {
+            const source = preservedSource(root, item.path, item.preserveWorkingCopy, deliveredHead);
+            if (source.gitBlob !== item.gitBlob || source.sha256 !== item.sha256) {
+                throw new Error(`并行修改证明中的已验收源码不一致：${item.path}。`);
+            }
+            // 结案后用结案时的提交验证历史，后续共享编辑允许继续变化。
+            if (!completedSnapshot) verifyPreservedWorkingCopy(root, item.path, item.preserveWorkingCopy);
+        } else if (!completedSnapshot) {
             const current = requireRegularPath(root, item.path);
-            if (sourceGitBlob(root, item.path, fs.readFileSync(current)) !== item.gitBlob) {
+            if (sourceGitBlob(root, item.path, fs.readFileSync(current), item.gitBlob) !== item.gitBlob) {
                 throw new Error(`原工作区与已验收源码不一致：${item.path}。`);
             }
         }
