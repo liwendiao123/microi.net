@@ -82,6 +82,12 @@ public sealed class BackgroundTaskWorkerSupervisionTests
         Assert.Contains("BackgroundTaskSchedulingPolicy.ExcludedApiEngineKeys", runtime);
         Assert.Contains("BackgroundTaskSchedulingPolicy.LaneConcurrencyKey", runtime);
         Assert.Contains("new List<WorkerSlot>()", runtime);
+        var loop = runtime.IndexOf("while (!stoppingToken.IsCancellationRequested)", StringComparison.Ordinal);
+        var refresh = runtime.IndexOf("parallelism = RefreshWorkerParallelism();", loop, StringComparison.Ordinal);
+        var admission = runtime.IndexOf("while (running.Count < parallelism", loop, StringComparison.Ordinal);
+        Assert.True(loop >= 0 && refresh > loop && admission > refresh,
+            "每轮必须先读取最新槽数，再按当前 running 数领取；缩容不能通过清空已有任务实现。");
+        Assert.DoesNotContain("running.Clear()", runtime);
         Assert.DoesNotContain("Dictionary<Task", runtime);
         Assert.Contains("Task.Run(", runtime);
         Assert.Contains("CancellationToken.None", runtime);

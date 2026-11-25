@@ -632,20 +632,7 @@ namespace Microi.net
             CancellationToken stoppingToken,
             Action heartbeat = null)
         {
-            var configuredParallelism = ConfigHelper.GetRuntimeConfigurationInt(
-                "BackgroundTasks:MaxParallelTasks",
-                4);
-            var parallelism = Clamp(
-                configuredParallelism,
-                BackgroundTaskSchedulingPolicy.MinimumWorkerParallelism,
-                16);
-            if (configuredParallelism < BackgroundTaskSchedulingPolicy.MinimumWorkerParallelism)
-            {
-                Console.WriteLine(
-                    $"Microi：【后台任务隔离】MaxParallelTasks={configuredParallelism} 无法同时保留业务与维护槽，"
-                    + $"当前节点已提升为最小值 {BackgroundTaskSchedulingPolicy.MinimumWorkerParallelism}。");
-            }
-            Volatile.Write(ref _workerParallelism, parallelism);
+            var parallelism = RefreshWorkerParallelism();
             var configuredTenant = OsClientExtend.GetConfigOsClient();
             if (configuredTenant.DosIsNullOrWhiteSpace()) configuredTenant = OsClientDefault.OsClient;
             // A restart loses process-local hints but not durable rows. Give every
@@ -664,6 +651,8 @@ namespace Microi.net
                 BackgroundTaskSchedulingPolicy.ForcedRecoveryScanInterval);
             while (!stoppingToken.IsCancellationRequested)
             {
+                // 仅改变后续领取容量；缩容时仍保留 running 中的任务、原租约和结果，不取消或重投。
+                parallelism = RefreshWorkerParallelism();
                 // This callback is diagnostic state only. The durable task table,
                 // leases and fencing tokens remain the shared source of truth.
                 // Never let observability code terminate the worker loop.
@@ -958,6 +947,15 @@ namespace Microi.net
                 return;
             }
             ScheduleWorkerWake(item.OsClient, item.ApiEngineKey, delay);
+        }
+
+        /// <summary>从当前主租户的已生效 SaaS 配置热读槽数，不读取环境变量，也不触碰已领取任务。</summary>
+        internal static int RefreshWorkerParallelism()
+        {
+            var configured = ConfigHelper.GetRuntimeConfigurationInt("BackgroundTasks:MaxParallelTasks", 4);
+            var parallelism = Clamp(configured, BackgroundTaskSchedulingPolicy.MinimumWorkerParallelism, 16);
+            Volatile.Write(ref _workerParallelism, parallelism);
+            return parallelism;
         }
 
         private static void ScheduleWorkerWake(

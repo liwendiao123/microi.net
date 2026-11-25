@@ -9,6 +9,48 @@ namespace Dos.Common.Tests;
 public class SaaSRuntimeConfigurationTests
 {
     [Fact]
+    public void RegisteredMainTenantReader_PreservesBackgroundWorkerParallelism()
+    {
+        var model = new JObject { ["BackgroundTaskMaxParallel"] = 16 };
+        SaaSRuntimeConfigurationScope.Run(
+            model,
+            () =>
+            {
+                var flags = System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.NonPublic;
+                var reader = typeof(ConfigHelper).GetProperty(
+                    "RuntimeConfigurationReader", flags)!;
+                var previous = (Func<string, string>?)reader.GetValue(null);
+                var parallelism = typeof(BackgroundTaskService).GetField("_workerParallelism", flags)!;
+                var previousParallelism = parallelism.GetValue(null);
+                var previousDefaultTenant = OsClientDefault.OsClient;
+                try
+                {
+                    // 通用夹具只放置配置主租户，生产 SaaS 读取器还要求宿主主租户指向同一坐标。
+                    OsClientDefault.OsClient = OsClientExtend.GetConfigOsClient();
+                    // 使用 SaaS 初始化后真正注册的读取器，防止只测启动早期映射而遗漏覆盖。
+                    typeof(OsClient).GetMethod(
+                        "RegisterRuntimeConfigurationReader", flags)!.Invoke(null, null);
+                    Assert.Equal(16, ConfigHelper.GetRuntimeConfigurationInt(
+                        "BackgroundTasks:MaxParallelTasks", 4));
+                    // 执行生产循环实际调用的读取方法，覆盖升容、缩容和历史配置边界。
+                    foreach (var change in new[] { (16, 16), (4, 4), (12, 12), (3, 4), (32, 16), (0, 4) })
+                    {
+                        model["BackgroundTaskMaxParallel"] = change.Item1;
+                        Assert.Equal(change.Item2, BackgroundTaskService.RefreshWorkerParallelism());
+                        Assert.Equal(change.Item2, parallelism.GetValue(null));
+                    }
+                }
+                finally
+                {
+                    OsClientDefault.OsClient = previousDefaultTenant;
+                    parallelism.SetValue(null, previousParallelism);
+                    ConfigHelper.SetRuntimeConfigurationReader(previous!);
+                }
+            });
+    }
+
+    [Fact]
     public void MainTenantRuntimeSettings_AreReadFromSaaSEngineModel()
     {
         SaaSRuntimeConfigurationScope.Run(
