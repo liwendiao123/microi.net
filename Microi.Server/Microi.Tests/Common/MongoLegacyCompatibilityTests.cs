@@ -26,13 +26,14 @@ public class MongoCompatibilitySourceTests
         {
             foreach (var name in new[] { "Microi.MongoDB.Driver.csproj", "upstream-3.11.2.source.zip" })
                 File.Copy(Path.Combine(source, name), Path.Combine(project, name));
-            (int Code, string Output) Extract()
+            (int Code, string Output) Extract(string host = "dotnet")
             {
-                var start = new ProcessStartInfo("dotnet") { WorkingDirectory = project, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+                var start = new ProcessStartInfo(host) { WorkingDirectory = project, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
                 // 此夹具验证独立检出项目的默认 obj 路径；不能继承外层发布回归的隔离输出根。
                 start.Environment.Remove("ArtifactsPath");
                 start.Environment.Remove("UseArtifactsOutput");
-                foreach (var arg in new[] { "msbuild", "Microi.MongoDB.Driver.csproj", "-t:PrepareVerifiedMongoDriverSource", "-nologo", "-v:minimal" }) start.ArgumentList.Add(arg);
+                if (host == "dotnet") start.ArgumentList.Add("msbuild");
+                foreach (var arg in new[] { "Microi.MongoDB.Driver.csproj", "-t:PrepareVerifiedMongoDriverSource", "-nologo", "-v:minimal" }) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start)!;
                 var stdout = process.StandardOutput.ReadToEndAsync();
                 var stderr = process.StandardError.ReadToEndAsync();
@@ -41,6 +42,13 @@ public class MongoCompatibilitySourceTests
             }
             var result = Extract();
             Assert.True(result.Code == 0, result.Output);
+            var visualStudioHost = Environment.GetEnvironmentVariable("MICROI_TEST_MSBUILD_EXE");
+            if (!string.IsNullOrWhiteSpace(visualStudioHost))
+            {
+                Assert.True(Path.IsPathFullyQualified(visualStudioHost) && File.Exists(visualStudioHost));
+                var visualStudioResult = Extract(visualStudioHost);
+                Assert.True(visualStudioResult.Code == 0, visualStudioResult.Output);
+            }
             using (var archive = ZipFile.OpenRead(Path.Combine(project, "upstream-3.11.2.source.zip")))
             {
                 var entries = archive.Entries.Where(entry => entry.FullName.EndsWith(".cs", StringComparison.Ordinal)
@@ -65,6 +73,7 @@ public class MongoCompatibilitySourceTests
             Assert.Equal(0, Extract().Code);
             File.AppendAllText(Path.Combine(project, "upstream-3.11.2.source.zip"), "tampered");
             Assert.NotEqual(0, Extract().Code);
+            if (!string.IsNullOrWhiteSpace(visualStudioHost)) Assert.NotEqual(0, Extract(visualStudioHost).Code);
         }
         finally { Directory.Delete(owned, true); }
     }

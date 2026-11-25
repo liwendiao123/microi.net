@@ -876,7 +876,10 @@ FROM sys.columns WHERE object_id=OBJECT_ID(N'sys_apiengine') AND name=N'Version'
                     ["sys_menu"] = BootstrapPackageResourceName,
                     ["sys_config"] = BootstrapPackageResourceName,
                     ["sys_user"] = BootstrapPackageResourceName,
-                    ["sys_osclients"] = BootstrapPackageResourceName
+                    ["sys_osclients"] = BootstrapPackageResourceName,
+                    // 内置运行时必须先能保存 Runtime/StorageMode 等字段，否则安装器会忽略缺失元数据的列。
+                    ["sys_microiservice"] = BootstrapPackageResourceName,
+                    ["sys_microiservice_page"] = BootstrapPackageResourceName
                 };
                 foreach (var name in menuOnly ? new[] { "sys_menu" } : owners.Keys.ToArray())
                 {

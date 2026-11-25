@@ -706,6 +706,27 @@ var result = await V8.ApiEngine.RunAsync('ApiEngineKey', { Id: id });
 
 ## 常用函数 V8.Method
 
+### 物理表目录与加载原子
+
+`V8.Method.ManagePhysicalTables` 仅供固定受管接口 `platform-physical-tables` 使用，
+并在当前租户主库重新核验平台管理员身份，拒绝访问密钥会话。业务按钮和 AI 应调用接口，
+不在任意接口中直接调用此原子。
+
+```javascript
+var result = V8.ApiEngine.Run('platform-physical-tables', {
+  Action: 'Columns',
+  DataBaseId: '',       // 空字符串表示默认主库；扩展库使用当前租户实际 Id
+  Name: 'orders'
+});
+```
+
+`Action` 接受 `Databases / Tables / Columns / Load`。目录包含已加载状态与表单 `FormId`；
+字段预览返回 `Table` 和 `Columns`。`Load` 还要求 `ConfirmTableName` 与回读的物理表名
+完全相同，成功返回 `Id / Name / DataBaseId / AlreadyLoaded`。
+调用方不传连接串、SQL、用户身份或其它租户。不同数据库的同名表使用不同表单 Id，
+重复加载复用原有配置；写响应未知时先回读目录，不直接重放写入。
+
+
 ### 全局日期与函数库
 
 `DateNow(format)`、`DateFormat(date, format)`、`DateAdd(date, unit, amount, format)` 由后端引擎初始化提供，不依赖系统设置表是否已安装。`DateAdd` 支持 `s/m/h/d/w/M/q/y`；大写 `M` 是月，小写 `m` 是分钟；月末或闰年加减会截到目标月的有效日期。

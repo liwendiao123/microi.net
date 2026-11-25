@@ -91,6 +91,7 @@ public class MarketplaceMetadataBootstrapIntegrationTests
             await UpgradeAppStore.EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client);
             Assert.Equal(count, Convert.ToInt32(database.FromSql("SELECT COUNT(1) FROM diy_field").ToScalar()));
             Assert.Equal("客户自定义名称", Convert.ToString(database.FromSql("SELECT Label FROM diy_field WHERE TableId=@p0 AND Name='Name'").AddInParameter("p0", tableId).ToScalar()));
+
             Assert.Equal(clears, cache.Cleared.Count);
             Assert.Equal(0, UpgradeAppStore.EnsureLegacyMetadataIdentifierStorage(client));
             Assert.Equal(1, Convert.ToInt32(database.FromSql("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_NAME='fk_metadata_table'").ToScalar()));
@@ -126,6 +127,28 @@ public class MarketplaceMetadataBootstrapIntegrationTests
             await UpgradeAppStore.EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client);
             Assert.True(UpgradeAppStore.StartupLoginMetadataReady(client, out readyReason), readyReason);
             Assert.Equal("客户自定义名称", Convert.ToString(database.FromSql("SELECT Label FROM diy_field WHERE TableId=@p0 AND Name='Name'").AddInParameter("p0", tableId).ToScalar()));
+
+            database.FromSql("CREATE TABLE sys_microiservice (Id varchar(36) PRIMARY KEY,MsKey varchar(100),Runtime varchar(50),StorageMode varchar(50),MsUrl varchar(255),EntryPath varchar(255),BuildVersion varchar(50),AssetsJson mediumtext)").ExecuteNonQuery();
+            database.FromSql("CREATE TABLE sys_microiservice_page (Id varchar(36) PRIMARY KEY,MicroServiceId varchar(36),MicroServiceKey varchar(100),RoutePath varchar(255),EntryPath varchar(255),IsEnable int)").ExecuteNonQuery();
+            database.FromSql("INSERT INTO diy_table(Id,Name,Description,IsDeleted) VALUES('legacy-service','sys_microiservice','保留微服务定义',0)").ExecuteNonQuery();
+            database.FromSql("INSERT INTO diy_field(Id,TableId,Name,Label,IsDeleted) VALUES('legacy-service-name','legacy-service','MsKey','保留微服务名称',0)").ExecuteNonQuery();
+            await UpgradeAppStore.EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client);
+            var serviceFields = database.FromSql("SELECT Name FROM diy_field WHERE TableId='legacy-service'")
+                .ToList<dynamic>().Select(row => Convert.ToString((object)row.Name)).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+            Assert.Equal(new[] { "AssetsJson", "BuildVersion", "EntryPath", "MsKey", "MsUrl", "Runtime", "StorageMode" }, serviceFields);
+            Assert.Equal("保留微服务名称", Convert.ToString(database.FromSql("SELECT Label FROM diy_field WHERE Id='legacy-service-name'").ToScalar()));
+            Assert.Equal(1, Convert.ToInt32(database.FromSql("SELECT COUNT(*) FROM diy_table WHERE Name='sys_microiservice_page'").ToScalar()));
+            var runtimeFieldCount = Convert.ToInt32(database.FromSql("SELECT COUNT(*) FROM diy_field").ToScalar());
+            var runtimeClears = cache.Cleared.Count;
+            await UpgradeAppStore.EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client);
+            Assert.Equal(runtimeFieldCount, Convert.ToInt32(database.FromSql("SELECT COUNT(*) FROM diy_field").ToScalar()));
+            Assert.Equal(runtimeClears, cache.Cleared.Count);
+            database.FromSql("INSERT INTO diy_table(Id,Name,Description,IsDeleted,DataBaseId) VALUES('physical-main','orders','主库订单',0,NULL),('physical-extension','orders','扩展库订单',0,'extension-one'),('physical-legacy-null','orders','历史可空删除标记',NULL,'EXTENSION-TWO')").ExecuteNonQuery();
+            var registrations = PhysicalTableCatalog.ReadRegistered(database);
+            Assert.Equal("physical-main", Assert.Single(PhysicalTableCatalog.Project(new[] { "orders" }, registrations, "")).FormId);
+            Assert.Equal("physical-extension", Assert.Single(PhysicalTableCatalog.Project(new[] { "orders" }, registrations, "extension-one")).FormId);
+            Assert.Equal("physical-legacy-null", Assert.Single(PhysicalTableCatalog.Project(new[] { "orders" }, registrations, "extension-two")).FormId);
+            Assert.False(Assert.Single(PhysicalTableCatalog.Project(new[] { "orders" }, registrations, "extension-three")).IsLoaded);
         }
         finally
         {

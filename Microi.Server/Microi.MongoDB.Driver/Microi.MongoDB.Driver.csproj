@@ -13,11 +13,6 @@
     <Description>Microi MongoDB 平台兼容构建；上游安全版本与源码摘要见 provenance.json。</Description>
     <!-- MSBuild 可复用工作节点；不能让任务的进程工作目录决定源码实际写入位置。 -->
     <UpstreamSource>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'mongo-src'))</UpstreamSource>
-    <!-- 内联任务的 XML 不执行 Reference 上的 Condition，先由 MSBuild 选择宿主引用。 -->
-    <MongoZipReference>System.IO.Compression</MongoZipReference>
-    <MongoZipFileReference>System.IO.Compression.FileSystem</MongoZipFileReference>
-    <MongoZipReference Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)/ref/netstandard.dll</MongoZipReference>
-    <MongoZipFileReference Condition="'$(MSBuildRuntimeType)' == 'Core'">$(MSBuildToolsPath)/ref/netstandard.dll</MongoZipFileReference>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MongoDB.Bson" Version="3.11.2" />
@@ -44,8 +39,8 @@
       <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
     </ParameterGroup>
     <Task>
-      <Reference Include="$(MongoZipReference)" />
-      <Reference Include="$(MongoZipFileReference)" />
+      <!-- RoslynCodeTaskFactory 自带 netstandard 引用，已包含 ZIP API。
+           再引用 Framework 压缩程序集会与其重复；按程序集短名解析则在 VS MSBuild 中失败。 -->
       <Using Namespace="System.IO" />
       <Using Namespace="System.IO.Compression" />
       <Using Namespace="System.Linq" />
