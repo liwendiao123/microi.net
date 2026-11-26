@@ -1332,10 +1332,10 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
         if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
-            # 原会话零成功阶段才可按用户明确要求顺延；同配置、同渠道、同范围和原累计计时均须通过门禁。
+            # 已封存内部阶段只可在官方 NuGet 确认碰撞且尚未进入上传时归档顺延。
             acquire_workspace_lock
             _previous_session_plan="$_session_config_hash|$MICROI_RELEASE_ORIGINAL_VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
-            node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" || print_fail "原会话已有成功阶段、证据漂移或计划变化，不能顺延最终版本。"
+            node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" "$CONFIG_FILE" || print_fail "原会话的版本碰撞、证据或发布计划未通过顺延门禁。"
             print_warning "已按明确要求顺延唯一最终发行版本；原失败证据、版本历史及累计起点保留，全部门禁重新执行。"
         fi
         if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then

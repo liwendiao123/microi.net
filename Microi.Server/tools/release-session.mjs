@@ -4,11 +4,12 @@ import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {verifyPlatformReleaseEvidence,inspectArchivedPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
-import {inspectDockerRemote} from './release-remote-collision.mjs';
+import {inspectDockerRemote,inspectNugetPackage,nugetFlatBase} from './release-remote-collision.mjs';
 import {verifyControlProof,regularRecoveryFile} from './release-control-proof.mjs';
-import {archiveUnpublishedCandidate,verifyUnpublishedRepairHistory} from './release-unpublished-repair.mjs';
+import {archiveUnpublishedCandidate,nugetCollisionTransitionReason,verifyUnpublishedRepairHistory} from './release-unpublished-repair.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
+const officialNuget = 'https://api.nuget.org/v3/index.json';
 const inside = (root, file) => { const relative = path.relative(root, file); return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)); };
 function regular(file) {
   const full = path.resolve(file);
@@ -115,8 +116,10 @@ function snapshotTree(directory) {
 // 断点只决定是否执行某一步；原候选、TRX/TAP、加密、冒烟与远端门禁仍须独立验证。
 export class ReleaseSession {
   constructor(file, {root = process.cwd(), verifyTests = verifyPlatformReleaseEvidence, inspectRemote = inspectDockerRemote, inspectImage = imageId,
-    verifyArchivedTests = inspectArchivedPlatformReleaseEvidence, archiveCopyFile = fs.copyFileSync} = {}) {
-    this.file = path.resolve(file); this.root = root; this.adapters = {verifyTests, inspectRemote, inspectImage,verifyArchivedTests,archiveCopyFile};
+    verifyArchivedTests = inspectArchivedPlatformReleaseEvidence, archiveCopyFile = fs.copyFileSync,
+    inspectOfficialPackage = inspectNugetPackage, readOfficialFlatBase = nugetFlatBase} = {}) {
+    this.file = path.resolve(file); this.root = root;
+    this.adapters = {verifyTests, inspectRemote, inspectImage, verifyArchivedTests, archiveCopyFile, inspectOfficialPackage, readOfficialFlatBase};
   }
   load(root = this.root) {
     const state = readJson(this.file);
@@ -207,11 +210,7 @@ export class ReleaseSession {
     this.save(state);
     return {registered:true,idempotent:false,acceptedNuget:Object.keys(proof.acceptedNuget).length};
   }
-  retargetUnacceptedVersion(version, previousPlan, nextPlan) {
-    const state = this.load();
-    // 仅用户明确改定最终版本、且本会话从未取得成功阶段时允许顺延。
-    // 不复用旧测试或渠道，不改签成功回执；旧候选、原计划与累计起点完整留档。
-    if (Object.keys(state.stages).length || state.testReceipt) throw Error('Accepted release stages prevent version transition');
+  versionTransition(state, version, previousPlan, nextPlan, reason) {
     if (state.versionTransitions !== undefined && (!Array.isArray(state.versionTransitions) || state.versionTransitions.length))
       throw Error('Only one explicit unaccepted version transition is permitted');
     if (state.controlRecovery || state.nugetResumeRecovery || state.credentialRotations)
@@ -236,13 +235,54 @@ export class ReleaseSession {
       if (!entry?.candidate || this.checked(state, entry.candidate.file).sha256 !== entry.candidate.sha256)
         throw Error('Original candidate evidence changed');
     }
-    const transition = {from: state.version, to: version, previousPlanHash: state.planHash,
-      nextPlanHash: digest(nextPlan), changedAt: new Date().toISOString(), reason: 'ExplicitUnacceptedVersionTransition'};
+    return {from: state.version, to: version, previousPlanHash: state.planHash,
+      nextPlanHash: digest(nextPlan), changedAt: new Date().toISOString(), reason};
+  }
+  retargetUnacceptedVersion(version, previousPlan, nextPlan) {
+    const state = this.load();
+    // 普通顺延仍要求没有已接受阶段。碰撞恢复须单独核对远端和归档原始证据。
+    if (Object.keys(state.stages).length || state.testReceipt || state.unpublishedRepairs)
+      throw Error('Accepted release stages prevent version transition');
+    const transition = this.versionTransition(state, version, previousPlan, nextPlan, 'ExplicitUnacceptedVersionTransition');
+    const history = state.candidateHistory || [];
     if (state.candidate) state.candidateHistory = [...history, {candidate: state.candidate,
       clientVersion: state.clientVersion, invalidatedAt: transition.changedAt, reason: transition.reason}];
     state.version = version; state.planHash = transition.nextPlanHash; state.versionTransitions = [transition];
     delete state.candidate; delete state.clientVersion;
     this.save(state); return transition;
+  }
+  async retargetOfficialNugetCollision(version, previousPlan, nextPlan, configFile) {
+    const state = this.load();
+    const transition = this.versionTransition(state, version, previousPlan, nextPlan, nugetCollisionTransitionReason);
+    const stages = Object.keys(state.stages).sort();
+    if (JSON.stringify(stages) !== '["backend","client","tests"]' || !state.testReceipt)
+      throw Error('NuGet collision recovery requires only the three sealed internal stages');
+    if (fs.readdirSync(state.gateDir).some(name => name.startsWith(`nuget-remote-${state.version}-`)))
+      throw Error('A successful NuGet preflight may have enabled uploads; version transition refused');
+    const config = this.checked(state, configFile);
+    const settings = JSON.parse(fs.readFileSync(config.file, 'utf8').replace(/^\uFEFF/, ''));
+    if (config.sha256 !== previousPlan.split('|')[0] || (settings.Source || officialNuget) !== officialNuget)
+      throw Error('Original official NuGet configuration does not match');
+    const packages = state.stages.backend.files.filter(item => item.file.endsWith(`.${state.version}.nupkg`));
+    if (!packages.length) throw Error('Sealed NuGet inventory is missing');
+    const flatBase = await this.adapters.readOfficialFlatBase(officialNuget);
+    let collision;
+    for (const item of packages) {
+      const file = this.checked(state, item.file);
+      if (file.sha256 !== item.sha256) throw Error('Sealed NuGet artifact changed');
+      try {
+        await this.adapters.inspectOfficialPackage(file.file, officialNuget, {flatBase});
+      } catch (error) {
+        if (error.code !== 'nuget-package-collision') throw error;
+        collision = {package: path.basename(file.file), localSha256: file.sha256};
+        break;
+      }
+    }
+    if (!collision) throw Error('Official NuGet package collision could not be confirmed');
+    return archiveUnpublishedCandidate(this, state, previousPlan, {
+      verifyArchivedTests: this.adapters.verifyArchivedTests, copyFile: this.adapters.archiveCopyFile,
+      transition: {...transition, collision},
+    });
   }
   invalidateUnacceptedCandidate() {
     const state = this.load();
@@ -334,7 +374,13 @@ async function main() {
   else if (mode === 'bind') session.bind(args[0], args[1]);
   else if (mode === 'invalidate-unaccepted-candidate') session.invalidateUnacceptedCandidate();
   else if (mode === 'repair-unpublished-candidate') await session.repairUnpublishedCandidate(args[0]);
-  else if (mode === 'retarget-unaccepted-version') session.retargetUnacceptedVersion(args[0], args[1], args[2]);
+  else if (mode === 'retarget-unaccepted-version') {
+    if (args[3] && Object.keys(session.load().stages).length) {
+      await session.retargetOfficialNugetCollision(args[0], args[1], args[2], args[3]);
+    } else {
+      session.retargetUnacceptedVersion(args[0], args[1], args[2]);
+    }
+  }
   else if (mode === 'seal') await session.seal(args[0], args.slice(1));
   else if (mode === 'seal-tree') await session.seal(args[0], [], {tree: args[1], ...(args[2] ? {image: args[2]} : {})});
   else if (mode === 'seal-image') await session.seal(args[0], [], {image: args[1]});

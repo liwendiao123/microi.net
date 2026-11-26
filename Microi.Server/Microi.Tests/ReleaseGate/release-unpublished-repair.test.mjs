@@ -121,6 +121,58 @@ test('repair history cannot be reinterpreted as accepted channels or detached fr
   state.unpublishedRepairs[0].identity.version='9.2.0';f.session.save(state);
   assert.throws(()=>f.session.load(),/repair|identity/i);
 });
+
+async function collisionFixture(t, inspectOfficialPackage) {
+  const fixtureState = await fixture(t, {
+    inspectOfficialPackage,
+    readOfficialFlatBase: async () => 'https://api.nuget.org/v3-flatcontainer/',
+  });
+  const {directory,session,gate} = fixtureState;
+  const config = path.join(directory,'release.json');
+  fs.writeFileSync(config,'{"Source":"https://api.nuget.org/v3/index.json"}');
+  const plan = version => [sha256(fs.readFileSync(config)),version,'api','pc','true','false','modern'].join('|');
+  const start = session.load();
+  start.planHash = sha256(plan('9.1.9'));
+  session.save(start);
+  const packageFile = path.join(gate,'Microi.Core.9.1.9.nupkg');
+  fs.writeFileSync(packageFile,'sealed package bytes');
+  await session.seal('backend',[packageFile]);
+  return {...fixtureState,config,plan,packageFile};
+}
+
+test('official NuGet collision archives internal results and preserves the original clock when advancing the version',async t=>{
+  const fixtureState = await collisionFixture(t,async(file,source)=>{
+    assert.equal(path.basename(file),'Microi.Core.9.1.9.nupkg');
+    assert.equal(source,'https://api.nuget.org/v3/index.json');
+    throw Object.assign(Error('already published with different bytes'),{code:'nuget-package-collision'});
+  });
+  const {session,plan,config,raw} = fixtureState;
+  const before = session.load();
+  const originalBytes = fs.readFileSync(session.file);
+  await session.retargetOfficialNugetCollision('9.2.0',plan('9.1.9'),plan('9.2.0'),config);
+  const after = session.load();
+  assert.equal(after.version,'9.2.0');
+  assert.equal(after.started,before.started);
+  assert.equal(after.timingFile,before.timingFile);
+  assert.deepEqual(after.stages,{});
+  const manifest = JSON.parse(fs.readFileSync(after.unpublishedRepairs[0].archive.file));
+  assert.deepEqual(manifest.transition,after.versionTransitions[0]);
+  assert.deepEqual(fs.readFileSync(manifest.files.find(entry=>entry.source===session.file).archived.file),originalBytes);
+  assert.deepEqual(fs.readFileSync(manifest.files.find(entry=>entry.source===raw).archived.file),fs.readFileSync(raw));
+  after.versionTransitions[0].collision.package = 'wrong package';
+  session.save(after);
+  assert.throws(()=>session.load(),/transition changed/);
+});
+
+test('collision retarget rejects missing remote proof and any earlier successful upload preflight',async t=>{
+  const {session,plan,config,gate} = await collisionFixture(t,async()=>({state:'absent'}));
+  const bytes = fs.readFileSync(session.file);
+  await assert.rejects(session.retargetOfficialNugetCollision('9.2.0',plan('9.1.9'),plan('9.2.0'),config),/could not be confirmed/);
+  assert.deepEqual(fs.readFileSync(session.file),bytes);
+  fs.writeFileSync(path.join(gate,'nuget-remote-9.1.9-1-1.json'),'{}');
+  await assert.rejects(session.retargetOfficialNugetCollision('9.2.0',plan('9.1.9'),plan('9.2.0'),config),/may have enabled uploads/);
+  assert.deepEqual(fs.readFileSync(session.file),bytes);
+});
 test('second repair requires a new candidate and preserves the complete prior repair chain',async t=>{
   const f=await fixture(t);await f.session.repairUnpublishedCandidate('original-complete-plan');
   await assert.rejects(f.session.repairUnpublishedCandidate('original-complete-plan'),/candidate/i);
