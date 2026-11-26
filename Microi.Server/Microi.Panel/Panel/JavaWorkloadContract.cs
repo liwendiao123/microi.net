@@ -56,7 +56,7 @@ internal sealed partial record JavaWorkloadRelease(
     internal static async Task VerifyArtifact(Stream artifact, long length, string expectedSha256, CancellationToken ct)
     {
         if (!artifact.CanSeek || length is <= 0 or > MaxArtifactBytes || artifact.Length != length
-            || !DigestPattern().IsMatch(expectedSha256 ?? ""))
+            || expectedSha256 == null || !DigestPattern().IsMatch(expectedSha256))
             throw new OpsException("Java 制品长度或摘要无效。", 400);
 
         artifact.Position = 0;
