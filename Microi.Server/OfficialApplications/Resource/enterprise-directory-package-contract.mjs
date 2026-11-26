@@ -2,13 +2,14 @@
 export function validateEnterpriseDirectoryContract(name, model, digest) {
   if (name !== 'app.microi.sys_user.json') return [];
   var info = model.PackageInfo || {}, engines = model.SysApiEngines || [], capabilities = info.RequiredPlatformCapabilities || [];
+  function version(value) { var s = String(value || '').replace(/^v/i, '').split('.'); return Number(s[0] || 0)*1000000+Number(s[1] || 0)*1000+Number(s[2] || 0); }
   var domainSwitch = capabilities.indexOf('EnterpriseDirectory/DomainSwitch') >= 0;
+  var directAdoption = version(info.Version) >= 8007022;
   var definitions = [
-    {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',version:domainSwitch?'v1.0.5':'v1.0.4',sha:domainSwitch?'74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f':'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
+    {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',version:directAdoption?'v1.0.6':domainSwitch?'v1.0.5':'v1.0.4',sha:directAdoption?'d806dc433585b4a148de3c596f0528408c6e7a4730f8b51e9783c0edfc59e2af':domainSwitch?'74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f':'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
     {key:'platform-enterprise-directory-worker',id:'01M7JZWPQ5Y53TWECTA3DAQZKS',version:'v1.0.3',sha:'486dd331fd9306a15b24b519dffdbff12d67c773a57eaf71637737a16bbe9d94',name:'企业目录持久同步工作器',stop:1},
     {key:'platform-enterprise-session',id:'01M7JZWAEKBZAA4EPMQKKDHC12',version:domainSwitch?'v1.0.4':'v1.0.3',sha:domainSwitch?'554d06871bff9aa8fa515ce273ae3767eb4e1561253e9c82437624caf6b69d21':'e761eaacc9e182dace4db880be308acd3ed776d488014f57e43a5d00dd7e6a13',name:'企业系统会话切换',stop:0,anonymous:domainSwitch?1:0}
   ];
-  function version(value) { var s = String(value || '').replace(/^v/i, '').split('.'); return Number(s[0] || 0)*1000000+Number(s[1] || 0)*1000+Number(s[2] || 0); }
   var present = engines.filter(function(e) {return definitions.some(function(d) {return String(e.ApiEngineKey || '').toLowerCase()===d.key;});});
   var declared = version(info.Version)>=8007019;
   if (!declared && !present.length) return [];

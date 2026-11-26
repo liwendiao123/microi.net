@@ -3,6 +3,18 @@ import test from 'node:test';
 import fs from 'node:fs';
 import {configureFirstPasswordStatePackage} from './configure-first-password-state-resource.mjs';
 
+test('account deletion skips password preparation, while insert and update keep the trusted atom', () => {
+  const source = fs.readFileSync(new URL('sys_user.SubmitBeforeServerV8.js', import.meta.url), 'utf8');
+  const run = new Function('V8', source);
+  const rejected = { Code: 0, Msg: 'Trusted password preparation rejected the write.' };
+  const Method = { PrepareSysUserFormPassword: () => rejected };
+  assert.equal(run({ FormSubmitAction: 'Delete', Method: {} }).Code, 1);
+  for (const FormSubmitAction of ['Insert', 'Update']) {
+    assert.equal(run({ FormSubmitAction, Method }), rejected);
+    assert.equal(run({ FormSubmitAction, Method: {} }).Code, 0);
+  }
+});
+
 test('shipped credentials, protected receipt and trusted event form one complete installation',()=>{
   for(const name of ['sys_user','saas-engine']) {
     const p=JSON.parse(fs.readFileSync(new URL(`app.microi.${name}.json`,import.meta.url),'utf8'));

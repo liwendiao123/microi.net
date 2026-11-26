@@ -98,7 +98,7 @@
                         </template>
                         <template v-else-if="section === 'adoption'">
                             <el-alert type="info" :closable="false" show-icon
-                                title="只接入明确选择的系统。预检与身份核对完成前，不修改子系统人员、组织或权限。" />
+                                title="纳管时默认按原方式保留存量账号、组织、岗位和角色。需要建立已有记录的对应关系时，可先核对存量。" />
                             <div class="mci-directory-adoption-filters">
                                 <el-input v-model="adoptionSearch" clearable placeholder="搜索系统" aria-label="搜索系统" />
                                 <el-checkbox v-model="managedOnly">只看已纳管</el-checkbox>
@@ -114,8 +114,12 @@
                                 </el-table-column>
                                 <el-table-column label="处理" width="250">
                                     <template #default="{ row }">
-                                        <el-button link type="primary" @click="inspect(row.OsClient)">存量预检</el-button>
-                                        <el-button v-if="latestPlan(row.OsClient)" link type="primary" @click="review(latestPlan(row.OsClient))">继续接入</el-button>
+                                        <template v-if="!['Managed', 'Detaching'].includes(policy(row.OsClient)?.Mode)">
+                                            <el-button link type="primary" :disabled="busy" @click="adoptSystems([row])">
+                                                {{ policy(row.OsClient)?.Mode === 'Prepared' ? '继续纳管' : '纳管' }}
+                                            </el-button>
+                                            <el-button link :disabled="busy" @click="inspect(row.OsClient)">核对存量</el-button>
+                                        </template>
                                         <el-button v-if="['Managed','Detaching'].includes(policy(row.OsClient)?.Mode)" link type="danger" @click="detach(row.OsClient)">{{ policy(row.OsClient)?.Mode === 'Detaching' ? '继续退出' : '退出纳管' }}</el-button>
                                         <el-button v-if="policy(row.OsClient)?.Mode === 'Detaching'" link type="primary" @click="abortDetach(row.OsClient)">恢复纳管</el-button>
                                     </template>
@@ -123,7 +127,7 @@
                             </el-table>
                             <div class="enterprise-directory-footer">
                                 <span>已选择 {{ selection.length }} 套系统，其他系统保持原管理方式。</span>
-                                <el-button type="primary" :disabled="busy || !selection.length" @click="inspectSelected">预检所选系统</el-button>
+                                <el-button type="primary" :loading="busy" :disabled="!selection.length" @click="adoptSystems(selection)">纳管所选系统</el-button>
                             </div>
                         </template>
                         <template v-else-if="section === 'members'">
@@ -169,7 +173,7 @@
             </section>
         </template>
         <el-dialog v-model="reviewVisible" title="核对存量身份与组织" width="92%" :fullscreen="phone" align-center :draggable="!phone" append-to-body destroy-on-close>
-            <el-alert type="warning" :closable="false" show-icon title="同名只作为候选提示。请核实每条对应关系，或明确导入、保留本地；受保护管理员保持本地。" />
+            <el-alert type="info" :closable="false" show-icon title="存量默认保留在原系统。只需选择要绑定或导入的记录，并核实对应身份。" />
             <el-table :data="resolutionRows" height="430" row-key="TargetId">
                 <el-table-column label="类型" width="95"><template #default="{ row }">{{ objectTitles[row.Kind] }}</template></el-table-column>
                 <el-table-column prop="Label" label="原系统记录" min-width="160" />
@@ -266,6 +270,8 @@
                 </template>
                 <template v-else-if="editType === 'new-member'">
                     <el-alert v-if="assignmentError" :title="assignmentError" type="error" :closable="false" show-icon />
+                    <el-alert v-if="requiresExplicitAssignmentRoles" type="info" :closable="false"
+                        title="所选人员含主租户管理员，请为每套系统选定应用角色。" />
                     <div class="mci-directory-assignment">
                         <el-form-item label="企业人员">
                             <el-select v-model="form.SourceUserIds" filterable multiple collapse-tags collapse-tags-tooltip
@@ -286,7 +292,8 @@
                                     <el-select v-if="form.Targets.includes(system.OsClient)" v-model="form.RolesBySystem[system.OsClient]"
                                         multiple filterable collapse-tags collapse-tags-tooltip
                                         :disabled="Boolean(assignmentRoleErrors[system.OsClient])" :loading="Boolean(assignmentRoleRequests[system.OsClient])"
-                                        :aria-label="`${systemLabel(system.OsClient)}角色`" placeholder="选择角色，或沿用岗位授权">
+                                        :aria-label="`${systemLabel(system.OsClient)}角色`"
+                                        :placeholder="requiresExplicitAssignmentRoles ? '请选择应用角色' : '选择角色，或沿用岗位授权'">
                                         <el-option v-for="role in assignmentRoles[system.OsClient] || []" :key="role.Id" :value="role.Id" :label="role.Name" />
                                     </el-select>
                                     <el-button v-if="form.Targets.includes(system.OsClient) && assignmentRoleErrors[system.OsClient]" link type="danger"
@@ -344,7 +351,7 @@ import 'element-plus/dist/index.css';
 import { configureV8, subscribeContext } from './microi.js';
 import { directoryKind, directoryHash, directoryRequestId, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryModeLabels, directoryRoleTree, directoryMenuGrants,
-    directoryIsProtected, directoryAssignments, directoryConcurrent, directoryAddMembers,
+    directoryIsProtected, directoryIsAssignablePerson, directoryAssignments, directoryConcurrent, directoryAddMembers,
     setRoleMenuChecked, ensureRoleMenuPathReadable } from './enterprise-directory.js';
 import SysroleMenuPermissionRow from './components/DirectoryRolePermissionRow.vue';
 
@@ -362,6 +369,7 @@ export default {
             visible: false, initializing: false, busy: false, sectionLoading: false, error: '', bootstrap: null,
             section: 'directory', target: '', selectedKind: 'User', page: 1, rows: [], plans: [], selection: [],
             directorySearch: '', appliedDirectorySearch: '', adoptionSearch: '', managedOnly: false,
+            adoptionRequestIds: new Map(),
             roots: { User: [], Department: [], Job: [] }, roleCatalog: { Roles: [], Menus: [], Limits: [] },
             rootRequests: {}, loadedRoots: {}, openGeneration: 0,
             assignmentRoles: {}, assignmentRoleRequests: {}, assignmentRoleErrors: {},
@@ -398,13 +406,17 @@ export default {
         peopleById() { return new Map([...this.assignmentPeople, ...this.roots.User].map(person => [person.Id, person])); },
         jobsById() { return new Map(this.roots.Job.map(job => [job.Id, job])); },
         assignablePeople() {
-            return [...this.peopleById.values()].filter(person => person.Id && !directoryIsProtected(person) && Number(person.State ?? 1) === 1);
+            return [...this.peopleById.values()].filter(directoryIsAssignablePerson);
+        },
+        requiresExplicitAssignmentRoles() {
+            return this.form.SourceUserIds?.some(id => directoryIsProtected(this.peopleById.get(id))) || false;
         },
         allTargetsSelected() { return this.managedSystems.length > 0 && this.form.Targets?.length === this.managedSystems.length; },
         partlySelectedTargets() { return Boolean(this.form.Targets?.length) && !this.allTargetsSelected; },
         canSubmitAssignment() {
             return Boolean(this.form.SourceUserIds?.length && this.form.Targets?.length
-                && this.form.Targets.every(target => this.assignmentRoles[target] && !this.assignmentRoleErrors[target]));
+                && this.form.Targets.every(target => this.assignmentRoles[target] && !this.assignmentRoleErrors[target]
+                    && (!this.requiresExplicitAssignmentRoles || this.form.RolesBySystem[target]?.length)));
         },
         assignmentSummary() {
             const count = status => this.assignmentResults.filter(result => result.status === status).length;
@@ -487,6 +499,7 @@ export default {
             this.directorySearch = '';
             this.appliedDirectorySearch = '';
             this.adoptionSearch = '';
+            this.adoptionRequestIds.clear();
             this.managedOnly = false;
             this.page = 1;
             this.clearLookups();
@@ -531,8 +544,6 @@ export default {
             const name = system?.SysTitle || system?.SysName || system?.Name || system?.Title;
             return name && name !== target ? `${name} · ${target}` : target;
         },
-        latestPlan(target) { return this.plans.filter(plan => plan.TargetOsClient === target && ['Planned', 'Preparing', 'Prepared'].includes(plan.Status))
-            .sort((left, right) => Date.parse(left.CreateTime || left.ExpiresTime) - Date.parse(right.CreateTime || right.ExpiresTime)).at(-1); },
         loadRoot(kind) {
             if (this.loadedRoots[kind]) return Promise.resolve(this.roots[kind]);
             if (this.rootRequests[kind]) return this.rootRequests[kind];
@@ -644,18 +655,40 @@ export default {
         },
         async inspect(target) {
             await this.guarded(async () => {
+                const preparing = this.plans.find(plan => plan.TargetOsClient === target && plan.Status === 'Preparing');
+                if (preparing) return this.review(preparing);
                 const plan = await this.call('Plan', { Target: target });
                 this.plans.push(plan);
                 await this.review(plan);
             });
         },
-        async inspectSelected() {
+        async reloadAdoption() {
+            [this.bootstrap, this.plans] = await Promise.all([this.call('Bootstrap'), this.call('Plans')]);
+        },
+        async adoptSystems(systems) {
+            if (this.busy) return;
+            const targets = systems.map(system => system.OsClient)
+                .filter(target => !['Managed', 'Detaching'].includes(this.policy(target)?.Mode));
+            if (!targets.length) return;
+            if (!await this.confirm(`将以下系统纳入企业统一管理：${targets.map(target => this.systemLabel(target)).join('、')}。未绑定的存量记录保留在原系统。`, '确认纳管')) return;
             await this.guarded(async () => {
-                for (const system of this.selection) {
-                    const plan = await this.call('Plan', { Target: system.OsClient });
-                    this.plans.push(plan);
+                const results = await directoryConcurrent(targets, async target => {
+                    if (!this.adoptionRequestIds.has(target)) this.adoptionRequestIds.set(target, directoryRequestId());
+                    try {
+                        const result = await this.call('Adopt', { Target: target, RequestId: this.adoptionRequestIds.get(target) });
+                        return { target, ready: result.Ready, message: result.Message };
+                    } catch (error) {
+                        return { target, ready: false, message: error.message };
+                    }
+                });
+                await this.reloadAdoption();
+                const pending = results.filter(result => !result.ready && this.policy(result.target)?.Mode !== 'Managed');
+                if (pending.length) {
+                    this.error = pending.map(item => `${this.systemLabel(item.target)}：${item.message}`).join('；');
+                    this.notify(this.error, false);
+                } else {
+                    this.notify(`已纳管 ${results.length} 套系统。`);
                 }
-                if (this.selection.length) await this.review(this.latestPlan(this.selection[0].OsClient));
             });
         },
         async review(plan) {
@@ -691,7 +724,7 @@ export default {
                 this.error = result.Message;
                 this.notify(result.Message, false);
             } else this.notify('系统已纳入统一管理，原 Id 与既有权限保留。');
-            [this.bootstrap, this.plans] = await Promise.all([this.call('Bootstrap'), this.call('Plans')]);
+            await this.reloadAdoption();
         },
         async reconcile() {
             await this.guarded(async () => {
@@ -772,14 +805,14 @@ export default {
             this.assignmentPeople = selected;
             const sourceIds = this.assignablePeople.filter(person => selected.some(item => item.Id === person.Id)).map(person => person.Id);
             if (selected.length && !sourceIds.length) {
-                this.notify('请选择启用中的普通企业人员。', false);
+                this.notify('请选择启用的人员帐号。内置管理员需留在原系统。', false);
                 return;
             }
             const targets = useCurrentTarget && this.managedSystems.some(system => system.OsClient === this.target) ? [this.target] : [];
             this.editType = 'new-member';
             this.editing = null;
             this.editTitle = '添加企业成员';
-            this.assignmentError = sourceIds.length < selected.length ? '受保护管理员或停用账号未加入所选人员。' : '';
+            this.assignmentError = sourceIds.length < selected.length ? '所选人员中有内置管理员或停用帐号，已保留其余人员。' : '';
             this.assignmentResults = [];
             this.assignmentRequestIds = new Map();
             this.form = { SourceUserIds: sourceIds, Targets: targets, RolesBySystem: {} };

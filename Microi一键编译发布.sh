@@ -595,6 +595,9 @@ print_divider() {
 MICROI_RELEASE_SESSION_TOOL="$PWD/Microi.Server/tools/release-session.mjs"
 if [ -n "$MICROI_RELEASE_RESUME" ]; then
     MICROI_RELEASE_SESSION="$MICROI_RELEASE_RESUME"
+    if is_windows_shell; then
+        MICROI_RELEASE_SESSION=$(cygpath -am -- "$MICROI_RELEASE_RESUME") || print_fail "无法规范化原发布会话路径。"
+    fi
     _session_version=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" version) || print_fail "无法读取原发布会话。"
     MICROI_RELEASE_ORIGINAL_VERSION="$_session_version"
     if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then

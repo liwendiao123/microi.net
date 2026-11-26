@@ -10,6 +10,11 @@ export function directoryIsProtected(record) {
     return Number(record?.Level || 0) >= 9999 || /^admin$/i.test(String(record?.Account || ''));
 }
 
+export function directoryIsAssignablePerson(record) {
+    return Boolean(record?.Id && record.Account && Number(record.State) === 1
+        && Number(record.IsDeleted) !== 1 && !/^admin$/i.test(String(record.Account).trim()));
+}
+
 export function directoryAssignments(people, systems, rolesBySystem, managedSystems) {
     const personIds = [...new Set(people.filter(Boolean))];
     const targets = [...new Set(systems.filter(Boolean))];
@@ -111,7 +116,7 @@ export function directoryResolutionRows(plan) {
     const summary = JSON.parse(plan.SummaryJson || '{}');
     return (summary.Candidates || []).map(candidate => ({
         ...candidate,
-        Disposition: candidate.Protected ? 'KeepLocal' : '',
+        Disposition: 'KeepLocal',
         SourceId: '',
         NewAccount: ''
     }));

@@ -146,6 +146,73 @@ test('matching names and accounts only produce suggestions and never implicitly 
     assert.deepEqual(api.changes, []);
 });
 
+test('one-step adoption preserves local identities and is stable across repeated submissions', () => {
+    const api = fixture();
+    const original = clone(api.directories.get('A'));
+    const first = api.request('Adopt', { Target: 'A' });
+    assert.equal(first.Code, 1, first.Msg);
+    assert.equal(first.Data.Ready, true);
+    assert.equal(first.Data.Policy.Mode, 'Managed');
+    assert.deepEqual(JSON.parse(first.Data.Policy.PolicyJson).LocalObjects.User, ['same-local-user-id']);
+    assert.deepEqual(api.directories.get('A'), original);
+    assert.equal(api.stores.get('membership')?.size || 0, 0);
+    assert.equal(api.stores.get('link')?.size || 0, 0);
+    const again = api.request('Adopt', { Target: 'A' });
+    assert.equal(again.Code, 1, again.Msg);
+    assert.equal(again.Data.Policy.PolicyEpoch, first.Data.Policy.PolicyEpoch);
+    assert.equal(api.stores.get('plan').size, 1);
+});
+
+test('one-step adoption resumes the prepared plan named by the current policy', () => {
+    const api = fixture();
+    const planned = api.request('Plan', { Target: 'A' }).Data;
+    const prepared = api.request('Prepare', { PlanId: planned.Id, Resolutions: resolutions(api, planned, 'KeepLocal') });
+    assert.equal(prepared.Code, 1, prepared.Msg);
+    api.directories.get('A').User.push({ Id: 'new-local-user', Account: 'new-local', State: 1, Level: 1 });
+    const unrelatedPlan = api.request('Plan', { Target: 'A' }).Data;
+    const activated = api.request('Adopt', { Target: 'A' });
+    assert.equal(activated.Code, 1, activated.Msg);
+    assert.equal(activated.Data.Ready, true);
+    assert.equal(JSON.parse(activated.Data.Policy.PolicyJson).PlanId, planned.Id);
+    assert.deepEqual(JSON.parse(activated.Data.Policy.PolicyJson).LocalObjects.User, ['same-local-user-id', 'new-local-user']);
+    assert.equal(api.stores.get('plan').get(unrelatedPlan.Id).Status, 'Planned');
+    assert.deepEqual(api.changes, []);
+});
+
+test('one-step adoption retains readiness checks and rejects adoption of the master', () => {
+    const api = fixture();
+    const originalCall = api.call;
+    api.call = parameters => parameters.Action === 'AdoptionReadiness'
+        ? { Code: 1, Data: { Ready: false, Pending: [{ Reason: '请先更新系统账号应用。' }] } }
+        : originalCall(parameters);
+    const result = api.request('Adopt', { Target: 'A' });
+    assert.equal(result.Code, 1, result.Msg);
+    assert.equal(result.Data.Ready, false);
+    assert.equal([...api.stores.get('tenant').values()][0].Mode, 'Prepared');
+    assert.equal(api.request('Adopt', { Target: 'main' }).Code, 0);
+});
+
+test('a named master administrator can join with target roles, while the built-in account remains protected', () => {
+    const api = fixture();
+    const person = api.directories.get('main').User[0];
+    person.Level = 9999;
+    person.RoleIds = '["master-admin-role"]';
+    api.directories.get('main').User.push({ Id: 'reserved-account', Account: 'admin', State: 1, Level: 1 });
+    assert.equal(api.request('Adopt', { Target: 'A' }).Code, 1);
+    api.directories.get('A').User[0].Account = 'existing-local';
+    const assign = (SourceUserId, RoleIds) => api.request('AddMember', { Target: 'A', SourceUserId, RoleIds });
+    assert.equal(assign('reserved-account', ['role-A']).Code, 0);
+    assert.equal(assign(person.Id, []).Code, 0);
+    assert.equal(assign(person.Id, ['master-admin-role']).Code, 0);
+    const added = assign(person.Id, ['role-A']);
+    assert.equal(added.Code, 1, added.Msg);
+    assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 0);
+    const projected = api.directories.get('A').User.find(row => row.Id === added.Data.Member.TargetUserId);
+    assert.equal(projected.Level, 1);
+    assert.deepEqual(JSON.parse(projected.RoleIds), ['role-A']);
+    assert.equal(person.Level, 9999);
+});
+
 test('membership expiry is detected by reconciliation even when the source profile is unchanged', () => {
     const api = fixture();
     adopt(api, 'A');

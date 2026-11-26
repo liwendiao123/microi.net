@@ -6,6 +6,8 @@ const stateNames = ['PwdRevision', 'PwdChangeRequired'];
 const receiptFields = ['Id', 'RequestId', 'UserId', 'ChallengeHash', 'RequestDigest', 'CompletedAt', 'NewRevision'];
 const legacyEvent = "if(V8.Form.Pwd){\n  //密码加密\n  var decodePwd = '';\n  try{\n    //尝试解密\n    decodePwd = V8.EncryptHelper.DESDecode(V8.Form.Pwd);\n  }catch(e){\n    //如果解密失败，就是明文\n    decodePwd = V8.Form.Pwd;\n  }\n  //DES加密\n  V8.Form.Pwd = V8.EncryptHelper.DESEncode(decodePwd);\n}";
 const canonicalEvent = readFileSync(new URL('sys_user.SubmitBeforeServerV8.js', import.meta.url), 'utf8');
+const previousManagedEvent = canonicalEvent.replace('Version: v1.0.2', 'Version: v1.0.0')
+  .replace("if (V8.FormSubmitAction === 'Delete') {\n    return { Code: 1 };\n}\n", '');
 
 // 凭据状态必须成对安装。只读取经标准导出核验的母版结构，不补标存量账号，
 // 不把官方母版账号/回执数据放入应用包，也不覆盖未知的租户业务提交事件。
@@ -32,7 +34,9 @@ export function configureFirstPasswordStatePackage(model, mother) {
   if (!receiptDdls.some(d => /CREATE\s+UNIQUE\s+INDEX[^\n]+\(\s*`RequestId`\s*\)/i.test(d.DDL)))
     throw new Error('FirstPasswordReceiptUniqueRequestRequired');
   if (sourceUser.SubmitBeforeServerV8 !== canonicalEvent) throw new Error('FirstPasswordStateMotherEventDrift');
-  if (![legacyEvent, canonicalEvent].includes(targetUser.SubmitBeforeServerV8)) throw new Error('FirstPasswordStateEventRequiresReview');
+  if (![legacyEvent, previousManagedEvent, canonicalEvent.replace('Version: v1.0.2', 'Version: v1.0.1'), canonicalEvent]
+    .some(event => event.trimEnd() === targetUser.SubmitBeforeServerV8?.trimEnd()))
+    throw new Error('FirstPasswordStateEventRequiresReview');
   const output = structuredClone(model);
   const target = getTable(output, 'sys_user'); target.SubmitBeforeServerV8 = canonicalEvent;
   for (const rows of sourceState) {

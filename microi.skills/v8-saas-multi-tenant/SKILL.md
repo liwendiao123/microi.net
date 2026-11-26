@@ -15,15 +15,17 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
   组织、岗位和角色 Id。角色及菜单/按钮/组织/表/MCP权限仍属于目标系统。
 - 企业统一管理由 `microi-platform-service` 的 `/enterprise-directory` 路由承载。用模块 `PageBtns` 和账号 `BatchSelectMoreBtns` 调用 `V8.OpenAppDialog`，通过 `Data.TableName` 和批量 `Data.SelectedRows` 传入上下文。应用页面更新走官方 MCP 与平台内置微服务应用发布。
 - HTTP 或 IP 部署出现 `crypto.randomUUID is not a function` 时，更新 SaaS 引擎 `v8.8.46` 或更高版本并回读微服务版本至少为 `v2.0.51`。在非安全上下文验收目录加载、请求编号和角色保存哈希。跨域单点登录仍需登记 HTTPS 域名。
-- 使用系统账号应用的 `platform-enterprise-directory`：先 `Bootstrap/Plan`，人工核对
-  `Bind/Import/KeepLocal`，再 `Prepare/Activate`。同名和同账号只作为候选，不能自动合并。
-  `RequestId` 保持稳定，未知结果先回读，不自动选择或接管真实客户租户。
+- 使用系统账号应用的 `platform-enterprise-directory`。常规纳管调用 `Adopt`，显式传入已选目标及稳定的 `RequestId`。
+  已准备的接入根据当前纳管策略绑定的计划继续，尚未映射的存量保持本地。
+  需要绑定或导入具体旧记录时才走 `Plan → Prepare → Activate`，同名与同账号仅供人工核实。
+  未知结果先用 `Bootstrap` 和 `Plans` 回读，接入条件未满足时检查 `PendingCredentials`。
 - 复用原账号、组织、岗位、角色、SaaS入口；不新增重复管理菜单。目录专用人员的
   `sys_user.EnterpriseDirectoryOnly=1` 不授予主租户后台会话。受管共享字段由主租户维护；
   子系统业务扩展字段和明确本地例外按原权限维护。
 - PC 表格从模块【页面更多按钮】配置的【企业统一管理】进入，系统帐号勾选多行后使用批量 V8 按钮
   【添加到系统】。成员弹窗可多选人员和目标，也可全选当前分区内已纳管的系统；
-  角色逐系统选择。复用 `AddMember` 逐条审计，按系统有限并发，同一系统串行写入。
+  角色逐系统选择。启用的具名主租户管理员可加入，须为每个目标显式指定普通应用角色；内置 `admin` 保持本地。
+  复用 `AddMember` 逐条审计，按系统有限并发，同一系统串行写入。
   已有成员保留原授权，未知结果先用 `Members` 回读。首屏只读取当前页和纳管摘要，
   组织、岗位及成员选项按实际操作延迟加载。
   `Read.Search` 对当前 `Target + Kind` 的全部有效记录做服务器分页搜索。系统纳管按登记系统搜索，
@@ -56,7 +58,7 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 | 同上 | `{Action:"Plans/Links/Members/Changes/JobGrants",Target:"已核实系统"}` | 每次Action只选一个，分别核对计划、映射、成员、同步和岗位授权 |
 | `platform-enterprise-session` | `{Action:"Systems"}` | 本人已授权系统，空数组不是接口失败 |
 
-这些动作为只读；Plan、Prepare、Activate、ResumeWorker、授权和退出属于写动作，
+这些动作为只读；Adopt、Plan、Prepare、Activate、ResumeWorker、授权和退出属于写动作，
 不得在“查看现状”时顺手执行。写入后分别回读计划状态、原Id映射、成员、任务终态及目标业务记录；
 结果未知先复用原RequestId核对，不新增维护引擎或直接写协议表。
 离线七选十、SQLite事务、模拟Worker竞争、真实单库HTTP、真实十库和双节点必须分别记证据；

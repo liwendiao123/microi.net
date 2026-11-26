@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-enterprise-directory
- * Version: v1.0.5
+ * Version: v1.0.6
  * Function:
  * - 企业统一目录、选择性纳管、可靠同步及本人系统切换。官方系统账号应用Managed核心，升级恢复官方代码；个性化使用独立租户接口。
  */
@@ -76,7 +76,8 @@ function index(rows, key) {
     for (var position = 0; position < rows.length; position++) result[text(rows[position][key || 'Id'])] = rows[position];
     return result;
 }
-function protectedUser(row) { return text(row.Account).toLowerCase() === 'admin' || Number(row.Level || 0) >= 9999; }
+function builtInAdmin(row) { return text(row.Account).trim().toLowerCase() === 'admin'; }
+function protectedUser(row) { return builtInAdmin(row) || Number(row.Level || 0) >= 9999; }
 function label(kind, row) { return text(kind === 'Job' ? row.JobName : kind === 'User' ? row.Name || row.Account : row.Name); }
 function row(target, kind, id) { return atom({ Action: 'ReadRow', Target: target, Kind: kind, Id: id }); }
 function snapshot(target, includeRoles) {
@@ -144,14 +145,23 @@ function translate(value, mapping, allowEmpty) {
     var output = visit(parsed);
     return serialized ? JSON.stringify(output) : output;
 }
-function prepare(plan, resolutions, key) {
+function localObjects(directory) {
+    var result = {};
+    ['Department', 'Job', 'User'].forEach(function (kind) {
+        result[kind] = directory[kind].map(function (record) { return record.Id; });
+    });
+    return result;
+}
+function prepare(plan, resolutions, key, keepLocalByDefault) {
     if (['Planned','Preparing'].indexOf(plan.Status) < 0) fail('此计划已经处理，请刷新接入状态。');
     if (plan.Status === 'Preparing' && plan.ResolutionHash !== hash(resolutions)) fail('处置清单与已冻结任务不一致。');
     if (Date.parse(plan.ExpiresTime) <= Date.now()) fail('接入计划已过期，请重新预检。');
     var savedSnapshot = parse(plan.SnapshotJson, {});
-    var live = snapshot(plan.TargetOsClient);
-    if (hash(live) !== plan.PlanHash) fail('子系统目录或权限已变化，请重新预检。');
-    var root = snapshot(actor.Owner), sourceMaps = {}, resolutionMap = {};
+    if (!keepLocalByDefault && hash(snapshot(plan.TargetOsClient)) !== plan.PlanHash)
+        fail('子系统目录或权限已变化，请重新预检。');
+    var root = resolutions.some(function (resolution) { return resolution.Disposition !== 'KeepLocal'; })
+        ? snapshot(actor.Owner, false) : { Department: [], Job: [], User: [] };
+    var sourceMaps = {}, resolutionMap = {};
     resolutions.forEach(function (resolution) {
         var identity = resolution.Kind + ':' + resolution.TargetId;
         if (resolutionMap[identity]) fail('同一目标记录不能重复处置。');
@@ -162,8 +172,8 @@ function prepare(plan, resolutions, key) {
         sourceMaps[kind] = index(root[kind]);
         savedSnapshot[kind].forEach(function (record) {
             var resolution = resolutionMap[kind + ':' + record.Id];
-            if (kind === 'User' && protectedUser(record)) {
-                keepLocal.User.push(record.Id);
+            if (keepLocalByDefault || (kind === 'User' && protectedUser(record))) {
+                keepLocal[kind].push(record.Id);
                 return;
             }
             if (!resolution || ['Bind', 'Import', 'KeepLocal'].indexOf(resolution.Disposition) < 0)
@@ -229,6 +239,9 @@ function prepare(plan, resolutions, key) {
     var currentPolicy = read('tenant', policyId(plan.TargetOsClient));
     if (currentPolicy && ['Independent', 'Observed', 'Prepared'].indexOf(currentPolicy.Mode) < 0)
         fail('目标已经纳管或正在退出，不能重复接入。');
+    if (keepLocalByDefault && currentPolicy && currentPolicy.Mode === 'Prepared'
+        && parse(currentPolicy.PolicyJson, {}).PlanId !== plan.Id)
+        fail('系统已有接入准备，请刷新后继续原计划。');
     var policy = currentPolicy && currentPolicy.Mode === 'Prepared' && parse(currentPolicy.PolicyJson, {}).PlanId === plan.Id ? currentPolicy
         : save('tenant', policyId(plan.TargetOsClient), currentPolicy ? currentPolicy.Revision : 0, {
         TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, Mode: 'Prepared',
@@ -272,35 +285,103 @@ function prepare(plan, resolutions, key) {
     audit('Prepare', plan.TargetOsClient, plan.Id, { PolicyId: policy.Id, MappingCount: mapping.length }, key);
     return prepared;
 }
-function activate(plan, key) {
+function activate(plan, key, allowLocalRefresh) {
     if (plan.Status !== 'Prepared') fail('请先完成预检和身份对应。');
     var policy = read('tenant', policyId(plan.TargetOsClient));
-    if (policy && policy.Mode === 'Managed' && parse(policy.PolicyJson, {}).PlanId === plan.Id) {
-        save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
+    var policySettings = parse(policy && policy.PolicyJson, {});
+    if (policySettings.PlanId !== plan.Id) fail('此计划已不是当前接入计划，请刷新后继续。');
+    if (policy.Mode === 'Managed') {
         queueChanges(plan.TargetOsClient, key);
         atom({ Action: 'EnsureWorker' });
+        save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
         return { Ready: true, Policy: policy, Recovered: true };
     }
-    if (hash(snapshot(plan.TargetOsClient)) !== plan.PlanHash) fail('准备期间目标数据已变化，请重新预检。');
-    var mappings = parse(plan.ResolutionJson, []), root = snapshot(actor.Owner), rootUsers = index(root.User);
-    var rootIndexes = { User: rootUsers, Department: index(root.Department), Job: index(root.Job) };
-    mappings.forEach(function (mapping) {
-        var source = rootIndexes[mapping.Kind][mapping.SourceId];
-        if (!source || mapping.SourceProfileHash && hash(makePatch(mapping.Kind, source)) !== mapping.SourceProfileHash)
-            fail('企业目录的受管资料在核对后已变化，请重新预检并核实身份对应。');
+    if (policy.Mode !== 'Prepared') fail('纳管配置已变化。');
+    var mappings = parse(plan.ResolutionJson, []);
+    var refreshLocal = allowLocalRefresh && !mappings.length && !parse(policy.MappingJson, []).length;
+    var live = snapshot(plan.TargetOsClient, !refreshLocal);
+    if (!refreshLocal && hash(live) !== plan.PlanHash) fail('准备期间目标数据已变化，请重新核对存量。');
+    if (mappings.length) {
+        var root = snapshot(actor.Owner, false);
+        var rootIndexes = { User: index(root.User), Department: index(root.Department), Job: index(root.Job) };
+        mappings.forEach(function (mapping) {
+            var source = rootIndexes[mapping.Kind][mapping.SourceId];
+            if (!source || mapping.SourceProfileHash && hash(makePatch(mapping.Kind, source)) !== mapping.SourceProfileHash)
+                fail('企业目录的受管资料在核对后已变化，请重新核对存量。');
+        });
+    }
+    var plannedLinks = index(mappings.map(function (item) {
+        return { Id: item.Kind + ':' + item.TargetId, SourceId: item.SourceId };
+    }));
+    var links = list('link', { TargetOsClient: plan.TargetOsClient });
+    var currentLinks = links.filter(function (item) {
+        return plannedLinks[item.Kind + ':' + item.TargetId]?.SourceId === item.SourceId
+            && ['Prepared', 'Active'].indexOf(item.State) >= 0;
     });
+    if (currentLinks.length !== mappings.length
+        || links.some(function (item) { return item.State === 'Active' && currentLinks.indexOf(item) < 0; }))
+        fail('目标系统存在与当前计划不一致的身份映射，请核对存量。');
     var readiness = atom({ Action: 'AdoptionReadiness', Target: plan.TargetOsClient });
     if (!readiness.Ready) return { Ready: false, PendingCredentials: readiness.Pending,
-        Message: '服务端检查发现未完成的登录条件，请为导入人员设置统一密码并处理提示后再启用。' };
-    if (!policy || policy.Mode !== 'Prepared') fail('纳管配置已变化。');
-    var links = list('link', { TargetOsClient: plan.TargetOsClient });
-    links.forEach(function (item) { if (item.State === 'Prepared') save('link', item.Id, item.Revision, { State: 'Active' }); });
-    policy = save('tenant', policy.Id, policy.Revision, { Mode: 'Managed', PolicyEpoch: Number(policy.PolicyEpoch) + 1, LastError: '' });
-    save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
+        Message: readiness.Pending.map(function (item) { return item.Reason; }).slice(0, 3).join('；') || '接入条件尚未满足。' };
+    currentLinks.forEach(function (item) { if (item.State === 'Prepared') save('link', item.Id, item.Revision, { State: 'Active' }); });
+    if (refreshLocal) policySettings.LocalObjects = localObjects(live);
+    policy = save('tenant', policy.Id, policy.Revision, { Mode: 'Managed', PolicyEpoch: Number(policy.PolicyEpoch) + 1,
+        PolicyJson: JSON.stringify(policySettings), LastError: '' });
     audit('Activate', plan.TargetOsClient, plan.Id, { PolicyRevision: policy.Revision, PreviousPermissionsPreserved: true }, key);
     queueChanges(plan.TargetOsClient, key);
     atom({ Action: 'EnsureWorker' });
+    save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
     return { Ready: true, Policy: policy };
+}
+function createPlan(target, key, suggestMappings) {
+    var planId = identity(['plan', target, key]), existing = read('plan', planId);
+    if (existing) return existing;
+    var captured = snapshot(target, suggestMappings), candidates = [];
+    if (suggestMappings) {
+        var root = snapshot(actor.Owner, false);
+        ['Department', 'Job', 'User'].forEach(function (kind) {
+            var lookup = Object.create(null);
+            function candidateKey(record) { return kind === 'User' ? text(record.Account) : label(kind, record); }
+            root[kind].forEach(function (source) {
+                var candidate = candidateKey(source);
+                if (!lookup[candidate]) lookup[candidate] = [];
+                lookup[candidate].push({ Id: source.Id, Label: label(kind, source) });
+            });
+            captured[kind].forEach(function (record) {
+                candidates.push({ Kind: kind, TargetId: record.Id, Label: label(kind, record),
+                    Protected: kind === 'User' && protectedUser(record), CandidateSourceIds: lookup[candidateKey(record)] || [] });
+            });
+        });
+    }
+    return save('plan', planId, 0, {
+        TargetOsClient: target, DomainKey: input.DomainKey || actor.Owner, Status: 'Planned',
+        PlanHash: hash(captured), SnapshotJson: JSON.stringify(captured), ResolutionJson: '[]',
+        SummaryJson: JSON.stringify({ DefaultKeepLocal: !suggestMappings, Candidates: candidates, Counts: {
+            User: captured.User.length, Department: captured.Department.length, Job: captured.Job.length, Role: captured.Role.length
+        }}), ActorId: actor.ActorId, ExpiresTime: new Date(Date.now() + 86400000).toISOString()
+    });
+}
+function adopt(target, key) {
+    assertTarget(target);
+    var policy = read('tenant', policyId(target));
+    var planId = parse(policy && policy.PolicyJson, {}).PlanId;
+    var currentPlan = planId && read('plan', planId);
+    if (currentPlan && currentPlan.TargetOsClient !== target) fail('当前接入计划与所选系统不一致。');
+    if (policy && policy.Mode === 'Managed')
+        return currentPlan && currentPlan.Status === 'Prepared' ? activate(currentPlan, key, true)
+            : { Ready: true, Policy: policy, Existing: true };
+    if (policy && policy.Mode === 'Detaching') fail('正在退出纳管，请先完成退出或恢复纳管。');
+    if (currentPlan && currentPlan.Status === 'Prepared' && policy.Mode === 'Prepared')
+        return activate(currentPlan, key, true);
+    var preparing = list('plan', { TargetOsClient: target, Status: 'Preparing' });
+    if (preparing.length) return { Ready: false, TaskId: preparing[0].PreparationTaskId,
+        Message: '该系统已有准备任务，请在任务中心查看进度，完成后继续纳管。' };
+    if (policy && policy.Mode === 'Prepared' && (!currentPlan
+        || currentPlan.Status !== 'Planned' || !parse(currentPlan.SummaryJson, {}).DefaultKeepLocal))
+        fail('该系统已有未完成的存量核对，请先继续原接入计划。');
+    var plan = policy && policy.Mode === 'Prepared' ? currentPlan : createPlan(target, key, false);
+    return activate(prepare(plan, [], key, true), key, true);
 }
 function syncSourceHash(kind, source, member, grants) {
     if (kind !== 'User') return hash(source);
@@ -492,8 +573,9 @@ function addMember(target, sourceUserId, roleIds, key, referencesOnly, context) 
     if (!context) ['Department', 'Job', 'User'].forEach(function (kind) { roots[kind] = index(root[kind]); });
     var person = roots.User[sourceUserId];
     if (!referencesOnly) {
-        if (!person || protectedUser(person)) fail('企业人员不存在或属于受保护管理员。');
+        if (!person || builtInAdmin(person)) fail('企业人员不存在或属于内置管理员。');
         if (Number(person.State) !== 1) fail('企业人员已停用。');
+        if (protectedUser(person) && !roleIds.length) fail('请为主租户管理员选择目标系统角色。');
         if (Number(person.EnterpriseDirectoryOnly) === 1 && Number(person.PwdRevision || 0) < 1)
             fail('请先为企业人员设置统一登录口令。');
     }
@@ -622,35 +704,9 @@ try {
     }
     if (action === 'Plan') {
         assertTarget(input.Target);
-        var planId = identity(['plan', input.Target, stableRequestId]), existing = read('plan', planId);
-        if (existing) return { Code: 1, Data: existing };
-        var captured = snapshot(input.Target), rootSnapshot = snapshot(actor.Owner);
-        var candidates = [], candidateIndexes = {};
-        ['Department','Job','User'].forEach(function (kind) {
-            var lookup = {};
-            rootSnapshot[kind].forEach(function (source) {
-                var candidateKey = kind === 'User' ? text(source.Account) : label(kind, source);
-                if (!lookup[candidateKey]) lookup[candidateKey] = [];
-                lookup[candidateKey].push({ Id: source.Id, Label: label(kind, source) });
-            });
-            candidateIndexes[kind] = lookup;
-        });
-        ['Department', 'Job', 'User'].forEach(function (kind) {
-            captured[kind].forEach(function (record) {
-                candidates.push({ Kind: kind, TargetId: record.Id, Label: label(kind, record),
-                    Protected: kind === 'User' && protectedUser(record),
-                    CandidateSourceIds: candidateIndexes[kind][kind === 'User' ? text(record.Account) : label(kind, record)] || [] });
-            });
-        });
-        var planned = save('plan', planId, 0, {
-            TargetOsClient: input.Target, DomainKey: input.DomainKey || actor.Owner, Status: 'Planned',
-            PlanHash: hash(captured), SnapshotJson: JSON.stringify(captured), ResolutionJson: '[]',
-            SummaryJson: JSON.stringify({ Candidates: candidates, Counts: {
-                User: captured.User.length, Department: captured.Department.length, Job: captured.Job.length, Role: captured.Role.length
-            }}), ActorId: actor.ActorId, ExpiresTime: new Date(Date.now() + 86400000).toISOString()
-        });
-        return { Code: 1, Data: planned };
+        return { Code: 1, Data: createPlan(input.Target, stableRequestId, true) };
     }
+    if (action === 'Adopt') return { Code: 1, Data: adopt(input.Target, stableRequestId) };
     if (action === 'RetryConflict') {
         var change = read('change', input.Id);
         if (!change || change.Revision !== input.ExpectedRevision || ['Failed','Conflict'].indexOf(change.Status) < 0) fail('同步任务已变化。');
