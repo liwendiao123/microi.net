@@ -52,6 +52,21 @@ internal static class JavaWorkloadEndpoints
             Results.Ok(await runtime.Rollback(runtime.Authorize(context, tenant, appKey, publish: true), generation, context.RequestAborted)));
         routes.MapMethods("/invoke/{operation}", ["GET", "POST"], (string tenant, string appKey, string operation, HttpContext context, JavaWorkloadRuntime runtime) =>
             runtime.Invoke(runtime.Authorize(context, tenant, appKey, publish: false), operation, context.Request, context.RequestAborted));
+
+        var external = app.MapGroup(WorkloadHttpsListener.Prefix + "/{tenant}/{appKey}").RequireRateLimiting("java-workload");
+        external.AddEndpointFilter(async (context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(context);
+        });
+        external.MapGet("/readyz", (string tenant, string appKey, HttpContext context, JavaWorkloadRuntime runtime) =>
+            runtime.PublicReadiness(tenant, appKey, context.RequestAborted));
+        external.MapMethods("/invoke/{operation}", ["GET", "POST"], (string tenant, string appKey, string operation, HttpContext context, JavaWorkloadRuntime runtime) =>
+        {
+            var node = runtime.Authorize(context, tenant, appKey, publish: false);
+            if (!node.PublicHttps) return Task.FromResult<IResult>(Results.NotFound());
+            return runtime.Invoke(node, operation, context.Request, context.RequestAborted);
+        });
     }
 
     private static bool HasContentType(this HttpRequest request, string mediaType) =>

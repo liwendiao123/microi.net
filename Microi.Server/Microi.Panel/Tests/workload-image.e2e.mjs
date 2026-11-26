@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto'
 import fs from 'node:fs/promises'
 import https from 'node:https'
 import path from 'node:path'
@@ -40,12 +40,12 @@ try {
   quietly(openssl, ['pkcs12', '-export', '-inkey', key, '-in', cert, '-out', pfx, '-passout', 'env:MICROI_FIXTURE_PFX'],
     { ...process.env, MICROI_FIXTURE_PFX: pfxPassword })
   await fs.writeFile(passwordFile, pfxPassword, { mode: 0o600 })
-  await fs.writeFile(envFile, `OPS_ADMIN_USERNAME=fixture\nOPS_ADMIN_PASSWORD=${secret()}\nOPS_PUBLIC_URL=https://127.0.0.1\nOPS_TLS_CERTIFICATE_FILE=/fixture.pfx\nOPS_TLS_PASSWORD_FILE=/fixture-password\n`, { mode: 0o600 })
+  await fs.writeFile(envFile, `OPS_ADMIN_USERNAME=fixture\nOPS_ADMIN_PASSWORD=${secret()}\nOPS_PUBLIC_URL=https://127.0.0.1\nOPS_TLS_CERTIFICATE_FILE=/fixture.pfx\nOPS_TLS_PASSWORD_FILE=/fixture-password\nOPS_WORKLOAD_HTTPS_URL=https://127.0.0.1:61891\n`, { mode: 0o600 })
 
   docker('volume', 'create', stateVolume)
   cleanup.push(() => docker('volume', 'rm', stateVolume))
   docker('run', '-d', '--name', panel, '--label', 'com.centurylinklabs.watchtower.enable=false',
-    '--env-file', envFile, '-p', '127.0.0.1::8443', '-v', '/var/run/docker.sock:/var/run/docker.sock',
+    '--env-file', envFile, '-p', '127.0.0.1::8443', '-p', '127.0.0.1::8444', '-v', '/var/run/docker.sock:/var/run/docker.sock',
     '-v', `${stateVolume}:/microi/ops/data`, '-v', `${pfx}:/fixture.pfx:ro`, '-v', `${passwordFile}:/fixture-password:ro`,
     '-v', `${path.resolve(panelDll)}:/app/Microi.Panel.dll:ro`,
     process.env.MICROI_WORKLOAD_TEST_PANEL_IMAGE || 'microi-panel:java-release-v2.0.3')
@@ -54,10 +54,11 @@ try {
   const hostDirectory = JSON.parse(docker('inspect', panel))[0].Mounts.find(item => item.Destination === '/microi/ops/data').Source
   const base = `https://${docker('port', panel, '8443/tcp')}`
   const ca = await fs.readFile(cert)
-  function request(route, { headers, body, method = 'GET' } = {}) {
+  const workloadBase = `https://${docker('port', panel, '8444/tcp')}`
+  function request(route, { headers, body, method = 'GET', origin = base, trust = ca } = {}) {
     return new Promise((resolve, reject) => {
-      const req = https.request(new URL(route, base), {
-        method, headers: { ...headers, ...(body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) }) }, ca,
+      const req = https.request(new URL(route, origin), {
+        method, headers: { ...headers, ...(body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) }) }, ca: trust,
       }, response => {
         const chunks = []
         response.on('data', chunk => chunks.push(chunk))
@@ -127,7 +128,7 @@ try {
     await fs.writeFile(configPath, JSON.stringify({
       tenant, appKey, publisherKeySha256: digest(publisher), callerKeySha256: digest(caller),
       runtimeImage: '', networkId: network, hostDataDirectory: hostDirectory, controllerContainer: panel,
-      imageVersions: registered, grpc: protocol === 'grpc', allowImageArchive: true,
+      imageVersions: registered, grpc: protocol === 'grpc', allowImageArchive: true, publicHttps: true,
       operations: { ping: { method: protocol === 'grpc' ? 'POST' : 'GET',
         path: protocol === 'grpc' ? '/greet.Greeter/SayHello' : '/ping', queryKeys: [] } },
     }))
@@ -155,8 +156,28 @@ try {
     const status = await send('/status', publisher)
     assert.equal(status.payload.runtimeStatus, 'Running')
     assert.equal(status.payload.active.imageId, imageVersions['1.0.1'])
+    const tls = status.payload.publicHttps
+    const leaf = new X509Certificate(tls.certificatePem)
+    const externalPrefix = `/workload-https/v1/${tenant}/${appKey}`
+    assert.equal(tls.readinessUrl, `https://127.0.0.1:61891${externalPrefix}/readyz`)
+    assert.equal(createHash('sha256').update(leaf.raw).digest('hex'), tls.certificateSha256)
+    assert.equal(leaf.checkIP('127.0.0.1'), '127.0.0.1')
+    assert.equal(leaf.checkIP('127.0.0.2'), undefined)
+    const direct = (route, options = {}) => request(route, { ...options, origin: workloadBase, trust: tls.certificatePem })
+    const directReady = async version => {
+      const readiness = await direct(`${externalPrefix}/readyz`)
+      assert.equal(readiness.status, 200)
+      assert.deepEqual(readiness.payload, { status: 'ready', version })
+    }
+    await directReady('1.0.1')
+    assert.equal((await direct('/health')).status, 404)
+    assert.equal((await direct(`${prefix}/status`, { headers: { Authorization: `Bearer ${publisher}` } })).status, 404)
+    assert.equal((await request(`${externalPrefix}/readyz`)).status, 404)
+    await assert.rejects(request(`${externalPrefix}/readyz`, { origin: workloadBase }))
     if (protocol === 'http') {
       assert.equal((await send('/invoke/ping', caller)).payload.version, '1.0.1')
+      assert.equal((await direct(`${externalPrefix}/invoke/ping`)).status, 403)
+      assert.equal((await direct(`${externalPrefix}/invoke/ping`, { headers: { Authorization: `Bearer ${caller}` } })).payload.version, '1.0.1')
     } else {
       const input = JSON.stringify({ messageBase64: Buffer.from([10, 3, 65, 100, 97]).toString('base64') })
       const invoke = () => send('/invoke/ping', caller, 'POST', input, { 'Content-Type': 'application/json' })
@@ -170,10 +191,13 @@ try {
       assert.equal((await publish('1.0.2', 0)).status, 409)
       assert.equal((await publish('1.0.2', 1)).payload.generation, 2)
       await verify('1.0.2')
+      await directReady('1.0.2')
       assert.equal((await publish('1.0.3', 2)).status, 502)
       await verify('1.0.2')
+      await directReady('1.0.2')
       assert.equal((await send('/rollback/2', publisher, 'POST')).payload.generation, 3)
       await verify('1.0.1')
+      await directReady('1.0.1')
     }
     assert.equal(docker('image', 'ls', '-q', archived.tag), '', 'import must not restore repository tags from the archive')
     console.log(`${protocol}: isolated image activation, authorization, receipt, readiness and invocation passed`)

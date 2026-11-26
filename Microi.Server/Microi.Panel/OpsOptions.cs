@@ -21,6 +21,7 @@ public sealed class OpsOptions
     public string PlatformCertificateFile { get; init; } = "";
     public string TlsCertificateFile { get; init; } = "";
     public string TlsPasswordFile { get; init; } = "";
+    public string WorkloadHttpsUrl { get; init; } = "";
     public DeploymentSpec Deployment { get; init; } = new();
     public string CredentialVersion => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AdminUsername + "\0" + AdminPassword)));
     private readonly byte[] salt = RandomNumberGenerator.GetBytes(32);
@@ -60,7 +61,8 @@ public sealed class OpsOptions
             DockerSocket = Env("OPS_DOCKER_SOCKET", "/var/run/docker.sock"), FrameOrigins = frames,
             TrustedProxyIps = Env("OPS_TRUSTED_PROXY_IPS").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(IPAddress.Parse).ToArray(),
             Deployment = spec, PlatformCertificateFile = Env("OPS_PLATFORM_CERTIFICATE_FILE"), RegistryConfigFile = Env("OPS_REGISTRY_CONFIG_FILE"),
-            TlsCertificateFile = Env("OPS_TLS_CERTIFICATE_FILE"), TlsPasswordFile = Env("OPS_TLS_PASSWORD_FILE")
+            TlsCertificateFile = Env("OPS_TLS_CERTIFICATE_FILE"), TlsPasswordFile = Env("OPS_TLS_PASSWORD_FILE"),
+            WorkloadHttpsUrl = Env("OPS_WORKLOAD_HTTPS_URL")
         };
     }
 

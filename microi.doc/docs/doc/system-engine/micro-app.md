@@ -1166,6 +1166,21 @@ gRPC 是后端微服务之间使用的远程调用协议。开发者通过 `.pro
 3. 将源码 ZIP 上传私有 HDFS。回读当前环境世代后，调用 `microi_deploy_backend_image` 提交源码回执、版本、`imageId`、`localArchivePath`、`archiveSha256` 和 `expectedGeneration`。`imageId` 从 `docker image inspect` 读取。面板校验归档和镜像身份，并在候选就绪后启用新版本。已由运维导入的镜像也可按登记的镜像 ID 激活。
 4. 回读活动版本、运行状态和业务结果。gRPC 面板调用覆盖已登记的一元方法，吾码鉴权的 HTTP API 使用 `messageBase64` 收发 `.proto` 编解码后的消息。需要回滚时带上当前世代调用 `microi_control_java_workload`。
 
+#### 一台面板部署同租户的多个应用
+
+- 运维可在受保护的 `Microi.JavaWorkload.Binding.<AppKey>` 中独立维护每个应用的面板地址、证书摘要、租户和机器凭据。已有 `Microi.JavaWorkload.Binding` 仍支持单应用和 `Applications` 多应用登记。在多应用登记中，用 `DefaultAppKey` 指定旧版管理视图的默认应用。面板侧同步登记对应凭据摘要、独立内网及操作白名单。
+- 每个应用独立回读 `Status`、提交 `expectedGeneration`，并验证各自的运行版本与回滚结果。应用未登记时先完成运维授权。租户管理员发布沿用已有 MCP 操作，节点地址、证书及机器凭据由受保护的运维配置提供。
+- 业务容器若需回调主 API，运维须让隔离网络能够访问可信的 HTTP/2 TLS 入口。使用反向代理时配置 gRPC 转发，并保持 TLS 验证和响应 trailers。候选就绪测试同时检查真实上游，区分 TLS/HTTP/2 连接失败与吾码返回的授权拒绝。
+- 登录示例可使用专用测试账号执行 `ApiEngine.Login`，以同一设备标识调用受保护的 `ApiEngine.Invoke`，再执行 `ApiEngine.Logout`。页面回显状态码、阶段和版本，测试会话凭据仅保留在调用过程。
+
+#### 使用公网 IP 和端口测试 HTTPS
+
+面板可在独立端口为多个微服务终止 TLS。运维登记公网 IPv4、宿主端口和允许预览的应用，面板启动时自动生成包含该 IP 的自签证书并持久化私钥。应用容器继续使用已有内网 HTTP 或 gRPC 端口。
+
+新装请选择支持工作负载 HTTPS 协议的 `v2.0.4` 面板镜像，并传 `--workload-https https://<公网IPv4>:<独立端口>`。已有面板升级后，在原编排映射选定的宿主端口到容器 `8444`，并设置 `OPS_WORKLOAD_HTTPS_URL` 为相同的公网地址。在节点应用登记中设 `publicHttps: true`，使发布和回滚校验该监听。云安全组按实际需要开放该测试端口。
+
+发布后，通过 MCP 的 `Status` 取得 `publicHttps.readinessUrl`、公开证书与 SHA-256。从公网使用该证书验证 TLS、IP 和就绪返回的活动版本。`/readyz` 只返回就绪状态及版本；业务操作仍使用已登记的调用凭据。前端微应用可经已受浏览器信任的吾码 API 发起业务测试，自签证书的直连接口可用信任该证书的客户端独立验证。
+
 ### Java JAR 试点
 
 后端微服务的交付单位是运行在 Docker 容器里的服务。下面的流程适用于吾码 `9.1.21` 与面板 `v2.0.3` 的 **Java 试点组合**。面板由运维首次安装并登记租户、应用、私有网络、运行镜像和证书。登记完成后，获授权的租户管理员通过吾码 MCP 发布和回滚，使用同一套租户身份。面板安装及绑定步骤见 [Docker 部署与面板配置](/doc/getting-started/docker-run.html#独立安装吾码服务器运维面板)。

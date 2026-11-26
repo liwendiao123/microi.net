@@ -21,6 +21,7 @@
     <Compile Include="HostNginxClientTests.cs" />
     <Compile Include="HostDiskMaintenanceTests.cs" />
     <Compile Include="PanelBootstrapTests.cs" />
+    <Compile Include="WorkloadHttpsTests.cs" />
     <ProjectReference Include="../../Microi.Panel/Microi.Panel.csproj" />
   </ItemGroup>
 </Project>

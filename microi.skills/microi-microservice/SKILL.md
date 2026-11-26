@@ -59,8 +59,11 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 业务服务调用吾码主 API 时，使用 `Microi.gRPC/proto/microi_form_engine.proto` 中的 `FormEngine`、`ApiEngine` 和 `Controller`，沿用原接口权限、DiyToken、`osclient` 和 `did`。吾码通过面板调用业务容器时，使用业务服务的 `.proto`、已登记操作和 `messageBase64`。本地跨语言夹具、面板容器和真实租户各有验收入口，结果分别回读。接入细节维护在官网「微服务 → 后端微服务 → 多语言运行与 gRPC」。
 
 - Vue 前端发布静态产物，后端发布 Linux 容器。后端工程可以使用 Java、.NET、PHP、Node.js、Python、Go 等语言，Docker 镜像须匹配部署节点架构。源码 ZIP 一律同步到私有 HDFS。
+- 同一租户下的多个服务分别登记 AppKey 和调用、发布授权。复用 `microi_control_java_workload` 对精确 AppKey 读 `Status`，取得世代后才提交。面板未登记、证书不符或网络不可达时，保留候选并请运维补齐对应配置。
 - 核对部署节点及已部署 API/面板/MCP 版本。运维已为应用启用归档导入时，使用 `docker image save` 生成单平台 `.tar`，调用 `microi_deploy_backend_image` 提交本地归档、SHA-256、镜像 ID、私有源码回执和运行世代。前次提交结果未知时先回读，再复用原请求编号。
 - HTTP 服务监听 `8080`，在 `/readyz` 返回当前版本。gRPC 服务使用容器内网 HTTP/2 与标准 `grpc.health.v1.Health/Check`，按已登记的一元方法验证业务数据。记录活动版本、失败候选和回滚回执，详见部署 Skill 及官网微服务指南。
+- 后端容器调用主 API 前，从目标隔离网络验证 HTTP/2 TLS 与 trailers，并按需执行 `Login → Invoke → Logout`。探针区分 gRPC 传输失败和业务鉴权拒绝。只向页面回传必要结果，使用专用测试身份和独立设备标识。
+- 需要公网 HTTPS 测试时，使用面板的独立工作负载监听和节点 `publicHttps` 登记。面板自动签发 IP SAN 证书，MCP `Status` 返回就绪地址、公开证书和 SHA-256。用回读的公开证书校验 TLS、IP、版本及切换结果。业务测试继续使用有权限的面板调用或受信吾码 API。
 
 ### Java 后端微服务试点
 

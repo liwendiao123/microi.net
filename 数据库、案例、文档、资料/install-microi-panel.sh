@@ -6,6 +6,7 @@ PANEL_ROOT=/microi/panel
 PANEL_PORT=61890
 PANEL_BIND=0.0.0.0
 PANEL_HOST=''
+PANEL_WORKLOAD_HTTPS=''
 PANEL_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2
 PANEL_IMAGE_EXPLICIT=0
 PANEL_LEGACY_PANEL_ONLY=0
@@ -1655,6 +1656,7 @@ usage(){
   bash install-microi-panel.sh [选项]
   --host <域名或IPv4>   浏览器使用的地址，交互安装时询问
   --port <端口>         独立HTTPS端口，默认61890
+  --workload-https <https://IPv4:端口>  新装时启用独立的工作负载HTTPS测试入口
   --bind <IPv4>         监听地址，默认0.0.0.0；内网代理可设127.0.0.1
   --root <目录>         独立目录，默认/microi/panel
   --image <镜像>        显式选择已校验镜像，默认要求主机防护协议1
@@ -1674,9 +1676,9 @@ HELP
 }
 while (($#)); do
   case "$1" in
-    --host|--port|--bind|--root|--image|--guard-python)
+    --host|--port|--bind|--root|--image|--guard-python|--workload-https)
       (($#>=2)) || fail "$1 缺少值"
-      case "$1" in --guard-python) PANEL_GUARD_PYTHON=$2;; --host) PANEL_HOST=$2;; --port) PANEL_PORT=$2;; --bind) PANEL_BIND=$2;; --root) PANEL_ROOT=$2;; --image) PANEL_IMAGE=$2; PANEL_IMAGE_EXPLICIT=1;; esac
+      case "$1" in --guard-python) PANEL_GUARD_PYTHON=$2;; --host) PANEL_HOST=$2;; --port) PANEL_PORT=$2;; --bind) PANEL_BIND=$2;; --root) PANEL_ROOT=$2;; --image) PANEL_IMAGE=$2; PANEL_IMAGE_EXPLICIT=1;; --workload-https) PANEL_WORKLOAD_HTTPS=$2;; esac
       shift 2;;
     --offline) PANEL_OFFLINE=1; shift;; --upgrade) PANEL_UPGRADE=1; shift;;
     --legacy-panel-only) PANEL_LEGACY_PANEL_ONLY=1; shift;;
@@ -1694,6 +1696,13 @@ fi
 [[ "$PANEL_BIND" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '监听地址必须为IPv4'
 [[ "$PANEL_IMAGE" =~ ^[a-z0-9][a-z0-9./:_@-]+$ ]] || fail '镜像引用格式无效'
 PANEL_PORT=$((10#$PANEL_PORT))
+PANEL_WORKLOAD_PORT=''
+if [[ -n "$PANEL_WORKLOAD_HTTPS" ]]; then
+  ((PANEL_UPGRADE==0)) || fail '原面板启用工作负载 HTTPS 时，须在原编排登记独立端口及 OPS_WORKLOAD_HTTPS_URL'
+  [[ "$PANEL_WORKLOAD_HTTPS" =~ ^https://([0-9]{1,3}\.){3}[0-9]{1,3}:([0-9]{4,5})$ ]] || fail '工作负载 HTTPS 需要 https://IPv4:独立端口'
+  PANEL_WORKLOAD_PORT=$((10#${BASH_REMATCH[2]}))
+  ((PANEL_WORKLOAD_PORT>=1024 && PANEL_WORKLOAD_PORT<=65535 && PANEL_WORKLOAD_PORT!=PANEL_PORT)) || fail '工作负载 HTTPS 端口须为1024–65535的独立端口'
+fi
 PANEL_PARENT=$PANEL_ROOT
 while [[ "$PANEL_PARENT" != / ]]; do
   [[ ! -L "$PANEL_PARENT" ]] || fail "目录包含符号链接，停止写入：$PANEL_PARENT"
@@ -1828,6 +1837,7 @@ if ((PANEL_UPGRADE==0)); then
   [[ ! -e "$PANEL_COMPOSE" && ! -e "$PANEL_ROOT/config/panel.env" ]] || fail '已有配置，请使用--upgrade保留账号和数据升级'
   [[ -z $(docker ps -aq --filter 'name=^/microi-panel$') ]] || fail 'microi-panel容器名已存在，停止覆盖'
   if command -v ss >/dev/null 2>&1 && [[ -n $(ss -Hln "sport = :$PANEL_PORT" 2>/dev/null) ]]; then fail '选定端口已占用，请改用--port；已有服务保持不变'; fi
+  if [[ -n "$PANEL_WORKLOAD_PORT" ]] && command -v ss >/dev/null 2>&1 && [[ -n $(ss -Hln "sport = :$PANEL_WORKLOAD_PORT" 2>/dev/null) ]]; then fail '工作负载 HTTPS 端口已占用，请改用其它端口'; fi
 else
   [[ -f "$PANEL_COMPOSE" && -f "$PANEL_ROOT/config/panel.env" ]] || fail '升级需要既有独立Panel编排；旧Ops请按兼容迁移文档使用原Compose'
   [[ -f "$PANEL_ROOT/config/admin-password" && -f "$PANEL_ROOT/config/panel.pfx" ]] || fail '原凭据或证书文件缺失，停止升级'
@@ -1860,6 +1870,9 @@ else microi_disk_run docker pull "$PANEL_IMAGE"; fi
 PANEL_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$PANEL_IMAGE")
 [[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.controller"}}' "$PANEL_IMAGE_ID") == true ]] || fail '所选镜像未声明吾码面板身份'
 [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PANEL_IMAGE_ID") == 2.* ]] || fail '此安装器只接受2.x面板；跨主版本需要对应迁移方案'
+if [[ -n "$PANEL_WORKLOAD_HTTPS" ]]; then
+  [[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.workload-https.protocol"}}' "$PANEL_IMAGE_ID") == 1 ]] || fail '所选面板镜像未提供工作负载 HTTPS 协议1'
+fi
 panel_guard_feature
 if [[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.diskguard.protocol"}}' "$PANEL_IMAGE_ID") == 1 ]]; then
   PANEL_HAS_DISK_GUARD=1
@@ -1873,6 +1886,7 @@ if ((PANEL_UPGRADE==0)); then
   docker run --rm --name microi-panel-bootstrap --network none --memory 256m --cpus 1 \
     --security-opt no-new-privileges:true -v "$PANEL_ROOT:$PANEL_ROOT" \
     -e "PANEL_INSTALL_ROOT=$PANEL_ROOT" -e "PANEL_INSTALL_PORT=$PANEL_PORT" -e "PANEL_INSTALL_URL=$PANEL_URL" \
+    -e "PANEL_INSTALL_WORKLOAD_HTTPS_URL=$PANEL_WORKLOAD_HTTPS" \
     -e "PANEL_INSTALL_BIND=$PANEL_BIND" -e "PANEL_INSTALL_IMAGE=$PANEL_IMAGE" "$PANEL_IMAGE_ID" --init-panel
 else
   # 下载期间其它工具可能重建面板；重新核对原容器而不是仅比较可复用的镜像名称。

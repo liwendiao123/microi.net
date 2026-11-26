@@ -134,17 +134,23 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
         try
         {
             var settings = TenantSystemSettingsSecurity.LoadSnapshot(tenant);
-            if (!settings.TryGetValue(TenantSystemSettingsSecurity.JavaWorkloadBindingKey, out var entry)
-                || !entry.IsEnabled || !entry.IsSecret || entry.IsPublic)
+            var scopedBinding = Key.IsMatch(appKey ?? "")
+                ? TenantSystemSettingsSecurity.WorkloadBindingKeyPrefix + appKey : string.Empty;
+            if (!settings.TryGetValue(scopedBinding, out var entry))
+                settings.TryGetValue(TenantSystemSettingsSecurity.JavaWorkloadBindingKey, out entry);
+            if (entry == null || !entry.IsEnabled || !entry.IsSecret || entry.IsPublic)
                 return appKey == null && route == "status"
                     ? new DosResult<object>(1, new JObject { ["Configured"] = false })
                     : Fail("此租户尚未绑定服务器运维面板。");
             var binding = JObject.Parse(TenantSystemSettingsSecurity.GetText(settings, entry.Key));
-            appKey ??= binding.Value<string>("AppKey");
-            var machineKey = binding.Value<string>(invoke ? "CallerKey" : "PublisherKey");
+            if (!Key.IsMatch(tenant ?? "") || binding.Value<string>("Tenant") != tenant)
+                return Fail("运维面板租户登记无效。");
+            var application = SelectApplication(binding, ref appKey);
+            if (application == null)
+                return Fail("该租户和应用尚未登记到运维面板。");
+            var machineKey = application.Value<string>(invoke ? "CallerKey" : "PublisherKey");
             var certificateSha = binding.Value<string>("CertificateSha256");
-            if (!Key.IsMatch(tenant ?? "") || !Key.IsMatch(appKey ?? "") || binding.Value<string>("Tenant") != tenant || binding.Value<string>("AppKey") != appKey
-                || !Digest.IsMatch(machineKey ?? "") || !Digest.IsMatch(certificateSha ?? "")
+            if (!Digest.IsMatch(machineKey ?? "") || !Digest.IsMatch(certificateSha ?? "")
                 || !Uri.TryCreate(binding.Value<string>("PanelOrigin"), UriKind.Absolute, out var origin)
                 || origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0 || origin.AbsolutePath != "/"
                 || origin.Query.Length != 0 || origin.Fragment.Length != 0
@@ -184,6 +190,19 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
         {
             return Fail("运维面板连接或回执无效，请先回读原操作状态。");
         }
+    }
+
+    internal static JObject? SelectApplication(JObject binding, ref string? appKey)
+    {
+        var legacyAppKey = binding["AppKey"]?.Type == JTokenType.String ? binding.Value<string>("AppKey") : null;
+        var applications = binding["Applications"] as JObject;
+        appKey ??= legacyAppKey ?? (binding["DefaultAppKey"]?.Type == JTokenType.String
+            ? binding.Value<string>("DefaultAppKey") : null);
+        if (!Key.IsMatch(appKey ?? ""))
+            return null;
+        if (applications != null && applications.TryGetValue(appKey!, StringComparison.Ordinal, out var application))
+            return application as JObject;
+        return appKey == legacyAppKey ? binding : null;
     }
 
     private static bool IsPublicV4(IPAddress address)

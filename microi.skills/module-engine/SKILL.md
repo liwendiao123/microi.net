@@ -119,6 +119,8 @@ retirePermissionIds:原返回数组,confirmExecution:RESTORE_MODULE:<原Id>:<摘
 - 用户显式指定 `Dialog/Drawer/Page` 或宽度时以用户配置为准。Drawer 是贴边直角容器；
   Dialog 使用当前宿主统一壳、可拖动、居中弹层，圆角遵循 ui-design 的紧凑适度默认，遮罩服从正向开关 `sys_config.FormMaskBlur`，缺失或 `0/false` 默认关闭毛玻璃。
 7. 为管理员/目标角色分配菜单权限，并以真实登录用户验收。
+   读取目标用户实际 `RoleIds` 并传精确角色 Id。不同业务角色可能具有相同的 `Level`。
+   保存后用目标身份回读 `GetSysMenuStep`，核实父菜单及各子菜单都存在。
 
 ## AI 开发菜单先行与占位切换（强制）
 

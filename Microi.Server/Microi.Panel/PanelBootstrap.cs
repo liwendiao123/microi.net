@@ -6,11 +6,11 @@ using System.Text.Json.Nodes;
 namespace Microi.Panel;
 
 /// <summary>独立面板安装计划。只生成本面板文件，不依赖 API/Web，也不接管现有第三方面板。</summary>
-public sealed record PanelBootstrapPlan(string Root,string PublicUrl,int Port,string Image,string BindAddress);
+public sealed record PanelBootstrapPlan(string Root,string PublicUrl,int Port,string Image,string BindAddress,string? WorkloadHttpsUrl=null);
 public sealed record PanelBootstrapFiles(string Environment,string Compose,byte[] Certificate,string CertificatePassword,string Fingerprint);
 public static class PanelBootstrap
 {
-    public const string DefaultImage="registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.3";
+    public const string DefaultImage="registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.4";
     public static PanelBootstrapFiles Build(PanelBootstrapPlan plan)
     {
         if(!plan.Root.StartsWith('/')||plan.Root=="/"||plan.Root.Split('/').Any(x=>x is "." or "..")||plan.Root.Any(x=>char.IsControl(x)||x is ':' or '\\'))throw new OpsException("面板目录必须为独立的 Linux 绝对目录，不能包含上级路径、冒号或控制字符。");
@@ -18,6 +18,8 @@ public static class PanelBootstrap
         if(!IPAddress.TryParse(plan.BindAddress,out var bind)||bind.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)throw new OpsException("面板监听地址必须为主机 IPv4 地址。");
         var url=OpsOptions.SafeUrl(plan.PublicUrl);
         if(url.Scheme!="https"||url.AbsolutePath!="/"||url.Port!=plan.Port)throw new OpsException("独立面板地址必须是与监听端口一致的 HTTPS 根地址。");
+        var workloadUrl=string.IsNullOrWhiteSpace(plan.WorkloadHttpsUrl)?null:Panel.WorkloadHttpsListener.ParseOrigin(plan.WorkloadHttpsUrl);
+        if(workloadUrl?.Port==plan.Port)throw new OpsException("工作负载 HTTPS 端口必须与面板管理端口区分。");
         if(!System.Text.RegularExpressions.Regex.IsMatch(plan.Image,"^[a-z0-9][a-z0-9./:_@-]{1,220}$"))throw new OpsException("面板镜像引用格式无效。");
         var certificatePassword=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         using var key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -37,6 +39,11 @@ public static class PanelBootstrap
             ["ports"]=new JsonArray(plan.BindAddress+":"+plan.Port+":8443"),["volumes"]=new JsonArray("/var/run/docker.sock:/var/run/docker.sock",plan.Root+"/config:/etc/microi-panel:ro",plan.Root+"/data:/microi/ops/data",plan.Root+"/logs:/microi/logs/ops","/run/microi-auth-guard:/run/microi-auth-guard:ro","/run/microi-disk-guard:/run/microi-disk-guard:ro"),
             ["mem_limit"]="512m",["cpus"]=1.0,["security_opt"]=new JsonArray("no-new-privileges:true"),["stop_grace_period"]="30s",
             ["logging"]=new JsonObject{["driver"]="json-file",["options"]=new JsonObject{["max-size"]="10m",["max-file"]="3"}}};
+        if(workloadUrl!=null)
+        {
+            environment+="OPS_WORKLOAD_HTTPS_URL="+workloadUrl.GetLeftPart(UriPartial.Authority)+"\n";
+            service["ports"]!.AsArray().Add($"{plan.BindAddress}:{workloadUrl.Port}:{Panel.WorkloadHttpsListener.Port}");
+        }
         var compose=new JsonObject{["name"]="microi-panel",["services"]=new JsonObject{["microi-panel"]=service}};
         return new(environment,compose.ToJsonString(new(){WriteIndented=true}),certificate.Export(X509ContentType.Pfx,certificatePassword),certificatePassword,certificate.GetCertHashString(HashAlgorithmName.SHA256));
     }
@@ -45,7 +52,7 @@ public static class PanelBootstrap
         static string Env(string name,string fallback="")=>Environment.GetEnvironmentVariable(name)?.Trim()??fallback;
         var root=Env("PANEL_INSTALL_ROOT","/microi/panel");
         if(!int.TryParse(Env("PANEL_INSTALL_PORT","61890"),out var port))throw new OpsException("面板端口无效。");
-        var plan=Build(new(root,Env("PANEL_INSTALL_URL","https://localhost:"+port),port,Env("PANEL_INSTALL_IMAGE",DefaultImage),Env("PANEL_INSTALL_BIND","0.0.0.0")));
+        var plan=Build(new(root,Env("PANEL_INSTALL_URL","https://localhost:"+port),port,Env("PANEL_INSTALL_IMAGE",DefaultImage),Env("PANEL_INSTALL_BIND","0.0.0.0"),Env("PANEL_INSTALL_WORKLOAD_HTTPS_URL")));
         var paths=new[]{"config/panel.env","config/admin-password","config/tls-password","config/panel.pfx","config/deployment.json","docker-compose.yml"};
         if(paths.Any(x=>File.Exists(Path.Combine(root,x)))||Directory.Exists(Path.Combine(root,"data"))&&Directory.EnumerateFileSystemEntries(Path.Combine(root,"data")).Any())
             throw new OpsException("面板已有账号、证书或数据，拒绝覆盖。请使用原编排升级，或从原安装目录继续。",409);

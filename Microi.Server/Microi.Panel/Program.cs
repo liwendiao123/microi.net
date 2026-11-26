@@ -32,6 +32,7 @@ if (!OperatingSystem.IsWindows())
     File.SetUnixFileMode(options.DataDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     File.SetUnixFileMode(Path.Combine(options.DataDir, "keys"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 }
+using var workloadHttps = new WorkloadHttpsListener(options);
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(server =>
 {
@@ -43,9 +44,15 @@ builder.WebHost.ConfigureKestrel(server =>
         server.ListenAnyIP(8443,listen=>listen.UseHttps(options.TlsCertificateFile,tlsPassword));
         server.ListenAnyIP(8080); // 仅容器网络内健康探测，安装编排不对宿主发布此 HTTP 端口。
     }
+    else if (workloadHttps.Enabled)
+    {
+        server.ListenAnyIP(8080);
+    }
+    workloadHttps.Configure(server);
 });
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton(options);
+builder.Services.AddSingleton(workloadHttps);
 builder.Services.AddSingleton<OpsStore>();
 builder.Services.AddSingleton<DockerEngine>();
 builder.Services.AddSingleton<OpsAudit>();
@@ -107,6 +114,15 @@ builder.Services.AddRateLimiter(rate =>
 });
 var app = builder.Build();
 _ = app.Services.GetRequiredService<OpsStore>();
+app.Use(async (context, next) =>
+{
+    if (!WorkloadHttpsListener.AcceptsRequest(context))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 // 转发地址只来自显式登记代理；清空框架默认回环信任，防止把普通直连客户端的XFF当作真实来源。
 var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor, ForwardLimit = Math.Clamp(options.TrustedProxyIps.Length, 1, 16) };
 forwarded.KnownProxies.Clear(); forwarded.KnownIPNetworks.Clear();
@@ -145,7 +161,7 @@ app.Use(async (context, next) =>
 });
 app.UseRateLimiter();
 app.MapJavaWorkloads();
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.3" }));
+app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.4" }));
 app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEngine docker, PanelAuthGuardClient guard, HostDiskMaintenanceClient maintenance, CancellationToken ct) =>
 {
     _ = store.Get<string>("panel-owner-id");
@@ -165,7 +181,7 @@ app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEn
 app.MapGet("/ops-api/session", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new
 {
     authenticated = ctx.User.Identity?.IsAuthenticated == true, account = ctx.User.Identity?.Name,
-    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.3"
+    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.4"
 }));
 app.MapPost("/ops-api/login", async (OpsLogin request, HttpContext ctx, OpsAudit audit, PanelLoginSecurity security, PanelAuthGuardClient guard) =>
 {

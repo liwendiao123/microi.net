@@ -13,14 +13,15 @@ internal sealed record JavaWorkloadNode(
     Dictionary<string, JavaWorkloadOperation> Operations,
     Dictionary<string, string>? ImageVersions = null,
     bool Grpc = false,
-    bool AllowImageArchive = false);
+    bool AllowImageArchive = false,
+    bool PublicHttps = false);
 
 internal sealed record JavaWorkloadOperation(string Method, string Path, string[] QueryKeys);
 
 internal sealed record JavaWorkloadState(long Generation, JavaWorkloadRelease? Active, JavaWorkloadRelease? Previous);
 
 /// <summary>使用已登记的单节点工作负载和 SQLite 活动指针。只有成功探测的候选才接收后续调用。</summary>
-internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, DockerEngine docker) : IDisposable
+internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, DockerEngine docker, WorkloadHttpsListener https) : IDisposable
 {
     private const string ArtifactDirectory = "java-workload-artifacts";
     internal const long MaxArtifactBytes = 64 * 1024 * 1024;
@@ -30,7 +31,7 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         MaxResponseContentBufferSize = 128 * 1024
     };
 
-    internal JavaWorkloadNode Authorize(HttpContext context, string tenant, string appKey, bool publish)
+    private JavaWorkloadNode ReadNode(string tenant, string appKey)
     {
         if (!JavaWorkloadRelease.IsKey(tenant) || !JavaWorkloadRelease.IsKey(appKey))
             throw new OpsException("租户或应用无效。", 400);
@@ -45,9 +46,17 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
             throw new OpsException("Java 节点登记文件权限无效。", 503);
 
         var node = JsonSerializer.Deserialize<JavaWorkloadNode>(File.ReadAllBytes(config), JsonDefaults.Options);
+        if (node == null || node.Tenant != tenant || node.AppKey != appKey)
+            throw new OpsException("工作负载节点登记与请求范围不一致。", 403);
+        return node;
+    }
+
+    internal JavaWorkloadNode Authorize(HttpContext context, string tenant, string appKey, bool publish)
+    {
+        var node = ReadNode(tenant, appKey);
         var authorization = context.Request.Headers.Authorization.ToString();
-        var expected = publish ? node?.PublisherKeySha256 : node?.CallerKeySha256;
-        if (node == null || node.Tenant != tenant || node.AppKey != appKey || !context.Request.IsHttps
+        var expected = publish ? node.PublisherKeySha256 : node.CallerKeySha256;
+        if (!context.Request.IsHttps
             || !authorization.StartsWith("Bearer ", StringComparison.Ordinal) || authorization.Length != 71
             || expected?.Length != 64
             || !CryptographicOperations.FixedTimeEquals(
@@ -72,7 +81,32 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
             }
             catch (OpsException) { }
         }
-        return new { state.Generation, state.Active, state.Previous, RuntimeStatus = status };
+        return new { state.Generation, state.Active, state.Previous, RuntimeStatus = status, PublicHttps = https.Describe(node) };
+    }
+
+    internal JavaWorkloadNode PublicNode(string tenant, string appKey)
+    {
+        var node = ReadNode(tenant, appKey);
+        if (!node.PublicHttps || !https.Enabled)
+            throw new OpsException("工作负载未登记 HTTPS 测试入口。", 404);
+        return node;
+    }
+
+    internal async Task<IResult> PublicReadiness(string tenant, string appKey, CancellationToken ct)
+    {
+        var node = PublicNode(tenant, appKey);
+        var release = Status(node).Active;
+        if (release != null)
+        {
+            try
+            {
+                var uri = await CandidateUri(node, release, ct);
+                if (await Ready(uri, release, ct))
+                    return Results.Ok(new { status = "ready", version = release.Version });
+            }
+            catch (OpsException) { }
+        }
+        return Results.Json(new { status = "unavailable" }, statusCode: 503);
     }
 
     internal async Task<JavaWorkloadState> Publish(JavaWorkloadNode node, JavaWorkloadRelease release, Stream body, long length, CancellationToken ct)
@@ -80,6 +114,8 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
         release.Validate();
         if (release.Tenant != node.Tenant || release.AppKey != node.AppKey)
             throw new OpsException("发布任务与节点登记的租户和应用不一致。", 403);
+        if (node.PublicHttps && !https.Enabled)
+            throw new OpsException("登记要求 HTTPS 测试入口，请先启用面板的工作负载 HTTPS 监听。", 409);
         var maxBytes = release.ImageArchive ? WorkloadImageArchive.MaxBytes : MaxArtifactBytes;
         if (length <= 0 || length > maxBytes || (release.ImageId != null && !release.ImageArchive && length != 71))
             throw new OpsException("部署制品必须提供有效的 Content-Length。", 413);
@@ -145,6 +181,8 @@ internal sealed class JavaWorkloadRuntime(OpsOptions options, OpsStore store, Do
 
     internal async Task<JavaWorkloadState> Rollback(JavaWorkloadNode node, long expectedGeneration, CancellationToken ct)
     {
+        if (node.PublicHttps && !https.Enabled)
+            throw new OpsException("登记要求 HTTPS 测试入口，请先启用面板的工作负载 HTTPS 监听。", 409);
         using var mutation = await docker.HostOperations.Enter(ct);
         var state = Status(node);
         if (state.Generation != expectedGeneration || state.Previous == null)
