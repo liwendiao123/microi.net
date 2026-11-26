@@ -31,13 +31,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.2",
+  "version": "v7.8.3",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
   "title": "表单引擎平台微服务同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.54，表单引擎可独立打开物理表加载页面。表单管理支持按数据库预览和加载物理表。",
-  "releaseTime": "2026-11-25 17:00:00"
+  "content": "同步平台内置微服务 v2.0.55，表单引擎可独立打开物理表加载页面。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
+  "releaseTime": "2026-11-27 00:46:58"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.12",
@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.23",
+  "version": "v9.1.24",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.54 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。表单管理支持按数据库预览和加载物理表。",
-  "releaseTime": "2026-11-25 17:00:00"
+  "content": "重新嵌入平台内置微服务 v2.0.55 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
+  "releaseTime": "2026-11-27 00:46:58"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.49",
+  "version": "v8.8.50",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
-  "title": "空库商城离线运行恢复",
-  "changeType": "Fix",
-  "content": "从已校验官方商城包投影内联运行时，保留匹配菜单及页面，清除源租户发布指针。",
-  "releaseTime": "2026-11-25 17:59:30"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.55 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
+  "releaseTime": "2026-11-27 00:46:58"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,13 +73,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.21",
+  "version": "v8.7.22",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "企业目录搜索与跨域单点登录",
-  "changeType": "Feature",
-  "content": "企业统一管理由模块页面 V8 按钮打开。系统帐号支持批量授权，目录支持搜索。切换使用 SaaS 登记域名和一次性授权码，在目标系统完成单点登录。",
-  "releaseTime": "2026-11-18 18:03:49"
+  "title": "企业统一目录纳管与账号删除修复",
+  "changeType": "Fix",
+  "content": "支持按系统一键纳管及续接已准备的计划，存量记录默认保留本地。主租户具名管理员可按目标应用角色分配。修复删除账号错误触发密码准备。",
+  "releaseTime": "2026-11-27 00:46:40"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",
@@ -91,13 +91,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.12",
+  "version": "v8.8.13",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。表单管理支持按数据库预览和加载物理表。",
-  "releaseTime": "2026-11-25 17:00:00"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
+  "releaseTime": "2026-11-27 00:46:58"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -108,12 +108,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.12",
+  "version": "v8.8.13",
   "serverMinVersion": "8.7.12",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.54 的已校验运行产物与个人外观设置。表单管理支持按数据库预览和加载物理表。",
-  "releaseTime": "2026-11-25 17:00:00"
+  "content": "同步平台内置微服务 v2.0.55 的已校验运行产物与个人外观设置。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
+  "releaseTime": "2026-11-27 00:46:58"
 })
 });
 

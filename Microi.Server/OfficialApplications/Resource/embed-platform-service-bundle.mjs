@@ -132,7 +132,7 @@ function replaceByIdentity(target, source, identity) {
   return [...preserved, ...deepClone(sourceItems)];
 }
 
-function synchronizeStoreRuntimeSchema(storePackage, saasPackage) {
+function synchronizeStoreRuntimeSchema(storePackage, saasPackage, { preserveImageCrop = false } = {}) {
   ensurePlatformServiceRuntimeFields(saasPackage);
   const requiredTableNames = new Set(['sys_microiservice', 'sys_microiservice_page']);
   const sourceTables = (saasPackage.DiyTables || []).filter(table => requiredTableNames.has(table?.Name));
@@ -140,7 +140,7 @@ function synchronizeStoreRuntimeSchema(storePackage, saasPackage) {
     throw new Error('SaaS 引擎包缺少 sys_microiservice / sys_microiservice_page 元数据');
   }
   const sourceTableIds = new Set(sourceTables.map(table => String(table.Id || '')));
-  const sourceFields = (saasPackage.DiyFields || []).filter(field => (
+  let sourceFields = (saasPackage.DiyFields || []).filter(field => (
     requiredTableNames.has(field?.TableName) || sourceTableIds.has(String(field?.TableId || ''))
   ));
   const sourceDdls = (saasPackage.DDLStatements || []).filter(statement => {
@@ -149,6 +149,18 @@ function synchronizeStoreRuntimeSchema(storePackage, saasPackage) {
   });
   if (!sourceFields.length || sourceDdls.length < requiredTableNames.size) {
     throw new Error('SaaS 引擎包的微服务表字段或 DDL 不完整');
+  }
+  if (preserveImageCrop) {
+    const previousFields = new Map((storePackage.DiyFields || []).map(field => [field.Id, field]));
+    sourceFields = sourceFields.map(field => {
+      const previousConfig = previousFields.get(field.Id)?.Config;
+      if (!previousConfig?.includes('"Crop"') || !field.Config?.includes('"ImgUpload"')) return field;
+      const previousCrop = JSON.parse(previousConfig).ImgUpload?.Crop;
+      const config = JSON.parse(field.Config);
+      if (!previousCrop || !config.ImgUpload || config.ImgUpload.Crop) return field;
+      config.ImgUpload.Crop = previousCrop;
+      return { ...field, Config: JSON.stringify(config) };
+    });
   }
 
   storePackage.DiyTables = replaceByIdentity(
@@ -710,7 +722,7 @@ refreshPackageCounts(messagePackageModel);
 // 表单引擎独立安装也必须获得真实页面，不能要求先安装另一个应用的较新运行时。
 formPackageModel.ApplicationBundles = (formPackageModel.ApplicationBundles || []).filter(item => item?.Application?.AppKey !== releaseContract.AppKey);
 formPackageModel.ApplicationBundles.push(deepClone(bundle));
-synchronizeStoreRuntimeSchema(formPackageModel, packageModel);
+synchronizeStoreRuntimeSchema(formPackageModel, packageModel, { preserveImageCrop: true });
 refreshPackageCounts(formPackageModel);
 
 // 发布契约中的所有共享运行时持有者必须同时推进，避免独立安装回写旧运行时。
