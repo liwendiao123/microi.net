@@ -105,6 +105,8 @@ const PRODUCT_TABLE = 'diy_shangpin'
 const ORDER_PRODUCT_CONSUMABLE_TABLE = 'diy_dingdansphc'
 const ORDER_RENEWAL_TYPE = '老客户续签订单'
 const INSTALLATION_POSITION_TABLE = 'diy_shebeiwz'
+const INSTALLATION_CONTACT_FIELDS = { LianxiR: 'AnzhuangLXR', Dianhua: 'AnzhuangLXRDH' }
+const openOrderForms = new Map()
 const INSTALLATION_POSITION_CODE_FIELD = 'ShangpinBH'
 const INSTALLATION_POSITION_CODE_ENGINE = 'create_unique_value'
 const INSTALLATION_POSITION_LOCATION_FIELDS = {
@@ -1863,6 +1865,58 @@ async function initializeInstallationPositionLocation(context) {
   }
 }
 
+async function readInstallationContactRow(tableName, id, fields, relation) {
+  const result = await V8.FormEngine.GetFormData(tableName, {
+    Id: id,
+    _SelectFields: fields,
+    ...(relation?.ParentSysMenuId ? { _SysMenuId: relation.ParentSysMenuId } : {}),
+    ...(relation?.Parent ? { _TableChildAuth: relation.Parent } : {})
+  })
+  return Number(result?.Code) === 1 && String(result.Data?.Id || '') === id ? result.Data : null
+}
+
+async function initializeInstallationPositionContact(context) {
+  if (!isInstallationPositionAdd(context)) return
+  const readForm = context.readCurrentForm || (() => context.form)
+  const productId = String(readForm()?.DingdanSPID || '')
+  const userId = getUser()?.Id
+  const mappings = Object.entries(INSTALLATION_CONTACT_FIELDS).filter(([name]) =>
+    context.definition?.fields?.some(field => field.Name === name && field.editable))
+  if (!productId || !userId || !mappings.length) return
+
+  const productRelation = String(context.tableChildAuth?.ParentRowId || '') === productId
+    ? context.tableChildAuth : null
+  const orderRelation = productRelation?.Parent
+  const parentOrderId = String(orderRelation?.ParentRowId || '')
+  let source = [...openOrderForms.values()].reverse()
+    .filter(entry => entry.userId === userId && entry.orderId === parentOrderId &&
+      entry.tableId === orderRelation?.ParentTableId)
+    .map(entry => entry.read())
+    .find(form => String(form?.Id || '') === parentOrderId)
+
+  if (!source) {
+    try {
+      const product = await readInstallationContactRow(ORDER_PRODUCT_TABLE, productId, ['Id', 'DingdanID'], productRelation)
+      const orderId = String(product?.DingdanID || '')
+      if (!orderId || (parentOrderId && parentOrderId !== orderId)) return
+      source = await readInstallationContactRow(ORDER_TABLE, orderId,
+        ['Id', 'AnzhuangLXR', 'AnzhuangLXRDH'], orderRelation)
+    } catch {
+      return
+    }
+  }
+
+  const current = readForm()
+  if (!source || !current || String(current.DingdanSPID || '') !== productId || getUser()?.Id !== userId) return
+  const updates = {}
+  for (const [target, origin] of mappings) {
+    const value = source[origin]
+    if (!context.state.installationContactsEdited.has(target) && isEmptyFormValue(current[target]) &&
+      typeof value === 'string' && value.trim()) updates[target] = value
+  }
+  if (Object.keys(updates).length) context.patchForm(updates)
+}
+
 async function locateInstallationPosition(context) {
   if (!isInstallationPositionEditable(context) || context.state.locating) return
   context.state.locating = true
@@ -2069,6 +2123,7 @@ export function createState() {
     installationSelectorVisible: false,
     installationSelectorVisibilityRequestId: 0,
     orderProductPricing: null,
+    installationContactsEdited: new Set(),
     installationCodeInitialized: false,
     installationCodeInitializing: false,
     installationCodeField: '',
@@ -2080,6 +2135,14 @@ export function createState() {
 }
 
 export async function initialize(context) {
+  if (isOrderForm(context) && context.readCurrentForm && context.form.Id && context.definition?.table?.Id) {
+    openOrderForms.set(context.state, {
+      orderId: String(context.form.Id),
+      tableId: context.definition.table.Id,
+      userId: getUser()?.Id,
+      read: context.readCurrentForm
+    })
+  }
   if (isInstallationPositionForm(context)) context.state.installationIoTValues = null
   if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
     if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
@@ -2110,6 +2173,7 @@ export async function initialize(context) {
     return
   }
   await initializeCustomerCaseMerchant(context)
+  await initializeInstallationPositionContact(context)
   await initializeInstallationPositionCode(context)
   await initializeInstallationPositionLocation(context)
   // 详情、编辑、新增统一按当前单价和数量展示派生价格，修复历史记录中的不一致值。
@@ -3195,6 +3259,9 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isInstallationPositionAdd(context) && Object.prototype.hasOwnProperty.call(INSTALLATION_CONTACT_FIELDS, payload?.field?.Name)) {
+    context.state.installationContactsEdited.add(payload.field.Name)
+  }
   if (isDeviceFaultForm(context) && payload &&
     String(payload.field?.Name || '').toLowerCase() === 'assignuserid' && isEmptyFormValue(payload.value)) {
     const phoneName = fieldName(context, 'AssignUserPhone', '售后人员电话')
@@ -3666,6 +3733,7 @@ export function dispose(context) {
   }
   if (isOrderProductForm(context)) context.state.orderProductPricing?.dispose()
   if (isOrderForm(context)) {
+    openOrderForms.delete(context.state)
     // 正式订单也会异步回读金额，离开页面后必须使迟到响应失效。
     context.state.orderDraftDisposed = true
     context.state.orderSummaryRequestId = (context.state.orderSummaryRequestId || 0) + 1

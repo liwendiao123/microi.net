@@ -367,7 +367,7 @@
 
 		<!-- 弹窗挂在页面根部，避免折叠内容的入场 transform 改变 fixed 定位范围。 -->
 		<XjyDeviceIoTSchedule v-if="deviceScheduleOpened && deviceControlsActive" :parent-id="detail.Id || id"
-			:visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="closeDeviceScheduleDialog" @refresh="iotSnapshotRevision += 1" />
+			:menu-id="menuId" :visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="closeDeviceScheduleDialog" @refresh="iotSnapshotRevision += 1" />
 
 		<view v-if="showRejectDialog" class="dialog-mask">
 			<view class="dialog-backdrop" @tap="showRejectDialog = false"></view>

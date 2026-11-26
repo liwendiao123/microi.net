@@ -1044,7 +1044,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 							timeoutMs: 8000,
 							isCurrent: () => loadId === this.formLoadId
 						}),
-						initializeTenantForm(this.tenantFormContext())
+						initializeTenantForm(this.tenantFormContext({
+							readCurrentForm: () => !this.pageDisposed && loadId === this.formLoadId ? this.form : null
+						}))
 					])
 					if (loadId !== this.formLoadId) return
 				} catch (error) {

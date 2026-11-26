@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import * as visibility from '../src/platform/native-field-visibility.mjs'
 import { nativeTreeConfig } from '../src/platform/native-tree-options.mjs'
+import { composeDetailPhoneRows } from '../src/platform/detail-contact-phone.mjs'
 import { createDeviceControlSession, deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/tenants/xjy/device-iot-control.mjs'
 import * as schedule from '../src/tenants/xjy/device-iot-schedule.mjs'
 
@@ -16,7 +17,7 @@ const pageSource = read('../src/pages/business/detail.vue')
 const closeScheduleSource = pageSource.slice(pageSource.indexOf('\t\t\tcloseDeviceScheduleDialog()'), pageSource.indexOf('\t\t\tclearRelatedViewportMeasureTimers() {'))
 const computeSource = pageSource.slice(pageSource.indexOf('\t\t\tvisibleSections()'), pageSource.indexOf('\t\t\tdeviceActionSectionKey()'))
 const page = vm.runInNewContext(`({${computeSource}})`, {
-  scopeNativeFormDefinition: native.scopeNativeFormDefinition, deviceControlFields, isDeviceControlField,
+  scopeNativeFormDefinition: native.scopeNativeFormDefinition, deviceControlFields, isDeviceControlField, composeDetailPhoneRows,
   DETAIL_EXCLUDED_FIELDS: new Set(), detailFieldFormat: () => 'text'
 })
 const field = (Name, Component, Sort, extra = {}) => ({ Id: Name, Name, Label: Name, Component, Sort, AppVisible: 1, Config: '{}', Tab: 'iot', ...extra })
@@ -124,7 +125,8 @@ test('更多控制是原loT按钮内的入口，不新增独立折叠分组，�
 
 test('周计划关闭保留草稿和原编号；下发中防误关，查询中可关闭', () => {
   const source = read('../src/tenants/xjy/components/device-iot-schedule.vue')
-  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import[\s\S]*?from ['"][^'"]+['"]/gm, '').replace('export default', 'return')
   const component = new Function(script)()
   const context = { state: { busy: true, commandId: 'original-id' }, operation: 'send', days: [{ Mode: 1, On: '08:00' }], $emit: event => events.push(event) }
   const events = []
@@ -194,7 +196,7 @@ test('只默认展示开关机；滤芯与定时同组并且少量动作也默�
   assert.equal(component.computed.groups.call(context)[0].more, true)
 })
 
-test('设备离线时开关机、滤芯复位和定时入口均禁用，恢复在线后可打开定时弹窗', async () => {
+test('设备离线时禁用即时动作，有权限仍可打开定时设置', async () => {
   const component = controlComponent(() => null)
   const actions = deviceControlActions([
     field('IoTControlPowerOn', 'Button', 1), field('IoTControlPowerOff', 'Button', 2),
@@ -207,21 +209,22 @@ test('设备离线时开关机、滤芯复位和定时入口均禁用，恢复�
   context.scheduleAllowed = component.computed.scheduleAllowed.call(context)
   context.disabled = component.methods.disabled.bind(context)
 
-  for (const action of actions) assert.equal(context.disabled(action), true, action.key)
   const scheduleAction = actions.find(action => action.editor)
+  for (const action of actions.filter(item => !item.editor)) assert.equal(context.disabled(action), true, action.key)
+  assert.equal(context.disabled(scheduleAction), false)
   await component.methods.execute.call(context, scheduleAction)
-  assert.deepEqual(events, [])
+  assert.deepEqual(events, ['open-schedule'])
 
   context.state.descriptor.PendingCommand = { CommandId: 'original-command' }
-  assert.equal(context.disabled(scheduleAction), true)
-  assert.equal(component.computed.schedulePreview.call(context), false)
+  assert.equal(context.disabled(scheduleAction), false)
+  assert.equal(component.computed.schedulePreview.call(context), true)
 
   context.state.descriptor.Online = true
   assert.equal(context.disabled(actions[0]), true)
   assert.equal(context.disabled(scheduleAction), false)
   assert.equal(component.computed.schedulePreview.call(context), true)
   await component.methods.execute.call(context, scheduleAction)
-  assert.deepEqual(events, ['open-schedule'])
+  assert.deepEqual(events, ['open-schedule', 'open-schedule'])
 
   context.state.descriptor = { Online: true, Ready: true, FilterReset: { Ready: true } }
   for (const action of actions) assert.equal(context.disabled(action), false, action.key)
@@ -271,9 +274,10 @@ test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
 function scheduleComponent() {
   const modals = []
   const events = []
-  const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import[\s\S]*?from ['"][^'"]+['"]/gm, '').replace('export default', 'return')
   const component = new Function(...Object.keys(schedule), 'uni', script)(...Object.values(schedule), { showModal: options => modals.push(options) })
-  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true, $emit: event => events.push(event) }
+  const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true, $nextTick: run => run(), $emit: event => events.push(event) }
   for (const [name, method] of Object.entries(component.methods)) context[name] = method.bind(context)
   return { context, component, modals, events }
 }
@@ -319,4 +323,24 @@ test('结果主动弹出且留在固定区，取消与离页后的迟到结果�
     context.session = { state: { active: true }, send: async () => { if (result) context.visible = false; return result } }
     await context.send(); assert.equal(modals.length, 0)
   }
+})
+
+test('小程序滚动到指定日期编辑区，仅改这天锁定日期，可校验并移除例外', () => {
+  const { context, modals } = scheduleComponent()
+  context.state.calendar = { Today: '2026-11-26' }
+  context.editException('2026-11-25')
+  assert.equal(context.exceptionEditor, null)
+  context.editException('2026-11-27')
+  assert.equal(context.scrollTarget, 'device-schedule-date-editor')
+  context.changeException('Date', { detail: { value: '2026-11-28' } })
+  context.changeException('Mode', { detail: { value: '1' } })
+  context.changeException('Off', { detail: { value: '07:00' } })
+  context.applyException()
+  assert.match(modals.at(-1).content, /早于关机/)
+  context.changeException('Off', { detail: { value: '16:00' } })
+  context.applyException()
+  assert.equal(context.exceptionEditor, null)
+  assert.deepEqual(context.exceptions, [{ Date: '2026-11-27', Mode: 1, On: '08:00', Off: '16:00' }])
+  context.removeException('2026-11-27')
+  assert.deepEqual(context.exceptions, [])
 })

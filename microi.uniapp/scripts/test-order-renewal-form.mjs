@@ -104,6 +104,88 @@ function harness({ run, products = [], positions = [], getFormData, getTableData
   return { hooks, context, calls, reads, toasts, opened, writes }
 }
 
+const installationContactFields = [{ Name: 'LianxiR', editable: true }, { Name: 'Dianhua', editable: true }]
+
+function installationPositionContext(h, orderId = DRAFT_ID) {
+  const position = h.context({ tableName: 'diy_shebeiwz', form: { DingdanSPID: 'product-1' } })
+  position.definition.fields = installationContactFields
+  position.definition.layoutFields = installationContactFields
+  position.readCurrentForm = () => position.form
+  position.tableChildAuth = {
+    ParentRowId: 'product-1', ParentTableId: PRODUCT_TABLE_ID, ParentSysMenuId: 'product-menu',
+    Parent: {
+      ParentRowId: orderId, ParentTableId: 'order-table', ParentSysMenuId: 'order-menu',
+      Parent: { ParentRowId: 'customer-1', ParentTableId: 'customer-table' }
+    }
+  }
+  return position
+}
+
+test('未保存订单的当前安装联系人逐项传入新增位置，明确清空不取后台旧值', async () => {
+  const requests = []
+  const h = harness({
+    getFormData: async (table, parameters) => {
+      requests.push([table, parameters])
+      return { Code: 2 }
+    }
+  })
+  const order = h.context({ form: { KehuID: 'customer-1', AnzhuangLXR: '旧值', AnzhuangLXRDH: '旧号码' } })
+  order.definition.table.Id = 'order-table'
+  order.readCurrentForm = () => order.form
+  await h.hooks.initialize(order)
+  order.form = { ...order.form, AnzhuangLXR: '', AnzhuangLXRDH: '0571-012345' }
+  const position = installationPositionContext(h)
+  await h.hooks.initialize(position)
+  assert.equal(position.form.LianxiR, undefined)
+  assert.equal(position.form.Dianhua, '0571-012345')
+  assert.ok(!requests.some(([table, query]) => table === 'diy_dingdan' && query._SelectFields?.includes('AnzhuangLXR')))
+})
+
+test('没有当前表单时按真实关联权限读取已保存合同，并保留位置既有值', async () => {
+  const requests = []
+  const h = harness({ getFormData: async (table, parameters) => {
+    requests.push([table, plain(parameters)])
+    return table === 'diy_dingdansp'
+      ? { Code: 1, Data: { Id: 'product-1', DingdanID: SOURCE_ID } }
+      : { Code: 1, Data: { Id: SOURCE_ID, AnzhuangLXR: '合同安装人', AnzhuangLXRDH: '00123' } }
+  } })
+  const position = installationPositionContext(h, SOURCE_ID)
+  position.form.LianxiR = '现场联系人'
+  await h.hooks.initialize(position)
+  assert.equal(position.form.LianxiR, '现场联系人')
+  assert.equal(position.form.Dianhua, '00123')
+  const orderRead = requests.find(([table, query]) => table === 'diy_dingdan' && query._SelectFields?.includes('AnzhuangLXR'))
+  assert.deepEqual(orderRead?.[1], {
+    Id: SOURCE_ID, _SelectFields: ['Id', 'AnzhuangLXR', 'AnzhuangLXRDH'], _SysMenuId: 'order-menu',
+    _TableChildAuth: position.tableChildAuth.Parent.Parent
+  })
+})
+
+test('安装位置手动清空与编辑旧记录不会被默认值覆盖', async () => {
+  let releaseOrderRead
+  const orderRead = new Promise(resolve => { releaseOrderRead = resolve })
+  const h = harness({ getFormData: async (table, query) => {
+    if (table === 'diy_dingdansp') return { Code: 1, Data: { Id: 'product-1', DingdanID: SOURCE_ID } }
+    if (query._SelectFields?.includes('AnzhuangLXR')) return orderRead
+    return { Code: 2 }
+  } })
+  const position = installationPositionContext(h, SOURCE_ID)
+  const pending = h.hooks.initialize(position)
+  position.form.Dianhua = ''
+  await h.hooks.handleFieldChange(position, { field: installationContactFields[1], value: '' })
+  releaseOrderRead({ Code: 1, Data: { Id: SOURCE_ID, AnzhuangLXR: '合同安装人', AnzhuangLXRDH: '00123' } })
+  await pending
+  assert.equal(position.form.LianxiR, '合同安装人')
+  assert.equal(position.form.Dianhua, '')
+
+  position.mode = 'Edit'
+  position.rowId = 'saved-position'
+  position.form.LianxiR = ''
+  await h.hooks.initialize(position)
+  assert.equal(position.form.LianxiR, '')
+  assert.equal(position.form.Dianhua, '')
+})
+
 test('商品保存返回父页的真实 onShow 回读1000/1500，保留未保存联系人与备注', async () => {
   const requests = []
   const h = harness({ products: [{ Id: 'line', HezuoFS: '租赁', Xianjia: 1580, Zongjia: 1500 }],
