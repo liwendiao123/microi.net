@@ -10,8 +10,9 @@ function fixture(handler = () => null, options = {}) {
   const calls = []
   const session = createDeviceScheduleSession({ parentId: 'parent', call: async (key, params) => {
     assert.equal(key, 'xjy-device-iot-schedule'); assert.equal(params.ParentId, 'parent')
-    assert.equal(params._SysMenuId, undefined, '沿用定时接口已存在的固定参数白名单')
+    assert.equal(params._SysMenuId, options.menuId)
     calls.push(params)
+    if (params.Action === 'CalendarInspect' && !options.calendar) return { Code: 0, Msg: '设备或操作参数无效。' }
     return await handler(params) || { Code: 1, Data: params.Action === 'Inspect' ? info() : plan(({ SaveDraft: 'Draft', Prepare: 'Prepared', Dispatch: 'Written', Status: 'Reported' })[params.Action]) }
   }, canOperate: () => true, newId: () => id, wait: async () => {}, attempts: 2, ...options })
   return { session, calls }
@@ -25,7 +26,7 @@ test('首次打开带出设备已上报计划；不同账号的只读计划不�
   assert.deepEqual(session.state.days, days())
   assert.equal(session.state.commandId, '')
   assert.equal(session.state.current.Source, 'device_report')
-  assert.deepEqual(calls.map(p => p.Action), ['Inspect'])
+  assert.deepEqual(calls.map(p => p.Action), ['Inspect', 'CalendarInspect'])
 })
 
 test('重开未编辑的计划接纳设备新配置；本地修改和未确认原编号仍保留', async () => {
@@ -56,7 +57,7 @@ test('重开刷新查询原编号并保留草稿；真实终态解除锁，查�
   const result = await session.refresh()
   assert.equal(result.tone, 'success'); assert.equal(scheduleLocked(session.state), false)
   assert.equal(session.state.days[0].On, '09:20'); assert.equal(session.state.commandId, id)
-  assert.ok(calls.every(p => ['Inspect', 'Status'].includes(p.Action)))
+  assert.ok(calls.every(p => ['Inspect', 'CalendarInspect', 'Status'].includes(p.Action)))
   const failed = fixture(p => { if(p.Action === 'Status') throw Error('查询超时'); return {Code:1,Data:{...info(),Latest:plan('Queued')}} })
   await failed.session.load(); await failed.session.refresh()
   assert.equal(scheduleLocked(failed.session.state), true); assert.equal(failed.session.state.loading, false)
@@ -76,7 +77,7 @@ test('周计划回执超时后结束等待，保留原编号和未下发的编�
   assert.equal(scheduleLocked(session.state), false)
   assert.equal(session.state.commandId, id)
   assert.equal(session.state.days[0].On, '09:20')
-  assert.deepEqual(calls.map(request => request.Action), ['Inspect', 'Inspect', 'Status'])
+  assert.deepEqual(calls.map(request => request.Action), ['Inspect', 'CalendarInspect', 'Inspect', 'CalendarInspect', 'Status'])
 })
 
 test('七天计划校验、全天归零与跨午夜提示兼容后台', () => {
@@ -92,9 +93,9 @@ test('七天计划校验、全天归零与跨午夜提示兼容后台', () => {
 test('确认前无写入，连续点击只按同一编号保存、准备、下发一次', async () => {
   const { session, calls } = fixture()
   await session.load()
-  assert.deepEqual(calls.map(call => call.Action), ['Inspect'])
+  assert.deepEqual(calls.map(call => call.Action), ['Inspect', 'CalendarInspect'])
   await Promise.all([session.send(days(), confirm), session.send(days(), confirm)])
-  assert.deepEqual(calls.map(call => call.Action), ['Inspect', 'Inspect', 'SaveDraft', 'Prepare', 'Dispatch', 'Status'])
+  assert.deepEqual(calls.map(call => call.Action), ['Inspect', 'CalendarInspect', 'Inspect', 'SaveDraft', 'Prepare', 'Dispatch', 'Status'])
   assert.ok(calls.filter(call => call.CommandId).every(call => call.CommandId === id))
   assert.equal(session.state.current.State, 'Reported'); assert.equal(scheduleLocked(session.state), false)
 })
@@ -189,4 +190,97 @@ test('请求失败不得沿用旧成功；保存响应丢失提示待确认；�
   assert.equal(result.tone, 'pending'); assert.match(result.message, /网络超时.*原编号/)
   const rejected = fixture(params => params.Action === 'Prepare' ? { Code: 1, Data: plan('RejectedBeforeSend', { Message: '设备当前不可用' }) } : null)
   assert.equal((await rejected.session.send(days(), confirm)).message, '设备当前不可用')
+})
+
+const calendar = (patch = {}) => ({
+  Ready: true, Managed: true, Revision: 'current', Today: '2027-02-09', WeekStart: '2027-02-08', WeekEnd: '2027-02-14',
+  Days: days(), Week: emptySchedule().map((day, index) => ({ ...day, Date: `2027-02-${String(8 + index).padStart(2, '0')}`, Source: 'Holiday', Holiday: '春节' })),
+  HolidayOff: true, Exceptions: [], CalendarCovered: true, SyncState: 'Pending', WorkerTaskId: 'task', ...patch
+})
+
+test('读取共用策略和本周历史，离线可保存，提交后等待设备回读', async () => {
+  const original = calendar()
+  let stored
+  const { session, calls } = fixture(request => {
+    if (request.Action === 'Inspect') return { Code: 1, Data: { ...info(), Connection: { Online: false }, CurrentPlan: plan('Reported', { Days: emptySchedule() }) } }
+    if (request.Action === 'CalendarInspect') return { Code: 1, Data: stored || original }
+    if (request.Action === 'CalendarSave') {
+      stored = calendar({ Revision: 'saved', Days: request.Days, HolidayOff: request.HolidayOff, Exceptions: request.Exceptions })
+      return { Code: 1, Data: stored }
+    }
+    if (request.Action === 'CalendarStart') return { Code: 1, Data: stored }
+  }, { calendar: true, menuId: 'source-menu' })
+  await session.load()
+  assert.equal(session.state.days[0].On, '08:00')
+  assert.equal(session.state.calendar.Week[0].Date, '2027-02-08')
+  assert.equal(session.state.calendar.Week[0].Mode, 0)
+  const settings = { HolidayOff: true, Exceptions: [{ Date: '2027-02-10', Mode: 1, On: '10:00', Off: '16:00' }] }
+  assert.equal(await session.saveCalendar(days(), settings, () => false), undefined)
+  assert.deepEqual(calls.map(request => request.Action), ['Inspect', 'CalendarInspect'])
+  const result = await session.saveCalendar(days(), settings, confirm)
+  assert.equal(result.title, '计划已保存')
+  assert.equal(result.tone, 'pending')
+  assert.deepEqual(calls.at(-2), { Action: 'CalendarSave', ParentId: 'parent', _SysMenuId: 'source-menu', Days: days(), ...settings, ExpectedRevision: 'current' })
+  assert.deepEqual(calls.at(-1), { Action: 'CalendarStart', ParentId: 'parent', _SysMenuId: 'source-menu' })
+  stored.SyncState = 'Verified'
+  assert.equal((await session.refresh({ silent: true })).tone, 'success')
+  assert.equal(calls.filter(request => request.Action === 'CalendarStart').length, 1)
+})
+
+test('指定日期拒绝过去、无效、重复与跨午夜，刷新不改变未保存编辑的修订号', async () => {
+  let current = calendar()
+  const { session, calls } = fixture(request => request.Action === 'CalendarInspect' ? { Code: 1, Data: current } : null, { calendar: true })
+  await session.load()
+  const oneDay = { Date: '2027-02-10', Mode: 1, On: '08:00', Off: '18:00' }
+  for (const Exceptions of [[{ ...oneDay, Date: '2027-02-08' }], [{ ...oneDay, Date: '2027-02-30' }],
+    [{ ...oneDay, Off: '02:00' }], [oneDay, oneDay], [{ ...oneDay, Date: '2028-02-11' }]]) {
+    assert.equal((await session.saveCalendar(days(), { HolidayOff: true, Exceptions }, confirm)).tone, 'error')
+  }
+  assert.equal(calls.filter(request => request.Action === 'CalendarSave').length, 0)
+  current = calendar({ Revision: 'pc-modified' })
+  await session.refresh({ preserveEdits: true, silent: true })
+  assert.equal(session.state.calendar.Revision, 'pc-modified')
+  assert.equal(session.state.calendarDraft.ExpectedRevision, 'current')
+  await session.refresh({ preserveEdits: false })
+  assert.equal(session.state.calendarDraft.ExpectedRevision, 'pc-modified')
+})
+
+test('保存未确认或撤权不启动后台同步；计划已存但启动失败可显式重试', async () => {
+  let allowed = true
+  const denied = fixture(request => {
+    if (request.Action === 'CalendarInspect') return { Code: 1, Data: calendar() }
+    if (request.Action === 'CalendarSave') {
+      allowed = false
+      return { Code: 1, Data: calendar({ Revision: 'saved' }) }
+    }
+  }, { calendar: true, canOperate: () => allowed })
+  await denied.session.load()
+  await denied.session.saveCalendar(days(), { HolidayOff: true, Exceptions: [] }, confirm)
+  assert.ok(denied.calls.every(request => request.Action !== 'CalendarStart'))
+
+  let current = calendar(), submitted = false
+  const retried = fixture(request => {
+    if (request.Action === 'CalendarInspect') return { Code: 1, Data: current }
+    if (request.Action === 'CalendarSave') {
+      current = calendar({ Revision: 'saved' })
+      return { Code: 1, Data: current }
+    }
+    if (request.Action === 'CalendarStart') {
+      if (!submitted) { submitted = true; throw new Error('网络超时') }
+      return { Code: 1, Data: current }
+    }
+  }, { calendar: true })
+  await retried.session.load()
+  assert.equal((await retried.session.saveCalendar(days(), { HolidayOff: true, Exceptions: [] }, confirm)).title, '计划已保存，同步未确认')
+  assert.equal(retried.session.state.retryCalendarStart, true)
+  assert.equal((await retried.session.retryCalendar(confirm)).title, '计划已保存')
+  assert.equal(retried.calls.filter(request => request.Action === 'CalendarSave').length, 1)
+})
+
+test('日期读取失败保留原因，禁止退回旧下发入口', async () => {
+  const { session, calls } = fixture(request => request.Action === 'CalendarInspect' ? { Code: 0, Msg: '日期规则暂不可读' } : null, { calendar: true })
+  await session.load()
+  assert.equal(session.state.calendarError, '日期规则暂不可读')
+  assert.equal(await session.send(days(), confirm), undefined)
+  assert.ok(calls.every(request => ['Inspect', 'CalendarInspect'].includes(request.Action)))
 })

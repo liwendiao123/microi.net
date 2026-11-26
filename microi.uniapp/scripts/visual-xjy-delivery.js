@@ -321,6 +321,7 @@ const deviceIotTable = {
 let visualIoTControlMode = '';
 let visualIoTControlDeadline = 0;
 let visualScheduleDraft = null;
+let visualScheduleCalendar = null;
 let visualScheduleReportUpdated = false;
 let visualTaskTypeCounts = false;
 const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
@@ -1010,6 +1011,13 @@ const targets = [
     secondClickSelector: '.device-control-action--week-schedule', afterSecondSelector: '.mci-device-schedule__day',
     required: ['.mci-device-schedule', '.mci-device-schedule__day', '.mci-device-schedule__send'],
     expectedText: ['每周定时开关机', '周一', '周日', '确认下发计划'], iotControlMode: 'schedule'
+  },
+  {
+    name: 'device-iot-schedule-calendar', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
+    clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.device-control-action', expandMaintenance: true,
+    secondClickSelector: '.device-control-action--week-schedule', afterSecondSelector: '.mci-device-schedule__calendar',
+    required: ['.mci-device-schedule__day-summary', '.mci-device-schedule__calendar'],
+    expectedText: ['本周', '节假日默认全天关机', '添加指定日期', '保存并同步计划'], iotControlMode: 'schedule-calendar'
   },
   {
     name: 'device-iot-snapshot', route: '/#/pages/business/detail?key=devices&id=device-001', selector: '.detail-page',
@@ -1758,6 +1766,27 @@ function buildMockResponse(request) {
       FilterReset: { Ready: true, Filters: [{ Level: 1, Used: 0, Threshold: 360, Basis: 'visual-only' }] } } };
   }
   if (apiEngineKey === 'xjy-device-iot-schedule') {
+    if (visualIoTControlMode === 'schedule-calendar') {
+      if (!visualScheduleCalendar) {
+        const days = Array.from({ length: 7 }, (_, index) => ({ Day: index + 1, Mode: 2, On: '00:00', Off: '00:00' }));
+        const week = days.map((day, index) => ({ ...day, Date: `2027-02-${String(8 + index).padStart(2, '0')}`,
+          Mode: index === 6 ? 2 : 0, Source: index === 6 ? 'Weekly' : 'Holiday', Holiday: index === 6 ? '' : '春节' }));
+        visualScheduleCalendar = { Ready: true, Managed: true, Revision: 'calendar-visual', Today: '2027-02-09',
+          WeekStart: '2027-02-08', WeekEnd: '2027-02-14', Days: days, Week: week,
+          HolidayOff: true, Exceptions: [], CalendarCovered: true, SyncState: 'Pending', WorkerTaskId: 'visual-calendar-task', Target: week };
+      }
+      if (body.Action === 'Inspect') return { Code: 1, Data: { Capability: { CanSend: true }, Connection: { Online: true } } };
+      if (body.Action === 'CalendarSave' && body.ExpectedRevision === visualScheduleCalendar.Revision) {
+        const week = visualScheduleCalendar.Week.map(day => {
+          const entry = body.Exceptions.find(exception => exception.Date === day.Date);
+          return entry ? { ...day, ...entry, Source: 'Exception' } : day;
+        });
+        visualScheduleCalendar = { ...visualScheduleCalendar, Days: body.Days, HolidayOff: body.HolidayOff,
+          Exceptions: body.Exceptions, Week: week, Target: week, Revision: 'calendar-visual-saved' };
+      } else if (!['CalendarInspect', 'CalendarStart'].includes(body.Action)) return { Code: 0, Msg: '视觉夹具禁止其他设备下发' };
+      return { Code: 1, Data: visualScheduleCalendar };
+    }
+    if (body.Action === 'CalendarInspect') return { Code: 0, Msg: '设备或操作参数无效。' };
     if (['schedule-locked', 'schedule-recovered'].includes(visualIoTControlMode)) {
       const plan = { CommandId: 'visual-pending-plan', State: visualIoTControlMode === 'schedule-recovered' ? 'Reported' : 'Queued', PlanVerified: visualIoTControlMode === 'schedule-recovered', Days: Array.from({ length: 7 }, (_, index) => ({ Day: index + 1, Mode: 2, On: '00:00', Off: '00:00' })) };
       if (!['Inspect', 'Status'].includes(body.Action)) return { Code: 0, Msg: '待确认夹具不允许下发' };
@@ -2224,11 +2253,15 @@ async function inspectDeviceIoTControls(cdp, target) {
     })()`, returnByValue: true
   });
   const state = result.result.value;
-  const expectedCount = target.expandMaintenance ? 9 : 2;
-  const disabled = ['unlinked', 'offline'].includes(target.iotControlMode);
+  const scheduleLocked = target.iotControlMode === 'schedule-locked';
+  const expectedCount = scheduleLocked ? 3 : target.expandMaintenance ? 9 : 2;
+  const unavailable = ['unlinked', 'offline'].includes(target.iotControlMode);
   if (state.buttons.length !== expectedCount || state.left < 0 || state.right > state.width + 1 ||
-      state.buttons.some(button => button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
-        button.disabled !== disabled || (disabled && button.opacity !== 0.5))) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
+      state.buttons.some(button => {
+        const disabled = button.text !== '定时开关机' && (scheduleLocked || unavailable);
+        return button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
+          button.disabled !== disabled || (disabled && button.opacity !== 0.5);
+      })) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);
   const folding = (await cdp.send('Runtime.evaluate', { expression: `(() => {
     const more=document.querySelector('.device-controls__more'), arrow=more?.querySelector('.device-controls__chevron');
     const buttonRect=more?.getBoundingClientRect(), arrowRect=arrow?.getBoundingClientRect();
@@ -2238,7 +2271,7 @@ async function inspectDeviceIoTControls(cdp, target) {
     const band=more?.closest('.info-band'), powers=[...document.querySelectorAll('.device-control-action--power-on,.device-control-action--power-off')];
     const powerBottom=Math.max(...powers.map(node=>node.getBoundingClientRect().bottom));
     const expanded=more?.getAttribute('aria-expanded')==='true';
-    const actionsBottom=Math.max(...[...document.querySelectorAll('.device-control-action')].map(node=>node.getBoundingClientRect().bottom));
+    const actionsBottom=more?.previousElementSibling?.getBoundingClientRect().bottom;
     return { verticalOffset:buttonRect&&arrowRect?Math.abs((buttonRect.top+buttonRect.bottom-arrowRect.top-arrowRect.bottom)/2):99,
       contained:!!band && band.querySelector('.section-heading')?.innerText.includes('loT按钮') && powers.every(node=>node.closest('.info-band')===band),
       followsPower:!!buttonRect && (expanded ? buttonRect.top>=actionsBottom && buttonRect.top-actionsBottom<20 : buttonRect.top>=powerBottom && buttonRect.top-powerBottom<20),
@@ -2283,12 +2316,40 @@ async function inspectDeviceScheduleEditor(cdp, target, viewport) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
+  const reopen = async () => {
+    const selector = '.device-control-action--week-schedule';
+    await waitForSelector(cdp, `${selector}:not([disabled])`);
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    await waitForSelector(cdp, '.mci-device-schedule-mask');
+  };
   const geometry = await evaluate(`(() => { const root=document.querySelector('.mci-device-schedule'), mask=document.querySelector('.mci-device-schedule-mask'), rect=root.getBoundingClientRect(), footer=root.querySelector('.mci-device-schedule__actions').getBoundingClientRect(), style=getComputedStyle(mask); return {top:rect.top,bottom:rect.bottom,dialogHeight:rect.height,height:innerHeight,header:parseFloat(style.getPropertyValue('--mci-header-height'))||0,position:style.position,footerBottom:footer.bottom,days:root.querySelectorAll('.mci-device-schedule__day').length}; })()`);
   if (geometry.days !== 7 || geometry.top < geometry.header + 23 || geometry.dialogHeight > geometry.height * .71 || geometry.bottom > geometry.height - 23 || geometry.footerBottom > geometry.bottom || geometry.position !== 'fixed') fail(`Schedule dialog geometry: ${JSON.stringify(geometry)}`);
   const buttons = await evaluate(`Array.from(document.querySelectorAll('.mci-device-schedule__actions button, .mci-device-schedule__actions uni-button')).map(button => { const rect=button.getBoundingClientRect(), style=getComputedStyle(button), label=button.querySelector('uni-text,text'), icon=button.querySelector('.mci-device-schedule__action-icon'), textRect=label.getBoundingClientRect(), iconRect=icon.getBoundingClientRect(); return {text:label.textContent,height:rect.height,verticalOffset:Math.abs((textRect.top+textRect.bottom-rect.top-rect.bottom)/2),horizontalOffset:Math.abs((iconRect.left+textRect.right-rect.left-rect.right)/2),clipped:button.scrollWidth>button.clientWidth+1,color:style.color,background:style.backgroundColor}; })`);
   if (buttons.length !== 2 || buttons.some(button => button.height < 39 || button.height > 41 || button.verticalOffset > 1 || button.horizontalOffset > 2 || button.clipped || button.color === button.background)) fail(`Schedule buttons not centered/readable: ${JSON.stringify(buttons)}`);
   await waitForExpression(cdp, `(() => { ${proxy} return !page.state.loading && !page.state.busy; })()`);
   const before = mockRequestLog.length;
+  if (target.iotControlMode === 'schedule-calendar') {
+    const initial = await evaluate(`document.querySelector('.mci-device-schedule__day-summary').innerText`);
+    if (!initial.includes('02-08') || !initial.includes('全天关机')) fail(`本周历史计划显示错误：${initial}`);
+    const add = '.mci-device-schedule__add-exception';
+    await evaluate(`document.querySelector(${JSON.stringify(add)}).scrollIntoView({block:'center'})`);
+    await tap(add);
+    await waitForSelector(cdp, '.mci-device-schedule__exception-editor');
+    await evaluate(`(() => { ${proxy} page.changeException('Date',{detail:{value:'2027-02-10'}}); page.changeException('Mode',{detail:{value:'1'}}); page.changeException('On',{detail:{value:'10:00'}}); page.changeException('Off',{detail:{value:'16:00'}}); })()`);
+    const apply = '.mci-device-schedule__apply-exception';
+    await evaluate(`document.querySelector(${JSON.stringify(apply)}).scrollIntoView({block:'center'})`);
+    await tap(apply);
+    await waitForSelector(cdp, '.mci-device-schedule__exception');
+    await capture('exception');
+    await tap('.mci-device-schedule__send');
+    await waitForSelector(cdp, '.uni-modal');
+    await evaluate(`Array.from(document.querySelectorAll('.uni-modal__btn')).find(button=>button.innerText==='确认保存').click()`);
+    await waitForExpression(cdp, `document.querySelector('.uni-modal')?.innerText.includes('计划已保存')`);
+    const writeActions = mockRequestLog.slice(before).map(item => item.body.Action).filter(action => ['CalendarSave','CalendarStart','SaveDraft','Prepare','Dispatch'].includes(action));
+    if (writeActions.join(',') !== 'CalendarSave,CalendarStart') fail(`日期规则请求顺序不正确：${writeActions}`);
+    await capture('result');
+    return;
+  }
   // 输入事件边界由组件单测覆盖；布局夹具选用非默认时间，实际触控填入与重置。
   await evaluate(`(() => { ${proxy} page.changeWorkdayTime('workdayOn',{detail:{value:'09:30'}});page.changeWorkdayTime('workdayOff',{detail:{value:'17:15'}}); })()`);
   await tap('.mci-device-schedule__preset');
@@ -2301,8 +2362,7 @@ async function inspectDeviceScheduleEditor(cdp, target, viewport) {
     if (!await evaluate(`(() => { ${proxy} return !page.editingDisabled && !page.canSend && page.days[0].On==='09:30'; })()`)) fail('Pending result incorrectly blocks draft editing or permits dispatch');
     await capture('pending-editable');
     await tap('.mci-device-schedule__close'); await waitForExpression(cdp, `!document.querySelector('.mci-device-schedule-mask')`);
-    await evaluate(`document.querySelector('.device-control-action--week-schedule').click()`);
-    await waitForSelector(cdp, '.mci-device-schedule__day');
+    await reopen();
     await waitForExpression(cdp, `(() => { ${proxy} return !page.state.loading && !page.state.busy; })()`);
     if (!await evaluate(`(() => { ${proxy} return page.days[0].On==='09:30'; })()`)) fail('Reopening lost pending draft');
     visualIoTControlMode = 'schedule-recovered';
@@ -2348,8 +2408,7 @@ async function inspectDeviceScheduleEditor(cdp, target, viewport) {
   await delay(200); await capture('footer');
   await tap('.mci-device-schedule__close');
   await waitForExpression(cdp, `!document.querySelector('.mci-device-schedule-mask')`);
-  await evaluate(`document.querySelector('.device-control-action--week-schedule').click()`);
-  await waitForSelector(cdp, '.mci-device-schedule-mask');
+  await reopen();
   const reopened = await evaluate(`(() => { ${proxy} return page.days[0].On; })()`);
   if (reopened !== '09:30') fail('Reopening schedule dialog discarded edits');
 }
@@ -3068,6 +3127,7 @@ async function main() {
         visualIoTControlMode = target.iotControlMode || '';
         visualIoTControlDeadline = 0;
         visualScheduleDraft = null;
+        visualScheduleCalendar = null;
         visualScheduleReportUpdated = false;
         visualTaskTypeCounts = target.taskTypeCounts === true;
         if (target.renewalFlow) resetRenewalFixture();
