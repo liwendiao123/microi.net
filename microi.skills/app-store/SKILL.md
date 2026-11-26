@@ -1,6 +1,6 @@
 ---
 name: app-store
-description: Microi 应用商城开发、打包、安装和升级规范。用于官方/社区应用、Manifest、源码与构建产物、依赖、后台安装任务、租户隔离、增量升级、回滚和验收。
+description: Microi 应用商城开发、应用移植、选定业务数据打包、安装和升级规范。用于官方/社区应用、Manifest、DataSelections / DataSets、源码与构建产物、后台安装任务、角色权限和租户隔离、增量升级、回滚及验收。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -13,7 +13,28 @@ description: Microi 应用商城开发、打包、安装和升级规范。用于
 
 `AppType` 是历史复用字段：旧包/接口曾把它用于官方/社区来源，也曾把它作为运行类型回退。新代码不能把 `AppType` 当事实源；只在读取旧数据时回退，写入新数据使用 `ApplicationType + PublisherType`。
 
-应用包是声明式资源的权威交付边界：当前包标记为 `Managed` 的表单元数据、菜单、字段、接口引擎等资源按包覆盖；当前包标记为 `CreateIfMissing` 或 `InsertIfMissing` 的租户扩展/配置只补缺。覆盖安装不等于整表清空，仍禁止把发布方租户业务数据、密钥或连接配置原样复制到目标租户。
+应用包是声明式资源的权威交付边界。当前包标记为 `Managed` 的表单元数据、菜单、字段、接口引擎等资源按包覆盖。`CreateIfMissing` 或 `InsertIfMissing` 的租户扩展和配置只补缺。业务记录按明确选集迁移，密钥与连接配置由目标租户管理。
+
+### 应用移植与随包业务数据
+
+- 标准应用包支持菜单/模块、表单/字段、接口引擎、工作流和选定业务数据。后台「选择数据」支持勾选指定记录或按条件选择。制包时读取源租户并将实际记录固化到 `DataSets[].Rows`，目标安装时导入该快照。
+- 通过 `microi_run_engine` 调用 `export-microi-store-package`，或在 `ai_app_publish_store` 走正式制包时传 `DataSelections`。用真实 `TableId` 自动纳入所选表结构，按需显式选择主子表及依赖。按条件选择必须提供非空 `Where`，单个数据选集最多 5000 条。调用沿用现有执行确认、身份和发布门禁。
+- `UpsertById` 为默认策略，会更新目标中同 `Id` 的记录。字典、模板或初始配置需要保留目标已有值时，用 `InsertIfMissing` 并声明最多五个 `ConflictFields`。
+- 标准随包数据排除 `sys_user`、`sys_role`、`sys_rolelimit`、`sys_config`、`sys_osclients` 等保护表的记录。安装新增或恢复菜单时为目标系统管理员补权限。业务角色、菜单授权及人员绑定在目标租户配置，角色和菜单授权可用 `microi_generate_system` 的 `roles`、`permissions` 声明。
+- 应用编译文件与可选源码通过 `ApplicationBundle` 交付。业务记录的上传字段随行保存的是附件路径或 URL，附件本体须有单独的文件迁移或可访问地址。
+
+最小 `DataSelections` 示例：
+
+```json
+[
+  {"TableId":"<源表Id>","SelectionMode":"Ids","RowIds":["<已选记录Id>"]},
+  {"TableId":"<字典表Id>","SelectionMode":"Where","Where":[["Enabled","=",1]],"ConflictPolicy":"InsertIfMissing","ConflictFields":["Code"]}
+]
+```
+
+用实际包的 `PackageInfo.DataSetCount`、`DataRowCount` 和每个数据集的 `Rows` 核对选集。
+仅看到表、字段或 `SelectData` 配置时，继续核对包正文。安装后按业务键回读目标记录，验证重装策略、
+关联关系、角色和附件访问。面向客户汇报时用数量与脱敏结果，真实业务数据只进入获准范围的包。
 
 增量生成器合并 `DDLStatements` 时，建表行与同表的每个索引必须使用不同语义身份；
 历史索引可能没有 `IndexName`，须核对实际 `CREATE [UNIQUE] INDEX` 名称，
@@ -181,7 +202,7 @@ SQL Server 安装 MySQL 可空唯一键时，必须先同步本包物理列，�
 旧布局字段的退役使用可选 `DiyFieldRetirements` 数组，声明 `TableName / Name / ExpectedComponent`，按需用 `ExpectedConfig` 限定组件路径。安装器只允许退役当前包声明表中的 `DevComponent / Divider / Tabs / CollapseGroup`；核心字段、仍在包内声明的字段或控件配置不匹配必须拒绝。先安装支持此协议的商城，再安装声明退役的业务包。退役只软删字段元数据并回读、刷新缓存，不删除物理列或业务数据；已经退役或尚未安装的字段重复执行不产生副作用。
 
 - Manifest：应用 Key、版本、兼容平台版本、依赖和资源清单。
-- 数据模型：表、字段、菜单、角色权限、接口引擎、事件、数据源、页面、打印、工作流、任务。
+- 数据模型：表、字段、菜单、接口引擎、事件、数据源、页面、打印、工作流、任务。角色授权按上文的目标租户流程落地。
 - 源码与构建：私有源码包与可部署构建包分离，记录 SHA-256。源码 ZIP 必须按当前应用
   `PrivateSourcePath` 的已提交活动根选择当前私有行（`VersionId` 为空、`StorageScope=Private`、
   非目录且未删除），禁止把历史版本、未提交源、上传会话或 `upload/v*` 编译文件混入。
