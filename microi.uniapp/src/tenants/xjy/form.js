@@ -2967,6 +2967,12 @@ export async function runFieldAction(context, field, action) {
 }
 
 export async function handleFieldSelect(context, payload) {
+  if (String(payload?.field?.Name || '').toLowerCase() === 'devicemodel' && !payload.multiple &&
+    String(context.tableName || '').toLowerCase() === IOT_DEVICE_TABLE) {
+    const deviceName = payload.cleared ? '' : selectedRow(payload).ShangpinMC || ''
+    context.patchForm({ DeviceName: deviceName })
+    return { handled: true }
+  }
   if (isAfterSalesForm(context) && payload && !payload.multiple &&
     String(payload.field?.Name || '').toLowerCase() === 'houxufzr') {
     if (context.mode !== 'Add' || context.rowId) throw new Error('已保存任务请通过“转交客服”更换负责人')
