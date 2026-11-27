@@ -1,11 +1,12 @@
 const fs = require('fs')
 const path = require('path')
 const { loadProfile } = require('./lib/profile-manager.cjs')
-const { localizeRelatedList } = require('./lib/wechat-local-components.cjs')
+const { localizeComponent, localizeRelatedList } = require('./lib/wechat-local-components.cjs')
 
 const profileId = process.argv[2] || 'xjy'
 loadProfile(profileId)
-const output = path.resolve(__dirname, '../dist/build', profileId === 'xjy' ? 'mp-weixin' : `${profileId}-mp-weixin`)
+const output = process.env.UNI_OUTPUT_DIR ? path.resolve(process.env.UNI_OUTPUT_DIR)
+  : path.resolve(__dirname, '../dist/build', profileId === 'xjy' ? 'mp-weixin' : `${profileId}-mp-weixin`)
 const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../profiles', profileId, 'manifest.json'), 'utf8'))
 const projectFile = path.join(output, 'project.config.json')
 const privateFile = path.join(output, 'project.private.config.json')
@@ -29,7 +30,8 @@ project.projectname = manifest.name
 project.setting = {
   ...(project.setting || {}),
   ignoreDevUnusedFiles: false,
-  compileHotReLoad: false
+  compileHotReLoad: false,
+  ...(profileId === 'xjy' ? { es6: false, enhance: false } : {})
 }
 writeJson(projectFile, project)
 
@@ -54,9 +56,17 @@ for (const relative of appOnlyPaths) {
 
 if (profileId === 'xjy') {
   const app = readJson(path.join(output, 'app.json'))
+  const subpackages = app.subPackages || app.subpackages || []
   const files = new Map(runtimeFiles.filter(file => fs.existsSync(file)).map(file =>
     [path.relative(output, file).replace(/\\/g, '/'), fs.readFileSync(file, 'utf8')]))
-  const { writes, removes } = localizeRelatedList(files, app.subPackages || app.subpackages || [])
+  const { writes, removes } = localizeRelatedList(files, subpackages)
+  for (const name of ['actions', 'controls', 'schedule']) {
+    const component = `tenants/xjy/components/device-iot-${name}`
+    for (const [relative, source] of writes) files.set(relative, source)
+    const deviceComponent = localizeComponent(files, subpackages, component, 'pages/business')
+    for (const [relative, source] of deviceComponent.writes) writes.set(relative, source)
+    removes.push(...deviceComponent.removes)
+  }
   for (const [relative, source] of writes) {
     const target = path.join(output, relative)
     fs.mkdirSync(path.dirname(target), { recursive: true })

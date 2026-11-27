@@ -7,9 +7,8 @@ const root = path.resolve(__dirname, '..')
 const profileId = process.argv[2] || 'xjy'
 const mode = process.argv[3] === 'dev' ? 'dev' : 'build'
 const profile = loadProfile(profileId)
-const output = profileId === 'xjy'
-  ? path.join(root, 'dist', mode, 'mp-weixin')
-  : path.join(root, 'dist', mode, `${profileId}-mp-weixin`)
+const output = process.env.UNI_OUTPUT_DIR ? path.resolve(process.env.UNI_OUTPUT_DIR)
+  : path.join(root, 'dist', mode, profileId === 'xjy' ? 'mp-weixin' : `${profileId}-mp-weixin`)
 const expectedPages = JSON.parse(fs.readFileSync(path.join(root, 'profiles', profileId, 'pages.json'), 'utf8'))
 const expectedManifest = JSON.parse(fs.readFileSync(path.join(root, 'profiles', profileId, 'manifest.json'), 'utf8'))
 const maxMainKiB = mode === 'build' ? 1536 : 2048 - 300

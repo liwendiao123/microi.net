@@ -14,22 +14,22 @@ function relativeRequest(from, target) {
   return request.startsWith('.') ? request : `./${request}`
 }
 
-function localizeRelatedList(files, subpackages) {
-  const originals = extensions.map(extension => `${relatedList}${extension}`)
+function localizeComponent(files, subpackages, component, expectedRoot) {
+  const originals = extensions.map(extension => `${component}${extension}`)
   if (!originals.some(file => files.has(file))) return { writes: new Map(), removes: [] }
-  if (!originals.every(file => files.has(file))) throw new Error(`Incomplete WeChat component: ${relatedList}`)
+  if (!originals.every(file => files.has(file))) throw new Error(`Incomplete WeChat component: ${component}`)
 
   const packageOf = file => subpackages.find(pack => file.startsWith(`${pack.root}/`))
   const references = []
   for (const [file, source] of files) {
-    if (file.endsWith('.json') && source.includes(relatedList)) {
+    if (file.endsWith('.json') && source.includes(component)) {
       const config = JSON.parse(source)
       const aliases = Object.keys(config.usingComponents || {}).filter(alias =>
-        resolveRequest(file, config.usingComponents[alias]) === relatedList)
+        resolveRequest(file, config.usingComponents[alias]) === component)
       if (aliases.length) references.push({ file, config, aliases })
-    } else if (file.endsWith('.js') && source.includes(`${relatedList}.js`)) {
+    } else if (file.endsWith('.js') && source.includes(`${component}.js`)) {
       const requests = [...source.matchAll(/(['"])((?:\.{1,2}\/|\/)[^'"\\\s]+)\1/g)]
-        .filter(([, , request]) => resolveRequest(file, request) === `${relatedList}.js`)
+        .filter(([, , request]) => resolveRequest(file, request) === `${component}.js`)
       if (requests.length) references.push({ file, source, requests })
     }
   }
@@ -38,20 +38,26 @@ function localizeRelatedList(files, subpackages) {
   if (!references.length || references.some(({ file }) => {
     const pack = packageOf(file)
     return !pack || pack.independent
-  })) return { writes: new Map(), removes: [] }
+  })) {
+    if (expectedRoot) throw new Error(`WeChat component must stay within ${expectedRoot}: ${component}`)
+    return { writes: new Map(), removes: [] }
+  }
+  if (expectedRoot && references.some(({ file }) => packageOf(file).root !== expectedRoot)) {
+    throw new Error(`Unexpected subpackage references ${component}`)
+  }
 
-  const template = files.get(`${relatedList}.wxml`)
-  const style = files.get(`${relatedList}.wxss`)
+  const template = files.get(`${component}.wxml`)
+  const style = files.get(`${component}.wxss`)
   if (/<(?:include|import|wxs)\b[^>]*\bsrc\s*=|\bsrc\s*=\s*['"]\.{1,2}\//.test(template) ||
       /@import\b|url\(\s*['"]?\.{1,2}\//.test(style)) {
-    throw new Error(`Review relative WXSS/WXML resources before relocating ${relatedList}`)
+    throw new Error(`Review relative WXSS/WXML resources before relocating ${component}`)
   }
 
   const writes = new Map()
-  const destinations = new Set(references.map(({ file }) => `${packageOf(file).root}/${relatedList}`))
+  const destinations = new Set(references.map(({ file }) => `${packageOf(file).root}/${component}`))
   for (const destination of destinations) {
     for (const extension of extensions) {
-      const original = `${relatedList}${extension}`
+      const original = `${component}${extension}`
       const target = `${destination}${extension}`
       if (files.has(target)) throw new Error(`WeChat component destination already exists: ${target}`)
       let source = files.get(original)
@@ -71,7 +77,7 @@ function localizeRelatedList(files, subpackages) {
 
   // 同时更新微信的组件声明和 uni-app 生成的 JS 组件路径，保留页面路由与组件名。
   for (const { file, config, aliases, source, requests } of references) {
-    const destination = `${packageOf(file).root}/${relatedList}`
+    const destination = `${packageOf(file).root}/${component}`
     if (config) {
       for (const alias of aliases) config.usingComponents[alias] = relativeRequest(file, destination)
       writes.set(file, JSON.stringify(config))
@@ -86,4 +92,8 @@ function localizeRelatedList(files, subpackages) {
   return { writes, removes: originals }
 }
 
-module.exports = { localizeRelatedList }
+function localizeRelatedList(files, subpackages) {
+  return localizeComponent(files, subpackages, relatedList)
+}
+
+module.exports = { localizeComponent, localizeRelatedList }

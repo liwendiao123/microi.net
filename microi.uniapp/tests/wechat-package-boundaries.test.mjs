@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { findCrossPackageRequires } from '../scripts/lib/wechat-package-boundaries.cjs'
-import { localizeRelatedList } from '../scripts/lib/wechat-local-components.cjs'
+import { localizeComponent, localizeRelatedList } from '../scripts/lib/wechat-local-components.cjs'
+import { wechatSubpackageChunks } from '../scripts/lib/wechat-subpackage-chunks.cjs'
 
 test('shared components cannot synchronously load a business subpackage', () => {
   const edges = findCrossPackageRequires(new Map([
@@ -23,6 +25,19 @@ test('explicit asynchronous subpackage requests are not treated as synchronous d
   assert.deepEqual(findCrossPackageRequires(new Map([
     ['app.js', 'require.async("./pages/business/actions.js");require("./pages/business/actions.js", onReady, onError)']
   ]), ['pages/business']), [])
+})
+
+test('places approved scripts in their owning subpackage through the compiler', () => {
+  const input = new URL('../src/', import.meta.url)
+  const env = { UNI_INPUT_DIR: fileURLToPath(input), UNI_PLATFORM: 'mp-weixin', MICROI_PROFILE: 'xjy' }
+  const plugin = wechatSubpackageChunks(env)
+  assert.equal(plugin.apply(null, { command: 'build' }), true)
+  const nativeChunks = source => source.includes('checkin-statistics') ? 'platform/checkin-statistics' : 'common/vendor'
+  const { manualChunks } = plugin.outputOptions.handler({ manualChunks: nativeChunks })
+  assert.equal(manualChunks(fileURLToPath(new URL('platform/checkin-statistics.mjs', input))), 'pages/native/platform/checkin-statistics')
+  assert.equal(manualChunks(fileURLToPath(new URL('platform/business-runtime.js', input))), 'common/vendor')
+  env.MICROI_PROFILE = 'standard'
+  assert.equal(plugin.apply(null, { command: 'build' }), false)
 })
 
 const relatedList = 'components/mci-business-related-list/mci-business-related-list'
@@ -66,4 +81,13 @@ test('preserves the main-package component when a main or independent consumer e
     assert.deepEqual(localizeRelatedList(files, packages), { writes: new Map(), removes: [] })
     files.delete(consumer)
   }
+})
+
+test('requires device components to stay within the business subpackage', () => {
+  const files = relatedListFiles()
+  const packages = [{ root: 'pages/business' }, { root: 'pages/module' }]
+  files.set('pages/business/detail.json', JSON.stringify({ usingComponents: { list: `/${relatedList}` } }))
+  assert.equal(localizeComponent(files, packages, relatedList, 'pages/business').removes.length, 4)
+  files.set('pages/module/detail.json', JSON.stringify({ usingComponents: { list: `/${relatedList}` } }))
+  assert.throws(() => localizeComponent(files, packages, relatedList, 'pages/business'), /Unexpected subpackage/)
 })
