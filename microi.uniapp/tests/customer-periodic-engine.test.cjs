@@ -16,6 +16,16 @@ test('订单逐字段优先、空白才回退客户、显式0不被客户周期�
   const f=fixture({order:{BaoyangZQ:'0',DanganCXZQ:' ',HuifangZQ:'2',ShuizhiJCZQ:0,ShoukuanZQ:0},tables:{diy_dingdansphc:[]}});
   const r=f.run();success(r);assert.ok(!r.tasks.some(t=>['保养','水质检测','收款'].includes(t.Leixing)));assert.equal(r.result.Data.Orders[0].Cycles.DanganCXZQ,3);assert.equal(r.result.Data.Orders[0].Cycles.HuifangZQ,2);
 });
+test('无同期独立保养时，周期换芯任务仍保存为换芯+保养并保留设备明细', () => {
+  const f = fixture({ order: { BaoyangZQ: 0 } });
+  const generated = f.run();
+  success(generated);
+  const combined = generated.tasks.filter(task => task.Leixing === '换芯+保养');
+  assert.ok(combined.length > 0);
+  assert.ok(generated.tasks.every(task => task.Leixing !== '换芯' && Number(task.LeixingZ) !== 3));
+  assert.ok(combined.every(task => Number(task.LeixingZ) === 11));
+  assert.ok(combined.every(task => f.state.diy_shouhousp.some(child => child.ShouhouDDID === task.Id)));
+});
 test('前端伪造周期、日期、指派人不改变数据库合同计划',()=>{
   const f=quiet({order:{HuifangZQ:3}}),r=f.run({HuifangZQ:1,FuwuKSSJ:'2020-01-01',FuwuJSSJ:'2099-01-01',ZhipaiRID:'forged'});success(r);
   assert.deepEqual(r.tasks.map(t=>t.YujiSHSJ.slice(0,10)),['2027-01-01','2027-04-30']);assert.ok(r.tasks.every(t=>t.ZhipaiRID==='operator-1'));

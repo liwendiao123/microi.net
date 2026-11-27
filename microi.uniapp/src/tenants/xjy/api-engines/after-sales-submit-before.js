@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: SubmitBeforeServerV8
- * Version: v1.1.0
+ * Version: v1.1.1
  * Function:
- * - 新增售后任务兼容 Insert 和 Add，按手动、订单、客户顺序解析负责人；客服资格与选择器一致，姓名电话以账号档案为准；普通编辑禁止改写客服快照。
+ * - 新增售后任务按手动、订单、客户顺序解析负责人，校验客服资格并保存账号快照。普通编辑保护客服快照。兼容旧版提交的换芯服务类型。
  */
 
 /*
@@ -12,6 +12,13 @@
  * 手动指定优先；来源订单优先于客户默认值。账号必须启用且属于任务商家。
  * 后续客服不存在时保留空值，由待分配队列处理，不以服务人员冒充客服。
  */
+if (V8.Form && V8.FormSubmitAction !== 'Del' && V8.FormSubmitAction !== 'Delete') {
+  if (V8.Form.Leixing === '换芯' || V8.Form.Leixing === '换芯+保养') {
+    V8.Form.Leixing = '换芯+保养';
+    V8.Form.LeixingZ = 11;
+  }
+}
+
 // 平台新增事件使用 Insert；兼容 Add 调用，确保故障接单创建任务时立即初始化责任人快照。
 if (V8.FormSubmitAction === 'Insert' || V8.FormSubmitAction === 'Add') {
   var task = V8.Form || {};

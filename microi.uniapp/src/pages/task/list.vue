@@ -270,7 +270,7 @@ export default {
     customRange() {
       return this.customStart && this.customEnd ? [`${this.customStart} 00:00:00`, `${this.customEnd} 23:59:59`] : null
     },
-    typeOptions() { return Object.keys(this.typeCounts).map((name) => ({ name, count: this.typeCounts[name] })).filter((item) => item.name !== '换芯') },
+    typeOptions() { return Object.keys(this.typeCounts).map((name) => ({ name, count: this.typeCounts[name] })) },
     timelinessLabel() { return this.timeliness ? this.timelinessOptions.find((item) => item.value === this.timeliness)?.label : '' },
     activeFilterCount() {
       const configured = this.taskFilterFields.reduce((count, field) => count + Number(hasListFilterValue(this.filterValues[field.key])), 0)
@@ -330,7 +330,7 @@ export default {
       this.period = 'all'
     }
     const taskListSessionParts = [
-      'task-list:v4',
+      'task-list:v5',
       user.Id || user.Account || 'guest',
       this.customerId || 'all-customers',
       this.taskSource || 'all-sources',

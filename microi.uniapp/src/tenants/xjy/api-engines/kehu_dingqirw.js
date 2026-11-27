@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: kehu_dingqirw
- * Version: v1.1.5
+ * Version: v1.1.6
  * Function:
- * - Preview 只读预览，Generate 按已审批合同重建待办周期任务；订单周期优先，空值回退客户，0关闭。保留其他合同、已执行任务及明细。普通与续签收款、回访的服务人员取订单负责人、客户负责人；验收人员取订单专项验收人员、客户专项验收人员，人员和电话保持同一来源。周期任务按本任务设备、无设备时按本合同商品保存去重名称摘要，保留非空名称。其他类型、金额与排程规则保持原有逻辑。
+ * - 周期排程预览和保存统一使用换芯+保养，沿用原服务与设备合并规则。
  */
 
 // 文本与集合只用于业务输入；身份始终由当前会话及主库提供。
@@ -324,6 +324,10 @@ function pushNeedAddShouhouDD(rowModel, serviceGroup) {
   });
 }
 function getNeedAddRowForBatch(item) {
+  if (item._RowModel.Leixing === '换芯') {
+    item._RowModel.Leixing = '换芯+保养';
+    item._RowModel.LeixingZ = 11;
+  }
   var row = {
     FormEngineKey : item.FormEngineKey,
     _RowModel : item._RowModel,
