@@ -142,6 +142,7 @@ WorkBuddy 中先按 [原生注册与验收](../microi-codex-installer/SKILL.md#w
 - `Microi-V8-Engine/.microi-config.json` 是三端连接配置事实源；未知字段必须保留。
 - CLI、VS Code、Codex 与 DeepSeek Harness 插件可以在同一工作区并存；各端必须复用同一配置/Token/MCP 协议，带版本写入实行较新 provider 优先，禁止旧入口回写降级。`doctor.coexistence` 未通过时准确报告兼容风险并后台修复，但不得因此停止无关工作。
 - 推送前先做远端差异检查。写请求超时只表示结果不确定，使用对应 get 工具短超时回读，禁止盲目重复创建或覆盖。
+- `microi push` 和插件推送按文件所在的服务器、`OsClient.OsClientType.OsClientNetwork` 目录选择唯一连接。先核对预检日志中的租户，再排查该账号的 MCP 动作授权。目录有歧义或目标连接返回 403 时停止推送，同批预检只适用于原连接。
 - 配置和 Token 文件使用现有原子写与锁协议；不要手工拼接或清空用户已有 MCP 配置。
 - Codex Plugin 路由器只选择连接，业务行为必须继续走原 MCP bundle。
 - SaaS MinIO 的部署凭据使用 `microi_manage_saas_minio`；先 Inspect 取得 Revision，

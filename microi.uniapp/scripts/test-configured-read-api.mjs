@@ -215,7 +215,7 @@ test('模块列表执行配置地址，分页及缓存保留完整设备授权�
 
 test('表单适配器复用已授权定义，以替换接口读取日志详情', async () => {
   const calls = []
-  const source = readFileSync(new URL('../src/platform/form-record-adapter.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/pages/native-form/utils/form-record-adapter.js', import.meta.url), 'utf8')
   const sandbox = { ...readApi, loadTenantFormRecord: async () => null,
     V8: { post: async (url, payload) => { calls.push({ url, payload }); return { Code: 1, Data: row } } } }
   vm.runInNewContext(stripImports(source).replace(/export default[\s\S]*$/, '').replace(/export /g, ''), sandbox)

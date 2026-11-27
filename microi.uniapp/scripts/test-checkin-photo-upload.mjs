@@ -10,7 +10,7 @@ import {
   getUploadedCheckinPhotoData,
   queuedCheckinPhotos,
   updateCheckinPhotoUploadState
-} from '../src/platform/checkin-photo-upload.mjs'
+} from '../src/pages/native/utils/checkin-photo-upload.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 

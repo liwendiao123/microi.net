@@ -14,7 +14,8 @@ function relativeRequest(from, target) {
   return request.startsWith('.') ? request : `./${request}`
 }
 
-function localizeComponent(files, subpackages, component, expectedRoot) {
+function localizeRelatedList(files, subpackages) {
+  const component = relatedList
   const originals = extensions.map(extension => `${component}${extension}`)
   if (!originals.some(file => files.has(file))) return { writes: new Map(), removes: [] }
   if (!originals.every(file => files.has(file))) throw new Error(`Incomplete WeChat component: ${component}`)
@@ -38,13 +39,7 @@ function localizeComponent(files, subpackages, component, expectedRoot) {
   if (!references.length || references.some(({ file }) => {
     const pack = packageOf(file)
     return !pack || pack.independent
-  })) {
-    if (expectedRoot) throw new Error(`WeChat component must stay within ${expectedRoot}: ${component}`)
-    return { writes: new Map(), removes: [] }
-  }
-  if (expectedRoot && references.some(({ file }) => packageOf(file).root !== expectedRoot)) {
-    throw new Error(`Unexpected subpackage references ${component}`)
-  }
+  })) return { writes: new Map(), removes: [] }
 
   const template = files.get(`${component}.wxml`)
   const style = files.get(`${component}.wxss`)
@@ -64,6 +59,8 @@ function localizeComponent(files, subpackages, component, expectedRoot) {
       if (extension === '.js') {
         source = source.replace(/(\brequire\(\s*)(['"])(\.{1,2}\/[^'"]+)\2/g, (match, prefix, quote, request) =>
           `${prefix}${quote}${relativeRequest(target, resolveRequest(original, request))}${quote}`)
+        source = source.replace(/(\/\/# sourceMappingURL=)(?!data:)(\S+)\s*$/, (match, prefix, request) =>
+          `${prefix}${relativeRequest(target, resolveRequest(original, request))}`)
       } else if (extension === '.json') {
         const config = JSON.parse(source)
         for (const [alias, request] of Object.entries(config.usingComponents || {})) {
@@ -92,8 +89,4 @@ function localizeComponent(files, subpackages, component, expectedRoot) {
   return { writes, removes: originals }
 }
 
-function localizeRelatedList(files, subpackages) {
-  return localizeComponent(files, subpackages, relatedList)
-}
-
-module.exports = { localizeComponent, localizeRelatedList }
+module.exports = { localizeRelatedList }

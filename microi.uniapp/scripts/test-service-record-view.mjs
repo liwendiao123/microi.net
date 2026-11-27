@@ -5,7 +5,7 @@ import {
   cloneServiceRecordEditState,
   normalizeServiceRecordSnapshots,
   serviceRecordPhotoContext
-} from '../src/tenants/xjy/service-record-view.mjs'
+} from '../src/pages/native/utils/service-record-view.mjs'
 
 const rows = normalizeServiceRecordSnapshots(JSON.stringify([{
   Id: 'task-1',

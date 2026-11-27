@@ -40,7 +40,7 @@ import { getToken, getUser, post, V8 } from '@/utils/request.js'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getProfileRoute } from '@/platform/profile/index.js'
-import { createServiceNotificationClient, describeServiceNotificationState } from '@/platform/service-notifications.mjs'
+import { createServiceNotificationClient, describeServiceNotificationState } from './utils/service-notifications.mjs'
 import { createServiceAccountFollowClient } from '@/platform/service-account-follow-client.mjs'
 
 export default {

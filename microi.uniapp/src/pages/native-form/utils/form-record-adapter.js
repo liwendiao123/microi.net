@@ -12,7 +12,7 @@ import {
   validateNativeForm
 } from '@/platform/native-form.js'
 import { readChildDraft, writeChildDraft } from '@/platform/child-form-drafts.mjs'
-import { mergeCurrentUserAfterProfileSave } from '@/platform/current-user-profile.mjs'
+import { mergeCurrentUserAfterProfileSave } from './current-user-profile.mjs'
 import { readFormRecord } from '@/platform/configured-read-api.mjs'
 import { loadTenantFormRecord, saveTenantFormRecord } from '@/platform/native-table.js'
 import { serializeNativeTreeValue } from '@/platform/native-tree-options.mjs'

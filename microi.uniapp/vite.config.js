@@ -6,9 +6,12 @@ import { hbuilderEasycomCompat } from './scripts/lib/hbuilder-easycom-compat.cjs
 import { wechatSubpackageChunks } from './scripts/lib/wechat-subpackage-chunks.cjs'
 
 export default defineConfig(({ mode }) => ({
-  // HBuilderX 的“运行到微信开发者工具”也可能用于上传，开发构建需要压缩 JS 才能预留包体余量。
-  build: mode === 'development' && process.env.UNI_PLATFORM === 'mp-weixin'
-    ? { minify: 'terser' }
+  // 微信的预览和上传会再次解析产物。UniApp 统一降级语法，避免依赖开发者工具的二次编译。
+  build: process.env.UNI_PLATFORM === 'mp-weixin'
+    ? {
+        target: 'es2019',
+        ...(mode === 'development' ? { minify: 'terser' } : {})
+      }
     : undefined,
   css: {
     preprocessorOptions: {

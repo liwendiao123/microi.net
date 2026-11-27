@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { createServiceNotificationClient, describeServiceNotificationState, isServiceNotificationAuthorizeUrl } from '../src/platform/service-notifications.mjs'
+import { createServiceNotificationClient, describeServiceNotificationState, isServiceNotificationAuthorizeUrl } from '../src/pages/native/utils/service-notifications.mjs'
 const callback = 'https://api.jifulii.com/WeChat/UserInfoCallback?OsClient=xjy'
 const url = `https://open.weixin.qq.com/connect/oauth2/authorize?appid=app&redirect_uri=${encodeURIComponent(callback)}&response_type=code&scope=snsapi_userinfo&state=${'a'.repeat(32)}#wechat_redirect`
 function fixture(request, verifyFollow) {

@@ -7,7 +7,7 @@ const businessRuntimeSource = readFileSync(new URL('../src/platform/business-run
 const requestSource = readFileSync(new URL('../src/utils/request.js', import.meta.url), 'utf8')
 const sdkSource = readFileSync(new URL('../src/utils/microi.v8.js', import.meta.url), 'utf8')
 const profileSource = readFileSync(new URL('../src/pages/profile/index.vue', import.meta.url), 'utf8')
-const profileAdapterSource = readFileSync(new URL('../src/platform/form-record-adapter.js', import.meta.url), 'utf8')
+const profileAdapterSource = readFileSync(new URL('../src/pages/native-form/utils/form-record-adapter.js', import.meta.url), 'utf8')
 const passwordSource = readFileSync(new URL('../src/pages/native/password.vue', import.meta.url), 'utf8')
 
 test('聚合 App 消息页不依赖租户专属通讯录接口', () => {

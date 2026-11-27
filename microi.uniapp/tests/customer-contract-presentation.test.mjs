@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { buildCustomerContractCardLines, customerContractTotalsVisible } from '../src/tenants/xjy/customer-contract-totals.mjs'
-import { customerRelationPermissions } from '../src/tenants/xjy/customer-detail-permissions.mjs'
+import { customerRelationPermissions } from '../src/pages/business/utils/customer-detail-permissions.mjs'
 
 const amounts = { status: 'ready', values: {
   Rental: { Current: 0, All: 12500.5 }, Buyout: { All: 300 }, AnnualFilter: { Current: 100, All: 200 }

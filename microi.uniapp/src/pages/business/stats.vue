@@ -44,7 +44,7 @@ import {
   buildPerformanceMetricRoute,
   buildPerformanceModuleOptions,
   buildPerformanceTaskOptions
-} from '@/tenants/xjy/performance-stats.mjs'
+} from './utils/performance-stats.mjs'
 
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/stats') },

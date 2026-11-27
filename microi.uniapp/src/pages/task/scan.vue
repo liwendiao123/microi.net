@@ -70,7 +70,7 @@ import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
 import { callApiEngine, formatDateTime, parseDeviceId } from '@/platform/business-runtime.js'
 import { taskStateClass } from '@/utils/xjy-task.js'
-import { taskScanProcessAccess, taskScanSubmitAccess } from '@/tenants/xjy/task-scan-permission.mjs'
+import { taskScanProcessAccess, taskScanSubmitAccess } from './utils/task-scan-permission.mjs'
 
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/task/scan') },

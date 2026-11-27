@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { loadCustomerListSummary } from '../src/tenants/xjy/customer-list-summary.mjs'
+import { loadCustomerListSummary } from '../src/pages/business/utils/customer-list-summary.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = fs.readFileSync(path.join(root, 'src/tenants/xjy/api-engines/xjy-customer-contract-totals.js'), 'utf8')

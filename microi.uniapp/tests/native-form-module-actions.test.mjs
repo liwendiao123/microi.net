@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { nativeFormActions } from '../src/platform/native-form-actions.mjs'
+import { nativeFormActions } from '../src/pages/native-form/utils/native-form-actions.mjs'
 
 const menu = { Id: 'fault-menu', FormBtns: [
   { Id: 'assign-button', Name: '指派接单', ActionSchema: { Key: 'assign', Label: '指派接单', ActionType: 'Navigate',

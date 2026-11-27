@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { taskScanSubmitAccess } from '../src/tenants/xjy/task-scan-permission.mjs'
+import { taskScanSubmitAccess } from '../src/pages/task/utils/task-scan-permission.mjs'
 
 const scanPageSource = fs.readFileSync(new URL('../src/pages/task/scan.vue', import.meta.url), 'utf8')
 

@@ -214,7 +214,7 @@ HBuilderX「运行到微信开发者工具」生成的 `dist/dev/mp-weixin` 会�
 
 微信生产构建自动执行 `check:mp-quality`，主包达到 **1.5 MiB**、出现跨分包同步引用或发现孤立 JS 时，构建返回失败。集福鲤的正式构建会把仅由分包使用的关联列表组件放到各调用分包内，减少主包体积。
 
-集福鲤微信正式构建还会把各分包专用的工具模块和设备详情 IoT 组件归入对应分包。产物使用 UniApp 已编译的 JavaScript，关闭开发者工具的 ES6 转 ES5 和增强编译，避免二次编译破坏菜单加载逻辑。微信上传使用 `npm run build:mp-weixin` 生成的 `dist/build/mp-weixin`。
+集福鲤的分包专用工具和设备详情 IoT 组件位于对应的 `src/pages/<分包>/utils` 和 `src/pages/<分包>/components`。微信开发运行和正式构建使用相同的源码归属和关联列表分包规则。UniApp 将微信 JavaScript（含第三方依赖）编译到 ES2019，产物检查拒绝残留的高版本语法。集福鲤继续关闭开发者工具的 ES6 转 ES5 和增强编译，避免二次编译破坏菜单加载逻辑。微信上传使用 `npm run build:mp-weixin` 生成的 `dist/build/mp-weixin`。
 
 微信端的省市区依赖由 `scripts/lib/compact-region-data.cjs` 在 Vite 构建时无损压缩：保留全部行政区代码与名称，运行时还原重复的省、市、区代码字段，不改变地区选择器接口、不增加网络请求。数据仍来自锁定版本的 `@province-city-china/*`，H5/App 保持原依赖。依赖新增字段或编码规则不再可逆时会直接阻断构建；`npm run check:region-location` 会逐条比对全部记录，并用真实 Vite 编译结果遍历全国地区联动、默认值、取消及回填行为。
 

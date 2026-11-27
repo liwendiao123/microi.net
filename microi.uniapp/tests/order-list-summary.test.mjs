@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { loadOrderListSummary } from '../src/tenants/xjy/order-list-summary.mjs'
+import { loadOrderListSummary } from '../src/pages/business/utils/order-list-summary.mjs'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/xjy-order-contract-totals.js', import.meta.url), 'utf8')
 const menuId = 'fc56123e-cfa1-4690-a6a4-929f202a817b'

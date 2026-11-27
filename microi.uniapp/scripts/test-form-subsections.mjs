@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import { test } from 'node:test'
-import { buildFormSubsections } from '../src/platform/form-subsections.mjs'
+import { buildFormSubsections } from '../src/pages/native-form/utils/form-subsections.mjs'
 import { proposalCostFieldPresentation } from '../src/tenants/xjy/proposal-cost-presentation.mjs'
 
 const field = (Name, component = 'Text', Label = Name) => ({ Name, component, Label })

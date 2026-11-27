@@ -101,7 +101,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getToken, getUser } from '@/utils/request.js'
 import { getProfileRoute } from '@/platform/profile/index.js'
-import { getComplaintBootstrap, submitComplaint, getMyComplaints, getPublicComplaints } from '@/tenants/xjy/complaint.js'
+import { getComplaintBootstrap, submitComplaint, getMyComplaints, getPublicComplaints } from './utils/complaint.js'
 
 const PRIVATE_FILE_CONTEXT = Object.freeze({ private: true, failClosed: true })
 const STATUS_LABELS = { PendingAcceptance:'待受理',Accepted:'已受理',Processing:'处理中',PendingSupplement:'待补充',ResolvedPendingConfirm:'待确认',Closed:'已办结',Rejected:'不予受理',Withdrawn:'已撤回',Appealing:'申诉中',Reopened:'重办中' }

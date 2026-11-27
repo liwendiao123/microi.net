@@ -103,7 +103,7 @@ test('IoT 型号选择、改选和清空更新随表单提交的设备名称', a
 test('详情使用原生管理组件，选择器支持定制触发及提交，不执行前端 V8', () => {
   const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')
   const page = read('../src/pages/business/detail.vue')
-  const component = read('../src/tenants/xjy/components/device-iot-actions.vue')
+  const component = read('../src/pages/business/components/device-iot-actions.vue')
   const selector = read('../src/components/mci-table-selector/mci-table-selector.vue')
   assert.match(page, /<XjyDeviceIoTActions/)
   assert.match(page, /!isDeviceIoTSelector\(this.moduleConfig.table, item.field\)/)

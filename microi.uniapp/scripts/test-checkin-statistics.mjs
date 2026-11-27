@@ -5,7 +5,7 @@ import {
   checkinDetailFormOptions,
   checkinTimeLabel,
   normalizeCheckinStatistics
-} from '../src/platform/checkin-statistics.mjs'
+} from '../src/pages/native/utils/checkin-statistics.mjs'
 
 test('兼容 sign_statistics 旧版数字返回', () => {
   assert.deepEqual(normalizeCheckinStatistics({ Code: 1, Data: 2 }), { count: 2, times: [], records: [] })

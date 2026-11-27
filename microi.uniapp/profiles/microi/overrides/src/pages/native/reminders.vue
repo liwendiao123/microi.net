@@ -54,7 +54,7 @@
 </template>
 
 <script>
-import { loadReminders, saveReminder, toggleReminder, removeReminder } from '@/platform/reminders.js'
+import { loadReminders, saveReminder, toggleReminder, removeReminder } from './utils/reminders.js'
 import { themeMixin } from '@/utils/theme.js'
 import { formatStructuredValue } from '@/platform/display.js'
 

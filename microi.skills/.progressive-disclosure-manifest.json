@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-25T08:11:05.367Z",
+  "generatedAt": "2026-11-27T04:29:09.058Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,10 +766,10 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "3355afcf1807b961d2a4e730ca571647b93ac6f005da5d87173b354e43f1a769",
+      "originalSha256": "79e0315487c3a2b85700c352e7a1318a013ecabf8a11728c612f87e969c50a04",
       "originalLines": 739,
-      "prefixSha256": "f935b5074ef9b8a2a312023c6e1e3d335c5e0ba781b26a8a4fa357f47b7e827b",
-      "prefixBytes": 9953,
+      "prefixSha256": "a2d40ac32c75e3c3a734619736d23a1cf002b468e2edc8f72843d4ef47856305",
+      "prefixBytes": 10025,
       "entryLines": 136,
       "chunks": [
         {
@@ -3267,10 +3267,10 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "6ec7c5ce9c5187278372d0e59c8e4290c2628b3539ad5012ffcd6875117d69b0",
+      "originalSha256": "0e4df7c0207044ff0971c7ac59d5327a6b1f366efb802b3f18b671fe09e276b3",
       "originalLines": 784,
-      "prefixSha256": "a5d0fac152d940ff04fbf3a08eb966f5c98539a442499299c384420f8427bac2",
-      "prefixBytes": 27048,
+      "prefixSha256": "35046c2acbdc8f3ba6a45fa87c7cc3ec53fbd11d20a9d6fccde4661480a4b915",
+      "prefixBytes": 27006,
       "entryLines": 220,
       "chunks": [
         {

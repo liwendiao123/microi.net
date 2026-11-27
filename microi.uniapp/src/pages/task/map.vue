@@ -87,7 +87,7 @@ import { callApiEngine, canOpenBusinessEntry, findMenu, loadModuleRows, openForm
 import { getBusinessModule } from '@/platform/business.js'
 import { loadAllTaskDevices, loadTasks } from '@/utils/xjy-task.js'
 import MciRegionPicker from '@/components/mci-region-picker/mci-region-picker.vue'
-import { MAP_RADIUS_OPTIONS, mapRegionWhere, mapRegionLabel } from '@/tenants/xjy/map-scope.mjs'
+import { MAP_RADIUS_OPTIONS, mapRegionWhere, mapRegionLabel } from './utils/map-scope.mjs'
 
 const MODE_META = {
   task: { title: '任务地图', entity: '任务', action: '查看任务详情' },

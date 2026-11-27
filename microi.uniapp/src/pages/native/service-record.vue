@@ -187,7 +187,7 @@ import {
   cloneServiceRecordEditState,
   normalizeServiceRecordSnapshots,
   serviceRecordPhotoContext
-} from '@/tenants/xjy/service-record-view.mjs'
+} from './utils/service-record-view.mjs'
 
 function today() {
   const now = new Date()

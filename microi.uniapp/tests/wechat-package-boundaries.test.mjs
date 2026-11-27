@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { findCrossPackageRequires } from '../scripts/lib/wechat-package-boundaries.cjs'
-import { localizeComponent, localizeRelatedList } from '../scripts/lib/wechat-local-components.cjs'
+import { findCrossPackageRequires, findIncompatibleWechatScripts } from '../scripts/lib/wechat-package-boundaries.cjs'
+import { localizeRelatedList } from '../scripts/lib/wechat-local-components.cjs'
 import { wechatSubpackageChunks } from '../scripts/lib/wechat-subpackage-chunks.cjs'
 
 test('shared components cannot synchronously load a business subpackage', () => {
@@ -27,14 +27,27 @@ test('explicit asynchronous subpackage requests are not treated as synchronous d
   ]), ['pages/business']), [])
 })
 
-test('places approved scripts in their owning subpackage through the compiler', () => {
+test('rejects unsupported upload syntax in vendor and subpackage scripts', () => {
+  const issues = findIncompatibleWechatScripts(new Map([
+    ['common/vendor.js', 'const value = runtime ?? fallback'],
+    ['pages/native/checkin.js', 'const id = row?.Id'],
+    ['app.js', 'const id = row ? row.Id : ""']
+  ]))
+  assert.deepEqual(issues.map(issue => issue.split(':')[0]), ['common/vendor.js', 'pages/native/checkin.js'])
+})
+
+test('keeps the Microi home page reminder dependency available in its main package', () => {
   const input = new URL('../src/', import.meta.url)
   const env = { UNI_INPUT_DIR: fileURLToPath(input), UNI_PLATFORM: 'mp-weixin', MICROI_PROFILE: 'xjy' }
   const plugin = wechatSubpackageChunks(env)
   assert.equal(plugin.apply(null, { command: 'build' }), true)
-  const nativeChunks = source => source.includes('checkin-statistics') ? 'platform/checkin-statistics' : 'common/vendor'
-  const { manualChunks } = plugin.outputOptions.handler({ manualChunks: nativeChunks })
-  assert.equal(manualChunks(fileURLToPath(new URL('platform/checkin-statistics.mjs', input))), 'pages/native/platform/checkin-statistics')
+  const nativeChunks = source => source.includes('reminders') ? 'pages/native/utils/reminders' : 'common/vendor'
+  const options = { manualChunks: nativeChunks }
+  assert.equal(plugin.outputOptions.handler(options), undefined)
+  env.MICROI_PROFILE = 'microi'
+  assert.equal(plugin.apply(null, { command: 'build' }), true)
+  const { manualChunks } = plugin.outputOptions.handler(options)
+  assert.equal(manualChunks(fileURLToPath(new URL('pages/native/utils/reminders.js', input))), 'platform/reminders')
   assert.equal(manualChunks(fileURLToPath(new URL('platform/business-runtime.js', input))), 'common/vendor')
   env.MICROI_PROFILE = 'standard'
   assert.equal(plugin.apply(null, { command: 'build' }), false)
@@ -83,11 +96,29 @@ test('preserves the main-package component when a main or independent consumer e
   }
 })
 
-test('requires device components to stay within the business subpackage', () => {
-  const files = relatedListFiles()
-  const packages = [{ root: 'pages/business' }, { root: 'pages/module' }]
-  files.set('pages/business/detail.json', JSON.stringify({ usingComponents: { list: `/${relatedList}` } }))
-  assert.equal(localizeComponent(files, packages, relatedList, 'pages/business').removes.length, 4)
-  files.set('pages/module/detail.json', JSON.stringify({ usingComponents: { list: `/${relatedList}` } }))
-  assert.throws(() => localizeComponent(files, packages, relatedList, 'pages/business'), /Unexpected subpackage/)
+test('keeps the relocated related list when an incremental build omits unchanged component metadata', () => {
+  const input = fileURLToPath(new URL('../src/', import.meta.url))
+  const plugin = wechatSubpackageChunks({ UNI_INPUT_DIR: input, UNI_PLATFORM: 'mp-weixin' })
+  assert.equal(plugin.apply(null, { command: 'build', mode: 'development' }), true)
+
+  const relatedFiles = relatedListFiles()
+  const pageFile = 'pages/business/detail.json'
+  relatedFiles.set('app.json', JSON.stringify({ subPackages: [{ root: 'pages/business' }] }))
+  relatedFiles.set(pageFile, JSON.stringify({ usingComponents: { list: `/${relatedList}` } }))
+  relatedFiles.set('pages/business/detail.js', `const createList=()=>"../../${relatedList}.js"`)
+
+  for (const changedFilesOnly of [false, true]) {
+    const bundle = Object.fromEntries([...relatedFiles].flatMap(([file, source]) => {
+      if (file.endsWith('.js')) return [[file, { type: 'chunk', code: source }]]
+      return changedFilesOnly ? [] : [[file, { type: 'asset', source }]]
+    }))
+    plugin.generateBundle.handler.call({
+      emitFile(asset) { bundle[asset.fileName] = asset },
+      error(message) { throw new Error(message) }
+    }, {}, bundle)
+    assert.equal(bundle[`${relatedList}.js`], undefined)
+    assert.ok(bundle[`pages/business/${relatedList}.js`])
+    assert.equal(JSON.parse(bundle[pageFile].source).usingComponents.list, `./${relatedList}`)
+    assert.equal(bundle[`pages/business/${relatedList}.wxss`].source, relatedFiles.get(`${relatedList}.wxss`))
+  }
 })

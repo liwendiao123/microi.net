@@ -15,7 +15,7 @@ import {
   customerDeviceMatches,
   resolveCustomerDeviceReference
 } from '../src/tenants/xjy/task-device-reference.mjs'
-import { taskScanProcessAccess } from '../src/tenants/xjy/task-scan-permission.mjs'
+import { taskScanProcessAccess } from '../src/pages/task/utils/task-scan-permission.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 

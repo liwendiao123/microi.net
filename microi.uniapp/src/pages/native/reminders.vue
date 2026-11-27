@@ -64,7 +64,7 @@
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { V8 } from '@/utils/request.js'
-import { loadReminders, saveReminder, toggleReminder, removeReminder } from '@/platform/reminders.js'
+import { loadReminders, saveReminder, toggleReminder, removeReminder } from './utils/reminders.js'
 import { themeMixin } from '@/utils/theme.js'
 import { formatStructuredValue } from '@/platform/display.js'
 

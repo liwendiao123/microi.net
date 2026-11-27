@@ -196,7 +196,7 @@ function recordFixture(response) {
     readFormRecord: async () => { calls.reads += 1; return { Code: 1, Data: { Id: 'formal-child' } } },
     saveNativeForm: async () => { calls.writes += 1; return { Code: 1, Data: { Id: 'formal-child' } } }
   }
-  vm.runInNewContext(withoutImports(read('../src/platform/form-record-adapter.js')).replace(/export default[\s\S]*$/, '').replace(/export /g, ''), sandbox)
+  vm.runInNewContext(withoutImports(read('../src/pages/native-form/utils/form-record-adapter.js')).replace(/export default[\s\S]*$/, '').replace(/export /g, ''), sandbox)
   return { calls, sandbox, tenant }
 }
 

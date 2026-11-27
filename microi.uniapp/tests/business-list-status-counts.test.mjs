@@ -7,7 +7,7 @@ const source = fs.readFileSync(new URL('../src/pages/business/list.vue', import.
 const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
 
 async function page(loadRows = async () => ({ rows: [], count: 0 })) {
-  const helpers = await import('../src/tenants/xjy/list-status-counts.mjs')
+  const helpers = await import('../src/pages/business/utils/list-status-counts.mjs')
   const sandbox = { console, setTimeout, clearTimeout, themeMixin: {}, listReturnMixin: {}, PERIOD_OPTIONS: [],
     ...helpers, loadModuleRows: loadRows,
     customerContractTotalsSupported: table => String(table).toLowerCase() === 'diy_kehu',

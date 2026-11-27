@@ -1,4 +1,5 @@
 const path = require('node:path').posix
+const { parse } = require('acorn')
 
 // 文件存在不等于能同步加载：主包只能引用主包，分包只能引用自身和主包。
 // 使用产物中的实际 require 检查，避免源码别名或编译器搬移掩盖跨包依赖。
@@ -20,4 +21,17 @@ function findCrossPackageRequires(files, subRoots) {
   return failures
 }
 
-module.exports = { findCrossPackageRequires }
+function findIncompatibleWechatScripts(files) {
+  const failures = []
+  for (const [file, source] of files) {
+    if (!file.endsWith('.js')) continue
+    try {
+      parse(source, { ecmaVersion: 2019, allowHashBang: true })
+    } catch (error) {
+      failures.push(`${file}: ${error.message}`)
+    }
+  }
+  return failures
+}
+
+module.exports = { findCrossPackageRequires, findIncompatibleWechatScripts }

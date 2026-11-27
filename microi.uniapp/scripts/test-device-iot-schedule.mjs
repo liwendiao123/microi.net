@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyWorkdaySchedule, createDeviceScheduleSession, emptySchedule, normalizedSchedule, scheduleLocked, scheduleResult, validateSchedule } from '../src/tenants/xjy/device-iot-schedule.mjs'
+import { applyWorkdaySchedule, createDeviceScheduleSession, emptySchedule, normalizedSchedule, scheduleLocked, scheduleResult, validateSchedule } from '../src/pages/business/utils/device-iot-schedule.mjs'
 
 const id = '12345678-1234-4123-8123-123456789abc'
 const days = () => emptySchedule().map((day, index) => index < 5 ? { ...day, Mode: 1, On: '08:00', Off: '18:00' } : day)
