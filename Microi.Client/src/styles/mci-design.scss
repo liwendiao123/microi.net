@@ -1322,7 +1322,7 @@ html.dark {
         &::before {
             margin-bottom: 4px;
             color: var(--el-color-primary, #3478f6);
-            content: "MICROI DIALOG";
+            content: var(--mci-dialog-brand, "MICROI DIALOG");
             font-size: 10px;
             font-weight: 800;
             letter-spacing: .16em;

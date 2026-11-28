@@ -63,6 +63,24 @@ namespace Microi.Tests.Common
             Assert.Matches(@"^Microi：【(?:✅成功|❌失败)】【\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}】", normalized);
         }
 
+        [Theory]
+        [InlineData(null, "Microi", "https://api.microi.net")]
+        [InlineData("", "Microi", "https://api.microi.net")]
+        [InlineData("CSWork", "Microi", "https://api.microi.net")]
+        [InlineData("cswork ", "Microi", "https://api.microi.net")]
+        [InlineData("https://example.test", "Microi", "https://api.microi.net")]
+        [InlineData("cswork", "CSWork", "https://api.chongstech.com")]
+        public void DeploymentBrand_UsesExactMatchForConsoleAndLicense(string powerBy, string brand, string licenseServer)
+        {
+            using var original = new StringWriter();
+            var interceptor = new ConsoleLogInterceptor(original, powerBy);
+            interceptor.Write("Microi：");
+            interceptor.WriteLine("【✅成功】【2026-11-24 00:00:00】Microi全部启动成功！");
+
+            Assert.StartsWith(brand + "：【✅成功】【2026-11-24 00:00:00】", original.ToString());
+            Assert.Equal(licenseServer, DeploymentBrand.LicenseServerUrl(powerBy));
+        }
+
         [Fact]
         public void WriteCharacters_RoutesCompletedLineWithoutDroppingText()
         {

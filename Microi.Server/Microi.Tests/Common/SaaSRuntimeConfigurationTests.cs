@@ -265,6 +265,10 @@ public class SaaSRuntimeConfigurationTests
                          "(?:System\\.)?Environment\\.GetEnvironmentVariable\\s*\\(\\s*\"(?<key>[^\"]+)\""))
             {
                 var key = match.Groups["key"].Value;
+                if (key == "PowerBy" && path == Path.Combine(serverRoot, "Microi.Core", "Logic", "DeploymentBrand.cs"))
+                {
+                    continue;
+                }
                 if (!allowedBootstrap.Contains(key) && !allowedFramework.Contains(key))
                 {
                     violations.Add(Path.GetRelativePath(root, path) + ": " + key);

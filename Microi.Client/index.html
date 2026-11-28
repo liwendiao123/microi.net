@@ -13,11 +13,16 @@
     <script type="text/javascript">
         var OsClient = '';
         var ApiBase = '';
+        var PowerBy = '';
         var FileServer = '';
         var OsClientType = '';
         var ApiCustom = '';
+        PowerBy = PowerBy === 'cswork' ? 'cswork' : '';
+        if (PowerBy === 'cswork') document.documentElement.setAttribute('data-power-by', PowerBy);
     </script>
     <style>
+        :root[data-power-by="cswork"] { --mci-dialog-brand: "CSWORK DIALOG"; }
+
         /* ========================================================
          * MCI 设计系统 — PC/APK Splash Screen 内联版
          * 与 microi.app/index.html 移动端 Loading 保持一致
@@ -294,6 +299,20 @@
             filter: drop-shadow(0 8px 20px rgba(184, 28, 34, 0.22)) drop-shadow(0 2px 6px rgba(15, 23, 42, 0.18));
         }
         .mci-logo-core img[hidden] { display: none; }
+        :root[data-power-by="cswork"] .mci-logo-core {
+            width: min(192px, 65vw);
+        }
+        :root[data-power-by="cswork"] .mci-logo-core #startupDefaultLogo {
+            width: 192px;
+            height: auto;
+            max-width: 65vw;
+            border-radius: 10px;
+            filter: none;
+        }
+        :root[data-power-by="cswork"] .mci-logo-ring::before,
+        :root[data-power-by="cswork"] .mci-logo-ring::after {
+            display: none;
+        }
 
         /* === 文字区 === */
         .mci-app-title {
@@ -572,7 +591,17 @@
             <!-- Logo 脉冲圆环 -->
             <div class="mci-logo-ring has-default-logo" id="startupLogoRing">
                 <div class="mci-logo-core has-default-logo" id="logoCore">
-                    <img id="startupDefaultLogo" src="/static/img/logo/logo20200526.svg" alt="Microi吾码" width="80" height="80" fetchpriority="high">
+                    <img id="startupDefaultLogo" data-default-src="/static/img/logo/logo20200526.svg" alt="Microi吾码" width="80" height="80" fetchpriority="high">
+                    <script>
+                        (function (logo) {
+                            if (PowerBy === 'cswork') {
+                                logo.src = '/static/img/logo/cswork.png';
+                                logo.alt = 'CSWork';
+                                return;
+                            }
+                            logo.src = logo.getAttribute('data-default-src');
+                        }(document.getElementById('startupDefaultLogo')));
+                    </script>
                     <img id="startupTenantLogo" alt="Logo" hidden>
                 </div>
             </div>
@@ -605,7 +634,7 @@
 
         <div class="mci-watermark" id="watermark">Powered by Loading...</div>
     </div>
-    <script src="/static/js/microi.startup-logo.js?d=2026091301"></script>
+    <script src="/static/js/microi.startup-logo.js?d=2026112401"></script>
     <script>
       (function() {
         try {

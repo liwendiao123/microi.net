@@ -25,7 +25,10 @@ namespace Microi.net.Api
     [Route("api/[controller]/[action]")]
     public class LicenseController : Controller
     {
-        private static readonly HttpClient LicenseHttpClient = new HttpClient
+        private static readonly HttpClient LicenseHttpClient = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false
+        })
         {
             Timeout = TimeSpan.FromSeconds(30)
         };
@@ -288,6 +291,13 @@ namespace Microi.net.Api
             {
                 return Json(new DosResult(0, null, "授权申请参数不能为空"));
             }
+
+            // 申请含明文密码，部署品牌不一致时须在发出请求前停止。
+            if (DeploymentBrand.Normalize(request.PowerBy) != DeploymentBrand.PowerBy)
+            {
+                return Json(new DosResult(0, null, "前端与 API 的授权服务配置不一致，请联系管理员"));
+            }
+            request.PowerBy = null;
 
             try
             {
@@ -651,6 +661,8 @@ namespace Microi.net.Api
         public string Account { get; set; }
         /// <summary>License服务器的 sys_user 密码</summary>
         public string Password { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string PowerBy { get; set; }
         /// <summary>验证码ID</summary>
         public string CaptchaId { get; set; }
         /// <summary>验证码值</summary>

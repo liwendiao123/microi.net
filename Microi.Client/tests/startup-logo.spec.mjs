@@ -4,13 +4,13 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const scriptUrl = new URL('../public/static/js/microi.startup-logo.js', import.meta.url);
-function setup() {
+function setup(PowerBy) {
     const images = [];
     const nodes = Object.fromEntries(['logoCore', 'startupLogoRing', 'startupDefaultLogo', 'startupTenantLogo'].map(id => {
         const classes = new Set();
         return [id, { hidden: false, src: '', classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) } }];
     }));
-    const window = {};
+    const window = { PowerBy };
     vm.runInNewContext(readFileSync(scriptUrl, 'utf8'), {
         window, document: { getElementById: id => nodes[id] },
         Image: function () { images.push(this); }
@@ -68,4 +68,32 @@ test('startup markup uses the vector Microi brand fallback and current config re
     assert.match(html, /MicroiSetStartupLogo\(cfg\)/);
     assert.doesNotMatch(html, /lc\.innerHTML/);
     assert.match(store, /MicroiSetStartupLogo\(val\)/);
+});
+
+test('first paint selects the deployed logo and only CSWork bypasses a cached tenant logo', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const headScript = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
+    const logoScript = html.match(/<script>\s*(\(function \(logo\)[\s\S]*?)<\/script>/)[1];
+    const artwork = readFileSync(new URL('../public/static/img/logo/cswork.png', import.meta.url));
+    assert.deepEqual([...artwork.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+
+    for (const value of ['cswork', 'CSWork', 'cswork ', '', 'unknown']) {
+        const expectedCsWork = value === 'cswork';
+        const attributes = {};
+        const logo = { getAttribute: () => '/static/img/logo/logo20200526.svg' };
+        const document = {
+            documentElement: { setAttribute: (key, setting) => { attributes[key] = setting; } },
+            getElementById: () => logo
+        };
+        const context = vm.createContext({ document });
+        vm.runInContext(headScript.replace("var PowerBy = '';", `var PowerBy = ${JSON.stringify(value)};`), context);
+        vm.runInContext(logoScript, context);
+        assert.equal(context.PowerBy, expectedCsWork ? 'cswork' : '');
+        assert.equal(attributes['data-power-by'], expectedCsWork ? 'cswork' : undefined);
+        assert.equal(logo.src, expectedCsWork ? '/static/img/logo/cswork.png' : '/static/img/logo/logo20200526.svg');
+
+        const { images, apply } = setup(context.PowerBy);
+        apply({ SysLogo: 'https://cdn.example.test/cached.png' });
+        assert.equal(images.length, expectedCsWork ? 0 : 1);
+    }
 });

@@ -903,12 +903,18 @@ namespace Microi.net
         private static readonly ConcurrentQueue<PendingConsoleLog> PendingLogs = new ConcurrentQueue<PendingConsoleLog>();
         private static int _pendingLogCount;
         private readonly TextWriter _original;
+        private readonly string _powerBy;
         private readonly object _writeLock = new object();
         private readonly StringBuilder _partialLine = new StringBuilder();
 
-        public ConsoleLogInterceptor(TextWriter original)
+        public ConsoleLogInterceptor(TextWriter original) : this(original, DeploymentBrand.PowerBy)
+        {
+        }
+
+        internal ConsoleLogInterceptor(TextWriter original, string powerBy)
         {
             _original = original;
+            _powerBy = powerBy;
         }
 
         public override System.Text.Encoding Encoding => _original.Encoding;
@@ -979,7 +985,7 @@ namespace Microi.net
         private void RouteLine(string value)
         {
             if (string.IsNullOrWhiteSpace(value)) return;
-            var normalized = NormalizeLine(value);
+            var normalized = NormalizeLine(value, _powerBy);
             if (IsPlatformCritical(value))
             {
                 _original.WriteLine(normalized);
@@ -995,7 +1001,7 @@ namespace Microi.net
         /// Microi：【✅成功|❌失败】【yyyy-MM-dd HH:mm:ss】内容。
         /// 已有时间保留为事件发生时间；没有时间的宿主、插件和第三方输出补当前时间。
         /// </summary>
-        internal static string NormalizeLine(string value)
+        internal static string NormalizeLine(string value, string powerBy = "")
         {
             var original = (value ?? string.Empty).Trim();
             var content = original;
@@ -1027,7 +1033,8 @@ namespace Microi.net
             var failed = explicitFailure || (!explicitSuccess && hasFailureSignal);
             var status = failed ? "【❌失败】" : "【✅成功】";
             var eventTime = timestamp ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            return $"Microi：{status}【{eventTime}】{content.Trim()}";
+            var brand = DeploymentBrand.Normalize(powerBy) == "cswork" ? "CSWork" : "Microi";
+            return $"{brand}：{status}【{eventTime}】{content.Trim()}";
         }
 
         private static bool RemoveFirstPrefix(ref string content, IEnumerable<string> prefixes)

@@ -33,19 +33,24 @@ test("upload remains available for licensed servers and uses the protected deplo
     assert.match(source, /WriteLicenseFile/);
 });
 
-async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 } } = {}) {
+async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 }, powerBy } = {}) {
     const source = await readFile(new URL("../src/views/system/license.vue", import.meta.url), "utf8");
     const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
         .replace(/^import .+;$/gm, "").replace("export default", "return");
-    const messages = [], requests = [];
+    const messages = [], requests = [], issuerReads = [];
     const component = new Function("ElMessage", "ElMessageBox", "LicenseSummary", "readLicenseFile", "hasPaidLicense", "licenseEditionLabel",
         "formatLicenseExpiration", "permanentLicenseExpiration",
-        "Refresh", "Monitor", "CopyDocument", "EditPen", "Promotion", "Search", "Download", "Upload", "Connection", script)(
+        "Refresh", "Monitor", "CopyDocument", "EditPen", "Promotion", "Search", "Download", "Upload", "Connection",
+        "globalThis", "fetch", script)(
         { success: value => messages.push(["success", value]), error: value => messages.push(["error", value]), warning: value => messages.push(["warning", value]) },
         { confirm: async () => { if (confirmation !== "confirm") throw confirmation; } }, {},
         (await import(helper)).readLicenseFile, () => true, value => value,
         formatLicenseExpiration, permanentLicenseExpiration,
-        {}, {}, {}, {}, {}, {}, {}, {}, {}
+        {}, {}, {}, {}, {}, {}, {}, {}, {}, { PowerBy: powerBy },
+        async (url, options) => {
+            issuerReads.push({ url, options });
+            return { json: async () => ({ Code: 1, Data: { CaptchaRequired: false } }) };
+        }
     );
     let refreshes = 0;
     const instance = { ...component.data(), ...component.methods, isMainTenant: main, hid: "current-hid",
@@ -53,7 +58,7 @@ async function deploymentFixture({ main = true, confirmation = "confirm", respon
         DiyCommon: { Post(url, body, done, failed) { requests.push({ url, body }); response === "network-error" ? failed() : done(response); } },
         loadVerify(done) { refreshes++; done?.(); }, loadLicenseServers() {},
     };
-    return { instance, messages, requests, refreshes: () => refreshes };
+    return { instance, messages, requests, issuerReads, refreshes: () => refreshes };
 }
 
 test("online application uses the permanent UTC value only when selected", async () => {
@@ -75,6 +80,25 @@ test("online application uses the permanent UTC value only when selected", async
         ["/api/License/ApplyCurrentServer", finite],
         ["/api/License/ApplyCurrentServer", null]
     ]);
+});
+
+test("license issuer follows the exact deployment brand and the password stays on the protected submission path", async () => {
+    for (const powerBy of [undefined, "CSWork", "cswork ", "cswork"]) {
+        const cswork = powerBy === "cswork";
+        const { instance, requests, issuerReads } = await deploymentFixture({ powerBy });
+        instance.checkLicense();
+        assert.equal(issuerReads[0].url, `https://${cswork ? "api.chongstech.com" : "api.microi.net"}/api/License/Check`);
+        assert.deepEqual(JSON.parse(issuerReads[0].options.body), { HID: "current-hid" });
+        instance.captchaPolicyResolved = true;
+        instance.loadCaptcha = () => {};
+        Object.assign(instance.applyForm, {
+            Account: "fixture", Password: "fixture-password", Company: "fixture company", Name: "fixture name", Phone: "fixture phone"
+        });
+        instance.submitApply();
+        assert.equal(requests[0].url, "/api/License/ApplyCurrentServer");
+        assert.equal(requests[0].body.PowerBy, cswork ? "cswork" : undefined);
+        assert.equal(requests[0].body.Password, "fixture-password");
+    }
 });
 
 test("confirmed deployment sends the exact signed file through the existing protected endpoint", async () => {

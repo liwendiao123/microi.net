@@ -21,6 +21,7 @@
         } catch (e) { return ''; }
     }
     window.MicroiSetStartupLogo = function (config) {
+        if (window.PowerBy === 'cswork') return;
         var current = ++revision;
         var core = document.getElementById('logoCore');
         var ring = document.getElementById('startupLogoRing');

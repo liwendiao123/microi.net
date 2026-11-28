@@ -295,7 +295,8 @@ import LicenseSummary from "./components/license-summary.vue";
 import { formatLicenseExpiration, hasPaidLicense, licenseEditionLabel, permanentLicenseExpiration } from "@/utils/license-edition";
 import { readLicenseFile } from "@/utils/license-file";
 
-const LICENSE_API_BASE = "https://api.microi.net";
+const LICENSE_POWER_BY = globalThis.PowerBy === "cswork" ? "cswork" : "";
+const LICENSE_API_BASE = LICENSE_POWER_BY ? "https://api.chongstech.com" : "https://api.microi.net";
 
 export default {
     name: "system_license",
@@ -597,6 +598,7 @@ export default {
 
             self.applying = true;
             const param = {
+                ...(LICENSE_POWER_BY ? { PowerBy: LICENSE_POWER_BY } : {}),
                 HID: self.hid,
                 Account: self.applyForm.Account.trim(),
                 Password: self.applyForm.Password,
@@ -640,7 +642,7 @@ export default {
             });
         },
 
-        // 检查授权状态（从 api.microi.net，不发送authorization报文）
+        // 检查授权状态，不向签发服务发送当前平台会话凭据。
         checkLicense() {
             const self = this;
             if (!self.ensureMainTenant()) return;
