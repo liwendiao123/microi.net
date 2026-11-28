@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mergeCurrentUserAfterProfileSave } from '../src/platform/current-user-profile.mjs'
+import { mergeCurrentUserAfterProfileSave } from '../src/pages/native-form/utils/current-user-profile.mjs'
 
 const cachedUser = {
   Id: 'user-157',

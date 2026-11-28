@@ -470,20 +470,20 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		executeBusinessRowAction,
 		loadApprovalOpinions
 	} from '@/tenants/xjy/row-actions.js'
-	import relatedTabRecovery from '@/platform/related-tab-recovery.js'
+	import relatedTabRecovery from './utils/related-tab-recovery.js'
 	import MciBusinessRelatedList from '@/components/mci-business-related-list/mci-business-related-list.vue'
 	import { customerCaseChildField } from '@/tenants/xjy/native-table.js'
 	import XjyCustomerContractTotals from '@/tenants/xjy/components/customer-contract-totals.vue'
 	import XjyOrderProductOverview from '@/tenants/xjy/components/order-product-overview.vue'
-	import XjyDeviceIoTActions from '@/tenants/xjy/components/device-iot-actions.vue'
-	import XjyDeviceIoTControls from '@/tenants/xjy/components/device-iot-controls.vue'
-	import XjyDeviceIoTSchedule from '@/tenants/xjy/components/device-iot-schedule.vue'
+	import XjyDeviceIoTActions from './components/device-iot-actions.vue'
+	import XjyDeviceIoTControls from './components/device-iot-controls.vue'
+	import XjyDeviceIoTSchedule from './components/device-iot-schedule.vue'
 	import { deviceActionSectionKey as findDeviceActionSectionKey } from '@/tenants/xjy/device-detail-actions.mjs'
-	import { deviceControlFields, isDeviceControlField } from '@/tenants/xjy/device-iot-control.mjs'
+	import { deviceControlFields, isDeviceControlField } from './utils/device-iot-control.mjs'
 	import { isDeviceIoTSelector, isUnboundDeviceIoTTab } from '@/tenants/xjy/device-iot-actions.mjs'
 	import { customerContractTotalsVisible, loadCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
-	import { customerRelationQuery } from '@/tenants/xjy/customer-relation-query.mjs'
-	import { customerRelationPermissions } from '@/tenants/xjy/customer-detail-permissions.mjs'
+	import { customerRelationQuery } from './utils/customer-relation-query.mjs'
+	import { customerRelationPermissions } from './utils/customer-detail-permissions.mjs'
 	import {
 		canGenerateDeviceQrCode,
 		resolveDeviceProductId,

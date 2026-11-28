@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
-import { taskDraftMediaStore } from '../src/tenants/xjy/task-draft-media.mjs'
+import { taskDraftMediaStore } from '../src/pages/native/utils/task-draft-media.mjs'
 
 const read = path => fs.readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const cacheSource = read('platform/cache.js').replace(/export default[\s\S]*$/, '').replace(/export /g, '')

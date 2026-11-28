@@ -1576,7 +1576,9 @@ function buildMockResponse(request) {
     if (visualTaskTypeCounts && table === 'Diy_ShouhouDD') {
       const selectedType = (body._Where || []).find(item => item.Name === 'Leixing')?.Value;
       const selectedState = (body._Where || []).find(item => item.Name === 'Zhuangtai')?.Value;
-      const count = selectedType ? visualAuthorizedTaskTypeCounts[selectedType] || 0 : selectedState ? ({ '待接单': 215, '待服务': 7, '待客服验收': 1 }[selectedState] || 0) : 228;
+      const typeCount = (Array.isArray(selectedType) ? selectedType : [selectedType])
+        .reduce((total, type) => total + (visualAuthorizedTaskTypeCounts[type] || 0), 0);
+      const count = selectedType ? typeCount : selectedState ? ({ '待接单': 215, '待服务': 7, '待客服验收': 1 }[selectedState] || 0) : 228;
       return { Code: 1, Data: body._SelectFields?.length === 1 ? [] : [taskDetail], DataCount: count };
     }
     const result = moduleRows[table] || { rows: [], count: 0, statistics: {} };
@@ -3162,7 +3164,11 @@ async function main() {
         if (target.taskTypeCounts) {
           await waitForExpression(cdp, `[...document.querySelectorAll('.type-chip')].some(item => item.innerText.replace(/\\s/g,'') === '安装8')`);
           const state = await cdp.send('Runtime.evaluate', { expression: `({ scope: document.querySelector('.scope-chip.active')?.innerText, types: [...document.querySelectorAll('.type-chip')].map(item => item.innerText.replace(/\\s/g,'')) })`, returnByValue: true });
-          if (state.result.value?.scope !== '全部有权' || !['安装8','维修2','保养37','换芯+保养96'].every(value => state.result.value.types.includes(value))) fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
+          if (state.result.value?.scope !== '全部有权' ||
+              !['安装8', '维修2', '保养37', '换芯+保养101'].every(value => state.result.value.types.includes(value)) ||
+              state.result.value.types.some(value => /^换芯\d/.test(value))) {
+            fail(`全部有权类型计数错误: ${JSON.stringify(state.result.value)}`);
+          }
         }
         const taskDraft = target.name === 'task-feedback-payment' ? await testPaymentTaskDraft(cdp, viewport) : null;
         if (taskDraft) crossPageChecks.push(`task-draft-${viewport.name}`);

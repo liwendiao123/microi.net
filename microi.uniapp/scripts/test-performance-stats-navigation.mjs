@@ -8,7 +8,7 @@ import {
   buildPerformanceModuleOptions,
   buildPerformanceTaskOptions,
   PERSONAL_FILTER_BY_MODULE
-} from '../src/tenants/xjy/performance-stats.mjs'
+} from '../src/pages/business/utils/performance-stats.mjs'
 
 const statsSource = fs.readFileSync(new URL('../src/pages/business/stats.vue', import.meta.url), 'utf8')
 const businessRuntimeSource = fs.readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')

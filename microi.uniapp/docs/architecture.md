@@ -207,7 +207,7 @@ mtime 不变，并覆盖夹具激活失败后的恢复和清理。否则即使�
 每次进入和下拉刷新回读配置，列表缓存按菜单版本、字段定义和字段集隔离；
 授权或配置读取失败时清空旧列表并提供重试入口。
 
-`src/platform/form-record-adapter.js` 负责少数不能直接复用普通菜单 CRUD 的
+`src/pages/native-form/utils/form-record-adapter.js` 负责少数不能直接复用普通菜单 CRUD 的
 安全域。默认 `form-engine` 适配器继续携带真实菜单上下文；`current-user`
 适配器读取当前 Token 对应的本人资料，并只提交服务端允许的自助字段。
 

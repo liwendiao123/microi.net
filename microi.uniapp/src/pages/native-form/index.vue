@@ -359,12 +359,12 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		setUser
 	} from '@/utils/request.js'
 	import { canEditMenuRecord } from '@/platform/menu-permission.js'
-	import { nativeFormActions } from '@/platform/native-form-actions.mjs'
+	import { nativeFormActions } from './utils/native-form-actions.mjs'
 	import { executeViewAction } from '@/platform/view-actions.js'
 	import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 	import { isReadOnlyTable } from '@/platform/configured-read-api.mjs'
 	import { findMenu } from '@/platform/business-runtime.js'
-	import { buildFormSubsections } from '@/platform/form-subsections.mjs'
+	import { buildFormSubsections } from './utils/form-subsections.mjs'
 	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 	import { createChildDraftSession, disposeChildDraftSession, flushChildDrafts } from '@/platform/child-form-drafts.mjs'
 	import { buildTableChildDefaultValues } from '@/platform/table-child-defaults.js'
@@ -385,7 +385,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		loadNativeFormRecord,
 		normalizeFormRecordAdapter,
 		saveNativeFormRecord
-	} from '@/platform/form-record-adapter.js'
+	} from './utils/form-record-adapter.js'
 	import {
 		compileFormConfig,
 		loadModuleViewManifest

@@ -73,6 +73,8 @@ microi update --background --workspace "<工作区绝对路径>" --json
 也不能仅凭 CLI 可用或某次修复通过，保证其它用户的宿主、信任和工具注入必然成功。
 
 - 用 `microi profile list --workspace "<工作区绝对路径>" --json`，按导入 JSON 的 `ApiBase + OsClient + OsClientType + OsClientNetwork` 完整匹配稳定 `mcpName`；后续固定该 Profile，保留已有连接和模型配置。Token 仅进 CLI 加密存储，不写命令参数、源码或日志，不需要账号密码。
+- CLI 用提示词中的会话验证当前身份及目标租户的 MCP 状态，再保存到选定连接。MCP 返回 403 或校验期间连接凭据已变化时，导入失败并保留已有会话。Trae 在项目设置中启用 `.trae/mcp.json` 后，实际调用同一连接的 `microi_get_status`，再报告连接可用。
+- 加载新版本的 stdio MCP 在调用前读取精确连接的新会话，旧请求的迟到续签不能覆盖新账号。使用已确认的新会话仍出现 HTTP 403 时，核对目标租户和动作授权。
 - WorkBuddy 按下方“原生注册与验收”执行明确的 `--host workbuddy --profile <mcpName>` 初始化和诊断，核对实际配置路径、编码、原生条目、禁用与信任状态；其它宿主沿各自入口。不要为不存在的连接索要信任，也不改宿主审批记录。
 - 优先使用现有 `microi_codex`（先 `profiles`，再按 Profile 调用 `microi_get_status`）或同源原始工具，不能仅搜索 `microi_*` 前缀就认定无工具。仅当当前对话未注入可用入口且宿主允许终端时，按下方“当前对话没有吾码工具时继续工作”的官方 CLI 通道继续；不手写 stdio 桥接，不改走 HTTP/SQL，不硬编码工具数量。
 - 分别报告原生配置、信任/启用、原生工具调用和 CLI 调用结果；仅 CLI 成功时原生接入仍未确认。`mcp-tool-list.json` 只是工具缓存，不能证明当前对话已注册或热加载；不把立即新开会话当作继续工作的前置条件。

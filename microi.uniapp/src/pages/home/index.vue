@@ -141,7 +141,7 @@ import { buildFallbackHomeMetrics, buildHomeTodoItems } from '@/platform/home-to
 import { readRecentModules, rememberRecentModule } from '@/platform/home-recent.js'
 import { openModuleEntry } from '@/platform/module-navigation.mjs'
 import { resolveSemanticIcon } from '@/platform/semantic-icon.mjs'
-import { loadReminders } from '@/platform/reminders.js'
+import { loadReminders } from '@/pages/native/utils/reminders.js'
 import { scheduleNoticeInbox } from '@/platform/schedule-notice-inbox.js'
 import shareMixin from '@/utils/share.js'
 import { reLaunchToLogin } from '@/platform/auth-entry.mjs'

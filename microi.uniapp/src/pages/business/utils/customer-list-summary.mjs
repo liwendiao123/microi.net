@@ -1,4 +1,4 @@
-import { CUSTOMER_CONTRACT_TOTALS_ENGINE } from './customer-contract-totals.mjs'
+import { CUSTOMER_CONTRACT_TOTALS_ENGINE } from '../../../tenants/xjy/customer-contract-totals.mjs'
 
 // 共用客户卡片的合同汇总口径；分页、权限与金额计算全部由后端处理。
 export async function loadCustomerListSummary({ menuId, filters = {}, selectedStatus = '', validOnly = true, run } = {}) {

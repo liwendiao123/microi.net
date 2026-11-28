@@ -104,7 +104,7 @@
 <script>
 import { V8 } from '@/utils/request.js'
 import { applyWorkdaySchedule, calendarCanRetry, calendarMaxDate, calendarNeedsPolling, calendarSyncLabel,
-  createDeviceScheduleSession, emptySchedule, normalizeDateException, scheduleLocked, scheduleWeekdays } from '../device-iot-schedule.mjs'
+  createDeviceScheduleSession, emptySchedule, normalizeDateException, scheduleLocked, scheduleWeekdays } from '../utils/device-iot-schedule.mjs'
 
 export default {
   name: 'XjyDeviceIoTSchedule',

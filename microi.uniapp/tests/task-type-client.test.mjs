@@ -18,12 +18,17 @@ function client({ failType = '' } = {}) {
     buildPeriodRange: () => ['2026-10-01 00:00:00', '2026-10-31 23:59:59'],
     cachedRequest: async (_key, request) => ({ data: await request() }),
     // 复现客户端列表有数据、旧聚合入口全为零的实际故障。
-    callApiEngine: async () => ({ Code: 1, Data: types.map(Value => ({ Value, count: 0 })), DataAppend: { PeriodCounts: { month: 228 } } }),
+    callApiEngine: async () => ({
+      Code: 1,
+      Data: [...types, '换芯'].map(Value => ({ Value, count: 0 })),
+      DataAppend: { PeriodCounts: { month: 228 } }
+    }),
     post: async (url, query) => {
       requests.push({ url, query }); maximum = Math.max(maximum, ++active)
       await new Promise(resolve => setTimeout(resolve, 1))
       active--
-      const type = query._Where.find(item => item.Name === 'Leixing').Value
+      const condition = query._Where.find(item => item.Name === 'Leixing')
+      const type = condition.Type === 'In' ? condition.Value[1] : condition.Value
       return type === failType ? { Code: 0, Msg: '无权访问' } : { Code: 1, Data: [], DataCount: expected[types.indexOf(type)] }
     }
   }
@@ -40,6 +45,9 @@ test('旧类型接口全零时，类型角标仍按列表授权计数显示真�
   assert.deepEqual(Object.keys(result.typeCounts), types, '并发完成顺序不能改变字典中的类型顺序')
   assert.equal(result.periodCounts.month, 228)
   assert.equal(requests.length, types.length)
+  const combined = requests.flatMap(({ query }) => query._Where)
+    .find(item => item.Name === 'Leixing' && item.Type === 'In')
+  assert.deepEqual(Array.from(combined.Value), ['换芯', '换芯+保养'])
   assert.ok(maximum() <= 3)
   for (const { url, query } of requests) {
     assert.equal(url, '/apiengine/platform-module-data')

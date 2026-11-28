@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const sdk = readFileSync(resolve(root, 'src/utils/microi.v8.js'), 'utf8')
-const adapter = readFileSync(resolve(root, 'src/platform/form-record-adapter.js'), 'utf8')
+const adapter = readFileSync(resolve(root, 'src/pages/native-form/utils/form-record-adapter.js'), 'utf8')
 const uploader = readFileSync(resolve(root, 'src/components/mci-media-uploader/mci-media-uploader.vue'), 'utf8')
 const nativeField = readFileSync(resolve(root, 'src/components/mci-native-field/mci-native-field.vue'), 'utf8')
 const nativeForm = readFileSync(resolve(root, 'src/pages/native-form/index.vue'), 'utf8')

@@ -276,7 +276,7 @@
 		loadNativeFormRecord,
 		normalizeFormRecordAdapter,
 		saveNativeFormRecord
-	} from '@/platform/form-record-adapter.js'
+	} from './utils/form-record-adapter.js'
 	import {
 		compileFormConfig,
 		loadModuleViewManifest

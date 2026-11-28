@@ -31,7 +31,7 @@ import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import MciTableSelector from '@/components/mci-table-selector/mci-table-selector.vue'
 import { DEVICE_IOT_TABLE, IOT_DEVICE_TABLE, deviceIoTField, deviceIoTMenuId,
   deviceIoTPolicy, assertDeviceIoTAction, deviceIoTWhere, saveDeviceIoTBinding,
-  newIoTDeviceDefaults, deviceIoTSelectorField, IOT_SELECTOR_FIELDS } from '../device-iot-actions.mjs'
+  newIoTDeviceDefaults, deviceIoTSelectorField, IOT_SELECTOR_FIELDS } from '../../../tenants/xjy/device-iot-actions.mjs'
 
 export default {
   name: 'XjyDeviceIoTActions',

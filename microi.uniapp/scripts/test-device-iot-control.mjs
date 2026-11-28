@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { deviceActionSectionKey } from '../src/tenants/xjy/device-detail-actions.mjs'
-import { createDeviceControlSession, deviceControlFields, deviceControlActions, DEVICE_CONTROL_OPERATIONS, newDeviceCommandId } from '../src/tenants/xjy/device-iot-control.mjs'
+import { createDeviceControlSession, deviceControlFields, deviceControlActions, DEVICE_CONTROL_OPERATIONS, newDeviceCommandId } from '../src/pages/business/utils/device-iot-control.mjs'
 
 const descriptor = () => ({ Ready: true, Capabilities: { Operations: DEVICE_CONTROL_OPERATIONS.map(item => item.key) },
   FilterReset: { Ready: true, Filters: [{ Level: 2, Basis: 'server-basis', Used: 42, Threshold: 360, Enabled: 1 }] } })
@@ -256,7 +256,7 @@ test('错误的最近指令不能冒充本次结果，查询失败关闭旧能�
 
 test('小程序编号格式兼容现有后端，控制卡片含双列、展开、触摸区与反馈', () => {
   assert.match(newDeviceCommandId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  const component = fs.readFileSync(new URL('../src/tenants/xjy/components/device-iot-controls.vue', import.meta.url), 'utf8')
+  const component = fs.readFileSync(new URL('../src/pages/business/components/device-iot-controls.vue', import.meta.url), 'utf8')
   assert.match(component, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
   assert.match(component, /更多控制/)
   assert.match(component, /min-height: 46px/)

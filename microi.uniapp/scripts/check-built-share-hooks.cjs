@@ -8,7 +8,8 @@ const routes = [
   ...pagesJson.subPackages.flatMap((pkg) => pkg.pages.map((page) => `${pkg.root}/${page.path}`))
 ]
 const outputMode = process.argv[2] === 'dev' ? 'dev' : 'build'
-const buildRoot = path.join(root, `dist/${outputMode}/mp-weixin`)
+const buildRoot = process.env.UNI_OUTPUT_DIR ? path.resolve(process.env.UNI_OUTPUT_DIR)
+  : path.join(root, `dist/${outputMode}/mp-weixin`)
 
 for (const route of routes) {
   const pageFile = path.join(buildRoot, `${route}.js`)

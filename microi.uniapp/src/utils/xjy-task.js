@@ -114,6 +114,10 @@ function validCoordinatePair(latitude, longitude) {
     !(lat === 0 && lng === 0)
 }
 
+export function normalizeTaskServiceType(type) {
+  return type === '换芯' ? '换芯+保养' : type
+}
+
 export function normalizeTask(row = {}) {
   return {
     ...row,
@@ -126,7 +130,7 @@ export function normalizeTask(row = {}) {
     installationPhone: row.AnzhuangLXRDH || '',
     deviceCount: row.deviceCount ?? null,
     address: `${formatRegion(row.Chengshi)}${row.Dizhi || ''}`,
-    type: formatFieldValue(row.Leixing || row.ShouhouLX || '售后服务', '', { empty: '' }),
+    type: normalizeTaskServiceType(formatFieldValue(row.Leixing || row.ShouhouLX || '售后服务', '', { empty: '' })),
     state: formatFieldValue(row.Zhuangtai, '', { empty: '' }),
     serviceUser: formatFieldValue(row.ShouhouRY, '', { empty: '' }),
     serviceUserId: row.ShouhouRYID || '',
@@ -168,7 +172,9 @@ export async function loadTasks(options = {}) {
     ...(Array.isArray(options.extraWhere) ? options.extraWhere : [])
   ]
   if (options.state) where.push({ Name: 'Zhuangtai', Type: 'Like', Value: options.state })
-  if (options.type) where.push({ Name: 'Leixing', Type: '=', Value: options.type })
+  const type = normalizeTaskServiceType(options.type)
+  if (type === '换芯+保养') where.push({ Name: 'Leixing', Type: 'In', Value: ['换芯', type] })
+  else if (type) where.push({ Name: 'Leixing', Type: '=', Value: type })
   if (options.city && !where.some((item) => String(item && item.Name || '').toLowerCase() === 'chengshi')) {
     where.push({ Name: 'Chengshi', Type: 'Like', Value: options.city })
   }
@@ -253,7 +259,7 @@ function buildTaskStatisticsPayload(filters = {}) {
     keyword: filters.keyword || '',
     isClicked: normalizeTaskScope(filters.scope, filters.mineOnly) !== 'all',
     taskScope: normalizeTaskScope(filters.scope, filters.mineOnly),
-    selectedType: filters.type || '',
+    selectedType: normalizeTaskServiceType(filters.type) || '',
     periodDateField: filters.dateField || 'YujiSHSJ',
     PeriodRanges: periodRanges
   }
@@ -266,7 +272,8 @@ export async function loadTaskSummaryCounts(filters = {}) {
   try {
     const result = ensureSuccess(await callApiEngine('type-tongji', buildTaskStatisticsPayload(filters)), '任务统计加载失败')
     const typeCounts = {}
-    const types = [...new Set((result.Data || []).map((item) => String(item.Value || item.Name || '').trim()).filter(Boolean))]
+    const types = [...new Set((result.Data || []).map((item) =>
+      normalizeTaskServiceType(String(item.Value || item.Name || '').trim())).filter(Boolean))]
     types.forEach((type) => { typeCounts[type] = null })
     // 类型字典沿用现有接口；数量与列表共用真实菜单授权及全部筛选。
     // 旧统计入口会把普通账号查询失败转为零，不能继续将其 count 当作列表数量。

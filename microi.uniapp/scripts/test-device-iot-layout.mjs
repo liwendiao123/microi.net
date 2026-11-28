@@ -5,8 +5,8 @@ import vm from 'node:vm'
 import * as visibility from '../src/platform/native-field-visibility.mjs'
 import { nativeTreeConfig } from '../src/platform/native-tree-options.mjs'
 import { composeDetailPhoneRows } from '../src/platform/detail-contact-phone.mjs'
-import { createDeviceControlSession, deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/tenants/xjy/device-iot-control.mjs'
-import * as schedule from '../src/tenants/xjy/device-iot-schedule.mjs'
+import { createDeviceControlSession, deviceControlActions, deviceControlFields, isDeviceControlField } from '../src/pages/business/utils/device-iot-control.mjs'
+import * as schedule from '../src/pages/business/utils/device-iot-schedule.mjs'
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
 const nativeSource = read('../src/platform/native-form.js').replace(/import[\s\S]*?from ['"][^'"]+['"]/g, '').replace(/export default[\s\S]*$/, '').replace(/export /g, '')
@@ -124,7 +124,7 @@ test('更多控制是原loT按钮内的入口，不新增独立折叠分组，�
 })
 
 test('周计划关闭保留草稿和原编号；下发中防误关，查询中可关闭', () => {
-  const source = read('../src/tenants/xjy/components/device-iot-schedule.vue')
+  const source = read('../src/pages/business/components/device-iot-schedule.vue')
   const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import[\s\S]*?from ['"][^'"]+['"]/gm, '').replace('export default', 'return')
   const component = new Function(script)()
@@ -144,7 +144,7 @@ test('周计划关闭保留草稿和原编号；下发中防误关，查询中�
 })
 
 const controlComponent = call => {
-  const script = read('../src/tenants/xjy/components/device-iot-controls.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+  const script = read('../src/pages/business/components/device-iot-controls.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import .*$/gm, '').replace('export default', 'return')
   return new Function('V8', 'createDeviceControlSession', script)(
     { ApiEngine: { Run: call } }, createDeviceControlSession)
@@ -274,7 +274,7 @@ test('刷新不会丢弃执行中或结果未知的原指令会话', () => {
 function scheduleComponent() {
   const modals = []
   const events = []
-  const script = read('../src/tenants/xjy/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+  const script = read('../src/pages/business/components/device-iot-schedule.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import[\s\S]*?from ['"][^'"]+['"]/gm, '').replace('export default', 'return')
   const component = new Function(...Object.keys(schedule), 'uni', script)(...Object.values(schedule), { showModal: options => modals.push(options) })
   const context = { ...component.data(), allowed: true, visible: true, editingDisabled: false, canSend: true, $nextTick: run => run(), $emit: event => events.push(event) }

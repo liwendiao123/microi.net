@@ -1,5 +1,5 @@
-import { collectModuleActions, isActionVisible } from './view-schema-core.mjs'
-import { hasExactMenuPermission } from './menu-permission.js'
+import { collectModuleActions, isActionVisible } from '../../../platform/view-schema-core.mjs'
+import { hasExactMenuPermission } from '../../../platform/menu-permission.js'
 
 function buttonList(value) {
   if (typeof value === 'string') {

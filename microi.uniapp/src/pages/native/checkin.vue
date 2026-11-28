@@ -122,14 +122,14 @@ import {
   checkinDetailFormOptions,
   checkinTimeLabel,
   normalizeCheckinStatistics
-} from '@/platform/checkin-statistics.mjs'
+} from './utils/checkin-statistics.mjs'
 import {
   checkinPhotoUploadStatusText,
   createCheckinPhoto,
   getUploadedCheckinPhotoData,
   queuedCheckinPhotos,
   updateCheckinPhotoUploadState
-} from '@/platform/checkin-photo-upload.mjs'
+} from './utils/checkin-photo-upload.mjs'
 import { updateTask } from '@/utils/xjy-task.js'
 import MciVisitTargetFields from '@/components/mci-visit-target-fields/mci-visit-target-fields.vue'
 

@@ -1,4 +1,4 @@
-import { nativeFieldRoleVisibility } from '../../platform/native-field-visibility.mjs'
+import { nativeFieldRoleVisibility } from '../../../platform/native-field-visibility.mjs'
 
 export const DEVICE_CONTROL_ENGINE = 'xjy-device-iot-control'
 export const DEVICE_CONTROL_OPERATIONS = [

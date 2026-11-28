@@ -15,7 +15,7 @@ import appConfig from '@/config.js'
 import { getToken, getUser, post } from '@/utils/request.js'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { createServiceNotificationClient, isServiceNotificationAuthorizeUrl } from '@/platform/service-notifications.mjs'
+import { createServiceNotificationClient, isServiceNotificationAuthorizeUrl } from './utils/service-notifications.mjs'
 
 const bindingCheckInterval = 2500
 const bindingCheckTimeout = 90000

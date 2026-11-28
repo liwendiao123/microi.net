@@ -305,9 +305,9 @@ import MciBusinessCard from '@/components/mci-business-card/mci-business-card.vu
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import MciRestrictedRecordCard from '@/components/mci-restricted-record-card/mci-restricted-record-card.vue'
 import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, customerContractTotalsSupported, customerContractTotalsVisible, hydrateCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
-import { loadCustomerListSummary } from '@/tenants/xjy/customer-list-summary.mjs'
-import { statusOnlyListSupported, listSummaryHidden, loadStatusListCounts } from '@/tenants/xjy/list-status-counts.mjs'
-import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from '@/tenants/xjy/order-list-summary.mjs'
+import { loadCustomerListSummary } from './utils/customer-list-summary.mjs'
+import { statusOnlyListSupported, listSummaryHidden, loadStatusListCounts } from './utils/list-status-counts.mjs'
+import { ORDER_CONTRACT_TOTALS_ENGINE, orderContractTotalsSupported, loadOrderListSummary } from './utils/order-list-summary.mjs'
 import { contractExpiryLabel } from '@/tenants/xjy/contract-expiry.mjs'
 import {
   formatDateTime,

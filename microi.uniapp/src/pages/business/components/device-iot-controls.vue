@@ -31,7 +31,7 @@
 
 <script>
 import { V8 } from '@/utils/request.js'
-import { createDeviceControlSession, deviceControlActions, deviceControlFields } from '../device-iot-control.mjs'
+import { createDeviceControlSession, deviceControlActions, deviceControlFields } from '../utils/device-iot-control.mjs'
 
 const modal = options => new Promise(resolve => uni.showModal({ ...options, success: value => resolve(value.confirm), fail: () => resolve(false) }))
 

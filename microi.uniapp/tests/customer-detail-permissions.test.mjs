@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { customerRelationPermissions } from '../src/tenants/xjy/customer-detail-permissions.mjs'
+import { customerRelationPermissions } from '../src/pages/business/utils/customer-detail-permissions.mjs'
 
 const field = { Name: 'DingdanLB', config: { TableChildTableId: 'orders-table', TableChildSysMenuId: 'orders-menu' } }
 const definition = { childFields: [field] }

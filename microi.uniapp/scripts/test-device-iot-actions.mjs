@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { deviceIoTPolicy, deviceIoTWhere, saveDeviceIoTBinding, newIoTDeviceDefaults,
+import vm from 'node:vm'
+import { IOT_DEVICE_TABLE, deviceIoTPolicy, deviceIoTWhere, saveDeviceIoTBinding, newIoTDeviceDefaults,
   isDeviceIoTSelector } from '../src/tenants/xjy/device-iot-actions.mjs'
 
 const definition = { fields: [
@@ -80,10 +81,29 @@ test('新增从合同权威数据补齐商家与设备默认值，不提前关�
     loadOrder: async () => ({ Code: 0, Msg: '无权读取合同' })
   }), /无权读取合同/)
 })
+test('IoT 型号选择、改选和清空更新随表单提交的设备名称', async () => {
+  const source = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
+    .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
+    .replace(/export default/g, 'const hooks =').replace(/export (?=(?:async )?function|const)/g, '')
+  const hooks = vm.runInNewContext(`${source}\nhooks`, { IOT_DEVICE_TABLE })
+  const field = { Name: 'DeviceModel' }
+  for (const initial of [{}, { DeviceModel: '旧型号', DeviceName: '历史名称' }]) {
+    const form = { ...initial }
+    const formContext = { tableName: IOT_DEVICE_TABLE, form,
+      patchForm(values) { Object.assign(form, values) } }
+    assert.deepEqual(form, initial)
+    await hooks.handleFieldSelect(formContext, { field, value: 'A', raw: { ShangpinMC: '设备 A' } })
+    assert.equal(form.DeviceName, '设备 A')
+    await hooks.handleFieldSelect(formContext, { field, value: 'B', option: { raw: { ShangpinMC: '设备 B' } } })
+    assert.equal(form.DeviceName, '设备 B')
+    await hooks.handleFieldSelect(formContext, { field, value: '', cleared: true })
+    assert.equal(form.DeviceName, '')
+  }
+})
 test('详情使用原生管理组件，选择器支持定制触发及提交，不执行前端 V8', () => {
   const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')
   const page = read('../src/pages/business/detail.vue')
-  const component = read('../src/tenants/xjy/components/device-iot-actions.vue')
+  const component = read('../src/pages/business/components/device-iot-actions.vue')
   const selector = read('../src/components/mci-table-selector/mci-table-selector.vue')
   assert.match(page, /<XjyDeviceIoTActions/)
   assert.match(page, /!isDeviceIoTSelector\(this.moduleConfig.table, item.field\)/)

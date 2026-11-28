@@ -1,4 +1,4 @@
-import { hasExactMenuPermission, hasExactTablePermission } from '../../platform/menu-permission.js'
+import { hasExactMenuPermission, hasExactTablePermission } from '../../../platform/menu-permission.js'
 
 function configOf(field) {
   try { return field?.config || (typeof field?.Config === 'string' ? JSON.parse(field.Config) : field?.Config) || {} } catch { return {} }

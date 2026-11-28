@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { customerRelationQuery } from '../src/tenants/xjy/customer-relation-query.mjs'
-import { customerRelationPermissions } from '../src/tenants/xjy/customer-detail-permissions.mjs'
+import { customerRelationQuery } from '../src/pages/business/utils/customer-relation-query.mjs'
+import { customerRelationPermissions } from '../src/pages/business/utils/customer-detail-permissions.mjs'
 
 const definition = { table: { Id: 'customers' }, childFields: ['orders', 'devices'].map(name => ({
   Id: name + '-field', Name: name === 'orders' ? 'DingdanLB' : 'Shebei', Config: JSON.stringify({ TableChildTableId: name, TableChildSysMenuId: name + '-menu', TableChildFkFieldName: 'KehuID' })
