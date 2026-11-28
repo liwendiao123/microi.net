@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.24",
+  "version": "v9.1.29",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.55 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
-  "releaseTime": "2026-11-27 00:46:58"
+  "title": "兼容旧目录的删除标志存储类型",
+  "changeType": "Fix",
+  "content": "系统账号、机构、角色和岗位表的 IsDeleted 兼容既有 BIT 与整数布尔类型，可信应用安装保留正常的列与数据，并继续执行原有的目录保护。",
+  "releaseTime": "2026-11-28 13:00:13"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.50",
+  "version": "v8.8.51",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.55 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
-  "releaseTime": "2026-11-27 00:46:58"
+  "title": "修复账号按钮触发的受管子租户安装错误",
+  "changeType": "Fix",
+  "content": "将显示密码按钮按表单控件发布，旧租户升级不再为按钮建列。继续使用既有的管理员、当前租户和密码查看权限校验。",
+  "releaseTime": "2026-11-28 12:24:18"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,13 +73,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.22",
+  "version": "v8.7.24",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "企业统一目录纳管与账号删除修复",
+  "title": "修复账号按钮触发的受管子租户安装错误",
   "changeType": "Fix",
-  "content": "支持按系统一键纳管及续接已准备的计划，存量记录默认保留本地。主租户具名管理员可按目标应用角色分配。修复删除账号错误触发密码准备。",
-  "releaseTime": "2026-11-27 00:46:40"
+  "content": "将显示密码按钮按表单控件发布，旧租户升级不再为按钮建列。继续使用既有的管理员、当前租户和密码查看权限校验。",
+  "releaseTime": "2026-11-28 12:24:18"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",

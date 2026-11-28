@@ -37,7 +37,7 @@ function fixture(options={}){
   normalizeApplicationPath:v=>String(v||'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,''),
   applicationFileSha256Base64:s=>hash(Buffer.from(s,'base64')),base64DecodedSize:s=>Buffer.from(s,'base64').length,
   applicationFileName:p=>p.split('/').at(-1),applicationFileType:p=>p.split('.').at(-1),
-  appId,appKey:'demo',appName:'演示',appType:'MicroService',sourceRoot:root,sourceFiles:[file],bundleIndex:0,totalBundleAssets:0,
+  appId,appKey:'demo',appName:'演示',appType:'MicroService',sourceRoot:root,sourceTenant:tenant,sourceFiles:[file],bundleIndex:0,totalBundleAssets:0,
   backgroundChunkingEnabled:false,backgroundCheckpoint:{},existingApplicationAssets:{[filePath.toLowerCase()]:existing},
   stats:{ApplicationSourceFilesReused:0,ApplicationSourceFiles:0},reportProgress:()=>{},
   shouldContinueApplicationAssets:()=>false,markApplicationAssetUploaded:()=>calls.push(['budget']),
@@ -74,12 +74,23 @@ test('copy failure is distinguished from content mismatch and retries are bounde
  const f=fixture({copyFailure:true});assert.throws(f.run,/PRIVATE_SOURCE_OBJECT_COPY_FAILED.*storage copy failed/);
  assert.equal(f.calls.filter(c=>c[0]==='copy').length,2);assert.equal(f.writes.length,0);
 });
-test('source data in a public bucket is rejected before copying or changing metadata',()=>{
- const f=fixture();f.ctx.existingApplicationAssets[f.file.Path.toLowerCase()].StorageScope='Public';assert.throws(f.run,/PRIVATE_SOURCE_/);assert.equal(f.writes.length,0);
+test('public storage metadata is replaced from package bytes without using the public object',()=>{
+ const f=fixture({canonical:true});
+ f.ctx.existingApplicationAssets[f.file.Path.toLowerCase()].StorageScope='Public';
+ f.objects.delete(f.target);
+ f.run();
+ assert.equal(f.calls[0][0],'upload');
+ assert.equal(f.writes[0].HdfsPath,f.target);
+ assert.equal(f.writes[0].StorageScope,'Private');
 });
-test('source outside this application or tenant is rejected before storage access',()=>{
+test('historical pointers outside the application or tenant are replaced without accessing those objects',()=>{
  for(const path of ['/other-tenant/ai-app-source/appabc/x','/qa-tenant/ai-app-source/other-app/x','/qa-tenant/ai-app-source/appabc/../x']){
-  const f=fixture();f.ctx.existingApplicationAssets[f.file.Path.toLowerCase()].HdfsPath=path;assert.throws(f.run,/PRIVATE_SOURCE_/);assert.equal(f.writes.length,0);assert.equal(f.calls.length,0);
+  const f=fixture();
+  f.ctx.existingApplicationAssets[f.file.Path.toLowerCase()].HdfsPath=path;
+  f.run();
+  assert.equal(f.calls[0][0],'upload');
+  assert.ok(f.calls.every(([,options])=>options?.FilePathName!==path&&options?.Path!==path));
+  assert.equal(f.writes[0].HdfsPath,f.target);
  }
 });
 test('a durable earlier source slice reuses verified canonical metadata without rehashing the prefix',()=>{

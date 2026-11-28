@@ -133,7 +133,8 @@ function extractAssignedFunction(sourceText, name) {
   const dependencies = (['buildPhysicalColumnDefinition', 'syncPhysicalColumnsFromPackage'].includes(name)
     ? extractAssignedFunction(sourceText, 'physicalColumnRequiresNotNull') + '\n' : '')
     + (name === 'syncPhysicalColumnsFromPackage'
-      ? extractAssignedFunction(sourceText, 'executeMysqlColumnDdlWithRowBudget') + '\n' : '');
+      ? extractAssignedFunction(sourceText, 'executeMysqlColumnDdlWithRowBudget') + '\n'
+        + extractAssignedFunction(sourceText, 'preserveExistingDirectoryColumn') + '\n' : '');
   const start = sourceText.indexOf(`var ${name} = function (`);
   assert.notEqual(start, -1, `missing assigned function ${name}`);
   const brace = sourceText.indexOf("{", start);
@@ -590,7 +591,7 @@ test("background-task unique-index recovery preserves the authoritative row and 
   assert.match(source, /BACKGROUND_TASK_IDEMPOTENCY_DUPLICATE_REPAIR_V1/);
   assert.match(source, /archived-duplicate:/);
   assert.match(source, /WHERE Id=@p1 AND IdempotencyKey=@p2/);
-  assert.match(source, /recoveredFromIdempotencyDuplicate/);
+  assert.match(source, /ddl_duplicate_idempotency_recovered_/);
   assert.ok(compareSemanticVersions(source.match(/Version:\s*(v\d+\.\d+\.\d+)/)[1], 'v2.7.5') >= 0);
 });
 

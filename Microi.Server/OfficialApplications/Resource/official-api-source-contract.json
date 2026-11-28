@@ -468,8 +468,8 @@
       "Kind": "ApiEngine",
       "SourceRole": "CanonicalReleaseSource",
       "File": "platform-enterprise-directory.js",
-      "Version": "v1.0.6",
-      "Sha256": "d806dc433585b4a148de3c596f0528408c6e7a4730f8b51e9783c0edfc59e2af",
+      "Version": "v1.0.7",
+      "Sha256": "4133b68aeaf5433e7a74a93099c65e877848a1b288436ce9730fda2987a6612d",
       "Package": "app.microi.sys_user.json"
     },
     {

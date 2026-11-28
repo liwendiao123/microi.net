@@ -41,9 +41,13 @@ test('actual importer sync executes one atomic DDL, replays with zero DDL and st
  const source=fs.readFileSync(importerPath,'utf8').replace(/\r\n/g,'\n');
  const start=source.indexOf('    var syncPhysicalColumnsFromPackage = function');
  const body=source.slice(start,source.indexOf('\n    };',start)+7);
+ const preservationStart=source.indexOf('    var preserveExistingDirectoryColumn = function');
+ assert.ok(preservationStart>=0);
+ const preservation=source.slice(preservationStart,source.indexOf('\n    };',preservationStart)+7);
  function run(mode='success'){
   const live={},calls=[];
   const c={Package:{PhysicalColumns:columns},debugLog:{},runtimeIsSqlServer:false,runtimeIsOracle:false,
+   trustedOfficialPlatformPackage:true,runtimeDatabaseType:'mysql',
    groupPackagePhysicalColumns:()=>({sys_user:{TableName:'sys_user',Columns:columns}}),isSafeIdentifier:()=>true,
    getTargetPhysicalColumns:()=>structuredClone(live),quotePhysicalIdentifier:quote,buildPhysicalColumnDefinition:define,
    getPhysicalValue:(r,keys)=>{for(const k of keys)if(Object.hasOwn(r,k))return r[k];},packageOwnsPhysicalTable:()=>true,
@@ -51,7 +55,7 @@ test('actual importer sync executes one atomic DDL, replays with zero DDL and st
    normalizeSqlType:t=>t,isNumericSqlType:()=>true,mysqlCurrentTimestampDefault:()=>'',
    V8:{Db:{FromSql(sql){calls.push(sql);return {ExecuteNonQuery(){if(mode==='failure')throw Error('atomic DDL rejected');if(mode!=='incomplete')for(const col of columns)if(sql.includes('`'+col.COLUMN_NAME+'`'))live[col.COLUMN_NAME.toLowerCase()]=structuredClone(col);return 0;}};}}}};
   c.executeMysqlColumnDdlWithRowBudget=(table,id,column,factory)=>c.V8.Db.FromSql(factory()).ExecuteNonQuery();
-  vm.runInNewContext(helper+'\n'+body,c);
+  vm.runInNewContext([helper,preservation,body].join('\n'),c);
   if(mode!=='success'){assert.throws(()=>c.syncPhysicalColumnsFromPackage(null),mode==='failure'?/atomic DDL rejected/:/AtomicDdlReadbackFailed/);assert.equal(calls.length,1);return;}
   const first=c.syncPhysicalColumnsFromPackage(null);assert.equal(calls.length,1,'credential columns must become visible in one physical DDL');assert.equal(first.Added,2);assert.equal(first.Errors,0);
   const replay=c.syncPhysicalColumnsFromPackage(null);assert.equal(replay.Added,0);assert.equal(replay.Errors,0);assert.equal(calls.length,1);

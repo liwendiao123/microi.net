@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.1.8
+ * Version: v3.2.2
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -21,6 +21,7 @@
  * - 菜单插入前按已验证的目标微服务/页面/路由和旧URL别名复用唯一活动原菜单，保留Id/层级/权限；歧义拒绝，不先新增再撞URL。
  * - 唯一活动旧别名优先于既有稳定路由菜单；旧别名已被另一活动菜单占有时保留稳定路由及双方身份和权限，不重复争用旧URL。
  * - 首次改密的两个凭据状态列在旧账号表上用一条DDL成对新增并强回读，避免升级中间态使合法会话失效；不改变账号数据或认证规则。
+ * - 历史私有源码指针必须先验证租户、应用和清单。失效指针从已验安装包重建，新对象越界仍拒绝。
  */
 
 /* EMPTY_SHARED_TABLE_PREREQUISITE_V1
@@ -3307,23 +3308,28 @@ try {
         if (!/^[a-f0-9]{64}$/.test(manifestHash)) throw new Error('PRIVATE_SOURCE_MANIFEST_INVALID：源码清单摘要未生成。');
         return 'ai-app-source-staged/' + appId + '/store-' + manifestHash;
     };
-    var canonicalizePrivateSourceAsset = function (upload, root, file, appId, previouslyVerified) {
-        var entry = privateSourceFileMetadata(file), tenant = String(V8.OsClient || '').toLowerCase();
-        if (!/^[a-z0-9_-]{1,100}$/.test(tenant)) throw new Error('PRIVATE_SOURCE_TENANT_INVALID：源码租户无效。');
-        var target = '/' + tenant + '/' + root + '/' + entry.Path;
+    var privateSourceObjectIssue = function (upload, entry, tenant, appId) {
         var original = String(upload && upload.HdfsPath || '');
         if (!original || original != original.trim() || /[\\:%?#\x00-\x1f*"<>|]/.test(original)
-            || original.indexOf('//') >= 0) throw new Error('PRIVATE_SOURCE_OBJECT_PATH_INVALID：私有源码对象路径无效。');
+            || original.indexOf('//') >= 0) return 'InvalidPath';
         var originalParts = original.replace(/^\//, '').split('/');
-        for (var oi = 0; oi < originalParts.length; oi++) {
-            if (!originalParts[oi] || originalParts[oi] == '.' || originalParts[oi] == '..') throw new Error('PRIVATE_SOURCE_OBJECT_PATH_INVALID：私有源码对象路径包含非法段。');
-        }
+        if (originalParts.some(function (part) { return !part || part == '.' || part == '..'; })) return 'InvalidPath';
         if (originalParts.length < 4 || originalParts[0] != tenant
-            || !/^ai-app-source(?:-staged)?$/.test(originalParts[1]) || originalParts[2].toLowerCase() != String(appId).toLowerCase()
-            || (upload.Reused && String(upload.StorageScope || '').toLowerCase() != 'private')
-            || String(upload.Hash || '').toLowerCase() != entry.Hash || Number(upload.Size) != entry.Size) {
-            throw new Error('PRIVATE_SOURCE_OBJECT_IDENTITY_INVALID：源码对象不属于当前租户应用或元数据不一致。');
-        }
+            || !/^ai-app-source(?:-staged)?$/.test(originalParts[1]) || originalParts[2].toLowerCase() != String(appId).toLowerCase())
+            return 'WrongOwner';
+        if (upload.Reused && String(upload.StorageScope || '').toLowerCase() != 'private') return 'WrongStorageScope';
+        if (String(upload.Hash || '').toLowerCase() != entry.Hash || Number(upload.Size) != entry.Size) return 'ManifestMismatch';
+        return '';
+    };
+    var requirePrivateSourceUpload = function (upload, entry, tenant, appId) {
+        var issue = privateSourceObjectIssue(upload, entry, tenant, appId);
+        if (issue) throw new Error('PRIVATE_SOURCE_OBJECT_IDENTITY_INVALID：新上传源码对象未通过归属或清单校验。'
+            + ' AppId=' + appId + '，FilePath=' + entry.Path + '，Reason=' + issue + '。');
+        return String(upload.HdfsPath);
+    };
+    var canonicalizePrivateSourceAsset = function (upload, root, file, entry, tenant, appId, previouslyVerified) {
+        var target = '/' + tenant + '/' + root + '/' + entry.Path;
+        var original = requirePrivateSourceUpload(upload, entry, tenant, appId);
         var normalized = {
             Path: entry.Path, HdfsPath: target, FilePathName: target, Size: entry.Size, Hash: entry.Hash,
             StorageScope: 'Private', Reused: upload.Reused === true, MetadataChanged: original != target
@@ -3353,14 +3359,7 @@ try {
         var sourceState = original == target ? targetState : readObject(original);
         if (!sourceState.Ok) {
             var fresh = uploadApplicationAsset(root, file, true, false);
-            original = String(fresh && fresh.HdfsPath || '');
-            var freshParts = original.replace(/^\//, '').split('/');
-            if (!original || /[\\:%?#\x00-\x1f*"<>|]/.test(original) || original.indexOf('//') >= 0
-                || freshParts.length < 4 || freshParts[0] != tenant
-                || !/^ai-app-source(?:-staged)?$/.test(freshParts[1])
-                || freshParts[2].toLowerCase() != String(appId).toLowerCase()
-                || freshParts.some(function (part) { return !part || part == '.' || part == '..'; }))
-                throw new Error('PRIVATE_SOURCE_OBJECT_IDENTITY_INVALID：重新上传的源码路径不属于当前租户应用。');
+            original = requirePrivateSourceUpload(fresh, entry, tenant, appId);
             sourceState = readObject(original);
             if (!sourceState.Ok)
                 throw new Error((sourceState.ReadFailed ? 'PRIVATE_SOURCE_OBJECT_READ_FAILED' : 'PRIVATE_SOURCE_OBJECT_BYTES_MISMATCH')
@@ -3633,15 +3632,22 @@ try {
             throw new Error('安装包声明包含私有源码，但源码文件为空，已停止安装，避免只安装运行产物。');
         }
         if (sourceFiles.length) sourceRoot = getPrivateSourceBaselineRoot(appId, sourceFiles);
+        var sourceTenant = String(V8.OsClient || '').toLowerCase();
+        if (sourceFiles.length && !/^[a-z0-9_-]{1,100}$/.test(sourceTenant))
+            throw new Error('PRIVATE_SOURCE_TENANT_INVALID：源码租户无效。');
         var uploadedSource = [];
         reportProgress(60, '正在写入' + appType + '应用私有源码');
         var totalBundleAssets = sourceFiles.length;
         for (var i = 0; i < sourceFiles.length; i++) {
             var sourceFile = sourceFiles[i] || {};
-            var sourcePath = normalizeApplicationPath(sourceFile.Path || sourceFile.FilePath || sourceFile.RelativePath || sourceFile.FileName);
+            var sourceEntry = privateSourceFileMetadata(sourceFile);
+            var sourcePath = sourceEntry.Path;
             activeImportResource = appKey + ':Source:' + sourcePath;
             expectedApplicationPaths[sourcePath.toLowerCase()] = true;
             var sourceUpload = reuseApplicationAsset(existingApplicationAssets, sourcePath, sourceFile);
+            // 历史行只是复用提示。只有可信的当前租户对象才能进入断点快路径或被读取；
+            // 其余行由安装包原始字节重建，归属异常的实际新上传仍须失败关闭。
+            if (sourceUpload && privateSourceObjectIssue(sourceUpload, sourceEntry, sourceTenant, appId)) sourceUpload = null;
             // APPLICATION_ASSET_SOURCE_BUILD_CURSOR_V1：已提交的运行阶段表示源码已完成，
             // 后续 Bundle 也不得从包头重复消耗源码预算。仅复用已知资产阶段和同一清单
             // 根下摘要、大小均匹配的私有元数据；未知游标或清单变化仍逐对象验证。
@@ -3652,14 +3658,14 @@ try {
                     || (Number(backgroundCheckpoint.BundleIndex || 0) == bundleIndex
                         && (String(backgroundCheckpoint.AssetKind || '') != 'Source'
                             || i < Number(backgroundCheckpoint.AssetIndex || 0))))
-                && sourceUpload && sourceUpload.HdfsPath == '/' + String(V8.OsClient || '').toLowerCase() + '/' + sourceRoot + '/' + sourcePath;
+                && sourceUpload && sourceUpload.HdfsPath == '/' + sourceTenant + '/' + sourceRoot + '/' + sourcePath;
             if (!sourcePreviouslyVerified) {
                 if (shouldContinueApplicationAssets(sourceFile)) {
                     return buildApplicationAssetContinuation(bundleIndex, 'Source', i, totalBundleAssets);
                 }
                 if (!sourceUpload) sourceUpload = uploadApplicationAsset(sourceRoot, sourceFile, true, false);
             }
-            sourceUpload = canonicalizePrivateSourceAsset(sourceUpload, sourceRoot, sourceFile, appId, sourcePreviouslyVerified);
+            sourceUpload = canonicalizePrivateSourceAsset(sourceUpload, sourceRoot, sourceFile, sourceEntry, sourceTenant, appId, sourcePreviouslyVerified);
             if (!sourcePreviouslyVerified) {
                 // 复制/校验复用文件也消耗资产分片预算，不能一次读写整个应用。
                 markApplicationAssetUploaded(sourceFile);
@@ -5898,6 +5904,30 @@ try {
         return names.sort().join(',');
     };
 
+    var isMarketplacePackageContentIndex = function (tableName, indexName, expected) {
+        if (String(tableName).toLowerCase() != 'sys_microistore_package'
+            || String(indexName).toLowerCase() != 'ux_microistore_package_content'
+            || !/mysql|mariadb|oceanbase/.test(runtimeDatabaseType)) return false;
+        var packageId = String(Package.PackageInfo && Package.PackageInfo.AppId || '').toLowerCase();
+        return ((trustedOfficialPlatformPackage && packageId == 'app.microi.store')
+            || (trustedEmbeddedOfficialPackage && packageId == 'app.microi.bootstrap'))
+            && expected && expected.Unique && !expected.Filters.length
+            && expected.Columns.join(',').toLowerCase() == 'osclient,storeid,sha256,storagemode';
+    };
+
+    var readMarketplacePackageContentSlot = function () {
+        var slots = readTargetPhysicalColumns('sys_microistore_package').filter(function (column) {
+            return String(column.COLUMN_NAME || '').toLowerCase() == 'contentindexslot';
+        });
+        if (!slots.length) return false;
+        var slot = slots[0];
+        if (slots.length != 1 || !/^tinyint(?:\(\d+\))?$/i.test(String(slot.COLUMN_TYPE))
+            || String(slot.IS_NULLABLE).toUpperCase() != 'YES' || String(slot.COLUMN_DEFAULT) != '1' || slot.EXTRA) {
+            throw new Error('应用包内容索引归档列定义冲突：sys_microistore_package.ContentIndexSlot');
+        }
+        return true;
+    };
+
     var requireDeclaredPackageIndexDefinition = function (tableName, indexName, expected, allowNullRepair) {
         var sql = runtimeIsSqlServer
             ? 'SELECT c.name AS ColumnName,ic.key_ordinal AS SeqInIndex,i.is_unique AS IsUnique,i.is_disabled AS IsDisabled,i.is_hypothetical AS IsHypothetical,'
@@ -5912,13 +5942,19 @@ try {
                 + 'FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=DATABASE() '
                 + 'AND LOWER(TABLE_NAME)=LOWER(@p0) AND LOWER(INDEX_NAME)=LOWER(@p1) ORDER BY SEQ_IN_INDEX';
         var rows = V8.Db.FromSql(sql).AddInParameter('@p0', tableName).AddInParameter('@p1', indexName).ToArray();
-        var valid = rows && rows.length == expected.Columns.length;
+        var expectedColumns = expected.Columns;
+        if (rows && rows.length == expectedColumns.length + 1
+            && isMarketplacePackageContentIndex(tableName, indexName, expected)
+            && readMarketplacePackageContentSlot()) {
+            expectedColumns = expectedColumns.concat('ContentIndexSlot');
+        }
+        var valid = rows && rows.length == expectedColumns.length;
         var expectedFilter = expected.Filters.map(function (name) { return name.toLowerCase(); }).sort().join(',');
         var compatibleLegacyNullIndex = valid && runtimeIsSqlServer && expected.AutoNullFilter && allowNullRepair !== false;
         for (var keyIndex = 0; valid && keyIndex < rows.length; keyIndex++) {
             var row = rows[keyIndex];
             valid = Number(row.SeqInIndex) == keyIndex + 1
-                && String(row.ColumnName || '').toLowerCase() == expected.Columns[keyIndex].toLowerCase();
+                && String(row.ColumnName || '').toLowerCase() == expectedColumns[keyIndex].toLowerCase();
             if (runtimeIsSqlServer) {
                 var actualFilter = normalizeSqlServerNullIndexFilter(row.FilterDefinition);
                 valid = valid && Number(row.IsUnique) == (expected.Unique ? 1 : 0)
@@ -6480,6 +6516,21 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
 }
 // END_ATOMIC_PASSWORD_STATE_SCHEMA
 
+    var preserveExistingDirectoryColumn = function (tableName, columnName, sourceColumn, targetColumn) {
+        if (!/^(sys_user|sys_dept|sys_role|sys_rolelimit|diy_job)$/i.test(tableName)
+            || !trustedOfficialPlatformPackage || !/mysql|mariadb|oceanbase/.test(runtimeDatabaseType)
+            || /^(id|pwdrevision|pwdchangerequired|enterprisedirectoryonly)$/i.test(columnName)
+            || !targetColumn || !/^(YES|NO)$/i.test(String(targetColumn.IS_NULLABLE || ''))
+            || getPhysicalValue(sourceColumn, ['BACKFILL_VALUE_SOURCE', 'BackfillValueSource'])) return false;
+        var sourceType = mapToMySQLType(getPhysicalValue(sourceColumn, ['COLUMN_TYPE', 'ColumnType', 'Type']));
+        var compatible = chooseCompatibleColumnType(sourceType, targetColumn.COLUMN_TYPE);
+        var normalizedTarget = normalizeSqlType(targetColumn.COLUMN_TYPE);
+        if (normalizeSqlType(compatible) == normalizedTarget) return true;
+        var booleanStorage = /^(?:bit\(1\)|(?:tinyint|smallint|mediumint|int|bigint)(?:unsigned)?)$/;
+        return String(columnName).toLowerCase() == 'isdeleted'
+            && booleanStorage.test(normalizeSqlType(sourceType)) && booleanStorage.test(normalizedTarget);
+    };
+
     var syncPhysicalColumnsFromPackage = function (tableFilterMap) {
         var columns = Package.PhysicalColumns || [];
         var grouped = groupPackagePhysicalColumns(columns, tableFilterMap);
@@ -6558,6 +6609,10 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
                     }
 
                     if (!packageOwnsPhysicalTable(tableName)) {
+                        result.Skipped++;
+                        continue;
+                    }
+                    if (preserveExistingDirectoryColumn(tableName, columnName, sourceColumn, targetColumn)) {
                         result.Skipped++;
                         continue;
                     }
@@ -6887,6 +6942,54 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
             throw new Error('后台任务历史重复幂等键归档后回读仍有冲突，拒绝创建唯一索引');
         }
         return archivedCount;
+    };
+
+    var repairMarketplacePackageContentIndex = function (ddlInfo, ddlError) {
+        if (ddlInfo.Kind != 'index') return false;
+        var expected = declaredPackageIndex(ddlInfo.TableName, ddlInfo.IndexName);
+        if (!isMarketplacePackageContentIndex(ddlInfo.TableName, ddlInfo.IndexName, expected)) return false;
+        var isContentDuplicate = function (error) {
+            var message = String(error && error.message || error || '');
+            return /duplicate entry/i.test(message) && /for key ['"`](?:[^'"`]+\.)?ux_microistore_package_content['"`]/i.test(message);
+        };
+        if (!isContentDuplicate(ddlError)) return false;
+        if (ddlIndexExists(ddlInfo.TableName, ddlInfo.IndexName)) return true;
+        if (!readMarketplacePackageContentSlot()) {
+            try {
+                V8.Db.FromSql('ALTER TABLE `sys_microistore_package` ADD COLUMN `ContentIndexSlot` '
+                    + 'TINYINT NULL DEFAULT 1').ExecuteNonQuery();
+            } catch (columnError) {
+                if (!readMarketplacePackageContentSlot()) throw columnError;
+            }
+            if (!readMarketplacePackageContentSlot()) throw new Error('应用包内容索引归档列写入后回读失败。');
+        }
+
+        var archivedRows = 0;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            if (ddlIndexExists(ddlInfo.TableName, ddlInfo.IndexName)) return true;
+            archivedRows += Number(V8.Db.FromSql(
+                'UPDATE `sys_microistore_package` AS p JOIN ('
+                + 'SELECT `OsClient`,`StoreId`,`Sha256`,`StorageMode`,MIN(`Id`) AS KeepId '
+                + 'FROM `sys_microistore_package` WHERE `ContentIndexSlot`=1 GROUP BY `OsClient`,`StoreId`,`Sha256`,`StorageMode` '
+                + 'HAVING COUNT(*)>1'
+                + ') AS d ON p.`OsClient`=d.`OsClient` AND p.`StoreId`=d.`StoreId` '
+                + 'AND p.`Sha256`=d.`Sha256` AND p.`StorageMode`=d.`StorageMode` '
+                + 'SET p.`ContentIndexSlot`=NULL WHERE p.`ContentIndexSlot`=1 AND p.`Id`<>d.KeepId'
+            ).ExecuteNonQuery()) || 0;
+            try {
+                V8.Db.FromSql('CREATE UNIQUE INDEX `ux_microistore_package_content` ON `sys_microistore_package` '
+                    + '(`OsClient`,`StoreId`,`Sha256`,`StorageMode`,`ContentIndexSlot`)').ExecuteNonQuery();
+            } catch (indexError) {
+                if (!ddlIndexExists(ddlInfo.TableName, ddlInfo.IndexName)) {
+                    if (attempt < 2 && isContentDuplicate(indexError)) continue;
+                    throw indexError;
+                }
+            }
+            if (!ddlIndexExists(ddlInfo.TableName, ddlInfo.IndexName)) throw new Error('应用包内容唯一索引创建后回读失败。');
+            debugLog.marketplace_package_content_archived = archivedRows;
+            return true;
+        }
+        return false;
     };
 
     // The bootstrap package is installed in the foreground because it cannot
@@ -7233,7 +7336,7 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
             } catch (ddlError) {
                 var finalDdlError = ddlError;
                 var recoveredFromRowSize = false;
-                var recoveredFromIdempotencyDuplicate = false;
+                var recoveredFromDuplicate = false;
                 if (ddlInfo.Kind == 'table' && isMysqlRowSizeTooLargeError(ddlError)) {
                     var promotedWideColumns = promoteWidePackageColumnsForTable(
                         ddlInfo.TableName,
@@ -7263,17 +7366,21 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
                         );
                         if (archivedDuplicateTasks >= 0) {
                             V8.Db.FromSql(ddlItem.DDL).ExecuteNonQuery();
-                            recoveredFromIdempotencyDuplicate = true;
+                            recoveredFromDuplicate = true;
                             ddlExecuted++;
                             debugLog['ddl_duplicate_idempotency_recovered_' + ddlLogKey] =
                                 '已保留权威任务并归档' + archivedDuplicateTasks + '条终态历史重复幂等键，唯一索引创建成功';
+                        } else if (repairMarketplacePackageContentIndex(ddlInfo, finalDdlError)) {
+                            recoveredFromDuplicate = true;
+                            ddlExecuted++;
+                            debugLog['ddl_marketplace_content_recovered_' + ddlLogKey] = '历史应用包指针已保全，内容唯一索引回读通过';
                         }
                     } catch (idempotencyRepairError) {
                         finalDdlError = idempotencyRepairError;
                     }
                 }
 
-                if (!recoveredFromRowSize && !recoveredFromIdempotencyDuplicate) {
+                if (!recoveredFromRowSize && !recoveredFromDuplicate) {
                     // 多节点或重复请求可能在存在性检查之后抢先创建对象。
                     // 失败后再次回读；对象已存在即按幂等成功处理。
                     var existsAfterError = ddlInfo.Kind == 'table'

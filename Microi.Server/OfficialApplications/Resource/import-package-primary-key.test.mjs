@@ -49,7 +49,7 @@ test('existing non-Id primary and identity columns issue no NULL DDL on replay f
   Object.assign(c,{Package:{DiyTables:[{Name:'u8_project_archive'}]},debugLog:{},normalizeSqlType:t=>t,chooseCompatibleColumnType:(s,t)=>t,chooseSqlServerTextExpansion:(s,t)=>t,
    isNumericSqlType:()=>true,groupPackagePhysicalColumns:()=>({archive:{TableName:'u8_project_archive',Columns:[{COLUMN_NAME:'i_id',COLUMN_TYPE:'int',IS_NULLABLE:'YES',COLUMN_DEFAULT:null}]}}),
    getTargetPhysicalColumns:()=>({i_id:target}),V8:{Db:{FromSql(){throw Error('No DDL or data mutation expected');}}}});
-  vm.runInNewContext(extract('packageOwnsPhysicalTable')+'\n'+extract('syncPhysicalColumnsFromPackage'),c);
+  vm.runInNewContext(['packageOwnsPhysicalTable','preserveExistingDirectoryColumn','syncPhysicalColumnsFromPackage'].map(extract).join('\n'),c);
   for(let i=0;i<2;i++){const result=c.syncPhysicalColumnsFromPackage(null);assert.equal(result.Errors,0,JSON.stringify(c.debugLog));assert.equal(result.Skipped,1);assert.equal(result.Modified,0);}
  }
 });

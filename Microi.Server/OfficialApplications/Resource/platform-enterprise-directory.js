@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-enterprise-directory
- * Version: v1.0.6
+ * Version: v1.0.7
  * Function:
  * - 企业统一目录、选择性纳管、可靠同步及本人系统切换。官方系统账号应用Managed核心，升级恢复官方代码；个性化使用独立租户接口。
  */
@@ -152,6 +152,29 @@ function localObjects(directory) {
     });
     return result;
 }
+function setPreparedMembershipArchived(policy, link, member, archived) {
+    // 只改变当前准备计划中的关系可见性。计划或映射已被另一请求更新时，保留原记录并重新核对。
+    var affected = V8.Db.FromSql(
+        'UPDATE mci_enterprise_directory_membership SET IsDeleted=@deleted,Revision=Revision+1,UpdateTime=CURRENT_TIMESTAMP'
+        + ' WHERE Id=@id AND Revision=@revision AND TargetOsClient=@target AND TargetUserId=@user'
+        + ' AND SourceUserId=@source AND RuntimeType=@type AND RuntimeNetwork=@network'
+        + ' AND AuthorizationSource=@authorization AND COALESCE(IsDeleted,0)=@previous'
+        + ' AND EXISTS (SELECT 1 FROM mci_enterprise_directory_tenant WHERE Id=@policy AND Revision=@policyRevision'
+        + " AND Mode='Prepared' AND TargetOsClient=@target AND RuntimeType=@type AND RuntimeNetwork=@network AND COALESCE(IsDeleted,0)=0)"
+        + ' AND EXISTS (SELECT 1 FROM mci_enterprise_directory_link WHERE Id=@link AND Revision=@linkRevision'
+        + " AND TargetOsClient=@target AND TargetId=@user AND SourceId=@source AND Kind='User'"
+        + ' AND State=@linkState AND RuntimeType=@type AND RuntimeNetwork=@network AND COALESCE(IsDeleted,0)=0)')
+        .AddInParameter('deleted', archived ? 1 : 0)
+        .AddInParameter('id', member.Id).AddInParameter('revision', member.Revision)
+        .AddInParameter('target', policy.TargetOsClient).AddInParameter('user', member.TargetUserId)
+        .AddInParameter('source', member.SourceUserId).AddInParameter('type', actor.RuntimeType)
+        .AddInParameter('network', actor.RuntimeNetwork).AddInParameter('authorization', 'AdoptedExisting')
+        .AddInParameter('previous', archived ? 0 : 1)
+        .AddInParameter('policy', policy.Id).AddInParameter('policyRevision', policy.Revision)
+        .AddInParameter('link', link.Id).AddInParameter('linkRevision', link.Revision)
+        .AddInParameter('linkState', archived ? 'RetainedLocal' : 'Prepared').ExecuteNonQuery();
+    if (affected !== 1) fail('接入准备记录已变化，请刷新后继续。');
+}
 function prepare(plan, resolutions, key, keepLocalByDefault) {
     if (['Planned','Preparing'].indexOf(plan.Status) < 0) fail('此计划已经处理，请刷新接入状态。');
     if (plan.Status === 'Preparing' && plan.ResolutionHash !== hash(resolutions)) fail('处置清单与已冻结任务不一致。');
@@ -255,7 +278,7 @@ function prepare(plan, resolutions, key, keepLocalByDefault) {
     mapping.forEach(function (item) {
         var id = identity([actor.Owner, plan.TargetOsClient, item.Kind, item.TargetId]);
         var existing = read('link', id);
-        save('link', id, existing ? existing.Revision : 0, {
+        var preparedLink = save('link', id, existing ? existing.Revision : 0, {
             TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, Kind: item.Kind,
             SourceId: item.SourceId, TargetId: item.TargetId, State: 'Prepared',
             SourceHash: item.SourceHash, TargetHash: item.TargetHash,
@@ -264,7 +287,7 @@ function prepare(plan, resolutions, key, keepLocalByDefault) {
         if (item.Kind === 'User') {
             var memberId = identity([actor.Owner, plan.TargetOsClient, item.TargetId]);
             var member = read('membership', memberId);
-            save('membership', memberId, member ? member.Revision : 0, {
+            var preparedMember = save('membership', memberId, member ? member.Revision : 0, {
                 TargetOsClient: plan.TargetOsClient, DomainKey: plan.DomainKey, SourceUserId: item.SourceId,
                 TargetUserId: item.TargetId, Enabled: Number(item.Row.State) === 1 ? 1 : 0,
                 RoleIdsJson: JSON.stringify(ids(item.Row.RoleIds)),
@@ -273,6 +296,7 @@ function prepare(plan, resolutions, key, keepLocalByDefault) {
                 AuthorizationSource: 'AdoptedExisting', ExpiresTime: null,
                 AdoptedCredentialRevision: Number(item.Row.PwdRevision || 0), IndependentCredentialRevision: 0
             });
+            if (Number(preparedMember.IsDeleted) === 1) setPreparedMembershipArchived(policy, preparedLink, preparedMember, false);
         }
     });
     preparationBudget = false;
@@ -284,6 +308,36 @@ function prepare(plan, resolutions, key, keepLocalByDefault) {
     });
     audit('Prepare', plan.TargetOsClient, plan.Id, { PolicyId: policy.Id, MappingCount: mapping.length }, key);
     return prepared;
+}
+function activationMemberships(policy, mappings, links, currentLinks, readiness) {
+    var members = list('membership', { TargetOsClient: policy.TargetOsClient });
+    var selectedUsers = index(mappings.filter(function (mapping) { return mapping.Kind === 'User'; }), 'TargetId');
+    var userLinks = index(links.filter(function (link) { return link.Kind === 'User'; }), 'TargetId');
+    var retained = [];
+    var pending = readiness.Pending || [];
+    var handled = [];
+    var adopted = index(members, 'TargetUserId');
+    currentLinks.forEach(function (link) {
+        if (link.Kind === 'User' && link.State !== 'RetainedLocal' && adopted[link.TargetId]?.SourceUserId !== link.SourceId)
+            fail('接入计划缺少对应的系统成员，请重新核对存量。');
+    });
+    members.forEach(function (member) {
+        var link = userLinks[member.TargetUserId];
+        var mapping = selectedUsers[member.TargetUserId];
+        var issues = pending.filter(function (issue) { return issue.SourceUserId === member.SourceUserId
+            && (!issue.TargetUserId || issue.TargetUserId === member.TargetUserId); });
+        var needsPassword = issues.some(function (issue) { return issue.Reason === '请先设置企业统一密码'; });
+        if (mapping && link?.State !== 'RetainedLocal' && !needsPassword) return;
+        if (!link || link.SourceId !== member.SourceUserId || member.AuthorizationSource !== 'AdoptedExisting'
+            || member.DomainKey !== policy.DomainKey || link.DomainKey !== policy.DomainKey
+            || link.LastSyncTime || ['Prepared', 'RetainedLocal'].indexOf(link.State) < 0) {
+            if (!mapping) fail('旧接入计划存在待核对的人员绑定。');
+            return;
+        }
+        retained.push({ Link: link, Member: member });
+        handled = handled.concat(mapping ? issues.filter(function (issue) { return issue.Reason === '请先设置企业统一密码'; }) : issues);
+    });
+    return { Retained: retained, Blocking: pending.filter(function (issue) { return handled.indexOf(issue) < 0; }) };
 }
 function activate(plan, key, allowLocalRefresh) {
     if (plan.Status !== 'Prepared') fail('请先完成预检和身份对应。');
@@ -316,19 +370,44 @@ function activate(plan, key, allowLocalRefresh) {
     var links = list('link', { TargetOsClient: plan.TargetOsClient });
     var currentLinks = links.filter(function (item) {
         return plannedLinks[item.Kind + ':' + item.TargetId]?.SourceId === item.SourceId
-            && ['Prepared', 'Active'].indexOf(item.State) >= 0;
+            && (['Prepared', 'Active'].indexOf(item.State) >= 0 || item.Kind === 'User' && item.State === 'RetainedLocal');
     });
     if (currentLinks.length !== mappings.length
         || links.some(function (item) { return item.State === 'Active' && currentLinks.indexOf(item) < 0; }))
         fail('目标系统存在与当前计划不一致的身份映射，请核对存量。');
     var readiness = atom({ Action: 'AdoptionReadiness', Target: plan.TargetOsClient });
-    if (!readiness.Ready) return { Ready: false, PendingCredentials: readiness.Pending,
-        Message: readiness.Pending.map(function (item) { return item.Reason; }).slice(0, 3).join('；') || '接入条件尚未满足。' };
-    currentLinks.forEach(function (item) { if (item.State === 'Prepared') save('link', item.Id, item.Revision, { State: 'Active' }); });
+    var adoption = activationMemberships(policy, mappings, links, currentLinks, readiness);
+    if (adoption.Blocking.length || !readiness.Ready && !(readiness.Pending || []).length)
+        return { Ready: false, PendingCredentials: adoption.Blocking,
+            Message: adoption.Blocking.map(function (item) { return item.Reason; }).slice(0, 3).join('；') || '接入条件尚未满足。' };
+    var retainedIds = currentLinks.filter(function (item) { return item.State === 'RetainedLocal'; })
+        .map(function (item) { return item.TargetId; });
+    adoption.Retained.forEach(function (item) {
+        var link = item.Link;
+        if (link.State === 'Prepared') link = save('link', link.Id, link.Revision, { State: 'RetainedLocal' });
+        setPreparedMembershipArchived(policy, link, item.Member, true);
+        retainedIds.push(link.TargetId);
+    });
+    if (adoption.Retained.length) {
+        readiness = atom({ Action: 'AdoptionReadiness', Target: plan.TargetOsClient });
+        if (!readiness.Ready) return { Ready: false, PendingCredentials: readiness.Pending,
+            Message: readiness.Pending.map(function (item) { return item.Reason; }).slice(0, 3).join('；') || '接入条件尚未满足。' };
+    }
     if (refreshLocal) policySettings.LocalObjects = localObjects(live);
+    policySettings.LocalObjects.User = Array.from(new Set(policySettings.LocalObjects.User.concat(retainedIds.filter(function (id) {
+        return live.User.some(function (person) { return person.Id === id; });
+    }))));
+    var finalMappings = parse(policy.MappingJson, []).filter(function (mapping) {
+        return mapping.Kind !== 'User' || retainedIds.indexOf(mapping.TargetId) < 0;
+    });
+    currentLinks.forEach(function (item) {
+        if (item.State === 'Prepared' && (item.Kind !== 'User' || retainedIds.indexOf(item.TargetId) < 0))
+            save('link', item.Id, item.Revision, { State: 'Active' });
+    });
     policy = save('tenant', policy.Id, policy.Revision, { Mode: 'Managed', PolicyEpoch: Number(policy.PolicyEpoch) + 1,
-        PolicyJson: JSON.stringify(policySettings), LastError: '' });
-    audit('Activate', plan.TargetOsClient, plan.Id, { PolicyRevision: policy.Revision, PreviousPermissionsPreserved: true }, key);
+        PolicyJson: JSON.stringify(policySettings), MappingJson: JSON.stringify(finalMappings), LastError: '' });
+    audit('Activate', plan.TargetOsClient, plan.Id, { PolicyRevision: policy.Revision, PreviousPermissionsPreserved: true,
+        RetainedLocalUsers: new Set(retainedIds).size }, key);
     queueChanges(plan.TargetOsClient, key);
     atom({ Action: 'EnsureWorker' });
     save('plan', plan.Id, plan.Revision, { Status: 'Activated' });
@@ -581,7 +660,9 @@ function addMember(target, sourceUserId, roleIds, key, referencesOnly, context) 
     }
     var links = context && context.links || list('link', { TargetOsClient: target });
     var maps = context && context.maps || { Department: {}, Job: {}, User: {} }, visiting = {};
-    if (!context) links.forEach(function (link) { if (maps[link.Kind]) maps[link.Kind][link.SourceId] = link.TargetId; });
+    if (!context) links.forEach(function (link) {
+        if (link.State === 'Active' && maps[link.Kind]) maps[link.Kind][link.SourceId] = link.TargetId;
+    });
     function ensure(kind, sourceId) {
         if (!sourceId || sourceId === '00000000-0000-0000-0000-000000000000') return sourceId || '';
         if (maps[kind][sourceId]) return maps[kind][sourceId];
@@ -797,7 +878,7 @@ try {
     }
     if (action === 'SaveMember') {
         var member = read('membership', input.Id);
-        if (!member || member.TargetOsClient !== input.Target) fail('系统成员关系不存在。');
+        if (!member || Number(member.IsDeleted) === 1 || member.TargetOsClient !== input.Target) fail('系统成员关系不存在。');
         if (!Array.isArray(input.RoleIds)) fail('请选择本系统角色。');
         var roleCatalog = atom({ Action: 'RoleCatalog', Target: input.Target });
         var roles = index(roleCatalog.Roles);
@@ -829,6 +910,9 @@ try {
         return { Code: 1, Data: savedGrant };
     }
     if (action === 'StageIndependentCredential') {
+        var memberToStage = read('membership', input.Id);
+        if (!memberToStage || Number(memberToStage.IsDeleted) === 1 || memberToStage.TargetOsClient !== input.Target)
+            fail('系统成员关系不存在。');
         var staged = atom({ Action: 'StageIndependentCredential', Target: input.Target, MemberId: input.Id,
             ExpectedRevision: input.ExpectedRevision, ExpectedHash: input.ExpectedHash, Password: input.Password });
         audit('StageIndependentCredential', input.Target, input.Id, { IndependentCredentialReady: true }, stableRequestId);

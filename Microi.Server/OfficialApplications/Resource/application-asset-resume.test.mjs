@@ -379,13 +379,13 @@ for (const dialect of ['mysql', 'sqlserver', 'oracle']) {
 }
 
 // 源码和运行文件必须在同一次安装中切换，并跨 Bundle 恢复；分别测试两个阶段会漏掉游标回退。
-function createCombinedInstaller({ bundleCount = 1, resumeInstall = true, corruptCopy = false } = {}) {
-  const rows = {}, objects = new Map(), uploads = [], visits = [], reads = [];
+function createCombinedInstaller({ bundleCount = 1, resumeInstall = true, corruptCopy = false, returnedUploadPath, sourcePath = 'src/main.ts' } = {}) {
+  const rows = {}, objects = new Map(), uploads = [], visits = [], reads = [], copies = [];
   let checkpoint = {};
   const key = value => String(value).replace(/^\/+/, '');
   const bundles = Array.from({ length: bundleCount }, (_, i) => ({
     id: `combined-${i}`,
-    sources: [asset('src/main.ts', `source-${i}`), asset('index.html', `<html>原始源码-${i}</html>`)],
+    sources: [asset(sourcePath, `source-${i}`), asset('index.html', `<html>原始源码-${i}</html>`)],
     builds: [asset('index.html', `<html><head></head><body>runtime-${i}</body></html>`), asset('app.js', `runtime-${i}`)]
   }));
   const run = () => {
@@ -412,16 +412,17 @@ function createCombinedInstaller({ bundleCount = 1, resumeInstall = true, corrup
             const objectKey = key(`target/${options.Path}/upload-${uploads.length}/${name}`);
             objects.set(objectKey, Buffer.from(base64, 'base64'));
             uploads.push({ path: objectKey, private: options.Limit });
-            return { Code: 1, Data: { FilePathName: `/${objectKey}` } };
+            return { Code: 1, Data: { FilePathName: returnedUploadPath?.(`/${objectKey}`) || `/${objectKey}` } };
           },
           ObjectExist: options => ({ Code: 1, Data: objects.has(key(options.FilePathName)) }),
           GetObjectSha256(options) {
+            reads.push(options.FilePathName);
             const bytes = objects.get(key(options.FilePathName));
             assert.ok(bytes, options.FilePathName);
-            reads.push(options.FilePathName);
             return { Code: 1, Data: { Sha256: sha256(bytes), Size: bytes.length } };
           },
           CopyObject(options) {
+            copies.push({ from: options.FilePathName, to: options.Path });
             const bytes = objects.get(key(options.FilePathName));
             assert.ok(bytes);
             objects.set(key(options.Path), corruptCopy ? Buffer.from('damaged') : bytes);
@@ -441,12 +442,13 @@ function createCombinedInstaller({ bundleCount = 1, resumeInstall = true, corrup
         Text: { Encoding: { UTF8: { GetString: value => Buffer.from(value).toString('utf8'), GetBytes: value => Buffer.from(value) } } }
       }
     };
-    const helpers = [...helperNames, 'privateSourceFileMetadata', 'getPrivateSourceBaselineRoot', 'canonicalizePrivateSourceAsset'].map(extractHelper).join('\n');
+    const helpers = [...helperNames, 'privateSourceFileMetadata', 'getPrivateSourceBaselineRoot',
+      'privateSourceObjectIssue', 'requirePrivateSourceUpload', 'canonicalizePrivateSourceAsset'].map(extractHelper).join('\n');
     vm.runInNewContext(`${helpers}\n${chunkHelpers}\nresult=(function(){
       for(var bundleIndex=0;bundleIndex<bundles.length;bundleIndex++){
         var item=bundles[bundleIndex],appId=item.id,appKey=item.id,appName=item.id,appType='MicroService';
         var app={},bundle={},expectedApplicationPaths={},sourceFiles=item.sources,buildAssets=item.builds;
-        var sourceRoot=getPrivateSourceBaselineRoot(appId,sourceFiles),buildRoot='micro-app/'+appKey+'/v1.0.0';
+        var sourceRoot=getPrivateSourceBaselineRoot(appId,sourceFiles),sourceTenant=V8.OsClient,buildRoot='micro-app/'+appKey+'/v1.0.0';
         var existingApplicationAssets=existingFor(appId),inlineRuntimeBuild=false;
         ${sourceStage}\n totalBundleAssets+=buildAssets.length;\n${buildStage}
       }return {Complete:true};})();`, ctx);
@@ -466,7 +468,7 @@ function createCombinedInstaller({ bundleCount = 1, resumeInstall = true, corrup
       assert.equal(row.Size, bytes.length);
     }
   };
-  return { run, finish, verify, rows, objects, uploads, visits, reads, bundles, get checkpoint() { return checkpoint; } };
+  return { run, finish, verify, rows, objects, uploads, visits, reads, copies, bundles, get checkpoint() { return checkpoint; } };
 }
 
 for (const bundleCount of [1, 2]) {
@@ -522,12 +524,49 @@ for (const field of ['ContentHash', 'Size']) {
   });
 }
 
-test('combined source/build rejects another tenant private path even with a completed Source cursor', () => {
-  const installer = createCombinedInstaller();
-  installer.run();installer.run();
-  installer.rows['combined-0:src/main.ts'].HdfsPath = installer.rows['combined-0:src/main.ts'].HdfsPath.replace('/target/', '/another/');
-  assert.throws(() => installer.run(), /PRIVATE_SOURCE_OBJECT_IDENTITY_INVALID/);
-  assert.equal(installer.checkpoint.AssetKind, 'Build');
+for (const [label, changeRow] of [
+  ['foreign tenant', row => { row.HdfsPath = row.HdfsPath.replace('/target/', '/another/'); }],
+  ['another app', row => { row.HdfsPath = row.HdfsPath.replace('/combined-0/', '/another-app/'); }],
+  ['legacy directory', row => { row.HdfsPath = row.HdfsPath.replace('/ai-app-source-staged/', '/legacy-source/'); }],
+  ['public storage scope', row => { row.StorageScope = 'PublicBuild'; }]
+]) {
+  test(`combined source/build repairs ${label} metadata from package bytes without using the old object`, () => {
+    const installer = createCombinedInstaller({ sourcePath: '.gitignore' });
+    installer.run();
+    installer.run();
+    const row = installer.rows['combined-0:.gitignore'];
+    const canonical = row.HdfsPath;
+    const bytes = installer.objects.get(canonical.slice(1));
+    installer.objects.delete(canonical.slice(1));
+    changeRow(row);
+    const oldObject = row.HdfsPath;
+    if (oldObject !== canonical) installer.objects.set(oldObject.slice(1), bytes);
+    const readsBeforeRepair = installer.reads.length;
+    const copiesBeforeRepair = installer.copies.length;
+    assert.equal(installer.checkpoint.AssetKind, 'Build');
+    installer.finish();
+    assert.equal(installer.rows['combined-0:.gitignore'].HdfsPath, canonical);
+    assert.equal(installer.rows['combined-0:.gitignore'].StorageScope, 'Private');
+    assert.equal(installer.uploads.length, 5);
+    if (oldObject !== canonical) {
+      assert.ok(!installer.reads.slice(readsBeforeRepair).includes(oldObject));
+      assert.ok(!installer.copies.slice(copiesBeforeRepair).some(copy => copy.from === oldObject || copy.to === oldObject));
+      assert.deepEqual(installer.objects.get(oldObject.slice(1)), bytes);
+    }
+    installer.verify();
+    installer.finish();
+    assert.equal(installer.uploads.length, 5);
+  });
+}
+
+test('a new private upload attributed to another tenant still fails before reading objects or advancing the cursor', () => {
+  const installer = createCombinedInstaller({ sourcePath: '.gitignore',
+    returnedUploadPath: path => path.replace('/target/', '/another/') });
+  assert.throws(() => installer.run(), /PRIVATE_SOURCE_OBJECT_IDENTITY_INVALID.*FilePath=\.gitignore.*WrongOwner/);
+  assert.deepEqual(installer.checkpoint, {});
+  assert.deepEqual(installer.rows, {});
+  assert.deepEqual(installer.reads, []);
+  assert.deepEqual(installer.copies, []);
 });
 
 test('combined source/build unknown future bundle cursor verifies and repairs damaged private bytes', () => {
