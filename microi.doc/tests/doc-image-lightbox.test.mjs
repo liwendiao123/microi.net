@@ -122,10 +122,12 @@ test('platform introduction raw HTML cases join one Fancybox gallery', () => {
 
   assert.ok(galleryMatch, 'platform preview table is missing')
   const images = galleryMatch[1].match(/<img\b[^>]*>/g) || []
-  assert.equal(images.length, 25)
+  assert.equal(images.length, 31)
   for (const image of images) {
     assert.match(image, /data-fancybox="platform-preview"/)
     assert.match(image, /alt="[^"]+"/)
+    assert.match(image, /style="object-fit: contain;"/)
+    assert.match(image, /src="https:\/\/file\.microi\.net\//)
   }
   assert.ok(index.includes(getDocAssetUrl(`/images/${architectureAssetBaseName}.svg`)), 'architecture preview must use the versioned, verified original')
 })
@@ -282,57 +284,59 @@ test('platform introduction, resource links, architecture and preview precede su
   assert.ok(index.indexOf('<MciNugetStats') > index.indexOf('## 选型与能力证据'), 'download statistics should follow the primary introduction and evidence')
 })
 
-test('platform preview keeps the requested three-image row and removes superseded images', () => {
+test('README and the Chinese documentation use the same desktop and mobile preview grid', () => {
   const index = read('docs/doc/index.md')
-  const readme = fs.readFileSync(path.resolve(projectRoot, '..', 'README.md'), 'utf8')
-  const expectedOrder = [
-    'webos-api-engine-workspace.jpg',
+  const readme = read('../README.md')
+  const tablePattern = /<table class="mci-doc-preview-gallery">[\s\S]*?<\/table>/
+  const gallery = index.match(tablePattern)?.[0]
+  assert.ok(gallery)
+  assert.equal(readme.match(tablePattern)?.[0], gallery)
+  assert.doesNotMatch(readme, /static\.itdos\.com/)
+
+  const rows = gallery.match(/<tr(?: [^>]*)?>[\s\S]*?<\/tr>/g) || []
+  assert.deepEqual(rows.map(row => (row.match(/<img\b/g) || []).length), [1, 3, 3, 3, 3, 3, 3, 6, 6])
+  assert.match(rows[0], /colspan="6"/)
+  for (const desktopRow of rows.slice(1, -2)) {
+    assert.equal((desktopRow.match(/<td colspan="2">/g) || []).length, 3)
+  }
+  assert.match(rows[6], /microi-code-ai-center-dark\.jpg[^>]*>\s*<\/td>\s*<\/tr>/)
+  assert.match(rows[7], /<tr class="mci-doc-preview-mobile">\s*<td><img[^>]*ede3b036e9ebbf6de2772bcb3b062790\.jpeg/)
+  assert.match(rows[8], /<tr class="mci-doc-preview-mobile">/)
+  const mobileImages = [...rows[8].matchAll(/<img[^>]*\bsrc="[^"]+\/([^/"]+)\.png"/g)]
+  assert.deepEqual(mobileImages.map(([, filename]) => filename.replace(/-[A-Z0-9]{26}$/, '')), [
+    'mobile-crm-customer-detail',
+    'mobile-crm-customer-list',
+    'mobile-crm-customer-orders',
+    'mobile-crm-workbench',
+    'mobile-ai-business-analysis',
+    'mobile-ai-business-overview'
+  ])
+  assert.equal((gallery.match(/api-engine-ai-copilot\.png/g) || []).length, 1)
+  assert.match(rows[3], /应用商城\.png[\s\S]+opc-community-dashboard-[A-Z0-9]{26}\.png[\s\S]+9989ec6bfdcd6c0fead567bd79012bc4\.jpeg/)
+
+  for (const file of [
+    'microi-code-task-workspace.png',
+    'microi-code-home-light.jpg',
     'ScreenShot_2026-07-08_231038_158.jpg',
-    'api-engine-ai-copilot.png'
-  ]
-  const removed = [
+    'V8引擎本地AI编程连接配置.png',
+    'V8引擎本地AI编程运行调试.png',
+    'V8引擎本地AI编程VSCode插件.png',
     '23ca5070e927a7a7cc3687221fe483dd.jpeg',
     '6cf3c31ba0e8da4a124cb1bf8c755b74.jpeg',
     '移动端-蓝牙打印2.jpg'
-  ]
-
-  for (const content of [index, readme]) {
-    const row = (content.match(/<tr>\s*<td><img[^>]*webos-api-engine-workspace\.jpg[\s\S]*?<\/tr>/) || [])[0] || ''
-    assert.ok(row, 'requested platform preview row is missing')
-    assert.equal((row.match(/<td>/g) || []).length, 3)
-    let previous = -1
-    for (const file of expectedOrder) {
-      const position = row.indexOf(file)
-      assert.ok(position > previous, `${file} should keep the requested order`)
-      previous = position
-    }
-    for (const file of removed) assert.doesNotMatch(content, new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-    assert.match(content, /mobile-bluetooth-print-specification\.jpg/)
-    assert.match(content, /mobile-ai-assistant\.jpg/)
-    assert.match(content, /mobile-workbench\.jpg/)
+  ]) {
+    assert.ok(!index.includes(file) && !readme.includes(file), `${file} should be removed`)
   }
+  assert.match(rows[7], /mobile-bluetooth-print-specification\.jpg[\s\S]+mobile-ai-assistant\.jpg[\s\S]+mobile-workbench\.jpg/)
 })
 
-test('Microi Code previews and training syllabus are prominent in docs and root README', () => {
+test('training syllabus is prominent in docs and root README', () => {
   const index = read('docs/doc/index.md')
-  const readme = fs.readFileSync(path.resolve(projectRoot, '..', 'README.md'), 'utf8')
-  const expectedOrder = [
-    'microi-code-ai-center-dark.jpg',
-    'microi-code-home-light.jpg',
-    'microi-code-task-workspace.png'
-  ]
+  const readme = read('../README.md')
 
   for (const content of [index, readme]) {
     assert.match(content, /查看培训大纲/)
     assert.match(content, /https:\/\/microi\.net\/doc\/about\/microi-training-syllabus\.html|href="\/doc\/about\/microi-training-syllabus\.html"/)
-    const row = (content.match(/<tr>\s*<td><img[^>]*microi-code-ai-center-dark\.jpg[\s\S]*?<\/tr>/) || [])[0] || ''
-    assert.equal((row.match(/<td>/g) || []).length, 3)
-    let previous = -1
-    for (const file of expectedOrder) {
-      const position = row.indexOf(file)
-      assert.ok(position > previous, `${file} should keep the requested gallery order`)
-      previous = position
-    }
   }
 })
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://static.itdos.com/upload/img/microi-red-256.png" alt="Microi吾码" width="104" />
+<img src="https://file.microi.net/upload/img/microi-red-256.png" alt="Microi吾码" width="104" />
 
 # Microi吾码
 
@@ -35,50 +35,56 @@
 
 ## 📸 预览图
 
-<table>
+<table class="mci-doc-preview-gallery">
   <tbody>
   <tr>
-    <td colspan="3" align="center"><img src="https://static.itdos.com/upload/img/csdn/ee76765ec943d4da0b6f6097c494d8bc.jpeg" alt="Microi吾码平台主界面" style="width:100%"/></td>
+    <td colspan="6" align="center"><img src="https://file.microi.net/upload/img/csdn/ee76765ec943d4da0b6f6097c494d8bc.jpeg" alt="Microi吾码平台主界面" width="900" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/4183113555b18a3931e1be86465361d261a5b61de0a7e91bda6d37ade58318be/202610/microi-code-ai-center-dark.jpg" alt="Microi Code 深色 AI 能力中心"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/6db16fb52a020e31ab520211cd3bbf446dc335abeaab4677921ef7acd16310b8/202610/microi-code-home-light.jpg" alt="Microi Code 浅色首页"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/8fe962bbfd025ac068db1b9fcac003eaa7e2d3f670da191981f380b005f744cb/202610/microi-code-task-workspace.png" alt="Microi Code 真实任务工作区"/></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/061af854629d8530efc5e67a6a9dfb628346afe4f3420deb649abedeaca4a207/202611/ehr-overtime-calendar-01M8JXPQFE3NQ2T8HZZM0B8D15.png" alt="EHR 月度加班录入" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/51d91234340cd467dd7602fc778e69b334c06121633c6856de9d7b768ed355b1/202611/finished-goods-packing-workbench-01M8JXQ3DKZS2E6CQ9Q030P1ZR.png" alt="成品打包工作台" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/e3aded0435cffc2b2d1f847dbf7c8725895ef4e09df1cf95f2b0c051cdb58825/202611/production-count-workbench-01M8JXQF2MJ39SVY2QCCPEJ7QK.png" alt="生产计数报工工作台" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/2ea4a3c6b6d192f427a934b5d0abfe0ab07e472e154473785165212d3b2d2ad0/202610/webos-api-engine-workspace.jpg" alt="Microi WebOS 接口引擎与主题设置界面"/></td>
-    <td><img src="https://static.itdos.com/upload/img/ScreenShot_2026-07-08_231038_158.jpg" alt="Microi吾码 AI 平台界面"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/4b8c65fb7393794400f2562093f5d6f7ea71cd0899b6c22959c89bc04839347e/202610/api-engine-ai-copilot.png" alt="Microi 接口引擎与 AI 编程助手界面"/></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/2ea4a3c6b6d192f427a934b5d0abfe0ab07e472e154473785165212d3b2d2ad0/202610/webos-api-engine-workspace.jpg" alt="Microi WebOS 接口引擎与主题设置界面" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/4b8c65fb7393794400f2562093f5d6f7ea71cd0899b6c22959c89bc04839347e/202610/api-engine-ai-copilot.png" alt="Microi 接口引擎与 AI 编程助手界面" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/13c2c7a5e0329f6821eddd3f12c8536f.jpeg" alt="模块引擎" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://static.itdos.com/upload/img/csdn/应用商城.png" alt="应用商城"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/4b8c65fb7393794400f2562093f5d6f7ea71cd0899b6c22959c89bc04839347e/202610/api-engine-ai-copilot.png" alt="接口引擎与 AI 编程"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/9989ec6bfdcd6c0fead567bd79012bc4.jpeg" alt="AI 应用开发"/></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/应用商城.png" alt="应用商城" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/af18c9b388d9cf323789fefdbfb3f7efd9b77b31f4534065ceb8d8bd393f1bcc/202611/opc-community-dashboard-01M8JXQXFKG4V3NGPGX8A6C044.png" alt="OPC 社区运营总览" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/9989ec6bfdcd6c0fead567bd79012bc4.jpeg" alt="AI 应用开发" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://static.itdos.com/upload/img/V8引擎本地AI编程连接配置.png" alt="V8 引擎本地 AI 编程连接配置"/></td>
-    <td><img src="https://static.itdos.com/upload/img/V8引擎本地AI编程运行调试.png" alt="V8 引擎本地 AI 编程运行调试"/></td>
-    <td><img src="https://static.itdos.com/upload/img/V8引擎本地AI编程VSCode插件.png" alt="Microi VS Code 插件"/></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/44f33af7d43d80a4ec3619878ccde8ea7493c53aae3aab03feab07b11d9b89a8/202611/saas-database-backup-01M8JXQWWCZ8B4ZAFT4TP43E40.png" alt="SaaS 数据库定时备份" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/4eebbdb3122ba75ad6d32e4eed5dfa5d118071704145ca6ce8b828d9453025a1/202611/ai-workflow-business-blueprint-01M8JXPQHG8YB1VCTDR2NWPMYK.png" alt="AI 工作流业务蓝图" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/442fdbbd8c6615722cdc850d71098ee352c3bbb276bdf93a04be9251ba2fdf48/202611/ai-media-studio-overview-01M8JXQ3E1NANDBZWRJQ75VKP6.png" alt="AI 媒体创作总览" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://static.itdos.com/upload/img/csdn/13c2c7a5e0329f6821eddd3f12c8536f.jpeg" alt="模块引擎"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/表单引擎.png" alt="表单引擎"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/界面引擎.png" alt="界面引擎"/></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/表单引擎.png" alt="表单引擎" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/界面引擎.png" alt="界面引擎" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/数据大屏.png" alt="数据大屏" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   <tr>
-    <td><img src="https://static.itdos.com/upload/img/csdn/数据大屏.png" alt="数据大屏"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/打印引擎.png" alt="打印引擎"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/AI数据分析.png" alt="AI 数据分析"/></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/打印引擎.png" alt="打印引擎" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/upload/img/csdn/AI数据分析.png" alt="AI 数据分析" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td colspan="2"><img src="https://file.microi.net/itdos/official-docs/images/4183113555b18a3931e1be86465361d261a5b61de0a7e91bda6d37ade58318be/202610/microi-code-ai-center-dark.jpg" alt="Microi Agent 深色 AI 能力中心" width="288" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
-  <tr>
-    <td><img src="https://static.itdos.com/upload/img/csdn/ede3b036e9ebbf6de2772bcb3b062790.jpeg" alt="工作流引擎"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/1bbb036c8314f5e0eed1d68ae0278d6d4dc355809f30f7db0880558495a43ec1/202610/mobile-bluetooth-print-specification.jpg" alt="移动端微服务蓝牙打印规格选择"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/fdf568794496b20e5549fd927dda701b04fbfd7b44f9ccfe622dc11775288609/202610/mobile-ai-assistant.jpg" alt="移动端 AI 助手"/></td>
+  <tr class="mci-doc-preview-mobile">
+    <td><img src="https://file.microi.net/upload/img/csdn/ede3b036e9ebbf6de2772bcb3b062790.jpeg" alt="移动端桌面与应用入口" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/1bbb036c8314f5e0eed1d68ae0278d6d4dc355809f30f7db0880558495a43ec1/202610/mobile-bluetooth-print-specification.jpg" alt="移动端微服务蓝牙打印规格选择" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/fdf568794496b20e5549fd927dda701b04fbfd7b44f9ccfe622dc11775288609/202610/mobile-ai-assistant.jpg" alt="移动端 AI 助手" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/upload/img/csdn/移动端-扫一扫.jpg" alt="移动端扫一扫" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/upload/img/csdn/移动端-蓝牙打印1.jpg" alt="移动端蓝牙打印连接" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/b9c76a2b9f2c811cc19e8ce302ae1e5df9a6583ee54660880229212fbe532e94/202610/mobile-workbench.jpg" alt="移动端工作台与模块菜单" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
-  <tr>
-    <td><img src="https://static.itdos.com/upload/img/csdn/移动端-扫一扫.jpg" alt="移动端扫一扫"/></td>
-    <td><img src="https://static.itdos.com/upload/img/csdn/移动端-蓝牙打印1.jpg" alt="移动端蓝牙打印连接"/></td>
-    <td><img src="https://file.microi.net/itdos/official-docs/images/b9c76a2b9f2c811cc19e8ce302ae1e5df9a6583ee54660880229212fbe532e94/202610/mobile-workbench.jpg" alt="移动端工作台与模块菜单"/></td>
+  <tr class="mci-doc-preview-mobile">
+    <td><img src="https://file.microi.net/itdos/official-docs/images/71f77b049dfb8521b261bcbc059ed0ace9a938605ba8e206f3e6ce8f482b5dff/202611/mobile-crm-customer-detail-01M8JXX0G9QMBXJKXJXXC1ZAF3.png" alt="移动端 CRM 客户详情" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/e200af647c08b8e2d08af39f48b96009806f4e8de9cc5fe4ee23c80c22d7e7d4/202611/mobile-crm-customer-list-01M8JXXARP5ZKSEY1A8CBPT2VB.png" alt="移动端 CRM 客户管理" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/1d8447800e757f1caecc8eb66df27c63fbc37c45953db1682003b3e30367c032/202611/mobile-crm-customer-orders-01M8JXXPTFRGCKK98WQ30VBM6H.png" alt="移动端 CRM 客户订单" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/4efdd5785ce457a0ee30aae4978d2f7181d68e8d942f8849bb1b716fac14e092/202611/mobile-crm-workbench-01M8JXH6HW3HAQ2P8ZYWY0FJB8.png" alt="移动端 CRM 工作台" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/b11f61e01e1292ff2e1e92b1fe4d2254dadc43b176c3499fc4120dff9ffd6d90/202611/mobile-ai-business-analysis-01M8JXQFPTFJ1A54X5DVTE7N1A.png" alt="移动端 AI 经营分析" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
+    <td><img src="https://file.microi.net/itdos/official-docs/images/fbc0e4d46628885b55d4ef8d1b540a7988d2a89184f51d1818913d148d732f01/202611/mobile-ai-business-overview-01M8JXY16BXJJWBAV8XAR0A48A.png" alt="移动端 AI 经营数据概览" width="136" loading="lazy" style="object-fit: contain;" data-fancybox="platform-preview" /></td>
   </tr>
   </tbody>
 </table>
@@ -429,7 +435,7 @@ Microi.net/
 
 <p align="center">
   <a href="https://qun.qq.com/universal-share/share?ac=1&authKey=kV1duuyq6mvmOdBZHXuwrOAXxmYjdg4ga33HKNefIfjCv4dsPRpi7BbDeS8rPCCd&busi_data=eyJncm91cENvZGUiOiI1MTA1MDA1NSIsInRva2VuIjoiMk52UzB6aWNYdnhJb3pVODdDbmVFQWZLeFhCSEltbkcrcWczcVBSVEFKTjJONlVQcXZvbDQzakhrR01IUEFEZiIsInVpbiI6Ijk3MzcwMiJ9&data=gr7BMtLgNqPpYNpN7ChH4JwREChPjZHlxLGlGm81aCsONvAFCIM3K60QG2l1WZtJQEZghRjFYRlCDHPSUPzkDQ&svctype=4&tempid=h5_group_info" target="_blank">
-    <img src="https://static.itdos.com/openclaw/preview/qq-qun2.jpg" alt="扫码加入 QQ 交流群" style="max-width: 260px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.18);" />
+    <img src="https://file.microi.net/openclaw/preview/qq-qun2.jpg" alt="扫码加入 QQ 交流群" style="max-width: 260px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.18);" />
   </a>
 </p>
 

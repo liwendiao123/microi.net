@@ -592,18 +592,28 @@ html:lang(zh) {
   transform: translateY(-1px);
 }
 
-.mci-doc-preview-gallery td {
-  width: 33.333%;
+html:lang(zh) body:not(:has(.ai-login-page)) .VPDoc .vp-doc table.mci-doc-preview-gallery {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.vp-doc .mci-doc-preview-gallery td {
+  padding: clamp(2px, .7vw, 8px);
   vertical-align: middle;
 }
 
 .mci-doc-preview-gallery img {
   width: 100%;
-  aspect-ratio: 1.48;
-  object-fit: cover;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
   border-radius: 8px;
 }
 
-.mci-doc-preview-gallery td[colspan="3"] img {
+.mci-doc-preview-gallery td[colspan="6"] img {
   aspect-ratio: auto;
+}
+
+.mci-doc-preview-gallery .mci-doc-preview-mobile img {
+  aspect-ratio: 9 / 19;
 }
