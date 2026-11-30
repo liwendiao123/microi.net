@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 import { withRequestTenant } from '../src/utils/request-tenant-context.js';
+import { formatPlatformSysConfigFailure } from '../src/utils/platform-bootstrap-diagnostics.js';
+import { postPlatformBootstrapRead } from '../src/utils/platform-sys-config.js';
 const source = await fs.readFile(new URL('../src/utils/itdos.osclient.js', import.meta.url), 'utf8');
 
 test('首次域名发现不携带缓存或默认租户，显式租户及其它接口保留上下文', () => {
@@ -26,6 +28,7 @@ function harness({ cached = '', explicit = '', result = { Code: 1, Data: { OsCli
         getRuntimeEndpointQuery: () => ({ osClient: { present: !!explicit, value: explicit }, apiBase: { present: false } }),
         getRuntimeWindowValue: () => '', publishRuntimeEndpointContext: () => {},
         PLATFORM_BOOTSTRAP_REQUEST_TIMEOUT_MS: 15000,
+        postPlatformBootstrapRead, formatPlatformSysConfigFailure,
         store: { commit: () => {} },
         DiyCommon: {
             IsNull: v => v == null || v === '', SetApiBase: () => {},

@@ -677,6 +677,18 @@ IP 治理必须两步执行。第一次不传 `confirmExecution` 只返回 dry-r
 
 `obtaining a connection from the pool` 表示应用进程没有及时借到驱动连接。MySQL 的 `max_connections`、应用池的 `MaximumPoolSize`、正在执行 SQL 的数量是不同指标；少量 `Sleep`、低 CPU 或数据库重启都不能证明应用池已经恢复。
 
+新版后端的 `DatabasePools` 返回 `FirstConnectionFailure`、`LastConnectionFailure` 和
+`CircuitState`。按页面诊断编号 `DiagnosticId` 与 `ObservedAtUtc` 查首发，
+再核对 `Reason`、`DriverNumber`、`SocketError` 与 `OpenDurationMilliseconds`。
+可区分 DNS 解析失败、TCP 拒绝或超时、TLS 握手失败、连接池等待以及 MySQL 实例或账号限额。
+驱动只给出通用错误时记录 `DriverConnectFailed`，应继续取得数据库或网络侧证据。
+
+站点在确定租户前失败时，首发事件可在接收该请求的 API 节点日志和主租户
+【系统日志/监控】中按编号查询，事件 `Action=DatabaseConnectionOpenFailed`。
+可用时再用 `ResourceHistory` 对齐同一节点、时间窗的 `Threads_connected`、
+`max_connections` 和 `Connection_errors_max_connections`。回读缺项时核对版本、节点
+及采样窗口。有效证据从新版本上线后开始产生。
+
 包含 `database-pools/v1` 协议的新后端与配套 MCP 支持以下操作。首次使用需要正常升级后端与 MCP；已经运行该协议的节点发生故障时，恢复过程无需重启数据库或 API。此应急协议由框架提供，不依赖商城查询引擎，不需要为它重装【系统日志/监控】应用。
 
 1. 对当前 MCP 连接调用 `microi_manage_system_observability`，参数为 `{"action":"ResetDatabasePools","poolTarget":"Both"}`，获取预览。也可用查询工具 `action=DatabasePools` 查看当前节点的驱动版本、池上限/最小池、连接生命周期、申请中数量、失败码和退避时间。

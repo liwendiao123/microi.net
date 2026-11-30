@@ -259,6 +259,9 @@ namespace Microi.net
 
             var errorCode = ResolveDatabaseFailureCode(diagnosticText);
             var retryAfterSeconds = ResolveRetryAfterSeconds(diagnosticText);
+            var diagnosticMatch = Regex.Match(diagnosticText, @"\[DiagnosticId=([0-9a-f]{32})\]",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            var diagnosticId = diagnosticMatch.Success ? diagnosticMatch.Groups[1].Value.ToLowerInvariant() : null;
             var reason = "后端无法使用当前租户的数据库连接。";
             var recovery = "请登录主租户，在SaaS引擎的租户管理中打开当前子租户，同时检查“数据库连接”和“只读数据库连接”的Data Source/Server、端口、数据库名、账号密码及账号授权；保存后刷新租户运行配置或重启后端。";
 
@@ -280,6 +283,10 @@ namespace Microi.net
                     reason = "数据库连接数已耗尽，或数据库主机因连续连接失败暂时阻止了连接。";
                     recovery = "请检查数据库最大连接数、当前连接占用和主机阻断状态，先恢复数据库容量，再刷新页面；不要仅反复刷新制造更多连接。";
                     break;
+                case "DatabasePoolExhausted":
+                    reason = "后端暂时没有可用的数据库连接。";
+                    recovery = "请稍后重新加载。若持续出现，请管理员检查连接池等待、在用连接、慢查询与长事务。";
+                    break;
                 case "DatabaseEndpointUnreachable":
                     reason = "后端无法连接数据库服务器，可能是地址、端口、容器网络、防火墙或数据库服务状态异常。";
                     recovery = "请从当前后端容器验证数据库地址和端口可达，并同时核对数据库连接与只读数据库连接；修复网络或服务后刷新租户运行配置。";
@@ -287,7 +294,7 @@ namespace Microi.net
             }
 
             var retryText = retryAfterSeconds > 0
-                ? " 后端保护性重试约剩余" + retryAfterSeconds.ToString(CultureInfo.InvariantCulture) + "秒；配置未修复前无需反复刷新。"
+                ? " 后端保护性重试约剩余" + retryAfterSeconds.ToString(CultureInfo.InvariantCulture) + "秒。"
                 : string.Empty;
             return new DosResult(
                 0,
@@ -299,6 +306,7 @@ namespace Microi.net
                     ErrorType = "TenantDatabaseConnection",
                     ErrorCode = errorCode,
                     RetryAfterSeconds = retryAfterSeconds,
+                    DiagnosticId = diagnosticId,
                     RecoverySuggestion = recovery
                 });
         }
@@ -343,6 +351,7 @@ namespace Microi.net
                    || text.IndexOf("unknown database", StringComparison.OrdinalIgnoreCase) >= 0
                    || text.IndexOf("connection refused", StringComparison.OrdinalIgnoreCase) >= 0
                    || text.IndexOf("DatabaseHostInvalid", StringComparison.OrdinalIgnoreCase) >= 0
+                   || text.IndexOf("DatabasePoolExhausted", StringComparison.OrdinalIgnoreCase) >= 0
                    || text.IndexOf("DatabaseEndpointUnreachable", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
@@ -355,6 +364,7 @@ namespace Microi.net
                          "DatabaseCredentialsRejected",
                          "DatabaseNotFound",
                          "DatabaseCapacityExceeded",
+                         "DatabasePoolExhausted",
                          "DatabaseEndpointUnreachable"
                      })
             {
@@ -377,6 +387,9 @@ namespace Microi.net
                 || text.IndexOf("max_user_connections", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("blocked because of many connection errors", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "DatabaseCapacityExceeded";
+            if (text.IndexOf("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("all pooled connections were in use", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "DatabasePoolExhausted";
             if (text.IndexOf("unable to connect", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("connection refused", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("connection timed out", StringComparison.OrdinalIgnoreCase) >= 0

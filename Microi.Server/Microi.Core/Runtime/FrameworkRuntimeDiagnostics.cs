@@ -114,7 +114,7 @@ namespace Microi.net
                     result["server"]["status"] = "UnsupportedProvider";
                     return result;
                 }
-                if (pools[0].BackoffSeconds > 0)
+                if (pools[0].CircuitState != "Closed")
                 {
                     result["server"]["status"] = "PoolBackoff";
                     return result;
@@ -142,6 +142,13 @@ namespace Microi.net
                     }
                 server["status"] = "Observed";
                 result["server"] = server;
+                if (server.Value<long?>("max_connections") is long maximum
+                    && server.Value<long?>("Threads_connected") is long connected)
+                {
+                    // 无池探针提供同实例的实际压力，采样不改变服务器变量或租户连接串。
+                    write.ObserveConnectionServerCapacity(maximum, connected, server.Value<long?>("Connection_errors_max_connections"));
+                    result["pools"][0].Replace(JObject.FromObject(write.GetConnectionPoolSnapshot()));
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) when (!(error is OutOfMemoryException))

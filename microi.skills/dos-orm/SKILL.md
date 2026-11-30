@@ -43,6 +43,8 @@ OceanBase MySQL 兼容模式接入、会话超时及真实空库验收见 [Ocean
 - `DbTrans` 提交成功后先归还连接，再执行提交后通知。通知失败不能把已提交事务报告为回滚，也不能自动重放业务 SQL。调用者仍必须使用 `using`，防止业务异常绕过 Commit/Rollback。
 - `DatabasePoolExhausted`、`DatabaseCapacityExceeded`、`DatabaseEndpointUnreachable` 是不同故障；不要把应用池等待、数据库全局连接限制和慢 SQL 混为一谈。
 - 平台未显式配置的 MySQL 业务池上限为 100，最小池保持驱动默认 0，连接串显式值优先；不得因为数据库拒绝连接自动放大池。每节点/租户、独立读写池、Quartz 与外部客户端的容量须合计并保留管理余量。`Connection Lifetime` 是归还时按创建时间淘汰，不能当空闲超时。
+- MySQL Dos.ORM 会在显式池硬上限内按借用需求和压力调整 `EffectiveAdmissionLimit`。核对 `AdmittedConnections`、`WaitingForAdmission` 与 `AdmissionDenials`。有界排队保持原连接串与池身份，缩容等已借连接归还。实例采样限制扩容，连接拒绝增量或驱动容量错误触发缩容。此额度属于本节点，Quartz 和其他独立调用方的预算另计。
+- 打开连接的暂态故障使用短退避和单次恢复探测。旧在途请求不能延长已经开启的退避。`FirstConnectionFailure` 保留首发原因及 `DiagnosticId`，辅助区分底层 Socket、TLS、认证以及实例/账号限额。长期失败、驱动缺少原始原因与真实数据库恢复分别验收。
 - 可信 C# 宿主通过 `Database.GetConnectionPoolSnapshot()` 读取脱敏状态，`ResetConnectionPool()` 只轮换准确匹配的 MySQL/SQL Server 池，`ProbeConnectionPoolAsync` 用原池执行固定 `SELECT 1`。不使用 `ClearAllPools`，不杀借出的事务，不重放 SQL。
 - 快照的 `MinimumPoolSize/ConnectionLifetimeSeconds` 是配置；`Database.GetConnectionPoolBudgetSnapshot` 按所选池身份去重合计最大/最小池。`CurrentNodeSelectedPools` 不包含其它节点、Quartz、扩展库或外部程序，不是已占用连接；未知驱动合计为 null，无池连接单列且不受池上限限制。
 - `BeginIsolatedConnections()` 仅用于有并发限制的可信应急鉴权作用域，设置无池连接与 5 秒连接/命令超时；未知驱动拒绝。不能给普通业务或 V8 增加绕过限流的开关，不能在此作用域内执行清池或把无池探测冒充原池恢复。

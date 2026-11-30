@@ -52,4 +52,20 @@ public sealed class PlatformBootstrapDatabaseDiagnosticsTests
         Assert.Equal("DatabaseConnectionUnavailable", append.Value<string>("ErrorCode"));
         Assert.Equal(47, append.Value<int>("RetryAfterSeconds"));
     }
+
+    [Fact]
+    public void PublicSysConfigFailure_PreservesPoolClassificationAndOpaqueDiagnosticReference()
+    {
+        const string id = "cbf84bcb43f04a0ab317af84e3201baa";
+        var source = new DosResult(0, null,
+            $"Database connection is temporarily unavailable. Retry after 3 seconds. [ErrorCode=DatabasePoolExhausted] [DiagnosticId={id}] Password=sample-secret");
+
+        var result = PlatformBootstrapCompatibilityService.CreatePublicSysConfigFailure(source);
+        var append = JObject.FromObject(result.DataAppend!);
+        Assert.Equal("DatabasePoolExhausted", append.Value<string>("ErrorCode"));
+        Assert.Equal(id, append.Value<string>("DiagnosticId"));
+        Assert.Equal(3, append.Value<int>("RetryAfterSeconds"));
+        Assert.Contains("长事务", result.Msg);
+        Assert.DoesNotContain("sample-secret", JObject.FromObject(result).ToString());
+    }
 }
