@@ -149,7 +149,7 @@ public sealed class ConnectionPoolTests
     [Fact]
     public void TransactionalBatchUsesOnlyTheTransactionConnection()
     {
-        var factory = new FaultFactory();
+        var factory = new FaultFactory { DetachTransactionAtCompletion = true };
         var db = new Database(new FaultProvider(factory));
         using var transaction = db.BeginTransaction();
         var ownedByCaller = factory.Last!;

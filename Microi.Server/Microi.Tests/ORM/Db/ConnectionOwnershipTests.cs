@@ -80,7 +80,11 @@ public sealed class ConnectionOwnershipTests
         public FaultConnection? Last;
         public bool FailBegin;
         public bool FailCompletion;
-        public override DbConnection CreateConnection() => Last = new FaultConnection { FailBegin = FailBegin, FailCompletion = FailCompletion };
+        public bool DetachTransactionAtCompletion;
+        public override DbConnection CreateConnection() => Last = new FaultConnection
+        {
+            FailBegin = FailBegin, FailCompletion = FailCompletion, DetachTransactionAtCompletion = DetachTransactionAtCompletion
+        };
         public override DbCommand CreateCommand() => new FaultCommand();
     }
 
@@ -97,6 +101,7 @@ public sealed class ConnectionOwnershipTests
         public bool Disposed;
         public bool FailBegin;
         public bool FailCompletion;
+        public bool DetachTransactionAtCompletion;
         public override string ConnectionString { get; set; } = "";
         public override string Database => "ownership-test";
         public override string DataSource => "fake";
@@ -113,11 +118,12 @@ public sealed class ConnectionOwnershipTests
 
     internal sealed class FaultTransaction(FaultConnection connection) : DbTransaction
     {
+        private bool completed;
         public bool FailCompletion;
-        protected override DbConnection DbConnection => connection;
+        protected override DbConnection? DbConnection => completed && connection.DetachTransactionAtCompletion ? null : connection;
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
-        public override void Commit() { if (FailCompletion) throw new InvalidOperationException("completion failed"); }
-        public override void Rollback() { if (FailCompletion) throw new InvalidOperationException("completion failed"); }
+        public override void Commit() { if (FailCompletion) throw new InvalidOperationException("completion failed"); completed = true; }
+        public override void Rollback() { if (FailCompletion) throw new InvalidOperationException("completion failed"); completed = true; }
     }
 
     internal sealed class FaultCommand : DbCommand

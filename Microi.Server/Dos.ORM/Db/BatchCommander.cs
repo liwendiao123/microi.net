@@ -35,10 +35,11 @@ namespace Dos.ORM
         private Database db;
         private int batchSize;
         private DbTransaction tran;
+        private readonly DbConnection transactionConnection;
         private List<DbCommand> batchCommands;
         private bool isUsingOutsideTransaction = false;
 
-        internal DbConnection TransactionConnection => tran?.Connection;
+        internal DbConnection TransactionConnection => transactionConnection;
 
         private DbCommand MergeCommands()
         {
@@ -139,6 +140,7 @@ namespace Dos.ORM
             this.batchSize = batchSize;
             batchCommands = new List<DbCommand>(batchSize);
             this.tran = tran;
+            transactionConnection = tran?.Connection;
             if (tran != null)
             {
                 isUsingOutsideTransaction = true;
@@ -235,7 +237,10 @@ namespace Dos.ORM
                 {
                     try
                     {
-                        db.CloseConnection(tran);
+                        // 部分驱动会在提交时断开 DbTransaction.Connection 的引用。
+                        // 先保存原连接，提交成功、回滚或异常后都释放本层拥有的连接。
+                        try { tran.Dispose(); }
+                        finally { db.CloseConnection(transactionConnection); }
                     }
                     catch
                     {
