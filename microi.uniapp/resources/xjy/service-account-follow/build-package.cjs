@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const definitions = [
-  ['846662fb-7593-45de-b168-ad1406eebcf1', 'xjy-service-account-followers', '集福鲤服务号粉丝同步与核验', true, 'v1.0.3'],
+  ['846662fb-7593-45de-b168-ad1406eebcf1', 'xjy-service-account-followers', '集福鲤服务号粉丝同步与核验', true, 'v1.0.4'],
   ['5c8a5601-5b67-4745-a994-0c397f1a184a', 'xjy-service-account-follow-status', '集福鲤首页服务号关注核验', false, 'v1.0.0']
 ]
 
@@ -16,7 +16,7 @@ function buildPackage() {
   }))
   return {
     PackageInfo: { Name: '集福鲤服务号关注核验', AppId: 'xjy-service-account-follow', AppKey: 'xjy-service-account-follow',
-      Version: 'v1.0.1', OsClient: 'xjy', ApiEngineCount: engines.length, JobCount: 1 },
+      Version: 'v1.0.2', OsClient: 'xjy', ApiEngineCount: engines.length, JobCount: 1 },
     SysApiEngines: engines,
     ScheduleJobs: [{ JobName: 'xjy-service-account-followers-sync', JobType: '1', ApiEngineKey: engines[0].ApiEngineKey,
       CronExpression: '0 * * * * ?', TimeZoneId: 'UTC', JobParam: '{}',

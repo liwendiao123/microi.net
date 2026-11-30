@@ -16,9 +16,9 @@
 
 小程序与服务号须绑定在同一个微信开放平台账号。集福鲤 Profile 的 `serviceAccountFollowApiEngineKey` 指向新的首页只读接口。它在首页已登录并完成首屏后获取新的 `wx.login` 临时码，后端用小程序 AppID 换取当前微信身份。核验使用独立网络请求，忽略续签响应头，微信异常、接口未安装、401 或超时均静默退出。原登录接口、DiyToken 签发、个人中心 `Status / Prepare / Authorize` 与业务通知发送保持原协议。
 
-服务号来源由 `xjy_repair_wechat → wx_tpl_msg → wx_mp` 决定，并核对模板绑定的小程序 AppID。已明确绑定目标服务号的业务账号优先复用设置页 `Status` 的微信实时核验。其余账号通过开放平台匹配。后台按页拉取粉丝 OpenID，再按批次读取 UnionID。关联仅按租户和两端 AppID 缓存在 Redis，保留 180 天，正常同步续期。首页命中关系后用服务号凭据实时查询 `subscribe`。新登录临时缺少 UnionID 时，仅可复用此前已核验过的同一小程序 OpenID。无法确认身份或状态时返回 `unknown`。后台周期同步负责发现新关注者。首次关注者可能要等同步覆盖该页，尚未获得有效身份的从未关注者不会弹窗。
+服务号来源由 `xjy_repair_wechat → wx_tpl_msg → wx_mp` 决定，并核对模板绑定的小程序 AppID。已明确绑定目标服务号的业务账号优先复用设置页 `Status` 的微信实时核验。其余账号通过开放平台匹配。后台按页拉取粉丝 OpenID，再按批次读取 UnionID。关联仅按租户和两端 AppID 缓存在 Redis，保留 180 天，正常同步续期。首页命中关系后用服务号凭据实时查询 `subscribe`。新登录临时缺少 UnionID 时，仅可复用此前已核验过的同一小程序 OpenID。无法确认关注状态时返回 `unknown`。首次关注者可能要等后台同步覆盖该页。
 
-弹窗只消费 `FollowStatusVerified=true + FollowStatus=not_followed + NotificationEnabled=true`。现有 7 天免提醒继续生效，“去关注”直接打开原生服务号主页。
+通知启用且服务号有效时，两种情况可触发同一个关注弹窗。微信实时确认未关注时仍使用 `FollowStatusVerified=true + FollowStatus=not_followed`。账号未绑定，且取得有效小程序 OpenID 后没有查到 UnionID 或服务号 OpenID 映射时，接口返回 `FollowStatus=unknown + FollowStatusVerified=false + FollowPromptEligible=true`，无需再查询服务号微信接口。映射冲突、格式异常及请求失败不触发。现有 7 天免提醒继续生效，“去关注”直接打开原生服务号主页。个人中心仅使用微信已核验的关注结果。
 
 个人中心设置页进入或返回时重新查询绑定状态。尚未授权时，同一服务号的首页核验接口可以独立补充关注状态。确认已关注后隐藏关注按钮，业务账号可按需授权绑定以接收提醒。暂时无法核验时显示“打开通知服务号”，已绑定账号继续使用原 `Status` 结果。
 

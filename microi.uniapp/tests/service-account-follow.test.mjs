@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import deployment from '../resources/xjy/service-account-follow/build-package.cjs'
+import { canPromptServiceAccountFollow } from '../src/platform/service-notification-prompt.mjs'
 
 function engine(name) {
   const source = fs.readFileSync(new URL(`../src/tenants/xjy/api-engines/${name}.js`, import.meta.url), 'utf8')
@@ -123,15 +124,42 @@ test('设置页核验未知或服务号不匹配不推断出已关注或未关�
   assert.equal(another.bindingCalls.length, 0)
 })
 
-test('查无粉丝、无 UnionID 或另一个微信账号均保持未知', () => {
+test('微信身份有效但没有服务号映射时提示关注，关注状态仍为未知', () => {
   const f = fixture()
-  assert.equal(f.status().Data.FollowStatus, 'unknown')
-  assert.equal(f.upstream.length, 1)
   f.sync(); f.status()
-  f.update.session = { openid: 'another-mini-user' }
-  assert.equal(f.status().Data.FollowStatus, 'unknown')
-  f.update.session.unionid = 'other-union-user'
-  assert.equal(f.status().Data.FollowStatus, 'unknown')
+  for (const session of [{ openid: 'another-mini-user' }, { openid: 'another-mini-user', unionid: 'other-union-user' }]) {
+    f.update.session = session
+    const previousRequests = f.upstream.length
+    const result = f.status()
+    assert.equal(result.Data.FollowStatus, 'unknown')
+    assert.equal(result.Data.FollowStatusVerified, false)
+    assert.equal(canPromptServiceAccountFollow(result.Data), true)
+    assert.deepEqual(f.upstream.slice(previousRequests).map(request => request.Url),
+      ['https://api.weixin.qq.com/sns/jscode2session'])
+    assert.equal(JSON.stringify(result).includes(session.openid), false)
+  }
+})
+
+test('缺少微信身份、配置停用、映射冲突、缓存异常或绑定核验时不发关注提示', () => {
+  for (const failure of [{ openid: 'invalid' }, { openid: miniOpenId, unionid: '!' }, { errcode: 40163 }]) {
+    const f = fixture()
+    f.update.session = failure
+    assert.equal(canPromptServiceAccountFollow(f.status().Data), false)
+  }
+  for (const value of ['!', 'invalid']) {
+    const f = fixture()
+    f.cache.set(prefix + 'Union:' + unionId, value)
+    assert.equal(canPromptServiceAccountFollow(f.status().Data), false)
+  }
+  const cacheFailure = fixture()
+  cacheFailure.V8.Cache.Get = () => { throw Error('redis unavailable') }
+  assert.equal(canPromptServiceAccountFollow(cacheFailure.status().Data), false)
+  assert.equal(canPromptServiceAccountFollow(fixture({ enabled: false }).status().Data), false)
+  assert.equal(canPromptServiceAccountFollow(fixture({ bound: { WxMpId: 'other-account', WxOpenId: openId } }).status().Data), false)
+  const unbound = fixture()
+  const verify = followersEngine({ ...unbound.V8, Param: { Action: 'VerifyBinding', LoginCode: 'wx-code-123' } })
+  assert.equal(verify.Data.FollowPromptEligible, undefined)
+  assert.equal(verify.Data.WxOpenId, undefined)
 })
 
 test('微信拒绝、缺少 subscribe 或返回其它身份都不会误报未关注', () => {

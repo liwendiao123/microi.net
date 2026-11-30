@@ -1,7 +1,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: xjy-service-account-followers
- * Version: v1.0.3
+ * Version: v1.0.4
  * Function:
  * - 定时同步集福鲤服务号粉丝身份，为本人关注状态和原生绑定核验小程序与服务号身份。
  */
@@ -96,9 +96,16 @@ try {
     var miniKey = prefix + 'Mini:' + session.openid;
     // 微信本次未给 UnionID 时，只复用同一小程序 OpenID 曾经经微信核验的身份。
     var unionId = session.unionid == null || session.unionid === '' ? clean(V8.Cache.Get(miniKey)) : session.unionid;
-    if (!validIdentity(unionId)) return { Code: 1, Data: data };
-    var openId = clean(V8.Cache.Get(prefix + 'Union:' + unionId));
-    // 分页名单可能有漏项或尚未同步，缓存未命中只代表当前无法核验。
+    var openId = '';
+    if (unionId !== '') {
+      if (!validIdentity(unionId)) return { Code: 1, Data: data };
+      openId = clean(V8.Cache.Get(prefix + 'Union:' + unionId));
+    }
+    if (!openId) {
+      // 已取得微信身份但缺少服务号映射时，只允许首页引导。关注状态和绑定授权仍需微信核验。
+      if (!verifyingBinding && !clean(user.WxOpenId)) data.FollowPromptEligible = true;
+      return { Code: 1, Data: data };
+    }
     if (!validIdentity(openId)) return { Code: 1, Data: data };
     var info = requestWechat('/cgi-bin/user/info', { access_token: getAccessToken(account.Id), openid: openId });
     if (verifyingBinding) {

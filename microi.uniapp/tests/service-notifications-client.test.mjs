@@ -71,7 +71,8 @@ test('未绑定账号在设置页核验到已关注时隐藏关注按钮，保�
 })
 test('只有同一个服务号的已核验结果才能补充绑定页状态，查询异常保留未知', async () => {
   for (const verify of [async () => { throw Error('微信接口超时') },
-    async () => ({ ...verifiedFollow, Username: 'gh_99999999' }), async () => ({ ...verifiedFollow, FollowStatusVerified: false })]) {
+    async () => ({ ...verifiedFollow, Username: 'gh_99999999' }), async () => ({ ...verifiedFollow, FollowStatusVerified: false }),
+    async () => ({ ...unboundStatus, FollowStatusVerified: false, FollowPromptEligible: true })]) {
     const f = fixture(async () => ({ Code: 1, Data: unboundStatus }), verify)
     const status = await f.client.status()
     assert.deepEqual(status, unboundStatus)
