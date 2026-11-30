@@ -108,9 +108,9 @@ export default {
     disabled(action) {
       const { descriptor, busy, loading, uncertainId } = this.state
       const online = descriptor?.Online ?? descriptor?.Ready
-      if (!this.authorized || !this.linked || action.readonly || busy || loading || !descriptor) return true
+      if (!this.authorized || !this.linked || action.readonly || busy || loading || !online) return true
       if (action.editor) return !this.scheduleAllowed
-      return !online || Boolean(uncertainId) || !descriptor.Ready || (action.key === 'filter-reset' && !descriptor.FilterReset?.Ready)
+      return Boolean(uncertainId) || !descriptor.Ready || (action.key === 'filter-reset' && !descriptor.FilterReset?.Ready)
     },
     async refresh() { if (this.authorized) await this.session?.status(); this.$emit('refresh') },
     async queryStatus() { if (this.authorized) await this.session?.status() },
