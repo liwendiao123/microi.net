@@ -108,8 +108,15 @@ public sealed class ConnectionOwnershipTests
         public override string ServerVersion => "1";
         public override ConnectionState State => state;
         public override void ChangeDatabase(string databaseName) { }
-        public override void Open() => state = ConnectionState.Open;
-        public override void Close() => state = ConnectionState.Closed;
+        public override void Open() => ChangeConnectionState(ConnectionState.Open);
+        public override void Close() => ChangeConnectionState(ConnectionState.Closed);
+
+        private void ChangeConnectionState(ConnectionState next)
+        {
+            var previous = state;
+            state = next;
+            if (previous != next) OnStateChange(new StateChangeEventArgs(previous, next));
+        }
         protected override void Dispose(bool disposing) { Disposed = true; Close(); base.Dispose(disposing); }
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
             FailBegin ? throw new InvalidOperationException("begin failed") : new FaultTransaction(this) { FailCompletion = FailCompletion };

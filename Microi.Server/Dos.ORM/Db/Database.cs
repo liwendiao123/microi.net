@@ -19,6 +19,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading;
@@ -48,8 +49,6 @@ namespace Dos.ORM
         private static int MySqlHostCacheRepairCooldownSeconds => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MySqlHostCacheRepairCooldownSeconds", 300);
         private static string MySqlHostCacheRepairConnectionString => null;
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> ConnectionOpenSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
-        private static readonly ConcurrentDictionary<string, DateTime> ConnectionBackoffUntil = new ConcurrentDictionary<string, DateTime>();
-        private static readonly ConcurrentDictionary<string, string> ConnectionBackoffFailureCodes = new ConcurrentDictionary<string, string>();
         private static readonly ConcurrentDictionary<string, DateTime> MySqlHostCacheRepairCooldownUntil = new ConcurrentDictionary<string, DateTime>();
 
         public static event Action<string, string, string> OnConnectionGuardEvent;
@@ -175,44 +174,6 @@ namespace Dos.ORM
             return ConnectionPoolId;
         }
 
-        private static bool IsConnectionPressureException(Exception ex)
-        {
-            while (ex != null)
-            {
-                var numberProperty = ex.GetType().GetProperty("Number");
-                if (numberProperty != null)
-                {
-                    try
-                    {
-                        var number = Convert.ToInt32(numberProperty.GetValue(ex, null), CultureInfo.InvariantCulture);
-                        if (number == 1040 || number == 1042 || number == 1043 || number == 1129 || number == 1203 || number == 2003)
-                        {
-                            return true;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                var msg = ex.Message ?? string.Empty;
-                if (msg.IndexOf("blocked because of many connection errors", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("mysqladmin flush-hosts", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("too many connections", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("max_user_connections", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("unable to connect to any of the specified mysql hosts", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("timeout expired", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("connection pool", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return true;
-                }
-
-                ex = ex.InnerException;
-            }
-
-            return false;
-        }
-
         internal static string ClassifyConnectionFailure(Exception ex)
         {
             var hostInvalid = false;
@@ -318,41 +279,7 @@ namespace Dos.ORM
             return false;
         }
 
-        private TimeSpan GetConnectionBackoffRemaining(string guardKey)
-        {
-            if (ConnectionBackoffUntil.TryGetValue(guardKey, out var until))
-            {
-                if (until > DateTime.UtcNow)
-                {
-                    return until - DateTime.UtcNow;
-                }
-
-                ConnectionBackoffUntil.TryRemove(guardKey, out _);
-                ConnectionBackoffFailureCodes.TryRemove(guardKey, out _);
-            }
-
-            return TimeSpan.Zero;
-        }
-
-        private void FailIfConnectionBackoffActive(string guardKey)
-        {
-            var remaining = GetConnectionBackoffRemaining(guardKey);
-            ConnectionBackoffFailureCodes.TryGetValue(guardKey, out var failureCode);
-            ThrowIfConnectionBackoffActive(remaining, failureCode);
-        }
-
-        private Task FailIfConnectionBackoffActiveAsync(
-            string guardKey,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var remaining = GetConnectionBackoffRemaining(guardKey);
-            ConnectionBackoffFailureCodes.TryGetValue(guardKey, out var failureCode);
-            ThrowIfConnectionBackoffActive(remaining, failureCode);
-            return Task.CompletedTask;
-        }
-
-        internal static void ThrowIfConnectionBackoffActive(TimeSpan remaining, string failureCode = null)
+        internal static void ThrowIfConnectionBackoffActive(TimeSpan remaining, string failureCode = null, string diagnosticId = null)
         {
             if (remaining <= TimeSpan.Zero) return;
 
@@ -368,7 +295,8 @@ namespace Dos.ORM
             throw new TimeoutException(
                 "Database connection is temporarily unavailable. Retry after "
                 + retryAfterSeconds.ToString(CultureInfo.InvariantCulture)
-                + " seconds. [ErrorCode=" + safeFailureCode + "]");
+                + " seconds. [ErrorCode=" + safeFailureCode + "]"
+                + (diagnosticId == null ? "" : " [DiagnosticId=" + diagnosticId + "]"));
         }
 
         internal static int NormalizeConnectionOpenWaitSeconds(int configuredSeconds)
@@ -376,32 +304,36 @@ namespace Dos.ORM
             return Math.Min(15, Math.Max(1, configuredSeconds));
         }
 
-        private void MarkConnectionBackoff(string guardKey, Exception ex)
+        private void RecordOpenFailure(string guardKey, PoolRuntime runtime, DatabaseConnectionCircuit.Attempt attempt,
+            Exception error, TimeSpan elapsed)
         {
-            if (!IsConnectionPressureException(ex))
+            if (error is OperationCanceledException || error is OutOfMemoryException)
             {
+                runtime.Circuit.Cancel(attempt);
                 return;
             }
-
             var now = DateTime.UtcNow;
-            var code = ClassifyConnectionFailure(ex);
-            ConnectionBackoffUntil[guardKey] = now.AddSeconds(ConnectionPressureBackoffSeconds);
-            ConnectionBackoffFailureCodes[guardKey] = code;
-            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
-            int? number = null;
-            for (var cause = ex; cause != null; cause = cause.InnerException)
-                if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
-                {
-                    number = mysql.Number;
-                    break;
-                }
-            // 退避结束后仍能看到首发驱动错误分类，禁止持久化可能含凭据的异常正文。
-            Interlocked.Increment(ref runtime.PressureFailures);
-            Volatile.Write(ref runtime.LastFailure, new PressureFailure(now, code, number));
-            TryRepairMySqlHostCache(guardKey, ex);
+            var failure = DatabaseConnectionFailureEvidence.FromException(error, now, elapsed);
+            if (failure.IsTransient) Interlocked.Increment(ref runtime.PressureFailures);
+            if (!runtime.Circuit.Fail(attempt, failure, ConnectionPressureBackoffSeconds, out var publish)) return;
+            if (failure.ErrorCode == "DatabasePoolExhausted" || failure.Reason == "ServerConnectionLimit" ||
+                failure.Reason == "AccountConnectionLimit" || failure.Reason == "ConnectionLimitOrHostBlock")
+                runtime.Admission?.ObserveCapacityFailure(now);
+            if (!publish && !IsMySqlHostBlockedException(error)) return;
+
+            // 驱动异常仍由原调用方处理。诊断使用有限字段，避免恢复中的探测覆盖首发证据或泄露异常正文。
+            var diagnostic = failure.ToLogMessage();
+            if (publish) PublishConnectionGuardEvent("DatabaseConnectionOpenFailed", guardKey, diagnostic);
+            TryRepairMySqlHostCache(guardKey, error, diagnostic);
         }
 
-        private void TryRepairMySqlHostCache(string guardKey, Exception triggerException)
+        private static void PublishConnectionGuardEvent(string action, string poolId, string message)
+        {
+            try { OnConnectionGuardEvent?.Invoke(action, poolId, message); }
+            catch (Exception observerError) when (!(observerError is OutOfMemoryException)) { }
+        }
+
+        private void TryRepairMySqlHostCache(string guardKey, Exception triggerException, string diagnostic)
         {
             if (!MySqlHostCacheAutoRepairEnabled || !IsMySqlHostBlockedException(triggerException))
             {
@@ -435,11 +367,13 @@ namespace Dos.ORM
                     }
                 }
 
-                OnConnectionGuardEvent?.Invoke("MySqlHostCacheRepairSucceeded", guardKey, triggerException.Message);
+                PublishConnectionGuardEvent("MySqlHostCacheRepairSucceeded", guardKey, diagnostic);
             }
-            catch (Exception repairException)
+            catch (Exception repairException) when (!(repairException is OutOfMemoryException))
             {
-                OnConnectionGuardEvent?.Invoke("MySqlHostCacheRepairFailed", guardKey, $"{triggerException.Message} | Repair: {repairException.Message}");
+                var repairFailure = DatabaseConnectionFailureEvidence.FromException(repairException, DateTime.UtcNow, TimeSpan.Zero);
+                PublishConnectionGuardEvent("MySqlHostCacheRepairFailed", guardKey,
+                    $"{diagnostic} | RepairReason={repairFailure.Reason}, RepairDriverNumber={repairFailure.DriverNumber}");
             }
         }
 
@@ -449,41 +383,57 @@ namespace Dos.ORM
             return ConnectionOpenSemaphores.GetOrAdd($"{guardKey}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
         }
 
+        private static TimeSpan RemainingOpenWait(Stopwatch stopwatch, TimeSpan wait)
+        {
+            var remaining = wait - stopwatch.Elapsed;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
+
         internal void OpenConnectionWithGuard(DbConnection connection)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
             Check.Require(connection, "connection", Check.NotNull);
             if (IsolatedConnections.Value) { connection.Open(); return; }
             var guardKey = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
-            var generation = Interlocked.Read(ref runtime.Generation);
-            FailIfConnectionBackoffActive(guardKey);
+            var runtime = GetPoolRuntime(guardKey);
+            runtime.Circuit.CheckAvailable(DateTime.UtcNow);
+            var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
+            var stopwatch = Stopwatch.StartNew();
             var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var waitSeconds = ConnectionOpenWaitSeconds;
-            if (!semaphore.Wait(TimeSpan.FromSeconds(waitSeconds)))
-            {
-                throw new TimeoutException("Database connection open is throttled because too many requests are opening connections.");
-            }
-
+            var lease = runtime.Admission?.Acquire(wait);
+            var ownsSlot = false;
+            var opened = false;
             try
             {
+                if (!semaphore.Wait(RemainingOpenWait(stopwatch, wait)))
+                    throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
+                ownsSlot = true;
                 Interlocked.Increment(ref runtime.Opening);
-                // Another opener may have tripped the circuit while this request
-                // was queued. Re-check after entering the slot instead of starting
-                // another doomed network connection.
-                FailIfConnectionBackoffActive(guardKey);
-                connection.Open();
-            }
-            catch (Exception ex)
-            {
-                lock (runtime.Gate)
-                    if (generation == runtime.Generation) MarkConnectionBackoff(guardKey, ex);
-                throw;
+                var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
+                stopwatch.Restart();
+                try
+                {
+                    lease?.Bind(connection);
+                    connection.Open();
+                    opened = true;
+                }
+                catch (Exception error)
+                {
+                    RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
+                    throw;
+                }
+                var now = DateTime.UtcNow;
+                runtime.Circuit.Complete(attempt, now);
+                runtime.Admission?.ObserveSuccessfulOpen(now, stopwatch.Elapsed);
             }
             finally
             {
-                Interlocked.Decrement(ref runtime.Opening);
-                semaphore.Release();
+                if (!opened) lease?.Release();
+                if (ownsSlot)
+                {
+                    Interlocked.Decrement(ref runtime.Opening);
+                    semaphore.Release();
+                }
             }
         }
 
@@ -491,37 +441,52 @@ namespace Dos.ORM
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
             Check.Require(connection, "connection", Check.NotNull);
+            cancellationToken.ThrowIfCancellationRequested();
             if (IsolatedConnections.Value) { await connection.OpenAsync(cancellationToken).ConfigureAwait(false); return; }
             var guardKey = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
-            var generation = Interlocked.Read(ref runtime.Generation);
-            await FailIfConnectionBackoffActiveAsync(guardKey, cancellationToken).ConfigureAwait(false);
+            var runtime = GetPoolRuntime(guardKey);
+            runtime.Circuit.CheckAvailable(DateTime.UtcNow);
+            var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
+            var stopwatch = Stopwatch.StartNew();
             var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var waitSeconds = ConnectionOpenWaitSeconds;
-            if (!await semaphore.WaitAsync(TimeSpan.FromSeconds(waitSeconds), cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Database connection open is throttled because too many requests are opening connections.");
-            }
-
+            var lease = runtime.Admission == null ? null : await runtime.Admission.AcquireAsync(wait, cancellationToken).ConfigureAwait(false);
+            var ownsSlot = false;
+            var opened = false;
             try
             {
+                if (!await semaphore.WaitAsync(RemainingOpenWait(stopwatch, wait), cancellationToken).ConfigureAwait(false))
+                    throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
+                ownsSlot = true;
                 Interlocked.Increment(ref runtime.Opening);
-                await FailIfConnectionBackoffActiveAsync(
-                    guardKey, cancellationToken).ConfigureAwait(false);
-                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                lock (runtime.Gate)
-                    if (generation == runtime.Generation) MarkConnectionBackoff(guardKey, ex);
-                throw;
+                var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
+                stopwatch.Restart();
+                try
+                {
+                    lease?.Bind(connection);
+                    await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                    opened = true;
+                }
+                catch (Exception error)
+                {
+                    if (cancellationToken.IsCancellationRequested) runtime.Circuit.Cancel(attempt);
+                    else RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
+                    throw;
+                }
+                var now = DateTime.UtcNow;
+                runtime.Circuit.Complete(attempt, now);
+                runtime.Admission?.ObserveSuccessfulOpen(now, stopwatch.Elapsed);
             }
             finally
             {
-                Interlocked.Decrement(ref runtime.Opening);
-                semaphore.Release();
+                if (!opened) lease?.Release();
+                if (ownsSlot)
+                {
+                    Interlocked.Decrement(ref runtime.Opening);
+                    semaphore.Release();
+                }
             }
         }
+
         private void DoLoadDataSet(DbCommand command, DataSet dataSet, string[] tableNames)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);

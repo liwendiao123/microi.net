@@ -12,6 +12,7 @@ import {
 } from "@/utils/runtime-endpoint-query.js";
 import {
     getPlatformSysConfig,
+    postPlatformBootstrapRead,
     PLATFORM_BOOTSTRAP_REQUEST_TIMEOUT_MS
 } from "@/utils/platform-sys-config.js";
 import { formatPlatformSysConfigFailure } from "@/utils/platform-bootstrap-diagnostics.js";
@@ -77,7 +78,7 @@ var DiyOsClient = {
 
         // 未显式部署/指定租户时，以域名发现为准，不能复用上次失败写入的默认租户。
         if (!getRuntimeEndpointQuery().osClient.present && !getRuntimeWindowValue("OsClient")) {
-            var getOsClientByDomainResult = await DiyCommon.PostAsync({
+            var getOsClientByDomainResult = await postPlatformBootstrapRead(DiyCommon, {
                 url: "/apiengine/platform-os-client-by-domain",
                 data: {
                     Domain: location.host.toLocaleLowerCase()
@@ -90,7 +91,11 @@ var DiyOsClient = {
             });
             var discoveredOsClient = getOsClientByDomainResult?.Data?.OsClient || getOsClientByDomainResult?.Data?.OSCLIENT;
             if (getOsClientByDomainResult?.Code != 1 || DiyCommon.IsNull(discoveredOsClient)) {
-                var tenantError = new Error("获取站点租户失败：" + (getOsClientByDomainResult?.Msg || "当前域名未返回有效租户，请检查站点域名配置。"));
+                var hasDiagnostic = getOsClientByDomainResult?.Msg || getOsClientByDomainResult?.Message
+                    || getOsClientByDomainResult?.DataAppend?.ErrorCode;
+                var tenantError = new Error("获取站点租户失败：" + (hasDiagnostic
+                    ? formatPlatformSysConfigFailure(getOsClientByDomainResult)
+                    : "当前域名未返回有效租户，请检查站点域名配置。"));
                 tenantError.code = "MICROI_OSCLIENT_UNAVAILABLE";
                 throw tenantError;
             }

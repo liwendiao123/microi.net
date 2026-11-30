@@ -1,0 +1,233 @@
+using System;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using SocketFailure = System.Net.Sockets.SocketError;
+
+namespace Dos.ORM
+{
+    /// <summary>连接打开阶段的脱敏证据。异常正文、连接串和数据库口令不进入此对象。</summary>
+    public sealed class DatabaseConnectionFailureEvidence
+    {
+        public string DiagnosticId { get; internal set; }
+        public DateTime ObservedAtUtc { get; internal set; }
+        public string ErrorCode { get; internal set; }
+        public string Reason { get; internal set; }
+        public int? DriverNumber { get; internal set; }
+        public string SocketError { get; internal set; }
+        public long OpenDurationMilliseconds { get; internal set; }
+
+        internal static DatabaseConnectionFailureEvidence FromException(Exception error, DateTime now, TimeSpan elapsed)
+        {
+            var code = Database.ClassifyConnectionFailure(error);
+            int? number = null;
+            SocketException socket = null;
+            var tls = false;
+            for (var cause = error; cause != null; cause = cause.InnerException)
+            {
+                if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
+                    number ??= mysql.Number;
+                if (cause is global::System.Data.SqlClient.SqlException sql && sql.Number != 0)
+                    number ??= sql.Number;
+                if (cause is SocketException socketCause) socket = socketCause;
+                if (cause is AuthenticationException) tls = true;
+            }
+
+            var socketError = socket?.SocketErrorCode;
+            var reason = code switch
+            {
+                "DatabaseCapacityExceeded" when number == 1129 => "MySqlHostBlocked",
+                "DatabaseCapacityExceeded" when number == 1203 => "AccountConnectionLimit",
+                "DatabaseCapacityExceeded" when number == 1040 => "ServerConnectionLimit",
+                "DatabaseCapacityExceeded" => "ConnectionLimitOrHostBlock",
+                "DatabasePoolExhausted" => "DriverPoolWaitTimeout",
+                _ when number == 1045 || number == 18456 => "AuthenticationRejected",
+                _ when number == 1049 || number == 4060 => "DatabaseNotFound",
+                _ when tls => "TlsHandshakeFailed",
+                _ when socketError == SocketFailure.HostNotFound || socketError == SocketFailure.NoData
+                    || socketError == SocketFailure.TryAgain || socketError == SocketFailure.NoRecovery => "NameResolutionFailed",
+                _ when socketError == SocketFailure.ConnectionRefused => "TcpConnectionRefused",
+                _ when socketError == SocketFailure.NetworkUnreachable || socketError == SocketFailure.HostUnreachable => "NetworkUnreachable",
+                _ when socketError == SocketFailure.ConnectionReset || socketError == SocketFailure.ConnectionAborted => "TcpConnectionReset",
+                _ when socketError == SocketFailure.TimedOut => "TcpConnectionTimeout",
+                "DatabaseCredentialsRejected" => "AuthenticationRejected",
+                "DatabaseNotFound" => "DatabaseNotFound",
+                "DatabaseHostInvalid" => "NameResolutionFailed",
+                _ when number == -2 || error is TimeoutException => "DriverConnectTimeout",
+                _ when number == 1043 => "MySqlHandshakeFailed",
+                "DatabaseEndpointUnreachable" => "DriverConnectFailed",
+                _ => "OpenFailed"
+            };
+            switch (reason)
+            {
+                case "NameResolutionFailed":
+                    code = "DatabaseHostInvalid";
+                    break;
+                case "AuthenticationRejected":
+                    code = "DatabaseCredentialsRejected";
+                    break;
+                case "DatabaseNotFound":
+                    code = "DatabaseNotFound";
+                    break;
+                case "TlsHandshakeFailed":
+                case "TcpConnectionRefused":
+                case "NetworkUnreachable":
+                case "TcpConnectionReset":
+                case "TcpConnectionTimeout":
+                case "DriverConnectTimeout":
+                case "MySqlHandshakeFailed":
+                    code = "DatabaseEndpointUnreachable";
+                    break;
+            }
+
+            return new DatabaseConnectionFailureEvidence
+            {
+                ObservedAtUtc = now, ErrorCode = code, Reason = reason, DriverNumber = number,
+                SocketError = socketError?.ToString(), OpenDurationMilliseconds = Math.Max(0, (long)elapsed.TotalMilliseconds)
+            };
+        }
+
+        internal bool IsTransient => ErrorCode == "DatabaseCapacityExceeded" || ErrorCode == "DatabasePoolExhausted"
+            || ErrorCode == "DatabaseEndpointUnreachable" || ErrorCode == "DatabaseHostInvalid";
+
+        internal string ToLogMessage() =>
+            $"DiagnosticId={DiagnosticId}; AtUtc={ObservedAtUtc:O}; ErrorCode={ErrorCode}; Reason={Reason}; DriverNumber={DriverNumber?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}; SocketError={SocketError ?? "Unknown"}; OpenMs={OpenDurationMilliseconds.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>每个实际驱动池独立退避。首发失败保留，冷却后只开放一个恢复尝试。</summary>
+    internal sealed class DatabaseConnectionCircuit
+    {
+        internal readonly struct Attempt
+        {
+            internal Attempt(long revision, bool isProbe) { Revision = revision; IsProbe = isProbe; }
+            internal readonly long Revision;
+            internal readonly bool IsProbe;
+        }
+
+        private readonly object gate = new object();
+        private long revision;
+        private int consecutiveFailures;
+        private bool probing;
+        private DateTime nextAttemptUtc;
+        private DateTime? recoveredAtUtc;
+        private DatabaseConnectionFailureEvidence firstFailure;
+        private DatabaseConnectionFailureEvidence lastFailure;
+        private DatabaseConnectionFailureEvidence lastPressureFailure;
+
+        internal void CheckAvailable(DateTime now)
+        {
+            lock (gate) ThrowIfBlocked(now);
+        }
+
+        internal Attempt Begin(DateTime now)
+        {
+            lock (gate)
+            {
+                ThrowIfBlocked(now);
+                probing = consecutiveFailures > 0;
+                return new Attempt(revision, probing);
+            }
+        }
+
+        private void ThrowIfBlocked(DateTime now)
+        {
+            var remaining = probing ? TimeSpan.FromSeconds(1) : nextAttemptUtc - now;
+            if (remaining > TimeSpan.Zero)
+                Database.ThrowIfConnectionBackoffActive(remaining, lastFailure?.ErrorCode, firstFailure?.DiagnosticId);
+        }
+
+        internal bool Fail(Attempt attempt, DatabaseConnectionFailureEvidence failure, int maximumBackoffSeconds, out bool publish)
+        {
+            lock (gate)
+            {
+                publish = false;
+                // 旧的在途连接失败不能延长已开启的退避，也不能覆盖首发原因。
+                if (attempt.Revision != revision) return false;
+                if (!attempt.IsProbe && !failure.IsTransient
+                    && lastFailure?.Reason == failure.Reason && lastFailure?.ErrorCode == failure.ErrorCode
+                    && failure.ObservedAtUtc - lastFailure.ObservedAtUtc < TimeSpan.FromSeconds(30))
+                    return false;
+
+                var startsIncident = consecutiveFailures == 0;
+                failure.DiagnosticId = startsIncident ? Guid.NewGuid().ToString("N") : firstFailure.DiagnosticId;
+                if (startsIncident)
+                {
+                    firstFailure = failure;
+                    recoveredAtUtc = null;
+                }
+                publish = startsIncident || lastFailure?.Reason != failure.Reason
+                    || lastFailure?.DriverNumber != failure.DriverNumber || lastFailure?.SocketError != failure.SocketError;
+                lastFailure = failure;
+                if (failure.IsTransient) lastPressureFailure = failure;
+                probing = false;
+                if (failure.IsTransient && maximumBackoffSeconds > 0)
+                {
+                    consecutiveFailures = Math.Min(8, consecutiveFailures + 1);
+                    var ceiling = Math.Min(120, maximumBackoffSeconds);
+                    var baseDelay = Math.Min(ceiling, 1 << consecutiveFailures);
+                    // 按事故随机编号错开节点恢复时刻，首次只等待约两秒。
+                    var jitter = (Convert.ToInt32(failure.DiagnosticId.Substring(0, 2), 16) / 255.0) * 0.2;
+                    nextAttemptUtc = failure.ObservedAtUtc.AddSeconds(Math.Min(ceiling, baseDelay * (1 + jitter)));
+                    revision++;
+                }
+                else
+                {
+                    consecutiveFailures = 0;
+                    nextAttemptUtc = default;
+                }
+                return true;
+            }
+        }
+
+        internal void Complete(Attempt attempt, DateTime now)
+        {
+            if (!attempt.IsProbe) return;
+            lock (gate)
+            {
+                if (attempt.Revision != revision) return;
+                probing = false;
+                consecutiveFailures = 0;
+                nextAttemptUtc = default;
+                recoveredAtUtc = now;
+                revision++;
+            }
+        }
+
+        internal void Cancel(Attempt attempt)
+        {
+            if (!attempt.IsProbe) return;
+            lock (gate)
+            {
+                if (attempt.Revision == revision) probing = false;
+            }
+        }
+
+        internal void Reset()
+        {
+            lock (gate)
+            {
+                probing = false;
+                consecutiveFailures = 0;
+                nextAttemptUtc = default;
+                revision++;
+            }
+        }
+
+        internal void Capture(ConnectionPoolSnapshot snapshot, DateTime now)
+        {
+            lock (gate)
+            {
+                snapshot.BackoffSeconds = Math.Ceiling(Math.Max(0, (nextAttemptUtc - now).TotalSeconds));
+                snapshot.FailureCode = consecutiveFailures > 0 ? lastFailure?.ErrorCode : null;
+                snapshot.CircuitState = probing ? "Probing" : snapshot.BackoffSeconds > 0 ? "Open" :
+                    consecutiveFailures > 0 ? "ProbeAvailable" : "Closed";
+                snapshot.FirstConnectionFailure = firstFailure;
+                snapshot.LastConnectionFailure = lastFailure;
+                snapshot.LastConnectionRecoveryUtc = recoveredAtUtc;
+                snapshot.LastPressureFailureUtc = lastPressureFailure?.ObservedAtUtc;
+                snapshot.LastPressureFailureCode = lastPressureFailure?.ErrorCode;
+                snapshot.LastPressureFailureNumber = lastPressureFailure?.DriverNumber;
+            }
+        }
+    }
+}

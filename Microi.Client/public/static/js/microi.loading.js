@@ -162,7 +162,7 @@ function showStartupFailure(kind) {
         ? '登录身份或菜单初始化未完成，请查看具体错误后重试。'
         : isServiceFailure
         ? (isDatabaseFailure
-            ? '系统无法读取当前租户配置，请按下方指引修复数据库连接。'
+            ? '系统无法读取当前租户配置，请查看下方错误详情。'
             : '系统初始化尚未完成，请检查服务后重新加载。')
         : '页面脚本未能完成挂载，请刷新或更换浏览器后重试。';
     if (rateEl) {
@@ -179,7 +179,7 @@ function showStartupFailure(kind) {
             ? detail + '请刷新重试；若持续出现，请根据错误信息检查登录状态、用户权限或菜单配置。'
             : isServiceFailure
             ? (isDatabaseFailure
-                ? detail + '修复租户数据库配置后点击“刷新重试”。'
+                ? detail + '若故障持续，请提供发生时间和诊断编号供管理员查询。'
                 : detail + '请检查后端服务与网络连接后重试。页面不会再停留在无提示的空白状态。')
             : detail + getBrowserCoreDescription()
                 + '请先按 Ctrl+F5 强制刷新；如仍无法打开，请升级到此电脑可安装的较新 Chrome，'
