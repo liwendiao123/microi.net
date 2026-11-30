@@ -202,6 +202,7 @@ test('真实接口按所选基准统一年数，保留旧Data契约且仅进行�
   const single = runEngine({ Ids: ['A'], Years: 7 }, { plans: [plans[0]], points: [storedPoints[0]] }).result
   assert.equal(single.Code, 1)
   assert.equal(single.Data[0].CostFields.ShisuanNS, 7)
+  assert.equal(single.Data[0].CostFields.YujihezuoJEBNHX, single.Data[0].FilterPriceTotal * 7)
   assert.equal(single.DataAppend.Comparison.RequirementsConfirmed, false)
 })
 

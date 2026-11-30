@@ -87,6 +87,10 @@ test('已保存方案从既有比价接口读取全量设备总数', async () =>
   await hooks.refreshDerivedValues(parent)
   assert.equal(parent.form.ShebeiZS, '3')
   assert.equal(parent.form.ChangsuoDWSL, 2)
+  assert.equal(parent.form.YujihezuoJEBNHX, 350)
+  parent.form.HesuanNS = 3
+  await hooks.handleFieldChange(parent, { field: { Name: 'HesuanNS' }, value: 3 })
+  assert.equal(parent.form.YujihezuoJEBNHX, 150)
 })
 
 test('小程序父表实际钩子在草稿汇总、直接变更和提交时同步预计合作金额', async () => {
@@ -94,16 +98,20 @@ test('小程序父表实际钩子在草稿汇总、直接变更和提交时同�
   await hooks.refreshDerivedValues(parent)
   assert.equal(parent.form.YujihezuoJEZL, 700)
   assert.equal(parent.form.YujihezuoJEMD, 1350)
+  assert.equal(parent.form.YujihezuoJEBNHX, 350)
   parent.form.DuonianLJCBAfter = '47200.00'
   await hooks.handleFieldChange(parent, { field: { Name: 'DuonianLJCBAfter' }, value: '47200.00' })
   assert.equal(parent.form.YujihezuoJEZL, 700)
   parent.form.YujihezuoJEZL = 1
+  parent.form.YujihezuoJEBNHX = 1
   const values = await hooks.beforeSubmit(parent)
   assert.equal(values.YujihezuoJEZL, 700)
   assert.equal(values.YujihezuoJEMD, 1350)
+  assert.equal(values.YujihezuoJEBNHX, 350)
   assert.equal(values.ShebeiZS, String(parent.form.HezuoHYSSBSL))
   assert.equal(hooks.getFieldPresentation(parent, { Name: 'ShebeiZS', Component: 'Text' }).readonly, true)
   assert.equal(hooks.getFieldPresentation(parent, { Name: 'YujihezuoJEZL', Component: 'Text' }).readonly, true)
+  assert.equal(hooks.getFieldPresentation(parent, { Name: 'YujihezuoJEBNHX', Component: 'Text' }).readonly, true)
 })
 
 test('新增点位默认 10 人；显式 0、编辑、详情和重复初始化保留用户人数', async () => {

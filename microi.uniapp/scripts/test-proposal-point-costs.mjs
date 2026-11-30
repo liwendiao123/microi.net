@@ -10,6 +10,7 @@ import {
   aggregateInstallationPointCosts, proposalCostYears, validateProposalCostInputs, proposalCooperationAmounts
 } from '../src/tenants/xjy/proposal-cost-model.mjs'
 import { calculateProposalCosts, proposalInheritedValues, proposalInitialValues } from '../src/tenants/xjy/proposal-calculation.js'
+import { proposalCostFieldPresentation } from '../src/tenants/xjy/proposal-cost-presentation.mjs'
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // 测试使用隔离生成物，既不依赖未提交的租户同步目录，也不覆盖已回读的线上版本。
@@ -29,10 +30,12 @@ test('预计合作金额仅包含设备与服务报价，重算年数和删除�
       const summary = aggregateInstallationPointCosts(rows, years)
       assert.equal(summary.YujihezuoJEZL, rows.reduce((sum, row) => sum + row.ShebeiDJZL * row.ShebeiSL * years, 0))
       assert.equal(summary.YujihezuoJEMD, rows.reduce((sum, row) => sum + (row.ShebeiDJ + row.GenghuanLXJG * years) * row.ShebeiSL, 0))
+      assert.equal(summary.YujihezuoJEBNHX, rows.reduce((sum, row) => sum + row.GenghuanLXJG * row.ShebeiSL * years, 0))
     }
   }
   const point = calculateInstallationPointCosts(points[0], 5)
   assert.ok(!('YujihezuoJEZL' in point) && !('YujihezuoJEMD' in point), '新字段仅属于父方案，不能写入点位表')
+  assert.ok(!('YujihezuoJEBNHX' in point))
 })
 
 test('预计合作金额区分空报价与零元报价，不保留上次计算结果', () => {
@@ -61,9 +64,11 @@ test('小数报价、数量和软删除按合作费用计算，水电不改变�
   const summary = aggregateInstallationPointCosts([point, { ...point, IsDeleted: 1 }], 7)
   assert.equal(summary.YujihezuoJEZL, 259.14)
   assert.equal(summary.YujihezuoJEMD, 325.8)
+  assert.equal(summary.YujihezuoJEBNHX, 25.83)
   const free = aggregateInstallationPointCosts([{ ...point, ShebeiDJZL: 0, ShebeiDJ: 0, GenghuanLXJG: 0 }], 5)
   assert.equal(free.YujihezuoJEZL, 0)
   assert.equal(free.YujihezuoJEMD, 0)
+  assert.equal(free.YujihezuoJEBNHX, 0)
   assert.ok(free.DuonianLJCBAfter > 0)
 })
 
@@ -75,8 +80,12 @@ test('小程序初始化和提交前按合作费用覆盖展示金额，新方�
     assert.equal(result.YujihezuoJEZL, value)
     assert.equal(result.YujihezuoJEMD, value)
   }
-  const inherited = proposalInheritedValues({ YujihezuoJEZL: 47200, YujihezuoJEMD: 33600, Renshu: 10 })
+  const inherited = proposalInheritedValues({ YujihezuoJEZL: 47200, YujihezuoJEMD: 33600, YujihezuoJEBNHX: 4600, Renshu: 10 })
   assert.ok(!('YujihezuoJEZL' in inherited) && !('YujihezuoJEMD' in inherited))
+  assert.ok(!('YujihezuoJEBNHX' in inherited))
+  assert.equal(calculateProposalCosts({ HezuoHFWCBMD: '4600', HesuanNS: 5 }).YujihezuoJEBNHX, 23000)
+  assert.equal(calculateProposalCosts({ HezuoHFWCBMD: '4600', ShisuanNSMD: 3 }).YujihezuoJEBNHX, 13800)
+  assert.deepEqual(proposalCostFieldPresentation('diy_kehufaxx', { Name: 'YujihezuoJEBNHX' }), { readonly: true })
   assert.ok(!('Renshu' in inherited), '新方案人数由自身点位汇总')
 })
 
@@ -118,6 +127,12 @@ test('历史记录只在读取结果补齐预计合作金额，不执行数据�
   runEvent(source, partial)
   assert.equal(partial.Form.YujihezuoJEZL, '47200')
   assert.equal(partial.Form.YujihezuoJEMD, '33600')
+  const annual = { Form: { HezuoHFWCBMD: '4600', HesuanNS: 5 } }
+  runEvent(source, annual)
+  assert.equal(annual.Form.YujihezuoJEBNHX, 23000)
+  const projected = { Form: { YujihezuoJEBNHX: '13800', HezuoHFWCBMD: '4600' } }
+  runEvent(source, projected)
+  assert.equal(projected.Form.YujihezuoJEBNHX, '13800')
   const host = new Proxy({ YujihezuoJEZL: 15500, YujihezuoJEMD: 12200 }, {
     get(target, key) { return key in target ? target[key] : null }
   })
@@ -183,7 +198,10 @@ test('PC 行内编辑等待点位事务提交后才刷新，详情退出优先�
     V8: {
       LoadMode: 'Run', FormMode: 'Edit', Form: form,
       FormSet(name, value) { form[name] = value }, FieldSet() {}, Tips() {},
-      ApiEngine: { async Run() { parentRefreshes++; return { Code: 1, Data: [{ CostFields: { HezuoHYSZCBAll: parentRefreshes } }] } } },
+      ApiEngine: { async Run(key, { Years }) {
+        parentRefreshes++
+        return { Code: 1, Data: [{ CostFields: { ...aggregateInstallationPointCosts(points, Years), HezuoHYSZCBAll: parentRefreshes } }] }
+      } },
       FormEngine: {}
     }
   }
@@ -203,6 +221,11 @@ test('PC 行内编辑等待点位事务提交后才刷新，详情退出优先�
   assert.equal(pointReads, 2)
   assert.equal(parentRefreshes, 2)
   assert.equal(form.HezuoHYSZCBAll, 2)
+  assert.equal(form.YujihezuoJEBNHX, 6000)
+
+  form.HesuanNS = 3
+  await window.CalcHezuohou()
+  assert.equal(form.YujihezuoJEBNHX, 3600)
 
   const childSource = fs.readFileSync(path.join(engineRoot, '表单引擎/需求方案安装点位（diy_anzhuang_dw）/表单V8事件/前端表单提交后V8事件（OutFormV8）.js'), 'utf8')
   let currentParentRefreshes = 0
@@ -516,8 +539,9 @@ test('已删除方案、无效草稿主键和他人草稿不能借用预保存�
 test('设备总数和比价使用相同口径，空方案和删除点位正确处理', () => {
   const source = eventSource('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件')
   const parent = { Id: 'plan', HesuanNS: 5 }
-  const rows = [{ ShebeiSL: '3' }, {}, { ShebeiSL: 20, IsDeleted: 1 }, { ShebeiSL: 0 }]
-  for (const [points, expected] of [[rows, 4], [[], 0]]) {
+  const rows = [{ ShebeiSL: '3', GenghuanLXJG: '200' }, { GenghuanLXJG: '100' },
+    { ShebeiSL: 20, GenghuanLXJG: 300, IsDeleted: 1 }, { ShebeiSL: 0, GenghuanLXJG: 120 }]
+  for (const [points, expected, filterAmount] of [[rows, 4, 3500], [[], 0, 0]]) {
     let summary
     const result = runEvent(source, {
       Form: { AnzhuangdianweiId: parent.Id }, DbTrans: transaction(parent, points), FormSubmitAction: 'Delete',
@@ -527,6 +551,7 @@ test('设备总数和比价使用相同口径，空方案和删除点位正确�
     assert.equal(summary.ShebeiZS, String(expected))
     assert.equal(summary.HezuoHYSSBSL, expected)
     assert.equal(summary.HezuoHYSSBSLMD, expected)
+    assert.equal(summary.YujihezuoJEBNHX, filterAmount)
   }
 })
 
@@ -579,6 +604,7 @@ test('点位删除后更新父方案当前和合作后汇总，并共享原事�
   assert.equal(written.DuonianLJCBAfter, 23220)
   assert.equal(written.YujihezuoJEZL, 13500)
   assert.equal(written.YujihezuoJEMD, 18000)
+  assert.equal(written.YujihezuoJEBNHX, 3000)
   assert.equal(written.DangqianYDCB, null)
   assert.equal(written.Renshu, 60)
 })
@@ -586,7 +612,9 @@ test('点位删除后更新父方案当前和合作后汇总，并共享原事�
 test('主表改年数批量重算子表且拒绝伪造总费用', () => {
   let updates
   const tx = transaction()
-  const v8 = { Form: { Id: 'plan', HesuanNS: 7, ShebeiZS: '999', DuonianLJCBMD: 1, YujihezuoJEZL: 1, YujihezuoJEMD: 1 }, OldForm: { Id: 'plan', Renshu: 100, DangqianYSFS: '直饮机', DangqianYSSBSL: 1 }, DbTrans: tx, FormSubmitAction: 'Upt', FormEngine: {
+  const v8 = { Form: { Id: 'plan', HesuanNS: 7, ShebeiZS: '999', DuonianLJCBMD: 1,
+    YujihezuoJEZL: 1, YujihezuoJEMD: 1, YujihezuoJEBNHX: 1 },
+  OldForm: { Id: 'plan', Renshu: 100, DangqianYSFS: '直饮机', DangqianYSSBSL: 1 }, DbTrans: tx, FormSubmitAction: 'Upt', FormEngine: {
     UptTableData(rows, db) { assert.ok(rows.every(row => row.FormEngineKey === 'diy_anzhuang_dw')); assert.equal(db, tx); updates = rows; return { Code: 1 } }
   } }
   const result = runEvent(eventSource('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件'), v8)
@@ -596,8 +624,9 @@ test('主表改年数批量重算子表且拒绝伪造总费用', () => {
   assert.equal(v8.Form.DuonianLJCBMD, 71688)
   assert.equal(v8.Form.YujihezuoJEZL, 35700)
   assert.equal(v8.Form.YujihezuoJEMD, 35400)
+  assert.equal(v8.Form.YujihezuoJEBNHX, 8400)
   assert.equal(v8.Form.ShebeiZS, String(v8.Form.HezuoHYSSBSL))
-  assert.ok(updates.every(row => !('YujihezuoJEZL' in row) && !('YujihezuoJEMD' in row)))
+  assert.ok(updates.every(row => !('YujihezuoJEZL' in row) && !('YujihezuoJEMD' in row) && !('YujihezuoJEBNHX' in row)))
 })
 
 test('服务器 Insert 动作首次保存无需锁尚未存在的父记录，Delete 不重算已删除方案', () => {

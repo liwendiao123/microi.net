@@ -132,7 +132,7 @@ applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent || 
 return { Code: 1 };
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.1.9',
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.2.2',
   '点位新增、修改、复制或删除后，在同一事务刷新已保存方案的设备总数、人数和费用汇总；未保存方案在首次保存时统一汇总。', server + `
 var form = mergedCostForm();
 var parent = lockCostPlan(form.AnzhuangdianweiId, true);
@@ -146,7 +146,7 @@ if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '需
 return { Code: 1 };
 `)
 
-event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.2.0',
+event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.2.3',
   '按方案试算年数批量重算点位，包括方案首次保存前已关联的点位，并累计所有点位的设备数、人数和费用。', server + `
 if (costIsDelete) return { Code: 1 };
 var form = mergedCostForm();
@@ -219,7 +219,7 @@ if (typeof window.CalcHezuohou === 'function') {
 }
 `)
 
-event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.1.7',
+event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.2.0',
   '新增方案默认试算一年并沿用同客户的排序规则，按主表年数刷新点位费用，并直接回填派生字段以避免触发重复刷新。', `
 if (V8.LoadMode === 'Design') return;
 if (V8.FormMode === 'Add' && !costPresent(V8.Form.HesuanNS)) V8.Form.HesuanNS = 1;
@@ -320,7 +320,7 @@ window.CalcHezuoqian();
 await V8.RefreshProposalPointCosts();
 `)
 
-event('diy_kehufaxx', '需求方案', 'DataFilterV8', '后端数据处理V8事件', 'v1.0.0',
+event('diy_kehufaxx', '需求方案', 'DataFilterV8', '后端数据处理V8事件', 'v1.1.0',
   '读取需求方案时按设备和年度服务费用补齐预计合作金额，排除客户自付水电；仅修改返回数据，缺少计算输入时保留原值。', `
 // 查看历史记录时即时展示同口径金额，数据库持久化仍由正常保存和点位汇总负责。
 var cooperationAmounts = proposalCooperationAmounts(V8.Form);
@@ -331,7 +331,7 @@ const engineFile = path.join(target, '接口引擎/客户管理/客户方案一�
 const engine = `/*
  * V8 ApiEngine
  * ApiEngineKey: xjy_compare_customer_proposals
- * Version: v1.1.4
+ * Version: v1.2.4
  * 功能说明：
  * - 读取授权方案的全部点位，统一年数计算租赁和买断成本；人工确认设备适配后，校验同一客户及已填需求和完整报价，返回成本排名、并列推荐、节省金额与排除原因；兼容单方案预览，不写库。
  */

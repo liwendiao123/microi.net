@@ -63,6 +63,7 @@ export function proposalInheritedValues(source = {}) {
     'Renshu', 'DangqianYSFS', 'DangqianYSSBSL', 'TongzhuangSDJ',
     'YujihezuoJEZL',
     'YujihezuoJEMD',
+    'YujihezuoJEBNHX',
     'Id',
     'CreateTime',
     'UpdateTime',

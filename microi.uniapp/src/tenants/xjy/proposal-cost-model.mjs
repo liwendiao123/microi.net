@@ -51,6 +51,12 @@ export function proposalCooperationAmounts(form) {
     values.YujihezuoJEMD = costPresent(form.ShebeiMDCBDT)
       ? costRound(costNumber(form.ShebeiMDCBDT) + costNumber(form.HezuoHFWCBMD) * years) : form.ShebeiMDCBDT;
   }
+  // 年度服务费已按点位设备数量加权，包年换芯只在方案层乘试算年数。
+  var hasYears = ['HesuanNS', 'ShisuanNS', 'ShisuanNSMD'].some(function (name) { return typeof form[name] !== 'undefined'; });
+  if (typeof form.HezuoHFWCBMD !== 'undefined' && hasYears) {
+    values.YujihezuoJEBNHX = costPresent(form.HezuoHFWCBMD)
+      ? costRound(costNumber(form.HezuoHFWCBMD) * years) : form.HezuoHFWCBMD;
+  }
   return values;
 }
 
@@ -212,7 +218,7 @@ export function aggregateInstallationPointCosts(points, years) {
   // 主表历史单台字段保留兼容，但含义改为全部点位合计，不再计算虚构的平均型号。
   result.HezuoHYSZCB = result.HezuoHYSZCBAll;
   result.HezuoHYSZCBMD = result.HezuoHYSZCBAllMD;
-  // 两个展示字段仅写父方案，不能加入点位计算字段清单后误写入子表。
+  // 合作金额仅写父方案，不能加入点位计算字段清单后误写入子表。
   var amounts = proposalCooperationAmounts(result);
   for (var name in amounts) result[name] = amounts[name];
   return result;
