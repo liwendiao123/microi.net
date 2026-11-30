@@ -57,13 +57,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-28 13:00:13"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.51",
+  "version": "v8.8.52",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
-  "title": "修复账号按钮触发的受管子租户安装错误",
-  "changeType": "Fix",
-  "content": "将显示密码按钮按表单控件发布，旧租户升级不再为按钮建列。继续使用既有的管理员、当前租户和密码查看权限校验。",
-  "releaseTime": "2026-11-28 12:24:18"
+  "title": "节点资源历史与连接压力诊断",
+  "changeType": "Feature",
+  "content": "系统日志/监控新增主租户节点目录和 MongoDB 资源历史查询，关联 CPU、内存、磁盘、I/O、网络和数据库连接压力。",
+  "releaseTime": "2026-11-30 15:20:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -108,12 +108,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.13",
+  "version": "v8.8.14",
   "serverMinVersion": "8.7.12",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.55 的已校验运行产物与个人外观设置。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
-  "releaseTime": "2026-11-27 00:46:58"
+  "title": "节点资源历史与连接压力诊断",
+  "changeType": "Feature",
+  "content": "系统日志/监控新增主租户节点目录和 MongoDB 资源历史查询，关联 CPU、内存、磁盘、I/O、网络和数据库连接压力。",
+  "releaseTime": "2026-11-30 15:20:00"
 })
 });
 

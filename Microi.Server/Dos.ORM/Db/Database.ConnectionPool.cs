@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Data;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
@@ -25,6 +26,11 @@ namespace Dos.ORM
         public long? ConnectionTimeoutSeconds { get; set; }
         public bool CanReset { get; set; }
         public int Opening { get; set; }
+        public int? OpenedByOrm { get; set; }
+        public long PressureFailures { get; set; }
+        public DateTime? LastPressureFailureUtc { get; set; }
+        public string LastPressureFailureCode { get; set; }
+        public int? LastPressureFailureNumber { get; set; }
         public long Generation { get; set; }
         public double BackoffSeconds { get; set; }
         public string FailureCode { get; set; }
@@ -49,7 +55,19 @@ namespace Dos.ORM
         {
             internal readonly object Gate = new object();
             internal int Opening;
+            internal int OpenedByOrm;
+            internal long PressureFailures;
+            internal PressureFailure LastFailure;
             internal long Generation;
+        }
+        private sealed class PressureFailure
+        {
+            internal DateTime At { get; }
+            internal string Code { get; }
+            internal int? Number { get; }
+
+            internal PressureFailure(DateTime at, string code, int? number)
+            { At = at; Code = code; Number = number; }
         }
         private static readonly ConcurrentDictionary<string, PoolRuntime> PoolRuntimes = new ConcurrentDictionary<string, PoolRuntime>();
         private static readonly AsyncLocal<bool> IsolatedConnections = new AsyncLocal<bool>();
@@ -114,6 +132,7 @@ namespace Dos.ORM
             ConnectionBackoffFailureCodes.TryGetValue(key, out var failure);
             var mysql = dbProvider.DbProviderFactory is MySqlClientFactory ? new MySqlConnectionStringBuilder(ConnectionString) : null;
             var sql = dbProvider.DbProviderFactory is SqlClientFactory ? new SqlConnectionStringBuilder(ConnectionString) : null;
+            var lastFailure = Volatile.Read(ref runtime.LastFailure);
             return new ConnectionPoolSnapshot
             {
                 PoolId = key, Provider = dbProvider.DbProviderFactory.GetType().Assembly.GetName().Name,
@@ -125,7 +144,28 @@ namespace Dos.ORM
                 ConnectionTimeoutSeconds = mysql != null ? (long?)mysql.ConnectionTimeout : sql?.ConnectTimeout,
                 CanReset = dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory,
                 Opening = Volatile.Read(ref runtime.Opening), Generation = Interlocked.Read(ref runtime.Generation),
+                OpenedByOrm = mysql != null || sql != null ? (int?)Volatile.Read(ref runtime.OpenedByOrm) : null,
+                PressureFailures = Interlocked.Read(ref runtime.PressureFailures),
+                LastPressureFailureUtc = lastFailure?.At, LastPressureFailureCode = lastFailure?.Code,
+                LastPressureFailureNumber = lastFailure?.Number,
                 BackoffSeconds = Math.Ceiling(GetConnectionBackoffRemaining(key).TotalSeconds), FailureCode = failure
+            };
+        }
+
+        private StateChangeEventHandler ObserveOpenedConnection()
+        {
+            // 只数 Dos.ORM 借出的逻辑连接。驱动空闲连接、Quartz 与其它客户端由数据库侧观察。
+            if (IsolatedConnections.Value || !(dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory))
+                return null;
+            var runtime = PoolRuntimes.GetOrAdd(GetConnectionGuardKey(), _ => new PoolRuntime());
+            int opened = 0;
+            return (_, state) =>
+            {
+                if (state.CurrentState == ConnectionState.Open && Interlocked.Exchange(ref opened, 1) == 0)
+                    Interlocked.Increment(ref runtime.OpenedByOrm);
+                else if ((state.CurrentState == ConnectionState.Closed || state.CurrentState == ConnectionState.Broken)
+                    && Interlocked.Exchange(ref opened, 0) != 0)
+                    Interlocked.Decrement(ref runtime.OpenedByOrm);
             };
         }
 

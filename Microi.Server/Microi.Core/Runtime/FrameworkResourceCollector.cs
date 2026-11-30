@@ -17,6 +17,7 @@ namespace Microi.net
         private readonly FrameworkStatusWindowsCollector windows = new FrameworkStatusWindowsCollector();
         private readonly FrameworkResourceNvml nvml = new FrameworkResourceNvml();
         private readonly FrameworkResourceLinuxReader linux = new FrameworkResourceLinuxReader();
+        private readonly FrameworkRuntimeDiagnostics diagnostics = new FrameworkRuntimeDiagnostics();
         private readonly bool container = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && (File.Exists("/.dockerenv") || File.Exists("/run/.containerenv"));
         private Task<JObject> fastRead;
         private Task<JObject> slowRead;
@@ -59,6 +60,7 @@ namespace Microi.net
                 var slowAt = slow?.Value<string>("observedAtUtc");
                 fast["gpus"] = slow?["gpus"]?.DeepClone() ?? new JArray();
                 fast["disks"] = slow?["disks"]?.DeepClone() ?? new JArray();
+                fast["runtimeDiagnostics"] = slow?["runtimeDiagnostics"]?.DeepClone();
                 fast["cpu"]["temperatureCelsius"] = slow?["cpuTemperatureCelsius"]?.DeepClone() ?? JValue.CreateNull();
                 fast["cpu"]["temperatureObservedAtUtc"] = slowAt == null ? JValue.CreateNull() : new JValue(slowAt);
                 var projectedCount = 6 + (Known(fast["cpu"]["temperatureCelsius"]) ? 1 : 0)
@@ -68,7 +70,7 @@ namespace Microi.net
                 {
                     ["cpuMemoryIntervalSeconds"] = FrameworkResourceTelemetry.FastIntervalSeconds,
                     ["hardwareIntervalSeconds"] = FrameworkResourceTelemetry.SlowIntervalSeconds,
-                    ["historyIntervalSeconds"] = 30, ["historyRetentionDays"] = FrameworkResourceTelemetry.RetentionDays,
+                    ["historyIntervalSeconds"] = FrameworkResourceTelemetry.HistoryIntervalSeconds, ["historyRetentionDays"] = FrameworkResourceTelemetry.RetentionDays,
                     ["gpuProvider"] = nvml.Available ? "NVIDIA.NVML" : "unavailable",
                     ["gpuLimit"] = FrameworkResourceTelemetry.MaximumGpus, ["diskLimit"] = FrameworkResourceTelemetry.MaximumDisks,
                     ["gpusTruncated"] = nvml.Truncated, ["disksTruncated"] = slow?.Value<bool?>("disksTruncated") ?? false,
@@ -81,6 +83,7 @@ namespace Microi.net
                 };
                 // 普通/子租户复用一个后台受限 DTO；请求只读此副本，绝不从原始主机字段临时推导权限。
                 fast["restrictedSnapshot"] = await FrameworkStatusNodeProvider.Instance.ReadAsync(false, cancellationToken).ConfigureAwait(false);
+                FrameworkResourceTelemetry.BoundDiagnostics(fast);
                 return FrameworkResourceTelemetry.ValidateSample(fast);
             }
             finally { gate.Release(); }
@@ -158,6 +161,7 @@ namespace Microi.net
             return new JObject
             {
                 ["observedAtUtc"] = now, ["gpus"] = nvml.Read(now), ["disks"] = disks, ["disksTruncated"] = truncated,
+                ["runtimeDiagnostics"] = diagnostics.CaptureNode(),
                 ["cpuTemperatureCelsius"] = Nullable(RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && !container ? LinuxCpuTemperature() : null)
             };
         }

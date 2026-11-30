@@ -383,8 +383,21 @@ namespace Dos.ORM
                 return;
             }
 
-            ConnectionBackoffUntil[guardKey] = DateTime.UtcNow.AddSeconds(ConnectionPressureBackoffSeconds);
-            ConnectionBackoffFailureCodes[guardKey] = ClassifyConnectionFailure(ex);
+            var now = DateTime.UtcNow;
+            var code = ClassifyConnectionFailure(ex);
+            ConnectionBackoffUntil[guardKey] = now.AddSeconds(ConnectionPressureBackoffSeconds);
+            ConnectionBackoffFailureCodes[guardKey] = code;
+            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
+            int? number = null;
+            for (var cause = ex; cause != null; cause = cause.InnerException)
+                if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
+                {
+                    number = mysql.Number;
+                    break;
+                }
+            // 退避结束后仍能看到首发驱动错误分类，禁止持久化可能含凭据的异常正文。
+            Interlocked.Increment(ref runtime.PressureFailures);
+            Volatile.Write(ref runtime.LastFailure, new PressureFailure(now, code, number));
             TryRepairMySqlHostCache(guardKey, ex);
         }
 
@@ -795,6 +808,8 @@ namespace Dos.ORM
             try
             {
                 newConnection.ConnectionString = EffectiveConnectionString();
+                var observe = ObserveOpenedConnection();
+                if (observe != null) newConnection.StateChange += observe;
                 // Includes adapter-managed opens and asynchronous/bulk paths;
                 // the default provider callback is a no-op. Never bypass the
                 // existing open guard or change any server-global variables.
@@ -846,11 +861,16 @@ namespace Dos.ORM
         /// </summary>
         public async Task<DbConnection> CreateConnectionAsync()
         {
+            return await CreateConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        public async Task<DbConnection> CreateConnectionAsync(CancellationToken cancellationToken)
+        {
             DbConnection connection = null;
             try
             {
                 connection = CreateConnection();
-                await OpenConnectionWithGuardAsync(connection).ConfigureAwait(false);
+                await OpenConnectionWithGuardAsync(connection, cancellationToken).ConfigureAwait(false);
                 return connection;
             }
             catch
@@ -1668,6 +1688,7 @@ namespace Dos.ORM
         private DbConnection batchConnection = null;
 
         private BatchCommander batchCommander = null;
+        private bool ownsBatchConnection;
 
         /// <summary>
         /// Gets a value indicating whether this instance is batch connection.
@@ -1709,9 +1730,20 @@ namespace Dos.ORM
         {
             Check.Require(batchSize > 0, "Arguments error - batchSize should > 0.");
             Check.Require(batchConnection == null, "A batch connection is already active.");
-            batchConnection = CreateConnection(true);
-            try { batchCommander = new BatchCommander(this, batchSize, tran); }
-            catch { CloseConnection(batchConnection); batchConnection = null; throw; }
+            // 调用方事务已有连接。批处理只借用它，不额外开池连接，也不关闭外部事务。
+            var connection = tran == null ? CreateConnection(true)
+                : tran.Connection ?? throw new InvalidOperationException("The batch transaction is no longer connected.");
+            try
+            {
+                batchCommander = new BatchCommander(this, batchSize, tran);
+                ownsBatchConnection = tran == null;
+                batchConnection = connection;
+            }
+            catch
+            {
+                if (tran == null) CloseConnection(connection);
+                throw;
+            }
         }
 
         /// <summary>
@@ -1723,9 +1755,11 @@ namespace Dos.ORM
         {
             Check.Require(batchSize > 0, "Arguments error - batchSize should > 0.");
             Check.Require(batchConnection == null, "A batch connection is already active.");
-            batchConnection = CreateConnection(true);
-            try { batchCommander = new BatchCommander(this, batchSize, il); }
-            catch { CloseConnection(batchConnection); batchConnection = null; throw; }
+            // 有隔离级别的批处理由 BatchCommander 拥有事务及连接。复用该连接作为批处理上下文。
+            var commander = new BatchCommander(this, batchSize, il);
+            batchConnection = commander.TransactionConnection;
+            batchCommander = commander;
+            ownsBatchConnection = false;
         }
 
         /// <summary>
@@ -1737,9 +1771,10 @@ namespace Dos.ORM
             finally
             {
                 // 批处理执行/提交失败也结束本次拥有的连接，不能遗留为后续请求的批处理状态。
-                CloseConnection(batchConnection);
+                if (ownsBatchConnection) CloseConnection(batchConnection);
                 batchConnection = null;
                 batchCommander = null;
+                ownsBatchConnection = false;
             }
         }
 

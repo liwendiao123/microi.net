@@ -442,7 +442,7 @@ export interface MongodbLogWrite {
     result?: string;
     appId?: string;
 }
-export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'DatabasePools' | 'DatabasePoolRecovery';
+export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'ResourceNodes' | 'ResourceHistory' | 'DatabasePools' | 'DatabasePoolRecovery';
 export type SystemObservabilityManageAction = 'BlockIp' | 'UnblockIp' | 'ResetDatabasePools';
 export interface SystemObservabilityQuery extends Record<string, unknown> {
     Action: SystemObservabilityQueryAction;

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -13,12 +14,15 @@ namespace Microi.net
     {
         public const int FastIntervalSeconds = 5;
         public const int SlowIntervalSeconds = 30;
+        public const int HistoryIntervalSeconds = 30;
         public const int RetentionDays = 30;
         public const int MaximumGpus = 8;
         public const int MaximumDisks = 32;
         public const int MaximumHistoryRows = 720;
         public const int MaximumSampleBytes = 65536;
-        public static readonly string NodeId = "api-" + FrameworkStatusProtocol.Hash(Environment.MachineName).Substring(0, 16);
+        // 同一台宿主上的 API 进程独立写桶。重启后旧节点仍可通过 Mongo 节点目录追溯。
+        public static readonly string NodeId = "api-" + FrameworkStatusProtocol.Hash(Environment.MachineName + ":" + ExecutionObservation.BootId).Substring(0, 16);
+        private static readonly Regex NodePattern = new Regex("^api-[a-f0-9]{16}$", RegexOptions.CultureInvariant);
 
         /// <summary>宿主数据仅对部署配置的主租户管理员开放；子租户管理员不能借此读物理主机。</summary>
         public static bool CanReadHost(string currentTenant, string configuredPrimaryTenant, bool trustedAdministrator)
@@ -53,8 +57,11 @@ namespace Microi.net
         }
 
         public static JObject ValidateSample(JObject value)
+            => ValidateSample(value, NodeId);
+
+        private static JObject ValidateSample(JObject value, string expectedNodeId)
         {
-            if (value == null || value.Value<int?>("schemaVersion") != 1 || value.Value<string>("nodeId") != NodeId
+            if (!IsNodeId(expectedNodeId) || value == null || value.Value<int?>("schemaVersion") != 1 || value.Value<string>("nodeId") != expectedNodeId
                 || !new[] { "host", "container", "service" }.Contains(value.Value<string>("sourceScope"))
                 || !(value["gpus"] is JArray gpus) || gpus.Count > MaximumGpus
                 || !(value["disks"] is JArray disks) || disks.Count > MaximumDisks
@@ -65,14 +72,35 @@ namespace Microi.net
             return (JObject)value.DeepClone();
         }
 
+        internal static void BoundDiagnostics(JObject sample)
+        {
+            if (!(sample?["runtimeDiagnostics"] is JObject diagnostics)
+                || Encoding.UTF8.GetByteCount(sample.ToString(Formatting.None)) <= MaximumSampleBytes) return;
+            // 极多设备时，先去掉引擎榜单和进程榜单。硬件与连接失败证据仍有机会入库。
+            diagnostics.Remove("apiEngines");
+            diagnostics.Remove("processes");
+            diagnostics["truncated"] = true;
+            if (Encoding.UTF8.GetByteCount(sample.ToString(Formatting.None)) > MaximumSampleBytes)
+            {
+                sample.Remove("runtimeDiagnostics");
+                sample["capabilities"]["runtimeDiagnosticsTruncated"] = true;
+            }
+        }
+
         public static JObject ParseSample(string json)
+            => ParseSample(json, NodeId);
+
+        public static bool IsNodeId(string value)
+            => value?.Length == 20 && NodePattern.IsMatch(value);
+
+        public static JObject ParseSample(string json, string expectedNodeId)
         {
             if (json == null || Encoding.UTF8.GetByteCount(json) > MaximumSampleBytes) throw new ArgumentException("TelemetrySampleBudgetExceeded");
             // 保留 UTC 文本，不能让 JSON.NET 自动转成 DateTime 后按主机文化重新格式化日期。
             using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, FloatParseHandling = FloatParseHandling.Decimal, MaxDepth = 12 };
             var value = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             if (reader.Read()) throw new ArgumentException("TelemetryTrailingJsonRejected");
-            return ValidateSample(value);
+            return ValidateSample(value, expectedNodeId);
         }
 
         /// <summary>只能返回后台预先保存的受限 DTO；存量 raw 缺失该字段时失败关闭，不能泄漏原始宿主数据。</summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Dos.Common;
 using Newtonsoft.Json.Linq;
 
@@ -50,6 +51,9 @@ namespace Microi.net
                         return GetObservabilityApiRank(request, osClient);
                     case "applogs":
                         return GetObservabilityAppLogs(request);
+                    case "resourcenodes":
+                    case "resourcehistory":
+                        return GetResourceHistory(request, osClient, action.Equals("ResourceNodes", StringComparison.OrdinalIgnoreCase));
                     case "memory":
                     case "memoryincidents":
                     case "memoryincident":
@@ -66,6 +70,33 @@ namespace Microi.net
             {
                 return new DosResult(0, null, "读取系统日志/监控失败：" + ex.Message);
             }
+        }
+
+        private static DosResult GetResourceHistory(JObject request, string osClient, bool nodesOnly)
+        {
+            if (!FrameworkResourceTelemetry.CanReadHost(osClient, OsClientDefault.OsClient, true))
+                return new DosResult(0, null, "只有当前 API 主租户管理员可读取节点资源历史。");
+            var store = MicroiEngine.TryGetService<IFrameworkResourceTelemetryRepository>();
+            if (store == null) return new DosResult(0, null, "节点资源历史 MongoDB 仓储未连接。");
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                if (nodesOnly) return new DosResult(1, store.ReadResourceNodesAsync(osClient, budget.Token).GetAwaiter().GetResult());
+                var from = FrameworkResourceTelemetry.ParseUtc(request.Value<string>("FromUtc"));
+                var to = FrameworkResourceTelemetry.ParseUtc(request.Value<string>("ToUtc"));
+                var take = request["Take"] == null ? 60 : FrameworkResourceTelemetry.HistoryTake(request["Take"]);
+                var node = request.Value<string>("NodeId") ?? FrameworkResourceTelemetry.NodeId;
+                if (take > 120 || !FrameworkResourceTelemetry.IsNodeId(node))
+                    return new DosResult(0, null, "节点资源历史需合法节点 ID 且最多读取 120 条。");
+                FrameworkResourceTelemetry.ValidateHistory(from, to, take, DateTime.UtcNow);
+                var result = store.ReadResourceHistoryAsync(osClient, node, from, to, take, budget.Token).GetAwaiter().GetResult();
+                result["NodeId"] = node;
+                return new DosResult(1, result);
+            }
+            catch (ArgumentException)
+            { return new DosResult(0, null, "请使用最近 30 天内的 UTC 起止时间，结束时间须晚于开始时间。"); }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            { return new DosResult(0, null, "节点资源历史暂不可用。"); }
         }
 
         public DosResult ManageSystemObservability(dynamic dynamicParam)

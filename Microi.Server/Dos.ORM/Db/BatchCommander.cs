@@ -38,6 +38,8 @@ namespace Dos.ORM
         private List<DbCommand> batchCommands;
         private bool isUsingOutsideTransaction = false;
 
+        internal DbConnection TransactionConnection => tran?.Connection;
+
         private DbCommand MergeCommands()
         {
             if (batchCommands.Count == 0)
@@ -85,7 +87,7 @@ namespace Dos.ORM
         /// </summary>
         public void ExecuteBatch()
         {
-            DbCommand cmd = MergeCommands();
+            using DbCommand cmd = MergeCommands();
 
             if (cmd.CommandText.Trim().Length > 0)
             {

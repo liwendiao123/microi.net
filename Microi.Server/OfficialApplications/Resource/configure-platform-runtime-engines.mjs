@@ -158,8 +158,8 @@ const engines = [
   },
   {
     key: 'mci-system-observability-query', name: '系统日志与监控统一查询', file: 'mci-system-observability-query.js',
-    id: '019d2a01-9d63-7f91-8c01-000000000015', enableLog: 0, version: 'v1.0.9',
-    history: '2026-08-26 v1.0.9 将主租户已有的系统观测查询正式纳入 SaaS 官方 Managed 包，并增加只暴露 Action 的租户个性化 Hook。'
+    id: '019d2a01-9d63-7f91-8c01-000000000015', enableLog: 0, version: 'v1.1.4',
+    history: '2026-11-30 v1.1.4 公开主租户节点目录和 MongoDB 资源历史查询说明。'
   },
   {
     key: 'mci-system-observability-action', name: '系统日志与监控安全治理', file: 'mci-system-observability-action.js',

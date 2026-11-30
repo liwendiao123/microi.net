@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { buildAiConnectionPrompt } from '../src/utils/ai-connection.js';
 
 test('连接提示词只保留安装、凭据导入和安装 Skill 引用', () => {
@@ -11,6 +12,31 @@ test('连接提示词只保留安装、凭据导入和安装 Skill 引用', () =
     assert.match(prompt, /microi.skills\/microi-codex-installer\/SKILL.md/);
     assert.match(prompt, /microi_get_status/);
     assert.doesNotMatch(prompt, /mcp-tool-list\.json|WorkBuddy|stdio 桥接/);
+});
+
+test('只有精确部署标识会切换两条提示词的 CLI、版本查询和工作进度', async () => {
+    const source = await readFile(new URL('../src/utils/ai-connection.js', import.meta.url), 'utf8');
+    const moduleBody = source.replace(/^export /gm, '') + '\n({ AI_DEVELOPMENT_PROMPT, buildAiConnectionPrompt })';
+    const connection = { ApiBase: 'https://test.invalid', OsClient: 'fixture', Token: 'session-fixture' };
+    for (const powerBy of [undefined, '', 'CSWork', 'cswork ', 'other', 'cswork']) {
+        const prompts = runInNewContext(moduleBody, { PowerBy: powerBy });
+        const connectionPrompt = prompts.buildAiConnectionPrompt(connection);
+        const developmentPrompt = prompts.AI_DEVELOPMENT_PROMPT;
+        if (powerBy === 'cswork') {
+            assert.match(connectionPrompt, /npm install -g @cswork\/cli@latest/);
+            assert.match(connectionPrompt, /cswork auth import --session-stdin/);
+            assert.match(connectionPrompt, /cswork ai init --workspace/);
+            for (const prompt of [connectionPrompt, developmentPrompt]) {
+                assert.match(prompt, /npm view @cswork\/cli version/);
+                assert.match(prompt, /【CSWork当前工作进度】/);
+                assert.doesNotMatch(prompt, /@microi\.net\/cli/);
+            }
+        } else {
+            assert.match(connectionPrompt, /npm install -g @microi\.net\/cli@latest/);
+            assert.doesNotMatch(connectionPrompt + developmentPrompt, /@cswork\/cli|CSWork当前工作进度/);
+        }
+        assert.equal(connectionPrompt.split(connection.Token).length, 2);
+    }
 });
 
 test('连接凭据仅在标准输入 JSON 中出现一次，后续调用绑定导入连接', () => {
