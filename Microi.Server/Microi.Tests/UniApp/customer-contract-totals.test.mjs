@@ -107,14 +107,14 @@ test('只保留请求中的客户，特殊对象键不会修改原型', async ()
   assert.equal(Object.prototype.hasOwnProperty.call(totals, 'unrequested'), false)
 })
 
-test('列表和详情必须接入同一金额模块，列表提交迟到响应前复核请求代次', () => {
+test('客户列表与详情的卡片和金额组件接入同一金额模块', () => {
   const list = fs.readFileSync(new URL('../../../microi.uniapp/src/pages/business/list.vue', import.meta.url), 'utf8')
   const detail = fs.readFileSync(new URL('../../../microi.uniapp/src/pages/business/detail.vue', import.meta.url), 'utf8')
-  assert.match(list, /hydrateCustomerContractTotals\(incomingRows,[\s\S]*?customerMenuId: this\.menuId[\s\S]*?if \(requestId !== this\.loadRequestId\) return[\s\S]*?this\.rows =/)
-  assert.match(detail, /loadCustomerContractTotals\([\s\S]*?customerMenuId: this\.menuId/)
-  assert.match(list, /<mci-business-card[\s\S]*?:lines="cardLines\(row\)"/)
-  assert.match(list, /cardLines\(row\)[\s\S]*?\.concat\(buildCustomerContractCardLines\(this\.config\.table \|\| this\.baseConfig\.table, row\)\)/)
-  assert.match(detail, /<xjy-customer-contract-totals[\s\S]*?:state="customerContractTotals"/)
+  // 失败仅报告缺失的入口，避免把整页 Vue 源码写入测试进程的 TAP 管道。
+  assert.ok(/loadCustomerContractTotals\([\s\S]*?customerMenuId: this\.menuId/.test(detail), '详情传递当前客户菜单')
+  assert.ok(/<mci-business-card[\s\S]*?:lines="cardLines\(row\)"/.test(list), '列表渲染业务卡片')
+  assert.ok(/cardLines\(row\)[\s\S]*?\.concat\(buildCustomerContractCardLines\(this\.config\.table \|\| this\.baseConfig\.table, row\)\)/.test(list), '卡片展示合同金额')
+  assert.ok(/<xjy-customer-contract-totals[\s\S]*?:state="customerContractTotals"/.test(detail), '详情展示合同金额')
 })
 
 function deferred() {
@@ -133,37 +133,55 @@ function pageMethod(page, name, nextName, dependencies) {
   return vm.runInNewContext(`({${method}}).${name}`, dependencies)
 }
 
-test('列表金额请求延迟期间保持加载态，新搜索完成后旧金额响应不能覆盖新客户', async () => {
+test('列表先显示客户记录，金额独立加载，旧金额响应不能覆盖新搜索', { timeout: 5000 }, async () => {
   const oldAmount = deferred()
-  const reached = deferred()
+  const newAmount = deferred()
+  const requests = []
+  const hydration = []
   let rowCalls = 0
-  const loadData = pageMethod('list', 'loadData', 'search', {
-    // 页面方法抽取不会携带 ES 模块导入；注入同一真实策略，确保竞态断言能进入行请求。
+  const loadData = pageMethod('list', 'loadData', 'async loadCustomerContractAmounts', {
     reconcileStatusSelection,
+    customerContractTotalsSupported,
     loadModuleRows: async () => ({ rows: [{ Id: ++rowCalls === 1 ? 'old' : 'new' }], count: 1, append: {} }),
-    hydrateCustomerContractTotals,
     loadModulePeriodCounts: async () => ({}),
-    V8: { ApiEngine: { Run: async (key, params) => {
-      if (params.CustomerIds[0] === 'old') { reached.resolve(); return oldAmount.promise }
-      return response({ new: complete(20) })
-    } } },
     uni: { showToast() {} }
+  })
+  const loadAmounts = pageMethod('list', 'loadCustomerContractAmounts', 'search', {
+    hydrateCustomerContractTotals,
+    V8: { ApiEngine: { Run(key, params) {
+      requests.push([key, params.CustomerIds[0], params.CustomerSysMenuId])
+      return params.CustomerIds[0] === 'old' ? oldAmount.promise : newAmount.promise
+    } } }
   })
   const page = {
     key: 'customers', menuId: 'm', config: { table: 'Diy_Kehu', pageSize: 15 },
     rows: [], metadataError: '', loading: false, error: '', finished: false, loadRequestId: 0,
-    buildCurrentListOptions: () => ({}), loadPlatformStatistics() {}
+    listQueryGeneration: 0, customerContractBatchId: 0, customerStatisticsRequestId: 0,
+    buildCurrentListOptions: () => ({}), loadPlatformStatistics() {},
+    loadCustomerContractAmounts(...args) {
+      // 保留真实后台方法返回的 Promise，按与请求相反的顺序完成两次回写。
+      const task = loadAmounts.call(this, ...args)
+      hydration.push(task)
+      return task
+    }
   }
-  const older = loadData.call(page, true, true)
-  await reached.promise
-  assert.equal(page.loading, true)
-  assert.equal(page.rows.length, 0)
   await loadData.call(page, true, true)
+  assert.equal(page.error, '')
+  assert.equal(page.loading, false)
+  assert.equal(page.rows[0].Id, 'old')
+  assert.equal(page.rows[0].__xjyContractTotals.status, 'loading')
+  await loadData.call(page, true, true)
+  assert.equal(page.error, '')
+  assert.deepEqual(requests, [['xjy-customer-contract-totals', 'old', 'm'], ['xjy-customer-contract-totals', 'new', 'm']])
   assert.equal(page.rows[0].Id, 'new')
+  assert.equal(page.rows[0].__xjyContractTotals.status, 'loading')
+  newAmount.resolve(response({ new: complete(20) }))
+  await hydration[1]
   assert.equal(page.rows[0].__xjyContractTotals.values.Rental.Current, 20)
   oldAmount.resolve(response({ old: complete(800) }))
-  await older
+  await hydration[0]
   assert.equal(page.rows[0].Id, 'new')
+  assert.equal(page.rows[0].__xjyContractTotals.values.Rental.Current, 20)
   assert.equal(page.loading, false)
 })
 

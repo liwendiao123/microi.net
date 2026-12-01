@@ -347,7 +347,7 @@ node(){
  fi
  if [[ "$1" == *release-remote-collision.mjs ]]; then
   printf 'REMOTE_PREFLIGHT_REACHED\\n'
-  return ${mode==='remote-preflight-rejected'?23:0}
+  ${mode==='remote-preflight-rejected' ? "printf 'remote-preflight: upstream changed\\n' >&2; return 23" : 'return 0'}
  fi
  if [[ "$1" == *secure-nuget-push.mjs ]]; then
   printf 'UPLOAD_REACHED=%s\\n' "$*"
@@ -372,7 +372,13 @@ ${source.slice(begin,end)}
    assert.equal(run.status,17,run.stderr);
    assert.equal(run.stdout.match(/CANDIDATE_VERIFY_REACHED=/g)?.length??0,mode==='missing-platform-dependency'?0:mode==='candidate-drift-after-first-upload'?3:1);
    assert.equal(run.stdout.match(/UPLOAD_REACHED=/g)?.length??0,mode==='candidate-drift-after-first-upload'?1:0);
-   assert.match(run.stderr,mode==='remote-preflight-rejected'?/远端 NuGet 同版本包不同或无法确认/:mode==='missing-platform-dependency'?/本次 NuGet 包正文的版本或平台依赖闭包不完整/:mode==='candidate-rejected'?/首个 NuGet 上传前候选源码发生变化/:mode==='candidate-drift-after-first-upload'?/当前 NuGet 上传前候选源码发生变化/:/首个上传前 NuGet 清单或包字节发生变化/);
+   if(mode==='remote-preflight-rejected'){
+    // 预检也可能因上游变化而终止。验证原始原因可见、渠道仍未上传。
+    assert.match(run.stderr,/remote-preflight: upstream changed/);
+    assert.match(run.stderr,/NuGet 上传前检查失败/);
+   }else{
+    assert.match(run.stderr,mode==='missing-platform-dependency'?/本次 NuGet 包正文的版本或平台依赖闭包不完整/:mode==='candidate-rejected'?/首个 NuGet 上传前候选源码发生变化/:mode==='candidate-drift-after-first-upload'?/当前 NuGet 上传前候选源码发生变化/:/首个上传前 NuGet 清单或包字节发生变化/);
+   }
   }
  }finally{f.dispose();}
 });
