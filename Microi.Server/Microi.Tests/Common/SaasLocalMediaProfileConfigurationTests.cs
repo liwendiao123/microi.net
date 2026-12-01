@@ -46,7 +46,10 @@ public sealed class SaasLocalMediaProfileConfigurationTests
     [Theory]
     [InlineData(32, true)]
     [InlineData(63, true)]
-    [InlineData(64, false)]
+    [InlineData(64, true)]
+    [InlineData(69, true)]
+    [InlineData(127, true)]
+    [InlineData(128, false)]
     public void CatalogCanGrowBeyondLegacyLimitWithoutReplacingExistingProfiles(int count, bool accepts)
     {
         var row = Row();
