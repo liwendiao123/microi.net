@@ -74,6 +74,7 @@ namespace Dos.ORM
 
         private static readonly ConcurrentDictionary<string, PoolRuntime> PoolRuntimes = new ConcurrentDictionary<string, PoolRuntime>();
         private static readonly AsyncLocal<bool> IsolatedConnections = new AsyncLocal<bool>();
+        internal static readonly AsyncLocal<bool> BackgroundMaintenance = new AsyncLocal<bool>();
 
         private PoolRuntime GetPoolRuntime(string key) => PoolRuntimes.GetOrAdd(key, _ =>
         {
@@ -98,22 +99,27 @@ namespace Dos.ORM
         /// 仅供可信宿主应急鉴权使用。独立连接不参与故障池，调用者必须限制并发并及时释放作用域。
         /// 不降低 DiyToken、主库权限复核或访问密钥范围要求。
         /// </summary>
-        public static IDisposable BeginIsolatedConnections()
-        {
-            var previous = IsolatedConnections.Value;
-            IsolatedConnections.Value = true;
-            return new ConnectionScope(previous);
-        }
+        public static IDisposable BeginIsolatedConnections() => new ConnectionScope(IsolatedConnections);
+
+        /// <summary>自动维护沿用原驱动池和连接串，并为普通请求保留借用额度。作用域可跨 await 和嵌套调用。</summary>
+        public static IDisposable BeginBackgroundMaintenance() => new ConnectionScope(BackgroundMaintenance);
+
         private sealed class ConnectionScope : IDisposable
         {
+            private readonly AsyncLocal<bool> flag;
             private readonly bool previous;
             private bool disposed;
-            internal ConnectionScope(bool previous) { this.previous = previous; }
+            internal ConnectionScope(AsyncLocal<bool> flag)
+            {
+                this.flag = flag;
+                previous = flag.Value;
+                flag.Value = true;
+            }
             public void Dispose()
             {
                 if (disposed) return;
                 disposed = true;
-                IsolatedConnections.Value = previous;
+                flag.Value = previous;
             }
         }
 

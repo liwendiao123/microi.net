@@ -30,6 +30,10 @@ namespace Microi.net
             OsClientSecret osClientSecret,
             CancellationToken cancellationToken = default);
 
+        /// <summary>接流量前核对登录、授权及运行接口。旧升级插件继续沿用原有就绪契约。</summary>
+        Task<DosResult> EnsureApiStartupDependenciesAsync(OsClientSecret client, CancellationToken cancellationToken = default)
+            => EnsureStartupDependenciesAsync(client, cancellationToken);
+
         /// <summary>
         /// 对一个已经加载到 SaaS 运行时的租户执行完整、幂等的升级协调流程。
         /// 该流程与启动宿主使用同一分布式租约和 ServerVersion 门禁；backgroundTaskId

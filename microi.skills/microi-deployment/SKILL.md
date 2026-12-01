@@ -20,6 +20,8 @@ MongoDB 源码提取任务的 RoslynCodeTaskFactory 已提供 netstandard 引用
 保留租户自定义；不能改 ServerVersion 跳过失败或新增历史业务迁移。真实数据库回归应覆盖
 缺失运行字段、旧字段保留、页面表恢复及重复执行零变化，编译成功不能替代冷启动验收。
 
+API 监听后的租户维护应在资源竞争时让出数据库名额，单租户的暂时故障在其余租户之后重试。排查时同时核对真实业务路由和 `/api/Diagnostics/health`。用同一 `PoolId` 的 `EffectiveAdmissionLimit/AdmittedConnections/WaitingForAdmission` 对照目标实例的 `Uptime/Max_used_connections/Connection_errors_max_connections`。MySQL 1042 需核对 API 到对应租户数据库的连接，Redis EVAL 积压需核对续租和安全截止时间。租约待恢复期间禁止手工推进版本。现场只读命令见官网部署文档“连接达到上限时的处理”。
+
 ## 标准安装的双环境与免费中转
 
 - 在线标准空库安装可选择 `1=单环境（默认）/2=正式+开发`；

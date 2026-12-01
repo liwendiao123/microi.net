@@ -288,7 +288,7 @@ namespace Microi.net
                 }
                 return true;
             }
-            catch (Exception ex) { reason = ex.Message; return false; }
+            catch (Exception ex) when (!IsDatabaseConnectionFailure(ex)) { reason = ex.Message; return false; }
         }
 
         internal static bool StartupDependenciesReady(OsClientSecret client, out string reason)
@@ -326,12 +326,17 @@ namespace Microi.net
                 }
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!IsDatabaseConnectionFailure(ex))
             {
                 reason = ex.Message;
                 return false;
             }
         }
+
+        // 查不到声明资源才需要修复。连接压力、认证或端点故障必须返回协调器，
+        // 否则一次读取超时就会触发同版本全包写入，进一步挤占在线连接。
+        private static bool IsDatabaseConnectionFailure(Exception ex) =>
+            Database.ClassifyConnectionFailure(ex) != "DatabaseConnectionUnavailable";
 
         /// <summary>
         /// Must run under UpgradeDistributedLease. Package-declared Managed
@@ -1331,7 +1336,7 @@ AND COLUMN_NAME IN ('Id','TableId','UserId','DataBaseId','ParentId')")
                     .AddInParameter("p0", service?["Id"]?.ToString()).AddInParameter("p1", MarketplaceRoutePath).First<dynamic>();
                 return GetMarketplaceRuntimeRepairReason(menu, service, pageRow == null ? null : JObject.FromObject((object)pageRow));
             }
-            catch (Exception ex) { return "商城运行资源尚未可读：" + ex.GetType().Name; }
+            catch (Exception ex) when (!IsDatabaseConnectionFailure(ex)) { return "商城运行资源尚未可读：" + ex.GetType().Name; }
         }
 
         private static string GetMarketplaceRuntimeRepairReason(
@@ -1623,7 +1628,7 @@ AND COLUMN_NAME IN ('Id','TableId','UserId','DataBaseId','ParentId')")
                     return false;
                 return PackageVersionsEquivalent(installedVersion, incomingVersion);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!IsDatabaseConnectionFailure(ex))
             {
                 // 老库可能尚无版本表或只有部分历史字段。版本读取失败只能降级为正常
                 // 幂等导入，不能阻断升级，也不能把未知状态误判成“已安装”。
@@ -1748,17 +1753,30 @@ AND COLUMN_NAME IN ('Id','TableId','UserId','DataBaseId','ParentId')")
             return changed ? package.ToString(Formatting.None) : packageContent;
         }
 
-        public async Task<List<string>> Run(string osClient)
+        public Task<List<string>> Run(string osClient) => Run(osClient, repairCurrentVersion: false);
+
+        internal async Task<List<string>> Run(string osClient, bool repairCurrentVersion)
         {
             var errors = new List<string>();
             if (IsOfficialSourceTenant(osClient)) return errors;
             UpgradeExecutionLeaseContext.ConfirmOwnership();
             var client = OsClient.GetClient(osClient);
+            // 多节点可能在等待租约期间已修好。取得租约后重新读取，避免重复导入。
+            if (repairCurrentVersion && !await NeedRefreshAsync(osClient).ConfigureAwait(false)) return errors;
             // 先恢复直接物理投影和导入器，再补元数据；旧库不依赖完整业务包才能进入商城。
             var dependencies = await EnsureStartupDependenciesUnderLeaseAsync(client).ConfigureAwait(false);
             if (dependencies.Code != 1) { errors.Add(dependencies.Msg); return errors; }
+            var resources = LoadBundledResources();
+            if (repairCurrentVersion && IsPackageVersionAlreadyInstalled(osClient, resources[BootstrapPackageResourceName], out _)
+                && StartupLoginMetadataReady(client, out _) && GetInstalledMarketplaceRuntimeRepairReason(client) == null)
+            {
+                // Managed 接口已按包定向修复并强回读。菜单、页面、运行资产哈希和版本记录均正常，
+                // 此时再运行 V8 全包导入只会重复占用数据库。缺项或首次安装仍走既有恢复。
+                UpgradeProgress.WriteLine("Microi：【基础应用升级】同版本启动接口已定向修复，商城运行资产已验证，跳过整包导入。");
+                return errors;
+            }
             await EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client).ConfigureAwait(false);
-            await InstallUpgradePackage(osClient, errors, BootstrapPackageResourceName, "启动与商城恢复基础包", LoadBundledResources()).ConfigureAwait(false);
+            await InstallUpgradePackage(osClient, errors, BootstrapPackageResourceName, "启动与商城恢复基础包", resources).ConfigureAwait(false);
             if (errors.Count > 0) return errors;
             dependencies = await EnsureStartupDependenciesUnderLeaseAsync(client).ConfigureAwait(false);
             if (dependencies.Code != 1) errors.Add(dependencies.Msg);

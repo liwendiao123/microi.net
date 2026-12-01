@@ -695,26 +695,27 @@ if redis.call('get', KEYS[1]) == ARGV[1] then
 end
 return 0";
 
-        private UpgradeDistributedLease(
+        internal UpgradeDistributedLease(
             IDatabase database,
             string lockKey,
             string owner,
-            long fencingToken)
+            long fencingToken,
+            long requestStarted,
+            int renewInterval = RenewIntervalMilliseconds)
         {
             _database = database;
             _lockKey = lockKey;
             Owner = owner;
             FencingToken = fencingToken;
-            _lastSuccessfulExtensionTimestamp = Stopwatch.GetTimestamp();
+            _lastSuccessfulExtensionTimestamp = requestStarted;
             // 应用包导入会触发大量数据库与缓存工作，生产节点的普通 ThreadPool
             // 可能短时饱和。续租若也排在同一队列中，就会出现业务仍在执行但租约
             // 因调度饥饿过期的假丢失。使用专用后台线程承载单租户续租循环。
             _renewTask = Task.Factory.StartNew(
-                    RenewLoopAsync,
+                    () => RenewLoop(renewInterval),
                     CancellationToken.None,
                     TaskCreationOptions.LongRunning,
-                    TaskScheduler.Default)
-                .Unwrap();
+                    TaskScheduler.Default);
         }
 
         public string Owner { get; }
@@ -737,13 +738,13 @@ return 0";
             }
             catch (Exception ex)
             {
-                reason = "Redis 不可用：" + ex.Message;
+                reason = "Redis 不可用：" + ex.GetType().Name + " [ErrorCode=UpgradeLeaseUnavailable]";
                 return null;
             }
 
             if (database == null)
             {
-                reason = "Redis 不可用。";
+                reason = "Redis 不可用。 [ErrorCode=UpgradeLeaseUnavailable]";
                 return null;
             }
 
@@ -764,6 +765,7 @@ return ''";
 
             try
             {
+                var requestStarted = Stopwatch.GetTimestamp();
                 var result = database.ScriptEvaluate(
                     acquireScript,
                     new RedisKey[] { lockKey, fenceKey },
@@ -771,7 +773,7 @@ return ''";
                 var owner = result.ToString();
                 if (owner.DosIsNullOrWhiteSpace())
                 {
-                    reason = "另一节点正在执行该租户升级。";
+                    reason = "另一节点正在执行该租户升级。 [ErrorCode=UpgradeLeaseUnavailable]";
                     return null;
                 }
 
@@ -783,11 +785,11 @@ return ''";
                     return null;
                 }
 
-                return new UpgradeDistributedLease(database, lockKey, owner, fencingToken);
+                return new UpgradeDistributedLease(database, lockKey, owner, fencingToken, requestStarted);
             }
             catch (Exception ex)
             {
-                reason = "获取升级租约失败：" + ex.Message;
+                reason = "获取升级租约失败：" + ex.GetType().Name + " [ErrorCode=UpgradeLeaseUnavailable]";
                 return null;
             }
         }
@@ -800,7 +802,7 @@ return ''";
             }
 
             Interlocked.Exchange(ref _lost, 1);
-            throw new InvalidOperationException("平台升级分布式租约已丢失，已停止继续迁移和推进版本号。");
+            throw new InvalidOperationException("平台升级分布式租约已丢失，已停止继续迁移和推进版本号。 [ErrorCode=UpgradeLeaseUnavailable]");
         }
 
         /// <summary>
@@ -816,13 +818,16 @@ return ''";
             {
                 try
                 {
+                    ThrowIfLost();
+                    var requestStarted = Stopwatch.GetTimestamp();
                     var renewed = (long)_database.ScriptEvaluate(
                         RenewScript,
                         new RedisKey[] { _lockKey },
                         new RedisValue[] { Owner, LeaseMilliseconds });
                     if (renewed == 1)
                     {
-                        MarkExtensionSucceeded();
+                        MarkExtensionSucceeded(requestStarted);
+                        ThrowIfLost();
                         return;
                     }
 
@@ -847,32 +852,34 @@ return ''";
 
             MarkLost();
             throw new InvalidOperationException(
-                "平台升级无法向 Redis 确认分布式租约所有权，已停止推进版本号。",
+                "平台升级无法向 Redis 确认分布式租约所有权，已停止推进版本号。 [ErrorCode=UpgradeLeaseUnavailable]",
                 lastException);
         }
 
-        private async Task RenewLoopAsync()
+        private void RenewLoop(int renewInterval)
         {
-            var delayMilliseconds = RenewIntervalMilliseconds;
-            while (!_renewCancellation.IsCancellationRequested)
+            var delayMilliseconds = renewInterval;
+            // LongRunning 只保证同步委托使用专用线程。计时和 EVAL 都在该线程执行，
+            // 避免 await 的后续工作重新排到已被同步数据库请求占满的共享线程池。
+            while (!_renewCancellation.Token.WaitHandle.WaitOne(delayMilliseconds))
             {
                 try
                 {
-                    await Task.Delay(
-                        delayMilliseconds,
-                        _renewCancellation.Token).ConfigureAwait(false);
-                    var renewed = (long)await _database.ScriptEvaluateAsync(
+                    ThrowIfLost();
+                    var requestStarted = Stopwatch.GetTimestamp();
+                    var renewed = (long)_database.ScriptEvaluate(
                         RenewScript,
                         new RedisKey[] { _lockKey },
-                        new RedisValue[] { Owner, LeaseMilliseconds }).ConfigureAwait(false);
+                        new RedisValue[] { Owner, LeaseMilliseconds });
                     if (renewed != 1)
                     {
                         MarkLost();
                         return;
                     }
 
-                    MarkExtensionSucceeded();
-                    delayMilliseconds = RenewIntervalMilliseconds;
+                    MarkExtensionSucceeded(requestStarted);
+                    ThrowIfLost();
+                    delayMilliseconds = renewInterval;
                 }
                 catch (OperationCanceledException)
                 {
@@ -881,7 +888,7 @@ return ''";
                 catch (Exception ex)
                 {
                     var failures = Interlocked.Increment(ref _consecutiveTransientRenewalFailures);
-                    if (!HasOwnershipSafetyWindow())
+                    if (Volatile.Read(ref _lost) != 0 || !HasOwnershipSafetyWindow())
                     {
                         MarkLost();
                         return;
@@ -891,16 +898,23 @@ return ''";
                     {
                         UpgradeProgress.WriteLine(
                             $"Microi：【警告】平台升级分布式租约续租暂时失败，第{failures}次，将在"
-                            + $"{RenewRetryIntervalMilliseconds / 1000}秒后重试：{ex.Message}");
+                            + $"{RenewRetryIntervalMilliseconds / 1000}秒后重试。Redis={ex.GetType().Name}。");
                     }
                     delayMilliseconds = RenewRetryIntervalMilliseconds;
                 }
             }
         }
 
-        private void MarkExtensionSucceeded()
+        private void MarkExtensionSucceeded(long requestStarted)
         {
-            Interlocked.Exchange(ref _lastSuccessfulExtensionTimestamp, Stopwatch.GetTimestamp());
+            // TTL 从服务器执行命令开始计时，积压后的迟到回包不能凭空延长本地安全窗口。
+            // 与迁移边界处的主动续租可能交错，仅接受最新的已确认请求起点。
+            long previous;
+            do
+            {
+                previous = Interlocked.Read(ref _lastSuccessfulExtensionTimestamp);
+                if (requestStarted <= previous) break;
+            } while (Interlocked.CompareExchange(ref _lastSuccessfulExtensionTimestamp, requestStarted, previous) != previous);
             Interlocked.Exchange(ref _consecutiveTransientRenewalFailures, 0);
         }
 
@@ -950,7 +964,10 @@ return 0";
             catch
             {
             }
-            _renewCancellation.Dispose();
+            // 断网时 EVAL 可能仍在等待 Redis 客户端超时。等专用线程退出再释放其等待句柄。
+            if (_renewTask.IsCompleted) _renewCancellation.Dispose();
+            else _ = _renewTask.ContinueWith(_ => _renewCancellation.Dispose(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         private static string NormalizeKeySegment(string value)

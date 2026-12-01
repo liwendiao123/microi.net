@@ -16,6 +16,7 @@ namespace Dos.ORM
         private int limit;
         private int waiting;
         private int admitted;
+        private int maintenanceAdmitted;
         private int reductionDebt;
         private long denied;
         private DateTime nextIncreaseUtc;
@@ -39,6 +40,7 @@ namespace Dos.ORM
 
         internal Lease Acquire(TimeSpan timeout)
         {
+            if (Database.BackgroundMaintenance.Value) return AcquireMaintenance();
             if (permits.Wait(0)) return TakeLease();
             if (!EnterQueue()) return Reject();
             try { return permits.Wait(timeout) ? TakeLease() : Reject(); }
@@ -47,6 +49,8 @@ namespace Dos.ORM
 
         internal async Task<Lease> AcquireAsync(TimeSpan timeout, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Database.BackgroundMaintenance.Value) return AcquireMaintenance();
             if (permits.Wait(0, cancellationToken)) return TakeLease();
             if (!EnterQueue()) return Reject();
             try
@@ -66,13 +70,30 @@ namespace Dos.ORM
         private Lease Reject()
         {
             Interlocked.Increment(ref denied);
-            throw new TimeoutException("Database connection admission limit reached. [ErrorCode=DatabasePoolExhausted]");
+            throw new TimeoutException($"Database connection admission limit reached. [ErrorCode=DatabasePoolExhausted] ConfiguredMax={configuredMaximum} Limit={Limit} Admitted={Admitted} Waiting={Waiting}");
         }
 
-        private Lease TakeLease()
+        private Lease AcquireMaintenance()
+        {
+            lock (gate)
+            {
+                // 同一真实池的所有升级共用额度。留出至少一席给在线请求；单连接池只能串行。
+                // 压力下立即交回协调器，尤其不能持有外层事务同步等待另一个名额。
+                var ceiling = Math.Max(1, limit - Math.Max(1, limit / 4));
+                if (Waiting > 0 || maintenanceAdmitted >= ceiling || !permits.Wait(0))
+                {
+                    Interlocked.Increment(ref denied);
+                    throw new TimeoutException("Database maintenance deferred to preserve request capacity. [ErrorCode=DatabaseMaintenanceDeferred]");
+                }
+                maintenanceAdmitted++;
+                return TakeLease(maintenance: true);
+            }
+        }
+
+        private Lease TakeLease(bool maintenance = false)
         {
             Interlocked.Increment(ref admitted);
-            return new Lease(this);
+            return new Lease(this, maintenance);
         }
 
         internal void ObserveSuccessfulOpen(DateTime now, TimeSpan duration)
@@ -139,11 +160,12 @@ namespace Dos.ORM
             Volatile.Write(ref limit, (int)nextLimit);
         }
 
-        private void Return()
+        private void Return(bool maintenance)
         {
             Interlocked.Decrement(ref admitted);
             lock (gate)
             {
+                if (maintenance) maintenanceAdmitted--;
                 if (reductionDebt > 0) reductionDebt--;
                 else permits.Release();
             }
@@ -153,8 +175,20 @@ namespace Dos.ORM
         {
             private DatabaseConnectionAdmission admission;
             private DbConnection connection;
+            private readonly bool maintenance;
 
-            internal Lease(DatabaseConnectionAdmission admission) { this.admission = admission; }
+            internal Lease(DatabaseConnectionAdmission admission, bool maintenance)
+            {
+                this.admission = admission;
+                this.maintenance = maintenance;
+            }
+
+            ~Lease()
+            {
+                // 驱动断连、调用方遗弃 reader/事务时，可能没有 Closed/Disposed 事件。
+                // 只有连接及其事件订阅已不可达时才回收本地许可；这里绝不操作驱动或清空池。
+                Interlocked.Exchange(ref admission, null)?.Return(maintenance);
+            }
 
             internal void Bind(DbConnection value)
             {
@@ -174,13 +208,14 @@ namespace Dos.ORM
             {
                 var owner = Interlocked.Exchange(ref admission, null);
                 if (owner == null) return;
+                GC.SuppressFinalize(this);
                 if (connection != null)
                 {
                     connection.StateChange -= ReleaseOnClose;
                     connection.Disposed -= ReleaseOnDispose;
                     connection = null;
                 }
-                owner.Return();
+                owner.Return(maintenance);
             }
         }
     }

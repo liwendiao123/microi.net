@@ -6,6 +6,16 @@ namespace Microi.Tests.Common;
 public class MqttStartupDiagnosticsTests
 {
     [Fact]
+    public void DatabaseAdmissionTimeoutIdentifiesTheDatabaseDependency()
+    {
+        var text = MqttStartupDiagnostics.Describe(new InvalidOperationException("refresh",
+            new TimeoutException("Database connection admission limit reached. [ErrorCode=DatabasePoolExhausted]")), 1883);
+        Assert.Contains("数据库连接", text);
+        Assert.DoesNotContain("MqttPort", text);
+        Assert.DoesNotContain("MqttTlsPort", text);
+    }
+
+    [Fact]
     public void NestedPortConflictExplainsCauseAndSafeRemedy()
     {
         var text = MqttStartupDiagnostics.Describe(new InvalidOperationException("wrapper",

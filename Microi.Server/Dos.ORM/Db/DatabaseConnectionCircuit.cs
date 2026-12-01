@@ -16,6 +16,8 @@ namespace Dos.ORM
         public int? DriverNumber { get; internal set; }
         public string SocketError { get; internal set; }
         public long OpenDurationMilliseconds { get; internal set; }
+        public string ExceptionType { get; internal set; }
+        public string RootExceptionType { get; internal set; }
 
         internal static DatabaseConnectionFailureEvidence FromException(Exception error, DateTime now, TimeSpan elapsed)
         {
@@ -23,6 +25,7 @@ namespace Dos.ORM
             int? number = null;
             SocketException socket = null;
             var tls = false;
+            var timedOut = false;
             for (var cause = error; cause != null; cause = cause.InnerException)
             {
                 if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
@@ -31,6 +34,7 @@ namespace Dos.ORM
                     number ??= sql.Number;
                 if (cause is SocketException socketCause) socket = socketCause;
                 if (cause is AuthenticationException) tls = true;
+                if (cause is TimeoutException || cause is OperationCanceledException) timedOut = true;
             }
 
             var socketError = socket?.SocketErrorCode;
@@ -53,7 +57,7 @@ namespace Dos.ORM
                 "DatabaseCredentialsRejected" => "AuthenticationRejected",
                 "DatabaseNotFound" => "DatabaseNotFound",
                 "DatabaseHostInvalid" => "NameResolutionFailed",
-                _ when number == -2 || error is TimeoutException => "DriverConnectTimeout",
+                _ when number == -2 || timedOut => "DriverConnectTimeout",
                 _ when number == 1043 => "MySqlHandshakeFailed",
                 "DatabaseEndpointUnreachable" => "DriverConnectFailed",
                 _ => "OpenFailed"
@@ -83,6 +87,7 @@ namespace Dos.ORM
             return new DatabaseConnectionFailureEvidence
             {
                 ObservedAtUtc = now, ErrorCode = code, Reason = reason, DriverNumber = number,
+                ExceptionType = error?.GetType().Name, RootExceptionType = error?.GetBaseException().GetType().Name,
                 SocketError = socketError?.ToString(), OpenDurationMilliseconds = Math.Max(0, (long)elapsed.TotalMilliseconds)
             };
         }
@@ -91,7 +96,7 @@ namespace Dos.ORM
             || ErrorCode == "DatabaseEndpointUnreachable" || ErrorCode == "DatabaseHostInvalid";
 
         internal string ToLogMessage() =>
-            $"DiagnosticId={DiagnosticId}; AtUtc={ObservedAtUtc:O}; ErrorCode={ErrorCode}; Reason={Reason}; DriverNumber={DriverNumber?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}; SocketError={SocketError ?? "Unknown"}; OpenMs={OpenDurationMilliseconds.ToString(CultureInfo.InvariantCulture)}";
+            $"DiagnosticId={DiagnosticId}; AtUtc={ObservedAtUtc:O}; ErrorCode={ErrorCode}; Reason={Reason}; DriverNumber={DriverNumber?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}; SocketError={SocketError ?? "Unknown"}; OpenMs={OpenDurationMilliseconds.ToString(CultureInfo.InvariantCulture)}; ExceptionType={ExceptionType}; RootExceptionType={RootExceptionType}";
     }
 
     /// <summary>每个实际驱动池独立退避。首发失败保留，冷却后只开放一个恢复尝试。</summary>
@@ -160,7 +165,10 @@ namespace Dos.ORM
                 lastFailure = failure;
                 if (failure.IsTransient) lastPressureFailure = failure;
                 probing = false;
-                if (failure.IsTransient && maximumBackoffSeconds > 0)
+                // 已断开的池只能由成功的探测恢复。驱动偶尔在探测时只给出无编号错误；
+                // 若据此解除退避，所有排队请求都会重新冲击尚未恢复的数据库。
+                var unknownProbeFailure = attempt.IsProbe && failure.ErrorCode == "DatabaseConnectionUnavailable";
+                if ((failure.IsTransient || unknownProbeFailure) && maximumBackoffSeconds > 0)
                 {
                     consecutiveFailures = Math.Min(8, consecutiveFailures + 1);
                     var ceiling = Math.Min(120, maximumBackoffSeconds);

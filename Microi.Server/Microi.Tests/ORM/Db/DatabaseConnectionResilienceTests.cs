@@ -9,6 +9,96 @@ namespace Dos.ORM.Tests.Db;
 
 public sealed class DatabaseConnectionResilienceTests
 {
+    [Fact]
+    public async Task AutomaticMaintenanceLeavesCapacityForForegroundAndDoesNotQueueWhenFull()
+    {
+        var admission = new DatabaseConnectionAdmission(4);
+        var foreground = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new List<DatabaseConnectionAdmission.Lease>();
+        var request = Task.Run(async () =>
+        {
+            await foreground.Task;
+            var lease = await admission.AcquireAsync(TimeSpan.Zero, CancellationToken.None);
+            Assert.Equal(4, admission.Admitted);
+            lease.Release();
+        });
+        try
+        {
+            using (Database.BeginBackgroundMaintenance())
+            {
+                held.Add(admission.Acquire(TimeSpan.Zero));
+                using (Database.BeginBackgroundMaintenance())
+                    held.Add(await admission.AcquireAsync(TimeSpan.Zero, CancellationToken.None));
+                held.Add(admission.Acquire(TimeSpan.Zero));
+                var busy = await Assert.ThrowsAsync<TimeoutException>(() =>
+                    admission.AcquireAsync(TimeSpan.FromMinutes(1), CancellationToken.None));
+                Assert.Equal("DatabaseMaintenanceDeferred", Database.ClassifyConnectionFailure(busy));
+                Assert.Equal(0, admission.Waiting);
+                foreground.SetResult();
+                await request;
+            }
+            var normal = admission.Acquire(TimeSpan.Zero);
+            normal.Release();
+        }
+        finally
+        {
+            foreground.TrySetResult();
+            foreach (var lease in held) lease.Release();
+        }
+        Assert.Equal(0, admission.Admitted);
+    }
+
+    [Fact]
+    public void AbandonedConnectionReturnsItsPermitWithoutRevokingALiveBorrower()
+    {
+        var admission = new DatabaseConnectionAdmission(2);
+        var live = admission.Acquire(TimeSpan.Zero);
+        AbandonConnection(admission);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Assert.Equal(1, admission.Admitted);
+        var replacement = admission.Acquire(TimeSpan.Zero);
+        Assert.Throws<TimeoutException>(() => admission.Acquire(TimeSpan.Zero));
+        replacement.Release();
+        live.Release();
+        Assert.Equal(0, admission.Admitted);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void AbandonConnection(DatabaseConnectionAdmission admission)
+    {
+        var connection = new FaultFactory().CreateConnection();
+        var lease = admission.Acquire(TimeSpan.Zero);
+        lease.Bind(connection);
+        connection.Open();
+        // 模拟调用方遗弃整条连接对象图；不会触发提供程序的关闭事件。
+    }
+
+    [Fact]
+    public void UnknownFailureDuringReconnectKeepsBackoffUntilOneProbeSucceeds()
+    {
+        var circuit = new DatabaseConnectionCircuit();
+        var now = DateTime.UtcNow;
+        var outage = DatabaseConnectionFailureEvidence.FromException(
+            new Exception("driver", new TimeoutException()), now, TimeSpan.FromSeconds(10));
+        Assert.Equal("DriverConnectTimeout", outage.Reason);
+        Assert.True(circuit.Fail(circuit.Begin(now), outage, 120, out _));
+        var probeAt = now.AddSeconds(3);
+        var unknown = DatabaseConnectionFailureEvidence.FromException(new Exception("private detail"), probeAt, TimeSpan.FromSeconds(58));
+        Assert.True(circuit.Fail(circuit.Begin(probeAt), unknown, 120, out _));
+        Assert.Throws<TimeoutException>(() => circuit.Begin(probeAt.AddSeconds(1)));
+        var recovered = now.AddMinutes(3);
+        var probe = circuit.Begin(recovered);
+        Assert.True(probe.IsProbe);
+        Assert.Throws<TimeoutException>(() => circuit.Begin(recovered));
+        circuit.Complete(probe, recovered);
+        var snapshot = new ConnectionPoolSnapshot();
+        circuit.Capture(snapshot, recovered);
+        Assert.Equal("Closed", snapshot.CircuitState);
+        Assert.Equal(outage.DiagnosticId, snapshot.FirstConnectionFailure.DiagnosticId);
+        Assert.Equal(recovered, snapshot.LastConnectionRecoveryUtc);
+    }
+
     [Theory]
     [InlineData(100)]
     [InlineData(500)]

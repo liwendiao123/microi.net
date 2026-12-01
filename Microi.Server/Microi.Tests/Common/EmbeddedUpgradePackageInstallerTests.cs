@@ -73,5 +73,8 @@ public sealed class EmbeddedUpgradePackageInstallerTests
         await EmbeddedUpgradePackageInstaller.RunAsync("{}", phase => { Assert.Null(phase); calls++; return Task.FromResult<object>(new DosResult(1)); },
             _ => throw new Xunit.Sdk.XunitException("unexpected job"), () => { });
         Assert.Equal(1, calls);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => EmbeddedUpgradePackageInstaller.RunAsync("{}",
+            _ => throw new Xunit.Sdk.XunitException("stale owner started an import"),
+            _ => throw new Xunit.Sdk.XunitException("unexpected job"), () => throw new InvalidOperationException("lease lost")));
     }
 }

@@ -3123,6 +3123,18 @@ MySql.Data 会周期回收空闲连接；设置较大的 `Min Pool Size` 会保�
 程序不因拒绝连接自动扩容、杀事务或重放 SQL；池故障可以使用
 [MCP 在线连接池诊断与恢复](../system-engine/system-observability.md#连接池耗尽时通过-mcp-在线恢复)。
 
+API 更新后，主租户的签名、登录元数据、受管接口和必需物理字段先完成校验。宿主开始监听后才逐租户维护商城。同版本基础包只有接口漂移时，定向修复并回读接口、菜单、页面和运行资产；仍有缺项才导入完整恢复包。全新租户开通继续验收商城入口。
+
+业务请求报 `Database connection admission limit reached` 时，同时查看故障节点的 `EffectiveAdmissionLimit`、`AdmittedConnections`、`WaitingForAdmission` 和实例计数。自动升级共享原有驱动池，池有多个名额时为普通请求保留容量。`DatabaseMaintenanceDeferred` 表示本轮维护让出名额，协调器先处理其余租户，再有限次退避重试。MQTT 权限开关读库失败时暂停服务，恢复后自动重读。
+
+```sql
+SELECT @@hostname, @@port, @@GLOBAL.max_connections;
+SHOW GLOBAL STATUS WHERE Variable_name IN
+  ('Uptime','Threads_connected','Threads_running','Max_used_connections','Connection_errors_max_connections');
+```
+
+在故障期间对同一实例采样两次。数据库重启会改变这些计数的观察窗口。MySQL 1042 表示建立连接失败；结合 API 的 `PoolId`、`DiagnosticId`、驱动错误及租户主库/读库地址判断。Redis 续租积压时，留意重试和租约丢失记录。HTTP 网关排查应从 API 容器向 `127.0.0.1:80` 请求同一业务路径，带上原请求的 Host 和租户信息，再与公网响应对照。
+
 
 ## Redis 注意事项 {#redis-注意事项}
 

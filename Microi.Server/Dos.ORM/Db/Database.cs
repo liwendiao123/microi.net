@@ -174,7 +174,8 @@ namespace Dos.ORM
             return ConnectionPoolId;
         }
 
-        internal static string ClassifyConnectionFailure(Exception ex)
+        /// <summary>分类驱动和 ORM 自身的连接错误，供依赖方按数据库原因退避或提示。结果不含连接信息。</summary>
+        public static string ClassifyConnectionFailure(Exception ex)
         {
             var hostInvalid = false;
             var credentialsRejected = false;
@@ -199,25 +200,31 @@ namespace Dos.ORM
                 }
 
                 var message = ex.Message ?? string.Empty;
+                if (message.Contains("[ErrorCode=DatabaseMaintenanceDeferred]")) return "DatabaseMaintenanceDeferred";
                 poolExhausted = poolExhausted
+                    || message.Contains("[ErrorCode=DatabasePoolExhausted]")
                     || message.IndexOf("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("all pooled connections were in use", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("pool is exhausted", StringComparison.OrdinalIgnoreCase) >= 0;
                 hostInvalid = hostInvalid
+                    || message.Contains("[ErrorCode=DatabaseHostInvalid]")
                     || message.IndexOf("host name or IP address is invalid", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("name or service not known", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("no such host is known", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("nodename nor servname", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("getaddrinfo", StringComparison.OrdinalIgnoreCase) >= 0;
                 credentialsRejected = credentialsRejected
+                    || message.Contains("[ErrorCode=DatabaseCredentialsRejected]")
                     || number == 1045
                     || message.IndexOf("access denied for user", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("authentication failed", StringComparison.OrdinalIgnoreCase) >= 0;
                 databaseNotFound = databaseNotFound
+                    || message.Contains("[ErrorCode=DatabaseNotFound]")
                     || number == 1049
                     || message.IndexOf("unknown database", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("database does not exist", StringComparison.OrdinalIgnoreCase) >= 0;
                 capacityExceeded = capacityExceeded
+                    || message.Contains("[ErrorCode=DatabaseCapacityExceeded]")
                     || number == 1040
                     || number == 1129
                     || number == 1203
@@ -225,6 +232,7 @@ namespace Dos.ORM
                     || message.IndexOf("max_user_connections", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("blocked because of many connection errors", StringComparison.OrdinalIgnoreCase) >= 0;
                 endpointUnreachable = endpointUnreachable
+                    || message.Contains("[ErrorCode=DatabaseEndpointUnreachable]")
                     || number == 1042
                     || number == 1043
                     || number == 2002
@@ -307,7 +315,8 @@ namespace Dos.ORM
         private void RecordOpenFailure(string guardKey, PoolRuntime runtime, DatabaseConnectionCircuit.Attempt attempt,
             Exception error, TimeSpan elapsed)
         {
-            if (error is OperationCanceledException || error is OutOfMemoryException)
+            // 调用方取消由异步入口使用其 token 判定。驱动自身的超时取消仍应触发池级退避。
+            if (error is OutOfMemoryException)
             {
                 runtime.Circuit.Cancel(attempt);
                 return;
@@ -1011,11 +1020,16 @@ namespace Dos.ORM
         /// </param>
         public void LoadDataSet(DbCommand command, DataSet dataSet, string[] tableNames)
         {
-            using (DbConnection connection = GetConnection())
+            // Fill 自行打开关闭连接会跳过准入。批处理连接由 EndBatch 归还。
+            if (IsBatchConnection)
             {
-                PrepareCommand(command, connection);
+                PrepareCommand(command, GetConnection(true));
                 DoLoadDataSet(command, dataSet, tableNames);
+                return;
             }
+            using var connection = CreateConnection(true);
+            PrepareCommand(command, connection);
+            DoLoadDataSet(command, dataSet, tableNames);
         }
 
         /// <summary>

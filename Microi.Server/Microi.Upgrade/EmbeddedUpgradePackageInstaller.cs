@@ -24,9 +24,9 @@ namespace Microi.net
                 jobsToken = JToken.Parse(string.IsNullOrWhiteSpace(jobsToken.ToString()) ? "[]" : jobsToken.ToString());
             var jobs = jobsToken as JArray;
             // 无任务包和无效声明仍由原导入器校验，保持既有兼容及失败语义。
+            verifyLease();
             if (jobs == null || jobs.Count == 0) return await execute(null).ConfigureAwait(false);
 
-            verifyLease();
             var resources = await execute("Resources").ConfigureAwait(false);
             if (UpgradeAppStore.GetInstallFailureMessage(resources) != null) return resources;
             var result = resources as JObject ?? JObject.FromObject(resources);
